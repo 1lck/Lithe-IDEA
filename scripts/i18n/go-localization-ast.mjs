@@ -132,16 +132,41 @@ const UI_STRUCT_TYPES = new Set([
   "ui.AlertDialogSpec",
   "ui.SplitButtonSpec",
   "ui.ToastConfig",
+  "ui.AccordionItem",
   "app.OpenFileOptions",
   "app.OpenDirectoryOptions",
   "app.SaveFileOptions",
   "app.SaveFileCheckbox",
   "app.WindowOptions",
+  "app.Config",
+  "app.Notification",
+  "app.Menu",
+  "app.MenuBarItem",
+  "app.MenuItem",
+  "app.StatusItemConfig",
   "components.ChartSeries",
+  "components.AreaChart",
+  "components.BarChart",
+  "components.ChartTooltipOptions",
+  "components.AlertData",
+  "components.AttachmentAction",
+  "components.AttachmentData",
+  "components.ButtonAction",
+  "components.ButtonContent",
+  "components.ButtonGroupOption",
+  "components.CalendarDay",
+  "components.CalendarOptions",
+  "chart.TooltipOptions",
+  "textview.Spec",
+  "hovercard.Card",
+  "editorview.Config",
+  "editorview.Messages",
+  "termview.Config",
+  "termview.Messages",
 ]);
 
 const BARE_UI_STRUCT_RE =
-  /^(?:HitOptions|ModalSpec|DrawerSpec|PopoverSpec|DialogSpec|AlertDialogSpec|SplitButtonSpec|ToastConfig|SaveFileCheckbox|OpenFileOptions|OpenDirectoryOptions|SaveFileOptions|WindowOptions|ChartSeries)$/;
+  /^(?:HitOptions|ModalSpec|DrawerSpec|PopoverSpec|DialogSpec|AlertDialogSpec|SplitButtonSpec|ToastConfig|AccordionItem|SaveFileCheckbox|OpenFileOptions|OpenDirectoryOptions|SaveFileOptions|WindowOptions|ChartSeries|AreaChart|BarChart|ChartTooltipOptions|AlertData|AttachmentAction|AttachmentData|ButtonAction|ButtonContent|ButtonGroupOption|CalendarDay|CalendarOptions)$/;
 
 const STRUCT_TEXT_FIELDS = new Set([
   "Label",
@@ -155,6 +180,23 @@ const STRUCT_TEXT_FIELDS = new Set([
   "MenuLabel",
   "MenuHint",
   "Action",
+  "ScrollbarLabel",
+  "SessionEnded",
+  "RestartHint",
+  "MonthTitle",
+  "PreviousLabel",
+  "NextLabel",
+  "AccessibilityLabel",
+  "Minimap",
+  "HideMinimap",
+  "ShowMinimap",
+  "VerticalScrollbar",
+  "HorizontalScrollbar",
+  "VimNormal",
+  "VimInsert",
+  "VimReplace",
+  "VimVisual",
+  "VimVisualLine",
 ]);
 
 const TWO_CHAR_OPS = new Set([
@@ -244,8 +286,10 @@ function triggersASI(tok) {
 export function tokenizeGo(source) {
   const tokens = [];
   const comments = [];
+  const codeLines = new Set();
   let i = 0;
   let line = 1;
+  let hasCodeOnLine = false;
   const n = source.length;
 
   function maybeASI(atLine) {
@@ -254,12 +298,19 @@ export function tokenizeGo(source) {
     }
   }
 
+  function markCodeLine(startLine, endLine = startLine) {
+    hasCodeOnLine = true;
+    codeLines.add(startLine);
+    codeLines.add(endLine);
+  }
+
   while (i < n) {
     const ch = source[i];
     if (ch === "\n") {
       maybeASI(line);
       line++;
       i++;
+      hasCodeOnLine = false;
       continue;
     }
     if (ch === " " || ch === "\t" || ch === "\r") {
@@ -267,14 +318,16 @@ export function tokenizeGo(source) {
       continue;
     }
     if (ch === "/" && source[i + 1] === "/") {
+      const hasCodeBefore = hasCodeOnLine;
       const start = i + 2;
       i += 2;
       while (i < n && source[i] !== "\n") i++;
-      comments.push({ line, endLine: line, text: source.slice(start, i) });
+      comments.push({ line, endLine: line, text: source.slice(start, i), hasCodeBefore });
       continue;
     }
     if (ch === "/" && source[i + 1] === "*") {
       const startLine = line;
+      const hasCodeBefore = hasCodeOnLine;
       const start = i + 2;
       let sawNL = false;
       i += 2;
@@ -282,10 +335,11 @@ export function tokenizeGo(source) {
         if (source[i] === "\n") {
           line++;
           sawNL = true;
+          hasCodeOnLine = false;
         }
         i++;
       }
-      comments.push({ line: startLine, endLine: line, text: source.slice(start, i) });
+      comments.push({ line: startLine, endLine: line, text: source.slice(start, i), hasCodeBefore });
       i += 2;
       if (sawNL) maybeASI(line);
       continue;
@@ -299,6 +353,7 @@ export function tokenizeGo(source) {
       }
       const raw = source.slice(i, Math.min(j + 1, n));
       tokens.push({ type: "str", raw, val: decodeGoString(raw), line: startLine });
+      markCodeLine(startLine);
       i = j + 1;
       continue;
     }
@@ -311,6 +366,7 @@ export function tokenizeGo(source) {
       }
       const raw = source.slice(i, Math.min(j + 1, n));
       tokens.push({ type: "rawstr", raw, val: raw.slice(1, -1), line: startLine });
+      markCodeLine(startLine, line);
       i = j + 1;
       continue;
     }
@@ -323,6 +379,7 @@ export function tokenizeGo(source) {
       }
       const raw = source.slice(i, Math.min(j + 1, n));
       tokens.push({ type: "rune", raw, val: raw.slice(1, -1), line: startLine });
+      markCodeLine(startLine);
       i = j + 1;
       continue;
     }
@@ -335,6 +392,7 @@ export function tokenizeGo(source) {
       let j = i + 1;
       while (j < n && /[\p{L}\p{N}_]/u.test(source[j])) j++;
       tokens.push({ type: "ident", val: source.slice(i, j), line });
+      markCodeLine(line);
       i = j;
       continue;
     }
@@ -342,35 +400,50 @@ export function tokenizeGo(source) {
       let j = i + 1;
       while (j < n && /[0-9A-Za-z_.]/.test(source[j])) j++;
       tokens.push({ type: "num", val: source.slice(i, j), line });
+      markCodeLine(line);
       i = j;
       continue;
     }
     if (ch === ";") {
       tokens.push({ type: "semi", val: ";", line, synthetic: false });
+      markCodeLine(line);
       i++;
       continue;
     }
     const three = source.slice(i, i + 3);
     if (THREE_CHAR_OPS.has(three)) {
       tokens.push({ type: "punct", val: three, line });
+      markCodeLine(line);
       i += 3;
       continue;
     }
     const two = source.slice(i, i + 2);
     if (TWO_CHAR_OPS.has(two)) {
       tokens.push({ type: "punct", val: two, line });
+      markCodeLine(line);
       i += 2;
       continue;
     }
     tokens.push({ type: "punct", val: ch, line });
+    markCodeLine(line);
     i++;
   }
   maybeASI(line);
+  for (const comment of comments) {
+    comment.standalone = !comment.hasCodeBefore && !codeLines.has(comment.endLine);
+  }
   return { tokens, comments };
 }
 
+function isPunct(tok, val) {
+  return Boolean(tok && tok.type === "punct" && (val === undefined || tok.val === val));
+}
+
 function matchBalanced(tokens, openIdx) {
-  const open = tokens[openIdx].val;
+  const tok = tokens[openIdx];
+  if (!isPunct(tok)) return -1;
+  const open = tok.val;
+  if (open !== "(" && open !== "[" && open !== "{") return -1;
   const close = open === "(" ? ")" : open === "[" ? "]" : "}";
   let depth = 0;
   for (let i = openIdx; i < tokens.length; i++) {
@@ -382,7 +455,12 @@ function matchBalanced(tokens, openIdx) {
       }
     }
   }
-  return tokens.length - 1;
+  return -1;
+}
+
+function matchBalancedOrEnd(tokens, openIdx) {
+  const close = matchBalanced(tokens, openIdx);
+  return close === -1 ? tokens.length - 1 : close;
 }
 
 function trimSemis(slice) {
@@ -459,7 +537,7 @@ function findControlStmtEnd(tokens, kwIdx, maxEnd) {
           depth++;
           continue;
         }
-        const close = matchBalanced(tokens, i);
+        const close = matchBalancedOrEnd(tokens, i);
         const prev = tokens[i - 1]?.val;
         const next = tokens[close + 1];
         if (prev === "struct" || prev === "interface") {
@@ -493,8 +571,8 @@ function findControlStmtEnd(tokens, kwIdx, maxEnd) {
           continue;
         }
         if (kw === "if" && next?.val === "else") {
-          if (tokens[close + 2]?.val === "{") {
-            return matchBalanced(tokens, close + 2) + 1;
+          if (isPunct(tokens[close + 2], "{")) {
+            return matchBalancedOrEnd(tokens, close + 2) + 1;
           }
           if (tokens[close + 2]?.val === "if") {
             return findControlStmtEnd(tokens, close + 2, maxEnd);
@@ -568,74 +646,122 @@ function hasVisibleLetters(text) {
   return /\p{L}/u.test(text);
 }
 
+const IMPORT_SPECS = [
+  {
+    key: "i18n",
+    paths: ["github.com/1lck/Lithe-IDEA/desktop/internal/i18n"],
+    defaultAlias: "i18n",
+    requireImportedForDefault: true,
+    ui: false,
+  },
+  {
+    key: "ui",
+    paths: ["github.com/vivaui/viva/ui", "github.com/Lithe-IDEA/viva/ui"],
+    defaultAlias: "ui",
+    ui: true,
+  },
+  {
+    key: "base",
+    paths: ["github.com/vivaui/viva/base", "github.com/Lithe-IDEA/viva/base"],
+    defaultAlias: null,
+    ui: true,
+  },
+  {
+    key: "app",
+    paths: ["github.com/vivaui/viva/app", "github.com/Lithe-IDEA/viva/app"],
+    defaultAlias: "app",
+    ui: true,
+  },
+  {
+    key: "components",
+    paths: ["github.com/vivaui/viva/components", "github.com/Lithe-IDEA/viva/components"],
+    defaultAlias: "components",
+    ui: true,
+  },
+  {
+    key: "gfx",
+    paths: ["github.com/vivaui/viva/gfx", "github.com/Lithe-IDEA/viva/gfx"],
+    defaultAlias: "gfx",
+    ui: false,
+  },
+  {
+    key: "textview",
+    paths: ["github.com/vivaui/viva/ui/textview", "github.com/Lithe-IDEA/viva/ui/textview"],
+    defaultAlias: "textview",
+    ui: true,
+  },
+  {
+    key: "hovercard",
+    paths: ["github.com/vivaui/viva/ui/hovercard", "github.com/Lithe-IDEA/viva/ui/hovercard"],
+    defaultAlias: "hovercard",
+    ui: true,
+  },
+  {
+    key: "chart",
+    paths: ["github.com/vivaui/viva/ui/chart", "github.com/Lithe-IDEA/viva/ui/chart"],
+    defaultAlias: "chart",
+    ui: true,
+  },
+  {
+    key: "editorview",
+    paths: ["github.com/1lck/Lithe-IDEA/desktop/internal/editorview"],
+    defaultAlias: "editorview",
+    ui: true,
+  },
+  {
+    key: "termview",
+    paths: ["github.com/1lck/Lithe-IDEA/desktop/internal/termview"],
+    defaultAlias: "termview",
+    ui: true,
+  },
+  {
+    key: "fmt",
+    paths: ["fmt"],
+    defaultAlias: "fmt",
+    requireImportedForDefault: true,
+    ui: false,
+  },
+];
+
+const IMPORT_SPEC_BY_PATH = new Map();
+for (const spec of IMPORT_SPECS) {
+  for (const p of spec.paths) IMPORT_SPEC_BY_PATH.set(p, spec);
+}
+
+const STRUCT_PKG_KEYS = ["ui", "app", "components", "gfx", "textview", "hovercard", "chart", "editorview", "termview"];
+
 function parseImports(tokens) {
   let i = 0;
+  let packageName = null;
   if (tokens[i]?.val === "package") {
+    if (tokens[i + 1]?.type === "ident") packageName = tokens[i + 1].val;
     i += 2;
     while (i < tokens.length && tokens[i].type === "semi") i++;
   }
 
-  const i18nAliases = new Set();
-  let i18nDot = false;
-  let i18nImported = false;
-  const uiAliases = new Set();
-  let uiDot = false;
-  const appAliases = new Set();
-  let appDot = false;
-  const componentsAliases = new Set();
-  let componentsDot = false;
-  const gfxAliases = new Set();
+  const pkgStates = new Map(
+    IMPORT_SPECS.map((spec) => [spec.key, { aliases: new Set(), dot: false, imported: false }]),
+  );
   let importsVivaUI = false;
-  const fmtAliases = new Set();
-  let fmtImported = false;
 
   function recordImport(alias, pkgPath) {
     if (alias === "_") return;
-    if (pkgPath === "github.com/1lck/Lithe-IDEA/desktop/internal/i18n") {
-      i18nImported = true;
-      if (alias === ".") i18nDot = true;
-      else i18nAliases.add(alias || "i18n");
-    } else if (
-      pkgPath === "github.com/vivaui/viva/ui" ||
-      pkgPath === "github.com/Lithe-IDEA/viva/ui"
-    ) {
-      importsVivaUI = true;
-      if (alias === ".") uiDot = true;
-      else uiAliases.add(alias || "ui");
-    } else if (
-      pkgPath === "github.com/vivaui/viva/base" ||
-      pkgPath === "github.com/Lithe-IDEA/viva/base"
-    ) {
-      importsVivaUI = true;
-    } else if (
-      pkgPath === "github.com/vivaui/viva/app" ||
-      pkgPath === "github.com/Lithe-IDEA/viva/app"
-    ) {
-      importsVivaUI = true;
-      if (alias === ".") appDot = true;
-      else appAliases.add(alias || "app");
-    } else if (
-      pkgPath === "github.com/vivaui/viva/components" ||
-      pkgPath === "github.com/Lithe-IDEA/viva/components"
-    ) {
-      importsVivaUI = true;
-      if (alias === ".") componentsDot = true;
-      else componentsAliases.add(alias || "components");
-    } else if (
-      pkgPath === "github.com/vivaui/viva/gfx" ||
-      pkgPath === "github.com/Lithe-IDEA/viva/gfx"
-    ) {
-      if (alias !== ".") gfxAliases.add(alias || "gfx");
-    } else if (pkgPath === "fmt") {
-      fmtImported = true;
-      if (alias !== ".") fmtAliases.add(alias || "fmt");
+    const spec = IMPORT_SPEC_BY_PATH.get(pkgPath);
+    if (!spec) return;
+    const state = pkgStates.get(spec.key);
+    state.imported = true;
+    if (spec.ui) importsVivaUI = true;
+    if (alias === ".") {
+      state.dot = true;
+    } else if (spec.defaultAlias) {
+      state.aliases.add(alias || spec.defaultAlias);
     }
   }
 
   while (i < tokens.length && tokens[i].val === "import") {
     i++;
-    if (tokens[i]?.val === "(") {
-      const close = matchBalanced(tokens, i);
+    if (isPunct(tokens[i], "(")) {
+      const close = matchBalancedOrEnd(tokens, i);
       for (const [s, e] of splitStatements(tokens, i + 1, close)) {
         if (s < e && isStringToken(tokens[s])) recordImport(null, tokens[s].val);
         else if (
@@ -664,25 +790,30 @@ function parseImports(tokens) {
   }
 
   // Test fixtures and snippets occasionally reference i18n./ui./app./fmt. without imports.
-  if (!i18nImported) i18nAliases.add("i18n");
-  if (uiAliases.size === 0 && !uiDot) uiAliases.add("ui");
-  if (appAliases.size === 0 && !appDot) appAliases.add("app");
-  if (componentsAliases.size === 0 && !componentsDot) componentsAliases.add("components");
-  if (gfxAliases.size === 0) gfxAliases.add("gfx");
-  if (!fmtImported) fmtAliases.add("fmt");
+  for (const spec of IMPORT_SPECS) {
+    if (!spec.defaultAlias) continue;
+    const state = pkgStates.get(spec.key);
+    if (spec.requireImportedForDefault) {
+      if (!state.imported) state.aliases.add(spec.defaultAlias);
+    } else if (state.aliases.size === 0 && !state.dot) {
+      state.aliases.add(spec.defaultAlias);
+    }
+  }
 
   return {
-    i18nAliases,
-    i18nDot,
-    uiAliases,
-    uiDot,
-    appAliases,
-    appDot,
-    componentsAliases,
-    componentsDot,
-    gfxAliases,
+    packageName,
+    pkgStates,
+    i18nAliases: pkgStates.get("i18n").aliases,
+    i18nDot: pkgStates.get("i18n").dot,
+    uiAliases: pkgStates.get("ui").aliases,
+    uiDot: pkgStates.get("ui").dot,
+    appAliases: pkgStates.get("app").aliases,
+    appDot: pkgStates.get("app").dot,
+    componentsAliases: pkgStates.get("components").aliases,
+    componentsDot: pkgStates.get("components").dot,
+    gfxAliases: pkgStates.get("gfx").aliases,
     importsVivaUI,
-    fmtAliases,
+    fmtAliases: pkgStates.get("fmt").aliases,
   };
 }
 
@@ -719,7 +850,12 @@ function parseExemptions(comments) {
       });
       continue;
     }
-    validLines.set(comment.endLine, { line: comment.line, category, reason });
+    validLines.set(comment.endLine, {
+      line: comment.line,
+      category,
+      reason,
+      standalone: comment.standalone !== false,
+    });
   }
 
   return {
@@ -728,7 +864,8 @@ function parseExemptions(comments) {
         usedLines.add(line);
         return true;
       }
-      if (validLines.has(line - 1)) {
+      const prev = validLines.get(line - 1);
+      if (prev?.standalone) {
         usedLines.add(line - 1);
         return true;
       }
@@ -767,7 +904,7 @@ function parseParameterMapLiteral(expr) {
   const keys = [];
   for (const entry of entries) {
     if (entry.length === 0) continue;
-    const colonIdx = findTopLevel(entry, 0, entry.length, (tok) => tok.val === ":");
+    const colonIdx = findTopLevel(entry, 0, entry.length, (tok) => isPunct(tok, ":"));
     if (colonIdx !== 1 || !isStringToken(entry[0])) {
       return { nonLiteralKey: true, keys: [] };
     }
@@ -820,7 +957,7 @@ function collectSharedLookups(tokens, imports, { inCatalog, isI18nRuntime, inSet
         bareRefs.push({ line: tok.line, method });
         continue;
       }
-      const closeIdx = matchBalanced(tokens, callOpenIdx);
+      const closeIdx = matchBalancedOrEnd(tokens, callOpenIdx);
       const args = splitTopLevel(tokens, callOpenIdx + 1, closeIdx, ",");
       const keyArg = args[1] ?? [];
       const literalKey = keyArg.length === 1 && isStringToken(keyArg[0]) ? keyArg[0].val : null;
@@ -839,9 +976,9 @@ function collectSharedLookups(tokens, imports, { inCatalog, isI18nRuntime, inSet
       inSettingsWindow &&
       tok.type === "ident" &&
       tok.val === "marketText" &&
-      tokens[i + 1]?.val === "("
+      isPunct(tokens[i + 1], "(")
     ) {
-      const closeIdx = matchBalanced(tokens, i + 1);
+      const closeIdx = matchBalancedOrEnd(tokens, i + 1);
       const args = splitTopLevel(tokens, i + 2, closeIdx, ",");
       const keyArg = args[0] ?? [];
       const literalKey = keyArg.length === 1 && isStringToken(keyArg[0]) ? keyArg[0].val : null;
@@ -862,7 +999,7 @@ function stripParens(expr) {
   let current = trimSemis(expr);
   while (
     current.length >= 2 &&
-    current[0].val === "(" &&
+    isPunct(current[0], "(") &&
     matchBalanced(current, 0) === current.length - 1
   ) {
     current = trimSemis(current.slice(1, -1));
@@ -871,7 +1008,10 @@ function stripParens(expr) {
 }
 
 function findMatchingOpenBackward(tokens, closeIdx) {
-  const close = tokens[closeIdx]?.val;
+  const tok = tokens[closeIdx];
+  if (!isPunct(tok)) return -1;
+  const close = tok.val;
+  if (close !== ")" && close !== "]" && close !== "}") return -1;
   const open = close === ")" ? "(" : close === "]" ? "[" : "{";
   let depth = 0;
   for (let i = closeIdx; i >= 0; i--) {
@@ -890,10 +1030,10 @@ function findCompositeBodyBrace(expr, typeStart) {
   let depth = 0;
   for (let i = typeStart; i < expr.length; i++) {
     const tok = expr[i];
-    if (depth === 0 && tok.val === "{") {
+    if (depth === 0 && isPunct(tok, "{")) {
       // Skip `struct { ... }` type block before trailing `{ values }` if present.
       if (expr[i - 1]?.val === "struct") {
-        i = matchBalanced(expr, i);
+        i = matchBalancedOrEnd(expr, i);
         continue;
       }
       return i;
@@ -908,11 +1048,11 @@ function findCompositeBodyBrace(expr, typeStart) {
 
 function isCatalogSharedCallExpr(expr, imports, treatCatalogSharedClean) {
   if (!treatCatalogSharedClean || expr.length < 4) return false;
-  if (expr[expr.length - 1]?.val !== ")") return false;
+  if (!isPunct(expr[expr.length - 1], ")")) return false;
   if (
     expr[0].type === "ident" &&
     (expr[0].val === "Shared" || expr[0].val === "SharedFormat") &&
-    expr[1]?.val === "(" &&
+    isPunct(expr[1], "(") &&
     matchBalanced(expr, 1) === expr.length - 1
   ) {
     return true;
@@ -920,9 +1060,9 @@ function isCatalogSharedCallExpr(expr, imports, treatCatalogSharedClean) {
   if (
     expr[0].type === "ident" &&
     imports.i18nAliases.has(expr[0].val) &&
-    expr[1]?.val === "." &&
+    isPunct(expr[1], ".") &&
     (expr[2]?.val === "Shared" || expr[2]?.val === "SharedFormat") &&
-    expr[3]?.val === "(" &&
+    isPunct(expr[3], "(") &&
     matchBalanced(expr, 3) === expr.length - 1
   ) {
     return true;
@@ -935,13 +1075,14 @@ function evalCollectionTaint(expr, scopes, imports, exemptions, opts) {
   if (expr.length === 0) return null;
 
   // Map literal: map[K]V{ k: v, ... } -> only check value side (never map keys).
-  if (expr[0]?.val === "map" && expr[1]?.val === "[") {
+  if (expr[0]?.val === "map" && isPunct(expr[1], "[")) {
     const keyClose = matchBalanced(expr, 1);
+    if (keyClose === -1) return null;
     const braceIdx = findCompositeBodyBrace(expr, keyClose + 1);
     if (braceIdx !== -1 && matchBalanced(expr, braceIdx) === expr.length - 1) {
       const entries = splitTopLevel(expr, braceIdx + 1, expr.length - 1, ",");
       for (const entry of entries) {
-        const colon = findTopLevel(entry, 0, entry.length, (tok) => tok.val === ":");
+        const colon = findTopLevel(entry, 0, entry.length, (tok) => isPunct(tok, ":"));
         if (colon === -1) continue;
         const valHit = evalTextTaint(entry.slice(colon + 1), scopes, imports, exemptions, {
           ...opts,
@@ -954,8 +1095,9 @@ function evalCollectionTaint(expr, scopes, imports, exemptions, opts) {
   }
 
   // Slice / array literal: []string{...}, [...]string{...}, [N]string{...}
-  if (expr[0]?.val === "[") {
+  if (isPunct(expr[0], "[")) {
     const bracketClose = matchBalanced(expr, 0);
+    if (bracketClose === -1) return null;
     const braceIdx = findCompositeBodyBrace(expr, bracketClose + 1);
     if (
       braceIdx !== -1 &&
@@ -965,7 +1107,7 @@ function evalCollectionTaint(expr, scopes, imports, exemptions, opts) {
     ) {
       const entries = splitTopLevel(expr, braceIdx + 1, expr.length - 1, ",");
       for (const entry of entries) {
-        const colon = findTopLevel(entry, 0, entry.length, (tok) => tok.val === ":");
+        const colon = findTopLevel(entry, 0, entry.length, (tok) => isPunct(tok, ":"));
         const elemExpr = colon !== -1 ? entry.slice(colon + 1) : entry;
         const elemHit = evalTextTaint(elemExpr, scopes, imports, exemptions, {
           ...opts,
@@ -994,7 +1136,7 @@ function evalTextTaint(expr, scopes, imports, exemptions, opts = {}) {
   }
 
   // Indexing / slice access: target[idx]
-  if (expr[expr.length - 1]?.val === "]") {
+  if (isPunct(expr[expr.length - 1], "]")) {
     const openIdx = findMatchingOpenBackward(expr, expr.length - 1);
     if (openIdx > 0) {
       const target = expr.slice(0, openIdx);
@@ -1111,20 +1253,45 @@ function bindVar(scopes, name, taint, isDecl) {
   }
   for (let s = scopes.length - 1; s >= 0; s--) {
     if (scopes[s].has(name)) {
-      if (s === scopes.length - 1) {
-        scopes[s].set(name, taint);
-      } else if (taint) {
-        scopes[s].set(name, taint);
-      }
+      scopes[s].set(name, taint);
       return;
+    }
+  }
+}
+
+function snapshotScopes(scopes) {
+  return scopes.map((scope) => new Map(scope));
+}
+
+function restoreScopes(scopes, snapshot) {
+  for (let s = 0; s < snapshot.length; s++) {
+    scopes[s].clear();
+    for (const [key, val] of snapshot[s]) {
+      scopes[s].set(key, val);
+    }
+  }
+}
+
+function mergeScopes(scopes, snapshots) {
+  for (let s = 0; s < scopes.length; s++) {
+    for (const key of scopes[s].keys()) {
+      let merged = null;
+      for (const snap of snapshots) {
+        const val = snap[s]?.get(key);
+        if (val) {
+          merged = val;
+          break;
+        }
+      }
+      scopes[s].set(key, merged);
     }
   }
 }
 
 function extractFuncParams(tokens, start, end, scope) {
   for (let i = start; i < end; i++) {
-    if (tokens[i].val === "(") {
-      const close = matchBalanced(tokens, i);
+    if (isPunct(tokens[i], "(")) {
+      const close = matchBalancedOrEnd(tokens, i);
       const parts = splitTopLevel(tokens, i + 1, close, ",");
       for (const part of parts) {
         if (part.length >= 1 && part[0].type === "ident") {
@@ -1139,24 +1306,24 @@ function extractFuncParams(tokens, start, end, scope) {
 function findFuncBodyBrace(tokens, funcKwIdx, end, isDecl) {
   let p = funcKwIdx + 1;
   if (isDecl) {
-    if (tokens[p]?.val === "(") {
-      p = matchBalanced(tokens, p) + 1;
+    if (isPunct(tokens[p], "(")) {
+      p = matchBalancedOrEnd(tokens, p) + 1;
     }
     if (tokens[p]?.type === "ident") p++;
-    if (tokens[p]?.val === "[") {
-      p = matchBalanced(tokens, p) + 1;
+    if (isPunct(tokens[p], "[")) {
+      p = matchBalancedOrEnd(tokens, p) + 1;
     }
   }
-  if (tokens[p]?.val !== "(") return null;
-  const paramsClose = matchBalanced(tokens, p);
+  if (!isPunct(tokens[p], "(")) return null;
+  const paramsClose = matchBalancedOrEnd(tokens, p);
 
   let depth = 0;
   for (let i = paramsClose + 1; i < end; i++) {
     const tok = tokens[i];
-    if (depth === 0 && tok.val === "{") {
+    if (depth === 0 && isPunct(tok, "{")) {
       const prev = tokens[i - 1]?.val;
       if (prev === "interface" || prev === "struct") {
-        i = matchBalanced(tokens, i);
+        i = matchBalancedOrEnd(tokens, i);
         continue;
       }
       return { paramsClose, braceIdx: i };
@@ -1175,8 +1342,8 @@ function findControlBodyBrace(tokens, start, end, isIf) {
   let depth = 0;
   for (let i = start + 1; i < effectiveEnd; i++) {
     const tok = tokens[i];
-    if (depth === 0 && tok.val === "{") {
-      const close = matchBalanced(tokens, i);
+    if (depth === 0 && isPunct(tok, "{")) {
+      const close = matchBalancedOrEnd(tokens, i);
       if (
         close === effectiveEnd - 1 ||
         (isIf && close + 1 < effectiveEnd && tokens[close + 1].val === "else")
@@ -1198,19 +1365,28 @@ function canonicalUIStructName(tokens, braceIdx, imports) {
   if (
     braceIdx >= 3 &&
     tokens[braceIdx - 1]?.type === "ident" &&
-    tokens[braceIdx - 2]?.val === "." &&
+    isPunct(tokens[braceIdx - 2], ".") &&
     tokens[braceIdx - 3]?.type === "ident"
   ) {
     const pkgAlias = tokens[braceIdx - 3].val;
     const typeName = tokens[braceIdx - 1].val;
-    if (imports.uiAliases.has(pkgAlias)) return `ui.${typeName}`;
-    if (imports.appAliases.has(pkgAlias)) return `app.${typeName}`;
-    if (imports.componentsAliases.has(pkgAlias)) return `components.${typeName}`;
-    if (imports.gfxAliases.has(pkgAlias)) return `gfx.${typeName}`;
+    for (const key of STRUCT_PKG_KEYS) {
+      if (imports.pkgStates.get(key).aliases.has(pkgAlias)) {
+        return `${key}.${typeName}`;
+      }
+    }
     return `${pkgAlias}.${typeName}`;
   }
   if (braceIdx >= 1 && tokens[braceIdx - 1]?.type === "ident") {
-    return tokens[braceIdx - 1].val;
+    const typeName = tokens[braceIdx - 1].val;
+    if (BARE_UI_STRUCT_RE.test(typeName)) return typeName;
+    for (const key of STRUCT_PKG_KEYS) {
+      const state = imports.pkgStates.get(key);
+      if ((state.dot || imports.packageName === key) && UI_STRUCT_TYPES.has(`${key}.${typeName}`)) {
+        return `${key}.${typeName}`;
+      }
+    }
+    return typeName;
   }
   return null;
 }
@@ -1321,16 +1497,16 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
       return true;
     }
 
+    const rhsTaints = rhsParts.map((rhs) =>
+      evalTextTaint(rhs, scopes, imports, exemptions, {
+        treatCatalogSharedClean,
+        allowCollection: true,
+      }),
+    );
     for (let idx = 0; idx < lhsParts.length; idx++) {
       const lhs = lhsParts[idx];
       if (lhs.length >= 1 && lhs[0].type === "ident" && (lhs.length === 1 || isDecl)) {
-        const rhs = rhsParts[idx];
-        const taint = rhs
-          ? evalTextTaint(rhs, scopes, imports, exemptions, {
-              treatCatalogSharedClean,
-              allowCollection: true,
-            })
-          : null;
+        const taint = idx < rhsTaints.length ? rhsTaints[idx] : null;
         bindVar(scopes, lhs[0].val, toBinding(taint), isDecl || isShort);
       }
     }
@@ -1348,30 +1524,33 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
       const tok = tokens[i];
 
       // Function literal: func(...) ... { ... }
-      if (tok.val === "func" && tokens[i + 1]?.val === "(") {
+      if (tok.val === "func" && isPunct(tokens[i + 1], "(")) {
         const fnInfo = findFuncBodyBrace(tokens, i, end, false);
         if (fnInfo) {
-          const close = matchBalanced(tokens, fnInfo.braceIdx);
+          const close = matchBalancedOrEnd(tokens, fnInfo.braceIdx);
+          const preSnap = snapshotScopes(scopes);
           const fnScope = new Map();
           extractFuncParams(tokens, i + 1, fnInfo.braceIdx, fnScope);
           scopes.push(fnScope);
           scanBlock(fnInfo.braceIdx + 1, close, scopes);
           scopes.pop();
+          const fnSnap = snapshotScopes(scopes);
+          mergeScopes(scopes, [fnSnap, preSnap]);
           i = close;
           continue;
         }
       }
 
       // True anonymous struct literal: struct { ... }{ Field: expr, ... }
-      if (tok.val === "struct" && tokens[i + 1]?.val === "{") {
-        const typeClose = matchBalanced(tokens, i + 1);
-        if (tokens[typeClose + 1]?.val === "{") {
+      if (tok.val === "struct" && isPunct(tokens[i + 1], "{")) {
+        const typeClose = matchBalancedOrEnd(tokens, i + 1);
+        if (isPunct(tokens[typeClose + 1], "{")) {
           const litOpen = typeClose + 1;
-          const litClose = matchBalanced(tokens, litOpen);
+          const litClose = matchBalancedOrEnd(tokens, litOpen);
           if (tokens[i - 1]?.val === "]" || (tokens[i - 1]?.val === "*" && tokens[i - 2]?.val === "]")) {
             const elems = splitTopLevel(tokens, litOpen + 1, litClose, ",");
             for (const elem of elems) {
-              if (elem[0]?.val === "{" && elem[elem.length - 1]?.val === "}") {
+              if (isPunct(elem[0], "{") && isPunct(elem[elem.length - 1], "}")) {
                 const entries = splitTopLevel(elem, 1, elem.length - 1, ",");
                 if (onStructEntries) onStructEntries(entries, "anonymous struct", scopes);
               }
@@ -1386,19 +1565,19 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
       }
 
       // Named / slice-of-named composite struct literal: Type{ Field: ... }, []Type{{...}}, []*Type{{...}}
-      if (tokens[i - 1]?.type === "ident" && tok.val === "{") {
+      if (tokens[i - 1]?.type === "ident" && isPunct(tok, "{")) {
         const typeName = canonicalUIStructName(tokens, i, imports);
         const typeStart =
-          tokens[i - 2]?.val === "." && tokens[i - 3]?.type === "ident" ? i - 3 : i - 1;
+          isPunct(tokens[i - 2], ".") && tokens[i - 3]?.type === "ident" ? i - 3 : i - 1;
         const isSliceOfStruct =
           tokens[typeStart - 1]?.val === "]" ||
           (tokens[typeStart - 1]?.val === "*" && tokens[typeStart - 2]?.val === "]");
-        const closeBrace = matchBalanced(tokens, i);
+        const closeBrace = matchBalancedOrEnd(tokens, i);
         if (onStructEntries && !isMapCompositeOpen(tokens, i)) {
           if (isSliceOfStruct && (treatCatalogSharedClean || isUIStructName(typeName))) {
             const elems = splitTopLevel(tokens, i + 1, closeBrace, ",");
             for (const elem of elems) {
-              if (elem[0]?.val === "{" && elem[elem.length - 1]?.val === "}") {
+              if (isPunct(elem[0], "{") && isPunct(elem[elem.length - 1], "}")) {
                 const entries = splitTopLevel(elem, 1, elem.length - 1, ",");
                 onStructEntries(entries, typeName, scopes);
               }
@@ -1415,14 +1594,14 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
         (imports.uiAliases.has(tok.val) ||
           imports.appAliases.has(tok.val) ||
           (onSprintfCall && imports.fmtAliases.has(tok.val))) &&
-        tokens[i + 1]?.val === "." &&
+        isPunct(tokens[i + 1], ".") &&
         tokens[i + 2]?.type === "ident" &&
-        tokens[i + 3]?.val === "(" &&
-        tokens[i - 1]?.val !== "."
+        isPunct(tokens[i + 3], "(") &&
+        !isPunct(tokens[i - 1], ".")
       ) {
         const pkgAlias = tok.val;
         const fnName = tokens[i + 2].val;
-        const close = matchBalanced(tokens, i + 3);
+        const close = matchBalancedOrEnd(tokens, i + 3);
         const args = splitTopLevel(tokens, i + 4, close, ",");
 
         if (onSprintfCall && imports.fmtAliases.has(pkgAlias) && fnName === "Sprintf") {
@@ -1444,13 +1623,13 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
       if (
         (imports.uiDot || imports.appDot) &&
         tok.type === "ident" &&
-        tokens[i + 1]?.val === "(" &&
-        tokens[i - 1]?.val !== "." &&
+        isPunct(tokens[i + 1], "(") &&
+        !isPunct(tokens[i - 1], ".") &&
         tokens[i - 1]?.val !== "func"
       ) {
         const fnName = tok.val;
         if (imports.uiDot && UI_PRINTF_FN_ARGS.has(fnName) && onUITextfCall) {
-          const close = matchBalanced(tokens, i + 1);
+          const close = matchBalancedOrEnd(tokens, i + 1);
           const args = splitTopLevel(tokens, i + 2, close, ",");
           onUITextfCall(fnName, UI_PRINTF_FN_ARGS.get(fnName), args, tok.line, scopes);
           scanExpr(i + 2, close, scopes);
@@ -1463,7 +1642,7 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
             (imports.appDot && APP_PACKAGE_FN_TEXT_ARGS.has(fnName)))
         ) {
           const spec = UI_PACKAGE_FN_TEXT_ARGS.get(fnName) ?? APP_PACKAGE_FN_TEXT_ARGS.get(fnName);
-          const close = matchBalanced(tokens, i + 1);
+          const close = matchBalancedOrEnd(tokens, i + 1);
           const args = splitTopLevel(tokens, i + 2, close, ",");
           onUICall(fnName, spec, args, tok.line, scopes);
           scanExpr(i + 2, close, scopes);
@@ -1474,9 +1653,9 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
 
       // Receiver method call: box.Tooltip(...), menu.Item(...), m.toaster.Show(...), f.Text(...)
       if (
-        tok.val === "." &&
+        isPunct(tok, ".") &&
         tokens[i + 1]?.type === "ident" &&
-        tokens[i + 2]?.val === "("
+        isPunct(tokens[i + 2], "(")
       ) {
         const prev = tokens[i - 1];
         if (
@@ -1484,13 +1663,13 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
           (imports.uiAliases.has(prev.val) ||
             imports.appAliases.has(prev.val) ||
             imports.fmtAliases.has(prev.val)) &&
-          tokens[i - 2]?.val !== "."
+          !isPunct(tokens[i - 2], ".")
         ) {
           continue;
         }
         const mname = tokens[i + 1].val;
         const spec = METHOD_TEXT_ARGS.get(mname) ?? FRAME_METHOD_TEXT_ARGS.get(mname);
-        const close = matchBalanced(tokens, i + 2);
+        const close = matchBalancedOrEnd(tokens, i + 2);
         if (spec && onUICall) {
           const args = splitTopLevel(tokens, i + 3, close, ",");
           onUICall(`.${mname}`, spec, args, tokens[i + 1].line, scopes);
@@ -1502,24 +1681,91 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
     }
   }
 
+  function splitSwitchClauses(bodyStart, bodyEnd) {
+    const starts = [];
+    let depth = 0;
+    for (let i = bodyStart; i < bodyEnd; i++) {
+      const tok = tokens[i];
+      if (depth === 0 && tok.type === "ident" && (tok.val === "case" || tok.val === "default")) {
+        starts.push(i);
+      } else if (tok.type === "punct") {
+        if (tok.val === "(" || tok.val === "[" || tok.val === "{") depth++;
+        else if (tok.val === ")" || tok.val === "]" || tok.val === "}") depth--;
+      }
+    }
+    return starts.map((s, idx) => [s, idx + 1 < starts.length ? starts[idx + 1] : bodyEnd]);
+  }
+
+  function clauseEndsWithFallthrough(bodyStart, bodyEnd) {
+    const stmts = splitStatements(tokens, bodyStart, bodyEnd);
+    if (stmts.length === 0) return false;
+    const [ls, le] = stmts[stmts.length - 1];
+    const trimmed = trimSemis(tokens.slice(ls, le));
+    return trimmed.length === 1 && trimmed[0].type === "ident" && trimmed[0].val === "fallthrough";
+  }
+
+  function scanSwitchOrSelectBody(bodyStart, bodyEnd, scopes) {
+    const clauses = splitSwitchClauses(bodyStart, bodyEnd);
+    if (clauses.length === 0) return;
+
+    const preSnap = snapshotScopes(scopes);
+    const exitSnaps = [];
+    let hasDefault = false;
+    let fallthroughSnap = null;
+
+    for (const [cStart, cEnd] of clauses) {
+      if (tokens[cStart].val === "default") hasDefault = true;
+      restoreScopes(scopes, preSnap);
+      if (fallthroughSnap) {
+        mergeScopes(scopes, [preSnap, fallthroughSnap]);
+      }
+
+      const colon = findTopLevel(tokens, cStart, cEnd, (tok) => isPunct(tok, ":"));
+      scopes.push(new Map());
+      if (colon !== -1) {
+        if (tokens[cStart].val === "case" && cStart + 1 < colon) {
+          if (!processAssignOrDecl(cStart + 1, colon, scopes, false)) {
+            scanExpr(cStart + 1, colon, scopes);
+          }
+        }
+        if (colon + 1 < cEnd) {
+          scanBlock(colon + 1, cEnd, scopes);
+        }
+      }
+      scopes.pop();
+
+      const clauseSnap = snapshotScopes(scopes);
+      if (colon !== -1 && clauseEndsWithFallthrough(colon + 1, cEnd)) {
+        fallthroughSnap = clauseSnap;
+      } else {
+        fallthroughSnap = null;
+        exitSnaps.push(clauseSnap);
+      }
+    }
+
+    if (fallthroughSnap) exitSnaps.push(fallthroughSnap);
+    if (!hasDefault) exitSnaps.push(preSnap);
+    mergeScopes(scopes, exitSnaps);
+  }
+
   function processStatement(start, end, scopes) {
-    while (start + 1 < end && tokens[start]?.type === "ident" && tokens[start + 1]?.val === ":") {
+    while (start + 1 < end && tokens[start]?.type === "ident" && isPunct(tokens[start + 1], ":")) {
       start += 2;
     }
     if (start >= end) return;
     const first = tokens[start];
     if (first.val === "package" || first.val === "import" || first.val === "type") return;
 
-    if (first.val === "{") {
-      const close = matchBalanced(tokens, start);
+    if (isPunct(first, "{")) {
+      const close = matchBalancedOrEnd(tokens, start);
       scopes.push(new Map());
       scanBlock(start + 1, close, scopes);
       scopes.pop();
       return;
     }
 
-    if ((first.val === "const" || first.val === "var") && tokens[start + 1]?.val === "(") {
-      const close = matchBalanced(tokens, start + 1);
+    if ((first.val === "const" || first.val === "var") && isPunct(tokens[start + 1], "(")) {
+      const close = matchBalancedOrEnd(tokens, start + 1);
       for (const [ds, de] of splitStatements(tokens, start + 2, close)) {
         processAssignOrDecl(ds, de, scopes, true);
       }
@@ -1529,7 +1775,7 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
     if (first.val === "func") {
       const fnInfo = findFuncBodyBrace(tokens, start, end, true);
       if (fnInfo) {
-        const close = matchBalanced(tokens, fnInfo.braceIdx);
+        const close = matchBalancedOrEnd(tokens, fnInfo.braceIdx);
         const fnScope = new Map();
         extractFuncParams(tokens, start + 1, fnInfo.braceIdx, fnScope);
         scopes.push(fnScope);
@@ -1559,18 +1805,33 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
             scanExpr(hs, he, scopes);
           }
         }
-        const close = matchBalanced(tokens, braceIdx);
-        scopes.push(new Map());
-        scanBlock(braceIdx + 1, close, scopes);
-        scopes.pop();
-        if (isIf && close + 1 < end && tokens[close + 1].val === "else") {
-          if (tokens[close + 2]?.val === "{") {
-            const elseClose = matchBalanced(tokens, close + 2);
-            scopes.push(new Map());
-            scanBlock(close + 3, elseClose, scopes);
-            scopes.pop();
+        const close = matchBalancedOrEnd(tokens, braceIdx);
+        if (first.val === "switch" || first.val === "select") {
+          scanSwitchOrSelectBody(braceIdx + 1, close, scopes);
+        } else {
+          const preSnap = snapshotScopes(scopes);
+          scopes.push(new Map());
+          scanBlock(braceIdx + 1, close, scopes);
+          scopes.pop();
+          if (isIf) {
+            const thenSnap = snapshotScopes(scopes);
+            let elseSnap = preSnap;
+            if (close + 1 < end && tokens[close + 1].val === "else") {
+              restoreScopes(scopes, preSnap);
+              if (isPunct(tokens[close + 2], "{")) {
+                const elseClose = matchBalancedOrEnd(tokens, close + 2);
+                scopes.push(new Map());
+                scanBlock(close + 3, elseClose, scopes);
+                scopes.pop();
+              } else {
+                processStatement(close + 2, end, scopes);
+              }
+              elseSnap = snapshotScopes(scopes);
+            }
+            mergeScopes(scopes, [thenSnap, elseSnap]);
           } else {
-            processStatement(close + 2, end, scopes);
+            const bodySnap = snapshotScopes(scopes);
+            mergeScopes(scopes, [bodySnap, preSnap]);
           }
         }
         scopes.pop();
@@ -1579,9 +1840,11 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
     }
 
     if (first.val === "case" || first.val === "default") {
-      const colon = findTopLevel(tokens, start, end, (tok) => tok.val === ":");
+      const colon = findTopLevel(tokens, start, end, (tok) => isPunct(tok, ":"));
       if (colon !== -1 && colon + 1 < end) {
+        scopes.push(new Map());
         scanBlock(colon + 1, end, scopes);
+        scopes.pop();
       }
       return;
     }
@@ -1612,8 +1875,8 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
   const pkgScope = new Map();
   for (const [s, e] of splitStatements(tokens, 0, tokens.length)) {
     const first = tokens[s];
-    if ((first?.val === "const" || first?.val === "var") && tokens[s + 1]?.val === "(") {
-      const close = matchBalanced(tokens, s + 1);
+    if ((first?.val === "const" || first?.val === "var") && isPunct(tokens[s + 1], "(")) {
+      const close = matchBalancedOrEnd(tokens, s + 1);
       for (const [ds, de] of splitStatements(tokens, s + 2, close)) {
         processAssignOrDecl(ds, de, [pkgScope], true, { skipScanExpr: true });
       }
@@ -1632,7 +1895,7 @@ function collectCatalogHandwrittenErrors(tokens, imports) {
     treatCatalogSharedClean: true,
     onStructEntries(entries, _structLabel, scopes) {
       for (const entry of entries) {
-        if (entry.length >= 3 && entry[0].type === "ident" && entry[1].val === ":") {
+        if (entry.length >= 3 && entry[0].type === "ident" && isPunct(entry[1], ":")) {
           const fieldExpr = trimSemis(entry.slice(2));
           const taint = evalTextTaint(fieldExpr, scopes, imports, NO_EXEMPTIONS, {
             treatCatalogSharedClean: true,
@@ -1716,7 +1979,7 @@ function scanUICode(tokens, imports, exemptions) {
           entry.length >= 3 &&
           entry[0].type === "ident" &&
           STRUCT_TEXT_FIELDS.has(entry[0].val) &&
-          entry[1].val === ":"
+          entry[1] && isPunct(entry[1], ":")
         ) {
           const fieldExpr = trimSemis(entry.slice(2));
           const taint = evalTextTaint(fieldExpr, scopes, imports, exemptions);

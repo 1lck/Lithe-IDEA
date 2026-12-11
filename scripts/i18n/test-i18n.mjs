@@ -957,6 +957,230 @@ func items() []struct{ id string } {
   await rm(catFile, { force: true });
 });
 
+test("desktop localization verifier covers expanded UI structs, exemption scoping, control-flow merging, switch/select isolation, parens, and multi-assign", { timeout: 15000 }, async (t) => {
+  // 1. UI struct literals outside legacy UI_STRUCT_TYPES (including non-UI packages importing textview/editorview/termview).
+  for (const [label, src, opts] of [
+    ["textview.Spec", 'package custom\nimport "github.com/vivaui/viva/ui/textview"\nfunc f() {\n\t_ = textview.Spec{Label: "Console"}\n}\n', {}],
+    ["aliased textview.Spec", 'package custom\nimport tv "github.com/vivaui/viva/ui/textview"\nfunc f() {\n\t_ = tv.Spec{Label: "Console"}\n}\n', {}],
+    ["dot-imported textview.Spec", 'package custom\nimport . "github.com/vivaui/viva/ui/textview"\nfunc f() {\n\t_ = Spec{Label: "Console"}\n}\n', {}],
+    ["app.Config", 'package custom\nimport "github.com/vivaui/viva/app"\nfunc f() {\n\t_ = app.Config{Title: "Settings"}\n}\n', {}],
+    ["editorview.Config", 'package custom\nimport "github.com/1lck/Lithe-IDEA/desktop/internal/editorview"\nfunc f() {\n\t_ = editorview.Config{Label: "Untitled"}\n}\n', {}],
+    ["editorview.Messages", 'package custom\nimport "github.com/1lck/Lithe-IDEA/desktop/internal/editorview"\nfunc f() {\n\t_ = editorview.Messages{HideMinimap: "Hide Minimap"}\n}\n', {}],
+    ["components.AreaChart", 'package custom\nimport "github.com/vivaui/viva/components"\nfunc f() {\n\t_ = components.AreaChart{Label: "Usage"}\n}\n', {}],
+    ["components.BarChart", 'package custom\nimport "github.com/vivaui/viva/components"\nfunc f() {\n\t_ = components.BarChart{Label: "Requests"}\n}\n', {}],
+    ["termview.Messages Label", 'package custom\nimport "github.com/1lck/Lithe-IDEA/desktop/internal/termview"\nfunc f() {\n\t_ = termview.Messages{Label: "Terminal"}\n}\n', {}],
+    ["termview.Messages ScrollbarLabel", 'package custom\nimport "github.com/1lck/Lithe-IDEA/desktop/internal/termview"\nfunc f() {\n\t_ = termview.Messages{ScrollbarLabel: "Scroll"}\n}\n', {}],
+    ["hovercard.Card", 'package custom\nimport "github.com/vivaui/viva/ui/hovercard"\nfunc f() {\n\t_ = hovercard.Card{Title: "Details", Description: "More info"}\n}\n', {}],
+  ]) {
+    const res = analyzeGoLocalization(src, opts);
+    assert.ok(res.uiViolations.length > 0, `expected UI violation for ${label}`);
+  }
+
+  // Non-UI structs named Config/Spec in a UI package must not trigger false positives.
+  {
+    const res = analyzeGoLocalization(
+      'package workbench\nimport "github.com/vivaui/viva/ui"\ntype Config struct { Title string }\ntype Spec struct { Label string }\nfunc f() {\n\t_ = Config{Title: "internal-id"}\n\t_ = Spec{Label: "internal-id"}\n}\n',
+      { inUIPackage: true },
+    );
+    assert.deepEqual(res.uiViolations, []);
+  }
+
+  // 2. Trailing end-of-line i18n-exempt must not leak to the next line.
+  {
+    const res = analyzeGoLocalization(
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tui.Text(c, "MB") // i18n-exempt: unit: megabyte\n\tui.Text(c, "Save")\n}\n',
+      { inUIPackage: true },
+    );
+    assert.equal(res.exemptionErrors.length, 0);
+    assert.equal(res.uiViolations.length, 1);
+    assert.equal(res.uiViolations[0].callLine, 5);
+  }
+  {
+    const res = analyzeGoLocalization(
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tx := 1 // i18n-exempt: example: wrong line\n\t_ = x\n\tui.Text(c, "Save")\n}\n',
+      { inUIPackage: true },
+    );
+    assert.equal(res.exemptionErrors.length, 1);
+    assert.equal(res.uiViolations.length, 1);
+  }
+  {
+    const res = analyzeGoLocalization(
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\t/* i18n-exempt: unit: megabyte */ ui.Text(c, "MB")\n\tui.Text(c, "Save")\n}\n',
+      { inUIPackage: true },
+    );
+    assert.equal(res.exemptionErrors.length, 0);
+    assert.equal(res.uiViolations.length, 1);
+    assert.equal(res.uiViolations[0].callLine, 5);
+  }
+  {
+    const res = analyzeGoLocalization(
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\t/*\n\t   i18n-exempt: unit: megabyte\n\t*/\n\tui.Text(c, "MB")\n}\n',
+      { inUIPackage: true },
+    );
+    assert.equal(res.exemptionErrors.length, 0);
+    assert.equal(res.uiViolations.length, 0);
+  }
+
+  // 3. Reassigning outer var to i18n.Shared inside nested blocks and conditional branches.
+  for (const [label, src, expectViolation] of [
+    [
+      "unconditional nested block clears outer taint",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\t{\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(c, msg)\n}\n',
+      false,
+    ],
+    [
+      "if/else both translate outer var",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, ok bool, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tif ok {\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t} else {\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(c, msg)\n}\n',
+      false,
+    ],
+    [
+      "use inside if branch after translating outer var",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, ok bool, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tif ok {\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t\tui.Text(c, msg)\n\t}\n}\n',
+      false,
+    ],
+    [
+      "single-branch if translates outer var preserves taint after if",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, ok bool, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tif ok {\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(c, msg)\n}\n',
+      true,
+    ],
+    [
+      "if translates outer var while else leaves it tainted",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, ok bool, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tif ok {\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t} else {\n\t\t_ = msg\n\t}\n\tui.Text(c, msg)\n}\n',
+      true,
+    ],
+    [
+      "closure translating outer var preserves outer taint",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tfn := func() {\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\t_ = fn\n\tui.Text(c, msg)\n}\n',
+      true,
+    ],
+  ]) {
+    const res = analyzeGoLocalization(src, { inUIPackage: true });
+    assert.equal(res.uiViolations.length > 0, expectViolation, label);
+  }
+
+  // 4. switch / select case clause scope isolation and conservative outer mutation handling.
+  for (const [label, src, expectViolation] of [
+    [
+      "switch case shadow does not leak to sibling case",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, tag int, lang i18n.Language) {\n\tmsg := i18n.Shared(lang, "menu.settings")\n\tswitch tag {\n\tcase 1:\n\t\tmsg := "Hardcoded"\n\t\t_ = msg\n\tcase 2:\n\t\tui.Text(c, msg)\n\t}\n}\n',
+      false,
+    ],
+    [
+      "switch case taint caught on subsequent line inside clause",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, tag int) {\n\tswitch tag {\n\tcase 1:\n\t\ta := 1\n\t\tmsg := "Hardcoded"\n\t\t_ = a\n\t\tui.Text(c, msg)\n\t}\n}\n',
+      true,
+    ],
+    [
+      "switch all cases including default translate outer var",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, tag int, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tswitch tag {\n\tcase 1:\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\tdefault:\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(c, msg)\n}\n',
+      false,
+    ],
+    [
+      "switch without default preserves outer taint",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, tag int, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tswitch tag {\n\tcase 1:\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(c, msg)\n}\n',
+      true,
+    ],
+    [
+      "switch case 1 mutates outer var; case 2 stays clean while post-switch is tainted",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, tag int, lang i18n.Language) {\n\tmsg := i18n.Shared(lang, "menu.settings")\n\tswitch tag {\n\tcase 1:\n\t\tmsg = "Hardcoded"\n\tcase 2:\n\t\tui.Text(c, msg)\n\t}\n}\n',
+      false,
+    ],
+    [
+      "switch case 1 mutates outer var; post-switch is tainted",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, tag int, lang i18n.Language) {\n\tmsg := i18n.Shared(lang, "menu.settings")\n\tswitch tag {\n\tcase 1:\n\t\tmsg = "Hardcoded"\n\t}\n\tui.Text(c, msg)\n}\n',
+      true,
+    ],
+    [
+      "select isolates case clauses",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, ch chan string, lang i18n.Language) {\n\tmsg := i18n.Shared(lang, "menu.settings")\n\tselect {\n\tcase msg := <-ch:\n\t\t_ = msg\n\tcase <-ch:\n\t\tui.Text(c, msg)\n\t}\n}\n',
+      false,
+    ],
+    [
+      "select catches hardcoded text in second clause",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, ch chan string) {\n\tselect {\n\tcase v := <-ch:\n\t\t_ = v\n\tdefault:\n\t\tmsg := "Hardcoded"\n\t\tui.Text(c, msg)\n\t}\n}\n',
+      true,
+    ],
+  ]) {
+    const res = analyzeGoLocalization(src, { inUIPackage: true });
+    assert.equal(res.uiViolations.length > 0, expectViolation, label);
+  }
+
+  // 5. stripParens & matchBalanced must not confuse string literals like "(" or ":" with punct tokens.
+  for (const [label, src, expectViolation] of [
+    [
+      "leading string '(' concat with hardcoded text",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tui.Text(c, "(" + "Hardcoded")\n}\n',
+      true,
+    ],
+    [
+      "leading string '(' and trailing ')' around hardcoded text",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tui.Text(c, "(" + "Hardcoded" + ")")\n}\n',
+      true,
+    ],
+    [
+      "leading string '(' concat with clean var",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, name string) {\n\tui.Text(c, "(" + name)\n}\n',
+      false,
+    ],
+    [
+      "trailing string ']' concat with hardcoded text",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tui.Text(c, "Hardcoded" + "]")\n}\n',
+      true,
+    ],
+    [
+      "map literal with ':' string key",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tm := map[string]string{":": "Hardcoded"}\n\tui.Text(c, m[":"])\n}\n',
+      true,
+    ],
+  ]) {
+    const res = analyzeGoLocalization(src, { inUIPackage: true });
+    assert.equal(res.uiViolations.length > 0, expectViolation, label);
+  }
+
+  // 6. Multi-assignment evaluates all RHS expressions against pre-assignment scopes.
+  for (const [label, src, expectViolation] of [
+    [
+      "swap moves taint to second LHS",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, lang i18n.Language) {\n\ta := "Hardcoded"\n\tb := i18n.Shared(lang, "menu.settings")\n\ta, b = b, a\n\tui.Text(c, b)\n}\n',
+      true,
+    ],
+    [
+      "swap clears first LHS",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, lang i18n.Language) {\n\ta := "Hardcoded"\n\tb := i18n.Shared(lang, "menu.settings")\n\ta, b = b, a\n\tui.Text(c, a)\n}\n',
+      false,
+    ],
+    [
+      "swap clears second LHS when first was clean",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, lang i18n.Language) {\n\ta := i18n.Shared(lang, "menu.settings")\n\tb := "Hardcoded"\n\ta, b = b, a\n\tui.Text(c, b)\n}\n',
+      false,
+    ],
+    [
+      "multi short-decl reads pre-assignment first LHS",
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, lang i18n.Language) {\n\ta := "Hardcoded"\n\ta, d := i18n.Shared(lang, "menu.settings"), a\n\tui.Text(c, d)\n}\n',
+      true,
+    ],
+  ]) {
+    const res = analyzeGoLocalization(src, { inUIPackage: true });
+    assert.equal(res.uiViolations.length > 0, expectViolation, label);
+  }
+
+  // End-to-end verifier check for textview.Spec in a package outside UI_PACKAGES.
+  const root = await fixture(t);
+  const customDir = path.join(root, "desktop/internal/customtext");
+  await mkdir(customDir, { recursive: true });
+  await writeFile(
+    path.join(customDir, "spec.go"),
+    'package customtext\nimport "github.com/vivaui/viva/ui/textview"\nfunc makeSpec() textview.Spec { return textview.Spec{Label: "Console"} }\n',
+  );
+  const res = spawnSync(
+    process.execPath,
+    [path.join(root, "scripts/i18n/verify-app-language-localization.mjs")],
+    { encoding: "utf8", timeout: 5000 },
+  );
+  assert.notEqual(res.status, 0);
+  assert.match(res.stderr, /desktop interface text must use shared\/i18n/);
+});
+
 test("repository localization check scans full desktop tree with zero violations", { timeout: 15000 }, async () => {
   const { filesScanned, violations } = await verifyLocalization(ROOT);
   assert.ok(filesScanned > 1000, `expected > 1000 scanned Go files, got ${filesScanned}`);
