@@ -153,31 +153,39 @@ func (a *App) agentHistoryFilter(c ui.C, p *project, anchor ui.Box, lang i18n.La
 	if h.popup != agentPopupFilter {
 		return
 	}
-	small := a.theme.Metrics.FontSizeS
+	small := float32(11)
 	open := true
 	spec := ui.PopoverSpec{
 		Align: ui.End, AlignOffset: 26, Offset: 1, Width: 256, Padding: 10, ConsumeOutsidePress: true,
-		Title: i18n.Shared(lang, "desktop.agents.history.filterTitle"),
 	}
-	a.agentPopover(c, anchor, &open, spec, func() {
+	closed := a.agentPopover(c, anchor, &open, spec, func() {
 		t := a.agentTokens()
-		ui.Column(c).FillWidth().Gap(10).Children(func() {
+		ui.Column(c).FillWidth().Gap(10).Hit(ui.ID(c.Part("filter-body")), i18n.Shared(lang, "desktop.agents.history.filter.title")).Children(func() {
+			ui.Text(c.Part("filter-title"), i18n.Shared(lang, "desktop.agents.history.filter.title")).FontSize(12).Weight(gfx.WeightSemibold).LineHeight(18).Color(t.textPrimary)
 			ui.Column(c.Part("scope")).FillWidth().Gap(5).Children(func() {
-				ui.Text(c.Part("scope-label"), i18n.Shared(lang, "desktop.agents.history.filterScopeShort")).FontSize(small).Color(t.textMuted)
-				ui.Row(c.Part("scope-choices")).FillWidth().Gap(4).Children(func() {
+				ui.Text(c.Part("scope-label"), i18n.Shared(lang, "desktop.agents.history.filterScopeShort")).FontSize(small).LineHeight(16.5).Color(t.textMuted)
+				ui.Row(c.Part("scope-choices")).FillWidth().Gap(4).Items(ui.Center).Children(func() {
 					for _, option := range []struct {
 						scope agentHistoryScope
 						label string
 					}{
 						{agentScopeWorkspace, i18n.Shared(lang, "desktop.agents.history.scopeWorkspace")},
-						{agentScopeProject, i18n.Shared(lang, "desktop.agents.history.scopeProject")},
+						{agentScopeProject, i18n.Shared(lang, "desktop.agents.history.filter.scopeProject")},
 						{agentScopeAll, i18n.Shared(lang, "desktop.agents.history.scopeAll")},
 					} {
-						button := ui.ButtonBase(c.KeyInt(int(option.scope)), option.label).Height(24).PadX(8).Radius(agentRadiusMD).Border(1, t.border).FontSize(11).Color(t.textSecondary)
+						buttonWidth := c.Canvas().TextWidth(option.label, 11) + 18
+						button := ui.ButtonBase(c.KeyInt(int(option.scope)), option.label).Width(buttonWidth).Height(24).PadX(8).Radius(agentRadiusLG).Border(1, t.border).FontSize(11).Color(t.textSecondary).Items(ui.Center).Justify(ui.Center)
 						if h.scope == option.scope {
 							button = button.Background(t.accentSoft).Border(1, t.accentBorder).Color(t.accentText)
 						}
 						button = button.Hover(ui.Look{}.Background(t.surfaceHover).Color(t.textPrimary))
+						button.Children(func() {
+							ink := t.textSecondary
+							if h.scope == option.scope {
+								ink = t.accentText
+							}
+							ui.Text(c, option.label).FontSize(11).Color(ink)
+						})
 						if button.Clicked() {
 							chosen := option.scope
 							c.After(func() {
@@ -189,7 +197,7 @@ func (a *App) agentHistoryFilter(c ui.C, p *project, anchor ui.Box, lang i18n.La
 				})
 			})
 			ui.Column(c.Part("agent-filter")).FillWidth().Gap(5).Children(func() {
-				ui.Text(c.Part("agent-filter-label"), i18n.Shared(lang, "desktop.agents.history.filterAgents")).FontSize(small).Color(a.colors.Subtle)
+				ui.Text(c.Part("agent-filter-label"), i18n.Shared(lang, "desktop.agents.history.filter.agentHeading")).FontSize(small).LineHeight(16.5).Color(t.textMuted)
 				if len(v.readableAgents()) == 0 {
 					return
 				}
@@ -223,14 +231,19 @@ func (a *App) agentHistoryFilter(c ui.C, p *project, anchor ui.Box, lang i18n.La
 				}
 			})
 			ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
-				if ui.ButtonBase(c.Key("reset"), i18n.Shared(lang, "desktop.agents.history.filterReset")).Height(22).PadX(7).Radius(agentRadiusXS).FontSize(11).Color(t.textSecondary).Disabled(h.filtersActive() == 0).
-					Hover(ui.Look{}.Color(t.textPrimary)).Clicked() {
+				resetLabel := i18n.Shared(lang, "desktop.agents.history.filter.reset")
+				reset := ui.ButtonBase(c.Key("reset"), resetLabel).Width(c.Canvas().TextWidth(resetLabel, 11) + 16).Height(22).PadX(8).Radius(agentRadiusXS).FontSize(11).Color(t.textSecondary).Disabled(h.filtersActive() == 0).
+					Hover(ui.Look{}.Color(t.textPrimary))
+				reset.Children(func() {
+					ui.Text(c, resetLabel).FontSize(11).Color(t.textSecondary)
+				})
+				if reset.Clicked() {
 					c.After(func() { a.resetAgentHistoryFilter(p) })
 				}
 			})
 		})
 	})
-	if !open {
+	if closed || !open {
 		h.popup = agentPopupNone
 	}
 }

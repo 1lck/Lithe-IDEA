@@ -232,6 +232,26 @@
       ]
     },
     {
+      "id": "desktop.agents.history.filter.title",
+      "description": "Title shown inside the History filter popover.",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.history.filter.scopeProject",
+      "description": "Project scope label in the History filter popover.",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.history.filter.agentHeading",
+      "description": "Agent section heading in the History filter popover.",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.history.filter.reset",
+      "description": "Reset action in the History filter popover.",
+      "platforms": ["desktop"]
+    },
+    {
       "id": "desktop.agents.switcher.searchPlaceholder",
       "description": "Search the open Agent conversations in the switcher popover.",
       "platforms": [
@@ -279,7 +299,11 @@
       "desktop.agents.switcher.searchPlaceholder": "Search {count} open conversations…",
       "desktop.agents.switcher.location": "{agent} · {location}",
       "desktop.agents.history.filterAllAgents": "All installed agents ({count})",
-      "desktop.agents.history.filterScopeShort": "Scope"
+      "desktop.agents.history.filterScopeShort": "Scope",
+      "desktop.agents.history.filter.title": "Filter history",
+      "desktop.agents.history.filter.scopeProject": "Whole project",
+      "desktop.agents.history.filter.agentHeading": "Filter by AI plugin",
+      "desktop.agents.history.filter.reset": "Reset filters"
     },
     "zh-CN": {
       "desktop.agents.header.openTab": "标签页打开",
@@ -311,7 +335,11 @@
       "desktop.agents.switcher.searchPlaceholder": "搜索进行中的会话（{count}）…",
       "desktop.agents.switcher.location": "{agent} · {location}",
       "desktop.agents.history.filterAllAgents": "全部已安装插件（{count}）",
-      "desktop.agents.history.filterScopeShort": "范围"
+      "desktop.agents.history.filterScopeShort": "范围",
+      "desktop.agents.history.filter.title": "筛选历史会话",
+      "desktop.agents.history.filter.scopeProject": "整个项目",
+      "desktop.agents.history.filter.agentHeading": "按 AI 插件筛选",
+      "desktop.agents.history.filter.reset": "重置筛选"
     }
   }
 }

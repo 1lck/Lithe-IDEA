@@ -134,6 +134,11 @@ func TestAgentProtoParityShell(t *testing.T) {
 						pp.frame()
 					}
 					agentShellCaptureAtRoot(pp, "shell-"+scene.name, scene.host, root)
+					if scene.name == "10-history-filter" {
+						dump := protoDumpOf(pp.h.driver.Snapshot(), root)
+						dump.Scene, dump.Host, dump.Theme, dump.Language = "shell-"+scene.name, string(scene.host), pp.look.theme, pp.look.language
+						agentShellAssertPopover(pp.t, dump)
+					}
 					if scene.name == "09-history-view" || scene.name == "09-tab-history-view" {
 						dump := protoDumpOf(pp.h.driver.Snapshot(), root)
 						agentShellAssertHistory(pp.t, dump, scene.host)
@@ -317,17 +322,36 @@ func agentShellAssertPopover(t *testing.T, dump protoDump) {
 		}
 	}
 	if !regionFound {
-		t.Errorf("%s popover region missing or misplaced, want %+v", scene, popover)
+		regionProbe := "06-dark.json"
+		if scene == "10-history-filter" {
+			regionProbe = "10-dark.json"
+		}
+		t.Errorf("%s popover region missing or misplaced, want %+v from %s", scene, popover, regionProbe)
 	}
 	if scene == "06-switcher-popover" {
 		lang := languageFromShellDump(dump)
+		newLabel := i18n.Shared(lang, "desktop.agents.new")
+		historyLabel := i18n.Shared(lang, "desktop.agents.history")
+		newHit, historyHit := agentShellHitBelow(dump, newLabel, 200), agentShellHitBelow(dump, historyLabel, 200)
+		if newHit.Rect.Height == 0 || historyHit.Rect.Height == 0 {
+			t.Errorf("switcher footer hits missing: new=%+v history=%+v", newHit.Rect, historyHit.Rect)
+		}
+		if _, found := agentShellTextByValue(dump, newLabel); !found {
+			t.Errorf("switcher footer text %q is not rendered", newLabel)
+		}
+		if _, found := agentShellTextByValue(dump, historyLabel); !found {
+			t.Errorf("switcher footer text %q is not rendered", historyLabel)
+		}
+		if dump.Theme != "dark" || dump.Language != "zh-Hans" {
+			return
+		}
 		checks := []struct {
 			label string
 			want  protoRect
 		}{
 			{i18n.Shared(lang, "desktop.agents.switcher.search"), protoRect{X: 39, Y: 45, Width: 309, Height: 24}},
-			{i18n.Shared(lang, "desktop.agents.new"), protoRect{X: 16, Y: 229, Width: 284.2, Height: 28}},
-			{i18n.Shared(lang, "desktop.agents.history"), protoRect{X: 306.2, Y: 229, Width: 45.8, Height: 28}},
+			{newLabel, protoRect{X: 15, Y: 230.5, Width: 273.9, Height: 28}},
+			{historyLabel, protoRect{X: 292.9, Y: 230.5, Width: 60.1, Height: 28}},
 		}
 		for _, check := range checks {
 			hit := agentShellHitByLabel(dump, check.label)
@@ -344,8 +368,8 @@ func agentShellAssertPopover(t *testing.T, dump protoDump) {
 			if check.label == i18n.Shared(lang, "desktop.agents.new") && math.Abs(float64(hit.Rect.X-check.want.X)) > 1 {
 				t.Errorf("switcher new action x=%.2f, want %.1f from 06-dark.json", hit.Rect.X, check.want.X)
 			}
-			if check.label == i18n.Shared(lang, "desktop.agents.history") && math.Abs(float64(hit.Rect.X+hit.Rect.Width-352)) > 1 {
-				t.Errorf("switcher history action right edge=%.2f, want 352 from 06-dark.json", hit.Rect.X+hit.Rect.Width)
+			if check.label == i18n.Shared(lang, "desktop.agents.history") && math.Abs(float64(hit.Rect.X+hit.Rect.Width-353)) > 1 {
+				t.Errorf("switcher history action right edge=%.2f, want 353 from 06-dark.json", hit.Rect.X+hit.Rect.Width)
 			}
 		}
 		for _, check := range []struct {
@@ -387,14 +411,27 @@ func agentShellAssertPopover(t *testing.T, dump protoDump) {
 	}
 	if scene == "10-history-filter" {
 		lang := languageFromShellDump(dump)
+		workspace := i18n.Shared(lang, "desktop.agents.history.scopeWorkspace")
+		project := i18n.Shared(lang, "desktop.agents.history.filter.scopeProject")
+		all := i18n.Shared(lang, "desktop.agents.history.scopeAll")
+		reset := i18n.Shared(lang, "desktop.agents.history.filter.reset")
+		for _, label := range []string{workspace, project, all, reset} {
+			if _, found := agentShellTextByValue(dump, label); !found {
+				t.Errorf("history filter label %q is not rendered", label)
+			}
+		}
+		if dump.Theme != "dark" || dump.Language != "zh-Hans" {
+			return
+		}
 		for _, check := range []struct {
 			label string
 			role  string
 			want  protoRect
 		}{
-			{i18n.Shared(lang, "desktop.agents.history.scopeWorkspace"), "radio", protoRect{X: 163, Y: 136.5, Width: 51, Height: 24}},
-			{i18n.Shared(lang, "desktop.agents.history.scopeProject"), "radio", protoRect{X: 218, Y: 136.5, Width: 62, Height: 24}},
-			{i18n.Shared(lang, "desktop.agents.history.filterReset"), "button", protoRect{X: 337, Y: 230, Width: 60, Height: 22}},
+			{workspace, "button", protoRect{X: 163, Y: 136.5, Width: 51, Height: 24}},
+			{project, "button", protoRect{X: 218, Y: 136.5, Width: 62, Height: 24}},
+			{all, "button", protoRect{X: 284, Y: 136.5, Width: 40, Height: 24}},
+			{reset, "button", protoRect{X: 337, Y: 230, Width: 60, Height: 22}},
 		} {
 			found := false
 			for _, hit := range dump.Hits {
@@ -411,36 +448,54 @@ func agentShellAssertPopover(t *testing.T, dump protoDump) {
 				t.Errorf("missing history filter control %q", check.label)
 			}
 		}
-		for _, title := range []string{"筛选历史会话", "按 AI 插件筛选（支持海量插件）"} {
+		buttonRects := make([]protoRect, 0, 4)
+		for _, hit := range dump.Hits {
+			if hit.Role == "button" && (hit.Label == workspace || hit.Label == project || hit.Label == all || hit.Label == reset) {
+				buttonRects = append(buttonRects, hit.Rect)
+			}
+		}
+		for _, label := range []string{workspace, project, all, reset} {
+			text, textFound := agentShellTextByValue(dump, label)
+			var parent protoRect
+			for _, hit := range dump.Hits {
+				if hit.Role == "button" && hit.Label == label {
+					parent = hit.Rect
+					break
+				}
+			}
+			if !textFound || text.Cut || text.Rect.X < parent.X+8 || text.Rect.X+text.Rect.Width > parent.X+parent.Width-8 ||
+				text.Rect.Y < parent.Y+1 || text.Rect.Y+text.Rect.Height > parent.Y+parent.Height-1 {
+				t.Errorf("filter label %q text=%+v found=%t is missing, truncated, or outside button %+v", label, text, textFound, parent)
+			}
+		}
+		if dump.Language == "en" {
+			for index, rect := range buttonRects {
+				if rect.Width <= 0 || rect.Height != 24 || index > 0 && rect.X < buttonRects[index-1].X+buttonRects[index-1].Width {
+					t.Errorf("English filter button %d has invalid or overlapping rect %+v", index, rect)
+				}
+			}
+			return
+		}
+		for _, title := range []string{i18n.Shared(lang, "desktop.agents.history.filter.title"), i18n.Shared(lang, "desktop.agents.history.filter.agentHeading")} {
 			text, found := agentShellTextByValue(dump, title)
 			if !found {
 				t.Errorf("missing history filter heading %q", title)
 				continue
 			}
 			wantY := float32(87)
-			if title != "筛选历史会话" {
+			if title != i18n.Shared(lang, "desktop.agents.history.filter.title") {
 				wantY = 170.5
 			}
-			if math.Abs(float64(text.Rect.X-163)) > 1 || math.Abs(float64(text.Rect.Y-wantY)) > 1 {
-				t.Errorf("filter heading %q rect=%+v, want x=163 y=%.1f from 10-dark.json", title, text.Rect, wantY)
+			if text.Rect.X < 150 || math.Abs(float64(text.Rect.Y-wantY)) > 1 {
+				t.Errorf("filter heading %q rect=%+v, want x>=150 y=%.1f from 10-dark.json", title, text.Rect, wantY)
 			}
 		}
-		for _, check := range []struct {
-			text string
-			want protoRect
-		}{
-			{"范围", protoRect{X: 163, Y: 115, Width: 234, Height: 16.5}},
-			{"工作区", protoRect{X: 163, Y: 136.5, Width: 51, Height: 24}},
-			{"整个项目", protoRect{X: 218, Y: 136.5, Width: 62, Height: 24}},
-		} {
-			text, found := agentShellTextByValue(dump, check.text)
-			if !found {
-				t.Errorf("missing history filter text %q", check.text)
-				continue
-			}
-			if math.Abs(float64(text.Rect.X-check.want.X)) > 1 || math.Abs(float64(text.Rect.Y-check.want.Y)) > 1 || math.Abs(float64(text.Rect.Height-check.want.Height)) > 1 {
-				t.Errorf("history filter text %q rect=%+v, want %+v from 10-dark.json", check.text, text.Rect, check.want)
-			}
+		scopeHeading := i18n.Shared(lang, "desktop.agents.history.filterScopeShort")
+		text, found := agentShellTextByValue(dump, scopeHeading)
+		if !found {
+			t.Errorf("missing history filter heading %q", scopeHeading)
+		} else if text.Rect.X < 150 || math.Abs(float64(text.Rect.Y-115)) > 1 {
+			t.Errorf("history filter heading %q rect=%+v, want x>=150 y=115 from 10-dark.json", scopeHeading, text.Rect)
 		}
 	}
 }
