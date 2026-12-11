@@ -3,6 +3,7 @@ package workbench
 import (
 	"path/filepath"
 	"strconv"
+	"sync"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/app"
@@ -40,6 +41,8 @@ func (w windowWake) Invalidate() {
 
 // windowSessions are the workbenches of one window.
 type windowSessions struct {
+	// mu guards concurrent cross-window reads of list and retired via everyOne.
+	mu sync.Mutex
 	// list holds the workbenches of the open tabs, in the order of the strip. It always holds
 	// at least one, which shows the welcome screen when it has no project.
 	list []*App
@@ -266,6 +269,8 @@ func (s *windowSessions) everyOne() []*App {
 	if s == nil {
 		return nil
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return append(append([]*App(nil), s.list...), s.retired...)
 }
 
@@ -310,7 +315,9 @@ func (s *windowSessions) openTab(path string) { s.openTabWith(path, nil) }
 // workbench before its project opens, so what it sets is there when the project is.
 func (s *windowSessions) openTabWith(path string, prepare func(*App)) {
 	a := New(s.options)
+	s.mu.Lock()
 	s.list = append(s.list, a)
+	s.mu.Unlock()
 	s.activate(a)
 	a.reloadPluginLanguages()
 	a.loadGitHubAccount()
@@ -328,7 +335,9 @@ func (s *windowSessions) openRemoteTab(from *App, target remoteTarget) {
 	a := New(s.options)
 	a.remoteBundle, a.remoteAnchor, a.remoteAfter = from.remoteBundle, from.remoteAnchor, from.remoteAfter
 	a.remoteSecretStore = from.remoteSecretStore
+	s.mu.Lock()
 	s.list = append(s.list, a)
+	s.mu.Unlock()
 	s.activate(a)
 	a.reloadPluginLanguages()
 	a.loadGitHubAccount()
@@ -339,7 +348,12 @@ func (s *windowSessions) openRemoteTab(from *App, target remoteTarget) {
 // other tabs. The tab beside it is then shown. The last workbench stays and shows the welcome
 // screen.
 func (s *windowSessions) leave(a *App) {
-	if s == nil || len(s.list) < 2 {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	if len(s.list) < 2 {
+		s.mu.Unlock()
 		return
 	}
 	at := -1
@@ -349,12 +363,18 @@ func (s *windowSessions) leave(a *App) {
 		}
 	}
 	if at < 0 {
+		s.mu.Unlock()
 		return
 	}
 	s.list = append(s.list[:at:at], s.list[at+1:]...)
 	s.retired = append(s.retired, a)
+	var activateFallback *App
 	if s.active == a {
-		s.activate(s.list[min(at, len(s.list)-1)])
+		activateFallback = s.list[min(at, len(s.list)-1)]
+	}
+	s.mu.Unlock()
+	if activateFallback != nil {
+		s.activate(activateFallback)
 	}
 	a.cancelGitHubAccount()
 	a.unsubscribeSettings()

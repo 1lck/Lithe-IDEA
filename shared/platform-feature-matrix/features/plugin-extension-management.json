@@ -19,6 +19,7 @@
       "desktop/internal/pluginservice/lifecycle_tx_test.go",
       "desktop/internal/workbench/plugins.go",
       "desktop/internal/workbench/plugin_programs.go",
+      "desktop/internal/workbench/plugin_displace.go",
       "desktop/internal/workbench/plugin_lifecycle_tx_test.go"
     ]
   },
@@ -35,6 +36,7 @@
       "desktop/internal/pluginservice/lifecycle_tx_test.go",
       "desktop/internal/workbench/plugins.go",
       "desktop/internal/workbench/plugin_programs.go",
+      "desktop/internal/workbench/plugin_displace.go",
       "desktop/internal/workbench/plugin_lifecycle_tx_test.go"
     ]
   },
@@ -51,6 +53,7 @@
       "desktop/internal/pluginservice/lifecycle_tx_test.go",
       "desktop/internal/workbench/plugins.go",
       "desktop/internal/workbench/plugin_programs.go",
+      "desktop/internal/workbench/plugin_displace.go",
       "desktop/internal/workbench/plugin_lifecycle_tx_test.go",
       "desktop/internal/pluginpkg/dirs_other.go"
     ]

@@ -40,7 +40,7 @@ type runtimePreparation struct {
 }
 
 func (s *Service) preparationKey(id string) runtimePreparationKey {
-	return runtimePreparationKey{root: NormalizeRoot(s.Root), plugin: id}
+	return runtimePreparationKey{root: s.NormalizedRoot(), plugin: id}
 }
 
 func (s *Service) beginRuntimePreparation(ctx context.Context, id string) (context.Context, *runtimePreparation, error) {

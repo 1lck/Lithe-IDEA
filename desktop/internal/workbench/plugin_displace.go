@@ -51,9 +51,9 @@ func (a *App) describeDisplacement(ctx context.Context, enabledID string, displa
 
 // stopDisplaced stops the programs of every displaced plugin and tells the user
 // which plugin was turned off and why. The choice is already recorded, so no start
-// picks the plugin again; once a plugin stopped, the enabled plugin's server starts
-// for the documents of the shared languages that are open unless superseded.
-func (a *App) stopDisplaced(d displacement, ownerTicket *pluginservice.LifecycleTicket) {
+// picks the plugin again; once a plugin stopped, the currently enabled plugin's
+// server starts for the documents of the shared languages that are open.
+func (a *App) stopDisplaced(d displacement) {
 	if a.plugins == nil || len(d.displaced) == 0 {
 		return
 	}
@@ -75,15 +75,6 @@ func (a *App) stopDisplaced(d displacement, ownerTicket *pluginservice.Lifecycle
 					a.backgroundFailed("plugin_displace", err)
 				}
 				if a.project != p || p == nil {
-					return
-				}
-				if ownerTicket != nil && !ownerTicket.IsCurrent() {
-					return
-				}
-				a.pluginServerMu.Lock()
-				suppressed := a.pluginServerSuppressed[d.enabledID]
-				a.pluginServerMu.Unlock()
-				if suppressed {
 					return
 				}
 				for _, languageID := range languages {

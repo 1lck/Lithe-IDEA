@@ -341,8 +341,13 @@ func TestLifecycleOverlapInstallAndUninstallInBothOrders(t *testing.T) {
 		}
 
 		unlockPrepare()
-		<-installDone
-		<-uninstallDone
+		for _, ch := range []chan struct{}{installDone, uninstallDone} {
+			select {
+			case <-ch:
+			case <-ctx.Done():
+				t.Fatalf("install/uninstall worker did not finish: %v", ctx.Err())
+			}
+		}
 		if !out.Installed || out.CommitErr != nil || out.EnableErr != nil {
 			t.Fatalf("install outcome = %+v", out)
 		}
@@ -419,8 +424,13 @@ func TestLifecycleOverlapInstallAndUninstallInBothOrders(t *testing.T) {
 		}()
 
 		unlock()
-		<-uninstallDone
-		<-installDone
+		for _, ch := range []chan struct{}{uninstallDone, installDone} {
+			select {
+			case <-ch:
+			case <-ctx.Done():
+				t.Fatalf("uninstall/install worker did not finish: %v", ctx.Err())
+			}
+		}
 		if uninstallErr != nil {
 			t.Fatalf("uninstall failed: %v", uninstallErr)
 		}
@@ -504,12 +514,31 @@ func TestLifecycleRootNormalizationMatchesEquivalentPaths(t *testing.T) {
 	if !SameRoot(serviceA.Root, serviceB.Root) {
 		t.Fatalf("SameRoot(%q, %q) = false", serviceA.Root, serviceB.Root)
 	}
+
+	linkParent := t.TempDir()
+	linkRoot := filepath.Join(linkParent, "plugins-symlink")
+	if err := os.Symlink(root, linkRoot); err != nil {
+		t.Fatal(err)
+	}
+	serviceSym, err := OpenAnother(&fakeKernel{}, prefs, linkRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !SameRoot(root, linkRoot) {
+		t.Fatalf("SameRoot(%q, %q) = false for symlink", root, linkRoot)
+	}
+	if serviceA.NormalizedRoot() != serviceSym.NormalizedRoot() {
+		t.Fatalf("NormalizedRoot mismatch across symlink: %q vs %q", serviceA.NormalizedRoot(), serviceSym.NormalizedRoot())
+	}
+	if !SameRoot(filepath.Join(root, "missing", "child"), filepath.Join(linkRoot, "missing", "child")) {
+		t.Fatal("SameRoot failed for non-existent child under symlinked ancestor")
+	}
 	installTxFixture(t, root, id)
 
 	ticketA := serviceA.ReserveLifecycle(id)
 	defer ticketA.Release()
-	if !serviceB.HasActiveLifecycle(id) {
-		t.Fatal("equivalent normalized root did not observe active lifecycle")
+	if !serviceB.HasActiveLifecycle(id) || !serviceSym.HasActiveLifecycle(id) {
+		t.Fatal("equivalent normalized/symlink root did not observe active lifecycle")
 	}
 
 	ticketEarly := serviceB.ReserveLifecycle(id)
@@ -520,17 +549,53 @@ func TestLifecycleRootNormalizationMatchesEquivalentPaths(t *testing.T) {
 	if err := ticketA.Acquire(ctx); err != nil {
 		t.Fatalf("ticketA acquire failed: %v", err)
 	}
-	obs := serviceB.ObserveDisplaced(id)
+	obs := serviceSym.ObserveDisplaced(id)
 	if ticketA.IsCurrent() {
-		t.Fatal("ObserveDisplaced on equivalent root did not invalidate ticketA")
+		t.Fatal("ObserveDisplaced on symlinked root did not invalidate ticketA")
 	}
 	if !obs.IsCurrent() {
 		t.Fatal("fresh displacement observation is not current")
 	}
+
+	releaseStop := serviceSym.holdRuntimeStop(id)
+	if _, _, busyErr := serviceA.BeginRuntimeInstallation(ctx, id); !errors.Is(busyErr, ErrRuntimeBusy) {
+		releaseStop()
+		t.Fatalf("symlink service holdRuntimeStop did not block installation: %v", busyErr)
+	}
+	releaseStop()
+
 	ticketA.Release()
-	if serviceB.HasActiveLifecycle(id) {
+	if serviceB.HasActiveLifecycle(id) || serviceSym.HasActiveLifecycle(id) {
 		t.Fatal("lane stayed active after ticketA released")
 	}
 
 	_ = pluginhost.Declared()
+}
+
+func TestCommitInstallPreservesCleanupError(t *testing.T) {
+	const id = "io.github.example.cleanup-err"
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	root := t.TempDir()
+	service, err := Open(core.NewClient(), store.At(t.TempDir()), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := prepareTxPlan(t, service, id, "1.0.0")
+	wantCleanupErr := errors.New("injected lock release failure")
+	out := service.commitInstall(ctx, nil, plan, nil, func(ctx context.Context, pluginID string) (context.Context, func() error, error) {
+		work, finish, err := service.BeginRuntimeInstallation(ctx, pluginID)
+		if err != nil {
+			return nil, nil, err
+		}
+		return work, func() error {
+			return errors.Join(finish(), wantCleanupErr)
+		}, nil
+	})
+	if !out.Installed || !out.Enabled || out.CommitErr != nil || out.EnableErr != nil {
+		t.Fatalf("unexpected commit outcome: %+v", out)
+	}
+	if !errors.Is(out.CleanupErr, wantCleanupErr) {
+		t.Fatalf("CleanupErr = %v, want %v (named return regression)", out.CleanupErr, wantCleanupErr)
+	}
 }

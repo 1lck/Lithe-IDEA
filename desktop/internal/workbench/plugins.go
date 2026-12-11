@@ -258,8 +258,9 @@ func (a *App) commitPluginInstall(ctx context.Context, plan plugininstall.Plan, 
 		}
 		// Always stop displaced plugins' programs even if a later transaction
 		// for plan.ID superseded this install callback; stopDisplaced checks
-		// displacement observations and owner ticket before acting.
-		a.stopDisplaced(displaced, ticket)
+		// displacement observations before acting and startPluginServer picks
+		// whichever plugin currently owns each shared language.
+		a.stopDisplaced(displaced)
 		if ticket.IsCurrent() {
 			// Enabling only opens launch admission when Core's confirmInstall
 			// kept or turned the plugin enabled (explicitly disabled updates
@@ -335,7 +336,7 @@ func (a *App) setPluginEnabled(id string, enabled bool) {
 			if err != nil {
 				a.operationFailed("plugin_enable", err)
 			}
-			a.stopDisplaced(displaced, ticket)
+			a.stopDisplaced(displaced)
 			if ticket.IsCurrent() {
 				// Enabling and disabling both change the detected build systems across tabs.
 				a.publishPluginLifecycleChange(id, enabled && err == nil, err == nil, ticket)

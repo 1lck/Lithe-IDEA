@@ -2,27 +2,73 @@ package pluginservice
 
 import (
 	"context"
+	"errors"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
 )
 
 const maxLifecycleLatestEntries = 4096
 
 // NormalizeRoot returns the canonical plugin-root key used to match services
-// across project tabs and native windows on the same host.
+// across project tabs and native windows on the same host, resolving symlinks
+// and Windows directory junctions along the nearest existing ancestor.
 func NormalizeRoot(root string) string {
-	clean := filepath.Clean(root)
-	if runtime.GOOS == "windows" {
-		return strings.ToLower(clean)
+	if root == "" {
+		return ""
 	}
-	return clean
+	clean := filepath.Clean(root)
+	canonical := clean
+	var tail []string
+	for {
+		resolved, err := toolchain.ResolveNativePath(canonical)
+		if err == nil {
+			canonical = resolved
+			break
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			canonical = clean
+			tail = nil
+			break
+		}
+		parent := filepath.Dir(canonical)
+		if parent == canonical {
+			canonical = clean
+			tail = nil
+			break
+		}
+		tail = append(tail, filepath.Base(canonical))
+		canonical = parent
+	}
+	for i := len(tail) - 1; i >= 0; i-- {
+		canonical = filepath.Join(canonical, tail[i])
+	}
+	canonical = filepath.Clean(canonical)
+	if runtime.GOOS == "windows" {
+		return strings.ToLower(canonical)
+	}
+	return canonical
 }
 
 // SameRoot reports whether two plugin root paths identify the same directory.
 func SameRoot(a, b string) bool {
 	return NormalizeRoot(a) == NormalizeRoot(b)
+}
+
+// NormalizedRoot returns the pre-normalized plugin-root key for s without
+// performing disk syscalls when s was assembled by Open or OpenAnother.
+func (s *Service) NormalizedRoot() string {
+	if s == nil {
+		return ""
+	}
+	if s.normalizedRoot != "" {
+		return s.normalizedRoot
+	}
+	return NormalizeRoot(s.Root)
 }
 
 type lifecycleWaiter struct {

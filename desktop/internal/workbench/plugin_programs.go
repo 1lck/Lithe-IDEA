@@ -155,8 +155,9 @@ func (a *App) detachPluginPrograms(id string) (*pluginservice.LanguageSession, f
 			failures = append(failures, wait(ctx))
 		}
 		type peerDetach struct {
-			peer peerPluginWindow
-			ch   chan peerDetachResult
+			peer   peerPluginWindow
+			ch     chan peerDetachResult
+			postTo func(*App)
 		}
 		dispatched := make([]peerDetach, 0, len(peers))
 		for _, peer := range peers {
@@ -175,10 +176,10 @@ func (a *App) detachPluginPrograms(id string) (*pluginservice.LanguageSession, f
 				})
 			}
 			postTo(peer.app)
-			dispatched = append(dispatched, peerDetach{peer: peer, ch: ch})
+			dispatched = append(dispatched, peerDetach{peer: peer, ch: ch, postTo: postTo})
 		}
 		for _, item := range dispatched {
-			res, ok := awaitPeerDetach(ctx, item.peer, item.ch, id, &failures)
+			res, ok := awaitPeerDetach(ctx, item.peer, item.ch, item.postTo, id, &failures)
 			if !ok {
 				continue
 			}
@@ -234,7 +235,7 @@ func (a *App) peerPluginWindows() ([]peerPluginWindow, []*App) {
 		if target.sessions != nil && localSessions[target.sessions] {
 			continue
 		}
-		if !pluginservice.SameRoot(target.plugins.Root, a.plugins.Root) {
+		if target.plugins.NormalizedRoot() != a.plugins.NormalizedRoot() {
 			continue
 		}
 		select {
@@ -265,8 +266,9 @@ func (a *App) peerPluginWindows() ([]peerPluginWindow, []*App) {
 	return peers, peerApps
 }
 
-func awaitPeerDetach(ctx context.Context, peer peerPluginWindow, ch <-chan peerDetachResult, id string, failures *[]error) (peerDetachResult, bool) {
+func awaitPeerDetach(ctx context.Context, peer peerPluginWindow, ch <-chan peerDetachResult, postTo func(*App), id string, failures *[]error) (peerDetachResult, bool) {
 	activeSub := peer.sub
+	posted := map[*App]bool{peer.app: true}
 	for {
 		select {
 		case res := <-ch:
@@ -286,12 +288,22 @@ func awaitPeerDetach(ctx context.Context, peer peerPluginWindow, ch <-chan peerD
 			}
 			if next != nil {
 				activeSub = next.sub
+				if !posted[next.app] && postTo != nil {
+					posted[next.app] = true
+					postTo(next.app)
+				}
 				continue
 			}
-			// Every tab of the peer window has closed; ensure its plugin service
-			// stops any residual backend or language server before file removal.
-			if peer.app.plugins != nil {
-				*failures = append(*failures, peer.app.plugins.StopDisplaced(ctx, id, nil))
+			select {
+			case res := <-ch:
+				return res, true
+			default:
+			}
+			// Every tab of the peer window has closed; ensure every plugin service
+			// associated with that window stops any residual backend or language server
+			// before package files are removed.
+			for _, svc := range collectPeerPluginServices(peer) {
+				*failures = append(*failures, svc.StopDisplaced(ctx, id, nil))
 			}
 			return peerDetachResult{}, false
 		case <-ctx.Done():
@@ -299,6 +311,28 @@ func awaitPeerDetach(ctx context.Context, peer peerPluginWindow, ch <-chan peerD
 			return peerDetachResult{}, false
 		}
 	}
+}
+
+func collectPeerPluginServices(peer peerPluginWindow) []*pluginservice.Service {
+	seen := make(map[*pluginservice.Service]bool)
+	var services []*pluginservice.Service
+	add := func(app *App) {
+		if app == nil || app.plugins == nil || seen[app.plugins] {
+			return
+		}
+		seen[app.plugins] = true
+		services = append(services, app.plugins)
+	}
+	add(peer.app)
+	for _, entry := range peer.subs {
+		add(entry.app)
+	}
+	if peer.app != nil {
+		for _, tab := range peer.app.everyTab() {
+			add(tab)
+		}
+	}
+	return services
 }
 
 // suppressPluginLaunches marks id suppressed and cancels in-flight preparation

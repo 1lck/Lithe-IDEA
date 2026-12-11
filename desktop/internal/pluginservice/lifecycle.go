@@ -135,7 +135,11 @@ func (s *Service) EnableWithTicket(ctx context.Context, ticket *LifecycleTicket,
 
 // CommitInstall commits a reviewed plugin archive and applies Core's
 // confirmInstall rules under a single serialized transaction and package lock.
-func (s *Service) CommitInstall(ctx context.Context, ticket *LifecycleTicket, plan plugininstall.Plan, preparing func()) InstallOutcome {
+func (s *Service) CommitInstall(ctx context.Context, ticket *LifecycleTicket, plan plugininstall.Plan, preparing func()) (out InstallOutcome) {
+	return s.commitInstall(ctx, ticket, plan, preparing, s.BeginRuntimeInstallation)
+}
+
+func (s *Service) commitInstall(ctx context.Context, ticket *LifecycleTicket, plan plugininstall.Plan, preparing func(), beginInstall func(context.Context, string) (context.Context, func() error, error)) (out InstallOutcome) {
 	if ticket == nil {
 		ticket = s.ReserveLifecycle(plan.ID)
 	}
@@ -143,11 +147,10 @@ func (s *Service) CommitInstall(ctx context.Context, ticket *LifecycleTicket, pl
 	if err := ticket.Acquire(ctx); err != nil {
 		return InstallOutcome{CommitErr: err}
 	}
-	work, finish, err := s.BeginRuntimeInstallation(ctx, plan.ID)
+	work, finish, err := beginInstall(ctx, plan.ID)
 	if err != nil {
 		return InstallOutcome{CommitErr: err}
 	}
-	var out InstallOutcome
 	defer func() {
 		out.CleanupErr = errors.Join(out.CleanupErr, finish())
 	}()

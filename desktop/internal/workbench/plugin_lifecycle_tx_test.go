@@ -58,7 +58,7 @@ func (k *gatedConfirmKernel) PlanPluginLifecycle(ctx context.Context, request co
 }
 
 type gatedDisplacementDescribeKernel struct {
-	*testKernel
+	*controllableStopBackendKernel
 	gateOnSelection atomic.Bool
 	entered         chan struct{}
 	release         chan struct{}
@@ -79,15 +79,16 @@ func (k *gatedDisplacementDescribeKernel) SelectInstalledPluginVersions(ctx cont
 
 type controllableStopBackendKernel struct {
 	*testKernel
-	mu       sync.Mutex
-	nextSeq  int
-	sessions map[string]bool
-	stopGate atomic.Bool
-	stopFail atomic.Bool
-	stopErr  error
-	entered  chan struct{}
-	release  chan struct{}
-	once     sync.Once
+	mu        sync.Mutex
+	nextSeq   int
+	sessions  map[string]bool
+	stopGate  atomic.Bool
+	stopFail  atomic.Bool
+	stopErr   error
+	stopCalls atomic.Int32
+	entered   chan struct{}
+	release   chan struct{}
+	once      sync.Once
 }
 
 func (k *controllableStopBackendKernel) StartPluginBackend(_ context.Context, request core.PluginBackendStart) (core.PluginBackendStarted, error) {
@@ -102,7 +103,12 @@ func (k *controllableStopBackendKernel) StartPluginBackend(_ context.Context, re
 	return core.PluginBackendStarted{SessionID: sessionID}, nil
 }
 
+func (k *controllableStopBackendKernel) StartPluginLanguageServer(ctx context.Context, request core.PluginBackendStart) (core.PluginBackendStarted, error) {
+	return k.StartPluginBackend(ctx, request)
+}
+
 func (k *controllableStopBackendKernel) StopPluginBackend(ctx context.Context, sessionID string) error {
+	k.stopCalls.Add(1)
 	if k.stopGate.Load() {
 		k.once.Do(func() { close(k.entered) })
 		select {
@@ -126,6 +132,9 @@ func (k *controllableStopBackendKernel) DestroyPluginBackend(_ context.Context, 
 
 func (k *controllableStopBackendKernel) WaitBackendEvents(ctx context.Context, sessionID string, _ int) ([]core.BackendEvent, error) {
 	k.mu.Lock()
+	if k.sessions == nil {
+		k.sessions = make(map[string]bool)
+	}
 	sent := k.sessions[sessionID]
 	if !sent {
 		k.sessions[sessionID] = true
@@ -217,6 +226,40 @@ func txLanguageManifest(id, name string) string {
   "languages": [{"id": "txlang", "displayName": "TxLang", "fileExtensions": ["txlang"]}],
   "languageServers": [{"languageID": "txlang", "launch": {"kind": "packaged", "path": "bin/server"}}]
 }`, id, name)
+}
+
+func writeTxServerExecutable(t *testing.T, dir string) {
+	t.Helper()
+	server := filepath.Join(dir, "bin", "server")
+	if err := os.MkdirAll(filepath.Dir(server), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(server, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func awaitWakeClosedWithin(t *testing.T, h *harness, ch <-chan struct{}, limit time.Duration, msg string) {
+	t.Helper()
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ch:
+			return
+		default:
+		}
+		select {
+		case <-ch:
+			return
+		case <-h.driver.Wakes():
+			if err := h.driver.Pump(); err != nil {
+				t.Fatal(err)
+			}
+		case <-timer.C:
+			t.Fatal(msg)
+		}
+	}
 }
 
 func awaitClosedWithin(t *testing.T, ch <-chan struct{}, limit time.Duration, msg string) {
@@ -471,14 +514,7 @@ func TestWorkbenchPluginLifecycleDuplicateUninstallAndRetryAfterFailure(t *testi
 	kernel.stopFail.Store(false)
 	kernel.stopGate.Store(true)
 	h.app.uninstallPlugin(id)
-	awaitWindowsWithin(t, []*harness{h}, 10*time.Second, "retry uninstall StopPluginBackend", func() bool {
-		select {
-		case <-kernel.entered:
-			return true
-		default:
-			return false
-		}
-	})
+	awaitWakeClosedWithin(t, h, kernel.entered, 10*time.Second, "retry uninstall StopPluginBackend")
 	h.app.uninstallPlugin(id)
 	unlock()
 	h.settle()
@@ -574,9 +610,9 @@ func TestWorkbenchPluginLifecycleDisplacementCrossTabIsolation(t *testing.T) {
 	}
 
 	kernel := &gatedDisplacementDescribeKernel{
-		testKernel: &testKernel{Client: core.NewClient()},
-		entered:    make(chan struct{}),
-		release:    make(chan struct{}),
+		controllableStopBackendKernel: &controllableStopBackendKernel{testKernel: &testKernel{Client: core.NewClient()}},
+		entered:                       make(chan struct{}),
+		release:                       make(chan struct{}),
 	}
 	var releaseOnce sync.Once
 	unlock := func() { releaseOnce.Do(func() { close(kernel.release) }) }
@@ -745,5 +781,196 @@ func TestWorkbenchPluginLifecyclePeerWindowClosureUnblocksDetach(t *testing.T) {
 		_, err := os.Stat(filepath.Join(pluginRoot, id))
 		states := winA.app.pluginState.Load()
 		return errors.Is(err, os.ErrNotExist) && states != nil && !(*states)[id].Installed
+	})
+}
+
+func TestWorkbenchPluginLifecycleSymlinkPeerWindowDetachesAndRefreshes(t *testing.T) {
+	const id = "dev.lithe.test.provider-tests"
+	prefs := newPluginSnapshotStore(t)
+	realRoot := t.TempDir()
+	linkRoot := filepath.Join(t.TempDir(), "plugins-link")
+	if err := os.Symlink(realRoot, linkRoot); err != nil {
+		t.Fatal(err)
+	}
+	dir := writeTxPluginPackage(t, realRoot, id, "1.0.0", providerTestsManifest, true)
+	if err := pluginstate.New(prefs).SetEnabled(id, true); err != nil {
+		t.Fatal(err)
+	}
+
+	kernelA := &controllableStopBackendKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	kernelB := &controllableStopBackendKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	winA := newHarnessWithOptions(t, Options{
+		Kernel: kernelA, PluginKernel: kernelA, PluginRoot: realRoot, Store: prefs, Languages: []string{"zh-Hans"},
+	})
+	winB := newHarnessWithOptions(t, Options{
+		Kernel: kernelB, PluginKernel: kernelB, PluginRoot: linkRoot, Store: prefs, Languages: []string{"zh-Hans"},
+	})
+
+	projB := t.TempDir()
+	if err := os.WriteFile(filepath.Join(projB, "fixture.marker"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	winB.open(projB)
+
+	var clientB *buildprovider.Client
+	winB.app.background(winB.app.project, 30*time.Second, func(ctx context.Context) func(*App) {
+		started, err := winB.app.buildProvider(ctx, winB.app.project, buildInstance{
+			BuildInstance: core.BuildInstance{BuildSystemID: "fixture-provider-tests"},
+			PluginID:      id, Version: "1.0.0", PackageDirectory: dir, Manifest: json.RawMessage(providerTestsManifest),
+		})
+		return func(*App) {
+			if err != nil {
+				t.Fatalf("start provider: %v", err)
+			}
+			clientB = started
+		}
+	})
+	winB.settle()
+	if clientB == nil {
+		t.Fatal("provider did not start in symlink peer window")
+	}
+	winA.app.refreshPluginState()
+	winB.app.refreshPluginState()
+	winA.settle()
+	winB.settle()
+
+	winA.app.uninstallPlugin(id)
+	awaitWindowsWithin(t, []*harness{winA, winB}, 10*time.Second, "symlink peer window detach and refresh", func() bool {
+		_, err := os.Stat(dir)
+		statesB := winB.app.pluginState.Load()
+		return errors.Is(err, os.ErrNotExist) && statesB != nil && !(*statesB)[id].Installed
+	})
+	if !clientB.Closed() {
+		t.Fatal("symlink peer window provider stayed open on uninstall")
+	}
+}
+
+func TestWorkbenchPluginLifecycleMultiTabPeerWindowClosureDetachesAllServices(t *testing.T) {
+	const id = "io.github.example.multitab-peer-close"
+	prefs := newPluginSnapshotStore(t)
+	pluginRoot := t.TempDir()
+	dir := writeTxPluginPackage(t, pluginRoot, id, "1.0.0", txLanguageManifest(id, "TxLang"), false)
+	writeTxServerExecutable(t, dir)
+	if err := pluginstate.New(prefs).SetEnabled(id, true); err != nil {
+		t.Fatal(err)
+	}
+
+	kernelA := &controllableStopBackendKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	kernelB1 := &controllableStopBackendKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	kernelB2 := &controllableStopBackendKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	winA := newHarnessWithOptions(t, Options{
+		Kernel: kernelA, PluginKernel: kernelA, PluginRoot: pluginRoot, Store: prefs, Languages: []string{"zh-Hans"},
+	})
+	tabB1 := newHarnessWithOptions(t, Options{
+		Kernel: kernelB1, PluginKernel: kernelB1, PluginRoot: pluginRoot, Store: prefs, Languages: []string{"zh-Hans"},
+	})
+	tabB2 := newHarnessWithOptions(t, Options{
+		Kernel: kernelB2, PluginKernel: kernelB2, PluginRoot: pluginRoot, Store: prefs, Languages: []string{"zh-Hans"},
+	})
+	peerSessions := &windowSessions{list: []*App{tabB1.app, tabB2.app}, active: tabB1.app}
+	tabB1.app.sessions = peerSessions
+	tabB2.app.sessions = peerSessions
+
+	for idx, tab := range []*harness{tabB1, tabB2} {
+		tabProj := t.TempDir()
+		docPath := filepath.Join(tabProj, fmt.Sprintf("tab%d.txlang", idx+1))
+		if err := os.WriteFile(docPath, []byte("tx\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		tab.open(tabProj)
+		tab.app.reloadPluginLanguages()
+		tab.app.refreshPluginState()
+		tab.settle()
+		tab.app.openFile(tab.app.project, docPath)
+		awaitStateWithin(t, tab, 10*time.Second, fmt.Sprintf("tab B%d language server started", idx+1), func() bool {
+			tab.app.pluginServerMu.Lock()
+			defer tab.app.pluginServerMu.Unlock()
+			return tab.app.pluginServers[id] != nil
+		})
+	}
+
+	winA.app.refreshPluginState()
+	winA.settle()
+
+	// Start uninstall from Window A while neither peer tab pumps, then close both
+	// peer tab subscriptions so awaitPeerDetach must stop ALL tabs' services.
+	winA.app.uninstallPlugin(id)
+	tabB1.app.unsubscribeSettings()
+	tabB2.app.unsubscribeSettings()
+
+	awaitStateWithin(t, winA, 10*time.Second, "uninstall completes after all peer tabs close", func() bool {
+		_, err := os.Stat(filepath.Join(pluginRoot, id))
+		states := winA.app.pluginState.Load()
+		return errors.Is(err, os.ErrNotExist) && states != nil && !(*states)[id].Installed
+	})
+	if kernelB1.stopCalls.Load() == 0 || kernelB2.stopCalls.Load() == 0 {
+		t.Fatalf("multi-tab peer closure skipped tab stop: b1Stops=%d b2Stops=%d", kernelB1.stopCalls.Load(), kernelB2.stopCalls.Load())
+	}
+}
+
+func TestWorkbenchPluginLifecycleRapidDisplacementReenableStartsServer(t *testing.T) {
+	const light, full = "io.github.example.rapid-light", "io.github.example.rapid-full"
+	prefs := newPluginSnapshotStore(t)
+	pluginRoot := t.TempDir()
+	dirLight := writeTxPluginPackage(t, pluginRoot, light, "1.0.0", txLanguageManifest(light, "Light"), false)
+	dirFull := writeTxPluginPackage(t, pluginRoot, full, "1.0.0", txLanguageManifest(full, "Full"), false)
+	writeTxServerExecutable(t, dirLight)
+	writeTxServerExecutable(t, dirFull)
+	if err := pluginstate.New(prefs).SetEnabled(light, true); err != nil {
+		t.Fatal(err)
+	}
+
+	kernel := &gatedDisplacementDescribeKernel{
+		controllableStopBackendKernel: &controllableStopBackendKernel{testKernel: &testKernel{Client: core.NewClient()}},
+		entered:                       make(chan struct{}),
+		release:                       make(chan struct{}),
+	}
+	var releaseOnce sync.Once
+	unlock := func() { releaseOnce.Do(func() { close(kernel.release) }) }
+	t.Cleanup(unlock)
+
+	h := newHarnessWithOptions(t, Options{
+		Kernel: kernel, PluginKernel: kernel, PluginRoot: pluginRoot, Store: prefs, Languages: []string{"zh-Hans"},
+	})
+	proj := t.TempDir()
+	docPath := filepath.Join(proj, "main.txlang")
+	if err := os.WriteFile(docPath, []byte("tx\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.open(proj)
+	h.app.reloadPluginLanguages()
+	h.app.refreshPluginState()
+	h.settle()
+	h.app.openFile(h.app.project, docPath)
+	awaitStateWithin(t, h, 10*time.Second, "initial light language server started", func() bool {
+		h.app.pluginServerMu.Lock()
+		defer h.app.pluginServerMu.Unlock()
+		return h.app.pluginServers[light] != nil
+	})
+
+	// Step 1: Enable full (displacing light), pausing inside describeDisplacement
+	// after EnableWithTicket has released its lifecycle lane ticket.
+	kernel.gateOnSelection.Store(true)
+	h.app.setPluginEnabled(full, true)
+	awaitClosedWithin(t, kernel.entered, 10*time.Second, "full enable never reached describeDisplacement")
+
+	// Step 2: Rapidly Disable(full) -> Enable(full) while light's server is still
+	// held in a.pluginServers until step 1's stopDisplaced runs.
+	kernel.gateOnSelection.Store(false)
+	h.app.setPluginEnabled(full, false)
+	h.app.setPluginEnabled(full, true)
+	awaitStateWithin(t, h, 10*time.Second, "rapid disable then re-enable settled for full", func() bool {
+		states := h.app.pluginState.Load()
+		return states != nil && (*states)[full].Enabled && !(*states)[light].Enabled
+	})
+
+	// Step 3: Release step 1's stopDisplaced; once light stops, full's server must start.
+	unlock()
+	awaitStateWithin(t, h, 10*time.Second, "full language server started after displaced light stopped", func() bool {
+		h.app.pluginServerMu.Lock()
+		defer h.app.pluginServerMu.Unlock()
+		return h.app.pluginServers[light] == nil &&
+			h.app.pluginServers[full] != nil &&
+			h.app.pluginServerLanguages["txlang"] == full
 	})
 }
