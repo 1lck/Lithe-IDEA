@@ -156,13 +156,16 @@ func overlayAppSettingsIndices(dst *settings, src settings, indices []int) {
 	}
 }
 
-func overlayExternalAppSettings(dst *settings, disk settings, dirty map[int]uint64) bool {
+func overlayExternalAppSettings(dst *settings, disk settings, dirty map[int]uint64, schemesValid bool) bool {
 	cloned := disk.clone()
 	vdst := reflect.ValueOf(dst).Elem()
 	vsrc := reflect.ValueOf(cloned)
 	changed := false
 	for _, spec := range appSettingsFields() {
 		if _, ok := dirty[spec.index]; ok {
+			continue
+		}
+		if !schemesValid && (spec.name == "Keymap" || spec.name == "KeymapSchemes") {
 			continue
 		}
 		cur, next := vdst.Field(spec.index), vsrc.Field(spec.index)
@@ -172,6 +175,38 @@ func overlayExternalAppSettings(dst *settings, disk settings, dirty map[int]uint
 		}
 	}
 	return changed
+}
+
+var sharedWindowSettingsFields = sync.OnceValue(func() []int {
+	t := reflect.TypeFor[settings]()
+	names := []string{
+		"AutoUpdatePlugins",
+		"UpdatesManual", "UpdatesCheckedAt", "UpdateChannel", "UpdateReturnNow",
+		"UpdateRestore", "UpdateSources", "UpdateSkipped", "DownloadSource",
+		"WorkbenchBackground",
+		"AgentVersionCheckOff",
+	}
+	indices := make([]int, 0, len(names))
+	for _, name := range names {
+		if field, ok := t.FieldByName(name); ok {
+			indices = append(indices, field.Index[0])
+		}
+	}
+	return indices
+})
+
+func (a *App) syncWindowSharedSettings(source settings) {
+	if a.sessions == nil {
+		return
+	}
+	shared := sharedWindowSettingsFields()
+	for _, tab := range a.sessions.everyOne() {
+		if tab == nil || tab == a {
+			continue
+		}
+		overlayAppSettingsIndices(&tab.settings, source, shared)
+		overlayAppSettingsIndices(&tab.settingsBase, source, shared)
+	}
 }
 
 func samePreferencesDirectoryPath(a, b string) bool {
@@ -231,8 +266,12 @@ func (a *App) publishAppSettings() (settings, bool) {
 	if sub := a.settingsSubscription; sub != nil {
 		sub.appGeneration = gen
 	}
+	a.syncWindowSharedSettings(authoritative)
 	a.applyAppSettings(authoritative)
 	if len(changed) > 0 {
+		if a.settingsWindow != nil {
+			a.settingsWindow.ValuesChanged(a.settingsWindowValues())
+		}
 		state.invalidate()
 	}
 	return authoritative, len(changed) > 0
@@ -308,6 +347,7 @@ func (a *App) applyAppSettings(next settings) {
 		a.applyNetwork()
 	}
 	a.applyPublishedAgentSettings(prev)
+	a.syncWindowSharedSettings(a.settings)
 	if a.settingsWindow != nil {
 		a.settingsWindow.ValuesChanged(a.settingsWindowValues())
 	}

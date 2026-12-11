@@ -85,7 +85,6 @@ func (a *App) drainEditorPreferencesWatch() {
 		state.readAgain = false
 	}
 	editorGen := state.latest.generation
-	appGen := state.appLatest.generation
 	savedSerial := state.savedSerial
 	dir := a.store.Dir()
 	state.Unlock()
@@ -100,26 +99,28 @@ func (a *App) drainEditorPreferencesWatch() {
 		found, err := store.At(dir).Load(settingsFile, &next)
 		var resolved core.EditorPreferences
 		var schemeErr error
+		schemesValid := false
 		if err == nil {
 			client := core.NewClient()
 			resolved, err = client.ResolveEditorPreferences(ctx, next.EditorPreferences)
 			if err == nil && found {
-				next.Keymap = shortcuts.Normalize(next.Keymap)
+				normalized := shortcuts.Normalize(next.Keymap)
 				var schemes core.KeymapSchemeResult
 				schemes, schemeErr = client.ReduceKeymapSchemes(ctx, core.KeymapSchemeRequest{
 					State:   next.KeymapSchemes,
-					Current: next.Keymap,
+					Current: normalized,
 				})
 				if schemeErr == nil {
 					next.KeymapSchemes = schemes.State
 					next.Keymap = shortcuts.Overrides(schemes.Bindings)
+					schemesValid = true
 				}
 			}
 		}
 		// Publication ownership outlives the initiating App when another
 		// project/window still uses this directory. Complete the shared read
 		// before posting UI work, even if that initiating window has closed.
-		state.completeSettingsRead(found, next, resolved, editorGen, appGen, savedSerial, err)
+		state.completeSettingsRead(found, next, resolved, editorGen, savedSerial, schemesValid, err)
 		return func(a *App) {
 			if err != nil {
 				a.backgroundFailed("editor_preferences_reload", err)
@@ -131,7 +132,7 @@ func (a *App) drainEditorPreferencesWatch() {
 	})
 }
 
-func (state *editorPreferencesPublication) completeSettingsRead(found bool, disk settings, resolved core.EditorPreferences, editorGen, appGen, savedSerial uint64, err error) {
+func (state *editorPreferencesPublication) completeSettingsRead(found bool, disk settings, resolved core.EditorPreferences, editorGen, savedSerial uint64, schemesValid bool, err error) {
 	state.Lock()
 	state.reading = false
 	if savedSerial != state.savedSerial {
@@ -147,9 +148,9 @@ func (state *editorPreferencesPublication) completeSettingsRead(found bool, disk
 				generation: state.latest.generation + 1,
 			}
 		}
-		if found && appGen > 0 && appGen == state.appLatest.generation {
+		if found && state.appLatest.generation > 0 {
 			candidate := state.appLatest.values.clone()
-			if overlayExternalAppSettings(&candidate, disk, state.appDirty) {
+			if overlayExternalAppSettings(&candidate, disk, state.appDirty, schemesValid) {
 				state.appLatest = appSettingsSnapshot{
 					values:     candidate,
 					generation: state.appLatest.generation + 1,

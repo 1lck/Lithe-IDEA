@@ -384,7 +384,6 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		},
 		Toolchains:     settingsToolchains{app: a},
 		PluginSettings: pluginSettingsSources{app: a},
-		AIGeneration:   a.aiGenerationSettings,
 		SetAIGeneration: func(value settingswindow.AIGenerationSettings) {
 			a.post(func(a *App) { a.setAIGenerationSettings(value) })
 		},
@@ -612,6 +611,7 @@ func (a *App) settingsWindowValues() settingswindow.Values {
 		EditorPreferences:        a.editorPreferences, EditorStoredPreferences: a.settings.EditorPreferences, KeymapSchemes: a.settings.KeymapSchemes,
 		Network:           a.settings.Network,
 		LocalHistory:      a.settings.LocalHistory,
+		AIGeneration:      a.settings.AIGeneration,
 		AutoCheckUpdates:  a.autoCheckUpdates(),
 		AutoUpdatePlugins: a.pluginAuto != nil && a.pluginAuto.enabled,
 	}

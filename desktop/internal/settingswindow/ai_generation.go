@@ -131,14 +131,6 @@ func (g *generationInstructions) send() {
 	g.sent, g.waiting = g.text, true
 }
 
-// generation returns the stored choices; an unset callback means the defaults.
-func (s *aiGeneration) generation() AIGenerationSettings {
-	if s.get == nil {
-		return AIGenerationSettings{}
-	}
-	return s.get()
-}
-
 // saveGeneration hands a changed choice to the settings owner, which stores it.
 func (s *aiGeneration) saveGeneration(value AIGenerationSettings) {
 	if s.set != nil {

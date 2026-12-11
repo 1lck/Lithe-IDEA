@@ -1,7 +1,6 @@
 package workbench
 
 import (
-	"context"
 	"errors"
 	"reflect"
 	"slices"
@@ -59,8 +58,6 @@ func TestAppSettingsPublicationPropagatesAcrossTabsAndWindows(t *testing.T) {
 	h.app.setTerminalScrollback(3000)
 	second.app.setTheme(themeLight)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 	h.settleTabs()
 	second.settle()
 	if idle := h.app.settingsPublication.settingsSaveIdle(); idle != nil {
@@ -94,7 +91,6 @@ func TestAppSettingsPublicationPropagatesAcrossTabsAndWindows(t *testing.T) {
 	h.app.sessions.activate(h.app)
 	h.settleTabs()
 	second.settle()
-	_ = ctx
 
 	for label, target := range map[string]*App{
 		"tab 1":    h.app,
@@ -256,12 +252,15 @@ func TestAppSettingsPublicationSeedsNewTabAndWindowDuringInFlightWrite(t *testin
 	h.open(alpha)
 
 	started, release := make(chan struct{}), make(chan struct{})
+	var startOnce sync.Once
 	releaseWrite := sync.OnceFunc(func() { close(release) })
 	defer releaseWrite()
 	h.app.settingsDiskWriter = func(disk *store.Store, next settings) (string, error) {
 		if next.VimMode {
-			close(started)
-			<-release
+			startOnce.Do(func() {
+				close(started)
+				<-release
+			})
 		}
 		return disk.SaveWithBackup(settingsFile, next)
 	}
@@ -459,5 +458,191 @@ func TestSettingsCloneAndDiff(t *testing.T) {
 			continue
 		}
 		t.Fatalf("settings field %s classification mismatch", field.Name)
+	}
+}
+
+func TestAppSettingsWatchConcurrentDirtyAndSchemeError(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	state := h.app.settingsSaveState()
+
+	// Record a local dirty field whose write failed (so appLatest.generation bumped while savedSerial did not).
+	h.app.settings.VimMode = true
+	h.app.publishAppSettings()
+	state.Lock()
+	editorGen := state.latest.generation
+	savedSerial := state.savedSerial
+	state.Unlock()
+
+	wantFonts := fontprefs.Normalize([]fontprefs.Font{{Family: "Menlo", Size: 18, Scopes: slices.Clone(fontprefs.Scopes)}})
+	wantSchemes := core.KeymapSchemes{
+		Active: "external",
+		Schemes: []core.KeymapScheme{{
+			ID:       "external",
+			Name:     "External",
+			Bindings: map[string][]string{"editor.save": {"Ctrl+S"}},
+		}},
+	}
+	wantKeymap := shortcuts.Overrides{"editor.save": {"Ctrl+S"}}
+
+	// External reload while appLatest.generation already bumped locally merges clean fields and protects dirty VimMode.
+	state.completeSettingsRead(true, settings{
+		VimMode:       false,
+		Fonts:         wantFonts,
+		KeymapSchemes: wantSchemes,
+		Keymap:        wantKeymap,
+	}, core.EditorPreferences{}, editorGen, savedSerial, true, nil)
+
+	h.app.drain()
+	if !h.app.settings.VimMode {
+		t.Fatal("external read overwrote pending dirty local VimMode")
+	}
+	if !fontprefs.Equal(h.app.settings.Fonts, wantFonts) {
+		t.Fatalf("external Fonts not merged alongside concurrent local dirty field: %+v", h.app.settings.Fonts)
+	}
+	if h.app.settings.KeymapSchemes.Active != "external" || !reflect.DeepEqual(h.app.settings.Keymap, wantKeymap) {
+		t.Fatalf("valid keymap scheme reload dropped: schemes=%+v keymap=%+v", h.app.settings.KeymapSchemes, h.app.settings.Keymap)
+	}
+
+	// When ReduceKeymapSchemes fails (schemesValid=false), unreduced Keymap/KeymapSchemes must not overwrite appLatest.
+	otherFonts := fontprefs.Normalize([]fontprefs.Font{{Family: "Courier", Size: 14, Scopes: slices.Clone(fontprefs.Scopes)}})
+	state.completeSettingsRead(true, settings{
+		Fonts:         otherFonts,
+		KeymapSchemes: core.KeymapSchemes{Active: "unreduced"},
+		Keymap:        shortcuts.Overrides{"broken.action": {"Ctrl+Alt+X"}},
+	}, core.EditorPreferences{}, editorGen, savedSerial, false, nil)
+	h.app.drain()
+	if !fontprefs.Equal(h.app.settings.Fonts, otherFonts) {
+		t.Fatalf("clean Fonts not updated when schemesValid=false: %+v", h.app.settings.Fonts)
+	}
+	if h.app.settings.KeymapSchemes.Active != "external" || !reflect.DeepEqual(h.app.settings.Keymap, wantKeymap) {
+		t.Fatalf("unreduced schemes/keymap overwrote reduced state on scheme error: %+v %+v", h.app.settings.KeymapSchemes, h.app.settings.Keymap)
+	}
+}
+
+func TestAppSettingsSharedWindowControlsBeforeDrain(t *testing.T) {
+	h, alpha, beta := newTabsHarness(t)
+	h.open(alpha)
+	h.app.openProject(beta)
+	h.settleTabs()
+	source := h.app.sessions.active
+	if source == h.app {
+		t.Fatal("expected sibling tab")
+	}
+
+	// Tab 2 turns AutoUpdatePlugins on, then Tab 1 turns it back off BEFORE calling drainSettings().
+	source.setPluginAutoUpdates(true)
+	h.app.setPluginAutoUpdates(false)
+	h.settleTabs()
+	if idle := h.app.settingsPublication.settingsSaveIdle(); idle != nil {
+		awaitSettingsSave(t, idle, "shared auto update flush")
+	}
+	if h.app.pluginAuto.enabled || h.app.settings.AutoUpdatePlugins || source.settings.AutoUpdatePlugins {
+		t.Fatalf("AutoUpdatePlugins reverted after pre-drain toggle: pluginAuto=%v tab1=%v tab2=%v",
+			h.app.pluginAuto.enabled, h.app.settings.AutoUpdatePlugins, source.settings.AutoUpdatePlugins)
+	}
+	var saved settings
+	if _, err := h.store.Load(settingsFile, &saved); err != nil || saved.AutoUpdatePlugins {
+		t.Fatalf("disk AutoUpdatePlugins = %v, err = %v; want false", saved.AutoUpdatePlugins, err)
+	}
+
+	// Second independent window publishes VimMode; verify pending callbacks in drain() see it immediately.
+	second := newHarnessWithOptions(t, Options{
+		Kernel:    &testKernel{Client: core.NewClient()},
+		Store:     store.At(h.store.Dir()),
+		Languages: []string{"en"},
+	})
+	second.app.setVimMode(true)
+	var sawVimInPost bool
+	h.app.post(func(a *App) { sawVimInPost = a.settings.VimMode })
+	h.app.drain()
+	if !sawVimInPost {
+		t.Fatal("drain() ran pending callback before draining published settings")
+	}
+	second.settle()
+	h.settleTabs()
+}
+
+func TestSettingsPublishedSnapshotMergesActiveGeometryWithPendingPrefs(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	state := h.app.settingsSaveState()
+	swState := settingswindow.WindowState{Width: 1180, Height: 820}
+
+	state.Lock()
+	state.activeSave = &settingsSaveBatch{
+		request: settingsSaveRequest{
+			geometryOnly: true,
+			geometry:     settingsGeometry{settingsWindow: &swState},
+		},
+		done: make(chan struct{}),
+	}
+	state.pendingSave = &settingsSaveBatch{
+		request: settingsSaveRequest{
+			geometryOnly: false,
+			next:         settings{Theme: themeLight},
+			geometry:     settingsGeometry{},
+		},
+		done: make(chan struct{}),
+	}
+	state.Unlock()
+	t.Cleanup(func() {
+		state.Lock()
+		state.activeSave = nil
+		state.pendingSave = nil
+		state.Unlock()
+	})
+
+	queued, geometry, _, _, _, _ := state.publishedSnapshot()
+	if queued == nil {
+		t.Fatal("expected queued snapshot")
+	}
+	geometry.apply(queued)
+	if queued.SettingsWindowWidth != 1180 || queued.SettingsWindowHeight != 820 {
+		t.Fatalf("publishedSnapshot lost activeSave settings window geometry: %dx%d", queued.SettingsWindowWidth, queued.SettingsWindowHeight)
+	}
+}
+
+func TestAIGenerationPublishedRace(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.settle()
+	opts := h.app.settingsWindowOptions()
+	if opts.AIGeneration != nil {
+		t.Fatal("settingsWindowOptions still wires cross-thread AIGeneration reader instead of published Values")
+	}
+	ctrl := settingswindow.NewController(opts)
+	h.app.settingsWindow = ctrl
+
+	second := newHarnessWithOptions(t, Options{
+		Kernel:    &testKernel{Client: core.NewClient()},
+		Store:     store.At(h.store.Dir()),
+		Languages: []string{"en"},
+	})
+
+	var readers sync.WaitGroup
+	done := make(chan struct{})
+	readers.Go(func() {
+		for {
+			select {
+			case <-done:
+				return
+			default:
+			}
+			ctrl.ValuesChanged(settingswindow.Values{
+				AIGeneration: settingswindow.AIGenerationSettings{Provider: "codex"},
+			})
+		}
+	})
+
+	h.app.setAIGenerationSettings(settingswindow.AIGenerationSettings{Provider: "codex", CustomInstructions: "first"})
+	second.app.setAIGenerationSettings(settingswindow.AIGenerationSettings{Provider: "claude", CustomInstructions: "second"})
+	h.settle()
+	second.settle()
+	close(done)
+	readers.Wait()
+
+	if h.app.settings.AIGeneration.Provider != "claude" || h.app.settings.AIGeneration.CustomInstructions != "second" {
+		t.Fatalf("AIGeneration did not converge: %+v", h.app.settings.AIGeneration)
+	}
+	if vals := h.app.settingsWindowValues(); vals.AIGeneration.Provider != "claude" || vals.AIGeneration.CustomInstructions != "second" {
+		t.Fatalf("settingsWindowValues AIGeneration = %+v, want claude / second", vals.AIGeneration)
 	}
 }

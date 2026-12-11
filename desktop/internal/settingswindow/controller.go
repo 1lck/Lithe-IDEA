@@ -161,6 +161,9 @@ type Values struct {
 	// LocalHistory is the user's local history settings: what is not recorded and how much
 	// one project's history may keep.
 	LocalHistory LocalHistorySettings
+	// AIGeneration is the provider and output choice of commit message generation and inline
+	// edits.
+	AIGeneration AIGenerationSettings
 }
 
 // SteppingAdapter is an installed debug adapter that takes stepping filters: its ID, the

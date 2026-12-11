@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -136,5 +137,229 @@ func TestSettingsWindowValuesChangedUpdatesOpenWindow(t *testing.T) {
 	}
 	if w.sess.values.ProcessTermination.GracefulStopSeconds == nil || *w.sess.values.ProcessTermination.GracefulStopSeconds != 9 {
 		t.Fatalf("underlying stop time not updated during active draft: %v", w.sess.values.ProcessTermination.GracefulStopSeconds)
+	}
+}
+
+func TestSettingsWindowValuesChangedSyncsCachedPagesAndPreservesEdits(t *testing.T) {
+	var steppingSaves []steppingChange
+	var networkSaves []NetworkSettings
+	var localHistorySaves []LocalHistorySettings
+	localHistSource := &fakeLocalHistory{usage: core.HistoryUsage{UsedBytes: 4 << 20, LimitBytes: 50 << 20}, open: true}
+	strPtr := func(s string) *string { return &s }
+
+	ctrl := NewController(Options{
+		SteppingAdapters: func(context.Context) ([]SteppingAdapter, error) {
+			return []SteppingAdapter{
+				{ID: "dlv", Name: "Delve", Defaults: core.DebugSteppingFilters{SkipSynthetics: false}},
+				{ID: "lldb", Name: "LLDB", Defaults: core.DebugSteppingFilters{SkipConstructors: false}},
+			}, nil
+		},
+		NormalizeSteppingFilters: func(_ context.Context, _ string, f core.DebugSteppingFilters) (core.DebugSteppingFilters, error) {
+			return f, nil
+		},
+		SetSteppingFilters: func(id string, filters *core.DebugSteppingFilters) {
+			steppingSaves = append(steppingSaves, steppingChange{id, filters})
+		},
+		ProbeGitExecutable: func(_ context.Context, candidate string) (core.GitExecutableInfo, error) {
+			if candidate == "/opt/homebrew/bin/git" {
+				return core.GitExecutableInfo{Executable: strPtr("/opt/homebrew/bin/git"), Version: strPtr("2.47.0")}, nil
+			}
+			return core.GitExecutableInfo{Executable: strPtr("/usr/bin/git"), Version: strPtr("2.45.0")}, nil
+		},
+		SetGitExecutable: func(string) {},
+		SetNetwork: func(n NetworkSettings, _ *string) {
+			networkSaves = append(networkSaves, n)
+		},
+		SetLocalHistory: func(lh LocalHistorySettings) {
+			localHistorySaves = append(localHistorySaves, lh)
+		},
+		LocalHistory: localHistSource,
+	})
+	baseValues := Values{
+		Language: "en",
+		Theme:    "dark",
+		Network:  NetworkSettings{Mode: "direct"},
+		LocalHistory: LocalHistorySettings{
+			IgnorePatterns: []string{"*.bak"},
+			LimitMegabytes: 50,
+		},
+		AIGeneration: AIGenerationSettings{Provider: "codex", CustomInstructions: "initial"},
+	}
+	w := newWindow(ctrl, baseValues)
+	ctrl.current = w
+	w.sess.page = pageDebuggers
+	d := openWindow(t, w, func(c *app.Config) { c.Height = 2400 })
+	d.until("debuggers loaded", func() bool { return w.stepping.loaded })
+	d.pump()
+	if _, ok := w.stepping.drafts["dlv"]; !ok {
+		t.Fatal("expected viewing Debuggers to populate draft entry for dlv")
+	}
+
+	// Switch away without editing, then receive sibling update for dlv; clicking OK must NOT revert dlv.
+	w.requestPage(pageGeneral)
+	d.pump()
+	updatedValues := baseValues
+	updatedValues.SteppingFilters = map[string]core.DebugSteppingFilters{
+		"dlv": {SkipSynthetics: true},
+	}
+	ctrl.ValuesChanged(updatedValues)
+	d.pump()
+	if pending := w.steppingPending(); len(pending) != 0 {
+		t.Fatalf("remote SteppingFilters change left stale pending drafts: %v", pending)
+	}
+	w.requestPage(pageDebuggers)
+	d.pump()
+	if !w.steppingDraftOf(w.stepping.adapters[0]).filters().SkipSynthetics {
+		t.Fatal("revisiting Debuggers did not reflect published SteppingFilters")
+	}
+
+	// Unsaved active Stepping edit on an untouched adapter survives remote updates to other adapters.
+	d.click(i18n.Shared(i18n.English, "desktop.settings.stepping.skipStaticInitializers"))
+	d.pump()
+	updatedValues2 := updatedValues
+	updatedValues2.SteppingFilters = map[string]core.DebugSteppingFilters{
+		"dlv":  {SkipSynthetics: true, SkipStaticInitializers: true},
+		"lldb": {SkipConstructors: true},
+	}
+	ctrl.ValuesChanged(updatedValues2)
+	d.pump()
+	if !w.steppingDraftOf(w.stepping.adapters[0]).filters().SkipStaticInitializers {
+		t.Fatal("active stepping draft switch was discarded on ValuesChanged")
+	}
+
+	// GitExecutable: untouched page re-probes and updates input/status; edited draft stays intact.
+	w.requestPage(pageGit)
+	d.pump()
+	d.until("initial git probe finished", func() bool { return w.gitExecutable.ready && !w.gitExecutable.busy })
+	if w.gitExecutable.input.Text() != "/usr/bin/git" {
+		t.Fatalf("initial git input = %q, want /usr/bin/git", w.gitExecutable.input.Text())
+	}
+	updatedGit := updatedValues2
+	updatedGit.GitExecutable = "/opt/homebrew/bin/git"
+	ctrl.ValuesChanged(updatedGit)
+	d.pump()
+	d.until("updated git probe finished", func() bool {
+		return w.gitExecutable.ready && !w.gitExecutable.busy && w.gitExecutable.baseline == "/opt/homebrew/bin/git"
+	})
+	d.pump()
+	if w.gitExecutable.input.Text() != "/opt/homebrew/bin/git" || w.gitExecutable.probed.Version == nil || *w.gitExecutable.probed.Version != "2.47.0" {
+		t.Fatalf("published GitExecutable not synced: input=%q probed=%+v", w.gitExecutable.input.Text(), w.gitExecutable.probed)
+	}
+	w.gitExecutable.input.SetText("/tmp/custom-git-draft")
+	updatedGit2 := updatedGit
+	updatedGit2.GitExecutable = ""
+	ctrl.ValuesChanged(updatedGit2)
+	d.pump()
+	if w.gitExecutable.input.Text() != "/tmp/custom-git-draft" {
+		t.Fatalf("ValuesChanged overwrote user-edited GitExecutable draft: %q", w.gitExecutable.input.Text())
+	}
+
+	// Network: untouched page reloads on ValuesChanged; edited draft is preserved.
+	w.requestPage(pageNetwork)
+	d.pump()
+	if !w.network.loaded {
+		t.Fatal("expected Network page to load")
+	}
+	updatedNet := updatedGit2
+	updatedNet.Network = NetworkSettings{
+		Mode:       "custom",
+		ProxyType:  "socks5",
+		Host:       "proxy.example",
+		Port:       1080,
+		Username:   "alice",
+		Exclusions: []string{"localhost", "127.0.0.1"},
+	}
+	ctrl.ValuesChanged(updatedNet)
+	d.pump()
+	if w.network.host.Text() != "proxy.example" || w.network.port.Text() != "1080" || w.network.exclusions.Text() != "localhost, 127.0.0.1" {
+		t.Fatalf("published Network values did not reload form: host=%q port=%q exclusions=%q", w.network.host.Text(), w.network.port.Text(), w.network.exclusions.Text())
+	}
+	w.applyNetwork(i18n.English)
+	if len(networkSaves) != 1 || networkSaves[0].Host != "proxy.example" || networkSaves[0].Port != 1080 {
+		t.Fatalf("applying synced Network page wrote stale draft: %+v", networkSaves)
+	}
+	w.network.host.SetText("unsaved.proxy.example")
+	updatedNet2 := updatedNet
+	updatedNet2.Network.Host = "other.example"
+	ctrl.ValuesChanged(updatedNet2)
+	d.pump()
+	if w.network.host.Text() != "unsaved.proxy.example" {
+		t.Fatalf("ValuesChanged overwrote edited Network host draft: %q", w.network.host.Text())
+	}
+
+	// LocalHistory: untouched page reloads and re-measures usage; edited draft is preserved.
+	w.requestPage(pageGeneral)
+	d.pump()
+	d.until("initial local history usage", func() bool {
+		localHistSource.mu.Lock()
+		defer localHistSource.mu.Unlock()
+		return len(localHistSource.limits) >= 1
+	})
+	updatedHist := updatedNet2
+	updatedHist.LocalHistory = LocalHistorySettings{
+		IgnorePatterns: []string{"*.log"},
+		IgnoreRegexes:  []string{"^tmp/"},
+		LimitMegabytes: 128,
+	}
+	ctrl.ValuesChanged(updatedHist)
+	d.pump()
+	d.until("re-measured local history usage after publication", func() bool {
+		localHistSource.mu.Lock()
+		defer localHistSource.mu.Unlock()
+		return slices.Contains(localHistSource.limits, 128)
+	})
+	if w.localHistory.limit.Text() != "128" || w.localHistory.regexes.Text() != "^tmp/" || !strings.Contains(w.localHistory.patterns.Text(), "*.log") {
+		t.Fatalf("published LocalHistory did not reload: limit=%q regexes=%q patterns=%q", w.localHistory.limit.Text(), w.localHistory.regexes.Text(), w.localHistory.patterns.Text())
+	}
+	w.localHistory.limit.SetText("256")
+	updatedHist2 := updatedHist
+	updatedHist2.LocalHistory.LimitMegabytes = 64
+	ctrl.ValuesChanged(updatedHist2)
+	d.pump()
+	if w.localHistory.limit.Text() != "256" {
+		t.Fatalf("ValuesChanged overwrote edited LocalHistory limit draft: %q", w.localHistory.limit.Text())
+	}
+
+	// AIGeneration falls back to Values.AIGeneration when Options.AIGeneration is nil.
+	w.requestPage(pageAIGeneration)
+	d.pump()
+	updatedAI := updatedHist2
+	updatedAI.AIGeneration = AIGenerationSettings{Provider: "claude", CustomInstructions: "keep concise"}
+	ctrl.ValuesChanged(updatedAI)
+	d.pump()
+	if got := w.generationSettings(); got.Provider != "claude" || got.CustomInstructions != "keep concise" {
+		t.Fatalf("generationSettings = %+v, want claude / keep concise", got)
+	}
+	if w.generation.draft.text != "keep concise" {
+		t.Fatalf("generation instructions draft = %q, want keep concise", w.generation.draft.text)
+	}
+
+	// Dedicated OK-click regression check: browsing Debuggers without editing, receiving a remote
+	// SteppingFilters update, and clicking OK must not write stale drafts back to SetSteppingFilters.
+	okCtrl := NewController(Options{
+		SteppingAdapters: func(context.Context) ([]SteppingAdapter, error) {
+			return []SteppingAdapter{{ID: "dlv", Name: "Delve", Defaults: core.DebugSteppingFilters{SkipSynthetics: false}}}, nil
+		},
+		NormalizeSteppingFilters: func(_ context.Context, _ string, f core.DebugSteppingFilters) (core.DebugSteppingFilters, error) {
+			return f, nil
+		},
+		SetSteppingFilters: func(id string, filters *core.DebugSteppingFilters) {
+			steppingSaves = append(steppingSaves, steppingChange{id, filters})
+		},
+	})
+	okWin := newWindow(okCtrl, baseValues)
+	okCtrl.current = okWin
+	okWin.sess.page = pageDebuggers
+	okDrv := openWindow(t, okWin, func(c *app.Config) { c.Height = 2400 })
+	okDrv.until("ok window debuggers loaded", func() bool { return okWin.stepping.loaded })
+	okDrv.pump()
+	okWin.requestPage(pageGeneral)
+	okDrv.pump()
+	okCtrl.ValuesChanged(updatedValues)
+	okDrv.pump()
+	okDrv.click(okWin.text.Settings.OK)
+	okDrv.pump()
+	if len(steppingSaves) != 0 {
+		t.Fatalf("clicking OK after remote stepping update wrote stale drafts: %+v", steppingSaves)
 	}
 }

@@ -12,11 +12,19 @@ func (w *window) generationPage(c ui.C) {
 	w.pageScroll(c, pageAIGeneration, func() { w.generationCard(c) })
 }
 
+// generationSettings returns the stored choices, falling back to published Values when no callback is wired.
+func (w *window) generationSettings() AIGenerationSettings {
+	if w.generation.get != nil {
+		return w.generation.get()
+	}
+	return w.sess.values.AIGeneration
+}
+
 // generationCard is the Generation page's one card.
 func (w *window) generationCard(c ui.C) {
 	s := w.generation
 	s.beginProviders(false)
-	current := s.generation()
+	current := w.generationSettings()
 	// The instructions text is brought up to date before the text area is declared, because
 	// declaring it is what shows the text; opening the page only reads, so nothing is saved.
 	draft := &s.draft
@@ -62,9 +70,11 @@ func (w *window) generationCard(c ui.C) {
 			// the stored value this paint read: the store may be about to show the text from
 			// before an earlier keystroke, and skipping the save would leave it there.
 			if instructionsChanged {
+				w.sess.values.AIGeneration = next
 				draft.send()
 				s.saveGeneration(next)
 			} else if next != current {
+				w.sess.values.AIGeneration = next
 				s.saveGeneration(next)
 			}
 		})

@@ -131,7 +131,7 @@ func (state *editorPreferencesPublication) publishedSnapshot() (
 				snap.EditorPreferences = cloneStoredEditorPreferences(state.latest.stored)
 				next = &snap
 			}
-			geometry = req.geometry
+			geometry = geometry.with(req.geometry)
 		}
 	}
 	return next, geometry, resolved, appGen, editorGen, hasEditor

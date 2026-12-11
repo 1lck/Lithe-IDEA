@@ -208,7 +208,7 @@ func TestEditorPreferencesFailedUnrelatedSaveDoesNotDiscardExternalRead(t *testi
 	if err := h.app.queueSettingsSave().wait(ctx); err == nil {
 		t.Fatal("the invalid transaction lock did not reject the unrelated save")
 	}
-	state.completeSettingsRead(false, settings{EditorPreferences: want}, resolved, generation, 0, savedSerial, nil)
+	state.completeSettingsRead(false, settings{EditorPreferences: want}, resolved, generation, savedSerial, true, nil)
 	h.app.drain()
 	if !reflect.DeepEqual(h.app.settings.EditorPreferences, want) || !h.app.editorPreferences.RainbowVariables {
 		t.Fatal("a failed unrelated save discarded the completed external preferences read")
@@ -226,7 +226,7 @@ func TestEditorPreferencesReadBeforeSaveCannotRepublishOldValues(t *testing.T) {
 		reading:     true,
 	}
 	// The watcher started reading before the writer published this generation.
-	state.completeSettingsRead(false, settings{}, core.EditorPreferences{}, 2, 0, 0, nil)
+	state.completeSettingsRead(false, settings{}, core.EditorPreferences{}, 2, 0, true, nil)
 	if state.latest.stored.RainbowVariables == nil || !*state.latest.stored.RainbowVariables {
 		t.Fatal("the read republished preferences from before the save")
 	}

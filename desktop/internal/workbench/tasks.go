@@ -51,6 +51,7 @@ func (a *App) wakeForEarlyResults() {
 func (a *App) drain() {
 	// The window drains every workbench directly, not through the callback operating wraps.
 	defer a.endOperation()
+	a.drainSettings()
 	a.tasks.mu.Lock()
 	pending := a.tasks.pending
 	a.tasks.pending = nil

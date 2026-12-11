@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
@@ -58,19 +59,52 @@ func (w *window) takePublishedValues() {
 	if next == nil {
 		return
 	}
+	prev := w.sess.values
 	// Preserve preferences owned by takeEditorPreferences, open-window layout, and transient target selections.
-	next.EditorPreferences = w.sess.values.EditorPreferences
-	next.EditorStoredPreferences = w.sess.values.EditorStoredPreferences
-	next.MarketplaceQuery = w.sess.values.MarketplaceQuery
-	next.InstalledPlugin = w.sess.values.InstalledPlugin
-	next.MarketplacePlugin = w.sess.values.MarketplacePlugin
-	next.Window = w.sess.values.Window
+	next.EditorPreferences = prev.EditorPreferences
+	next.EditorStoredPreferences = prev.EditorStoredPreferences
+	next.MarketplaceQuery = prev.MarketplaceQuery
+	next.InstalledPlugin = prev.InstalledPlugin
+	next.MarketplacePlugin = prev.MarketplacePlugin
+	next.Window = prev.Window
 	if next.MarketplaceSources == nil {
-		next.MarketplaceSources = w.sess.values.MarketplaceSources
+		next.MarketplaceSources = prev.MarketplaceSources
 	} else if !slices.Equal(w.market.custom, next.MarketplaceSources) {
 		w.market.setCustom(next.MarketplaceSources)
 	}
 	w.sess.values = *next
+
+	if w.stepping != nil && !reflect.DeepEqual(prev.SteppingFilters, next.SteppingFilters) {
+		for id, draft := range w.stepping.drafts {
+			if adapter := w.stepping.adapter(id); adapter != nil {
+				prevEffective, _ := effectiveSteppingFilters(prev.SteppingFilters, *adapter)
+				if sameFilters(draft.filters(), prevEffective) {
+					delete(w.stepping.drafts, id)
+				}
+			}
+		}
+	}
+	if prev.GitExecutable != next.GitExecutable {
+		d := &w.gitExecutable
+		if !d.busy && strings.TrimSpace(d.input.Text()) == strings.TrimSpace(d.baseline) {
+			d.work = nil
+			d.ready = false
+			d.probed = core.GitExecutableInfo{}
+			d.failure = ""
+			d.testNote = ""
+			d.testIsError = false
+			d.baseline = strings.TrimSpace(next.GitExecutable)
+			d.input.SetText(d.baseline)
+		}
+	}
+	if w.network.loaded && !reflect.DeepEqual(prev.Network, next.Network) && w.network.matches(prev.Network) {
+		w.network.loaded = false
+		w.network.check.reset()
+	}
+	if w.localHistory.loaded && !reflect.DeepEqual(prev.LocalHistory, next.LocalHistory) && w.localHistory.matches(prev.LocalHistory) {
+		w.localHistory.loaded = false
+		w.localHistory.wantedUsage = true
+	}
 }
 
 func clonePublishedValues(values Values) Values {

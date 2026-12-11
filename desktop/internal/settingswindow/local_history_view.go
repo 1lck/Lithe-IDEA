@@ -120,17 +120,26 @@ type localHistoryDraft struct {
 	async           localHistoryAsync
 }
 
+func localHistoryLimitText(limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+	return strconv.Itoa(limit)
+}
+
+func (d *localHistoryDraft) matches(stored LocalHistorySettings) bool {
+	return d.patterns.Text() == d.loadedPatterns &&
+		d.regexes.Text() == strings.Join(stored.IgnoreRegexes, "\n") &&
+		d.limit.Text() == localHistoryLimitText(stored.LimitMegabytes)
+}
+
 // load puts the stored settings in the draft, with the built-in rules builtIns shown in the
 // wildcard list.
 func (d *localHistoryDraft) load(stored LocalHistorySettings, builtIns []string) {
 	d.loaded = true
 	d.loadPatterns(stored, builtIns)
 	d.regexes.SetText(strings.Join(stored.IgnoreRegexes, "\n"))
-	limit := ""
-	if stored.LimitMegabytes > 0 {
-		limit = strconv.Itoa(stored.LimitMegabytes)
-	}
-	d.limit.SetText(limit)
+	d.limit.SetText(localHistoryLimitText(stored.LimitMegabytes))
 	d.failure = ""
 }
 

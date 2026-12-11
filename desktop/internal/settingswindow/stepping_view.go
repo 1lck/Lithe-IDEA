@@ -181,12 +181,16 @@ func (s *steppingState) adapter(id string) *SteppingAdapter {
 	return nil
 }
 
-// effectiveFilters is the policy adapter uses now: the user's, else its declared defaults.
-func (w *window) effectiveFilters(adapter SteppingAdapter) (core.DebugSteppingFilters, bool) {
-	if filters, ok := w.sess.values.SteppingFilters[adapter.ID]; ok {
+func effectiveSteppingFilters(storedMap map[string]core.DebugSteppingFilters, adapter SteppingAdapter) (core.DebugSteppingFilters, bool) {
+	if filters, ok := storedMap[adapter.ID]; ok {
 		return filters, true
 	}
 	return adapter.Defaults, false
+}
+
+// effectiveFilters is the policy adapter uses now: the user's, else its declared defaults.
+func (w *window) effectiveFilters(adapter SteppingAdapter) (core.DebugSteppingFilters, bool) {
+	return effectiveSteppingFilters(w.sess.values.SteppingFilters, adapter)
 }
 
 // steppingDraftOf is the adapter's working copy, made from its stored policy when it has none.
