@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -655,6 +656,249 @@ func TestAgentSwitcherShowsTheConversationPicked(t *testing.T) {
 	if h.app.sidebarConversation() != second || v.menu != agentsMenuNone {
 		t.Fatal("picking a conversation in the switcher does not show it")
 	}
+}
+
+func findPopoverHitBelow(h *harness, label string, minY float32) (gfx.Hit, bool) {
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Label == label && !hit.IsLabel && !hit.ID.IsZero() && hit.Bounds.Y >= minY {
+			return hit, true
+		}
+	}
+	return gfx.Hit{}, false
+}
+
+func hasVerticalScrollbarBetween(h *harness, minY, maxY float32) bool {
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Label == "Vertical scrollbar" && !hit.IsLabel && !hit.ID.IsZero() &&
+			hit.Bounds.Bottom() >= minY && hit.Bounds.Y <= maxY {
+			return true
+		}
+	}
+	return false
+}
+
+func syntheticPickerCatalog(count int) []agents.CatalogAgent {
+	catalog := make([]agents.CatalogAgent, count)
+	for i := range count {
+		n := i + 1
+		catalog[i] = agents.CatalogAgent{
+			PluginID:    fmt.Sprintf("dev.lithe.test.agent-%02d", n),
+			AgentID:     fmt.Sprintf("agent-%02d", n),
+			DisplayName: fmt.Sprintf("Agent %02d", n),
+			Tool:        fmt.Sprintf("tool-%02d", n),
+			Modes:       []string{"native"},
+			Forms:       []string{"conversation"},
+			MayRun:      true,
+		}
+	}
+	return catalog
+}
+
+// TestAgentSwitcherScrollsOverflowingConversations verifies the switcher list clips overflow,
+// reveals a vertical scrollbar on hover/scroll, and scrolls later conversations into view.
+func TestAgentSwitcherScrollsOverflowingConversations(t *testing.T) {
+	const total = 10
+	conversations := make([]*agentConversation, total)
+	for i := range total {
+		conv := sampleAgentConversation()
+		conv.transcript = agents.NewTranscript(fmt.Sprintf("agent-%02d", i+1), conv.agent.PluginID, conv.agent.AgentID)
+		conv.firstLine = fmt.Sprintf("Conversation %02d", i+1)
+		conversations[i] = conv
+	}
+	h, _ := showAgentConversationWith(t, conversations[0])
+	v := &h.app.agentsView
+	h.app.post(func(*App) { v.conversations = conversations })
+	h.redraw()
+	h.settle()
+
+	anchor := h.pageHit("Conversation 01")
+	h.click(center(anchor.Bounds))
+	h.settle()
+	if v.menu != agentsMenuSwitch {
+		t.Fatalf("menu = %v, want agentsMenuSwitch", v.menu)
+	}
+
+	lang := h.app.language()
+	footerHit, ok := findPopoverHitBelow(h, i18n.Shared(lang, "desktop.agents.new"), anchor.Bounds.Bottom())
+	if !ok {
+		t.Fatal("switcher footer button missing")
+	}
+	firstRow, ok := findPopoverHitBelow(h, "Conversation 01", anchor.Bounds.Bottom())
+	if !ok {
+		t.Fatal("first switcher row missing")
+	}
+	if lastRow, ok := findPopoverHitBelow(h, "Conversation 10", anchor.Bounds.Bottom()); ok && lastRow.Bounds.Bottom() <= footerHit.Bounds.Y {
+		t.Fatalf("expected Conversation 10 to start clipped below footer y=%v, got %v", footerHit.Bounds.Y, lastRow.Bounds)
+	}
+
+	scrollAt := center(firstRow.Bounds)
+	if err := h.driver.Move(scrollAt.X, scrollAt.Y); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if !hasVerticalScrollbarBetween(h, firstRow.Bounds.Y, footerHit.Bounds.Y) {
+		t.Fatal("overflowing switcher list did not expose a vertical scrollbar")
+	}
+
+	if err := h.driver.Scroll(gfx.ScrollEvent{X: scrollAt.X, Y: scrollAt.Y, DeltaY: 2000, Precise: true}); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+
+	if gotFooter, ok := findPopoverHitBelow(h, i18n.Shared(lang, "desktop.agents.new"), anchor.Bounds.Bottom()); !ok || gotFooter.Bounds != footerHit.Bounds {
+		t.Fatalf("switcher footer moved while scrolling: got %v (ok=%v), want %v", gotFooter.Bounds, ok, footerHit.Bounds)
+	}
+	lastRow, ok := findPopoverHitBelow(h, "Conversation 10", firstRow.Bounds.Y)
+	if !ok || lastRow.Bounds.Bottom() > footerHit.Bounds.Y || lastRow.Bounds.Height < 40 {
+		t.Fatalf("Conversation 10 after scrolling = %+v (ok=%v), want visible above footer y=%v", lastRow.Bounds, ok, footerHit.Bounds.Y)
+	}
+
+	h.click(center(lastRow.Bounds))
+	h.settle()
+	if h.app.sidebarConversation() != conversations[total-1] || v.menu != agentsMenuNone {
+		t.Fatalf("picked conversation = %p (want %p), menu = %v", h.app.sidebarConversation(), conversations[total-1], v.menu)
+	}
+}
+
+// TestAgentPickerScrollsOverflowingCatalog verifies the new-agent picker avoids clipping or spurious
+// scrollbars when rows fit, scrolls overflowing catalogs cleanly, and handles empty search results.
+func TestAgentPickerScrollsOverflowingCatalog(t *testing.T) {
+	openPicker := func(t *testing.T, count int) (*harness, *agentCore, gfx.Hit) {
+		t.Helper()
+		h, fake := showAgentConversationWith(t, sampleAgentConversation())
+		fake.mu.Lock()
+		fake.answers["agents.start"] = `{"session":"agent-picked","mode":"native"}`
+		fake.mu.Unlock()
+		h.app.post(func(*App) {
+			h.app.toolchainResolve = func(context.Context, string, string, string, string) (core.ToolchainSelection, error) {
+				return core.ToolchainSelection{Executable: "/usr/bin/true"}, nil
+			}
+			h.app.agentsView.pumping = true
+			h.app.agentsView.catalog = syntheticPickerCatalog(count)
+		})
+		h.redraw()
+		h.settle()
+
+		newBtn := h.pageHit(i18n.Shared(h.app.language(), "desktop.agents.new"))
+		h.click(center(newBtn.Bounds))
+		h.settle()
+		if h.app.agentsView.menu != agentsMenuNew {
+			t.Fatalf("menu = %v, want agentsMenuNew", h.app.agentsView.menu)
+		}
+		return h, fake, newBtn
+	}
+
+	t.Run("fits_without_scrollbar", func(t *testing.T) {
+		h, _, newBtn := openPicker(t, 2)
+		lang := h.app.language()
+		market, ok := findPopoverHitBelow(h, i18n.Shared(lang, "desktop.agents.openMarketplace"), newBtn.Bounds.Bottom())
+		if !ok {
+			t.Fatal("picker marketplace footer missing")
+		}
+		row1, ok := findPopoverHitBelow(h, "Agent 01", newBtn.Bounds.Bottom())
+		if !ok {
+			t.Fatal("Agent 01 row missing")
+		}
+		row2, ok := findPopoverHitBelow(h, "Agent 02", newBtn.Bounds.Bottom())
+		if !ok {
+			t.Fatal("Agent 02 row missing")
+		}
+		if row2.Bounds.Bottom() > market.Bounds.Y || market.Bounds.Y-row2.Bounds.Bottom() < 12 {
+			t.Fatalf("fitting picker row 2 bottom=%v crowds footer button y=%v (gap=%v, want >= 12)", row2.Bounds.Bottom(), market.Bounds.Y, market.Bounds.Y-row2.Bounds.Bottom())
+		}
+		if row2.Bounds.Height < 46 {
+			t.Fatalf("fitting picker row 2 clipped to height=%v, want full 46.5pt row", row2.Bounds.Height)
+		}
+		at := center(row1.Bounds)
+		if err := h.driver.Move(at.X, at.Y); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+		if hasVerticalScrollbarBetween(h, row1.Bounds.Y, market.Bounds.Y) {
+			t.Fatal("fitting 2-agent picker unexpectedly showed a vertical scrollbar")
+		}
+	})
+
+	t.Run("scrolls_overflow", func(t *testing.T) {
+		h, fake, newBtn := openPicker(t, 8)
+		lang := h.app.language()
+		market, ok := findPopoverHitBelow(h, i18n.Shared(lang, "desktop.agents.openMarketplace"), newBtn.Bounds.Bottom())
+		if !ok {
+			t.Fatal("picker marketplace footer missing")
+		}
+		row1, ok := findPopoverHitBelow(h, "Agent 01", newBtn.Bounds.Bottom())
+		if !ok {
+			t.Fatal("Agent 01 row missing")
+		}
+		if row8, ok := findPopoverHitBelow(h, "Agent 08", newBtn.Bounds.Bottom()); ok && row8.Bounds.Bottom() <= market.Bounds.Y {
+			t.Fatalf("expected Agent 08 to start clipped below footer y=%v, got %v", market.Bounds.Y, row8.Bounds)
+		}
+
+		scrollAt := center(row1.Bounds)
+		if err := h.driver.Move(scrollAt.X, scrollAt.Y); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+		if !hasVerticalScrollbarBetween(h, row1.Bounds.Y, market.Bounds.Y) {
+			t.Fatal("overflowing picker list did not expose a vertical scrollbar")
+		}
+
+		if err := h.driver.Scroll(gfx.ScrollEvent{X: scrollAt.X, Y: scrollAt.Y, DeltaY: 2000, Precise: true}); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+
+		if gotMarket, ok := findPopoverHitBelow(h, i18n.Shared(lang, "desktop.agents.openMarketplace"), newBtn.Bounds.Bottom()); !ok || gotMarket.Bounds != market.Bounds {
+			t.Fatalf("picker footer moved while scrolling: got %v (ok=%v), want %v", gotMarket.Bounds, ok, market.Bounds)
+		}
+		row8, ok := findPopoverHitBelow(h, "Agent 08", row1.Bounds.Y)
+		if !ok || row8.Bounds.Bottom() > market.Bounds.Y || row8.Bounds.Height < 40 {
+			t.Fatalf("Agent 08 after scrolling = %+v (ok=%v), want visible above footer y=%v", row8.Bounds, ok, market.Bounds.Y)
+		}
+
+		h.click(center(row8.Bounds))
+		h.settleUntil("picked agent session", func() bool {
+			return !h.app.agentsView.starting() && fake.count("agents.start") == 1
+		})
+		if h.app.agentsView.menu != agentsMenuNone {
+			t.Fatalf("menu = %v after picking Agent 08, want agentsMenuNone", h.app.agentsView.menu)
+		}
+		var started struct {
+			PluginID string `json:"pluginID"`
+			AgentID  string `json:"agentID"`
+		}
+		if sent := fake.sent("agents.start"); len(sent) != 1 || json.Unmarshal(sent[0], &started) != nil ||
+			started.PluginID != "dev.lithe.test.agent-08" || started.AgentID != "agent-08" {
+			t.Fatalf("agents.start payload = %s, want dev.lithe.test.agent-08/agent-08", sent)
+		}
+	})
+
+	t.Run("empty_search_state", func(t *testing.T) {
+		h, _, newBtn := openPicker(t, 2)
+		lang := h.app.language()
+		searchHit, ok := findPopoverHitBelow(h, i18n.Shared(lang, "desktop.agents.picker.searchLabel"), newBtn.Bounds.Bottom())
+		if !ok {
+			t.Fatal("picker search field missing")
+		}
+		h.click(center(searchHit.Bounds))
+		h.settle()
+		if err := h.driver.Type("does-not-match"); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+
+		noMatches := i18n.Shared(lang, "desktop.agents.picker.noMatches")
+		if !h.shows(noMatches) {
+			t.Fatalf("missing empty search notice %q", noMatches)
+		}
+		market, ok := findPopoverHitBelow(h, i18n.Shared(lang, "desktop.agents.openMarketplace"), newBtn.Bounds.Bottom())
+		if !ok {
+			t.Fatal("picker marketplace footer missing in empty state")
+		}
+		if hasVerticalScrollbarBetween(h, searchHit.Bounds.Bottom(), market.Bounds.Y) {
+			t.Fatal("empty search state unexpectedly showed a vertical scrollbar")
+		}
+	})
 }
 
 // sessionSettingsWithMode are sessionSettings with a permission mode setting.
