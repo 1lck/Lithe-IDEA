@@ -146,6 +146,69 @@ func assertClickedDisabledInputRejectsEdits(t testing.TB, h *harness, label stri
 	assertDisabledControlRejectsEdits(t, h, label, gfx.ID{}, current, want)
 }
 
+// assertReadOnlyControlRejectsEdits verifies that a read-only text field or area keeps focusable
+// read-only semantics while rejecting typing, Backspace, and Delete.
+func assertReadOnlyControlRejectsEdits(t testing.TB, h *harness, label string, priorFocusID gfx.ID, current func() string, want string) {
+	t.Helper()
+	hit := h.pageHit(label)
+	if hit.Role != gfx.RoleTextField || !hit.ReadOnly || hit.Disabled {
+		t.Fatalf("%q hit = role %v readOnly=%v disabled=%v, want RoleTextField readOnly=true disabled=false", label, hit.Role, hit.ReadOnly, hit.Disabled)
+	}
+	if got := current(); got != want {
+		t.Fatalf("%q value before readOnly probes = %q, want %q", label, got, want)
+	}
+	if !priorFocusID.IsZero() {
+		if hit.ID != priorFocusID {
+			t.Fatalf("%q hit ID = %v, want preserved %v", label, hit.ID, priorFocusID)
+		}
+		if focused := h.driver.Snapshot().Focused; focused != hit.ID {
+			t.Fatalf("%q lost focus across readOnly transition: got %v, want %v", label, focused, hit.ID)
+		}
+		if err := h.driver.Type("blocked"); !errors.Is(err, app.ErrNoTextInput) {
+			t.Fatalf("%q while focused+readOnly accepted typing: %v (want app.ErrNoTextInput)", label, err)
+		}
+		if err := h.driver.Key(gfx.KeyBackspace, 0); err != nil {
+			t.Fatalf("%q backspace while focused+readOnly: %v", label, err)
+		}
+		if err := h.driver.Key(gfx.KeyDelete, 0); err != nil {
+			t.Fatalf("%q delete while focused+readOnly: %v", label, err)
+		}
+		if got := current(); got != want {
+			t.Fatalf("%q text changed while focused+readOnly: got %q, want %q", label, got, want)
+		}
+	}
+
+	h.sendClick(center(hit.Bounds))
+	if focused := h.driver.Snapshot().Focused; focused != hit.ID {
+		t.Fatalf("%q focus after click = %v, want %v (readOnly field should allow focus)", label, focused, hit.ID)
+	}
+	if err := h.driver.Type("clicked"); !errors.Is(err, app.ErrNoTextInput) {
+		t.Fatalf("%q after click while readOnly accepted typing: %v (want app.ErrNoTextInput)", label, err)
+	}
+	if err := h.driver.Key(gfx.KeyBackspace, 0); err != nil {
+		t.Fatalf("%q backspace after click+readOnly: %v", label, err)
+	}
+	if err := h.driver.Key(gfx.KeyDelete, 0); err != nil {
+		t.Fatalf("%q delete after click+readOnly: %v", label, err)
+	}
+	if got := current(); got != want {
+		t.Fatalf("%q text changed after click+readOnly: got %q, want %q", label, got, want)
+	}
+}
+
+func assertFocusedInputReadOnlyAndRejectsEdits(t testing.TB, h *harness, label string, priorFocusID gfx.ID, current func() string, want string) {
+	t.Helper()
+	if priorFocusID.IsZero() {
+		t.Fatalf("%q expected non-zero priorFocusID before transition", label)
+	}
+	assertReadOnlyControlRejectsEdits(t, h, label, priorFocusID, current, want)
+}
+
+func assertClickedReadOnlyInputRejectsEdits(t testing.TB, h *harness, label string, current func() string, want string) {
+	t.Helper()
+	assertReadOnlyControlRejectsEdits(t, h, label, gfx.ID{}, current, want)
+}
+
 type blockingCloneKernel struct {
 	*testKernel
 	gate atomic.Pointer[blockingGate]
@@ -936,6 +999,340 @@ func TestAgentQuestionDisabledAnswerRejectsInputWhileBusy(t *testing.T) {
 	h.settle()
 	if got := answerText(); got != "include tests now retry" {
 		t.Fatalf("question draft after recovery = %q, want %q", got, "include tests now retry")
+	}
+}
+
+type blockingAgentStartCore struct {
+	*agentCore
+	gate atomic.Pointer[blockingGate]
+	err  error
+}
+
+func (k *blockingAgentStartCore) Execute(ctx context.Context, command string, args, result any) error {
+	if command == "agents.start" {
+		if gate := k.gate.Load(); gate != nil {
+			if err := gate.SignalAndWait(ctx); err != nil {
+				return err
+			}
+			if k.err != nil {
+				return k.err
+			}
+		}
+	}
+	return k.agentCore.Execute(ctx, command, args, result)
+}
+
+func newAgentResumeHarness(t testing.TB, prefs *store.Store, languages []string, makeDriver func(app.Config) (*app.Driver, func(), error), startErr error) (*harness, *blockingAgentStartCore, agents.CatalogAgent) {
+	t.Helper()
+	agentKernel := &blockingAgentStartCore{
+		agentCore: &agentCore{answers: resumeHistoryAnswers()},
+		err:       startErr,
+	}
+	opts := Options{
+		Kernel:      &testKernel{Client: core.NewClient()},
+		Store:       prefs,
+		Languages:   languages,
+		AgentKernel: agents.NewClient(agentKernel),
+	}
+	var h *harness
+	if makeDriver != nil {
+		h = newHarnessWithDriver(t, opts, makeDriver)
+	} else {
+		h = newHarnessWithOptions(t, opts)
+	}
+	h.open(t.TempDir())
+	agent := sampleAgentConversation().agent
+	agent.Modes, agent.ReadsSessions, agent.MayReadSessions = []string{"native"}, true, true
+	h.app.toolchainResolve = func(context.Context, string, string, string, string) (core.ToolchainSelection, error) {
+		return core.ToolchainSelection{Executable: "/usr/bin/true"}, nil
+	}
+	h.app.agentsView.pumping = true
+	h.app.agentsView.catalog = []agents.CatalogAgent{agent}
+	h.app.agentsView.configured = true
+	return h, agentKernel, agent
+}
+
+func openAgentRecordViewerForTest(h *harness, agent agents.CatalogAgent) *agentRecord {
+	record := h.app.recordViewer(&agentRecord{
+		agent:     agent.Key(),
+		pluginID:  agent.PluginID,
+		agentID:   agent.AgentID,
+		sessionID: "recorded-1",
+		title:     "Earlier work",
+		cwd:       h.app.project.root,
+	})
+	h.app.agentsView.history.record = record
+	h.app.agentsView.tab = agentsTabHistory
+	return record
+}
+
+func openDormantAgentConversationForTest(h *harness, agent agents.CatalogAgent) *agentConversation {
+	conversation := sampleAgentConversation()
+	conversation.agent = agent
+	conversation.transcript.AgentSessionID = "recorded-1"
+	conversation.transcript.Exit = &agents.Exit{Reason: "exited"}
+	h.app.agentsView.conversations = []*agentConversation{conversation}
+	h.app.agentsView.tab = agentsTabChat
+	return conversation
+}
+
+// TestAgentRecordComposerReadOnlyRejectsInputWhileContinuing verifies that the History session
+// viewer's prompt TextArea stays read-only and rejects edits across both warm-and-continue and
+// direct-continue start transitions, blocks duplicate starts, and recovers when agents.start fails.
+func TestAgentRecordComposerReadOnlyRejectsInputWhileContinuing(t *testing.T) {
+	h, agentKernel, agent := newAgentResumeHarness(t, newTestDarkStore(t), []string{"en-US"}, nil, errors.New("record resume blocked"))
+	record := openAgentRecordViewerForTest(h, agent)
+	h.chromeAction(core.SetChromeOpen(itemAgents, true))
+	h.settle()
+
+	lang := h.app.language()
+	promptLabel := i18n.Shared(lang, "desktop.agents.promptLabel")
+	sendLabel := i18n.Shared(lang, "desktop.agents.send")
+	attachLabel := i18n.Shared(lang, "desktop.agents.attach")
+	openInEditorLabel := i18n.Shared(lang, "desktop.agents.openInEditor")
+	continuingText := i18n.Shared(lang, "desktop.agents.record.continuing")
+
+	promptHit := h.pageHit(promptLabel)
+	if promptHit.ReadOnly || promptHit.Disabled {
+		t.Fatalf("%q hit while idle = readOnly:%v disabled:%v, want editable", promptLabel, promptHit.ReadOnly, promptHit.Disabled)
+	}
+
+	// Path 1: focusing the record prompt triggers background warmRecord; submitting while warming
+	// marks record.continuing=true and makes the focused TextArea ReadOnly without starting a second session.
+	warmGate := newBlockingGate(t)
+	agentKernel.gate.Store(warmGate)
+	h.sendClick(center(promptHit.Bounds))
+	warmGate.AwaitStarted(t, "agents.start warm")
+	pumpBusyFrame(t, h)
+	if !record.warming || record.continuing {
+		t.Fatalf("record state while warming = warming:%v continuing:%v, want warming=true continuing=false", record.warming, record.continuing)
+	}
+	if err := h.driver.Type("Continue work"); err != nil {
+		t.Fatalf("typing into record prompt while warming: %v", err)
+	}
+	pumpBusyFrame(t, h)
+	if got := record.conversation.prompt; got != "Continue work" {
+		t.Fatalf("record prompt before continuing = %q, want %q", got, "Continue work")
+	}
+	priorFocusID := h.driver.Snapshot().Focused
+	if priorFocusID != h.pageHit(promptLabel).ID {
+		t.Fatalf("focused ID = %v, want record prompt %v", priorFocusID, h.pageHit(promptLabel).ID)
+	}
+	if h.pageHit(sendLabel).Disabled {
+		t.Fatalf("%q button disabled before continue with non-empty prompt", sendLabel)
+	}
+
+	if err := h.driver.Key(gfx.KeyEnter, primaryModifier()); err != nil {
+		t.Fatalf("submitting record prompt via Primary+Enter while warming: %v", err)
+	}
+	pumpBusyFrame(t, h)
+	if !record.continuing {
+		t.Fatal("record did not enter continuing state while warming")
+	}
+	assertFocusedInputReadOnlyAndRejectsEdits(t, h, promptLabel, priorFocusID, func() string { return record.conversation.prompt }, "Continue work")
+	if !h.pageHit(sendLabel).Disabled {
+		t.Fatalf("%q button hit disabled = false while continuing, want true", sendLabel)
+	}
+	if !h.pageHit(openInEditorLabel).Disabled {
+		t.Fatalf("%q button hit disabled = false while continuing, want true", openInEditorLabel)
+	}
+	if _, ok := h.findPageHit(attachLabel); ok {
+		t.Fatalf("%q button remained visible while continuing", attachLabel)
+	}
+	if !h.shows(continuingText) {
+		t.Fatalf("missing continuing status text %q", continuingText)
+	}
+	if err := h.driver.Key(gfx.KeyEnter, primaryModifier()); err != nil {
+		t.Fatalf("re-entering Primary+Enter while continuing: %v", err)
+	}
+	h.sendClick(center(h.pageHit(sendLabel).Bounds))
+	if got := warmGate.calls.Load(); got != 1 {
+		t.Fatalf("agents.start calls while warm+continuing = %d, want 1", got)
+	}
+
+	agentKernel.gate.Store(nil)
+	warmGate.Release()
+	h.settleUntil("record warm+continue failure recovery", func() bool {
+		return !record.continuing && !record.warming && len(h.app.agentsView.starts) == 0
+	})
+	pumpBusyFrame(t, h)
+	if got := record.conversation.prompt; got != "Continue work" {
+		t.Fatalf("record prompt lost after start failure: got %q, want %q", got, "Continue work")
+	}
+	promptHit = h.pageHit(promptLabel)
+	if promptHit.ReadOnly || promptHit.Disabled {
+		t.Fatalf("%q hit after warm+continue failure = readOnly:%v disabled:%v, want editable", promptLabel, promptHit.ReadOnly, promptHit.Disabled)
+	}
+	if h.pageHit(sendLabel).Disabled {
+		t.Fatalf("%q button stayed disabled after failure recovery", sendLabel)
+	}
+	h.sendClick(center(promptHit.Bounds))
+	n := len([]rune(record.conversation.prompt))
+	if err := h.driver.SelectText(n, n); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Type(" retry"); err != nil {
+		t.Fatalf("typing into record prompt after warm+continue failure: %v", err)
+	}
+	pumpBusyFrame(t, h)
+	if got := record.conversation.prompt; got != "Continue work retry" {
+		t.Fatalf("record prompt after recovery edit = %q, want %q", got, "Continue work retry")
+	}
+
+	// Path 2: once warmed, clicking Send starts agents.start directly via continueRecord ->
+	// resumeSessionWith (which flips to the Chat tab), and navigating back to History shows the
+	// viewer's prompt locked ReadOnly until the start finishes.
+	historyLabel := i18n.Shared(lang, "desktop.agents.history")
+	h.app.agentsView.history.refreshedAt = h.app.now()
+	directGate := newBlockingGate(t)
+	agentKernel.gate.Store(directGate)
+	h.sendClick(center(h.pageHit(sendLabel).Bounds))
+	directGate.AwaitStarted(t, "agents.start direct continue")
+	pumpBusyFrame(t, h)
+	if h.app.agentsView.tab != agentsTabChat {
+		t.Fatalf("tab during direct continue = %v, want agentsTabChat", h.app.agentsView.tab)
+	}
+	h.sendClick(center(h.pageHit(historyLabel).Bounds))
+	pumpBusyFrame(t, h)
+	if h.app.agentsView.tab != agentsTabHistory {
+		t.Fatalf("tab after clicking History during direct continue = %v, want agentsTabHistory", h.app.agentsView.tab)
+	}
+	if !record.continuing || record.warming {
+		t.Fatalf("record state during direct continue = continuing:%v warming:%v, want continuing=true warming=false", record.continuing, record.warming)
+	}
+	assertClickedReadOnlyInputRejectsEdits(t, h, promptLabel, func() string { return record.conversation.prompt }, "Continue work retry")
+	if !h.pageHit(sendLabel).Disabled {
+		t.Fatalf("%q button hit disabled = false during direct continue, want true", sendLabel)
+	}
+	if !h.pageHit(openInEditorLabel).Disabled {
+		t.Fatalf("%q button hit disabled = false during direct continue, want true", openInEditorLabel)
+	}
+	h.sendClick(center(h.pageHit(sendLabel).Bounds))
+	if err := h.driver.Key(gfx.KeyEnter, primaryModifier()); err != nil {
+		t.Fatalf("Primary+Enter during direct continue: %v", err)
+	}
+	if got := directGate.calls.Load(); got != 1 {
+		t.Fatalf("agents.start calls during direct continue = %d, want 1", got)
+	}
+
+	agentKernel.gate.Store(nil)
+	directGate.Release()
+	h.settleUntil("record direct continue failure recovery", func() bool {
+		return !record.continuing && len(h.app.agentsView.starts) == 0
+	})
+	pumpBusyFrame(t, h)
+	promptHit = h.pageHit(promptLabel)
+	if promptHit.ReadOnly || promptHit.Disabled {
+		t.Fatalf("%q hit after direct continue failure = readOnly:%v disabled:%v, want editable", promptLabel, promptHit.ReadOnly, promptHit.Disabled)
+	}
+	h.sendClick(center(promptHit.Bounds))
+	n = len([]rune(record.conversation.prompt))
+	if err := h.driver.SelectText(n, n); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Type(" done"); err != nil {
+		t.Fatalf("typing into record prompt after direct continue failure: %v", err)
+	}
+	pumpBusyFrame(t, h)
+	if got := record.conversation.prompt; got != "Continue work retry done" {
+		t.Fatalf("record prompt after direct continue recovery = %q, want %q", got, "Continue work retry done")
+	}
+}
+
+// TestAgentDormantConversationReadOnlyRejectsInputWhileContinuing verifies that the dormant
+// conversation prompt TextArea in agentDormantPromptCard becomes ReadOnly and preserves focus
+// while rejecting edits during resume, blocks duplicate starts, and recovers on failure.
+func TestAgentDormantConversationReadOnlyRejectsInputWhileContinuing(t *testing.T) {
+	h, agentKernel, agent := newAgentResumeHarness(t, newTestDarkStore(t), []string{"en-US"}, nil, errors.New("dormant resume blocked"))
+	conversation := openDormantAgentConversationForTest(h, agent)
+	h.chromeAction(core.SetChromeOpen(itemAgents, true))
+	h.settle()
+
+	if conversation.transcript.Live() || !h.app.canContinueDormant(conversation) {
+		t.Fatalf("conversation dormant precondition failed: live=%v canContinue=%v", conversation.transcript.Live(), h.app.canContinueDormant(conversation))
+	}
+
+	lang := h.app.language()
+	promptLabel := i18n.Shared(lang, "desktop.agents.promptLabel")
+	sendLabel := i18n.Shared(lang, "desktop.agents.send")
+	attachLabel := i18n.Shared(lang, "desktop.agents.attach")
+	continuingText := i18n.Shared(lang, "desktop.agents.record.continuing")
+
+	promptHit := h.pageHit(promptLabel)
+	if promptHit.ReadOnly || promptHit.Disabled {
+		t.Fatalf("%q hit while idle = readOnly:%v disabled:%v, want editable", promptLabel, promptHit.ReadOnly, promptHit.Disabled)
+	}
+	h.sendClick(center(promptHit.Bounds))
+	if err := h.driver.Type("Follow up"); err != nil {
+		t.Fatalf("typing into dormant prompt while idle: %v", err)
+	}
+	h.settle()
+	if got := conversation.prompt; got != "Follow up" {
+		t.Fatalf("dormant prompt before continuing = %q, want %q", got, "Follow up")
+	}
+	priorFocusID := h.driver.Snapshot().Focused
+	if priorFocusID != h.pageHit(promptLabel).ID {
+		t.Fatalf("focused ID = %v, want dormant prompt %v", priorFocusID, h.pageHit(promptLabel).ID)
+	}
+	if h.pageHit(sendLabel).Disabled {
+		t.Fatalf("%q button disabled before continue with non-empty prompt", sendLabel)
+	}
+
+	startGate := newBlockingGate(t)
+	agentKernel.gate.Store(startGate)
+	if err := h.driver.Key(gfx.KeyEnter, primaryModifier()); err != nil {
+		t.Fatalf("submitting dormant prompt via Primary+Enter: %v", err)
+	}
+	startGate.AwaitStarted(t, "agents.start dormant")
+	pumpBusyFrame(t, h)
+	if !conversation.continuing {
+		t.Fatal("dormant conversation did not enter continuing state")
+	}
+	assertFocusedInputReadOnlyAndRejectsEdits(t, h, promptLabel, priorFocusID, func() string { return conversation.prompt }, "Follow up")
+	if !h.pageHit(sendLabel).Disabled {
+		t.Fatalf("%q button hit disabled = false while continuing, want true", sendLabel)
+	}
+	if _, ok := h.findPageHit(attachLabel); ok {
+		t.Fatalf("%q button remained visible while continuing", attachLabel)
+	}
+	if !h.shows(continuingText) {
+		t.Fatalf("missing continuing status text %q", continuingText)
+	}
+	if err := h.driver.Key(gfx.KeyEnter, primaryModifier()); err != nil {
+		t.Fatalf("re-entering Primary+Enter while continuing: %v", err)
+	}
+	h.sendClick(center(h.pageHit(sendLabel).Bounds))
+	if got := startGate.calls.Load(); got != 1 {
+		t.Fatalf("agents.start calls while continuing = %d, want 1", got)
+	}
+
+	agentKernel.gate.Store(nil)
+	startGate.Release()
+	h.settleUntil("dormant resume failure recovery", func() bool {
+		return !conversation.continuing && len(h.app.agentsView.starts) == 0
+	})
+	pumpBusyFrame(t, h)
+	if got := conversation.prompt; got != "Follow up" {
+		t.Fatalf("dormant prompt lost after start failure: got %q, want %q", got, "Follow up")
+	}
+	promptHit = h.pageHit(promptLabel)
+	if promptHit.ReadOnly || promptHit.Disabled {
+		t.Fatalf("%q hit after failure = readOnly:%v disabled:%v, want editable", promptLabel, promptHit.ReadOnly, promptHit.Disabled)
+	}
+	if h.pageHit(sendLabel).Disabled {
+		t.Fatalf("%q button stayed disabled after failure recovery", sendLabel)
+	}
+	h.sendClick(center(promptHit.Bounds))
+	n := len([]rune(conversation.prompt))
+	if err := h.driver.SelectText(n, n); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Type(" again"); err != nil {
+		t.Fatalf("typing into dormant prompt after failure recovery: %v", err)
+	}
+	h.settle()
+	if got := conversation.prompt; got != "Follow up again" {
+		t.Fatalf("dormant prompt after recovery edit = %q, want %q", got, "Follow up again")
 	}
 }
 
