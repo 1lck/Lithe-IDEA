@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -36,6 +38,26 @@ func TestAgentStreamPrototypeParity(t *testing.T) {
 		dump := pp.capture("stream-03-tab-host", conversation, protoHostTab)
 		bubble := assertStreamUserTab(pp, dump)
 		assertStreamUserFooter(pp, conversation, dump, protoHostTab, bubble)
+	})
+	protoParityLooks(t, func(pp *protoParity) {
+		conversation := agentStreamIdem(pp, false)
+		var serial uint64
+		for _, entry := range conversation.transcript.Entries {
+			if entry.Kind == agents.EntryThought && entry.Turn == 2 {
+				serial = entry.Serial
+				break
+			}
+		}
+		if serial == 0 {
+			t.Fatal("turn 2 thought entry is missing")
+		}
+		conversation.expanded[serial] = true
+		agentStreamShow(pp, conversation, protoHostSidebar, gfx.Size{Width: 420, Height: 2000})
+		for range 4 {
+			pp.frame()
+		}
+		dump := pp.capture("stream-41-sidebar-thought-open", conversation, protoHostSidebar)
+		assertStreamThoughtOpen(pp, dump)
 	})
 }
 
@@ -134,6 +156,7 @@ func assertStreamWorkedAndThought(pp *protoParity, dump protoDump) {
 		t.Fatal("worked heading is missing")
 	}
 	assertStreamNear(t, "worked heading x", worked.X, 15)
+	assertStreamNear(t, "worked heading width", worked.Width, 384)
 	assertStreamNear(t, "worked heading height", worked.Height, 40.5)
 	var title, summary protoText
 	for _, text := range dump.Texts {
@@ -151,6 +174,90 @@ func assertStreamWorkedAndThought(pp *protoParity, dump protoDump) {
 	assertStreamNear(t, "worked title y", title.Rect.Y, 156.5)
 	assertStreamNear(t, "worked summary x", summary.Rect.X, 22)
 	assertStreamNear(t, "worked summary y", summary.Rect.Y, 174)
+}
+
+func assertStreamRail(pp *protoParity, dump protoDump) {
+	t := pp.t
+	t.Helper()
+	var pieces []protoRect
+	for _, box := range dump.Boxes {
+		if math.Abs(float64(box.Rect.X-22)) < 1 && math.Abs(float64(box.Rect.Width-1.5)) < 1 && box.Color == protoColor(pp.h.app.agentTokens().borderSubtle) {
+			pieces = append(pieces, box.Rect)
+		}
+	}
+	if len(pieces) == 0 {
+		t.Fatal("worked rail rule pieces are missing")
+	}
+	sort.Slice(pieces, func(i, j int) bool { return pieces[i].Y < pieces[j].Y })
+	// 01-sidebar-default-dark-stream.json `.worked-rail`: y=687.8 through 1623.9.
+	assertStreamNear(t, "worked rail first y", pieces[0].Y, 687.8)
+	assertStreamNear(t, "worked rail last bottom", pieces[len(pieces)-1].Y+pieces[len(pieces)-1].Height, 1623.9)
+	for i := 1; i < len(pieces); i++ {
+		assertStreamNear(t, "worked rail segment continuity", pieces[i].Y, pieces[i-1].Y+pieces[i-1].Height)
+	}
+	var trigger protoHit
+	for _, hit := range dump.Hits {
+		if hit.Label == i18n.Shared(pp.h.app.language(), "desktop.agents.thinking") {
+			trigger = hit
+			break
+		}
+	}
+	if trigger.Rect.Width == 0 {
+		t.Fatal("thought trigger hit is missing")
+	}
+	// 41-sidebar-thought-open-dark-stream.json `.thought-trigger`.
+	assertStreamNear(t, "thought trigger x", trigger.Rect.X, 27.5)
+	assertStreamNear(t, "thought trigger y", trigger.Rect.Y, 687.8)
+	assertStreamNear(t, "thought trigger width", trigger.Rect.Width, 89.5)
+	assertStreamNear(t, "thought trigger height", trigger.Rect.Height, 22.5)
+}
+
+func assertStreamThoughtOpen(pp *protoParity, dump protoDump) {
+	t := pp.t
+	t.Helper()
+	// 41-sidebar-thought-open-dark-stream.json `.thought-body`.
+	var body protoRect
+	var border, fill protoBox
+	for _, box := range dump.Boxes {
+		if box.Kind == "rect" && math.Abs(float64(box.Rect.X-33.5)) < 2 && math.Abs(float64(box.Rect.Y-714.3)) < 2 {
+			body = box.Rect
+			border = box
+		}
+		if box.Kind == "rect" && math.Abs(float64(box.Rect.X-34.5)) < 2 && math.Abs(float64(box.Rect.Y-715.3)) < 2 && box.Color == protoColor(pp.h.app.agentTokens().elevated) {
+			fill = box
+		}
+	}
+	if body.Width == 0 {
+		t.Fatal("expanded thought body border is missing")
+	}
+	assertStreamNear(t, "thought body x", body.X, 33.5)
+	assertStreamNear(t, "thought body y", body.Y, 714.3)
+	assertStreamNear(t, "thought body width", body.Width, 365.5)
+	assertStreamNear(t, "thought body height", body.Height, 111)
+	if border.Color != protoColor(pp.h.app.agentTokens().borderSubtle) || border.Radius != agentRadiusMD || fill.Rect.Width == 0 {
+		t.Errorf("thought body border/fill/radius = %q/%q/%g", border.Color, fill.Color, border.Radius)
+	}
+	var paragraph protoText
+	for _, text := range dump.Texts {
+		if strings.HasPrefix(text.Text, "1. 键空间改为") {
+			paragraph = text
+			break
+		}
+	}
+	if paragraph.Text == "" {
+		t.Fatal("expanded thought paragraph is missing")
+	}
+	assertStreamNear(t, "thought paragraph x", paragraph.Rect.X, 44.5)
+	assertStreamNear(t, "thought paragraph y", paragraph.Rect.Y, 723.3)
+	assertStreamNear(t, "thought paragraph line height", paragraph.Rect.Height, agentThoughtLine)
+	var last float32
+	for _, box := range dump.Boxes {
+		if math.Abs(float64(box.Rect.X-22)) < 0.2 && math.Abs(float64(box.Rect.Width-1.5)) < 0.2 && box.Color == protoColor(pp.h.app.agentTokens().borderSubtle) && box.Rect.Y+box.Rect.Height > last {
+			last = box.Rect.Y + box.Rect.Height
+		}
+	}
+	// 41-sidebar-thought-open-dark-stream.json `.worked-rail` ends at y=1738.9.
+	assertStreamNear(t, "open thought rail bottom", last, 1738.9)
 }
 
 func assertStreamUserTurn(pp *protoParity, dump protoDump) protoRect {
@@ -205,8 +312,8 @@ func assertStreamUserTurn(pp *protoParity, dump protoDump) protoRect {
 			continue
 		}
 		// Sent mention in `.turn-user-text .inline-mention`, `01-sidebar-default-dark-stream.json`.
-		if span.Color != protoColor(pp.h.app.agentTones().accentText) {
-			t.Errorf("sent mention color = %q, want accentText %q", span.Color, protoColor(pp.h.app.agentTones().accentText))
+		if span.Color != protoColor(pp.h.app.agentTokens().accentText) {
+			t.Errorf("sent mention color = %q, want accentText %q", span.Color, protoColor(pp.h.app.agentTokens().accentText))
 		}
 		if !span.Mono {
 			t.Error("sent mention is not monospace")
@@ -221,13 +328,38 @@ func assertStreamUserFooter(pp *protoParity, conversation *agentConversation, du
 	t := pp.t
 	t.Helper()
 	label := i18n.Shared(pp.h.app.language(), "desktop.agents.copyPrompt")
-	// Opacity(0) preserves text in the native snapshot, so visibility is checked in the screenshot.
+	base := filepath.Join(pp.out, dump.Scene+"-"+pp.look.theme+"-"+pp.look.language)
+	if pp.pixelsUniform(base+".png", dump.Root, bubble) {
+		t.Error("user bubble screenshot is uniform, indicating the screenshot mapping is wrong")
+	}
+	var restingCopy protoRect
+	var restingTime protoText
+	for _, hit := range dump.Hits {
+		if hit.Role == "button" && hit.Label == label {
+			restingCopy = hit.Rect
+			break
+		}
+	}
+	for _, text := range dump.Texts {
+		if text.Text == "14:18" {
+			restingTime = text
+			break
+		}
+	}
+	if restingCopy.Width == 0 || restingTime.Text == "" {
+		t.Fatal("resting prompt footer geometry is missing from snapshot")
+	}
+	footer := protoRect{X: restingCopy.X, Y: restingCopy.Y, Width: restingTime.Rect.X + restingTime.Rect.Width - restingCopy.X, Height: restingCopy.Height}
+	if !pp.pixelsUniform(base+".png", dump.Root, footer) {
+		t.Error("prompt footer screenshot is not uniform at rest")
+	}
 	// Move into the bubble itself, away from both the footer hit and the selection area.
 	frame := pp.h.driver.Frame()
 	if err := pp.h.driver.Move(frame.X+dump.Root.X+bubble.X+bubble.Width/2, frame.Y+dump.Root.Y+bubble.Y+3); err != nil {
 		t.Fatal(err)
 	}
-	hovered := pp.capture(dump.Scene+"-hover", conversation, host)
+	hoverScene := "stream-01-sidebar-footer-hover"
+	hovered := pp.capture(hoverScene, conversation, host)
 	// prototype.html:746 sets the hovered `.turn-user` border to var(--ide-border).
 	want := "rgb(57, 60, 68)"
 	if pp.look.theme == "light" {
@@ -242,6 +374,10 @@ func assertStreamUserFooter(pp *protoParity, conversation *agentConversation, du
 	}
 	if border != want {
 		t.Errorf("hovered user bubble border = %q, want %s", border, want)
+	}
+	hoverBase := filepath.Join(pp.out, hoverScene+"-"+pp.look.theme+"-"+pp.look.language)
+	if pp.pixelsUniform(hoverBase+".png", hovered.Root, footer) {
+		t.Error("prompt footer screenshot remains uniform after hover")
 	}
 	// The first `.turn-user-foot` and `.foot-action` in 01-sidebar-default-dark-stream.json
 	// and 03-tab-host-dark-stream.json (prototype.html:778–782, 1063–1068).

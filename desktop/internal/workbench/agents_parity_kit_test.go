@@ -5,6 +5,8 @@ package workbench
 import (
 	"encoding/json"
 	"fmt"
+	"image/color"
+	"image/png"
 	"math"
 	"os"
 	"path/filepath"
@@ -262,6 +264,49 @@ func (pp *protoParity) capture(scene string, conversation *agentConversation, ho
 		pp.t.Fatal(err)
 	}
 	return dump
+}
+
+// pixelsUniform checks whether an inset screenshot region has one nearly uniform color.
+func (pp *protoParity) pixelsUniform(pngPath string, root, r protoRect) bool {
+	pp.t.Helper()
+	file, err := os.Open(pngPath)
+	if err != nil {
+		pp.t.Fatal(err)
+	}
+	defer file.Close()
+	imageData, err := png.Decode(file)
+	if err != nil {
+		pp.t.Fatal(err)
+	}
+	frame := pp.h.driver.Frame()
+	if frame.Width <= 0 {
+		pp.t.Fatal("window frame has no width")
+	}
+	scale := float32(imageData.Bounds().Dx()) / frame.Width
+	left := int(math.Ceil(float64((root.X+r.X)*scale))) + 1
+	top := int(math.Ceil(float64((root.Y+r.Y)*scale))) + 1
+	right := int(math.Floor(float64((root.X+r.X+r.Width)*scale))) - 1
+	bottom := int(math.Floor(float64((root.Y+r.Y+r.Height)*scale))) - 1
+	if left < 0 || top < 0 || right > imageData.Bounds().Dx() || bottom > imageData.Bounds().Dy() || left >= right || top >= bottom {
+		pp.t.Fatalf("pixel region is outside screenshot: rect=%+v root=%+v image=%v", r, root, imageData.Bounds())
+	}
+	first := color.NRGBAModel.Convert(imageData.At(left, top)).(color.NRGBA)
+	for y := top; y < bottom; y++ {
+		for x := left; x < right; x++ {
+			got := color.NRGBAModel.Convert(imageData.At(x, y)).(color.NRGBA)
+			if absByte(got.R, first.R) > 3 || absByte(got.G, first.G) > 3 || absByte(got.B, first.B) > 3 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func absByte(a, b uint8) uint8 {
+	if a > b {
+		return a - b
+	}
+	return b - a
 }
 
 // protoDump is what the Agent root painted in one frame, in the units and the formats probe.mjs

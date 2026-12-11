@@ -35,7 +35,7 @@ func agentStreamIdem(pp *protoParity, approved bool) *agentConversation {
 		{Content: "运行 Gradle 单元测试验证并发幂等行为", Status: "inProgress"},
 	}
 	conversation.folded = map[uint64]bool{1: true}
-	conversation.expanded = map[uint64]bool{2: true}
+	conversation.expanded = make(map[uint64]bool)
 	conversation.diffs = make(map[uint64]*agentEntryDiff)
 	conversation.turnTimes = make(map[uint64]agentTurnTime)
 

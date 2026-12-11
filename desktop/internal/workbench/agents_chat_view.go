@@ -90,8 +90,18 @@ const (
 	// agentCommandPadY is how far below a code block's top its first line is (Viva's
 	// markdownCodePadY), where the prompt beside a command starts.
 	agentCommandPadY = 8
-	// agentRailInset is how far a turn's steps stand in from its replies.
-	agentRailInset = 11.5
+	// agentWorkedTitleLine is CSS 795's button line-height, 12px × 1.375.
+	agentWorkedTitleLine = 16.5
+	// agentWorkedSubLine is the 15px line box measured for CSS 799 in probe 01.
+	agentWorkedSubLine = 15
+	// agentThoughtLine is CSS 820's paragraph line-height, 12px × 1.55.
+	agentThoughtLine = 18.6
+	// agentRailGap is CSS 788's worked-block gap and CSS 801's rail-item gap.
+	agentRailGap = 6
+	// agentReplyGap is CSS 785's gap between the worked block and reply.
+	agentReplyGap = 9
+	// agentSectionGap is the gap measured between the user wrap and assistant turn in probe 01.
+	agentSectionGap = 12
 )
 
 // agentRowKind says what a transcript row shows.
@@ -385,12 +395,6 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 				gapAfter = agentTranscriptRowGap(shown, conversation.rows[row.Index+1], rowGap)
 			}
 			var left, right float32
-			switch shown.kind {
-			case agentRowWorked:
-				left = -7
-			case agentRowTool:
-				left = agentRailInset
-			}
 			padTop, padBottom := gapBefore/2, gapAfter/2
 			if row.Index == 0 {
 				padTop = top
@@ -398,15 +402,38 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 			if row.Index == n-1 {
 				padBottom = bottom
 			}
+			outerTop, outerBottom := padTop, padBottom
+			switch shown.kind {
+			case agentRowWorked:
+				left = -7
+			case agentRowTool, agentRowThought:
+				if row.Index > 0 && conversation.rows[row.Index-1].turn == shown.turn && (conversation.rows[row.Index-1].kind == agentRowTool || conversation.rows[row.Index-1].kind == agentRowThought) {
+					outerTop = 0
+				}
+				if row.Index+1 < n && conversation.rows[row.Index+1].turn == shown.turn && (conversation.rows[row.Index+1].kind == agentRowTool || conversation.rows[row.Index+1].kind == agentRowThought) {
+					outerBottom = 0
+				}
+			}
 			conversation.shownRows = append(conversation.shownRows, agentShownRow{index: row.Index, box: row.Element})
 			// The seven-point gutter appears only while the stream scrolls, as in the prototype.
-			row.Element.Column().FillWidth().PadSides(padTop, rightPad+streamGutter, padBottom, leftPad).Items(ui.Center)
-			content := ui.Column(row.C).FillWidth().MinWidth(0)
-			if width != 0 {
-				content = content.MaxWidth(width)
+			row.Element.Column().FillWidth().PadSides(outerTop, rightPad+streamGutter, outerBottom, leftPad).Items(ui.Center)
+			if shown.kind == agentRowTool || shown.kind == agentRowThought {
+				innerTop, innerBottom := padTop-outerTop, padBottom-outerBottom
+				rail := ui.Row(row.C.Part("rail")).FillWidth().MaxWidth(width).Items(ui.Stretch)
+				rail.Children(func() {
+					ui.Column(row.C.Part("rail-rule")).Width(1.5).FillHeight().Background(a.agentTokens().borderSubtle).Shrink(0)
+					ui.Column(row.C.Part("rail-content-box")).FillWidth().MinWidth(0).PadSides(innerTop, 0, innerBottom, 10).Children(func() {
+						a.agentRowView(row.C.Part("rail-content"), p, conversation, shown)
+					})
+				})
+			} else {
+				content := ui.Column(row.C).FillWidth().MinWidth(0)
+				if width != 0 {
+					content = content.MaxWidth(width)
+				}
+				content.MarginSides(0, right, 0, left)
+				content.Children(func() { a.agentRowView(row.C, p, conversation, shown) })
 			}
-			content.MarginSides(0, right, 0, left)
-			content.Children(func() { a.agentRowView(row.C, p, conversation, shown) })
 		}).Label(i18n.Shared(lang, "desktop.agents.transcript")).Scrollbars().Grow(1).Shrink(1).MinHeight(0).FillWidth().Follow(follow)
 		conversation.transcriptBox = area
 		scroll := area.ScrollState()
@@ -423,20 +450,20 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 	})
 }
 
-// agentTranscriptRowGap keeps the worked rail compact inside the assistant turn.
+// agentTranscriptRowGap returns the gap between adjacent transcript rows using the prototype's flex gaps.
 func agentTranscriptRowGap(previous, next agentRow, turnGap float32) float32 {
 	if previous.turn != next.turn {
 		return turnGap
 	}
 	if next.kind == agentRowTool || next.kind == agentRowThought {
 		if previous.kind == agentRowWorked || previous.kind == agentRowTool || previous.kind == agentRowThought {
-			return 6
+			return agentRailGap
 		}
 	}
 	if next.kind == agentRowReply && previous.kind != agentRowUser {
-		return 9
+		return agentReplyGap
 	}
-	return 12
+	return agentSectionGap
 }
 
 // agentStreamSpacing returns the stream padding and turn gap for its container query width.
@@ -626,18 +653,20 @@ func (a *App) agentThoughtRow(c ui.C, lang i18n.Language, conversation *agentCon
 	label := i18n.Shared(lang, "desktop.agents.thinking")
 	ui.Column(c).FillWidth().Gap(4).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
-			head := a.agentRowHead(c.Part("head"), label).Height(22.5).PadSides(3, 6, 3, 6).
-				MarginLeft(-6).Radius(agentRadiusXS).Gap(5).
-				Hover(ui.Look{}.Background(tokens.surfaceHover))
+			focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
+			head := ui.ButtonBase(c.Part("head"), label).Shrink(1).MinWidth(0).PadSides(3, 6, 3, 6).
+				MarginLeft(-6).Radius(agentRadiusXS).Gap(5).Items(ui.Center).
+				Hover(ui.Look{}.Background(tokens.surfaceHover)).
+				Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 			head.Children(func() {
 				ui.Icon(c, icons.Sparkles).Size(9.5, 14.5).Color(tokens.purpleText).Shrink(0)
-				ui.Text(c, label).FontSize(agentStepFontSize).Color(tokens.textSecondary).
+				ui.Text(c, label).FontSize(agentStepFontSize).LineHeight(agentWorkedTitleLine).Color(tokens.textSecondary).
 					StateFrom(head).Hover(ui.Look{}.Color(tokens.textPrimary)).Ellipsis().Shrink(1).MinWidth(0)
 				chevron := icons.ChevronRight
 				if open {
 					chevron = icons.ChevronDown
 				}
-				ui.Icon(c, chevron).Size(10, 10).Color(tokens.textSecondary).Shrink(0)
+				ui.Icon(c, chevron).Size(10, 10).Color(tokens.textSecondary).StateFrom(head).Hover(ui.Look{}.Color(tokens.textPrimary)).Shrink(0)
 			})
 			if head.Clicked() {
 				serial := entry.Serial
@@ -645,9 +674,9 @@ func (a *App) agentThoughtRow(c ui.C, lang i18n.Language, conversation *agentCon
 			}
 		})
 		if open {
-			ui.Column(c).FillWidth().Radius(agentRadiusMD).Border(1, tokens.borderSubtle).Background(tokens.elevated).Children(func() {
-				ui.TextSelectionArea(c, conversation.selection(entry.Serial)).FillWidth().PadX(10).PadY(8).Children(func() {
-					ui.Paragraph(c, entry.Text, 0).FontSize(agentStepFontSize).LineHeight(18.6).Color(tokens.textSecondary)
+			ui.Column(c.Part("body")).FillWidth().Radius(agentRadiusMD).Border(1, tokens.borderSubtle).Background(tokens.elevated).Children(func() {
+				ui.TextSelectionArea(c.Part("body-text"), conversation.selection(entry.Serial)).FillWidth().PadX(10).PadY(8).Children(func() {
+					ui.Paragraph(c.Part("paragraph"), entry.Text, 0).FontSize(agentStepFontSize).LineHeight(agentThoughtLine).Color(tokens.textSecondary)
 				})
 			})
 		}
@@ -1105,24 +1134,24 @@ func (a *App) agentWorkedRow(c ui.C, lang i18n.Language, conversation *agentConv
 			return
 		}
 		open := !conversation.folded[row.turn]
-		rowBox := ui.Row(c).FillWidth().Items(ui.Start).MarginTop(-1)
+		rowBox := ui.Row(c).FillWidth().Items(ui.Start)
 		rowBox.Children(func() {
-			head := ui.Column(c.Part("head")).Shrink(1).MinWidth(0).PadSides(4, 7, 4, 7).Gap(1).Radius(agentRadiusSM).
+			head := ui.Column(c.Part("head")).FillWidth().MinWidth(0).PadSides(4, 7, 4, 7).Gap(1).Radius(agentRadiusSM).
 				Hit(ui.ID(c.Part("head")), agentActivityLabel(lang, steps, took, timed)).
 				Hover(ui.Look{}.Background(tokens.surfaceHover)).Pressed(ui.Look{}.Background(tokens.surfaceActive)).
 				Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 			head.Children(func() {
-				ui.Row(c).Height(16.5).Gap(6).PadY(0.5).Items(ui.Center).Children(func() {
+				ui.Row(c).Gap(6).Items(ui.Center).Children(func() {
 					if timed {
-						ui.Text(c, agentWorkedFor(lang, took)).Height(16.5).FontSize(agentStepFontSize).LineHeight(16.5).Weight(gfx.WeightMedium).
+						ui.Text(c, agentWorkedFor(lang, took)).FontSize(agentStepFontSize).LineHeight(agentWorkedTitleLine).Weight(gfx.WeightMedium).
 							Color(tokens.textSecondary).Ellipsis().Shrink(1).MinWidth(0)
 					} else {
-						ui.Text(c, kinds).Height(16.5).FontSize(agentStepFontSize).LineHeight(16.5).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
+						ui.Text(c, kinds).FontSize(agentStepFontSize).LineHeight(agentWorkedTitleLine).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
 					}
 					a.agentChevron(c, open, 11)
 				})
 				if timed {
-					ui.Text(c, kinds).Height(15).FontSize(agentStepFontSize - 1).LineHeight(15).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
+					ui.Text(c, kinds).FontSize(agentStepFontSize - 1).LineHeight(agentWorkedSubLine).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
 				}
 			})
 			if head.Clicked() {
