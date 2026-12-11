@@ -886,6 +886,77 @@ func draw(c ui.C, n int) {
   assert.equal(pkgVarRes.uiViolations.length, 1);
 });
 
+test("desktop localization verifier handles control header semicolons, func interface{}/struct{} return types, pointer slices, append, labels, and catalog unused exemptions", { timeout: 15000 }, async (t) => {
+  const root = await fixture(t);
+  const wbDir = path.join(root, "desktop/internal/workbench");
+  await mkdir(wbDir, { recursive: true });
+  const wbFile = path.join(wbDir, "syntax_cases.go");
+  const catFile = path.join(root, "desktop/internal/i18n/syntax_messages.go");
+  const verify = () => spawnSync(process.execPath, [path.join(root, "scripts/i18n/verify-app-language-localization.mjs")], { encoding: "utf8", timeout: 5000 });
+
+  // Positive control: control headers with ;, func returning interface{}/[]struct{}, forward decl, labels pass when localized.
+  await writeFile(wbFile, `package workbench
+import "github.com/vivaui/viva/ui"
+func forward() interface{}
+func items() []struct{ id string } {
+	outer:
+	for i := 0; i < 1; i++ {
+		if err := check(); err != nil {
+			ui.Text(c, i18n.Shared(lang, "menu.settings"))
+		} else {
+			switch tag := get(); tag {
+			case 1:
+				ui.Button(c, i18n.Shared(lang, "menu.settings"))
+			}
+		}
+	}
+	_ = func() interface{} {
+		ui.Text(c, i18n.Shared(lang, "menu.settings"))
+		return nil
+	}
+	return nil
+}
+`);
+  assert.equal(verify().status, 0);
+
+  const syntaxUIBadCases = [
+    ['for init; cond; post', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, n int) {\n\tfor i := 0; i < n; i++ {\n\t\tmsg := "Hardcoded"\n\t\tui.Text(c, msg)\n\t}\n}\n'],
+    ['if init; cond body var', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tif err := check(); err != nil {\n\t\tmsg := "Hardcoded"\n\t\tui.Text(c, msg)\n\t}\n}\n'],
+    ['if init binds literal; cond', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tif s := "Hardcoded"; s != "" {\n\t\tui.Text(c, s)\n\t}\n}\n'],
+    ['single-line if body before next stmt', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, ok bool) {\n\tif ok { ui.Text(c, i18n.Shared(lang, "menu.settings")) }; next := "Hardcoded"; ui.Text(c, next)\n}\n'],
+    ['switch init; tag', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tswitch x := get(); x {\n\tcase 1:\n\t\tmsg := "Hardcoded"\n\t\tui.Text(c, msg)\n\t}\n}\n'],
+    ['labelled for loop', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\touter:\n\tfor i := 0; i < 1; i++ {\n\t\tmsg := "Hardcoded"\n\t\tui.Text(c, msg)\n\t}\n}\n'],
+    ['func returning interface{}', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc f(c ui.C) interface{} {\n\tui.Text(c, "Hardcoded")\n\treturn nil\n}\n'],
+    ['func returning []struct{}', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc f(c ui.C) []struct{ a string } {\n\tmsg := "Hardcoded"\n\tui.Text(c, msg)\n\treturn nil\n}\n'],
+    ['func literal returning interface{}', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc f(c ui.C) {\n\tg := func() interface{} {\n\t\tmsg := "Hardcoded"\n\t\tui.Text(c, msg)\n\t\treturn nil\n\t}\n\t_ = g\n}\n'],
+    ['forward decl does not swallow next func', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc fwd() interface{}\nfunc real(c ui.C) {\n\tui.Text(c, "Hardcoded")\n}\n'],
+    ['pointer slice UI struct', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\t_ = []*ui.ModalSpec{{Description: "Hardcoded"}}\n}\n'],
+    ['append slice taint', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\txs := []string{i18n.Shared(lang, "menu.settings")}\n\txs = append(xs, "Hardcoded")\n\tui.Text(c, xs[1])\n}\n'],
+  ];
+  for (const [label, src] of syntaxUIBadCases) {
+    await writeFile(wbFile, src);
+    const res = verify();
+    assert.notEqual(res.status, 0, label);
+    assert.match(res.stderr, /desktop interface text must use shared\/i18n/, label);
+  }
+  await rm(wbFile, { force: true });
+
+  // Catalog files with if/for header semicolons, interface{}/[]struct{} returns, and dangling exemptions.
+  const catalogSyntaxBadCases = [
+    ['catalog if init; cond', 'package i18n\nfunc m() string {\n\tif err := check(); err != nil {\n\t\treturn "Hardcoded"\n\t}\n\treturn Shared(English, "menu.settings")\n}\n'],
+    ['catalog for init; cond; post', 'package i18n\nfunc m() string {\n\tfor i := 0; i < 1; i++ {\n\t\tmsg := "Hardcoded"\n\t\treturn msg\n\t}\n\treturn Shared(English, "menu.settings")\n}\n'],
+    ['catalog func returning interface{}', 'package i18n\nfunc m() interface{} {\n\treturn "Hardcoded"\n}\n'],
+  ];
+  for (const [label, src] of catalogSyntaxBadCases) {
+    await writeFile(catFile, src);
+    assert.match(verify().stderr, /desktop catalog contains handwritten interface text/, label);
+  }
+
+  await writeFile(catFile, 'package i18n\n// i18n-exempt: example: not allowed in catalog\nfunc m(l Language) string { return Shared(l, "menu.settings") }\n');
+  assert.match(verify().stderr, /unattached or unused exemption comment/);
+  await rm(catFile, { force: true });
+});
+
 test("repository localization check scans full desktop tree with zero violations", { timeout: 15000 }, async () => {
   const { filesScanned, violations } = await verifyLocalization(ROOT);
   assert.ok(filesScanned > 1000, `expected > 1000 scanned Go files, got ${filesScanned}`);

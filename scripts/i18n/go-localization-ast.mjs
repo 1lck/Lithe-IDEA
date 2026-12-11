@@ -426,12 +426,121 @@ function findTopLevel(tokens, start, end, pred) {
   return -1;
 }
 
+function isCompositeInitLiteralBefore(tokens, braceIdx) {
+  if (tokens[braceIdx - 1]?.val === "}" || isMapCompositeOpen(tokens, braceIdx)) return true;
+  if (tokens[braceIdx - 1]?.type !== "ident") return false;
+  let typeStart = braceIdx - 1;
+  if (tokens[braceIdx - 2]?.val === "." && tokens[braceIdx - 3]?.type === "ident") {
+    typeStart = braceIdx - 3;
+  }
+  const prev = tokens[typeStart - 1]?.val;
+  return prev === "]" || prev === ":=" || prev === "=" || prev === "&" || prev === ",";
+}
+
+function findControlStmtEnd(tokens, kwIdx, maxEnd) {
+  const kw = tokens[kwIdx].val;
+  let depth = 0;
+  let seenHeaderSemis = 0;
+  const maxHeaderSemis = kw === "for" ? 2 : kw === "select" ? 0 : 1;
+
+  for (let i = kwIdx + 1; i < maxEnd; i++) {
+    const tok = tokens[i];
+    if (tok.type === "punct") {
+      if (tok.val === "(" || tok.val === "[") {
+        depth++;
+        continue;
+      }
+      if (tok.val === ")" || tok.val === "]") {
+        depth--;
+        continue;
+      }
+      if (tok.val === "{") {
+        if (depth > 0) {
+          depth++;
+          continue;
+        }
+        const close = matchBalanced(tokens, i);
+        const prev = tokens[i - 1]?.val;
+        const next = tokens[close + 1];
+        if (prev === "struct" || prev === "interface") {
+          i = close;
+          continue;
+        }
+        if (
+          next &&
+          (next.val === "{" ||
+            next.val === "(" ||
+            next.val === "." ||
+            next.val === "[" ||
+            next.val === ",")
+        ) {
+          i = close;
+          continue;
+        }
+        if (
+          next &&
+          next.type === "semi" &&
+          next.synthetic === false &&
+          seenHeaderSemis < maxHeaderSemis &&
+          isCompositeInitLiteralBefore(tokens, i)
+        ) {
+          seenHeaderSemis++;
+          i = close + 1;
+          continue;
+        }
+        if (next && next.type !== "semi" && next.val !== "}" && next.val !== "else") {
+          i = close;
+          continue;
+        }
+        if (kw === "if" && next?.val === "else") {
+          if (tokens[close + 2]?.val === "{") {
+            return matchBalanced(tokens, close + 2) + 1;
+          }
+          if (tokens[close + 2]?.val === "if") {
+            return findControlStmtEnd(tokens, close + 2, maxEnd);
+          }
+        }
+        return close + 1;
+      }
+      if (tok.val === "}") {
+        depth--;
+        continue;
+      }
+    } else if (tok.type === "semi" && depth === 0) {
+      if (tok.synthetic === false && seenHeaderSemis < maxHeaderSemis) {
+        seenHeaderSemis++;
+        continue;
+      }
+      return i;
+    }
+  }
+  return maxEnd;
+}
+
 function splitStatements(tokens, start, end) {
   const stmts = [];
   let curStart = start;
   let depth = 0;
   for (let i = start; i < end; i++) {
     const tok = tokens[i];
+    if (depth === 0 && i === curStart) {
+      if (tok.type === "semi") {
+        curStart = i + 1;
+        continue;
+      }
+      let head = curStart;
+      if (tokens[head]?.type === "ident" && tokens[head + 1]?.val === ":") {
+        head += 2;
+      }
+      const kw = tokens[head]?.val;
+      if (kw === "if" || kw === "for" || kw === "switch" || kw === "select") {
+        const stmtEnd = findControlStmtEnd(tokens, head, end);
+        if (stmtEnd > curStart) stmts.push([curStart, stmtEnd]);
+        curStart = stmtEnd;
+        i = stmtEnd - 1;
+        continue;
+      }
+    }
     if (tok.type === "punct") {
       if (tok.val === "(" || tok.val === "[" || tok.val === "{") depth++;
       else if (tok.val === ")" || tok.val === "]" || tok.val === "}") depth--;
@@ -945,6 +1054,19 @@ function evalTextTaint(expr, scopes, imports, exemptions, opts = {}) {
   }
 
   if (allowCollection) {
+    if (
+      expr.length >= 4 &&
+      expr[0].type === "ident" &&
+      expr[0].val === "append" &&
+      expr[1]?.val === "(" &&
+      matchBalanced(expr, 1) === expr.length - 1
+    ) {
+      const args = splitTopLevel(expr, 2, expr.length - 1, ",");
+      for (const arg of args) {
+        const hit = evalTextTaint(arg, scopes, imports, exemptions, opts);
+        if (hit) return hit;
+      }
+    }
     const colHit = evalCollectionTaint(expr, scopes, imports, exemptions, opts);
     if (colHit) return colHit;
   }
@@ -1012,6 +1134,39 @@ function extractFuncParams(tokens, start, end, scope) {
       i = close;
     }
   }
+}
+
+function findFuncBodyBrace(tokens, funcKwIdx, end, isDecl) {
+  let p = funcKwIdx + 1;
+  if (isDecl) {
+    if (tokens[p]?.val === "(") {
+      p = matchBalanced(tokens, p) + 1;
+    }
+    if (tokens[p]?.type === "ident") p++;
+    if (tokens[p]?.val === "[") {
+      p = matchBalanced(tokens, p) + 1;
+    }
+  }
+  if (tokens[p]?.val !== "(") return null;
+  const paramsClose = matchBalanced(tokens, p);
+
+  let depth = 0;
+  for (let i = paramsClose + 1; i < end; i++) {
+    const tok = tokens[i];
+    if (depth === 0 && tok.val === "{") {
+      const prev = tokens[i - 1]?.val;
+      if (prev === "interface" || prev === "struct") {
+        i = matchBalanced(tokens, i);
+        continue;
+      }
+      return { paramsClose, braceIdx: i };
+    }
+    if (tok.type === "punct") {
+      if (tok.val === "(" || tok.val === "[" || tok.val === "{") depth++;
+      else if (tok.val === ")" || tok.val === "]" || tok.val === "}") depth--;
+    }
+  }
+  return null;
 }
 
 function findControlBodyBrace(tokens, start, end, isIf) {
@@ -1194,14 +1349,13 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
 
       // Function literal: func(...) ... { ... }
       if (tok.val === "func" && tokens[i + 1]?.val === "(") {
-        const paramsClose = matchBalanced(tokens, i + 1);
-        const braceIdx = findTopLevel(tokens, paramsClose + 1, end, (tk) => tk.val === "{");
-        if (braceIdx !== -1) {
-          const close = matchBalanced(tokens, braceIdx);
+        const fnInfo = findFuncBodyBrace(tokens, i, end, false);
+        if (fnInfo) {
+          const close = matchBalanced(tokens, fnInfo.braceIdx);
           const fnScope = new Map();
-          extractFuncParams(tokens, i + 1, braceIdx, fnScope);
+          extractFuncParams(tokens, i + 1, fnInfo.braceIdx, fnScope);
           scopes.push(fnScope);
-          scanBlock(braceIdx + 1, close, scopes);
+          scanBlock(fnInfo.braceIdx + 1, close, scopes);
           scopes.pop();
           i = close;
           continue;
@@ -1214,7 +1368,7 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
         if (tokens[typeClose + 1]?.val === "{") {
           const litOpen = typeClose + 1;
           const litClose = matchBalanced(tokens, litOpen);
-          if (tokens[i - 1]?.val === "]") {
+          if (tokens[i - 1]?.val === "]" || (tokens[i - 1]?.val === "*" && tokens[i - 2]?.val === "]")) {
             const elems = splitTopLevel(tokens, litOpen + 1, litClose, ",");
             for (const elem of elems) {
               if (elem[0]?.val === "{" && elem[elem.length - 1]?.val === "}") {
@@ -1231,12 +1385,14 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
         }
       }
 
-      // Named / slice-of-named composite struct literal: Type{ Field: ... } or []Type{ { Field: ... } }
+      // Named / slice-of-named composite struct literal: Type{ Field: ... }, []Type{{...}}, []*Type{{...}}
       if (tokens[i - 1]?.type === "ident" && tok.val === "{") {
         const typeName = canonicalUIStructName(tokens, i, imports);
+        const typeStart =
+          tokens[i - 2]?.val === "." && tokens[i - 3]?.type === "ident" ? i - 3 : i - 1;
         const isSliceOfStruct =
-          (tokens[i - 2]?.val === "]" && tokens[i - 1]?.type === "ident") ||
-          (tokens[i - 3]?.type === "ident" && tokens[i - 2]?.val === "." && tokens[i - 4]?.val === "]");
+          tokens[typeStart - 1]?.val === "]" ||
+          (tokens[typeStart - 1]?.val === "*" && tokens[typeStart - 2]?.val === "]");
         const closeBrace = matchBalanced(tokens, i);
         if (onStructEntries && !isMapCompositeOpen(tokens, i)) {
           if (isSliceOfStruct && (treatCatalogSharedClean || isUIStructName(typeName))) {
@@ -1347,6 +1503,9 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
   }
 
   function processStatement(start, end, scopes) {
+    while (start + 1 < end && tokens[start]?.type === "ident" && tokens[start + 1]?.val === ":") {
+      start += 2;
+    }
     if (start >= end) return;
     const first = tokens[start];
     if (first.val === "package" || first.val === "import" || first.val === "type") return;
@@ -1368,16 +1527,16 @@ function walkScopedCode(tokens, imports, exemptions, handlers) {
     }
 
     if (first.val === "func") {
-      const braceIdx = findTopLevel(tokens, start, end, (tok) => tok.val === "{");
-      if (braceIdx !== -1) {
-        const close = matchBalanced(tokens, braceIdx);
+      const fnInfo = findFuncBodyBrace(tokens, start, end, true);
+      if (fnInfo) {
+        const close = matchBalanced(tokens, fnInfo.braceIdx);
         const fnScope = new Map();
-        extractFuncParams(tokens, start + 1, braceIdx, fnScope);
+        extractFuncParams(tokens, start + 1, fnInfo.braceIdx, fnScope);
         scopes.push(fnScope);
-        scanBlock(braceIdx + 1, close, scopes);
+        scanBlock(fnInfo.braceIdx + 1, close, scopes);
         scopes.pop();
-        return;
       }
+      return;
     }
 
     if (first.val === "const" || first.val === "var") {
@@ -1593,7 +1752,7 @@ export function analyzeGoLocalization(source, options = {}) {
 
   const shouldCheckUI = !inCatalog && (inUIPackage || imports.importsVivaUI);
   const uiViolations = shouldCheckUI ? scanUICode(tokens, imports, exemptions) : [];
-  const unusedExemptErrors = inCatalog ? [] : exemptions.getUnusedErrors();
+  const unusedExemptErrors = exemptions.getUnusedErrors();
 
   return {
     lookups,
