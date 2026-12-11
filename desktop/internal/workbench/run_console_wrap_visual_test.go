@@ -75,11 +75,11 @@ func TestVisualRunConsoleWrap(t *testing.T) {
 			}
 			capture("run-console-wrapped")
 			for _, sample := range []runSample{
-				{cpuPercent: 12, memoryBytes: 64 << 20},
-				{cpuPercent: 42, memoryBytes: 76 << 20},
-				{cpuPercent: 34, memoryBytes: 84 << 20},
-				{cpuPercent: 58, memoryBytes: 108 << 20},
-				{cpuPercent: 25, memoryBytes: 96 << 20},
+				{cpuPercent: cpuPercent(12), memoryBytes: 64 << 20},
+				{cpuPercent: cpuPercent(42), memoryBytes: 76 << 20},
+				{cpuPercent: cpuPercent(34), memoryBytes: 84 << 20},
+				{cpuPercent: cpuPercent(58), memoryBytes: 108 << 20},
+				{cpuPercent: cpuPercent(25), memoryBytes: 96 << 20},
 			} {
 				run.addSample(sample)
 			}

@@ -35,9 +35,10 @@ var (
 	}
 )
 
-// runSample is one point on a run's CPU and in-memory usage chart.
+// runSample is one point on a run's CPU and in-memory usage chart. cpuPercent is nil when Core
+// did not report a CPU percentage (such as the initial baseline reading).
 type runSample struct {
-	cpuPercent  float64
+	cpuPercent  *float64
 	memoryBytes uint64
 }
 
@@ -60,40 +61,52 @@ func (a *App) startRunSampling(entry *runEntry, pid int) {
 	nowMicros := runSampleNowMicros
 
 	go func() {
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
 		var baseline *core.MemoryBaseline
 		loggedFailure := false
+		sampleOnce := func() bool {
+			sampleCtx, sampleCancel := context.WithTimeout(ctx, runSampleTimeout)
+			sample, nextBaseline, ok, err := sampleRunProcessTree(sampleCtx, kernel, readProcs, nowMicros, pid, baseline)
+			sampleCancel()
+			if err != nil {
+				if errors.Is(err, context.Canceled) && ctx.Err() != nil {
+					// log-exempt: 用户取消：运行已结束或项目已关闭，停止采样。
+					return false
+				}
+				if !loggedFailure {
+					a.backgroundFailedIn(ctx, "run_performance_sample", err)
+					loggedFailure = true
+				}
+				return true
+			}
+			loggedFailure = false
+			baseline = nextBaseline
+			if !ok || ctx.Err() != nil {
+				return true
+			}
+			a.post(func(a *App) {
+				if !entry.running || ctx.Err() != nil {
+					return
+				}
+				entry.addSample(sample)
+			})
+			return true
+		}
+
+		// Capture the initial baseline immediately so the first interval tick already has a
+		// prior snapshot >= 1s earlier and Core can measure CPU on short-lived (2-4s) runs.
+		if ctx.Err() != nil || !sampleOnce() {
+			return
+		}
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				sampleCtx, sampleCancel := context.WithTimeout(ctx, runSampleTimeout)
-				sample, nextBaseline, ok, err := sampleRunProcessTree(sampleCtx, kernel, readProcs, nowMicros, pid, baseline)
-				sampleCancel()
-				if err != nil {
-					if errors.Is(err, context.Canceled) && ctx.Err() != nil {
-						// log-exempt: 用户取消：运行已结束或项目已关闭，停止采样。
-						return
-					}
-					if !loggedFailure {
-						a.backgroundFailedIn(ctx, "run_performance_sample", err)
-						loggedFailure = true
-					}
-					continue
+				if !sampleOnce() {
+					return
 				}
-				loggedFailure = false
-				baseline = nextBaseline
-				if !ok || ctx.Err() != nil {
-					continue
-				}
-				a.post(func(a *App) {
-					if !entry.running || ctx.Err() != nil {
-						return
-					}
-					entry.addSample(sample)
-				})
 			}
 		}
 	}()
@@ -149,9 +162,10 @@ func sampleRunProcessTree(
 	if err != nil {
 		return runSample{}, previous, false, err
 	}
-	var cpu float64
+	var cpu *float64
 	if summary.CPUPercent != nil {
-		cpu = *summary.CPUPercent
+		value := *summary.CPUPercent
+		cpu = &value
 	}
 	return runSample{
 		cpuPercent:  cpu,
@@ -207,7 +221,9 @@ func (a *App) runPerformanceChart(c ui.C, run *runEntry) {
 					a.setRunPerformanceCollapsed(!collapsed)
 				})
 			}
-			ui.Text(c, t.CPU(strconv.FormatFloat(latest.cpuPercent, 'f', 0, 64))).FontSize(11).Color(a.colors.Accent).Shrink(0)
+			if latest.cpuPercent != nil {
+				ui.Text(c, t.CPU(strconv.FormatFloat(*latest.cpuPercent, 'f', 0, 64))).FontSize(11).Color(a.colors.Accent).Shrink(0)
+			}
 			ui.Text(c, t.Memory(strconv.FormatUint(latest.memoryBytes/(1<<20), 10))).FontSize(11).Color(a.colors.Subtle).Shrink(0)
 		})
 	})
@@ -229,7 +245,8 @@ func (a *App) setRunPerformanceCollapsed(collapsed bool) {
 }
 
 // paintRunSamples draws the CPU line against 100% or the highest reading, and the memory line against the
-// highest memory seen, so both fit the chart.
+// highest memory seen, so both fit the chart. Samples without a CPU measurement are omitted from the CPU
+// series rather than plotted as 0%.
 func (a *App) paintRunSamples(d *ui.DrawContext, samples []runSample) {
 	if len(samples) < 2 {
 		return
@@ -237,28 +254,55 @@ func (a *App) paintRunSamples(d *ui.DrawContext, samples []runSample) {
 	width, height := d.Rect.Width, d.Rect.Height
 	maxCPU, maxMemory := 100.0, uint64(1)
 	for _, sample := range samples {
-		maxCPU = max(maxCPU, sample.cpuPercent)
+		if sample.cpuPercent != nil {
+			maxCPU = max(maxCPU, *sample.cpuPercent)
+		}
 		maxMemory = max(maxMemory, sample.memoryBytes)
 	}
 	step := width / float32(len(samples)-1)
 	// Canvas.PathBuilder reuses a single builder, so each line must finish before the next starts.
-	drawSeries := func(yOf func(runSample) float32, style gfx.PathStyle) {
+	drawSeries := func(yOf func(runSample) (float32, bool), style gfx.PathStyle) {
+		segments := 0
+		hasPrev := false
+		for _, sample := range samples {
+			if _, ok := yOf(sample); !ok {
+				hasPrev = false
+				continue
+			}
+			if hasPrev {
+				segments++
+				break
+			}
+			hasPrev = true
+		}
+		if segments == 0 {
+			return
+		}
 		builder := d.Canvas.PathBuilder()
+		hasPrev = false
 		for index, sample := range samples {
+			y, ok := yOf(sample)
+			if !ok {
+				hasPrev = false
+				continue
+			}
 			x := float32(index) * step
-			y := yOf(sample)
-			if index == 0 {
+			if !hasPrev {
 				builder.MoveTo(x, y)
+				hasPrev = true
 				continue
 			}
 			builder.LineTo(x, y)
 		}
 		d.Canvas.DrawPath(builder.Path(width, height), d.Rect, style)
 	}
-	drawSeries(func(sample runSample) float32 {
-		return height * (1 - float32(sample.cpuPercent/maxCPU))
+	drawSeries(func(sample runSample) (float32, bool) {
+		if sample.cpuPercent == nil {
+			return 0, false
+		}
+		return height * (1 - float32(*sample.cpuPercent/maxCPU)), true
 	}, gfx.PathStyle{Stroke: a.colors.Accent, StrokeWidth: 1.5, Cap: gfx.CapRound, Join: gfx.JoinRound})
-	drawSeries(func(sample runSample) float32 {
-		return height * (1 - float32(float64(sample.memoryBytes)/float64(maxMemory)))
+	drawSeries(func(sample runSample) (float32, bool) {
+		return height * (1 - float32(float64(sample.memoryBytes)/float64(maxMemory))), true
 	}, gfx.PathStyle{Stroke: a.colors.Subtle, StrokeWidth: 1, Cap: gfx.CapRound, Join: gfx.JoinRound})
 }

@@ -160,8 +160,8 @@ func TestRunPerformanceCollapseKeepsSummaryAndPersistsTheChoice(t *testing.T) {
 		t.Fatalf("runs = %d, want one", len(p.build.runs))
 	}
 	run := p.build.runs[0]
-	run.addSample(runSample{cpuPercent: 12, memoryBytes: 64 << 20})
-	run.addSample(runSample{cpuPercent: 25, memoryBytes: 96 << 20})
+	run.addSample(runSample{cpuPercent: cpuPercent(12), memoryBytes: 64 << 20})
+	run.addSample(runSample{cpuPercent: cpuPercent(25), memoryBytes: 96 << 20})
 	h.app.invalidator.Invalidate()
 	for range 6 {
 		h.settle()
@@ -206,7 +206,7 @@ func TestRunPerformanceCollapseKeepsSummaryAndPersistsTheChoice(t *testing.T) {
 		t.Fatalf("runs = %d, want two", len(p.build.runs))
 	}
 	second := p.build.runs[1]
-	second.addSample(runSample{cpuPercent: 70, memoryBytes: 128 << 20})
+	second.addSample(runSample{cpuPercent: cpuPercent(70), memoryBytes: 128 << 20})
 	h.app.invalidator.Invalidate()
 	h.settle()
 	if hit := h.pageHit(expand); hit.Expanded {
@@ -239,8 +239,8 @@ func TestRunPerformanceCollapseKeepsSummaryAndPersistsTheChoice(t *testing.T) {
 	reopened.app.reduceChrome(core.ToggleChrome(itemRun))
 	reopened.startRunConsole(root, "reopened output line\n")
 	reopenedRun := reopened.app.project.build.runs[0]
-	reopenedRun.addSample(runSample{cpuPercent: 15, memoryBytes: 48 << 20})
-	reopenedRun.addSample(runSample{cpuPercent: 30, memoryBytes: 80 << 20})
+	reopenedRun.addSample(runSample{cpuPercent: cpuPercent(15), memoryBytes: 48 << 20})
+	reopenedRun.addSample(runSample{cpuPercent: cpuPercent(30), memoryBytes: 80 << 20})
 	reopened.app.invalidator.Invalidate()
 	for range 6 {
 		reopened.settle()
