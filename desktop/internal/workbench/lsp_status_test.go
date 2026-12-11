@@ -1389,9 +1389,7 @@ func TestLSPLogIsolatesSameSyntheticPluginAcrossOpenProjects(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(pkgDir, "plugin.json"), []byte(manifest), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(pkgDir, "bin", "server"), []byte("#!/bin/sh\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	copyTestBinary(t, filepath.Join(pkgDir, "bin", "server"))
 
 	kernel := &multiProjectLSPKernel{testKernel: &testKernel{Client: client}}
 	h := newHarnessWithOptions(t, Options{
