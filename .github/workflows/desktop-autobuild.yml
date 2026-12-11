@@ -278,6 +278,8 @@ jobs:
         id: core-pin
         if: matrix.os != 'windows'
         uses: ./.github/actions/resolve-desktop-core-pin
+        with:
+          linux-glibc: '2.28'
 
       # Each target's staged release Core has one key that Desktop CI, Desktop Core cache, AutoBuild and
       # Desktop Release share, so a Core that main already built is restored instead of compiled.
@@ -305,6 +307,10 @@ jobs:
           restore-keys: |
             desktop-core-${{ runner.os }}-${{ runner.arch }}-${{ steps.core-pin.outputs.libc }}${{ steps.rust.outputs.cachekey }}-release-${{ matrix.rust-target }}-
 
+      - name: Prepare Linux glibc 2.28 build container
+        if: matrix.os == 'linux'
+        run: ./scripts/ci/common/linux-glibc228-env.sh prepare
+
       # The same command package-desktop.sh runs for this architecture. Staging before packaging
       # lets the steps below save the Core even when packaging fails.
       - name: Stage release Core
@@ -312,7 +318,12 @@ jobs:
         env:
           GOARCH: ${{ matrix.arch }}
           LITHE_DESKTOP_CORE_PROFILE: release
-        run: ./scripts/desktop/desktop-go.sh --print-core-stage > /dev/null
+        run: |
+          if [[ "${{ matrix.os }}" == "linux" ]]; then
+            ./scripts/ci/common/linux-glibc228-env.sh exec ./scripts/desktop/desktop-go.sh --print-core-stage > /dev/null
+          else
+            ./scripts/desktop/desktop-go.sh --print-core-stage > /dev/null
+          fi
 
       - name: Save staged release Core
         if: matrix.os != 'windows' && steps.core-stage.outputs.cache-hit != 'true'
@@ -349,6 +360,8 @@ jobs:
           LITHE_BUILD_COMMIT: ${{ needs.prepare.outputs.sha }}
           LITHE_UPDATE_PUBLIC_KEYS: ${{ vars.LITHE_UPDATE_PUBLIC_KEYS }}
           LITHE_SKIP_FILE_ASSOCIATIONS_CHECK: ${{ matrix.os == 'darwin' && matrix.arch != 'arm64' && '1' || '0' }}
+          LITHE_LINUX_BUILD_ENV: ${{ matrix.os == 'linux' && format('{0}/scripts/ci/common/linux-glibc228-env.sh', github.workspace) || '' }}
+          LITHE_LINUX_MAX_GLIBC: ${{ matrix.os == 'linux' && '2.28' || '' }}
         run: bash scripts/ci/desktop-autobuild/package-autobuild.sh "$DESKTOP_ARCH"
 
       - name: Upload the packages
