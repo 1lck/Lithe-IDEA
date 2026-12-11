@@ -667,7 +667,9 @@ func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 					ui.Text(c, i18n.Shared(lang, "desktop.agents.record.continuing")).FontSize(agentMetaFontSize).Color(a.colors.Subtle).
 						Ellipsis().Shrink(1).MinWidth(0)
 				case live != nil:
-					a.agentSettingsPills(c.Part("settings"), p, live, wide)
+					width := ui.State[float32](c, "composer-width")
+					shell.Draw(func(draw *ui.DrawContext) { *width = draw.Rect.Width })
+					a.agentSettingsPills(c.Part("settings"), p, live, wide, *width)
 				default:
 					if record.warming {
 						ui.Spinner(c).Size(12, 12)

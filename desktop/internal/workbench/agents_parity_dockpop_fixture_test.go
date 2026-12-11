@@ -20,6 +20,29 @@ func dockPopFixture(pp *protoParity, scene string) *agentConversation {
 			options[3].Description = ""
 		}
 		return conv
+	case "15-model-popup-narrow":
+		conv := agentDockDefaultFixture(pp)
+		model := conv.transcript.Setting("model")
+		model.Options = model.Options[:3]
+		if pp.look.language == "en" || pp.look.language == "en-US" {
+			model.Options[0].Description = "Fast and reliable"
+			model.Options[1].Description = "Complex tasks"
+			model.Options[2].Description = "Deep reasoning"
+		}
+		return conv
+	case "15-model-popup-two":
+		conv := agentDockDefaultFixture(pp)
+		model := conv.transcript.Setting("model")
+		model.Options = model.Options[:2]
+		model.CurrentValue = model.Options[0].Value
+		return conv
+	case "15-model-popup-one-short":
+		conv := agentDockDefaultFixture(pp)
+		model := conv.transcript.Setting("model")
+		model.Options = model.Options[:1]
+		model.Options[0].Description = ""
+		model.CurrentValue = model.Options[0].Value
+		return conv
 	case "14-perm-mode-popup":
 		conv := agentDockDefaultFixture(pp)
 		if pp.look.language == "en" || pp.look.language == "en-US" {
@@ -60,7 +83,7 @@ func dockPopOpenFiles(pp *protoParity) {
 }
 
 func TestAgentDockPopPrototypeFixtures(t *testing.T) {
-	for _, scene := range []string{"11-trigger-at", "12-trigger-slash", "13-trigger-dollar", "14-perm-mode-popup", "15-model-popup", "16-usage-ctx-popup", "17-usage-rate-popup", "22-dormant-record"} {
+	for _, scene := range []string{"11-trigger-at", "12-trigger-slash", "13-trigger-dollar", "14-perm-mode-popup", "15-model-popup", "15-model-popup-two", "15-model-popup-one-short", "16-usage-ctx-popup", "17-usage-rate-popup", "22-dormant-record"} {
 		t.Run(scene, func(t *testing.T) {
 			protoParityLooks(t, func(pp *protoParity) {
 				conv := dockPopFixture(pp, scene)

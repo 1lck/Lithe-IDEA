@@ -61,6 +61,18 @@ const (
 	agentSettingTitleLine = 16.5
 	agentSettingDescLine  = 15
 	agentSettingRowGap    = 2
+	// Model rows and list geometry follow the probe and prototype markup.
+	agentModelTitleLine = 14.5 // runs/dock/probe/15-model-popup-dark-dock.json
+	agentModelListMax   = 170  // prototype.html 4838
+	// Probe 15: row right 354, list right 366, with 5px ordinary padding.
+	agentPopupScrollGutter = 7
+	// Effort popup geometry from CSS 1539–1542 and runs/dock2/probe/16-model-effort-dark.json.
+	agentEffortPadTop    = 9
+	agentEffortPadBottom = 10
+	agentEffortPadX      = 11
+	agentEffortHeadGap   = 6
+	agentEffortRangeRow  = 23
+	agentEffortTicksGap  = 2
 	// agentNavCardWidth is the width of a prompt's card in the navigator.
 	agentNavCardWidth = 260
 	// agentBubbleShare bounds the bubble of a prompt the user sent to a share of its row, in
@@ -1381,7 +1393,9 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 				// the card.
 				ui.Row(c).Shrink(1).MinWidth(0).Gap(4).Items(ui.Center).Children(func() {
 					a.agentAttachButton(c.Part("attach"), conversation)
-					a.agentSettingsPills(c, p, conversation, wide)
+					width := ui.State[float32](c, "composer-width")
+					shell.Draw(func(draw *ui.DrawContext) { *width = draw.Rect.Width })
+					a.agentSettingsPills(c, p, conversation, wide, *width)
 				})
 				ui.Spacer(c)
 				ui.Row(c).Shrink(0).Gap(4).Items(ui.Center).Children(func() {
@@ -1486,7 +1500,7 @@ func (a *App) agentDormantPromptCard(c ui.C, p *project, conversation *agentConv
 // agentSettingsPills keeps permission modes behind one shield icon. Model and
 // effort share a pill so both settings stay together in narrow and wide hosts.
 // A backend without settings shows only the model and effort it reported.
-func (a *App) agentSettingsPills(c ui.C, p *project, conversation *agentConversation, wide bool) {
+func (a *App) agentSettingsPills(c ui.C, p *project, conversation *agentConversation, wide bool, composerWidth float32) {
 	t := conversation.transcript
 	if len(t.ConfigOptions) == 0 {
 		model := t.Model
@@ -1555,7 +1569,7 @@ func (a *App) agentSettingsPills(c ui.C, p *project, conversation *agentConversa
 	// A closed menu declares nothing, so it takes its name only while open: a name nothing takes
 	// would go to the next element declared, the Spacer that follows the pills.
 	if conversation.settingsOpen {
-		a.agentSettingsMenu(c.Part("menu"), p, conversation, anchor)
+		a.agentSettingsMenu(c.Part("menu"), p, conversation, anchor, composerWidth)
 	}
 }
 
@@ -1662,7 +1676,7 @@ func agentSettingHeading(lang i18n.Language, setting *agents.ConfigOption) strin
 
 // agentSettingsMenu places searchable models above effort and other session
 // controls. The permission icon opens its values directly, without a second page.
-func (a *App) agentSettingsMenu(c ui.C, p *project, conversation *agentConversation, anchor ui.Box) {
+func (a *App) agentSettingsMenu(c ui.C, p *project, conversation *agentConversation, anchor ui.Box, composerWidth float32) {
 	if !conversation.settingsOpen {
 		return
 	}
@@ -1671,10 +1685,10 @@ func (a *App) agentSettingsMenu(c ui.C, p *project, conversation *agentConversat
 	open := true
 	width := float32(agentPopupWidth)
 	if conversation.settingsFrom == "settings" {
-		width = min(float32(agentModelPopupMaxWidth), max(c.GetF().GetBounds().Width-16, 1))
+		width = agentPopupWidthForComposer(agentModelPopupMaxWidth, composerWidth)
 	}
 	if conversation.settingsFrom == "mode" {
-		width = float32(agentPermissionPopupWidth)
+		width = agentPopupWidthForComposer(agentPermissionPopupWidth, composerWidth)
 	}
 	spec := ui.PopoverSpec{
 		Side: components.PopoverTop, Align: ui.Start, Offset: 6, Width: width,
@@ -1767,16 +1781,7 @@ func (a *App) agentSettingValues(c ui.C, p *project, conversation *agentConversa
 			}
 		})
 	}
-	height := float32(0)
-	for i, option := range setting.Options {
-		if i > 0 {
-			height += agentSettingRowGap
-		}
-		height += 2*agentSettingRowPadY + agentSettingTitleLine
-		if described && option.Description != "" {
-			height += agentSettingDescLine
-		}
-	}
+	height := agentOptionListHeight(setting.Options, described)
 	keyed := list.HasFocus()
 	ui.List(c, list, len(setting.Options), func(row ui.ListRow) {
 		value := setting.Options[row.Index]
@@ -1835,6 +1840,20 @@ func (a *App) agentSettingValues(c ui.C, p *project, conversation *agentConversa
 	}
 }
 
+func agentOptionListHeight(options []agents.ConfigValue, described bool) float32 {
+	height := float32(0)
+	for i, option := range options {
+		if i > 0 {
+			height += agentSettingRowGap
+		}
+		height += 2*agentSettingRowPadY + agentSettingTitleLine
+		if described && option.Description != "" {
+			height += agentSettingDescLine
+		}
+	}
+	return height
+}
+
 // agentSettingPage declares the page of one setting: a row back to the menu's first page under
 // the setting's heading, then its values with what each does. Picking one goes back.
 func (a *App) agentSettingPage(c ui.C, p *project, lang i18n.Language, conversation *agentConversation, setting *agents.ConfigOption) {
@@ -1878,22 +1897,26 @@ func (a *App) agentEffortSlider(c ui.C, p *project, lang i18n.Language, conversa
 		state.Value = float32(max(shown, 0))
 	}
 	under := func() int { return min(max(int(math.Round(float64(state.Value))), 0), n-1) }
-	ui.Column(c).FillWidth().Height(82.5).PadSides(9, 11, 10, 11).Gap(6).Background(a.agentTokens().elevated).Children(func() {
-		ui.Row(c.Part("heading")).FillWidth().Items(ui.Center).Children(func() {
-			ui.Text(c, i18n.Shared(lang, "desktop.agents.dock2.reasoningEffort")).FontSize(11).LineHeight(16.5).Color(a.agentTokens().textSecondary)
-			ui.Spacer(c)
-			ui.Text(c, agentValueName(setting.Options[under()])).FontSize(11).LineHeight(16.5).Weight(gfx.WeightSemibold).Color(a.agentTokens().accentText)
-		})
-		if ui.Slider(c.Key("effort"), state).Range(0, float32(n-1)).Step(1).Marks(conversation.effortMarks).FillWidth().Height(16).
-			Label(agentSettingHeading(lang, setting)).Tooltip(agentSettingHeading(lang, setting)).Changed() {
-			conversation.effortMoved = true
-		}
-		ui.Row(c.Part("ticks")).FillWidth().Children(func() {
-			for i := range setting.Options {
-				ui.Column(c.KeyInt(i)).Grow(1).Items(ui.Center).Children(func() {
-					ui.Text(c, agentValueName(setting.Options[i])).FontSize(10).LineHeight(15).Color(a.agentTokens().textMuted)
-				})
-			}
+	ui.Column(c).FillWidth().Shrink(0).Children(func() {
+		tokens := a.agentTokens()
+		ui.Divider(c.Part("effort-rule")).FillWidth().Height(1).Background(tokens.borderSubtle)
+		ui.Column(c.Part("effort-body")).FillWidth().Shrink(0).PadSides(agentEffortPadTop, agentEffortPadX, agentEffortPadBottom, agentEffortPadX).Background(tokens.elevated).Children(func() {
+			ui.Row(c.Part("heading")).FillWidth().MarginBottom(agentEffortHeadGap).Items(ui.Center).Children(func() {
+				ui.Text(c, i18n.Shared(lang, "desktop.agents.dock2.reasoningEffort")).FontSize(11).LineHeight(16.5).Color(tokens.textSecondary)
+				ui.Spacer(c)
+				ui.Text(c, agentValueName(setting.Options[under()])).FontSize(11).LineHeight(16.5).Weight(gfx.WeightBold).Color(tokens.accentText)
+			})
+			ui.Row(c.Part("range")).FillWidth().Height(agentEffortRangeRow).PadSides(2, 0, 0, 2).Items(ui.Start).Children(func() {
+				if ui.Slider(c.Key("effort"), state).Range(0, float32(n-1)).Step(1).FillWidth().Height(16).
+					Label(agentSettingHeading(lang, setting)).Tooltip(agentSettingHeading(lang, setting)).Changed() {
+					conversation.effortMoved = true
+				}
+			})
+			ui.Row(c.Part("ticks")).FillWidth().Justify(ui.Between).MarginTop(agentEffortTicksGap).Children(func() {
+				for i := range setting.Options {
+					ui.Text(c.KeyInt(i), agentValueName(setting.Options[i])).FontSize(10).LineHeight(15).Color(tokens.textMuted)
+				}
+			})
 		})
 	})
 	if !state.Dragging() {

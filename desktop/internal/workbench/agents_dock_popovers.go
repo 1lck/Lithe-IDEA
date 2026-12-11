@@ -127,3 +127,11 @@ func (a *App) agentDockCandidateBadge(c ui.C, kind, name string) {
 		ui.Text(c, chip).Mono().FontSize(9.5).Weight(gfx.WeightBold).Color(ink)
 	})
 }
+
+func agentPopupWidthForComposer(cap int, composerWidth float32) float32 {
+	width := float32(cap)
+	if composerWidth > 0 {
+		width = min(width, max(composerWidth-16, 1))
+	}
+	return width
+}
