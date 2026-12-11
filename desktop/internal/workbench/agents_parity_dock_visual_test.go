@@ -307,8 +307,18 @@ func assertDockPlanParity(t *testing.T, dump protoDump, tokens agentTokens, scen
 			caption = text
 		}
 	}
-	if math.Abs(float64(tile.X-23)) > 1 || math.Abs(float64(tile.Y-707.3)) > 1 || math.Abs(float64(tile.Width-52)) > 1 || math.Abs(float64(tile.Height-52)) > 1 || caption.Text == "" || caption.Cut || math.Abs(float64(caption.Rect.X-tile.X-4)) > 1 || math.Abs(float64(caption.Rect.Y-tile.Y-35.3)) > 1 || math.Abs(float64(caption.Rect.Width-44)) > 1 || math.Abs(float64(caption.Size-8.5)) > .1 || !caption.Mono || caption.Color != "rgb(255, 255, 255)" || math.Abs(float64(removeButton.Rect.X-tile.X-34)) > 1 || math.Abs(float64(removeButton.Rect.Y-tile.Y-3)) > 1 || math.Abs(float64(removeButton.Rect.Width-15)) > 1 || math.Abs(float64(removeButton.Rect.Height-15)) > 1 {
-		t.Errorf("image attachment from 24-attachment-dark-dock.json .img-attach-tile/.img-attach-cap/.img-attach-rm: tile=%+v caption=%+v button=%+v", tile, caption, removeButton)
+	var textField protoHit
+	for _, hit := range dump.Hits {
+		if hit.Role == "textfield" {
+			textField = hit
+			break
+		}
+	}
+	// Viva's 64 pt TextArea floor (base/textarea.go:371,857) puts the tile 4.1 pt above the
+	// prototype attachment probe. Compare against its composer-relative position.
+	wantTileY := textField.Rect.Y - 62 + 8
+	if math.Abs(float64(tile.X-23)) > 1 || math.Abs(float64(tile.Y-wantTileY)) > 1 || math.Abs(float64(tile.Width-52)) > 1 || math.Abs(float64(tile.Height-52)) > 1 || caption.Text == "" || caption.Cut || math.Abs(float64(caption.Rect.X-tile.X-4)) > 1 || math.Abs(float64(caption.Rect.Y-tile.Y-35.3)) > 1 || math.Abs(float64(caption.Rect.Width-44)) > 1 || math.Abs(float64(caption.Size-8.5)) > .1 || !caption.Mono || caption.Color != "rgb(255, 255, 255)" || math.Abs(float64(removeButton.Rect.X-tile.X-34)) > 1 || math.Abs(float64(removeButton.Rect.Y-tile.Y-3)) > 1 || math.Abs(float64(removeButton.Rect.Width-15)) > 1 || math.Abs(float64(removeButton.Rect.Height-15)) > 1 {
+		t.Errorf("image attachment from 24-attachment-dark-dock.json .img-attach-tile/.img-attach-cap/.img-attach-rm: tile=%+v wantY=%g textField=%+v caption=%+v button=%+v", tile, wantTileY, textField, caption, removeButton)
 	}
 }
 
