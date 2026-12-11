@@ -65,6 +65,8 @@ func TestAgentDockPopPrototypeValues(t *testing.T) {
 					assertDockModelValues(t, dump, pp.look.theme)
 				case "16-usage-ctx-popup", "17-usage-rate-popup":
 					assertDockUsageValues(t, dump, pp.look.theme, scene.name)
+				case "22-dormant-record":
+					assertDockDormantValues(t, dump, pp.look.theme)
 				case "15-model-popup-two":
 					assertDockModelVariant(t, dump, []string{"Sonnet 4.6", "Opus 4.6"}, 99, 43.5)
 				case "15-model-popup-one-short":
@@ -134,6 +136,21 @@ func assertDockUsageValues(t *testing.T, dump protoDump, theme, scene string) {
 	}
 	// Probe 16/17 has 288×251 popup bounds and 264px bars. Class C breakdown rows are excluded.
 	_ = theme
+}
+
+func assertDockDormantValues(t *testing.T, dump protoDump, theme string) {
+	t.Helper()
+	probe := "22-dormant-record-" + theme + "-dock.json"
+	placeholder := findDockText(dump, func(text protoText) bool {
+		return strings.Contains(text.Text, "继续会话") || strings.Contains(text.Text, "Continue,")
+	})
+	if placeholder != nil && (!closeDock(placeholder.Rect.X, 37) || !closeDock(placeholder.Rect.Y, 760) || !closeDock(placeholder.Rect.Width, 354)) {
+		t.Errorf("%s dormant composer placeholder geometry got %+v", probe, placeholder.Rect)
+	}
+	prompt := findDockHitMatch(dump, func(hit protoHit) bool { return hit.Role == "textfield" })
+	if prompt == nil || !closeDock(prompt.Rect.X, 28) || !closeDock(prompt.Rect.Y, 752) || !closeDock(prompt.Rect.Width, 364) || !closeDock(prompt.Rect.Height, 64) {
+		t.Errorf("%s dormant composer field geometry got %#v", probe, prompt)
+	}
 }
 
 func assertDockPopupWidth(t *testing.T, dump protoDump, want float32) {

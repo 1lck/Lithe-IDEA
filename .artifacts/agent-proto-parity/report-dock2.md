@@ -82,8 +82,8 @@ Side-by-side image: `runs/dock2/sbs/15-model-popup-dark-zh-P9-model-fix.png`.
 
 | prototype selector | property | prototype value (probe file) | native value (dump file or file:line) | class |
 |---|---|---|---|---|
-| `.composer-card` | dormant card geometry and surface | 13px radius, prototype border/fill, 4px vertical outer inset (22-dormant-record-dark-dock.json) | composer radius 16 and regular composer spacing (`agents_chat_view.go:1394`) | A |
-| `.composer-toolbar` | dormant toolbar layout | 4px 8px 7px padding and 6px gap (22 probe) | toolbar padding 5px 9px 7px 9px (`agents_chat_view.go:1440`) | A |
+| `.composer-card` | radius and surface | CSS 1181–1185; 13px radius, `--ide-elevated`, strong border (22-dormant-record-dark-dock.json) | 13pt radius, `tokens.elevated`, strong border (`agents_chat_view.go:1426`, `agents_record.go:625`) | A |
+| `.composer-toolbar` | padding and gap | CSS 1276–1280; 4px 8px 7px and 6px gap (22-dormant-record-dark-dock.json) | 5px 9px 7px and 6pt gap (`agents_chat_view.go:1469`, `agents_record.go:652`) | A |
 
 ## C and V items
 
@@ -144,3 +144,14 @@ Side-by-side image: `runs/dock2/sbs/14-perm-mode-popup-dark-zh-P9-insets.png`.
 Probe `14-perm-mode-popup-dark-dock.json` confirms title 16.5px, description 15px, row vertical padding 7px, and 2px row gap (CSS 1512–1536). Native row and list height now use the same named constants, including optional description lines. Existing assertions remain 45.5pt rows, 2pt gaps, and 181.3pt popup height.
 
 Side-by-side image: `runs/dock2/sbs/14-perm-mode-popup-dark-zh-P9-insets.png`.
+
+P9 usage cards — commit `844471ebc` (`feat(agents): match the prototype usage popups`) plus `0c6a14f19` (visual assertion dispatch and geometry). Four-look values are recorded from `16-usage-ctx-popup-dark-dock.json` and `17-usage-rate-popup-dark-dock.json`. SBS images are `runs/dock2/sbs/16-usage-ctx-popup-dark-zh-P9-usage.png` and `runs/dock2/sbs/17-usage-rate-popup-dark-zh-P9-usage.png`.
+
+P8 dormant composer — scene 22 uses `22-dormant-record-dark-dock.json`; the field is x=28, y=752, 364×64 and the placeholder is x=37, y=760, 354×20. The refreshed SBS is `runs/dock2/sbs/22-dormant-record-dark-zh-P8.png`.
+
+## P8 dormant composer checks
+
+- Scene 22 parity assertions passed in four looks (`dormant-four-look.log`, 19.399s).
+- Untagged and tagged Agent test suites, vet, i18n verification, generated i18n check, gofmt, diff check, and runtime bundle immutability passed.
+- `agentDormantPromptCard` and `agentRecordComposer` now use the shared 13pt composer radius, elevated surface, and border without the extra inset padding. The toolbar dimensions are checked against probe 22.
+- Side-by-side image: `runs/dock2/sbs/22-dormant-record-dark-zh-P8.png`.

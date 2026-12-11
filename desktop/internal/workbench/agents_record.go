@@ -622,8 +622,7 @@ func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 	ready := (strings.TrimSpace(conversation.prompt) != "" || len(conversation.attachments) > 0) && !record.continuing && conversation.pasting == 0 && len(conversation.composer.pendingFiles) == 0
 	wide := agentLayoutAt(c) != agentLayoutNarrow
 	ui.Column(c.Part("composer")).FillWidth().Shrink(0).PadSides(4, 12, 8, 12).Children(func() {
-		shell := ui.Column(c).FillWidth().Radius(agentComposerRadius).Border(1, tones.lineStrong).Background(a.colors.Editor).
-			Shadow(gfx.ShadowSM).Pad(1).Clip()
+		shell := ui.Column(c).FillWidth().Radius(agentPromptCardRadius).Border(1, tones.lineStrong).Background(a.agentTokens().elevated).Clip()
 		if conversation.drop.Over() {
 			shell = shell.Border(1, a.colors.Accent).Ring(3, tones.accentSoft)
 		}
