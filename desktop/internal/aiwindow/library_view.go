@@ -774,12 +774,12 @@ func (w *window) setEditor(c ui.C, set *agents.InstructionSet) {
 	ui.Column(c).FillWidth().PadSides(4, 14, 14, openIndent).Gap(10).Background(p.card2).Children(func() {
 		nameLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.setName")
 		w.field(c, nameLabel, func() {
-			ui.TextField(c.Part("name"), &set.Name, nameLabel, "").FillWidth()
+			ui.TextField(c.Part("name"), &set.Name, nameLabel, "").FillWidth().Disabled(l.saving)
 		})
 		textLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.setText")
 		w.field(c, textLabel, func() {
 			ui.TextArea(c.Part("text"), &set.Text, textLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.setTextPlaceholder")).
-				FillWidth().Height(220).FontSize(12.5)
+				FillWidth().Height(220).FontSize(12.5).Disabled(l.saving)
 		})
 		w.scopeField(c.Part("scope"), set)
 		ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
@@ -1566,7 +1566,7 @@ func (w *window) serverDialog(c ui.C) {
 				if d.pasting {
 					chosen = 1
 				}
-				if picked, changed := w.segmented(c.Part("view"), views, chosen); changed {
+				if picked, changed := w.segmentedDisabled(c.Part("view"), views, chosen, d.reading); changed {
 					c.After(func() { d.showPaste(picked == 1) })
 				}
 			}

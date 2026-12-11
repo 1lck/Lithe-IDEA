@@ -494,7 +494,9 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main at fa5c22e (#311) on top of #314 (7d97c1c): git.rollbackTargets picks the changes
 # a Commit toolbar rollback asks about.
 # Core main at 84072fe (#312): forwards LSP initialize.locale across official plugin SDKs.
-PINNED_CORE_REVISION="84072fe5b1e37568f3d4475b058e9b8e0a7b0189"
+# Core main at 5aa5b75a (#313): git.localExcludePlan respects later negations and ignoreCase;
+# git.watchContext returns ignoreCase when includeIgnoreCase is true.
+PINNED_CORE_REVISION="5aa5b75a595ede4bb4d36e7e0584dc1a852e94d0"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

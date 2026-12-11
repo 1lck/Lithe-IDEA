@@ -229,6 +229,9 @@ func (m *Model) fetchRates() {
 // openPrices opens the dialog of the prices on the first agent whose plugin takes them, or on the
 // first agent when none does, and reads the models its requests used.
 func (m *Model) openPrices() {
+	if m.pricing.prices.saving {
+		return
+	}
 	list := m.agents()
 	if len(list) == 0 {
 		return
@@ -251,6 +254,9 @@ func (m *Model) openPrices() {
 // requests used: all of them, of all time.
 func (m *Model) choosePricesAgent(key string) {
 	d := &m.pricing.prices
+	if d.saving {
+		return
+	}
 	d.agent, d.edit, d.err, d.models = key, nil, "", nil
 	d.reset()
 	source := m.opts.Source
@@ -299,6 +305,9 @@ func (m *Model) priceModels() []string {
 // empty model is a model the user names. A plugin that does not take prices is said not to.
 func (m *Model) editPrice(model string) {
 	d := &m.pricing.prices
+	if d.saving {
+		return
+	}
 	if agent, ok := m.agent(d.agent); !ok || !agent.Usage.CustomPrices {
 		m.unsupported(d.agent, featurePrices)
 		return
@@ -411,6 +420,9 @@ func (m *Model) removePrice(model string) {
 // as it reads them.
 func (m *Model) changePrice(model string, price *agents.Price) {
 	d := &m.pricing.prices
+	if d.saving {
+		return
+	}
 	agent, ok := m.agent(d.agent)
 	if !ok {
 		return

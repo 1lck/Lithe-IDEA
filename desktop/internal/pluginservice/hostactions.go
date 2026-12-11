@@ -126,21 +126,23 @@ func (s *Service) handleRegisterEditorActions(ctx context.Context, params json.R
 	if request.ID == "" || len(request.ID) > 128 || !validFunctionID(request.Function) {
 		return nil, failure(codeInvalidParams, "The registration needs an ID and a function ID.")
 	}
-	if n := len(request.Selector.FileExtensions) + len(request.Selector.FileNames); n < 1 || n > 32 {
-		return nil, failure(codeInvalidParams, "The selector needs one to 32 literal names or extensions.")
-	}
 	session := s.Host.Running(caller.PluginID)
-	if session == nil || session.Session.ID != caller.SessionID || !session.hasFunction(request.Function) {
+	if session == nil || session.Session.ID != caller.SessionID {
 		return nil, failure(CodePreconditionFailed, "The function is not registered on this session.")
 	}
-	if decoder, ok := s.kernel.(editorActionDecoder); ok {
-		value, err := editorRegistrationValue(params)
-		if err != nil {
-			return nil, invalidParams(err)
-		}
-		if _, err := decoder.DecodeEditorActions(ctx, map[string]any{"kind": "registration", "value": value, "version": core.EditorActionDecodeVersion, "icons": core.EditorHost.ActionIcons, "sourceBytes": core.EditorHost.ActionSourceBytes}); err != nil {
-			return nil, failure(codeInvalidParams, err.Error())
-		}
+	decoder, ok := s.kernel.(editorActionDecoder)
+	if !ok {
+		return nil, failure(pluginhost.CodeHostFailure, "Editor actions need the Core that validates their registrations.")
+	}
+	value, err := editorRegistrationValue(params)
+	if err != nil {
+		return nil, invalidParams(err)
+	}
+	if _, err := decoder.DecodeEditorActions(ctx, map[string]any{"kind": "registration", "value": value, "version": core.EditorActionDecodeVersion, "icons": core.EditorHost.ActionIcons, "sourceBytes": core.EditorHost.ActionSourceBytes}); err != nil {
+		return nil, failure(codeInvalidParams, err.Error())
+	}
+	if !session.hasFunction(request.Function) {
+		return nil, failure(CodePreconditionFailed, "The function is not registered on this session.")
 	}
 	binding := &editorActionBinding{
 		pluginID: caller.PluginID, sessionID: caller.SessionID, contextID: workspace.ContextID,
@@ -396,7 +398,7 @@ func (s *Service) InvokeEditorAction(ctx context.Context, action EditorAction, a
 	}
 	decoder, ok := s.kernel.(editorActionDecoder)
 	if !ok {
-		return nil, nil
+		return nil, errors.New("editor actions need the Core that validates them")
 	}
 	decoded, err := decoder.DecodeEditorActions(ctx, map[string]any{"kind": "invokeResult", "value": answer, "version": core.EditorActionDecodeVersion, "icons": core.EditorHost.ActionIcons, "sourceBytes": core.EditorHost.ActionSourceBytes})
 	if err != nil {

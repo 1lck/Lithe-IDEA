@@ -20,7 +20,9 @@
       "desktop/internal/buildprocess/process.go",
       "desktop/internal/workbench/runconfig_dialog_test.go",
       "desktop/internal/workbench/runconfig_process_test.go",
-      "desktop/internal/buildprocess/process_unix.go"
+      "desktop/internal/buildprocess/process_unix.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -37,7 +39,9 @@
       "desktop/internal/buildprocess/process.go",
       "desktop/internal/workbench/runconfig_dialog_test.go",
       "desktop/internal/workbench/runconfig_process_test.go",
-      "desktop/internal/buildprocess/process_windows.go"
+      "desktop/internal/buildprocess/process_windows.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -54,7 +58,9 @@
       "desktop/internal/buildprocess/process.go",
       "desktop/internal/workbench/runconfig_dialog_test.go",
       "desktop/internal/workbench/runconfig_process_test.go",
-      "desktop/internal/buildprocess/process_unix.go"
+      "desktop/internal/buildprocess/process_unix.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   }
 }

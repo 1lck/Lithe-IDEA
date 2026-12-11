@@ -3,26 +3,45 @@ package core
 import "context"
 
 // GitWatchContext is the absolute metadata roots a native file watcher observes for the
-// repository around a folder.
+// repository around a folder, plus the effective core.ignoreCase setting when requested.
 type GitWatchContext struct {
 	RepositoryRoot     string `json:"repositoryRoot"`
 	GitDirectory       string `json:"gitDirectory"`
 	GitCommonDirectory string `json:"gitCommonDirectory"`
+	IgnoreCase         *bool  `json:"ignoreCase,omitempty"`
 }
 
-// GitWatchContextOf resolves the repository metadata roots of root. It reports false when root
-// is not inside a Git repository.
-//
-// GitWatchContextOf reads the file system and blocks; call it from a background goroutine.
-func (c *Client) GitWatchContextOf(ctx context.Context, root string) (GitWatchContext, bool, error) {
+type gitWatchContextRequest struct {
+	Root              string `json:"root"`
+	IncludeIgnoreCase bool   `json:"includeIgnoreCase,omitempty"`
+}
+
+func (c *Client) gitWatchContext(ctx context.Context, root string, includeIgnoreCase bool) (GitWatchContext, bool, error) {
 	var response *GitWatchContext
-	if err := c.Execute(ctx, "git.watchContext", gitRootRequest{Root: root}, &response); err != nil {
+	if err := c.Execute(ctx, "git.watchContext", gitWatchContextRequest{Root: root, IncludeIgnoreCase: includeIgnoreCase}, &response); err != nil {
 		return GitWatchContext{}, false, err
 	}
 	if response == nil {
 		return GitWatchContext{}, false, nil
 	}
 	return *response, true, nil
+}
+
+// GitWatchContextOf resolves the repository metadata roots of root without querying git config.
+// It reports false when root is not inside a Git repository.
+//
+// GitWatchContextOf reads the file system and blocks; call it from a background goroutine.
+func (c *Client) GitWatchContextOf(ctx context.Context, root string) (GitWatchContext, bool, error) {
+	return c.gitWatchContext(ctx, root, false)
+}
+
+// GitWatchContextWithIgnoreCase resolves the repository metadata roots of root and reads its
+// effective core.ignoreCase setting on the checkout's host. It reports false when root is not
+// inside a Git repository.
+//
+// GitWatchContextWithIgnoreCase reads the file system and runs git; call it from a background goroutine.
+func (c *Client) GitWatchContextWithIgnoreCase(ctx context.Context, root string) (GitWatchContext, bool, error) {
+	return c.gitWatchContext(ctx, root, true)
 }
 
 // GitMetadataContext tells Core where a repository's metadata lives, for classification.

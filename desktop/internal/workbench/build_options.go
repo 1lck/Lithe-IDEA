@@ -449,7 +449,7 @@ func (a *App) buildOptionsDialog(c ui.C, p *project) {
 		body.HitWith(e.scrollID, title, gfx.HitOptions{Role: gfx.RoleGroup}).
 			Focus(ui.Look{}.Ring(2, a.theme.Ring)).Children(func() {
 			source, sourceLines = a.buildIgnoredPathsSection(c.Part("detection"), p, ready, body.ScrollState().ViewportWidth)
-			a.buildLinkedRootsSection(c.Part("linked-roots"), p, ready)
+			a.buildLinkedRootsSection(c, p, ready)
 			if e.instance != "" {
 				k := c.Part("instance")
 				ui.Row(k).FillWidth().Items(ui.Center).Gap(6).MarginTop(6).Children(func() {

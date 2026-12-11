@@ -22,7 +22,7 @@ func (w *window) pasteBody(c ui.C) {
 		w.field(c, label, func() {
 			ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.pasteHelp")).FontSize(11.5).Color(p.muted).LineHeight(17).FillWidth()
 			ui.TextArea(c.Part("text"), &d.pasted, label, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.pastePlaceholder")).
-				FillWidth().Height(150).FontSize(12)
+				Disabled(d.reading).FillWidth().Height(150).FontSize(12)
 		})
 		if d.failure != "" {
 			w.errorBanner(c.Part("failure"), d.failure, w.model.readPasted)
