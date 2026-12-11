@@ -1752,58 +1752,6 @@
       ]
     },
     {
-      "id": "desktop.agents.overview.title",
-      "description": "Title of the overview card over a wide conversation.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.overview.reviews",
-      "description": "Overview card row counting the files to review; {count} is how many, more than one or zero.",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "desktop.agents.overview.reviewsOne",
-      "description": "Overview card row when there is one changed file to review.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.overview.plan",
-      "description": "Overview card row with the plan's progress; {done} entries of {total} are done.",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "done": "string",
-        "total": "string"
-      }
-    },
-    {
-      "id": "desktop.agents.overview.files",
-      "description": "Overview card row opening the list of changed files; the count follows it.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.overview.usage",
-      "description": "Overview card row with how much of the context window is used; {percent} is a whole percentage.",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "percent": "string"
-      }
-    },
-    {
       "id": "desktop.agents.dockShort",
       "description": "Short label of the editor tab header button that moves the conversation back to the Agent tool window.",
       "platforms": [
@@ -2117,13 +2065,6 @@
       "parameters": {
         "count": "string"
       }
-    },
-    {
-      "id": "desktop.agents.allInEditor",
-      "description": "Sidebar note when every open conversation is currently in an editor tab",
-      "platforms": [
-        "desktop"
-      ]
     },
     {
       "id": "desktop.agents.focusTab",
@@ -2708,12 +2649,6 @@
       "desktop.agents.inspector.hide": "Hide plan & changes",
       "desktop.agents.inspector.files": "Changed files",
       "desktop.agents.inspector.noChanges": "No files changed in this conversation",
-      "desktop.agents.overview.title": "Overview",
-      "desktop.agents.overview.reviews": "Review · {count} changes",
-      "desktop.agents.overview.reviewsOne": "Review · 1 change",
-      "desktop.agents.overview.plan": "Plan · {done}/{total}",
-      "desktop.agents.overview.files": "Changed files",
-      "desktop.agents.overview.usage": "Usage · {percent}%",
       "desktop.agents.dockShort": "Dock",
       "desktop.agents.stopping": "Stopping…",
       "desktop.agents.input.steer": "Send now",
@@ -2765,7 +2700,6 @@
       "desktop.agents.newInEditor": "New Conversation in Editor",
       "desktop.agents.newSessionInEditor": "New {agent} in Editor",
       "desktop.agents.allInEditorPill": "{count} in editor",
-      "desktop.agents.allInEditor": "Open conversations are in editor tabs.",
       "desktop.agents.focusTab": "Switch to editor tab",
       "desktop.agents.badge.history": "History",
       "desktop.agents.badge.ended": "Ended",
@@ -3035,12 +2969,6 @@
       "desktop.agents.inspector.hide": "隐藏计划与变更",
       "desktop.agents.inspector.files": "本次修改的文件",
       "desktop.agents.inspector.noChanges": "本会话尚未修改文件",
-      "desktop.agents.overview.title": "概览",
-      "desktop.agents.overview.reviews": "审查 · {count} 个变更",
-      "desktop.agents.overview.reviewsOne": "审查 · 1 个变更",
-      "desktop.agents.overview.plan": "计划 · {done}/{total}",
-      "desktop.agents.overview.files": "文件列表",
-      "desktop.agents.overview.usage": "用量 · {percent}%",
       "desktop.agents.dockShort": "移回侧栏",
       "desktop.agents.stopping": "正在停止…",
       "desktop.agents.input.steer": "立即补充",
@@ -3092,7 +3020,6 @@
       "desktop.agents.newInEditor": "在编辑器中新建对话",
       "desktop.agents.newSessionInEditor": "在编辑器中新建 {agent} 对话",
       "desktop.agents.allInEditorPill": "{count} 个在编辑器中",
-      "desktop.agents.allInEditor": "当前打开的对话都在编辑器标签页中。",
       "desktop.agents.focusTab": "切换到编辑器标签页",
       "desktop.agents.badge.history": "历史",
       "desktop.agents.badge.ended": "已结束",

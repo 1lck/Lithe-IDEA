@@ -123,11 +123,11 @@ func TestAgentSidebarKeepsSwitcherAndEditorSessionsOverviewWhenAllInTabs(t *test
 	if !h.app.agentsSwitcherShown(p) {
 		t.Fatal("sidebar hid conversation switcher while an editor conversation is open")
 	}
-	h.shownText(i18n.Shared(lang, "desktop.agents.allInEditor"))
+	h.shownText(i18n.Shared(lang, "desktop.agents.editorList.heading"))
 	h.shownText("Refactor parser")
 
 	// Docking back via the sidebar's dock button restores it into the sidebar.
-	h.clickNamed(i18n.Shared(lang, "desktop.agents.moveToSidebar"))
+	h.clickNamed(i18n.Shared(lang, "desktop.agents.editorList.dockBack"))
 	h.settle()
 	if conversation.tab != 0 || h.app.sidebarConversation() != conversation {
 		t.Fatalf("after docking back from sidebar list: tab=%d sidebar=%v", conversation.tab, h.app.sidebarConversation())

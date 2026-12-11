@@ -34,10 +34,10 @@
 - [x] P5 History panel in both hosts — cf5a3c693
 - [x] P5 History panel content — f32f178fc
 - [x] P5 Record banner — pending
+- [x] P4 Overviews — 20093b50c, followed by `fix(agents): match the prototype overview rows and all-in-editor list`
 
 ## Notes
 
 - P5 content uses probe 09-dark values and tab-host search probe 09-tab-content-dark.json. Child session details are unavailable from the current session history model (class C).
 - [x] Drawer and rail cleanup — pending
-- [x] P4 Overviews — pending
 - [ ] P6 Attention toast — outside ownership, recorded in report

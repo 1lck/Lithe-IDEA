@@ -114,11 +114,19 @@ type agentButtonStyle struct {
 	grow bool
 	// fillWidth makes the button as wide as its column and centers its text.
 	fillWidth bool
+	disabled  bool
+	marginTop float32
 }
 
 // agentButton declares a button of kind showing label, styled as its prototype class with the
 // changes in style, and reports a click on it.
 func (a *App) agentButton(c ui.C, kind agentButtonKind, label string, style agentButtonStyle) bool {
+	_, clicked := a.agentButtonBox(c, kind, label, style)
+	return clicked
+}
+
+// agentButtonBox also returns the button as an anchor for a popover.
+func (a *App) agentButtonBox(c ui.C, kind agentButtonKind, label string, style agentButtonStyle) (ui.Box, bool) {
 	t := a.agentTokens()
 	height := agentButtonHeight
 	if style.height > 0 {
@@ -130,6 +138,7 @@ func (a *App) agentButton(c ui.C, kind agentButtonKind, label string, style agen
 	}
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
 	button := ui.ButtonBase(c, label).Height(height).Radius(agentRadiusSM).Items(ui.Center).Justify(ui.Start).
+		Disabled(style.disabled).MarginTop(style.marginTop).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 	switch {
 	case style.grow:
@@ -158,7 +167,7 @@ func (a *App) agentButton(c ui.C, kind agentButtonKind, label string, style agen
 		ui.Text(c, label).FontSize(size).Weight(weight).Color(ink).Ellipsis().Shrink(1).MinWidth(0).
 			StateFrom(button).Hover(ui.Look{}.Color(hoverInk))
 	})
-	return button.Clicked()
+	return button, button.Clicked()
 }
 
 // The prototype's count pill (.count-pill): a capsule at least as wide as it is high, holding a

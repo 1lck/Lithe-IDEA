@@ -143,6 +143,8 @@ type agentsState struct {
 	// menuFor is the conversation whose editor tab opened the menu that is open, for the menus
 	// of an editor tab.
 	menuFor *agentConversation
+	// newMenuInSidebarList selects the list button as the sidebar picker anchor.
+	newMenuInSidebarList bool
 }
 
 // agentsMenu is a menu of the Agent tool window's header or of its conversation's bar.
@@ -296,8 +298,6 @@ type agentConversation struct {
 	// readRow is one more than the row being read as the last paint laid the transcript out
 	// (transcriptRead), zero when it showed none.
 	readRow int
-	// drawer is the rail an editor tab too narrow for its rails shows over the conversation
-	// (agents_tab_view.go).
 }
 
 // agentShownRow is a transcript row a paint declared and its element.

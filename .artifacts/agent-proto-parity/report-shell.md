@@ -201,11 +201,21 @@ Validation passed: four-look shell parity, Agent tests with and without `vivahea
 
 | prototype selector | property | prototype value (probe file) | native value (dump file or file:line) | class |
 |---|---|---|---|---|
-| `.overview-float` | root breakpoint, rect, fill, border, radius, shadow | visible at root 1178 wide, (982,60,178,135.75), elevated, border-subtle, radius 11, float shadow (`30-1180-dark.json`) | omitted by center-width gate at `agents_tab_view.go:174`; current card uses workbench ground, radius 12 and shadowMD (`agents_tab_view.go:587`) | A |
-| `.overview-row` | height, padding, gap, radius, type and colors | 27px row, 5/6 padding, gap 6, radius 4, 11.5 regular secondary (`prototype.html` L728) | 27px, 8px horizontal, gap 6, radius 7, 12px text (`agents_tab_view.go:626`) | A |
-| `.editor-sess-card` | placement and surface | centered list, max-width 460, gap 12, cards padding 10/11, elevated and subtle border (`prototype.html` L1392) | scroll fills with 12 padding and 10 gap, cards surface1 and 6/9 padding (`agents_view.go:340`) | A |
+| `.overview-float` | position, size and surface | `(982,60,178,135.75)`, elevated fill, subtle border, 11 pt radius and float shadow (`30-1180-dark-overview-detail.json`, CSS 719–723) | hit `(982,60,178,135.75)`; title `(993,71)`; elevated card with border and rounded float shadow (`shell-30-standalone-1180-dark-zh-Hans.json`) | A |
+| `.overview-title` | type and tracking | x=993, y=71, 10.5 pt / 600, line 15.75, 0.04em tracking (CSS 728, `30-1180-dark-overview-detail.json`) | x=993, y=71, 10.5 pt / 600 and line 15.75 (`shell-30-standalone-1180-dark-zh-Hans.json`) | A; tracking unavailable in Viva, V |
+| `.overview-row` | rect and content | rows `(993,94.8,156,26)`, `(993,126.8,156,26)`, `(993,158.8,156,26)`; left label and right monospace value ending x=1143 (`30-1180-dark-overview-detail.json`, CSS 729–736) | hits match within 1 pt; right value edges x=1143; no icon boxes (`shell-30-standalone-1180-dark-zh-Hans.json`) | A |
+| `.overview-row:hover` | hover surface and label ink | surface-hover fill and text-primary label (CSS 735) | hovered first row uses surface-hover and text-primary (`shell-30-standalone-1180-hover-dark-zh-Hans.json`) | A |
+| overview eligibility | review and plan rows | review only with changed files; plan only with plan items; card absent when both are empty (prototype.html 3345–3359) | review-only fixture has review and usage rows; empty fixture has no card | A |
+| overview usage | usage row availability | always shown by the prototype (prototype.html 3355–3357) | depends on optional transcript usage data | C, native source may be absent |
+| `.editor-overview-wrap` | heading, hint and stream inset | heading `(36,74)` h=19.5; hint `(36,99.5)` line 18; probe 31 stream padding 14/14/26/22 (`31-all-in-editor-dark.json`, CSS 1392–1403) | heading and hint match probe coordinates (`shell-31-all-in-editor-dark-zh-Hans.json`) | A |
+| `.editor-sess-card` | position, size, hover and content | cards x=36, w=356, h=57.25 at y=147.5, 216.8, 286; badge 17×17 at x=48 or working spinner; hover surface and accent border (probe 31, CSS 1392–1403) | card positions and dimensions match; badge/text positions match, working title x=69; hover surface and accent border (`shell-31-all-in-editor-dark-zh-Hans.json`) | A |
+| `.editor-sess-card` | paused subtitle | prototype has no paused subtitle state (markup 3257) | native paused conversations | C |
+| `.editor-overview-wrap .btn-secondary` | new action | `(36,359.3,356,27)`, margin-top 4 (probe 31, CSS 1343–1348) | `(36,359.25,356,27)`, opens shared picker anchored to the button (`shell-31-all-in-editor-dark-zh-Hans.json`) | A |
+| editor list startup state | starting placeholder | no startup placeholder in prototype (markup 3271) | native startup spinner retained while a conversation starts | C |
 
-P4 assertions use scene 30 at 1180. The floating overview hit matches `(982,60,178,135.75)` from `30-1180-dark.json` and CSS L719. The 880 standalone probe hides the card. `runs/shell/sbs/30-overview-dark-zh-P4.png` was reviewed. The prototype has no corresponding all-in-editor capture scene, so its CSS geometry was applied while preserving the native actions and content.
+Commit `fix(agents): match the prototype overview rows and all-in-editor list`.
+
+P4 assertions cover overview card/title/row geometry and values, row hover, empty and review-only states, all-in-editor heading/hint/cards/badges/text/dock/new-button geometry, and card hover. Four-look parity passed. Agent tests passed with and without `vivahead,lithevisual`, `vet` passed, `gofmt -l` was empty, both i18n checks passed, and runtime bundle immutability passed. `runs/shell/sbs/30-overview-dark-zh-P4.png` was regenerated and reviewed. No prototype screenshot exists for scene 31 in `reference/shots`, so no scene-31 side-by-side is available.
 
 ## P6 Attention toast
 
@@ -216,3 +226,11 @@ P4 assertions use scene 30 at 1180. The floating overview hit matches `(982,60,1
 ### Changes needed outside my ownership
 
 P6 requires a custom fixed-position attention toast surface and action layout for Agent background attention. The actual notification renderer is generic workbench UI in `notifications.go` and Viva's shared toaster, also used by other features. T1 did not change that renderer. Scene 20 remains a shared toast visual difference.
+
+## P7 Switcher, more and filter popovers
+
+| prototype selector | property | prototype value (probe file) | native value (dump file or file:line) | class |
+|---|---|---|---|---|
+| `.switcher-popover` | placement, width and session rows | see `06-dark.json` selector measurements | menu-based switcher in `agents_view.go` / `agents_chat_view.go` | B |
+| `.more-popover` | placement and action rows | see `08-dark.json` selector measurements | generic Menu declaration in `agents_view.go:174` | B |
+| `.filter-popover` | placement and filter controls | see `10-dark.json` selector measurements | history filter menu in `agents_history_view.go:153` | B |

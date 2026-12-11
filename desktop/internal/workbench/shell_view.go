@@ -108,6 +108,12 @@ func (a *App) shellPanel(c ui.C, s slot, index int, hidden *slot) ui.Box {
 	if tool.id == itemFind && p != nil {
 		header = 39
 	}
+	if tool.id == itemAgents {
+		header = 40
+		if a.agentShellLayout() >= agentLayoutTab {
+			header = agentTabHeaderHeight
+		}
+	}
 	return ui.Column(c.KeyInt(int(s))).Background(a.colors.Panel).Radius(workbenchPanelRadius).Clip().
 		EllipsisTooltipOn(s.tooltipSide()).Children(func() {
 		// The header is a target of its own so a right-click on it offers to hide the tool
