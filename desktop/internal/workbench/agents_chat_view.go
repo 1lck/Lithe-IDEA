@@ -733,7 +733,7 @@ func (a *App) agentThoughtRow(c ui.C, lang i18n.Language, conversation *agentCon
 		if open {
 			ui.Column(c.Part("body")).FillWidth().Radius(agentRadiusMD).Border(1, tokens.borderSubtle).Background(tokens.elevated).Children(func() {
 				ui.TextSelectionArea(c.Part("body-text"), conversation.selection(entry.Serial)).FillWidth().PadX(10).PadY(8).Children(func() {
-					ui.Paragraph(c.Part("paragraph"), entry.Text, 0).FontSize(agentStepFontSize).LineHeight(agentThoughtLine).Color(tokens.textSecondary)
+					ui.Paragraph(c, entry.Text, 0).FontSize(agentStepFontSize).LineHeight(agentThoughtLine).Color(tokens.textSecondary)
 				})
 			})
 		}
@@ -2058,7 +2058,7 @@ func (a *App) agentEffortSlider(c ui.C, p *project, lang i18n.Language, conversa
 	under := func() int { return min(max(int(math.Round(float64(state.Value))), 0), n-1) }
 	ui.Column(c).FillWidth().Shrink(0).Children(func() {
 		tokens := a.agentTokens()
-		ui.Divider(c.Part("effort-rule")).FillWidth().Height(1).Background(tokens.borderSubtle)
+		ui.Divider(c).FillWidth().Height(1).Background(tokens.borderSubtle)
 		ui.Column(c.Part("effort-body")).FillWidth().Shrink(0).PadSides(agentEffortPadTop, agentEffortPadX, agentEffortPadBottom, agentEffortPadX).Background(tokens.elevated).Children(func() {
 			ui.Row(c.Part("heading")).FillWidth().MarginBottom(agentEffortHeadGap).Items(ui.Center).Children(func() {
 				ui.Text(c, i18n.Shared(lang, "desktop.agents.dock2.reasoningEffort")).FontSize(11).LineHeight(16.5).Color(tokens.textSecondary)
@@ -2073,7 +2073,7 @@ func (a *App) agentEffortSlider(c ui.C, p *project, lang i18n.Language, conversa
 			})
 			ui.Row(c.Part("ticks")).FillWidth().Justify(ui.Between).MarginTop(agentEffortTicksGap).Children(func() {
 				for i := range setting.Options {
-					ui.Text(c.KeyInt(i), agentValueName(setting.Options[i])).FontSize(10).LineHeight(15).Color(tokens.textMuted)
+					ui.Text(c, agentValueName(setting.Options[i])).FontSize(10).LineHeight(15).Color(tokens.textMuted)
 				}
 			})
 		})
@@ -2507,7 +2507,7 @@ func (a *App) agentNavDot(c ui.C, conversation *agentConversation, i int, curren
 		c.After(func() { conversation.list.ScrollTo(row, ui.ListStart) })
 	}
 	if dot.State().Hovered || conversation.navCard == i+1 {
-		a.agentPromptPreview(c.Part("card"), a.language(), conversation, i, entry, dot)
+		a.agentPromptPreview(c, a.language(), conversation, i, entry, dot)
 	}
 }
 

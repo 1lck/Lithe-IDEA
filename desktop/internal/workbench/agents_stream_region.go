@@ -30,10 +30,10 @@ func (a *App) agentEmptyStream(c ui.C, conversation *agentConversation) {
 			tint := a.agentBadgeTintOf(conversation.agent.Key())
 			ui.Row(c.Part("badge")).Size(28, 28).Radius(7).Background(tint.background).Shrink(0).
 				Items(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Icon(c.Part("icon"), a.agentIcon(conversation.agent.Key())).Size(16, 16).Color(tint.ink)
+				ui.Icon(c, a.agentIcon(conversation.agent.Key())).Size(16, 16).Color(tint.ink)
 			})
 			ui.Column(c.Part("details")).Gap(2).Children(func() {
-				ui.Text(c.Part("name"), conversation.agent.DisplayName).FontSize(15).Weight(gfx.WeightSemibold).Color(tokens.textPrimary)
+				ui.Text(c, conversation.agent.DisplayName).FontSize(15).Weight(gfx.WeightSemibold).Color(tokens.textPrimary)
 			})
 		})
 	})
