@@ -19,6 +19,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 )
 
 type gatedEnableKernel struct {
@@ -983,5 +984,175 @@ func TestWorkbenchPluginLifecycleRapidDisplacementReenableStartsServer(t *testin
 		return h.app.pluginServers[light] == nil &&
 			h.app.pluginServers[full] != nil &&
 			h.app.pluginServerLanguages["txlang"] == full
+	})
+}
+
+func writeTxLanguageArchive(t *testing.T, id, name string) string {
+	t.Helper()
+	archive := filepath.Join(t.TempDir(), id+"-1.0.0.zip")
+	file, err := os.Create(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := zip.NewWriter(file)
+	entry, err := writer.Create(id + "/plugin.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := entry.Write([]byte(txLanguageManifest(id, name))); err != nil {
+		t.Fatal(err)
+	}
+	header := &zip.FileHeader{Name: id + "/bin/server", Method: zip.Deflate}
+	header.SetMode(0o700)
+	binEntry, err := writer.CreateHeader(header)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := binEntry.Write([]byte("#!/bin/sh\nexit 0\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(writer.Close(), file.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return archive
+}
+
+func TestWorkbenchPluginLifecycleOverlappingSameVersionInstallPreservesActivation(t *testing.T) {
+	const id = "io.github.example.overlap-same-version"
+	prefs := newPluginSnapshotStore(t)
+	pluginRoot := t.TempDir()
+	kernel := &controllableStopBackendKernel{testKernel: &testKernel{Client: core.NewClient()}}
+
+	h := newHarnessWithOptions(t, Options{
+		Kernel: kernel, PluginKernel: kernel, PluginRoot: pluginRoot, Store: prefs, Languages: []string{"zh-Hans"},
+	})
+	h.app.settings.ProjectOpenDestination = settingswindow.ProjectOpenThisWindow
+	t.Cleanup(func() { h.disposeTabs() })
+
+	proj := t.TempDir()
+	proj2 := t.TempDir()
+	docPath := filepath.Join(proj, "main.txlang")
+	if err := os.WriteFile(docPath, []byte("tx\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.open(proj)
+	h.app.openProject(proj2)
+	h.settleTabs()
+	var tab2App *App
+	for _, tab := range h.app.openTabs() {
+		if tab != h.app {
+			tab2App = tab
+		}
+	}
+	if tab2App == nil {
+		t.Fatal("second project tab did not open")
+	}
+	archive0 := writeTxLanguageArchive(t, id, "OverlapTx")
+	archive1 := writeTxLanguageArchive(t, id, "OverlapTx")
+	archive2 := writeTxLanguageArchive(t, id, "OverlapTx")
+
+	// Install once and open a matching document so doc.languageID is "txlang" and
+	// a language server runs, then uninstall so suppression is active before the
+	// overlapping reinstall test begins.
+	initDone := make(chan bool, 1)
+	initFeedback := approvingPluginInstall(t)
+	initFeedback.Finish = func(failed bool) { initDone <- failed }
+	h.app.installPluginFromFile(archive0, initFeedback)
+	awaitStateWithin(t, h, 10*time.Second, "initial plugin install finishes", func() bool {
+		select {
+		case failed := <-initDone:
+			if failed {
+				t.Fatal("initial plugin install failed")
+			}
+			return true
+		default:
+			return false
+		}
+	})
+	awaitStateWithin(t, h, 10*time.Second, "initial language registration", func() bool {
+		lang, ok := h.app.syntaxRegistry().PluginForPath(docPath)
+		return ok && lang.ID == "txlang"
+	})
+	h.app.openFile(h.app.project, docPath)
+	awaitStateWithin(t, h, 10*time.Second, "initial language server started", func() bool {
+		h.app.pluginServerMu.Lock()
+		defer h.app.pluginServerMu.Unlock()
+		return h.app.pluginServers[id] != nil
+	})
+
+	h.app.uninstallPlugin(id)
+	awaitStateWithin(t, h, 10*time.Second, "initial plugin uninstalled and suppressed", func() bool {
+		h.app.pluginServerMu.Lock()
+		suppressed := h.app.pluginServerSuppressed[id]
+		server := h.app.pluginServers[id]
+		h.app.pluginServerMu.Unlock()
+		states := h.app.pluginState.Load()
+		_, hasLang := h.app.syntaxRegistry().PluginForPath(docPath)
+		return suppressed && server == nil && !hasLang && states != nil && !(*states)[id].Installed
+	})
+
+	tab1Feedback := approvingPluginInstall(t)
+	tab1Done := make(chan bool, 1)
+	tab1Feedback.Finish = func(failed bool) { tab1Done <- failed }
+
+	tab2Feedback := approvingPluginInstall(t)
+	tab2Done := make(chan bool, 1)
+	var tab2Err error
+	tab2Feedback.Failure = func(err error) { tab2Err = err }
+	tab2Feedback.Finish = func(failed bool) { tab2Done <- failed }
+
+	// Step 1: Tab 1 commits 1.0.0 in the background and queues its UI callback,
+	// before the window thread pumps it.
+	h.app.installPluginFromFile(archive1, tab1Feedback)
+	h.app.wait()
+
+	// Step 2: Before Tab 1's UI callback runs, Tab 2 reserves a newer ticket for
+	// the same plugin version and fails with ErrPackageExists.
+	tab2App.installPluginFromFile(archive2, tab2Feedback)
+	tab2App.wait()
+
+	// Step 3: Drain both UI callbacks; activation, language reload, and language
+	// server launch for the already-open .txlang document must still run.
+	awaitStateWithin(t, h, 10*time.Second, "tab1 install callback finishes", func() bool {
+		select {
+		case failed := <-tab1Done:
+			if failed {
+				t.Fatal("tab1 install unexpectedly failed")
+			}
+			return true
+		default:
+			return false
+		}
+	})
+	awaitStateWithin(t, h, 10*time.Second, "tab2 duplicate install callback finishes", func() bool {
+		select {
+		case failed := <-tab2Done:
+			if !failed {
+				t.Fatal("tab2 duplicate install unexpectedly succeeded")
+			}
+			return true
+		default:
+			return false
+		}
+	})
+	if !errors.Is(tab2Err, pluginpkg.ErrPackageExists) {
+		t.Fatalf("tab2 error = %v, want ErrPackageExists", tab2Err)
+	}
+
+	awaitStateWithin(t, h, 10*time.Second, "plugin enabled, languages reloaded, and language server started", func() bool {
+		h.app.pluginServerMu.Lock()
+		suppressed := h.app.pluginServerSuppressed[id]
+		server := h.app.pluginServers[id]
+		langOwner := h.app.pluginServerLanguages["txlang"]
+		h.app.pluginServerMu.Unlock()
+		states := h.app.pluginState.Load()
+		lang, hasLang := h.app.syntaxRegistry().PluginForPath(docPath)
+		return !suppressed &&
+			server != nil &&
+			langOwner == id &&
+			hasLang && lang.ID == "txlang" &&
+			states != nil &&
+			(*states)[id].Installed &&
+			(*states)[id].Enabled
 	})
 }

@@ -438,9 +438,11 @@ func (a *App) detachLocalPluginPrograms(id string) (*pluginservice.LanguageSessi
 
 // publishPluginLifecycleChange updates launch admission and refreshes plugin
 // state across the current window and any peer windows sharing the plugin root,
-// ignoring callbacks superseded by a newer lifecycle ticket.
-func (a *App) publishPluginLifecycleChange(id string, allow, reload bool, ticket *pluginservice.LifecycleTicket) {
-	if ticket != nil && !ticket.IsCurrent() {
+// consuming accumulated unpublished intent when ticket is the latest reserved
+// transaction for id so failed follow-ups cannot drop prior succeeded activations.
+func (a *App) publishPluginLifecycleChange(id string, ticket *pluginservice.LifecycleTicket) {
+	allow, reload, ok := ticket.ConsumePublish()
+	if !ok {
 		return
 	}
 	if allow {
@@ -450,7 +452,7 @@ func (a *App) publishPluginLifecycleChange(id string, allow, reload bool, ticket
 	peers, _ := a.peerPluginWindows()
 	for _, peer := range peers {
 		peer.app.post(func(target *App) {
-			if ticket != nil && !ticket.IsCurrent() {
+			if allow && ticket != nil && ticket.IsSuppressed() {
 				return
 			}
 			if allow {

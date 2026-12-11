@@ -261,12 +261,7 @@ func (a *App) commitPluginInstall(ctx context.Context, plan plugininstall.Plan, 
 		// displacement observations before acting and startPluginServer picks
 		// whichever plugin currently owns each shared language.
 		a.stopDisplaced(displaced)
-		if ticket.IsCurrent() {
-			// Enabling only opens launch admission when Core's confirmInstall
-			// kept or turned the plugin enabled (explicitly disabled updates
-			// stay suppressed).
-			a.publishPluginLifecycleChange(plan.ID, result.Installed && result.Enabled && plan.ID != "", result.Installed, ticket)
-		}
+		a.publishPluginLifecycleChange(plan.ID, ticket)
 		if !result.Installed && feedback.Failure != nil {
 			feedback.Failure(result.CommitErr)
 		}
@@ -318,6 +313,7 @@ func (a *App) setPluginEnabled(id string, enabled bool) {
 	var server *pluginservice.LanguageSession
 	var stop func(context.Context) error
 	if !enabled {
+		ticket.Suppress()
 		server, stop = a.detachPluginPrograms(id)
 	}
 	a.background(nil, pluginStateTimeout+pluginServerStopTimeout, func(ctx context.Context) func(*App) {
@@ -337,10 +333,7 @@ func (a *App) setPluginEnabled(id string, enabled bool) {
 				a.operationFailed("plugin_enable", err)
 			}
 			a.stopDisplaced(displaced)
-			if ticket.IsCurrent() {
-				// Enabling and disabling both change the detected build systems across tabs.
-				a.publishPluginLifecycleChange(id, enabled && err == nil, err == nil, ticket)
-			}
+			a.publishPluginLifecycleChange(id, ticket)
 		}
 	})
 }
@@ -359,6 +352,7 @@ func (a *App) uninstallPlugin(id string) {
 	// asking Core to remove anything. The stopPrograms step waits for every tab
 	// and peer window, including late starts.
 	ticket := a.plugins.ReserveLifecycle(id)
+	ticket.Suppress()
 	server, stop := a.detachPluginPrograms(id)
 	a.background(nil, pluginInstallTimeout, func(ctx context.Context) func(*App) {
 		err := a.plugins.UninstallWithTicket(ctx, ticket, id, server, stop)
@@ -371,9 +365,7 @@ func (a *App) uninstallPlugin(id string) {
 					a.operationFailed("plugin_uninstall", err)
 				}
 			}
-			if ticket.IsCurrent() {
-				a.publishPluginLifecycleChange(id, false, err == nil || duplicate, ticket)
-			}
+			a.publishPluginLifecycleChange(id, ticket)
 		}
 	})
 }

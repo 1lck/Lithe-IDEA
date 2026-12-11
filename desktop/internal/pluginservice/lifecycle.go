@@ -47,12 +47,14 @@ func (s *Service) Uninstall(ctx context.Context, id string, server *LanguageSess
 }
 
 // UninstallWithTicket executes Uninstall under a caller-reserved LifecycleTicket
-// (or reserves one when ticket is nil), releasing the per-package lock while
-// waiting for native processes to stop so unrelated plugins run concurrently.
+// (or reserves one when ticket is nil), holding a cross-process per-plugin lock
+// across Phase 1 → stop → Phase 3 while releasing the global package-changes
+// lock during native program stop so unrelated plugins run concurrently.
 func (s *Service) UninstallWithTicket(ctx context.Context, ticket *LifecycleTicket, id string, server *LanguageSession, stopNative ...func(context.Context) error) (err error) {
 	if ticket == nil {
 		ticket = s.ReserveLifecycle(id)
 	}
+	ticket.Suppress()
 	defer ticket.Release()
 	if err := ticket.Acquire(ctx); err != nil {
 		return err
@@ -69,6 +71,11 @@ func (s *Service) UninstallWithTicket(ctx context.Context, ticket *LifecycleTick
 		return err
 	}
 	defer func() { err = errors.Join(err, finishStaging()) }()
+	unlockPlugin, err := s.lockPluginLifecycle(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, unlockPlugin()) }()
 	_, _, err = s.Manager.ApplyPhased(
 		ctx,
 		core.PluginUninstall,
@@ -77,6 +84,8 @@ func (s *Service) UninstallWithTicket(ctx context.Context, ticket *LifecycleTick
 		func() error { return s.stopWithNativePrograms(ctx, id, server, stopNative) },
 		func() error { return s.Installer.DiscardPending(s.Root, id) },
 	)
+	duplicate := errors.Is(err, pluginmanager.ErrUnknownPlugin)
+	ticket.recordOutcome(false, err == nil || duplicate)
 	return err
 }
 
@@ -88,12 +97,13 @@ func (s *Service) Disable(ctx context.Context, id string, server *LanguageSessio
 }
 
 // DisableWithTicket executes Disable under a caller-reserved LifecycleTicket
-// (or reserves one when ticket is nil), releasing the per-package lock while
-// waiting for native processes to stop.
-func (s *Service) DisableWithTicket(ctx context.Context, ticket *LifecycleTicket, id string, server *LanguageSession, stopNative ...func(context.Context) error) error {
+// (or reserves one when ticket is nil), holding a cross-process per-plugin lock
+// while releasing the global package-changes lock during native program stop.
+func (s *Service) DisableWithTicket(ctx context.Context, ticket *LifecycleTicket, id string, server *LanguageSession, stopNative ...func(context.Context) error) (err error) {
 	if ticket == nil {
 		ticket = s.ReserveLifecycle(id)
 	}
+	ticket.Suppress()
 	defer ticket.Release()
 	if err := ticket.Acquire(ctx); err != nil {
 		return err
@@ -103,7 +113,12 @@ func (s *Service) DisableWithTicket(ctx context.Context, ticket *LifecycleTicket
 	if err := s.stopRuntimePreparations(ctx, id); err != nil {
 		return err
 	}
-	_, _, err := s.Manager.ApplyPhased(
+	unlockPlugin, err := s.lockPluginLifecycle(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, unlockPlugin()) }()
+	_, _, err = s.Manager.ApplyPhased(
 		ctx,
 		core.PluginDisable,
 		id,
@@ -111,6 +126,7 @@ func (s *Service) DisableWithTicket(ctx context.Context, ticket *LifecycleTicket
 		func() error { return s.stopWithNativePrograms(ctx, id, server, stopNative) },
 		nil,
 	)
+	ticket.recordOutcome(false, err == nil)
 	return err
 }
 
@@ -121,7 +137,7 @@ func (s *Service) Enable(ctx context.Context, id string) ([]DisplacedPlugin, err
 }
 
 // EnableWithTicket executes Enable under a caller-reserved LifecycleTicket.
-func (s *Service) EnableWithTicket(ctx context.Context, ticket *LifecycleTicket, id string) ([]DisplacedPlugin, error) {
+func (s *Service) EnableWithTicket(ctx context.Context, ticket *LifecycleTicket, id string) (displaced []DisplacedPlugin, err error) {
 	if ticket == nil {
 		ticket = s.ReserveLifecycle(id)
 	}
@@ -129,7 +145,13 @@ func (s *Service) EnableWithTicket(ctx context.Context, ticket *LifecycleTicket,
 	if err := ticket.Acquire(ctx); err != nil {
 		return nil, err
 	}
+	unlockPlugin, err := s.lockPluginLifecycle(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, unlockPlugin()) }()
 	outcome, _, err := s.Manager.ApplyPhased(ctx, core.PluginEnable, id, s.lockPackageChanges, nil, nil)
+	ticket.recordOutcome(err == nil, err == nil)
 	return s.observeDisplacedList(outcome.Displaced), err
 }
 
@@ -144,6 +166,9 @@ func (s *Service) commitInstall(ctx context.Context, ticket *LifecycleTicket, pl
 		ticket = s.ReserveLifecycle(plan.ID)
 	}
 	defer ticket.Release()
+	defer func() {
+		ticket.recordOutcome(out.Installed && out.Enabled && plan.ID != "", out.Installed)
+	}()
 	if err := ticket.Acquire(ctx); err != nil {
 		return InstallOutcome{CommitErr: err}
 	}

@@ -81,19 +81,30 @@ type lifecycleLane struct {
 	waiters []*lifecycleWaiter
 }
 
+type lifecyclePending struct {
+	allow  bool
+	reload bool
+}
+
 // lifecycleCoordinator serializes install, enable, disable and uninstall
 // mutations per (normalized plugin root, plugin ID) across every project tab
 // and native window in the process, while letting unrelated plugins proceed
 // concurrently. Each reservation receives a monotonically increasing generation
-// so late UI callbacks from superseded transactions can tell they are stale.
+// so late UI callbacks from superseded transactions can tell they are stale,
+// and unpublished activation/reload intent is accumulated until the latest
+// transaction publishes it.
 var lifecycleCoordinator = struct {
-	mu     sync.Mutex
-	gen    uint64
-	lanes  map[runtimePreparationKey]*lifecycleLane
-	latest map[runtimePreparationKey]uint64
+	mu         sync.Mutex
+	gen        uint64
+	lanes      map[runtimePreparationKey]*lifecycleLane
+	latest     map[runtimePreparationKey]uint64
+	suppressed map[runtimePreparationKey]uint64
+	pending    map[runtimePreparationKey]lifecyclePending
 }{
-	lanes:  make(map[runtimePreparationKey]*lifecycleLane),
-	latest: make(map[runtimePreparationKey]uint64),
+	lanes:      make(map[runtimePreparationKey]*lifecycleLane),
+	latest:     make(map[runtimePreparationKey]uint64),
+	suppressed: make(map[runtimePreparationKey]uint64),
+	pending:    make(map[runtimePreparationKey]lifecyclePending),
 }
 
 // LifecycleTicket reserves a FIFO turn and latest-generation token for one
@@ -124,6 +135,11 @@ func (s *Service) ObserveDisplaced(id string) LifecycleObservation {
 	lifecycleCoordinator.gen++
 	gen := lifecycleCoordinator.gen
 	lifecycleCoordinator.latest[key] = gen
+	lifecycleCoordinator.suppressed[key] = gen
+	if pending, ok := lifecycleCoordinator.pending[key]; ok {
+		pending.allow = false
+		lifecycleCoordinator.pending[key] = pending
+	}
 	trimLifecycleLatestLocked()
 	lifecycleCoordinator.mu.Unlock()
 	return LifecycleObservation{key: key, generation: gen}
@@ -295,6 +311,74 @@ func (t *LifecycleTicket) IsCurrent() bool {
 	return lifecycleCoordinator.latest[t.key] == t.generation
 }
 
+// Suppress records that this transaction suppressed native launches for its
+// plugin (such as Disable or Uninstall detaching programs), clearing any prior
+// unpublished allow intent and keeping older peer-window posts from reopening it.
+func (t *LifecycleTicket) Suppress() {
+	if t == nil {
+		return
+	}
+	lifecycleCoordinator.mu.Lock()
+	if lifecycleCoordinator.suppressed[t.key] < t.generation {
+		lifecycleCoordinator.suppressed[t.key] = t.generation
+	}
+	if pending, ok := lifecycleCoordinator.pending[t.key]; ok {
+		pending.allow = false
+		lifecycleCoordinator.pending[t.key] = pending
+	}
+	lifecycleCoordinator.mu.Unlock()
+}
+
+// IsSuppressed reports whether a newer displacement or suppressing transaction
+// started after this ticket was reserved.
+func (t *LifecycleTicket) IsSuppressed() bool {
+	if t == nil {
+		return true
+	}
+	lifecycleCoordinator.mu.Lock()
+	defer lifecycleCoordinator.mu.Unlock()
+	return lifecycleCoordinator.suppressed[t.key] > t.generation
+}
+
+// recordOutcome accumulates unpublished allow/reload state before t releases
+// its lane turn so a failed follow-up transaction cannot drop an earlier
+// succeeded activation or reload.
+func (t *LifecycleTicket) recordOutcome(allow, reload bool) {
+	if t == nil || (!allow && !reload) {
+		return
+	}
+	lifecycleCoordinator.mu.Lock()
+	defer lifecycleCoordinator.mu.Unlock()
+	pending := lifecycleCoordinator.pending[t.key]
+	if lifecycleCoordinator.suppressed[t.key] > t.generation {
+		pending.allow = false
+	} else {
+		pending.allow = allow
+	}
+	pending.reload = pending.reload || reload
+	lifecycleCoordinator.pending[t.key] = pending
+}
+
+// ConsumePublish returns the accumulated unpublished (allow, reload) intent when
+// t is still the latest reserved lifecycle transaction for its plugin, clearing
+// the pending entry once published.
+func (t *LifecycleTicket) ConsumePublish() (allow, reload, ok bool) {
+	if t == nil {
+		return false, false, false
+	}
+	lifecycleCoordinator.mu.Lock()
+	defer lifecycleCoordinator.mu.Unlock()
+	if lifecycleCoordinator.latest[t.key] != t.generation {
+		return false, false, false
+	}
+	pending := lifecycleCoordinator.pending[t.key]
+	delete(lifecycleCoordinator.pending, t.key)
+	if pending.allow && lifecycleCoordinator.suppressed[t.key] > t.generation {
+		pending.allow = false
+	}
+	return pending.allow, pending.reload, true
+}
+
 func trimLifecycleLatestLocked() {
 	for len(lifecycleCoordinator.latest) > maxLifecycleLatestEntries {
 		var oldestKey runtimePreparationKey
@@ -302,6 +386,9 @@ func trimLifecycleLatestLocked() {
 		found := false
 		for key, gen := range lifecycleCoordinator.latest {
 			if _, busy := lifecycleCoordinator.lanes[key]; busy {
+				continue
+			}
+			if _, pending := lifecycleCoordinator.pending[key]; pending {
 				continue
 			}
 			if !found || gen < oldestGen {
@@ -312,5 +399,6 @@ func trimLifecycleLatestLocked() {
 			return
 		}
 		delete(lifecycleCoordinator.latest, oldestKey)
+		delete(lifecycleCoordinator.suppressed, oldestKey)
 	}
 }

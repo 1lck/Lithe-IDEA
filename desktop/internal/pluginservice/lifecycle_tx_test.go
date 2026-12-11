@@ -600,6 +600,167 @@ func TestCommitInstallPreservesCleanupError(t *testing.T) {
 	}
 }
 
+func TestLifecycleCrossProcessUninstallAndInstallDoNotInterleave(t *testing.T) {
+	const (
+		pluginID    = "io.github.example.crossproc-alpha"
+		unrelatedID = "io.github.example.crossproc-beta"
+	)
+	if step := os.Getenv("LITHE_TEST_CROSS_PROCESS_STEP"); step != "" {
+		root := os.Getenv("LITHE_TEST_CROSS_PROCESS_ROOT")
+		prefs := os.Getenv("LITHE_TEST_CROSS_PROCESS_PREFS")
+		archive := os.Getenv("LITHE_TEST_CROSS_PROCESS_ARCHIVE")
+		targetID := os.Getenv("LITHE_TEST_CROSS_PROCESS_ID")
+		version := os.Getenv("LITHE_TEST_CROSS_PROCESS_VERSION")
+		service, err := OpenAnother(core.NewClient(), store.At(prefs), root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prepCtx, prepCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer prepCancel()
+		plan, err := service.Installer.Prepare(prepCtx, plugininstall.Request{
+			ArchivePath: archive,
+			Root:        root,
+			Source:      plugintrust.Disk,
+		})
+		if err != nil {
+			t.Fatalf("child %s prepare: %v", step, err)
+		}
+		defer func() { _ = service.Installer.Discard(plan) }()
+		switch step {
+		case "install-busy":
+			ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+			defer cancel()
+			out := service.CommitInstall(ctx, nil, plan, nil)
+			if out.Installed {
+				t.Fatalf("child %s installed %s@%s while another process held uninstall stop phase", step, targetID, version)
+			}
+			if !errors.Is(out.CommitErr, context.DeadlineExceeded) {
+				t.Fatalf("child %s CommitErr = %v, want context.DeadlineExceeded", step, out.CommitErr)
+			}
+		case "unrelated-install", "install-released":
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			out := service.CommitInstall(ctx, nil, plan, nil)
+			if !out.Installed || !out.Enabled || out.CommitErr != nil || out.EnableErr != nil {
+				t.Fatalf("child %s CommitInstall outcome = %+v", step, out)
+			}
+		default:
+			t.Fatalf("unknown step %q", step)
+		}
+		return
+	}
+
+	root := t.TempDir()
+	prefsDir := t.TempDir()
+	service, err := Open(core.NewClient(), store.At(prefsDir), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan100 := prepareTxPlan(t, service, pluginID, "1.0.0")
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if out := service.CommitInstall(ctx, nil, plan100, nil); !out.Installed || !out.Enabled || out.CommitErr != nil || out.EnableErr != nil {
+		t.Fatalf("initial install = %+v", out)
+	}
+
+	archive200 := writeTxArchive(t, pluginID, "2.0.0")
+	archiveBeta := writeTxArchive(t, unrelatedID, "1.0.0")
+
+	stopping, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	unlockStop := func() { releaseOnce.Do(func() { close(release) }) }
+	uninstallDone := make(chan struct{})
+	var uninstallErr error
+	go func() {
+		defer close(uninstallDone)
+		uninstallErr = service.Uninstall(ctx, pluginID, nil, func(stopCtx context.Context) error {
+			close(stopping)
+			select {
+			case <-release:
+				return nil
+			case <-stopCtx.Done():
+				return stopCtx.Err()
+			}
+		})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		unlockStop()
+		deadline := time.NewTimer(5 * time.Second)
+		defer deadline.Stop()
+		select {
+		case <-uninstallDone:
+		case <-deadline.C:
+			t.Error("uninstall did not exit in cleanup")
+		}
+	})
+
+	select {
+	case <-stopping:
+	case <-ctx.Done():
+		t.Fatalf("uninstall never reached stop phase: %v", ctx.Err())
+	}
+
+	runChild := func(step, targetID, version, archive string) {
+		t.Helper()
+		childCtx, childCancel := context.WithTimeout(ctx, 10*time.Second)
+		defer childCancel()
+		binary, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.CommandContext(childCtx, binary, "-test.run=^TestLifecycleCrossProcessUninstallAndInstallDoNotInterleave$")
+		cmd.Env = append(os.Environ(),
+			"LITHE_TEST_CROSS_PROCESS_STEP="+step,
+			"LITHE_TEST_CROSS_PROCESS_ROOT="+root,
+			"LITHE_TEST_CROSS_PROCESS_PREFS="+prefsDir,
+			"LITHE_TEST_CROSS_PROCESS_ARCHIVE="+archive,
+			"LITHE_TEST_CROSS_PROCESS_ID="+targetID,
+			"LITHE_TEST_CROSS_PROCESS_VERSION="+version,
+		)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("child %s failed: %v\n%s", step, err, output)
+		}
+	}
+
+	// Same plugin CommitInstall from another process must block until uninstall finishes Phase 3.
+	runChild("install-busy", pluginID, "2.0.0", archive200)
+	// Unrelated plugin CommitInstall from another process must still proceed while alpha stops.
+	runChild("unrelated-install", unrelatedID, "1.0.0", archiveBeta)
+
+	unlockStop()
+	select {
+	case <-uninstallDone:
+	case <-ctx.Done():
+		t.Fatalf("uninstall did not finish: %v", ctx.Err())
+	}
+	if uninstallErr != nil {
+		t.Fatalf("uninstall failed: %v", uninstallErr)
+	}
+	if _, err := os.Stat(filepath.Join(root, pluginID)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("uninstalled plugin remained on disk: %v", err)
+	}
+
+	// Once uninstall completes Phase 3, installing 2.0.0 from another process succeeds cleanly.
+	runChild("install-released", pluginID, "2.0.0", archive200)
+	entries, err := service.Manager.Installed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundAlpha, foundBeta := false, false
+	for _, entry := range entries {
+		if entry.Installed.ID == pluginID && entry.Installed.Version == "2.0.0" && entry.Enabled {
+			foundAlpha = true
+		}
+		if entry.Installed.ID == unrelatedID && entry.Installed.Version == "1.0.0" && entry.Enabled {
+			foundBeta = true
+		}
+	}
+	if !foundAlpha || !foundBeta {
+		t.Fatalf("unexpected installed entries after cross-process lifecycle: %+v", entries)
+	}
+}
+
 func linkTxDirectory(t *testing.T, target, link string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
