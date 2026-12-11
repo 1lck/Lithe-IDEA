@@ -116,3 +116,19 @@ Side-by-side images: `runs/stream/sbs/01-worked-dark-zh-P3.png`, `runs/stream/sb
 | `.step-line` | height and gap | 24 pt minimum and gap 6 (`19-conv-queue-working-dark-stream.json`) | 22 pt height and gap 7 (`agentToolView`) | A |
 | `.file-pill` | height, gap, padding, surface and border | 22 pt, gap 5, padding 0/7, surface and subtle border (`19-conv-queue-working-{dark,light}-stream.json`) | 24 pt, gap 6, padding 0/8, no border (`agentFilePill`) | A |
 | `.cmd-exec-card` | surface, border and radius | elevated, border, radius-md (`prototype.html:850–853`) | surface, custom radius and a second inset from padding (`agentStepCard`) | A |
+
+Viva limitation, P5: `components/markdown.go:1929` sizes inline-code backgrounds to `font size × 1.5` (18 pt at 12 pt code), while the probe's line box is 19.5 px. The renderer does not expose inline-code padding, border or height as style options. Fenced code wraps at the Markdown view width and uses fixed 10 pt horizontal / 8 pt vertical padding, while `.code-snippet pre` requires unwrapped horizontal scrolling, 11 pt horizontal / 9 pt vertical padding and 11.5 pt code (`prototype.html:953–957`). Record these as V items for a Viva Markdown API change.
+
+P4 commit `aed985bfc`: step rows match the 24 pt minimum and 6 pt gap; file pills match their 22 pt height, 5 pt gap, padding, surface, border, radius, font and color. The command card uses the prototype elevated surface and border, with the redundant inner pad removed. Scene 19 assertions cover the file pill across all four looks.
+
+## P5 Prose and code
+
+| prototype selector | property | prototype value (probe file) | native value (dump file or file:line) | class |
+|---|---|---|---|---|
+| `.assistant-prose p` | font and line height | 13 px / 21.06 px; first paragraph x=22, y=202, w=377 (`01-sidebar-default-dark-stream.json`) | 13 pt / 21.06 pt, asserted at the same x/y (`agents_markdown.go`) | A |
+| `.assistant-prose .inline-code` | fill and decoration | surface fill, 11.7 px mono, 1 px vertical and 5 px horizontal padding, radius 4 (`prototype.html:942–946`) | surface fill; Viva uses fixed 1.5× glyph height and owns padding/radius (`agents_markdown.go`) | V |
+| `.code-snippet` | card position, fill and border | x=22, y=316.3, w=377, h=95.9 (`01-sidebar-default-dark-stream.json`) | position, width and theme fill/border asserted; fenced lines wrap to a shorter card in Viva (`components/markdown.go`) | V |
+
+P5 validation passed: all four-look parity scenes, Agent tests with and without visual tags, vet, gofmt and both i18n checks. Scene 18 still fits natively. Its list viewport is 686 pt tall and its content extent is 358.6 pt, so it has no native scrollbar gutter and remains 384 pt wide. The prototype content is 393.4 pt, still below that viewport. The 34.8 pt content-height difference comes from the prototype question interaction/card rows absent from the native question fixture, after the user prompt row. P9 owns those scene-specific streams.
+
+Side-by-side image: `runs/stream/sbs/01-prose-dark-zh-P5.png`, visually inspected.

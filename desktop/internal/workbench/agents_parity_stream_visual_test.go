@@ -23,6 +23,7 @@ func TestAgentStreamPrototypeParity(t *testing.T) {
 			conversation.list.ScrollTo(0, ui.ListStart)
 			dump := pp.capture("stream-01-sidebar-default", conversation, protoHostSidebar)
 			assertStreamWorkedAndThought(pp, dump)
+			assertStreamProseAndCode(pp, dump)
 			bubble := assertStreamUserTurn(pp, dump)
 			assertStreamUserFooter(pp, conversation, dump, protoHostSidebar, bubble)
 		})
@@ -36,6 +37,82 @@ func TestAgentStreamPrototypeParity(t *testing.T) {
 		bubble := assertStreamUserTab(pp, dump)
 		assertStreamUserFooter(pp, conversation, dump, protoHostTab, bubble)
 	})
+}
+
+func assertStreamProseAndCode(pp *protoParity, dump protoDump) {
+	t := pp.t
+	t.Helper()
+	// 01-sidebar-default-{dark,light}-stream.json: first .assistant-prose p is x=22, y=202, w=377, h=105.3.
+	line := streamTextPrefix(t, dump, "当前")
+	assertStreamNear(t, "assistant prose x", line.Rect.X, 22)
+	assertStreamNear(t, "assistant prose y", line.Rect.Y, 202)
+	var proseHit protoRect
+	for _, hit := range dump.Hits {
+		if hit.Role == "group" && strings.HasPrefix(hit.Label, "当前") {
+			proseHit = hit.Rect
+			break
+		}
+	}
+	if proseHit.Width == 0 {
+		t.Fatal("assistant prose group hit is missing")
+	}
+	assertStreamNear(t, "assistant prose width", proseHit.Width, 377)
+	assertStreamNear(t, "assistant prose font size", line.Size, 13)
+	assertStreamNear(t, "assistant prose line height", line.Rect.Height, 21.06)
+	wantText := "rgb(225, 227, 232)"
+	if pp.look.theme == "light" {
+		wantText = "rgb(24, 26, 31)"
+	}
+	if line.Weight != "400" || line.Color != wantText || line.Cut {
+		t.Errorf("assistant prose weight/color/cut = %s/%q/%v, want 400/%q/false", line.Weight, line.Color, line.Cut, wantText)
+	}
+	// 01-sidebar-default-{dark,light}-stream.json: first .assistant-prose .inline-code is x=51.7, y=203, radius=4, surface fill.
+	var inline protoBox
+	for _, box := range dump.Boxes {
+		if box.Rect.Y >= 202 && box.Rect.Y < 223 && box.Rect.X > 45 && box.Rect.X < 60 {
+			inline = box
+			break
+		}
+	}
+	if inline.Rect.Width == 0 {
+		t.Fatal("inline code decoration is missing")
+	}
+	assertStreamNear(t, "inline code x", inline.Rect.X, 51.7)
+	assertStreamNear(t, "inline code y", inline.Rect.Y, 203)
+	if inline.Radius != 4 {
+		t.Errorf("inline code radius = %g, want 4", inline.Radius)
+	}
+	// Viva determines inline-code padding, border and height in its Markdown layout (components/markdown.go:1928-1929, 2011).
+	wantSurface := "rgb(43, 46, 51)"
+	if pp.look.theme == "light" {
+		wantSurface = "rgb(241, 243, 246)"
+	}
+	if inline.Color != wantSurface {
+		t.Errorf("inline code fill = %s, want surface %s", inline.Color, wantSurface)
+	}
+	// 01-sidebar-default-{dark,light}-stream.json: first .code-snippet is x=22, y=316.3, w=377, radius=8, border/elevated fill.
+	wantCodeFill, wantCodeBorder := "rgb(37, 39, 44)", "rgb(57, 60, 68)"
+	if pp.look.theme == "light" {
+		wantCodeFill, wantCodeBorder = "rgb(248, 249, 251)", "rgb(223, 226, 232)"
+	}
+	var code, fill protoBox
+	for _, box := range dump.Boxes {
+		if math.Abs(float64(box.Rect.X-22)) <= 1 && math.Abs(float64(box.Rect.Y-316.3)) <= 1.5 && math.Abs(float64(box.Rect.Width-377)) <= 1 && box.Color == wantCodeBorder {
+			code = box
+		}
+		if math.Abs(float64(box.Rect.X-23)) <= 1 && math.Abs(float64(box.Rect.Y-317.3)) <= 1.5 && math.Abs(float64(box.Rect.Width-375)) <= 1 && box.Color == wantCodeFill {
+			fill = box
+		}
+	}
+	if code.Rect.Width == 0 || fill.Rect.Width == 0 {
+		t.Fatalf("fenced code card border/fill missing (want %s and %s); border=%+v fill=%+v", wantCodeBorder, wantCodeFill, code, fill)
+	}
+	assertStreamNear(t, "code card x", code.Rect.X, 22)
+	assertStreamNear(t, "code card y", code.Rect.Y, 316.3)
+	assertStreamNear(t, "code card width", code.Rect.Width, 377)
+	if code.Radius != 8 {
+		t.Errorf("code card radius = %g, want 8", code.Radius)
+	}
 }
 
 func assertStreamWorkedAndThought(pp *protoParity, dump protoDump) {

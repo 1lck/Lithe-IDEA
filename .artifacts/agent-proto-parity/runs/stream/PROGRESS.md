@@ -1,4 +1,4 @@
-# T2 stream phase 1 progress
+# T2 stream phase 2 progress
 
 - [x] S1 Prototype probe set complete for every owned scene and theme.
   2026-12-10T12:55+08:00 — Verified all 28 JSON names for 15 configurations under `runs/stream/probe/`. Clean branch `feat/agent-proto-stream`. These captures are complete and must be preserved.
@@ -6,10 +6,10 @@
   2026-12-10T13:36+08:00 — Added fixture data and visual subtests for scenes 01, 03, 18, 19, 21, 22, 25, 26, 30 at five widths, and 40 at two scroll positions. Paths `desktop/internal/workbench/agents_parity_stream_fixture_test.go` and `desktop/internal/workbench/agents_parity_stream_visual_test.go`.
 - [x] S3 Native captures run via SPEC §4.2 and saved under `runs/stream/native/`.
   2026-12-10T13:42+08:00 — Collected 52 pairs. The second 1180 attempt failed in all looks at 1104×886 versus 1178×886. See `runs/stream/native-1180.log`; preserve existing captures.
-- [ ] S4 Side-by-sides made via SPEC §4.3 under `runs/stream/sbs/`.
-- [ ] S5 `inventory-stream.md` written scene by scene.
-- [ ] S6 Both test files committed with the SPEC §9 message.
-- [ ] S7 Final report sent. Stop.
+- [x] S4 Side-by-sides made via SPEC §4.3 under `runs/stream/sbs/`.
+- [x] S5 `inventory-stream.md` written scene by scene.
+- [x] S6 Both test files committed with the SPEC §9 message.
+- [x] S7 Phase 1 complete.
 
 ## Notes
 
@@ -30,5 +30,6 @@
 - [ ] Probe correction: scenes 18 and 19 use the corrected sidebar probes. The prototype reserves a 7 px scrollbar gutter only in the overflowing scene 18.
 - [x] P2 User turn — 1259230ce, 17f60a7e7, 4ada53cd7
 - [x] P3 Assistant turn, worked row and thought — fbb6362c0
-- [ ] P4 Steps, file pills and command card — pending
+- [x] P4 Steps, file pills and command card — aed985bfc
+- [x] P5 Prose and code — pending
 - Re-check scene 18: native must overflow like the prototype and come out w=377. Check this after P5, and give the cause in report-stream.md if it still does not.
