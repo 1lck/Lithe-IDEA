@@ -585,7 +585,7 @@ func (a *App) agentRecordPanel(c ui.C, p *project, record *agentRecord) {
 		}
 		ui.Container(c.Part("frame")).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
 			tier := min(agentTierOf(c), agentTierComfortable)
-			ui.Row(c).Fill().Children(func() {
+			ui.Row(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
 				navigates := len(conversation.prompts) >= 2
 				if navigates && tier == agentTierCompact {
 					a.agentPromptNavigator(c.Part("navigator"), conversation, false)
@@ -595,8 +595,8 @@ func (a *App) agentRecordPanel(c ui.C, p *project, record *agentRecord) {
 					a.agentPromptNavigator(c.Part("navigator"), conversation, true)
 				}
 			})
+			a.agentRecordComposer(c, p, record)
 		})
-		a.agentRecordComposer(c, p, record)
 	})
 }
 
