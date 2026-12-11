@@ -110,7 +110,7 @@ type newProjectState struct {
 
 	catalogFx *keyedEffect[catalogResult, struct{}]
 	toolsFx   *keyedEffect[map[string]toolList, []string]
-	formFx    *keyedEffect[core.ProjectGeneratorForm, formRequest]
+	formFx    *keyedEffect[formResult, formRequest]
 	checkFx   *keyedEffect[precheck, checkRequest]
 	searchFx  *keyedEffect[[]int, searchRequest]
 	toolsFor  string
@@ -119,9 +119,17 @@ type newProjectState struct {
 }
 
 type formRequest struct {
-	manifest    []byte
-	generatorID string
-	input       core.ProjectGeneratorFormInput
+	generatorKey string
+	requestKey   string
+	manifest     []byte
+	generatorID  string
+	input        core.ProjectGeneratorFormInput
+}
+
+type formResult struct {
+	generatorKey string
+	requestKey   string
+	form         core.ProjectGeneratorForm
 }
 
 type checkRequest struct {
@@ -349,8 +357,9 @@ func (a *App) loadProjectTools(ctx context.Context, tools []string) (map[string]
 	return result, nil
 }
 
-func (a *App) evaluateProjectForm(ctx context.Context, request formRequest) (core.ProjectGeneratorForm, error) {
-	return a.kernel.ProjectGeneratorFormOf(ctx, request.manifest, request.generatorID, request.input)
+func (a *App) evaluateProjectForm(ctx context.Context, request formRequest) (formResult, error) {
+	form, err := a.kernel.ProjectGeneratorFormOf(ctx, request.manifest, request.generatorID, request.input)
+	return formResult{generatorKey: request.generatorKey, requestKey: request.requestKey, form: form}, err
 }
 
 // checkProjectLocation validates the name through Core and the destination on
