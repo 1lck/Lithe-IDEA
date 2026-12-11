@@ -591,6 +591,11 @@ func (a *App) loadGitOperation(p *project) {
 				h.conflicts = gitConflictDialog{}
 			}
 			h.operation, h.markerPaths = state, markers
+			// An operation finished outside Lithe takes the push that waited for it along: the
+			// user pushes again themselves. A continue of Lithe's own in flight decides instead.
+			if state.Kind == "" && !h.busy && p.waitingPushAt(root) != nil {
+				p.log.sync.pushUpdate.waiting = nil
+			}
 			// With nothing active in another repository, the window shows the project's own again.
 			if state.Kind == "" && h.operationRoot != "" {
 				h.operationRoot = ""
@@ -627,8 +632,16 @@ func (a *App) controlGitOperation(p *project, control string) {
 	h.busy = true
 	a.performed("git."+control, surfaceButton)
 	a.showGitConsole(root)
+	waiting := p.waitingPushAt(root)
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
 		err := kernel.GitOperationControl(ctx, root, control)
+		// A push waits for this operation: it goes out once the operation is over, so read
+		// whether continuing or skipping ended it or stopped at the next conflict.
+		finished := false
+		if err == nil && waiting != nil && control != core.GitOperationAbort {
+			state, stateErr := kernel.GitOperationState(ctx, root)
+			finished = stateErr == nil && state.Kind == ""
+		}
 		return func(a *App) {
 			p.gitHistory.busy = false
 			if err != nil {
@@ -636,6 +649,14 @@ func (a *App) controlGitOperation(p *project, control string) {
 				a.operationFailed("git_"+control, err)
 			} else {
 				a.notifySuccess(i18n.Shared(a.language(), "desktop.git.operationControlled"))
+			}
+			if waiting != nil && p.waitingPushAt(root) == waiting {
+				switch {
+				case err == nil && control == core.GitOperationAbort:
+					p.log.sync.pushUpdate.waiting = nil
+				case finished:
+					a.resumeWaitingPush(p, waiting)
+				}
 			}
 			a.afterHistoryWrite(p, root)
 		}

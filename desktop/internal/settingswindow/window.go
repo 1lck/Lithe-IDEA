@@ -866,6 +866,18 @@ func (w *window) setHideParentReferences(value bool, force bool) {
 	}
 }
 
+// setAutoUpdateRejectedPush stores a change of the rejected push switch and hands it to the
+// settings owner at once, like setHideGitGutter.
+func (w *window) setAutoUpdateRejectedPush(value bool) {
+	if w.sess.finished.Load() || w.sess.values.AutoUpdateRejectedPush == value {
+		return
+	}
+	w.sess.values.AutoUpdateRejectedPush = value
+	if w.ctrl.opts.SetAutoUpdateRejectedPush != nil {
+		w.ctrl.opts.SetAutoUpdateRejectedPush(value)
+	}
+}
+
 // setProcessTermination stores a change of the Process Termination page and hands it to the
 // settings owner at once.
 func (w *window) setProcessTermination(value ProcessTermination, force bool) {

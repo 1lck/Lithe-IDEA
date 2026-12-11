@@ -281,9 +281,9 @@ func (c *Client) GitDefaultPullStrategy(ctx context.Context, preflight GitPullPr
 		Strategy GitPullStrategy `json:"strategy"`
 	}
 	err := c.Execute(ctx, "git.updatePlan", struct {
-		Stage               string           `json:"stage"`
-		Preflight           GitPullPreflight `json:"preflight"`
-		FastForwardPossible bool             `json:"fastForwardPossible"`
-	}{"defaultStrategy", preflight, fastForwardPossible}, &out)
+		Stage               string        `json:"stage"`
+		Preflight           planPreflight `json:"preflight"`
+		FastForwardPossible bool          `json:"fastForwardPossible"`
+	}{"defaultStrategy", planPreflightOf(preflight), fastForwardPossible}, &out)
 	return out.Strategy, err
 }

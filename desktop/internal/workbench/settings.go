@@ -238,6 +238,9 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		SetHideParentReferences: func(value bool) {
 			a.post(func(a *App) { a.setHideParentReferences(value) })
 		},
+		SetAutoUpdateRejectedPush: func(value bool) {
+			a.post(func(a *App) { a.setAutoUpdateRejectedPush(value) })
+		},
 		SetGitLogLimits: func(single, merged int) {
 			a.post(func(a *App) { a.setGitLogLimits(single, merged) })
 		},
@@ -606,6 +609,7 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 			HideGitGutter: a.settings.HideGitGutter, InlineGitBlame: a.settings.InlineGitBlame,
 			HideChangeLists: a.settings.HideChangeLists, HideParentReferences: a.settings.HideParentReferences,
 			GitLogLimit: a.gitLogLimit(), GitLogMergedLimit: a.gitLogMergedLimit(),
+			AutoUpdateRejectedPush:   a.settings.AutoUpdateRejectedPush,
 			GitConsole:               a.settings.GitConsole,
 			GitExecutable:            a.settings.GitExecutable,
 			DisableSemanticHighlight: a.settings.DisableSemanticHighlight,

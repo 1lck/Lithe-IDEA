@@ -1,0 +1,219 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.pushUpdate.title",
+      "description": "Title of the dialog asking how to update a branch whose push was rejected",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.pushUpdate.prompt",
+      "description": "Rejected push dialog question; upstream is remote/branch, branch the local branch",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "branch": "string",
+        "upstream": "string"
+      }
+    },
+    {
+      "id": "desktop.pushUpdate.autoStash",
+      "description": "Rejected push dialog note that uncommitted changes are stashed around the update",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.pushUpdate.mergeOnly",
+      "description": "Rejected push dialog note that another repository records the local commits, so only merge is offered",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.pushUpdate.merge",
+      "description": "Rejected push dialog button that merges the remote commits and pushes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.pushUpdate.rebase",
+      "description": "Rejected push dialog button that rebases onto the remote commits and pushes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.pushUpdate.updating",
+      "description": "Status line while a rejected branch is updated and pushed again",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "branch": "string"
+      }
+    },
+    {
+      "id": "desktop.pushUpdate.pushed",
+      "description": "Notification after a rejected branch was updated and pushed",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "branch": "string"
+      }
+    },
+    {
+      "id": "desktop.pushUpdate.conflicts",
+      "description": "Notification when updating a rejected branch stopped on conflicts",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.pushUpdate.waiting",
+      "description": "Git operation banner line saying which remote branch is pushed after continuing",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "upstream": "string"
+      }
+    },
+    {
+      "id": "desktop.pushUpdate.continueAndPush",
+      "description": "Git operation banner button that continues the merge or rebase and then pushes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.pushUpdate.notCheckedOut",
+      "description": "Error when the rejected branch is not checked out and cannot be updated in place",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "branch": "string"
+      }
+    },
+    {
+      "id": "desktop.pushUpdate.action",
+      "description": "Push Commits row button that updates a rejected repository and pushes it again",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.pushRejected.behind",
+      "description": "Push failure reason: the remote branch has commits the local branch lacks",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.pushRejected.staleInfo",
+      "description": "Push failure reason: a leased force push found the remote branch moved",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.pushRejected.refusedBecause",
+      "description": "Push failure reason with the remote's own words, such as a hook message",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "detail": "string"
+      }
+    },
+    {
+      "id": "desktop.pushRejected.refused",
+      "description": "Push failure reason when the remote gave no words",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.autoUpdateRejectedPush",
+      "description": "Git settings switch that updates a rejected push without asking",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.autoUpdateRejectedPushHelp",
+      "description": "Help of the Git settings switch that updates a rejected push without asking",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitConflicts.markResolved",
+      "description": "Conflict dialog button that stages the selected file as resolved",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitConflicts.markResolvedHint",
+      "description": "Tooltip of the conflict dialog button that stages the selected file as resolved",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.pushUpdate.title": "Push Rejected",
+      "desktop.pushUpdate.prompt": "{upstream} has commits that {branch} does not have. Merge or rebase them into the local branch, then push again?",
+      "desktop.pushUpdate.autoStash": "The working tree has uncommitted changes. Git stashes them before the update and restores them after it.",
+      "desktop.pushUpdate.mergeOnly": "Another repository's commit records these local commits, so they can only be merged, not rebased.",
+      "desktop.pushUpdate.merge": "Merge and Push",
+      "desktop.pushUpdate.rebase": "Rebase and Push",
+      "desktop.pushUpdate.updating": "Updating and pushing {branch}…",
+      "desktop.pushUpdate.pushed": "Updated and pushed {branch}",
+      "desktop.pushUpdate.conflicts": "The update stopped on conflicts. Resolve them, then choose Continue and Push.",
+      "desktop.pushUpdate.waiting": "Continuing to the end pushes to {upstream}.",
+      "desktop.pushUpdate.continueAndPush": "Continue and Push",
+      "desktop.pushUpdate.notCheckedOut": "{branch} is not checked out, so it cannot be updated before pushing. Check it out and push again.",
+      "desktop.pushUpdate.action": "Update and Push",
+      "desktop.pushRejected.behind": "The remote branch has commits that the local branch does not have",
+      "desktop.pushRejected.staleInfo": "The remote branch changed after the push was reviewed",
+      "desktop.pushRejected.refusedBecause": "The remote refused the push: {detail}",
+      "desktop.pushRejected.refused": "The remote refused the push",
+      "desktop.git.settings.autoUpdateRejectedPush": "Update Automatically When a Push Is Rejected",
+      "desktop.git.settings.autoUpdateRejectedPushHelp": "When the remote branch has commits the local branch lacks, merge or rebase them the way Git is configured to (merge when it is not) and push again without asking. Uncommitted changes still ask first, and conflicts stop the update for you to resolve.",
+      "desktop.gitConflicts.markResolved": "Mark as Resolved",
+      "desktop.gitConflicts.markResolvedHint": "Stages the selected file to tell Git its conflict is resolved. Available once the file is saved without conflict markers."
+    },
+    "zh-CN": {
+      "desktop.pushUpdate.title": "推送被拒绝",
+      "desktop.pushUpdate.prompt": "{upstream} 包含本地分支“{branch}”没有的提交。要先将它们合并或变基到本地分支，再重新推送吗？",
+      "desktop.pushUpdate.autoStash": "工作区有未提交的修改：Git 会在更新前暂存它们，更新后自动恢复。",
+      "desktop.pushUpdate.mergeOnly": "另一个仓库的提交引用了这些本地提交，因此只能合并，不能变基。",
+      "desktop.pushUpdate.merge": "合并并推送",
+      "desktop.pushUpdate.rebase": "变基并推送",
+      "desktop.pushUpdate.updating": "正在更新并推送“{branch}”…",
+      "desktop.pushUpdate.pushed": "已更新并推送“{branch}”",
+      "desktop.pushUpdate.conflicts": "更新时遇到冲突。解决后选择“继续并推送”。",
+      "desktop.pushUpdate.waiting": "继续完成后将推送到 {upstream}。",
+      "desktop.pushUpdate.continueAndPush": "继续并推送",
+      "desktop.pushUpdate.notCheckedOut": "“{branch}”未检出，无法在推送前更新。请检出后再推送。",
+      "desktop.pushUpdate.action": "更新并推送",
+      "desktop.pushRejected.behind": "远程分支有本地分支没有的提交",
+      "desktop.pushRejected.staleInfo": "审阅推送后远程分支发生了变化",
+      "desktop.pushRejected.refusedBecause": "远程拒绝了推送：{detail}",
+      "desktop.pushRejected.refused": "远程拒绝了推送",
+      "desktop.git.settings.autoUpdateRejectedPush": "推送被拒时自动更新",
+      "desktop.git.settings.autoUpdateRejectedPushHelp": "远程分支有本地没有的提交时，按 Git 配置的方式合并或变基（未配置时合并），然后直接重新推送，不再询问。有未提交的修改时仍会先询问；遇到冲突会停下来等你解决。",
+      "desktop.gitConflicts.markResolved": "标记为已解决",
+      "desktop.gitConflicts.markResolvedHint": "暂存所选文件，告诉 Git 冲突已解决。文件保存且不含冲突标记后可用。"
+    }
+  }
+}

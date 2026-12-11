@@ -770,6 +770,7 @@ func (w *window) footer(c ui.C) {
 			w.setFonts(fontprefs.Default(), true)
 			w.setGitConsole(core.GitConsolePreferences{}, true)
 			w.setGitLogLimits(DefaultGitLogLimit, DefaultGitLogMergedLimit)
+			w.setAutoUpdateRejectedPush(false)
 		}
 		w.footerMessage(c.Part("message"), language, applying, count, targets)
 		if w.button(c.Part("cancel"), buttonPlain, settings.Cancel, applying) {

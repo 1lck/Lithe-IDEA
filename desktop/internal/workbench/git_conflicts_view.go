@@ -20,6 +20,8 @@ type gitConflictDialog struct {
 	lists     [2]ui.ListState
 	rowIDs    map[string]int
 	selection *gitConflictSelection
+	// resolving is set while the selected file is being staged as resolved.
+	resolving bool
 }
 
 // Each selection is a distinct request identity, so a late open cannot replace a
@@ -162,6 +164,10 @@ func (a *App) drawGitConflictDialog(c ui.C, p *project) {
 		}
 		if ui.Button(c, i18n.Shared(lang, "ui.save")).Disabled(d == nil || !d.dirty() || d.saving || d.view.IsComposing()).Clicked() {
 			c.After(func() { a.performed("git.conflict.save", surfaceButton); a.saveDocument(p, d.id) })
+		}
+		if ui.Button(c, i18n.Shared(lang, "desktop.gitConflicts.markResolved")).Disabled(!a.gitConflictResolvable(p, d)).
+			Tooltip(i18n.Shared(lang, "desktop.gitConflicts.markResolvedHint")).Clicked() {
+			c.After(func() { a.markGitConflictResolved(p) })
 		}
 	})
 	if closed || !r.open {
