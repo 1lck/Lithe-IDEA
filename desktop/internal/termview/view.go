@@ -176,6 +176,10 @@ type Config struct {
 	// OpenLink opens a link the user Command- (Control- off macOS) clicked. Nil leaves
 	// links inert.
 	OpenLink func(target string)
+	// Zoom steps the terminal's font size by delta points when the user holds the primary
+	// modifier and scrolls the wheel or trackpad (ported from motty c68a93b0). Nil leaves
+	// the wheel scrolling the terminal.
+	Zoom func(delta int)
 	// Open starts the program somewhere other than this machine, such as on the host of a
 	// remote workspace, in a grid of cols by rows cells. The view then gives it Args as they
 	// are, leaves Shell, Dir, Env and Unset to Open, and starts it plain, without the prompt
@@ -309,6 +313,10 @@ type View struct {
 
 	wheelY float32 // vertical wheel travel not yet worth a whole line
 	wheelX float32 // horizontal wheel travel not yet worth a whole cell
+	// zoomWheel is the precise (trackpad) primary+wheel travel of this view not yet worth
+	// one font-size point (ported from motty c68a93b0). Kept per view so half a step in
+	// one terminal does not complete in another.
+	zoomWheel float32
 
 	// The mouse report a program asked for: the encoding scratch, the button held and the
 	// last cell reported, so a motion inside one cell is not sent again.

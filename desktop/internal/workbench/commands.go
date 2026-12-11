@@ -9,6 +9,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/ui"
 )
@@ -253,6 +254,10 @@ func (a *App) commands() []command {
 	list = append(list, a.keymapCommands(p)...)
 
 	add("terminal.new", t.GroupTerminal, t.NewTerminal, "", true, func() { a.openToolTerminal("") })
+	terminalSize := a.terminalFontSize()
+	add("terminal.zoomIn", t.GroupTerminal, i18n.Shared(a.language(), "desktop.terminal.zoomIn"), "", terminalSize < fontprefs.MaxSize, func() { a.zoomTerminal(1, false) })
+	add("terminal.zoomOut", t.GroupTerminal, i18n.Shared(a.language(), "desktop.terminal.zoomOut"), "", terminalSize > fontprefs.MinSize, func() { a.zoomTerminal(-1, false) })
+	add("terminal.zoomReset", t.GroupTerminal, i18n.Shared(a.language(), "desktop.terminal.zoomReset"), "", terminalSize != fontprefs.DefaultSize, func() { a.zoomTerminal(0, true) })
 	return a.sessionCommands(sortCommands(list))
 }
 
