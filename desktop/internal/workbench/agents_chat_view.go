@@ -461,7 +461,7 @@ func (a *App) agentRowView(c ui.C, p *project, conversation *agentConversation, 
 		case agentRowThought:
 			a.agentThoughtRow(c, lang, conversation, entry)
 		case agentRowNotice:
-			a.agentNoticeRow(c, lang, entry)
+			a.agentNoticeRow(c, p, lang, conversation, entry)
 		case agentRowTool:
 			a.agentToolView(c, p, lang, conversation, entry)
 		}
@@ -622,18 +622,31 @@ func (a *App) agentThoughtRow(c ui.C, lang i18n.Language, conversation *agentCon
 }
 
 // agentNoticeRow declares a notice: the backend's text, or why a turn did not complete.
-func (a *App) agentNoticeRow(c ui.C, lang i18n.Language, entry agents.Entry) {
+func (a *App) agentNoticeRow(c ui.C, p *project, lang i18n.Language, conversation *agentConversation, entry agents.Entry) {
 	color := a.colors.Subtle
 	if entry.Level == "warning" || entry.Level == "error" {
 		color = a.colors.Warning
 	}
 	text := entry.Text
+	recovery, update := a.conversationCLIRecovery(p, conversation, entry)
+	if update {
+		text = i18n.SharedFormat(lang, "desktop.agents.cliRecovery.description", map[string]string{"version": recovery.Version, "model": recovery.Model})
+	}
 	if text == "" {
 		text = agentNoticeText(lang, entry.Code)
 	}
 	ui.Row(c).FillWidth().Gap(6).Items(ui.Start).Children(func() {
 		ui.Icon(c, icons.CircleAlert).Size(13, 13).Color(color).Shrink(0)
-		ui.Wrap(c, text).FontSize(a.theme.Metrics.FontSizeS).Color(color).Grow(1).Shrink(1)
+		if !update {
+			ui.Wrap(c, text).FontSize(a.theme.Metrics.FontSizeS).Color(color).Grow(1).Shrink(1)
+			return
+		}
+		ui.Column(c.Part("cli-recovery")).Items(ui.Start).Gap(5).Grow(1).Shrink(1).Children(func() {
+			ui.Wrap(c, text).FontSize(a.theme.Metrics.FontSizeS).Color(color).FillWidth()
+			if ui.Button(c.Part("update-cli"), i18n.SharedFormat(lang, "desktop.agents.cliRecovery.action", map[string]string{"agent": conversation.agent.DisplayName})).Outline().Small().Clicked() {
+				a.openCLIRecovery(recovery)
+			}
+		})
 	})
 }
 

@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.agents.cliRecovery.action",
+      "description": "Opens CLI update confirmation after the agent identifies a version incompatibility",
+      "platforms": ["desktop"],
+      "parameters": { "agent": "string" }
+    },
+    {
+      "id": "desktop.agents.cliRecovery.description",
+      "description": "Explains why an agent's installed CLI must be updated for its selected model",
+      "platforms": ["desktop"],
+      "parameters": { "version": "string", "model": "string" }
+    },
+    {
+      "id": "desktop.agents.cliRecovery.selectionChanged",
+      "description": "The CLI chosen for this diagnostic changed before the confirmed command started",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.cliRecovery.versionUnchanged",
+      "description": "The version of the executable selected for the project could not be verified after update",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.cliRecovery.modelCheckFailed",
+      "description": "The installed CLI was updated but the fresh model list could not be read",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.cliRecovery.checked",
+      "description": "Confirmation after the project CLI version and the new runtime's model list were checked",
+      "platforms": ["desktop"]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.agents.cliRecovery.action": "Update {agent} CLI",
+      "desktop.agents.cliRecovery.description": "CLI version {version} cannot use {model}.",
+      "desktop.agents.cliRecovery.selectionChanged": "This project's CLI selection changed. Reopen the conversation to check the current installation.",
+      "desktop.agents.cliRecovery.versionUnchanged": "Could not verify a new CLI version for this project. Check the selected CLI in AI Management.",
+      "desktop.agents.cliRecovery.modelCheckFailed": "The CLI was updated, but the model list could not be checked. Open a new conversation to check the available models.",
+      "desktop.agents.cliRecovery.checked": "Checked the new CLI version and model list. Reopen the conversation to use the new CLI."
+    },
+    "zh-CN": {
+      "desktop.agents.cliRecovery.action": "更新 {agent} CLI",
+      "desktop.agents.cliRecovery.description": "CLI {version} 无法使用 {model}。",
+      "desktop.agents.cliRecovery.selectionChanged": "当前项目选择的 CLI 已变更。重新打开对话可检查实际使用的版本。",
+      "desktop.agents.cliRecovery.versionUnchanged": "无法确认当前项目已使用新版 CLI。请在 AI 管理中检查所选 CLI。",
+      "desktop.agents.cliRecovery.modelCheckFailed": "CLI 已更新，模型列表检查失败。新建对话可重新检查可用模型。",
+      "desktop.agents.cliRecovery.checked": "已检查新版 CLI 和模型列表。重新打开对话即可使用新版。"
+    }
+  }
+}

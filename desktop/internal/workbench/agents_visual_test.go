@@ -107,6 +107,24 @@ func TestVisualAgents(t *testing.T) {
 			v.conversations = append(v.conversations, done)
 			h.app.selectConversation(done)
 			shot("chat-done")
+			failed := &agentConversation{
+				agent: v.catalog[0], cliPath: "/example/bin/sample-cli", cliUpdateNotice: 2,
+				transcript: agents.NewTranscript("cli-update-example", v.catalog[0].PluginID, v.catalog[0].AgentID),
+			}
+			failed.transcript.AgentVersion = "1.4.0"
+			failed.transcript.Model = "sample-model"
+			failed.transcript.Entries = []agents.Entry{
+				{Kind: agents.EntryUser, Serial: 1, Turn: 1, Text: "Summarize the project."},
+				{Kind: agents.EntryNotice, Serial: 2, Turn: 1, Level: "warning", Code: agents.CLIUpdateRequired},
+			}
+			h.app.aiWindow.ReportCLIRecovery(agents.CLIRecovery{
+				Agent: failed.agent.Key(), Workspace: root, Path: failed.cliPath, Version: "1.4.0", Model: "sample-model",
+			})
+			v.conversations = append(v.conversations, failed)
+			h.app.selectConversation(failed)
+			shot("cli-recovery")
+			v.conversations = v.conversations[:len(v.conversations)-1]
+			h.app.selectConversation(done)
 			done.settingsOpen = true
 			shot("chat-settings")
 			done.settingsPage = "approval"

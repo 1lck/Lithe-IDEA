@@ -143,7 +143,7 @@ func (a *App) continueConversation(p *project, conversation *agentConversation, 
 	}
 	a.background(p, agentStartTimeout, func(ctx context.Context) func(*App) {
 		previous := oldID
-		var session string
+		var session, path string
 		var probe uint64
 		var err error
 		if reader != nil {
@@ -152,7 +152,7 @@ func (a *App) continueConversation(p *project, conversation *agentConversation, 
 		var update agents.ProjectionBatch
 		var transfer func() bool
 		if err == nil {
-			session, probe, err = a.startAgentSession(ctx, kernel, service, agent, root, sessionID, previous, base)
+			session, probe, path, err = a.startAgentSession(ctx, kernel, service, agent, root, sessionID, previous, base)
 			if err == nil {
 				transfer = context.AfterFunc(p.ctx, func() { a.closeUnclaimedAgentSession(kernel, session) })
 				update, err = kernel.ReadProjection(ctx, session, 0)
@@ -194,6 +194,7 @@ func (a *App) continueConversation(p *project, conversation *agentConversation, 
 			a.releaseConversationView(conversation)
 			next := agents.NewTranscript(session, agent.PluginID, agent.AgentID)
 			next.Install(update)
+			conversation.cliPath, conversation.cliUpdateNotice = path, 0
 			conversation.installResumedTranscript(next)
 			conversation.recovered = 0
 			conversation.questionDrafts = nil

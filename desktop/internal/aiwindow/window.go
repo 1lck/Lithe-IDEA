@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appicon"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -59,7 +60,9 @@ type WindowOptions struct {
 	OpenTerminal func(agent string)
 	// CLIs finds the agents' CLIs, updates them and installs a missing one, for no project; nil
 	// leaves the CLI versions, the update buttons and the install area out.
-	CLIs CLIHost
+	CLIs             CLIHost
+	cliRecovery      func(string) (agents.CLIRecovery, bool)
+	clearCLIRecovery func(agents.CLIRecovery)
 	// CheckLatest says whether the Agents page asks for the newest CLI versions when it opens, which
 	// is the user's setting; nil asks. Called on the window thread.
 	CheckLatest func() bool
@@ -95,9 +98,10 @@ type Controller struct {
 
 	// mu guards current and models: Open runs on the window thread of the window that asks,
 	// and OnClosed on this window's.
-	mu      sync.Mutex
-	current *window
-	models  []*Model
+	mu         sync.Mutex
+	current    *window
+	models     []*Model
+	recoveries map[string]agents.CLIRecovery
 	// usage is what the Usage page read, which the next window opens with.
 	usage *usageCache
 }
@@ -124,6 +128,7 @@ func (c *Controller) Open(application *app.Application, page Page) error {
 
 	w := &window{ctrl: c}
 	opts := c.opts
+	opts.cliRecovery, opts.clearCLIRecovery = c.CLIRecovery, c.clearCLIRecovery
 	if opts.Clipboard == nil {
 		opts.Clipboard = app.SetClipboardText
 	}
@@ -718,14 +723,11 @@ func (w *window) overlays(c ui.C) {
 	case PageLibrary:
 		w.libraryOverlays(c)
 	case PageProviders, PageAgents:
-		// The Agents page restores an agent's configuration as the Providers page does, behind the
-		// same confirmation.
+		// Both pages can restore configuration and confirm a CLI update.
 		w.providersOverlays(c)
-		if w.model.page == PageAgents {
-			w.cliOverlays(c)
-			if w.model.plans.apply.open {
-				w.planApplyDialog(c.Part("planApply"))
-			}
+		w.cliOverlays(c)
+		if w.model.page == PageAgents && w.model.plans.apply.open {
+			w.planApplyDialog(c.Part("planApply"))
 		}
 	}
 }

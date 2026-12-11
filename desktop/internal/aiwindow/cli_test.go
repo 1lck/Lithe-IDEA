@@ -23,6 +23,47 @@ func cliTextWith(key string, params map[string]string) string {
 	return i18n.SharedFormat(i18n.English, "desktop.aiWindow.agents."+key, params)
 }
 
+func TestProviderCLIRecoveryUpdatesTheDiagnosedInstallation(t *testing.T) {
+	h := openCLIWindow(t, i18n.English, false, nil)
+	m := h.w.model
+	recovery := agents.CLIRecovery{
+		Agent: alphaKey, Workspace: "/example/project", Path: "/example/bin/alpha",
+		Version: "1.3.0", Model: "test-model-large",
+	}
+	active := true
+	m.opts.cliRecovery = func(key string) (agents.CLIRecovery, bool) {
+		return recovery, active && key == recovery.Agent
+	}
+	m.opts.clearCLIRecovery = func(updated agents.CLIRecovery) { active = updated != recovery }
+	m.show(PageProviders)
+	h.settled(t)
+	if _, ok := m.modelCLIRecovery(alphaKey, "another-model"); ok {
+		t.Fatal("the update was offered for a different model")
+	}
+	label := i18n.SharedFormat(i18n.English, "desktop.agents.cliRecovery.action", map[string]string{"agent": "Alpha Agent"})
+	clickNamed(t, h.driver, label)
+	h.settled(t)
+	dialog := m.cli.update
+	if dialog == nil || len(dialog.items) != 1 {
+		t.Fatal("the model row did not open the update confirmation")
+	}
+	if item := dialog.items[0]; item.from != recovery.Version || !strings.Contains(item.command, recovery.Path) {
+		t.Fatalf("wrong CLI in the confirmation: %+v", item)
+	}
+	reads := h.source.providerReads
+	clickNamed(t, h.driver, cliText("update.confirm"))
+	h.settled(t)
+	h.cli.mu.Lock()
+	runs := slices.Clone(h.cli.runs)
+	h.cli.mu.Unlock()
+	if len(runs) != 1 || runs[0].Recovery != recovery {
+		t.Fatalf("the update lost the failed installation: %+v", runs)
+	}
+	if active || h.source.providerReads <= reads {
+		t.Fatal("the confirmed update did not clear the diagnosis and refresh provider models")
+	}
+}
+
 // receive waits, within a bound, for the fake host to start an update, and says which agent.
 func receive(t *testing.T, started <-chan string) string {
 	t.Helper()

@@ -181,7 +181,10 @@ func TestBuiltinKeymapImportPageEffectFinishesAndPublishes(t *testing.T) {
 		t.Fatal("entering a scheme name did not enable the import button")
 	}
 	d.clickHit(apply)
-	d.until("shortcut scheme publication", func() bool { return len(*saved) == 1 })
+	d.until("shortcut scheme publication", func() bool { return len(*saved) == 1 || w.keyImport.failure != nil })
+	if w.keyImport.failure != nil {
+		t.Fatalf("scheme import failed: %v", w.keyImport.failure)
+	}
 	if w.keyImport.open {
 		t.Fatal("successful import did not close")
 	}
