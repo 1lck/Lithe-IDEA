@@ -226,10 +226,10 @@ func syntheticRunConfigShells(t *testing.T) []localshell.Choice {
 }
 
 // TestRunConfigFormDisabledInputsRejectEditsWhileSaving verifies that all text inputs in the
-// built-in/declared run configuration form (`runconfig_form_view.go:401,412,421,484,487` and
-// `runconfig_shell_view.go:148`) drop focus when becoming disabled, reject edits while
-// SaveRunConfiguration is in flight, and restore editability after both save failure and save success
-// (#1821 Item 1).
+// built-in runProviderShell configuration form (exercising shared fields in
+// `runconfig_form_view.go:401,412,421,484,487` and `runconfig_shell_view.go:148`) drop focus when
+// becoming disabled, reject edits while SaveRunConfiguration is in flight, and restore editability
+// after both save failure and save success (#1821 Item 1).
 func TestRunConfigFormDisabledInputsRejectEditsWhileSaving(t *testing.T) {
 	root := t.TempDir()
 	for _, dir := range []string{"sub", "sub2", "tools"} {
@@ -368,8 +368,8 @@ func TestRunConfigFormDisabledInputsRejectEditsWhileSaving(t *testing.T) {
 		{varNameLabel, func() string { return f.environment[0].name }, "MODE"},
 		{varValueLabel, func() string { return f.environment[0].value }, "dev"},
 	} {
-		scrollRunConfigPaneToTextField(t, h, sibling.label, -1, true)
-		assertClickedDisabledInputRejectsEdits(t, h, sibling.label, sibling.read, sibling.want)
+		hit := scrollRunConfigPaneToTextField(t, h, sibling.label, -1, true)
+		assertDisabledHitRejectsEdits(t, h, sibling.label, hit, gfx.ID{}, sibling.read, sibling.want)
 	}
 
 	for _, btnLabel := range []string{applyLabel, okLabel} {
@@ -470,7 +470,7 @@ func openRunConfigEditorTestHarness(t *testing.T, kernel *blockingRunConfigFormA
 	if err := prefs.Save(settingsFile, settings{Theme: themeChoice(theme), Language: lang, DisableAutoSave: true}); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(root, "app"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "app", "sub"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	var h *harness
@@ -701,7 +701,7 @@ func TestRunConfigEditorDisabledInputsRejectEditsWhileLoadingAndSaving(t *testin
 	}
 
 	typeEditorField(argsLabel, " --v")
-	typeEditorField(dirLabel, "")
+	typeEditorField(dirLabel, "/sub")
 	typeEditorField(envLabel, "\nLOG=1")
 	typeEditorField(runtimeArgsLabel, "\n-Xmx1g")
 	typeEditorField(entrypointLabel, "2")
@@ -709,7 +709,7 @@ func TestRunConfigEditorDisabledInputsRejectEditsWhileLoadingAndSaving(t *testin
 	typeEditorField(settingsFileLabel, ".bak")
 
 	if e.arguments != "--port 8080 --v" ||
-		e.directory != "app" ||
+		e.directory != "app/sub" ||
 		e.environment != "MODE=dev\nLOG=1" ||
 		e.runtimeArguments != "-Dmode=test\n-Xmx1g" ||
 		e.entrypoint != "com.example.Main2" ||
