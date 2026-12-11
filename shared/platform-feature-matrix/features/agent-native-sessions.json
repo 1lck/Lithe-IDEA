@@ -4,7 +4,7 @@
   "group": "Agent",
   "capability": "与插件声明的代理对话，查看流式回复和历史，发送附件、排队补充并停止或恢复会话。",
   "owner": "AI / 插件平台",
-  "verification": "用合成代理后端新建会话，发送文字、文件和图片，核对流式回复、权限问答、模型选择、排队与停止；搜索历史并恢复会话，关闭项目确认会话资源释放。2026-12-11 修复历史会话回复栏容器作用域与弹窗宽度测量回归（#2922）：将 agentRecordComposer 移入 ui.Container(c.Part(\"frame\")) 内并在 agentComposerPopover 通过 shell.Draw 采集布局后宽度，补齐 TestAgentRecordComposerPopoverCapsWidthWhenWide 与 TestVisualAgentRecordComposerPopover 无头回归及截图验证。模拟 CLI 版本不兼容通知，核对失败消息显示与当前模型对应的更新入口。",
+  "verification": "用合成代理后端新建会话，发送文字、文件和图片，核对流式回复、权限问答、模型选择、排队与停止；搜索历史并恢复会话，关闭项目确认会话资源释放。2026-12-11 修复历史会话回复栏容器作用域与弹窗宽度测量回归（#2922）：将 agentRecordComposer 移入 ui.Container(c.Part(\"frame\")) 内并在 agentComposerPopover 通过 shell.Draw 采集布局后宽度，补齐 TestAgentRecordComposerPopoverCapsWidthWhenWide 与 TestVisualAgentRecordComposerPopover 无头回归及截图验证。模拟 CLI 版本不兼容通知，核对失败消息显示与当前模型对应的更新入口。2026-12-11 为 #1821 第 1 项补齐历史会话查看器与休眠会话继续输入框恢复态的只读与焦点保持无头回归（TestAgentRecordComposerReadOnlyRejectsInputWhileContinuing、TestAgentDormantConversationReadOnlyRejectsInputWhileContinuing、TestVisualAgentResumeReadOnlyComposers）。",
   "notes": "原生会话仅在受信任的本地工作区启动；尚未接入代理客户端协议模式。历史检索与恢复已接入，未提供历史置顶和归档操作；代理能力与模型选项由插件声明。",
   "macos": {
     "implementationStatus": "partial",
