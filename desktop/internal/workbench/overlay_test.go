@@ -9,19 +9,39 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
+type pluginPromptAnswer struct {
+	choice *int
+	err    error
+}
+
 // askInBackground asks a plugin prompt from another goroutine, as a plugin host
 // call does, and waits until the window has queued it and painted its dialog.
-func askInBackground(t *testing.T, h *harness, request pluginservice.PromptRequest) <-chan *int {
+func askInBackground(t *testing.T, h *harness, request pluginservice.PromptRequest) <-chan pluginPromptAnswer {
 	t.Helper()
-	answers := make(chan *int, 1)
+	answers := make(chan pluginPromptAnswer, 1)
 	w := pluginWorkbench{app: h.app}
+	ctx := t.Context()
 	go func() {
-		choice, _ := w.Prompt(t.Context(), request)
-		answers <- choice
+		defer close(answers)
+		choice, err := w.Prompt(ctx, request)
+		answers <- pluginPromptAnswer{choice: choice, err: err}
 	}()
+	t.Cleanup(func() {
+		waitFor(t, answers, "the prompt caller to stop")
+	})
 	h.await("the prompt queued", func() bool { return len(h.app.prompts.queue) > 0 })
 	h.settle()
 	return answers
+}
+
+// awaitPromptChoice handles window wakes and the reply from the plugin caller.
+func awaitPromptChoice(t *testing.T, h *harness, answers <-chan pluginPromptAnswer) *int {
+	t.Helper()
+	answer := awaitValueWithin(t, h, 8*time.Second, answers, "the prompt answer")
+	if answer.err != nil {
+		t.Fatalf("prompt failed: %v", answer.err)
+	}
+	return answer.choice
 }
 
 func TestPluginPromptButtonsAnswerWithTheirIndex(t *testing.T) {
@@ -31,7 +51,7 @@ func TestPluginPromptButtonsAnswerWithTheirIndex(t *testing.T) {
 		t.Fatalf("the prompt focused %q, want its last action", got)
 	}
 	h.clickNamed("Yes")
-	if choice := awaitValueWithin(t, h, 8*time.Second, answers, "the prompt answer"); choice == nil || *choice != 1 {
+	if choice := awaitPromptChoice(t, h, answers); choice == nil || *choice != 1 {
 		t.Fatalf("answer = %v, want the second action", choice)
 	}
 	h.settle()
@@ -46,7 +66,7 @@ func TestPluginPromptEscapeDismissesIt(t *testing.T) {
 	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
-	if choice := awaitValueWithin(t, h, 8*time.Second, answers, "the prompt answer"); choice != nil {
+	if choice := awaitPromptChoice(t, h, answers); choice != nil {
 		t.Fatalf("a dismissed prompt answered %d", *choice)
 	}
 }

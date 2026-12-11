@@ -178,7 +178,7 @@ func TestBuiltinKeymapImportPageEffectFinishesAndPublishes(t *testing.T) {
 	d.typeText("Native effect scheme")
 	apply := d.hit(i18n.Shared(i18n.English, "desktop.keymapImport.apply"))
 	if apply.Disabled {
-		t.Fatal("Apply is disabled after entering a scheme name")
+		t.Fatal("entering a scheme name did not enable the import button")
 	}
 	d.clickHit(apply)
 	d.until("shortcut scheme publication", func() bool { return len(*saved) == 1 || w.keyImport.failure != nil })
