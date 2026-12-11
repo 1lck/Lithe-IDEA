@@ -2445,6 +2445,7 @@ func (a *App) endBuildSession(op *buildOperation, state, status string) {
 	if session == nil || !session.running {
 		return
 	}
+	stopRunSampling(session)
 	stopRunPortSampling(session)
 	session.output.seal()
 	session.running, session.operation, session.ended, session.summary = false, nil, a.now(), status

@@ -85,7 +85,7 @@ type runEntry struct {
 	// snapshots counts the output snapshots taken of this run, so each tab has its own URI.
 	snapshots int
 	// samples are the process tree's CPU and memory, oldest first, bounded; stopSampling ends the sampler.
-	samples      []pluginservice.ProcessSample
+	samples      []runSample
 	stopSampling context.CancelFunc
 	// ports holds deduplicated live TCP listeners owned by this run's process tree.
 	ports          []core.ListeningPort
@@ -258,10 +258,7 @@ func (a *App) applyRunEvent(event pluginservice.RunEvent) {
 		}
 		entry.output.seal()
 		entry.running, entry.ended = false, a.now()
-		if entry.stopSampling != nil {
-			entry.stopSampling()
-			entry.stopSampling = nil
-		}
+		stopRunSampling(entry)
 		stopRunPortSampling(entry)
 		messages := a.text.Run
 		switch {
@@ -797,10 +794,7 @@ func (a *App) stopRunsForProject(p *project) {
 	}
 	for _, entry := range p.build.runs {
 		entry.find.dispose()
-		if entry.stopSampling != nil {
-			entry.stopSampling()
-			entry.stopSampling = nil
-		}
+		stopRunSampling(entry)
 		stopRunPortSampling(entry)
 	}
 	if a.plugins == nil {
