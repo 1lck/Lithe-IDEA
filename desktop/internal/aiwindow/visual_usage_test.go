@@ -31,7 +31,7 @@ func openUsageSession(t *testing.T, language i18n.Language, dark bool) (*window,
 // than a screen so the page does not scroll and nothing of it is cut off. The Requests tab's table is
 // the longer page.
 const (
-	tallWindow         = 1000
+	tallWindow         = 1160
 	tallRequestsWindow = 1250
 	// The Overview with the calendar, the rankings and the figures per session under its chart is the
 	// longest page.
@@ -291,7 +291,13 @@ func TestVisualUsage(t *testing.T) {
 				w, session, _ := openUsageSession(t, language, theme == "dark")
 				richUsage(w.model)
 				settle(t, w.model)
+				if err := session.Resize(windowWidth, tallWindow); err != nil {
+					t.Fatal(err)
+				}
 				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+				if err := session.Rest(); err != nil {
 					t.Fatal(err)
 				}
 				if err := session.ClickLabel("button:test-model-small"); err != nil {

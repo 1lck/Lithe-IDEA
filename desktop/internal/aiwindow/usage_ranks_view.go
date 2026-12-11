@@ -24,28 +24,30 @@ func (w *window) rankCards(c ui.C, o *overviewModel) {
 	if !projects && !sessions {
 		return
 	}
-	if c.AtLeast(ui.Width(breakdownWideWidth)) {
-		ui.Row(c).FillWidth().Gap(10).Items(ui.Start).Children(func() {
+	ui.Container(c).FillWidth().Children(func() {
+		if c.AtLeast(ui.Width(breakdownWideWidth)) {
+			ui.Row(c).FillWidth().Gap(10).Items(ui.Start).Children(func() {
+				if projects {
+					w.projectsCard(c.Part("projects"), o, true)
+				} else {
+					ui.Row(c.Part("noProjects")).Grow(1).Basis(0).MinWidth(0)
+				}
+				if sessions {
+					w.sessionsRankCard(c.Part("sessions"), o, true)
+				} else {
+					ui.Row(c.Part("noSessions")).Grow(1).Basis(0).MinWidth(0)
+				}
+			})
+			return
+		}
+		ui.Column(c).FillWidth().Gap(10).Children(func() {
 			if projects {
-				w.projectsCard(c.Part("projects"), o, true)
-			} else {
-				ui.Row(c.Part("noProjects")).Grow(1).Basis(0).MinWidth(0)
+				w.projectsCard(c.Part("projects"), o, false)
 			}
 			if sessions {
-				w.sessionsRankCard(c.Part("sessions"), o, true)
-			} else {
-				ui.Row(c.Part("noSessions")).Grow(1).Basis(0).MinWidth(0)
+				w.sessionsRankCard(c.Part("sessions"), o, false)
 			}
 		})
-		return
-	}
-	ui.Column(c).FillWidth().Gap(10).Children(func() {
-		if projects {
-			w.projectsCard(c.Part("projects"), o, false)
-		}
-		if sessions {
-			w.sessionsRankCard(c.Part("sessions"), o, false)
-		}
 	})
 }
 
