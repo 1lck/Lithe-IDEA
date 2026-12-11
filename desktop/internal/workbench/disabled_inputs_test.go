@@ -1122,6 +1122,7 @@ func TestGitHubMarkdownDraftDisabledInputsRejectEditsWhileBusy(t *testing.T) {
 type createPRDisabledHarness struct {
 	h                 *harness
 	aiKernel          *blockingAIKernel
+	client            *pullRequestClientStub
 	submitGate        atomic.Pointer[blockingGate]
 	submittedTitleMu  sync.Mutex
 	submittedTitle    string
@@ -1175,6 +1176,7 @@ func newCreatePRDisabledHarnessWithDriver(t *testing.T, prefs *store.Store, lang
 			return pullRequestFixtureResponse(request)
 		},
 	}
+	state.client = client
 	h.app.github.mu.Lock()
 	h.app.github.client, h.app.github.token = client, "fixture-token"
 	h.app.github.mu.Unlock()
@@ -1333,6 +1335,182 @@ func TestGitHubCreatePullRequestTitleDisabledRejectsEditsWhileBusyAndGenerating(
 	h.settle()
 	if got := cr.title.Text(); got != "Generated title (final)" {
 		t.Fatalf("create PR title after draft completion = %q, want %q", got, "Generated title (final)")
+	}
+}
+
+func TestGitHubCreatePullRequestGeneratingGuardsAndDisabledControls(t *testing.T) {
+	state := newCreatePRDisabledHarness(t)
+	h := state.h
+	p := h.app.project
+	cr := &h.app.prCreate
+	cr.branches = []string{"main", "release"}
+	cr.base = "main"
+	cr.title.SetText("Initial title")
+	cr.body.SetText("Initial body")
+	cr.bodyMarkdown.editing = true
+	h.app.invalidator.Invalidate()
+	h.settle()
+
+	lang := h.app.language()
+	baseLabel := i18n.Shared(lang, "desktop.github.create.base")
+	createLabel := i18n.Shared(lang, "desktop.github.createPullRequest")
+	generateLabel := i18n.Shared(lang, "desktop.github.generateDescription")
+
+	for _, label := range []string{baseLabel, createLabel, generateLabel} {
+		if hit := h.pageHit(label); hit.Disabled {
+			t.Fatalf("%q disabled while idle, want enabled", label)
+		}
+	}
+
+	// Phase 1: cr.generating == true disables base branch selection and Create PR button,
+	// and blocks direct submitCreatePullRequest / re-entrant generatePullRequestDescription calls.
+	genGate := newBlockingGate(t)
+	state.aiKernel.gate.Store(genGate)
+	h.app.generatePullRequestDescription(p)
+	genGate.AwaitStarted(t, "AI ConfigurationSources for PR description")
+	pumpBusyFrame(t, h)
+	if !cr.generating {
+		t.Fatal("create PR form did not enter generating state")
+	}
+
+	if hit := h.pageHit(createLabel); !hit.Disabled {
+		t.Fatalf("%q hit disabled = false while generating, want true", createLabel)
+	}
+	h.sendClick(center(h.pageHit(createLabel).Bounds))
+	if cr.busy || len(state.client.requests("createPullRequest")) != 0 {
+		t.Fatalf("clicking Create PR while generating triggered submit: busy=%v requests=%d", cr.busy, len(state.client.requests("createPullRequest")))
+	}
+
+	if hit := h.pageHit(baseLabel); !hit.Disabled {
+		t.Fatalf("%q hit disabled = false while generating, want true", baseLabel)
+	}
+	h.sendClick(center(h.pageHit(baseLabel).Bounds))
+	pumpBusyFrame(t, h)
+	if _, ok := h.findPageHit("release"); ok {
+		t.Fatal("clicking disabled base select opened branch popup while generating")
+	}
+	if cr.base != "main" {
+		t.Fatalf("base changed while generating: got %q, want %q", cr.base, "main")
+	}
+
+	h.app.submitCreatePullRequest(p)
+	if cr.busy || len(state.client.requests("createPullRequest")) != 0 {
+		t.Fatalf("direct submitCreatePullRequest while generating was not rejected: busy=%v requests=%d", cr.busy, len(state.client.requests("createPullRequest")))
+	}
+	h.app.setCreatePullRequestBase("release")
+	if cr.base != "main" {
+		t.Fatalf("direct setCreatePullRequestBase while generating changed base to %q", cr.base)
+	}
+	h.app.generatePullRequestDescription(p)
+	if got := genGate.calls.Load(); got != 1 {
+		t.Fatalf("AI ConfigurationSources calls while generating = %d, want 1", got)
+	}
+	// publishCreateBranch must also be disabled and guarded if cr.generating is active.
+	cr.blocked = "Branch is not published"
+	cr.publishable = true
+	pumpBusyFrame(t, h)
+	publishLabel := i18n.Shared(lang, "desktop.github.publishBranch")
+	if hit := h.pageHit(publishLabel); !hit.Disabled {
+		t.Fatalf("%q hit disabled = false while generating, want true", publishLabel)
+	}
+	h.app.publishCreateBranch(p)
+	if cr.busy {
+		t.Fatal("publishCreateBranch entered busy while generating")
+	}
+	cr.blocked = ""
+	cr.publishable = false
+
+	state.aiKernel.gate.Store(nil)
+	genGate.Release()
+	h.settle()
+	if cr.generating {
+		t.Fatal("create PR form remained generating after generation finished")
+	}
+	for _, label := range []string{baseLabel, createLabel} {
+		if hit := h.pageHit(label); hit.Disabled {
+			t.Fatalf("%q remained disabled after generation finished", label)
+		}
+	}
+
+	// Phase 2: generatePullRequestDescription rejects cr.busy and cr.blocked != "",
+	// submitCreatePullRequest advances cr.gen, and finishPullRequestDraft rejects cr.busy.
+	genBeforeSubmit := cr.gen
+	busyGate := newBlockingGate(t)
+	state.submitGate.Store(busyGate)
+	h.app.submitCreatePullRequest(p)
+	busyGate.AwaitStarted(t, "createPullRequest")
+	pumpBusyFrame(t, h)
+	if !cr.busy || cr.gen <= genBeforeSubmit {
+		t.Fatalf("submitCreatePullRequest state = busy:%v gen:%d (before %d), want busy=true and gen incremented", cr.busy, cr.gen, genBeforeSubmit)
+	}
+
+	h.app.setCreatePullRequestBase("release")
+	if cr.base != "main" {
+		t.Fatalf("direct setCreatePullRequestBase while busy changed base to %q", cr.base)
+	}
+	unexpectedAIGate := newBlockingGate(t)
+	state.aiKernel.gate.Store(unexpectedAIGate)
+	h.app.generatePullRequestDescription(p)
+	if cr.generating || unexpectedAIGate.calls.Load() != 0 {
+		t.Fatalf("generatePullRequestDescription ran while cr.busy: generating=%v calls=%d", cr.generating, unexpectedAIGate.calls.Load())
+	}
+	h.app.finishPullRequestDraft(cr.gen, "Stale busy title", "Stale busy body", nil)(h.app)
+	if cr.title.Text() != "Initial title" || cr.body.Text() != "Initial body" || !cr.bodyMarkdown.editing {
+		t.Fatalf("finishPullRequestDraft mutated form while cr.busy: title=%q body=%q editing=%v", cr.title.Text(), cr.body.Text(), cr.bodyMarkdown.editing)
+	}
+
+	state.submitGate.Store(nil)
+	state.aiKernel.gate.Store(nil)
+	busyGate.Release()
+	h.settle()
+	if cr.busy {
+		t.Fatal("create PR form remained busy after submit error")
+	}
+
+	cr.blocked = "Branch is not published"
+	blockedAIGate := newBlockingGate(t)
+	state.aiKernel.gate.Store(blockedAIGate)
+	h.app.generatePullRequestDescription(p)
+	if cr.generating || blockedAIGate.calls.Load() != 0 {
+		t.Fatalf("generatePullRequestDescription ran while cr.blocked != \"\": generating=%v calls=%d", cr.generating, blockedAIGate.calls.Load())
+	}
+	cr.blocked = ""
+	state.aiKernel.gate.Store(nil)
+	h.app.invalidator.Invalidate()
+	h.settle()
+
+	// Phase 3: Switching base via UI advances cr.gen so stale drafts for the previous base are discarded.
+	genBeforeSwitch := cr.gen
+	staleFinish := h.app.finishPullRequestDraft(genBeforeSwitch, "Old main title", "Old main body", nil)
+	h.sendClick(center(h.pageHit(baseLabel).Bounds))
+	h.settle()
+	h.sendClick(center(h.pageHit("release").Bounds))
+	h.settle()
+	if cr.base != "release" || cr.gen <= genBeforeSwitch {
+		t.Fatalf("switching base branch = base:%q gen:%d (before %d), want base=release and gen incremented", cr.base, cr.gen, genBeforeSwitch)
+	}
+	cr.generating = true
+	staleFinish(h.app)
+	if cr.title.Text() != "Initial title" || cr.body.Text() != "Initial body" || !cr.bodyMarkdown.editing || !cr.generating {
+		t.Fatalf("stale finishPullRequestDraft for previous base mutated form: title=%q body=%q editing=%v generating=%v", cr.title.Text(), cr.body.Text(), cr.bodyMarkdown.editing, cr.generating)
+	}
+	cr.generating = false
+
+	// Phase 4: finishPullRequestDraft requires cr.generating && !cr.busy and applies valid drafts cleanly.
+	h.app.finishPullRequestDraft(cr.gen, "Unexpected title", "Unexpected body", nil)(h.app)
+	if cr.title.Text() != "Initial title" || cr.body.Text() != "Initial body" || !cr.bodyMarkdown.editing {
+		t.Fatalf("finishPullRequestDraft mutated form when cr.generating=false: title=%q body=%q editing=%v", cr.title.Text(), cr.body.Text(), cr.bodyMarkdown.editing)
+	}
+	cr.generating = true
+	cr.busy = true
+	h.app.finishPullRequestDraft(cr.gen, "Race title", "Race body", nil)(h.app)
+	if cr.title.Text() != "Initial title" || cr.body.Text() != "Initial body" || !cr.bodyMarkdown.editing || !cr.generating {
+		t.Fatalf("finishPullRequestDraft mutated form when cr.busy=true: title=%q body=%q editing=%v generating=%v", cr.title.Text(), cr.body.Text(), cr.bodyMarkdown.editing, cr.generating)
+	}
+	cr.busy = false
+	h.app.finishPullRequestDraft(cr.gen, "  Generated for release  ", "## Release summary", nil)(h.app)
+	if cr.generating || cr.title.Text() != "Generated for release" || cr.body.Text() != "## Release summary" || cr.bodyMarkdown.editing {
+		t.Fatalf("finishPullRequestDraft did not apply valid draft: generating=%v title=%q body=%q editing=%v", cr.generating, cr.title.Text(), cr.body.Text(), cr.bodyMarkdown.editing)
 	}
 }
 
