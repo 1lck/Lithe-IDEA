@@ -431,7 +431,9 @@ func (a *App) agentDiffLine(c ui.C, line core.GitDiffLine) {
 func (a *App) agentDiffUnifiedLine(c ui.C, line core.GitDiffLine, numberWidth, signWidth float32) {
 	t := a.agentTokens()
 	if line.LineType == agentDiffGap {
-		ui.Text(c, "⋯").FontSize(agentDiffLineSize).Mono().Color(t.textMuted).PadX(8).Height(agentDiffLineHeight)
+		ui.Row(c).Height(agentDiffLineHeight).PadX(8).Items(ui.Center).Children(func() {
+			ui.Text(c, "⋯").FontSize(agentDiffLineSize).LineHeight(agentDiffLineHeight).Mono().Color(t.textMuted)
+		})
 		return
 	}
 	mark, fill, numFill, ink := " ", gfx.Color{}, gfx.Color{}, t.editorGutterText

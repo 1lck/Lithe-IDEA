@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
 )
@@ -938,12 +939,23 @@ func TestAgentViewsKeepLeafElementsUnnamed(t *testing.T) {
 		if !h.shows("⋯") {
 			t.Fatal("unified diff preview did not show gap marker")
 		}
-		h.app.openAgentTab(h.app.project, conversation)
+		h.app.post(func(*App) { h.app.openAgentTab(h.app.project, conversation) })
 		h.redraw()
 		h.settle()
 		if !h.shows("⋯") {
 			t.Fatal("split diff preview did not show gap marker")
 		}
+		// Ensure a trailing gap mark followed directly by the truncation divider also keeps its
+		// KeyInt on a container instead of leaking onto ui.Text("⋯").
+		h.app.post(func(*App) {
+			d.preview = append(d.preview, core.GitDiffLine{LineType: agentDiffGap})
+			d.previewTruncated = true
+		})
+		h.redraw()
+		h.settle()
+		h.app.post(func(*App) { h.app.dockAgentTab(h.app.project, conversation) })
+		h.redraw()
+		h.settle()
 	})
 
 	t.Run("ended_prompt_card", func(t *testing.T) {
