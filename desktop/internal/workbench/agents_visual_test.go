@@ -156,12 +156,6 @@ func TestVisualAgents(t *testing.T) {
 			shot("chat-steps")
 			h.app.openAgentTab(h.app.project, done)
 			shot("chat-tab")
-			// Beside the tool window the tab is comfortable: its rails open as drawers.
-			done.drawer = agentDrawerRail
-			shot("chat-tab-drawer")
-			done.drawer = agentDrawerInspector
-			shot("chat-tab-drawer-inspector")
-			done.drawer = agentDrawerNone
 			// With the tool window closed the tab is wide: the rail of conversations, the
 			// overview card, then the plan and changes docked on the right.
 			agentsWindow := func(open bool) {
@@ -174,10 +168,8 @@ func TestVisualAgents(t *testing.T) {
 			v.inspectorOpen = true
 			shot("chat-tab-inspector")
 			v.inspectorOpen = false
-			v.railTab = agentRailHistory
 			v.history = sampleAgentHistory(root, time.Now())
 			shot("chat-tab-history")
-			v.railTab = agentRailSessions
 			agentsWindow(true)
 			// The next prompt with a pasted picture and a project file attached.
 			done.prompt = "Round the invoice the same way"

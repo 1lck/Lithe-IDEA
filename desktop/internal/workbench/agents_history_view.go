@@ -88,9 +88,8 @@ func (a *App) agentsHistoryPanel(c ui.C, p *project, inRail bool) {
 // the title's tooltip names the agents read.
 func (a *App) agentHistoryHeading(c ui.C, p *project, lang i18n.Language) {
 	h := &a.agentsView.history
-	metrics := a.theme.Metrics
-	ui.Row(c).FillWidth().Shrink(0).PadSides(8, 8, 6, agentHistoryPadX).Gap(4).Items(ui.Center).Children(func() {
-		title := ui.Text(c, agentScopeTitle(lang, h.scope)).FontSize(metrics.FontSizeM + 1).Weight(gfx.WeightSemibold).
+	ui.Row(c).FillWidth().Shrink(0).Height(42).PadSides(10, 12, 6, 12).Gap(8).Items(ui.Center).Children(func() {
+		title := ui.Text(c, agentScopeTitle(lang, h.scope)).FontSize(12.5).Weight(gfx.WeightSemibold).
 			Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
 		if names := a.agentHistoryAgentNames(lang); names != "" {
 			title.Hit(ui.ID(c.Part("title")), names).Tooltip(names)
@@ -154,60 +153,103 @@ func (a *App) agentHistoryFilter(c ui.C, p *project, anchor ui.Box, lang i18n.La
 	if h.popup != agentPopupFilter {
 		return
 	}
-	small := a.theme.Metrics.FontSizeS
+	small := float32(11)
 	open := true
 	spec := ui.PopoverSpec{
-		Align: ui.End, Offset: chromeMenuOffset, Width: 248, ConsumeOutsidePress: true,
-		Title: i18n.Shared(lang, "desktop.agents.history.filterTitle"),
+		Align: ui.End, AlignOffset: 26, Offset: 1, Width: 256, Padding: 10, ConsumeOutsidePress: true,
 	}
-	ui.Popover(c, anchor, &open, spec, func() {
-		ui.Column(c).FillWidth().Gap(6).Children(func() {
-			a.agentHistoryScopeChoices(c.Part("scope"), p, lang)
-			ui.Divider(c)
-			ui.Text(c, i18n.Shared(lang, "desktop.agents.history.filterAgents")).FontSize(small).Color(a.colors.Subtle)
-			for i, key := range v.readableAgents() {
-				shown := !h.hidden[key]
-				if ui.Checkbox(c.KeyInt(i), &shown, a.agentDisplayName(key)).Changed() {
+	closed := a.agentPopover(c, anchor, &open, spec, func() {
+		t := a.agentTokens()
+		ui.Column(c).FillWidth().Gap(10).Hit(ui.ID(c.Part("filter-body")), i18n.Shared(lang, "desktop.agents.history.filter.title")).Children(func() {
+			ui.Text(c.Part("filter-title"), i18n.Shared(lang, "desktop.agents.history.filter.title")).FontSize(12).Weight(gfx.WeightSemibold).LineHeight(18).Color(t.textPrimary)
+			ui.Column(c.Part("scope")).FillWidth().Gap(5).Children(func() {
+				ui.Text(c.Part("scope-label"), i18n.Shared(lang, "desktop.agents.history.filterScopeShort")).FontSize(small).LineHeight(16.5).Color(t.textMuted)
+				ui.Row(c.Part("scope-choices")).FillWidth().Gap(4).Items(ui.Center).Children(func() {
+					for _, option := range []struct {
+						scope agentHistoryScope
+						label string
+					}{
+						{agentScopeWorkspace, i18n.Shared(lang, "desktop.agents.history.scopeWorkspace")},
+						{agentScopeProject, i18n.Shared(lang, "desktop.agents.history.filter.scopeProject")},
+						{agentScopeAll, i18n.Shared(lang, "desktop.agents.history.scopeAll")},
+					} {
+						buttonWidth := c.Canvas().TextWidth(option.label, 11) + 18
+						button := ui.ButtonBase(c.KeyInt(int(option.scope)), option.label).Width(buttonWidth).Height(24).PadX(8).Radius(agentRadiusLG).Border(1, t.border).FontSize(11).Color(t.textSecondary).Items(ui.Center).Justify(ui.Center)
+						if h.scope == option.scope {
+							button = button.Background(t.accentSoft).Border(1, t.accentBorder).Color(t.accentText)
+						}
+						button = button.Hover(ui.Look{}.Background(t.surfaceHover).Color(t.textPrimary))
+						button.Children(func() {
+							ink := t.textSecondary
+							if h.scope == option.scope {
+								ink = t.accentText
+							}
+							ui.Text(c, option.label).FontSize(11).Color(ink)
+						})
+						if button.Clicked() {
+							chosen := option.scope
+							c.After(func() {
+								a.agentsView.history.scope = chosen
+								a.loadAgentHistory(p)
+							})
+						}
+					}
+				})
+			})
+			ui.Column(c.Part("agent-filter")).FillWidth().Gap(5).Children(func() {
+				ui.Text(c.Part("agent-filter-label"), i18n.Shared(lang, "desktop.agents.history.filter.agentHeading")).FontSize(small).LineHeight(16.5).Color(t.textMuted)
+				if len(v.readableAgents()) == 0 {
+					return
+				}
+				selected := 0
+				keys := v.readableAgents()
+				labels := make([]string, len(keys)+1)
+				labels[0] = i18n.SharedFormat(lang, "desktop.agents.history.filterAllAgents", map[string]string{"count": strconv.Itoa(len(keys))})
+				for index, key := range keys {
+					labels[index+1] = a.agentDisplayName(key)
+					if len(h.hidden) == len(keys)-1 && !h.hidden[key] {
+						selected = index + 1
+					}
+				}
+				if ui.Select(c.Part("agent-select"), &selected, indexRange(len(labels)), func(index int) string {
+					return labels[index]
+				}).FillWidth().Height(28).Changed() {
+					chosen := selected
 					c.After(func() {
 						h := &a.agentsView.history
-						if h.hidden == nil {
-							h.hidden = map[string]bool{}
-						}
-						if shown {
-							delete(h.hidden, key)
-						} else {
-							h.hidden[key] = true
+						h.hidden = nil
+						if chosen > 0 {
+							h.hidden = make(map[string]bool, len(keys)-1)
+							for index, key := range keys {
+								if index != chosen-1 {
+									h.hidden[key] = true
+								}
+							}
 						}
 						a.loadAgentHistory(p)
 					})
 				}
-			}
-			ui.Divider(c)
-			ui.Text(c, i18n.Shared(lang, "desktop.agents.history.filterTime")).FontSize(small).Color(a.colors.Subtle)
-			since := h.since
-			ui.RadioGroup(c.Part("since")).FillWidth().Gap(2).Items(ui.Start).Children(func() {
-				for _, option := range []agentHistorySince{agentSinceAny, agentSinceToday, agentSinceWeek, agentSinceMonth} {
-					if ui.Radio(c.KeyInt(int(option)), &since, option, agentSinceLabel(lang, option)).Changed() {
-						c.After(func() {
-							a.agentsView.history.since = since
-							a.loadAgentHistory(p)
-						})
-					}
-				}
 			})
-			ui.Divider(c)
-			a.agentHistoryOrderChoices(c.Part("order"), p, lang)
 			ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
-				if ui.Button(c.Key("reset"), i18n.Shared(lang, "desktop.agents.history.filterReset")).Outline().Disabled(h.filtersActive() == 0).Clicked() {
+				resetLabel := i18n.Shared(lang, "desktop.agents.history.filter.reset")
+				reset := ui.ButtonBase(c.Key("reset"), resetLabel).Width(c.Canvas().TextWidth(resetLabel, 11) + 16).Height(22).PadX(8).Radius(agentRadiusXS).FontSize(11).Color(t.textSecondary).Disabled(h.filtersActive() == 0).
+					Hover(ui.Look{}.Color(t.textPrimary))
+				reset.Children(func() {
+					ui.Text(c, resetLabel).FontSize(11).Color(t.textSecondary)
+				})
+				if reset.Clicked() {
 					c.After(func() { a.resetAgentHistoryFilter(p) })
 				}
 			})
 		})
 	})
-	if !open {
+	if closed || !open {
 		h.popup = agentPopupNone
 	}
 }
+
+// agentHistoryScopeChoices is retained for the richer history settings surface outside the
+// prototype popover.
 
 // agentSinceLabel names a choice of how recent the sessions listed are.
 func agentSinceLabel(lang i18n.Language, since agentHistorySince) string {
@@ -284,9 +326,11 @@ func (a *App) agentHistoryOrderChoices(c ui.C, p *project, lang i18n.Language) {
 // not nil: Return searches, clearing it lists the sessions again.
 func (a *App) agentHistorySearch(c ui.C, p *project, lang i18n.Language, beside func()) {
 	h := &a.agentsView.history
-	ui.Row(c).FillWidth().Shrink(0).Gap(4).Items(ui.Center).PadSides(0, agentHistoryPadX, 6, agentHistoryPadX).Children(func() {
+	tokens := a.agentTokens()
+	ui.Row(c).FillWidth().Shrink(0).Height(38).Gap(7).Items(ui.Center).PadSides(0, 12, 8, 12).Children(func() {
 		field := ui.TextField(c.Key("query"), &h.query, i18n.Shared(lang, "desktop.agents.history.search"),
-			i18n.Shared(lang, "desktop.agents.history.searchPlaceholder")).Icon(icons.Search).FillWidth().Shrink(1).MinWidth(0)
+			i18n.Shared(lang, "desktop.agents.history.searchPlaceholder")).Icon(icons.Search).FillWidth().Shrink(1).MinWidth(0).
+			Height(30).PadX(9).Radius(agentRadiusMD).Border(1, tokens.border).Background(tokens.elevated)
 		if h.query != "" {
 			field = field.Action(icons.X, i18n.Shared(lang, "native.clearSearch"))
 		}
@@ -393,7 +437,7 @@ func (a *App) agentHistoryList(c ui.C, p *project, lang i18n.Language, list *ui.
 		default:
 			a.agentHistoryMoreRow(row, p, lang)
 		}
-	}).Label(i18n.Shared(lang, "desktop.agents.history")).Scrollbars().Grow(1).Shrink(1).MinHeight(0).FillWidth()
+	}).Label(i18n.Shared(lang, "desktop.agents.history")).Scrollbars().Grow(1).Shrink(1).MinHeight(0).FillWidth().PadSides(0, 8, 16, 8).Gap(0)
 	if index, ok := list.Submitted(); ok && index < len(rows) {
 		switch item := rows[index]; item.kind {
 		case agentRowGroup:
@@ -420,10 +464,10 @@ func (a *App) agentHistoryGroupRow(row ui.ListRow, item agentHistoryRow, home st
 	if tooltip == "" {
 		tooltip = i18n.Shared(lang, "desktop.agents.history.noDirectory")
 	}
-	row.Element.FillWidth().PadSides(10, agentHistoryPadX, 6, agentHistoryPadX-4).Gap(4).Items(ui.Center).Tooltip(tooltip).Children(func() {
+	row.Element.FillWidth().Height(25).PadSides(4, 6, 4, 6).Gap(4).Items(ui.Center).Tooltip(tooltip).Children(func() {
 		ui.Icon(row.C, chevron).Size(14, 14).Color(a.colors.Subtle).Shrink(0)
-		ui.Text(row.C, agentGroupLabel(lang, item.cwd, home)).FontSize(metrics.FontSizeM).Weight(gfx.WeightSemibold).
-			Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Text(row.C, agentGroupLabel(lang, item.cwd, home)).FontSize(11).Weight(gfx.WeightSemibold).
+			Color(a.agentTokens().textMuted).Ellipsis().Shrink(1).MinWidth(0)
 		ui.Spacer(row.C)
 		ui.Row(row.C).Shrink(0).Height(18).PadX(7).Radius(9).Border(1, a.colors.Line).Background(a.colors.Editor).Items(ui.Center).Children(func() {
 			ui.Text(row.C, strconv.FormatUint(h.groupCount(item), 10)).FontSize(metrics.FontSizeS - 1).Color(a.colors.Subtle)
@@ -438,20 +482,17 @@ func (a *App) agentHistoryGroupRow(row ui.ListRow, item agentHistoryRow, home st
 // agentHistorySessionRow shows a title and one secondary line. Search uses that line for the match.
 func (a *App) agentHistorySessionRow(row ui.ListRow, p *project, session agents.RecordedSession, lang i18n.Language, inRail bool) {
 	h := &a.agentsView.history
-	metrics := a.theme.Metrics
 	key := agentSessionKey(session.Agent, session.SessionID)
 	title := session.Title
 	if title == "" {
 		title = session.SessionID
 	}
-	line := a.colors.Line
-	row.Element.FillWidth().PadSides(4, agentHistoryPadX-4, 4, agentHistoryPadX).DrawOver(func(ctx *ui.DrawContext) {
-		r := ctx.Rect
-		ctx.Canvas.Fill(gfx.Rect{X: r.X, Y: r.Y + r.Height - 1, Width: r.Width, Height: 1}, line)
-	}).Children(func() {
-		ui.Column(row.C).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Row(row.C).FillWidth().Gap(2).Items(ui.Center).Children(func() {
-				ui.Text(row.C, title).FontSize(metrics.FontSizeM).Weight(gfx.WeightSemibold).Color(a.colors.Text).
+	tokens := a.agentTokens()
+	row.Element.FillWidth().PadSides(8, 9, 8, 9).Gap(3).Radius(agentRadiusMD).
+		Hover(ui.Look{}.Background(tokens.surfaceHover)).Children(func() {
+		ui.Column(row.C).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
+			ui.Row(row.C).FillWidth().Height(18.75).Gap(2).Items(ui.Center).Children(func() {
+				ui.Text(row.C, title).FontSize(12.5).Weight(gfx.WeightMedium).Color(tokens.textPrimary).
 					Ellipsis().Grow(1).Shrink(1).MinWidth(0)
 				more := ui.Button(row.C.Key("more"), i18n.Shared(lang, "desktop.agents.history.moreActions")).Icon(icons.Ellipsis).IconOnly().Ghost().
 					Size(20, 20).Tooltip(i18n.Shared(lang, "desktop.agents.history.moreActions"))
@@ -466,13 +507,22 @@ func (a *App) agentHistorySessionRow(row ui.ListRow, p *project, session agents.
 			if h.searching() {
 				a.agentHistoryPreview(row.C.Part("preview"), session, lang)
 			} else {
-				ui.Row(row.C.Part("meta")).FillWidth().Gap(5).Items(ui.Center).Children(func() {
+				ui.Row(row.C.Part("meta")).FillWidth().Gap(6).Items(ui.Center).Height(18).Children(func() {
 					ui.Icon(row.C, a.agentIcon(session.Agent)).Size(14, 14).Color(a.colors.Subtle).Shrink(0)
-					ui.Text(row.C, a.agentDisplayName(session.Agent)).FontSize(metrics.FontSizeS).Weight(gfx.WeightSemibold).
-						Color(a.colors.Text).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+					ui.Text(row.C, a.agentDisplayName(session.Agent)).FontSize(11).Weight(gfx.WeightRegular).
+						Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
+					ui.Text(row.C, i18n.SharedFormat(lang, "desktop.agents.history.messageCount", map[string]string{"count": strconv.FormatUint(session.MessageCount, 10)})).
+						FontSize(11).Color(tokens.textMuted).Shrink(0)
+					if session.SubagentCount > 0 {
+						ui.Row(row.C.Key("subagents")).Height(18).PadX(5).Gap(3).Radius(agentRadiusXS).Background(tokens.surface2).Items(ui.Center).Children(func() {
+							ui.Text(row.C, i18n.SharedFormat(lang, "desktop.agents.history.subagentCount", map[string]string{"count": strconv.FormatUint(session.SubagentCount, 10)})).
+								FontSize(10.5).Weight(gfx.WeightMedium).Color(tokens.accentText)
+						})
+					}
 					if session.UpdatedAtMs > 0 {
 						age := agentRelativeTime(lang, time.Now(), time.UnixMilli(session.UpdatedAtMs))
-						ui.Text(row.C, age).FontSize(metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
+						ui.Text(row.C, i18n.SharedFormat(lang, "desktop.agents.history.metaAge", map[string]string{"age": age})).
+							FontSize(11).Color(tokens.textMuted).Shrink(0)
 					}
 				})
 			}
@@ -489,9 +539,6 @@ func (a *App) agentHistorySessionRow(row ui.ListRow, p *project, session agents.
 func (a *App) openHistorySession(p *project, session agents.RecordedSession, inEditor bool) {
 	h := &a.agentsView.history
 	if inEditor {
-		for _, conv := range a.agentsView.conversations {
-			conv.drawer = agentDrawerNone
-		}
 		if hit, ok := h.hits[agentSessionKey(session.Agent, session.SessionID)]; ok && h.searching() {
 			a.openHistoryHitInEditor(p, hit)
 			return

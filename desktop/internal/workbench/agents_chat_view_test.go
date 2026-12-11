@@ -270,7 +270,7 @@ func TestAgentUsageCardListsTheContextAndEachUsageWindow(t *testing.T) {
 	for _, value := range []string{
 		i18n.Shared(lang, "desktop.agents.context.title"),
 		i18n.Shared(lang, "desktop.agents.rate.title"),
-		i18n.SharedFormat(lang, "desktop.agents.rate.hours", map[string]string{"count": "5"}),
+		i18n.Shared(lang, "desktop.agents.dock2.fiveHourWindow"),
 		i18n.Shared(lang, "desktop.agents.rate.weekly"),
 	} {
 		h.shownText(value)
@@ -530,7 +530,7 @@ func TestAgentCompletedTurnShowsItsActivityAndRegenerates(t *testing.T) {
 	}
 	h.shownText("Changed files (1)")
 
-	h.clickNamed("Regenerate")
+	h.clickNamed(i18n.Shared(h.app.language(), "desktop.agents.stream2.regenerateAction"))
 	h.settleUntil("the prompt sent again", func() bool { return kernel.count("agents.prompt") == 1 })
 	var prompt struct {
 		Text string `json:"text"`
@@ -580,7 +580,7 @@ func TestAgentRegenerateUsesOpeningPromptAfterSupplement(t *testing.T) {
 		t.Fatal("regenerate chose the supplement instead of the opening prompt")
 	}
 	h, kernel := showAgentConversationWith(t, conversation)
-	h.clickNamed("Regenerate")
+	h.clickNamed(i18n.Shared(h.app.language(), "desktop.agents.stream2.regenerateAction"))
 	h.settleUntil("the opening prompt sent again", func() bool { return kernel.count("agents.prompt") == 1 })
 	var prompt struct {
 		Text        string                   `json:"text"`
@@ -639,7 +639,14 @@ func TestAgentSwitcherShowsTheConversationPicked(t *testing.T) {
 
 	h.clickNamed("Fix the cart total")
 	h.settle()
-	if v.menu != agentsMenuSwitch || !h.shows("Conversations") {
+	hasConversationList := false
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Label == i18n.Shared(h.app.language(), "desktop.agents.sessions") {
+			hasConversationList = true
+			break
+		}
+	}
+	if v.menu != agentsMenuSwitch || !hasConversationList || !h.shows("Fix the cart total") {
 		t.Fatal("the switcher does not list the conversations")
 	}
 	h.clickNamed("Explain the build")

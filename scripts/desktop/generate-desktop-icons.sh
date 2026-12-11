@@ -5,10 +5,16 @@
 #   NOTICE         the Lucide copyright and ISC license text that icons.go carries in its header
 #   viva_mark.go   the Viva logo (VivaMark), compiled from the Viva source pinned below; it keeps
 #                  its own red, and its header names the source file and the Apache 2.0 license
+#   agent_icons.go the Agent conversation's own icons, compiled from the SVG sources kept in
+#                  desktop/internal/icons/agent/ (one file per icon, named agent-*.svg)
 #
 # The icons are the Lucide icons named in ICONS, downloaded at the pinned LUCIDE_VERSION tag.
 # To add or drop an icon, edit ICONS and run this script again; do not edit icons.go or
 # viva_mark.go by hand.
+# The Agent icons are drawn for Lithe's Agent UI and copied from its prototype, so they keep its
+# stroke widths and its square line ends and sharp corners (SVG's defaults, which their sources
+# state, since the compiler defaults to Lucide's round ones). To add one, put its SVG in agent/
+# and run this script again; do not edit agent_icons.go by hand.
 # The downloads go into a fresh temporary directory that is removed on exit. They are only read
 # as data by the compiler, never executed, and nothing is written outside desktop/internal/icons/.
 # The compiler is built from the Viva source that desktop/go.mod resolves to (through its replace
@@ -46,6 +52,7 @@ OUT_DIR="$ROOT_DIR/desktop/internal/icons"
 OUT_FILE="$OUT_DIR/icons.go"
 NOTICE_FILE="$OUT_DIR/NOTICE"
 MARK_FILE="$OUT_DIR/viva_mark.go"
+AGENT_FILE="$OUT_DIR/agent_icons.go"
 VIVA_MARK_SOURCE="website/src/assets/viva-mark-only.svg"
 
 TMP_DIR="$(mktemp -d)"
@@ -82,10 +89,22 @@ cp "$VIVA_DIR/$VIVA_MARK_SOURCE" "$TMP_DIR/mark/viva-mark.svg"
 "$TMP_DIR/viva" icons \
     -o "$MARK_FILE" -pkg icons -license "$TMP_DIR/mark/NOTICE" "$TMP_DIR/mark/viva-mark.svg"
 
-UNFORMATTED="$(gofmt -l "$OUT_FILE" "$MARK_FILE")"
+# The Agent icons are read from their checked-in sources (agent-chevron-down.svg becomes
+# AgentChevronDown) and carry Lithe's own notice, since they are part of Lithe.
+mkdir -p "$TMP_DIR/agent"
+{
+    print -r -- "The Agent conversation's icons, drawn for Lithe's Agent UI and compiled from the"
+    print -r -- "SVG sources in desktop/internal/icons/agent/. Part of Lithe, under the Apache"
+    print -r -- "License 2.0 in the repository's LICENSE file."
+} > "$TMP_DIR/agent/NOTICE"
+"$TMP_DIR/viva" icons \
+    -o "$AGENT_FILE" -pkg icons -license "$TMP_DIR/agent/NOTICE" "$OUT_DIR/agent"
+
+UNFORMATTED="$(gofmt -l "$OUT_FILE" "$MARK_FILE" "$AGENT_FILE")"
 if [[ -n "$UNFORMATTED" ]]; then
     print -u2 -- "gofmt reports that the generated file is not formatted: $UNFORMATTED"
     exit 1
 fi
 print -r -- "$OUT_FILE"
 print -r -- "$MARK_FILE"
+print -r -- "$AGENT_FILE"

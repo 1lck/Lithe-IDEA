@@ -170,12 +170,12 @@ func TestPermissionOptionLabelTranslatesKnownKindsAndKeepsTheAgentsOtherwise(t *
 		kind     string
 		want     string
 	}{
-		{i18n.English, "allowOnce", "Allow"},
+		{i18n.English, "allowOnce", "✓ Allow"},
 		{i18n.English, "allowAlways", "Always Allow"},
-		{i18n.English, "rejectOnce", "Deny"},
+		{i18n.English, "rejectOnce", "× Deny"},
 		{i18n.English, "rejectAlways", "Always Deny"},
-		{i18n.Chinese, "allowAlways", "总是允许"},
-		{i18n.Chinese, "rejectOnce", "拒绝"},
+		{i18n.Chinese, "allowAlways", "始终允许"},
+		{i18n.Chinese, "rejectOnce", "× 拒绝"},
 		{i18n.Chinese, "askLater", "Agent wording"},
 	} {
 		option := agents.PermissionOption{ID: "o", Label: "Agent wording", OptionKind: tc.kind}

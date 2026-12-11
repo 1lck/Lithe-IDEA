@@ -942,8 +942,8 @@ func TestAgentQuestionDisabledAnswerRejectsInputWhileBusy(t *testing.T) {
 	pumpBusyFrame(t, h)
 	assertFocusedInputDisabledAndRejectsEdits(t, h, "Scope", scopeFocusID, answerText, "include tests")
 
-	submitLabel := i18n.Shared(h.app.language(), "desktop.agents.question.submit")
-	cancelLabel := i18n.Shared(h.app.language(), "desktop.agents.question.cancel")
+	submitLabel := i18n.Shared(h.app.language(), "desktop.agents.dock.questionSubmit")
+	cancelLabel := i18n.Shared(h.app.language(), "desktop.agents.dock.questionSkip")
 	if !h.pageHit(submitLabel).Disabled || !h.pageHit(cancelLabel).Disabled {
 		t.Fatalf("question buttons disabled = submit:%v cancel:%v, want both true", h.pageHit(submitLabel).Disabled, h.pageHit(cancelLabel).Disabled)
 	}

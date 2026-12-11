@@ -1,6 +1,9 @@
 package workbench
 
-import "github.com/vivaui/viva/gfx"
+import (
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+)
 
 // agentTones are the colors the Agent conversation draws with beyond the workbench palette: the
 // two raised surfaces of its cards and pills, the faint rules and fills that lie over them, the
@@ -73,4 +76,15 @@ func (a *App) agentFileBadge(name string) (tag string, fill, ink gfx.Color, ok b
 	}
 	tones := a.agentTones()
 	return ext, tones.surface2, a.colors.Subtle, true
+}
+
+// agentFileBadgeBox draws the shared .file-badge (prototype CSS 473–477).
+func (a *App) agentFileBadgeBox(c ui.C, name string) {
+	tag, fill, ink, ok := a.agentFileBadge(name)
+	if !ok {
+		return
+	}
+	ui.Row(c).Size(15, 15).Radius(3).Background(fill).Items(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
+		ui.Text(c, tag).FontSize(9.5).Weight(gfx.WeightBold).Mono().Color(ink).Shrink(0)
+	})
 }

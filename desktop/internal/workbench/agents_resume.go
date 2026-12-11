@@ -253,6 +253,8 @@ func (conversation *agentConversation) installResumedTranscript(next *agents.Tra
 	conversation.prunedCount = -1
 	conversation.timed = 0
 	conversation.expandedDiff = nil
+	conversation.diffCollapsed = nil
+	conversation.diffUnified = nil
 }
 
 // resumeSessionRecordIn routes a historical conversation to its recorded project, just as the
@@ -659,7 +661,6 @@ func (a *App) applyResumeHistory(conversation *agentConversation, result *agentR
 func (a *App) refreshRecordHistory(p *project) {
 	a.closeRecord()
 	a.agentsView.tab = agentsTabHistory
-	a.agentsView.railTab = agentRailHistory
 	a.openToolWindow(itemAgents)
 	a.refreshAgentHistory(p)
 }

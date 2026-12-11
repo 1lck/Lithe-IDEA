@@ -3,8 +3,8 @@ package workbench
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
-	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -17,117 +17,74 @@ import (
 // measure the width they give the conversation: narrow, it runs edge to edge as in the tool
 // window; wider, the transcript and the prompt card are centered at a readable width with the
 // prompt navigator floating over the transcript's left edge. An editor tab also has a header
-// naming the conversation, and when it is wide enough the rail of conversations and history
-// on its left and the plan and changed files on its right; narrower, those open as drawers
-// over the conversation.
-
-// agentTier is how much room the conversation has, by the width of its frame.
-type agentTier uint8
+// naming the conversation, and when it is wide enough the plan and changed files on its right.
 
 const (
-	// agentTierCompact runs the transcript and the prompt card edge to edge, with the
-	// navigator in a column of its own and the session's settings in one pill.
-	agentTierCompact agentTier = iota
-	// agentTierComfortable centers the transcript and the prompt card at a readable width,
-	// floats the navigator over the transcript and gives each setting its own pill.
-	agentTierComfortable
-	// agentTierWide is an editor tab wide enough to show its rails beside the conversation.
-	agentTierWide
-)
-
-// agentRailTab is the tab the rail of an editor tab shows.
-type agentRailTab uint8
-
-const (
-	agentRailSessions agentRailTab = iota
-	agentRailHistory
-)
-
-// agentDrawer is the rail an editor tab too narrow for its rails shows over its conversation.
-type agentDrawer uint8
-
-const (
-	agentDrawerNone agentDrawer = iota
-	// agentDrawerRail is the rail of conversations and history, from the left.
-	agentDrawerRail
-	// agentDrawerInspector is the plan and the changed files, from the right.
-	agentDrawerInspector
-)
-
-const (
-	// agentComfortableWidth and agentWideWidth are the widths of the frame from which the
-	// conversation is comfortable and wide.
-	agentComfortableWidth = 540
-	agentWideWidth        = 920
 	// agentTabHeaderHeight is the height of an editor tab's header.
-	agentTabHeaderHeight = 38
-	// agentRailWidth is the default width of the rail of conversations and agentInspectorWidth of
-	// the plan and changes, beside a wide conversation; agentDrawerWidth is the width of either
-	// opened as a drawer.
-	agentRailWidth         = 236
-	agentRailMinWidth      = 180
-	agentRailMaxWidth      = 380
-	agentInspectorWidth    = 272
+	agentTabHeaderHeight = 44
+	// agentInspectorWidth is the default width of the plan and changes beside a wide conversation.
+	agentInspectorWidth    = 288
 	agentInspectorMinWidth = 220
 	agentInspectorMaxWidth = 420
 	agentCenterMinWidth    = 360
-	agentDrawerWidth       = 280
-	// agentOverviewWidth is the width of the overview card over a wide conversation, and
-	// agentOverviewMinCenter is the least center width that leaves enough right gutter beside the
-	// centered transcript so the floating card never covers replies or code copy buttons.
-	agentOverviewWidth     = 174
-	agentOverviewMinCenter = agentStreamWide + 2*(agentOverviewWidth+24)
+	// agentOverviewWidth is the floating overview's fixed width from prototype.html CSS line 721.
+	agentOverviewWidth = 178
+	// agentOverviewTop is the gap below the header in prototype.html CSS line 720.
+	agentOverviewTop = 16
 	// agentHeaderButtonSize is the height, and least width, of an editor tab header's buttons.
 	agentHeaderButtonSize = 26
 	// agentStreamComfortable and agentStreamWide bound the width of the centered transcript and
 	// prompt card.
-	agentStreamComfortable = 720
-	agentStreamWide        = 740
+	agentStreamComfortable = 820
+	agentStreamWide        = 840
 	// agentTrackHeight is the height of the inspector's progress tracks.
 	agentTrackHeight = 5
 )
 
-// agentTierOf is the tier of the frame around c's parent: the nearest ui.Container. The
-// first paint of a frame cannot measure it and is compact.
-func agentTierOf(c ui.C) agentTier {
-	switch {
-	case c.AtLeast(ui.Width(agentWideWidth)):
-		return agentTierWide
-	case c.AtLeast(ui.Width(agentComfortableWidth)):
-		return agentTierComfortable
-	}
-	return agentTierCompact
-}
-
-// agentStreamBounds is the width the transcript and the prompt card are centered at in a tier,
-// zero when they run edge to edge, and how much further in from that width they stand on the
-// left, clearing the floating navigator, and on the right.
-func agentStreamBounds(tier agentTier) (width, left, right float32) {
-	switch tier {
-	case agentTierComfortable:
-		return agentStreamComfortable, 18, 14
-	case agentTierWide:
-		return agentStreamWide, 24, 20
+// agentStreamBounds is the width the transcript and the prompt card are centered at in a
+// layout, zero when they run edge to edge, and how much further in from that width they stand
+// on the left, clearing the floating navigator, and on the right.
+func agentStreamBounds(layout agentLayout) (width, left, right float32) {
+	switch layout {
+	case agentLayoutTab:
+		return agentStreamComfortable, 0, 0
+	case agentLayoutWide:
+		return agentStreamWide, 0, 0
 	}
 	return 0, 0, 0
 }
 
 // agentChatBody declares the conversation, in the Agent tool window or, inEditor, in an
-// editor tab with its header and rails. It measures the room it has for its tier; the tool
-// window is never wide.
+// editor tab with its header and rails. Its frame is the Agent root: the layout is measured
+// there (agentLayoutAt) and passed down; the tool window is never wide.
 func (a *App) agentChatBody(c ui.C, p *project, conversation *agentConversation, inEditor bool) {
 	conversation.pruneSelections()
 	conversation.layRows()
 	if conversation.list.Key == nil {
 		conversation.list.Key = conversation.rowKey
 	}
-	ui.Container(c.Part("frame")).Fill().Children(func() {
-		tier := agentTierOf(c)
+	frame := ui.Container(c.Part("frame")).Fill()
+	conversation.frameBox = frame
+	frame.Children(func() {
+		layout := agentLayoutAt(c)
 		if inEditor {
-			a.agentTabLayout(c, p, conversation, tier)
+			a.agentTabLayout(c, p, conversation, layout)
 			return
 		}
-		a.agentChatColumn(c, p, conversation, min(tier, agentTierComfortable), false)
+		if layout == agentLayoutWide && a.agentsView.inspectorOpen {
+			a.agentShellDockedInspector(c.Part("wide"), p, conversation, func() {
+				a.agentChatColumn(c, p, conversation, min(layout, agentLayoutTab), false)
+			})
+			return
+		}
+		ui.Stack(c.Part("stack")).Fill().Children(func() {
+			a.agentChatColumn(c, p, conversation, min(layout, agentLayoutTab), false)
+			if a.agentsView.inspectorOpen {
+				a.agentShellInspectorOverlay(c.Part("inspector-overlay"), p, conversation)
+			} else if layout == agentLayoutWide {
+				a.agentOverviewCard(c.Part("overview"), conversation)
+			}
+		})
 	})
 }
 
@@ -141,37 +98,21 @@ func (a *App) agentDropArea(box ui.Box, conversation *agentConversation) ui.Box 
 	return box.DropFiles(&conversation.drop)
 }
 
-// agentChatColumn declares the conversation itself: the transcript with its navigator, the
-// permission requests and the prompt card, centered as the tier asks, and the footer naming
-// where the agent works. planDocked leaves the plan to the inspector beside it.
-func (a *App) agentChatColumn(c ui.C, p *project, conversation *agentConversation, tier agentTier, planDocked bool) {
+// agentChatColumn declares the conversation itself: the stream over the dock
+// (agents_stream_region.go, agents_dock_region.go), in the layout of the Agent root around it.
+// planDocked leaves the plan to the inspector beside it.
+func (a *App) agentChatColumn(c ui.C, p *project, conversation *agentConversation, layout agentLayout, planDocked bool) {
 	column := a.agentDropArea(ui.Column(c).FillWidth().Grow(1).Shrink(1).MinHeight(0), conversation)
 	column.Children(func() {
-		ui.Row(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
-			// A navigator of fewer than two prompts declares nothing, so it takes no name.
-			navigates := len(conversation.prompts) >= 2
-			if navigates && tier == agentTierCompact {
-				a.agentPromptNavigator(c.Part("navigator"), conversation, false)
-			}
-			a.agentTranscriptView(c.Part("transcript"), p, conversation, tier)
-			if navigates && tier != agentTierCompact {
-				a.agentPromptNavigator(c.Part("navigator"), conversation, true)
-			}
-		})
-		agentBounded(c, tier, func() {
-			a.agentPending(c.Part("pending"), p, conversation)
-			a.agentQuestions(c.Part("questions"), p, conversation)
-			a.agentQueue(c.Part("queue"), p, conversation)
-			a.agentPromptCard(c.Part("prompt"), p, conversation, tier != agentTierCompact, planDocked)
-		})
-		a.agentChatFooter(c, p, conversation)
+		a.agentStreamRegion(c, p, conversation, layout)
+		a.agentDockRegion(c, p, conversation, layout, planDocked)
 	})
 }
 
-// agentBounded declares body centered at the tier's width of the transcript, or as it is when
-// the tier runs edge to edge.
-func agentBounded(c ui.C, tier agentTier, body func()) {
-	width, left, right := agentStreamBounds(tier)
+// agentBounded declares body centered at the layout's width of the transcript, or as it is
+// when the layout runs edge to edge.
+func agentBounded(c ui.C, layout agentLayout, body func()) {
+	width, left, right := agentStreamBounds(layout)
 	if width == 0 {
 		body()
 		return
@@ -181,48 +122,27 @@ func agentBounded(c ui.C, tier agentTier, body func()) {
 	})
 }
 
-// captureAgentTabSplits keeps the user-adjusted rail and inspector widths bounded and adopts
-// the last splitter drag before the next paint lays out the editor tab.
-func (v *agentsState) captureAgentTabSplits() {
-	if v.railWidth == 0 {
-		v.railWidth = agentRailWidth
-	}
+// captureAgentInspectorSplit adopts the position of the shared docked splitter.
+func (v *agentsState) captureAgentInspectorSplit() {
 	if v.inspectorWidth == 0 {
 		v.inspectorWidth = agentInspectorWidth
 	}
-	if v.railSplit.Dragging() {
-		v.railWidth = min(max(v.railSplit.Pos, agentRailMinWidth), agentRailMaxWidth)
-	} else {
-		v.railWidth = min(max(v.railWidth, agentRailMinWidth), agentRailMaxWidth)
-		v.railSplit.Pos = v.railWidth
-	}
-	if !v.tabHasBody {
-		return
-	}
-	width := v.tabBodyRect.Width
-	if v.tabInspectorShown && v.inspectorSplit.Dragging() && v.inspectorSplit.Pos != v.tabInspectorDerived && v.tabBodyWidth > 0 {
+	if v.inspectorSplit.Pos != v.inspectorDerived && v.inspectorBodyWidth > 0 {
 		v.adoptAgentInspector()
 	}
-	v.tabBodyWidth = width
 }
 
 // adoptAgentInspector records the inspector splitter's position as the inspector's width.
 func (v *agentsState) adoptAgentInspector() {
-	room := v.tabBodyWidth - shellSplitter
+	room := v.inspectorBodyWidth - shellSplitter
 	maxWidth := min(agentInspectorMaxWidth, max(room-agentCenterMinWidth, agentInspectorMinWidth))
 	v.inspectorWidth = min(max(room-v.inspectorSplit.Pos, agentInspectorMinWidth), maxWidth)
 }
 
-// agentTabSplitKey forwards keyboard arrow adjustments to whichever agent editor tab splitter
-// holds focus.
+// agentTabSplitKey forwards keyboard arrow adjustments to the focused Agent splitter.
 func (v *agentsState) agentTabSplitKey(event gfx.KeyEvent) gfx.EventResult {
-	if r := v.railSplit.Key(event); r.Handled {
-		v.railWidth = min(max(v.railSplit.Pos, agentRailMinWidth), agentRailMaxWidth)
-		v.railSplit.Pos = v.railWidth
-		return r
-	}
 	if r := v.inspectorSplit.Key(event); r.Handled {
-		if v.tabBodyWidth > 0 {
+		if v.inspectorBodyWidth > 0 {
 			v.adoptAgentInspector()
 		}
 		return r
@@ -230,120 +150,90 @@ func (v *agentsState) agentTabSplitKey(event gfx.KeyEvent) gfx.EventResult {
 	return gfx.EventResult{}
 }
 
-// agentTabLayout declares a conversation in an editor tab: its header, and under it the
-// conversation, beside it, when the tab is wide, the resizable rail of conversations unless the
-// user hid it and the resizable plan and changes when the user showed them, else the overview
-// card when the center column leaves clear right gutter. Narrower, either rail opens as a
-// drawer over the conversation, which a wide tab closes.
-func (a *App) agentTabLayout(c ui.C, p *project, conversation *agentConversation, tier agentTier) {
+// agentTabLayout declares a conversation in an editor tab with its header and body.
+func (a *App) agentTabLayout(c ui.C, p *project, conversation *agentConversation, layout agentLayout) {
 	v := &a.agentsView
-	tones := a.agentTones()
-	wide := tier == agentTierWide
-	if wide && conversation.drawer != agentDrawerNone {
-		c.After(func() { conversation.drawer = agentDrawerNone })
-	}
-	if v.tabBodyDraw == nil {
-		v.tabBodyDraw = func(d *ui.DrawContext) { v.tabBodyRect = d.Rect }
-	}
-	v.captureAgentTabSplits()
-	v.tabHasBody, v.tabInspectorShown = false, false
-	railW := v.railWidth
-	inspW := v.inspectorWidth
+	wide := layout == agentLayoutWide
 	ui.Column(c).Fill().Children(func() {
-		a.agentTabHeader(c.Part("header"), p, conversation, tier)
-		ui.Row(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
-			if wide && !v.railHidden {
-				ui.Column(c.Part("rail")).Width(railW).FillHeight().Shrink(0).Background(tones.surface1).
-					DrawOver(func(dc *ui.DrawContext) {
-						dc.Canvas.Fill(gfx.Rect{X: dc.Rect.X + dc.Rect.Width - 1, Y: dc.Rect.Y, Width: 1, Height: dc.Rect.Height}, tones.line)
-					}).Children(func() {
-					a.agentRailBody(c, p, conversation)
-				})
-				ui.Splitter(c.Part("rail-split"), &v.railSplit).Mins(agentRailMinWidth, agentCenterMinWidth).Label(a.text.Panel.Resize)
+		a.agentTabHeader(c.Part("header"), p, conversation, layout)
+		ui.Stack(c.Part("body-stack")).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
+			if v.tab == agentsTabHistory {
+				a.agentsHistoryPanel(c.Part("history-view"), p, false)
+				return
 			}
 			docked := wide && v.inspectorOpen
-			v.tabInspectorShown = docked
-			ui.Row(c.Part("body")).Grow(1).Shrink(1).MinWidth(0).FillHeight().Draw(v.tabBodyDraw).Children(func() {
-				if docked && v.tabBodyWidth > 0 && !v.inspectorSplit.Dragging() {
-					maxW := min(agentInspectorMaxWidth, max(v.tabBodyWidth-shellSplitter-agentCenterMinWidth, agentInspectorMinWidth))
-					inspW = min(max(inspW, agentInspectorMinWidth), maxW)
-					v.inspectorWidth = inspW
-					v.tabInspectorDerived = max(v.tabBodyWidth-shellSplitter-inspW, agentCenterMinWidth)
-					v.inspectorSplit.Pos = v.tabInspectorDerived
-				}
-				// The conversation measures its own room: beside both rails a wide tab can leave it
-				// only a comfortable column, whose prompt card must not lay out as a wide one.
-				ui.Container(c.Part("center")).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
-					a.agentChatColumn(c, p, conversation, min(tier, agentTierOf(c)), docked)
-					if wide && !v.inspectorOpen && c.AtLeast(ui.Width(agentOverviewMinCenter)) {
-						a.agentOverviewCard(c.Part("overview"), conversation)
-					}
-				})
+			ui.Row(c.Part("body")).Fill().Children(func() {
 				if docked {
-					ui.Splitter(c.Part("inspector-split"), &v.inspectorSplit).Mins(agentCenterMinWidth, agentInspectorMinWidth).Label(a.text.Panel.Resize)
-					ui.Column(c.Part("inspector")).Width(inspW).FillHeight().Shrink(0).Background(tones.surface1).
-						DrawOver(func(dc *ui.DrawContext) {
-							dc.Canvas.Fill(gfx.Rect{X: dc.Rect.X, Y: dc.Rect.Y, Width: 1, Height: dc.Rect.Height}, tones.line)
-						}).Children(func() {
-						a.agentInspectorBody(c, p, conversation)
+					a.agentShellDockedInspector(c.Part("docked"), p, conversation, func() {
+						ui.Container(c.Part("center")).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
+							a.agentChatColumn(c, p, conversation, layout, docked)
+						})
+					})
+				} else {
+					ui.Container(c.Part("center")).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
+						a.agentChatColumn(c, p, conversation, layout, docked)
 					})
 				}
 			})
-			v.tabHasBody = true
-			if !wide && conversation.drawer != agentDrawerNone {
-				a.agentTabDrawer(c.Part("drawer"), p, conversation)
+			if !wide && v.inspectorOpen {
+				a.agentShellInspectorOverlay(c.Part("inspector-overlay"), p, conversation)
+			} else if wide && !v.inspectorOpen {
+				a.agentOverviewCard(c.Part("overview"), conversation)
 			}
 		})
 	})
 }
 
-// agentHeaderLook is how an editor tab header's button looks: words after its icon, a count
-// after them, pressed while what it toggles shows, in the accent color, and the size of its
-// icon, 14 when zero.
+// agentHeaderLook sets the optional content and selected appearance of a header control.
 type agentHeaderLook struct {
-	text, count string
-	on, accent  bool
-	iconSize    float32
+	text, count                string
+	on, accent, wide, disabled bool
+	iconSize                   float32
 }
 
-// agentHeaderButton declares a button of an editor tab's header, or of one of its rails, and
-// reports a click on it. It returns the button, for a menu to hang from.
+// agentHeaderButton puts the icon and any visible label inside one hit target, which also
+// anchors popovers. The accessible name and tooltip can carry more detail than the label.
 func (a *App) agentHeaderButton(c ui.C, label string, icon gfx.Icon, look agentHeaderLook) (ui.Box, bool) {
-	tones := a.agentTones()
+	t := a.agentTokens()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	button := ui.ButtonBase(c, label).Height(agentHeaderButtonSize).MinWidth(agentHeaderButtonSize).PadX(6).Gap(5).Radius(7).
-		Items(ui.Center).Justify(ui.Center).Shrink(0).Tooltip(label).
-		Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
-		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
-	ink := a.colors.Subtle
-	if look.on || button.State().Hovered {
-		ink = a.colors.Text
-	}
-	if look.on {
-		button = button.Background(tones.surface2)
+	pad := float32(6)
+	if look.wide {
+		pad = 9
 	}
 	if look.accent {
-		button = button.Background(tones.accentSoft).Hover(ui.Look{}.Background(tones.accentHover)).
-			Pressed(ui.Look{}.Background(tones.accentHover))
-		ink = tones.accentText
+		pad = 8
+	}
+	button := ui.ButtonBase(c, label).Height(agentHeaderButtonSize).MinWidth(agentHeaderButtonSize).PadX(pad).Gap(5).
+		Radius(agentRadiusSM).Items(ui.Center).Justify(ui.Center).Shrink(0).Tooltip(label).Disabled(look.disabled).
+		Hover(ui.Look{}.Background(t.surfaceHover)).Pressed(ui.Look{}.Background(t.surfaceActive)).
+		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
+	ink, hoverInk := t.textSecondary, t.textPrimary
+	if look.on || look.accent {
+		button = button.Background(t.accentSoft)
+		ink, hoverInk = t.accentText, t.accentText
+	}
+	if look.accent {
+		button = button.Border(1, t.accentBorder).Hover(ui.Look{}.Background(t.accent))
+		hoverInk = agentOnAccent
+	}
+	if look.disabled {
+		ink, hoverInk = t.textMuted, t.textMuted
 	}
 	size := look.iconSize
 	if size == 0 {
 		size = 14
 	}
 	button.Children(func() {
-		ui.Icon(c, icon).Size(size, size).Color(ink).Shrink(0)
-		if look.text != "" {
-			ui.Text(c, look.text).FontSize(12).Weight(gfx.WeightMedium).Color(ink).Shrink(0)
+		ui.Icon(c, icon).Size(size, size).Color(ink).Shrink(0).StateFrom(button).Hover(ui.Look{}.Color(hoverInk))
+		if look.wide && look.text != "" {
+			ui.Text(c, look.text).FontSize(11.5).Weight(gfx.WeightMedium).Color(ink).Shrink(0).
+				StateFrom(button).Hover(ui.Look{}.Color(hoverInk))
 		}
 		if look.count != "" {
-			ui.Row(c).Height(16).MinWidth(16).PadX(5).Radius(4).Background(tones.surface2).Items(ui.Center).
-				Justify(ui.Center).Shrink(0).Children(func() {
-				ui.Text(c, look.count).FontSize(11).Weight(gfx.WeightSemibold).Color(a.colors.Text)
-			})
+			a.agentCountPill(c, look.count, gfx.Color{}, gfx.Color{})
 		}
 	})
-	return button, button.Clicked()
+	return button, !look.disabled && button.Clicked()
 }
 
 // agentTabHeader declares an editor tab's header: the button that shows or hides the rail of
@@ -351,73 +241,66 @@ func (a *App) agentHeaderButton(c ui.C, label string, icon gfx.Icon, look agentH
 // when there is the room, the folder and branch the agent works in; at its end the button that
 // shows the plan and changes with how many files changed, the button that moves the
 // conversation back into the tool window and the menu of more.
-func (a *App) agentTabHeader(c ui.C, p *project, conversation *agentConversation, tier agentTier) {
+func (a *App) agentTabHeader(c ui.C, p *project, conversation *agentConversation, layout agentLayout) {
 	v := &a.agentsView
 	lang := a.language()
 	tones := a.agentTones()
-	wide := tier == agentTierWide
-	title := agentConversationTitle(conversation)
+	showLabels := layout >= agentLayoutTab
 	ui.Column(c).FillWidth().Shrink(0).Children(func() {
-		ui.Row(c).FillWidth().Height(agentTabHeaderHeight).PadX(10).Gap(8).Items(ui.Center).Children(func() {
-			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Items(ui.Center).Children(func() {
-				railShown := (wide && !v.railHidden) || conversation.drawer == agentDrawerRail
-				if _, hit := a.agentHeaderButton(c.Part("rail"), i18n.Shared(lang, "desktop.agents.rail.toggle"), icons.PanelLeft,
-					agentHeaderLook{on: railShown}); hit {
-					c.After(func() {
-						if wide {
-							v.railHidden = !v.railHidden
-						} else {
-							conversation.drawer = agentToggleDrawer(conversation.drawer, agentDrawerRail)
-						}
-					})
-				}
-				ui.Row(c).Shrink(1).MinWidth(0).Gap(7).PadX(4).Items(ui.Center).Children(func() {
-					if conversation.transcript.ActiveTurn != 0 {
-						ui.Spinner(c).Size(12, 12)
-					} else {
-						ui.Icon(c, a.agentIcon(conversation.agent.Key())).Size(14, 14).Color(a.colors.Text).Shrink(0)
-					}
-					ui.Text(c, title).FontSize(13).Weight(gfx.WeightSemibold).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
-				})
-				if tier != agentTierCompact && p != nil {
+		ui.Row(c).FillWidth().Height(agentTabHeaderHeight).PadSides(0, 18, 0, 18).Gap(8).Items(ui.Center).Children(func() {
+			ui.Row(c.Part("switcher")).Grow(1).Shrink(1).MinWidth(0).Gap(7).Items(ui.Center).Children(func() {
+				a.agentSwitcher(c, p, conversation)
+				if p != nil {
 					where := filepath.Base(p.root)
 					if branch := p.git.branch(); branch != "" {
 						where += " · " + branch
 					}
-					ui.Row(c).PadX(7).PadY(1).Radius(99).Background(tones.surface2).Shrink(1).MinWidth(0).Children(func() {
-						ui.Text(c, where).FontSize(11).Weight(gfx.WeightMedium).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+					ui.Row(c).Height(22).PadX(8).Radius(99).Background(tones.surface1).Shrink(1).MinWidth(0).Children(func() {
+						ui.Text(c, where).FontSize(11).Weight(gfx.WeightMedium).Color(tones.muted).Ellipsis().Shrink(1).MinWidth(0)
 					})
 				}
 			})
-			ui.Row(c).Shrink(0).Gap(4).Items(ui.Center).Children(func() {
+			ui.Row(c.Part("actions")).Shrink(0).Gap(3).Items(ui.Center).Children(func() {
+				historyLabel := i18n.Shared(lang, "desktop.agents.history")
+				if _, hit := a.agentHeaderButton(c.Part("history"), historyLabel, icons.AgentHistory,
+					agentHeaderLook{text: historyLabel, wide: showLabels, on: v.tab == agentsTabHistory}); hit {
+					c.After(func() {
+						if v.tab == agentsTabHistory {
+							a.chooseAgentsTab(p, agentsTabChat)
+						} else {
+							a.chooseAgentsTab(p, agentsTabHistory)
+						}
+					})
+				}
+				label := i18n.Shared(lang, "desktop.agents.new")
+				startable := slices.ContainsFunc(v.catalog, a.canStartConversation)
+				newButton, hit := a.agentHeaderButton(c.Part("new"), label, icons.AgentNew,
+					agentHeaderLook{text: label, wide: showLabels, on: v.menu == agentsMenuTabNew, disabled: !startable})
+				if hit {
+					c.After(func() {
+						v.menu, v.menuFor = agentsMenuTabNew, conversation
+					})
+				}
+				if v.menu == agentsMenuTabNew && v.menuFor == conversation {
+					a.agentsNewMenu(c.Part("new-menu"), p, newButton, conversation)
+				}
 				count := ""
 				if n := len(conversation.transcript.Files.Session); n > 0 {
 					count = strconv.Itoa(n)
 				}
-				inspectorShown := (wide && v.inspectorOpen) || conversation.drawer == agentDrawerInspector
-				if _, hit := a.agentHeaderButton(c.Part("inspector"), i18n.Shared(lang, "desktop.agents.inspector.title"), icons.PanelRight,
-					agentHeaderLook{count: count, on: inspectorShown}); hit {
-					c.After(func() {
-						if wide {
-							v.inspectorOpen = !v.inspectorOpen
-						} else {
-							conversation.drawer = agentToggleDrawer(conversation.drawer, agentDrawerInspector)
-						}
-					})
+				if _, hit := a.agentHeaderButton(c.Part("inspector"), i18n.Shared(lang, "desktop.agents.inspector.title"), icons.AgentInspector,
+					agentHeaderLook{count: count, on: v.inspectorOpen, wide: showLabels}); hit {
+					c.After(func() { v.inspectorOpen = !v.inspectorOpen })
 				}
-				dock := agentHeaderLook{accent: true, iconSize: 13}
-				if tier != agentTierCompact {
-					dock.text = i18n.Shared(lang, "desktop.agents.dockShort")
-				}
-				if _, hit := a.agentHeaderButton(c.Part("dock"), i18n.Shared(lang, "desktop.agents.moveToSidebar"), icons.ArrowDownLeft, dock); hit {
+				dock := agentHeaderLook{accent: true, wide: showLabels, iconSize: 13, text: i18n.Shared(lang, "desktop.agents.header.dock")}
+				if _, hit := a.agentHeaderButton(c.Part("dock"), i18n.Shared(lang, "desktop.agents.moveToSidebar"), icons.AgentDockSide, dock); hit {
 					c.After(func() { a.dockAgentTab(p, conversation) })
 				}
 				open := v.menu == agentsMenuTab && v.menuFor == conversation
-				more, hit := a.agentHeaderButton(c.Part("more"), i18n.Shared(lang, "desktop.agents.more"), icons.Ellipsis, agentHeaderLook{on: open})
+				more, hit := a.agentHeaderButton(c.Part("more"), i18n.Shared(lang, "desktop.agents.more"), icons.AgentMore, agentHeaderLook{on: open, wide: showLabels})
 				if hit {
 					c.After(func() { v.menu, v.menuFor = agentsMenuTab, conversation })
 				}
-				// A menu that is not open declares nothing, so it takes no name.
 				if open {
 					a.agentsMoreMenu(c.Part("more-menu"), p, more, conversation, agentsMenuTab)
 				}
@@ -427,226 +310,79 @@ func (a *App) agentTabHeader(c ui.C, p *project, conversation *agentConversation
 	})
 }
 
-// agentToggleDrawer is the drawer shown after the button of drawer is clicked with shown open.
-func agentToggleDrawer(shown, drawer agentDrawer) agentDrawer {
-	if shown == drawer {
-		return agentDrawerNone
+// agentShellInspectorOverlay presents the shared inspector state over the conversation below
+// the root's wide-layout breakpoint, with a backdrop that closes it.
+func (a *App) agentShellInspectorOverlay(c ui.C, p *project, conversation *agentConversation) {
+	lang := a.language()
+	closeLabel := i18n.Shared(lang, "desktop.agents.inspector.hide")
+	scrim := ui.ButtonBase(c.Part("backdrop"), closeLabel).Absolute().Inset(0).Background(gfx.RGBA(0, 0, 0, 0.34))
+	if scrim.Clicked() {
+		c.After(func() { a.agentsView.inspectorOpen = false })
 	}
-	return drawer
+	a.agentShellInspectorShadow(c.Part("shadow"))
+	a.agentShellInspectorPanel(c.Part("panel"), p, conversation, 300, false)
 }
 
-// agentSegment declares one segment of the rail's switch between its tabs and reports a click
-// on it; the one shown is raised.
-func (a *App) agentSegment(c ui.C, label string, on bool) bool {
-	tones := a.agentTones()
-	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	button := ui.ButtonBase(c, label).Grow(1).Basis(0).MinWidth(0).Height(22).PadX(6).Radius(5).Items(ui.Center).
-		Justify(ui.Center).Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
-	ink := a.colors.Subtle
-	if on {
-		button = button.Background(a.colors.Editor).Shadow(gfx.ShadowXS)
-		ink = a.colors.Text
+func (a *App) agentShellInspectorShadow(c ui.C) {
+	t := a.agentTokens()
+	shadow := t.shadowPopover
+	ui.Column(c).Absolute().Inset(0).Fill().Draw(func(dc *ui.DrawContext) {
+		width := min(float32(300), dc.Rect.Width)
+		rect := gfx.Rect{X: dc.Rect.X + dc.Rect.Width - width, Y: dc.Rect.Y, Width: width, Height: dc.Rect.Height}
+		dc.Canvas.Shadow(rect, 0, gfx.ShadowStyle{OffsetY: shadow.OffsetY, Blur: shadow.Blur}, shadow.Color)
+		dc.Canvas.Fill(gfx.Rect{X: rect.X - 1, Y: rect.Y - 1, Width: rect.Width + 2, Height: rect.Height + 2}, shadow.Ring)
+	})
+}
+
+func (a *App) agentShellDockedInspector(c ui.C, p *project, conversation *agentConversation, main func()) {
+	v := &a.agentsView
+	v.captureAgentInspectorSplit()
+	if v.inspectorBodyDraw == nil {
+		v.inspectorBodyDraw = func(d *ui.DrawContext) { v.inspectorBodyRect = d.Rect }
+	}
+	width := v.inspectorWidth
+	if width == 0 {
+		width = agentInspectorWidth
+	}
+	ui.Row(c).FillWidth().FillHeight().Draw(v.inspectorBodyDraw).Children(func() {
+		v.inspectorBodyWidth = v.inspectorBodyRect.Width
+		if v.inspectorBodyWidth > 0 && !v.inspectorSplit.Dragging() {
+			maxWidth := min(agentInspectorMaxWidth, max(v.inspectorBodyWidth-shellSplitter-agentCenterMinWidth, agentInspectorMinWidth))
+			width = min(max(width, agentInspectorMinWidth), maxWidth)
+			v.inspectorWidth = width
+			v.inspectorDerived = max(v.inspectorBodyWidth-shellSplitter-width, agentCenterMinWidth)
+			v.inspectorSplit.Pos = v.inspectorDerived
+		}
+		ui.Container(c.Part("main")).Grow(1).Shrink(1).MinWidth(agentCenterMinWidth).FillHeight().Children(main)
+		ui.Splitter(c.Part("inspector-split"), &v.inspectorSplit).Mins(agentCenterMinWidth, agentInspectorMinWidth).Label(a.text.Panel.Resize)
+		a.agentShellInspectorPanel(c.Part("inspector"), p, conversation, width, true)
+	})
+}
+
+func (a *App) agentShellInspectorPanel(c ui.C, p *project, conversation *agentConversation, width float32, docked bool) {
+	t := a.agentTokens()
+	lang := a.language()
+	var panel ui.Box
+	if !docked {
+		panel = ui.Column(c).Absolute().Top(0).Right(0).Bottom(0).Width(width).MaxWidthPercent(100).Background(t.sidebar).
+			Hit(ui.ID(c.Part("panel-hit")), i18n.Shared(lang, "desktop.agents.inspector.title"))
 	} else {
-		button = button.Hover(ui.Look{}.Background(tones.hover))
+		panel = ui.Column(c).Width(width).FillHeight().Shrink(0).Background(t.sidebar).
+			Hit(ui.ID(c.Part("panel-hit")), i18n.Shared(lang, "desktop.agents.inspector.title"))
 	}
-	button.Children(func() {
-		ui.Text(c, label).FontSize(11.5).Weight(gfx.WeightMedium).Color(ink).Ellipsis().Shrink(1).MinWidth(0)
-	})
-	return button.Clicked()
-}
-
-// agentRailBody declares the rail of an editor tab: a switch between the window's
-// conversations and the recorded sessions, then the tab shown. A conversation picked shows in
-// its editor tab, moving there from the tool window; a recorded session picked opens in its own
-// editor tab so the user stays inside the editor workspace.
-func (a *App) agentRailBody(c ui.C, p *project, conversation *agentConversation) {
-	v := &a.agentsView
-	lang := a.language()
-	tones := a.agentTones()
-	ui.Row(c).FillWidth().Height(36).PadX(10).Items(ui.Center).Shrink(0).Children(func() {
-		ui.Row(c).FillWidth().Pad(2).Gap(2).Radius(7).Background(tones.surface2).Children(func() {
-			sessions := i18n.SharedFormat(lang, "desktop.agents.rail.sessions", map[string]string{"count": strconv.Itoa(len(v.conversations))})
-			if a.agentSegment(c.Part("sessions-tab"), sessions, v.railTab == agentRailSessions) {
-				c.After(func() { v.railTab = agentRailSessions })
-			}
-			if a.agentSegment(c.Part("history-tab"), i18n.Shared(lang, "desktop.agents.history"), v.railTab == agentRailHistory) {
-				c.After(func() {
-					v.railTab = agentRailHistory
-					if v.history.refreshedAt.IsZero() && !v.history.refreshing && len(v.readableAgents()) > 0 {
-						a.performed("agents.history.open", surfaceButton)
-						a.refreshAgentHistory(p)
-					}
-				})
-			}
+	if docked {
+		panel = panel.Draw(func(dc *ui.DrawContext) {
+			dc.Canvas.Fill(gfx.Rect{X: dc.Rect.X, Y: dc.Rect.Y, Width: 1, Height: dc.Rect.Height}, t.border)
+		})
+	}
+	panel.Children(func() {
+		if !docked {
+			ui.Column(c).Absolute().Top(0).Bottom(0).Left(0).Width(1).Background(t.border)
+		}
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
+			a.agentInspectorBody(c, p, conversation)
 		})
 	})
-	ui.Divider(c).Background(tones.line)
-	if v.railTab == agentRailHistory {
-		ui.Column(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
-			a.agentsHistoryPanel(c.Part("history"), p, true)
-		})
-		return
-	}
-	ui.Scroll(c.Part("sessions")).Scrollbars().Grow(1).Shrink(1).MinHeight(0).FillWidth().Pad(8).Gap(2).Children(func() {
-		for i, each := range v.conversations {
-			a.agentRailSession(c.KeyInt(i), p, conversation, each)
-		}
-		ui.Column(c).FillWidth().PadSides(6, 0, 0, 0).Children(func() {
-			a.agentRailNew(c.Part("new"), p, conversation)
-		})
-	})
-}
-
-// agentRailSession declares a conversation of the window in the rail: its agent icon, or a
-// spinner while it works, its title and when it last had a prompt or a turn, then its agent and
-// model and whether it is in an editor tab, in the tool window or a stopped/recorded session.
-// Right-clicking offers direct docking, opening, ID copying and closing.
-func (a *App) agentRailSession(c ui.C, p *project, shown, each *agentConversation) {
-	lang := a.language()
-	tones := a.agentTones()
-	small := float32(11)
-	title := agentConversationTitle(each)
-	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	item := ui.ButtonBase(c, title).Column().FillWidth().PadSides(7, 9, 7, 9).Radius(8).Gap(3).
-		Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
-		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring)).Tooltip(title)
-	weight := gfx.WeightRegular
-	if each == shown {
-		item = item.Background(tones.surface2)
-		weight = gfx.WeightMedium
-	}
-	item.Children(func() {
-		ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-			att := conversationAttention(each)
-			switch {
-			case att == agentAttentionNeedsUser:
-				ui.Row(c).Size(8, 8).Radius(4).Background(a.colors.Warning).Shrink(0)
-			case each.transcript.ActiveTurn != 0 || each.continuing:
-				ui.Spinner(c).Size(12, 12)
-			default:
-				ui.Icon(c, a.agentIcon(each.agent.Key())).Size(13, 13).Color(a.colors.Text).Shrink(0)
-			}
-			ui.Text(c, title).FontSize(12.5).Weight(weight).Color(a.colors.Text).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
-			if at := agentConversationActivity(each); !at.IsZero() {
-				ui.Text(c, agentRelativeTime(lang, a.now(), at)).FontSize(small).Color(tones.muted).Shrink(0)
-			}
-		})
-		ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-			meta := each.agent.DisplayName
-			model := each.transcript.Model
-			if usage := each.transcript.Usage; usage != nil && usage.Model != "" {
-				model = usage.Model
-			}
-			if model != "" {
-				meta += " · " + model
-			}
-			ui.Text(c, meta).FontSize(small).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
-			ui.Spacer(c)
-			att := conversationAttention(each)
-			fill, ink, where := tones.surface2, a.colors.Subtle, i18n.Shared(lang, "desktop.agents.inSidebar")
-			switch {
-			case att == agentAttentionNeedsUser:
-				fill, ink, where = tones.surface2, a.colors.Warning, i18n.Shared(lang, "desktop.agents.attention.needsUser")
-			case att == agentAttentionPaused:
-				fill, ink, where = tones.surface2, a.colors.Warning, i18n.Shared(lang, "desktop.agents.attention.paused")
-			case each.isDormantHistory():
-				fill, ink, where = tones.surface2, a.colors.Subtle, i18n.Shared(lang, "desktop.agents.badge.history")
-			case !each.transcript.Live():
-				fill, ink, where = tones.surface2, a.colors.Subtle, i18n.Shared(lang, "desktop.agents.badge.ended")
-			case each.tab != 0:
-				fill, ink, where = tones.accentSoft, tones.accentText, i18n.Shared(lang, "desktop.agents.badge.editor")
-			}
-			ui.Row(c).PadSides(1, 6, 1, 6).Radius(99).Background(fill).Shrink(0).Children(func() {
-				ui.Text(c, where).FontSize(10).Weight(gfx.WeightSemibold).Color(ink)
-			})
-		})
-	})
-	ui.ContextMenu(c.Part("menu"), item, func(menu *ui.MenuItems) {
-		if each.tab == 0 {
-			if menu.Item(i18n.Shared(lang, "desktop.agents.openInEditor")).Icon(icons.ArrowUpRight).Clicked() {
-				c.After(func() {
-					shown.drawer = agentDrawerNone
-					a.openAgentTab(p, each)
-				})
-			}
-		} else {
-			if menu.Item(i18n.Shared(lang, "desktop.agents.moveToSidebar")).Icon(icons.ArrowDownLeft).Clicked() {
-				c.After(func() {
-					shown.drawer = agentDrawerNone
-					a.dockAgentTab(p, each)
-				})
-			}
-		}
-		if session := each.resumableSessionID(); session != "" {
-			if menu.Item(i18n.Shared(lang, "desktop.agents.history.copySessionID")).Icon(icons.Copy).Clicked() {
-				c.After(func() { a.copyAgentText(session) })
-			}
-		}
-		menu.Separator()
-		if menu.Item(i18n.Shared(lang, "desktop.agents.closeSession")).Icon(icons.Trash2).Destructive().Disabled(each.busy || each.continuing).Clicked() {
-			c.After(func() {
-				shown.drawer = agentDrawerNone
-				a.closeConversation(p, each)
-			})
-		}
-	})
-	if item.Clicked() {
-		c.After(func() {
-			shown.drawer = agentDrawerNone
-			a.openAgentTab(p, each)
-		})
-	}
-}
-
-// agentConversationActivity is when the conversation last had a prompt sent or a turn start
-// or end, zero when the window saw none.
-func agentConversationActivity(conversation *agentConversation) time.Time {
-	at := conversation.sentAt
-	for _, turn := range conversation.turnTimes {
-		if turn.started.After(at) {
-			at = turn.started
-		}
-		if turn.ended.After(at) {
-			at = turn.ended
-		}
-	}
-	return at
-}
-
-// agentRailNew declares the rail's button that starts a conversation in a new editor tab, with
-// the one agent configured or one picked from the menu of them.
-func (a *App) agentRailNew(c ui.C, p *project, conversation *agentConversation) {
-	v := &a.agentsView
-	lang := a.language()
-	tones := a.agentTones()
-	label := i18n.Shared(lang, "desktop.agents.new")
-	startable := false
-	for _, agent := range v.catalog {
-		startable = startable || a.canStartConversation(agent)
-	}
-	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	button := ui.ButtonBase(c, label).FillWidth().Height(26).PadX(10).Gap(5).Radius(7).Items(ui.Center).Justify(ui.Center).
-		Border(1, tones.lineStrong).Background(a.colors.Editor).Disabled(!startable).
-		Hover(ui.Look{}.Background(tones.surface2)).Pressed(ui.Look{}.Background(tones.surface2)).
-		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
-	button.Children(func() {
-		ui.Icon(c, icons.Plus).Size(12, 12).Color(a.colors.Text).Shrink(0)
-		ui.Text(c, label).FontSize(11.5).Weight(gfx.WeightMedium).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
-	})
-	if startable && button.Clicked() {
-		c.After(func() {
-			if catalog := v.catalog; len(catalog) == 1 {
-				conversation.drawer = agentDrawerNone
-				a.startConversationIn(p, catalog[0], "", true)
-				return
-			}
-			v.menu, v.menuFor = agentsMenuRailNew, conversation
-		})
-	}
-	// A menu that is not open declares nothing, so it takes no name.
-	if v.menu == agentsMenuRailNew && v.menuFor == conversation {
-		a.agentsNewMenu(c.Part("menu"), p, button, conversation)
-	}
 }
 
 // agentSectionHead declares the head of a section of the inspector or the overview: its title,
@@ -702,7 +438,6 @@ func (a *App) agentInspectorBody(c ui.C, p *project, conversation *agentConversa
 			agentHeaderLook{iconSize: 13}); hit {
 			c.After(func() {
 				v.inspectorOpen = false
-				conversation.drawer = agentDrawerNone
 			})
 		}
 	})
@@ -841,111 +576,64 @@ func (a *App) agentInspectorFile(c ui.C, p *project, conversation *agentConversa
 // hidden: how many files it changed, its plan's progress and how much context it uses, each
 // showing the plan and changes beside it.
 func (a *App) agentOverviewCard(c ui.C, conversation *agentConversation) {
-	v := &a.agentsView
-	lang := a.language()
-	tones := a.agentTones()
-	t := conversation.transcript
-	changed := t.Files.Session
-	files := len(changed)
-	title := i18n.Shared(lang, "desktop.agents.overview.title")
-	hit := ui.ID(c.Part("overview-hit"))
-	ui.Column(c).Absolute().Top(14).Right(18).Width(agentOverviewWidth).Radius(12).Background(a.colors.Ground).
-		Border(1, tones.line).Shadow(gfx.ShadowMD).Pad(6).Gap(2).Hit(hit, title).Children(func() {
-		ui.Row(c).FillWidth().PadSides(3, 8, 4, 8).Children(func() {
-			ui.Text(c, title).FontSize(11).Weight(gfx.WeightSemibold).Color(tones.muted)
+	transcript := conversation.transcript
+	files := len(transcript.Files.Session)
+	done, total := agentPlanProgress(conversation)
+	if files == 0 && total == 0 {
+		return
+	}
+	lang, t := a.language(), a.agentTokens()
+	title := i18n.Shared(lang, "desktop.agents.overview.sessionTitle")
+	show := func() { a.agentsView.inspectorOpen = true }
+	ui.Column(c).Fill().Children(func() {
+		ui.Column(c.Part("overview-shadow")).Absolute().Top(agentOverviewTop).Right(18).Width(agentOverviewWidth).
+			Draw(func(dc *ui.DrawContext) {
+				s := t.shadowFloat
+				dc.Canvas.Shadow(dc.Rect, agentRadiusLG, gfx.ShadowStyle{OffsetY: s.OffsetY, Blur: s.Blur}, s.Color)
+				dc.Canvas.Shadow(dc.Rect, agentRadiusLG, gfx.ShadowStyle{Spread: 1}, s.Ring)
+			}).Children(func() {
+			ui.Column(c).FillWidth().Radius(agentRadiusLG).Background(t.elevated).
+				Border(1, t.borderSubtle).Pad(10).Gap(6).Hit(ui.ID(c.Part("overview-hit")), title).Children(func() {
+				ui.Row(c).FillWidth().PadSides(0, 0, 2, 0).Height(17.75).Children(func() {
+					ui.Text(c, title).FontSize(10.5).LineHeight(15.75).Weight(gfx.WeightSemibold).Color(t.textMuted)
+				})
+				if files > 0 {
+					value := i18n.SharedFormat(lang, "desktop.agents.overview.reviewValue", map[string]string{"count": strconv.Itoa(files)})
+					if files == 1 {
+						value = i18n.Shared(lang, "desktop.agents.overview.reviewValueOne")
+					}
+					if a.agentOverviewRow(c.Part("reviews"), i18n.Shared(lang, "desktop.agents.overview.reviewLabel"), value) {
+						c.After(show)
+					}
+				}
+				if total > 0 {
+					value := i18n.SharedFormat(lang, "desktop.agents.overview.planValue", map[string]string{"done": strconv.Itoa(done), "total": strconv.Itoa(total)})
+					if a.agentOverviewRow(c.Part("plan"), i18n.Shared(lang, "desktop.agents.overview.planLabel"), value) {
+						c.After(show)
+					}
+				}
+				if usage, ok := agentContextFraction(transcript.Usage); ok {
+					value := i18n.SharedFormat(lang, "desktop.agents.overview.usageValue", map[string]string{"percent": agentPercent(usage)})
+					if a.agentOverviewRow(c.Part("usage"), i18n.Shared(lang, "desktop.agents.overview.usageLabel"), value) {
+						c.After(show)
+					}
+				}
+			})
 		})
-		show := func() { v.inspectorOpen = true }
-		reviews := i18n.SharedFormat(lang, "desktop.agents.overview.reviews", map[string]string{"count": strconv.Itoa(files)})
-		if files == 1 {
-			reviews = i18n.Shared(lang, "desktop.agents.overview.reviewsOne")
-		}
-		if a.agentOverviewRow(c.Part("reviews"), icons.Pencil, reviews, "", false) {
-			// With changes, Review opens the first one's diff; Files lists them all.
-			if len(changed) > 0 {
-				p := a.project
-				c.After(func() { a.openAgentChangedFileDiff(p, conversation, changed[0], changed) })
-			} else {
-				c.After(show)
-			}
-		}
-		if done, total := agentPlanProgress(conversation); total > 0 {
-			plan := i18n.SharedFormat(lang, "desktop.agents.overview.plan", map[string]string{"done": strconv.Itoa(done), "total": strconv.Itoa(total)})
-			if a.agentOverviewRow(c.Part("plan"), icons.ListChecks, plan, "", false) {
-				c.After(show)
-			}
-		}
-		if a.agentOverviewRow(c.Part("files"), icons.FileCode, i18n.Shared(lang, "desktop.agents.overview.files"), strconv.Itoa(files), false) {
-			c.After(show)
-		}
-		if usage, ok := agentContextFraction(t.Usage); ok {
-			label := i18n.SharedFormat(lang, "desktop.agents.overview.usage", map[string]string{"percent": agentPercent(usage)})
-			if a.agentOverviewRow(c.Part("usage"), icons.Gauge, label, "", true) {
-				c.After(show)
-			}
-		}
 	})
 }
 
-// agentOverviewRow declares a row of the overview card, with a figure or a chevron at its end,
-// and reports a click on it.
-func (a *App) agentOverviewRow(c ui.C, icon gfx.Icon, label, figure string, chevron bool) bool {
-	tones := a.agentTones()
+// agentOverviewRow reports a click on a row of the floating overview.
+func (a *App) agentOverviewRow(c ui.C, label, value string) bool {
+	t := a.agentTokens()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	row := ui.ButtonBase(c, label).FillWidth().Height(27).PadX(8).Gap(6).Radius(7).Items(ui.Center).
-		Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
+	row := ui.ButtonBase(c, label).FillWidth().Height(26).PadSides(5, 6, 5, 6).Gap(6).Radius(agentRadiusXS).
+		Justify(ui.Between).Items(ui.Center).Hover(ui.Look{}.Background(t.surfaceHover)).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 	row.Children(func() {
-		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(7).Items(ui.Center).Children(func() {
-			ui.Icon(c, icon).Size(12, 12).Color(a.colors.Subtle).Shrink(0)
-			ui.Text(c, label).FontSize(12).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
-		})
-		if figure != "" {
-			ui.Text(c, figure).FontSize(11).Color(a.colors.Subtle).Shrink(0)
-		}
-		if chevron {
-			ui.Icon(c, icons.ChevronRight).Size(11, 11).Color(a.colors.Subtle).Shrink(0)
-		}
+		ui.Text(c, label).FontSize(11.5).LineHeight(16).Color(t.textSecondary).Ellipsis().Shrink(1).MinWidth(0).
+			StateFrom(row).Hover(ui.Look{}.Color(t.textPrimary))
+		ui.Text(c, value).FontSize(11).LineHeight(15).Weight(gfx.WeightMedium).Color(t.textPrimary).Mono().Shrink(0)
 	})
 	return row.Clicked()
-}
-
-// agentTabDrawer declares the rail an editor tab too narrow for its rails shows over its
-// conversation, and a scrim under it that closes it.
-func (a *App) agentTabDrawer(c ui.C, p *project, conversation *agentConversation) {
-	lang := a.language()
-	tones := a.agentTones()
-	label := i18n.Shared(lang, "desktop.agents.drawer.close")
-	scrim := ui.ButtonBase(c.Part("scrim"), label).Absolute().Inset(0).Background(gfx.RGBA(15, 23, 42, 0.24))
-	if scrim.Clicked() {
-		c.After(func() { conversation.drawer = agentDrawerNone })
-	}
-	// Declared after the scrim, the drawer is over it and takes the clicks on it.
-	left := conversation.drawer == agentDrawerRail
-	name := i18n.Shared(lang, "desktop.agents.inspector.title")
-	if left {
-		name = i18n.Shared(lang, "desktop.agents.rail.toggle")
-	}
-	hit := ui.ID(c.Part("panel-hit"))
-	panel := ui.Row(c.Part("panel")).Absolute().Top(0).Bottom(0).Width(agentDrawerWidth).Background(a.colors.Editor).
-		Shadow(gfx.ShadowMD).Hit(hit, name)
-	if left {
-		panel = panel.Left(0)
-	} else {
-		panel = panel.Right(0)
-	}
-	panel.Children(func() {
-		if !left {
-			ui.Column(c).Width(1).FillHeight().Shrink(0).Background(tones.lineStrong)
-		}
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
-			if left {
-				a.agentRailBody(c, p, conversation)
-			} else {
-				a.agentInspectorBody(c, p, conversation)
-			}
-		})
-		if left {
-			ui.Column(c).Width(1).FillHeight().Shrink(0).Background(tones.lineStrong)
-		}
-	})
 }
