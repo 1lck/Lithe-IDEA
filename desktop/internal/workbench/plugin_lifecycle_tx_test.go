@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -168,9 +170,7 @@ func writeTxPluginPackage(t *testing.T, pluginRoot, id, version, manifest string
 		t.Fatal(err)
 	}
 	if withProviderBinary {
-		if err := os.WriteFile(filepath.Join(dir, "provider"), []byte("#!/bin/sh\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		copyTestBinary(t, filepath.Join(dir, "provider"))
 	}
 	return dir
 }
@@ -234,7 +234,20 @@ func writeTxServerExecutable(t *testing.T, dir string) {
 	if err := os.MkdirAll(filepath.Dir(server), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(server, []byte("#!/bin/sh\n"), 0o755); err != nil {
+	copyTestBinary(t, server)
+}
+
+func linkWorkbenchDirectory(t *testing.T, target, link string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if output, err := exec.CommandContext(ctx, "cmd.exe", "/d", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
+			t.Fatalf("create directory junction: %v\n%s", err, output)
+		}
+		return
+	}
+	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -789,9 +802,7 @@ func TestWorkbenchPluginLifecycleSymlinkPeerWindowDetachesAndRefreshes(t *testin
 	prefs := newPluginSnapshotStore(t)
 	realRoot := t.TempDir()
 	linkRoot := filepath.Join(t.TempDir(), "plugins-link")
-	if err := os.Symlink(realRoot, linkRoot); err != nil {
-		t.Fatal(err)
-	}
+	linkWorkbenchDirectory(t, realRoot, linkRoot)
 	dir := writeTxPluginPackage(t, realRoot, id, "1.0.0", providerTestsManifest, true)
 	if err := pluginstate.New(prefs).SetEnabled(id, true); err != nil {
 		t.Fatal(err)

@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -517,9 +519,7 @@ func TestLifecycleRootNormalizationMatchesEquivalentPaths(t *testing.T) {
 
 	linkParent := t.TempDir()
 	linkRoot := filepath.Join(linkParent, "plugins-symlink")
-	if err := os.Symlink(root, linkRoot); err != nil {
-		t.Fatal(err)
-	}
+	linkTxDirectory(t, root, linkRoot)
 	serviceSym, err := OpenAnother(&fakeKernel{}, prefs, linkRoot)
 	if err != nil {
 		t.Fatal(err)
@@ -597,5 +597,20 @@ func TestCommitInstallPreservesCleanupError(t *testing.T) {
 	}
 	if !errors.Is(out.CleanupErr, wantCleanupErr) {
 		t.Fatalf("CleanupErr = %v, want %v (named return regression)", out.CleanupErr, wantCleanupErr)
+	}
+}
+
+func linkTxDirectory(t *testing.T, target, link string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if output, err := exec.CommandContext(ctx, "cmd.exe", "/d", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
+			t.Fatalf("create directory junction: %v\n%s", err, output)
+		}
+		return
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
 	}
 }
