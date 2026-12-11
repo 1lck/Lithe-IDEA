@@ -189,6 +189,27 @@ func TestAgentProtoParityShell(t *testing.T) {
 					if scene.name == "31-all-in-editor" && pp.look.theme == "dark" && pp.look.language == "zh-Hans" {
 						agentShellAssertEditorSessions(t, dump)
 						agentShellAssertEditorSessionsHover(t, dump, pp.h.app.agentTokens().surface, pp.h.app.agentTokens().accentBorder)
+						dockHit := protoHit{}
+						for _, hit := range dump.Hits {
+							if hit.Label == i18n.Shared(pp.h.app.language(), "desktop.agents.editorList.dockBack") {
+								dockHit = hit
+								break
+							}
+						}
+						if dockHit.Rect.Width == 0 {
+							t.Fatal("missing first editor card dock-back hit")
+						}
+						nextTab := pp.h.app.agentsView.nextTab
+						if err := pp.h.driver.Click(root.X+dockHit.Rect.X+dockHit.Rect.Width/2, root.Y+dockHit.Rect.Y+dockHit.Rect.Height/2); err != nil {
+							t.Fatalf("click first editor card dock-back button: %v", err)
+						}
+						pp.frame()
+						if conv.tab != 0 {
+							t.Errorf("dock-back click left first conversation in tab %d", conv.tab)
+						}
+						if pp.h.app.agentsView.nextTab != nextTab {
+							t.Errorf("dock-back click changed next editor tab id from %d to %d", nextTab, pp.h.app.agentsView.nextTab)
+						}
 					}
 					if scene.name == "01-sidebar-default" || scene.name == "21-new-empty-conv" {
 						agentShellAssertHeader(pp.t, dump, pp.h.app.language(), 0)
@@ -255,10 +276,17 @@ func agentShellAssertOverviewHover(t *testing.T, dump protoDump, fill, ink gfx.C
 	if !found {
 		t.Errorf("hover fill missing on first overview row, want %s", protoColor(fill))
 	}
+	labelFound := false
 	for _, text := range dump.Texts {
 		if text.Text == "审阅变更" && text.Color != protoColor(ink) {
 			t.Errorf("hover label color = %s, want %s", text.Color, protoColor(ink))
 		}
+		if text.Text == "审阅变更" {
+			labelFound = true
+		}
+	}
+	if !labelFound {
+		t.Error("missing hovered overview review label")
 	}
 }
 
@@ -343,7 +371,16 @@ func agentShellAssertEditorSessions(t *testing.T, dump protoDump) {
 	agentShellNear(t, "editor heading x", heading.Rect.X, 36)
 	agentShellNear(t, "editor heading y", heading.Rect.Y, 74)
 	agentShellNear(t, "editor heading height", heading.Rect.Height, 19.5)
-	hint := find("点击卡片可跳转到对应标签页，或点击右侧「↙」将其停靠回侧栏。")
+	hint := protoText{}
+	for _, item := range dump.Texts {
+		if strings.HasPrefix(item.Text, "点击卡片可跳转到对应标签页") {
+			hint = item
+			break
+		}
+	}
+	if hint.Text == "" {
+		t.Error("missing editor overview hint")
+	}
 	agentShellNear(t, "editor hint x", hint.Rect.X, 36)
 	agentShellNear(t, "editor hint y", hint.Rect.Y, 99.5)
 	// Probe 31-all-in-editor-dark.json, prototype CSS 1392–1403.
@@ -367,22 +404,13 @@ func agentShellAssertEditorSessions(t *testing.T, dump protoDump) {
 		agentShellNear(t, fmt.Sprintf("editor card %d width", index), cards[index].Rect.Width, 356)
 		agentShellNear(t, fmt.Sprintf("editor card %d height", index), cards[index].Rect.Height, 57.25)
 	}
-	first := protoHit{}
-	for _, hit := range dump.Hits {
-		if hit.Label == "重构订单幂等校验" {
-			first = hit
-			break
-		}
-	}
-	agentShellNear(t, "first editor card x", first.Rect.X, 36)
-	agentShellNear(t, "first editor card y", first.Rect.Y, 147.5)
-	agentShellNear(t, "first editor card width", first.Rect.Width, 356)
-	agentShellNear(t, "first editor card height", first.Rect.Height, 57.25)
 	for index, title := range titles {
 		found := false
+		var titleText protoText
 		for _, item := range dump.Texts {
 			if item.Text == title {
 				found = true
+				titleText = item
 				wantX := float32(74)
 				if index == 2 {
 					wantX = 69
@@ -394,6 +422,16 @@ func agentShellAssertEditorSessions(t *testing.T, dump protoDump) {
 		if !found {
 			t.Errorf("missing editor title %q", title)
 		}
+		subFound := false
+		for _, item := range dump.Texts {
+			if strings.Contains(item.Text, " · ") && math.Abs(float64(item.Rect.Y-(titleText.Rect.Y+18.75))) <= 1 {
+				subFound = true
+				agentShellNear(t, fmt.Sprintf("editor subtitle %d y", index), item.Rect.Y, titleText.Rect.Y+18.75)
+			}
+		}
+		if !subFound {
+			t.Errorf("missing editor subtitle for %q", title)
+		}
 	}
 	badgeFound := false
 	for _, box := range dump.Boxes {
@@ -404,18 +442,27 @@ func agentShellAssertEditorSessions(t *testing.T, dump protoDump) {
 	if !badgeFound {
 		t.Error("missing first editor card's 17 by 17 agent badge")
 	}
+	dockFound, newFound := false, false
 	for _, hit := range dump.Hits {
 		if hit.Label == i18n.Shared(i18n.Chinese, "desktop.agents.editorList.dockBack") {
+			dockFound = true
 			agentShellNear(t, "dock button x", hit.Rect.X, 354)
 			agentShellNear(t, "dock button width", hit.Rect.Width, 26)
 			agentShellNear(t, "dock button height", hit.Rect.Height, 26)
 		}
 		if hit.Label == i18n.Shared(i18n.Chinese, "desktop.agents.editorList.newInSidebar") {
+			newFound = true
 			agentShellNear(t, "new button x", hit.Rect.X, 36)
 			agentShellNear(t, "new button y", hit.Rect.Y, 359.25)
 			agentShellNear(t, "new button width", hit.Rect.Width, 356)
 			agentShellNear(t, "new button height", hit.Rect.Height, 27)
 		}
+	}
+	if !dockFound {
+		t.Error("missing editor-list dock-back hit")
+	}
+	if !newFound {
+		t.Error("missing editor-list new-session hit")
 	}
 }
 
@@ -1018,7 +1065,7 @@ func agentShellAssertHistory(t *testing.T, dump protoDump, host protoHost) {
 		t.Errorf("history session rect = %+v, want %+v", session.Rect, wantSession)
 	}
 	if title == nil || math.Abs(float64(title.Rect.X-17)) > 1 || math.Abs(float64(title.Rect.Y-153.63)) > 1 {
-		t.Errorf("history title = %v, want x=17 y=155", title)
+		t.Errorf("history title = %v, want x=17 y=153.63", title)
 	}
 	if subagent == nil || math.Abs(float64(subagent.Rect.Height-18)) > 1 {
 		t.Errorf("first history subagent toggle text = %v, want height 18", subagent)

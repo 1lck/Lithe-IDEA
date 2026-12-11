@@ -353,7 +353,7 @@ func (a *App) agentsEditorSessionsOverview(c ui.C, p *project, sessions []*agent
 				ui.Wrap(c, i18n.Shared(lang, "desktop.agents.editorList.heading")).FillWidth().FontSize(13).
 					Weight(gfx.WeightSemibold).Color(tokens.textPrimary).LineHeight(19.5)
 				ui.Wrap(c, i18n.Shared(lang, "desktop.agents.editorList.hint")).FillWidth().FontSize(12).
-					Color(tokens.textSecondary).LineHeight(18).Height(36)
+					Color(tokens.textSecondary).LineHeight(18).Width(320).MaxLines(2)
 			})
 			for i, each := range sessions {
 				key := c.KeyInt(i)
