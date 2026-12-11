@@ -18,7 +18,7 @@
 
 ## P9 trigger popup follow-up
 
-Commit pending: `fix(agents): match the prototype trigger badges and sublines`.
+Commit `628bee7cf` fixed the trigger badges and sublines.
 
 | Asserted property | Probe value | Native value |
 |---|---|---|
@@ -54,6 +54,20 @@ Side-by-side image: `runs/dock2/sbs/14-perm-mode-popup-dark-zh-P9-mode-fix.png`.
 | `.pop-item` | model rows | 30px rows, selected check, 6px radius (15 probe) | 30px button with check, native theme hover (`agents_model_picker.go:120`) | A |
 | `.effort-box` / `.effort-ticks` | slider layout | labeled track, thumb, four ticks and labels (15-model-popup-dark-dock.json) | Viva slider marks have no separate tick-label presentation (`agents_chat_view.go:1805`) | B |
 
+### P9 model popup and effort box correction
+
+Commit `6bd9cff10` matched the prototype model popup rows, search rule and effort box.
+
+| Asserted property | Probe value | Native value |
+|---|---|---|
+| model popup and search | 286×286; search row 31.5 high, input 12px text and 16.5 high (`runs/dock/probe/15-model-popup-dark-dock.json`) | 286×286 with shared popover surface and 1px search rule; 12pt input text |
+| model list | four-option list 170px high, rows 43.5px with 2px gaps; two-option list 99px; one description-free row 28.5px (probe 15; CSS 1522–1536) | content-derived list and row sizes; scrollbar gutter 7px only when overflowing |
+| selected option | `accentSoft` fill, `accentText` title, centered 11.2×15.5 check glyph (probe 15; CSS 1526–1532) | selected fill and title use tokens; check remains 12×12 icon (V) |
+| effort box | 284×82.5, heading at +10, slider 16px high, ticks at +47.5, popup total 286px (runs/dock2/probe/16-model-effort-dark.json; CSS 1539–1542) | geometry and text assertions pass; range is 260px vs prototype 262px from browser inline-block margin overflow (V) |
+| narrow popup | composer width 260px gives popup width 244px | 244px in permission and model popup narrow cases |
+
+Side-by-side image: `runs/dock2/sbs/15-model-popup-dark-zh-P9-model-fix.png`.
+
 ## P9 usage cards
 
 | prototype selector | property | prototype value (probe file) | native value (dump file or file:line) | class |
@@ -73,6 +87,10 @@ Side-by-side image: `runs/dock2/sbs/14-perm-mode-popup-dark-zh-P9-mode-fix.png`.
 
 - P9 trigger popup C: modified and added file status needs per-path VCS state in the composer. No VCS call was added.
 - P9 trigger popup C: file-kind badges (C for a class, T for a test, prototype.html 2171–2174) need a file kind from the language plugin. Native shows the generic extension badge.
+- P9 model popup C: additional session configuration options are native data and do not appear in the prototype.
+- P9 model popup V: the selected check uses Viva's 12×12 icon in place of the 11.2×15.5 text glyph from probe 15.
+- P9 model popup V: the range is 260pt wide in native and 262px in the prototype because the browser's inline-block margin overflows by 2px (Viva `base/layout.go:42`).
+- P9 model popup V: Viva paints its own track and thumb (pinned Viva `components/slider.go:145`), which differ visibly from the browser range control in the side-by-side image.
 - P9 usage card V: Viva hovercard does not expose a custom surface/shadow or prototype-compatible hover-open geometry through its public options. Its source line will be recorded after inspecting the pinned module.
 
 ## P9 trigger popup values
@@ -91,7 +109,7 @@ Side-by-side images: `runs/dock2/sbs/11-trigger-at-dark-zh-P9-trigger.png`, `run
 
 ## Changes needed outside my ownership
 
-None identified yet.
+Exact model slider parity needs a Viva styling hook for the track and thumb in `components/slider.go:145`.
 
 ## Questions
 
@@ -99,7 +117,7 @@ None.
 
 ## P9 permission popup inset correction
 
-Commit pending: `fix(agents): match the prototype permission popup insets`.
+Commit `6c452fd0d` matched the prototype permission popup insets.
 
 | Asserted property | Probe value | Native value |
 |---|---|---|
@@ -109,6 +127,12 @@ Commit pending: `fix(agents): match the prototype permission popup insets`.
 | popup height | 181.3px including border, heading, list padding, rows and gaps | 181.5pt |
 
 Side-by-side image: `runs/dock2/sbs/14-perm-mode-popup-dark-zh-P9-insets.png`.
+
+## Model popup SPEC §10 verification
+
+- The dock2 visual suite passed in all four looks (`model-four-look.log`, 19.688s).
+- The tagged `Agent` suite passed (`model-agent-visual-tests.log`, 12.696s). The untagged suite passed on retry (`model-agent-tests-retry.log`, 14.561s). Its first run reported `TestAgentPastedPictureIsSavedAndAttached`: `after the paste: prompt "what is wrong in this screenshot?", can send false`.
+- Vet, both i18n checks, runtime bundle immutability, `git diff --check`, and `gofmt -l` passed.
 
 ## P9 permission list row constants
 
