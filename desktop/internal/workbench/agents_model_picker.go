@@ -93,7 +93,7 @@ func (a *App) agentModelList(c ui.C, p *project, conversation *agentConversation
 				ui.Icon(c, icons.Search).Size(12, 12).Color(tokens.textMuted).Shrink(0)
 				field = ui.TextFieldBase(c.Part("search-field"), &st.query, label, label).FillWidth().Height(16.5).AutoFocus().FontSize(12).LineHeight(16.5).Color(tokens.textPrimary)
 			})
-			ui.Divider(c.Part("search-rule")).FillWidth().Height(1).Background(tokens.borderSubtle)
+			ui.Divider(c).FillWidth().Height(1).Background(tokens.borderSubtle)
 		})
 		// The field claims Up, Down and Enter, before its caret or the page's routes see them,
 		// so the arrows move the list's keys while the user types a filter.

@@ -161,9 +161,9 @@ func (a *App) agentHistoryFilter(c ui.C, p *project, anchor ui.Box, lang i18n.La
 	closed := a.agentPopover(c, anchor, &open, spec, func() {
 		t := a.agentTokens()
 		ui.Column(c).FillWidth().Gap(10).Hit(ui.ID(c.Part("filter-body")), i18n.Shared(lang, "desktop.agents.history.filter.title")).Children(func() {
-			ui.Text(c.Part("filter-title"), i18n.Shared(lang, "desktop.agents.history.filter.title")).FontSize(12).Weight(gfx.WeightSemibold).LineHeight(18).Color(t.textPrimary)
+			ui.Text(c, i18n.Shared(lang, "desktop.agents.history.filter.title")).FontSize(12).Weight(gfx.WeightSemibold).LineHeight(18).Color(t.textPrimary)
 			ui.Column(c.Part("scope")).FillWidth().Gap(5).Children(func() {
-				ui.Text(c.Part("scope-label"), i18n.Shared(lang, "desktop.agents.history.filterScopeShort")).FontSize(small).LineHeight(16.5).Color(t.textMuted)
+				ui.Text(c, i18n.Shared(lang, "desktop.agents.history.filterScopeShort")).FontSize(small).LineHeight(16.5).Color(t.textMuted)
 				ui.Row(c.Part("scope-choices")).FillWidth().Gap(4).Items(ui.Center).Children(func() {
 					for _, option := range []struct {
 						scope agentHistoryScope
@@ -197,7 +197,7 @@ func (a *App) agentHistoryFilter(c ui.C, p *project, anchor ui.Box, lang i18n.La
 				})
 			})
 			ui.Column(c.Part("agent-filter")).FillWidth().Gap(5).Children(func() {
-				ui.Text(c.Part("agent-filter-label"), i18n.Shared(lang, "desktop.agents.history.filter.agentHeading")).FontSize(small).LineHeight(16.5).Color(t.textMuted)
+				ui.Text(c, i18n.Shared(lang, "desktop.agents.history.filter.agentHeading")).FontSize(small).LineHeight(16.5).Color(t.textMuted)
 				if len(v.readableAgents()) == 0 {
 					return
 				}

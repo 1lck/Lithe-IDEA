@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
 )
@@ -827,4 +828,143 @@ func TestAgentFailedExitShowsLastDiagnosticLine(t *testing.T) {
 	if !h.shows("upstream connection closed") {
 		t.Fatal("the failed process diagnostic is missing from the conversation")
 	}
+}
+
+// Leaf UI elements (Text, Paragraph, Icon, Divider) and helpers that forward directly to them or
+// to raw frame popups must not receive Viva identity names (Part, Key, KeyInt), which causes dev
+// builds to panic on unusedName.
+func TestAgentViewsKeepLeafElementsUnnamed(t *testing.T) {
+	t.Run("empty_stream", func(t *testing.T) {
+		conversation := sampleAgentConversation()
+		h := showAgentConversation(t, conversation)
+		if !h.shows("Sample") {
+			t.Fatal("the empty stream did not show the agent name")
+		}
+	})
+
+	t.Run("expanded_thought", func(t *testing.T) {
+		conversation := workedTurn(false)
+		conversation.agent = sampleAgentConversation().agent
+		var thoughtSerial uint64
+		for _, entry := range conversation.transcript.Entries {
+			if entry.Kind == agents.EntryThought {
+				thoughtSerial = entry.Serial
+				break
+			}
+		}
+		if thoughtSerial == 0 {
+			t.Fatal("workedTurn missing thought entry")
+		}
+		conversation.toggleExpanded(thoughtSerial)
+		h := showAgentConversation(t, conversation)
+		if !h.shows("Look at the sum") {
+			t.Fatal("the expanded thought body is not shown")
+		}
+	})
+
+	t.Run("settings_popover_model_and_effort", func(t *testing.T) {
+		conversation := sampleAgentConversation()
+		fixturePrompt(conversation.transcript, "Check settings")
+		fixtureAccepted(conversation.transcript, 1)
+		fixtureEvent(conversation.transcript, agents.Event{Kind: "message", Turn: 1, Role: "assistant", MessageID: "m1", Text: "Ready."})
+		fixtureEvent(conversation.transcript, agents.Event{Kind: "configOptions", ConfigOptions: sessionSettings("model-a", "medium")})
+		h := showAgentConversation(t, conversation)
+		h.clickNamed("Model A · Medium")
+		h.settle()
+		if !conversation.settingsOpen || !h.shows(i18n.Shared(h.app.language(), "desktop.agents.dock2.reasoningEffort")) || !h.shows("Model B") {
+			t.Fatal("the settings popover did not render model list and reasoning effort slider")
+		}
+	})
+
+	t.Run("history_filter_popover", func(t *testing.T) {
+		fake := &recordCore{lines: []uint64{10}}
+		fake.sessions = []agents.RecordedSession{recordedSession(fake, "Fix cart total")}
+		h := showAgentHistory(t, fake)
+		lang := h.app.language()
+		h.clickNamed(i18n.Shared(lang, "desktop.agents.history.filter"))
+		h.settle()
+		if h.app.agentsView.history.popup != agentPopupFilter ||
+			!h.shows(i18n.Shared(lang, "desktop.agents.history.filter.title")) ||
+			!h.shows(i18n.Shared(lang, "desktop.agents.history.filter.agentHeading")) {
+			t.Fatal("the history filter popover did not render its heading and agent filter")
+		}
+	})
+
+	t.Run("prompt_preview", func(t *testing.T) {
+		conversation := sampleAgentConversation()
+		fixturePrompt(conversation.transcript, "First prompt")
+		fixtureAccepted(conversation.transcript, 1)
+		fixtureEvent(conversation.transcript, agents.Event{Kind: "message", Turn: 1, Role: "assistant", MessageID: "m1", Text: "First answer."})
+		fixturePrompt(conversation.transcript, "Second prompt")
+		fixtureAccepted(conversation.transcript, 2)
+		fixtureEvent(conversation.transcript, agents.Event{Kind: "message", Turn: 2, Role: "assistant", MessageID: "m2", Text: "Second answer."})
+		h := showAgentConversation(t, conversation)
+		h.app.post(func(*App) { conversation.navCard = 1 })
+		h.redraw()
+		h.settle()
+		if !h.shows("First prompt") || !h.shows("1 of 2") {
+			t.Fatal("the prompt navigator preview card is not shown")
+		}
+	})
+
+	t.Run("diff_gap", func(t *testing.T) {
+		conversation := sampleAgentConversation()
+		root := t.TempDir()
+		path := filepath.Join(root, "cart.go")
+		var oldLines, newLines []string
+		for i := 1; i <= 140; i++ {
+			line := fmt.Sprintf("line %03d", i)
+			oldLines = append(oldLines, line)
+			if i == 1 || i >= 12 {
+				newLines = append(newLines, fmt.Sprintf("changed %03d", i))
+			} else {
+				newLines = append(newLines, line)
+			}
+		}
+		oldText := strings.Join(oldLines, "\n") + "\n"
+		newText := strings.Join(newLines, "\n") + "\n"
+		agentTurnWith(conversation, agents.Event{
+			Kind: "toolCall", Turn: 1, ToolCallID: "t1", ToolKind: "edit", Status: "completed", Title: "Edit cart.go",
+			Diff: &agents.ToolDiff{Path: path, OldText: &oldText, NewText: newText},
+		})
+		serial := conversation.transcript.ToolCall(1, "t1").Serial
+		conversation.toggleExpanded(serial)
+		h := showAgentConversation(t, conversation)
+		d := awaitAgentDiff(h, conversation, "t1")
+		if !d.previewTruncated {
+			t.Fatal("expected diff preview to be truncated")
+		}
+		h.redraw()
+		h.settle()
+		if !h.shows("⋯") {
+			t.Fatal("unified diff preview did not show gap marker")
+		}
+		h.app.post(func(*App) { h.app.openAgentTab(h.app.project, conversation) })
+		h.redraw()
+		h.settle()
+		if !h.shows("⋯") {
+			t.Fatal("split diff preview did not show gap marker")
+		}
+		// Ensure a trailing gap mark followed directly by the truncation divider also keeps its
+		// KeyInt on a container instead of leaking onto ui.Text("⋯").
+		h.app.post(func(*App) {
+			d.preview = append(d.preview, core.GitDiffLine{LineType: agentDiffGap})
+			d.previewTruncated = true
+		})
+		h.redraw()
+		h.settle()
+		h.app.post(func(*App) { h.app.dockAgentTab(h.app.project, conversation) })
+		h.redraw()
+		h.settle()
+	})
+
+	t.Run("ended_prompt_card", func(t *testing.T) {
+		conversation := sampleAgentConversation()
+		fixturePrompt(conversation.transcript, "Finished task")
+		conversation.transcript.Exit = &agents.Exit{Reason: "closed"}
+		h := showAgentConversation(t, conversation)
+		if !h.shows(i18n.Shared(h.app.language(), "desktop.agents.ended")) {
+			t.Fatal("ended conversation notice is not shown")
+		}
+	})
 }
