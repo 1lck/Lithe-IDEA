@@ -611,8 +611,8 @@ func (a *App) pluginServerExited(pluginID string, server *pluginServer, serveErr
 			var providerID, channel, version string
 			if server.session != nil {
 				providerID = server.session.Session.ProviderID
-				if providerID == "" {
-					providerID = pluginservice.LanguageServerProviderIDForContext(pluginID, server.session.ContextID)
+				if providerID == "" && server.session.WorkspaceID != "" {
+					providerID = pluginservice.LanguageServerProviderIDForWorkspace(pluginID, server.session.WorkspaceID)
 				}
 				channel = server.session.Session.Channel
 				version = server.session.Version
@@ -827,11 +827,11 @@ func (a *App) languageServerProviderID(p *project, pluginID string) string {
 	if pluginID == "" {
 		return ""
 	}
-	contextID := ""
-	if p != nil {
-		contextID = p.pluginContext.ContextID
+	workspaceID := ""
+	if p != nil && p.root != "" && a.plugins != nil && a.plugins.Contexts != nil {
+		workspaceID = a.plugins.Contexts.RootID(pluginID, p.root)
 	}
-	return pluginservice.LanguageServerProviderIDForContext(pluginID, contextID)
+	return pluginservice.LanguageServerProviderIDForWorkspace(pluginID, workspaceID)
 }
 
 func (a *App) recordPluginServerFailure(p *project, languageID, pluginID, version string, err error) {

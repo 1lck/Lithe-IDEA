@@ -196,7 +196,7 @@ func lspLogTarget(shown *pluginServer, shownFailed *failedPluginServer) (targetK
 		providerID = shown.session.Session.ProviderID
 		if providerID == "" {
 			if pluginID != "" {
-				providerID = pluginservice.LanguageServerProviderIDForContext(pluginID, shown.session.ContextID)
+				providerID = pluginservice.LanguageServerProviderIDForWorkspace(pluginID, shown.session.WorkspaceID)
 			} else {
 				providerID = shown.session.LanguageID
 			}
@@ -210,11 +210,7 @@ func lspLogTarget(shown *pluginServer, shownFailed *failedPluginServer) (targetK
 		providerID = shownFailed.providerID
 		if providerID == "" {
 			if pluginID != "" {
-				contextID := ""
-				if shownFailed.project != nil {
-					contextID = shownFailed.project.pluginContext.ContextID
-				}
-				providerID = pluginservice.LanguageServerProviderIDForContext(pluginID, contextID)
+				providerID = pluginservice.LanguageServerProviderID(pluginID)
 			} else {
 				providerID = shownFailed.languageID
 			}

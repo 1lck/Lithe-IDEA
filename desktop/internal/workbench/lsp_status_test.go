@@ -1519,12 +1519,68 @@ func TestLSPLogIsolatesSameSyntheticPluginAcrossOpenProjects(t *testing.T) {
 		t.Fatal("project B live record leaked into project A LSP Logs tab")
 	}
 
+	// Closing and reopening Project B in the same desktop session allocates a fresh ContextID
+	// for lifecycle checks, yet preserves the opaque WorkspaceID log channel so earlier logs
+	// from Project B remain visible alongside post-reopen logs (without mixing Project A).
+	prevContextID := serverB.session.ContextID
+	prevWorkspaceID := serverB.session.WorkspaceID
+	prevChannel := serverB.session.Session.Channel
+	tabB.closeProject()
+	h.await("project B tab closed", func() bool {
+		return len(tabA.sessions.list) == 1 && tabB.project == nil
+	})
+	tabA.openProject(projB)
+	h.await("reopened project B tab active", func() bool {
+		return len(tabA.sessions.list) == 2 && tabA.sessions.active != tabA && tabA.sessions.active.project != nil
+	})
+	tabB2 := tabA.sessions.active
+	tabB2.editor.lsp.debounce = 0
+	tabB2.editor.lsp.debounceSet = true
+	tabB2.openFile(tabB2.project, filepath.Join(projB, "main.mock"))
+	h.await("reopened project B synthetic LSP server ready", func() bool {
+		tabB2.pluginServerMu.Lock()
+		defer tabB2.pluginServerMu.Unlock()
+		srv := tabB2.pluginServers[pluginID]
+		return srv != nil && srv.isReady()
+	})
+	tabB2.pluginServerMu.Lock()
+	serverB2 := tabB2.pluginServers[pluginID]
+	tabB2.pluginServerMu.Unlock()
+
+	if serverB2.session.ContextID == prevContextID {
+		t.Fatalf("reopening project B reused ephemeral ContextID %q", prevContextID)
+	}
+	if serverB2.session.WorkspaceID == "" || serverB2.session.WorkspaceID != prevWorkspaceID {
+		t.Fatalf("reopening project B changed WorkspaceID from %q to %q", prevWorkspaceID, serverB2.session.WorkspaceID)
+	}
+	if serverB2.session.Session.Channel != prevChannel {
+		t.Fatalf("reopening project B changed channel from %q to %q", prevChannel, serverB2.session.Session.Channel)
+	}
+	kernel.emitLog(serverB2.session.Session.ID, core.LevelInfo, "lsp.message.logged", map[string]any{
+		"severity":   "info",
+		"diagnostic": "beta after reopen",
+	})
+	if err := logs.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	tabB2.openLSPLog(tabB2.project)
+	h.await("reopened project B LSP log shows earlier and new beta records", func() bool {
+		return h.shows("beta stderr isolated") && h.shows("beta info isolated") && h.shows("beta live isolated") && h.shows("beta after reopen")
+	})
+	if h.shows("alpha stderr isolated") || h.shows("alpha info isolated") {
+		t.Fatal("reopened project B LSP Logs tab mixed in project A records")
+	}
+
 	// Failed server in Project A keeps Project A's scoped channel without mixing Project B's logs.
+	tabA.sessions.activate(tabA)
+	if err := h.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
 	kernel.failSession(serverA.session.Session.ID, errors.New("alpha crashed"))
 	h.await("failed server view in project A shows crash and alpha logs", func() bool {
 		return h.shows("alpha crashed") && h.shows("alpha info isolated")
 	})
-	if h.shows("beta info isolated") {
+	if h.shows("beta info isolated") || h.shows("beta after reopen") {
 		t.Fatal("failed server view in project A mixed project B logs")
 	}
 }

@@ -55,6 +55,9 @@ type LanguageSession struct {
 	// started for. A plugin backend reaches the server through them.
 	ContextID         string
 	ContextGeneration uint64
+	// WorkspaceID is the opaque, stable per-workspace-root identity used to scope
+	// Core log channels across restarts and project reopens without exposing paths.
+	WorkspaceID string
 	// Generation is raised each time the server starts for the context, so a
 	// backend can tell which process a state or a notification belongs to.
 	Generation uint64
@@ -73,14 +76,15 @@ func LanguageServerProviderID(pluginID string) string {
 	return pluginID + "/language-server"
 }
 
-// LanguageServerProviderIDForContext returns the provider identifier passed to Core when
-// starting pluginID's language server for contextID, keeping distinct open projects on
-// separate Core log channels without exposing workspace paths.
-func LanguageServerProviderIDForContext(pluginID, contextID string) string {
-	if contextID == "" {
+// LanguageServerProviderIDForWorkspace returns the provider identifier passed to Core when
+// starting pluginID's language server for an opaque workspaceID, keeping distinct open
+// projects on separate Core log channels while preserving log continuity when the same
+// project is closed and reopened without exposing workspace paths.
+func LanguageServerProviderIDForWorkspace(pluginID, workspaceID string) string {
+	if workspaceID == "" {
 		return LanguageServerProviderID(pluginID)
 	}
-	return pluginID + "/language-server/" + contextID
+	return pluginID + "/language-server/" + workspaceID
 }
 
 // StartLanguageServer starts the language server of the plugin that serves
@@ -138,11 +142,15 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 	if stateErr := os.MkdirAll(stateDirectory, 0o700); stateErr != nil {
 		return fail(stateErr)
 	}
+	workspaceID := ""
+	if workspaceContext.Path != "" && s.Contexts != nil {
+		workspaceID = s.Contexts.RootID(entry.Installed.ID, workspaceContext.Path)
+	}
 	start := pluginbackend.StartRequest{
 		Manifest:           manifest,
 		PackageDirectory:   entry.Installed.Path,
 		PluginID:           entry.Installed.ID,
-		ProviderID:         LanguageServerProviderIDForContext(entry.Installed.ID, workspaceContext.ContextID),
+		ProviderID:         LanguageServerProviderIDForWorkspace(entry.Installed.ID, workspaceID),
 		LanguageID:         languageID,
 		Attempt:            attempt,
 		StateDirectory:     stateDirectory,
@@ -200,6 +208,7 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 		Documents:         pluginlsp.New(s.kernel, started.ID),
 		ContextID:         workspaceContext.ContextID,
 		ContextGeneration: workspaceContext.Generation,
+		WorkspaceID:       workspaceID,
 		temporary:         temporary,
 		launch:            launch,
 	}
