@@ -191,7 +191,7 @@ func TestAgentHistoryViewShowsTheSessionAsAConversation(t *testing.T) {
 	if page["generation"] != int64(7) || page["direction"] != "before" || page["cursor"] != fake.size() {
 		t.Fatalf("the viewer did not read the last page of the listed file version: %v", page)
 	}
-	h.click(center(h.hitLabeled("Back to History")))
+	h.click(center(h.hitLabeled(i18n.Shared(i18n.English, "desktop.agents.record.bannerBack"))))
 	h.settle()
 	if h.app.agentsView.history.record != nil || !h.shows("Fix the cart total") {
 		t.Fatal("the way back did not return to the session list")
@@ -267,8 +267,8 @@ func TestAgentHistoryHitOpensAtTheHit(t *testing.T) {
 
 	h.click(center(h.shownText("Fix the cart total")))
 	h.settleUntil("the hit's page", func() bool { return history.record != nil && history.record.whole != nil && h.shows("line 2") })
-	if !h.shows("Fix the cart total") {
-		t.Fatal("the hit did not open its session under the session's title")
+	if history.record.title != "Fix the cart total" || !h.shows(i18n.Shared(i18n.English, "desktop.agents.record.bannerBack")) {
+		t.Fatalf("the search hit did not open its titled record in the viewer: title=%q", history.record.title)
 	}
 	fake.mu.Lock()
 	page := fake.pages[0]

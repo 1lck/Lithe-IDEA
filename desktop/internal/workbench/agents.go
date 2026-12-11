@@ -72,7 +72,8 @@ type agentsState struct {
 	// say that no agent is installed.
 	configured bool
 	// menu is the header menu that is open.
-	menu agentsMenu
+	menu          agentsMenu
+	switcherQuery string
 
 	conversations []*agentConversation
 	// current is the index of the conversation the window shows.
@@ -131,23 +132,20 @@ type agentsState struct {
 	// thumbs are what the attachment chips show of the paths attached
 	// (agents_attachments.go).
 	thumbs agentThumbs
-	// railHidden hides the sessions rail of a wide editor tab and inspectorOpen shows the plan
-	// and changes beside its conversation; railTab is the rail's tab (agents_tab_view.go).
-	railHidden, inspectorOpen bool
-	railTab                   agentRailTab
-	// railWidth and inspectorWidth are the user-adjusted widths of a wide editor tab's rails;
-	// railSplit and inspectorSplit track their splitters (agents_tab_view.go).
-	railWidth, inspectorWidth float32
-	railSplit, inspectorSplit ui.SplitterState
-	tabBodyRect               gfx.Rect
-	tabBodyWidth              float32
-	tabInspectorDerived       float32
-	tabHasBody                bool
-	tabInspectorShown         bool
-	tabBodyDraw               func(*ui.DrawContext)
+	// inspectorOpen shows the plan and changes beside the conversation when the root is wide.
+	inspectorOpen bool
+	// inspectorWidth and inspectorSplit track the docked panel.
+	inspectorWidth     float32
+	inspectorSplit     ui.SplitterState
+	inspectorBodyRect  gfx.Rect
+	inspectorBodyWidth float32
+	inspectorDerived   float32
+	inspectorBodyDraw  func(*ui.DrawContext)
 	// menuFor is the conversation whose editor tab opened the menu that is open, for the menus
 	// of an editor tab.
 	menuFor *agentConversation
+	// newMenuInSidebarList selects the list button as the sidebar picker anchor.
+	newMenuInSidebarList bool
 }
 
 // agentsMenu is a menu of the Agent tool window's header or of its conversation's bar.
@@ -162,11 +160,9 @@ const (
 	// agentsMenuSwitch lists the conversations under the switcher of the conversation's bar
 	// (agents_chat_view.go).
 	agentsMenuSwitch
-	// agentsMenuTab is the menu of more of an editor tab's header, and agentsMenuRailNew the
-	// agents a conversation in a new editor tab can start with (agents_tab_view.go); menuFor
-	// names the tab.
+	// agentsMenuTab and agentsMenuTabNew are menus of an editor tab header; menuFor names the tab.
 	agentsMenuTab
-	agentsMenuRailNew
+	agentsMenuTabNew
 )
 
 // agentConversation is one session the window started.
@@ -297,13 +293,14 @@ type agentConversation struct {
 	// index in order: laid out, they tell which row is at the top of the list. They hold
 	// only for the paint that declared them.
 	transcriptBox ui.Box // viva:ignore kept-context
-	shownRows     []agentShownRow
+	// frameBox is the frame agentChatBody declared the conversation in this paint: the whole
+	// Agent root in an editor tab, everything under the tool window's header in the Agent tool
+	// window. It holds only for the paint that declared it.
+	frameBox  ui.Box // viva:ignore kept-context
+	shownRows []agentShownRow
 	// readRow is one more than the row being read as the last paint laid the transcript out
 	// (transcriptRead), zero when it showed none.
 	readRow int
-	// drawer is the rail an editor tab too narrow for its rails shows over the conversation
-	// (agents_tab_view.go).
-	drawer agentDrawer
 }
 
 // agentShownRow is a transcript row a paint declared and its element.

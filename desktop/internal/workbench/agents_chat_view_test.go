@@ -639,7 +639,14 @@ func TestAgentSwitcherShowsTheConversationPicked(t *testing.T) {
 
 	h.clickNamed("Fix the cart total")
 	h.settle()
-	if v.menu != agentsMenuSwitch || !h.shows("Conversations") {
+	hasConversationList := false
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Label == i18n.Shared(h.app.language(), "desktop.agents.sessions") {
+			hasConversationList = true
+			break
+		}
+	}
+	if v.menu != agentsMenuSwitch || !hasConversationList || !h.shows("Fix the cart total") {
 		t.Fatal("the switcher does not list the conversations")
 	}
 	h.clickNamed("Explain the build")

@@ -605,9 +605,6 @@ func (a *App) onKey(event gfx.KeyEvent) gfx.EventResult {
 		return gfx.EventResult{}
 	}
 	if event.Key == gfx.KeyEscape && event.Modifiers == 0 {
-		if closed := a.closeAgentDrawerOnEscape(); closed {
-			return gfx.EventResult{Handled: true, Repaint: true}
-		}
 		if a.closeEditorFindOnEscape(event.Target) {
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}

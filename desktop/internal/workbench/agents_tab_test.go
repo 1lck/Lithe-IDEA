@@ -12,7 +12,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/vivaui/viva/gfx"
 )
 
 // Opening a recorded history session in an editor tab shows it without starting a CLI,
@@ -124,49 +123,31 @@ func TestAgentSidebarKeepsSwitcherAndEditorSessionsOverviewWhenAllInTabs(t *test
 	if !h.app.agentsSwitcherShown(p) {
 		t.Fatal("sidebar hid conversation switcher while an editor conversation is open")
 	}
-	h.shownText(i18n.Shared(lang, "desktop.agents.allInEditor"))
+	h.shownText(i18n.Shared(lang, "desktop.agents.editorList.heading"))
 	h.shownText("Refactor parser")
 
 	// Docking back via the sidebar's dock button restores it into the sidebar.
-	h.clickNamed(i18n.Shared(lang, "desktop.agents.moveToSidebar"))
+	h.clickNamed(i18n.Shared(lang, "desktop.agents.editorList.dockBack"))
 	h.settle()
 	if conversation.tab != 0 || h.app.sidebarConversation() != conversation {
 		t.Fatalf("after docking back from sidebar list: tab=%d sidebar=%v", conversation.tab, h.app.sidebarConversation())
 	}
 }
 
-// Editor tab splitters clamp dragged rail and inspector widths within bounds, and Escape closes
-// an open narrow drawer without cancelling an active turn.
-func TestAgentTabSplittersClampAndEscapeClosesDrawer(t *testing.T) {
+// Editor tab inspector widths stay within their supported bounds.
+func TestAgentTabInspectorWidthClamps(t *testing.T) {
 	conversation := sampleAgentConversation()
 	fixturePrompt(conversation.transcript, "Work on feature")
 	fixtureAccepted(conversation.transcript, 1)
-	h, fake := showAgentConversationWith(t, conversation)
-	p := h.app.project
-	h.app.openAgentTab(p, conversation)
+	h, _ := showAgentConversationWith(t, conversation)
+	h.app.openAgentTab(h.app.project, conversation)
 
 	v := &h.app.agentsView
-	v.railWidth = 50
 	v.inspectorWidth = 900
-	v.tabHasBody = true
-	v.tabBodyRect = gfx.Rect{Width: 960, Height: 600}
-	v.captureAgentTabSplits()
-	if v.railWidth != agentRailMinWidth {
-		t.Fatalf("railWidth = %v, want clamped min %v", v.railWidth, agentRailMinWidth)
-	}
-	v.tabBodyWidth = 960
+	v.inspectorBodyWidth = 960
 	v.inspectorSplit.Pos = 800
 	v.adoptAgentInspector()
 	if v.inspectorWidth < agentInspectorMinWidth || v.inspectorWidth > agentInspectorMaxWidth {
 		t.Fatalf("inspectorWidth = %v, out of [%v, %v]", v.inspectorWidth, agentInspectorMinWidth, agentInspectorMaxWidth)
-	}
-
-	conversation.drawer = agentDrawerInspector
-	res := h.app.onKey(gfx.KeyEvent{Key: gfx.KeyEscape})
-	if !res.Handled || conversation.drawer != agentDrawerNone {
-		t.Fatalf("Escape result = %+v drawer = %v, want handled and drawer closed", res, conversation.drawer)
-	}
-	if fake.count("agents.cancel") != 0 {
-		t.Fatal("Escape closing a drawer must not cancel the active turn")
 	}
 }

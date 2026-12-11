@@ -563,40 +563,69 @@ func (a *App) agentRecordPanel(c ui.C, p *project, record *agentRecord) {
 	conversation := record.conversation
 	column := a.agentDropArea(ui.Column(c).Fill(), conversation)
 	column.Children(func() {
-		ui.Row(c).FillWidth().Height(panelHeaderHeight).Shrink(0).PadX(8).Gap(4).Items(ui.Center).Children(func() {
-			if _, hit := a.toolIconButton(c.Part("back"), i18n.Shared(lang, "desktop.agents.record.back"), icons.ChevronLeft, false, false); hit {
-				c.After(a.closeRecord)
-			}
-			title := record.title
-			if title == "" {
-				title = record.sessionID
-			}
-			ui.Text(c, title).Color(a.colors.Text).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
-			if a.canResume(record.pluginID, record.agentID) {
-				if _, hit := a.toolIconButton(c.Part("open"), i18n.Shared(lang, "desktop.agents.openInEditor"), icons.ArrowUpRight, false, record.continuing); hit {
-					c.After(func() { a.openRecordInEditor(p, record) })
-				}
-			}
-		})
+		a.agentRecordBanner(c.Part("banner"), p, record, lang)
 		conversation.pruneSelections()
 		conversation.layRows()
 		if conversation.list.Key == nil {
 			conversation.list.Key = conversation.rowKey
 		}
 		ui.Container(c.Part("frame")).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
-			tier := min(agentTierOf(c), agentTierComfortable)
+			layout := min(agentLayoutAt(c), agentLayoutTab)
 			ui.Row(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
 				navigates := len(conversation.prompts) >= 2
-				if navigates && tier == agentTierCompact {
+				if navigates && layout == agentLayoutNarrow {
 					a.agentPromptNavigator(c.Part("navigator"), conversation, false)
 				}
-				a.agentTranscriptView(c.Part("transcript"), p, conversation, tier)
-				if navigates && tier != agentTierCompact {
+				a.agentTranscriptView(c.Part("transcript"), p, conversation, layout)
+				if navigates && layout != agentLayoutNarrow {
 					a.agentPromptNavigator(c.Part("navigator"), conversation, true)
 				}
 			})
 			a.agentRecordComposer(c, p, record)
 		})
+	})
+}
+
+func (a *App) agentRecordBanner(c ui.C, p *project, record *agentRecord, lang i18n.Language) {
+	t := a.agentTokens()
+	ui.Column(c).FillWidth().Height(37).Shrink(0).Background(t.elevated).Children(func() {
+		ui.Row(c).FillWidth().Height(36).PadSides(7, 12, 7, 12).Gap(8).Items(ui.Center).Justify(ui.Between).Children(func() {
+			conversation := record.conversation
+			backText := i18n.Shared(lang, "desktop.agents.record.bannerBack")
+			back := ui.ButtonBase(c.Part("back"), backText).Height(22).Shrink(0).PadSides(0, 7, 0, 2).Gap(4).Radius(agentRadiusXS).Items(ui.Center).
+				Color(t.textSecondary).Hover(ui.Look{}.Background(t.surfaceHover).Color(t.textPrimary))
+			back.Children(func() {
+				ui.Text(c, backText).FontSize(11).Weight(gfx.WeightMedium).Color(t.textSecondary).StateFrom(back).Hover(ui.Look{}.Color(t.textPrimary))
+			})
+			if back.Clicked() {
+				c.After(a.closeRecord)
+			}
+			status := i18n.Shared(lang, "desktop.agents.record.readOnlyPreview")
+			if record.warming {
+				status = i18n.Shared(lang, "desktop.agents.record.warmingBanner")
+			}
+			statusPill := ui.Row(c.Part("status")).Height(20).PadX(7).Gap(4).Radius(99).Background(t.accentSoft).Shrink(1).MinWidth(0).
+				Hit(ui.ID(c.Part("status-hit")), status).Tooltip(status).Items(ui.Center)
+			statusPill.Children(func() {
+				ui.Text(c, status).FontSize(10.5).Weight(gfx.WeightMedium).Color(t.accentText).Ellipsis().Shrink(1).MinWidth(0)
+			})
+			if conversation.tab != 0 {
+				ui.Row(c.Part("open-placeholder")).Width(0)
+			} else {
+				openText := i18n.Shared(lang, "desktop.agents.record.openTab")
+				open := ui.ButtonBase(c.Part("open"), i18n.Shared(lang, "desktop.agents.openInEditor")).Height(22).Shrink(0).PadX(7).Gap(4).Radius(agentRadiusXS).
+					Items(ui.Center).Disabled(!a.canResume(record.pluginID, record.agentID)).Color(t.textSecondary).
+					Hover(ui.Look{}.Background(t.surfaceHover).Color(t.textPrimary))
+				open.Children(func() {
+					ui.Icon(c, icons.ArrowUpRight).Size(10, 10).Color(t.textSecondary).StateFrom(open).Hover(ui.Look{}.Color(t.textPrimary)).Shrink(0)
+					ui.Text(c, openText).FontSize(11).Weight(gfx.WeightMedium).Color(t.textSecondary).StateFrom(open).Hover(ui.Look{}.Color(t.textPrimary))
+				})
+				if open.Clicked() {
+					c.After(func() { a.openRecordInEditor(p, record) })
+				}
+			}
+		})
+		ui.Divider(c).Color(t.borderSubtle)
 	})
 }
 
@@ -620,7 +649,7 @@ func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 	}
 	tones := a.agentTones()
 	ready := (strings.TrimSpace(conversation.prompt) != "" || len(conversation.attachments) > 0) && !record.continuing && conversation.pasting == 0 && len(conversation.composer.pendingFiles) == 0
-	wide := agentTierOf(c) != agentTierCompact
+	wide := agentLayoutAt(c) != agentLayoutNarrow
 	ui.Column(c.Part("composer")).FillWidth().Shrink(0).PadSides(4, 12, 8, 12).Children(func() {
 		shell := ui.Column(c).FillWidth().Radius(agentComposerRadius).Border(1, tones.lineStrong).Background(a.colors.Editor).
 			Shadow(gfx.ShadowSM).Pad(1).Clip()
