@@ -511,11 +511,11 @@ func (a *App) agentHistorySessionRow(row ui.ListRow, p *project, session agents.
 					ui.Icon(row.C, a.agentIcon(session.Agent)).Size(14, 14).Color(a.colors.Subtle).Shrink(0)
 					ui.Text(row.C, a.agentDisplayName(session.Agent)).FontSize(11).Weight(gfx.WeightRegular).
 						Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
-					ui.Text(row.C, i18n.SharedFormat(lang, "desktop.agents.history.messageCount", map[string]string{"count": strconv.FormatUint(session.MessageCount, 10)})).
+					ui.Text(row.C, agentCount(lang, agentCountMessages, session.MessageCount)).
 						FontSize(11).Color(tokens.textMuted).Shrink(0)
 					if session.SubagentCount > 0 {
 						ui.Row(row.C.Key("subagents")).Height(18).PadX(5).Gap(3).Radius(agentRadiusXS).Background(tokens.surface2).Items(ui.Center).Children(func() {
-							ui.Text(row.C, i18n.SharedFormat(lang, "desktop.agents.history.subagentCount", map[string]string{"count": strconv.FormatUint(session.SubagentCount, 10)})).
+							ui.Text(row.C, agentCount(lang, agentCountSubagents, session.SubagentCount)).
 								FontSize(10.5).Weight(gfx.WeightMedium).Color(tokens.accentText)
 						})
 					}
@@ -662,24 +662,40 @@ const (
 	agentCountMinutesAgo agentCounted = iota
 	agentCountHoursAgo
 	agentCountDaysAgo
+	agentCountMessages
+	agentCountSubagents
 )
 
 // agentCount says a count of what, in the singular for exactly one.
 func agentCount(lang i18n.Language, what agentCounted, count uint64) string {
 	n, one := strconv.FormatUint(count, 10), count == 1
-	switch {
-	case what == agentCountMinutesAgo && one:
-		return i18n.SharedFormat(lang, "desktop.agents.history.minutesAgoOne", map[string]string{"count": n})
-	case what == agentCountMinutesAgo:
+	switch what {
+	case agentCountMinutesAgo:
+		if one {
+			return i18n.SharedFormat(lang, "desktop.agents.history.minutesAgoOne", map[string]string{"count": n})
+		}
 		return i18n.SharedFormat(lang, "desktop.agents.history.minutesAgo", map[string]string{"count": n})
-	case what == agentCountHoursAgo && one:
-		return i18n.SharedFormat(lang, "desktop.agents.history.hoursAgoOne", map[string]string{"count": n})
-	case what == agentCountHoursAgo:
+	case agentCountHoursAgo:
+		if one {
+			return i18n.SharedFormat(lang, "desktop.agents.history.hoursAgoOne", map[string]string{"count": n})
+		}
 		return i18n.SharedFormat(lang, "desktop.agents.history.hoursAgo", map[string]string{"count": n})
-	case one:
-		return i18n.SharedFormat(lang, "desktop.agents.history.daysAgoOne", map[string]string{"count": n})
+	case agentCountMessages:
+		if one {
+			return i18n.Shared(lang, "desktop.agents.history.messageCountOne")
+		}
+		return i18n.SharedFormat(lang, "desktop.agents.history.messageCount", map[string]string{"count": n})
+	case agentCountSubagents:
+		if one {
+			return i18n.Shared(lang, "desktop.agents.history.subagentCountOne")
+		}
+		return i18n.SharedFormat(lang, "desktop.agents.history.subagentCount", map[string]string{"count": n})
+	default:
+		if one {
+			return i18n.SharedFormat(lang, "desktop.agents.history.daysAgoOne", map[string]string{"count": n})
+		}
+		return i18n.SharedFormat(lang, "desktop.agents.history.daysAgo", map[string]string{"count": n})
 	}
-	return i18n.SharedFormat(lang, "desktop.agents.history.daysAgo", map[string]string{"count": n})
 }
 
 // agentHistoryMoreRow declares the row after the loaded sessions: it reads the next page as it

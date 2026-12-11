@@ -26,6 +26,13 @@
       }
     },
     {
+      "id": "desktop.agents.history.messageCountOne",
+      "description": "Single message in a recorded Agent session.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.agents.history.subagentCount",
       "description": "Number of child agents in a recorded Agent session.",
       "platforms": [
@@ -34,6 +41,13 @@
       "parameters": {
         "count": "string"
       }
+    },
+    {
+      "id": "desktop.agents.history.subagentCountOne",
+      "description": "Single child agent in a recorded Agent session.",
+      "platforms": [
+        "desktop"
+      ]
     },
     {
       "id": "desktop.agents.history.metaAge",
@@ -310,7 +324,9 @@
       "desktop.agents.header.openTab": "Open in Tab",
       "desktop.agents.header.dock": "Dock to Sidebar",
       "desktop.agents.history.messageCount": "· {count} messages",
+      "desktop.agents.history.messageCountOne": "· 1 message",
       "desktop.agents.history.subagentCount": "{count} subagents",
+      "desktop.agents.history.subagentCountOne": "1 subagent",
       "desktop.agents.history.metaAge": "· {age}",
       "desktop.agents.record.readOnlyPreview": "Read-only preview · Send to continue",
       "desktop.agents.record.warmingBanner": "Starting the CLI…",
@@ -353,7 +369,9 @@
       "desktop.agents.header.openTab": "标签页打开",
       "desktop.agents.header.dock": "停靠侧栏",
       "desktop.agents.history.messageCount": "· {count} 条消息",
+      "desktop.agents.history.messageCountOne": "· 1 条消息",
       "desktop.agents.history.subagentCount": "{count} 个子代理",
+      "desktop.agents.history.subagentCountOne": "1 个子代理",
       "desktop.agents.history.metaAge": "· {age}",
       "desktop.agents.record.readOnlyPreview": "历史只读预览 · 发送消息即无缝续聊",
       "desktop.agents.record.warmingBanner": "正在后台预热 CLI…",
