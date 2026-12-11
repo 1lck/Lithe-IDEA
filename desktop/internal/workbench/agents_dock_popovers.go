@@ -155,6 +155,7 @@ func (a *App) agentDockCandidateBadge(c ui.C, kind, name string) {
 		if len(chip) > 2 {
 			chip = strings.ToUpper(chip[:1])
 		}
+		// i18n-exempt: identifier: single-letter MCP or file-kind badge glyph
 		ui.Text(c, chip).Mono().FontSize(9.5).Weight(gfx.WeightBold).Color(ink)
 	})
 }

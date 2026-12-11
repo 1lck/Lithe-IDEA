@@ -35,8 +35,8 @@ const (
 	agentHeaderButtonSize = 26
 	// agentStreamComfortable and agentStreamWide bound the width of the centered transcript and
 	// prompt card.
-	agentStreamComfortable = 720
-	agentStreamWide        = 740
+	agentStreamComfortable = 820
+	agentStreamWide        = 840
 	// agentTrackHeight is the height of the inspector's progress tracks.
 	agentTrackHeight = 5
 )

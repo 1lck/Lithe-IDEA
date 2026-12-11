@@ -47,8 +47,6 @@ func TestAgentProtoParityDock(t *testing.T) {
 		{"23-plan-cap-open", protoHostSidebar, sidebar, agentDockDefaultFixture, nil, func(_ *protoParity, conv *agentConversation) { conv.planOpen = true }},
 		{"24-attachment", protoHostSidebar, sidebar, agentDockDefaultFixture, nil, agentDockAttachImage},
 		{"25-tab-conv-queue", protoHostTab, tab, func(pp *protoParity) *agentConversation {
-			// The prototype tab has no session rail. Use the native hidden-rail state for this capture.
-			pp.h.app.agentsView.railHidden = true
 			return agentDockQueueFixture(pp)
 		}, nil, nil},
 		{"26-tab-conv-questions", protoHostTab, tab, agentDockQuestionFixture, nil, nil},

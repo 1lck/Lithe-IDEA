@@ -614,7 +614,7 @@ func (a *App) agentRecordBanner(c ui.C, p *project, record *agentRecord, lang i1
 			} else {
 				openText := i18n.Shared(lang, "desktop.agents.record.openTab")
 				open := ui.ButtonBase(c.Part("open"), i18n.Shared(lang, "desktop.agents.openInEditor")).Height(22).Shrink(0).PadX(7).Gap(4).Radius(agentRadiusXS).
-					Items(ui.Center).Disabled(!a.canResume(record.pluginID, record.agentID)).Color(t.textSecondary).
+					Items(ui.Center).Disabled(record.continuing || !a.canResume(record.pluginID, record.agentID)).Color(t.textSecondary).
 					Hover(ui.Look{}.Background(t.surfaceHover).Color(t.textPrimary))
 				open.Children(func() {
 					ui.Icon(c, icons.ArrowUpRight).Size(10, 10).Color(t.textSecondary).StateFrom(open).Hover(ui.Look{}.Color(t.textPrimary)).Shrink(0)

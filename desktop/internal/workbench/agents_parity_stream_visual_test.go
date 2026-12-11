@@ -40,7 +40,6 @@ func TestAgentStreamPrototypeParity(t *testing.T) {
 	protoParityLooks(t, func(pp *protoParity) {
 		conversation := agentStreamIdem(pp, false)
 		agentStreamShow(pp, conversation, protoHostTab, gfx.Size{Width: 1314, Height: 860})
-		pp.h.app.agentsView.railHidden = true
 		conversation.list.ScrollTo(0, ui.ListStart)
 		dump := pp.capture("stream-03-tab-host", conversation, protoHostTab)
 		bubble := assertStreamUserTab(pp, dump)
@@ -538,7 +537,6 @@ func TestAgentStreamPrototypeScene03(t *testing.T) {
 	protoParityLooks(t, func(pp *protoParity) {
 		conversation := agentStreamIdem(pp, false)
 		agentStreamShow(pp, conversation, protoHostTab, gfx.Size{Width: 1314, Height: 860})
-		pp.h.app.agentsView.railHidden = true
 		conversation.list.ScrollTo(0, ui.ListStart)
 		pp.frame()
 		dump := pp.capture("stream-03-tab-host", conversation, protoHostTab)
@@ -614,7 +612,6 @@ func TestAgentStreamPrototypeScenes18And26(t *testing.T) {
 		protoParityLooks(t, func(pp *protoParity) {
 			conversation := agentStreamHikari(pp)
 			agentStreamShow(pp, conversation, protoHostTab, gfx.Size{Width: 1314, Height: 860})
-			pp.h.app.agentsView.railHidden = true
 			pp.frame()
 			conversation.list.ScrollTo(0, ui.ListStart)
 			dump := pp.capture("stream-26-tab-conv-questions", conversation, protoHostTab)
@@ -641,7 +638,6 @@ func TestAgentStreamPrototypeScenes19And25(t *testing.T) {
 		protoParityLooks(t, func(pp *protoParity) {
 			conversation := agentStreamQueue(pp)
 			agentStreamShow(pp, conversation, protoHostTab, gfx.Size{Width: 1314, Height: 860})
-			pp.h.app.agentsView.railHidden = true
 			pp.frame()
 			conversation.list.ScrollTo(0, ui.ListStart)
 			dump := pp.capture("stream-25-tab-conv-queue", conversation, protoHostTab)

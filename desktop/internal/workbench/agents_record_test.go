@@ -375,16 +375,16 @@ func TestAgentRecordComposerPopoverCapsWidthWhenWide(t *testing.T) {
 
 	promptLabel := i18n.Shared(h.app.language(), "desktop.agents.promptLabel")
 
-	// Wide panel (>= agentComfortableWidth 540): composer is wide and popover is capped at 460px.
+	// Wide panel (>= agentBreakpointMedium): composer is wide and trigger popover stays capped at the 326pt prototype width.
 	setRightWidth(640)
 	typeComposer(t, h, record.conversation, "/re")
 	promptHit := h.pageHit(promptLabel)
-	if promptHit.Bounds.Width <= agentComfortableWidth || promptHit.Bounds.Y <= 0 {
+	if promptHit.Bounds.Width <= agentBreakpointMedium || promptHit.Bounds.Y <= 0 {
 		t.Fatalf("unexpected prompt bounds in wide record viewer: %+v", promptHit.Bounds)
 	}
 	reviewHit := h.pageHit("review")
-	if reviewHit.Bounds.Width > 460 || reviewHit.Bounds.Width < 420 {
-		t.Fatalf("wide record composer popover candidate width = %v, want in [420, 460] (prompt width = %v)",
+	if reviewHit.Bounds.Width > 326 || reviewHit.Bounds.Width < 300 {
+		t.Fatalf("wide record composer popover candidate width = %v, want in [300, 326] (prompt width = %v)",
 			reviewHit.Bounds.Width, promptHit.Bounds.Width)
 	}
 	if reviewHit.Bounds.Width >= promptHit.Bounds.Width-80 {
@@ -392,22 +392,22 @@ func TestAgentRecordComposerPopoverCapsWidthWhenWide(t *testing.T) {
 			reviewHit.Bounds.Width, promptHit.Bounds.Width)
 	}
 
-	// Narrow panel (< agentComfortableWidth 540, > 460): popover is not capped to 460px.
+	// Narrow panel (< 326pt): popover follows the composer shell width instead of overflowing.
 	clearComposer()
-	setRightWidth(520)
+	setRightWidth(280)
 	typeComposer(t, h, record.conversation, "/re")
 	narrowReviewHit := h.pageHit("review")
-	if narrowReviewHit.Bounds.Width <= 460 {
-		t.Fatalf("narrow record composer popover candidate width = %v, want > 460", narrowReviewHit.Bounds.Width)
+	if narrowReviewHit.Bounds.Width >= 280 || narrowReviewHit.Bounds.Width <= 180 {
+		t.Fatalf("narrow record composer popover candidate width = %v, want in (180, 280)", narrowReviewHit.Bounds.Width)
 	}
 
-	// Restoring wide width caps the popover again and keyboard acceptance inserts the command.
+	// Restoring wide width caps the popover at 326pt again and keyboard acceptance inserts the command.
 	clearComposer()
 	setRightWidth(640)
 	typeComposer(t, h, record.conversation, "/re")
 	restoredReviewHit := h.pageHit("review")
-	if restoredReviewHit.Bounds.Width > 460 || restoredReviewHit.Bounds.Width < 420 {
-		t.Fatalf("restored wide record composer popover candidate width = %v, want in [420, 460]",
+	if restoredReviewHit.Bounds.Width > 326 || restoredReviewHit.Bounds.Width < 300 {
+		t.Fatalf("restored wide record composer popover candidate width = %v, want in [300, 326]",
 			restoredReviewHit.Bounds.Width)
 	}
 	composerKey(t, h, gfx.KeyTab, 0)
