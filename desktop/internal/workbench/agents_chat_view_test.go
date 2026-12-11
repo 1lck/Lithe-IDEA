@@ -13,6 +13,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -1377,4 +1378,168 @@ func TestAgentViewsAvoidVivaPanicsAndIdentityCollisions(t *testing.T) {
 		h.redraw()
 		h.settle()
 	})
+}
+
+// Conversation switcher search placeholder and new-agent picker search/footer counts render
+// singular copy when count == 1 and plural copy for 0 or 2+ (#2957).
+func TestAgentSwitcherAndPickerCountSingularAndPlural(t *testing.T) {
+	assertPainted := func(t *testing.T, h *harness, want, forbid []string) {
+		t.Helper()
+		var painted []string
+		for _, text := range h.driver.Snapshot().Texts {
+			painted = append(painted, text.Value)
+		}
+		for _, w := range want {
+			if !slices.Contains(painted, w) {
+				t.Errorf("missing expected rendered text %q; painted=%q", w, strings.Join(painted, " | "))
+			}
+		}
+		for _, f := range forbid {
+			if slices.Contains(painted, f) {
+				t.Errorf("unexpected plural label %q rendered for count=1", f)
+			}
+		}
+	}
+
+	newHarnessForLang := func(t *testing.T, langCode string) *harness {
+		t.Helper()
+		prefs := store.At(t.TempDir())
+		if err := prefs.Save(settingsFile, settings{Theme: themeDark, Language: langCode, DisableAutoSave: true}); err != nil {
+			t.Fatal(err)
+		}
+		h := newHarnessWithOptions(t, Options{
+			Kernel: &testKernel{Client: core.NewClient()}, Store: prefs, Languages: []string{langCode},
+			AgentKernel: agents.NewClient(&agentCore{}),
+		})
+		h.open(t.TempDir())
+		if err := h.driver.Resize(1200, 800); err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+
+	for _, tc := range []struct {
+		name               string
+		langCode           string
+		switcherOne        string
+		switcherOneForbid  string
+		switcherTwo        string
+		pickerSearchOne    string
+		pickerCountOne     string
+		pickerOneForbid    []string
+		pickerSearchTwo    string
+		pickerCountTwo     string
+		pickerSearchZero   string
+		pickerCountZero    string
+	}{
+		{
+			name:              "en",
+			langCode:          "en",
+			switcherOne:       "Search 1 open conversation…",
+			switcherOneForbid: "Search 1 open conversations…",
+			switcherTwo:       "Search 2 open conversations…",
+			pickerSearchOne:   "Search 1 installed AI plugin…",
+			pickerCountOne:    "1 installed plugin",
+			pickerOneForbid:   []string{"Search 1 installed AI plugins…", "1 installed plugins"},
+			pickerSearchTwo:   "Search 2 installed AI plugins…",
+			pickerCountTwo:    "2 installed plugins",
+			pickerSearchZero:  "Search 0 installed AI plugins…",
+			pickerCountZero:   "0 installed plugins",
+		},
+		{
+			name:             "zh-Hans",
+			langCode:         "zh-Hans",
+			switcherOne:      "搜索进行中的会话（1）…",
+			switcherTwo:      "搜索进行中的会话（2）…",
+			pickerSearchOne:  "搜索 1 个已安装 AI 插件…",
+			pickerCountOne:   "已安装 1 个插件",
+			pickerSearchTwo:  "搜索 2 个已安装 AI 插件…",
+			pickerCountTwo:   "已安装 2 个插件",
+			pickerSearchZero: "搜索 0 个已安装 AI 插件…",
+			pickerCountZero:  "已安装 0 个插件",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarnessForLang(t, tc.langCode)
+			catalog := syntheticPickerCatalog(2)
+			conv1 := sampleAgentConversation()
+			conv1.agent = catalog[0]
+			conv1.firstLine = "Conversation 01"
+			conv2 := sampleAgentConversation()
+			conv2.agent = catalog[1]
+			conv2.transcript = agents.NewTranscript("agent-02", conv2.agent.PluginID, conv2.agent.AgentID)
+			conv2.firstLine = "Conversation 02"
+
+			v := &h.app.agentsView
+			h.app.post(func(*App) {
+				v.catalog = catalog[:1]
+				v.configured = true
+				v.conversations = []*agentConversation{conv1}
+			})
+			h.click(center(h.button(itemAgents)))
+			h.settle()
+
+			// 1 open conversation -> switcher singular placeholder.
+			switcher := h.pageHit("Conversation 01")
+			h.click(center(switcher.Bounds))
+			h.settle()
+			if v.menu != agentsMenuSwitch {
+				t.Fatalf("menu = %v, want agentsMenuSwitch", v.menu)
+			}
+			var forbidSwitcher []string
+			if tc.switcherOneForbid != "" {
+				forbidSwitcher = []string{tc.switcherOneForbid}
+			}
+			assertPainted(t, h, []string{tc.switcherOne}, forbidSwitcher)
+
+			// 1 installed plugin -> click switcher footer New button to open picker.
+			newFooter, ok := findPopoverHitBelow(h, i18n.Shared(h.app.language(), "desktop.agents.new"), switcher.Bounds.Bottom())
+			if !ok {
+				t.Fatal("switcher footer New button missing")
+			}
+			h.click(center(newFooter.Bounds))
+			h.settle()
+			if v.menu != agentsMenuNew {
+				t.Fatalf("menu = %v, want agentsMenuNew", v.menu)
+			}
+			assertPainted(t, h, []string{tc.pickerSearchOne, tc.pickerCountOne}, tc.pickerOneForbid)
+
+			// 2 open conversations & 2 installed plugins -> plural copy.
+			h.app.post(func(*App) {
+				v.menu = agentsMenuNone
+				v.catalog = catalog
+				v.conversations = []*agentConversation{conv1, conv2}
+			})
+			h.redraw()
+			h.settle()
+			switcher = h.pageHit("Conversation 01")
+			h.click(center(switcher.Bounds))
+			h.settle()
+			if v.menu != agentsMenuSwitch {
+				t.Fatalf("menu = %v, want agentsMenuSwitch (2 conversations)", v.menu)
+			}
+			assertPainted(t, h, []string{tc.switcherTwo}, nil)
+
+			newFooter, ok = findPopoverHitBelow(h, i18n.Shared(h.app.language(), "desktop.agents.new"), switcher.Bounds.Bottom())
+			if !ok {
+				t.Fatal("switcher footer New button missing (2 plugins)")
+			}
+			h.click(center(newFooter.Bounds))
+			h.settle()
+			if v.menu != agentsMenuNew {
+				t.Fatalf("menu = %v, want agentsMenuNew (2 plugins)", v.menu)
+			}
+			assertPainted(t, h, []string{tc.pickerSearchTwo, tc.pickerCountTwo}, nil)
+
+			// 0 installed plugins -> plural copy (in an editor tab where picker renders with empty catalog).
+			h.app.post(func(a *App) {
+				a.openAgentTab(a.project, conv1)
+				v.catalog = nil
+				v.menu, v.menuFor = agentsMenuTabNew, conv1
+			})
+			h.redraw()
+			h.settle()
+			assertPainted(t, h, []string{tc.pickerSearchZero, tc.pickerCountZero}, nil)
+		})
+	}
 }
