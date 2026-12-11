@@ -87,7 +87,7 @@ func TestInlayHintsLeaveUnderlyingTextAndTabCoordinatesIntact(t *testing.T) {
 	}
 }
 
-func TestInlayHintReplacementKeepsWrappedViewportAndDropsOnEdit(t *testing.T) {
+func TestInlayHintReplacementKeepsWrappedViewportAndFollowsEdits(t *testing.T) {
 	v := newTestView(t, strings.Repeat("short\n", 80))
 	canvas, _ := paintWrapped(t, v, gfx.Rect{Width: 130, Height: 100})
 	v.scroll = 25.5 * v.lineH
@@ -98,15 +98,142 @@ func TestInlayHintReplacementKeepsWrappedViewportAndDropsOnEdit(t *testing.T) {
 		t.Fatalf("a hint before the viewport shifted first line from %v to %v", first, got)
 	}
 	late := prepareTestHints(t, v, spec)
-	v.typeText("x")
-	if v.SetPreparedInlayHints(late) || v.HasInlayHints() {
-		t.Fatal("the editor retained geometry prepared for an old document revision")
+	rows := v.rowCount()
+	if rows <= v.text.LineCount() {
+		t.Fatal("fixture hint did not add wrapped rows")
 	}
+	at := v.text.LineStart(20)
+	v.SetSelection(at, at)
+	v.typeText("x")
+	if v.SetPreparedInlayHints(late) {
+		t.Fatal("the editor accepted geometry for an old revision")
+	}
+	requireInlayColumns(t, v, 20, 0)
 	canvas.Reset()
 	v.Paint(canvas, v.area, Look{})
-	if got := v.rowCount(); got != v.text.LineCount() {
-		t.Fatalf("stale hints left %d rows in a %d-line document", got, v.text.LineCount())
+	if got := v.rowCount(); got != rows {
+		t.Fatalf("editing a wrapped hint line left %d rows, want %d", got, rows)
 	}
+}
+
+func requireInlayColumns(t *testing.T, v *View, line int, columns ...int) {
+	t.Helper()
+	hints := v.lineInlayHints(line)
+	if len(hints) != len(columns) {
+		t.Fatalf("line %d has %d hints, want byte columns %v", line, len(hints), columns)
+	}
+	for i, col := range columns {
+		if hints[i].byteCol != col {
+			t.Fatalf("line %d hint %d is at byte %d, want %d", line, i, hints[i].byteCol, col)
+		}
+	}
+}
+
+func TestInlayHintsFollowEditsOnTheirLine(t *testing.T) {
+	v := newTestView(t, "abcde\nother")
+	prepared := prepareTestHints(t, v,
+		InlayHintSpec{Line: 0, UTF16Column: 2, Label: "arg:"},
+		InlayHintSpec{Line: 1, UTF16Column: 1, Label: "other:"},
+	)
+	if !v.SetPreparedInlayHints(prepared) {
+		t.Fatal("editor rejected hints for its snapshot")
+	}
+	v.SetSelection(4, 4)
+	v.typeText("!")
+	requireInlayColumns(t, v, 0, 2)
+	v.SetSelection(0, 0)
+	v.typeText("😀")
+	requireInlayColumns(t, v, 0, 6)
+	v.SetSelection(6, 6)
+	v.typeText("X")
+	requireInlayColumns(t, v, 0, 6)
+	v.edit(5, 7, "", editOther)
+	requireInlayColumns(t, v, 0)
+	requireInlayColumns(t, v, 1, 1)
+	if original := prepared.lines[0].hints[0].byteCol; original != 2 {
+		t.Fatalf("editing mutated the prepared snapshot: original column is now %d", original)
+	}
+}
+
+func TestInlayHintsFollowLineBreaksAndUndo(t *testing.T) {
+	v := newTestView(t, "abcdef\nafter")
+	installTestHints(t, v,
+		InlayHintSpec{Line: 0, UTF16Column: 1, Label: "left:"},
+		InlayHintSpec{Line: 0, UTF16Column: 5, Label: "right:"},
+		InlayHintSpec{Line: 1, UTF16Column: 2, Label: "tail:"},
+	)
+	requireSplit := func() {
+		t.Helper()
+		requireInlayColumns(t, v, 0, 1)
+		requireInlayColumns(t, v, 1, 2)
+		requireInlayColumns(t, v, 2, 2)
+	}
+	requireJoined := func() {
+		t.Helper()
+		requireInlayColumns(t, v, 0, 1, 5)
+		requireInlayColumns(t, v, 1, 2)
+		requireInlayColumns(t, v, 2)
+	}
+	v.SetSelection(3, 3)
+	v.typeText("\n")
+	requireSplit()
+	v.edit(3, 4, "", editOther)
+	requireJoined()
+	if !v.Undo() {
+		t.Fatal("could not undo newline deletion")
+	}
+	requireSplit()
+	if !v.Redo() {
+		t.Fatal("could not redo newline deletion")
+	}
+	requireJoined()
+}
+
+func TestInlayHintsFollowPreparedSingleEdits(t *testing.T) {
+	v := newTestView(t, "head\nargument")
+	installTestHints(t, v, InlayHintSpec{Line: 1, UTF16Column: 2, Label: "arg:"})
+	prepared, err := PrepareSingleEdit(v.text, v.saved, TextEdit{Text: "first\n"}, v.WrapColumns())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !v.ApplyPreparedEdit(prepared) {
+		t.Fatal("single edit was rejected")
+	}
+	requireInlayColumns(t, v, 1)
+	requireInlayColumns(t, v, 2, 2)
+	if order := v.inlay.prepared.order; !slices.Equal(order, []int{2}) {
+		t.Fatalf("hint line order after insertion = %v, want [2]", order)
+	}
+	bulk, err := PrepareEdits(v.text, v.saved, []TextEdit{{Range: Range{Start: 0, End: 5}, Text: "new"}, {Range: Range{Start: 6, End: 6}, Text: "next "}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !v.ApplyPreparedEdit(bulk) || v.HasInlayHints() {
+		t.Fatal("bulk replacement failed or left prior hints")
+	}
+}
+
+func TestInlayHintsFollowEditsAtEveryCaret(t *testing.T) {
+	v := newTestView(t, "abc\nabc\nabc")
+	installTestHints(t, v,
+		InlayHintSpec{Line: 0, UTF16Column: 2, Label: "first:"},
+		InlayHintSpec{Line: 1, UTF16Column: 2, Label: "second:"},
+		InlayHintSpec{Line: 2, UTF16Column: 2, Label: "third:"},
+	)
+	v.SetSelection(1, 1)
+	v.toggleCaret(5)
+	v.toggleCaret(9)
+	v.insertAll("X", editTyping, false)
+	for line := range 3 {
+		requireInlayColumns(t, v, line, 3)
+	}
+	if !v.Undo() {
+		t.Fatal("could not undo typing at all carets")
+	}
+	// Undo reports the bounding diff. Hints within that range await the server reply.
+	requireInlayColumns(t, v, 0)
+	requireInlayColumns(t, v, 1)
+	requireInlayColumns(t, v, 2, 2)
 }
 
 func TestInlayHintsHorizontalExtentClearsAndLongLinesStayPaged(t *testing.T) {
@@ -150,8 +277,18 @@ func TestInlayHintPaintingAllocatesNothingAfterWarmup(t *testing.T) {
 	for _, wrap := range []bool{false, true} {
 		v.SetWrap(wrap)
 		paint()
-		if allocs := testing.AllocsPerRun(25, paint); allocs != 0 {
-			t.Fatalf("painting inline hints with wrap=%t allocates %v times per frame", wrap, allocs)
+		for _, afterEdit := range []bool{false, true} {
+			if afterEdit {
+				v.SetSelection(0, 0)
+				v.typeText(" ")
+				if !v.HasInlayHints() {
+					t.Fatal("edit removed hints before the paint allocation check")
+				}
+				paint()
+			}
+			if allocs := testing.AllocsPerRun(25, paint); allocs != 0 {
+				t.Fatalf("painting hints with wrap=%t afterEdit=%t allocated %v times per frame", wrap, afterEdit, allocs)
+			}
 		}
 	}
 }
