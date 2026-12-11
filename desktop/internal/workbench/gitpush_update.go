@@ -6,6 +6,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/ui"
 )
 
 // This file updates a branch whose push the remote refused because it has commits the branch
@@ -121,7 +122,8 @@ func (a *App) confirmPushUpdate(p *project, strategy core.GitPullStrategy) {
 }
 
 // pushUpdateWork updates and pushes the branch of push and says what the window does next: report
-// the push, or wait for the conflicts the update stopped on.
+// the push, wait for the conflicts the update stopped on, or report conflicts it left outside any
+// operation.
 func pushUpdateWork(ctx context.Context, p *project, updater pushUpdateKernel, push rejectedPush, strategy core.GitPullStrategy, autoStash bool) (func(*App), error) {
 	result, err := updater.GitPushUpdate(ctx, push.root, core.GitPushUpdateRequest{
 		Branch: push.branch, Strategy: strategy, AutoStash: autoStash, Tags: push.tags, Target: push.target,
@@ -132,6 +134,9 @@ func pushUpdateWork(ctx context.Context, p *project, updater pushUpdateKernel, p
 	}
 	if result.Conflicts {
 		return func(a *App) { a.pushUpdateStopped(p, push, strategy, result.Operation) }, nil
+	}
+	if result.Unresolved {
+		return func(a *App) { a.pushUpdateUnresolved(push, result.StashReference) }, nil
 	}
 	return func(a *App) {
 		a.notifySuccess(i18n.SharedFormat(a.language(), "desktop.pushUpdate.pushed", map[string]string{"branch": push.branch}))
@@ -171,6 +176,24 @@ func (a *App) pushUpdateStopped(p *project, push rejectedPush, strategy core.Git
 	a.showChanges()
 	a.showGitConflicts(p)
 	a.loadGitOperation(p)
+}
+
+// pushUpdateUnresolved reports an update that left paths unmerged outside any merge or rebase,
+// for example uncommitted changes Git could not restore cleanly after the update, so nothing was
+// pushed, and shows the changes to resolve. No push waits: without an operation there is nothing
+// to continue, so the notice offers the review that pushes again.
+func (a *App) pushUpdateUnresolved(push rejectedPush, stash string) {
+	lang := a.language()
+	text := i18n.SharedFormat(lang, "desktop.pushUpdate.unresolved", map[string]string{"branch": push.branch})
+	if stash != "" {
+		text = i18n.SharedFormat(lang, "desktop.pushUpdate.unresolvedStash", map[string]string{"branch": push.branch, "stash": stash})
+	}
+	if push.review != nil {
+		a.notifyAction(text, ui.ToastWarning, i18n.Shared(lang, "desktop.gitReview.pushReviewAction"), push.review)
+	} else {
+		a.notify(text)
+	}
+	a.showChanges()
 }
 
 // waitingPushAt is the push waiting for the conflicts of the operation in root, nil when none.

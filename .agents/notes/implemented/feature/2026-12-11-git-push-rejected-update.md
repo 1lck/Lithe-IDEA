@@ -50,13 +50,23 @@ Core 用 `git push --porcelain`（Git 为程序提供的固定格式推送报告
 
 `git.write` 新增 `pushUpdate` 操作，按顺序：
 
-1. 只拉取被拒的那个远程分支。
-2. 用 `merge --no-edit`（提交标题写成 `Merge remote-tracking branch '<远程>/<分支>'`）或 `rebase`，并入对应的远程跟踪引用 `refs/remotes/<远程>/<分支>`。
-3. 没有冲突就重新推送。
+1. 只拉取被拒的那个远程分支，并带 `--no-tags --no-prune --no-prune-tags`：除了这一个跟踪引用，不跟随远程标签，也不按 `fetch.prune`、`fetch.pruneTags` 删掉本地引用。
+2. 用 `merge --no-edit --no-overwrite-ignore`（提交标题写成 `Merge remote-tracking branch '<远程>/<分支>'`）或 `rebase`，并入对应的远程跟踪引用 `refs/remotes/<远程>/<分支>`。
+3. 没有冲突、也没有未合并的文件，才重新推送。
 
 合并和变基的对象是跟踪引用而不是提交号，所以冲突标记显示 `>>>>>>> refs/remotes/origin/main`，用户能看出对方是哪里。工作区有修改时传 `--autostash`，让 Git 在更新前暂存、更新后恢复；桌面端在此之前先保存一份本地历史快照，防止恢复出问题时丢失修改。
 
-停在冲突上时，Core 返回 `ok:true`、非零退出码和 `pushUpdate{outcome:"conflicts", operation}`，不推送。
+并入前还有三道检查，任何一道不通过都什么也不改：
+
+- 远程分支新增的路径，如果在本地是被忽略的文件（例如 `local.env`），就拒绝。原因：`merge` 默认会直接覆盖被忽略的文件，`rebase` 没有能阻止的选项，autostash 也不保存被忽略的文件。
+- 拉取之后再检查一次当前检出的分支和进行中的操作。Lithe 的写锁只约束 Lithe 自己，用户可能在终端里趁拉取时切了分支；不检查的话，远程提交会被并进另一个分支。
+- 工作区有已跟踪的修改又没同意暂存，就拒绝。
+
+结果怎么报：
+
+- Git 自己拒绝并入（例如会覆盖未跟踪的文件）：原样返回 Git 的非零退出码和输出。之后探测冲突用的 `git status` 不能把它改写成成功。
+- 停在冲突上：返回 `ok:true`、非零退出码和 `pushUpdate{outcome:"conflicts", operation}`，不推送。
+- 并入完成，但 Git 恢复 autostash 时冲突：Git 仍以 0 退出，并把修改留在贮藏里。Core 推送前检查未合并的文件，返回 `pushUpdate{outcome:"unresolvedConflicts"}`，并用已有的 `stashRestore` 指出 Git 保留的贮藏（例如 `stash@{0}`），不推送。重试时如果还有未合并的文件，同样不推送。
 
 ### 冲突时把推送挂起，继续完成后再推送
 
@@ -66,6 +76,7 @@ Core 用 `git push --porcelain`（Git 为程序提供的固定格式推送报告
 - 冲突对话框新增“标记为已解决”按钮：文件保存，并且当前修订的扫描确认没有冲突标记后才可用，点击才暂存，不自动暂存。
 - 用户点“继续”或“跳过”把合并或变基做完后，Core 再次执行 `pushUpdate`。分支已经包含拉取的提交，所以通常只剩推送；远程期间又有新提交时，会再更新一次。
 - 用户中止，或者操作在 Lithe 之外结束（例如在终端里完成），挂起的推送就被丢弃。
+- 结果是 `unresolvedConflicts` 时不挂起推送：已经没有合并或变基可以“继续”。桌面端提示有冲突、没有推送（有贮藏时写明是哪一条），切到变更视图，通知带“审阅推送”，用户解决并暂存后再推。冲突对话框只服务进行中的操作，这里不打开。
 
 挂起的推送不写入磁盘。重启 Lithe 后，用户手动推送即可，不会出现“很久以前的推送突然自己执行”的情况。
 
@@ -85,6 +96,7 @@ Core 用 `git push --porcelain`（Git 为程序提供的固定格式推送报告
 - **在 Go 里解析 Git 的错误文字**：依赖语言和 Git 版本，三个平台还要各写一份。未采用，改为 Core 读取 porcelain 报告。
 - **合并时把提交号传给 Git，再用 `GITHEAD_<sha>` 环境变量给冲突标记命名**：`git merge` 不读这个变量，标记里仍是提交号。未采用，改为合并跟踪引用。
 - **自动强制推送**：会覆盖别人的提交。不考虑。
+- **autostash 恢复冲突时照样推送，只给警告**：推送的提交本身没问题，但用户的工作区此时处在冲突状态，很容易没注意到修改留在了贮藏里。推送是对外、不可撤回的动作，所以有未合并的文件时一律不推送。
 - **冲突时把挂起的推送写入磁盘**：重启后很难判断用户是否还想推送，可能推送已经过时的历史。未采用。
 - **偏好写进 Git 配置**：Git 没有对应的配置项，自造一个会成为只有 Lithe 认的影子配置。未采用。
 
@@ -117,13 +129,14 @@ cargo test -p lithe-git update_plan
 本仓库（用 `LITHE_CORE_RUST_DIR` 指向包含本改动的 Core 检出，或使用已升级的 `PINNED_CORE_REVISION`）：
 
 ```bash
-scripts/desktop/desktop-go.sh test ./internal/core ./internal/workbench ./internal/settingswindow -run 'GitPushRejection|GitDefaultPullStrategy|GitPushUpdate|RejectedPush|AbortingAConflictedUpdate|PushFailureReason|PushCommitsUpdatesARejected|GitPageAutoUpdateRejectedPush' -count=1
+scripts/desktop/desktop-go.sh test ./internal/core ./internal/workbench ./internal/settingswindow -run 'GitPushRejection|GitDefaultPullStrategy|GitPushUpdate|RejectedPush|AbortingAConflictedUpdate|PushFailureReason|PushCommitsUpdatesARejected|GitPageAutoUpdateRejectedPush|Autostash' -count=1
 LITHE_VISUAL_OUTPUT_DIR="$PWD/.artifacts/visual-2759" scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' ./internal/workbench ./internal/settingswindow -run 'TestVisualPushRejectedUpdate|TestVisualPushCommitsUpdateAction|TestVisualGitAutoUpdateRejectedPushSwitch' -count=1
 node scripts/i18n/generate-i18n.mjs --check
 node scripts/i18n/verify-app-language-localization.mjs
 ```
 
 真实 Git 测试覆盖：询问后合并并推送、开启偏好后不询问、合并冲突与变基冲突不推送、解决冲突后继续并推送、中止后丢弃挂起的推送，以及多仓库推送中子模块被拒、只合并后父仓库继续推送。
+Core 另有回归测试：Git 拒绝并入时保留非零结果、不覆盖被忽略的文件（合并和变基都测）、拉取不碰标签、拉取期间切换分支时拒绝、autostash 恢复冲突时不推送（含重试）。桌面端对应测试是 `TestGitPushUpdateReportsChangesTheAutostashCouldNotRestore` 和 `TestRejectedPushReportsChangesTheAutostashCouldNotRestore`。
 无头截图覆盖中英文和明暗主题。macOS 和 Windows 原生窗口尚未验收，功能矩阵的验证状态保持 `pending`。
 
 ## 适用范围

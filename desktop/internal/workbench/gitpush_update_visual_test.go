@@ -3,11 +3,13 @@
 package workbench
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
 
 // TestVisualPushRejectedUpdate captures a push the remote refused, with the real Core and Git:
@@ -54,6 +56,35 @@ func TestVisualPushRejectedUpdate(t *testing.T) {
 			h.clickNamed(h.shared("desktop.gitReview.close"))
 			h.settleChain()
 			shot("banner")
+		})
+	}
+}
+
+// TestVisualPushRejectedUnresolved captures, with the real Core and Git, the notice of an update
+// that finished but could not restore the stashed uncommitted changes cleanly, so nothing was
+// pushed, over the Changes view it opens.
+func TestVisualPushRejectedUnresolved(t *testing.T) {
+	for _, look := range ellipsisLooks {
+		t.Run(look.theme+"-"+look.language, func(t *testing.T) {
+			requireTestGit(t)
+			root := t.TempDir()
+			local := filepath.Join(root, "local")
+			remote := pushedRepository(t, local, root, "project")
+			publishFromClone(t, root, remote, "project.txt", "theirs\n")
+			commitFile(t, local, "mine.txt", "mine")
+			if err := os.WriteFile(filepath.Join(local, "project.txt"), []byte("uncommitted\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			h, _, shot := ellipsisVisual(t, &gitKernel{Client: core.NewClient()}, look.theme, look.language, "push-rejected")
+			p := h.openCommit(local)
+
+			h.pushReviewed(p)
+			h.awaitPushRejectedQuestion(p)
+			h.clickNamed(h.shared("desktop.pushUpdate.merge"))
+			want := i18n.SharedFormat(h.app.language(), "desktop.pushUpdate.unresolvedStash", map[string]string{"branch": "main", "stash": "stash@{0}"})
+			h.awaitWithin(reviewTimeout, "the unresolved update", func() bool { return !p.log.sync.busy && h.notified(want) })
+			h.settleChain()
+			shot("unresolved")
 		})
 	}
 }

@@ -81,6 +81,13 @@ type gitWriteResponse struct {
 	PushRejection *GitPushRejection `json:"pushRejection"`
 	// PushUpdate is how a pushUpdate ended when it did not fail.
 	PushUpdate *gitPushUpdateResponse `json:"pushUpdate"`
+	// StashRestore names the stash entry Git kept when restoring stashed changes conflicted.
+	StashRestore *gitStashRestore `json:"stashRestore"`
+}
+
+// gitStashRestore is the stash entry Git kept after its changes conflicted on restore.
+type gitStashRestore struct {
+	StashReference string `json:"stashReference"`
 }
 
 // failure is the error the answer reports, nil when the operation succeeded. A Git process
@@ -94,8 +101,8 @@ func (r gitWriteResponse) failure() error {
 		}
 		return failed
 	}
-	// A pushUpdate that stopped on conflicts exits with the merge's or rebase's status but did
-	// not fail: its outcome tells the caller to resolve them.
+	// A pushUpdate that stopped on conflicts exits nonzero but did not fail: its outcome tells
+	// the caller to resolve them.
 	if r.ExitCode == 0 || r.PushUpdate != nil {
 		return nil
 	}

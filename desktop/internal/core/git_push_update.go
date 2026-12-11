@@ -70,12 +70,19 @@ type GitPushUpdateRequest struct {
 	CheckSubmodules bool
 }
 
-// GitPushUpdateResult is how an update before a push ended without failing.
+// GitPushUpdateResult is how an update before a push ended without failing. Neither flag set
+// means the branch was pushed.
 type GitPushUpdateResult struct {
 	// Conflicts says the integration stopped on conflicts and nothing was pushed; Operation is
 	// then the merge or rebase Git holds active.
 	Conflicts bool
-	Operation GitOperation
+	// Unresolved says no operation is active but paths are still unmerged, so nothing was
+	// pushed: Git integrated and then could not restore the autostash cleanly, or conflicts of an
+	// earlier attempt are not resolved yet. Operation lists them.
+	Unresolved bool
+	// StashReference names the stash entry Git kept when this update's autostash conflicted.
+	StashReference string
+	Operation      GitOperation
 }
 
 // gitPushUpdateResponse is Core's pushUpdate result.
@@ -85,8 +92,8 @@ type gitPushUpdateResponse struct {
 }
 
 // GitPushUpdate fetches the branch's remote branch, integrates it with request.Strategy and
-// pushes the result. A conflicted integration is not an error: the result reports it and the
-// operation it left, and the push waits for the user to resolve it. A push refused again fails
+// pushes the result. Conflicts are not an error: the result reports them, with the operation
+// they stopped, and nothing is pushed until the user resolves them. A push refused again fails
 // with *GitPushRejectedError.
 //
 // GitPushUpdate starts git and blocks; call it from a background goroutine and observe its
@@ -101,10 +108,21 @@ func (c *Client) GitPushUpdate(ctx context.Context, root string, request GitPush
 	if err != nil {
 		return GitPushUpdateResult{}, err
 	}
-	if update := response.PushUpdate; update != nil && update.Outcome == "conflicts" && update.Operation != nil {
-		operation := *update.Operation
-		operation.ConflictedPaths = nonNil(operation.ConflictedPaths)
+	update := response.PushUpdate
+	if update == nil || update.Operation == nil {
+		return GitPushUpdateResult{}, nil
+	}
+	operation := *update.Operation
+	operation.ConflictedPaths = nonNil(operation.ConflictedPaths)
+	switch update.Outcome {
+	case "conflicts":
 		return GitPushUpdateResult{Conflicts: true, Operation: operation}, nil
+	case "unresolvedConflicts":
+		result := GitPushUpdateResult{Unresolved: true, Operation: operation}
+		if response.StashRestore != nil {
+			result.StashReference = response.StashRestore.StashReference
+		}
+		return result, nil
 	}
 	return GitPushUpdateResult{}, nil
 }

@@ -91,3 +91,26 @@ func TestGitPushUpdateReportsConflictsWithoutPushing(t *testing.T) {
 		t.Fatalf("remote moved to %s during a conflicted update, want %s", got, remoteTip)
 	}
 }
+
+// Git can finish the merge and then fail to restore the uncommitted changes it stashed. The
+// result says the paths are still unmerged, names the stash entry Git kept, and nothing is pushed.
+func TestGitPushUpdateReportsChangesTheAutostashCouldNotRestore(t *testing.T) {
+	bare, mine, other := remoteWithClones(t)
+	client := NewClient()
+	ctx := testContext(t)
+	writeFile(t, filepath.Join(other, "base.txt"), "theirs\n")
+	runGit(t, other, "commit", "-am", "theirs base")
+	if _, ok := PushRejectionOf(rejectedPush(t, client, mine, other, "mine.txt", "mine\n")); !ok {
+		t.Fatal("GitPush() was not rejected")
+	}
+	writeFile(t, filepath.Join(mine, "base.txt"), "uncommitted\n")
+	remoteTip := runGit(t, bare, "rev-parse", "main")
+
+	result, err := client.GitPushUpdate(ctx, mine, GitPushUpdateRequest{Branch: "main", Strategy: GitPullMerge, AutoStash: true, Tags: GitPushTagsNone})
+	if err != nil || result.Conflicts || !result.Unresolved || result.StashReference != "stash@{0}" || !slices.Equal(result.Operation.ConflictedPaths, []string{"base.txt"}) {
+		t.Fatalf("GitPushUpdate() = %+v, %v; want base.txt unmerged with the changes kept in stash@{0}", result, err)
+	}
+	if got := runGit(t, bare, "rev-parse", "main"); got != remoteTip {
+		t.Fatalf("remote moved to %s while paths were unmerged, want %s", got, remoteTip)
+	}
+}

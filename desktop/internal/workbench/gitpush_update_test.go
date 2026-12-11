@@ -8,6 +8,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
 
 // publishFromClone commits name with contents in a fresh clone of remote and pushes it, so the
@@ -164,6 +165,39 @@ func TestRejectedPushWaitsForConflictsAndPushesAfterContinue(t *testing.T) {
 	h.awaitWithin(reviewTimeout, "the push after continuing", func() bool {
 		return !p.gitHistory.busy && !p.log.sync.busy && p.waitingPushAt(local) == nil && remoteHead(t, remote) == gitRun(t, local, "rev-parse", "HEAD")
 	})
+}
+
+// Git can finish the update and then fail to restore the uncommitted changes it stashed. Nothing
+// is pushed, no push waits since no operation is left to continue, and the notice names the
+// stash entry Git kept and offers the review that pushes again.
+func TestRejectedPushReportsChangesTheAutostashCouldNotRestore(t *testing.T) {
+	requireTestGit(t)
+	root := t.TempDir()
+	local := filepath.Join(root, "local")
+	remote := pushedRepository(t, local, root, "project")
+	publishFromClone(t, root, remote, "project.txt", "theirs\n")
+	commitFile(t, local, "mine.txt", "mine")
+	if err := os.WriteFile(filepath.Join(local, "project.txt"), []byte("uncommitted\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessWithLanguages(t, &gitKernel{Client: core.NewClient()}, []string{"en-US"})
+	h.app.settings.DisableAutoSave = true
+	p := h.openCommit(local)
+	remoteBefore := remoteHead(t, remote)
+
+	h.pushReviewed(p)
+	if s := h.awaitPushRejectedQuestion(p); !s.plan.AutoStash {
+		t.Fatalf("question = %+v, want the local changes stashed around the update", s.plan)
+	}
+	h.clickNamed(h.shared("desktop.pushUpdate.merge"))
+	want := i18n.SharedFormat(h.app.language(), "desktop.pushUpdate.unresolvedStash", map[string]string{"branch": "main", "stash": "stash@{0}"})
+	h.awaitWithin(reviewTimeout, "the unresolved update", func() bool { return !p.log.sync.busy && h.notified(want) })
+	if remoteHead(t, remote) != remoteBefore {
+		t.Fatal("the update pushed while restored changes conflicted")
+	}
+	if p.waitingPushAt(local) != nil || p.gitHistory.conflicts.open {
+		t.Fatalf("waiting %v, conflict dialog open %v; want no push waiting and no operation dialog", p.waitingPushAt(local), p.gitHistory.conflicts.open)
+	}
 }
 
 // Aborting the stopped update drops the push that waited for it.
