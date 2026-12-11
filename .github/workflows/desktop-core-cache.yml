@@ -5,9 +5,10 @@ name: Desktop Core cache
 # then restore all five staged Cores instead of compiling them while packaging:
 #   aarch64-apple-darwin, x86_64-unknown-linux-gnu, x86_64-pc-windows-gnu  Desktop CI on main
 #   x86_64-apple-darwin, aarch64-unknown-linux-gnu                         this workflow
-# Each target runs on the image its release package is built on, so the keys and the binaries
-# match what the packaging job would build itself. A target whose staged Core is already cached
-# finishes after the lookup.
+# Each target runs on the environment its release package is built on (AlmaLinux 8.10 glibc 2.28
+# container for Linux arm64), so the keys and the binaries match what the packaging job would build
+# itself. A target whose staged Core is already cached finishes after the lookup.
+#
 
 on:
   push:
@@ -15,6 +16,8 @@ on:
     paths:
       # PINNED_CORE_REVISION lives here; the Rust toolchain is pinned in this file.
       - scripts/desktop/build-desktop-core.sh
+      - scripts/ci/common/linux-glibc228-env.sh
+      - .github/actions/resolve-desktop-core-pin/action.yml
       - .github/workflows/desktop-core-cache.yml
   workflow_dispatch:
 
@@ -76,6 +79,8 @@ jobs:
       - name: Resolve pinned Core revision
         id: core-pin
         uses: ./.github/actions/resolve-desktop-core-pin
+        with:
+          linux-glibc: '2.28'
 
       # The same key Desktop Release and AutoBuild restore for this target.
       - name: Look up staged release Core
@@ -100,13 +105,26 @@ jobs:
           restore-keys: |
             desktop-core-${{ runner.os }}-${{ runner.arch }}-${{ steps.core-pin.outputs.libc }}${{ steps.rust.outputs.cachekey }}-release-${{ matrix.target }}-
 
+      - name: Prepare Linux glibc 2.28 build container
+        if: matrix.target == 'aarch64-unknown-linux-gnu' && steps.core-stage.outputs.cache-hit != 'true'
+        run: ./scripts/ci/common/linux-glibc228-env.sh prepare
+
       # Packaging stages the Core through desktop-go.sh, which sets the same target, profile and
       # macOS deployment target, so its fast path accepts the identity.txt written here.
       - name: Build release Core
         if: steps.core-stage.outputs.cache-hit != 'true'
         env:
           LITHE_CORE_TARGET: ${{ matrix.target }}
-        run: ./scripts/desktop/build-desktop-core.sh --release > /dev/null
+        run: |
+          if [[ "${{ matrix.target }}" == "aarch64-unknown-linux-gnu" ]]; then
+            ./scripts/ci/common/linux-glibc228-env.sh exec ./scripts/desktop/build-desktop-core.sh --release > /dev/null
+          else
+            ./scripts/desktop/build-desktop-core.sh --release > /dev/null
+          fi
+
+      - name: Verify Linux helper glibc compatibility
+        if: matrix.target == 'aarch64-unknown-linux-gnu' && steps.core-stage.outputs.cache-hit != 'true'
+        run: node scripts/desktop/verify/verify-linux-glibc.mjs --max 2.28 --arch arm64 .artifacts/desktop/lithe-core/aarch64-unknown-linux-gnu/release/bin/lithe-mcp
 
       - name: Save staged release Core
         if: steps.core-stage.outputs.cache-hit != 'true'
