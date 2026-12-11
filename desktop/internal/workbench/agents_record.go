@@ -696,7 +696,7 @@ func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 					ui.Text(c, i18n.Shared(lang, "desktop.agents.record.continuing")).FontSize(agentMetaFontSize).Color(a.colors.Subtle).
 						Ellipsis().Shrink(1).MinWidth(0)
 				case live != nil:
-					a.agentSettingsPills(c.Part("settings"), p, live)
+					a.agentSettingsPills(c.Part("settings"), p, live, wide)
 				default:
 					if record.warming {
 						ui.Spinner(c).Size(12, 12)
@@ -705,7 +705,7 @@ func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 						Ellipsis().Shrink(1).MinWidth(0)
 				}
 				ui.Spacer(c)
-				if a.agentRoundButton(c.Key("send"), i18n.Shared(lang, "desktop.agents.send"), icons.ArrowUp, !ready) {
+				if a.agentRoundButton(c.Key("send"), i18n.Shared(lang, "desktop.agents.send"), icons.AgentSend, !ready) {
 					c.After(func() { a.continueRecord(p, record) })
 				}
 			})

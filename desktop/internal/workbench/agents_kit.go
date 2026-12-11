@@ -116,6 +116,7 @@ type agentButtonStyle struct {
 	fillWidth bool
 	disabled  bool
 	marginTop float32
+	tooltip   string
 }
 
 // agentButton declares a button of kind showing label, styled as its prototype class with the
@@ -138,8 +139,15 @@ func (a *App) agentButtonBox(c ui.C, kind agentButtonKind, label string, style a
 	}
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
 	button := ui.ButtonBase(c, label).Height(height).Radius(agentRadiusSM).Items(ui.Center).Justify(ui.Start).
-		Disabled(style.disabled).MarginTop(style.marginTop).
+		MarginTop(style.marginTop).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
+	if style.disabled {
+		// Keep disabled controls visible at the opacity in prototype.html:1318.
+		button = button.Disabled(true).Opacity(0.35)
+	}
+	if style.tooltip != "" {
+		button = button.Tooltip(style.tooltip)
+	}
 	switch {
 	case style.grow:
 		button = button.Grow(1).Shrink(1).MinWidth(0).Justify(ui.Center)

@@ -248,7 +248,7 @@ func TestAgentInteractionQuestionAndQueueActionsPreserveAnswerDraft(t *testing.T
 	h, kernel := showAgentConversationWith(t, conversation)
 	h.click(center(h.pageHit("Workspace").Bounds))
 	conversation.questionDraft("q1", "one").Text = "include tests"
-	h.click(center(h.pageHit("Submit answer").Bounds))
+	h.click(center(h.pageHit("✓ Submit answer").Bounds))
 	h.settleChain()
 	var answer struct {
 		Request string                  `json:"request"`

@@ -278,7 +278,7 @@ func (a *App) flushAgentAttachments(conversation *agentConversation) {
 // paint changes: the editor's bytes, layout advances, selection, undo, paste and
 // native IME remain the shared field's. The @ glyph's existing width holds the
 // file icon, so no overlay or second editor can displace the caret.
-func (a *App) agentInlinePrompt(field ui.Box, conversation *agentConversation) {
+func (a *App) agentInlinePrompt(field ui.Box, conversation *agentConversation, ink ...gfx.Color) {
 	snapshots := base.WidgetsOf(field.GetF()).GetTextareas()
 	snapshot := &snapshots[field.N().Aux]
 	st := &conversation.composer
@@ -286,10 +286,14 @@ func (a *App) agentInlinePrompt(field ui.Box, conversation *agentConversation) {
 		return
 	}
 	layout, value := snapshot.Layout, snapshot.Value
-	tones := a.agentTones()
+	tokens := a.agentTokens()
+	foreground := a.colors.Text
+	if len(ink) > 0 {
+		foreground = ink[0]
+	}
 	snapshot.PaintLine = func(canvas *gfx.Canvas, line string, bounds gfx.Rect, style gfx.TextStyle) {
 		row := int(math.Round(float64((bounds.Y - layout.Content.Y + layout.Scroll) / layout.LineHeight)))
-		if row < 0 || row >= len(layout.Rows) || style.Color != a.colors.Text {
+		if row < 0 || row >= len(layout.Rows) || style.Color != foreground {
 			canvas.Label(line, bounds, style)
 			return
 		}
@@ -301,7 +305,9 @@ func (a *App) agentInlinePrompt(field ui.Box, conversation *agentConversation) {
 			}
 			x := canvas.TextCaret(line, style.Size, style.Weight, from)
 			end := canvas.TextCaret(line, style.Size, style.Weight, to)
-			canvas.Rounded(gfx.Rect{X: bounds.X + x - 1, Y: bounds.Y + 1, Width: end - x + 2, Height: bounds.Height - 2}, 5, tones.surface2)
+			chip := gfx.Rect{X: bounds.X + x, Y: bounds.Y, Width: end - x, Height: bounds.Height}
+			canvas.Rounded(chip, 5, tokens.accentSoft)
+			canvas.RoundedOutline(chip, 5, 1, tokens.accentBorder)
 		}
 		canvas.Label(line, bounds, style)
 		for _, span := range st.spans {
@@ -312,11 +318,11 @@ func (a *App) agentInlinePrompt(field ui.Box, conversation *agentConversation) {
 			x := canvas.TextCaret(line, style.Size, style.Weight, from)
 			width := canvas.TextCaret(line, style.Size, style.Weight, from+1) - x
 			icon := gfx.Rect{X: bounds.X + x, Y: bounds.Y + (bounds.Height-11)/2, Width: width, Height: 11}
-			canvas.Fill(gfx.Rect{X: icon.X, Y: bounds.Y + 1, Width: width, Height: bounds.Height - 2}, tones.surface2)
+			canvas.Fill(gfx.Rect{X: icon.X, Y: bounds.Y + 1, Width: width, Height: bounds.Height - 2}, tokens.accentSoft)
 			canvas.DrawIcon(fileicons.ForFile(filepath.Base(st.spanPaths[span[0]]), a.colors.Dark), icon, a.colors.Subtle)
 		}
 		if layout.CaretShown {
-			canvas.Fill(layout.Caret, a.colors.Text)
+			canvas.Fill(layout.Caret, foreground)
 		}
 	}
 }
