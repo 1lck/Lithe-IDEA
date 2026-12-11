@@ -41,9 +41,6 @@ func (a *App) agentUserText(c ui.C, p *project, conversation *agentConversation,
 	md := a.agentTextOf(conversation, entry.Serial)
 	paths := make([]string, 0, len(entry.Attachments))
 	size := a.theme.Metrics.FontSizeM
-	if conversation.tab != 0 {
-		size += 0.5
-	}
 	key := entry.Text + "\x00" + strconv.FormatFloat(float64(size), 'f', -1, 32)
 	for _, path := range entry.Attachments {
 		preview, want := a.agentsView.thumbs.preview(path)
@@ -153,7 +150,7 @@ func agentUserAttachmentSpans(ctx context.Context, kernel *agents.Client, p *pro
 		if link.start < from {
 			continue
 		}
-		spans = append(spans, markdown.Span{Text: value[from:link.start]}, markdown.Span{Text: value[link.start:link.end], Link: link.path})
+		spans = append(spans, markdown.Span{Text: value[from:link.start]}, markdown.Span{Text: value[link.start:link.end], Style: markdown.Mono, Link: link.path})
 		from = link.end
 	}
 	spans = append(spans, markdown.Span{Text: value[from:]})

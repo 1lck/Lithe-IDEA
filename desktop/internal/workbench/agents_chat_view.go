@@ -55,11 +55,11 @@ const (
 	agentNavCardWidth = 260
 	// agentBubbleShare bounds the bubble of a prompt the user sent to a share of its row, in
 	// percent, and agentBubbleShareWide in an editor tab.
-	agentBubbleShare     = 85
-	agentBubbleShareWide = 75
-	// agentCardRadius rounds the bubble of a prompt the user sent; agentComposerRadius the prompt
-	// card, and agentChangedRadius the card of a turn's changed files.
-	agentCardRadius     = 14
+	agentBubbleShare     = 88
+	agentBubbleShareWide = 72 // prototype.html:1573
+	// prototype.html:742 rounds the bottom-right corner to 4 pt. Viva supports one radius per box.
+	agentUserBubbleRadius = 12
+	// agentComposerRadius rounds the prompt card, and agentChangedRadius the changed-files card.
 	agentComposerRadius = 16
 	agentChangedRadius  = 11
 	// agentChangedShown bounds the changed files a turn lists.
@@ -90,8 +90,20 @@ const (
 	// agentCommandPadY is how far below a code block's top its first line is (Viva's
 	// markdownCodePadY), where the prompt beside a command starts.
 	agentCommandPadY = 8
-	// agentRailInset is how far a turn's steps stand in from its replies.
-	agentRailInset = 8
+	// agentWorkedTitleLine is CSS 795's button line-height, 12px × 1.375.
+	agentWorkedTitleLine = 16.5
+	// agentWorkedSubLine is the 15px line box measured for CSS 799 in probe 01.
+	agentWorkedSubLine = 15
+	// agentThoughtLine is CSS 820's paragraph line-height, 12px × 1.55.
+	agentThoughtLine = 18.6
+	// agentRailGap is CSS 788's worked-block gap and CSS 801's rail-item gap.
+	agentRailGap = 6
+	// agentReplyGap is CSS 785's gap between the worked block and reply.
+	agentReplyGap = 9
+	// agentSectionGap is the gap measured between the user wrap and assistant turn in probe 01.
+	agentSectionGap = 12
+	// agentWorkedHeadNudge offsets the heading for the measured 1.06 pt excess in the user-wrap-to-assistant gap.
+	agentWorkedHeadNudge = -1
 )
 
 // agentRowKind says what a transcript row shows.
@@ -398,51 +410,106 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 		follow = false
 	}
 	conversation.shownRows = conversation.shownRows[:0]
-	width, extraLeft, extraRight := agentStreamBounds(layout)
-	// The first row stands clear of the top and the last of the prompt card.
-	top, bottom := float32(18), float32(36)
-	if layout == agentLayoutNarrow {
-		top, bottom = 12, 26
-	}
+	width, _, _ := agentStreamBounds(layout)
+	top, rightPad, bottom, leftPad, rowGap := agentStreamSpacing(layout)
 	n := len(conversation.rows)
 	conversation.keepRecordRow(list)
+	streamGutter := float32(0)
+	if conversation.streamGutter {
+		streamGutter = 7
+	}
 	ui.Column(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
 		area := ui.List(c, list, n, func(row ui.ListRow) {
 			shown := conversation.rows[row.Index]
-			left, right := float32(12), float32(12)
-			switch shown.kind {
-			case agentRowWorked:
-				// Its head pads its own text, which lines up with the replies'.
-				left, right = 6, 6
-			case agentRowTool, agentRowThought:
-				// A turn's steps stand in from its replies, as on a rail under its worked line.
-				left = 12 + agentRailInset
+			gapBefore, gapAfter := float32(0), float32(0)
+			if row.Index > 0 {
+				gapBefore = agentTranscriptRowGap(conversation.rows[row.Index-1], shown, rowGap)
 			}
-			padTop, padBottom := float32(3), float32(3)
+			if row.Index < n-1 {
+				gapAfter = agentTranscriptRowGap(shown, conversation.rows[row.Index+1], rowGap)
+			}
+			var left, right float32
+			padTop, padBottom := gapBefore/2, gapAfter/2
 			if row.Index == 0 {
 				padTop = top
 			}
 			if row.Index == n-1 {
 				padBottom = bottom
 			}
-			conversation.shownRows = append(conversation.shownRows, agentShownRow{index: row.Index, box: row.Element})
-			if width == 0 {
-				row.Element.FillWidth().PadSides(padTop, right, padBottom, left)
-				a.agentRowView(row.C, p, conversation, shown)
-				return
+			outerTop, outerBottom := padTop, padBottom
+			switch shown.kind {
+			case agentRowWorked:
+				left = -7
+			case agentRowTool, agentRowThought:
+				if row.Index > 0 && conversation.rows[row.Index-1].turn == shown.turn && (conversation.rows[row.Index-1].kind == agentRowTool || conversation.rows[row.Index-1].kind == agentRowThought) {
+					outerTop = 0
+				}
+				if row.Index+1 < n && conversation.rows[row.Index+1].turn == shown.turn && (conversation.rows[row.Index+1].kind == agentRowTool || conversation.rows[row.Index+1].kind == agentRowThought) {
+					outerBottom = 0
+				}
 			}
-			row.Element.FillWidth().PadSides(padTop, 0, padBottom, 0).Justify(ui.Center)
-			ui.Column(row.C).FillWidth().MaxWidth(width).PadSides(0, right+extraRight, 0, left+extraLeft).Children(func() {
-				a.agentRowView(row.C, p, conversation, shown)
-			})
+			conversation.shownRows = append(conversation.shownRows, agentShownRow{index: row.Index, box: row.Element})
+			// The seven-point gutter appears only while the stream scrolls, as in the prototype.
+			row.Element.Column().FillWidth().PadSides(outerTop, rightPad+streamGutter, outerBottom, leftPad).Items(ui.Center)
+			if shown.kind == agentRowTool || shown.kind == agentRowThought {
+				innerTop, innerBottom := padTop-outerTop, padBottom-outerBottom
+				rail := ui.Row(row.C.Part("rail")).FillWidth().MaxWidth(width).Items(ui.Stretch)
+				rail.Children(func() {
+					ui.Column(row.C.Part("rail-rule")).Width(1.5).FillHeight().Background(a.agentTokens().borderSubtle).Shrink(0)
+					ui.Column(row.C.Part("rail-content-box")).FillWidth().MinWidth(0).PadSides(innerTop, 0, innerBottom, 10).Children(func() {
+						a.agentRowView(row.C.Part("rail-content"), p, conversation, shown)
+					})
+				})
+			} else {
+				content := ui.Column(row.C).FillWidth().MinWidth(0)
+				if width != 0 {
+					content = content.MaxWidth(width)
+				}
+				content.MarginSides(0, right, 0, left)
+				content.Children(func() { a.agentRowView(row.C, p, conversation, shown) })
+			}
 		}).Label(i18n.Shared(lang, "desktop.agents.transcript")).Scrollbars().Grow(1).Shrink(1).MinHeight(0).FillWidth().Follow(follow)
 		conversation.transcriptBox = area
+		scroll := area.ScrollState()
+		overflow := scroll.Content > scroll.Viewport
+		if conversation.streamGutter != overflow {
+			conversation.streamGutter = overflow
+			a.invalidator.Invalidate()
+		}
 		// Where this paint puts the list, not where the last one left it: a list on its way to
 		// the end shows no button.
 		if !area.ScrollState().Pinned() {
 			a.agentScrollDown(c.Part("down"), conversation)
 		}
 	})
+}
+
+// agentTranscriptRowGap returns the gap between adjacent transcript rows using the prototype's flex gaps.
+func agentTranscriptRowGap(previous, next agentRow, turnGap float32) float32 {
+	if previous.turn != next.turn {
+		return turnGap
+	}
+	if next.kind == agentRowTool || next.kind == agentRowThought {
+		if previous.kind == agentRowWorked || previous.kind == agentRowTool || previous.kind == agentRowThought {
+			return agentRailGap
+		}
+	}
+	if next.kind == agentRowReply && previous.kind != agentRowUser {
+		return agentReplyGap
+	}
+	return agentSectionGap
+}
+
+// agentStreamSpacing returns the stream padding and turn gap for its container query width.
+func agentStreamSpacing(layout agentLayout) (top, right, bottom, left, turnGap float32) {
+	switch layout {
+	case agentLayoutNarrow:
+		return 14, 14, 26, 22, 18
+	case agentLayoutMedium:
+		return 16, 20, 26, 28, 18
+	default:
+		return 22, 32, 30, 36, 20
+	}
 }
 
 // agentScrollDown declares the round button over the transcript that scrolls it to the end.
@@ -500,69 +567,56 @@ func (a *App) agentRowView(c ui.C, p *project, conversation *agentConversation, 
 	}
 }
 
-// agentUserRow declares a prompt the user sent as a bubble at the right of the transcript, as
-// wide as its words up to a share of the row: the files it attached, then its words, which can
-// be selected. A button that copies the prompt shows at the bubble's lower left while the
-// pointer is on the row. In an editor tab the bubble is roomier and its words larger.
+// agentUserRow draws the selectable prompt and any attachments on the right. The
+// footer takes up space even when hidden, so hovering does not shift the stream.
 func (a *App) agentUserRow(c ui.C, p *project, conversation *agentConversation, entry agents.Entry) {
-	lang := a.language()
-	tones := a.agentTones()
-	wide := conversation.tab != 0
-	radius, padX, padY, size, share := float32(12), float32(11), float32(7), float32(13), float32(agentBubbleShare)
-	if wide {
-		radius, padX, padY, size, share = agentCardRadius, 14, 9, 13.5, agentBubbleShareWide
+	lang, tokens := a.language(), a.agentTokens()
+	share := float32(agentBubbleShare)
+	if conversation.tab != 0 {
+		share = agentBubbleShareWide
 	}
-	// The row names its region so the pointer on its blank area is on it; the copy button
-	// follows the row, whose state takes in what it holds, the bubble's text included. A group
-	// region leaves that text selectable, and names the prompt's speaker to assistive technology.
-	row := ui.Row(c).FillWidth().PadSides(10, 0, 4, 0).Gap(4).Justify(ui.End).Items(ui.End).
+	row := ui.Column(c).FillWidth().Gap(4).Items(ui.End).
 		HitWith(ui.ID(c.Part("card")), i18n.Shared(lang, "desktop.agents.you"), gfx.HitOptions{Role: gfx.RoleGroup, SkipTab: true})
 	row.Children(func() {
-		if entry.Text != "" && a.agentCopyButton(c.Part("copy"), row, i18n.Shared(lang, "desktop.agents.copy"), i18n.Shared(lang, "desktop.agents.copyPrompt")) {
-			text := entry.Text
-			c.After(func() { a.copyAgentText(text) })
-		}
-		ui.Column(c).MaxWidthPercent(share).Shrink(1).MinWidth(0).Radius(radius).Background(tones.surface2).
-			PadX(padX).PadY(padY).Gap(6).Children(func() {
+		bubble := ui.Column(c).MaxWidthPercent(share).Shrink(1).MinWidth(0).Radius(agentUserBubbleRadius).Background(tokens.surface2).
+			Border(1, tokens.borderSubtle).PadX(12).PadY(9).Gap(7).StateFrom(row).
+			Hover(ui.Look{}.Border(tokens.border))
+		bubble.Children(func() {
 			if len(entry.Attachments) > 0 {
 				a.agentAttachments(c.Part("attachments"), p, entry.Attachments, nil)
-			}
-			if entry.Text != "" {
-				if len(entry.Attachments) > 0 {
-					a.agentUserText(c.Part("text"), p, conversation, entry)
-				} else {
-					ui.TextSelectionArea(c, conversation.selection(entry.Serial)).Children(func() {
-						ui.Wrap(c, entry.Text).FontSize(size).LineHeight(size * 1.55).Color(a.colors.Text)
-					})
-				}
-			} else if len(entry.Attachments) > 0 {
 				a.agentUserText(c.Part("text"), p, conversation, entry)
+			} else if entry.Text != "" {
+				ui.TextSelectionArea(c, conversation.selection(entry.Serial)).Children(func() {
+					ui.Wrap(c, entry.Text).FontSize(13).LineHeight(20.28).Color(tokens.textPrimary)
+				})
+			}
+		})
+		shown := ui.Look{}.Opacity(1)
+		foot := ui.Row(c.Part("foot")).Height(22).Gap(8).PadSides(0, 2, 0, 0).Items(ui.Center).Shrink(0).
+			Opacity(0).StateFrom(row).Hover(shown).Pressed(shown).Focus(shown)
+		foot.Children(func() {
+			if entry.Text != "" && a.agentCopyButton(c.Part("copy"), i18n.Shared(lang, "desktop.agents.copyPrompt")) {
+				text := entry.Text
+				c.After(func() { a.copyAgentText(text) })
+			}
+			if started := conversation.turnTimes[entry.Turn].started; !started.IsZero() {
+				ui.Text(c, agentClockTime(a.now(), started)).FontSize(10.5).LineHeight(15.75).Color(tokens.textMuted).Shrink(0)
 			}
 		})
 	})
 }
 
-// agentCopyButton declares the quiet button of a card's head that copies it: a copy icon and
-// label, with help as its tooltip. It shows while the pointer is anywhere on card, or while
-// the button is pressed or the keyboard has it; otherwise it stays in place, invisible. It
-// reports a click.
-func (a *App) agentCopyButton(c ui.C, card ui.Box, label, help string) bool {
-	tones := a.agentTones()
+// agentCopyButton draws the text-only action in the prompt footer and reports a click.
+func (a *App) agentCopyButton(c ui.C, label string) bool {
+	tokens := a.agentTokens()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	shown := ui.Look{}.Opacity(1)
-	clicked := false
-	ui.Row(c.Part("reveal")).Shrink(0).Opacity(0).StateFrom(card).Hover(shown).Pressed(shown).Focus(shown).Children(func() {
-		button := ui.ButtonBase(c, help).Height(20).PadX(5).Gap(4).Radius(5).Shrink(0).Items(ui.Center).Tooltip(help).
-			Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
-			Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
-		hover := ui.Look{}.Color(a.colors.Text)
-		button.Children(func() {
-			ui.Icon(c, icons.Copy).Size(11, 11).Color(a.colors.Subtle).Shrink(0).StateFrom(button).Hover(hover)
-			ui.Text(c, label).FontSize(11).Color(a.colors.Subtle).StateFrom(button).Hover(hover)
-		})
-		clicked = button.Clicked()
+	button := ui.ButtonBase(c, label).Height(22).PadX(6).Radius(agentRadiusXS).Shrink(0).Items(ui.Center).Tooltip(label).
+		Hover(ui.Look{}.Background(tokens.surfaceHover)).
+		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
+	button.Children(func() {
+		ui.Text(c, label).FontSize(11).Color(tokens.textMuted).StateFrom(button).Hover(ui.Look{}.Color(tokens.textPrimary))
 	})
-	return clicked
+	return button.Clicked()
 }
 
 // agentActionButton declares a small ghost button of icon, with label beside it when withLabel
@@ -615,28 +669,38 @@ func (a *App) agentChevron(c ui.C, open bool, size float32) {
 	if open {
 		chevron = icons.ChevronDown
 	}
-	ui.Icon(c, chevron).Size(size, size).Color(a.colors.Subtle).Shrink(0)
+	ui.Icon(c, chevron).Size(size, size).Color(a.agentTokens().textMuted).Shrink(0)
 }
 
 // agentStepCard is the card a step shows in: a command run, a thought opened or a step's output.
 // Its children follow.
 func (a *App) agentStepCard(c ui.C) ui.Box {
-	tones := a.agentTones()
-	return ui.Column(c).FillWidth().Radius(agentChangedRadius).Border(1, tones.line).Background(tones.surface1).Pad(1).Clip()
+	tokens := a.agentTokens()
+	return ui.Column(c).FillWidth().Radius(agentRadiusMD).Border(1, tokens.border).Background(tokens.elevated).Clip()
 }
 
 // agentThoughtRow declares the agent's reasoning on its turn's rail: a quiet toggle that opens
 // into the text, in a card.
 func (a *App) agentThoughtRow(c ui.C, lang i18n.Language, conversation *agentConversation, entry agents.Entry) {
+	tokens := a.agentTokens()
 	open := conversation.expanded[entry.Serial]
 	label := i18n.Shared(lang, "desktop.agents.thinking")
-	ui.Column(c).FillWidth().Gap(6).Children(func() {
+	ui.Column(c).FillWidth().Gap(4).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
-			head := a.agentRowHead(c.Part("head"), label).Height(agentStepHeight).PadSides(0, 6, 0, 0)
+			focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
+			head := ui.ButtonBase(c.Part("head"), label).Shrink(1).MinWidth(0).PadSides(3, 6, 3, 6).
+				MarginLeft(-6).Radius(agentRadiusXS).Gap(5).Items(ui.Center).
+				Hover(ui.Look{}.Background(tokens.surfaceHover)).
+				Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 			head.Children(func() {
-				ui.Icon(c, icons.Sparkles).Size(12, 12).Color(a.colors.Subtle).Shrink(0)
-				ui.Text(c, label).FontSize(agentStepFontSize).Color(a.colors.Subtle).Shrink(0)
-				a.agentChevron(c, open, 11)
+				ui.Icon(c, icons.Sparkles).Size(9.5, 14.5).Color(tokens.purpleText).Shrink(0)
+				ui.Text(c, label).FontSize(agentStepFontSize).LineHeight(agentWorkedTitleLine).Color(tokens.textSecondary).
+					StateFrom(head).Hover(ui.Look{}.Color(tokens.textPrimary)).Ellipsis().Shrink(1).MinWidth(0)
+				chevron := icons.ChevronRight
+				if open {
+					chevron = icons.ChevronDown
+				}
+				ui.Icon(c, chevron).Size(10, 10).Color(tokens.textSecondary).StateFrom(head).Hover(ui.Look{}.Color(tokens.textPrimary)).Shrink(0)
 			})
 			if head.Clicked() {
 				serial := entry.Serial
@@ -644,9 +708,9 @@ func (a *App) agentThoughtRow(c ui.C, lang i18n.Language, conversation *agentCon
 			}
 		})
 		if open {
-			a.agentStepCard(c).Children(func() {
-				ui.TextSelectionArea(c, conversation.selection(entry.Serial)).FillWidth().PadX(10).PadY(7).Children(func() {
-					ui.Wrap(c, entry.Text).FontSize(agentStepFontSize).LineHeight(agentStepFontSize * 1.5).Color(a.colors.Subtle)
+			ui.Column(c.Part("body")).FillWidth().Radius(agentRadiusMD).Border(1, tokens.borderSubtle).Background(tokens.elevated).Children(func() {
+				ui.TextSelectionArea(c.Part("body-text"), conversation.selection(entry.Serial)).FillWidth().PadX(10).PadY(8).Children(func() {
+					ui.Paragraph(c.Part("paragraph"), entry.Text, 0).FontSize(agentStepFontSize).LineHeight(agentThoughtLine).Color(tokens.textSecondary)
 				})
 			})
 		}
@@ -764,6 +828,7 @@ func (a *App) agentToolView(c ui.C, p *project, lang i18n.Language, conversation
 		a.agentCommandCard(c, p, lang, conversation, entry)
 		return
 	}
+	tokens := a.agentTokens()
 	output := strings.TrimRight(entry.Output, "\n")
 	// A call that changed a file opens into the change even without output.
 	hasBody := output != "" || entry.Diff != nil
@@ -791,8 +856,10 @@ func (a *App) agentToolView(c ui.C, p *project, lang i18n.Language, conversation
 		if len(files) > 0 {
 			home, _ := os.UserHomeDir()
 			dir := agentFileDir(p, conversation)
-			ui.Flow(c).FillWidth().Gap(7).LineGap(6).Items(ui.Center).Children(func() {
-				ui.Text(c, verb).FontSize(agentStepFontSize).Color(a.colors.Subtle).Shrink(0)
+			ui.Flow(c).FillWidth().MinHeight(24).Gap(6).LineGap(6).Items(ui.Center).Children(func() {
+				ui.Row(c).Height(24).Items(ui.Center).Shrink(0).Children(func() {
+					ui.Text(c, verb).FontSize(agentStepFontSize).Color(tokens.textMuted)
+				})
 				for i, location := range files {
 					a.agentFilePill(c.KeyInt(i), p, dir, home, location)
 				}
@@ -809,17 +876,17 @@ func (a *App) agentToolView(c ui.C, p *project, lang i18n.Language, conversation
 			})
 		} else {
 			ui.Row(c).FillWidth().Children(func() {
-				line := ui.Row(c).Height(agentStepHeight).Shrink(1).MinWidth(0).Gap(7).Items(ui.Center)
+				line := ui.Row(c).Height(24).Shrink(1).MinWidth(0).Gap(6).Items(ui.Center)
 				if hasBody {
-					line = a.agentRowHead(c.Part("head"), title).Height(agentStepHeight).PadSides(0, 6, 0, 0)
+					line = a.agentRowHead(c.Part("head"), title).Height(24).Gap(6).PadSides(0, 6, 0, 0)
 				}
 				line.Children(func() {
 					if verb != "" {
-						ui.Text(c, verb).FontSize(agentStepFontSize).Color(a.colors.Subtle).Shrink(0)
+						ui.Text(c, verb).FontSize(agentStepFontSize).Color(tokens.textMuted).Shrink(0)
 					} else {
-						ui.Icon(c, agentToolIcon(entry.ToolKind)).Size(12, 12).Color(a.colors.Subtle).Shrink(0)
+						ui.Icon(c, agentToolIcon(entry.ToolKind)).Size(12, 12).Color(tokens.textMuted).Shrink(0)
 					}
-					ui.Text(c, title).FontSize(agentStepFontSize).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+					ui.Text(c, title).FontSize(agentStepFontSize).Color(tokens.textSecondary).Ellipsis().Shrink(1).MinWidth(0)
 					counts()
 					a.agentToolState(c, lang, entry.Status)
 					if hasBody {
@@ -1014,23 +1081,26 @@ func agentPromptFolder(root, home string) string {
 // agentFilePill declares the pill of a file a step touched: the badge of its kind, its name and
 // the line, opening the file there. Its tooltip is where the file is, home written as ~.
 func (a *App) agentFilePill(c ui.C, p *project, dir, home string, location agents.ToolLocation) {
-	tones := a.agentTones()
+	tokens := a.agentTokens()
 	location.Path = agentFilePath(dir, location.Path)
 	name := filepath.Base(location.Path)
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	pill := ui.ButtonBase(c, name).Height(24).PadX(8).Gap(6).Radius(6).Shrink(1).MinWidth(0).Items(ui.Center).
-		Background(tones.surface2).Hover(ui.Look{}.Background(tones.active)).Pressed(ui.Look{}.Background(tones.active)).
+	pill := ui.ButtonBase(c, name).Height(22).PadX(7).Gap(5).Radius(agentRadiusXS).Shrink(1).MinWidth(0).Items(ui.Center).
+		Border(1, tokens.borderSubtle).Background(tokens.surface).
+		Hover(ui.Look{}.Border(tokens.accentBorder).Background(tokens.accentSoft)).
+		Pressed(ui.Look{}.Border(tokens.accentBorder).Background(tokens.accentSoft)).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring)).Tooltip(agentHomePath(agentShownPath(p, location.Path), home))
 	pill.Children(func() {
 		if tag, fill, ink, ok := a.agentFileBadge(name); ok {
-			ui.Row(c).Shrink(0).PadX(4).PadY(1).Radius(4).Background(fill).Children(func() {
+			ui.Row(c).Shrink(0).PadX(4).PadY(1).Radius(agentRadiusXS).Background(fill).Children(func() {
 				ui.Text(c, tag).FontSize(9.5).Weight(gfx.WeightBold).Mono().Color(ink)
 			})
 		}
-		ui.Text(c, name).FontSize(agentStepFontSize).Weight(gfx.WeightMedium).Mono().Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Text(c, name).FontSize(11).Mono().Color(tokens.textPrimary).StateFrom(pill).Hover(ui.Look{}.Color(tokens.accentText)).
+			Pressed(ui.Look{}.Color(tokens.accentText)).Ellipsis().Shrink(1).MinWidth(0)
 		if location.Line > 0 {
 			// i18n-exempt: identifier: source line number anchor prefix
-			ui.Text(c, "#L"+strconv.FormatUint(location.Line, 10)).FontSize(11).Mono().Color(a.colors.Subtle).Shrink(0)
+			ui.Text(c, "#L"+strconv.FormatUint(location.Line, 10)).FontSize(10.5).Mono().Color(tokens.textMuted).Shrink(0)
 		}
 	})
 	if pill.Clicked() {
@@ -1089,6 +1159,8 @@ func agentStepCount(entries []agents.Entry) int {
 // one not timed says only the kinds. Its steps before its last reply show under these lines, and
 // a click on the head folds them there or shows them again. While the turn runs a spinner leads the kinds and its steps show.
 func (a *App) agentWorkedRow(c ui.C, lang i18n.Language, conversation *agentConversation, row agentRow) {
+	tokens := a.agentTokens()
+	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
 	entries := conversation.transcript.Entries
 	turn := entries[row.from : row.from+row.count]
 	live := row.entry < 0
@@ -1105,29 +1177,34 @@ func (a *App) agentWorkedRow(c ui.C, lang i18n.Language, conversation *agentConv
 			}
 			ui.Row(c).Height(agentRowHeadHeight).Shrink(1).MinWidth(0).PadX(7).Gap(6).Items(ui.Center).Children(func() {
 				ui.Spinner(c).Size(12, 12)
-				ui.Text(c, kinds).FontSize(agentStepFontSize).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+				ui.Text(c, kinds).FontSize(agentStepFontSize).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
 			})
 			return
 		}
 		open := !conversation.folded[row.turn]
-		ui.Column(c).FillWidth().Items(ui.Center).Children(func() {
-			head := a.agentRowHead(c.Part("head"), agentActivityLabel(lang, steps, took, timed))
+		rowBox := ui.Row(c).FillWidth().Items(ui.Start).MarginTop(agentWorkedHeadNudge)
+		rowBox.Children(func() {
+			head := ui.Column(c.Part("head")).FillWidth().MinWidth(0).PadSides(4, 7, 4, 7).Gap(1).Radius(agentRadiusSM).
+				Hit(ui.ID(c.Part("head")), agentActivityLabel(lang, steps, took, timed)).
+				Hover(ui.Look{}.Background(tokens.surfaceHover)).Pressed(ui.Look{}.Background(tokens.surfaceActive)).
+				Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 			head.Children(func() {
+				ui.Row(c).Gap(6).Items(ui.Center).Children(func() {
+					if timed {
+						ui.Text(c, agentWorkedFor(lang, took)).FontSize(agentStepFontSize).LineHeight(agentWorkedTitleLine).Weight(gfx.WeightMedium).
+							Color(tokens.textSecondary).Ellipsis().Shrink(1).MinWidth(0)
+					} else {
+						ui.Text(c, kinds).FontSize(agentStepFontSize).LineHeight(agentWorkedTitleLine).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
+					}
+					a.agentChevron(c, open, 11)
+				})
 				if timed {
-					ui.Text(c, agentWorkedFor(lang, took)).FontSize(agentStepFontSize).Weight(gfx.WeightMedium).
-						Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
-				} else {
-					ui.Text(c, kinds).FontSize(agentStepFontSize).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+					ui.Text(c, kinds).FontSize(agentStepFontSize - 1).LineHeight(agentWorkedSubLine).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
 				}
-				a.agentChevron(c, open, 12)
 			})
 			if head.Clicked() {
 				turn := row.turn
 				c.After(func() { conversation.toggleFolded(turn) })
-			}
-			if timed {
-				// The kinds stand quietly under the time, centered as it is.
-				ui.Text(c, kinds).FontSize(agentStepFontSize-1).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0).PadSides(0, 7, 2, 7)
 			}
 		})
 	})
