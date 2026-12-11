@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -58,9 +59,14 @@ type fileTree struct {
 	anchor  string
 	targets []string
 	// removal is the Delete dialog, open while the user chooses between the trash and deleting
-	// for good (filetree_batch.go). removing guards the roots of confirmed deletions.
-	removal  treeRemoval
-	removing map[string]int
+	// for good (filetree_batch.go). writeMu guards removing, copySources, and copyTargets so
+	// concurrent background copy planning and window-thread tree writes cannot overlap an
+	// active deletion or copy.
+	removal     treeRemoval
+	writeMu     sync.Mutex
+	removing    map[string]int
+	copySources map[string]int
+	copyTargets map[string]int
 	// Project close waits for filesystem and metadata writes, not refreshes or reads.
 	pendingWrites int
 	writeWaiters  []func()
@@ -128,8 +134,10 @@ type fileTree struct {
 	// optionsOpen says the menu of the header's view options is open.
 	optionsOpen bool
 	// prompt is the open New File, New Directory or Rename dialog of a row
-	// (see filetree_menu.go).
-	prompt treePrompt
+	// (see filetree_menu.go). promptSeq identifies each submitted create request so
+	// a late response cannot mutate a closed or reopened dialog.
+	prompt    treePrompt
+	promptSeq uint64
 }
 
 // node makes a node of the tree from what the kernel listed.

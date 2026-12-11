@@ -2,12 +2,14 @@ package settingswindow
 
 import (
 	"reflect"
+	"runtime"
 	"slices"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/uistyle"
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -15,6 +17,21 @@ import (
 // breadcrumb says, how the values map onto the controls, and what Enter and Escape mean.
 // Opening, raising and closing a native window need a running application and are left to
 // the manual check of the window.
+
+func TestSettingsWindowKeepsNativeTitlebarWithoutMacOSBorder(t *testing.T) {
+	w := newWindow(NewController(Options{}), Values{})
+	config := w.config()
+	if config.WindowMode != app.WindowCustomTitlebar {
+		t.Fatalf("window mode = %v, want the custom titlebar with native controls on macOS", config.WindowMode)
+	}
+	if runtime.GOOS == "darwin" {
+		if config.WindowBorderColor == nil || config.WindowBorderColor().Alpha != 0 {
+			t.Fatal("settings must hide the Viva window border on macOS")
+		}
+	} else if config.WindowBorderColor != nil {
+		t.Fatal("settings must use the default window border outside macOS")
+	}
+}
 
 // english and chinese are the two catalogs' settings words.
 func english() *i18n.SettingsMessages { return &i18n.For(i18n.English).Settings }

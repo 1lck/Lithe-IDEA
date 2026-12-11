@@ -210,6 +210,35 @@ func (c *Client) ResolveLogChannel(ctx context.Context, channel string, rotation
 	}{channel, rotation, nonNil(existing)})
 }
 
+// EngineLogSubjectRequest selects Core's routing identity for a managed engine role without
+// starting a process.
+type EngineLogSubjectRequest struct {
+	Role       string `json:"role"`
+	ProviderID string `json:"providerId"`
+	PluginID   string `json:"pluginId,omitempty"`
+	LogSubject string `json:"logSubject,omitempty"`
+}
+
+// EngineLogSubject is the v2 log channel and safe segment Core derives for an engine.
+type EngineLogSubject struct {
+	Channel string `json:"channel"`
+	Segment string `json:"segment"`
+}
+
+// ResolveEngineLogSubject asks Core for the exact v2 log channel and identity segment an engine
+// session routes to, using the same normalization and fallback rules as lsp.startServer.
+func (c *Client) ResolveEngineLogSubject(ctx context.Context, request EngineLogSubjectRequest) (EngineLogSubject, error) {
+	const command = "diagnostics.resolveEngineLogSubject"
+	var subject EngineLogSubject
+	if err := c.Execute(ctx, command, request, &subject); err != nil {
+		return EngineLogSubject{}, err
+	}
+	if subject.Channel == "" || subject.Segment == "" {
+		return EngineLogSubject{}, newParseError(command, "core answered without a channel or segment", "")
+	}
+	return subject, nil
+}
+
 // LogFile is one file of the log inventory.
 type LogFile struct {
 	// RelativePath is relative to the log root, for example sessions/<name>/app.log.

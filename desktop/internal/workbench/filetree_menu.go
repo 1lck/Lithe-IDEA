@@ -11,6 +11,8 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -22,8 +24,8 @@ import (
 
 // This file gives a Project tool window row its context menu and the file operations it
 // offers: New File and New Directory, the clipboard, Rename and Delete, the path actions, Open
-// In (filetree_openin.go) and the Git submenu (file_git_menu.go). Core commits a local rename
-// or drag-move without replacing another entry. The window saves affected tabs first
+// In (filetree_openin.go) and the Git submenu (file_git_menu.go). Core commits local create,
+// rename and drag-move without replacing another entry. The window saves affected tabs first
 // and updates their paths only after the change succeeds.
 
 // treeRevealPath and treeCopyText are the system calls the menu makes. They are variables so a
@@ -50,6 +52,7 @@ type treePrompt struct {
 	kind treePromptKind
 	open bool
 	busy bool
+	seq  uint64
 	node *treeNode
 	name string
 	err  string
@@ -375,8 +378,9 @@ func (a *App) treePromptDialog(c ui.C, p *project) {
 		pr.open = false
 		return
 	}
-	closed := ui.Modal(c, &pr.open, title, ui.ModalSpec{}, func() {
-		submitted := ui.TextField(c, &pr.name, i18n.Shared(language, "desktop.files.name"), i18n.Shared(language, "desktop.files.name")).FillWidth().Submitted()
+	open := pr.open
+	closed := ui.Modal(c, &open, title, ui.ModalSpec{NoClose: pr.busy}, func() {
+		submitted := ui.TextField(c, &pr.name, i18n.Shared(language, "desktop.files.name"), i18n.Shared(language, "desktop.files.name")).FillWidth().Disabled(pr.busy).Submitted()
 		if pr.err != "" {
 			ui.Text(c, pr.err).FontSize(12).Color(a.colors.Deleted)
 		}
@@ -384,15 +388,15 @@ func (a *App) treePromptDialog(c ui.C, p *project) {
 			c.After(func() { a.submitTreePrompt(p) })
 		}
 	}, func() {
-		if ui.Button(c, i18n.Shared(language, "desktop.files.cancel")).Outline().Clicked() {
-			pr.open = false
+		if ui.Button(c, i18n.Shared(language, "desktop.files.cancel")).Outline().Disabled(pr.busy).Clicked() && !pr.busy {
+			open = false
 		}
 		if ui.Button(c, confirm).Disabled(pr.busy).Clicked() {
 			c.After(func() { a.submitTreePrompt(p) })
 		}
 	})
-	if closed || !pr.open {
-		pr.kind, pr.node, pr.err, pr.name, pr.busy = treePromptNone, nil, "", "", false
+	if (closed || !open) && !pr.busy {
+		pr.open, pr.kind, pr.node, pr.err, pr.name, pr.busy, pr.seq = false, treePromptNone, nil, "", "", false, 0
 	}
 }
 
@@ -421,11 +425,14 @@ func (a *App) treeItemName(pr *treePrompt) (string, bool) {
 	return name, true
 }
 
-// createTreeItem makes the file or directory the New File dialog names in the row's folder.
-// A created file opens in a tab, as the old client opened it.
+// createTreeItem makes the file or directory the New File dialog names in the row's folder
+// through Core's workspace.createEntry without blocking the window thread or replacing an
+// existing entry. A created file opens in a tab, as the old client opened it.
 func (a *App) createTreeItem(p *project) {
 	pr := &p.tree.prompt
-	language := a.language()
+	if pr.busy {
+		return
+	}
 	name, ok := a.treeItemName(pr)
 	if !ok || !pr.node.dir {
 		return
@@ -434,37 +441,66 @@ func (a *App) createTreeItem(p *project) {
 		a.remoteCreateTreeItem(p, name)
 		return
 	}
-	rel := path.Join(pr.node.path, name)
-	if a.rejectRemovalWrite(p, "project_tree_create", rel) {
-		return
-	}
-	full := filepath.Join(p.root, filepath.FromSlash(rel))
-	if _, err := os.Lstat(full); err == nil {
-		pr.err = i18n.Shared(language, "desktop.files.nameExists")
-		return
-	}
-	var err error
-	if pr.kind == treePromptNewFile {
-		var file *os.File
-		if file, err = os.OpenFile(full, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644); err == nil {
-			err = file.Close()
-		}
-	} else {
-		err = os.Mkdir(full, 0o755)
-	}
-	if err != nil {
-		a.operationFailed("project_tree_create", documentLogError(err))
-		a.notifyError(i18n.SharedFormat(language, "desktop.files.createFailed", map[string]string{"reason": treeErrorReason(err)}))
-		return
-	}
-	created := pr.kind == treePromptNewFile
+	kind := pr.kind
 	parent := pr.node.path
-	pr.open, pr.kind, pr.node, pr.err, pr.name = false, treePromptNone, nil, "", ""
-	a.performed("workspace.file.create", surfaceButton)
-	a.listTree(p, parent)
-	if created {
-		a.openFile(p, full)
+	rel := path.Join(parent, name)
+	if a.rejectTreeWrite(p, "project_tree_create", true, rel) {
+		pr.err = a.notice
+		return
 	}
+	entryKind := "directory"
+	if kind == treePromptNewFile {
+		entryKind = "file"
+	}
+	p.tree.promptSeq++
+	seq := p.tree.promptSeq
+	pr.busy, pr.err, pr.seq = true, "", seq
+	a.performed("workspace.file.create", surfaceButton)
+	p.tree.beginWrite()
+	root, kernel := p.root, a.kernel
+	a.background(p, 0, func(ctx context.Context) func(*App) {
+		var entry core.WorkspaceEntry
+		err := errors.ErrUnsupported
+		if kernel != nil {
+			entry, err = kernel.CreateWorkspaceEntry(ctx, core.WorkspaceEntryCreation{
+				Root: root,
+				Path: rel,
+				Kind: entryKind,
+			})
+		}
+		return func(a *App) {
+			defer p.tree.endWrite()
+			pr := &p.tree.prompt
+			samePrompt := pr.open && pr.seq == seq
+			language := a.language()
+			var refusal *core.Error
+			switch {
+			case errors.As(err, &refusal) && refusal.Code == core.CodeEntryExists:
+				a.operationRejected("project_tree_create", "entry_exists")
+				if samePrompt {
+					pr.busy = false
+					pr.err = i18n.Shared(language, "desktop.files.nameExists")
+				} else {
+					a.notify(i18n.Shared(language, "desktop.files.nameExists"))
+				}
+			case err != nil:
+				if samePrompt {
+					pr.busy = false
+				}
+				a.operationFailed("project_tree_create", documentLogError(err))
+				a.notifyError(i18n.SharedFormat(language, "desktop.files.createFailed", map[string]string{"reason": treeErrorReason(err)}))
+			default:
+				if samePrompt {
+					pr.open, pr.kind, pr.node, pr.err, pr.name, pr.busy, pr.seq = false, treePromptNone, nil, "", "", false, 0
+				}
+				a.listTree(p, parent)
+				if samePrompt && kind == treePromptNewFile {
+					a.openFile(p, entry.FullPath)
+				}
+				a.loadGit(p)
+			}
+		}
+	})
 }
 
 // renameTreeItem renames the row's file or folder, and moves the tabs of the open files below
@@ -487,7 +523,8 @@ func (a *App) renameTreeItem(p *project) {
 	}
 	oldRel := node.path
 	newRel := path.Join(path.Dir(oldRel), name)
-	if a.rejectRemovalWrite(p, "project_tree_rename", oldRel, newRel) {
+	if a.rejectTreeWrite(p, "project_tree_rename", true, oldRel, newRel) {
+		pr.err = a.notice
 		return
 	}
 	oldFull := filepath.Join(p.root, filepath.FromSlash(oldRel))
@@ -522,6 +559,10 @@ func (a *App) commitTreeMove(p *project, from, to string) {
 	}
 	p.tree.beginWrite()
 	a.saveDocumentsThenOrAbort(p, a.documentsUnder(p, source), func() {
+		if a.rejectTreeWrite(p, op, true, from, to) {
+			p.tree.endWrite()
+			return
+		}
 		a.background(p, 0, func(ctx context.Context) func(*App) {
 			var before []byte
 			var entry core.WorkspaceEntry
@@ -606,8 +647,9 @@ func (a *App) saveDocumentsThenOrAbort(p *project, docs []*document, then, abort
 }
 
 // moveOpenDocuments moves the paths of the open files below oldPath to newPath, closes their
-// language-server documents at the old URIs and opens them again at the new ones. Watches are
-// re-installed for every open file because a watch names the file's directory.
+// language-server documents at the old URIs, re-resolves their syntax and language IDs, and opens
+// them again at the new URIs. Watches are re-installed for every open file because a watch names
+// the file's directory.
 func (a *App) moveOpenDocuments(p *project, oldPath, newPath string) {
 	docs := a.documentsUnder(p, oldPath)
 	if len(docs) == 0 {
@@ -617,14 +659,19 @@ func (a *App) moveOpenDocuments(p *project, oldPath, newPath string) {
 		slot.close()
 	}
 	p.docs.watches = nil
+	moved := make([]*document, 0, len(docs))
 	for _, d := range docs {
 		rel, err := filepath.Rel(oldPath, d.path)
 		if err != nil {
 			continue
 		}
 		a.closeDocumentInSession(p, d)
+		a.clearDocumentInlayHints(d)
+		d.view.ClearSemantic()
+		a.semanticTokensDropped(d)
 		d.path = filepath.Join(newPath, rel)
 		d.name = filepath.Base(d.path)
+		moved = append(moved, d)
 	}
 	a.detachMovedFileMenuDiffs(p)
 	if p.remote == nil {
@@ -632,12 +679,108 @@ func (a *App) moveOpenDocuments(p *project, oldPath, newPath string) {
 			a.watchDocument(p, d)
 		}
 	}
-	for _, d := range docs {
-		a.startDocumentSync(p, d)
+	for _, d := range moved {
 		a.scheduleColorDecorations(p, d, 0)
 		a.refreshGitGutter(p, d)
 		a.refreshInlineBlame(p, d)
 	}
+	a.refreshMovedDocumentLanguages(p, moved)
+}
+
+// refreshMovedDocumentLanguages re-resolves syntax grammars and language IDs for documents whose
+// paths changed (rename or move), then restarts language-server sync and language-dependent
+// features on the window thread.
+func (a *App) refreshMovedDocumentLanguages(p *project, moved []*document) {
+	if p == nil || len(moved) == 0 {
+		return
+	}
+	type movedInput struct {
+		id       int
+		path     string
+		large    bool
+		snapshot rope.Rope
+	}
+	inputs := make([]movedInput, 0, len(moved))
+	for _, d := range moved {
+		if d.virtual || d.scratch || d.path == "" {
+			continue
+		}
+		inputs = append(inputs, movedInput{
+			id:       d.id,
+			path:     d.path,
+			large:    d.large,
+			snapshot: d.view.TextSnapshot(),
+		})
+	}
+	if len(inputs) == 0 {
+		return
+	}
+	registry := a.syntaxRegistry()
+	a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
+		type movedResolved struct {
+			id         int
+			path       string
+			languageID string
+			grammar    *syntax.Syntax
+		}
+		results := make([]movedResolved, 0, len(inputs))
+		for _, in := range inputs {
+			langID, grammar := a.resolveDocumentLanguage(ctx, registry, in.path, in.snapshot)
+			if in.large {
+				// Large documents keep syntax colouring without binding a language server.
+				langID = ""
+			}
+			results = append(results, movedResolved{
+				id:         in.id,
+				path:       in.path,
+				languageID: langID,
+				grammar:    grammar,
+			})
+		}
+		return func(a *App) {
+			if a.project != p {
+				return
+			}
+			for _, res := range results {
+				d := p.docs.find(res.id)
+				if d == nil || d.path != res.path {
+					continue
+				}
+				langChanged := d.languageID != res.languageID
+				grammarChanged := d.grammar != res.grammar
+				if langChanged && d.sync.opened {
+					a.closeDocumentInSession(p, d)
+				}
+				d.languageID = res.languageID
+				d.grammar = res.grammar
+				d.view.SetSyntax(res.grammar)
+				if d.lens != nil {
+					d.lens.SetSyntax(res.grammar)
+				}
+				if grammarChanged {
+					a.resetDocumentDocComments(d)
+				}
+				if langChanged {
+					d.folds.reset(a)
+					d.folds.revision = -1
+					a.clearDocumentInlayHints(d)
+				}
+				if !d.large {
+					if res.languageID != "" && p.remote == nil {
+						a.startPluginServer(res.languageID)
+					}
+					a.startDocumentSync(p, d)
+					a.scheduleEditorActions(p, d)
+					if a.plugins != nil && a.plugins.HasSemanticTokensProvider(p.root, d.path, d.languageID) {
+						a.scheduleSemanticTokens(p, d, 0)
+					}
+				}
+				if langChanged || grammarChanged {
+					a.scheduleColorDecorations(p, d, 0)
+				}
+			}
+		}
+	})
 }
 
 // treeErrorReason is the system's reason for a failed file operation, without the path.

@@ -5,7 +5,7 @@
   "capability": "图形方式启动时读取登录终端环境，使工具查找可使用用户的命令搜索路径。",
   "owner": "Run",
   "verification": "在登录终端配置中加入工具目录，图形方式启动并检查工具查找；再次启动检查缓存，使用超时或失败的终端配置确认启动仍可继续。",
-  "notes": "macOS 与 Linux 共用登录终端采集及用户缓存；首次采集限三秒，后台刷新限十秒。SHELL 不是绝对路径时回退到 /bin/zsh，Linux 未安装它时采集失败并沿用已有环境。Windows 使用继承环境，不执行该采集。",
+  "notes": "macOS 与 Linux 共用登录终端采集及用户缓存；首次采集限三秒，后台刷新限十秒。SHELL 不是绝对路径时回退到 /bin/zsh，Linux 未安装它时采集失败并沿用已有环境。启动与刷新记录 app.shell.environment span 事件（经 BufferedLogEmitter 承接打开写入器前的记录，仅记脱敏 shell 基名、来源、变量数量和耗时，不记变量名或值）。Windows 使用继承环境，不执行该采集。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -13,7 +13,9 @@
       "desktop/internal/loginenv/loginenv.go",
       "desktop/cmd/lithe/main.go",
       "desktop/internal/workbench/toolchains.go",
-      "desktop/internal/loginenv/loginenv_unix.go"
+      "desktop/internal/loginenv/loginenv_unix.go",
+      "desktop/internal/loginenv/loginenv_unix_test.go",
+      "desktop/internal/core/log_span.go"
     ]
   },
   "windows": {
@@ -23,7 +25,8 @@
       "desktop/internal/loginenv/loginenv.go",
       "desktop/cmd/lithe/main.go",
       "desktop/internal/workbench/toolchains.go",
-      "desktop/internal/loginenv/loginenv_windows.go"
+      "desktop/internal/loginenv/loginenv_windows.go",
+      "desktop/internal/core/log_span.go"
     ]
   },
   "linux": {
@@ -33,7 +36,9 @@
       "desktop/internal/loginenv/loginenv.go",
       "desktop/cmd/lithe/main.go",
       "desktop/internal/workbench/toolchains.go",
-      "desktop/internal/loginenv/loginenv_unix.go"
+      "desktop/internal/loginenv/loginenv_unix.go",
+      "desktop/internal/loginenv/loginenv_unix_test.go",
+      "desktop/internal/core/log_span.go"
     ]
   },
   "legacy": {

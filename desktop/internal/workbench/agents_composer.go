@@ -48,6 +48,8 @@ type agentComposerState struct {
 	spansText                  string
 	spans                      [][2]int
 	spanPaths                  map[int]string
+	shellWidth                 float32
+	shellDraw                  func(*ui.DrawContext)
 }
 
 type agentFileMention struct {
@@ -417,8 +419,20 @@ func (a *App) acceptAgentComposer(p *project, conversation *agentConversation) {
 }
 
 func (a *App) agentComposerPopover(c ui.C, p *project, conversation *agentConversation, shell, field ui.Box, wide bool) {
-	a.updateAgentComposer(p, conversation, field)
 	st := &conversation.composer
+	if st.shellDraw == nil {
+		// Box.Rect is zero before f.End() lays out the frame; record the shell's laid-out width on Draw.
+		st.shellDraw = func(d *ui.DrawContext) {
+			if d.Rect.Width > 0 && d.Rect.Width != st.shellWidth {
+				st.shellWidth = d.Rect.Width
+				if st.open {
+					a.invalidator.Invalidate()
+				}
+			}
+		}
+	}
+	shell.Draw(st.shellDraw)
+	a.updateAgentComposer(p, conversation, field)
 	if !st.open || st.analysis.TriggerKind == nil {
 		return
 	}
@@ -478,7 +492,7 @@ func (a *App) agentComposerPopover(c ui.C, p *project, conversation *agentConver
 			st.active++
 		}
 	}
-	width := shell.Rect().Width
+	width := st.shellWidth
 	if width <= 0 {
 		width = 300
 	}

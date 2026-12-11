@@ -255,4 +255,22 @@ func main() {
 		break
 	}
 	picture("inlay-hints", nameHint, countHint, tip, h.shared("desktop.semantics.inlayHintApply"))
+
+	hintX := func() float32 {
+		t.Helper()
+		for _, label := range session.Snapshot().Texts {
+			if label.Value == nameHint {
+				return label.Bounds.X
+			}
+		}
+		t.Fatal("the argument hint did not paint")
+		return 0
+	}
+	before := hintX()
+	d.view.SetSelection(nameAt-1, nameAt-1)
+	h.typeText(" ")
+	if after := hintX(); after <= before {
+		t.Fatalf("the argument hint did not move right after insertion: %v to %v", before, after)
+	}
+	picture("inlay-hints-edited", nameHint, countHint)
 }
