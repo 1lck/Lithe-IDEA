@@ -29,7 +29,7 @@ func (a *App) drawCreatePullRequestForm(c ui.C, p *project) {
 				if cr.blocked != "" {
 					ui.Column(c).FillWidth().Gap(8).PadSides(8, 10, 8, 10).Radius(6).Background(a.theme.Danger.WithAlpha(0.08)).Children(func() {
 						ui.Paragraph(c, cr.blocked, 3).FontSize(size).Color(a.theme.Danger)
-						if cr.publishable && ui.Button(c, i18n.Shared(lang, "desktop.github.publishBranch")).Outline().Disabled(cr.busy).Clicked() {
+						if cr.publishable && ui.Button(c, i18n.Shared(lang, "desktop.github.publishBranch")).Outline().Disabled(cr.busy || cr.generating).Clicked() {
 							c.After(func() { a.publishCreateBranch(p) })
 						}
 					})
@@ -43,8 +43,8 @@ func (a *App) drawCreatePullRequestForm(c ui.C, p *project) {
 						choices = []string{base}
 					}
 					if ui.Select(c, &base, choices, func(value string) string { return value }).
-						Label(i18n.Shared(lang, "desktop.github.create.base")).Disabled(len(cr.branches) == 0 || cr.busy).Shrink(1).MinWidth(0).Changed() {
-						c.After(func() { cr.base = base })
+						Label(i18n.Shared(lang, "desktop.github.create.base")).Disabled(len(cr.branches) == 0 || cr.busy || cr.generating).Shrink(1).MinWidth(0).Changed() {
+						c.After(func() { a.setCreatePullRequestBase(base) })
 					}
 				})
 				ui.TextField(c, &cr.title, i18n.Shared(lang, "desktop.github.prTitle"), i18n.Shared(lang, "desktop.github.prTitle")).FillWidth().Disabled(cr.busy || cr.generating)
@@ -68,7 +68,7 @@ func (a *App) drawCreatePullRequestForm(c ui.C, p *project) {
 			if ui.Button(c, i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Shrink(0).Clicked() {
 				c.After(a.closeCreatePullRequest)
 			}
-			if ui.Button(c, i18n.Shared(lang, "desktop.github.createPullRequest")).Shrink(1).MinWidth(0).Disabled(cr.busy || cr.blocked != "" || cr.title.Text() == "").Clicked() {
+			if ui.Button(c, i18n.Shared(lang, "desktop.github.createPullRequest")).Shrink(1).MinWidth(0).Disabled(cr.busy || cr.generating || cr.blocked != "" || cr.title.Text() == "").Clicked() {
 				c.After(func() { a.submitCreatePullRequest(p) })
 			}
 		})
