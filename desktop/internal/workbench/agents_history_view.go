@@ -156,48 +156,75 @@ func (a *App) agentHistoryFilter(c ui.C, p *project, anchor ui.Box, lang i18n.La
 	small := a.theme.Metrics.FontSizeS
 	open := true
 	spec := ui.PopoverSpec{
-		Align: ui.End, Offset: chromeMenuOffset, Width: 248, ConsumeOutsidePress: true,
+		Align: ui.End, AlignOffset: 26, Offset: 1, Width: 256, Padding: 10, ConsumeOutsidePress: true,
 		Title: i18n.Shared(lang, "desktop.agents.history.filterTitle"),
 	}
-	ui.Popover(c, anchor, &open, spec, func() {
-		ui.Column(c).FillWidth().Gap(6).Children(func() {
-			a.agentHistoryScopeChoices(c.Part("scope"), p, lang)
-			ui.Divider(c)
-			ui.Text(c, i18n.Shared(lang, "desktop.agents.history.filterAgents")).FontSize(small).Color(a.colors.Subtle)
-			for i, key := range v.readableAgents() {
-				shown := !h.hidden[key]
-				if ui.Checkbox(c.KeyInt(i), &shown, a.agentDisplayName(key)).Changed() {
+	a.agentPopover(c, anchor, &open, spec, func() {
+		t := a.agentTokens()
+		ui.Column(c).FillWidth().Gap(10).Children(func() {
+			ui.Column(c.Part("scope")).FillWidth().Gap(5).Children(func() {
+				ui.Text(c.Part("scope-label"), i18n.Shared(lang, "desktop.agents.history.filterScopeShort")).FontSize(small).Color(t.textMuted)
+				ui.Row(c.Part("scope-choices")).FillWidth().Gap(4).Children(func() {
+					for _, option := range []struct {
+						scope agentHistoryScope
+						label string
+					}{
+						{agentScopeWorkspace, i18n.Shared(lang, "desktop.agents.history.scopeWorkspace")},
+						{agentScopeProject, i18n.Shared(lang, "desktop.agents.history.scopeProject")},
+						{agentScopeAll, i18n.Shared(lang, "desktop.agents.history.scopeAll")},
+					} {
+						button := ui.ButtonBase(c.KeyInt(int(option.scope)), option.label).Height(24).PadX(8).Radius(agentRadiusMD).Border(1, t.border).FontSize(11).Color(t.textSecondary)
+						if h.scope == option.scope {
+							button = button.Background(t.accentSoft).Border(1, t.accentBorder).Color(t.accentText)
+						}
+						button = button.Hover(ui.Look{}.Background(t.surfaceHover).Color(t.textPrimary))
+						if button.Clicked() {
+							chosen := option.scope
+							c.After(func() {
+								a.agentsView.history.scope = chosen
+								a.loadAgentHistory(p)
+							})
+						}
+					}
+				})
+			})
+			ui.Column(c.Part("agent-filter")).FillWidth().Gap(5).Children(func() {
+				ui.Text(c.Part("agent-filter-label"), i18n.Shared(lang, "desktop.agents.history.filterAgents")).FontSize(small).Color(a.colors.Subtle)
+				if len(v.readableAgents()) == 0 {
+					return
+				}
+				selected := 0
+				keys := v.readableAgents()
+				labels := make([]string, len(keys)+1)
+				labels[0] = i18n.SharedFormat(lang, "desktop.agents.history.filterAllAgents", map[string]string{"count": strconv.Itoa(len(keys))})
+				for index, key := range keys {
+					labels[index+1] = a.agentDisplayName(key)
+					if len(h.hidden) == len(keys)-1 && !h.hidden[key] {
+						selected = index + 1
+					}
+				}
+				if ui.Select(c.Part("agent-select"), &selected, indexRange(len(labels)), func(index int) string {
+					return labels[index]
+				}).FillWidth().Height(28).Changed() {
+					chosen := selected
 					c.After(func() {
 						h := &a.agentsView.history
-						if h.hidden == nil {
-							h.hidden = map[string]bool{}
-						}
-						if shown {
-							delete(h.hidden, key)
-						} else {
-							h.hidden[key] = true
+						h.hidden = nil
+						if chosen > 0 {
+							h.hidden = make(map[string]bool, len(keys)-1)
+							for index, key := range keys {
+								if index != chosen-1 {
+									h.hidden[key] = true
+								}
+							}
 						}
 						a.loadAgentHistory(p)
 					})
 				}
-			}
-			ui.Divider(c)
-			ui.Text(c, i18n.Shared(lang, "desktop.agents.history.filterTime")).FontSize(small).Color(a.colors.Subtle)
-			since := h.since
-			ui.RadioGroup(c.Part("since")).FillWidth().Gap(2).Items(ui.Start).Children(func() {
-				for _, option := range []agentHistorySince{agentSinceAny, agentSinceToday, agentSinceWeek, agentSinceMonth} {
-					if ui.Radio(c.KeyInt(int(option)), &since, option, agentSinceLabel(lang, option)).Changed() {
-						c.After(func() {
-							a.agentsView.history.since = since
-							a.loadAgentHistory(p)
-						})
-					}
-				}
 			})
-			ui.Divider(c)
-			a.agentHistoryOrderChoices(c.Part("order"), p, lang)
 			ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
-				if ui.Button(c.Key("reset"), i18n.Shared(lang, "desktop.agents.history.filterReset")).Outline().Disabled(h.filtersActive() == 0).Clicked() {
+				if ui.ButtonBase(c.Key("reset"), i18n.Shared(lang, "desktop.agents.history.filterReset")).Height(22).PadX(7).Radius(agentRadiusXS).FontSize(11).Color(t.textSecondary).Disabled(h.filtersActive() == 0).
+					Hover(ui.Look{}.Color(t.textPrimary)).Clicked() {
 					c.After(func() { a.resetAgentHistoryFilter(p) })
 				}
 			})
@@ -207,6 +234,9 @@ func (a *App) agentHistoryFilter(c ui.C, p *project, anchor ui.Box, lang i18n.La
 		h.popup = agentPopupNone
 	}
 }
+
+// agentHistoryScopeChoices is retained for the richer history settings surface outside the
+// prototype popover.
 
 // agentSinceLabel names a choice of how recent the sessions listed are.
 func agentSinceLabel(lang i18n.Language, since agentHistorySince) string {

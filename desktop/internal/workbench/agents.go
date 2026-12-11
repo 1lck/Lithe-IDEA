@@ -72,7 +72,8 @@ type agentsState struct {
 	// say that no agent is installed.
 	configured bool
 	// menu is the header menu that is open.
-	menu agentsMenu
+	menu          agentsMenu
+	switcherQuery string
 
 	conversations []*agentConversation
 	// current is the index of the conversation the window shows.

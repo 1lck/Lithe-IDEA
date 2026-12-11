@@ -41,3 +41,4 @@
 - P5 content uses probe 09-dark values and tab-host search probe 09-tab-content-dark.json. Child session details are unavailable from the current session history model (class C).
 - [x] Drawer and rail cleanup — pending
 - [ ] P6 Attention toast — outside ownership, recorded in report
+- [x] P7 Switcher, more and filter popovers — ready to commit after parity. Four-look parity passed for 06/08/10. Full Agent test runs have one independently reproducible attachment-test failure at `agents_attachments_test.go:235` (`can send false`); the switcher selection regression was fixed by restoring the localized popover title.

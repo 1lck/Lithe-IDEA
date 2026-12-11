@@ -107,6 +107,10 @@ func TestAgentProtoParityShell(t *testing.T) {
 						pp.h.app.agentsView.conversations = append(pp.h.app.agentsView.conversations, agentShellDefaultConversation(pp.catalog[1], pp.project))
 					}
 				}
+				if scene.name == "06-switcher-popover" {
+					question, queue := agentShellOtherConversations(pp.catalog)
+					pp.h.app.agentsView.conversations = []*agentConversation{conv, question, queue}
+				}
 				if scene.name == "20-attn-toast" {
 					question, _ := agentShellOtherConversations(pp.catalog)
 					pp.h.app.agentsView.conversations = []*agentConversation{conv, question}
@@ -220,6 +224,9 @@ func TestAgentProtoParityShell(t *testing.T) {
 					if scene.name == "04-tab-inspector" || scene.name == "05-sidebar-inspector" {
 						agentShellAssertInspector(pp.t, dump)
 					}
+					if scene.name == "06-switcher-popover" || scene.name == "08-more-popover" || scene.name == "10-history-filter" {
+						agentShellAssertPopover(pp.t, dump)
+					}
 				}
 			})
 		})
@@ -288,6 +295,188 @@ func agentShellAssertOverviewHover(t *testing.T, dump protoDump, fill, ink gfx.C
 	if !labelFound {
 		t.Error("missing hovered overview review label")
 	}
+}
+
+func agentShellAssertPopover(t *testing.T, dump protoDump) {
+	t.Helper()
+	// Prototype geometry literals come from the named dark probes and prototype.html CSS 1433–1450.
+	want := map[string]protoRect{
+		"06-switcher-popover": {X: 8, Y: 38, Width: 352, Height: 227.5},
+		"08-more-popover":     {X: 184, Y: 38, Width: 228, Height: 151},
+		"10-history-filter":   {X: 152, Y: 76, Width: 256, Height: 187},
+	}
+	scene := strings.TrimPrefix(dump.Scene, "shell-")
+	popover, ok := want[scene]
+	if !ok {
+		t.Fatalf("no popover geometry for %q", dump.Scene)
+	}
+	regionFound := false
+	for _, hit := range dump.Hits {
+		if hit.Role == "region" && agentShellRectNear(hit.Rect, popover, 1) {
+			regionFound = true
+		}
+	}
+	if !regionFound {
+		t.Errorf("%s popover region missing or misplaced, want %+v", scene, popover)
+	}
+	if scene == "06-switcher-popover" {
+		lang := languageFromShellDump(dump)
+		checks := []struct {
+			label string
+			want  protoRect
+		}{
+			{i18n.Shared(lang, "desktop.agents.switcher.search"), protoRect{X: 39, Y: 45, Width: 309, Height: 24}},
+			{i18n.Shared(lang, "desktop.agents.new"), protoRect{X: 16, Y: 229, Width: 284.2, Height: 28}},
+			{i18n.Shared(lang, "desktop.agents.history"), protoRect{X: 306.2, Y: 229, Width: 45.8, Height: 28}},
+		}
+		for _, check := range checks {
+			hit := agentShellHitByLabel(dump, check.label)
+			if check.label == i18n.Shared(lang, "desktop.agents.new") || check.label == i18n.Shared(lang, "desktop.agents.history") {
+				hit = agentShellHitBelow(dump, check.label, 200)
+			}
+			if hit.Rect.Height == 0 {
+				t.Errorf("missing switcher control %q", check.label)
+				continue
+			}
+			if math.Abs(float64(hit.Rect.Y-check.want.Y)) > 1 || math.Abs(float64(hit.Rect.Height-check.want.Height)) > 1 {
+				t.Errorf("switcher control %q rect=%+v, want %+v from 06-dark.json", check.label, hit.Rect, check.want)
+			}
+			if check.label == i18n.Shared(lang, "desktop.agents.new") && math.Abs(float64(hit.Rect.X-check.want.X)) > 1 {
+				t.Errorf("switcher new action x=%.2f, want %.1f from 06-dark.json", hit.Rect.X, check.want.X)
+			}
+			if check.label == i18n.Shared(lang, "desktop.agents.history") && math.Abs(float64(hit.Rect.X+hit.Rect.Width-352)) > 1 {
+				t.Errorf("switcher history action right edge=%.2f, want 352 from 06-dark.json", hit.Rect.X+hit.Rect.Width)
+			}
+		}
+		for _, check := range []struct {
+			text string
+			want protoRect
+		}{
+			{"重构订单幂等校验", protoRect{X: 47, Y: 85, Width: 245.5, Height: 16.5}},
+			{"排查 HikariCP 连接池泄漏", protoRect{X: 47, Y: 132.5, Width: 245.5, Height: 16.5}},
+		} {
+			text, found := agentShellTextByValue(dump, check.text)
+			if !found {
+				t.Errorf("missing switcher session title %q", check.text)
+				continue
+			}
+			if math.Abs(float64(text.Rect.X-check.want.X)) > 1 || math.Abs(float64(text.Rect.Y-check.want.Y)) > 1 || math.Abs(float64(text.Rect.Height-check.want.Height)) > 1 {
+				t.Errorf("switcher title %q rect=%+v, want x=%.1f y=%.1f h=%.1f from 06-dark.json", check.text, text.Rect, check.want.X, check.want.Y, check.want.Height)
+			}
+		}
+	}
+	if scene == "08-more-popover" {
+		lang := languageFromShellDump(dump)
+		for _, check := range []struct {
+			label string
+			want  protoRect
+		}{
+			{i18n.SharedFormat(lang, "desktop.agents.openTerminal", map[string]string{"agent": "Sample Agent"}), protoRect{X: 190, Y: 44, Width: 216, Height: 30.5}},
+			{i18n.Shared(lang, "desktop.agents.manage"), protoRect{X: 190, Y: 76.5, Width: 216, Height: 30.5}},
+			{i18n.Shared(lang, "desktop.agents.closeSession"), protoRect{X: 190, Y: 152.5, Width: 216, Height: 30.5}},
+		} {
+			hit := agentShellHitByLabel(dump, check.label)
+			if hit.Rect.Height == 0 {
+				t.Errorf("missing More popover action %q", check.label)
+				continue
+			}
+			if !agentShellRectNear(hit.Rect, check.want, 1) {
+				t.Errorf("More action %q rect=%+v, want %+v from 08-dark.json", check.label, hit.Rect, check.want)
+			}
+		}
+	}
+	if scene == "10-history-filter" {
+		lang := languageFromShellDump(dump)
+		for _, check := range []struct {
+			label string
+			role  string
+			want  protoRect
+		}{
+			{i18n.Shared(lang, "desktop.agents.history.scopeWorkspace"), "radio", protoRect{X: 163, Y: 136.5, Width: 51, Height: 24}},
+			{i18n.Shared(lang, "desktop.agents.history.scopeProject"), "radio", protoRect{X: 218, Y: 136.5, Width: 62, Height: 24}},
+			{i18n.Shared(lang, "desktop.agents.history.filterReset"), "button", protoRect{X: 337, Y: 230, Width: 60, Height: 22}},
+		} {
+			found := false
+			for _, hit := range dump.Hits {
+				if hit.Label != check.label || hit.Role != check.role {
+					continue
+				}
+				found = true
+				if !agentShellRectNear(hit.Rect, check.want, 1) {
+					t.Errorf("filter control %q rect=%+v, want %+v from 10-dark.json", check.label, hit.Rect, check.want)
+				}
+				break
+			}
+			if !found {
+				t.Errorf("missing history filter control %q", check.label)
+			}
+		}
+		for _, title := range []string{"筛选历史会话", "按 AI 插件筛选（支持海量插件）"} {
+			text, found := agentShellTextByValue(dump, title)
+			if !found {
+				t.Errorf("missing history filter heading %q", title)
+				continue
+			}
+			wantY := float32(87)
+			if title != "筛选历史会话" {
+				wantY = 170.5
+			}
+			if math.Abs(float64(text.Rect.X-163)) > 1 || math.Abs(float64(text.Rect.Y-wantY)) > 1 {
+				t.Errorf("filter heading %q rect=%+v, want x=163 y=%.1f from 10-dark.json", title, text.Rect, wantY)
+			}
+		}
+		for _, check := range []struct {
+			text string
+			want protoRect
+		}{
+			{"范围", protoRect{X: 163, Y: 115, Width: 234, Height: 16.5}},
+			{"工作区", protoRect{X: 163, Y: 136.5, Width: 51, Height: 24}},
+			{"整个项目", protoRect{X: 218, Y: 136.5, Width: 62, Height: 24}},
+		} {
+			text, found := agentShellTextByValue(dump, check.text)
+			if !found {
+				t.Errorf("missing history filter text %q", check.text)
+				continue
+			}
+			if math.Abs(float64(text.Rect.X-check.want.X)) > 1 || math.Abs(float64(text.Rect.Y-check.want.Y)) > 1 || math.Abs(float64(text.Rect.Height-check.want.Height)) > 1 {
+				t.Errorf("history filter text %q rect=%+v, want %+v from 10-dark.json", check.text, text.Rect, check.want)
+			}
+		}
+	}
+}
+
+func agentShellTextByValue(dump protoDump, value string) (protoText, bool) {
+	for _, text := range dump.Texts {
+		if text.Text == value {
+			return text, true
+		}
+	}
+	return protoText{}, false
+}
+
+func languageFromShellDump(dump protoDump) i18n.Language {
+	if dump.Language == "en" {
+		return i18n.English
+	}
+	return i18n.Chinese
+}
+
+func agentShellHitByLabel(dump protoDump, label string) protoHit {
+	for _, hit := range dump.Hits {
+		if hit.Label == label {
+			return hit
+		}
+	}
+	return protoHit{}
+}
+
+func agentShellHitBelow(dump protoDump, label string, y float32) protoHit {
+	for _, hit := range dump.Hits {
+		if hit.Label == label && hit.Rect.Y >= y {
+			return hit
+		}
+	}
+	return protoHit{}
 }
 
 func agentShellAssertOverview(t *testing.T, dump protoDump, lang i18n.Language) {

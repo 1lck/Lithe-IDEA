@@ -176,68 +176,66 @@ func (a *App) agentsMoreMenu(c ui.C, p *project, anchor ui.Box, conversation *ag
 	}
 	lang := a.language()
 	open := true
-	ui.Menu(c, anchor, &open, func(menu *ui.MenuItems) {
-		listed := false
-		for _, agent := range v.catalog {
-			if !agent.HasForm("terminal") && agent.Update == nil {
-				continue
-			}
-			if listed {
-				menu.Separator()
-			}
-			listed = true
-			if agent.HasForm("terminal") {
-				if menu.Item(i18n.SharedFormat(lang, "desktop.agents.openTerminal", map[string]string{"agent": agent.DisplayName})).Disabled(!agent.MayRun).Clicked() {
-					c.After(func() {
-						a.agentsView.menu, a.agentsView.menuFor = agentsMenuNone, nil
-						a.openAgentTerminal(p, agent)
-					})
+	spec := ui.PopoverSpec{Align: ui.End, AlignOffset: 32, Offset: 5, Width: 228, Padding: 5, ConsumeOutsidePress: true}
+	closed := a.agentPopover(c, anchor, &open, spec, func() {
+		t := a.agentTokens()
+		ui.Column(c).FillWidth().Gap(2).Children(func() {
+			item := func(key, label, detail string, disabled, danger bool, action func()) {
+				ink := t.textPrimary
+				if danger {
+					ink = t.dangerText
+				}
+				button := ui.ButtonBase(c.Key(key), label).FillWidth().Height(30.5).PadSides(0, 8, 0, 8).Gap(8).Radius(agentRadiusSM).Items(ui.Center).
+					Disabled(disabled).Hover(ui.Look{}.Background(t.surfaceHover))
+				button.Children(func() {
+					ui.Text(c, label).FontSize(12).Weight(gfx.WeightMedium).Color(ink).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+					if detail != "" {
+						ui.Text(c, detail).Mono().FontSize(10).Color(t.textMuted).Shrink(0)
+					}
+				})
+				if button.Clicked() {
+					c.After(action)
 				}
 			}
-			if agent.Update != nil {
-				if menu.Item(i18n.SharedFormat(lang, "desktop.agents.updateCli", map[string]string{"agent": agent.DisplayName})).Disabled(!agent.MayRun).Clicked() {
-					c.After(func() {
-						a.agentsView.menu, a.agentsView.menuFor = agentsMenuNone, nil
-						a.updateAgent(p, agent)
-					})
+			listed := false
+			for _, agent := range v.catalog {
+				if !agent.HasForm("terminal") && agent.Update == nil {
+					continue
+				}
+				if listed {
+					ui.Divider(c)
+				}
+				listed = true
+				if agent.HasForm("terminal") {
+					item("terminal-"+agent.Key(), i18n.SharedFormat(lang, "desktop.agents.openTerminal", map[string]string{"agent": agent.DisplayName}), "", !agent.MayRun, false, func() { a.agentsView.menu, a.agentsView.menuFor = agentsMenuNone, nil; a.openAgentTerminal(p, agent) })
+				}
+				if agent.Update != nil {
+					item("update-"+agent.Key(), i18n.SharedFormat(lang, "desktop.agents.updateCli", map[string]string{"agent": agent.DisplayName}), "", !agent.MayRun, false, func() { a.agentsView.menu, a.agentsView.menuFor = agentsMenuNone, nil; a.updateAgent(p, agent) })
 				}
 			}
-		}
-		if a.aiWindow != nil {
-			if listed {
-				menu.Separator()
-			}
-			listed = true
-			if menu.Item(i18n.Shared(lang, "desktop.agents.manage")).Icon(icons.Bot).Clicked() {
-				c.After(func() {
+			if a.aiWindow != nil {
+				listed = true
+				item("manage", i18n.Shared(lang, "desktop.agents.manage"), "", false, false, func() {
 					a.agentsView.menu, a.agentsView.menuFor = agentsMenuNone, nil
 					a.performed("agents.manage", surfaceMenu)
 					a.openAIWindow(aiwindow.PageLast)
 				})
 			}
-		}
-		if conversation == nil {
-			return
-		}
-		if listed {
-			menu.Separator()
-		}
-		if session := conversation.transcript.AgentSessionID; session != "" {
-			if menu.Item(i18n.Shared(lang, "desktop.agents.history.copySessionID")).Icon(icons.Copy).Clicked() {
-				c.After(func() {
+			if conversation != nil {
+				if listed {
+					ui.Row(c).FillWidth().Height(1).MarginTop(4).MarginBottom(4).Background(t.borderSubtle)
+				}
+				if session := conversation.transcript.AgentSessionID; session != "" {
+					item("copy-session", i18n.Shared(lang, "desktop.agents.history.copySessionID"), session[:min(len(session), 8)], false, false, func() { a.agentsView.menu, a.agentsView.menuFor = agentsMenuNone, nil; a.copyAgentText(session) })
+				}
+				item("close-session", i18n.Shared(lang, "desktop.agents.closeSession"), "", conversation.busy, true, func() {
 					a.agentsView.menu, a.agentsView.menuFor = agentsMenuNone, nil
-					a.copyAgentText(session)
+					a.closeConversation(p, conversation)
 				})
 			}
-		}
-		if menu.Item(i18n.Shared(lang, "desktop.agents.closeSession")).Icon(icons.Trash2).Destructive().Disabled(conversation.busy).Clicked() {
-			c.After(func() {
-				a.agentsView.menu, a.agentsView.menuFor = agentsMenuNone, nil
-				a.closeConversation(p, conversation)
-			})
-		}
+		})
 	})
-	if !open {
+	if closed {
 		v.menu, v.menuFor = agentsMenuNone, nil
 	}
 }

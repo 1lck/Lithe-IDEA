@@ -206,6 +206,46 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.agents.switcher.search",
+      "description": "Search the open Agent conversations in the switcher popover.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.filterAllAgents",
+      "description": "All readable agents and their count in the History filter.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.history.filterScopeShort",
+      "description": "Heading for the scope choices in the History filter popover.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.switcher.searchPlaceholder",
+      "description": "Search the open Agent conversations in the switcher popover.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.switcher.location",
+      "description": "Agent name and host for an open conversation.",
+      "platforms": ["desktop"],
+      "parameters": {"agent": "string", "location": "string"}
     }
   ],
   "locales": {
@@ -234,7 +274,12 @@
       "desktop.agents.editorList.subPaused": "{agent} · Paused",
       "desktop.agents.editorList.subTab": "{agent} · Editor tab",
       "desktop.agents.editorList.dockBack": "Move back to sidebar",
-      "desktop.agents.editorList.newInSidebar": "+ Choose an AI plugin to start in the sidebar…"
+      "desktop.agents.editorList.newInSidebar": "+ Choose an AI plugin to start in the sidebar…",
+      "desktop.agents.switcher.search": "Search conversations",
+      "desktop.agents.switcher.searchPlaceholder": "Search {count} open conversations…",
+      "desktop.agents.switcher.location": "{agent} · {location}",
+      "desktop.agents.history.filterAllAgents": "All installed agents ({count})",
+      "desktop.agents.history.filterScopeShort": "Scope"
     },
     "zh-CN": {
       "desktop.agents.header.openTab": "标签页打开",
@@ -261,7 +306,12 @@
       "desktop.agents.editorList.subPaused": "{agent} · 已暂停",
       "desktop.agents.editorList.subTab": "{agent} · 标签页",
       "desktop.agents.editorList.dockBack": "移回侧栏",
-      "desktop.agents.editorList.newInSidebar": "+ 选择 AI 插件在侧栏新建…"
+      "desktop.agents.editorList.newInSidebar": "+ 选择 AI 插件在侧栏新建…",
+      "desktop.agents.switcher.search": "搜索进行中的会话",
+      "desktop.agents.switcher.searchPlaceholder": "搜索进行中的会话（{count}）…",
+      "desktop.agents.switcher.location": "{agent} · {location}",
+      "desktop.agents.history.filterAllAgents": "全部已安装插件（{count}）",
+      "desktop.agents.history.filterScopeShort": "范围"
     }
   }
 }

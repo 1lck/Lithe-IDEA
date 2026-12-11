@@ -279,69 +279,71 @@ func (a *App) agentSwitcher(c ui.C, p *project, conversation *agentConversation)
 		ui.Icon(c, icons.AgentChevronDown).Size(11, 11).Color(t.textMuted).Shrink(0)
 	})
 	if switcher.Clicked() {
-		c.After(func() { a.agentsView.menu = agentsMenuSwitch })
+		c.After(func() { v.menu, v.switcherQuery = agentsMenuSwitch, "" })
 	}
 	if !open {
 		return
 	}
 	stays := true
-	ui.Menu(c.Part("menu"), switcher, &stays, func(menu *ui.MenuItems) {
-		menu.Label(i18n.Shared(lang, "desktop.agents.sessions"))
-		for _, each := range v.conversations {
-			where := i18n.Shared(lang, "desktop.agents.inSidebar")
-			if each.tab != 0 {
-				where = i18n.Shared(lang, "desktop.agents.inEditor")
-			}
-			switch conversationAttention(each) {
-			case agentAttentionNeedsUser:
-				where += " · " + i18n.Shared(lang, "desktop.agents.attention.needsUser")
-			case agentAttentionPaused:
-				where += " · " + i18n.Shared(lang, "desktop.agents.attention.paused")
-			}
-			if menu.Item(agentConversationTitle(each)).Icon(a.agentIcon(each.agent.Key())).Description(where).
-				Chosen(each == conversation).Clicked() {
-				c.After(func() {
-					a.agentsView.menu = agentsMenuNone
-					if each.tab != 0 {
-						a.openAgentTab(p, each)
-					} else {
-						a.selectConversation(each)
-					}
-				})
-			}
-		}
-		menu.Separator()
-		for _, agent := range v.catalog {
-			label := i18n.SharedFormat(lang, "desktop.agents.newSession", map[string]string{"agent": agent.DisplayName})
-			if menu.Item(label).Icon(icons.Plus).Disabled(!a.canStartConversation(agent)).Clicked() {
-				chosen := agent
-				c.After(func() {
-					a.agentsView.menu = agentsMenuNone
-					a.startConversation(p, chosen, "")
-				})
-			}
-		}
-		for _, agent := range v.catalog {
-			label := i18n.Shared(lang, "desktop.agents.newInEditor")
-			if len(v.catalog) > 1 {
-				label = i18n.SharedFormat(lang, "desktop.agents.newSessionInEditor", map[string]string{"agent": agent.DisplayName})
-			}
-			if menu.Item(label).Icon(icons.ArrowUpRight).Disabled(!a.canStartConversation(agent)).Clicked() {
-				chosen := agent
-				c.After(func() {
-					a.agentsView.menu = agentsMenuNone
-					a.startConversationIn(p, chosen, "", true)
-				})
-			}
-		}
-		if menu.Item(i18n.Shared(lang, "desktop.agents.openHistory")).Icon(icons.History).Clicked() {
-			c.After(func() {
-				a.agentsView.menu = agentsMenuNone
-				a.chooseAgentsTab(p, agentsTabHistory)
+	query := &v.switcherQuery
+	spec := ui.PopoverSpec{Align: ui.Start, AlignOffset: -4, Offset: 4, Width: 352, Padding: 1, ConsumeOutsidePress: true}
+	closed := a.agentPopover(c.Part("menu"), switcher, &stays, spec, func() {
+		t := a.agentTokens()
+		ui.Column(c).FillWidth().Gap(0).Hit(ui.ID(c.Part("menu-content")), i18n.Shared(lang, "desktop.agents.sessions")).Children(func() {
+			ui.Row(c).FillWidth().Height(34).Gap(6).PadX(10).Items(ui.Center).Border(0, t.borderSubtle).Children(func() {
+				ui.Icon(c, icons.Search).Size(13, 13).Color(t.textMuted)
+				ui.TextField(c.Key("query"), query, i18n.Shared(lang, "desktop.agents.switcher.search"),
+					i18n.SharedFormat(lang, "desktop.agents.switcher.searchPlaceholder", map[string]string{"count": strconv.Itoa(len(v.conversations))})).FillWidth().Shrink(1).MinWidth(0).Height(24).Border(0, gfx.Color{}).Background(gfx.Color{})
 			})
-		}
+			ui.Column(c.Part("list")).FillWidth().Gap(2).PadSides(4, 4, 4, 4).MaxHeight(280).Scrollbars().Children(func() {
+				needle := strings.ToLower(strings.TrimSpace(*query))
+				for i, each := range v.conversations {
+					title, name := agentConversationTitle(each), a.agentDisplayName(each.agent.Key())
+					if !strings.Contains(strings.ToLower(title), needle) && !strings.Contains(strings.ToLower(name), needle) {
+						continue
+					}
+					where := i18n.Shared(lang, "desktop.agents.inSidebar")
+					if each.tab != 0 {
+						where = i18n.Shared(lang, "desktop.agents.inEditor")
+					}
+					row := ui.ButtonBase(c.KeyInt(i), title).FillWidth().Height(45.5).PadSides(0, 8, 0, 8).Gap(8).Radius(agentRadiusSM).Items(ui.Center).
+						Hover(ui.Look{}.Background(t.surfaceHover))
+					ink := t.textPrimary
+					if each == conversation {
+						row = row.Background(t.accentSoft).Hover(ui.Look{}.Background(t.accentSoft))
+						ink = t.accentText
+					}
+					row.Children(func() {
+						a.agentBadge(c, each.agent.Key())
+						ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(0).Children(func() {
+							ui.Text(c, title).FontSize(12).Weight(gfx.WeightMedium).LineHeight(16.5).Color(ink).Ellipsis()
+							ui.Text(c, i18n.SharedFormat(lang, "desktop.agents.switcher.location", map[string]string{"agent": name, "location": where})).FontSize(11).LineHeight(15).Color(t.textMuted).Ellipsis()
+						})
+						if attention := conversationAttention(each); attention == agentAttentionNeedsUser {
+							ui.Text(c, i18n.Shared(lang, "desktop.agents.attention.needsUser")).FontSize(10.5).Color(t.warningText).Shrink(0)
+						}
+					})
+					if row.Clicked() {
+						c.After(func() { a.agentsView.menu = agentsMenuNone; a.selectConversation(each) })
+					}
+				}
+			})
+			ui.Row(c).FillWidth().Height(41).Gap(6).PadX(6).Border(0, t.borderSubtle).Items(ui.Center).Children(func() {
+				if ui.Button(c.Key("new"), i18n.Shared(lang, "desktop.agents.new")).Grow(1).Height(28).Clicked() {
+					c.After(func() {
+						v.menu, v.newMenuInSidebarList = agentsMenuNew, false
+						if conversation != nil && conversation.tab != 0 {
+							v.menu, v.menuFor = agentsMenuTabNew, conversation
+						}
+					})
+				}
+				if ui.Button(c.Key("history"), i18n.Shared(lang, "desktop.agents.history")).Height(28).PadX(10).Clicked() {
+					c.After(func() { a.chooseAgentsTab(p, agentsTabHistory) })
+				}
+			})
+		})
 	})
-	if !stays {
+	if closed {
 		v.menu = agentsMenuNone
 	}
 }

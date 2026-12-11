@@ -231,6 +231,8 @@ P6 requires a custom fixed-position attention toast surface and action layout fo
 
 | prototype selector | property | prototype value (probe file) | native value (dump file or file:line) | class |
 |---|---|---|---|---|
-| `.switcher-popover` | placement, width and session rows | see `06-dark.json` selector measurements | menu-based switcher in `agents_view.go` / `agents_chat_view.go` | B |
-| `.more-popover` | placement and action rows | see `08-dark.json` selector measurements | generic Menu declaration in `agents_view.go:174` | B |
-| `.filter-popover` | placement and filter controls | see `10-dark.json` selector measurements | history filter menu in `agents_history_view.go:153` | B |
+| `.switcher-popover` | placement, search, session rows and footer | `(8,38,352,227.5)`, search `(9,39,350,34)`, rows `(14,78,340,45.5)` and `(14,125.5,340,45.5)`, footer `(9,223.5,350,41)` (`06-dark.json`, CSS 1434, 4465–4524) | agent-owned popover with search, highlighted conversations and new/history footer (`agents_chat_view.go`) | A |
+| `.more-popover` | placement, width and rows | `(184,38,228,151)`, rows 30.5px with 8px inset (`08-dark.json`, CSS 1446, prototype pop-item rules) | agent-owned popover and row surfaces (`agents_view.go`) | A |
+| `.filter-popover` | placement, scope, single-agent selector and reset | `(152,76,256,187)`, scope chips at y=136.5, select at y=192, reset at y=230 (`10-dark.json`, CSS 1447) | agent-owned popover aligned to prototype geometry and control structure (`agents_history_view.go`) | A |
+
+P7 four-look parity passed for scenes 06, 08, and 10. The P7 Agent test commands also run `TestAgentPastedPictureIsSavedAndAttached`, which fails at `agents_attachments_test.go:235` with `after the paste: prompt "what is wrong in this screenshot?", can send false`, including in an isolated rerun. The existing switcher selection test initially failed because the new popover lacked an accessibility title. Adding its localized title fixed `TestAgentSwitcherShowsTheConversationPicked`.
