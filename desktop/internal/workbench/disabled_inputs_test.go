@@ -1023,57 +1023,10 @@ func TestGitHubMarkdownDraftDisabledInputsRejectEditsWhileBusy(t *testing.T) {
 	})
 
 	t.Run("create-pr-body", func(t *testing.T) {
-		coreClient := core.NewClient()
-		aiKernel := &blockingAIKernel{Client: ai.NewClient(coreClient)}
-		h := newHarnessWithOptions(t, Options{
-			Kernel:    &testKernel{Client: coreClient},
-			AIKernel:  aiKernel,
-			Store:     newTestDarkStore(t),
-			Languages: []string{"en-US"},
-		})
-		h.open(newTestRepository(t))
-
-		var gatePtr atomic.Pointer[blockingGate]
-		client := &pullRequestClientStub{
-			respond: func(ctx context.Context, request core.GitHubRequest) (json.RawMessage, error) {
-				if request.Operation == "createPullRequest" {
-					if err := gatePtr.Load().SignalAndWait(ctx); err != nil {
-						return nil, err
-					}
-					return nil, errors.New("create PR blocked")
-				}
-				return pullRequestFixtureResponse(request)
-			},
-		}
-		h.app.github.mu.Lock()
-		h.app.github.client, h.app.github.token = client, "fixture-token"
-		h.app.github.mu.Unlock()
-
+		state := newCreatePRDisabledHarness(t)
+		h := state.h
 		p := h.app.project
-		repo := &core.GitHubRepo{Owner: "fixture", Name: "workspace"}
-		h.app.pullRequests = pullRequestState{
-			open:   true,
-			owner:  p,
-			root:   p.git.repositoryRoot(p.root),
-			repo:   repo,
-			filter: "open",
-			loaded: true,
-		}
-		if err := h.driver.Resize(1280, 900); err != nil {
-			t.Fatal(err)
-		}
-		h.chromeAction(core.SetChromeOpen(itemGitHub, true))
-
 		cr := &h.app.prCreate
-		*cr = prCreateState{
-			open:         true,
-			gen:          1,
-			repo:         repo,
-			branches:     []string{"main"},
-			base:         "main",
-			head:         "topic",
-			bodyMarkdown: pullRequestMarkdownDraft{editing: true},
-		}
 		cr.title.SetText("Fix bug")
 		h.app.invalidator.Invalidate()
 		h.settle()
@@ -1102,7 +1055,7 @@ func TestGitHubMarkdownDraftDisabledInputsRejectEditsWhileBusy(t *testing.T) {
 
 		// Phase 1: cr.busy == true (submitting PR).
 		busyGate := newBlockingGate(t)
-		gatePtr.Store(busyGate)
+		state.submitGate.Store(busyGate)
 		h.app.submitCreatePullRequest(p)
 		busyGate.AwaitStarted(t, "createPullRequest")
 		pumpBusyFrame(t, h)
@@ -1118,6 +1071,7 @@ func TestGitHubMarkdownDraftDisabledInputsRejectEditsWhileBusy(t *testing.T) {
 			t.Fatalf("createPullRequest calls while busy = %d, want 1", got)
 		}
 
+		state.submitGate.Store(nil)
 		busyGate.Release()
 		h.settle()
 		if cr.busy {
@@ -1135,7 +1089,7 @@ func TestGitHubMarkdownDraftDisabledInputsRejectEditsWhileBusy(t *testing.T) {
 
 		// Phase 2: cr.generating == true (AI description generation).
 		genGate := newBlockingGate(t)
-		aiKernel.gate.Store(genGate)
+		state.aiKernel.gate.Store(genGate)
 		h.app.generatePullRequestDescription(p)
 		genGate.AwaitStarted(t, "AI ConfigurationSources for PR description")
 		pumpBusyFrame(t, h)
@@ -1148,6 +1102,7 @@ func TestGitHubMarkdownDraftDisabledInputsRejectEditsWhileBusy(t *testing.T) {
 		}
 		h.sendClick(center(h.pageHit(generateLabel).Bounds))
 
+		state.aiKernel.gate.Store(nil)
 		genGate.Release()
 		h.settle()
 		if cr.generating {
@@ -1162,6 +1117,223 @@ func TestGitHubMarkdownDraftDisabledInputsRejectEditsWhileBusy(t *testing.T) {
 			t.Fatalf("create PR body after generating recovery = %q, want %q", got, "Initial body updated after-gen")
 		}
 	})
+}
+
+type createPRDisabledHarness struct {
+	h                 *harness
+	aiKernel          *blockingAIKernel
+	submitGate        atomic.Pointer[blockingGate]
+	submittedTitleMu  sync.Mutex
+	submittedTitle    string
+	submittedTitleSet bool
+}
+
+func (s *createPRDisabledHarness) lastSubmittedTitle() (string, bool) {
+	s.submittedTitleMu.Lock()
+	defer s.submittedTitleMu.Unlock()
+	return s.submittedTitle, s.submittedTitleSet
+}
+
+func newCreatePRDisabledHarness(t *testing.T) *createPRDisabledHarness {
+	t.Helper()
+	return newCreatePRDisabledHarnessWithDriver(t, newTestDarkStore(t), []string{"en-US"}, defaultTestDriver)
+}
+
+func newCreatePRDisabledHarnessWithDriver(t *testing.T, prefs *store.Store, languages []string, openDriver func(app.Config) (*app.Driver, func(), error)) *createPRDisabledHarness {
+	t.Helper()
+	if prefs == nil {
+		prefs = newTestDarkStore(t)
+	}
+	coreClient := core.NewClient()
+	aiKernel := &blockingAIKernel{Client: ai.NewClient(coreClient)}
+	h := newHarnessWithDriver(t, Options{
+		Kernel:    &testKernel{Client: coreClient},
+		AIKernel:  aiKernel,
+		Store:     prefs,
+		Languages: languages,
+	}, openDriver)
+	h.open(newTestRepository(t))
+
+	state := &createPRDisabledHarness{
+		h:        h,
+		aiKernel: aiKernel,
+	}
+	client := &pullRequestClientStub{
+		respond: func(ctx context.Context, request core.GitHubRequest) (json.RawMessage, error) {
+			if request.Operation == "createPullRequest" {
+				state.submittedTitleMu.Lock()
+				if request.Title != nil {
+					state.submittedTitle = *request.Title
+					state.submittedTitleSet = true
+				}
+				state.submittedTitleMu.Unlock()
+				if err := state.submitGate.Load().SignalAndWait(ctx); err != nil {
+					return nil, err
+				}
+				return nil, errors.New("create PR blocked")
+			}
+			return pullRequestFixtureResponse(request)
+		},
+	}
+	h.app.github.mu.Lock()
+	h.app.github.client, h.app.github.token = client, "fixture-token"
+	h.app.github.mu.Unlock()
+
+	p := h.app.project
+	repo := &core.GitHubRepo{Owner: "fixture", Name: "workspace"}
+	h.app.pullRequests = pullRequestState{
+		open:   true,
+		owner:  p,
+		root:   p.git.repositoryRoot(p.root),
+		repo:   repo,
+		filter: "open",
+		loaded: true,
+	}
+	if err := h.driver.Resize(1280, 900); err != nil {
+		t.Fatal(err)
+	}
+	h.chromeAction(core.SetChromeOpen(itemGitHub, true))
+
+	cr := &h.app.prCreate
+	*cr = prCreateState{
+		open:         true,
+		gen:          1,
+		repo:         repo,
+		branches:     []string{"main"},
+		base:         "main",
+		head:         "topic",
+		bodyMarkdown: pullRequestMarkdownDraft{editing: true},
+	}
+	h.app.invalidator.Invalidate()
+	h.settle()
+	return state
+}
+
+func TestGitHubCreatePullRequestTitleDisabledRejectsEditsWhileBusyAndGenerating(t *testing.T) {
+	state := newCreatePRDisabledHarness(t)
+	h := state.h
+	p := h.app.project
+	cr := &h.app.prCreate
+
+	lang := h.app.language()
+	titleLabel := i18n.Shared(lang, "desktop.github.prTitle")
+	titleHit := h.pageHit(titleLabel)
+	if titleHit.Role != gfx.RoleTextField || titleHit.Disabled {
+		t.Fatalf("create PR title hit = role %v disabled %v, want RoleTextField disabled=false while idle", titleHit.Role, titleHit.Disabled)
+	}
+	h.sendClick(center(titleHit.Bounds))
+	if err := h.driver.Type("Initial title"); err != nil {
+		t.Fatalf("typing create PR title while idle: %v", err)
+	}
+	h.settle()
+	if got := cr.title.Text(); got != "Initial title" {
+		t.Fatalf("create PR title before busy = %q, want %q", got, "Initial title")
+	}
+	titleFocusID := h.driver.Snapshot().Focused
+	if titleFocusID != h.pageHit(titleLabel).ID {
+		t.Fatalf("focused ID = %v, want create PR title field %v", titleFocusID, h.pageHit(titleLabel).ID)
+	}
+
+	// Phase 1: cr.busy == true (submitting PR).
+	busyGate := newBlockingGate(t)
+	state.submitGate.Store(busyGate)
+	h.app.submitCreatePullRequest(p)
+	busyGate.AwaitStarted(t, "createPullRequest")
+	pumpBusyFrame(t, h)
+	if !cr.busy {
+		t.Fatal("create PR form did not enter busy state")
+	}
+	assertFocusedInputDisabledAndRejectsEdits(t, h, titleLabel, titleFocusID, cr.title.Text, "Initial title")
+
+	state.submitGate.Store(nil)
+	busyGate.Release()
+	h.settle()
+	if cr.busy {
+		t.Fatal("create PR form remained busy after error")
+	}
+	if submitted, ok := state.lastSubmittedTitle(); !ok || submitted != "Initial title" {
+		t.Fatalf("submitted PR title = (%q, %v), want (%q, true)", submitted, ok, "Initial title")
+	}
+	titleHit = h.pageHit(titleLabel)
+	if titleHit.Disabled {
+		t.Fatal("create PR title remained disabled after submit failed")
+	}
+	h.sendClick(center(titleHit.Bounds))
+	if err := h.driver.Type(" v2"); err != nil {
+		t.Fatalf("typing create PR title after cr.busy recovery: %v", err)
+	}
+	h.settle()
+	if got := cr.title.Text(); got != "Initial title v2" {
+		t.Fatalf("create PR title after cr.busy recovery = %q, want %q", got, "Initial title v2")
+	}
+	genFocusID := h.driver.Snapshot().Focused
+	if genFocusID != h.pageHit(titleLabel).ID {
+		t.Fatalf("focused ID before generating = %v, want create PR title field %v", genFocusID, h.pageHit(titleLabel).ID)
+	}
+
+	// Phase 2: cr.generating == true (AI description generation failure preserves user title).
+	genGate := newBlockingGate(t)
+	state.aiKernel.gate.Store(genGate)
+	h.app.generatePullRequestDescription(p)
+	genGate.AwaitStarted(t, "AI ConfigurationSources for PR description")
+	pumpBusyFrame(t, h)
+	if !cr.generating {
+		t.Fatal("create PR form did not enter generating state")
+	}
+	assertFocusedInputDisabledAndRejectsEdits(t, h, titleLabel, genFocusID, cr.title.Text, "Initial title v2")
+
+	state.aiKernel.gate.Store(nil)
+	genGate.Release()
+	h.settle()
+	if cr.generating {
+		t.Fatal("create PR form remained generating after error")
+	}
+	if got := cr.title.Text(); got != "Initial title v2" {
+		t.Fatalf("create PR title after failed AI generation = %q, want %q", got, "Initial title v2")
+	}
+	titleHit = h.pageHit(titleLabel)
+	if titleHit.Disabled {
+		t.Fatal("create PR title remained disabled after AI generation failed")
+	}
+	h.sendClick(center(titleHit.Bounds))
+	if err := h.driver.Type(" edit"); err != nil {
+		t.Fatalf("typing create PR title after generating recovery: %v", err)
+	}
+	h.settle()
+	if got := cr.title.Text(); got != "Initial title v2 edit" {
+		t.Fatalf("create PR title after generating recovery = %q, want %q", got, "Initial title v2 edit")
+	}
+	draftFocusID := h.driver.Snapshot().Focused
+	if draftFocusID != h.pageHit(titleLabel).ID {
+		t.Fatalf("focused ID before draft completion = %v, want create PR title field %v", draftFocusID, h.pageHit(titleLabel).ID)
+	}
+
+	// Phase 3: cr.generating == true -> finishPullRequestDraft success applies generated title and re-enables editing.
+	cr.generating = true
+	pumpBusyFrame(t, h)
+	assertFocusedInputDisabledAndRejectsEdits(t, h, titleLabel, draftFocusID, cr.title.Text, "Initial title v2 edit")
+
+	h.app.finishPullRequestDraft(cr.gen, "  Generated title  ", "## Summary", nil)(h.app)
+	h.app.invalidator.Invalidate()
+	h.settle()
+	if cr.generating {
+		t.Fatal("create PR form remained generating after finishPullRequestDraft")
+	}
+	if got := cr.title.Text(); got != "Generated title" {
+		t.Fatalf("create PR title after finishPullRequestDraft = %q, want %q", got, "Generated title")
+	}
+	titleHit = h.pageHit(titleLabel)
+	if titleHit.Disabled {
+		t.Fatal("create PR title remained disabled after finishPullRequestDraft")
+	}
+	h.sendClick(center(titleHit.Bounds))
+	if err := h.driver.Type(" (final)"); err != nil {
+		t.Fatalf("typing create PR title after draft completion: %v", err)
+	}
+	h.settle()
+	if got := cr.title.Text(); got != "Generated title (final)" {
+		t.Fatalf("create PR title after draft completion = %q, want %q", got, "Generated title (final)")
+	}
 }
 
 type blockingRemoteHostKernel struct {
