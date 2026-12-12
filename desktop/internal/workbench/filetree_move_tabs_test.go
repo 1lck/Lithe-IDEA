@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 )
 
 func TestEvictingTabDuringRenameCheckAllowsProjectClose(t *testing.T) {
@@ -21,7 +20,7 @@ func TestEvictingTabDuringRenameCheckAllowsProjectClose(t *testing.T) {
 	p := h.openTree(t, root)
 	limit := len(names) - 1
 	h.app.settings.EditorTabLimit = &limit
-	h.app.settings.EditorTabPolicy = settingswindow.TabPolicyOldest
+	h.app.settings.EditorTabPolicy = core.TabPolicyOldest
 	for _, name := range names[:limit] {
 		h.openTreeFileTab(p, filepath.Join(root, name))
 	}

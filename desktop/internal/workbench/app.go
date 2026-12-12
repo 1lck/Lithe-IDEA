@@ -526,8 +526,8 @@ type settings struct {
 	EditorTabRows     string `json:"editorTabRows,omitempty"`
 	EditorTabOverflow string `json:"editorTabOverflow,omitempty"`
 	// EditorTabLimit is the most file tabs open at once; nil is the default and 0 no limit.
-	// EditorTabPolicy is which tab the limit closes (settingswindow.TabPolicyOldest or the
-	// least recently used). See tab_limit.go.
+	// EditorTabPolicy is which tab the limit closes (core.TabPolicyOldest, or "" for the
+	// default, the least recently used). Core resolves both; see tab_limit.go.
 	EditorTabLimit  *int   `json:"editorTabLimit,omitempty"`
 	EditorTabPolicy string `json:"editorTabPolicy,omitempty"`
 	// RecentProjectCapacity is the most unpinned projects the welcome screen

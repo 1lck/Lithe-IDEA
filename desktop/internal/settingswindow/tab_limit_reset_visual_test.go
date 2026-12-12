@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
@@ -46,7 +47,7 @@ func TestVisualEditorTabLimitRestoreDefaults(t *testing.T) {
 					Language:        language.Code(),
 					Theme:           theme,
 					EditorTabLimit:  0,
-					EditorTabPolicy: TabPolicyOldest,
+					EditorTabPolicy: core.TabPolicyOldest,
 				})
 				w.sess.page = pageEditor
 
@@ -77,16 +78,17 @@ func TestVisualEditorTabLimitRestoreDefaults(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				want := []call{{limit: DefaultTabLimit, policy: ""}}
+				defaults := defaultTabLimit(t)
+				want := []call{{limit: defaults.DefaultLimit, policy: defaults.DefaultPolicy}}
 				if !slices.Equal(calls, want) {
 					t.Fatalf("RestoreDefaults calls = %+v, want %+v", calls, want)
 				}
-				if w.sess.values.EditorTabLimit != DefaultTabLimit || w.sess.values.EditorTabPolicy != "" {
-					t.Fatalf("stored values after restore = (%d, %q), want (%d, \"\")",
-						w.sess.values.EditorTabLimit, w.sess.values.EditorTabPolicy, DefaultTabLimit)
+				if w.sess.values.EditorTabLimit != defaults.DefaultLimit || w.sess.values.EditorTabPolicy != defaults.DefaultPolicy {
+					t.Fatalf("stored values after restore = (%d, %q), want (%d, %q)",
+						w.sess.values.EditorTabLimit, w.sess.values.EditorTabPolicy, defaults.DefaultLimit, defaults.DefaultPolicy)
 				}
-				if hit := d.hit(countLabel); hit.Role != gfx.RoleCombobox || hit.Value != strconv.Itoa(DefaultTabLimit) {
-					t.Fatalf("restored limit control = %+v, want %d", hit, DefaultTabLimit)
+				if hit := d.hit(countLabel); hit.Role != gfx.RoleCombobox || hit.Value != strconv.Itoa(defaults.DefaultLimit) {
+					t.Fatalf("restored limit control = %+v, want %d", hit, defaults.DefaultLimit)
 				}
 				if hit := d.hit(policyLabel); hit.Role != gfx.RoleCombobox || hit.Value != recentLabel || hit.Disabled {
 					t.Fatalf("restored policy control = %+v, want enabled %q", hit, recentLabel)

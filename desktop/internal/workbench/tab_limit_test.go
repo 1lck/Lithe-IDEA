@@ -12,7 +12,6 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/documentio"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
 )
@@ -102,7 +101,7 @@ func TestEditorTabLimitOldestPolicyEvictsFirstOpened(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	limit := 3
 	h.app.settings.EditorTabLimit = &limit
-	h.app.settings.EditorTabPolicy = settingswindow.TabPolicyOldest
+	h.app.settings.EditorTabPolicy = core.TabPolicyOldest
 	h.open(root)
 	p := h.app.project
 
@@ -144,7 +143,12 @@ func TestEditorTabLimitZeroDisablesEvictionAndDefaultUsesThirty(t *testing.T) {
 
 	t.Run("nil_uses_default_30", func(t *testing.T) {
 		root := t.TempDir()
-		total := settingswindow.DefaultTabLimit + 1
+		defaults, err := core.NewClient().ResolveTabLimit(context.Background(), core.TabLimitStored{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defaultLimit := defaults.DefaultLimit
+		total := defaultLimit + 1
 		names := make([]string, total)
 		for i := range total {
 			names[i] = fmt.Sprintf("f%02d.txt", i+1)
@@ -156,15 +160,15 @@ func TestEditorTabLimitZeroDisablesEvictionAndDefaultUsesThirty(t *testing.T) {
 		}
 		h.open(root)
 		p := h.app.project
-		for _, name := range names[:settingswindow.DefaultTabLimit] {
+		for _, name := range names[:defaultLimit] {
 			_ = openTabLimitDoc(t, h, p, root, name)
 		}
-		if len(p.docs.list) != settingswindow.DefaultTabLimit {
-			t.Fatalf("open docs = %d, want %d before limit overflow", len(p.docs.list), settingswindow.DefaultTabLimit)
+		if len(p.docs.list) != defaultLimit {
+			t.Fatalf("open docs = %d, want %d before limit overflow", len(p.docs.list), defaultLimit)
 		}
 		_ = openTabLimitDoc(t, h, p, root, names[total-1])
-		if len(p.docs.list) != settingswindow.DefaultTabLimit {
-			t.Fatalf("open docs = %d, want %d after opening 31st tab", len(p.docs.list), settingswindow.DefaultTabLimit)
+		if len(p.docs.list) != defaultLimit {
+			t.Fatalf("open docs = %d, want %d after opening 31st tab", len(p.docs.list), defaultLimit)
 		}
 		if p.docs.byPath(filepath.Join(root, names[0])) != nil {
 			t.Fatalf("expected oldest default-limit tab %s to be evicted", names[0])
@@ -341,18 +345,20 @@ func TestEditorTabLimitProtectsPinnedDirtySavingComposingAndTabless(t *testing.T
 		tabless1 := addTabless("tabless.txt")
 
 		_ = openTabLimitDoc(t, h, p, root, "b.txt")
-		// docs.list has [a, tabless, b] and limit is 2: only tabbed a.txt is evicted.
-		if got := openDocNames(p); !slices.Equal(got, []string{"b.txt", "tabless.txt"}) {
+		// docs.list has [a, tabless, b] and limit is 2: the document without a tab takes no
+		// place, so the two file tabs fit and nothing closes.
+		if got := openDocNames(p); !slices.Equal(got, []string{"a.txt", "b.txt", "tabless.txt"}) {
 			t.Fatalf("after opening b.txt with tabless doc present, docs = %v", got)
 		}
 
+		// A third file tab evicts the least recently used tab, never the tabless document.
 		_ = openTabLimitDoc(t, h, p, root, "c.txt")
-		if got := openDocNames(p); !slices.Equal(got, []string{"c.txt", "tabless.txt"}) {
+		if got := openDocNames(p); !slices.Equal(got, []string{"b.txt", "c.txt", "tabless.txt"}) {
 			t.Fatalf("after opening c.txt with tabless doc present, docs = %v", got)
 		}
 
-		// Attaching a tab to tabless2 when 3 docs are tracked enforces the limit, spares
-		// the newly attached tab (keep) and tabless1, and evicts c.txt.
+		// Attaching a tab to tabless2 makes it the third file tab: the limit spares the newly
+		// attached tab (keep) and tabless1, and evicts b.txt, the least recently used.
 		tabless2 := addTabless("tabless2.txt")
 		if !h.app.attachDocumentTab(p, tabless2) {
 			t.Fatal("attachDocumentTab(tabless2) failed")
@@ -360,7 +366,7 @@ func TestEditorTabLimitProtectsPinnedDirtySavingComposingAndTabless(t *testing.T
 		if tabless2.tabless || tabless1.tabless != true {
 			t.Fatalf("tabless states after attach: tabless1=%v tabless2=%v", tabless1.tabless, tabless2.tabless)
 		}
-		if got := openDocNames(p); !slices.Equal(got, []string{"tabless.txt", "tabless2.txt"}) {
+		if got := openDocNames(p); !slices.Equal(got, []string{"c.txt", "tabless.txt", "tabless2.txt"}) {
 			t.Fatalf("after attaching tab to tabless2.txt, docs = %v", got)
 		}
 	})
@@ -441,7 +447,7 @@ func TestEditorTabLimitPersistsAndEnforcesOnLowering(t *testing.T) {
 	first.app.selectDocument(p, docA.id)
 	lower := 2
 	first.app.settings.EditorTabLimit = &lower
-	first.app.settings.EditorTabPolicy = settingswindow.TabPolicyOldest
+	first.app.settings.EditorTabPolicy = core.TabPolicyOldest
 	first.app.saveSettings()
 	first.app.enforceTabLimit(p, p.selectedDocument(p.docs.group))
 
@@ -461,8 +467,8 @@ func TestEditorTabLimitPersistsAndEnforcesOnLowering(t *testing.T) {
 	if found, err := first.store.Load(settingsFile, &saved); err != nil || !found {
 		t.Fatalf("load saved settings: found=%v err=%v", found, err)
 	}
-	if saved.EditorTabLimit == nil || *saved.EditorTabLimit != 2 || saved.EditorTabPolicy != settingswindow.TabPolicyOldest {
-		t.Fatalf("saved tab limit = %v policy = %q, want 2 / %q", saved.EditorTabLimit, saved.EditorTabPolicy, settingswindow.TabPolicyOldest)
+	if saved.EditorTabLimit == nil || *saved.EditorTabLimit != 2 || saved.EditorTabPolicy != core.TabPolicyOldest {
+		t.Fatalf("saved tab limit = %v policy = %q, want 2 / %q", saved.EditorTabLimit, saved.EditorTabPolicy, core.TabPolicyOldest)
 	}
 
 	reopened := newHarnessWithOptions(t, Options{
@@ -471,8 +477,28 @@ func TestEditorTabLimitPersistsAndEnforcesOnLowering(t *testing.T) {
 		Languages: []string{"en-US"},
 	})
 	if reopened.app.settings.EditorTabLimit == nil || *reopened.app.settings.EditorTabLimit != 2 ||
-		reopened.app.settings.EditorTabPolicy != settingswindow.TabPolicyOldest {
+		reopened.app.settings.EditorTabPolicy != core.TabPolicyOldest {
 		t.Fatalf("reopened settings tab limit = %v policy = %q, want 2 / %q",
-			reopened.app.settings.EditorTabLimit, reopened.app.settings.EditorTabPolicy, settingswindow.TabPolicyOldest)
+			reopened.app.settings.EditorTabLimit, reopened.app.settings.EditorTabPolicy, core.TabPolicyOldest)
+	}
+}
+
+// The Settings window hands over Core's effective values. A choice equal to Core's default is
+// stored as unset, so the settings file keeps the format earlier versions wrote and read.
+func TestSetTabLimitStoresCoreDefaultsAsUnset(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	defaults, err := core.NewClient().ResolveTabLimit(context.Background(), core.TabLimitStored{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h.app.setTabLimit(12, core.TabPolicyOldest)
+	if got := h.app.settings.EditorTabLimit; got == nil || *got != 12 || h.app.settings.EditorTabPolicy != core.TabPolicyOldest {
+		t.Fatalf("explicit choice stored as %v / %q, want 12 / %q", got, h.app.settings.EditorTabPolicy, core.TabPolicyOldest)
+	}
+
+	h.app.setTabLimit(defaults.DefaultLimit, defaults.DefaultPolicy)
+	if got := h.app.settings.EditorTabLimit; got != nil || h.app.settings.EditorTabPolicy != "" {
+		t.Fatalf("default choice stored as %v / %q, want unset", got, h.app.settings.EditorTabPolicy)
 	}
 }
