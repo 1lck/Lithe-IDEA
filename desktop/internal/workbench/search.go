@@ -151,6 +151,9 @@ func (a *App) cancelProjectSearch(p *project) {
 	p.search.request = core.WorkspaceSearchRequest{}
 	p.search.cursor = nil
 	p.search.matches = nil
+	p.search.pendingMatches = nil
+	p.search.excluded = false
+	p.search.excludedFiles = nil
 	p.search.presentation = core.SearchPresentation{}
 	p.search.want = searchQuery{}
 	p.search.loading = false
@@ -369,7 +372,7 @@ func (a *App) runProjectSearch(p *project) {
 		delay = searchDebounce
 	}
 	kernel, root := a.kernel, p.root
-	previous := slices.Clone(s.matches)
+	previous := slices.Clone(s.currentMatches())
 	excludedFiles := maps.Clone(s.excludedFiles)
 	excludeGen := s.excludeGen
 	collapsed := []string{}

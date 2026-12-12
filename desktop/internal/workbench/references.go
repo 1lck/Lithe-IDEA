@@ -357,6 +357,9 @@ func (a *App) excludeReferences(p *project, drop func(i int) bool, droppedFileKe
 		return
 	}
 	if !a.layoutReferences() {
+		s.targets, s.locations, s.lines, s.groups, s.rows, s.groupOf, s.selected, s.selectedRow = nil, nil, nil, nil, nil, nil, "", -1
+		a.closeSourcePreview(&s.preview)
+		a.invalidator.Invalidate()
 		return
 	}
 	if !s.linesLoaded {

@@ -383,6 +383,26 @@ func TestProjectSearchContextMenuCopyExcludeSplitAndExpandCollapse(t *testing.T)
 	awaitDocumentState(t, h, func() bool {
 		return !p.search.loading && len(p.search.matches) == 3 && len(p.search.presentation.Rows) == 5
 	})
+
+	// Regression check: collapsing a group before an in-flight exclusion commits must still replace matches atomically.
+	restoredBetaIdx := -1
+	for i, m := range p.search.matches {
+		if m.Path == "beta.go" {
+			restoredBetaIdx = i
+			break
+		}
+	}
+	if restoredBetaIdx < 0 {
+		t.Fatalf("missing beta.go match after refresh in %+v", p.search.matches)
+	}
+	h.app.post(func(a *App) {
+		a.excludeProjectSearchMatch(p, restoredBetaIdx)
+		p.search.collapsed["alpha.go"] = true
+		a.projectSearchPresentation(p)
+	})
+	h.await("concurrent collapse still commits search exclusion", func() bool {
+		return len(p.search.matches) == 2 && p.search.pendingMatches == nil && len(p.search.presentation.Rows) == 1 && p.search.collapsed["alpha.go"]
+	})
 }
 
 func TestDiffTabContextMenuCopySelectAllAndJumpToSource(t *testing.T) {

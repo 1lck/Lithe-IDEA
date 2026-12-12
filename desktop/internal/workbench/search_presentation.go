@@ -7,7 +7,7 @@ import (
 
 // Only lightweight path identities cross Core again when a page or collapse changes.
 func (a *App) projectSearchPresentation(p *project) {
-	a.projectSearchPresentationFor(p, p.search.currentMatches(), false)
+	a.projectSearchPresentationFor(p, p.search.currentMatches(), p.search.pendingMatches != nil)
 }
 
 func (a *App) projectSearchPresentationFor(p *project, matches []core.WorkspaceSearchMatch, replaceMatches bool) {

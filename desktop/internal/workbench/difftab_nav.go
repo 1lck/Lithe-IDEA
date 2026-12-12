@@ -370,15 +370,25 @@ func (a *App) diffEditorMenuItems(c ui.C, p *project, t *diffTab, e *diffEditor,
 	return func(menu *ui.MenuItems) {
 		menu.WidthRange(220, 300)
 		hasView := e != nil && e.view != nil
-		hasSelection := hasView && e.view.SelectedText() != ""
+		hasSelection := false
+		if hasView {
+			start, end := e.view.Selection()
+			hasSelection = start != end || e.view.HasExtraCarets()
+		}
 		if menu.Item(i18n.Shared(language, "menu.copy")).Icon(a.actionIcon(actionicons.Copy)).Keys(primary, "c").Disabled(!hasSelection).Clicked() {
 			c.After(func() {
+				if a.project != p {
+					return
+				}
 				a.performed("diff.contextMenu.copy", surfaceContextMenu)
 				a.diffEditorChord(e, "c")
 			})
 		}
 		if menu.Item(i18n.Shared(language, "menu.selectAll")).Keys(primary, "a").Disabled(!hasView).Clicked() {
 			c.After(func() {
+				if a.project != p {
+					return
+				}
 				a.performed("diff.contextMenu.selectAll", surfaceContextMenu)
 				a.diffEditorChord(e, "a")
 			})
