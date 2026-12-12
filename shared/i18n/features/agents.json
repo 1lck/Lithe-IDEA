@@ -996,26 +996,6 @@
       }
     },
     {
-      "id": "desktop.agents.history.sessions",
-      "description": "Count of sessions listed in History (plural)",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "integer"
-      }
-    },
-    {
-      "id": "desktop.agents.history.results",
-      "description": "Count of search results in History (plural)",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "integer"
-      }
-    },
-    {
       "id": "desktop.agents.history.orderUpdated",
       "description": "History order: latest activity first",
       "platforms": [
@@ -1268,16 +1248,6 @@
       "platforms": [
         "desktop"
       ]
-    },
-    {
-      "id": "desktop.agents.record.limit",
-      "description": "Message when a recorded session has more messages than the viewer shows",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "integer"
-      }
     },
     {
       "id": "desktop.agents.record.tooLong",
@@ -2565,8 +2535,6 @@
       "desktop.agents.history.refresh": "Refresh History",
       "desktop.agents.history.refreshing": "Refreshing history…",
       "desktop.agents.history.refreshAgentFailed": "{agent}: could not refresh: {reason}",
-      "desktop.agents.history.sessions": "{count} sessions",
-      "desktop.agents.history.results": "{count} results",
       "desktop.agents.history.orderUpdated": "Last updated",
       "desktop.agents.history.orderStarted": "Recently started",
       "desktop.agents.history.orderMatched": "Newest match",
@@ -2595,7 +2563,6 @@
       "desktop.agents.record.agent": "Agent",
       "desktop.agents.record.failed": "Could not read the session: {reason}",
       "desktop.agents.record.changed": "The session file changed since Lithe read it. Read the sessions again to see it.",
-      "desktop.agents.record.limit": "Only the first {count} of this session's messages are shown.",
       "desktop.agents.record.tooLong": "The rest of the session has a record line too long to show.",
       "desktop.agents.record.empty": "This part of the session holds no messages.",
       "desktop.agents.settings.title": "Agents",
@@ -2886,8 +2853,6 @@
       "desktop.agents.history.refresh": "刷新历史记录",
       "desktop.agents.history.refreshing": "正在刷新历史记录…",
       "desktop.agents.history.refreshAgentFailed": "{agent}：未能刷新：{reason}",
-      "desktop.agents.history.sessions": "{count} 个会话",
-      "desktop.agents.history.results": "{count} 个结果",
       "desktop.agents.history.orderUpdated": "最后更新",
       "desktop.agents.history.orderStarted": "最近开始",
       "desktop.agents.history.orderMatched": "最新匹配",
@@ -2916,7 +2881,6 @@
       "desktop.agents.record.agent": "Agent",
       "desktop.agents.record.failed": "无法读取会话内容：{reason}",
       "desktop.agents.record.changed": "会话文件在 Lithe 读取后发生了变化。重新读取会话后再查看。",
-      "desktop.agents.record.limit": "只显示前 {count} 条消息。",
       "desktop.agents.record.tooLong": "会话后面有一行记录太长，无法显示。",
       "desktop.agents.record.empty": "这部分会话没有消息。",
       "desktop.agents.settings.title": "Agent",
