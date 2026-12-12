@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,5 +73,39 @@ func TestHandOffArgsGiveALinkAsItsCanonicalHref(t *testing.T) {
 	link := &core.CLILink{Kind: "plugin", PluginID: "dev.lithe.test.sample", Href: "lithe://plugins/dev.lithe.test.sample"}
 	if args := HandOffArgs("", link); !slices.Equal(args, []string{link.Href}) {
 		t.Fatalf("handed %q", args)
+	}
+}
+
+// File Explorer's folder menu starts `lithe.exe -- "<folder>\."`: the dot keeps a drive root's
+// trailing separator away from the closing quote. Any folder name and the root itself must open
+// as a project, and reach the running copy as the cleaned folder it plans again.
+func TestFolderMenuLaunchOpensTheFolderAsAProject(t *testing.T) {
+	root := t.TempDir()
+	folder := filepath.Join(root, "-a b & 100% 工程")
+	if err := os.Mkdir(folder, 0700); err != nil {
+		t.Fatal(err)
+	}
+	top := filepath.VolumeName(root) + string(filepath.Separator)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	client := core.NewClient()
+	for _, dir := range []string{folder, top} {
+		arg := strings.TrimSuffix(dir, string(filepath.Separator)) + string(filepath.Separator) + "."
+		want, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		launch, err := client.PlanCLILaunch(ctx, []string{"--", arg})
+		if err != nil || launch.Action != "open" || launch.Path != arg || !launch.HandOff || launch.Detach || launch.NewWindow {
+			t.Fatalf("planned %q: %+v %v", arg, launch, err)
+		}
+		path, file, err := Target(ctx, client, launch.Path)
+		if err != nil || path != want || file {
+			t.Fatalf("target %q: %q %v %v", arg, path, file, err)
+		}
+		handed, err := client.PlanCLILaunch(ctx, HandOffArgs(path, launch.Link))
+		if err != nil || handed.Action != "open" || handed.Path != path || !handed.HandOff {
+			t.Fatalf("the running copy planned %q: %+v %v", path, handed, err)
+		}
 	}
 }

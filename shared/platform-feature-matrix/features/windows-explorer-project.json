@@ -1,0 +1,31 @@
+{
+  "id": "windows-explorer-project",
+  "area": "应用与设置",
+  "group": "通用",
+  "capability": "在资源管理器的文件夹空白处右键，将当前文件夹作为 Lithe 项目打开",
+  "owner": "Desktop",
+  "verification": "从设置启用菜单，在资源管理器的经典右键菜单打开含空格和中文的文件夹、盘符根目录及 UNC 目录，分别检查首次启动和已有窗口接收。关闭设置开关后核对菜单已移除；卸载器不会删除此菜单，帮助须提示卸载前先关闭。",
+  "macos": {
+    "implementationStatus": "platform-specific",
+    "verificationStatus": "not-applicable",
+    "evidence": [
+      "desktop/internal/fileassociations/folder_menu_other.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/fileassociations/folder_menu_windows.go",
+      "desktop/internal/settingswindow/file_associations_view.go",
+      "desktop/cmd/lithe/main.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "platform-specific",
+    "verificationStatus": "not-applicable",
+    "evidence": [
+      "desktop/internal/fileassociations/folder_menu_other.go"
+    ]
+  }
+}
