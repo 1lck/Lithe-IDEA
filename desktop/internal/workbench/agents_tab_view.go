@@ -74,12 +74,12 @@ func (a *App) agentChatBody(c ui.C, p *project, conversation *agentConversation,
 		}
 		if layout == agentLayoutWide && a.agentsView.inspectorOpen {
 			a.agentShellDockedInspector(c.Part("wide"), p, conversation, func() {
-				a.agentChatColumn(c, p, conversation, min(layout, agentLayoutTab), false)
+				a.agentChatColumn(c, p, conversation, min(layout, agentLayoutTab), false, true)
 			})
 			return
 		}
 		ui.Stack(c.Part("stack")).Fill().Children(func() {
-			a.agentChatColumn(c, p, conversation, min(layout, agentLayoutTab), false)
+			a.agentChatColumn(c, p, conversation, min(layout, agentLayoutTab), false, true)
 			if a.agentsView.inspectorOpen {
 				a.agentShellInspectorOverlay(c, p, conversation)
 			} else if layout == agentLayoutWide {
@@ -101,12 +101,17 @@ func (a *App) agentDropArea(box ui.Box, conversation *agentConversation) ui.Box 
 
 // agentChatColumn declares the conversation itself: the stream over the dock
 // (agents_stream_region.go, agents_dock_region.go), in the layout of the Agent root around it.
-// planDocked leaves the plan to the inspector beside it.
-func (a *App) agentChatColumn(c ui.C, p *project, conversation *agentConversation, layout agentLayout, planDocked bool) {
+// planDocked leaves the plan to the inspector beside it. In the tool window (sidebar) the
+// changed files follow the dock once the agent's work has come to rest; they are the column's
+// last child, so the stream and the dock keep their place and identity whether or not they show.
+func (a *App) agentChatColumn(c ui.C, p *project, conversation *agentConversation, layout agentLayout, planDocked, sidebar bool) {
 	column := a.agentDropArea(ui.Column(c).FillWidth().Grow(1).Shrink(1).MinHeight(0), conversation)
 	column.Children(func() {
 		a.agentStreamRegion(c, p, conversation, layout)
 		a.agentDockRegion(c, p, conversation, layout, planDocked)
+		if sidebar {
+			a.agentSidebarDiff(c, p, conversation)
+		}
 	})
 }
 
@@ -156,12 +161,12 @@ func (a *App) agentTabLayout(c ui.C, p *project, conversation *agentConversation
 				if docked {
 					a.agentShellDockedInspector(c.Part("docked"), p, conversation, func() {
 						ui.Container(c.Part("center")).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
-							a.agentChatColumn(c, p, conversation, layout, docked)
+							a.agentChatColumn(c, p, conversation, layout, docked, false)
 						})
 					})
 				} else {
 					ui.Container(c.Part("center")).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
-						a.agentChatColumn(c, p, conversation, layout, docked)
+						a.agentChatColumn(c, p, conversation, layout, docked, false)
 					})
 				}
 			})
