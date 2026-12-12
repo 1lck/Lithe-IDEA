@@ -831,36 +831,8 @@
       ]
     },
     {
-      "id": "desktop.agents.history.scopeWorkspaceHelp",
-      "description": "Tooltip of the Workspace scope segment",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.scopeProject",
-      "description": "History scope segment: the repository with its worktrees",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.scopeProjectHelp",
-      "description": "Tooltip of the Project scope segment",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.agents.history.scopeAll",
       "description": "History scope segment: every directory",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.scopeAllHelp",
-      "description": "Tooltip of the All scope segment",
       "platforms": [
         "desktop"
       ]
@@ -894,34 +866,6 @@
       ]
     },
     {
-      "id": "desktop.agents.history.sinceAny",
-      "description": "History time filter: no limit",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.sinceToday",
-      "description": "History time filter: active today",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.sinceWeek",
-      "description": "History time filter: active in the last 7 days",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.sinceMonth",
-      "description": "History time filter: active in the last 30 days",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.agents.history.filterReset",
       "description": "Button that clears the History filter",
       "platforms": [
@@ -945,20 +889,6 @@
     {
       "id": "desktop.agents.history.titleAll",
       "description": "History tab title while it lists the sessions of every directory",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.filterScope",
-      "description": "Heading of the filter's choice of which directories' sessions are listed",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.filterOrder",
-      "description": "Heading of the filter's choice of the list's order",
       "platforms": [
         "desktop"
       ]
@@ -994,47 +924,6 @@
         "agent": "string",
         "reason": "string"
       }
-    },
-    {
-      "id": "desktop.agents.history.sessions",
-      "description": "Count of sessions listed in History (plural)",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "integer"
-      }
-    },
-    {
-      "id": "desktop.agents.history.results",
-      "description": "Count of search results in History (plural)",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "integer"
-      }
-    },
-    {
-      "id": "desktop.agents.history.orderUpdated",
-      "description": "History order: latest activity first",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.orderStarted",
-      "description": "History order: latest start first",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.orderMatched",
-      "description": "History search order: newest match first",
-      "platforms": [
-        "desktop"
-      ]
     },
     {
       "id": "desktop.agents.history.noDirectory",
@@ -1268,16 +1157,6 @@
       "platforms": [
         "desktop"
       ]
-    },
-    {
-      "id": "desktop.agents.record.limit",
-      "description": "Message when a recorded session has more messages than the viewer shows",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "integer"
-      }
     },
     {
       "id": "desktop.agents.record.tooLong",
@@ -2530,29 +2409,16 @@
       "desktop.agents.history.hostWindows": "This PC",
       "desktop.agents.history.hostLinux": "This Computer",
       "desktop.agents.history.scopeWorkspace": "Workspace",
-      "desktop.agents.history.scopeWorkspaceHelp": "Sessions that ran in the open folder or below it",
-      "desktop.agents.history.scopeProject": "Project",
-      "desktop.agents.history.scopeProjectHelp": "Sessions that ran anywhere in the repository or its worktrees",
       "desktop.agents.history.scopeAll": "All",
-      "desktop.agents.history.scopeAllHelp": "Sessions of every directory",
       "desktop.agents.history.filter": "Filter",
       "desktop.agents.history.filterTitle": "Filter Sessions",
       "desktop.agents.history.filterAgents": "Agents",
       "desktop.agents.history.filterTime": "Last active",
-      "desktop.agents.history.sinceAny": "Any time",
-      "desktop.agents.history.sinceToday": "Today",
-      "desktop.agents.history.sinceWeek": "Last 7 days",
-      "desktop.agents.history.sinceMonth": "Last 30 days",
       "desktop.agents.history.filterReset": "Reset",
       "desktop.agents.history.allHidden": "The filter hides every agent.",
       "desktop.agents.history.refresh": "Refresh History",
       "desktop.agents.history.refreshing": "Refreshing history…",
       "desktop.agents.history.refreshAgentFailed": "{agent}: could not refresh: {reason}",
-      "desktop.agents.history.sessions": "{count} sessions",
-      "desktop.agents.history.results": "{count} results",
-      "desktop.agents.history.orderUpdated": "Last updated",
-      "desktop.agents.history.orderStarted": "Recently started",
-      "desktop.agents.history.orderMatched": "Newest match",
       "desktop.agents.history.noDirectory": "No directory",
       "desktop.agents.history.loadingMore": "Loading more sessions…",
       "desktop.agents.history.moreFailed": "Could not read more sessions",
@@ -2578,7 +2444,6 @@
       "desktop.agents.record.agent": "Agent",
       "desktop.agents.record.failed": "Could not read the session: {reason}",
       "desktop.agents.record.changed": "The session file changed since Lithe read it. Read the sessions again to see it.",
-      "desktop.agents.record.limit": "Only the first {count} of this session's messages are shown.",
       "desktop.agents.record.tooLong": "The rest of the session has a record line too long to show.",
       "desktop.agents.record.empty": "This part of the session holds no messages.",
       "desktop.agents.settings.title": "Agents",
@@ -2683,8 +2548,6 @@
       "desktop.agents.history.titleWorkspace": "Workspace Sessions",
       "desktop.agents.history.titleProject": "Project Sessions",
       "desktop.agents.history.titleAll": "All Sessions",
-      "desktop.agents.history.filterScope": "Show sessions of",
-      "desktop.agents.history.filterOrder": "Sort by",
       "desktop.agents.record.continuePlaceholder": "Continue, @ files, / commands, $ skills & MCP ({send} to send)",
       "desktop.agents.record.continuing": "Resuming the session…",
       "desktop.agents.record.cannotContinue": "This agent cannot resume its sessions in Lithe, so this one can only be read.",
@@ -2849,29 +2712,16 @@
       "desktop.agents.history.hostWindows": "本地 Windows",
       "desktop.agents.history.hostLinux": "本地 Linux",
       "desktop.agents.history.scopeWorkspace": "工作区",
-      "desktop.agents.history.scopeWorkspaceHelp": "在打开的文件夹及其子目录中运行的会话",
-      "desktop.agents.history.scopeProject": "项目",
-      "desktop.agents.history.scopeProjectHelp": "在仓库及其所有工作树中运行的会话",
       "desktop.agents.history.scopeAll": "全部",
-      "desktop.agents.history.scopeAllHelp": "所有目录的会话",
       "desktop.agents.history.filter": "筛选",
       "desktop.agents.history.filterTitle": "筛选会话",
       "desktop.agents.history.filterAgents": "Agent",
       "desktop.agents.history.filterTime": "最后活动",
-      "desktop.agents.history.sinceAny": "不限",
-      "desktop.agents.history.sinceToday": "今天",
-      "desktop.agents.history.sinceWeek": "7 天内",
-      "desktop.agents.history.sinceMonth": "30 天内",
       "desktop.agents.history.filterReset": "重置",
       "desktop.agents.history.allHidden": "筛选条件隐藏了所有 Agent。",
       "desktop.agents.history.refresh": "刷新历史记录",
       "desktop.agents.history.refreshing": "正在刷新历史记录…",
       "desktop.agents.history.refreshAgentFailed": "{agent}：未能刷新：{reason}",
-      "desktop.agents.history.sessions": "{count} 个会话",
-      "desktop.agents.history.results": "{count} 个结果",
-      "desktop.agents.history.orderUpdated": "最后更新",
-      "desktop.agents.history.orderStarted": "最近开始",
-      "desktop.agents.history.orderMatched": "最新匹配",
       "desktop.agents.history.noDirectory": "没有目录",
       "desktop.agents.history.loadingMore": "正在读取更多会话…",
       "desktop.agents.history.moreFailed": "无法读取更多会话",
@@ -2897,7 +2747,6 @@
       "desktop.agents.record.agent": "Agent",
       "desktop.agents.record.failed": "无法读取会话内容：{reason}",
       "desktop.agents.record.changed": "会话文件在 Lithe 读取后发生了变化。重新读取会话后再查看。",
-      "desktop.agents.record.limit": "只显示前 {count} 条消息。",
       "desktop.agents.record.tooLong": "会话后面有一行记录太长，无法显示。",
       "desktop.agents.record.empty": "这部分会话没有消息。",
       "desktop.agents.settings.title": "Agent",
@@ -3002,8 +2851,6 @@
       "desktop.agents.history.titleWorkspace": "工作区会话",
       "desktop.agents.history.titleProject": "项目会话",
       "desktop.agents.history.titleAll": "全部会话",
-      "desktop.agents.history.filterScope": "显示范围",
-      "desktop.agents.history.filterOrder": "排序",
       "desktop.agents.record.continuePlaceholder": "继续会话，@ 文件、/ 指令、$ 技能与 MCP（{send} 发送）",
       "desktop.agents.record.continuing": "正在继续会话…",
       "desktop.agents.record.cannotContinue": "这个 Agent 不支持在 Lithe 中继续会话，只能查看。",

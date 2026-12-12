@@ -1,0 +1,60 @@
+{
+  "id": "git-push-rejected-update",
+  "area": "版本控制",
+  "group": "Git",
+  "capability": "推送因远程有新提交被拒时，按所选的合并或变基更新本地分支后再次推送；有冲突时引导解决后继续推送",
+  "owner": "Git",
+  "verification": "在另一个克隆向远程推送新提交后，从本地推送：确认弹出更新询问并默认选中仓库配置的策略，选合并或变基后自动推送成功；在设置中开启“推送被拒时自动更新”后重试，确认工作区干净时不再询问；制造同一行冲突，确认打开冲突列表，解决并标记为已解决后点击“继续并推送”完成推送，中止后不再推送；在多仓库“推送提交”中让子模块被拒，点击“更新并推送”后父仓库继续推送。",
+  "notes": "拒绝原因的分类、更新计划和合并/变基执行都在 Rust Core（git_push_rejected、git.updatePlan 的 pushRejected 阶段、git.write 的 pushUpdate）。有未提交的修改时即使开启偏好也先询问，确认后使用 Git 的 autostash，并先保存本地历史快照。分支未检出或远程拒绝（钩子、保护分支）时不提供更新；并入会覆盖本地被忽略的文件时拒绝更新（合并按合并结果判断，本地取消跟踪、远程没改的文件不受影响）；恢复未提交的修改出现冲突时不推送，并提示 Git 保留的贮藏。多仓库推送即使开启偏好，也需要在结果行点一次“更新并推送”。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/gitpush_update.go",
+      "desktop/internal/workbench/gitpush_update_view.go",
+      "desktop/internal/workbench/gitreview_tools.go",
+      "desktop/internal/workbench/gitpush_workspace.go",
+      "desktop/internal/workbench/git_history.go",
+      "desktop/internal/workbench/git_conflicts.go",
+      "desktop/internal/core/git_push_update.go",
+      "desktop/internal/settingswindow/version_control_view.go",
+      "desktop/internal/workbench/gitpush_update_test.go",
+      "desktop/internal/core/git_push_update_test.go",
+      "desktop/internal/settingswindow/git_push_update_setting_test.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/gitpush_update.go",
+      "desktop/internal/workbench/gitpush_update_view.go",
+      "desktop/internal/workbench/gitreview_tools.go",
+      "desktop/internal/workbench/gitpush_workspace.go",
+      "desktop/internal/workbench/git_history.go",
+      "desktop/internal/workbench/git_conflicts.go",
+      "desktop/internal/core/git_push_update.go",
+      "desktop/internal/settingswindow/version_control_view.go",
+      "desktop/internal/workbench/gitpush_update_test.go",
+      "desktop/internal/core/git_push_update_test.go",
+      "desktop/internal/settingswindow/git_push_update_setting_test.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/gitpush_update.go",
+      "desktop/internal/workbench/gitpush_update_view.go",
+      "desktop/internal/workbench/gitreview_tools.go",
+      "desktop/internal/workbench/gitpush_workspace.go",
+      "desktop/internal/workbench/git_history.go",
+      "desktop/internal/workbench/git_conflicts.go",
+      "desktop/internal/core/git_push_update.go",
+      "desktop/internal/settingswindow/version_control_view.go",
+      "desktop/internal/workbench/gitpush_update_test.go",
+      "desktop/internal/core/git_push_update_test.go",
+      "desktop/internal/settingswindow/git_push_update_setting_test.go"
+    ]
+  }
+}

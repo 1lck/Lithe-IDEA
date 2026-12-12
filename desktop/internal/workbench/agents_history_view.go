@@ -17,8 +17,8 @@ import (
 // This file draws the History tab (agents_history.go keeps its state): the heading with the
 // filter and refresh buttons, the search field, a line while a refresh runs or after it failed,
 // and the sessions grouped by directory, each with a title and one secondary line: the agent and age
-// or, while searching, the matching text. The filter holds the scope, the agents, the time and the
-// order, so the list starts right under the search.
+// or, while searching, the matching text. The filter holds the scope and the agents, so the
+// list starts right under the search.
 
 const (
 	// agentHistoryPadX is the left and right inset of the tab's rows.
@@ -135,8 +135,8 @@ func (a *App) agentHistoryAgentNames(lang i18n.Language) string {
 	return strings.Join(names, i18n.Shared(lang, "desktop.agents.history.listSeparator"))
 }
 
-// agentHistoryFilter declares the filter's popover under its button: the agents listed and how
-// recent their sessions are.
+// agentHistoryFilter declares the filter's popover under its button: the scope and the agents
+// listed.
 func (a *App) agentHistoryFilter(c ui.C, p *project, anchor ui.Box, lang i18n.Language) {
 	v := &a.agentsView
 	h := &v.history
@@ -238,22 +238,6 @@ func (a *App) agentHistoryFilter(c ui.C, p *project, anchor ui.Box, lang i18n.La
 	}
 }
 
-// agentHistoryScopeChoices is retained for the richer history settings surface outside the
-// prototype popover.
-
-// agentSinceLabel names a choice of how recent the sessions listed are.
-func agentSinceLabel(lang i18n.Language, since agentHistorySince) string {
-	switch since {
-	case agentSinceToday:
-		return i18n.Shared(lang, "desktop.agents.history.sinceToday")
-	case agentSinceWeek:
-		return i18n.Shared(lang, "desktop.agents.history.sinceWeek")
-	case agentSinceMonth:
-		return i18n.Shared(lang, "desktop.agents.history.sinceMonth")
-	}
-	return i18n.Shared(lang, "desktop.agents.history.sinceAny")
-}
-
 // agentScopeTitle names what a scope lists, as the tab's title.
 func agentScopeTitle(lang i18n.Language, scope agentHistoryScope) string {
 	switch scope {
@@ -263,53 +247,6 @@ func agentScopeTitle(lang i18n.Language, scope agentHistoryScope) string {
 		return i18n.Shared(lang, "desktop.agents.history.titleAll")
 	}
 	return i18n.Shared(lang, "desktop.agents.history.titleWorkspace")
-}
-
-// agentHistoryScopeChoices declares the filter's choice of the directories listed: the open
-// folder, its repository with every worktree, or all of them, each explained under the pointer.
-func (a *App) agentHistoryScopeChoices(c ui.C, p *project, lang i18n.Language) {
-	h := &a.agentsView.history
-	scopes := []struct {
-		scope       agentHistoryScope
-		label, help string
-	}{
-		{agentScopeWorkspace, i18n.Shared(lang, "desktop.agents.history.scopeWorkspace"), i18n.Shared(lang, "desktop.agents.history.scopeWorkspaceHelp")},
-		{agentScopeProject, i18n.Shared(lang, "desktop.agents.history.scopeProject"), i18n.Shared(lang, "desktop.agents.history.scopeProjectHelp")},
-		{agentScopeAll, i18n.Shared(lang, "desktop.agents.history.scopeAll"), i18n.Shared(lang, "desktop.agents.history.scopeAllHelp")},
-	}
-	ui.Text(c, i18n.Shared(lang, "desktop.agents.history.filterScope")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
-	scope := h.scope
-	ui.RadioGroup(c.Part("choices")).FillWidth().Gap(2).Items(ui.Start).Children(func() {
-		for _, option := range scopes {
-			if ui.Radio(c.Key("scope-"+strconv.Itoa(int(option.scope))), &scope, option.scope, option.label).Tooltip(option.help).Changed() {
-				c.After(func() {
-					a.performed("agents.history.scope", surfaceButton)
-					a.agentsView.history.scope = scope
-					a.loadAgentHistory(p)
-				})
-			}
-		}
-	})
-}
-
-// agentHistoryOrderChoices declares the filter's choice of order: search results add their
-// newest match.
-func (a *App) agentHistoryOrderChoices(c ui.C, p *project, lang i18n.Language) {
-	h := &a.agentsView.history
-	orders := []agentHistoryOrder{agentOrderLatest, agentOrderStarted}
-	if h.searching() {
-		orders = []agentHistoryOrder{agentOrderLatest, agentOrderUpdated, agentOrderStarted}
-	}
-	ui.Text(c, i18n.Shared(lang, "desktop.agents.history.filterOrder")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
-	shown := h.shownOrder()
-	ui.RadioGroup(c.Part("choices")).FillWidth().Gap(2).Items(ui.Start).Children(func() {
-		for _, order := range orders {
-			if ui.Radio(c.Key("order-"+strconv.Itoa(int(order))), &shown, order, agentOrderLabel(lang, order, h.searching())).Changed() {
-				chosen := shown
-				c.After(func() { a.chooseAgentHistoryOrder(p, chosen) })
-			}
-		}
-	})
 }
 
 // agentHistorySearch declares the search field: Return searches, clearing it lists the sessions
@@ -371,18 +308,6 @@ func (a *App) agentHistoryStatus(c ui.C, lang i18n.Language) {
 			})
 		}
 	})
-}
-
-// agentOrderLabel names an order: the latest is the latest activity in the list and the newest
-// match in search results.
-func agentOrderLabel(lang i18n.Language, order agentHistoryOrder, searching bool) string {
-	switch {
-	case order == agentOrderStarted:
-		return i18n.Shared(lang, "desktop.agents.history.orderStarted")
-	case order == agentOrderLatest && searching:
-		return i18n.Shared(lang, "desktop.agents.history.orderMatched")
-	}
-	return i18n.Shared(lang, "desktop.agents.history.orderUpdated")
 }
 
 // agentHistoryBody declares the list, or why it shows nothing.

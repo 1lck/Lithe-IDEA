@@ -14,6 +14,7 @@ const gitTimeout = 30 * time.Second
 // only shows the branch in the title bar and the number of changes in the status bar, so
 // it keeps nothing but the kernel's status answer.
 type gitState struct {
+	revision uint64
 	// loaded is set once the kernel answered, whether it succeeded or failed.
 	loaded bool
 	// safeMode is set, with loaded, when the status was not read because the project is in safe

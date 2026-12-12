@@ -101,6 +101,48 @@ type GitFileContext struct {
 	Path string `json:"path"`
 }
 
+// GitPendingStaging is one in-flight or queued host staging write sent to Core
+// so single-file menu availability matches optimistic Commit UI state.
+type GitPendingStaging struct {
+	Root  string   `json:"root"`
+	Stage bool     `json:"stage"`
+	All   bool     `json:"all,omitempty"`
+	Paths []string `json:"paths,omitempty"`
+}
+
+// GitFileMenuActions are Core's deterministic preconditions for single-file Git menu actions.
+type GitFileMenuActions struct {
+	StageAndCommit bool `json:"stageAndCommit"`
+	Stage          bool `json:"stage"`
+	Unstage        bool `json:"unstage"`
+	ShowDiff       bool `json:"showDiff"`
+	Annotate       bool `json:"annotate"`
+	Rollback       bool `json:"rollback"`
+}
+
+// GitFileMenu is Core's single-file status projection and standard action availability.
+type GitFileMenu struct {
+	Tracked bool               `json:"tracked"`
+	Ignored bool               `json:"ignored"`
+	Change  *GitChange         `json:"change,omitempty"`
+	Actions GitFileMenuActions `json:"actions"`
+}
+
+// GitFileMenuContext is a file's actual checkout, slash-relative path, and menu projection.
+type GitFileMenuContext struct {
+	Root      string       `json:"root"`
+	Path      string       `json:"path"`
+	Ownership string       `json:"ownership,omitempty"`
+	Menu      *GitFileMenu `json:"menu,omitempty"`
+}
+
+type gitResolveFileMenuRequest struct {
+	Root           string              `json:"root"`
+	Path           string              `json:"path"`
+	ForMenu        bool                `json:"forMenu"`
+	PendingStaging []GitPendingStaging `json:"pendingStaging,omitempty"`
+}
+
 // ResolveGitFileContext resolves a file on the owning host without following the last
 // path component. A nil result means Core found no repository. Call off the window thread.
 func (c *Client) ResolveGitFileContext(ctx context.Context, root, path string) (*GitFileContext, error) {
@@ -109,6 +151,21 @@ func (c *Client) ResolveGitFileContext(ctx context.Context, root, path string) (
 		Path string `json:"path"`
 	}{Root: root, Path: path}
 	var file *GitFileContext
+	err := c.Execute(ctx, "git.resolveFileContext", request, &file)
+	return file, err
+}
+
+// ResolveGitFileMenu resolves a file's owning checkout, slash-relative path, and single-file Git
+// menu projection on the owning host without following the last path component. A nil result
+// means Core found no repository. Call off the window thread.
+func (c *Client) ResolveGitFileMenu(ctx context.Context, root, path string, pendingStaging []GitPendingStaging) (*GitFileMenuContext, error) {
+	request := gitResolveFileMenuRequest{
+		Root:           root,
+		Path:           path,
+		ForMenu:        true,
+		PendingStaging: pendingStaging,
+	}
+	var file *GitFileMenuContext
 	err := c.Execute(ctx, "git.resolveFileContext", request, &file)
 	return file, err
 }

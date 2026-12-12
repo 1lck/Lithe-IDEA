@@ -1,10 +1,12 @@
 package settingswindow
 
 import (
+	"context"
 	"slices"
 	"strconv"
 	"testing"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
 )
@@ -23,26 +25,14 @@ func scrollToEditorControl(t *testing.T, d *windowDriver, label string) {
 	t.Fatalf("did not reach editor control %q after scrolling", label)
 }
 
-func TestTabLimitOfDefaultsAndClamps(t *testing.T) {
-	pos := func(v int) *int { return &v }
-	cases := []struct {
-		name string
-		in   *int
-		want int
-	}{
-		{name: "nil uses default", in: nil, want: DefaultTabLimit},
-		{name: "negative clamps to zero", in: pos(-5), want: 0},
-		{name: "zero means unlimited", in: pos(0), want: 0},
-		{name: "positive stays exact", in: pos(3), want: 3},
-		{name: "custom positive stays exact", in: pos(12), want: 12},
+// defaultTabLimit is Core's default tab limit and policy, which Restore Defaults restores.
+func defaultTabLimit(t *testing.T) core.TabLimit {
+	t.Helper()
+	defaults, err := core.NewClient().ResolveTabLimit(context.Background(), core.TabLimitStored{})
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := TabLimitOf(tc.in); got != tc.want {
-				t.Fatalf("TabLimitOf(%v) = %d, want %d", tc.in, got, tc.want)
-			}
-		})
-	}
+	return defaults
 }
 
 func TestEditorTabLimitCardSelectsLimitPolicyAndDisablesPolicyWhenUnlimited(t *testing.T) {
@@ -57,8 +47,9 @@ func TestEditorTabLimitCardSelectsLimitPolicyAndDisablesPolicyWhenUnlimited(t *t
 			calls = append(calls, call{limit: limit, policy: policy})
 		},
 	}), Values{
-		Language:       "en",
-		EditorTabLimit: DefaultTabLimit,
+		Language:        "en",
+		EditorTabLimit:  30,
+		EditorTabPolicy: core.TabPolicyRecent,
 	})
 	w.sess.page = pageEditor
 	d := openWindow(t, w)
@@ -83,7 +74,7 @@ func TestEditorTabLimitCardSelectsLimitPolicyAndDisablesPolicyWhenUnlimited(t *t
 
 	d.click(countLabel)
 	d.click("10")
-	if len(calls) != 1 || calls[0] != (call{limit: 10, policy: ""}) {
+	if len(calls) != 1 || calls[0] != (call{limit: 10, policy: core.TabPolicyRecent}) {
 		t.Fatalf("selecting limit 10 produced %+v", calls)
 	}
 	if w.sess.values.EditorTabLimit != 10 {
@@ -92,16 +83,16 @@ func TestEditorTabLimitCardSelectsLimitPolicyAndDisablesPolicyWhenUnlimited(t *t
 
 	d.click(policyLabel)
 	d.click(oldestLabel)
-	if len(calls) != 2 || calls[1] != (call{limit: 10, policy: TabPolicyOldest}) {
+	if len(calls) != 2 || calls[1] != (call{limit: 10, policy: core.TabPolicyOldest}) {
 		t.Fatalf("selecting oldest policy produced %+v", calls)
 	}
-	if w.sess.values.EditorTabPolicy != TabPolicyOldest {
-		t.Fatalf("stored EditorTabPolicy = %q, want %q", w.sess.values.EditorTabPolicy, TabPolicyOldest)
+	if w.sess.values.EditorTabPolicy != core.TabPolicyOldest {
+		t.Fatalf("stored EditorTabPolicy = %q, want %q", w.sess.values.EditorTabPolicy, core.TabPolicyOldest)
 	}
 
 	d.click(countLabel)
 	d.click(noneLabel)
-	if len(calls) != 3 || calls[2] != (call{limit: 0, policy: TabPolicyOldest}) {
+	if len(calls) != 3 || calls[2] != (call{limit: 0, policy: core.TabPolicyOldest}) {
 		t.Fatalf("selecting no limit produced %+v", calls)
 	}
 	if hit := d.hit(policyLabel); !hit.Disabled {
@@ -110,7 +101,7 @@ func TestEditorTabLimitCardSelectsLimitPolicyAndDisablesPolicyWhenUnlimited(t *t
 
 	d.click(countLabel)
 	d.click("15")
-	if len(calls) != 4 || calls[3] != (call{limit: 15, policy: TabPolicyOldest}) {
+	if len(calls) != 4 || calls[3] != (call{limit: 15, policy: core.TabPolicyOldest}) {
 		t.Fatalf("re-enabling limit 15 produced %+v", calls)
 	}
 	if hit := d.hit(policyLabel); hit.Disabled || hit.Value != oldestLabel {
@@ -132,7 +123,7 @@ func TestEditorTabLimitCardPreservesCustomStoredLimit(t *testing.T) {
 	}), Values{
 		Language:        "en",
 		EditorTabLimit:  12,
-		EditorTabPolicy: TabPolicyOldest,
+		EditorTabPolicy: core.TabPolicyOldest,
 	})
 	w.sess.page = pageEditor
 	d := openWindow(t, w)
@@ -164,7 +155,8 @@ func TestEditorTabLimitRestoreDefaultsReachesOwnerAndPage(t *testing.T) {
 	noneLabel := i18n.Shared(i18n.English, "desktop.settings.editor.tabLimitNone")
 	recentLabel := i18n.Shared(i18n.English, "desktop.settings.editor.tabPolicyRecent")
 	oldestLabel := i18n.Shared(i18n.English, "desktop.settings.editor.tabPolicyOldest")
-	defaultCount := strconv.Itoa(DefaultTabLimit)
+	defaults := defaultTabLimit(t)
+	defaultCount := strconv.Itoa(defaults.DefaultLimit)
 
 	cases := []struct {
 		name             string
@@ -178,7 +170,7 @@ func TestEditorTabLimitRestoreDefaultsReachesOwnerAndPage(t *testing.T) {
 		{
 			name:            "non-default",
 			page:            pageEditor,
-			values:          Values{Language: "en", EditorTabLimit: 10, EditorTabPolicy: TabPolicyOldest},
+			values:          Values{Language: "en", EditorTabLimit: 10, EditorTabPolicy: core.TabPolicyOldest},
 			wantInitCount:   "10",
 			wantInitPolicy:  oldestLabel,
 			checkAfterClose: true,
@@ -186,7 +178,7 @@ func TestEditorTabLimitRestoreDefaultsReachesOwnerAndPage(t *testing.T) {
 		{
 			name:             "unlimited-reenables-policy",
 			page:             pageEditor,
-			values:           Values{Language: "en", EditorTabLimit: 0, EditorTabPolicy: TabPolicyOldest},
+			values:           Values{Language: "en", EditorTabLimit: 0, EditorTabPolicy: core.TabPolicyOldest},
 			wantInitCount:    noneLabel,
 			wantInitPolicy:   oldestLabel,
 			wantInitDisabled: true,
@@ -194,21 +186,14 @@ func TestEditorTabLimitRestoreDefaultsReachesOwnerAndPage(t *testing.T) {
 		{
 			name:           "custom-limit",
 			page:           pageEditor,
-			values:         Values{Language: "en", EditorTabLimit: 12, EditorTabPolicy: TabPolicyOldest},
+			values:         Values{Language: "en", EditorTabLimit: 12, EditorTabPolicy: core.TabPolicyOldest},
 			wantInitCount:  "12",
 			wantInitPolicy: oldestLabel,
 		},
 		{
-			name:           "unknown-stored-policy",
-			page:           pageEditor,
-			values:         Values{Language: "en", EditorTabLimit: DefaultTabLimit, EditorTabPolicy: "future-policy"},
-			wantInitCount:  defaultCount,
-			wantInitPolicy: "",
-		},
-		{
 			name:   "from-another-page",
 			page:   pageAppearance,
-			values: Values{Language: "en", EditorTabLimit: 10, EditorTabPolicy: TabPolicyOldest},
+			values: Values{Language: "en", EditorTabLimit: 10, EditorTabPolicy: core.TabPolicyOldest},
 		},
 	}
 
@@ -242,13 +227,13 @@ func TestEditorTabLimitRestoreDefaultsReachesOwnerAndPage(t *testing.T) {
 			d.click(w.text.Settings.RestoreDefaults)
 			d.pump()
 
-			want := []call{{limit: DefaultTabLimit, policy: ""}}
+			want := []call{{limit: defaults.DefaultLimit, policy: defaults.DefaultPolicy}}
 			if !slices.Equal(calls, want) {
 				t.Fatalf("RestoreDefaults calls = %+v, want %+v", calls, want)
 			}
-			if w.sess.values.EditorTabLimit != DefaultTabLimit || w.sess.values.EditorTabPolicy != "" {
-				t.Fatalf("stored values after restore = (%d, %q), want (%d, \"\")",
-					w.sess.values.EditorTabLimit, w.sess.values.EditorTabPolicy, DefaultTabLimit)
+			if w.sess.values.EditorTabLimit != defaults.DefaultLimit || w.sess.values.EditorTabPolicy != defaults.DefaultPolicy {
+				t.Fatalf("stored values after restore = (%d, %q), want (%d, %q)",
+					w.sess.values.EditorTabLimit, w.sess.values.EditorTabPolicy, defaults.DefaultLimit, defaults.DefaultPolicy)
 			}
 
 			if tc.page != pageEditor {
@@ -269,7 +254,7 @@ func TestEditorTabLimitRestoreDefaultsReachesOwnerAndPage(t *testing.T) {
 				if len(calls) != 1 {
 					t.Fatalf("repaint/cancel emitted extra calls: %+v", calls)
 				}
-				w.setTabLimit(15, TabPolicyOldest)
+				w.setTabLimit(15, core.TabPolicyOldest)
 				if len(calls) != 1 {
 					t.Fatalf("closed window emitted late SetTabLimit call: %+v", calls)
 				}

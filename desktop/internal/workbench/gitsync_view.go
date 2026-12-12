@@ -63,6 +63,8 @@ func (a *App) drawSyncDialog(c ui.C, p *project) {
 		a.drawDivergedDialog(c, p)
 	case syncDialogPull:
 		a.drawPullDialog(c, p)
+	case syncDialogPushRejected:
+		a.drawPushRejectedDialog(c, p)
 	}
 }
 

@@ -48,6 +48,9 @@ type gitWriteRequest struct {
 	ExpectedPush json.RawMessage `json:"expectedPush,omitempty"`
 	// CheckSubmodules has Git refuse a push while a submodule commit it records is on no remote.
 	CheckSubmodules bool `json:"checkSubmodules,omitempty"`
+	// KeepLocalCommits has pushUpdate refuse a rebase, because another repository records the
+	// local commits.
+	KeepLocalCommits bool `json:"keepLocalCommits,omitempty"`
 	// NoCheckout registers a created worktree without filling its directory.
 	NoCheckout bool `json:"noCheckout,omitempty"`
 	// Lightweight makes createTag a lightweight tag, which takes no message.
@@ -74,6 +77,17 @@ type gitWriteResponse struct {
 	OperationError *wireError `json:"operationError"`
 	// BranchDeletion records the branch a deleteBranch removed, so it can be restored.
 	BranchDeletion *GitBranchDeletion `json:"branchDeletion"`
+	// PushRejection classifies a push the remote refused; OperationError is then set too.
+	PushRejection *GitPushRejection `json:"pushRejection"`
+	// PushUpdate is how a pushUpdate ended when it did not fail.
+	PushUpdate *gitPushUpdateResponse `json:"pushUpdate"`
+	// StashRestore names the stash entry Git kept when restoring stashed changes conflicted.
+	StashRestore *gitStashRestore `json:"stashRestore"`
+}
+
+// gitStashRestore is the stash entry Git kept after its changes conflicted on restore.
+type gitStashRestore struct {
+	StashReference string `json:"stashReference"`
 }
 
 // failure is the error the answer reports, nil when the operation succeeded. A Git process
@@ -81,9 +95,15 @@ type gitWriteResponse struct {
 // line Git printed, which is what a user needs to see.
 func (r gitWriteResponse) failure() error {
 	if r.OperationError != nil {
-		return &Error{Command: "git.write", Code: r.OperationError.Code, Message: r.OperationError.Message, Details: r.OperationError.Details}
+		failed := &Error{Command: "git.write", Code: r.OperationError.Code, Message: r.OperationError.Message, Details: r.OperationError.Details}
+		if r.PushRejection != nil {
+			return &GitPushRejectedError{Kernel: failed, Rejection: *r.PushRejection}
+		}
+		return failed
 	}
-	if r.ExitCode == 0 {
+	// A pushUpdate that stopped on conflicts exits nonzero but did not fail: its outcome tells
+	// the caller to resolve them.
+	if r.ExitCode == 0 || r.PushUpdate != nil {
 		return nil
 	}
 	message := firstLine(r.Stderr)

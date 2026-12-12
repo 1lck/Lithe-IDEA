@@ -50,40 +50,57 @@ def load_entries(path: Path) -> list[dict]:
 
 
 def load_merged_pull_request_authors(path: Path) -> list[dict]:
-    """Aggregate merged PR search results into contributors ranked by merged PR count."""
+    """Aggregate paginated GraphQL merged PR results into contributors ranked by merged PR count."""
     with path.open(encoding="utf-8") as stream:
-        pages = json.load(stream)
+        payload = json.load(stream)
 
-    pull_requests = [
-        item
-        for page in pages
-        if isinstance(page, dict)
-        for item in page.get("items", [])
-        if isinstance(item, dict)
-    ]
+    if isinstance(payload, dict):
+        pages = [payload]
+    elif isinstance(payload, list):
+        pages = payload
+    else:
+        raise ValueError("Expected GraphQL response object or list of pages")
+
+    pull_requests: list[dict] = []
+    for page in pages:
+        if not isinstance(page, dict):
+            raise ValueError("Each GraphQL response page must be a JSON object")
+        if page.get("errors"):
+            raise ValueError(f"GraphQL query returned errors: {page['errors']}")
+
+        data = page.get("data")
+        repository = data.get("repository") if isinstance(data, dict) else None
+        pull_request_conn = repository.get("pullRequests") if isinstance(repository, dict) else None
+        nodes = pull_request_conn.get("nodes") if isinstance(pull_request_conn, dict) else None
+        if not isinstance(nodes, list):
+            raise ValueError("Malformed GraphQL pullRequests response: missing nodes list")
+
+        for item in nodes:
+            if isinstance(item, dict):
+                pull_requests.append(item)
 
     authors: dict[str, dict] = {}
     for pull_request in pull_requests:
-        user = pull_request.get("user")
-        if not isinstance(user, dict) or user.get("type") != "User":
+        user = pull_request.get("author")
+        if not isinstance(user, dict) or user.get("__typename") != "User":
             continue
 
         login = user.get("login")
-        if not isinstance(login, str):
+        if not isinstance(login, str) or not login:
             continue
 
         author = authors.setdefault(
             login,
             {
                 "login": login,
-                "avatar_url": user.get("avatar_url"),
-                "html_url": user.get("html_url"),
+                "avatar_url": user.get("avatarUrl"),
+                "html_url": user.get("url"),
                 "contributions": 0,
             },
         )
         author["contributions"] += 1
 
-    return sorted(authors.values(), key=lambda author: author["contributions"], reverse=True)
+    return sorted(authors.values(), key=lambda author: (-author["contributions"], author["login"].lower()))
 
 
 

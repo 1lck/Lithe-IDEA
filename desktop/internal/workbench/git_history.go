@@ -591,6 +591,11 @@ func (a *App) loadGitOperation(p *project) {
 				h.conflicts = gitConflictDialog{}
 			}
 			h.operation, h.markerPaths = state, markers
+			// An operation finished outside Lithe takes the push that waited for it along: the
+			// user pushes again themselves.
+			if state.Kind == "" && !h.busy && p.waitingPushAt(root) != nil {
+				p.log.sync.pushUpdate.waiting = nil
+			}
 			// With nothing active in another repository, the window shows the project's own again.
 			if state.Kind == "" && h.operationRoot != "" {
 				h.operationRoot = ""
@@ -627,15 +632,36 @@ func (a *App) controlGitOperation(p *project, control string) {
 	h.busy = true
 	a.performed("git."+control, surfaceButton)
 	a.showGitConsole(root)
+	waiting := p.waitingPushAt(root)
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
 		err := kernel.GitOperationControl(ctx, root, control)
+		// A push waits for this operation: it goes out once the operation is over, so read
+		// whether continuing or skipping ended it or stopped at the next conflict.
+		finished := false
+		var stateErr error
+		if err == nil && waiting != nil && control != core.GitOperationAbort {
+			var state core.GitOperation
+			state, stateErr = kernel.GitOperationState(ctx, root)
+			finished = stateErr == nil && state.Kind == ""
+		}
 		return func(a *App) {
 			p.gitHistory.busy = false
 			if err != nil {
 				a.notifyError(i18n.SharedFormat(a.language(), "git.operationError", map[string]string{"error": reviewReason(err)}))
 				a.operationFailed("git_"+control, err)
+			} else if stateErr != nil {
+				a.reportPushUpdateFailure(waiting.push, i18n.SharedFormat(a.language(), "git.operationError", map[string]string{"error": reviewReason(stateErr)}))
+				a.operationFailed("git_operation_state", stateErr)
 			} else {
 				a.notifySuccess(i18n.Shared(a.language(), "desktop.git.operationControlled"))
+			}
+			if waiting != nil && p.waitingPushAt(root) == waiting {
+				switch {
+				case stateErr != nil || (err == nil && control == core.GitOperationAbort):
+					p.log.sync.pushUpdate.waiting = nil
+				case finished:
+					a.resumeWaitingPush(p, waiting)
+				}
 			}
 			a.afterHistoryWrite(p, root)
 		}

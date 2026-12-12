@@ -214,17 +214,7 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 			a.post(func(a *App) { a.setTabOverflow(value) })
 		},
 		SetTabLimit: func(limit int, policy string) {
-			a.post(func(a *App) {
-				a.settings.EditorTabLimit = &limit
-				if limit == settingswindow.DefaultTabLimit {
-					a.settings.EditorTabLimit = nil
-				}
-				a.settings.EditorTabPolicy = policy
-				a.saveSettings()
-				if p := a.project; p != nil {
-					a.enforceTabLimit(p, p.selectedDocument(p.docs.group))
-				}
-			})
+			a.post(func(a *App) { a.setTabLimit(limit, policy) })
 		},
 		SetHideGitGutter: func(value bool) {
 			a.post(func(a *App) { a.setHideGitGutter(value) })
@@ -237,6 +227,9 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		},
 		SetHideParentReferences: func(value bool) {
 			a.post(func(a *App) { a.setHideParentReferences(value) })
+		},
+		SetAutoUpdateRejectedPush: func(value bool) {
+			a.post(func(a *App) { a.setAutoUpdateRejectedPush(value) })
 		},
 		SetGitLogLimits: func(single, merged int) {
 			a.post(func(a *App) { a.setGitLogLimits(single, merged) })
@@ -594,11 +587,13 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 		if a.application == nil {
 			return
 		}
+		// A failed resolution is logged and leaves the zero values, as editor preferences do.
+		tabLimit, _ := a.resolveTabLimit(a.storedTabLimit())
 		current := settingswindow.Values{
 			Language: a.settings.Language, Theme: string(a.settings.Theme), MarketplaceWidth: a.settings.MarketplaceWidth,
 			Window:        a.settings.settingsWindowState(),
 			EditorTabRows: a.settings.EditorTabRows, EditorTabOverflow: a.settings.EditorTabOverflow,
-			EditorTabLimit: settingswindow.TabLimitOf(a.settings.EditorTabLimit), EditorTabPolicy: a.settings.EditorTabPolicy,
+			EditorTabLimit: tabLimit.Limit, EditorTabPolicy: tabLimit.Policy,
 			TerminalShell: a.settings.TerminalShell, TerminalScrollback: a.terminalScrollback(),
 			TerminalCursorShape: settingswindow.NormalCursorShape(a.settings.TerminalCursorShape), TerminalCursorThickness: settingswindow.NormalCursorThickness(a.settings.TerminalCursorThickness),
 			TerminalBehavior:  a.settings.TerminalBehavior,
@@ -606,6 +601,7 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 			HideGitGutter: a.settings.HideGitGutter, InlineGitBlame: a.settings.InlineGitBlame,
 			HideChangeLists: a.settings.HideChangeLists, HideParentReferences: a.settings.HideParentReferences,
 			GitLogLimit: a.gitLogLimit(), GitLogMergedLimit: a.gitLogMergedLimit(),
+			AutoUpdateRejectedPush:   a.settings.AutoUpdateRejectedPush,
 			GitConsole:               a.settings.GitConsole,
 			GitExecutable:            a.settings.GitExecutable,
 			DisableSemanticHighlight: a.settings.DisableSemanticHighlight,

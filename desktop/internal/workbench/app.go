@@ -497,6 +497,9 @@ type settings struct {
 	// HideParentReferences hides the option that records submodule commits in the parent
 	// repositories; while it is hidden every commit updates them. The option shows by default.
 	HideParentReferences bool `json:"hideParentReferences,omitempty"`
+	// AutoUpdateRejectedPush updates a branch whose push the remote refused for lacking its new
+	// commits, and pushes it again, without asking first (gitpush_update.go). Off by default.
+	AutoUpdateRejectedPush bool `json:"autoUpdateRejectedPush,omitempty"`
 	// GitLogLimit and GitLogMergedLimit are the most commits the Git Log reads of one repository
 	// and of several at once; zero is settingswindow.DefaultGitLogLimit and
 	// DefaultGitLogMergedLimit (gitlog_limits.go).
@@ -526,8 +529,8 @@ type settings struct {
 	EditorTabRows     string `json:"editorTabRows,omitempty"`
 	EditorTabOverflow string `json:"editorTabOverflow,omitempty"`
 	// EditorTabLimit is the most file tabs open at once; nil is the default and 0 no limit.
-	// EditorTabPolicy is which tab the limit closes (settingswindow.TabPolicyOldest or the
-	// least recently used). See tab_limit.go.
+	// EditorTabPolicy is which tab the limit closes (core.TabPolicyOldest, or "" for the
+	// default, the least recently used). Core resolves both; see tab_limit.go.
 	EditorTabLimit  *int   `json:"editorTabLimit,omitempty"`
 	EditorTabPolicy string `json:"editorTabPolicy,omitempty"`
 	// RecentProjectCapacity is the most unpinned projects the welcome screen
@@ -1061,6 +1064,9 @@ type App struct {
 	// term is what the frame being painted declared for the terminals, and the gesture that
 	// drags a terminal's tab (see terminal.go and tabdrag.go).
 	term terminalUI
+	// termZoom holds the debounced save timer for primary+wheel terminal font zoom
+	// (see terminal_zoom.go).
+	termZoom terminalZoomState
 	// listShells finds the installed shells for the new-terminal menu and the Terminal
 	// settings page. It runs off the window thread; tests replace it.
 	listShells func() []localshell.Choice
@@ -1543,6 +1549,7 @@ func (a *App) systemAppearanceChanged() {
 // closed releases auxiliary windows. Project close requests run before OnClosed,
 // and shutdownSessions takes care of projects left over when the loop returns.
 func (a *App) closed() {
+	a.stopTerminalZoomSave()
 	a.cancelGitHubAccount()
 	a.unsubscribeSettings()
 	a.closeClone()

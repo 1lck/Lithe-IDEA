@@ -382,10 +382,17 @@ func (a *App) drawGitOperationBanner(c ui.C, p *project) {
 	busy := p.historyBusy()
 	conflicts := len(op.ConflictedPaths)
 	title, resume := historyOperationTexts(lang, op.Kind)
+	waiting := p.waitingPushAt(p.historyOperationRoot())
+	if waiting != nil {
+		resume = i18n.Shared(lang, "desktop.pushUpdate.continueAndPush")
+	}
 	ui.Column(c).FillWidth().Shrink(0).Gap(4).PadX(8).PadY(4).Children(func() {
 		ui.Text(c, title).FontSize(size).Weight(gfx.WeightMedium)
 		if op.Step != nil && op.Total != nil {
 			ui.Text(c, i18n.SharedFormat(lang, "git.operationStep", map[string]string{"step": strconv.Itoa(*op.Step), "total": strconv.Itoa(*op.Total)})).FontSize(size).Color(a.colors.Subtle)
+		}
+		if waiting != nil {
+			ui.Paragraph(c, i18n.SharedFormat(lang, "desktop.pushUpdate.waiting", map[string]string{"upstream": waiting.push.upstream}), 2).FontSize(size).Color(a.colors.Subtle)
 		}
 		if conflicts == 0 && len(p.gitHistory.markerPaths) == 0 {
 			ui.Paragraph(c, i18n.Shared(lang, "git.conflictsResolved"), 2).FontSize(size).Color(a.colors.Subtle)

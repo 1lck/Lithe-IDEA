@@ -331,7 +331,7 @@ node scripts/i18n/generate-i18n.mjs --check
       </a>
     </td>
     <td>
-      <a href="https://www.deepsiderapi.com/?utm_source=lithe"><strong>DeepSider API</strong></a> is a unified LLM API gateway for GPT, Claude, Gemini, DeepSeek, and more. Official provider channels, no shared account pools or reverse-engineered APIs. Rates start at 29% of official pricing, with real-time usage tracking and transparent billing.
+      <a href="https://www.deepsiderapi.com/?utm_source=lithe"><strong>DeepSider API</strong></a> is a unified LLM API gateway for GPT, Claude, Gemini, and DeepSeek via official channels, starting at 29% of official pricing with transparent billing.
     </td>
   </tr>
   <tr>
@@ -366,16 +366,6 @@ node scripts/i18n/generate-i18n.mjs --check
   </tr>
   <tr>
     <td width="112" align="center">
-      <a href="https://www.compshare.cn?ytag=GPU_YY_YX_git_litheidea">
-        <img src="./docs/assets/sponsors/compshare.png" width="64" alt="优云智算 Compshare">
-      </a>
-    </td>
-    <td>
-      <a href="https://www.compshare.cn?ytag=GPU_YY_YX_git_litheidea"><strong>优云智算 Compshare</strong></a> UCloud’s AI cloud platform provides GPU computing and monthly or pay-per-use Coding Plans for Chinese AI models, with Claude Code, Codex, and API access. Its H3 video generation plans support up to 2K resolution and 30-second videos, starting at ¥0.08 per second. Enterprise concurrency, 24/7 technical support, and self-service invoicing are available.
-    </td>
-  </tr>
-  <tr>
-    <td width="112" align="center">
       <a href="https://codezsy.com/register?aff=fDyA">
         <img src="https://raw.githubusercontent.com/zwenooo/z/main/logo/codez-logo-bq.png" width="64" alt="CodeZ relay service">
       </a>
@@ -395,7 +385,7 @@ node scripts/i18n/generate-i18n.mjs --check
       </a>
     </td>
     <td>
-      <a href="https://www.qiniu.com/"><strong>Qiniu Cloud</strong></a> is a one-stop neutral audio/video cloud and AI infrastructure provider offering object storage, CDN acceleration, cloud servers, and LLM inference services, supporting Lithe’s continuous development and distribution in China through its <a href="https://www.qiniu.com/ai-open-source-support">AI Open Source Support Program</a>. Thank you to Qiniu Cloud for supporting Lithe!
+      <a href="https://www.qiniu.com/"><strong>Qiniu Cloud</strong></a> offers cloud storage, CDN, and LLM inference, supporting Lithe via its <a href="https://www.qiniu.com/ai-open-source-support">AI Open Source Support Program</a>. Thank you to Qiniu Cloud for supporting Lithe!
     </td>
   </tr>
 </table>

@@ -125,31 +125,39 @@ func (a *App) submitPush(p *project) {
 		}
 		return func(a *App) { a.notifySuccess(i18n.Shared(a.language(), "git.changesPushed")) }, nil
 	})
+	review := func(a *App) {
+		if a.project != p || p.review.push.busy {
+			return
+		}
+		// Recreate the review for the failed push's own repository and branch even if the user
+		// opened Push for another branch in the meantime.
+		p.review.push = pushState{
+			open:   true,
+			gen:    p.review.push.gen + 1,
+			root:   root,
+			branch: branch,
+			tags:   tagsIndex,
+			target: target,
+			force:  force,
+		}
+		a.loadPush(p)
+	}
 	p.log.sync.done = func(a *App, err error) {
 		s := &p.review.push
 		s.busy = false
 		if err == nil || errors.Is(err, context.Canceled) || core.IsAuthenticationFailure(err) {
 			return
 		}
+		if updatableRejection(err) {
+			a.updateRejectedPush(p, rejectedPush{
+				root: root, branch: preview.LocalBranch, upstream: preview.Remote + "/" + preview.RemoteBranch,
+				tags: tags, target: target, checkedOut: branch.FullName == "" || branch.IsCurrent, review: review,
+			})
+			return
+		}
 		lang := a.language()
-		title := i18n.SharedFormat(lang, "desktop.gitReview.operationFailed", map[string]string{"reason": syncReason(err)})
-		a.notifyOperationAction(title, "", i18n.Shared(lang, "desktop.gitReview.pushReviewAction"), func(a *App) {
-			if a.project != p || p.review.push.busy {
-				return
-			}
-			// Recreate the review for the failed push's own repository and branch even if the user
-			// opened Push for another branch in the meantime.
-			p.review.push = pushState{
-				open:   true,
-				gen:    p.review.push.gen + 1,
-				root:   root,
-				branch: branch,
-				tags:   tagsIndex,
-				target: target,
-				force:  force,
-			}
-			a.loadPush(p)
-		})
+		title := i18n.SharedFormat(lang, "desktop.gitReview.operationFailed", map[string]string{"reason": pushFailureReason(lang, err)})
+		a.notifyOperationAction(title, "", i18n.Shared(lang, "desktop.gitReview.pushReviewAction"), review)
 	}
 }
 

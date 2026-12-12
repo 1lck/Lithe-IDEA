@@ -273,6 +273,7 @@ func (a *App) openTerminals(p *project) {
 // closeTerminals ends the shells of a project that is being closed and forgets where its
 // terminals were.
 func (a *App) closeTerminals(p *project) {
+	a.flushTerminalZoomSave()
 	if p == nil {
 		return
 	}
@@ -431,6 +432,7 @@ func (a *App) newTerminalWith(p *project, options terminalOptions) *terminal {
 		Notify:     a.invalidator.Invalidate,
 		Failed:     a.terminalFailed,
 		OpenLink:   a.openTerminalLink,
+		Zoom:       a.zoomTerminalWheel,
 	}
 	t := &terminal{id: id, number: set.freeNumber(), shell: shell, title: options.title, plugin: options.plugin}
 	config.PasteImage = func() bool { return a.pasteTerminalImage(p, t) }

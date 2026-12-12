@@ -39,10 +39,11 @@ type Handler struct {
 
 // State retains an optimistic baseline for the explicit apply action.
 type State struct {
-	Formats   []core.FileAssociationFormat
-	Handlers  []Handler
-	Available bool
-	native    nativeState
+	Formats                                []core.FileAssociationFormat
+	Handlers                               []Handler
+	Available                              bool
+	FolderMenuSupported, FolderMenuEnabled bool
+	native                                 nativeState
 }
 
 // Manager serializes this controller's reads and writes. Opening settings and

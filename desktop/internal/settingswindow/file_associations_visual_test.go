@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,7 +43,7 @@ func TestVisualFileAssociations(t *testing.T) {
 				t.Cleanup(session.Close)
 				d := &windowDriver{t: t, w: w, driver: session.Driver()}
 				d.pump()
-				await := func() {
+				settle := func() {
 					t.Helper()
 					deadline := time.NewTimer(5 * time.Second)
 					defer deadline.Stop()
@@ -54,6 +55,10 @@ func TestVisualFileAssociations(t *testing.T) {
 							t.Fatal("native association read timed out")
 						}
 					}
+				}
+				await := func() {
+					t.Helper()
+					settle()
 					if w.associations.err != nil {
 						t.Fatal(w.associations.err)
 					}
@@ -63,6 +68,46 @@ func TestVisualFileAssociations(t *testing.T) {
 				if !s.loaded || len(s.state.Formats) < 2 || len(s.state.Formats) != len(s.state.Handlers) {
 					t.Fatal("actual OS handler list missing")
 				}
+				// Render the Windows adapter's observations without writing native associations.
+				nativeState := s.state
+				s.state.FolderMenuSupported, s.state.Available = true, true
+				for _, enabled := range []bool{false, true} {
+					s.state.FolderMenuEnabled = enabled
+					w.inv.Invalidate()
+					d.pump()
+					if !d.has(i18n.Shared(language, "desktop.associations.folderMenuVerb")) {
+						t.Fatal("folder menu checkbox missing")
+					}
+					state := "off"
+					if enabled {
+						state = "on"
+					}
+					if err := session.Screenshot(filepath.Join(out, "explorer-"+state+"-"+language.Code()+"-"+theme+".png")); err != nil {
+						t.Fatal(err)
+					}
+				}
+				// The click reaches the real adapter, which writes nothing here: other systems have
+				// none, and on Windows this test binary is not the packaged lithe.exe, which is
+				// checked before any write. The failure belongs to the menu's own card.
+				shows := func(message string) bool {
+					var text strings.Builder
+					for _, label := range d.driver.Snapshot().Labels {
+						text.WriteString(label.Value)
+					}
+					return strings.Contains(strings.ReplaceAll(text.String(), " ", ""), strings.ReplaceAll(message, " ", ""))
+				}
+				d.click(i18n.Shared(language, "desktop.associations.folderMenuVerb"))
+				d.pump()
+				settle()
+				if s.err == nil || !s.folderFailed || !shows(i18n.Shared(language, "desktop.associations.folderMenuFailed")) || shows(i18n.Shared(language, "desktop.associations.failed")) {
+					t.Fatalf("folder menu failure not reported in its own card: %v", s.err)
+				}
+				if err := session.Screenshot(filepath.Join(out, "explorer-failed-"+language.Code()+"-"+theme+".png")); err != nil {
+					t.Fatal(err)
+				}
+				s.state, s.err, s.folderFailed = nativeState, nil, false
+				w.inv.Invalidate()
+				d.pump()
 				first := s.state.Formats[0].Extension
 				d.click(first)
 				d.pump()

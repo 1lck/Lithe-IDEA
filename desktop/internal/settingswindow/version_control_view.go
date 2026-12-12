@@ -47,6 +47,8 @@ func (w *window) gitPage(c ui.C) {
 	parents := !w.sess.values.HideParentReferences
 	changeListsTitle := i18n.Shared(language, "desktop.git.settings.changeLists")
 	parentsTitle := i18n.Shared(language, "desktop.git.settings.parentReferences")
+	autoUpdate := w.sess.values.AutoUpdateRejectedPush
+	autoUpdateTitle := i18n.Shared(language, "desktop.git.settings.autoUpdateRejectedPush")
 	w.pageScroll(c, pageGit, func() {
 		w.gitExecutableCard(c, language)
 		w.gitExecutionCard(c, language)
@@ -72,6 +74,11 @@ func (w *window) gitPage(c ui.C) {
 				w.settingsRow(c, parentsTitle, i18n.Shared(language, "desktop.git.settings.parentReferencesHelp"), func() {
 					if ui.Switch(c.Part("parentReferences"), &parents, "").Label(parentsTitle).Changed() {
 						w.setHideParentReferences(!parents, false)
+					}
+				})
+				w.settingsRow(c, autoUpdateTitle, i18n.Shared(language, "desktop.git.settings.autoUpdateRejectedPushHelp"), func() {
+					if ui.Switch(c.Part("autoUpdateRejectedPush"), &autoUpdate, "").Label(autoUpdateTitle).Changed() {
+						w.setAutoUpdateRejectedPush(autoUpdate)
 					}
 				})
 			})

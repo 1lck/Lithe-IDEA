@@ -383,24 +383,6 @@ func (h *agentHistory) sortSearch() {
 	})
 }
 
-// chooseAgentHistoryOrder orders the rows: search results here, the list by asking Core for it
-// again.
-func (a *App) chooseAgentHistoryOrder(p *project, order agentHistoryOrder) {
-	h := &a.agentsView.history
-	if h.searching() {
-		if h.searchOrder != order {
-			h.searchOrder = order
-			h.sortSearch()
-			h.rebuildRows()
-		}
-		return
-	}
-	if h.order != order {
-		h.order = order
-		a.loadAgentHistory(p)
-	}
-}
-
 // resetAgentHistoryFilter puts every choice of the filter back to its default, the order of
 // search results as well as the list's, and lists the sessions again.
 func (a *App) resetAgentHistoryFilter(p *project) {

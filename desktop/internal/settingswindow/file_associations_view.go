@@ -36,6 +36,8 @@ type associationRegistration struct {
 	loaded          bool
 	applied         bool
 	refreshWhenIdle bool
+	// folderFailed marks err as the File Explorer menu's, which its own card reports.
+	folderFailed bool
 }
 
 func (w *window) declareAssociations(c ui.C) {
@@ -55,8 +57,11 @@ func (w *window) requestAssociations(action string, selected []string) {
 		action: action, baseline: s.state, selected: selected, ctx: ctx,
 		label: i18n.Shared(w.marketLanguage(), "desktop.associations.openWith"),
 	}
+	if action == "enableFolderMenu" {
+		s.request.label = i18n.Shared(w.marketLanguage(), "desktop.associations.folderMenuVerb")
+	}
 	s.applied = false
-	s.err = nil
+	s.err, s.folderFailed = nil, false
 }
 
 // Returning from Default Apps or Finder rereads actual defaults without polling
@@ -115,6 +120,8 @@ func (w *window) associationsCard(c ui.C) {
 			var result associationResult
 			if request.action == "apply" {
 				result.state, result.err = manager.Apply(ctx, request.baseline, request.selected, request.label)
+			} else if request.action == "enableFolderMenu" || request.action == "disableFolderMenu" {
+				result.state, result.err = manager.SetFolderMenu(ctx, request.baseline, request.action == "enableFolderMenu", request.label)
 			} else {
 				result.state, result.err = manager.Read(ctx)
 			}
@@ -132,6 +139,7 @@ func (w *window) associationsCard(c ui.C) {
 		if s.request.action != "activate" || result.err != nil || effectErr != nil {
 			s.err = errors.Join(result.err, effectErr)
 			s.applied = s.request.action == "apply" && s.err == nil
+			s.folderFailed = s.err != nil && (s.request.action == "enableFolderMenu" || s.request.action == "disableFolderMenu")
 		}
 		s.request = nil
 		if result.state.Formats != nil {
@@ -147,6 +155,21 @@ func (w *window) associationsCard(c ui.C) {
 	apply := i18n.Shared(language, "desktop.associations.applyMac")
 	if runtime.GOOS == "windows" {
 		help, apply = i18n.Shared(language, "desktop.associations.helpWindows"), i18n.Shared(language, "desktop.associations.applyWindows")
+	}
+	if s.state.FolderMenuSupported {
+		w.card(c, i18n.Shared(language, "desktop.associations.folderMenuTitle"), i18n.Shared(language, "desktop.associations.folderMenuHelp"), func() {
+			enabled := s.state.FolderMenuEnabled
+			if ui.Checkbox(c.Part("folder-menu"), &enabled, i18n.Shared(language, "desktop.associations.folderMenuVerb")).Disabled(busy || !s.state.Available).Changed() {
+				action := "disableFolderMenu"
+				if enabled {
+					action = "enableFolderMenu"
+				}
+				c.After(func() { w.requestAssociations(action, nil) })
+			}
+			if s.err != nil && s.folderFailed {
+				ui.Wrap(c, i18n.Shared(language, "desktop.associations.folderMenuFailed")).FontSize(12).Color(w.pal.danger)
+			}
+		})
 	}
 	w.card(c, i18n.Shared(language, "desktop.associations.title"), help, func() {
 		ui.Row(c).FillWidth().Height(30).Items(ui.Center).Gap(8).Children(func() {
@@ -238,7 +261,7 @@ func (w *window) associationsCard(c ui.C) {
 			}
 			ui.Wrap(c, message).FontSize(12).Color(w.pal.muted)
 		}
-		if s.err != nil {
+		if s.err != nil && !s.folderFailed {
 			message := i18n.Shared(language, "desktop.associations.failed")
 			if errors.Is(s.err, fileassociations.ErrConflict) {
 				message = i18n.Shared(language, "desktop.associations.conflict")

@@ -139,7 +139,15 @@ func (a *App) drawWorkspacePushRepository(c ui.C, p *project, repo core.Workspac
 			// Git's own reason is shown as it words it.
 			text, color = i18n.SharedFormat(lang, "desktop.git.pushAll.failed", map[string]string{"reason": outcome.err}), a.theme.Danger
 		}
-		ui.Paragraph(c, text, 3).FontSize(size).Color(color).PadLeft(indent)
+		ui.Row(c).FillWidth().Items(ui.Center).Gap(8).PadLeft(indent).Children(func() {
+			ui.Paragraph(c, text, 3).FontSize(size).Color(color).Grow(1).MinWidth(0)
+			if outcome.updatable {
+				id := repo.ID
+				if ui.Button(c.Part("pushUpdate"), i18n.Shared(lang, "desktop.pushUpdate.action")).Small().Outline().Disabled(s.busy || s.loading || p.log.sync.busy).Clicked() {
+					c.After(func() { a.updateWorkspaceRejectedPush(p, id) })
+				}
+			}
+		})
 	}
 	if s.folded[repo.ID] {
 		return
