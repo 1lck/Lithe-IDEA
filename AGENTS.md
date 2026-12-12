@@ -28,6 +28,7 @@
 3. **PR 模板与 Draft 习惯**：`gh pr create --draft --body-file` 不会自动套模板，提交前先读 `.github/pull_request_template.md` 逐项填写。默认提 Draft PR（仅跑 Linux CI）；本地验证通过再 `gh pr ready` 跑全平台 CI，ready 后把修改攒在一起再 push，避免反复触发 Actions。
 4. **发现债务当次建单**：本次改动新造成的无用代码当次删除；既有无用代码、重复实现或未沉入 Core 的逻辑当次按 `submit-lithe-issue` 内部快车道建 `refactor` Issue 并回填编号（规则见 `develop-lithe` 第九节）。
 5. **测试进程清理**：除非用户明确要求保留，本次构建、测试、调试或预览启动的任何 Lithe 应用、子进程和临时实例必须在结束前全部关闭并确认无残留。
+6. **PR 截图与文档图片不进 main**：不得将 PR 截图或文档图片（如 `docs/assets/`、`docs/visual-qa/`）提交到 `main` 分支；人工提交用 GitHub PR 附件，脚本或 Agent 推送到独立孤儿分支 `assets` 后用 raw URL 引用（细则见 `develop-lithe` 第五节）。
 
 ## 插件契约只在 Rust Core
 
