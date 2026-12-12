@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
@@ -365,8 +366,24 @@ func (a *App) diffCursorNavigable(p *project, t *diffTab, e *diffEditor, before 
 
 func (a *App) diffEditorMenuItems(c ui.C, p *project, t *diffTab, e *diffEditor, before bool) func(*ui.MenuItems) {
 	language := a.language()
+	primary := primaryModifier()
 	return func(menu *ui.MenuItems) {
 		menu.WidthRange(220, 300)
+		hasView := e != nil && e.view != nil
+		hasSelection := hasView && e.view.SelectedText() != ""
+		if menu.Item(i18n.Shared(language, "menu.copy")).Icon(a.actionIcon(actionicons.Copy)).Keys(primary, "c").Disabled(!hasSelection).Clicked() {
+			c.After(func() {
+				a.performed("diff.contextMenu.copy", surfaceContextMenu)
+				a.diffEditorChord(e, "c")
+			})
+		}
+		if menu.Item(i18n.Shared(language, "menu.selectAll")).Keys(primary, "a").Disabled(!hasView).Clicked() {
+			c.After(func() {
+				a.performed("diff.contextMenu.selectAll", surfaceContextMenu)
+				a.diffEditorChord(e, "a")
+			})
+		}
+		menu.Separator()
 		canJump := t.canJumpToSource(p)
 		if a.withCommandKeys(menu.Item(i18n.Shared(language, "git.jumpToSource")), shortcuts.OpenSelected).Disabled(!canJump).Clicked() {
 			c.After(func() { a.jumpToDiffSource(p, t, surfaceContextMenu) })

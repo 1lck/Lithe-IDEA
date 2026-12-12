@@ -263,6 +263,13 @@
       "parameters": {
         "reason": "string"
       }
+    },
+    {
+      "id": "desktop.contextMenu.excludeFromResults",
+      "description": "Results panel context menu (Find Usages and Find in Files): exclude a match or file group from the current results list",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -301,7 +308,8 @@
       "desktop.contextMenu.otherBranches": "Other Branches…",
       "desktop.contextMenu.searchBranches": "Search branches",
       "desktop.contextMenu.compareBranchAction": "Compare",
-      "desktop.contextMenu.branchSearchFailed": "Failed to search branches: {reason}"
+      "desktop.contextMenu.branchSearchFailed": "Failed to search branches: {reason}",
+      "desktop.contextMenu.excludeFromResults": "Exclude from Results"
     },
     "zh-CN": {
       "desktop.contextMenu.docComments": "文档注释",
@@ -338,7 +346,8 @@
       "desktop.contextMenu.otherBranches": "其他分支…",
       "desktop.contextMenu.searchBranches": "搜索分支",
       "desktop.contextMenu.compareBranchAction": "比较",
-      "desktop.contextMenu.branchSearchFailed": "搜索分支失败：{reason}"
+      "desktop.contextMenu.branchSearchFailed": "搜索分支失败：{reason}",
+      "desktop.contextMenu.excludeFromResults": "从结果中排除"
     }
   }
 }
