@@ -413,11 +413,13 @@ func (a *App) editorRunMenu(c ui.C, p *project, d *document, menu *ui.MenuItems)
 }
 
 // gutterMenuItems declares the gutter's menu of the zero-based line of d: the line's
-// breakpoint, its Git change and the Git markers. A file that cannot have breakpoints shows
-// none, and a file outside the project's repository no Git items.
+// breakpoint, its Git change and the Git markers, and the editor's Show Line Numbers switch.
+// A file that cannot have breakpoints shows none, and a file outside a Git repository shows
+// no Git items.
 func (a *App) gutterMenuItems(c ui.C, p *project, d *document, menu *ui.MenuItems, line int) {
 	language := a.language()
 	path, at := d.path, int64(line+1)
+	hasAbove := false
 	if !p.standalone {
 		index, found := breakpointIndex(p.debug.breakpoints[path], at)
 		toggle := a.withCommandKeys(menu.Item(a.text.Commands.ToggleBreakpoint), "debug.toggleBreakpoint")
@@ -443,34 +445,47 @@ func (a *App) gutterMenuItems(c ui.C, p *project, d *document, menu *ui.MenuItem
 				})
 			}
 		}
+		hasAbove = true
 	}
-	if !p.git.isRepository() {
-		return
-	}
-	rel, ok := gitRelativePath(p.git.repositoryRoot(p.root), path)
-	if !ok {
-		return
-	}
-	menu.Separator()
-	if change, changed := p.git.changeAt(rel); !changed || !change.Untracked && change.Status != "??" {
-		blameLabel := i18n.Shared(language, "git.blame.annotate")
-		if d.annotate.active {
-			blameLabel = i18n.Shared(language, "git.blame.hide")
+	inGitRepo := false
+	if p.git.isRepository() {
+		if rel, ok := gitRelativePath(p.git.repositoryRoot(p.root), path); ok {
+			inGitRepo = true
+			if hasAbove {
+				menu.Separator()
+			}
+			if change, changed := p.git.changeAt(rel); !changed || !change.Untracked && change.Status != "??" {
+				blameLabel := i18n.Shared(language, "git.blame.annotate")
+				if d.annotate.active {
+					blameLabel = i18n.Shared(language, "git.blame.hide")
+				}
+				if menu.Item(blameLabel).Clicked() {
+					c.After(func() { a.toggleBlameAnnotate(p, d, surfaceContextMenu) })
+				}
+			}
+			if menu.Item(i18n.Shared(language, "desktop.editorMenu.lineHistory")).Clicked() {
+				c.After(func() { a.startLineHistory(p, d, surfaceContextMenu) })
+			}
+			a.gitHunkMenu(c, p, d, menu, line)
+			hasAbove = true
 		}
-		if menu.Item(blameLabel).Clicked() {
-			c.After(func() { a.toggleBlameAnnotate(p, d, surfaceContextMenu) })
-		}
 	}
-	if menu.Item(i18n.Shared(language, "desktop.editorMenu.lineHistory")).Clicked() {
-		c.After(func() { a.startLineHistory(p, d, surfaceContextMenu) })
+	if hasAbove {
+		menu.Separator()
 	}
-	a.gitHunkMenu(c, p, d, menu, line)
-	menu.Separator()
-	if on := a.gitGutterEnabled(); menu.Item(i18n.Shared(language, "desktop.git.settings.gutter")).Checked(on).Clicked() {
+	if on := a.editorPreferences.LineNumbers; menu.Item(i18n.Shared(language, "desktop.contextMenu.showLineNumbers")).Checked(on).Clicked() {
 		c.After(func() {
-			a.performed("git.gutter.toggle", surfaceContextMenu)
-			a.setHideGitGutter(on)
+			a.performed("editor.gutter.toggleLineNumbers", surfaceContextMenu)
+			a.setShowLineNumbers(!on)
 		})
+	}
+	if inGitRepo {
+		if on := a.gitGutterEnabled(); menu.Item(i18n.Shared(language, "desktop.git.settings.gutter")).Checked(on).Clicked() {
+			c.After(func() {
+				a.performed("git.gutter.toggle", surfaceContextMenu)
+				a.setHideGitGutter(on)
+			})
+		}
 	}
 }
 
