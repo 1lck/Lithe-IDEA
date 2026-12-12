@@ -1,0 +1,123 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.worktree.selectedCount",
+      "description": "Worktrees tab: title of the details pane when several worktrees are selected in the list (count is at least 2)",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "integer"
+      }
+    },
+    {
+      "id": "desktop.worktree.multiSelectHint",
+      "description": "Worktrees: Remove selected worktrees after review. Protected checkouts are skipped. Branches are kept.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.worktree.selectedList",
+      "description": "Worktrees tab: accessibility label of the list of the selected worktrees in the details pane",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.worktree.batchRemove",
+      "platforms": [
+        "desktop"
+      ],
+      "description": "Worktrees: Remove Selected…"
+    },
+    {
+      "id": "desktop.worktree.batchTitle",
+      "platforms": [
+        "desktop"
+      ],
+      "description": "Worktrees: Remove Worktrees"
+    },
+    {
+      "id": "desktop.worktree.batchPrompt",
+      "platforms": [
+        "desktop"
+      ],
+      "description": "Worktrees: Remove {count} checkout directories? Branches are kept. Protected worktrees and those with local changes will not be force-removed.",
+      "parameters": {
+        "count": "integer"
+      }
+    },
+    {
+      "id": "desktop.worktree.batchSkip",
+      "platforms": [
+        "desktop"
+      ],
+      "description": "Worktrees: Skip: {reason}",
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.worktree.batchRemoved",
+      "platforms": [
+        "desktop"
+      ],
+      "description": "Worktrees: Removed"
+    },
+    {
+      "id": "desktop.worktree.batchResult",
+      "platforms": [
+        "desktop"
+      ],
+      "description": "Worktrees: Removed: {removed} · Skipped or failed: {remaining}",
+      "parameters": {
+        "removed": "integer",
+        "remaining": "integer"
+      }
+    },
+    {
+      "id": "desktop.worktree.batchDirty",
+      "platforms": [
+        "desktop"
+      ],
+      "description": "Worktrees: Local changes. Review them before removing this worktree individually."
+    },
+    {
+      "id": "desktop.worktree.batchDone",
+      "platforms": [
+        "desktop"
+      ],
+      "description": "Worktrees: Done"
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.worktree.selectedCount": "{count} worktrees selected",
+      "desktop.worktree.multiSelectHint": "Remove selected worktrees after review. Protected checkouts are skipped. Branches are kept.",
+      "desktop.worktree.selectedList": "Selected Worktrees",
+      "desktop.worktree.batchRemove": "Remove Selected…",
+      "desktop.worktree.batchTitle": "Remove Worktrees",
+      "desktop.worktree.batchPrompt": "Remove {count} checkout directories? Branches are kept. Protected worktrees and those with local changes will not be force-removed.",
+      "desktop.worktree.batchSkip": "Skip: {reason}",
+      "desktop.worktree.batchRemoved": "Removed",
+      "desktop.worktree.batchResult": "Removed: {removed} · Skipped or failed: {remaining}",
+      "desktop.worktree.batchDirty": "Local changes. Review them before removing this worktree individually.",
+      "desktop.worktree.batchDone": "Done"
+    },
+    "zh-CN": {
+      "desktop.worktree.selectedCount": "已选择 {count} 个工作树",
+      "desktop.worktree.multiSelectHint": "确认后删除所选工作树的目录，跳过受保护的工作树，保留分支。",
+      "desktop.worktree.selectedList": "所选工作树",
+      "desktop.worktree.batchRemove": "删除所选工作树…",
+      "desktop.worktree.batchTitle": "批量删除工作树",
+      "desktop.worktree.batchPrompt": "确认删除 {count} 个工作树目录？保留对应分支，跳过受保护的工作树，不强制删除有本地修改的目录。",
+      "desktop.worktree.batchSkip": "跳过：{reason}",
+      "desktop.worktree.batchRemoved": "已删除",
+      "desktop.worktree.batchResult": "已删除 {removed} 个，跳过或失败 {remaining} 个",
+      "desktop.worktree.batchDirty": "存在本地修改，请检查后单独删除。",
+      "desktop.worktree.batchDone": "完成"
+    }
+  }
+}

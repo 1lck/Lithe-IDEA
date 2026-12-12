@@ -39,6 +39,8 @@ const (
 	worktreeDialogNone worktreeDialog = iota
 	worktreeDialogCreate
 	worktreeDialogRemove
+	worktreeDialogBatchRemove
+	worktreeDialogBatchResult
 	// worktreeDialogReview shows why Git refused to remove a checkout with changes and offers
 	// the forced removal.
 	worktreeDialogReview
@@ -177,6 +179,7 @@ type worktreeState struct {
 	// refused to remove it without force.
 	target     core.GitWorktree
 	removeRoot string
+	batch      *worktreeRemovalBatch
 	refusal    string
 	busy       bool
 	// writeGen invalidates an old removal review after another worktree write.
@@ -212,6 +215,7 @@ type worktreeView struct {
 	search       ui.Field
 	commitSearch ui.Field
 	list         ui.ListState
+	choice       worktreeChoice
 	commits      ui.ListState
 	tab          worktreeTab
 	// shown is the commits the History tab lists, the search applied, and graphed says they
@@ -234,6 +238,7 @@ func (v *worktreeView) reset() {
 	v.search.SetText("")
 	v.commitSearch.SetText("")
 	v.list = ui.ListState{}
+	v.choice = worktreeChoice{}
 	v.commits = ui.ListState{}
 	v.tab = worktreeTabOverview
 	v.shown, v.graphed = nil, false
@@ -1119,5 +1124,6 @@ func (a *App) submitCreateWorktree(p *project) {
 func (a *App) cancelWorktreeDialog() {
 	if p := a.project; p != nil && !p.worktrees.busy {
 		p.worktrees.dialog = worktreeDialogNone
+		p.worktrees.batch = nil
 	}
 }

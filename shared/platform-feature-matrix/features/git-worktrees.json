@@ -4,8 +4,8 @@
   "group": "Git",
   "capability": "管理工作树并查看、暂存和提交所选工作树的修改与历史",
   "owner": "Git",
-  "verification": "在工作树页新建分支、已有分支和分离状态工作树；检查锁定、解锁、修复和删除保护，打开所选工作树的差异与历史并提交其修改；本地工作树可在新窗口打开，操作不得作用于其他检出。",
-  "notes": "远程工作树可在同一连接下打开，不能在新窗口打开或交给本机文件管理器；工作树专用设置与悬停快速概览尚未接入。",
+  "verification": "在工作树页新建分支、已有分支和分离状态工作树；检查锁定、解锁、修复和删除保护，打开所选工作树的差异与历史并提交其修改；本地工作树可在新窗口打开，操作不得作用于其他检出；列表用 Cmd/Ctrl 点击增减、Shift 点击连选、Cmd/Ctrl+A 全选多个工作树，详情显示数量和所选清单，可按列表顺序复制所选路径，从工具栏和右键菜单批量删除，核对确认清单、取消、部分失败和刷新结果。",
+  "notes": "远程工作树可在同一连接下打开，不能在新窗口打开或交给本机文件管理器；工作树专用设置与悬停快速概览尚未接入；批量删除跳过受保护项，不强制删除有修改的目录，保留分支。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
@@ -15,6 +15,7 @@
       "desktop/internal/workbench/worktree_window.go",
       "desktop/internal/core/gitworktree.go",
       "desktop/internal/workbench/gitworktree_test.go",
+      "desktop/internal/workbench/gitworktree_select_test.go",
       "desktop/internal/workbench/remote_worktree.go"
     ]
   },
@@ -27,6 +28,7 @@
       "desktop/internal/workbench/worktree_window.go",
       "desktop/internal/core/gitworktree.go",
       "desktop/internal/workbench/gitworktree_test.go",
+      "desktop/internal/workbench/gitworktree_select_test.go",
       "desktop/internal/workbench/remote_worktree.go"
     ]
   },
@@ -39,6 +41,7 @@
       "desktop/internal/workbench/worktree_window.go",
       "desktop/internal/core/gitworktree.go",
       "desktop/internal/workbench/gitworktree_test.go",
+      "desktop/internal/workbench/gitworktree_select_test.go",
       "desktop/internal/workbench/remote_worktree.go"
     ]
   },
