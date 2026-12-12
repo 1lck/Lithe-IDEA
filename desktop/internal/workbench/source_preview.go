@@ -404,6 +404,12 @@ func (a *App) followKeyboardView(id gfx.ID) {
 			return
 		}
 	}
+	if t, e, _ := a.diffEditorHit(id); t != nil && e != nil {
+		if d := a.diffSemanticDocument(p, t); d != nil {
+			d.lens = e.view
+			return
+		}
+	}
 	for _, d := range p.docs.list {
 		if d.view.Owns(id) {
 			d.lens = nil

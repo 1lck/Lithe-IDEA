@@ -319,6 +319,10 @@ func (a *App) openFileWithTreeFocus(p *project, path string, treeFocus gfx.ID) {
 		if !treeFocus.IsZero() {
 			a.focus = focus
 		}
+		if location, ok := p.docs.locations[path]; ok {
+			delete(p.docs.locations, path)
+			a.applyDocumentLocation(d, location)
+		}
 		return
 	}
 	if p.remote != nil {
@@ -444,14 +448,21 @@ func (a *App) openFileWithTreeFocus(p *project, path string, treeFocus gfx.ID) {
 				a.startPluginServer(languageID)
 			}
 			if d := p.docs.byPath(path); d != nil {
-				if location.columnSet {
-					d.view.GoToNavigation(location.line-1, location.column, false)
-				} else if location.line > 0 {
-					d.view.GoToLine(location.line)
-				}
+				a.applyDocumentLocation(d, location)
 			}
 		}
 	})
+}
+
+func (a *App) applyDocumentLocation(d *document, location documentLocation) {
+	if d == nil {
+		return
+	}
+	if location.columnSet {
+		d.view.GoToNavigation(location.line-1, location.column, false)
+	} else if location.line > 0 {
+		d.view.GoToLine(location.line)
+	}
 }
 
 // openFileAt coalesces repeated navigation requests while the file is being read.

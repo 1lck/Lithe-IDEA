@@ -46,6 +46,7 @@ func (a *App) debugShortcutActions(p *project) []string {
 func (a *App) keymapCommands(p *project) []command {
 	var list []command
 	d := p.selectedDocument(p.docs.group)
+	diff := p.selectedDiff(p.docs.group)
 	enabledDebug := a.debugShortcutActions(p)
 	for _, action := range shortcuts.WorkbenchActions {
 		id := action.ID
@@ -53,11 +54,28 @@ func (a *App) keymapCommands(p *project) []command {
 		switch {
 		case shortcuts.IsEditorAction(id):
 			entry.group = a.text.Commands.GroupEditor
-			entry.enabled = d != nil && !d.caretView().IsComposing() && (id != shortcuts.Rename || !d.view.ReadOnly())
-			entry.run = func() { a.runEditorSemanticShortcut(id, p, d) }
+			switch {
+			case d != nil:
+				entry.enabled = !d.caretView().IsComposing() && (id != shortcuts.Rename || !d.view.ReadOnly())
+				entry.run = func() { a.runEditorSemanticShortcut(id, p, d) }
+			case diff != nil && (id == shortcuts.Declaration || id == shortcuts.Implementation):
+				e, before := diff.activeSide()
+				entry.enabled = a.diffCursorNavigable(p, diff, e, before)
+				entry.run = func() {
+					if e == nil || e.view == nil {
+						return
+					}
+					paneLine, paneCol := e.view.CaretUTF16()
+					var kind semanticKind = pluginSemanticDefinition
+					if id == shortcuts.Implementation {
+						kind = pluginSemanticImplementation
+					}
+					a.triggerDiffSemanticNavigation(p, diff, e, before, kind, paneLine, paneCol, true)
+				}
+			}
 		case id == shortcuts.NavigateBack || id == shortcuts.NavigateForward:
 			entry.group = a.text.Commands.GroupEditor
-			entry.enabled = d != nil
+			entry.enabled = d != nil || diff != nil
 			entry.run = func() { a.stepNavigation(p, id == shortcuts.NavigateForward) }
 		case shortcuts.IsDebugControl(id):
 			entry.group = a.text.Commands.GroupRun

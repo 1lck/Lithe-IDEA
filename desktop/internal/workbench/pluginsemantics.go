@@ -318,7 +318,15 @@ func (a *App) pluginSemanticHit(id gfx.ID) (*project, *document) {
 			return p, d
 		}
 	}
-	return a.previewDocumentHit(id)
+	if rp, rd := a.previewDocumentHit(id); rd != nil {
+		return rp, rd
+	}
+	if t, _, _ := a.diffEditorHit(id); t != nil {
+		if d := a.diffSemanticDocument(p, t); d != nil {
+			return p, d
+		}
+	}
+	return nil, nil
 }
 
 // currentSemanticDocument is the document a popup belongs to, and nil when the
@@ -466,7 +474,10 @@ func (a *App) runEditorSemanticShortcut(id string, p *project, d *document) {
 	if p == nil || d == nil || d.caretView().IsComposing() {
 		return
 	}
-	line, column := d.caretView().CaretUTF16()
+	line, column, ok := a.semanticCaretPosition(d)
+	if !ok {
+		return
+	}
 	switch id {
 	case shortcuts.NavigateBack, shortcuts.NavigateForward:
 		a.stepNavigation(p, id == shortcuts.NavigateForward)
@@ -1616,13 +1627,36 @@ func completionPositionCurrent(d *document, revision, line, column int) bool {
 	return line == caretLine && column == caretColumn
 }
 
+// semanticCaretPosition returns the working-file caret position for d, translating pane
+// coordinates when d.lens points to a Diff editor view.
+func (a *App) semanticCaretPosition(d *document) (line, column int, ok bool) {
+	if d == nil {
+		return 0, 0, false
+	}
+	if a.project != nil && d.lens != nil {
+		for _, t := range a.project.diffs.list {
+			for _, side := range []struct {
+				editor *diffEditor
+				before bool
+			}{{t.before, true}, {t.after, false}} {
+				if side.editor != nil && side.editor.view == d.lens {
+					paneLine, paneCol := side.editor.view.CaretUTF16()
+					return a.diffWorkingPosition(t, side.editor, side.before, paneLine, paneCol)
+				}
+			}
+		}
+	}
+	line, column = d.caretView().CaretUTF16()
+	return line, column, true
+}
+
 // semanticPositionCurrent says the trigger position still names the same place.
 func (a *App) semanticPositionCurrent(pending *semanticPending, d *document) bool {
 	if !pending.requireCaret {
 		return true
 	}
-	line, column := d.caretView().CaretUTF16()
-	return line == pending.line && column == pending.column
+	line, column, ok := a.semanticCaretPosition(d)
+	return ok && line == pending.line && column == pending.column
 }
 
 // usableDefinitionTargets drops targets this editor cannot open and collapses

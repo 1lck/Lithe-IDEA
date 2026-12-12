@@ -11,6 +11,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -139,6 +140,7 @@ func (a *App) commands() []command {
 	}
 	if diff := p.selectedDiff(p.docs.group); diff != nil && diff.file != nil {
 		addFrom("editor.find", t.GroupEditor, i18n.Shared(a.language(), "desktop.editorFind.find"), true, func(surface actionSurface) { a.openDiffFind(diff, surface) })
+		add("diff.jumpToSource", t.GroupGit, i18n.Shared(a.language(), "git.jumpToSource"), a.settings.Keymap.Label(a.text, shortcuts.OpenSelected), diff.canJumpToSource(p), func() { a.jumpToDiffSource(p, diff, surfacePalette) })
 	}
 	// Code folding of the selected document.
 	if d := p.selectedDocument(p.docs.group); d != nil {

@@ -165,8 +165,12 @@ type diffTab struct {
 	plan     *core.DiffBlockPlan
 	// grammar colors the text of the file at grammarPath; it is found away from the window
 	// thread, and nil shows the text in one color.
-	grammar     *syntax.Syntax
-	grammarPath string
+	grammar         *syntax.Syntax
+	grammarPath     string
+	languageID      string
+	hasLangServer   bool
+	semanticDocPath string
+	pendingSemantic *diffPendingSemantic
 	// layout is what the editors show, built from file and plan for the modes; nil while the
 	// tab has no file.
 	layout *diffLayout
@@ -474,6 +478,11 @@ func (a *App) showDiff(p *project, root, commit string, change core.GitChange, f
 func (t *diffTab) show(change core.GitChange) {
 	if change.Path != t.change.Path {
 		t.closeEditors()
+		t.lastFocused = nil
+		t.languageID = ""
+		t.hasLangServer = false
+		t.semanticDocPath = ""
+		t.pendingSemantic = nil
 		t.editorRoot = ""
 		t.aliasDocument = fileMenuDocumentRef{}
 		t.openFileGen++
@@ -537,6 +546,11 @@ func (a *App) closeDiffTab(p *project, id int) {
 		a.focusSelected(p, group)
 	}
 	t.gen++
+	t.semanticDocPath = ""
+	t.pendingSemantic = nil
+	if a.linkHover.view != nil && ((t.before != nil && a.linkHover.view == t.before.view) || (t.after != nil && a.linkHover.view == t.after.view)) {
+		a.linkHover.view = nil
+	}
 	t.closeEditors()
 	p.diffs.list = slices.DeleteFunc(p.diffs.list, func(x *diffTab) bool { return x == t })
 	a.releaseIdleTablessDocument(p, t.documentPath(p))
@@ -695,12 +709,23 @@ func (a *App) loadDiffGrammar(p *project, t *diffTab) {
 	t.grammarPath, t.grammar = path, nil
 	registry := a.syntaxRegistry()
 	a.background(p, 0, func(ctx context.Context) func(*App) {
-		_, grammar, ok := a.resolvePathLanguage(ctx, registry, path)
+		lang, grammar, ok := a.resolvePathLanguage(ctx, registry, path)
 		if !ok {
 			grammar = registry.SyntaxForPath(path)
 		}
+		hasServer := false
+		if lang != "" && a.plugins != nil && a.plugins.Manager != nil {
+			if entries, err := a.plugins.Manager.Installed(); err == nil {
+				_, hasServer, _ = a.plugins.LanguageServerProvider(ctx, entries, lang)
+			}
+		}
 		return func(a *App) {
-			if p.diffs.find(t.id) != t || t.grammarPath != path || grammar == nil {
+			if p.diffs.find(t.id) != t || t.grammarPath != path {
+				return
+			}
+			t.languageID = lang
+			t.hasLangServer = hasServer
+			if grammar == nil {
 				return
 			}
 			t.grammar = grammar
@@ -842,6 +867,9 @@ func (a *App) presentDiff(t *diffTab) {
 	if l.split {
 		t.before = a.diffSideEditor(t, t.before, &l.before, true)
 	} else if t.before != nil {
+		if a.linkHover.view == t.before.view {
+			a.linkHover.view = nil
+		}
 		t.before.view.Close()
 		t.before = nil
 	}
@@ -909,6 +937,13 @@ func (a *App) diffEditorInput(t *diffTab, e *diffEditor, before bool) {
 			if t.commit != localHistoryDiffKey && a.diffFindChord(t, event) || !before && a.diffUndoChord(t, event) {
 				return gfx.EventResult{Handled: true, Repaint: true}
 			}
+			if result, handled := a.diffNavigationShortcut(a.project, t, e, before, event); handled {
+				return result
+			}
+			if d := a.diffSemanticDocument(a.project, t); d != nil {
+				d.lens = e.view
+			}
+			defer a.pluginSemanticsCaretSync()
 			result, _ := e.view.Key(event)
 			return result
 		},
@@ -919,10 +954,14 @@ func (a *App) diffEditorInput(t *diffTab, e *diffEditor, before bool) {
 			if event.Kind == gfx.PointerDown {
 				t.lastFocused = e
 			}
-			changed := a.diffFoldHover(t, e, before, event)
-			result, _ := e.view.Pointer(event)
-			result.Repaint = result.Repaint || changed
-			return result
+			if linkResult, handled := a.diffLinkPointer(event, a.project, t, e, before); handled {
+				return linkResult
+			} else {
+				changed := a.diffFoldHover(t, e, before, event)
+				result, _ := e.view.Pointer(event)
+				result.Repaint = result.Repaint || changed || linkResult.Repaint
+				return result
+			}
 		},
 		Scroll: func(event gfx.ScrollEvent) gfx.EventResult {
 			result, _ := e.view.Scroll(event)
@@ -955,6 +994,9 @@ func (a *App) diffShortcut(event gfx.KeyEvent) (gfx.EventResult, bool) {
 			}
 			if !side.before && a.diffUndoChord(t, event) {
 				return gfx.EventResult{Handled: true, Repaint: true}, true
+			}
+			if result, handled := a.diffNavigationShortcut(p, t, side.editor, side.before, event); handled {
+				return result, true
 			}
 			return side.editor.view.Shortcut(event)
 		}
@@ -1229,12 +1271,23 @@ func (a *App) stepFile(p *project, t *diffTab, by int) {
 
 // openDiffFile opens the tab's file of the working tree in the editor.
 func (a *App) openDiffFile(p *project, t *diffTab) {
+	a.openDiffWorkingFile(p, t, 0, 0, false)
+}
+
+func (a *App) openDiffWorkingFile(p *project, t *diffTab, line, column int, jumpToCursor bool) {
 	if t.saved != nil && t.saved.title != "" || t.fileMenu != nil && !t.fileMenu.current(p, t.root) {
 		return
 	}
+	openAt := func(path string) {
+		if jumpToCursor {
+			a.openFileAtPosition(p, path, line, column)
+			return
+		}
+		a.openFile(p, path)
+	}
 	path := t.documentPath(p)
 	if doc := p.docs.byPath(path); doc != nil && (!doc.tabless || doc.dirty()) {
-		a.openFile(p, path)
+		openAt(path)
 		return
 	}
 	candidates := t.aliasDocumentCandidates(p)
@@ -1242,7 +1295,7 @@ func (a *App) openDiffFile(p *project, t *diffTab) {
 	resolver, hasResolver := a.kernel.(diffAliasResolver)
 	owner := core.SnapshotRemoteWorkspace(p.ctx)
 	if !trusted || !hasResolver || len(candidates) == 0 || logRemoteSession(owner) != session {
-		a.openFile(p, path)
+		openAt(path)
 		return
 	}
 	t.openFileGen++
@@ -1264,7 +1317,7 @@ func (a *App) openDiffFile(p *project, t *diffTab) {
 					a.presentDiff(t)
 				}
 			}
-			a.openFile(p, t.documentPath(p))
+			openAt(t.documentPath(p))
 		}
 	})
 }

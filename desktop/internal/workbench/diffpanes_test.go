@@ -612,3 +612,71 @@ func TestDiffPanesCarryTheWordRangesOfChangedRows(t *testing.T) {
 		}
 	})
 }
+
+func TestDiffPanesMapLineCoordinates(t *testing.T) {
+	t.Run("folded unified", func(t *testing.T) {
+		l := layoutDiff(paneFoldLines(), nil, nil, false, false, nil, paneFoldText)
+		if len(l.after.sources) != len(l.after.labels) {
+			t.Fatalf("after sources len = %d, labels len = %d", len(l.after.sources), len(l.after.labels))
+		}
+		lines := paneLines(l.after)
+		// First line is the fold placeholder (lines 1..17 hidden), then context 18..20, removed 21..22, added 21, context 22..24, fold placeholder.
+		foldLine := 0
+		if line, col, ok := l.workingPosition(false, foldLine, 3); ok || line != 0 || col != 0 {
+			t.Errorf("workingPosition on fold placeholder = (%d, %d, %v), want (0, 0, false)", line, col, ok)
+		}
+		if line, col := l.sourceLocationForJump(false, foldLine, 4); line != 17 || col != 0 {
+			t.Errorf("sourceLocationForJump on fold placeholder = (%d, %d), want (17, 0)", line, col)
+		}
+
+		removed := slices.Index(lines, "x1")
+		if _, _, ok := l.workingPosition(false, removed, 1); ok {
+			t.Errorf("workingPosition on removed line %d = true, want false", removed)
+		}
+		if line, col := l.sourceLocationForJump(false, removed, 1); line != 20 || col != 0 {
+			t.Errorf("sourceLocationForJump on removed line = (%d, %d), want (20, 0)", line, col)
+		}
+
+		added := slices.Index(lines, "y")
+		if line, col, ok := l.workingPosition(false, added, 5); !ok || line != 20 || col != 5 {
+			t.Errorf("workingPosition on added line = (%d, %d, %v), want (20, 5, true)", line, col, ok)
+		}
+		if line, col := l.sourceLocationForJump(false, added, 5); line != 20 || col != 5 {
+			t.Errorf("sourceLocationForJump on added line = (%d, %d), want (20, 5)", line, col)
+		}
+
+		ctx := slices.Index(lines, "c22")
+		if line, col, ok := l.workingPosition(false, ctx, 2); !ok || line != 21 || col != 2 {
+			t.Errorf("workingPosition on context c22 = (%d, %d, %v), want (21, 2, true)", line, col, ok)
+		}
+	})
+
+	t.Run("folded split", func(t *testing.T) {
+		l := layoutDiff(paneFoldLines(), nil, nil, true, false, nil, paneFoldText)
+		if len(l.before.sources) != len(l.before.labels) {
+			t.Fatalf("before sources len = %d, labels len = %d", len(l.before.sources), len(l.before.labels))
+		}
+		beforeLines := paneLines(l.before)
+		afterLines := paneLines(l.after)
+
+		// Context on before pane still maps to its working line (newLine - 1).
+		ctxBefore := slices.Index(beforeLines, "c22")
+		if line, col, ok := l.workingPosition(true, ctxBefore, 3); !ok || line != 21 || col != 3 {
+			t.Errorf("workingPosition(before) on context c22 = (%d, %d, %v), want (21, 3, true)", line, col, ok)
+		}
+
+		// Removed row on before pane is invalid for exact workingPosition, and jumps near the new hunk.
+		removedBefore := slices.Index(beforeLines, "x1")
+		if _, _, ok := l.workingPosition(true, removedBefore, 1); ok {
+			t.Errorf("workingPosition(before) on removed row = true, want false")
+		}
+		if line, col := l.sourceLocationForJump(true, removedBefore, 1); line != 20 || col != 0 {
+			t.Errorf("sourceLocationForJump(before) on removed row = (%d, %d), want (20, 0)", line, col)
+		}
+
+		addedAfter := slices.Index(afterLines, "y")
+		if line, col, ok := l.workingPosition(false, addedAfter, 2); !ok || line != 20 || col != 2 {
+			t.Errorf("workingPosition(after) on added row = (%d, %d, %v), want (20, 2, true)", line, col, ok)
+		}
+	})
+}
