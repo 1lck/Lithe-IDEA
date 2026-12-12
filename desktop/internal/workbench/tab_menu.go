@@ -105,11 +105,8 @@ func (a *App) tabMenuItems(c ui.C, group string, t shownTab, tabs []shownTab) fu
 				a.revealActiveFile(p)
 			})
 		}
-		if _, ok := a.kernel.(localHistoryKernel); ok && !p.standalone && inside && menu.Item(i18n.Shared(language, "desktop.history.show")).Icon(a.actionIcon(actionicons.History)).Clicked() {
-			c.After(func() {
-				a.performed("localHistory.show", surfaceContextMenu)
-				a.openLocalHistory(p, path)
-			})
+		if !p.standalone && inside {
+			a.localHistoryMenu(c, p, menu, path, false)
 		}
 		a.fileGitMenu(c, p, menu, path, nil)
 	}

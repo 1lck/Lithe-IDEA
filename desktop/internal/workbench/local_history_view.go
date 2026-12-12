@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -416,4 +417,69 @@ func (a *App) localHistoryIdentical(c ui.C, p *project) {
 // localHistoryTime shows a snapshot's time (Core's Unix seconds) in local time.
 func localHistoryTime(seconds int64) string {
 	return time.Unix(seconds, 0).Local().Format("2006-01-02 15:04:05")
+}
+
+// localHistoryMenu declares the Local History submenu shared by the editor, its tab, and the
+// project tree: Show Local History for files and folders, and Create Local History Entry for
+// single files.
+func (a *App) localHistoryMenu(c ui.C, p *project, menu *ui.MenuItems, full string, isDir bool) {
+	if p == nil || p.standalone || p.remote != nil {
+		return
+	}
+	if _, ok := a.kernel.(localHistoryKernel); !ok {
+		return
+	}
+	language := a.language()
+	menu.Sub(i18n.Shared(language, "native.localHistory"), func(sub *ui.MenuItems) {
+		sub.WidthRange(220, 300)
+		if a.withCommandKeys(sub.Item(i18n.Shared(language, "desktop.history.show")).Icon(a.actionIcon(actionicons.History)), "localHistory.show").Clicked() {
+			c.After(func() {
+				a.performed("localHistory.show", surfaceContextMenu)
+				if isDir {
+					a.openDirectoryLocalHistory(p, full)
+				} else {
+					a.openLocalHistory(p, full)
+				}
+			})
+		}
+		if !isDir {
+			if a.withCommandKeys(sub.Item(i18n.Shared(language, "desktop.contextMenu.createLocalHistoryEntry")).Icon(a.actionIcon(actionicons.Add)), "localHistory.createEntry").Clicked() {
+				c.After(func() { a.openCreateLocalHistoryEntry(p, full) })
+			}
+		}
+	}).Icon(a.actionIcon(actionicons.History))
+}
+
+// drawLocalHistoryCreate declares the prompt dialog that records a manual local history
+// snapshot with an optional label.
+func (a *App) drawLocalHistoryCreate(c ui.C, p *project) {
+	if p == nil || !p.history.create.open {
+		return
+	}
+	pr := &p.history.create
+	t := a.text.History
+	language := a.language()
+	open, submitted := true, false
+	closed := ui.Modal(c, &open, t.CreateEntry, ui.ModalSpec{Description: pr.rel, Width: 420, NoClose: pr.busy}, func() {
+		ui.Column(c.Part("local-history-create")).FillWidth().Gap(8).Children(func() {
+			ui.Text(c, t.NamePrompt).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+			submitted = ui.TextField(c.Key("label"), &pr.label, t.NamePrompt, t.OptionalName).FillWidth().AutoFocus().Disabled(pr.busy).Submitted()
+			if pr.err != "" {
+				ui.Paragraph(c, pr.err, 4).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
+			}
+		})
+	}, func() {
+		if ui.Button(c.Key("cancel"), i18n.Shared(language, "desktop.files.cancel")).Outline().Disabled(pr.busy).Clicked() && !pr.busy {
+			open = false
+		}
+		if ui.Button(c.Key("create"), i18n.Shared(language, "desktop.files.create")).Disabled(pr.busy).Clicked() {
+			c.After(func() { a.submitCreateLocalHistoryEntry(p) })
+		}
+	})
+	if submitted && !pr.busy {
+		c.After(func() { a.submitCreateLocalHistoryEntry(p) })
+	}
+	if (closed || !open) && !pr.busy {
+		c.After(func() { a.closeCreateLocalHistoryEntry(p) })
+	}
 }

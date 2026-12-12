@@ -39408,7 +39408,8 @@
       "id": "localHistory.createEntry",
       "description": "Windows UI: localHistory.createEntry",
       "platforms": [
-        "windows"
+        "windows",
+        "desktop"
       ]
     },
     {
@@ -39443,7 +39444,8 @@
       "id": "localHistory.entryCreated",
       "description": "Windows UI: localHistory.entryCreated",
       "platforms": [
-        "windows"
+        "windows",
+        "desktop"
       ]
     },
     {
@@ -39478,14 +39480,16 @@
       "id": "localHistory.namePrompt",
       "description": "Windows UI: localHistory.namePrompt",
       "platforms": [
-        "windows"
+        "windows",
+        "desktop"
       ]
     },
     {
       "id": "localHistory.noChanges",
       "description": "Windows UI: localHistory.noChanges",
       "platforms": [
-        "windows"
+        "windows",
+        "desktop"
       ]
     },
     {
@@ -39542,7 +39546,8 @@
       "id": "localHistory.optionalName",
       "description": "Windows UI: localHistory.optionalName",
       "platforms": [
-        "windows"
+        "windows",
+        "desktop"
       ]
     },
     {
@@ -66674,7 +66679,8 @@
       "id": "native.localHistoryIsAvailableForTextFiles",
       "description": "Native UI: Local History is available for text files",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "Local History is available for text files",

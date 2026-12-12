@@ -227,6 +227,13 @@
       }
     },
     {
+      "id": "desktop.contextMenu.createLocalHistoryEntry",
+      "description": "Local History submenu in editor, tab, and project tree context menus: create a manual local history snapshot with an optional label",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.contextMenu.otherBranches",
       "description": "Git Compare with Branch submenu: open a searchable branch picker when the repository has more local branches than the submenu shows",
       "platforms": [
@@ -290,6 +297,7 @@
       "desktop.contextMenu.findInSelectedScope": "Find in Selected Scope…",
       "desktop.contextMenu.commitFile": "Commit 1 File…",
       "desktop.contextMenu.commitFiles": "Commit {count} Files…",
+      "desktop.contextMenu.createLocalHistoryEntry": "Create Local History Entry…",
       "desktop.contextMenu.otherBranches": "Other Branches…",
       "desktop.contextMenu.searchBranches": "Search branches",
       "desktop.contextMenu.compareBranchAction": "Compare",
@@ -326,6 +334,7 @@
       "desktop.contextMenu.findInSelectedScope": "在所选范围中查找…",
       "desktop.contextMenu.commitFile": "提交 1 个文件…",
       "desktop.contextMenu.commitFiles": "提交 {count} 个文件…",
+      "desktop.contextMenu.createLocalHistoryEntry": "创建本地历史记录…",
       "desktop.contextMenu.otherBranches": "其他分支…",
       "desktop.contextMenu.searchBranches": "搜索分支",
       "desktop.contextMenu.compareBranchAction": "比较",
