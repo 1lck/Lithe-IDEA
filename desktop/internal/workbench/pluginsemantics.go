@@ -1747,11 +1747,11 @@ func (a *App) openDefinitionTargetWith(target core.PluginSemanticLocation, right
 	a.closePluginSemantics()
 	line, col := int(target.Range.Start.Line), int(target.Range.Start.UTF16Column)
 	if target.FilePath == "" {
+		anchor := ""
 		if rightSplit {
-			a.openContentTargetWith(p, target.URI, line, col, true, activeEditorGroup(p))
-		} else {
-			a.openContentTarget(p, target.URI, line, col)
+			anchor = activeEditorGroup(p)
 		}
+		a.openContentTargetWith(p, target.URI, line, col, rightSplit, anchor)
 		return
 	}
 	if rightSplit {

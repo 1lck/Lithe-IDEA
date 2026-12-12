@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugindiag"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -436,5 +438,115 @@ func TestProblemsSeverityGroupHasNoOpenMenuAndSoleTabOpenInRightSplitIsSafe(t *t
 	h.rightClickNamed(problemsSeverityText(lang, 1) + " " + h.app.text.Status.Problems(1))
 	if h.hasPopupItem(h.shared("desktop.contextMenu.openInRightSplit")) || h.hasPopupItem(h.shared("git.jumpToSource")) {
 		t.Fatal("severity group row should not have file open context menu")
+	}
+}
+
+func TestOpenInRightSplitPreservesLeftGroupActiveTab(t *testing.T) {
+	root := t.TempDir()
+	writeSplitOpenTestFiles(t, root, map[string]string{
+		"a.txt": "alpha\n",
+		"b.txt": "beta\n",
+		"c.txt": "gamma\n",
+	})
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	p := h.openTree(t, root)
+	pathA := filepath.Join(root, "a.txt")
+	pathB := filepath.Join(root, "b.txt")
+	pathC := filepath.Join(root, "c.txt")
+
+	h.app.openFile(p, pathA)
+	h.await("a.txt opened", func() bool { return p.docs.byPath(pathA) != nil })
+	h.app.openFile(p, pathB)
+	h.await("b.txt opened", func() bool { return p.docs.byPath(pathB) != nil })
+	docA := p.docs.byPath(pathA)
+	h.app.selectDocument(p, docA.id)
+	h.settle()
+	leftGroup := p.docs.group
+	if got := p.selectedDocument(leftGroup); got != docA {
+		t.Fatalf("left group selected = %v, want a.txt before right split", got)
+	}
+
+	h.rightClickAt(h.treeRowHit("c.txt").Bounds)
+	h.click(center(h.popupHit(h.shared("desktop.contextMenu.openInRightSplit"))))
+	h.await("c.txt opened in right split", func() bool { return p.docs.byPath(pathC) != nil })
+	h.settle()
+
+	if got := editorGroups(p); got != 2 {
+		t.Fatalf("editor groups = %d, want 2", got)
+	}
+	docC := p.docs.byPath(pathC)
+	gLeft := p.terms.bench.Group(leftGroup)
+	if gLeft == nil || gLeft.Selected != documentMember(docA.id) {
+		t.Fatalf("left group = %+v, want active tab preserved as %s (a.txt)", gLeft, documentMember(docA.id))
+	}
+	gRight := p.terms.bench.GroupOf(documentMember(docC.id))
+	if gRight == nil || gRight.ID == leftGroup || gRight.Selected != documentMember(docC.id) {
+		t.Fatalf("right group = %+v, want c.txt active in distinct right group", gRight)
+	}
+}
+
+func TestOpenInRightSplitHandlesEmptyEditorBinaryViewerAndVirtualDocument(t *testing.T) {
+	root := t.TempDir()
+	writeSplitOpenTestFiles(t, root, map[string]string{
+		"a.txt": "alpha\n",
+	})
+	pathA := filepath.Join(root, "a.txt")
+	pathBin := filepath.Join(root, "data.bin")
+	if err := os.WriteFile(pathBin, []byte{0x00, 0x01, 0x02, 0x03}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	p := h.openTree(t, root)
+
+	// Opening in right split with no open tabs creates a single editor group cleanly.
+	h.rightClickAt(h.treeRowHit("a.txt").Bounds)
+	h.click(center(h.popupHit(h.shared("desktop.contextMenu.openInRightSplit"))))
+	h.await("a.txt opened from empty editor", func() bool { return p.docs.byPath(pathA) != nil })
+	h.settle()
+	if got := editorGroups(p); got != 1 {
+		t.Fatalf("groups after opening from empty editor = %d, want 1", got)
+	}
+	leftGroup := p.docs.group
+
+	// Binary files fall back to the hex viewer inside the newly created right group.
+	h.rightClickAt(h.treeRowHit("data.bin").Bounds)
+	h.click(center(h.popupHit(h.shared("desktop.contextMenu.openInRightSplit"))))
+	h.await("binary viewer opened in right split", func() bool {
+		return p.viewers.byPath(pathBin) != nil && editorGroups(p) == 2
+	})
+	h.settle()
+	binTab := p.viewers.byPath(pathBin)
+	gRight := p.terms.bench.GroupOf(viewerMember(binTab.id))
+	if gRight == nil || gRight.ID == leftGroup || gRight.Selected != viewerMember(binTab.id) {
+		t.Fatalf("binary viewer group = %+v, want distinct right group from %s", gRight, leftGroup)
+	}
+	rightGroup := gRight.ID
+
+	// Virtual URIs respect contentOpenRequest.rightSplit anchored at the left group.
+	docA := p.docs.byPath(pathA)
+	h.app.selectDocument(p, docA.id)
+	h.settle()
+	req := &contentOpenRequest{
+		project: p, source: docA, revision: docA.view.Revision(),
+		rightSplit: true, anchorGroup: leftGroup, cancel: func() {},
+	}
+	h.app.contentOpen = req
+	uri := "lithe-doc://fixture/VirtualDoc.txt"
+	if err := callOnWindowErr(h, "open virtual in right split", func(ctx context.Context) error {
+		ctx = context.WithValue(ctx, contentOpenKey{}, req)
+		return (pluginWorkbench{app: h.app}).OpenVirtualDocument(ctx, p.root, pluginservice.VirtualDocument{
+			URI: uri, Name: "VirtualDoc.txt", Text: "virtual content\n", Line: 0, Column: 8,
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	vDoc := p.docs.byPath(uri)
+	if vDoc == nil {
+		t.Fatalf("virtual document %s did not open", uri)
+	}
+	if gV := p.terms.bench.GroupOf(documentMember(vDoc.id)); gV == nil || gV.ID != rightGroup || gV.Selected != documentMember(vDoc.id) {
+		t.Fatalf("virtual doc group = %+v, want right group %s", gV, rightGroup)
 	}
 }

@@ -59,14 +59,9 @@ func (a *App) servedByContentProvider(uri string) bool {
 	return a.plugins != nil && p != nil && a.plugins.HasContentProvider(p.root, uri)
 }
 
-// openContentTarget asks the provider for a URI and shows the answer. A failure
+// openContentTargetWith asks the provider for a URI and shows the answer, placing or moving the
+// opened document into the right split relative to anchor when rightSplit is set. A failure
 // opens nothing and tells the user once.
-func (a *App) openContentTarget(p *project, uri string, line, column int) {
-	a.openContentTargetWith(p, uri, line, column, false, "")
-}
-
-// openContentTargetWith is openContentTarget, placing or moving the opened document into the
-// right split relative to anchor when rightSplit is set.
 func (a *App) openContentTargetWith(p *project, uri string, line, column int, rightSplit bool, anchor string) {
 	a.cancelContentOpen()
 	if a.plugins == nil {

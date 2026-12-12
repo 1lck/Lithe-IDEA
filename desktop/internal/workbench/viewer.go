@@ -145,11 +145,6 @@ type viewerTab struct {
 	truncated bool
 }
 
-// openViewer shows path in a viewer tab of kind, selecting the one that shows it already.
-func (a *App) openViewer(p *project, path string, kind viewerKind) {
-	a.openViewerWith(p, path, kind, false, "")
-}
-
 // openViewerWith shows path in a viewer tab of kind, placing or moving it into the right split
 // relative to anchor when rightSplit is set.
 func (a *App) openViewerWith(p *project, path string, kind viewerKind, rightSplit bool, anchor string) {

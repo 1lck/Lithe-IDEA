@@ -684,7 +684,7 @@ func (a *App) placeDocument(p *project, path, name string, content editorview.Co
 // placeDocumentAs is placeDocument for a file or, with virtual, for the text a plugin
 // provided under a URI.
 func (a *App) placeDocumentAs(p *project, path, name string, content editorview.Content, grammar *syntax.Syntax, languageID string, virtual bool) {
-	a.placeDocumentOf(p, path, name, content, grammar, languageID, documentKind{virtual: virtual})
+	a.placeDocumentWith(p, path, name, content, grammar, languageID, documentKind{virtual: virtual}, false, "")
 }
 
 // documentKind is what a document being placed is besides an ordinary file: the text a
@@ -693,13 +693,8 @@ type documentKind struct {
 	virtual, large bool
 }
 
-// placeDocumentOf is placeDocument for a document of kind.
-func (a *App) placeDocumentOf(p *project, path, name string, content editorview.Content, grammar *syntax.Syntax, languageID string, kind documentKind) {
-	a.placeDocumentWith(p, path, name, content, grammar, languageID, kind, false, "")
-}
-
-// placeDocumentWith is placeDocumentOf, optionally placing the document into the right split
-// relative to anchor when rightSplit is set.
+// placeDocumentWith places a file or plugin-provided document, optionally placing it into
+// the right split relative to anchor when rightSplit is set.
 func (a *App) placeDocumentWith(p *project, path, name string, content editorview.Content, grammar *syntax.Syntax, languageID string, kind documentKind, rightSplit bool, anchor string) {
 	virtual := kind.virtual
 	if d := p.docs.byPath(path); d != nil {
@@ -805,18 +800,31 @@ func (a *App) placeEditorMemberInRightSplit(p *project, member, anchor string) (
 		return a.placeEditorMember(p, member)
 	}
 	if right := rightEditorGroup(p.terms.layout, anchor); right != "" {
+		prev := p.docs.group
 		p.docs.group = right
-		return a.placeEditorMember(p, member)
+		group, ok := a.placeEditorMember(p, member)
+		if !ok {
+			p.docs.group = prev
+			return "", false
+		}
+		return group, true
 	}
+	if g := p.terms.bench.Group(anchor); g != nil && len(g.Members) >= 1 && !slices.Contains(dockedGroups, anchor) {
+		// Open inactive so dropping member into the new right split keeps anchor's active tab and MRU intact.
+		if a.reduceTerminals(p, p.terms.bench, core.OpenEditor(anchor, member, false)) {
+			if splitGroup, splitOK := a.applyEditorDrop(p, member, dropTarget{kind: dropSplit, group: anchor, edge: edgeRight}); splitOK {
+				return splitGroup, true
+			}
+			a.reduceTerminals(p, p.terms.bench, core.ActivateEditor(anchor, member))
+			return anchor, true
+		}
+	}
+	prev := p.docs.group
 	p.docs.group = anchor
 	group, ok := a.placeEditorMember(p, member)
 	if !ok {
+		p.docs.group = prev
 		return "", false
-	}
-	if g := p.terms.bench.Group(group); g != nil && len(g.Members) >= 2 && !slices.Contains(dockedGroups, group) {
-		if splitGroup, splitOK := a.applyEditorDrop(p, member, dropTarget{kind: dropSplit, group: group, edge: edgeRight}); splitOK {
-			return splitGroup, true
-		}
 	}
 	return group, true
 }

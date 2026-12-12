@@ -226,12 +226,13 @@ func (a *App) drawReferenceRow(c ui.C, p *project, row gfx.ID, i int, lang i18n.
 		}
 		ui.Text(c, referenceUsages(lang, len(g.Indices))).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(0)
 	default:
+		if r.Shows < 0 || r.Shows >= len(s.targets) || r.Shows >= len(s.lines) {
+			return
+		}
 		line := strconv.Itoa(s.targets[r.Shows].Range.Start.Line + 1)
 		ui.Row(c).Shrink(1).MinWidth(0).Items(ui.Center).Gap(c.Theme().Metrics.GapItem).PadLeft(treeChevron).Children(func() {
 			lineLabel := ui.Text(c, line).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(0)
-			if r.Shows >= 0 && r.Shows < len(s.targets) {
-				a.referenceRowMenu(c, p, lineLabel.LabelFor(row), r.Key, s.targets[r.Shows])
-			}
+			a.referenceRowMenu(c, p, lineLabel.LabelFor(row), r.Key, s.targets[r.Shows])
 			a.referenceLineText(c, s.lines[r.Shows])
 		})
 	}
