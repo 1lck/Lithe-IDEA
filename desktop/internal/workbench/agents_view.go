@@ -27,19 +27,11 @@ const (
 	agentPlanLines = 8
 	// agentPermissionPlaces is how many files of a tool call the permission card names.
 	agentPermissionPlaces = 3
-	// agentPermissionRadius rounds the permission card, less than the prompt card it sits over.
-	agentPermissionRadius = 12
-	// agentPermissionFontSize is the size of the permission card's question.
-	agentPermissionFontSize = 12.5
-	// agentPermissionButtonHeight is the height of an answer to a permission request.
-	agentPermissionButtonHeight = 27
 	// agentMetaFontSize is the size of a count beside a title, such as which request of how
 	// many waiting a card shows, and of a reply's time.
 	agentMetaFontSize = 11
 	// agentPlanHeadHeight is the height of the plan's head at the top of the prompt card.
 	agentPlanHeadHeight = 30
-	// agentPlanHeadInset is how far the hover of the plan's head stands in from the band's edges.
-	agentPlanHeadInset = 3
 	// agentPlanFontSize is the size of the plan's head and entries, and of an answer to a
 	// permission request.
 	agentPlanFontSize = 11.5
@@ -144,8 +136,8 @@ func (a *App) agentsToolActions(c ui.C, p *project) {
 }
 
 // agentsNewMenu declares the agents a new conversation can start with under anchor, while it
-// is open: the header's button, which starts it in the tool window, or, for owner, the button
-// of its editor tab's rail, which starts it in an editor tab of its own.
+// is open: the tool window header's button, which starts it in the tool window, or, for owner,
+// the button of its editor tab's header, which starts it in an editor tab of its own.
 func (a *App) agentsNewMenu(c ui.C, p *project, anchor ui.Box, owner *agentConversation) {
 	v := &a.agentsView
 	if owner == nil && v.menu != agentsMenuNew || owner != nil && (v.menu != agentsMenuTabNew || v.menuFor != owner) {
@@ -688,19 +680,6 @@ func agentPlanMarkColor(status string, tokens agentTokens) gfx.Color {
 		return tokens.accentText
 	}
 	return tokens.textMuted
-}
-
-// agentPlanMark declares the mark of a plan entry: a check for one done, a spinning circle for
-// the one in progress and an empty ring for one waiting.
-func (a *App) agentPlanMark(c ui.C, status string) {
-	switch status {
-	case "completed":
-		ui.Icon(c, icons.CircleCheck).Size(12, 12).Color(a.colors.Success).Shrink(0)
-	case "inProgress":
-		ui.Icon(c, icons.LoaderCircle).Size(12, 12).Color(a.colors.Accent).Shrink(0)
-	default:
-		ui.Row(c).Size(12, 12).Radius(6).Border(1.5, a.colors.Subtle).Shrink(0)
-	}
 }
 
 // compactCount writes a count as 1234, 12.3K or 1.2M.

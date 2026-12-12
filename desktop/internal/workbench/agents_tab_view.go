@@ -55,8 +55,9 @@ func agentStreamBounds(layout agentLayout) (width, left, right float32) {
 }
 
 // agentChatBody declares the conversation, in the Agent tool window or, inEditor, in an
-// editor tab with its header and rails. Its frame is the Agent root: the layout is measured
-// there (agentLayoutAt) and passed down; the tool window is never wide.
+// editor tab with its header and inspector. Its frame is the Agent root: the layout is
+// measured there (agentLayoutAt) and passed down, capping the tool window's column at
+// agentLayoutTab.
 func (a *App) agentChatBody(c ui.C, p *project, conversation *agentConversation, inEditor bool) {
 	conversation.pruneSelections()
 	conversation.layRows()
@@ -106,19 +107,6 @@ func (a *App) agentChatColumn(c ui.C, p *project, conversation *agentConversatio
 	column.Children(func() {
 		a.agentStreamRegion(c, p, conversation, layout)
 		a.agentDockRegion(c, p, conversation, layout, planDocked)
-	})
-}
-
-// agentBounded declares body centered at the layout's width of the transcript, or as it is
-// when the layout runs edge to edge.
-func agentBounded(c ui.C, layout agentLayout, body func()) {
-	width, left, right := agentStreamBounds(layout)
-	if width == 0 {
-		body()
-		return
-	}
-	ui.Column(c).FillWidth().Shrink(0).Items(ui.Center).Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(width).PadSides(0, right, 0, left).Children(body)
 	})
 }
 
@@ -238,11 +226,10 @@ func (a *App) agentHeaderButton(c ui.C, label string, icon gfx.Icon, look agentH
 	return button, !look.disabled && button.Clicked()
 }
 
-// agentTabHeader declares an editor tab's header: the button that shows or hides the rail of
-// conversations, the conversation's agent icon, or a spinner while it works, its title and,
-// when there is the room, the folder and branch the agent works in; at its end the button that
-// shows the plan and changes with how many files changed, the button that moves the
-// conversation back into the tool window and the menu of more.
+// agentTabHeader declares an editor tab's header: the conversation switcher and the project's
+// folder and branch; at its end the buttons for history, starting a new conversation, toggling
+// the inspector with how many files changed, moving the conversation back into the tool window,
+// and the menu of more.
 func (a *App) agentTabHeader(c ui.C, p *project, conversation *agentConversation, layout agentLayout) {
 	v := &a.agentsView
 	lang := a.language()
