@@ -989,6 +989,14 @@ func TestWorkbenchPluginLifecycleRapidDisplacementReenableStartsServer(t *testin
 
 func writeTxLanguageArchive(t *testing.T, id, name string) string {
 	t.Helper()
+	server := []byte("#!/bin/sh\nexit 0\n")
+	if runtime.GOOS == "windows" {
+		binary, err := os.ReadFile(filepath.Join(os.Getenv("SystemRoot"), "System32", "where.exe"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		server = binary
+	}
 	archive := filepath.Join(t.TempDir(), id+"-1.0.0.zip")
 	file, err := os.Create(archive)
 	if err != nil {
@@ -1008,7 +1016,7 @@ func writeTxLanguageArchive(t *testing.T, id, name string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := binEntry.Write([]byte("#!/bin/sh\nexit 0\n")); err != nil {
+	if _, err := binEntry.Write(server); err != nil {
 		t.Fatal(err)
 	}
 	if err := errors.Join(writer.Close(), file.Close()); err != nil {

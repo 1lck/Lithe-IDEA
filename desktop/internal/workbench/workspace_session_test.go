@@ -284,6 +284,7 @@ func TestWorkspaceSessionSkipsDeletedDirectoriesAndFallsBackActive(t *testing.T)
 	h.app.openProject(beta)
 	h.settleTabs()
 	closeWindowViaRequest(t, h)
+	h.settleTabs()
 
 	if err := os.RemoveAll(beta); err != nil {
 		t.Fatal(err)
@@ -299,6 +300,7 @@ func TestWorkspaceSessionSkipsDeletedDirectoriesAndFallsBackActive(t *testing.T)
 		t.Fatalf("expected only alpha active, got tabs=%d", len(reopened.app.sessions.list))
 	}
 	closeWindowViaRequest(t, reopened)
+	reopened.settleTabs()
 
 	if err := os.RemoveAll(alpha); err != nil {
 		t.Fatal(err)
