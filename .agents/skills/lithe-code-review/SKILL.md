@@ -14,7 +14,8 @@ description: 面向 Lithe-IDEA 的轻量高信号代码审查 Skill（适用于�
 
 ## 铁律
 
-- **严格只读、不碰工作区**：不改仓库文件、不提交、不切分支、不建临时 worktree。用 `git show <head>:<path>`、`git diff`、`git grep ... <head>`、`git merge-tree` 完成读取；若当前工作区不在目标 head 或存在未提交改动，绝不把工作区脚本结果当成目标 head 结果。
+- **严格只读、零残留、不碰工作区**：不改仓库文件、不提交、不切分支、不建临时 worktree。拉取 PR head 统一用 `git fetch origin pull/<n>/head && PR_HEAD=$(git rev-parse FETCH_HEAD)` 获取提交 SHA，**严禁创建本地分支或 `refs/review/*`、`refs/tmp-*` 等持久化引用**；若写出过 `/tmp/*` 临时文件或复现目录，审查结束前必须 `rm -rf` 清理。
+- **严禁误读过期工作区**：当本地工作区 `HEAD` 与目标 `<head>` 不一致或存在未提交改动时，**严禁直接用 `read`/`sed`/`cat` 读工作区源码或对工作区跑校验脚本**，所有源码阅读与检索一律通过 `git show <head>:<path>`、`git diff`、`git grep ... <head>` 与 `git merge-tree` 完成。
 - **不预读大文档**：不要在看 diff 前通读整份 `.agents/skills/develop-lithe/SKILL.md` 或全部 Agent Notes；仅在 diff 明确触及对应领域时按需查阅相关小节（详细规则仍以 `develop-lithe` 与 `.agents/notes/implemented/` 为唯一真源）。
 - **事实与版本对齐**：
   - 绝不引用本次变更之外的无关文件或旧会话记忆；
@@ -33,7 +34,8 @@ description: 面向 Lithe-IDEA 的轻量高信号代码审查 Skill（适用于�
    - `git log --oneline <merge-base>..origin/main -- <本次改动的目录>`（检查 `origin/main` 近期是否已合入同类修复或等价 helper，防重复造轮子）。
 3. **PR 元数据与 CI 归因**（审查 GitHub PR 时必跑）：
    - `gh pr view <n> --json title,state,isDraft,mergeable,mergeStateStatus,baseRefOid,headRefOid,body`
-   - `gh pr checks <n>`；若有失败 job，拉 `--log-failed` 定位具体失败用例；若失败用例不在本 PR 改动路径且分支落后 `main`，**必跑** `git log --oneline <merge-base>..origin/main -- <失败测试所在路径>`（必要时加 `--grep`）确认 `origin/main` 是否已修，已修直接指明提交/PR 并建议 rebase。
+   - `gh pr checks <n>`；若有失败 job，先用 `gh run view <id> --log-failed`（配合 `grep -E 'FAIL:|--- FAIL'`）一次定位失败用例，**不要反复拉取全量 `--log`**。
+   - **无关 CI 失败点到为止**：若失败用例不在本 PR 改动路径且分支落后 `main`，跑 `git log --oneline <merge-base>..origin/main -- <失败测试所在路径>`（必要时加 `--grep`）确认 `origin/main` 是否已修；确认归因后直接给出结论（已修则建议 rebase，未修则指出属无关存量），**不要深挖无关存量用例的内部实现**。
 
 ---
 
@@ -68,10 +70,10 @@ description: 面向 Lithe-IDEA 的轻量高信号代码审查 Skill（适用于�
 - **检查测试是否绕过真实生产链路**：
   - UI 测试是不是直接调了内部 helper，跳过了真实点击/快捷键/关闭弹窗顺序；
   - 集成测试是不是把核心服务层 mock 掉了，导致真实服务方法（超时、封包、安全复验）实际零覆盖。
-- **查假绿写法**：fixture 测试无 `default` 的 `switch` 或 `continue` 静默跳过用例；后台 goroutine 闭包（含其调用的测试 helper）里误调 `t.Fatalf`；断言脆弱地绑死上游英文错误原文。
+- **查假绿写法**：fixture 测试无 `default` 的 `switch` 或 `continue` 静默跳过用例；后台 goroutine 闭包（含其调用的测试 helper）里误调 `t.Fatalf`；断言脆弱地绑死上游英文错误原文。**宣称某分支“未被测试覆盖”前，先通读该测试函数的全部步骤与断言**，避免漏看后半段步骤造成误报。
 
 ### 抓手 6：修复建议可行性自检
-写每条 Finding 的“修复方向”前，确认建议的具体 flag、API、字段或归属在目标层真的成立；拿不准实现细节时写清**目标语义与约束**，绝不编造跑不通的命令或不存在的接口。
+写每条 Finding 的“修复方向”前，确认建议的具体 flag、API、字段、测试或归属在当前代码类型结构下真的可写、可跑通（例如先看目标类型是否已建模远程上下文，或命令参数是否要求 reflog 而非裸 SHA）；拿不准实现细节时写清**目标语义与约束**，绝不编造跑不通的命令或不存在的接口。
 
 ---
 
