@@ -395,7 +395,7 @@ func (a *App) editorRunMenu(c ui.C, p *project, d *document, menu *ui.MenuItems)
 				a.openToolWindow(itemDebug)
 				p.debug.section = debugSectionThreads
 				p.debug.watch.input = expression
-				a.evaluateDebugInput(p)
+				a.evaluateDebugInput(p, surfaceContextMenu)
 			})
 		}
 		if sub.Item(i18n.Shared(language, "native.addToWatches")).Disabled(expression == "").Clicked() {

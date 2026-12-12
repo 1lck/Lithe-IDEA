@@ -2,9 +2,35 @@ package workbench
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
 )
+
+func recordedPerformedActions(l *treeRecordingLog) [][2]string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var actions [][2]string
+	for _, event := range l.events {
+		if event.Event == "app.action.performed" {
+			action, _ := event.Fields["action"].(string)
+			surface, _ := event.Fields["surface"].(string)
+			actions = append(actions, [2]string{action, surface})
+		}
+	}
+	return actions
+}
+
+func resetRecordedLog(l *treeRecordingLog) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.events = nil
+}
 
 // The Debug tool window's context menus copy what a stack frame, an instruction and a variable
 // show, show a frame's disassembly and the memory at an instruction, and disable, enable and
@@ -121,5 +147,139 @@ func TestDebugMenusCopyFramesAndVariablesAndToggleBreakpoints(t *testing.T) {
 	h.click(center(h.popupHit(h.shared("native.removeAll"))))
 	if len(d.breakpoints) != 0 {
 		t.Fatalf("breakpoints = %+v, want none", d.breakpoints)
+	}
+}
+
+func TestDebugVariableMenuAddToWatchesPreservesDraftAndLogsOnce(t *testing.T) {
+	h, p := pausedDebugSession(t)
+	defer releaseLaunchedDebug(h, p)
+	if err := h.driver.Resize(1280, 1400); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	h.showDebugSection(h.shared("debugger.threadsAndVariables"))
+	h.settle()
+
+	p.debug.watch.input = "keep_draft"
+	logger := &treeRecordingLog{}
+	h.app.logSink = logger
+	t.Cleanup(func() { h.app.logSink = nil })
+
+	h.rightClickNamed("count = 1")
+	h.click(center(h.popupHit(h.shared("native.addToWatches"))))
+	awaitStateWithin(t, h, 20*time.Second, "the added watch from variable menu", func() bool {
+		return len(p.debug.watch.entries) == 1 && p.debug.watch.entries[0].value == "42"
+	})
+
+	if got := p.debug.watch.entries[0]; got.expression != "count" || got.typeName != "int" || got.failure != "" {
+		t.Fatalf("watch = %+v, want count=42 int", got)
+	}
+	if p.debug.watch.input != "keep_draft" {
+		t.Errorf("watch input = %q, want preserved draft %q", p.debug.watch.input, "keep_draft")
+	}
+	want := [][2]string{{"debug.variable.addWatch", string(surfaceContextMenu)}}
+	if got := recordedPerformedActions(logger); !slices.Equal(got, want) {
+		t.Errorf("performed actions = %v, want %v", got, want)
+	}
+}
+
+func TestDebugVariableMenuAddToWatchesGuardsStaleAfter(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		stale func(a *App, p *project, session *debugSession)
+	}{
+		{
+			name:  "projectSwitched",
+			stale: func(a *App, _ *project, _ *debugSession) { a.project = &project{} },
+		},
+		{
+			name:  "sessionEnded",
+			stale: func(_ *App, p *project, session *debugSession) { p.debug.removeSession(session) },
+		},
+		{
+			name:  "resumed",
+			stale: func(_ *App, p *project, _ *debugSession) { p.debug.state = "running" },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			theme, colors := lightLook()
+			session := &debugSession{id: "session-1", generation: 1}
+			p := &project{}
+			p.debug.addSession(session)
+			p.debug.state = "paused"
+			p.debug.watch.input = "keep_draft"
+			logger := &treeRecordingLog{}
+			a := &App{
+				theme:          theme,
+				colors:         colors,
+				project:        p,
+				sessions:       &windowSessions{},
+				systemLanguage: i18n.English,
+				logSink:        logger,
+			}
+			node := &debugVarNode{name: "count", evaluateName: "count"}
+			armStale := false
+			page := ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func(c ui.C) {
+				if _, ok := c.Canvas().ClickTarget(); ok && armStale {
+					c.After(func() {
+						armStale = false
+						tc.stale(a, p, session)
+					})
+				}
+				k := c.Key("var")
+				row := ui.Row(k).Size(200, 24).Hit(ui.ID(k), "count")
+				a.debugVariableMenu(c, row, p, node)
+			}})
+			var invalidator app.Invalidator
+			driver, err := app.NewDriver(ui.Configure(page, app.Config{Width: 640, Height: 480, Invalidator: &invalidator}), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(driver.Close)
+			if err := driver.Pump(); err != nil {
+				t.Fatal(err)
+			}
+			findHit := func(label string) gfx.Hit {
+				t.Helper()
+				var found *gfx.Hit
+				hits := driver.Snapshot().Hits
+				for i := range hits {
+					if hits[i].Label == label && !hits[i].IsLabel && (found == nil || hits[i].Layer > found.Layer) {
+						found = &hits[i]
+					}
+				}
+				if found == nil {
+					t.Fatalf("hit %q not found in %+v", label, hits)
+				}
+				return *found
+			}
+
+			rc := center(findHit("count").Bounds)
+			if err := driver.ClickButton(rc.X, rc.Y, gfx.PointerButtonSecondary); err != nil {
+				t.Fatal(err)
+			}
+			if err := driver.Pump(); err != nil {
+				t.Fatal(err)
+			}
+
+			ic := center(findHit(i18n.Shared(a.language(), "native.addToWatches")).Bounds)
+			armStale = true
+			if err := driver.Click(ic.X, ic.Y); err != nil {
+				t.Fatal(err)
+			}
+			if err := driver.Pump(); err != nil {
+				t.Fatal(err)
+			}
+
+			if len(p.debug.watch.entries) != 0 {
+				t.Fatalf("stale callback added watches: %+v", p.debug.watch.entries)
+			}
+			if p.debug.watch.input != "keep_draft" {
+				t.Fatalf("watch input = %q, want %q", p.debug.watch.input, "keep_draft")
+			}
+			if got := recordedPerformedActions(logger); len(got) != 0 {
+				t.Fatalf("stale callback logged performed actions: %v", got)
+			}
+		})
 	}
 }

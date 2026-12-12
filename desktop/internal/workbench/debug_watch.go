@@ -84,14 +84,15 @@ func (w *debugWatch) valuesCleared() {
 	w.evaluated = nil
 }
 
-// addDebugWatch adds the typed expression as a watch and, while the debuggee is paused,
-// evaluates it at the current frame; a watch added while it runs is evaluated at the next stop.
-func (a *App) addDebugWatch(p *project) {
+// addDebugWatch adds the typed expression as a watch from surface and, while the debuggee is
+// paused, evaluates it at the current frame; a watch added while it runs is evaluated at the
+// next stop.
+func (a *App) addDebugWatch(p *project, surface actionSurface) {
 	expression := strings.TrimSpace(p.debug.watch.input)
 	if expression == "" {
 		return
 	}
-	a.performed("debug.watch.add", surfaceButton)
+	a.performed("debug.watch.add", surface)
 	p.debug.watch.input = ""
 	a.appendDebugWatch(p, expression)
 }
@@ -112,17 +113,17 @@ func (a *App) appendDebugWatch(p *project, expression string) {
 	}
 }
 
-// evaluateDebugInput evaluates the typed expression once at the selected frame with the DAP
-// "repl" context, the way IntelliJ IDEA's Evaluate field does, and keeps the expression in the
-// field so it can be changed and evaluated again.
-func (a *App) evaluateDebugInput(p *project) {
+// evaluateDebugInput evaluates the typed expression once from surface at the selected frame with
+// the DAP "repl" context, the way IntelliJ IDEA's Evaluate field does, and keeps the expression
+// in the field so it can be changed and evaluated again.
+func (a *App) evaluateDebugInput(p *project, surface actionSurface) {
 	d := &p.debug
 	w := &d.watch
 	expression := strings.TrimSpace(w.input)
 	if expression == "" || d.activeSession() == nil || d.state != "paused" || len(d.frames) == 0 {
 		return
 	}
-	a.performed("debug.evaluate", surfaceButton)
+	a.performed("debug.evaluate", surface)
 	w.rememberExpression(expression)
 	entry := &debugWatchEntry{expression: expression}
 	w.evaluated = entry
@@ -250,11 +251,11 @@ func (a *App) debugEvaluateField(c ui.C, p *project) {
 			if event.Release || !isDebugAddWatch(event) {
 				return gfx.EventResult{}
 			}
-			a.addDebugWatch(p)
+			a.addDebugWatch(p, surfaceShortcut)
 			return gfx.EventResult{Handled: true, Repaint: true}
 		})
 		if field.Submitted() {
-			c.After(func() { a.evaluateDebugInput(p) })
+			c.After(func() { a.evaluateDebugInput(p, surfaceShortcut) })
 		}
 		if len(w.history) > 0 {
 			// The recent expressions of this session: choosing one fills the field, to be
