@@ -2399,8 +2399,6 @@
     "git.compareWithHead": "Compare with HEAD",
     "git.compareWithPreviousTag": "Compare with previous tag",
     "git.conflictMarkersRemain": "Conflict markers remain in: {paths}",
-    "git.conflictedFile": "Stopped with {count} conflicted file. Resolve them in the changes list, then continue.",
-    "git.conflictedFiles": "Stopped with {count} conflicted files. Resolve them in the changes list, then continue.",
     "git.conflictsResolved": "All conflicts resolved. Continue to finish, or abort to undo.",
     "git.console.arguments.files": "… {count} more files",
     "git.console.arguments.references": "… {count} more references",
