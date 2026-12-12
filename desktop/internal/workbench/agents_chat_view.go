@@ -21,6 +21,7 @@ import (
 	"github.com/vivaui/viva/keymap"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/hovercard"
+	"github.com/vivaui/viva/ui/textview"
 )
 
 // The conversation view, the same in the Agent tool window and in an editor tab (agents_tab.go,
@@ -879,7 +880,7 @@ func (a *App) agentToolView(c ui.C, p *project, lang i18n.Language, conversation
 		serial := entry.Serial
 		c.After(func() { conversation.toggleExpanded(serial) })
 	}
-	ui.Column(c).FillWidth().Gap(6).Children(func() {
+	ui.Column(c).FillWidth().Gap(6).EllipsisTooltip(false).Children(func() {
 		if len(files) > 0 {
 			home, _ := os.UserHomeDir()
 			dir := agentFileDir(p, conversation)
@@ -930,7 +931,7 @@ func (a *App) agentToolView(c ui.C, p *project, lang i18n.Language, conversation
 		}
 		if open && output != "" {
 			a.agentStepCard(c).Children(func() {
-				ui.TextSelectionArea(c, conversation.selection(entry.Serial)).FillWidth().PadX(10).PadY(7).Children(func() {
+				ui.Column(c).FillWidth().PadX(10).PadY(7).Children(func() {
 					a.agentToolOutput(c, lang, conversation, entry, output)
 				})
 			})
@@ -938,60 +939,22 @@ func (a *App) agentToolView(c ui.C, p *project, lang i18n.Language, conversation
 	})
 }
 
-// agentToolOutput declares a tool call's output in the quiet monospaced text of a step's card:
-// its last lines, or all of it in a bounded scroll once the user shows it, and under it a toggle
-// between the two for output longer than its last lines, and a button that copies all of it.
+// agentToolOutput uses the same selectable virtual text viewport as the console. A tool's
+// first opening shows its tail; scrolling up detaches it from later output.
 func (a *App) agentToolOutput(c ui.C, lang i18n.Language, conversation *agentConversation, entry agents.Entry, output string) {
-	lines := strings.Count(output, "\n") + 1
-	long := lines > agentToolOutputLines
-	expanded := long && conversation.expandedOutput[entry.Serial]
-	text := func(c ui.C, value string, maxLines int) {
-		ui.Paragraph(c, strings.ReplaceAll(value, "\t", "    "), maxLines).
-			FontSize(agentCommandFontSize).LineHeight(agentCommandFontSize * 1.5).Mono().Color(a.colors.Subtle).FillWidth()
-	}
-	if expanded {
-		// Zero lines is no limit: the scroll bounds the whole output.
-		ui.Scroll(c.Part("output-scroll")).Scrollbars().FillWidth().MaxHeight(agentOutputScrollHeight).Children(func() {
-			text(c, output, 0)
-		})
-	} else {
-		text(c, lastLines(output, agentToolOutputLines), agentToolOutputLines)
-	}
+	state := conversation.toolOutput(entry.Serial, output)
+	state.view.Declare(c.Part("output-scroll"), textview.Spec{
+		Label: i18n.Shared(lang, "desktop.agents.step.output"), Source: state.lines,
+		Font:       gfx.TextStyle{Size: agentCommandFontSize, Mono: true, Color: a.colors.Subtle},
+		LineHeight: agentCommandFontSize * 1.5, Selection: a.colors.Selection,
+		Scroll: true, Follow: true, Wrap: true, Revision: state.revision, Copy: a.copyAgentText,
+	}).EllipsisTooltip(false).FillWidth().MaxHeight(agentOutputScrollHeight)
 	ui.Row(c).FillWidth().Gap(8).Items(ui.Center).PadSides(4, 0, 0, 0).Children(func() {
-		if long {
-			label, action := i18n.SharedFormat(lang, "desktop.agents.output.showAll", map[string]string{"lines": strconv.Itoa(lines)}), "agents.output.expand"
-			if expanded {
-				label, action = i18n.Shared(lang, "desktop.agents.output.collapse"), "agents.output.collapse"
-			}
-			if a.agentActionButton(c.Part("output-toggle"), label, agentOutputToggleIcon(expanded), true, "", false) {
-				serial, next := entry.Serial, !expanded
-				c.After(func() {
-					a.performed(action, surfaceButton)
-					if conversation.expandedOutput == nil {
-						conversation.expandedOutput = map[uint64]bool{}
-					}
-					if next {
-						conversation.expandedOutput[serial] = true
-					} else {
-						delete(conversation.expandedOutput, serial)
-					}
-				})
-			}
-		}
 		ui.Spacer(c)
 		if a.agentActionButton(c.Part("output-copy"), i18n.Shared(lang, "desktop.agents.output.copy"), icons.Copy, false, "", false) {
 			c.After(func() { a.copyAgentText(output) })
 		}
 	})
-}
-
-// agentOutputToggleIcon is the icon of the toggle that shows a tool call's whole output, or its
-// last lines again.
-func agentOutputToggleIcon(expanded bool) gfx.Icon {
-	if expanded {
-		return icons.ChevronUp
-	}
-	return icons.ChevronDown
 }
 
 // agentCommandCard declares a command the agent ran on its turn's rail: a step that says it ran
@@ -1005,7 +968,7 @@ func (a *App) agentCommandCard(c ui.C, p *project, lang i18n.Language, conversat
 	command, described := agentCommandOf(entry), entry.Command != ""
 	output := strings.TrimRight(entry.Output, "\n")
 	open := conversation.expanded[entry.Serial]
-	ui.Column(c).FillWidth().Gap(6).Children(func() {
+	ui.Column(c).FillWidth().Gap(6).EllipsisTooltip(false).Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
 			head := a.agentRowHead(c.Part("head"), title).Height(agentStepHeight).PadSides(0, 6, 0, 0)
 			head.Children(func() {
@@ -1047,7 +1010,7 @@ func (a *App) agentCommandCard(c ui.C, p *project, lang i18n.Language, conversat
 			})
 			if output != "" {
 				ui.Column(c).FillWidth().Height(1).Background(tones.line)
-				ui.TextSelectionArea(c, conversation.selection(entry.Serial)).FillWidth().PadSides(7, 10, 9, 10).Children(func() {
+				ui.Column(c).FillWidth().PadSides(7, 10, 9, 10).Children(func() {
 					a.agentToolOutput(c, lang, conversation, entry, output)
 				})
 			}

@@ -21,8 +21,6 @@ import (
 // permission requests and the plan.
 
 const (
-	// agentToolOutputLines is how many lines of a tool call's output a row shows.
-	agentToolOutputLines = 6
 	// agentPlanLines is how many plan entries the unfolded plan card shows.
 	agentPlanLines = 8
 	// agentPermissionPlaces is how many files of a tool call the permission card names.

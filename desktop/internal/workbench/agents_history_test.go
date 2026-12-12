@@ -700,3 +700,49 @@ func TestAgentHistorySubagentPillNotClippedAtNarrowSidebarWidth(t *testing.T) {
 		})
 	}
 }
+
+// Long session titles in the Agent history list truncate cleanly without popping up full-text
+// ellipsis tooltips on pointer hover.
+func TestAgentHistoryRowsSuppressEllipsisTooltips(t *testing.T) {
+	prefs := store.At(t.TempDir())
+	if err := prefs.Save(settingsFile, settings{Theme: themeDark, Language: "en", DisableAutoSave: true}); err != nil {
+		t.Fatal(err)
+	}
+	fake := &recordCore{lines: []uint64{10}}
+	h := newHarnessWithOptions(t, Options{
+		Kernel:      &testKernel{Client: core.NewClient()},
+		Store:       prefs,
+		Languages:   []string{"en"},
+		AgentKernel: agents.NewClient(fake),
+	})
+	root := t.TempDir()
+	h.open(root)
+	if err := h.driver.Resize(1200, 800); err != nil {
+		t.Fatal(err)
+	}
+	longTitle := "Investigate why repeated checkout requests under concurrency return HTTP 500 instead of reusing the idempotent order result"
+	v := &h.app.agentsView
+	v.catalog = []agents.CatalogAgent{{
+		PluginID: "dev.lithe.test.agent", AgentID: "sample", DisplayName: "Sample",
+		Forms: []string{"conversation"}, MayRun: true, ReadsSessions: true, MayReadSessions: true,
+	}}
+	v.configured = true
+	v.tab = agentsTabHistory
+	v.history = agentHistory{
+		loaded: true,
+		total:  1,
+		sessions: []agents.RecordedSession{
+			{Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "s1", Path: "/s1.jsonl", Cwd: root, Title: longTitle, MessageCount: 4},
+		},
+	}
+	v.history.rebuildRows()
+	h.click(center(h.button(itemAgents)))
+	h.app.post(func(a *App) { a.layout.right = 360 })
+	h.redraw()
+	h.settle()
+
+	titleRect := h.cutLabel(longTitle, func(gfx.Rect) bool { return true })
+	if tip, _ := h.restForTip(titleRect); tip != "" {
+		t.Fatalf("truncated Agent history row showed tooltip %q, want none", tip)
+	}
+}

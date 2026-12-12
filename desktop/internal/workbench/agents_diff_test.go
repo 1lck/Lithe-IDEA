@@ -10,6 +10,8 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui/textview"
 )
 
 // agentTurnWith is conversation's first turn, in progress, with events applied.
@@ -144,13 +146,13 @@ func TestAgentChangedFileOpensWorkingDiffOrSavedDiffTab(t *testing.T) {
 	}
 }
 
-// A tool call's long output shows its last lines with a button that shows all of it and one
-// that collapses it again; Copy output copies the whole output.
-func TestAgentToolOutputProgressiveExpandAndCopy(t *testing.T) {
+// The virtual text view opens at the tail, scrolls inside the card and supports both selecting
+// part of the output and copying the complete output.
+func TestAgentToolOutputVirtualScrollAndCopy(t *testing.T) {
 	conversation := sampleAgentConversation()
-	lines := make([]string, 12)
+	lines := make([]string, 200)
 	for i := range lines {
-		lines[i] = fmt.Sprintf("line %02d", i+1)
+		lines[i] = fmt.Sprintf("line %03d", i+1)
 	}
 	output := strings.Join(lines, "\n")
 	agentTurnWith(conversation,
@@ -160,22 +162,76 @@ func TestAgentToolOutputProgressiveExpandAndCopy(t *testing.T) {
 	conversation.toggleExpanded(serial)
 	h, _ := showAgentConversationWith(t, conversation)
 
-	if !h.shows("line 12") || h.shows("line 06") || !h.shows("Show full output (12 lines)") {
-		t.Fatal("the folded output does not show its last six lines and the button that shows all")
+	if h.shows("Show full output") || h.shows("Collapse output") {
+		t.Fatal("tool output should scroll directly without an expand/collapse button")
 	}
-	h.clickNamed("Show full output (12 lines)")
+	if !h.shows("line 200") || h.shows("line 001") {
+		t.Fatal("first opening should show the tail of long tool output, not its beginning")
+	}
+	state := conversation.toolOutputs[serial]
+	if state == nil {
+		t.Fatal("missing virtualized output state for expanded tool call")
+	}
+	first, end := state.view.Visible()
+	if first <= 0 || end != len(lines) {
+		t.Fatalf("initial visible range = [%d, %d) for %d lines; want only the tail", first, end, len(lines))
+	}
+	line := h.labelBounds("line 199")
+	at := gfx.Point{X: line.X + line.Width/2, Y: line.Y + line.Height/2}
+	for _, step := range []struct {
+		delta float32
+		line  string
+	}{{-10000, "line 001"}, {10000, "line 200"}} {
+		if err := h.driver.Scroll(gfx.ScrollEvent{X: at.X, Y: at.Y, DeltaY: step.delta, Precise: true}); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+		if !h.shows(step.line) {
+			t.Fatalf("wheel inside output did not reveal %q", step.line)
+		}
+	}
+
+	from, okFrom := state.view.PointOf(textview.Point{Line: 198, Byte: 0})
+	to, okTo := state.view.PointOf(textview.Point{Line: 198, Byte: len("line 199")})
+	if !okFrom || !okTo {
+		t.Fatal("line 199 was not in the text viewport after scrolling back")
+	}
+	h.drag(from, to)
 	h.settle()
-	if !conversation.expandedOutput[serial] || !h.shows("line 01") || !h.shows("Collapse output") {
-		t.Fatal("Show full output did not show the whole output")
+	if got := state.view.Text(); got != "line 199" {
+		t.Fatalf("drag selected %q, want only line 199", got)
 	}
-	h.clickNamed("Collapse output")
-	h.settle()
-	if conversation.expandedOutput[serial] || h.shows("line 06") {
-		t.Fatal("Collapse output did not fold the output again")
+	if got := h.copyShortcut(); got != "line 199" {
+		t.Fatalf("keyboard copy after selecting one row = %q, want only line 199", got)
 	}
+
 	h.clickNamed("Copy output")
 	h.settle()
 	if got := h.driver.Clipboard(); got != output {
-		t.Fatalf("Copy output copied %q, want the whole output", got)
+		t.Fatalf("Copy output copied %d bytes, want full %d-byte output", len(got), len(output))
+	}
+}
+
+// Truncated tool call titles and commands in the Agent stream do not show ellipsis hover tooltips.
+func TestAgentToolCallsSuppressEllipsisTooltips(t *testing.T) {
+	conversation := sampleAgentConversation()
+	longCmd := "rg --files -g AGENTS.md -g SKILL.md -g '*feature-matrix*' .agents shared/platform-feature-matrix scripts/desktop/verify/long-command-argument-tail | head -100"
+	longTitle := "Inspect the workspace configuration and compare every transitive module entry across all directories before running verification"
+	agentTurnWith(conversation,
+		agents.Event{Kind: "toolCall", Turn: 1, ToolCallID: "c1", ToolKind: "execute", Status: "completed", Title: longCmd, Output: "ok"},
+		agents.Event{Kind: "toolCall", Turn: 1, ToolCallID: "t1", ToolKind: "other", Status: "completed", Title: longTitle, Output: "done"},
+	)
+	h, _ := showAgentConversationWith(t, conversation)
+	h.app.post(func(a *App) { a.layout.right = 360 })
+	h.redraw()
+	h.settle()
+
+	cmdRect := h.cutLabel(longCmd, func(gfx.Rect) bool { return true })
+	if tip, _ := h.restForTip(cmdRect); tip != "" {
+		t.Fatalf("truncated command tool call showed tooltip %q, want none", tip)
+	}
+	titleRect := h.cutLabel(longTitle, func(gfx.Rect) bool { return true })
+	if tip, _ := h.restForTip(titleRect); tip != "" {
+		t.Fatalf("truncated tool call title showed tooltip %q, want none", tip)
 	}
 }
