@@ -10,6 +10,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/gfx"
 )
 
 // agentTurnWith is conversation's first turn, in progress, with events applied.
@@ -144,13 +145,13 @@ func TestAgentChangedFileOpensWorkingDiffOrSavedDiffTab(t *testing.T) {
 	}
 }
 
-// A tool call's long output shows its last lines with a button that shows all of it and one
-// that collapses it again; Copy output copies the whole output.
-func TestAgentToolOutputProgressiveExpandAndCopy(t *testing.T) {
+// A tool call's output renders directly in a bounded virtualized scroll list with no expand/collapse
+// toggle, only laying out visible rows; scrolling reaches the end and Copy output copies all lines.
+func TestAgentToolOutputVirtualScrollAndCopy(t *testing.T) {
 	conversation := sampleAgentConversation()
-	lines := make([]string, 12)
+	lines := make([]string, 200)
 	for i := range lines {
-		lines[i] = fmt.Sprintf("line %02d", i+1)
+		lines[i] = fmt.Sprintf("line %03d", i+1)
 	}
 	output := strings.Join(lines, "\n")
 	agentTurnWith(conversation,
@@ -160,22 +161,57 @@ func TestAgentToolOutputProgressiveExpandAndCopy(t *testing.T) {
 	conversation.toggleExpanded(serial)
 	h, _ := showAgentConversationWith(t, conversation)
 
-	if !h.shows("line 12") || h.shows("line 06") || !h.shows("Show full output (12 lines)") {
-		t.Fatal("the folded output does not show its last six lines and the button that shows all")
+	if h.shows("Show full output") || h.shows("Collapse output") {
+		t.Fatal("tool output should scroll directly without an expand/collapse button")
 	}
-	h.clickNamed("Show full output (12 lines)")
+	if !h.shows("line 001") {
+		t.Fatal("virtualized tool output does not show its first line")
+	}
+	state := conversation.toolOutputs[serial]
+	if state == nil {
+		t.Fatal("missing virtualized output state for expanded tool call")
+	}
+	first, last := state.list.Visible()
+	if first < 0 || last < first || last-first+1 >= len(lines) {
+		t.Fatalf("visible range = [%d, %d] for %d lines; want bounded virtualization", first, last, len(lines))
+	}
+	if h.shows("line 200") {
+		t.Fatal("line 200 should not be rendered before scrolling to the end")
+	}
+
+	h.app.post(func(*App) { state.list.ScrollToEnd() })
 	h.settle()
-	if !conversation.expandedOutput[serial] || !h.shows("line 01") || !h.shows("Collapse output") {
-		t.Fatal("Show full output did not show the whole output")
+	if !h.shows("line 200") {
+		t.Fatal("scrolling tool output to end did not reveal line 200")
 	}
-	h.clickNamed("Collapse output")
-	h.settle()
-	if conversation.expandedOutput[serial] || h.shows("line 06") {
-		t.Fatal("Collapse output did not fold the output again")
-	}
+
 	h.clickNamed("Copy output")
 	h.settle()
 	if got := h.driver.Clipboard(); got != output {
-		t.Fatalf("Copy output copied %q, want the whole output", got)
+		t.Fatalf("Copy output copied %d bytes, want full %d-byte output", len(got), len(output))
+	}
+}
+
+// Truncated tool call titles and commands in the Agent stream do not show ellipsis hover tooltips.
+func TestAgentToolCallsSuppressEllipsisTooltips(t *testing.T) {
+	conversation := sampleAgentConversation()
+	longCmd := "rg --files -g AGENTS.md -g SKILL.md -g '*feature-matrix*' .agents shared/platform-feature-matrix scripts/desktop/verify/long-command-argument-tail | head -100"
+	longTitle := "Inspect the workspace configuration and compare every transitive module entry across all directories before running verification"
+	agentTurnWith(conversation,
+		agents.Event{Kind: "toolCall", Turn: 1, ToolCallID: "c1", ToolKind: "execute", Status: "completed", Title: longCmd, Output: "ok"},
+		agents.Event{Kind: "toolCall", Turn: 1, ToolCallID: "t1", ToolKind: "other", Status: "completed", Title: longTitle, Output: "done"},
+	)
+	h, _ := showAgentConversationWith(t, conversation)
+	h.app.post(func(a *App) { a.layout.right = 360 })
+	h.redraw()
+	h.settle()
+
+	cmdRect := h.cutLabel(longCmd, func(gfx.Rect) bool { return true })
+	if tip, _ := h.restForTip(cmdRect); tip != "" {
+		t.Fatalf("truncated command tool call showed tooltip %q, want none", tip)
+	}
+	titleRect := h.cutLabel(longTitle, func(gfx.Rect) bool { return true })
+	if tip, _ := h.restForTip(titleRect); tip != "" {
+		t.Fatalf("truncated tool call title showed tooltip %q, want none", tip)
 	}
 }

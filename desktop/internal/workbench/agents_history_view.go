@@ -425,7 +425,7 @@ func (a *App) agentHistoryList(c ui.C, p *project, lang i18n.Language) {
 		default:
 			a.agentHistoryMoreRow(row, p, lang)
 		}
-	}).Label(i18n.Shared(lang, "desktop.agents.history")).Scrollbars().Grow(1).Shrink(1).MinHeight(0).FillWidth().PadSides(0, 8, 16, 8).Gap(0)
+	}).Label(i18n.Shared(lang, "desktop.agents.history")).Scrollbars().EllipsisTooltip(false).Grow(1).Shrink(1).MinHeight(0).FillWidth().PadSides(0, 8, 16, 8).Gap(0)
 	if index, ok := list.Submitted(); ok && index < len(rows) {
 		switch item := rows[index]; item.kind {
 		case agentRowGroup:

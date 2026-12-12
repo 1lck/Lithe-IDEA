@@ -227,12 +227,12 @@ type agentConversation struct {
 	expanded map[uint64]bool
 	folded   map[uint64]bool
 	// diffs are the Core comparisons of the file changes tool calls carry, by the entry's serial;
-	// expandedOutput are the tool calls whose whole output is shown, and expandedDiff the
-	// permission requests whose change preview the user showed (true) or hid (false), absent
-	// while it follows its size (agents_diff.go).
-	diffs          map[uint64]*agentEntryDiff
-	expandedOutput map[uint64]bool
-	expandedDiff   map[uint64]bool
+	// toolOutputs keeps the virtualized scroll list and split lines of each tool call's output;
+	// expandedDiff are the permission requests whose change preview the user showed (true) or hid
+	// (false), absent while it follows its size (agents_diff.go).
+	diffs        map[uint64]*agentEntryDiff
+	toolOutputs  map[uint64]*agentToolOutputState
+	expandedDiff map[uint64]bool
 	// diffCollapsed holds diff cards the user folded, by entry serial.
 	diffCollapsed map[uint64]bool
 	// diffUnified holds diff cards switched to unified in a wide host, by entry serial.
@@ -409,9 +409,9 @@ func (conversation *agentConversation) pruneSelections() {
 			delete(conversation.diffs, serial)
 		}
 	}
-	for serial := range conversation.expandedOutput {
+	for serial := range conversation.toolOutputs {
 		if !serials[serial] {
-			delete(conversation.expandedOutput, serial)
+			delete(conversation.toolOutputs, serial)
 		}
 	}
 	for _, state := range []map[uint64]bool{conversation.expandedDiff, conversation.diffCollapsed, conversation.diffUnified} {
@@ -421,6 +421,35 @@ func (conversation *agentConversation) pruneSelections() {
 			}
 		}
 	}
+}
+
+// agentToolOutputState caches a tool call's split output lines and virtualized list scroll state
+// so long outputs only lay out and paint visible rows.
+type agentToolOutputState struct {
+	source string
+	lines  []string
+	list   ui.ListState
+}
+
+// toolOutput returns the cached virtual-list state for serial's output, re-splitting only when the
+// output text changes.
+func (conversation *agentConversation) toolOutput(serial uint64, output string) *agentToolOutputState {
+	if conversation.toolOutputs == nil {
+		conversation.toolOutputs = map[uint64]*agentToolOutputState{}
+	}
+	state := conversation.toolOutputs[serial]
+	if state == nil {
+		state = &agentToolOutputState{
+			list: ui.ListState{NoTypeahead: true},
+		}
+		conversation.toolOutputs[serial] = state
+	}
+	if state.lines == nil || state.source != output {
+		normalized := strings.ReplaceAll(strings.ReplaceAll(output, "\r\n", "\n"), "\t", "    ")
+		state.source = output
+		state.lines = strings.Split(normalized, "\n")
+	}
+	return state
 }
 
 // toggleExpanded shows or hides the text of the thought, or the output of the tool call, with

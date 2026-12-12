@@ -2259,23 +2259,6 @@
       ]
     },
     {
-      "id": "desktop.agents.output.showAll",
-      "description": "Button under a shortened tool output that shows all of it; lines is its line count",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "lines": "string"
-      }
-    },
-    {
-      "id": "desktop.agents.output.collapse",
-      "description": "Button under an expanded tool output that shortens it again",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.agents.output.copy",
       "description": "Button that copies the whole output of a tool call",
       "platforms": [
@@ -2733,8 +2716,6 @@
       "desktop.agents.diff.truncated": "Showing first {shown} of {total} changed lines",
       "desktop.agents.diff.before": "Before",
       "desktop.agents.diff.after": "After",
-      "desktop.agents.output.showAll": "Show full output ({lines} lines)",
-      "desktop.agents.output.collapse": "Collapse output",
       "desktop.agents.output.copy": "Copy output",
       "desktop.agents.sendToAgent": "Add to Agent",
       "desktop.agents.sendSelectionToAgent": "Add Selection to Agent",
@@ -3054,8 +3035,6 @@
       "desktop.agents.diff.truncated": "已显示前 {shown} 行（共 {total} 行变更）",
       "desktop.agents.diff.before": "修改前",
       "desktop.agents.diff.after": "修改后",
-      "desktop.agents.output.showAll": "展开完整输出（共 {lines} 行）",
-      "desktop.agents.output.collapse": "收起输出",
       "desktop.agents.output.copy": "复制输出",
       "desktop.agents.sendToAgent": "添加到 Agent",
       "desktop.agents.sendSelectionToAgent": "添加选中代码到 Agent",
