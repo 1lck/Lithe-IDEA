@@ -43,7 +43,7 @@ func TestAgentSidebarDiffUsesLatestEditAndScrolls(t *testing.T) {
 	if d.file.Additions != 140 || !h.shows(title) || !h.shows("+140") || h.shows("diff line 000") {
 		t.Fatal("expected the latest edit, collapsed with its own counts")
 	}
-	at := center(h.hitLabeled("sidebar.go"))
+	at := center(sidebarDiffHit(t, h, conversation, "sidebar.go"))
 	h.click(at)
 	h.redraw()
 	prompt := h.hitLabeled("Prompt")
@@ -65,11 +65,11 @@ func TestAgentSidebarDiffUsesLatestEditAndScrolls(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.redraw()
-	h.clickNamed("sidebar.go")
+	h.click(center(sidebarDiffHit(t, h, conversation, "sidebar.go")))
 	if h.shows("diff line 000") {
 		t.Fatal("collapsing file left the comparison visible")
 	}
-	h.clickNamed(i18n.Shared(h.app.language(), "desktop.agents.diff.openFile"))
+	h.click(center(sidebarDiffHit(t, h, conversation, i18n.Shared(h.app.language(), "desktop.agents.diff.openFile"))))
 
 	h.settleUntil("sidebar file opened", func() bool { return h.shows("sidebar.go") && h.shows("diff line 000") })
 	fixturePrompt(conversation.transcript, "One more change")
@@ -78,4 +78,21 @@ func TestAgentSidebarDiffUsesLatestEditAndScrolls(t *testing.T) {
 	if h.shows(title) {
 		t.Fatal("summary still visible during the next turn")
 	}
+}
+
+// sidebarDiffHit returns the hit bounds of a control inside the conversation's sidebar diff
+// section, below the prompt card, so a same-named row in the Project tree is never chosen.
+func sidebarDiffHit(t *testing.T, h *harness, conversation *agentConversation, label string) gfx.Rect {
+	t.Helper()
+	frame := conversation.frameBox.Rect()
+	prompt := h.hitLabeled("Prompt")
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Label == label && !hit.IsLabel &&
+			hit.Bounds.X >= frame.X && hit.Bounds.X < frame.Right() &&
+			hit.Bounds.Y >= prompt.Bottom() && hit.Bounds.Y < frame.Bottom() {
+			return hit.Bounds
+		}
+	}
+	t.Fatalf("no sidebar diff control named %q inside %+v below prompt %+v", label, frame, prompt)
+	return gfx.Rect{}
 }
