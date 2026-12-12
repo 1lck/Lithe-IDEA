@@ -61,6 +61,11 @@ taken now:
 - 3f7979e4  the cursor shape and thickness are chosen in the settings; here DECSCUSR 0
 - 8a7476b6  also gives the chosen shape back, and the thickness applies to a shape a
             program asks for
+- bb648fae  Primary+= / Primary++ / Primary+- / Primary+0 step and reset the terminal's
+- c68a93b0  font size, and Primary+wheel (when no program reports the mouse) steps it too
+            with a per-view trackpad accumulator and a debounced save; here the size is
+            stored in the workbench's font preferences for the Terminal scope, bounded by
+            fontprefs.MinSize..MaxSize and defaulting to fontprefs.DefaultSize
 
 desktop/internal/term follows Motty's internal/term at e01cb476 (2026-12-01): every Motty
 change to it since the port was merged in, among them the cleared screen kept in the

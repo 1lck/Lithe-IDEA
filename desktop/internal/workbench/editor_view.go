@@ -438,8 +438,8 @@ func (a *App) terminalView(c ui.C, t *terminal) {
 	a.terminalGrid(c, name, t)
 }
 
-// terminalGrid owns terminal input in either layout. A focused grid's Find chord
-// takes precedence over the window's Find binding.
+// terminalGrid owns terminal input in either layout. A focused grid's Find and zoom
+// chords take precedence over the window's editor Find and folding bindings.
 func (a *App) terminalGrid(c ui.C, name string, t *terminal) {
 	box := ui.Control(c.Part(name), a.text.Terminal.Label, &t.input).Fill().Draw(t.draw)
 	if t.refocusGrid {
@@ -456,6 +456,7 @@ func (a *App) terminalGrid(c ui.C, name string, t *terminal) {
 			a.performed("terminal.find.open", surfaceShortcut)
 		})
 	}
+	a.terminalZoomShortcuts(c, box)
 	a.terminalMenu(c, box, t)
 }
 
