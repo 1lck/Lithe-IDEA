@@ -26,6 +26,7 @@
 3. PR 描述必须以 `.github/pull_request_template.md` 为骨架逐项填写（关联 Issue、变更类型、改动细节、单平台 feat 的跟进 Issue、功能矩阵与日志检查项）；`gh pr create` 带 `--body` / `--body-file` 时不会自动套用模板，必须先读取模板。
 4. 默认创建 Draft PR（`gh pr create --draft`），仅触发 Linux 检查；本地验证通过、可评审后再 `gh pr ready` 跑完整 CI。标记 ready 后把修改攒在一起再 push，不要为了看 CI 反复 push（避免触发 Actions 用量限制）。
 5. 发现既有债务（无用代码、可重构之处、未沉入 Core 的逻辑）必须当次建 `refactor` Issue，不接受“以后再改”；规则以 `develop-lithe` 第九节为准。
+6. PR 截图和文档图片不得提交到 `main` 分支（如 `docs/assets/`、`docs/visual-qa/`）；人工提交用 GitHub PR 附件，脚本或 Agent 推送到独立孤儿分支 `assets` 后用 raw URL 引用，细则见 `develop-lithe` 第五节。
 
 ## 插件契约只在 Rust Core
 
