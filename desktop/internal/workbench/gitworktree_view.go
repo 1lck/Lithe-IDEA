@@ -767,7 +767,7 @@ func (a *App) drawWorktreeBatchDialog(c ui.C, p *project) {
 	}
 	result := p.worktrees.dialog == worktreeDialogBatchResult
 	open := true
-	prompt := i18n.SharedFormat(lang, "desktop.worktree.batchPrompt", map[string]string{"count": strconv.Itoa(b.count)})
+	prompt := b.prompt(a)
 	if result {
 		prompt = b.result(a)
 	}
