@@ -27,7 +27,7 @@ const registeredApplicationsKey = `Software\RegisteredApplications`
 var assocQuery = windows.NewLazySystemDLL("shlwapi.dll").NewProc("AssocQueryStringW")
 var associationChanged = windows.NewLazySystemDLL("shell32.dll").NewProc("SHChangeNotify")
 
-type nativeState struct{ executable string }
+type nativeState struct{ executable, folderCommand string }
 
 type registryValue struct{ path, name, text string }
 
@@ -122,6 +122,13 @@ func readNative(ctx context.Context, formats []core.FileAssociationFormat) (Stat
 		return State{}, err
 	}
 	state := State{Formats: formats, Available: info.Mode().IsRegular() && strings.EqualFold(filepath.Base(executable), "lithe.exe"), native: nativeState{executable: executable}}
+	state.FolderMenuSupported = true
+	command, err := readFolderCommand()
+	if err != nil {
+		return State{}, err
+	}
+	state.native.folderCommand = command
+	state.FolderMenuEnabled = strings.EqualFold(command, folderCommand(executable))
 	for _, format := range formats {
 		if err := ctx.Err(); err != nil {
 			return State{}, err
