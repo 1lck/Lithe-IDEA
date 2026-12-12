@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.agents.sidebarDiff.title",
+      "description": "Title of the changed files list under the sidebar chat, shown once the agent's work has come to rest; each file lists every recorded edit separately.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.sidebarDiff.edit",
+      "description": "Header numbering one of several recorded edits to the same file, in the order the agent made them.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "index": "string",
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.sidebarDiff.partial",
+      "description": "Notice in the changed files list when events of the transcript were lost or its oldest rows dropped, so some edits may be missing.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.sidebarDiff.unavailable",
+      "description": "The recorded edit cannot be shown as a text diff.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.sidebarDiff.noTextChanges",
+      "description": "The recorded edit has no textual difference.",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.agents.sidebarDiff.title": "Changed files · Recorded edits",
+      "desktop.agents.sidebarDiff.edit": "Edit {index} of {count}",
+      "desktop.agents.sidebarDiff.partial": "Part of this transcript was lost or dropped, so some edits may be missing from this list.",
+      "desktop.agents.sidebarDiff.unavailable": "Text diff unavailable",
+      "desktop.agents.sidebarDiff.noTextChanges": "No text changes"
+    },
+    "zh-CN": {
+      "desktop.agents.sidebarDiff.title": "变更文件 · 逐次编辑",
+      "desktop.agents.sidebarDiff.edit": "第 {index} 次编辑，共 {count} 次",
+      "desktop.agents.sidebarDiff.partial": "本次记录有部分内容丢失或已被裁掉，列表可能缺少部分编辑。",
+      "desktop.agents.sidebarDiff.unavailable": "无法显示文本差异",
+      "desktop.agents.sidebarDiff.noTextChanges": "没有文本变更"
+    }
+  }
+}

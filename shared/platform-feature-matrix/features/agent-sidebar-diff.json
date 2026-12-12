@@ -1,0 +1,33 @@
+{
+  "id": "agent-sidebar-diff",
+  "area": "AI",
+  "group": "Agent",
+  "capability": "Agent 工作结束后，在侧栏对话底部列出本次会话变更的文件，按文件逐次展开每一次已记录的编辑差异，可滚动查看并打开文件。",
+  "owner": "AI / 插件平台",
+  "verification": "用合成会话测试：回合进行中、等待授权、提问或排队时不显示，回合结束后显示、新回合开始又隐藏；空列表不显示；同一文件多次编辑逐次列出；折叠、展开、长差异滚动、打开文件、输入框焦点与草稿不受影响；记录不完整时有提示；独立 Agent 编辑标签无此区块。",
+  "notes": "列表来自会话文件投影和已完成的工具调用；工具可能只记录被替换的片段，无法可靠算出文件净变化，所以每次编辑单独列出，文件合计只在每次编辑都比较完成后显示。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/agents_sidebar_diff_view.go",
+      "desktop/internal/workbench/agents_sidebar_diff_test.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/agents_sidebar_diff_view.go",
+      "desktop/internal/workbench/agents_sidebar_diff_test.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/agents_sidebar_diff_view.go",
+      "desktop/internal/workbench/agents_sidebar_diff_test.go"
+    ]
+  }
+}

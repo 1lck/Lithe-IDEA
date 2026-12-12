@@ -238,6 +238,9 @@ type agentConversation struct {
 	diffCollapsed map[uint64]bool
 	// diffUnified holds diff cards switched to unified in a wide host, by entry serial.
 	diffUnified map[uint64]bool
+	// sidebarDiff lays out the changed files the tool window lists under the chat once the
+	// agent's work has come to rest; nil until the session changed a file (agents_sidebar_diff.go).
+	sidebarDiff *agentSidebarDiffState
 	// turnTimes is when each turn the window saw started and ended, by turn; timed is the turn
 	// in progress being timed and sentAt when the prompt waiting for its turn was sent.
 	turnTimes map[uint64]agentTurnTime

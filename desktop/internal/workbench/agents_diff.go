@@ -82,6 +82,7 @@ type agentEntryDiff struct {
 	previewChanged   int
 	totalChanged     int
 	previewTruncated bool
+	sidebarHunks     []agentSidebarHunk
 }
 
 // agentDiffRequest is a comparison the paint asked for, started at the end of the paint.
@@ -162,11 +163,15 @@ func (a *App) flushAgentDiffs() {
 		d.loading = true
 		a.background(request.p, kernelCallTimeout, func(ctx context.Context) func(*App) {
 			file, err := comparer.CompareTexts(ctx, request.oldText, request.newText)
+			hunks := agentSidebarHunks(file.Lines)
 			return func(a *App) {
 				if request.conversation.diffs[request.serial] != d || d.sig != request.sig {
 					return
 				}
 				d.loading = false
+				if sidebar := request.conversation.sidebarDiff; sidebar != nil {
+					sidebar.dirty = true
+				}
 				if err != nil {
 					if !errors.Is(err, context.Canceled) {
 						a.backgroundFailed("agents_diff", err)
@@ -175,7 +180,7 @@ func (a *App) flushAgentDiffs() {
 					return
 				}
 				file.Path, file.Status = request.path, agentDiffStatus(request.added)
-				d.file, d.ready = file, true
+				d.file, d.ready, d.sidebarHunks = file, true, hunks
 				d.preview, d.totalChanged, d.previewTruncated = agentDiffPreviewLines(file.Lines, agentDiffContextLines, agentDiffPreviewMax)
 				d.previewChanged = 0
 				for _, line := range d.preview {
