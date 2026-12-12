@@ -225,6 +225,13 @@
       "parameters": {
         "count": "string"
       }
+    },
+    {
+      "id": "desktop.contextMenu.createLocalHistoryEntry",
+      "description": "Local History submenu in editor, tab, and project tree context menus: create a manual local history snapshot with an optional label",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -258,7 +265,8 @@
       "desktop.contextMenu.showLineNumbers": "Show Line Numbers",
       "desktop.contextMenu.findInSelectedScope": "Find in Selected Scope…",
       "desktop.contextMenu.commitFile": "Commit 1 File…",
-      "desktop.contextMenu.commitFiles": "Commit {count} Files…"
+      "desktop.contextMenu.commitFiles": "Commit {count} Files…",
+      "desktop.contextMenu.createLocalHistoryEntry": "Create Local History Entry…"
     },
     "zh-CN": {
       "desktop.contextMenu.docComments": "文档注释",
@@ -290,7 +298,8 @@
       "desktop.contextMenu.showLineNumbers": "显示行号",
       "desktop.contextMenu.findInSelectedScope": "在所选范围中查找…",
       "desktop.contextMenu.commitFile": "提交 1 个文件…",
-      "desktop.contextMenu.commitFiles": "提交 {count} 个文件…"
+      "desktop.contextMenu.commitFiles": "提交 {count} 个文件…",
+      "desktop.contextMenu.createLocalHistoryEntry": "创建本地历史记录…"
     }
   }
 }

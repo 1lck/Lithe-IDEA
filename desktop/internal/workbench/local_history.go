@@ -278,6 +278,19 @@ type localHistoryState struct {
 	want string
 	// wantEvent and wantFile preserve the selection across directory refreshes.
 	wantEvent, wantFile string
+	// create holds the Create Local History Entry prompt modal state.
+	create localHistoryCreatePrompt
+}
+
+// localHistoryCreatePrompt is the modal state for creating a labeled manual local history entry.
+type localHistoryCreatePrompt struct {
+	open  bool
+	busy  bool
+	seq   uint64
+	path  string
+	rel   string
+	label ui.Field
+	err   string
 }
 
 // projectDirectoryRelative returns path relative to root ("" for root itself), or false when
@@ -328,12 +341,13 @@ func (a *App) openLocalHistoryAt(p *project, path, want string) {
 	}
 	h := &p.history
 	gen := h.gen + 1
+	create := h.create
 	diff, hidden := h.diff, h.identicalHidden
 	if !h.open || h.directory || h.path != path {
 		a.releaseLocalHistoryDiff(p)
 		diff, hidden = nil, false
 	}
-	*h = localHistoryState{open: true, loading: true, gen: gen, path: path, rel: rel, selected: -1, selectedEvent: -1, selectedFile: -1, want: want, diff: diff, identicalHidden: hidden}
+	*h = localHistoryState{open: true, loading: true, gen: gen, path: path, rel: rel, selected: -1, selectedEvent: -1, selectedFile: -1, want: want, diff: diff, identicalHidden: hidden, create: create}
 	a.background(p, 10*time.Second, func(ctx context.Context) func(*App) {
 		entries, err := kernel.HistoryEntries(ctx, root, storage, rel)
 		return func(a *App) {
@@ -388,6 +402,7 @@ func (a *App) openDirectoryLocalHistoryAt(p *project, path string, deletedOnly b
 	}
 	h := &p.history
 	gen := h.gen + 1
+	create := h.create
 	diff, hidden := h.diff, h.identicalHidden
 	if !h.open || !h.directory || h.path != path {
 		a.releaseLocalHistoryDiff(p)
@@ -399,6 +414,7 @@ func (a *App) openDirectoryLocalHistoryAt(p *project, path string, deletedOnly b
 		selected: -1, selectedEvent: -1, selectedFile: -1,
 		wantEvent: wantEvent, wantFile: wantFile,
 		diff: diff, identicalHidden: hidden,
+		create: create,
 	}
 	a.background(p, 10*time.Second, func(ctx context.Context) func(*App) {
 		result, err := kernel.HistoryDirectoryEvents(ctx, root, storage, rel, deletedOnly)
@@ -865,4 +881,173 @@ func (a *App) localHistoryActor(entry core.HistoryEntry) string {
 		}
 	}
 	return a.text.History.Actor(entry.Actor.Kind, name)
+}
+
+// openCreateLocalHistoryEntry opens the prompt modal to record a manual snapshot of path with an
+// optional user label. Remote workspaces, standalone files, directories and oversized editors are
+// ignored or refused before opening.
+func (a *App) openCreateLocalHistoryEntry(p *project, path string) {
+	if _, ok := a.kernel.(localHistoryKernel); !ok {
+		return
+	}
+	if p == nil || p.standalone || a.refuseRemote(p, "local_history") {
+		return
+	}
+	rel, inside := projectRelative(p.root, path)
+	if !inside || rel == "" {
+		return
+	}
+	if d := p.docs.byPath(path); d != nil && a.refuseLarge(d) {
+		return
+	}
+	if _, ok := a.localHistoryDirectory(p.root); !ok {
+		return
+	}
+	if p.history.create.busy {
+		return
+	}
+	nextSeq := p.history.create.seq + 1
+	p.history.create = localHistoryCreatePrompt{open: true, seq: nextSeq, path: path, rel: rel}
+	p.history.create.label.SetText("")
+	a.invalidator.Invalidate()
+}
+
+// closeCreateLocalHistoryEntry dismisses the create-entry modal when no write is in flight.
+func (a *App) closeCreateLocalHistoryEntry(p *project) {
+	if p == nil || p.history.create.busy {
+		return
+	}
+	seq := p.history.create.seq + 1
+	p.history.create = localHistoryCreatePrompt{seq: seq}
+	a.invalidator.Invalidate()
+}
+
+// submitCreateLocalHistoryEntry snapshots the file at pr.path via Core's "manual" event plan and,
+// when a non-blank label was entered and a new snapshot was recorded, attaches the label.
+func (a *App) submitCreateLocalHistoryEntry(p *project) {
+	if p == nil || a.project != p {
+		return
+	}
+	pr := &p.history.create
+	if !pr.open || pr.busy {
+		return
+	}
+	kernel, ok := a.kernel.(localHistoryKernel)
+	if !ok || p.standalone || p.remote != nil {
+		return
+	}
+	storage, ok := a.localHistoryDirectory(p.root)
+	if !ok {
+		return
+	}
+	if d := p.docs.byPath(pr.path); d != nil && a.refuseLarge(d) {
+		a.closeCreateLocalHistoryEntry(p)
+		return
+	}
+	a.performed("localHistory.createEntry", surfaceButton)
+	path, rel, root := pr.path, pr.rel, p.root
+	policy := a.settings.LocalHistory.Policy()
+	label := strings.TrimSpace(pr.label.Text())
+	decoder, _ := a.kernel.(editorKernel)
+	var bufferText rope.Rope
+	fromEditor := false
+	if d := p.docs.byPath(path); d != nil {
+		bufferText = d.view.TextSnapshot()
+		fromEditor = true
+	}
+	pr.busy = true
+	pr.err = ""
+	pr.seq++
+	seq := pr.seq
+	run := reserveLocalHistoryWrite(storage)
+	p.tree.beginWrite()
+	a.background(p, 0, func(ctx context.Context) func(*App) {
+		var recorded *core.HistoryEntry
+		err := run(ctx, func() error {
+			stepCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			var textBytes []byte
+			if fromEditor {
+				textBytes = bufferText.Bytes()
+			} else {
+				doc, readErr := readDocumentEncodedLimit(stepCtx, decoder, localDocumentBytes, path, localHistoryReadLimit)
+				if readErr != nil {
+					return readErr
+				}
+				textBytes = doc.text
+			}
+			if !utf8.Valid(textBytes) {
+				return errNotText
+			}
+			plan, planErr := kernel.PlanHistoryEvent(stepCtx, "manual")
+			if planErr != nil {
+				return planErr
+			}
+			for _, snapshot := range plan {
+				var content []byte
+				switch snapshot.Source {
+				case "afterChange", "editorBuffer", "beforeChange":
+					content = textBytes
+				default:
+					continue
+				}
+				entry, recErr := kernel.RecordHistory(stepCtx, root, storage, rel, snapshot.Reason, string(content), historyByUser, policy)
+				if recErr != nil {
+					return recErr
+				}
+				if entry != nil {
+					recorded = entry
+				}
+			}
+			if recorded != nil && label != "" {
+				if renameErr := kernel.RenameHistory(stepCtx, storage, rel, recorded.ID, label); renameErr != nil {
+					return renameErr
+				}
+			}
+			return nil
+		})
+		return func(a *App) {
+			defer p.tree.endWrite()
+			if errors.Is(err, context.Canceled) {
+				// log-exempt: 用户取消：项目关闭或取消排队中的手动本地历史创建，不记为操作失败。
+				if pr.seq == seq {
+					pr.busy = false
+				}
+				return
+			}
+			if a.project != p {
+				return
+			}
+			if pr.seq == seq {
+				pr.busy = false
+			}
+			if err != nil {
+				a.operationFailed("local_history_create", err)
+				msg := a.text.History.Failed(a.documentReason(err))
+				if errors.Is(err, errNotText) || errors.Is(err, errUnsupportedEncoding) {
+					msg = a.text.History.TextFilesOnly
+				}
+				if pr.seq == seq && pr.open {
+					pr.err = msg
+				}
+				if recorded != nil && p.history.open && !p.history.directory && p.history.path == path {
+					a.openLocalHistoryAt(p, path, recorded.ID)
+				}
+				return
+			}
+			if pr.seq == seq {
+				p.history.create = localHistoryCreatePrompt{seq: seq + 1}
+			}
+			if recorded == nil {
+				a.notifyInfo(a.text.History.NoChanges)
+				return
+			}
+			a.notifySuccess(a.text.History.EntryCreated)
+			if p.history.open && !p.history.directory && p.history.path == path {
+				a.openLocalHistoryAt(p, path, recorded.ID)
+			} else if p.history.open && p.history.directory && (p.history.rel == "" || treePathWithin(p.history.rel, rel)) {
+				a.openDirectoryLocalHistoryAt(p, p.history.path, p.history.deletedOnly, recorded.ID, rel)
+			}
+		}
+	})
 }

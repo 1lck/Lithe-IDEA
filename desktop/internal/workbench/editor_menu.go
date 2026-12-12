@@ -104,14 +104,8 @@ func (a *App) editorMenuItems(c ui.C, p *project, d *document) func(*ui.MenuItem
 		menu.Separator()
 		_, inside := projectRelative(p.root, d.path)
 		a.openInMenu(c, p, menu, d.path, false)
-		if _, ok := a.kernel.(localHistoryKernel); ok && !p.standalone && p.remote == nil && inside {
-			if menu.Item(i18n.Shared(language, "desktop.history.show")).Icon(a.actionIcon(actionicons.History)).Clicked() {
-				path := d.path
-				c.After(func() {
-					a.performed("localHistory.show", surfaceContextMenu)
-					a.openLocalHistory(p, path)
-				})
-			}
+		if !p.standalone && inside && !d.virtual {
+			a.localHistoryMenu(c, p, menu, d.path, false)
 		}
 		a.fileGitMenu(c, p, menu, d.path, d)
 		if !p.standalone {
