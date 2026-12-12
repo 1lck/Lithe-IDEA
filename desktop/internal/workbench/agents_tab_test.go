@@ -13,6 +13,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/vivaui/viva/gfx"
 )
 
 // Opening a recorded history session in an editor tab shows it without starting a CLI,
@@ -143,13 +144,13 @@ func TestAgentTabInspectorWidthClamps(t *testing.T) {
 	h, _ := showAgentConversationWith(t, conversation)
 	h.app.openAgentTab(h.app.project, conversation)
 
-	v := &h.app.agentsView
-	v.inspectorWidth = 900
-	v.inspectorBodyWidth = 960
-	v.inspectorSplit.Pos = 800
-	v.adoptAgentInspector()
-	if v.inspectorWidth < agentInspectorMinWidth || v.inspectorWidth > agentInspectorMaxWidth {
-		t.Fatalf("inspectorWidth = %v, out of [%v, %v]", v.inspectorWidth, agentInspectorMinWidth, agentInspectorMaxWidth)
+	in := &conversation.inspector
+	in.width = 900
+	in.bodyWidth = 960
+	in.split.Pos = 800
+	in.adopt()
+	if in.width < agentInspectorMinWidth || in.width > agentInspectorMaxWidth {
+		t.Fatalf("inspector width = %v, out of [%v, %v]", in.width, agentInspectorMinWidth, agentInspectorMaxWidth)
 	}
 }
 
@@ -211,7 +212,7 @@ func TestAgentOverviewReviewCountSingularAndPlural(t *testing.T) {
 			if h.app.chrome.isOpen(catalogIndex[itemAgents]) {
 				h.app.reduceChrome(core.ToggleChrome(itemAgents))
 			}
-			v.inspectorOpen = false
+			conversation.inspector.open = false
 			h.redraw()
 			h.redraw()
 			h.settleChain()
@@ -227,5 +228,58 @@ func TestAgentOverviewReviewCountSingularAndPlural(t *testing.T) {
 				t.Fatalf("unexpected plural overview value %q rendered for 1 file", tc.forbid)
 			}
 		})
+	}
+}
+
+// The plan and changes belong to the surface they are toggled on: showing them for the
+// conversation in an editor tab leaves the tool window's conversation as it was, and the other
+// way round.
+func TestAgentInspectorTogglesPerSurface(t *testing.T) {
+	sidebar := sampleAgentConversation()
+	h, _ := showAgentConversationWith(t, sidebar)
+	if err := h.driver.Resize(1440, 900); err != nil {
+		t.Fatal(err)
+	}
+	tab := liveConversation("agent-2")
+	tab.agent = sidebar.agent
+	p := h.app.project
+	h.app.agentsView.conversations = append(h.app.agentsView.conversations, tab)
+	h.app.openAgentTab(p, tab)
+	h.redraw()
+	h.settle()
+	if h.app.sidebarConversation() != sidebar || tab.tab == 0 {
+		t.Fatalf("setup: sidebar=%v tab=%d", h.app.sidebarConversation(), tab.tab)
+	}
+
+	// Each surface's header has its own toggle; the open panel's own hit is taller.
+	title := i18n.Shared(h.app.language(), "desktop.agents.inspector.title")
+	var toggles []gfx.Point
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Label == title && !hit.IsLabel && hit.Bounds.Height <= agentHeaderButtonSize {
+			toggles = append(toggles, center(hit.Bounds))
+		}
+	}
+	if len(toggles) != 2 {
+		t.Fatalf("inspector toggles = %d, want one in the tool window and one in the tab", len(toggles))
+	}
+	open := func() (bool, bool) {
+		return h.app.agentInspectorOf(sidebar).open, h.app.agentInspectorOf(tab).open
+	}
+
+	h.click(toggles[0])
+	h.settle()
+	first, second := open()
+	if first == second {
+		t.Fatalf("one toggle opened sidebar=%v tab=%v, want only its own surface", first, second)
+	}
+	h.click(toggles[1])
+	h.settle()
+	if first, second = open(); !first || !second {
+		t.Fatalf("after both toggles: sidebar=%v tab=%v, want both open", first, second)
+	}
+	h.click(toggles[0])
+	h.settle()
+	if first, second = open(); first == second {
+		t.Fatalf("closing one surface's inspector: sidebar=%v tab=%v, want the other still open", first, second)
 	}
 }

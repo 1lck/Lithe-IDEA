@@ -72,7 +72,8 @@ func (a *App) agentChatBody(c ui.C, p *project, conversation *agentConversation,
 			a.agentTabLayout(c, p, conversation, layout)
 			return
 		}
-		if layout == agentLayoutWide && a.agentsView.inspectorOpen {
+		inspector := a.agentInspectorOf(conversation)
+		if layout == agentLayoutWide && inspector.open {
 			a.agentShellDockedInspector(c.Part("wide"), p, conversation, func() {
 				a.agentChatColumn(c, p, conversation, min(layout, agentLayoutTab), false, true)
 			})
@@ -80,7 +81,7 @@ func (a *App) agentChatBody(c ui.C, p *project, conversation *agentConversation,
 		}
 		ui.Stack(c.Part("stack")).Fill().Children(func() {
 			a.agentChatColumn(c, p, conversation, min(layout, agentLayoutTab), false, true)
-			if a.agentsView.inspectorOpen {
+			if inspector.open {
 				a.agentShellInspectorOverlay(c, p, conversation)
 			} else if layout == agentLayoutWide {
 				a.agentOverviewCard(c, conversation)
@@ -115,30 +116,68 @@ func (a *App) agentChatColumn(c ui.C, p *project, conversation *agentConversatio
 	})
 }
 
-// captureAgentInspectorSplit adopts the position of the shared docked splitter.
-func (v *agentsState) captureAgentInspectorSplit() {
-	if v.inspectorWidth == 0 {
-		v.inspectorWidth = agentInspectorWidth
+// agentInspector is the plan and changes shown with a conversation on one surface: the tool
+// window has one and each editor tab its own, so showing or resizing it on one surface leaves
+// the others as they were.
+type agentInspector struct {
+	// open shows the plan and changes beside the conversation when the root is wide, over it
+	// when it is not.
+	open bool
+	// width and split track the docked panel; bodyRect and bodyWidth are the row it docks in as
+	// last laid out, and derived the splitter position width gives in that row.
+	width     float32
+	split     ui.SplitterState
+	bodyRect  gfx.Rect
+	bodyWidth float32
+	derived   float32
+	bodyDraw  func(*ui.DrawContext)
+}
+
+// agentInspectorOf is the inspector of the surface showing conversation: its own while it is in
+// an editor tab, the tool window's while it is in the tool window.
+func (a *App) agentInspectorOf(conversation *agentConversation) *agentInspector {
+	if conversation != nil && conversation.tab != 0 {
+		return &conversation.inspector
 	}
-	if v.inspectorSplit.Pos != v.inspectorDerived && v.inspectorBodyWidth > 0 {
-		v.adoptAgentInspector()
+	return &a.agentsView.inspector
+}
+
+// capture adopts the position the docked splitter was dragged to.
+func (in *agentInspector) capture() {
+	if in.width == 0 {
+		in.width = agentInspectorWidth
+	}
+	if in.split.Pos != in.derived && in.bodyWidth > 0 {
+		in.adopt()
 	}
 }
 
-// adoptAgentInspector records the inspector splitter's position as the inspector's width.
-func (v *agentsState) adoptAgentInspector() {
-	room := v.inspectorBodyWidth - shellSplitter
+// adopt records the splitter's position as the inspector's width.
+func (in *agentInspector) adopt() {
+	room := in.bodyWidth - shellSplitter
 	maxWidth := min(agentInspectorMaxWidth, max(room-agentCenterMinWidth, agentInspectorMinWidth))
-	v.inspectorWidth = min(max(room-v.inspectorSplit.Pos, agentInspectorMinWidth), maxWidth)
+	in.width = min(max(room-in.split.Pos, agentInspectorMinWidth), maxWidth)
 }
 
-// agentTabSplitKey forwards keyboard arrow adjustments to the focused Agent splitter.
+// splitKey moves the docked splitter by the arrow keys while it has focus.
+func (in *agentInspector) splitKey(event gfx.KeyEvent) gfx.EventResult {
+	r := in.split.Key(event)
+	if r.Handled && in.bodyWidth > 0 {
+		in.adopt()
+	}
+	return r
+}
+
+// agentTabSplitKey forwards keyboard arrow adjustments to the focused inspector splitter, of the
+// tool window or of an editor tab.
 func (v *agentsState) agentTabSplitKey(event gfx.KeyEvent) gfx.EventResult {
-	if r := v.inspectorSplit.Key(event); r.Handled {
-		if v.inspectorBodyWidth > 0 {
-			v.adoptAgentInspector()
-		}
+	if r := v.inspector.splitKey(event); r.Handled {
 		return r
+	}
+	for _, conversation := range v.conversations {
+		if r := conversation.inspector.splitKey(event); r.Handled {
+			return r
+		}
 	}
 	return gfx.EventResult{}
 }
@@ -146,6 +185,7 @@ func (v *agentsState) agentTabSplitKey(event gfx.KeyEvent) gfx.EventResult {
 // agentTabLayout declares a conversation in an editor tab with its header and body.
 func (a *App) agentTabLayout(c ui.C, p *project, conversation *agentConversation, layout agentLayout) {
 	v := &a.agentsView
+	inspector := &conversation.inspector
 	wide := layout == agentLayoutWide
 	ui.Column(c.Part("overview")).Fill().Children(func() {
 		a.agentTabHeader(c.Part("header"), p, conversation, layout)
@@ -156,7 +196,7 @@ func (a *App) agentTabLayout(c ui.C, p *project, conversation *agentConversation
 				})
 				return
 			}
-			docked := wide && v.inspectorOpen
+			docked := wide && inspector.open
 			ui.Row(c.Part("body")).Fill().Children(func() {
 				if docked {
 					a.agentShellDockedInspector(c.Part("docked"), p, conversation, func() {
@@ -170,9 +210,9 @@ func (a *App) agentTabLayout(c ui.C, p *project, conversation *agentConversation
 					})
 				}
 			})
-			if !wide && v.inspectorOpen {
+			if !wide && inspector.open {
 				a.agentShellInspectorOverlay(c, p, conversation)
-			} else if wide && !v.inspectorOpen {
+			} else if wide && !inspector.open {
 				a.agentOverviewCard(c, conversation)
 			}
 		})
@@ -283,8 +323,8 @@ func (a *App) agentTabHeader(c ui.C, p *project, conversation *agentConversation
 					count = strconv.Itoa(n)
 				}
 				if _, hit := a.agentHeaderButton(c.Part("inspector"), i18n.Shared(lang, "desktop.agents.inspector.title"), icons.AgentInspector,
-					agentHeaderLook{count: count, on: v.inspectorOpen, wide: showLabels}); hit {
-					c.After(func() { v.inspectorOpen = !v.inspectorOpen })
+					agentHeaderLook{count: count, on: conversation.inspector.open, wide: showLabels}); hit {
+					c.After(func() { conversation.inspector.open = !conversation.inspector.open })
 				}
 				dock := agentHeaderLook{accent: true, wide: showLabels, iconSize: 13, text: i18n.Shared(lang, "desktop.agents.header.dock")}
 				if _, hit := a.agentHeaderButton(c.Part("dock"), i18n.Shared(lang, "desktop.agents.moveToSidebar"), icons.AgentDockSide, dock); hit {
@@ -304,14 +344,14 @@ func (a *App) agentTabHeader(c ui.C, p *project, conversation *agentConversation
 	})
 }
 
-// agentShellInspectorOverlay presents the shared inspector state over the conversation below
-// the root's wide-layout breakpoint, with a backdrop that closes it.
+// agentShellInspectorOverlay presents the inspector of the conversation's surface over the
+// conversation below the root's wide-layout breakpoint, with a backdrop that closes it.
 func (a *App) agentShellInspectorOverlay(c ui.C, p *project, conversation *agentConversation) {
 	lang := a.language()
 	closeLabel := i18n.Shared(lang, "desktop.agents.inspector.hide")
 	scrim := ui.ButtonBase(c.Part("backdrop"), closeLabel).Absolute().Inset(0).Background(gfx.RGBA(0, 0, 0, 0.34))
 	if scrim.Clicked() {
-		c.After(func() { a.agentsView.inspectorOpen = false })
+		c.After(func() { a.agentInspectorOf(conversation).open = false })
 	}
 	a.agentShellInspectorShadow(c.Part("shadow"))
 	a.agentShellInspectorPanel(c.Part("panel"), p, conversation, 300, false)
@@ -329,26 +369,26 @@ func (a *App) agentShellInspectorShadow(c ui.C) {
 }
 
 func (a *App) agentShellDockedInspector(c ui.C, p *project, conversation *agentConversation, main func()) {
-	v := &a.agentsView
-	v.captureAgentInspectorSplit()
-	if v.inspectorBodyDraw == nil {
-		v.inspectorBodyDraw = func(d *ui.DrawContext) { v.inspectorBodyRect = d.Rect }
+	in := a.agentInspectorOf(conversation)
+	in.capture()
+	if in.bodyDraw == nil {
+		in.bodyDraw = func(d *ui.DrawContext) { in.bodyRect = d.Rect }
 	}
-	width := v.inspectorWidth
+	width := in.width
 	if width == 0 {
 		width = agentInspectorWidth
 	}
-	ui.Row(c).FillWidth().FillHeight().Draw(v.inspectorBodyDraw).Children(func() {
-		v.inspectorBodyWidth = v.inspectorBodyRect.Width
-		if v.inspectorBodyWidth > 0 && !v.inspectorSplit.Dragging() {
-			maxWidth := min(agentInspectorMaxWidth, max(v.inspectorBodyWidth-shellSplitter-agentCenterMinWidth, agentInspectorMinWidth))
+	ui.Row(c).FillWidth().FillHeight().Draw(in.bodyDraw).Children(func() {
+		in.bodyWidth = in.bodyRect.Width
+		if in.bodyWidth > 0 && !in.split.Dragging() {
+			maxWidth := min(agentInspectorMaxWidth, max(in.bodyWidth-shellSplitter-agentCenterMinWidth, agentInspectorMinWidth))
 			width = min(max(width, agentInspectorMinWidth), maxWidth)
-			v.inspectorWidth = width
-			v.inspectorDerived = max(v.inspectorBodyWidth-shellSplitter-width, agentCenterMinWidth)
-			v.inspectorSplit.Pos = v.inspectorDerived
+			in.width = width
+			in.derived = max(in.bodyWidth-shellSplitter-width, agentCenterMinWidth)
+			in.split.Pos = in.derived
 		}
 		ui.Container(c.Part("main")).Grow(1).Shrink(1).MinWidth(agentCenterMinWidth).FillHeight().Children(main)
-		ui.Splitter(c.Part("inspector-split"), &v.inspectorSplit).Mins(agentCenterMinWidth, agentInspectorMinWidth).Label(a.text.Panel.Resize)
+		ui.Splitter(c.Part("inspector-split"), &in.split).Mins(agentCenterMinWidth, agentInspectorMinWidth).Label(a.text.Panel.Resize)
 		a.agentShellInspectorPanel(c.Part("inspector"), p, conversation, width, true)
 	})
 }
@@ -420,7 +460,6 @@ func agentPlanProgress(conversation *agentConversation) (done, total int) {
 // entries, the files the session changed, each opening the file, and how much of the context
 // and of the first usage window it uses.
 func (a *App) agentInspectorBody(c ui.C, p *project, conversation *agentConversation) {
-	v := &a.agentsView
 	lang := a.language()
 	tones := a.agentTones()
 	t := conversation.transcript
@@ -431,7 +470,7 @@ func (a *App) agentInspectorBody(c ui.C, p *project, conversation *agentConversa
 		if _, hit := a.agentHeaderButton(c.Part("hide"), i18n.Shared(lang, "desktop.agents.inspector.hide"), icons.X,
 			agentHeaderLook{iconSize: 13}); hit {
 			c.After(func() {
-				v.inspectorOpen = false
+				a.agentInspectorOf(conversation).open = false
 			})
 		}
 	})
@@ -578,7 +617,7 @@ func (a *App) agentOverviewCard(c ui.C, conversation *agentConversation) {
 	}
 	lang, t := a.language(), a.agentTokens()
 	title := i18n.Shared(lang, "desktop.agents.overview.sessionTitle")
-	show := func() { a.agentsView.inspectorOpen = true }
+	show := func() { a.agentInspectorOf(conversation).open = true }
 	ui.Column(c.Part("overview")).Fill().Children(func() {
 		ui.Column(c.Part("overview-shadow")).Absolute().Top(agentOverviewTop).Right(18).Width(agentOverviewWidth).
 			Draw(func(dc *ui.DrawContext) {
