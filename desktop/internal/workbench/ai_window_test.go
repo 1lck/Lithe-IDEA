@@ -204,6 +204,29 @@ func TestAIWindowOpensTheSessionsFolderInANewTabAndResumesThere(t *testing.T) {
 	}
 }
 
+func TestAIWindowResumeWaitsForPendingProjectTrust(t *testing.T) {
+	h, kernel, _, alpha, _ := aiWindowHarness(t)
+	a := h.app
+	a.trustEveryWorkspace = false
+	configureAIWindowAgents(a)
+	openAsking(t, h, alpha)
+	a.resumeFromAIWindow(aiwindow.Resume{PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "pending", Cwd: alpha})
+	h.settleChain()
+	if len(a.prompts.queue) != 1 || len(startedSessions(t, kernel)) != 0 || a.project != nil {
+		t.Fatal("resume bypassed or duplicated the pending question")
+	}
+	h.clickShared("desktop.trust.dontOpen")
+	h.settleChain()
+	a.openProject(alpha)
+	h.await("a fresh trust decision", func() bool { return len(a.prompts.queue) == 1 })
+	h.clickShared("desktop.trust.trustProject")
+	awaitOpened(t, h, alpha)
+	h.settleChain()
+	if got := startedSessions(t, kernel); len(got) != 0 {
+		t.Fatalf("a cancelled resume started on a later open: %v", got)
+	}
+}
+
 // With no project open the folder opens in this tab, where the session then resumes.
 func TestAIWindowOpensTheSessionsFolderHereWithNoProject(t *testing.T) {
 	h, kernel, _, alpha, _ := aiWindowHarness(t)

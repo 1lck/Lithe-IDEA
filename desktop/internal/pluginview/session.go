@@ -41,6 +41,9 @@ type Options struct {
 	// accepted it, which the view then shows as a failure. A call's own failure is logged
 	// by Call, which knows the call.
 	Failed func(error)
+	// Applied observes the result of this exact event once on the UI thread.
+	// A redraw or unsolicited refresh is never an acknowledgment of a previous event.
+	Applied func(Event, error)
 	// Now is the clock that settles viewport and settings events; nil is time.Now.
 	// Tests inject a fixed clock so a debounce never depends on real time.
 	Now func() time.Time
@@ -60,6 +63,9 @@ type Options struct {
 // Event is one view event the host sends. Name is the contract's event name; the other
 // fields apply to the events the contract lists them for.
 type Event struct {
+	// Grant is host-local, never encoded. Its cancellation drops a queued
+	// one-shot event and aborts an outstanding call. Retry can only refresh.
+	Grant    context.Context
 	Name     string
 	Node     string
 	Canvas   string
@@ -321,6 +327,13 @@ func (s *Session) Take() (wait time.Duration) {
 	if done != nil && done.generation == s.generation {
 		s.busy, s.cancel = false, nil
 		s.apply(done)
+		if s.options.Applied != nil {
+			err := done.err
+			if err == nil {
+				err = s.err
+			}
+			s.options.Applied(done.event, err)
+		}
 	}
 	now := s.options.Now()
 	if s.settings != nil {
@@ -381,7 +394,7 @@ func (s *Session) apply(done *outcome) {
 			return
 		}
 		s.err = done.err
-		event := done.event
+		event := done.event.retryable()
 		s.failed = &event
 		return
 	}
@@ -395,13 +408,21 @@ func (s *Session) apply(done *outcome) {
 				s.options.Failed(err)
 			}
 			s.err = err
-			event := done.event
+			event := done.event.retryable()
 			s.failed = &event
 			return
 		}
 		s.raw, s.nodes = done.view, nodes
 	}
 	s.err, s.failed = nil, nil
+}
+
+// A refresh may recover the display, but cannot grant a second delivery.
+func (event Event) retryable() Event {
+	if event.Grant != nil {
+		return Event{Name: "refresh"}
+	}
+	return event
 }
 
 // enqueue queues a settled event, merging it into a waiting one of the same kind: the
@@ -422,7 +443,15 @@ func (s *Session) pump() {
 	if s.busy || len(s.queue) == 0 || s.options.Call == nil || s.width == 0 {
 		return
 	}
+	for len(s.queue) > 0 && s.queue[0].Grant != nil && s.queue[0].Grant.Err() != nil {
+		s.queue[0] = Event{}
+		s.queue = s.queue[1:]
+	}
+	if len(s.queue) == 0 {
+		return
+	}
 	event := s.queue[0]
+	s.queue[0] = Event{}
 	s.queue = s.queue[1:]
 	if event.Name == "open" || event.Name == "resize" {
 		// The plugin lays out its whole view at the width these carry.
@@ -436,7 +465,24 @@ func (s *Session) pump() {
 	s.cancel = cancel
 	s.options.Go(func() {
 		defer cancel()
-		answer, changed, err := call(ctx, encoded, view, false)
+		if event.Grant != nil {
+			stop := context.AfterFunc(event.Grant, cancel)
+			defer stop()
+			if event.Grant.Err() != nil {
+				cancel()
+			}
+		}
+		var answer json.RawMessage
+		var changed bool
+		var err error
+		// Preserve the existing dispatch contract for ordinary view calls.
+		// Only scoped exchanges discard an already-revoked payload.
+		if event.Grant != nil {
+			err = ctx.Err()
+		}
+		if err == nil {
+			answer, changed, err = call(ctx, encoded, view, false)
+		}
 		s.mu.Lock()
 		// A call of a showing that closed can answer after the call of the next showing, so
 		// an older generation never replaces a newer answer that waits to be taken.

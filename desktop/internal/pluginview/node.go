@@ -18,6 +18,23 @@ import (
 	"errors"
 )
 
+// AgentRelay is a proposal only. The host owns the grant, the document
+// binding, both fresh sessions and all turn limits.
+type AgentRelay struct {
+	Run        string `json:"run"`
+	Step       int    `json:"step"`
+	DocumentID string `json:"documentID"`
+	Version    int    `json:"version"`
+	Text       string `json:"text"`
+}
+
+// AgentDraft contains only checked, editable text and a view-local thread key.
+// It never specifies an existing session, launch options or attachments.
+type AgentDraft struct {
+	Thread string `json:"thread"`
+	Text   string `json:"text"`
+}
+
 // Node is one view node of any type; Type selects which fields apply. Core checked
 // the node against plugin-ui.schema.json and the README rules, so fields that belong
 // to other types are absent.
@@ -42,6 +59,8 @@ type Node struct {
 	Options     []Option        `json:"options,omitempty"`
 	Icon        string          `json:"icon,omitempty"`
 	Action      string          `json:"action,omitempty"`
+	AgentDraft  *AgentDraft     `json:"agentDraft,omitempty"`
+	AgentRelay  *AgentRelay     `json:"agentRelay,omitempty"`
 	// Items are a keyValue's pairs or a tree's top-level items.
 	Items   []Item     `json:"items,omitempty"`
 	Columns []Column   `json:"columns,omitempty"`

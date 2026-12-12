@@ -17,9 +17,16 @@ import (
 
 // pluginPrompt is one question to the user.
 type pluginPrompt struct {
-	quick *quickInputState
-	title string
-	text  string
+	// When present the user selects a destination before opening an editable draft.
+	destinations []string
+	destination  int
+	// A paired grant is separate from the existing manual draft picker.
+	pair    bool
+	peer    int
+	subject string
+	quick   *quickInputState
+	title   string
+	text    string
 	// mono shows the text in a fixed-pitch font, for commands and paths.
 	mono    bool
 	actions []string
@@ -133,12 +140,35 @@ func (a *App) pluginPromptView(c ui.C) {
 	// The modal is named by the prompt's own open flag, so a following prompt
 	// is a new dialog; it is raised again for each paint the prompt is first.
 	prompt.open = true
-	dismissed := ui.Modal(c, &prompt.open, prompt.title, ui.ModalSpec{Width: 520, Height: 320}, func() {
+	size := ui.ModalSpec{Width: 520, Height: 320}
+	if prompt.pair {
+		size = ui.ModalSpec{Width: 610, Height: 490}
+	}
+	dismissed := ui.Modal(c, &prompt.open, prompt.title, size, func() {
 		if prompt.quick != nil {
 			if a.quickInputBody(c, prompt.quick) {
 				chosen = 1
 			}
 			return
+		}
+		if prompt.subject != "" {
+			ui.Wrap(c, prompt.subject).FontSize(12).Color(a.colors.Subtle).FillWidth()
+		}
+		if prompt.pair {
+			lang := a.language()
+			for i, choice := range []*int{&prompt.destination, &prompt.peer} {
+				caption := i18n.Shared(lang, "desktop.agents.relay.implement")
+				if i == 1 {
+					caption = i18n.Shared(lang, "desktop.agents.relay.review")
+				}
+				ui.Row(c.KeyInt(100 + i)).FillWidth().Gap(10).Items(ui.Center).Children(func() {
+					ui.Text(c, caption).FontSize(13)
+					ui.Select(c.KeyInt(200+i), choice, indexRange(len(prompt.destinations)), func(j int) string { return prompt.destinations[j] }).Label(caption).Grow(1)
+				})
+			}
+		} else if len(prompt.destinations) > 0 {
+			ui.Select(c.Part("destination"), &prompt.destination, indexRange(len(prompt.destinations)), func(i int) string { return prompt.destinations[i] }).
+				Label(i18n.Shared(a.language(), "desktop.agents.handoff.target")).FillWidth()
 		}
 		ui.Scroll(c).Scrollbars().Grow(1).FillWidth().Children(func() {
 			text := ui.Wrap(c, prompt.text).FontSize(13)
@@ -170,7 +200,7 @@ func (a *App) pluginPromptView(c ui.C) {
 			}
 			if i < len(prompt.actions)-1 {
 				button.Outline()
-			} else if prompt.quick == nil {
+			} else if prompt.quick == nil && !prompt.pair {
 				button.AutoFocus()
 			}
 			if button.Clicked() {

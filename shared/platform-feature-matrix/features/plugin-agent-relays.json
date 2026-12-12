@@ -1,0 +1,57 @@
+{
+  "id": "plugin-agent-relays",
+  "area": "插件",
+  "group": "插件界面",
+  "capability": "在原生工具窗口一次确认两个 Agent 和关联文件，自动交替传递最终答复，支持中止、到期和撤销。",
+  "owner": "Plugin Platform",
+  "verification": "用合成工具窗口验证授权前不启动，授权后无需继续点击。检查取消、关窗、错误终止、过期、文件变更、请求去重及只交付最终答复。在安全模式展开工具窗口，信任后原地显示交接入口。运行中撤销信任应立即中止，再次信任仍要重新授权。",
+  "notes": "限本地可信工作区中已保存的文档。一次授权最多六次发送和十五分钟。工作台保留工具审批。固定旧版 Core 不提供这项能力。",
+  "macos": {
+    "implementationStatus": "partial",
+    "verificationStatus": "verified",
+    "evidence": [
+      "desktop/internal/core/plugin_view.go",
+      "desktop/internal/pluginservice/hostview.go",
+      "desktop/internal/pluginview/session.go",
+      "desktop/internal/pluginview/session_grant_test.go",
+      "desktop/internal/workbench/plugin_view.go",
+      "desktop/internal/workbench/plugin_agent_relay.go",
+      "desktop/internal/workbench/plugin_agent_relay_test.go",
+      "desktop/internal/workbench/agents.go",
+      "desktop/internal/workbench/tasks.go",
+      "desktop/internal/workbench/workspace_trust.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/plugin_view.go",
+      "desktop/internal/pluginservice/hostview.go",
+      "desktop/internal/pluginview/session.go",
+      "desktop/internal/pluginview/session_grant_test.go",
+      "desktop/internal/workbench/plugin_view.go",
+      "desktop/internal/workbench/plugin_agent_relay.go",
+      "desktop/internal/workbench/plugin_agent_relay_test.go",
+      "desktop/internal/workbench/agents.go",
+      "desktop/internal/workbench/tasks.go",
+      "desktop/internal/workbench/workspace_trust.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/plugin_view.go",
+      "desktop/internal/pluginservice/hostview.go",
+      "desktop/internal/pluginview/session.go",
+      "desktop/internal/pluginview/session_grant_test.go",
+      "desktop/internal/workbench/plugin_view.go",
+      "desktop/internal/workbench/plugin_agent_relay.go",
+      "desktop/internal/workbench/plugin_agent_relay_test.go",
+      "desktop/internal/workbench/agents.go",
+      "desktop/internal/workbench/tasks.go",
+      "desktop/internal/workbench/workspace_trust.go"
+    ]
+  }
+}

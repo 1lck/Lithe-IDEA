@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
@@ -176,6 +177,11 @@ func (k *workbenchPluginViewKernel) hasCancel(sessionID, operation string) bool 
 
 func installDeclarativeUIPlugin(t *testing.T, kernel *workbenchPluginViewKernel) (*harness, string) {
 	t.Helper()
+	return installDeclarativeViewWithAgent(t, kernel, nil, newHarnessWithOptions)
+}
+
+func installDeclarativeViewWithAgent(t *testing.T, kernel *workbenchPluginViewKernel, agent *agents.Client, open func(testing.TB, Options) *harness, extraPermissions ...string) (*harness, string) {
+	t.Helper()
 	pluginRoot := t.TempDir()
 	manifest, err := json.Marshal(map[string]any{
 		"schemaVersion":    0,
@@ -185,7 +191,7 @@ func installDeclarativeUIPlugin(t *testing.T, kernel *workbenchPluginViewKernel)
 		"pluginAPIVersion": 0,
 		"requires":         map[string]int{"backend": 0, "ui": 0},
 		"vendor":           map[string]string{"id": "dev.lithe.test", "displayName": "Test", "signatureRequirement": "publisherPackage"},
-		"permissions":      []string{"backend.launch", "ui.contribute", "workspace.metadata"},
+		"permissions":      append([]string{"backend.launch", "ui.contribute", "workspace.metadata"}, extraPermissions...),
 		"activationEvents": []string{"onView:" + declarativeUIWindowID},
 		"ui": map[string]any{
 			"toolWindows": []map[string]any{{
@@ -212,9 +218,10 @@ func installDeclarativeUIPlugin(t *testing.T, kernel *workbenchPluginViewKernel)
 	if err := pluginstate.New(preferences).SetEnabled(declarativeUIPluginID, true); err != nil {
 		t.Fatal(err)
 	}
-	h := newHarnessWithOptions(t, Options{
+	h := open(t, Options{
 		Kernel:       kernel,
 		PluginKernel: kernel,
+		AgentKernel:  agent,
 		PluginRoot:   pluginRoot,
 		Store:        preferences,
 		Languages:    []string{"en"},

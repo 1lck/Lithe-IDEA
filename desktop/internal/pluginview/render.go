@@ -27,6 +27,9 @@ type Host struct {
 	Info func(c ui.C, text string) // viva:ignore kept-context
 	// Settings is the settings page of a region; nil in a tool window.
 	Settings SettingsHost
+	// OfferDraft is invoked only for an explicit user click, after paint.
+	OfferDraft func(node string, draft AgentDraft)
+	OfferRelay func(node string, relay AgentRelay)
 }
 
 // SettingsHost is the settings page a region is drawn on. Its rows, tools, drafts and
@@ -568,6 +571,12 @@ func (r *renderer) button(c ui.C, n *Node, small bool) {
 	if n.Action != "" {
 		enabled = enabled && r.host.Settings != nil && r.host.Settings.ActionEnabled(n.Action)
 	}
+	if n.AgentDraft != nil {
+		enabled = enabled && r.host.OfferDraft != nil
+	}
+	if n.AgentRelay != nil {
+		enabled = enabled && n.AgentRelay.Step == 1 && r.host.OfferRelay != nil
+	}
 	button := ui.Button(c, n.Text)
 	if small {
 		button = button.Small()
@@ -584,6 +593,20 @@ func (r *renderer) button(c ui.C, n *Node, small bool) {
 	if n.Action != "" {
 		action, settings := n.Action, r.host.Settings
 		c.After(func() { settings.Action(action) })
+		return
+	}
+	if n.AgentRelay != nil {
+		if offer := r.host.OfferRelay; offer != nil && n.AgentRelay.Step == 1 {
+			id, proposal := n.ID, *n.AgentRelay
+			c.After(func() { offer(id, proposal) })
+		}
+		return
+	}
+	if n.AgentDraft != nil {
+		if offer := r.host.OfferDraft; offer != nil {
+			id, draft := n.ID, *n.AgentDraft
+			c.After(func() { offer(id, draft) })
+		}
 		return
 	}
 	r.s.Send(Event{Name: "click", Node: n.ID})

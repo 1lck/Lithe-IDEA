@@ -59,6 +59,75 @@ func reopen(t *testing.T, h *harness, dir string) *project {
 	return awaitOpened(t, h, dir)
 }
 
+func TestWorkspaceTrustCoalescesStartupAndSystemOpen(t *testing.T) {
+	h := trustHarness(t)
+	dir := resolvedPath(t, trustFolder(t, "demo"))
+	a := h.app
+	a.startupPath = dir
+	a.openStartupDocuments()
+	a.openSystemDocument(dir)
+	h.settleChain()
+	if n := len(a.prompts.queue); n != 1 || a.project != nil {
+		t.Fatalf("two deliveries of the same folder left %d questions, want one before opening", n)
+	}
+	// Another delivery while the question is visible must use that same tab.
+	question := a.prompts.queue[0]
+	a.openLaunchTarget(dir+string(filepath.Separator), false)
+	h.settleChain()
+	if len(a.prompts.queue) != 1 || a.prompts.queue[0] != question || len(a.sessions.list) != 1 {
+		t.Fatal("a repeated launch replaced the question or created a second one")
+	}
+	h.clickShared("desktop.trust.trustProject")
+	p := awaitOpened(t, h, dir)
+	h.settleChain()
+	if a.project != p || p.safeMode() || len(a.prompts.queue) != 0 || a.openingRoot != "" {
+		t.Fatal("one decision did not open the trusted project exactly once")
+	}
+}
+
+func TestWorkspaceTrustDuplicateDoesNotSurviveCancel(t *testing.T) {
+	h := trustHarness(t)
+	dir := trustFolder(t, "demo")
+	openAsking(t, h, dir)
+	h.app.openProject(dir)
+	h.settleChain()
+	h.clickShared("desktop.trust.dontOpen")
+	h.settleChain()
+	if h.app.project != nil || len(h.app.prompts.queue) != 0 {
+		t.Fatal("cancelling the open left a duplicate request")
+	}
+	h.app.openProject(dir)
+	h.settleChain()
+	if len(h.app.prompts.queue) != 1 {
+		t.Fatal("a later explicit open must ask again")
+	}
+	h.clickShared("desktop.trust.previewSafeMode")
+	if !awaitOpened(t, h, dir).safeMode() {
+		t.Fatal("previewing a previously cancelled project granted trust")
+	}
+}
+
+func TestWorkspaceTrustReusesPendingTab(t *testing.T) {
+	h, alpha, beta := newTabsHarness(t)
+	h.open(alpha)
+	s := h.app.sessions
+	s.options.trustEveryWorkspace = false
+	h.app.openProject(beta)
+	target := s.active
+	h.await("new tab's trust question", func() bool { return len(target.prompts.queue) == 1 })
+	s.activate(h.app)
+	h.app.openLaunchTarget(beta, false)
+	if s.active != target || len(s.list) != 2 || s.showing(beta) != nil {
+		t.Fatal("a launch must focus the pending tab without treating it as ready")
+	}
+	h.settleTabs()
+	h.clickShared("desktop.trust.dontOpen")
+	h.settleTabs()
+	if s.active != h.app || len(s.list) != 1 || s.showing(alpha) != h.app {
+		t.Fatal("cancelling the second project changed the first one")
+	}
+}
+
 func TestTrustingAFolderOpensItAndIsRemembered(t *testing.T) {
 	h := trustHarness(t)
 	dir := trustFolder(t, "demo")

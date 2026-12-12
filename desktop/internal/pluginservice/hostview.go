@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -16,6 +17,12 @@ const viewCallTimeout = 2 * time.Second
 // ErrViewNotActivating is a view event for a stopped backend whose manifest does not start it
 // for the view: a tool window without onView:<window ID>.
 var ErrViewNotActivating = errors.New("the plugin's view does not start its backend")
+
+// ViewLifetime binds an opt-in close acknowledgement to the exact process
+// that handled this visible instance. A late close cannot stop a replacement.
+type ViewLifetime struct {
+	owner atomic.Pointer[BackendSession]
+}
 
 // ViewCall is one event of a plugin view (API-13) for its backend view function.
 type ViewCall struct {
@@ -36,9 +43,16 @@ type ViewCall struct {
 	// draft; without them CallView reads the saved values for Workspace, with an empty
 	// draft, as a tool window sends them.
 	Event json.RawMessage
+	// AgentDrafts is opt-in for a checked native tool-window surface only.
+	AgentDrafts bool
+	// AgentRelays is separate from offering manual drafts.
+	AgentRelays bool
 	// View is the whole view the host drew last; nil before the first result.
 	View json.RawMessage
-	// Close is a close event: it reaches a running backend only, and its result is ignored.
+	// Lifetime is shared by the events of a single showing, only when Core
+	// reports releaseOnClose. Other backends retain their usual lifetime.
+	Lifetime *ViewLifetime
+	// Close reaches a running backend only and never renders a view.
 	Close bool
 }
 
@@ -64,6 +78,15 @@ func (s *Service) CallView(ctx context.Context, call ViewCall) (json.RawMessage,
 			return nil, false, err
 		}
 	}
+	if call.Lifetime != nil {
+		if call.Close {
+			if call.Lifetime.owner.Load() != session {
+				return nil, false, nil
+			}
+		} else {
+			call.Lifetime.owner.Store(session)
+		}
+	}
 	var reference json.RawMessage
 	contextID := ""
 	if workspace, ok := s.Contexts.ByPath(call.Workspace); ok && call.Workspace != "" {
@@ -82,13 +105,56 @@ func (s *Service) CallView(ctx context.Context, call ViewCall) (json.RawMessage,
 		return nil, false, err
 	}
 	answer, err := session.Call(ctx, call.Function, event, reference, viewCallTimeout)
-	if err != nil || call.Close {
+	if err != nil {
 		return nil, false, err
+	}
+	if call.Close {
+		if call.Lifetime != nil && call.Surface.ToolWindowID != "" && offersRelease(answer) && s.detachIdleViewBackend(session) {
+			// No registry locks are held during the bounded native shutdown.
+			session.stop()
+		}
+		return nil, false, nil
 	}
 	if len(answer) == 0 || string(answer) == "null" {
 		answer = json.RawMessage(`{}`)
 	}
 	return s.kernel.ApplyPluginViewResult(ctx, call.Manifest, call.Surface, call.View, answer)
+}
+
+// Ordinary and legacy close answers are ignored. Only an explicit consent
+// to shutdown is actionable. No answer can name another process to close.
+func offersRelease(answer json.RawMessage) bool {
+	var fields map[string]json.RawMessage
+	return json.Unmarshal(answer, &fields) == nil && len(fields) == 1 && string(fields["releaseBackend"]) == "true"
+}
+
+// Note: .agents/notes/implemented/architecture/2026-12-12-plugin-view-agent-draft.md
+
+// detachIdleViewBackend checks all visible instances before removing the same
+// session from the running map. WatchView registers before a new view starts,
+// so a concurrent open either retains this process or gets a fresh one.
+func (s *Service) detachIdleViewBackend(session *BackendSession) bool {
+	s.viewRefresh.mu.Lock()
+	defer s.viewRefresh.mu.Unlock()
+	for _, binding := range s.viewRefresh.byInstance {
+		if binding.pluginID == session.PluginID {
+			return false
+		}
+	}
+	h := s.Host
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.sessions[session.PluginID] != session || h.starting[session.PluginID] != nil {
+		return false
+	}
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	if session.ended || session.detached || len(session.waiters) != 0 {
+		return false
+	}
+	session.detached = true
+	delete(h.sessions, session.PluginID)
+	return true
 }
 
 // ViewSettings are the plugin's setting values by ID that a view event carries: Effective is
@@ -109,6 +175,16 @@ func (s *Service) viewEvent(ctx context.Context, call ViewCall) (json.RawMessage
 		}
 	}
 	params["surface"] = mustMarshal(call.Surface)
+	// Stop is the last notification of an existing grant. It can be queued
+	// after trust was withdrawn. SDKs require its original protocol flag even
+	// then. A subsequent refresh and every new proposal use current trust.
+	stop := string(params["event"]) == `"agentRelayStop"`
+	if (call.AgentRelays || stop) && call.Surface.ToolWindowID != "" {
+		params["agentRelays"] = json.RawMessage("true")
+	}
+	if call.AgentDrafts && call.Surface.ToolWindowID != "" {
+		params["agentDrafts"] = json.RawMessage("true")
+	}
 	if _, ok := params["settings"]; !ok {
 		effective, err := s.effectiveSettings(ctx, call.Manifest, call.Workspace)
 		if err != nil && !call.Close {

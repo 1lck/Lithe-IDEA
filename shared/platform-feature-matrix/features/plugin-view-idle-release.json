@@ -1,0 +1,39 @@
+{
+  "id": "plugin-view-idle-release",
+  "area": "插件",
+  "group": "插件界面",
+  "capability": "关闭最后一个原生工具窗口后，允许专供视图使用的插件后端释放空闲进程。",
+  "owner": "Plugin Platform",
+  "verification": "用合成插件声明可释放，先打开两个视图，关闭第一个时保留进程，最后一个关闭后只停止原进程。核对重开、替代进程、待处理请求和未授权关闭均不误停。",
+  "notes": "由 Core 校验视图归属，后端在关闭时主动同意，桌面端检查所有在用实例。旧版 Core 或插件维持原行为。",
+  "macos": {
+    "implementationStatus": "partial",
+    "verificationStatus": "verified",
+    "evidence": [
+      "desktop/internal/core/plugin_view.go",
+      "desktop/internal/pluginservice/hostview.go",
+      "desktop/internal/pluginservice/hostview_lifetime_test.go",
+      "desktop/internal/workbench/plugin_view.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/plugin_view.go",
+      "desktop/internal/pluginservice/hostview.go",
+      "desktop/internal/pluginservice/hostview_lifetime_test.go",
+      "desktop/internal/workbench/plugin_view.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/plugin_view.go",
+      "desktop/internal/pluginservice/hostview.go",
+      "desktop/internal/pluginservice/hostview_lifetime_test.go",
+      "desktop/internal/workbench/plugin_view.go"
+    ]
+  }
+}
