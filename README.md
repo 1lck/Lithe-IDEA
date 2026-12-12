@@ -366,16 +366,6 @@ node scripts/i18n/generate-i18n.mjs --check
   </tr>
   <tr>
     <td width="112" align="center">
-      <a href="https://www.compshare.cn?ytag=GPU_YY_YX_git_litheidea">
-        <img src="./docs/assets/sponsors/compshare.png" width="64" alt="优云智算 Compshare">
-      </a>
-    </td>
-    <td>
-      <a href="https://www.compshare.cn?ytag=GPU_YY_YX_git_litheidea"><strong>优云智算 Compshare</strong></a> UCloud’s AI cloud platform provides GPU computing and monthly or pay-per-use Coding Plans for Chinese AI models, with Claude Code, Codex, and API access. Its H3 video generation plans support up to 2K resolution and 30-second videos, starting at ¥0.08 per second. Enterprise concurrency, 24/7 technical support, and self-service invoicing are available.
-    </td>
-  </tr>
-  <tr>
-    <td width="112" align="center">
       <a href="https://codezsy.com/register?aff=fDyA">
         <img src="https://raw.githubusercontent.com/zwenooo/z/main/logo/codez-logo-bq.png" width="64" alt="CodeZ relay service">
       </a>
