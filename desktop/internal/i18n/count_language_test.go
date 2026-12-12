@@ -288,10 +288,13 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		"desktop.git.repo.several":                           true, // walksSeveral() -> len > 1
 		"desktop.history.filesCount":                         true, // history_messages.go: count == 1 -> filesCountOne
 		"desktop.memory.processCount":                        true, // line.processes > 1
+		"desktop.nested.discoveryTruncated":                  true, // nested_repos_view.go: Core workspace.repositories uses DEFAULT_REPOSITORY_SCAN_MAX_DIRECTORIES (4096)
 		"desktop.notifications.meta":                         true, // entry.count > 1
 		"desktop.references.resultCount":                     true, // references_view.go: n == 1 -> resultCountOne
 		"desktop.references.usageCount":                      true, // references_view.go: n == 1 -> usageCountOne
 		"desktop.status.problems":                            true, // runtime_messages.go: count == 1 -> oneProblem
+		"desktop.worktree.batchPrompt":                       true, // gitworktree_batch.go: b.count == 1 -> batchPromptOne
+		"desktop.worktree.selectedCount":                     true, // gitworktree_view.go: drawWorktreeSummary is only called when len(s.indices) > 1
 		"footer.changes":                                     true, // runtime_messages.go: count == 1 -> footer.change
 		"git.log.filesCount":                                 true, // runtime_messages.go: count == 1 -> fileCountOne; difftab_view > 1
 		"git.worktreesCount":                                 true, // worktree_messages.go: count == 1 -> git.worktreeCount

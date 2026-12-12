@@ -50,6 +50,13 @@
       }
     },
     {
+      "id": "desktop.worktree.batchPromptOne",
+      "platforms": [
+        "desktop"
+      ],
+      "description": "Worktrees: Remove 1 checkout directory? Branches are kept. Protected worktrees and those with local changes will not be force-removed."
+    },
+    {
       "id": "desktop.worktree.batchSkip",
       "platforms": [
         "desktop"
@@ -100,6 +107,7 @@
       "desktop.worktree.batchRemove": "Remove Selected…",
       "desktop.worktree.batchTitle": "Remove Worktrees",
       "desktop.worktree.batchPrompt": "Remove {count} checkout directories? Branches are kept. Protected worktrees and those with local changes will not be force-removed.",
+      "desktop.worktree.batchPromptOne": "Remove 1 checkout directory? Branches are kept. Protected worktrees and those with local changes will not be force-removed.",
       "desktop.worktree.batchSkip": "Skip: {reason}",
       "desktop.worktree.batchRemoved": "Removed",
       "desktop.worktree.batchResult": "Removed: {removed} · Skipped or failed: {remaining}",
@@ -113,6 +121,7 @@
       "desktop.worktree.batchRemove": "删除所选工作树…",
       "desktop.worktree.batchTitle": "批量删除工作树",
       "desktop.worktree.batchPrompt": "确认删除 {count} 个工作树目录？保留对应分支，跳过受保护的工作树，不强制删除有本地修改的目录。",
+      "desktop.worktree.batchPromptOne": "确认删除 1 个工作树目录？保留对应分支，跳过受保护的工作树，不强制删除有本地修改的目录。",
       "desktop.worktree.batchSkip": "跳过：{reason}",
       "desktop.worktree.batchRemoved": "已删除",
       "desktop.worktree.batchResult": "已删除 {removed} 个，跳过或失败 {remaining} 个",

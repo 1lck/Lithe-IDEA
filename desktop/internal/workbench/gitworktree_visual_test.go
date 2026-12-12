@@ -92,3 +92,55 @@ func TestVisualWorktreeMultiSelect(t *testing.T) {
 		})
 	}
 }
+
+// TestVisualWorktreeBatchSingularPrompt captures the batch removal modal when two worktrees are
+// selected (the primary protected checkout and one clean linked checkout) so only one worktree is
+// removable.
+func TestVisualWorktreeBatchSingularPrompt(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, look := range []struct{ theme, language string }{
+		{"light", "zh-Hans"}, {"light", "en-US"}, {"dark", "zh-Hans"}, {"dark", "en-US"},
+	} {
+		t.Run(look.theme+"-"+look.language, func(t *testing.T) {
+			prefs := store.At(t.TempDir())
+			if err := prefs.Save(settingsFile, settings{Theme: themeChoice(look.theme), Language: look.language, DisableAutoSave: true}); err != nil {
+				t.Fatal(err)
+			}
+			var session *headless.Session
+			h := newHarnessWithDriver(t, Options{Kernel: gitKernel{core.NewClient()}, Store: prefs, Languages: []string{look.language}}, func(config app.Config) (*app.Driver, func(), error) {
+				config.Width, config.Height = 1200, 760
+				var err error
+				session, err = headless.Open(config, nil, headless.Options{})
+				if err != nil {
+					return nil, nil, err
+				}
+				return session.Driver(), session.Close, nil
+			})
+			dir := newTestRepository(t)
+			parent := t.TempDir()
+			gitRun(t, dir, "worktree", "add", "-b", "feature-login", filepath.Join(parent, "feature-login"))
+			w := h.openWorktrees(t, dir)
+			if len(w.list) != 2 {
+				t.Fatalf("worktrees = %+v, want the primary and one linked checkout", w.list)
+			}
+			h.sendClick(center(h.worktreeRow("feature-login")))
+			h.settleChain()
+			h.clickWorktreeRowsWith(primaryKey(), filepath.Base(dir))
+			h.clickNamed(h.shared("desktop.worktree.batchRemove"))
+			h.app.invalidator.Invalidate()
+			h.settleChain()
+			if w.dialog != worktreeDialogBatchRemove || w.batch == nil || w.batch.count != 1 {
+				t.Fatalf("unexpected batch review state: dialog=%v batch=%+v", w.dialog, w.batch)
+			}
+			if err := session.Screenshot(filepath.Join(out, "worktree-batch-singular-"+look.theme+"-"+look.language+".png")); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

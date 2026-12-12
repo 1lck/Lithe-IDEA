@@ -78,3 +78,75 @@ func TestWorktreeBatchRemoval(t *testing.T) {
 		t.Fatal("batch result retained after close")
 	}
 }
+
+func TestWorktreeBatchRemovalSingularPrompt(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		lang      string
+		wantOne   string
+		forbidOne string
+		wantTwo   string
+		wantTitle string
+	}{
+		{
+			name:      "en-US",
+			lang:      "en-US",
+			wantOne:   "Remove 1 checkout directory? Branches are kept. Protected worktrees and those with local changes will not be force-removed.",
+			forbidOne: "Remove 1 checkout directories?",
+			wantTwo:   "Remove 2 checkout directories? Branches are kept. Protected worktrees and those with local changes will not be force-removed.",
+			wantTitle: "2 worktrees selected",
+		},
+		{
+			name:      "zh-Hans",
+			lang:      "zh-Hans",
+			wantOne:   "确认删除 1 个工作树目录？保留对应分支，跳过受保护的工作树，不强制删除有本地修改的目录。",
+			wantTwo:   "确认删除 2 个工作树目录？保留对应分支，跳过受保护的工作树，不强制删除有本地修改的目录。",
+			wantTitle: "已选择 2 个工作树",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, parent := newTestRepository(t), t.TempDir()
+			for _, name := range []string{"a-clean", "b-clean"} {
+				gitRun(t, dir, "worktree", "add", "-b", name, filepath.Join(parent, name))
+			}
+			h := newHarnessWithLanguages(t, gitKernel{core.NewClient()}, []string{tc.lang})
+			w := h.openWorktrees(t, dir)
+			text := &h.app.text.Worktrees
+			action := h.shared("desktop.worktree.batchRemove")
+
+			// Select the primary protected checkout plus one clean linked checkout -> 2 selected, 1 removable.
+			h.sendClick(center(h.worktreeRow("a-clean")))
+			h.settleChain()
+			h.clickWorktreeRowsWith(primaryKey(), filepath.Base(dir))
+			if !h.shows(tc.wantTitle) {
+				t.Fatalf("details summary missing %q", tc.wantTitle)
+			}
+			h.clickNamed(action)
+			h.settleChain()
+			if w.dialog != worktreeDialogBatchRemove || w.batch == nil || len(w.batch.targets) != 2 || w.batch.count != 1 {
+				t.Fatalf("unexpected singular batch review: dialog=%v batch=%+v", w.dialog, w.batch)
+			}
+			if !h.showsWrapped(tc.wantOne) {
+				t.Fatalf("singular prompt %q not shown", tc.wantOne)
+			}
+			if tc.forbidOne != "" && h.showsWrapped(tc.forbidOne) {
+				t.Fatalf("unexpected plural prompt %q shown for 1 removable worktree", tc.forbidOne)
+			}
+			h.clickNamed(text.Cancel)
+			h.settleChain()
+
+			// Select two removable linked worktrees -> plural prompt with count = 2.
+			h.sendClick(center(h.worktreeRow("a-clean")))
+			h.settleChain()
+			h.clickWorktreeRowsWith(primaryKey(), "b-clean")
+			h.clickNamed(action)
+			h.settleChain()
+			if w.dialog != worktreeDialogBatchRemove || w.batch == nil || len(w.batch.targets) != 2 || w.batch.count != 2 {
+				t.Fatalf("unexpected plural batch review: dialog=%v batch=%+v", w.dialog, w.batch)
+			}
+			if !h.showsWrapped(tc.wantTwo) {
+				t.Fatalf("plural prompt %q not shown", tc.wantTwo)
+			}
+		})
+	}
+}

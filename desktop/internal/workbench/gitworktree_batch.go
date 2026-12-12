@@ -87,6 +87,14 @@ func (a *App) removeChosenWorktrees(p *project, b *worktreeRemovalBatch) {
 	})
 }
 
+func (b *worktreeRemovalBatch) prompt(a *App) string {
+	lang := a.language()
+	if b.count == 1 {
+		return i18n.Shared(lang, "desktop.worktree.batchPromptOne")
+	}
+	return i18n.SharedFormat(lang, "desktop.worktree.batchPrompt", map[string]string{"count": strconv.Itoa(b.count)})
+}
+
 func (b *worktreeRemovalBatch) result(a *App) string {
 	return i18n.SharedFormat(a.language(), "desktop.worktree.batchResult", map[string]string{"removed": strconv.Itoa(b.removed), "remaining": strconv.Itoa(len(b.targets) - b.removed)})
 }
