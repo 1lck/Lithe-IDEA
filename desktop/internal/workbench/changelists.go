@@ -247,6 +247,7 @@ func (a *App) setGit(p *project, g gitState, generation uint64) bool {
 		return false
 	}
 	g.tree = newTreeStatus(p.root, g.status)
+	g.revision = p.git.revision + 1
 	p.git = g
 	if g.err == nil && p.commit.stagingActive() {
 		p.reapplyPendingStaging()
@@ -258,6 +259,7 @@ func (a *App) setGit(p *project, g gitState, generation uint64) bool {
 	a.syncChangeListSettings(p)
 	p.lists.statusGen++
 	a.queueChangeLists(p, changeListJob{})
+	a.refreshFileGitMenuIfOpen(p)
 	return true
 }
 

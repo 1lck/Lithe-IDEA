@@ -52,9 +52,10 @@ type commitState struct {
 	busy bool
 	// stagingRunning, stagingCurrent and stagingQueue serialize Git stage/unstage writes so
 	// rapid checkbox clicks never contend on .git/index.lock while the UI updates optimistically.
-	stagingRunning bool
-	stagingCurrent *stagingOp
-	stagingQueue   []stagingOp
+	stagingRunning  bool
+	stagingCurrent  *stagingOp
+	stagingQueue    []stagingOp
+	stagingRevision uint64
 	// review is the plan the user is asked to confirm, nil when no review is open.
 	review *commitReview
 	// attempt is the session of the last run, kept while its results are shown; nil when
@@ -715,6 +716,7 @@ func (a *App) writeStaging(p *project, stage bool, paths []string) {
 func (a *App) enqueueStaging(p *project, op stagingOp) {
 	p.applyOptimisticStaging(op)
 	p.commit.files.invalidate()
+	p.commit.stagingRevision++
 	q := p.commit.stagingQueue
 	if n := len(q); n > 0 && !op.all && !q[n-1].all && q[n-1].root == op.root &&
 		q[n-1].ownStatusRoot == op.ownStatusRoot && q[n-1].stage == op.stage {
@@ -726,6 +728,7 @@ func (a *App) enqueueStaging(p *project, op stagingOp) {
 	if !p.commit.stagingRunning {
 		a.drainStaging(p)
 	}
+	a.refreshFileGitMenuIfOpen(p)
 }
 
 // drainStaging runs the next queued staging operation in the background. When the queue
@@ -752,14 +755,17 @@ func (a *App) drainStaging(p *project) {
 		return func(a *App) {
 			p.commit.stagingRunning = false
 			p.commit.stagingCurrent = nil
+			p.commit.stagingRevision++
 			if err != nil {
 				a.stagingFailed(op.stage, err)
 			}
 			if len(p.commit.stagingQueue) > 0 {
 				a.drainStaging(p)
+				a.refreshFileGitMenuIfOpen(p)
 				return
 			}
 			a.reloadGit(p)
+			a.refreshFileGitMenuIfOpen(p)
 		}
 	})
 }
@@ -798,6 +804,35 @@ func (p *project) reapplyPendingStaging() {
 	for _, op := range p.commit.stagingQueue {
 		p.applyOptimisticStaging(op)
 	}
+}
+
+func (p *project) pendingGitStaging() []core.GitPendingStaging {
+	count := len(p.commit.stagingQueue)
+	if p.commit.stagingCurrent != nil {
+		count++
+	}
+	if count == 0 {
+		return nil
+	}
+	pending := make([]core.GitPendingStaging, 0, count)
+	appendOp := func(op stagingOp) {
+		entry := core.GitPendingStaging{
+			Root:  op.root,
+			Stage: op.stage,
+			All:   op.all,
+		}
+		if !op.all {
+			entry.Paths = append([]string(nil), op.paths...)
+		}
+		pending = append(pending, entry)
+	}
+	if p.commit.stagingCurrent != nil {
+		appendOp(*p.commit.stagingCurrent)
+	}
+	for _, op := range p.commit.stagingQueue {
+		appendOp(op)
+	}
+	return pending
 }
 
 func applyStagingToChanges(changes []core.GitChange, op stagingOp) {

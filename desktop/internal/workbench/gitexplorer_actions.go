@@ -8,11 +8,11 @@ import "github.com/1lck/Lithe-IDEA/desktop/internal/core"
 // repository the project's tree belongs to. The menu itself is declared in filetree_menu.go.
 
 // stageFileChange dispatches staging to the file's checkout and optionally shows its Commit group.
-func (a *App) stageFileChange(p *project, repoID, root string, change core.GitChange, showCommit bool) {
+func (a *App) stageFileChange(p *project, repoID, root string, change core.GitChange, stage, showCommit bool) {
 	if p.commit.busy || !change.CanToggleStaging {
 		return
 	}
-	a.writeRepositoryStaging(p, repoID, root, stagesChange(change), change.StagingPaths())
+	a.writeRepositoryStaging(p, repoID, root, stage, change.StagingPaths())
 	if showCommit {
 		p.nested.focus = ""
 		if !p.isOwnID(repoID) {

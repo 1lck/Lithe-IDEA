@@ -5,38 +5,47 @@
   "capability": "在项目树和编辑器标签菜单按文件所属仓库执行版本控制操作",
   "owner": "Git",
   "verification": "分别右键主仓库、嵌套仓库、未跟踪及忽略文件，检查可用的差异、暂存、取消暂存、提交入口、注解、历史和分支比较；操作只能影响目标文件所属仓库。",
-  "notes": "菜单依赖受信任工作区内已确认的仓库归属；目录菜单打开对应仓库的变更分组，回滚仅在入口允许时提供。",
+  "notes": "菜单使用 Core git.resolveFileContext（forMenu: true）提供单文件状态投影、归纳未跟踪目录查询及操作可用性，桌面端保留受信任仓库发现与回滚入口范围；目录菜单打开对应仓库的变更分组。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/git.go",
+      "desktop/internal/core/git_file_menu_test.go",
       "desktop/internal/workbench/file_git_menu.go",
       "desktop/internal/workbench/file_git_menu_context.go",
       "desktop/internal/workbench/gitexplorer_actions.go",
       "desktop/internal/workbench/file_git_menu_context_test.go",
-      "desktop/internal/workbench/file_git_menu_diff_test.go"
+      "desktop/internal/workbench/file_git_menu_diff_test.go",
+      "desktop/internal/workbench/file_git_menu_test.go"
     ]
   },
   "windows": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/git.go",
+      "desktop/internal/core/git_file_menu_test.go",
       "desktop/internal/workbench/file_git_menu.go",
       "desktop/internal/workbench/file_git_menu_context.go",
       "desktop/internal/workbench/gitexplorer_actions.go",
       "desktop/internal/workbench/file_git_menu_context_test.go",
-      "desktop/internal/workbench/file_git_menu_diff_test.go"
+      "desktop/internal/workbench/file_git_menu_diff_test.go",
+      "desktop/internal/workbench/file_git_menu_test.go"
     ]
   },
   "linux": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/git.go",
+      "desktop/internal/core/git_file_menu_test.go",
       "desktop/internal/workbench/file_git_menu.go",
       "desktop/internal/workbench/file_git_menu_context.go",
       "desktop/internal/workbench/gitexplorer_actions.go",
       "desktop/internal/workbench/file_git_menu_context_test.go",
-      "desktop/internal/workbench/file_git_menu_diff_test.go"
+      "desktop/internal/workbench/file_git_menu_diff_test.go",
+      "desktop/internal/workbench/file_git_menu_test.go"
     ]
   },
   "legacy": {
