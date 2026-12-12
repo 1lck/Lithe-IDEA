@@ -181,14 +181,45 @@ case "$GOOS" in
             printf '%s\n' 'The Windows installer or zip is missing or empty.' >&2
             exit 1
         fi
-        if ! unzip -l "$ZIP" | awk '$NF == "lithe.exe" { found = 1 } END { exit !found }'; then
-            printf '%s\n' "The Windows archive does not contain lithe.exe: $ZIP" >&2
-            exit 1
-        fi
         VERIFY_DIR="$(mktemp -d "$OUT_DIR/.lithe-verify.XXXXXX")"
         trap 'rm -rf -- "$VERIFY_DIR"' EXIT
         EXTRACTED_PROGRAM="$VERIFY_DIR/lithe.exe"
-        unzip -p "$ZIP" lithe.exe > "$EXTRACTED_PROGRAM"
+        if command -v unzip >/dev/null 2>&1; then
+            if ! unzip -l "$ZIP" | awk '$NF == "lithe.exe" { found = 1 } END { exit !found }'; then
+                printf '%s\n' "The Windows archive does not contain lithe.exe: $ZIP" >&2
+                exit 1
+            fi
+            unzip -p "$ZIP" lithe.exe > "$EXTRACTED_PROGRAM"
+        elif command -v powershell.exe >/dev/null 2>&1; then
+            WINDOWS_ZIP_PATH="$(native_path "$ZIP")"
+            WINDOWS_EXTRACTED_PATH="$(native_path "$EXTRACTED_PROGRAM")"
+            export WINDOWS_ZIP_PATH WINDOWS_EXTRACTED_PATH
+            ps_status=0
+            # shellcheck disable=SC2016 # $ErrorActionPreference/$archive/$entry/$env:* are PowerShell variables.
+            powershell.exe -NoProfile -NonInteractive -Command '
+                $ErrorActionPreference = "Stop"
+                Add-Type -AssemblyName System.IO.Compression.FileSystem
+                $archive = [System.IO.Compression.ZipFile]::OpenRead($env:WINDOWS_ZIP_PATH)
+                try {
+                    $entry = $archive.Entries | Where-Object { $_.FullName -eq "lithe.exe" } | Select-Object -First 1
+                    if ($null -eq $entry) { exit 2 }
+                    [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $env:WINDOWS_EXTRACTED_PATH, $true)
+                } finally {
+                    $archive.Dispose()
+                }
+            ' || ps_status=$?
+            unset WINDOWS_ZIP_PATH WINDOWS_EXTRACTED_PATH
+            if [[ "$ps_status" -eq 2 ]]; then
+                printf '%s\n' "The Windows archive does not contain lithe.exe: $ZIP" >&2
+                exit 1
+            elif [[ "$ps_status" -ne 0 ]]; then
+                printf '%s\n' "Failed to extract lithe.exe from $ZIP via powershell.exe (exit $ps_status)." >&2
+                exit 1
+            fi
+        else
+            printf '%s\n' 'Neither unzip nor powershell.exe is available to inspect the Windows archive.' >&2
+            exit 1
+        fi
         if [[ ! -s "$EXTRACTED_PROGRAM" ]] || ! contains_version_line "$EXTRACTED_PROGRAM"; then
             printf '%s\n' "The extracted Windows program does not carry $EXPECTED_VERSION_LINE." >&2
             exit 1

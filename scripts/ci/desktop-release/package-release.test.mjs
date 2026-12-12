@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -206,4 +206,80 @@ test('Linux Release delegates to LITHE_LINUX_BUILD_ENV and enforces LITHE_LINUX_
   const fail = await linuxReleaseWithGlibcGate('GLIBC_2.34');
   assert.notEqual(fail.code, 0);
   assert.match(fail.stderr, /GLIBC_2\.34/);
+});
+
+async function resolveCommand(cmd) {
+  const result = await runProcess({ command: 'which', args: [cmd], env: process.env, timeoutMs: 5000, maxCapturedBytes: 4096 });
+  if (result.code !== 0) return null;
+  return result.stdout.trim().split('\n')[0];
+}
+
+async function windowsReleasePowerShellFallback(missingEntry = false) {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'lithe-release-win-fallback-'));
+  try {
+    for (const dir of ['scripts/ci/desktop-release', 'scripts/ci/common', 'scripts/desktop', 'desktop', 'bin', 'sysbin']) {
+      await mkdir(path.join(root, dir), { recursive: true });
+    }
+    for (const tool of ['awk', 'basename', 'bash', 'cat', 'chmod', 'dirname', 'env', 'grep', 'mkdir', 'mktemp', 'node', 'rm', 'sed', 'shasum', 'sha256sum', 'tr', 'uname']) {
+      const resolved = await resolveCommand(tool);
+      if (resolved) {
+        await symlink(resolved, path.join(root, 'sysbin', tool));
+      }
+    }
+    await copyFile(new URL('./package-release.sh', import.meta.url), path.join(root, 'scripts/ci/desktop-release/package-release.sh'));
+    await copyFile(new URL('../common/desktop-packages.mjs', import.meta.url), path.join(root, 'scripts/ci/common/desktop-packages.mjs'));
+    await writeFile(path.join(root, 'desktop/viva.toml'), '[app]\nversion = "0.7.0"\n');
+    const executables = {
+      'bin/go': '#!/bin/bash\nif [[ "$1" == env ]]; then echo windows; else echo "build -tags=lithe_stable"; fi\n',
+      'bin/strings': '#!/bin/bash\necho \'version = "0.7.0"\'\n',
+      'bin/powershell.exe': `#!${process.execPath}
+const fs = require('node:fs');
+if (process.env.FIXTURE_MISSING_ENTRY === '1') process.exit(2);
+fs.writeFileSync(process.env.WINDOWS_EXTRACTED_PATH, 'stub lithe.exe');
+`,
+      'scripts/desktop/package-desktop.sh': `#!/bin/bash
+set -eu
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --out) out="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+mkdir -p "$out"
+printf setup > "$out/lithe-0.7.0-windows-amd64-setup.exe"
+printf zip > "$out/lithe-0.7.0-windows-amd64.zip"
+`,
+    };
+    for (const [name, source] of Object.entries(executables)) {
+      await writeFile(path.join(root, name), source);
+      await chmod(path.join(root, name), 0o755);
+    }
+    const env = {
+      PATH: `${root}/bin${path.delimiter}${root}/sysbin`,
+      HOME: os.homedir(),
+      TMPDIR: os.tmpdir(),
+      FIXTURE_MISSING_ENTRY: missingEntry ? '1' : '0',
+    };
+    return await runProcess({
+      command: '/bin/bash',
+      args: ['scripts/ci/desktop-release/package-release.sh', 'amd64', '0.7.0'],
+      cwd: root,
+      env,
+      timeoutMs: 10000,
+      maxCapturedBytes: 65536,
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+test('Windows Release falls back to powershell.exe when unzip is absent from PATH', { timeout: 20000 }, async () => {
+  const pass = await windowsReleasePowerShellFallback(false);
+  assert.equal(pass.code, 0, pass.stderr);
+  assert.match(pass.stdout, /lithe-0\.7\.0-windows-amd64-setup\.exe\.sha256/);
+  assert.match(pass.stdout, /lithe-0\.7\.0-windows-amd64\.zip\.sha256/);
+
+  const fail = await windowsReleasePowerShellFallback(true);
+  assert.notEqual(fail.code, 0);
+  assert.match(fail.stderr, /The Windows archive does not contain lithe\.exe/);
 });
