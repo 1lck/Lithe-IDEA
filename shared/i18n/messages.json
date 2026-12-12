@@ -39392,16 +39392,14 @@
       "id": "localHistory.compareWithCurrent",
       "description": "Windows UI: localHistory.compareWithCurrent",
       "platforms": [
-        "windows",
-        "desktop"
+        "windows"
       ]
     },
     {
       "id": "localHistory.compareWithPrevious",
       "description": "Windows UI: localHistory.compareWithPrevious",
       "platforms": [
-        "windows",
-        "desktop"
+        "windows"
       ]
     },
     {
@@ -39496,8 +39494,7 @@
       "id": "localHistory.noChangesToCompare",
       "description": "Windows UI: localHistory.noChangesToCompare",
       "platforms": [
-        "windows",
-        "desktop"
+        "windows"
       ]
     },
     {

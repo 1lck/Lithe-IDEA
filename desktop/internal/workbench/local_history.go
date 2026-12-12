@@ -184,7 +184,7 @@ func (a *App) localHistoryJob(p *project, work func(ctx context.Context, kernel 
 			defer p.tree.endWrite()
 			// log-exempt: 用户取消：项目关闭或取消排队中的历史写入，不记为后台失败。
 			if err != nil && !errors.Is(err, context.Canceled) {
-				a.backgroundFailed("local_history_record", err)
+				a.backgroundFailed("local_history_record", documentLogError(err))
 			}
 		}
 	})
@@ -356,7 +356,7 @@ func (a *App) openLocalHistoryAt(p *project, path, want string) {
 			}
 			h.loading = false
 			if err != nil {
-				h.failure = a.text.History.Failed(err.Error())
+				h.failure = a.text.History.Failed(a.documentReason(err))
 				return
 			}
 			h.entries = entries
@@ -424,7 +424,7 @@ func (a *App) openDirectoryLocalHistoryAt(p *project, path string, deletedOnly b
 			}
 			h.loading = false
 			if err != nil {
-				h.failure = a.text.History.Failed(err.Error())
+				h.failure = a.text.History.Failed(a.documentReason(err))
 				return
 			}
 			h.events = result.Events
@@ -597,8 +597,8 @@ func (a *App) compareLocalHistoryEntry(p *project, filePath string, entry core.H
 				return
 			}
 			if err != nil {
-				a.operationFailed("local_history_compare", err)
-				h.failure = a.text.History.Failed(err.Error())
+				a.operationFailed("local_history_compare", documentLogError(err))
+				h.failure = a.text.History.Failed(a.documentReason(err))
 				if p.live(t, diffGen) {
 					t.loading = false
 				}
@@ -606,8 +606,8 @@ func (a *App) compareLocalHistoryEntry(p *project, filePath string, entry core.H
 			}
 			h.text, h.ready, h.missing = before, true, missing
 			if sideErr != nil {
-				a.operationFailed("local_history_compare", sideErr)
-				h.failure = a.text.History.Failed(sideErr.Error())
+				a.operationFailed("local_history_compare", documentLogError(sideErr))
+				h.failure = a.text.History.Failed(a.documentReason(sideErr))
 			}
 			if !p.live(t, diffGen) {
 				return
@@ -752,9 +752,10 @@ func (a *App) restoreDeletedHistoryFile(p *project, path, text string, done func
 				return
 			}
 			if err != nil {
-				a.operationFailed("local_history_restore", err)
-				h.failure = a.text.History.Failed(err.Error())
-				a.notifyError(a.text.History.Failed(err.Error()))
+				a.operationFailed("local_history_restore", documentLogError(err))
+				msg := a.text.History.Failed(a.documentReason(err))
+				h.failure = msg
+				a.notifyError(msg)
 				return
 			}
 			a.performed("localHistory.restore", surfaceButton)
@@ -776,8 +777,8 @@ func (a *App) restoreHistoryText(p *project, path, text string, done func()) {
 		data, _ := d.view.Text()
 		a.recordLocalHistory(p, path, "restore", historyTexts{before: append([]byte(nil), data...)}, historyByUser)
 		if err := d.view.ApplyEdits([]editorview.TextEdit{{Range: editorview.Range{Start: 0, End: len(data)}, Text: text}}); err != nil {
-			a.operationFailed("local_history_restore", err)
-			a.notifyError(a.text.History.Failed(err.Error()))
+			a.operationFailed("local_history_restore", documentLogError(err))
+			a.notifyError(a.text.History.Failed(a.documentReason(err)))
 			return
 		}
 		a.performed("localHistory.restore", surfaceButton)
@@ -839,7 +840,7 @@ func (a *App) changeLocalHistory(p *project, change func(context.Context, localH
 				return
 			}
 			if err != nil {
-				h.failure = a.text.History.Failed(err.Error())
+				h.failure = a.text.History.Failed(a.documentReason(err))
 				return
 			}
 			if h.open && h.path == path {

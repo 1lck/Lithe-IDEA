@@ -5,13 +5,14 @@
   "capability": "查看文件快照及差异，设置本地历史容量和忽略规则",
   "owner": "Local History",
   "verification": "保存不同版本后打开文件本地历史，分别与上一条、当前未保存内容比较；通过右键“本地历史 ▸ 创建本地历史记录…”或命令面板创建带可选标签的手动快照并验证重复内容去重提示；在常规设置修改容量和忽略规则，测试路径并确认清空历史后的结果。",
-  "notes": "没有独立的隐藏路径设置；已通过右键“本地历史 ▸ 创建本地历史记录…”与命令面板 localHistory.createEntry 接入手动创建标记条目。目录和项目级操作时间线由 history-operation-snapshots 记录。",
+  "notes": "没有独立的隐藏路径设置；已通过右键“本地历史 ▸ 创建本地历史记录…”与命令面板 localHistory.createEntry 接入手动创建标记条目；命令面板 localHistory.show 与 localHistory.createEntry 均受 localHistoryKernel、非独立单文件/远程工作区及项目内路径守卫约束，本地历史错误日志经 documentLogError 剥离路径并保持 documentReason 提示。目录和项目级操作时间线由 history-operation-snapshots 记录。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/core/history.go",
       "desktop/internal/core/history_test.go",
+      "desktop/internal/workbench/commands.go",
       "desktop/internal/workbench/local_history.go",
       "desktop/internal/workbench/local_history_view.go",
       "desktop/internal/workbench/local_history_settings.go",
@@ -33,6 +34,7 @@
     "evidence": [
       "desktop/internal/core/history.go",
       "desktop/internal/core/history_test.go",
+      "desktop/internal/workbench/commands.go",
       "desktop/internal/workbench/local_history.go",
       "desktop/internal/workbench/local_history_view.go",
       "desktop/internal/workbench/local_history_settings.go",
@@ -54,6 +56,7 @@
     "evidence": [
       "desktop/internal/core/history.go",
       "desktop/internal/core/history_test.go",
+      "desktop/internal/workbench/commands.go",
       "desktop/internal/workbench/local_history.go",
       "desktop/internal/workbench/local_history_view.go",
       "desktop/internal/workbench/local_history_settings.go",
