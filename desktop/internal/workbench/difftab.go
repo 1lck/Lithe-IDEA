@@ -715,8 +715,17 @@ func (a *App) loadDiffGrammar(p *project, t *diffTab) {
 		}
 		hasServer := false
 		if lang != "" && a.plugins != nil && a.plugins.Manager != nil {
-			if entries, err := a.plugins.Manager.Installed(); err == nil {
-				_, hasServer, _ = a.plugins.LanguageServerProvider(ctx, entries, lang)
+			entries, err := a.plugins.Manager.Installed()
+			if err != nil {
+				if ctx.Err() == nil {
+					a.backgroundFailed("diff_grammar_installed_plugins", err)
+				}
+			} else if _, ok, providerErr := a.plugins.LanguageServerProvider(ctx, entries, lang); providerErr != nil {
+				if ctx.Err() == nil {
+					a.backgroundFailed("diff_grammar_language_server", providerErr)
+				}
+			} else {
+				hasServer = ok
 			}
 		}
 		return func(a *App) {
@@ -934,14 +943,14 @@ func (a *App) diffEditorInput(t *diffTab, e *diffEditor, before bool) {
 	e.input = ui.Handlers{
 		Role: gfx.RoleTerminal,
 		Key: func(event gfx.KeyEvent) gfx.EventResult {
+			if result := a.pluginSemanticsKey(event); result.Handled {
+				return result
+			}
 			if t.commit != localHistoryDiffKey && a.diffFindChord(t, event) || !before && a.diffUndoChord(t, event) {
 				return gfx.EventResult{Handled: true, Repaint: true}
 			}
 			if result, handled := a.diffNavigationShortcut(a.project, t, e, before, event); handled {
 				return result
-			}
-			if d := a.diffSemanticDocument(a.project, t); d != nil {
-				d.lens = e.view
 			}
 			defer a.pluginSemanticsCaretSync()
 			result, _ := e.view.Key(event)
@@ -964,6 +973,12 @@ func (a *App) diffEditorInput(t *diffTab, e *diffEditor, before bool) {
 			}
 		},
 		Scroll: func(event gfx.ScrollEvent) gfx.EventResult {
+			if d := a.diffSemanticDocument(a.project, t); d != nil {
+				a.pluginSemanticsScrolled(d)
+			} else {
+				a.clearHoveredLink()
+				a.closeSemanticDefinition()
+			}
 			result, _ := e.view.Scroll(event)
 			return result
 		},
@@ -1254,15 +1269,17 @@ func (a *App) stepFile(p *project, t *diffTab, by int) {
 			t.files = fresh
 		}
 	}
-	if t.fileMenu != nil || t.fileMenuDocument.id != 0 || t.aliasDocument.id != 0 {
+	if change.Path != t.change.Path || t.fileMenu != nil || t.fileMenuDocument.id != 0 || t.aliasDocument.id != 0 {
 		previousPath = t.documentPath(p)
+	}
+	if t.fileMenu != nil || t.fileMenuDocument.id != 0 || t.aliasDocument.id != 0 {
 		t.bindFileMenuDocument(p, change.Path)
 		if t.fileMenuDocument.id != 0 {
 			t.aliasDocument = fileMenuDocumentRef{}
 		}
 	}
 	t.show(change)
-	if previousPath != "" {
+	if previousPath != "" && previousPath != t.documentPath(p) {
 		a.releaseIdleTablessDocument(p, previousPath)
 	}
 	a.performed("git.diff.stepFile", surfaceButton)

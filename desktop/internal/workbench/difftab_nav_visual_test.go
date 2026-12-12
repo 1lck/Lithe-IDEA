@@ -28,7 +28,9 @@ func TestDiffTabVisualContextMenuAndFind(t *testing.T) {
 		name, theme, language string
 	}{
 		{"dark-en", "dark", "en-US"},
-		{"light-zh", "light", "zh-Hans"},
+		{"dark-zh-Hans", "dark", "zh-Hans"},
+		{"light-en", "light", "en-US"},
+		{"light-zh-Hans", "light", "zh-Hans"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := newTestRepository(t)

@@ -33,6 +33,9 @@ func (t *diffTab) canJumpToSource(p *project) bool {
 	if t.saved != nil && t.saved.title != "" || t.fileMenu != nil && !t.fileMenu.current(p, t.root) {
 		return false
 	}
+	if t.commit == "" && strings.Contains(t.change.Status, "D") {
+		return false
+	}
 	return t.documentPath(p) != ""
 }
 
@@ -234,8 +237,7 @@ func (a *App) triggerDiffSemanticNavigation(p *project, t *diffTab, e *diffEdito
 		if d.languageID != "" && p.remote == nil {
 			a.startPluginServer(d.languageID)
 		}
-		d.lens = e.view
-		a.startDiffSemanticKind(p, d, kind, line, column, requireCaret)
+		a.startDiffSemanticKind(p, d, kind, line, column, requireCaret, &diffSemanticOrigin{tab: t, editor: e, before: before})
 		return true
 	}
 	t.pendingSemantic = &diffPendingSemantic{
@@ -253,12 +255,12 @@ func (a *App) triggerDiffSemanticNavigation(p *project, t *diffTab, e *diffEdito
 	return true
 }
 
-func (a *App) startDiffSemanticKind(p *project, d *document, kind semanticKind, line, column int, requireCaret bool) {
+func (a *App) startDiffSemanticKind(p *project, d *document, kind semanticKind, line, column int, requireCaret bool, origin *diffSemanticOrigin) {
 	if kind == pluginSemanticImplementation {
-		a.startPluginImplementation(p, d, line, column, requireCaret)
+		a.startPluginImplementationFromDiff(p, d, line, column, requireCaret, origin)
 		return
 	}
-	a.startPluginDefinition(p, d, line, column, requireCaret)
+	a.startPluginDefinitionFromDiff(p, d, line, column, requireCaret, origin)
 }
 
 func (a *App) resumeDiffSemantics(p *project, path string) {
@@ -289,8 +291,7 @@ func (a *App) resumeDiffSemantics(p *project, path string) {
 		if d.languageID != "" && p.remote == nil {
 			a.startPluginServer(d.languageID)
 		}
-		d.lens = e.view
-		a.startDiffSemanticKind(p, d, pending.kind, pending.line, pending.column, pending.requireCaret)
+		a.startDiffSemanticKind(p, d, pending.kind, pending.line, pending.column, pending.requireCaret, &diffSemanticOrigin{tab: t, editor: e, before: pending.before})
 	}
 }
 
@@ -302,7 +303,7 @@ func (a *App) diffNavigationShortcut(p *project, t *diffTab, e *diffEditor, befo
 	if !ok || a.editorVimOwnsChord(chord.Modifiers, chord.Name()) {
 		return gfx.EventResult{}, false
 	}
-	if action, found := shortcutActionByID(shortcuts.OpenSelected); found && containsChord(a.settings.Keymap.Effective(action), chord) {
+	if action, found := shortcuts.Find(shortcuts.OpenSelected); found && containsChord(a.settings.Keymap.Effective(action), chord) {
 		if !t.canJumpToSource(p) {
 			return gfx.EventResult{}, false
 		}
@@ -330,15 +331,6 @@ func (a *App) diffNavigationShortcut(p *project, t *diffTab, e *diffEditor, befo
 		return gfx.EventResult{Handled: true, Repaint: true}, true
 	}
 	return gfx.EventResult{}, false
-}
-
-func shortcutActionByID(id string) (shortcuts.Action, bool) {
-	for _, action := range shortcuts.All() {
-		if action.ID == id {
-			return action, true
-		}
-	}
-	return shortcuts.Action{}, false
 }
 
 func containsChord(chords []keymap.Chord, target keymap.Chord) bool {

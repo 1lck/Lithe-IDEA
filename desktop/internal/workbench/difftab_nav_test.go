@@ -164,7 +164,7 @@ func TestDiffTabJumpToSourceOpensWorkingFileAtCursorPosition(t *testing.T) {
 		if jumpCmd == nil || !jumpCmd.runnable() {
 			t.Fatalf("diff.jumpToSource command missing or disabled: %+v", jumpCmd)
 		}
-		jumpCmd.run()
+		h.app.startCommand(*jumpCmd, surfacePalette)
 		h.settleChain()
 		gotLine, gotCol = doc.view.CaretUTF16()
 		if gotLine != 24 || gotCol != 0 {
@@ -469,11 +469,248 @@ func TestDiffTabCtrlClickAndShortcutsSemanticNavigation(t *testing.T) {
 		t.Fatalf("req4 = %+v, want implementation at line 24", req4)
 	}
 
-	// 7. Closing the diff tab releases the lazily loaded tabless Main.java document.
+	// 7. Unrelated editor semantic/edit shortcuts must NOT route via pluginSemanticHit/d.lens on a focused Diff pane.
+	if doc.lens != nil {
+		t.Fatalf("expected tabless doc.lens == nil, got %+v", doc.lens)
+	}
+	beforeUnrelated := kernel.requestCount()
+	diff.after.view.GoToNavigation(addedPaneLine, symCol, false)
+	h.settle()
+	for _, chord := range []struct {
+		name string
+		key  gfx.Key
+		ch   rune
+		mod  gfx.Modifiers
+	}{
+		{"completion", gfx.KeySpace, 0, gfx.ModifierControl},
+		{"codeActions", gfx.KeyEnter, 0, gfx.ModifierAlt},
+	} {
+		if err := h.driver.Key(chord.key, chord.mod); err != nil {
+			t.Fatalf("%s key: %v", chord.name, err)
+		}
+		h.settle()
+	}
+	for _, actionID := range []string{shortcuts.Rename, shortcuts.SuperDeclaration, shortcuts.References, shortcuts.QuickDocumentation} {
+		if idx := slices.IndexFunc(shortcuts.All(), func(a shortcuts.Action) bool { return a.ID == actionID }); idx >= 0 {
+			for _, ch := range h.app.settings.Keymap.Effective(shortcuts.All()[idx]) {
+				if ch.Char != 0 {
+					_, _ = h.driver.ShortcutChord(ch.Modifiers, rune(ch.Char))
+				} else if ch.Key != gfx.KeyUnknown {
+					_ = h.driver.Key(ch.Key, ch.Modifiers)
+				}
+				h.settle()
+			}
+		}
+	}
+	if got := kernel.requestCount(); got != beforeUnrelated {
+		t.Fatalf("unrelated shortcuts sent %d unexpected LSP requests from focused Diff pane", got-beforeUnrelated)
+	}
+	if h.app.semantics.completion.open || h.app.semantics.codeActions.open || h.app.semantics.hover.open {
+		t.Fatalf("unexpected semantic popup opened from Diff pane: completion=%v codeActions=%v hover=%v",
+			h.app.semantics.completion.open, h.app.semantics.codeActions.open, h.app.semantics.hover.open)
+	}
+
+	// 8. Multi-target definition popup supports keyboard navigation (Down/Up/Enter/Escape) and dismisses on scroll.
+	h.app.triggerDiffSemanticNavigation(p, diff, diff.after, false, pluginSemanticDefinition, addedPaneLine, symCol, true)
+	h.await("multi-target definition request", func() bool { return kernel.requestCount() > beforeUnrelated })
+	h.settle()
+	multiOp := fmt.Sprintf("diff-op-%d", kernel.requestCount())
+	h.app.applyPluginSemanticEvent(server, core.BackendEvent{
+		Type:        pluginSemanticCompleted,
+		OperationID: multiOp,
+		Method:      pluginMethodDefinition,
+		Result:      locationsResult(t, locationAt(targetPath, 1, 4), locationAt(implPath, 1, 4)),
+	})
+	if !h.app.semantics.definition.open || len(h.app.semantics.definition.targets) != 2 {
+		t.Fatalf("expected 2-target definition popup open, got %+v", h.app.semantics.definition)
+	}
+	if err := h.driver.Key(gfx.KeyDown, 0); err != nil {
+		t.Fatal(err)
+	}
+	if h.app.semantics.definition.selected != 1 {
+		t.Fatalf("popup selected after Down = %d, want 1", h.app.semantics.definition.selected)
+	}
+	if err := h.driver.Key(gfx.KeyUp, 0); err != nil {
+		t.Fatal(err)
+	}
+	if h.app.semantics.definition.selected != 0 {
+		t.Fatalf("popup selected after Up = %d, want 0", h.app.semantics.definition.selected)
+	}
+	// Scroll dismisses the popup and clears any hovered link underline.
+	if err := h.driver.KeyDown(modKey, ""); err != nil {
+		t.Fatal(err)
+	}
+	_ = h.driver.Move(symPoint.X, symPoint.Y)
+	_ = h.driver.KeyUp(modKey, "")
+	diff.after.input.Scroll(gfx.ScrollEvent{DeltaY: -12})
+	if h.app.semantics.definition.open {
+		t.Fatal("scrolling Diff editor did not dismiss definition popup")
+	}
+	if h.app.linkHover.view != nil {
+		t.Fatal("scrolling Diff editor did not clear hovered link underline")
+	}
+
+	// Open popup again and confirm Escape closes it.
+	prevReqs := kernel.requestCount()
+	h.app.triggerDiffSemanticNavigation(p, diff, diff.after, false, pluginSemanticDefinition, addedPaneLine, symCol, true)
+	h.await("multi-target definition request before Escape", func() bool { return kernel.requestCount() > prevReqs })
+	h.settle()
+	h.app.applyPluginSemanticEvent(server, core.BackendEvent{
+		Type:        pluginSemanticCompleted,
+		OperationID: fmt.Sprintf("diff-op-%d", kernel.requestCount()),
+		Method:      pluginMethodDefinition,
+		Result:      locationsResult(t, locationAt(targetPath, 1, 4), locationAt(implPath, 1, 6)),
+	})
+	if !h.app.semantics.definition.open {
+		t.Fatal("expected definition popup open before Escape")
+	}
+	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	if h.app.semantics.definition.open {
+		t.Fatal("Escape did not dismiss definition popup from Diff editor")
+	}
+
+	// Open popup again and confirm second item with Down + Enter.
+	prevReqs = kernel.requestCount()
+	h.app.triggerDiffSemanticNavigation(p, diff, diff.after, false, pluginSemanticDefinition, addedPaneLine, symCol, true)
+	h.await("multi-target definition request before Down+Enter", func() bool { return kernel.requestCount() > prevReqs })
+	h.settle()
+	h.app.applyPluginSemanticEvent(server, core.BackendEvent{
+		Type:        pluginSemanticCompleted,
+		OperationID: fmt.Sprintf("diff-op-%d", kernel.requestCount()),
+		Method:      pluginMethodDefinition,
+		Result:      locationsResult(t, locationAt(targetPath, 1, 4), locationAt(implPath, 1, 6)),
+	})
+	if !h.app.semantics.definition.open {
+		t.Fatal("expected definition popup open before Down+Enter")
+	}
+	if err := h.driver.Key(gfx.KeyDown, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	h.await("Impl.java opened from multi-target Enter", func() bool {
+		sel := p.selectedDocument(p.docs.group)
+		return sel != nil && sel.path == implPath
+	})
+
+	// Return to Diff tab and verify closing it releases the lazily loaded tabless Main.java document.
+	h.app.selectDiff(p, diff.id)
+	h.redraw()
+	h.settle()
 	h.app.closeDiffTab(p, diff.id)
 	h.settle()
 	if p.docs.byPath(mainPath) != nil {
 		t.Fatal("closing diff tab did not release idle lazy tabless document")
+	}
+}
+
+func TestDiffTabStepFileReleasesTablessAndDeletedDisablesJump(t *testing.T) {
+	dir := newTestRepository(t)
+	mainLines := newGitJavaLongFile(45)
+	mainLines[24] = "    TargetItem oldField = null;"
+	mainPath := filepath.Join(dir, "Main.java")
+	secondPath := filepath.Join(dir, "Second.java")
+	deletedPath := filepath.Join(dir, "Deleted.java")
+	for path, body := range map[string]string{
+		mainPath:    strings.Join(mainLines, "\n") + "\n",
+		secondPath:  "class Second {}\n",
+		deletedPath: "class Deleted {}\n",
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitRun(t, dir, "add", "Main.java", "Second.java", "Deleted.java")
+	gitRun(t, dir, "commit", "-m", "three files")
+
+	workMain := append([]string(nil), mainLines...)
+	workMain[24] = "    TargetItem activeField = null;"
+	if err := os.WriteFile(mainPath, []byte(strings.Join(workMain, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(secondPath, []byte("class Second { int changed = 1; }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(deletedPath); err != nil {
+		t.Fatal(err)
+	}
+
+	kernel := &gitSemanticTestKernel{gitKernel: &gitKernel{Client: core.NewClient()}}
+	h := newHarness(t, kernel)
+	service, err := pluginservice.Open(kernel, h.store, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.app.plugins = service
+	p := h.openCommit(dir)
+
+	tracker := pluginlsp.New(&closeRecordKernel{}, "fake")
+	server := &pluginServer{
+		session:    &pluginservice.LanguageSession{PluginID: "test", Session: pluginbackend.Session{ID: "fake"}, Documents: tracker},
+		project:    p,
+		cancel:     func() {},
+		done:       make(chan struct{}),
+		buildReady: true,
+	}
+	h.app.pluginServerMu.Lock()
+	h.app.pluginServers = map[string]*pluginServer{"test": server}
+	h.app.pluginServerLanguages = map[string]string{"java": "test"}
+	h.app.pluginServerMu.Unlock()
+
+	// 1. Deleted working-tree file disables Jump to Source and diff.jumpToSource command.
+	delDiff := openDiffTab(t, h, p, "Deleted.java")
+	if delDiff.canJumpToSource(p) {
+		t.Fatal("deleted working-tree diff unexpectedly allowed canJumpToSource")
+	}
+	for _, cmd := range h.app.commands() {
+		if cmd.id == "diff.jumpToSource" && cmd.runnable() {
+			t.Fatal("diff.jumpToSource command unexpectedly enabled on deleted working-tree diff")
+		}
+	}
+	h.app.closeDiffTab(p, delDiff.id)
+	h.settle()
+
+	// 2. Active working-tree diff exposes shortcut badge on diff.jumpToSource and releases lazy tabless doc on stepFile.
+	diff := openDiffTab(t, h, p, "Main.java")
+	wantShortcut := h.app.settings.Keymap.Label(h.app.text, shortcuts.OpenSelected)
+	foundJumpCmd := false
+	for _, cmd := range h.app.commands() {
+		if cmd.id == "diff.jumpToSource" {
+			foundJumpCmd = true
+			if !cmd.runnable() || cmd.shortcut != wantShortcut {
+				t.Fatalf("diff.jumpToSource cmd = %+v, want enabled with shortcut %q", cmd, wantShortcut)
+			}
+		}
+	}
+	if !foundJumpCmd {
+		t.Fatal("diff.jumpToSource command missing from palette")
+	}
+
+	addedLine := findDiffPaneLine(t, diff.after, "activeField")
+	diff.after.view.GoToNavigation(addedLine, strings.Index("    TargetItem activeField", "activeField")+1, false)
+	h.settle()
+	if !h.app.triggerDiffSemanticNavigation(p, diff, diff.after, false, pluginSemanticDefinition, addedLine, strings.Index("    TargetItem activeField", "activeField")+1, false) {
+		t.Fatal("failed to trigger semantic navigation on Main.java diff")
+	}
+	h.await("lazy tabless doc loaded for Main.java", func() bool {
+		d := p.docs.byPath(mainPath)
+		return d != nil && d.tabless
+	})
+
+	// Step to next file and ensure Main.java's idle tabless doc is released.
+	idx := diff.fileIndex()
+	delta := 1
+	if idx == len(diff.files)-1 {
+		delta = -1
+	}
+	h.app.stepFile(p, diff, delta)
+	h.await("stepFile loaded next file", func() bool { return !diff.loading && diff.change.Path != "Main.java" })
+	if p.docs.byPath(mainPath) != nil {
+		t.Fatal("stepFile did not release idle lazy tabless document for previous diff file")
 	}
 }
 
