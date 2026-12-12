@@ -48,7 +48,7 @@ func (a *App) searchPanel(c ui.C) {
 			}
 		})
 		scopeReady := a.searchScopeControls(c, p, language)
-		query.scope = v.scope.Text()
+		query.scope, query.scopePathsKey = v.activeScope()
 		if !scopeReady {
 			query.text = ""
 		}

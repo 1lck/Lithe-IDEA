@@ -280,6 +280,7 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		"desktop.buildSettings.kindPageCount":                true, // build_style.go: n == 1 -> kindPageCountOne
 		"desktop.buildSettings.listCount":                    true, // build_style.go: total == 1 -> listCountOne
 		"desktop.buildSettings.trustBanner":                  true, // build_style.go: n == 1 -> trustBannerOne
+		"desktop.contextMenu.commitFiles":                    true, // filetree_batch.go: count == 1 -> commitFile
 		"desktop.debug.memoryRowBytes":                       true, // fixed choices: 8, 16, 32, 64 bytes
 		"desktop.directoryMarks.settings.typeCount":          true, // directory_marks_view.go: builtinDirectoryTypes() alone is several types
 		"desktop.files.batchDelete":                          true, // len(nodes) > 1
