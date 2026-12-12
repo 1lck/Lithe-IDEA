@@ -202,8 +202,8 @@ func TestVisualAgents(t *testing.T) {
 			shot("history-search")
 
 			v.history = sampleAgentHistory(root, time.Now())
+			v.history.scope = agentScopeAll
 			v.history.hidden = map[string]bool{"dev.lithe.test.other/other": true}
-			v.history.since = agentSinceWeek
 			v.history.popup = agentPopupFilter
 			shot("history-filter")
 

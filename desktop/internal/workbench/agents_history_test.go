@@ -1,11 +1,14 @@
 package workbench
 
 import (
+	"context"
+	"encoding/json"
 	"math"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -91,19 +94,24 @@ func TestAgentHistoryRowsGroupByDirectory(t *testing.T) {
 	}
 }
 
-// Search results are ordered by their newest match unless the user orders them by the sessions'
-// activity or start.
+// Search results are ordered by their newest match (preserving input order on ties), while
+// non-search lists stay untouched.
 func TestAgentHistorySortSearch(t *testing.T) {
 	sessions := []agents.RecordedSession{
 		{Agent: "a", SessionID: "1", UpdatedAtMs: 30, StartedAtMs: 1},
 		{Agent: "a", SessionID: "2", UpdatedAtMs: 10, StartedAtMs: 3},
 		{Agent: "a", SessionID: "3", UpdatedAtMs: 20, StartedAtMs: 2},
+		{Agent: "a", SessionID: "4", UpdatedAtMs: 40, StartedAtMs: 4},
 	}
-	h := agentHistory{searched: "q", hits: map[string]agents.SearchHit{
-		agentSessionKey("a", "1"): {AtMs: 5},
-		agentSessionKey("a", "2"): {AtMs: 9},
-		agentSessionKey("a", "3"): {AtMs: 7},
-	}}
+	h := agentHistory{
+		sessions: slices.Clone(sessions),
+		hits: map[string]agents.SearchHit{
+			agentSessionKey("a", "1"): {AtMs: 5},
+			agentSessionKey("a", "2"): {AtMs: 9},
+			agentSessionKey("a", "3"): {AtMs: 7},
+			agentSessionKey("a", "4"): {AtMs: 9},
+		},
+	}
 	order := func() string {
 		var ids []string
 		for _, session := range h.sessions {
@@ -111,31 +119,136 @@ func TestAgentHistorySortSearch(t *testing.T) {
 		}
 		return strings.Join(ids, ",")
 	}
-	for _, test := range []struct {
-		order agentHistoryOrder
-		want  string
-	}{{agentOrderLatest, "2,3,1"}, {agentOrderUpdated, "1,3,2"}, {agentOrderStarted, "2,3,1"}} {
-		h.sessions = append([]agents.RecordedSession(nil), sessions...)
-		h.searchOrder = test.order
-		h.sortSearch()
-		if got := order(); got != test.want {
-			t.Errorf("order %d: %s, want %s", test.order, got, test.want)
-		}
+	h.sortSearch()
+	if got := order(); got != "1,2,3,4" {
+		t.Fatalf("non-search order = %s, want 1,2,3,4", got)
+	}
+	h.searched = "q"
+	h.sortSearch()
+	if got := order(); got != "2,4,3,1" {
+		t.Fatalf("search order = %s, want 2,4,3,1", got)
 	}
 }
 
-// The order of search results counts as a filter choice while they show, and Reset puts it back
-// to the newest match as well as the list's order.
-func TestAgentHistoryResetCoversTheSearchOrder(t *testing.T) {
+// filtersActive counts non-default scope and agent filters, and Reset restores both to defaults.
+func TestAgentHistoryFiltersActiveAndReset(t *testing.T) {
 	a := &App{}
 	h := &a.agentsView.history
-	h.searched, h.searchOrder = "q", agentOrderStarted
-	if h.filtersActive() != 1 {
-		t.Fatalf("filtersActive = %d with only the search order changed, want 1", h.filtersActive())
+	if got := h.filtersActive(); got != 0 {
+		t.Fatalf("default filtersActive = %d, want 0", got)
+	}
+	h.scope = agentScopeAll
+	if got := h.filtersActive(); got != 1 {
+		t.Fatalf("scope-only filtersActive = %d, want 1", got)
+	}
+	h.scope = agentScopeWorkspace
+	h.hidden = map[string]bool{"dev.lithe.test.agent/sample": true}
+	if got := h.filtersActive(); got != 1 {
+		t.Fatalf("hidden-only filtersActive = %d, want 1", got)
+	}
+	h.scope = agentScopeProject
+	if got := h.filtersActive(); got != 2 {
+		t.Fatalf("scope+hidden filtersActive = %d, want 2", got)
 	}
 	a.resetAgentHistoryFilter(nil)
-	if h.searchOrder != agentOrderLatest || h.filtersActive() != 0 {
-		t.Fatalf("after Reset: searchOrder=%d filtersActive=%d", h.searchOrder, h.filtersActive())
+	if h.scope != agentScopeWorkspace || len(h.hidden) != 0 || h.filtersActive() != 0 {
+		t.Fatalf("after Reset: scope=%d hidden=%v filtersActive=%d", h.scope, h.hidden, h.filtersActive())
+	}
+}
+
+type historyQueryCore struct {
+	mu       sync.Mutex
+	lists    []agents.ListQuery
+	searches []agents.SearchQuery
+	sessions []agents.RecordedSession
+	hits     []agents.SearchHit
+}
+
+func (f *historyQueryCore) Execute(_ context.Context, command string, params, result any) error {
+	var answer any
+	switch command {
+	case "agentSessions.list":
+		query := params.(agents.ListQuery)
+		f.mu.Lock()
+		f.lists = append(f.lists, query)
+		f.mu.Unlock()
+		if query.SessionID != "" {
+			var matched []agents.RecordedSession
+			for _, session := range f.sessions {
+				if slices.Contains(query.Agents, session.Agent) && session.SessionID == query.SessionID {
+					matched = append(matched, session)
+				}
+			}
+			answer = map[string]any{"sessions": matched}
+		} else {
+			answer = agents.SessionList{
+				Sessions: f.sessions,
+				Total:    uint64(len(f.sessions)),
+			}
+		}
+	case "agentSessions.search":
+		query := params.(agents.SearchQuery)
+		f.mu.Lock()
+		f.searches = append(f.searches, query)
+		f.mu.Unlock()
+		answer = map[string]any{"hits": f.hits}
+	default:
+		answer = map[string]any{}
+	}
+	data, err := json.Marshal(answer)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, result)
+}
+
+// runAgentHistory queries Core with updated order and without time bounds, and filters search hits
+// only by the selected directory scope.
+func TestRunAgentHistoryUsesUpdatedOrderAndScopeFilter(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "repo")
+	other := filepath.Join(filepath.Dir(root), "other")
+	inRoot := agents.RecordedSession{
+		Agent: "dev.lithe.test.agent/sample", SessionID: "s1", Cwd: filepath.Join(root, "sub"), UpdatedAtMs: 10,
+	}
+	outside := agents.RecordedSession{
+		Agent: "dev.lithe.test.agent/sample", SessionID: "s2", Cwd: other, UpdatedAtMs: 20,
+	}
+	fake := &historyQueryCore{
+		sessions: []agents.RecordedSession{inRoot, outside},
+		hits: []agents.SearchHit{
+			{Agent: inRoot.Agent, SessionID: inRoot.SessionID, Path: "/s1.jsonl", AtMs: 10},
+			{Agent: outside.Agent, SessionID: outside.SessionID, Path: "/s2.jsonl", AtMs: 20},
+		},
+	}
+	client := agents.NewClient(fake)
+	keys := []string{inRoot.Agent}
+
+	listAnswer := runAgentHistory(context.Background(), client, nil, agentHistoryRequest{
+		keys: keys, scope: agentScopeWorkspace, root: root, offset: 5,
+	})
+	if listAnswer.err != nil {
+		t.Fatalf("list runAgentHistory error: %v", listAnswer.err)
+	}
+	if len(fake.lists) != 1 {
+		t.Fatalf("list queries = %d, want 1", len(fake.lists))
+	}
+	gotList := fake.lists[0]
+	if gotList.Order != "updated" || gotList.ActiveSinceMs != 0 || gotList.Offset != 5 ||
+		!reflect.DeepEqual(gotList.CwdUnder, []string{root}) || !reflect.DeepEqual(gotList.Agents, keys) {
+		t.Fatalf("unexpected list query: %+v", gotList)
+	}
+
+	searchAnswer := runAgentHistory(context.Background(), client, nil, agentHistoryRequest{
+		keys: keys, query: "needle", scope: agentScopeWorkspace, root: root,
+	})
+	if searchAnswer.err != nil {
+		t.Fatalf("search runAgentHistory error: %v", searchAnswer.err)
+	}
+	if len(fake.searches) != 1 || fake.searches[0].Text != "needle" {
+		t.Fatalf("unexpected search queries: %+v", fake.searches)
+	}
+	if len(searchAnswer.sessions) != 1 || searchAnswer.sessions[0].SessionID != inRoot.SessionID {
+		t.Fatalf("search sessions = %+v, want only %s inside %s", searchAnswer.sessions, inRoot.SessionID, root)
 	}
 }
 

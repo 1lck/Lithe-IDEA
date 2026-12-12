@@ -15,9 +15,9 @@ import (
 )
 
 // This file is the History tab's state (agents_history_view.go draws it): the recorded sessions
-// of the agents the user lets Lithe read, listed page by page through Core in the scope, order
-// and filters the user chose, or the sessions a search found; the refresh that reads the
-// changed session files first; and a preview of each row's last message, read on demand.
+// of the agents the user lets Lithe read, listed page by page through Core in the scope and
+// filters the user chose, or the sessions a search found; the refresh that reads the changed
+// session files first; and a preview of each row's last message, read on demand.
 // Titles, previews and directories stay in this window's memory and are never logged; the tab
 // logs only its actions and, when one fails, Core's error code.
 
@@ -53,30 +53,6 @@ const (
 	agentScopeAll
 )
 
-// agentHistoryOrder is how the History tab orders its rows.
-type agentHistoryOrder int
-
-const (
-	// agentOrderLatest puts the latest first: in the list the latest activity, as Core orders it;
-	// in search results the newest match, as Core's search does.
-	agentOrderLatest agentHistoryOrder = iota
-	// agentOrderUpdated puts the latest activity first; search results only offer it, since it
-	// is the list's latest already.
-	agentOrderUpdated
-	// agentOrderStarted puts the latest start first.
-	agentOrderStarted
-)
-
-// agentHistorySince is how recent a session's last activity must be to be listed.
-type agentHistorySince int
-
-const (
-	agentSinceAny agentHistorySince = iota
-	agentSinceToday
-	agentSinceWeek
-	agentSinceMonth
-)
-
 // agentHistoryPopup is the popover of the History tab that is open.
 type agentHistoryPopup int
 
@@ -92,12 +68,8 @@ type agentHistory struct {
 	// searched is the query the shown rows answer, empty when they list sessions.
 	searched string
 	scope    agentHistoryScope
-	// order orders the list, by Core; searchOrder orders search results, here.
-	order       agentHistoryOrder
-	searchOrder agentHistoryOrder
 	// hidden are the agent keys the filter leaves out.
 	hidden map[string]bool
-	since  agentHistorySince
 
 	loading bool
 	loaded  bool
@@ -172,29 +144,14 @@ func agentSessionKey(agent, sessionID string) string {
 // searching reports whether the rows are search results.
 func (h *agentHistory) searching() bool { return h.searched != "" }
 
-// shownOrder is the order the rows are in.
-func (h *agentHistory) shownOrder() agentHistoryOrder {
-	if h.searching() {
-		return h.searchOrder
-	}
-	return h.order
-}
-
 // filtersActive is how many of the filter's choices differ from the default, for the badge on
-// its button: the scope, the agents, the time and the order all sit in the filter. The order
-// counted is the one the rows are in, the search results' own while they show.
+// its button: the scope and the agents sit in the filter.
 func (h *agentHistory) filtersActive() int {
 	n := 0
 	if h.scope != agentScopeWorkspace {
 		n++
 	}
-	if h.shownOrder() != agentOrderLatest {
-		n++
-	}
 	if len(h.hidden) > 0 {
-		n++
-	}
-	if h.since != agentSinceAny {
 		n++
 	}
 	return n
@@ -267,8 +224,6 @@ type agentHistoryRequest struct {
 	// root is the open folder; repository is its repository's top level, empty outside Git.
 	root       string
 	repository string
-	order      agentHistoryOrder
-	sinceMs    int64
 	offset     int
 }
 
@@ -291,27 +246,12 @@ func (a *App) historyRequest(p *project, offset int) agentHistoryRequest {
 		}
 	}
 	request := agentHistoryRequest{
-		keys: keys, query: strings.TrimSpace(h.query), scope: h.scope, root: p.root,
-		order: h.order, sinceMs: agentSinceMs(h.since, time.Now()), offset: offset,
+		keys: keys, query: strings.TrimSpace(h.query), scope: h.scope, root: p.root, offset: offset,
 	}
 	if p.git.status.RepositoryRoot != "" {
 		request.repository = p.git.repositoryRoot(p.root)
 	}
 	return request
-}
-
-// agentSinceMs is the earliest last activity a choice lists, 0 for any.
-func agentSinceMs(since agentHistorySince, now time.Time) int64 {
-	switch since {
-	case agentSinceToday:
-		year, month, day := now.Date()
-		return time.Date(year, month, day, 0, 0, 0, 0, now.Location()).UnixMilli()
-	case agentSinceWeek:
-		return now.AddDate(0, 0, -7).UnixMilli()
-	case agentSinceMonth:
-		return now.AddDate(0, 0, -30).UnixMilli()
-	}
-	return 0
 }
 
 // loadAgentHistory lists the sessions, or the hits of the search field's query, from the start.
@@ -357,23 +297,15 @@ func (a *App) applyAgentHistory(request agentHistoryRequest, answer agentHistory
 	h.rebuildRows()
 }
 
-// sortSearch puts search results in the order chosen for them: by their newest match, as Core
-// found them, or by their sessions' latest activity or start.
+// sortSearch puts search results in order of their newest match, newest first.
 func (h *agentHistory) sortSearch() {
 	if !h.searching() {
 		return
 	}
-	at := func(session agents.RecordedSession) int64 {
-		switch h.searchOrder {
-		case agentOrderUpdated:
-			return session.UpdatedAtMs
-		case agentOrderStarted:
-			return session.StartedAtMs
-		}
-		return h.hits[agentSessionKey(session.Agent, session.SessionID)].AtMs
-	}
 	slices.SortStableFunc(h.sessions, func(left, right agents.RecordedSession) int {
-		switch l, r := at(left), at(right); {
+		l := h.hits[agentSessionKey(left.Agent, left.SessionID)].AtMs
+		r := h.hits[agentSessionKey(right.Agent, right.SessionID)].AtMs
+		switch {
 		case l > r:
 			return -1
 		case l < r:
@@ -383,16 +315,11 @@ func (h *agentHistory) sortSearch() {
 	})
 }
 
-// resetAgentHistoryFilter puts every choice of the filter back to its default, the order of
-// search results as well as the list's, and lists the sessions again.
+// resetAgentHistoryFilter puts every choice of the filter back to its default and lists the
+// sessions again.
 func (a *App) resetAgentHistoryFilter(p *project) {
 	h := &a.agentsView.history
-	h.hidden, h.since, h.scope, h.order = nil, agentSinceAny, agentScopeWorkspace, agentOrderLatest
-	if h.searchOrder != agentOrderLatest {
-		h.searchOrder = agentOrderLatest
-		h.sortSearch()
-		h.rebuildRows()
-	}
+	h.hidden, h.scope = nil, agentScopeWorkspace
 	a.loadAgentHistory(p)
 }
 
@@ -452,17 +379,13 @@ func appendNewSessions(loaded, page []agents.RecordedSession) []agents.RecordedS
 }
 
 // runAgentHistory answers a request off the window thread: a page of the list, or the sessions
-// of a search's hits in the scope and time the request keeps.
+// of a search's hits in the scope the request keeps.
 func runAgentHistory(ctx context.Context, agentsKernel *agents.Client, kernel Kernel, request agentHistoryRequest) agentHistoryAnswer {
 	directories := agentScopeDirectoryList(ctx, kernel, request)
 	if request.query == "" {
-		order := "updated"
-		if request.order == agentOrderStarted {
-			order = "started"
-		}
 		page, err := agentsKernel.ListPage(ctx, agents.ListQuery{
-			Agents: request.keys, CwdUnder: directories, ActiveSinceMs: request.sinceMs,
-			Order: order, Offset: request.offset, Limit: agentHistoryPage, Titles: true,
+			Agents: request.keys, CwdUnder: directories,
+			Order: "updated", Offset: request.offset, Limit: agentHistoryPage, Titles: true,
 		})
 		if err != nil {
 			return agentHistoryAnswer{err: err}
@@ -485,9 +408,6 @@ func runAgentHistory(ctx context.Context, agentsKernel *agents.Client, kernel Ke
 		session := one.Session
 		best[agentSessionKey(one.Hit.Agent, one.Hit.SessionID)] = one.Hit
 		if directories != nil && !underAny(session.Cwd, directories) {
-			continue
-		}
-		if request.sinceMs > 0 && session.UpdatedAtMs < request.sinceMs {
 			continue
 		}
 		sessions = append(sessions, session)
