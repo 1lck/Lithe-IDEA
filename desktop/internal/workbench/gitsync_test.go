@@ -1,6 +1,9 @@
 package workbench
 
 import (
+	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -355,4 +358,302 @@ func TestFetchReadyRejectsWhitespaceOnlyRemote(t *testing.T) {
 	if s.fetchReady() {
 		t.Fatal("fetchReady accepted dialog while settings are still loading")
 	}
+}
+
+func TestLogUpdateBranchUsesCorePlanForNoUpstreamConfiguredStrategyAndBlockers(t *testing.T) {
+	t.Run("no upstream stops before pulling", func(t *testing.T) {
+		dir := newTestRepository(t)
+		h, p := openGitLogFixture(t, dir)
+
+		h.app.updateCurrentBranch(p, surfaceButton)
+		h.settle()
+		h.settle()
+		if want := h.app.text.Sync.NoUpstream("main"); h.app.notice != want {
+			t.Fatalf("notice = %q, want %q", h.app.notice, want)
+		}
+	})
+
+	t.Run("diverged branch with pull.rebase=true pulls without dialog", func(t *testing.T) {
+		h, p, dir, other := syncFixture(t)
+		gitRun(t, dir, "config", "pull.rebase", "true")
+		publishCommit(t, other, "remote.txt")
+		if err := os.WriteFile(filepath.Join(dir, "mine.txt"), []byte("mine\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		gitRun(t, dir, "add", "mine.txt")
+		gitRun(t, dir, "commit", "-m", "mine")
+
+		h.app.updateCurrentBranch(p, surfaceButton)
+		h.settle()
+		h.settle()
+		if p.log.sync.dialog != syncDialogNone {
+			t.Fatalf("dialog = %v, want syncDialogNone when pull.rebase=true", p.log.sync.dialog)
+		}
+		if want := h.app.text.Sync.Updated("main"); h.app.notice != want {
+			t.Fatalf("notice = %q, want %q", h.app.notice, want)
+		}
+		if got := gitRun(t, dir, "rev-list", "--count", "origin/main..main"); got != "1" {
+			t.Fatalf("local commits on top of upstream = %q, want 1", got)
+		}
+	})
+
+	t.Run("diverged branch with pull.ff=only still asks for strategy", func(t *testing.T) {
+		h, p, dir, other := syncFixture(t)
+		gitRun(t, dir, "config", "pull.ff", "only")
+		publishCommit(t, other, "remote.txt")
+		if err := os.WriteFile(filepath.Join(dir, "mine.txt"), []byte("mine\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		gitRun(t, dir, "add", "mine.txt")
+		gitRun(t, dir, "commit", "-m", "mine")
+
+		h.app.updateCurrentBranch(p, surfaceButton)
+		h.settle()
+		h.settle()
+		if s := &p.log.sync; s.dialog != syncDialogDiverged {
+			t.Fatalf("dialog = %v (notice=%q), want syncDialogDiverged when pull.ff=only and diverged", s.dialog, h.app.notice)
+		}
+	})
+
+	t.Run("tracked local changes block update instead of pulling", func(t *testing.T) {
+		h, p, dir, other := syncFixture(t)
+		logger := &treeRecordingLog{}
+		h.app.logSink = logger
+		t.Cleanup(func() { h.app.logSink = nil })
+		publishCommit(t, other, "remote.txt")
+		if err := os.WriteFile(filepath.Join(dir, "changed.txt"), []byte("dirty\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		h.app.updateCurrentBranch(p, surfaceButton)
+		h.settle()
+		h.settle()
+		if got := gitRun(t, dir, "rev-list", "--count", "main..origin/main"); got != "1" {
+			t.Fatalf("commits behind = %q, want 1 (update pulled despite tracked local changes; notice=%q)", got, h.app.notice)
+		}
+		if want := h.app.text.Sync.LocalChanges; h.app.notice != want {
+			t.Fatalf("notice = %q, want %q", h.app.notice, want)
+		}
+		if !rejected(logger, "git_update_branch", "local_changes") {
+			t.Fatalf("expected operation_rejected log with operation=git_update_branch reason=local_changes")
+		}
+	})
+
+	t.Run("resolveDiverged re-inspects history and stops when remote changed", func(t *testing.T) {
+		h, p, dir, other := syncFixture(t)
+		logger := &treeRecordingLog{}
+		h.app.logSink = logger
+		t.Cleanup(func() { h.app.logSink = nil })
+		publishCommit(t, other, "remote-1.txt")
+		if err := os.WriteFile(filepath.Join(dir, "mine.txt"), []byte("mine\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		gitRun(t, dir, "add", "mine.txt")
+		gitRun(t, dir, "commit", "-m", "mine")
+
+		h.app.updateCurrentBranch(p, surfaceButton)
+		h.settle()
+		h.settle()
+		if p.log.sync.dialog != syncDialogDiverged {
+			t.Fatalf("dialog = %v, want syncDialogDiverged", p.log.sync.dialog)
+		}
+
+		// Advance origin/main without fetching locally before the user confirms the dialog.
+		publishCommit(t, other, "remote-2.txt")
+
+		h.app.resolveDiverged(p, core.GitPullRebase)
+		h.settle()
+		h.settle()
+		if got := gitRun(t, dir, "rev-list", "--count", "HEAD..origin/main"); got == "0" {
+			t.Fatalf("resolveDiverged rebased onto changed upstream without stopping (notice=%q)", h.app.notice)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "remote-2.txt")); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("remote-2.txt should not exist in working tree after stateChanged rejection, err=%v", err)
+		}
+		if want := h.app.text.Sync.StateChanged; h.app.notice != want {
+			t.Fatalf("notice = %q, want %q", h.app.notice, want)
+		}
+		if !rejected(logger, "git_pull", "state_changed") {
+			t.Fatalf("expected operation_rejected log with operation=git_pull reason=state_changed")
+		}
+	})
+}
+
+type updatePlanOverrideKernel struct {
+	gitKernel
+	inspect      func(core.GitUpdateInspectRequest) (core.GitUpdatePlan, error)
+	requests     []core.GitUpdateInspectRequest
+	pullBranches []string
+	pullModes    []core.GitPullStrategy
+	pullCalled   int
+}
+
+func (k *updatePlanOverrideKernel) GitUpdatePlanInspect(ctx context.Context, req core.GitUpdateInspectRequest) (core.GitUpdatePlan, error) {
+	k.requests = append(k.requests, req)
+	if k.inspect != nil {
+		return k.inspect(req)
+	}
+	return k.gitKernel.GitUpdatePlanInspect(ctx, req)
+}
+
+func (k *updatePlanOverrideKernel) GitPullBranch(ctx context.Context, root, branch string, strategy core.GitPullStrategy) error {
+	k.pullCalled++
+	k.pullBranches = append(k.pullBranches, branch)
+	k.pullModes = append(k.pullModes, strategy)
+	return k.gitKernel.GitPullBranch(ctx, root, branch, strategy)
+}
+
+func TestLogUpdateBranchFollowsCoreUpdatePlanOverrides(t *testing.T) {
+	openWithKernel := func(t *testing.T, kernel *updatePlanOverrideKernel) (*harness, *project, string, string) {
+		t.Helper()
+		dir := newTestRepository(t)
+		gitRun(t, dir, "commit", "-am", "second")
+		bare := filepath.Join(t.TempDir(), "origin.git")
+		gitRun(t, dir, "clone", "--bare", dir, bare)
+		gitRun(t, dir, "remote", "add", "origin", bare)
+		gitRun(t, dir, "fetch", "origin")
+		gitRun(t, dir, "branch", "-u", "origin/main", "main")
+		other := filepath.Join(t.TempDir(), "other")
+		gitRun(t, dir, "clone", bare, other)
+
+		h := newHarness(t, kernel)
+		h.app.delays = logDelays{}
+		h.app.openProject(dir)
+		p := h.app.project
+		h.app.layout.gitTab = gitTabLog
+		h.await("repository status", func() bool { return p.git.loaded })
+		if !h.app.chrome.isOpen(catalogIndex[itemGit]) {
+			h.sendClick(center(h.button(itemGit)))
+		}
+		h.awaitLogReady(p)
+		return h, p, dir, other
+	}
+
+	t.Run("follows Core chosen strategy even on linear behind branch", func(t *testing.T) {
+		kernel := &updatePlanOverrideKernel{
+			gitKernel: gitKernel{core.NewClient()},
+			inspect: func(core.GitUpdateInspectRequest) (core.GitUpdatePlan, error) {
+				return core.GitUpdatePlan{Step: core.GitUpdateStepPull, Strategy: core.GitPullMerge}, nil
+			},
+		}
+		h, p, _, other := openWithKernel(t, kernel)
+		publishCommit(t, other, "one.txt")
+
+		h.app.updateCurrentBranch(p, surfaceButton)
+		h.settle()
+		h.settle()
+		if len(kernel.requests) != 1 || !kernel.requests[0].Interactive || kernel.requests[0].ExplicitSource {
+			t.Fatalf("unexpected inspect requests = %+v, want 1 interactive non-explicit request", kernel.requests)
+		}
+		if len(kernel.pullModes) != 1 || kernel.pullModes[0] != core.GitPullMerge {
+			t.Fatalf("pullModes = %v, want [merge] as Core instructed", kernel.pullModes)
+		}
+		if !slices.Equal(kernel.pullBranches, []string{"main"}) {
+			t.Fatalf("pullBranches = %v, want [main]", kernel.pullBranches)
+		}
+		if want := h.app.text.Sync.Updated("main"); h.app.notice != want {
+			t.Fatalf("notice = %q, want %q", h.app.notice, want)
+		}
+	})
+
+	t.Run("notFastForward blocker stops without calling GitPullBranch", func(t *testing.T) {
+		kernel := &updatePlanOverrideKernel{
+			gitKernel: gitKernel{core.NewClient()},
+			inspect: func(core.GitUpdateInspectRequest) (core.GitUpdatePlan, error) {
+				return core.GitUpdatePlan{Step: core.GitUpdateStepBlocked, Blocker: core.GitUpdateBlockerNotFastForward}, nil
+			},
+		}
+		h, p, _, other := openWithKernel(t, kernel)
+		publishCommit(t, other, "one.txt")
+
+		h.app.updateCurrentBranch(p, surfaceButton)
+		h.settle()
+		h.settle()
+		if len(kernel.requests) != 1 || !kernel.requests[0].Interactive || kernel.requests[0].ExplicitSource {
+			t.Fatalf("unexpected inspect requests = %+v, want 1 interactive non-explicit request", kernel.requests)
+		}
+		if kernel.pullCalled != 0 {
+			t.Fatalf("pullCalled = %d, want 0 when Core returned blocked/notFastForward", kernel.pullCalled)
+		}
+		if want := h.app.text.Sync.NotFastForward("main"); h.app.notice != want {
+			t.Fatalf("notice = %q, want %q", h.app.notice, want)
+		}
+	})
+
+	t.Run("resolveDiverged sends reviewed preflight confirmation and executes Core strategy", func(t *testing.T) {
+		kernel := &updatePlanOverrideKernel{
+			gitKernel: gitKernel{core.NewClient()},
+		}
+		h, p, dir, other := openWithKernel(t, kernel)
+		publishCommit(t, other, "remote.txt")
+		if err := os.WriteFile(filepath.Join(dir, "mine.txt"), []byte("mine\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		gitRun(t, dir, "add", "mine.txt")
+		gitRun(t, dir, "commit", "-m", "mine")
+
+		h.app.updateCurrentBranch(p, surfaceButton)
+		h.settle()
+		h.settle()
+		if p.log.sync.dialog != syncDialogDiverged {
+			t.Fatalf("dialog = %v, want syncDialogDiverged", p.log.sync.dialog)
+		}
+		reviewed := p.log.sync.preflight
+
+		kernel.inspect = func(req core.GitUpdateInspectRequest) (core.GitUpdatePlan, error) {
+			if req.Confirmation == nil {
+				t.Fatalf("expected confirmation in resolveDiverged inspect request")
+			}
+			if req.Confirmation.Strategy != core.GitPullRebase || req.Confirmation.Preflight != reviewed {
+				t.Fatalf("confirmation = %+v, want strategy=rebase preflight=%+v", req.Confirmation, reviewed)
+			}
+			// Simulate Core picking merge in the returned plan to ensure desktop follows Core's answer.
+			return core.GitUpdatePlan{Step: core.GitUpdateStepPull, Strategy: core.GitPullMerge}, nil
+		}
+
+		h.app.resolveDiverged(p, core.GitPullRebase)
+		h.settle()
+		h.settle()
+		if len(kernel.pullModes) != 1 || kernel.pullModes[0] != core.GitPullMerge {
+			t.Fatalf("pullModes = %v, want [merge] from Core plan", kernel.pullModes)
+		}
+		if !slices.Equal(kernel.pullBranches, []string{"main"}) {
+			t.Fatalf("pullBranches = %v, want [main]", kernel.pullBranches)
+		}
+		if want := h.app.text.Sync.Merged("main"); h.app.notice != want {
+			t.Fatalf("notice = %q, want %q", h.app.notice, want)
+		}
+	})
+
+	t.Run("external branch switch after preflight is rejected by GitPullBranch expectedBranch guard", func(t *testing.T) {
+		kernel := &updatePlanOverrideKernel{
+			gitKernel: gitKernel{core.NewClient()},
+		}
+		h, p, dir, other := openWithKernel(t, kernel)
+		publishCommit(t, other, "remote.txt")
+		externalBefore := gitRun(t, dir, "rev-parse", "HEAD")
+
+		kernel.inspect = func(req core.GitUpdateInspectRequest) (core.GitUpdatePlan, error) {
+			// Simulate an external checkout switching HEAD between preflight and Core's writer lease.
+			gitRun(t, dir, "checkout", "-b", "external")
+			return kernel.gitKernel.GitUpdatePlanInspect(context.Background(), req)
+		}
+
+		h.app.updateCurrentBranch(p, surfaceButton)
+		h.settle()
+		h.settle()
+		if kernel.pullCalled != 1 || !slices.Equal(kernel.pullBranches, []string{"main"}) {
+			t.Fatalf("pullCalled=%d branches=%v, want GitPullBranch called for main", kernel.pullCalled, kernel.pullBranches)
+		}
+		if got := gitRun(t, dir, "rev-parse", "--abbrev-ref", "HEAD"); got != "external" {
+			t.Fatalf("HEAD = %q, want external", got)
+		}
+		if got := gitRun(t, dir, "rev-parse", "HEAD"); got != externalBefore {
+			t.Fatalf("external branch was modified (%q -> %q) despite expectedBranch guard", externalBefore, got)
+		}
+		prefix := strings.Split(h.app.text.Sync.UpdateFailed("MARKER"), "MARKER")[0]
+		if !strings.HasPrefix(h.app.notice, prefix) || !strings.Contains(h.app.notice, "The selected branch changed") {
+			t.Fatalf("notice = %q, want failure prefix %q and expectedBranch error", h.app.notice, prefix)
+		}
+	})
 }

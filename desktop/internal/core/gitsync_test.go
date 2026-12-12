@@ -1,9 +1,12 @@
 package core
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 )
 
 // remoteWithClones is a bare origin, a clone that tracks it and a second clone that publishes
@@ -44,7 +47,7 @@ func TestGitFetchAndPull(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GitPullPreflight() error: %v", err)
 	}
-	if pre.Upstream != "origin/main" || pre.Behind != 1 || pre.Diverged || pre.IsUpToDate() {
+	if pre.Upstream != "origin/main" || pre.Ahead != 0 || pre.Behind != 1 || pre.Diverged {
 		t.Fatalf("preflight = %+v, want 1 behind origin/main", pre)
 	}
 	if err := client.GitPull(ctx, mine, GitPullFastForward); err != nil {
@@ -211,4 +214,161 @@ func TestGitDeleteRemoteBranch(t *testing.T) {
 	if got := runGit(t, mine, "branch", "-r", "--list", "origin/feature"); got != "" {
 		t.Fatalf("the remote-tracking branch is still there: %q", got)
 	}
+}
+
+func TestGitDefaultPullStrategyHandlesUnsetConfiguredStrategy(t *testing.T) {
+	client := NewClient()
+	ctx := testContext(t)
+	strategy, err := client.GitDefaultPullStrategy(ctx, GitPullPreflight{Upstream: "origin/main", Behind: 2}, true)
+	if err != nil {
+		t.Fatalf("GitDefaultPullStrategy() error: %v", err)
+	}
+	if strategy != GitPullFastForward {
+		t.Fatalf("strategy = %q, want %q", strategy, GitPullFastForward)
+	}
+}
+
+func TestGitUpdatePlanMatchesSharedCoreFixture(t *testing.T) {
+	data, err := os.ReadFile(contractfixture.CoreFixture("git/update-plan-v1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type fixturePreflight struct {
+		Upstream           *string         `json:"upstream"`
+		Ahead              int             `json:"ahead"`
+		Behind             int             `json:"behind"`
+		Diverged           bool            `json:"diverged"`
+		HasLocalChanges    bool            `json:"hasLocalChanges"`
+		ConfiguredStrategy GitPullStrategy `json:"configuredStrategy"`
+	}
+	toPreflight := func(f fixturePreflight) GitPullPreflight {
+		upstream := ""
+		if f.Upstream != nil {
+			upstream = *f.Upstream
+		}
+		return GitPullPreflight{
+			Upstream:           upstream,
+			Ahead:              f.Ahead,
+			Behind:             f.Behind,
+			Diverged:           f.Diverged,
+			HasLocalChanges:    f.HasLocalChanges,
+			ConfiguredStrategy: f.ConfiguredStrategy,
+		}
+	}
+	type fixtureRequest struct {
+		Stage               string           `json:"stage"`
+		Preflight           fixturePreflight `json:"preflight"`
+		Interactive         bool             `json:"interactive"`
+		ExplicitSource      bool             `json:"explicitSource"`
+		Strategy            GitPullStrategy  `json:"strategy"`
+		FastForwardPossible bool             `json:"fastForwardPossible"`
+		Confirmation        *struct {
+			Strategy  GitPullStrategy  `json:"strategy"`
+			Preflight fixturePreflight `json:"preflight"`
+		} `json:"confirmation"`
+	}
+	var fixture struct {
+		Cases []struct {
+			Name    string         `json:"name"`
+			Request fixtureRequest `json:"request"`
+			Plan    GitUpdatePlan  `json:"plan"`
+		} `json:"cases"`
+		Invalid []struct {
+			Name    string         `json:"name"`
+			Request fixtureRequest `json:"request"`
+		} `json:"invalid"`
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+
+	client := NewClient()
+	ctx := testContext(t)
+	for _, tc := range fixture.Cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			switch tc.Request.Stage {
+			case "inspect":
+				var conf *GitUpdateConfirmation
+				if tc.Request.Confirmation != nil {
+					conf = &GitUpdateConfirmation{
+						Strategy:  tc.Request.Confirmation.Strategy,
+						Preflight: toPreflight(tc.Request.Confirmation.Preflight),
+					}
+				}
+				got, err := client.GitUpdatePlanInspect(ctx, GitUpdateInspectRequest{
+					Preflight:      toPreflight(tc.Request.Preflight),
+					Interactive:    tc.Request.Interactive,
+					ExplicitSource: tc.Request.ExplicitSource,
+					Strategy:       tc.Request.Strategy,
+					Confirmation:   conf,
+				})
+				if err != nil {
+					t.Fatalf("GitUpdatePlanInspect() error: %v", err)
+				}
+				if got != tc.Plan {
+					t.Fatalf("plan = %+v, want %+v", got, tc.Plan)
+				}
+			case "defaultStrategy":
+				got, err := client.GitDefaultPullStrategy(ctx, toPreflight(tc.Request.Preflight), tc.Request.FastForwardPossible)
+				if err != nil {
+					t.Fatalf("GitDefaultPullStrategy() error: %v", err)
+				}
+				if got != tc.Plan.Strategy {
+					t.Fatalf("strategy = %q, want %q", got, tc.Plan.Strategy)
+				}
+			}
+		})
+	}
+	for _, tc := range fixture.Invalid {
+		if tc.Request.Stage != "inspect" {
+			continue
+		}
+		t.Run("invalid/"+tc.Name, func(t *testing.T) {
+			var conf *GitUpdateConfirmation
+			if tc.Request.Confirmation != nil {
+				conf = &GitUpdateConfirmation{
+					Strategy:  tc.Request.Confirmation.Strategy,
+					Preflight: toPreflight(tc.Request.Confirmation.Preflight),
+				}
+			}
+			_, err := client.GitUpdatePlanInspect(ctx, GitUpdateInspectRequest{
+				Preflight:      toPreflight(tc.Request.Preflight),
+				Interactive:    tc.Request.Interactive,
+				ExplicitSource: tc.Request.ExplicitSource,
+				Strategy:       tc.Request.Strategy,
+				Confirmation:   conf,
+			})
+			requireCode(t, err, CodeInvalidRequest)
+		})
+	}
+}
+
+func TestGitPullBranchGuardsCheckedOutBranchAndFreezesUpstream(t *testing.T) {
+	_, mine, other := remoteWithClones(t)
+	client := NewClient()
+	ctx := testContext(t)
+
+	publish(t, other, "first.txt")
+	if err := client.GitFetch(ctx, mine, nil); err != nil {
+		t.Fatalf("GitFetch() error: %v", err)
+	}
+	wantRevision := runGit(t, mine, "rev-parse", "origin/main")
+
+	// Advance origin again without fetching in mine. GitPullBranch must integrate the frozen
+	// fetched commit instead of starting another network pull.
+	publish(t, other, "second.txt")
+
+	if err := client.GitPullBranch(ctx, mine, "main", GitPullFastForward); err != nil {
+		t.Fatalf("GitPullBranch(main) error: %v", err)
+	}
+	if got := runGit(t, mine, "rev-parse", "HEAD"); got != wantRevision {
+		t.Fatalf("HEAD = %q, want frozen upstream commit %q", got, wantRevision)
+	}
+	if _, err := os.Stat(filepath.Join(mine, "second.txt")); !os.IsNotExist(err) {
+		t.Fatalf("second.txt should not have been fetched/merged by GitPullBranch, err=%v", err)
+	}
+
+	runGit(t, mine, "checkout", "-b", "other-branch")
+	requireCode(t, client.GitPullBranch(ctx, mine, "main", GitPullFastForward), CodeInvalidRequest)
+	requireCode(t, client.GitPullBranch(ctx, mine, "", GitPullFastForward), CodeInvalidRequest)
 }

@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.sync.notFastForward",
+      "description": "Notice when Core git.updatePlan blocks an update because the branch cannot fast-forward",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.sync.updateBlocked",
+      "description": "Notice when Core git.updatePlan blocks or cannot execute a branch update",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.sync.notFastForward": "{name} cannot be fast-forwarded",
+      "desktop.sync.updateBlocked": "Could not update {name} in its current state."
+    },
+    "zh-CN": {
+      "desktop.sync.notFastForward": "“{name}”无法快进更新",
+      "desktop.sync.updateBlocked": "当前状态下无法更新“{name}”。"
+    }
+  }
+}

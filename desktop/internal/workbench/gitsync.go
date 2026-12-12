@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -312,9 +313,8 @@ func (a *App) updateCurrentBranch(p *project, surface actionSurface) {
 	a.updateCurrentBranchAt(p, p.logRepositoryRoot(), branch, surface)
 }
 
-// updateCurrentBranchAt fetches, then brings branch, the one checked out in the repository at
-// root, up to its upstream. A branch that has diverged asks how to combine, unless Git's
-// configuration already says. surface is where the user asked.
+// updateCurrentBranchAt fetches, asks Core's git.updatePlan inspect stage for the next step
+// against root, and executes that plan. surface is where the user asked.
 func (a *App) updateCurrentBranchAt(p *project, root, branch string, surface actionSurface) {
 	if branch == "" {
 		return
@@ -331,24 +331,95 @@ func (a *App) updateCurrentBranchAt(p *project, root, branch string, surface act
 			if err != nil {
 				return nil, err
 			}
-			switch {
-			case pre.Upstream == "":
-				return func(a *App) { a.notifyInfo(a.text.Sync.NoUpstream(branch)) }, nil
-			case pre.IsUpToDate():
-				return func(a *App) { a.notifyInfo(a.text.Sync.UpToDate(branch)) }, nil
-			case pre.Diverged && pre.ConfiguredStrategy == "":
-				return func(a *App) {
-					s := &p.log.sync
-					s.dialog, s.preflight, s.branch, s.root = syncDialogDiverged, pre, branch, root
-				}, nil
+			plan, err := kernel.GitUpdatePlanInspect(ctx, core.GitUpdateInspectRequest{
+				Preflight:   pre,
+				Interactive: true,
+			})
+			if err != nil {
+				return nil, err
 			}
-			strategy := pre.ConfiguredStrategy
-			if strategy == "" {
-				strategy = core.GitPullFastForward
-			}
-			snapshot.take(ctx, "beforeVcsUpdate", nil, pullSnapshot(root, pre.Upstream))
-			return func(a *App) { a.notifySuccess(a.text.Sync.Updated(branch)) }, kernel.GitPull(ctx, root, strategy)
+			return executeUpdatePlan(ctx, kernel, p, root, branch, "git_update_branch", pre, plan, snapshot, false)
 		})
+}
+
+// executeUpdatePlan carries out the step returned by Core's git.updatePlan inspect stage.
+func executeUpdatePlan(ctx context.Context, kernel Kernel, p *project, root, branch, operation string,
+	pre core.GitPullPreflight, plan core.GitUpdatePlan, snapshot historySnapshot, confirmed bool) (func(*App), error) {
+	switch plan.Step {
+	case core.GitUpdateStepBlocked:
+		return blockedUpdateNotice(branch, operation, plan.Blocker), nil
+	case core.GitUpdateStepChooseStrategy:
+		return func(a *App) {
+			s := &p.log.sync
+			s.dialog, s.preflight, s.branch, s.root = syncDialogDiverged, pre, branch, root
+		}, nil
+	case core.GitUpdateStepPull:
+		if plan.Strategy == "" {
+			err := fmt.Errorf("git.updatePlan returned pull with empty strategy")
+			return func(a *App) {
+				a.operationFailed(operation, err)
+				a.notifyError(a.text.Sync.UpdateBlocked(branch))
+			}, nil
+		}
+		upstream := pre.Upstream
+		if upstream == "" {
+			upstream = "@{upstream}"
+		}
+		snapshot.take(ctx, "beforeVcsUpdate", nil, pullSnapshot(root, upstream))
+		err := kernel.GitPullBranch(ctx, root, branch, plan.Strategy)
+		if err != nil {
+			return nil, err
+		}
+		return func(a *App) {
+			if confirmed {
+				switch plan.Strategy {
+				case core.GitPullRebase:
+					a.notifySuccess(a.text.Sync.Rebased(branch))
+				case core.GitPullMerge:
+					a.notifySuccess(a.text.Sync.Merged(branch))
+				default:
+					a.notifySuccess(a.text.Sync.Updated(branch))
+				}
+				return
+			}
+			a.notifySuccess(a.text.Sync.Updated(branch))
+		}, nil
+	default:
+		err := fmt.Errorf("unexpected git update plan step %q", plan.Step)
+		return func(a *App) {
+			a.operationFailed(operation, err)
+			a.notifyError(a.text.Sync.UpdateBlocked(branch))
+		}, nil
+	}
+}
+
+func blockedUpdateNotice(branch, operation string, blocker core.GitUpdateBlocker) func(*App) {
+	switch blocker {
+	case core.GitUpdateBlockerNoUpstream:
+		return func(a *App) { a.notifyInfo(a.text.Sync.NoUpstream(branch)) }
+	case core.GitUpdateBlockerUpToDate:
+		return func(a *App) { a.notifyInfo(a.text.Sync.UpToDate(branch)) }
+	case core.GitUpdateBlockerLocalChanges:
+		return func(a *App) {
+			a.operationRejected(operation, "local_changes")
+			a.notify(a.text.Sync.LocalChanges)
+		}
+	case core.GitUpdateBlockerStateChanged:
+		return func(a *App) {
+			a.operationRejected(operation, "state_changed")
+			a.notify(a.text.Sync.StateChanged)
+		}
+	case core.GitUpdateBlockerNotFastForward:
+		return func(a *App) {
+			a.operationRejected(operation, "not_fast_forward")
+			a.notify(a.text.Sync.NotFastForward(branch))
+		}
+	default:
+		return func(a *App) {
+			a.operationRejected(operation, "blocked")
+			a.notify(a.text.Sync.UpdateBlocked(branch))
+		}
+	}
 }
 
 // branchUpdateKernel fast-forwards a local branch that is not checked out.
@@ -394,25 +465,39 @@ func (a *App) updateBranchAt(p *project, root string, r core.GitReference, surfa
 		})
 }
 
-// resolveDiverged combines the diverged branch with its upstream the way the user chose.
+// resolveDiverged re-inspects the branch against its reviewed preflight through Core's
+// git.updatePlan and combines the diverged branch with its upstream as Core directs.
 func (a *App) resolveDiverged(p *project, strategy core.GitPullStrategy) {
 	s := &p.log.sync
-	branch := s.branch
+	branch, syncRoot, reviewed := s.branch, s.root, s.preflight
 	s.dialog = syncDialogNone
+	if branch == "" {
+		return
+	}
 	t := a.text.Sync
 	a.performed("git.pull", surfaceButton)
 	snapshot := a.prepareHistorySnapshot(p)
-	a.runSyncAt(p, s.root, "git_pull", t.Updating(branch), t.UpdateFailed,
+	a.runSyncAt(p, syncRoot, "git_pull", t.Updating(branch), t.UpdateFailed,
 		func(ctx context.Context, kernel Kernel, root string) (func(*App), error) {
-			done := func(a *App) {
-				if strategy == core.GitPullRebase {
-					a.notifySuccess(a.text.Sync.Rebased(branch))
-				} else {
-					a.notifySuccess(a.text.Sync.Merged(branch))
-				}
+			if err := kernel.GitFetch(ctx, root, nil); err != nil {
+				return nil, err
 			}
-			snapshot.take(ctx, "beforeVcsUpdate", nil, pullSnapshot(root, "@{upstream}"))
-			return done, kernel.GitPull(ctx, root, strategy)
+			pre, err := kernel.GitPullPreflight(ctx, root)
+			if err != nil {
+				return nil, err
+			}
+			plan, err := kernel.GitUpdatePlanInspect(ctx, core.GitUpdateInspectRequest{
+				Preflight:   pre,
+				Interactive: true,
+				Confirmation: &core.GitUpdateConfirmation{
+					Strategy:  strategy,
+					Preflight: reviewed,
+				},
+			})
+			if err != nil {
+				return nil, err
+			}
+			return executeUpdatePlan(ctx, kernel, p, root, branch, "git_pull", pre, plan, snapshot, true)
 		})
 }
 

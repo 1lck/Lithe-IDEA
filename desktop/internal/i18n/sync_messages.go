@@ -10,14 +10,18 @@ type SyncMessages struct {
 	Cancel    string
 	Cancelled string
 
-	Fetched      string
-	FetchFailed  func(reason string) string
-	UpdateFailed func(reason string) string
-	Updated      func(name string) string
-	Merged       func(name string) string
-	Rebased      func(name string) string
-	UpToDate     func(name string) string
-	NoUpstream   func(name string) string
+	Fetched        string
+	FetchFailed    func(reason string) string
+	UpdateFailed   func(reason string) string
+	Updated        func(name string) string
+	Merged         func(name string) string
+	Rebased        func(name string) string
+	UpToDate       func(name string) string
+	NoUpstream     func(name string) string
+	LocalChanges   string
+	StateChanged   string
+	NotFastForward func(name string) string
+	UpdateBlocked  func(name string) string
 	// AuthFailed words a refused sign-in with what the user can do about it.
 	AuthFailed func(reason string) string
 
@@ -129,6 +133,14 @@ func syncMessages(language Language) SyncMessages {
 		},
 		NoUpstream: func(name string) string {
 			return SharedFormat(language, "desktop.sync.noUpstream", map[string]string{"name": name})
+		},
+		LocalChanges: Shared(language, "git.pullResult.dirty"),
+		StateChanged: Shared(language, "git.pullResult.stateChanged"),
+		NotFastForward: func(name string) string {
+			return SharedFormat(language, "desktop.sync.notFastForward", map[string]string{"name": name})
+		},
+		UpdateBlocked: func(name string) string {
+			return SharedFormat(language, "desktop.sync.updateBlocked", map[string]string{"name": name})
 		},
 		AuthFailed: func(reason string) string {
 			return SharedFormat(language, "desktop.sync.authFailed", map[string]string{"reason": reason})
