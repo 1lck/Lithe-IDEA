@@ -2,22 +2,26 @@
   "id": "git-diff-review",
   "area": "版本控制",
   "group": "Git",
-  "capability": "查看并排或统一差异，查找内容并按修改块暂存、取消暂存或回退",
+  "capability": "查看并排或统一差异，查找内容、跳转工作文件源码与符号定义/实现，并按修改块暂存、取消暂存或回退",
   "owner": "Git",
-  "verification": "从变更列表打开差异，切换并排和统一视图，查找、展开折叠行、跳转差异并忽略空白；逐块暂存及回退，检查确认期间目标变化会拒绝执行，覆盖不同换行格式。 #2793：TestDiffTabFindKeepsTheSelectionWhileTheSideIsEdited 覆盖工作副本侧键入后光标不动及编辑后 Next/Previous 的落点（Linux 无头 + -race + 稳定性计时通过）；原生窗口未执行，verificationStatus 保持 pending。同一测试覆盖在工作副本侧末尾键入后 Next 回绕到左侧首个匹配、Previous 落在右侧最后一个匹配。",
-  "notes": "有修改块计划时工作副本侧只读；无块计划且关联可编辑文档时才可编辑。远端拉取请求差异只读。 #2793：Diff 查找栏有查询时，在可编辑的工作副本侧键入只刷新标记与计数，不再自动选中第一个匹配（以前会移动光标，下一次键入覆盖匹配）；只有查询或被搜索的侧编辑器变化时才定位匹配，编辑后按 Next 落在聚焦侧光标后的第一个匹配。光标在该侧最后一个匹配之后时，Next/Previous 按两侧合并顺序回绕，不在单侧内回绕。",
+  "verification": "从变更列表打开差异，切换并排和统一视图，查找、展开折叠行、跳转差异并忽略空白；逐块暂存及回退，检查确认期间目标变化会拒绝执行，覆盖不同换行格式。 #2793：TestDiffTabFindKeepsTheSelectionWhileTheSideIsEdited 覆盖工作副本侧键入后光标不动及编辑后 Next/Previous 的落点（Linux 无头 + -race + 稳定性计时通过）；原生窗口未执行，verificationStatus 保持 pending。同一测试覆盖在工作副本侧末尾键入后 Next 回绕到左侧首个匹配、Previous 落在右侧最后一个匹配。 #2796：macOS 无头单元测试覆盖 Diff 查找栏空选区直接键入（TestDiffTabFindTypingInFindBar）、折叠/并排/提交差异跳转到工作区文件精确行列与右键/命令面板/F4（TestDiffTabJumpToSourceOpensWorkingFileAtCursorPosition）、Ctrl/Cmd+Hover 下划线、Ctrl/Cmd+Click 跳转到定义（含按需无标签页文档加载）、跳转到定义/实现快捷键与 Ctrl/Cmd+Alt+Click（TestDiffTabCtrlClickAndShortcutsSemanticNavigation），以及 Pane 坐标映射（TestDiffPanesMapLineCoordinates）；macOS/Windows/Linux 原生窗口及 Windows 实机尚未执行，verificationStatus 保持 pending。",
+  "notes": "有修改块计划时工作副本侧只读；无块计划且关联可编辑文档时才可编辑。远端拉取请求差异只读。 #2793：Diff 查找栏有查询时，在可编辑的工作副本侧键入只刷新标记与计数，不再自动选中第一个匹配（以前会移动光标，下一次键入覆盖匹配）；只有查询或被搜索的侧编辑器变化时才定位匹配，编辑后按 Next 落在聚焦侧光标后的第一个匹配。光标在该侧最后一个匹配之后时，Next/Previous 按两侧合并顺序回绕，不在单侧内回绕。 #2796：diffPane 记录每行旧/新 1-based 行号映射；Diff 视图支持按光标精确行列跳转到工作文件（shortcuts.OpenSelected / 右键菜单 git.jumpToSource / 命令 diff.jumpToSource，保留 git.openFile 返回已有文档光标行为），并在工作区 Diff 编辑器中复用工作台 LSP 语义导航管道实现 Ctrl/Cmd+Hover 悬停下划线、Ctrl/Cmd+Click 跳转到定义、Ctrl/Cmd+Alt+Click 与快捷键跳转到定义/实现（无打开标签页时按需加载 tabless 文档并在关闭 Diff 标签页后释放）。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/core/git_review.go",
+      "desktop/internal/workbench/diffpanes.go",
+      "desktop/internal/workbench/diffpanes_test.go",
       "desktop/internal/workbench/difftab.go",
+      "desktop/internal/workbench/difftab_nav.go",
       "desktop/internal/workbench/difftab_view.go",
       "desktop/internal/workbench/difftab_edit.go",
       "desktop/internal/workbench/difftab_whitespace.go",
       "desktop/internal/workbench/diff_find.go",
       "desktop/internal/workbench/gitreview_actions.go",
-      "desktop/internal/workbench/difftab_test.go"
+      "desktop/internal/workbench/difftab_test.go",
+      "desktop/internal/workbench/difftab_nav_test.go"
     ]
   },
   "windows": {
@@ -25,13 +29,17 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/core/git_review.go",
+      "desktop/internal/workbench/diffpanes.go",
+      "desktop/internal/workbench/diffpanes_test.go",
       "desktop/internal/workbench/difftab.go",
+      "desktop/internal/workbench/difftab_nav.go",
       "desktop/internal/workbench/difftab_view.go",
       "desktop/internal/workbench/difftab_edit.go",
       "desktop/internal/workbench/difftab_whitespace.go",
       "desktop/internal/workbench/diff_find.go",
       "desktop/internal/workbench/gitreview_actions.go",
-      "desktop/internal/workbench/difftab_test.go"
+      "desktop/internal/workbench/difftab_test.go",
+      "desktop/internal/workbench/difftab_nav_test.go"
     ]
   },
   "linux": {
@@ -39,13 +47,17 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/core/git_review.go",
+      "desktop/internal/workbench/diffpanes.go",
+      "desktop/internal/workbench/diffpanes_test.go",
       "desktop/internal/workbench/difftab.go",
+      "desktop/internal/workbench/difftab_nav.go",
       "desktop/internal/workbench/difftab_view.go",
       "desktop/internal/workbench/difftab_edit.go",
       "desktop/internal/workbench/difftab_whitespace.go",
       "desktop/internal/workbench/diff_find.go",
       "desktop/internal/workbench/gitreview_actions.go",
-      "desktop/internal/workbench/difftab_test.go"
+      "desktop/internal/workbench/difftab_test.go",
+      "desktop/internal/workbench/difftab_nav_test.go"
     ]
   },
   "legacy": {

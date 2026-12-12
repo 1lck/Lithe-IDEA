@@ -115,12 +115,20 @@ func (a *App) clearHoveredLink() bool {
 	return changed
 }
 
+func (a *App) isLinkHoverTarget(id gfx.ID) bool {
+	if _, d := a.pluginSemanticHit(id); d != nil {
+		return true
+	}
+	t, _, _ := a.diffEditorHit(id)
+	return t != nil
+}
+
 // trackLinkHoverPointer clears any hovered link underline when the pointer moves onto a
 // non-editor element or leaves the window, and reports whether any underline changed.
 func (a *App) trackLinkHoverPointer(event gfx.PointerEvent) bool {
 	switch event.Kind {
 	case gfx.PointerMove:
-		if _, d := a.pluginSemanticHit(event.Target); d == nil {
+		if !a.isLinkHoverTarget(event.Target) {
 			return a.clearHoveredLink()
 		}
 	case gfx.PointerExit:
@@ -150,25 +158,30 @@ func (a *App) navigableSymbolLinkAt(p *project, d *document, view *editorview.Vi
 	if !ok {
 		return editorview.Link{}, false
 	}
+	link, tokens, ok := symbolLinkInView(view, a.linkHover.tokens[:0], line, column, x, y)
+	a.linkHover.tokens = tokens
+	return link, ok
+}
+
+func symbolLinkInView(view *editorview.View, scratch []syntax.Token, line, column int, x, y float32) (editorview.Link, []syntax.Token, bool) {
 	text := view.TextSnapshot()
 	if line < 0 || line >= text.LineCount() {
-		return editorview.Link{}, false
+		return editorview.Link{}, scratch, false
 	}
 	start, end, ok := navigableWordSpan(text.Line(line), column)
 	if !ok {
-		return editorview.Link{}, false
+		return editorview.Link{}, scratch, false
 	}
 	byteOffset, ok := view.ByteOffset(line, column)
 	if !ok {
-		return editorview.Link{}, false
+		return editorview.Link{}, scratch, false
 	}
 	colBytes := byteOffset - text.LineStart(line)
-	tokens := view.SyntaxLine(a.linkHover.tokens[:0], line)
-	a.linkHover.tokens = tokens
+	tokens := view.SyntaxLine(scratch, line)
 	if isNonNavigableToken(tokens, colBytes) {
-		return editorview.Link{}, false
+		return editorview.Link{}, tokens, false
 	}
-	return editorview.Link{ID: -1, StartLine: line, StartColumn: start, EndLine: line, EndColumn: end}, true
+	return editorview.Link{ID: -1, StartLine: line, StartColumn: start, EndLine: line, EndColumn: end}, tokens, true
 }
 
 func navigableWordSpan(text string, column int) (int, int, bool) {

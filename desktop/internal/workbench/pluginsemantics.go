@@ -180,6 +180,26 @@ type semanticPending struct {
 	// back to. It keeps the implementation answer, which is presented after all when the
 	// gesture turns out to be on the declaration itself or the definition request fails.
 	implementations *implementationAnswer
+	// diffOrigin identifies the Diff editor that originated a definition or implementation
+	// request so caret staleness and chooser popups stay anchored to the Diff pane without
+	// exposing d.lens to unrelated editor shortcuts.
+	diffOrigin *diffSemanticOrigin
+}
+
+type diffSemanticOrigin struct {
+	tab    *diffTab
+	editor *diffEditor
+	before bool
+}
+
+func diffOriginAnchor(origin *diffSemanticOrigin) *gfx.Rect {
+	if origin == nil || origin.editor == nil || origin.editor.view == nil {
+		return nil
+	}
+	if rect, ok := origin.editor.view.CaretRect(); ok {
+		return &rect
+	}
+	return nil
 }
 
 // implementationAnswer is an implementation answer as it would have been presented.
@@ -605,17 +625,32 @@ func choiceOffset(selected, total, current int) int {
 // startPluginDefinition asks for the definition at a position. A request that
 // would race the document's pending changes waits for them first.
 func (a *App) startPluginDefinition(p *project, d *document, line, column int, requireCaret bool) {
-	a.startPluginLocations(pluginSemanticDefinition, p, d, line, column, requireCaret, false)
+	a.startPluginLocationsWithOrigin(pluginSemanticDefinition, p, d, line, column, requireCaret, false, nil)
+}
+
+func (a *App) startPluginDefinitionFromDiff(p *project, d *document, line, column int, requireCaret bool, origin *diffSemanticOrigin) {
+	a.startPluginLocationsWithOrigin(pluginSemanticDefinition, p, d, line, column, requireCaret, false, origin)
 }
 
 // startPluginImplementation asks the language server for implementations at a position, or falls
 // back to the gutter's downward navigation actions when the server offers none.
 func (a *App) startPluginImplementation(p *project, d *document, line, column int, requireCaret bool) {
+	a.startPluginImplementationWithOrigin(p, d, line, column, requireCaret, nil)
+}
+
+func (a *App) startPluginImplementationFromDiff(p *project, d *document, line, column int, requireCaret bool, origin *diffSemanticOrigin) {
+	a.startPluginImplementationWithOrigin(p, d, line, column, requireCaret, origin)
+}
+
+func (a *App) startPluginImplementationWithOrigin(p *project, d *document, line, column int, requireCaret bool, origin *diffSemanticOrigin) {
 	a.cancelContentOpen()
 	if a.plugins == nil || p == nil || d == nil || a.project != p {
 		return
 	}
-	if d.caretView().IsComposing() {
+	if origin == nil && d.caretView().IsComposing() {
+		return
+	}
+	if origin != nil && (origin.editor == nil || origin.editor.view == nil || origin.editor.view.IsComposing()) {
 		return
 	}
 	a.closeSemanticHover()
@@ -623,23 +658,23 @@ func (a *App) startPluginImplementation(p *project, d *document, line, column in
 	a.closeSemanticDefinition()
 	server, ok := a.semanticServer(d)
 	if !ok {
-		a.triggerNavigationLaneAction(p, d, line, "navigate-down")
+		a.triggerNavigationLaneActionAt(p, d, line, "navigate-down", diffOriginAnchor(origin))
 		return
 	}
 	if !a.semanticDocumentReady(d) {
-		a.deferSemantic(p, d, func(a *App) { a.startPluginImplementation(p, d, line, column, requireCaret) })
+		a.deferSemantic(p, d, func(a *App) { a.startPluginImplementationWithOrigin(p, d, line, column, requireCaret, origin) })
 		a.startDocumentSync(p, d)
 		return
 	}
 	if !server.isReady() {
-		a.deferSemantic(p, d, func(a *App) { a.startPluginImplementation(p, d, line, column, requireCaret) })
+		a.deferSemantic(p, d, func(a *App) { a.startPluginImplementationWithOrigin(p, d, line, column, requireCaret, origin) })
 		return
 	}
 	if !server.features[featureImplementation] {
-		a.triggerNavigationLaneAction(p, d, line, "navigate-down")
+		a.triggerNavigationLaneActionAt(p, d, line, "navigate-down", diffOriginAnchor(origin))
 		return
 	}
-	a.submitSemanticLocations(pluginSemanticImplementation, p, d, server, line, column, requireCaret, false)
+	a.submitSemanticLocationsWithOrigin(pluginSemanticImplementation, p, d, server, line, column, requireCaret, false, origin)
 }
 
 // triggerGoToSuper jumps to the super declaration or interface of the caret line using the
@@ -656,11 +691,15 @@ func (a *App) triggerGoToSuper(p *project, d *document) {
 }
 
 func (a *App) triggerNavigationLaneAction(p *project, d *document, line int, lane string) {
-	choices := editorActionChoices(d.actions, line, lane)
 	var anchor *gfx.Rect
 	if rect, ok := d.caretView().CaretRect(); ok {
 		anchor = &rect
 	}
+	a.triggerNavigationLaneActionAt(p, d, line, lane, anchor)
+}
+
+func (a *App) triggerNavigationLaneActionAt(p *project, d *document, line int, lane string, anchor *gfx.Rect) {
+	choices := editorActionChoices(d.actions, line, lane)
 	switch len(choices) {
 	case 0:
 		if lane == "navigate-up" {
@@ -695,11 +734,18 @@ func (a *App) startPluginUsages(p *project, d *document, line, column int, requi
 // startPluginLocations asks for a location list (definition, implementation or references); usages
 // marks the references of a declaration a go-to-declaration gesture was made on.
 func (a *App) startPluginLocations(kind semanticKind, p *project, d *document, line, column int, requireCaret, usages bool) {
+	a.startPluginLocationsWithOrigin(kind, p, d, line, column, requireCaret, usages, nil)
+}
+
+func (a *App) startPluginLocationsWithOrigin(kind semanticKind, p *project, d *document, line, column int, requireCaret, usages bool, origin *diffSemanticOrigin) {
 	a.cancelContentOpen()
 	if a.plugins == nil || p == nil || d == nil || a.project != p {
 		return
 	}
-	if d.caretView().IsComposing() {
+	if origin == nil && d.caretView().IsComposing() {
+		return
+	}
+	if origin != nil && (origin.editor == nil || origin.editor.view == nil || origin.editor.view.IsComposing()) {
 		return
 	}
 	a.closeSemanticHover()
@@ -709,7 +755,7 @@ func (a *App) startPluginLocations(kind semanticKind, p *project, d *document, l
 		return
 	}
 	if !a.semanticDocumentReady(d) {
-		a.deferSemantic(p, d, func(a *App) { a.startPluginLocations(kind, p, d, line, column, requireCaret, usages) })
+		a.deferSemantic(p, d, func(a *App) { a.startPluginLocationsWithOrigin(kind, p, d, line, column, requireCaret, usages, origin) })
 		a.startDocumentSync(p, d)
 		return
 	}
@@ -718,13 +764,17 @@ func (a *App) startPluginLocations(kind semanticKind, p *project, d *document, l
 		return
 	}
 	if !server.isReady() {
-		a.deferSemantic(p, d, func(a *App) { a.startPluginLocations(kind, p, d, line, column, requireCaret, usages) })
+		a.deferSemantic(p, d, func(a *App) { a.startPluginLocationsWithOrigin(kind, p, d, line, column, requireCaret, usages, origin) })
 		return
 	}
-	a.submitSemanticLocations(kind, p, d, server, line, column, requireCaret, usages)
+	a.submitSemanticLocationsWithOrigin(kind, p, d, server, line, column, requireCaret, usages, origin)
 }
 
 func (a *App) submitSemanticLocations(kind semanticKind, p *project, d *document, server *pluginServer, line, column int, requireCaret, usages bool) {
+	a.submitSemanticLocationsWithOrigin(kind, p, d, server, line, column, requireCaret, usages, nil)
+}
+
+func (a *App) submitSemanticLocationsWithOrigin(kind semanticKind, p *project, d *document, server *pluginServer, line, column int, requireCaret, usages bool, origin *diffSemanticOrigin) {
 	position := core.PluginDocumentPosition{Line: line, UTF16Column: column}
 	a.cancelSemanticKind(kind)
 	if kind == pluginSemanticImplementation {
@@ -732,6 +782,7 @@ func (a *App) submitSemanticLocations(kind semanticKind, p *project, d *document
 	}
 	pending := a.newSemanticPending(kind, p, d, server, line, column, requireCaret, false)
 	pending.usages = usages
+	pending.diffOrigin = origin
 	a.semantics.pending = append(a.semantics.pending, pending)
 	request := core.PluginSemanticRequest{
 		Operation: string(kind),
@@ -1245,13 +1296,13 @@ func (a *App) applySemanticDefinition(pending *semanticPending, event core.Backe
 		return
 	}
 	if pending.usages {
-		a.presentUsages(p, d, a.usableDefinitionTargets(locations, maxReferenceTargets), len(locations), pending.revision)
+		a.presentUsagesAt(p, d, a.usableDefinitionTargets(locations, maxReferenceTargets), len(locations), pending.revision, diffOriginAnchor(pending.diffOrigin))
 		return
 	}
 	if pending.kind == pluginSemanticReferences {
 		targets := a.usableDefinitionTargets(locations, maxReferenceTargets)
 		if len(targets) == 0 {
-			a.presentDefinitionTargets(p, d, pending.kind, targets, len(locations), pending.revision)
+			a.presentDefinitionTargetsAt(p, d, pending.kind, targets, len(locations), pending.revision, diffOriginAnchor(pending.diffOrigin))
 			return
 		}
 		// Find Usages fills the References tool window, which keeps the answer while the
@@ -1264,7 +1315,7 @@ func (a *App) applySemanticDefinition(pending *semanticPending, event core.Backe
 	if pending.implementations != nil {
 		targets := a.usableDefinitionTargets(locations, maxDefinitionTargets)
 		if len(targets) != 0 && !a.gestureOnDeclaration(d, pending.line, pending.column, targets) {
-			a.presentDefinitionTargets(p, d, pluginSemanticDefinition, targets, len(locations), pending.revision)
+			a.presentDefinitionTargetsAt(p, d, pluginSemanticDefinition, targets, len(locations), pending.revision, diffOriginAnchor(pending.diffOrigin))
 			return
 		}
 		a.presentImplementationAnswer(pending)
@@ -1276,7 +1327,7 @@ func (a *App) applySemanticDefinition(pending *semanticPending, event core.Backe
 			a.submitDeclarationFallback(p, d, pending, answer)
 			return
 		}
-		a.presentDefinitionTargets(p, d, pluginSemanticImplementation, answer.targets, answer.answered, pending.revision)
+		a.presentDefinitionTargetsAt(p, d, pluginSemanticImplementation, answer.targets, answer.answered, pending.revision, diffOriginAnchor(pending.diffOrigin))
 		return
 	}
 	if a.plugins != nil && a.plugins.HasDefinitionProvider(p.root, d.path, d.languageID) {
@@ -1284,7 +1335,7 @@ func (a *App) applySemanticDefinition(pending *semanticPending, event core.Backe
 		return
 	}
 	targets := a.usableDefinitionTargets(locations, maxDefinitionTargets)
-	a.presentDefinitionOrUsages(p, d, pending.line, pending.column, pending.requireCaret, targets, len(locations), pending.revision)
+	a.presentDefinitionOrUsagesAt(p, d, pending.line, pending.column, pending.requireCaret, targets, len(locations), pending.revision, pending.diffOrigin)
 }
 
 // implementationFallsBackToDeclaration asks Core whether a go-to-implementation gesture whose
@@ -1315,6 +1366,7 @@ func (a *App) submitDeclarationFallback(p *project, d *document, implementation 
 	position := core.PluginDocumentPosition{Line: implementation.line, UTF16Column: implementation.column}
 	pending := a.newSemanticPending(pluginSemanticDefinition, p, d, implementation.server, implementation.line, implementation.column, implementation.requireCaret, false)
 	pending.implementations = answer
+	pending.diffOrigin = implementation.diffOrigin
 	a.semantics.pending = append(a.semantics.pending, pending)
 	a.submitSemantic(pending, core.PluginSemanticRequest{
 		Operation: string(pluginSemanticDefinition),
@@ -1331,7 +1383,7 @@ func (a *App) presentImplementationAnswer(pending *semanticPending) {
 		return
 	}
 	answer := pending.implementations
-	a.presentDefinitionTargets(p, d, pluginSemanticImplementation, answer.targets, answer.answered, pending.revision)
+	a.presentDefinitionTargetsAt(p, d, pluginSemanticImplementation, answer.targets, answer.answered, pending.revision, diffOriginAnchor(pending.diffOrigin))
 }
 
 // definitionRequested reports whether a go-to-declaration gesture of the user's own is still
@@ -1361,11 +1413,15 @@ func (a *App) cancelDeclarationFallback() {
 // opens the declaration; when Core finds the answer is the declaration the gesture was made on,
 // it asks for that declaration's usages instead of jumping to where the caret already is.
 func (a *App) presentDefinitionOrUsages(p *project, d *document, line, column int, requireCaret bool, targets []core.PluginSemanticLocation, answered, revision int) {
+	a.presentDefinitionOrUsagesAt(p, d, line, column, requireCaret, targets, answered, revision, nil)
+}
+
+func (a *App) presentDefinitionOrUsagesAt(p *project, d *document, line, column int, requireCaret bool, targets []core.PluginSemanticLocation, answered, revision int, origin *diffSemanticOrigin) {
 	if a.gestureOnDeclaration(d, line, column, targets) {
-		a.startPluginUsages(p, d, line, column, requireCaret)
+		a.startPluginLocationsWithOrigin(pluginSemanticReferences, p, d, line, column, requireCaret, true, origin)
 		return
 	}
-	a.presentDefinitionTargets(p, d, pluginSemanticDefinition, targets, answered, revision)
+	a.presentDefinitionTargetsAt(p, d, pluginSemanticDefinition, targets, answered, revision, diffOriginAnchor(origin))
 }
 
 // gestureOnDeclaration asks Core whether every definition target is the place the gesture was
@@ -1389,18 +1445,22 @@ func (a *App) gestureOnDeclaration(d *document, line, column int, targets []core
 // presentUsages shows the usages of a declaration a go-to-declaration gesture was made on: a
 // single usage opens, several wait in the list, and none says so.
 func (a *App) presentUsages(p *project, d *document, targets []core.PluginSemanticLocation, answered, revision int) {
+	a.presentUsagesAt(p, d, targets, answered, revision, nil)
+}
+
+func (a *App) presentUsagesAt(p *project, d *document, targets []core.PluginSemanticLocation, answered, revision int, anchor *gfx.Rect) {
 	if len(targets) == 0 && answered == 0 {
 		a.notifyInfo(i18n.Shared(a.language(), "desktop.semantics.noReferences"))
 		return
 	}
-	a.presentDefinitionTargets(p, d, pluginSemanticDefinition, targets, answered, revision)
+	a.presentDefinitionTargetsAt(p, d, pluginSemanticDefinition, targets, answered, revision, anchor)
 }
 
 // mergeProviderDefinitions asks the definition provider for its locations and lets Core merge them with
 // the language server's, the server's first. The merged list is presented as one answer.
 func (a *App) mergeProviderDefinitions(p *project, d *document, pending *semanticPending, server []core.PluginSemanticLocation) {
 	revision, id, path, language, root, plugins := pending.revision, documentPublicID(d), d.path, d.languageID, p.root, a.plugins
-	line, column, uri, requireCaret := pending.line, pending.column, d.sync.uri, pending.requireCaret
+	line, column, uri, requireCaret, origin := pending.line, pending.column, d.sync.uri, pending.requireCaret, pending.diffOrigin
 	a.background(p, 25*time.Second, func(ctx context.Context) func(*App) {
 		provided, err := plugins.PluginDefinitions(ctx, root, path, language, id, revision, line, column)
 		var merged []core.PluginSemanticLocation
@@ -1415,7 +1475,7 @@ func (a *App) mergeProviderDefinitions(p *project, d *document, pending *semanti
 				a.backgroundFailed("plugin_provider", err)
 				merged = server
 			}
-			a.presentDefinitionOrUsages(p, d, line, column, requireCaret, a.usableDefinitionTargets(merged, maxDefinitionTargets), len(merged), revision)
+			a.presentDefinitionOrUsagesAt(p, d, line, column, requireCaret, a.usableDefinitionTargets(merged, maxDefinitionTargets), len(merged), revision, origin)
 		}
 	})
 }
@@ -1620,6 +1680,17 @@ func completionPositionCurrent(d *document, revision, line, column int) bool {
 func (a *App) semanticPositionCurrent(pending *semanticPending, d *document) bool {
 	if !pending.requireCaret {
 		return true
+	}
+	if origin := pending.diffOrigin; origin != nil {
+		if origin.tab == nil || origin.editor == nil || origin.editor.view == nil || pending.project == nil ||
+			pending.project.diffs.find(origin.tab.id) != origin.tab ||
+			(origin.editor != origin.tab.before && origin.editor != origin.tab.after) ||
+			!origin.tab.canNavigateWorkingFile(pending.project) {
+			return false
+		}
+		paneLine, paneCol := origin.editor.view.CaretUTF16()
+		line, column, ok := a.diffWorkingPosition(origin.tab, origin.editor, origin.before, paneLine, paneCol)
+		return ok && line == pending.line && column == pending.column
 	}
 	line, column := d.caretView().CaretUTF16()
 	return line == pending.line && column == pending.column

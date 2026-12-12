@@ -24,14 +24,22 @@ type navigationHistoryState struct {
 	history core.NavigationHistory
 }
 
-// navigationLocation is the live caret of the selected document of the project.
+// navigationLocation is the live caret of the selected document or working-tree Diff tab
+// of the project.
 func (a *App) navigationLocation(p *project) (core.NavigationLocation, bool) {
-	d := p.selectedDocument(p.docs.group)
-	if d == nil || d.virtual {
-		return core.NavigationLocation{}, false
+	if d := p.selectedDocument(p.docs.group); d != nil {
+		if d.virtual {
+			return core.NavigationLocation{}, false
+		}
+		line, column := d.view.CaretUTF16()
+		return core.NavigationLocation{Document: d.path, Line: line, Column: column}, true
 	}
-	line, column := d.view.CaretUTF16()
-	return core.NavigationLocation{Document: d.path, Line: line, Column: column}, true
+	if t := p.selectedDiff(p.docs.group); t != nil && t.canJumpToSource(p) {
+		e, before := t.activeSide()
+		line, column := a.diffCursorSourceLocation(t, e, before)
+		return core.NavigationLocation{Document: t.documentPath(p), Line: line, Column: column}, true
+	}
+	return core.NavigationLocation{}, false
 }
 
 // navigationHistoryOf is the history of p, dropped when it belongs to another project.

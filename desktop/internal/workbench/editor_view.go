@@ -555,6 +555,11 @@ func (a *App) terminalToolBody(c ui.C, p *project) {
 func (a *App) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	if !event.Release {
 		a.followKeyboardView(event.Target)
+	}
+	if result, handled := a.diffShortcut(event); handled {
+		return result
+	}
+	if !event.Release {
 		if result := a.pluginSemanticsShortcut(event); result.Handled {
 			return result
 		}
@@ -568,9 +573,6 @@ func (a *App) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		return result
 	}
 	if result, handled := a.sourcePreviewShortcut(event); handled {
-		return result
-	}
-	if result, handled := a.diffShortcut(event); handled {
 		return result
 	}
 	if v := a.focusedDocument(event.Target); v != nil {

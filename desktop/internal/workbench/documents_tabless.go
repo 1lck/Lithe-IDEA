@@ -56,6 +56,9 @@ func (a *App) openTablessDocument(p *project, path string) {
 			if file.err == nil && a.project == p && p.docs.byPath(path) == nil {
 				a.addTablessDocument(p, path, file)
 			}
+			if a.project == p {
+				a.resumeDiffSemantics(p, path)
+			}
 			if wantsTab && a.project == p {
 				a.openFileWithTreeFocus(p, path, treeFocus)
 			}
@@ -149,12 +152,13 @@ func (a *App) attachDocumentTab(p *project, d *document) bool {
 // releaseIdleTablessDocument releases the tabless document of path once no Diff tab and no editable
 // preview shows the file and the document has nothing unsaved.
 func (a *App) releaseIdleTablessDocument(p *project, path string) {
+	path = filepath.Clean(path)
 	d := p.docs.byPath(path)
 	if d == nil || !d.tabless || a.previewShowsDocument(d) {
 		return
 	}
 	for _, t := range p.diffs.list {
-		if diffWritable(t) && t.documentPath(p) == path {
+		if t.documentPath(p) == path && (diffWritable(t) || t.semanticDocPath == path) {
 			return
 		}
 	}

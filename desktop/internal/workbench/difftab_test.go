@@ -910,3 +910,114 @@ func TestDiffTabFindPopulatesSelectedText(t *testing.T) {
 		t.Fatalf("local history diff should ignore diffFindChord: handled=%v result=%+v find.open=%v", handled, result, d.find.open)
 	}
 }
+
+func TestDiffTabFindTypingInFindBar(t *testing.T) {
+	dir := newTestRepository(t)
+	commitLongFile(t, dir, numberedLines(20), func(lines []string) []string {
+		lines[10] = "line eleven needle"
+		return lines
+	})
+	gitRun(t, dir, "add", "long.txt")
+	gitRun(t, dir, "commit", "-m", "needle commit")
+	commitHash := strings.TrimSpace(gitRun(t, dir, "rev-parse", "HEAD"))
+	// Also make a working-tree change on top.
+	lines := numberedLines(20)
+	lines[10] = "line eleven needle worktree"
+	if err := os.WriteFile(filepath.Join(dir, "long.txt"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openCommit(dir)
+
+	// 1. Working tree diff (unified, folded) opened via toolbar Find button with no selection;
+	// type character-by-character and step matches with Enter.
+	d := openDiffTab(t, h, p, "long.txt")
+	h.clickShared("desktop.diffFind.open")
+	h.settle()
+	if !d.find.open {
+		t.Fatal("toolbar Find did not open diff find bar")
+	}
+	for _, ch := range []string{"n", "ee", "dle"} {
+		if err := h.driver.Type(ch); err != nil {
+			t.Fatalf("typing %q after toolbar open: %v", ch, err)
+		}
+		h.settleChain()
+	}
+	h.await("matches after typing needle (unified)", func() bool {
+		return !d.find.pending && d.find.field.Text() == "needle" && len(d.find.matches) > 0
+	})
+	if !h.shows(fmt.Sprintf("1/%d", len(d.find.matches))) {
+		t.Fatalf("expected match count 1/%d in UI, matches=%d", len(d.find.matches), len(d.find.matches))
+	}
+	if len(d.find.matches) > 1 {
+		if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+			t.Fatalf("Enter for next match: %v", err)
+		}
+		h.settle()
+		if !h.shows(fmt.Sprintf("2/%d", len(d.find.matches))) {
+			t.Fatalf("expected 2/%d after Enter, count not shown", len(d.find.matches))
+		}
+	}
+
+	// 2. Close, switch to split mode, open via Primary+F with no selection, click field, type.
+	d.closeDiffFind()
+	h.settle()
+	h.app.setDiffMode(p, d, true, false)
+	h.settle()
+	if handled, err := h.driver.ShortcutChord(primaryModifier(), 'f'); err != nil || !handled {
+		t.Fatalf("Primary+F handled=%v err=%v", handled, err)
+	}
+	h.settle()
+	if err := h.driver.Type("worktree"); err != nil {
+		t.Fatalf("typing after Primary+F: %v", err)
+	}
+	h.settleChain()
+	h.await("matches after typing worktree (split)", func() bool {
+		return !d.find.pending && d.find.field.Text() == "worktree" && len(d.find.matches) == 1
+	})
+
+	// 3. Commit diff: open via openCommitDiff, open find via Primary+F, type.
+	cd := h.app.openCommitDiff(p, dir, commitHash, core.GitCommitFile{Path: "long.txt", Status: "M"})
+	if cd == nil {
+		t.Fatal("openCommitDiff returned nil")
+	}
+	h.await("commit diff loaded", func() bool { return !cd.loading })
+	h.settle()
+	if handled, err := h.driver.ShortcutChord(primaryModifier(), 'f'); err != nil || !handled {
+		t.Fatalf("Primary+F in commit diff handled=%v err=%v", handled, err)
+	}
+	h.settle()
+	if err := h.driver.Type("needle"); err != nil {
+		t.Fatalf("typing in commit diff find: %v", err)
+	}
+	h.settleChain()
+	h.await("matches in commit diff", func() bool {
+		return !cd.find.pending && cd.find.field.Text() == "needle" && len(cd.find.matches) > 0
+	})
+
+	// 4. Branch/ref comparison diff: open via openComparisonDiff, click field, type.
+	cmp := h.app.openComparisonDiff(p, dir, &diffComparison{
+		base: core.GitReference{FullName: "HEAD~1", ShortName: "HEAD~1"},
+	}, []core.GitComparisonFile{{Path: "long.txt", Status: "M"}})
+	if cmp == nil {
+		t.Fatal("openComparisonDiff returned nil")
+	}
+	h.await("comparison diff loaded", func() bool { return !cmp.loading })
+	h.settle()
+	h.clickShared("desktop.diffFind.open")
+	h.settle()
+	fieldHit, ok := h.findPageHit(h.shared("desktop.diffFind.field"))
+	if !ok {
+		t.Fatal("could not find diffFind field hit")
+	}
+	h.click(center(fieldHit.Bounds))
+	h.settle()
+	if err := h.driver.Type("worktree"); err != nil {
+		t.Fatalf("typing after clicking diffFind field: %v", err)
+	}
+	h.settleChain()
+	h.await("matches in comparison diff", func() bool {
+		return !cmp.find.pending && cmp.find.field.Text() == "worktree" && len(cmp.find.matches) == 1
+	})
+}

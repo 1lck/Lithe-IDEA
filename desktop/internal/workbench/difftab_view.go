@@ -291,11 +291,11 @@ func (a *App) diffBody(c ui.C, p *project, t *diffTab) {
 		label := i18n.Shared(lang, "git.diff.title") + " " + t.change.Path
 		ui.Row(c).Fill().Children(func() {
 			if t.layout.split && t.before != nil {
-				a.diffEditorControl(c, t, t.before, "diffbefore"+id, false)
+				a.diffEditorControl(c, p, t, t.before, "diffbefore"+id, false)
 			}
 			ui.Control(c.Part("diffgap"+id), label, &t.gap).Width(a.diffGapWidth(t)).FillHeight().Shrink(0).
 				Background(a.colors.Editor).Clip().Draw(t.gapDraw)
-			a.diffEditorControl(c, t, t.after, "diffafter"+id, true)
+			a.diffEditorControl(c, p, t, t.after, "diffafter"+id, true)
 			ui.Column(c).Width(diffRulerWidth).FillHeight().Shrink(0).Draw(t.ruler)
 		})
 	}
@@ -304,7 +304,7 @@ func (a *App) diffBody(c ui.C, p *project, t *diffTab) {
 // diffEditorControl declares the control of editor e of tab t under name. The editor paints
 // into it and takes keys, pointer, wheel and typing through its handlers; the after side's
 // control is the one that takes the tab's keyboard.
-func (a *App) diffEditorControl(c ui.C, t *diffTab, e *diffEditor, name string, focus bool) {
+func (a *App) diffEditorControl(c ui.C, p *project, t *diffTab, e *diffEditor, name string, focus bool) {
 	// A part names the next element only, so it is given again for the control: its identity is
 	// the one the view paints its hits under.
 	e.hit = ui.ID(c.Part(name))
@@ -312,8 +312,14 @@ func (a *App) diffEditorControl(c ui.C, t *diffTab, e *diffEditor, name string, 
 	e.focused = !focused.IsZero() && (focused == e.hit || (e.view != nil && e.view.Owns(focused)))
 	if e.focused {
 		t.lastFocused = e
+		if p != nil {
+			if g := p.terms.bench.GroupOf(diffMember(t.id)); g != nil {
+				p.docs.group = g.ID
+			}
+		}
 	}
 	box := ui.Control(c.Part(name), e.label, &e.input).Grow(1).Basis(0).FillHeight().Draw(e.draw)
+	ui.ContextMenu(c, box, a.diffEditorMenuItems(c, p, t, e, e == t.before))
 	if focus {
 		ui.FocusBind(box, &a.focus, focusTarget{diff: t.id})
 	}
