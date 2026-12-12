@@ -299,8 +299,8 @@ func sampleAgentHistory(root string, now time.Time) agentHistory {
 	history := agentHistory{loaded: true, sessions: sessions, total: uint64(len(sessions)),
 		groupCounts: map[string]uint64{root: 3, other: 1}, refreshedAt: now.Add(-20 * time.Second),
 		syncs: []agentSyncResult{
-			{agent: "Sample Agent", report: agents.SyncReport{FilesListed: 24, FilesUnchanged: 22, FilesRead: 2}},
-			{agent: "Other Agent", report: agents.SyncReport{FilesListed: 9, FilesUnchanged: 9}},
+			{agent: "Sample Agent"},
+			{agent: "Other Agent"},
 		}}
 	previews := []agentPreview{
 		{role: "assistant", text: "Total now sums integer cents, so a 10,000-item cart keeps every cent; the new test covers carts over the float64 limit and the refund path."},

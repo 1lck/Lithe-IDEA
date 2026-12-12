@@ -806,34 +806,6 @@
       ]
     },
     {
-      "id": "desktop.agents.history.filterTitle",
-      "description": "Title of the History filter popover",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.filterAgents",
-      "description": "Section of the History filter: which agents are listed",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.filterTime",
-      "description": "Section of the History filter: how recently sessions were active",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.filterReset",
-      "description": "Button that clears the History filter",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.agents.history.titleWorkspace",
       "description": "History tab title while it lists the open folder's sessions",
       "platforms": [
@@ -2193,10 +2165,6 @@
       "desktop.agents.history.scopeWorkspace": "Workspace",
       "desktop.agents.history.scopeAll": "All",
       "desktop.agents.history.filter": "Filter",
-      "desktop.agents.history.filterTitle": "Filter Sessions",
-      "desktop.agents.history.filterAgents": "Agents",
-      "desktop.agents.history.filterTime": "Last active",
-      "desktop.agents.history.filterReset": "Reset",
       "desktop.agents.history.allHidden": "The filter hides every agent.",
       "desktop.agents.history.refresh": "Refresh History",
       "desktop.agents.history.refreshing": "Refreshing history…",
@@ -2468,10 +2436,6 @@
       "desktop.agents.history.scopeWorkspace": "工作区",
       "desktop.agents.history.scopeAll": "全部",
       "desktop.agents.history.filter": "筛选",
-      "desktop.agents.history.filterTitle": "筛选会话",
-      "desktop.agents.history.filterAgents": "Agent",
-      "desktop.agents.history.filterTime": "最后活动",
-      "desktop.agents.history.filterReset": "重置",
       "desktop.agents.history.allHidden": "筛选条件隐藏了所有 Agent。",
       "desktop.agents.history.refresh": "刷新历史记录",
       "desktop.agents.history.refreshing": "正在刷新历史记录…",

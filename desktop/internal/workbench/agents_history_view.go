@@ -197,7 +197,7 @@ func (a *App) agentHistoryFilter(c ui.C, p *project, anchor ui.Box, lang i18n.La
 				labels[0] = i18n.SharedFormat(lang, "desktop.agents.history.filterAllAgents", map[string]string{"count": strconv.Itoa(len(keys))})
 				for index, key := range keys {
 					labels[index+1] = a.agentDisplayName(key)
-					if len(h.hidden) == len(keys)-1 && !h.hidden[key] {
+					if len(h.hidden) > 0 && len(h.hidden) == len(keys)-1 && !h.hidden[key] {
 						selected = index + 1
 					}
 				}

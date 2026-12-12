@@ -109,10 +109,9 @@ type agentHistory struct {
 	record *agentRecord
 }
 
-// agentSyncResult is what a refresh read of one agent's session files.
+// agentSyncResult is whether a refresh could read one agent's session files.
 type agentSyncResult struct {
-	agent  string
-	report agents.SyncReport
+	agent string
 	// failure is why the agent could not be read, empty when it was.
 	failure string
 }
@@ -502,7 +501,6 @@ func (a *App) refreshAgentHistory(p *project) {
 		}
 	}
 	a.background(p, agentSyncTimeout, func(ctx context.Context) func(*App) {
-		reports := make([]agents.SyncReport, len(catalog))
 		failures := make([]error, len(catalog))
 		for i, agent := range catalog {
 			if service != nil {
@@ -511,14 +509,14 @@ func (a *App) refreshAgentHistory(p *project) {
 					continue
 				}
 			}
-			reports[i], failures[i] = kernel.Sync(ctx, agent.PluginID, agent.AgentID)
+			_, failures[i] = kernel.Sync(ctx, agent.PluginID, agent.AgentID)
 		}
 		return func(a *App) {
 			h := &a.agentsView.history
 			h.refreshing, h.refreshedAt = false, time.Now()
 			h.syncs = h.syncs[:0]
 			for i, agent := range catalog {
-				result := agentSyncResult{agent: agent.DisplayName, report: reports[i]}
+				result := agentSyncResult{agent: agent.DisplayName}
 				if failures[i] != nil {
 					result.failure = a.agentFailure(failures[i])
 				}
@@ -537,8 +535,9 @@ func (h *agentHistory) refreshFailed() bool {
 	return slices.ContainsFunc(h.syncs, func(result agentSyncResult) bool { return result.failure != "" })
 }
 
-// forgetUnreadable drops what the tab holds of agents the user no longer lets Lithe read, and
-// asks for a new list.
+// forgetUnreadable drops what the tab holds of agents the user no longer lets Lithe read,
+// prunes revoked agents from the hidden filter (clearing it when no readable agent remains
+// visible), and asks for a new list.
 func (h *agentHistory) forgetUnreadable(readable []string) {
 	h.sessions = slices.DeleteFunc(h.sessions, func(session agents.RecordedSession) bool {
 		return !slices.Contains(readable, session.Agent)
@@ -547,6 +546,14 @@ func (h *agentHistory) forgetUnreadable(readable []string) {
 		if !slices.Contains(readable, hit.Agent) {
 			delete(h.hits, key)
 		}
+	}
+	for key, hidden := range h.hidden {
+		if !hidden || !slices.Contains(readable, key) {
+			delete(h.hidden, key)
+		}
+	}
+	if len(h.hidden) == 0 || !slices.ContainsFunc(readable, func(key string) bool { return !h.hidden[key] }) {
+		h.hidden = nil
 	}
 	h.previews.forget(func(key agentPreviewKey) bool { return !slices.Contains(readable, key.agent) })
 	h.rebuildRows()
