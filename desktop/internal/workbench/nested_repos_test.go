@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -244,8 +245,8 @@ func TestNestedRepoDiscoveryParentMetadataExcludeAndIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.app.finishGitObservation(p, gitChangeScope{
-		status:  true,
-		history: true,
+		status:           true,
+		history:          true,
 		nestedStructural: gitMetadataPathsAffectRepos(*p.observe.metadata, []string{excludePath}, []core.GitMetadataEvent{{Kind: "metadata"}}, nil),
 	})
 	h.settleUntil("info/exclude metadata change triggers discovery", func() bool {
@@ -312,5 +313,99 @@ func TestNestedRepoDiscoveryLogsAndSurfacesTruncation(t *testing.T) {
 	})
 	if !h.shows(wantText) {
 		t.Fatalf("Commit tool window did not show truncation notice %q", wantText)
+	}
+}
+
+func TestNestedRepoInvalidateWhileDiscoveringSchedulesRerun(t *testing.T) {
+	requireTestGit(t)
+	parent := t.TempDir()
+	initNestedTestRepo(t, parent, "parent.txt", "initial parent")
+	initNestedTestRepo(t, filepath.Join(parent, "sub"), "sub.txt", "initial sub")
+
+	inFlight := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unlock := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(unlock)
+
+	var callCount atomic.Int64
+	kernel := &countingDiscoveryKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+	kernel.override = func(ctx context.Context, root string) (core.WorkspaceRepositoriesResult, error) {
+		if n := callCount.Add(1); n == 2 {
+			close(inFlight)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return core.WorkspaceRepositoriesResult{}, ctx.Err()
+			}
+		}
+		return kernel.gitKernel.DiscoverWorkspaceRepositories(ctx, root)
+	}
+
+	h := newHarness(t, kernel)
+	h.app.delays = logDelays{}
+	h.open(parent)
+	p := h.app.project
+	h.settleUntil("initial discovery ready", func() bool {
+		return p.nested.discoveredOnce && p.nested.grouped && !p.nested.discovering
+	})
+
+	// Trigger an in-flight discovery and add a nested repo before invalidating mid-flight.
+	h.app.loadNestedRepos(p)
+	select {
+	case <-inFlight:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for in-flight discovery")
+	}
+
+	initNestedTestRepo(t, filepath.Join(parent, "late"), "late.txt", "initial late")
+	p.nested.invalidateDiscovery()
+	if !p.nested.discoveryPending {
+		t.Fatal("invalidateDiscovery while discovering did not mark discoveryPending")
+	}
+
+	unlock()
+	h.settleUntil("pending re-discovery picked up late nested repo", func() bool {
+		return !p.nested.discovering && kernel.discoverCalls.Load() >= 3 &&
+			slices.Equal(nestedRepoIDs(p), []string{"late", "sub"})
+	})
+
+	// Entering safe mode mid-flight must clear discoveryPending without re-running discovery.
+	blocked := make(chan struct{})
+	releaseSafe := make(chan struct{})
+	var releaseSafeOnce sync.Once
+	unlockSafe := func() { releaseSafeOnce.Do(func() { close(releaseSafe) }) }
+	t.Cleanup(unlockSafe)
+
+	kernel.discoverCalls.Store(0)
+	kernel.override = func(ctx context.Context, root string) (core.WorkspaceRepositoriesResult, error) {
+		if kernel.discoverCalls.Load() == 1 {
+			close(blocked)
+			select {
+			case <-releaseSafe:
+			case <-ctx.Done():
+				return core.WorkspaceRepositoriesResult{}, ctx.Err()
+			}
+		}
+		return kernel.gitKernel.DiscoverWorkspaceRepositories(ctx, root)
+	}
+	h.app.loadNestedRepos(p)
+	select {
+	case <-blocked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for safe-mode test discovery")
+	}
+
+	h.app.applyProjectTrust(p, false)
+	if !p.nested.discoveryPending {
+		t.Fatal("expected invalidateDiscovery during safe-mode switch to mark pending before completion")
+	}
+	unlockSafe()
+	h.settle()
+	if p.nested.discoveryPending {
+		t.Fatal("safe mode completion did not clear discoveryPending")
+	}
+	if got := kernel.discoverCalls.Load(); got != 1 {
+		t.Fatalf("safe mode re-ran discovery: discoverCalls = %d, want 1", got)
 	}
 }

@@ -108,6 +108,9 @@ func (n *nestedState) hasDiscovery(session string) bool {
 
 func (n *nestedState) invalidateDiscovery() {
 	n.discoveredOnce = false
+	if n.discovering {
+		n.discoveryPending = true
+	}
 	n.dirCheckGen++
 	n.dirCheckPending = nil
 }
@@ -162,7 +165,7 @@ func (a *App) loadNestedRepos(p *project) {
 			}
 			n := &p.nested
 			n.discovering = false
-			if p.remote != nil && (session == "" || session != p.remote.session || p.safeMode()) {
+			if p.safeMode() || (p.remote != nil && (session == "" || session != p.remote.session)) {
 				n.discoveryPending = false
 				return
 			}
@@ -383,15 +386,30 @@ func (a *App) drainNestedRepoDirChecks(p *project) {
 	gen, root := n.dirCheckGen, p.root
 	a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
 		structural := false
+		var statErr error
 		for _, rel := range paths {
 			if ctx.Err() != nil {
 				break
 			}
 			info, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel)))
-			if errors.Is(err, fs.ErrNotExist) || (err == nil && info.IsDir()) {
+			if errors.Is(err, fs.ErrNotExist) {
+				// log-exempt: 删除路径返回 ErrNotExist 属于正常目录拓扑变化，用于触发结构重扫。
 				structural = true
 				break
 			}
+			if err != nil {
+				if statErr == nil {
+					statErr = err
+				}
+				continue
+			}
+			if info.IsDir() {
+				structural = true
+				break
+			}
+		}
+		if statErr != nil {
+			a.backgroundFailedIn(ctx, "workspace_repo_dir_check", statErr)
 		}
 		return func(a *App) {
 			n := &p.nested
