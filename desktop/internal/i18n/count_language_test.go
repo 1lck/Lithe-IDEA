@@ -296,7 +296,6 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		"desktop.references.usageCount":                      true, // references_view.go: n == 1 -> usageCountOne
 		"desktop.status.problems":                            true, // runtime_messages.go: count == 1 -> oneProblem
 		"footer.changes":                                     true, // runtime_messages.go: count == 1 -> footer.change
-		"git.conflictedFiles":                                true, // git_history_view.go: conflicts == 1 -> git.conflictedFile
 		"git.log.filesCount":                                 true, // runtime_messages.go: count == 1 -> fileCountOne; difftab_view > 1
 		"git.worktreesCount":                                 true, // worktree_messages.go: count == 1 -> git.worktreeCount
 
