@@ -4,19 +4,22 @@
   "group": "Git",
   "capability": "按仓库浏览分支和标签，混排提交历史并操作共同分支",
   "owner": "Git",
-  "verification": "打开含两个仓库的项目，切换各仓库引用，确认写操作只作用于该仓库；选择多个仓库检查混排日志与仓库列。对共同分支检出和新建，制造失败并检查回滚确认。",
-  "notes": "共同分支仅接入检出和新建，尚无共同分支批量合并、变基及删除；各仓库仍可单独执行相应操作。",
+  "verification": "打开含两个仓库的项目，检查分支弹窗顶部的共用操作（更新项目、提交、推送、拉取、新建分支及搜索获取），切换各仓库引用并确认单仓写操作只作用于该仓库；选择多个仓库检查混排日志与仓库列。对共同分支检出和新建，制造失败并检查回滚确认。",
+  "notes": "多仓库分支弹窗已接入更新项目、提交、推送、拉取、共同分支新建及搜索获取；共同分支仍仅接入检出和新建，尚无共同分支批量合并、变基及删除，各仓库仍可单独执行相应操作。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/nested_refs.go",
       "desktop/internal/workbench/branch.go",
+      "desktop/internal/workbench/branch_view.go",
       "desktop/internal/workbench/branch_common.go",
+      "desktop/internal/workbench/gitsync_workspace.go",
       "desktop/internal/workbench/gitlog_multi.go",
       "desktop/internal/workbench/gitlog_root_column.go",
       "desktop/internal/core/git_workspace_branches.go",
-      "desktop/internal/workbench/branch_common_test.go"
+      "desktop/internal/workbench/branch_common_test.go",
+      "desktop/internal/workbench/gitsync_workspace_test.go"
     ]
   },
   "windows": {
@@ -25,11 +28,14 @@
     "evidence": [
       "desktop/internal/workbench/nested_refs.go",
       "desktop/internal/workbench/branch.go",
+      "desktop/internal/workbench/branch_view.go",
       "desktop/internal/workbench/branch_common.go",
+      "desktop/internal/workbench/gitsync_workspace.go",
       "desktop/internal/workbench/gitlog_multi.go",
       "desktop/internal/workbench/gitlog_root_column.go",
       "desktop/internal/core/git_workspace_branches.go",
-      "desktop/internal/workbench/branch_common_test.go"
+      "desktop/internal/workbench/branch_common_test.go",
+      "desktop/internal/workbench/gitsync_workspace_test.go"
     ]
   },
   "linux": {
@@ -38,11 +44,14 @@
     "evidence": [
       "desktop/internal/workbench/nested_refs.go",
       "desktop/internal/workbench/branch.go",
+      "desktop/internal/workbench/branch_view.go",
       "desktop/internal/workbench/branch_common.go",
+      "desktop/internal/workbench/gitsync_workspace.go",
       "desktop/internal/workbench/gitlog_multi.go",
       "desktop/internal/workbench/gitlog_root_column.go",
       "desktop/internal/core/git_workspace_branches.go",
-      "desktop/internal/workbench/branch_common_test.go"
+      "desktop/internal/workbench/branch_common_test.go",
+      "desktop/internal/workbench/gitsync_workspace_test.go"
     ]
   },
   "legacy": {
