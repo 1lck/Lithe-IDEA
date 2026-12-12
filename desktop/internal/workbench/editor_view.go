@@ -222,18 +222,21 @@ func (a *App) documentView(c ui.C, group string, d *document) {
 		a.gutterMenuPainted(d, shown)
 		at := d.actionPanel.menuAt
 		ui.ContextMenuAt(c, box, &d.actionPanel.menuOpen, gfx.Point{X: at.X, Y: at.Y + at.Height}, a.editorActionLaneMenu(c, p, d))
-	} else if p := a.project; p != nil && d.virtual && d.view.DocBlockCount() > 0 {
-		shown := false
-		ui.ContextMenu(c, box, func(menu *ui.MenuItems) {
-			shown = true
-			menu.WidthRange(240, 280)
-			if menu.Item(a.text.Commands.Find).Clicked() {
-				c.After(func() { a.selectDocument(p, d.id); a.openEditorFind(false, surfaceContextMenu) })
-			}
-			menu.Separator()
-			a.docCommentMenuItems(c, d, menu)
-		})
-		a.docCommentMenuPainted(d, shown)
+	} else if p := a.project; p != nil && d.virtual {
+		d.gutterMenu = nil
+		if d.view.DocBlockCount() > 0 {
+			shown := false
+			ui.ContextMenu(c, box, func(menu *ui.MenuItems) {
+				shown = true
+				menu.WidthRange(240, 280)
+				if menu.Item(a.text.Commands.Find).Clicked() {
+					c.After(func() { a.selectDocument(p, d.id); a.openEditorFind(false, surfaceContextMenu) })
+				}
+				menu.Separator()
+				a.docCommentMenuItems(c, d, menu)
+			})
+			a.docCommentMenuPainted(d, shown)
+		}
 	}
 }
 
@@ -292,9 +295,13 @@ func (a *App) documentInput(p *project, d *document) {
 		v.SetGutterClick(!d.virtual && a.gitGutterEnabled(), func(click editorview.GutterClick) {
 			a.gitGutterClicked(d, click)
 		})
-		v.SetGutterContext(func(line int) {
-			a.gutterContextLine(d, line)
-		})
+		var gutterContext func(int)
+		if !d.virtual {
+			gutterContext = func(line int) {
+				a.gutterContextLine(d, line)
+			}
+		}
+		v.SetGutterContext(gutterContext)
 		// The blame of the caret line is set before the view paints, so the annotation shown
 		// belongs to the line the frame draws.
 		a.applyInlineBlame(p, d)
