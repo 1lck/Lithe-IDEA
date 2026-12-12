@@ -43,6 +43,9 @@ func TestProjectTreeBatchMenuFindInSelectedScopeFiltersFilesAndDirectories(t *te
 		}
 	}
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	log := &treeRecordingLog{}
+	h.app.logSink = log
+	t.Cleanup(func() { h.app.logSink = nil })
 	h.app.searchView.delay = 0
 	p := h.openTree(t, root)
 
@@ -64,6 +67,9 @@ func TestProjectTreeBatchMenuFindInSelectedScopeFiltersFilesAndDirectories(t *te
 	if !h.app.chrome.isOpen(catalogIndex[itemFind]) {
 		t.Fatal("Find tool window did not open after Find in Selected Scope")
 	}
+	if n := countPerformed(log, "workspace.search.openInScope"); n != 1 {
+		t.Fatalf("workspace.search.openInScope log count = %d, want 1", n)
+	}
 	if h.app.searchView.scopeMode != "custom" {
 		t.Fatalf("scopeMode = %q, want custom", h.app.searchView.scopeMode)
 	}
@@ -74,8 +80,9 @@ func TestProjectTreeBatchMenuFindInSelectedScopeFiltersFilesAndDirectories(t *te
 	h.app.searchView.query.SetText("needle")
 	h.app.invalidator.Invalidate()
 	h.settleChain()
-	awaitStateWithin(t, h, 10*time.Second, "scoped project search results", func() bool {
-		return !p.search.loading && !p.search.running && len(p.search.matches) == 3
+	awaitStateWithin(t, h, 10*time.Second, "scoped project search results and counts", func() bool {
+		return !p.search.loading && !p.search.running && p.search.countCancel == nil &&
+			len(p.search.matches) == 3 && p.search.counts != nil && p.search.counts.Occurrences == 3 && p.search.counts.Files == 3
 	})
 	wantPaths := []string{"a.txt", "sub/b.txt", "sub/nested/d.txt"}
 	if got := searchMatchPaths(p.search.matches); !slices.Equal(got, wantPaths) {
@@ -134,6 +141,9 @@ func TestProjectTreeBatchMenuFindInSelectedScopePreservesSpecialPathCharacters(t
 		}
 	}
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	log := &treeRecordingLog{}
+	h.app.logSink = log
+	t.Cleanup(func() { h.app.logSink = nil })
 	h.app.searchView.delay = 0
 	p := h.openTree(t, root)
 
@@ -155,6 +165,16 @@ func TestProjectTreeBatchMenuFindInSelectedScopePreservesSpecialPathCharacters(t
 	if got := searchMatchPaths(p.search.matches); !slices.Equal(got, want) {
 		t.Fatalf("special-character scoped search matched = %v, want %v", got, want)
 	}
+
+	// Wildcards ('*', '?') also stay verbatim in ScopePaths until the user edits the scope field.
+	h.app.openFindInFilesInScope(p, []string{"dir/*glob?.txt", "!dir/a,b.txt"}, false)
+	if expr, key := h.app.searchView.activeScope(); expr != "" || key != "dir/*glob?.txt\x00!dir/a,b.txt" {
+		t.Fatalf("activeScope for wildcards = (%q, %q), want verbatim ScopePaths key", expr, key)
+	}
+	h.app.searchView.scope.SetText("dir/*.go")
+	if expr, key := h.app.searchView.activeScope(); expr != "dir/*.go" || key != "" {
+		t.Fatalf("activeScope after manual edit = (%q, %q), want ScopeExpression fallback", expr, key)
+	}
 }
 
 func TestProjectTreeBatchMenuCommitFilesStagesSelectedAndOpensCommit(t *testing.T) {
@@ -166,7 +186,11 @@ func TestProjectTreeBatchMenuCommitFilesStagesSelectedAndOpensCommit(t *testing.
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("modified a\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "sub", "b.txt"), []byte("modified b\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "sub", "b.txt"), []byte("staged part of b\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "add", "sub/b.txt")
+	if err := os.WriteFile(filepath.Join(dir, "sub", "b.txt"), []byte("modified b again\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "outside.txt"), []byte("modified outside\n"), 0o600); err != nil {
@@ -174,6 +198,9 @@ func TestProjectTreeBatchMenuCommitFilesStagesSelectedAndOpensCommit(t *testing.
 	}
 
 	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	log := &treeRecordingLog{}
+	h.app.logSink = log
+	t.Cleanup(func() { h.app.logSink = nil })
 	p := h.openTree(t, dir)
 	h.settleUntil("initial git status", func() bool {
 		return p.git.loaded && p.git.isRepository() && len(p.git.status.Changes) >= 4
@@ -193,8 +220,13 @@ func TestProjectTreeBatchMenuCommitFilesStagesSelectedAndOpensCommit(t *testing.
 
 	h.click(center(hit.Bounds))
 	h.settleUntil("batch staging and status reload", func() bool {
-		return !p.commit.stagingActive() && gitRun(t, dir, "diff", "--cached", "--name-only") == "a.txt\nsub/b.txt\nsub/c.txt"
+		return !p.commit.stagingActive() &&
+			gitRun(t, dir, "diff", "--cached", "--name-only") == "a.txt\nsub/b.txt\nsub/c.txt" &&
+			gitRun(t, dir, "diff", "--name-only") == "outside.txt"
 	})
+	if n := countPerformed(log, "git.contextMenu.commitFiles"); n != 1 {
+		t.Fatalf("git.contextMenu.commitFiles log count = %d, want 1", n)
+	}
 
 	if !h.app.chrome.isOpen(catalogIndex[itemCommit]) || h.app.layout.commitTab != commitTabChanges {
 		t.Fatalf("Commit tool window state = (open=%v tab=%v), want open on Changes",
