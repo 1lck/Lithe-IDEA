@@ -31,7 +31,7 @@ func TestPluginViewTrustRefreshesOpenHandoffs(t *testing.T) {
 	h.chromeAction(core.SetChromeOpen(declarativeUIItemID, true))
 	h.await("safe view", func() bool { return h.shows("Handoffs off") })
 	opens := k.eventsOf("open")
-	if len(opens) != 1 || opens[0].params["agentDrafts"] != nil || opens[0].params["agentRelays"] != nil {
+	if len(opens) != 1 || opens[0].params["agentDrafts"] != nil || opens[0].params["agentRelays"] != nil || opens[0].params["agentPicker"] != nil {
 		t.Fatal("safe mode advertised an agent capability")
 	}
 	v := p.pluginViews[declarativeUIPluginID+"\x00"+declarativeUIWindowID]
@@ -54,6 +54,7 @@ func TestPluginViewTrustRefreshesOpenHandoffs(t *testing.T) {
 		}
 		params := calls[i].params
 		if (params["agentDrafts"] == true) != (trusted && support.AgentDrafts) ||
+			(params["agentPicker"] == true) != (trusted && support.AgentPicker) ||
 			(params["agentRelays"] == true) != (trusted && support.AgentRelays) ||
 			h.shows("Handoffs on") != (trusted && support.AgentDrafts && support.AgentRelays) {
 			t.Fatalf("stale capabilities after trust changed to %t: %v", trusted, params)

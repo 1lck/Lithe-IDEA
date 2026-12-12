@@ -66,10 +66,11 @@ const (
 // agentsState is the Agent tool window of a window: the agents Core knows, the conversations
 // of the open project and the History tab. It belongs to the window thread.
 type agentsState struct {
-	activeRelay *agentRelayRun
-	catalog     []agents.CatalogAgent
-	rejected    []agents.Rejected
-	plugins     []pluginservice.AgentPlugin
+	activeRelay     *agentRelayRun
+	catalog         []agents.CatalogAgent
+	catalogRevision uint64
+	rejected        []agents.Rejected
+	plugins         []pluginservice.AgentPlugin
 	// configured is set once Core answered a configuration; until then the window does not
 	// say that no agent is installed.
 	configured bool
@@ -711,6 +712,7 @@ func (a *App) applyAgentCatalog(result agentCatalogResult) {
 	}
 	if result.err == nil || len(result.configured.Agents) > 0 {
 		v.catalog = result.configured.Agents
+		v.catalogRevision++
 		v.rejected = result.configured.Rejected
 		v.plugins = result.plugins
 		v.configured = true

@@ -18,6 +18,14 @@ Core 负责校验通用按钮字段、长度与适用界面。桌面端仅在本
 
 视图的清单校验结果在本次打开期间有效，项目的信任可以随时改变。信任变化时刷新同一个视图，撤销信任使旧确认失效，并停止已授权的双会话。详见[项目打开与信任刷新](../bug-fix/2026-12-12-workspace-trust-open-and-refresh.md)。
 
+### 在工具窗口里先选人
+
+用户在原生控件中选好成员，工作台在确认框中显示名称和唯一标识。插件不需要获知本机有哪些提供者。只有用户改选、互换职责或选择收件人时，工作台才返回当前选择的代号。代号用于在同一个项目和插件窗口中关联记录，不能当作授权凭证。
+
+例如一人负责写说明，另一人负责验证。两人交换职责后，给其中一人的私信仍应回到原人。若两个位置选了同一个提供者，则按两个独立身份打开会话，窄栏用职责区分两者。目录刷新后缺少原人时显示不可用，不自动换人。确认前再次核对当前界面、目标、提供者及原始提案。
+
+只有一次用户点击直接返回了唯一匹配且可用的提案，工作台才可以直接打开原生预览。队列里有更新操作、回复没有改变视图、撤销了项目许可或发生重试，均不自动弹出确认。没有提案的普通点击仍按视图事件处理。正文与底部输入区分别滚动，避免长记录挤走正在编辑的文字。
+
 ### 两条专用会话的一次性授权
 
 插件不能代替用户点发送。手动草稿继续走原入口，新增提案只有在宿主和 Core 共同支持、插件声明文档读取权限、工作区受信且文档已保存时才可使用。宿主授权框展示文件、首轮文本、两位接收人、后续自动传递、费用和停止条件。授权由当前视图实例持有，禁止写入工作区状态或复用用户已有对话。
@@ -48,6 +56,10 @@ Core 负责校验通用按钮字段、长度与适用界面。桌面端仅在本
 
 不需要接口变动，适用于临时转述。它可能覆盖已有内容，也无法识别迟到的回复。
 
+### 让插件枚举提供者再用角色名关联记录
+
+这样会暴露本机安装情况。仅凭角色名也无法区分交接前后的接收者。由工作台保留名单和真实身份，插件只关联用户主动选择的代号。代价是旧版没有关联到具体成员的记录不能自动归给当前人员。
+
 ### 无限制的后台调度
 
 跨任务长期授权会让发送范围、费用和凭据归属难以判断。选择单次、有限且随视图撤销的授权。
@@ -57,6 +69,8 @@ Core 负责校验通用按钮字段、长度与适用界面。桌面端仅在本
 手动交接逐次预览，连续协作由用户一次选定参与者和范围。自动模式只共享任务内的最终答复，重开工具窗口无法复用旧授权。
 
 ## 验证
+
+- `scripts/desktop/desktop-go.sh test -count=1 -timeout=90s -run '^(TestPluginPicker|TestSessionPreview)' ./internal/workbench ./internal/pluginview` 覆盖交换成员、同名身份、取消、过期确认和刷新隔离。
 
 - 链接含草稿能力的 Core，在仓库根运行 `scripts/desktop/desktop-go.sh test -count=1 -timeout=90s ./internal/workbench -run '^TestPlugin(ViewAgentDraft|DraftThread)'`，检查取消、编辑、单次回传、独立线程、过期实例和已有草稿保护。
 - 使用不声明草稿支持的 Core 运行同一用例，检查未上报能力且不会自动启动会话。
@@ -69,6 +83,7 @@ Core 负责校验通用按钮字段、长度与适用界面。桌面端仅在本
 - `desktop/internal/pluginservice/hostview.go`
 - `desktop/internal/pluginview/`
 - `desktop/internal/workbench/plugin_agent_draft.go`
+- `desktop/internal/workbench/plugin_agent_picker.go`
 - `desktop/internal/workbench/plugin_agent_relay.go`
 - [原生会话的轮次与交付确认](2026-11-30-agent-turn-interaction-and-delivery.md)
 - [插件视图公共契约](https://github.com/Lithe-IDEA/Lithe-core-rust/tree/main/shared/plugins/contract/v1)

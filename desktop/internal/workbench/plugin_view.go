@@ -36,12 +36,14 @@ type pluginViewState struct {
 	shown bool
 	// Lazily allocated. A second click cannot launch another provider for
 	// the same thread while a destination is still starting.
-	starting     map[string]bool
-	agentSurface bool
-	relayCapable atomic.Bool
-	relay        *agentRelayRun
-	// Created only after the first explicit share. Revocation must also
-	// abandon any reply queued behind an unrelated call to this view.
+	starting      map[string]bool
+	agentSurface  bool
+	relayCapable  atomic.Bool
+	pickerCapable atomic.Bool
+	pair          *pluginAgentPair
+	relay         *agentRelayRun
+	// Created after a selection, preview or explicit share. Revocation must
+	// also abandon any action queued behind an unrelated call to this view.
 	replyGrant    context.Context
 	revokeReplies context.CancelFunc
 }
@@ -78,6 +80,7 @@ func (v *pluginViewState) close() {
 
 func (v *pluginViewState) clearDrafts() {
 	v.starting = nil
+	v.pair = nil
 	if v.revokeReplies != nil {
 		v.revokeReplies()
 		v.replyGrant, v.revokeReplies = nil, nil
@@ -127,6 +130,8 @@ func (a *App) pluginView(p *project, window *pluginservice.ToolWindow) *pluginVi
 				// the view is open, including while a previous event is in flight.
 				allowed := !closing && v.agentSurface && p.trust.allowed()
 				call.AgentDrafts = allowed && supported.AgentDrafts
+				call.AgentPicker = call.AgentDrafts && supported.AgentPicker
+				v.pickerCapable.Store(call.AgentPicker)
 				call.AgentRelays = allowed && supported.AgentRelays
 				v.relayCapable.Store(call.AgentRelays)
 				if supported.ReleaseOnClose {
@@ -144,6 +149,8 @@ func (a *App) pluginView(p *project, window *pluginservice.ToolWindow) *pluginVi
 		Applied: func(event pluginview.Event, err error) {
 			if run := v.relay; run != nil {
 				run.applied(event, err)
+			} else if event.Preview != "" && err == nil {
+				a.previewAgentProposal(p, v, event)
 			}
 		},
 		Page: a.plugins.PluginWorkflow,
@@ -176,11 +183,21 @@ func (a *App) setPluginViewTrust(p *project, v *pluginViewState) {
 	}
 	if !p.trust.allowed() {
 		v.host.OfferDraft, v.host.OfferRelay = nil, nil
+		v.host.Participants, v.host.RequestPreview = nil, nil
 		if v.relay != nil {
 			v.relay.finish(true, "unavailable")
 		}
 		v.clearDrafts()
 	} else {
+		v.host.Participants = func(c ui.C, node *pluginview.Node, value string) {
+			a.pluginParticipants(c, p, v, node, value)
+		}
+		v.host.RequestPreview = func(node, kind string) {
+			if !v.pickerCapable.Load() || v.relay != nil || !p.trust.allowed() {
+				return
+			}
+			v.session.Send(pluginview.Event{Grant: v.userActionContext(p), Name: "click", Node: node, Preview: kind})
+		}
 		v.host.OfferRelay = func(node string, proposal pluginview.AgentRelay) {
 			a.offerPluginRelay(p, v, node, proposal)
 		}

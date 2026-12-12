@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -15,6 +16,7 @@ import (
 // its resources. The same tool window reopened has a different instance ID.
 type pluginHandoff struct {
 	key, instance, thread, node string
+	recipient                   string
 	// Re-trusting a folder must not revive a confirmation from before revocation.
 	trustRevision uint64
 	// The initial heading is a local cue for the user confirming the destination.
@@ -47,7 +49,7 @@ func (o *pluginHandoff) view(a *App, p *project) *pluginViewState {
 func (o *pluginHandoff) conversation(a *App) *agentConversation {
 	for _, c := range a.agentsView.conversations {
 		prev := c.handoff
-		if prev != nil && prev.key == o.key && prev.instance == o.instance && prev.thread == o.thread && prev.trustRevision == o.trustRevision &&
+		if prev != nil && prev.key == o.key && prev.instance == o.instance && prev.thread == o.thread && prev.recipient == o.recipient && prev.trustRevision == o.trustRevision &&
 			c.transcript != nil && c.transcript.Live() {
 			return c
 		}
@@ -81,15 +83,33 @@ func (a *App) offerPluginDraft(p *project, v *pluginViewState, node string, prop
 		text:  draft.body, mono: true,
 		actions: []string{i18n.Shared(lang, "desktop.files.cancel"), i18n.Shared(lang, "desktop.agents.handoff.prepare")},
 	}
+	var bound relayProvider
+	if proposal.Recipient != "" {
+		current, ok := a.participant(p, v, proposal.Recipient)
+		if !ok {
+			a.rejectPluginDraft()
+			return
+		}
+		bound = current
+		_, draft.origin.recipient, _ = strings.Cut(proposal.Recipient, ".")
+		prompt.fixed = true
+	}
 	existing := draft.origin.conversation(a)
 	var choices []agents.CatalogAgent
 	if existing != nil {
-		prompt.destinations = []string{i18n.SharedFormat(lang, "desktop.agents.handoff.active", map[string]string{"agent": existing.agent.DisplayName})}
+		if prompt.fixed && existing.agent.Key() != bound.agent.Key() {
+			a.rejectPluginDraft()
+			return
+		}
+		prompt.destinations = []string{i18n.SharedFormat(lang, "desktop.agents.handoff.active", map[string]string{"agent": providerLabel(lang, existing.agent)})}
+	} else if prompt.fixed {
+		choices = []agents.CatalogAgent{bound.agent}
+		prompt.destinations = []string{providerLabel(lang, bound.agent)}
 	} else {
 		for _, candidate := range a.agentsView.catalog {
 			if a.canStartConversation(candidate) {
 				choices = append(choices, candidate)
-				prompt.destinations = append(prompt.destinations, candidate.DisplayName)
+				prompt.destinations = append(prompt.destinations, providerLabel(lang, candidate))
 			}
 		}
 		if len(choices) == 0 {
@@ -104,6 +124,14 @@ func (a *App) offerPluginDraft(p *project, v *pluginViewState, node string, prop
 		if draft.origin.view(a, p) != v || draft.origin.conversation(a) != existing || v.starting[proposal.Thread] {
 			a.rejectPluginDraft()
 			return
+		}
+		if prompt.fixed {
+			current, ok := a.participant(p, v, proposal.Recipient)
+			if !ok || current.agent.Key() != bound.agent.Key() || !a.stillAvailable(bound) ||
+				v.session.Busy() || v.session.Err() != nil || !hasCurrentDraft(v.session.View(), node, proposal) {
+				a.rejectPluginDraft()
+				return
+			}
 		}
 		if existing != nil {
 			a.selectConversation(existing)
@@ -138,6 +166,19 @@ func (a *App) offerPluginDraft(p *project, v *pluginViewState, node string, prop
 	a.prompts.queue = append(a.prompts.queue, prompt)
 }
 
+func hasCurrentDraft(nodes []pluginview.Node, id string, draft pluginview.AgentDraft) bool {
+	for i := range nodes {
+		n := &nodes[i]
+		if n.ID == id && n.AgentDraft != nil && *n.AgentDraft == draft && (n.Enabled == nil || *n.Enabled) {
+			return true
+		}
+		if len(n.Children) > 0 && hasCurrentDraft(n.Children, id, draft) {
+			return true
+		}
+	}
+	return false
+}
+
 // Only the final assistant row has a footer. A turn is scoped to a single
 // native conversation. It cannot be matched by a plugin-provided session ID.
 func (o *pluginHandoff) canShare(a *App, p *project, c *agentConversation, turn uint64, text string) bool {
@@ -170,12 +211,17 @@ func (a *App) confirmPluginReply(p *project, c *agentConversation, o *pluginHand
 				return
 			}
 			a.performed("agents.handoff.share", surfaceButton)
-			if source.replyGrant == nil {
-				source.replyGrant, source.revokeReplies = context.WithCancel(p.ctx)
-			}
 			o.shared = true
-			source.session.Send(pluginview.Event{Name: "agentReply", Node: o.node, Value: reply, Grant: source.replyGrant})
+			source.session.Send(pluginview.Event{Name: "agentReply", Node: o.node, Value: reply, Grant: source.userActionContext(p)})
 		},
 	}
 	a.prompts.queue = append(a.prompts.queue, prompt)
+}
+
+// Pending previews, selections and replies expire together on revocation.
+func (v *pluginViewState) userActionContext(p *project) context.Context {
+	if v.replyGrant == nil {
+		v.replyGrant, v.revokeReplies = context.WithCancel(p.ctx)
+	}
+	return v.replyGrant
 }

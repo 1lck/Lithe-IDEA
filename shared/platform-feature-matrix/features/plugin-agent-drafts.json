@@ -4,7 +4,7 @@
   "group": "插件界面",
   "capability": "在工具窗口选择 Agent 并编辑交接草稿，发送后可确认将本轮最终回复分享给来源插件。",
   "owner": "Plugin Platform",
-  "verification": "用合成工具窗口打开草稿，取消后检查未启动会话。再次打开并编辑，发送并确认分享，核对只有一条最终回复回到原窗口。切换线程、关闭再打开窗口，检查已有输入保留且旧回复不能投递。在已展开的工具窗口切换项目信任，核对交接入口随之更新。撤销后重新信任，先前打开的分享确认不能继续投递。",
+  "verification": "用合成工具窗口打开草稿，取消后检查未启动会话。再次打开并编辑，发送并确认分享，核对只有一条最终回复回到原窗口。切换线程、关闭再打开窗口，检查已有输入保留且旧回复不能投递。在已展开的工具窗口切换项目信任，核对交接入口随之更新。撤销后重新信任，先前打开的分享确认不能继续投递。在 280 点宽的工具窗口交换两位成员，再选择私聊对象。确认只发出所选对象的代号，单击预览显示固定接收人，移除接收人后原确认不能启动会话。检查同名提供者、同一提供者两席和跨项目的身份隔离。",
   "notes": "限可信本地工作区和支持草稿的 Core。固定的旧 Core 省略能力声明。",
   "macos": {
     "implementationStatus": "partial",
@@ -20,7 +20,10 @@
       "desktop/internal/workbench/plugin_agent_draft_test.go",
       "desktop/internal/workbench/plugin_agent_draft_visual_test.go",
       "desktop/internal/workbench/workspace_trust.go",
-      "desktop/internal/workbench/plugin_agent_relay_test.go"
+      "desktop/internal/workbench/plugin_agent_relay_test.go",
+      "desktop/internal/workbench/plugin_agent_picker.go",
+      "desktop/internal/workbench/plugin_agent_picker_test.go",
+      "desktop/internal/pluginview/session_test.go"
     ]
   },
   "windows": {
@@ -37,7 +40,10 @@
       "desktop/internal/workbench/plugin_agent_draft_test.go",
       "desktop/internal/workbench/plugin_agent_draft_visual_test.go",
       "desktop/internal/workbench/workspace_trust.go",
-      "desktop/internal/workbench/plugin_agent_relay_test.go"
+      "desktop/internal/workbench/plugin_agent_relay_test.go",
+      "desktop/internal/workbench/plugin_agent_picker.go",
+      "desktop/internal/workbench/plugin_agent_picker_test.go",
+      "desktop/internal/pluginview/session_test.go"
     ]
   },
   "linux": {
@@ -54,7 +60,10 @@
       "desktop/internal/workbench/plugin_agent_draft_test.go",
       "desktop/internal/workbench/plugin_agent_draft_visual_test.go",
       "desktop/internal/workbench/workspace_trust.go",
-      "desktop/internal/workbench/plugin_agent_relay_test.go"
+      "desktop/internal/workbench/plugin_agent_relay_test.go",
+      "desktop/internal/workbench/plugin_agent_picker.go",
+      "desktop/internal/workbench/plugin_agent_picker_test.go",
+      "desktop/internal/pluginview/session_test.go"
     ]
   }
 }

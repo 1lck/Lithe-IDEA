@@ -46,6 +46,7 @@ func TestVisualPluginAgentDraft(t *testing.T) {
 					}
 				}
 				exercisePluginDraft(t, open, shot)
+				exercisePluginPicker(t, open, shot)
 			})
 		}
 	}

@@ -28,11 +28,13 @@ type AgentRelay struct {
 	Text       string `json:"text"`
 }
 
-// AgentDraft contains only checked, editable text and a view-local thread key.
+// AgentDraft carries editable text, a view-local thread and optionally the
+// opaque recipient of a user selection on the native pair.
 // It never specifies an existing session, launch options or attachments.
 type AgentDraft struct {
-	Thread string `json:"thread"`
-	Text   string `json:"text"`
+	Thread    string `json:"thread"`
+	Recipient string `json:"recipient,omitempty"`
+	Text      string `json:"text"`
 }
 
 // Node is one view node of any type; Type selects which fields apply. Core checked
@@ -48,19 +50,21 @@ type Node struct {
 	Tone     string `json:"tone,omitempty"`
 	Style    string `json:"style,omitempty"`
 	// Width is a label's reserved character count, or a text field's "fill" or count.
-	Width json.RawMessage `json:"width,omitempty"`
-	Label string          `json:"label,omitempty"`
+	Width     json.RawMessage `json:"width,omitempty"`
+	Label     string          `json:"label,omitempty"`
+	PeerLabel string          `json:"peerLabel,omitempty"`
 	// Value is a control's own value: a string, or a boolean for a toggle.
-	Value       json.RawMessage `json:"value,omitempty"`
-	Setting     string          `json:"setting,omitempty"`
-	Placeholder string          `json:"placeholder,omitempty"`
-	Mono        bool            `json:"mono,omitempty"`
-	Enabled     *bool           `json:"enabled,omitempty"`
-	Options     []Option        `json:"options,omitempty"`
-	Icon        string          `json:"icon,omitempty"`
-	Action      string          `json:"action,omitempty"`
-	AgentDraft  *AgentDraft     `json:"agentDraft,omitempty"`
-	AgentRelay  *AgentRelay     `json:"agentRelay,omitempty"`
+	Value        json.RawMessage `json:"value,omitempty"`
+	Setting      string          `json:"setting,omitempty"`
+	Placeholder  string          `json:"placeholder,omitempty"`
+	Mono         bool            `json:"mono,omitempty"`
+	Enabled      *bool           `json:"enabled,omitempty"`
+	Options      []Option        `json:"options,omitempty"`
+	Icon         string          `json:"icon,omitempty"`
+	Action       string          `json:"action,omitempty"`
+	AgentDraft   *AgentDraft     `json:"agentDraft,omitempty"`
+	AgentRelay   *AgentRelay     `json:"agentRelay,omitempty"`
+	AgentPreview string          `json:"agentPreview,omitempty"`
 	// Items are a keyValue's pairs or a tree's top-level items.
 	Items   []Item     `json:"items,omitempty"`
 	Columns []Column   `json:"columns,omitempty"`

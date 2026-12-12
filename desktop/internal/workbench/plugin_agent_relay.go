@@ -165,12 +165,27 @@ func (a *App) offerPluginRelay(p *project, v *pluginViewState, node string, prop
 		actions: []string{i18n.Shared(lang, "desktop.files.cancel"), i18n.Shared(lang, "desktop.agents.relay.start")},
 	}
 	var options []relayProvider
-	for _, agent := range a.agentsView.catalog {
-		if !a.canStartConversation(agent) {
-			continue
+	var targets [2]string
+	dialog.fixed = v.hasPair()
+	if dialog.fixed {
+		targets = a.viewPair(p, v).targets
+		for _, target := range targets {
+			selected, ok := a.participant(p, v, target)
+			if !ok {
+				a.rejectPluginDraft()
+				return
+			}
+			options = append(options, selected)
+			dialog.destinations = append(dialog.destinations, providerLabel(lang, selected.agent))
 		}
-		options = append(options, a.relayCandidate(agent))
-		dialog.destinations = append(dialog.destinations, agent.DisplayName+" · "+agent.PluginID)
+	} else {
+		for _, agent := range a.agentsView.catalog {
+			if !a.canStartConversation(agent) {
+				continue
+			}
+			options = append(options, a.relayCandidate(agent))
+			dialog.destinations = append(dialog.destinations, providerLabel(lang, agent))
+		}
 	}
 	if len(options) == 0 {
 		a.rejectPluginDraft()
@@ -186,6 +201,10 @@ func (a *App) offerPluginRelay(p *project, v *pluginViewState, node string, prop
 		id, now := relayButton(v.session.View())
 		if owner.view(a, p) != v || p.hasAgentRelay() || !v.relayCapable.Load() || v.session.Busy() || v.session.Err() != nil || id != node || now != proposal ||
 			dialog.destination < 0 || dialog.peer < 0 || dialog.destination >= len(options) || dialog.peer >= len(options) {
+			a.rejectPluginDraft()
+			return
+		}
+		if v.hasPair() != dialog.fixed || (dialog.fixed && (a.viewPair(p, v).targets != targets || dialog.destination != 0 || dialog.peer != 1)) {
 			a.rejectPluginDraft()
 			return
 		}

@@ -180,6 +180,69 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.agents.picker.swap",
+      "description": "Swap the two selected agents",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.picker.private",
+      "description": "Accessible name of an individual recipient tab",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.picker.identity",
+      "description": "Distinguish participants when they use the same agent",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string",
+        "role": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.picker.none",
+      "description": "Empty state of the native agent picker",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.picker.missing",
+      "description": "A selected provider is no longer enabled",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.picker.select",
+      "description": "Accessible name of a single handoff recipient action",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.picker.selection",
+      "description": "Agent name and unique provider key in the native participant picker and consent dialog",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string",
+        "id": "string"
+      }
     }
   ],
   "locales": {
@@ -206,7 +269,14 @@
       "desktop.agents.relay.changed": "Keep the tracked file open and saved. The file changed or is unavailable. Recheck it before starting.",
       "desktop.agents.relay.failed": "Automatic collaboration stopped because an agent did not complete its turn. Check the conversation.",
       "desktop.agents.relay.unavailable": "The view or an agent changed. Reopen the task and check both agents.",
-      "desktop.agents.relay.busy": "Stop the active collaboration before starting another."
+      "desktop.agents.relay.busy": "Stop the active collaboration before starting another.",
+      "desktop.agents.picker.swap": "Swap agents",
+      "desktop.agents.picker.private": "Private chat with {agent}",
+      "desktop.agents.picker.identity": "{agent} · {role}",
+      "desktop.agents.picker.none": "Enable an agent with native chat to choose participants.",
+      "desktop.agents.picker.missing": "Unavailable",
+      "desktop.agents.picker.select": "Choose {agent}",
+      "desktop.agents.picker.selection": "{agent} · {id}"
     },
     "zh-CN": {
       "desktop.agents.handoff.choose": "检查来自 {plugin} 的草稿",
@@ -231,7 +301,14 @@
       "desktop.agents.relay.changed": "关联文件发生变化或不可用。请检查内容，保存并打开文件后重试。",
       "desktop.agents.relay.failed": "Agent 未正常完成本轮回复，自动协作已停止。请查看会话。",
       "desktop.agents.relay.unavailable": "视图或 Agent 已变化。请重新打开任务并检查两位参与者。",
-      "desktop.agents.relay.busy": "已有自动协作正在进行，请先停止当前协作。"
+      "desktop.agents.relay.busy": "已有自动协作正在进行，请先停止当前协作。",
+      "desktop.agents.picker.swap": "交换两位 Agent 的职责",
+      "desktop.agents.picker.private": "私聊 {agent}",
+      "desktop.agents.picker.identity": "{agent} · {role}",
+      "desktop.agents.picker.none": "请先启用支持原生会话的 Agent，再选择成员。",
+      "desktop.agents.picker.missing": "不可用",
+      "desktop.agents.picker.select": "选择 {agent}",
+      "desktop.agents.picker.selection": "{agent} · {id}"
     }
   }
 }

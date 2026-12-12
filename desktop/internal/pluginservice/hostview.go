@@ -45,6 +45,8 @@ type ViewCall struct {
 	Event json.RawMessage
 	// AgentDrafts is opt-in for a checked native tool-window surface only.
 	AgentDrafts bool
+	// AgentPicker enables native participant selection for draft-capable tool windows.
+	AgentPicker bool
 	// AgentRelays is separate from offering manual drafts.
 	AgentRelays bool
 	// View is the whole view the host drew last; nil before the first result.
@@ -175,6 +177,10 @@ func (s *Service) viewEvent(ctx context.Context, call ViewCall) (json.RawMessage
 		}
 	}
 	params["surface"] = mustMarshal(call.Surface)
+	// These capabilities belong to this call, never to the event payload.
+	delete(params, "agentPicker")
+	delete(params, "agentDrafts")
+	delete(params, "agentRelays")
 	// Stop is the last notification of an existing grant. It can be queued
 	// after trust was withdrawn. SDKs require its original protocol flag even
 	// then. A subsequent refresh and every new proposal use current trust.
@@ -184,6 +190,9 @@ func (s *Service) viewEvent(ctx context.Context, call ViewCall) (json.RawMessage
 	}
 	if call.AgentDrafts && call.Surface.ToolWindowID != "" {
 		params["agentDrafts"] = json.RawMessage("true")
+		if call.AgentPicker {
+			params["agentPicker"] = json.RawMessage("true")
+		}
 	}
 	if _, ok := params["settings"]; !ok {
 		effective, err := s.effectiveSettings(ctx, call.Manifest, call.Workspace)

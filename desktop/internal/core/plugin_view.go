@@ -16,6 +16,7 @@ type PluginViewSurface struct {
 // Older cores omit the fields, keeping optional paths off.
 type PluginViewFeatures struct {
 	AgentDrafts    bool `json:"agentDrafts"`
+	AgentPicker    bool `json:"agentPicker"`
 	AgentRelays    bool `json:"agentRelays"`
 	ReleaseOnClose bool `json:"releaseOnClose"`
 }

@@ -65,7 +65,10 @@ type Options struct {
 type Event struct {
 	// Grant is host-local, never encoded. Its cancellation drops a queued
 	// one-shot event and aborts an outstanding call. Retry can only refresh.
-	Grant    context.Context
+	Grant context.Context
+	// Preview is host-local. Only an explicit click can request a native
+	// sheet, and only a fresh answer to that exact click may open one.
+	Preview  string
 	Name     string
 	Node     string
 	Canvas   string
@@ -332,7 +335,12 @@ func (s *Session) Take() (wait time.Duration) {
 			if err == nil {
 				err = s.err
 			}
-			s.options.Applied(done.event, err)
+			event := done.event
+			if event.Preview != "" && (!done.changed || len(done.view) == 0 || len(s.queue) != 0 ||
+				event.Name != "click" || event.Grant == nil || event.Grant.Err() != nil) {
+				event.Preview = ""
+			}
+			s.options.Applied(event, err)
 		}
 	}
 	now := s.options.Now()

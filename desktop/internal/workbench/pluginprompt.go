@@ -21,7 +21,10 @@ type pluginPrompt struct {
 	destinations []string
 	destination  int
 	// A paired grant is separate from the existing manual draft picker.
-	pair    bool
+	pair bool
+	// A recipient selected in a native tool window cannot be silently
+	// reassigned in a second picker. Show the exact provider identities.
+	fixed   bool
 	peer    int
 	subject string
 	quick   *quickInputState
@@ -163,9 +166,15 @@ func (a *App) pluginPromptView(c ui.C) {
 				}
 				ui.Row(c.KeyInt(100 + i)).FillWidth().Gap(10).Items(ui.Center).Children(func() {
 					ui.Text(c, caption).FontSize(13)
+					if prompt.fixed {
+						ui.Wrap(c, prompt.destinations[*choice]).FontSize(13).Weight(gfx.WeightSemibold).Grow(1).MinWidth(0)
+						return
+					}
 					ui.Select(c.KeyInt(200+i), choice, indexRange(len(prompt.destinations)), func(j int) string { return prompt.destinations[j] }).Label(caption).Grow(1)
 				})
 			}
+		} else if prompt.fixed && len(prompt.destinations) == 1 {
+			ui.Wrap(c, prompt.destinations[0]).FontSize(13).Weight(gfx.WeightSemibold).FillWidth()
 		} else if len(prompt.destinations) > 0 {
 			ui.Select(c.Part("destination"), &prompt.destination, indexRange(len(prompt.destinations)), func(i int) string { return prompt.destinations[i] }).
 				Label(i18n.Shared(a.language(), "desktop.agents.handoff.target")).FillWidth()
