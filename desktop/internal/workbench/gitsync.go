@@ -76,8 +76,6 @@ type syncState struct {
 	// done, when set, is called once on the window thread with the outcome of the operation
 	// that is running, for a dialog that follows it (the Push dialog).
 	done func(a *App, err error)
-	// afterSync runs operations that had to wait for the current sync to finish.
-	afterSync func(a *App)
 
 	// preflight, branch and root, its repository, are what the diverged dialog is about.
 	preflight core.GitPullPreflight
@@ -202,10 +200,6 @@ func (a *App) runSyncAt(p *project, root, operation, label string, failed func(r
 					a.notifyError(failed(syncReason(err)))
 				}
 				a.operationFailed(operation, err)
-			}
-			if deferred := s.afterSync; deferred != nil {
-				s.afterSync = nil
-				deferred(a)
 			}
 		}
 	})

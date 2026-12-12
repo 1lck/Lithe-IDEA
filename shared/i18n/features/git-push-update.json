@@ -113,6 +113,11 @@
       ]
     },
     {
+      "id": "desktop.pushUpdate.syncBusy",
+      "description": "A concurrent sync prevented a rejected push from being retried",
+      "platforms": ["desktop"]
+    },
+    {
       "id": "desktop.pushUpdate.notCheckedOut",
       "description": "Error when the rejected branch is not checked out and cannot be updated in place",
       "platforms": [
@@ -204,6 +209,7 @@
       "desktop.pushUpdate.unresolvedStash": "Updated {branch}, but restoring the uncommitted changes caused conflicts, so nothing was pushed. Git kept the changes in {stash}. Resolve and stage the conflicted files, then push again.",
       "desktop.pushUpdate.waiting": "Continuing to the end pushes to {upstream}.",
       "desktop.pushUpdate.continueAndPush": "Continue and Push",
+      "desktop.pushUpdate.syncBusy": "Push paused because another sync is running. Review and push again when it finishes.",
       "desktop.pushUpdate.notCheckedOut": "{branch} is not checked out, so it cannot be updated before pushing. Check it out and push again.",
       "desktop.pushUpdate.action": "Update and Push",
       "desktop.pushRejected.behind": "The remote branch has commits that the local branch does not have",
@@ -229,6 +235,7 @@
       "desktop.pushUpdate.unresolvedStash": "已更新“{branch}”，但恢复未提交的修改时出现冲突，因此没有推送。Git 已将这些修改保留在 {stash} 中。解决并暂存冲突文件后再推送。",
       "desktop.pushUpdate.waiting": "继续完成后将推送到 {upstream}。",
       "desktop.pushUpdate.continueAndPush": "继续并推送",
+      "desktop.pushUpdate.syncBusy": "其他同步正在进行，本次未推送。请在同步结束后重新审阅并推送。",
       "desktop.pushUpdate.notCheckedOut": "“{branch}”未检出，无法在推送前更新。请检出后再推送。",
       "desktop.pushUpdate.action": "更新并推送",
       "desktop.pushRejected.behind": "远程分支有本地分支没有的提交",

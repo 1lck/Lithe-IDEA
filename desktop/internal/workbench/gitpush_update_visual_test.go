@@ -56,6 +56,11 @@ func TestVisualPushRejectedUpdate(t *testing.T) {
 			h.clickNamed(h.shared("desktop.gitReview.close"))
 			h.settleChain()
 			shot("banner")
+			p.log.sync.busy = true
+			h.app.resumeWaitingPush(p, p.waitingPushAt(local))
+			p.log.sync.busy = false
+			h.pumpFrame()
+			shot("sync-busy")
 		})
 	}
 }

@@ -66,13 +66,7 @@ func (a *App) updateRejectedPush(p *project, push rejectedPush) {
 		return
 	}
 	if p.log.sync.busy {
-		if p.log.sync.afterSync == nil {
-			p.log.sync.afterSync = func(a *App) {
-				if a.project == p {
-					a.updateRejectedPush(p, push)
-				}
-			}
-		}
+		a.reportPushUpdateFailure(push, i18n.Shared(a.language(), "desktop.pushUpdate.syncBusy"))
 		return
 	}
 	auto := a.settings.AutoUpdateRejectedPush
@@ -168,12 +162,16 @@ func pushUpdateFailed(push rejectedPush) func(a *App, err error) {
 		}
 		lang := a.language()
 		title := i18n.SharedFormat(lang, "desktop.gitReview.operationFailed", map[string]string{"reason": pushFailureReason(lang, err)})
-		if push.review == nil {
-			a.notifyError(title)
-			return
-		}
-		a.notifyOperationAction(title, "", i18n.Shared(lang, "desktop.gitReview.pushReviewAction"), push.review)
+		a.reportPushUpdateFailure(push, title)
 	}
+}
+
+func (a *App) reportPushUpdateFailure(push rejectedPush, title string) {
+	if push.review == nil {
+		a.notifyError(title)
+		return
+	}
+	a.notifyOperationAction(title, "", i18n.Shared(a.language(), "desktop.gitReview.pushReviewAction"), push.review)
 }
 
 // pushUpdateStopped keeps push waiting for the conflicts its update stopped on, and opens them:
@@ -221,14 +219,9 @@ func (p *project) waitingPushAt(root string) *waitingPush {
 // its operation to the end. The branch already contains the fetched commits, so Core only pushes
 // unless the remote moved again.
 func (a *App) resumeWaitingPush(p *project, waiting *waitingPush) {
+	p.log.sync.pushUpdate.waiting = nil
 	if p.log.sync.busy {
-		if p.log.sync.afterSync == nil {
-			p.log.sync.afterSync = func(a *App) {
-				if a.project == p && p.waitingPushAt(waiting.push.root) == waiting {
-					a.resumeWaitingPush(p, waiting)
-				}
-			}
-		}
+		a.reportPushUpdateFailure(waiting.push, i18n.Shared(a.language(), "desktop.pushUpdate.syncBusy"))
 		return
 	}
 	updater, ok := a.kernel.(pushUpdateKernel)
@@ -240,7 +233,6 @@ func (a *App) resumeWaitingPush(p *project, waiting *waitingPush) {
 		func(ctx context.Context, _ Kernel, _ string) (func(*App), error) {
 			return pushUpdateWork(ctx, p, updater, push, waiting.strategy, false)
 		})
-	p.log.sync.pushUpdate.waiting = nil
 	p.log.sync.done = pushUpdateFailed(push)
 }
 

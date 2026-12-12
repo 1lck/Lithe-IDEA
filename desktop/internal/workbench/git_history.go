@@ -593,10 +593,8 @@ func (a *App) loadGitOperation(p *project) {
 			h.operation, h.markerPaths = state, markers
 			// An operation finished outside Lithe takes the push that waited for it along: the
 			// user pushes again themselves.
-			if state.Kind == "" && !h.busy {
-				if waiting := p.waitingPushAt(root); waiting != nil {
-					p.log.sync.pushUpdate.waiting = nil
-				}
+			if state.Kind == "" && !h.busy && p.waitingPushAt(root) != nil {
+				p.log.sync.pushUpdate.waiting = nil
 			}
 			// With nothing active in another repository, the window shows the project's own again.
 			if state.Kind == "" && h.operationRoot != "" {
@@ -652,20 +650,15 @@ func (a *App) controlGitOperation(p *project, control string) {
 				a.notifyError(i18n.SharedFormat(a.language(), "git.operationError", map[string]string{"error": reviewReason(err)}))
 				a.operationFailed("git_"+control, err)
 			} else if stateErr != nil {
-				a.notifyError(i18n.SharedFormat(a.language(), "git.operationError", map[string]string{"error": reviewReason(stateErr)}))
+				a.reportPushUpdateFailure(waiting.push, i18n.SharedFormat(a.language(), "git.operationError", map[string]string{"error": reviewReason(stateErr)}))
 				a.operationFailed("git_operation_state", stateErr)
 			} else {
 				a.notifySuccess(i18n.Shared(a.language(), "desktop.git.operationControlled"))
 			}
 			if waiting != nil && p.waitingPushAt(root) == waiting {
 				switch {
-				case err == nil && control == core.GitOperationAbort:
+				case stateErr != nil || (err == nil && control == core.GitOperationAbort):
 					p.log.sync.pushUpdate.waiting = nil
-				case stateErr != nil:
-					p.log.sync.pushUpdate.waiting = nil
-					if waiting.push.review != nil {
-						a.notifyOperationAction(i18n.SharedFormat(a.language(), "git.operationError", map[string]string{"error": reviewReason(stateErr)}), "", i18n.Shared(a.language(), "desktop.gitReview.pushReviewAction"), waiting.push.review)
-					}
 				case finished:
 					a.resumeWaitingPush(p, waiting)
 				}

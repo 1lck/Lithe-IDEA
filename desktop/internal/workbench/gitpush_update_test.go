@@ -92,9 +92,9 @@ func TestContinueOperationStateFailureRetainsPushReviewAction(t *testing.T) {
 	local := filepath.Join(root, "local")
 	pushedRepository(t, local, root, "project")
 	kernel := &failOnceOperationStateKernel{gitKernel: &gitKernel{Client: core.NewClient()}}
-	kernel.fail.Store(true)
 	h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
 	p := h.openCommit(local)
+	kernel.fail.Store(true)
 	reviewOpened := false
 	waiting := &waitingPush{push: rejectedPush{root: local, review: func(a *App) { reviewOpened = true }}}
 	p.log.sync.pushUpdate.waiting = waiting
@@ -105,7 +105,9 @@ func TestContinueOperationStateFailureRetainsPushReviewAction(t *testing.T) {
 	h.awaitWithin(reviewTimeout, "the failed operation-state read", func() bool {
 		return !p.gitHistory.busy && p.waitingPushAt(local) == nil && !p.log.sync.busy
 	})
-	failed := slices.IndexFunc(h.app.notifications.list, func(n *notification) bool { return n.act != nil })
+	failed := slices.IndexFunc(h.app.notifications.list, func(n *notification) bool {
+		return n.act != nil && n.actLabel == h.shared("desktop.gitReview.pushReviewAction")
+	})
 	if failed < 0 {
 		t.Fatal("the failed state read has no notification that reopens push review")
 	}
@@ -142,13 +144,31 @@ func TestRejectedPushAsksThenMergesAndPushesAgain(t *testing.T) {
 		return nil, nil
 	})
 	awaitTaskGroupSignal(t, syncStarted, "unrelated sync start")
-	p.log.sync.done = func(*App, error) {}
+	completed := false
+	p.log.sync.done = func(*App, error) { completed = true }
 	h.app.confirmPushUpdate(p, core.GitPullMerge)
 	if p.log.sync.dialog != syncDialogPushRejected || p.log.sync.done == nil {
 		t.Fatal("a busy sync discarded the rejected push dialog or its completion hook")
 	}
+	reviewed := false
+	waiting := &waitingPush{push: rejectedPush{root: local, review: func(*App) { reviewed = true }}}
+	p.log.sync.pushUpdate.waiting = waiting
+	h.app.resumeWaitingPush(p, waiting)
+	paused := slices.IndexFunc(h.app.notifications.list, func(n *notification) bool {
+		return n.text == h.shared("desktop.pushUpdate.syncBusy") && n.act != nil
+	})
+	if paused < 0 || p.waitingPushAt(local) != nil {
+		t.Fatal("a concurrent sync must leave a manual retry instead of a pending push")
+	}
 	releaseSync()
 	h.awaitWithin(reviewTimeout, "the unrelated sync", func() bool { return !p.log.sync.busy })
+	if !completed || reviewed {
+		t.Fatal("the unrelated sync lost its completion or retried the push automatically")
+	}
+	h.app.notifications.list[paused].act(h.app)
+	if !reviewed {
+		t.Fatal("the notification did not reopen the waiting push")
+	}
 	h.clickNamed(h.shared("desktop.pushUpdate.merge"))
 	h.awaitWithin(reviewTimeout, "the merged push", func() bool { return !p.log.sync.busy && remoteHead(t, remote) == gitRun(t, local, "rev-parse", "HEAD") })
 	if subject := gitRun(t, remote, "log", "-1", "--format=%s", "main"); subject != "Merge remote-tracking branch 'origin/main'" {
