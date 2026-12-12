@@ -5,7 +5,7 @@
   "capability": "从已加载构建模型和保存文件汇总运行配置，并支持编辑参数、入口与工具选择。",
   "owner": "Run",
   "verification": "用合成构建提供者声明多个运行目标，打开项目检查默认选择；编辑程序及运行时参数、入口、工具、环境和工作目录，分别保存到项目或本机层并重开回显；停用插件后检查配置列表刷新。",
-  "notes": "自动配置只来自已启用提供者的声明和已加载模型；宿主没有语言或构建工具专属的自动发现。未加载模型的实例不能生成可运行配置。",
+  "notes": "自动配置只来自已启用提供者的声明和已加载模型；宿主没有语言或构建工具专属的自动发现。未加载模型的实例不能生成可运行配置。运行/调试配置对话框保存链（d.saving）期间，构建提供者编辑器同步禁用所有输入、选择、选项覆盖与启动前控件（#2949，macOS 无头行为与视觉回归覆盖）。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -14,10 +14,13 @@
       "desktop/internal/workbench/runconfig.go",
       "desktop/internal/workbench/runconfig_edit.go",
       "desktop/internal/workbench/runconfig_view.go",
+      "desktop/internal/workbench/runconfig_dialog_view.go",
       "desktop/internal/workbench/build.go",
       "desktop/internal/workbench/plugins.go",
       "desktop/internal/workbench/title_run_view.go",
-      "desktop/internal/workbench/runconfig_edit_test.go"
+      "desktop/internal/workbench/runconfig_edit_test.go",
+      "desktop/internal/workbench/runconfig_disabled_inputs_test.go",
+      "desktop/internal/workbench/runconfig_disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -28,10 +31,13 @@
       "desktop/internal/workbench/runconfig.go",
       "desktop/internal/workbench/runconfig_edit.go",
       "desktop/internal/workbench/runconfig_view.go",
+      "desktop/internal/workbench/runconfig_dialog_view.go",
       "desktop/internal/workbench/build.go",
       "desktop/internal/workbench/plugins.go",
       "desktop/internal/workbench/title_run_view.go",
-      "desktop/internal/workbench/runconfig_edit_test.go"
+      "desktop/internal/workbench/runconfig_edit_test.go",
+      "desktop/internal/workbench/runconfig_disabled_inputs_test.go",
+      "desktop/internal/workbench/runconfig_disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -42,10 +48,13 @@
       "desktop/internal/workbench/runconfig.go",
       "desktop/internal/workbench/runconfig_edit.go",
       "desktop/internal/workbench/runconfig_view.go",
+      "desktop/internal/workbench/runconfig_dialog_view.go",
       "desktop/internal/workbench/build.go",
       "desktop/internal/workbench/plugins.go",
       "desktop/internal/workbench/title_run_view.go",
-      "desktop/internal/workbench/runconfig_edit_test.go"
+      "desktop/internal/workbench/runconfig_edit_test.go",
+      "desktop/internal/workbench/runconfig_disabled_inputs_test.go",
+      "desktop/internal/workbench/runconfig_disabled_inputs_visual_test.go"
     ]
   },
   "legacy": {

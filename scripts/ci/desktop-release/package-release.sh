@@ -222,15 +222,21 @@ case "$GOOS" in
             DEB_ARCH="amd64"
             RPM_ARCH="x86_64"
             EXPECTED_MACHINE="x86-64"
+            RUST_TARGET="x86_64-unknown-linux-gnu"
         else
             DEB_ARCH="arm64"
             RPM_ARCH="aarch64"
             EXPECTED_MACHINE="aarch64"
+            RUST_TARGET="aarch64-unknown-linux-gnu"
         fi
         STEM="lithe-$VERSION-linux-$ARCH"
         DEB_NAME="lithe_${VERSION}_${DEB_ARCH}.deb"
         RPM_NAME="lithe-$VERSION-1.$RPM_ARCH.rpm"
-        "$ROOT_DIR/scripts/desktop/package-desktop.sh" --arch "$ARCH" --format "$FORMATS" --out "$OUT_DIR" --stable
+        if [[ -n "${LITHE_LINUX_BUILD_ENV:-}" ]]; then
+            "$LITHE_LINUX_BUILD_ENV" exec "$ROOT_DIR/scripts/desktop/package-desktop.sh" --arch "$ARCH" --format "$FORMATS" --out "$OUT_DIR" --stable
+        else
+            "$ROOT_DIR/scripts/desktop/package-desktop.sh" --arch "$ARCH" --format "$FORMATS" --out "$OUT_DIR" --stable
+        fi
 
         TARBALL="$OUT_DIR/$STEM.tar.gz"
         DEB="$OUT_DIR/$DEB_NAME"
@@ -264,6 +270,15 @@ case "$GOOS" in
         if ! is_stable_program "$EXTRACTED_PROGRAM"; then
             printf '%s\n' 'The Linux program was not built as the stable release (no lithe_stable build tag).' >&2
             exit 1
+        fi
+        if [[ -n "${LITHE_LINUX_MAX_GLIBC:-}" ]]; then
+            GLIBC_CHECK_TARGETS=("$EXTRACTED_PROGRAM")
+            STAGED_HELPER="$ROOT_DIR/.artifacts/desktop/lithe-core/$RUST_TARGET/release/bin/lithe-mcp"
+            if [[ -f "$STAGED_HELPER" ]]; then
+                GLIBC_CHECK_TARGETS+=("$STAGED_HELPER")
+            fi
+            node "$ROOT_DIR/scripts/desktop/verify/verify-linux-glibc.mjs" \
+                --max "$LITHE_LINUX_MAX_GLIBC" --arch "$ARCH" "${GLIBC_CHECK_TARGETS[@]}"
         fi
         DEB_VERSION="$(dpkg-deb -f "$DEB" Version)"
         DEB_ARCHITECTURE="$(dpkg-deb -f "$DEB" Architecture)"

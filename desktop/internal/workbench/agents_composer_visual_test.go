@@ -3,9 +3,11 @@
 package workbench
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -70,7 +72,14 @@ func TestVisualAgentComposer(t *testing.T) {
 			shot("resources")
 			typeComposer(t, h, c, "@cart")
 			h.await("workspace file candidates", func() bool { return !c.composer.files.loading && len(c.composer.files.results) > 1 })
-			h.shownText(i18n.Shared(h.app.language(), "desktop.agents.context.workspaceFiles"))
+			rows := c.composer.rows
+			if len(rows) != len(c.composer.files.results) || !rows[0].openFile || rows[0].path != filepath.Join(h.app.project.root, "src", "cart.go") {
+				t.Fatalf("expected the open file followed by unique workspace results, got %+v", rows)
+			}
+			h.shownText("cart.go")
+			h.shownText(i18n.SharedFormat(h.app.language(), "desktop.agents.dock2.fileSubState", map[string]string{
+				"dir": "src", "state": i18n.Shared(h.app.language(), "desktop.agents.dock2.fileOpen"),
+			}))
 			shot("files")
 			composerKey(t, h, gfx.KeyTab, 0)
 			if err := h.driver.Type("¥"); err != nil {
@@ -129,6 +138,96 @@ func TestVisualAgentComposer(t *testing.T) {
 			h.settleChain()
 			typeComposer(t, h, c, "/re")
 			shot("commands-wide")
+		})
+	}
+}
+
+func TestVisualAgentRecordComposerPopover(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, look := range []struct{ theme, language string }{{"dark", "en"}, {"dark", "zh-Hans"}, {"light", "en"}, {"light", "zh-Hans"}} {
+		t.Run(look.theme+"-"+look.language, func(t *testing.T) {
+			prefs := store.At(t.TempDir())
+			if err := prefs.Save(settingsFile, settings{Theme: themeChoice(look.theme), Language: look.language, DisableAutoSave: true}); err != nil {
+				t.Fatal(err)
+			}
+			root := filepath.Join(t.TempDir(), "shop")
+			if err := os.MkdirAll(filepath.Join(root, "src"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, "src", "order.go"), []byte("package shop\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			fake := &composerCore{agentCore: agentCore{answers: resumeHistoryAnswers()}}
+			var session *headless.Session
+			h := newHarnessWithDriver(t, Options{Kernel: &testKernel{Client: core.NewClient()}, Store: prefs, Languages: []string{look.language}, AgentKernel: agents.NewClient(fake)}, func(config app.Config) (*app.Driver, func(), error) {
+				config.Width, config.Height = 1440, 900
+				var err error
+				session, err = headless.Open(config, nil, headless.Options{})
+				if err != nil {
+					return nil, nil, err
+				}
+				return session.Driver(), session.Close, nil
+			})
+			h.openTree(t, root)
+			h.settleChain()
+
+			agent := sampleAgentConversation().agent
+			agent.Modes, agent.ReadsSessions, agent.MayReadSessions = []string{"native"}, true, true
+			v := &h.app.agentsView
+			v.catalog, v.configured = []agents.CatalogAgent{agent}, true
+			v.pumping = true
+			h.app.toolchainResolve = func(context.Context, string, string, string, string) (core.ToolchainSelection, error) {
+				return core.ToolchainSelection{Executable: "/usr/bin/true"}, nil
+			}
+			record := h.app.recordViewer(&agentRecord{
+				agent: agent.Key(), pluginID: agent.PluginID, agentID: agent.AgentID, sessionID: "s1",
+				title: "Order total rounding", path: "s1.jsonl", size: 4096, start: 4096, low: 4096, next: 4096, cwd: root,
+				warmed: true,
+			})
+			now := time.Now().UnixMilli()
+			recorded := agents.RecordPage{Start: 0, End: 4096,
+				Messages: []agents.RecordedMessage{
+					{ID: "u1", Role: "user", Text: "Why does the order total lose a cent on large carts?", AtMs: now - 600_000},
+					{ID: "a1", Role: "assistant", Text: "Total adds prices as float64, so each addition can round. Summing integer cents keeps every cart exact.", AtMs: now - 590_000},
+					{ID: "u2", Role: "user", Text: "Fix it and add a test.", AtMs: now - 500_000},
+					{ID: "a2", Role: "assistant", Text: "Changed `Total` to sum cents and added a test with a 10,000-item cart.", AtMs: now - 420_000},
+				},
+			}
+			projected := agents.NewClient(core.NewClient())
+			id, err := projected.OpenRecordView(context.Background(), "", root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer projected.ReleaseView(context.Background(), id)
+			recorded, err = projected.InstallRecordPage(context.Background(), id, 1, recorded, true, false, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.app.applyRecordPage(record, recorded, true, nil)
+			v.history.record = record
+			v.tab = agentsTabHistory
+
+			h.click(center(h.button(itemAgents)))
+			h.app.layout.right = 640
+			h.redraw()
+			h.redraw()
+			h.settleChain()
+
+			typeComposer(t, h, record.conversation, "/re")
+			if err := h.driver.Move(600, 300); err != nil {
+				t.Fatal(err)
+			}
+			h.redraw()
+			h.settleChain()
+			if err := session.Screenshot(filepath.Join(out, "record-composer-wide-"+look.theme+"-"+look.language+".png")); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }

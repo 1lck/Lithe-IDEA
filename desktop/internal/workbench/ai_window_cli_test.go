@@ -193,6 +193,26 @@ func TestAIWindowCLIsUpdateRunsTheCommandInTheHomeDirectory(t *testing.T) {
 	}
 }
 
+func TestAIWindowCLIRecoveryRefusesAChangedInstallation(t *testing.T) {
+	host, _ := cliHarness(t, fixtureCLIUpdates)
+	agent := cliAgent()
+	run := aiwindow.UpdateRun{
+		Agent: agent, Arguments: []string{"-test.run=^TestAIWindowCLITool$", "update"},
+		Recovery: agents.CLIRecovery{Agent: agent.Key, Workspace: t.TempDir(), Path: "/example/bin/obsolete", Version: "1.0.0", Model: "sample-model"},
+	}
+	var selectedRoot string
+	host.app.toolchainResolve = func(_ context.Context, root, _, _, _ string) (core.ToolchainSelection, error) {
+		selectedRoot = root
+		return core.ToolchainSelection{Executable: "/example/bin/another", Version: "1.0.0"}, nil
+	}
+	var failed *aiwindow.UpdateError
+	output := 0
+	err := host.Update(cliContext(t), run, func(string) { output++ })
+	if !errors.As(err, &failed) || failed.Check != aiwindow.CLISelectionChanged || output != 0 || selectedRoot != run.Recovery.Workspace {
+		t.Fatalf("changed selection: error %v, output %d, resolved project %q", err, output, selectedRoot)
+	}
+}
+
 // A command that exits with a code, one that is stopped by the host's time limit, one the user
 // stops by closing the dialog and a CLI that is gone are each reported as what they are.
 func TestAIWindowCLIsUpdateReportsHowItEnded(t *testing.T) {

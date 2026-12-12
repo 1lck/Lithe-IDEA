@@ -129,52 +129,44 @@ func (s *Service) handleRegisterEditorProviders(ctx context.Context, params json
 	if session == nil || session.Session.ID != caller.SessionID {
 		return nil, failure(CodePreconditionFailed, "The backend session is not running.")
 	}
-	if request.ID == "" || len(request.ID) > 128 {
-		return nil, failure(codeInvalidParams, "The registration needs an ID.")
+	// Core owns the registration ID, function ID, selector, and legend rules and refuses a
+	// malformed one here, before any function is looked up on the session.
+	decoder, ok := s.kernel.(editorProviderDecoder)
+	if !ok {
+		return nil, failure(pluginhost.CodeHostFailure, "Editor providers need the Core that validates their registrations.")
 	}
-	if n := len(request.Selector.Languages) + len(request.Selector.FileExtensions) + len(request.Selector.FileNames); n < 1 || n > 32 {
-		return nil, failure(codeInvalidParams, "The selector needs one to 32 entries.")
+	value, err := editorRegistrationValue(params)
+	if err != nil {
+		return nil, invalidParams(err)
 	}
-	var colorBudget, foldBudget time.Duration
-	if decoder, ok := s.kernel.(editorProviderDecoder); ok {
-		value, err := editorRegistrationValue(params)
-		if err != nil {
-			return nil, invalidParams(err)
-		}
-		decoded, err := decoder.DecodeEditorProviders(ctx, map[string]any{"kind": "registration", "value": value, "types": routedProviderTypes})
-		if err != nil {
-			return nil, failure(codeInvalidParams, err.Error())
-		}
-		var normalized struct {
-			Registration struct {
-				Providers map[string]struct {
-					BudgetMs int `json:"budgetMs"`
-				} `json:"providers"`
-			} `json:"registration"`
-		}
-		if err := json.Unmarshal(decoded, &normalized); err != nil {
-			return nil, invalidParams(err)
-		}
-		foldBudget = time.Duration(normalized.Registration.Providers["foldingRange"].BudgetMs) * time.Millisecond
-		colorBudget = time.Duration(normalized.Registration.Providers["colorDecorations"].BudgetMs) * time.Millisecond
+	decoded, err := decoder.DecodeEditorProviders(ctx, map[string]any{"kind": "registration", "value": value, "types": routedProviderTypes})
+	if err != nil {
+		return nil, editorProviderDecodeFailure(err)
 	}
+	var normalized struct {
+		Registration struct {
+			Providers map[string]struct {
+				BudgetMs int `json:"budgetMs"`
+			} `json:"providers"`
+		} `json:"registration"`
+	}
+	if err := json.Unmarshal(decoded, &normalized); err != nil {
+		return nil, invalidParams(err)
+	}
+	foldBudget := time.Duration(normalized.Registration.Providers["foldingRange"].BudgetMs) * time.Millisecond
+	colorBudget := time.Duration(normalized.Registration.Providers["colorDecorations"].BudgetMs) * time.Millisecond
 	binding := &editorProviderBinding{
 		pluginID: caller.PluginID, sessionID: caller.SessionID, contextID: workspace.ContextID,
 		reference: mustMarshal(workspace.ContextRef), id: request.ID,
 		languages: map[string]bool{}, extensions: map[string]bool{}, names: map[string]bool{},
 	}
 	for kind, provider := range request.Providers {
-		field, routed := providerFunctionFields[kind]
-		if !routed {
-			return nil, failure(codeInvalidParams, "The host does not route the "+kind+" provider type.")
+		// Core already checked kind against routedProviderTypes, which matches providerFunctionFields.
+		field := providerFunctionFields[kind]
+		if field == nil {
+			return nil, failure(pluginhost.CodeHostFailure, "The host has no binding field for the "+kind+" provider type.")
 		}
-		if !validFunctionID(provider.Function) {
-			return nil, failure(codeInvalidParams, "The "+kind+" provider needs a function ID.")
-		}
-		if kind == "semanticTokens" && (len(provider.Legend.TokenTypes) == 0 || len(provider.Legend.TokenTypes) > 64 || len(provider.Legend.TokenModifiers) > 64) {
-			return nil, failure(codeInvalidParams, "The semantic tokens provider needs a legend within the limits.")
-		}
-		if session == nil || session.Session.ID != caller.SessionID || !session.hasFunction(provider.Function) {
+		if !session.hasFunction(provider.Function) {
 			return nil, failure(CodePreconditionFailed, "The function is not registered on this session.")
 		}
 		*field(binding) = provider.Function
@@ -197,9 +189,6 @@ func (s *Service) handleRegisterEditorProviders(ctx context.Context, params json
 			binding.triggers = provider.TriggerCharacters
 		}
 	}
-	if len(request.Providers) == 0 {
-		return nil, failure(codeInvalidParams, "The registration provides no routed provider type.")
-	}
 	for _, language := range request.Selector.Languages {
 		binding.languages[strings.ToLower(language)] = true
 	}
@@ -218,6 +207,21 @@ func (s *Service) handleRegisterEditorProviders(ctx context.Context, params json
 	}
 	s.editorProvidersChanged(workspace.Path, binding)
 	return marshalResult(map[string]string{"subscriptionID": id})
+}
+
+// editorProviderDecodeFailure translates Core's registration rejection into the host error contract:
+// Core's not_supported becomes plugin.host.unsupportedOption with details.option, and any other
+// refusal becomes plugin.host.invalidParams.
+func editorProviderDecodeFailure(err error) *pluginhost.Failure {
+	var coreErr *core.Error
+	if errors.As(err, &coreErr) && coreErr.Code == core.CodeNotSupported {
+		var details json.RawMessage
+		if coreErr.Details != "" {
+			details = detailsOf(map[string]any{"option": coreErr.Details})
+		}
+		return &pluginhost.Failure{Code: CodeUnsupportedOption, Message: coreErr.Message, Details: details}
+	}
+	return failure(codeInvalidParams, err.Error())
 }
 
 // publishEditorProvider commits both owners and the resource together. Lock order is context,

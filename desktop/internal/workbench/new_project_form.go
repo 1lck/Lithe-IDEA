@@ -240,6 +240,9 @@ func (g *generatorForm) apply(form core.ProjectGeneratorForm) {
 			continue
 		}
 		f.state = state
+		if current := f.canonical(); current != f.shown {
+			f.edited, f.shown = true, current
+		}
 		if f.edited {
 			continue
 		}

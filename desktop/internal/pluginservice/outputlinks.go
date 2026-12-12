@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -27,24 +26,15 @@ func (s *Service) OutputLinkSources(ctx context.Context, entries []pluginmanager
 	return contributions, errors.Join(readErr, err)
 }
 
-// OutputLinkSources reads its contribution sections from the same installed bytes.
+// OutputLinkSources lists the output link matchers Core's catalog read from each manifest.
 func (snapshot InstalledSnapshot) OutputLinkSources() ([]core.OutputLinkSource, error) {
 	var sources []core.OutputLinkSource
-	var failures []error
-	for _, installed := range snapshot.manifests {
-		entry, manifest := installed.entry, installed.manifest
-		var declared struct {
-			Matchers []core.OutputLinkMatcher `json:"outputLinkMatchers"`
-		}
-		if err := json.Unmarshal(manifest, &declared); err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", entry.Installed.ID, err))
-			continue
-		}
-		if len(declared.Matchers) > 0 {
-			sources = append(sources, core.OutputLinkSource{PluginID: entry.Installed.ID, Matchers: declared.Matchers})
+	for index, installed := range snapshot.manifests {
+		if matchers := snapshot.contributions(index).OutputLinkMatchers; len(matchers) > 0 {
+			sources = append(sources, core.OutputLinkSource{PluginID: installed.entry.Installed.ID, Matchers: matchers})
 		}
 	}
-	return sources, errors.Join(failures...)
+	return sources, snapshot.catalogErr
 }
 
 // ResolveOutputLink asks the plugin's backend function a matcher names to turn

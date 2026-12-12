@@ -104,7 +104,8 @@ func (w *window) stopTimeCard(c ui.C, value ProcessTermination) {
 	rule, known := w.ctrl.opts.StopTime()
 	seconds := rule.Seconds(value)
 	field := &w.stopTimeField
-	if !w.stopTimeEditing {
+	focused := c.Canvas().Focused() == stopTimeFieldID
+	if !w.stopTimeEditing && !focused {
 		field.SetText(strconv.Itoa(seconds))
 		if !known {
 			field.SetText("")
@@ -125,7 +126,6 @@ func (w *window) stopTimeCard(c ui.C, value ProcessTermination) {
 				}
 				return gfx.EventResult{}
 			})
-			focused := c.Canvas().Focused() == stopTimeFieldID
 			if known && focused && strings.TrimSpace(field.Text()) != strconv.Itoa(seconds) {
 				w.stopTimeEditing = true
 			}
@@ -148,9 +148,12 @@ func (w *window) stopTimeCard(c ui.C, value ProcessTermination) {
 // back when the text is not a number.
 func (w *window) commitStopTime(value ProcessTermination, rule StopTime) {
 	w.stopTimeEditing = false
-	if seconds, err := strconv.Atoi(strings.TrimSpace(w.stopTimeField.Text())); err == nil {
+	seconds := rule.Seconds(value)
+	if typed, err := strconv.Atoi(strings.TrimSpace(w.stopTimeField.Text())); err == nil {
+		seconds = min(max(typed, rule.Min), rule.Max)
 		w.setStopTime(value, rule, seconds)
 	}
+	w.stopTimeField.SetText(strconv.Itoa(seconds))
 }
 
 // setStopTime stores seconds as the stop time, kept within Core's limits.

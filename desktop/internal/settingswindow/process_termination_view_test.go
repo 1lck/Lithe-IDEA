@@ -45,3 +45,57 @@ func TestProcessTerminationPageAppliesAndRestores(t *testing.T) {
 		t.Fatalf("restore = %+v, want Core's defaults", last)
 	}
 }
+
+// TestProcessTerminationStopTimeKeepsTypedDigits types into the stop time field: the
+// text must survive the repaint each key causes, and Enter must store the number.
+func TestProcessTerminationStopTimeKeepsTypedDigits(t *testing.T) {
+	var changes []ProcessTermination
+	w := newWindow(NewController(Options{
+		SetProcessTermination: func(value ProcessTermination) { changes = append(changes, value) },
+		StopTime:              func() (StopTime, bool) { return StopTime{Default: 5, Min: 1, Max: 30}, true },
+	}), Values{})
+	w.sess.page = pageProcessTermination
+	d := openWindow(t, w)
+	label := i18n.Shared(i18n.English, "native.timeToExit")
+
+	d.clickHit(d.hit(label))
+	d.key(gfx.KeyBackspace)
+	d.typeText("12")
+	if got := w.stopTimeField.Text(); got != "12" {
+		t.Fatalf("typed text was overwritten by a repaint: field = %q, want %q", got, "12")
+	}
+	if !w.stopTimeEditing {
+		t.Fatal("typing did not start editing")
+	}
+	d.key(gfx.KeyEnter)
+	if len(changes) != 1 || changes[0].GracefulStopSeconds == nil || *changes[0].GracefulStopSeconds != 12 {
+		t.Fatalf("Enter stored %+v, want 12 seconds", changes)
+	}
+	if w.stopTimeEditing {
+		t.Fatal("Enter left the field editing")
+	}
+}
+
+// TestProcessTerminationStopTimeEnterShowsStoredValue checks that Enter, which keeps the
+// keyboard in the field, still replaces an out-of-range or non-numeric draft with the
+// stored time instead of leaving it editing.
+func TestProcessTerminationStopTimeEnterShowsStoredValue(t *testing.T) {
+	w := newWindow(NewController(Options{
+		SetProcessTermination: func(ProcessTermination) {},
+		StopTime:              func() (StopTime, bool) { return StopTime{Default: 5, Min: 1, Max: 30}, true },
+	}), Values{})
+	w.sess.page = pageProcessTermination
+	d := openWindow(t, w)
+	d.clickHit(d.hit(i18n.Shared(i18n.English, "native.timeToExit")))
+
+	for _, c := range []struct{ typed, want string }{{"99", "30"}, {"ab", "30"}} {
+		d.key(gfx.KeyBackspace)
+		d.key(gfx.KeyBackspace)
+		d.typeText(c.typed)
+		d.key(gfx.KeyEnter)
+		d.pump()
+		if got := w.stopTimeField.Text(); got != c.want || w.stopTimeEditing {
+			t.Fatalf("after %q + Enter: field = %q editing = %v, want %q and not editing", c.typed, got, w.stopTimeEditing, c.want)
+		}
+	}
+}

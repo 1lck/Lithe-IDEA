@@ -17,8 +17,8 @@ import (
 // right place. Directory exclusions from the search index are not implemented.
 
 type gitLocalExcludeKernel interface {
-	GitWatchContextOf(ctx context.Context, root string) (core.GitWatchContext, bool, error)
-	GitLocalExcludePlan(ctx context.Context, path string, existing []byte) (string, error)
+	GitWatchContextWithIgnoreCase(ctx context.Context, root string) (core.GitWatchContext, bool, error)
+	GitLocalExcludePlan(ctx context.Context, path string, existing []byte, ignoreCase bool) (string, error)
 }
 
 // excludeLocally adds the change's pattern to the repository's info/exclude and reads the status
@@ -33,12 +33,13 @@ func (a *App) excludeLocally(p *project, change core.GitChange) {
 	root := p.git.repositoryRoot(p.root)
 	host := a.remoteDocuments(p)
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
-		watch, found, err := kernel.GitWatchContextOf(ctx, root)
+		watch, found, err := kernel.GitWatchContextWithIgnoreCase(ctx, root)
 		if err == nil && !found {
 			err = errors.New("not a Git repository")
 		}
+		ignoreCase := watch.IgnoreCase != nil && *watch.IgnoreCase
 		plan := func(existing []byte) (string, error) {
-			return kernel.GitLocalExcludePlan(ctx, change.Path, existing)
+			return kernel.GitLocalExcludePlan(ctx, change.Path, existing, ignoreCase)
 		}
 		if err == nil && host != nil {
 			err = host.appendInfoExclude(ctx, watch.GitCommonDirectory, plan)

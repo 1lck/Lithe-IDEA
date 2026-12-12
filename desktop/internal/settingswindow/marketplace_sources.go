@@ -93,6 +93,7 @@ func (w *window) repositoriesModal(c ui.C, language i18n.Language) {
 			ui.Wrap(c, i18n.Shared(language, "native.pasteAnHttpsPluginIndexURLOrAGitHubRepositoryURLAGitHubRepositoryMustContainLi7616c31790")).
 				FontSize(12).Color(w.pal.muted)
 			ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
+				// i18n-exempt: example: repository URL placeholder
 				ui.TextField(c, &w.marketSourceDraft, title, "https://github.com/owner/repository").Grow(1).Shrink(1).MinWidth(0)
 				if ui.Button(c, i18n.Shared(language, "ai.add")).Disabled(strings.TrimSpace(w.marketSourceDraft) == "").Clicked() {
 					c.After(w.addMarketSource)

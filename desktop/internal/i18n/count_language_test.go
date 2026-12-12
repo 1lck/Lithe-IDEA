@@ -2,6 +2,7 @@ package i18n
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -233,29 +234,31 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 	// called when count > 1 (or use fixed plural values such as byte-width choices).
 	guardedOrMultiOnly := map[string]bool{
 		"desktop.agents.attachmentsFull":                     true, // agents_attachments.go: always agentAttachmentLimit (64)
+		"desktop.agents.diff.truncated":                      true, // agents_diff.go: shown only when previewTruncated (totalChanged >= 25)
 		"desktop.agents.history.daysAgo":                     true, // agents_history_view.go: n == 1 -> daysAgoOne
 		"desktop.agents.history.hoursAgo":                    true, // agents_history_view.go: n == 1 -> hoursAgoOne
-		"desktop.agents.history.messages":                    true, // agents_history_view.go: n == 1 -> messagesOne
+		"desktop.agents.history.messageCount":                true, // agents_history_view.go: count == 1 -> messageCountOne
 		"desktop.agents.history.minutesAgo":                  true, // agents_history_view.go: n == 1 -> minutesAgoOne
 		"desktop.agents.history.results":                     true, // agents_history_view.go: n == 1 -> resultsOne
 		"desktop.agents.history.sessions":                    true, // agents_history_view.go: n == 1 -> sessionsOne
 		"desktop.agents.queue.attachments":                   true, // agents_interaction.go: len == 1 -> attachmentsOne
-		"desktop.agents.history.subagents":                   true, // agents_history_view.go: n == 1 -> subagentsOne
+		"desktop.agents.history.subagentCount":               true, // agents_history_view.go: count == 1 -> subagentCountOne
 		"desktop.agents.output.showAll":                      true, // agents_chat_view.go: shown only when lines > agentToolOutputLines
-		"desktop.agents.overview.reviews":                    true, // agents_tab_view.go: files == 1 -> reviewsOne
-		"desktop.agents.tools.changed":                       true, // agents_chat_view.go: n == 1 -> changedOne
-		"desktop.agents.tools.fetched":                       true, // agents_chat_view.go: n == 1 -> fetchedOne
-		"desktop.agents.tools.ran":                           true, // agents_chat_view.go: n == 1 -> ranOne
-		"desktop.agents.tools.read":                          true, // agents_chat_view.go: n == 1 -> readOne
-		"desktop.agents.tools.searched":                      true, // agents_chat_view.go: n == 1 -> searchedOne
-		"desktop.agents.tools.used":                          true, // agents_chat_view.go: n == 1 -> usedOne
+		"desktop.agents.overview.reviewValue":                true, // agents_tab_view.go: files == 1 -> reviewValueOne
+		"desktop.agents.picker.installedCount":               true, // agents_shell_picker.go: len(v.catalog) == 1 -> installedCountOne
+		"desktop.agents.picker.searchPlaceholder":            true, // agents_shell_picker.go: len(v.catalog) == 1 -> searchPlaceholderOne
+		"desktop.agents.switcher.searchPlaceholder":          true, // agents_chat_view.go: len(v.conversations) == 1 -> searchPlaceholderOne
 		"desktop.aiWindow.sessions.count":                    true, // aiwindow/sessions_view.go: n == 1 -> countOne
 		"desktop.aiWindow.sessions.messages":                 true, // aiwindow/sessions_view.go: n == 1 -> messagesOne
 		"desktop.aiWindow.sessions.subagents":                true, // aiwindow/sessions_view.go: n == 1 -> subagentsOne
 		"desktop.aiWindow.usage.callsCount":                  true, // aiwindow/usage_view.go: n == 1 -> callsCountOne
 		"desktop.aiWindow.library.found.hooks":               true, // aiwindow/library_view.go: n == 1 -> found.hooksOne
+		"desktop.aiWindow.library.found.servers":             true, // aiwindow/library_found_view.go: n == 1 -> found.serversOne
 		"desktop.aiWindow.library.found.skills":              true, // aiwindow/library_view.go: n == 1 -> found.skillsOne
+		"desktop.aiWindow.library.processes.children":        true, // aiwindow/servers_check_view.go: n == 1 -> childrenOne
+		"desktop.aiWindow.library.servers.envCount":          true, // aiwindow/library_found_view.go, library_paste_view.go: len == 1 -> envCountOne
 		"desktop.aiWindow.library.servers.headersCount":      true, // aiwindow/library_view.go: n == 1 -> headersCountOne
+		"desktop.aiWindow.sessions.showMoreFolders":          true, // aiwindow/sessions_view.go: rest == 1 -> showMoreFoldersOne
 		"desktop.aiWindow.providers.tokens":                  true, // aiwindow/providers_view.go: tokens == 1 -> tokensOne
 		"desktop.aiWindow.providers.batch.removed":           true, // aiwindow/providers_pick.go: n == 1 -> batch.removedOne
 		"desktop.aiWindow.providers.batch.removeTitle":       true, // aiwindow/providers_pick.go: n == 1 -> batch.removeTitleOne
@@ -264,6 +267,7 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		"desktop.aiWindow.usage.messagesCount":               true, // aiwindow/usage_heat_view.go: n == 1 -> messagesOne
 		"desktop.aiWindow.usage.tokensCount":                 true, // aiwindow/usage_ranks_view.go: n == 1 -> tokensCountOne
 		"desktop.aiWindow.agents.update.titleAll":            true, // aiwindow/cli_view.go: one item -> update.titleOne
+		"desktop.aiWindow.agents.hiddenCount":                true, // aiwindow/agents_detail_view.go: count == 1 -> hiddenCountOne
 		"desktop.aiWindow.library.instructions.scope.many":   true, // aiwindow/library_view.go: only more than two agents
 		"desktop.branch.deleteManyFailed":                    true, // len(results) > 1
 		"desktop.branch.deleteManyTitle":                     true, // len(b.deleting) > 1
@@ -292,7 +296,6 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		"desktop.references.usageCount":                      true, // references_view.go: n == 1 -> usageCountOne
 		"desktop.status.problems":                            true, // runtime_messages.go: count == 1 -> oneProblem
 		"footer.changes":                                     true, // runtime_messages.go: count == 1 -> footer.change
-		"git.conflictedFiles":                                true, // git_history_view.go: conflicts == 1 -> git.conflictedFile
 		"git.log.filesCount":                                 true, // runtime_messages.go: count == 1 -> fileCountOne; difftab_view > 1
 		"git.worktreesCount":                                 true, // worktree_messages.go: count == 1 -> git.worktreeCount
 
@@ -327,9 +330,90 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		"desktop.aiWindow.library.found.environment":                  true,
 	}
 
+	enUS := sharedCatalogs["en-US"]
+	for _, key := range findMissingCatalogKeys(guardedOrMultiOnly, enUS) {
+		t.Errorf("guardedOrMultiOnly contains %q, which does not exist in sharedCatalogs[\"en-US\"]", key)
+	}
+
 	parenthesizedPlural := regexp.MustCompile(`[A-Za-z]\(s\)`)
-	paramPlural := regexp.MustCompile(`\{[a-zA-Z0-9_]+\}[ \t]+([a-zA-Z]+)`)
-	nonPluralSuffixWords := map[string]bool{
+
+	for key, text := range enUS {
+		if parenthesizedPlural.MatchString(text) {
+			t.Errorf("%s contains (s) workaround %q; use count-neutral wording", key, text)
+		}
+		if guardedOrMultiOnly[key] {
+			continue
+		}
+		for _, match := range findUnguardedParamPlurals(text) {
+			t.Errorf("%s has unguarded plural %q in %q", key, match, text)
+		}
+	}
+}
+
+// findMissingCatalogKeys returns sorted keys in keys that do not exist in catalog.
+func findMissingCatalogKeys(keys map[string]bool, catalog map[string]string) []string {
+	var missing []string
+	for key := range keys {
+		if _, ok := catalog[key]; !ok {
+			missing = append(missing, key)
+		}
+	}
+	slices.Sort(missing)
+	return missing
+}
+
+func TestFindMissingCatalogKeys(t *testing.T) {
+	catalog := map[string]string{
+		"desktop.existing": "2 items",
+		"desktop.empty":    "",
+	}
+	keys := map[string]bool{
+		"desktop.existing":      true,
+		"desktop.empty":         true,
+		"desktop.missing.zebra": true,
+		"desktop.missing.alpha": true,
+	}
+	want := []string{"desktop.missing.alpha", "desktop.missing.zebra"}
+	if got := findMissingCatalogKeys(keys, catalog); !slices.Equal(got, want) {
+		t.Fatalf("findMissingCatalogKeys() = %q, want %q", got, want)
+	}
+	if got := findMissingCatalogKeys(map[string]bool{"desktop.existing": true}, catalog); len(got) != 0 {
+		t.Fatalf("findMissingCatalogKeys(all present) = %q, want empty", got)
+	}
+}
+
+var (
+	paramPhrasePattern = regexp.MustCompile(`\{([a-zA-Z0-9_]+)\}((?:[ \t]+[a-zA-Z][a-zA-Z-]*){1,4})`)
+
+	// Stop words that terminate a pre-modified noun phrase and never sit between a count and its
+	// modified plural head noun.
+	nounPhraseBoundaryWords = map[string]bool{
+		// Prepositions & particles
+		"in": true, "on": true, "at": true, "to": true, "of": true, "for": true,
+		"from": true, "by": true, "with": true, "into": true, "onto": true,
+		"upon": true, "over": true, "under": true, "through": true,
+		"between": true, "within": true, "without": true, "about": true,
+		"after": true, "before": true, "during": true, "until": true,
+		"since": true, "against": true, "across": true, "around": true,
+		// Determiners & pronouns
+		"the": true, "a": true, "an": true, "this": true, "that": true,
+		"these": true, "those": true, "its": true, "their": true, "your": true,
+		"our": true, "my": true, "his": true, "her": true, "it": true,
+		"they": true, "them": true, "we": true, "you": true,
+		// Conjunctions
+		"and": true, "or": true, "but": true, "nor": true, "if": true,
+		"when": true, "while": true, "where": true, "as": true, "than": true,
+		// Auxiliaries, negation, and clause-starting adverbs
+		"not": true, "do": true, "does": true, "did": true, "be": true,
+		"is": true, "are": true, "was": true, "were": true, "been": true,
+		"being": true, "have": true, "has": true, "had": true, "will": true,
+		"would": true, "can": true, "could": true, "cannot": true, "may": true,
+		"might": true, "must": true, "shall": true, "should": true,
+		"also": true, "already": true, "still": true, "only": true,
+		"just": true, "now": true, "here": true, "there": true,
+	}
+
+	nonPluralSuffixWords = map[string]bool{
 		"s": true, "ms": true, "is": true, "as": true, "was": true, "has": true,
 		"does": true, "this": true, "its": true, "actions": true, "options": true,
 		"requires": true, "wants": true, "installs": true, "listens": true,
@@ -337,19 +421,52 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		"requests": true, // "{agent} requests permission": a verb after a name
 		"needs":    true, // "{agent} needs your answer": a verb after a name
 	}
+)
 
-	for key, text := range sharedCatalogs["en-US"] {
-		if parenthesizedPlural.MatchString(text) {
-			t.Errorf("%s contains (s) workaround %q; use count-neutral wording", key, text)
-		}
-		if guardedOrMultiOnly[key] {
-			continue
-		}
-		for _, match := range paramPlural.FindAllStringSubmatch(text, -1) {
-			word := strings.ToLower(match[1])
-			if strings.HasSuffix(word, "s") && !nonPluralSuffixWords[word] {
-				t.Errorf("%s has unguarded plural %q in %q", key, match[0], text)
+func findUnguardedParamPlurals(text string) []string {
+	var hits []string
+	for _, match := range paramPhrasePattern.FindAllStringSubmatch(text, -1) {
+		param := match[1]
+		words := strings.Fields(match[2])
+		for i, raw := range words {
+			word := strings.ToLower(raw)
+			if nounPhraseBoundaryWords[word] {
+				break
 			}
+			if strings.HasSuffix(word, "s") {
+				if !nonPluralSuffixWords[word] {
+					hits = append(hits, "{"+param+"} "+strings.Join(words[:i+1], " "))
+				}
+				// A word ending in "s" either is the plural head noun or a unit/verb that ends the phrase.
+				break
+			}
+		}
+	}
+	return hits
+}
+
+func TestUnguardedParamPluralDetector(t *testing.T) {
+	for _, tc := range []struct {
+		text string
+		want []string
+	}{
+		{text: "{count} files", want: []string{"{count} files"}},
+		{text: "Search {count} open conversations…", want: []string{"{count} open conversations"}},
+		{text: "Search {count} installed AI plugins…", want: []string{"{count} installed AI plugins"}},
+		{text: "{count} installed plugins", want: []string{"{count} installed plugins"}},
+		{text: "{count} read-only files", want: []string{"{count} read-only files"}},
+		{text: "Showing first {shown} of {total} changed lines", want: []string{"{total} changed lines"}},
+		{text: "Search 1 open conversation…", want: nil},
+		{text: "View all {count} in Toolchains", want: nil},
+		{text: "Branch name {name} already exists", want: nil},
+		{text: "{agent} requests permission", want: nil},
+		{text: "Install {engine} to enter its containers.", want: nil},
+		{text: "{step} has invalid settings", want: nil},
+		{text: "{count} ms", want: nil},
+	} {
+		got := findUnguardedParamPlurals(tc.text)
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("findUnguardedParamPlurals(%q) = %q, want %q", tc.text, got, tc.want)
 		}
 	}
 }

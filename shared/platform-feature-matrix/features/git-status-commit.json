@@ -4,8 +4,8 @@
   "group": "Git",
   "capability": "查看仓库状态、暂存修改并提交，支持作者、签署和修订选项",
   "owner": "Git",
-  "verification": "在提交窗口刷新状态、逐项和全部暂存或取消暂存，切换目录和平铺视图；检查工具栏刷新、回滚和首项差异入口；工具栏回滚依次取已暂存文件、行选择、当前列表全部，选择失效时回退到全部。输入说明与作者、签署及修订选项后提交，检查空说明禁用、复核和结果。",
-  "notes": "暂存写入串行合并，状态读取按请求代次发布；当前条目覆盖项目自身仓库，多仓库提交与失败重试分别记录。",
+  "verification": "在提交窗口刷新状态、逐项和全部暂存或取消暂存，切换目录和平铺视图；检查工具栏刷新、回滚和首项差异入口，状态读取较慢时点击刷新应立即重新读取并显示最新状态；工具栏回滚依次取已暂存文件、行选择、当前列表全部，选择失效时回退到全部。输入说明与作者、签署及修订选项后提交，检查空说明禁用、复核和结果。",
+  "notes": "暂存写入串行合并，状态读取按请求代次发布，同一项目同时只运行一次读取：自动刷新在读取期间合并为结束后一次补读，工具栏刷新停止正在运行的读取并重新读取；当前条目覆盖项目自身仓库，多仓库提交与失败重试分别记录。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -18,7 +18,9 @@
       "desktop/internal/workbench/commit_files_view.go",
       "desktop/internal/workbench/git_order_test.go",
       "desktop/internal/workbench/changelists_select.go",
-      "desktop/internal/core/git_rollback_targets_test.go"
+      "desktop/internal/core/git_rollback_targets_test.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -33,7 +35,9 @@
       "desktop/internal/workbench/commit_files_view.go",
       "desktop/internal/workbench/git_order_test.go",
       "desktop/internal/workbench/changelists_select.go",
-      "desktop/internal/core/git_rollback_targets_test.go"
+      "desktop/internal/core/git_rollback_targets_test.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -48,7 +52,9 @@
       "desktop/internal/workbench/commit_files_view.go",
       "desktop/internal/workbench/git_order_test.go",
       "desktop/internal/workbench/changelists_select.go",
-      "desktop/internal/core/git_rollback_targets_test.go"
+      "desktop/internal/core/git_rollback_targets_test.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   },
   "legacy": {

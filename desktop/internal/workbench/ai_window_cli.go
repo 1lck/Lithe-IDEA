@@ -19,11 +19,11 @@ import (
 // CLIs: the installation the host resolves for each agent and its version, the update command of
 // an agent run in the background, and the installers a plugin declares for a CLI that is missing.
 //
-// None of it needs a project. The tool resolves through the global toolchain layers (root ""),
-// an update runs in the user's home directory under the window's own confirmation, and an
-// installer is the one the settings window runs (settingsCommandInstalls). Nothing is written
-// to the application bundle or the installation directory: an update command is the CLI's own,
-// the installers write to the managed prefix or the tool's own directory in the user's storage.
+// The Agents page resolves tools through the global toolchain layers (root ""). An update
+// offered by a failed conversation resolves the tool in that conversation's workspace. Both
+// update paths run in the user's home directory after confirmation. Installers use
+// settingsCommandInstalls and write to the managed prefix or the tool's directory in the user's
+// storage.
 
 const (
 	// agentUpdateTimeout bounds one agent's update command. A CLI's own updater downloads a
@@ -98,12 +98,16 @@ func (h aiWindowCLIs) probe(ctx context.Context, agent aiwindow.Agent) (aiwindow
 // any terminal, and reports each line it prints. The tool is resolved again when the command is
 // about to run, so an update never runs a CLI that was removed since the page looked.
 func (h aiWindowCLIs) Update(ctx context.Context, run aiwindow.UpdateRun, output func(line string)) error {
-	selection, err := h.app.resolveAgentSelection(ctx, "", run.Agent.PluginID, run.Agent.Tool)
+	root := run.Recovery.Workspace
+	selection, err := h.app.resolveAgentSelection(ctx, root, run.Agent.PluginID, run.Agent.Tool)
 	if err != nil {
 		if agentToolMissing(err) {
 			return &aiwindow.UpdateError{ExitCode: -1, Missing: true}
 		}
 		return &aiwindow.UpdateError{ExitCode: -1, Err: err}
+	}
+	if run.Recovery.Agent != "" && (selection.Executable != run.Recovery.Path || selection.Version != run.Recovery.Version) {
+		return &aiwindow.UpdateError{ExitCode: -1, Check: aiwindow.CLISelectionChanged}
 	}
 	home, _ := os.UserHomeDir()
 	limit := h.timeout
@@ -132,6 +136,15 @@ func (h aiWindowCLIs) Update(ctx context.Context, run aiwindow.UpdateRun, output
 	case limited.Err() != nil:
 		return &aiwindow.UpdateError{ExitCode: -1, TimedOut: true}
 	case waitErr == nil:
+		if run.Recovery.Agent != "" {
+			checked, err := h.app.resolveAgentSelection(ctx, root, run.Agent.PluginID, run.Agent.Tool)
+			if err != nil || checked.Version == "" || checked.Version == run.Recovery.Version {
+				return &aiwindow.UpdateError{ExitCode: -1, Check: aiwindow.CLIVersionUnchanged, Err: err}
+			}
+			if err := h.app.checkUpdatedCLI(ctx, run, checked.Version); err != nil {
+				return &aiwindow.UpdateError{ExitCode: -1, Check: aiwindow.CLIModelCheckFailed, Updated: true, Err: err}
+			}
+		}
 		return nil
 	}
 	code := -1

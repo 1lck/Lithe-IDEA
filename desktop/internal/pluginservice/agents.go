@@ -4,11 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"slices"
-	"sort"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 )
@@ -49,66 +45,30 @@ type AgentPlugin struct {
 	Icons map[string]pluginicons.Declaration
 }
 
-// AgentPlugins lists the snapshot's plugins that declare agents or read their usage, sorted by
-// plugin ID. A manifest that does not parse is reported and left out.
+// AgentPlugins lists the plugins Core's catalog found taking part in API-45, sorted by plugin ID.
 func (snapshot InstalledSnapshot) AgentPlugins() ([]AgentPlugin, error) {
 	var plugins []AgentPlugin
-	var failures []error
-	for _, installed := range snapshot.manifests {
-		var declared struct {
-			DisplayName string   `json:"displayName"`
-			Permissions []string `json:"permissions"`
-			Agents      []struct {
-				ID   string `json:"id"`
-				Icon *struct {
-					Path     string `json:"path"`
-					DarkPath string `json:"darkPath"`
-					Mode     string `json:"mode"`
-				} `json:"icon"`
-				SessionSources []struct {
-					Roots []string `json:"roots"`
-				} `json:"sessionSources"`
-			} `json:"agents"`
-		}
-		if err := json.Unmarshal(installed.manifest, &declared); err != nil {
-			failures = append(failures, fmt.Errorf("read agents of %s: %w", installed.entry.Installed.ID, err))
-			continue
-		}
-		if !agents.UsesAgents(len(declared.Agents) > 0, declared.Permissions) {
-			continue
-		}
-		ids := make([]string, 0, len(declared.Agents))
-		var roots []string
+	for _, declared := range snapshot.catalog.AgentPlugins {
+		installed := snapshot.manifests[declared.PluginIndex]
 		var icons map[string]pluginicons.Declaration
-		for _, agent := range declared.Agents {
-			ids = append(ids, agent.ID)
-			if agent.Icon != nil && agent.Icon.Path != "" {
-				if icons == nil {
-					icons = map[string]pluginicons.Declaration{}
-				}
-				icons[agent.ID] = pluginicons.Declaration{Path: agent.Icon.Path, DarkPath: agent.Icon.DarkPath, Mode: agent.Icon.Mode}
-			}
-			for _, source := range agent.SessionSources {
-				for _, root := range source.Roots {
-					if !slices.Contains(roots, root) {
-						roots = append(roots, root)
-					}
-				}
+		if len(declared.Icons) > 0 {
+			icons = make(map[string]pluginicons.Declaration, len(declared.Icons))
+			for agentID, icon := range declared.Icons {
+				icons[agentID] = pluginicons.Declaration{Path: icon.Path, DarkPath: icon.DarkPath, Mode: icon.Mode}
 			}
 		}
 		plugins = append(plugins, AgentPlugin{
-			PluginID:     installed.entry.Installed.ID,
+			PluginID:     declared.PluginID,
 			DisplayName:  declared.DisplayName,
 			Manifest:     installed.manifest,
 			Permissions:  declared.Permissions,
-			Agents:       ids,
-			SessionRoots: roots,
+			Agents:       declared.Agents,
+			SessionRoots: declared.SessionRoots,
 			Package:      installed.entry.Installed.Path,
 			Icons:        icons,
 		})
 	}
-	sort.Slice(plugins, func(i, j int) bool { return plugins[i].PluginID < plugins[j].PluginID })
-	return plugins, errors.Join(failures...)
+	return plugins, snapshot.catalogErr
 }
 
 // EnsureAgentBackend starts the backend of a plugin whose agent the user is about to use and

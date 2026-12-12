@@ -1,7 +1,6 @@
 package pluginservice
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,15 +22,7 @@ const (
 
 	// contentProviderTimeout is how long the host waits for a provider.
 	contentProviderTimeout = 30 * time.Second
-	// maxContentBytes is Core's limit on a provider's answer.
-	maxContentBytes = 1024 * 1024
 )
-
-// reservedSchemes are the schemes the host or the platform resolves itself.
-var reservedSchemes = map[string]bool{
-	"about": true, "blob": true, "data": true, "file": true, "ftp": true, "http": true, "https": true,
-	"javascript": true, "lithe": true, "mailto": true, "untitled": true, "ws": true, "wss": true,
-}
 
 // VirtualDocument is a read-only document without a file.
 type VirtualDocument struct {
@@ -69,41 +60,10 @@ func (s *Service) registerContentProviders(host VirtualDocumentHost) error {
 	return s.HostServices.Register(methodRegisterContentProvider, s.handleRegisterContentProvider)
 }
 
-// validScheme is a URI scheme: a letter, then letters, digits, "+", "-" or ".", at
-// most 64 characters, lowercase.
-func validScheme(scheme string) bool {
-	if scheme == "" || len(scheme) > 64 {
-		return false
-	}
-	for i := 0; i < len(scheme); i++ {
-		c := scheme[i]
-		switch {
-		case c >= 'a' && c <= 'z':
-		case i > 0 && (c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.'):
-		default:
-			return false
-		}
-	}
-	return true
-}
-
-// validFunctionID is a plugin function ID: the contract's key alphabet plus "." and "/".
-func validFunctionID(id string) bool {
-	if id == "" || len(id) > 128 {
-		return false
-	}
-	for i := 0; i < len(id); i++ {
-		c := id[i]
-		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
-		case c == '.' || c == '_' || c == ':' || c == '-' || c == '/':
-		default:
-			return false
-		}
-	}
-	return true
-}
-
+// handleRegisterContentProvider records a scheme's binding. Core has already refused a
+// malformed or reserved scheme and a malformed function ID before forwarding the request
+// (plugin-rpc host params), so the host checks only what Core cannot see: the session
+// that owns the function, and the window's other providers.
 func (s *Service) handleRegisterContentProvider(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
 	var request struct {
 		Context  ContextRef `json:"context"`
@@ -116,9 +76,6 @@ func (s *Service) handleRegisterContentProvider(ctx context.Context, params json
 	caller, workspace, refusal := s.workspaceRequest(ctx, request.Context)
 	if refusal != nil {
 		return nil, refusal
-	}
-	if !validScheme(request.Scheme) || reservedSchemes[request.Scheme] || !validFunctionID(request.Function) {
-		return nil, failure(codeInvalidParams, "The scheme is malformed or reserved, or the function is not a function ID.")
 	}
 	session := s.Host.Running(caller.PluginID)
 	if session == nil || session.Session.ID != caller.SessionID || !session.hasFunction(request.Function) {
@@ -216,24 +173,11 @@ func (s *Service) OpenContentURI(ctx context.Context, root, uri string, line, co
 	return s.virtualHost.OpenVirtualDocument(ctx, root, VirtualDocument{URI: uri, Name: name, Text: text, Line: line, Column: column})
 }
 
-// decodeContent has Core check the answer; a kernel without that command applies
-// the same rule here.
+// decodeContent asks Core to validate and unwrap a content provider's answer.
 func (s *Service) decodeContent(ctx context.Context, answer json.RawMessage) (string, error) {
-	if decoder, ok := s.kernel.(contentDecoder); ok {
-		return decoder.DecodePluginContent(ctx, answer)
+	decoder, ok := s.kernel.(contentDecoder)
+	if !ok {
+		return "", errors.New("content providers need the Core that validates their answers")
 	}
-	var text string
-	if trimmed := bytes.TrimSpace(answer); len(trimmed) == 0 || (trimmed[0] != '"' && trimmed[0] != '{') {
-		return "", errors.New("the content provider must answer a string or an object with only `content`")
-	}
-	if json.Unmarshal(answer, &text) != nil {
-		var wrapped map[string]json.RawMessage
-		if json.Unmarshal(answer, &wrapped) != nil || len(wrapped) != 1 || json.Unmarshal(wrapped["content"], &text) != nil {
-			return "", errors.New("the content provider must answer a string or an object with only `content`")
-		}
-	}
-	if len(text) > maxContentBytes {
-		return "", errors.New("the content provider answered more than 1 MiB")
-	}
-	return text, nil
+	return decoder.DecodePluginContent(ctx, answer)
 }

@@ -52,8 +52,10 @@ type documentInlayHints struct {
 	resolveIndex   int
 	prepareCancel  context.CancelFunc
 	prepareGen     uint64
-	hints          []core.PluginSemanticInlayHint
-	resolved       map[int]bool
+	// The displayed response may lag the revision tracked by viewport requests.
+	hintsRevision int
+	hints         []core.PluginSemanticInlayHint
+	resolved      map[int]bool
 }
 
 type inlayHintHoverState struct {
@@ -69,32 +71,49 @@ func (a *App) clearDocumentInlayHints(d *document) {
 	if d == nil {
 		return
 	}
+	a.dropInlayHintWork(d)
+	d.inlay.hints, d.inlay.resolved, d.inlay.dirty = nil, nil, false
+	d.inlay.hintsRevision = -1
+	if d.view != nil && d.view.ClearInlayHints() {
+		a.invalidator.Invalidate()
+	}
+}
+
+// dropInlayHintWork restarts coverage after an edit while the view keeps
+// drawing the previous response at its shifted anchors.
+func (a *App) dropInlayHintWork(d *document) {
 	ih := &d.inlay
 	if ih.pending != nil {
 		a.cancelSemantic(ih.pending)
 		ih.pending = nil
-	}
-	if ih.resolve != nil {
-		a.cancelSemantic(ih.resolve)
-		ih.resolve = nil
 	}
 	if ih.prepareCancel != nil {
 		ih.prepareCancel()
 		ih.prepareCancel = nil
 	}
 	ih.prepareGen++
-	ih.hints = nil
-	ih.resolved = nil
 	ih.revision = -1
 	ih.covered, ih.requested, ih.collected = nil, nil, nil
-	ih.dirty = false
 	ih.failedAttempts = 0
-	if d.view != nil && d.view.ClearInlayHints() {
-		a.invalidator.Invalidate()
+	a.dismissInlayHintInteraction(d)
+}
+
+func (a *App) dismissInlayHintInteraction(d *document) {
+	ih := &d.inlay
+	if ih.resolve != nil {
+		a.cancelSemantic(ih.resolve)
+		ih.resolve = nil
 	}
-	if a.semantics.inlayHover.open && a.semantics.inlayHover.documentID == d.id {
+	if a.semantics.inlayHover.documentID == d.id {
 		a.semantics.inlayHover = inlayHintHoverState{}
 	}
+}
+
+// showInlayHints keeps IDs used by the view, hover, and resolve on the same
+// response. Call it when installing the corresponding layout.
+func (a *App) showInlayHints(d *document, hints []core.PluginSemanticInlayHint, revision int) {
+	a.dismissInlayHintInteraction(d)
+	d.inlay.hints, d.inlay.hintsRevision, d.inlay.resolved = hints, revision, nil
 }
 
 func (a *App) applyInlayHintsPreference(enabled bool) {
@@ -305,17 +324,10 @@ func (a *App) applyServerInlayHints(pending *semanticPending, event core.Backend
 		ih.prepareCancel()
 		ih.prepareCancel = nil
 	}
-	if ih.resolve != nil {
-		a.cancelSemantic(ih.resolve)
-		ih.resolve = nil
-	}
-	if a.semantics.inlayHover.documentID == d.id {
-		a.semantics.inlayHover = inlayHintHoverState{}
-	}
-	d.view.ClearInlayHints()
-	ih.hints = hints
-	ih.resolved = nil
+	ih.prepareGen++
 	if len(hints) == 0 {
+		a.showInlayHints(d, nil, pending.revision)
+		d.view.ClearInlayHints()
 		a.invalidator.Invalidate()
 		return
 	}
@@ -334,7 +346,6 @@ func (a *App) applyServerInlayHints(pending *semanticPending, event core.Backend
 	snapshot := d.view.TextSnapshot()
 	revision := pending.revision
 	docID := d.id
-	ih.prepareGen++
 	gen := ih.prepareGen
 	ctx, cancel := context.WithCancel(p.ctx)
 	ih.prepareCancel = cancel
@@ -352,6 +363,7 @@ func (a *App) applyServerInlayHints(pending *semanticPending, event core.Backend
 			}
 			curDoc.inlay.prepareCancel = nil
 			if curDoc.view.SetPreparedInlayHints(prepared) {
+				a.showInlayHints(curDoc, hints, revision)
 				a.invalidator.Invalidate()
 			}
 		}
@@ -403,7 +415,7 @@ func (a *App) inlayHintPointer(event gfx.PointerEvent, p *project, d *document, 
 		}
 		hint := d.inlay.hints[id]
 		server, _ := a.editorServer(d, featureInlayHintResolve)
-		canResolve := server != nil && server.features[featureInlayHintResolve] && len(hint.ResolvePayload) > 0 && !d.inlay.resolved[id]
+		canResolve := d.inlay.hintsRevision == view.Revision() && server != nil && server.features[featureInlayHintResolve] && len(hint.ResolvePayload) > 0 && !d.inlay.resolved[id]
 		hasTooltip := hint.Tooltip != nil && strings.TrimSpace(*hint.Tooltip) != ""
 		hasEdits := len(hint.TextEdits) > 0 && !d.view.ReadOnly()
 		if !hasTooltip && !hasEdits && !canResolve {
@@ -451,7 +463,7 @@ func (a *App) applyInlayHintEdits(p *project, d *document, hintIndex int) {
 	if p == nil || d == nil || p != a.project || d.view.ReadOnly() || d.caretView().IsComposing() {
 		return
 	}
-	if hintIndex < 0 || hintIndex >= len(d.inlay.hints) || d.inlay.revision != d.view.Revision() {
+	if hintIndex < 0 || hintIndex >= len(d.inlay.hints) || d.inlay.hintsRevision != d.view.Revision() {
 		return
 	}
 	edits := d.inlay.hints[hintIndex].TextEdits
@@ -478,7 +490,7 @@ func (a *App) inlayHintHoverPopup(c ui.C) {
 	if hint.Tooltip != nil {
 		tooltip = truncateDisplayText(*hint.Tooltip, 260)
 	}
-	hasEdits := len(hint.TextEdits) > 0 && !d.view.ReadOnly()
+	hasEdits := d.inlay.hintsRevision == st.revision && len(hint.TextEdits) > 0 && !d.view.ReadOnly()
 	if tooltip == "" && !hasEdits {
 		return
 	}

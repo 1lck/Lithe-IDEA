@@ -1,0 +1,1490 @@
+package aiwindow
+
+import (
+	"context"
+	"errors"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+)
+
+type blockingLibrarySource struct {
+	*fakeSource
+	blockSaves  atomic.Bool
+	saveCalls   atomic.Int32
+	started     chan struct{}
+	release     chan struct{}
+	startOnce   sync.Once
+	releaseOnce sync.Once
+}
+
+func newBlockingLibrarySource(base *fakeSource) *blockingLibrarySource {
+	return &blockingLibrarySource{
+		fakeSource: base,
+		started:    make(chan struct{}),
+		release:    make(chan struct{}),
+	}
+}
+
+func (s *blockingLibrarySource) Release() {
+	s.releaseOnce.Do(func() { close(s.release) })
+}
+
+func (s *blockingLibrarySource) AwaitSaveStarted(t testing.TB) {
+	t.Helper()
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-s.started:
+	case <-timer.C:
+		t.Fatal("timed out waiting for library save to start")
+	}
+}
+
+func (s *blockingLibrarySource) SaveLibrary(ctx context.Context, revision string, library agents.Library) (agents.LibrarySaved, error) {
+	s.saveCalls.Add(1)
+	if s.blockSaves.Load() {
+		s.startOnce.Do(func() { close(s.started) })
+		select {
+		case <-s.release:
+		case <-ctx.Done():
+			return agents.LibrarySaved{}, ctx.Err()
+		}
+	}
+	return s.fakeSource.SaveLibrary(ctx, revision, library)
+}
+
+func aiPrimaryModifier() gfx.Modifiers {
+	if runtime.GOOS == "darwin" {
+		return gfx.ModifierMeta
+	}
+	return gfx.ModifierControl
+}
+
+func textFieldHitsOf(driver *app.Driver, label string) []gfx.Hit {
+	var hits []gfx.Hit
+	for _, hit := range hitsOf(driver, label) {
+		if hit.Role == gfx.RoleTextField {
+			hits = append(hits, hit)
+		}
+	}
+	return hits
+}
+
+func buttonHitsOf(driver *app.Driver, label string) []gfx.Hit {
+	var hits []gfx.Hit
+	for _, hit := range hitsOf(driver, label) {
+		if hit.Role == gfx.RoleButton {
+			hits = append(hits, hit)
+		}
+	}
+	return hits
+}
+
+type blockingGate struct {
+	mu      sync.Mutex
+	armed   bool
+	started chan struct{}
+	release chan struct{}
+	err     error
+}
+
+func (g *blockingGate) Arm(err error) {
+	g.mu.Lock()
+	g.armed = true
+	g.started = make(chan struct{})
+	g.release = make(chan struct{})
+	g.err = err
+	g.mu.Unlock()
+}
+
+func (g *blockingGate) Release() {
+	g.mu.Lock()
+	g.armed = false
+	ch := g.release
+	g.release = nil
+	g.mu.Unlock()
+	if ch != nil {
+		close(ch)
+	}
+}
+
+func (g *blockingGate) Await(t testing.TB, name string) {
+	t.Helper()
+	g.mu.Lock()
+	ch := g.started
+	g.mu.Unlock()
+	if ch == nil {
+		t.Fatalf("gate %q was not armed", name)
+	}
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-ch:
+	case <-timer.C:
+		t.Fatalf("timed out waiting for %s to start", name)
+	}
+}
+
+func (g *blockingGate) Wait(ctx context.Context) error {
+	g.mu.Lock()
+	armed := g.armed
+	started := g.started
+	release := g.release
+	err := g.err
+	if armed {
+		g.armed = false
+	}
+	g.mu.Unlock()
+	if !armed {
+		return nil
+	}
+	if started != nil {
+		close(started)
+	}
+	if release != nil {
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return err
+}
+
+type blockingAIWindowSource struct {
+	*fakeSource
+	captureCalls        atomic.Int32
+	renameCalls         atomic.Int32
+	createCalls         atomic.Int32
+	writeCalls          atomic.Int32
+	priceCalls          atomic.Int32
+	alertCalls          atomic.Int32
+	parseCalls          atomic.Int32
+	applyProvidersCalls atomic.Int32
+
+	captureGate        blockingGate
+	renameGate         blockingGate
+	createGate         blockingGate
+	writeGate          blockingGate
+	priceGate          blockingGate
+	alertGate          blockingGate
+	alertGate2         blockingGate
+	parseGate          blockingGate
+	applyProvidersGate blockingGate
+}
+
+func newBlockingAIWindowSource(base *fakeSource) *blockingAIWindowSource {
+	return &blockingAIWindowSource{fakeSource: base}
+}
+
+func (s *blockingAIWindowSource) ReleaseAll() {
+	for _, g := range []*blockingGate{
+		&s.captureGate, &s.renameGate, &s.createGate, &s.writeGate,
+		&s.priceGate, &s.alertGate, &s.alertGate2, &s.parseGate, &s.applyProvidersGate,
+	} {
+		g.Release()
+	}
+}
+
+func (s *blockingAIWindowSource) CapturePlan(ctx context.Context, revision, name, plan string) (agents.PlanCaptured, error) {
+	s.captureCalls.Add(1)
+	if err := s.captureGate.Wait(ctx); err != nil {
+		return agents.PlanCaptured{}, err
+	}
+	return s.fakeSource.CapturePlan(ctx, revision, name, plan)
+}
+
+func (s *blockingAIWindowSource) RenamePlan(ctx context.Context, revision, plan, name string) (agents.Plans, error) {
+	s.renameCalls.Add(1)
+	if err := s.renameGate.Wait(ctx); err != nil {
+		return agents.Plans{}, err
+	}
+	return s.fakeSource.RenamePlan(ctx, revision, plan, name)
+}
+
+func (s *blockingAIWindowSource) CreateSkill(ctx context.Context, name, description, body string) (agents.SkillCreated, error) {
+	s.createCalls.Add(1)
+	if err := s.createGate.Wait(ctx); err != nil {
+		return agents.SkillCreated{}, err
+	}
+	return s.fakeSource.CreateSkill(ctx, name, description, body)
+}
+
+func (s *blockingAIWindowSource) WriteSkill(ctx context.Context, name, revision, text string) (agents.SkillWritten, error) {
+	s.writeCalls.Add(1)
+	if err := s.writeGate.Wait(ctx); err != nil {
+		return agents.SkillWritten{}, err
+	}
+	return s.fakeSource.WriteSkill(ctx, name, revision, text)
+}
+
+func (s *blockingAIWindowSource) SetPrice(ctx context.Context, pluginID, agentID, model string, price *agents.Price) error {
+	s.priceCalls.Add(1)
+	if err := s.priceGate.Wait(ctx); err != nil {
+		return err
+	}
+	return s.fakeSource.SetPrice(ctx, pluginID, agentID, model, price)
+}
+
+func (s *blockingAIWindowSource) SetRateAlert(ctx context.Context, pluginID, agentID, window string, thresholds []uint8) error {
+	call := s.alertCalls.Add(1)
+	if call == 1 {
+		if err := s.alertGate.Wait(ctx); err != nil {
+			return err
+		}
+	} else {
+		if err := s.alertGate2.Wait(ctx); err != nil {
+			return err
+		}
+	}
+	return s.fakeSource.SetRateAlert(ctx, pluginID, agentID, window, thresholds)
+}
+
+func (s *blockingAIWindowSource) ParseServers(ctx context.Context, text string) (agents.ParsedServers, error) {
+	s.parseCalls.Add(1)
+	if err := s.parseGate.Wait(ctx); err != nil {
+		return agents.ParsedServers{}, err
+	}
+	return s.fakeSource.ParseServers(ctx, text)
+}
+
+func (s *blockingAIWindowSource) ApplyProviders(ctx context.Context, agent string, change agents.ProviderChange) (agents.ProvidersApplied, error) {
+	s.applyProvidersCalls.Add(1)
+	if err := s.applyProvidersGate.Wait(ctx); err != nil {
+		return agents.ProvidersApplied{}, err
+	}
+	return s.fakeSource.ApplyProviders(ctx, agent, change)
+}
+
+func assertAIWindowReadOnlyControlRejectsEdits(t *testing.T, driver *app.Driver, label string, priorFocusID gfx.ID, current func() string, want string) {
+	t.Helper()
+	hits := textFieldHitsOf(driver, label)
+	if len(hits) != 1 {
+		t.Fatalf("%q textfield hits = %d, want 1", label, len(hits))
+	}
+	hit := hits[0]
+	if !hit.ReadOnly || hit.Disabled {
+		t.Fatalf("%q hit readOnly=%v disabled=%v, want readOnly=true disabled=false", label, hit.ReadOnly, hit.Disabled)
+	}
+	if got := current(); got != want {
+		t.Fatalf("%q value before readOnly probes = %q, want %q", label, got, want)
+	}
+	if priorFocusID != (gfx.ID{}) {
+		if hit.ID != priorFocusID {
+			t.Fatalf("%q hit ID after readOnly = %v, want preserved %v", label, hit.ID, priorFocusID)
+		}
+		if got := driver.Snapshot().Focused; got != hit.ID {
+			t.Fatalf("%q lost focus across readOnly transition: got %v, want %v", label, got, hit.ID)
+		}
+		if err := driver.Type("blocked"); !errors.Is(err, app.ErrNoTextInput) {
+			t.Fatalf("%q while focused+readOnly accepted typing: %v (want app.ErrNoTextInput)", label, err)
+		}
+		if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+			t.Fatalf("%q backspace while focused+readOnly: %v", label, err)
+		}
+		if got := current(); got != want {
+			t.Fatalf("%q changed while focused+readOnly: got %q, want %q", label, got, want)
+		}
+	}
+
+	clickHit(t, driver, hit)
+	if got := driver.Snapshot().Focused; got != hit.ID {
+		t.Fatalf("%q focus after click = %v, want %v (readOnly field should allow focus)", label, got, hit.ID)
+	}
+	if err := driver.Type("clicked"); !errors.Is(err, app.ErrNoTextInput) {
+		t.Fatalf("%q after click while readOnly accepted typing: %v (want app.ErrNoTextInput)", label, err)
+	}
+	if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+		t.Fatalf("%q backspace after click+readOnly: %v", label, err)
+	}
+	if got := current(); got != want {
+		t.Fatalf("%q changed after click+readOnly: got %q, want %q", label, got, want)
+	}
+}
+
+func assertAIWindowDisabledControlRejectsEdits(t *testing.T, driver *app.Driver, label string, priorFocusID gfx.ID, current func() string, want string) {
+	t.Helper()
+	hits := textFieldHitsOf(driver, label)
+	if len(hits) != 1 {
+		t.Fatalf("%q textfield hits = %d, want 1", label, len(hits))
+	}
+	hit := hits[0]
+	if !hit.Disabled {
+		t.Fatalf("%q textfield hit disabled = %v, want true", label, hit.Disabled)
+	}
+	if !priorFocusID.IsZero() {
+		if hit.ID != priorFocusID {
+			t.Fatalf("%q hit ID = %v, want previously focused ID %v", label, hit.ID, priorFocusID)
+		}
+		if focused := driver.Snapshot().Focused; focused == priorFocusID {
+			t.Fatalf("%q retained focus after becoming disabled (snapshot.Focused=%v)", label, focused)
+		}
+		if err := driver.Type("blocked"); !errors.Is(err, app.ErrNoTextInput) {
+			t.Fatalf("%q after focused->disabled accepted typing: %v (want app.ErrNoTextInput)", label, err)
+		}
+		if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+			t.Fatalf("%q backspace after focused->disabled: %v", label, err)
+		}
+		if got := current(); got != want {
+			t.Fatalf("%q changed after focused->disabled: got %q, want %q", label, got, want)
+		}
+	} else if driver.Snapshot().Focused == hit.ID {
+		t.Fatalf("%q disabled hit unexpectedly holds focus", label)
+	}
+
+	clickHit(t, driver, hit)
+	if driver.Snapshot().Focused == hit.ID {
+		t.Fatalf("%q gained focus after click while disabled", label)
+	}
+	if err := driver.Type("clicked"); !errors.Is(err, app.ErrNoTextInput) {
+		t.Fatalf("%q after click while disabled accepted typing: %v (want app.ErrNoTextInput)", label, err)
+	}
+	if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+		t.Fatalf("%q backspace after click+disabled: %v", label, err)
+	}
+	if got := current(); got != want {
+		t.Fatalf("%q changed after click+disabled: got %q, want %q", label, got, want)
+	}
+}
+
+func openInstructionsWindowForSaveTest(t *testing.T, open func(*window)) (*window, *blockingLibrarySource, *app.Driver) {
+	t.Helper()
+	base := newFakeSource()
+	base.library = threeAgentLibrary()
+	for _, key := range []string{alphaKey, betaKey, gammaKey} {
+		setInstructionFile(&base.library, key, agents.InstructionsCurrent, 0, true)
+	}
+	src := newBlockingLibrarySource(base)
+
+	w, _ := openScenarioOver(t, src, i18n.English, false, PageLibrary)
+	w.model.opts.Agents = threeAgentAgents
+	w.model.showLibraryTab(libraryInstructions)
+
+	config := w.config()
+	config.Height = 960
+	driver, err := app.NewDriver(config, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(driver.Close)
+	// Release the blocking save gate before driver/model teardown in LIFO order.
+	t.Cleanup(src.Release)
+
+	paint(t, driver)
+	settle(t, w.model)
+	if open != nil {
+		open(w)
+	}
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+	return w, src, driver
+}
+
+func assertLibrarySavingBarBusy(t *testing.T, driver *app.Driver, src *blockingLibrarySource) {
+	t.Helper()
+	if _, err := driver.ShortcutChord(aiPrimaryModifier(), 's'); err != nil {
+		t.Fatalf("repeat save shortcut while saving: %v", err)
+	}
+	paint(t, driver)
+	if got := src.saveCalls.Load(); got != 1 {
+		t.Fatalf("SaveLibrary calls while saving = %d, want 1", got)
+	}
+	savingHits := hitsOf(driver, i18n.Shared(i18n.English, "desktop.aiWindow.library.instructions.bar.saving"))
+	if len(savingHits) != 1 || !savingHits[0].Disabled {
+		t.Fatalf("saving bar button = %+v, want 1 disabled hit", savingHits)
+	}
+	discardHits := hitsOf(driver, i18n.Shared(i18n.English, "desktop.aiWindow.library.instructions.bar.discard"))
+	if len(discardHits) != 1 || !discardHits[0].Disabled {
+		t.Fatalf("discard bar button = %+v, want 1 disabled hit", discardHits)
+	}
+}
+
+func TestLibraryInstructionsExtraDisabledAreaRejectsInputWhileSaving(t *testing.T) {
+	w, src, driver := openInstructionsWindowForSaveTest(t, func(w *window) {
+		w.model.library.openAgent = alphaKey
+	})
+
+	alphaName := ""
+	for _, agent := range threeAgentAgents() {
+		if agent.Key == alphaKey {
+			alphaName = agent.Name
+			break
+		}
+	}
+	ownLabel := i18n.SharedFormat(i18n.English, "desktop.aiWindow.library.instructions.own", map[string]string{"agent": alphaName})
+	extraHits := hitsOf(driver, ownLabel)
+	if len(extraHits) != 1 || extraHits[0].Disabled {
+		t.Fatalf("%q hits = %+v, want 1 enabled hit while idle", ownLabel, extraHits)
+	}
+
+	clickHit(t, driver, extraHits[0])
+	if got := driver.Snapshot().Focused; got != extraHits[0].ID {
+		t.Fatalf("focused ID = %v, want extra TextArea %v", got, extraHits[0].ID)
+	}
+	if err := driver.Type("Prefer small patches"); err != nil {
+		t.Fatalf("typing into extra TextArea while idle: %v", err)
+	}
+	paint(t, driver)
+	extraValue := func() string {
+		if a := w.model.library.draft.agents[alphaKey]; a != nil {
+			return a.Extra
+		}
+		return ""
+	}
+	if got := extraValue(); got != "Prefer small patches" {
+		t.Fatalf("extra TextArea while idle = %q, want %q", got, "Prefer small patches")
+	}
+	if !w.model.library.dirty() {
+		t.Fatal("library draft did not mark dirty after editing extra TextArea")
+	}
+
+	extraFocusID := driver.Snapshot().Focused
+	src.blockSaves.Store(true)
+	// Save via Primary+S while the extra TextArea retains focus so we exercise the focused->disabled transition.
+	if _, err := driver.ShortcutChord(aiPrimaryModifier(), 's'); err != nil {
+		t.Fatalf("triggering save shortcut while extra TextArea focused: %v", err)
+	}
+	src.AwaitSaveStarted(t)
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+	if !w.model.library.saving {
+		t.Fatal("library model did not enter saving state")
+	}
+
+	assertAIWindowDisabledControlRejectsEdits(t, driver, ownLabel, extraFocusID, extraValue, "Prefer small patches")
+
+	// A second save shortcut while saving must be ignored by saveInstructions.
+	assertLibrarySavingBarBusy(t, driver, src)
+
+	src.Release()
+	settle(t, w.model)
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+	if w.model.library.saving {
+		t.Fatal("library model remained in saving state after SaveLibrary returned")
+	}
+	extraHits = hitsOf(driver, ownLabel)
+	if len(extraHits) != 1 || extraHits[0].Disabled {
+		t.Fatalf("%q after save = %+v, want 1 enabled hit", ownLabel, extraHits)
+	}
+	clickHit(t, driver, extraHits[0])
+	if err := driver.Type(" always"); err != nil {
+		t.Fatalf("typing into extra TextArea after recovery: %v", err)
+	}
+	paint(t, driver)
+	if got, want := extraValue(), "Prefer small patches always"; got != want {
+		t.Fatalf("extra TextArea after recovery = %q, want %q", got, want)
+	}
+}
+
+// TestLibraryInstructionSetEditorDisabledFieldsRejectInputWhileSaving verifies that both the
+// instruction set name TextField and body TextArea in setEditor drop focus and reject edits
+// while SaveLibrary is in flight, preventing save completion from overwriting concurrent input.
+func TestLibraryInstructionSetEditorDisabledFieldsRejectInputWhileSaving(t *testing.T) {
+	cases := []struct {
+		name           string
+		focusTextArea  bool
+		editInput      string
+		editNeedle     string
+		postSaveInput  string
+		postSaveNeedle string
+	}{
+		{
+			name:           "name_focused_during_save",
+			focusTextArea:  false,
+			editInput:      " v2",
+			editNeedle:     "v2",
+			postSaveInput:  " final",
+			postSaveNeedle: "final",
+		},
+		{
+			name:           "text_focused_during_save",
+			focusTextArea:  true,
+			editInput:      " extra",
+			editNeedle:     "extra",
+			postSaveInput:  " done",
+			postSaveNeedle: "done",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w, src, driver := openInstructionsWindowForSaveTest(t, func(w *window) {
+				w.model.library.openSet = "set-1"
+			})
+
+			nameLabel := i18n.Shared(i18n.English, "desktop.aiWindow.library.instructions.setName")
+			textLabel := i18n.Shared(i18n.English, "desktop.aiWindow.library.instructions.setText")
+			setNameValue := func() string {
+				if len(w.model.library.draft.sets) > 0 {
+					return w.model.library.draft.sets[0].Name
+				}
+				return ""
+			}
+			setTextValue := func() string {
+				if len(w.model.library.draft.sets) > 0 {
+					return w.model.library.draft.sets[0].Text
+				}
+				return ""
+			}
+
+			nameHits := textFieldHitsOf(driver, nameLabel)
+			if len(nameHits) != 1 || nameHits[0].Disabled {
+				t.Fatalf("%q hits = %+v, want 1 enabled hit while idle", nameLabel, nameHits)
+			}
+			textHits := textFieldHitsOf(driver, textLabel)
+			if len(textHits) != 1 || textHits[0].Disabled {
+				t.Fatalf("%q hits = %+v, want 1 enabled hit while idle", textLabel, textHits)
+			}
+
+			focusedLabel, otherLabel := nameLabel, textLabel
+			focusedHit := nameHits[0]
+			focusedValue, otherValue := setNameValue, setTextValue
+			if tc.focusTextArea {
+				focusedLabel, otherLabel = textLabel, nameLabel
+				focusedHit = textHits[0]
+				focusedValue, otherValue = setTextValue, setNameValue
+			}
+
+			initialFocused := focusedValue()
+			otherKept := otherValue()
+
+			clickHit(t, driver, focusedHit)
+			if got := driver.Snapshot().Focused; got != focusedHit.ID {
+				t.Fatalf("focused ID = %v, want %q %v", got, focusedLabel, focusedHit.ID)
+			}
+			if err := driver.Type(tc.editInput); err != nil {
+				t.Fatalf("typing into %q while idle: %v", focusedLabel, err)
+			}
+			paint(t, driver)
+			edited := focusedValue()
+			if edited == initialFocused || !strings.Contains(edited, tc.editNeedle) {
+				t.Fatalf("%q after idle typing = %q (initial %q, want %q)", focusedLabel, edited, initialFocused, tc.editNeedle)
+			}
+			if !w.model.library.dirty() {
+				t.Fatalf("library draft did not mark dirty after editing %q", focusedLabel)
+			}
+
+			focusID := driver.Snapshot().Focused
+			src.blockSaves.Store(true)
+			if _, err := driver.ShortcutChord(aiPrimaryModifier(), 's'); err != nil {
+				t.Fatalf("triggering save shortcut while %q focused: %v", focusedLabel, err)
+			}
+			src.AwaitSaveStarted(t)
+			w.inv.Invalidate()
+			paint(t, driver)
+			paint(t, driver)
+			if !w.model.library.saving {
+				t.Fatal("library model did not enter saving state")
+			}
+
+			assertAIWindowDisabledControlRejectsEdits(t, driver, focusedLabel, focusID, focusedValue, edited)
+			assertAIWindowDisabledControlRejectsEdits(t, driver, otherLabel, gfx.ID{}, otherValue, otherKept)
+			assertLibrarySavingBarBusy(t, driver, src)
+
+			src.Release()
+			settle(t, w.model)
+			w.inv.Invalidate()
+			paint(t, driver)
+			paint(t, driver)
+			if w.model.library.saving {
+				t.Fatal("library model remained in saving state after SaveLibrary returned")
+			}
+			if got := focusedValue(); got != edited {
+				t.Fatalf("%q after save = %q, want %q", focusedLabel, got, edited)
+			}
+			if got := otherValue(); got != otherKept {
+				t.Fatalf("%q after save = %q, want %q", otherLabel, got, otherKept)
+			}
+
+			recoveredHits := textFieldHitsOf(driver, focusedLabel)
+			if len(recoveredHits) != 1 || recoveredHits[0].Disabled {
+				t.Fatalf("%q after save = %+v, want 1 enabled hit", focusedLabel, recoveredHits)
+			}
+			otherRecoveredHits := textFieldHitsOf(driver, otherLabel)
+			if len(otherRecoveredHits) != 1 || otherRecoveredHits[0].Disabled {
+				t.Fatalf("%q after save = %+v, want 1 enabled hit", otherLabel, otherRecoveredHits)
+			}
+
+			clickHit(t, driver, recoveredHits[0])
+			if err := driver.Type(tc.postSaveInput); err != nil {
+				t.Fatalf("typing into %q after recovery: %v", focusedLabel, err)
+			}
+			paint(t, driver)
+			if got := focusedValue(); got == edited || !strings.Contains(got, tc.postSaveNeedle) {
+				t.Fatalf("%q after recovery = %q (previous %q, want %q)", focusedLabel, got, edited, tc.postSaveNeedle)
+			}
+		})
+	}
+}
+
+func openAIWindowDriver(t *testing.T, base *fakeSource, page Page, configure func(*Model)) (*window, *blockingAIWindowSource, *app.Driver) {
+	t.Helper()
+	src := newBlockingAIWindowSource(base)
+	w, _ := openScenarioOver(t, src, i18n.English, false, page)
+	if configure != nil {
+		configure(w.model)
+	}
+	config := w.config()
+	config.Height = 1000
+	driver, err := app.NewDriver(config, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(driver.Close)
+	// Release any blocked source call before driver/model teardown in LIFO order.
+	t.Cleanup(src.ReleaseAll)
+
+	paint(t, driver)
+	settle(t, w.model)
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+	return w, src, driver
+}
+
+func assertDisabledButton(t *testing.T, driver *app.Driver, label string) {
+	t.Helper()
+	hits := buttonHitsOf(driver, label)
+	if len(hits) != 1 || !hits[0].Disabled {
+		t.Fatalf("%q button hits = %+v, want 1 disabled hit", label, hits)
+	}
+}
+
+func assertEnabledButton(t *testing.T, driver *app.Driver, label string) gfx.Hit {
+	t.Helper()
+	hits := buttonHitsOf(driver, label)
+	if len(hits) != 1 || hits[0].Disabled {
+		t.Fatalf("%q button hits = %+v, want 1 enabled hit", label, hits)
+	}
+	return hits[0]
+}
+
+func TestPlansInlineNameAndRenameDisabledFieldsRejectInputAndReentryWhileSaving(t *testing.T) {
+	nameLabel := i18n.Shared(i18n.English, "desktop.aiWindow.plans.name")
+	cancelLabel := i18n.Shared(i18n.English, "desktop.aiWindow.cancel")
+
+	t.Run("capture_new_plan", func(t *testing.T) {
+		w, src, driver := openAIWindowDriver(t, newFakeSource(), PageAgents, nil)
+		w.model.startNaming()
+		w.inv.Invalidate()
+		paint(t, driver)
+		paint(t, driver)
+
+		nameHits := textFieldHitsOf(driver, nameLabel)
+		if len(nameHits) != 1 || nameHits[0].Disabled {
+			t.Fatalf("%q hits = %+v, want 1 enabled hit while idle", nameLabel, nameHits)
+		}
+		clickHit(t, driver, nameHits[0])
+		if err := driver.Type("Sprint Plan"); err != nil {
+			t.Fatalf("typing plan name: %v", err)
+		}
+		paint(t, driver)
+		if got := w.model.plans.name; got != "Sprint Plan" {
+			t.Fatalf("plans.name = %q, want %q", got, "Sprint Plan")
+		}
+
+		focusID := driver.Snapshot().Focused
+		src.captureGate.Arm(refusal("agentPlans.nameExists"))
+		if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+			t.Fatalf("pressing Enter to capture plan: %v", err)
+		}
+		src.captureGate.Await(t, "CapturePlan")
+		w.inv.Invalidate()
+		paint(t, driver)
+		paint(t, driver)
+
+		if !w.model.plans.busy[newPlanItem] {
+			t.Fatal("plans model did not mark newPlanItem busy")
+		}
+		assertAIWindowDisabledControlRejectsEdits(t, driver, nameLabel, focusID, func() string { return w.model.plans.name }, "Sprint Plan")
+		assertDisabledButton(t, driver, cancelLabel)
+		assertDisabledButton(t, driver, i18n.Shared(i18n.English, "desktop.aiWindow.plans.capture"))
+
+		// Enter / Escape / direct model calls while busy must be ignored.
+		if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+			t.Fatalf("Enter while busy: %v", err)
+		}
+		if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatalf("Escape while busy: %v", err)
+		}
+		w.model.captureNew()
+		w.model.stopNaming()
+		paint(t, driver)
+		if got := src.captureCalls.Load(); got != 1 {
+			t.Fatalf("CapturePlan calls while busy = %d, want 1", got)
+		}
+		if !w.model.plans.naming || w.model.plans.name != "Sprint Plan" {
+			t.Fatalf("naming closed or mutated while busy: naming=%v name=%q", w.model.plans.naming, w.model.plans.name)
+		}
+
+		// First call fails with nameExists: inputs re-enable and accept edits.
+		src.captureGate.Release()
+		settle(t, w.model)
+		w.inv.Invalidate()
+		paint(t, driver)
+		paint(t, driver)
+		if w.model.plans.busy[newPlanItem] || !w.model.plans.naming || w.model.plans.problem != "agentPlans.nameExists" {
+			t.Fatalf("after refusal: busy=%v naming=%v problem=%q", w.model.plans.busy[newPlanItem], w.model.plans.naming, w.model.plans.problem)
+		}
+		recovered := textFieldHitsOf(driver, nameLabel)
+		if len(recovered) != 1 || recovered[0].Disabled {
+			t.Fatalf("%q after refusal = %+v, want 1 enabled hit", nameLabel, recovered)
+		}
+		assertEnabledButton(t, driver, cancelLabel)
+		clickHit(t, driver, recovered[0])
+		if err := driver.Type(" v2"); err != nil {
+			t.Fatalf("typing after refusal: %v", err)
+		}
+		paint(t, driver)
+		if got := w.model.plans.name; got != "Sprint Plan v2" {
+			t.Fatalf("plans.name after recovery = %q, want %q", got, "Sprint Plan v2")
+		}
+
+		// Second call succeeds and closes the inline naming field.
+		if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+			t.Fatalf("pressing Enter to retry capture: %v", err)
+		}
+		settle(t, w.model)
+		paint(t, driver)
+		if w.model.plans.naming || !slices.Contains(planNames(w.model), "Sprint Plan v2") {
+			t.Fatalf("after save: naming=%v plans=%v", w.model.plans.naming, planNames(w.model))
+		}
+
+		// Idle Escape still closes the inline naming field.
+		w.model.startNaming()
+		w.inv.Invalidate()
+		paint(t, driver)
+		clickHit(t, driver, textFieldHitsOf(driver, nameLabel)[0])
+		if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+		paint(t, driver)
+		if w.model.plans.naming {
+			t.Fatal("Escape while idle did not close startNaming field")
+		}
+	})
+
+	t.Run("rename_plan", func(t *testing.T) {
+		w, src, driver := openAIWindowDriver(t, newFakeSource(), PageAgents, nil)
+		w.model.togglePlan(focusPlan)
+		w.model.startRename(focusPlan)
+		w.inv.Invalidate()
+		paint(t, driver)
+		paint(t, driver)
+
+		nameHits := textFieldHitsOf(driver, nameLabel)
+		if len(nameHits) != 1 || nameHits[0].Disabled {
+			t.Fatalf("%q hits = %+v, want 1 enabled hit while idle", nameLabel, nameHits)
+		}
+		clickHit(t, driver, nameHits[0])
+		if err := driver.Type(" Updated"); err != nil {
+			t.Fatalf("typing rename: %v", err)
+		}
+		paint(t, driver)
+		if got := w.model.plans.rename; got != "Focus Updated" {
+			t.Fatalf("plans.rename = %q, want %q", got, "Focus Updated")
+		}
+
+		focusID := driver.Snapshot().Focused
+		src.renameGate.Arm(refusal("agentPlans.nameExists"))
+		if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+			t.Fatalf("pressing Enter to rename plan: %v", err)
+		}
+		src.renameGate.Await(t, "RenamePlan")
+		w.inv.Invalidate()
+		paint(t, driver)
+		paint(t, driver)
+
+		if !w.model.plans.busy[focusPlan] {
+			t.Fatal("plans model did not mark focusPlan busy")
+		}
+		assertAIWindowDisabledControlRejectsEdits(t, driver, nameLabel, focusID, func() string { return w.model.plans.rename }, "Focus Updated")
+		assertDisabledButton(t, driver, cancelLabel)
+		assertDisabledButton(t, driver, i18n.Shared(i18n.English, "desktop.aiWindow.plans.renameSave"))
+
+		if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+			t.Fatalf("Enter while rename busy: %v", err)
+		}
+		if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatalf("Escape while rename busy: %v", err)
+		}
+		w.model.saveRename()
+		w.model.stopRename()
+		paint(t, driver)
+		if got := src.renameCalls.Load(); got != 1 {
+			t.Fatalf("RenamePlan calls while busy = %d, want 1", got)
+		}
+		if w.model.plans.renaming != focusPlan || w.model.plans.rename != "Focus Updated" {
+			t.Fatalf("rename closed or mutated while busy: renaming=%q rename=%q", w.model.plans.renaming, w.model.plans.rename)
+		}
+
+		src.renameGate.Release()
+		settle(t, w.model)
+		w.inv.Invalidate()
+		paint(t, driver)
+		paint(t, driver)
+		if w.model.plans.busy[focusPlan] || w.model.plans.renaming != focusPlan || w.model.plans.renameProblem != "agentPlans.nameExists" {
+			t.Fatalf("after refusal: busy=%v renaming=%q problem=%q", w.model.plans.busy[focusPlan], w.model.plans.renaming, w.model.plans.renameProblem)
+		}
+		recovered := textFieldHitsOf(driver, nameLabel)
+		if len(recovered) != 1 || recovered[0].Disabled {
+			t.Fatalf("%q after refusal = %+v, want 1 enabled hit", nameLabel, recovered)
+		}
+		assertEnabledButton(t, driver, cancelLabel)
+		clickHit(t, driver, recovered[0])
+		if err := driver.Type(" 2"); err != nil {
+			t.Fatalf("typing rename after refusal: %v", err)
+		}
+		paint(t, driver)
+
+		if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+			t.Fatalf("pressing Enter to retry rename: %v", err)
+		}
+		settle(t, w.model)
+		paint(t, driver)
+		if w.model.plans.renaming != "" || !slices.Contains(planNames(w.model), "Focus Updated 2") {
+			t.Fatalf("after rename: renaming=%q plans=%v", w.model.plans.renaming, planNames(w.model))
+		}
+
+		// Idle Escape still closes the inline rename field.
+		w.model.startRename(focusPlan)
+		w.inv.Invalidate()
+		paint(t, driver)
+		clickHit(t, driver, textFieldHitsOf(driver, nameLabel)[0])
+		if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+		paint(t, driver)
+		if w.model.plans.renaming != "" {
+			t.Fatalf("Escape while idle left renaming=%q", w.model.plans.renaming)
+		}
+	})
+}
+
+func TestSkillsDialogsDisabledFieldsRejectInputAndDismissWhileSaving(t *testing.T) {
+	cancelLabel := i18n.Shared(i18n.English, "desktop.aiWindow.cancel")
+
+	t.Run("new_skill_dialog", func(t *testing.T) {
+		w, src, driver := openAIWindowDriver(t, newFakeSource(), PageLibrary, func(m *Model) {
+			m.showLibraryTab(librarySkills)
+		})
+		w.model.openNewSkill()
+		w.inv.Invalidate()
+		paint(t, driver)
+		paint(t, driver)
+
+		nameLabel := i18n.Shared(i18n.English, "desktop.aiWindow.library.skills.name")
+		descLabel := i18n.Shared(i18n.English, "desktop.aiWindow.library.skills.description")
+		bodyLabel := i18n.Shared(i18n.English, "desktop.aiWindow.library.skills.body")
+		createLabel := i18n.Shared(i18n.English, "desktop.aiWindow.library.skills.create")
+
+		nameHit := textFieldHitsOf(driver, nameLabel)[0]
+		clickHit(t, driver, nameHit)
+		if err := driver.Type("audit-skill"); err != nil {
+			t.Fatal(err)
+		}
+		descHit := textFieldHitsOf(driver, descLabel)[0]
+		clickHit(t, driver, descHit)
+		if err := driver.Type("Checks style"); err != nil {
+			t.Fatal(err)
+		}
+		bodyHit := textFieldHitsOf(driver, bodyLabel)[0]
+		clickHit(t, driver, bodyHit)
+		if err := driver.Type("Run checks"); err != nil {
+			t.Fatal(err)
+		}
+		paint(t, driver)
+
+		focusID := driver.Snapshot().Focused
+		d := &w.model.library.newSkill
+		src.createGate.Arm(refusal("agentLibrary.skillExists"))
+		createBtn := assertEnabledButton(t, driver, createLabel)
+		// Viva names the modal button "Close dialog" and the Windows caption button "Close".
+		const dialogCloseLabel = "Close dialog"
+		if closeHits := buttonHitsOf(driver, dialogCloseLabel); len(closeHits) != 1 {
+			t.Fatalf("new skill dialog close buttons before saving = %+v, want one", closeHits)
+		}
+		clickHit(t, driver, createBtn)
+		src.createGate.Await(t, "CreateSkill")
+		w.inv.Invalidate()
+		paint(t, driver)
+		paint(t, driver)
+
+		if !d.saving || !d.open {
+			t.Fatalf("newSkill state while saving: saving=%v open=%v", d.saving, d.open)
+		}
+		assertAIWindowDisabledControlRejectsEdits(t, driver, nameLabel, gfx.ID{}, func() string { return d.name }, "audit-skill")
+		assertAIWindowDisabledControlRejectsEdits(t, driver, descLabel, gfx.ID{}, func() string { return d.description }, "Checks style")
+		assertAIWindowDisabledControlRejectsEdits(t, driver, bodyLabel, focusID, func() string { return d.body }, "Run checks")
+		assertDisabledButton(t, driver, cancelLabel)
+		assertDisabledButton(t, driver, createLabel)
+
+		// Escape, close button, and model re-entry must not close or submit while saving.
+		if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+		paint(t, driver)
+		if !d.open {
+			t.Fatal("Escape dismissed newSkillDialog while saving")
+		}
+		if closeHits := buttonHitsOf(driver, dialogCloseLabel); len(closeHits) != 0 {
+			t.Fatalf("new skill dialog close buttons while saving = %+v, want none", closeHits)
+		}
+		w.model.createSkill()
+		w.model.openNewSkill()
+		if got := src.createCalls.Load(); got != 1 {
+			t.Fatalf("CreateSkill calls while saving = %d, want 1", got)
+		}
+
+		src.createGate.Release()
+		settle(t, w.model)
+		w.inv.Invalidate()
+		paint(t, driver)
+		paint(t, driver)
+		if d.saving || !d.open || d.problem != "agentLibrary.skillExists" {
+			t.Fatalf("after refusal: saving=%v open=%v problem=%q", d.saving, d.open, d.problem)
+		}
+		nameHit = textFieldHitsOf(driver, nameLabel)[0]
+		if nameHit.Disabled {
+			t.Fatal("name field remained disabled after refusal")
+		}
+		assertEnabledButton(t, driver, cancelLabel)
+		clickHit(t, driver, nameHit)
+		if err := driver.Type("-2"); err != nil {
+			t.Fatal(err)
+		}
+		paint(t, driver)
+
+		clickHit(t, driver, assertEnabledButton(t, driver, createLabel))
+		settle(t, w.model)
+		paint(t, driver)
+		if d.open || !slices.Contains(librarySkillNames(w.model), "audit-skill-2") {
+			t.Fatalf("after save: open=%v skills=%v", d.open, librarySkillNames(w.model))
+		}
+
+		// Idle Escape still dismisses newSkillDialog.
+		w.model.openNewSkill()
+		w.inv.Invalidate()
+		paint(t, driver)
+		paint(t, driver)
+		if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+		paint(t, driver)
+		if d.open {
+			t.Fatal("Escape while idle did not close newSkillDialog")
+		}
+	})
+
+	t.Run("edit_skill_dialog", func(t *testing.T) {
+		w, src, driver := openAIWindowDriver(t, newFakeSource(), PageLibrary, func(m *Model) {
+			m.showLibraryTab(librarySkills)
+		})
+		w.model.openSkill("release-notes")
+		settle(t, w.model)
+		w.inv.Invalidate()
+		paint(t, driver)
+		paint(t, driver)
+
+		fileLabel := i18n.Shared(i18n.English, "desktop.aiWindow.library.skills.file")
+		saveLabel := i18n.Shared(i18n.English, "desktop.aiWindow.save")
+		e := &w.model.library.skillEdit
+
+		fileHits := textFieldHitsOf(driver, fileLabel)
+		if len(fileHits) != 1 || fileHits[0].Disabled {
+			t.Fatalf("%q hits = %+v, want 1 enabled hit", fileLabel, fileHits)
+		}
+		clickHit(t, driver, fileHits[0])
+		if err := driver.Type("\nExtra line."); err != nil {
+			t.Fatal(err)
+		}
+		paint(t, driver)
+		wantText := e.text
+
+		focusID := driver.Snapshot().Focused
+		src.writeGate.Arm(refusal("agentLibrary.skillNameMismatch"))
+		clickHit(t, driver, assertEnabledButton(t, driver, saveLabel))
+		src.writeGate.Await(t, "WriteSkill")
+		w.inv.Invalidate()
+		paint(t, driver)
+		paint(t, driver)
+
+		if !e.saving || !e.open {
+			t.Fatalf("skillEdit state while saving: saving=%v open=%v", e.saving, e.open)
+		}
+		assertAIWindowDisabledControlRejectsEdits(t, driver, fileLabel, focusID, func() string { return e.text }, wantText)
+		assertDisabledButton(t, driver, cancelLabel)
+		assertDisabledButton(t, driver, saveLabel)
+
+		if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+		paint(t, driver)
+		if !e.open {
+			t.Fatal("Escape dismissed skillEditorDialog while saving")
+		}
+		w.model.saveSkill()
+		w.model.closeSkill()
+		w.model.readSkill()
+		if got := src.writeCalls.Load(); got != 1 {
+			t.Fatalf("WriteSkill calls while saving = %d, want 1", got)
+		}
+
+		src.writeGate.Release()
+		settle(t, w.model)
+		w.inv.Invalidate()
+		paint(t, driver)
+		paint(t, driver)
+		if e.saving || !e.open || e.problem != "agentLibrary.skillNameMismatch" {
+			t.Fatalf("after refusal: saving=%v open=%v problem=%q", e.saving, e.open, e.problem)
+		}
+		fileHits = textFieldHitsOf(driver, fileLabel)
+		if len(fileHits) != 1 || fileHits[0].Disabled {
+			t.Fatalf("%q after refusal = %+v, want 1 enabled hit", fileLabel, fileHits)
+		}
+		assertEnabledButton(t, driver, cancelLabel)
+		clickHit(t, driver, fileHits[0])
+		if err := driver.Type("\nSecond line."); err != nil {
+			t.Fatal(err)
+		}
+		paint(t, driver)
+		finalText := e.text
+
+		clickHit(t, driver, assertEnabledButton(t, driver, saveLabel))
+		settle(t, w.model)
+		paint(t, driver)
+		if e.open {
+			t.Fatal("skillEditorDialog remained open after successful save")
+		}
+		skillsOf(src.fakeSource, func(s *skillsFake) {
+			if s.texts["release-notes"].Text != finalText {
+				t.Fatalf("persisted text = %q, want %q", s.texts["release-notes"].Text, finalText)
+			}
+		})
+
+		// Idle Escape still dismisses skillEditorDialog.
+		w.model.openSkill("triage")
+		settle(t, w.model)
+		w.inv.Invalidate()
+		paint(t, driver)
+		paint(t, driver)
+		if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+		paint(t, driver)
+		if e.open {
+			t.Fatal("Escape while idle did not close skillEditorDialog")
+		}
+	})
+}
+
+func TestUsagePriceFormDisabledFieldsRejectInputAndDismissWhileSaving(t *testing.T) {
+	w, src, driver := openAIWindowDriver(t, newFakeSource(), PageUsage, nil)
+	w.model.openPrices()
+	settle(t, w.model)
+	w.model.editPrice("")
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	modelLabel := i18n.Shared(i18n.English, "desktop.aiWindow.usage.priceModel")
+	inputLabel := i18n.Shared(i18n.English, "desktop.aiWindow.usage.priceInput")
+	outputLabel := i18n.Shared(i18n.English, "desktop.aiWindow.usage.priceOutput")
+	cacheReadLabel := i18n.Shared(i18n.English, "desktop.aiWindow.usage.priceCacheRead")
+	cacheWriteLabel := i18n.Shared(i18n.English, "desktop.aiWindow.usage.priceCacheWrite")
+	reasoningLabel := i18n.Shared(i18n.English, "desktop.aiWindow.usage.priceReasoning")
+	cancelLabel := i18n.Shared(i18n.English, "desktop.aiWindow.cancel")
+	saveLabel := i18n.Shared(i18n.English, "desktop.aiWindow.save")
+
+	clickHit(t, driver, textFieldHitsOf(driver, modelLabel)[0])
+	if err := driver.Type("custom-model"); err != nil {
+		t.Fatal(err)
+	}
+	clickHit(t, driver, textFieldHitsOf(driver, inputLabel)[0])
+	if err := driver.Type("1.5"); err != nil {
+		t.Fatal(err)
+	}
+	clickHit(t, driver, textFieldHitsOf(driver, outputLabel)[0])
+	if err := driver.Type("6"); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+
+	d := &w.model.pricing.prices
+	focusID := driver.Snapshot().Focused
+	src.priceGate.Arm(refusal("agentUsage.saveFailed"))
+	clickHit(t, driver, assertEnabledButton(t, driver, saveLabel))
+	src.priceGate.Await(t, "SetPrice")
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	if !d.saving || !d.open || d.edit == nil {
+		t.Fatalf("pricesDialog state while saving: saving=%v open=%v edit=%v", d.saving, d.open, d.edit)
+	}
+	assertAIWindowDisabledControlRejectsEdits(t, driver, modelLabel, gfx.ID{}, func() string { return d.edit.model }, "custom-model")
+	assertAIWindowDisabledControlRejectsEdits(t, driver, inputLabel, gfx.ID{}, func() string { return d.edit.fields[priceInput] }, "1.5")
+	assertAIWindowDisabledControlRejectsEdits(t, driver, outputLabel, focusID, func() string { return d.edit.fields[priceOutput] }, "6")
+	assertAIWindowDisabledControlRejectsEdits(t, driver, cacheReadLabel, gfx.ID{}, func() string { return d.edit.fields[priceCacheRead] }, "")
+	assertAIWindowDisabledControlRejectsEdits(t, driver, cacheWriteLabel, gfx.ID{}, func() string { return d.edit.fields[priceCacheWrite] }, "")
+	assertAIWindowDisabledControlRejectsEdits(t, driver, reasoningLabel, gfx.ID{}, func() string { return d.edit.fields[priceReasoning] }, "")
+	assertDisabledButton(t, driver, cancelLabel)
+	assertDisabledButton(t, driver, saveLabel)
+
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	if !d.open || d.edit == nil {
+		t.Fatal("Escape dismissed pricesDialog while saving")
+	}
+	w.model.savePrice()
+	w.model.choosePricesAgent(betaKey)
+	w.model.editPrice("other")
+	if got := src.priceCalls.Load(); got != 1 {
+		t.Fatalf("SetPrice calls while saving = %d, want 1", got)
+	}
+	if d.agent != alphaKey || d.edit.model != "custom-model" {
+		t.Fatalf("agent or edit mutated while saving: agent=%q model=%q", d.agent, d.edit.model)
+	}
+
+	src.priceGate.Release()
+	settle(t, w.model)
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+	if d.saving || !d.open || d.edit == nil || d.err != "agentUsage.saveFailed" {
+		t.Fatalf("after refusal: saving=%v open=%v edit=%v err=%q", d.saving, d.open, d.edit, d.err)
+	}
+	outHit := textFieldHitsOf(driver, outputLabel)[0]
+	if outHit.Disabled || textFieldHitsOf(driver, modelLabel)[0].Disabled {
+		t.Fatal("price form fields remained disabled after refusal")
+	}
+	assertEnabledButton(t, driver, cancelLabel)
+	clickHit(t, driver, outHit)
+	if err := driver.Type(".5"); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+
+	clickHit(t, driver, assertEnabledButton(t, driver, saveLabel))
+	settle(t, w.model)
+	paint(t, driver)
+	if d.edit != nil {
+		t.Fatalf("priceForm remained open after successful save: %+v", d.edit)
+	}
+	price, ok := w.model.pricing.userPrices(alphaKey)["custom-model"]
+	if !ok || price.Input != 1.5 || price.Output != 6.5 {
+		t.Fatalf("saved price = %+v (ok=%v), want Input=1.5 Output=6.5", price, ok)
+	}
+
+	// Idle Escape still dismisses pricesDialog.
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	if d.open {
+		t.Fatal("Escape while idle did not close pricesDialog")
+	}
+}
+
+func TestUsageAlertsDialogDisabledFieldsAndKeptSnapshotWhileSaving(t *testing.T) {
+	w, src, driver := openAIWindowDriver(t, newFakeSource(), PageUsage, nil)
+	w.model.openAlerts(alphaLimits(t, w.model))
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	d := &w.model.usage.allowance.alerts
+	if len(d.windows) != 2 {
+		t.Fatalf("windows = %+v, want 2", d.windows)
+	}
+	win0Label := d.windows[0].name
+	win1Label := d.windows[1].name
+	cancelLabel := i18n.Shared(i18n.English, "desktop.aiWindow.cancel")
+	saveLabel := i18n.Shared(i18n.English, "desktop.aiWindow.save")
+
+	clickHit(t, driver, textFieldHitsOf(driver, win0Label)[0])
+	if err := driver.Type("50, 80"); err != nil {
+		t.Fatal(err)
+	}
+	clickHit(t, driver, textFieldHitsOf(driver, win1Label)[0])
+	if err := driver.Type("75"); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+
+	focusID := driver.Snapshot().Focused
+	src.alertGate.Arm(nil)
+	src.alertGate2.Arm(refusal("agentUsage.saveFailed"))
+	clickHit(t, driver, assertEnabledButton(t, driver, saveLabel))
+	src.alertGate.Await(t, "SetRateAlert#1")
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	if !d.saving || !d.open {
+		t.Fatalf("alertsDialog state while saving: saving=%v open=%v", d.saving, d.open)
+	}
+	assertAIWindowDisabledControlRejectsEdits(t, driver, win0Label, gfx.ID{}, func() string { return d.windows[0].text }, "50, 80")
+	assertAIWindowDisabledControlRejectsEdits(t, driver, win1Label, focusID, func() string { return d.windows[1].text }, "75")
+	assertDisabledButton(t, driver, cancelLabel)
+	assertDisabledButton(t, driver, saveLabel)
+
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	if !d.open {
+		t.Fatal("Escape dismissed alertsDialog while saving")
+	}
+	w.model.saveAlerts()
+	w.model.openAlerts(alphaLimits(t, w.model))
+	if got := src.alertCalls.Load(); got != 1 {
+		t.Fatalf("SetRateAlert calls while saving first window = %d, want 1", got)
+	}
+
+	// Release first window (succeeds), wait for second window RPC, mutate text[0] before call #2 fails.
+	src.alertGate.Release()
+	src.alertGate2.Await(t, "SetRateAlert#2")
+	d.windows[0].text = "99"
+	src.alertGate2.Release()
+	settle(t, w.model)
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	if d.saving || !d.open || d.err != "agentUsage.saveFailed" {
+		t.Fatalf("after partial failure: saving=%v open=%v err=%q", d.saving, d.open, d.err)
+	}
+	if !slices.Equal(d.windows[0].kept, []uint8{50, 80}) {
+		t.Fatalf("windows[0].kept = %v, want submitted [50 80] (not mutated text [99])", d.windows[0].kept)
+	}
+	if d.windows[1].kept != nil {
+		t.Fatalf("windows[1].kept = %v, want nil after failure", d.windows[1].kept)
+	}
+	hit0 := textFieldHitsOf(driver, win0Label)[0]
+	hit1 := textFieldHitsOf(driver, win1Label)[0]
+	if hit0.Disabled || hit1.Disabled {
+		t.Fatal("alert threshold fields remained disabled after failure")
+	}
+	assertEnabledButton(t, driver, cancelLabel)
+	clickHit(t, driver, hit1)
+	if err := driver.Type(", 85"); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	if got := d.windows[1].text; got != "75, 85" {
+		t.Fatalf("windows[1].text after recovery = %q, want %q", got, "75, 85")
+	}
+
+	// Clearing window[0] to empty and failing window[1] again verifies nil thresholds still update kept.
+	d.windows[0].text = ""
+	d.windows[1].text = "85"
+	src.alertCalls.Store(0)
+	src.alertGate.Arm(nil)
+	src.alertGate2.Arm(refusal("agentUsage.saveFailed"))
+	clickHit(t, driver, assertEnabledButton(t, driver, saveLabel))
+	src.alertGate.Await(t, "clear-window-0")
+	src.alertGate.Release()
+	src.alertGate2.Await(t, "fail-window-1")
+	d.windows[0].text = "42"
+	src.alertGate2.Release()
+	settle(t, w.model)
+	w.inv.Invalidate()
+	paint(t, driver)
+	if len(d.windows[0].kept) != 0 {
+		t.Fatalf("windows[0].kept after clearing = %v, want empty", d.windows[0].kept)
+	}
+
+	// Idle Escape still dismisses alertsDialog.
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	if d.open {
+		t.Fatal("Escape while idle did not close alertsDialog")
+	}
+}
+
+func TestLibraryPasteServersDisabledTextAreaRejectsInputWhileReading(t *testing.T) {
+	base := newFakeSource()
+	base.parsed = agents.ParsedServers{
+		Servers: []agents.LibraryServer{{Name: "notes-mcp", Transport: "stdio", Command: "notes-server"}},
+	}
+	w, src, driver := openAIWindowDriver(t, base, PageLibrary, func(m *Model) {
+		m.showLibraryTab(libraryServers)
+	})
+	w.model.openServer("")
+	d := &w.model.library.server
+	d.showPaste(true)
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	pasteLabel := i18n.Shared(i18n.English, "desktop.aiWindow.library.servers.pasteLabel")
+	readLabel := i18n.Shared(i18n.English, "desktop.aiWindow.library.servers.read")
+	readingLabel := i18n.Shared(i18n.English, "desktop.aiWindow.library.servers.reading")
+	viewFormLabel := i18n.Shared(i18n.English, "desktop.aiWindow.library.servers.viewForm")
+	viewPasteLabel := i18n.Shared(i18n.English, "desktop.aiWindow.library.servers.viewPaste")
+
+	pasteHit := textFieldHitsOf(driver, pasteLabel)[0]
+	clickHit(t, driver, pasteHit)
+	wantPasted := `{"notes":{"command":"notes"}}`
+	if err := driver.Type(wantPasted); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+
+	focusID := driver.Snapshot().Focused
+	src.parseGate.Arm(refusal("agentLibrary.invalidPayload"))
+	clickHit(t, driver, assertEnabledButton(t, driver, readLabel))
+	src.parseGate.Await(t, "ParseServers")
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	if !d.reading || !d.pasting {
+		t.Fatalf("serverDialog state while reading: reading=%v pasting=%v", d.reading, d.pasting)
+	}
+	assertAIWindowDisabledControlRejectsEdits(t, driver, pasteLabel, focusID, func() string { return d.pasted }, wantPasted)
+	assertDisabledButton(t, driver, readingLabel)
+	assertDisabledButton(t, driver, viewFormLabel)
+	assertDisabledButton(t, driver, viewPasteLabel)
+
+	// Clicking disabled Fill in button and calling model entry points must be ignored while reading.
+	clickHit(t, driver, buttonHitsOf(driver, viewFormLabel)[0])
+	d.showPaste(false)
+	w.model.readPasted()
+	paint(t, driver)
+	if !d.pasting || src.parseCalls.Load() != 1 {
+		t.Fatalf("while reading: pasting=%v parseCalls=%d, want true and 1", d.pasting, src.parseCalls.Load())
+	}
+
+	// First parse fails: TextArea and segmented buttons re-enable and accept edits.
+	src.parseGate.Release()
+	settle(t, w.model)
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+	if d.reading || d.failure != "agentLibrary.invalidPayload" {
+		t.Fatalf("after refusal: reading=%v failure=%q", d.reading, d.failure)
+	}
+	pasteHits := textFieldHitsOf(driver, pasteLabel)
+	if len(pasteHits) != 1 || pasteHits[0].Disabled {
+		t.Fatalf("%q after refusal = %+v, want 1 enabled hit", pasteLabel, pasteHits)
+	}
+	assertEnabledButton(t, driver, viewFormLabel)
+	clickHit(t, driver, pasteHits[0])
+	if err := driver.Type(" "); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+
+	// Second parse succeeds with 1 server and fills the form.
+	clickHit(t, driver, assertEnabledButton(t, driver, readLabel))
+	settle(t, w.model)
+	paint(t, driver)
+	if !d.filled || d.pasting || d.name != "notes-mcp" {
+		t.Fatalf("after parse success: filled=%v pasting=%v name=%q", d.filled, d.pasting, d.name)
+	}
+}
+
+func TestAgentsModelFieldReadOnlyRejectsInputWhileBusy(t *testing.T) {
+	base := newFakeSource()
+	base.providers.Agents[0].Models = nil
+	base.providers.Agents[0].Model = &agents.CurrentModel{
+		ID:     "model-alpha",
+		Source: &agents.ValueSource{Layer: agents.LayerUser, File: "config", Path: testHome + "/.alpha/config.toml"},
+	}
+
+	w, src, driver := openAIWindowDriver(t, base, PageAgents, func(m *Model) {
+		m.opts.Agents = func() []Agent { return testAgents()[:1] }
+	})
+
+	modelLabel := i18n.Shared(i18n.English, "desktop.aiWindow.providers.model")
+	applyLabel := i18n.Shared(i18n.English, "desktop.aiWindow.agents.field.apply")
+	modelHits := textFieldHitsOf(driver, modelLabel)
+	if len(modelHits) != 1 || modelHits[0].ReadOnly || modelHits[0].Disabled {
+		t.Fatalf("%q hits while idle = %+v, want 1 editable hit", modelLabel, modelHits)
+	}
+
+	clickHit(t, driver, modelHits[0])
+	if err := driver.Type("-next"); err != nil {
+		t.Fatalf("typing into model field while idle: %v", err)
+	}
+	paint(t, driver)
+	field := w.model.agentsUI.field(alphaKey, agents.ProviderOpSetModel)
+	if field.text != "model-alpha-next" {
+		t.Fatalf("model field text while idle = %q, want %q", field.text, "model-alpha-next")
+	}
+	modelFocusID := textFieldHitsOf(driver, modelLabel)[0].ID
+	if got := driver.Snapshot().Focused; got != modelFocusID {
+		t.Fatalf("focused ID = %v, want model field %v", got, modelFocusID)
+	}
+	assertEnabledButton(t, driver, applyLabel)
+
+	src.applyProvidersGate.Arm(refusal("agentProviders.invalid"))
+	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatalf("pressing Enter to submit model change: %v", err)
+	}
+	src.applyProvidersGate.Await(t, "ApplyProviders")
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	if !w.model.providers.busy(fieldKey(alphaKey, agents.ProviderOpSetModel)) {
+		t.Fatal("providers model did not mark alpha model field busy")
+	}
+	assertAIWindowReadOnlyControlRejectsEdits(t, driver, modelLabel, modelFocusID, func() string { return field.text }, "model-alpha-next")
+	assertDisabledButton(t, driver, applyLabel)
+
+	// Re-entering Enter while busy must be ignored.
+	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatalf("Enter while busy: %v", err)
+	}
+	paint(t, driver)
+	if got := src.applyProvidersCalls.Load(); got != 1 {
+		t.Fatalf("ApplyProviders calls while busy = %d, want 1", got)
+	}
+
+	src.applyProvidersGate.Release()
+	settle(t, w.model)
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+	if w.model.providers.busy(fieldKey(alphaKey, agents.ProviderOpSetModel)) {
+		t.Fatal("providers model remained busy after ApplyProviders returned")
+	}
+	modelHits = textFieldHitsOf(driver, modelLabel)
+	if len(modelHits) != 1 || modelHits[0].ReadOnly || modelHits[0].Disabled {
+		t.Fatalf("%q hits after recovery = %+v, want 1 editable hit", modelLabel, modelHits)
+	}
+	assertEnabledButton(t, driver, applyLabel)
+	clickHit(t, driver, modelHits[0])
+	n := len([]rune(field.text))
+	if err := driver.SelectText(n, n); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Type("-v2"); err != nil {
+		t.Fatalf("typing into model field after recovery: %v", err)
+	}
+	paint(t, driver)
+	if field.text != "model-alpha-next-v2" {
+		t.Fatalf("model field text after recovery = %q, want %q", field.text, "model-alpha-next-v2")
+	}
+}

@@ -231,7 +231,7 @@ func (a *App) launchDeclaredRun(p *project, op *buildOperation, id string, key c
 		a.finishBuildError(p, op, errors.New(a.text.Build.TargetMissing))
 		return
 	}
-	root, kernel, messages, pluginRoot := p.root, a.kernel, a.text.Build, a.plugins.Root
+	root, kernel, messages, pluginRoot, logs := p.root, a.kernel, a.text.Build, a.plugins.Root, a.logSink
 	a.background(p, 0, func(ctx context.Context) func(*App) {
 		bounded, cancel := context.WithTimeout(ctx, runPreparationTimeout)
 		defer cancel()
@@ -244,14 +244,17 @@ func (a *App) launchDeclaredRun(p *project, op *buildOperation, id string, key c
 		if err != nil {
 			return func(a *App) { a.finishBuildError(p, op, err) }
 		}
+		span := startRunProcessSpan(ctx, logs, spec.Executable)
 		process, err := buildprocess.Start(ctx, spec, func(_ buildprocess.Stream, text string) {
 			a.streamBuildOutput(p, op, text)
 		})
 		if err != nil {
+			span.finishStartError(ctx, op, err, err)
 			return func(a *App) { a.finishBuildError(p, op, err) }
 		}
 		a.post(func(a *App) { a.attachProcess(p, op, process) })
 		err = process.Wait()
+		span.finishExit(ctx, op, err, err)
 		return func(a *App) { a.finishBuildRun(p, op, err) }
 	})
 }

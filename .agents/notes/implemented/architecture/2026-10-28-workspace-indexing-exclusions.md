@@ -27,8 +27,8 @@ Git 忽略语义交给本机 Git 的 `check-ignore`；查询同层目录时批�
 再用 `ls-files` 保护已跟踪后代。单个被忽略文件不会被升级成目录排除。
 关闭自动排除保留手动标记与包含例外；应用存储不写入 `.gitignore` 或 `.iml`。
 
-Git 更改菜单的本地排除使用 Core 的 `git.localExcludePlan` 生成新增规则。
-该命令按文件原始字节去重，兼容旧桌面写入的等效规则，也会转义文件名末尾的空格。
+Git 更改菜单的本地排除通过 Core 的 `git.watchContext`（传入 `includeIgnoreCase: true`）取得目标仓库（含远程主机工作区）实际生效的 `core.ignoreCase`，再调用 Core 的 `git.localExcludePlan` 生成新增规则。
+该命令按文件原始字节及仓库大小写设置判断现有规则与后续匹配/否定规则，兼容旧桌面写入的等效规则，也会转义文件名末尾的空格，并在后续否定规则覆盖已有规则时重新追加字面规则。
 桌面负责读写 Git 公共目录中的 `info/exclude`。远程写入继续校验读取时的文件版本，
 检测到主机上的并发编辑时保留该编辑。
 

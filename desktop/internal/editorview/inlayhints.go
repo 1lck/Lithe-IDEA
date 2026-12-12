@@ -2,6 +2,7 @@ package editorview
 
 import (
 	"context"
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -98,14 +99,12 @@ func PrepareInlayHints(ctx context.Context, text rope.Rope, revision int, specs 
 		})
 		value, _ := text.Substring(text.LineStart(line), text.LineEnd(line))
 		hints := make([]preparedInlayHint, 0, len(items))
-		at, cell := 0, 0
 		for _, item := range items {
 			label, runs, textCells := prepareInlayLabel(item.Label)
 			if textCells == 0 {
 				continue
 			}
 			byteCol := inlayByteColumn(value, item.UTF16Column)
-			cell = inlayCells(value[at:byteCol], cell)
 			left, right := 0, 0
 			if item.PaddingLeft {
 				left = 1
@@ -115,15 +114,14 @@ func PrepareInlayHints(ctx context.Context, text rope.Rope, revision int, specs 
 			}
 			hintCells := left + textCells + right
 			hints = append(hints, preparedInlayHint{
-				id: item.ID, byteCol: byteCol, cell: cell, label: label,
+				id: item.ID, byteCol: byteCol, label: label,
 				padLeft: left, textCells: textCells, cells: hintCells,
 				interactive: item.Interactive, runs: runs,
 			})
 			out.maxRuns = max(out.maxRuns, len(runs))
-			at, cell = byteCol, cell+hintCells
 		}
 		if len(hints) > 0 {
-			cells := inlayCells(value[at:], cell)
+			cells := layoutInlayLine(value, hints)
 			out.lines[line] = inlayLine{hints: hints, cells: cells}
 			out.order = append(out.order, line)
 			out.widest = max(out.widest, cells)
@@ -131,6 +129,19 @@ func PrepareInlayHints(ctx context.Context, text rope.Rope, revision int, specs 
 	}
 	slices.Sort(out.order)
 	return out, nil
+}
+
+// layoutInlayLine measures text and hints together so tabs use the same
+// columns after local edits as they did in the worker's layout.
+func layoutInlayLine(line string, hints []preparedInlayHint) int {
+	at, cells := 0, 0
+	for i := range hints {
+		hint := &hints[i]
+		cells = inlayCells(line[at:hint.byteCol], cells)
+		hint.cell = cells
+		at, cells = hint.byteCol, cells+hint.cells
+	}
+	return inlayCells(line[at:], cells)
 }
 
 func inlayByteColumn(line string, column int) int {
@@ -191,6 +202,10 @@ func (v *View) SetPreparedInlayHints(prepared PreparedInlayHints) bool {
 		v.ClearInlayHints()
 		return true
 	}
+	// The View owns the line index it edits. Hint slices remain shared with
+	// the prepared result until the view needs to lay out an edited line.
+	prepared.lines = maps.Clone(prepared.lines)
+	prepared.order = slices.Clone(prepared.order)
 	v.replaceInlayHints(prepared)
 	v.inlayRuns = slices.Grow(v.inlayRuns[:0], prepared.maxRuns)
 	return true
@@ -229,8 +244,114 @@ func (v *View) replaceInlayHints(prepared PreparedInlayHints) {
 	v.scroll = float32(v.lineRow(line)+sub)*v.lineH + part
 }
 
+// shiftInlayHints moves the displayed anchors through a local edit. The
+// window still owns the original server response and its semantic revision.
+func (v *View) shiftInlayHints(before rope.Rope, start, oldEnd, newEnd int) {
+	if !v.HasInlayHints() {
+		return
+	}
+	p := &v.inlay.prepared
+	p.text, p.revision = v.text, v.revision
+	v.inlay.rowDeltas = v.inlay.rowDeltas[:0]
+	v.mm.key.valid = false
+
+	first, oldLast, newLast := before.LineOf(start), before.LineOf(oldEnd), v.text.LineOf(newEnd)
+	delta := newLast - oldLast
+	lo, _ := slices.BinarySearch(p.order, first)
+	hi, _ := slices.BinarySearch(p.order, oldLast+1)
+	if lo == hi && (delta == 0 || hi == len(p.order)) {
+		return
+	}
+	startCol := start - before.LineStart(first)
+	oldEndCol := oldEnd - before.LineStart(oldLast)
+	newEndCol := newEnd - v.text.LineStart(newLast)
+	left := p.lines[first].hints
+	right := p.lines[oldLast].hints
+	prefix := sort.Search(len(left), func(i int) bool { return left[i].byteCol > startCol })
+	suffix := sort.Search(len(right), func(i int) bool { return right[i].byteCol >= oldEndCol })
+	if first == oldLast {
+		// Insertion at an anchor keeps the hint before the inserted text.
+		suffix = max(suffix, prefix)
+	}
+	left, right = left[:prefix], right[suffix:]
+
+	for _, line := range p.order[lo:hi] {
+		delete(p.lines, line)
+		delete(v.inlay.wraps, line)
+	}
+	if delta != 0 && hi < len(p.order) {
+		lines := make(map[int]inlayLine, len(p.lines))
+		var wraps map[int][]wrapRow
+		if len(v.inlay.wraps) > 0 {
+			wraps = make(map[int][]wrapRow, len(v.inlay.wraps))
+		}
+		for i, line := range p.order {
+			if i >= lo && i < hi {
+				continue
+			}
+			target := line
+			if i >= hi {
+				target += delta
+				p.order[i] = target
+			}
+			lines[target] = p.lines[line]
+			if rows := v.inlay.wraps[line]; rows != nil {
+				wraps[target] = rows
+			}
+		}
+		p.lines, v.inlay.wraps = lines, wraps
+	}
+
+	// Copy only the affected anchors; unaffected geometry stays shared.
+	var edited [2]int
+	n := 0
+	if first == newLast {
+		if v.layoutEditedInlayLine(first, left, right, newEndCol-oldEndCol) {
+			edited[n], n = first, n+1
+		}
+	} else {
+		if v.layoutEditedInlayLine(first, left, nil, 0) {
+			edited[n], n = first, n+1
+		}
+		if v.layoutEditedInlayLine(newLast, nil, right, newEndCol-oldEndCol) {
+			edited[n], n = newLast, n+1
+		}
+	}
+	p.order = slices.Replace(p.order, lo, hi, edited[:n]...)
+	p.widest = 0
+	for _, line := range p.order {
+		p.widest = max(p.widest, p.lines[line].cells)
+	}
+	if len(p.order) == 0 {
+		v.inlay = inlayState{}
+	}
+}
+
+func (v *View) layoutEditedInlayLine(line int, left, right []preparedInlayHint, shift int) bool {
+	if len(left)+len(right) == 0 {
+		return false
+	}
+	start, end := v.text.LineStart(line), v.text.LineEnd(line)
+	if end-start > longLine {
+		return false
+	}
+	hints := slices.Concat(left, right)
+	for i := len(left); i < len(hints); i++ {
+		hints[i].byteCol += shift
+	}
+	text, _ := v.text.Substring(start, end)
+	v.inlay.prepared.lines[line] = inlayLine{hints: hints, cells: layoutInlayLine(text, hints)}
+	return true
+}
+
 func (v *View) reflowInlayRows() {
 	v.inlay.wraps = nil
+	v.reflowShiftedInlayRows()
+}
+
+// The base row index has already followed the edit. Recompute the extra
+// rows while reusing geometry for hinted lines the edit left untouched.
+func (v *View) reflowShiftedInlayRows() {
 	v.inlay.rowDeltas = v.inlay.rowDeltas[:0]
 	if !v.wrapping() || !v.HasInlayHints() {
 		return
@@ -238,7 +359,6 @@ func (v *View) reflowInlayRows() {
 	v.mm.key.valid = false
 	v.ensureRows()
 	prepared := &v.inlay.prepared
-	v.inlay.wraps = make(map[int][]wrapRow)
 	total := 0
 	for _, line := range prepared.order {
 		if v.fold.hides(line) {
@@ -247,8 +367,14 @@ func (v *View) reflowInlayRows() {
 		data := prepared.lines[line]
 		rows := oneRow
 		if data.cells > v.wrapCols {
-			rows = wrapLineWithHints(nil, v.ref(line).text, data.hints, v.wrapCols)
-			v.inlay.wraps[line] = rows
+			rows = v.inlay.wraps[line]
+			if rows == nil {
+				rows = wrapLineWithHints(nil, v.ref(line).text, data.hints, v.wrapCols)
+				if v.inlay.wraps == nil {
+					v.inlay.wraps = make(map[int][]wrapRow)
+				}
+				v.inlay.wraps[line] = rows
+			}
 		}
 		if change := len(rows) - int(v.wraps.at(line).rows); change != 0 {
 			total += change

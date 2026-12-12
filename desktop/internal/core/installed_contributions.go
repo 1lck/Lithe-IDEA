@@ -1,0 +1,286 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+)
+
+// InstalledPluginManifest is one installed package sent to plugins.installed.contributions:
+// the identity the host keys it by and its plugin.json, nil when the host could not read it.
+type InstalledPluginManifest struct {
+	PluginID string          `json:"pluginID"`
+	Manifest json.RawMessage `json:"manifest"`
+}
+
+// InstalledContributions is the contribution catalog Core projects from installed manifests.
+// Plugins answers the request entries in request order; the other lists are already ordered by
+// Core and name their plugin by PluginIndex.
+type InstalledContributions struct {
+	Plugins      []PluginContributions   `json:"plugins"`
+	ToolWindows  []ContributedToolWindow `json:"toolWindows"`
+	ToolCommands []ContributedCommand    `json:"toolCommands"`
+	AgentPlugins []ContributedAgents     `json:"agentPlugins"`
+	Summaries    []PluginSummary         `json:"summaries"`
+	Rejected     []ManifestRejection     `json:"rejected"`
+}
+
+// PluginContributions is what one plugin's validated manifest contributes. Every section is empty
+// for a rejected or unreadable manifest.
+type PluginContributions struct {
+	PluginID           string                    `json:"pluginID"`
+	Languages          []ContributedLanguage     `json:"languages"`
+	SearchLanguages    []SearchLanguageSource    `json:"searchLanguages"`
+	BuildSystems       []ContributedBuildSystem  `json:"buildSystems"`
+	DebugAdapters      []ContributedDebugAdapter `json:"debugAdapters"`
+	VcsProviders       []ContributedVcsProvider  `json:"vcsProviders"`
+	OutputLinkMatchers []OutputLinkMatcher       `json:"outputLinkMatchers"`
+	Functions          *ContributedFunctions     `json:"functions"`
+}
+
+// ContributedLanguage is one declared language and the package file the host reads for it.
+type ContributedLanguage struct {
+	ID             string   `json:"id"`
+	FileExtensions []string `json:"fileExtensions"`
+	FileNames      []string `json:"fileNames"`
+	// Configuration is the validated comment and bracket configuration, nil when undeclared.
+	Configuration *LanguageConfiguration `json:"configuration"`
+	Grammar       LanguageGrammarFile    `json:"grammar"`
+	// RequiresFirstLineMatch marks a language without file extensions or file names: it matches
+	// nothing unless its grammar file yields a first-line pattern.
+	RequiresFirstLineMatch bool `json:"requiresFirstLineMatch"`
+}
+
+// LanguageConfiguration is a language's editor delimiters, each pair as [open, close].
+type LanguageConfiguration struct {
+	LineComment      string      `json:"lineComment"`
+	BlockComment     *[2]string  `json:"blockComment"`
+	Brackets         [][2]string `json:"brackets"`
+	AutoClosingPairs [][2]string `json:"autoClosingPairs"`
+}
+
+// LanguageGrammarFile names the package file the host reads for a language and passes to
+// plugins.declarative.decodeGrammar. A missing file is an error only when Required.
+type LanguageGrammarFile struct {
+	Path     string `json:"path"`
+	MaxBytes int64  `json:"maxBytes"`
+	Required bool   `json:"required"`
+}
+
+// ContributedBuildSystem is the Build window's catalog part of one build system.
+type ContributedBuildSystem struct {
+	ID             string                   `json:"id"`
+	DisplayName    string                   `json:"displayName"`
+	Outermost      bool                     `json:"outermost"`
+	Provider       bool                     `json:"provider"`
+	Tasks          []ContributedBuildTask   `json:"tasks"`
+	Runs           []ContributedBuildRun    `json:"runs"`
+	EntrypointRuns []ContributedBuildRun    `json:"entrypointRuns"`
+	Test           *ContributedBuildTest    `json:"test"`
+	Dependencies   *ContributedDependencies `json:"dependencies"`
+}
+
+// ContributedBuildTask is one declared task; Source is empty for a command task.
+type ContributedBuildTask struct {
+	ID                    string   `json:"id"`
+	DisplayName           string   `json:"displayName"`
+	Description           string   `json:"description"`
+	Group                 string   `json:"group"`
+	Category              []string `json:"category"`
+	Scopes                []string `json:"scopes"`
+	TargetTags            []string `json:"targetTags"`
+	RequiresUserArguments bool     `json:"requiresUserArguments"`
+	FromModel             bool     `json:"fromModel"`
+	Source                string   `json:"source"`
+}
+
+// ContributedBuildRun is one provider run: a target run with Tags, or an entrypoint run.
+type ContributedBuildRun struct {
+	ID                     string   `json:"id"`
+	Name                   string   `json:"name"`
+	Execution              string   `json:"execution"`
+	Tags                   []string `json:"tags"`
+	DebugAdapter           string   `json:"debugAdapter"`
+	DebugConfigurationType string   `json:"debugConfigurationType"`
+}
+
+// ContributedBuildTest is a build system's declared test entry; Source is empty for commands.
+type ContributedBuildTest struct {
+	Scopes           []string `json:"scopes"`
+	Filters          []string `json:"filters"`
+	TargetTags       []string `json:"targetTags"`
+	Source           string   `json:"source"`
+	Discovery        bool     `json:"discovery"`
+	DiscoveryCommand bool     `json:"discoveryCommand"`
+}
+
+// ContributedDependencies is a build system's declared dependency scopes and where the tree
+// comes from: "command" or "provider".
+type ContributedDependencies struct {
+	Scopes []string `json:"scopes"`
+	Source string   `json:"source"`
+}
+
+// ContributedDebugAdapter is one debug adapter with the contract defaults applied.
+type ContributedDebugAdapter struct {
+	ID                 string                    `json:"id"`
+	DisplayName        string                    `json:"displayName"`
+	AdapterID          string                    `json:"adapterID"`
+	Transport          string                    `json:"transport"`
+	Requests           []string                  `json:"requests"`
+	LaunchKind         string                    `json:"launchKind"`
+	ConfigurationTypes []string                  `json:"configurationTypes"`
+	Endpoint           *ContributedDebugEndpoint `json:"endpoint"`
+	AcceptsConnection  bool                      `json:"acceptsConnection"`
+	Features           json.RawMessage           `json:"features"`
+	Defaults           json.RawMessage           `json:"defaults"`
+}
+
+// ContributedDebugEndpoint is the language server and command of a tcpLanguageServer adapter.
+type ContributedDebugEndpoint struct {
+	LanguageID string `json:"languageID"`
+	Command    string `json:"command"`
+}
+
+// ContributedVcsProvider is one declared VCS provider.
+type ContributedVcsProvider struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName"`
+}
+
+// ContributedFunctions is a plugin's pluginFunctions declaration, as the function relay takes it.
+type ContributedFunctions struct {
+	Exports []json.RawMessage `json:"exports"`
+	Calls   []json.RawMessage `json:"calls"`
+}
+
+// ContributedIcon is a declared icon: a host icon name, or package files.
+type ContributedIcon struct {
+	Host     string `json:"host"`
+	Path     string `json:"path"`
+	DarkPath string `json:"darkPath"`
+	Mode     string `json:"mode"`
+}
+
+// ContributedToolWindow is one tool window, in the order Core sorted them.
+type ContributedToolWindow struct {
+	PluginIndex int              `json:"pluginIndex"`
+	PluginID    string           `json:"pluginID"`
+	PluginName  string           `json:"pluginName"`
+	ID          string           `json:"id"`
+	Title       string           `json:"title"`
+	Placement   string           `json:"placement"`
+	Order       int              `json:"order"`
+	Text        string           `json:"text"`
+	Web         string           `json:"web"`
+	View        string           `json:"view"`
+	Icon        *ContributedIcon `json:"icon"`
+}
+
+// ContributedCommand is one ui.commands entry, in the order Core sorted them.
+type ContributedCommand struct {
+	PluginIndex  int      `json:"pluginIndex"`
+	PluginID     string   `json:"pluginID"`
+	ID           string   `json:"id"`
+	Title        string   `json:"title"`
+	ToolWindowID string   `json:"toolWindowID"`
+	Order        int      `json:"order"`
+	Placements   []string `json:"placements"`
+}
+
+// ContributedAgents is a plugin that takes part in API-45, ordered by plugin ID.
+type ContributedAgents struct {
+	PluginIndex  int                        `json:"pluginIndex"`
+	PluginID     string                     `json:"pluginID"`
+	DisplayName  string                     `json:"displayName"`
+	Agents       []string                   `json:"agents"`
+	Permissions  []string                   `json:"permissions"`
+	SessionRoots []string                   `json:"sessionRoots"`
+	Icons        map[string]ContributedIcon `json:"icons"`
+}
+
+// PluginSummary is one Installed tab row, in the order Core sorted them.
+type PluginSummary struct {
+	PluginIndex  int                `json:"pluginIndex"`
+	PluginID     string             `json:"pluginID"`
+	Name         string             `json:"name"`
+	Vendor       string             `json:"vendor"`
+	Permissions  []string           `json:"permissions"`
+	Settings     int                `json:"settings"`
+	Capabilities []PluginCapability `json:"capabilities"`
+}
+
+// PluginCapability is one thing a plugin contributes, as the Installed tab detail lists it.
+type PluginCapability struct {
+	Kind        string   `json:"kind"`
+	ID          string   `json:"id"`
+	Title       string   `json:"title"`
+	Extensions  []string `json:"extensions"`
+	Commands    []string `json:"commands"`
+	Packaged    bool     `json:"packaged"`
+	Tasks       int      `json:"tasks"`
+	Description string   `json:"description"`
+}
+
+// ManifestRejection is a manifest Core refused, by its request index.
+type ManifestRejection struct {
+	Index int `json:"index"`
+	Error struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+		Field   string `json:"field,omitempty"`
+	} `json:"error"`
+}
+
+// InstalledContributionsOf asks Core for the contribution catalog of the installed plugins. A
+// manifest Core refuses is listed in Rejected and contributes nothing; the others are unaffected.
+func (c *Client) InstalledContributionsOf(ctx context.Context, plugins []InstalledPluginManifest) (InstalledContributions, error) {
+	const command = "plugins.installed.contributions"
+	if plugins == nil {
+		plugins = []InstalledPluginManifest{}
+	}
+	var result InstalledContributions
+	if err := c.Execute(ctx, command, struct {
+		Plugins []InstalledPluginManifest `json:"plugins"`
+	}{plugins}, &result); err != nil {
+		return InstalledContributions{}, err
+	}
+	if len(result.Plugins) != len(plugins) {
+		return InstalledContributions{}, newParseError(command, "plugin count does not match the request", "")
+	}
+	valid := func(index int) bool { return index >= 0 && index < len(plugins) }
+	for _, window := range result.ToolWindows {
+		if !valid(window.PluginIndex) {
+			return InstalledContributions{}, newParseError(command, "invalid tool window plugin index", "")
+		}
+	}
+	for _, item := range result.ToolCommands {
+		if !valid(item.PluginIndex) {
+			return InstalledContributions{}, newParseError(command, "invalid command plugin index", "")
+		}
+	}
+	for _, item := range result.AgentPlugins {
+		if !valid(item.PluginIndex) {
+			return InstalledContributions{}, newParseError(command, "invalid agent plugin index", "")
+		}
+	}
+	for _, item := range result.Summaries {
+		if !valid(item.PluginIndex) {
+			return InstalledContributions{}, newParseError(command, "invalid summary plugin index", "")
+		}
+	}
+	for _, rejected := range result.Rejected {
+		if !valid(rejected.Index) || rejected.Error.Code == "" {
+			return InstalledContributions{}, newParseError(command, "invalid rejected manifest index", "")
+		}
+	}
+	return result, nil
+}
+
+// Err describes the rejection for the plugin it names.
+func (r ManifestRejection) Err(pluginID string) error {
+	if r.Error.Field != "" {
+		return fmt.Errorf("plugin %s manifest rejected: %s at %s: %s", pluginID, r.Error.Code, r.Error.Field, r.Error.Message)
+	}
+	return fmt.Errorf("plugin %s manifest rejected: %s: %s", pluginID, r.Error.Code, r.Error.Message)
+}

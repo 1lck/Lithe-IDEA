@@ -622,6 +622,34 @@ func TestDiagnosticsGateDebugEventsAndExpire(t *testing.T) {
 	}
 }
 
+func TestDiagnosticsRetainsLspStderrWhenDiagnosticsAreOff(t *testing.T) {
+	s, _, _ := openStore(t, nil)
+	s.ConfigureDiagnostics(false)
+	if _, _, on := s.Diagnostics(); on {
+		t.Fatal("diagnostics are on")
+	}
+
+	// Ordinary DEBUG facts are still dropped while detailed diagnostics are off.
+	s.Emit(core.LevelDebug, "app.core.request.traced", "", map[string]any{
+		"duration_ms": 5, "method": "dropped_while_off", "source": "user",
+	})
+	// Language-server stderr lines are already bounded/redacted by Core and remain retained.
+	s.Emit(core.LevelDebug, "lsp.stderr.received", "", map[string]any{
+		"server":     "example",
+		"diagnostic": "server stderr while diagnostics off",
+	})
+	flush(t, s)
+
+	res := window(t, s, Query{Session: "current"})
+	if methods := fieldValues(res.Records, "app.core.request.traced", "method"); len(methods) != 0 {
+		t.Fatalf("ordinary DEBUG records leaked while off: %v", methods)
+	}
+	stderrLines := fieldValues(res.Records, "lsp.stderr.received", "diagnostic")
+	if !slices.Equal(stderrLines, []string{"server stderr while diagnostics off"}) {
+		t.Fatalf("lsp.stderr.received diagnostics = %v, want [server stderr while diagnostics off]", stderrLines)
+	}
+}
+
 // TestDiagnosticsWatchersFollowTheGate checks that a watcher learns the current state as it
 // joins and then every change of the switch, including expiry and the store stopping, that a
 // repeated choice is not told again, and that a watcher that left is not told any more.

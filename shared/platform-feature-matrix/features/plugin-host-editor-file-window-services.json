@@ -5,7 +5,7 @@
   "capability": "插件按授权读写文档和工作区文件，使用搜索监听、预览、窗口交互、剪贴板与有界网络请求。",
   "owner": "Extensions",
   "verification": "用合成后端核对文档快照、版本化编辑与撤销、保存、文件操作、搜索监听、预览、选择输入和网络请求；拒绝只读、越界和旧版本操作，关闭上下文后释放监听与界面资源。",
-  "notes": "文档操作受版本和只读状态限制；文件读写与搜索受工作区边界及预算约束。网页预览依赖本机网页引擎，不能在不可用窗口中打开。",
+  "notes": "文档操作受版本和只读状态限制；文件读写与搜索受工作区边界及预算约束。网页预览依赖本机网页引擎，不能在不可用窗口中打开。内容提供者回答（hostcontent.go）仅由 Core DecodePluginContent 校验，移除 Go 侧回退逻辑。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -15,7 +15,9 @@
       "desktop/internal/pluginservice/hostworkspaceread.go",
       "desktop/internal/pluginservice/hostworkspacewatch.go",
       "desktop/internal/pluginservice/hostworkflow.go",
-      "desktop/internal/workbench/plugin_workflow.go"
+      "desktop/internal/pluginservice/hostcontent.go",
+      "desktop/internal/workbench/plugin_workflow.go",
+      "desktop/internal/pluginservice/hostregistration_decoders_test.go"
     ]
   },
   "windows": {
@@ -27,7 +29,9 @@
       "desktop/internal/pluginservice/hostworkspaceread.go",
       "desktop/internal/pluginservice/hostworkspacewatch.go",
       "desktop/internal/pluginservice/hostworkflow.go",
-      "desktop/internal/workbench/plugin_workflow.go"
+      "desktop/internal/pluginservice/hostcontent.go",
+      "desktop/internal/workbench/plugin_workflow.go",
+      "desktop/internal/pluginservice/hostregistration_decoders_test.go"
     ]
   },
   "linux": {
@@ -39,7 +43,9 @@
       "desktop/internal/pluginservice/hostworkspaceread.go",
       "desktop/internal/pluginservice/hostworkspacewatch.go",
       "desktop/internal/pluginservice/hostworkflow.go",
-      "desktop/internal/workbench/plugin_workflow.go"
+      "desktop/internal/pluginservice/hostcontent.go",
+      "desktop/internal/workbench/plugin_workflow.go",
+      "desktop/internal/pluginservice/hostregistration_decoders_test.go"
     ]
   },
   "legacy": {

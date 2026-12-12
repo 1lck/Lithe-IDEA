@@ -5,7 +5,7 @@
   "capability": "从磁盘或市场安装插件，启用、停用、更新和确认卸载，并回收插件进程与状态。",
   "owner": "Extensions",
   "verification": "使用合成插件安装、停用、启用、更新和卸载，检查贡献随状态变化；卸载前保持多个项目打开，确认相关进程退出后才删除文件，停止失败时保留安装。",
-  "notes": "未提供版本回退操作；更新保留用户的禁用选择，停用和卸载需完成所有项目中所属进程的清理。Linux 插件安装在用户配置目录下，运行状态与插件版本目录分开保存。",
+  "notes": "未提供版本回退操作；更新保留用户的禁用选择，同一插件的安装、启停与卸载按（插件根目录, 插件 ID）跨项目标签和窗口串行执行并覆盖所有所属进程清理。已安装插件的贡献目录（语言、构建、调试、VCS、工具窗口、命令、Agent、输出链接与已安装页摘要）由 Rust Core 通过 plugins.installed.contributions 单次投影并按单个损坏清单故障隔离（#2363）。Linux 插件安装在用户配置目录下，运行状态与插件版本目录分开保存。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
@@ -15,7 +15,16 @@
       "desktop/internal/plugininstall/plugininstall.go",
       "desktop/internal/pluginmanager/pluginmanager.go",
       "desktop/internal/pluginservice/lifecycle.go",
-      "desktop/internal/workbench/plugins.go"
+      "desktop/internal/pluginservice/lifecycle_tx.go",
+      "desktop/internal/pluginservice/lifecycle_tx_test.go",
+      "desktop/internal/core/installed_contributions.go",
+      "desktop/internal/core/installed_contributions_test.go",
+      "desktop/internal/pluginservice/installed_snapshot.go",
+      "desktop/internal/pluginservice/installed_snapshot_test.go",
+      "desktop/internal/workbench/plugins.go",
+      "desktop/internal/workbench/plugin_programs.go",
+      "desktop/internal/workbench/plugin_displace.go",
+      "desktop/internal/workbench/plugin_lifecycle_tx_test.go"
     ]
   },
   "windows": {
@@ -27,7 +36,16 @@
       "desktop/internal/plugininstall/plugininstall.go",
       "desktop/internal/pluginmanager/pluginmanager.go",
       "desktop/internal/pluginservice/lifecycle.go",
-      "desktop/internal/workbench/plugins.go"
+      "desktop/internal/pluginservice/lifecycle_tx.go",
+      "desktop/internal/pluginservice/lifecycle_tx_test.go",
+      "desktop/internal/core/installed_contributions.go",
+      "desktop/internal/core/installed_contributions_test.go",
+      "desktop/internal/pluginservice/installed_snapshot.go",
+      "desktop/internal/pluginservice/installed_snapshot_test.go",
+      "desktop/internal/workbench/plugins.go",
+      "desktop/internal/workbench/plugin_programs.go",
+      "desktop/internal/workbench/plugin_displace.go",
+      "desktop/internal/workbench/plugin_lifecycle_tx_test.go"
     ]
   },
   "linux": {
@@ -39,7 +57,16 @@
       "desktop/internal/plugininstall/plugininstall.go",
       "desktop/internal/pluginmanager/pluginmanager.go",
       "desktop/internal/pluginservice/lifecycle.go",
+      "desktop/internal/pluginservice/lifecycle_tx.go",
+      "desktop/internal/pluginservice/lifecycle_tx_test.go",
+      "desktop/internal/core/installed_contributions.go",
+      "desktop/internal/core/installed_contributions_test.go",
+      "desktop/internal/pluginservice/installed_snapshot.go",
+      "desktop/internal/pluginservice/installed_snapshot_test.go",
       "desktop/internal/workbench/plugins.go",
+      "desktop/internal/workbench/plugin_programs.go",
+      "desktop/internal/workbench/plugin_displace.go",
+      "desktop/internal/workbench/plugin_lifecycle_tx_test.go",
       "desktop/internal/pluginpkg/dirs_other.go"
     ]
   },

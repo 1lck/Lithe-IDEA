@@ -99,6 +99,11 @@ func TestDeclaredServesTheBaselineOfEveryWiredCapability(t *testing.T) {
 		if name == "languageServers" {
 			wanted = []int{0, 1}
 		}
+		// Version 1 moves toolchain provider permissionDenied (-32082) and
+		// authorityUnsupported (-32083) off the relayed function error codes (#2260).
+		if name == "toolchainProviders" {
+			wanted = []int{0, 1}
+		}
 		if versions := declared[name]; !slices.Equal(versions, wanted) {
 			t.Fatalf("%s = %v, want %v", name, versions, wanted)
 		}

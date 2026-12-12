@@ -9,6 +9,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
 
 // agentTurnWith is conversation's first turn, in progress, with events applied.
@@ -77,7 +78,10 @@ func TestAgentToolDiffPreviewAndPermissionCardShowComputedDiff(t *testing.T) {
 	fixtureEvent(conversation.transcript, agents.Event{Kind: "toolCall", Turn: 1, ToolCallID: "t1", ToolKind: "edit", Status: "completed", Title: "Edit cart.go", Diff: diff})
 	conversation.toggleExpanded(conversation.transcript.ToolCall(1, "t1").Serial)
 	h.redraw()
-	for _, want := range []string{"View diff", "return 1", "return 2"} {
+	if !h.showsControl(i18n.Shared(h.app.language(), "desktop.agents.stream2.diffToggle")) {
+		t.Fatal("the opened step has no diff toggle")
+	}
+	for _, want := range []string{"return 1", "return 2"} {
 		if !h.shows(want) {
 			t.Fatalf("the opened step does not show %q", want)
 		}

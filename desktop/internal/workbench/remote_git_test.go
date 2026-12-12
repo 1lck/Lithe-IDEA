@@ -25,8 +25,10 @@ type remoteHostGit struct {
 	decisions []core.RemoteWorkspaceTrustDecision
 	trustErr  error
 	// repository is where the host's repository starts: "" for none, "." at the folder, "above"
-	// at the account's home folder, above the folder.
+	// at the account's home folder, above the folder. ignoreCase models the host repository's
+	// core.ignoreCase setting.
 	repository string
+	ignoreCase bool
 	// statuses are the sessions the status reads carried; classified are the paths Core was
 	// asked to classify, one batch each.
 	statuses   []string
@@ -123,13 +125,22 @@ func (k *remoteHostKernel) GitStatus(ctx context.Context, root string) (core.Git
 		})
 }
 
-func (k *remoteHostKernel) GitWatchContextOf(ctx context.Context, root string) (core.GitWatchContext, bool, error) {
+func (k *remoteHostKernel) watchContext(ctx context.Context, root string, includeIgnoreCase bool) (core.GitWatchContext, bool, error) {
 	type answer struct {
 		watch core.GitWatchContext
 		found bool
 	}
 	got, err := onHost(ctx, k, "git.watchContext", func() (answer, error) {
-		watch, found, err := k.Client.GitWatchContextOf(ctx, root)
+		var (
+			watch core.GitWatchContext
+			found bool
+			err   error
+		)
+		if includeIgnoreCase {
+			watch, found, err = k.Client.GitWatchContextWithIgnoreCase(ctx, root)
+		} else {
+			watch, found, err = k.Client.GitWatchContextOf(ctx, root)
+		}
 		return answer{watch, found}, err
 	}, func(repository string) (answer, error) {
 		if repository == "" {
@@ -137,9 +148,24 @@ func (k *remoteHostKernel) GitWatchContextOf(ctx context.Context, root string) (
 		}
 		top := remoteRepositoryTop(root, repository)
 		git := filepath.Join(top, ".git")
-		return answer{core.GitWatchContext{RepositoryRoot: top, GitDirectory: git, GitCommonDirectory: git}, true}, nil
+		watch := core.GitWatchContext{RepositoryRoot: top, GitDirectory: git, GitCommonDirectory: git}
+		if includeIgnoreCase {
+			k.mu.Lock()
+			ignoreCase := k.git.ignoreCase
+			k.mu.Unlock()
+			watch.IgnoreCase = &ignoreCase
+		}
+		return answer{watch, true}, nil
 	})
 	return got.watch, got.found, err
+}
+
+func (k *remoteHostKernel) GitWatchContextOf(ctx context.Context, root string) (core.GitWatchContext, bool, error) {
+	return k.watchContext(ctx, root, false)
+}
+
+func (k *remoteHostKernel) GitWatchContextWithIgnoreCase(ctx context.Context, root string) (core.GitWatchContext, bool, error) {
+	return k.watchContext(ctx, root, true)
 }
 
 func (k *remoteHostKernel) GitClassifyMetadataChanges(ctx context.Context, metadata core.GitMetadataContext, paths []string) ([]core.GitMetadataEvent, error) {
@@ -687,13 +713,52 @@ func TestRemoteWorkspaceExcludePreservesConcurrentEdit(t *testing.T) {
 	err := host.appendInfoExclude(ctx, filepath.Join(p.root, ".git"), func(existing []byte) (string, error) {
 		// The read has returned its version; change the host before the write.
 		k.put(exclude, "# concurrent edit\n")
-		return k.GitLocalExcludePlan(ctx, "out.log", existing)
+		return k.GitLocalExcludePlan(ctx, "out.log", existing, false)
 	})
 	if !errors.Is(err, documentio.ErrConflict) {
 		t.Fatalf("exclude returned %v, want a file version conflict", err)
 	}
 	if got, ok := k.file(exclude); !ok || got != "# concurrent edit\n" {
 		t.Fatalf("host exclude file is %q, want the concurrent edit intact", got)
+	}
+}
+
+func TestRemoteWorkspaceExcludeUsesHostIgnoreCase(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		ignoreCase bool
+		want       string
+	}{
+		{name: "ignoreCase=true", ignoreCase: true, want: "/out.log\n!/OUT*.LOG\n/out.log\n"},
+		{name: "ignoreCase=false", ignoreCase: false, want: "/out.log\n!/OUT*.LOG\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, k, _, logger := remoteWorkspaceHarness(t)
+			k.trustAtHost(core.WorkspaceTrusted, ".")
+			k.set(func(k *remoteHostKernel) { k.git.ignoreCase = tc.ignoreCase })
+			p := h.openRemoteTestProject(t)
+			h.awaitRemoteGit(p)
+
+			exclude := remoteTestFolder + "/.git/info/exclude"
+			k.put(exclude, "/out.log\n!/OUT*.LOG\n")
+			reads := len(k.hostGit().statuses)
+			genBefore := p.gitStatusGeneration.Load()
+
+			h.app.excludeLocally(p, core.GitChange{Path: "out.log"})
+			h.await("remote exclusion and host status reload", func() bool {
+				read := p.currentGitStatusRead()
+				return len(k.hostGit().statuses) > reads && p.gitStatusGeneration.Load() > genBefore && read != nil && read.completed
+			})
+			h.settle()
+
+			if got, ok := k.file(exclude); !ok || got != tc.want {
+				t.Fatalf("host exclude file = %q (ok=%v), want %q", got, ok, tc.want)
+			}
+			if got := countFailures(logger, "git_exclude"); got != 0 {
+				t.Fatalf("%d exclusions failed", got)
+			}
+			sessionKept(t, logger, p, "session-1")
+		})
 	}
 }
 

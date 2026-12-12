@@ -143,7 +143,7 @@ func (a *App) continueConversation(p *project, conversation *agentConversation, 
 	}
 	a.background(p, agentStartTimeout, func(ctx context.Context) func(*App) {
 		previous := oldID
-		var session string
+		var session, path string
 		var probe uint64
 		var err error
 		if reader != nil {
@@ -152,7 +152,7 @@ func (a *App) continueConversation(p *project, conversation *agentConversation, 
 		var update agents.ProjectionBatch
 		var transfer func() bool
 		if err == nil {
-			session, probe, err = a.startAgentSession(ctx, kernel, service, agent, root, sessionID, previous, base)
+			session, probe, path, err = a.startAgentSession(ctx, kernel, service, agent, root, sessionID, previous, base)
 			if err == nil {
 				transfer = context.AfterFunc(p.ctx, func() { a.closeUnclaimedAgentSession(kernel, session) })
 				update, err = kernel.ReadProjection(ctx, session, 0)
@@ -194,6 +194,7 @@ func (a *App) continueConversation(p *project, conversation *agentConversation, 
 			a.releaseConversationView(conversation)
 			next := agents.NewTranscript(session, agent.PluginID, agent.AgentID)
 			next.Install(update)
+			conversation.cliPath, conversation.cliUpdateNotice = path, 0
 			conversation.installResumedTranscript(next)
 			conversation.recovered = 0
 			conversation.questionDrafts = nil
@@ -252,19 +253,20 @@ func (conversation *agentConversation) installResumedTranscript(next *agents.Tra
 	conversation.prunedCount = -1
 	conversation.timed = 0
 	conversation.expandedDiff = nil
+	conversation.diffCollapsed = nil
+	conversation.diffUnified = nil
 }
 
-// resumeSessionRecordIn routes a historical conversation to its recorded project, just as the
-// management window does, opening it in an editor tab when inEditor is set. A record without a
-// directory uses the project already shown.
-func (a *App) resumeSessionRecordIn(p *project, session agents.RecordedSession, inEditor bool) {
+// resumeSessionRecord routes a historical conversation to its recorded project, just as the
+// management window does. A record without a directory uses the project already shown.
+func (a *App) resumeSessionRecord(p *project, session agents.RecordedSession) {
 	a.resumeSession(p, aiwindow.Resume{
 		PluginID: session.PluginID, AgentID: session.AgentID, SessionID: session.SessionID,
-		Cwd: session.Cwd, InEditor: inEditor,
+		Cwd: session.Cwd,
 	})
 }
 
-// resumeSessionWith resumes session as resumeSessionRecordIn does, and sends prompt as the
+// resumeSessionWith resumes session as resumeSessionRecord does, and sends prompt as the
 // conversation's next turn once it takes one, unless prompt is empty.
 func (a *App) resumeSessionWith(p *project, session agents.RecordedSession, prompt string) {
 	a.resumeSession(p, aiwindow.Resume{PluginID: session.PluginID, AgentID: session.AgentID, SessionID: session.SessionID, Cwd: session.Cwd, Prompt: prompt})
@@ -658,7 +660,6 @@ func (a *App) applyResumeHistory(conversation *agentConversation, result *agentR
 func (a *App) refreshRecordHistory(p *project) {
 	a.closeRecord()
 	a.agentsView.tab = agentsTabHistory
-	a.agentsView.railTab = agentRailHistory
 	a.openToolWindow(itemAgents)
 	a.refreshAgentHistory(p)
 }

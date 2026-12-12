@@ -301,9 +301,8 @@ func (a *App) runConfigMenu(c ui.C, row ui.Box, p *project, configuration core.R
 // drawRunConfigEditorPane declares the editor of a build provider run in the dialog:
 // arguments, working directory, environment, the provider's choices, the layer file the edit
 // is saved into and, last, the Before Launch section.
-func (a *App) drawRunConfigEditorPane(c ui.C, p *project, e *runConfigEditor) {
+func (a *App) drawRunConfigEditorPane(c ui.C, p *project, e *runConfigEditor, ready bool) {
 	language := a.language()
-	ready := e.ready()
 	ui.Column(c.Part("run-config-editor")).FillWidth().Gap(10).Children(func() {
 		ui.TextField(c.Part("arguments"), &e.arguments, i18n.Shared(language, "desktop.runConfig.arguments"), i18n.Shared(language, "desktop.runConfig.argumentsPlaceholder")).
 			FillWidth().Disabled(!ready)

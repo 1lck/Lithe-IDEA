@@ -78,7 +78,8 @@ func TestGitStatusLatestRequestWins(t *testing.T) {
 			p := h.app.project
 			h.app.loadGit(p)
 			older := k.next(t)
-			h.app.loadGit(p)
+			// An automatic read waits for the one that runs; a reload starts at once.
+			h.app.reloadGit(p)
 			newer := k.next(t)
 			newer <- gitStatusAnswer{status: gitOrderStatus(p, "new", 2)}
 			h.await("new status", func() bool { return p.git.branch() == "new" })
@@ -98,7 +99,7 @@ func TestGitStatusLatestFailureIsNotReplacedByOlderSuccess(t *testing.T) {
 	p := h.app.project
 	h.app.loadGit(p)
 	older := k.next(t)
-	h.app.loadGit(p)
+	h.app.reloadGit(p)
 	newer := k.next(t)
 	failure := errors.New("latest status failed")
 	newer <- gitStatusAnswer{err: failure}
@@ -107,6 +108,89 @@ func TestGitStatusLatestFailureIsNotReplacedByOlderSuccess(t *testing.T) {
 	h.settle()
 	if p.git.err != failure || !p.git.loaded {
 		t.Fatalf("latest failure was replaced: %+v", p.git)
+	}
+}
+
+// gitStatusContexts is gitStatusGate that also hands the test the context of each status read,
+// so it can see whether a read was stopped.
+type gitStatusContexts struct {
+	*gitStatusGate
+	contexts chan context.Context
+}
+
+func (k gitStatusContexts) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
+	k.contexts <- ctx
+	return k.gitStatusGate.GitStatus(ctx, root)
+}
+
+// runningGitStatus starts an automatic status read of the project and returns its answer and
+// the channel its context closes when the read is stopped.
+func runningGitStatus(t *testing.T) (*harness, *gitStatusGate, *project, chan gitStatusAnswer, <-chan struct{}) {
+	t.Helper()
+	h, k := gitOrderHarness(t)
+	contexts := make(chan context.Context, 4)
+	h.app.kernel = gitStatusContexts{k, contexts}
+	p := h.app.project
+	h.app.loadGit(p)
+	answer := k.next(t)
+	return h, k, p, answer, (<-contexts).Done()
+}
+
+func assertGitStatusStopped(t *testing.T, stopped <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-stopped:
+	default:
+		t.Fatal("the running status read was not stopped")
+	}
+}
+
+// Reads the observation asks for while one runs wait for it: its answer is published, and one
+// read follows for what changed meanwhile. Starting a read for each change would drop every
+// answer while changes keep coming faster than a read takes (#2864).
+func TestGitStatusObservationReadsWaitForTheRunningRead(t *testing.T) {
+	h, k := gitOrderHarness(t)
+	p := h.app.project
+	h.app.loadGit(p)
+	running := k.next(t)
+	h.app.loadGit(p)
+	h.app.loadGit(p)
+	running <- gitStatusAnswer{status: gitOrderStatus(p, "running", 1)}
+	h.await("the running read's status", func() bool { return p.git.branch() == "running" })
+	following := k.next(t)
+	following <- gitStatusAnswer{status: gitOrderStatus(p, "following", 2)}
+	h.await("the following read's status", func() bool { return p.git.branch() == "following" })
+	select {
+	case <-k.requests:
+		t.Fatal("more than one read followed the running one")
+	default:
+	}
+	h.settle()
+	assertGitOrder(t, p, "following", 2)
+}
+
+// A refresh the user asks for starts at once and stops the read that runs, whose answer it
+// replaces, instead of leaving its Git to run on.
+func TestGitStatusReloadStopsTheRunningRead(t *testing.T) {
+	h, k, p, running, stopped := runningGitStatus(t)
+	h.app.reloadGit(p)
+	reload := k.next(t)
+	assertGitStatusStopped(t, stopped)
+	reload <- gitStatusAnswer{status: gitOrderStatus(p, "reload", 2)}
+	running <- gitStatusAnswer{status: gitOrderStatus(p, "running", 1)}
+	h.settle()
+	assertGitOrder(t, p, "reload", 2)
+}
+
+// Entering safe mode while a read runs shows safe mode at once and stops that read's Git.
+func TestGitStatusSafeModeStopsTheRunningRead(t *testing.T) {
+	h, _, p, running, stopped := runningGitStatus(t)
+	h.app.applyProjectTrust(p, false)
+	assertGitStatusStopped(t, stopped)
+	running <- gitStatusAnswer{status: gitOrderStatus(p, "running", 1)}
+	h.settle()
+	if !p.git.safeMode {
+		t.Fatalf("Git status = %+v, want safe mode", p.git)
 	}
 }
 

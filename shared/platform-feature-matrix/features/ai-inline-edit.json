@@ -5,7 +5,7 @@
   "capability": "为选区或当前行生成修改，预览差异后接受，并支持撤销。",
   "owner": "AI",
   "verification": "选中代码或将光标放在非空行，按命令键或控制键加 K，选择供应商来源并输入指令；检查差异、接受与撤销，再修改原文确认过期结果不能应用，取消不改文件。",
-  "notes": "可选择已发现的供应商来源，未提供任意模型与密钥输入；使用本机配置中的模型与凭据。",
+  "notes": "可选择已发现的供应商来源，支持用户本机配置中的 http:// 与 https:// 端点，未提供任意模型与密钥输入；使用本机配置中的模型与凭据。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
@@ -14,7 +14,11 @@
       "desktop/internal/workbench/inlineedit_view.go",
       "desktop/internal/workbench/inlinediff.go",
       "desktop/internal/ai/inline_edit.go",
-      "desktop/internal/workbench/ai_generation.go"
+      "desktop/internal/ai/provider.go",
+      "desktop/internal/ai/http_test.go",
+      "desktop/internal/workbench/ai_generation.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -25,7 +29,11 @@
       "desktop/internal/workbench/inlineedit_view.go",
       "desktop/internal/workbench/inlinediff.go",
       "desktop/internal/ai/inline_edit.go",
-      "desktop/internal/workbench/ai_generation.go"
+      "desktop/internal/ai/provider.go",
+      "desktop/internal/ai/http_test.go",
+      "desktop/internal/workbench/ai_generation.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -36,7 +44,11 @@
       "desktop/internal/workbench/inlineedit_view.go",
       "desktop/internal/workbench/inlinediff.go",
       "desktop/internal/ai/inline_edit.go",
-      "desktop/internal/workbench/ai_generation.go"
+      "desktop/internal/ai/provider.go",
+      "desktop/internal/ai/http_test.go",
+      "desktop/internal/workbench/ai_generation.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   },
   "legacy": {

@@ -71,8 +71,42 @@ esac
 
 PACKAGE_DIR="$ROOT_DIR/dist/desktop/$GOOS-$ARCH"
 OUT_DIR="$ROOT_DIR/dist/autobuild"
-"$ROOT_DIR/scripts/desktop/package-desktop.sh" --arch "$ARCH" --format "$FORMATS" --out "$PACKAGE_DIR" --autobuild \
-    "${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}"
+if [[ "$GOOS" == linux && -n "${LITHE_LINUX_BUILD_ENV:-}" ]]; then
+    "$LITHE_LINUX_BUILD_ENV" exec "$ROOT_DIR/scripts/desktop/package-desktop.sh" --arch "$ARCH" --format "$FORMATS" --out "$PACKAGE_DIR" --autobuild \
+        "${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}"
+else
+    "$ROOT_DIR/scripts/desktop/package-desktop.sh" --arch "$ARCH" --format "$FORMATS" --out "$PACKAGE_DIR" --autobuild \
+        "${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}"
+fi
+
+if [[ "$GOOS" == linux && -n "${LITHE_LINUX_MAX_GLIBC:-}" ]]; then
+    STEM="lithe-$VERSION-linux-$ARCH"
+    TARBALL="$PACKAGE_DIR/$STEM.tar.gz"
+    if [[ ! -s "$TARBALL" ]]; then
+        printf '%s\n' "viva package did not produce $TARBALL." >&2
+        exit 1
+    fi
+    VERIFY_DIR="$(mktemp -d "$PACKAGE_DIR/.lithe-verify.XXXXXX")"
+    trap 'rm -rf -- "$VERIFY_DIR"' EXIT
+    EXTRACTED_PROGRAM="$VERIFY_DIR/lithe"
+    tar -xOzf "$TARBALL" "$STEM/lithe" > "$EXTRACTED_PROGRAM"
+    if [[ ! -s "$EXTRACTED_PROGRAM" ]]; then
+        printf '%s\n' "The extracted Linux program from $TARBALL is empty." >&2
+        exit 1
+    fi
+    if [[ "$ARCH" == amd64 ]]; then
+        RUST_TARGET="x86_64-unknown-linux-gnu"
+    else
+        RUST_TARGET="aarch64-unknown-linux-gnu"
+    fi
+    GLIBC_CHECK_TARGETS=("$EXTRACTED_PROGRAM")
+    STAGED_HELPER="$ROOT_DIR/.artifacts/desktop/lithe-core/$RUST_TARGET/release/bin/lithe-mcp"
+    if [[ -f "$STAGED_HELPER" ]]; then
+        GLIBC_CHECK_TARGETS+=("$STAGED_HELPER")
+    fi
+    node "$ROOT_DIR/scripts/desktop/verify/verify-linux-glibc.mjs" \
+        --max "$LITHE_LINUX_MAX_GLIBC" --arch "$ARCH" "${GLIBC_CHECK_TARGETS[@]}"
+fi
 
 # Even without a Developer ID, the assembled bundle must have a valid resource seal.
 # The linker's executable-only signature does not cover Info.plist or bundle resources.

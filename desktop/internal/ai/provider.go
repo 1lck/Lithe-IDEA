@@ -59,10 +59,22 @@ func (p Provider) Usable() bool {
 }
 
 // plan is the credential-free description Core plans a commit or pull request request for.
+// The endpoint comes from the user's own Codex or Claude configuration, so plain HTTP endpoints
+// (such as local or intranet gateways) are permitted while Core still rejects non-HTTP schemes
+// and embedded URL credentials.
 func (p Provider) plan() PlanProvider {
 	return PlanProvider{
 		ID: p.Source, Name: p.Name, Endpoint: p.Endpoint, Model: p.Model,
-		APIProtocol: p.Protocol, Authentication: p.Authentication, Source: p.Source, RequiresAPIKey: true,
+		APIProtocol: p.Protocol, Authentication: p.Authentication, Source: p.Source,
+		RequiresAPIKey: true, AllowsInsecureHTTP: true,
+	}
+}
+
+// inlineEdit is the credential-free provider description Core plans an inline edit request for.
+func (p Provider) inlineEdit() InlineEditProvider {
+	return InlineEditProvider{
+		WireProtocol: p.Protocol, Endpoint: p.Endpoint, RequiresAPIKey: true,
+		AllowsInsecureHTTP: true, AcceptsUnlistedModels: true, ChatTokenLimitField: "max_completion_tokens",
 	}
 }
 

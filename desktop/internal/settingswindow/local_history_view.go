@@ -328,6 +328,7 @@ func (w *window) localHistoryCard(c ui.C) {
 					placeholder = strconv.FormatUint(storage.usage.LimitBytes>>20, 10)
 				}
 				ui.TextField(c.Part("limit"), &d.limit, i18n.Shared(language, "native.localHistoryLimitPerProject"), placeholder).Width(80)
+				// i18n-exempt: unit: megabyte storage unit symbol
 				ui.Text(c, "MB").FontSize(12).Color(w.pal.text).Shrink(0)
 				// The stepper starts from the limit shown, or from Core's default when the field is empty.
 				stepLimit := func(delta int) {
@@ -364,8 +365,10 @@ func (w *window) localHistoryCard(c ui.C) {
 				}
 			})
 			if d.regexMode {
+				// i18n-exempt: example: regular expression pattern placeholder
 				ui.TextArea(c.Part("regexes"), &d.regexes, i18n.Shared(language, "native.regularExpressionIgnoreRules"), "(test|spec)/").FillWidth().Height(96)
 			} else {
+				// i18n-exempt: example: wildcard glob pattern placeholder
 				ui.TextArea(c.Part("patterns"), &d.patterns, i18n.Shared(language, "native.wildcardIgnoreRules"), "**/generated/").FillWidth().Height(120)
 			}
 			if d.regexMode && preview != nil && shown.regexes == key.regexes {
@@ -379,6 +382,7 @@ func (w *window) localHistoryCard(c ui.C) {
 					ui.Text(c, i18n.Shared(language, "native.testPath")).FontSize(12).Color(w.pal.text).Ellipsis()
 					w.infoButton(c, i18n.Shared(language, "native.typeAPathInsideTheProjectToCheckItAgainstTheRulesAboveAsYouEditThemWhetherLocalH0f31e93916"))
 				})
+				// i18n-exempt: example: relative file path placeholder
 				ui.TextField(c.Part("path"), &d.path, i18n.Shared(language, "native.testPath"), "src/generated/api.txt").Grow(1).MinWidth(0)
 			})
 			if key.path != "" && shown == key {

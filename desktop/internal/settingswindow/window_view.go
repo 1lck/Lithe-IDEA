@@ -768,6 +768,10 @@ func (w *window) footer(c ui.C) {
 			w.setTerminalScrollback(DefaultScrollback, true)
 			w.setTerminalCursor(CursorShapeBlock, CursorThicknessNormal, true)
 			w.setFonts(fontprefs.Default(), true)
+			w.setHideGitGutter(false, true)
+			w.setInlineGitBlame(false, true)
+			w.setHideChangeLists(false, true)
+			w.setHideParentReferences(false, true)
 			w.setGitConsole(core.GitConsolePreferences{}, true)
 			w.setGitLogLimits(DefaultGitLogLimit, DefaultGitLogMergedLimit)
 		}

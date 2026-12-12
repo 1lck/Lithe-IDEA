@@ -26,7 +26,9 @@
       "scripts/desktop/build-remote-server.sh",
       ".github/workflows/desktop-release.yml",
       "desktop/internal/workbench/remote_container.go",
-      "desktop/internal/workbench/remote_wsl.go"
+      "desktop/internal/workbench/remote_wsl.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -49,7 +51,9 @@
       "scripts/desktop/build-remote-server.sh",
       ".github/workflows/desktop-release.yml",
       "desktop/internal/workbench/remote_container.go",
-      "desktop/internal/workbench/remote_wsl.go"
+      "desktop/internal/workbench/remote_wsl.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -72,7 +76,9 @@
       "scripts/desktop/build-remote-server.sh",
       ".github/workflows/desktop-release.yml",
       "desktop/internal/workbench/remote_container.go",
-      "desktop/internal/workbench/remote_wsl.go"
+      "desktop/internal/workbench/remote_wsl.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   },
   "legacy": {

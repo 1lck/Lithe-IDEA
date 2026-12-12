@@ -18,7 +18,9 @@
       "desktop/internal/workbench/debug_start.go",
       "desktop/internal/core/run_discovery.go",
       "desktop/internal/workbench/toolchains_test.go",
-      "desktop/internal/workbench/debug_save_test.go"
+      "desktop/internal/workbench/debug_save_test.go",
+      "desktop/internal/workbench/runconfig_disabled_inputs_test.go",
+      "desktop/internal/workbench/runconfig_disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -33,7 +35,9 @@
       "desktop/internal/workbench/debug_start.go",
       "desktop/internal/core/run_discovery.go",
       "desktop/internal/workbench/toolchains_test.go",
-      "desktop/internal/workbench/debug_save_test.go"
+      "desktop/internal/workbench/debug_save_test.go",
+      "desktop/internal/workbench/runconfig_disabled_inputs_test.go",
+      "desktop/internal/workbench/runconfig_disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -48,7 +52,9 @@
       "desktop/internal/workbench/debug_start.go",
       "desktop/internal/core/run_discovery.go",
       "desktop/internal/workbench/toolchains_test.go",
-      "desktop/internal/workbench/debug_save_test.go"
+      "desktop/internal/workbench/debug_save_test.go",
+      "desktop/internal/workbench/runconfig_disabled_inputs_test.go",
+      "desktop/internal/workbench/runconfig_disabled_inputs_visual_test.go"
     ]
   },
   "legacy": {

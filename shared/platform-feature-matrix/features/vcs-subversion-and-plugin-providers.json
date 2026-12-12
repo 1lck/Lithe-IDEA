@@ -15,7 +15,9 @@
       "desktop/internal/workbench/vcs.go",
       "desktop/internal/workbench/vcs_view.go",
       "desktop/internal/workbench/vcs_owner.go",
-      "desktop/internal/workbench/vcs_test.go"
+      "desktop/internal/workbench/vcs_test.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -27,7 +29,9 @@
       "desktop/internal/workbench/vcs.go",
       "desktop/internal/workbench/vcs_view.go",
       "desktop/internal/workbench/vcs_owner.go",
-      "desktop/internal/workbench/vcs_test.go"
+      "desktop/internal/workbench/vcs_test.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -39,7 +43,9 @@
       "desktop/internal/workbench/vcs.go",
       "desktop/internal/workbench/vcs_view.go",
       "desktop/internal/workbench/vcs_owner.go",
-      "desktop/internal/workbench/vcs_test.go"
+      "desktop/internal/workbench/vcs_test.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
     ]
   },
   "legacy": {
