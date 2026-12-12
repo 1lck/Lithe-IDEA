@@ -1,0 +1,4 @@
+interface:
+  display_name: "Lithe 代码审查"
+  short_description: "面向 Lithe-IDEA 的高信号轻量 PR 与 diff 审查（6 项机械抓手 + 核心红线）"
+  default_prompt: "使用 $lithe-code-review 审查指定 PR 或当前分支改动，重点捞出行为回归、漏接线、状态生命周期与测试假绿。"

@@ -6,10 +6,44 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { classifySource, run, runWithCoverage, scanFile } from "./verify-test-stability.mjs";
+import { classifySource, reconcile, run, runWithCoverage, scanFile } from "./verify-test-stability.mjs";
 
 const scannerSource = readFileSync(new URL("./verify-test-stability.mjs", import.meta.url), "utf8");
-const goSource = "package sample\nfunc TestWait(t *testing.T) { time.Sleep(time.Second) }\n";
+const goSleepSource = "package sample\nfunc TestWait(t *testing.T) { time.Sleep(time.Second) }\n";
+const goCleanSource = [
+  "package sample",
+  "func TestClean(t *testing.T) {",
+  '  _ = "time.Sleep(time.Second)"',
+  "  _ = `",
+  "    time.Sleep(time.Second)",
+  "    go func() { t.Fatalf(\"inside raw string\") }()",
+  "  `",
+  "  /* time.Sleep(time.Second) */",
+  "  // go func() { t.Fatalf(\"comment\") }()",
+  "  // Word boundary: `argo func` must not start a goroutine region.",
+  "  _ = argo(func() { t.Fatalf(\"synchronous callback is allowed\") })",
+  "  t.Fatalf(\"main goroutine fatal is allowed\")",
+  "}",
+  "",
+].join("\n");
+const goGoroutineFatalSource = [
+  "package sample",
+  "func TestBadGoroutine(t *testing.T) {",
+  "  go func(done chan struct{}) {",
+  "    t.Fatalf(\"must not fatal in goroutine\")",
+  "  }(nil)",
+  "  go func() { t.FailNow() }()",
+  "}",
+  "",
+].join("\n");
+const goAllowedSleepSource = [
+  "package sample",
+  "func TestAllowed(t *testing.T) {",
+  "  // test-stability: allow(go-real-sleep) reason: OS filesystem mtime granularity requires a real clock tick",
+  "  time.Sleep(10 * time.Millisecond)",
+  "}",
+  "",
+].join("\n");
 const rustSource = "#[test]\nfn waits() { thread::sleep(Duration::from_secs(1)); }\n";
 
 function fixture(t) {
@@ -39,22 +73,44 @@ function fixture(t) {
   return { root, put, git, cli };
 }
 
-await test("source classification distinguishes Rust rules from uncovered desktop Go tests", { timeout: 5_000 }, () => {
+await test("source classification covers Rust and desktop Go tests while ignoring retired paths", { timeout: 5_000 }, () => {
   assert.equal(classifySource("rust/crates/core/src/lib.rs"), "rust");
   for (const source of ["desktop/search_test.go", "desktop/internal/run/run_windows_test.go", "desktop/internal/run/run_darwin_test.go"]) {
-    assert.equal(classifySource(source), "uncovered-go");
+    assert.equal(classifySource(source), "go");
   }
   for (const source of ["desktop/search.go", "other/sample_test.go", "macos/Tests/Old.swift", "Plugins/mac/Tests/Old.swift", "windows/tauri/src/example.test.ts"]) {
     assert.equal(classifySource(source), null);
-    assert.deepEqual(scanFile(source, "gate.wait(); setTimeout(work, 1);"), []);
+    assert.deepEqual(scanFile(source, "gate.wait(); setTimeout(work, 1); time.Sleep(1);"), []);
   }
   assert.deepEqual(scanFile("rust/crates/core/src/lib.rs", rustSource).map(({ rule }) => rule), ["rust-real-sleep"]);
-  assert.deepEqual(scanFile("rust/crates/core/src/lib.rs", rustSource, null, "windows").map(({ rule }) => rule), ["rust-real-sleep"]);
+  assert.deepEqual(scanFile("desktop/sample_test.go", goSleepSource).map(({ rule }) => rule), ["go-real-sleep"]);
+  assert.deepEqual(scanFile("desktop/sample_test.go", goCleanSource), []);
+  assert.deepEqual(scanFile("desktop/sample_test.go", goAllowedSleepSource), []);
+  assert.deepEqual(
+    scanFile("desktop/sample_test.go", goGoroutineFatalSource).map(({ rule }) => rule),
+    ["go-fatal-in-goroutine", "go-fatal-in-goroutine"],
+  );
 });
 
-await test("all platform invocations expose missing Go coverage without changing run's result shape", { timeout: 5_000 }, (t) => {
+await test("Go static ratchet ignores moved sleeps and flags newly added or duplicated ones", { timeout: 5_000 }, () => {
+  const moved = reconcile({
+    headFiles: new Map([["desktop/new_test.go", { content: goSleepSource, addedLines: null }]]),
+    baseFiles: new Map([["desktop/old_test.go", goSleepSource]]),
+  });
+  assert.deepEqual(moved, { violations: [], moved: 1 });
+
+  const duplicated = "package sample\nfunc TestWait(t *testing.T) {\n  time.Sleep(time.Second)\n  time.Sleep(time.Second)\n}\n";
+  const dupResult = reconcile({
+    headFiles: new Map([["desktop/old_test.go", { content: duplicated, addedLines: new Set([4]) }]]),
+    baseFiles: new Map([["desktop/old_test.go", "package sample\nfunc TestWait(t *testing.T) {\n  time.Sleep(time.Second)\n}\n"]]),
+  });
+  assert.equal(dupResult.violations.length, 1);
+  assert.equal(dupResult.violations[0].rule, "go-real-sleep");
+});
+
+await test("all platform invocations scan desktop Go test files consistently", { timeout: 5_000 }, (t) => {
   const f = fixture(t);
-  f.put("desktop/internal/example_test.go", goSource);
+  f.put("desktop/internal/example_test.go", goCleanSource);
   f.put("desktop/internal/editor/textmate/testdata/sample.rs", "#[test]\nfn sample() { assert_eq!(1, 1); }\n");
   f.put("rust/crates/core/src/main.rs", "fn main() {}\n");
   for (const platform of ["all", "macos", "windows"]) {
@@ -62,18 +118,15 @@ await test("all platform invocations expose missing Go coverage without changing
     assert.deepEqual(run(options), { violations: [], moved: 0 });
     assert.deepEqual(runWithCoverage(options), {
       violations: [], moved: 0,
-      coverage: { rustFiles: [], uncoveredGoFiles: ["desktop/internal/example_test.go"] },
+      coverage: { rustFiles: [], goFiles: ["desktop/internal/example_test.go"] },
     });
     const result = f.cli("--all", "--platform", platform);
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /coverage unavailable for 1 desktop Go test file/);
-    assert.match(result.stdout, /DesktopGo timing and race checks/);
-    assert.match(result.stdout, /static scan N\/A/);
-    assert.doesNotMatch(result.stdout, /check passed/);
+    assert.match(result.stdout, /passed for 1 desktop Go test file/);
   }
 });
 
-await test("revision and working-tree classification include tracked and untracked Go tests accurately", { timeout: 10_000 }, (t) => {
+await test("revision and working-tree scans catch tracked and untracked Go regressions", { timeout: 10_000 }, (t) => {
   const f = fixture(t);
   f.git("init", "-q");
   f.git("config", "user.name", "Stability Test");
@@ -82,18 +135,22 @@ await test("revision and working-tree classification include tracked and untrack
   f.git("add", ".");
   f.git("commit", "-qm", "baseline");
   const base = f.git("rev-parse", "HEAD");
-  f.put("desktop/example_test.go", goSource);
+  f.put("desktop/example_test.go", goSleepSource);
   f.git("add", ".");
   f.git("commit", "-qm", "tracked Go regression");
   const head = f.git("rev-parse", "HEAD");
-  f.put("desktop/internal/other_test.go", goSource);
+  f.put("desktop/internal/other_test.go", goGoroutineFatalSource);
+
   const revision = runWithCoverage({ root: f.root, base, head, platform: "windows" });
-  assert.deepEqual(revision.coverage, { rustFiles: [], uncoveredGoFiles: ["desktop/example_test.go"] });
+  assert.deepEqual(revision.coverage, { rustFiles: [], goFiles: ["desktop/example_test.go"] });
+  assert.deepEqual(revision.violations.map(({ rule }) => rule), ["go-real-sleep"]);
+
   const working = runWithCoverage({ root: f.root, platform: "macos" });
-  assert.deepEqual(working.coverage, { rustFiles: [], uncoveredGoFiles: ["desktop/internal/other_test.go"] });
+  assert.deepEqual(working.coverage, { rustFiles: [], goFiles: ["desktop/internal/other_test.go"] });
+  assert.deepEqual(working.violations.map(({ rule }) => rule), ["go-fatal-in-goroutine", "go-fatal-in-goroutine"]);
 });
 
-await test("zero applicable sources are N/A and real Rust violations still fail the CLI", { timeout: 5_000 }, (t) => {
+await test("zero applicable sources are N/A and real Rust/Go violations fail the CLI", { timeout: 5_000 }, (t) => {
   const f = fixture(t);
   f.put("README.md", "No applicable source files.\n");
   f.put("desktop/internal/editor/textmate/testdata/sample.rs", "#[test]\nfn sample() { assert_eq!(1, 1); }\n");
@@ -109,18 +166,18 @@ await test("zero applicable sources are N/A and real Rust violations still fail 
   assert.match(sampleFailure.stderr, /\[rust-real-sleep\]/);
   f.put("desktop/internal/editor/textmate/testdata/sample.rs", "fn main() {}\n");
 
-  f.put("desktop/example_test.go", goSource);
+  f.put("desktop/example_test.go", goSleepSource);
   f.put("rust/crates/core/src/lib.rs", rustSource);
   const failed = f.cli("--all");
   assert.equal(failed.status, 1);
-  assert.match(failed.stdout, /coverage unavailable for 1 desktop Go test file/);
+  assert.match(failed.stderr, /\[go-real-sleep\]/);
   assert.match(failed.stderr, /\[rust-real-sleep\]/);
   assert.doesNotMatch(failed.stdout, /check passed/);
 });
 
 await test("symlinked CLI invocation executes the scanner instead of exiting 0", { timeout: 5_000 }, (t) => {
   const f = fixture(t);
-  f.put("desktop/example_test.go", goSource);
+  f.put("desktop/example_test.go", goSleepSource);
   f.put("rust/crates/core/src/lib.rs", rustSource);
   const link = path.join(f.root, "verify-link.mjs");
   try {
@@ -135,6 +192,6 @@ await test("symlinked CLI invocation executes the scanner instead of exiting 0",
   const result = spawnSync(process.execPath, [link, "--all"], { cwd: f.root, encoding: "utf8", timeout: 5_000 });
   assert.equal(result.error, undefined, String(result.error));
   assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stderr, /\[go-real-sleep\]/);
   assert.match(result.stderr, /\[rust-real-sleep\]/);
-  assert.match(result.stdout, /coverage unavailable for 1 desktop Go test file/);
 });

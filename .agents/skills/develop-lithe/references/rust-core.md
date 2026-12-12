@@ -31,4 +31,4 @@
 - 实现内部用 `//` 解释不明显的兼容性、确定性、顺序、安全、性能或跨平台约束。
 - 测试名和断言不足以说明意图时，补充场景、回归风险或保护边界。
 - 不得为凑覆盖率复述赋值、声明或名称，不得给简单访问器和直接控制流机械加注释。
-- Core 改动先在 Core 仓库根运行 `scripts/rust-core/verify-rust-core-comments.sh`（传入 crate 目录名时 Rustdoc 只构建这些 crate，文本检查仍覆盖全部 crate），通过后再运行较慢的 Core 检查；内部类型的语义注释仍须人工复核。
+- Core 改动先在 `Lithe-core-rust` 仓库根运行 `scripts/rust-core/verify-rust-core-comments.sh`（传入 crate 目录名时 Rustdoc 只构建这些 crate，文本检查仍覆盖全部 crate），通过后再运行较慢的 Core 检查；内部类型的语义注释仍须人工复核。
