@@ -2,10 +2,10 @@
   "id": "terminal-interaction",
   "area": "工作台",
   "group": "终端",
-  "capability": "终端支持文本和图片粘贴、选区复制与搜索、块选择及光标设置",
+  "capability": "终端支持文本和图片粘贴、选区复制与搜索、块选择、字号缩放及光标设置",
   "owner": "Terminal",
-  "verification": "在终端拖选复制、块选择并按选中文字搜索，粘贴文本和剪贴板图片，调整面板大小；修改光标形状和粗细；Windows 有选区时按 Ctrl+C 复制，无选区时检查中断命令。",
-  "notes": "macOS 使用 Command 复制粘贴，可设置 Option 作为 Meta，并优先选择可用图标字体；Linux 使用 Ctrl+Shift 复制粘贴，普通 Ctrl+C 始终交给程序；Windows 普通 Ctrl+C 仅在有选区时复制。图片粘贴仅本地终端，写入用户缓存后粘贴路径。",
+  "verification": "在终端拖选复制、块选择并按选中文字搜索，粘贴文本和剪贴板图片，使用主键+=/-/0 或主键+滚轮缩放并重置终端字体大小且确认重启后保留、编辑器折叠快捷键不受影响，调整面板大小；修改光标形状和粗细；Windows 有选区时按 Ctrl+C 复制，无选区时检查中断命令。",
+  "notes": "macOS 使用 Command 复制粘贴和字号缩放（⌘=/⌘+/⌘-/⌘0 与 ⌘+滚轮），可设置 Option 作为 Meta，并优先选择可用图标字体；Windows 与 Linux 使用 Ctrl+=/Ctrl++/Ctrl+-/Ctrl+0 与 Ctrl+滚轮缩放终端字体，程序开启鼠标上报时滚轮继续透传给程序；Linux 使用 Ctrl+Shift 复制粘贴，普通 Ctrl+C 始终交给程序；Windows 普通 Ctrl+C 仅在有选区时复制。图片粘贴仅本地终端，写入用户缓存后粘贴路径。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -14,6 +14,8 @@
       "desktop/internal/termview/selection.go",
       "desktop/internal/termview/find.go",
       "desktop/internal/termview/paint.go",
+      "desktop/internal/workbench/terminal_zoom.go",
+      "desktop/internal/workbench/terminal_menu.go",
       "desktop/internal/workbench/terminal_paste_image.go",
       "desktop/internal/workbench/terminal_env.go",
       "desktop/internal/workbench/fonts.go"
@@ -27,6 +29,8 @@
       "desktop/internal/termview/selection.go",
       "desktop/internal/termview/find.go",
       "desktop/internal/termview/paint.go",
+      "desktop/internal/workbench/terminal_zoom.go",
+      "desktop/internal/workbench/terminal_menu.go",
       "desktop/internal/workbench/terminal_paste_image.go",
       "desktop/internal/workbench/terminal_env.go",
       "desktop/internal/workbench/fonts.go"
@@ -40,6 +44,8 @@
       "desktop/internal/termview/selection.go",
       "desktop/internal/termview/find.go",
       "desktop/internal/termview/paint.go",
+      "desktop/internal/workbench/terminal_zoom.go",
+      "desktop/internal/workbench/terminal_menu.go",
       "desktop/internal/workbench/terminal_paste_image.go",
       "desktop/internal/workbench/terminal_env.go",
       "desktop/internal/workbench/fonts.go"

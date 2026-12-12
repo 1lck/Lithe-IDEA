@@ -8,12 +8,18 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/term"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/keymap"
 )
 
 // wheelStepLimit caps how many wheel reports, or arrow keys standing in for them, one
 // scroll event sends. A fast flick can carry dozens of lines, and a program that is busy
 // would take them all as a burst of scrolling long after the wheel stopped.
 const wheelStepLimit = 5
+
+// zoomTrackpadUnit is how far a precise (trackpad) primary+wheel gesture must travel,
+// in logical pixels, to change the terminal font size by one point (ported from motty
+// c68a93b0).
+const zoomTrackpadUnit = float32(60)
 
 // clipboardAction is what a clipboard chord asks of the terminal.
 type clipboardAction uint8
@@ -333,6 +339,13 @@ func (v *View) Scroll(event gfx.ScrollEvent) (gfx.EventResult, bool) {
 		event.Modifiers&gfx.ModifierShift == 0 {
 		return v.mouseScroll(event), true
 	}
+	// When nothing is reporting the mouse, the primary modifier plus the wheel resizes the
+	// terminal's font (Command on macOS, Control on Windows and Linux). Shift keeps the
+	// wheel scrolling the terminal, and the other modifier stays with the platform.
+	if v.cfg.Zoom != nil && event.Target == v.cfg.HitID &&
+		event.Modifiers&keymap.Primary != 0 && event.Modifiers&gfx.ModifierShift == 0 {
+		return v.zoomScroll(event), true
+	}
 	if modes.AltScreen && (modes.Mouse != term.MouseOff || !modes.AlternateScroll) {
 		return handled, true
 	}
@@ -355,6 +368,29 @@ func (v *View) Scroll(event gfx.ScrollEvent) (gfx.EventResult, bool) {
 		return handled, true
 	}
 	return v.scrollView(-lines), true
+}
+
+// zoomScroll turns a primary-modifier wheel or trackpad scroll into a font-size step,
+// matching Motty c68a93b0: a classic wheel moves one point per notch, and a precise
+// trackpad gesture accumulates until it reaches zoomTrackpadUnit so the size never races
+// ahead of the fingers. Scrolling up (negative DeltaY) enlarges the text.
+func (v *View) zoomScroll(event gfx.ScrollEvent) gfx.EventResult {
+	steps := 0
+	if event.Precise {
+		v.zoomWheel += -event.DeltaY / zoomTrackpadUnit
+		steps = int(v.zoomWheel)
+		v.zoomWheel -= float32(steps)
+	} else if event.DeltaY != 0 {
+		steps = 1
+		if event.DeltaY > 0 {
+			steps = -1
+		}
+	}
+	if steps == 0 {
+		return gfx.EventResult{Handled: true}
+	}
+	v.cfg.Zoom(steps)
+	return gfx.EventResult{Handled: true, Repaint: true}
 }
 
 // mouseScroll reports the wheel to a program that asked for the mouse, as wheel presses at

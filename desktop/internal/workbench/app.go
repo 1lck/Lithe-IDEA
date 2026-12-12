@@ -1061,6 +1061,9 @@ type App struct {
 	// term is what the frame being painted declared for the terminals, and the gesture that
 	// drags a terminal's tab (see terminal.go and tabdrag.go).
 	term terminalUI
+	// termZoom holds the debounced save timer for primary+wheel terminal font zoom
+	// (see terminal_zoom.go).
+	termZoom terminalZoomState
 	// listShells finds the installed shells for the new-terminal menu and the Terminal
 	// settings page. It runs off the window thread; tests replace it.
 	listShells func() []localshell.Choice
@@ -1543,6 +1546,7 @@ func (a *App) systemAppearanceChanged() {
 // closed releases auxiliary windows. Project close requests run before OnClosed,
 // and shutdownSessions takes care of projects left over when the loop returns.
 func (a *App) closed() {
+	a.stopTerminalZoomSave()
 	a.cancelGitHubAccount()
 	a.unsubscribeSettings()
 	a.closeClone()

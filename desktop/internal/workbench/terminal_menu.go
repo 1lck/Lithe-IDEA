@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/termview"
 	"github.com/vivaui/viva/app"
@@ -53,6 +54,27 @@ func (a *App) terminalMenu(c ui.C, box ui.Box, t *terminal) {
 			c.After(func() {
 				a.performed("terminal.clear", surfaceContextMenu)
 				t.view.Clear()
+			})
+		}
+		menu.Separator()
+		primary := primaryModifier()
+		size := a.terminalFontSize()
+		if menu.Item(i18n.Shared(lang, "desktop.terminal.zoomIn")).Keys(primary, "=").Disabled(size >= fontprefs.MaxSize).Clicked() {
+			c.After(func() {
+				a.performed("terminal.zoomIn", surfaceContextMenu)
+				a.zoomTerminal(1, false)
+			})
+		}
+		if menu.Item(i18n.Shared(lang, "desktop.terminal.zoomOut")).Keys(primary, "-").Disabled(size <= fontprefs.MinSize).Clicked() {
+			c.After(func() {
+				a.performed("terminal.zoomOut", surfaceContextMenu)
+				a.zoomTerminal(-1, false)
+			})
+		}
+		if menu.Item(i18n.Shared(lang, "desktop.terminal.zoomReset")).Keys(primary, "0").Disabled(size == fontprefs.DefaultSize).Clicked() {
+			c.After(func() {
+				a.performed("terminal.zoomReset", surfaceContextMenu)
+				a.zoomTerminal(0, true)
 			})
 		}
 		menu.Separator()
