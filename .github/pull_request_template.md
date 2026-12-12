@@ -168,7 +168,7 @@ feat 和 fix 必填，docs 和 release 只处理确实涉及的组。每组的�
 规则见 `.agents/skills/develop-lithe/references/logging.md` 和固定 Core 修订的 `rust/logging/README.md`。
 -->
 
-- [ ] 已接入统一日志系统：事件先在固定 Core 修订的 `rust/logging/events/<root>.json` 声明，再用生成的事件类型和 span 记录；没有直接写 `fmt.Print` / `log` / `slog` / stderr 或手写事件 ID
+- [ ] 已接入统一日志系统：事件先在固定 Core 修订的 `rust/logging/events/<root>.json` 声明，桌面端用源码常量事件 ID/字段键与 `core.LogErrorFields` 经统一写入器记录并跑通 `TestEveryLoggedEventIsAcceptedByTheKernel`；没有直接写 `fmt.Print` / `log` / `slog` / stderr
 - [ ] 一个操作只有一条终态，错误只在处理它的边界记录一次；高频路径没有用 INFO 逐项输出
 - [ ] 没有记录源码、编辑内容、环境变量值、命令输出、凭据；路径用 `path`、错误用 `error` 类型，动态通道段来自已校验的 ID
 - [ ] 仓库无独立日志自动校验脚本时，已在“验证”一节如实写明未自动化校验边界，不记为通过
@@ -177,7 +177,7 @@ feat 和 fix 必填，docs 和 release 只处理确实涉及的组。每组的�
 
 <!-- 触发：任何会显示给用户的文字（错误、弹窗、按钮、状态、通知、占位符、提示、无障碍标签、菜单与窗口标题）。 -->
 
-- [ ] 宿主文案都走共享 i18n：在 `shared/i18n/` 补齐中英词条，运行 `node scripts/i18n/generate-i18n.mjs` 并提交生成结果，没有手改生成文件；Viva 代码通过 `desktop/internal/i18n/` 的接口读取
+- [ ] 宿主文案都走共享 i18n：在 `shared/i18n/` 补齐中英词条（含数量英文词条写数中性并在 `desktop/internal/i18n/count_language_test.go` 登记），运行 `node scripts/i18n/generate-i18n.mjs` 并提交生成结果，没有手改生成文件；Viva 代码通过 `desktop/internal/i18n/` 的接口读取
 - [ ] 插件提供的文字（清单标题和说明、插件界面、插件后端消息）由插件自己翻译，没有写进 `shared/i18n/`
 - [ ] 已运行 `node scripts/i18n/verify-app-language-localization.mjs` 和 `node scripts/i18n/generate-i18n.mjs --check`，没有放宽脚本或扩大豁免名单
 

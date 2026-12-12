@@ -157,7 +157,9 @@ rg -n -i 'io\.github\.lithe-idea\.|lithe-idea/lithe-plugin-|PLUGIN_(ARCHIVE|MANI
 
 宿主所有用户可见文案必须走 `shared/i18n/`（规则见 `shared/i18n/README.md`），插件文案由插件自译不得写入 `shared/i18n/`。桌面端一律经 `desktop/internal/i18n` 的 `i18n.Shared` / `i18n.SharedFormat` 读取，不得在 Go 硬编码或分段拼接翻译。
 
-新增或修改文案在同一次改动完成：在 `shared/i18n/messages.json`（或 `features/<feature>.json`）声明（平台标 `desktop`，参数 `{name}`）→ 补齐 `en-US.json` 与 `zh-CN.json` → 运行 `node scripts/i18n/generate-i18n.mjs` 提交生成文件（不手改 `*.generated.*`）→ 跑第十一节三项 i18n 检查。不得放宽校验脚本或藏进变量绕过；上游诊断、用户代码、Agent 输出与日志标识保持原文。
+新增或修改文案在同一次改动完成：在 `shared/i18n/messages.json`（或 `features/<feature>.json`）声明（平台标 `desktop`，参数 `{name}`）→ 补齐 `en-US.json` 与 `zh-CN.json` → 运行 `node scripts/i18n/generate-i18n.mjs` 提交生成文件（不手改 `*.generated.*`）→ 跑第十一节三项 i18n 检查。
+- **含数量的英文文案**：默认写成数中性表达（如 `Files: {count}`、`Matches: {count}`），避免 `1 files` 语法错误且不在 Go 另写复数分支；新增或修改含数量词条时，同步在 `desktop/internal/i18n/count_language_test.go` 补 `1` 与多项回归断言。
+- **AST 校验**：`verify-app-language-localization.mjs` 已做 Go AST 分析，不得把展示文案藏进变量、常量或结构体字段绕过，也不得放宽豁免名单；上游诊断、用户代码、Agent 输出与日志标识保持原文。
 
 ### 滚动内容与连续列表
 
@@ -171,7 +173,7 @@ rg -n -i 'io\.github\.lithe-idea\.|lithe-idea/lithe-plugin-|PLUGIN_(ARCHIVE|MANI
 
 - 使用 `gofmt` 与 `desktop/go.mod` 固定依赖；所有桌面端 `go` 命令通过 `scripts/desktop/desktop-go.sh` 运行。
 - Viva 固定到 fork [Lithe-IDEA/Lithe-viva](https://github.com/Lithe-IDEA/Lithe-viva) `main` 的 commit（见 `.agents/notes/implemented/process/2026-11-11-viva-fork-maintenance-and-commit-pin.md`）：Viva 缺陷在 fork 修复、向 `vivaui/viva` 提 PR 后再升 `replace`，不在应用层绕过；fork `main` 只用 merge；脚本调用 Viva CLI 不得用 `go run`/`go install ...@<版本>`（会忽略 `replace`）。
-- 界面统一一窗一 Page（`ui.NewPage` / `func (m *model) page(c ui.C)`），不新写 `*ui.Frame`；面板/弹窗写成组件函数，后台工作用 `ui.Effect`，逻辑与绘制分文件。
+- 界面统一一窗一 Page（`ui.NewPage` / `func (m *model) page(c ui.C)`，Viva 写法参考 `Lithe-viva` 仓库 `docs/skills/building-with-viva/SKILL.md`），不新写 `*ui.Frame`；面板/弹窗写成组件函数，后台工作用 `ui.Effect`，逻辑与绘制分文件。
 - **高频易错点（写 Viva UI 必看）**：兄弟 `Key`/`KeyInt` 唯一（合并数据用 `rowkey.Keys.Next`，不连写 `.Key().Key()`）、不给无身份叶子/未打开弹层传名、`.Changed()` 绝不包进 `c.After`、重绘不覆盖聚焦输入框、滚动区用 `ui.Scroll` 别给 `ui.Column` 挂 `.Scrollbars()`、不嵌套 `ui.List`、窄行徽标加 `.Shrink(0)`、UI 测试必跑 `-tags dev`。完整说明与对错示例见[Viva 界面基线与高频易错点](references/viva-ui.md)。
 
 ### Rust

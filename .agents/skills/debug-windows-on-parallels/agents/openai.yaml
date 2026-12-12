@@ -1,0 +1,4 @@
+interface:
+  display_name: "Parallels Windows 验收"
+  short_description: "从 macOS 经本地 Parallels Windows 虚拟机构建、测试和诊断 Viva 客户端"
+  default_prompt: "使用 $debug-windows-on-parallels 在本地 Parallels Windows 虚拟机中构建、验证并清理本次任务环境。"
