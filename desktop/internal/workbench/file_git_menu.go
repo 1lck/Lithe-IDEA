@@ -1,6 +1,8 @@
 package workbench
 
 import (
+	"slices"
+
 	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -127,7 +129,7 @@ func (a *App) fileGitMenu(c ui.C, p *project, menu *ui.MenuItems, full string, d
 				a.gitHunkMenu(c, p, d, sub, line)
 			}
 		}
-		a.gitFileCompareMenu(c, p, sub, repoID, root, rel)
+		a.gitFileCompareMenu(c, p, sub, repoID, root, rel, session)
 		if actions.Rollback && hasChange && projectFile {
 			change := *menuState.Change
 			sub.Separator()
@@ -166,32 +168,65 @@ func (a *App) gitHunkMenu(c ui.C, p *project, d *document, menu *ui.MenuItems, l
 	})
 }
 
-// gitCompareMenu declares the repository-wide compare submenu: each local branch of the log's
-// repository, and the working tree's differences with it.
-func (a *App) gitCompareMenu(c ui.C, p *project, sub *ui.MenuItems) {
-	lang := a.language()
+// localCompareBranches collects all local branch references in order.
+func localCompareBranches(references []core.GitReference) []core.GitReference {
 	var branches []core.GitReference
-	for _, r := range p.log.refs.References {
-		if r.Kind == "local" && len(branches) < gitMenuBranches {
+	for _, r := range references {
+		if r.Kind == "local" {
 			branches = append(branches, r)
 		}
 	}
-	if len(branches) == 0 {
+	return branches
+}
+
+// compareBranchSubmenu declares the Compare with Branch submenu for root (and exact path rel
+// when non-empty). When branches exceeds gitMenuBranches, it appends Other Branches… to open
+// a searchable picker across all local branches.
+func (a *App) compareBranchSubmenu(c ui.C, p *project, sub *ui.MenuItems, root, rel, session string, hasSession bool, branches []core.GitReference) {
+	if len(branches) == 0 || root == "" {
 		return
 	}
+	lang := a.language()
+	inlineCount := min(len(branches), gitMenuBranches)
 	sub.Sub(i18n.Shared(lang, "desktop.files.compareBranch"), func(branchMenu *ui.MenuItems) {
-		for _, r := range branches {
+		if len(branches) > gitMenuBranches {
+			if branchMenu.Item(i18n.Shared(lang, "desktop.contextMenu.otherBranches")).Clicked() {
+				all := slices.Clone(branches)
+				c.After(func() {
+					a.performed("git.contextMenu.compareOtherBranches", surfaceContextMenu)
+					a.openCompareBranchPicker(p, root, rel, session, hasSession, all)
+				})
+			}
+			branchMenu.Separator()
+		}
+		for _, r := range branches[:inlineCount] {
 			ref := r
 			if branchMenu.Item(ref.ShortName).Clicked() {
-				c.After(func() { a.compareReferences(p, ref, nil) })
+				c.After(func() {
+					if rel != "" {
+						a.compareReferencesAt(p, root, ref, nil, rel)
+						return
+					}
+					a.compareReferencesAt(p, root, ref, nil)
+				})
 			}
 		}
 	})
 }
 
+// gitCompareMenu declares the repository-wide compare submenu: each local branch of the log's
+// repository, and the working tree's differences with it.
+func (a *App) gitCompareMenu(c ui.C, p *project, sub *ui.MenuItems) {
+	session, ok := p.gitSession()
+	if !ok {
+		return
+	}
+	branches := localCompareBranches(p.log.refs.References)
+	a.compareBranchSubmenu(c, p, sub, p.logRepositoryRoot(), "", session, true, branches)
+}
+
 // gitFileCompareMenu lists the local branches of the file's checkout.
-func (a *App) gitFileCompareMenu(c ui.C, p *project, sub *ui.MenuItems, repoID, root, rel string) {
-	lang := a.language()
+func (a *App) gitFileCompareMenu(c ui.C, p *project, sub *ui.MenuItems, repoID, root, rel, session string) {
 	var references []core.GitReference
 	if repoID == p.logRepoID() && !p.log.loading {
 		references = p.log.refs.References
@@ -200,23 +235,8 @@ func (a *App) gitFileCompareMenu(c ui.C, p *project, sub *ui.MenuItems, repoID, 
 			references = append(references, cached.sections[i].refs...)
 		}
 	}
-	var branches []core.GitReference
-	for _, r := range references {
-		if r.Kind == "local" && len(branches) < gitMenuBranches {
-			branches = append(branches, r)
-		}
-	}
-	if len(branches) == 0 {
-		return
-	}
-	sub.Sub(i18n.Shared(lang, "desktop.files.compareBranch"), func(branchMenu *ui.MenuItems) {
-		for _, r := range branches {
-			ref := r
-			if branchMenu.Item(ref.ShortName).Clicked() {
-				c.After(func() { a.compareReferencesAt(p, root, ref, nil, rel) })
-			}
-		}
-	})
+	branches := localCompareBranches(references)
+	a.compareBranchSubmenu(c, p, sub, root, rel, session, true, branches)
 }
 
 // showFileHistory narrows the Git Log to the file in its repository. Repository selection
