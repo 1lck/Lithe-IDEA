@@ -157,7 +157,7 @@ func serveFixtureAdapter(input io.Reader, output io.Writer, workspace string, si
 			switch arguments.Reference {
 			case 100:
 				respond(map[string]any{"variables": []any{
-					map[string]any{"name": "count", "value": "1", "type": "int", "variablesReference": 0},
+					map[string]any{"name": "count", "value": "1", "type": "int", "evaluateName": "count", "variablesReference": 0},
 					map[string]any{"name": "items", "value": "List(250)", "type": "List", "variablesReference": 200, "indexedVariables": 250},
 					map[string]any{"name": "label", "value": "\"x\"", "type": "string", "variablesReference": 0},
 				}})

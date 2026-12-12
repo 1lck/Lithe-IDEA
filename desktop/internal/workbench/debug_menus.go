@@ -186,9 +186,11 @@ func (a *App) debugVariableMenu(c ui.C, name ui.Box, p *project, node *debugVarN
 			menu.Separator()
 			if menu.Item(i18n.Shared(lang, "native.addToWatches")).Disabled(d.state != "paused").Clicked() {
 				c.After(func() {
+					if a.project != p || d.activeSession() == nil || d.state != "paused" {
+						return
+					}
 					a.performed("debug.variable.addWatch", surfaceContextMenu)
-					d.watch.input = watched
-					a.addDebugWatch(p)
+					a.appendDebugWatch(p, watched)
 				})
 			}
 		}

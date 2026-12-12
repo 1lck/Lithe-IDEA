@@ -472,3 +472,72 @@ func TestEditorContextMenuAddToWatchesDuringDebugSession(t *testing.T) {
 			len(p.debug.watch.entries) == 2 && p.debug.watch.entries[0].value == "42" && p.debug.watch.entries[1].failure != ""
 	})
 }
+
+func TestEditorContextMenuEvaluateExpressionLogsContextMenuSurface(t *testing.T) {
+	h := debugHarness(t)
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "debug.marker"), []byte("debug\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "tests"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(root, "tests", "debug_source.go")
+	const code = "package tests\n\nfunc main() {\n    count := 42\n    _ = count\n}\n"
+	if err := os.WriteFile(source, []byte(code), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := openDebugPanel(t, h, root)
+	defer releaseLaunchedDebug(h, p)
+
+	h.app.openFile(p, source)
+	h.await("the open document", func() bool { return p.docs.byPath(source) != nil })
+	d := p.docs.byPath(source)
+	h.settleChain()
+
+	h.clickNamed(h.app.text.Debug.Start)
+	awaitStateWithin(t, h, 30*time.Second, "the paused debuggee with its stack", func() bool {
+		if p.debug.failure != "" {
+			t.Fatalf("debug start failed: %s", p.debug.failure)
+		}
+		return p.debug.state == "paused" && len(p.debug.frames) == 2
+	})
+
+	h.click(center(h.topHit(d.hit)))
+	d.view.GoToNavigation(3, 4, false)
+	h.redraw()
+	for range len("count") {
+		if err := h.driver.Key(gfx.KeyRight, gfx.ModifierShift); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.settle()
+	if got := d.view.SelectedText(); got != "count" {
+		t.Fatalf("selected text = %q, want %q", got, "count")
+	}
+
+	logger := &treeRecordingLog{}
+	h.app.logSink = logger
+	t.Cleanup(func() { h.app.logSink = nil })
+
+	cell, ok := d.view.CaretRect()
+	if !ok {
+		t.Fatal("the editor has not painted")
+	}
+	if err := h.driver.ClickButton(cell.X-cell.Width/2, cell.Y+cell.Height/2, gfx.PointerButtonSecondary); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	h.popupClick(h.shared("desktop.contextMenu.moreRunDebug"))
+	h.settle()
+	h.popupClick(h.shared("native.evaluateExpression"))
+	awaitStateWithin(t, h, 20*time.Second, "the evaluated editor expression", func() bool {
+		e := p.debug.watch.evaluated
+		return e != nil && e.expression == "count" && e.value == "42" && e.typeName == "int"
+	})
+
+	want := [][2]string{{"debug.evaluate", string(surfaceContextMenu)}}
+	if got := recordedPerformedActions(logger); !slices.Equal(got, want) {
+		t.Fatalf("performed actions = %v, want %v", got, want)
+	}
+}
