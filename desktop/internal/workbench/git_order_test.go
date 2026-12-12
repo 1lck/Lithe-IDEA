@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -207,11 +208,20 @@ func TestGitStatusOperationResultInvalidatesPendingRead(t *testing.T) {
 }
 
 // gitDiscoveryGate is gitStatusGate with a kernel that lists the workspace's repositories, so the
-// nested repository read a published status starts can be seen.
-type gitDiscoveryGate struct{ *gitStatusGate }
+// nested repository status refresh a published status starts can be seen without blocking on it.
+type gitDiscoveryGate struct {
+	*gitStatusGate
+	nestedRoot string
+}
 
-func (gitDiscoveryGate) DiscoverWorkspaceRepositories(context.Context, string) ([]core.WorkspaceRepository, error) {
-	return nil, nil
+func (k gitDiscoveryGate) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
+	if k.nestedRoot != "" && root == k.nestedRoot {
+		return core.GitStatus{RepositoryRoot: root, Branch: "main"}, nil
+	}
+	return k.gitStatusGate.GitStatus(ctx, root)
+}
+func (gitDiscoveryGate) DiscoverWorkspaceRepositories(context.Context, string) (core.WorkspaceRepositoriesResult, error) {
+	return core.WorkspaceRepositoriesResult{}, nil
 }
 func (gitDiscoveryGate) SelectWorkspaceRepository(context.Context, []core.WorkspaceRepository, string) (core.WorkspaceRepositorySelection, error) {
 	return core.WorkspaceRepositorySelection{}, nil
@@ -224,11 +234,19 @@ func TestGitStatusBranchAndSyncInvalidatePendingRead(t *testing.T) {
 	for _, operation := range []string{"branch", "sync"} {
 		t.Run(operation, func(t *testing.T) {
 			h, k := gitOrderHarness(t)
-			h.app.kernel = gitDiscoveryGate{k}
+			h.settleChain()
 			p := h.app.project
+			nestedRoot := filepath.Join(p.root, "nested")
+			h.app.kernel = gitDiscoveryGate{gitStatusGate: k, nestedRoot: nestedRoot}
 			// A branch write publishes its status only for a project already known to be a repository.
 			h.app.setGit(p, gitState{loaded: true, status: gitOrderStatus(p, "last-known", 2)}, p.gitStatusGeneration.Add(1))
-			h.settle()
+			h.settleChain()
+			p.nested.discovered = []core.WorkspaceRepository{
+				{Path: filepath.ToSlash(p.root), ID: ".", Name: p.name, Role: core.RepositoryWorkspace},
+				{Path: filepath.ToSlash(nestedRoot), ID: "nested", Name: "nested", Role: core.RepositoryNested},
+			}
+			p.nested.discoveredOnce = true
+			p.nested.repos = []nestedRepo{{id: "nested", name: "nested", root: nestedRoot}}
 			h.app.loadGit(p)
 			older := k.next(t)
 			if operation == "branch" {
@@ -239,13 +257,17 @@ func TestGitStatusBranchAndSyncInvalidatePendingRead(t *testing.T) {
 					func(context.Context, Kernel, string) (func(*App), error) { return nil, nil })
 			}
 			afterWrite := k.next(t)
-			readings := p.nested.gen
+			discoverReadings := p.nested.gen
+			statusReadings := p.nested.statusGen
 			afterWrite <- gitStatusAnswer{status: gitOrderStatus(p, "operation", 3)}
 			h.await("operation status", func() bool { return p.git.branch() == "operation" })
-			// The dropped read would have refreshed the markers, the nested repositories and the
-			// operation state; the status that superseded it does instead.
-			if p.nested.gen == readings {
-				t.Fatal("the operation's status did not read the nested repositories again")
+			// The dropped read would have refreshed the markers, the nested repository statuses, and the
+			// operation state; the status that superseded it does instead without re-running discovery.
+			if p.nested.statusGen == statusReadings {
+				t.Fatal("the operation's status did not refresh the nested repository statuses")
+			}
+			if p.nested.gen != discoverReadings {
+				t.Fatal("the operation's status unexpectedly re-ran repository discovery")
 			}
 			older <- gitStatusAnswer{status: gitOrderStatus(p, "old", 1)}
 			h.settle()

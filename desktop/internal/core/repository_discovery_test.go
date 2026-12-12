@@ -23,26 +23,78 @@ func TestWorkspaceRepositoryDiscoveryUsesCoreRules(t *testing.T) {
 	}
 	// A stale .git marker is not a usable repository and must not poison the list.
 	writeFile(t, filepath.Join(root, "stale", ".git"), "gitdir: absent\n")
-	repositories, err := NewClient().DiscoverWorkspaceRepositories(testContext(t), root)
+	result, err := NewClient().DiscoverWorkspaceRepositories(testContext(t), root)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if result.Truncated || result.MaxDirectories == 0 || result.MaxDepth == 0 {
+		t.Fatalf("unexpected discovery bounds: %+v", result)
 	}
 	serviceA := filepath.ToSlash(filepath.Join(root, "service-a"))
 	want := []WorkspaceRepository{
 		{Path: serviceA, ID: "service-a", Name: "service-a", Role: RepositoryNested},
 		{Path: filepath.ToSlash(filepath.Join(root, "service-b")), ID: "service-b", Name: "service-b", Role: RepositoryNested},
 	}
-	if !reflect.DeepEqual(repositories, want) {
-		t.Fatalf("repositories = %#v, want %#v", repositories, want)
+	if !reflect.DeepEqual(result.Repositories, want) {
+		t.Fatalf("repositories = %#v, want %#v", result.Repositories, want)
 	}
 	nested := filepath.Join(root, "service-a", "nested")
 	if err := os.Mkdir(nested, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	repositories, err = NewClient().DiscoverWorkspaceRepositories(testContext(t), nested)
+	result, err = NewClient().DiscoverWorkspaceRepositories(testContext(t), nested)
 	containing := []WorkspaceRepository{{Path: serviceA, ID: "..", Name: "service-a", Role: RepositoryWorkspace}}
-	if err != nil || !reflect.DeepEqual(repositories, containing) {
-		t.Fatalf("nested workspace repositories = %#v, error = %v; want %#v", repositories, err, containing)
+	if err != nil || !reflect.DeepEqual(result.Repositories, containing) {
+		t.Fatalf("nested workspace repositories = %#v, error = %v; want %#v", result.Repositories, err, containing)
+	}
+}
+
+func TestWorkspaceRepositoriesDecodesSharedFixtureAndTruncation(t *testing.T) {
+	data, err := os.ReadFile(contractfixture.CoreFixture("workspace/repositories-v1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Cases []struct {
+			Name     string                      `json:"name"`
+			Response WorkspaceRepositoriesResult `json:"response"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	if len(fixture.Cases) == 0 {
+		t.Fatal("missing workspace/repositories-v1.json cases")
+	}
+	for _, tc := range fixture.Cases {
+		if tc.Response.MaxDirectories != 4096 || tc.Response.MaxDepth != 16 || tc.Response.Truncated {
+			t.Fatalf("%s decoded unexpected bounds: %+v", tc.Name, tc.Response)
+		}
+		if len(tc.Response.Repositories) == 0 {
+			t.Fatalf("%s decoded no repositories", tc.Name)
+		}
+	}
+
+	requireGit(t)
+	root := plainDirectory(t)
+	deep := filepath.Join(root, "a")
+	for range 18 {
+		deep = filepath.Join(deep, "d")
+	}
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, deep, "init", "-q")
+
+	result, err := NewClient().DiscoverWorkspaceRepositories(testContext(t), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Truncated || result.MaxDepth != 16 || result.MaxDirectories != 4096 {
+		t.Fatalf("expected truncated discovery beyond depth 16, got %+v", result)
+	}
+	if len(result.Repositories) != 0 {
+		t.Fatalf("expected deep repository past maxDepth to be omitted, got %+v", result.Repositories)
 	}
 }
 
@@ -131,8 +183,8 @@ func TestWorkspaceRepositoryDiscoveryAppliesIndexingExclusionsAndFixtures(t *tes
 			if err != nil {
 				t.Fatal(err)
 			}
-			gotIDs := make([]string, len(got))
-			for i, entry := range got {
+			gotIDs := make([]string, len(got.Repositories))
+			for i, entry := range got.Repositories {
 				gotIDs[i] = entry.ID
 			}
 			if !slices.Equal(gotIDs, tc.ExpectedRepositoryPaths) {

@@ -876,8 +876,9 @@ func (a *App) stagingFailed(stage bool, err error) {
 	a.operationFailed("git_unstage", err)
 }
 
-// refreshChanges reads the project's status again.
+// refreshChanges reads the project's status again and re-discovers workspace repositories.
 func (a *App) refreshChanges(p *project) {
 	a.performed("git.refreshChanges", surfaceButton)
+	p.nested.invalidateDiscovery()
 	a.reloadGit(p)
 }

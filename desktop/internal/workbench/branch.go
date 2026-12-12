@@ -278,7 +278,7 @@ func (a *App) runBranchWriteWithin(p *project, timeout time.Duration, operation 
 					a.gitStatusPublished(p)
 				}
 			} else {
-				a.loadNestedRepos(p)
+				a.refreshNestedRepoStatuses(p)
 			}
 			b.dialog = branchDialogNone
 			done(a, status)

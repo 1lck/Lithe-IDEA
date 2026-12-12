@@ -54,7 +54,7 @@ type gitReviewKernel interface {
 	GitExactComparison(ctx context.Context, root string, base core.GitReference, target *core.GitReference, paths ...string) ([]core.GitComparisonFile, error)
 	GitPushPreviewOf(ctx context.Context, root string, branch core.GitReference, tags core.GitPushTags, target core.PushTargetChoice) (core.GitPushPreview, error)
 	GitPush(ctx context.Context, root string, preview core.GitPushPreview, tags core.GitPushTags, target core.PushTargetChoice, force bool) error
-	DiscoverWorkspaceRepositories(ctx context.Context, root string) ([]core.WorkspaceRepository, error)
+	DiscoverWorkspaceRepositories(ctx context.Context, root string) (core.WorkspaceRepositoriesResult, error)
 	changedFileGrouper
 }
 

@@ -391,12 +391,12 @@ type graphDiscoveryGate struct {
 	release <-chan struct{}
 }
 
-func (k graphDiscoveryGate) DiscoverWorkspaceRepositories(ctx context.Context, root string) ([]core.WorkspaceRepository, error) {
+func (k graphDiscoveryGate) DiscoverWorkspaceRepositories(ctx context.Context, root string) (core.WorkspaceRepositoriesResult, error) {
 	select {
 	case <-k.release:
 		return k.gitKernel.DiscoverWorkspaceRepositories(ctx, root)
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return core.WorkspaceRepositoriesResult{}, ctx.Err()
 	}
 }
 

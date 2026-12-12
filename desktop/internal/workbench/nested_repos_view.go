@@ -1,6 +1,8 @@
 package workbench
 
 import (
+	"strconv"
+
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -59,5 +61,20 @@ func (a *App) drawRepositoryBranch(c ui.C, p *project, id string) {
 		Radius(a.theme.Metrics.RadiusItem()).Background(a.colors.Hover).Children(func() {
 		ui.Icon(c, icons.GitBranch).Size(logRefIconSize, logRefIconSize).Color(a.colors.Subtle)
 		ui.Text(c, branch).FontSize(a.theme.Metrics.FontSizeS).Ellipsis()
+	})
+}
+
+func (a *App) drawDiscoveryTruncatedBanner(c ui.C, p *project) {
+	if !p.nested.truncated {
+		return
+	}
+	lang := a.language()
+	text := i18n.SharedFormat(lang, "desktop.nested.discoveryTruncated", map[string]string{
+		"maxDirectories": strconv.Itoa(p.nested.maxDirectories),
+		"maxDepth":       strconv.Itoa(p.nested.maxDepth),
+	})
+	ui.Row(c.Part("discoveryTruncated")).FillWidth().Shrink(0).Items(ui.Center).Gap(6).PadSides(4, 8, 2, 8).Children(func() {
+		ui.Icon(c, icons.CircleAlert).Size(12, 12).Color(a.colors.Warning).Shrink(0)
+		ui.Paragraph(c, text, 2).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Grow(1).Shrink(1)
 	})
 }

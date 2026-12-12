@@ -283,11 +283,13 @@ func (a *App) applyProjectTrust(p *project, trusted bool) {
 		a.cancelBuildBackendActivation(p)
 		a.clearFileGitMenu()
 		a.closeGitObservation(p)
+		p.nested.invalidateDiscovery()
 		a.loadGit(p)
 		return
 	}
 	a.loadGit(p)
 	a.startGitObservation(p)
+	a.loadNestedRepos(p)
 	if p.remote != nil {
 		// A remote workspace's Git runs on its host; its build tools and language servers do not
 		// run yet, so trusting it starts nothing else.

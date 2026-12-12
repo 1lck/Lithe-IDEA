@@ -4,8 +4,8 @@
   "group": "Git",
   "capability": "自动发现工作区仓库并按隐藏、忽略和索引排除规则过滤",
   "owner": "Git",
-  "verification": "在普通目录、点目录、工作树目录、被忽略目录及手动排除目录内创建测试仓库，打开项目检查发现结果；切换忽略规则后刷新，已跟踪子模块应保留。",
-  "notes": "宿主不内置各工具的构建缓存名称；额外隐藏目录由插件通用声明提供。工作树目录允许发现，被忽略的独立子仓库会剪枝。",
+  "verification": "在普通目录、点目录、工作树目录、被忽略目录及手动排除目录内创建测试仓库，打开项目检查发现结果；切换忽略规则、增删目录、修改 .git/HEAD/.git/config/.git/info/exclude 后确认重新发现且普通文件编辑与索引写入不触发 workspace.repositories；深度或目录超限时记录警告日志并在提交面板提示结果不完整。",
+  "notes": "宿主不内置各工具的构建缓存名称；额外隐藏目录由插件通用声明提供。工作树目录允许发现，被忽略的独立子仓库会剪枝。桌面端缓存发现结果，仅在首次打开、目录结构/忽略规则/显式刷新及节流窗口激活兜底时重新扫描。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -13,9 +13,13 @@
       "desktop/internal/core/workspace.go",
       "desktop/internal/workbench/hidden_directories.go",
       "desktop/internal/workbench/nested_repos.go",
+      "desktop/internal/workbench/nested_repos_view.go",
+      "desktop/internal/workbench/git.go",
+      "desktop/internal/workbench/git_observation.go",
       "desktop/internal/workbench/directory_exclusions.go",
       "desktop/internal/core/repository_discovery_test.go",
-      "desktop/internal/workbench/workspace_repositories_test.go"
+      "desktop/internal/workbench/workspace_repositories_test.go",
+      "desktop/internal/workbench/nested_repos_test.go"
     ]
   },
   "windows": {
@@ -25,9 +29,13 @@
       "desktop/internal/core/workspace.go",
       "desktop/internal/workbench/hidden_directories.go",
       "desktop/internal/workbench/nested_repos.go",
+      "desktop/internal/workbench/nested_repos_view.go",
+      "desktop/internal/workbench/git.go",
+      "desktop/internal/workbench/git_observation.go",
       "desktop/internal/workbench/directory_exclusions.go",
       "desktop/internal/core/repository_discovery_test.go",
-      "desktop/internal/workbench/workspace_repositories_test.go"
+      "desktop/internal/workbench/workspace_repositories_test.go",
+      "desktop/internal/workbench/nested_repos_test.go"
     ]
   },
   "linux": {
@@ -37,9 +45,13 @@
       "desktop/internal/core/workspace.go",
       "desktop/internal/workbench/hidden_directories.go",
       "desktop/internal/workbench/nested_repos.go",
+      "desktop/internal/workbench/nested_repos_view.go",
+      "desktop/internal/workbench/git.go",
+      "desktop/internal/workbench/git_observation.go",
       "desktop/internal/workbench/directory_exclusions.go",
       "desktop/internal/core/repository_discovery_test.go",
-      "desktop/internal/workbench/workspace_repositories_test.go"
+      "desktop/internal/workbench/workspace_repositories_test.go",
+      "desktop/internal/workbench/nested_repos_test.go"
     ]
   },
   "legacy": {

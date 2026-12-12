@@ -233,17 +233,23 @@ func (c *Client) GroupWorkspaceChanges(ctx context.Context, repositories []Works
 	return groups, err
 }
 
-// DiscoverWorkspaceRepositories returns Core's ordered repository roots. Core
-// owns discovery, nested checkout validation and exclusions. This reads the
+// WorkspaceRepositoriesResult is Core's bounded repository discovery response.
+type WorkspaceRepositoriesResult struct {
+	Repositories   []WorkspaceRepository `json:"repositories"`
+	Truncated      bool                  `json:"truncated"`
+	MaxDirectories int                   `json:"maxDirectories"`
+	MaxDepth       int                   `json:"maxDepth"`
+}
+
+// DiscoverWorkspaceRepositories returns Core's ordered repository roots and scan bounds.
+// Core owns discovery, nested checkout validation and exclusions. This reads the
 // filesystem and must run away from the window thread.
-func (c *Client) DiscoverWorkspaceRepositories(ctx context.Context, root string) ([]WorkspaceRepository, error) {
-	var response struct {
-		Repositories []WorkspaceRepository `json:"repositories"`
-	}
+func (c *Client) DiscoverWorkspaceRepositories(ctx context.Context, root string) (WorkspaceRepositoriesResult, error) {
+	var response WorkspaceRepositoriesResult
 	err := c.Execute(ctx, "workspace.repositories", struct {
 		Root string `json:"root"`
 	}{Root: root}, &response)
-	return response.Repositories, err
+	return response, err
 }
 
 // WorkspaceNode is a file or a directory of a project, as the kernel lists it.

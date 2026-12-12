@@ -209,6 +209,7 @@ func (a *App) drawCommitChanges(c ui.C, p *project) ui.Box {
 	return ui.Column(c).FillWidth().Clip().Children(func() {
 		a.drawRebaseBanner(c, p)
 		a.drawGitOperationBanner(c, p)
+		a.drawDiscoveryTruncatedBanner(c, p)
 		workspace := !p.lists.inUse() && p.workspaceMode()
 		if workspace && !p.nested.grouped {
 			a.gitEmpty(c, a.text.Git.Loading)

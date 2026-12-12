@@ -250,6 +250,7 @@ func (a *App) refreshLog(p *project) {
 		return
 	}
 	if p.awaitsRemoteLogRoots() {
+		p.nested.invalidateDiscovery()
 		a.loadGit(p)
 		return
 	}

@@ -19,8 +19,8 @@ import (
 
 type unavailableFileMenuDiscovery struct{ gitKernel }
 
-func (unavailableFileMenuDiscovery) DiscoverWorkspaceRepositories(context.Context, string) ([]core.WorkspaceRepository, error) {
-	return nil, errors.New("test repository discovery failure")
+func (unavailableFileMenuDiscovery) DiscoverWorkspaceRepositories(context.Context, string) (core.WorkspaceRepositoriesResult, error) {
+	return core.WorkspaceRepositoriesResult{}, errors.New("test repository discovery failure")
 }
 
 func fileMenuDiffRepository(t *testing.T, root string, paths ...string) {
