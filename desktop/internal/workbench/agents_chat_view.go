@@ -21,6 +21,7 @@ import (
 	"github.com/vivaui/viva/keymap"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/hovercard"
+	"github.com/vivaui/viva/ui/textview"
 )
 
 // The conversation view, the same in the Agent tool window and in an editor tab (agents_tab.go,
@@ -930,7 +931,7 @@ func (a *App) agentToolView(c ui.C, p *project, lang i18n.Language, conversation
 		}
 		if open && output != "" {
 			a.agentStepCard(c).Children(func() {
-				ui.TextSelectionArea(c, conversation.selection(entry.Serial)).FillWidth().PadX(10).PadY(7).Children(func() {
+				ui.Column(c).FillWidth().PadX(10).PadY(7).Children(func() {
 					a.agentToolOutput(c, lang, conversation, entry, output)
 				})
 			})
@@ -938,16 +939,16 @@ func (a *App) agentToolView(c ui.C, p *project, lang i18n.Language, conversation
 	})
 }
 
-// agentToolOutput declares a tool call's complete output in a bounded, virtualized scroll list
-// inside its card, with a button that copies all of it.
+// agentToolOutput uses the same selectable virtual text viewport as the console. A tool's
+// first opening shows its tail; scrolling up detaches it from later output.
 func (a *App) agentToolOutput(c ui.C, lang i18n.Language, conversation *agentConversation, entry agents.Entry, output string) {
 	state := conversation.toolOutput(entry.Serial, output)
-	const lineHeight float32 = agentCommandFontSize * 1.5
-	ui.List(c.Part("output-scroll"), &state.list, len(state.lines), func(row ui.ListRow) {
-		row.Element.FillWidth().MinHeight(lineHeight)
-		ui.Paragraph(row.C, state.lines[row.Index], 0).
-			FontSize(agentCommandFontSize).LineHeight(lineHeight).Mono().Color(a.colors.Subtle).FillWidth()
-	}).Scrollbars().EllipsisTooltip(false).FillWidth().MaxHeight(agentOutputScrollHeight).Label(i18n.Shared(lang, "desktop.agents.step.output"))
+	state.view.Declare(c.Part("output-scroll"), textview.Spec{
+		Label: i18n.Shared(lang, "desktop.agents.step.output"), Source: state.lines,
+		Font:       gfx.TextStyle{Size: agentCommandFontSize, Mono: true, Color: a.colors.Subtle},
+		LineHeight: agentCommandFontSize * 1.5, Selection: a.colors.Selection,
+		Scroll: true, Follow: true, Wrap: true, Revision: state.revision, Copy: a.copyAgentText,
+	}).EllipsisTooltip(false).FillWidth().MaxHeight(agentOutputScrollHeight)
 	ui.Row(c).FillWidth().Gap(8).Items(ui.Center).PadSides(4, 0, 0, 0).Children(func() {
 		ui.Spacer(c)
 		if a.agentActionButton(c.Part("output-copy"), i18n.Shared(lang, "desktop.agents.output.copy"), icons.Copy, false, "", false) {
@@ -1009,7 +1010,7 @@ func (a *App) agentCommandCard(c ui.C, p *project, lang i18n.Language, conversat
 			})
 			if output != "" {
 				ui.Column(c).FillWidth().Height(1).Background(tones.line)
-				ui.TextSelectionArea(c, conversation.selection(entry.Serial)).FillWidth().PadSides(7, 10, 9, 10).Children(func() {
+				ui.Column(c).FillWidth().PadSides(7, 10, 9, 10).Children(func() {
 					a.agentToolOutput(c, lang, conversation, entry, output)
 				})
 			}

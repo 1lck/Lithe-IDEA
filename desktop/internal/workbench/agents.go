@@ -19,6 +19,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/textview"
 )
 
 // This file is the logic of the Agent tool window (API-45, matrix id agent-native-sessions).
@@ -423,31 +424,33 @@ func (conversation *agentConversation) pruneSelections() {
 	}
 }
 
-// agentToolOutputState caches a tool call's split output lines and virtualized list scroll state
-// so long outputs only lay out and paint visible rows.
+// agentToolOutputState keeps the text viewport's selection and caches its source lines.
 type agentToolOutputState struct {
-	source string
-	lines  []string
-	list   ui.ListState
+	source   string
+	lines    textview.Strings
+	revision uint64
+	view     textview.View
 }
 
-// toolOutput returns the cached virtual-list state for serial's output, re-splitting only when the
-// output text changes.
+// toolOutput updates the cached source only when the output changes.
 func (conversation *agentConversation) toolOutput(serial uint64, output string) *agentToolOutputState {
 	if conversation.toolOutputs == nil {
 		conversation.toolOutputs = map[uint64]*agentToolOutputState{}
 	}
 	state := conversation.toolOutputs[serial]
 	if state == nil {
-		state = &agentToolOutputState{
-			list: ui.ListState{NoTypeahead: true},
-		}
+		state = &agentToolOutputState{}
 		conversation.toolOutputs[serial] = state
 	}
-	if state.lines == nil || state.source != output {
-		normalized := strings.ReplaceAll(strings.ReplaceAll(output, "\r\n", "\n"), "\t", "    ")
+	if state.revision == 0 || state.source != output {
+		if !strings.HasPrefix(output, state.source) {
+			// A replacement (including a truncated tail) can reuse line numbers for other text.
+			state.view.Selection.Clear()
+		}
+		normalized := strings.ReplaceAll(output, "\r\n", "\n")
 		state.source = output
 		state.lines = strings.Split(normalized, "\n")
+		state.revision++
 	}
 	return state
 }

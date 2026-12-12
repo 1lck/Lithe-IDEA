@@ -11,6 +11,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui/textview"
 )
 
 // agentTurnWith is conversation's first turn, in progress, with events applied.
@@ -145,8 +146,8 @@ func TestAgentChangedFileOpensWorkingDiffOrSavedDiffTab(t *testing.T) {
 	}
 }
 
-// A tool call's output renders directly in a bounded virtualized scroll list with no expand/collapse
-// toggle, only laying out visible rows; scrolling reaches the end and Copy output copies all lines.
+// The virtual text view opens at the tail, scrolls inside the card and supports both selecting
+// part of the output and copying the complete output.
 func TestAgentToolOutputVirtualScrollAndCopy(t *testing.T) {
 	conversation := sampleAgentConversation()
 	lines := make([]string, 200)
@@ -164,25 +165,44 @@ func TestAgentToolOutputVirtualScrollAndCopy(t *testing.T) {
 	if h.shows("Show full output") || h.shows("Collapse output") {
 		t.Fatal("tool output should scroll directly without an expand/collapse button")
 	}
-	if !h.shows("line 001") {
-		t.Fatal("virtualized tool output does not show its first line")
+	if !h.shows("line 200") || h.shows("line 001") {
+		t.Fatal("first opening should show the tail of long tool output, not its beginning")
 	}
 	state := conversation.toolOutputs[serial]
 	if state == nil {
 		t.Fatal("missing virtualized output state for expanded tool call")
 	}
-	first, last := state.list.Visible()
-	if first < 0 || last < first || last-first+1 >= len(lines) {
-		t.Fatalf("visible range = [%d, %d] for %d lines; want bounded virtualization", first, last, len(lines))
+	first, end := state.view.Visible()
+	if first <= 0 || end != len(lines) {
+		t.Fatalf("initial visible range = [%d, %d) for %d lines; want only the tail", first, end, len(lines))
 	}
-	if h.shows("line 200") {
-		t.Fatal("line 200 should not be rendered before scrolling to the end")
+	line := h.labelBounds("line 199")
+	at := gfx.Point{X: line.X + line.Width/2, Y: line.Y + line.Height/2}
+	for _, step := range []struct {
+		delta float32
+		line  string
+	}{{-10000, "line 001"}, {10000, "line 200"}} {
+		if err := h.driver.Scroll(gfx.ScrollEvent{X: at.X, Y: at.Y, DeltaY: step.delta, Precise: true}); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+		if !h.shows(step.line) {
+			t.Fatalf("wheel inside output did not reveal %q", step.line)
+		}
 	}
 
-	h.app.post(func(*App) { state.list.ScrollToEnd() })
+	from, okFrom := state.view.PointOf(textview.Point{Line: 198, Byte: 0})
+	to, okTo := state.view.PointOf(textview.Point{Line: 198, Byte: len("line 199")})
+	if !okFrom || !okTo {
+		t.Fatal("line 199 was not in the text viewport after scrolling back")
+	}
+	h.drag(from, to)
 	h.settle()
-	if !h.shows("line 200") {
-		t.Fatal("scrolling tool output to end did not reveal line 200")
+	if got := state.view.Text(); got != "line 199" {
+		t.Fatalf("drag selected %q, want only line 199", got)
+	}
+	if got := h.copyShortcut(); got != "line 199" {
+		t.Fatalf("keyboard copy after selecting one row = %q, want only line 199", got)
 	}
 
 	h.clickNamed("Copy output")
