@@ -677,6 +677,8 @@ type project struct {
 	everywhere    everywhereSearch
 	// everywhereSymbols is the workspace/symbol query the language servers answer (search_everywhere_lsp.go).
 	everywhereSymbols everywhereSymbolState
+	// everywherePlugins holds custom plugin Search Everywhere queries and decoded results (search_everywhere_plugins.go).
+	everywherePlugins everywherePluginState
 	// tree is the Project tool window's tree of the project folder.
 	tree fileTree
 	// pluginViews are the plugin views the project's tool windows show, by window (plugin_view.go).
@@ -888,6 +890,8 @@ type App struct {
 	// plugins is the plugin stack, nil when the window was built without a plugin
 	// kernel or without a writable plugin root.
 	plugins *pluginservice.Service
+	// searchPluginSource overrides plugins for Search Everywhere provider tests when non-nil.
+	searchPluginSource pluginSearchSource
 	// pluginIcons are the icons read from installed packages: read off the window thread,
 	// looked up while drawing.
 	pluginIcons pluginicons.Cache
@@ -1357,6 +1361,7 @@ func (a *App) openPlugins(options Options) {
 	service.ContextIssue = func(ctx context.Context, err error) {
 		a.backgroundFailedIn(ctx, "plugin_workspace_context_refresh", err)
 	}
+	service.OnSearchProvidersChanged = a.everywhereRefreshPluginTabs
 	service.SetRuntimeLanguage(a.language().Code())
 	if err := service.AttachWorkbench(pluginWorkbench{app: a}); err != nil {
 		a.operationFailed("plugin_host_services", err)
