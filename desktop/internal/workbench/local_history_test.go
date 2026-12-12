@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -710,4 +711,173 @@ func TestLocalHistoryModalEmptyStateToolbarModesStaleDropAndErrors(t *testing.T)
 		}
 		h.app.closeLocalHistory(p)
 	})
+}
+
+func TestLocalHistoryErrorLogsStripFilesystemPaths(t *testing.T) {
+	const secretSegment = "secret-local-history-path"
+	root := filepath.Join(t.TempDir(), secretSegment)
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		if home, err := os.UserHomeDir(); err == nil && home != "" && strings.HasPrefix(root, home+string(filepath.Separator)) {
+			t.Fatalf("temp root %q unexpectedly sits inside $HOME %q", root, home)
+		}
+	}
+
+	assertEventHidesPath := func(t *testing.T, logger *treeRecordingLog, wantEvent, wantOp string, wantMin int) {
+		t.Helper()
+		logger.mu.Lock()
+		defer logger.mu.Unlock()
+		count := 0
+		for _, ev := range logger.events {
+			if ev.Event != wantEvent || ev.Fields["operation"] != wantOp {
+				continue
+			}
+			count++
+			msg, _ := ev.Fields["error"].(string)
+			if msg == "" {
+				t.Fatalf("%s (%s) logged empty error field: %+v", wantEvent, wantOp, ev.Fields)
+			}
+			if strings.Contains(msg, secretSegment) || strings.Contains(msg, root) {
+				t.Fatalf("%s (%s) error field leaked filesystem path: %q", wantEvent, wantOp, msg)
+			}
+		}
+		if count < wantMin {
+			t.Fatalf("logged %s (%s) count = %d, want >= %d", wantEvent, wantOp, count, wantMin)
+		}
+	}
+
+	t.Run("compare-path-errors", func(t *testing.T) {
+		kernel := &stubHistoryKernel{testKernel: &testKernel{Client: core.NewClient()}}
+		h := newHarness(t, kernel)
+		logger := &treeRecordingLog{}
+		h.app.logSink = logger
+		t.Cleanup(func() { h.app.logSink = nil })
+
+		targetPath := filepath.Join(root, "nested", "target.txt")
+		if err := os.MkdirAll(filepath.Dir(targetPath), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(targetPath, []byte("v2\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.open(root)
+		p := h.app.project
+		h.app.recordLocalHistory(p, targetPath, "save", historyTexts{before: []byte("v1\n"), after: []byte("v2\n")}, historyByUser)
+		h.settle()
+
+		wantCompares := 1
+		if runtime.GOOS != "windows" {
+			// Replace nested/ with a regular file so readDocumentEncodedLimit hits *os.PathError (ENOTDIR).
+			if err := os.RemoveAll(filepath.Dir(targetPath)); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Dir(targetPath), []byte("blocker"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			h.app.openLocalHistory(p, targetPath)
+			h.await("compare side error surfaced", func() bool { return !p.history.loading && p.history.ready && p.history.failure != "" })
+			if strings.Contains(p.history.failure, secretSegment) || strings.Contains(p.history.failure, targetPath) {
+				t.Errorf("compare failure UI leaked path: %q", p.history.failure)
+			}
+			h.app.closeLocalHistory(p)
+			wantCompares = 2
+		}
+
+		kernel.mu.Lock()
+		kernel.contentErr = &os.PathError{Op: "open", Path: filepath.Join(root, "blob.json"), Err: os.ErrPermission}
+		kernel.mu.Unlock()
+		h.app.openLocalHistory(p, targetPath)
+		h.await("compare content error surfaced", func() bool { return !p.history.loading && p.history.failure != "" })
+		if strings.Contains(p.history.failure, secretSegment) || strings.Contains(p.history.failure, root) {
+			t.Errorf("content failure UI leaked path: %q", p.history.failure)
+		}
+		h.app.closeLocalHistory(p)
+
+		assertEventHidesPath(t, logger, operationFailedEvent, "local_history_compare", wantCompares)
+	})
+
+	t.Run("restore-deleted-mkdir-and-writefile-path-errors", func(t *testing.T) {
+		h := newHarness(t, &testKernel{Client: core.NewClient()})
+		logger := &treeRecordingLog{}
+		h.app.logSink = logger
+		t.Cleanup(func() { h.app.logSink = nil })
+
+		gonePath := filepath.Join(root, "restoredir", "gone.txt")
+		if err := os.MkdirAll(filepath.Dir(gonePath), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(gonePath, []byte("restore me\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.open(root)
+		p := h.app.project
+		h.app.recordLocalHistory(p, gonePath, "save", historyTexts{before: []byte("v0\n"), after: []byte("restore me\n")}, historyByUser)
+		h.settle()
+
+		if err := os.RemoveAll(filepath.Dir(gonePath)); err != nil {
+			t.Fatal(err)
+		}
+		h.app.openLocalHistory(p, gonePath)
+		h.await("deleted snapshot ready for restore", func() bool {
+			return !p.history.loading && p.history.ready && p.history.missing
+		})
+
+		// 1. os.MkdirAll failure: place a regular file at the parent directory path.
+		if err := os.WriteFile(filepath.Dir(gonePath), []byte("file blocks mkdir"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.app.restoreLocalHistory(p)
+		h.await("restore mkdir error surfaced", func() bool { return !p.history.busy && p.history.failure != "" })
+		if strings.Contains(p.history.failure, secretSegment) || strings.Contains(p.history.failure, gonePath) {
+			t.Errorf("restore failure UI leaked path: %q", p.history.failure)
+		}
+		if len(h.app.notifications.list) == 0 || strings.Contains(h.app.notifications.list[0].text, secretSegment) {
+			t.Errorf("restore error notification = %+v, must exist without leaking path", h.app.notifications.list)
+		}
+
+		// 2. os.WriteFile failure: place a directory at the target file path.
+		if err := os.Remove(filepath.Dir(gonePath)); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(gonePath, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		h.app.restoreLocalHistory(p)
+		h.await("restore writefile error surfaced", func() bool { return !p.history.busy && p.history.failure != "" })
+		if strings.Contains(p.history.failure, secretSegment) || strings.Contains(p.history.failure, gonePath) {
+			t.Errorf("restore write failure UI leaked path: %q", p.history.failure)
+		}
+		h.app.closeLocalHistory(p)
+
+		assertEventHidesPath(t, logger, operationFailedEvent, "local_history_restore", 2)
+	})
+
+	t.Run("background-record-link-error", func(t *testing.T) {
+		h := newHarness(t, &testKernel{Client: core.NewClient()})
+		logger := &treeRecordingLog{}
+		h.app.logSink = logger
+		t.Cleanup(func() { h.app.logSink = nil })
+
+		h.open(root)
+		p := h.app.project
+		h.app.localHistoryJob(p, func(context.Context, localHistoryKernel, string, string, core.HistoryPolicy) error {
+			return &os.LinkError{
+				Op:  "rename",
+				Old: filepath.Join(root, "old.txt"),
+				New: filepath.Join(root, "new.txt"),
+				Err: os.ErrPermission,
+			}
+		})
+		h.settle()
+
+		assertEventHidesPath(t, logger, backgroundFailedEvent, "local_history_record", 1)
+	})
+}
+
+func TestLocalHistoryDrawHandlesNilProjectSafely(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.app.drawLocalHistory(nil, nil)
+	h.app.drawLocalHistoryCreate(nil, nil)
 }

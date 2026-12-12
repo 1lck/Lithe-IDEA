@@ -222,10 +222,10 @@ func (a *App) commands() []command {
 	}
 
 	if d := p.selectedDocument(p.docs.group); d != nil && !d.virtual {
-		path := d.path
-		add("localHistory.show", t.GroupProject, a.text.History.Show, "", true, func() { a.openLocalHistory(p, path) })
 		if _, ok := a.kernel.(localHistoryKernel); ok && !p.standalone && p.remote == nil {
+			path := d.path
 			if _, inside := projectRelative(p.root, path); inside {
+				add("localHistory.show", t.GroupProject, a.text.History.Show, "", true, func() { a.openLocalHistory(p, path) })
 				add("localHistory.createEntry", t.GroupProject, a.text.History.CreateEntry, "", true, func() { a.openCreateLocalHistoryEntry(p, path) })
 			}
 		}

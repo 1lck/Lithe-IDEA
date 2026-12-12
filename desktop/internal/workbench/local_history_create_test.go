@@ -566,3 +566,124 @@ func TestCreateLocalHistoryEntryBusyErrorsAndCancel(t *testing.T) {
 		}
 	})
 }
+
+type nonLocalHistoryKernel struct{ Kernel }
+
+func hasCommand(a *App, id string) bool {
+	return slices.ContainsFunc(a.commands(), func(c command) bool { return c.id == id })
+}
+
+func TestLocalHistoryShowCommandGuards(t *testing.T) {
+	t.Run("in-project-file-and-root-directory-menu-allowed", func(t *testing.T) {
+		root := t.TempDir()
+		writeTreeFiles(t, root, "src/main.txt")
+		path := filepath.Join(root, "src", "main.txt")
+		if err := os.WriteFile(path, []byte("hello\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+		p := h.openTree(t, root)
+		h.app.openFile(p, path)
+		h.await("open main.txt", func() bool { return p.docs.byPath(path) != nil })
+		h.settle()
+
+		if !hasCommand(h.app, "localHistory.show") || !hasCommand(h.app, "localHistory.createEntry") {
+			t.Fatalf("expected both localHistory commands for in-project file (show=%v create=%v)",
+				hasCommand(h.app, "localHistory.show"), hasCommand(h.app, "localHistory.createEntry"))
+		}
+		if !runCommand(h.app, "localHistory.show") {
+			t.Fatal("command palette failed to run localHistory.show on in-project file")
+		}
+		h.await("localHistory.show opened modal", func() bool { return p.history.open && !p.history.loading })
+		h.app.closeLocalHistory(p)
+		h.settle()
+
+		// Project root directory tree row still opens directory Local History through localHistoryMenu.
+		h.rightClickNamed(filepath.Base(root))
+		subLabel := h.shared("native.localHistory")
+		if !h.hasPopupItem(subLabel) {
+			t.Fatalf("project root context menu missing %q submenu", subLabel)
+		}
+		h.popupClick(subLabel)
+		showLabel := h.shared("desktop.history.show")
+		if !h.hasPopupItem(showLabel) {
+			t.Fatalf("project root Local History submenu missing %q", showLabel)
+		}
+		h.popupClick(showLabel)
+		h.await("directory local history opened on project root", func() bool {
+			return p.history.open && p.history.directory && p.history.path == root && !p.history.loading
+		})
+		h.app.closeLocalHistory(p)
+	})
+
+	t.Run("standalone-omits", func(t *testing.T) {
+		outside := filepath.Join(t.TempDir(), "standalone.txt")
+		if err := os.WriteFile(outside, []byte("alone\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+		h.app.openStandaloneFile(outside)
+		h.await("standalone file opened", func() bool {
+			return h.app.project != nil && h.app.project.standalone && h.app.project.docs.byPath(outside) != nil
+		})
+		h.settle()
+		if hasCommand(h.app, "localHistory.show") || hasCommand(h.app, "localHistory.createEntry") {
+			t.Fatalf("standalone file exposed localHistory commands (show=%v create=%v)",
+				hasCommand(h.app, "localHistory.show"), hasCommand(h.app, "localHistory.createEntry"))
+		}
+		if runCommand(h.app, "localHistory.show") {
+			t.Fatal("standalone file must not run localHistory.show")
+		}
+	})
+
+	t.Run("outside-project-file-omits", func(t *testing.T) {
+		root := t.TempDir()
+		writeTreeFiles(t, root, "in.txt")
+		outside := filepath.Join(t.TempDir(), "outside.txt")
+		if err := os.WriteFile(outside, []byte("external\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+		p := h.openTree(t, root)
+		h.app.openFile(p, outside)
+		h.await("outside file opened", func() bool {
+			d := p.selectedDocument(p.docs.group)
+			return d != nil && d.path == outside
+		})
+		h.settle()
+		if hasCommand(h.app, "localHistory.show") || hasCommand(h.app, "localHistory.createEntry") {
+			t.Fatalf("outside-project file exposed localHistory commands (show=%v create=%v)",
+				hasCommand(h.app, "localHistory.show"), hasCommand(h.app, "localHistory.createEntry"))
+		}
+	})
+
+	t.Run("remote-workspace-omits", func(t *testing.T) {
+		h, k, _, _ := remoteWorkspaceHarness(t)
+		k.put(remoteTestReadme, "# Remote\n")
+		p := h.openRemoteTestProject(t)
+		d := h.openRemoteFile(t, p, "README.md")
+		if d == nil {
+			t.Fatal("remote README.md did not open")
+		}
+		if hasCommand(h.app, "localHistory.show") || hasCommand(h.app, "localHistory.createEntry") {
+			t.Fatalf("remote workspace exposed localHistory commands (show=%v create=%v)",
+				hasCommand(h.app, "localHistory.show"), hasCommand(h.app, "localHistory.createEntry"))
+		}
+	})
+
+	t.Run("missing-kernel-omits", func(t *testing.T) {
+		root := t.TempDir()
+		writeTreeFiles(t, root, "in.txt")
+		path := filepath.Join(root, "in.txt")
+		h := newHarnessWithLanguages(t, nonLocalHistoryKernel{&testKernel{Client: core.NewClient()}}, []string{"en-US"})
+		p := h.openTree(t, root)
+		h.app.openFile(p, path)
+		h.await("open in.txt", func() bool { return p.docs.byPath(path) != nil })
+		h.settle()
+		if hasCommand(h.app, "localHistory.show") || hasCommand(h.app, "localHistory.createEntry") {
+			t.Fatalf("non-localHistory kernel exposed localHistory commands (show=%v create=%v)",
+				hasCommand(h.app, "localHistory.show"), hasCommand(h.app, "localHistory.createEntry"))
+		}
+	})
+}

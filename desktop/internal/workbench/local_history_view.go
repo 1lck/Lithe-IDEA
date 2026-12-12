@@ -31,10 +31,10 @@ const (
 // text, side by side, with its toolbar. Restore puts the snapshot back (recreating deleted
 // files when needed).
 func (a *App) drawLocalHistory(c ui.C, p *project) {
-	h := &p.history
-	if p == nil || !h.open {
+	if p == nil || !p.history.open {
 		return
 	}
+	h := &p.history
 	t := a.text.History
 	open := true
 	title := t.TitleFor(filepath.Base(h.path))
