@@ -331,7 +331,7 @@ node scripts/i18n/generate-i18n.mjs --check
       </a>
     </td>
     <td>
-      <a href="https://www.deepsiderapi.com/?utm_source=lithe"><strong>DeepSider API</strong></a> 一站式接入 GPT、Claude、Gemini、DeepSeek 等全球主流模型。采用大厂官方渠道，非号池、非逆向。调用价格低至官方定价 2.9 折。支持实时用量监控，消费透明、用量清晰，助你以更低成本轻松调用 AI。
+      <a href="https://www.deepsiderapi.com/?utm_source=lithe"><strong>DeepSider API</strong></a> 一站式接入 GPT、Claude、Gemini、DeepSeek 等主流模型，采用官方渠道，低至官方定价 2.9 折，实时监控、透明计费。
     </td>
   </tr>
   <tr>
@@ -385,7 +385,7 @@ node scripts/i18n/generate-i18n.mjs --check
       </a>
     </td>
     <td>
-      <a href="https://www.qiniu.com/"><strong>七牛云</strong></a> 作为一站式中立音视频云与 AI 服务商，提供对象存储、CDN 加速、云服务器及 AI 大模型推理等基础设施支持，并通过「<a href="https://www.qiniu.com/ai-open-source-support">AI 开源项目扶持计划</a>」赞助 Lithe 项目的持续迭代与国内分发。感谢七牛云对 Lithe 的支持！
+      <a href="https://www.qiniu.com/"><strong>七牛云</strong></a> 提供对象存储、CDN 加速与大模型推理服务，并通过「<a href="https://www.qiniu.com/ai-open-source-support">AI 开源项目扶持计划</a>」支持 Lithe 的开发与国内分发。感谢七牛云对 Lithe 的支持！
     </td>
   </tr>
 </table>
