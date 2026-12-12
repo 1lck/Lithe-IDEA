@@ -156,12 +156,256 @@ func TestAgentHistoryFiltersActiveAndReset(t *testing.T) {
 	}
 }
 
+// forgetUnreadable prunes revoked agents from h.hidden and clears the agent filter when no
+// remaining readable agent would stay visible.
+func TestAgentHistoryForgetUnreadablePrunesAndResetsHiddenAgents(t *testing.T) {
+	agentA := agents.CatalogAgent{PluginID: "dev.lithe.test.agent", AgentID: "sample", DisplayName: "Sample", ReadsSessions: true, MayReadSessions: true}
+	agentB := agents.CatalogAgent{PluginID: "dev.lithe.test.other", AgentID: "other", DisplayName: "Other", ReadsSessions: true, MayReadSessions: true}
+	agentC := agents.CatalogAgent{PluginID: "dev.lithe.test.third", AgentID: "third", DisplayName: "Third", ReadsSessions: true, MayReadSessions: true}
+	keyA, keyB, keyC := agentA.Key(), agentB.Key(), agentC.Key()
+
+	newApp := func(readable ...agents.CatalogAgent) (*App, *project) {
+		a := &App{}
+		a.agentsView.catalog = readable
+		return a, &project{root: "/workspace"}
+	}
+
+	t.Run("revoking_only_selected_agent_resets_hidden_so_remaining_agent_is_not_all_hidden", func(t *testing.T) {
+		a, p := newApp(agentA)
+		h := &a.agentsView.history
+		h.hidden = map[string]bool{keyA: true}
+
+		h.forgetUnreadable([]string{keyA})
+
+		if len(h.hidden) != 0 || h.filtersActive() != 0 {
+			t.Fatalf("after revoking B: hidden=%v filtersActive=%d, want empty hidden and filtersActive=0", h.hidden, h.filtersActive())
+		}
+		if req := a.historyRequest(p, 0); !slices.Equal(req.keys, []string{keyA}) {
+			t.Fatalf("historyRequest.keys = %v, want [%s]", req.keys, keyA)
+		}
+	})
+
+	t.Run("revoking_hidden_agent_drops_stale_hidden_key_and_clears_filter_count", func(t *testing.T) {
+		a, p := newApp(agentB)
+		h := &a.agentsView.history
+		h.hidden = map[string]bool{keyA: true}
+
+		h.forgetUnreadable([]string{keyB})
+
+		if len(h.hidden) != 0 || h.filtersActive() != 0 {
+			t.Fatalf("after revoking A: hidden=%v filtersActive=%d, want empty hidden and filtersActive=0", h.hidden, h.filtersActive())
+		}
+		if req := a.historyRequest(p, 0); !slices.Equal(req.keys, []string{keyB}) {
+			t.Fatalf("historyRequest.keys = %v, want [%s]", req.keys, keyB)
+		}
+	})
+
+	t.Run("three_agents_preserve_selected_when_other_hidden_revoked_and_reset_when_selected_revoked", func(t *testing.T) {
+		a, p := newApp(agentA, agentB)
+		h := &a.agentsView.history
+		h.hidden = map[string]bool{keyA: true, keyC: true}
+
+		h.forgetUnreadable([]string{keyA, keyB})
+
+		if !reflect.DeepEqual(h.hidden, map[string]bool{keyA: true}) || h.filtersActive() != 1 {
+			t.Fatalf("after revoking C: hidden=%v filtersActive=%d, want {%s: true} and filtersActive=1", h.hidden, h.filtersActive(), keyA)
+		}
+		if req := a.historyRequest(p, 0); !slices.Equal(req.keys, []string{keyB}) {
+			t.Fatalf("historyRequest.keys = %v, want [%s]", req.keys, keyB)
+		}
+
+		a.agentsView.catalog = []agents.CatalogAgent{agentA, agentC}
+		h.hidden = map[string]bool{keyA: true, keyC: true}
+		h.forgetUnreadable([]string{keyA, keyC})
+
+		if len(h.hidden) != 0 || h.filtersActive() != 0 {
+			t.Fatalf("after revoking selected B: hidden=%v filtersActive=%d, want empty hidden and filtersActive=0", h.hidden, h.filtersActive())
+		}
+		if req := a.historyRequest(p, 0); !slices.Equal(req.keys, []string{keyA, keyC}) {
+			t.Fatalf("historyRequest.keys = %v, want [%s %s]", req.keys, keyA, keyC)
+		}
+	})
+
+	t.Run("revoking_all_agents_clears_hidden", func(t *testing.T) {
+		a, _ := newApp()
+		h := &a.agentsView.history
+		h.hidden = map[string]bool{keyA: true}
+
+		h.forgetUnreadable(nil)
+
+		if len(h.hidden) != 0 || h.filtersActive() != 0 {
+			t.Fatalf("after revoking all: hidden=%v filtersActive=%d, want empty hidden and filtersActive=0", h.hidden, h.filtersActive())
+		}
+	})
+}
+
+// Revoking permission for either the selected agent or the hidden agent in the History filter keeps
+// the remaining readable agent visible, aligned with the agent selector and filter badge.
+func TestAgentHistoryRevokingFilteredAgentKeepsRemainingAgentsVisible(t *testing.T) {
+	prefs := store.At(t.TempDir())
+	if err := prefs.Save(settingsFile, settings{Theme: themeDark, Language: "en", DisableAutoSave: true}); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	agentA := agents.CatalogAgent{
+		PluginID: "dev.lithe.test.agent", AgentID: "sample", DisplayName: "Sample Agent",
+		Forms: []string{"conversation"}, MayRun: true, ReadsSessions: true, MayReadSessions: true,
+	}
+	agentB := agents.CatalogAgent{
+		PluginID: "dev.lithe.test.other", AgentID: "other", DisplayName: "Other Agent",
+		Forms: []string{"conversation"}, MayRun: true, ReadsSessions: true, MayReadSessions: true,
+	}
+	sessionA := agents.RecordedSession{
+		Agent: agentA.Key(), PluginID: agentA.PluginID, AgentID: agentA.AgentID,
+		SessionID: "s1", Path: "/s1.jsonl", Cwd: root, Title: "Sample session",
+	}
+	sessionB := agents.RecordedSession{
+		Agent: agentB.Key(), PluginID: agentB.PluginID, AgentID: agentB.AgentID,
+		SessionID: "s2", Path: "/s2.jsonl", Cwd: root, Title: "Other session",
+	}
+	fake := &historyQueryCore{
+		sessions:      []agents.RecordedSession{sessionA, sessionB},
+		filterByAgent: true,
+	}
+	h := newHarnessWithOptions(t, Options{
+		Kernel: &testKernel{Client: core.NewClient()}, Store: prefs, Languages: []string{"en"},
+		AgentKernel: agents.NewClient(fake),
+	})
+	h.open(root)
+	if err := h.driver.Resize(1200, 800); err != nil {
+		t.Fatal(err)
+	}
+
+	h.app.post(func(a *App) {
+		v := &a.agentsView
+		v.catalog = []agents.CatalogAgent{agentA, agentB}
+		v.configured = true
+		v.tab = agentsTabHistory
+	})
+	h.click(center(h.button(itemAgents)))
+	h.redraw()
+	h.settleChain()
+	if !h.shows("Sample session") || !h.shows("Other session") {
+		t.Fatalf("initial history did not show both sessions")
+	}
+
+	lang := h.app.language()
+	allTwo := i18n.SharedFormat(lang, "desktop.agents.history.filterAllAgents", map[string]string{"count": "2"})
+	allOne := i18n.SharedFormat(lang, "desktop.agents.history.filterAllAgents", map[string]string{"count": "1"})
+	allHiddenText := i18n.Shared(lang, "desktop.agents.history.allHidden")
+	noneText := i18n.Shared(lang, "desktop.agents.history.none")
+
+	findCombobox := func() gfx.Hit {
+		t.Helper()
+		for _, hit := range h.driver.Snapshot().Hits {
+			if hit.Role == gfx.RoleCombobox {
+				return hit
+			}
+		}
+		t.Fatalf("missing agent-select combobox")
+		return gfx.Hit{}
+	}
+	selectOtherAgent := func() {
+		t.Helper()
+		h.clickNamed(i18n.Shared(lang, "desktop.agents.history.filter"))
+		h.settle()
+		combo := findCombobox()
+		if combo.Value != allTwo {
+			t.Fatalf("combobox value = %q, want %q", combo.Value, allTwo)
+		}
+		h.click(center(combo.Bounds))
+		h.settle()
+		h.clickNamed("Other Agent")
+		h.settleChain()
+		// Close popover before testing body state.
+		h.app.post(func(a *App) { a.agentsView.history.popup = agentPopupNone })
+		h.redraw()
+		h.settle()
+	}
+
+	// Select Other Agent (B), leaving h.hidden = {A: true}, then revoke B.
+	selectOtherAgent()
+	if h.app.agentsView.history.filtersActive() != 1 || !h.shows("Other session") || h.shows("Sample session") {
+		t.Fatalf("filtered to Other Agent: filtersActive=%d, showsSample=%v showsOther=%v",
+			h.app.agentsView.history.filtersActive(), h.shows("Sample session"), h.shows("Other session"))
+	}
+
+	revokedB := agentB
+	revokedB.MayReadSessions = false
+	h.app.post(func(a *App) {
+		a.applyAgentCatalog(agentCatalogResult{configured: agents.Configured{Agents: []agents.CatalogAgent{agentA, revokedB}}})
+	})
+	h.redraw()
+	h.settleChain()
+
+	if got := h.app.agentsView.history.filtersActive(); got != 0 {
+		t.Fatalf("after revoking selected B: filtersActive = %d, want 0 (hidden=%v)", got, h.app.agentsView.history.hidden)
+	}
+	if h.shows(allHiddenText) {
+		t.Fatalf("after revoking selected B: unexpectedly showed %q", allHiddenText)
+	}
+	if !h.shows("Sample session") {
+		t.Fatalf("after revoking selected B: remaining readable agent session was not loaded")
+	}
+	h.clickNamed(i18n.Shared(lang, "desktop.agents.history.filter"))
+	h.settle()
+	if got := findCombobox().Value; got != allOne {
+		t.Fatalf("after revoking selected B: combobox value = %q, want %q", got, allOne)
+	}
+	h.app.post(func(a *App) { a.agentsView.history.popup = agentPopupNone })
+	h.redraw()
+	h.settle()
+
+	// Restore both A and B, remove B's sessions, filter to B, then revoke A (the hidden agent).
+	fake.setSessions([]agents.RecordedSession{sessionA})
+	h.app.post(func(a *App) {
+		a.applyAgentCatalog(agentCatalogResult{configured: agents.Configured{Agents: []agents.CatalogAgent{agentA, agentB}}})
+	})
+	h.redraw()
+	h.settleChain()
+
+	selectOtherAgent()
+	if !h.shows(noneText) {
+		t.Fatalf("filtered to B with 0 sessions: expected %q", noneText)
+	}
+
+	revokedA := agentA
+	revokedA.MayReadSessions = false
+	h.app.post(func(a *App) {
+		a.applyAgentCatalog(agentCatalogResult{configured: agents.Configured{Agents: []agents.CatalogAgent{revokedA, agentB}}})
+	})
+	h.redraw()
+	h.settleChain()
+
+	if got := h.app.agentsView.history.filtersActive(); got != 0 {
+		t.Fatalf("after revoking hidden A: filtersActive = %d, want 0 (hidden=%v)", got, h.app.agentsView.history.hidden)
+	}
+	if h.shows(allHiddenText) {
+		t.Fatalf("after revoking hidden A: unexpectedly showed %q instead of %q", allHiddenText, noneText)
+	}
+	if !h.shows(noneText) {
+		t.Fatalf("after revoking hidden A: expected empty state %q", noneText)
+	}
+	h.clickNamed(i18n.Shared(lang, "desktop.agents.history.filter"))
+	h.settle()
+	if got := findCombobox().Value; got != allOne {
+		t.Fatalf("after revoking hidden A: combobox value = %q, want %q", got, allOne)
+	}
+}
+
 type historyQueryCore struct {
-	mu       sync.Mutex
-	lists    []agents.ListQuery
-	searches []agents.SearchQuery
-	sessions []agents.RecordedSession
-	hits     []agents.SearchHit
+	mu            sync.Mutex
+	lists         []agents.ListQuery
+	searches      []agents.SearchQuery
+	sessions      []agents.RecordedSession
+	hits          []agents.SearchHit
+	filterByAgent bool
+}
+
+func (f *historyQueryCore) setSessions(sessions []agents.RecordedSession) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sessions = slices.Clone(sessions)
 }
 
 func (f *historyQueryCore) Execute(_ context.Context, command string, params, result any) error {
@@ -171,27 +415,39 @@ func (f *historyQueryCore) Execute(_ context.Context, command string, params, re
 		query := params.(agents.ListQuery)
 		f.mu.Lock()
 		f.lists = append(f.lists, query)
+		sessions := slices.Clone(f.sessions)
+		filterByAgent := f.filterByAgent
 		f.mu.Unlock()
 		if query.SessionID != "" {
 			var matched []agents.RecordedSession
-			for _, session := range f.sessions {
+			for _, session := range sessions {
 				if slices.Contains(query.Agents, session.Agent) && session.SessionID == query.SessionID {
 					matched = append(matched, session)
 				}
 			}
 			answer = map[string]any{"sessions": matched}
 		} else {
+			if filterByAgent {
+				var filtered []agents.RecordedSession
+				for _, session := range sessions {
+					if slices.Contains(query.Agents, session.Agent) {
+						filtered = append(filtered, session)
+					}
+				}
+				sessions = filtered
+			}
 			answer = agents.SessionList{
-				Sessions: f.sessions,
-				Total:    uint64(len(f.sessions)),
+				Sessions: sessions,
+				Total:    uint64(len(sessions)),
 			}
 		}
 	case "agentSessions.search":
 		query := params.(agents.SearchQuery)
 		f.mu.Lock()
 		f.searches = append(f.searches, query)
+		hits := slices.Clone(f.hits)
 		f.mu.Unlock()
-		answer = map[string]any{"hits": f.hits}
+		answer = map[string]any{"hits": hits}
 	default:
 		answer = map[string]any{}
 	}
