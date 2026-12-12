@@ -16,13 +16,6 @@
       ]
     },
     {
-      "id": "desktop.agents.openHistory",
-      "description": "Item of the Agent conversations' switcher menu that shows the History of past agent sessions.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.agents.new",
       "description": "Tooltip of the Agent tool window button that opens the menu of agents a new conversation can start with",
       "platforms": [
@@ -311,27 +304,6 @@
       ]
     },
     {
-      "id": "desktop.agents.option.allowOnce",
-      "description": "Button that allows what the agent asked for this one time; the agent's own wording is the button's tooltip",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.option.allowAlways",
-      "description": "Button that allows what the agent asked for and lets the agent remember it, for as long as the agent's own wording in the tooltip says",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.option.rejectOnce",
-      "description": "Button that refuses what the agent asked for this one time",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.agents.option.rejectAlways",
       "description": "Button that refuses what the agent asked for and lets the agent remember the refusal",
       "platforms": [
@@ -409,17 +381,6 @@
       "platforms": [
         "desktop"
       ]
-    },
-    {
-      "id": "desktop.agents.promptPlaceholder",
-      "description": "Placeholder of the prompt field, naming the agent and the keys that send the prompt",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "agent": "string",
-        "send": "string"
-      }
     },
     {
       "id": "desktop.agents.attach",
@@ -1069,13 +1030,6 @@
       }
     },
     {
-      "id": "desktop.agents.record.back",
-      "description": "Button that leaves a recorded session and returns to the session list",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.agents.record.loading",
       "description": "Message while the messages of a recorded session are read",
       "platforms": [
@@ -1097,28 +1051,11 @@
       ]
     },
     {
-      "id": "desktop.agents.record.messages",
-      "description": "Accessibility label of the message list of a recorded session",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.agents.record.tool",
       "description": "Caption of a tool call in a recorded session",
       "platforms": [
         "desktop"
       ]
-    },
-    {
-      "id": "desktop.agents.record.continuePlaceholder",
-      "description": "Placeholder of the field under a recorded session that continues it",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "send": "string"
-      }
     },
     {
       "id": "desktop.agents.record.continuing",
@@ -1529,13 +1466,6 @@
       }
     },
     {
-      "id": "desktop.agents.regenerate",
-      "description": "Button that sends the last prompt again for a new reply",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.agents.regenerateHelp",
       "description": "Tooltip of the button that sends the last prompt again",
       "platforms": [
@@ -1545,13 +1475,6 @@
     {
       "id": "desktop.agents.copyPrompt",
       "description": "Button that copies a prompt the user sent",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.copy",
-      "description": "Label of the quiet button on the head of a prompt card in an Agent conversation that copies the prompt.",
       "platforms": [
         "desktop"
       ]
@@ -1585,24 +1508,6 @@
       ]
     },
     {
-      "id": "desktop.agents.prompts.position",
-      "description": "Which of a conversation's prompts the navigator card shows",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "number": "string",
-        "total": "string"
-      }
-    },
-    {
-      "id": "desktop.agents.badge.editor",
-      "description": "Badge on a conversation in the rail saying it is shown in an editor tab.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.agents.inspector.title",
       "description": "Title of the panel beside a conversation with its plan and changed files, and tooltip of the button that shows it.",
       "platforms": [
@@ -1626,13 +1531,6 @@
     {
       "id": "desktop.agents.inspector.noChanges",
       "description": "Said in the plan and changes panel when the conversation changed no file.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.dockShort",
-      "description": "Short label of the editor tab header button that moves the conversation back to the Agent tool window.",
       "platforms": [
         "desktop"
       ]
@@ -1801,16 +1699,6 @@
       ]
     },
     {
-      "id": "desktop.agents.question.ask",
-      "description": "{agent} needs your answer",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "agent": "string"
-      }
-    },
-    {
       "id": "desktop.agents.question.count",
       "description": "{count} pending",
       "platforms": [
@@ -1819,27 +1707,6 @@
       "parameters": {
         "count": "unsignedInteger"
       }
-    },
-    {
-      "id": "desktop.agents.question.text",
-      "description": "Your answer or additional details",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.question.cancel",
-      "description": "Skip question",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.question.submit",
-      "description": "Submit answer",
-      "platforms": [
-        "desktop"
-      ]
     },
     {
       "id": "desktop.agents.question.failed",
@@ -1933,16 +1800,6 @@
       ]
     },
     {
-      "id": "desktop.agents.newSessionInEditor",
-      "description": "Action that starts a new conversation with a named agent directly in an editor tab",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "agent": "string"
-      }
-    },
-    {
       "id": "desktop.agents.allInEditorPill",
       "description": "Label on the sidebar conversation switcher pill when every open conversation is in an editor tab",
       "platforms": [
@@ -1955,20 +1812,6 @@
     {
       "id": "desktop.agents.focusTab",
       "description": "Tooltip of a button that switches focus to the conversation's editor tab",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.badge.history",
-      "description": "Compact badge on a recorded history conversation that has not resumed a live process yet",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.badge.ended",
-      "description": "Compact badge on an ended conversation in the session rail",
       "platforms": [
         "desktop"
       ]
@@ -2173,20 +2016,6 @@
       ]
     },
     {
-      "id": "desktop.agents.context.openFiles",
-      "description": "Section heading of the workspace file picker that lists the files open in the editor",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.context.workspaceFiles",
-      "description": "Section heading of the workspace file picker that lists files found in the workspace",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.agents.context.searching",
       "description": "Status line of the workspace file picker while the workspace is searched",
       "platforms": [
@@ -2210,48 +2039,6 @@
     {
       "id": "desktop.agents.command.openHistory",
       "description": "Command palette action that opens the History tab of the Agent tool window",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.composer.commands",
-      "description": "Agent composer trigger candidate interface",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.composer.resources",
-      "description": "Agent composer trigger candidate interface",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.composer.files",
-      "description": "Agent composer trigger candidate interface",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.composer.skills",
-      "description": "Agent composer trigger candidate interface",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.composer.mcp",
-      "description": "Agent composer trigger candidate interface",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.composer.keys",
-      "description": "Agent composer trigger candidate interface",
       "platforms": [
         "desktop"
       ]
@@ -2303,7 +2090,6 @@
     "en-US": {
       "desktop.agents.title": "Agents",
       "desktop.agents.history": "History",
-      "desktop.agents.openHistory": "Open History",
       "desktop.agents.new": "New Conversation",
       "desktop.agents.more": "More Actions",
       "desktop.agents.newSession": "New {agent} conversation",
@@ -2343,9 +2129,6 @@
       "desktop.agents.turnEnded.maxTurns": "The agent reached its step limit.",
       "desktop.agents.turnEnded.refused": "The agent declined to answer.",
       "desktop.agents.turnEnded.failed": "The turn failed.",
-      "desktop.agents.option.allowOnce": "Allow",
-      "desktop.agents.option.allowAlways": "Always Allow",
-      "desktop.agents.option.rejectOnce": "Deny",
       "desktop.agents.option.rejectAlways": "Always Deny",
       "desktop.agents.permission.ask": "{agent} requests permission",
       "desktop.agents.permission.morePlaces": "+{count} more",
@@ -2356,7 +2139,6 @@
       "desktop.agents.ended": "Ended",
       "desktop.agents.working": "Working",
       "desktop.agents.promptLabel": "Prompt",
-      "desktop.agents.promptPlaceholder": "Ask {agent}, @ files, / commands, $ skills & MCP ({send} to send)",
       "desktop.agents.attach": "Attach files",
       "desktop.agents.attachTitle": "Attach to Prompt",
       "desktop.agents.attachmentsFull": "A prompt can attach at most {count} files.",
@@ -2436,10 +2218,8 @@
       "desktop.agents.history.daysAgo": "{count} days ago",
       "desktop.agents.history.daysAgoOne": "{count} day ago",
       "desktop.agents.history.previewPrefix": "{role}:",
-      "desktop.agents.record.back": "Back to History",
       "desktop.agents.record.loading": "Reading the session…",
       "desktop.agents.record.fromStart": "View from the Start",
-      "desktop.agents.record.messages": "Session messages",
       "desktop.agents.record.tool": "Tool",
       "desktop.agents.record.agent": "Agent",
       "desktop.agents.record.failed": "Could not read the session: {reason}",
@@ -2490,21 +2270,16 @@
       "desktop.agents.activity.worked": "Worked",
       "desktop.agents.activity.workedFor": "Worked for {duration}",
       "desktop.agents.changedFiles": "Changed files ({count})",
-      "desktop.agents.regenerate": "Regenerate",
       "desktop.agents.regenerateHelp": "Send this prompt again for a new reply",
       "desktop.agents.copyPrompt": "Copy prompt",
-      "desktop.agents.copy": "Copy",
       "desktop.agents.copyCode": "Copy code",
       "desktop.agents.scrollToEnd": "Scroll to bottom",
       "desktop.agents.openInEditor": "Open in editor",
       "desktop.agents.moveToSidebar": "Move to sidebar",
-      "desktop.agents.prompts.position": "{number} of {total}",
-      "desktop.agents.badge.editor": "Editor",
       "desktop.agents.inspector.title": "Plan & Changes",
       "desktop.agents.inspector.hide": "Hide plan & changes",
       "desktop.agents.inspector.files": "Changed files",
       "desktop.agents.inspector.noChanges": "No files changed in this conversation",
-      "desktop.agents.dockShort": "Dock",
       "desktop.agents.stopping": "Stopping…",
       "desktop.agents.input.steer": "Send now",
       "desktop.agents.input.steerHelp": "Add this input to the current task when the agent supports it.",
@@ -2527,11 +2302,7 @@
       "desktop.agents.queue.sendNowHelp": "Add this prompt to the task in progress.",
       "desktop.agents.queue.sendNextHelp": "Send this prompt now and resume the queue.",
       "desktop.agents.queue.sendNowUnavailable": "The agent can't take added input during a task. This prompt is sent after the current task.",
-      "desktop.agents.question.ask": "{agent} needs your answer",
       "desktop.agents.question.count": "{count} pending",
-      "desktop.agents.question.text": "Your answer or additional details",
-      "desktop.agents.question.cancel": "Skip question",
-      "desktop.agents.question.submit": "Submit answer",
       "desktop.agents.question.failed": "The answer could not be delivered. Your draft is kept; try again.",
       "desktop.agents.unsentDraft": "Unsent draft",
       "desktop.agents.copyDraft": "Copy draft",
@@ -2548,15 +2319,11 @@
       "desktop.agents.history.titleWorkspace": "Workspace Sessions",
       "desktop.agents.history.titleProject": "Project Sessions",
       "desktop.agents.history.titleAll": "All Sessions",
-      "desktop.agents.record.continuePlaceholder": "Continue, @ files, / commands, $ skills & MCP ({send} to send)",
       "desktop.agents.record.continuing": "Resuming the session…",
       "desktop.agents.record.cannotContinue": "This agent cannot resume its sessions in Lithe, so this one can only be read.",
       "desktop.agents.newInEditor": "New Conversation in Editor",
-      "desktop.agents.newSessionInEditor": "New {agent} in Editor",
       "desktop.agents.allInEditorPill": "{count} in editor",
       "desktop.agents.focusTab": "Switch to editor tab",
-      "desktop.agents.badge.history": "History",
-      "desktop.agents.badge.ended": "Ended",
       "desktop.agents.continueHint": "Stopped · send a message to continue",
       "desktop.agents.history.openInEditor": "Open in Editor Tab",
       "desktop.agents.settings.alertsTitle": "Background session alerts",
@@ -2584,18 +2351,10 @@
       "desktop.agents.sendSelectionToAgent": "Add Selection to Agent",
       "desktop.agents.insertCode": "Insert at cursor",
       "desktop.agents.insertCodeUnavailable": "Open a writable file to insert code.",
-      "desktop.agents.context.openFiles": "Open files",
-      "desktop.agents.context.workspaceFiles": "Workspace files",
       "desktop.agents.context.searching": "Searching…",
       "desktop.agents.command.new": "New Agent Conversation",
       "desktop.agents.command.newInEditor": "New Agent Conversation in Editor",
       "desktop.agents.command.openHistory": "Open Agent History",
-      "desktop.agents.composer.commands": "/ Commands",
-      "desktop.agents.composer.resources": "$ Skills & MCP",
-      "desktop.agents.composer.files": "@ Files",
-      "desktop.agents.composer.skills": "Skills",
-      "desktop.agents.composer.mcp": "MCP",
-      "desktop.agents.composer.keys": "↑↓ · ↩ / Tab · Esc",
       "desktop.agents.composer.noMatches": "No matches",
       "desktop.agents.composer.unavailable": "Suggestions unavailable. Edit to retry.",
       "desktop.agents.composer.referencesFull": "This prompt already has 64 command, skill or MCP references. Remove a reference before adding another.",
@@ -2606,7 +2365,6 @@
     "zh-CN": {
       "desktop.agents.title": "Agent",
       "desktop.agents.history": "历史",
-      "desktop.agents.openHistory": "查看历史记录",
       "desktop.agents.new": "新建对话",
       "desktop.agents.more": "更多操作",
       "desktop.agents.newSession": "新建 {agent} 对话",
@@ -2646,9 +2404,6 @@
       "desktop.agents.turnEnded.maxTurns": "Agent 达到步数上限。",
       "desktop.agents.turnEnded.refused": "Agent 拒绝回答。",
       "desktop.agents.turnEnded.failed": "本轮失败。",
-      "desktop.agents.option.allowOnce": "允许",
-      "desktop.agents.option.allowAlways": "总是允许",
-      "desktop.agents.option.rejectOnce": "拒绝",
       "desktop.agents.option.rejectAlways": "总是拒绝",
       "desktop.agents.permission.ask": "{agent} 请求执行操作",
       "desktop.agents.permission.morePlaces": "还有 {count} 个",
@@ -2659,7 +2414,6 @@
       "desktop.agents.ended": "已结束",
       "desktop.agents.working": "处理中",
       "desktop.agents.promptLabel": "提示",
-      "desktop.agents.promptPlaceholder": "向 {agent} 提问，@ 文件、/ 指令、$ 技能与 MCP（{send} 发送）",
       "desktop.agents.attach": "添加文件",
       "desktop.agents.attachTitle": "添加到提示词",
       "desktop.agents.attachmentsFull": "一条提示词最多添加 {count} 个文件。",
@@ -2739,10 +2493,8 @@
       "desktop.agents.history.daysAgo": "{count} 天前",
       "desktop.agents.history.daysAgoOne": "{count} 天前",
       "desktop.agents.history.previewPrefix": "{role}：",
-      "desktop.agents.record.back": "返回历史",
       "desktop.agents.record.loading": "正在读取会话内容…",
       "desktop.agents.record.fromStart": "从头查看",
-      "desktop.agents.record.messages": "会话消息",
       "desktop.agents.record.tool": "工具",
       "desktop.agents.record.agent": "Agent",
       "desktop.agents.record.failed": "无法读取会话内容：{reason}",
@@ -2793,21 +2545,16 @@
       "desktop.agents.activity.worked": "已处理",
       "desktop.agents.activity.workedFor": "用时 {duration}",
       "desktop.agents.changedFiles": "本次修改的文件（{count}）",
-      "desktop.agents.regenerate": "重新生成",
       "desktop.agents.regenerateHelp": "再次发送这条提问，生成新的回复",
       "desktop.agents.copyPrompt": "复制提问",
-      "desktop.agents.copy": "复制",
       "desktop.agents.copyCode": "复制代码",
       "desktop.agents.scrollToEnd": "滚动到底部",
       "desktop.agents.openInEditor": "在编辑器中打开",
       "desktop.agents.moveToSidebar": "移到侧栏",
-      "desktop.agents.prompts.position": "第 {number} 条，共 {total} 条",
-      "desktop.agents.badge.editor": "编辑器",
       "desktop.agents.inspector.title": "计划与变更",
       "desktop.agents.inspector.hide": "隐藏计划与变更",
       "desktop.agents.inspector.files": "本次修改的文件",
       "desktop.agents.inspector.noChanges": "本会话尚未修改文件",
-      "desktop.agents.dockShort": "移回侧栏",
       "desktop.agents.stopping": "正在停止…",
       "desktop.agents.input.steer": "立即补充",
       "desktop.agents.input.steerHelp": "将输入补充到当前任务；需要 Agent 支持。",
@@ -2830,11 +2577,7 @@
       "desktop.agents.queue.sendNowHelp": "将这条内容补充到正在进行的任务。",
       "desktop.agents.queue.sendNextHelp": "立即发送这条内容，并继续队列。",
       "desktop.agents.queue.sendNowUnavailable": "该 Agent 不支持在任务进行中补充输入，这条内容会在当前任务完成后发送。",
-      "desktop.agents.question.ask": "{agent} 需要你回答",
       "desktop.agents.question.count": "{count} 个待回答",
-      "desktop.agents.question.text": "输入答案或补充说明",
-      "desktop.agents.question.cancel": "取消回答",
-      "desktop.agents.question.submit": "提交答案",
       "desktop.agents.question.failed": "答案未能送达，已保留草稿，请重试。",
       "desktop.agents.unsentDraft": "未发送的草稿",
       "desktop.agents.copyDraft": "复制草稿",
@@ -2851,15 +2594,11 @@
       "desktop.agents.history.titleWorkspace": "工作区会话",
       "desktop.agents.history.titleProject": "项目会话",
       "desktop.agents.history.titleAll": "全部会话",
-      "desktop.agents.record.continuePlaceholder": "继续会话，@ 文件、/ 指令、$ 技能与 MCP（{send} 发送）",
       "desktop.agents.record.continuing": "正在继续会话…",
       "desktop.agents.record.cannotContinue": "这个 Agent 不支持在 Lithe 中继续会话，只能查看。",
       "desktop.agents.newInEditor": "在编辑器中新建对话",
-      "desktop.agents.newSessionInEditor": "在编辑器中新建 {agent} 对话",
       "desktop.agents.allInEditorPill": "{count} 个在编辑器中",
       "desktop.agents.focusTab": "切换到编辑器标签页",
-      "desktop.agents.badge.history": "历史",
-      "desktop.agents.badge.ended": "已结束",
       "desktop.agents.continueHint": "已结束 · 发送消息即可继续",
       "desktop.agents.history.openInEditor": "在编辑器标签页中打开",
       "desktop.agents.settings.alertsTitle": "后台会话提醒",
@@ -2887,18 +2626,10 @@
       "desktop.agents.sendSelectionToAgent": "添加选中代码到 Agent",
       "desktop.agents.insertCode": "插入到光标处",
       "desktop.agents.insertCodeUnavailable": "请先打开可写文件后再插入代码。",
-      "desktop.agents.context.openFiles": "已打开文件",
-      "desktop.agents.context.workspaceFiles": "工作区文件",
       "desktop.agents.context.searching": "搜索中…",
       "desktop.agents.command.new": "新建 Agent 对话",
       "desktop.agents.command.newInEditor": "在编辑器中新建 Agent 对话",
       "desktop.agents.command.openHistory": "打开 Agent 历史记录",
-      "desktop.agents.composer.commands": "/ 指令",
-      "desktop.agents.composer.resources": "$ 技能与 MCP",
-      "desktop.agents.composer.files": "@ 文件",
-      "desktop.agents.composer.skills": "技能",
-      "desktop.agents.composer.mcp": "MCP",
-      "desktop.agents.composer.keys": "↑↓ · ↩ / Tab · Esc",
       "desktop.agents.composer.noMatches": "没有匹配项",
       "desktop.agents.composer.unavailable": "建议暂不可用，请修改输入后重试。",
       "desktop.agents.composer.referencesFull": "这条提示已有 64 个指令、技能或 MCP 引用，请先移除一个再添加。",
