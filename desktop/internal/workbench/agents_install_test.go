@@ -203,7 +203,7 @@ func TestAMissingAgentCLILeadsToItsPluginInPlugins(t *testing.T) {
 	conversation := sampleAgentConversation()
 	h := showAgentConversation(t, conversation)
 	agent := conversation.agent
-	h.app.finishConversationStart(h.app.project, agent, "", 0, false, false, fmt.Errorf("resolve: %w", &toolchain.UnavailableError{Tool: agent.Tool, Code: "toolchain.notFound"}))
+	h.app.finishConversationStart(h.app.project, agent, "", 0, false, false, fmt.Errorf("resolve: %w", &toolchain.UnavailableError{Tool: agent.Tool, Code: "toolchain.notFound"}), nil)
 	if len(h.app.notifications.list) == 0 {
 		t.Fatal("a missing CLI was not reported")
 	}
@@ -216,7 +216,7 @@ func TestAMissingAgentCLILeadsToItsPluginInPlugins(t *testing.T) {
 		t.Fatalf("notification detail = %q, want the explanation of the Plugins action", entry.detail)
 	}
 
-	h.app.finishConversationStart(h.app.project, agent, "", 0, false, false, &toolchain.UnavailableError{Terminal: true, Tool: agent.Tool, Code: "toolchain.pinnedUnavailable"})
+	h.app.finishConversationStart(h.app.project, agent, "", 0, false, false, &toolchain.UnavailableError{Terminal: true, Tool: agent.Tool, Code: "toolchain.pinnedUnavailable"}, nil)
 	if entry := h.app.notifications.list[0]; entry.act != nil || entry.text == want {
 		t.Fatalf("a refused pinned CLI was reported as missing: %q", entry.text)
 	}

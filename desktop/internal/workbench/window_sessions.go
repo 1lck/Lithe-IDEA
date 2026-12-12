@@ -288,6 +288,19 @@ func (s *windowSessions) showing(path string) *App {
 	return nil
 }
 
+// opening finds the tab still reading, asking for or saving trust. Keep showing
+// restricted to ready projects: its callers may use the project immediately.
+func (s *windowSessions) opening(path string) *App {
+	if s != nil {
+		for _, tab := range s.list {
+			if tab.openingRoot != "" && sameProjectRoot(path, tab.openingRoot) {
+				return tab
+			}
+		}
+	}
+	return nil
+}
+
 // activate shows workbench a. The workbench left behind saves its changed files, as it would
 // when the window lost focus.
 func (s *windowSessions) activate(a *App) {

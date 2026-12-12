@@ -249,6 +249,8 @@ func (conversation *agentConversation) installResumedTranscript(next *agents.Tra
 	}
 	conversation.clearRecordTicket = 0
 	conversation.projectionRetryAt = time.Time{}
+	// A view's reply invitation never migrates to a replacement CLI session.
+	conversation.handoff = nil
 	conversation.transcript = next
 	conversation.prunedCount = -1
 	conversation.timed = 0

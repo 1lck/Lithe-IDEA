@@ -62,6 +62,11 @@ func (a *App) drain() {
 	if len(pending) > 0 {
 		a.within(operation{}, (*App).sendReadyPrompts)
 	}
+	// A native view result and a session update both wake the window without
+	// a click. Advance the opt-in exchange outside the immediate-mode paint.
+	if run := a.agentsView.activeRelay; run != nil {
+		run.advance()
+	}
 	a.drainSettings()
 	a.pumpTerminal()
 }

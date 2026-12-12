@@ -189,6 +189,12 @@ func (a *App) resumeFromAIWindow(resume aiwindow.Resume) {
 		open.resumeRecorded(open.project, resume.PluginID, resume.AgentID, resume.SessionID, resume.InEditor)
 		return
 	}
+	if pending := s.opening(resume.Cwd); pending != nil {
+		s.activate(pending)
+		pending.showMainWindow()
+		pending.pendingResume = pendingAgentResume{resume: resume}
+		return
+	}
 	shown.showMainWindow()
 	if info, err := os.Stat(wslpath.ToNative(resume.Cwd)); err != nil || !info.IsDir() {
 		// A folder that is gone opens no tab; the viewer the message was typed under keeps it.
@@ -197,7 +203,7 @@ func (a *App) resumeFromAIWindow(resume aiwindow.Resume) {
 		shown.releaseResumeViewer(resume.PluginID, resume.AgentID, resume.SessionID)
 		return
 	}
-	if shown.project == nil || s == nil {
+	if (shown.project == nil && shown.openingRoot == "") || s == nil {
 		shown.pendingResume = pendingAgentResume{resume: resume}
 		shown.openProjectHere(resume.Cwd)
 		return

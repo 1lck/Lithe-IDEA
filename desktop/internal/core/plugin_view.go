@@ -12,6 +12,35 @@ type PluginViewSurface struct {
 	SettingRegionID string `json:"settingRegionID,omitempty"`
 }
 
+// PluginViewFeatures are the permissions Core derives for one checked surface.
+// Older cores omit the fields, keeping optional paths off.
+type PluginViewFeatures struct {
+	AgentDrafts    bool `json:"agentDrafts"`
+	AgentPicker    bool `json:"agentPicker"`
+	AgentRelays    bool `json:"agentRelays"`
+	ReleaseOnClose bool `json:"releaseOnClose"`
+}
+
+// CheckPluginView queries a declared view before the backend returns its first controls.
+func (c *Client) CheckPluginView(ctx context.Context, manifest json.RawMessage, surface PluginViewSurface) (PluginViewFeatures, error) {
+	const command = "plugins.ui.applyResult"
+	var answer struct {
+		View  *PluginViewFeatures   `json:"view"`
+		Error *MarketplaceRejection `json:"error"`
+	}
+	request := map[string]any{"manifest": manifest, "surface": surface, "result": map[string]any{"view": []any{}}}
+	if err := c.Execute(ctx, command, request, &answer); err != nil {
+		return PluginViewFeatures{}, err
+	}
+	if answer.Error != nil {
+		return PluginViewFeatures{}, answer.Error
+	}
+	if answer.View == nil {
+		return PluginViewFeatures{}, newParseError(command, "missing plugin view", "")
+	}
+	return *answer.View, nil
+}
+
 // ApplyPluginViewResult asks Core to check what a plugin's view function returned for one view
 // event (plugins.ui.applyResult). manifest is the installed manifest, surface the place the view is
 // drawn in, view the whole view the host drew last (nil before the first result) and result the

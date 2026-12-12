@@ -4,7 +4,7 @@
   "group": "工作区生命周期",
   "capability": "打开项目时决定信任或安全预览，并限制项目代码执行",
   "owner": "Workspace",
-  "verification": "打开未知项目，分别取消、安全预览和信任；用含长中文名称的父路径检查信任复选框标签在弹窗内换行、悬停可见完整路径、点击标签和键盘均可勾选，再检查父目录信任继承及安全提示条。安全模式下构建、运行、版本控制和会执行项目代码的语言服务不得直接启动；信任后相关入口恢复。",
+  "verification": "打开未知项目，分别取消、安全预览和信任；用含长中文名称的父路径检查信任复选框标签在弹窗内换行、悬停可见完整路径、点击标签和键盘均可勾选，再检查父目录信任继承及安全提示条。安全模式下构建、运行、版本控制和会执行项目代码的语言服务不得直接启动；信任后相关入口恢复。让启动参数和系统打开事件指向同一个未知目录，确认只问一次。切换标签后再次打开时应回到原问题，取消后主动重试应重新询问。",
   "notes": "安全模式可启动明确声明不执行项目代码的语言服务；撤销信任不会自动终止已经运行的语言服务。本机与远程信任分别保存。",
   "macos": {
     "implementationStatus": "implemented",
@@ -14,7 +14,11 @@
       "desktop/internal/workbench/workspace_trust_test.go",
       "desktop/internal/toolchain/catalog.go",
       "desktop/internal/workbench/vcs.go",
-      "desktop/internal/workbench/lsp_status.go"
+      "desktop/internal/workbench/lsp_status.go",
+      "desktop/internal/workbench/window_sessions.go",
+      "desktop/internal/workbench/project_open_destination.go",
+      "desktop/internal/workbench/ai_window.go",
+      "desktop/internal/workbench/ai_window_test.go"
     ]
   },
   "windows": {
@@ -25,7 +29,11 @@
       "desktop/internal/workbench/workspace_trust_test.go",
       "desktop/internal/toolchain/catalog.go",
       "desktop/internal/workbench/vcs.go",
-      "desktop/internal/workbench/lsp_status.go"
+      "desktop/internal/workbench/lsp_status.go",
+      "desktop/internal/workbench/window_sessions.go",
+      "desktop/internal/workbench/project_open_destination.go",
+      "desktop/internal/workbench/ai_window.go",
+      "desktop/internal/workbench/ai_window_test.go"
     ]
   },
   "linux": {
@@ -36,7 +44,11 @@
       "desktop/internal/workbench/workspace_trust_test.go",
       "desktop/internal/toolchain/catalog.go",
       "desktop/internal/workbench/vcs.go",
-      "desktop/internal/workbench/lsp_status.go"
+      "desktop/internal/workbench/lsp_status.go",
+      "desktop/internal/workbench/window_sessions.go",
+      "desktop/internal/workbench/project_open_destination.go",
+      "desktop/internal/workbench/ai_window.go",
+      "desktop/internal/workbench/ai_window_test.go"
     ]
   }
 }

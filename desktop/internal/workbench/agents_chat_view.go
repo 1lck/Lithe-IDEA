@@ -1346,6 +1346,14 @@ func (a *App) agentActionsRow(c ui.C, p *project, lang i18n.Language, conversati
 				if a.agentFootAction(c.Part("copy"), i18n.Shared(lang, "desktop.agents.copyReply"), "", reply == "") {
 					c.After(func() { a.copyAgentText(reply) })
 				}
+				if route := conversation.handoff; route != nil && route.canShare(a, p, conversation, row.turn, reply) &&
+					!slices.ContainsFunc(t.Entries[row.entry+1:], func(next agents.Entry) bool {
+						return next.Turn == row.turn && next.Kind == agents.EntryAssistant
+					}) {
+					if a.agentFootAction(c.Part("share-reply"), i18n.Shared(lang, "desktop.agents.handoff.share"), "", false) {
+						c.After(func() { a.confirmPluginReply(p, conversation, route, row.turn, reply) })
+					}
+				}
 				if prompt := conversation.lastPrompt(); prompt >= 0 && t.Entries[prompt].Turn == row.turn {
 					if a.agentFootAction(c.Part("regenerate"), i18n.Shared(lang, "desktop.agents.stream2.regenerateAction"),
 						i18n.Shared(lang, "desktop.agents.regenerateHelp"), !conversation.canRegenerate(prompt)) {

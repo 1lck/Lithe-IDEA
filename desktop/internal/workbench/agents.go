@@ -66,9 +66,11 @@ const (
 // agentsState is the Agent tool window of a window: the agents Core knows, the conversations
 // of the open project and the History tab. It belongs to the window thread.
 type agentsState struct {
-	catalog  []agents.CatalogAgent
-	rejected []agents.Rejected
-	plugins  []pluginservice.AgentPlugin
+	activeRelay     *agentRelayRun
+	catalog         []agents.CatalogAgent
+	catalogRevision uint64
+	rejected        []agents.Rejected
+	plugins         []pluginservice.AgentPlugin
 	// configured is set once Core answered a configuration; until then the window does not
 	// say that no agent is installed.
 	configured bool
@@ -168,6 +170,9 @@ const (
 
 // agentConversation is one session the window started.
 type agentConversation struct {
+	// Optional user-directed reply route. Never a subscription to this transcript.
+	handoff      *pluginHandoff
+	relay        *agentRelayRun // Only a fresh session under a native, revocable grant.
 	recordTicket uint64
 	// A failed view read retries independently. A withheld history ticket also requires a full snapshot.
 	clearRecordTicket uint64
@@ -707,6 +712,7 @@ func (a *App) applyAgentCatalog(result agentCatalogResult) {
 	}
 	if result.err == nil || len(result.configured.Agents) > 0 {
 		v.catalog = result.configured.Agents
+		v.catalogRevision++
 		v.rejected = result.configured.Rejected
 		v.plugins = result.plugins
 		v.configured = true
@@ -823,7 +829,16 @@ func (a *App) startConversation(p *project, agent agents.CatalogAgent, resume st
 // startConversationIn starts a session as startConversation does, showing it in an editor tab
 // when inEditor is set and in the Agent tool window otherwise.
 func (a *App) startConversationIn(p *project, agent agents.CatalogAgent, resume string, inEditor bool) {
-	if a.refuseAgent(p, "agents_start", func() { a.startConversationIn(p, agent, resume, inEditor) }) {
+	a.beginAgentConversation(p, agent, resume, inEditor, nil)
+}
+
+// beginAgentConversation captures the caller's draft in this start alone.
+// Other starts and recorded-session resumes never pick up this text.
+func (a *App) beginAgentConversation(p *project, agent agents.CatalogAgent, resume string, inEditor bool, draft *pluginAgentDraft) {
+	if draft != nil && draft.origin.view(a, p) == nil {
+		return
+	}
+	if a.refuseAgent(p, "agents_start", func() { a.beginAgentConversation(p, agent, resume, inEditor, draft) }) {
 		// The viewer can be edited again; its message still waits in case the project is
 		// trusted and the start goes on.
 		a.releaseResumeViewer(agent.PluginID, agent.AgentID, resume)
@@ -836,6 +851,16 @@ func (a *App) startConversationIn(p *project, agent agents.CatalogAgent, resume 
 		a.dropResumePrompt(agent.PluginID, agent.AgentID, resume)
 		return
 	}
+	if draft != nil {
+		source := draft.origin.view(a, p)
+		if source == nil || source.starting[draft.origin.thread] {
+			return
+		}
+		if source.starting == nil {
+			source.starting = make(map[string]bool)
+		}
+		source.starting[draft.origin.thread] = true
+	}
 	a.performed("agents.start", surfaceButton)
 	kernel, service, root := a.agentKernel, a.plugins, p.root
 	base := append(loginenv.Environ(), a.terminalEnvironment()...)
@@ -843,6 +868,11 @@ func (a *App) startConversationIn(p *project, agent agents.CatalogAgent, resume 
 	warm := resume != "" && v.warmPending && v.warmKey == key
 	v.beginStart(key, warm)
 	a.background(p, agentStartTimeout, func(ctx context.Context) func(*App) {
+		if draft != nil && draft.relay != nil {
+			scoped, stop := scopedAgentCall(ctx, draft.relay.ctx)
+			defer stop()
+			ctx = scoped
+		}
 		history := readResumeHistory(ctx, kernel, service, agent, resume)
 		session, probe, path, err := a.startAgentSession(ctx, kernel, service, agent, root, resume, "", base)
 		// Until the window takes ownership, closing the project releases a start
@@ -866,7 +896,32 @@ func (a *App) startConversationIn(p *project, agent agents.CatalogAgent, resume 
 			quiet := warm && !waiting
 			shown, tab := a.currentConversation(), v.tab
 			v.endStart(key)
-			a.finishConversationStart(p, agent, session, probe, resume != "", inEditor, err)
+			if draft != nil && draft.relay != nil && !draft.relay.valid() {
+				if source := draft.origin.view(a, p); source != nil {
+					delete(source.starting, draft.origin.thread)
+				}
+				if err == nil {
+					a.background(nil, agentCallTimeout, func(context.Context) func(*App) { a.closeUnclaimedAgentSession(kernel, session); return nil })
+				}
+				draft.relay.finish(true, "unavailable")
+				return
+			}
+			if draft != nil && draft.origin.view(a, p) == nil {
+				// The source was closed during launch. The CLI has not received any prompt.
+				if err == nil {
+					a.background(nil, agentCallTimeout, func(context.Context) func(*App) { a.closeUnclaimedAgentSession(kernel, session); return nil })
+				} else {
+					a.viewCallFailed(p.ctx, "agents_start", err)
+				}
+				return
+			}
+			if draft != nil {
+				delete(draft.origin.view(a, p).starting, draft.origin.thread)
+			}
+			a.finishConversationStart(p, agent, session, probe, resume != "", inEditor, err, draft)
+			if err != nil && draft != nil && draft.relay != nil {
+				draft.relay.finish(true, "unavailable")
+			}
 			if quiet {
 				if shown != nil {
 					a.selectConversation(shown)
@@ -940,7 +995,7 @@ func (a *App) startAgentSession(ctx context.Context, kernel *agents.Client, serv
 
 // finishConversationStart shows the started session, in an editor tab when inEditor is set, and
 // reads its events from the probed sequence, or says why it did not start.
-func (a *App) finishConversationStart(p *project, agent agents.CatalogAgent, session string, probe uint64, resumed, inEditor bool, err error) {
+func (a *App) finishConversationStart(p *project, agent agents.CatalogAgent, session string, probe uint64, resumed, inEditor bool, err error, draft *pluginAgentDraft) {
 	v := &a.agentsView
 	if err != nil {
 		v.pendingContextPath, v.pendingContextRef = "", ""
@@ -960,7 +1015,13 @@ func (a *App) finishConversationStart(p *project, agent agents.CatalogAgent, ses
 	a.trimConversations(p, conversation)
 	a.selectConversation(conversation)
 	v.tab = agentsTabChat
-	a.takePendingAgentContext(conversation)
+	if draft != nil && draft.relay != nil {
+		draft.relay.attach(conversation)
+	} else if draft != nil {
+		conversation.handoff, conversation.prompt = &draft.origin, draft.body
+	} else {
+		a.takePendingAgentContext(conversation)
+	}
 	switch {
 	case !v.cursorSet || !v.pumping:
 		v.cursor, v.cursorSet = probe, true
@@ -1256,6 +1317,9 @@ func applyAgentBatch(v *agentsState, batch agents.EventBatch, now time.Time) {
 			continue
 		}
 		conversation.seen = event.Sequence
+		if run := conversation.relay; run != nil {
+			run.observe(conversation, event)
+		}
 		if event.Undecoded != nil {
 			// Nothing of the event is known but its kind (reportUndecodedAgentEvents).
 			continue
@@ -1335,6 +1399,9 @@ func (v *agentsState) conversation(session string) *agentConversation {
 // progress, no request is on its way, no pasted picture is still being saved, and the prompt has
 // words or attachments.
 func (conversation *agentConversation) canSendPrompt() bool {
+	if conversation.relay != nil {
+		return false
+	}
 	t := conversation.transcript
 	return t.CanPrompt && t.ReadyForPrompt() && !conversation.busy && conversation.pasting == 0 && len(conversation.composer.pendingFiles) == 0 &&
 		(strings.TrimSpace(conversation.prompt) != "" || len(conversation.attachments) > 0)
@@ -1342,6 +1409,9 @@ func (conversation *agentConversation) canSendPrompt() bool {
 
 // canInput adds only the view's draft and in-flight conditions to Core's availability.
 func (conversation *agentConversation) canInput(mode string) bool {
+	if conversation.relay != nil {
+		return false
+	}
 	if mode == "send" {
 		return conversation.canSendPrompt()
 	}
@@ -1433,6 +1503,10 @@ func (a *App) submitPrompt(p *project, conversation *agentConversation, action s
 }
 
 func (a *App) submitInput(p *project, conversation *agentConversation, action string, surface actionSurface, text string, attachments []string, fromField bool, mode string) {
+	relay := conversation.relay
+	if relay != nil && !relay.dispatching {
+		return
+	}
 	if a.refuseAgent(p, "agents_prompt", nil) {
 		return
 	}
@@ -1445,7 +1519,7 @@ func (a *App) submitInput(p *project, conversation *agentConversation, action st
 	}
 	references := slices.Clone(conversation.references)
 	mentions := slices.Clone(conversation.composer.mentions)
-	if !fromField && conversation.lastPrompt() >= 0 {
+	if relay == nil && !fromField && conversation.lastPrompt() >= 0 {
 		references = slices.Clone(conversation.transcript.Entries[conversation.lastPrompt()].References)
 		mentions = nil
 	}
@@ -1473,9 +1547,14 @@ func (a *App) submitInput(p *project, conversation *agentConversation, action st
 	kernel, session := a.agentKernel, conversation.transcript.Session
 	expected := conversation.transcript.ActiveTurn
 	a.background(p, agentCallTimeout, func(ctx context.Context) func(*App) {
+		if relay != nil {
+			scoped, stop := scopedAgentCall(ctx, relay.ctx)
+			defer stop()
+			ctx = scoped
+		}
 		var turn uint64
-		var err error
-		if len(mentions) > 0 {
+		err := ctx.Err()
+		if err == nil && len(mentions) > 0 {
 			_, attachments, text, err = reconcileAgentFileMentions(ctx, kernel, text, attachments, mentions)
 		}
 		if err == nil && len(references) > 0 {
@@ -1490,6 +1569,13 @@ func (a *App) submitInput(p *project, conversation *agentConversation, action st
 		}
 		return func(a *App) {
 			conversation.busy = false
+			if relay != nil {
+				if conversation.relay != relay {
+					conversation.transcript.FinishPending(0)
+					return
+				}
+				relay.sent(conversation, turn, err)
+			}
 			if err != nil {
 				if mode == "send" {
 					conversation.transcript.FinishPending(0)
@@ -1512,6 +1598,9 @@ func (a *App) submitInput(p *project, conversation *agentConversation, action st
 				return
 			}
 			if mode == "send" {
+				if fromField && conversation.handoff != nil && conversation.handoff.turn == 0 {
+					conversation.handoff.turn = turn
+				}
 				conversation.transcript.FinishPending(turn)
 			}
 			conversation.timeTurns(a.now())
@@ -1524,6 +1613,10 @@ const agentPromptLimit = 1 << 20
 
 // cancelTurn asks the agent to stop the turn in progress.
 func (a *App) cancelTurn(p *project, conversation *agentConversation) {
+	if conversation != nil && conversation.relay != nil {
+		conversation.relay.finish(true, "stopped")
+		return
+	}
 	if conversation == nil || conversation.stopping || conversation.transcript.ActiveTurn == 0 || !conversation.transcript.Live() {
 		return
 	}
@@ -1638,6 +1731,10 @@ func (a *App) releaseAgentView(session string) {
 
 // closeConversation ends the conversation's session and takes it out of the window.
 func (a *App) closeConversation(p *project, conversation *agentConversation) {
+	if conversation != nil && conversation.relay != nil {
+		conversation.relay.finish(true, "stopped")
+		return
+	}
 	if conversation == nil {
 		return
 	}

@@ -129,6 +129,10 @@ func (a *App) dockAgentTab(p *project, conversation *agentConversation) {
 // a dormant recorded history tab has no live CLI process so it closes directly; a live or ended
 // session tab moves back to the Agent tool window without ending its session.
 func (a *App) closeAgentEditorTab(p *project, conversation *agentConversation) {
+	if conversation != nil && conversation.relay != nil {
+		conversation.relay.finish(true, "stopped")
+		return
+	}
 	if conversation == nil {
 		return
 	}

@@ -5,7 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
+	"sync/atomic"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
@@ -31,6 +34,18 @@ type pluginViewState struct {
 	host     pluginview.Host
 	// shown says this paint declared the window's body.
 	shown bool
+	// Lazily allocated. A second click cannot launch another provider for
+	// the same thread while a destination is still starting.
+	starting      map[string]bool
+	agentSurface  bool
+	relayCapable  atomic.Bool
+	pickerCapable atomic.Bool
+	pair          *pluginAgentPair
+	relay         *agentRelayRun
+	// Created after a selection, preview or explicit share. Revocation must
+	// also abandon any action queued behind an unrelated call to this view.
+	replyGrant    context.Context
+	revokeReplies context.CancelFunc
 }
 
 // pluginViewOperation is the operation a tool window view's failures are logged under: a call
@@ -55,8 +70,21 @@ func pluginViewKey(window *pluginservice.ToolWindow) string {
 
 // close ends the showing and drops the images it read.
 func (v *pluginViewState) close() {
+	v.clearDrafts()
+	if v.relay != nil {
+		v.relay.finish(false, "")
+	}
 	v.session.Close()
 	v.images.Close()
+}
+
+func (v *pluginViewState) clearDrafts() {
+	v.starting = nil
+	v.pair = nil
+	if v.revokeReplies != nil {
+		v.revokeReplies()
+		v.replyGrant, v.revokeReplies = nil, nil
+	}
 }
 
 // pluginView is the view of window in p, made the first time the window shows and made anew
@@ -79,9 +107,38 @@ func (a *App) pluginView(p *project, window *pluginservice.ToolWindow) *pluginVi
 	plugins, root, current, language, ctx := a.plugins, p.root, *window, a.language(), p.ctx
 	imageFailed := func(err error) { a.backgroundFailedIn(ctx, "plugin_view_image", err) }
 	v := &pluginViewState{window: current, language: language, images: pluginview.NewImages(current.Package, wake, imageFailed)}
+	// Probe once per showing, off the UI thread. No view, no extra Core call.
+	probe, canProbe := a.kernel.(interface {
+		CheckPluginView(context.Context, json.RawMessage, core.PluginViewSurface) (core.PluginViewFeatures, error)
+	})
+	local := canProbe && p.remote == nil
+	v.agentSurface = local && a.agentKernel != nil
+	var lifetime pluginservice.ViewLifetime
+	features := sync.OnceValues(func() (core.PluginViewFeatures, error) {
+		return probe.CheckPluginView(ctx, current.Manifest, core.PluginViewSurface{ToolWindowID: current.ID})
+	})
 	v.session = pluginview.NewSession(pluginview.Options{
 		Call: func(ctx context.Context, event, view json.RawMessage, closing bool) (json.RawMessage, bool, error) {
-			drawn, changed, err := plugins.CallView(ctx, pluginservice.ToolWindowViewCall(current, root, event, view, closing))
+			call := pluginservice.ToolWindowViewCall(current, root, event, view, closing)
+			if local {
+				supported, err := features()
+				if err != nil {
+					a.viewCallFailed(ctx, pluginViewOperation, err)
+					return nil, false, err
+				}
+				// The manifest is fixed for this showing. Trust can change while
+				// the view is open, including while a previous event is in flight.
+				allowed := !closing && v.agentSurface && p.trust.allowed()
+				call.AgentDrafts = allowed && supported.AgentDrafts
+				call.AgentPicker = call.AgentDrafts && supported.AgentPicker
+				v.pickerCapable.Store(call.AgentPicker)
+				call.AgentRelays = allowed && supported.AgentRelays
+				v.relayCapable.Store(call.AgentRelays)
+				if supported.ReleaseOnClose {
+					call.Lifetime = &lifetime
+				}
+			}
+			drawn, changed, err := plugins.CallView(ctx, call)
 			a.viewCallFailed(ctx, pluginViewOperation, err)
 			return drawn, changed, err
 		},
@@ -89,7 +146,14 @@ func (a *App) pluginView(p *project, window *pluginservice.ToolWindow) *pluginVi
 		Wake:    wake,
 		Failed:  func(err error) { a.operationFailed(pluginViewOperation, err) },
 		Context: ctx,
-		Page:    a.plugins.PluginWorkflow,
+		Applied: func(event pluginview.Event, err error) {
+			if run := v.relay; run != nil {
+				run.applied(event, err)
+			} else if event.Preview != "" && err == nil {
+				a.previewAgentProposal(p, v, event)
+			}
+		},
+		Page: a.plugins.PluginWorkflow,
 		Watch: func(instance string, refresh func()) func() {
 			return plugins.WatchView(current.PluginID, instance, refresh)
 		},
@@ -106,8 +170,44 @@ func (a *App) pluginView(p *project, window *pluginservice.ToolWindow) *pluginVi
 		Images: v.images,
 		Info:   a.pluginViewInfo,
 	}
+	a.setPluginViewTrust(p, v)
 	p.pluginViews[key] = v
 	return v
+}
+
+// Keep the instance and its unsent fields. The native controls change on the
+// window thread immediately, then refresh asks the backend for the new view.
+func (a *App) setPluginViewTrust(p *project, v *pluginViewState) {
+	if !v.agentSurface {
+		return
+	}
+	if !p.trust.allowed() {
+		v.host.OfferDraft, v.host.OfferRelay = nil, nil
+		v.host.Participants, v.host.RequestPreview = nil, nil
+		if v.relay != nil {
+			v.relay.finish(true, "unavailable")
+		}
+		v.clearDrafts()
+	} else {
+		v.host.Participants = func(c ui.C, node *pluginview.Node, value string) {
+			a.pluginParticipants(c, p, v, node, value)
+		}
+		v.host.RequestPreview = func(node, kind string) {
+			if !v.pickerCapable.Load() || v.relay != nil || !p.trust.allowed() {
+				return
+			}
+			v.session.Send(pluginview.Event{Grant: v.userActionContext(p), Name: "click", Node: node, Preview: kind})
+		}
+		v.host.OfferRelay = func(node string, proposal pluginview.AgentRelay) {
+			a.offerPluginRelay(p, v, node, proposal)
+		}
+		v.host.OfferDraft = func(node string, draft pluginview.AgentDraft) {
+			a.offerPluginDraft(p, v, node, draft)
+		}
+	}
+	if v.session.Opened() {
+		v.session.Refresh()
+	}
 }
 
 // pluginViewBody declares a plugin tool window's body: its view, opened the first time.
@@ -117,6 +217,9 @@ func (a *App) pluginViewBody(c ui.C, p *project, window *pluginservice.ToolWindo
 	v.session.Open()
 	v.host.Palette, v.host.Language = a.pluginViewPalette(), a.language()
 	ui.Column(c.Key("plugin-view")).Fill().Background(a.colors.Editor).Children(func() {
+		if run := v.relay; run != nil {
+			run.controls(c)
+		}
 		pluginview.Draw(c, v.session, &v.host, true)
 	})
 }

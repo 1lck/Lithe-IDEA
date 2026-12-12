@@ -30,7 +30,7 @@ func (a *App) openProject(path string) {
 		a.askRemoveUnavailableRecent(path)
 		return
 	}
-	if a.project == nil || a.sessions.showing(path) != nil {
+	if a.project == nil || a.sessions.showing(path) != nil || a.sessions.opening(path) != nil {
 		a.openProjectThisWindow(path)
 		return
 	}
@@ -57,7 +57,11 @@ func (a *App) openProjectThisWindow(path string) {
 		a.sessions.activate(open)
 		return
 	}
-	if a.project == nil || a.sessions == nil {
+	if pending := a.sessions.opening(path); pending != nil {
+		a.sessions.activate(pending)
+		return
+	}
+	if (a.project == nil && a.openingRoot == "") || a.sessions == nil {
 		a.openProjectHere(path)
 		return
 	}

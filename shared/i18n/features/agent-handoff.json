@@ -1,0 +1,314 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.agents.handoff.choose",
+      "description": "Title of an agent draft review with the originating plugin ID",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "plugin": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.handoff.target",
+      "description": "Accessible label of the agent destination picker",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.handoff.prepare",
+      "description": "Confirm putting text in an editable agent composer without sending",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.handoff.blocked",
+      "description": "Draft target has unsent input or is running",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.handoff.unavailable",
+      "description": "A view or agent disappeared during draft selection",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.handoff.share",
+      "description": "Action to share one final reply with its originating plugin",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.handoff.recipient",
+      "description": "Confirm sharing only the displayed response with the named plugin",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "plugin": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.handoff.allow",
+      "description": "Action confirming the exact reply the plugin receives",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.handoff.active",
+      "description": "Open existing agent conversation for this thread",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.handoff.tooLong",
+      "description": "Refuse oversized replies without silently clipping content",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.relay.title",
+      "description": "Native consent dialog naming the proposing plugin",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "plugin": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.relay.scope",
+      "description": "Scope, limits and permissions of the single-use grant",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "file": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.relay.implement",
+      "description": "First participant selector",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.relay.review",
+      "description": "Second participant selector",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.relay.start",
+      "description": "Grants only this bounded exchange",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.relay.stop",
+      "description": "Revoke the grant and stop both dedicated sessions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.relay.active",
+      "description": "Native status of a paired exchange",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "round": "string",
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.relay.stopped",
+      "description": "Host acknowledges revocation",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.relay.deadline",
+      "description": "Wall time limit for a user-authorized exchange",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.relay.changed",
+      "description": "Bound editor data or file changed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.relay.failed",
+      "description": "Failed or incomplete agent turns stop the exchange",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.relay.unavailable",
+      "description": "User selected an unavailable participant or the proposing view changed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.relay.busy",
+      "description": "A second run cannot overlap an existing paired grant",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.picker.swap",
+      "description": "Swap the two selected agents",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.picker.private",
+      "description": "Accessible name of an individual recipient tab",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.picker.identity",
+      "description": "Distinguish participants when they use the same agent",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string",
+        "role": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.picker.none",
+      "description": "Empty state of the native agent picker",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.picker.missing",
+      "description": "A selected provider is no longer enabled",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.picker.select",
+      "description": "Accessible name of a single handoff recipient action",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.picker.selection",
+      "description": "Agent name and unique provider key in the native participant picker and consent dialog",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string",
+        "id": "string"
+      }
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.agents.handoff.choose": "Review draft from {plugin}",
+      "desktop.agents.handoff.target": "Open in",
+      "desktop.agents.handoff.prepare": "Open draft",
+      "desktop.agents.handoff.blocked": "Finish the active turn and clear the existing draft before opening another.",
+      "desktop.agents.handoff.unavailable": "The source view or agent is unavailable. Reopen the view and choose an enabled agent.",
+      "desktop.agents.handoff.share": "Share reply",
+      "desktop.agents.handoff.recipient": "Share this reply with {plugin}?",
+      "desktop.agents.handoff.allow": "Share this reply",
+      "desktop.agents.handoff.active": "Continue with {agent}",
+      "desktop.agents.handoff.tooLong": "This reply is too long to share. Send a shorter summary instead.",
+      "desktop.agents.relay.title": "Start automatic collaboration with {plugin}?",
+      "desktop.agents.relay.scope": "File · {file}\nTwo new sessions will alternate for up to 3 rounds or 15 minutes. This plugin can submit subsequent prompts and receive final replies. Agents can use their existing workspace permissions and incur costs. Closing the panel stops the run. Acceptance remains yours.",
+      "desktop.agents.relay.implement": "Implementation",
+      "desktop.agents.relay.review": "Review",
+      "desktop.agents.relay.start": "Authorize this run",
+      "desktop.agents.relay.stop": "Stop collaboration",
+      "desktop.agents.relay.active": "Round {round} of 3 · {agent}",
+      "desktop.agents.relay.stopped": "Automatic collaboration stopped. Existing edits remain.",
+      "desktop.agents.relay.deadline": "The 15-minute limit was reached. Check the task before starting again.",
+      "desktop.agents.relay.changed": "Keep the tracked file open and saved. The file changed or is unavailable. Recheck it before starting.",
+      "desktop.agents.relay.failed": "Automatic collaboration stopped because an agent did not complete its turn. Check the conversation.",
+      "desktop.agents.relay.unavailable": "The view or an agent changed. Reopen the task and check both agents.",
+      "desktop.agents.relay.busy": "Stop the active collaboration before starting another.",
+      "desktop.agents.picker.swap": "Swap agents",
+      "desktop.agents.picker.private": "Private chat with {agent}",
+      "desktop.agents.picker.identity": "{agent} · {role}",
+      "desktop.agents.picker.none": "Enable an agent with native chat to choose participants.",
+      "desktop.agents.picker.missing": "Unavailable",
+      "desktop.agents.picker.select": "Choose {agent}",
+      "desktop.agents.picker.selection": "{agent} · {id}"
+    },
+    "zh-CN": {
+      "desktop.agents.handoff.choose": "检查来自 {plugin} 的草稿",
+      "desktop.agents.handoff.target": "选择接收草稿的 Agent",
+      "desktop.agents.handoff.prepare": "打开草稿",
+      "desktop.agents.handoff.blocked": "请等待当前轮次结束并处理已有草稿，再打开新草稿。",
+      "desktop.agents.handoff.unavailable": "来源视图或 Agent 不可用。请重新打开视图并选择已启用的 Agent。",
+      "desktop.agents.handoff.share": "分享回复",
+      "desktop.agents.handoff.recipient": "将这条回复分享给 {plugin}？",
+      "desktop.agents.handoff.allow": "仅分享此回复",
+      "desktop.agents.handoff.active": "继续使用 {agent}",
+      "desktop.agents.handoff.tooLong": "回复过长，请改为分享较短的摘要。",
+      "desktop.agents.relay.title": "允许 {plugin} 自动协作？",
+      "desktop.agents.relay.scope": "关联文件 · {file}\n新开两条会话交替执行，最多 3 轮或 15 分钟。此插件可继续发送提示并接收每轮最终回复。Agent 沿用原有工作区权限，可能产生费用。关闭侧栏即停止，最终由你验收。",
+      "desktop.agents.relay.implement": "实现方",
+      "desktop.agents.relay.review": "审查方",
+      "desktop.agents.relay.start": "仅授权本次协作",
+      "desktop.agents.relay.stop": "停止自动协作",
+      "desktop.agents.relay.active": "第 {round}/3 轮 · {agent}",
+      "desktop.agents.relay.stopped": "自动协作已停止，已落盘的改动仍保留。",
+      "desktop.agents.relay.deadline": "已达到 15 分钟上限，自动协作已停止。请检查任务。",
+      "desktop.agents.relay.changed": "关联文件发生变化或不可用。请检查内容，保存并打开文件后重试。",
+      "desktop.agents.relay.failed": "Agent 未正常完成本轮回复，自动协作已停止。请查看会话。",
+      "desktop.agents.relay.unavailable": "视图或 Agent 已变化。请重新打开任务并检查两位参与者。",
+      "desktop.agents.relay.busy": "已有自动协作正在进行，请先停止当前协作。",
+      "desktop.agents.picker.swap": "交换两位 Agent 的职责",
+      "desktop.agents.picker.private": "私聊 {agent}",
+      "desktop.agents.picker.identity": "{agent} · {role}",
+      "desktop.agents.picker.none": "请先启用支持原生会话的 Agent，再选择成员。",
+      "desktop.agents.picker.missing": "不可用",
+      "desktop.agents.picker.select": "选择 {agent}",
+      "desktop.agents.picker.selection": "{agent} · {id}"
+    }
+  }
+}

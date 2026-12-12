@@ -27,6 +27,13 @@ type Host struct {
 	Info func(c ui.C, text string) // viva:ignore kept-context
 	// Settings is the settings page of a region; nil in a tool window.
 	Settings SettingsHost
+	// OfferDraft is invoked only for an explicit user click, after paint.
+	OfferDraft func(node string, draft AgentDraft)
+	OfferRelay func(node string, relay AgentRelay)
+	// Both controls belong to the native tool window. The backend never
+	// receives a list of installed agents or labels.
+	Participants   func(ui.C, *Node, string) // viva:ignore kept-context
+	RequestPreview func(node, kind string)
 }
 
 // SettingsHost is the settings page a region is drawn on. Its rows, tools, drafts and
@@ -120,9 +127,22 @@ func Draw(c ui.C, s *Session, host *Host, fill bool) {
 		}
 		nodes := s.View()
 		if fill && !hasTree(nodes) {
-			ui.Scroll(c).FillWidth().Grow(1).Children(func() {
+			var footer *Node
+			if last := len(nodes) - 1; last >= 0 && nodes[last].Type == "section" && nodes[last].Style == "footer" {
+				footer, nodes = &nodes[last], nodes[:last]
+			}
+			ui.Scroll(c).Scrollbars().FillWidth().Grow(1).MinHeight(0).Children(func() {
 				ui.Column(c).FillWidth().Gap(10).PadX(bodyPadding).PadY(bodyPadding).Children(func() { r.nodes(c, nodes) })
 			})
+			if footer != nil {
+				// Keep the primary input reachable independently of history.
+				// A long quote or a very short panel can scroll the footer too.
+				ui.Scroll(c.Part("footer")).Scrollbars().FillWidth().MinHeight(0).MaxHeight(220).Children(func() {
+					ui.Column(c).FillWidth().PadX(bodyPadding).PadY(8).Background(host.Palette.Sidebar).Children(func() {
+						r.node(c, footer, NodeKey{id: footer.ID, index: len(nodes)})
+					})
+				})
+			}
 			return
 		}
 		body := ui.Column(c).FillWidth().Gap(10)
@@ -243,7 +263,11 @@ func (r *renderer) node(c ui.C, n *Node, key NodeKey) {
 		}
 		ui.Flow(key.Apply(c)).FillWidth().Items(ui.Center).Gap(8).LineGap(6).Children(func() { r.nodes(c, n.Children) })
 	case "section":
-		ui.Column(key.Apply(c)).FillWidth().Gap(6).Children(func() {
+		section := ui.Column(key.Apply(c)).FillWidth().Gap(6)
+		if n.Style == "card" {
+			section = section.Pad(10).Radius(8).Background(p.Surface).Border(1, p.Line)
+		}
+		section.Children(func() {
 			if n.Title != "" {
 				ui.Row(c).FillWidth().MinHeight(28).Items(ui.Center).Gap(8).Children(func() {
 					ui.Text(c, n.Title).FontSize(13).Weight(gfx.WeightSemibold).Color(p.Text).Shrink(1).MinWidth(0).Ellipsis()
@@ -262,6 +286,10 @@ func (r *renderer) node(c ui.C, n *Node, key NodeKey) {
 		r.toggle(c, n, key)
 	case "button":
 		r.button(key.Apply(c), n, false)
+	case "agentPair", "agentTarget":
+		if r.host.Participants != nil {
+			r.host.Participants(key.Apply(c), n, n.stringValue())
+		}
 	case "keyValue":
 		r.keyValue(key.Apply(c), n)
 	case "table":
@@ -568,7 +596,20 @@ func (r *renderer) button(c ui.C, n *Node, small bool) {
 	if n.Action != "" {
 		enabled = enabled && r.host.Settings != nil && r.host.Settings.ActionEnabled(n.Action)
 	}
+	if n.AgentDraft != nil {
+		enabled = enabled && r.host.OfferDraft != nil
+	}
+	if n.AgentRelay != nil {
+		enabled = enabled && n.AgentRelay.Step == 1 && r.host.OfferRelay != nil
+	}
 	button := ui.Button(c, n.Text)
+	if _, fill := n.characters(); fill {
+		button = button.FillWidth().Height(34)
+	}
+	if n.AgentPreview != "" {
+		enabled = enabled && r.host.RequestPreview != nil &&
+			((n.AgentPreview == "draft" && r.host.OfferDraft != nil) || (n.AgentPreview == "relay" && r.host.OfferRelay != nil))
+	}
 	if small {
 		button = button.Small()
 	}
@@ -584,6 +625,24 @@ func (r *renderer) button(c ui.C, n *Node, small bool) {
 	if n.Action != "" {
 		action, settings := n.Action, r.host.Settings
 		c.After(func() { settings.Action(action) })
+		return
+	}
+	if n.AgentRelay != nil {
+		if offer := r.host.OfferRelay; offer != nil && n.AgentRelay.Step == 1 {
+			id, proposal := n.ID, *n.AgentRelay
+			c.After(func() { offer(id, proposal) })
+		}
+		return
+	}
+	if n.AgentDraft != nil {
+		if offer := r.host.OfferDraft; offer != nil {
+			id, draft := n.ID, *n.AgentDraft
+			c.After(func() { offer(id, draft) })
+		}
+		return
+	}
+	if n.AgentPreview != "" {
+		r.host.RequestPreview(n.ID, n.AgentPreview)
 		return
 	}
 	r.s.Send(Event{Name: "click", Node: n.ID})
