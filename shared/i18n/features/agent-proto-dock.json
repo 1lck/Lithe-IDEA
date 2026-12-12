@@ -38,16 +38,6 @@
       ]
     },
     {
-      "id": "desktop.agents.dock.permissionAsk",
-      "description": "Permission request heading",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "agent": "string"
-      }
-    },
-    {
       "id": "desktop.agents.dock.allowOnce",
       "description": "Approve a permission once",
       "platforms": [
@@ -141,7 +131,6 @@
       "desktop.agents.dock.planTitle": "Plan",
       "desktop.agents.dock.grounding": "{host} · {workspace}",
       "desktop.agents.dock.attachTip": "Attach file or paste screenshot",
-      "desktop.agents.dock.permissionAsk": "{agent} requests permission",
       "desktop.agents.dock.allowOnce": "✓ Allow",
       "desktop.agents.dock.allowAlways": "Always Allow",
       "desktop.agents.dock.rejectOnce": "× Deny",
@@ -160,7 +149,6 @@
       "desktop.agents.dock.planTitle": "计划",
       "desktop.agents.dock.grounding": "{host} · {workspace}",
       "desktop.agents.dock.attachTip": "附加文件或粘贴截图",
-      "desktop.agents.dock.permissionAsk": "{agent} 请求授权",
       "desktop.agents.dock.allowOnce": "✓ 允许",
       "desktop.agents.dock.allowAlways": "始终允许",
       "desktop.agents.dock.rejectOnce": "× 拒绝",
