@@ -68,6 +68,13 @@ func (a *App) everywherePopup(c ui.C) {
 			field := ui.TextField(c, &v.query, i18n.Shared(language, "desktop.everywhere.title"),
 				i18n.Shared(language, "native.typeToSeeCommands"), ui.WithID(everywhereQueryID)).
 				Icon(icons.Search).Action(icons.X, i18n.Shared(language, "native.clearSearch"))
+			// Claim the arrows before the text editor uses them to move the caret.
+			field.OnKey(func(event gfx.KeyEvent) gfx.EventResult {
+				if event.Key == gfx.KeyUp || event.Key == gfx.KeyDown {
+					return a.everywhereKey(p, event)
+				}
+				return gfx.EventResult{}
+			})
 			if field.ActionClicked() {
 				a.performed("workspace.search.clear", surfaceButton)
 				v.query.SetText("")

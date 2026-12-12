@@ -569,3 +569,48 @@ func TestEverywhereSlashPathSearchesContentInsteadOfActions(t *testing.T) {
 		t.Fatalf("matches = %+v, want routes.go", p.everywhere.matches)
 	}
 }
+
+func TestEverywhereQueryArrowsSelectAndOpen(t *testing.T) {
+	for _, query := range []string{"Chapter", "needle"} {
+		t.Run(query, func(t *testing.T) {
+			h := newHarness(t, &testKernel{Client: core.NewClient()})
+			h.app.everywhereView.delay = 0
+			root := t.TempDir()
+			for _, name := range []string{"ChapterA.txt", "ChapterB.txt", "ChapterC.txt"} {
+				if err := os.WriteFile(filepath.Join(root, name), []byte("needle\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h.open(root)
+			h.click(center(h.button(itemTitleSearch)))
+			if err := h.driver.Type(query); err != nil {
+				t.Fatal(err)
+			}
+			p := h.app.project
+			s := &p.everywhere
+			h.await("three search results", func() bool { return !s.loading && len(s.matches) == 3 })
+			second := filepath.Join(root, s.matches[1].Path)
+			// Send keys through the focused field to exercise Viva's input routing.
+			for _, step := range []struct {
+				key  gfx.Key
+				want int
+			}{
+				{gfx.KeyUp, 0}, {gfx.KeyDown, 1}, {gfx.KeyDown, 2}, {gfx.KeyDown, 2}, {gfx.KeyUp, 1},
+			} {
+				if err := h.driver.Key(step.key, 0); err != nil {
+					t.Fatal(err)
+				}
+				if got := s.selected; got != step.want {
+					t.Fatalf("after %v selected %d, want %d", step.key, got, step.want)
+				}
+				if h.driver.Snapshot().Focused != everywhereQueryID || h.app.everywhereView.query.Text() != query {
+					t.Fatal("arrow changed query or focus")
+				}
+			}
+			if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+				t.Fatal(err)
+			}
+			awaitDocumentState(t, h, func() bool { return p.docs.byPath(second) != nil && !h.app.everywhereView.open })
+		})
+	}
+}
