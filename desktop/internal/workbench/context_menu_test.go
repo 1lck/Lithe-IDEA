@@ -4,8 +4,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -280,5 +282,193 @@ func TestLogCommitMenuCopiesBranchesFromAndChecksOutTheClickedCommit(t *testing.
 	h.click(center(h.popupHit(h.shared("desktop.contextMenu.checkoutRevision"))))
 	h.await("the detached checkout of initial", func() bool {
 		return gitRun(t, dir, "rev-parse", "HEAD") == initial && gitRun(t, dir, "rev-parse", "--abbrev-ref", "HEAD") == "HEAD"
+	})
+}
+
+func TestEditorContextMenuAddToWatchesDuringDebugSession(t *testing.T) {
+	h := debugHarness(t)
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "debug.marker"), []byte("debug\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "tests"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(root, "tests", "debug_source.go")
+	const code = "package tests\n\nfunc main() {\n    count := 42\n    missing := 0\n    _ = count + missing\n}\n"
+	if err := os.WriteFile(source, []byte(code), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := openDebugPanel(t, h, root)
+	defer releaseLaunchedDebug(h, p)
+
+	h.app.openFile(p, source)
+	h.await("the open document", func() bool { return p.docs.byPath(source) != nil })
+	d := p.docs.byPath(source)
+	h.settleChain()
+
+	selectRange := func(line, startCol, count int, want string) {
+		t.Helper()
+		h.click(center(h.topHit(d.hit)))
+		d.view.GoToNavigation(line, startCol, false)
+		h.redraw()
+		for range count {
+			if err := h.driver.Key(gfx.KeyRight, gfx.ModifierShift); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h.settle()
+		if got := d.view.SelectedText(); got != want {
+			t.Fatalf("selected text = %q, want %q", got, want)
+		}
+	}
+	openMoreRunDebug := func(insideSelection bool) {
+		t.Helper()
+		cell, ok := d.view.CaretRect()
+		if !ok {
+			t.Fatal("the editor has not painted")
+		}
+		x := cell.X + cell.Width/2
+		if insideSelection {
+			x = cell.X - cell.Width/2
+		}
+		if err := h.driver.ClickButton(x, cell.Y+cell.Height/2, gfx.PointerButtonSecondary); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+		h.popupClick(h.shared("desktop.contextMenu.moreRunDebug"))
+		h.settle()
+	}
+	closeMenus := func() {
+		t.Helper()
+		for range 4 {
+			if !h.hasPopupItem(h.shared("native.editConfiguration")) && !h.hasPopupItem(h.shared("desktop.contextMenu.moreRunDebug")) {
+				return
+			}
+			if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+				t.Fatal(err)
+			}
+			h.settle()
+		}
+	}
+	popupHitEntry := func(label string) (gfx.Hit, bool) {
+		var found *gfx.Hit
+		hits := h.driver.Snapshot().Hits
+		for i := range hits {
+			if hits[i].Label == label && !hits[i].IsLabel && (found == nil || hits[i].Layer > found.Layer) {
+				found = &hits[i]
+			}
+		}
+		if found == nil {
+			return gfx.Hit{}, false
+		}
+		return *found, true
+	}
+
+	evalLabel := h.shared("native.evaluateExpression")
+	watchLabel := h.shared("native.addToWatches")
+
+	// 1. Before a debug session exists, neither debug expression action is offered.
+	selectRange(3, 4, 5, "count")
+	openMoreRunDebug(true)
+	if h.hasPopupItem(evalLabel) || h.hasPopupItem(watchLabel) {
+		t.Fatalf("More Run/Debug showed debug actions without an active session (eval=%v watch=%v)", h.hasPopupItem(evalLabel), h.hasPopupItem(watchLabel))
+	}
+	closeMenus()
+
+	// Start and pause the fixture adapter on its initial stop with variables loaded.
+	h.clickNamed(h.app.text.Debug.Start)
+	awaitStateWithin(t, h, 30*time.Second, "the paused debuggee with its stack", func() bool {
+		if p.debug.failure != "" {
+			t.Fatalf("debug start failed: %s", p.debug.failure)
+		}
+		return p.debug.state == "paused" && len(p.debug.frames) == 2
+	})
+
+	// 2a. When paused with an empty selection, both items appear disabled.
+	h.click(center(h.topHit(d.hit)))
+	d.view.GoToNavigation(3, 4, false)
+	h.redraw()
+	openMoreRunDebug(false)
+	if hit, ok := popupHitEntry(evalLabel); !ok || !hit.Disabled {
+		t.Fatalf("empty selection Evaluate Expression = (%v, %+v), want present and disabled", ok, hit)
+	}
+	if hit, ok := popupHitEntry(watchLabel); !ok || !hit.Disabled {
+		t.Fatalf("empty selection Add to Watches = (%v, %+v), want present and disabled", ok, hit)
+	}
+	closeMenus()
+
+	// 2b. Whitespace-only selection keeps both items disabled.
+	selectRange(3, 0, 4, "    ")
+	openMoreRunDebug(true)
+	if hit, ok := popupHitEntry(evalLabel); !ok || !hit.Disabled {
+		t.Fatalf("whitespace selection Evaluate Expression = (%v, %+v), want present and disabled", ok, hit)
+	}
+	if hit, ok := popupHitEntry(watchLabel); !ok || !hit.Disabled {
+		t.Fatalf("whitespace selection Add to Watches = (%v, %+v), want present and disabled", ok, hit)
+	}
+	closeMenus()
+
+	// 3. Paused with valid selection (" count "), closed Debug panel on Console tab, and an
+	// existing evaluate draft: Add to Watches trims the expression, opens Threads & Variables,
+	// preserves the draft, and evaluates the watch immediately.
+	p.debug.watch.input = "keep_draft"
+	p.debug.section = debugSectionConsole
+	if h.app.chrome.isOpen(catalogIndex[itemDebug]) {
+		h.app.reduceChrome(core.ToggleChrome(itemDebug))
+		h.settle()
+	}
+	selectRange(3, 3, 7, " count ")
+	openMoreRunDebug(true)
+	if hit, ok := popupHitEntry(watchLabel); !ok || hit.Disabled {
+		t.Fatalf("paused selection Add to Watches = (%v, %+v), want enabled", ok, hit)
+	}
+	h.popupClick(watchLabel)
+	awaitStateWithin(t, h, 20*time.Second, "the added watch to evaluate", func() bool {
+		return len(p.debug.watch.entries) == 1 && p.debug.watch.entries[0].value == "42"
+	})
+	if got := p.debug.watch.entries[0]; got.expression != "count" || got.typeName != "int" || got.failure != "" {
+		t.Fatalf("first watch = %+v, want count=42 int", got)
+	}
+	if !h.app.chrome.isOpen(catalogIndex[itemDebug]) {
+		t.Fatal("Add to Watches did not open the Debug tool window")
+	}
+	if p.debug.section != debugSectionThreads {
+		t.Fatalf("Debug section = %q, want %q", p.debug.section, debugSectionThreads)
+	}
+	if p.debug.watch.input != "keep_draft" {
+		t.Fatalf("watch input = %q, want preserved draft %q", p.debug.watch.input, "keep_draft")
+	}
+	if !slices.Contains(p.debug.watch.history, "count") {
+		t.Fatalf("watch history = %v, want count recorded", p.debug.watch.history)
+	}
+
+	// 4. While the debuggee is running, Evaluate Expression is disabled, Add to Watches stays
+	// enabled, appends without evaluating yet, and evaluates on the next stop.
+	h.clickNamed(h.app.text.Debug.Continue)
+	awaitStateWithin(t, h, 20*time.Second, "the running debuggee", func() bool {
+		return p.debug.state == "running" && len(p.debug.frames) == 0
+	})
+	selectRange(4, 4, 7, "missing")
+	openMoreRunDebug(true)
+	if hit, ok := popupHitEntry(evalLabel); !ok || !hit.Disabled {
+		t.Fatalf("running Evaluate Expression = (%v, %+v), want present and disabled", ok, hit)
+	}
+	if hit, ok := popupHitEntry(watchLabel); !ok || hit.Disabled {
+		t.Fatalf("running Add to Watches = (%v, %+v), want enabled", ok, hit)
+	}
+	h.popupClick(watchLabel)
+	h.settle()
+	if len(p.debug.watch.entries) != 2 || p.debug.watch.entries[1].expression != "missing" {
+		t.Fatalf("watches while running = %+v, want second watch missing", p.debug.watch.entries)
+	}
+	if p.debug.watch.input != "keep_draft" {
+		t.Fatalf("watch input while running = %q, want preserved draft %q", p.debug.watch.input, "keep_draft")
+	}
+
+	h.clickNamed(h.app.text.Debug.Pause)
+	awaitStateWithin(t, h, 20*time.Second, "the watch evaluation on the next stop", func() bool {
+		return p.debug.state == "paused" && len(p.debug.frames) == 2 &&
+			len(p.debug.watch.entries) == 2 && p.debug.watch.entries[0].value == "42" && p.debug.watch.entries[1].failure != ""
 	})
 }

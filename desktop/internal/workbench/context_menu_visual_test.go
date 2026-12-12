@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
@@ -119,4 +120,98 @@ func openVisualDocument(t *testing.T, h *harness, p *project, path string) *docu
 		t.Fatalf("%s did not open", path)
 	}
 	return d
+}
+
+// TestVisualEditorDebugAddToWatchesMenu captures the editor's More Run/Debug submenu with
+// Add to Watches during a paused debug session and the resulting Debug tool window with the
+// evaluated watch across dark zh-Hans and light en looks.
+func TestVisualEditorDebugAddToWatchesMenu(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const code = "package tests\n\nfunc main() {\n    count := 42\n    missing := 0\n    _ = count + missing\n}\n"
+	for _, look := range []struct{ theme, language string }{{"dark", "zh-Hans"}, {"light", "en"}} {
+		t.Run(look.theme, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.WriteFile(filepath.Join(root, "debug.marker"), []byte("debug\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Join(root, "tests"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			source := filepath.Join(root, "tests", "debug_source.go")
+			if err := os.WriteFile(source, []byte(code), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			opts := debugFixtureOptions(t, debugFixtureManifest)
+			opts.Languages = []string{look.language}
+			if err := opts.Store.Save(settingsFile, settings{Theme: themeChoice(look.theme), Language: look.language, DisableAutoSave: true}); err != nil {
+				t.Fatal(err)
+			}
+			var session *headless.Session
+			h := newHarnessWithDriver(t, opts, func(config app.Config) (*app.Driver, func(), error) {
+				config.Width, config.Height = 1280, 800
+				var err error
+				session, err = headless.Open(config, nil, headless.Options{})
+				if err != nil {
+					return nil, nil, err
+				}
+				return session.Driver(), session.Close, nil
+			})
+			p := openDebugPanel(t, h, root)
+			defer releaseLaunchedDebug(h, p)
+
+			d := openVisualDocument(t, h, p, source)
+			h.clickNamed(h.app.text.Debug.Start)
+			awaitStateWithin(t, h, 30*time.Second, "the paused debuggee", func() bool {
+				if p.debug.failure != "" {
+					t.Fatalf("debug start failed: %s", p.debug.failure)
+				}
+				return p.debug.state == "paused" && len(p.debug.frames) == 2
+			})
+
+			// Close the Debug panel first so the editor context menu + submenu have full vertical
+			// space and clicking Add to Watches demonstrates opening Threads & Variables.
+			p.debug.section = debugSectionConsole
+			if h.app.chrome.isOpen(catalogIndex[itemDebug]) {
+				h.app.reduceChrome(core.ToggleChrome(itemDebug))
+				h.settle()
+			}
+			h.click(center(h.topHit(d.hit)))
+			d.view.GoToNavigation(3, 4, false)
+			h.redraw()
+			for range len("count") {
+				if err := h.driver.Key(gfx.KeyRight, gfx.ModifierShift); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h.settle()
+			cell, ok := d.view.CaretRect()
+			if !ok {
+				t.Fatal("the editor has not painted")
+			}
+			if err := h.driver.ClickButton(cell.X-cell.Width/2, cell.Y+cell.Height/2, gfx.PointerButtonSecondary); err != nil {
+				t.Fatal(err)
+			}
+			h.settle()
+			h.popupClick(h.shared("desktop.contextMenu.moreRunDebug"))
+			h.settleChain()
+			if err := session.Screenshot(filepath.Join(out, "editor-debug-add-watch-menu-"+look.theme+".png")); err != nil {
+				t.Fatal(err)
+			}
+
+			h.popupClick(h.shared("native.addToWatches"))
+			awaitStateWithin(t, h, 20*time.Second, "the added watch to evaluate", func() bool {
+				return len(p.debug.watch.entries) == 1 && p.debug.watch.entries[0].value == "42"
+			})
+			h.settleChain()
+			if err := session.Screenshot(filepath.Join(out, "editor-debug-add-watch-added-"+look.theme+".png")); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
 }

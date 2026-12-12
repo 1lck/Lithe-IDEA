@@ -87,15 +87,26 @@ func (w *debugWatch) valuesCleared() {
 // addDebugWatch adds the typed expression as a watch and, while the debuggee is paused,
 // evaluates it at the current frame; a watch added while it runs is evaluated at the next stop.
 func (a *App) addDebugWatch(p *project) {
-	d := &p.debug
-	expression := strings.TrimSpace(d.watch.input)
+	expression := strings.TrimSpace(p.debug.watch.input)
 	if expression == "" {
 		return
 	}
 	a.performed("debug.watch.add", surfaceButton)
+	p.debug.watch.input = ""
+	a.appendDebugWatch(p, expression)
+}
+
+// appendDebugWatch appends expression to the watch list without touching the evaluate input
+// field, and evaluates it at the current frame while the debuggee is paused. Callers record
+// the originating user action with performed at the entry point.
+func (a *App) appendDebugWatch(p *project, expression string) {
+	d := &p.debug
+	expression = strings.TrimSpace(expression)
+	if expression == "" {
+		return
+	}
 	d.watch.entries = append(d.watch.entries, debugWatchEntry{expression: expression})
 	d.watch.rememberExpression(expression)
-	d.watch.input = ""
 	if d.activeSession() != nil && d.state == "paused" {
 		a.evaluateDebugWatch(p, len(d.watch.entries)-1)
 	}
