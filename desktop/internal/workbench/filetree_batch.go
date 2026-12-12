@@ -287,15 +287,18 @@ func (a *App) treeBatchMenu(c ui.C, p *project, menu *ui.MenuItems, nodes []*tre
 	}
 	menu.Separator()
 	menu.Sub(i18n.Shared(lang, "desktop.files.gitSubmenu"), func(sub *ui.MenuItems) {
-		if committable := committableBatchChanges(changes); len(committable) > 0 {
+		committable := committableBatchChanges(changes)
+		if len(committable) > 0 {
 			if sub.Item(commitFilesLabel(lang, len(committable))).Icon(a.actionIcon(actionicons.Commit)).Disabled(p.commit.busy).Clicked() {
 				c.After(func() { a.commitTreeBatchChanges(p, committable) })
 			}
 		}
-		if !allStaged(changes) && sub.Item(i18n.Shared(lang, "git.diff.stage")).Clicked() {
+		stageable := len(stagingPaths(changes)) > 0
+		if stageable && sub.Item(i18n.Shared(lang, "git.diff.stage")).Disabled(p.commit.busy).Clicked() {
 			c.After(func() { a.stageChanges(p, changes, surfaceContextMenu) })
 		}
-		if staged := stagedPaths(changes); len(staged) > 0 && sub.Item(i18n.Shared(lang, "git.diff.unstage")).Clicked() {
+		staged := stagedPaths(changes)
+		if len(staged) > 0 && sub.Item(i18n.Shared(lang, "git.diff.unstage")).Disabled(p.commit.busy).Clicked() {
 			c.After(func() {
 				if p.commit.busy {
 					return
@@ -304,7 +307,9 @@ func (a *App) treeBatchMenu(c ui.C, p *project, menu *ui.MenuItems, nodes []*tre
 				a.writeStaging(p, false, staged)
 			})
 		}
-		sub.Separator()
+		if len(committable) > 0 || stageable || len(staged) > 0 {
+			sub.Separator()
+		}
 		if sub.Item(i18n.Shared(lang, "git.rollback")).Icon(a.actionIcon(actionicons.Revert)).Destructive().Clicked() {
 			c.After(func() { a.openRollback(p, changes) })
 		}
@@ -337,18 +342,24 @@ func commitFilesLabel(lang i18n.Language, count int) string {
 	return i18n.SharedFormat(lang, "desktop.contextMenu.commitFiles", map[string]string{"count": strconv.Itoa(count)})
 }
 
-// commitTreeBatchChanges stages any unstaged changes among changes without unstaging already
-// staged entries, then opens the Commit tool window on its Changes tab.
-func (a *App) commitTreeBatchChanges(p *project, changes []core.GitChange) {
-	if a.project != p || p == nil || len(changes) == 0 || p.commit.busy {
-		return
-	}
+// stagingPaths are the paths that stage every unstaged or partly staged change.
+func stagingPaths(changes []core.GitChange) []string {
 	var paths []string
 	for _, change := range changes {
 		if change.CanToggleStaging && stagesChange(change) {
 			paths = append(paths, change.StagingPaths()...)
 		}
 	}
+	return paths
+}
+
+// commitTreeBatchChanges stages any unstaged changes among changes without unstaging already
+// staged entries, then opens the Commit tool window on its Changes tab.
+func (a *App) commitTreeBatchChanges(p *project, changes []core.GitChange) {
+	if a.project != p || p == nil || len(changes) == 0 || p.commit.busy {
+		return
+	}
+	paths := stagingPaths(changes)
 	a.performed("git.contextMenu.commitFiles", surfaceContextMenu)
 	if len(paths) > 0 {
 		a.writeStaging(p, true, paths)
