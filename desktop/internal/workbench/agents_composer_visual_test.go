@@ -72,7 +72,14 @@ func TestVisualAgentComposer(t *testing.T) {
 			shot("resources")
 			typeComposer(t, h, c, "@cart")
 			h.await("workspace file candidates", func() bool { return !c.composer.files.loading && len(c.composer.files.results) > 1 })
-			h.shownText(i18n.Shared(h.app.language(), "desktop.agents.context.workspaceFiles"))
+			rows := c.composer.rows
+			if len(rows) != len(c.composer.files.results) || !rows[0].openFile || rows[0].path != filepath.Join(h.app.project.root, "src", "cart.go") {
+				t.Fatalf("expected the open file followed by unique workspace results, got %+v", rows)
+			}
+			h.shownText("cart.go")
+			h.shownText(i18n.SharedFormat(h.app.language(), "desktop.agents.dock2.fileSubState", map[string]string{
+				"dir": "src", "state": i18n.Shared(h.app.language(), "desktop.agents.dock2.fileOpen"),
+			}))
 			shot("files")
 			composerKey(t, h, gfx.KeyTab, 0)
 			if err := h.driver.Type("¥"); err != nil {

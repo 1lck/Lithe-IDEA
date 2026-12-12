@@ -8,6 +8,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/rowkey"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -93,155 +94,148 @@ func (a *App) agentQuestions(c ui.C, p *project, conversation *agentConversation
 		return
 	}
 	request := state.Questions[0]
-	lang, tones := a.language(), a.agentTones()
+	lang, tokens := a.language(), a.agentTokens()
 	disabled := state.Stopping || conversation.questionAnswering != "" || slices.Contains(state.Answering, request.Request)
-	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	ui.Column(c).FillWidth().Shrink(0).PadSides(4, 12, 6, 12).Children(func() {
-		ui.Column(c).FillWidth().Radius(agentPermissionRadius).Border(1, tones.lineStrong).Background(tones.surface1).
-			Shadow(gfx.ShadowSM).PadX(12).PadY(10).Gap(8).Children(func() {
-			ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-				ui.Icon(c, icons.MessageSquare).Size(14, 14).Color(tones.accentText).Shrink(0)
-				ui.Wrap(c, i18n.SharedFormat(lang, "desktop.agents.question.ask", map[string]string{"agent": conversation.agent.DisplayName})).
-					FontSize(agentPermissionFontSize).Weight(gfx.WeightSemibold).Color(a.colors.Text).Grow(1).Shrink(1).MinWidth(0)
-				countTip := i18n.SharedFormat(lang, "desktop.agents.question.count", map[string]string{"count": strconv.Itoa(len(state.Questions))})
-				ui.Row(c.Part("count")).Shrink(0).Hit(ui.ID(c.Part("count")), countTip).Tooltip(countTip).Children(func() {
-					ui.Text(c, "1/"+strconv.Itoa(len(state.Questions))).FontSize(agentMetaFontSize).Color(a.colors.Subtle)
-				})
+	ui.Column(c.Part("questions")).FillWidth().Shrink(0).Radius(agentRadiusLG).Border(1, tokens.accentBorder).
+		Background(tokens.elevated).Clip().Shadow(gfx.ShadowSM).Children(func() {
+		ui.Row(c).FillWidth().MinHeight(34).PadX(11).PadY(8).Gap(8).Items(ui.Center).Background(tokens.accentSoft).Children(func() {
+			ui.Wrap(c, i18n.SharedFormat(lang, "desktop.agents.dock.questionAsk", map[string]string{"agent": conversation.agent.DisplayName})).
+				FontSize(12).LineHeight(18).Weight(gfx.WeightSemibold).Color(tokens.accentText).Grow(1).Shrink(1).MinWidth(0)
+			count := strconv.Itoa(len(state.Questions))
+			countTip := i18n.SharedFormat(lang, "desktop.agents.question.count", map[string]string{"count": count})
+			ui.Row(c.Part("count")).Shrink(0).Hit(ui.ID(c.Part("count")), countTip).Tooltip(countTip).Children(func() {
+				a.agentCountPill(c, "1/"+count, tokens.accentBorder, tokens.accentText)
 			})
-			// A request has at most eight questions with sixteen options each.
-			ui.Scroll(c.Part(request.Request)).Scrollbars().FillWidth().MaxHeight(230).Children(func() {
-				ui.Column(c).FillWidth().Gap(8).Children(func() {
-					for _, question := range request.Questions {
-						ui.Column(c.Part(question.ID)).FillWidth().Radius(8).Border(1, tones.line).Background(a.colors.Editor).
-							PadX(9).PadY(8).Gap(6).Children(func() {
-							draft := conversation.questionDraft(request.Request, question.ID)
-							if question.Title != "" {
-								ui.Text(c, question.Title).FontSize(agentPlanFontSize).Weight(gfx.WeightSemibold).Color(a.colors.Text).FillWidth()
-							}
-							if question.Text != "" {
-								ui.Wrap(c, question.Text).FontSize(agentCommandFontSize).Color(a.colors.Subtle).FillWidth()
-							}
-							if len(question.Options) > 0 {
-								ui.Column(c.Part("options")).FillWidth().Gap(4).Children(func() {
-									for _, option := range question.Options {
-										selected := slices.Contains(draft.Options, option.ID)
-										if !question.Multiple {
-											a.agentQuestionRadioOption(c.Key(option.ID), option, selected, disabled, func() {
-												if selected {
-													draft.Options = nil
-												} else {
-													draft.Options = []string{option.ID}
-												}
-											})
-											continue
-										}
-										ui.Column(c.Part(option.ID)).FillWidth().Gap(2).Children(func() {
-											if ui.Checkbox(c.Key(option.ID), &selected, option.Label).Tooltip(option.Description).Disabled(disabled).Changed() {
-												if selected {
-													draft.Options = append(draft.Options, option.ID)
-												} else {
-													draft.Options = slices.DeleteFunc(draft.Options, func(id string) bool { return id == option.ID })
-												}
-											}
-											if option.Description != "" {
-												ui.Wrap(c, option.Description).FontSize(agentMetaFontSize).Color(a.colors.Subtle).PadSides(0, 4, 0, 22).FillWidth()
+		})
+		ui.Divider(c).Background(tokens.accentBorder)
+		// A request has at most eight questions with sixteen options each.
+		scrollBox := ui.Scroll(c.Key("request-" + request.Request)).Scrollbars().FillWidth().MaxHeight(240)
+		scrollBox.Children(func() {
+			rightInset := float32(11)
+			if conversation.questionGutter {
+				rightInset += 7
+			}
+			ui.Column(c).FillWidth().PadSides(10, rightInset, 10, 11).Gap(10).Children(func() {
+				var questionKeys rowkey.Keys
+				for _, question := range request.Questions {
+					draft := conversation.questionDraft(request.Request, question.ID)
+					ui.Column(c.Key(questionKeys.Next(question.ID))).FillWidth().Gap(10).Children(func() {
+						if question.Title != "" || question.Text != "" || len(question.Options) > 0 {
+							ui.Column(c.Part("card")).FillWidth().Radius(agentRadiusMD).Border(1, tokens.borderSubtle).Background(a.colors.Editor).
+								PadSides(9, 10, 9, 10).Gap(6).Children(func() {
+								if question.Title != "" {
+									ui.Wrap(c, question.Title).FontSize(12).LineHeight(18).Weight(gfx.WeightSemibold).Color(tokens.textPrimary).FillWidth()
+								}
+								if question.Text != "" {
+									ui.Wrap(c, question.Text).FontSize(12).LineHeight(18).Color(tokens.textSecondary).FillWidth()
+								}
+								var optionKeys rowkey.Keys
+								for _, option := range question.Options {
+									selected := slices.Contains(draft.Options, option.ID)
+									if a.agentDockQuestionOption(c.Key(optionKeys.Next(option.ID)), option, question.Multiple, selected, disabled, tokens) {
+										c.After(func() {
+											if selected && !question.Multiple {
+												draft.Options = nil
+											} else if selected {
+												draft.Options = slices.DeleteFunc(draft.Options, func(id string) bool { return id == option.ID })
+											} else if question.Multiple {
+												draft.Options = append(draft.Options, option.ID)
+											} else {
+												draft.Options = []string{option.ID}
 											}
 										})
 									}
-								})
-							}
-							if question.AllowText {
-								ui.Column(c.Part("text-wrap")).FillWidth().Radius(7).Border(1, tones.line).Background(tones.surface1).
-									PadSides(2, 4, 2, 4).Children(func() {
-									ui.TextArea(c.Key("answer"), &draft.Text, question.Title, i18n.Shared(lang, "desktop.agents.question.text")).
-										FillWidth().AutoGrow(3).Border(0, gfx.Color{}).Background(gfx.Color{}).Shadow(gfx.ShadowNone).Disabled(disabled)
-								})
-							}
-						})
-					}
-				})
-			})
-			ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-				ui.Spacer(c)
-				cancelLabel := i18n.Shared(lang, "desktop.agents.question.cancel")
-				cancelBtn := ui.ButtonBase(c.Key("cancel"), cancelLabel).Height(agentPermissionButtonHeight).PadX(11).Radius(7).
-					Items(ui.Center).Justify(ui.Center).Background(a.colors.Editor).Border(1, tones.lineStrong).Disabled(disabled).
-					Hover(ui.Look{}.Background(tones.surface2)).Pressed(ui.Look{}.Background(tones.active)).
-					Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
-				cancelBtn.Children(func() {
-					ui.Text(c, cancelLabel).FontSize(agentPlanFontSize).Weight(gfx.WeightMedium).Color(a.colors.Text)
-				})
-				if !disabled && cancelBtn.Clicked() {
-					c.After(func() { a.answerAgentQuestion(p, conversation, request, true) })
-				}
-				submitLabel := i18n.Shared(lang, "desktop.agents.question.submit")
-				rest := components.ButtonRecipe(a.theme, components.ButtonDefault, gfx.State{})
-				hover := components.ButtonRecipe(a.theme, components.ButtonDefault, gfx.State{Hovered: true})
-				pressed := components.ButtonRecipe(a.theme, components.ButtonDefault, gfx.State{Pressed: true})
-				submitBtn := ui.ButtonBase(c.Key("submit"), submitLabel).Height(agentPermissionButtonHeight).PadX(12).Gap(5).Radius(7).
-					Items(ui.Center).Justify(ui.Center).Background(rest.Background).Border(1, rest.Background).Disabled(disabled).
-					Hover(ui.Look{}.Background(hover.Background).Border(hover.Background)).
-					Pressed(ui.Look{}.Background(pressed.Background).Border(pressed.Background)).
-					Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
-				submitBtn.Children(func() {
-					ui.Icon(c, icons.Check).Size(13, 13).Color(rest.Foreground).Shrink(0)
-					ui.Text(c, submitLabel).FontSize(agentPlanFontSize).Weight(gfx.WeightMedium).Color(rest.Foreground)
-				})
-				if !disabled && submitBtn.Clicked() {
-					c.After(func() { a.answerAgentQuestion(p, conversation, request, false) })
+								}
+							})
+						}
+						if question.AllowText {
+							ui.TextArea(c.Key("answer"), &draft.Text, question.Title, i18n.Shared(lang, "desktop.agents.dock.questionText")).
+								FillWidth().AutoGrow(3).MinHeight(34).PadX(8).PadY(6).FontSize(12).Color(tokens.textPrimary).
+								Radius(agentRadiusSM).Border(1, tokens.border).Background(tokens.elevated).Shadow(gfx.ShadowNone).Disabled(disabled).
+								Focus(ui.Look{}.Border(tokens.accent))
+						}
+					})
 				}
 			})
+		})
+		scroll := scrollBox.ScrollState()
+		overflow := scroll.Content > scroll.Viewport
+		if conversation.questionGutter != overflow {
+			conversation.questionGutter = overflow
+			a.invalidator.Invalidate()
+		}
+		ui.Divider(c).Background(tokens.borderSubtle)
+		ui.Row(c).FillWidth().PadX(11).PadY(8).Gap(6).Items(ui.Center).Justify(ui.End).Children(func() {
+			style := agentButtonStyle{disabled: disabled}
+			if a.agentButton(c.Key("cancel"), agentButtonSecondary, i18n.Shared(lang, "desktop.agents.dock.questionSkip"), style) {
+				c.After(func() { a.answerAgentQuestion(p, conversation, request, true) })
+			}
+			if a.agentButton(c.Key("submit"), agentButtonPrimary, i18n.Shared(lang, "desktop.agents.dock.questionSubmit"), style) {
+				c.After(func() { a.answerAgentQuestion(p, conversation, request, false) })
+			}
 		})
 	})
 }
 
-// agentQuestionRadioOption declares one single-choice row inside a question block: a radio
-// indicator, the option's label, and its description when the agent supplied one.
-func (a *App) agentQuestionRadioOption(c ui.C, option agents.QuestionOption, selected, disabled bool, onClick func()) {
-	tones := a.agentTones()
-	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	row := ui.ButtonBase(c, option.Label).FillWidth().PadSides(6, 9, 6, 9).Gap(8).Radius(7).Items(ui.Start).
-		Border(1, tones.line).Background(tones.surface1).Disabled(disabled).
-		Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
-		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
-	if option.Description != "" {
-		row = row.Tooltip(option.Description)
+// agentDockQuestionOption keeps native checkbox semantics while applying the same row
+// layout to single-choice and multiple-choice answers.
+func (a *App) agentDockQuestionOption(c ui.C, option agents.QuestionOption, multiple, selected, disabled bool, tokens agentTokens) bool {
+	var row ui.Box
+	checked := selected
+	if multiple {
+		row = ui.CheckboxBase(c, &checked, option.Label)
+	} else {
+		row = ui.ButtonBase(c, option.Label)
 	}
+	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
+	row = row.FillWidth().PadSides(6, 8, 6, 8).Gap(8).Radius(agentRadiusSM).Border(1, gfx.Color{}).Items(ui.Start).
+		Disabled(disabled).Tooltip(option.Description).Hover(ui.Look{}.Background(tokens.surfaceHover)).
+		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 	if selected {
-		row = row.Background(tones.accentSoft).Border(1, a.colors.Accent).
-			Hover(ui.Look{}.Background(tones.accentHover).Border(a.colors.Accent))
+		row = row.Background(tokens.accentSoft).Border(1, tokens.accentBorder).
+			Hover(ui.Look{}.Background(tokens.accentSoft).Border(tokens.accentBorder))
 	}
 	row.Children(func() {
-		ringColor := tones.lineStrong
+		ring, radius := tokens.borderStrong, float32(7)
 		if selected {
-			ringColor = a.colors.Accent
+			ring = tokens.accent
 		}
-		ui.Row(c).Size(14, 14).Radius(7).Border(1.5, ringColor).Items(ui.Center).Justify(ui.Center).Shrink(0).MarginTop(1).Children(func() {
-			if selected {
-				ui.Row(c).Size(6, 6).Radius(3).Background(a.colors.Accent)
+		if multiple {
+			radius = 3
+		}
+		indicator := ui.Row(c).Size(14, 14).Radius(radius).Border(1.5, ring).Items(ui.Center).Justify(ui.Center).Shrink(0).MarginTop(2)
+		if selected {
+			if multiple {
+				indicator.Background(tokens.accent).Children(func() {
+					ui.Text(c, i18n.Shared(a.language(), "desktop.agents.dock.questionChecked")).FontSize(10).Color(agentOnAccent)
+				})
+			} else {
+				indicator.Children(func() { ui.Row(c).Size(7, 7).Radius(3.5).Background(tokens.accent) })
 			}
-		})
+		}
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
-			weight := gfx.WeightRegular
-			if selected {
-				weight = gfx.WeightMedium
-			}
-			ui.Text(c, option.Label).FontSize(agentCommandFontSize).Weight(weight).Color(a.colors.Text).FillWidth()
+			ui.Wrap(c, option.Label).FontSize(12).LineHeight(16.5).Weight(gfx.WeightMedium).Color(tokens.textPrimary).FillWidth()
 			if option.Description != "" {
-				ui.Wrap(c, option.Description).FontSize(agentMetaFontSize).Color(a.colors.Subtle).FillWidth()
+				ui.Wrap(c, option.Description).FontSize(11).LineHeight(15).Color(tokens.textSecondary).FillWidth()
 			}
 		})
 	})
-	if !disabled && row.Clicked() {
-		c.After(onClick)
+	if multiple {
+		return !disabled && row.Changed()
 	}
+	return !disabled && row.Clicked()
 }
 
 // agentQueueRowHeight is the height of one queued input; agentQueueRows how many the card
 // shows before its list scrolls.
 const (
-	agentQueueRowHeight = 30
+	agentQueueRowHeight = 35
 	agentQueueRows      = 4
+
+	// The glyph cells in 19-conv-queue-working-dark-dock.json measure ↓, ✎ and 🗑 at these widths.
+	agentQueueMoveWidth   = 19.2
+	agentQueueEditWidth   = 18.7
+	agentQueueRemoveWidth = 21.5
 )
 
 // agentQueue declares the queued inputs card above the prompt card, styled in the same
@@ -255,52 +249,62 @@ func (a *App) agentQueue(c ui.C, p *project, conversation *agentConversation) {
 		return
 	}
 	queue := state.Queue
-	lang, tones := a.language(), a.agentTones()
+	lang, tokens := a.language(), a.agentTokens()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
 	count := i18n.SharedFormat(lang, "desktop.agents.queue.count", map[string]string{"count": strconv.Itoa(len(queue))})
-	ui.Column(c).FillWidth().Shrink(0).PadSides(4, 12, 4, 12).Children(func() {
-		ui.Column(c).FillWidth().Radius(agentChangedRadius).Border(1, tones.line).Background(tones.surface1).Pad(1).Clip().Children(func() {
-			ui.Row(c).FillWidth().Height(30).PadSides(0, 6, 0, 4).Gap(6).Items(ui.Center).Children(func() {
+	queuedHint := i18n.Shared(lang, "desktop.agents.queue.afterCurrent")
+	ui.Column(c.Part("queue")).FillWidth().Shrink(0).Children(func() {
+		ui.Column(c).FillWidth().Radius(agentRadiusLG).Border(1, tokens.border).Background(tokens.elevated).Clip().Children(func() {
+			headHeight := float32(29.3)
+			if state.Paused {
+				headHeight = 34
+			}
+			head := ui.Row(c).FillWidth().Height(headHeight).PadSides(0, 10, 0, 10).Gap(8).Items(ui.Center).Background(tokens.surface)
+			head.Children(func() {
 				foldLabel := i18n.Shared(lang, "desktop.agents.queue.collapse")
 				chevron := icons.ChevronDown
 				if conversation.queueFolded {
 					foldLabel, chevron = i18n.Shared(lang, "desktop.agents.queue.expand"), icons.ChevronRight
 				}
-				fold := ui.ButtonBase(c.Key("fold"), foldLabel).Height(24).PadX(6).Gap(4).Radius(6).Items(ui.Center).
+				fold := ui.ButtonBase(c.Key("fold"), foldLabel).Height(24).PadX(0).Gap(6).Radius(agentRadiusSM).Items(ui.Center).
 					Shrink(1).MinWidth(0).Tooltip(foldLabel).
-					Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
+					Hover(ui.Look{}.Background(tokens.surfaceHover)).Pressed(ui.Look{}.Background(tokens.surfaceActive)).
 					Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 				fold.Children(func() {
-					ui.Text(c, count).FontSize(agentPlanFontSize).Weight(gfx.WeightSemibold).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
-					ui.Icon(c, chevron).Size(12, 12).Color(a.colors.Subtle).Shrink(0)
+					ui.Text(c, count).FontSize(11.5).Weight(gfx.WeightSemibold).Color(tokens.textPrimary).Ellipsis().Shrink(1).MinWidth(0)
+					if !state.Paused {
+						ui.Text(c, queuedHint).FontSize(11).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
+					} else {
+						ui.Row(c.Part("paused")).Height(20).PadX(7).Radius(99).Background(tokens.warningSoft).Shrink(0).Children(func() {
+							ui.Text(c, i18n.Shared(lang, "desktop.agents.queue.paused")).FontSize(10.5).Weight(gfx.WeightMedium).Color(tokens.warningText)
+						})
+					}
+					ui.Icon(c, chevron).Size(12, 12).Color(tokens.textMuted).Shrink(0)
 				})
 				if fold.Clicked() {
 					c.After(func() { conversation.queueFolded = !conversation.queueFolded })
 				}
-				ui.Spacer(c)
+				ui.Spacer(c).Grow(1)
 				if state.Paused {
-					ui.Row(c).PadSides(2, 6, 2, 6).Radius(99).Background(tones.surface2).Shrink(0).Children(func() {
-						ui.Text(c, i18n.Shared(lang, "desktop.agents.queue.paused")).FontSize(10).Weight(gfx.WeightSemibold).Color(a.colors.Warning)
-					})
 					resumeLabel := i18n.Shared(lang, "desktop.agents.queue.resume")
 					resumeDisabled := conversation.queueBusy || state.Stopping
-					resume := ui.ButtonBase(c.Key("resume"), resumeLabel).Height(22).PadX(8).Gap(4).Radius(6).Items(ui.Center).
-						Background(tones.accentSoft).Disabled(resumeDisabled).Tooltip(resumeLabel).
-						Hover(ui.Look{}.Background(tones.accentHover)).Pressed(ui.Look{}.Background(tones.accentHover)).
+					resume := ui.ButtonBase(c.Key("resume"), resumeLabel).Height(22).PadX(8).Gap(4).Radius(agentRadiusSM).Items(ui.Center).
+						Background(tokens.accent).Disabled(resumeDisabled).Tooltip(resumeLabel).
+						Hover(ui.Look{}.Background(tokens.accentHover)).Pressed(ui.Look{}.Background(tokens.accentHover)).
 						Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 					resume.Children(func() {
-						ui.Icon(c, icons.Play).Size(10, 10).Color(tones.accentText).Shrink(0)
-						ui.Text(c, resumeLabel).FontSize(11).Weight(gfx.WeightMedium).Color(tones.accentText)
+						ui.Icon(c, icons.Play).Size(10, 10).Color(agentOnAccent).Shrink(0)
+						ui.Text(c, resumeLabel).FontSize(11).Weight(gfx.WeightMedium).Color(agentOnAccent)
 					})
 					if !resumeDisabled && resume.Clicked() {
 						c.After(func() { a.updateAgentQueue(p, conversation, agents.QueueUpdate{Resume: true}, surfaceButton, nil) })
 					}
 				}
 			})
+			ui.Divider(c).Background(tokens.borderSubtle)
 			if conversation.queueFolded {
 				return
 			}
-			ui.Divider(c).Background(tones.line)
 			a.agentQueueList(c, p, conversation, state, count)
 		})
 	})
@@ -309,7 +313,7 @@ func (a *App) agentQueue(c ui.C, p *project, conversation *agentConversation) {
 // agentQueueList declares the rows of the queued inputs, in Core's order.
 func (a *App) agentQueueList(c ui.C, p *project, conversation *agentConversation, state *agents.InteractionState, label string) {
 	queue := state.Queue
-	lang, tones := a.language(), a.agentTones()
+	lang, tokens := a.language(), a.agentTokens()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
 	list := &conversation.queueList
 	list.Key = func(i int) int { return conversation.queueKey(queue[i].ID) }
@@ -337,61 +341,94 @@ func (a *App) agentQueueList(c ui.C, p *project, conversation *agentConversation
 	ui.List(c.Part("items"), list, len(queue), func(row ui.ListRow) {
 		input := queue[row.Index]
 		rc := row.C
-		item := row.Element.FillWidth().Height(agentQueueRowHeight).PadSides(0, 4, 0, 4).Gap(4).Radius(6).Items(ui.Center).
-			Hover(ui.Look{}.Background(tones.hover))
+		item := row.Element.FillWidth().Height(agentQueueRowHeight).PadSides(6, 8, 6, 8).Gap(6).Items(ui.Center).
+			Hover(ui.Look{}.Background(tokens.surfaceHover))
 		if row.Focused() {
-			item.Background(tones.hover)
+			item.Background(tokens.surfaceHover)
 		}
 		item.Children(func() {
-			ui.Icon(rc, icons.GripVertical).Size(12, 12).Color(tones.muted).Shrink(0)
-			ui.Text(rc, agentQueuedPreview(lang, input)).FontSize(agentCommandFontSize).Color(a.colors.Text).
+			ui.Icon(rc, icons.GripVertical).Size(9, 9).Color(tokens.textMuted).Shrink(0)
+			ui.Text(rc, agentQueuedPreview(lang, input)).FontSize(12).Color(tokens.textPrimary).
 				Ellipsis().Grow(1).Shrink(1).MinWidth(0)
-			if a.agentQueueIconButton(rc.Key("edit"), icons.Pencil, editLabel, i18n.Shared(lang, "desktop.agents.queue.editHelp"), busy) {
-				id, text := input.ID, input.Text
-				attachments, references := slices.Clone(input.Attachments), slices.Clone(input.References)
-				canvas := rc.Canvas()
-				c.After(func() {
-					a.updateAgentQueue(p, conversation, agents.QueueUpdate{Remove: id}, surfaceButton, func() {
-						conversation.restoreInput(text, attachments, references...)
-						canvas.RequestFocusOnce(conversation.composer.fieldID)
-					})
-				})
-			}
-			if a.agentQueueIconButton(rc.Key("remove"), icons.Trash2, removeLabel, removeLabel, busy) {
-				id := input.ID
-				c.After(func() { a.updateAgentQueue(p, conversation, agents.QueueUpdate{Remove: id}, surfaceButton, nil) })
-			}
-			send, sendHelp, canSend := agentQueueSendNow(lang, state, input.ID)
-			disabled := busy || !canSend
-			now := ui.ButtonBase(rc.Key("sendNow"), sendLabel).Height(22).PadX(6).Gap(3).Radius(6).Items(ui.Center).Shrink(0).
-				Disabled(disabled).Tooltip(sendHelp).
-				Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
-				Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
-			now.Children(func() {
-				color := a.colors.Subtle
-				if disabled {
-					color = tones.muted
+			ui.Row(rc.Part("actions")).Gap(2).Items(ui.Center).Shrink(0).Children(func() {
+				if row.Index > 0 {
+					if a.agentQueueMoveButton(rc.Key("up"), i18n.Shared(lang, "desktop.agents.queue.moveUp"), i18n.Shared(lang, "desktop.agents.queue.moveUpHelp"), icons.ArrowUp, busy) {
+						c.After(func() {
+							a.updateAgentQueue(p, conversation, agents.QueueUpdate{Move: input.ID, To: row.Index - 1}, surfaceButton, nil)
+						})
+					}
 				}
-				ui.Icon(rc, icons.CornerDownRight).Size(11, 11).Color(color).Shrink(0)
-				ui.Text(rc, sendLabel).FontSize(11).Weight(gfx.WeightMedium).Color(color)
+				if row.Index < len(queue)-1 {
+					if a.agentQueueMoveButton(rc.Key("down"), i18n.Shared(lang, "desktop.agents.queue.moveDown"), i18n.Shared(lang, "desktop.agents.queue.moveDownHelp"), icons.ArrowDown, busy) {
+						c.After(func() {
+							a.updateAgentQueue(p, conversation, agents.QueueUpdate{Move: input.ID, To: row.Index + 1}, surfaceButton, nil)
+						})
+					}
+				}
+				if a.agentQueueIconButton(rc.Key("edit"), icons.Pencil, editLabel, i18n.Shared(lang, "desktop.agents.queue.editHelp"), busy, agentQueueEditWidth) {
+					id, text := input.ID, input.Text
+					attachments, references := slices.Clone(input.Attachments), slices.Clone(input.References)
+					canvas := rc.Canvas()
+					c.After(func() {
+						a.updateAgentQueue(p, conversation, agents.QueueUpdate{Remove: id}, surfaceButton, func() {
+							conversation.restoreInput(text, attachments, references...)
+							canvas.RequestFocusOnce(conversation.composer.fieldID)
+						})
+					})
+				}
+				if a.agentQueueIconButton(rc.Key("remove"), icons.Trash2, removeLabel, removeLabel, busy, agentQueueRemoveWidth) {
+					id := input.ID
+					c.After(func() { a.updateAgentQueue(p, conversation, agents.QueueUpdate{Remove: id}, surfaceButton, nil) })
+				}
+				send, sendHelp, canSend := agentQueueSendNow(lang, state, input.ID)
+				disabled := busy || !canSend
+				now := ui.ButtonBase(rc.Key("sendNow"), sendLabel).Height(22).PadX(5).Gap(3).Radius(agentRadiusXS).Items(ui.Center).Shrink(0).
+					Disabled(disabled).Tooltip(sendHelp).
+					Hover(ui.Look{}.Background(tokens.accentSoft)).Pressed(ui.Look{}.Background(tokens.accentSoft)).
+					Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
+				now.Children(func() {
+					color := tokens.accentText
+					if disabled {
+						color = tokens.textMuted
+					}
+					ui.Icon(rc, icons.CornerDownRight).Size(11, 11).Color(color).Shrink(0)
+					ui.Text(rc, sendLabel).FontSize(11).Weight(gfx.WeightMedium).Color(color)
+				})
+				if !disabled && now.Clicked() {
+					c.After(func() { a.updateAgentQueue(p, conversation, send, surfaceButton, nil) })
+				}
 			})
-			if !disabled && now.Clicked() {
-				c.After(func() { a.updateAgentQueue(p, conversation, send, surfaceButton, nil) })
+			if row.Index < len(queue)-1 {
+				ui.Column(rc.Part("divider")).Absolute().Left(0).Right(0).Bottom(0).Height(1).Background(tokens.borderSubtle)
 			}
 		})
 	}).Label(label).Scrollbars().FillWidth().Height(height)
 }
 
-// agentQueueIconButton declares one of a queued row's icon buttons and reports its click.
-func (a *App) agentQueueIconButton(c ui.C, icon gfx.Icon, label, help string, disabled bool) bool {
-	tones := a.agentTones()
+// agentQueueMoveButton draws one reorder arrow in a queued row.
+func (a *App) agentQueueMoveButton(c ui.C, label, help string, icon gfx.Icon, disabled bool) bool {
+	tokens := a.agentTokens()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	button := ui.ButtonBase(c, label).Size(22, 22).Radius(6).Items(ui.Center).Justify(ui.Center).Shrink(0).
+	button := ui.ButtonBase(c, label).Height(22).Width(agentQueueMoveWidth).Radius(agentRadiusXS).Items(ui.Center).Justify(ui.Center).Shrink(0).
 		Disabled(disabled).Tooltip(help).
-		Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
+		Hover(ui.Look{}.Background(tokens.surfaceActive)).Pressed(ui.Look{}.Background(tokens.surfaceActive)).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 	button.Children(func() {
-		ui.Icon(c, icon).Size(12, 12).Color(a.colors.Subtle).StateFrom(button).Hover(ui.Look{}.Color(a.colors.Text))
+		ui.Icon(c, icon).Size(11, 11).Color(tokens.textSecondary).StateFrom(button).Hover(ui.Look{}.Color(tokens.textPrimary))
+	})
+	return !disabled && button.Clicked()
+}
+
+// agentQueueIconButton declares one of a queued row's icon buttons and reports its click.
+func (a *App) agentQueueIconButton(c ui.C, icon gfx.Icon, label, help string, disabled bool, width float32) bool {
+	tokens := a.agentTokens()
+	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
+	button := ui.ButtonBase(c, label).Size(width, 22).Radius(agentRadiusXS).Items(ui.Center).Justify(ui.Center).Shrink(0).
+		Disabled(disabled).Tooltip(help).
+		Hover(ui.Look{}.Background(tokens.surfaceActive)).Pressed(ui.Look{}.Background(tokens.surfaceActive)).
+		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
+	button.Children(func() {
+		ui.Icon(c, icon).Size(11, 11).Color(tokens.textSecondary).StateFrom(button).Hover(ui.Look{}.Color(tokens.textPrimary))
 	})
 	return !disabled && button.Clicked()
 }

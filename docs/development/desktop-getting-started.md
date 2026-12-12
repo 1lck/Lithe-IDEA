@@ -100,7 +100,7 @@ clang --version && make --version | head -1 && go version && rustc --version && 
 git clone https://github.com/1lck/Lithe-IDEA.git
 cd Lithe-IDEA
 
-make -C desktop run
+make run
 ```
 
 `make run`（等同于 `make dev`）会以 `dev` 构建标签编译 `.artifacts/desktop/bin/lithe` 并在前台启动。开发版的 Dock 图标带 “Dev” 角标，界面中的产品名不变。关闭窗口或按 ⌘Q 退出后，命令结束。
@@ -171,7 +171,7 @@ rustup toolchain install
 rustup target add x86_64-pc-windows-gnu
 rustup target list --installed   # 包含 x86_64-pc-windows-gnu
 
-mingw32-make -C desktop run
+mingw32-make run
 ```
 
 产物是 `.artifacts/desktop/bin/lithe.exe`。Windows 上 MinGW 提供的 GNU make 叫 `mingw32-make`，下文出现的 `make` 在 Windows 上都换成 `mingw32-make`。
@@ -242,12 +242,12 @@ gcc --version && make --version | head -1 && go version && rustc --version && no
 git clone https://github.com/1lck/Lithe-IDEA.git
 cd Lithe-IDEA
 
-make -C desktop run
+make run
 ```
 
 ## 六、日常开发命令
 
-在仓库根目录用 `make -C desktop <目标>`，或在 `desktop/` 目录中直接 `make <目标>`（Windows 用 `mingw32-make`）：
+在仓库根目录或 `desktop/` 目录中运行 `make <目标>`（Windows 用 `mingw32-make`）。根目录的 `Makefile` 只把目标原样转给 `desktop/Makefile`，两处效果相同：
 
 | 命令 | 作用 |
 | --- | --- |

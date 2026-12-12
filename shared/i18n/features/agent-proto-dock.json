@@ -1,0 +1,178 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.agents.dock.planTitle",
+      "description": "Compact plan title shown in the Agent composer plan header.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.dock.promptPlaceholder",
+      "description": "Live Agent composer placeholder with the agent's display name and the send shortcut.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string",
+        "send": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.dock.grounding",
+      "description": "Host and workspace shown together below the Agent composer.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "host": "string",
+        "workspace": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.dock.attachTip",
+      "description": "Tooltip for attaching a file or pasting a screenshot.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.dock.permissionAsk",
+      "description": "Permission request heading",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.dock.allowOnce",
+      "description": "Approve a permission once",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.dock.allowAlways",
+      "description": "Approve a permission always",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.dock.rejectOnce",
+      "description": "Reject a permission once",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.dock.questionAsk",
+      "description": "Question request heading",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.dock.questionText",
+      "description": "Placeholder for an optional question answer",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.dock.questionSkip",
+      "description": "Skip the question request",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.dock.questionSubmit",
+      "description": "Submit the question answers",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.dock.questionChecked",
+      "description": "Mark shown inside a checked question option",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.queue.moveUp",
+      "description": "Accessible name for moving a queued Agent input up",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.queue.moveDown",
+      "description": "Accessible name for moving a queued Agent input down",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.queue.moveUpHelp",
+      "description": "Tooltip for moving a queued Agent input up",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.queue.moveDownHelp",
+      "description": "Tooltip for moving a queued Agent input down",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.agents.dock.promptPlaceholder": "Ask {agent}. @ files, / commands, $ skills and MCP ({send} to send)",
+      "desktop.agents.dock.planTitle": "Plan",
+      "desktop.agents.dock.grounding": "{host} · {workspace}",
+      "desktop.agents.dock.attachTip": "Attach file or paste screenshot",
+      "desktop.agents.dock.permissionAsk": "{agent} requests permission",
+      "desktop.agents.dock.allowOnce": "✓ Allow",
+      "desktop.agents.dock.allowAlways": "Always Allow",
+      "desktop.agents.dock.rejectOnce": "× Deny",
+      "desktop.agents.dock.questionAsk": "{agent} needs your answer",
+      "desktop.agents.dock.questionText": "Additional details or requests (optional)",
+      "desktop.agents.dock.questionSkip": "Skip question",
+      "desktop.agents.dock.questionSubmit": "✓ Submit answer",
+      "desktop.agents.dock.questionChecked": "✓",
+      "desktop.agents.queue.moveUp": "Move up",
+      "desktop.agents.queue.moveDown": "Move down",
+      "desktop.agents.queue.moveUpHelp": "Move up (Alt+↑)",
+      "desktop.agents.queue.moveDownHelp": "Move down (Alt+↓)"
+    },
+    "zh-CN": {
+      "desktop.agents.dock.promptPlaceholder": "向 {agent} 提问，@ 文件胶囊、/ 指令、$ 技能与 MCP（{send} 发送）",
+      "desktop.agents.dock.planTitle": "计划",
+      "desktop.agents.dock.grounding": "{host} · {workspace}",
+      "desktop.agents.dock.attachTip": "附加文件或粘贴截图",
+      "desktop.agents.dock.permissionAsk": "{agent} 请求授权",
+      "desktop.agents.dock.allowOnce": "✓ 允许",
+      "desktop.agents.dock.allowAlways": "始终允许",
+      "desktop.agents.dock.rejectOnce": "× 拒绝",
+      "desktop.agents.dock.questionAsk": "{agent} 需要你的回答",
+      "desktop.agents.dock.questionText": "补充说明或其他要求（可选）",
+      "desktop.agents.dock.questionSkip": "跳过提问",
+      "desktop.agents.dock.questionSubmit": "✓ 提交回答",
+      "desktop.agents.dock.questionChecked": "✓",
+      "desktop.agents.queue.moveUp": "上移",
+      "desktop.agents.queue.moveDown": "下移",
+      "desktop.agents.queue.moveUpHelp": "上移（Alt+↑）",
+      "desktop.agents.queue.moveDownHelp": "下移（Alt+↓）"
+    }
+  }
+}
