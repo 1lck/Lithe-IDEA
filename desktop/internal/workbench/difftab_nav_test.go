@@ -714,6 +714,41 @@ func TestDiffTabStepFileReleasesTablessAndDeletedDisablesJump(t *testing.T) {
 	}
 }
 
+func TestDiffTabLoadDiffGrammarErrorLogsSafelyUnderRace(t *testing.T) {
+	dir := newTestRepository(t)
+	mainPath := filepath.Join(dir, "Main.java")
+	if err := os.WriteFile(mainPath, []byte("class Main {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "add", "Main.java")
+	gitRun(t, dir, "commit", "-m", "initial")
+	if err := os.WriteFile(mainPath, []byte("class Main { int x = 1; }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	pluginsPath := filepath.Join(t.TempDir(), "plugins")
+	kernel := &gitKernel{Client: core.NewClient()}
+	h := newHarness(t, kernel)
+	service, err := pluginservice.Open(kernel, h.store, pluginsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(pluginsPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pluginsPath, []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.app.plugins = service
+
+	p := h.openCommit(dir)
+	d := openDiffTab(t, h, p, "Main.java")
+	h.app.performed("test.ui.action", surfaceButton)
+	h.await("loadDiffGrammar completed after Installed error", func() bool {
+		return d.languageID == "java" && !d.hasLangServer
+	})
+}
+
 func findDiffPaneLine(t *testing.T, e *diffEditor, substring string) int {
 	t.Helper()
 	for i, line := range strings.Split(e.view.TextSnapshot().String(), "\n") {

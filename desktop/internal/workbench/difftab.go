@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"math"
 	"path"
 	"path/filepath"
@@ -717,12 +718,16 @@ func (a *App) loadDiffGrammar(p *project, t *diffTab) {
 		if lang != "" && a.plugins != nil && a.plugins.Manager != nil {
 			entries, err := a.plugins.Manager.Installed()
 			if err != nil {
-				if ctx.Err() == nil {
-					a.backgroundFailed("diff_grammar_installed_plugins", err)
+				if errors.Is(ctx.Err(), context.Canceled) {
+					// log-exempt: 用户取消：关闭项目或标签会取消 Diff 语法与语言服务器探测。
+				} else {
+					a.backgroundFailedIn(ctx, "diff_grammar_installed_plugins", err)
 				}
 			} else if _, ok, providerErr := a.plugins.LanguageServerProvider(ctx, entries, lang); providerErr != nil {
-				if ctx.Err() == nil {
-					a.backgroundFailed("diff_grammar_language_server", providerErr)
+				if errors.Is(ctx.Err(), context.Canceled) {
+					// log-exempt: 用户取消：关闭项目或标签会取消 Diff 语法与语言服务器探测。
+				} else {
+					a.backgroundFailedIn(ctx, "diff_grammar_language_server", providerErr)
 				}
 			} else {
 				hasServer = ok

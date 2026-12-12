@@ -328,7 +328,6 @@ type pluginSemantics struct {
 }
 
 // pluginSemanticHit is the open document whose text, or editable preview, is id.
-// pluginSemanticHit is the open document whose text, or editable preview, is id.
 func (a *App) pluginSemanticHit(id gfx.ID) (*project, *document) {
 	p := a.project
 	if p == nil || id.IsZero() {
@@ -1682,7 +1681,13 @@ func (a *App) semanticPositionCurrent(pending *semanticPending, d *document) boo
 	if !pending.requireCaret {
 		return true
 	}
-	if origin := pending.diffOrigin; origin != nil && origin.tab != nil && origin.editor != nil && origin.editor.view != nil {
+	if origin := pending.diffOrigin; origin != nil {
+		if origin.tab == nil || origin.editor == nil || origin.editor.view == nil || pending.project == nil ||
+			pending.project.diffs.find(origin.tab.id) != origin.tab ||
+			(origin.editor != origin.tab.before && origin.editor != origin.tab.after) ||
+			!origin.tab.canNavigateWorkingFile(pending.project) {
+			return false
+		}
 		paneLine, paneCol := origin.editor.view.CaretUTF16()
 		line, column, ok := a.diffWorkingPosition(origin.tab, origin.editor, origin.before, paneLine, paneCol)
 		return ok && line == pending.line && column == pending.column
