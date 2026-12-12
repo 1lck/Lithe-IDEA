@@ -116,11 +116,12 @@ states what that means for writing a test.
    node .agents/skills/write-stable-tests/scripts/test-verify-test-stability.mjs
    ```
 
-   The static scanner currently covers Rust rules only; `desktop/**/*_test.go`
-   is reported as uncovered, and a scope with no applicable Rust source prints
-   `N/A` rather than a passed check. A zero exit code does not establish Go test
-   stability — manually inspect Go waits, cancellation and cleanup, and run the
-   Go timing and `-race` checks below.
+   The static scanner enforces ratchet rules on both `desktop/**/*_test.go`
+   (`go-real-sleep`, `go-fatal-in-goroutine`) and `**/*.rs` (`rust-real-sleep`,
+   `rust-unbounded-receive`), ignoring comments and string literals. A scope with
+   no applicable Go or Rust test files prints `N/A` rather than a passed check.
+   Static scanning complements — and does not replace — manual review of waits,
+   cancellation, cleanup, `-tags dev`, `-race`, and the timing runners below.
 
 4. Run the platform timing harness. A changed test is not verified until its
    individual duration appears in the generated HTML and JUnit reports:

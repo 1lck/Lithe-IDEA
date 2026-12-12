@@ -1,0 +1,4 @@
+interface:
+  display_name: "提交 Lithe Issue"
+  short_description: "按内部 refactor 快车道或外部排障流程查重、脱敏并按模板提交 GitHub Issue"
+  default_prompt: "使用 $submit-lithe-issue 整理或提交 Lithe GitHub Issue，严格查重、脱敏并遵循仓库模板。"
