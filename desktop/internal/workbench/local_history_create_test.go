@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -353,6 +354,18 @@ func TestCreateLocalHistoryEntryFromTreeFileClosedEncodedAndDirectoryShow(t *tes
 	h.await("directory Local History loaded", func() bool {
 		return p.history.open && p.history.directory && !p.history.loading && len(p.history.events) >= 1
 	})
+	eventsBefore := len(p.history.events)
+	wideV2 := []byte{0xff, 0xfe, 'v', 0, '2', 0, '\n', 0}
+	if err := os.WriteFile(filePath, wideV2, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.app.openCreateLocalHistoryEntry(p, filePath)
+	h.settle()
+	h.typeInto(words.NamePrompt, func() { p.history.create.label.SetText("") }, "Folder refresh")
+	h.click(center(h.pageHit(h.shared("desktop.files.create")).Bounds))
+	h.await("directory Local History refreshed after manual entry", func() bool {
+		return !p.history.create.open && !p.history.create.busy && p.history.open && p.history.directory && !p.history.loading && len(p.history.events) > eventsBefore
+	})
 	h.app.closeLocalHistory(p)
 }
 
@@ -537,9 +550,9 @@ func TestCreateLocalHistoryEntryBusyErrorsAndCancel(t *testing.T) {
 			t.Fatal(err)
 		}
 		p := h.openTree(t, root)
-		called := false
+		var called atomic.Bool
 		kernel.mu.Lock()
-		kernel.recordStarted = func() { called = true }
+		kernel.recordStarted = func() { called.Store(true) }
 		kernel.mu.Unlock()
 
 		h.app.openCreateLocalHistoryEntry(p, path)
@@ -548,8 +561,8 @@ func TestCreateLocalHistoryEntryBusyErrorsAndCancel(t *testing.T) {
 			t.Fatal(err)
 		}
 		h.settle()
-		if p.history.create.open || called {
-			t.Fatalf("after cancel: open=%v called=%v, want false/false", p.history.create.open, called)
+		if p.history.create.open || called.Load() {
+			t.Fatalf("after cancel: open=%v called=%v, want false/false", p.history.create.open, called.Load())
 		}
 	})
 }

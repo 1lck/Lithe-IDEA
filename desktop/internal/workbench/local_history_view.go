@@ -432,7 +432,7 @@ func (a *App) localHistoryMenu(c ui.C, p *project, menu *ui.MenuItems, full stri
 	language := a.language()
 	menu.Sub(i18n.Shared(language, "native.localHistory"), func(sub *ui.MenuItems) {
 		sub.WidthRange(220, 300)
-		if sub.Item(i18n.Shared(language, "desktop.history.show")).Icon(a.actionIcon(actionicons.History)).Clicked() {
+		if a.withCommandKeys(sub.Item(i18n.Shared(language, "desktop.history.show")).Icon(a.actionIcon(actionicons.History)), "localHistory.show").Clicked() {
 			c.After(func() {
 				a.performed("localHistory.show", surfaceContextMenu)
 				if isDir {
@@ -443,7 +443,7 @@ func (a *App) localHistoryMenu(c ui.C, p *project, menu *ui.MenuItems, full stri
 			})
 		}
 		if !isDir {
-			if sub.Item(i18n.Shared(language, "desktop.contextMenu.createLocalHistoryEntry")).Icon(a.actionIcon(actionicons.Add)).Clicked() {
+			if a.withCommandKeys(sub.Item(i18n.Shared(language, "desktop.contextMenu.createLocalHistoryEntry")).Icon(a.actionIcon(actionicons.Add)), "localHistory.createEntry").Clicked() {
 				c.After(func() { a.openCreateLocalHistoryEntry(p, full) })
 			}
 		}

@@ -1022,7 +1022,7 @@ func (a *App) submitCreateLocalHistoryEntry(p *project) {
 				pr.busy = false
 			}
 			if err != nil {
-				a.operationFailed("local_history_create", err)
+				a.operationFailed("local_history_create", documentLogError(err))
 				msg := a.text.History.Failed(a.documentReason(err))
 				if errors.Is(err, errNotText) || errors.Is(err, errUnsupportedEncoding) {
 					msg = a.text.History.TextFilesOnly
@@ -1030,8 +1030,8 @@ func (a *App) submitCreateLocalHistoryEntry(p *project) {
 				if pr.seq == seq && pr.open {
 					pr.err = msg
 				}
-				if recorded != nil && p.history.open && !p.history.directory && p.history.path == path {
-					a.openLocalHistoryAt(p, path, recorded.ID)
+				if recorded != nil {
+					a.refreshOpenLocalHistoryAfterCreate(p, path, rel, recorded.ID)
 				}
 				return
 			}
@@ -1043,11 +1043,15 @@ func (a *App) submitCreateLocalHistoryEntry(p *project) {
 				return
 			}
 			a.notifySuccess(a.text.History.EntryCreated)
-			if p.history.open && !p.history.directory && p.history.path == path {
-				a.openLocalHistoryAt(p, path, recorded.ID)
-			} else if p.history.open && p.history.directory && (p.history.rel == "" || treePathWithin(p.history.rel, rel)) {
-				a.openDirectoryLocalHistoryAt(p, p.history.path, p.history.deletedOnly, recorded.ID, rel)
-			}
+			a.refreshOpenLocalHistoryAfterCreate(p, path, rel, recorded.ID)
 		}
 	})
+}
+
+func (a *App) refreshOpenLocalHistoryAfterCreate(p *project, path, rel, entryID string) {
+	if p.history.open && !p.history.directory && p.history.path == path {
+		a.openLocalHistoryAt(p, path, entryID)
+	} else if p.history.open && p.history.directory && (p.history.rel == "" || treePathWithin(p.history.rel, rel)) {
+		a.openDirectoryLocalHistoryAt(p, p.history.path, p.history.deletedOnly, entryID, rel)
+	}
 }
