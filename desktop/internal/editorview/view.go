@@ -248,6 +248,7 @@ type View struct {
 	indentGuideScopes   []indentScopeGuide
 	indentGuideRevision int
 	indentGuideActive   fallbackIndentGuide
+	sticky              stickyState
 	symbolRanges        []Range
 	symbolRevision      int
 	symbolSelection     Range
