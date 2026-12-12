@@ -351,3 +351,62 @@ func requireGeneratedIcon(t *testing.T, got gfx.Icon, want *gfx.Icon) {
 		t.Errorf("got icon with %d layers; want generated asset with %d layers", len(got.Layers), len(want.Layers))
 	}
 }
+
+// TestForSymbolKind checks every LSP SymbolKind and numbers outside the protocol: a kind with an
+// IntelliJ node icon gets its generated light and dark asset, and every other kind gets none.
+func TestForSymbolKind(t *testing.T) {
+	want := map[int][2]*gfx.Icon{
+		2:  {&Package, &PackageDark},
+		3:  {&Package, &PackageDark},
+		4:  {&Package, &PackageDark},
+		5:  {&Class, &ClassDark},
+		6:  {&Method, &MethodDark},
+		7:  {&Property, &PropertyDark},
+		8:  {&Field, &FieldDark},
+		9:  {&Constructor, &ConstructorDark},
+		10: {&Enum, &EnumDark},
+		11: {&Interface, &InterfaceDark},
+		12: {&Function, &FunctionDark},
+		13: {&Variable, &VariableDark},
+		14: {&Constant, &ConstantDark},
+		22: {&Constant, &ConstantDark},
+	}
+	for symbolKind := -1; symbolKind <= symbolKindLimit; symbolKind++ {
+		icons, mapped := want[symbolKind]
+		for look, dark := range []bool{false, true} {
+			got, ok := ForSymbolKind(symbolKind, dark)
+			if ok != mapped {
+				t.Errorf("ForSymbolKind(%d, %v) reports %v; want %v", symbolKind, dark, ok, mapped)
+				continue
+			}
+			if !mapped {
+				if len(got.Layers) != 0 || len(got.Commands) != 0 {
+					t.Errorf("ForSymbolKind(%d, %v) returned vectors for a kind without an icon", symbolKind, dark)
+				}
+				continue
+			}
+			requireGeneratedIcon(t, got, icons[look])
+		}
+	}
+}
+
+// TestSymbolKindIconsDistinguishKindsAndLooks checks that the kinds the Structure tool window
+// tells apart draw different assets, and that each has a separate dark asset with layers.
+func TestSymbolKindIconsDistinguishKindsAndLooks(t *testing.T) {
+	kinds := []int{4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}
+	seen := map[*gfx.IconLayer]int{}
+	for _, symbolKind := range kinds {
+		light, _ := ForSymbolKind(symbolKind, false)
+		dark, _ := ForSymbolKind(symbolKind, true)
+		if len(light.Layers) == 0 || len(dark.Layers) == 0 {
+			t.Fatalf("kind %d has an icon without layers", symbolKind)
+		}
+		if &light.Layers[0] == &dark.Layers[0] {
+			t.Errorf("kind %d draws the same asset in both looks", symbolKind)
+		}
+		if other, ok := seen[&light.Layers[0]]; ok {
+			t.Errorf("kinds %d and %d draw the same light asset", other, symbolKind)
+		}
+		seen[&light.Layers[0]] = symbolKind
+	}
+}

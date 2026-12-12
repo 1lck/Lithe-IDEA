@@ -379,12 +379,26 @@ func (a *App) everywhereResults(c ui.C, p *project, language i18n.Language) {
 	}
 }
 
+// everywhereRowIcon is the icon of a match's row. A type or symbol that a language server
+// reported draws the icon of the SymbolKind the host kept for it; a file or text match, a match
+// Core listed, and a symbol whose kind has no icon draw the icon of the match's file.
+func (a *App) everywhereRowIcon(p *project, result core.WorkspaceSearchMatch) gfx.Icon {
+	if result.Kind == "type" || result.Kind == "symbol" {
+		if symbolKind, added := p.everywhereSymbols.lspKinds[everywhereMatchOf(result)]; added {
+			if icon, ok := fileicons.ForSymbolKind(symbolKind, a.colors.Dark); ok {
+				return icon
+			}
+		}
+	}
+	return fileicons.ForFile(path.Base(result.Path), a.colors.Dark)
+}
+
 // everywhereRow declares one match: the name, with Core's matched fragments marked
 // on the selected row, the line of a type or symbol, the folder, and the module.
 // A content match shows its line with the matches marked, above the file and line.
 func (a *App) everywhereRow(c ui.C, p *project, result core.WorkspaceSearchMatch, selected bool) {
 	name := path.Base(result.Path)
-	ui.Icon(c, fileicons.ForFile(name, a.colors.Dark)).Size(16, 16).Color(a.colors.Subtle).Shrink(0)
+	ui.Icon(c, a.everywhereRowIcon(p, result)).Size(16, 16).Color(a.colors.Subtle).Shrink(0)
 	folder := path.Dir(result.Path)
 	if folder == "." {
 		folder = ""

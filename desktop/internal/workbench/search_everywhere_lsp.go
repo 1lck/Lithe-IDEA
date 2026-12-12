@@ -49,12 +49,21 @@ type everywhereSymbolState struct {
 	items             []core.WorkspaceSymbol
 	itemKeys          map[string]bool
 	servers           []string
-	ranked            []core.WorkspaceSearchMatch
-	// lspKeys are the keys of the matches this state added to the Search Everywhere list, so
-	// they can be taken out again before the list is rebuilt.
-	lspKeys      map[string]bool
+	ranked            []everywhereRankedSymbol
+	// lspKinds maps the key of each match this state added to the Search Everywhere list to
+	// the symbol's LSP SymbolKind: the keys let the matches be taken out again before the list
+	// is rebuilt, and the kind picks the row's icon.
+	lspKinds     map[string]int
 	rankRevision uint64
 	deadline     *time.Timer
+}
+
+// everywhereRankedSymbol is a workspace symbol turned into a Search Everywhere match, with the
+// LSP SymbolKind its server reported. The kind stays in the host, because Core's search result
+// contract has no field for it; only the row's icon reads it.
+type everywhereRankedSymbol struct {
+	match      core.WorkspaceSearchMatch
+	symbolKind int
 }
 
 // everywhereMatchKey is the identity of a match for de-duplication: path, line and name.
@@ -74,6 +83,7 @@ func (a *App) startEverywhereSymbols(p *project, query string, scope int) {
 	st.generation++
 	st.query = query
 	st.items, st.itemKeys, st.ranked, st.servers = nil, nil, nil, nil
+	st.lspKinds = nil
 	// Language servers do not run for a remote workspace yet; its symbols are the ones Core
 	// finds in the host's files.
 	if strings.TrimSpace(query) == "" || !everywhereShowsSymbols(scope) || a.plugins == nil || p.remote != nil {
@@ -370,10 +380,11 @@ func everywhereSymbolPath(p *project, uri string) (string, bool) {
 	return filepath.ToSlash(relative), true
 }
 
-// everywhereRankedMatches turns the symbols in Core's ranking order into search matches. A symbol
-// without a range opens its file without moving the caret, so its line is left empty.
-func everywhereRankedMatches(p *project, items []core.WorkspaceSymbol, order []int) []core.WorkspaceSearchMatch {
-	matches := make([]core.WorkspaceSearchMatch, 0, len(order))
+// everywhereRankedMatches turns the symbols in Core's ranking order into search matches, each
+// keeping its symbol's SymbolKind. A symbol without a range opens its file without moving the
+// caret, so its line is left empty.
+func everywhereRankedMatches(p *project, items []core.WorkspaceSymbol, order []int) []everywhereRankedSymbol {
+	matches := make([]everywhereRankedSymbol, 0, len(order))
 	for _, index := range order {
 		if index < 0 || index >= len(items) {
 			continue
@@ -396,7 +407,7 @@ func everywhereRankedMatches(p *project, items []core.WorkspaceSymbol, order []i
 			line := item.Range.Start.Line + 1
 			match.Line = &line
 		}
-		matches = append(matches, match)
+		matches = append(matches, everywhereRankedSymbol{match: match, symbolKind: item.Kind})
 	}
 	return matches
 }
@@ -404,18 +415,18 @@ func everywhereRankedMatches(p *project, items []core.WorkspaceSymbol, order []i
 // everywhereStripSymbols takes the symbol matches out of the list, before a Core answer rebuilds it.
 func (a *App) everywhereStripSymbols(p *project) {
 	st := &p.everywhereSymbols
-	if len(st.lspKeys) == 0 {
+	if len(st.lspKinds) == 0 {
 		return
 	}
 	s := &p.everywhere
 	kept := s.matches[:0:0]
 	for _, match := range s.matches {
-		if !st.lspKeys[everywhereMatchOf(match)] {
+		if _, added := st.lspKinds[everywhereMatchOf(match)]; !added {
 			kept = append(kept, match)
 		}
 	}
 	s.matches = kept
-	st.lspKeys = nil
+	st.lspKinds = nil
 }
 
 // everywhereSymbolsMerge appends the ranked symbols of the tab to the list, skipping any the Core
@@ -434,7 +445,8 @@ func (a *App) everywhereSymbolsMerge(p *project) {
 	for _, match := range s.matches {
 		seen[everywhereMatchOf(match)] = true
 	}
-	for _, match := range st.ranked {
+	for _, ranked := range st.ranked {
+		match := ranked.match
 		// The tab's kinds, which on All leave out what its filter unticked.
 		if !slices.Contains(strings.Split(s.options.kinds, ","), match.Kind) {
 			continue
@@ -444,10 +456,10 @@ func (a *App) everywhereSymbolsMerge(p *project) {
 			continue
 		}
 		seen[key] = true
-		if st.lspKeys == nil {
-			st.lspKeys = map[string]bool{}
+		if st.lspKinds == nil {
+			st.lspKinds = map[string]int{}
 		}
-		st.lspKeys[key] = true
+		st.lspKinds[key] = ranked.symbolKind
 		s.matches = append(s.matches, match)
 	}
 }
