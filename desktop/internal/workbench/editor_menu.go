@@ -1,6 +1,8 @@
 package workbench
 
 import (
+	"strings"
+
 	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
@@ -336,10 +338,19 @@ func (a *App) editorCodeMenu(c ui.C, p *project, d *document, menu *ui.MenuItems
 	})
 }
 
+// editorSelectedExpression returns the trimmed text currently selected in d, or empty when
+// nothing non-blank is selected.
+func editorSelectedExpression(d *document) string {
+	if d == nil || d.view == nil {
+		return ""
+	}
+	return strings.TrimSpace(d.view.SelectedText())
+}
+
 // editorRunMenu declares Run and Debug of the file, as the title bar's Current File runs it,
 // and the More Run/Debug submenu: the plugin actions that start on the caret line, the run
-// configurations, and evaluating the selection while the debuggee is paused. A project on a
-// remote host runs nothing from here, as its title bar runs nothing.
+// configurations, and evaluating or watching the selection during a debug session. A project
+// on a remote host runs nothing from here, as its title bar runs nothing.
 func (a *App) editorRunMenu(c ui.C, p *project, d *document, menu *ui.MenuItems) {
 	if p.standalone || p.remote != nil {
 		return
@@ -370,17 +381,32 @@ func (a *App) editorRunMenu(c ui.C, p *project, d *document, menu *ui.MenuItems)
 				a.editRunConfigurations(p)
 			})
 		}
-		paused := p.debug.activeSession() != nil && p.debug.state == "paused" && len(p.debug.frames) > 0
-		if !paused {
+		if p.debug.activeSession() == nil {
 			return
 		}
+		paused := p.debug.state == "paused" && len(p.debug.frames) > 0
 		sub.Separator()
-		expression := d.view.SelectedText()
-		if sub.Item(i18n.Shared(language, "native.evaluateExpression")).Icon(a.actionIcon(actionicons.EvaluateExpression)).Disabled(expression == "").Clicked() {
+		expression := editorSelectedExpression(d)
+		if sub.Item(i18n.Shared(language, "native.evaluateExpression")).Icon(a.actionIcon(actionicons.EvaluateExpression)).Disabled(!paused || expression == "").Clicked() {
 			c.After(func() {
+				if a.project != p || p.debug.activeSession() == nil || p.debug.state != "paused" || len(p.debug.frames) == 0 {
+					return
+				}
 				a.openToolWindow(itemDebug)
+				p.debug.section = debugSectionThreads
 				p.debug.watch.input = expression
 				a.evaluateDebugInput(p)
+			})
+		}
+		if sub.Item(i18n.Shared(language, "native.addToWatches")).Disabled(expression == "").Clicked() {
+			c.After(func() {
+				if a.project != p || p.debug.activeSession() == nil {
+					return
+				}
+				a.performed("editor.contextMenu.addToWatches", surfaceContextMenu)
+				a.openToolWindow(itemDebug)
+				p.debug.section = debugSectionThreads
+				a.appendDebugWatch(p, expression)
 			})
 		}
 	})
