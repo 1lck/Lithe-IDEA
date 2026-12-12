@@ -14,6 +14,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -881,4 +882,110 @@ func TestGutterMenuLineNumbersResolveFailureLogsAndNotifies(t *testing.T) {
 	if !foundFailed {
 		t.Fatalf("events = %+v, want %s with operation=editor_line_numbers", logger.events, operationFailedEvent)
 	}
+}
+
+func TestVirtualDocumentGutterRightClickLeavesNoStaleGutterMenu(t *testing.T) {
+	dir := newTestRepository(t)
+	h := newHarnessWithLanguages(t, &gitKernel{Client: core.NewClient()}, []string{"en"})
+	h.app.editor.docComments.scanDelay = -1
+	p := h.openCommit(dir)
+
+	openVirtual := func(t *testing.T, withDocBlock bool) *document {
+		t.Helper()
+		doc := pluginservice.VirtualDocument{
+			URI:  "lithe-doc://fixture/Virtual.txt",
+			Name: "Virtual.txt",
+			Text: "alpha\nbeta\n",
+		}
+		if withDocBlock {
+			doc = pluginservice.VirtualDocument{
+				URI:  "lithe-doc://fixture/VirtualDoc.java",
+				Name: "VirtualDoc.java",
+				Text: sampleArrayListJava,
+			}
+		}
+		if err := callOnWindowErr(h, "open virtual document", func(ctx context.Context) error {
+			return (pluginWorkbench{app: h.app}).OpenVirtualDocument(ctx, p.root, doc)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		h.settleChain()
+		d := p.docs.byPath(doc.URI)
+		if d == nil || !d.virtual {
+			t.Fatalf("virtual document %q = %+v, want open virtual document", doc.URI, d)
+		}
+		if withDocBlock {
+			h.await("virtual document doc block rendered", func() bool {
+				return d.view.DocBlockCount() == 1 && d.view.ActiveDocBlockCount() == 1
+			})
+		}
+		d.view.GoToNavigation(0, 0, false)
+		h.settle()
+		return d
+	}
+
+	gutterPoint := func(t *testing.T, d *document, lineOffset int) (float32, float32) {
+		t.Helper()
+		cell, ok := d.view.CaretRect()
+		if !ok {
+			t.Fatal("the virtual editor has not painted")
+		}
+		textLeft := d.view.TextLeft()
+		if textLeft <= d.lastArea.X+8 {
+			t.Fatalf("gutter width too narrow: lastArea.X=%v textLeft=%v", d.lastArea.X, textLeft)
+		}
+		return (d.lastArea.X + textLeft) / 2, cell.Y + float32(lineOffset)*d.view.LineHeight() + cell.Height/2
+	}
+
+	t.Run("without_doc_blocks", func(t *testing.T) {
+		d := openVirtual(t, false)
+		x, y := gutterPoint(t, d, 1)
+		if err := h.driver.ClickButton(x, y, gfx.PointerButtonSecondary); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+		if d.gutterMenu != nil {
+			t.Fatalf("virtual document kept stale d.gutterMenu = %+v after gutter right-click", d.gutterMenu)
+		}
+		for _, label := range []string{
+			h.shared("desktop.contextMenu.showLineNumbers"),
+			h.app.text.Commands.ToggleBreakpoint,
+			h.shared("desktop.editorMenu.lineHistory"),
+		} {
+			if h.hasPopupItem(label) {
+				t.Fatalf("virtual document gutter right-click unexpectedly showed %q", label)
+			}
+		}
+	})
+
+	t.Run("with_doc_blocks", func(t *testing.T) {
+		d := openVirtual(t, true)
+		x, y := gutterPoint(t, d, 0)
+		if err := h.driver.ClickButton(x, y, gfx.PointerButtonSecondary); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+		if d.gutterMenu != nil {
+			t.Fatalf("virtual document with doc blocks kept stale d.gutterMenu = %+v after gutter right-click", d.gutterMenu)
+		}
+		if !h.hasPopupItem(h.app.text.Commands.Find) {
+			t.Fatal("expected virtual doc-comment context menu Find item")
+		}
+		for _, label := range []string{
+			h.shared("desktop.contextMenu.showLineNumbers"),
+			h.app.text.Commands.ToggleBreakpoint,
+			h.shared("desktop.editorMenu.lineHistory"),
+		} {
+			if h.hasPopupItem(label) {
+				t.Fatalf("virtual document gutter right-click unexpectedly showed %q", label)
+			}
+		}
+		if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+		if d.gutterMenu != nil {
+			t.Fatalf("virtual document kept stale d.gutterMenu = %+v after closing menu", d.gutterMenu)
+		}
+	})
 }
