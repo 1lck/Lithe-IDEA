@@ -43,7 +43,20 @@ func (a *App) editorChord(d *document, key string) {
 	if d == nil || d.view == nil {
 		return
 	}
-	result := a.onShortcut(gfx.KeyEvent{Target: d.hit, Modifiers: primaryModifier(), Text: key})
+	a.dispatchEditorChord(d.hit, key)
+}
+
+// diffEditorChord runs the primary chord of key ("c" or "a") in diff side editor e and puts
+// any copied selection on the clipboard.
+func (a *App) diffEditorChord(e *diffEditor, key string) {
+	if e == nil || e.view == nil {
+		return
+	}
+	a.dispatchEditorChord(e.hit, key)
+}
+
+func (a *App) dispatchEditorChord(target gfx.ID, key string) {
+	result := a.onShortcut(gfx.KeyEvent{Target: target, Modifiers: primaryModifier(), Text: key})
 	if result.ClipboardText != "" {
 		if err := menuCopyText(result.ClipboardText); err != nil {
 			a.operationFailed("clipboard_copy", err)
@@ -51,4 +64,12 @@ func (a *App) editorChord(d *document, key string) {
 		}
 	}
 	a.invalidator.Invalidate()
+}
+
+// firstNonEmptyText returns primary when non-empty, otherwise fallback.
+func firstNonEmptyText(primary, fallback string) string {
+	if primary != "" {
+		return primary
+	}
+	return fallback
 }

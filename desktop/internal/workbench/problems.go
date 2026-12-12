@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -354,4 +355,52 @@ func (a *App) applyProblemsQuery(p *project, answer problemsAnswer) {
 		}
 	}
 	a.invalidator.Invalidate()
+}
+
+// problemsCanShowCodeActions reports whether the diagnostic's file can show code actions.
+// For an already-open document this requires a writable view and a ready server offering code
+// actions; for a closed file it stays enabled so clicking opens the file and queries the server.
+func (a *App) problemsCanShowCodeActions(p *project, fileKey string) bool {
+	if p == nil || p.standalone || a.plugins == nil || fileKey == "" {
+		return false
+	}
+	if d := p.docs.byPath(filepath.Clean(fileKey)); d != nil {
+		if d.view == nil || d.view.ReadOnly() {
+			return false
+		}
+		_, offered := a.editorServer(d, featureCodeActions)
+		return offered
+	}
+	return true
+}
+
+// showProblemsCodeActions opens or focuses fileKey at line and column and requests code actions.
+func (a *App) showProblemsCodeActions(p *project, fileKey string, line, column int) {
+	if a.project != p || p == nil || p.standalone || a.plugins == nil || fileKey == "" {
+		return
+	}
+	path := filepath.Clean(fileKey)
+	trigger := func(d *document) {
+		if a.project != p || d == nil || p.docs.find(d.id) != d || d.view == nil || d.view.ReadOnly() {
+			return
+		}
+		a.selectDocument(p, d.id)
+		d.view.GoToNavigation(line, column, false)
+		pos := core.PluginDocumentPosition{Line: line, UTF16Column: column}
+		anchor, _ := d.caretView().CaretRect()
+		a.startPluginCodeActionsAtRange(p, d, core.PluginDocumentRange{Start: pos, End: pos}, anchor, nil, surfaceContextMenu)
+	}
+	if d := p.docs.byPath(path); d != nil {
+		trigger(d)
+		return
+	}
+	if p.docs.openWaiters == nil {
+		p.docs.openWaiters = make(map[string][]func(*document, error))
+	}
+	p.docs.openWaiters[path] = append(p.docs.openWaiters[path], func(d *document, err error) {
+		if err == nil {
+			trigger(d)
+		}
+	})
+	a.openFileAtPosition(p, path, line, column)
 }

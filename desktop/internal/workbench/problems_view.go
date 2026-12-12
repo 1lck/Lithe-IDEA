@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -275,16 +276,22 @@ func (a *App) drawProblemsRow(c ui.C, p *project, row gfx.ID, i int, lang i18n.L
 		if g.Kind == core.ProblemsGroupByFile {
 			ui.Icon(c, fileicons.ForFile(g.Name, a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
 			name := ui.Text(c, g.Name).FontSize(treeFontSize).Color(a.colors.Text).Shrink(0)
-			if g.FileKey != "" {
-				a.problemsRowMenu(c, p, name.LabelFor(row), r.Key, g.FileKey, 0, 0, false)
-			}
+			a.problemsRowMenu(c, p, name.LabelFor(row), problemsRowMenuSpec{
+				rowKey:   r.Key,
+				fileKey:  g.FileKey,
+				copyText: firstNonEmptyText(g.DisplayPath, g.Name),
+			})
 			if g.Folder != "" {
 				ui.Text(c, g.Folder).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(1).MinWidth(0).Ellipsis()
 			}
 		} else {
 			icon, tint := a.problemSeverityMark(g.Severity)
 			ui.Icon(c, icon).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(tint)
-			ui.Text(c, problemsSeverityText(lang, g.Severity)).FontSize(treeFontSize).Color(a.colors.Text).Shrink(0)
+			sevLabel := ui.Text(c, problemsSeverityText(lang, g.Severity)).FontSize(treeFontSize).Color(a.colors.Text).Shrink(0)
+			a.problemsRowMenu(c, p, sevLabel.LabelFor(row), problemsRowMenuSpec{
+				rowKey:   r.Key,
+				copyText: problemsSeverityText(lang, g.Severity),
+			})
 		}
 		ui.Text(c, count).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(0)
 		return
@@ -305,9 +312,14 @@ func (a *App) drawProblemsRow(c ui.C, p *project, row gfx.ID, i int, lang i18n.L
 	ui.Row(c).Shrink(1).MinWidth(0).Items(ui.Center).Gap(c.Theme().Metrics.GapItem).PadLeft(indent).Children(func() {
 		ui.Icon(c, icon).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(tint)
 		msg := ui.Text(c, item.Message).FontSize(treeFontSize).Color(a.colors.Text).Shrink(1).MinWidth(0).Ellipsis()
-		if item.FileKey != "" {
-			a.problemsRowMenu(c, p, msg.LabelFor(row), r.Key, item.FileKey, item.Line, item.Column, true)
-		}
+		a.problemsRowMenu(c, p, msg.LabelFor(row), problemsRowMenuSpec{
+			rowKey:     r.Key,
+			fileKey:    item.FileKey,
+			copyText:   firstNonEmptyText(item.Message, a.problemsRowLabel(i)),
+			line:       item.Line,
+			column:     item.Column,
+			atPosition: true,
+		})
 		if item.Source != "" {
 			// The message gives way first; a source keeps its name up to a cap.
 			ui.Text(c, item.Source).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(0).MaxWidth(120).Ellipsis()
@@ -316,7 +328,16 @@ func (a *App) drawProblemsRow(c ui.C, p *project, row gfx.ID, i int, lang i18n.L
 	})
 }
 
-func (a *App) problemsRowMenu(c ui.C, p *project, target ui.Box, rowKey, fileKey string, line, column int, atPosition bool) {
+type problemsRowMenuSpec struct {
+	rowKey     string
+	fileKey    string
+	copyText   string
+	line       int
+	column     int
+	atPosition bool
+}
+
+func (a *App) problemsRowMenu(c ui.C, p *project, target ui.Box, spec problemsRowMenuSpec) {
 	ui.ContextMenu(c, target, func(menu *ui.MenuItems) {
 		lang := a.language()
 		menu.WidthRange(200, 280)
@@ -325,25 +346,71 @@ func (a *App) problemsRowMenu(c ui.C, p *project, target ui.Box, rowKey, fileKey
 				if a.project != p {
 					return
 				}
-				a.problems.selectRow(rowKey)
+				a.problems.selectRow(spec.rowKey)
 				a.performed(action, surfaceContextMenu)
 				switch {
-				case rightSplit && atPosition:
-					a.openFileAtPositionInRightSplit(p, fileKey, line, column)
+				case rightSplit && spec.atPosition:
+					a.openFileAtPositionInRightSplit(p, spec.fileKey, spec.line, spec.column)
 				case rightSplit:
-					a.openFileInRightSplit(p, fileKey)
-				case atPosition:
-					a.openFileAtPosition(p, fileKey, line, column)
+					a.openFileInRightSplit(p, spec.fileKey)
+				case spec.atPosition:
+					a.openFileAtPosition(p, spec.fileKey, spec.line, spec.column)
 				default:
-					a.openFile(p, fileKey)
+					a.openFile(p, spec.fileKey)
 				}
 			})
 		}
-		if menu.Item(i18n.Shared(lang, "git.jumpToSource")).Clicked() {
-			open(false, "workspace.problems.open")
+		if spec.fileKey != "" {
+			if menu.Item(i18n.Shared(lang, "git.jumpToSource")).Clicked() {
+				open(false, "workspace.problems.open")
+			}
+			if menu.Item(i18n.Shared(lang, "desktop.contextMenu.openInRightSplit")).Clicked() {
+				open(true, "workspace.problems.openInRightSplit")
+			}
+			if spec.atPosition {
+				canCodeActions := a.problemsCanShowCodeActions(p, spec.fileKey)
+				if menu.Item(i18n.Shared(lang, "desktop.editorMenu.codeActions")).Icon(a.actionIcon(actionicons.IntentionBulb)).Keys(gfx.ModifierAlt, "enter").Disabled(!canCodeActions).Clicked() {
+					c.After(func() {
+						if a.project != p {
+							return
+						}
+						a.problems.selectRow(spec.rowKey)
+						a.showProblemsCodeActions(p, spec.fileKey, spec.line, spec.column)
+					})
+				}
+			}
+			menu.Separator()
 		}
-		if menu.Item(i18n.Shared(lang, "desktop.contextMenu.openInRightSplit")).Clicked() {
-			open(true, "workspace.problems.openInRightSplit")
+		if menu.Item(i18n.Shared(lang, "menu.copy")).Icon(a.actionIcon(actionicons.Copy)).Disabled(spec.copyText == "").Clicked() {
+			c.After(func() {
+				if a.project != p {
+					return
+				}
+				a.problems.selectRow(spec.rowKey)
+				a.performed("workspace.problems.copy", surfaceContextMenu)
+				a.copyMenuText(spec.copyText)
+			})
+		}
+		if a.problems.grouping() != core.ProblemsGroupByNone && len(a.problems.result.Groups) > 0 {
+			menu.Separator()
+			if menu.Item(i18n.Shared(lang, "outline.expandAll")).Icon(a.actionIcon(actionicons.ExpandAll)).Clicked() {
+				c.After(func() {
+					if a.project != p {
+						return
+					}
+					a.performed("workspace.problems.expandAll", surfaceContextMenu)
+					a.expandProblems(true)
+				})
+			}
+			if menu.Item(i18n.Shared(lang, "outline.collapseAll")).Icon(a.actionIcon(actionicons.CollapseAll)).Clicked() {
+				c.After(func() {
+					if a.project != p {
+						return
+					}
+					a.performed("workspace.problems.collapseAll", surfaceContextMenu)
+					a.expandProblems(false)
+				})
+			}
 		}
 	})
 }
