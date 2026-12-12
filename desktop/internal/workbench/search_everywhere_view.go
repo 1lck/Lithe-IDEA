@@ -10,6 +10,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
@@ -81,7 +82,7 @@ func (a *App) everywherePopup(c ui.C) {
 				return
 			}
 			switch {
-			case (s.loading || a.everywhereSymbolsLoading(p)) && len(s.matches) == 0:
+			case (s.loading || a.everywhereSymbolsLoading(p) || a.everywherePluginsLoading(p)) && len(s.matches) == 0:
 				ui.Text(c, i18n.Shared(language, "quickOpen.searching")).Muted()
 			case s.failed && len(s.matches) == 0:
 				ui.Row(c).Gap(8).Items(ui.Center).Children(func() {
@@ -129,8 +130,52 @@ func (a *App) everywhereScopes(c ui.C, p *project, language i18n.Language) {
 			if clicked {
 				a.performed("workspace.searchEverywhere.scope", surfaceButton)
 				v.scope = index
+				v.pluginProviderKey = ""
+				v.pluginOverflowOpen = false
 				a.focusEverywhere(p)
 			}
+		}
+		providers := a.everywherePluginProviders(p)
+		visible, overflow := visibleEverywherePluginTabs(providers, v.scope == everywhereScopePlugin, v.pluginProviderKey, maxVisiblePluginTabs)
+		for _, prov := range visible {
+			tab := ui.Button(c.Key("plugin-tab-"+prov.Key), prov.Title).Ghost()
+			if v.scope == everywhereScopePlugin && v.pluginProviderKey == prov.Key {
+				tab.Secondary()
+			}
+			if tab.Clicked() {
+				a.performed("workspace.searchEverywhere.scope", surfaceButton)
+				v.scope = everywhereScopePlugin
+				v.pluginProviderKey = prov.Key
+				v.pluginOverflowOpen = false
+				a.focusEverywhere(p)
+			}
+		}
+		if len(overflow) > 0 {
+			moreLabel := i18n.Shared(language, "desktop.everywhere.moreProviders")
+			more := ui.Button(c.Key("everywhereMoreProviders"), moreLabel).Icon(icons.Ellipsis).IconOnly().Ghost().Tooltip(moreLabel)
+			if v.pluginOverflowOpen {
+				more.Secondary()
+			}
+			if more.Clicked() {
+				v.pluginOverflowOpen = !v.pluginOverflowOpen
+			}
+			ui.Popover(c, more, &v.pluginOverflowOpen, ui.PopoverSpec{Align: ui.Start, Width: 220}, func() {
+				ui.Column(c).FillWidth().Gap(2).Children(func() {
+					for _, prov := range overflow {
+						item := ui.Button(c.Key("plugin-overflow-"+prov.Key), prov.Title).Ghost().FillWidth()
+						if icon, ok := pluginview.HostIcon(prov.Icon); ok {
+							item.Icon(icon)
+						}
+						if item.Clicked() {
+							a.performed("workspace.searchEverywhere.scope", surfaceButton)
+							v.scope = everywhereScopePlugin
+							v.pluginProviderKey = prov.Key
+							v.pluginOverflowOpen = false
+							a.focusEverywhere(p)
+						}
+					}
+				})
+			})
 		}
 		ui.Spacer(c).Grow(1)
 		preview := ui.Button(c.Key("everywherePreview"), i18n.Shared(language, "native.showPreview")).Icon(icons.Eye).IconOnly().Ghost().
@@ -146,7 +191,7 @@ func (a *App) everywhereScopes(c ui.C, p *project, language i18n.Language) {
 			}
 			a.focusEverywhere(p)
 		}
-		if v.scope != everywhereScopeActions && !everywhereLanguageScope(v.scope) {
+		if v.scope != everywhereScopeActions && v.scope != everywhereScopePlugin && !everywhereLanguageScope(v.scope) {
 			a.everywhereFilter(c, p, language)
 		}
 	})
@@ -253,6 +298,9 @@ func (a *App) everywhereFilter(c ui.C, p *project, language i18n.Language) {
 		if v.hiddenKinds == nil {
 			v.hiddenKinds = map[string]bool{}
 		}
+		if v.hiddenPluginProviders == nil {
+			v.hiddenPluginProviders = map[string]bool{}
+		}
 		names := map[string]string{
 			"file":    i18n.Shared(language, "desktop.everywhere.files"),
 			"type":    i18n.Shared(language, "desktop.everywhere.types"),
@@ -266,18 +314,37 @@ func (a *App) everywhereFilter(c ui.C, p *project, language i18n.Language) {
 				v.hiddenKinds[kind] = !shown
 			}
 		}
+		var allProviders []string
+		for _, prov := range a.everywherePluginProviders(p) {
+			if !prov.IncludeInAll {
+				continue
+			}
+			allProviders = append(allProviders, prov.Key)
+			shown := !v.hiddenPluginProviders[prov.Key]
+			if ui.Checkbox(c.Key("plugin-kind-"+prov.Key), &shown, prov.Title).Changed() {
+				a.performed("workspace.searchEverywhere.filter", surfaceButton)
+				v.hiddenPluginProviders[prov.Key] = !shown
+			}
+		}
 		ui.Row(c).Gap(6).Children(func() {
 			if ui.Button(c.Key("kindsAll"), i18n.Shared(language, "native.all")).Outline().Clicked() {
 				v.hiddenKinds = map[string]bool{}
+				v.hiddenPluginProviders = map[string]bool{}
 			}
 			if ui.Button(c.Key("kindsNone"), i18n.Shared(language, "native.none")).Outline().Clicked() {
 				for _, kind := range everywhereKinds {
 					v.hiddenKinds[kind] = true
 				}
+				for _, key := range allProviders {
+					v.hiddenPluginProviders[key] = true
+				}
 			}
 			if ui.Button(c.Key("kindsInvert"), i18n.Shared(language, "native.invert")).Outline().Clicked() {
 				for _, kind := range everywhereKinds {
 					v.hiddenKinds[kind] = !v.hiddenKinds[kind]
+				}
+				for _, key := range allProviders {
+					v.hiddenPluginProviders[key] = !v.hiddenPluginProviders[key]
 				}
 			}
 		})
@@ -356,7 +423,7 @@ func (a *App) everywhereResults(c ui.C, p *project, language i18n.Language) {
 		c.After(func() {
 			a.performed("workspace.searchEverywhere.openResult", surfaceButton)
 			a.closeEverywhere(p)
-			a.openSearchResult(p, result)
+			a.openEverywhereResult(p, result)
 		})
 		return
 	}
@@ -383,6 +450,14 @@ func (a *App) everywhereResults(c ui.C, p *project, language i18n.Language) {
 // reported draws the icon of the SymbolKind the host kept for it; a file or text match, a match
 // Core listed, and a symbol whose kind has no icon draw the icon of the match's file.
 func (a *App) everywhereRowIcon(p *project, result core.WorkspaceSearchMatch) gfx.Icon {
+	if result.Kind == everywherePluginMatchKind {
+		if item, ok := p.everywherePlugins.rowItems[everywherePluginMatchKey(result)]; ok {
+			if icon, found := pluginview.HostIcon(item.ProviderIcon); found {
+				return icon
+			}
+		}
+		return icons.Search
+	}
 	if result.Kind == "type" || result.Kind == "symbol" {
 		if symbolKind, added := p.everywhereSymbols.lspKinds[everywhereMatchOf(result)]; added {
 			if icon, ok := fileicons.ForSymbolKind(symbolKind, a.colors.Dark); ok {
@@ -397,6 +472,25 @@ func (a *App) everywhereRowIcon(p *project, result core.WorkspaceSearchMatch) gf
 // on the selected row, the line of a type or symbol, the folder, and the module.
 // A content match shows its line with the matches marked, above the file and line.
 func (a *App) everywhereRow(c ui.C, p *project, result core.WorkspaceSearchMatch, selected bool) {
+	if result.Kind == everywherePluginMatchKind {
+		if item, ok := p.everywherePlugins.rowItems[everywherePluginMatchKey(result)]; ok {
+			ui.Icon(c, a.everywhereRowIcon(p, result)).Size(16, 16).Color(a.colors.Subtle).Shrink(0)
+			if item.Item.Badge != "" {
+				ui.Row(c).Background(a.colors.Hover).Radius(4).PadSides(1, 5, 1, 5).Shrink(0).Children(func() {
+					ui.Text(c, item.Item.Badge).FontSize(10).Weight(gfx.WeightMedium).Color(a.colors.Subtle)
+				})
+			}
+			var ranges []core.SearchNameRange
+			if selected {
+				ranges = result.NameMatchRanges
+			}
+			ui.Row(c).Shrink(0).Children(func() { a.highlightedText(c, item.Item.Title, ranges, a.colors.Text, 13) })
+			if sub := everywherePluginRowSubtitle(item); sub != "" {
+				ui.Text(c, sub).Grow(1).Shrink(1).MinWidth(0).FontSize(12).Color(a.colors.Subtle).Ellipsis()
+			}
+			return
+		}
+	}
 	name := path.Base(result.Path)
 	ui.Icon(c, a.everywhereRowIcon(p, result)).Size(16, 16).Color(a.colors.Subtle).Shrink(0)
 	folder := path.Dir(result.Path)
@@ -506,7 +600,7 @@ func (a *App) searchResultMenu(c ui.C, target ui.Box, p *project, result core.Wo
 				if leave != nil {
 					leave()
 				}
-				a.openSearchResult(p, result)
+				a.openEverywhereResult(p, result)
 			})
 		}
 		// The placeholder path of a remote workspace's file is nothing the file manager can show.
@@ -573,7 +667,7 @@ func (a *App) everywhereKey(p *project, event gfx.KeyEvent) gfx.EventResult {
 		if event.Modifiers == gfx.ModifierShift {
 			step = -1
 		}
-		v.scope = (v.scope + step + everywhereScopeCount) % everywhereScopeCount
+		a.cycleEverywhereScope(p, step)
 		a.performed("workspace.searchEverywhere.scope", surfaceShortcut)
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
@@ -604,7 +698,7 @@ func (a *App) everywhereKey(p *project, event gfx.KeyEvent) gfx.EventResult {
 			result := s.matches[s.selected]
 			a.performed("workspace.searchEverywhere.openResult", surfaceShortcut)
 			a.closeEverywhere(p)
-			a.openSearchResult(p, result)
+			a.openEverywhereResult(p, result)
 		}
 	default:
 		return gfx.EventResult{}

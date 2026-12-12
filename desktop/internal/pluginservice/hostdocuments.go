@@ -173,6 +173,9 @@ func (s *Service) AttachWorkbench(workbench Workbench) error {
 	if err := s.registerEditorProviders(); err != nil {
 		return err
 	}
+	if err := s.registerSearchProviders(); err != nil {
+		return err
+	}
 	for _, level := range []struct {
 		method string
 		name   string

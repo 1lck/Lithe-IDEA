@@ -57,9 +57,13 @@ type everywhereView struct {
 	split   ui.SplitterState
 	source  sourcePreview
 	// filterOpen shows the tab's filter; hiddenKinds are the kinds the All tab leaves
-	// out, and the three switches are the Text tab's options.
+	// out, hiddenPluginProviders are plugin search providers unchecked on All, and
+	// the three switches are the Text tab's options.
 	filterOpen                   bool
 	hiddenKinds                  map[string]bool
+	hiddenPluginProviders        map[string]bool
+	pluginProviderKey            string
+	pluginOverflowOpen           bool
 	matchCase, wholeWords, regex bool
 	// gesture is Core's double-Shift state (keymap.modifierGestureStep), opaque here.
 	gesture                                          json.RawMessage
@@ -70,6 +74,8 @@ type everywhereView struct {
 type everywhereOptions struct {
 	includeIgnored, includeGenerated, followSymlinks bool
 	kinds                                            string
+	pluginProviderKey                                string
+	hiddenPlugins                                    string
 	matchCase, wholeWords, regex                     bool
 }
 
@@ -115,6 +121,8 @@ func (v *everywhereView) resultKinds(scope int) []string {
 		return []string{"symbol"}
 	case 5:
 		return []string{"content"}
+	case everywhereScopePlugin:
+		return nil
 	}
 	kinds := make([]string, 0, len(everywhereKinds))
 	for _, kind := range everywhereKinds {
@@ -144,6 +152,11 @@ func (v *everywhereView) filtered() bool {
 	}
 	for _, kind := range everywhereKinds {
 		if v.hiddenKinds[kind] {
+			return true
+		}
+	}
+	for _, hidden := range v.hiddenPluginProviders {
+		if hidden {
 			return true
 		}
 	}
@@ -190,6 +203,8 @@ func (a *App) openEverywhereWithQuery(p *project, query string) {
 	}
 	a.everywhereView.open = true
 	a.everywhereView.scope = 0
+	a.everywhereView.pluginProviderKey = ""
+	a.everywhereView.pluginOverflowOpen = false
 	if p.everywhereActionsOnly() {
 		a.everywhereView.scope = everywhereScopeActions
 	}
@@ -219,6 +234,9 @@ func (a *App) closeEverywhere(p *project) {
 	}
 	s := &p.everywhere
 	a.cancelEverywhereSymbols(p)
+	a.cancelEverywherePlugins(p)
+	p.everywherePlugins.generation++
+	p.everywherePlugins.query, p.everywherePlugins.items, p.everywherePlugins.rowItems = "", nil, nil
 	st := &p.everywhereSymbols
 	st.discoveryRevision++
 	st.generation++
@@ -243,6 +261,7 @@ func (a *App) closeEverywhere(p *project) {
 	s.pending = nil
 	a.everywhereView.open, a.everywhereView.focus = false, false
 	a.everywhereView.filterOpen = false
+	a.everywhereView.pluginOverflowOpen = false
 	a.everywhereView.source.close()
 	a.everywhereView.query.SetText("")
 }
@@ -253,6 +272,11 @@ func (a *App) updateEverywhere(p *project, query string, scope int) {
 		scope = everywhereScopeActions
 	}
 	options := v.options(scope)
+	if scope == everywhereScopePlugin {
+		options.pluginProviderKey = v.pluginProviderKey
+	} else if scope == 0 {
+		options.hiddenPlugins = a.everywhereHiddenPluginsKey(p)
+	}
 	if s.query == query && s.scope == scope && s.options == options {
 		return
 	}
@@ -264,6 +288,7 @@ func (a *App) updateEverywhere(p *project, query string, scope int) {
 		s.cancel()
 	}
 	a.startEverywhereSymbols(p, query, scope)
+	a.startEverywherePlugins(p, query, scope, v.pluginProviderKey)
 	kinds := v.resultKinds(scope)
 	if strings.TrimSpace(query) == "" || scope == everywhereScopeActions || len(kinds) == 0 {
 		s.loading = false
@@ -440,9 +465,13 @@ func (a *App) finishEverywhere(p *project, generation uint64, next bool, page co
 		}
 		return
 	}
-	// Symbols from the language servers are rebuilt with the Core list on every answer.
+	// Symbols from the language servers and plugin search providers are rebuilt with the Core list on every answer.
 	a.everywhereStripSymbols(p)
-	defer a.everywhereSymbolsMerge(p)
+	a.everywhereStripPluginMatches(p)
+	defer func() {
+		a.everywhereSymbolsMerge(p)
+		a.everywherePluginsMerge(p)
+	}()
 	s.loading = false
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
