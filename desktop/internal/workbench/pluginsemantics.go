@@ -1732,16 +1732,33 @@ func (a *App) usableDefinitionTargets(locations []core.PluginSemanticLocation, l
 }
 
 func (a *App) openDefinitionTarget(target core.PluginSemanticLocation) {
+	a.openDefinitionTargetWith(target, false)
+}
+
+func (a *App) openDefinitionTargetInRightSplit(target core.PluginSemanticLocation) {
+	a.openDefinitionTargetWith(target, true)
+}
+
+func (a *App) openDefinitionTargetWith(target core.PluginSemanticLocation, rightSplit bool) {
 	p := a.project
 	if p == nil {
 		return
 	}
 	a.closePluginSemantics()
+	line, col := int(target.Range.Start.Line), int(target.Range.Start.UTF16Column)
 	if target.FilePath == "" {
-		a.openContentTarget(p, target.URI, int(target.Range.Start.Line), int(target.Range.Start.UTF16Column))
+		anchor := ""
+		if rightSplit {
+			anchor = activeEditorGroup(p)
+		}
+		a.openContentTargetWith(p, target.URI, line, col, rightSplit, anchor)
 		return
 	}
-	a.openFileAtPosition(p, target.FilePath, int(target.Range.Start.Line), int(target.Range.Start.UTF16Column))
+	if rightSplit {
+		a.openFileAtPositionInRightSplit(p, target.FilePath, line, col)
+		return
+	}
+	a.openFileAtPosition(p, target.FilePath, line, col)
 }
 
 func (a *App) choosePluginDefinition(index int) {

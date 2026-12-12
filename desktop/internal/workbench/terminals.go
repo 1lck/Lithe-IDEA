@@ -512,20 +512,14 @@ func (a *App) selectTerminal(p *project, id int) {
 	a.focusTerminal(id)
 }
 
-// dropTab does what dropping the tab of group member on target asks for, and shows the
-// terminal, the file, the diff, the viewer or the LSP Logs tab with the keyboard if it was
-// done. The kernel carries the drop out over the groups and the layout: a tab dropped on a
-// strip or on the middle of a group joins it, one dropped near the edge of a group splits it,
-// and one dropped on an empty editor opens the first group. A target that is no place, or one
-// the kernel rejects because the groups changed under the drag, does nothing.
-func (a *App) dropTab(member string, target dropTarget) {
-	p := a.project
+// applyEditorDrop applies target to member via Core without changing keyboard focus.
+func (a *App) applyEditorDrop(p *project, member string, target dropTarget) (string, bool) {
 	if p == nil {
-		return
+		return "", false
 	}
 	place, ok := target.place()
 	if !ok {
-		return
+		return "", false
 	}
 	set := &p.terms
 	added, node := editorGroupID(set.nextGroup+1), set.nextNode+1
@@ -534,13 +528,27 @@ func (a *App) dropTab(member string, target dropTarget) {
 		NewGroup: added, NewNode: node,
 	}))
 	if !ok {
-		return
+		return "", false
 	}
 	if result.Group == added {
 		set.nextGroup++
 	}
 	if target.kind == dropSplit {
 		set.nextNode = node
+	}
+	return result.Group, true
+}
+
+// dropTab does what dropping the tab of group member on target asks for, and shows the
+// terminal, the file, the diff, the viewer or the LSP Logs tab with the keyboard if it was
+// done. The kernel carries the drop out over the groups and the layout: a tab dropped on a
+// strip or on the middle of a group joins it, one dropped near the edge of a group splits it,
+// and one dropped on an empty editor opens the first group. A target that is no place, or one
+// the kernel rejects because the groups changed under the drag, does nothing.
+func (a *App) dropTab(member string, target dropTarget) {
+	p := a.project
+	if _, ok := a.applyEditorDrop(p, member, target); !ok {
+		return
 	}
 	if id, ok := memberTerminal(member); ok {
 		a.focusTerminal(id)

@@ -82,7 +82,7 @@ func (a *App) tabMenuItems(c ui.C, group string, t shownTab, tabs []shownTab) fu
 				c.After(func() { a.setTabPinned(p, group, d, !pinned) })
 			}
 		}
-		a.tabSplitMenu(c, menu, group, t, len(tabs))
+		a.tabSplitMenu(c, p, menu, group, t, len(tabs))
 		if !file {
 			return
 		}
@@ -117,10 +117,17 @@ func (a *App) tabMenuItems(c ui.C, group string, t shownTab, tabs []shownTab) fu
 
 // tabSplitMenu declares the Split submenu of tab t in group, whose tab count is count: it splits
 // the group to the right or below and moves the tab into the new group, as dragging the tab to
-// that edge does. A group's only tab, and a tab of the docked group, cannot split it.
-func (a *App) tabSplitMenu(c ui.C, menu *ui.MenuItems, group string, t shownTab, count int) {
+// that edge does, or moves the tab into an existing group immediately to the right. A group's
+// only tab, and a tab of the docked group, cannot split it; only a group with a right neighbor
+// can move a tab to the right group.
+func (a *App) tabSplitMenu(c ui.C, p *project, menu *ui.MenuItems, group string, t shownTab, count int) {
 	language := a.language()
-	disabled := count < 2 || slices.Contains(dockedGroups, group)
+	docked := slices.Contains(dockedGroups, group)
+	splitDisabled := count < 2 || docked
+	rightGroup := ""
+	if !docked {
+		rightGroup = rightEditorGroup(p.terms.layout, group)
+	}
 	member := t.member()
 	split := func(action string, side edge) {
 		c.After(func() {
@@ -129,13 +136,39 @@ func (a *App) tabSplitMenu(c ui.C, menu *ui.MenuItems, group string, t shownTab,
 		})
 	}
 	menu.Sub(i18n.Shared(language, "desktop.contextMenu.split"), func(sub *ui.MenuItems) {
-		if sub.Item(i18n.Shared(language, "desktop.contextMenu.splitMoveRight")).Disabled(disabled).Clicked() {
+		if sub.Item(i18n.Shared(language, "desktop.contextMenu.splitMoveRight")).Disabled(splitDisabled).Clicked() {
 			split("editor.tabs.splitRight", edgeRight)
 		}
-		if sub.Item(i18n.Shared(language, "desktop.contextMenu.splitMoveDown")).Disabled(disabled).Clicked() {
+		if sub.Item(i18n.Shared(language, "desktop.contextMenu.splitMoveDown")).Disabled(splitDisabled).Clicked() {
 			split("editor.tabs.splitDown", edgeBottom)
 		}
+		sub.Separator()
+		if sub.Item(i18n.Shared(language, "desktop.contextMenu.moveToRightGroup")).Disabled(rightGroup == "").Clicked() {
+			c.After(func() { a.moveTabToRightGroup(p, group, member) })
+		}
 	})
+}
+
+// moveTabToRightGroup moves member out of group into the existing group immediately to its right
+// without duplicating it or opening a new split.
+func (a *App) moveTabToRightGroup(p *project, group, member string) {
+	if a.project != p || p == nil || slices.Contains(dockedGroups, group) {
+		return
+	}
+	cur := p.terms.bench.GroupOf(member)
+	if cur == nil || cur.ID != group {
+		return
+	}
+	target := rightEditorGroup(p.terms.layout, group)
+	if target == "" || target == group {
+		return
+	}
+	dest := p.terms.bench.Group(target)
+	if dest == nil {
+		return
+	}
+	a.performed("editor.tabs.moveToRightGroup", surfaceContextMenu)
+	a.dropTab(member, dropTarget{kind: dropJoin, group: target, index: len(dest.Members)})
 }
 
 // documentPinned reports whether a group pins document d's tab.

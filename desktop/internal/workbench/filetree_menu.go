@@ -142,6 +142,12 @@ func (a *App) projectTreeMenu(c ui.C, p *project, row gfx.ID, n *treeNode, targe
 				a.activateTreeNode(p, n)
 			})
 		}
+		if !n.dir && menu.Item(i18n.Shared(language, "desktop.contextMenu.openInRightSplit")).Clicked() {
+			c.After(func() {
+				a.performed("workspace.tree.openInRightSplit", surfaceContextMenu)
+				a.openTreeNodeInRightSplit(p, n)
+			})
+		}
 		a.openInMenu(c, p, menu, full, n.dir)
 		menu.Separator()
 		if p.remote == nil {
@@ -207,6 +213,16 @@ func (a *App) projectTreeMenu(c ui.C, p *project, row gfx.ID, n *treeNode, targe
 			}
 		}
 	})
+}
+
+// openTreeNodeInRightSplit selects n in the tree and opens a file node in the editor group to
+// the right of the active group, splitting right when none exists.
+func (a *App) openTreeNodeInRightSplit(p *project, n *treeNode) {
+	if a.project != p || p == nil || n == nil || n.dir {
+		return
+	}
+	p.tree.selected = n
+	a.openFileInRightSplit(p, filepath.Join(p.root, filepath.FromSlash(n.path)))
 }
 
 // treeFolderOf is the project-relative path of the folder of n: n itself for a folder, and the

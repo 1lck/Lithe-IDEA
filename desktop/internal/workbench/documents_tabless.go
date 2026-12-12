@@ -128,11 +128,24 @@ func (a *App) newTablessDocument(p *project, id int, path, name string, content 
 // attachDocumentTab gives the tabless document d a tab in the editor, in the group a new file would
 // open in, and reports whether the tab was made.
 func (a *App) attachDocumentTab(p *project, d *document) bool {
-	group, ok := a.placeEditorMember(p, documentMember(d.id))
+	return a.attachDocumentTabWith(p, d, false, "")
+}
+
+// attachDocumentTabWith gives the tabless document d a tab in the editor, placing it in the
+// right split relative to anchor when rightSplit is set, and reports whether the tab was made.
+func (a *App) attachDocumentTabWith(p *project, d *document, rightSplit bool, anchor string) bool {
+	var group string
+	var ok bool
+	if rightSplit {
+		group, ok = a.placeEditorMemberInRightSplit(p, documentMember(d.id), anchor)
+	} else {
+		group, ok = a.placeEditorMember(p, documentMember(d.id))
+	}
 	if !ok {
 		return false
 	}
 	d.tabless = false
+	d.group = group
 	p.docs.group = group
 	a.documentInput(p, d)
 	a.reconnectFileMenuDiffs(p, d)

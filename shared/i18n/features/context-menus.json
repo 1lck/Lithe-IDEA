@@ -168,6 +168,20 @@
       ]
     },
     {
+      "id": "desktop.contextMenu.moveToRightGroup",
+      "description": "Editor tab context menu, Split submenu: move the tab into the existing group to the right",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.openInRightSplit",
+      "description": "Project tree, Problems, and Find Usages context menus: open the file or location in the editor group to the right, splitting right when none exists",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.contextMenu.checkoutRevision",
       "description": "Git log commit menu: check out the commit, detached from any branch",
       "platforms": [
@@ -206,6 +220,8 @@
       "desktop.contextMenu.split": "Split",
       "desktop.contextMenu.splitMoveRight": "Split and Move Right",
       "desktop.contextMenu.splitMoveDown": "Split and Move Down",
+      "desktop.contextMenu.moveToRightGroup": "Move to Right Group",
+      "desktop.contextMenu.openInRightSplit": "Open in Right Split",
       "desktop.contextMenu.checkoutRevision": "Checkout Revision",
       "desktop.contextMenu.editHistory": "Edit History"
     },
@@ -232,6 +248,8 @@
       "desktop.contextMenu.split": "拆分",
       "desktop.contextMenu.splitMoveRight": "拆分并向右移动",
       "desktop.contextMenu.splitMoveDown": "拆分并向下移动",
+      "desktop.contextMenu.moveToRightGroup": "移到右侧组",
+      "desktop.contextMenu.openInRightSplit": "在右侧拆分打开",
       "desktop.contextMenu.checkoutRevision": "检出修订",
       "desktop.contextMenu.editHistory": "编辑历史"
     }
