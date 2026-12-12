@@ -232,6 +232,37 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.contextMenu.otherBranches",
+      "description": "Git Compare with Branch submenu: open a searchable branch picker when the repository has more local branches than the submenu shows",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.searchBranches",
+      "description": "Compare with Branch picker modal: search field label and placeholder for filtering local branches",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.compareBranchAction",
+      "description": "Compare with Branch picker modal: primary action button that starts comparing with the selected branch",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.branchSearchFailed",
+      "description": "Compare with Branch picker modal: inline error message when Core branch ranking fails. {reason} is the failure reason.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
     }
   ],
   "locales": {
@@ -266,7 +297,11 @@
       "desktop.contextMenu.findInSelectedScope": "Find in Selected Scope…",
       "desktop.contextMenu.commitFile": "Commit 1 File…",
       "desktop.contextMenu.commitFiles": "Commit {count} Files…",
-      "desktop.contextMenu.createLocalHistoryEntry": "Create Local History Entry…"
+      "desktop.contextMenu.createLocalHistoryEntry": "Create Local History Entry…",
+      "desktop.contextMenu.otherBranches": "Other Branches…",
+      "desktop.contextMenu.searchBranches": "Search branches",
+      "desktop.contextMenu.compareBranchAction": "Compare",
+      "desktop.contextMenu.branchSearchFailed": "Failed to search branches: {reason}"
     },
     "zh-CN": {
       "desktop.contextMenu.docComments": "文档注释",
@@ -299,7 +334,11 @@
       "desktop.contextMenu.findInSelectedScope": "在所选范围中查找…",
       "desktop.contextMenu.commitFile": "提交 1 个文件…",
       "desktop.contextMenu.commitFiles": "提交 {count} 个文件…",
-      "desktop.contextMenu.createLocalHistoryEntry": "创建本地历史记录…"
+      "desktop.contextMenu.createLocalHistoryEntry": "创建本地历史记录…",
+      "desktop.contextMenu.otherBranches": "其他分支…",
+      "desktop.contextMenu.searchBranches": "搜索分支",
+      "desktop.contextMenu.compareBranchAction": "比较",
+      "desktop.contextMenu.branchSearchFailed": "搜索分支失败：{reason}"
     }
   }
 }

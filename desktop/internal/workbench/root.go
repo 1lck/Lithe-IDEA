@@ -430,6 +430,7 @@ func (a *App) overlays(c ui.C) {
 	a.legacyImportView(c)
 	if p := a.project; p != nil {
 		a.drawBranchDialog(c, p)
+		a.drawCompareBranchPicker(c, p)
 		a.drawSyncDialog(c, p)
 		a.drawWorktreeDialog(c, p)
 		a.drawRunConfigDialog(c, p)
