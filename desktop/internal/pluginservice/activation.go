@@ -28,14 +28,6 @@ type workspaceNotificationRevision struct {
 	revision  uint64
 }
 
-// relayDeclaration is the part of a manifest the cross-plugin relay needs.
-type relayDeclaration struct {
-	PluginFunctions *struct {
-		Exports []json.RawMessage `json:"exports"`
-		Calls   []json.RawMessage `json:"calls"`
-	} `json:"pluginFunctions"`
-}
-
 // SyncFunctionRelay sends Core the complete view the cross-plugin relay checks
 // calls against: the enabled plugins that declare pluginFunctions, copied from
 // their normalised manifests without interpretation, and the live workspace
@@ -60,21 +52,16 @@ func (s *Service) SyncFunctionRelay(ctx context.Context, entries []pluginmanager
 
 func (s *Service) syncFunctionRelay(ctx context.Context, snapshot InstalledSnapshot) error {
 	var plugins []core.RelayPlugin
-	var failures []error
-	for _, installed := range snapshot.manifests {
-		entry, manifest := installed.entry, installed.manifest
-		var declaration relayDeclaration
-		if err := json.Unmarshal(manifest, &declaration); err != nil {
-			failures = append(failures, fmt.Errorf("decode relay manifest for %s@%s: %w", entry.Installed.ID, entry.Installed.Version, err))
-			continue
-		}
-		if declaration.PluginFunctions == nil {
+	failures := []error{snapshot.catalogErr}
+	for index, installed := range snapshot.manifests {
+		functions := snapshot.contributions(index).Functions
+		if functions == nil {
 			continue
 		}
 		plugins = append(plugins, core.RelayPlugin{
-			PluginID: entry.Installed.ID,
-			Exports:  declaration.PluginFunctions.Exports,
-			Calls:    declaration.PluginFunctions.Calls,
+			PluginID: installed.entry.Installed.ID,
+			Exports:  functions.Exports,
+			Calls:    functions.Calls,
 		})
 	}
 	_, workspaces := s.Contexts.List()

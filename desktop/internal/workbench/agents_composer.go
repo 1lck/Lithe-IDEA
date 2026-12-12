@@ -3,7 +3,6 @@ package workbench
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -48,6 +47,8 @@ type agentComposerState struct {
 	spansText                  string
 	spans                      [][2]int
 	spanPaths                  map[int]string
+	shellWidth                 float32
+	shellDraw                  func(*ui.DrawContext)
 }
 
 type agentFileMention struct {
@@ -55,9 +56,9 @@ type agentFileMention struct {
 }
 
 type agentComposerRow struct {
-	heading string
-	item    *agents.ComposerSuggestion
-	path    string
+	item     *agents.ComposerSuggestion
+	path     string
+	openFile bool
 }
 
 func (a *App) dismissAgentComposer(conversation *agentConversation) {
@@ -167,12 +168,7 @@ func (a *App) agentComposerKey(event gfx.KeyEvent) gfx.EventResult {
 			if event.Key == gfx.KeyUp {
 				delta = -1
 			}
-			for range len(st.rows) {
-				st.active = (st.active + delta + len(st.rows)) % len(st.rows)
-				if st.rows[st.active].heading == "" {
-					break
-				}
-			}
+			st.active = (st.active + delta + len(st.rows)) % len(st.rows)
 			st.list.ScrollIntoView(st.active)
 		}
 	case gfx.KeyEnter, gfx.KeyTab:
@@ -382,9 +378,6 @@ func (a *App) acceptAgentComposer(p *project, conversation *agentConversation) {
 		return
 	}
 	row := st.rows[st.active]
-	if row.heading != "" {
-		return
-	}
 	insertion := ""
 	if row.item != nil {
 		if len(conversation.references) >= 64 {
@@ -416,55 +409,46 @@ func (a *App) acceptAgentComposer(p *project, conversation *agentConversation) {
 	a.invalidator.Invalidate()
 }
 
-func (a *App) agentComposerPopover(c ui.C, p *project, conversation *agentConversation, shell, field ui.Box, wide bool) {
-	a.updateAgentComposer(p, conversation, field)
+func (a *App) agentComposerPopover(c ui.C, p *project, conversation *agentConversation, shell, field ui.Box, _ bool) {
 	st := &conversation.composer
+	if st.shellDraw == nil {
+		// Box.Rect is zero before f.End() lays out the frame; record the shell's laid-out width on Draw.
+		st.shellDraw = func(d *ui.DrawContext) {
+			if d.Rect.Width > 0 && d.Rect.Width != st.shellWidth {
+				st.shellWidth = d.Rect.Width
+				if st.open {
+					a.invalidator.Invalidate()
+				}
+			}
+		}
+	}
+	shell.Draw(st.shellDraw)
+	a.updateAgentComposer(p, conversation, field)
 	if !st.open || st.analysis.TriggerKind == nil {
 		return
 	}
-	lang, tones := a.language(), a.agentTones()
+	lang, tones := a.language(), a.agentTokens()
 	kind := *st.analysis.TriggerKind
-	title := i18n.Shared(lang, "desktop.agents.composer.commands")
+	title := i18n.Shared(lang, "desktop.agents.dock2.commands")
 	st.rows = st.rows[:0]
-	section := func(heading string) { st.rows = append(st.rows, agentComposerRow{heading: heading}) }
 	if kind == "file" {
-		title = i18n.Shared(lang, "desktop.agents.composer.files")
+		title = i18n.Shared(lang, "desktop.agents.dock2.files")
 		open := agentContextOpenFiles(p, st.analysis.Query)
-		if len(open) > 0 {
-			section(i18n.Shared(lang, "desktop.agents.context.openFiles"))
-			for _, path := range open {
-				st.rows = append(st.rows, agentComposerRow{path: path})
-			}
+		for _, path := range open {
+			st.rows = append(st.rows, agentComposerRow{path: path, openFile: true})
 		}
-		var workspace []string
 		for _, path := range st.files.results {
 			if !slices.Contains(open, path) {
-				workspace = append(workspace, path)
-			}
-		}
-		if len(workspace) > 0 {
-			section(i18n.Shared(lang, "desktop.agents.context.workspaceFiles"))
-			for _, path := range workspace {
 				st.rows = append(st.rows, agentComposerRow{path: path})
 			}
 		}
 	} else if kind == "resource" {
-		title = i18n.Shared(lang, "desktop.agents.composer.resources")
+		title = i18n.Shared(lang, "desktop.agents.dock2.resources")
 		for _, group := range []string{"skill", "mcp"} {
-			first := true
 			for i := range st.items {
-				if st.items[i].Kind != group {
-					continue
+				if st.items[i].Kind == group {
+					st.rows = append(st.rows, agentComposerRow{item: &st.items[i]})
 				}
-				if first {
-					heading := i18n.Shared(lang, "desktop.agents.composer.skills")
-					if group == "mcp" {
-						heading = i18n.Shared(lang, "desktop.agents.composer.mcp")
-					}
-					section(heading)
-					first = false
-				}
-				st.rows = append(st.rows, agentComposerRow{item: &st.items[i]})
 			}
 		}
 	} else {
@@ -474,53 +458,29 @@ func (a *App) agentComposerPopover(c ui.C, p *project, conversation *agentConver
 	}
 	if len(st.rows) > 0 {
 		st.active = min(st.active, len(st.rows)-1)
-		if st.rows[st.active].heading != "" {
-			st.active++
-		}
 	}
-	width := shell.Rect().Width
+	const triggerWidth = 326
+	width := st.shellWidth
 	if width <= 0 {
-		width = 300
+		width = shell.Rect().Width
 	}
-	if wide {
-		width = min(width, 460)
+	if width <= 0 {
+		width = triggerWidth
 	}
-	spec := ui.PopoverSpec{Side: components.PopoverTop, Align: ui.Start, Offset: 6, Width: width, Radius: 8, Padding: 1, Instant: true, KeepOpenOnAnchor: true}
-	// Popover owns the single border and shadow. Scope its palette to the
-	// composer tones instead of nesting a second outlined popup surface.
-	palette := c.Theme()
-	fill, border := palette.Popover, palette.Border
-	palette.Popover, palette.Border = a.colors.Editor, tones.lineStrong
-	defer func() { palette.Popover, palette.Border = fill, border }()
-	ui.Popover(c, shell, &st.open, spec, func() {
-		ui.Column(c).FillWidth().Background(a.colors.Editor).Radius(7).Clip().Children(func() {
-			ui.Row(c).FillWidth().Height(26).PadX(8).Gap(8).Items(ui.Center).Background(tones.surface1).Children(func() {
-				ui.Text(c, title).FontSize(agentMetaFontSize).Weight(gfx.WeightMedium).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
-				ui.Spacer(c)
-				ui.Text(c, i18n.Shared(lang, "desktop.agents.composer.keys")).FontSize(agentMetaFontSize).Color(tones.muted).Shrink(0)
-			})
-			ui.Divider(c).Background(tones.line)
+	spec := ui.PopoverSpec{Side: components.PopoverTop, Align: ui.Start, Offset: 5, Width: min(width, triggerWidth), Padding: 1, Instant: true, KeepOpenOnAnchor: true}
+	a.agentPopover(c.Part("trigger"), shell, &st.open, spec, func() {
+		ui.Column(c).FillWidth().Children(func() {
+			a.agentDockPopupHeading(c.Part("heading"), title, i18n.Shared(lang, "desktop.agents.dock2.triggerKeys"))
 			if len(st.rows) > 0 {
-				st.list.Header = func(i int) bool { return st.rows[i].heading != "" }
-				// Viva List provides viewport-only row creation and visible scrollbars.
-				height := float32(8)
-				for i := range st.rows {
-					// Before layout Viva returns an estimate; later paints use
-					// measured row heights so compact lists have no blank tail.
-					height += st.list.RowHeightAt(i) + 2
+				height := float32(4)
+				for _, row := range st.rows {
+					height += a.agentTriggerRowHeight(p, row) + 2
 				}
 				ui.List(c.Part("candidates"), &st.list, len(st.rows), func(row ui.ListRow) {
-					value := st.rows[row.Index]
-					if value.heading != "" {
-						row.Element.Height(22).PadSides(4, 8, 2, 8).Background(a.colors.Editor).Children(func() {
-							ui.Text(row.C, value.heading).FontSize(agentMetaFontSize).Weight(gfx.WeightMedium).Color(a.colors.Subtle)
-						})
-						return
-					}
-					a.agentComposerCandidate(row.C, p, conversation, row.Element, row.Index, value)
-				}).Scrollbars().FillWidth().Pad(4).Gap(2).Height(min(height, 248)).MaxHeight(248)
+					a.agentComposerCandidate(row.C, p, conversation, row.Element, row.Index, st.rows[row.Index])
+				}).Scrollbars().FillWidth().Pad(5).Gap(2).Height(min(height, 259))
 			} else {
-				ui.Row(c).FillWidth().Pad(8).Gap(6).Items(ui.Center).Children(func() {
+				ui.Row(c).FillWidth().PadSides(7, 13, 7, 13).Gap(8).Items(ui.Center).Children(func() {
 					status := i18n.Shared(lang, "desktop.agents.composer.noMatches")
 					if st.loading || st.files.loading {
 						ui.Spinner(c).Size(10, 10)
@@ -532,7 +492,7 @@ func (a *App) agentComposerPopover(c ui.C, p *project, conversation *agentConver
 					if st.err != "" {
 						status = st.err
 					}
-					ui.Text(c, status).FontSize(agentMetaFontSize).Color(a.colors.Subtle)
+					ui.Text(c, status).FontSize(11).Color(tones.textMuted)
 				})
 			}
 		})
@@ -543,68 +503,48 @@ func (a *App) agentComposerPopover(c ui.C, p *project, conversation *agentConver
 }
 
 func (a *App) agentComposerCandidate(c ui.C, p *project, conversation *agentConversation, row ui.Box, index int, value agentComposerRow) {
-	st, tones := &conversation.composer, a.agentTones()
-	name, detail, description, source, chip := "", "", "", "", "/"
+	st, tones := &conversation.composer, a.agentTokens()
+	name, sub := a.agentTriggerRowText(p, value)
+	kind, source := "file", ""
 	var spans [][2]int
-	if value.item != nil {
-		item := value.item
-		name, detail, description, source, spans = item.Name, item.ArgumentHint, item.Description, item.Source, item.MatchSpans
-		if item.Kind != "command" {
-			chip = "$"
-		}
-	} else {
-		name = filepath.Base(value.path)
-		detail = filepath.ToSlash(filepath.Dir(agentShownPath(p, value.path)))
-		if detail == "." {
-			detail = ""
-		}
+	if item := value.item; item != nil {
+		kind, source, spans = item.Kind, item.Source, item.MatchSpans
 	}
-	row = row.MinHeight(32).PadSides(5, 8, 5, 8).Gap(8).Radius(6).Items(ui.Center).Hover(ui.Look{}.Background(tones.hover))
-	nameColor := a.colors.Text
+	row = row.Height(a.agentTriggerRowHeight(p, value)).PadSides(7, 8, 7, 8).Gap(8).Radius(agentRadiusSM).Items(ui.Center).Hover(ui.Look{}.Background(tones.surfaceHover))
+	nameColor := tones.textPrimary
 	if st.active == index {
-		row = row.Background(tones.accentSoft)
-		nameColor = tones.accentText
+		row = row.Background(tones.surfaceHover)
 	}
 	row.HitWith(row.N().ID, name, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, SkipFocus: true})
 	row.Children(func() {
-		ui.Row(c).Size(20, 20).Shrink(0).Radius(4).Background(tones.surface2).Items(ui.Center).Justify(ui.Center).Children(func() {
-			if value.path != "" {
-				if tag, fill, ink, ok := a.agentFileBadge(name); ok {
-					ui.Text(c, tag).FontSize(9).Color(ink).Background(fill)
-				} else {
-					ui.Icon(c, icons.FileCode).Size(14, 14).Color(a.colors.Subtle)
-				}
-			} else if value.item.Kind == "mcp" {
-				ui.Icon(c, icons.Wrench).Size(13, 13).Color(a.colors.Subtle)
+		a.agentDockCandidateBadge(c.Part("badge"), kind, name)
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+			if len(spans) == 0 {
+				ui.Text(c, name).FontSize(12).LineHeight(14.5).Weight(gfx.WeightMedium).Color(nameColor).Ellipsis().FillWidth()
 			} else {
-				ui.Text(c, chip).Mono().FontSize(agentCommandFontSize).Color(tones.accentText)
-			}
-		})
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-				ui.Row(c).Shrink(1).MinWidth(0).Children(func() {
+				ui.Row(c).FillWidth().Clip().Children(func() {
 					at := 0
 					for _, span := range spans {
-						if span[0] > at {
-							ui.Text(c, name[at:span[0]]).FontSize(agentCommandFontSize).Weight(gfx.WeightMedium).Color(nameColor)
+						if span[0] < at || span[1] < span[0] || span[1] > len(name) {
+							continue
 						}
-						ui.Text(c, name[span[0]:span[1]]).FontSize(agentCommandFontSize).Weight(gfx.WeightSemibold).Color(tones.accentText)
+						if span[0] > at {
+							ui.Text(c, name[at:span[0]]).FontSize(12).LineHeight(14.5).Weight(gfx.WeightMedium).Color(nameColor)
+						}
+						ui.Text(c, name[span[0]:span[1]]).FontSize(12).LineHeight(14.5).Weight(gfx.WeightSemibold).Color(tones.accentText)
 						at = span[1]
 					}
 					if at < len(name) {
-						ui.Text(c, name[at:]).FontSize(agentCommandFontSize).Weight(gfx.WeightMedium).Color(nameColor).Ellipsis()
+						ui.Text(c, name[at:]).FontSize(12).LineHeight(14.5).Weight(gfx.WeightMedium).Color(nameColor).Ellipsis().Shrink(1).MinWidth(0)
 					}
 				})
-				if detail != "" {
-					ui.Text(c, detail).FontSize(agentMetaFontSize).Color(tones.muted).Ellipsis().Shrink(1).MinWidth(0)
-				}
-			})
-			if description != "" {
-				ui.Text(c, description).FontSize(11).Color(a.colors.Subtle).Ellipsis().FillWidth()
+			}
+			if sub != "" {
+				ui.Text(c, sub).FontSize(11).LineHeight(15).Color(tones.textMuted).Ellipsis().FillWidth()
 			}
 		})
 		if source != "" {
-			ui.Text(c, source).FontSize(10).Color(a.colors.Subtle).Background(tones.surface2).Radius(4).PadX(5).PadY(2).Shrink(0)
+			ui.Text(c, source).FontSize(10).Color(tones.textMuted).Background(tones.surface2).Radius(4).PadX(5).PadY(2).Shrink(0)
 		}
 		if value.path != "" && slices.Contains(conversation.attachments, value.path) {
 			ui.Icon(c, icons.Check).Size(12, 12).Color(tones.accentText).Shrink(0)

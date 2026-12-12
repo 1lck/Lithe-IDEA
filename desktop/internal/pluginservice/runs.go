@@ -178,6 +178,8 @@ type Runs struct {
 	StopDebugSession  DebugSessionStopper
 	// debugSessions maps a session a backend started to the plugin that owns it.
 	debugSessions map[string]string
+	// Logs receives run.process.execution span events for started runs.
+	Logs core.LogEmitter
 
 	mu       sync.Mutex
 	observer func(RunEvent)
@@ -198,6 +200,7 @@ type hostRun struct {
 	process   runProcess
 	cancel    context.CancelFunc
 	temporary string
+	span      *core.LogSpan
 	debug     atomic.Pointer[string]
 	stopped   atomic.Bool
 	done      chan struct{}
@@ -387,6 +390,10 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 	// a run's text before it knows the run.
 	started := make(chan struct{})
 	workingDirectory := filepath.Join(workspace.Path, filepath.FromSlash(start.WorkingDirectory))
+	span := core.StartLogSpan(ctx, r.Logs, core.EventRunProcessExecution, core.LevelInfo, core.LevelError, map[string]any{
+		"executable": core.LogPathField(executable),
+	})
+	run.span = span
 	var process runProcess
 	if launch {
 		// The adapter starts the process: the run stands for the debug session, its
@@ -397,6 +404,11 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 			Arguments: start.Arguments, WorkingDirectory: workingDirectory, Environment: environment,
 		})
 		if err != nil {
+			if errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {
+				span.Finish(map[string]any{"outcome": core.RunOutcomeCancelled})
+			} else {
+				span.Fail(err, map[string]any{"outcome": core.RunOutcomeStartFailed})
+			}
 			cancel()
 			cleanup()
 			return nil, failure(pluginhost.CodeHostFailure, err.Error())
@@ -422,6 +434,11 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 			r.emit(RunEvent{Type: RunOutput, RunID: run.id, PluginID: run.pluginID, Text: text})
 		})
 		if err != nil {
+			if errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {
+				span.Finish(map[string]any{"outcome": core.RunOutcomeCancelled})
+			} else {
+				span.Fail(err, map[string]any{"outcome": core.RunOutcomeStartFailed})
+			}
 			cancel()
 			cleanup()
 			return nil, failure(pluginhost.CodeHostFailure, err.Error())
@@ -439,6 +456,7 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 		// The host is shutting down: end the process that just started.
 		process.Stop()
 		_ = process.Wait()
+		span.Finish(map[string]any{"outcome": core.RunOutcomeCancelled})
 		close(started)
 		cancel()
 		cleanup()
@@ -516,7 +534,18 @@ func (r *Runs) supervise(run *hostRun) {
 		_ = os.RemoveAll(run.temporary)
 	}
 	code, signal := exitStatus(err)
-	if run.stopped.Load() && code == nil && signal == "" {
+	stopped := run.stopped.Load()
+	switch {
+	case stopped || errors.Is(err, context.Canceled):
+		run.span.Finish(map[string]any{"outcome": core.RunOutcomeCancelled})
+	case code != nil && *code == 0:
+		run.span.Finish(map[string]any{"outcome": core.RunOutcomeExited, "exit_code": 0})
+	case code != nil && *code > 0:
+		run.span.Fail(runProcessError(err, *code, signal), map[string]any{"outcome": core.RunOutcomeNonZeroExit, "exit_code": *code})
+	default:
+		run.span.Fail(runProcessError(err, 0, signal), map[string]any{"outcome": core.RunOutcomeFailed})
+	}
+	if stopped && code == nil && signal == "" {
 		// Stopping a run that was already gone ends it without a status of its own.
 		zero := 0
 		code = &zero
@@ -559,7 +588,10 @@ func exitStatus(err error) (*int, string) {
 	}
 	var debugEnd *debugRunExit
 	if errors.As(err, &debugEnd) {
-		return debugEnd.code, ""
+		if debugEnd.code != nil && *debugEnd.code >= 0 {
+			return debugEnd.code, ""
+		}
+		return nil, ""
 	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
@@ -573,6 +605,19 @@ func exitStatus(err error) (*int, string) {
 		}
 	}
 	return nil, ""
+}
+
+func runProcessError(err error, code int, signal string) error {
+	if err != nil {
+		return err
+	}
+	if signal != "" {
+		return errors.New("run process terminated by signal " + signal)
+	}
+	if code != 0 {
+		return fmt.Errorf("run process exited with code %d", code)
+	}
+	return errors.New("run process failed")
 }
 
 // attachDebugger waits for the debuggee's port, then asks the host to attach the

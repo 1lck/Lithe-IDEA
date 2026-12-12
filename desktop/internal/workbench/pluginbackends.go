@@ -54,11 +54,11 @@ const (
 type failedPluginServer struct {
 	pluginID   string
 	languageID string
+	providerID string
+	channel    string
 	version    string
 	project    *project
 	message    string
-	logs       []lspLogLine
-	logsAdded  uint64
 	// untrusted is set when Core planned no server because the project is in safe mode and the
 	// server may run the project's code (#2208). It is no failure: the status bar says safe
 	// mode, and trusting the project starts the server (applyProjectTrust).
@@ -100,12 +100,9 @@ type pluginServer struct {
 	// features are the features the server offers, from Core's featuresChanged event
 	// (documentSymbols, semanticTokens and so on). Only the window thread reads or writes it.
 	features map[string]bool
-	// state is the last state Core reported (starting, ready, failed, stopped), logs the
-	// newest log lines of the session and logsAdded how many lines it has added in all, which
-	// clearing the lines shown does not reset; only the window thread reads or writes them.
-	state     string
-	logs      []lspLogLine
-	logsAdded uint64
+	// state is the last state Core reported (starting, ready, failed, stopped); only the window
+	// thread reads or writes it.
+	state string
 	// sharedState is state again for other windows: the settings window's plugin page asks
 	// whether the plugin is running from its own thread, so it reads this copy, which the
 	// window thread writes whenever it writes state.
@@ -425,7 +422,7 @@ func (a *App) finishPluginServerStart(p *project, languageID, failedPluginID, fa
 			return
 		}
 		if errors.Is(err, context.Canceled) {
-			a.recordPluginServerFailure(p, languageID, failedPluginID, failedVersion, errors.New(i18n.Shared(a.language(), "desktop.lsp.preparationCancelled")), nil, 0)
+			a.recordPluginServerFailure(p, languageID, failedPluginID, failedVersion, errors.New(i18n.Shared(a.language(), "desktop.lsp.preparationCancelled")))
 			return
 		}
 		if core.IsLaunchUntrustedWorkspace(err) {
@@ -439,7 +436,7 @@ func (a *App) finishPluginServerStart(p *project, languageID, failedPluginID, fa
 			return
 		}
 		a.operationFailed("plugin_server_start", err)
-		a.recordPluginServerFailure(p, languageID, failedPluginID, failedVersion, err, nil, 0)
+		a.recordPluginServerFailure(p, languageID, failedPluginID, failedVersion, err)
 		a.notifyPluginServerFailure(p, languageID, err)
 		return
 	}
@@ -515,7 +512,7 @@ func (a *App) servePluginServer(server *pluginServer, ctx context.Context) {
 		defer server.endBuild()
 		observe := func(event core.BackendEvent) {
 			server.forwardBuild(event)
-			if event.Type == "stateChanged" || event.Type == "log" {
+			if event.Type == "stateChanged" {
 				a.post(func(a *App) { a.recordServerEvent(server, event) })
 			}
 			switch event.Type {
@@ -611,8 +608,20 @@ func (a *App) pluginServerExited(pluginID string, server *pluginServer, serveErr
 	if serveErr != nil {
 		a.operationFailed("plugin_server", serveErr)
 		if a.project == server.project && !suppressed {
+			var providerID, channel, version string
+			if server.session != nil {
+				providerID = server.session.Session.ProviderID
+				if providerID == "" && server.session.WorkspaceID != "" {
+					providerID = pluginservice.LanguageServerProviderIDForWorkspace(pluginID, server.session.WorkspaceID)
+				}
+				channel = server.session.Session.Channel
+				version = server.session.Version
+			}
+			if providerID == "" {
+				providerID = a.languageServerProviderID(server.project, pluginID)
+			}
 			for i, languageID := range languages {
-				a.recordPluginServerFailure(server.project, languageID, pluginID, server.session.Version, serveErr, server.logs, server.logsAdded)
+				a.recordPluginServerSessionFailure(server.project, languageID, pluginID, providerID, channel, version, serveErr)
 				if i == 0 {
 					a.notifyPluginServerFailure(server.project, languageID, serveErr)
 				}
@@ -714,6 +723,7 @@ func (a *App) closePluginBackends() {
 // stopAllPluginServers stops every language server the window started. It runs when
 // the project closes and when the client quits.
 func (a *App) stopAllPluginServers() {
+	a.stopLSPLog()
 	a.closePluginBackends()
 	a.pluginServerMu.Lock()
 	stoppedPreparations := make([]*pluginServerPreparation, 0, len(a.pluginServerPreparations))
@@ -813,21 +823,26 @@ func (a *App) clearFailedPluginServerLocked(pluginID, languageID string) {
 	}
 }
 
-func (a *App) recordPluginServerFailure(p *project, languageID, pluginID, version string, err error, logs []lspLogLine, logsAdded uint64) {
+func (a *App) languageServerProviderID(p *project, pluginID string) string {
+	if pluginID == "" {
+		return ""
+	}
+	workspaceID := ""
+	if p != nil && p.root != "" && a.plugins != nil && a.plugins.Contexts != nil {
+		workspaceID = a.plugins.Contexts.RootID(pluginID, p.root)
+	}
+	return pluginservice.LanguageServerProviderIDForWorkspace(pluginID, workspaceID)
+}
+
+func (a *App) recordPluginServerFailure(p *project, languageID, pluginID, version string, err error) {
+	a.recordPluginServerSessionFailure(p, languageID, pluginID, a.languageServerProviderID(p, pluginID), "", version, err)
+}
+
+func (a *App) recordPluginServerSessionFailure(p *project, languageID, pluginID, providerID, channel, version string, err error) {
 	if a.project != p || err == nil || languageID == "" {
 		return
 	}
 	reason := strings.TrimSpace(err.Error())
-	copiedLogs := append([]lspLogLine(nil), logs...)
-	if reason != "" {
-		errLine := lspLogLine{level: "ERROR", text: cutLogLine("[ERROR] " + reason), tag: len("[ERROR]")}
-		if len(copiedLogs) >= lspLogLines {
-			copy(copiedLogs, copiedLogs[len(copiedLogs)-lspLogLines+1:])
-			copiedLogs = copiedLogs[:lspLogLines-1]
-		}
-		copiedLogs = append(copiedLogs, errLine)
-		logsAdded++
-	}
 	a.pluginServerMu.Lock()
 	if a.pluginServerFailed == nil {
 		a.pluginServerFailed = make(map[string]*failedPluginServer)
@@ -835,11 +850,11 @@ func (a *App) recordPluginServerFailure(p *project, languageID, pluginID, versio
 	a.pluginServerFailed[languageID] = &failedPluginServer{
 		pluginID:   pluginID,
 		languageID: languageID,
+		providerID: providerID,
+		channel:    channel,
 		version:    version,
 		project:    p,
 		message:    reason,
-		logs:       copiedLogs,
-		logsAdded:  logsAdded,
 	}
 	a.pluginServerMu.Unlock()
 	a.invalidator.Invalidate()
@@ -860,11 +875,10 @@ func (a *App) recordPluginServerSafeMode(p *project, languageID, pluginID, versi
 	a.pluginServerFailed[languageID] = &failedPluginServer{
 		pluginID:   pluginID,
 		languageID: languageID,
+		providerID: a.languageServerProviderID(p, pluginID),
 		version:    version,
 		project:    p,
 		message:    message,
-		logs:       []lspLogLine{{level: "INFO", text: cutLogLine("[INFO] " + message), tag: len("[INFO]")}},
-		logsAdded:  1,
 		untrusted:  true,
 	}
 	a.pluginServerMu.Unlock()

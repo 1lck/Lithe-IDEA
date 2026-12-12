@@ -49,6 +49,8 @@
 
 ## 验证
 
+用 `TestFileGitMenuForwardsPendingStagingAndRefreshesOnRevisionChange` 验证暂存队列或仓库状态变化时，刷新期间保持菜单打开，查询失败后清除旧的暂存或取消暂存动作，下一次成功刷新后才显示新动作。
+
 - `./scripts/desktop/desktop-go.sh test -run '^(TestGitRelativePathRejectsOutsideTheRepository|Test.*FileGitMenu.*|TestNestedFileGitMenuUsesTheFilesRepository|TestNestedRepositoryFileCompareWithBranchUsesItsOwnRepository)$' ./internal/workbench`
 - 真实 Git 夹具验证同级、嵌套和目录链接菜单不增加回滚入口。在规范目录、系统路径别名和显式目录链接下，无关子目录不可读时两处文件菜单仍能为自身仓库打开原有确认。未发现的嵌套仓库和撤回信任后的工作区均无 Git 子菜单。既有的 Worktrees、Commit 和 Diff 分块回滚用例继续验证原流程。
 - `./scripts/desktop/desktop-go.sh test -count=1 -run '^TestFileGitMenuDiff' ./internal/workbench` 核对复用、回滚、按仓导航、别名分屏返回与磁盘文件内容。定向测试在修前复现回滚按钮丢失、切换列表缺失，以及返回后多一份编辑文档。 同一 Diff 留在原文件的夹具覆盖关闭时保存、同路径重开、返回、两侧输入、撤销、重做和实际读盘，并检查打开别名编辑器时已有规范路径的脏缓冲区仍由 Diff 持有。

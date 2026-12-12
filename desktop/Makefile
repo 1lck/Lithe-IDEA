@@ -1,5 +1,5 @@
-# Builds, runs, tests and packages the Lithe desktop client. Run it from desktop/, or with
-# make -C desktop from the repository root. Every Go command goes through
+# Builds, runs, tests and packages the Lithe desktop client. Run it from desktop/, or from the
+# repository root, whose Makefile forwards every goal here. Every Go command goes through
 # scripts/desktop/desktop-go.sh, which first builds the pinned Lithe-core-rust library and points
 # cgo at it; a plain go build or go test does not link.
 #
@@ -61,8 +61,13 @@ core:
 build:
 	$(SCRIPTS)/desktop-go.sh build -tags dev -o $(BIN) ./cmd/lithe
 
-run dev: build
+run: build
 	$(BIN)
+
+# dev is another name for run. Depending on run instead of repeating its recipe starts the client
+# once when make run dev names both; the no-op recipe keeps make from reporting nothing to be done.
+dev: run
+	@:
 
 test:
 	$(SCRIPTS)/desktop-go.sh test ./...

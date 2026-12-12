@@ -2,9 +2,7 @@ package pluginservice
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
@@ -24,35 +22,11 @@ func (s *Service) SearchLanguageSources(ctx context.Context) ([]core.SearchLangu
 	return sources, errors.Join(readErr, err)
 }
 
-// SearchLanguageSources reads selectors without reopening the installed manifests.
+// SearchLanguageSources lists the language-server selectors Core's catalog read from each manifest.
 func (snapshot InstalledSnapshot) SearchLanguageSources() ([]core.SearchLanguageSource, error) {
-	var failures []error
 	var sources []core.SearchLanguageSource
-	for _, installed := range snapshot.manifests {
-		entry, manifest := installed.entry, installed.manifest
-		var declaration struct {
-			Languages []struct {
-				ID               string   `json:"id"`
-				FileExtensions   []string `json:"fileExtensions"`
-				FileNames        []string `json:"fileNames"`
-				ProjectFileNames []string `json:"projectFileNames"`
-			} `json:"languages"`
-			LanguageServers []struct {
-				LanguageID string `json:"languageID"`
-			} `json:"languageServers"`
-		}
-		if err := json.Unmarshal(manifest, &declaration); err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", entry.Installed.ID, err))
-			continue
-		}
-		for _, server := range declaration.LanguageServers {
-			for _, language := range declaration.Languages {
-				if server.LanguageID == language.ID {
-					sources = append(sources, core.SearchLanguageSource{LanguageID: language.ID, FileExtensions: language.FileExtensions,
-						FileNames: append(append([]string(nil), language.FileNames...), language.ProjectFileNames...)})
-				}
-			}
-		}
+	for index := range snapshot.manifests {
+		sources = append(sources, snapshot.contributions(index).SearchLanguages...)
 	}
-	return sources, errors.Join(failures...)
+	return sources, snapshot.catalogErr
 }

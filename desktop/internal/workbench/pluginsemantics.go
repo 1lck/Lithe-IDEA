@@ -2045,7 +2045,7 @@ func (a *App) pluginSemanticsEdited(d *document) {
 	}
 	if p := a.project; p != nil && d != nil {
 		a.semanticTokensEdited(p, d)
-		a.clearDocumentInlayHints(d)
+		a.dropInlayHintWork(d)
 	}
 	if d == nil || a.semantics.documentID != d.id {
 		return

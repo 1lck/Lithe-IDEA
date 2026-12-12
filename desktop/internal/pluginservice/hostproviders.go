@@ -129,9 +129,8 @@ func (s *Service) handleRegisterEditorProviders(ctx context.Context, params json
 	if session == nil || session.Session.ID != caller.SessionID {
 		return nil, failure(CodePreconditionFailed, "The backend session is not running.")
 	}
-	if request.ID == "" || len(request.ID) > 128 {
-		return nil, failure(codeInvalidParams, "The registration needs an ID.")
-	}
+	// Core owns the registration ID, function ID, selector, and legend rules and refuses a
+	// malformed one here, before any function is looked up on the session.
 	decoder, ok := s.kernel.(editorProviderDecoder)
 	if !ok {
 		return nil, failure(pluginhost.CodeHostFailure, "Editor providers need the Core that validates their registrations.")
@@ -166,9 +165,6 @@ func (s *Service) handleRegisterEditorProviders(ctx context.Context, params json
 		field := providerFunctionFields[kind]
 		if field == nil {
 			return nil, failure(pluginhost.CodeHostFailure, "The host has no binding field for the "+kind+" provider type.")
-		}
-		if !validFunctionID(provider.Function) {
-			return nil, failure(codeInvalidParams, "The "+kind+" provider needs a function ID.")
 		}
 		if !session.hasFunction(provider.Function) {
 			return nil, failure(CodePreconditionFailed, "The function is not registered on this session.")

@@ -148,6 +148,8 @@ func (a *App) startFileGitMenuLookup(resolver gitFileMenuResolver, lookup *fileG
 			return func(a *App) {
 				if a.fileGitLookup == lookup && lookup.generation == gen {
 					lookup.loading = false
+					lookup.file = nil
+					lookup.ownRoot = ""
 					if a.currentFileGitMenu(lookup.request) && p.fileGitMenuRevision() != lookup.revision {
 						a.refreshFileGitMenu(lookup)
 					}

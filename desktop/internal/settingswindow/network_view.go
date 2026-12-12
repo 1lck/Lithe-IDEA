@@ -227,6 +227,7 @@ func (w *window) networkPage(c ui.C) {
 					ui.Select(c.Part("type"), &d.proxyType, proxyTypes, typeLabel).Width(selectWidth).Label(i18n.Shared(language, "desktop.settings.network.type"))
 				})
 				row(i18n.Shared(language, "desktop.settings.network.host"), func() {
+					// i18n-exempt: example: proxy hostname placeholder
 					ui.TextField(c.Part("host"), &d.host, i18n.Shared(language, "desktop.settings.network.host"), "proxy.example.com").Grow(1).MinWidth(0)
 				})
 				row(i18n.Shared(language, "desktop.settings.network.port"), func() {
@@ -250,6 +251,7 @@ func (w *window) networkPage(c ui.C) {
 				})
 				ui.Column(c).FillWidth().Gap(4).Children(func() {
 					ui.Text(c, i18n.Shared(language, "desktop.settings.network.exclusions")).FontSize(12).Color(w.pal.text)
+					// i18n-exempt: example: proxy bypass host list placeholder
 					ui.TextField(c.Part("exclusions"), &d.exclusions, i18n.Shared(language, "desktop.settings.network.exclusions"), "localhost, *.internal, 10.0.0.0/8").FillWidth()
 					ui.Wrap(c, i18n.Shared(language, "desktop.settings.network.exclusionsHelp")).FontSize(12).Color(w.pal.muted)
 				})

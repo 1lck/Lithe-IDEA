@@ -662,3 +662,147 @@ func TestVisualGitHubCreatePullRequestTitleDisabled(t *testing.T) {
 		})
 	}
 }
+
+// TestVisualAgentResumeReadOnlyComposers captures paired idle (focused) and continuing (ReadOnly)
+// frames across dark/zh-Hans and light/en at 1200x760 for the two Agent resuming prompt
+// composers (#1821 Item 1): History session viewer (agents_record.go:642) and dormant conversation
+// continuation (agents_chat_view.go:1431).
+func TestVisualAgentResumeReadOnlyComposers(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, look := range []struct{ theme, language string }{{"dark", "zh-Hans"}, {"light", "en"}} {
+		newPrefs := func(t *testing.T) *store.Store {
+			t.Helper()
+			prefs := store.At(t.TempDir())
+			if err := prefs.Save(settingsFile, settings{Theme: themeChoice(look.theme), Language: look.language, DisableAutoSave: true}); err != nil {
+				t.Fatal(err)
+			}
+			return prefs
+		}
+		makeDriver := func(session **headless.Session) func(app.Config) (*app.Driver, func(), error) {
+			return func(config app.Config) (*app.Driver, func(), error) {
+				config.Width, config.Height = 1200, 760
+				s, err := headless.Open(config, nil, headless.Options{})
+				if err != nil {
+					return nil, nil, err
+				}
+				*session = s
+				return s.Driver(), s.Close, nil
+			}
+		}
+
+		t.Run("agent-record-composer-"+look.theme, func(t *testing.T) {
+			var session *headless.Session
+			h, agentKernel, agent := newAgentResumeHarness(t, newPrefs(t), []string{look.language}, makeDriver(&session), errors.New("record resume blocked"))
+			record := openAgentRecordViewerForTest(h, agent)
+			now := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC).UnixMilli()
+			recorded := agents.RecordPage{
+				Start: 0,
+				End:   1024,
+				Messages: []agents.RecordedMessage{
+					{ID: "u1", Role: "user", Text: "Explain why the retry check returned early.", AtMs: now - 120_000},
+					{ID: "a1", Role: "assistant", Text: "The handler exited on the first transient timeout before retrying.", AtMs: now - 60_000},
+				},
+			}
+			projected := agents.NewClient(core.NewClient())
+			viewID, err := projected.OpenRecordView(context.Background(), "", h.app.project.root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer projected.ReleaseView(context.Background(), viewID)
+			recorded, err = projected.InstallRecordPage(context.Background(), viewID, 1, recorded, true, false, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.app.applyRecordPage(record, recorded, true, nil)
+			h.chromeAction(core.SetChromeOpen(itemAgents, true))
+			h.settle()
+
+			lang := h.app.language()
+			promptLabel := i18n.Shared(lang, "desktop.agents.promptLabel")
+			sendLabel := i18n.Shared(lang, "desktop.agents.send")
+
+			warmGate := newBlockingGate(t)
+			agentKernel.gate.Store(warmGate)
+			h.sendClick(center(h.pageHit(promptLabel).Bounds))
+			warmGate.AwaitStarted(t, "agents.start warm")
+			pumpBusyFrame(t, h)
+			if err := h.driver.Type("Also check backoff limits"); err != nil {
+				t.Fatal(err)
+			}
+			pumpBusyFrame(t, h)
+			if got := h.driver.Snapshot().Focused; got != h.pageHit(promptLabel).ID {
+				t.Fatalf("record composer idle focused ID = %v, want %v", got, h.pageHit(promptLabel).ID)
+			}
+			if err := session.Screenshot(filepath.Join(out, "agent-record-composer-idle-"+look.theme+".png")); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := h.driver.Key(gfx.KeyEnter, primaryModifier()); err != nil {
+				t.Fatal(err)
+			}
+			pumpBusyFrame(t, h)
+			promptHit := h.pageHit(promptLabel)
+			if !record.continuing || !promptHit.ReadOnly || promptHit.Disabled || !h.pageHit(sendLabel).Disabled {
+				t.Fatalf("record composer continuing state = continuing:%v readOnly:%v disabled:%v sendDisabled:%v",
+					record.continuing, promptHit.ReadOnly, promptHit.Disabled, h.pageHit(sendLabel).Disabled)
+			}
+			if err := session.Screenshot(filepath.Join(out, "agent-record-composer-continuing-"+look.theme+".png")); err != nil {
+				t.Fatal(err)
+			}
+			agentKernel.gate.Store(nil)
+			warmGate.Release()
+			h.settle()
+		})
+
+		t.Run("agent-dormant-composer-"+look.theme, func(t *testing.T) {
+			var session *headless.Session
+			h, agentKernel, agent := newAgentResumeHarness(t, newPrefs(t), []string{look.language}, makeDriver(&session), errors.New("dormant resume blocked"))
+			conversation := openDormantAgentConversationForTest(h, agent)
+			fixturePrompt(conversation.transcript, "Check the existing retry guard.")
+			fixtureEvent(conversation.transcript, agents.Event{Kind: "message", Turn: 1, Role: "assistant", MessageID: "m1", Text: "The guard skips retries when the session is already closing."})
+			h.chromeAction(core.SetChromeOpen(itemAgents, true))
+			h.settle()
+
+			lang := h.app.language()
+			promptLabel := i18n.Shared(lang, "desktop.agents.promptLabel")
+			sendLabel := i18n.Shared(lang, "desktop.agents.send")
+
+			h.sendClick(center(h.pageHit(promptLabel).Bounds))
+			if err := h.driver.Type("Add a test for the closing guard"); err != nil {
+				t.Fatal(err)
+			}
+			h.settle()
+			if got := h.driver.Snapshot().Focused; got != h.pageHit(promptLabel).ID {
+				t.Fatalf("dormant composer idle focused ID = %v, want %v", got, h.pageHit(promptLabel).ID)
+			}
+			if err := session.Screenshot(filepath.Join(out, "agent-dormant-composer-idle-"+look.theme+".png")); err != nil {
+				t.Fatal(err)
+			}
+
+			startGate := newBlockingGate(t)
+			agentKernel.gate.Store(startGate)
+			if err := h.driver.Key(gfx.KeyEnter, primaryModifier()); err != nil {
+				t.Fatal(err)
+			}
+			startGate.AwaitStarted(t, "agents.start dormant")
+			pumpBusyFrame(t, h)
+			promptHit := h.pageHit(promptLabel)
+			if !conversation.continuing || !promptHit.ReadOnly || promptHit.Disabled || !h.pageHit(sendLabel).Disabled {
+				t.Fatalf("dormant composer continuing state = continuing:%v readOnly:%v disabled:%v sendDisabled:%v",
+					conversation.continuing, promptHit.ReadOnly, promptHit.Disabled, h.pageHit(sendLabel).Disabled)
+			}
+			if err := session.Screenshot(filepath.Join(out, "agent-dormant-composer-continuing-"+look.theme+".png")); err != nil {
+				t.Fatal(err)
+			}
+			agentKernel.gate.Store(nil)
+			startGate.Release()
+			h.settle()
+		})
+	}
+}

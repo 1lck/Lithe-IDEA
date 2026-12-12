@@ -21,6 +21,7 @@ type ToolchainDefinitionEntry struct {
 // ToolchainProviderEntry is one provider Core accepted for an enabled plugin.
 type ToolchainProviderEntry struct {
 	PluginID string            `json:"pluginID"`
+	Version  int               `json:"version"`
 	Provider ToolchainProvider `json:"provider"`
 }
 

@@ -320,8 +320,8 @@ func TestFileGitMenuForwardsPendingStagingAndRefreshesOnRevisionChange(t *testin
 		t.Fatal(err)
 	}
 	drainPending()
-	if lookup.loading || lookup.file != firstResolved {
-		t.Fatalf("refresh failure mutated lookup state: loading=%v file=%+v", lookup.loading, lookup.file)
+	if lookup.loading || lookup.file != nil {
+		t.Fatalf("failed refresh exposed stale actions: loading=%v file=%+v", lookup.loading, lookup.file)
 	}
 
 	p.commit.stagingCurrent = nil
@@ -345,6 +345,20 @@ func TestFileGitMenuForwardsPendingStagingAndRefreshesOnRevisionChange(t *testin
 	drainPending()
 	if lookup.loading || lookup.file != updatedResolved {
 		t.Fatalf("settled refresh got loading=%v file=%+v, want updated", lookup.loading, lookup.file)
+	}
+	p.git.revision++
+	a.refreshFileGitMenuIfOpen(p)
+	call4 := awaitCall()
+	if lookup.file != updatedResolved || !lookup.loading {
+		t.Fatalf("status refresh interrupted the open menu: %+v", lookup)
+	}
+	call4.reply <- fileGitMenuReply{err: errors.New("status failed")}
+	if err := a.tasks.running.WaitContext(ctx); err != nil {
+		t.Fatal(err)
+	}
+	drainPending()
+	if lookup.loading || lookup.file != nil {
+		t.Fatalf("status failure restored an outdated Unstage action: %+v", lookup)
 	}
 }
 

@@ -812,6 +812,8 @@ func TestBuildBackendWatchCoalescesWhileRefreshingAndHandlesResync(t *testing.T)
 	// sets markerRefreshPending and runs exactly one follow-up refresh after the first completes.
 	firstEntered := make(chan struct{}, 1)
 	releaseFirst := make(chan struct{})
+	release := sync.OnceFunc(func() { close(releaseFirst) })
+	t.Cleanup(release)
 	var blockOnce sync.Once
 	kernel.mu.Lock()
 	kernel.onDetect = func(ctx context.Context, _ int) {
@@ -826,11 +828,8 @@ func TestBuildBackendWatchCoalescesWhileRefreshingAndHandlesResync(t *testing.T)
 	kernel.mu.Unlock()
 
 	h.app.refreshBuildMarkers(p)
-	select {
-	case <-firstEntered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("in-flight marker refresh did not start")
-	}
+	// A refresh left by the resync must be able to publish before the queued refresh starts.
+	awaitValueWithin(t, h, 5*time.Second, firstEntered, "in-flight marker refresh start")
 	// Write a second marker and trigger a watch event while the first refresh is blocked.
 	if err := os.MkdirAll(filepath.Join(root, "sub"), 0o700); err != nil {
 		t.Fatal(err)
@@ -842,7 +841,7 @@ func TestBuildBackendWatchCoalescesWhileRefreshingAndHandlesResync(t *testing.T)
 	if !p.build.markerRefreshPending {
 		t.Fatal("in-flight marker refresh did not coalesce pending refresh")
 	}
-	close(releaseFirst)
+	release()
 	awaitStateWithin(t, h, 8*time.Second, "coalesced follow-up refresh picks up sub/pom.xml", func() bool {
 		return !p.build.markerRefreshing && !p.build.markerRefreshPending && len(p.build.instances) == 2
 	})

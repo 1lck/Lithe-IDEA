@@ -107,6 +107,24 @@ func TestVisualAgents(t *testing.T) {
 			v.conversations = append(v.conversations, done)
 			h.app.selectConversation(done)
 			shot("chat-done")
+			failed := &agentConversation{
+				agent: v.catalog[0], cliPath: "/example/bin/sample-cli", cliUpdateNotice: 2,
+				transcript: agents.NewTranscript("cli-update-example", v.catalog[0].PluginID, v.catalog[0].AgentID),
+			}
+			failed.transcript.AgentVersion = "1.4.0"
+			failed.transcript.Model = "sample-model"
+			failed.transcript.Entries = []agents.Entry{
+				{Kind: agents.EntryUser, Serial: 1, Turn: 1, Text: "Summarize the project."},
+				{Kind: agents.EntryNotice, Serial: 2, Turn: 1, Level: "warning", Code: agents.CLIUpdateRequired},
+			}
+			h.app.aiWindow.ReportCLIRecovery(agents.CLIRecovery{
+				Agent: failed.agent.Key(), Workspace: root, Path: failed.cliPath, Version: "1.4.0", Model: "sample-model",
+			})
+			v.conversations = append(v.conversations, failed)
+			h.app.selectConversation(failed)
+			shot("cli-recovery")
+			v.conversations = v.conversations[:len(v.conversations)-1]
+			h.app.selectConversation(done)
 			done.settingsOpen = true
 			shot("chat-settings")
 			done.settingsPage = "approval"
@@ -138,12 +156,6 @@ func TestVisualAgents(t *testing.T) {
 			shot("chat-steps")
 			h.app.openAgentTab(h.app.project, done)
 			shot("chat-tab")
-			// Beside the tool window the tab is comfortable: its rails open as drawers.
-			done.drawer = agentDrawerRail
-			shot("chat-tab-drawer")
-			done.drawer = agentDrawerInspector
-			shot("chat-tab-drawer-inspector")
-			done.drawer = agentDrawerNone
 			// With the tool window closed the tab is wide: the rail of conversations, the
 			// overview card, then the plan and changes docked on the right.
 			agentsWindow := func(open bool) {
@@ -156,10 +168,8 @@ func TestVisualAgents(t *testing.T) {
 			v.inspectorOpen = true
 			shot("chat-tab-inspector")
 			v.inspectorOpen = false
-			v.railTab = agentRailHistory
 			v.history = sampleAgentHistory(root, time.Now())
 			shot("chat-tab-history")
-			v.railTab = agentRailSessions
 			agentsWindow(true)
 			// The next prompt with a pasted picture and a project file attached.
 			done.prompt = "Round the invoice the same way"

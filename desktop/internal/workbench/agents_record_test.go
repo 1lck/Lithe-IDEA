@@ -12,7 +12,9 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -189,7 +191,7 @@ func TestAgentHistoryViewShowsTheSessionAsAConversation(t *testing.T) {
 	if page["generation"] != int64(7) || page["direction"] != "before" || page["cursor"] != fake.size() {
 		t.Fatalf("the viewer did not read the last page of the listed file version: %v", page)
 	}
-	h.click(center(h.hitLabeled("Back to History")))
+	h.click(center(h.hitLabeled(i18n.Shared(i18n.English, "desktop.agents.record.bannerBack"))))
 	h.settle()
 	if h.app.agentsView.history.record != nil || !h.shows("Fix the cart total") {
 		t.Fatal("the way back did not return to the session list")
@@ -265,8 +267,8 @@ func TestAgentHistoryHitOpensAtTheHit(t *testing.T) {
 
 	h.click(center(h.shownText("Fix the cart total")))
 	h.settleUntil("the hit's page", func() bool { return history.record != nil && history.record.whole != nil && h.shows("line 2") })
-	if !h.shows("Fix the cart total") {
-		t.Fatal("the hit did not open its session under the session's title")
+	if history.record.title != "Fix the cart total" || !h.shows(i18n.Shared(i18n.English, "desktop.agents.record.bannerBack")) {
+		t.Fatalf("the search hit did not open its titled record in the viewer: title=%q", history.record.title)
 	}
 	fake.mu.Lock()
 	page := fake.pages[0]
@@ -321,5 +323,95 @@ func TestAgentHistoryChangedFileOffersAnIndependentRefresh(t *testing.T) {
 	})
 	if fake.pageCount() < 2 {
 		t.Fatal("the reopened record was not read again")
+	}
+}
+
+// A wide history record viewer keeps agentRecordComposer inside ui.Container so agentTierOf
+// measures the panel width and caps the composer popover at 460px just like the main composer.
+func TestAgentRecordComposerPopoverCapsWidthWhenWide(t *testing.T) {
+	conversation := sampleAgentConversation()
+	conversation.transcript.Session = "agent-existing"
+	h := showAgentConversation(t, conversation)
+	if err := h.driver.Resize(1440, 900); err != nil {
+		t.Fatal(err)
+	}
+	agent := conversation.agent
+	agent.Modes, agent.ReadsSessions, agent.MayReadSessions = []string{"native"}, true, true
+	h.app.agentsView.catalog = []agents.CatalogAgent{agent}
+	fake := &composerCore{agentCore: agentCore{answers: resumeHistoryAnswers()}}
+	h.app.agentKernel = agents.NewClient(fake)
+	h.app.toolchainResolve = func(context.Context, string, string, string, string) (core.ToolchainSelection, error) {
+		return core.ToolchainSelection{Executable: "/usr/bin/true"}, nil
+	}
+	h.app.agentsView.pumping = true
+	record := h.app.recordViewer(&agentRecord{
+		agent: agent.Key(), pluginID: agent.PluginID, agentID: agent.AgentID,
+		sessionID: "recorded-1", title: "Earlier work", cwd: h.app.project.root,
+		warmed: true,
+	})
+	h.app.agentsView.history.record = record
+	h.app.agentsView.tab = agentsTabHistory
+
+	setRightWidth := func(width float32) {
+		t.Helper()
+		h.app.layout.right = width
+		// Container width queries settle on the second paint after a size change.
+		h.redraw()
+		h.redraw()
+		h.settleChain()
+	}
+	clearComposer := func() {
+		t.Helper()
+		composerKey(t, h, gfx.KeyEscape, 0)
+		h.clickNamed(i18n.Shared(h.app.language(), "desktop.agents.promptLabel"))
+		if err := h.driver.SelectText(0, len([]rune(record.conversation.prompt))); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.driver.Key(gfx.KeyBackspace, 0); err != nil {
+			t.Fatal(err)
+		}
+		h.settleChain()
+	}
+
+	promptLabel := i18n.Shared(h.app.language(), "desktop.agents.promptLabel")
+
+	// Wide panel (>= agentBreakpointMedium): composer is wide and trigger popover stays capped at the 326pt prototype width.
+	setRightWidth(640)
+	typeComposer(t, h, record.conversation, "/re")
+	promptHit := h.pageHit(promptLabel)
+	if promptHit.Bounds.Width <= agentBreakpointMedium || promptHit.Bounds.Y <= 0 {
+		t.Fatalf("unexpected prompt bounds in wide record viewer: %+v", promptHit.Bounds)
+	}
+	reviewHit := h.pageHit("review")
+	if reviewHit.Bounds.Width > 326 || reviewHit.Bounds.Width < 300 {
+		t.Fatalf("wide record composer popover candidate width = %v, want in [300, 326] (prompt width = %v)",
+			reviewHit.Bounds.Width, promptHit.Bounds.Width)
+	}
+	if reviewHit.Bounds.Width >= promptHit.Bounds.Width-80 {
+		t.Fatalf("wide record composer popover should stay narrower than prompt: candidate=%v prompt=%v",
+			reviewHit.Bounds.Width, promptHit.Bounds.Width)
+	}
+
+	// Narrow panel (< 326pt): popover follows the composer shell width instead of overflowing.
+	clearComposer()
+	setRightWidth(280)
+	typeComposer(t, h, record.conversation, "/re")
+	narrowReviewHit := h.pageHit("review")
+	if narrowReviewHit.Bounds.Width >= 280 || narrowReviewHit.Bounds.Width <= 180 {
+		t.Fatalf("narrow record composer popover candidate width = %v, want in (180, 280)", narrowReviewHit.Bounds.Width)
+	}
+
+	// Restoring wide width caps the popover at 326pt again and keyboard acceptance inserts the command.
+	clearComposer()
+	setRightWidth(640)
+	typeComposer(t, h, record.conversation, "/re")
+	restoredReviewHit := h.pageHit("review")
+	if restoredReviewHit.Bounds.Width > 326 || restoredReviewHit.Bounds.Width < 300 {
+		t.Fatalf("restored wide record composer popover candidate width = %v, want in [300, 326]",
+			restoredReviewHit.Bounds.Width)
+	}
+	composerKey(t, h, gfx.KeyTab, 0)
+	if record.conversation.prompt != "/review " || len(record.conversation.references) != 1 || record.conversation.references[0].ID != "review-id" {
+		t.Fatalf("record composer command acceptance = %q %+v", record.conversation.prompt, record.conversation.references)
 	}
 }

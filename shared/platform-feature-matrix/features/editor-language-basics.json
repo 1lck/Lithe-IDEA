@@ -4,7 +4,7 @@
   "group": "文本编辑",
   "capability": "识别常见文件类型并提供可随编辑、滚动和分栏更新的语法高亮",
   "owner": "Editor",
-  "verification": "打开常见源码、配置、无扩展名文件及普通文本，检查语言识别与基础着色；编辑、切换和关闭文件，折叠大片代码并远距离滚动，检查各分栏独立更新且不应用旧结果。",
+  "verification": "打开常见源码、配置、无扩展名文件及普通文本，检查语言识别与基础着色；重命名已打开文件（如无后缀改为源码后缀或改回纯文本）确认语法高亮与语言服务同步更新；编辑、切换和关闭文件，折叠大片代码并远距离滚动，检查各分栏独立更新且不应用旧结果。",
   "notes": "高亮按可见范围和有界预取维护；超长单行只对前 20000 字节着色，远跳后的多行词法状态可能近似，不进行空闲全文纠正。",
   "macos": {
     "implementationStatus": "partial",
@@ -26,7 +26,8 @@
       "desktop/internal/editor/syntax/viewport.go",
       "desktop/internal/editor/syntax/viewport_test.go",
       "desktop/internal/workbench/color_decorations_test.go",
-      "desktop/internal/workbench/source_preview_rainbow_test.go"
+      "desktop/internal/workbench/source_preview_rainbow_test.go",
+      "desktop/internal/workbench/filetree_move_language_test.go"
     ]
   },
   "windows": {
@@ -49,7 +50,8 @@
       "desktop/internal/editor/syntax/viewport.go",
       "desktop/internal/editor/syntax/viewport_test.go",
       "desktop/internal/workbench/color_decorations_test.go",
-      "desktop/internal/workbench/source_preview_rainbow_test.go"
+      "desktop/internal/workbench/source_preview_rainbow_test.go",
+      "desktop/internal/workbench/filetree_move_language_test.go"
     ]
   },
   "linux": {
@@ -72,7 +74,8 @@
       "desktop/internal/editor/syntax/viewport.go",
       "desktop/internal/editor/syntax/viewport_test.go",
       "desktop/internal/workbench/color_decorations_test.go",
-      "desktop/internal/workbench/source_preview_rainbow_test.go"
+      "desktop/internal/workbench/source_preview_rainbow_test.go",
+      "desktop/internal/workbench/filetree_move_language_test.go"
     ]
   },
   "legacy": {

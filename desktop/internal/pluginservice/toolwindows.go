@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"sort"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
@@ -49,74 +47,21 @@ func (s *Service) ToolWindows(ctx context.Context, entries []pluginmanager.Entry
 	return contributions, errors.Join(readErr, err)
 }
 
-// ToolWindows reads its contribution sections from the same installed bytes.
+// ToolWindows lists the tool windows in the order Core's catalog sorted them.
 func (snapshot InstalledSnapshot) ToolWindows() ([]ToolWindow, error) {
 	var windows []ToolWindow
-	var failures []error
-	// Sort a copy of the headers so other consumers keep Core's selection order.
-	selected := append([]installedManifest(nil), snapshot.manifests...)
-	sort.Slice(selected, func(i, j int) bool { return selected[i].entry.Installed.ID < selected[j].entry.Installed.ID })
-	for _, installed := range selected {
-		entry, manifest := installed.entry, installed.manifest
-		var declared struct {
-			DisplayName string `json:"displayName"`
-			UI          struct {
-				ToolWindows []struct {
-					ID        string `json:"id"`
-					Title     string `json:"title"`
-					Placement string `json:"placement"`
-					Order     int    `json:"order"`
-					Text      string `json:"text"`
-					View      *struct {
-						Function string `json:"function"`
-					} `json:"view"`
-					Web *struct {
-						Entry string `json:"entry"`
-					} `json:"web"`
-					Icon *struct {
-						Host     string `json:"host"`
-						Path     string `json:"path"`
-						DarkPath string `json:"darkPath"`
-						Mode     string `json:"mode"`
-					} `json:"icon"`
-				} `json:"toolWindows"`
-			} `json:"ui"`
+	for _, window := range snapshot.catalog.ToolWindows {
+		installed := snapshot.manifests[window.PluginIndex]
+		declared := ToolWindow{
+			PluginID: window.PluginID, PluginName: window.PluginName, Package: installed.entry.Installed.Path,
+			Manifest: installed.manifest, ID: window.ID, Title: window.Title, Placement: window.Placement,
+			Order: window.Order, Text: window.Text, Web: window.Web, View: window.View,
 		}
-		if err := json.Unmarshal(manifest, &declared); err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", entry.Installed.ID, err))
-			continue
+		if icon := window.Icon; icon != nil {
+			declared.IconHost = icon.Host
+			declared.Icon = pluginicons.Declaration{Path: icon.Path, DarkPath: icon.DarkPath, Mode: icon.Mode}
 		}
-		first := len(windows)
-		for _, window := range declared.UI.ToolWindows {
-			if window.ID == "" {
-				failures = append(failures, fmt.Errorf("%s: %w", entry.Installed.ID, errors.New("a tool window has no id")))
-				continue
-			}
-			declaredWindow := ToolWindow{
-				PluginID: entry.Installed.ID, PluginName: declared.DisplayName, Package: entry.Installed.Path, Manifest: manifest,
-				ID: window.ID, Title: window.Title, Placement: window.Placement, Order: window.Order, Text: window.Text,
-			}
-			if window.Web != nil {
-				declaredWindow.Web = window.Web.Entry
-			}
-			if window.Icon != nil {
-				declaredWindow.IconHost = window.Icon.Host
-				declaredWindow.Icon = pluginicons.Declaration{
-					Path: window.Icon.Path, DarkPath: window.Icon.DarkPath, Mode: window.Icon.Mode,
-				}
-			}
-			if window.View != nil {
-				declaredWindow.View = window.View.Function
-			}
-			windows = append(windows, declaredWindow)
-		}
-		own := windows[first:]
-		sort.SliceStable(own, func(i, j int) bool {
-			if own[i].Order != own[j].Order {
-				return own[i].Order < own[j].Order
-			}
-			return own[i].ID < own[j].ID
-		})
+		windows = append(windows, declared)
 	}
-	return windows, errors.Join(failures...)
+	return windows, snapshot.catalogErr
 }

@@ -123,7 +123,9 @@ type Capabilities map[string][]int
 //     page.
 //   - toolchainProviders: the shared plugin backend discovers global and project
 //     installations and requirements on demand. Core validates each answer with
-//     native filesystem facts before the toolchain resolver can use it.
+//     native filesystem facts before the toolchain resolver can use it. Version 1
+//     moves permissionDenied (-32082) and authorityUnsupported (-32083) off the
+//     relayed function error codes.
 //   - commandInstallers: plugin management reports the commands a
 //     systemCommand launch names but the machine lacks, and installs them with
 //     the plugin's tool after the user confirms the command line, the network
@@ -226,6 +228,9 @@ func Declared() Capabilities {
 	// starts only the servers that declare false, and the status bar says why the
 	// others wait for trust (#2208).
 	declared["languageServers"] = []int{0, 1}
+	// Version 1 moves toolchain provider permissionDenied (-32082) and
+	// authorityUnsupported (-32083) off the relayed function error codes (#2260).
+	declared["toolchainProviders"] = []int{0, 1}
 	return declared
 }
 

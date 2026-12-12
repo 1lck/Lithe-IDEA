@@ -54,7 +54,8 @@ func (a *App) treeDragAccept(source, target gfx.ID) bool {
 	if dst.path == src.path || path.Dir(src.path) == dst.path || strings.HasPrefix(dst.path, src.path+"/") {
 		return false
 	}
-	return !p.tree.removalConflicts(src.path, dst.path)
+	to := path.Join(dst.path, path.Base(src.path))
+	return p.tree.writeConflict(true, src.path, dst.path, to) == treeWriteClear
 }
 
 // treeDragDrop moves the dragged item into the folder it was dropped on.
@@ -79,10 +80,14 @@ func (a *App) moveTreeItem(p *project, rel, dir string) {
 		a.remoteMoveTreeItem(p, rel, dir)
 		return
 	}
-	if a.rejectRemovalWrite(p, "project_tree_move", rel, dir) {
+	to := path.Join(dir, path.Base(rel))
+	checkPaths := []string{rel, to}
+	if dir != "" {
+		checkPaths = append(checkPaths, dir)
+	}
+	if a.rejectTreeWrite(p, "project_tree_move", true, checkPaths...) {
 		return
 	}
-	to := path.Join(dir, path.Base(rel))
 	newFull := filepath.Join(p.root, filepath.FromSlash(to))
 	if _, err := os.Lstat(newFull); err == nil {
 		a.operationRejected("project_tree_move", "entry_exists")

@@ -56,6 +56,7 @@ const (
 	toolbarTimeFormat  = "2006-01-02 15:04:05"
 	toolbarLabelFormat = "01/02 15:04:05"
 	// toolbarTimeHint is the placeholder of an empty time field.
+	// i18n-exempt: format: ISO-like timestamp input format mask
 	toolbarTimeHint = "YYYY-MM-DD HH:MM:SS"
 )
 

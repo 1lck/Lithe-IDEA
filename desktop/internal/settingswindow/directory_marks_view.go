@@ -414,6 +414,7 @@ func (w *window) directoryMarksPage(c ui.C) {
 				i18n.Shared(language, "desktop.directoryMarks.settings.sharedPathHelp"),
 				func() {
 					ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
+						// i18n-exempt: example: default relative config file path example
 						ui.TextField(c.Part("shared-path"), &d.sharedPathField, ".lithe/directories.json", "").Grow(1).Disabled(!d.working.SharedConfigEnabled || d.busy)
 						if v := d.sharedPathField.Text(); v != d.working.SharedConfigPath {
 							d.working.SharedConfigPath = v
@@ -632,6 +633,7 @@ func (w *window) directoryMarksPage(c ui.C) {
 							if curCol, ok := parseDirHexColor(selected.Color, 1); ok {
 								ui.Row(c).Size(24, 22).Radius(4).Background(curCol).Stroke(1, w.pal.line).Shrink(0)
 							}
+							// i18n-exempt: example: hex color code example
 							ui.TextField(c.Part("type-color"), &d.colorField, "#4e8df5", "").Width(96).Disabled(!isCustom || d.busy)
 						})
 					})
@@ -670,6 +672,7 @@ func (w *window) directoryMarksPage(c ui.C) {
 						i18n.Shared(language, "desktop.directoryMarks.settings.typeGlob"),
 						i18n.Shared(language, "desktop.directoryMarks.settings.typeGlobHelp"),
 						func() {
+							// i18n-exempt: example: glob pattern example
 							ui.TextField(c.Part("type-glob"), &d.globField, "**/fixtures, legacy/**", "").FillWidth().Disabled(!isCustom || d.busy)
 						},
 					)
@@ -803,6 +806,7 @@ func (w *window) dirLivePreview(c ui.C, ct core.CustomDirectoryType, dark bool) 
 			} else if ct.TintText && hasColor {
 				nameCol = accent
 			}
+			// i18n-exempt: example: directory preview sample folder name
 			ui.Text(c, "example-folder").FontSize(12.5).Color(nameCol).Shrink(0)
 			if ct.Tag != "" {
 				fg := w.bp.sub
@@ -826,6 +830,7 @@ func (w *window) dirLivePreview(c ui.C, ct core.CustomDirectoryType, dark bool) 
 			if ct.ExcludeIndexing {
 				fileCol = w.bp.faint
 			}
+			// i18n-exempt: example: directory preview sample file name
 			ui.Text(c, "SampleFile.java").FontSize(12.5).Color(fileCol).Shrink(0)
 		})
 	})

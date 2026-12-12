@@ -35,8 +35,46 @@ type gitState struct {
 // answer is dropped when the project closes or a newer status read starts. The status
 // is read again on every repository change, too often for the console, so its queries belong
 // to no category.
+//
+// While a read of p runs, loadGit starts none: that read's answer is published, and one read
+// follows it for whatever changed since it started (gitReadFinished). Changes that keep coming
+// faster than a read takes would otherwise start a read before each answer arrives, so every
+// answer would be dropped and the Changes would not move until the changes stopped (#2864).
+// Safe mode still applies at once, and stops the read that runs (readGit).
+// Note: 单飞读取的原因见 .agents/notes/implemented/bug-fix/2026-12-10-git-status-single-flight-and-fewer-processes.md
 func (a *App) loadGit(p *project) {
+	if p.gitRead.generation != 0 && !p.safeMode() {
+		p.gitRead.pending = true
+		return
+	}
 	a.readGit(p, core.AutomaticRefresh, nil)
+}
+
+// gitReadFlight is the status read of a project that runs.
+type gitReadFlight struct {
+	// generation is the running read's (gitStatusRead.generation); zero while none runs.
+	generation uint64
+	// cancel stops the running read, whose answer a newer read replaces.
+	cancel context.CancelFunc
+	// pending asks for one read once the running one is answered (loadGit).
+	pending bool
+}
+
+// gitReadFinished ends the running read of p once its answer is applied, and starts the read
+// asked for meanwhile. A read of working-tree changes is paced from here, when the last read
+// ended, so it does not wait on a read that runs (scheduleGitObservation).
+func (a *App) gitReadFinished(p *project, generation uint64) {
+	if p.gitRead.generation != generation {
+		// A newer read stopped this one and runs in its place.
+		return
+	}
+	pending := p.gitRead.pending
+	p.gitRead = gitReadFlight{}
+	p.observe.readAt = gitObserveNow()
+	if pending {
+		a.loadGit(p)
+	}
+	a.scheduleGitObservation(p)
 }
 
 // reloadGit is loadGit after a Git operation the user ran, or the Changes refresh the user
@@ -123,6 +161,12 @@ func (a *App) readGit(p *project, policy func(context.Context) context.Context, 
 	read := p.newGitStatusRead(p.root)
 	read.generation = p.gitStatusGeneration.Add(1)
 	p.gitStatusRead = &read
+	// This read replaces the one that runs, whose answer would be dropped: stop its Git, and
+	// let this read cover what was asked for meanwhile.
+	if p.gitRead.cancel != nil {
+		p.gitRead.cancel()
+	}
+	p.gitRead = gitReadFlight{}
 	if p.safeMode() {
 		// The repository's configuration can name a program Git runs while it reads the status
 		// (core.fsmonitor), so safe mode reads none until the project is trusted
@@ -132,9 +176,13 @@ func (a *App) readGit(p *project, policy func(context.Context) context.Context, 
 		return
 	}
 	kernel, root := a.kernel, p.root
-	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
+	p.gitRead.generation = read.generation
+	p.gitRead.cancel = a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
 		status, err := kernel.GitStatus(policy(ctx), root)
 		return func(a *App) {
+			// Deferred first, so it runs last: the read that follows starts after this answer is
+			// published, and cannot drop it.
+			defer a.gitReadFinished(p, read.generation)
 			wasRepo := p.git.isRepository()
 			g := gitState{loaded: true, status: status, err: err}
 			switch {

@@ -2,6 +2,8 @@ package pluginservice
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -15,7 +17,10 @@ import (
 // installation can retry after that operation finishes; it cannot reopen admission.
 var ErrRuntimeBusy = errors.New("plugin runtime preparation is stopping")
 
-const packageChangesLockFile = ".package-changes.lock"
+const (
+	packageChangesLockFile = ".package-changes.lock"
+	pluginLocksDirectory   = ".locks"
+)
 
 type runtimePreparationKey struct{ root, plugin string }
 
@@ -40,7 +45,7 @@ type runtimePreparation struct {
 }
 
 func (s *Service) preparationKey(id string) runtimePreparationKey {
-	return runtimePreparationKey{root: filepath.Clean(s.Root), plugin: id}
+	return runtimePreparationKey{root: s.NormalizedRoot(), plugin: id}
 }
 
 func (s *Service) beginRuntimePreparation(ctx context.Context, id string) (context.Context, *runtimePreparation, error) {
@@ -126,6 +131,22 @@ func (s *Service) allowRuntimePreparationLocked(id string) error {
 	return nil
 }
 
+// lockPluginLifecycle serializes lifecycle mutations for plugin id across
+// desktop processes sharing s.Root, including across stop and removal phases.
+// Callers acquiring both locks must acquire lockPluginLifecycle before
+// lockPackageChanges so cross-process locking follows a single consistent order.
+func (s *Service) lockPluginLifecycle(ctx context.Context, id string) (func() error, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	locksDir := filepath.Join(s.Root, pluginLocksDirectory)
+	if err := os.MkdirAll(locksDir, 0o700); err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256([]byte(id))
+	return filelock.Acquire(ctx, filepath.Join(locksDir, hex.EncodeToString(sum[:])+".lock"))
+}
+
 // lockPackageChanges serializes package and approval writes from desktop
 // processes sharing a plugin root. Its pathname stays outside installed versions.
 func (s *Service) lockPackageChanges(ctx context.Context) (func() error, error) {
@@ -148,14 +169,20 @@ func (s *Service) BeginRuntimeInstallation(ctx context.Context, id string) (cont
 	if err != nil {
 		return nil, nil, err
 	}
-	unlock, err := s.lockPackageChanges(work)
+	unlockPlugin, err := s.lockPluginLifecycle(work, id)
 	if err != nil {
 		finish()
 		return nil, nil, err
 	}
+	unlockPkg, err := s.lockPackageChanges(work)
+	if err != nil {
+		unlockErr := unlockPlugin()
+		finish()
+		return nil, nil, errors.Join(err, unlockErr)
+	}
 	return work, func() error {
 		defer finish()
-		return unlock()
+		return errors.Join(unlockPkg(), unlockPlugin())
 	}, nil
 }
 

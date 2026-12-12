@@ -47,6 +47,7 @@ type Kernel interface {
 	ReadInstalledPluginSettingsState(context.Context, json.RawMessage, string, string) (core.PluginSettingsState, error)
 	ApplyPluginViewResult(ctx context.Context, manifest json.RawMessage, surface core.PluginViewSurface, view, result json.RawMessage) (json.RawMessage, bool, error)
 	SelectInstalledPluginVersions(context.Context, []core.InstalledPluginFact, bool) (core.InstalledPluginSelection, error)
+	InstalledContributionsOf(context.Context, []core.InstalledPluginManifest) (core.InstalledContributions, error)
 	pluginmanager.Kernel
 	ExpandPluginWorkspaceConfiguration(context.Context, json.RawMessage, string, map[string]json.RawMessage, map[string]json.RawMessage) (json.RawMessage, error)
 	UpdatePluginWorkspaceConfiguration(context.Context, string, json.RawMessage) (bool, error)
@@ -84,7 +85,8 @@ type Service struct {
 	leftoversMu      sync.Mutex
 	startupLeftovers []processledger.Record
 	// Root is the directory installed packages live in.
-	Root string
+	Root           string
+	normalizedRoot string
 	// Manager owns the installed set, uninstall and enablement.
 	Manager *pluginmanager.Manager
 	// Installer prepares and commits an installation.
@@ -220,6 +222,7 @@ func open(kernel Kernel, preferences *store.Store, root string, first bool) (*Se
 	service := &Service{
 		startupLeftovers:  leftovers,
 		Root:              root,
+		normalizedRoot:    NormalizeRoot(root),
 		Manager:           pluginmanager.New(kernel, root, approvals, state),
 		Installer:         plugininstall.New(kernel, NewReviewer(kernel), approvals, pluginhost.Declared()),
 		Backend:           pluginbackend.New(kernel, hostServices),

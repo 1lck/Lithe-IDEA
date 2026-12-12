@@ -5,7 +5,7 @@
   "capability": "插件为文档提供导航、悬停、补全、折叠、行间操作、语义着色、链接和独立颜色层。",
   "owner": "Extensions",
   "verification": "用合成提供者注册各类语言功能和颜色层，核对编辑器呈现、跳转及与语言服务器的优先级；修改、重命名、重载或撤回注册后确认过期结果不再应用。",
-  "notes": "语言服务器优先处理对应语言功能，独立颜色层可组合；提供者调用受文档版本、注册所有权和时间预算约束。选择器数量、路由类型与 semanticTokens legend 上限仅由必需的 Core 解码器（DecodeEditorProviders）校验，Core 返回的 not_supported 映射为 plugin.host.unsupportedOption（携带 details.option）。",
+  "notes": "语言服务器优先处理对应语言功能，独立颜色层可组合；提供者调用受文档版本、注册所有权和时间预算约束。注册 ID、函数 ID、选择器数量、路由类型与 semanticTokens legend 上限仅由必需的 Core 解码器（DecodeEditorProviders）校验，格式错误在查验会话函数之前即以参数错误拒绝，Core 返回的 not_supported 映射为 plugin.host.unsupportedOption（携带 details.option）。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -18,6 +18,7 @@
       "desktop/internal/pluginservice/hostcodelens.go",
       "desktop/internal/pluginservice/hostcodelens_test.go",
       "desktop/internal/workbench/editoractions_test.go",
+      "desktop/internal/pluginservice/hostregistration_ids_test.go",
       "desktop/internal/pluginservice/hostregistration_decoders_test.go"
     ]
   },
@@ -33,6 +34,7 @@
       "desktop/internal/pluginservice/hostcodelens.go",
       "desktop/internal/pluginservice/hostcodelens_test.go",
       "desktop/internal/workbench/editoractions_test.go",
+      "desktop/internal/pluginservice/hostregistration_ids_test.go",
       "desktop/internal/pluginservice/hostregistration_decoders_test.go"
     ]
   },
@@ -48,6 +50,7 @@
       "desktop/internal/pluginservice/hostcodelens.go",
       "desktop/internal/pluginservice/hostcodelens_test.go",
       "desktop/internal/workbench/editoractions_test.go",
+      "desktop/internal/pluginservice/hostregistration_ids_test.go",
       "desktop/internal/pluginservice/hostregistration_decoders_test.go"
     ]
   },
