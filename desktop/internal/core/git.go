@@ -20,6 +20,8 @@ type GitChange struct {
 	// CanToggleStaging is false for a parent gitlink whose only change is uncommitted content
 	// inside the submodule, which cannot be staged from the parent.
 	CanToggleStaging bool `json:"canToggleStaging"`
+	// Conflicted reports an unmerged path (DD, AU, UD, UA, DU, AA, UU).
+	Conflicted bool `json:"conflicted"`
 	// Submodule is set on a gitlink and tells a new recorded commit from content changes
 	// inside the submodule.
 	Submodule *GitSubmoduleStatus `json:"submodule,omitempty"`

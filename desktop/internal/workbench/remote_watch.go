@@ -207,6 +207,9 @@ func (a *App) drainRemoteWatch(p *project, w *remoteWatch) {
 		// A change before the start, or one the host or the window dropped, is found by reading
 		// everything shown again.
 		a.resyncRemoteWorkspace(p)
+		if overflow || excess {
+			a.observeWorkspaceStructureChanges(p, nil, true)
+		}
 		return
 	}
 	a.applyRemoteChanges(p, paths)
@@ -253,6 +256,7 @@ func (a *App) applyRemoteChanges(p *project, hostPaths []string) {
 	a.remoteSearchChanged(p, names, false)
 	a.markRemoteDocuments(p, names)
 	a.refreshIndexingForChangedFiles(p, names)
+	a.observeWorkspaceStructureChanges(p, names, false)
 	t := &p.tree
 	if t.root == nil {
 		return

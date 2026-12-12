@@ -2,7 +2,15 @@ package workbench
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
 	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
@@ -19,7 +27,7 @@ import (
 // repositoryDiscoverer is the part of the kernel the workspace's repositories use. Core's client
 // implements it; a kernel that does not lists no nested repositories.
 type repositoryDiscoverer interface {
-	DiscoverWorkspaceRepositories(ctx context.Context, root string) ([]core.WorkspaceRepository, error)
+	DiscoverWorkspaceRepositories(ctx context.Context, root string) (core.WorkspaceRepositoriesResult, error)
 	SelectWorkspaceRepository(ctx context.Context, repositories []core.WorkspaceRepository, selected string) (core.WorkspaceRepositorySelection, error)
 	GroupWorkspaceChanges(ctx context.Context, repositories []core.WorkspaceRepositoryChanges) (core.WorkspaceChangeGroups, error)
 }
@@ -34,16 +42,34 @@ type nestedRepo struct {
 	err      error
 }
 
+// nestedRepoActivationInterval bounds window-activation fallback repository re-discovery so
+// rapid focus toggles never spam workspace.repositories.
+const nestedRepoActivationInterval = 30 * time.Second
+
 // nestedState is what a project keeps of the repositories of its folder.
 type nestedState struct {
-	// gen counts the readings started; an answer of an older reading is dropped.
+	// gen counts the discovery readings started; an answer of an older reading is dropped.
 	gen int
+	// statusGen counts nested-repository status refreshes; superseded answers are dropped.
+	statusGen int
 	// discovered is Core's list as it answered, the repository that contains the folder first;
 	// requests hand it back to Core unchanged. repos are its nested entries with their status.
-	discovered        []core.WorkspaceRepository
-	discoveredSession string
-	repos             []nestedRepo
-	statusRevision    uint64
+	discovered         []core.WorkspaceRepository
+	discoveredSession  string
+	discoveredOnce     bool
+	discovering        bool
+	discoveringSession string
+	discoveryPending   bool
+	lastDiscoveryAt    time.Time
+	truncated          bool
+	maxDirectories     int
+	maxDepth           int
+	truncatedWarned    bool
+	dirCheckPending    []string
+	dirCheckRunning    bool
+	dirCheckGen        int
+	repos              []nestedRepo
+	statusRevision     uint64
 	// others are the IDs of the repositories the Git Log does not walk, in Core's order: the
 	// groups its reference pane lists (nested_refs.go).
 	others []string
@@ -76,6 +102,19 @@ type nestedState struct {
 	listFolded bool
 }
 
+func (n *nestedState) hasDiscovery(session string) bool {
+	return n.discoveredOnce && n.discoveredSession == session
+}
+
+func (n *nestedState) invalidateDiscovery() {
+	n.discoveredOnce = false
+	if n.discovering {
+		n.discoveryPending = true
+	}
+	n.dirCheckGen++
+	n.dirCheckPending = nil
+}
+
 // loadNestedRepos reads the repositories of the project folder, the status of each nested one and
 // their colors in the background. It does nothing with a kernel that does not discover them.
 func (a *App) loadNestedRepos(p *project) {
@@ -84,16 +123,26 @@ func (a *App) loadNestedRepos(p *project) {
 		return
 	}
 	n := &p.nested
-	n.gen++
-	gen := n.gen
-	kernel, root := a.kernel, p.root
 	owner := core.SnapshotRemoteWorkspace(p.ctx)
 	session := logRemoteSession(owner)
+	if n.discovering && n.discoveringSession == session {
+		n.discoveryPending = true
+		return
+	}
+	n.gen++
+	n.statusGen++
+	gen := n.gen
+	n.discovering = true
+	n.discoveringSession = session
+	n.discoveryPending = false
+	n.lastDiscoveryAt = a.now()
+	kernel, root := a.kernel, p.root
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
 		if binding := core.RemoteWorkspaceOf(owner); binding != nil {
 			ctx = core.WithRemoteWorkspace(ctx, binding)
 		}
-		found, err := discoverer.DiscoverWorkspaceRepositories(ctx, root)
+		discovery, err := discoverer.DiscoverWorkspaceRepositories(ctx, root)
+		found := discovery.Repositories
 		var repos []nestedRepo
 		var slots map[string]int
 		showColors := false
@@ -111,19 +160,40 @@ func (a *App) loadNestedRepos(p *project) {
 			slots, showColors = assignRepositoryColors(ctx, kernel, ids)
 		}
 		return func(a *App) {
-			if p.nested.gen != gen || (p.remote != nil && (session == "" || session != p.remote.session || p.safeMode())) {
+			if p.nested.gen != gen {
+				return
+			}
+			n := &p.nested
+			n.discovering = false
+			if p.safeMode() || (p.remote != nil && (session == "" || session != p.remote.session)) {
+				n.discoveryPending = false
 				return
 			}
 			if err != nil {
 				a.backgroundFailed("workspace_repositories", err)
+				if n.discoveryPending {
+					n.discoveryPending = false
+					a.loadNestedRepos(p)
+				}
 				return
 			}
-			n := &p.nested
 			wasWorkspace := p.workspaceMode()
 			if n.discoveredSession != session {
 				n.references = nil
 			}
-			n.discovered, n.discoveredSession, n.repos = found, session, repos
+			n.discovered, n.discoveredSession, n.discoveredOnce, n.repos = found, session, true, repos
+			n.truncated, n.maxDirectories, n.maxDepth = discovery.Truncated, discovery.MaxDirectories, discovery.MaxDepth
+			if discovery.Truncated {
+				if !n.truncatedWarned {
+					n.truncatedWarned = true
+					a.backgroundFailed("workspace_repositories_truncated", fmt.Errorf(
+						"workspace repository discovery truncated at %d directories and depth %d",
+						discovery.MaxDirectories, discovery.MaxDepth,
+					))
+				}
+			} else {
+				n.truncatedWarned = false
+			}
 			n.statusRevision++
 			n.slots, n.showColors = slots, showColors
 			if _, ok := n.repo(n.focus); !ok {
@@ -135,8 +205,286 @@ func (a *App) loadNestedRepos(p *project) {
 			if wasWorkspace && !p.workspaceMode() {
 				p.commit.files.invalidate()
 			}
+			if n.discoveryPending {
+				n.discoveryPending = false
+				a.loadNestedRepos(p)
+			}
 		}
 	})
+}
+
+// refreshNestedRepoStatuses refreshes GitStatus for already-discovered nested repositories
+// without re-running workspace.repositories.
+func (a *App) refreshNestedRepoStatuses(p *project) {
+	if _, ok := a.kernel.(repositoryDiscoverer); !ok {
+		return
+	}
+	n := &p.nested
+	owner := core.SnapshotRemoteWorkspace(p.ctx)
+	session := logRemoteSession(owner)
+	if !n.hasDiscovery(session) {
+		if !n.discovering || n.discoveringSession != session {
+			a.loadNestedRepos(p)
+		}
+		return
+	}
+	if len(n.repos) == 0 {
+		return
+	}
+	nestedEntries := make([]core.WorkspaceRepository, 0, len(n.repos))
+	for _, repo := range n.discovered {
+		if repo.Role == core.RepositoryNested {
+			nestedEntries = append(nestedEntries, repo)
+		}
+	}
+	if len(nestedEntries) == 0 {
+		return
+	}
+	n.statusGen++
+	discoveryGen, statusGen := n.gen, n.statusGen
+	kernel := a.kernel
+	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
+		if binding := core.RemoteWorkspaceOf(owner); binding != nil {
+			ctx = core.WithRemoteWorkspace(ctx, binding)
+		}
+		repos := make([]nestedRepo, 0, len(nestedEntries))
+		for _, repo := range nestedEntries {
+			path := filepath.FromSlash(repo.Path)
+			status, serr := kernel.GitStatus(core.AutomaticRefresh(ctx), path)
+			repos = append(repos, nestedRepo{id: repo.ID, name: repo.Name, root: path, branch: status.Branch, changes: status.Changes, err: serr})
+		}
+		return func(a *App) {
+			if p.nested.gen != discoveryGen || p.nested.statusGen != statusGen {
+				return
+			}
+			if p.remote != nil && (session == "" || session != p.remote.session || p.safeMode()) {
+				return
+			}
+			n := &p.nested
+			n.repos = repos
+			n.statusRevision++
+			if _, ok := n.repo(n.focus); !ok {
+				n.focus = ""
+			}
+			a.selectLogRepo(p)
+			a.groupChanges(p)
+			a.refreshFileGitMenuIfOpen(p)
+		}
+	})
+}
+
+// resumeNestedRepoDiscovery runs bounded fallback discovery when the window is activated,
+// catching external directory or .git changes that a watch missed without spamming on rapid
+// focus switches.
+func (a *App) resumeNestedRepoDiscovery(p *project) {
+	if p == nil || a.project != p || p.safeMode() {
+		return
+	}
+	if p.remote != nil && (p.remote.closed || p.remote.session == "") {
+		return
+	}
+	if _, ok := a.kernel.(repositoryDiscoverer); !ok {
+		return
+	}
+	n := &p.nested
+	session := logRemoteSession(core.SnapshotRemoteWorkspace(p.ctx))
+	if n.discovering || !n.hasDiscovery(session) {
+		return
+	}
+	if !n.lastDiscoveryAt.IsZero() && a.now().Sub(n.lastDiscoveryAt) < nestedRepoActivationInterval {
+		return
+	}
+	a.loadNestedRepos(p)
+}
+
+// observeWorkspaceStructureChanges triggers repository re-discovery only when watched workspace
+// changes indicate directory topology, .git structural/config/worktree/exclude state, or ignore
+// rule changes. Ordinary working-tree file edits and .git/index writes are ignored.
+func (a *App) observeWorkspaceStructureChanges(p *project, relPaths []string, resync bool) {
+	if p == nil || a.project != p || p.safeMode() {
+		return
+	}
+	if p.remote != nil && (p.remote.closed || p.remote.session == "") {
+		return
+	}
+	if _, ok := a.kernel.(repositoryDiscoverer); !ok {
+		return
+	}
+	session := logRemoteSession(core.SnapshotRemoteWorkspace(p.ctx))
+	if !p.nested.hasDiscovery(session) {
+		return
+	}
+	if resync {
+		a.loadNestedRepos(p)
+		return
+	}
+	if len(relPaths) == 0 {
+		return
+	}
+	ignoreCase := p.remote == nil && runtime.GOOS == "windows"
+	indexingHandlesGitIgnore := p.remote == nil && p.indexing.loaded
+	var candidates []string
+	for _, raw := range relPaths {
+		cleaned := path.Clean(filepath.ToSlash(raw))
+		if cleaned == "" || cleaned == "." {
+			continue
+		}
+		if isGitIgnoreFilePath(cleaned, ignoreCase) {
+			if !indexingHandlesGitIgnore {
+				a.loadNestedRepos(p)
+				return
+			}
+			continue
+		}
+		if insideGit, structural := classifyWorkspaceGitPath(cleaned, ignoreCase); insideGit {
+			if structural {
+				a.loadNestedRepos(p)
+				return
+			}
+			continue
+		}
+		if p.nested.matchesDiscoveredRepositoryPath(cleaned, ignoreCase) {
+			a.loadNestedRepos(p)
+			return
+		}
+		if node := p.tree.find(cleaned); node != nil {
+			if !node.dir {
+				continue
+			}
+			if p.remote != nil {
+				a.loadNestedRepos(p)
+				return
+			}
+		}
+		if p.remote == nil {
+			candidates = append(candidates, cleaned)
+		}
+	}
+	if len(candidates) == 0 {
+		return
+	}
+	n := &p.nested
+	if len(n.dirCheckPending)+len(candidates) > gitObserveMaxPaths {
+		n.dirCheckGen++
+		n.dirCheckPending = nil
+		a.loadNestedRepos(p)
+		return
+	}
+	n.dirCheckPending = append(n.dirCheckPending, candidates...)
+	a.drainNestedRepoDirChecks(p)
+}
+
+func (a *App) drainNestedRepoDirChecks(p *project) {
+	n := &p.nested
+	if n.dirCheckRunning || len(n.dirCheckPending) == 0 {
+		return
+	}
+	paths := n.dirCheckPending
+	n.dirCheckPending = nil
+	n.dirCheckRunning = true
+	n.dirCheckGen++
+	gen, root := n.dirCheckGen, p.root
+	a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
+		structural := false
+		var statErr error
+		for _, rel := range paths {
+			if ctx.Err() != nil {
+				break
+			}
+			info, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel)))
+			if errors.Is(err, fs.ErrNotExist) {
+				// log-exempt: 删除路径返回 ErrNotExist 属于正常目录拓扑变化，用于触发结构重扫。
+				structural = true
+				break
+			}
+			if err != nil {
+				if statErr == nil {
+					statErr = err
+				}
+				continue
+			}
+			if info.IsDir() {
+				structural = true
+				break
+			}
+		}
+		if statErr != nil {
+			a.backgroundFailedIn(ctx, "workspace_repo_dir_check", statErr)
+		}
+		return func(a *App) {
+			n := &p.nested
+			n.dirCheckRunning = false
+			if a.project != p || p.safeMode() {
+				return
+			}
+			if n.dirCheckGen == gen && structural {
+				n.dirCheckPending = nil
+				a.loadNestedRepos(p)
+				return
+			}
+			a.drainNestedRepoDirChecks(p)
+		}
+	})
+}
+
+func isGitIgnoreFilePath(cleaned string, ignoreCase bool) bool {
+	base := path.Base(cleaned)
+	if ignoreCase {
+		return strings.EqualFold(base, ".gitignore")
+	}
+	return base == ".gitignore"
+}
+
+func pathSegmentEquals(a, b string, ignoreCase bool) bool {
+	if ignoreCase {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+// classifyWorkspaceGitPath reports whether cleaned touches a .git entry or subtree and whether
+// that path can alter repository topology or local excludes (as opposed to index/object/ref churn).
+func classifyWorkspaceGitPath(cleaned string, ignoreCase bool) (insideGit bool, structural bool) {
+	parts := strings.Split(cleaned, "/")
+	for i, part := range parts {
+		if !pathSegmentEquals(part, ".git", ignoreCase) {
+			continue
+		}
+		if i == len(parts)-1 {
+			return true, true
+		}
+		rest := parts[i+1:]
+		first := rest[0]
+		switch {
+		case pathSegmentEquals(first, "HEAD", ignoreCase),
+			pathSegmentEquals(first, "config", ignoreCase),
+			pathSegmentEquals(first, "worktrees", ignoreCase),
+			pathSegmentEquals(first, "modules", ignoreCase):
+			return true, true
+		case pathSegmentEquals(first, "info", ignoreCase):
+			return true, len(rest) == 1 || pathSegmentEquals(rest[1], "exclude", ignoreCase)
+		default:
+			return true, false
+		}
+	}
+	return false, false
+}
+
+func (n *nestedState) matchesDiscoveredRepositoryPath(cleaned string, ignoreCase bool) bool {
+	for _, repo := range n.discovered {
+		id := repo.ID
+		if id == "" || id == "." || strings.HasPrefix(id, "..") {
+			continue
+		}
+		if pathSegmentEquals(cleaned, id, ignoreCase) {
+			return true
+		}
+		prefix := cleaned + "/"
+		if len(id) > len(prefix) && pathSegmentEquals(id[:len(prefix)], prefix, ignoreCase) {
+			return true
+		}
+	}
+	return false
 }
 
 // repo is the nested repository with ID id.

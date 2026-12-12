@@ -181,10 +181,12 @@ func (k *remoteHostKernel) GitClassifyMetadataChanges(ctx context.Context, metad
 	})
 }
 
-func (k *remoteHostKernel) DiscoverWorkspaceRepositories(ctx context.Context, root string) ([]core.WorkspaceRepository, error) {
-	return onHost(ctx, k, "workspace.repositories", func() ([]core.WorkspaceRepository, error) {
+func (k *remoteHostKernel) DiscoverWorkspaceRepositories(ctx context.Context, root string) (core.WorkspaceRepositoriesResult, error) {
+	return onHost(ctx, k, "workspace.repositories", func() (core.WorkspaceRepositoriesResult, error) {
 		return k.Client.DiscoverWorkspaceRepositories(ctx, root)
-	}, func(string) ([]core.WorkspaceRepository, error) { return nil, nil })
+	}, func(string) (core.WorkspaceRepositoriesResult, error) {
+		return core.WorkspaceRepositoriesResult{}, nil
+	})
 }
 
 func (k *remoteHostKernel) GitRebaseSession(ctx context.Context, root string) (*core.RebaseSession, error) {
@@ -486,7 +488,7 @@ func (k *reconnectLogKernel) RemoteConnect(ctx context.Context, request core.Rem
 	}
 }
 
-func (k *reconnectLogKernel) DiscoverWorkspaceRepositories(ctx context.Context, root string) ([]core.WorkspaceRepository, error) {
+func (k *reconnectLogKernel) DiscoverWorkspaceRepositories(ctx context.Context, root string) (core.WorkspaceRepositoriesResult, error) {
 	id := "nested"
 	if logRemoteSession(ctx) != k.firstSession {
 		k.mu.Lock()
@@ -494,15 +496,17 @@ func (k *reconnectLogKernel) DiscoverWorkspaceRepositories(ctx context.Context, 
 		if k.failDiscovery {
 			k.failDiscovery = false
 			k.mu.Unlock()
-			return nil, &core.Error{Code: core.CodePermissionDenied}
+			return core.WorkspaceRepositoriesResult{}, &core.Error{Code: core.CodePermissionDenied}
 		}
 		k.mu.Unlock()
 		id = k.reconnectedRepo
 	}
 	if id == "" {
-		return nil, nil
+		return core.WorkspaceRepositoriesResult{}, nil
 	}
-	return []core.WorkspaceRepository{{ID: id, Name: id, Path: filepath.ToSlash(filepath.Join(root, id)), Role: core.RepositoryNested}}, nil
+	return core.WorkspaceRepositoriesResult{
+		Repositories: []core.WorkspaceRepository{{ID: id, Name: id, Path: filepath.ToSlash(filepath.Join(root, id)), Role: core.RepositoryNested}},
+	}, nil
 }
 
 func (k *reconnectLogKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
@@ -635,10 +639,11 @@ func TestGitLogRestartsNestedHistoryAfterRemoteReconnect(t *testing.T) {
 				t.Error("the Git view still presents the trusted session as safe mode")
 			}
 			wantDiscoveries := 1
+			wantStatusReads := 1
 			if test.watchRepository {
-				// Resolving Git metadata requests a scan. The watch reports startup separately,
-				// which requests another scan to catch changes during installation.
-				wantDiscoveries = 2
+				// Resolving Git metadata requests a status read, and the watch startup triggers
+				// another status read; repository discovery runs once and is cached across both.
+				wantStatusReads = 2
 			}
 			if test.retryDiscovery || test.retrySelection {
 				if p.log.hasMore || p.nested.logRepo != "nested" {
@@ -656,8 +661,8 @@ func TestGitLogRestartsNestedHistoryAfterRemoteReconnect(t *testing.T) {
 			discoveries := k.discoveries
 			rootStatusReads := k.rootStatusReads
 			k.mu.Unlock()
-			if test.watchRepository && rootStatusReads != wantDiscoveries {
-				t.Errorf("the watched workspace refreshed Git status %d times, want %d", rootStatusReads, wantDiscoveries)
+			if test.watchRepository && rootStatusReads != wantStatusReads {
+				t.Errorf("the watched workspace refreshed Git status %d times, want %d", rootStatusReads, wantStatusReads)
 			}
 			if discoveries != wantDiscoveries {
 				t.Errorf("new session discovered repositories %d times, want %d", discoveries, wantDiscoveries)

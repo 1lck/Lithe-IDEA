@@ -420,8 +420,9 @@ func runCommonSteps(ctx context.Context, kernel Kernel, snapshot historySnapshot
 func (a *App) commonWritten(p *project) {
 	if p.git.isRepository() {
 		a.reloadGit(p)
+	} else {
+		a.refreshNestedRepoStatuses(p)
 	}
-	a.loadNestedRepos(p)
 	if p.log.started {
 		a.loadLog(p)
 	}

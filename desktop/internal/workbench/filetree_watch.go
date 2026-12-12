@@ -299,6 +299,7 @@ func (a *App) drainTreeWatch(p *project, path string, slot *documentWatch) {
 			}
 			// A lost change of the working tree may have changed the Git status too.
 			a.observeWorktreeChange(p)
+			a.observeWorkspaceStructureChanges(p, nil, true)
 		} else if len(changes.Names) > 0 {
 			rels := make([]string, len(changes.Names))
 			for i, name := range changes.Names {
@@ -309,6 +310,7 @@ func (a *App) drainTreeWatch(p *project, path string, slot *documentWatch) {
 				}
 			}
 			a.refreshIndexingForChangedFiles(p, rels)
+			a.observeWorkspaceStructureChanges(p, rels, false)
 		}
 	}
 	if changed {

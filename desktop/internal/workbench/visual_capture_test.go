@@ -3,6 +3,7 @@
 package workbench
 
 import (
+	"context"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -45,6 +46,34 @@ func TestVisualCommitDirectoryView(t *testing.T) {
 					return f.data != nil && f.data.grouped && f.cancel == nil && ok
 				})
 				shot("directories")
+			})
+		}
+	}
+}
+
+// TestVisualCommitDiscoveryTruncatedBanner captures the Commit panel warning banner when
+// workspace.repositories stops at its directory or depth budget.
+func TestVisualCommitDiscoveryTruncatedBanner(t *testing.T) {
+	for _, theme := range []string{"light", "dark"} {
+		for _, language := range []string{"zh-Hans", "en"} {
+			t.Run(theme+"-"+language, func(t *testing.T) {
+				kernel := &countingDiscoveryKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+				kernel.override = func(ctx context.Context, root string) (core.WorkspaceRepositoriesResult, error) {
+					res, err := kernel.gitKernel.DiscoverWorkspaceRepositories(ctx, root)
+					res.Truncated = true
+					return res, err
+				}
+				h, _, shot := ellipsisVisual(t, kernel, theme, language, "commit-truncated")
+				parent := filepath.Join(t.TempDir(), "Workspace")
+				initNestedTestRepo(t, parent, "parent.txt", "initial parent")
+				initNestedTestRepo(t, filepath.Join(parent, "sub"), "sub.txt", "initial sub")
+				h.openCommit(parent)
+				h.await("nested discovery truncated banner", func() bool {
+					p := h.app.project
+					return p != nil && p.nested.truncated && p.nested.grouped
+				})
+				h.settle()
+				shot("banner")
 			})
 		}
 	}

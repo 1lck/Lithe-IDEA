@@ -242,7 +242,15 @@ func (a *App) gitStatusPublished(p *project) {
 		a.scheduleGitDocumentConflicts(p, d, false)
 	}
 	a.refreshGitGutters(p)
-	a.loadNestedRepos(p)
+	session := logRemoteSession(core.SnapshotRemoteWorkspace(p.ctx))
+	switch {
+	case !p.nested.hasDiscovery(session):
+		if !p.nested.discovering || p.nested.discoveringSession != session {
+			a.loadNestedRepos(p)
+		}
+	case len(p.nested.repos) > 0 && !p.nested.discovering:
+		a.refreshNestedRepoStatuses(p)
+	}
 	a.loadRebaseSession(p)
 	a.loadGitOperation(p)
 }

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -80,9 +82,10 @@ type gitObservation struct {
 	watches  map[string]*documentWatch
 	// paths are changed paths waiting for classification; full asks for a rescan whatever
 	// the paths say.
-	paths   []string
-	full    bool
-	running bool
+	paths        []string
+	full         bool
+	nestedResync bool
+	running      bool
 	// revision counts the changes that can move history (commits, refs, HEAD or config), so
 	// a consumer such as the inline blame refreshes on it and not on index writes.
 	revision int
@@ -293,6 +296,7 @@ func (a *App) drainGitWatch(p *project, target gitWatchTarget, slot *documentWat
 		if changes.Resync {
 			// Events were dropped or the directory was replaced: rescan and watch again.
 			p.observe.full = true
+			p.observe.nestedResync = true
 			slot.close()
 			delete(p.observe.watches, target.dir)
 			a.startGitWatch(p, target)
@@ -365,6 +369,7 @@ func (a *App) addGitPath(p *project, path string) {
 	o := &p.observe
 	if len(o.paths) >= gitObserveMaxPaths {
 		o.full = true
+		o.nestedResync = true
 		o.paths = o.paths[:0]
 		return
 	}
@@ -392,8 +397,8 @@ func (a *App) scheduleGitObservation(p *project) {
 	if !o.full && len(o.paths) == 0 && (!o.worktree || p.gitRead.generation != 0) {
 		return
 	}
-	paths, full, worktree := o.paths, o.full, o.worktree
-	o.paths, o.full, o.running = nil, false, true
+	paths, full, worktree, nestedResync := o.paths, o.full, o.worktree, o.nestedResync
+	o.paths, o.full, o.nestedResync, o.running = nil, false, false, true
 	metadata := *o.metadata
 	var hurry chan struct{}
 	if !full && len(paths) == 0 {
@@ -424,11 +429,14 @@ func (a *App) scheduleGitObservation(p *project) {
 		case <-timer.C:
 		}
 		if full {
-			return func(a *App) { a.finishGitObservation(p, gitScopeOf(nil, nil)) }
+			return func(a *App) {
+				a.finishGitObservation(p, gitChangeScope{status: true, history: true, nestedStructural: nestedResync})
+			}
 		}
 		events, err := kernel.GitClassifyMetadataChanges(ctx, metadata, paths)
 		scope := gitScopeOf(events, err)
 		scope.status = scope.status || worktree
+		scope.nestedStructural = scope.nestedStructural || nestedResync || gitMetadataPathsAffectRepos(metadata, paths, events, err)
 		return func(a *App) { a.finishGitObservation(p, scope) }
 	})
 }
@@ -473,14 +481,15 @@ func (a *App) observeWorktreeChange(p *project) {
 func (a *App) resumeGitObservation() {
 	if p := a.project; p != nil {
 		a.observeWorktreeChange(p)
+		a.resumeNestedRepoDiscovery(p)
 	}
 }
 
 // gitChangeScope is what a classification means for the window: the status must be read
-// again, the history (commits, refs, HEAD, config) moved, or the repository was replaced and
-// must be resolved again.
+// again, the history (commits, refs, HEAD, config) moved, the repository was replaced and
+// must be resolved again, or repository topology / ignore rules changed.
 type gitChangeScope struct {
-	status, history, restart bool
+	status, history, restart, nestedStructural bool
 }
 
 // gitScopeOf maps Core's classification to a scope. A nil events slice is a full rescan
@@ -495,7 +504,11 @@ func gitScopeOf(events []core.GitMetadataEvent, err error) gitChangeScope {
 		switch e.Kind {
 		case "context":
 			scope.restart = true
-		case "ignoreRule", "metadata":
+		case "ignoreRule":
+			scope.status = true
+			scope.history = true
+			scope.nestedStructural = true
+		case "metadata":
 			scope.status = true
 			if !e.IndexOnly {
 				scope.history = true
@@ -503,6 +516,46 @@ func gitScopeOf(events []core.GitMetadataEvent, err error) gitChangeScope {
 		}
 	}
 	return scope
+}
+
+// gitMetadataPathsAffectRepos reports whether any observed Git metadata path can affect
+// repository topology or ignore rules (HEAD, config, info/exclude, worktrees, modules).
+// Plain index writes, refs, and commit logs return false.
+func gitMetadataPathsAffectRepos(metadata core.GitMetadataContext, paths []string, events []core.GitMetadataEvent, err error) bool {
+	if events == nil || err != nil {
+		return true
+	}
+	ignoreCase := runtime.GOOS == "windows"
+	bases := []string{metadata.GitDirectory}
+	if metadata.GitCommonDirectory != "" && metadata.GitCommonDirectory != metadata.GitDirectory {
+		bases = append(bases, metadata.GitCommonDirectory)
+	}
+	for _, p := range paths {
+		for _, base := range bases {
+			if base == "" {
+				continue
+			}
+			rel, relErr := filepath.Rel(base, p)
+			if relErr != nil || rel == "." || strings.HasPrefix(rel, "..") {
+				continue
+			}
+			slashed := filepath.ToSlash(rel)
+			parts := strings.Split(slashed, "/")
+			first := parts[0]
+			switch {
+			case pathSegmentEquals(first, "HEAD", ignoreCase),
+				pathSegmentEquals(first, "config", ignoreCase),
+				pathSegmentEquals(first, "worktrees", ignoreCase),
+				pathSegmentEquals(first, "modules", ignoreCase):
+				return true
+			case pathSegmentEquals(first, "info", ignoreCase):
+				if len(parts) == 1 || pathSegmentEquals(parts[1], "exclude", ignoreCase) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // finishGitObservation applies the scope of a classification, or of a working-tree change, to
@@ -517,7 +570,13 @@ func (a *App) finishGitObservation(p *project, scope gitChangeScope) {
 		// The repository itself moved: resolve it again and watch its new roots.
 		a.closeGitObservation(p)
 		a.startGitObservation(p)
+		if !p.safeMode() {
+			a.loadNestedRepos(p)
+		}
 		return
+	}
+	if scope.nestedStructural && !p.safeMode() {
+		a.loadNestedRepos(p)
 	}
 	if scope.history {
 		o.revision++
@@ -543,6 +602,6 @@ func (a *App) closeGitObservation(p *project) {
 	}
 	stopRemoteGitWatches(p)
 	o.gen++
-	o.watches, o.metadata, o.paths, o.full = nil, nil, nil, false
+	o.watches, o.metadata, o.paths, o.full, o.nestedResync = nil, nil, nil, false, false
 	o.worktree, o.refsTooLarge, o.refsPending = false, false, false
 }

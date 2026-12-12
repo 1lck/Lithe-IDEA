@@ -383,7 +383,7 @@ func (a *App) submitWorkspacePush(p *project) {
 		s := &p.review.workspacePush
 		s.busy = false
 		s.outcomes = outcomes
-		a.loadNestedRepos(p)
+		a.refreshNestedRepoStatuses(p)
 		if err == nil {
 			a.closeWorkspacePush(p)
 			return

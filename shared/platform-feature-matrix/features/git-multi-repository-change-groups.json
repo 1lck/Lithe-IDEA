@@ -12,8 +12,10 @@
     "evidence": [
       "desktop/internal/workbench/nested_repos.go",
       "desktop/internal/workbench/nested_repos_view.go",
+      "desktop/internal/workbench/git.go",
       "desktop/internal/core/workspace.go",
-      "desktop/internal/workbench/workspace_repositories_test.go"
+      "desktop/internal/workbench/workspace_repositories_test.go",
+      "desktop/internal/workbench/nested_repos_test.go"
     ]
   },
   "windows": {
@@ -22,8 +24,10 @@
     "evidence": [
       "desktop/internal/workbench/nested_repos.go",
       "desktop/internal/workbench/nested_repos_view.go",
+      "desktop/internal/workbench/git.go",
       "desktop/internal/core/workspace.go",
-      "desktop/internal/workbench/workspace_repositories_test.go"
+      "desktop/internal/workbench/workspace_repositories_test.go",
+      "desktop/internal/workbench/nested_repos_test.go"
     ]
   },
   "linux": {
@@ -32,8 +36,10 @@
     "evidence": [
       "desktop/internal/workbench/nested_repos.go",
       "desktop/internal/workbench/nested_repos_view.go",
+      "desktop/internal/workbench/git.go",
       "desktop/internal/core/workspace.go",
-      "desktop/internal/workbench/workspace_repositories_test.go"
+      "desktop/internal/workbench/workspace_repositories_test.go",
+      "desktop/internal/workbench/nested_repos_test.go"
     ]
   },
   "legacy": {

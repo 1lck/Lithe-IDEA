@@ -500,7 +500,12 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # with the status, git.operationState reads conflicts from the index (#2864), and
 # plugins.installed.contributions projects installed manifests' contribution catalog (#2363).
 # Core main at 7baf59fd (#322), including #321: git.status exposes unmerged paths as conflicts.
-PINNED_CORE_REVISION="7baf59fd6439bfefde3f14b22a3164b7ee6746de"
+# Core main at f477c21b (#327), including #323-#326: workspace.repositories bounds scans to
+# 4096 directories / depth 16 and batches directory git check-ignore (#2889, #324), git.status
+# silently refreshes stale index stat caches (#323), file-menu-context-v1 includes conflicted
+# (#326), Go plugin SDK supports litheBuild v0/v1 (#325), and git-host removes Windows process
+# snapshot, pipe polling, and launcher overhead (#2864, #327).
+PINNED_CORE_REVISION="f477c21b6d2d1b8365b8da5833a89df96cab1c99"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

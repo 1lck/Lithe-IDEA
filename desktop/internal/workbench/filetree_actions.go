@@ -205,6 +205,9 @@ func (a *App) refreshProjectTree(p *project) {
 	}
 	t.refreshing = true
 	a.resyncTreeListings(p)
+	if !p.safeMode() {
+		a.loadNestedRepos(p)
+	}
 	// With nothing to read, the refresh is already over.
 	a.continueTreeActions(p)
 }

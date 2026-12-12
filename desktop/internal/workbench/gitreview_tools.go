@@ -205,13 +205,13 @@ func (a *App) loadTools(p *project) {
 	t.loading, t.gen = true, t.gen+1
 	gen, folder := t.gen, p.root
 	a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
-		repos, err := kernel.DiscoverWorkspaceRepositories(ctx, folder)
+		discovery, err := kernel.DiscoverWorkspaceRepositories(ctx, folder)
 		return func(a *App) {
 			t := &p.review.tools
 			if !t.open || t.gen != gen {
 				return
 			}
-			t.loading, t.repositories = false, repos
+			t.loading, t.repositories = false, discovery.Repositories
 			if err != nil {
 				t.err = reviewReason(err)
 				a.operationFailed("git_repositories", err)
