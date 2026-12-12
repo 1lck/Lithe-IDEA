@@ -143,6 +143,7 @@ rg -n -i 'io\.github\.lithe-idea\.|lithe-idea/lithe-plugin-|PLUGIN_(ARCHIVE|MANI
 任何 UI 改动（布局、控件、样式、文案、菜单、弹窗、可见交互状态）都必须运行受影响场景的 Viva 无头测试，实际生成并核验 PNG 截图，并在 PR 中直接嵌图或附可访问 artifact 链接（本地路径或日志不算证据）。
 
 - 截图须对应最终提交，标明场景、主题、语言、尺寸、命令与 commit，按影响面覆盖明暗主题、中英文及改动前后对照；复用已有用例或补充有界可清理场景（工作台入口见 `desktop/internal/workbench/visual_capture_test.go`），真实插件界面截图留在插件仓库。
+- PR 截图和文档图片不得提交到 `main` 分支（如 `docs/assets/`、`docs/visual-qa/`）；人工提交可直接使用 GitHub PR 附件上传，脚本或 Agent 提交统一推送到独立孤儿分支 `assets`（建议路径 `pr/<topic>/...`）并在 PR 或文档中通过 `https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/...` 引用。
 - 无法生成/上传时明确标明 UI 验证未完成，补齐后再转 ready；无头截图不替代原生窗口与系统交互验证。
 
 ### 设置项、ⓘ 说明与真实配置（Source-backed settings）
