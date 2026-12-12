@@ -1,6 +1,7 @@
 package settingswindow
 
 import (
+	"runtime"
 	"sync"
 	"sync/atomic"
 
@@ -361,6 +362,10 @@ func (w *window) config() app.Config {
 		// control that has the focus; the one the Keymap page records arrives here.
 		OnShortcut: w.recordShortcut,
 	})
+	if runtime.GOOS == "darwin" {
+		// A transparent border color hides Viva's inner stroke and keeps the native window frame.
+		config.WindowBorderColor = func() app.Color { return app.Color{} }
+	}
 	w.applyState(&config)
 	paint := config.Paint
 	config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {

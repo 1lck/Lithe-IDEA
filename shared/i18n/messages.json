@@ -9807,6 +9807,13 @@
       ]
     },
     {
+      "id": "desktop.files.copyInProgress",
+      "description": "Notice when a project-tree write is refused because the item or its destination is currently being copied",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.files.moveToTrash",
       "description": "Delete dialog: the default button, which moves the items to the system trash",
       "platforms": [
@@ -26533,28 +26540,6 @@
       }
     },
     {
-      "id": "git.conflictedFile",
-      "description": "Windows UI: git.conflictedFile",
-      "platforms": [
-        "windows",
-        "desktop"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "git.conflictedFiles",
-      "description": "Windows UI: git.conflictedFiles",
-      "platforms": [
-        "windows",
-        "desktop"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
       "id": "git.conflictsResolved",
       "description": "Windows UI: git.conflictsResolved",
       "platforms": [
@@ -39979,7 +39964,8 @@
       "id": "logs.language.clearHelp",
       "description": "Tooltip of the Clear View button in the LSP Logs tab",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "Clear only the selected server's visible logs. Collected diagnostic logs are kept.",
@@ -40001,7 +39987,8 @@
       "id": "logs.language.minimumLevel",
       "description": "Accessibility label of the minimum log level picker in the LSP Logs tab",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "Minimum level",
@@ -57286,7 +57273,8 @@
       "id": "native.error",
       "description": "Native UI: Error",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "Error",
@@ -66900,7 +66888,8 @@
       "id": "native.logInfoLevel",
       "description": "Native LSP status and log viewer",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "Info",
@@ -95341,7 +95330,8 @@
       "id": "native.warning",
       "description": "Native UI: Warning",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "Warning",

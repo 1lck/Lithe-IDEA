@@ -1,15 +1,35 @@
 package workbench
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
+
+type failOnceOperationStateKernel struct {
+	*gitKernel
+	fail atomic.Bool
+}
+
+func (k *failOnceOperationStateKernel) GitOperationControl(context.Context, string, string) error {
+	return nil
+}
+
+func (k *failOnceOperationStateKernel) GitOperationState(ctx context.Context, root string) (core.GitOperation, error) {
+	if k.fail.CompareAndSwap(true, false) {
+		return core.GitOperation{}, errors.New("operation state unavailable")
+	}
+	return k.Client.GitOperationState(ctx, root)
+}
 
 // publishFromClone commits name with contents in a fresh clone of remote and pushes it, so the
 // remote has a commit the other clones lack.
@@ -67,6 +87,34 @@ func (h *harness) awaitPushRejectedQuestion(p *project) *pushUpdateState {
 	return &sync.pushUpdate
 }
 
+func TestContinueOperationStateFailureRetainsPushReviewAction(t *testing.T) {
+	root := t.TempDir()
+	local := filepath.Join(root, "local")
+	pushedRepository(t, local, root, "project")
+	kernel := &failOnceOperationStateKernel{gitKernel: &gitKernel{Client: core.NewClient()}}
+	kernel.fail.Store(true)
+	h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
+	p := h.openCommit(local)
+	reviewOpened := false
+	waiting := &waitingPush{push: rejectedPush{root: local, review: func(a *App) { reviewOpened = true }}}
+	p.log.sync.pushUpdate.waiting = waiting
+	p.gitHistory.operation = core.GitOperation{Kind: gitOperationMerge}
+	p.gitHistory.operationRoot = local
+
+	h.app.controlGitOperation(p, core.GitOperationContinue)
+	h.awaitWithin(reviewTimeout, "the failed operation-state read", func() bool {
+		return !p.gitHistory.busy && p.waitingPushAt(local) == nil && !p.log.sync.busy
+	})
+	failed := slices.IndexFunc(h.app.notifications.list, func(n *notification) bool { return n.act != nil })
+	if failed < 0 {
+		t.Fatal("the failed state read has no notification that reopens push review")
+	}
+	h.app.notifications.list[failed].act(h.app)
+	if !reviewOpened {
+		t.Fatal("the push review action did not run")
+	}
+}
+
 // A push the remote refuses for lacking its new commits asks, with merge preselected when Git
 // configures nothing, and the chosen merge is pushed with the remote branch named in its title.
 func TestRejectedPushAsksThenMergesAndPushesAgain(t *testing.T) {
@@ -81,6 +129,26 @@ func TestRejectedPushAsksThenMergesAndPushesAgain(t *testing.T) {
 	if !h.shows(h.shared("desktop.pushUpdate.title")) || !h.shows(h.shared("desktop.pushUpdate.rebase")) {
 		t.Fatal("the rejected push question is not on screen with both strategies")
 	}
+	syncStarted, syncRelease := make(chan struct{}), make(chan struct{})
+	releaseSync := sync.OnceFunc(func() { close(syncRelease) })
+	defer releaseSync()
+	h.app.runSyncAt(p, local, "git_fetch", "fetch", nil, func(ctx context.Context, _ Kernel, _ string) (func(*App), error) {
+		close(syncStarted)
+		select {
+		case <-syncRelease:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		return nil, nil
+	})
+	awaitTaskGroupSignal(t, syncStarted, "unrelated sync start")
+	p.log.sync.done = func(*App, error) {}
+	h.app.confirmPushUpdate(p, core.GitPullMerge)
+	if p.log.sync.dialog != syncDialogPushRejected || p.log.sync.done == nil {
+		t.Fatal("a busy sync discarded the rejected push dialog or its completion hook")
+	}
+	releaseSync()
+	h.awaitWithin(reviewTimeout, "the unrelated sync", func() bool { return !p.log.sync.busy })
 	h.clickNamed(h.shared("desktop.pushUpdate.merge"))
 	h.awaitWithin(reviewTimeout, "the merged push", func() bool { return !p.log.sync.busy && remoteHead(t, remote) == gitRun(t, local, "rev-parse", "HEAD") })
 	if subject := gitRun(t, remote, "log", "-1", "--format=%s", "main"); subject != "Merge remote-tracking branch 'origin/main'" {

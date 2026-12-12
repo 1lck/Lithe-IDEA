@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
 )
@@ -34,38 +33,26 @@ func (s *Service) VcsPlugins(ctx context.Context, entries []pluginmanager.Entry)
 	return contributions, errors.Join(readErr, err)
 }
 
-// VcsPlugins reads its contribution sections from the same installed bytes.
+// VcsPlugins lists the VCS providers Core's catalog read from each manifest.
 func (snapshot InstalledSnapshot) VcsPlugins() ([]VcsPlugin, error) {
 	var plugins []VcsPlugin
-	var failures []error
-	for _, installed := range snapshot.manifests {
-		entry, manifest := installed.entry, installed.manifest
-		var decoded struct {
-			VcsProviders []struct {
-				ID          string `json:"id"`
-				DisplayName string `json:"displayName"`
-			} `json:"vcsProviders"`
-		}
-		if err := json.Unmarshal(manifest, &decoded); err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w: %w", entry.Installed.ID, ErrPackageRead, err))
+	for index, installed := range snapshot.manifests {
+		declared := snapshot.contributions(index).VcsProviders
+		if len(declared) == 0 {
 			continue
 		}
-		var providers []VcsProviderDeclaration
-		for _, provider := range decoded.VcsProviders {
-			if provider.ID != "" {
-				providers = append(providers, VcsProviderDeclaration{ID: provider.ID, DisplayName: provider.DisplayName})
-			}
+		providers := make([]VcsProviderDeclaration, len(declared))
+		for position, provider := range declared {
+			providers[position] = VcsProviderDeclaration(provider)
 		}
-		if len(providers) == 0 {
-			continue
-		}
+		entry := installed.entry
 		plugins = append(plugins, VcsPlugin{
 			PluginID:  entry.Installed.ID,
 			Version:   entry.Installed.Version,
 			Directory: entry.Installed.Path,
-			Manifest:  manifest,
+			Manifest:  installed.manifest,
 			Providers: providers,
 		})
 	}
-	return plugins, errors.Join(failures...)
+	return plugins, snapshot.catalogErr
 }

@@ -261,7 +261,9 @@ func TestAgentComposerFileLabelsDisambiguateAndShareAttachmentLifetime(t *testin
 		t.Fatal(err)
 	}
 	h.settleChain()
-	h.await("second path", func() bool { return c.composer.open && !c.composer.loading && len(c.composer.rows) > 1 })
+	h.await("second path", func() bool {
+		return c.composer.open && !c.composer.loading && len(c.composer.rows) == 1 && c.composer.rows[0].path == second.path
+	})
 	composerKey(t, h, gfx.KeyTab, 0)
 	if c.prompt != "@cart.go @tests/cart.go " || !slices.Equal(c.attachments, []string{first.path, second.path}) {
 		t.Fatalf("collisions = %q %q", c.prompt, c.attachments)

@@ -913,6 +913,11 @@ func TestSkillsDialogsDisabledFieldsRejectInputAndDismissWhileSaving(t *testing.
 		d := &w.model.library.newSkill
 		src.createGate.Arm(refusal("agentLibrary.skillExists"))
 		createBtn := assertEnabledButton(t, driver, createLabel)
+		// Viva names the modal button "Close dialog" and the Windows caption button "Close".
+		const dialogCloseLabel = "Close dialog"
+		if closeHits := buttonHitsOf(driver, dialogCloseLabel); len(closeHits) != 1 {
+			t.Fatalf("new skill dialog close buttons before saving = %+v, want one", closeHits)
+		}
 		clickHit(t, driver, createBtn)
 		src.createGate.Await(t, "CreateSkill")
 		w.inv.Invalidate()
@@ -936,8 +941,8 @@ func TestSkillsDialogsDisabledFieldsRejectInputAndDismissWhileSaving(t *testing.
 		if !d.open {
 			t.Fatal("Escape dismissed newSkillDialog while saving")
 		}
-		if closeHits := buttonHitsOf(driver, "Close"); len(closeHits) != 0 {
-			t.Fatalf("Close button present while saving: %+v", closeHits)
+		if closeHits := buttonHitsOf(driver, dialogCloseLabel); len(closeHits) != 0 {
+			t.Fatalf("new skill dialog close buttons while saving = %+v, want none", closeHits)
 		}
 		w.model.createSkill()
 		w.model.openNewSkill()

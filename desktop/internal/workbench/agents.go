@@ -72,7 +72,8 @@ type agentsState struct {
 	// say that no agent is installed.
 	configured bool
 	// menu is the header menu that is open.
-	menu agentsMenu
+	menu          agentsMenu
+	switcherQuery string
 
 	conversations []*agentConversation
 	// current is the index of the conversation the window shows.
@@ -131,23 +132,20 @@ type agentsState struct {
 	// thumbs are what the attachment chips show of the paths attached
 	// (agents_attachments.go).
 	thumbs agentThumbs
-	// railHidden hides the sessions rail of a wide editor tab and inspectorOpen shows the plan
-	// and changes beside its conversation; railTab is the rail's tab (agents_tab_view.go).
-	railHidden, inspectorOpen bool
-	railTab                   agentRailTab
-	// railWidth and inspectorWidth are the user-adjusted widths of a wide editor tab's rails;
-	// railSplit and inspectorSplit track their splitters (agents_tab_view.go).
-	railWidth, inspectorWidth float32
-	railSplit, inspectorSplit ui.SplitterState
-	tabBodyRect               gfx.Rect
-	tabBodyWidth              float32
-	tabInspectorDerived       float32
-	tabHasBody                bool
-	tabInspectorShown         bool
-	tabBodyDraw               func(*ui.DrawContext)
+	// inspectorOpen shows the plan and changes beside the conversation when the root is wide.
+	inspectorOpen bool
+	// inspectorWidth and inspectorSplit track the docked panel.
+	inspectorWidth     float32
+	inspectorSplit     ui.SplitterState
+	inspectorBodyRect  gfx.Rect
+	inspectorBodyWidth float32
+	inspectorDerived   float32
+	inspectorBodyDraw  func(*ui.DrawContext)
 	// menuFor is the conversation whose editor tab opened the menu that is open, for the menus
 	// of an editor tab.
 	menuFor *agentConversation
+	// newMenuInSidebarList selects the list button as the sidebar picker anchor.
+	newMenuInSidebarList bool
 }
 
 // agentsMenu is a menu of the Agent tool window's header or of its conversation's bar.
@@ -162,11 +160,9 @@ const (
 	// agentsMenuSwitch lists the conversations under the switcher of the conversation's bar
 	// (agents_chat_view.go).
 	agentsMenuSwitch
-	// agentsMenuTab is the menu of more of an editor tab's header, and agentsMenuRailNew the
-	// agents a conversation in a new editor tab can start with (agents_tab_view.go); menuFor
-	// names the tab.
+	// agentsMenuTab and agentsMenuTabNew are menus of an editor tab header; menuFor names the tab.
 	agentsMenuTab
-	agentsMenuRailNew
+	agentsMenuTabNew
 )
 
 // agentConversation is one session the window started.
@@ -178,6 +174,8 @@ type agentConversation struct {
 	resumeAfterPage   actionSurface
 	agent             agents.CatalogAgent
 	transcript        *agents.Transcript
+	cliPath           string
+	cliUpdateNotice   uint64
 	// seen is the sequence of the last event applied, so events read again after a rewind
 	// are applied once.
 	seen uint64
@@ -210,6 +208,7 @@ type agentConversation struct {
 	// Question answers are view drafts keyed by the opaque request and question IDs.
 	questionDrafts    map[string]map[string]*agents.QuestionAnswer
 	questionAnswering string
+	questionGutter    bool
 	// answering is the permission request whose answer is on its way.
 	answering string
 	// alertedRequests tracks permission and question request IDs already seen by the background
@@ -234,6 +233,10 @@ type agentConversation struct {
 	diffs          map[uint64]*agentEntryDiff
 	expandedOutput map[uint64]bool
 	expandedDiff   map[uint64]bool
+	// diffCollapsed holds diff cards the user folded, by entry serial.
+	diffCollapsed map[uint64]bool
+	// diffUnified holds diff cards switched to unified in a wide host, by entry serial.
+	diffUnified map[uint64]bool
 	// turnTimes is when each turn the window saw started and ended, by turn; timed is the turn
 	// in progress being timed and sentAt when the prompt waiting for its turn was sent.
 	turnTimes map[uint64]agentTurnTime
@@ -295,13 +298,15 @@ type agentConversation struct {
 	// index in order: laid out, they tell which row is at the top of the list. They hold
 	// only for the paint that declared them.
 	transcriptBox ui.Box // viva:ignore kept-context
-	shownRows     []agentShownRow
+	streamGutter  bool
+	// frameBox is the frame agentChatBody declared the conversation in this paint: the whole
+	// Agent root in an editor tab, everything under the tool window's header in the Agent tool
+	// window. It holds only for the paint that declared it.
+	frameBox  ui.Box // viva:ignore kept-context
+	shownRows []agentShownRow
 	// readRow is one more than the row being read as the last paint laid the transcript out
 	// (transcriptRead), zero when it showed none.
 	readRow int
-	// drawer is the rail an editor tab too narrow for its rails shows over the conversation
-	// (agents_tab_view.go).
-	drawer agentDrawer
 }
 
 // agentShownRow is a transcript row a paint declared and its element.
@@ -409,9 +414,11 @@ func (conversation *agentConversation) pruneSelections() {
 			delete(conversation.expandedOutput, serial)
 		}
 	}
-	for serial := range conversation.expandedDiff {
-		if !serials[serial] {
-			delete(conversation.expandedDiff, serial)
+	for _, state := range []map[uint64]bool{conversation.expandedDiff, conversation.diffCollapsed, conversation.diffUnified} {
+		for serial := range state {
+			if !serials[serial] {
+				delete(state, serial)
+			}
 		}
 	}
 }
@@ -802,7 +809,7 @@ func (a *App) startConversationIn(p *project, agent agents.CatalogAgent, resume 
 	v.beginStart(key, warm)
 	a.background(p, agentStartTimeout, func(ctx context.Context) func(*App) {
 		history := readResumeHistory(ctx, kernel, service, agent, resume)
-		session, probe, err := a.startAgentSession(ctx, kernel, service, agent, root, resume, "", base)
+		session, probe, path, err := a.startAgentSession(ctx, kernel, service, agent, root, resume, "", base)
 		// Until the window takes ownership, closing the project releases a start
 		// whose posted UI callback will be discarded.
 		var transfer func() bool
@@ -839,6 +846,7 @@ func (a *App) startConversationIn(p *project, agent agents.CatalogAgent, resume 
 			}
 			if err == nil {
 				if conversation := a.agentsView.conversation(session); conversation != nil {
+					conversation.cliPath = path
 					conversation.recordTicket = 1
 					conversation.resumeID = resume
 					if resume != "" {
@@ -867,32 +875,32 @@ func (a *App) closeUnclaimedAgentSession(kernel *agents.Client, session string) 
 
 // startAgentSession starts the backend, resolves the agent's tool, probes the event queue and
 // starts the session, off the window thread.
-func (a *App) startAgentSession(ctx context.Context, kernel *agents.Client, service *pluginservice.Service, agent agents.CatalogAgent, root, resume, previousView string, base []string) (string, uint64, error) {
+func (a *App) startAgentSession(ctx context.Context, kernel *agents.Client, service *pluginservice.Service, agent agents.CatalogAgent, root, resume, previousView string, base []string) (session string, cursor uint64, path string, err error) {
 	if service != nil {
 		if err := service.EnsureAgentBackend(ctx, agent.PluginID, agent.AgentID); err != nil {
-			return "", 0, err
+			return "", 0, "", err
 		}
 	}
 	tool, err := a.resolveAgentTool(ctx, root, agent.PluginID, agent.Tool)
 	if err != nil {
-		return "", 0, err
+		return "", 0, "", err
 	}
 	environment, _ := agents.LaunchEnvironment(base, tool.Environment)
 	var rootURI string
 	if a.kernel != nil {
 		if rootURI, err = a.kernel.PluginDocumentURI(ctx, root, "auto"); err != nil {
-			return "", 0, err
+			return "", 0, "", err
 		}
 	}
 	probe, err := kernel.Latest(ctx)
 	if err != nil {
-		return "", 0, err
+		return "", 0, "", err
 	}
-	session, err := kernel.Start(ctx, agents.StartRequest{
+	session, err = kernel.Start(ctx, agents.StartRequest{
 		PluginID: agent.PluginID, AgentID: agent.AgentID, Cwd: root, ToolPath: tool.Path,
 		RootURI: rootURI, Resume: resume, WorkspaceTrusted: true, Environment: environment, Projection: true, PreviousView: previousView,
 	})
-	return session, probe, err
+	return session, probe, tool.Path, err
 }
 
 // finishConversationStart shows the started session, in an editor tab when inEditor is set, and
@@ -1149,6 +1157,7 @@ func (a *App) applyAgentEvents(p *project, batch agents.EventBatch, err error) {
 			}
 		}
 		applyAgentBatch(v, batch, a.now())
+		a.publishCLIRecoveries(p, batch.Projections)
 		a.notifyAgentBackgroundAttention(p)
 		a.readAgentTitles(p)
 	}

@@ -191,10 +191,13 @@ func rainbowPreview(c ui.C, draft *rainbowPaletteEditor, dark, brackets, variabl
 		}
 		if variables && len(draft.swatches) > 0 {
 			color := previewColor(0)
+			// i18n-exempt: identifier: code preview variable identifier
 			ui.Text(c, "x").Mono().Color(color).FontSize(12)
 			ui.Text(c, "+").Mono().Color(look.text).FontSize(12)
+			// i18n-exempt: identifier: code preview variable identifier
 			ui.Text(c, "x").Mono().Color(color).FontSize(12)
 		} else {
+			// i18n-exempt: identifier: code preview variable identifier
 			ui.Text(c, "x").Mono().Color(look.text).FontSize(12)
 		}
 		if brackets {

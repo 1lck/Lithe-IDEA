@@ -144,13 +144,15 @@ type Kernel interface {
 	CheckBeforeLaunchTask(ctx context.Context, root string, runType core.RunTypeKey, values map[string]json.RawMessage, plugins *core.RunTypePlugins) (core.RunTaskCheck, error)
 	BeforeLaunchField(ctx context.Context, root, configurationID string, plugins *core.RunTypePlugins) (core.RunBeforeLaunchField, error)
 	RunArgumentText(ctx context.Context, lists [][]string) ([]string, error)
-	// CreateWorkspaceEntry, RenameWorkspaceEntry, CopyWorkspaceEntry and ResolveWorkspaceEntry
-	// make local workspace changes for plugins and the project tree.
+	// CreateWorkspaceEntry, RenameWorkspaceEntry, CopyWorkspaceEntry, PlanWorkspacePaste,
+	// PlanWorkspaceDuplicate and ResolveWorkspaceEntry make local workspace changes for plugins
+	// and the project tree.
 	CreateWorkspaceEntry(ctx context.Context, creation core.WorkspaceEntryCreation) (core.WorkspaceEntry, error)
 	RenameWorkspaceEntry(ctx context.Context, root, path, target string) (core.WorkspaceEntry, error)
 	CopyWorkspaceEntry(ctx context.Context, root, path, target string) (core.WorkspaceEntry, error)
 	CopyWorkspaceEntryFrom(ctx context.Context, root, sourceRoot, path, target string) (core.WorkspaceEntry, error)
 	PlanWorkspacePaste(ctx context.Context, items []core.WorkspaceCopyItem, existing []string, caseInsensitive bool) ([]string, error)
+	PlanWorkspaceDuplicate(ctx context.Context, name string, isDirectory bool, existing []string, caseInsensitive bool) (string, error)
 	ResolveWorkspaceEntry(ctx context.Context, root, path string) (core.WorkspaceEntry, error)
 	SetDebugBreakpoints(ctx context.Context, sessionID, sourcePath string, breakpoints []core.DebugSourceBreakpoint) (core.DebugUpdate, error)
 	ExecuteDebug(ctx context.Context, sessionID, operationID, command string, threadID *int64, granularity string) (core.DebugUpdate, error)
@@ -331,6 +333,8 @@ type Kernel interface {
 	PinMarketplaceSource(ctx context.Context, url, commit string) (core.MarketplaceSource, error)
 	ValidateMarketplaceIndex(context.Context, json.RawMessage, core.MarketplaceSourceKind, string, map[string][]int) (core.MarketplaceIndex, error)
 	RecommendMarketplacePlugins(ctx context.Context, platform string, workspaceFiles []string, catalogs []core.MarketplaceRecommendationCatalog, hostCapabilities map[string][]int, installedPluginIDs []string, dismissedPluginIDs []string) (core.MarketplaceRecommendationResult, error)
+	ResolveEngineLogSubject(ctx context.Context, request core.EngineLogSubjectRequest) (core.EngineLogSubject, error)
+	ParseLogFilter(ctx context.Context, expression string) (core.LogFilter, error)
 }
 
 // Options configure a window.
@@ -645,6 +649,8 @@ type project struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	git    gitState
+	// gitRead is the status read of the project that runs (readGit); one runs at a time.
+	gitRead gitReadFlight
 	// gitStatusGeneration orders status reads, including reads begun after background writes.
 	gitStatusGeneration atomic.Uint64
 	gitStatusRead       *gitStatusRead
@@ -1447,6 +1453,7 @@ func (a *App) shutdownSessions() {
 		session.cancelGitHubAccount()
 		session.unsubscribeSettings()
 		session.stopWatchingDiagnostics()
+		session.stopLSPLog()
 		session.closingProject = false
 		if p := session.project; p != nil {
 			session.disposeProject(p)
@@ -2129,6 +2136,7 @@ func (a *App) disposeProject(p *project) {
 	// A language server is bound to the workspace it was started for, so it goes
 	// with the project rather than outliving it.
 	a.stopAllPluginServers()
+	a.resetLSPLog()
 	a.clearAllPluginDiagnostics()
 	a.problems.reset()
 	a.toolchainRoot.Store(nil)

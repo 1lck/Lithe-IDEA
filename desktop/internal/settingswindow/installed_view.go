@@ -85,6 +85,7 @@ const (
 )
 
 // installedFilterTokens are what the user types after "/" to pick a filter.
+// i18n-exempt: identifier: slash filter command tokens
 var installedFilterTokens = [installedFilterCount]string{"all", "lsp", "build", "debug", "ui", "update", "community", "disabled"}
 
 // installedFilterTitle is a filter chip's words.

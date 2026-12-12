@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprovider"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
@@ -52,7 +53,13 @@ func TestRefreshPluginStateKeepsInstalledFactsAndReportsMetadataFailures(t *test
 		return installed
 	}
 	installed := install(id, "{")
-	healthy := install("dev.lithe.test.healthy-facts", `{"displayName":"Fixture"}`)
+	fixture, err := os.ReadFile(contractfixture.Path("fixtures/manifest/hello-lithe.plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Core validates the manifest, so the healthy row is the hello fixture under this test's ID.
+	healthyManifest := strings.ReplaceAll(strings.ReplaceAll(string(fixture), "dev.lithe.fixture.hello", "dev.lithe.test.healthy-facts"), `"Hello Lithe"`, `"Fixture"`)
+	healthy := install("dev.lithe.test.healthy-facts", healthyManifest)
 	if err := os.WriteFile(filepath.Join(preferences.Dir(), "plugin-approvals.json"), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}

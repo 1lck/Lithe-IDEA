@@ -40,8 +40,10 @@ func (k *relayTestKernel) PlanPluginLifecycle(ctx context.Context, request core.
 
 func TestSyncFunctionRelayReportsBrokenManifestAndKeepsValidDeclarations(t *testing.T) {
 	broken := snapshotEntry(t, "dev.lithe.test.broken-relay", "1.0.0", "{")
-	healthy := snapshotEntry(t, "dev.lithe.test.healthy-relay", "1.0.0", `{"pluginFunctions":{"exports":[]}}`)
-	noRelay := snapshotEntry(t, "dev.lithe.test.no-relay", "1.0.0", "{}")
+	healthy := snapshotEntry(t, "dev.lithe.test.healthy-relay", "1.0.0",
+		encodeManifest(t, fixtureDeclaration(t, "backend/plugin-functions-exporter.plugin.json", "dev.lithe.test.healthy-relay")))
+	noRelay := snapshotEntry(t, "dev.lithe.test.no-relay", "1.0.0",
+		encodeManifest(t, fixtureDeclaration(t, "manifest/hello-lithe.plugin.json", "dev.lithe.test.no-relay")))
 	configureErr := errors.New("injected relay configuration failure")
 	kernel := &relayTestKernel{fakeKernel: &fakeKernel{}, err: configureErr}
 	service := &Service{kernel: kernel, Contexts: newWorkspaceContexts(t.TempDir())}

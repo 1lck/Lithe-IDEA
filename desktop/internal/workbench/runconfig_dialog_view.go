@@ -485,7 +485,7 @@ func (a *App) drawRunConfigDraft(c ui.C, p *project, draft *runConfigDraft) {
 		if draft.editor.loading {
 			ui.Text(c, i18n.Shared(language, "native.loading")).Color(a.colors.Subtle)
 		}
-		a.drawRunConfigEditorPane(c, p, draft.editor)
+		a.drawRunConfigEditorPane(c, p, draft.editor, draft.editor.ready() && !d.saving)
 	case draft.copyOf != "":
 		a.drawRunConfigNameRow(c.Part("copy"), func(k ui.C, label string) {
 			ui.TextField(k, &draft.copyName, label, "").Disabled(d.saving || draft.copied).FillWidth()
@@ -519,10 +519,7 @@ func (a *App) drawRunConfigFolderPane(c ui.C, p *project) {
 // drawRunConfigNameRow declares a Name row laid out as the form's are: the label in the form's
 // label column and what field declares beside it.
 func (a *App) drawRunConfigNameRow(c ui.C, field func(k ui.C, label string)) {
-	label, ok := runConfigFieldLabel(a.language(), "name")
-	if !ok {
-		label = "name"
-	}
+	label := i18n.Shared(a.language(), "desktop.runConfig.fieldName")
 	ui.Row(c).FillWidth().Items(ui.Start).Gap(8).Children(func() {
 		ui.Row(c.Part("title")).Width(runConfigFormLabelWidth).MinHeight(28).Shrink(0).Items(ui.Center).Gap(4).Children(func() {
 			ui.Text(c, label)

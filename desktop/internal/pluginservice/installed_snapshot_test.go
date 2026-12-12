@@ -3,12 +3,14 @@ package pluginservice
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
@@ -45,23 +47,74 @@ func snapshotEntry(t *testing.T, id, version, manifest string) pluginmanager.Ent
 	return pluginmanager.Entry{Installed: pluginpkg.Installed{ID: id, Version: version, Path: directory}, Enabled: true}
 }
 
-// This fictional declaration exercises the installed-file readers. Install-time
-// schema validation is covered separately by the Core contract tests.
-const snapshotManifest = `{
-	"id":"dev.lithe.test.snapshot","version":"1.0.0","displayName":"Snapshot",
-	"languages":[{"id":"snapshot","fileExtensions":[".snapshot"]}],
-	"languageServers":[{"languageID":"snapshot"}],
-	"buildSystems":[{"id":"snapshot-build","displayName":"Snapshot Build"}],
-	"vcsProviders":[{"id":"snapshot-vcs","displayName":"Snapshot VCS"}],
-	"debugAdapters":[{"id":"snapshot-debug","displayName":"Snapshot Debug","launch":{"transport":"stdio","process":{"launch":{"kind":"packaged","path":"fixture"}}}}],
-	"ui":{"toolWindows":[{"id":"snapshot-window","title":"Before","text":"Snapshot"}],"commands":[{"id":"snapshot-command","title":"Before","toolWindowID":"snapshot-window"}]},
-	"outputLinkMatchers":[{"id":"snapshot-link","pattern":"snapshot"}]
-}`
+// fixtureDeclaration reads a contract fixture manifest that Core validates, renamed to id along
+// with the tool window and command IDs the plugin ID owns, for a test to adjust before
+// encodeManifest.
+func fixtureDeclaration(t *testing.T, rel, id string) map[string]any {
+	t.Helper()
+	data, err := os.ReadFile(contractfixture.Path("fixtures/" + rel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var named struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(data, &named); err != nil || named.ID == "" {
+		t.Fatalf("fixture %s has no id: %v", rel, err)
+	}
+	var declaration map[string]any
+	if err := json.Unmarshal([]byte(strings.ReplaceAll(string(data), named.ID, id)), &declaration); err != nil {
+		t.Fatal(err)
+	}
+	return declaration
+}
+
+func encodeManifest(t *testing.T, declaration map[string]any) string {
+	t.Helper()
+	data, err := json.Marshal(declaration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// snapshotDeclaration is one valid manifest that every snapshot consumer reads something from:
+// the tool-reference-launch fixture's script language, server, debug adapter and output link,
+// joined with the Go Modules build system, the Subversion provider and one text tool window with
+// its command. title names the window and the command.
+func snapshotDeclaration(t *testing.T, id, title string) map[string]any {
+	t.Helper()
+	declaration := fixtureDeclaration(t, "run/tool-reference-launch.plugin.json", id)
+	build := fixtureDeclaration(t, "build-systems/build-command-stdout.plugin.json", id)
+	vcs := fixtureDeclaration(t, "vcs/vcs-provider.plugin.json", id)
+	declaration["buildSystems"] = build["buildSystems"]
+	declaration["vcsProviders"] = vcs["vcsProviders"]
+	window, command := id+".window", id+".open"
+	declaration["ui"] = map[string]any{
+		"toolWindows": []any{map[string]any{"id": window, "title": title, "placement": "right", "text": "Snapshot"}},
+		"commands":    []any{map[string]any{"id": command, "title": title, "toolWindowID": window, "placements": []any{"commandPalette"}}},
+	}
+	requires := declaration["requires"].(map[string]any)
+	for _, capability := range []string{"buildSystems", "vcsProviders", "ui"} {
+		requires[capability] = 0
+	}
+	declaration["requiresTools"] = append(declaration["requiresTools"].([]any), vcs["requiresTools"].([]any)...)
+	declaration["permissions"] = append(declaration["permissions"].([]any), "process.build", "process.vcs", "ui.contribute")
+	declaration["activationEvents"] = append(declaration["activationEvents"].([]any),
+		"onBuildSystem:go", "onVcsRoot:svn", "onView:"+window, "onCommand:"+command)
+	return declaration
+}
+
+func snapshotManifest(t *testing.T, id string) string {
+	t.Helper()
+	return encodeManifest(t, snapshotDeclaration(t, id, "Before"))
+}
 
 func TestInstalledToolWindowKeepsPackageIconDeclaration(t *testing.T) {
-	manifest := strings.Replace(snapshotManifest, `"title":"Before","text":"Snapshot"`,
-		`"title":"Before","text":"Snapshot","icon":{"path":"icons/light.svg","darkPath":"icons/dark.svg","mode":"original"}`, 1)
-	entry := snapshotEntry(t, "dev.lithe.test.snapshot", "1.0.0", manifest)
+	declaration := snapshotDeclaration(t, "dev.lithe.test.snapshot", "Before")
+	window := declaration["ui"].(map[string]any)["toolWindows"].([]any)[0].(map[string]any)
+	window["icon"] = map[string]any{"path": "icons/light.svg", "darkPath": "icons/dark.svg", "mode": "original"}
+	entry := snapshotEntry(t, "dev.lithe.test.snapshot", "1.0.0", encodeManifest(t, declaration))
 	service := &Service{kernel: &fakeKernel{}}
 	windows, err := service.ToolWindows(context.Background(), []pluginmanager.Entry{entry})
 	want := pluginicons.Declaration{Path: "icons/light.svg", DarkPath: "icons/dark.svg", Mode: "original"}
@@ -77,17 +130,18 @@ func TestInstalledSnapshotKeepsOneManifestAcrossConsumers(t *testing.T) {
 	ctx := context.Background()
 	kernel := &snapshotKernel{fakeKernel: &fakeKernel{}}
 	service := &Service{kernel: kernel}
-	entry := snapshotEntry(t, "dev.lithe.test.snapshot", "1.0.0", snapshotManifest)
+	manifest := snapshotManifest(t, "dev.lithe.test.snapshot")
+	entry := snapshotEntry(t, "dev.lithe.test.snapshot", "1.0.0", manifest)
 	snapshot, err := service.ReadInstalled(ctx, []pluginmanager.Entry{entry})
 	if err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(entry.Installed.Path, pluginpkg.ManifestFile)
-	if err := os.WriteFile(path, []byte(`{"ui":{"toolWindows":[{"id":"changed","title":"After"}]}}`), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(encodeManifest(t, snapshotDeclaration(t, "dev.lithe.test.snapshot", "After"))), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	languages, err := service.LoadLanguagesFromSnapshot(ctx, snapshot)
-	if err != nil || len(languages) != 1 || languages[0].ID != "snapshot" {
+	if err != nil || len(languages) != 1 || languages[0].ID != "script" {
 		t.Fatalf("languages = %+v, %v", languages, err)
 	}
 	windows, err := snapshot.ToolWindows()
@@ -99,15 +153,15 @@ func TestInstalledSnapshotKeepsOneManifestAcrossConsumers(t *testing.T) {
 		t.Fatalf("commands = %+v, %v", commands, err)
 	}
 	builds, err := snapshot.BuildPlugins()
-	if err != nil || len(builds) != 1 || builds[0].Systems["snapshot-build"].DisplayName != "Snapshot Build" {
+	if err != nil || len(builds) != 1 || builds[0].Systems["go"].DisplayName != "Go Modules" {
 		t.Fatalf("builds = %+v, %v", builds, err)
 	}
 	vcs, err := snapshot.VcsPlugins()
-	if err != nil || len(vcs) != 1 || vcs[0].Providers[0].ID != "snapshot-vcs" {
+	if err != nil || len(vcs) != 1 || vcs[0].Providers[0].ID != "svn" {
 		t.Fatalf("VCS = %+v, %v", vcs, err)
 	}
 	debug, err := snapshot.DebugPlugins()
-	if err != nil || len(debug) != 1 || debug[0].Adapters[0].ID != "snapshot-debug" {
+	if err != nil || len(debug) != 1 || debug[0].Adapters[0].ID != "script" {
 		t.Fatalf("debug = %+v, %v", debug, err)
 	}
 	links, err := snapshot.OutputLinkSources()
@@ -115,15 +169,15 @@ func TestInstalledSnapshotKeepsOneManifestAcrossConsumers(t *testing.T) {
 		t.Fatalf("links = %+v, %v", links, err)
 	}
 	sources, err := snapshot.SearchLanguageSources()
-	if err != nil || len(sources) != 1 || sources[0].LanguageID != "snapshot" {
+	if err != nil || len(sources) != 1 || sources[0].LanguageID != "script" {
 		t.Fatalf("search languages = %+v, %v", sources, err)
 	}
 	tools := snapshot.ToolchainPlugins()
-	if len(tools) != 1 || !bytes.Equal(tools[0].Manifest, []byte(snapshotManifest)) {
+	if len(tools) != 1 || !bytes.Equal(tools[0].Manifest, []byte(manifest)) {
 		t.Fatalf("toolchains = %+v", tools)
 	}
 	generators := snapshot.GeneratorPlugins()
-	if len(generators) != 1 || !bytes.Equal(generators[0].Manifest, []byte(snapshotManifest)) {
+	if len(generators) != 1 || !bytes.Equal(generators[0].Manifest, []byte(manifest)) {
 		t.Fatalf("generators = %+v", generators)
 	}
 	if kernel.selections != 1 {
@@ -148,12 +202,12 @@ func TestInstalledSnapshotKeepsOneManifestAcrossConsumers(t *testing.T) {
 func TestInstalledSnapshotPreservesPartialResultsAndReadErrors(t *testing.T) {
 	ctx := context.Background()
 	service := &Service{kernel: &snapshotKernel{fakeKernel: &fakeKernel{}}}
-	healthy := snapshotEntry(t, "dev.lithe.test.healthy", "1.0.0", snapshotManifest)
-	missing := snapshotEntry(t, "dev.lithe.test.missing", "1.0.0", snapshotManifest)
+	healthy := snapshotEntry(t, "dev.lithe.test.healthy", "1.0.0", snapshotManifest(t, "dev.lithe.test.healthy"))
+	missing := snapshotEntry(t, "dev.lithe.test.missing", "1.0.0", snapshotManifest(t, "dev.lithe.test.missing"))
 	if err := os.Remove(filepath.Join(missing.Installed.Path, pluginpkg.ManifestFile)); err != nil {
 		t.Fatal(err)
 	}
-	badVersion := snapshotEntry(t, "dev.lithe.test.bad-version", "invalid", snapshotManifest)
+	badVersion := snapshotEntry(t, "dev.lithe.test.bad-version", "invalid", snapshotManifest(t, "dev.lithe.test.bad-version"))
 	snapshot, err := service.ReadInstalled(ctx, []pluginmanager.Entry{missing, healthy, badVersion})
 	if !errors.Is(err, os.ErrNotExist) || !errors.Is(err, ErrPackageRead) || !strings.Contains(err.Error(), badVersion.Installed.ID) {
 		t.Fatalf("missing joined read/selection diagnostics: %v", err)
@@ -253,5 +307,67 @@ func TestInstalledSnapshotKeepsTheManifestSizeLimit(t *testing.T) {
 	snapshot, err := service.ReadInstalled(context.Background(), []pluginmanager.Entry{entry})
 	if !errors.Is(err, ErrPackageRead) || len(snapshot.ToolchainPlugins()) != 0 {
 		t.Fatalf("oversized manifest = %+v, %v", snapshot, err)
+	}
+}
+
+func TestInstalledSnapshotIsolatesCorruptManifestsRejectedByCoreJSONParser(t *testing.T) {
+	ctx := context.Background()
+	service := &Service{kernel: &snapshotKernel{fakeKernel: &fakeKernel{}}}
+
+	healthyDecl := snapshotDeclaration(t, "dev.lithe.test.healthy", "HealthyTitle")
+	healthyDecl["displayName"] = "HEALTHY_ESCAPE_TOKEN"
+	healthyRaw := strings.ReplaceAll(encodeManifest(t, healthyDecl), "HEALTHY_ESCAPE_TOKEN", `Healthy \\uD800 \uD83D\uDE00`)
+	healthy := snapshotEntry(t, "dev.lithe.test.healthy", "1.0.0", healthyRaw)
+
+	loneHigh := snapshotEntry(t, "dev.lithe.test.lone-high", "1.0.0", `{"id":"dev.lithe.test.lone-high","displayName":"Bad \uD800"}`)
+	loneLow := snapshotEntry(t, "dev.lithe.test.lone-low", "1.0.0", `{"id":"dev.lithe.test.lone-low","displayName":"Bad \uDC00"}`)
+	badUTF8 := snapshotEntry(t, "dev.lithe.test.bad-utf8", "1.0.0", "{\"id\":\"dev.lithe.test.bad-utf8\",\"displayName\":\"\xff\"}")
+	deepJSON := snapshotEntry(t, "dev.lithe.test.deep", "1.0.0",
+		`{"id":"dev.lithe.test.deep","extra":`+strings.Repeat("[", 200)+strings.Repeat("]", 200)+`}`)
+
+	entries := []pluginmanager.Entry{loneHigh, healthy, loneLow, badUTF8, deepJSON}
+	snapshot, err := service.ReadInstalled(ctx, entries)
+	if err != nil {
+		t.Fatalf("ReadInstalled unexpected error = %v", err)
+	}
+
+	windows, winErr := snapshot.ToolWindows()
+	if !errors.Is(winErr, ErrPackageRead) {
+		t.Fatalf("ToolWindows err = %v, want ErrPackageRead", winErr)
+	}
+	if len(windows) != 1 || windows[0].PluginID != healthy.Installed.ID {
+		t.Fatalf("ToolWindows = %+v, err = %v, want healthy plugin intact", windows, winErr)
+	}
+	for _, corruptID := range []string{loneHigh.Installed.ID, loneLow.Installed.ID, badUTF8.Installed.ID, deepJSON.Installed.ID} {
+		if !strings.Contains(winErr.Error(), corruptID) {
+			t.Fatalf("ToolWindows err = %v, missing %s", winErr, corruptID)
+		}
+	}
+
+	commands, cmdErr := snapshot.ToolCommands()
+	if !errors.Is(cmdErr, ErrPackageRead) || len(commands) != 1 || commands[0].PluginID != healthy.Installed.ID {
+		t.Fatalf("ToolCommands = %+v, %v", commands, cmdErr)
+	}
+
+	languages, langErr := service.LoadLanguagesFromSnapshot(ctx, snapshot)
+	if !errors.Is(langErr, ErrPackageRead) || len(languages) != 1 || languages[0].ID != "script" {
+		t.Fatalf("LoadLanguagesFromSnapshot = %+v, %v", languages, langErr)
+	}
+
+	summaries, sumErr := service.InstalledSummaries(ctx, entries)
+	if !errors.Is(sumErr, ErrPackageRead) || len(summaries) != len(entries) {
+		t.Fatalf("InstalledSummaries = %+v, %v", summaries, sumErr)
+	}
+	foundHealthySummary := false
+	for _, row := range summaries {
+		if row.Entry.Installed.ID == healthy.Installed.ID {
+			foundHealthySummary = true
+			if len(row.Summary.Capabilities) == 0 {
+				t.Fatalf("healthy summary lost capabilities: %+v", row.Summary)
+			}
+		}
+	}
+	if !foundHealthySummary {
+		t.Fatalf("InstalledSummaries missing healthy plugin: %+v", summaries)
 	}
 }

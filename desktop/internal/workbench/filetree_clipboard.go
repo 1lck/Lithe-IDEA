@@ -74,7 +74,7 @@ func (a *App) treePasteFrom(p *project, n *treeNode, surface actionSurface) {
 	}
 	dir := treeFolderOf(n)
 	clip := p.tree.clip
-	if a.rejectRemovalWrite(p, "project_tree_paste", dir) {
+	if dir != "" && a.rejectTreeWrite(p, "project_tree_paste", true, dir) {
 		return
 	}
 	a.performed("workspace.file.paste", surface)
@@ -115,11 +115,14 @@ func (a *App) treePasteFrom(p *project, n *treeNode, surface actionSurface) {
 			if !cut && p.tree.clip.revision == clip.revision && slices.Equal(p.tree.clip.paths, clip.paths) {
 				p.tree.clip = treeClipboard{}
 			}
-			writePaths := []string{dir}
+			var writePaths []string
+			if dir != "" {
+				writePaths = append(writePaths, dir)
+			}
 			if cut {
 				writePaths = append(writePaths, clip.paths...)
 			}
-			if a.rejectRemovalWrite(p, "project_tree_paste", writePaths...) {
+			if len(writePaths) > 0 && a.rejectTreeWrite(p, "project_tree_paste", true, writePaths...) {
 				p.tree.endWrite()
 				return
 			}
@@ -140,7 +143,7 @@ type pastedTreeMove struct {
 }
 
 func (a *App) commitTreePaste(p *project, dir string, files []string, cut bool, clip treeClipboard) {
-	root, kernel := p.root, a.kernel
+	root, kernel, tree := p.root, a.kernel, &p.tree
 	a.background(p, 0, func(ctx context.Context) func(*App) {
 		var moved []pastedTreeMove
 		var failed error
@@ -163,7 +166,7 @@ func (a *App) commitTreePaste(p *project, dir string, files []string, cut bool, 
 					continue
 				}
 			}
-			entry, err := pasteTreeEntry(ctx, kernel, root, dir, source, cut)
+			entry, err := pasteTreeEntry(ctx, kernel, tree, root, dir, source, cut)
 			if err != nil {
 				failed = err
 				continue
@@ -199,7 +202,7 @@ func (a *App) commitTreePaste(p *project, dir string, files []string, cut bool, 
 
 // Native I/O supplies facts; Core chooses each name and performs exclusive writes.
 // Replan only after an actual collision, with a bounded retry budget.
-func pasteTreeEntry(ctx context.Context, kernel Kernel, root, dir, source string, cut bool) (core.WorkspaceEntry, error) {
+func pasteTreeEntry(ctx context.Context, kernel Kernel, tree *fileTree, root, dir, source string, cut bool) (core.WorkspaceEntry, error) {
 	if kernel == nil {
 		return core.WorkspaceEntry{}, errors.ErrUnsupported
 	}
@@ -229,7 +232,14 @@ func pasteTreeEntry(ctx context.Context, kernel Kernel, root, dir, source string
 			}
 			entry, err = kernel.RenameWorkspaceEntry(ctx, root, filepath.ToSlash(rel), target)
 		} else {
+			if tree != nil && tree.reserveCopyTarget(target) != copyTargetReserved {
+				existing = append(existing, names[0])
+				continue
+			}
 			entry, err = kernel.CopyWorkspaceEntryFrom(ctx, root, filepath.Dir(source), filepath.Base(source), target)
+			if tree != nil {
+				tree.releaseCopyTarget(target)
+			}
 		}
 		var refusal *core.Error
 		if !errors.As(err, &refusal) || refusal.Code != core.CodeEntryExists {

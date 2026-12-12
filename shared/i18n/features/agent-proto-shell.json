@@ -1,0 +1,435 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.agents.header.openTab",
+      "description": "Visible Agent header label for moving the conversation into an editor tab.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.header.dock",
+      "description": "Visible Agent header label for docking the conversation in the Agent tool window.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.messageCount",
+      "description": "Number of messages in a recorded Agent session.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.history.messageCountOne",
+      "description": "Single message in a recorded Agent session.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.subagentCount",
+      "description": "Number of child agents in a recorded Agent session.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.history.subagentCountOne",
+      "description": "Single child agent in a recorded Agent session.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.metaAge",
+      "description": "Relative update age in a recorded Agent session metadata row.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "age": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.record.readOnlyPreview",
+      "description": "Explains that a recorded Agent session is a read-only preview that continues when a message is sent.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.record.warmingBanner",
+      "description": "Indicates that the CLI is starting in the background while previewing a recorded Agent session.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.record.openTab",
+      "description": "Action to open a recorded Agent session in an editor tab.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.record.bannerBack",
+      "description": "Returns from a recorded Agent session to the history list.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.overview.sessionTitle",
+      "description": "Floating Agent session overview heading.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.overview.reviewLabel",
+      "description": "Floating overview row for reviewing changed files.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.overview.reviewValue",
+      "description": "Changed file count in the floating overview.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.overview.reviewValueOne",
+      "description": "Single changed file in the floating overview.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.overview.planLabel",
+      "description": "Floating overview plan row.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.overview.planValue",
+      "description": "Completed and total tasks in the floating overview.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "done": "string",
+        "total": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.overview.usageLabel",
+      "description": "Floating overview context usage row.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.overview.usageValue",
+      "description": "Context usage percentage in the floating overview.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "percent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.editorList.heading",
+      "description": "Heading when all Agent sessions are open in editor tabs.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.editorList.hint",
+      "description": "Explains the actions on Agent editor-session cards.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.editorList.subNeedsUser",
+      "description": "Editor session subtitle while waiting for the user.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.editorList.subWorking",
+      "description": "Editor session subtitle during a turn.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.editorList.subPaused",
+      "description": "Editor session subtitle when paused.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.editorList.subTab",
+      "description": "Editor session subtitle in the default state.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.editorList.dockBack",
+      "description": "Dock an editor session back in the Agent sidebar.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.editorList.newInSidebar",
+      "description": "Opens the Agent picker for a sidebar conversation.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.switcher.search",
+      "description": "Search the open Agent conversations in the switcher popover.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.filterAllAgents",
+      "description": "All readable agents and their count in the History filter.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.history.filterScopeShort",
+      "description": "Heading for the scope choices in the History filter popover.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.filter.title",
+      "description": "Title shown inside the History filter popover.",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.history.filter.scopeProject",
+      "description": "Project scope label in the History filter popover.",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.history.filter.agentHeading",
+      "description": "Agent section heading in the History filter popover.",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.history.filter.reset",
+      "description": "Reset action in the History filter popover.",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.switcher.searchPlaceholder",
+      "description": "Search the open Agent conversations in the switcher popover.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.switcher.searchPlaceholderOne",
+      "description": "Search the single open Agent conversation in the switcher popover.",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.switcher.location",
+      "description": "Agent name and host for an open conversation.",
+      "platforms": ["desktop"],
+      "parameters": {"agent": "string", "location": "string"}
+    },
+    {
+      "id": "desktop.agents.picker.title",
+      "description": "Title of the picker for starting an Agent conversation.",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.picker.titleTab",
+      "description": "Title of the picker for starting an Agent conversation in an editor tab.",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.picker.keys",
+      "description": "Keyboard shortcuts available in the Agent picker.",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.picker.searchLabel",
+      "description": "Accessible label for searching installed Agent plugins.",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.picker.searchPlaceholder",
+      "description": "Search prompt for installed Agent plugins.",
+      "platforms": ["desktop"],
+      "parameters": {"count": "string"}
+    },
+    {
+      "id": "desktop.agents.picker.searchPlaceholderOne",
+      "description": "Search prompt when one Agent plugin is installed.",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.picker.noMatches",
+      "description": "Empty state when no installed Agent matches the search.",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.picker.installedCount",
+      "description": "Number of installed agents shown in the picker footer.",
+      "platforms": ["desktop"],
+      "parameters": {"count": "string"}
+    },
+    {
+      "id": "desktop.agents.picker.installedCountOne",
+      "description": "Single installed agent count shown in the picker footer.",
+      "platforms": ["desktop"]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.agents.header.openTab": "Open in Tab",
+      "desktop.agents.header.dock": "Dock to Sidebar",
+      "desktop.agents.history.messageCount": "· {count} messages",
+      "desktop.agents.history.messageCountOne": "· 1 message",
+      "desktop.agents.history.subagentCount": "{count} subagents",
+      "desktop.agents.history.subagentCountOne": "1 subagent",
+      "desktop.agents.history.metaAge": "· {age}",
+      "desktop.agents.record.readOnlyPreview": "Read-only preview · Send to continue",
+      "desktop.agents.record.warmingBanner": "Starting the CLI…",
+      "desktop.agents.record.openTab": "Open in Tab",
+      "desktop.agents.record.bannerBack": "‹ Back",
+      "desktop.agents.overview.sessionTitle": "SESSION OVERVIEW",
+      "desktop.agents.overview.reviewLabel": "Review changes",
+      "desktop.agents.overview.reviewValue": "{count} files ›",
+      "desktop.agents.overview.reviewValueOne": "1 file ›",
+      "desktop.agents.overview.planLabel": "Plan",
+      "desktop.agents.overview.planValue": "{done}/{total}",
+      "desktop.agents.overview.usageLabel": "Context used",
+      "desktop.agents.overview.usageValue": "{percent}%",
+      "desktop.agents.editorList.heading": "All open conversations are in editor tabs",
+      "desktop.agents.editorList.hint": "Click a card to switch to its tab, or click ↙ on the right to dock it back in the sidebar.",
+      "desktop.agents.editorList.subNeedsUser": "{agent} · Waiting for you",
+      "desktop.agents.editorList.subWorking": "{agent} · Running",
+      "desktop.agents.editorList.subPaused": "{agent} · Paused",
+      "desktop.agents.editorList.subTab": "{agent} · Editor tab",
+      "desktop.agents.editorList.dockBack": "Move back to sidebar",
+      "desktop.agents.editorList.newInSidebar": "+ Choose an AI plugin to start in the sidebar…",
+      "desktop.agents.switcher.search": "Search conversations",
+      "desktop.agents.switcher.searchPlaceholder": "Search {count} open conversations…",
+      "desktop.agents.switcher.searchPlaceholderOne": "Search 1 open conversation…",
+      "desktop.agents.switcher.location": "{agent} · {location}",
+      "desktop.agents.history.filterAllAgents": "All installed agents ({count})",
+      "desktop.agents.history.filterScopeShort": "Scope",
+      "desktop.agents.history.filter.title": "Filter history",
+      "desktop.agents.history.filter.scopeProject": "Whole project",
+      "desktop.agents.history.filter.agentHeading": "Filter by AI plugin",
+      "desktop.agents.history.filter.reset": "Reset filters",
+      "desktop.agents.picker.title": "Choose an AI plugin to start a conversation",
+      "desktop.agents.picker.titleTab": "Choose an AI plugin to start in an editor tab",
+      "desktop.agents.picker.keys": "↑↓ · ↵ · Esc",
+      "desktop.agents.picker.searchLabel": "Search installed AI plugins",
+      "desktop.agents.picker.searchPlaceholder": "Search {count} installed AI plugins…",
+      "desktop.agents.picker.searchPlaceholderOne": "Search 1 installed AI plugin…",
+      "desktop.agents.picker.noMatches": "No matching AI plugins",
+      "desktop.agents.picker.installedCount": "{count} installed plugins",
+      "desktop.agents.picker.installedCountOne": "1 installed plugin"
+    },
+    "zh-CN": {
+      "desktop.agents.header.openTab": "标签页打开",
+      "desktop.agents.header.dock": "停靠侧栏",
+      "desktop.agents.history.messageCount": "· {count} 条消息",
+      "desktop.agents.history.messageCountOne": "· 1 条消息",
+      "desktop.agents.history.subagentCount": "{count} 个子代理",
+      "desktop.agents.history.subagentCountOne": "1 个子代理",
+      "desktop.agents.history.metaAge": "· {age}",
+      "desktop.agents.record.readOnlyPreview": "历史只读预览 · 发送消息即无缝续聊",
+      "desktop.agents.record.warmingBanner": "正在后台预热 CLI…",
+      "desktop.agents.record.openTab": "标签页",
+      "desktop.agents.record.bannerBack": "‹ 返回历史",
+      "desktop.agents.overview.sessionTitle": "会话概览",
+      "desktop.agents.overview.reviewLabel": "审阅变更",
+      "desktop.agents.overview.reviewValue": "{count} 文件 ›",
+      "desktop.agents.overview.reviewValueOne": "1 文件 ›",
+      "desktop.agents.overview.planLabel": "任务计划",
+      "desktop.agents.overview.planValue": "{done}/{total}",
+      "desktop.agents.overview.usageLabel": "上下文占用",
+      "desktop.agents.overview.usageValue": "{percent}%",
+      "desktop.agents.editorList.heading": "当前打开的会话都在编辑器标签页中",
+      "desktop.agents.editorList.hint": "点击卡片可跳转到对应标签页，或点击右侧「↙」将其停靠回侧栏。",
+      "desktop.agents.editorList.subNeedsUser": "{agent} · 等待你的确认",
+      "desktop.agents.editorList.subWorking": "{agent} · 运行中",
+      "desktop.agents.editorList.subPaused": "{agent} · 已暂停",
+      "desktop.agents.editorList.subTab": "{agent} · 标签页",
+      "desktop.agents.editorList.dockBack": "移回侧栏",
+      "desktop.agents.editorList.newInSidebar": "+ 选择 AI 插件在侧栏新建…",
+      "desktop.agents.switcher.search": "搜索进行中的会话",
+      "desktop.agents.switcher.searchPlaceholder": "搜索进行中的会话（{count}）…",
+      "desktop.agents.switcher.searchPlaceholderOne": "搜索进行中的会话（1）…",
+      "desktop.agents.switcher.location": "{agent} · {location}",
+      "desktop.agents.history.filterAllAgents": "全部已安装插件（{count}）",
+      "desktop.agents.history.filterScopeShort": "范围",
+      "desktop.agents.history.filter.title": "筛选历史会话",
+      "desktop.agents.history.filter.scopeProject": "整个项目",
+      "desktop.agents.history.filter.agentHeading": "按 AI 插件筛选",
+      "desktop.agents.history.filter.reset": "重置筛选",
+      "desktop.agents.picker.title": "选择 AI 插件新建对话",
+      "desktop.agents.picker.titleTab": "选择 AI 插件（在普通标签页新建）",
+      "desktop.agents.picker.keys": "↑↓ · ↩ · Esc",
+      "desktop.agents.picker.searchLabel": "搜索已安装 AI 插件",
+      "desktop.agents.picker.searchPlaceholder": "搜索 {count} 个已安装 AI 插件…",
+      "desktop.agents.picker.searchPlaceholderOne": "搜索 1 个已安装 AI 插件…",
+      "desktop.agents.picker.noMatches": "未找到匹配的 AI 插件",
+      "desktop.agents.picker.installedCount": "已安装 {count} 个插件",
+      "desktop.agents.picker.installedCountOne": "已安装 1 个插件"
+    }
+  }
+}

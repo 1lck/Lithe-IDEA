@@ -521,14 +521,22 @@ func signal(ch chan struct{}) {
 	}
 }
 
+// alwaysKeepDebugEvent reports DEBUG events that are already bounded and redacted upstream
+// and belong in default logs even when detailed diagnostics are off (for example, language-server
+// stderr lines shown in the LSP Logs tab).
+func alwaysKeepDebugEvent(event string) bool {
+	return event == "lsp.stderr.received"
+}
+
 // Emit queues one event. It never blocks on I/O: when the queue is full the event is dropped
 // and counted, and the writer later records the loss as a log.dropped event. WARN and ERROR
-// have reserved room; DEBUG is accepted only while diagnostics are on. Fields are copied, so
-// the caller may reuse the map.
+// have reserved room; DEBUG is accepted while diagnostics are on, except bounded upstream
+// diagnostics such as lsp.stderr.received which are always kept. Fields are copied, so the
+// caller may reuse the map.
 func (s *Store) Emit(level core.LogLevel, event, op string, fields map[string]any) {
 	at := s.now()
 	s.mu.Lock()
-	if s.stopped || (level == core.LevelDebug && !at.Before(s.diagnosticUntil)) {
+	if s.stopped || (level == core.LevelDebug && !alwaysKeepDebugEvent(event) && !at.Before(s.diagnosticUntil)) {
 		s.mu.Unlock()
 		return
 	}

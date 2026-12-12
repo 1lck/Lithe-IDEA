@@ -381,12 +381,9 @@ func TestBrowserOpensOnlyHTTPAddresses(t *testing.T) {
 
 func TestContentProviderRegistrationRules(t *testing.T) {
 	service, _, workspace, _ := openWorkbenchService(t)
-	for _, scheme := range []string{"file", "https", "JAR", "1jar", "", "a b", "lithe"} {
-		_, refusal := respond(t, service, "a", "documents/registerContentProvider", `{`+contextJSONOf(workspace)+`,"scheme":"`+scheme+`","function":"documents.read"}`)
-		if refusal == nil || refusal.Code != codeInvalidParams {
-			t.Errorf("scheme %q: %+v", scheme, refusal)
-		}
-	}
+	// Malformed and reserved schemes and function IDs never reach the host: Core
+	// refuses them before forwarding (the content provider cases of Core's
+	// backend/function-protocol.json fixture). The host owns what follows.
 	// A valid scheme still needs a running session that registered the function.
 	if _, refusal := respond(t, service, "a", "documents/registerContentProvider", `{`+contextJSONOf(workspace)+`,"scheme":"jdt","function":"documents.read"}`); refusal == nil || refusal.Code != CodePreconditionFailed {
 		t.Fatalf("no session = %+v", refusal)

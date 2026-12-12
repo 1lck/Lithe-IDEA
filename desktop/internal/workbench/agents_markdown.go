@@ -93,6 +93,9 @@ func (md *agentMarkdown) cancelUserLinks() {
 }
 
 const (
+	// agentProseFontSize and agentProseLineHeight match `.assistant-prose` (prototype.html:940, 13px * 1.62).
+	agentProseFontSize   = 13
+	agentProseLineHeight = 21.06
 	// agentCodeCopyMargin is the space between a code block's copy button and the block's top
 	// and right edges.
 	agentCodeCopyMargin = 5
@@ -270,12 +273,8 @@ func (a *App) layoutAgentMarkdown(md *agentMarkdown) {
 		return
 	}
 	palette := a.hoverPalette()
-	size, spacing := a.theme.Metrics.FontSizeM, 1.58
-	if md.owner != nil && md.owner.tab != 0 {
-		size, spacing = a.theme.Metrics.FontSizeM+0.5, 1.65
-	}
 	key := agentMarkdownKey{
-		width: md.width, size: size, lineHeight: float32(math.Round(float64(size) * spacing)),
+		width: md.width, size: agentProseFontSize, lineHeight: agentProseLineHeight,
 		face: a.fonts.editor.face, palette: palette.version, revision: md.revision, tokens: md.tokens != nil,
 		bare: md.bare,
 	}
@@ -303,13 +302,13 @@ func (a *App) layoutAgentMarkdown(md *agentMarkdown) {
 // raised surface, links in the accent's text color and code in the editor's colors.
 func (a *App) agentMarkdownLook() components.MarkdownLook {
 	look := components.MarkdownLookFor(a.theme)
-	tones := a.agentTones()
-	look.Text, look.Muted, look.Link = a.colors.Text, a.colors.Subtle, tones.accentText
-	look.CodeFill = tones.surface1
-	look.Line = tones.line
-	look.InlineCodeFill = tones.surface2
-	look.Selection = a.colors.Selection
-	look.Radius = agentChangedRadius
+	tokens := a.agentTokens()
+	look.Text, look.Muted, look.Link = tokens.textPrimary, tokens.textMuted, tokens.accentText
+	look.CodeFill = tokens.elevated
+	look.Line = tokens.border
+	look.InlineCodeFill = tokens.surface
+	look.Selection = tokens.editorSelBg
+	look.Radius = agentRadiusMD
 	look.Code = a.hoverPalette().colors
 	return look
 }

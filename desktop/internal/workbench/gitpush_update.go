@@ -65,6 +65,16 @@ func (a *App) updateRejectedPush(p *project, push rejectedPush) {
 	if _, ok := a.kernel.(pushUpdateKernel); !ok {
 		return
 	}
+	if p.log.sync.busy {
+		if p.log.sync.afterSync == nil {
+			p.log.sync.afterSync = func(a *App) {
+				if a.project == p {
+					a.updateRejectedPush(p, push)
+				}
+			}
+		}
+		return
+	}
 	auto := a.settings.AutoUpdateRejectedPush
 	lang := a.language()
 	a.runSyncAt(p, push.root, "git_push_update", pushUpdateLabel(lang, push.branch), nil,
@@ -100,6 +110,9 @@ func (a *App) updateRejectedPush(p *project, push rejectedPush) {
 // changes Git stashes around the update are also kept in local history first.
 func (a *App) confirmPushUpdate(p *project, strategy core.GitPullStrategy) {
 	s := &p.log.sync
+	if s.busy {
+		return
+	}
 	push, autoStash := s.pushUpdate.push, s.pushUpdate.plan.AutoStash
 	s.dialog = syncDialogNone
 	a.performed("git.pushUpdate", surfaceButton)
@@ -208,7 +221,16 @@ func (p *project) waitingPushAt(root string) *waitingPush {
 // its operation to the end. The branch already contains the fetched commits, so Core only pushes
 // unless the remote moved again.
 func (a *App) resumeWaitingPush(p *project, waiting *waitingPush) {
-	p.log.sync.pushUpdate.waiting = nil
+	if p.log.sync.busy {
+		if p.log.sync.afterSync == nil {
+			p.log.sync.afterSync = func(a *App) {
+				if a.project == p && p.waitingPushAt(waiting.push.root) == waiting {
+					a.resumeWaitingPush(p, waiting)
+				}
+			}
+		}
+		return
+	}
 	updater, ok := a.kernel.(pushUpdateKernel)
 	if !ok {
 		return
@@ -218,6 +240,7 @@ func (a *App) resumeWaitingPush(p *project, waiting *waitingPush) {
 		func(ctx context.Context, _ Kernel, _ string) (func(*App), error) {
 			return pushUpdateWork(ctx, p, updater, push, waiting.strategy, false)
 		})
+	p.log.sync.pushUpdate.waiting = nil
 	p.log.sync.done = pushUpdateFailed(push)
 }
 

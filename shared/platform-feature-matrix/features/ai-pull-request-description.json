@@ -5,7 +5,7 @@
   "capability": "用人工智能生成拉取请求标题和描述，预览编辑后由用户确认发布",
   "owner": "AI",
   "verification": "在创建拉取请求表单生成标题和描述，切换预览与编辑；隐藏后重开确认草稿保留，生成过程不发布。取消或切换项目后旧结果不覆盖新表单。",
-  "notes": "生成依赖已配置的人工智能服务和凭据；生成结果只填入草稿。已清理 prCreateState 中未使用的 baseChoice 字段（#2781），创建 PR 表单与基础分支选择行为不变；PR 标题输入框在提交或 AI 生成期间禁用并在结束后恢复（#2911）；AI 生成期间同时禁用 base 分支选择、发布分支与创建 PR 按钮，并在提交、生成、发布与切换 base 时递增 generation 守卫以丢弃过期回调（#2914）。",
+  "notes": "生成依赖已配置的人工智能服务和凭据，支持用户本机配置中的 http:// 与 https:// 端点；生成结果只填入草稿。已清理 prCreateState 中未使用的 baseChoice 字段（#2781），创建 PR 表单与基础分支选择行为不变；PR 标题输入框在提交或 AI 生成期间禁用并在结束后恢复（#2911）；AI 生成期间同时禁用 base 分支选择、发布分支与创建 PR 按钮，并在提交、生成、发布与切换 base 时递增 generation 守卫以丢弃过期回调（#2914）。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -13,6 +13,8 @@
       "desktop/internal/workbench/github_create.go",
       "desktop/internal/workbench/github_create_view.go",
       "desktop/internal/ai/pull_request.go",
+      "desktop/internal/ai/provider.go",
+      "desktop/internal/ai/http_test.go",
       "desktop/internal/workbench/github_prs_test.go",
       "desktop/internal/workbench/disabled_inputs_test.go",
       "desktop/internal/workbench/disabled_inputs_visual_test.go"
@@ -25,6 +27,8 @@
       "desktop/internal/workbench/github_create.go",
       "desktop/internal/workbench/github_create_view.go",
       "desktop/internal/ai/pull_request.go",
+      "desktop/internal/ai/provider.go",
+      "desktop/internal/ai/http_test.go",
       "desktop/internal/workbench/github_prs_test.go",
       "desktop/internal/workbench/disabled_inputs_test.go",
       "desktop/internal/workbench/disabled_inputs_visual_test.go"
@@ -37,6 +41,8 @@
       "desktop/internal/workbench/github_create.go",
       "desktop/internal/workbench/github_create_view.go",
       "desktop/internal/ai/pull_request.go",
+      "desktop/internal/ai/provider.go",
+      "desktop/internal/ai/http_test.go",
       "desktop/internal/workbench/github_prs_test.go",
       "desktop/internal/workbench/disabled_inputs_test.go",
       "desktop/internal/workbench/disabled_inputs_visual_test.go"

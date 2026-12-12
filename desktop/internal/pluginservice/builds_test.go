@@ -133,80 +133,13 @@ func TestBuildPluginsSkipsDisabledPlugins(t *testing.T) {
 // Ensure the manifest stays valid JSON if a future fixture carries a comment.
 var _ = json.Valid
 
-// The Build window shows what a build system declares: command tasks with their categories and
-// target tags, and the scopes its dependency request accepts. A system declaring only project
-// dependencies (the Go modules plugin) must not be asked for those of the whole workspace,
-// which Core refuses (plugin.build.invalidSelection).
-func TestParseBuildSystemsKeepsTaskPresentationAndDependencyScopes(t *testing.T) {
-	systems, err := parseBuildSystems(json.RawMessage(`{"buildSystems": [
-		{
-			"id": "go",
-			"displayName": "Go Modules",
-			"model": {"source": "command"},
-			"dependencies": {"source": "command", "scopes": ["project"], "arguments": []},
-			"tasks": [
-				{"id": "build", "displayName": "Build", "group": "build", "scopes": ["project"], "arguments": []},
-				{"id": "vet", "displayName": "Vet", "description": "Report suspicious code", "group": "verification",
-				 "category": ["Checks", "Static"], "scopes": ["project", "target"], "targetTags": ["application"], "arguments": []}
-			]
-		},
-		{"id": "plain"}
-	]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	goModules := systems["go"]
-	if goModules.Provider {
-		t.Fatal("a command model reads as a provider")
-	}
-	if goModules.Dependencies == nil || len(goModules.Dependencies.Scopes) != 1 || goModules.Dependencies.Scopes[0] != "project" || goModules.Dependencies.Source != "command" {
-		t.Fatalf("dependencies = %+v", goModules.Dependencies)
-	}
-	if len(goModules.Tasks) != 2 {
-		t.Fatalf("tasks = %+v", goModules.Tasks)
-	}
-	if build := goModules.Tasks[0]; build.ID != "build" || build.Source != "" || build.Group != "build" || len(build.Category) != 0 {
-		t.Fatalf("build task = %+v", build)
-	}
-	vet := goModules.Tasks[1]
-	if vet.Description != "Report suspicious code" || len(vet.Category) != 2 || vet.Category[0] != "Checks" || vet.Category[1] != "Static" {
-		t.Fatalf("vet presentation = %+v", vet)
-	}
-	if len(vet.Scopes) != 2 || vet.Scopes[1] != "target" || len(vet.TargetTags) != 1 || vet.TargetTags[0] != "application" {
-		t.Fatalf("vet scopes = %+v", vet)
-	}
-	if systems["plain"].Dependencies != nil {
-		t.Fatal("a system without dependencies offers them")
-	}
-}
-
-// A provider system may read its model and dependencies with commands and use its provider only
-// for runs; the dependency declaration keeps its own source. A run
-// without a name is called after its target, as the contract's run.name says, not after its ID.
-func TestParseBuildSystemsKeepsDependencySourceAndUnnamedRuns(t *testing.T) {
-	systems, err := parseBuildSystems(json.RawMessage(`{"buildSystems": [{
-		"id": "engine",
-		"provider": {"launch": {"kind": "packaged", "path": "provider"}},
-		"model": {"source": "command"},
-		"dependencies": {"source": "command", "scopes": ["workspace", "project"], "arguments": [], "output": "outputFile"},
-		"run": [
-			{"id": "service", "source": "provider", "fromTargets": {"tags": ["service"]}, "execution": "service"},
-			{"id": "tool", "name": "Tool", "source": "provider", "fromTargets": {"tags": ["tool"]}, "execution": "application"}
-		]
-	}]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	engine := systems["engine"]
-	if !engine.Provider || engine.Dependencies == nil || engine.Dependencies.Source != "command" {
-		t.Fatalf("system = %+v, dependencies = %+v", engine, engine.Dependencies)
-	}
-	if len(engine.Runs) != 2 {
-		t.Fatalf("runs = %+v", engine.Runs)
-	}
-	unnamed, named := engine.Runs[0], engine.Runs[1]
-	if unnamed.Name != "" || unnamed.EntryName("ServerMain") != "ServerMain" || unnamed.ActionName("ServerMain") != "ServerMain" {
-		t.Fatalf("the unnamed run is %+v, entry %q, action %q", unnamed, unnamed.EntryName("ServerMain"), unnamed.ActionName("ServerMain"))
+// A run without a name is called after its target, as the contract's run.name says, not after
+// its ID. Which runs Core lists, and with what name, is covered by the installed-contributions
+// fixture.
+func TestBuildRunNamesFollowTheirTarget(t *testing.T) {
+	unnamed, named := BuildRunDeclaration{ID: "service"}, BuildRunDeclaration{ID: "tool", Name: "Tool"}
+	if unnamed.EntryName("ServerMain") != "ServerMain" || unnamed.ActionName("ServerMain") != "ServerMain" {
+		t.Fatalf("the unnamed run's entry %q, action %q", unnamed.EntryName("ServerMain"), unnamed.ActionName("ServerMain"))
 	}
 	if named.EntryName("Main") != "Tool Main" || named.ActionName("Main") != "Tool" {
 		t.Fatalf("the named run's entry %q, action %q", named.EntryName("Main"), named.ActionName("Main"))

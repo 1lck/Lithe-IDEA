@@ -76,22 +76,24 @@ func (a *App) startProcessRun(p *project, configuration core.RunConfiguration) *
 // thread. The plan is bounded by the run preparation time; the process runs until it
 // exits, the user stops it or the project closes.
 func (a *App) launchProcessRun(p *project, op *buildOperation, id string) {
-	root, kernel, language := p.root, a.kernel, a.language()
+	root, kernel, language, logs := p.root, a.kernel, a.language(), a.logSink
 	automatic := automaticShellRuns(p.runConfigs.list)[id]
 	a.background(p, 0, func(ctx context.Context) func(*App) {
 		bounded, cancel := context.WithTimeout(ctx, runPreparationTimeout)
 		defer cancel()
 		prepare, release := op.bind(bounded)
 		defer release()
-		process, cleanup, err := a.startConfiguredProcess(prepare, ctx, kernel, language, root, id, automatic, func(text string) {
+		process, span, cleanup, err := a.startConfiguredProcess(prepare, ctx, kernel, language, logs, root, id, automatic, func(text string) {
 			a.streamBuildOutput(p, op, text)
 		})
 		defer cleanup()
 		if err != nil {
+			span.finishStartError(ctx, op, err, err)
 			return func(a *App) { a.finishBuildError(p, op, err) }
 		}
 		a.post(func(a *App) { a.attachProcess(p, op, process) })
 		err = process.Wait()
+		span.finishExit(ctx, op, err, err)
 		return func(a *App) { a.finishBuildRun(p, op, err) }
 	})
 }
@@ -103,11 +105,11 @@ func (a *App) launchProcessRun(p *project, op *buildOperation, id string) {
 // taken on it. automaticShell says the configuration is a shell script run whose
 // interpreter is left automatic; only then may a Windows run fall back to an installed
 // POSIX shell outside the run's PATH.
-func (a *App) startConfiguredProcess(prepare, run context.Context, kernel Kernel, language i18n.Language, root, id string, automaticShell bool, output func(string)) (*buildprocess.Process, func(), error) {
+func (a *App) startConfiguredProcess(prepare, run context.Context, kernel Kernel, language i18n.Language, logs core.LogEmitter, root, id string, automaticShell bool, output func(string)) (*buildprocess.Process, *runProcessSpan, func(), error) {
 	cleanup := func() {}
 	scratch, err := os.MkdirTemp("", inlineScriptDirectoryPattern)
 	if err != nil {
-		return nil, cleanup, err
+		return nil, nil, cleanup, err
 	}
 	cleanup = func() {
 		if err := os.RemoveAll(scratch); err != nil {
@@ -116,7 +118,7 @@ func (a *App) startConfiguredProcess(prepare, run context.Context, kernel Kernel
 	}
 	plan, err := kernel.CreateRunLaunchPlan(prepare, root, id, filepath.Join(scratch, "script"))
 	if err != nil {
-		return nil, cleanup, err
+		return nil, nil, cleanup, err
 	}
 	spec, err := a.processRunSpec(prepare, root, plan, automaticShell)
 	if errors.Is(err, errRunProgramNotFound) {
@@ -129,10 +131,11 @@ func (a *App) startConfiguredProcess(prepare, run context.Context, kernel Kernel
 		err = prepare.Err()
 	}
 	if err != nil {
-		return nil, cleanup, err
+		return nil, nil, cleanup, err
 	}
+	span := startRunProcessSpan(run, logs, spec.Executable)
 	process, err := buildprocess.Start(run, spec, func(_ buildprocess.Stream, text string) { output(text) })
-	return process, cleanup, err
+	return process, span, cleanup, err
 }
 
 // processRunSpec turns a launch plan into the process to start: the executable found, the

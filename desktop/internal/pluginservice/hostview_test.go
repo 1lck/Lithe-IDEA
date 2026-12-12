@@ -309,9 +309,9 @@ func TestCallViewValidationActivationPatchRejectionAndClose(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, _, err := service.CallView(ctx, ViewCall{PluginID: pluginID, Manifest: manifest, Function: "bad function"}); err == nil {
-		t.Fatal("invalid function ID was accepted")
-	}
+	// A view's function comes from a manifest Core validated, and Core's function
+	// request refuses one the session did not register; the host keeps no copy of
+	// the function ID rule (#1892).
 
 	// Close on a stopped backend returns without starting it.
 	if view, changed, err := service.CallView(ctx, ToolWindowViewCall(ToolWindow{
@@ -458,9 +458,6 @@ func TestCallViewCancellationCancelsBackendOperation(t *testing.T) {
 }
 
 func TestWatchViewAndHostRefreshEnforcePluginSessionAndContext(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-
 	kernel := newViewHostTestKernel()
 	pluginRoot := t.TempDir()
 	manifest := loadViewPanelManifestWithoutTools(t)
@@ -488,6 +485,11 @@ func TestWatchViewAndHostRefreshEnforcePluginSessionAndContext(t *testing.T) {
 
 	workspace := service.Contexts.Open(t.TempDir())
 	otherWorkspace := service.Contexts.Open(t.TempDir())
+
+	// The interaction deadline starts after the fixture packages are installed.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
 	session, err := service.Host.EnsureBackend(ctx, pluginID)
 	if err != nil {
 		t.Fatal(err)

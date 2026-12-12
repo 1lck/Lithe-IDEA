@@ -24,12 +24,6 @@ const (
 	contentProviderTimeout = 30 * time.Second
 )
 
-// reservedSchemes are the schemes the host or the platform resolves itself.
-var reservedSchemes = map[string]bool{
-	"about": true, "blob": true, "data": true, "file": true, "ftp": true, "http": true, "https": true,
-	"javascript": true, "lithe": true, "mailto": true, "untitled": true, "ws": true, "wss": true,
-}
-
 // VirtualDocument is a read-only document without a file.
 type VirtualDocument struct {
 	URI string
@@ -66,41 +60,10 @@ func (s *Service) registerContentProviders(host VirtualDocumentHost) error {
 	return s.HostServices.Register(methodRegisterContentProvider, s.handleRegisterContentProvider)
 }
 
-// validScheme is a URI scheme: a letter, then letters, digits, "+", "-" or ".", at
-// most 64 characters, lowercase.
-func validScheme(scheme string) bool {
-	if scheme == "" || len(scheme) > 64 {
-		return false
-	}
-	for i := 0; i < len(scheme); i++ {
-		c := scheme[i]
-		switch {
-		case c >= 'a' && c <= 'z':
-		case i > 0 && (c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.'):
-		default:
-			return false
-		}
-	}
-	return true
-}
-
-// validFunctionID is a plugin function ID: the contract's key alphabet plus "." and "/".
-func validFunctionID(id string) bool {
-	if id == "" || len(id) > 128 {
-		return false
-	}
-	for i := 0; i < len(id); i++ {
-		c := id[i]
-		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
-		case c == '.' || c == '_' || c == ':' || c == '-' || c == '/':
-		default:
-			return false
-		}
-	}
-	return true
-}
-
+// handleRegisterContentProvider records a scheme's binding. Core has already refused a
+// malformed or reserved scheme and a malformed function ID before forwarding the request
+// (plugin-rpc host params), so the host checks only what Core cannot see: the session
+// that owns the function, and the window's other providers.
 func (s *Service) handleRegisterContentProvider(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
 	var request struct {
 		Context  ContextRef `json:"context"`
@@ -113,9 +76,6 @@ func (s *Service) handleRegisterContentProvider(ctx context.Context, params json
 	caller, workspace, refusal := s.workspaceRequest(ctx, request.Context)
 	if refusal != nil {
 		return nil, refusal
-	}
-	if !validScheme(request.Scheme) || reservedSchemes[request.Scheme] || !validFunctionID(request.Function) {
-		return nil, failure(codeInvalidParams, "The scheme is malformed or reserved, or the function is not a function ID.")
 	}
 	session := s.Host.Running(caller.PluginID)
 	if session == nil || session.Session.ID != caller.SessionID || !session.hasFunction(request.Function) {

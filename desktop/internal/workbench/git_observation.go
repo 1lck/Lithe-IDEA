@@ -95,8 +95,9 @@ type gitObservation struct {
 	// worktreeAt is when the working tree last changed (gitObserveNow). Only the window thread
 	// stores it; a read waiting for a quiet working tree loads it in the background.
 	worktreeAt atomic.Int64
-	// readAt is when the last status read of this observation started (gitObserveNow), from which
-	// the next read of a working-tree change keeps gitWorktreeInterval.
+	// readAt is when the last status read of the project ended (gitObserveNow, gitReadFinished),
+	// from which the next read of a working-tree change keeps gitWorktreeInterval: a read that
+	// takes longer than the interval still leaves the interval free of reads.
 	readAt int64
 	// hurry is closed to end the wait of a running read for a quiet working tree when a metadata
 	// change arrives: that read reads nothing and the next one takes both. nil while no read waits.
@@ -386,7 +387,9 @@ func (a *App) scheduleGitObservation(p *project) {
 		}
 		return
 	}
-	if !o.full && len(o.paths) == 0 && !o.worktree {
+	// A working-tree change waits for the status read that runs; its end schedules the change
+	// (gitReadFinished).
+	if !o.full && len(o.paths) == 0 && (!o.worktree || p.gitRead.generation != 0) {
 		return
 	}
 	paths, full, worktree := o.paths, o.full, o.worktree
@@ -524,8 +527,9 @@ func (a *App) finishGitObservation(p *project, scope gitChangeScope) {
 		a.refreshBlameAnnotates(p)
 	}
 	if scope.status {
-		// The read starts after every working-tree change reported so far.
-		o.worktree, o.readAt = false, gitObserveNow()
+		// The read starts after every working-tree change reported so far, or follows the read
+		// that runs (loadGit).
+		o.worktree = false
 		a.loadGit(p)
 	}
 	a.scheduleGitObservation(p)

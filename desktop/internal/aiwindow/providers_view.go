@@ -207,6 +207,9 @@ func (w *window) currentValues(c ui.C, agent agents.ProvidersAgent) {
 		profile, profileSource = agent.Profile.Name, agent.Profile.Source
 	}
 	w.valueRow(c.Part("model"), agent, agents.ProviderOpSetModel, i18n.Shared(w.lang, "desktop.aiWindow.providers.model"), model, modelSource)
+	if recovery, ok := w.model.modelCLIRecovery(agent.Agent, model); ok {
+		w.modelCLIUpdateRow(c.Part("cli-update"), recovery)
+	}
 	w.rule(c.Part("r1"))
 	w.valueRow(c.Part("provider"), agent, agents.ProviderOpSetCurrent, i18n.Shared(w.lang, "desktop.aiWindow.providers.provider"), provider, providerSource)
 	if agent.Profile == nil && len(agent.Profiles) == 0 {
@@ -217,6 +220,17 @@ func (w *window) currentValues(c ui.C, agent agents.ProvidersAgent) {
 	for i, item := range agent.Profiles {
 		w.profileRow(c.KeyInt(i), item, profile == item.Name)
 	}
+}
+
+func (w *window) modelCLIUpdateRow(c ui.C, recovery agents.CLIRecovery) {
+	agent, _ := w.model.agent(recovery.Agent)
+	ui.Row(c).FillWidth().PadX(14).PadY(6).Gap(8).Items(ui.Center).Children(func() {
+		ui.Wrap(c, i18n.SharedFormat(w.lang, "desktop.agents.cliRecovery.description", map[string]string{"version": recovery.Version, "model": recovery.Model})).
+			Color(w.pal.amber).FontSize(11.5).Grow(1).Shrink(1)
+		if w.textButton(c.Part("update"), i18n.SharedFormat(w.lang, "desktop.agents.cliRecovery.action", map[string]string{"agent": agent.Name}), icons.Download, buttonAction, false) {
+			c.After(func() { w.model.askRecoveryUpdate(recovery) })
+		}
+	})
 }
 
 // valueRow is a current value: its name, the value, where it comes from, and the button that

@@ -25,6 +25,7 @@ type pageScenario struct {
 // pageScenarios are every page, tab and dialog of the window: the visual capture saves the
 // captured ones, and TestEveryPagePaints paints all of them.
 func pageScenarios() []pageScenario {
+	cliRecovery := agents.CLIRecovery{Agent: alphaKey, Workspace: "/example/project", Path: cliPath("alpha"), Version: "1.4.0", Model: "test-model-large"}
 	scenarios := []pageScenario{
 		{id: "restore-partial", page: PageProviders, captured: true, setUp: func(m *Model) {
 			m.providers.restoreReport = restoreReport{open: true, agent: m.agentName(betaKey), result: skippedRestoreFixture(2)}
@@ -221,6 +222,18 @@ func pageScenarios() []pageScenario {
 		}},
 		{id: "providers-notice", page: PageProviders, setUp: func(m *Model) {
 			m.providers.notice = "agentProviders.overridden"
+		}},
+		{id: "providers-cli-recovery", page: PageProviders, captured: true, setUp: func(m *Model) {
+			m.opts.CLIs = newFakeCLIs()
+			m.opts.Agents = cliAgents
+			m.opts.cliRecovery = func(key string) (agents.CLIRecovery, bool) {
+				return cliRecovery, key == cliRecovery.Agent
+			}
+		}},
+		{id: "providers-cli-recovery-confirm", page: PageProviders, captured: true, setUp: func(m *Model) {
+			m.opts.CLIs = newFakeCLIs()
+			m.opts.Agents = cliAgents
+			m.askUpdateFor([]string{cliRecovery.Agent}, cliRecovery)
 		}},
 		{id: "providers-agent-states", page: PageProviders, captured: true, setUp: func(m *Model) {
 			source := m.opts.Source.(*fakeSource)

@@ -592,9 +592,11 @@ func (a *App) loadGitOperation(p *project) {
 			}
 			h.operation, h.markerPaths = state, markers
 			// An operation finished outside Lithe takes the push that waited for it along: the
-			// user pushes again themselves. A continue of Lithe's own in flight decides instead.
-			if state.Kind == "" && !h.busy && p.waitingPushAt(root) != nil {
-				p.log.sync.pushUpdate.waiting = nil
+			// user pushes again themselves.
+			if state.Kind == "" && !h.busy {
+				if waiting := p.waitingPushAt(root); waiting != nil {
+					p.log.sync.pushUpdate.waiting = nil
+				}
 			}
 			// With nothing active in another repository, the window shows the project's own again.
 			if state.Kind == "" && h.operationRoot != "" {
@@ -638,8 +640,10 @@ func (a *App) controlGitOperation(p *project, control string) {
 		// A push waits for this operation: it goes out once the operation is over, so read
 		// whether continuing or skipping ended it or stopped at the next conflict.
 		finished := false
+		var stateErr error
 		if err == nil && waiting != nil && control != core.GitOperationAbort {
-			state, stateErr := kernel.GitOperationState(ctx, root)
+			var state core.GitOperation
+			state, stateErr = kernel.GitOperationState(ctx, root)
 			finished = stateErr == nil && state.Kind == ""
 		}
 		return func(a *App) {
@@ -647,6 +651,9 @@ func (a *App) controlGitOperation(p *project, control string) {
 			if err != nil {
 				a.notifyError(i18n.SharedFormat(a.language(), "git.operationError", map[string]string{"error": reviewReason(err)}))
 				a.operationFailed("git_"+control, err)
+			} else if stateErr != nil {
+				a.notifyError(i18n.SharedFormat(a.language(), "git.operationError", map[string]string{"error": reviewReason(stateErr)}))
+				a.operationFailed("git_operation_state", stateErr)
 			} else {
 				a.notifySuccess(i18n.Shared(a.language(), "desktop.git.operationControlled"))
 			}
@@ -654,6 +661,11 @@ func (a *App) controlGitOperation(p *project, control string) {
 				switch {
 				case err == nil && control == core.GitOperationAbort:
 					p.log.sync.pushUpdate.waiting = nil
+				case stateErr != nil:
+					p.log.sync.pushUpdate.waiting = nil
+					if waiting.push.review != nil {
+						a.notifyOperationAction(i18n.SharedFormat(a.language(), "git.operationError", map[string]string{"error": reviewReason(stateErr)}), "", i18n.Shared(a.language(), "desktop.gitReview.pushReviewAction"), waiting.push.review)
+					}
 				case finished:
 					a.resumeWaitingPush(p, waiting)
 				}
