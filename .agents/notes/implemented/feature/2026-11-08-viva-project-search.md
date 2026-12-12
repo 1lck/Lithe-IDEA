@@ -63,6 +63,10 @@ Core 解析的路径/glob 表达式；没有模块模型时不执行模块查询
 越出工作区。项目关闭后异步释放 Core 索引，避免跨项目累积内存。界面只展示
 失败状态并记录目录事件，不把用户的查询正文写入日志。
 
+搜索框聚焦时，上下键应移动结果列表的选中项。Viva 的单行输入框会先处理光标移动，
+仅在窗口层监听按键会漏掉这两个键（#3016）。在输入框的 `OnKey` 中把上下键交给
+`everywhereKey`，沿用它对输入法组合状态、修饰键和结果边界的检查。其余键保持原来的处理顺序。
+
 ## 考虑过的备选方案
 
 - 一直复用现有索引而不接文件监听，会在外部编辑后产生静默漏报，不能采用。
@@ -107,6 +111,8 @@ Viva 按钮配方，和其他页签一致。上面的文件类选项只作用于
 避免插件市场等现有候选列表出现额外结果。
 
 ## 验证
+
+- `TestEverywhereQueryArrowsSelectAndOpen` 从窗口向搜索框发键，检查文件名和正文命中时的选择、焦点和打开位置。直接调用按键处理函数无法发现输入框拦截按键的问题。
 
 - `scripts/desktop/desktop-go.sh test ./internal/core -run TestWorkspaceSearchUsesCoreOptionsAndRefreshesChanges`：实际 Core 搜索、过滤和增量更新。
 - `scripts/desktop/desktop-go.sh test ./internal/workbench -run TestProjectSearch`：界面输入、选项、结果跳转、原生监听外部变化、索引复用、刷新和过期查询串行。
