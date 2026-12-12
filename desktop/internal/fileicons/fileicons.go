@@ -365,6 +365,46 @@ func ForBuildNode(node BuildNode, dark bool) gfx.Icon {
 	return iconForVariant(variants[0], variants[1], dark)
 }
 
+// symbolKindLimit is one past the largest SymbolKind of the Language Server Protocol, whose
+// kinds are numbered 1 (File) through 26 (TypeParameter).
+const symbolKindLimit = 27
+
+// symbolKindIcons stores the light and dark IntelliJ New UI node icon of each LSP SymbolKind
+// that has one, indexed by the protocol's number. The New UI set has no enum member glyph, so an
+// enum member, a named constant value, draws the constant icon; modules, namespaces and packages
+// all draw the package icon. Kinds the set has no glyph for, such as File, Struct, String,
+// Number, Operator and TypeParameter, have no entry.
+var symbolKindIcons = [symbolKindLimit][2]*gfx.Icon{
+	2:  {&Package, &PackageDark},         // Module
+	3:  {&Package, &PackageDark},         // Namespace
+	4:  {&Package, &PackageDark},         // Package
+	5:  {&Class, &ClassDark},             // Class
+	6:  {&Method, &MethodDark},           // Method
+	7:  {&Property, &PropertyDark},       // Property
+	8:  {&Field, &FieldDark},             // Field
+	9:  {&Constructor, &ConstructorDark}, // Constructor
+	10: {&Enum, &EnumDark},               // Enum
+	11: {&Interface, &InterfaceDark},     // Interface
+	12: {&Function, &FunctionDark},       // Function
+	13: {&Variable, &VariableDark},       // Variable
+	14: {&Constant, &ConstantDark},       // Constant
+	22: {&Constant, &ConstantDark},       // EnumMember
+}
+
+// ForSymbolKind returns the icon of a language server symbol of the given LSP SymbolKind, using
+// its dark variant when dark is set. It reports false for a kind that has no icon, including a
+// number outside the protocol's range; the caller then draws its own fallback.
+func ForSymbolKind(symbolKind int, dark bool) (gfx.Icon, bool) {
+	if symbolKind <= 0 || symbolKind >= symbolKindLimit {
+		return gfx.Icon{}, false
+	}
+	variants := symbolKindIcons[symbolKind]
+	if variants[0] == nil {
+		return gfx.Icon{}, false
+	}
+	return iconForVariant(variants[0], variants[1], dark), true
+}
+
 // fileKind selects the icon family for a file basename.
 func fileKind(name string) kind {
 	lowerName := strings.ToLower(name)

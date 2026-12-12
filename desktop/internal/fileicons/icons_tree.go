@@ -30,7 +30,14 @@
 // - variable.svg: the previous client's nodes/variable.svg, an IntelliJ Community New UI node
 //   icon with a 2000-2023 JetBrains copyright header; the previous NOTICE.txt did not record its
 //   source revision. The same-named icon is present at platform/icons/src/expui/nodes/variable.svg
-//   in revision c7f91397daa3a961b4e78bc634fe467a0a7d9ade.
+//   in revision c7f91397daa3a961b4e78bc634fe467a0a7d9ade, and it is byte for byte the
+//   expui/nodes/variable.svg of revision e8d21e84ee23f99ae7237fbb4530ff2e7c3b47c5.
+// - The symbol kind icons of the Structure tool window and Search Everywhere, each with its _dark
+//   sibling, copied byte for byte from platform/icons/src/expui/nodes/ of revision
+//   e8d21e84ee23f99ae7237fbb4530ff2e7c3b47c5, each file carrying its Apache 2.0 header:
+//   interface.svg, enum.svg, method.svg, constructor.svg, function.svg, field.svg, property.svg
+//   and constant.svg, and variable_dark.svg as the dark sibling of variable.svg. The symbol icons
+//   also reuse class.svg and package.svg above.
 // - db_set_breakpoint.svg, db_verified_breakpoint.svg, db_disabled_breakpoint.svg, and
 //   db_muted_breakpoint.svg (and their _dark siblings): IntelliJ Community classic debugger icons
 //   from platform/icons/src/debugger/ in the previous client's debugger/ assets (copyright headers

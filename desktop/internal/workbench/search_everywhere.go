@@ -229,6 +229,7 @@ func (a *App) closeEverywhere(p *project) {
 	st.discoveryStarted, st.discovering = false, false
 	s.generation++
 	s.query, s.loading, s.matches, s.cursor = "", false, nil, nil
+	st.lspKinds, st.ranked = nil, nil
 	if s.cancel != nil {
 		s.cancel()
 	}

@@ -338,8 +338,13 @@ func (a *App) outlineRowContent(c ui.C, row outlineRow) {
 	ui.Row(c).Shrink(1).Items(ui.Center).Gap(c.Theme().Metrics.GapItem).PadLeft(treeChevron).Children(content)
 }
 
-// symbolBadge declares the kind's letter on a tinted square of its family's color.
+// symbolBadge declares the IntelliJ node icon of the symbol's LSP SymbolKind, in the current
+// look. A kind without an icon keeps its letter on a tinted square of its family's color.
 func (a *App) symbolBadge(c ui.C, kind int) {
+	if icon, ok := fileicons.ForSymbolKind(kind, a.colors.Dark); ok {
+		ui.Icon(c, icon).Size(treelist.Icon, treelist.Icon).Shrink(0)
+		return
+	}
 	color := symbolKindColor(kind, a.colors.Dark)
 	tint := float32(0.14)
 	if a.colors.Dark {
