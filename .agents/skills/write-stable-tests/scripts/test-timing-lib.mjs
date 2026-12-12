@@ -69,7 +69,7 @@ function signalProcessGroup(child, signal) {
 
 function signalDescendantProcesses(rootProcessID, processIDs, signal) {
   // The process-group signal handles ordinary descendants. Signal every known
-  // non-root PID as well because swift-testing may create a new process group.
+  // non-root PID as well in case a child test harness creates a new process group.
   for (const processID of processIDs) {
     if (processID === rootProcessID) continue;
     try {

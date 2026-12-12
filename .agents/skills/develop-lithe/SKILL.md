@@ -5,65 +5,60 @@ description: 在 Lithe 仓库进行实现、重构、缺陷修复、审查、调
 
 # Lithe 开发规范
 
-本 Skill 是 Lithe 编码与验证规则的唯一真源。规则背后的理由和历史取舍记录在 `.agents/notes/` 的 Agent Note 中，本文件只写规则。
+本 Skill 是 Lithe 编码与验证规则的唯一真源。设计理由与历史取舍记在 `.agents/notes/`，本文件只写规则；领域细则拆在 `references/` 下按需读取。
 
 ## 用词约定
 
 | 用词 | 含义 |
 | --- | --- |
 | 必须、不得 | 没有例外。无法满足时停下来告知用户，不得自行放宽。 |
-| 默认 | 除非满足该条写明的例外条件，否则照做。采用例外时在 PR 说明中写明理由。 |
-| 可以 | 允许，但不要求。 |
-| Core | Lithe-core-rust 仓库 `rust/crates/` 下的 crate，C ABI 入口是 `rust/crates/core/`；修订由桌面构建脚本固定。 |
-| 平台层 | `desktop/` 中的 Viva 呈现、系统适配和桥接。 |
-| 原生适配器 | 直接调用操作系统 API 的桌面适配器，以及 Lithe-core-rust 的 `rust/crates/git-host/` 等进程执行 crate。 |
-| 共享契约 | Lithe-core-rust 仓库 `rust/contracts/` 下的接口文档与 schema，以及 `rust/fixtures/` 下的 fixture。这是唯一的一份，本仓库不保存副本；桌面测试通过 `contractfixture.CoreFixture` 读取所链接的 Core 检出。 |
-| 主线程 | Viva 窗口的 UI 线程，以及平台原生窗口要求使用的线程。 |
+| 默认 | 除非满足写明的例外条件，否则照做；采用例外时在 PR 说明中写明理由。 |
+| Core | `Lithe-core-rust` 的 `rust/crates/`（C ABI 入口 `rust/crates/core/`），修订由 `scripts/desktop/build-desktop-core.sh` 固定。 |
+| 平台层 | `desktop/` 中的 Viva（Go）呈现、系统适配和桥接。 |
+| 原生适配器 | 直接调用 OS API 的桌面适配器，以及 `Lithe-core-rust` 的 `rust/crates/git-host/` 等进程执行 crate。 |
+| 共享契约 | `Lithe-core-rust` 的 `rust/contracts/` 与 `rust/fixtures/`（唯一真源，本仓库不存副本；桌面测试经 `contractfixture.CoreFixture` 读取）。 |
+| 主线程 | Viva 窗口的 UI 线程及平台原生窗口要求使用的线程。 |
 
-路径除特别说明外都相对于仓库根目录；本文件中的 Markdown 链接相对于本文件。
+路径除特别说明外均相对于仓库根目录；Markdown 链接相对于本文件。
 
 ## 一、核心要求
 
-以下八条适用于所有改动，完整规则在括号内的章节。
+以下八条适用于所有改动，完整规则见括号内章节或参考页：
 
-1. **性能好、内存少**是产品的首要要求。多个方案都能满足功能时，选择常驻内存更少、主线程工作更少的方案。（第四节）
-2. **可共享的宿主逻辑必须放进 Rust Core。** 先按第三节区分通用规则、工具专属知识和平台 API；通用规则在 Core 实现，工具专属知识在插件，平台层只做原生 I/O 和呈现。（第三节“逻辑归属”）
-3. **修复缺陷不得引入回归。** 先复现、定位根因、写出修复前失败的回归测试，再修改代码。（第八节）
-4. **难以理解的配置和功能必须用 ⓘ 解释。**（第五节“用 ⓘ 解释”）
-5. **用户可修改的配置不得只显示“自动”**，必须显示为“自动（实际生效值）”。（第五节“显示实际生效值”）
-6. **发现无用代码或可重构之处，提交 `refactor` Issue**，不在当前 PR 中顺手处理。（第九节）
-7. **警告、错误和被丢弃的失败必须走日志。** 显示给用户的警告和错误、功能降级、回退、自动恢复、重试耗尽和被丢弃的错误，都必须在处理边界记录一条目录事件；只有封闭清单里的例外可以不记录，并且必须写 `// log-exempt: <类别>：<原因>`。事件只用 Core 目录里声明的，事件 ID、级别和字段键写成常量，由目录测试校验；新增的记录回调必须在每个生产构造处接上真实实现。（[日志接入](references/logging.md)）
-8. **插件的内容只在插件仓库，宿主对具体插件零依赖。** 插件的代码、测试（包括端到端测试）、功能矩阵、界面文案翻译和构建资源说明只在该插件的仓库维护；本仓库和 Core 仓库的代码、测试、CI、功能矩阵和 i18n 词条不得依赖或收录任何具体插件。（第三节“插件归属与宿主零依赖”）
+1. **性能好、内存少**是首要目标。多方案都能实现时，选常驻内存更少、主线程工作更少的方案。（第四节）
+2. **可共享的宿主逻辑必须放进 Rust Core。** 通用规则归 Core，工具专属知识归插件，平台层只做原生 I/O 和呈现。（第三节）
+3. **修复缺陷不得引入回归。** 先复现、定位根因、写出修复前失败的回归测试，再改代码。（第八节）
+4. **难以理解的配置和功能必须用 ⓘ 解释。**（第五节、[设置与交互细则](references/settings-and-ui.md)）
+5. **用户可修改的配置不得只显示“自动”**，必须显示为“自动（实际生效值）”。（第五节、[设置与交互细则](references/settings-and-ui.md)）
+6. **发现无用代码或可重构之处，当次提交 `refactor` Issue**，不在当前 PR 顺手处理；本次改动新造成的无用代码当次删除。（第九节）
+7. **警告、错误和被丢弃的失败必须走统一日志。** 在处理边界记目录事件，例外仅限封闭清单并写 `// log-exempt: <类别>：<原因>`；新增记录回调须在每个生产构造处接上真实实现。（[日志接入](references/logging.md)）
+8. **插件内容只在插件仓库，宿主对具体插件零依赖。** 插件的代码、测试、功能矩阵、i18n 和资源说明只归插件仓库。（第三节、[插件架构与零依赖](references/plugin-architecture.md)）
 
 ## 二、开始前：按任务读取资料
 
-先读改动位置附近的实现和测试，再按下表读取资料。表中没有列出的资料不必预先读取。
+先读改动位置附近的实现与测试，再按下表按需加载，不预读无关文档：
 
 | 任务 | 必须读取 |
 | --- | --- |
-| 调整模块归属、依赖方向或架构边界 | `.agents/notes/implemented/architecture/` 中与该模块相关的 Note |
-| 跨平台行为或共享接口 | Lithe-core-rust 仓库的 `rust/contracts/application-boundary.md`、`rust/contracts/rust-core-api.md` 和 `rust/fixtures/` 下的相关 fixture |
-| 新增插件 API，或把内置工具迁移为插件 | `.agents/notes/implemented/architecture/2026-10-31-plugin-capability-and-domain-boundaries.md` |
-| 创建插件，或为已有插件新增提供者 | `.agents/skills/create-lithe-plugin/SKILL.md` |
-| 编写或审查涉及插件的测试、功能矩阵条目、界面文案或资源说明 | 本文件第三节“插件归属与宿主零依赖” |
-| 界面、控件或视觉交互 | [原版视觉与交互基线](references/macos-ui.md)，以及其中与本次改动相关的 Note |
+| 调整模块归属、依赖方向或架构边界 | `.agents/notes/implemented/architecture/` 中对应模块的 Note |
+| 跨平台行为或共享接口 | `Lithe-core-rust` 的 `rust/contracts/application-boundary.md`、`rust-core-api.md` 及对应 `rust/fixtures/` |
+| 插件 API、内置工具迁移、插件测试/矩阵/i18n/资源边界 | [插件架构与零依赖](references/plugin-architecture.md) 及 `.agents/notes/implemented/architecture/2026-10-31-plugin-capability-and-domain-boundaries.md` |
+| 创建插件或为已有插件新增提供者 | `.agents/skills/create-lithe-plugin/SKILL.md` |
+| 界面、控件、Viva 写法或视觉交互 | [Viva 界面基线与高频易错点](references/viva-ui.md) |
 | 滚动列表、树、表格、日志、长文本或分页列表 | [滚动内容与连续列表](references/scrolling-content.md) |
-| 编辑器模块（`desktop/internal/editor/**`、`desktop/internal/editorview/**`）或它的性能基线 | [编辑器性能基线](references/editor-performance.md) |
-| 工作台中影响启动、打开项目、项目树、搜索、控制台输出、Agent 对话或输入的代码，或工作台性能基线 | [工作台性能基线](references/workbench-performance.md) |
-| 升级 Viva、修复 Viva 缺陷，或改动使用 Viva 命令行工具的脚本 | `.agents/notes/implemented/process/2026-11-11-viva-fork-maintenance-and-commit-pin.md` |
+| 编辑器模块（`desktop/internal/editor/**`、`editorview/**`）或基线 | [编辑器性能基线](references/editor-performance.md) |
+| 工作台启动、打开项目、项目树、搜索、控制台、Agent 对话或输入 | [工作台性能基线](references/workbench-performance.md) |
+| 升级 Viva、修复 Viva 缺陷或改用 Viva CLI 的脚本 | `.agents/notes/implemented/process/2026-11-11-viva-fork-maintenance-and-commit-pin.md` |
 | 分隔条、可调整面板、连续拖动等高频交互 | `.agents/notes/implemented/architecture/2026-09-13-resizable-ui-performance-boundaries.md` |
-| 新增、修改或审查设置 | `.agents/notes/implemented/architecture/2026-10-25-settings-native-configuration-editing.md` 和本文件第五节 |
-| 新增或移动 macOS 设置页 | `.agents/notes/implemented/feature/2026-10-15-macos-settings-hierarchy.md` |
-| 修复缺陷 | 本文件第八节，以及 `.agents/notes/implemented/bug-fix/` 中涉及同一模块的 Note |
-| 新增、迁移或审查日志事件、写入器和诊断采集；新增界面警告或错误；写会丢弃错误的代码 | [日志接入](references/logging.md)，声明规则以固定 Core 修订的 `rust/logging/README.md` 为准 |
+| 新增、修改或审查设置项 / 设置页 | [设置与交互细则](references/settings-and-ui.md)、`.agents/notes/implemented/feature/2026-10-15-macos-settings-hierarchy.md` |
+| 修复缺陷 | 本文件第八节及 `.agents/notes/implemented/bug-fix/` 对应模块 Note |
+| 日志事件、写入器、诊断采集、界面警告/错误、丢弃错误 | [日志接入](references/logging.md) 与固定 Core 修订的 `rust/logging/README.md` |
 | 新增、移动或审查脚本 | [脚本放置与分类](references/scripts.md) |
-| 修改 Lithe-core-rust 的 Rust 代码或测试 | Core 仓库根目录的 [CONTRIBUTING.md](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/CONTRIBUTING.md)，以及本文件第六节“Rust” |
-| 新增需要同步调用的共享纯规则（按键、选择、渲染路径） | 先核对外部 Lithe-core-rust 的现有接口，规则仍归 Rust Core；不能在 Viva 界面新增第二份 |
-| 创建、迁移、更新、归档或审查 Agent Note | `.agents/skills/agent-notes/SKILL.md` |
+| 修改 `Lithe-core-rust` 的 Rust 代码、测试或注释 | [Rust Core 规范](references/rust-core.md) 与 Core 根目录 `CONTRIBUTING.md` |
 | 创建、修改或审查测试及测试基础设施 | `.agents/skills/write-stable-tests/SKILL.md` |
-| 开始修改代码前选择检出，或在新工作树第一次编译 | 本文件第七节“检出与编译缓存复用” |
+| 选择检出、建工作树或复制编译缓存 | [检出与编译缓存复用](references/checkout-and-cache.md) |
 
-发布、提交 Issue、在 Windows 虚拟机中诊断等任务，按 `AGENTS.md` 加载对应 Skill。
+Agent Note、发布、提 Issue、审查、Windows 虚拟机诊断按 `AGENTS.md` 加载对应 Skill。
 
 ## 三、架构与逻辑归属
 
@@ -71,127 +66,49 @@ description: 在 Lithe 仓库进行实现、重构、缺陷修复、审查、调
 
 | 路径 | 职责 |
 | --- | --- |
-| Lithe-core-rust 的 `rust/crates/core/` 及 `core-rules/`、`ai/` 等同级 crate | 共享确定性逻辑：命令、模型、解析、校验、状态规则和 C ABI；修订由 `scripts/desktop/build-desktop-core.sh` 固定 |
-| Lithe-core-rust 的 `rust/crates/git-host/` | 原生子进程执行、管道、临时输入、进程树归属与有界清理 |
-| `desktop/` | Viva（Go）统一客户端：窗口、工作台呈现、平台适配和 Core C ABI 调用。功能仍在迁移，不能因代码存在就视为已验收 |
-| 各插件自己的仓库 | 插件源码、工具专属知识、插件包，以及插件自己的测试（包括端到端测试）、功能矩阵、界面文案翻译和构建资源说明；本仓库不保存这些内容的副本，也不维护第二份 SDK 或插件业务 |
-| `shared/` | 宿主文案的 i18n 词条（`shared/i18n/`）和宿主能力的跨平台功能矩阵（`shared/platform-feature-matrix/`）；不收录插件文案和插件能力，不放编译实现。应用契约与 fixture 只在 Lithe-core-rust 的 `rust/contracts/`、`rust/fixtures/`，本仓库不保存副本 |
-| `scripts/`、`.github/` | 仓库级脚本和 CI 工作流；脚本按[脚本放置与分类](references/scripts.md)放置 |
-
-macOS 旧客户端是视觉与行为对照基线；新客户端共用 Viva 界面，macOS、Windows 和 Linux 的系统适配仍需分别验证。旧 Swift、React/Tauri 和 Monaco 目录已经从本分支移除，历史决策不能当作当前代码位置。
+| `Lithe-core-rust` `rust/crates/core/` 及同级 crate | 共享确定性逻辑：命令、模型、解析、校验、状态规则与 C ABI |
+| `Lithe-core-rust` `rust/crates/git-host/` | 原生子进程执行、管道、临时输入、进程树归属与有界清理 |
+| `desktop/` | Viva（Go）统一客户端：窗口、工作台呈现、平台适配与 Core C ABI 桥接；macOS/Windows/Linux 系统适配仍须分别验证 |
+| 各插件仓库 | 插件源码、工具专属知识、插件包、插件测试、功能矩阵、翻译与构建资源说明 |
+| `shared/` | 宿主 `shared/i18n/` 与 `shared/platform-feature-matrix/`（不收录插件内容、不放编译实现） |
+| `scripts/`、`.github/` | 仓库脚本（见[脚本放置与分类](references/scripts.md)）与 CI 工作流 |
 
 ### 逻辑归属：可共享的逻辑必须放进 Rust Core
 
-目的：平台层只负责呈现和原生 I/O。这样更换界面框架或新增平台时只需重写呈现层，两端行为由同一份实现保证一致。
-
-按下表从上到下判断一段逻辑放在哪里，取第一个匹配的行：
+按顺序匹配第一行决定归属：
 
 | 逻辑 | 位置 |
 | --- | --- |
-| 成熟上游工具已经提供的事实（符号、源码根、模块归属、classpath、编译状态、调试目标等） | 上游工具。Core 只做校验、规范化和流程编排，不保存第二份。见“复用成熟上游” |
-| 某个工具或运行时专属的知识（配置格式及其解析、版本别名、框架参数、工具专属的选择规则） | 该工具的插件。见“插件能力” |
-| 必须调用操作系统或界面框架 API 的操作（文件系统、进程、终端、文件监听、凭据、持久化存储、窗口、渲染、手势、焦点、动画） | 平台层的原生适配器或视图 |
-| 其余全部逻辑 | Core |
+| 成熟上游工具已提供的事实（符号、源码根、模块归属、classpath、编译状态、调试目标等） | 上游工具；Core 只校验、规范化与编排，不存第二份 |
+| 单个工具或运行时专属知识（配置格式解析、版本别名、框架参数、工具专属规则） | 该工具的插件 |
+| 必须调用 OS 或 UI 框架 API 的操作（文件系统、进程、终端、监听、凭据、持久化、窗口、渲染、焦点、动画） | 平台层的原生适配器或视图 |
+| 其余全部逻辑（解析、校验、规范化、匹配、过滤、排序、分组、去重、默认值/“自动”/优先级、状态机、可用性判断、错误码、限额、树/列表投影、分页与差异计算） | **Core** |
 
-“其余全部逻辑”包括：解析、校验、规范化、匹配、过滤、排序、分组、去重；默认值、“自动”值和优先级的解析；状态机和状态转换规则；由业务状态决定的操作可用性（例如能否提交、能否运行）；错误码和诊断码；限额与预算；树和列表的投影、分页窗口计算、差异计算。无论这段逻辑目前只有一端使用还是两端都使用，都适用本规则。
+平台层只保留三类逻辑：单平台系统概念（如 macOS 应用菜单、Windows 注册表）、视图自身呈现状态（布局/动画/焦点/悬停/逐帧偏移）、把 Core 错误/诊断码与参数本地化。
 
-平台层可以保留的逻辑只有三类：
+- 新功能的可共享逻辑必须先在 Core 实现并补齐契约与 fixture，再接入平台层，不得先写在 Go 平台层“以后迁移”。
+- 修改平台层已有的可共享逻辑时必须把改动部分迁入 Core；紧急修复确无法当次迁移时，在 PR 说明理由并建 `refactor` Issue，不得扩大平台层逻辑。
 
-1. 只存在于一个平台的系统概念，例如 macOS 应用菜单、Windows 注册表。
-2. 视图自身的呈现状态：布局尺寸、动画、焦点、悬停、拖动中的临时值、逐帧滚动偏移。
-3. 把 Core 返回的错误码、诊断码和参数转换成本地化文案。
+### 分层边界与复用成熟上游
 
-平台层的职责限于：
-
-1. 把用户输入转换成 Core 命令。
-2. 执行 Core 要求的原生 I/O，并把原始结果交回 Core。需要读取外部数据时，由 Core 指定读什么、读多少；平台层不得先自行过滤或解释，再交给 Core。
-3. 呈现 Core 返回的结构化结果。
-4. 本地化 Core 返回的码和参数。
-
-强制要求：
-
-- 新功能的可共享逻辑必须先在 Core 实现，并补齐共享契约和 fixture，再接入平台层。即使功能只在一个平台上线，也不得先写在 Go 平台层中“以后再迁移”。
-- 修改平台层中已有的可共享逻辑时，必须把被修改的部分迁入 Core。确有理由本次不迁移（例如紧急修复）时，在 PR 说明中写明理由并提交 `refactor` Issue（第九节）；不得在平台层继续扩大这段逻辑。
-- 经过 Core 处理大数据时，跨边界传输按第四节只传增量、分页或可见窗口。
-
-### 分层边界
-
-- Viva 视图负责呈现和用户输入，通过明确的接口调用功能编排；不要让视图直接管理平台进程或重复实现共享规则。
-- `desktop/internal/core/` 是类型化 C ABI 桥接，Core 的命令语义、状态转换与契约不在 Go 桥接层重新实现。
-- 操作系统专属的终端、监听、存储、凭据和窗口行为放在桌面平台适配器；后台 I/O 不得阻塞界面线程。跨平台共用界面不等于已经完成各平台适配。
-- 功能迁移要检查现有平台层是否仍持有共享规则；发现既有债务按第九节建单，不能把临时界面实现误写成 Core 已支持。
-
-### 复用成熟上游
-
-适用于新增或扩展以下能力：语言智能、项目导入、构建建模、依赖解析、编译、格式化、重构、测试发现、运行与调试规划、LSP/DAP 行为。
-
-1. 先查清已打包上游工具的版本、现有能力和官方扩展点，以及许可、分发方式、资源开销和平台支持都满足要求的开源替代。能通过升级或启用已有能力解决的，不得自行实现。
-2. 复用上游时复用完整的子系统。不得只调用其中几个命令，再自行重建它的项目状态、依赖图、生命周期或语义模型。
-3. 上游拥有的事实只以上游为准，Core 不得维护第二份。
-4. 只有以下条件之一成立时才可以自研：上游缺少该能力；上游无法满足已证实的需求；许可不允许分发；实测违反产品约束（包括第四节的性能与内存要求）。自研或扩展需要长期维护的子系统时，必须在所属 Agent Note 中记录证据、被否决的复用方案、职责边界和以后的迁移路径。
-5. 不得超出许可范围逆向、复制、打包专有工具或围绕它做设计。独立实现只能依据公开行为或开放标准，并以许可条款允许为前提。
-6. 验证完整的用户流程（例如“保存 → 同步项目状态 → 构建 → 解析运行路径 → 启动”），不能只验证上游命令被调用。
-
-Lithe 自己负责的是：有界生命周期、取消、过期结果隔离、资源预算、跨平台契约、界面呈现和端到端流程。
+- Viva 视图只做呈现和输入转发，不直接管理平台进程或重复共享规则；`desktop/internal/core/` 只做类型化 C ABI 桥接；后台 I/O 不阻塞主线程。
+- 语言智能、项目导入、构建建模、依赖解析、编译、格式化、重构、测试发现、运行调试与 LSP/DAP 优先复用完整成熟上游子系统，不重建其项目状态或依赖图。只有上游缺失、实测不满足需求/性能/内存或受许可限制时才可自研，并在 Agent Note 记录证据与迁移路径；始终验证完整端到端用户流程。
 
 ### 插件能力
 
-新增能力先判断是否能通过公共扩展点由独立插件提供。语言、构建工具、运行时、VCS、调试器及其他可独立分发的工具集成，优先在插件仓库实现；宿主与 Core 只补通用扩展点。不得把工具专属逻辑改写为 Rust 后就放进 Core，或为省去插件接入而在宿主增加专属实现。
-
-新增插件 API 或把内置工具迁移为插件前，先读第二节列出的插件能力 Note。
-
-1. 只有参与宿主原生的 Build、Run、Test、LSP 或 Debug 工作流时，插件才使用对应的领域契约。文本高亮、文档读写、编辑器动作和插件自有界面使用各自独立的扩展点。例如 HTTP 插件在请求旁显示的运行按钮是编辑器动作，不是 Run Provider。
-2. 每个独立扩展点有自己的类型化契约、权限和生命周期，只包含宿主需要理解的字段；底层复用已有的函数调用、超时和取消机制。宿主需要理解的数据不得通过无类型的私有函数传递；宿主需要理解某项展示数据，也不构成把它放进 Build 或 LSP 契约的理由。
-3. 新增或修改插件 API 必须遵循下方“API 复用与版本演进”，先调查复用，再决定扩展；新增功能不等于需要新版本。
-4. 工具或运行时专属的知识属于插件或成熟上游。宿主和 Core 不得新增以下分支：按工具名或运行时名判断；解析某个工具的私有配置格式；识别某个工具的私有错误码；依赖固定任务 ID 或约定函数名。通用模型中的 ID 不透明；能力之间的关联由插件显式声明，不按名称推断。把按名称的特判改写成封闭枚举（例如 `miseToml | toolVersions`），仍然是特判。
-5. 检验扩展点是否通用：设想接入第二个语义不同的工具。如果必须修改宿主或 Core 才能接入，说明扩展点泄漏了第一个工具的语义，必须先修正扩展点。在宿主中为每种格式各加一个解析器不算通用。
-6. 工具定义（可执行入口、探测方式、环境）、事实提供方（安装位置与作用域）和使用方（按工具 ID 引用）分属不同角色，不得混在一处。
-7. 插件配置由插件负责格式和语义，宿主负责用户确认、版本冲突检测和原子写入。插件专属设置通过插件设置注入点显示，宿主不得为某个工具写固定表单。需要监听的文件由插件声明；宿主统一监听，在变化时让整份查询结果失效，但不得复制工具的配置发现或优先级规则。
-8. 一次性兼容迁移代码必须标明适用版本、删除条件和跟踪 Issue；新的生产路径不得把它当作回退逻辑调用。
+语言、构建工具、运行时、VCS、调试器等独立工具集成优先走插件与通用扩展点，不得把工具专属逻辑或按名称/封闭枚举的特判塞进 Core 或宿主。完整 8 条规则见[插件架构与零依赖](references/plugin-architecture.md)。
 
 #### API 复用与版本演进
 
-- **API-01–45 划分领域，允许在领域内持续扩展，不是封闭的方法清单。** 先查 Core 的 [API 总表](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/shared/plugins/reference/api-catalog.md)及对应契约，复用足够的已有方法、声明和上游扩展点；确有缺口时，可以在合适领域增加通用方法、通知、可选字段或声明，不得仅因总表尚未列出就拒绝扩展。API 编号不是方法数量或版本；新方法按语义归入已有分类，确实不属于任何编号时写 `—`，不得自编新编号；新增编号必须由用户批准（API-45 Agent 于 2026-11-25 批准）。允许扩展不等于允许升版，版本判断遵循以下规则。
-- **插件、语言服务器、构建工具等特有需求，不得提升任何系统 API 版本。** 限制覆盖 `pluginAPIVersion`、`schemaVersion`、`requires` 中的能力版本、进程协议版本和公共文档格式版本，LSP 与构建系统同样适用。工具专属知识留在插件或成熟上游，宿主确需理解的数据用通用、类型化的可选声明表达；不得为特有需求另起能力或协议代号、契约目录来绕过限制。
-- **只有公共、非特有的接口发生变化，才具备提出升版方案的条件；能兼容扩展的仍不升。** 必须先证明已有版本的可选字段、能力发现或其他兼容扩展无法安全表达，并在 PR 中说明公共用途、旧行为为何不能保留、实际受影响的消费者和迁移方式。确需升版时只涉及拥有该变化的版本，不连带提升基础契约或其他能力。安全要求、旧宿主拒绝未知字段或“以后可能需要”，本身都不是升版依据；特有需求无法兼容表达时必须调整方案，不得借局部能力升版放行。
-- **保留已有版本，按实际用法选择已有的最低版本。** 本规则限制引入新版本，不回退、重置或删除已存在的 `1`、`2` 等版本，也不要求所有插件一律填写 `0`。版本支持以当前 Core、目标宿主的实际声明和协议协商为准，不按历史计划或 SDK 版本猜测。
-- 可选字段必须定义省略时的原有行为；未知字段是否允许忽略，要逐种消息核对契约。不升版不代表新插件能在所有旧宿主运行：保持清单和请求的严格校验，不得通过放宽 schema 或解码来伪装兼容；明确支持该扩展的首个 Core 修订、宿主发布版本及旧宿主上的降级或拒绝方式。
-- 不升版也必须在同一个 Core PR 中同步契约文档、schema、fixture、受影响消费者和官方 SDK，按 `AGENTS.md` 的“插件契约只在 Rust Core”登记 API 与协议变化，并完成受影响测试及公共协议变化所需的 SDK 端到端验证。PR 说明必须写明各相关版本是否变化及原因。
-- **API 扩展必须接入现有统一日志系统，并能迅速定位问题。** 按 [日志接入](references/logging.md)明确每个操作的记录方，日志及同一操作的关联记录必须能说明具体 API/操作、执行阶段、真实失败类别和处理结果；不得只剩“操作失败”“内部错误”等模糊摘要。已有 SDK 自动记录的终态不得重复记录，新增记录回调必须在每个生产构造处接上真实实现。敏感上下文按目录字段交给 Core 统一脱敏，保留允许记录的定位线索，不把整个原因抹成泛化失败，也不通过私有字段或自由文本绕过协议与隐私边界。
-- **错误码语义清晰，新增分配不冲突。** 相同错误语义复用已有稳定码，不同语义不得共用一个自定义码；新增稳定字符串及业务 JSON-RPC 编号前，检索全部公共插件契约、Core 和四个 SDK 的分配，不能只查所属领域。标准 JSON-RPC 错误按标准语义使用，业务错误不得占用标准或其他保留编号。契约逐码说明触发条件、所属 API、是否已产生副作用、可否重试及允许的 `details`；代码、fixture、SDK 映射与文档保持一致，已发布编号不得改成另一种含义。
-- **新增或修改的公共插件 API 必须在同一个 Core PR 中补齐 Rust、Go、Node、Java 四个官方 SDK。** 包括对应的调用或处理接口、参数与结果、通知、错误映射和日志接线；不得只更新提出需求的插件所用语言，也不得以已有通用原始请求入口代替应有的 API 支持。按各语言的现有形态实现，SDK 当前覆盖不同不构成只补一种语言的理由。无需立即新增或扩充 example，但相关类型/单元验证与既有四语 SDK 端到端验证仍需完成；示例可以后补，SDK 支持不得推迟。
+- API-01–45 是可扩展的领域分类，先查 Core `api-catalog.md` 复用已有能力，确有缺口在领域内兼容扩展，不得自编新编号。
+- 插件、语言服务器、构建工具的特有需求**不得提升任何系统 API 版本**；能用可选字段兼容表达的公共变化也不升版，且不回退已有高版本。
+- 公共插件 API 扩展必须在同一个 Core PR 内同步契约文档、schema、fixture、日志接线、无冲突错误码、协议登记及 **Rust / Go / Node / Java 四语官方 SDK**，详见[插件架构与零依赖](references/plugin-architecture.md)。
 
 ### 插件归属与宿主零依赖
 
-目的：插件和宿主各自独立开发、测试和发布。宿主的测试结果不得因为某个插件的版本、构建产物或本机检出而改变；插件修改自己的测试、功能矩阵和翻译时，宿主仓库不需要任何改动。
+插件的代码、测试（含端到端）、功能矩阵、翻译和构建资源说明只放在插件仓库。宿主与 Core 的测试、CI、功能矩阵和 `shared/i18n/` 对具体插件零依赖，通用扩展点只用测试内联合成插件（`dev.lithe.test.<name>`）、Core 契约 fixture（`LITHE_PLUGIN_CONTRACT_DIR`）和市场索引快照验证。完整定义与 8 条规则见[插件架构与零依赖](references/plugin-architecture.md)。
 
-定义：
-
-| 用词 | 含义 |
-| --- | --- |
-| 宿主仓库 | 本仓库。本节规则同样适用于 Core 仓库。 |
-| 具体插件 | 一个真实存在的插件，无论它以插件 ID、插件包、插件仓库检出、构建产物还是发布物出现；Lithe-IDEA 组织的插件和第三方插件都算。 |
-| 合成插件 | 测试代码内联的插件清单，只为验证宿主的通用扩展点而写，插件 ID 使用 `dev.lithe.test.<名称>` 这类明显虚构的值。合成插件不是具体插件。 |
-| 插件专属内容 | 只有某个具体插件存在时才有意义的内容：插件的源码、清单、后端、语言服务器和其他打包资源；插件的单元测试、集成测试和端到端测试；插件能力的功能矩阵记录和验证证据；插件文案的翻译；插件构建、打包、打补丁和下载缓存的说明。 |
-
-规则：
-
-1. 插件专属内容只放在该插件自己的仓库，不得提交到宿主仓库或 Core 仓库，也不得在这两个仓库保留副本、摘要或临时版本。
-2. 宿主仓库和 Core 仓库的测试（单元、集成、端到端、基准）与 CI 对具体插件零依赖：
-   - 不得读取具体插件的插件包、仓库检出、构建产物或清单，不得通过环境变量、固定路径、下载或 Git 子模块获取它们。
-   - 不得使用具体插件的真实插件 ID，不得断言某个具体插件的行为。
-   - 不得用“缺少插件时跳过”的写法保留这类测试。跳过的测试仍然把插件知识留在宿主里，而且在 CI 中从不运行。
-3. 验证宿主的通用扩展点时，只使用以下输入：
-   - 测试内联的合成插件，只声明被测扩展点需要的字段。它背后的后端或语言服务器默认由测试自己提供替身。合成插件需要启动通用的外部工具（例如系统安装的 `clangd`）时，测试在缺少该工具时跳过并写明原因，断言只针对宿主的通用行为（会话生命周期、导航、诊断投递），不针对该工具的私有输出格式。
-   - Core 契约 fixture，经 `scripts/desktop/desktop-go.sh` 导出的 `LITHE_PLUGIN_CONTRACT_DIR` 读取（见 `AGENTS.md`“插件契约只在 Rust Core”）。
-   - 插件市场索引快照（`desktop/internal/core/testdata/marketplace/`）。快照可以包含真实条目，用来证明宿主能解析公开索引；断言只针对所有条目共同适用的规则，不得按插件 ID 断言单个条目。
-4. 插件能力的端到端验证（真实语言服务器、构建工具、调试器、插件界面）在插件仓库进行，由插件仓库的测试和 CI 针对宿主或 Core 的固定版本运行。宿主修改通用扩展点、可能影响已发布插件时，在受影响插件的仓库运行它的测试，把结果写进宿主 PR 说明；不得把这些测试搬进宿主仓库。
-5. 宿主的功能矩阵只记录宿主自身的能力：通用扩展点、插件安装与管理、插件市场和宿主自带的工作台功能。具体插件提供的能力不得在 `shared/platform-feature-matrix/` 建条目；宿主条目的证据路径和验证动作不得引用具体插件的测试、插件包或插件仓库。插件在自己的仓库维护自己的功能矩阵。
-6. 插件文案由插件自己翻译：清单中的文案使用插件包的 `l10n/<语言>.json`，插件界面和插件后端返回的文字由插件按界面语言自行翻译。契约当前支持的翻译范围、文件格式和回退顺序，以 Core 插件契约 README 的 Translations 一节为准。宿主 `shared/i18n/` 只放宿主自己的文案；契约无法翻译某段插件文字时，在 Core 扩展插件翻译契约，不得在宿主为某个插件补词条或译文。
-7. 插件构建时下载、生成、打包或打补丁的资源，其来源、校验方式和能否跨工作树复制的说明写在插件仓库。宿主的 `docs/ci-builds.md` 只记录宿主自身构建产生的资源，以及宿主运行时为所有插件统一管理的通用目录（插件安装目录、插件状态目录），不得写某个具体插件的路径或构建步骤。
-8. 宿主的 Skill、Agent Note、文档和代码注释可以链接具体插件的仓库作为示例，但不得把插件的实现细节、测试命令或验证结果写成宿主的规则或宿主的验证证据。
-
-自查：提交前在宿主仓库根目录运行以下命令，结果必须为空。有命中时，按规则 1 到 3 把内容迁到插件仓库、改用合成插件或删除。命令排除了规则 3 允许的插件市场索引快照：
+提交前在仓库根目录运行自查，结果必须为空（第三方插件 ID 与插件专属断言仍须人工复核）：
 
 ```bash
 rg -n -i 'io\.github\.lithe-idea\.|lithe-idea/lithe-plugin-|PLUGIN_(ARCHIVE|MANIFEST|PACKAGE)\b|"plugin-provided"' \
@@ -199,430 +116,151 @@ rg -n -i 'io\.github\.lithe-idea\.|lithe-idea/lithe-plugin-|PLUGIN_(ARCHIVE|MANI
   -g '!desktop/internal/core/testdata/marketplace/**'
 ```
 
-这条命令只能发现 Lithe-IDEA 组织插件的 ID 和仓库、指向插件包的环境变量和插件能力状态这几种常见写法；结果为空不代表符合规则。第三方插件的 ID、按语言或工具命名的测试变量（例如指向某个插件检出的目录变量）和只在宿主测试里描述某个插件行为的断言，仍要按规则 2 逐项检查。
-
-决策原因和被否方案见 `.agents/notes/implemented/architecture/2026-11-14-plugin-owned-tests-matrix-i18n.md`。
-
 ### 共享契约
 
-- 进程之间、语言之间的边界使用 UTF-8 JSON。
-- 标识符使用以 `/` 分隔的工作区相对路径；绝对路径只出现在平台拥有的诊断信息中。
-- 行号从 1 开始；缺失的位置用 `null`；列表和序列化结果的顺序必须确定：相同输入得到相同顺序。
-- 契约要求时，异步操作的状态显式区分 `idle`、`loading`、`ready`、`failed`。
-- 失败返回稳定的错误码和面向用户的消息；平台专属细节放在契约的 `details` 字段。
-- 新增 API 的每个数值错误码（例如 JSON-RPC 的 `error.code`）只对应一种错误，调用方只凭数值码就能分支。方法不存在、参数错误、取消等标准语义使用 JSON-RPC/LSP 标准码；其余错误各自占用服务端自定义区间内的独立码，并在契约文档和 fixture 中列出映射。已发布协议版本中的旧码保持不变，从新版本起区分。
-- 进程型功能保留 `operationID`、取消、超时和过期结果丢弃语义。
-- 新的 Core 命令或字段接入任一平台之前，必须先在 Core 仓库的 `rust/fixtures/` 补充或更新 fixture，与命令在同一个 Core PR 里合入；桌面端再把 `PINNED_CORE_REVISION` 升到包含它的 commit。
-- 以下内容是兼容面，修改时必须同步更新契约文档和所有消费者：命令名、JSON 字段、错误码、C ABI 符号，以及 Core 的公开 Rust 类型、结构体字段和函数签名。除 Viva 桥接外还要检查 Core 仓库及插件等真实消费者；只改 Core 也必须修正受影响调用点。
+- 跨进程/跨语言边界用 UTF-8 JSON；标识符用 `/` 分隔工作区相对路径；行号从 1 开始；缺失位置用 `null`；列表和序列化顺序必须确定。
+- 异步状态显式区分 `idle` / `loading` / `ready` / `failed`；进程型功能保留 `operationID`、取消、超时和过期结果丢弃。
+- 失败返回稳定错误码和面向用户消息（平台细节进 `details`）；新增数值错误码一对一独立分配。
+- 新 Core 命令/字段接入平台前先在 Core `rust/fixtures/` 补 fixture 并升 `PINNED_CORE_REVISION`；修改命令名、JSON 字段、错误码、C ABI 或 Core 公开 Rust 类型/签名时同步全部真实消费者（含跨平台与插件）。
 
 ## 四、性能与内存
 
-定义：
-
-- 性能：用户操作到界面给出结果的延迟、主线程占用时间、启动时间。
-- 内存：Lithe 进程及其启动的全部子进程（语言服务器、调试适配器、Agent、插件后端、WebView 进程）的常驻内存。
-- 热路径：每一帧或每一次按键都会执行的代码，包括绘制、滚动、光标移动、输入处理，以及它们调用的布局、测量和染色读取。
-
-### 规则
-
-**取舍**
-
-1. 多个方案都能满足功能时，选择常驻内存更少、主线程工作更少的方案。选择资源消耗更大的方案时，必须在 PR 说明中写明理由并附实测数据。
-
-**启动与空闲**
-
-2. 功能、插件后端、语言服务器、WebView 和子进程在首次需要时才启动。“需要”指用户的操作已经要用到它的结果，例如打开对应语言的文件、打开对应面板。不得在应用启动或项目打开时，为用户尚未使用的功能预先启动。
-3. 不得新增在应用空闲时持续运行的轮询或定时器。需要感知外部变化时使用文件监听或事件通知；确实只能轮询时，必须设置最小间隔，并在窗口失去焦点或不可见时暂停。
-4. 空闲时不得重绘。没有输入、动画或新的后台结果时不得请求帧；周期性的变化（例如光标闪烁）只请求下一次变化时刻的那一帧。
-
-**上限与释放**
-
-5. 缓存、队列、历史记录、日志缓冲、终端和运行输出缓冲必须有明确上限（条数或字节数）和淘汰策略。上限定义为命名常量或用户可配置项；不得无界增长。
-6. 关闭项目、窗口、面板或编辑器标签时，必须释放它独占的子进程、文件监听、定时器、缓存和 WebView，不得保留到应用退出。
-7. 支持内存上限参数的子进程（例如 JVM 的 `-Xmx`）必须显式设置上限。
-
-**数据与线程**
-
-8. 同一份大数据（文件内容、搜索结果、日志、Git 历史、项目树）只由一层持有完整副本；其他层只持有可见窗口、摘要或标识。
-9. 跨 C ABI、进程间协议和 WebView 消息边界时，只传输增量、分页结果或可见窗口，不得传输全量数据。
-10. 主线程不得执行文件读写、目录遍历、进程启动或探测，以及与数据总量成正比的解析、扫描和排序。这些工作在后台执行，必须可以取消，过期结果必须丢弃。Windows 适配见第六节“Windows 平台适配”。
-11. 诊断、进度、日志、文件变化等高频事件在发送端按批合并：每批只跨边界发送一次，接收端每批只更新一次状态。
-
-**热路径与呈现**
-
-12. 热路径不得为了写法方便而分配堆内存，不得做与文档、列表或日志总长成正比的工作。需要的缓冲放在视图上复用；交给 Viva 画布的字符串必须不可变，不得用 `unsafe` 把复用的缓冲当作字符串。
-13. 一帧的开销只取决于可见范围（视口里的行数和列数），不取决于数据总量或单行长度。
-14. 滚动列表、树、表格、日志和长文本默认虚拟化：只创建视口及预取范围内的行，无论是 Viva 控件还是 WebView 页面中的 DOM 节点。细则和例外见[滚动内容与连续列表](references/scrolling-content.md)。
-15. 拖动、滚动等高频交互中的逐帧状态留在视图本地，不得发布到 workbench 的 `App` 等业务根状态。细则见第二节列出的高频交互 Note。
-
-**测量**
-
-16. 没有数据不得写性能结论。写“更快”“更省内存”时，必须附同一台空闲机器上改动前后的基准结果，用 `benchstat` 或 Viva 的 `perfhistory compare` 对比。测量期间不得同时编译或运行其他负载。
-17. 编辑器模块（`desktop/internal/editor/**`、`desktop/internal/editorview/**`）有固定的基线、预算和硬性规则，见[编辑器性能基线](references/editor-performance.md)。
-18. 工作台窗口的启动、打开项目、项目树、搜索、控制台输出、Agent 流式输出和经窗口输入有固定的基线和预算，见[工作台性能基线](references/workbench-performance.md)。
-
-**依赖**
-
-19. 新增运行时（JVM、Node.js、额外的 WebView 等）或大型依赖前，必须在 PR 说明中给出它对启动时间、常驻内存和安装包体积的影响。
-
-### 验证
-
-改动涉及启动、打开项目、输入、滚动、大文件、长输出或搜索时，在改动前后分别测量相同场景和规模，并在 PR 说明中给出方法、数据和限制。
-
-- 编辑器模块：按[编辑器性能基线](references/editor-performance.md)运行 `scripts/desktop/perf/editor-bench.sh`，附改动前后的对比。基线不是 CI 必跑项，改到编辑器模块的 PR 必须在本地运行。超出预算只报告不阻塞，但 PR 说明必须逐项解释改动新引入的超预算结果。
-- 工作台的启动、打开项目、项目树、搜索、控制台输出、Agent 流式输出和经窗口输入：按[工作台性能基线](references/workbench-performance.md)运行 `scripts/desktop/perf/workbench-bench.sh`，附改动前后的对比。规则与编辑器基线相同：不是 CI 必跑项，超出预算只报告不阻塞，新引入的超预算结果在 PR 说明中逐项解释。
-- 两套基线都测不到的内容：进程启动、原生窗口、GPU、常驻内存、真实 Git、语言服务器和插件进程。改动涉及它们时，在打包后的应用上测量；做不到时必须在 PR 说明中标明该项未验证。Viva 无头基准不能代替这些数据。
-- 不得通过上调预算、删除场景、缩小规模或改动基准文档的生成方式让结果变好看。
+- **取舍与依赖**：优先常驻内存更少、主线程工作更少的方案；选更高消耗方案或引入大型依赖/新运行时前，在 PR 写明理由与实测影响。
+- **启动与空闲**：子进程、LSP、插件后端、WebView 首次按需启动，不得启动/打开项目时预启；禁止空闲常驻轮询（优先监听/事件，必须轮询时设最小间隔并在失焦/不可见时暂停）；空闲不得重绘。
+- **上限与释放**：缓存、队列、历史、日志与输出缓冲必须有命名上限和淘汰策略；关闭项目/窗口/面板/标签即释放独占子进程、监听、定时器和缓存；JVM 等子进程显式设内存上限。
+- **数据与线程**：大数据只由一层持完整副本，跨 C ABI/IPC 只传增量、分页或可见窗口；主线程禁止文件/目录/进程 I/O 及与总量成正比的扫描排序，后台工作必须可取消并丢弃过期结果；高频事件发送端按批合并。
+- **热路径与呈现**：逐帧/每次按键的热路径避免不必要堆分配与全量扫描；交给 Viva 的字符串保持不可变（不得 `unsafe` 复用缓冲）；一帧开销只取决于可见视口；滚动内容默认虚拟化（见[滚动内容与连续列表](references/scrolling-content.md)）；拖动/滚动逐帧状态留在视图本地，不发到 `workbench.App` 根状态。
+- **测量与验证**：无数据不写性能结论，须在同一空闲机对比改动前后。编辑器模块跑 `scripts/desktop/perf/editor-bench.sh`（[编辑器性能基线](references/editor-performance.md)），工作台关键路径跑 `scripts/desktop/perf/workbench-bench.sh`（[工作台性能基线](references/workbench-performance.md)）；不得调高预算、删场景或缩规模；基线测不到的真机/进程/常驻内存项在打包应用上测，做不到则标明未验证。
 
 ## 五、界面与交互
 
-### 共享控件
+### 共享控件与 Viva 易错点
 
-界面改动前必须读 [原版视觉与交互基线](references/macos-ui.md)。Viva 业务视图只提供内容和动作，复用现有共享控件；Windows 也使用同一 Viva 界面，不再引用旧 Tauri 组件路径。
+界面改动前读[Viva 界面基线与高频易错点](references/viva-ui.md)。Viva 业务视图只提供内容与动作，复用现有共享控件，跨平台共用同一套 Viva 界面。
 
 ### UI 改动必须提供无头截图证据
 
-任何 UI 改动（布局、控件、样式、文案、菜单、弹窗和可见交互状态）都必须运行受影响场景的 Viva 无头测试，实际生成并检查 PNG 截图，并把截图附到 PR。PR 内可直接嵌图，或链接到该 PR 可访问、已上传的截图 artifact；本机路径、测试通过日志或一句“已截图”不算提交截图。
+任何 UI 改动（布局、控件、样式、文案、菜单、弹窗、可见交互状态）都必须运行受影响场景的 Viva 无头测试，实际生成并核验 PNG 截图，并在 PR 中直接嵌图或附可访问 artifact 链接（本地路径或日志不算证据）。
 
-- 截图对应本次最终实现，标明场景、主题、语言、尺寸、测试命令与提交；覆盖受影响状态，布局和视觉变化提供改动前后对照，按影响范围覆盖明暗主题与中英文。
-- 复用已有无头用例；没有覆盖时在 UI 所属仓库增加有界、可清理的场景。真实插件界面的用例和截图留在插件仓库，遵守第三节的零依赖边界。现有工作台采集入口见 `desktop/internal/workbench/visual_capture_test.go`；使用前读取其 build tags、环境变量和 fixture 要求，不把跳过的测试当作已采集。
-- 无法生成或上传时，明确标记 UI 验证未完成及原因，补齐后再标记 PR 可评审；不得用旧截图或其他实现的截图替代。无头截图不替代目标平台的原生窗口与系统交互验证。
+- 截图须对应最终提交，标明场景、主题、语言、尺寸、命令与 commit，按影响面覆盖明暗主题、中英文及改动前后对照；复用已有用例或补充有界可清理场景（工作台入口见 `desktop/internal/workbench/visual_capture_test.go`），真实插件界面截图留在插件仓库。
+- 无法生成/上传时明确标明 UI 验证未完成，补齐后再转 ready；无头截图不替代原生窗口与系统交互验证。
 
-### 用 ⓘ 解释难以理解的配置和功能
+### 设置项、ⓘ 说明与真实配置（Source-backed settings）
 
-适用于设置项、设置分组、设置页、插件设置、对话框中的选项，以及面板、页面等有标题的功能区。以下任一条件成立时，必须提供 ⓘ 说明：
+完整细则见[设置与交互细则](references/settings-and-ui.md)，核心硬红线：
 
-1. 名称是专业术语、缩写或工具专有名词，例如 “Prune tags”、“mvnd”。
-2. 有名称没有体现的后果：写入文件、重启进程、访问网络、影响其他项目或丢弃数据。
-3. 有多个取值，只凭取值名称无法区分它们的效果。
-4. 有“自动”模式。ⓘ 中必须说明自动如何决定取值，例如按什么顺序查找。
-
-ⓘ 的内容说明这一项做什么、对用户有什么影响，不得只重复标签文字。只有图标、没有标题的按钮无法放 ⓘ，改用悬停提示，提示写出动作名称，以及第 2 条中的后果。
-
-呈现方式：
-
-- Viva 沿用已有设置视图中的信息按钮和提示交互（见 `desktop/internal/settingswindow/`）；插件设置的 `description` 和插件动作的 `summary` 也通过 ⓘ 或悬停提示显示。图标的提示必须支持鼠标和键盘访问。
-
-不得在控件下方常驻说明段落或说明性小字，不得把说明写进状态标签。每行保持“标签、ⓘ、控件、状态标签”的紧凑结构；状态标签只显示生效值、作用域、来源、是否生效等状态。
-
-需要用户处理或立即知道的信息可以常驻显示：错误、警告、需要重启、空状态、加载中、当前生效值。
-
-ⓘ 文案按本节“界面文案与 i18n”在同一次改动中补齐中英文词条。
-
-### 显示实际生效值，不只写“自动”
-
-适用于用户可以修改的配置项：在用户没有显式设置、取值由自动检测、继承或默认值决定时，界面如何显示当前值。不适用于名称本身含“自动”的功能开关（例如“自动保存”“自动换行”），也不适用于用户不能修改的只读状态。
-
-1. 不得只显示“自动”“默认”或“继承”。必须在括号中写出实际生效值，例如 `自动（JDK 21）`、`自动（项目 mvnw）`、`继承（main）`；英文为 `Automatic (JDK 21)`。控件当前值、下拉选项文本和状态标签都适用。
-2. 没有生效值时，括号中写明原因：`自动（未找到）`、`自动（检测中）`、`自动（读取失败）`。读取失败时同时显示错误。
-3. 括号中的值必须来自运行时实际使用的同一个解析结果（Core 返回的生效值）。界面不得另写一套推测逻辑，否则显示会与实际行为不一致。
-4. 生效值变化（检测完成、来源文件被修改）后，显示必须随之更新。
-5. 使用带参数的 i18n 词条（例如中文 `自动（{value}）`、英文 `Automatic ({value})`），不得拼接字符串。
-
-### 读取并编辑工具的真实配置（Source-backed settings）
-
-适用于非敏感的工具配置，即工具自己的配置文件或配置命令可以读写的值（例如 Git、Maven、JDK 的配置）。
-
-1. 打开设置页只读取，不得写入。通过原生适配器按工具自身的优先级找到实际来源；区分“文件不存在”“使用上游默认值”“读取失败”“本地覆盖”四种情况，不得编造当前值。
-2. 控件显示可编辑的当前值，不得只显示占位符。来源和作用域用状态标签显示，说明放进 ⓘ。继承来的生效值和显式保存的覆盖值必须能区分；未覆盖时按“显示实际生效值”规则显示。
-3. 编辑只修改草稿。写回原生配置前，必须有用户明确的保存或应用操作，并显示写入目标和作用域。不得在按键、失去焦点、离开页面或打开页面时写入；取消时不写入；没有修改时不创建覆盖。
-4. 只写入用户确认的原生来源，不得维护一份工具实际不读取的平行配置。写入时保留无关内容、文件权限、格式支持的注释和秘密字段；使用原子替换并检查冲突：来源在读取之后被修改过时拒绝写入。
-5. 写入成功后，重新读取原生配置和生效值再显示；存在更高优先级的覆盖或需要重新连接时，明确提示。写入失败时保留草稿，不得提示成功。外部重新加载和恢复默认值不得被过期的失焦或离页提交覆盖。
-6. 密码、token、私钥和凭据不得出现在普通输入框、日志、预览或 fixture 中；不得把脱敏占位符当作秘密写回。打包资源只读；来源是继承或只读时，必须让用户明确选择可写的覆盖位置，不得静默提权写入。
-
-优先复用上游的配置读写实现或已有适配器，不另建优先级模型。真正属于 Lithe 自身的偏好可以存放在应用存储中，但必须标明作用域，不得伪装成工具的原生配置。本规则不要求批量迁移与当前任务无关的页面。
-
-验证完整流程：发现 → 回显 → 编辑 → 确认或取消 → 带冲突检查的写入 → 回读 → 重新打开；覆盖秘密字段、写入冲突、读取失败和恢复默认值。平台功能矩阵只记录真实的实现和验证证据。
+- **ⓘ 解释**：专业术语、有隐含后果（写文件/重启/联网/丢数据）、多取值难区分或含“自动”模式的配置与功能区必须配 ⓘ 说明（仅图标按钮用悬停提示），不得在控件下常驻大段说明小字。
+- **显示实际生效值**：用户可改配置不得只写“自动/默认/继承”，必须带括号显示 Core 运行时解析出的实际生效值（如 `自动（JDK 21）`、`自动（未找到）`），使用带参数 i18n 词条。
+- **Source-backed settings**：打开设置页只读不写；编辑只改草稿，用户明确保存才原子写回原生来源并做冲突检查；写后重读回显；敏感字段不得明文回显或落盘日志。
 
 ### 界面文案与 i18n
 
-宿主的所有用户可见文案必须通过共享 i18n 生成。词条的唯一来源是 `shared/i18n/`，格式规则以 `shared/i18n/README.md` 为准。硬编码文案会在系统语言与应用语言不一致时显示错误的语言。
+宿主所有用户可见文案必须走 `shared/i18n/`（规则见 `shared/i18n/README.md`），插件文案由插件自译不得写入 `shared/i18n/`。桌面端一律经 `desktop/internal/i18n` 的 `i18n.Shared` / `i18n.SharedFormat` 读取，不得在 Go 硬编码或分段拼接翻译。
 
-插件提供的文字（清单中的标题和说明、插件界面、插件后端返回的消息）不属于宿主文案，不得写进 `shared/i18n/`。它们由插件自己翻译，宿主显示插件给出的本地化结果，规则见第三节“插件归属与宿主零依赖”规则 6。
-
-Viva 在 macOS、Windows 和 Linux 使用 `desktop/internal/i18n/` 的接口及生成字典；共享词条通过 `i18n.Shared` 读取，带参数的通过 `i18n.SharedFormat` 读取，不能在 Go 字典手写译文。
-
-共同规则：
-
-- Services、Core 和原生适配器不得拼接英文后直接显示；不得把一句话拆成几段分别翻译再拼接，必须使用带参数的词条。唯一的例外是调用方为测试或 Agent 显式注入自有语言包。
-- 新增或修改文案时，在同一次改动中完成：
-  1. 在 `shared/i18n/messages.json`（或 `shared/i18n/features/<feature>.json`）声明词条和参数，平台只标记 `desktop`。参数写成 `{name}` 并声明类型。词库里旧客户端留下的 `macos`、`windows` 字段不再填写，见 `shared/i18n/README.md`。
-  2. 在 `shared/i18n/locales/en-US.json` 和 `shared/i18n/locales/zh-CN.json` 补齐译文。
-  3. 运行 `node scripts/i18n/generate-i18n.mjs`，把生成结果一起提交；不得手改生成文件（`*.generated.*`）。
-  4. 运行第十一节列出的三项 i18n 检查。
-- 检查失败时修改代码或补词条。不得放宽 `scripts/i18n/verify-app-language-localization.mjs`、扩大豁免名单，或把文案藏进变量、常量来绕过检查。只有产品名、示例值、标识符等确实不翻译的内容可以豁免，并在 PR 说明中列出。
-- 上游诊断、用户代码、Agent 返回内容和日志标识不属于界面文案，保持原文，不得翻译或改写。
+新增或修改文案在同一次改动完成：在 `shared/i18n/messages.json`（或 `features/<feature>.json`）声明（平台标 `desktop`，参数 `{name}`）→ 补齐 `en-US.json` 与 `zh-CN.json` → 运行 `node scripts/i18n/generate-i18n.mjs` 提交生成文件（不手改 `*.generated.*`）→ 跑第十一节三项 i18n 检查。不得放宽校验脚本或藏进变量绕过；上游诊断、用户代码、Agent 输出与日志标识保持原文。
 
 ### 滚动内容与连续列表
 
-- 滚动内容默认虚拟化，规则见第四节第 14 条。
-- 每个滚动区域（`ui.List`、`ui.Tree`、`ui.Scroll`、`ui.ScrollAt`）必须调用 `.Scrollbars()` 显示滚动条。Viva 默认不画滚动条，漏掉时没有触控板的用户无法浏览内容。
-- Git 历史、反汇编等连续浏览的分页列表，在滚动接近视口边缘时自动加载下一页，不得要求用户反复点击“加载更多”。内存查看器等离散页面仍可显式翻页。
-- 以上条目的细则、例外和验证要求见[滚动内容与连续列表](references/scrolling-content.md)。
+滚动内容默认虚拟化；每个滚动区（`ui.List`、`ui.Tree`、`ui.Scroll`、`ui.ScrollAt`）必须调用 `.Scrollbars()`；Git 历史、反汇编等连续浏览列表接近视口边缘自动加载下一页。细则见[滚动内容与连续列表](references/scrolling-content.md)。
 
 ## 六、语言与编码约定
 
-遵循相邻代码的风格：命名清晰，类型和函数职责单一，所有权明确，控制流直接。不得夹带无关的清理、推测性的抽象，或现有技术栈不需要的新依赖。
+遵循相邻代码风格：命名清晰、职责单一、所有权明确、控制流直接，不夹带无关清理、推测抽象或多余依赖。
 
 ### Go 与 Viva 桌面客户端
 
-- 使用 `gofmt` 和 `desktop/go.mod` 固定的依赖；测试和构建通过 `scripts/desktop/desktop-go.sh` 接入固定版本的 Core。优先复用已有 Core 编译缓存，不为了普通界面迭代反复触发全量 Rust 构建。
-- Viva 由 `desktop/go.mod` 的 `replace` 固定到 fork [Lithe-IDEA/Lithe-viva](https://github.com/Lithe-IDEA/Lithe-viva) `main` 上的一个 commit，发版只认这个 commit；`desktop/go.mod` 里写的仍是 fork 改名前的路径 `github.com/Lithe-IDEA/viva`，GitHub 会转到新地址。规则和原因见 `.agents/notes/implemented/process/2026-11-11-viva-fork-maintenance-and-commit-pin.md`：
-  - Viva 本身的缺陷或能力缺口在 fork 修复，不在 Lithe 应用层写绕过代码。修复从上游 `main` 切分支，合进 fork `main` 后更新 `replace`，同一分支向 vivaui/viva 提 PR。
-  - fork `main` 同步上游只用 merge，不 rebase、不 force push；`replace` 只指向已在 fork `main` 上的 commit，不提交本地路径替换。
-  - 脚本需要 Viva 命令行工具时，从 `desktop/go.mod` 解析出的源码目录构建，或在 `desktop/` 模块内用不带版本的 `go run github.com/vivaui/viva/cmd/viva`。不得使用 `go run`、`go install` 的 `@<版本>` 写法，它会忽略 `replace`。
-- 可交互界面按第五节“UI 改动必须提供无头截图证据”验证并在 PR 附图；旧 macOS 截图只作外观基线。后台任务、文件监听和测试进程必须有界退出并清理。
-- 界面用 Viva 的 Page 写法（`func (m *model) page(c ui.C)`、`ui.NewPage`），不再新写基于 `*ui.Frame` 的界面；上游会把 Frame 收为底层引擎，应用层不再直接使用。写法以上游 `docs/skills/building-with-viva/SKILL.md` 为准：
-  - 列表、树、菜单、弹窗、提示、表单优先用 `ui.List`、`ui.Tree`、`ui.Menu`/`ui.ContextMenu`、`ui.Modal`/`ui.Drawer`、`ui.Toasts` 和 `ui.TextField` 等，不再自造同类组件。
-  - 属于页面的后台工作用 `ui.Effect`，不再手写“锁 + `Invalidate` + `OnWake`”。
-  - 编辑器、终端等自绘控件用 `ui.Control` 加 `ui.Handlers` 接收输入，不走窗口级分发。
-  - 一个窗口就是一个 Page。Viva main 已删除 `Page.Key/Pointer/Owns/Overlay`，不再支持把 Page 嵌进 Frame 窗口再由宿主转发输入。面板、工具窗口、弹窗写成组件函数（`func (a *App) xxxPanel(c ui.C)`，状态放在模型里），由窗口的 Page 调用；不要为面板单独建 `*ui.Page`，也不要写应用自己的输入路由或命中测试。工作台根窗口已经是一个 Page（`workbench/root.go`）：`pagehost.go` 与各面板单独的 `*ui.Page` 已删除，面板由 `shellMain` 和 `toolBody` 调用；编辑器与终端是 `ui.Control` 加 `ui.Handlers`，拖拽用 `ui.DragState`。详见 `.agents/notes/implemented/architecture/2026-11-10-workbench-root-page-and-viva-upgrade.md`。
-  - 只有通过 `ui.View.Draw` 绘制的组件内部（如编辑器、终端渲染）可以保留 `ui.Frame`。
-  - 逻辑（Core 调用、取消、过期结果隔离、状态转换）与绘制分文件，绘制层只读状态、声明元素和处理本次交互。
-- 同一个父容器里，兄弟元素的 `Key`/`KeyInt` 在一次绘制内必须唯一；重复时 Viva 在 dev 和 release 构建里都会 panic，窗口关闭或打不开。`Key`、`KeyInt`、`Part` 只给下一个元素命名，不建立作用域，只有容器的 `Children` 才建立作用域。规则和原因见 `.agents/notes/implemented/bug-fix/2026-12-04-viva-duplicate-row-keys.md`：
-  - 行名字只取本段代码保证唯一的值。数据来自插件声明的合并、调试适配器或语言服务器的上报、多个仓库或连接目标的并集、用户可编辑列表或远程接口时，用 `desktop/internal/rowkey` 的 `Keys.Next` 生成名字，不用列表下标代替。
-  - 身份由两个字段决定时拼成一个名字 `c.Key(a + "\x00" + b)`；不连写 `c.Key(a).Key(b)` 或 `c.Key(a).Part(b)`，后一次调用会覆盖前一次。
-  - 一组数据的子行放进以该组命名的容器（`ui.Column(c.Key(group.ID)).Children(...)`）；同一个父容器里的多段 `KeyInt` 循环各自包进 `ui.Column(c.Part("…"))`，不用 `i*1000+j` 之类算术拼编号。
-  - 不带名字的分隔线先声明，再调用 `c.Key(...)` 给行命名。
-  - 列表数据可能重复时，补一个“同一条数据出现两次、两行都显示”的回归测试，用 `-tags dev` 运行。
+- 使用 `gofmt` 与 `desktop/go.mod` 固定依赖；所有桌面端 `go` 命令通过 `scripts/desktop/desktop-go.sh` 运行。
+- Viva 固定到 fork [Lithe-IDEA/Lithe-viva](https://github.com/Lithe-IDEA/Lithe-viva) `main` 的 commit（见 `.agents/notes/implemented/process/2026-11-11-viva-fork-maintenance-and-commit-pin.md`）：Viva 缺陷在 fork 修复、向 `vivaui/viva` 提 PR 后再升 `replace`，不在应用层绕过；fork `main` 只用 merge；脚本调用 Viva CLI 不得用 `go run`/`go install ...@<版本>`（会忽略 `replace`）。
+- 界面统一一窗一 Page（`ui.NewPage` / `func (m *model) page(c ui.C)`），不新写 `*ui.Frame`；面板/弹窗写成组件函数，后台工作用 `ui.Effect`，逻辑与绘制分文件。
+- **高频易错点（写 Viva UI 必看）**：兄弟 `Key`/`KeyInt` 唯一（合并数据用 `rowkey.Keys.Next`，不连写 `.Key().Key()`）、不给无身份叶子/未打开弹层传名、`.Changed()` 绝不包进 `c.After`、重绘不覆盖聚焦输入框、滚动区用 `ui.Scroll` 别给 `ui.Column` 挂 `.Scrollbars()`、不嵌套 `ui.List`、窄行徽标加 `.Shrink(0)`、UI 测试必跑 `-tags dev`。完整说明与对错示例见[Viva 界面基线与高频易错点](references/viva-ui.md)。
 
 ### Rust
 
-Rust Core 的平台代码写法、平台测试放置、CI 主机声明和本地检查命令，唯一来源是 Core 仓库根目录的 [CONTRIBUTING.md](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/CONTRIBUTING.md)。修改 Core 前先读它。本节只保留判定原则，细节以该文件为准。
+Rust Core 的编码、平台差异数据化（`lithe-platform`）、平台测试放置（`lithe-platform-tests`）、CI `affected-crates`/`verify-platform-tests` 以及英文文档注释检查（`verify-rust-core-comments.sh`），见[Rust Core 规范](references/rust-core.md)与 Core 根目录 `CONTRIBUTING.md`。
 
-#### 代码
+### 跨平台系统适配
 
-- 运行 `cargo fmt`，遵循所属 crate 和模块的约定。
-- 保持共享结果的确定性、JSON envelope 和 C ABI 兼容。跨边界返回结构化失败，不得把不稳定的 Rust 实现细节暴露成契约错误码。
-- 平台差异写成数据。路径比较、保留文件名、路径分隔符、权限位、参数转义这类规则放进 `lithe-platform`，以 `Platform` 参数表达，生产代码传入本机平台。`cfg` 只用于必须调用操作系统接口的代码。
-
-#### 测试放在哪里
-
-1. 命令、解析、校验、排序、取消或序列化行为变化时，在所属 crate 增加测试。接收 `Platform` 参数的规则，在同一个 crate 里对每个平台各测一次，不加 `cfg`，任何主机都会运行。
-2. 结果取决于真实操作系统行为的测试（进程树、job object、权限位、batch 启动、可执行文件查找等），放进 `lithe-platform-tests`。不得在其他 crate 写只在 Windows 或 macOS 上编译的测试，也不得在测试里按系统切换预期结果。
-3. 可以留在原 crate 的情况有三种：在 Linux 上也会运行、只借用 Unix 夹具的测试；只用 `cfg!` 把夹具改成本机格式的测试；必须启动本包可执行文件的集成测试。判定条件和现有例外以 CONTRIBUTING.md 为准。
-
-#### CI
-
-- Core 的 `Rust Core` 工作流只构建、检查和测试改动影响到的 crate，也就是改动所在的 crate 和所有直接或间接依赖它的 crate。macOS 和 Windows 只测试在 `Cargo.toml` 中声明了该主机的 crate；Draft PR 只运行 Linux。
-- 提交 Core 改动前，在 Core 仓库根运行 `node scripts/rust-core/affected-crates.mjs`，查看 CI 会测试哪些 crate，并在本地运行这些 crate 的测试；再运行 `node scripts/rust-core/verify-platform-tests.mjs`，检查有没有测试在所属 crate 的所有 CI 主机上都不会运行。
-- 改动涉及只在 Windows 上编译的代码，而手边没有 Windows 时，按 CONTRIBUTING.md 运行一次针对 Windows 目标的 clippy，并在 PR 中写明没有在 Windows 上运行测试。
-
-#### Rust Core 注释规范
-
-适用于 Lithe-core-rust `rust/crates/` 下每个 crate 的第一方代码，不适用于生成代码和第三方源码。Core 仓库的 `scripts/rust-core/verify-rust-core-comments.sh` 逐个检查这些 crate。
-
-- 注释使用英文，并随行为更新。
-- 每个生产模块以简短的 `//!` 说明职责或架构边界开头。
-- 导出 API、共享请求和响应类型、核心领域类型和 C ABI 函数使用 `///`，说明所有权；`unsafe` 入口补充 `# Safety`；错误契约不明显时说明错误。
-- 枚举、结构体、变体和字段的名称不足以说明语义、允许值、单位、所有权或协议角色时，必须写文档注释；内部类型同样适用。
-- 实现内部用 `//` 解释不明显的兼容性、确定性、顺序、安全、性能或跨平台约束。
-- 测试名和断言不足以说明意图时，补充场景、回归风险或保护的边界。
-- 不得为凑覆盖率复述赋值、声明或名称，也不得给简单访问器和直接的控制流机械地加注释。
-- 注释检查脚本在 Rust Core 仓库：Core 改动先在 Core 仓库根运行 `scripts/rust-core/verify-rust-core-comments.sh`，通过后再运行较慢的 Core 检查。传入 crate 目录名时，Rustdoc 只构建这些 crate，文本检查仍覆盖全部 crate。检查覆盖模块说明、导出项 Rustdoc、英文注释和 `unsafe` 安全说明，内部类型的语义仍须人工检查。
-
-### Windows 平台适配
-
-- 本地 Windows 构建、调试和交互验收默认使用本机虚拟机；macOS 上按 [debug-windows-on-parallels](../debug-windows-on-parallels/SKILL.md) 操作。原独立 Windows 云服务器已到期，不再作为测试入口，不复用旧连接或凭据、不自行续费或新建替代云主机。已有 GitHub Actions Windows 检查照常保留。
-
-- Windows 与其他平台共用 Viva 界面；文件监听、进程、ConPTY、路径、窗口和安装等系统差异由平台适配器处理。
-- 文件、目录、进程探测和其他可能阻塞的工作必须离开 UI 线程；高频事件应有界合并，避免每条事件触发一次全量界面更新。
-- 桌面行为补 Go 回归。Core 行为按上面“Rust”一节的“测试放在哪里”放置，结果取决于真实 Windows 行为的测试放进 `lithe-platform-tests`。Windows 原生窗口、ConPTY、安装、签名和更新行为必须在 Windows 上验证，不能以 macOS 无头测试代替。
+macOS / Windows / Linux 共用 Viva 界面；文件监听、进程、ConPTY/PTY、路径、原生窗口和安装差异放平台适配器，阻塞工作离开 UI 线程，高频事件有界合并。涉及原生窗口、终端、安装、签名或更新的改动须在对应目标平台验证（macOS 本机跑 Windows 原生验证时按 [debug-windows-on-parallels](../debug-windows-on-parallels/SKILL.md) 使用 Parallels 虚拟机），不得用无头测试替代。
 
 ## 七、安全、资源与失败处理
 
 ### 不得硬编码环境细节
 
-- 不得提交凭据、token、私有端点、签名材料或个人数据。
-- 应用逻辑不得写死开发机路径、工作区根目录、用户主目录、临时目录或工具安装路径；可执行文件、存储位置和平台默认值通过适配器或配置机制解析。
-- 稳定的产品常量集中命名，不得在两个平台中重复同一个魔法字符串或数字。
-- 测试 fixture 可以使用明显虚构的值，但不得包含真实秘密或某台机器专属的路径。
+不得提交凭据、token、私有端点、签名材料或个人数据；不得写死开发机路径、主目录、临时目录或工具路径；稳定常量集中命名；测试 fixture 禁用真实秘密或单机路径。
 
 ### 已安装程序包运行时只读
 
-macOS app bundle 和 Windows 安装目录是发行基线。增量更新的补丁由 `viva feed -patch-from` 按发布包的精确字节生成；运行时写入会改变基线，导致下次增量校验失败、回退到完整下载。
-
-- 缓存、索引、Eclipse/OSGi 状态、下载物、解压物、日志和锁文件，通过平台存储适配器放到缓存目录、Application Support、临时目录或用户工作区。不得从 `installedpackage.Root()`、`installedpackage.Executable()` 或安装目录推导写入位置。
-- Equinox 等会向自身所在目录写入的工具，必须在可写的缓存目录中使用输入副本；`-configuration` 的做法见 Java 插件的 [`crates/java-domain/src/lsp/languages/jdt_configuration.rs`](https://github.com/Lithe-IDEA/lithe-plugin-java/blob/main/crates/java-domain/src/lsp/languages/jdt_configuration.rs)。
-- 新增会往本机写文件的运行时工作流（安装嵌入程序、解压下载物、创建缓存或状态）时，在同一次改动里用 `desktop/internal/installedpackagetest` 写一个测试：测试函数第一句是 `if !installedpackagetest.Run(t) { return }`，后面走生产路径解析写入位置，并对写出的路径调用 `installedpackagetest.Outside`。然后把 `文件:测试名` 加进 `./scripts/desktop/verify/verify-runtime-bundle-immutability.sh` 的 `installed_package_workflows` 清单，保持脚本通过。
-- 不得用“启动前清理 bundle”来修复运行时写入问题。
-
-决策和完整生命周期规则见 `.agents/notes/implemented/bug-fix/2026-09-25-runtime-bundle-immutability-and-update-delta.md` 和 `AGENTS.md`。
+macOS app bundle 和 Windows 安装目录是增量更新（`viva feed -patch-from`）的精确字节基线，运行时严禁写入。缓存、索引、OSGi 状态、下载解压物、日志和锁文件必须经平台存储适配器写入可写目录，不得从 `installedpackage.Root()`/`Executable()` 推导写入路径，也不得用“启动前清理 bundle”补救。新增写盘工作流须同步补 `installedpackagetest.Run`/`Outside` 测试并登记到 `./scripts/desktop/verify/verify-runtime-bundle-immutability.sh` 的 `installed_package_workflows` 清单（详见 `.agents/notes/implemented/bug-fix/2026-09-25-runtime-bundle-immutability-and-update-delta.md`）。
 
 ### 检出与编译缓存复用
 
-编译产物只有留在同一个检出里，下一次编译才能增量复用。每多一个检出，就多一份从零编出的编译目录：本仓库的 `.artifacts/desktop` 约 5 GB，Core 的 `rust/target` 8–16 GB。因此默认在已有检出上切分支，只有已有检出都被占用时才新建工作树。本节同时适用于本仓库和 Lithe-core-rust 仓库。
-
-#### 选择检出
-
-开始修改前，按顺序选第一个可用的检出：
-
-1. 主检出（仓库的原始克隆，不是工作树）空闲时，必须在主检出中从最新的 `origin/main` 切出新分支。
-2. 主检出不空闲时，必须复用一个空闲的已有工作树，在其中从最新的 `origin/main` 切出新分支。
-3. 主检出和所有已有工作树都不空闲时，才可以新建工作树。新工作树放在仓库根目录的 `.claude/worktrees/` 下，第一次编译前按“新工作树复制编译产物”处理。
-
-一个检出空闲，必须同时满足两条：
-
-- `git status --porcelain` 没有输出；
-- 当前分支是 `main`，或该分支的 PR 已合入或已关闭（用 `gh pr list --head <分支> --state all` 确认）；处于分离 HEAD 时，`git branch -r --contains HEAD` 有输出。
-
-选中检出后立即切出新分支。切出后它不再满足空闲条件，并行的任务不会选中同一个检出。
-
-运行环境要求在隔离工作树中修改时（例如 Claude Code 后台任务只允许在 `.claude/worktrees/` 下修改），跳过第 1 步，从第 2 步开始；进入已有工作树时给 `EnterWorktree` 传 `path`，不传 `name` 新建。
-
-在已有检出中切分支后直接编译即可：Go 构建缓存、`.artifacts/desktop` 和 `rust/target` 都在原地增量复用，不需要复制或清理。
-
-以下做法不得使用：
-
-- 在系统临时目录、会话临时目录（例如 `$CLAUDE_JOB_DIR/tmp`）或其他任务结束后会被丢弃的目录中克隆仓库、创建工作树或放置 Cargo 编译目录。后续任务找不到这些编译产物，任务结束后也没有人清理。
-- 为某个检出或某条命令把 `CARGO_TARGET_DIR` 指向临时目录、私有目录或另一个检出的编译目录。在 Core 检出中直接运行 Cargo 时，用该检出默认的 `rust/target`；桌面构建脚本设置的 `.artifacts/desktop/lithe-core-rust/target` 保持不变。验证另一个 Rust 工具链、交叉编译目标或文档时，也用同一个编译目录：Cargo 把编译器版本和目标写进产物的哈希，不同工具链和目标的产物并存，不互相覆盖。
-- 用 `git worktree remove --force` 或直接删除目录来移除工作树。只用 `git worktree remove`，它在有未提交改动时会拒绝；移除前确认分支已推送或 PR 已合入。
-
-#### 全局缓存：所有检出共用
-
-- 所有检出必须共用用户目录下的 Go 构建缓存（`go env GOCACHE`）、Go 模块缓存（`go env GOMODCACHE`）和 Cargo 的 `~/.cargo/registry`。
-- 不得为某个检出或某条命令另设 `GOCACHE`、`GOMODCACHE`、`GOPATH` 或 `CARGO_HOME`，不得把它们指向 `.artifacts`、系统临时目录或其他私有目录，也不得用复制代替共用。沙盒不允许写这些目录时，申请更高权限运行命令；拿不到权限就停下来告知用户。
-- 不得用 `go clean -cache`、`go clean -modcache` 或删除这些目录来处理构建问题，它们属于所有检出。Core 静态库变化后 Go 重编哪些包，由 `desktop-go.sh` 写进 cgo 参数的摘要决定，不需要清缓存。
-- Go 构建缓存的占用由 `desktop-go.sh` 控制：它每小时至多一次删除最久没用的 32 MiB 以上条目，使这类条目合计不超过 16 GiB；开发和测试构建默认不生成 DWARF，开发版 Core 只保留行号表。桌面端的 go 命令必须经过 `desktop-go.sh` 运行；需要用调试器看变量时设 `LITHE_DESKTOP_GO_DEBUG=1`。不得为了腾空间手动删除缓存条目或关闭这些默认值。原因和测量见 `.agents/notes/implemented/process/2026-12-02-bounded-go-build-cache-and-link-debuginfo.md`。
-- 新工作树第一次 Go 编译会重编 `desktop/` 下的包和所有 cgo 包（例如标准库的 `runtime/cgo`、Viva 的 macOS 平台层），其余标准库包和第三方依赖照常命中，模块不会重新下载。这是预期结果，不要为此改缓存位置或复制缓存。
-
-#### 新工作树复制编译产物
-
-新工作树没有编译目录，第一次编译要从零开始。能复制时，必须先从已有检出复制编译目录，再编译。
-
-- 只复制，不共用。在 macOS 用 APFS 克隆（`cp -cR`）复制，几乎不占额外磁盘；不得用符号链接、硬链接，或让两个检出指向同一个编译目录。Cargo 按修改时间判断 Core 自己的 crate 是否最新，两个检出共用一个编译目录时，会把另一个检出编出的产物当成本检出的。
-- 源检出正在编译时不得复制，否则会复制到写了一半的产物。
-- 结果异常时删掉复制来的目录重新编译，不要手工修补。
-- 不得复制运行时状态、用户数据、日志、插件安装和插件状态目录、LSP workspace 状态、测试报告和截图；`.artifacts/platform-feature-matrix/` 等报告由各自的脚本在本工作树重新生成。
-
-本仓库的 `.artifacts/desktop`：
-
-- 前提：源检出和新工作树的 `PINNED_CORE_REVISION`（`scripts/desktop/build-desktop-core.sh`）、`desktop/go.mod` 里固定的 Viva 版本、平台、架构和工具链都相同，两边都不用 `LITHE_CORE_RUST_DIR` 指向本地 Core 检出。任何一条不满足，就不复制，直接在新工作树编译。
-- 复制：`cp -cR <源检出>/.artifacts/desktop <新工作树>/.artifacts/`。
-- 复制后照常运行构建脚本（例如 `scripts/desktop/build-desktop-core.sh`、`scripts/desktop/desktop-go.sh`），由脚本自己的身份检查决定重编什么：Core 构建发现 `lithe-core-built-from-*.txt` 记录的源码目录不同，只重编 Core 自己的 crate，已编译的第三方依赖继续可用。
-
-Lithe-core-rust 的 `rust/target`：
-
-- 复制：`cp -cR <源 Core 检出>/rust/target <新 Core 工作树>/rust/`。
-- 第一次编译前必须在新工作树运行 `cargo clean --manifest-path rust/Cargo.toml --workspace`。它只删除 Core 自己的 crate 的产物（这些产物按修改时间判断新旧，留着会被当成新工作树的代码编出的），第三方依赖的产物保留并照常命中。
-- 两个检出的工具链或 `Cargo.lock` 不同时也可以复制，Cargo 只重编对不上的依赖。
-
-#### 新增缓存资源
-
-新增或修改下载、解压、生成或缓存资源时，在 `docs/ci-builds.md`“独立工作树的本地编译”一节写清路径、归属、生命周期，属于全局共用还是检出私有，以及能否跨工作树复制、复制的前提。
-
-决策原因见 `.agents/notes/implemented/process/2026-11-18-reuse-checkouts-before-new-worktrees.md` 和 `.agents/notes/implemented/process/2026-11-16-worktree-cache-reuse-without-script.md`。
+默认在已有空闲检出上切分支，全部被占用才在 `.claude/worktrees/` 建新工作树；禁止在系统/会话临时目录建工作树或改设 `CARGO_TARGET_DIR` / `GOCACHE` / `GOMODCACHE`，禁止 `go clean -cache` 或 `git worktree remove --force`。新工作树首次编译前在 macOS 用 APFS `cp -cR` 从匹配检出复制 `.artifacts/desktop` 或 Core `rust/target`（复制不共用；Core 复制后先 `cargo clean --workspace`）。完整空闲判定、缓存修剪与 `docs/ci-builds.md` 同步步骤见[检出与编译缓存复用](references/checkout-and-cache.md)。
 
 ### 显式处理失败
 
-- 不得静默吞掉错误。在有足够上下文的层返回、转换或记录错误；丢弃错误的写法（Go 的 `_ =`、只有 `return`/`continue`/`break` 的 `if err != nil`；Rust Core 的 `.ok();`、`let _ =`）必须记录目录事件，或属于[日志接入](references/logging.md)第二节的例外并写豁免标记。
-- 跨 Rust、Go 或进程边界时，保留稳定的契约错误分类。
-- 面向用户的失败信息必须告诉用户可以怎么做，不得泄漏凭据、环境变量内容或不必要的内部细节。
-- 注释解释不明显的约束和取舍，不复述代码的执行过程。
+不得静默吞错：丢弃错误的写法（Go 的 `_ =`、仅 `return`/`continue`/`break` 的 `if err != nil`；Rust 的 `.ok();`、`let _ =`）必须记目录事件，或属于[日志接入](references/logging.md)第二节例外并写豁免标记。跨边界保留稳定错误分类；面向用户的失败信息须告诉用户怎么办，不泄漏凭据或内部路径；注释解释约束与取舍，不复述代码。
 
 ## 八、修复缺陷
 
-目标：缺陷被修复，且原本正常的行为不变。
-
-1. **复现。** 写明复现步骤、实际结果和期望结果。无法复现时，在 PR 说明中写明修复依据（日志、堆栈、代码推理）和无法复现的原因。
-2. **定位根因。** 修改导致错误的代码，不得在症状出现的位置加特判掩盖问题。用 `git log -S`、`git blame` 找到引入该行为的提交和相关 PR，并检查 `.agents/notes/implemented/bug-fix/` 中同一模块的 Note，确认原设计意图，不得破坏以前的修复。
-3. **先写回归测试。** 在能复现缺陷的最低层级（优先 Core 的单元测试）新增测试。确认它在修复前失败、修复后通过。无法自动化时（例如必须真机交互），在 PR 说明中写出手动复现和验证步骤。
-4. **检查影响面。** 搜索被修改的函数、类型和契约字段的全部调用方，范围包括另一平台、插件、SDK、脚本，以及通过命令名或字符串动态分发的调用；逐一确认它们在新行为下仍然正确。
-5. **只改修复所需的代码。** 不得在同一改动中重构、改名或调整无关行为。修复过程中发现的其他问题按第九节提交 Issue。
-6. **检查同类问题。** 在其他位置（尤其另一平台的同类实现）查找相同的错误模式。两个平台各有一份实现导致缺陷时，按第三节“逻辑归属”把这段逻辑迁入 Core。
-7. **运行验证。** 运行被修改模块已有的测试和第十一节对应的检查。修复前就失败的测试必须在 PR 说明中列出，并证明它在改动前同样失败。性能或内存缺陷用第四节的基线给出修复前后的数据。
-8. **记录。** 修复改变了行为约束，或该问题容易复发时，按 `agent-notes` Skill 在 `.agents/notes/implemented/bug-fix/` 记录。
+1. **复现**：写清复现步骤、实际与期望结果（无法复现时写明日志/堆栈/代码推理依据）。
+2. **定位根因**：改根因不打症状补丁；用 `git log -S` / `git blame` 与 `.agents/notes/implemented/bug-fix/` 核对原设计意图，不破坏旧修复。
+3. **先写回归测试**：在最低层级（优先 Core 单测）补修复前失败、修复后通过的测试；无法自动化时写明手动验证步骤。
+4. **检查影响面**：搜索全部调用方（含跨平台、插件、SDK、脚本与字符串动态分发）。
+5. **只改必要代码**：不夹带无关重构或改名；发现的其他问题按第九节建单。
+6. **排查同类问题**：检查另一平台同类实现，若两边各有一份则迁入 Core。
+7. **运行验证**：跑受影响测试与第十一节门禁；修复前已失败的测试须附对比证据；性能/内存缺陷附前后基线数据。
+8. **记录**：行为约束变化或易复发问题按 `agent-notes` 记入 `.agents/notes/implemented/bug-fix/`。
 
 ## 九、发现无用代码或可重构之处
 
-开发或准备 PR 时（包括自审），如果发现以下情况，提交 Issue 交给维护者清理或重构：
+开发、重构或自审中发现无用代码（零生产调用的函数/类型/文件/脚本/配置、退役兼容路径、被完全替代的旧实现）或可重构债务（重复实现、应迁入 Core 的逻辑、层次错位），按三步执行，不跳步：
 
-- 无用代码：没有任何调用方的函数、类型、文件、配置项或脚本；已经退役但仍保留的兼容路径或开关；被新实现完全替代的旧实现。
-- 可重构之处：重复实现（包括两个平台各写一份、应按第三节迁入 Core 的逻辑）、职责放错层次、可以合并的相似代码。
-
-规则：
-
-1. 本次改动导致变成无用的代码，必须在本次改动中删除，不提交 Issue。本次改动之前就已存在的无用代码和可重构之处，不得在当前 PR 中处理，必须提交 Issue。发现即建单：没有 Issue 编号的“以后处理”按本节末尾的等价写法清单处理。
-2. 判定“无用”必须有可验证的证据：全仓库搜索结果，范围包括另一平台、插件、脚本、CI 工作流，以及通过命令名或字符串动态分发的调用。不得仅凭推测提交。
-3. 按 `submit-lithe-issue` Skill 的流程提交（查重、使用功能建议模板、核验结果），并加 `refactor` 标签。“要解决的问题”写明代码位置（路径和符号名）、判定依据和保留它的代价；“建议方案”写明清理或重构的做法和风险；优先级按实际影响选择。
-4. 同一原因导致的多处问题合并为一个 Issue；原因不同的分开提交。
-5. 在 PR 说明中列出本次提交的 Issue 链接。没有 Issue 编号的“以后再改”属于阻塞项：本次改动新造成的无用代码必须当次删除，既有债必须当次建单，两者都不接受留待以后。
-
-发现之后的执行步骤，不要跳步：
-
-- 步骤 1：按规则 1 归类。本次改动造成的无用代码当次删除；本次之前就存在的债当次建单，不在本 PR 修。
-- 步骤 2：按规则 3 建单前先查重，按规则 4 合并同因项。证据必须能复核：代码位置、全仓库搜索依据、保留它的代价。“值得重构”“不够优雅”不算证据。
-- 步骤 3：按规则 5 回填编号。建不了单时不得用叙述替代承诺：写明“未建单”和具体原因（没有 gh 权限、`refactor` 标签不存在、需要维护者先定方向），并把该条标为未完成，合并前补齐。
-
-以下写法等同于没有建单，出现即按违规处理：“后续处理”“以后再重构”“另开 PR”“另行安排”“记录在此”“已知问题，暂不处理”“本次先记下”。
-
-本条是提交此类 Issue 的授权，不需要另行征求用户同意。仓库中不存在 `refactor` 标签时，不得自行创建，告知用户。
+1. **归类**：本次改动新造成的无用代码**当次删除**；本次之前已存在的债务不在当前 PR 修，**当次建单**。
+2. **取证查重并建单**：用全仓搜索（含跨平台、插件、脚本、CI 与动态分发）确认无用，按 `submit-lithe-issue` 查重后建带 `refactor` 标签的功能建议 Issue（同因合并、异因分建，写清路径/符号、判定依据、保留代价与清理方案）。本条已授权直接建单，无 `refactor` 标签时告知用户、不自建。
+3. **回填编号**：PR 说明列出 Issue 链接。建不了单时写明“未建单”及原因并标为未完成，合并前补齐；以下写法一律按违规处理：“后续处理”“以后再重构”“另开 PR”“另行安排”“记录在此”“已知问题，暂不处理”“本次先记下”。
 
 ## 十、跨平台功能矩阵与提交门禁
 
-功能矩阵只记录宿主自身的能力，范围见第三节“插件归属与宿主零依赖”规则 5。新增宿主的用户可见能力或改变跨平台行为时，在同一个 PR 中更新 `shared/platform-feature-matrix/features/<id>.json`。
+功能矩阵只记录宿主自身能力（插件能力由插件仓库维护）。新增宿主用户可见能力或改变跨平台行为时，同 PR 更新 `shared/platform-feature-matrix/features/<id>.json`（含 `macos`/`windows`/`linux` 的实现与验证状态、证据路径和验证动作；已删除能力删文件；仅有代码未运行验证时保持 `pending`；只改日期/metadata 不满足门禁）。更新后可运行 `node scripts/platform-feature-matrix/generate-platform-feature-matrix.mjs` 预览 `.artifacts/platform-feature-matrix/`，但不得提交生成视图。
 
-- 具体插件提供的能力不建条目，由插件在自己的仓库维护功能矩阵。宿主的通用扩展点（例如插件构建提供者、插件语言服务器会话）可以建条目；它的证据路径只引用宿主代码和使用合成插件或契约 fixture 的宿主测试，验证动作不得要求安装具体插件。
-- 每个文件对应一项可以独立验证的宿主能力，包含 macOS、Windows、Linux 三个平台（`macos`、`windows`、`linux`）各自的 `implementationStatus`、`verificationStatus` 和证据路径，以及 owner 和具体验证动作。只在部分平台存在的能力，其余平台记录 `implementationStatus: platform-specific`。
-- `capability` 用一句话写用户能观察到的能力，不写尺寸、类名、上游组件等实现细节；细节写进 `verification` 或 `notes`。代码里已经没有、也不再计划实现的能力删除整个文件，不保留为“未实现”。
-- 实现状态和验证状态相互独立。只有代码、没有运行时证据时，验证状态保持 `pending`；在目标平台完成验证流程后才能标为 `verified`。JSON 中的状态标签、图标和说明是生成器的唯一状态来源。
-- 公共状态定义在 `shared/platform-feature-matrix/metadata.json`。只改日期或 metadata 不满足能力更新门禁。
-- 更新源数据后运行 `node scripts/platform-feature-matrix/generate-platform-feature-matrix.mjs`，检查 `.artifacts/platform-feature-matrix/` 下的 HTML、Markdown、CSV 和 JSON；不得提交生成的视图。
-
-平台实现改动没有通过本地门禁之前，不得声称完成，不得标记为可评审，不得推送或创建、更新 PR。先列出相对 PR 基线的改动：
+平台实现路径相对 PR 基线有变化时，推送/转 ready 前必须本地跑通：
 
 ```bash
 git diff --name-only origin/main...HEAD
-```
-
-第三节“目录归属”中的平台实现路径有变化时，运行：
-
-```bash
 ./scripts/platform-feature-matrix/verify-platform-feature-matrix-change.sh origin/main HEAD
 ./scripts/platform-feature-matrix/verify-platform-feature-matrix.sh
 ```
 
-已知 PR 的精确 base/head SHA 时，用它们替换上面的引用。门禁报告缺少实质的能力记录变更时，先补相关 JSON 再继续。交付前必须运行 `./scripts/platform-feature-matrix/verify-platform-feature-matrix.sh`。
-
-`matrix-exempt` 标签只能由 reviewer 用于已审查、且没有用户可观察变化的重构，并在 PR 说明中注明；不得用它绕过功能变更。用户要求跳过可选测试，不等于豁免契约门禁。
+`matrix-exempt` 仅限 reviewer 用于无用户可见变化的重构并在 PR 注明；跳过可选测试不等于豁免契约门禁。
 
 ## 十一、验证与交付
 
 ### 按改动选择验证
 
-迭代时先运行最小的相关检查，交付前覆盖全部受影响范围。只改文档时，不运行无关平台的全量构建。
+迭代先跑最小相关检查，交付前覆盖全部受影响范围；只改文档时不跑无关全量构建。
 
 | 改动 | 最低验证 |
 | --- | --- |
 | 用户可见文案 | `node scripts/i18n/verify-app-language-localization.mjs`、`node scripts/i18n/generate-i18n.mjs --check`、`node --test --test-timeout=60000 scripts/i18n/test-i18n.mjs` |
-| UI 改动 | 第五节规定的受影响场景无头测试、实际截图和 PR 附图证据；需要原生验证的仍在目标平台完成 |
-| 缺陷修复 | 第八节的回归测试（修复前失败、修复后通过），以及下面对应行的检查 |
-| 启动、打开项目、项目树、搜索、控制台输出、Agent 流式输出或经窗口输入 | 改动前后各运行一次 `scripts/desktop/perf/workbench-bench.sh run --count 6`，用 `workbench-bench.sh compare` 对比，把报告写进 PR 说明；见[工作台性能基线](references/workbench-performance.md)。基线测不到的部分按第四节“验证”处理 |
-| 编辑器模块 | 改动前后各运行一次 `scripts/desktop/perf/editor-bench.sh run --count 6`，用 `editor-bench.sh compare` 对比，把报告写进 PR 说明；见[编辑器性能基线](references/editor-performance.md) |
+| UI 改动 | 第五节规定的无头测试、PNG 截图核验与 PR 附图；需原生验证的在目标平台完成 |
+| 缺陷修复 | 第八节回归测试（修前红、修后绿）及下方对应行检查 |
+| 启动/打开项目/项目树/搜索/控制台/Agent 流式/输入 | 改动前后各跑 `scripts/desktop/perf/workbench-bench.sh run --count 6` 并 `compare` 写进 PR（[工作台性能基线](references/workbench-performance.md)） |
+| 编辑器模块 | 改动前后各跑 `scripts/desktop/perf/editor-bench.sh run --count 6` 并 `compare` 写进 PR（[编辑器性能基线](references/editor-performance.md)） |
 | Agent Note 或架构决策迁移 | `./scripts/agent-notes/verify-agent-notes.sh` |
-| 日志事件、日志调用、界面警告或错误、会丢弃错误的代码 | 按共享日志契约检查目录与使用；旧日志生成和使用校验脚本已移除，等价检查恢复前标记门禁未完成 |
-| 测试代码或测试基础设施 | `./.agents/skills/write-stable-tests/scripts/verify-test-stability.sh`，再运行该 Skill 中对应平台的逐项计时入口 |
-| 任何改动（插件内容最常从测试、功能矩阵、i18n 词条和资源说明进入宿主） | 第三节“插件归属与宿主零依赖”的自查命令，结果为空，并按规则 2 检查命令覆盖不到的写法 |
-| Viva 桌面代码 | `./scripts/desktop/desktop-go.sh test ./...`、受影响包的竞态测试，以及目标平台相应原生验证 |
-| 共享应用行为或 JSON fixture | 在 Core 仓库运行受影响的测试；升级 `PINNED_CORE_REVISION`（或用 `LITHE_CORE_RUST_DIR` 指向本地 Core 检出）后，用 `./scripts/desktop/desktop-go.sh test` 运行读取该 fixture 的桌面测试；旧 `verify-shared-contracts.sh` 已移除，等价边界检查恢复前标记门禁未完成 |
-| Rust Core、JSON C ABI 或桌面桥接 | 先在 Core 仓库完成注释与契约检查，运行 `node scripts/rust-core/verify-platform-tests.mjs`，以及 `node scripts/rust-core/affected-crates.mjs` 列出的 crate 的测试；再运行桥接和目标平台消费者测试。旧 Core 验证脚本移除后不得把缺失检查记为通过 |
-| Core 功能或 Git graph 行为 | 运行所属 Core crate 和桌面消费者的相关测试；旧 `verify-core.sh`、`verify-git-graph.sh` 移除后，等价边界验证恢复前标记门禁未完成 |
+| 日志事件/调用、界面警告或错误、丢弃错误 | 按[日志接入](references/logging.md)与 Core `rust/logging/README.md` 核对目录与用法；仓库无独立自动校验脚本时在 PR 如实标明未自动化校验边界 |
+| 测试代码或测试基础设施 | `./.agents/skills/write-stable-tests/scripts/verify-test-stability.sh` 及对应平台逐项计时入口 |
+| 任何改动 | 第三节“插件归属与宿主零依赖”自查命令结果为空，并人工复核命令覆盖不到的写法 |
+| Viva 桌面代码 | `./scripts/desktop/desktop-go.sh test ./...`、受影响包 `-race` 测试及目标平台原生验证 |
+| 共享应用行为 / JSON fixture / Core 桥接 | Core 仓库跑受影响 crate、注释检查与 `verify-platform-tests.mjs`；升级 `PINNED_CORE_REVISION`（或 `LITHE_CORE_RUST_DIR`）后用 `desktop-go.sh test` 跑桌面消费者测试；无独立跨仓自动门禁时如实标明未自动化边界 |
 | 运行时资源或发行目录只读边界 | `./scripts/desktop/verify/verify-runtime-bundle-immutability.sh` |
-| Core 的公开 Rust 类型或函数签名 | 搜索 `desktop/` 中的调用方并检查 C ABI、共享契约及两个平台的桥接消费者；不能只在一个平台编译 |
-| 在 Windows 上验证 Windows 实现 | 在本机 Windows 虚拟机运行受影响桌面测试及原生工作流；按 `debug-windows-on-parallels` 记录来宾/产物架构、仿真情况与清理结果。安装、ConPTY、签名或更新分别验收；缺失的门禁如实标记未完成 |
+| Core 公开 Rust 类型或签名 | 全仓检索 `desktop/` 调用方并检查 C ABI、契约及多平台桥接消费者 |
+| Windows 实现验证 | 在本机 Parallels Windows VM 跑受影响桌面测试与原生工作流（按 `debug-windows-on-parallels` 记架构/仿真/清理） |
 
-同时运行直接受影响的 crate 或 target 的测试。当前机器无法执行的平台检查必须明确报告；不得声称未执行的检查已经通过。
+当前机器无法执行的平台检查必须如实报告，不得把未执行检查标为通过。
 
-### 保持改动可审查
+### 保持改动可审查与交付说明
 
-- 保留已有的未提交工作；不得修改无关文件，不得夹带大范围格式化或依赖升级。
-- 不得提交 `.artifacts/`、`target/`、`dist/`、fixture 构建目录或本地 IDE 设置等产物。
-- 未经任务明确要求，不得执行破坏性 Git 命令、创建提交、推送分支或修改发布元数据。
-- 行为、职责或兼容面发生变化时，更新所属的 Agent Note；只是重构实现、既有决策不变时，不改写 Note。
-- 本次启动的构建、测试、调试或预览应用，按 `AGENTS.md` 在结束后关闭；不得误关用户已有的实例。
-
-### 交付说明
-
-交付前确认：逻辑放在了正确的层（第三节），插件专属内容没有进入宿主仓库（第三节“插件归属与宿主零依赖”），性能与内存影响已评估（第四节），相关验证已经执行，共享契约的消费者已经检查，没有写死机器专属的值。
-
-最终说明写清：改了什么、验证了什么、提交了哪些 `refactor` Issue、还有哪些平台或测试限制。组件测试通过不等于整机工作流验收通过。
+- 保留既有未提交工作，不改无关文件、不夹带大范围格式化或无关升级，不提交 `.artifacts/`、`target/`、`dist/` 或本地 IDE 设置。
+- 未经任务明确要求，不执行破坏性 Git 命令、推送分支或修改发布元数据；结束后按 `AGENTS.md` 关闭本次启动的进程，不误关用户已有实例。
+- 行为、职责或兼容面变化时更新对应 Agent Note；仅重构实现且决策不变时不改写 Note。
+- 交付说明写清：改了什么、验证了什么、提交了哪些 `refactor` Issue，以及未覆盖的平台或测试限制（组件测试通过不等于整机验收通过）。
