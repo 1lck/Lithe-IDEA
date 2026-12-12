@@ -27,6 +27,123 @@ func openDiffTab(t *testing.T, h *harness, p *project, path string) *diffTab {
 	return d
 }
 
+func TestDiffTabOpenSelectedSourceLine(t *testing.T) {
+	checkDiffTabOpenSelectedSourceLine(t, newHarness(t, &gitKernel{Client: core.NewClient()}), nil)
+}
+
+func checkDiffTabOpenSelectedSourceLine(t *testing.T, h *harness, capture func(string)) {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(newTestRepository(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	commitLongFile(t, dir, numberedLines(40), func(lines []string) []string {
+		lines[24] = "review this line"
+		return lines
+	})
+	p := h.openCommit(dir)
+	tab := openDiffTab(t, h, p, "long.txt")
+	var opened *document
+	for _, split := range []bool{true, false} {
+		h.app.selectDiff(p, tab.id)
+		h.app.setDiffMode(p, tab, split, false)
+		h.redraw()
+		h.settle()
+		oldSide := tab.after
+		if split {
+			oldSide = tab.before
+		}
+		focusDiffSideForTest(t, h, oldSide)
+		oldRows := strings.Split(oldSide.view.TextSnapshot().String(), "\n")
+		removed := slices.Index(oldRows, "line 25")
+		if removed < 0 {
+			t.Fatalf("missing removed line in %q", oldRows)
+		}
+		oldSide.view.GoToLine(removed + 1)
+		if err := h.driver.Key(gfx.KeyF4, 0); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+		if p.selectedDiff(p.docs.group) != tab {
+			t.Fatalf("split=%v: removed row moved away from the Diff", split)
+		}
+		focusDiffSideForTest(t, h, tab.after)
+		rows := strings.Split(tab.after.view.TextSnapshot().String(), "\n")
+		row := slices.Index(rows, "review this line")
+		if row < 0 || row == 24 {
+			t.Fatalf("expected folded diff with target in view, got %q", rows)
+		}
+		tab.after.view.GoToLine(row + 1)
+		if line := tab.sourceLine(tab.after); line != 25 {
+			t.Fatalf("split=%v source line=%d, status=%q commit=%q staged=%v loading=%v", split, line, tab.change.Status, tab.commit, tab.staged, tab.loading)
+		}
+		mode := "unified"
+		if split {
+			mode = "split"
+		}
+		if capture != nil {
+			capture(mode + "-diff")
+		}
+		if err := h.driver.Key(gfx.KeyF4, 0); err != nil {
+			t.Fatal(err)
+		}
+		h.settleUntil("source editor selected by F4", func() bool { return p.selectedDocument(p.docs.group) != nil })
+		doc := p.selectedDocument(p.docs.group)
+		if doc.path != filepath.Join(dir, "long.txt") || opened != nil && doc != opened {
+			t.Fatalf("split=%v: F4 did not select the expected source tab", split)
+		}
+		if line, _ := doc.view.Caret(); line != 24 {
+			t.Fatalf("split=%v: opened line %d, want 25", split, line+1)
+		}
+		if capture != nil {
+			capture(mode + "-source")
+		}
+		opened = doc
+		doc.view.GoToLine(1)
+		h.app.selectDiff(p, tab.id)
+		h.redraw()
+		focusDiffSideForTest(t, h, tab.after)
+		tab.after.view.GoToLine(row + 1)
+		h.clickShared("git.openFile")
+		h.settle()
+		if line, _ := doc.view.Caret(); p.selectedDocument(p.docs.group) != doc || line != 24 {
+			t.Fatalf("%s toolbar returned to line %d, want original editor at line 25", mode, line+1)
+		}
+	}
+
+	history := h.app.openCommitDiff(p, dir, "HEAD", core.GitCommitFile{Path: "long.txt", Status: "A"})
+	h.settleUntil("historical file", func() bool { return history != nil && history.after != nil && !history.loading })
+	focusDiffSideForTest(t, h, history.after)
+	if err := h.driver.Key(gfx.KeyF4, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if p.selectedDiff(p.docs.group) != history {
+		t.Fatal("F4 left the historical comparison")
+	}
+}
+
+func TestDiffTabOpenSelectedDeletedFile(t *testing.T) {
+	dir := newTestRepository(t)
+	if err := os.Remove(filepath.Join(dir, "changed.txt")); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openCommit(dir)
+	tab := openDiffTab(t, h, p, "changed.txt")
+	h.app.setDiffMode(p, tab, true, true)
+	h.redraw()
+	focusDiffSideForTest(t, h, tab.before)
+	generation := tab.openFileGen
+	if err := h.driver.Key(gfx.KeyF4, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if p.selectedDiff(p.docs.group) != tab || len(p.docs.locations) != 0 || tab.openFileGen != generation {
+		t.Fatal("opening a deleted file started source navigation")
+	}
+}
+
 // editorGroups counts the tab groups of the editor area, leaving out the tool window's.
 func editorGroups(p *project) int {
 	n := 0
@@ -397,6 +514,15 @@ func TestDiffTabFindsIgnoresWhitespaceAndEditsTheWorkingCopy(t *testing.T) {
 	if text, _ := doc.view.Text(); !strings.HasPrefix(string(text), "// edited\nline 1\n") {
 		t.Fatalf("the document did not get the side's edit: %q", text[:min(len(text), 30)])
 	}
+	focusDiffSideForTest(t, h, d.after)
+	d.after.view.GoToLine(12)
+	if err := h.driver.Key(gfx.KeyF4, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if line, _ := doc.view.Caret(); p.selectedDocument(p.docs.group) != doc || line != 11 || !doc.dirty() {
+		t.Fatalf("F4 from live buffer selected line %d, want the dirty editor at line 12", line+1)
+	}
 }
 
 // Issue #2793 in the Diff tab: with a query in the find bar, typing in the editable working
@@ -619,6 +745,13 @@ func TestDiffTabFindShortcutOpensAndClosesSearchBar(t *testing.T) {
 	if doc.find.open {
 		t.Fatal("Primary+F opened the background document find bar instead of the active Diff tab")
 	}
+
+	if err := h.driver.Type("needle"); err != nil {
+		t.Fatal(err)
+	}
+	h.settleUntil("typed Diff query selects its only match", func() bool {
+		return !tab.find.pending && len(tab.find.matches) == 1 && tab.after.view.SelectedText() == "needle"
+	})
 
 	// Escape in the Diff find field closes the find bar.
 	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {

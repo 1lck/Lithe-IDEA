@@ -2,9 +2,9 @@
   "id": "git-diff-review",
   "area": "版本控制",
   "group": "Git",
-  "capability": "查看并排或统一差异，查找内容并按修改块暂存、取消暂存或回退",
+  "capability": "查看并排或统一差异，查找内容、打开当前行对应的源文件，并按修改块暂存、取消暂存或回退",
   "owner": "Git",
-  "verification": "从变更列表打开差异，切换并排和统一视图，查找、展开折叠行、跳转差异并忽略空白；逐块暂存及回退，检查确认期间目标变化会拒绝执行，覆盖不同换行格式。 #2793：TestDiffTabFindKeepsTheSelectionWhileTheSideIsEdited 覆盖工作副本侧键入后光标不动及编辑后 Next/Previous 的落点（Linux 无头 + -race + 稳定性计时通过）；原生窗口未执行，verificationStatus 保持 pending。同一测试覆盖在工作副本侧末尾键入后 Next 回绕到左侧首个匹配、Previous 落在右侧最后一个匹配。",
+  "verification": "从变更列表打开差异，切换并排和统一视图，在工作区新增行或上下文行按“打开选中文件”（默认 F4），检查新建或复用的源文件标签定位到对应行；工具栏打开同一位置。在可编辑侧插入一行后按 F4，核对未保存缓冲和行号。在删除行、已删除文件及历史快照中按 F4 保持原位。打开 Diff 查找栏并键入唯一词，检查匹配数和选中文本。查找、展开折叠行、跳转差异并忽略空白；逐块暂存及回退，检查确认期间目标变化会拒绝执行，覆盖不同换行格式。 #2793：TestDiffTabFindKeepsTheSelectionWhileTheSideIsEdited 覆盖工作副本侧键入后光标不动及编辑后 Next/Previous 的落点（Linux 无头 + -race + 稳定性计时通过）；原生窗口未执行，verificationStatus 保持 pending。同一测试覆盖在工作副本侧末尾键入后 Next 回绕到左侧首个匹配、Previous 落在右侧最后一个匹配。",
   "notes": "有修改块计划时工作副本侧只读；无块计划且关联可编辑文档时才可编辑。远端拉取请求差异只读。 #2793：Diff 查找栏有查询时，在可编辑的工作副本侧键入只刷新标记与计数，不再自动选中第一个匹配（以前会移动光标，下一次键入覆盖匹配）；只有查询或被搜索的侧编辑器变化时才定位匹配，编辑后按 Next 落在聚焦侧光标后的第一个匹配。光标在该侧最后一个匹配之后时，Next/Previous 按两侧合并顺序回绕，不在单侧内回绕。",
   "macos": {
     "implementationStatus": "partial",
@@ -17,7 +17,8 @@
       "desktop/internal/workbench/difftab_whitespace.go",
       "desktop/internal/workbench/diff_find.go",
       "desktop/internal/workbench/gitreview_actions.go",
-      "desktop/internal/workbench/difftab_test.go"
+      "desktop/internal/workbench/difftab_test.go",
+      "desktop/internal/workbench/visual_file_git_menu_diff_test.go"
     ]
   },
   "windows": {
@@ -31,7 +32,8 @@
       "desktop/internal/workbench/difftab_whitespace.go",
       "desktop/internal/workbench/diff_find.go",
       "desktop/internal/workbench/gitreview_actions.go",
-      "desktop/internal/workbench/difftab_test.go"
+      "desktop/internal/workbench/difftab_test.go",
+      "desktop/internal/workbench/visual_file_git_menu_diff_test.go"
     ]
   },
   "linux": {
@@ -45,7 +47,8 @@
       "desktop/internal/workbench/difftab_whitespace.go",
       "desktop/internal/workbench/diff_find.go",
       "desktop/internal/workbench/gitreview_actions.go",
-      "desktop/internal/workbench/difftab_test.go"
+      "desktop/internal/workbench/difftab_test.go",
+      "desktop/internal/workbench/visual_file_git_menu_diff_test.go"
     ]
   },
   "legacy": {

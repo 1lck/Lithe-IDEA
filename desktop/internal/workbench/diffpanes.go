@@ -138,6 +138,8 @@ type diffPane struct {
 	text []byte
 	// labels is the gutter label of each line. A pane has at least one line, as an editor does.
 	labels []string
+	// sourceLines holds Core’s new-side line number for each displayed row (zero for no counterpart).
+	sourceLines []int
 	// marks are the tinted ranges and the rules, in the order of the lines.
 	marks []diffMark
 	// notes are the texts shown at the end of a line, in the order of the lines.
@@ -298,11 +300,12 @@ func diffUnifiedLabel(oldNumber, newNumber *int, width int) string {
 
 // diffPaneBuilder collects the lines, marks and notes of one pane.
 type diffPaneBuilder struct {
-	text   bytes.Buffer
-	labels []string
-	marks  []diffMark
-	notes  []editorview.LineAnnotation
-	words  []diffWord
+	text        bytes.Buffer
+	labels      []string
+	sourceLines []int
+	marks       []diffMark
+	notes       []editorview.LineAnnotation
+	words       []diffWord
 }
 
 // reserve makes room for about size bytes of text and lines lines.
@@ -312,12 +315,17 @@ func (b *diffPaneBuilder) reserve(size, lines int) {
 }
 
 // line adds a line with its gutter label and returns its index in the pane.
-func (b *diffPaneBuilder) line(text, label string) int {
+func (b *diffPaneBuilder) line(text, label string, source *int) int {
 	if len(b.labels) > 0 {
 		b.text.WriteByte('\n')
 	}
 	b.text.WriteString(text)
 	b.labels = append(b.labels, label)
+	n := 0
+	if source != nil {
+		n = *source
+	}
+	b.sourceLines = append(b.sourceLines, n)
 	return len(b.labels) - 1
 }
 
@@ -340,7 +348,7 @@ func (b *diffPaneBuilder) mark(span diffSpan, kind diffKind) {
 // returns its index: the line a fold or a hunk separator takes in the pane. Its note has the
 // icon of unfolding and a rule after it, as IDEA draws a fold.
 func (b *diffPaneBuilder) placeholder(text string) int {
-	line := b.line("", "")
+	line := b.line("", "", nil)
 	b.notes = append(b.notes, editorview.LineAnnotation{Line: line, Text: text, Icon: icons.UnfoldVertical, Rule: true, Hints: diffFoldHints})
 	b.mark(diffSpan{line, line + 1}, diffFolded)
 	return line
@@ -356,7 +364,7 @@ func (b *diffPaneBuilder) done() diffPane {
 	if len(b.labels) == 0 {
 		return diffPane{labels: []string{""}, marks: b.marks, notes: b.notes}
 	}
-	return diffPane{text: b.text.Bytes(), labels: b.labels, marks: b.marks, notes: b.notes, words: b.words}
+	return diffPane{text: b.text.Bytes(), labels: b.labels, sourceLines: b.sourceLines, marks: b.marks, notes: b.notes, words: b.words}
 }
 
 // diffLayoutBuilder collects a layout: the panes, and the fragments and folds that go with
@@ -378,11 +386,11 @@ func (b *diffLayoutBuilder) emitted() bool { return b.before.count()+b.after.cou
 // context writes an unchanged line.
 func (b *diffLayoutBuilder) context(line core.GitDiffLine) {
 	if b.split {
-		b.before.line(line.Content, diffNumberLabel(line.OldLine))
-		b.after.line(line.Content, diffNumberLabel(line.NewLine))
+		b.before.line(line.Content, diffNumberLabel(line.OldLine), line.NewLine)
+		b.after.line(line.Content, diffNumberLabel(line.NewLine), line.NewLine)
 		return
 	}
-	b.after.line(line.Content, diffUnifiedLabel(line.OldLine, line.NewLine, b.width))
+	b.after.line(line.Content, diffUnifiedLabel(line.OldLine, line.NewLine, b.width), line.NewLine)
 }
 
 // placeholder writes a line that stands for no line of the file with the note, on both panes
@@ -441,10 +449,10 @@ func (b *diffLayoutBuilder) change(run []core.GitDiffLine, block *core.DiffBlock
 	// has lines on both sides and is a modification.
 	for _, line := range run {
 		if line.LineType == "removed" {
-			at := b.before.line(line.Content, diffNumberLabel(line.OldLine))
+			at := b.before.line(line.Content, diffNumberLabel(line.OldLine), line.NewLine)
 			b.before.word(at, b.words.of(b.words.left, line.OldLine), diffModified)
 		} else {
-			at := b.after.line(line.Content, diffNumberLabel(line.NewLine))
+			at := b.after.line(line.Content, diffNumberLabel(line.NewLine), line.NewLine)
 			b.after.word(at, b.words.of(b.words.right, line.NewLine), diffModified)
 		}
 	}
@@ -470,7 +478,7 @@ func (b *diffLayoutBuilder) changeUnified(run []core.GitDiffLine, block *core.Di
 		} else {
 			added = true
 		}
-		at := b.after.line(line.Content, diffUnifiedLabel(line.OldLine, line.NewLine, b.width))
+		at := b.after.line(line.Content, diffUnifiedLabel(line.OldLine, line.NewLine, b.width), line.NewLine)
 		b.after.word(at, words, kind)
 		if kind != markKind {
 			if at > markStart {

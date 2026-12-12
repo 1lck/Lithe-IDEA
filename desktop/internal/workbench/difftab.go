@@ -13,7 +13,9 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/keymap"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -906,6 +908,9 @@ func (a *App) diffEditorInput(t *diffTab, e *diffEditor, before bool) {
 	e.input = ui.Handlers{
 		Role: gfx.RoleTerminal,
 		Key: func(event gfx.KeyEvent) gfx.EventResult {
+			if chord, ok := keymap.FromEvent(event); ok && a.diffOpenChord(t, e, chord) {
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
 			if t.commit != localHistoryDiffKey && a.diffFindChord(t, event) || !before && a.diffUndoChord(t, event) {
 				return gfx.EventResult{Handled: true, Repaint: true}
 			}
@@ -913,6 +918,11 @@ func (a *App) diffEditorInput(t *diffTab, e *diffEditor, before bool) {
 			return result
 		},
 		Pointer: func(event gfx.PointerEvent) gfx.EventResult {
+			if event.Kind == gfx.PointerDown {
+				if chord, ok := keymap.FromPointer(event); ok && a.diffOpenChord(t, e, chord) {
+					return gfx.EventResult{Handled: true, Repaint: true}
+				}
+			}
 			if a.diffFoldPressed(t, e, before, event) {
 				return gfx.EventResult{Handled: true, Repaint: true}
 			}
@@ -950,6 +960,9 @@ func (a *App) diffShortcut(event gfx.KeyEvent) (gfx.EventResult, bool) {
 				continue
 			}
 			t.lastFocused = side.editor
+			if chord, ok := keymap.FromEvent(event); ok && a.diffOpenChord(t, side.editor, chord) {
+				return gfx.EventResult{Handled: true, Repaint: true}, true
+			}
 			if t.commit != localHistoryDiffKey && a.diffFindChord(t, event) {
 				return gfx.EventResult{Handled: true, Repaint: true}, true
 			}
@@ -1227,14 +1240,67 @@ func (a *App) stepFile(p *project, t *diffTab, by int) {
 	a.loadDiff(p, t)
 }
 
-// openDiffFile opens the tab's file of the working tree in the editor.
-func (a *App) openDiffFile(p *project, t *diffTab) {
+var diffOpenAction, _ = shortcuts.Find(shortcuts.OpenSelected)
+
+func (a *App) diffOpenChord(t *diffTab, e *diffEditor, chord keymap.Chord) bool {
+	if !slices.Contains(a.settings.Keymap.Effective(diffOpenAction), chord) {
+		return false
+	}
+	t.lastFocused = e
+	if line := t.sourceLine(e); line > 0 {
+		a.openDiffFile(a.project, t, line)
+	}
+	return true
+}
+
+// sourceLine returns the working-copy line at the caret, or zero when the displayed row
+// has no working-copy location. The editable side displays the live buffer in full.
+func (t *diffTab) sourceLine(e *diffEditor) int {
+	if e == nil || t.layout == nil || t.loading || t.err != "" || t.file == nil || t.file.IsBinary || t.saved != nil || t.staged || t.file.Status == "D" {
+		return 0
+	}
+	if t.compare != nil && t.compare.target != nil || t.compare == nil && t.commit != "" {
+		return 0
+	}
+	row, _ := e.view.Caret()
+	pane := &t.layout.after
+	switch e {
+	case t.after:
+		if !e.view.ReadOnly() {
+			return row + 1
+		}
+	case t.before:
+		pane = &t.layout.before
+	default:
+		return 0
+	}
+	if row >= len(pane.sourceLines) {
+		return 0
+	}
+	return pane.sourceLines[row]
+}
+
+// openDiffFile opens the working tree file through its existing editor or checkout alias.
+func (a *App) openDiffFile(p *project, t *diffTab, line int) {
 	if t.saved != nil && t.saved.title != "" || t.fileMenu != nil && !t.fileMenu.current(p, t.root) {
 		return
 	}
+	var liveSource *document
+	if t.lastFocused == t.after && t.after != nil && !t.after.view.ReadOnly() {
+		liveSource = a.diffDocument(t)
+	}
+	open := func(path string) {
+		if doc := p.docs.byPath(path); line == 0 || doc != nil && doc.dirty() && liveSource != doc {
+			// Disk coordinates cannot identify a line in an independently edited buffer.
+			a.openFile(p, path)
+			return
+		}
+		a.openFileAt(p, path, line)
+	}
+	t.openFileGen++
 	path := t.documentPath(p)
 	if doc := p.docs.byPath(path); doc != nil && (!doc.tabless || doc.dirty()) {
-		a.openFile(p, path)
+		open(path)
 		return
 	}
 	candidates := t.aliasDocumentCandidates(p)
@@ -1242,10 +1308,9 @@ func (a *App) openDiffFile(p *project, t *diffTab) {
 	resolver, hasResolver := a.kernel.(diffAliasResolver)
 	owner := core.SnapshotRemoteWorkspace(p.ctx)
 	if !trusted || !hasResolver || len(candidates) == 0 || logRemoteSession(owner) != session {
-		a.openFile(p, path)
+		open(path)
 		return
 	}
-	t.openFileGen++
 	openGen := t.openFileGen
 	changePath, root, workspaceRoot, remote := t.change.Path, t.root, p.root, p.remote != nil
 	gitPath := filepath.Join(root, filepath.FromSlash(changePath))
@@ -1264,7 +1329,7 @@ func (a *App) openDiffFile(p *project, t *diffTab) {
 					a.presentDiff(t)
 				}
 			}
-			a.openFile(p, t.documentPath(p))
+			open(t.documentPath(p))
 		}
 	})
 }

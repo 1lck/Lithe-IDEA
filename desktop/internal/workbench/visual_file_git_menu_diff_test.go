@@ -24,6 +24,7 @@ func TestVisualFileGitMenuDiffReview(t *testing.T) {
 		name string
 		run  func(*testing.T, *harness, func(string))
 	}{
+		{"source-location", checkDiffTabOpenSelectedSourceLine},
 		{"rollback-reuse", checkFileMenuDiffRollbackReuse},
 		{"rollback-index-write", func(t *testing.T, h *harness, capture func(string)) {
 			checkFileMenuDiffRollbackIndexWrite(t, h, "replace", capture)
