@@ -1,16 +1,20 @@
 package workbench
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -23,6 +27,21 @@ func (h *harness) rightClickAt(bounds gfx.Rect) {
 		h.t.Fatal(err)
 	}
 	h.settle()
+}
+
+// popupHitEntry returns the topmost popup hit matching label.
+func (h *harness) popupHitEntry(label string) (gfx.Hit, bool) {
+	var found *gfx.Hit
+	hits := h.driver.Snapshot().Hits
+	for i := range hits {
+		if hits[i].Label == label && !hits[i].IsLabel && (found == nil || hits[i].Layer > found.Layer) {
+			found = &hits[i]
+		}
+	}
+	if found == nil {
+		return gfx.Hit{}, false
+	}
+	return *found, true
 }
 
 // The menu of a change row in the Commit window stages the change and copies its path, as the
@@ -351,19 +370,6 @@ func TestEditorContextMenuAddToWatchesDuringDebugSession(t *testing.T) {
 			h.settle()
 		}
 	}
-	popupHitEntry := func(label string) (gfx.Hit, bool) {
-		var found *gfx.Hit
-		hits := h.driver.Snapshot().Hits
-		for i := range hits {
-			if hits[i].Label == label && !hits[i].IsLabel && (found == nil || hits[i].Layer > found.Layer) {
-				found = &hits[i]
-			}
-		}
-		if found == nil {
-			return gfx.Hit{}, false
-		}
-		return *found, true
-	}
 
 	evalLabel := h.shared("native.evaluateExpression")
 	watchLabel := h.shared("native.addToWatches")
@@ -390,10 +396,10 @@ func TestEditorContextMenuAddToWatchesDuringDebugSession(t *testing.T) {
 	d.view.GoToNavigation(3, 4, false)
 	h.redraw()
 	openMoreRunDebug(false)
-	if hit, ok := popupHitEntry(evalLabel); !ok || !hit.Disabled {
+	if hit, ok := h.popupHitEntry(evalLabel); !ok || !hit.Disabled {
 		t.Fatalf("empty selection Evaluate Expression = (%v, %+v), want present and disabled", ok, hit)
 	}
-	if hit, ok := popupHitEntry(watchLabel); !ok || !hit.Disabled {
+	if hit, ok := h.popupHitEntry(watchLabel); !ok || !hit.Disabled {
 		t.Fatalf("empty selection Add to Watches = (%v, %+v), want present and disabled", ok, hit)
 	}
 	closeMenus()
@@ -401,10 +407,10 @@ func TestEditorContextMenuAddToWatchesDuringDebugSession(t *testing.T) {
 	// 2b. Whitespace-only selection keeps both items disabled.
 	selectRange(3, 0, 4, "    ")
 	openMoreRunDebug(true)
-	if hit, ok := popupHitEntry(evalLabel); !ok || !hit.Disabled {
+	if hit, ok := h.popupHitEntry(evalLabel); !ok || !hit.Disabled {
 		t.Fatalf("whitespace selection Evaluate Expression = (%v, %+v), want present and disabled", ok, hit)
 	}
-	if hit, ok := popupHitEntry(watchLabel); !ok || !hit.Disabled {
+	if hit, ok := h.popupHitEntry(watchLabel); !ok || !hit.Disabled {
 		t.Fatalf("whitespace selection Add to Watches = (%v, %+v), want present and disabled", ok, hit)
 	}
 	closeMenus()
@@ -420,7 +426,7 @@ func TestEditorContextMenuAddToWatchesDuringDebugSession(t *testing.T) {
 	}
 	selectRange(3, 3, 7, " count ")
 	openMoreRunDebug(true)
-	if hit, ok := popupHitEntry(watchLabel); !ok || hit.Disabled {
+	if hit, ok := h.popupHitEntry(watchLabel); !ok || hit.Disabled {
 		t.Fatalf("paused selection Add to Watches = (%v, %+v), want enabled", ok, hit)
 	}
 	h.popupClick(watchLabel)
@@ -451,10 +457,10 @@ func TestEditorContextMenuAddToWatchesDuringDebugSession(t *testing.T) {
 	})
 	selectRange(4, 4, 7, "missing")
 	openMoreRunDebug(true)
-	if hit, ok := popupHitEntry(evalLabel); !ok || !hit.Disabled {
+	if hit, ok := h.popupHitEntry(evalLabel); !ok || !hit.Disabled {
 		t.Fatalf("running Evaluate Expression = (%v, %+v), want present and disabled", ok, hit)
 	}
-	if hit, ok := popupHitEntry(watchLabel); !ok || hit.Disabled {
+	if hit, ok := h.popupHitEntry(watchLabel); !ok || hit.Disabled {
 		t.Fatalf("running Add to Watches = (%v, %+v), want enabled", ok, hit)
 	}
 	h.popupClick(watchLabel)
@@ -539,5 +545,340 @@ func TestEditorContextMenuEvaluateExpressionLogsContextMenuSurface(t *testing.T)
 	want := [][2]string{{"debug.evaluate", string(surfaceContextMenu)}}
 	if got := recordedPerformedActions(logger); !slices.Equal(got, want) {
 		t.Fatalf("performed actions = %v, want %v", got, want)
+	}
+}
+
+type failingEditorPrefsKernel struct {
+	*testKernel
+	fail atomic.Bool
+}
+
+func (k *failingEditorPrefsKernel) ResolveEditorPreferences(ctx context.Context, stored core.EditorStoredPreferences) (core.EditorPreferences, error) {
+	if k.fail.Load() {
+		return core.EditorPreferences{}, errors.New("resolve editor preferences failed")
+	}
+	return k.Client.ResolveEditorPreferences(ctx, stored)
+}
+
+func TestGutterMenuTogglesLineNumbersAndSyncsEditorPreferences(t *testing.T) {
+	dir := newTestRepository(t)
+	storeDir := t.TempDir()
+	whitespaceOn := true
+	if err := store.At(storeDir).Save(settingsFile, settings{
+		Theme:             themeDark,
+		EditorPreferences: core.EditorStoredPreferences{Whitespace: &whitespaceOn},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessWithOptions(t, Options{
+		Kernel:    &gitKernel{Client: core.NewClient()},
+		Store:     store.At(storeDir),
+		Languages: []string{"en"},
+	})
+	sibling := newHarnessWithOptions(t, Options{
+		Kernel:    &testKernel{Client: core.NewClient()},
+		Store:     store.At(storeDir),
+		Languages: []string{"en"},
+	})
+	if !h.app.editorPreferences.LineNumbers || !sibling.app.editorPreferences.LineNumbers {
+		t.Fatalf("initial LineNumbers = (%v, %v), want true", h.app.editorPreferences.LineNumbers, sibling.app.editorPreferences.LineNumbers)
+	}
+	logger := &treeRecordingLog{}
+	h.app.logSink = logger
+	t.Cleanup(func() { h.app.logSink = nil })
+
+	p := h.openCommit(dir)
+	path := filepath.Join(p.root, "changed.txt")
+	h.app.openFile(p, path)
+	h.await("the open document", func() bool { return p.docs.byPath(path) != nil })
+	d := p.docs.byPath(path)
+	h.settle()
+	d.view.GoToNavigation(0, 0, false)
+	h.settle()
+	beforeRect, ok := d.view.CaretRect()
+	if !ok {
+		t.Fatal("the editor has not painted")
+	}
+
+	showNumbersLabel := h.shared("desktop.contextMenu.showLineNumbers")
+	if err := h.driver.ClickButton(beforeRect.X-24, beforeRect.Y+beforeRect.Height/2, gfx.PointerButtonSecondary); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if !h.hasPopupItem(h.shared("desktop.git.settings.gutter")) {
+		t.Fatalf("the gutter menu is missing %q", h.shared("desktop.git.settings.gutter"))
+	}
+	hit, ok := h.popupHitEntry(showNumbersLabel)
+	if !ok || !hit.Checked || hit.Disabled {
+		t.Fatalf("initial %q hit = (%v, %+v), want present, checked, and enabled", showNumbersLabel, ok, hit)
+	}
+
+	h.click(center(hit.Bounds))
+	h.settle()
+	if h.app.editorPreferences.LineNumbers {
+		t.Fatal("LineNumbers stayed true after unchecking Show Line Numbers")
+	}
+	if got := h.app.settings.EditorPreferences.LineNumbers; got == nil || *got {
+		t.Fatalf("stored LineNumbers = %v, want false", got)
+	}
+	if got := h.app.settings.EditorPreferences.Whitespace; got == nil || !*got {
+		t.Fatalf("stored Whitespace = %v, want preserved true", got)
+	}
+	afterHide, ok := d.view.CaretRect()
+	if !ok {
+		t.Fatal("the editor did not repaint after hiding line numbers")
+	}
+	if afterHide.X >= beforeRect.X {
+		t.Fatalf("caret X after hiding line numbers = %v, want < %v", afterHide.X, beforeRect.X)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := h.app.queueSettingsSave().wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var saved settings
+	if _, err := store.At(storeDir).Load(settingsFile, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.EditorPreferences.LineNumbers == nil || *saved.EditorPreferences.LineNumbers {
+		t.Fatalf("saved LineNumbers = %v, want false", saved.EditorPreferences.LineNumbers)
+	}
+	if saved.EditorPreferences.Whitespace == nil || !*saved.EditorPreferences.Whitespace {
+		t.Fatalf("saved Whitespace = %v, want preserved true", saved.EditorPreferences.Whitespace)
+	}
+	sibling.app.drain()
+	if sibling.app.editorPreferences.LineNumbers {
+		t.Fatal("sibling workbench window did not receive hidden line numbers")
+	}
+	reloaded := newHarnessWithOptions(t, Options{
+		Kernel:    &testKernel{Client: core.NewClient()},
+		Store:     store.At(storeDir),
+		Languages: []string{"en"},
+	})
+	if reloaded.app.editorPreferences.LineNumbers || !reloaded.app.editorPreferences.Whitespace {
+		t.Fatalf("reloaded prefs = %+v, want LineNumbers=false Whitespace=true", reloaded.app.editorPreferences)
+	}
+
+	// Re-open the gutter menu while line numbers are hidden (click inside the 24pt gutter).
+	if err := h.driver.ClickButton(d.lastArea.X+12, afterHide.Y+afterHide.Height/2, gfx.PointerButtonSecondary); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	hit, ok = h.popupHitEntry(showNumbersLabel)
+	if !ok || hit.Checked || hit.Disabled {
+		t.Fatalf("hidden-numbers %q hit = (%v, %+v), want present, unchecked, and enabled", showNumbersLabel, ok, hit)
+	}
+	h.click(center(hit.Bounds))
+	h.settle()
+	if !h.app.editorPreferences.LineNumbers {
+		t.Fatal("LineNumbers stayed false after re-checking Show Line Numbers")
+	}
+	if got := h.app.settings.EditorPreferences.LineNumbers; got == nil || !*got {
+		t.Fatalf("stored LineNumbers after re-enable = %v, want true", got)
+	}
+	afterShow, ok := d.view.CaretRect()
+	if !ok {
+		t.Fatal("the editor did not repaint after showing line numbers")
+	}
+	if afterShow.X != beforeRect.X {
+		t.Fatalf("caret X after restoring line numbers = %v, want %v", afterShow.X, beforeRect.X)
+	}
+	if err := h.app.queueSettingsSave().wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var resaved settings
+	if _, err := store.At(storeDir).Load(settingsFile, &resaved); err != nil {
+		t.Fatal(err)
+	}
+	if resaved.EditorPreferences.LineNumbers == nil || !*resaved.EditorPreferences.LineNumbers {
+		t.Fatalf("resaved LineNumbers = %v, want true", resaved.EditorPreferences.LineNumbers)
+	}
+	sibling.app.drain()
+	if !sibling.app.editorPreferences.LineNumbers {
+		t.Fatal("sibling workbench window did not receive restored line numbers")
+	}
+
+	// Changing the same EditorPreferences setting from Settings reflects back into the gutter menu.
+	falseVal := false
+	storedOff := cloneStoredEditorPreferences(h.app.settings.EditorPreferences)
+	storedOff.LineNumbers = &falseVal
+	resolvedOff, err := core.NewClient().ResolveEditorPreferences(ctx, storedOff)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.app.settingsWindowOptions().SetEditorPreferences(storedOff, resolvedOff)
+	h.await("settings window update applied to workbench", func() bool {
+		return !h.app.editorPreferences.LineNumbers
+	})
+	h.settle()
+	if err := h.driver.ClickButton(d.lastArea.X+12, afterHide.Y+afterHide.Height/2, gfx.PointerButtonSecondary); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	hit, ok = h.popupHitEntry(showNumbersLabel)
+	if !ok || hit.Checked {
+		t.Fatalf("after settings update %q hit = (%v, %+v), want unchecked", showNumbersLabel, ok, hit)
+	}
+
+	wantActions := [][2]string{
+		{"editor.gutter.toggleLineNumbers", string(surfaceContextMenu)},
+		{"editor.gutter.toggleLineNumbers", string(surfaceContextMenu)},
+	}
+	if got := recordedPerformedActions(logger); !slices.Equal(got, wantActions) {
+		t.Fatalf("performed actions = %v, want %v", got, wantActions)
+	}
+}
+
+func TestGutterMenuShowsLineNumbersInNonGitProjectAndStandaloneFile(t *testing.T) {
+	t.Run("non_git_project", func(t *testing.T) {
+		root := t.TempDir()
+		path := filepath.Join(root, "main.txt")
+		if err := os.WriteFile(path, []byte("hello\nworld\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en"})
+		p := h.openTree(t, root)
+		h.app.openFile(p, path)
+		h.await("the open document", func() bool { return p.docs.byPath(path) != nil })
+		d := p.docs.byPath(path)
+		h.settle()
+		d.view.GoToNavigation(0, 0, false)
+		h.settle()
+		cell, ok := d.view.CaretRect()
+		if !ok {
+			t.Fatal("the editor has not painted")
+		}
+		if err := h.driver.ClickButton(cell.X-24, cell.Y+cell.Height/2, gfx.PointerButtonSecondary); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+		if !h.hasPopupItem(h.app.text.Commands.ToggleBreakpoint) {
+			t.Fatal("non-git project gutter menu is missing Toggle Breakpoint")
+		}
+		if h.hasPopupItem(h.shared("desktop.git.settings.gutter")) || h.hasPopupItem(h.shared("desktop.editorMenu.lineHistory")) {
+			t.Fatal("non-git project gutter menu unexpectedly showed Git items")
+		}
+		hit, ok := h.popupHitEntry(h.shared("desktop.contextMenu.showLineNumbers"))
+		if !ok || !hit.Checked {
+			t.Fatalf("non-git Show Line Numbers = (%v, %+v), want checked", ok, hit)
+		}
+		h.click(center(hit.Bounds))
+		h.settle()
+		if h.app.editorPreferences.LineNumbers {
+			t.Fatal("non-git project toggle did not hide line numbers")
+		}
+	})
+
+	t.Run("standalone_file", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "notes.txt")
+		if err := os.WriteFile(path, []byte("alpha\nbeta\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en"})
+		h.app.openStandaloneFile(path)
+		h.await("standalone editor opened", func() bool {
+			return h.app.project != nil && h.app.project.docs.byPath(path) != nil
+		})
+		d := h.app.project.docs.byPath(path)
+		h.settle()
+		d.view.GoToNavigation(0, 0, false)
+		h.settle()
+		cell, ok := d.view.CaretRect()
+		if !ok {
+			t.Fatal("the editor has not painted")
+		}
+		if err := h.driver.ClickButton(cell.X-24, cell.Y+cell.Height/2, gfx.PointerButtonSecondary); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+		if h.hasPopupItem(h.app.text.Commands.ToggleBreakpoint) || h.hasPopupItem(h.shared("desktop.git.settings.gutter")) {
+			t.Fatal("standalone file gutter menu unexpectedly showed breakpoint or Git items")
+		}
+		hit, ok := h.popupHitEntry(h.shared("desktop.contextMenu.showLineNumbers"))
+		if !ok || !hit.Checked {
+			t.Fatalf("standalone Show Line Numbers = (%v, %+v), want checked", ok, hit)
+		}
+		h.click(center(hit.Bounds))
+		h.settle()
+		if h.app.editorPreferences.LineNumbers {
+			t.Fatal("standalone toggle did not hide line numbers")
+		}
+		if err := h.driver.ClickButton(d.lastArea.X+12, cell.Y+cell.Height/2, gfx.PointerButtonSecondary); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+		hit, ok = h.popupHitEntry(h.shared("desktop.contextMenu.showLineNumbers"))
+		if !ok || hit.Checked {
+			t.Fatalf("standalone hidden-numbers Show Line Numbers = (%v, %+v), want unchecked", ok, hit)
+		}
+		h.click(center(hit.Bounds))
+		h.settle()
+		if !h.app.editorPreferences.LineNumbers {
+			t.Fatal("standalone toggle did not restore line numbers")
+		}
+	})
+}
+
+func TestGutterMenuLineNumbersResolveFailureLogsAndNotifies(t *testing.T) {
+	kernel := &failingEditorPrefsKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	h := newHarnessWithLanguages(t, kernel, []string{"en"})
+	root := t.TempDir()
+	path := filepath.Join(root, "main.txt")
+	if err := os.WriteFile(path, []byte("hello\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := h.openTree(t, root)
+	h.app.openFile(p, path)
+	h.await("the open document", func() bool { return p.docs.byPath(path) != nil })
+	d := p.docs.byPath(path)
+	h.settle()
+	d.view.GoToNavigation(0, 0, false)
+	h.settle()
+	cell, ok := d.view.CaretRect()
+	if !ok {
+		t.Fatal("the editor has not painted")
+	}
+
+	logger := &treeRecordingLog{}
+	h.app.logSink = logger
+	t.Cleanup(func() { h.app.logSink = nil })
+	kernel.fail.Store(true)
+
+	if err := h.driver.ClickButton(cell.X-24, cell.Y+cell.Height/2, gfx.PointerButtonSecondary); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	hit, ok := h.popupHitEntry(h.shared("desktop.contextMenu.showLineNumbers"))
+	if !ok {
+		t.Fatal("missing Show Line Numbers menu item")
+	}
+	h.click(center(hit.Bounds))
+	h.settle()
+
+	if !h.app.editorPreferences.LineNumbers {
+		t.Fatal("LineNumbers changed despite Core resolve failure")
+	}
+	if h.app.settings.EditorPreferences.LineNumbers != nil {
+		t.Fatalf("stored LineNumbers = %v, want nil on resolve failure", h.app.settings.EditorPreferences.LineNumbers)
+	}
+	if wantNotice := h.shared("desktop.editorPrefs.failed"); h.app.notice != wantNotice {
+		t.Fatalf("notice = %q, want %q", h.app.notice, wantNotice)
+	}
+	wantActions := [][2]string{{"editor.gutter.toggleLineNumbers", string(surfaceContextMenu)}}
+	if got := recordedPerformedActions(logger); !slices.Equal(got, wantActions) {
+		t.Fatalf("performed actions = %v, want %v", got, wantActions)
+	}
+	logger.mu.Lock()
+	defer logger.mu.Unlock()
+	foundFailed := false
+	for _, ev := range logger.events {
+		if ev.Event == operationFailedEvent && ev.Level == operationFailedLevel && ev.Fields["operation"] == "editor_line_numbers" {
+			foundFailed = true
+			break
+		}
+	}
+	if !foundFailed {
+		t.Fatalf("events = %+v, want %s with operation=editor_line_numbers", logger.events, operationFailedEvent)
 	}
 }

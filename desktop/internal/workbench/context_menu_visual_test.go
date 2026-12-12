@@ -215,3 +215,80 @@ func TestVisualEditorDebugAddToWatchesMenu(t *testing.T) {
 		})
 	}
 }
+
+// TestVisualGutterLineNumbersMenu captures the editor gutter context menu with Show Line Numbers
+// checked while line numbers are visible and unchecked after toggling them off, across dark zh-Hans
+// and light en looks.
+func TestVisualGutterLineNumbersMenu(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const java = "package com.example;\n\npublic class DemoClass {\n    void goHome(String city, Integer count) {\n        System.out.println(city);\n    }\n}\n"
+	for _, look := range []struct{ theme, language string }{{"dark", "zh-Hans"}, {"light", "en"}} {
+		t.Run(look.theme, func(t *testing.T) {
+			dir := newTestRepository(t)
+			if err := os.WriteFile(filepath.Join(dir, "DemoClass.java"), []byte(java), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			gitRun(t, dir, "add", ".")
+			gitRun(t, dir, "commit", "-m", "second")
+			prefs := store.At(t.TempDir())
+			if err := prefs.Save(settingsFile, settings{Theme: themeChoice(look.theme), Language: look.language, DisableAutoSave: true}); err != nil {
+				t.Fatal(err)
+			}
+			var session *headless.Session
+			h := newHarnessWithDriver(t, Options{Kernel: gitKernel{core.NewClient()}, Store: prefs, Languages: []string{look.language}}, func(config app.Config) (*app.Driver, func(), error) {
+				config.Width, config.Height = 1280, 800
+				var err error
+				session, err = headless.Open(config, nil, headless.Options{})
+				if err != nil {
+					return nil, nil, err
+				}
+				return session.Driver(), session.Close, nil
+			})
+			p := h.openTree(t, dir)
+			d := openVisualDocument(t, h, p, filepath.Join(dir, "DemoClass.java"))
+			d.view.GoToNavigation(3, 0, false)
+			h.settleChain()
+			before, ok := d.view.CaretRect()
+			if !ok {
+				t.Fatal("the editor has not painted")
+			}
+
+			label := h.shared("desktop.contextMenu.showLineNumbers")
+			h.rightClickAt(gfx.Rect{X: before.X - 30, Y: before.Y, Width: 12, Height: before.Height})
+			h.settleChain()
+			hit, ok := h.popupHitEntry(label)
+			if !ok || !hit.Checked {
+				t.Fatalf("shown %q hit = (%v, %+v), want checked", label, ok, hit)
+			}
+			if err := session.Screenshot(filepath.Join(out, "gutter-line-numbers-shown-"+look.theme+".png")); err != nil {
+				t.Fatal(err)
+			}
+
+			h.click(center(hit.Bounds))
+			h.settleChain()
+			if h.app.editorPreferences.LineNumbers {
+				t.Fatal("LineNumbers stayed true after unchecking Show Line Numbers")
+			}
+			after, ok := d.view.CaretRect()
+			if !ok || after.X >= before.X {
+				t.Fatalf("after CaretRect = (%v, %+v), want X < %v", ok, after, before.X)
+			}
+
+			h.rightClickAt(gfx.Rect{X: d.lastArea.X + 6, Y: after.Y, Width: 12, Height: after.Height})
+			h.settleChain()
+			hit, ok = h.popupHitEntry(label)
+			if !ok || hit.Checked {
+				t.Fatalf("hidden %q hit = (%v, %+v), want unchecked", label, ok, hit)
+			}
+			if err := session.Screenshot(filepath.Join(out, "gutter-line-numbers-hidden-"+look.theme+".png")); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

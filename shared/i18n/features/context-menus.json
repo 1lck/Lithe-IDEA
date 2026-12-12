@@ -194,6 +194,13 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.contextMenu.showLineNumbers",
+      "description": "Editor gutter context menu: toggle whether line numbers are shown in editors",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -223,7 +230,8 @@
       "desktop.contextMenu.moveToRightGroup": "Move to Right Group",
       "desktop.contextMenu.openInRightSplit": "Open in Right Split",
       "desktop.contextMenu.checkoutRevision": "Checkout Revision",
-      "desktop.contextMenu.editHistory": "Edit History"
+      "desktop.contextMenu.editHistory": "Edit History",
+      "desktop.contextMenu.showLineNumbers": "Show Line Numbers"
     },
     "zh-CN": {
       "desktop.contextMenu.docComments": "文档注释",
@@ -251,7 +259,8 @@
       "desktop.contextMenu.moveToRightGroup": "移到右侧组",
       "desktop.contextMenu.openInRightSplit": "在右侧拆分打开",
       "desktop.contextMenu.checkoutRevision": "检出修订",
-      "desktop.contextMenu.editHistory": "编辑历史"
+      "desktop.contextMenu.editHistory": "编辑历史",
+      "desktop.contextMenu.showLineNumbers": "显示行号"
     }
   }
 }
