@@ -2,9 +2,8 @@
 .SYNOPSIS
 Run the current Viva desktop Go tests with bounded per-test timing.
 .PARAMETER Scope
-DesktopGo is the only supported scope. All, Frontend, WindowsRust and
-SharedRust* were retired with the old clients and in-repository Core.
-Run Rust checks in the external Core checkout linked by the desktop wrapper.
+DesktopGo is the only supported scope. Run Rust checks in the external Core
+checkout linked by the desktop wrapper.
 #>
 [CmdletBinding()]
 param(
