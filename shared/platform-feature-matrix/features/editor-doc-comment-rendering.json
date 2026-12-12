@@ -5,7 +5,7 @@
   "capability": "将文档注释和悬停文档排版显示，并可切换注释的源码与阅读视图",
   "owner": "Editor",
   "verification": "打开含整行文档注释的文件，通过行号旁按钮、双击和菜单切换阅读视图；修改注释检查刷新，打开只读内容检查默认渲染，并检查设置开关与悬停文档。",
-  "notes": "依赖语法声明的文档注释分隔符；整篇发现限于不超过 2 MiB 的文件，单段注释不超过 64 KiB。普通可写文档默认源码视图，只读文档的自动渲染可独立设置。",
+  "notes": "依赖语法声明的文档注释分隔符；整篇发现限于不超过 2 MiB 的文件，单段注释不超过 64 KiB。普通可写文档默认源码视图，只读文档的自动渲染可独立设置。 2026-12-12：修正 Java 注解类型（@interface）体内成员文档注释不被提取的问题（#2528）——内置 Java grammar 把 @interface 当注解匹配，体内注释只得到 comment.block.java；提取器改为按 /** 外壳认定 Javadoc（仍要求是真实块注释）。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
