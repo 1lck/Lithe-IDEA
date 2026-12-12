@@ -499,7 +499,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main at 0dfed6ae (through #316 and #320): git.status reads the branch and tracking counts
 # with the status, git.operationState reads conflicts from the index (#2864), and
 # plugins.installed.contributions projects installed manifests' contribution catalog (#2363).
-PINNED_CORE_REVISION="0dfed6aecc45c9da6ae054c334afe5d33dee3496"
+# Core main at 7baf59fd (#322), including #321: git.status exposes unmerged paths as conflicts.
+PINNED_CORE_REVISION="7baf59fd6439bfefde3f14b22a3164b7ee6746de"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

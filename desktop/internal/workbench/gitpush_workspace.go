@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -73,6 +75,9 @@ type workspacePushOutcome struct {
 	// skippedFor is the submodule whose failed push kept this repository from pushing.
 	skippedFor string
 	err        string
+	// updatable says the remote refused the push for lacking its new commits, so updating the
+	// branch and pushing again can succeed.
+	updatable bool
 }
 
 // workspacePushStep is one push of a run: the repository, where it runs, and what it was
@@ -341,20 +346,8 @@ func (a *App) submitWorkspacePush(p *project) {
 	if !s.canPushWorkspace() || p.log.sync.busy {
 		return
 	}
-	steps, tagsIndex, tags := s.workspacePushSteps(), s.tags, s.pushTags()
-	savedBindings := append([]core.WorkspaceCommitRepository(nil), s.bindings...)
-	savedNames := map[string]string{}
-	for k, v := range s.names {
-		savedNames[k] = v
-	}
-	savedChecked := map[string]bool{}
-	for k, v := range s.checked {
-		savedChecked[k] = v
-	}
-	savedTargets := map[string]core.PushTargetChoice{}
-	for k, v := range s.targets {
-		savedTargets[k] = v
-	}
+	steps, tags, lang := s.workspacePushSteps(), s.pushTags(), a.language()
+	reopen := s.reopener(p)
 	a.performed("git.workspacePush", surfaceButton)
 	s.busy, s.open, s.outcomes = true, false, map[string]workspacePushOutcome{}
 	outcomes := map[string]workspacePushOutcome{}
@@ -370,7 +363,7 @@ func (a *App) submitWorkspacePush(p *project) {
 				continue
 			}
 			if err := pusher.GitPushInWorkspace(ctx, step.root, step.preview, tags, step.target); err != nil {
-				outcomes[step.id] = workspacePushOutcome{err: syncReason(err)}
+				outcomes[step.id] = workspacePushOutcome{err: pushFailureReason(lang, err), updatable: updatableRejection(err)}
 				if first == nil {
 					first = fmt.Errorf("%s: %w", step.id, err)
 				}
@@ -398,30 +391,65 @@ func (a *App) submitWorkspacePush(p *project) {
 		if errors.Is(err, context.Canceled) || core.IsAuthenticationFailure(err) {
 			return
 		}
-		savedOutcomes := map[string]workspacePushOutcome{}
-		for k, v := range outcomes {
-			savedOutcomes[k] = v
-		}
 		lang := a.language()
 		title := i18n.Shared(lang, "desktop.git.pushAll.someFailed")
-		a.notifyOperationAction(title, syncReason(err), i18n.Shared(lang, "desktop.gitReview.pushReviewAction"), func(a *App) {
-			if a.project != p || p.review.workspacePush.busy {
-				return
-			}
-			p.review.workspacePush = workspacePushState{
-				open:     true,
-				gen:      p.review.workspacePush.gen + 1,
-				bindings: savedBindings,
-				names:    savedNames,
-				checked:  savedChecked,
-				folded:   map[string]bool{},
-				targets:  savedTargets,
-				tags:     tagsIndex,
-				outcomes: savedOutcomes,
-			}
-			a.loadWorkspacePush(p)
-		})
+		a.notifyOperationAction(title, pushFailureReason(lang, err), i18n.Shared(lang, "desktop.gitReview.pushReviewAction"), func(a *App) { reopen(a, outcomes) })
 	}
+}
+
+// reopener reopens the Push Commits dialog later on the repositories and choices s has now, with
+// the outcomes of a push, and reviews them again.
+func (s *workspacePushState) reopener(p *project) func(a *App, outcomes map[string]workspacePushOutcome) {
+	bindings, names, checked := slices.Clone(s.bindings), maps.Clone(s.names), maps.Clone(s.checked)
+	targets, tagsOn, tags := maps.Clone(s.targets), s.tagsOn, s.tags
+	return func(a *App, outcomes map[string]workspacePushOutcome) {
+		if a.project != p || p.review.workspacePush.busy {
+			return
+		}
+		p.review.workspacePush = workspacePushState{
+			open: true, gen: p.review.workspacePush.gen + 1, bindings: bindings, names: names,
+			checked: maps.Clone(checked), folded: map[string]bool{}, targets: maps.Clone(targets),
+			tagsOn: tagsOn, tags: tags, outcomes: maps.Clone(outcomes),
+		}
+		a.loadWorkspacePush(p)
+	}
+}
+
+// updateWorkspaceRejectedPush closes the dialog and updates the repository id, whose push the
+// remote refused for lacking its new commits, then pushes it again (gitpush_update.go). Its
+// commits are only merged while another repository records them, and once it is pushed the
+// dialog reopens on the repositories the run left unpushed.
+func (a *App) updateWorkspaceRejectedPush(p *project, id string) {
+	s := &p.review.workspacePush
+	if s.busy || p.log.sync.busy || !s.outcomes[id].updatable {
+		return
+	}
+	i := slices.IndexFunc(s.repos, func(repo core.WorkspacePushRepository) bool { return repo.ID == id })
+	if i < 0 || s.repos[i].Preview == nil {
+		return
+	}
+	preview := s.repos[i].Preview
+	recorded := slices.ContainsFunc(s.repos, func(repo core.WorkspacePushRepository) bool {
+		return repo.ID != id && slices.Contains(repo.Records, id)
+	})
+	outcomes, left := maps.Clone(s.outcomes), false
+	for other, outcome := range outcomes {
+		left = left || (other != id && !outcome.pushed)
+	}
+	reopen := s.reopener(p)
+	push := rejectedPush{
+		root: s.rootOf(id), branch: preview.LocalBranch, upstream: preview.Remote + "/" + preview.RemoteBranch,
+		tags: s.pushTags(), target: s.targets[id], checkedOut: true, keepLocalCommits: recorded, checkSubmodules: true,
+		review: func(a *App) { reopen(a, outcomes) },
+	}
+	if left {
+		pushed := maps.Clone(outcomes)
+		pushed[id] = workspacePushOutcome{pushed: true}
+		push.after = func(a *App) { reopen(a, pushed) }
+	}
+	a.performed("git.workspacePush.update", surfaceButton)
+	a.closeWorkspacePush(p)
+	a.updateRejectedPush(p, push)
 }
 
 // blockedBy is the recorded submodule of step whose push did not succeed in this run, empty

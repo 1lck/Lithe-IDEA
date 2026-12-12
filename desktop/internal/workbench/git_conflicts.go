@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -31,6 +32,8 @@ type gitDocumentConflicts struct {
 	refocus    bool
 	lines      []int
 	truncated  bool
+	// failed says the scan of version did not finish, so lines says nothing about it.
+	failed bool
 	// Negative disables the debounce in deterministic tests.
 	debounce time.Duration
 }
@@ -66,7 +69,7 @@ func (a *App) scheduleGitDocumentConflicts(p *project, d *document, immediate bo
 		return
 	}
 	s.dispose()
-	s.version, s.computed, s.pending = version, true, true
+	s.version, s.computed, s.pending, s.failed = version, true, true, false
 	// Old positions cannot be used against newly edited text.
 	s.lines = nil
 	gen := s.generation
@@ -109,6 +112,7 @@ func (a *App) runGitDocumentConflicts(p *project, d *document, gen uint64) {
 				return
 			}
 			if err != nil {
+				s.failed = true
 				// log-exempt: 用户取消：文档关闭或新修订替换了旧扫描。
 				if !errors.Is(err, context.Canceled) {
 					a.backgroundFailed("git_document_conflicts", err)
@@ -212,4 +216,46 @@ func (a *App) documentGitConflicts(c ui.C, p *project, d *document) {
 		}
 	})
 	ui.Divider(c)
+}
+
+// gitConflictResolvable reports that the conflict dialog may stage the selected file d as
+// resolved: the file is still listed, d is saved, and Core's scan of the saved revision finished
+// without finding a conflict marker, so no marker is staged by mistake.
+func (a *App) gitConflictResolvable(p *project, d *document) bool {
+	r := &p.gitHistory.conflicts
+	if d == nil || r.selection == nil || r.resolving || r.root != p.historyOperationRoot() || d.dirty() || d.saving {
+		return false
+	}
+	paths := p.gitHistory.operation.ConflictedPaths
+	if r.staged {
+		paths = p.gitHistory.markerPaths
+	}
+	s := &d.gitConflicts
+	return slices.Contains(paths, r.selection.path) && s.computed && !s.pending && !s.failed &&
+		s.version == d.view.Revision() && len(s.lines) == 0
+}
+
+// markGitConflictResolved stages the selected file of the conflict dialog, which tells Git its
+// conflict is resolved, then reads the operation again so the file leaves the list.
+func (a *App) markGitConflictResolved(p *project) {
+	kernel, ok := a.reviewKernel()
+	r := &p.gitHistory.conflicts
+	if !ok || !r.open || r.selection == nil || !a.gitConflictResolvable(p, p.docs.find(r.selection.document)) {
+		return
+	}
+	root, relative := r.root, r.selection.path
+	r.resolving = true
+	a.performed("git.conflict.markResolved", surfaceButton)
+	a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
+		err := kernel.GitStage(ctx, root, []string{relative})
+		return func(a *App) {
+			if r := &p.gitHistory.conflicts; r.root == root {
+				r.resolving = false
+			}
+			if err != nil {
+				a.reviewFailed("git_stage", err)
+			}
+			a.afterHistoryWrite(p, root)
+		}
+	})
 }

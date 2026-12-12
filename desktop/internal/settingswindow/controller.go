@@ -113,6 +113,9 @@ type Values struct {
 	// updates the parent repositories' references in the Commit window; both show by default.
 	HideChangeLists      bool
 	HideParentReferences bool
+	// AutoUpdateRejectedPush updates a branch whose push the remote refused for lacking its new
+	// commits, and pushes it again, without asking first; it is off by default.
+	AutoUpdateRejectedPush bool
 	// GitLogLimit and GitLogMergedLimit are the most commits the Git Log reads of one repository
 	// and of several at once, within MinGitLogLimit and MaxGitLogLimit.
 	GitLogLimit       int
@@ -521,6 +524,9 @@ type Options struct {
 	// Values.HideParentReferences to the settings owner, like SetHideGitGutter.
 	SetHideChangeLists      func(bool)
 	SetHideParentReferences func(bool)
+	// SetAutoUpdateRejectedPush hands a change of Values.AutoUpdateRejectedPush to the settings
+	// owner, like SetHideGitGutter.
+	SetAutoUpdateRejectedPush func(bool)
 	// SetGitLogLimits hands a change of Values.GitLogLimit or Values.GitLogMergedLimit to the
 	// settings owner, like SetHideGitGutter.
 	SetGitLogLimits func(single, merged int)

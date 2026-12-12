@@ -32,6 +32,9 @@ const (
 	syncDialogDiverged
 	// syncDialogPull asks which remote branch to pull into which repository, and how.
 	syncDialogPull
+	// syncDialogPushRejected asks how to update a branch whose push was rejected before pushing
+	// it again (gitpush_update.go).
+	syncDialogPushRejected
 )
 
 // The choices of the fetch dialog's two selects, in the order of syncSubmoduleChoices and
@@ -81,6 +84,9 @@ type syncState struct {
 
 	// pull is the Pull dialog, which reads its choices when it opens (gitpull.go).
 	pull pullState
+
+	// pushUpdate is the update of a rejected push (gitpush_update.go).
+	pushUpdate pushUpdateState
 }
 
 // syncProgressRelay hands the newest Git phase from Core's request goroutine to the UI

@@ -497,6 +497,9 @@ type settings struct {
 	// HideParentReferences hides the option that records submodule commits in the parent
 	// repositories; while it is hidden every commit updates them. The option shows by default.
 	HideParentReferences bool `json:"hideParentReferences,omitempty"`
+	// AutoUpdateRejectedPush updates a branch whose push the remote refused for lacking its new
+	// commits, and pushes it again, without asking first (gitpush_update.go). Off by default.
+	AutoUpdateRejectedPush bool `json:"autoUpdateRejectedPush,omitempty"`
 	// GitLogLimit and GitLogMergedLimit are the most commits the Git Log reads of one repository
 	// and of several at once; zero is settingswindow.DefaultGitLogLimit and
 	// DefaultGitLogMergedLimit (gitlog_limits.go).
