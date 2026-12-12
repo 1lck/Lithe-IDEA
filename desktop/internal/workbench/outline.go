@@ -15,7 +15,7 @@ import (
 // The Structure tool window: the symbols of the selected file as a tree.
 //
 // Core asks the language server and normalizes the answer into one tree shape whichever form
-// the server used; this file only decides when to ask (the Structure window is open, the
+// the server used; this file decides when to ask (Structure or a scrolled editor needs symbols, the
 // selected file is in step with its server and its text changed), which answer is stale, and
 // how the tree is shown: the caret's symbol selected, a click or Enter going to the symbol, a
 // filter on the names, the levels sorted or folded.
@@ -88,6 +88,7 @@ type outlineState struct {
 	requested, revision int
 	requestedAt         time.Time
 	pending             *semanticPending
+	headers             *stickyHeaders
 	// outlining is the request for a Markdown file's headings under way, nil for none.
 	outlining *outlineMarkdownRequest
 	// loaded says symbols holds an answer; failed says the last request failed; tooLarge says
@@ -128,6 +129,7 @@ func (a *App) outlineReset(p *project, documentID int) {
 	if a.editorRequestWaiting(s.pending) {
 		a.cancelSemantic(s.pending)
 	}
+	s.clearStickyHeaders()
 	*s = outlineState{
 		project: p, documentID: documentID, requested: -1, selected: -1,
 		sorted: s.sorted, still: s.still, filter: s.filter,
@@ -270,6 +272,7 @@ func (a *App) applyOutline(pending *semanticPending, event core.BackendEvent, fa
 		s.failed = true
 		return
 	}
+	s.clearStickyHeaders()
 	s.symbols, s.revision, s.loaded, s.failed = symbols, pending.revision, true, false
 	s.total = countSymbols(symbols)
 	s.rowsDirty, s.follow = true, true

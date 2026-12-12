@@ -386,6 +386,7 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 		canvas.LabelRuns(label, rect, style, cellW, run[:])
 	}
 	canvas.Unclip()
+	v.paintSticky(canvas, look, firstRow, lastRow)
 	v.paintMinimap(canvas, look, selStart, selEnd)
 	v.paintScrollbars(canvas, look)
 	v.paintToggle(canvas, look)

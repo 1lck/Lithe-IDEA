@@ -209,6 +209,7 @@ func (a *App) documentView(c ui.C, group string, d *document) {
 		a.docCommentsSync(c, p, d)
 		a.linkSync(c, p, d)
 		a.inlayHintsSync(c, p, d)
+		a.syncStickyHeaders(c, p, d)
 	}
 	if p := a.project; p != nil && !d.virtual {
 		items, shown := a.editorMenuItems(c, p, d), false
@@ -373,6 +374,9 @@ func (a *App) documentViewKey(p *project, d *document, view *editorview.View, ev
 // editor: the press on a text and the moves and the release of the selection it starts,
 // wherever they go.
 func (a *App) documentPointer(p *project, d *document, event gfx.PointerEvent) gfx.EventResult {
+	if event.Target == d.hit && (event.Kind == gfx.PointerDown || event.Kind == gfx.PointerMove) && d.view.StickyHit(event.X, event.Y) {
+		return gfx.EventResult{Handled: true}
+	}
 	// A press puts the caret in the document's own editor; a move over it leaves the language
 	// features where the user works, so a list opened in the preview stays open.
 	if event.Kind == gfx.PointerDown {
