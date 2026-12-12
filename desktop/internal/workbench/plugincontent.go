@@ -28,6 +28,8 @@ type contentOpenRequest struct {
 	project                *project
 	source                 *document
 	revision, line, column int
+	rightSplit             bool
+	anchorGroup            string
 	cancel                 context.CancelFunc
 }
 
@@ -60,12 +62,22 @@ func (a *App) servedByContentProvider(uri string) bool {
 // openContentTarget asks the provider for a URI and shows the answer. A failure
 // opens nothing and tells the user once.
 func (a *App) openContentTarget(p *project, uri string, line, column int) {
+	a.openContentTargetWith(p, uri, line, column, false, "")
+}
+
+// openContentTargetWith is openContentTarget, placing or moving the opened document into the
+// right split relative to anchor when rightSplit is set.
+func (a *App) openContentTargetWith(p *project, uri string, line, column int, rightSplit bool, anchor string) {
 	a.cancelContentOpen()
 	if a.plugins == nil {
 		return
 	}
 	if d := p.docs.byPath(uri); d != nil {
-		a.selectDocument(p, d.id)
+		if rightSplit {
+			a.openExistingDocumentInRightSplit(p, d, anchor)
+		} else {
+			a.selectDocument(p, d.id)
+		}
 		d.view.GoToNavigation(line, column, false)
 		return
 	}
@@ -75,7 +87,10 @@ func (a *App) openContentTarget(p *project, uri string, line, column int) {
 	}
 	readContext, cancel := context.WithCancel(context.Background())
 	row, col := source.view.CaretUTF16()
-	request := &contentOpenRequest{project: p, source: source, revision: source.view.Revision(), line: row, column: col, cancel: cancel}
+	request := &contentOpenRequest{
+		project: p, source: source, revision: source.view.Revision(), line: row, column: col,
+		rightSplit: rightSplit, anchorGroup: anchor, cancel: cancel,
+	}
 	a.contentOpen = request
 	readContext = context.WithValue(readContext, contentOpenKey{}, request)
 	a.background(p, contentOpenTimeout, func(ctx context.Context) func(*App) {
@@ -130,15 +145,23 @@ func (w pluginWorkbench) OpenVirtualDocument(ctx context.Context, root string, d
 		}
 		// The UI commit is synchronous. Clear the read owner before selecting
 		// its destination, so ordinary focus cleanup cannot cancel this commit.
-		if request, _ := ctx.Value(contentOpenKey{}).(*contentOpenRequest); request != nil && a.contentOpen == request {
-			a.contentOpen = nil
+		rightSplit, anchorGroup := false, ""
+		if request, _ := ctx.Value(contentOpenKey{}).(*contentOpenRequest); request != nil {
+			rightSplit, anchorGroup = request.rightSplit, request.anchorGroup
+			if a.contentOpen == request {
+				a.contentOpen = nil
+			}
 		}
 		if d := p.docs.byPath(document.URI); d != nil {
-			a.selectDocument(p, d.id)
+			if rightSplit {
+				a.openExistingDocumentInRightSplit(p, d, anchorGroup)
+			} else {
+				a.selectDocument(p, d.id)
+			}
 			d.view.GoToNavigation(document.Line, document.Column, false)
 			return struct{}{}, nil
 		}
-		a.placeDocumentAs(p, document.URI, document.Name, content, grammar, languageID, true)
+		a.placeDocumentWith(p, document.URI, document.Name, content, grammar, languageID, documentKind{virtual: true}, rightSplit, anchorGroup)
 		if d := p.docs.byPath(document.URI); d != nil {
 			d.view.GoToNavigation(document.Line, document.Column, false)
 		}

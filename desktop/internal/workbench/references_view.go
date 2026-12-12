@@ -26,7 +26,7 @@ func (a *App) referencesPanel(c ui.C, p *project) {
 		a.referencesToolbar(c, p, lang)
 		ui.Divider(c)
 		if s.hidePreview {
-			ui.Column(c).Grow(1).Basis(0).Shrink(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() { a.referencesTree(c, lang) })
+			ui.Column(c).Grow(1).Basis(0).Shrink(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() { a.referencesTree(c, p, lang) })
 			return
 		}
 		a.syncReferencePreview(p)
@@ -34,7 +34,7 @@ func (a *App) referencesPanel(c ui.C, p *project) {
 			s.split.Pos = referenceTreeWidth
 		}
 		ui.Row(c).Grow(1).Basis(0).Shrink(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() {
-			ui.Column(c).Width(s.split.Pos).Shrink(0).FillHeight().MinHeight(0).Children(func() { a.referencesTree(c, lang) })
+			ui.Column(c).Width(s.split.Pos).Shrink(0).FillHeight().MinHeight(0).Children(func() { a.referencesTree(c, p, lang) })
 			ui.Splitter(c, &s.split).Mins(referenceTreeMin, referencePreviewMin).Label(a.text.Panel.Resize)
 			a.referencesPreviewPane(c, lang)
 		})
@@ -86,7 +86,7 @@ func (a *App) referencesToolbar(c ui.C, p *project, lang i18n.Language) {
 // referencesTree declares the tree of usages. A click selects a row, and the preview follows it;
 // a double click or Enter opens a usage, or opens or closes a node. With the preview off, a click
 // on a usage opens it, as there is nothing else to show it.
-func (a *App) referencesTree(c ui.C, lang i18n.Language) {
+func (a *App) referencesTree(c ui.C, p *project, lang i18n.Language) {
 	s := &a.editor.refs
 	if s.view.Node == nil {
 		s.view.Node = s.node
@@ -102,7 +102,7 @@ func (a *App) referencesTree(c ui.C, lang i18n.Language) {
 	}
 	a.syncReferenceSelection(c.Canvas())
 	ui.Tree(c, &s.view, len(s.rows), s.view.Label, func(i int) {
-		a.drawReferenceRow(c, i, lang)
+		a.drawReferenceRow(c, p, s.view.RowID(i), i, lang)
 	}).Scrollbars().Label(i18n.Shared(lang, "desktop.semantics.references")).Grow(1).FillWidth().MinHeight(0).PadY(treelist.PadY)
 	if i, ok := s.view.Toggled(); ok && i < len(s.rows) {
 		key := s.rows[i].Key
@@ -208,7 +208,7 @@ func referenceUsages(lang i18n.Language, n int) string {
 // number found; a file's icon, name, folder and number of usages; or a usage's line number and
 // line, the usage in bold. A usage row has no chevron, so it keeps the chevron's room empty and
 // its text lines up under its file's icon.
-func (a *App) drawReferenceRow(c ui.C, i int, lang i18n.Language) {
+func (a *App) drawReferenceRow(c ui.C, p *project, row gfx.ID, i int, lang i18n.Language) {
 	s := &a.editor.refs
 	switch r := s.rows[i]; r.Kind {
 	case core.ReferenceRowRoot:
@@ -217,7 +217,10 @@ func (a *App) drawReferenceRow(c ui.C, i int, lang i18n.Language) {
 	case core.ReferenceRowFile:
 		g := s.groups[referenceRowGroup(r)]
 		ui.Icon(c, fileicons.ForFile(g.Name, a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
-		ui.Text(c, g.Name).FontSize(treeFontSize).Color(a.colors.Text).Shrink(0)
+		name := ui.Text(c, g.Name).FontSize(treeFontSize).Color(a.colors.Text).Shrink(0)
+		if r.Shows >= 0 && r.Shows < len(s.targets) {
+			a.referenceRowMenu(c, p, name.LabelFor(row), r.Key, s.targets[r.Shows])
+		}
 		if g.Folder != "" {
 			ui.Text(c, g.Folder).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(1).MinWidth(0).Ellipsis()
 		}
@@ -225,10 +228,40 @@ func (a *App) drawReferenceRow(c ui.C, i int, lang i18n.Language) {
 	default:
 		line := strconv.Itoa(s.targets[r.Shows].Range.Start.Line + 1)
 		ui.Row(c).Shrink(1).MinWidth(0).Items(ui.Center).Gap(c.Theme().Metrics.GapItem).PadLeft(treeChevron).Children(func() {
-			ui.Text(c, line).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(0)
+			lineLabel := ui.Text(c, line).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(0)
+			if r.Shows >= 0 && r.Shows < len(s.targets) {
+				a.referenceRowMenu(c, p, lineLabel.LabelFor(row), r.Key, s.targets[r.Shows])
+			}
 			a.referenceLineText(c, s.lines[r.Shows])
 		})
 	}
+}
+
+func (a *App) referenceRowMenu(c ui.C, p *project, target ui.Box, rowKey string, location core.PluginSemanticLocation) {
+	ui.ContextMenu(c, target, func(menu *ui.MenuItems) {
+		lang := a.language()
+		menu.WidthRange(200, 280)
+		open := func(rightSplit bool, action string) {
+			c.After(func() {
+				if a.project != p {
+					return
+				}
+				a.editor.refs.selectRow(rowKey)
+				a.performed(action, surfaceContextMenu)
+				if rightSplit {
+					a.openReferenceInRightSplit(location)
+					return
+				}
+				a.openReference(location)
+			})
+		}
+		if menu.Item(i18n.Shared(lang, "git.jumpToSource")).Clicked() {
+			open(false, "editor.references.open")
+		}
+		if menu.Item(i18n.Shared(lang, "desktop.contextMenu.openInRightSplit")).Clicked() {
+			open(true, "editor.references.openInRightSplit")
+		}
+	})
 }
 
 // referenceLineText declares a usage's line in the editor's font, the usage in bold (semibold barely

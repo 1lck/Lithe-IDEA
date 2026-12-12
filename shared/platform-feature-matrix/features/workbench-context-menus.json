@@ -4,8 +4,8 @@
   "group": "命令与布局",
   "capability": "编辑器、项目树、标签、终端和版本记录通过分组右键菜单执行常用操作",
   "owner": "Workbench",
-  "verification": "分别右键编辑器、行号栏、项目树多选项、标签、终端和版本记录；检查图标、子菜单和禁用状态，执行复制路径、拆分、关闭标签、调试会话中选中表达式添加到监视及复制输出，核对操作对象正确。",
-  "notes": "编辑器“更多运行/调试”子菜单在调试会话期间支持“计算表达式”（暂停且非空白选区时可用）与“添加到监视”（活动调试会话且非空白选区时可用），并将监视追加到线程与变量标签页。",
+  "verification": "分别右键编辑器、行号栏、项目树（单选与多选）、标签、问题面板、查找用法面板、终端和版本记录；检查图标、子菜单和禁用状态，执行复制路径、拆分、移到右侧组、在右侧拆分打开、关闭标签、调试会话中选中表达式添加到监视及复制输出，核对操作对象与目标编辑器组正确。",
+  "notes": "编辑器“更多运行/调试”子菜单在调试会话期间支持“计算表达式”（暂停且非空白选区时可用）与“添加到监视”（活动调试会话且非空白选区时可用），并将监视追加到线程与变量标签页；标签“拆分”子菜单支持“移到右侧组”，项目树、问题面板与查找用法面板右键支持“在右侧拆分打开”。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -14,11 +14,15 @@
       "desktop/internal/workbench/debug_watch.go",
       "desktop/internal/workbench/filetree_menu.go",
       "desktop/internal/workbench/tab_menu.go",
+      "desktop/internal/workbench/problems_view.go",
+      "desktop/internal/workbench/references_view.go",
       "desktop/internal/workbench/terminal_menu.go",
       "desktop/internal/workbench/git_history_view.go",
       "desktop/internal/workbench/menu_support.go",
       "desktop/internal/workbench/context_menu_test.go",
-      "desktop/internal/workbench/context_menu_visual_test.go"
+      "desktop/internal/workbench/context_menu_visual_test.go",
+      "desktop/internal/workbench/split_open_menu_test.go",
+      "desktop/internal/workbench/split_open_menu_visual_test.go"
     ]
   },
   "windows": {
@@ -29,11 +33,15 @@
       "desktop/internal/workbench/debug_watch.go",
       "desktop/internal/workbench/filetree_menu.go",
       "desktop/internal/workbench/tab_menu.go",
+      "desktop/internal/workbench/problems_view.go",
+      "desktop/internal/workbench/references_view.go",
       "desktop/internal/workbench/terminal_menu.go",
       "desktop/internal/workbench/git_history_view.go",
       "desktop/internal/workbench/menu_support.go",
       "desktop/internal/workbench/context_menu_test.go",
-      "desktop/internal/workbench/context_menu_visual_test.go"
+      "desktop/internal/workbench/context_menu_visual_test.go",
+      "desktop/internal/workbench/split_open_menu_test.go",
+      "desktop/internal/workbench/split_open_menu_visual_test.go"
     ]
   },
   "linux": {
@@ -44,11 +52,15 @@
       "desktop/internal/workbench/debug_watch.go",
       "desktop/internal/workbench/filetree_menu.go",
       "desktop/internal/workbench/tab_menu.go",
+      "desktop/internal/workbench/problems_view.go",
+      "desktop/internal/workbench/references_view.go",
       "desktop/internal/workbench/terminal_menu.go",
       "desktop/internal/workbench/git_history_view.go",
       "desktop/internal/workbench/menu_support.go",
       "desktop/internal/workbench/context_menu_test.go",
-      "desktop/internal/workbench/context_menu_visual_test.go"
+      "desktop/internal/workbench/context_menu_visual_test.go",
+      "desktop/internal/workbench/split_open_menu_test.go",
+      "desktop/internal/workbench/split_open_menu_visual_test.go"
     ]
   }
 }

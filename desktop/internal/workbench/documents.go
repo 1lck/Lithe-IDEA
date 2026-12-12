@@ -212,6 +212,9 @@ type documentLocation struct {
 	// group is the editor group the file opens in when it is still there; "" opens it
 	// where files open (placeEditorMember). A restored session sets it (editor_session.go).
 	group string
+	// rightSplit asks openFileWithTreeFocus to open or move the target into the group to
+	// the right of group, splitting group right when it has no right neighbor.
+	rightSplit bool
 }
 
 // documentSet is the files a project has open. The zero value has none.
@@ -314,13 +317,18 @@ func (a *App) openFileWithTreeFocus(p *project, path string, treeFocus gfx.ID) {
 	}
 	path = filepath.Clean(path)
 	if d := p.docs.byPath(path); d != nil {
+		location, hasLocation := p.docs.locations[path]
+		delete(p.docs.locations, path)
 		focus := a.focus
-		a.selectDocument(p, d.id)
+		if hasLocation && location.rightSplit {
+			a.openExistingDocumentInRightSplit(p, d, location.group)
+		} else {
+			a.selectDocument(p, d.id)
+		}
 		if !treeFocus.IsZero() {
 			a.focus = focus
 		}
-		if location, ok := p.docs.locations[path]; ok {
-			delete(p.docs.locations, path)
+		if hasLocation {
 			a.applyDocumentLocation(d, location)
 		}
 		return
@@ -329,14 +337,18 @@ func (a *App) openFileWithTreeFocus(p *project, path string, treeFocus gfx.ID) {
 		// A remote workspace edits the files of its host folder and shows other host files
 		// read-only (remote_host_files.go); the viewers still read this computer's files.
 		if _, ok := remoteplaceholder.HostPath(p.root, p.remote.binding.RemoteRoot(), path); !ok && a.refuseRemote(p, "open_file") {
+			delete(p.docs.locations, path)
 			return
 		}
 		if _, ok := viewerKindOf(path); ok && a.refuseRemote(p, "open_viewer") {
+			delete(p.docs.locations, path)
 			return
 		}
 	}
 	if kind, ok := viewerKindOf(path); ok && !p.standalone {
-		a.openViewer(p, path, kind)
+		location := p.docs.locations[path]
+		delete(p.docs.locations, path)
+		a.openViewerWith(p, path, kind, location.rightSplit, location.group)
 		return
 	}
 	if treeFocus.IsZero() {
@@ -416,7 +428,7 @@ func (a *App) openFileWithTreeFocus(p *project, path string, treeFocus gfx.ID) {
 			if errors.Is(err, errNotText) && !p.standalone && !remote {
 				// A binary file opens in the hex viewer rather than not at all. The viewer reads
 				// this computer's files, so a remote workspace says the file is not text instead.
-				a.openViewer(p, path, viewerHex)
+				a.openViewerWith(p, path, viewerHex, location.rightSplit, location.group)
 				return
 			}
 			if err != nil {
@@ -424,12 +436,12 @@ func (a *App) openFileWithTreeFocus(p *project, path string, treeFocus gfx.ID) {
 				a.notifyError(a.text.Editor.OpenFailed(name, a.documentReason(err)))
 				return
 			}
-			if g := location.group; g != "" {
+			if !location.rightSplit && location.group != "" {
 				// The kernel opens the file there only while the layout shows the group.
-				p.docs.group = g
+				p.docs.group = location.group
 			}
 			focus := a.focus
-			a.placeDocumentOf(p, path, name, content, grammar, languageID, documentKind{large: large})
+			a.placeDocumentWith(p, path, name, content, grammar, languageID, documentKind{large: large}, location.rightSplit, location.group)
 			if preview {
 				a.focus = focus
 			}
@@ -485,6 +497,30 @@ func (a *App) openFileAt(p *project, path string, line int) {
 	a.openFile(p, path)
 }
 
+// openFileInRightSplit opens path in the editor group to the right of the active group,
+// creating a right split when none exists.
+func (a *App) openFileInRightSplit(p *project, path string) {
+	if p == nil || path == "" {
+		return
+	}
+	path = filepath.Clean(path)
+	anchor := activeEditorGroup(p)
+	if d := p.docs.byPath(path); d != nil {
+		a.openExistingDocumentInRightSplit(p, d, anchor)
+		return
+	}
+	if v := p.viewers.byPath(path); v != nil {
+		a.moveMemberToRightSplit(p, viewerMember(v.id), anchor)
+		a.selectViewer(p, v.id)
+		return
+	}
+	if p.docs.locations == nil {
+		p.docs.locations = make(map[string]documentLocation)
+	}
+	p.docs.locations[path] = documentLocation{group: anchor, rightSplit: true}
+	a.openFile(p, path)
+}
+
 // openFileAtPosition opens a file at a zero-based LSP line and UTF-16 column.
 // A file that is already open is selected and its caret moved without reading
 // it again.
@@ -503,6 +539,27 @@ func (a *App) openFileAtPosition(p *project, path string, line, column int) {
 		p.docs.locations = make(map[string]documentLocation)
 	}
 	p.docs.locations[path] = documentLocation{line: line + 1, column: column, columnSet: true}
+	a.openFile(p, path)
+}
+
+// openFileAtPositionInRightSplit opens path at a zero-based LSP line and UTF-16 column in
+// the group to the right of the active group, creating a right split when none exists.
+func (a *App) openFileAtPositionInRightSplit(p *project, path string, line, column int) {
+	if p == nil || path == "" {
+		return
+	}
+	path = filepath.Clean(path)
+	a.recordNavigationJump(p, path, line, column)
+	anchor := activeEditorGroup(p)
+	if d := p.docs.byPath(path); d != nil {
+		a.openExistingDocumentInRightSplit(p, d, anchor)
+		d.view.GoToNavigation(line, column, false)
+		return
+	}
+	if p.docs.locations == nil {
+		p.docs.locations = make(map[string]documentLocation)
+	}
+	p.docs.locations[path] = documentLocation{line: line + 1, column: column, columnSet: true, group: anchor, rightSplit: true}
 	a.openFile(p, path)
 }
 
@@ -638,13 +695,29 @@ type documentKind struct {
 
 // placeDocumentOf is placeDocument for a document of kind.
 func (a *App) placeDocumentOf(p *project, path, name string, content editorview.Content, grammar *syntax.Syntax, languageID string, kind documentKind) {
+	a.placeDocumentWith(p, path, name, content, grammar, languageID, kind, false, "")
+}
+
+// placeDocumentWith is placeDocumentOf, optionally placing the document into the right split
+// relative to anchor when rightSplit is set.
+func (a *App) placeDocumentWith(p *project, path, name string, content editorview.Content, grammar *syntax.Syntax, languageID string, kind documentKind, rightSplit bool, anchor string) {
 	virtual := kind.virtual
 	if d := p.docs.byPath(path); d != nil {
-		a.selectDocument(p, d.id)
+		if rightSplit {
+			a.openExistingDocumentInRightSplit(p, d, anchor)
+		} else {
+			a.selectDocument(p, d.id)
+		}
 		return
 	}
 	id := p.docs.next + 1
-	group, ok := a.placeEditorMember(p, documentMember(id))
+	var group string
+	var ok bool
+	if rightSplit {
+		group, ok = a.placeEditorMemberInRightSplit(p, documentMember(id), anchor)
+	} else {
+		group, ok = a.placeEditorMember(p, documentMember(id))
+	}
 	if !ok {
 		return
 	}
@@ -710,6 +783,79 @@ func (a *App) placeEditorMember(p *project, member string) (string, bool) {
 		set.nextGroup++
 	}
 	return result.Group, true
+}
+
+// resolveAnchorGroup resolves anchor when it is still laid out, else falls back to the active
+// editor group.
+func resolveAnchorGroup(p *project, anchor string) string {
+	if p == nil || p.terms.layout == nil {
+		return ""
+	}
+	if anchor != "" && p.terms.layout.contains(anchor) {
+		return anchor
+	}
+	return activeEditorGroup(p)
+}
+
+// placeEditorMemberInRightSplit places member in the group immediately to the right of anchor,
+// or splits anchor right to create that group when none exists.
+func (a *App) placeEditorMemberInRightSplit(p *project, member, anchor string) (string, bool) {
+	anchor = resolveAnchorGroup(p, anchor)
+	if anchor == "" {
+		return a.placeEditorMember(p, member)
+	}
+	if right := rightEditorGroup(p.terms.layout, anchor); right != "" {
+		p.docs.group = right
+		return a.placeEditorMember(p, member)
+	}
+	p.docs.group = anchor
+	group, ok := a.placeEditorMember(p, member)
+	if !ok {
+		return "", false
+	}
+	if g := p.terms.bench.Group(group); g != nil && len(g.Members) >= 2 && !slices.Contains(dockedGroups, group) {
+		if splitGroup, splitOK := a.applyEditorDrop(p, member, dropTarget{kind: dropSplit, group: group, edge: edgeRight}); splitOK {
+			return splitGroup, true
+		}
+	}
+	return group, true
+}
+
+// moveMemberToRightSplit moves an existing tab member into the group immediately to the right
+// of anchor, or splits anchor right when no right group exists and the move can split.
+func (a *App) moveMemberToRightSplit(p *project, member, anchor string) {
+	anchor = resolveAnchorGroup(p, anchor)
+	if anchor == "" {
+		return
+	}
+	cur := p.terms.bench.GroupOf(member)
+	if cur == nil {
+		return
+	}
+	if right := rightEditorGroup(p.terms.layout, anchor); right != "" {
+		if cur.ID == right {
+			return
+		}
+		if dest := p.terms.bench.Group(right); dest != nil {
+			a.dropTab(member, dropTarget{kind: dropJoin, group: right, index: len(dest.Members)})
+		}
+		return
+	}
+	if slices.Contains(dockedGroups, anchor) || (cur.ID == anchor && len(cur.Members) < 2) {
+		return
+	}
+	a.dropTab(member, dropTarget{kind: dropSplit, group: anchor, edge: edgeRight})
+}
+
+// openExistingDocumentInRightSplit promotes a tabless document or moves a tabbed document into
+// the right split relative to anchor and focuses it.
+func (a *App) openExistingDocumentInRightSplit(p *project, d *document, anchor string) {
+	if d.tabless {
+		a.attachDocumentTabWith(p, d, true, anchor)
+	} else {
+		a.moveMemberToRightSplit(p, documentMember(d.id), anchor)
+	}
+	a.selectDocument(p, d.id)
 }
 
 // selectDocument shows document id in its group and gives it the keyboard.

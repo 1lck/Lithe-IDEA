@@ -512,3 +512,8 @@ func (a *App) setReferencePreview(show bool) {
 func (a *App) openReference(target core.PluginSemanticLocation) {
 	a.openDefinitionTarget(target)
 }
+
+// openReferenceInRightSplit opens target in the right split relative to the active group.
+func (a *App) openReferenceInRightSplit(target core.PluginSemanticLocation) {
+	a.openDefinitionTargetInRightSplit(target)
+}

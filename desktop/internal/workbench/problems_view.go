@@ -154,7 +154,7 @@ func (a *App) problemsTree(c ui.C, p *project, lang i18n.Language) {
 	a.syncProblemsSelection(c.Canvas())
 	rows := v.result.Rows
 	ui.Tree(c, &v.view, len(rows), v.view.Label, func(i int) {
-		a.drawProblemsRow(c, i, lang)
+		a.drawProblemsRow(c, p, v.view.RowID(i), i, lang)
 	}).Scrollbars().Label(i18n.Shared(lang, "native.problems")).Grow(1).FillWidth().MinHeight(0).PadY(treelist.PadY)
 	if i, ok := v.view.Toggled(); ok && i < len(rows) {
 		key := rows[i].Key
@@ -263,7 +263,7 @@ func (v *problemsView) group(g int) (core.ProblemsGroup, bool) {
 // message, source and line, with its file's name when the nodes are not files. A diagnostic
 // under a node has no chevron, so it keeps the chevron's room empty and its mark lines up
 // under its node's icon.
-func (a *App) drawProblemsRow(c ui.C, i int, lang i18n.Language) {
+func (a *App) drawProblemsRow(c ui.C, p *project, row gfx.ID, i int, lang i18n.Language) {
 	v := &a.problems
 	r := v.result.Rows[i]
 	g, ok := v.group(r.Group)
@@ -274,7 +274,10 @@ func (a *App) drawProblemsRow(c ui.C, i int, lang i18n.Language) {
 		count := a.text.Status.Problems(len(g.Indices))
 		if g.Kind == core.ProblemsGroupByFile {
 			ui.Icon(c, fileicons.ForFile(g.Name, a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
-			ui.Text(c, g.Name).FontSize(treeFontSize).Color(a.colors.Text).Shrink(0)
+			name := ui.Text(c, g.Name).FontSize(treeFontSize).Color(a.colors.Text).Shrink(0)
+			if g.FileKey != "" {
+				a.problemsRowMenu(c, p, name.LabelFor(row), r.Key, g.FileKey, 0, 0, false)
+			}
 			if g.Folder != "" {
 				ui.Text(c, g.Folder).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(1).MinWidth(0).Ellipsis()
 			}
@@ -301,12 +304,47 @@ func (a *App) drawProblemsRow(c ui.C, i int, lang i18n.Language) {
 	icon, tint := a.problemSeverityMark(item.Severity)
 	ui.Row(c).Shrink(1).MinWidth(0).Items(ui.Center).Gap(c.Theme().Metrics.GapItem).PadLeft(indent).Children(func() {
 		ui.Icon(c, icon).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(tint)
-		ui.Text(c, item.Message).FontSize(treeFontSize).Color(a.colors.Text).Shrink(1).MinWidth(0).Ellipsis()
+		msg := ui.Text(c, item.Message).FontSize(treeFontSize).Color(a.colors.Text).Shrink(1).MinWidth(0).Ellipsis()
+		if item.FileKey != "" {
+			a.problemsRowMenu(c, p, msg.LabelFor(row), r.Key, item.FileKey, item.Line, item.Column, true)
+		}
 		if item.Source != "" {
 			// The message gives way first; a source keeps its name up to a cap.
 			ui.Text(c, item.Source).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(0).MaxWidth(120).Ellipsis()
 		}
 		ui.Text(c, location).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(0)
+	})
+}
+
+func (a *App) problemsRowMenu(c ui.C, p *project, target ui.Box, rowKey, fileKey string, line, column int, atPosition bool) {
+	ui.ContextMenu(c, target, func(menu *ui.MenuItems) {
+		lang := a.language()
+		menu.WidthRange(200, 280)
+		open := func(rightSplit bool, action string) {
+			c.After(func() {
+				if a.project != p {
+					return
+				}
+				a.problems.selectRow(rowKey)
+				a.performed(action, surfaceContextMenu)
+				switch {
+				case rightSplit && atPosition:
+					a.openFileAtPositionInRightSplit(p, fileKey, line, column)
+				case rightSplit:
+					a.openFileInRightSplit(p, fileKey)
+				case atPosition:
+					a.openFileAtPosition(p, fileKey, line, column)
+				default:
+					a.openFile(p, fileKey)
+				}
+			})
+		}
+		if menu.Item(i18n.Shared(lang, "git.jumpToSource")).Clicked() {
+			open(false, "workspace.problems.open")
+		}
+		if menu.Item(i18n.Shared(lang, "desktop.contextMenu.openInRightSplit")).Clicked() {
+			open(true, "workspace.problems.openInRightSplit")
+		}
 	})
 }
 
