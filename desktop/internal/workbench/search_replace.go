@@ -71,7 +71,7 @@ func (a *App) previewProjectReplace(p *project, query searchQuery, replacement s
 		files, err := replacer.PreviewWorkspaceReplace(ctx, core.WorkspaceReplaceRequest{
 			Root: root, Query: query.text, Replacement: replacement, FileMask: query.mask,
 			CaseSensitive: query.matchCase, WholeWords: query.wholeWords, RegularExpression: query.regex,
-			TextOverrides: materializeSearchText(snapshots), MaxFileBytes: budget, ScopeExpression: query.scope, IncludeIgnored: query.includeIgnored,
+			TextOverrides: materializeSearchText(snapshots), MaxFileBytes: budget, ScopeExpression: query.scope, ScopePaths: query.scopePaths(), IncludeIgnored: query.includeIgnored,
 			IncludeGenerated: query.includeGenerated, FollowSymlinks: query.followSymlinks,
 		})
 		return func(a *App) {

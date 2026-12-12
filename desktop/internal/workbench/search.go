@@ -42,10 +42,19 @@ var (
 )
 
 type searchQuery struct {
-	text, mask, scope                string
+	text, mask, scope, scopePathsKey string
 	matchCase, wholeWords, regex     bool
 	includeIgnored                   bool
 	includeGenerated, followSymlinks bool
+}
+
+// scopePaths returns the exact project-relative scope paths carried from a multi-selection,
+// or nil when scope filtering comes from scope expression text.
+func (q searchQuery) scopePaths() []string {
+	if q.scopePathsKey == "" {
+		return nil
+	}
+	return strings.Split(q.scopePathsKey, "\x00")
 }
 
 // searchView contains only controls and options; results belong to a project.
@@ -53,6 +62,8 @@ type searchView struct {
 	scopeMode                                        string
 	scopeModule                                      string
 	scope                                            ui.Field
+	selectedScopePaths                               []string
+	selectedScopeText                                string
 	includeIgnored                                   bool
 	includeGenerated, followSymlinks                 bool
 	query, mask                                      ui.Field
@@ -72,12 +83,27 @@ func (v *searchView) reset() {
 	v.mask.SetText("")
 	v.scope.SetText("")
 	v.scopeMode, v.scopeModule = "project", ""
+	v.selectedScopePaths, v.selectedScopeText = nil, ""
 	v.includeIgnored = false
 	v.includeGenerated, v.followSymlinks = false, false
 	v.replace.SetText("")
 	v.replaceOpen = false
 	v.optionsOpen, v.matchCase, v.wholeWords, v.regex, v.focus = false, false, false, false, false
 	v.list = ui.ListState{}
+}
+
+// activeScope resolves whether the custom scope comes from exact selected tree paths or a
+// user-edited scope expression. While the text matches what the tree selection filled in,
+// Core receives ScopePaths directly so special path characters (commas, wildcards, leading
+// '!') are preserved verbatim; any edit or mode switch falls back to ScopeExpression.
+func (v *searchView) activeScope() (expression, pathsKey string) {
+	if v.scopeMode == "custom" && len(v.selectedScopePaths) > 0 && v.scope.Text() == v.selectedScopeText {
+		return "", strings.Join(v.selectedScopePaths, "\x00")
+	}
+	if len(v.selectedScopePaths) > 0 || v.selectedScopeText != "" {
+		v.selectedScopePaths, v.selectedScopeText = nil, ""
+	}
+	return v.scope.Text(), ""
 }
 
 type projectSearch struct {
@@ -353,7 +379,7 @@ func (a *App) runProjectSearch(p *project) {
 			CaseSensitive: query.matchCase, WholeWords: query.wholeWords, RegularExpression: query.regex,
 			MaxResults: searchMaxResults, MaxFileResults: &noFileResults, IncludeContentRanges: true,
 			PageSize: 50, MaxFileBytes: a.searchPreferences.MaxFileBytes,
-			ScopeExpression: query.scope, IncludeIgnored: query.includeIgnored,
+			ScopeExpression: query.scope, ScopePaths: query.scopePaths(), IncludeIgnored: query.includeIgnored,
 			IncludeGenerated: query.includeGenerated, FollowSymlinks: query.followSymlinks}
 		s.request = request
 	} else {
@@ -645,4 +671,26 @@ func (a *App) openFindInFiles(p *project, replace bool) {
 		a.searchView.replaceOpen = true
 	}
 	a.searchView.focus = true
+}
+
+// openFindInFilesInScope opens Find in Files scoped to exact project-relative paths (such as
+// a multi-selection in the project tree), falling back to project-wide Find in Files when empty.
+func (a *App) openFindInFilesInScope(p *project, paths []string, replace bool) {
+	clean := make([]string, 0, len(paths))
+	for _, path := range paths {
+		if path != "" {
+			clean = append(clean, path)
+		}
+	}
+	if len(clean) == 0 {
+		a.openFindInFiles(p, replace)
+		return
+	}
+	display := strings.Join(clean, ", ")
+	a.searchView.scopeMode = "custom"
+	a.searchView.scope.SetText(display)
+	a.searchView.selectedScopePaths = clean
+	a.searchView.selectedScopeText = display
+	a.openFindInFiles(p, replace)
+	a.invalidator.Invalidate()
 }

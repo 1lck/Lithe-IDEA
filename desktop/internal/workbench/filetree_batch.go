@@ -268,6 +268,13 @@ func (a *App) treeBatchMenu(c ui.C, p *project, menu *ui.MenuItems, nodes []*tre
 		}
 	})
 	menu.Separator()
+	if menu.Item(i18n.Shared(lang, "desktop.contextMenu.findInSelectedScope")).Icon(a.actionIcon(actionicons.Search)).Clicked() {
+		c.After(func() {
+			a.performed("workspace.search.openInScope", surfaceContextMenu)
+			a.openFindInFilesInScope(p, paths, false)
+		})
+	}
+	menu.Separator()
 	if menu.Item(i18n.SharedFormat(lang, "desktop.files.batchDelete", map[string]string{"count": count})).Icon(a.actionIcon(actionicons.Delete)).Clicked() {
 		c.After(func() { a.openTreeRemoval(p, paths) })
 	}
@@ -280,6 +287,11 @@ func (a *App) treeBatchMenu(c ui.C, p *project, menu *ui.MenuItems, nodes []*tre
 	}
 	menu.Separator()
 	menu.Sub(i18n.Shared(lang, "desktop.files.gitSubmenu"), func(sub *ui.MenuItems) {
+		if committable := committableBatchChanges(changes); len(committable) > 0 {
+			if sub.Item(commitFilesLabel(lang, len(committable))).Icon(a.actionIcon(actionicons.Commit)).Disabled(p.commit.busy).Clicked() {
+				c.After(func() { a.commitTreeBatchChanges(p, committable) })
+			}
+		}
 		if !allStaged(changes) && sub.Item(i18n.Shared(lang, "git.diff.stage")).Clicked() {
 			c.After(func() { a.stageChanges(p, changes, surfaceContextMenu) })
 		}
@@ -306,6 +318,43 @@ func (a *App) treeBatchMenu(c ui.C, p *project, menu *ui.MenuItems, nodes []*tre
 			}
 		})
 	}).Icon(a.actionIcon(actionicons.Vcs))
+}
+
+func committableBatchChanges(changes []core.GitChange) []core.GitChange {
+	var out []core.GitChange
+	for _, change := range changes {
+		if change.Staged || change.CanToggleStaging {
+			out = append(out, change)
+		}
+	}
+	return out
+}
+
+func commitFilesLabel(lang i18n.Language, count int) string {
+	if count == 1 {
+		return i18n.Shared(lang, "desktop.contextMenu.commitFile")
+	}
+	return i18n.SharedFormat(lang, "desktop.contextMenu.commitFiles", map[string]string{"count": strconv.Itoa(count)})
+}
+
+// commitTreeBatchChanges stages any unstaged changes among changes without unstaging already
+// staged entries, then opens the Commit tool window on its Changes tab.
+func (a *App) commitTreeBatchChanges(p *project, changes []core.GitChange) {
+	if a.project != p || p == nil || len(changes) == 0 || p.commit.busy {
+		return
+	}
+	var paths []string
+	for _, change := range changes {
+		if change.CanToggleStaging && stagesChange(change) {
+			paths = append(paths, change.StagingPaths()...)
+		}
+	}
+	a.performed("git.contextMenu.commitFiles", surfaceContextMenu)
+	if len(paths) > 0 {
+		a.writeStaging(p, true, paths)
+	}
+	p.nested.focus = ""
+	a.openCommit()
 }
 
 // copyTreePaths copies the paths of the project-relative paths, one a line: their absolute paths,
