@@ -116,6 +116,9 @@ func TestNestedRepoDiscoveryTriggersOnStructuralAndIgnoreChanges(t *testing.T) {
 	h.settleUntil("added nested repo discovered", func() bool {
 		return slices.Equal(nestedRepoIDs(p), []string{"added", "sub"}) && kernel.discoverCalls.Load() >= 1
 	})
+	// Wait for build/tree background observers triggered by reportWorktreeChanges before
+	// deleting `added`, because Windows refuses RemoveAll while a scan still holds it.
+	h.settleChain()
 
 	// 2. Directory removal triggers re-discovery and drops the removed nested repo.
 	kernel.discoverCalls.Store(0)
