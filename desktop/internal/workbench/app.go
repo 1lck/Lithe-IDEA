@@ -671,9 +671,10 @@ type project struct {
 	docs   documentSet
 	search projectSearch
 	// replace is Replace in Files: its preview and its application (search_replace.go).
-	replace    projectReplace
-	history    localHistoryState
-	everywhere everywhereSearch
+	replace       projectReplace
+	history       localHistoryState
+	comparePicker compareBranchPicker
+	everywhere    everywhereSearch
 	// everywhereSymbols is the workspace/symbol query the language servers answer (search_everywhere_lsp.go).
 	everywhereSymbols everywhereSymbolState
 	// tree is the Project tool window's tree of the project folder.
@@ -2120,6 +2121,7 @@ func (a *App) disposeProject(p *project) {
 	a.closePreviewPages()
 	a.closeTree(p)
 	a.closeGitObservation(p)
+	p.comparePicker.close()
 	a.releaseProjectSearch(p)
 	a.closeDocuments(p)
 	p.closeDiffs()
