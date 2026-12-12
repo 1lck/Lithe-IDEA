@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"math"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -448,6 +450,251 @@ func TestAgentHistoryCountSingularAndPlural(t *testing.T) {
 			for _, bad := range tc.forbid {
 				if slices.Contains(painted, bad) {
 					t.Errorf("unexpected plural label %q rendered for count=1", bad)
+				}
+			}
+		})
+	}
+}
+
+// History session rows keep the subagent pill at its full intrinsic width when the sidebar is
+// narrow (300pt), shrinking only the ellipsized agent display name (#2962).
+func TestAgentHistorySubagentPillNotClippedAtNarrowSidebarWidth(t *testing.T) {
+	type textEntry struct {
+		text  gfx.Text
+		width float32
+	}
+	findText := func(snap app.Snapshot, value string, nearY *float32) (textEntry, bool) {
+		for i, text := range snap.Texts {
+			if text.Value != value {
+				continue
+			}
+			if nearY != nil && math.Abs(float64(text.Bounds.Y-*nearY)) > 4 {
+				continue
+			}
+			var width float32
+			if i < len(snap.TextWidths) {
+				width = snap.TextWidths[i]
+			}
+			if width <= 0 {
+				width = text.Bounds.Width
+			}
+			return textEntry{text: text, width: width}, true
+		}
+		return textEntry{}, false
+	}
+	findLabel := func(snap app.Snapshot, value string, y float32) (app.Label, bool) {
+		for _, label := range snap.Labels {
+			if label.Value == value && math.Abs(float64(label.Bounds.Y-y)) <= 4 {
+				return label, true
+			}
+		}
+		return app.Label{}, false
+	}
+	findRowName := func(snap app.Snapshot, rowY, msgX float32) (gfx.Text, bool) {
+		for _, text := range snap.Texts {
+			if math.Abs(float64(text.Bounds.Y-rowY)) <= 4 && text.Bounds.X < msgX && text.Value != "" {
+				return text, true
+			}
+		}
+		return gfx.Text{}, false
+	}
+	findPill := func(snap app.Snapshot, text gfx.Text, bg gfx.Color) (gfx.Rect, bool) {
+		for _, prim := range snap.Primitives {
+			if prim.Kind != app.RectanglePrimitive || prim.Color != bg {
+				continue
+			}
+			if math.Abs(float64(prim.Bounds.Height-18)) > 1 {
+				continue
+			}
+			if text.Bounds.Y >= prim.Bounds.Y-2 && text.Bounds.Bottom() <= prim.Bounds.Bottom()+2 &&
+				text.Bounds.X < prim.Bounds.Right()+2 && text.Bounds.Right() > prim.Bounds.X-2 {
+				return prim.Bounds, true
+			}
+		}
+		return gfx.Rect{}, false
+	}
+
+	for _, tc := range []struct {
+		name        string
+		langCode    string
+		lang        i18n.Language
+		displayName string
+		wantMsg1    string
+		wantSub1    string
+		wantMsg2    string
+		wantSub2    string
+	}{
+		{
+			name:        "en",
+			langCode:    "en",
+			lang:        i18n.English,
+			displayName: "Sample Agent",
+			wantMsg1:    "· 1284 messages",
+			wantSub1:    "3 subagents",
+			wantMsg2:    "· 46 messages",
+			wantSub2:    "1 subagent",
+		},
+		{
+			name:        "zh-Hans",
+			langCode:    "zh-Hans",
+			lang:        i18n.Chinese,
+			displayName: "Sample Agent Long Name",
+			wantMsg1:    "· 1284 条消息",
+			wantSub1:    "3 个子代理",
+			wantMsg2:    "· 46 条消息",
+			wantSub2:    "1 个子代理",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prefs := store.At(t.TempDir())
+			if err := prefs.Save(settingsFile, settings{Theme: themeDark, Language: tc.langCode, DisableAutoSave: true}); err != nil {
+				t.Fatal(err)
+			}
+			fake := &recordCore{lines: []uint64{10}}
+			h := newHarnessWithOptions(t, Options{
+				Kernel: &testKernel{Client: core.NewClient()}, Store: prefs, Languages: []string{tc.langCode},
+				AgentKernel: agents.NewClient(fake),
+			})
+			root := t.TempDir()
+			h.open(root)
+			if err := h.driver.Resize(1440, 900); err != nil {
+				t.Fatal(err)
+			}
+			// Pick timestamps safely inside 1m and 2d buckets so agentRelativeTime stays stable
+			// across redraws during the test.
+			now := time.Now()
+			ts1 := now.Add(-90 * time.Second).UnixMilli()
+			ts2 := now.Add(-49 * time.Hour).UnixMilli()
+			age1 := i18n.SharedFormat(tc.lang, "desktop.agents.history.metaAge", map[string]string{
+				"age": agentRelativeTime(tc.lang, now, time.UnixMilli(ts1)),
+			})
+			age2 := i18n.SharedFormat(tc.lang, "desktop.agents.history.metaAge", map[string]string{
+				"age": agentRelativeTime(tc.lang, now, time.UnixMilli(ts2)),
+			})
+
+			v := &h.app.agentsView
+			v.catalog = []agents.CatalogAgent{{
+				PluginID: "dev.lithe.test.agent", AgentID: "sample", DisplayName: tc.displayName,
+				Forms: []string{"conversation"}, MayRun: true, ReadsSessions: true, MayReadSessions: true,
+			}}
+			v.configured = true
+			v.tab = agentsTabHistory
+			v.history = agentHistory{
+				loaded: true,
+				total:  2,
+				sessions: []agents.RecordedSession{
+					{
+						Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample",
+						SessionID: "s1", Path: "/s1.jsonl", Cwd: root, Title: "Order total rounding",
+						MessageCount: 1284, SubagentCount: 3, UpdatedAtMs: ts1,
+					},
+					{
+						Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample",
+						SessionID: "s2", Path: "/s2.jsonl", Cwd: root, Title: "Explain the checkout flow",
+						MessageCount: 46, SubagentCount: 1, UpdatedAtMs: ts2,
+					},
+				},
+			}
+			v.history.rebuildRows()
+			h.click(center(h.button(itemAgents)))
+
+			h.app.post(func(a *App) { a.layout.right = 520 })
+			h.redraw()
+			h.redraw()
+			h.settle()
+
+			bg := h.app.agentTokens().surface2
+			wideSnap := h.driver.Snapshot()
+
+			rows := []struct {
+				subagent string
+				message  string
+				age      string
+			}{
+				{subagent: tc.wantSub1, message: tc.wantMsg1, age: age1},
+				{subagent: tc.wantSub2, message: tc.wantMsg2, age: age2},
+			}
+
+			widePillWidths := make([]float32, len(rows))
+			wideNameWidths := make([]float32, len(rows))
+			for idx, row := range rows {
+				sub, ok := findText(wideSnap, row.subagent, nil)
+				if !ok {
+					t.Fatalf("wide sidebar missing subagent text %q", row.subagent)
+				}
+				pill, ok := findPill(wideSnap, sub.text, bg)
+				if !ok {
+					t.Fatalf("wide sidebar missing pill background for %q", row.subagent)
+				}
+				msg, ok := findText(wideSnap, row.message, &sub.text.Bounds.Y)
+				if !ok {
+					t.Fatalf("wide sidebar missing message count %q", row.message)
+				}
+				nameText, ok := findRowName(wideSnap, sub.text.Bounds.Y, msg.text.Bounds.X)
+				if !ok {
+					t.Fatalf("wide sidebar missing agent display name for %q", row.subagent)
+				}
+				widePillWidths[idx] = pill.Width
+				wideNameWidths[idx] = nameText.Bounds.Width
+			}
+
+			h.app.post(func(a *App) { a.layout.right = 300 })
+			h.redraw()
+			h.redraw()
+			h.settle()
+
+			narrowSnap := h.driver.Snapshot()
+			for idx, row := range rows {
+				sub, ok := findText(narrowSnap, row.subagent, nil)
+				if !ok {
+					t.Fatalf("narrow sidebar missing subagent text %q", row.subagent)
+				}
+				if sub.text.Bounds.Width+0.5 < sub.width {
+					t.Errorf("row %d subagent text %q bounds width %.2f < measured %.2f", idx, row.subagent, sub.text.Bounds.Width, sub.width)
+				}
+				label, ok := findLabel(narrowSnap, row.subagent, sub.text.Bounds.Y)
+				if !ok {
+					t.Errorf("row %d missing painted label %q (clipped at narrow sidebar)", idx, row.subagent)
+				} else if label.Bounds.Width+0.5 < sub.width {
+					t.Errorf("row %d painted label %q bounds width %.2f < measured %.2f", idx, row.subagent, label.Bounds.Width, sub.width)
+				}
+				pill, ok := findPill(narrowSnap, sub.text, bg)
+				if !ok {
+					t.Fatalf("narrow sidebar missing pill background for %q", row.subagent)
+				}
+				if pill.Width+0.5 < sub.width+10 {
+					t.Errorf("row %d pill width %.2f < measured+padX %.2f", idx, pill.Width, sub.width+10)
+				}
+				if math.Abs(float64(pill.Width-widePillWidths[idx])) > 1 {
+					t.Errorf("row %d pill width shrunk from %.2f to %.2f", idx, widePillWidths[idx], pill.Width)
+				}
+				if sub.text.Bounds.X < pill.X-0.5 || sub.text.Bounds.X+sub.width > pill.Right()+0.5 {
+					t.Errorf("row %d subagent text [%.2f, %.2f] overflows pill [%.2f, %.2f]",
+						idx, sub.text.Bounds.X, sub.text.Bounds.X+sub.width, pill.X, pill.Right())
+				}
+
+				msg, ok := findText(narrowSnap, row.message, &sub.text.Bounds.Y)
+				if !ok {
+					t.Fatalf("narrow sidebar missing message count %q", row.message)
+				}
+				if pill.X < msg.text.Bounds.X+msg.width-0.5 {
+					t.Errorf("row %d pill X=%.2f overlaps message count right=%.2f", idx, pill.X, msg.text.Bounds.X+msg.width)
+				}
+				age, ok := findText(narrowSnap, row.age, &sub.text.Bounds.Y)
+				if !ok {
+					t.Fatalf("narrow sidebar missing age %q", row.age)
+				}
+				if age.text.Bounds.X < pill.Right()-0.5 {
+					t.Errorf("row %d age X=%.2f overlaps pill right=%.2f", idx, age.text.Bounds.X, pill.Right())
+				}
+
+				nameText, ok := findRowName(narrowSnap, sub.text.Bounds.Y, msg.text.Bounds.X)
+				if !ok {
+					t.Fatalf("narrow sidebar missing agent display name for %q", row.subagent)
+				}
+				if nameText.Bounds.Width >= wideNameWidths[idx]-1 {
+					t.Errorf("row %d agent display name did not yield width at 300pt sidebar: wide=%.2f narrow=%.2f",
+						idx, wideNameWidths[idx], nameText.Bounds.Width)
 				}
 			}
 		})

@@ -191,5 +191,63 @@ func TestVisualRunConfigDisabledInputs(t *testing.T) {
 				return !d.saving && !e.saving && e.failure != ""
 			})
 		})
+
+		t.Run("runconfig-editor-dialog-saving-"+look.theme, func(t *testing.T) {
+			kernel := &blockingRunConfigFormAndEditorKernel{testKernel: &testKernel{Client: core.NewClient()}}
+			var session *headless.Session
+			h, p, configID := openRunConfigEditorTestHarness(t, kernel, look.theme, look.language, makeDriver(&session))
+
+			d := &p.runConfigs.dialog
+			h.app.post(func(a *App) { a.openRunConfigDialog(p, configID) })
+			var e *runConfigEditor
+			awaitStateWithin(t, h, 10*time.Second, "provider run editor settled", func() bool {
+				draft := d.drafts[configID]
+				if draft == nil || draft.editor == nil {
+					return false
+				}
+				e = draft.editor
+				return e.ready() && len(e.optionFields) >= 1 && e.optionFields[0].implicit != ""
+			})
+			h.settle()
+
+			lang := h.app.language()
+			argsLabel := i18n.Shared(lang, "desktop.runConfig.arguments")
+			dirLabel := i18n.Shared(lang, "desktop.runConfig.workingDirectory")
+
+			argsHit := scrollRunConfigPaneToTextField(t, h, argsLabel, -1, false)
+			h.sendClick(center(argsHit.Bounds))
+			h.settle()
+			if got := h.driver.Snapshot().Focused; got != argsHit.ID {
+				t.Fatalf("runconfig editor dialog-saving idle focused ID = %v, want %v", got, argsHit.ID)
+			}
+
+			h.app.post(func(a *App) { p.toggleRunConfigDialogSort() })
+			h.settle()
+
+			gate := newBlockingGate(t)
+			kernel.setArrangeErr(errors.New("arrange blocked"))
+			kernel.arrangeGate.Store(gate)
+			defer kernel.arrangeGate.Store(nil)
+			h.app.post(func(a *App) { a.applyRunConfigDialog(p, runConfigDialogApply) })
+			pumpBusyFrame(t, h)
+			gate.AwaitStarted(t, "ArrangeRunConfigurations")
+			pumpBusyFrame(t, h)
+
+			if err := session.Screenshot(filepath.Join(out, "runconfig-editor-dialog-saving-"+look.theme+".png")); err != nil {
+				t.Fatal(err)
+			}
+			if !d.saving || e.saving || !e.ready() || !h.pageHit(argsLabel).Disabled || !h.pageHit(dirLabel).Disabled {
+				t.Fatalf("runconfig editor dialog-saving state = d.saving:%v e.saving:%v e.ready:%v argsDisabled:%v dirDisabled:%v",
+					d.saving, e.saving, e.ready(), h.pageHit(argsLabel).Disabled, h.pageHit(dirLabel).Disabled)
+			}
+			if focused := h.driver.Snapshot().Focused; focused == argsHit.ID {
+				t.Fatalf("arguments retained focus while dialog saving (focused=%v)", focused)
+			}
+			kernel.arrangeGate.Store(nil)
+			gate.Release()
+			awaitStateWithin(t, h, 10*time.Second, "runconfig editor arrange settled", func() bool {
+				return !d.saving && d.failure != ""
+			})
+		})
 	}
 }

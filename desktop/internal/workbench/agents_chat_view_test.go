@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -657,6 +659,249 @@ func TestAgentSwitcherShowsTheConversationPicked(t *testing.T) {
 	}
 }
 
+func findPopoverHitBelow(h *harness, label string, minY float32) (gfx.Hit, bool) {
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Label == label && !hit.IsLabel && !hit.ID.IsZero() && hit.Bounds.Y >= minY {
+			return hit, true
+		}
+	}
+	return gfx.Hit{}, false
+}
+
+func hasVerticalScrollbarBetween(h *harness, minY, maxY float32) bool {
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Label == "Vertical scrollbar" && !hit.IsLabel && !hit.ID.IsZero() &&
+			hit.Bounds.Bottom() >= minY && hit.Bounds.Y <= maxY {
+			return true
+		}
+	}
+	return false
+}
+
+func syntheticPickerCatalog(count int) []agents.CatalogAgent {
+	catalog := make([]agents.CatalogAgent, count)
+	for i := range count {
+		n := i + 1
+		catalog[i] = agents.CatalogAgent{
+			PluginID:    fmt.Sprintf("dev.lithe.test.agent-%02d", n),
+			AgentID:     fmt.Sprintf("agent-%02d", n),
+			DisplayName: fmt.Sprintf("Agent %02d", n),
+			Tool:        fmt.Sprintf("tool-%02d", n),
+			Modes:       []string{"native"},
+			Forms:       []string{"conversation"},
+			MayRun:      true,
+		}
+	}
+	return catalog
+}
+
+// TestAgentSwitcherScrollsOverflowingConversations verifies the switcher list clips overflow,
+// reveals a vertical scrollbar on hover/scroll, and scrolls later conversations into view.
+func TestAgentSwitcherScrollsOverflowingConversations(t *testing.T) {
+	const total = 10
+	conversations := make([]*agentConversation, total)
+	for i := range total {
+		conv := sampleAgentConversation()
+		conv.transcript = agents.NewTranscript(fmt.Sprintf("agent-%02d", i+1), conv.agent.PluginID, conv.agent.AgentID)
+		conv.firstLine = fmt.Sprintf("Conversation %02d", i+1)
+		conversations[i] = conv
+	}
+	h, _ := showAgentConversationWith(t, conversations[0])
+	v := &h.app.agentsView
+	h.app.post(func(*App) { v.conversations = conversations })
+	h.redraw()
+	h.settle()
+
+	anchor := h.pageHit("Conversation 01")
+	h.click(center(anchor.Bounds))
+	h.settle()
+	if v.menu != agentsMenuSwitch {
+		t.Fatalf("menu = %v, want agentsMenuSwitch", v.menu)
+	}
+
+	lang := h.app.language()
+	footerHit, ok := findPopoverHitBelow(h, i18n.Shared(lang, "desktop.agents.new"), anchor.Bounds.Bottom())
+	if !ok {
+		t.Fatal("switcher footer button missing")
+	}
+	firstRow, ok := findPopoverHitBelow(h, "Conversation 01", anchor.Bounds.Bottom())
+	if !ok {
+		t.Fatal("first switcher row missing")
+	}
+	if lastRow, ok := findPopoverHitBelow(h, "Conversation 10", anchor.Bounds.Bottom()); ok && lastRow.Bounds.Bottom() <= footerHit.Bounds.Y {
+		t.Fatalf("expected Conversation 10 to start clipped below footer y=%v, got %v", footerHit.Bounds.Y, lastRow.Bounds)
+	}
+
+	scrollAt := center(firstRow.Bounds)
+	if err := h.driver.Move(scrollAt.X, scrollAt.Y); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if !hasVerticalScrollbarBetween(h, firstRow.Bounds.Y, footerHit.Bounds.Y) {
+		t.Fatal("overflowing switcher list did not expose a vertical scrollbar")
+	}
+
+	if err := h.driver.Scroll(gfx.ScrollEvent{X: scrollAt.X, Y: scrollAt.Y, DeltaY: 2000, Precise: true}); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+
+	if gotFooter, ok := findPopoverHitBelow(h, i18n.Shared(lang, "desktop.agents.new"), anchor.Bounds.Bottom()); !ok || gotFooter.Bounds != footerHit.Bounds {
+		t.Fatalf("switcher footer moved while scrolling: got %v (ok=%v), want %v", gotFooter.Bounds, ok, footerHit.Bounds)
+	}
+	lastRow, ok := findPopoverHitBelow(h, "Conversation 10", firstRow.Bounds.Y)
+	if !ok || lastRow.Bounds.Bottom() > footerHit.Bounds.Y || lastRow.Bounds.Height < 40 {
+		t.Fatalf("Conversation 10 after scrolling = %+v (ok=%v), want visible above footer y=%v", lastRow.Bounds, ok, footerHit.Bounds.Y)
+	}
+
+	h.click(center(lastRow.Bounds))
+	h.settle()
+	if h.app.sidebarConversation() != conversations[total-1] || v.menu != agentsMenuNone {
+		t.Fatalf("picked conversation = %p (want %p), menu = %v", h.app.sidebarConversation(), conversations[total-1], v.menu)
+	}
+}
+
+// TestAgentPickerScrollsOverflowingCatalog verifies the new-agent picker avoids clipping or spurious
+// scrollbars when rows fit, scrolls overflowing catalogs cleanly, and handles empty search results.
+func TestAgentPickerScrollsOverflowingCatalog(t *testing.T) {
+	openPicker := func(t *testing.T, count int) (*harness, *agentCore, gfx.Hit) {
+		t.Helper()
+		h, fake := showAgentConversationWith(t, sampleAgentConversation())
+		fake.mu.Lock()
+		fake.answers["agents.start"] = `{"session":"agent-picked","mode":"native"}`
+		fake.mu.Unlock()
+		h.app.post(func(*App) {
+			h.app.toolchainResolve = func(context.Context, string, string, string, string) (core.ToolchainSelection, error) {
+				return core.ToolchainSelection{Executable: "/usr/bin/true"}, nil
+			}
+			h.app.agentsView.pumping = true
+			h.app.agentsView.catalog = syntheticPickerCatalog(count)
+		})
+		h.redraw()
+		h.settle()
+
+		newBtn := h.pageHit(i18n.Shared(h.app.language(), "desktop.agents.new"))
+		h.click(center(newBtn.Bounds))
+		h.settle()
+		if h.app.agentsView.menu != agentsMenuNew {
+			t.Fatalf("menu = %v, want agentsMenuNew", h.app.agentsView.menu)
+		}
+		return h, fake, newBtn
+	}
+
+	t.Run("fits_without_scrollbar", func(t *testing.T) {
+		h, _, newBtn := openPicker(t, 2)
+		lang := h.app.language()
+		market, ok := findPopoverHitBelow(h, i18n.Shared(lang, "desktop.agents.openMarketplace"), newBtn.Bounds.Bottom())
+		if !ok {
+			t.Fatal("picker marketplace footer missing")
+		}
+		row1, ok := findPopoverHitBelow(h, "Agent 01", newBtn.Bounds.Bottom())
+		if !ok {
+			t.Fatal("Agent 01 row missing")
+		}
+		row2, ok := findPopoverHitBelow(h, "Agent 02", newBtn.Bounds.Bottom())
+		if !ok {
+			t.Fatal("Agent 02 row missing")
+		}
+		if row2.Bounds.Bottom() > market.Bounds.Y || market.Bounds.Y-row2.Bounds.Bottom() < 12 {
+			t.Fatalf("fitting picker row 2 bottom=%v crowds footer button y=%v (gap=%v, want >= 12)", row2.Bounds.Bottom(), market.Bounds.Y, market.Bounds.Y-row2.Bounds.Bottom())
+		}
+		if row2.Bounds.Height < 46 {
+			t.Fatalf("fitting picker row 2 clipped to height=%v, want full 46.5pt row", row2.Bounds.Height)
+		}
+		at := center(row1.Bounds)
+		if err := h.driver.Move(at.X, at.Y); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+		if hasVerticalScrollbarBetween(h, row1.Bounds.Y, market.Bounds.Y) {
+			t.Fatal("fitting 2-agent picker unexpectedly showed a vertical scrollbar")
+		}
+	})
+
+	t.Run("scrolls_overflow", func(t *testing.T) {
+		h, fake, newBtn := openPicker(t, 8)
+		lang := h.app.language()
+		market, ok := findPopoverHitBelow(h, i18n.Shared(lang, "desktop.agents.openMarketplace"), newBtn.Bounds.Bottom())
+		if !ok {
+			t.Fatal("picker marketplace footer missing")
+		}
+		row1, ok := findPopoverHitBelow(h, "Agent 01", newBtn.Bounds.Bottom())
+		if !ok {
+			t.Fatal("Agent 01 row missing")
+		}
+		if row8, ok := findPopoverHitBelow(h, "Agent 08", newBtn.Bounds.Bottom()); ok && row8.Bounds.Bottom() <= market.Bounds.Y {
+			t.Fatalf("expected Agent 08 to start clipped below footer y=%v, got %v", market.Bounds.Y, row8.Bounds)
+		}
+
+		scrollAt := center(row1.Bounds)
+		if err := h.driver.Move(scrollAt.X, scrollAt.Y); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+		if !hasVerticalScrollbarBetween(h, row1.Bounds.Y, market.Bounds.Y) {
+			t.Fatal("overflowing picker list did not expose a vertical scrollbar")
+		}
+
+		if err := h.driver.Scroll(gfx.ScrollEvent{X: scrollAt.X, Y: scrollAt.Y, DeltaY: 2000, Precise: true}); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+
+		if gotMarket, ok := findPopoverHitBelow(h, i18n.Shared(lang, "desktop.agents.openMarketplace"), newBtn.Bounds.Bottom()); !ok || gotMarket.Bounds != market.Bounds {
+			t.Fatalf("picker footer moved while scrolling: got %v (ok=%v), want %v", gotMarket.Bounds, ok, market.Bounds)
+		}
+		row8, ok := findPopoverHitBelow(h, "Agent 08", row1.Bounds.Y)
+		if !ok || row8.Bounds.Bottom() > market.Bounds.Y || row8.Bounds.Height < 40 {
+			t.Fatalf("Agent 08 after scrolling = %+v (ok=%v), want visible above footer y=%v", row8.Bounds, ok, market.Bounds.Y)
+		}
+
+		h.click(center(row8.Bounds))
+		h.settleUntil("picked agent session", func() bool {
+			return !h.app.agentsView.starting() && fake.count("agents.start") == 1
+		})
+		if h.app.agentsView.menu != agentsMenuNone {
+			t.Fatalf("menu = %v after picking Agent 08, want agentsMenuNone", h.app.agentsView.menu)
+		}
+		var started struct {
+			PluginID string `json:"pluginID"`
+			AgentID  string `json:"agentID"`
+		}
+		if sent := fake.sent("agents.start"); len(sent) != 1 || json.Unmarshal(sent[0], &started) != nil ||
+			started.PluginID != "dev.lithe.test.agent-08" || started.AgentID != "agent-08" {
+			t.Fatalf("agents.start payload = %s, want dev.lithe.test.agent-08/agent-08", sent)
+		}
+	})
+
+	t.Run("empty_search_state", func(t *testing.T) {
+		h, _, newBtn := openPicker(t, 2)
+		lang := h.app.language()
+		searchHit, ok := findPopoverHitBelow(h, i18n.Shared(lang, "desktop.agents.picker.searchLabel"), newBtn.Bounds.Bottom())
+		if !ok {
+			t.Fatal("picker search field missing")
+		}
+		h.click(center(searchHit.Bounds))
+		h.settle()
+		if err := h.driver.Type("does-not-match"); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+
+		noMatches := i18n.Shared(lang, "desktop.agents.picker.noMatches")
+		if !h.shows(noMatches) {
+			t.Fatalf("missing empty search notice %q", noMatches)
+		}
+		market, ok := findPopoverHitBelow(h, i18n.Shared(lang, "desktop.agents.openMarketplace"), newBtn.Bounds.Bottom())
+		if !ok {
+			t.Fatal("picker marketplace footer missing in empty state")
+		}
+		if hasVerticalScrollbarBetween(h, searchHit.Bounds.Bottom(), market.Bounds.Y) {
+			t.Fatal("empty search state unexpectedly showed a vertical scrollbar")
+		}
+	})
+}
+
 // sessionSettingsWithMode are sessionSettings with a permission mode setting.
 func sessionSettingsWithMode(model, effort, mode string) []agents.ConfigOption {
 	return append(sessionSettings(model, effort), agents.ConfigOption{
@@ -967,4 +1212,334 @@ func TestAgentViewsKeepLeafElementsUnnamed(t *testing.T) {
 			t.Fatal("ended conversation notice is not shown")
 		}
 	})
+}
+
+// Regression tests for #2952 and #2955: Scroll* attributes must only live on ScrollAreas,
+// Popover must not steal a pre-declared Key, changed-file buttons must keep distinct row keys,
+// early-returning helpers must not leak Viva Part names, and dynamic indices/spans must stay bounded.
+func TestAgentViewsAvoidVivaPanicsAndIdentityCollisions(t *testing.T) {
+	t.Run("new_agent_picker_scroll_and_query_key", func(t *testing.T) {
+		conversation := sampleAgentConversation()
+		h := showAgentConversation(t, conversation)
+		alpha := sampleAgentConversation().agent
+		alpha.AgentID = "alpha"
+		alpha.DisplayName = "Alpha Agent"
+		alpha.Tool = "alpha-cli"
+		beta := sampleAgentConversation().agent
+		beta.AgentID = "beta"
+		beta.DisplayName = "Beta Agent"
+		beta.Tool = "beta-cli"
+		h.app.post(func(a *App) {
+			a.agentsView.catalog = []agents.CatalogAgent{alpha, beta}
+			a.agentsView.menu = agentsMenuNew
+			a.agentsView.newMenuInSidebarList = false
+		})
+		h.redraw()
+		h.settle()
+		if !h.shows("Alpha Agent") || !h.shows("Beta Agent") {
+			t.Fatal("new agent picker did not render catalog agents")
+		}
+		searchLabel := i18n.Shared(h.app.language(), "desktop.agents.picker.searchLabel")
+		hit, ok := h.findPageHit(searchLabel)
+		if !ok {
+			t.Fatalf("picker search field %q not found", searchLabel)
+		}
+		h.click(center(hit.Bounds))
+		if err := h.driver.Type("Beta"); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+		if !h.shows("Beta Agent") || h.shows("Alpha Agent") {
+			t.Fatal("typing in the agent picker search field did not filter the catalog")
+		}
+	})
+
+	t.Run("changed_files_have_distinct_identities", func(t *testing.T) {
+		conversation := sampleAgentConversation()
+		root := t.TempDir()
+		fileA := filepath.Join(root, "alpha.go")
+		fileB := filepath.Join(root, "beta.go")
+		fixturePrompt(conversation.transcript, "Update two files")
+		fixtureAccepted(conversation.transcript, 1)
+		fixtureEvent(conversation.transcript, agents.Event{
+			Kind: "toolCall", Turn: 1, ToolCallID: "t1", ToolKind: "edit", Status: "completed", Title: "Edit alpha.go",
+			Locations: []agents.ToolLocation{{Path: fileA}},
+		})
+		fixtureEvent(conversation.transcript, agents.Event{
+			Kind: "toolCall", Turn: 1, ToolCallID: "t2", ToolKind: "edit", Status: "completed", Title: "Edit beta.go",
+			Locations: []agents.ToolLocation{{Path: fileB}},
+		})
+		fixtureEvent(conversation.transcript, agents.Event{Kind: "message", Turn: 1, Role: "assistant", MessageID: "m1", Text: "Done."})
+		fixtureEvent(conversation.transcript, agents.Event{Kind: "turnEnded", Turn: 1, Reason: "completed"})
+		h := showAgentConversation(t, conversation)
+		hitA, okA := h.findPageHit(agentShownPath(h.app.project, fileA))
+		hitB, okB := h.findPageHit(agentShownPath(h.app.project, fileB))
+		if !okA || !okB {
+			t.Fatalf("changed file hits missing: alpha=%v beta=%v", okA, okB)
+		}
+		if hitA.ID == hitB.ID {
+			t.Fatalf("changed file buttons collapsed onto the same Viva ID: %v", hitA.ID)
+		}
+	})
+
+	t.Run("wide_tab_empty_overview_and_failed_diffs", func(t *testing.T) {
+		conversation := sampleAgentConversation()
+		root := t.TempDir()
+		path := filepath.Join(root, "fail.go")
+		oldText := "old\n"
+		agentTurnWith(conversation, agents.Event{
+			Kind: "toolCall", Turn: 1, ToolCallID: "t1", ToolKind: "edit", Status: "completed", Title: "Edit fail.go",
+			Output: "tool output line",
+			Diff:   &agents.ToolDiff{Path: path, OldText: &oldText, NewText: "new\n"},
+		})
+		serial := conversation.transcript.ToolCall(1, "t1").Serial
+		conversation.toggleExpanded(serial)
+		conversation.diffs = map[uint64]*agentEntryDiff{
+			serial: {source: conversation.transcript.ToolCall(1, "t1").Diff, failed: true},
+		}
+		fixtureEvent(conversation.transcript, agents.Event{
+			Kind: "permissionRequested", Turn: 1, Permission: "perm-1", ToolCallID: "t1", Title: "Apply edit",
+			Options: []agents.PermissionOption{{ID: "allow", OptionKind: "allowOnce", Label: "Allow"}},
+		})
+		h := showAgentConversation(t, conversation)
+		if err := h.driver.Resize(1200, 760); err != nil {
+			t.Fatal(err)
+		}
+		h.app.post(func(a *App) {
+			conversation.transcript.Files.Session = nil
+			conversation.transcript.Plan = nil
+			a.openAgentTab(a.project, conversation)
+		})
+		h.redraw()
+		h.settle()
+		if !h.shows("tool output line") {
+			t.Fatal("tool output after failed diff did not render")
+		}
+	})
+
+	t.Run("pure_image_user_message_and_history_empty_preview", func(t *testing.T) {
+		conversation := sampleAgentConversation()
+		imgPath := filepath.Join(t.TempDir(), "shot.png")
+		fixturePrompt(conversation.transcript, "", imgPath)
+		h := showAgentConversation(t, conversation)
+		h.app.post(func(a *App) {
+			a.agentsView.thumbs.byPath = map[string]*agentThumb{
+				imgPath: {kind: agentThumbImage},
+			}
+		})
+		h.redraw()
+		h.settle()
+
+		fake := &recordCore{lines: []uint64{10}}
+		session := recordedSession(fake, "Empty preview session")
+		fake.sessions = []agents.RecordedSession{session}
+		hHist := showAgentHistory(t, fake)
+		hHist.app.post(func(a *App) {
+			h := &a.agentsView.history
+			h.searched = "needle"
+			h.hits = map[string]agents.SearchHit{
+				agentSessionKey(session.Agent, session.SessionID): {
+					Agent: session.Agent, PluginID: session.PluginID, AgentID: session.AgentID,
+					SessionID: session.SessionID, Path: session.Path,
+				},
+			}
+			key, ok := h.previewKeyOf(session)
+			if ok {
+				h.previews.done = map[agentPreviewKey]agentPreview{key: {text: ""}}
+			}
+		})
+		hHist.redraw()
+		hHist.settle()
+	})
+
+	t.Run("model_picker_enter_and_composer_spans_stay_bounded", func(t *testing.T) {
+		conversation := sampleAgentConversation()
+		fixtureEvent(conversation.transcript, agents.Event{Kind: "configOptions", ConfigOptions: sessionSettings("model-a", "medium")})
+		h := showAgentConversation(t, conversation)
+		h.app.post(func(a *App) {
+			conversation.settingsOpen = true
+			conversation.models.indices = []int{0, 5}
+			conversation.models.active = 1
+			// Shrunk options slice: st.indices[st.active] is now out of bounds.
+			a.agentModelPickerKey(a.project, conversation, gfx.KeyEvent{Key: gfx.KeyEnter})
+		})
+		h.redraw()
+		h.settle()
+
+		// Out-of-bounds/unsorted MatchSpans in composer candidate must not panic.
+		h.app.post(func(a *App) {
+			kind := "command"
+			conversation.composer.open = true
+			conversation.composer.analysis = agents.ComposerAnalysis{Active: true, TriggerKind: &kind}
+			conversation.composer.items = []agents.ComposerSuggestion{
+				{ComposerItem: agents.ComposerItem{Kind: "command", ID: "c1", Name: "run"}, MatchSpans: [][2]int{{2, 10}, {0, 1}, {-1, 2}}},
+			}
+		})
+		h.redraw()
+		h.settle()
+	})
+}
+
+// Conversation switcher search placeholder and new-agent picker search/footer counts render
+// singular copy when count == 1 and plural copy for 0 or 2+ (#2957).
+func TestAgentSwitcherAndPickerCountSingularAndPlural(t *testing.T) {
+	assertPainted := func(t *testing.T, h *harness, want, forbid []string) {
+		t.Helper()
+		var painted []string
+		for _, text := range h.driver.Snapshot().Texts {
+			painted = append(painted, text.Value)
+		}
+		for _, w := range want {
+			if !slices.Contains(painted, w) {
+				t.Errorf("missing expected rendered text %q; painted=%q", w, strings.Join(painted, " | "))
+			}
+		}
+		for _, f := range forbid {
+			if slices.Contains(painted, f) {
+				t.Errorf("unexpected plural label %q rendered for count=1", f)
+			}
+		}
+	}
+
+	newHarnessForLang := func(t *testing.T, langCode string) *harness {
+		t.Helper()
+		prefs := store.At(t.TempDir())
+		if err := prefs.Save(settingsFile, settings{Theme: themeDark, Language: langCode, DisableAutoSave: true}); err != nil {
+			t.Fatal(err)
+		}
+		h := newHarnessWithOptions(t, Options{
+			Kernel: &testKernel{Client: core.NewClient()}, Store: prefs, Languages: []string{langCode},
+			AgentKernel: agents.NewClient(&agentCore{}),
+		})
+		h.open(t.TempDir())
+		if err := h.driver.Resize(1200, 800); err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+
+	for _, tc := range []struct {
+		name              string
+		langCode          string
+		switcherOne       string
+		switcherOneForbid string
+		switcherTwo       string
+		pickerSearchOne   string
+		pickerCountOne    string
+		pickerOneForbid   []string
+		pickerSearchTwo   string
+		pickerCountTwo    string
+		pickerSearchZero  string
+		pickerCountZero   string
+	}{
+		{
+			name:              "en",
+			langCode:          "en",
+			switcherOne:       "Search 1 open conversation…",
+			switcherOneForbid: "Search 1 open conversations…",
+			switcherTwo:       "Search 2 open conversations…",
+			pickerSearchOne:   "Search 1 installed AI plugin…",
+			pickerCountOne:    "1 installed plugin",
+			pickerOneForbid:   []string{"Search 1 installed AI plugins…", "1 installed plugins"},
+			pickerSearchTwo:   "Search 2 installed AI plugins…",
+			pickerCountTwo:    "2 installed plugins",
+			pickerSearchZero:  "Search 0 installed AI plugins…",
+			pickerCountZero:   "0 installed plugins",
+		},
+		{
+			name:             "zh-Hans",
+			langCode:         "zh-Hans",
+			switcherOne:      "搜索进行中的会话（1）…",
+			switcherTwo:      "搜索进行中的会话（2）…",
+			pickerSearchOne:  "搜索 1 个已安装 AI 插件…",
+			pickerCountOne:   "已安装 1 个插件",
+			pickerSearchTwo:  "搜索 2 个已安装 AI 插件…",
+			pickerCountTwo:   "已安装 2 个插件",
+			pickerSearchZero: "搜索 0 个已安装 AI 插件…",
+			pickerCountZero:  "已安装 0 个插件",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarnessForLang(t, tc.langCode)
+			catalog := syntheticPickerCatalog(2)
+			conv1 := sampleAgentConversation()
+			conv1.agent = catalog[0]
+			conv1.firstLine = "Conversation 01"
+			conv2 := sampleAgentConversation()
+			conv2.agent = catalog[1]
+			conv2.transcript = agents.NewTranscript("agent-02", conv2.agent.PluginID, conv2.agent.AgentID)
+			conv2.firstLine = "Conversation 02"
+
+			v := &h.app.agentsView
+			h.app.post(func(*App) {
+				v.catalog = catalog[:1]
+				v.configured = true
+				v.conversations = []*agentConversation{conv1}
+			})
+			h.click(center(h.button(itemAgents)))
+			h.settle()
+
+			// 1 open conversation -> switcher singular placeholder.
+			switcher := h.pageHit("Conversation 01")
+			h.click(center(switcher.Bounds))
+			h.settle()
+			if v.menu != agentsMenuSwitch {
+				t.Fatalf("menu = %v, want agentsMenuSwitch", v.menu)
+			}
+			var forbidSwitcher []string
+			if tc.switcherOneForbid != "" {
+				forbidSwitcher = []string{tc.switcherOneForbid}
+			}
+			assertPainted(t, h, []string{tc.switcherOne}, forbidSwitcher)
+
+			// 1 installed plugin -> click switcher footer New button to open picker.
+			newFooter, ok := findPopoverHitBelow(h, i18n.Shared(h.app.language(), "desktop.agents.new"), switcher.Bounds.Bottom())
+			if !ok {
+				t.Fatal("switcher footer New button missing")
+			}
+			h.click(center(newFooter.Bounds))
+			h.settle()
+			if v.menu != agentsMenuNew {
+				t.Fatalf("menu = %v, want agentsMenuNew", v.menu)
+			}
+			assertPainted(t, h, []string{tc.pickerSearchOne, tc.pickerCountOne}, tc.pickerOneForbid)
+
+			// 2 open conversations & 2 installed plugins -> plural copy.
+			h.app.post(func(*App) {
+				v.menu = agentsMenuNone
+				v.catalog = catalog
+				v.conversations = []*agentConversation{conv1, conv2}
+			})
+			h.redraw()
+			h.settle()
+			switcher = h.pageHit("Conversation 01")
+			h.click(center(switcher.Bounds))
+			h.settle()
+			if v.menu != agentsMenuSwitch {
+				t.Fatalf("menu = %v, want agentsMenuSwitch (2 conversations)", v.menu)
+			}
+			assertPainted(t, h, []string{tc.switcherTwo}, nil)
+
+			newFooter, ok = findPopoverHitBelow(h, i18n.Shared(h.app.language(), "desktop.agents.new"), switcher.Bounds.Bottom())
+			if !ok {
+				t.Fatal("switcher footer New button missing (2 plugins)")
+			}
+			h.click(center(newFooter.Bounds))
+			h.settle()
+			if v.menu != agentsMenuNew {
+				t.Fatalf("menu = %v, want agentsMenuNew (2 plugins)", v.menu)
+			}
+			assertPainted(t, h, []string{tc.pickerSearchTwo, tc.pickerCountTwo}, nil)
+
+			// 0 installed plugins -> plural copy (in an editor tab where picker renders with empty catalog).
+			h.app.post(func(a *App) {
+				a.openAgentTab(a.project, conv1)
+				v.catalog = nil
+				v.menu, v.menuFor = agentsMenuTabNew, conv1
+			})
+			h.redraw()
+			h.settle()
+			assertPainted(t, h, []string{tc.pickerSearchZero, tc.pickerCountZero}, nil)
+		})
+	}
 }

@@ -2399,8 +2399,6 @@
     "git.compareWithHead": "与 HEAD 比较",
     "git.compareWithPreviousTag": "与上一个标签比较",
     "git.conflictMarkersRemain": "仍存在冲突标记：{paths}",
-    "git.conflictedFile": "已停止，有 {count} 个冲突文件。请在更改列表中解决后继续。",
-    "git.conflictedFiles": "已停止，有 {count} 个冲突文件。请在更改列表中解决后继续。",
     "git.conflictsResolved": "所有冲突已解决。继续完成，或中止以撤销。",
     "git.console.arguments.files": "… 另 {count} 个文件",
     "git.console.arguments.references": "… 另 {count} 个引用",

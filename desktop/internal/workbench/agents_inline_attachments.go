@@ -93,7 +93,7 @@ func (a *App) agentUserText(c ui.C, p *project, conversation *agentConversation,
 			}
 		})
 	}
-	a.agentMarkdownBlock(c, md, false)
+	a.agentMarkdownBlock(c.Part("text"), md, false)
 }
 
 func appendAgentUserParagraph(doc *markdown.Document, spans []markdown.Span) {

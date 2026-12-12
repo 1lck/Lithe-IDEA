@@ -26540,28 +26540,6 @@
       }
     },
     {
-      "id": "git.conflictedFile",
-      "description": "Windows UI: git.conflictedFile",
-      "platforms": [
-        "windows",
-        "desktop"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "git.conflictedFiles",
-      "description": "Windows UI: git.conflictedFiles",
-      "platforms": [
-        "windows",
-        "desktop"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
       "id": "git.conflictsResolved",
       "description": "Windows UI: git.conflictsResolved",
       "platforms": [

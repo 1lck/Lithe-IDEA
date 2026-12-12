@@ -9,6 +9,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/rowkey"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -26,19 +27,11 @@ const (
 	agentPlanLines = 8
 	// agentPermissionPlaces is how many files of a tool call the permission card names.
 	agentPermissionPlaces = 3
-	// agentPermissionRadius rounds the permission card, less than the prompt card it sits over.
-	agentPermissionRadius = 12
-	// agentPermissionFontSize is the size of the permission card's question.
-	agentPermissionFontSize = 12.5
-	// agentPermissionButtonHeight is the height of an answer to a permission request.
-	agentPermissionButtonHeight = 27
 	// agentMetaFontSize is the size of a count beside a title, such as which request of how
 	// many waiting a card shows, and of a reply's time.
 	agentMetaFontSize = 11
 	// agentPlanHeadHeight is the height of the plan's head at the top of the prompt card.
 	agentPlanHeadHeight = 30
-	// agentPlanHeadInset is how far the hover of the plan's head stands in from the band's edges.
-	agentPlanHeadInset = 3
 	// agentPlanFontSize is the size of the plan's head and entries, and of an answer to a
 	// permission request.
 	agentPlanFontSize = 11.5
@@ -143,8 +136,8 @@ func (a *App) agentsToolActions(c ui.C, p *project) {
 }
 
 // agentsNewMenu declares the agents a new conversation can start with under anchor, while it
-// is open: the header's button, which starts it in the tool window, or, for owner, the button
-// of its editor tab's rail, which starts it in an editor tab of its own.
+// is open: the tool window header's button, which starts it in the tool window, or, for owner,
+// the button of its editor tab's header, which starts it in an editor tab of its own.
 func (a *App) agentsNewMenu(c ui.C, p *project, anchor ui.Box, owner *agentConversation) {
 	v := &a.agentsView
 	if owner == nil && v.menu != agentsMenuNew || owner != nil && (v.menu != agentsMenuTabNew || v.menuFor != owner) {
@@ -185,6 +178,7 @@ func (a *App) agentsMoreMenu(c ui.C, p *project, anchor ui.Box, conversation *ag
 					c.After(action)
 				}
 			}
+			var keys rowkey.Keys
 			listed := false
 			for _, agent := range v.catalog {
 				if !agent.HasForm("terminal") && agent.Update == nil {
@@ -195,10 +189,10 @@ func (a *App) agentsMoreMenu(c ui.C, p *project, anchor ui.Box, conversation *ag
 				}
 				listed = true
 				if agent.HasForm("terminal") {
-					item("terminal-"+agent.Key(), i18n.SharedFormat(lang, "desktop.agents.openTerminal", map[string]string{"agent": agent.DisplayName}), "", !agent.MayRun, false, func() { a.agentsView.menu, a.agentsView.menuFor = agentsMenuNone, nil; a.openAgentTerminal(p, agent) })
+					item(keys.Next("terminal-"+agent.Key()), i18n.SharedFormat(lang, "desktop.agents.openTerminal", map[string]string{"agent": agent.DisplayName}), "", !agent.MayRun, false, func() { a.agentsView.menu, a.agentsView.menuFor = agentsMenuNone, nil; a.openAgentTerminal(p, agent) })
 				}
 				if agent.Update != nil {
-					item("update-"+agent.Key(), i18n.SharedFormat(lang, "desktop.agents.updateCli", map[string]string{"agent": agent.DisplayName}), "", !agent.MayRun, false, func() { a.agentsView.menu, a.agentsView.menuFor = agentsMenuNone, nil; a.updateAgent(p, agent) })
+					item(keys.Next("update-"+agent.Key()), i18n.SharedFormat(lang, "desktop.agents.updateCli", map[string]string{"agent": agent.DisplayName}), "", !agent.MayRun, false, func() { a.agentsView.menu, a.agentsView.menuFor = agentsMenuNone, nil; a.updateAgent(p, agent) })
 				}
 			}
 			if a.aiWindow != nil {
@@ -253,7 +247,7 @@ func (a *App) agentsPanel(c ui.C, p *project) {
 		a.agentsEmpty(c)
 	case v.tab == agentsTabHistory:
 		ui.Column(c).Fill().Children(func() {
-			a.agentsHistoryPanel(c, p, false)
+			a.agentsHistoryPanel(c, p)
 		})
 	default:
 		a.agentsChat(c, p)
@@ -491,7 +485,7 @@ func (a *App) agentPending(c ui.C, p *project, conversation *agentConversation) 
 		}
 	}
 	tokens := a.agentTokens()
-	ui.Column(c).FillWidth().Shrink(0).Radius(agentRadiusLG).Border(1, tokens.warningBorder).
+	ui.Column(c.Part("pending")).FillWidth().Shrink(0).Radius(agentRadiusLG).Border(1, tokens.warningBorder).
 		Background(tokens.elevated).Clip().Shadow(gfx.ShadowSM).Children(func() {
 		ui.Row(c).FillWidth().MinHeight(34).PadX(11).PadY(8).Gap(6).Items(ui.Center).Background(tokens.warningSoft).Children(func() {
 			ui.Icon(c, icons.AgentShieldCheck).Size(13, 13).Color(tokens.warningText).Shrink(0)
@@ -516,7 +510,7 @@ func (a *App) agentPending(c ui.C, p *project, conversation *agentConversation) 
 				ui.Text(c, agentShownPath(p, place.Path)).FontSize(11).Color(tokens.textSecondary).Ellipsis().FillWidth()
 			}
 			if changing != nil {
-				a.agentPermissionDiff(c.Part("change"), p, lang, conversation, *changing)
+				a.agentPermissionDiff(c, p, lang, conversation, *changing)
 			}
 			ui.Flow(c.Part("options")).FillWidth().Gap(6).LineGap(6).Children(func() {
 				first := agentFirstAllow(request.Options)
@@ -686,19 +680,6 @@ func agentPlanMarkColor(status string, tokens agentTokens) gfx.Color {
 		return tokens.accentText
 	}
 	return tokens.textMuted
-}
-
-// agentPlanMark declares the mark of a plan entry: a check for one done, a spinning circle for
-// the one in progress and an empty ring for one waiting.
-func (a *App) agentPlanMark(c ui.C, status string) {
-	switch status {
-	case "completed":
-		ui.Icon(c, icons.CircleCheck).Size(12, 12).Color(a.colors.Success).Shrink(0)
-	case "inProgress":
-		ui.Icon(c, icons.LoaderCircle).Size(12, 12).Color(a.colors.Accent).Shrink(0)
-	default:
-		ui.Row(c).Size(12, 12).Radius(6).Border(1.5, a.colors.Subtle).Shrink(0)
-	}
 }
 
 // compactCount writes a count as 1234, 12.3K or 1.2M.

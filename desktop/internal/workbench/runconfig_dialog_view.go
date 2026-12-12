@@ -485,7 +485,7 @@ func (a *App) drawRunConfigDraft(c ui.C, p *project, draft *runConfigDraft) {
 		if draft.editor.loading {
 			ui.Text(c, i18n.Shared(language, "native.loading")).Color(a.colors.Subtle)
 		}
-		a.drawRunConfigEditorPane(c, p, draft.editor)
+		a.drawRunConfigEditorPane(c, p, draft.editor, draft.editor.ready() && !d.saving)
 	case draft.copyOf != "":
 		a.drawRunConfigNameRow(c.Part("copy"), func(k ui.C, label string) {
 			ui.TextField(k, &draft.copyName, label, "").Disabled(d.saving || draft.copied).FillWidth()

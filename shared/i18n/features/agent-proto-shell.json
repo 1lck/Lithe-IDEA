@@ -276,6 +276,11 @@
       }
     },
     {
+      "id": "desktop.agents.switcher.searchPlaceholderOne",
+      "description": "Search the single open Agent conversation in the switcher popover.",
+      "platforms": ["desktop"]
+    },
+    {
       "id": "desktop.agents.switcher.location",
       "description": "Agent name and host for an open conversation.",
       "platforms": ["desktop"],
@@ -308,6 +313,11 @@
       "parameters": {"count": "string"}
     },
     {
+      "id": "desktop.agents.picker.searchPlaceholderOne",
+      "description": "Search prompt when one Agent plugin is installed.",
+      "platforms": ["desktop"]
+    },
+    {
       "id": "desktop.agents.picker.noMatches",
       "description": "Empty state when no installed Agent matches the search.",
       "platforms": ["desktop"]
@@ -317,6 +327,11 @@
       "description": "Number of installed agents shown in the picker footer.",
       "platforms": ["desktop"],
       "parameters": {"count": "string"}
+    },
+    {
+      "id": "desktop.agents.picker.installedCountOne",
+      "description": "Single installed agent count shown in the picker footer.",
+      "platforms": ["desktop"]
     }
   ],
   "locales": {
@@ -350,6 +365,7 @@
       "desktop.agents.editorList.newInSidebar": "+ Choose an AI plugin to start in the sidebar…",
       "desktop.agents.switcher.search": "Search conversations",
       "desktop.agents.switcher.searchPlaceholder": "Search {count} open conversations…",
+      "desktop.agents.switcher.searchPlaceholderOne": "Search 1 open conversation…",
       "desktop.agents.switcher.location": "{agent} · {location}",
       "desktop.agents.history.filterAllAgents": "All installed agents ({count})",
       "desktop.agents.history.filterScopeShort": "Scope",
@@ -362,8 +378,10 @@
       "desktop.agents.picker.keys": "↑↓ · ↵ · Esc",
       "desktop.agents.picker.searchLabel": "Search installed AI plugins",
       "desktop.agents.picker.searchPlaceholder": "Search {count} installed AI plugins…",
+      "desktop.agents.picker.searchPlaceholderOne": "Search 1 installed AI plugin…",
       "desktop.agents.picker.noMatches": "No matching AI plugins",
-      "desktop.agents.picker.installedCount": "{count} installed plugins"
+      "desktop.agents.picker.installedCount": "{count} installed plugins",
+      "desktop.agents.picker.installedCountOne": "1 installed plugin"
     },
     "zh-CN": {
       "desktop.agents.header.openTab": "标签页打开",
@@ -395,6 +413,7 @@
       "desktop.agents.editorList.newInSidebar": "+ 选择 AI 插件在侧栏新建…",
       "desktop.agents.switcher.search": "搜索进行中的会话",
       "desktop.agents.switcher.searchPlaceholder": "搜索进行中的会话（{count}）…",
+      "desktop.agents.switcher.searchPlaceholderOne": "搜索进行中的会话（1）…",
       "desktop.agents.switcher.location": "{agent} · {location}",
       "desktop.agents.history.filterAllAgents": "全部已安装插件（{count}）",
       "desktop.agents.history.filterScopeShort": "范围",
@@ -407,8 +426,10 @@
       "desktop.agents.picker.keys": "↑↓ · ↩ · Esc",
       "desktop.agents.picker.searchLabel": "搜索已安装 AI 插件",
       "desktop.agents.picker.searchPlaceholder": "搜索 {count} 个已安装 AI 插件…",
+      "desktop.agents.picker.searchPlaceholderOne": "搜索 1 个已安装 AI 插件…",
       "desktop.agents.picker.noMatches": "未找到匹配的 AI 插件",
-      "desktop.agents.picker.installedCount": "已安装 {count} 个插件"
+      "desktop.agents.picker.installedCount": "已安装 {count} 个插件",
+      "desktop.agents.picker.installedCountOne": "已安装 1 个插件"
     }
   }
 }

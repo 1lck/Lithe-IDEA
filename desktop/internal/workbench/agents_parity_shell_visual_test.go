@@ -307,7 +307,7 @@ func agentShellAssertPopover(t *testing.T, dump protoDump) {
 	// Prototype geometry literals come from the named dark probes and prototype.html CSS 1433–1450.
 	want := map[string]protoRect{
 		"06-switcher-popover": {X: 8, Y: 38, Width: 352, Height: 227.5},
-		"07-agent-picker":     {X: 74, Y: 38, Width: 372, Height: 196.25},
+		"07-agent-picker":     {X: 74, Y: 38, Width: 372, Height: 208.25},
 		"08-more-popover":     {X: 184, Y: 38, Width: 228, Height: 151},
 		"10-history-filter":   {X: 152, Y: 76, Width: 256, Height: 187},
 	}
@@ -513,15 +513,17 @@ func agentShellAssertPicker(t *testing.T, dump protoDump) {
 	t.Helper()
 	lang := languageFromShellDump(dump)
 	// Prototype selectors and literals come from CSS 1452–1499 and 07-dark.json.
-	popover := protoRect{Width: 372, Height: 196.25}
+	// Using ui.Scroll with MaxHeight(260) preserves full list padding (5*2) and row gap (2)
+	// so the second 46.5pt row is not clipped into the 37pt footer (208.25 = 196.25 + 12).
+	popover := protoRect{Width: 372, Height: 208.25}
 	for _, hit := range dump.Hits {
 		if hit.Role == "region" && math.Abs(float64(hit.Rect.Width-372)) <= 1 {
 			popover = hit.Rect
 			break
 		}
 	}
-	if math.Abs(float64(popover.Width-372)) > 1 || math.Abs(float64(popover.Height-196.25)) > 1 || math.Abs(float64(popover.Y-38)) > 1 || popover.X+popover.Width > 412 {
-		t.Errorf("picker panel rect=%+v, want width=372 height=196.25 y=38 and right edge <=412 from 07-dark.json", popover)
+	if math.Abs(float64(popover.Width-372)) > 1 || math.Abs(float64(popover.Height-208.25)) > 1 || math.Abs(float64(popover.Y-38)) > 1 || popover.X+popover.Width > 412 {
+		t.Errorf("picker panel rect=%+v, want width=372 height=208.25 y=38 and right edge <=412", popover)
 	}
 	searchLabel := i18n.Shared(lang, "desktop.agents.picker.searchLabel")
 	search := agentShellHitByLabel(dump, searchLabel)
@@ -560,11 +562,11 @@ func agentShellAssertPicker(t *testing.T, dump protoDump) {
 	installedCount := i18n.SharedFormat(lang, "desktop.agents.picker.installedCount", map[string]string{"count": "2"})
 	for _, text := range dump.Texts {
 		if text.Text == installedCount {
-			footerFound = math.Abs(float64(text.Rect.Y-(popover.Y+166.75))) <= 1
+			footerFound = math.Abs(float64(text.Rect.Y-(popover.Y+178.75))) <= 1
 		}
 	}
 	if !footerFound {
-		t.Error("picker installed-count footer text missing near y=204.75")
+		t.Error("picker installed-count footer text missing near y=216.75")
 	}
 	market := i18n.Shared(lang, "desktop.agents.openMarketplace")
 	if _, found := agentShellTextByValue(dump, market); !found {

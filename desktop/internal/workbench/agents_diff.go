@@ -563,7 +563,7 @@ func (a *App) agentPermissionDiff(c ui.C, p *project, lang i18n.Language, conver
 	if !set {
 		shown = d.ready && d.file.Additions+d.file.Deletions <= agentDiffAutoShown
 	}
-	ui.Column(c).FillWidth().Gap(6).Children(func() {
+	ui.Column(c.Part("change")).FillWidth().Gap(6).Children(func() {
 		label := i18n.Shared(lang, "desktop.agents.diff.showPreview")
 		if shown {
 			label = i18n.Shared(lang, "desktop.agents.diff.hidePreview")
@@ -589,7 +589,7 @@ func (a *App) agentPermissionDiff(c ui.C, p *project, lang i18n.Language, conver
 			}
 		})
 		if shown {
-			a.agentToolDiffPreview(c.Part("diff"), p, lang, conversation, call, d, agentPermissionDiffHeight)
+			a.agentToolDiffPreview(c, p, lang, conversation, call, d, agentPermissionDiffHeight)
 		}
 	})
 }

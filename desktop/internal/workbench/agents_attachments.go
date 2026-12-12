@@ -350,7 +350,7 @@ func (a *App) agentAttachments(c ui.C, p *project, paths []string, remove func(s
 	}
 	lang := a.language()
 	home, _ := os.UserHomeDir()
-	ui.Flow(c).FillWidth().Gap(6).Children(func() {
+	ui.Flow(c.Part("attachments")).FillWidth().Gap(6).Children(func() {
 		for i, path := range paths {
 			preview, want := a.agentsView.thumbs.preview(path)
 			if want {

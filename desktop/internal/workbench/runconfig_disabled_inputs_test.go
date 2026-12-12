@@ -27,9 +27,12 @@ type blockingRunConfigFormAndEditorKernel struct {
 	argTextGate    atomic.Pointer[blockingGate]
 	updateOptGate  atomic.Pointer[blockingGate]
 	updateOptCalls atomic.Int32
+	arrangeGate    atomic.Pointer[blockingGate]
+	arrangeCalls   atomic.Int32
 	mu             sync.Mutex
 	saveFormErr    error
 	updateOptErr   error
+	arrangeErr     error
 }
 
 func (k *blockingRunConfigFormAndEditorKernel) setSaveFormErr(err error) {
@@ -54,6 +57,18 @@ func (k *blockingRunConfigFormAndEditorKernel) currentUpdateOptErr() error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	return k.updateOptErr
+}
+
+func (k *blockingRunConfigFormAndEditorKernel) setArrangeErr(err error) {
+	k.mu.Lock()
+	k.arrangeErr = err
+	k.mu.Unlock()
+}
+
+func (k *blockingRunConfigFormAndEditorKernel) currentArrangeErr() error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.arrangeErr
 }
 
 func (k *blockingRunConfigFormAndEditorKernel) SaveRunConfiguration(ctx context.Context, request core.RunConfigurationSave) (core.RunConfigurationSaved, error) {
@@ -89,6 +104,19 @@ func (k *blockingRunConfigFormAndEditorKernel) UpdateRunConfigurationOptions(ctx
 		return nil, err
 	}
 	return k.testKernel.UpdateRunConfigurationOptions(ctx, edit)
+}
+
+func (k *blockingRunConfigFormAndEditorKernel) ArrangeRunConfigurations(ctx context.Context, request core.RunConfigArrangement) ([]core.RunConfigChange, error) {
+	k.arrangeCalls.Add(1)
+	if gate := k.arrangeGate.Load(); gate != nil {
+		if err := gate.SignalAndWait(ctx); err != nil {
+			return nil, err
+		}
+	}
+	if err := k.currentArrangeErr(); err != nil {
+		return nil, err
+	}
+	return k.testKernel.ArrangeRunConfigurations(ctx, request)
 }
 
 // textFieldHitsByLabel lists page hits matching label with RoleTextField in declaration order,
@@ -157,10 +185,11 @@ func assertDisabledHitRejectsEdits(t testing.TB, h *harness, label string, hit g
 	}
 }
 
-// scrollRunConfigPaneToTextField scrolls the right pane of the Run/Debug Configurations dialog so
-// that the matching RoleTextField hit (index < 0 selects the last match) sits inside the visible
-// viewport above the dialog footer, returning the updated hit.
-func scrollRunConfigPaneToTextField(t testing.TB, h *harness, label string, index int, busy bool) gfx.Hit {
+// scrollRunConfigPaneToHit scrolls the right pane of the Run/Debug Configurations dialog so
+// that the hit returned by find sits inside the visible viewport above the dialog footer. When
+// find initially reports false (for example because the control is culled outside the scroll
+// viewport) and searchDeltaY != 0, it scrolls by searchDeltaY until the control appears.
+func scrollRunConfigPaneToHit(t testing.TB, h *harness, label string, find func() (gfx.Hit, bool), searchDeltaY float32, busy bool) gfx.Hit {
 	t.Helper()
 	language := h.app.language()
 	titleRect := h.labelBounds(i18n.Shared(language, "desktop.runConfig.dialogTitle"))
@@ -170,34 +199,30 @@ func scrollRunConfigPaneToTextField(t testing.TB, h *harness, label string, inde
 	if visibleMaxY <= visibleMinY {
 		t.Fatalf("invalid run config viewport bounds [%v, %v]", visibleMinY, visibleMaxY)
 	}
-	pick := func() gfx.Hit {
-		hits := textFieldHitsByLabel(h, label)
-		if len(hits) == 0 {
-			t.Fatalf("no RoleTextField hit named %q", label)
-		}
-		if index < 0 {
-			return hits[len(hits)-1]
-		}
-		if index >= len(hits) {
-			t.Fatalf("hit index %d out of range for %q (%d hits)", index, label, len(hits))
-		}
-		return hits[index]
-	}
 
-	hit := pick()
 	scrollY := (visibleMinY + visibleMaxY) / 2
+	paneScrollX := center(okHit.Bounds).X - 120
 	for step := 0; step < 16; step++ {
-		cy := center(hit.Bounds).Y
-		if cy >= visibleMinY && cy <= visibleMaxY {
-			return hit
+		hit, ok := find()
+		var delta, scrollX float32
+		if !ok {
+			if searchDeltaY == 0 {
+				t.Fatalf("no control named %q", label)
+			}
+			delta, scrollX = searchDeltaY, paneScrollX
+		} else {
+			cy := center(hit.Bounds).Y
+			if cy >= visibleMinY && cy <= visibleMaxY {
+				return hit
+			}
+			delta = cy - scrollY
+			if delta > 220 {
+				delta = 220
+			} else if delta < -220 {
+				delta = -220
+			}
+			scrollX = hit.Bounds.X + min(hit.Bounds.Width/2, 40)
 		}
-		delta := cy - scrollY
-		if delta > 220 {
-			delta = 220
-		} else if delta < -220 {
-			delta = -220
-		}
-		scrollX := hit.Bounds.X + min(hit.Bounds.Width/2, 40)
 		if err := h.driver.Scroll(gfx.ScrollEvent{X: scrollX, Y: scrollY, DeltaY: delta, Precise: true}); err != nil {
 			t.Fatal(err)
 		}
@@ -206,10 +231,38 @@ func scrollRunConfigPaneToTextField(t testing.TB, h *harness, label string, inde
 		} else {
 			h.settle()
 		}
-		hit = pick()
 	}
-	t.Fatalf("%q center Y=%v remained outside visible run config viewport [%v, %v]", label, center(hit.Bounds).Y, visibleMinY, visibleMaxY)
+	if hit, ok := find(); ok {
+		t.Fatalf("%q center Y=%v remained outside visible run config viewport [%v, %v]", label, center(hit.Bounds).Y, visibleMinY, visibleMaxY)
+	} else {
+		t.Fatalf("no control named %q became visible in run config viewport", label)
+	}
 	return gfx.Hit{}
+}
+
+func findRunConfigTextFieldHit(t testing.TB, h *harness, label string, index int) (gfx.Hit, bool) {
+	t.Helper()
+	hits := textFieldHitsByLabel(h, label)
+	if len(hits) == 0 {
+		return gfx.Hit{}, false
+	}
+	if index < 0 {
+		return hits[len(hits)-1], true
+	}
+	if index >= len(hits) {
+		t.Fatalf("hit index %d out of range for %q (%d hits)", index, label, len(hits))
+	}
+	return hits[index], true
+}
+
+// scrollRunConfigPaneToTextField scrolls the right pane of the Run/Debug Configurations dialog so
+// that the matching RoleTextField hit (index < 0 selects the last match) sits inside the visible
+// viewport above the dialog footer, returning the updated hit.
+func scrollRunConfigPaneToTextField(t testing.TB, h *harness, label string, index int, busy bool) gfx.Hit {
+	t.Helper()
+	return scrollRunConfigPaneToHit(t, h, label, func() (gfx.Hit, bool) {
+		return findRunConfigTextFieldHit(t, h, label, index)
+	}, 0, busy)
 }
 
 func syntheticRunConfigShells(t *testing.T) []localshell.Choice {
@@ -758,5 +811,284 @@ func TestRunConfigEditorDisabledInputsRejectEditsWhileLoadingAndSaving(t *testin
 	h.settle()
 	if e.arguments != "--port 8080 --v --next" {
 		t.Fatalf("arguments after post-save edit = %q, want %q", e.arguments, "--port 8080 --v --next")
+	}
+}
+
+// TestRunConfigEditorDisabledInputsRejectEditsWhileDialogSavingOtherTask verifies that
+// drawRunConfigEditorPane disables all fields, selectors, option overrides, and Before Launch
+// actions whenever d.saving is true even while e.saving is false: both before saveRunConfigEditor
+// starts (while an earlier draft saves) and after saveRunConfigEditor finishes (while later dialog
+// tasks like ArrangeRunConfigurations run), as well as when ArrangeRunConfigurations runs on a
+// clean provider editor (#2949).
+func TestRunConfigEditorDisabledInputsRejectEditsWhileDialogSavingOtherTask(t *testing.T) {
+	kernel := &blockingRunConfigFormAndEditorKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	h, p, configID := openRunConfigEditorTestHarness(t, kernel, "dark", "en-US", nil)
+	shells := syntheticRunConfigShells(t)
+	h.app.listShells = func() []localshell.Choice { return slices.Clone(shells) }
+	if err := h.driver.Resize(1280, 960); err != nil {
+		t.Fatal(err)
+	}
+
+	language := h.app.language()
+	argsLabel := i18n.Shared(language, "desktop.runConfig.arguments")
+	dirLabel := i18n.Shared(language, "desktop.runConfig.workingDirectory")
+	envLabel := i18n.Shared(language, "desktop.runConfig.environment")
+	runtimeArgsLabel := i18n.Shared(language, "desktop.runConfig.runtimeArguments")
+	entrypointLabel := i18n.Shared(language, "desktop.runConfig.entrypoint")
+	toolLabel := i18n.SharedFormat(language, "desktop.runConfig.toolPath", map[string]string{
+		"arg1": "dev.lithe.test.tree-options:tool",
+		"arg2": "home",
+	})
+	settingsFileLabel := "User settings file"
+	overrideLabel := i18n.Shared(language, "desktop.build.optionOverride")
+	scopeLabel := i18n.Shared(language, "desktop.runConfig.scope")
+	beforeLaunchAddLabel := i18n.Shared(language, "desktop.runConfig.beforeLaunchAdd")
+	applyLabel := i18n.Shared(language, "desktop.runConfig.apply")
+	okLabel := i18n.Shared(language, "desktop.runConfig.ok")
+
+	d := &p.runConfigs.dialog
+	h.app.post(func(a *App) { a.openRunConfigDialog(p, configID) })
+	var e *runConfigEditor
+	awaitStateWithin(t, h, 10*time.Second, "provider editor and configuration types settled", func() bool {
+		draft := d.drafts[configID]
+		if draft == nil || draft.editor == nil {
+			return false
+		}
+		e = draft.editor
+		return e.ready() && len(e.optionFields) >= 1 && e.optionFields[0].implicit != "" && e.beforeLaunch != nil && p.runConfigs.types != nil
+	})
+	h.settle()
+
+	var settingsOpt *runOptionField
+	for i := range e.optionFields {
+		if e.optionFields[i].id == "settingsFile" {
+			settingsOpt = &e.optionFields[i]
+			break
+		}
+	}
+	if settingsOpt == nil {
+		t.Fatal("missing settingsFile option field")
+	}
+
+	// Enable Override so both Override and User settings file are editable and e is dirty.
+	scrollRunConfigPaneToHit(t, h, overrideLabel, func() (gfx.Hit, bool) { return h.findPageHit(overrideLabel) }, 220, false)
+	h.clickNamed(overrideLabel)
+	h.settle()
+	wantOptText := settingsOpt.implicit
+	if !settingsOpt.override || settingsOpt.text != wantOptText || !e.dirty() {
+		t.Fatalf("after Override click = override:%v text:%q dirty:%v", settingsOpt.override, settingsOpt.text, e.dirty())
+	}
+
+	// Add a dirty built-in shell draft inside the same open dialog; built-in kinds sort earlier
+	// than build providers, so SaveRunConfiguration runs before saveRunConfigEditor.
+	h.app.post(func(a *App) { a.addRunConfigDraft(p, builtInKind(runProviderShell), nil) })
+	var f *runConfigForm
+	awaitStateWithin(t, h, 10*time.Second, "added shell form ready", func() bool {
+		if draft := d.drafts[d.selected]; d.open && draft != nil && draft.form != nil {
+			f = draft.form
+		}
+		return f != nil && f.ready()
+	})
+	fillScriptText(t, h, p, f, "Build Script", "echo hi\n")
+	awaitStateWithin(t, h, 10*time.Second, "shell form settled", func() bool {
+		return !f.refreshing && f.ready() && len(h.app.term.shells.list) == len(shells)
+	})
+
+	// Switch back to the build-provider editor and mark sort order dirty so ArrangeRunConfigurations
+	// runs after saveRunConfigEditor finishes.
+	h.app.post(func(a *App) {
+		a.selectRunConfigDraft(p, configID)
+		p.toggleRunConfigDialogSort()
+	})
+	h.settle()
+	if d.selected != configID || !d.rearranged || !e.dirty() {
+		t.Fatalf("pre-apply dialog state = selected:%q rearranged:%v e.dirty:%v", d.selected, d.rearranged, e.dirty())
+	}
+
+	argsHit := scrollRunConfigPaneToTextField(t, h, argsLabel, -1, false)
+	h.sendClick(center(argsHit.Bounds))
+	h.settle()
+	argsFocusID := h.driver.Snapshot().Focused
+	if argsFocusID != argsHit.ID {
+		t.Fatalf("focused ID = %v, want %q field %v", argsFocusID, argsLabel, argsHit.ID)
+	}
+
+	assertEditorNonTextControlsDisabled := func(phase string, busy bool) {
+		t.Helper()
+		overrideHit := scrollRunConfigPaneToHit(t, h, overrideLabel, func() (gfx.Hit, bool) { return h.findPageHit(overrideLabel) }, 220, busy)
+		if !overrideHit.Disabled {
+			t.Fatalf("%s: %q checkbox disabled = false while d.saving, want true", phase, overrideLabel)
+		}
+		h.sendClick(center(overrideHit.Bounds))
+		pumpBusyFrame(t, h)
+		if !settingsOpt.override {
+			t.Fatalf("%s: clicking disabled %q flipped override to false", phase, overrideLabel)
+		}
+
+		scopeHit := scrollRunConfigPaneToHit(t, h, scopeLabel, func() (gfx.Hit, bool) { return h.findPageHit(scopeLabel) }, 220, busy)
+		if !scopeHit.Disabled {
+			t.Fatalf("%s: %q select disabled = false while d.saving, want true", phase, scopeLabel)
+		}
+
+		beforeAddHit := scrollRunConfigPaneToHit(t, h, beforeLaunchAddLabel, func() (gfx.Hit, bool) { return h.findPageHit(beforeLaunchAddLabel) }, 220, busy)
+		if !beforeAddHit.Disabled {
+			t.Fatalf("%s: %q button disabled = false while d.saving, want true", phase, beforeLaunchAddLabel)
+		}
+		h.sendClick(center(beforeAddHit.Bounds))
+		pumpBusyFrame(t, h)
+		if e.beforeLaunch.menu || e.beforeLaunch.choose {
+			t.Fatalf("%s: clicking disabled %q opened menu/chooser", phase, beforeLaunchAddLabel)
+		}
+	}
+
+	assertEditorInputsDisabled := func(phase string, priorArgsFocus gfx.ID) {
+		t.Helper()
+		scrollRunConfigPaneToHit(t, h, argsLabel, func() (gfx.Hit, bool) { return findRunConfigTextFieldHit(t, h, argsLabel, -1) }, -220, true)
+		if priorArgsFocus.IsZero() {
+			assertClickedDisabledInputRejectsEdits(t, h, argsLabel, func() string { return e.arguments }, "--port 8080")
+		} else {
+			assertFocusedInputDisabledAndRejectsEdits(t, h, argsLabel, priorArgsFocus, func() string { return e.arguments }, "--port 8080")
+		}
+		for _, item := range []struct {
+			label string
+			read  func() string
+			want  string
+		}{
+			{dirLabel, func() string { return e.directory }, "app"},
+			{envLabel, func() string { return e.environment }, "MODE=dev"},
+			{runtimeArgsLabel, func() string { return e.runtimeArguments }, "-Dmode=test"},
+			{entrypointLabel, func() string { return e.entrypoint }, "com.example.Main"},
+			{toolLabel, func() string { return e.tools[0].path }, "/opt/test-tool"},
+			{settingsFileLabel, func() string { return settingsOpt.text }, wantOptText},
+		} {
+			scrollRunConfigPaneToHit(t, h, item.label, func() (gfx.Hit, bool) { return findRunConfigTextFieldHit(t, h, item.label, -1) }, 220, true)
+			assertClickedDisabledInputRejectsEdits(t, h, item.label, item.read, item.want)
+		}
+		assertEditorNonTextControlsDisabled(phase, true)
+	}
+
+	// Window 1: preceding shell form save is running (d.saving == true && !e.saving && e.ready()).
+	saveFormGate := newBlockingGate(t)
+	arrangeGate1 := newBlockingGate(t)
+	kernel.setArrangeErr(errors.New("arrange blocked"))
+	kernel.saveFormGate.Store(saveFormGate)
+	defer kernel.saveFormGate.Store(nil)
+	kernel.arrangeGate.Store(arrangeGate1)
+	defer kernel.arrangeGate.Store(nil)
+
+	h.app.post(func(a *App) { a.applyRunConfigDialog(p, runConfigDialogApply) })
+	pumpBusyFrame(t, h)
+	saveFormGate.AwaitStarted(t, "SaveRunConfiguration")
+	pumpBusyFrame(t, h)
+	if !d.saving || e.saving || !e.ready() || d.selected != configID {
+		t.Fatalf("window 1 state = d.saving:%v e.saving:%v e.ready:%v selected:%q", d.saving, e.saving, e.ready(), d.selected)
+	}
+	assertEditorInputsDisabled("window-1-shell-saving", argsFocusID)
+
+	// Window 2: release SaveRunConfiguration; pump UI turns so saveRunConfigForm and
+	// saveRunConfigEditor callbacks advance the dialog save chain to ArrangeRunConfigurations
+	// (d.saving == true && !e.saving && e.ready()).
+	kernel.saveFormGate.Store(nil)
+	saveFormGate.Release()
+	awaitStateWithin(t, h, 10*time.Second, "ArrangeRunConfigurations started", func() bool {
+		select {
+		case <-arrangeGate1.started:
+			return true
+		default:
+			return !d.saving
+		}
+	})
+	pumpBusyFrame(t, h)
+	if !d.saving || e.saving || !e.ready() || d.selected != configID || kernel.updateOptCalls.Load() < 1 {
+		t.Fatalf("window 2 state = d.saving:%v e.saving:%v e.ready:%v selected:%q updateCalls:%d d.failure:%q e.failure:%q f.failure:%q f.errors:%v",
+			d.saving, e.saving, e.ready(), d.selected, kernel.updateOptCalls.Load(), d.failure, e.failure, f.failure, f.errors)
+	}
+	assertEditorInputsDisabled("window-2-arrange-saving", gfx.ID{})
+
+	for _, btnLabel := range []string{applyLabel, okLabel} {
+		btnHit := h.pageHit(btnLabel)
+		if !btnHit.Disabled {
+			t.Fatalf("%q button disabled = false while saving, want true", btnLabel)
+		}
+		h.sendClick(center(btnHit.Bounds))
+	}
+	pumpBusyFrame(t, h)
+	if got := kernel.arrangeCalls.Load(); got != 1 {
+		t.Fatalf("ArrangeRunConfigurations calls while busy = %d, want 1", got)
+	}
+
+	// Release ArrangeRunConfigurations with failure and verify all editor controls recover.
+	kernel.arrangeGate.Store(nil)
+	arrangeGate1.Release()
+	awaitStateWithin(t, h, 10*time.Second, "failed ArrangeRunConfigurations settled", func() bool {
+		return !d.saving && !e.saving && !p.runConfigs.loading && d.failure != ""
+	})
+	h.settle()
+
+	for _, label := range []string{beforeLaunchAddLabel, scopeLabel, overrideLabel} {
+		hit := scrollRunConfigPaneToHit(t, h, label, func() (gfx.Hit, bool) { return h.findPageHit(label) }, -220, false)
+		if hit.Disabled {
+			t.Fatalf("%q remained disabled after arrange failed", label)
+		}
+	}
+	dirHit := scrollRunConfigPaneToHit(t, h, dirLabel, func() (gfx.Hit, bool) { return findRunConfigTextFieldHit(t, h, dirLabel, -1) }, -220, false)
+	if dirHit.Disabled {
+		t.Fatalf("%q remained disabled after arrange failed", dirLabel)
+	}
+	h.sendClick(center(dirHit.Bounds))
+	if err := h.driver.Type("x"); err != nil {
+		t.Fatalf("typing directory after failed arrange: %v", err)
+	}
+	h.settle()
+	if e.directory != "appx" {
+		t.Fatalf("directory after failure recovery typing = %q, want %q", e.directory, "appx")
+	}
+	if err := h.driver.Key(gfx.KeyBackspace, 0); err != nil {
+		t.Fatalf("restoring directory with backspace: %v", err)
+	}
+	h.settle()
+	if e.directory != "app" || e.dirty() {
+		t.Fatalf("after backspace directory=%q e.dirty=%v, want \"app\" false", e.directory, e.dirty())
+	}
+
+	// Window 3: focus directory on the clean editor and trigger ArrangeRunConfigurations again so
+	// d.saving drops focus without e.saving ever becoming true, then succeed and verify recovery.
+	dirFocusID := h.driver.Snapshot().Focused
+	if dirFocusID != dirHit.ID {
+		t.Fatalf("focused ID = %v, want %q field %v", dirFocusID, dirLabel, dirHit.ID)
+	}
+	arrangeGate2 := newBlockingGate(t)
+	kernel.setArrangeErr(nil)
+	kernel.arrangeGate.Store(arrangeGate2)
+	beforeUpdateCalls := kernel.updateOptCalls.Load()
+
+	h.app.post(func(a *App) { a.applyRunConfigDialog(p, runConfigDialogApply) })
+	pumpBusyFrame(t, h)
+	arrangeGate2.AwaitStarted(t, "ArrangeRunConfigurations cycle 2")
+	pumpBusyFrame(t, h)
+	if !d.saving || e.saving || !e.ready() || kernel.updateOptCalls.Load() != beforeUpdateCalls {
+		t.Fatalf("window 3 state = d.saving:%v e.saving:%v e.ready:%v updateCalls:%d/%d",
+			d.saving, e.saving, e.ready(), kernel.updateOptCalls.Load(), beforeUpdateCalls)
+	}
+	assertFocusedInputDisabledAndRejectsEdits(t, h, dirLabel, dirFocusID, func() string { return e.directory }, "app")
+
+	kernel.arrangeGate.Store(nil)
+	arrangeGate2.Release()
+	awaitStateWithin(t, h, 10*time.Second, "successful ArrangeRunConfigurations settled", func() bool {
+		return !d.saving && !e.saving && !p.runConfigs.loading && d.failure == "" && !d.rearranged
+	})
+	h.settle()
+
+	savedDirHit := scrollRunConfigPaneToTextField(t, h, dirLabel, -1, false)
+	if savedDirHit.Disabled {
+		t.Fatal("directory field stayed disabled after ArrangeRunConfigurations succeeded")
+	}
+	h.sendClick(center(savedDirHit.Bounds))
+	if err := h.driver.Type("/sub"); err != nil {
+		t.Fatalf("typing directory after successful Apply: %v", err)
+	}
+	h.settle()
+	if e.directory != "app/sub" {
+		t.Fatalf("directory after post-arrange edit = %q, want %q", e.directory, "app/sub")
 	}
 }

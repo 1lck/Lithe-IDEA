@@ -326,11 +326,15 @@ func (a *App) agentSwitcher(c ui.C, p *project, conversation *agentConversation)
 		ui.Column(c).FillWidth().Gap(0).Hit(ui.ID(c.Part("menu-content")), i18n.Shared(lang, "desktop.agents.sessions")).Children(func() {
 			ui.Row(c).FillWidth().Height(33).Gap(6).PadX(10).Items(ui.Center).Children(func() {
 				ui.Icon(c, icons.Search).Size(13, 13).Color(t.textMuted)
+				searchPlaceholder := i18n.Shared(lang, "desktop.agents.switcher.searchPlaceholderOne")
+				if len(v.conversations) != 1 {
+					searchPlaceholder = i18n.SharedFormat(lang, "desktop.agents.switcher.searchPlaceholder", map[string]string{"count": strconv.Itoa(len(v.conversations))})
+				}
 				ui.TextField(c.Key("query"), query, i18n.Shared(lang, "desktop.agents.switcher.search"),
-					i18n.SharedFormat(lang, "desktop.agents.switcher.searchPlaceholder", map[string]string{"count": strconv.Itoa(len(v.conversations))})).FillWidth().Shrink(1).MinWidth(0).Height(24).Border(0, gfx.Color{}).Background(gfx.Color{})
+					searchPlaceholder).FillWidth().Shrink(1).MinWidth(0).Height(24).Border(0, gfx.Color{}).Background(gfx.Color{})
 			})
 			ui.Row(c.Part("search-divider")).FillWidth().Height(1).Background(t.borderSubtle)
-			ui.Column(c.Part("list")).FillWidth().Gap(2).PadSides(4, 4, 4, 4).MaxHeight(278).Scrollbars().Children(func() {
+			ui.Scroll(c.Part("list")).Scrollbars().FillWidth().Gap(2).PadSides(4, 4, 4, 4).MaxHeight(278).Children(func() {
 				needle := strings.ToLower(strings.TrimSpace(*query))
 				for i, each := range v.conversations {
 					title, name := agentConversationTitle(each), a.agentDisplayName(each.agent.Key())
@@ -606,8 +610,8 @@ func (a *App) agentUserRow(c ui.C, p *project, conversation *agentConversation, 
 			Hover(ui.Look{}.Border(tokens.border))
 		bubble.Children(func() {
 			if len(entry.Attachments) > 0 {
-				a.agentAttachments(c.Part("attachments"), p, entry.Attachments, nil)
-				a.agentUserText(c.Part("text"), p, conversation, entry)
+				a.agentAttachments(c, p, entry.Attachments, nil)
+				a.agentUserText(c, p, conversation, entry)
 			} else if entry.Text != "" {
 				ui.TextSelectionArea(c, conversation.selection(entry.Serial)).Children(func() {
 					ui.Wrap(c, entry.Text).FontSize(13).LineHeight(20.28).Color(tokens.textPrimary)
@@ -922,7 +926,7 @@ func (a *App) agentToolView(c ui.C, p *project, lang i18n.Language, conversation
 			})
 		}
 		if open && diff != nil {
-			a.agentToolDiffPreview(c.Part("diff"), p, lang, conversation, entry, diff, agentDiffPreviewHeight)
+			a.agentToolDiffPreview(c, p, lang, conversation, entry, diff, agentDiffPreviewHeight)
 		}
 		if open && output != "" {
 			a.agentStepCard(c).Children(func() {
@@ -1344,32 +1348,33 @@ func (a *App) agentActionsRow(c ui.C, p *project, lang i18n.Language, conversati
 					}
 					shown := agentShownPath(p, path)
 					added, deleted, counted := a.agentFileDiffStats(p, conversation, turnEntries, path)
-					fc := c.KeyInt(i)
 					help := i18n.SharedFormat(lang, "desktop.agents.stream2.openDiffOf", map[string]string{"path": path})
-					file := ui.ButtonBase(fc.Part("diff"), shown).FillWidth().Height(29.25).PadSides(6, 10, 6, 10).
-						Gap(8).Items(ui.Center).Justify(ui.Between).Hover(ui.Look{}.Background(tokens.surfaceHover)).Tooltip(help)
-					file.Children(func() {
-						ui.Row(fc).Gap(6).Items(ui.Center).Shrink(1).MinWidth(0).Children(func() {
-							a.agentFileBadgeBox(fc, path)
-							ui.Text(fc, shown).FontSize(11.5).Weight(gfx.WeightMedium).Mono().Color(tokens.textPrimary).Ellipsis().Shrink(1).MinWidth(0)
+					ui.Column(c.KeyInt(i)).FillWidth().Children(func() {
+						file := ui.ButtonBase(c.Part("diff"), shown).FillWidth().Height(29.25).PadSides(6, 10, 6, 10).
+							Gap(8).Items(ui.Center).Justify(ui.Between).Hover(ui.Look{}.Background(tokens.surfaceHover)).Tooltip(help)
+						file.Children(func() {
+							ui.Row(c).Gap(6).Items(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+								a.agentFileBadgeBox(c, path)
+								ui.Text(c, shown).FontSize(11.5).Weight(gfx.WeightMedium).Mono().Color(tokens.textPrimary).Ellipsis().Shrink(1).MinWidth(0)
+							})
+							ui.Row(c).Gap(4).Items(ui.Center).Shrink(0).Children(func() {
+								label := i18n.Shared(lang, "desktop.agents.diff.openFile")
+								visible := ui.Look{}.Opacity(1)
+								open := ui.ButtonBase(c.Part("open-file"), label).Size(17, 17).Radius(agentRadiusXS).
+									Items(ui.Center).Justify(ui.Center).Opacity(0).StateFrom(file).Hover(visible).Focused(visible).Tooltip(label)
+								open.Children(func() { ui.Icon(c, icons.ArrowUpRight).Size(12, 12).Color(tokens.textSecondary) })
+								if open.Clicked() {
+									c.After(func() { a.openAgentFile(p, path, 0) })
+								}
+								if counted {
+									a.agentDiffCounts(c, added, deleted)
+								}
+							})
 						})
-						ui.Row(fc).Gap(4).Items(ui.Center).Shrink(0).Children(func() {
-							label := i18n.Shared(lang, "desktop.agents.diff.openFile")
-							visible := ui.Look{}.Opacity(1)
-							open := ui.ButtonBase(fc.Part("open-file"), label).Size(17, 17).Radius(agentRadiusXS).
-								Items(ui.Center).Justify(ui.Center).Opacity(0).StateFrom(file).Hover(visible).Focused(visible).Tooltip(label)
-							open.Children(func() { ui.Icon(fc, icons.ArrowUpRight).Size(12, 12).Color(tokens.textSecondary) })
-							if open.Clicked() {
-								fc.After(func() { a.openAgentFile(p, path, 0) })
-							}
-							if counted {
-								a.agentDiffCounts(fc, added, deleted)
-							}
-						})
+						if file.Clicked() {
+							c.After(func() { a.openAgentChangedFileDiff(p, conversation, path, files) })
+						}
 					})
-					if file.Clicked() {
-						fc.After(func() { a.openAgentChangedFileDiff(p, conversation, path, files) })
-					}
 				}
 			})
 		}
@@ -1440,50 +1445,52 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 	lang := a.language()
 	tones := a.agentTones()
 	if !t.Live() {
-		exit := t.Exit
-		if diagnostic := strings.TrimSpace(exit.StderrTail); diagnostic != "" && (exit.Reason == "failed" || (exit.ExitCode != nil && *exit.ExitCode != 0)) {
-			part := c.Part("exit-diagnostic")
-			ui.Row(part).FillWidth().Shrink(0).Hit(ui.ID(part), diagnostic).Tooltip(diagnostic).Children(func() {
-				ui.Text(c, lastLines(diagnostic, 1)).Ellipsis().FillWidth().Color(a.colors.Warning)
-			})
-		}
-		if a.canContinueDormant(conversation) {
-			a.agentDormantPromptCard(c, p, conversation, wide, planDocked)
-			return
-		}
-		if len(t.Plan) > 0 && !planDocked {
-			ui.Column(c).FillWidth().Shrink(0).PadSides(4, 12, 0, 12).Children(func() {
-				ui.Column(c).FillWidth().Radius(agentComposerRadius).Border(1, tones.lineStrong).Background(tones.surface1).
-					Clip().Children(func() {
-					a.agentPlanCap(c.Part("plan"), conversation)
+		ui.Column(c).FillWidth().Shrink(0).Children(func() {
+			exit := t.Exit
+			if diagnostic := strings.TrimSpace(exit.StderrTail); diagnostic != "" && (exit.Reason == "failed" || (exit.ExitCode != nil && *exit.ExitCode != 0)) {
+				part := c.Part("exit-diagnostic")
+				ui.Row(part).FillWidth().Shrink(0).Hit(ui.ID(part), diagnostic).Tooltip(diagnostic).Children(func() {
+					ui.Text(c, lastLines(diagnostic, 1)).Ellipsis().FillWidth().Color(a.colors.Warning)
 				})
-			})
-		}
-		ui.Text(c, i18n.Shared(lang, "desktop.agents.ended")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).
-			FillWidth().TextCenter().PadY(10).Shrink(0)
-		if conversation.prompt != "" || len(conversation.attachments) > 0 {
-			ui.Column(c.Part("draft")).FillWidth().Shrink(0).Children(func() {
-				ui.Column(c).FillWidth().Radius(agentComposerRadius).Border(1, tones.lineStrong).Background(tones.surface1).Pad(10).Gap(6).Children(func() {
-					ui.Row(c).FillWidth().Items(ui.Center).Children(func() {
-						ui.Text(c, i18n.Shared(lang, "desktop.agents.unsentDraft")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
-						ui.Spacer(c)
-						if ui.Button(c.Part("copy"), i18n.Shared(lang, "desktop.agents.copyDraft")).Ghost().Tooltip(i18n.Shared(lang, "desktop.agents.copyDraftHelp")).Clicked() {
-							parts := []string{}
-							if conversation.prompt != "" {
-								parts = append(parts, conversation.prompt)
+			}
+			if a.canContinueDormant(conversation) {
+				a.agentDormantPromptCard(c, p, conversation, wide, planDocked)
+				return
+			}
+			if len(t.Plan) > 0 && !planDocked {
+				ui.Column(c).FillWidth().Shrink(0).PadSides(4, 12, 0, 12).Children(func() {
+					ui.Column(c).FillWidth().Radius(agentComposerRadius).Border(1, tones.lineStrong).Background(tones.surface1).
+						Clip().Children(func() {
+						a.agentPlanCap(c.Part("plan"), conversation)
+					})
+				})
+			}
+			ui.Text(c, i18n.Shared(lang, "desktop.agents.ended")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).
+				FillWidth().TextCenter().PadY(10).Shrink(0)
+			if conversation.prompt != "" || len(conversation.attachments) > 0 {
+				ui.Column(c.Part("draft")).FillWidth().Shrink(0).Children(func() {
+					ui.Column(c).FillWidth().Radius(agentComposerRadius).Border(1, tones.lineStrong).Background(tones.surface1).Pad(10).Gap(6).Children(func() {
+						ui.Row(c).FillWidth().Items(ui.Center).Children(func() {
+							ui.Text(c, i18n.Shared(lang, "desktop.agents.unsentDraft")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+							ui.Spacer(c)
+							if ui.Button(c.Part("copy"), i18n.Shared(lang, "desktop.agents.copyDraft")).Ghost().Tooltip(i18n.Shared(lang, "desktop.agents.copyDraftHelp")).Clicked() {
+								parts := []string{}
+								if conversation.prompt != "" {
+									parts = append(parts, conversation.prompt)
+								}
+								parts = append(parts, conversation.attachments...)
+								text := strings.Join(parts, "\n\n")
+								c.After(func() { a.copyAgentText(text) })
 							}
-							parts = append(parts, conversation.attachments...)
-							text := strings.Join(parts, "\n\n")
-							c.After(func() { a.copyAgentText(text) })
+						})
+						a.agentAttachments(c, p, conversation.attachments, nil)
+						if conversation.prompt != "" {
+							a.agentUserText(c, p, conversation, agents.Entry{Serial: ^uint64(0) - 1, Text: conversation.prompt, Attachments: conversation.attachments})
 						}
 					})
-					a.agentAttachments(c.Part("attachments"), p, conversation.attachments, nil)
-					if conversation.prompt != "" {
-						a.agentUserText(c.Part("text"), p, conversation, agents.Entry{Serial: ^uint64(0) - 1, Text: conversation.prompt, Attachments: conversation.attachments})
-					}
 				})
-			})
-		}
+			}
+		})
 		return
 	}
 	ui.Column(c).FillWidth().Shrink(0).Children(func() {
@@ -1503,7 +1510,7 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 			}
 			if a.agentHasImages(conversation.attachments) {
 				ui.Column(c).FillWidth().PadSides(8, 10, 2, 10).Children(func() {
-					a.agentAttachments(c.Part("attachments"), p, conversation.attachments, conversation.detach)
+					a.agentAttachments(c, p, conversation.attachments, conversation.detach)
 				})
 			}
 			field = ui.TextArea(c.Key("prompt"), &conversation.prompt, i18n.Shared(lang, "desktop.agents.promptLabel"),
@@ -1551,13 +1558,13 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 					if agentShowsMeters(t, wide) {
 						a.agentMeters(c.Part("meters"), conversation, wide)
 					}
-					a.agentSendButton(c.Part("send"), p, conversation)
+					a.agentSendButton(c, p, conversation)
 				})
 			})
 		})
 		a.agentInlinePrompt(field, conversation, tokens.textPrimary)
 		shell.StateFrom(field).Focused(ui.Look{}.Border(tokens.accent).Ring(2, tokens.accentSoft))
-		a.agentComposerPopover(c.Part("trigger"), p, conversation, shell, field, wide)
+		a.agentComposerPopover(c, p, conversation, shell, field, wide)
 	})
 }
 
@@ -1589,7 +1596,7 @@ func (a *App) agentDormantPromptCard(c ui.C, p *project, conversation *agentConv
 					if !resuming {
 						remove = conversation.detach
 					}
-					a.agentAttachments(c.Part("attachments"), p, conversation.attachments, remove)
+					a.agentAttachments(c, p, conversation.attachments, remove)
 				})
 			}
 			field = ui.TextArea(c.Key("prompt"), &conversation.prompt, i18n.Shared(lang, "desktop.agents.promptLabel"),
@@ -1652,7 +1659,7 @@ func (a *App) agentDormantPromptCard(c ui.C, p *project, conversation *agentConv
 		})
 		a.agentInlinePrompt(field, conversation, tokens.textPrimary)
 		shell.StateFrom(field).Focused(ui.Look{}.Border(tokens.accent).Ring(2, tokens.accentSoft))
-		a.agentComposerPopover(c.Part("trigger"), p, conversation, shell, field, wide)
+		a.agentComposerPopover(c, p, conversation, shell, field, wide)
 	})
 }
 
