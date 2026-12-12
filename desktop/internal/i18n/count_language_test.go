@@ -238,25 +238,16 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		"desktop.agents.history.daysAgo":                     true, // agents_history_view.go: n == 1 -> daysAgoOne
 		"desktop.agents.history.hoursAgo":                    true, // agents_history_view.go: n == 1 -> hoursAgoOne
 		"desktop.agents.history.messageCount":                true, // agents_history_view.go: count == 1 -> messageCountOne
-		"desktop.agents.history.messages":                    true, // agents_history_view.go: n == 1 -> messagesOne
 		"desktop.agents.history.minutesAgo":                  true, // agents_history_view.go: n == 1 -> minutesAgoOne
 		"desktop.agents.history.results":                     true, // agents_history_view.go: n == 1 -> resultsOne
 		"desktop.agents.history.sessions":                    true, // agents_history_view.go: n == 1 -> sessionsOne
 		"desktop.agents.queue.attachments":                   true, // agents_interaction.go: len == 1 -> attachmentsOne
 		"desktop.agents.history.subagentCount":               true, // agents_history_view.go: count == 1 -> subagentCountOne
-		"desktop.agents.history.subagents":                   true, // agents_history_view.go: n == 1 -> subagentsOne
 		"desktop.agents.output.showAll":                      true, // agents_chat_view.go: shown only when lines > agentToolOutputLines
 		"desktop.agents.overview.reviewValue":                true, // agents_tab_view.go: files == 1 -> reviewValueOne
-		"desktop.agents.overview.reviews":                    true, // agents_tab_view.go: files == 1 -> reviewsOne
 		"desktop.agents.picker.installedCount":               true, // agents_shell_picker.go: len(v.catalog) == 1 -> installedCountOne
 		"desktop.agents.picker.searchPlaceholder":            true, // agents_shell_picker.go: len(v.catalog) == 1 -> searchPlaceholderOne
 		"desktop.agents.switcher.searchPlaceholder":          true, // agents_chat_view.go: len(v.conversations) == 1 -> searchPlaceholderOne
-		"desktop.agents.tools.changed":                       true, // agents_chat_view.go: n == 1 -> changedOne
-		"desktop.agents.tools.fetched":                       true, // agents_chat_view.go: n == 1 -> fetchedOne
-		"desktop.agents.tools.ran":                           true, // agents_chat_view.go: n == 1 -> ranOne
-		"desktop.agents.tools.read":                          true, // agents_chat_view.go: n == 1 -> readOne
-		"desktop.agents.tools.searched":                      true, // agents_chat_view.go: n == 1 -> searchedOne
-		"desktop.agents.tools.used":                          true, // agents_chat_view.go: n == 1 -> usedOne
 		"desktop.aiWindow.sessions.count":                    true, // aiwindow/sessions_view.go: n == 1 -> countOne
 		"desktop.aiWindow.sessions.messages":                 true, // aiwindow/sessions_view.go: n == 1 -> messagesOne
 		"desktop.aiWindow.sessions.subagents":                true, // aiwindow/sessions_view.go: n == 1 -> subagentsOne
@@ -340,9 +331,14 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		"desktop.aiWindow.library.found.environment":                  true,
 	}
 
+	enUS := sharedCatalogs["en-US"]
+	for _, key := range findMissingCatalogKeys(guardedOrMultiOnly, enUS) {
+		t.Errorf("guardedOrMultiOnly contains %q, which does not exist in sharedCatalogs[\"en-US\"]", key)
+	}
+
 	parenthesizedPlural := regexp.MustCompile(`[A-Za-z]\(s\)`)
 
-	for key, text := range sharedCatalogs["en-US"] {
+	for key, text := range enUS {
 		if parenthesizedPlural.MatchString(text) {
 			t.Errorf("%s contains (s) workaround %q; use count-neutral wording", key, text)
 		}
@@ -352,6 +348,38 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		for _, match := range findUnguardedParamPlurals(text) {
 			t.Errorf("%s has unguarded plural %q in %q", key, match, text)
 		}
+	}
+}
+
+// findMissingCatalogKeys returns sorted keys in keys that do not exist in catalog.
+func findMissingCatalogKeys(keys map[string]bool, catalog map[string]string) []string {
+	var missing []string
+	for key := range keys {
+		if _, ok := catalog[key]; !ok {
+			missing = append(missing, key)
+		}
+	}
+	slices.Sort(missing)
+	return missing
+}
+
+func TestFindMissingCatalogKeys(t *testing.T) {
+	catalog := map[string]string{
+		"desktop.existing": "2 items",
+		"desktop.empty":    "",
+	}
+	keys := map[string]bool{
+		"desktop.existing":      true,
+		"desktop.empty":         true,
+		"desktop.missing.zebra": true,
+		"desktop.missing.alpha": true,
+	}
+	want := []string{"desktop.missing.alpha", "desktop.missing.zebra"}
+	if got := findMissingCatalogKeys(keys, catalog); !slices.Equal(got, want) {
+		t.Fatalf("findMissingCatalogKeys() = %q, want %q", got, want)
+	}
+	if got := findMissingCatalogKeys(map[string]bool{"desktop.existing": true}, catalog); len(got) != 0 {
+		t.Fatalf("findMissingCatalogKeys(all present) = %q, want empty", got)
 	}
 }
 
