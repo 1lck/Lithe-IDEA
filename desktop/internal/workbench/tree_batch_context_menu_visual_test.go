@@ -5,6 +5,7 @@ package workbench
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -117,6 +118,119 @@ func TestVisualProjectTreeBatchFindAndCommitMenus(t *testing.T) {
 			h.settleChain()
 			if err := session.Screenshot(filepath.Join(out, "batch-find-scoped-"+look.theme+".png")); err != nil {
 				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// TestVisualProjectTreeBatchGitSubmenuStates captures the project tree batch Git submenu in two
+// edge states: while Commit is busy (Commit N Files…, Stage, and Unstage all disabled) and when
+// the selected items only include non-toggleable unstaged changes (Stage and leading separator omitted).
+func TestVisualProjectTreeBatchGitSubmenuStates(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	requireTestGit(t)
+	openVisualHarness := func(t *testing.T, theme, language string) (*harness, *headless.Session) {
+		t.Helper()
+		prefs := store.At(t.TempDir())
+		if err := prefs.Save(settingsFile, settings{Theme: themeChoice(theme), Language: language, DisableAutoSave: true}); err != nil {
+			t.Fatal(err)
+		}
+		var session *headless.Session
+		h := newHarnessWithDriver(t, Options{Kernel: &gitKernel{Client: core.NewClient()}, Store: prefs, Languages: []string{language}}, func(config app.Config) (*app.Driver, func(), error) {
+			config.Width, config.Height = 1280, 800
+			var err error
+			session, err = headless.Open(config, nil, headless.Options{Scale: 1})
+			if err != nil {
+				return nil, nil, err
+			}
+			return session.Driver(), session.Close, nil
+		})
+		return h, session
+	}
+	for _, look := range []struct{ theme, language string }{
+		{"dark", "zh-Hans"},
+		{"light", "en-US"},
+		{"dark", "en-US"},
+		{"light", "zh-Hans"},
+	} {
+		t.Run("busy-"+look.theme+"-"+look.language, func(t *testing.T) {
+			dir := newTestRepository(t)
+			writeTreeFiles(t, dir, "dirty.txt", "staged.txt")
+			gitRun(t, dir, "add", ".")
+			gitRun(t, dir, "commit", "-m", "second")
+			if err := os.WriteFile(filepath.Join(dir, "dirty.txt"), []byte("dirty\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "staged.txt"), []byte("staged\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			gitRun(t, dir, "add", "staged.txt")
+
+			h, session := openVisualHarness(t, look.theme, look.language)
+			p := h.openTree(t, dir)
+			h.settleUntil("initial git status", func() bool {
+				return p.git.loaded && p.git.isRepository() && len(p.git.status.Changes) >= 2
+			})
+
+			h.app.treeModifiedClick(p, p.tree.find("dirty.txt"), ui.Primary)
+			h.app.treeModifiedClick(p, p.tree.find("staged.txt"), ui.Primary)
+			p.commit.busy = true
+			h.settle()
+
+			rightClickProjectTreePath(t, h, p, "staged.txt")
+			h.popupClick(h.shared("desktop.files.gitSubmenu"))
+			h.settleChain()
+			if err := session.Screenshot(filepath.Join(out, "busy-"+look.theme+"-"+look.language+".png")); err != nil {
+				t.Fatal(err)
+			}
+			commitLabel := i18n.SharedFormat(h.app.language(), "desktop.contextMenu.commitFiles", map[string]string{"count": "2"})
+			for _, label := range []string{commitLabel, h.shared("git.diff.stage"), h.shared("git.diff.unstage")} {
+				if hit, ok := h.popupHitEntry(label); !ok || !hit.Disabled {
+					t.Fatalf("busy %q hit = (%v, %+v), want disabled", label, ok, hit)
+				}
+			}
+		})
+
+		t.Run("nontoggleable-"+look.theme+"-"+look.language, func(t *testing.T) {
+			base := t.TempDir()
+			upstream := filepath.Join(base, "upstream-submod")
+			initNestedTestRepo(t, upstream, "submod.txt", "initial submod")
+			gitRun(t, upstream, "checkout", "--", "submod.txt")
+
+			parent := filepath.Join(base, "parent")
+			initNestedTestRepo(t, parent, "clean.txt", "initial parent")
+			gitRun(t, parent, "checkout", "--", "clean.txt")
+			gitRun(t, parent, "-c", "protocol.file.allow=always", "submodule", "add", "-q", upstream, "submod")
+			gitRun(t, parent, "commit", "-m", "add submodule")
+			if err := os.WriteFile(filepath.Join(parent, "submod", "submod.txt"), []byte("dirty submod\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			h, session := openVisualHarness(t, look.theme, look.language)
+			p := h.openTree(t, parent)
+			h.settleUntil("submodule git status", func() bool {
+				return p.git.loaded && p.git.isRepository() && len(p.git.status.Changes) == 1
+			})
+
+			h.app.treeModifiedClick(p, p.tree.find("clean.txt"), ui.Primary)
+			h.app.treeModifiedClick(p, p.tree.find("submod"), ui.Primary)
+			h.settle()
+
+			rightClickProjectTreePath(t, h, p, "submod")
+			h.popupClick(h.shared("desktop.files.gitSubmenu"))
+			h.settleChain()
+			if err := session.Screenshot(filepath.Join(out, "nontoggleable-"+look.theme+"-"+look.language+".png")); err != nil {
+				t.Fatal(err)
+			}
+			want := []string{h.shared("git.rollback"), h.shared("native.moveToChangeList")}
+			if got := h.topMenuItems(); !slices.Equal(got, want) {
+				t.Fatalf("non-toggleable Git submenu items = %q, want %q", got, want)
 			}
 		})
 	}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -330,5 +331,220 @@ func TestProjectTreeBatchMenuCommitSingularAndAlreadyStagedBehavior(t *testing.T
 	})
 	if len(filtered) != 1 || filtered[0].Path != "keep.txt" {
 		t.Fatalf("committableBatchChanges = %+v, want only staged keep.txt", filtered)
+	}
+}
+
+func TestProjectTreeBatchMenuGitStageAndUnstageDisabledWhileCommitBusy(t *testing.T) {
+	dir := newTestRepository(t)
+	writeTreeFiles(t, dir, "dirty.txt", "staged.txt")
+	gitRun(t, dir, "add", ".")
+	gitRun(t, dir, "commit", "-m", "second")
+	if err := os.WriteFile(filepath.Join(dir, "dirty.txt"), []byte("dirty\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "staged.txt"), []byte("staged\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "add", "staged.txt")
+
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	log := &treeRecordingLog{}
+	h.app.logSink = log
+	t.Cleanup(func() { h.app.logSink = nil })
+	p := h.openTree(t, dir)
+	h.settleUntil("initial git status", func() bool {
+		return p.git.loaded && p.git.isRepository() && len(p.git.status.Changes) >= 2
+	})
+
+	h.app.treeModifiedClick(p, p.tree.find("dirty.txt"), ui.Primary)
+	h.app.treeModifiedClick(p, p.tree.find("staged.txt"), ui.Primary)
+	h.settle()
+
+	commitLabel := i18n.SharedFormat(h.app.language(), "desktop.contextMenu.commitFiles", map[string]string{"count": "2"})
+	stageLabel := h.shared("git.diff.stage")
+	unstageLabel := h.shared("git.diff.unstage")
+	gitMenuLabel := h.shared("desktop.files.gitSubmenu")
+
+	p.commit.busy = true
+	h.settle()
+	rightClickProjectTreePath(t, h, p, "staged.txt")
+	h.popupClick(gitMenuLabel)
+	for _, label := range []string{commitLabel, stageLabel, unstageLabel} {
+		hit, ok := h.popupHitEntry(label)
+		if !ok || !hit.Disabled {
+			t.Fatalf("busy state %q hit = (%v, %+v), want disabled", label, ok, hit)
+		}
+	}
+
+	// Clicking disabled Stage/Unstage must neither emit performed logs nor alter the index.
+	stageHit, _ := h.popupHitEntry(stageLabel)
+	h.click(center(stageHit.Bounds))
+	unstageHit, _ := h.popupHitEntry(unstageLabel)
+	h.click(center(unstageHit.Bounds))
+	h.settleChain()
+	if n := countPerformed(log, "git.stageAll"); n != 0 {
+		t.Fatalf("git.stageAll log count while busy = %d, want 0", n)
+	}
+	if n := countPerformed(log, "git.unstageAll"); n != 0 {
+		t.Fatalf("git.unstageAll log count while busy = %d, want 0", n)
+	}
+	if got := gitRun(t, dir, "diff", "--cached", "--name-only"); got != "staged.txt" {
+		t.Fatalf("staged files while busy = %q, want staged.txt only", got)
+	}
+
+	for range 2 {
+		if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.settle()
+
+	p.commit.busy = false
+	h.settle()
+	rightClickProjectTreePath(t, h, p, "staged.txt")
+	h.popupClick(gitMenuLabel)
+	for _, label := range []string{commitLabel, stageLabel, unstageLabel} {
+		hit, ok := h.popupHitEntry(label)
+		if !ok || hit.Disabled {
+			t.Fatalf("idle state %q hit = (%v, %+v), want enabled", label, ok, hit)
+		}
+	}
+
+	stageHit, _ = h.popupHitEntry(stageLabel)
+	h.click(center(stageHit.Bounds))
+	h.settleUntil("batch stage completed", func() bool {
+		return !p.commit.stagingActive() && gitRun(t, dir, "diff", "--cached", "--name-only") == "dirty.txt\nstaged.txt"
+	})
+	if n := countPerformed(log, "git.stageAll"); n != 1 {
+		t.Fatalf("git.stageAll log count = %d, want 1", n)
+	}
+
+	rightClickProjectTreePath(t, h, p, "staged.txt")
+	h.popupClick(gitMenuLabel)
+	if h.hasPopupItem(stageLabel) {
+		t.Fatalf("fully staged batch menu unexpectedly shows %q", stageLabel)
+	}
+	unstageHit, ok := h.popupHitEntry(unstageLabel)
+	if !ok || unstageHit.Disabled {
+		t.Fatalf("fully staged batch menu %q hit = (%v, %+v), want enabled", unstageLabel, ok, unstageHit)
+	}
+	h.click(center(unstageHit.Bounds))
+	h.settleUntil("batch unstage completed", func() bool {
+		return !p.commit.stagingActive() && gitRun(t, dir, "diff", "--cached", "--name-only") == ""
+	})
+	if n := countPerformed(log, "git.unstageAll"); n != 1 {
+		t.Fatalf("git.unstageAll log count = %d, want 1", n)
+	}
+}
+
+func TestProjectTreeBatchMenuGitHidesStageAndLeadingSeparatorForNonToggleableChanges(t *testing.T) {
+	requireTestGit(t)
+	base := t.TempDir()
+	upstream := filepath.Join(base, "upstream-submod")
+	initNestedTestRepo(t, upstream, "submod.txt", "initial submod")
+	gitRun(t, upstream, "checkout", "--", "submod.txt")
+
+	parent := filepath.Join(base, "parent")
+	initNestedTestRepo(t, parent, "clean.txt", "initial parent")
+	gitRun(t, parent, "checkout", "--", "clean.txt")
+	gitRun(t, parent, "-c", "protocol.file.allow=always", "submodule", "add", "-q", upstream, "submod")
+	gitRun(t, parent, "commit", "-m", "add submodule")
+	if err := os.WriteFile(filepath.Join(parent, "submod", "submod.txt"), []byte("dirty submod\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openTree(t, parent)
+	h.settleUntil("submodule git status", func() bool {
+		return p.git.loaded && p.git.isRepository() && len(p.git.status.Changes) == 1
+	})
+	only := p.git.status.Changes[0]
+	if only.Staged || only.CanToggleStaging {
+		t.Fatalf("submodule change = %+v, want !Staged && !CanToggleStaging", only)
+	}
+
+	h.app.treeModifiedClick(p, p.tree.find("clean.txt"), ui.Primary)
+	h.app.treeModifiedClick(p, p.tree.find("submod"), ui.Primary)
+	h.settle()
+
+	rightClickProjectTreePath(t, h, p, "submod")
+	h.popupClick(h.shared("desktop.files.gitSubmenu"))
+
+	rollbackLabel := h.shared("git.rollback")
+	moveLabel := h.shared("native.moveToChangeList")
+	wantItems := []string{rollbackLabel, moveLabel}
+	if got := h.topMenuItems(); !slices.Equal(got, wantItems) {
+		t.Fatalf("Git submenu items for !Staged && !CanToggleStaging = %q, want %q", got, wantItems)
+	}
+
+	rollbackHit, ok := h.popupHitEntry(rollbackLabel)
+	if !ok {
+		t.Fatalf("missing %q hit", rollbackLabel)
+	}
+	moveHit, ok := h.popupHitEntry(moveLabel)
+	if !ok {
+		t.Fatalf("missing %q hit", moveLabel)
+	}
+	var submenuBounds gfx.Rect
+	foundContainer := false
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Role == gfx.RoleMenu && hit.Layer == rollbackHit.Layer {
+			submenuBounds = hit.Bounds
+			foundContainer = true
+			break
+		}
+	}
+	if !foundContainer {
+		t.Fatalf("missing RoleMenu container hit on submenu layer %d", rollbackHit.Layer)
+	}
+	topInset := rollbackHit.Bounds.Y - submenuBounds.Y
+	bottomInset := (submenuBounds.Y + submenuBounds.Height) - (moveHit.Bounds.Y + moveHit.Bounds.Height)
+	if topInset != bottomInset {
+		t.Fatalf("unexpected leading separator space above Rollback: topInset=%v bottomInset=%v (menu=%+v rollback=%+v move=%+v)",
+			topInset, bottomInset, submenuBounds, rollbackHit.Bounds, moveHit.Bounds)
+	}
+
+	// Dismiss open menus before checking staged non-toggleable entry.
+	for range 2 {
+		if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.settle()
+
+	// A staged non-toggleable entry can be committed, so Commit 1 File… and the separator above
+	// Rollback stay visible, while Stage and Unstage are both omitted.
+	p.git.status.Changes = []core.GitChange{{Path: "submod", Staged: true, CanToggleStaging: false}}
+	rightClickProjectTreePath(t, h, p, "submod")
+	h.popupClick(h.shared("desktop.files.gitSubmenu"))
+	commitOneLabel := h.shared("desktop.contextMenu.commitFile")
+	wantStagedItems := []string{commitOneLabel, rollbackLabel, moveLabel}
+	if got := h.topMenuItems(); !slices.Equal(got, wantStagedItems) {
+		t.Fatalf("Git submenu items for Staged && !CanToggleStaging = %q, want %q", got, wantStagedItems)
+	}
+	commitHit, ok := h.popupHitEntry(commitOneLabel)
+	if !ok {
+		t.Fatalf("missing %q hit", commitOneLabel)
+	}
+	rollbackHit, ok = h.popupHitEntry(rollbackLabel)
+	if !ok {
+		t.Fatalf("missing %q hit", rollbackLabel)
+	}
+	if gap := rollbackHit.Bounds.Y - (commitHit.Bounds.Y + commitHit.Bounds.Height); gap <= 0 {
+		t.Fatalf("missing separator gap between %q and %q: gap=%v", commitOneLabel, rollbackLabel, gap)
+	}
+
+	if got := stagingPaths([]core.GitChange{
+		{Path: "submod", CanToggleStaging: false, Staged: false, Worktree: true},
+		{Path: "keep.txt", CanToggleStaging: false, Staged: true},
+		{Path: "staged.txt", CanToggleStaging: true, Staged: true, Worktree: false},
+	}); len(got) != 0 {
+		t.Fatalf("stagingPaths with no stageable entries = %v, want empty", got)
+	}
+	if got, want := stagingPaths([]core.GitChange{
+		{Path: "partly.txt", CanToggleStaging: true, Staged: true, Worktree: true},
+		{Path: "new.txt", OriginalPath: "old.txt", CanToggleStaging: true, Staged: false, Worktree: true},
+	}), []string{"partly.txt", "old.txt", "new.txt"}; !slices.Equal(got, want) {
+		t.Fatalf("stagingPaths = %v, want %v", got, want)
 	}
 }
