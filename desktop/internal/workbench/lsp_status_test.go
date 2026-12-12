@@ -1419,21 +1419,29 @@ func TestLSPLogIsolatesSameSyntheticPluginAcrossOpenProjects(t *testing.T) {
 		}
 	}
 
-	// Open project A and start the synthetic LSP server.
+	openSyntheticFile := func(tab *App, root, label string) *pluginServer {
+		t.Helper()
+		filename := filepath.Join(root, "main.mock")
+		h.await(label+" mock language registered", func() bool {
+			language, ok := tab.syntaxRegistry().PluginForPath(filename)
+			return ok && language.ID == "mocklang"
+		})
+		tab.editor.lsp.debounce = 0
+		tab.editor.lsp.debounceSet = true
+		tab.openFile(tab.project, filename)
+		var server *pluginServer
+		h.await(label+" synthetic LSP server ready", func() bool {
+			tab.pluginServerMu.Lock()
+			defer tab.pluginServerMu.Unlock()
+			server = tab.pluginServers[pluginID]
+			return server != nil && server.isReady()
+		})
+		return server
+	}
+
 	h.open(projA)
 	tabA := h.app
-	tabA.editor.lsp.debounce = 0
-	tabA.editor.lsp.debounceSet = true
-	tabA.openFile(tabA.project, filepath.Join(projA, "main.mock"))
-	h.await("project A synthetic LSP server ready", func() bool {
-		tabA.pluginServerMu.Lock()
-		defer tabA.pluginServerMu.Unlock()
-		srv := tabA.pluginServers[pluginID]
-		return srv != nil && srv.isReady()
-	})
-	tabA.pluginServerMu.Lock()
-	serverA := tabA.pluginServers[pluginID]
-	tabA.pluginServerMu.Unlock()
+	serverA := openSyntheticFile(tabA, projA, "project A")
 
 	// Open project B in a second tab sharing the window's logstore.Store and start the same plugin.
 	tabA.openProject(projB)
@@ -1441,18 +1449,7 @@ func TestLSPLogIsolatesSameSyntheticPluginAcrossOpenProjects(t *testing.T) {
 		return len(tabA.sessions.list) == 2 && tabA.sessions.active != tabA && tabA.sessions.active.project != nil
 	})
 	tabB := tabA.sessions.active
-	tabB.editor.lsp.debounce = 0
-	tabB.editor.lsp.debounceSet = true
-	tabB.openFile(tabB.project, filepath.Join(projB, "main.mock"))
-	h.await("project B synthetic LSP server ready", func() bool {
-		tabB.pluginServerMu.Lock()
-		defer tabB.pluginServerMu.Unlock()
-		srv := tabB.pluginServers[pluginID]
-		return srv != nil && srv.isReady()
-	})
-	tabB.pluginServerMu.Lock()
-	serverB := tabB.pluginServers[pluginID]
-	tabB.pluginServerMu.Unlock()
+	serverB := openSyntheticFile(tabB, projB, "project B")
 
 	if serverA.session.Session.Channel == "" || serverB.session.Session.Channel == "" {
 		t.Fatalf("missing channels: A=%q B=%q", serverA.session.Session.Channel, serverB.session.Session.Channel)
@@ -1523,6 +1520,11 @@ func TestLSPLogIsolatesSameSyntheticPluginAcrossOpenProjects(t *testing.T) {
 	prevContextID := serverB.session.ContextID
 	prevWorkspaceID := serverB.session.WorkspaceID
 	prevChannel := serverB.session.Session.Channel
+	fileB := filepath.Join(projB, "main.mock")
+	tabB.closeDocument(tabB.project, tabB.project.docs.byPath(fileB).id)
+	h.await("project B document closed before session restore", func() bool {
+		return tabB.project.docs.byPath(fileB) == nil
+	})
 	tabB.closeProject()
 	h.await("project B tab closed", func() bool {
 		return len(tabA.sessions.list) == 1 && tabB.project == nil
@@ -1532,18 +1534,7 @@ func TestLSPLogIsolatesSameSyntheticPluginAcrossOpenProjects(t *testing.T) {
 		return len(tabA.sessions.list) == 2 && tabA.sessions.active != tabA && tabA.sessions.active.project != nil
 	})
 	tabB2 := tabA.sessions.active
-	tabB2.editor.lsp.debounce = 0
-	tabB2.editor.lsp.debounceSet = true
-	tabB2.openFile(tabB2.project, filepath.Join(projB, "main.mock"))
-	h.await("reopened project B synthetic LSP server ready", func() bool {
-		tabB2.pluginServerMu.Lock()
-		defer tabB2.pluginServerMu.Unlock()
-		srv := tabB2.pluginServers[pluginID]
-		return srv != nil && srv.isReady()
-	})
-	tabB2.pluginServerMu.Lock()
-	serverB2 := tabB2.pluginServers[pluginID]
-	tabB2.pluginServerMu.Unlock()
+	serverB2 := openSyntheticFile(tabB2, projB, "reopened project B")
 
 	if serverB2.session.ContextID == prevContextID {
 		t.Fatalf("reopening project B reused ephemeral ContextID %q", prevContextID)
