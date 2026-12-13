@@ -8,6 +8,10 @@ description: Write and review deterministic, bounded Lithe tests and test infras
 Apply this Skill after `develop-lithe`. Its purpose is to make a broken test
 fail locally with a useful diagnostic instead of waiting for a CI job timeout.
 
+## Local verification ownership
+
+Follow the [local verification guidance](../develop-lithe/SKILL.md) when splitting work across agents. By default, delegated agents return suggested commands and run only checks explicitly assigned to them. Include timing, screenshot and benchmark runners when coordinating builds. Group compatible tests and choose concurrency based on user preferences and available resources. Check for surviving processes before retrying a timed-out run. Report unfinished checks as pending.
+
 ## Toolchain boundaries
 
 - Viva desktop timing uses Go, Node.js and `scripts/desktop/desktop-go.sh`
