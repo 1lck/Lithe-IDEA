@@ -803,7 +803,7 @@ func (w *window) setEditor(set *agents.InstructionSet) {
 		w.field(textLabel, func() {
 			ui.Part("text")
 			ui.TextArea(&set.Text, textLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.setTextPlaceholder")).
-				FillWidth().Height(220).FontSize(12.5).Disabled(l.saving)
+				FillWidth().Mono().Height(220).FontSize(12.5).Disabled(l.saving)
 		})
 		ui.Part("scope")
 		w.scopeField(set)
@@ -1037,7 +1037,7 @@ func (w *window) instructionAgent(agent agents.LibraryAgent) {
 			ui.Wrap(own).FontSize(11.5).Color(p.muted).LineHeight(17).FillWidth()
 			ui.Part("extra")
 			ui.TextArea(&settings.Extra, own, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.ownPlaceholder")).
-				FillWidth().Height(120).FontSize(12.5).Disabled(l.saving)
+				FillWidth().Mono().Height(120).FontSize(12.5).Disabled(l.saving)
 		})
 	}
 }
@@ -1690,7 +1690,7 @@ func (w *window) serverDialog() {
 				argsLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.args")
 				w.field(argsLabel, func() {
 					ui.Part("args")
-					ui.TextArea(&d.args, argsLabel, "").FillWidth().Height(64).FontSize(12.5)
+					ui.TextArea(&d.args, argsLabel, "").FillWidth().Mono().Height(64).FontSize(12.5)
 				})
 			} else {
 				urlLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.url")
@@ -1884,7 +1884,7 @@ func (w *window) hookDialog() {
 			commandLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.command")
 			w.field(commandLabel, func() {
 				ui.Part("command")
-				ui.TextArea(&d.command, commandLabel, "").FillWidth().Height(72).FontSize(12.5)
+				ui.TextArea(&d.command, commandLabel, "").FillWidth().Mono().Height(72).FontSize(12.5)
 			})
 			timeoutLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.timeout")
 			w.field(timeoutLabel, func() {
