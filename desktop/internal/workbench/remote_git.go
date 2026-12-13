@@ -223,16 +223,17 @@ func (a *App) resumeRemoteGit(p *project) {
 	a.startGitObservationWithFallback(p, p.remote.logNeedsReload)
 }
 
-// remoteInfoExcludeLimit is the largest info/exclude a remote workspace adds a line to; the file
+// remoteInfoExcludeLimit is the largest ignore file a remote workspace adds a line to; the file
 // is read whole to find the line, and one that large is not a list a person keeps.
 const remoteInfoExcludeLimit = 1 << 20
 
-// appendInfoExclude applies the Core plan on the host. commonDir is the placeholder path Core named
-// for the repository's common directory, which may lie outside the folder, as a linked worktree's
-// does. A file that changed between the read and the write is left as it is and the exclusion
-// fails, so a line someone else added is not lost.
-func (r *remoteDocuments) appendInfoExclude(ctx context.Context, commonDir string, plan func([]byte) (string, error)) error {
-	host, ok := remoteplaceholder.HostPath(r.binding.LocalRoot(), r.binding.RemoteRoot(), filepath.Join(commonDir, "info", "exclude"))
+// appendIgnoreFile applies the Core plan to an ignore file on the host. file is the placeholder
+// path of the repository's root .gitignore or of info/exclude in the common directory Core named,
+// which may lie outside the folder, as a linked worktree's does. A file that changed between the
+// read and the write is left as it is and the append fails, so a line someone else added is not
+// lost.
+func (r *remoteDocuments) appendIgnoreFile(ctx context.Context, file string, plan func([]byte) (string, error)) error {
+	host, ok := remoteplaceholder.HostPath(r.binding.LocalRoot(), r.binding.RemoteRoot(), file)
 	if !ok {
 		return &remoteFileError{reason: errRemoteFileFailed, cause: errRemoteOutsideFolder}
 	}
@@ -251,7 +252,8 @@ func (r *remoteDocuments) appendInfoExclude(ctx context.Context, commonDir strin
 	}
 	expected := &version
 	if missing {
-		// Git creates info/ from its template, which a repository may have done without.
+		// Git creates info/ from its template, which a repository may have done without; the
+		// root of a .gitignore already exists, and creating it again does nothing.
 		expected = nil
 		dirCtx, cancel := context.WithTimeout(ctx, remoteDocumentTimeout)
 		err = r.kernel.RemoteCreateDirectory(dirCtx, session, path.Dir(host))

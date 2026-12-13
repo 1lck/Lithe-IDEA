@@ -25854,9 +25854,10 @@
     },
     {
       "id": "git.addToGitignore",
-      "description": "Windows UI: git.addToGitignore",
+      "description": "Commit change menu item: add an untracked file or folder to the repository's root .gitignore",
       "platforms": [
-        "windows"
+        "windows",
+        "desktop"
       ]
     },
     {

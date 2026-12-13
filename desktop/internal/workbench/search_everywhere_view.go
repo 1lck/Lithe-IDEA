@@ -69,6 +69,13 @@ func (a *App) everywherePopup() {
 			field := ui.TextField(&v.query, i18n.Shared(language, "desktop.everywhere.title"),
 				i18n.Shared(language, "native.typeToSeeCommands"), ui.WithID(everywhereQueryID)).
 				Icon(icons.Search).Action(icons.X, i18n.Shared(language, "native.clearSearch"))
+			// Claim the arrows before the text editor uses them to move the caret.
+			field.OnKey(func(event gfx.KeyEvent) gfx.EventResult {
+				if event.Key == gfx.KeyUp || event.Key == gfx.KeyDown {
+					return a.everywhereKey(p, event)
+				}
+				return gfx.EventResult{}
+			})
 			if field.ActionClicked() {
 				a.performed("workspace.search.clear", surfaceButton)
 				v.query.SetText("")
@@ -673,6 +680,20 @@ func (a *App) everywhereKey(p *project, event gfx.KeyEvent) gfx.EventResult {
 	if input := a.root.TextInput(app.TextInputContext{ID: everywhereQueryID}); input != nil && input.Editor != nil {
 		if _, composing := input.Editor.Composition(); composing {
 			return gfx.EventResult{}
+		}
+		// NavigationKeys bypasses native editing even for modified arrows.
+		if event.Modifiers != 0 && (event.Key == gfx.KeyUp || event.Key == gfx.KeyDown) {
+			base := event.Modifiers &^ gfx.ModifierShift
+			primary := primaryModifier()
+			if base != 0 && base != primary && !(primary == gfx.ModifierMeta && base == gfx.ModifierAlt) {
+				return gfx.EventResult{}
+			}
+			target := 0
+			if event.Key == gfx.KeyDown {
+				target = input.Editor.RuneCount()
+			}
+			input.Editor.MoveTo(target, event.Modifiers&gfx.ModifierShift != 0)
+			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 	}
 	v := &a.everywhereView

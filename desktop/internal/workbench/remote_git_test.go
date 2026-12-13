@@ -715,7 +715,7 @@ func TestRemoteWorkspaceExcludePreservesConcurrentEdit(t *testing.T) {
 	k.put(exclude, "# original\n")
 	host := h.app.remoteDocuments(p)
 	ctx := t.Context()
-	err := host.appendInfoExclude(ctx, filepath.Join(p.root, ".git"), func(existing []byte) (string, error) {
+	err := host.appendIgnoreFile(ctx, filepath.Join(p.root, ".git", "info", "exclude"), func(existing []byte) (string, error) {
 		// The read has returned its version; change the host before the write.
 		k.put(exclude, "# concurrent edit\n")
 		return k.GitLocalExcludePlan(ctx, "out.log", existing, false)
