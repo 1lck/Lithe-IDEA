@@ -491,8 +491,8 @@ func utf16Spans(text string, ranges []core.SearchNameRange) [][2]int {
 	return spans
 }
 
-// searchResultMenu is the context menu of a search result, in Search Everywhere and in the
-// Find in Files results: open it, show it in the file manager, or copy its path. The actions
+// searchResultMenu is the context menu of a search result, in Search Everywhere and in
+// Replace in Files results: open it, show it in the file manager, or copy its path. The actions
 // are recorded under surface; leave, when set, runs before the result opens.
 func (a *App) searchResultMenu(c ui.C, target ui.Box, p *project, result core.WorkspaceSearchMatch, language i18n.Language, surface string, leave func()) {
 	full, ok := everywhereResultPath(p, result)
