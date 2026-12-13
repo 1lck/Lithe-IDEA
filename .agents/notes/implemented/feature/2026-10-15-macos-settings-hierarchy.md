@@ -4,7 +4,7 @@
 
 ## 先说结论
 
-设置侧栏有七个一级分组：外观与行为、插件、版本控制、构建/执行/部署、语言与框架、工具、AI；最后是一级页面“关于”，它不是设置分组，但更新相关的设置（自动检查、更新渠道、发布源）只放在它的更新卡片里。每个设置页必须属于其中一个分组，分组关系只写在设置模型的 `parents` 表中，侧栏、面包屑和“打开设置时展开所属分组”都从这张表推导。新增设置页前先按下面的归属规则选分组，不要再加一级入口。
+设置侧栏有八个一级入口。外观与行为、版本控制、构建/执行/部署、工具、AI 是五个固定分组。插件和关于是独立页。语言与框架是目录页，有插件贡献子页时才展开为分组。固定页面的父级在 [`parents`](../../../../desktop/internal/settingswindow/model.go) 声明，插件页由贡献信息推导。新增页面先按下面的归属规则选入口。
 
 ## 问题
 
@@ -14,24 +14,24 @@
 
 ### 归属规则
 
-| 分组 | 放什么 |
+| 一级入口 | 放什么 |
 | --- | --- |
-| 外观与行为 | 应用本身的外观、编辑器显示与输入、快捷键，以及应用自身网络请求的代理设置 |
+| 外观与行为 | 常规、网络、编辑器、文件类型映射、目录标记、字体、快捷键和进程终止 |
 | 插件 | 插件的安装、启用和插件自带的选项；一级页面，不属于任何分组 |
 | 版本控制 | 分组本身是目录页；当前有两个并列子页：“Git”（可执行文件、执行策略、作者身份、提交签名、变更标记、行尾 Blame、变更列表、Git 日志上限和 Git 控制台）与“GitHub”（账号连接、设备登录和退出登录）。2026-11-21 之前这些开关直接放在“版本控制”自己的页面上；以后加 SVN 等系统时，新增一个子页，不往 Git 页里塞 |
 | 构建、执行、部署 | 分组本身是目录页；固定子页“工具链”（插件声明的全部工具，包括项目 JDK）和“调试器”（单步过滤等调试设置）；插件声明的构建工具页、编译器页按种类排在后面，以及运行配置、服务运行和框架、构建工具注入的配置 |
 | 语言与框架 | 没有固定子页；插件声明的语言页、框架页（语言服务开关、Spring Boot 等框架配置）排在下面，有子页时它成为分组，分组本身是目录页 |
-| 工具 | 终端、搜索（搜索和替换文件大小预算）、控制台（运行、构建和测试控制台的输出编码）、可信位置（本机可信文件夹列表，与工具链共用偏好目录的 toolchains/global.json，#2207 加入）等通用工具；控制台和可信位置 2026-11-21 前在“构建、执行、部署”下；插件带来的专用工具可以放进对应工具页。日志与诊断不属于设置，它是独立的日志窗口 |
-| AI | 与 AI 有关的全部配置：MCP、Skill、全局指令、AI 提交信息、Agents、AI 服务商 |
+| 工具 | 终端、搜索（搜索和替换文件大小预算）、控制台（运行、构建和测试控制台的输出编码）、可信位置（本机可信文件夹列表，与工具链共用偏好目录的 toolchains/global.json，#2207 加入）、远程工作区；控制台和可信位置 2026-11-21 前在“构建、执行、部署”下；插件带来的专用工具可以放进对应工具页。日志与诊断不属于设置，它是独立的日志窗口 |
+| AI | 生成、IDE 连接、Agents。会话、用量、供应商与资源库归[独立的 AI 管理窗口](2026-11-28-ai-management-window.md) |
 | 关于 | 应用本身是什么、怎样拿到新版本：版本信息、更新卡片（自动检查更新、更新渠道、发布源、立即检查）、交流群和项目链接（开源仓库、问题反馈、Rust Core、Viva 上游）；一级页面，固定在侧栏最后，除更新卡片外不放设置项 |
 
 插件带来的设置默认放进“插件”页；只有它新增的是某个分组本来就该有的能力（例如新的版本控制系统）时，才放进那个分组。插件可以在清单中把页面注册到“语言与框架”或“构建、执行、部署”下，这些页面由插件声明推导，宿主不为具体语言或构建工具写专用页面。
 
 「外观与行为 → 编辑器」的自动补全开关控制客户端何时弹出语言服务器与插件提供的补全候选。该偏好由客户端持久化，默认开启，关闭后仍可按 Ctrl+Space 请求补全。补全内容仍由原有的语言服务和插件提供。
 
-### 二级折叠
+### 子页与动态分组
 
-AI 分组内，Agent 可加载的资源（指令、技能、Hooks、MCP 配置）收进可折叠的“资源库”，与 AI 服务商、Agents、AI 与提交并列。二级折叠由子分组声明，页面仍归父分组所有，面包屑为“AI › 资源库 › 页面”。只有同类资源达到三个以上页面时才新增二级折叠。
+指令、技能、Hooks 和 MCP 配置已经移到 AI 管理窗口的资源库，不再作为设置侧栏的二级分组。
 
 “构建、执行、部署”下插件声明的页面按种类（构建工具、编译器）归类：每个有页面的种类在侧栏只占一行，行尾是页面数，不展开；点开是和「工具链」「调试器」一样的分栏页，左侧列出这一类的全部页面和提供插件，可以按名称或插件筛选，右侧是选中页面的设置。再次打开时回到这一类上次看的页面。插件页只在侧栏搜索命中时才单独出现在侧栏，点结果在分栏页里打开。“构建、执行、部署”目录页每个种类只写前 3 个名称并计数其余，条数只写在设置窗口的 `kindNames` 常量里，不要为某个插件或种类单独改。这些插件页是额外的聚合入口：同样的设置仍然留在插件详情的「设置」标签，不从那里移走。详细结构见[构建、执行、部署设置页在大量插件注入时的结构](2026-11-18-build-execution-settings-at-scale.md)。
 
@@ -64,7 +64,7 @@ AI 分组内，Agent 可加载的资源（指令、技能、Hooks、MCP 配置�
 
 ## 后果
 
-- 一级入口减少到七个，AI 相关页面集中；分组关系只有一个来源。
+- 侧栏、面包屑、搜索展开共用固定页的父级关系，动态页不会要求宿主硬编码插件名称。
 - 旧的设置位置会变化，已有用户需要重新找一次。
 - 插件页面的归属由插件声明决定，宿主不需要为新插件修改分组。
 - “版本控制”与“语言与框架”“构建、执行、部署”一样先给目录再进子页；外部入口（Git 控制台、Git 日志的设置按钮）直接打开子页，不经过目录。
@@ -72,7 +72,7 @@ AI 分组内，Agent 可加载的资源（指令、技能、Hooks、MCP 配置�
 
 ## 验证
 
-- `scripts/desktop/desktop-go.sh test ./internal/settingswindow -count=1`：验证侧栏、面包屑、搜索展开与“关于”排在 AI 之后；`TestBuildKindIsOneRowThatOpensItsPage` 等验证插件页的种类行与分栏页；`TestLanguagesPageListsItsPagesAndOpensThem`、`TestLanguagesPageWithoutPluginPages` 验证“语言与框架”目录页、它的面包屑链接和空页面；`TestLanguagePageDoesNotRepeatItsDirectoryRow` 验证语言页不重复目录行；`TestVersionControlPageListsGitAndGitHubAndOpensThem`、`TestGitAndGitHubAreThePagesOfTheVersionControlGroup` 验证“版本控制”目录页、Git/GitHub 子页和面包屑；`TestGitHubPageAccountAndDeviceFlowActions` 验证独立账号页的登录、浏览器打开、取消、退出和稳定页面标识；`TestToolsGroupHoldsTerminalSearchConsoleAndTrustedLocations`、`TestBuildDirectoryListsOnlyItsOwnPages` 验证工具分组的四个子页和构建目录页只列自己的子页。
+- `./scripts/desktop/desktop-go.sh test -tags dev ./internal/settingswindow -count=1`：验证侧栏、面包屑、搜索展开与“关于”排在 AI 之后；`TestBuildKindIsOneRowThatOpensItsPage` 等验证插件页的种类行与分栏页；`TestLanguagesPageListsItsPagesAndOpensThem`、`TestLanguagesPageWithoutPluginPages` 验证“语言与框架”目录页、它的面包屑链接和空页面；`TestLanguagePageDoesNotRepeatItsDirectoryRow` 验证语言页不重复目录行；`TestVersionControlPageListsGitAndGitHubAndOpensThem`、`TestGitAndGitHubAreThePagesOfTheVersionControlGroup` 验证“版本控制”目录页、Git/GitHub 子页和面包屑；`TestGitHubPageAccountAndDeviceFlowActions` 验证独立账号页的登录、浏览器打开、取消、退出和稳定页面标识；`TestToolsGroupHoldsTerminalSearchConsoleTrustedLocationsAndRemoteWorkspace`、`TestBuildDirectoryListsOnlyItsOwnPages` 验证工具分组的五个子页和构建目录页只列自己的子页。
 - 实机打开设置窗口：确认侧栏分组、面包屑，以及从其它入口跳转到某个页面时展开所属分组。
 
 ## 适用范围

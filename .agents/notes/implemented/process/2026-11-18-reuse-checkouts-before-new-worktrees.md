@@ -20,7 +20,7 @@
 
 规则写在 `develop-lithe` Skill 第七节“检出与编译缓存复用”，AGENTS.md 只保留提醒。
 
-1. 开始修改前按顺序选检出：主检出空闲就在主检出从最新 `origin/main` 切新分支；主检出不空闲就复用一个空闲的已有工作树，在其中切新分支；都不空闲才在 `.claude/worktrees/` 下新建工作树。本仓库和 Core 都照此执行。
+1. 开始修改前按顺序选检出：主检出空闲就在主检出从最新 `origin/main` 切新分支；主检出不空闲就复用一个空闲的已有工作树，在其中切新分支；都不空闲才按[检出规则](../../../skills/develop-lithe/references/checkout-and-cache.md)在宿主指定的持久目录新建工作树。本仓库和 Core 都照此执行。
 2. “空闲”用两条可以直接检查的条件判定：`git status --porcelain` 没有输出；当前分支是 `main`，或分支的 PR 已合入或已关闭（分离 HEAD 时要求提交已在远端分支上）。正在进行的任务要么有未提交改动，要么在一个 PR 还没合入的分支上，所以不会被判为空闲。选中后立刻切出新分支，让它不再空闲。
 3. Claude Code 后台任务只允许在 `.claude/worktrees/` 下修改，跳过主检出这一步，用 `EnterWorktree` 的 `path` 进入空闲的已有工作树，不用 `name` 新建。
 4. 不得在系统临时目录或会话临时目录中克隆仓库、创建工作树或放 Cargo 编译目录，不得把 `CARGO_TARGET_DIR` 指向临时目录或另一个检出。验证别的 Rust 工具链、交叉编译目标或文档也用检出自己的编译目录，因为 Cargo 把编译器版本和目标写进产物哈希，不同产物可以并存。
@@ -33,7 +33,7 @@
 
 - 主检出干净、停在 `main`：`git fetch origin main && git switch -c fix/1234-xxx origin/main`，然后直接编译，`.artifacts/desktop` 原地增量复用。
 - 后台任务：先找出 PR 已合入且没有改动的工作树，`EnterWorktree(path: …)` 进入，再从 `origin/main` 切新分支。
-- 一定要新建 Core 工作树时：`git worktree add .claude/worktrees/<名字> origin/main`，`cp -cR <已有检出>/rust/target <新工作树>/rust/`，`cargo clean --manifest-path rust/Cargo.toml --workspace`，然后编译。
+- 一定要新建 Core 工作树时：`git worktree add -b <任务分支> <持久工作树路径> origin/main`，`cp -cR <已有检出>/rust/target <新工作树>/rust/`，`cargo clean --manifest-path rust/Cargo.toml --workspace`，然后编译。
 
 ### 不要这样做
 

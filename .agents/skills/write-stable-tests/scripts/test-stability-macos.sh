@@ -30,5 +30,5 @@ node "$SCRIPT_DIR/run-go-tests-with-timing.mjs" \
     --max-ms "$(( MAX_SECONDS * 1000 ))" \
     --suite-timeout-ms "$(( SUITE_TIMEOUT_SECONDS * 1000 ))" \
     --report "$REPORT" \
-    -- "$ROOT_DIR/scripts/desktop/desktop-go.sh" test -json -count=1 -p=1 -parallel=1 \
+    -- "$ROOT_DIR/scripts/desktop/desktop-go.sh" test -json -tags=dev -count=1 -p=1 -parallel=1 \
        -timeout="${SUITE_TIMEOUT_SECONDS}s" -run "$FILTER" "${PACKAGES[@]}"

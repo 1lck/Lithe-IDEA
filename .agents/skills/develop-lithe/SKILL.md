@@ -1,11 +1,11 @@
 ---
 name: develop-lithe
-description: 在 Lithe 仓库进行实现、重构、缺陷修复、审查、调试、测试、构建或文档工作时使用。规定产品核心要求（性能好、内存少）、逻辑归属（可共享逻辑必须放进 Rust Core）、插件归属（插件的代码、测试、功能矩阵和翻译只在插件仓库，宿主对具体插件零依赖）、架构边界、界面与文案规则、缺陷修复流程、无用代码处理和交付前验证。
+description: 在 Lithe 仓库开始实现、重构、修复、评审、调试、测试、构建或文档工作前使用。确定 Rust Core、桌面端和插件的职责，按改动选择领域规则、验证和交付证据。
 ---
 
 # Lithe 开发规范
 
-本 Skill 是 Lithe 编码与验证规则的唯一真源。设计理由与历史取舍记在 `.agents/notes/`，本文件只写规则；领域细则拆在 `references/` 下按需读取。
+本 Skill 是 Lithe 编码与验证规则的唯一真源。设计理由与历史取舍记在 `.agents/notes/`，领域细则在 `references/` 下按需读取。PR 协作与合入条件见[贡献流程](../../../CONTRIBUTING.md)，自审和独立审查方法见 [lithe-code-review](../lithe-code-review/SKILL.md)。
 
 ## 用词约定
 
@@ -30,7 +30,7 @@ description: 在 Lithe 仓库进行实现、重构、缺陷修复、审查、调
 3. **修复缺陷不得引入回归。** 先复现、定位根因、写出修复前失败的回归测试，再改代码。（第八节）
 4. **难以理解的配置和功能必须用 ⓘ 解释。**（第五节、[设置与交互细则](references/settings-and-ui.md)）
 5. **用户可修改的配置不得只显示“自动”**，必须显示为“自动（实际生效值）”。（第五节、[设置与交互细则](references/settings-and-ui.md)）
-6. **发现无用代码或可重构之处，当次提交 `refactor` Issue**，不在当前 PR 顺手处理；本次改动新造成的无用代码当次删除。（第九节）
+6. **清理本次造成的无用代码，登记范围外的既有债务**。开发时查重并建 `refactor` Issue，纯审查时只核对和报告，见第九节。
 7. **警告、错误和被丢弃的失败必须走统一日志。** 在处理边界记目录事件，例外仅限封闭清单并写 `// log-exempt: <类别>：<原因>`；新增记录回调须在每个生产构造处接上真实实现。（[日志接入](references/logging.md)）
 8. **插件内容只在插件仓库，宿主对具体插件零依赖。** 插件的代码、测试、功能矩阵、i18n 和资源说明只归插件仓库。（第三节、[插件架构与零依赖](references/plugin-architecture.md)）
 
@@ -43,14 +43,17 @@ description: 在 Lithe 仓库进行实现、重构、缺陷修复、审查、调
 | 调整模块归属、依赖方向或架构边界 | `.agents/notes/implemented/architecture/` 中对应模块的 Note |
 | 跨平台行为或共享接口 | `Lithe-core-rust` 的 `rust/contracts/application-boundary.md`、`rust-core-api.md` 及对应 `rust/fixtures/` |
 | 插件 API、内置工具迁移、插件测试/矩阵/i18n/资源边界 | [插件架构与零依赖](references/plugin-architecture.md) 及 `.agents/notes/implemented/architecture/2026-10-31-plugin-capability-and-domain-boundaries.md` |
-| 创建插件或为已有插件新增提供者 | `.agents/skills/create-lithe-plugin/SKILL.md` |
+| 创建插件或为已有插件新增提供者 | [create-lithe-plugin](../create-lithe-plugin/SKILL.md) |
+| 新增或修改语言服务器插件 | [LSP 插件构建与资源归属](../../notes/implemented/architecture/2026-09-30-lsp-plugin-build-and-distribution.md) |
 | 界面、控件、Viva 写法或视觉交互 | [Viva 界面基线与高频易错点](references/viva-ui.md) |
 | 滚动列表、树、表格、日志、长文本或分页列表 | [滚动内容与连续列表](references/scrolling-content.md) |
 | 编辑器模块（`desktop/internal/editor/**`、`editorview/**`）或基线 | [编辑器性能基线](references/editor-performance.md) |
 | 工作台启动、打开项目、项目树、搜索、控制台、Agent 对话或输入 | [工作台性能基线](references/workbench-performance.md) |
 | 升级 Viva、修复 Viva 缺陷或改用 Viva CLI 的脚本 | `.agents/notes/implemented/process/2026-11-11-viva-fork-maintenance-and-commit-pin.md` |
-| 分隔条、可调整面板、连续拖动等高频交互 | `.agents/notes/implemented/architecture/2026-09-13-resizable-ui-performance-boundaries.md` |
-| 新增、修改或审查设置项 / 设置页 | [设置与交互细则](references/settings-and-ui.md)、`.agents/notes/implemented/feature/2026-10-15-macos-settings-hierarchy.md` |
+| 分隔条、可调整面板、连续拖动、滚动等高频交互 | `.agents/notes/implemented/architecture/2026-09-13-resizable-ui-performance-boundaries.md` |
+| 新增、修改或审查设置项 / 设置页 | [配置来源和冲突保护](../../notes/implemented/architecture/2026-10-25-settings-native-configuration-editing.md)、[设置与交互细则](references/settings-and-ui.md)、[设置页分类](../../notes/implemented/feature/2026-10-15-macos-settings-hierarchy.md) |
+| 运行时资源路径、下载或解压 | 第七节与[安装包只读边界](../../notes/implemented/bug-fix/2026-09-25-runtime-bundle-immutability-and-update-delta.md) |
+| 宿主用户可见文案 | 第五节与[共享词条维护](../../../shared/i18n/README.md) |
 | 修复缺陷 | 本文件第八节及 `.agents/notes/implemented/bug-fix/` 对应模块 Note |
 | 日志事件、写入器、诊断采集、界面警告/错误、丢弃错误 | [日志接入](references/logging.md) 与固定 Core 修订的 `rust/logging/README.md` |
 | 新增、移动或审查脚本 | [脚本放置与分类](references/scripts.md) |
@@ -172,10 +175,10 @@ rg -n -i 'io\.github\.lithe-idea\.|lithe-idea/lithe-plugin-|PLUGIN_(ARCHIVE|MANI
 
 ### Go 与 Viva 桌面客户端
 
-- 使用 `gofmt` 与 `desktop/go.mod` 固定依赖；所有桌面端 `go` 命令通过 `scripts/desktop/desktop-go.sh` 运行。
+- 用 `gofmt` 格式化，依赖固定在 `desktop/go.mod`。桌面项目的 Go 命令统一由 `scripts/desktop/desktop-go.sh` 执行。查询工具链本身的 `go version`、`go env` 不需要构建 Core。
 - Viva 固定到 fork [Lithe-IDEA/Lithe-viva](https://github.com/Lithe-IDEA/Lithe-viva) `main` 的 commit（见 `.agents/notes/implemented/process/2026-11-11-viva-fork-maintenance-and-commit-pin.md`）：Viva 缺陷在 fork 修复、向 `vivaui/viva` 提 PR 后再升 `replace`，不在应用层绕过；fork `main` 只用 merge；脚本调用 Viva CLI 不得用 `go run`/`go install ...@<版本>`（会忽略 `replace`）。
-- 界面统一一窗一 Page（`ui.NewPage` / `func (m *model) page(c ui.C)`，Viva 写法参考 `Lithe-viva` 仓库 `docs/skills/building-with-viva/SKILL.md`），不新写 `*ui.Frame`；面板/弹窗写成组件函数，后台工作用 `ui.Effect`，逻辑与绘制分文件。
-- **高频易错点（写 Viva UI 必看）**：兄弟 `Key`/`KeyInt` 唯一（合并数据用 `rowkey.Keys.Next`，不连写 `.Key().Key()`）、不给无身份叶子/未打开弹层传名、`.Changed()` 绝不包进 `c.After`、重绘不覆盖聚焦输入框、滚动区用 `ui.Scroll` 别给 `ui.Column` 挂 `.Scrollbars()`、不嵌套 `ui.List`、窄行徽标加 `.Shrink(0)`、UI 测试必跑 `-tags dev`。完整说明与对错示例见[Viva 界面基线与高频易错点](references/viva-ui.md)。
+- 一窗一 Page。Viva 0.7 的 `ui.PageConfig.View` 接受无参函数，命名与事件用 `ui.Key`、`ui.Part`、`ui.After` 等包函数。以 `desktop/go.mod` 固定提交的 `docs/skills/building-with-viva/SKILL.md` 和[工作台入口](../../../desktop/internal/workbench/root.go)为准。
+- 写 UI 前读[Viva 界面基线与常见故障](references/viva-ui.md)。重点复核重名或误挂的键、键盘输入和焦点、异步结果回写、滚动与裁切。定向 UI 测试带 `-tags dev`。
 
 ### Rust
 
@@ -197,7 +200,7 @@ macOS app bundle 和 Windows 安装目录是增量更新（`viva feed -patch-fro
 
 ### 检出与编译缓存复用
 
-默认在已有空闲检出上切分支，全部被占用才在 `.claude/worktrees/` 建新工作树；禁止在系统/会话临时目录建工作树或改设 `CARGO_TARGET_DIR` / `GOCACHE` / `GOMODCACHE`，禁止 `go clean -cache` 或 `git worktree remove --force`。新工作树首次编译前在 macOS 用 APFS `cp -cR` 从匹配检出复制 `.artifacts/desktop` 或 Core `rust/target`（复制不共用；Core 复制后先 `cargo clean --workspace`）。完整空闲判定、缓存修剪与 `docs/ci-builds.md` 同步步骤见[检出与编译缓存复用](references/checkout-and-cache.md)。
+默认在已有空闲检出上切分支，全部被占用才按运行环境的持久目录约定建新工作树；禁止在系统/会话临时目录建工作树或改设 `CARGO_TARGET_DIR` / `GOCACHE` / `GOMODCACHE`，禁止 `go clean -cache` 或 `git worktree remove --force`。新工作树首次编译前在 macOS 用 APFS `cp -cR` 从匹配检出复制 `.artifacts/desktop` 或 Core `rust/target`（复制不共用；Core 复制后先 `cargo clean --workspace`）。完整空闲判定、缓存修剪与 `docs/ci-builds.md` 同步步骤见[检出与编译缓存复用](references/checkout-and-cache.md)。
 
 ### 显式处理失败
 
@@ -216,9 +219,11 @@ macOS app bundle 和 Windows 安装目录是增量更新（`viva feed -patch-fro
 
 ## 九、发现无用代码或可重构之处
 
-开发、重构或自审中发现无用代码（零生产调用的函数/类型/文件/脚本/配置、退役兼容路径、被完全替代的旧实现）或可重构债务（重复实现、应迁入 Core 的逻辑、层次错位），按三步执行，不跳步：
+本次任务已明确要求清理的内容直接纳入范围。只读审查时核对编号并列出未完成项，交由作者处理，不新增或修改外部记录。
 
-1. **归类**：本次改动新造成的无用代码**当次删除**；本次之前已存在的债务不在当前 PR 修，**当次建单**。
+开发、重构或自审中发现范围外的无用代码（零生产调用的函数/类型/文件/脚本/配置、退役兼容路径、被完全替代的旧实现）或可重构债务（重复实现、应迁入 Core 的逻辑、层次错位），按三步执行，不跳步：
+
+1. **归类**。本次改动新造成的无用代码当次删除。范围外的既有债务当次登记，避免混入当前 PR。
 2. **取证查重并建单**：用全仓搜索（含跨平台、插件、脚本、CI 与动态分发）确认无用，按 `submit-lithe-issue` 查重后建带 `refactor` 标签的功能建议 Issue（同因合并、异因分建，写清路径/符号、判定依据、保留代价与清理方案）。本条已授权直接建单，无 `refactor` 标签时告知用户、不自建。
 3. **回填编号**：PR 说明列出 Issue 链接。建不了单时写明“未建单”及原因并标为未完成，合并前补齐；以下写法一律按违规处理：“后续处理”“以后再重构”“另开 PR”“另行安排”“记录在此”“已知问题，暂不处理”“本次先记下”。
 
@@ -226,36 +231,37 @@ macOS app bundle 和 Windows 安装目录是增量更新（`viva feed -patch-fro
 
 功能矩阵只记录宿主自身能力（插件能力由插件仓库维护）。新增宿主用户可见能力或改变跨平台行为时，同 PR 更新 `shared/platform-feature-matrix/features/<id>.json`（含 `macos`/`windows`/`linux` 的实现与验证状态、证据路径和验证动作；已删除能力删文件；仅有代码未运行验证时保持 `pending`；只改日期/metadata 不满足门禁）。更新后可运行 `node scripts/platform-feature-matrix/generate-platform-feature-matrix.mjs` 预览 `.artifacts/platform-feature-matrix/`，但不得提交生成视图。
 
-平台实现路径相对 PR 基线有变化时，推送/转 ready 前必须本地跑通：
+门禁直接比较目标与 head 的两棵已提交文件树。`desktop/` 下的测试、配置和实现都在检查范围内。只有[分类器](../../../scripts/ci/desktop-ci/detect-release-only.mjs)核实的双文件发版改动不要求修改功能记录，即仅改变 `desktop/viva.toml` 的应用版本行并新增匹配且格式有效的说明。格式、键顺序、条目顶层 `lastReviewed` 或公共配置变化不计入能力变更。先更新目标引用，再在提交后、推送或转 Ready 前运行以下检查。目标不是 `main` 时替换相应引用。
 
 ```bash
-git diff --name-only origin/main...HEAD
+git diff --name-only --no-renames origin/main HEAD -- desktop/ shared/platform-feature-matrix/features/
 ./scripts/platform-feature-matrix/verify-platform-feature-matrix-change.sh origin/main HEAD
 ./scripts/platform-feature-matrix/verify-platform-feature-matrix.sh
 ```
 
-`matrix-exempt` 仅限 reviewer 用于无用户可见变化的重构并在 PR 注明；跳过可选测试不等于豁免契约门禁。
+`matrix-exempt` 仅限评审人用于无用户可见变化的重构，并在 PR 注明理由。无能力变化时不要伪造条目来通过检查。独立工作流与 Desktop CI 对标签事件的处理见[功能矩阵](../../../docs/development/platform-parity.md)。只改版本、额外改动清单字段或其他文件都不属于上述双文件情况。
 
 ## 十一、验证与交付
 
 ### 按改动选择验证
 
-迭代先跑最小相关检查，交付前覆盖全部受影响范围；只改文档时不跑无关全量构建。
+迭代先跑最小相关检查，交付前覆盖全部受影响范围。只改文档时不跑无关全量构建。提交前运行 `node scripts/i18n/verify-app-language-localization.mjs` 和 `node scripts/i18n/generate-i18n.mjs --check`。代码审查和测试还要运行 `./scripts/desktop/verify/verify-runtime-bundle-immutability.sh`。以下按改动追加。
 
 | 改动 | 最低验证 |
 | --- | --- |
-| 用户可见文案 | `node scripts/i18n/verify-app-language-localization.mjs`、`node scripts/i18n/generate-i18n.mjs --check`、`node --test --test-timeout=60000 scripts/i18n/test-i18n.mjs` |
+| 用户可见文案 | `node --test --test-timeout=60000 scripts/i18n/test-i18n.mjs`。含数量的英文词条另跑 `./scripts/desktop/desktop-go.sh test ./internal/i18n` |
 | UI 改动 | 第五节规定的无头测试、PNG 截图核验与 PR 附图；需原生验证的在目标平台完成 |
 | 缺陷修复 | 第八节回归测试（修前红、修后绿）及下方对应行检查 |
 | 启动/打开项目/项目树/搜索/控制台/Agent 流式/输入 | 改动前后各跑 `scripts/desktop/perf/workbench-bench.sh run --count 6` 并 `compare` 写进 PR（[工作台性能基线](references/workbench-performance.md)） |
 | 编辑器模块 | 改动前后各跑 `scripts/desktop/perf/editor-bench.sh run --count 6` 并 `compare` 写进 PR（[编辑器性能基线](references/editor-performance.md)） |
+| Skill、开发指南、贡献流程或 PR 模板 | `node --test --test-timeout=60000 scripts/ci/desktop-ci/verify-guides.test.mjs`。核对引用的路径、命令和调用方。改评审工具或 CI 约定时同时跑 [lithe-code-review](../lithe-code-review/SKILL.md) 的离线测试 |
 | Agent Note 或架构决策迁移 | `./scripts/agent-notes/verify-agent-notes.sh` |
 | 日志事件/调用、界面警告或错误、丢弃错误 | 按[日志接入](references/logging.md)与 Core `rust/logging/README.md` 核对目录与用法；仓库无独立自动校验脚本时在 PR 如实标明未自动化校验边界 |
-| 测试代码或测试基础设施 | `./.agents/skills/write-stable-tests/scripts/verify-test-stability.sh` 及对应平台逐项计时入口 |
+| 测试代码或测试基础设施 | 按 [write-stable-tests](../write-stable-tests/SKILL.md) 检查未提交和已提交的差异。Go 和 Rust 使用对应的计时入口，脚本测试运行本身的有界测试集 |
 | 任何改动 | 第三节“插件归属与宿主零依赖”自查命令结果为空，并人工复核命令覆盖不到的写法 |
-| Viva 桌面代码 | `./scripts/desktop/desktop-go.sh test ./...`、受影响包 `-race` 测试及目标平台原生验证 |
+| Viva 桌面代码 | `make check`（[分组与构建标签](../../../docs/ci-builds.md)）、受影响包 `-race` 测试及目标平台原生验证。局部 UI 测试带 `-tags dev` |
 | 共享应用行为 / JSON fixture / Core 桥接 | Core 仓库跑受影响 crate、注释检查与 `verify-platform-tests.mjs`；升级 `PINNED_CORE_REVISION`（或 `LITHE_CORE_RUST_DIR`）后用 `desktop-go.sh test` 跑桌面消费者测试；无独立跨仓自动门禁时如实标明未自动化边界 |
-| 运行时资源或发行目录只读边界 | `./scripts/desktop/verify/verify-runtime-bundle-immutability.sh` |
+| 运行时资源或发行目录只读边界 | 第七节要求的安装包不变性回归测试，覆盖 macOS 和 Windows 的生产解析路径 |
 | Core 公开 Rust 类型或签名 | 全仓检索 `desktop/` 调用方并检查 C ABI、契约及多平台桥接消费者 |
 | Windows 实现验证 | 在本机 Parallels Windows VM 跑受影响桌面测试与原生工作流（按 `debug-windows-on-parallels` 记架构/仿真/清理） |
 
@@ -263,6 +269,7 @@ git diff --name-only origin/main...HEAD
 
 ### 保持改动可审查与交付说明
 
+- 提交前按 [lithe-code-review](../lithe-code-review/SKILL.md) 自审最终差异。准备 PR 时按[贡献流程](../../../CONTRIBUTING.md)填[模板](../../../.github/pull_request_template.md)。
 - 保留既有未提交工作，不改无关文件、不夹带大范围格式化或无关升级，不提交 `.artifacts/`、`target/`、`dist/` 或本地 IDE 设置，也不把 PR 截图或文档图片提交到 `main` 分支（统一走 GitHub PR 附件或独立孤儿分支 `assets`）。
 - 未经任务明确要求，不执行破坏性 Git 命令、推送分支或修改发布元数据；结束后按 `AGENTS.md` 关闭本次启动的进程，不误关用户已有实例。
 - 行为、职责或兼容面变化时更新对应 Agent Note；仅重构实现且决策不变时不改写 Note。
