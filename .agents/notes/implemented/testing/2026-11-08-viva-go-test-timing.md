@@ -4,7 +4,7 @@
 
 ## 先说结论
 
-Viva 客户端的测试是 Go 测试。macOS 和 Windows 的桌面计时入口运行 `go test -json`，把每个实际执行的测试结果写入 JSON、HTML 和 JUnit，空匹配或未结束的测试不能算通过。它复用桌面构建脚本的 Core 构建，不为每个测试重新编译 Rust。
+Viva 客户端的测试是 Go 测试。macOS 和 Windows 的本地计时入口通过 `desktop-go.sh test -json -tags=dev` 运行，启用 Viva 开发断言，把每个实际执行的测试结果写入 JSON、HTML 和 JUnit，空匹配或未结束的测试不能算通过。它复用桌面构建脚本的 Core 构建，不为每个测试重新编译 Rust。
 
 ## 问题
 
@@ -17,7 +17,7 @@ Viva 客户端的测试是 Go 测试。macOS 和 Windows 的桌面计时入口�
 - 运行器限制总时长与输出量。超时会请求终止进程树；Windows 检查 `taskkill` 的执行结果和直接子进程是否退出，无法确认时报告失败，并尽力结束直接子进程。清理失败不会让计时入口无限等待，但也不能伪称所有后代都已结束。
 - 正确做法：指定真实 Go 包和测试名，检查报告包含目标用例，再结合竞态测试和对应平台的原生验收。不要用零匹配报告、单独的无头测试或旧 Swift/Tauri 报告证明现有 Viva 工作流已通过。
 - 删除随客户端退役的 Swift/Bun 计时器及 Bun 专用 JUnit 读取器；保留共用的进程控制、Rust 计时与报告格式。归档 Note 和历史报告继续作为历史资料，不重新提供旧客户端执行路径。
-- 静态稳定性扫描器保留 Rust 规则，移除旧 Swift/TypeScript 规则与旧客户端路径分类，**尚不分析 Go**。当前 `desktop/` 的 Go 测试会明确列为未覆盖，没有适用 Rust 来源时输出 `N/A`，不能把零违规当成 Go 通过。Go 测试仍需人工检查有界等待、同步和资源清理，再运行逐项计时与竞态检查；不以少量字符串规则冒充 Go 并发安全分析。
+- [差异门禁](2026-11-08-viva-stability-gate-diff-scope.md)检查 Go 和 Rust 测试中的特定等待与并发模式。它无法判断所有同步和资源清理，仍需人工审查、逐项计时与适用的竞态检查。
 
 ### 界面测试必须明确触发重绘
 
@@ -43,18 +43,18 @@ Viva 无头驱动的 `Pump()` 只消费已经请求的重绘，不会因测试�
 - 每个 Go 测试重新构建 Core 并单独运行：能隔离进程，但反复链接和冷编译成本过高。使用 Go 的测试事件和一个有界套件进程，保留局部测试自己的截止时间。
 - 继续运行旧 Swift/Tauri 脚本：源码已经删除，旧报告无法验证 Viva；历史入口不应被伪装成当前通过的检查。
 - 保留旧 scope 并返回专门的退役分支：仍会在可选值中列出已无来源的测试。移除参数值让 PowerShell 的帮助、自动补全和绑定错误都指向唯一有效的 `DesktopGo`，历史命令明确失败，不维持第二套无效调度。
-- 只因当前没有可扫描的源就打印静态检查通过：会误导调用方，以为当前 Go 测试已经经过等待与清理规则检查。显式报告覆盖缺口，仍保留适用的 Rust 规则和豁免理由校验，不放宽规则来制造通过结果。
+- 无适用文件时报告“通过”会误导调用方。门禁明确输出 `N/A`，计时器则把未选中测试视为验证失败。
 
 ## 后果
 
-维护者可以按测试和包定位失败、超时及慢用例，并从本地报告查看原始日志。单项预算在 Go 报告结果后检查；套件截止时间负责停止无响应的进程，因此单项测试仍必须拥有自己的有界等待。Windows 路径、清理及真实 Go 测试已在云主机的隔离夹具验证；这不等于 Windows 全量工作台或真实 Rust Core 已在新计时入口下验收。
+维护者可以按测试和包定位失败、超时及慢用例，并从本地报告查看原始日志。单项预算在 Go 报告结果后检查；套件截止时间负责停止无响应的进程，因此单项测试仍必须拥有自己的有界等待。本地普通测试使用 `dev` 标签。CI 截图场景另用 `vivahead lithevisual` 和专门的测试筛选条件，报告只代表实际执行的场景。
 
 ## 验证
 
-- `node --test --test-timeout=15000 .agents/skills/write-stable-tests/scripts/test-go-timing.mjs`：通过、失败、零匹配、损坏输出、超预算、超时和清理失败；Windows 额外覆盖 `taskkill` 失败。
-- `node --test --test-concurrency=1 .agents/skills/write-stable-tests/scripts/test-windows-timing.mjs`：以真实 PowerShell 入口和 Node 计时器验证 scope、缺失来源、参数透传、失败状态和超时后代清理；只替换 Git 工具发现与 Go 事件来源。Linux PowerShell 的通过结果不代表 Windows PowerShell 5、Git Bash 或原生 Windows 清理已经验收，Windows 仍需执行同一用例及真实桌面测试。
-- `./.agents/skills/write-stable-tests/scripts/test-stability-macos.sh --package ./internal/core --package ./internal/workbench -- --filter 'TestCoreAgentKeepsGoChildSignalStack|TestSignalGuardLeavesOtherSignalActionsUnchanged|TestGitCloneUsesCoreAndPreservesExistingDestination|TestWelcomeClonesRepositoryThroughRealCore|TestClone|TestClosingWindowCancelsClone|TestWelcomeMoreMenuClosesOnEscape'`：macOS 已生成 12 项真实结果及 HTML/JUnit。
-- Windows 云主机在含空格的隔离路径运行了计时器自检和真实 `documentio` 文件读取测试；夹具的轻量桌面包装器直接调用 Go，未编译或验证 Core，也不代表 Windows 工作台验收。
+- `node --test --test-timeout=60000 .agents/skills/write-stable-tests/scripts/test-go-timing.mjs`：通过、失败、零匹配、损坏输出、超预算、超时和清理失败；Windows 额外覆盖 `taskkill` 失败。
+- `node --test --test-timeout=60000 --test-concurrency=1 .agents/skills/write-stable-tests/scripts/test-windows-timing.mjs`：以真实 PowerShell 入口和 Node 计时器验证 scope、缺失来源、参数透传、失败状态和超时后代清理；只替换 Git 工具发现与 Go 事件来源。Linux PowerShell 的通过结果不代表 Windows PowerShell 5、Git Bash 或原生 Windows 清理已经验收，Windows 仍需执行同一用例及真实桌面测试。
+- `./.agents/skills/write-stable-tests/scripts/test-stability-macos.sh --package ./internal/workbench --filter '^TestClosingWindowCancelsClone$'`。对照报告中的包名与测试名核实实际执行。
+- Windows 本地验收按 [Parallels 操作指引](../../../skills/debug-windows-on-parallels/SKILL.md)在虚拟机运行同一组自检，另用 `test-stability-windows.ps1` 运行目标包。脚本夹具不会编译 Core，不能代替真实桌面测试。
 - `TestTerminalMenuSelectsAllAndCopies` 在排空后台重绘后，旧的直接状态调用连续 5 次失败；改为真实按钮点击后连续 20 次通过。该证据是 macOS 无头交互，不代替原生窗口验收。
 
 ## 适用范围

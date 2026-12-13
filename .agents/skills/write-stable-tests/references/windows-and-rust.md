@@ -19,7 +19,7 @@ From the guest checkout:
 ```
 
 The harness resolves Git for Windows Bash and invokes
-`scripts/desktop/desktop-go.sh` with serialized Go execution, explicit test and
+`scripts/desktop/desktop-go.sh` with `-tags=dev`, serialized execution, explicit test and
 suite deadlines and per-test reporting. Inspect HTML/JUnit results under
 `.artifacts/test-stability/`; zero matches or an unfinished test are failures.
 The wrapper selects the pinned Core and its fixtures. Do not bypass it with an
@@ -63,7 +63,7 @@ discovery, checks or reports run. Run Rust checks in the external Core checkout.
 To test the entry's routing without compiling Core, run:
 
 ```powershell
-node --test --test-concurrency=1 .agents/skills/write-stable-tests/scripts/test-windows-timing.mjs
+node --test --test-timeout=60000 --test-concurrency=1 .agents/skills/write-stable-tests/scripts/test-windows-timing.mjs
 ```
 
 This integration test requires Node.js and PowerShell (`powershell.exe` on

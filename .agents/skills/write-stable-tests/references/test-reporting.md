@@ -4,16 +4,18 @@
 
 Every timing runner writes these artifacts below `.artifacts/test-stability/`:
 
-- `index.html` is the current runner dashboard. CI regenerates it as a combined
-  dashboard after every selected lane in the job finishes.
+- `index.html` is the current runner dashboard. Regenerate it locally to combine
+  the selected reports as described below.
 - `<lane>.html` is a self-contained report for one Go or Rust lane.
 - `<lane>.junit.xml` is the standard CI and IDE interchange report.
 - `<lane>.json` is the normalized machine-readable timing source.
 - `<lane>.log`, when available, contains the raw runner output.
 
-The CI workflows upload the complete directory even when a test step fails.
-Download the `test-stability-*` artifact and open `index.html`; it does not need
-a server or external assets.
+[Desktop CI](../../../../.github/workflows/desktop-ci.yml) attempts to upload
+this directory as `core-cache-<OS>-<arch>` at the end of each platform job.
+It can contain only the cache JUnit file if the timed scenarios never ran.
+Inspect the test names and per-scenario files, and check the workflow logs
+for skipped or interrupted steps. Screenshots use separate artifacts.
 
 ## Interpretation
 

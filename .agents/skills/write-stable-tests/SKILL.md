@@ -114,6 +114,7 @@ states what that means for writing a test.
 
    ```bash
    node .agents/skills/write-stable-tests/scripts/test-verify-test-stability.mjs
+   node --test --test-timeout=60000 --test-concurrency=1 .agents/skills/write-stable-tests/scripts/test-go-timing.mjs .agents/skills/write-stable-tests/scripts/test-windows-timing.mjs
    ```
 
    The static scanner enforces ratchet rules on both `desktop/**/*_test.go`
@@ -123,15 +124,23 @@ states what that means for writing a test.
    Static scanning complements — and does not replace — manual review of waits,
    cancellation, cleanup, `-tags dev`, `-race`, and the timing runners below.
 
-4. Run the platform timing harness. A changed test is not verified until its
-   individual duration appears in the generated HTML and JUnit reports:
+4. Select the runner for the changed tests. Use the linked Core checkout for
+   Rust. For repository Node tests, use `node --test --test-timeout=60000 <files>`
+   and inspect the executed cases and skips. For desktop Go, run the applicable
+   platform harness and confirm the changed tests ran in its HTML and JUnit reports.
 
    ```bash
-   ./.agents/skills/write-stable-tests/scripts/test-stability-macos.sh --package ./internal/workbench -- --filter '<focused-test>'
-   ./.agents/skills/write-stable-tests/scripts/test-stability-windows.ps1 -Scope DesktopGo -GoPackages ./internal/workbench -GoTestPattern '<focused-test>'
+   ./.agents/skills/write-stable-tests/scripts/test-stability-macos.sh --package ./internal/workbench --filter '^TestName$'
    ```
 
-   Go runs serially with `-count=1` and records per-test elapsed time; zero
+   ```powershell
+   ./.agents/skills/write-stable-tests/scripts/test-stability-windows.ps1 -Scope DesktopGo -GoPackages ./internal/workbench -GoTestPattern '^TestName$'
+   ```
+
+   Replace `TestName` with a real test name. Both wrappers pass `-tags=dev` for
+   Viva attribute validation. Run `make check` separately for the default-tag
+   package coverage and both buildinfo modes. Go runs serially with `-count=1`
+   and records per-test elapsed time. Zero
    matching tests, unfinished tests, failures and budget overruns fail the
    runner. A suite deadline stops the process tree; individual durations are
    checked after Go reports them, rather than interrupting a buffered result.
@@ -140,8 +149,9 @@ states what that means for writing a test.
    as an empty lane.
 
 5. Run the broader affected validation required by `develop-lithe`. Report the
-   HTML report path, slowest changed tests, exact commands, and any suite that
-   could not run on the current platform. Open
+   exact commands, executed cases and any suite that
+   could not run on the current platform. For timed suites, report the HTML
+   path and slowest changed tests. Open
    `.artifacts/test-stability/index.html` to review failures, module health, and
    performance warnings before handoff.
 
