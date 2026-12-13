@@ -64,7 +64,10 @@ const (
 // agentHistory is the History tab: the recorded sessions of the agents the user lets Lithe
 // read, or the sessions a search found, grouped by directory.
 type agentHistory struct {
-	query string
+	archived bool
+	mutating bool
+	removal  *agentHistoryRemoval
+	query    string
 	// searched is the query the shown rows answer, empty when they list sessions.
 	searched string
 	scope    agentHistoryScope
@@ -217,9 +220,10 @@ func (h *agentHistory) toggleGroup(cwd string) {
 
 // agentHistoryRequest is what one load asks Core for, taken on the window thread.
 type agentHistoryRequest struct {
-	keys  []string
-	query string
-	scope agentHistoryScope
+	archived string
+	keys     []string
+	query    string
+	scope    agentHistoryScope
 	// root is the open folder; repository is its repository's top level, empty outside Git.
 	root       string
 	repository string
@@ -244,8 +248,13 @@ func (a *App) historyRequest(p *project, offset int) agentHistoryRequest {
 			keys = append(keys, key)
 		}
 	}
+	archive := "hide"
+	if h.archived {
+		archive = "only"
+	}
 	request := agentHistoryRequest{
-		keys: keys, query: strings.TrimSpace(h.query), scope: h.scope, root: p.root, offset: offset,
+		archived: archive,
+		keys:     keys, query: strings.TrimSpace(h.query), scope: h.scope, root: p.root, offset: offset,
 	}
 	if p.git.status.RepositoryRoot != "" {
 		request.repository = p.git.repositoryRoot(p.root)
@@ -383,7 +392,7 @@ func runAgentHistory(ctx context.Context, agentsKernel *agents.Client, kernel Ke
 	directories := agentScopeDirectoryList(ctx, kernel, request)
 	if request.query == "" {
 		page, err := agentsKernel.ListPage(ctx, agents.ListQuery{
-			Agents: request.keys, CwdUnder: directories,
+			Agents: request.keys, CwdUnder: directories, Archived: request.archived,
 			Order: "updated", Offset: request.offset, Limit: agentHistoryPage, Titles: true,
 		})
 		if err != nil {
@@ -397,7 +406,7 @@ func runAgentHistory(ctx context.Context, agentsKernel *agents.Client, kernel Ke
 		}
 		return agentHistoryAnswer{sessions: page.Sessions, total: page.Total, groupCounts: counts}
 	}
-	found, err := agentsKernel.SearchSessions(ctx, agents.SearchQuery{Text: request.query, Agents: request.keys, Limit: agentSearchLimit})
+	found, err := agentsKernel.SearchSessions(ctx, agents.SearchQuery{Text: request.query, Agents: request.keys, Limit: agentSearchLimit, Archived: request.archived})
 	if err != nil {
 		return agentHistoryAnswer{err: err}
 	}
@@ -539,6 +548,9 @@ func (h *agentHistory) refreshFailed() bool {
 // prunes revoked agents from the hidden filter (clearing it when no readable agent remains
 // visible), and asks for a new list.
 func (h *agentHistory) forgetUnreadable(readable []string) {
+	if h.removal != nil && !slices.Contains(readable, h.removal.session.Agent) {
+		h.removal = nil
+	}
 	h.sessions = slices.DeleteFunc(h.sessions, func(session agents.RecordedSession) bool {
 		return !slices.Contains(readable, session.Agent)
 	})

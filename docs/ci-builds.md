@@ -74,6 +74,8 @@ macOS 的本地手动打包可用 `package-desktop.sh --ad-hoc-sign` 生成有�
 
 AutoBuild 发布作业的 `dist/autobuild/` 持有同次运行的安装包，`dist/feed/` 持有镜像清单、补丁和按摘要命名的恢复文件。两者随作业结束释放，不能跨工作树复制。重试使用同次运行且通过 SHA-256 校验的打包 artifact。滚动 Release 保存当前仍在使用的资产；替换清单中断时，可以从滚动 Release 取回对应正文或签名，重新验签。
 
+Agent 历史的归档标记由 Rust Core 保存在用户应用数据目录下的 `agent-usage/archived-sessions.json`，随归档、取消归档和清除对应代理的缓存记录而更新。它独立于会话索引，重建索引时保留。读取失败时 Core 尝试将原文件保留为 `archived-sessions.unreadable.json`。这些文件只属于当前用户，不写入安装目录，不跨工作树复制。确认删除会话时，桌面端调用系统废纸篓处理已核验的会话文件。
+
 AI 用量的每日汇总和速度样本位于用户缓存目录下的 `Lithe/agent-sessions/agent-sessions-v3.sqlite3`。Rust Core 从已授权的会话文件重建缓存。记录变动时更新受影响的日期。该库属于用户运行时数据，所有平台均不跨工作树复制。应用只写用户缓存目录，安装目录和签名内容保持只读。
 
 Agent 附件预览由工作台窗口的内存缓存持有，最多 64 项，图片最长 176 像素（88pt 的 Retina 预览），像素预算约 8 MiB。文件分类和图片解码在后台完成，最久未显示的条目先淘汰，关闭窗口后释放；它没有磁盘路径，不跨工作树复制，不写入 bundle 或安装目录，不影响签名和增量更新基线。粘贴图片继续保存在用户缓存目录的 `Lithe/agent-paste/`，生命周期见下文。`TestVisualAgentComposer` 的模型搜索、盾牌权限菜单和内联文件/图片截图写入本检出的 `.artifacts/composer-inline-screenshots/`，绑定当前源码、Core/Viva 修订、平台、主题与语言，必须重新生成而不能从其他工作树复制，由本次测试执行者清理。
