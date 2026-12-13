@@ -141,6 +141,49 @@ func (i CommandInstallation) valid() bool {
 		filepath.IsAbs(i.Directory) && filepath.Clean(i.Directory) == i.Directory
 }
 
+// ManagedCommandDirectory checks a recorded PATH entry against its owner. A
+// record alone cannot authorize another installer, a search list or a redirect
+// outside the installation. Relative command links inside archives are valid.
+func (s *CommandStore) ManagedCommandDirectory(pluginID string, installation CommandInstallation, command string) string {
+	dir := installation.Directory
+	if installation.Target != core.CommandInstallManaged || !installation.valid() || strings.ContainsAny(dir, string(os.PathListSeparator)+"\"\x00") {
+		return ""
+	}
+	root, err := s.InstallDirectory(pluginID, installation.Installer)
+	if err != nil || !withinDirectory(root, dir) {
+		return ""
+	}
+	// Resolve from the state root so a redirected plugin or installer root
+	// cannot grant access to a sibling installation.
+	state, err := filepath.EvalSymlinks(s.State)
+	if err != nil {
+		return ""
+	}
+	expected := filepath.Join(state, pluginID, commandInstallsName, installation.Installer)
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil || realRoot != expected {
+		return ""
+	}
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil || !withinDirectory(realRoot, realDir) {
+		return ""
+	}
+	file, err := CommandInDirectory(dir, command)
+	if err != nil {
+		return ""
+	}
+	realFile, err := filepath.EvalSymlinks(file)
+	if err != nil || !withinDirectory(realRoot, realFile) {
+		return ""
+	}
+	return dir
+}
+
+func withinDirectory(root, name string) bool {
+	rel, err := filepath.Rel(root, name)
+	return err == nil && filepath.IsLocal(rel)
+}
+
 // Directories lists the command directories of the plugin's installations:
 // managed ones first, then the default directories, each once.
 func (s *CommandStore) Directories(pluginID string) []string {

@@ -739,7 +739,7 @@ func (a *App) codeActionGroupLabel(group string) string {
 	}
 }
 
-func (a *App) codeActionsPopup(c ui.C) {
+func (a *App) codeActionsPopup() {
 	state := &a.semantics.codeActions
 	p, d := a.currentSemanticDocument(state.documentID)
 	if d == nil || p != a.project || d.view.Revision() != state.revision || len(state.actions) == 0 {
@@ -755,7 +755,7 @@ func (a *App) codeActionsPopup(c ui.C) {
 			return
 		}
 	}
-	bounds := c.Bounds()
+	bounds := ui.PageBounds()
 	rows := min(len(state.actions), visibleSemanticRows)
 	listHeight := float32(rows) * codeActionRowHeight
 	totalHeight := listHeight + 2*semanticPopupPad
@@ -775,13 +775,14 @@ func (a *App) codeActionsPopup(c ui.C) {
 		state.list.Select(state.selected)
 	}
 	chosen := -1
-	a.semanticPopup(c, x, y, codeActionPopupWidth, totalHeight, title, semanticPopupPad, func() {
-		ui.List(c.Part("code-actions-list"), &state.list, len(state.actions), func(row ui.ListRow) {
+	a.semanticPopup(x, y, codeActionPopupWidth, totalHeight, title, semanticPopupPad, func() {
+		ui.Part("code-actions-list")
+		ui.List(&state.list, len(state.actions), func(row ui.ListRow) {
 			action := state.actions[row.Index]
 			selected := row.Index == state.selected
 			el := row.Element.FillWidth().Height(codeActionRowHeight).PadX(8).Gap(8).Items(ui.Center).
 				Radius(a.theme.Metrics.RadiusItem()).
-				HitWith(ui.ID(row.C), action.Title, gfx.HitOptions{Role: gfx.RoleOption, SkipFocus: true, Cursor: gfx.PointerCursorHand}).
+				HitWith(ui.ID(), action.Title, gfx.HitOptions{Role: gfx.RoleOption, SkipFocus: true, Cursor: gfx.PointerCursorHand}).
 				Hover(ui.Look{}.Background(a.colors.Hover)).
 				Pressed(ui.Look{}.Background(a.colors.Active))
 			if selected {
@@ -792,13 +793,13 @@ func (a *App) codeActionsPopup(c ui.C) {
 				iconColor = gfx.RGB24(0xD99B26)
 			}
 			el.Children(func() {
-				ui.Icon(row.C, icons.Sparkles).Size(13, 13).Color(iconColor).Shrink(0)
-				ui.Text(row.C, action.Title).FontSize(12).Color(a.colors.Text).Grow(1).Shrink(1).Ellipsis()
+				ui.Icon(icons.Sparkles).Size(13, 13).Color(iconColor).Shrink(0)
+				ui.Text(action.Title).FontSize(12).Color(a.colors.Text).Grow(1).Shrink(1).Ellipsis()
 				if action.IsPreferred {
-					ui.Text(row.C, i18n.Shared(a.language(), "desktop.semantics.codeActionPreferred")).
+					ui.Text(i18n.Shared(a.language(), "desktop.semantics.codeActionPreferred")).
 						FontSize(10.5).Color(a.theme.Primary).Shrink(0)
 				}
-				ui.Text(row.C, a.codeActionGroupLabel(action.Group)).
+				ui.Text(a.codeActionGroupLabel(action.Group)).
 					FontSize(10.5).Color(a.colors.Subtle).Shrink(0)
 			})
 			if el.Clicked() {
@@ -808,13 +809,13 @@ func (a *App) codeActionsPopup(c ui.C) {
 	})
 	if chosen >= 0 {
 		state.selected = chosen
-		c.After(func() { a.choosePluginCodeAction(chosen) })
+		ui.After(func() { a.choosePluginCodeAction(chosen) })
 	}
 }
 
 // codeActionLightbulb renders a non-focus-stealing clickable lightbulb indicator on the
 // active line's left gutter margin without shifting textLeft horizontally.
-func (a *App) codeActionLightbulb(c ui.C, p *project, d *document) {
+func (a *App) codeActionLightbulb(p *project, d *document) {
 	if p == nil || d == nil || d.virtual || d.view.ReadOnly() || d.caretView().IsComposing() {
 		return
 	}
@@ -849,20 +850,21 @@ func (a *App) codeActionLightbulb(c ui.C, p *project, d *document) {
 	label := i18n.Shared(a.language(), "desktop.semantics.codeActions")
 	bx := d.lastArea.X + 2
 	by := caretRect.Y + (caretRect.Height-16)/2
-	ui.Stack(c.Part("lightbulb-layer")).Fill().Children(func() {
-		kc := c.Part("code-action-bulb")
-		btn := ui.Row(kc).Absolute().Left(bx).Top(by).Size(16, 16).Center().
+	ui.Part("lightbulb-layer")
+	ui.Stack().Fill().Children(func() {
+		ui.Part("code-action-bulb")
+		btn := ui.Row().Absolute().Left(bx).Top(by).Size(16, 16).Center().
 			Radius(4).
-			HitWith(ui.ID(kc), label, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true, Cursor: gfx.PointerCursorHand}).
+			HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true, Cursor: gfx.PointerCursorHand}).
 			Hover(ui.Look{}.Background(a.colors.Hover)).
 			Pressed(ui.Look{}.Background(a.colors.Active)).
 			Tooltip(label)
 		btn.Children(func() {
-			ui.Icon(kc, icons.Sparkles).Size(12, 12).Color(bulbColor)
+			ui.Icon(icons.Sparkles).Size(12, 12).Color(bulbColor)
 		})
 		if btn.Clicked() {
 			anchor := gfx.Rect{X: max(caretRect.X, d.lastArea.X+28), Y: caretRect.Y, Width: 16, Height: caretRect.Height}
-			c.After(func() {
+			ui.After(func() {
 				var target core.PluginDocumentRange
 				if sLine, sCol, eLine, eCol, selOK := d.caretView().SelectionUTF16(); selOK {
 					target = core.PluginDocumentRange{

@@ -11,7 +11,7 @@ import (
 )
 
 // drawRepositoryHeader draws the workspace change group's fold, staging checkbox and identity.
-func (a *App) drawRepositoryHeader(rc ui.C, p *project, group core.WorkspaceChangeGroup) {
+func (a *App) drawRepositoryHeader(p *project, group core.WorkspaceChangeGroup) {
 	t := a.text.Commit
 	lang := a.language()
 	id := group.ID
@@ -23,9 +23,9 @@ func (a *App) drawRepositoryHeader(rc ui.C, p *project, group core.WorkspaceChan
 	folded := p.nested.folded[id]
 	// The group is one level under the line of the change list: its fold under the list's
 	// checkbox, its checkbox under the list's title.
-	ui.Row(rc).Height(logItemHeight).FillWidth().Shrink(0).Items(ui.Center).PadSides(0, 8, 0, 8+a.changeTreeLevel()).Children(func() {
-		if a.drawChangeTreeFold(rc, folded, i18n.Shared(lang, "desktop.nested.collapse"), i18n.Shared(lang, "desktop.nested.expand")) {
-			rc.After(func() {
+	ui.Row().Height(logItemHeight).FillWidth().Shrink(0).Items(ui.Center).PadSides(0, 8, 0, 8+a.changeTreeLevel()).Children(func() {
+		if a.drawChangeTreeFold(folded, i18n.Shared(lang, "desktop.nested.collapse"), i18n.Shared(lang, "desktop.nested.expand")) {
+			ui.After(func() {
 				if p.nested.folded == nil {
 					p.nested.folded = map[string]bool{}
 				}
@@ -33,15 +33,15 @@ func (a *App) drawRepositoryHeader(rc ui.C, p *project, group core.WorkspaceChan
 				p.commit.files.visible = nil
 			})
 		}
-		ui.Row(rc).Grow(1).Shrink(1).Items(ui.Center).Gap(changeTreeGap).Children(func() {
-			if a.treeCheckbox(rc, &all, group.Name).Disabled(p.commit.busy || group.Staging == nil).Clicked() && group.Staging != nil {
+		ui.Row().Grow(1).Shrink(1).Items(ui.Center).Gap(changeTreeGap).Children(func() {
+			if a.treeCheckbox(&all, group.Name).Disabled(p.commit.busy || group.Staging == nil).Clicked() && group.Staging != nil {
 				plan := *group.Staging
-				rc.After(func() { a.applyStaging(p, id, plan) })
+				ui.After(func() { a.applyStaging(p, id, plan) })
 			}
-			a.drawRepositorySwatch(rc, p, id)
-			ui.Text(rc, group.Name).Color(color).Weight(gfx.WeightMedium).Ellipsis().Shrink(1)
-			ui.Text(rc, t.Files(group.FileCount)).Muted().Shrink(0)
-			a.drawRepositoryBranch(rc, p, id)
+			a.drawRepositorySwatch(p, id)
+			ui.Text(group.Name).Color(color).Weight(gfx.WeightMedium).Ellipsis().Shrink(1)
+			ui.Text(t.Files(group.FileCount)).Muted().Shrink(0)
+			a.drawRepositoryBranch(p, id)
 		})
 	})
 }
@@ -49,7 +49,7 @@ func (a *App) drawRepositoryHeader(rc ui.C, p *project, group core.WorkspaceChan
 // drawRepositoryBranch declares the tag of the branch the repository of a group has checked out,
 // the way IDEA's change tree names it after the group's count; there is none until its status is
 // read.
-func (a *App) drawRepositoryBranch(c ui.C, p *project, id string) {
+func (a *App) drawRepositoryBranch(p *project, id string) {
 	branch := p.branchOf(id)
 	switch branch {
 	case "":
@@ -57,14 +57,15 @@ func (a *App) drawRepositoryBranch(c ui.C, p *project, id string) {
 	case "detached":
 		branch = i18n.Shared(a.language(), "git.detachedHead")
 	}
-	ui.Row(c.Part("branch")).Height(logRefChipHeight).Shrink(1).Items(ui.Center).Gap(logRefChipGap).PadX(logRefChipPad).
+	ui.Part("branch")
+	ui.Row().Height(logRefChipHeight).Shrink(1).Items(ui.Center).Gap(logRefChipGap).PadX(logRefChipPad).
 		Radius(a.theme.Metrics.RadiusItem()).Background(a.colors.Hover).Children(func() {
-		ui.Icon(c, icons.GitBranch).Size(logRefIconSize, logRefIconSize).Color(a.colors.Subtle)
-		ui.Text(c, branch).FontSize(a.theme.Metrics.FontSizeS).Ellipsis()
+		ui.Icon(icons.GitBranch).Size(logRefIconSize, logRefIconSize).Color(a.colors.Subtle)
+		ui.Text(branch).FontSize(a.theme.Metrics.FontSizeS).Ellipsis()
 	})
 }
 
-func (a *App) drawDiscoveryTruncatedBanner(c ui.C, p *project) {
+func (a *App) drawDiscoveryTruncatedBanner(p *project) {
 	if !p.nested.truncated {
 		return
 	}
@@ -73,8 +74,9 @@ func (a *App) drawDiscoveryTruncatedBanner(c ui.C, p *project) {
 		"maxDirectories": strconv.Itoa(p.nested.maxDirectories),
 		"maxDepth":       strconv.Itoa(p.nested.maxDepth),
 	})
-	ui.Row(c.Part("discoveryTruncated")).FillWidth().Shrink(0).Items(ui.Center).Gap(6).PadSides(4, 8, 2, 8).Children(func() {
-		ui.Icon(c, icons.CircleAlert).Size(12, 12).Color(a.colors.Warning).Shrink(0)
-		ui.Paragraph(c, text, 2).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Grow(1).Shrink(1)
+	ui.Part("discoveryTruncated")
+	ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(6).PadSides(4, 8, 2, 8).Children(func() {
+		ui.Icon(icons.CircleAlert).Size(12, 12).Color(a.colors.Warning).Shrink(0)
+		ui.Paragraph(text, 2).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Grow(1).Shrink(1)
 	})
 }

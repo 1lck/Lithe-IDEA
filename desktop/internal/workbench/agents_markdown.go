@@ -214,25 +214,28 @@ func (md *agentMarkdown) setSource(source string) {
 
 // agentMarkdownBlock declares the reply, as wide as the row and as tall as its text. A
 // complete reply has its code blocks colored at the end of the paint.
-func (a *App) agentMarkdownBlock(c ui.C, md *agentMarkdown, complete bool) {
-	md.canvas = c.Canvas()
+func (a *App) agentMarkdownBlock(md *agentMarkdown, complete bool) {
+	md.canvas = ui.Canvas()
 	if md.width > 0 {
 		// The text, the theme or the colors may have changed at the width the row already has.
 		a.layoutAgentMarkdown(md)
 	}
 	var control ui.Box
 	lang := a.language()
-	ui.CustomLayout(c, &md.sizer).FillWidth().Children(func() {
-		md.id = ui.ID(c.Part("markdown"))
-		control = ui.Control(c.Part("markdown"), md.label, &md.input).
+	ui.CustomLayout(&md.sizer).FillWidth().Children(func() {
+		ui.Part("markdown")
+		md.id = ui.ID()
+		ui.Part("markdown")
+		control = ui.Control(md.label, &md.input).
 			HitWith(md.id, md.label, gfx.HitOptions{Role: gfx.RoleGroup, Cursor: gfx.PointerCursorText}).
 			Draw(md.draw)
 		copyLabel := i18n.Shared(lang, "desktop.agents.copyCode")
 		if md.bare {
 			for i, code := range md.view.Codes() {
-				if a.agentActionButton(c.KeyInt(i), copyLabel, icons.Copy, false, "", false) {
+				ui.KeyInt(i)
+				if a.agentActionButton(copyLabel, icons.Copy, false, "", false) {
 					text := code.Text
-					c.After(func() { a.copyAgentText(text) })
+					ui.After(func() { a.copyAgentText(text) })
 				}
 			}
 		} else {
@@ -241,12 +244,15 @@ func (a *App) agentMarkdownBlock(c ui.C, md *agentMarkdown, complete bool) {
 			cannotInsert := !a.canInsertAgentCode(a.project)
 			for i, code := range md.view.Codes() {
 				text := code.Text
-				ui.Row(c.KeyInt(i)).Gap(2).Items(ui.Center).Children(func() {
-					if a.agentActionButton(c.Part("insert"), insertLabel, icons.ArrowDownToLine, false, "", cannotInsert) {
-						c.After(func() { a.insertAgentCodeIntoEditor(a.project, text) })
+				ui.KeyInt(i)
+				ui.Row().Gap(2).Items(ui.Center).Children(func() {
+					ui.Part("insert")
+					if a.agentActionButton(insertLabel, icons.ArrowDownToLine, false, "", cannotInsert) {
+						ui.After(func() { a.insertAgentCodeIntoEditor(a.project, text) })
 					}
-					if a.agentActionButton(c.Part("copy"), copyLabel, icons.Copy, false, "", false) {
-						c.After(func() { a.copyAgentText(text) })
+					ui.Part("copy")
+					if a.agentActionButton(copyLabel, icons.Copy, false, "", false) {
+						ui.After(func() { a.copyAgentText(text) })
 					}
 				})
 			}
@@ -254,7 +260,7 @@ func (a *App) agentMarkdownBlock(c ui.C, md *agentMarkdown, complete bool) {
 	})
 	if control.Shortcut(ui.Primary, "c") {
 		if text := md.view.SelectedText(md.selection); text != "" {
-			c.After(func() { a.copyAgentText(text) })
+			ui.After(func() { a.copyAgentText(text) })
 		}
 	}
 	if control.Shortcut(ui.Primary, "a") {

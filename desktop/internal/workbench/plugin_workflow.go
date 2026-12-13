@@ -137,17 +137,18 @@ func (w pluginWorkbench) QuickInput(ctx context.Context, root string, request pl
 
 // quickInputBody uses the framework's secure field and virtualized native list.
 // Filtering is a cancellable Core effect; a late result cannot replace a new query.
-func (a *App) quickInputBody(c ui.C, s *quickInputState) bool {
+func (a *App) quickInputBody(s *quickInputState) bool {
 	request := s.request
 	if request.Prompt != "" {
-		ui.Wrap(c, request.Prompt).Shrink(0)
+		ui.Wrap(request.Prompt).Shrink(0)
 	}
-	field := ui.TextField(c.Part("input"), &s.value, request.Title, request.Placeholder).FillWidth().AutoFocus()
+	ui.Part("input")
+	field := ui.TextField(&s.value, request.Title, request.Placeholder).FillWidth().AutoFocus()
 	if request.Password {
 		field = field.Secure()
 	}
 	submitted := field.Submitted()
-	ui.Effect(c, s.filter, s.value)
+	ui.Effect(s.filter, s.value)
 	if result, err, ok := s.filter.Take(); ok {
 		if err != nil {
 			a.operationFailed("plugin_quick_pick_filter", err)
@@ -179,28 +180,30 @@ func (a *App) quickInputBody(c ui.C, s *quickInputState) bool {
 		s.invalid = false
 	}
 	if s.invalid {
-		ui.Text(c, i18n.Shared(a.language(), "desktop.pluginHost.inputLimit")).Color(a.colors.Subtle)
+		ui.Text(i18n.Shared(a.language(), "desktop.pluginHost.inputLimit")).Color(a.colors.Subtle)
 	}
 	if !request.Pick {
 		return submitted && s.ready
 	}
-	ui.List(c.Part("items"), &s.list, len(s.indices), func(row ui.ListRow) {
+	ui.Part("items")
+	ui.List(&s.list, len(s.indices), func(row ui.ListRow) {
 		item := request.Items[s.indices[row.Index]]
 		row.Element.Items(ui.Center).Gap(8).Height(48).Children(func() {
 			if request.CanPickMany {
 				picked := s.picked[item.ID]
-				if ui.Checkbox(row.C.Part("picked"), &picked, item.Label).Changed() {
+				ui.Part("picked")
+				if ui.Checkbox(&picked, item.Label).Changed() {
 					s.picked[item.ID] = picked
 				}
 			} else {
-				ui.Text(row.C, item.Label).Grow(1).Ellipsis()
+				ui.Text(item.Label).Grow(1).Ellipsis()
 			}
-			ui.Column(row.C).Grow(1).Children(func() {
+			ui.Column().Grow(1).Children(func() {
 				if item.Description != "" {
-					ui.Text(row.C, item.Description).Color(a.colors.Subtle).Ellipsis()
+					ui.Text(item.Description).Color(a.colors.Subtle).Ellipsis()
 				}
 				if item.Detail != "" {
-					ui.Text(row.C, item.Detail).Color(a.colors.Subtle).Ellipsis()
+					ui.Text(item.Detail).Color(a.colors.Subtle).Ellipsis()
 				}
 			})
 		})
@@ -569,7 +572,7 @@ func (w pluginWorkbench) RevealResource(ctx context.Context, path string) error 
 // out its own: the plugins' output channels in a list where the execution tree goes, beside the
 // selected channel's console with the console's actions on its right. The tab exists only while
 // a channel does.
-func (a *App) pluginOutputView(c ui.C, p *project) {
+func (a *App) pluginOutputView(p *project) {
 	state := &p.workflow
 	if len(state.outputs) == 0 {
 		return
@@ -586,33 +589,40 @@ func (a *App) pluginOutputView(c ui.C, p *project) {
 		split.Ratio = runTreeRatio
 	}
 	var list, console ui.Box
-	ui.Row(c).Fill().Clip().Children(func() {
-		list = ui.Column(c.Part("channels")).Children(func() {
-			ui.Scroll(c.Part("scroll")).Scrollbars().Grow(1).FillWidth().PadY(4).Children(func() {
+	ui.Row().Fill().Clip().Children(func() {
+		ui.Part("channels")
+		list = ui.Column().Children(func() {
+			ui.Part("scroll")
+			ui.Scroll().Scrollbars().Grow(1).FillWidth().PadY(4).Children(func() {
 				for _, channel := range state.outputs {
-					a.pluginOutputRow(c.Key(channel.id), state, channel, channel == output)
+					ui.Key(channel.id)
+					a.pluginOutputRow(state, channel, channel == output)
 				}
 			})
 		})
-		ui.Splitter(c, split).Mins(runTreeMinWidth, runConsoleMinWidth).Label(a.text.Panel.Resize)
-		console = ui.Row(c.Part("console")).Children(func() { a.pluginOutputConsole(c.Key(output.id), p, output) })
+		ui.Splitter(split).Mins(runTreeMinWidth, runConsoleMinWidth).Label(a.text.Panel.Resize)
+		ui.Part("console")
+		console = ui.Row().Children(func() {
+			ui.Key(output.id)
+			a.pluginOutputConsole(p, output)
+		})
 	})
 	list.FillHeight().MinWidth(runTreeMinWidth).Shrink(1)
 	console.Fill().MinWidth(runConsoleMinWidth)
 	if a.elementShortcut(console, "editor.find") {
-		focused := c.Canvas().Focused()
-		c.After(func() { a.openOutputFind(&output.find, &output.view, focused, surfaceShortcut) })
+		focused := ui.Canvas().Focused()
+		ui.After(func() { a.openOutputFind(&output.find, &output.view, focused, surfaceShortcut) })
 	}
 }
 
 // pluginOutputRow declares a channel's row in the Output tab's list, drawn as a row of the
 // execution tree: a click shows the channel's console. As the tree marks the selected execution
 // only among several, a lone channel's row is not highlighted.
-func (a *App) pluginOutputRow(c ui.C, state *pluginWorkflowUI, output *pluginOutput, selected bool) {
+func (a *App) pluginOutputRow(state *pluginWorkflowUI, output *pluginOutput, selected bool) {
 	multi := len(state.outputs) > 1
-	row := ui.Row(c).FillWidth().Height(buildRowHeight).Shrink(0).Items(ui.Center).Gap(4).PadSides(0, 6, 0, 4).
+	row := ui.Row().FillWidth().Height(buildRowHeight).Shrink(0).Items(ui.Center).Gap(4).PadSides(0, 6, 0, 4).
 		Radius(a.theme.Metrics.RadiusItem()).
-		HitWith(ui.ID(c), output.name, gfx.HitOptions{Role: gfx.RoleOption, Cursor: gfx.PointerCursorHand, Selected: selected})
+		HitWith(ui.ID(), output.name, gfx.HitOptions{Role: gfx.RoleOption, Cursor: gfx.PointerCursorHand, Selected: selected})
 	switch {
 	case multi && selected:
 		row = row.Background(a.colors.Selection)
@@ -620,24 +630,25 @@ func (a *App) pluginOutputRow(c ui.C, state *pluginWorkflowUI, output *pluginOut
 		row = row.Hover(ui.Look{}.Background(a.colors.Hover))
 	}
 	row.Children(func() {
-		ui.Row(c.Part("indent")).Size(runTreeChevron, runTreeChevron).Shrink(0)
-		ui.Icon(c, icons.FileText).Size(runTreeIcon, runTreeIcon).Shrink(0).Color(a.colors.Subtle)
-		name := ui.Text(c, output.name).Color(a.colors.Text).Ellipsis().Shrink(1)
+		ui.Part("indent")
+		ui.Row().Size(runTreeChevron, runTreeChevron).Shrink(0)
+		ui.Icon(icons.FileText).Size(runTreeIcon, runTreeIcon).Shrink(0).Color(a.colors.Subtle)
+		name := ui.Text(output.name).Color(a.colors.Text).Ellipsis().Shrink(1)
 		if selected {
 			name.Weight(gfx.WeightBold)
 		}
 	})
 	if row.Clicked() {
-		c.After(func() { state.selected = output.id })
+		ui.After(func() { state.selected = output.id })
 	}
 }
 
 // pluginOutputConsole declares a channel's console with the actions a run's console has on its
 // right: soft-wrap, scroll to the end and clear.
-func (a *App) pluginOutputConsole(c ui.C, p *project, output *pluginOutput) {
+func (a *App) pluginOutputConsole(p *project, output *pluginOutput) {
 	if output.find.refocus {
 		if !output.find.returnFocus.IsZero() {
-			c.Canvas().RequestFocus(output.find.returnFocus)
+			ui.Canvas().RequestFocus(output.find.returnFocus)
 		}
 		output.find.refocus = false
 	}
@@ -646,32 +657,34 @@ func (a *App) pluginOutputConsole(c ui.C, p *project, output *pluginOutput) {
 		key: scope,
 		all: output.buffer.all,
 		find: func() {
-			a.openOutputFind(&output.find, &output.view, c.Canvas().Focused(), surfaceContextMenu)
+			a.openOutputFind(&output.find, &output.view, ui.Canvas().Focused(), surfaceContextMenu)
 		},
 		clear:      output.clear,
 		wrap:       a.runWrap,
 		toggleWrap: a.toggleRunWrapFromMenu,
 	}
-	ui.Column(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().Clip().Children(func() {
+	ui.Column().Grow(1).Shrink(1).MinWidth(0).FillHeight().Clip().Children(func() {
 		if output.find.open {
-			a.outputFindBar(c.Part("find"), p, &output.find, &output.buffer, &output.view)
+			ui.Part("find")
+			a.outputFindBar(p, &output.find, &output.buffer, &output.view)
 		}
-		a.outputListWithScroll(c.Part("lines"), p, &output.view, scope, a.text.Build.Output, &output.buffer, 0, a.runWrap, &output.scrollToEnd, &output.find, menu).Grow(1)
+		ui.Part("lines")
+		a.outputListWithScroll(p, &output.view, scope, a.text.Build.Output, &output.buffer, 0, a.runWrap, &output.scrollToEnd, &output.find, menu).Grow(1)
 	})
-	ui.Divider(c)
-	a.runConsoleActions(c, output.buffer.empty(), output.find.open, func() {
+	ui.Divider()
+	a.runConsoleActions(output.buffer.empty(), output.find.open, func() {
 		if output.find.open {
 			a.closeOutputFind(&output.find, surfaceButton)
 			return
 		}
-		a.openOutputFind(&output.find, &output.view, c.Canvas().Focused(), surfaceButton)
+		a.openOutputFind(&output.find, &output.view, ui.Canvas().Focused(), surfaceButton)
 	}, func() {
 		output.view.ScrollToEnd()
 		output.scrollToEnd = true
 	}, output.clear)
 }
 
-func (a *App) pluginWorkflowStatus(c ui.C) {
+func (a *App) pluginWorkflowStatus() {
 	p := a.project
 	if p == nil {
 		return
@@ -679,20 +692,23 @@ func (a *App) pluginWorkflowStatus(c ui.C) {
 	state := &p.workflow
 	if len(state.status) > 0 {
 		status := state.status[0]
-		button := ui.Button(c.Key(status.ID), status.Text).MaxWidth(180).Ghost().Tooltip(status.Tooltip).Disabled(status.CommandID == "")
+		ui.Key(status.ID)
+		button := ui.Button(status.Text).MaxWidth(180).Ghost().Tooltip(status.Tooltip).Disabled(status.CommandID == "")
 		if button.Clicked() {
 			item := status
-			c.After(func() { a.runPluginCommand(p, item.PluginID, item.CommandID) })
+			ui.After(func() { a.runPluginCommand(p, item.PluginID, item.CommandID) })
 		}
 	}
 	if len(state.progress) == 0 && len(state.status) <= 1 {
 		return
 	}
-	anchor := ui.Button(c.Part("workflowMenu"), i18n.Shared(a.language(), "desktop.pluginHost.backgroundTasks")).Ghost()
+	ui.Part("workflowMenu")
+	anchor := ui.Button(i18n.Shared(a.language(), "desktop.pluginHost.backgroundTasks")).Ghost()
 	if anchor.Clicked() {
 		state.menu = true
 	}
-	ui.Menu(c.Part("workflowMenu"), anchor, &state.menu, func(menu *ui.MenuItems) {
+	ui.Part("workflowMenu")
+	ui.Menu(anchor, &state.menu, func(menu *ui.MenuItems) {
 		menu.Above()
 		for _, progress := range state.progress {
 			label := progress.Title
@@ -706,7 +722,7 @@ func (a *App) pluginWorkflowStatus(c ui.C) {
 			menu.Sub(label, func(sub *ui.MenuItems) {
 				if sub.Item(i18n.Shared(a.language(), "desktop.files.cancel")).Clicked() {
 					cancel := progress.Cancel
-					c.After(func() {
+					ui.After(func() {
 						a.performed("plugin.progress.cancel", surfaceMenu)
 						a.background(p, 5*time.Second, func(context.Context) func(*App) { cancel(); return nil })
 					})
@@ -716,7 +732,7 @@ func (a *App) pluginWorkflowStatus(c ui.C) {
 		for _, status := range state.status {
 			if menu.Item(status.Text).Description(status.Tooltip).Disabled(status.CommandID == "").Clicked() {
 				item := status
-				c.After(func() { a.runPluginCommand(p, item.PluginID, item.CommandID) })
+				ui.After(func() { a.runPluginCommand(p, item.PluginID, item.CommandID) })
 			}
 		}
 	})

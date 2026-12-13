@@ -17,44 +17,44 @@ const statusCrumbIcon = 14
 // between each two. As in IntelliJ IDEA's navigation bar, the project and the item carry their
 // icons. A document outside the project shows only its own name and icon. The path takes the
 // room the readouts at the trailing end leave, and a name short of room ends in an ellipsis.
-func (a *App) statusPathView(c ui.C) {
+func (a *App) statusPathView() {
 	p := a.project
-	a.noteStatusPathFocus(p, c.Canvas().Focused())
+	a.noteStatusPathFocus(p, ui.Canvas().Focused())
 	crumbs := a.statusPathCrumbs(p)
 	value := a.statusPathValue(p.name, crumbs)
-	k := c.Part("path")
-	ui.Row(k).Grow(1).Shrink(1).MinWidth(0).Height(chromeStatusItem).Items(ui.Center).Gap(chromeGap).Clip().
-		HitWith(ui.ID(k), a.text.Status.Path, gfx.HitOptions{Role: gfx.RoleStatus, Value: value, SkipFocus: true}).
+	ui.Part("path")
+	ui.Row().Grow(1).Shrink(1).MinWidth(0).Height(chromeStatusItem).Items(ui.Center).Gap(chromeGap).Clip().
+		HitWith(ui.ID(), a.text.Status.Path, gfx.HitOptions{Role: gfx.RoleStatus, Value: value, SkipFocus: true}).
 		Children(func() {
 			if crumbs.name != "" {
-				a.statusCrumbIcon(k, fileicons.ForFile(crumbs.name, a.colors.Dark))
-				a.statusCrumbName(k, crumbs.name)
+				a.statusCrumbIcon(fileicons.ForFile(crumbs.name, a.colors.Dark))
+				a.statusCrumbName(crumbs.name)
 				return
 			}
-			a.statusCrumbIcon(k, fileicons.ForDirectoryMark(fileicons.MarkModule, a.colors.Dark))
-			a.statusCrumbName(k, p.name)
+			a.statusCrumbIcon(fileicons.ForDirectoryMark(fileicons.MarkModule, a.colors.Dark))
+			a.statusCrumbName(p.name)
 			for rest := crumbs.rel; rest != ""; {
 				name, after, folder := strings.Cut(rest, "/")
 				rest = after
-				ui.Icon(c, icons.ChevronRight).Size(chromeMarkSize, chromeMarkSize).Shrink(0).Color(a.colors.Subtle)
+				ui.Icon(icons.ChevronRight).Size(chromeMarkSize, chromeMarkSize).Shrink(0).Color(a.colors.Subtle)
 				switch {
 				case folder:
 				case crumbs.dir:
-					a.statusCrumbIcon(k, fileicons.ForDirectory(name, a.colors.Dark))
+					a.statusCrumbIcon(fileicons.ForDirectory(name, a.colors.Dark))
 				default:
-					a.statusCrumbIcon(k, fileicons.ForFile(name, a.colors.Dark))
+					a.statusCrumbIcon(fileicons.ForFile(name, a.colors.Dark))
 				}
-				a.statusCrumbName(k, name)
+				a.statusCrumbName(name)
 			}
 		})
 }
 
 // statusCrumbIcon declares the icon of a crumb of the path.
-func (a *App) statusCrumbIcon(c ui.C, icon gfx.Icon) {
-	ui.Icon(c, icon).Size(statusCrumbIcon, statusCrumbIcon).Shrink(0)
+func (a *App) statusCrumbIcon(icon gfx.Icon) {
+	ui.Icon(icon).Size(statusCrumbIcon, statusCrumbIcon).Shrink(0)
 }
 
 // statusCrumbName declares the name of a crumb of the path.
-func (a *App) statusCrumbName(c ui.C, name string) {
-	ui.Text(c, name).Ellipsis().FontSize(a.theme.Metrics.FontSizeS).LineHeight(chromeLineHeight).Color(a.colors.Subtle)
+func (a *App) statusCrumbName(name string) {
+	ui.Text(name).Ellipsis().FontSize(a.theme.Metrics.FontSizeS).LineHeight(chromeLineHeight).Color(a.colors.Subtle)
 }

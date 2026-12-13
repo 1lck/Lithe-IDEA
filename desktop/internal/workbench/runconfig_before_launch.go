@@ -323,44 +323,45 @@ func (a *App) cancelBeforeLaunch(p *project) {
 // drawBeforeLaunchConfirmation declares the question whether to run the steps a project file
 // names: each step's name and what it starts. Run remembers the list for this project; Cancel
 // does not start the configuration. A stop while it is open closes it.
-func (a *App) drawBeforeLaunchConfirmation(c ui.C, p *project) {
+func (a *App) drawBeforeLaunchConfirmation(p *project) {
 	ask := p.runConfigs.beforeLaunch
 	if ask == nil {
 		return
 	}
 	cancel := func() { a.cancelBeforeLaunch(p) }
 	if !a.ownsLiveOperation(p, ask.op) {
-		c.After(cancel)
+		ui.After(cancel)
 		return
 	}
 	language := a.language()
 	open := true
 	title := i18n.Shared(language, "desktop.runConfig.beforeLaunch.confirmTitle")
-	closed := ui.Modal(c, &open, title, ui.ModalSpec{Width: 520}, func() {
-		k := c.Part("run-before-launch-confirm")
-		ui.Column(k).FillWidth().Gap(8).Children(func() {
-			ui.Paragraph(c, i18n.SharedFormat(language, "desktop.runConfig.beforeLaunch.confirmBody", map[string]string{"name": ask.name}), 4).Color(a.colors.Text)
+	closed := ui.Modal(&open, title, ui.ModalSpec{Width: 520}, func() {
+		ui.Part("run-before-launch-confirm")
+		ui.Column().FillWidth().Gap(8).Children(func() {
+			ui.Paragraph(i18n.SharedFormat(language, "desktop.runConfig.beforeLaunch.confirmBody", map[string]string{"name": ask.name}), 4).Color(a.colors.Text)
 			for index, step := range ask.steps {
-				row := k.Part(fmt.Sprint(index))
-				ui.Column(row).FillWidth().Gap(2).Children(func() {
-					ui.Text(c, fmt.Sprintf("%d. %s", index+1, step.Name)).Weight(gfx.WeightSemibold).Color(a.colors.Text).Ellipsis()
+				ui.Part(fmt.Sprint(index))
+				ui.Column().FillWidth().Gap(2).Children(func() {
+					ui.Text(fmt.Sprintf("%d. %s", index+1, step.Name)).Weight(gfx.WeightSemibold).Color(a.colors.Text).Ellipsis()
 					if step.Summary != "" {
-						ui.Text(c, step.Summary).Mono().FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
+						ui.Text(step.Summary).Mono().FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
 					}
 				})
 			}
 		})
 	}, func() {
-		ui.Row(c.Part("run-before-launch-confirm-footer")).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-			ui.Spacer(c)
-			if ui.Button(c, i18n.Shared(language, "desktop.git.cancel")).Outline().Clicked() {
-				c.After(func() {
+		ui.Part("run-before-launch-confirm-footer")
+		ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+			ui.Spacer()
+			if ui.Button(i18n.Shared(language, "desktop.git.cancel")).Outline().Clicked() {
+				ui.After(func() {
 					a.performed("run.beforeLaunch.cancel", surfaceButton)
 					cancel()
 				})
 			}
-			if ui.Button(c, i18n.Shared(language, "desktop.runConfig.beforeLaunch.confirmRun")).Clicked() {
-				c.After(func() {
+			if ui.Button(i18n.Shared(language, "desktop.runConfig.beforeLaunch.confirmRun")).Primary().Clicked() {
+				ui.After(func() {
 					p.runConfigs.beforeLaunch = nil
 					a.performed("run.beforeLaunch.allow", surfaceButton)
 					a.approveBeforeLaunch(p.root, ask.fingerprint)
@@ -370,6 +371,6 @@ func (a *App) drawBeforeLaunchConfirmation(c ui.C, p *project) {
 		})
 	})
 	if closed {
-		c.After(cancel)
+		ui.After(cancel)
 	}
 }

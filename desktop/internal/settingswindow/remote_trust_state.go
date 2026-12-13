@@ -240,14 +240,14 @@ func remoteTrustFailureMessage(language i18n.Language, err error) string {
 
 // declare keeps the requests that are out alive in every paint, so leaving the page does not
 // cancel a write.
-func (r *remoteTrustState) declare(c ui.C) {
+func (r *remoteTrustState) declare() {
 	if !r.available() {
 		return
 	}
 	if r.loadKey != 0 {
-		ui.Effect(c, r.loadEffect, r.loadKey)
+		ui.Effect(r.loadEffect, r.loadKey)
 	}
 	if r.saveKey != 0 {
-		ui.Effect(c, r.saveEffect, r.saveKey)
+		ui.Effect(r.saveEffect, r.saveKey)
 	}
 }

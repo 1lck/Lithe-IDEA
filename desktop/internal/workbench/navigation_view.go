@@ -10,7 +10,7 @@ import (
 // navigationPopup declares the Go to Line:Column dialog while it is open. It
 // belongs to the document that was selected when it opened: another project or
 // document closes it.
-func (a *App) navigationPopup(c ui.C) {
+func (a *App) navigationPopup() {
 	v, p := &a.navigation, a.project
 	if p == nil || !v.open {
 		return
@@ -23,15 +23,15 @@ func (a *App) navigationPopup(c ui.C) {
 	language := a.language()
 	label := i18n.Shared(language, "desktop.navigation.label")
 	cancelled, confirmed, submitted := false, false, false
-	closed := ui.Modal(c, &v.open, i18n.Shared(language, "desktop.navigation.title"),
+	closed := ui.Modal(&v.open, i18n.Shared(language, "desktop.navigation.title"),
 		ui.ModalSpec{Width: 360, InitialFocus: navigationField, NoClose: true}, func() {
-			ui.Row(c).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-				ui.Text(c, label)
-				submitted = ui.TextField(c, &v.input, label, "", ui.WithID(navigationField)).Grow(1).MinWidth(0).Submitted()
+			ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+				ui.Text(label)
+				submitted = ui.TextField(&v.input, label, "", ui.WithID(navigationField)).Grow(1).MinWidth(0).Submitted()
 			})
 		}, func() {
-			cancelled = ui.Button(c, a.text.Settings.Cancel).Outline().Clicked()
-			confirmed = ui.Button(c, a.text.Settings.OK).Disabled(v.target == nil || v.validated != v.input.Text()).Clicked()
+			cancelled = ui.Button(a.text.Settings.Cancel).Outline().Clicked()
+			confirmed = ui.Button(a.text.Settings.OK).Primary().Disabled(v.target == nil || v.validated != v.input.Text()).Clicked()
 		})
 	if v.selectAll {
 		if input := a.root.TextInput(app.TextInputContext{ID: navigationField}); input != nil && input.Editor != nil {
@@ -42,9 +42,9 @@ func (a *App) navigationPopup(c ui.C) {
 	switch {
 	case closed || cancelled:
 		v.open = true
-		c.After(a.closeNavigation)
+		ui.After(a.closeNavigation)
 	case confirmed || submitted:
-		c.After(func() {
+		ui.After(func() {
 			if v.open && v.project == p {
 				a.syncNavigation(p)
 				a.confirmNavigation(p)

@@ -19,7 +19,10 @@ func (a *App) canPresentGitResult(p *project) bool {
 }
 
 // drawGitRemovalPath exposes the complete path even if a narrow dialog elides some lines.
-func (a *App) drawGitRemovalPath(c ui.C, path string) {
-	ui.Paragraph(c, path, 3).Color(a.colors.Subtle).
-		HitWith(ui.ID(c.Part("removal-path")), path, gfx.HitOptions{Role: gfx.RoleStatus}).Tooltip(path)
+func (a *App) drawGitRemovalPath(path string) {
+	ui.Paragraph(path, 3).Color(a.colors.Subtle).
+		HitWith(func() gfx.ID {
+			ui.Part("removal-path")
+			return ui.ID()
+		}(), path, gfx.HitOptions{Role: gfx.RoleStatus}).Tooltip(path)
 }

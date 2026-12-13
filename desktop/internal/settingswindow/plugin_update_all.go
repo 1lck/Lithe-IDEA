@@ -218,7 +218,7 @@ func (w *window) advanceUpdateAll() {
 	batch.phase = updateAllDone
 }
 
-func (w *window) pluginUpdateAllModal(c ui.C) {
+func (w *window) pluginUpdateAllModal() {
 	batch := w.updateAll
 	if batch == nil {
 		return
@@ -226,42 +226,43 @@ func (w *window) pluginUpdateAllModal(c ui.C) {
 	language := w.marketLanguage()
 	switch batch.phase {
 	case updateAllConfirm:
-		w.pluginUpdateAllConfirmModal(c, language, batch)
+		w.pluginUpdateAllConfirmModal(language, batch)
 	case updateAllRunning:
-		w.pluginUpdateAllRunningModal(c, language, batch)
+		w.pluginUpdateAllRunningModal(language, batch)
 	case updateAllDone:
-		w.pluginUpdateAllDoneModal(c, language, batch)
+		w.pluginUpdateAllDoneModal(language, batch)
 	}
 }
 
-func (w *window) pluginUpdateAllConfirmModal(c ui.C, language i18n.Language, batch *pluginUpdateAllDialog) {
+func (w *window) pluginUpdateAllConfirmModal(language i18n.Language, batch *pluginUpdateAllDialog) {
 	title := i18n.Shared(language, "desktop.marketplace.updateAllTitle")
 	cancelled, started := false, false
-	closed := ui.Modal(c.Part("update-all-confirm"), &batch.open, title, ui.ModalSpec{Width: 620}, func() {
-		ui.Column(c).FillWidth().Gap(10).Children(func() {
+	ui.Part("update-all-confirm")
+	closed := ui.Modal(&batch.open, title, ui.ModalSpec{Width: 620}, func() {
+		ui.Column().FillWidth().Gap(10).Children(func() {
 			prompt := i18n.SharedFormat(language, "desktop.marketplace.updateAllPrompt", map[string]string{
 				"count": strconv.Itoa(len(batch.items)),
 			})
-			ui.Wrap(c, prompt)
+			ui.Wrap(prompt)
 			batch.list.Label = func(index int) string {
 				item := batch.items[index]
 				return item.plugin.Name + " " + item.currentVersion + " -> " + offeredVersion(item.plugin)
 			}
-			ui.List(c, &batch.list, len(batch.items), func(row ui.ListRow) {
+			ui.List(&batch.list, len(batch.items), func(row ui.ListRow) {
 				item := batch.items[row.Index]
 				row.Element.FillWidth().PadY(5).PadRight(12).Gap(10).Items(ui.Center).Children(func() {
-					ui.Text(row.C, item.plugin.Name).FontSize(13).Weight(gfx.WeightMedium).Color(w.pal.text).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
-					ui.Text(row.C, item.currentVersion+" → "+offeredVersion(item.plugin)).Mono().FontSize(11).Color(w.pal.muted).Shrink(0)
+					ui.Text(item.plugin.Name).FontSize(13).Weight(gfx.WeightMedium).Color(w.pal.text).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
+					ui.Text(item.currentVersion + " → " + offeredVersion(item.plugin)).Mono().FontSize(11).Color(w.pal.muted).Shrink(0)
 				})
 			}).Scrollbars().Label(title).FillWidth().MaxHeight(180)
 		})
 	}, func() {
-		cancelled = ui.Button(c, i18n.Shared(language, "desktop.marketplace.cancel")).Outline().Clicked()
-		started = ui.Button(c, i18n.Shared(language, "desktop.marketplace.updateAllStart")).AutoFocus().Clicked()
+		cancelled = ui.Button(i18n.Shared(language, "desktop.marketplace.cancel")).Outline().Clicked()
+		started = ui.Button(i18n.Shared(language, "desktop.marketplace.updateAllStart")).Primary().AutoFocus().Clicked()
 	})
 	switch {
 	case started:
-		c.After(func() {
+		ui.After(func() {
 			if w.updateAll == batch && batch.phase == updateAllConfirm {
 				batch.phase = updateAllRunning
 				batch.index = 0
@@ -269,11 +270,11 @@ func (w *window) pluginUpdateAllConfirmModal(c ui.C, language i18n.Language, bat
 			}
 		})
 	case closed || cancelled:
-		c.After(w.dismissUpdateAll)
+		ui.After(w.dismissUpdateAll)
 	}
 }
 
-func (w *window) pluginUpdateAllRunningModal(c ui.C, language i18n.Language, batch *pluginUpdateAllDialog) {
+func (w *window) pluginUpdateAllRunningModal(language i18n.Language, batch *pluginUpdateAllDialog) {
 	step := batch.step
 	if step == nil || batch.index >= len(batch.items) {
 		return
@@ -303,29 +304,30 @@ func (w *window) pluginUpdateAllRunningModal(c ui.C, language i18n.Language, bat
 	}
 
 	confirmed, skipped, cancelledAll := false, false, false
-	closed := ui.Modal(c.Part("update-all-running"), &batch.open, title,
+	ui.Part("update-all-running")
+	closed := ui.Modal(&batch.open, title,
 		ui.ModalSpec{Width: 620, Description: description}, func() {
-			ui.Column(c).FillWidth().Gap(8).Children(func() {
+			ui.Column().FillWidth().Gap(8).Children(func() {
 				if review != nil && !committing {
-					renderPluginInstallReviewConsent(c, language, &step.expanded, &step.details, review)
+					renderPluginInstallReviewConsent(language, &step.expanded, &step.details, review)
 				} else {
-					renderPluginInstallProgress(c, language, progress, committing, true)
+					renderPluginInstallProgress(language, progress, committing, true)
 				}
 			})
 		}, func() {
 			if committing && !preparingRuntime {
 				return
 			}
-			cancelledAll = ui.Button(c, i18n.Shared(language, "desktop.marketplace.updateAllCancelAll")).Outline().Clicked()
+			cancelledAll = ui.Button(i18n.Shared(language, "desktop.marketplace.updateAllCancelAll")).Outline().Clicked()
 			if review != nil && !committing {
-				skipped = ui.Button(c, i18n.Shared(language, "desktop.marketplace.updateAllSkip")).Outline().Clicked()
-				confirmed = ui.Button(c, i18n.Shared(language, "desktop.marketplace.confirmInstall")).AutoFocus().Clicked()
+				skipped = ui.Button(i18n.Shared(language, "desktop.marketplace.updateAllSkip")).Outline().Clicked()
+				confirmed = ui.Button(i18n.Shared(language, "desktop.marketplace.confirmInstall")).Primary().AutoFocus().Clicked()
 			}
 		})
 
 	switch {
 	case confirmed:
-		c.After(func() {
+		ui.After(func() {
 			if w.updateAll == batch && batch.step == step {
 				select {
 				case step.decision <- true:
@@ -334,7 +336,7 @@ func (w *window) pluginUpdateAllRunningModal(c ui.C, language i18n.Language, bat
 			}
 		})
 	case skipped:
-		c.After(func() {
+		ui.After(func() {
 			if w.updateAll == batch && batch.step == step {
 				select {
 				case step.decision <- false:
@@ -343,11 +345,11 @@ func (w *window) pluginUpdateAllRunningModal(c ui.C, language i18n.Language, bat
 			}
 		})
 	case closed || cancelledAll:
-		c.After(w.dismissUpdateAll)
+		ui.After(w.dismissUpdateAll)
 	}
 }
 
-func (w *window) pluginUpdateAllDoneModal(c ui.C, language i18n.Language, batch *pluginUpdateAllDialog) {
+func (w *window) pluginUpdateAllDoneModal(language i18n.Language, batch *pluginUpdateAllDialog) {
 	updated, skipped, failed := 0, 0, 0
 	var failedItems []updateAllItem
 	for _, result := range batch.results {
@@ -368,30 +370,31 @@ func (w *window) pluginUpdateAllDoneModal(c ui.C, language i18n.Language, batch 
 	}
 
 	done, retried := false, false
-	closed := ui.Modal(c.Part("update-all-done"), &batch.open, title, ui.ModalSpec{Width: 620}, func() {
-		ui.Column(c).FillWidth().Gap(10).Children(func() {
+	ui.Part("update-all-done")
+	closed := ui.Modal(&batch.open, title, ui.ModalSpec{Width: 620}, func() {
+		ui.Column().FillWidth().Gap(10).Children(func() {
 			summary := i18n.SharedFormat(language, "desktop.marketplace.updateAllSummary", map[string]string{
 				"updated": strconv.Itoa(updated),
 				"skipped": strconv.Itoa(skipped),
 				"failed":  strconv.Itoa(failed),
 			})
-			ui.Text(c, summary).FontSize(13).Weight(gfx.WeightMedium).Color(w.pal.text)
+			ui.Text(summary).FontSize(13).Weight(gfx.WeightMedium).Color(w.pal.text)
 			batch.list.Label = func(index int) string {
 				result := batch.results[index]
 				return result.item.plugin.Name + " " + offeredVersion(result.item.plugin)
 			}
-			ui.List(c, &batch.list, len(batch.results), func(row ui.ListRow) {
+			ui.List(&batch.list, len(batch.results), func(row ui.ListRow) {
 				result := batch.results[row.Index]
 				row.Element.FillWidth().PadY(5).PadRight(12).Children(func() {
-					ui.Column(row.C).FillWidth().Gap(3).Children(func() {
-						ui.Row(row.C).FillWidth().Gap(10).Items(ui.Center).Children(func() {
-							ui.Text(row.C, result.item.plugin.Name).FontSize(13).Weight(gfx.WeightMedium).Color(w.pal.text).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
-							ui.Text(row.C, offeredVersion(result.item.plugin)).Mono().FontSize(11).Color(w.pal.muted).Shrink(0)
+					ui.Column().FillWidth().Gap(3).Children(func() {
+						ui.Row().FillWidth().Gap(10).Items(ui.Center).Children(func() {
+							ui.Text(result.item.plugin.Name).FontSize(13).Weight(gfx.WeightMedium).Color(w.pal.text).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
+							ui.Text(offeredVersion(result.item.plugin)).Mono().FontSize(11).Color(w.pal.muted).Shrink(0)
 							status, color := updateAllStatusText(language, w.pal, result.kind)
-							ui.Text(row.C, status).FontSize(12).Weight(gfx.WeightMedium).Color(color).Shrink(0)
+							ui.Text(status).FontSize(12).Weight(gfx.WeightMedium).Color(color).Shrink(0)
 						})
 						if result.kind == updateAllResultFailed {
-							ui.Wrap(row.C, pluginInstallFailureText(language, result.failure)).FontSize(11).Color(w.pal.danger)
+							ui.Wrap(pluginInstallFailureText(language, result.failure)).FontSize(11).Color(w.pal.danger)
 						}
 					})
 				})
@@ -399,16 +402,16 @@ func (w *window) pluginUpdateAllDoneModal(c ui.C, language i18n.Language, batch 
 		})
 	}, func() {
 		if len(failedItems) > 0 {
-			done = ui.Button(c, i18n.Shared(language, "ui.close")).Outline().Clicked()
-			retried = ui.Button(c, i18n.Shared(language, "desktop.marketplace.updateAllRetryFailed")).AutoFocus().Clicked()
+			done = ui.Button(i18n.Shared(language, "ui.close")).Outline().Clicked()
+			retried = ui.Button(i18n.Shared(language, "desktop.marketplace.updateAllRetryFailed")).Primary().AutoFocus().Clicked()
 			return
 		}
-		done = ui.Button(c, i18n.Shared(language, "ui.done")).AutoFocus().Clicked()
+		done = ui.Button(i18n.Shared(language, "ui.done")).Primary().AutoFocus().Clicked()
 	})
 
 	switch {
 	case retried && len(failedItems) > 0:
-		c.After(func() {
+		ui.After(func() {
 			if w.updateAll == batch {
 				w.updateAll = &pluginUpdateAllDialog{
 					items:   failedItems,
@@ -420,7 +423,7 @@ func (w *window) pluginUpdateAllDoneModal(c ui.C, language i18n.Language, batch 
 			}
 		})
 	case closed || done:
-		c.After(w.dismissUpdateAll)
+		ui.After(w.dismissUpdateAll)
 	}
 }
 

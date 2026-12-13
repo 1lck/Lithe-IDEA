@@ -878,6 +878,6 @@ func TestLocalHistoryErrorLogsStripFilesystemPaths(t *testing.T) {
 
 func TestLocalHistoryDrawHandlesNilProjectSafely(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
-	h.app.drawLocalHistory(nil, nil)
-	h.app.drawLocalHistoryCreate(nil, nil)
+	h.app.drawLocalHistory(nil)
+	h.app.drawLocalHistoryCreate(nil)
 }

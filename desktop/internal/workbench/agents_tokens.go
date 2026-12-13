@@ -108,13 +108,13 @@ const (
 // ui.Container, which must be the root's own frame: the layout is measured there once and
 // passed down, never measured again by a part inside the root. The first paint of a frame
 // cannot measure it and is narrow.
-func agentLayoutAt(c ui.C) agentLayout {
+func agentLayoutAt() agentLayout {
 	switch {
-	case c.AtLeast(ui.Width(agentBreakpointWide)):
+	case ui.AtLeast(ui.Width(agentBreakpointWide)):
 		return agentLayoutWide
-	case c.AtLeast(ui.Width(agentBreakpointTab)):
+	case ui.AtLeast(ui.Width(agentBreakpointTab)):
 		return agentLayoutTab
-	case c.AtLeast(ui.Width(agentBreakpointMedium)):
+	case ui.AtLeast(ui.Width(agentBreakpointMedium)):
 		return agentLayoutMedium
 	}
 	return agentLayoutNarrow

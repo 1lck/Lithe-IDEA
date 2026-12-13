@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // resultTreeFocus drives Viva's real tree and each panel's selection adapter without
@@ -65,13 +66,13 @@ func newResultTreeFocus(t *testing.T, panel string) *resultTreeFocus {
 	theme := ui.LightTheme()
 	page := ui.NewPage(ui.PageConfig{
 		Theme: &theme, Invalidator: f.invalidator,
-		View: func(c ui.C) {
-			f.sync(c.Canvas())
-			ui.Tree(c, f.view, f.count(), f.row, func(i int) { ui.Text(c, f.row(i)) }).Scrollbars().Fill()
+		View: func() {
+			f.sync(ui.Canvas())
+			ui.Tree(f.view, f.count(), f.row, func(i int) { ui.Text(f.row(i)) }).Scrollbars().Fill()
 		},
 	})
 	var err error
-	f.driver, err = app.NewDriver(ui.Configure(page, app.Config{Width: 300, Height: 120, Invalidator: f.invalidator}), nil)
+	f.driver, err = app.NewDriver(desktop.Configure(page, app.Config{Width: 300, Height: 120, Invalidator: f.invalidator}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

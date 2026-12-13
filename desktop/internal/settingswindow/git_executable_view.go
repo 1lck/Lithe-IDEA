@@ -227,7 +227,7 @@ func (w *window) gitExecutableStatusText(language i18n.Language) string {
 // gitExecutableCard declares the IntelliJ IDEA-style Path to Git executable card at the top of
 // the Git settings page: shows the effective auto-detected or custom path & version, lets the
 // user browse and test a candidate without persisting, and explicitly save or reset to auto-detect.
-func (w *window) gitExecutableCard(c ui.C, language i18n.Language) {
+func (w *window) gitExecutableCard(language i18n.Language) {
 	if w.ctrl.opts.ProbeGitExecutable == nil && w.ctrl.opts.SetGitExecutable == nil {
 		return
 	}
@@ -243,17 +243,21 @@ func (w *window) gitExecutableCard(c ui.C, language i18n.Language) {
 	canSave := !d.busy && dirty && trimmed != ""
 	canTest := !d.busy && w.ctrl.opts.ProbeGitExecutable != nil
 
-	w.card(c, title, help, func() {
-		ui.Column(c).FillWidth().Gap(8).Children(func() {
-			ui.Row(c.Part("head")).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-				ui.Text(c, title).Weight(gfx.WeightMedium)
-				ui.Spacer(c)
-				ui.Text(c, w.gitExecutableStatusText(language)).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted).Ellipsis()
+	w.card(title, help, func() {
+		ui.Column().FillWidth().Gap(8).Children(func() {
+			ui.Part("head")
+			ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+				ui.Text(title).Weight(gfx.WeightMedium)
+				ui.Spacer()
+				ui.Text(w.gitExecutableStatusText(language)).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted).Ellipsis()
 			})
-			ui.Row(c.Part("edit")).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-				ui.TextField(c.Part("input"), &d.input, title, title).FillWidth().Grow(1).Disabled(d.busy)
-				if ui.Button(c.Part("browse"), i18n.Shared(language, "desktop.git.settings.executableBrowse")).Outline().Disabled(d.busy).Clicked() {
-					c.After(func() {
+			ui.Part("edit")
+			ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+				ui.Part("input")
+				ui.TextField(&d.input, title, title).FillWidth().Grow(1).Disabled(d.busy)
+				ui.Part("browse")
+				if ui.Button(i18n.Shared(language, "desktop.git.settings.executableBrowse")).Outline().Disabled(d.busy).Clicked() {
+					ui.After(func() {
 						paths, err := openGitExecutableFiles(app.OpenFileOptions{
 							Title: i18n.Shared(language, "desktop.git.settings.executableBrowseTitle"),
 						})
@@ -269,17 +273,20 @@ func (w *window) gitExecutableCard(c ui.C, language i18n.Language) {
 				if d.busy && d.work != nil && d.work.testOnly {
 					testLabel = i18n.Shared(language, "desktop.git.settings.executableTesting")
 				}
-				if ui.Button(c.Part("test"), testLabel).Outline().Disabled(!canTest).Clicked() {
+				ui.Part("test")
+				if ui.Button(testLabel).Outline().Disabled(!canTest).Clicked() {
 					candidate := trimmed
-					c.After(func() { w.startGitExecutableProbe(candidate, true) })
+					ui.After(func() { w.startGitExecutableProbe(candidate, true) })
 				}
-				if ui.Button(c.Part("save"), i18n.Shared(language, "desktop.git.settings.identitySave")).Disabled(!canSave).Clicked() {
+				ui.Part("save")
+				if ui.Button(i18n.Shared(language, "desktop.git.settings.identitySave")).Primary().Disabled(!canSave).Clicked() {
 					candidate := trimmed
-					c.After(func() { w.saveGitExecutable(candidate) })
+					ui.After(func() { w.saveGitExecutable(candidate) })
 				}
 				if configured != "" {
-					if ui.Button(c.Part("auto"), i18n.Shared(language, "desktop.git.settings.executableAutoReset")).Outline().Disabled(d.busy).Clicked() {
-						c.After(func() { w.saveGitExecutable("") })
+					ui.Part("auto")
+					if ui.Button(i18n.Shared(language, "desktop.git.settings.executableAutoReset")).Outline().Disabled(d.busy).Clicked() {
+						ui.After(func() { w.saveGitExecutable("") })
 					}
 				}
 			})
@@ -288,10 +295,10 @@ func (w *window) gitExecutableCard(c ui.C, language i18n.Language) {
 				if d.testIsError {
 					color = w.pal.danger
 				}
-				ui.Paragraph(c, d.testNote, 2).FontSize(w.theme.Metrics.FontSizeS).Color(color)
+				ui.Paragraph(d.testNote, 2).FontSize(w.theme.Metrics.FontSizeS).Color(color)
 			}
 			if d.failure != "" {
-				ui.Paragraph(c, d.failure, 2).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.danger)
+				ui.Paragraph(d.failure, 2).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.danger)
 			}
 		})
 	})

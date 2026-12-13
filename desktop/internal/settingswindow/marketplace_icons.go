@@ -60,7 +60,7 @@ func (s *marketplaceIcons) take() {
 	}
 }
 
-func (s *marketplaceIcons) lookup(c ui.C, address string) (gfx.Icon, bool) {
+func (s *marketplaceIcons) lookup(address string) (gfx.Icon, bool) {
 	if s.load == nil || address == "" {
 		return gfx.Icon{}, false
 	}
@@ -107,7 +107,7 @@ func (s *marketplaceIcons) lookup(c ui.C, address string) (gfx.Icon, bool) {
 	}
 	entry.used = s.clock
 	if !entry.done {
-		ui.Effect(c, entry.effect, address)
+		ui.Effect(entry.effect, address)
 	}
 	return entry.icon, len(entry.icon.Commands) > 0 || len(entry.icon.Layers) > 0
 }

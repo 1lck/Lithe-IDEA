@@ -30,7 +30,7 @@ func (a *App) copyDebugText(action, text string) {
 // debugThreadItems are the selected thread's items at the end of a stack frame's menu: the
 // picker above the stack fills its row, so the thread is reached through its frames. They copy
 // the thread's name and, when the adapter supports it, resume or pause that thread alone.
-func (a *App) debugThreadItems(c ui.C, menu *ui.MenuItems, p *project) {
+func (a *App) debugThreadItems(menu *ui.MenuItems, p *project) {
 	thread := threadIndexOf(p.debug.threads, p.debug.selectedThread)
 	if thread >= len(p.debug.threads) {
 		return
@@ -39,7 +39,7 @@ func (a *App) debugThreadItems(c ui.C, menu *ui.MenuItems, p *project) {
 	name, id := p.debug.threads[thread].Name, p.debug.threads[thread].ID
 	menu.Separator()
 	if menu.Item(i18n.Shared(lang, "native.copyThreadName")).Disabled(name == "").Clicked() {
-		c.After(func() { a.copyDebugText("debug.thread.copyName", name) })
+		ui.After(func() { a.copyDebugText("debug.thread.copyName", name) })
 	}
 	if command, enabled := canExecuteDebugThread(&p.debug, id); command != "" {
 		label := i18n.Shared(lang, "native.resumeThread")
@@ -47,7 +47,7 @@ func (a *App) debugThreadItems(c ui.C, menu *ui.MenuItems, p *project) {
 			label = i18n.Shared(lang, "native.pauseThread")
 		}
 		if menu.Item(label).Disabled(!enabled).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("debug.thread."+command, surfaceContextMenu)
 				a.executeDebugThread(p, id)
 			})
@@ -56,8 +56,8 @@ func (a *App) debugThreadItems(c ui.C, menu *ui.MenuItems, p *project) {
 }
 
 // debugFrameMenu is the menu of the stack frame at index, followed by its thread's items.
-func (a *App) debugFrameMenu(c ui.C, row ui.Box, p *project, index int) {
-	ui.ContextMenu(c, row, func(menu *ui.MenuItems) {
+func (a *App) debugFrameMenu(row ui.Box, p *project, index int) {
+	ui.ContextMenu(row, func(menu *ui.MenuItems) {
 		d := &p.debug
 		if index >= len(d.frames) {
 			return
@@ -66,15 +66,15 @@ func (a *App) debugFrameMenu(c ui.C, row ui.Box, p *project, index int) {
 		frame := d.frames[index]
 		menu.WidthRange(180, 260)
 		if menu.Item(i18n.Shared(lang, "native.copyMethodName")).Clicked() {
-			c.After(func() { a.copyDebugText("debug.frame.copyName", frame.Name) })
+			ui.After(func() { a.copyDebugText("debug.frame.copyName", frame.Name) })
 		}
 		if address := frame.InstructionPointerReference; address != "" {
 			if menu.Item(i18n.Shared(lang, "debugger.disassembly.copyAddress")).Clicked() {
-				c.After(func() { a.copyDebugText("debug.frame.copyAddress", address) })
+				ui.After(func() { a.copyDebugText("debug.frame.copyAddress", address) })
 			}
 			if d.capabilities != nil && d.capabilities.SupportsDisassembleRequest &&
 				menu.Item(i18n.Shared(lang, "debugger.disassembly.showDisassembly")).Disabled(d.state != "paused").Clicked() {
-				c.After(func() { a.showFrameDisassembly(p, index) })
+				ui.After(func() { a.showFrameDisassembly(p, index) })
 			}
 		}
 		if frame.SourcePath != "" {
@@ -82,14 +82,14 @@ func (a *App) debugFrameMenu(c ui.C, row ui.Box, p *project, index int) {
 			menu.Separator()
 			if menu.Item(i18n.Shared(lang, "native.copySourceLocation")).Clicked() {
 				location := frame.SourcePath + ":" + line + ":" + column
-				c.After(func() { a.copyDebugText("debug.frame.copyLocation", location) })
+				ui.After(func() { a.copyDebugText("debug.frame.copyLocation", location) })
 			}
 			if menu.Item(i18n.Shared(lang, "native.copyRelativeLocation")).Clicked() {
 				location := filepath.Base(frame.SourcePath) + ":" + line + ":" + column
-				c.After(func() { a.copyDebugText("debug.frame.copyRelativeLocation", location) })
+				ui.After(func() { a.copyDebugText("debug.frame.copyRelativeLocation", location) })
 			}
 		}
-		a.debugThreadItems(c, menu, p)
+		a.debugThreadItems(menu, p)
 	})
 }
 
@@ -104,8 +104,8 @@ func (a *App) showFrameDisassembly(p *project, index int) {
 }
 
 // debugInstructionMenu is the menu of one instruction of the disassembly.
-func (a *App) debugInstructionMenu(c ui.C, row ui.Box, p *project, instruction core.DebugInstruction) {
-	ui.ContextMenu(c, row, func(menu *ui.MenuItems) {
+func (a *App) debugInstructionMenu(row ui.Box, p *project, instruction core.DebugInstruction) {
+	ui.ContextMenu(row, func(menu *ui.MenuItems) {
 		d := &p.debug
 		lang := a.language()
 		menu.WidthRange(200, 280)
@@ -116,7 +116,7 @@ func (a *App) debugInstructionMenu(c ui.C, row ui.Box, p *project, instruction c
 				label = i18n.Shared(lang, "debugger.disassembly.removeBreakpoint")
 			}
 			if menu.Item(label).Clicked() {
-				c.After(func() {
+				ui.After(func() {
 					a.performed("debug.instruction.toggleBreakpoint", surfaceContextMenu)
 					a.toggleInstructionBreakpoint(p, address)
 				})
@@ -125,17 +125,17 @@ func (a *App) debugInstructionMenu(c ui.C, row ui.Box, p *project, instruction c
 		}
 		if d.capabilities != nil && d.capabilities.SupportsReadMemoryRequest &&
 			menu.Item(i18n.Shared(lang, "debugger.disassembly.readMemoryAtAddress")).Disabled(d.state != "paused" || d.memory.loading).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("debug.instruction.readMemory", surfaceContextMenu)
 				a.readDebugMemoryAt(p, address)
 			})
 		}
 		if menu.Item(i18n.Shared(lang, "debugger.disassembly.copyAddress")).Clicked() {
-			c.After(func() { a.copyDebugText("debug.instruction.copyAddress", address) })
+			ui.After(func() { a.copyDebugText("debug.instruction.copyAddress", address) })
 		}
 		if menu.Item(i18n.Shared(lang, "debugger.disassembly.copyInstruction")).Clicked() {
 			text := instruction.Instruction
-			c.After(func() { a.copyDebugText("debug.instruction.copyInstruction", text) })
+			ui.After(func() { a.copyDebugText("debug.instruction.copyInstruction", text) })
 		}
 	})
 }
@@ -143,15 +143,15 @@ func (a *App) debugInstructionMenu(c ui.C, row ui.Box, p *project, instruction c
 // debugVariableMenu is the menu of one variable, opened from its name or anywhere on its row:
 // Set Value selects the row, which shows the field that gives it a new value; Break on Field
 // Access watches it; Add to Watches evaluates its expression at each stop.
-func (a *App) debugVariableMenu(c ui.C, name ui.Box, p *project, node *debugVarNode) {
+func (a *App) debugVariableMenu(name ui.Box, p *project, node *debugVarNode) {
 	d := &p.debug
 	v := &d.vars
-	ui.ContextMenu(c, name, func(menu *ui.MenuItems) {
+	ui.ContextMenu(name, func(menu *ui.MenuItems) {
 		lang := a.language()
 		menu.WidthRange(180, 260)
 		edits := canEditDebugVariable(d, node)
 		if edits && menu.Item(i18n.Shared(lang, "native.setValue")).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("debug.variable.setValue", surfaceContextMenu)
 				if a.project != p || !canEditDebugVariable(d, node) {
 					return
@@ -165,7 +165,7 @@ func (a *App) debugVariableMenu(c ui.C, name ui.Box, p *project, node *debugVarN
 		if !node.scope && node.parentRef > 0 && d.state == "paused" && d.capabilities != nil && d.capabilities.SupportsDataBreakpoints &&
 			menu.Item(i18n.Shared(lang, "native.breakOnFieldAccess")).Clicked() {
 			name, parent := node.name, node.parentRef
-			c.After(func() {
+			ui.After(func() {
 				a.performed("debug.variable.breakOnAccess", surfaceContextMenu)
 				a.requestDataBreakpoint(p, name, parent)
 			})
@@ -174,24 +174,24 @@ func (a *App) debugVariableMenu(c ui.C, name ui.Box, p *project, node *debugVarN
 			menu.Separator()
 			if menu.Item(i18n.Shared(lang, "native.copyValue")).Clicked() {
 				value := node.value
-				c.After(func() { a.copyDebugText("debug.variable.copyValue", value) })
+				ui.After(func() { a.copyDebugText("debug.variable.copyValue", value) })
 			}
 			expression := node.evaluateName
 			if expression == "" {
 				expression = node.name
 			}
 			if menu.Item(i18n.Shared(lang, "native.copyExpression")).Clicked() {
-				c.After(func() { a.copyDebugText("debug.variable.copyExpression", expression) })
+				ui.After(func() { a.copyDebugText("debug.variable.copyExpression", expression) })
 			}
 		}
 		if menu.Item(i18n.Shared(lang, "native.copyName")).Clicked() {
 			name := node.name
-			c.After(func() { a.copyDebugText("debug.variable.copyName", name) })
+			ui.After(func() { a.copyDebugText("debug.variable.copyName", name) })
 		}
 		if watched := node.evaluateName; !node.scope && watched != "" {
 			menu.Separator()
 			if menu.Item(i18n.Shared(lang, "native.addToWatches")).Disabled(d.state != "paused").Clicked() {
-				c.After(func() {
+				ui.After(func() {
 					if a.project != p || d.activeSession() == nil || d.state != "paused" {
 						return
 					}
@@ -204,8 +204,8 @@ func (a *App) debugVariableMenu(c ui.C, name ui.Box, p *project, node *debugVarN
 }
 
 // debugWatchMenu is the menu of the watch at index.
-func (a *App) debugWatchMenu(c ui.C, row ui.Box, p *project, index int) {
-	ui.ContextMenu(c, row, func(menu *ui.MenuItems) {
+func (a *App) debugWatchMenu(row ui.Box, p *project, index int) {
+	ui.ContextMenu(row, func(menu *ui.MenuItems) {
 		t, w := a.text.Debug, &p.debug.watch
 		if index >= len(w.entries) {
 			return
@@ -214,27 +214,27 @@ func (a *App) debugWatchMenu(c ui.C, row ui.Box, p *project, index int) {
 		entry := w.entries[index]
 		menu.WidthRange(160, 240)
 		if menu.Item(i18n.Shared(lang, "native.refreshWatches")).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("debug.watch.refresh", surfaceContextMenu)
 				a.refreshDebugWatches(p)
 			})
 		}
 		if menu.Item(i18n.Shared(lang, "native.editWatch")).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("debug.watch.edit", surfaceContextMenu)
 				w.beginEdit(index)
 			})
 		}
 		menu.Separator()
 		if menu.Item(i18n.Shared(lang, "native.copyValue")).Disabled(entry.value == "").Clicked() {
-			c.After(func() { a.copyDebugText("debug.watch.copyValue", entry.value) })
+			ui.After(func() { a.copyDebugText("debug.watch.copyValue", entry.value) })
 		}
 		if menu.Item(i18n.Shared(lang, "native.copyExpression")).Clicked() {
-			c.After(func() { a.copyDebugText("debug.watch.copyExpression", entry.expression) })
+			ui.After(func() { a.copyDebugText("debug.watch.copyExpression", entry.expression) })
 		}
 		menu.Separator()
 		if menu.Item(t.RemoveWatch).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("debug.watch.remove", surfaceContextMenu)
 				a.removeDebugWatch(p, index)
 			})
@@ -243,39 +243,39 @@ func (a *App) debugWatchMenu(c ui.C, row ui.Box, p *project, index int) {
 }
 
 // debugBreakpointMenu is the menu of the line breakpoint in path at line.
-func (a *App) debugBreakpointMenu(c ui.C, row ui.Box, p *project, path string, line int64, disabled bool) {
-	ui.ContextMenu(c, row, func(menu *ui.MenuItems) {
+func (a *App) debugBreakpointMenu(row ui.Box, p *project, path string, line int64, disabled bool) {
+	ui.ContextMenu(row, func(menu *ui.MenuItems) {
 		t := a.text.Debug
 		lang := a.language()
 		menu.WidthRange(160, 240)
 		if menu.Item(t.Breakpoint.Edit).Clicked() {
-			c.After(func() { a.openBreakpointEdit(p, path, line) })
+			ui.After(func() { a.openBreakpointEdit(p, path, line) })
 		}
 		toggle, action := i18n.Shared(lang, "debugger.disableBreakpoint"), "debug.breakpoint.disable"
 		if disabled {
 			toggle, action = i18n.Shared(lang, "debugger.enableBreakpoint"), "debug.breakpoint.enable"
 		}
 		if menu.Item(toggle).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed(action, surfaceContextMenu)
 				a.setBreakpointEnabled(p, path, line, disabled)
 			})
 		}
 		if menu.Item(i18n.Shared(lang, "git.jumpToSource")).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("debug.breakpoint.jumpToSource", surfaceContextMenu)
 				a.openFileAtPosition(p, path, int(max(line-1, 0)), 0)
 			})
 		}
 		menu.Separator()
 		if menu.Item(i18n.Shared(lang, "debugger.removeBreakpoint")).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("debug.breakpoint.remove", surfaceContextMenu)
 				a.removeBreakpoint(p, path, line)
 			})
 		}
 		if menu.Item(i18n.Shared(lang, "native.removeAll")).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("debug.breakpoint.removeAll", surfaceContextMenu)
 				a.removeAllBreakpoints(p)
 			})

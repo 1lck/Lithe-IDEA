@@ -13,16 +13,16 @@ import (
 
 // versionControlPage is the title, a line on what the page lists and the directory of the
 // version control systems' pages.
-func (w *window) versionControlPage(c ui.C) {
+func (w *window) versionControlPage() {
 	b := &w.bp
 	language := w.marketLanguage()
-	ui.Scroll(c).Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).Background(b.surface).Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(buildPageWidth).PadSides(buildPagePadTop, buildPagePadX, buildPagePadEnd, buildPagePadX).Children(func() {
-			ui.Text(c, titleOf(&w.text.Settings, pageVersionControl)).FontSize(buildHeading).Weight(gfx.WeightBold).Color(b.text).Ellipsis()
-			ui.Row(c).Height(4).Shrink(0)
-			ui.Wrap(c, i18n.Shared(language, "desktop.versionControlSettings.intro")).FontSize(buildSmall).Color(b.sub)
-			ui.Row(c).Height(12).Shrink(0)
-			w.directory(c, []directoryEntry{{
+	ui.Scroll().Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).Background(b.surface).Children(func() {
+		ui.Column().FillWidth().MaxWidth(buildPageWidth).PadSides(buildPagePadTop, buildPagePadX, buildPagePadEnd, buildPagePadX).Children(func() {
+			ui.Text(titleOf(&w.text.Settings, pageVersionControl)).FontSize(buildHeading).Weight(gfx.WeightBold).Color(b.text).Ellipsis()
+			ui.Row().Height(4).Shrink(0)
+			ui.Wrap(i18n.Shared(language, "desktop.versionControlSettings.intro")).FontSize(buildSmall).Color(b.sub)
+			ui.Row().Height(12).Shrink(0)
+			w.directory([]directoryEntry{{
 				key: "git", tile: gitTile, icon: icons.GitBranch, title: titleOf(&w.text.Settings, pageGit),
 				desc: i18n.Shared(language, "desktop.versionControlSettings.directoryGit"),
 				open: func() { w.selectSettingsPage(pageGit, "") },
@@ -37,7 +37,7 @@ func (w *window) versionControlPage(c ui.C) {
 
 // gitPage holds source-backed Git configuration and Lithe's Git presentation preferences.
 // Opening it writes nothing; config edits require Save/Reset while UI switches apply at once.
-func (w *window) gitPage(c ui.C) {
+func (w *window) gitPage() {
 	language := w.marketLanguage()
 	gutterTitle := i18n.Shared(language, "desktop.git.settings.gutter")
 	blameTitle := i18n.Shared(language, "desktop.git.settings.blame")
@@ -49,51 +49,56 @@ func (w *window) gitPage(c ui.C) {
 	parentsTitle := i18n.Shared(language, "desktop.git.settings.parentReferences")
 	autoUpdate := w.sess.values.AutoUpdateRejectedPush
 	autoUpdateTitle := i18n.Shared(language, "desktop.git.settings.autoUpdateRejectedPush")
-	w.pageScroll(c, pageGit, func() {
-		w.gitExecutableCard(c, language)
-		w.gitExecutionCard(c, language)
-		w.gitIdentityCard(c, language)
-		w.gitSigningCard(c, language)
-		w.card(c, i18n.Shared(language, "desktop.git.settings.workspaceSection"), i18n.Shared(language, "desktop.git.settings.workspaceSectionHelp"), func() {
-			ui.Column(c).FillWidth().Gap(8).Children(func() {
-				w.settingsRow(c, gutterTitle, i18n.Shared(language, "desktop.git.settings.gutterHelp"), func() {
-					if ui.Switch(c.Part("gutter"), &gutter, "").Label(gutterTitle).Changed() {
+	w.pageScroll(pageGit, func() {
+		w.gitExecutableCard(language)
+		w.gitExecutionCard(language)
+		w.gitIdentityCard(language)
+		w.gitSigningCard(language)
+		w.card(i18n.Shared(language, "desktop.git.settings.workspaceSection"), i18n.Shared(language, "desktop.git.settings.workspaceSectionHelp"), func() {
+			ui.Column().FillWidth().Gap(8).Children(func() {
+				w.settingsRow(gutterTitle, i18n.Shared(language, "desktop.git.settings.gutterHelp"), func() {
+					ui.Part("gutter")
+					if ui.Switch(&gutter, "").Label(gutterTitle).Changed() {
 						w.setHideGitGutter(!gutter, false)
 					}
 				})
-				w.settingsRow(c, blameTitle, i18n.Shared(language, "desktop.git.settings.blameHelp"), func() {
-					if ui.Switch(c.Part("blame"), &blame, "").Label(blameTitle).Changed() {
+				w.settingsRow(blameTitle, i18n.Shared(language, "desktop.git.settings.blameHelp"), func() {
+					ui.Part("blame")
+					if ui.Switch(&blame, "").Label(blameTitle).Changed() {
 						w.setInlineGitBlame(blame, false)
 					}
 				})
-				w.settingsRow(c, changeListsTitle, i18n.Shared(language, "desktop.git.settings.changeListsHelp"), func() {
-					if ui.Switch(c.Part("changeLists"), &changeLists, "").Label(changeListsTitle).Changed() {
+				w.settingsRow(changeListsTitle, i18n.Shared(language, "desktop.git.settings.changeListsHelp"), func() {
+					ui.Part("changeLists")
+					if ui.Switch(&changeLists, "").Label(changeListsTitle).Changed() {
 						w.setHideChangeLists(!changeLists, false)
 					}
 				})
-				w.settingsRow(c, parentsTitle, i18n.Shared(language, "desktop.git.settings.parentReferencesHelp"), func() {
-					if ui.Switch(c.Part("parentReferences"), &parents, "").Label(parentsTitle).Changed() {
+				w.settingsRow(parentsTitle, i18n.Shared(language, "desktop.git.settings.parentReferencesHelp"), func() {
+					ui.Part("parentReferences")
+					if ui.Switch(&parents, "").Label(parentsTitle).Changed() {
 						w.setHideParentReferences(!parents, false)
 					}
 				})
-				w.settingsRow(c, autoUpdateTitle, i18n.Shared(language, "desktop.git.settings.autoUpdateRejectedPushHelp"), func() {
-					if ui.Switch(c.Part("autoUpdateRejectedPush"), &autoUpdate, "").Label(autoUpdateTitle).Changed() {
+				w.settingsRow(autoUpdateTitle, i18n.Shared(language, "desktop.git.settings.autoUpdateRejectedPushHelp"), func() {
+					ui.Part("autoUpdateRejectedPush")
+					if ui.Switch(&autoUpdate, "").Label(autoUpdateTitle).Changed() {
 						w.setAutoUpdateRejectedPush(autoUpdate)
 					}
 				})
 			})
 		})
-		w.gitLogLimitsCard(c, language)
-		w.gitConsoleCards(c, language)
+		w.gitLogLimitsCard(language)
+		w.gitConsoleCards(language)
 	})
 }
 
-func (w *window) gitHubPage(c ui.C) {
-	w.pageScroll(c, pageGitHub, func() {
+func (w *window) gitHubPage() {
+	w.pageScroll(pageGitHub, func() {
 		account := w.ctrl.opts.GitHub
 		if account == nil {
 			account = &GitHubAccount{}
 		}
-		w.gitHubCard(c, w.marketLanguage(), account)
+		w.gitHubCard(w.marketLanguage(), account)
 	})
 }

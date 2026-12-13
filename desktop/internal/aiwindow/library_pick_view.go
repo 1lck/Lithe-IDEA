@@ -16,18 +16,20 @@ const menuLibraryScope usageMenu = 100
 
 // pickBox is the checkbox at the start of an item's row that selects it. found says the row is of
 // an item agents hold outside the library.
-func (w *window) pickBox(c ui.C, tab libraryTab, key, name string, found bool) {
+func (w *window) pickBox(tab libraryTab, key, name string, found bool) {
 	l := &w.model.library
 	on := l.picked(tab, key)
 	if found {
 		on = l.foundPicked(tab, key)
 	}
 	label := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.pick.row", map[string]string{"name": name})
-	ui.Row(c.Part("pick")).Size(pickSlot, pickSlot).Shrink(0).Center().Children(func() {
-		box := ui.Checkbox(c.Part("box"), &on, "").Label(label)
+	ui.Part("pick")
+	ui.Row().Size(pickSlot, pickSlot).Shrink(0).Center().Children(func() {
+		ui.Part("box")
+		box := ui.Checkbox(&on, "").Label(label)
 		if box.Changed() {
 			want := on
-			c.After(func() {
+			ui.After(func() {
 				if found {
 					l.setFoundPicked(tab, key, want)
 				} else {
@@ -41,27 +43,29 @@ func (w *window) pickBox(c ui.C, tab libraryTab, key, name string, found bool) {
 // itemsHead is the head of a tab's list of items: the checkbox that selects every item shown, or
 // clears the selection, in line with the rows' checkboxes under it, then the title with how many
 // items there are, and what trailing declares.
-func (w *window) itemsHead(c ui.C, tab libraryTab, title, note string, trailing func()) {
+func (w *window) itemsHead(tab libraryTab, title, note string, trailing func()) {
 	p := &w.pal
 	l := &w.model.library
 	keys := l.shownKeys(tab)
 	picked := len(l.pick.rows[tab])
 	all := len(keys) > 0 && picked == len(keys)
-	ui.Row(c).FillWidth().Height(30).Shrink(0).PadTop(6).Gap(10).Items(ui.Center).Children(func() {
+	ui.Row().FillWidth().Height(30).Shrink(0).PadTop(6).Gap(10).Items(ui.Center).Children(func() {
 		on := all
 		label := i18n.Shared(w.lang, "desktop.aiWindow.library.pick.all")
-		ui.Row(c.Part("all")).Size(pickSlot, pickSlot).Shrink(0).Center().MarginLeft(itemInset + 1).Children(func() {
-			box := ui.Checkbox(c.Part("box"), &on, "").Label(label).Mixed(picked > 0 && !all).Tooltip(label)
+		ui.Part("all")
+		ui.Row().Size(pickSlot, pickSlot).Shrink(0).Center().MarginLeft(itemInset + 1).Children(func() {
+			ui.Part("box")
+			box := ui.Checkbox(&on, "").Label(label).Mixed(picked > 0 && !all).Tooltip(label)
 			if box.Changed() {
 				want := on
-				c.After(func() { l.pickAll(tab, want) })
+				ui.After(func() { l.pickAll(tab, want) })
 			}
 		})
-		ui.Text(c, title).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg).Shrink(0)
+		ui.Text(title).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg).Shrink(0)
 		if note != "" {
-			ui.Text(c, note).FontSize(11.5).Color(p.faint).Ellipsis().Shrink(1).MinWidth(0)
+			ui.Text(note).FontSize(11.5).Color(p.faint).Ellipsis().Shrink(1).MinWidth(0)
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		if trailing != nil {
 			trailing()
 		}
@@ -78,7 +82,7 @@ func (w *window) pickCountText(n int) string {
 // selected: how many, the agents its buttons change, and the buttons that turn the items on or off
 // there and remove them; for selected items agents hold outside the library, the button that
 // brings them in. It sits over the bar of unsaved instructions when that shows too.
-func (w *window) libraryPickBar(c ui.C) {
+func (w *window) libraryPickBar() {
 	p := &w.pal
 	l := &w.model.library
 	tab := l.tab
@@ -107,14 +111,16 @@ func (w *window) libraryPickBar(c ui.C) {
 	if found {
 		total = len(keys)
 	}
-	ui.Row(c.Part("pickbar")).Absolute().Left(0).Right(0).Bottom(bottom).Justify(ui.Center).Children(func() {
-		ui.Row(c).Shrink(0).PadSides(7, 8, 7, 12).Gap(8).Radius(11).Background(p.pop).Border(1, p.line).Shadow(gfx.ShadowMD).
+	ui.Part("pickbar")
+	ui.Row().Absolute().Left(0).Right(0).Bottom(bottom).Justify(ui.Center).Children(func() {
+		ui.Row().Shrink(0).PadSides(7, 8, 7, 12).Gap(8).Radius(11).Background(p.pop).Border(1, p.line).Shadow(gfx.ShadowMD).
 			Items(ui.Center).Children(func() {
 			on := shown == total
-			box := ui.Checkbox(c.Part("all"), &on, "").Label(i18n.Shared(w.lang, "desktop.aiWindow.library.pick.all")).Mixed(shown > 0 && shown < total)
+			ui.Part("all")
+			box := ui.Checkbox(&on, "").Label(i18n.Shared(w.lang, "desktop.aiWindow.library.pick.all")).Mixed(shown > 0 && shown < total)
 			if box.Changed() {
 				want := on
-				c.After(func() {
+				ui.After(func() {
 					if found {
 						l.pickFoundAll(tab, want)
 					} else {
@@ -122,24 +128,27 @@ func (w *window) libraryPickBar(c ui.C) {
 					}
 				})
 			}
-			ui.Text(c, w.pickCountText(shown)).FontSize(12).Weight(gfx.WeightMedium).Color(p.fg)
+			ui.Text(w.pickCountText(shown)).FontSize(12).Weight(gfx.WeightMedium).Color(p.fg)
 			if found {
 				busy := l.libraryFull(tab) || l.busy(tabBusyKey(tab)) || shown == 0
-				if w.textButton(c.Part("import"), i18n.Shared(w.lang, "desktop.aiWindow.library.pick.import"), icons.Download, buttonPrimary, busy) {
+				ui.Part("import")
+				if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.pick.import"), icons.Download, buttonPrimary, busy) {
 					picked := make([]string, 0, shown)
 					for _, key := range keys {
 						if l.foundPicked(tab, key) {
 							picked = append(picked, key)
 						}
 					}
-					c.After(func() { w.model.importFound(tab, picked) })
+					ui.After(func() { w.model.importFound(tab, picked) })
 				}
 			} else {
-				w.batchButtons(c, tab, keys)
+				w.batchButtons(tab, keys)
 			}
-			ui.Row(c.Part("rule")).Width(1).Height(16).Shrink(0).Background(p.line)
-			if w.iconButton(c.Part("clear"), icons.X, i18n.Shared(w.lang, "desktop.aiWindow.library.pick.clear"), false) {
-				c.After(func() { l.pickAll(tab, false) })
+			ui.Part("rule")
+			ui.Row().Width(1).Height(16).Shrink(0).Background(p.line)
+			ui.Part("clear")
+			if w.iconButton(icons.X, i18n.Shared(w.lang, "desktop.aiWindow.library.pick.clear"), false) {
+				ui.After(func() { l.pickAll(tab, false) })
 			}
 		})
 	})
@@ -147,27 +156,31 @@ func (w *window) libraryPickBar(c ui.C) {
 
 // batchButtons are the buttons of the bar over selected library items: the agents they change, turn
 // on, turn off, and remove.
-func (w *window) batchButtons(c ui.C, tab libraryTab, keys []string) {
+func (w *window) batchButtons(tab libraryTab, keys []string) {
 	l := &w.model.library
 	m := w.model
 	busy := m.batchBusy(tab)
-	w.scopeMenu(c.Part("scope"), tab)
+	ui.Part("scope")
+	w.scopeMenu(tab)
 	_, on := m.batchChanges(tab, keys, true)
-	if w.textButton(c.Part("on"), i18n.Shared(w.lang, "desktop.aiWindow.library.pick.turnOn"), icons.Check, buttonAction, busy || len(on) == 0) {
-		c.After(func() { m.batchApply(tab, true) })
+	ui.Part("on")
+	if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.pick.turnOn"), icons.Check, buttonAction, busy || len(on) == 0) {
+		ui.After(func() { m.batchApply(tab, true) })
 	}
 	_, off := m.batchChanges(tab, keys, false)
-	if w.textButton(c.Part("off"), i18n.Shared(w.lang, "desktop.aiWindow.library.pick.turnOff"), icons.X, buttonAction, busy || len(off) == 0) {
-		c.After(func() { m.batchApply(tab, false) })
+	ui.Part("off")
+	if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.pick.turnOff"), icons.X, buttonAction, busy || len(off) == 0) {
+		ui.After(func() { m.batchApply(tab, false) })
 	}
-	if w.textButton(c.Part("remove"), i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), icons.Trash2, buttonDanger, busy || l.saving) {
-		c.After(func() { w.batchRemoveAsk(tab, keys) })
+	ui.Part("remove")
+	if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), icons.Trash2, buttonDanger, busy || l.saving) {
+		ui.After(func() { w.batchRemoveAsk(tab, keys) })
 	}
 }
 
 // scopeMenu is the button and the menu that pick the agents the batch buttons change: every agent
 // that can take the tab's items, or one of them.
-func (w *window) scopeMenu(c ui.C, tab libraryTab) {
+func (w *window) scopeMenu(tab libraryTab) {
 	l := &w.model.library
 	category := tabCategory(tab)
 	label := i18n.Shared(w.lang, "desktop.aiWindow.library.filter.allAgents")
@@ -178,10 +191,11 @@ func (w *window) scopeMenu(c ui.C, tab libraryTab) {
 		which: menuLibraryScope, label: label, icon: icons.Bot, active: l.pick.scope != "",
 		tooltip: i18n.Shared(w.lang, "desktop.aiWindow.library.pick.scope"), width: menuWidth,
 	}
-	w.dropdown(c, spec, func() {
-		ui.Column(c).FillWidth().Gap(1).Children(func() {
-			if w.menuRow(c.Part("all"), i18n.Shared(w.lang, "desktop.aiWindow.library.filter.allAgents"), l.pick.scope == "", nil, "") {
-				c.After(func() {
+	w.dropdown(spec, func() {
+		ui.Column().FillWidth().Gap(1).Children(func() {
+			ui.Part("all")
+			if w.menuRow(i18n.Shared(w.lang, "desktop.aiWindow.library.filter.allAgents"), l.pick.scope == "", nil, "") {
+				ui.After(func() {
 					w.controls.menu = menuNone
 					l.pick.scope = ""
 				})
@@ -191,9 +205,10 @@ func (w *window) scopeMenu(c ui.C, tab libraryTab) {
 					continue
 				}
 				key := agent.Agent
-				lead := func() { w.agentIcon(c, key, 14) }
-				if w.menuRow(c.Key(key), w.libraryName(agent), l.pick.scope == key, lead, "") {
-					c.After(func() {
+				lead := func() { w.agentIcon(key, 14) }
+				ui.Key(key)
+				if w.menuRow(w.libraryName(agent), l.pick.scope == key, lead, "") {
+					ui.After(func() {
 						w.controls.menu = menuNone
 						l.pick.scope = key
 					})
@@ -206,7 +221,7 @@ func (w *window) scopeMenu(c ui.C, tab libraryTab) {
 // giveField is the choice, in the dialog that adds a server, of the agents it is also turned on
 // for once saved: one button for each agent that takes servers, lit while ticked, and dimmed with
 // why in its tooltip while the agent cannot take this one.
-func (w *window) giveField(c ui.C) {
+func (w *window) giveField() {
 	p := &w.pal
 	l := &w.model.library
 	d := &l.server
@@ -216,16 +231,19 @@ func (w *window) giveField(c ui.C) {
 			shown = append(shown, agent)
 		}
 	}
-	ui.Column(c).FillWidth().Gap(5).Children(func() {
-		ui.Row(c.Part("head")).FillWidth().Gap(4).Items(ui.Center).Children(func() {
-			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.give")).FontSize(11.5).Weight(gfx.WeightMedium).Color(p.fg2)
-			w.infoButton(c.Part("note"), i18n.Shared(w.lang, "desktop.aiWindow.library.servers.giveNote"))
+	ui.Column().FillWidth().Gap(5).Children(func() {
+		ui.Part("head")
+		ui.Row().FillWidth().Gap(4).Items(ui.Center).Children(func() {
+			ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.library.servers.give")).FontSize(11.5).Weight(gfx.WeightMedium).Color(p.fg2)
+			ui.Part("note")
+			w.infoButton(i18n.Shared(w.lang, "desktop.aiWindow.library.servers.giveNote"))
 		})
 		if len(shown) == 0 {
-			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.giveNone")).FontSize(12).Color(p.faint)
+			ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.library.servers.giveNone")).FontSize(12).Color(p.faint)
 			return
 		}
-		ui.Flow(c.Part("agents")).FillWidth().Gap(6).LineGap(6).Children(func() {
+		ui.Part("agents")
+		ui.Flow().FillWidth().Gap(6).LineGap(6).Children(func() {
 			for i, agent := range shown {
 				key := agent.Agent
 				tip, usable := w.chipTip(categoryServers, agent, agents.ItemOff, "")
@@ -234,7 +252,8 @@ func (w *window) giveField(c ui.C) {
 					usable = false
 				}
 				ticked := d.give[key] && usable
-				button := ui.ButtonBase(c.KeyInt(i), w.libraryName(agent)).Height(28).Shrink(0).PadX(9).Gap(6).Radius(7).Items(ui.Center).
+				ui.KeyInt(i)
+				button := ui.ButtonBase(w.libraryName(agent)).Height(28).Shrink(0).PadX(9).Gap(6).Radius(7).Items(ui.Center).
 					Focus(w.focusRing()).Disabled(!usable)
 				ink := p.fg2
 				switch {
@@ -247,14 +266,14 @@ func (w *window) giveField(c ui.C) {
 					button = button.Background(p.pill).Tooltip(tip)
 				}
 				button.Children(func() {
-					ui.Icon(c, w.agentGlyph(key)).Size(14, 14).Color(ink).Shrink(0)
-					ui.Text(c, w.libraryName(agent)).FontSize(12).Color(ink)
+					ui.Icon(w.agentGlyph(key)).Size(14, 14).Color(ink).Shrink(0)
+					ui.Text(w.libraryName(agent)).FontSize(12).Color(ink)
 					if ticked {
-						ui.Icon(c, icons.Check).Size(12, 12).Color(ink).Shrink(0)
+						ui.Icon(icons.Check).Size(12, 12).Color(ink).Shrink(0)
 					}
 				})
 				if button.Clicked() {
-					c.After(func() {
+					ui.After(func() {
 						if d.give == nil {
 							d.give = map[string]bool{}
 						}

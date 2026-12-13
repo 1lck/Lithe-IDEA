@@ -63,11 +63,13 @@ const limitStepMegabytes = 10
 
 // modeButton is one choice of the wildcard and regular expression switch: filled when it is
 // the list shown, outlined otherwise. It reports whether this paint delivers a click.
-func modeButton(c ui.C, part, label string, selected bool) bool {
+func modeButton(part, label string, selected bool) bool {
 	if selected {
-		return ui.Button(c.Part(part), label).Small().Clicked()
+		ui.Part(part)
+		return ui.Button(label).Primary().Small().Clicked()
 	}
-	return ui.Button(c.Part(part), label).Outline().Small().Clicked()
+	ui.Part(part)
+	return ui.Button(label).Outline().Small().Clicked()
 }
 
 // localHistoryPreviewKey is what one preview checks: the drafts' raw lines, so the line numbers
@@ -259,7 +261,7 @@ func (k localHistoryPreviewKey) previewRules() core.HistoryIgnoreRules {
 // files it does not record, with Core's built-in rules and the rules Core cannot read, and a
 // test path that says whether a file is recorded and whether Git ignores it. Opening it writes
 // nothing; Apply stores the rules and the limit, and Clear asks first.
-func (w *window) localHistoryCard(c ui.C) {
+func (w *window) localHistoryCard() {
 	language := w.marketLanguage()
 	d := &w.localHistory
 	stored := w.sess.values.LocalHistory
@@ -285,41 +287,43 @@ func (w *window) localHistoryCard(c ui.C) {
 	w.previewLocalHistory(key)
 
 	label := func(text string) {
-		ui.Row(c).WidthPercent(34).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
-			ui.Text(c, text).FontSize(12).Color(w.pal.text).Ellipsis()
+		ui.Row().WidthPercent(34).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
+			ui.Text(text).FontSize(12).Color(w.pal.text).Ellipsis()
 		})
 	}
-	w.card(c, i18n.Shared(language, "native.localHistory"), i18n.Shared(language, "desktop.settings.localHistory.help"), func() {
-		ui.Column(c).FillWidth().Gap(8).Children(func() {
-			ui.Row(c).FillWidth().Height(28).Items(ui.Center).Gap(12).Children(func() {
+	w.card(i18n.Shared(language, "native.localHistory"), i18n.Shared(language, "desktop.settings.localHistory.help"), func() {
+		ui.Column().FillWidth().Gap(8).Children(func() {
+			ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(12).Children(func() {
 				label(i18n.Shared(language, "native.used.variant3"))
 				switch {
 				case !storage.known:
 				case !storage.open:
-					ui.Wrap(c, i18n.Shared(language, "native.openAProjectToSeeHowMuchSpaceItsHistoryUses")).FontSize(12).Color(w.pal.muted).Grow(1).MinWidth(0)
+					ui.Wrap(i18n.Shared(language, "native.openAProjectToSeeHowMuchSpaceItsHistoryUses")).FontSize(12).Color(w.pal.muted).Grow(1).MinWidth(0)
 				default:
-					ui.Text(c, byteSize(storage.usage.UsedBytes)+" / "+byteSize(storage.usage.LimitBytes)).FontSize(12).Color(w.pal.text).Grow(1).MinWidth(0).Ellipsis()
+					ui.Text(byteSize(storage.usage.UsedBytes) + " / " + byteSize(storage.usage.LimitBytes)).FontSize(12).Color(w.pal.text).Grow(1).MinWidth(0).Ellipsis()
 					text := i18n.Shared(language, "native.clearProjectHistory")
 					if storage.clearing {
 						text = i18n.Shared(language, "native.clearing")
 					}
-					if ui.Button(c.Part("clear"), text).Outline().Small().Disabled(storage.clearing || storage.usage.UsedBytes == 0).Clicked() {
+					ui.Part("clear")
+					if ui.Button(text).Outline().Small().Disabled(storage.clearing || storage.usage.UsedBytes == 0).Clicked() {
 						d.confirmClear = true
 					}
 				}
 			})
 			if storage.clearFailed {
-				ui.Row(c).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-					ui.Wrap(c, i18n.Shared(language, "history.clearFailed")).FontSize(12).Color(w.pal.danger).Grow(1).MinWidth(0)
-					if ui.Button(c.Part("clear-retry"), i18n.Shared(language, "ui.retry")).Ghost().Small().Clicked() {
+				ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+					ui.Wrap(i18n.Shared(language, "history.clearFailed")).FontSize(12).Color(w.pal.danger).Grow(1).MinWidth(0)
+					ui.Part("clear-retry")
+					if ui.Button(i18n.Shared(language, "ui.retry")).Ghost().Small().Clicked() {
 						d.confirmClear = true
 					}
 				})
 			}
-			ui.Row(c).FillWidth().Height(28).Items(ui.Center).Gap(6).Children(func() {
-				ui.Row(c).WidthPercent(34).Shrink(1).MinWidth(0).Items(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, i18n.Shared(language, "native.limitPerProject")).FontSize(12).Color(w.pal.text).Ellipsis()
-					w.infoButton(c, i18n.Shared(language, "native.whenTheLimitIsReachedTheOldestVersionsAreRemovedFirst"))
+			ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(6).Children(func() {
+				ui.Row().WidthPercent(34).Shrink(1).MinWidth(0).Items(ui.Center).Gap(6).Children(func() {
+					ui.Text(i18n.Shared(language, "native.limitPerProject")).FontSize(12).Color(w.pal.text).Ellipsis()
+					w.infoButton(i18n.Shared(language, "native.whenTheLimitIsReachedTheOldestVersionsAreRemovedFirst"))
 				})
 				// An empty field keeps Core's default, which the placeholder shows once the
 				// project's history was measured.
@@ -327,9 +331,10 @@ func (w *window) localHistoryCard(c ui.C) {
 				if storage.open && stored.LimitMegabytes == 0 {
 					placeholder = strconv.FormatUint(storage.usage.LimitBytes>>20, 10)
 				}
-				ui.TextField(c.Part("limit"), &d.limit, i18n.Shared(language, "native.localHistoryLimitPerProject"), placeholder).Width(80)
+				ui.Part("limit")
+				ui.TextField(&d.limit, i18n.Shared(language, "native.localHistoryLimitPerProject"), placeholder).Width(80)
 				// i18n-exempt: unit: megabyte storage unit symbol
-				ui.Text(c, "MB").FontSize(12).Color(w.pal.text).Shrink(0)
+				ui.Text("MB").FontSize(12).Color(w.pal.text).Shrink(0)
 				// The stepper starts from the limit shown, or from Core's default when the field is empty.
 				stepLimit := func(delta int) {
 					current, err := strconv.Atoi(strings.TrimSpace(d.limit.Text()))
@@ -341,77 +346,84 @@ func (w *window) localHistoryCard(c ui.C) {
 					}
 					d.limit.SetText(strconv.Itoa(max(1, current+delta*limitStepMegabytes)))
 				}
-				if ui.Button(c.Part("limit-down"), "−").Outline().Small().Clicked() {
+				ui.Part("limit-down")
+				if ui.Button("−").Outline().Small().Clicked() {
 					stepLimit(-1)
 				}
-				if ui.Button(c.Part("limit-up"), "+").Outline().Small().Clicked() {
+				ui.Part("limit-up")
+				if ui.Button("+").Outline().Small().Clicked() {
 					stepLimit(1)
 				}
-				ui.Spacer(c)
+				ui.Spacer()
 			})
-			ui.Row(c).FillWidth().Height(28).Items(ui.Center).Gap(8).Children(func() {
+			ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(8).Children(func() {
 				// One list at a time, as IDEA's wildcard and regular expression switch.
-				if modeButton(c, "mode-wildcard", i18n.Shared(language, "native.wildcard"), !d.regexMode) {
+				if modeButton("mode-wildcard", i18n.Shared(language, "native.wildcard"), !d.regexMode) {
 					d.regexMode = false
 				}
-				if modeButton(c, "mode-regex", i18n.Shared(language, "native.regularExpression.variant2"), d.regexMode) {
+				if modeButton("mode-regex", i18n.Shared(language, "native.regularExpression.variant2"), d.regexMode) {
 					d.regexMode = true
 				}
-				ui.Spacer(c)
+				ui.Spacer()
 				if d.regexMode {
-					w.infoButton(c, i18n.Shared(language, "desktop.settings.localHistory.regexHelp"))
+					w.infoButton(i18n.Shared(language, "desktop.settings.localHistory.regexHelp"))
 				} else {
-					w.infoButton(c, i18n.Shared(language, "desktop.settings.localHistory.wildcardHelp")+" "+i18n.Shared(language, "desktop.settings.localHistory.builtInsHelp"))
+					w.infoButton(i18n.Shared(language, "desktop.settings.localHistory.wildcardHelp") + " " + i18n.Shared(language, "desktop.settings.localHistory.builtInsHelp"))
 				}
 			})
 			if d.regexMode {
+				ui.Part("regexes")
 				// i18n-exempt: example: regular expression pattern placeholder
-				ui.TextArea(c.Part("regexes"), &d.regexes, i18n.Shared(language, "native.regularExpressionIgnoreRules"), "(test|spec)/").FillWidth().Height(96)
+				ui.TextArea(&d.regexes, i18n.Shared(language, "native.regularExpressionIgnoreRules"), "(test|spec)/").FillWidth().Height(96)
 			} else {
+				ui.Part("patterns")
 				// i18n-exempt: example: wildcard glob pattern placeholder
-				ui.TextArea(c.Part("patterns"), &d.patterns, i18n.Shared(language, "native.wildcardIgnoreRules"), "**/generated/").FillWidth().Height(120)
+				ui.TextArea(&d.patterns, i18n.Shared(language, "native.wildcardIgnoreRules"), "**/generated/").FillWidth().Height(120)
 			}
 			if d.regexMode && preview != nil && shown.regexes == key.regexes {
 				for _, failure := range preview.RegexErrors {
 					text := i18n.SharedFormat(language, "native.lineLldIsNotAValidRegularExpressionAndIsSkipped", map[string]string{"arg1": strconv.Itoa(failure.Index + 1)})
-					ui.Wrap(c, text+" "+failure.Message).FontSize(12).Color(w.pal.danger)
+					ui.Wrap(text + " " + failure.Message).FontSize(12).Color(w.pal.danger)
 				}
 			}
-			ui.Row(c).FillWidth().Height(28).Items(ui.Center).Gap(12).Children(func() {
-				ui.Row(c).WidthPercent(34).Shrink(1).MinWidth(0).Items(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, i18n.Shared(language, "native.testPath")).FontSize(12).Color(w.pal.text).Ellipsis()
-					w.infoButton(c, i18n.Shared(language, "native.typeAPathInsideTheProjectToCheckItAgainstTheRulesAboveAsYouEditThemWhetherLocalH0f31e93916"))
+			ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(12).Children(func() {
+				ui.Row().WidthPercent(34).Shrink(1).MinWidth(0).Items(ui.Center).Gap(6).Children(func() {
+					ui.Text(i18n.Shared(language, "native.testPath")).FontSize(12).Color(w.pal.text).Ellipsis()
+					w.infoButton(i18n.Shared(language, "native.typeAPathInsideTheProjectToCheckItAgainstTheRulesAboveAsYouEditThemWhetherLocalH0f31e93916"))
 				})
+				ui.Part("path")
 				// i18n-exempt: example: relative file path placeholder
-				ui.TextField(c.Part("path"), &d.path, i18n.Shared(language, "native.testPath"), "src/generated/api.txt").Grow(1).MinWidth(0)
+				ui.TextField(&d.path, i18n.Shared(language, "native.testPath"), "src/generated/api.txt").Grow(1).MinWidth(0)
 			})
 			if key.path != "" && shown == key {
 				for _, line := range localHistoryVerdict(language, preview, previewErr) {
-					ui.Wrap(c, line.text).FontSize(12).Color(w.lineColor(line.tone))
+					ui.Wrap(line.text).FontSize(12).Color(w.lineColor(line.tone))
 				}
 			}
 			if d.failure != "" {
-				ui.Wrap(c, d.failure).FontSize(12).Color(w.pal.danger)
+				ui.Wrap(d.failure).FontSize(12).Color(w.pal.danger)
 			}
-			ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
-				ui.Spacer(c)
-				if ui.Button(c.Part("revert"), i18n.Shared(language, "desktop.settings.network.revert")).Outline().Clicked() {
+			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
+				ui.Spacer()
+				ui.Part("revert")
+				if ui.Button(i18n.Shared(language, "desktop.settings.network.revert")).Outline().Clicked() {
 					d.load(stored, d.builtIns)
 				}
-				if ui.Button(c.Part("apply"), i18n.Shared(language, "desktop.settings.network.apply")).Clicked() {
+				ui.Part("apply")
+				if ui.Button(i18n.Shared(language, "desktop.settings.network.apply")).Primary().Clicked() {
 					w.applyLocalHistory(language)
 				}
 			})
 		})
 	})
 	if d.confirmClear {
-		ui.Modal(c, &d.confirmClear, i18n.Shared(language, "native.clearThisProjectSLocalHistory"), ui.ModalSpec{}, func() {
-			ui.Wrap(c, i18n.Shared(language, "native.everySavedVersionOfThisProjectSFilesIsDeletedOpenFilesAreNotChanged")).FontSize(12).Color(w.pal.text)
+		ui.Modal(&d.confirmClear, i18n.Shared(language, "native.clearThisProjectSLocalHistory"), ui.ModalSpec{}, func() {
+			ui.Wrap(i18n.Shared(language, "native.everySavedVersionOfThisProjectSFilesIsDeletedOpenFilesAreNotChanged")).FontSize(12).Color(w.pal.text)
 		}, func() {
-			if ui.Button(c, i18n.Shared(language, "desktop.pluginSettings.actionCancel")).Outline().Clicked() {
+			if ui.Button(i18n.Shared(language, "desktop.pluginSettings.actionCancel")).Outline().Clicked() {
 				d.confirmClear = false
 			}
-			if ui.Button(c, i18n.Shared(language, "ui.clear")).Destructive().Clicked() {
+			if ui.Button(i18n.Shared(language, "ui.clear")).Danger().Clicked() {
 				d.confirmClear = false
 				w.clearLocalHistory()
 			}

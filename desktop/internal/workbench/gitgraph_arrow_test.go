@@ -509,8 +509,8 @@ func TestGraphArrowFocusRequiresVisibleWingInViewport(t *testing.T) {
 			sample := core.GraphRow{CommitHash: "source", Lane: 0, PrintElements: []core.GraphElement{edge}}
 			var list ui.ListState
 			var area ui.Box
-			screen := ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func(c ui.C) {
-				area = ui.List(c, &list, 3, func(row ui.ListRow) {
+			screen := ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func() {
+				area = ui.List(&list, 3, func(row ui.ListRow) {
 					row.Element.Height(logRowHeight).FillWidth()
 					if row.Index == 0 {
 						row.Element.Draw(func(d *ui.DrawContext) {

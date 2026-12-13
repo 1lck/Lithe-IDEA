@@ -149,33 +149,36 @@ func (a *App) settleLeftovers(ended, kept []processledger.Record, grace time.Dur
 }
 
 // drawStartupSweep declares the start-up confirmation while it is open.
-func (a *App) drawStartupSweep(c ui.C) {
+func (a *App) drawStartupSweep() {
 	s := &a.startupSweep
 	if !s.open {
 		return
 	}
 	language := a.language()
 	open := true
-	closed := ui.Modal(c, &open, i18n.Shared(language, "desktop.startupSweep.title"), ui.ModalSpec{Width: 460}, func() {
-		ui.Column(c.Part("startup-sweep")).FillWidth().Gap(8).Children(func() {
-			ui.Paragraph(c, i18n.SharedFormat(language, "desktop.startupSweep.body", map[string]string{"arg1": strconv.Itoa(len(s.leftovers))}), 4).
+	closed := ui.Modal(&open, i18n.Shared(language, "desktop.startupSweep.title"), ui.ModalSpec{Width: 460}, func() {
+		ui.Part("startup-sweep")
+		ui.Column().FillWidth().Gap(8).Children(func() {
+			ui.Paragraph(i18n.SharedFormat(language, "desktop.startupSweep.body", map[string]string{"arg1": strconv.Itoa(len(s.leftovers))}), 4).
 				FontSize(a.theme.Metrics.FontSizeS)
 			for _, record := range s.leftovers {
-				ui.Text(c, i18n.SharedFormat(language, "desktop.startupSweep.item", map[string]string{
+				ui.Text(i18n.SharedFormat(language, "desktop.startupSweep.item", map[string]string{
 					"arg1": startupSweepKindLabel(language, record.Kind), "arg2": strconv.Itoa(record.PID), "arg3": record.Command,
 				})).FontSize(a.theme.Metrics.FontSizeS).Ellipsis()
 			}
 		})
 	}, func() {
-		if ui.Button(c.Part("startup-sweep-keep"), i18n.Shared(language, "desktop.startupSweep.keep")).Outline().Clicked() {
-			c.After(func() { a.settleStartupSweep(false) })
+		ui.Part("startup-sweep-keep")
+		if ui.Button(i18n.Shared(language, "desktop.startupSweep.keep")).Outline().Clicked() {
+			ui.After(func() { a.settleStartupSweep(false) })
 		}
-		if ui.Button(c.Part("startup-sweep-end"), i18n.Shared(language, "desktop.startupSweep.end")).Clicked() {
-			c.After(func() { a.settleStartupSweep(true) })
+		ui.Part("startup-sweep-end")
+		if ui.Button(i18n.Shared(language, "desktop.startupSweep.end")).Primary().Clicked() {
+			ui.After(func() { a.settleStartupSweep(true) })
 		}
 	})
 	if closed {
-		c.After(func() { a.startupSweep.open = false })
+		ui.After(func() { a.startupSweep.open = false })
 	}
 }
 

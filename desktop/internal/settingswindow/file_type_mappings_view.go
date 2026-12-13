@@ -170,7 +170,7 @@ func (d *fileTypeMappingsDraft) customOverriddenSet() map[string]bool {
 	return overridden
 }
 
-func (w *window) fileTypeMappingsPage(c ui.C) {
+func (w *window) fileTypeMappingsPage() {
 	d := &w.fileTypeDraft
 	language := w.marketLanguage()
 	if d.scope == "" {
@@ -179,52 +179,54 @@ func (w *window) fileTypeMappingsPage(c ui.C) {
 	if d.work == nil {
 		w.startFileTypeMappings(&fileTypeMappingsWork{source: w.ctrl.opts.FileTypeMappings})
 	}
-	w.pageScroll(c, pageFileTypeMappings, func() {
-		w.card(c, i18n.Shared(language, "desktop.fileTypeMappings.pageTitle"), i18n.Shared(language, "desktop.fileTypeMappings.help"), func() {
+	w.pageScroll(pageFileTypeMappings, func() {
+		w.card(i18n.Shared(language, "desktop.fileTypeMappings.pageTitle"), i18n.Shared(language, "desktop.fileTypeMappings.help"), func() {
 			if !d.ready && d.busy {
-				ui.Text(c, i18n.Shared(language, "native.loading")).Muted().FontSize(12)
+				ui.Text(i18n.Shared(language, "native.loading")).Muted().FontSize(12)
 				return
 			}
-			w.fileTypeScopeHeader(c, d, language)
-			w.fileTypeAddRow(c, d, language)
-			w.fileTypeCustomList(c, d, language)
-			w.fileTypeActionBar(c, d, language)
+			w.fileTypeScopeHeader(d, language)
+			w.fileTypeAddRow(d, language)
+			w.fileTypeCustomList(d, language)
+			w.fileTypeActionBar(d, language)
 		})
-		w.fileTypeBuiltinsCard(c, d, language)
+		w.fileTypeBuiltinsCard(d, language)
 	})
 }
 
-func (w *window) fileTypeScopeHeader(c ui.C, d *fileTypeMappingsDraft, language i18n.Language) {
+func (w *window) fileTypeScopeHeader(d *fileTypeMappingsDraft, language i18n.Language) {
 	scopeLabel := func(scope string) string {
 		if scope == fileTypeScopeProject {
 			return i18n.Shared(language, "desktop.fileTypeMappings.scopeProject")
 		}
 		return i18n.Shared(language, "desktop.fileTypeMappings.scopeGlobal")
 	}
-	ui.Row(c).FillWidth().Items(ui.Center).Gap(10).Children(func() {
-		ui.Choice(c.Part("scope"), &d.scope, []string{fileTypeScopeGlobal, fileTypeScopeProject}, scopeLabel).Width(280).Shrink(1)
-		ui.Spacer(c)
-		if ui.Button(c.Part("reload"), i18n.Shared(language, "desktop.fileTypeMappings.refresh")).Outline().Small().Disabled(d.busy).Clicked() {
+	ui.Row().FillWidth().Items(ui.Center).Gap(10).Children(func() {
+		ui.Part("scope")
+		ui.Choice(&d.scope, []string{fileTypeScopeGlobal, fileTypeScopeProject}, scopeLabel).Width(280).Shrink(1)
+		ui.Spacer()
+		ui.Part("reload")
+		if ui.Button(i18n.Shared(language, "desktop.fileTypeMappings.refresh")).Outline().Small().Disabled(d.busy).Clicked() {
 			w.startFileTypeMappings(&fileTypeMappingsWork{source: w.ctrl.opts.FileTypeMappings})
 		}
 	})
 	sourcePath := d.working.GlobalConfigPath
 	if d.activeScope() == fileTypeScopeProject {
 		if !d.working.HasWorkspace {
-			ui.Wrap(c, i18n.Shared(language, "desktop.fileTypeMappings.noWorkspace")).FontSize(12).Color(w.pal.muted)
+			ui.Wrap(i18n.Shared(language, "desktop.fileTypeMappings.noWorkspace")).FontSize(12).Color(w.pal.muted)
 			return
 		}
 		sourcePath = d.working.ProjectConfigPath
 	}
 	if sourcePath != "" {
-		ui.Row(c).FillWidth().Items(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, i18n.Shared(language, "desktop.fileTypeMappings.sourcePath")+":").FontSize(11).Color(w.pal.muted).Shrink(0)
-			ui.Text(c, sourcePath).FontSize(11).Color(w.pal.muted).Ellipsis().Grow(1)
+		ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
+			ui.Text(i18n.Shared(language, "desktop.fileTypeMappings.sourcePath") + ":").FontSize(11).Color(w.pal.muted).Shrink(0)
+			ui.Text(sourcePath).FontSize(11).Color(w.pal.muted).Ellipsis().Grow(1)
 		})
 	}
 }
 
-func (w *window) fileTypeAddRow(c ui.C, d *fileTypeMappingsDraft, language i18n.Language) {
+func (w *window) fileTypeAddRow(d *fileTypeMappingsDraft, language i18n.Language) {
 	editable := d.scopeEditable()
 	choices := d.working.KnownLanguageIDs
 	if len(choices) == 0 {
@@ -234,13 +236,16 @@ func (w *window) fileTypeAddRow(c ui.C, d *fileTypeMappingsDraft, language i18n.
 		d.langPick = choices[0]
 	}
 	placeholder := i18n.Shared(language, "desktop.fileTypeMappings.patternPlaceholder")
-	ui.Row(c).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-		ui.TextField(c.Part("pattern"), &d.patternField, placeholder, placeholder).
+	ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+		ui.Part("pattern")
+		ui.TextField(&d.patternField, placeholder, placeholder).
 			Grow(1).MinWidth(140).Disabled(!editable)
-		ui.Select(c.Part("add-language"), &d.langPick, choices, func(id string) string { return id }).
+		ui.Part("add-language")
+		ui.Select(&d.langPick, choices, func(id string) string { return id }).
 			Width(150).Label(i18n.Shared(language, "desktop.fileTypeMappings.languageLabel")).Disabled(!editable)
 		canAdd := editable && strings.TrimSpace(d.patternField.Text()) != "" && d.langPick != ""
-		if ui.Button(c.Part("add-rule"), i18n.Shared(language, "desktop.fileTypeMappings.add")).Outline().Disabled(!canAdd).Clicked() {
+		ui.Part("add-rule")
+		if ui.Button(i18n.Shared(language, "desktop.fileTypeMappings.add")).Outline().Disabled(!canAdd).Clicked() {
 			pattern := strings.TrimSpace(d.patternField.Text())
 			targetLang := d.langPick
 			listPtr := d.activeSlicePtr()
@@ -265,12 +270,12 @@ func (w *window) fileTypeAddRow(c ui.C, d *fileTypeMappingsDraft, language i18n.
 	})
 }
 
-func (w *window) fileTypeCustomList(c ui.C, d *fileTypeMappingsDraft, language i18n.Language) {
+func (w *window) fileTypeCustomList(d *fileTypeMappingsDraft, language i18n.Language) {
 	listPtr := d.activeSlicePtr()
 	entries := *listPtr
 	if len(entries) == 0 {
 		if d.activeScope() == fileTypeScopeGlobal || d.working.HasWorkspace {
-			ui.Text(c, i18n.Shared(language, "desktop.fileTypeMappings.emptyCustom")).FontSize(12).Color(w.pal.muted)
+			ui.Text(i18n.Shared(language, "desktop.fileTypeMappings.emptyCustom")).FontSize(12).Color(w.pal.muted)
 		}
 		return
 	}
@@ -280,7 +285,8 @@ func (w *window) fileTypeCustomList(c ui.C, d *fileTypeMappingsDraft, language i
 		choices = []string{"toml", "json", "jsonc", "yaml", "ini", "plaintext"}
 	}
 	listHeight := float32(min(len(entries), 6)*34 + 4)
-	ui.List(c.Part("custom-mappings"), &d.customList, len(entries), func(row ui.ListRow) {
+	ui.Part("custom-mappings")
+	ui.List(&d.customList, len(entries), func(row ui.ListRow) {
 		index := row.Index
 		entry := entries[index]
 		rowChoices := choices
@@ -289,12 +295,13 @@ func (w *window) fileTypeCustomList(c ui.C, d *fileTypeMappingsDraft, language i
 		}
 		selectedLang := entry.LanguageID
 		row.Element.FillWidth().Children(func() {
-			ui.Row(row.C).FillWidth().Height(32).Items(ui.Center).Gap(8).Children(func() {
-				ui.Text(row.C, entry.Pattern).FontSize(12).Color(w.pal.text).Ellipsis().Grow(1).MinWidth(0)
-				if ui.Select(row.C.Part("rule-lang"), &selectedLang, rowChoices, func(id string) string { return id }).
+			ui.Row().FillWidth().Height(32).Items(ui.Center).Gap(8).Children(func() {
+				ui.Text(entry.Pattern).FontSize(12).Color(w.pal.text).Ellipsis().Grow(1).MinWidth(0)
+				ui.Part("rule-lang")
+				if ui.Select(&selectedLang, rowChoices, func(id string) string { return id }).
 					Width(150).Label(i18n.Shared(language, "desktop.fileTypeMappings.languageLabel")).Disabled(!editable).Changed() {
 					nextLang := selectedLang
-					c.After(func() {
+					ui.After(func() {
 						if index < len(*listPtr) {
 							(*listPtr)[index].LanguageID = nextLang
 							d.dirty = true
@@ -303,9 +310,10 @@ func (w *window) fileTypeCustomList(c ui.C, d *fileTypeMappingsDraft, language i
 						}
 					})
 				}
-				if ui.Button(row.C.Part("remove-rule"), i18n.Shared(language, "desktop.fileTypeMappings.remove")).
+				ui.Part("remove-rule")
+				if ui.Button(i18n.Shared(language, "desktop.fileTypeMappings.remove")).
 					Icon(icons.X).IconOnly().Ghost().Size(24, 24).Disabled(!editable).Clicked() {
-					c.After(func() {
+					ui.After(func() {
 						if index < len(*listPtr) {
 							*listPtr = slices.Delete(*listPtr, index, index+1)
 							d.dirty = true
@@ -319,14 +327,15 @@ func (w *window) fileTypeCustomList(c ui.C, d *fileTypeMappingsDraft, language i
 	}).Scrollbars().FillWidth().Height(listHeight).Label(i18n.Shared(language, "desktop.fileTypeMappings.pageTitle"))
 }
 
-func (w *window) fileTypeActionBar(c ui.C, d *fileTypeMappingsDraft, language i18n.Language) {
+func (w *window) fileTypeActionBar(d *fileTypeMappingsDraft, language i18n.Language) {
 	if d.failure != "" {
-		ui.Wrap(c, d.failure).FontSize(12).Color(w.pal.danger)
+		ui.Wrap(d.failure).FontSize(12).Color(w.pal.danger)
 	} else if d.saved {
-		ui.Wrap(c, i18n.Shared(language, "desktop.fileTypeMappings.saved")).FontSize(12).Color(w.pal.muted)
+		ui.Wrap(i18n.Shared(language, "desktop.fileTypeMappings.saved")).FontSize(12).Color(w.pal.muted)
 	}
-	ui.Row(c).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-		if ui.Button(c.Part("save"), i18n.Shared(language, "desktop.fileTypeMappings.save")).
+	ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+		ui.Part("save")
+		if ui.Button(i18n.Shared(language, "desktop.fileTypeMappings.save")).Primary().
 			Disabled(!d.ready || d.busy || d.stale || !d.dirty).Clicked() {
 			saveSnap := cloneFileTypeMappingsSnapshot(d.working)
 			w.startFileTypeMappings(&fileTypeMappingsWork{
@@ -335,7 +344,8 @@ func (w *window) fileTypeActionBar(c ui.C, d *fileTypeMappingsDraft, language i1
 				save:   &saveSnap,
 			})
 		}
-		if ui.Button(c.Part("discard"), i18n.Shared(language, "desktop.fileTypeMappings.discard")).Outline().
+		ui.Part("discard")
+		if ui.Button(i18n.Shared(language, "desktop.fileTypeMappings.discard")).Outline().
 			Disabled(!d.ready || d.busy || !d.dirty).Clicked() {
 			d.working = cloneFileTypeMappingsSnapshot(d.snapshot)
 			d.dirty = false
@@ -346,26 +356,27 @@ func (w *window) fileTypeActionBar(c ui.C, d *fileTypeMappingsDraft, language i1
 	})
 }
 
-func (w *window) fileTypeBuiltinsCard(c ui.C, d *fileTypeMappingsDraft, language i18n.Language) {
+func (w *window) fileTypeBuiltinsCard(d *fileTypeMappingsDraft, language i18n.Language) {
 	if !d.ready || len(d.working.Builtins) == 0 {
 		return
 	}
 	overridden := d.customOverriddenSet()
-	w.card(c, i18n.Shared(language, "desktop.fileTypeMappings.builtinsTitle"), "", func() {
+	w.card(i18n.Shared(language, "desktop.fileTypeMappings.builtinsTitle"), "", func() {
 		builtins := d.working.Builtins
 		listHeight := float32(min(len(builtins), 8)*28 + 4)
-		ui.List(c.Part("builtin-mappings"), &d.builtinList, len(builtins), func(row ui.ListRow) {
+		ui.Part("builtin-mappings")
+		ui.List(&d.builtinList, len(builtins), func(row ui.ListRow) {
 			item := builtins[row.Index]
 			isOverridden := overridden[strings.ToLower(item.Pattern)]
 			row.Element.FillWidth().Children(func() {
-				ui.Row(row.C).FillWidth().Height(26).Items(ui.Center).Gap(8).Children(func() {
-					ui.Text(row.C, item.Pattern).FontSize(12).Color(w.pal.text).Ellipsis().Grow(1).MinWidth(0)
+				ui.Row().FillWidth().Height(26).Items(ui.Center).Gap(8).Children(func() {
+					ui.Text(item.Pattern).FontSize(12).Color(w.pal.text).Ellipsis().Grow(1).MinWidth(0)
 					if isOverridden {
-						ui.Row(row.C).Shrink(0).PadSides(2, 6, 2, 6).Radius(4).Background(w.pal.sidebar).Items(ui.Center).Children(func() {
-							ui.Text(row.C, i18n.Shared(language, "desktop.fileTypeMappings.overridden")).FontSize(10).Color(w.pal.muted)
+						ui.Row().Shrink(0).PadSides(2, 6, 2, 6).Radius(4).Background(w.pal.sidebar).Items(ui.Center).Children(func() {
+							ui.Text(i18n.Shared(language, "desktop.fileTypeMappings.overridden")).FontSize(10).Color(w.pal.muted)
 						})
 					}
-					ui.Text(row.C, item.LanguageID).FontSize(12).Color(w.pal.muted).Width(88).Ellipsis().Shrink(0)
+					ui.Text(item.LanguageID).FontSize(12).Color(w.pal.muted).Width(88).Ellipsis().Shrink(0)
 				})
 			})
 		}).Scrollbars().FillWidth().Height(listHeight).Label(i18n.Shared(language, "desktop.fileTypeMappings.builtinsTitle"))

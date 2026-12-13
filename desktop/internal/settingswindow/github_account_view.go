@@ -35,7 +35,7 @@ type GitHubState struct {
 
 // gitHubCard declares the GitHub account card: the account or the sign-in in progress, with the
 // button that signs in, cancels, or signs out.
-func (w *window) gitHubCard(c ui.C, language i18n.Language, account *GitHubAccount) {
+func (w *window) gitHubCard(language i18n.Language, account *GitHubAccount) {
 	state := GitHubState{}
 	if account.Snapshot != nil {
 		state = account.Snapshot()
@@ -45,85 +45,96 @@ func (w *window) gitHubCard(c ui.C, language i18n.Language, account *GitHubAccou
 	}
 	title := i18n.Shared(language, "desktop.github.settingsTitle")
 	help := i18n.Shared(language, "desktop.github.settingsHelp")
-	w.card(c, title, help, func() {
-		ui.Column(c).FillWidth().Gap(12).Children(func() {
+	w.card(title, help, func() {
+		ui.Column().FillWidth().Gap(12).Children(func() {
 			switch {
 			case state.Connected:
-				ui.Row(c.Part("connected")).FillWidth().Items(ui.Center).Gap(10).Children(func() {
-					ui.Row(c).Size(32, 32).Shrink(0).Center().Radius(8).Background(w.pal.success.WithAlpha(0.14)).Children(func() {
-						ui.Icon(c, icons.Github).Size(18, 18).Color(w.pal.success)
+				ui.Part("connected")
+				ui.Row().FillWidth().Items(ui.Center).Gap(10).Children(func() {
+					ui.Row().Size(32, 32).Shrink(0).Center().Radius(8).Background(w.pal.success.WithAlpha(0.14)).Children(func() {
+						ui.Icon(icons.Github).Size(18, 18).Color(w.pal.success)
 					})
-					ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-						ui.Row(c).Items(ui.Center).Gap(8).Children(func() {
-							ui.Text(c, state.Login).Weight(gfx.WeightSemibold).Ellipsis()
-							w.dirBadge(c.Part("badge"), i18n.Shared(language, "desktop.github.connectedBadge"), w.pal.success, w.pal.success.WithAlpha(0.14))
+					ui.Column().Gap(2).Grow(1).MinWidth(0).Children(func() {
+						ui.Row().Items(ui.Center).Gap(8).Children(func() {
+							ui.Text(state.Login).Weight(gfx.WeightSemibold).Ellipsis()
+							ui.Part("badge")
+							w.dirBadge(i18n.Shared(language, "desktop.github.connectedBadge"), w.pal.success, w.pal.success.WithAlpha(0.14))
 						})
 					})
-					if ui.Button(c.Part("signOut"), i18n.Shared(language, "desktop.github.signOut")).Outline().Disabled(account.SignOut == nil).Clicked() {
-						c.After(account.SignOut)
+					ui.Part("signOut")
+					if ui.Button(i18n.Shared(language, "desktop.github.signOut")).Outline().Disabled(account.SignOut == nil).Clicked() {
+						ui.After(account.SignOut)
 					}
 				})
 			case state.Waiting:
-				ui.Text(c, i18n.Shared(language, "desktop.github.enterCode")).Color(w.pal.text).Weight(gfx.WeightMedium)
-				ui.Row(c.Part("code")).FillWidth().Items(ui.Center).Gap(12).PadSides(10, 14, 10, 14).Radius(6).Background(w.pal.sidebar).Stroke(1, w.pal.line).Children(func() {
-					ui.Text(c, state.UserCode).Mono().FontSize(w.theme.Metrics.FontSizeL).Weight(gfx.WeightBold).Color(w.pal.text)
-					ui.Spacer(c)
-					if ui.Button(c.Part("copy"), i18n.Shared(language, "desktop.github.copyCode")).Outline().Disabled(state.UserCode == "").Clicked() {
-						c.After(func() { w.copyGitHubCode(language, state.UserCode) })
+				ui.Text(i18n.Shared(language, "desktop.github.enterCode")).Color(w.pal.text).Weight(gfx.WeightMedium)
+				ui.Part("code")
+				ui.Row().FillWidth().Items(ui.Center).Gap(12).PadSides(10, 14, 10, 14).Radius(6).Background(w.pal.sidebar).Stroke(1, w.pal.line).Children(func() {
+					ui.Text(state.UserCode).Mono().FontSize(w.theme.Metrics.FontSizeL).Weight(gfx.WeightBold).Color(w.pal.text)
+					ui.Spacer()
+					ui.Part("copy")
+					if ui.Button(i18n.Shared(language, "desktop.github.copyCode")).Outline().Disabled(state.UserCode == "").Clicked() {
+						ui.After(func() { w.copyGitHubCode(language, state.UserCode) })
 					}
 				})
-				ui.Text(c, state.VerificationURI).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted).Ellipsis()
-				ui.Row(c.Part("deviceActions")).Items(ui.Center).Gap(8).Children(func() {
-					if ui.Button(c.Part("open"), i18n.Shared(language, "desktop.github.openInBrowser")).Disabled(state.VerificationURI == "" || w.ctrl.opts.OpenURL == nil).Clicked() {
-						c.After(func() { w.ctrl.opts.OpenURL(state.VerificationURI) })
+				ui.Text(state.VerificationURI).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted).Ellipsis()
+				ui.Part("deviceActions")
+				ui.Row().Items(ui.Center).Gap(8).Children(func() {
+					ui.Part("open")
+					if ui.Button(i18n.Shared(language, "desktop.github.openInBrowser")).Primary().Disabled(state.VerificationURI == "" || w.ctrl.opts.OpenURL == nil).Clicked() {
+						ui.After(func() { w.ctrl.opts.OpenURL(state.VerificationURI) })
 					}
-					w.gitHubCancelButton(c.Part("cancel"), language, account)
+					ui.Part("cancel")
+					w.gitHubCancelButton(language, account)
 				})
 			case state.Starting, state.Validating:
-				ui.Row(c.Part("working")).FillWidth().Items(ui.Center).Gap(10).Children(func() {
-					ui.Row(c).Size(32, 32).Shrink(0).Center().Radius(8).Background(w.pal.accent.WithAlpha(0.12)).Children(func() {
-						ui.Icon(c, icons.Github).Size(18, 18).Color(w.pal.accent)
+				ui.Part("working")
+				ui.Row().FillWidth().Items(ui.Center).Gap(10).Children(func() {
+					ui.Row().Size(32, 32).Shrink(0).Center().Radius(8).Background(w.pal.accent.WithAlpha(0.12)).Children(func() {
+						ui.Icon(icons.Github).Size(18, 18).Color(w.pal.accent)
 					})
-					ui.Text(c, i18n.Shared(language, "desktop.github.working")).Color(w.pal.muted).Grow(1)
-					w.gitHubCancelButton(c.Part("cancel"), language, account)
+					ui.Text(i18n.Shared(language, "desktop.github.working")).Color(w.pal.muted).Grow(1)
+					ui.Part("cancel")
+					w.gitHubCancelButton(language, account)
 				})
 			default:
 				if !state.Available {
-					ui.Row(c).FillWidth().Items(ui.Center).Gap(10).Children(func() {
-						ui.Row(c).Size(32, 32).Shrink(0).Center().Radius(8).Background(w.pal.sidebar).Children(func() {
-							ui.Icon(c, icons.Github).Size(18, 18).Color(w.pal.subtle)
+					ui.Row().FillWidth().Items(ui.Center).Gap(10).Children(func() {
+						ui.Row().Size(32, 32).Shrink(0).Center().Radius(8).Background(w.pal.sidebar).Children(func() {
+							ui.Icon(icons.Github).Size(18, 18).Color(w.pal.subtle)
 						})
-						ui.Text(c, i18n.Shared(language, "desktop.github.unavailable")).Color(w.pal.muted).Grow(1)
+						ui.Text(i18n.Shared(language, "desktop.github.unavailable")).Color(w.pal.muted).Grow(1)
 					})
 				} else {
-					ui.Row(c).FillWidth().Items(ui.Center).Gap(10).Children(func() {
-						ui.Row(c).Size(32, 32).Shrink(0).Center().Radius(8).Background(w.pal.sidebar).Children(func() {
-							ui.Icon(c, icons.Github).Size(18, 18).Color(w.pal.text)
+					ui.Row().FillWidth().Items(ui.Center).Gap(10).Children(func() {
+						ui.Row().Size(32, 32).Shrink(0).Center().Radius(8).Background(w.pal.sidebar).Children(func() {
+							ui.Icon(icons.Github).Size(18, 18).Color(w.pal.text)
 						})
-						ui.Text(c, i18n.Shared(language, "desktop.github.disconnected")).Color(w.pal.muted).Grow(1)
-						if ui.Button(c.Part("signIn"), i18n.Shared(language, "desktop.github.signIn")).Disabled(account.SignIn == nil).Clicked() {
-							c.After(account.SignIn)
+						ui.Text(i18n.Shared(language, "desktop.github.disconnected")).Color(w.pal.muted).Grow(1)
+						ui.Part("signIn")
+						if ui.Button(i18n.Shared(language, "desktop.github.signIn")).Primary().Disabled(account.SignIn == nil).Clicked() {
+							ui.After(account.SignIn)
 						}
 					})
 				}
 			}
 			if state.Error != "" {
-				ui.Row(c).FillWidth().PadSides(8, 12, 8, 12).Radius(6).Background(w.pal.danger.WithAlpha(0.08)).Stroke(1, w.pal.danger.WithAlpha(0.30)).Children(func() {
-					ui.Paragraph(c, state.Error, 3).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.danger).Grow(1)
+				ui.Row().FillWidth().PadSides(8, 12, 8, 12).Radius(6).Background(w.pal.danger.WithAlpha(0.08)).Stroke(1, w.pal.danger.WithAlpha(0.30)).Children(func() {
+					ui.Paragraph(state.Error, 3).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.danger).Grow(1)
 				})
 			}
 			if w.gitHubCopyError != "" {
-				ui.Row(c).FillWidth().PadSides(8, 12, 8, 12).Radius(6).Background(w.pal.danger.WithAlpha(0.08)).Stroke(1, w.pal.danger.WithAlpha(0.30)).Children(func() {
-					ui.Paragraph(c, w.gitHubCopyError, 3).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.danger).Grow(1)
+				ui.Row().FillWidth().PadSides(8, 12, 8, 12).Radius(6).Background(w.pal.danger.WithAlpha(0.08)).Stroke(1, w.pal.danger.WithAlpha(0.30)).Children(func() {
+					ui.Paragraph(w.gitHubCopyError, 3).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.danger).Grow(1)
 				})
 			}
 		})
 	})
 }
 
-func (w *window) gitHubCancelButton(c ui.C, language i18n.Language, account *GitHubAccount) {
-	if ui.Button(c, i18n.Shared(language, "desktop.github.cancelSignIn")).Outline().Disabled(account.Cancel == nil).Clicked() {
-		c.After(account.Cancel)
+func (w *window) gitHubCancelButton(language i18n.Language, account *GitHubAccount) {
+	if ui.Button(i18n.Shared(language, "desktop.github.cancelSignIn")).Outline().Disabled(account.Cancel == nil).Clicked() {
+		ui.After(account.Cancel)
 	}
 }
 

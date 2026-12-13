@@ -27,12 +27,12 @@ func (a *App) compareBranchPickerDescription(p *project) string {
 	return cp.rel
 }
 
-func (a *App) drawCompareBranchPicker(c ui.C, p *project) {
+func (a *App) drawCompareBranchPicker(p *project) {
 	if p == nil || !p.comparePicker.open {
 		return
 	}
 	if !a.compareBranchSessionValid(p) {
-		c.After(func() { p.comparePicker.close() })
+		ui.After(func() { p.comparePicker.close() })
 		return
 	}
 	cp := &p.comparePicker
@@ -43,9 +43,11 @@ func (a *App) drawCompareBranchPicker(c ui.C, p *project) {
 	title := i18n.Shared(lang, "desktop.files.compareBranch")
 	description := a.compareBranchPickerDescription(p)
 	open := true
-	closed := ui.Modal(c, &open, title, ui.ModalSpec{Description: description, Width: compareBranchDialogWidth}, func() {
-		ui.Column(c.Part("compare-branch-picker")).FillWidth().Gap(8).Children(func() {
-			field := ui.TextField(c.Part("search"), &cp.query, searchLabel, searchLabel).
+	closed := ui.Modal(&open, title, ui.ModalSpec{Description: description, Width: compareBranchDialogWidth}, func() {
+		ui.Part("compare-branch-picker")
+		ui.Column().FillWidth().Gap(8).Children(func() {
+			ui.Part("search")
+			field := ui.TextField(&cp.query, searchLabel, searchLabel).
 				FillWidth().
 				Icon(icons.Search).
 				AutoFocus()
@@ -53,7 +55,7 @@ func (a *App) drawCompareBranchPicker(c ui.C, p *project) {
 				field = field.Action(icons.X, clearLabel)
 				if field.ActionClicked() {
 					cp.query = ""
-					c.Canvas().RequestFocusOnce(field.N().ID)
+					ui.Canvas().RequestFocusOnce(field.N().ID)
 				}
 			}
 			field.OnKey(func(event gfx.KeyEvent) gfx.EventResult {
@@ -62,19 +64,20 @@ func (a *App) drawCompareBranchPicker(c ui.C, p *project) {
 			cp.fieldID = field.N().ID
 			a.syncCompareBranchSearch(p)
 
-			ui.Column(c.Part("panel")).FillWidth().Height(compareBranchListHeight).Radius(6).Border(1, a.colors.Line).Background(a.colors.Panel).Clip().Children(func() {
+			ui.Part("panel")
+			ui.Column().FillWidth().Height(compareBranchListHeight).Radius(6).Border(1, a.colors.Line).Background(a.colors.Panel).Clip().Children(func() {
 				switch {
 				case cp.failure != "":
-					ui.Column(c).Fill().Center().Pad(12).Children(func() {
-						ui.Paragraph(c, cp.failure, 4).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
+					ui.Column().Fill().Center().Pad(12).Children(func() {
+						ui.Paragraph(cp.failure, 4).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 					})
 				case cp.loading:
-					ui.Column(c).Fill().Center().Pad(12).Children(func() {
-						ui.Text(c, i18n.Shared(lang, "desktop.editorFind.loading")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+					ui.Column().Fill().Center().Pad(12).Children(func() {
+						ui.Text(i18n.Shared(lang, "desktop.editorFind.loading")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 					})
 				case len(cp.indices) == 0:
-					ui.Column(c).Fill().Center().Pad(12).Children(func() {
-						ui.Text(c, i18n.Shared(lang, "git.noMatchingBranches")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+					ui.Column().Fill().Center().Pad(12).Children(func() {
+						ui.Text(i18n.Shared(lang, "git.noMatchingBranches")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 					})
 				default:
 					branches := cp.branches
@@ -99,7 +102,8 @@ func (a *App) drawCompareBranchPicker(c ui.C, p *project) {
 						cp.list.Select(cp.selected)
 					}
 					pick, confirm := -1, -1
-					ui.List(c.Part("branches"), &cp.list, len(cp.indices), func(row ui.ListRow) {
+					ui.Part("branches")
+					ui.List(&cp.list, len(cp.indices), func(row ui.ListRow) {
 						ref := cp.branches[cp.indices[row.Index]]
 						selected := row.Index == cp.selected
 						element := row.Element.FillWidth().Height(compareBranchRowHeight).Items(ui.Center).Gap(8).PadX(10).
@@ -112,11 +116,12 @@ func (a *App) drawCompareBranchPicker(c ui.C, p *project) {
 							if ref.IsCurrent {
 								iconTint = a.colors.Accent
 							}
-							ui.Icon(row.C, icons.GitBranch).Size(14, 14).Color(iconTint).Shrink(0)
-							ui.Text(row.C, ref.ShortName).FontSize(13).Color(a.colors.Text).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+							ui.Icon(icons.GitBranch).Size(14, 14).Color(iconTint).Shrink(0)
+							ui.Text(ref.ShortName).FontSize(13).Color(a.colors.Text).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
 							if ref.IsCurrent {
-								ui.Row(row.C.Part("current")).Shrink(0).Items(ui.Center).PadX(6).PadY(1).Radius(4).Background(a.colors.Hover).Children(func() {
-									ui.Text(row.C, currentLabel).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
+								ui.Part("current")
+								ui.Row().Shrink(0).Items(ui.Center).PadX(6).PadY(1).Radius(4).Background(a.colors.Hover).Children(func() {
+									ui.Text(currentLabel).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
 								})
 							}
 						})
@@ -134,14 +139,14 @@ func (a *App) drawCompareBranchPicker(c ui.C, p *project) {
 					}
 					if confirm >= 0 {
 						chosen := confirm
-						c.After(func() {
+						ui.After(func() {
 							cp.selected = chosen
 							cp.list.Select(chosen)
 							a.confirmCompareBranchPicker(p)
 						})
 					} else if pick >= 0 && pick != cp.selected {
 						chosen := pick
-						c.After(func() {
+						ui.After(func() {
 							cp.selected = chosen
 							cp.list.Select(chosen)
 						})
@@ -150,15 +155,17 @@ func (a *App) drawCompareBranchPicker(c ui.C, p *project) {
 			})
 		})
 	}, func() {
-		if ui.Button(c.Part("cancel"), i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked() {
+		ui.Part("cancel")
+		if ui.Button(i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked() {
 			open = false
 		}
 		ready := !cp.loading && cp.failure == "" && !p.log.comparing && cp.selected >= 0 && cp.selected < len(cp.indices)
-		if ui.Button(c.Part("compare"), i18n.Shared(lang, "desktop.contextMenu.compareBranchAction")).Disabled(!ready).Clicked() {
-			c.After(func() { a.confirmCompareBranchPicker(p) })
+		ui.Part("compare")
+		if ui.Button(i18n.Shared(lang, "desktop.contextMenu.compareBranchAction")).Primary().Disabled(!ready).Clicked() {
+			ui.After(func() { a.confirmCompareBranchPicker(p) })
 		}
 	})
 	if closed || !open {
-		c.After(func() { p.comparePicker.close() })
+		ui.After(func() { p.comparePicker.close() })
 	}
 }

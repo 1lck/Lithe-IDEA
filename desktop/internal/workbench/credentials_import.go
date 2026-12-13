@@ -33,7 +33,7 @@ func (a *App) canImportCredentials() bool {
 
 // credentialImportItem declares the settings menu's item that starts the import, where the
 // platform has an earlier client's secrets to read; it is disabled while the import runs.
-func (a *App) credentialImportItem(c ui.C, menu *ui.MenuItems) {
+func (a *App) credentialImportItem(menu *ui.MenuItems) {
 	if !a.canImportCredentials() {
 		return
 	}
@@ -43,7 +43,7 @@ func (a *App) credentialImportItem(c ui.C, menu *ui.MenuItems) {
 		label = i18n.Shared(a.language(), "desktop.credentials.importLegacyBusy")
 	}
 	if menu.Item(label).Disabled(busy).Clicked() {
-		c.After(a.confirmCredentialImport)
+		ui.After(a.confirmCredentialImport)
 	}
 }
 
@@ -90,23 +90,23 @@ func (a *App) importLegacyCredentials() {
 }
 
 // credentialImportView declares the dialog that explains the import before it runs.
-func (a *App) credentialImportView(c ui.C) {
+func (a *App) credentialImportView() {
 	in := &a.credentialImport
 	if !in.confirming {
 		return
 	}
 	lang := a.language()
 	confirmed, cancelled := false, false
-	closed := ui.Modal(c, &in.confirming, i18n.Shared(lang, "desktop.credentials.importLegacyTitle"),
+	closed := ui.Modal(&in.confirming, i18n.Shared(lang, "desktop.credentials.importLegacyTitle"),
 		ui.ModalSpec{Width: 460}, func() {
-			ui.Wrap(c, i18n.Shared(lang, "desktop.credentials.importLegacyDescription")).FontSize(12).Muted()
+			ui.Wrap(i18n.Shared(lang, "desktop.credentials.importLegacyDescription")).FontSize(12).Muted()
 		}, func() {
-			cancelled = ui.Button(c, i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked()
-			confirmed = ui.Button(c, i18n.Shared(lang, "desktop.credentials.importLegacyConfirm")).AutoFocus().Clicked()
+			cancelled = ui.Button(i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked()
+			confirmed = ui.Button(i18n.Shared(lang, "desktop.credentials.importLegacyConfirm")).Primary().AutoFocus().Clicked()
 		})
 	switch {
 	case confirmed:
-		c.After(a.importLegacyCredentials)
+		ui.After(a.importLegacyCredentials)
 	case closed || cancelled:
 		in.confirming = false
 	}

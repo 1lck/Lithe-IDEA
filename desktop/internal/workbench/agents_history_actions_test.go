@@ -6,7 +6,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -170,9 +172,27 @@ func TestAgentHistoryRowArchiveRestoreAndCancelDelete(t *testing.T) {
 	}
 }
 
+func TestAgentHistoryRemovalRejectsSymlinkToOriginal(t *testing.T) {
+	file := historyActionFiles(t, 1).plan.Files[0]
+	original := file.Path + ".old"
+	if err := os.Rename(file.Path, original); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(original, file.Path); err != nil {
+		const privilegeNotHeld = syscall.Errno(1314) // Windows ERROR_PRIVILEGE_NOT_HELD
+		if runtime.GOOS == "windows" && errors.Is(err, privilegeNotHeld) {
+			t.Skipf("symlink permission unavailable: %v", err)
+		}
+		t.Fatal(err)
+	}
+	if _, err := historyFileInfo(file); !errors.Is(err, errHistoryChanged) {
+		t.Fatalf("symlink to original: got %v, want errHistoryChanged", err)
+	}
+}
+
 func TestAgentHistoryRemovalChecksAllFilesBeforeTrash(t *testing.T) {
 	ctx := core.WithOrigin(context.Background(), core.Origin{Operation: core.NewOperation(), Trigger: "agents.history.delete"})
-	for _, scenario := range []string{"changed", "replaced", "shared", "incomplete", "revoked", "cancelled", "partial", "success"} {
+	for _, scenario := range []string{"changed", "replaced", "replaced-after-first", "shared", "incomplete", "revoked", "cancelled", "partial", "success"} {
 		t.Run(scenario, func(t *testing.T) {
 			fake := historyActionFiles(t, 2)
 			client := agents.NewClient(fake)
@@ -184,12 +204,8 @@ func TestAgentHistoryRemovalChecksAllFilesBeforeTrash(t *testing.T) {
 			confirm, cancel := context.WithCancel(ctx)
 			defer cancel()
 			want := 0
-			switch scenario {
-			case "changed":
-				if err := os.WriteFile(last, []byte("changed"), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			case "replaced":
+			replaceLast := func() {
+				t.Helper()
 				if err := os.Rename(last, last+".old"); err != nil {
 					t.Fatal(err)
 				}
@@ -200,6 +216,16 @@ func TestAgentHistoryRemovalChecksAllFilesBeforeTrash(t *testing.T) {
 				if err := os.Chtimes(last, stamp, stamp); err != nil {
 					t.Fatal(err)
 				}
+			}
+			switch scenario {
+			case "changed":
+				if err := os.WriteFile(last, []byte("changed"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			case "replaced":
+				replaceLast()
+			case "replaced-after-first":
+				want = 1
 			case "shared":
 				fake.plan.Files[1].OtherSessions = 1
 			case "incomplete":
@@ -219,8 +245,17 @@ func TestAgentHistoryRemovalChecksAllFilesBeforeTrash(t *testing.T) {
 				if scenario == "partial" && path == last {
 					return errors.New("trash unavailable")
 				}
-				return os.Rename(path, path+".trash")
+				if err := os.Rename(path, path+".trash"); err != nil {
+					return err
+				}
+				if scenario == "replaced-after-first" && calls == 1 {
+					replaceLast()
+				}
+				return nil
 			})
+			if (scenario == "replaced" || scenario == "replaced-after-first") && (!errors.Is(err, errHistoryChanged) || calls != want) {
+				t.Fatalf("replacement: calls %d, error %v, want %d calls and errHistoryChanged", calls, err, want)
+			}
 			if moved != want || (err == nil) != (want == 2) || want == 0 && calls != 0 {
 				t.Fatalf("moved %d, calls %d, error %v, want %d moved", moved, calls, err, want)
 			}

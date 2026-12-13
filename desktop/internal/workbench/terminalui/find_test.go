@@ -10,6 +10,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // Opening Find with a selection of one line searches for it, and the query is selected so
@@ -53,12 +54,12 @@ func TestTerminalFindStepsAndNotifiesHostOnClose(t *testing.T) {
 	bar.Show("needle")
 	words := &i18n.For(i18n.English).Terminal
 	closed := false
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
+	page := ui.NewPage(ui.PageConfig{View: func() {
 		if !closed {
-			bar.Draw(c, 1, view, words, FindStyle{FontSize: 12}, func() { closed = true })
+			bar.Draw(1, view, words, FindStyle{FontSize: 12}, func() { closed = true })
 		}
 	}})
-	driver, err := app.NewDriver(ui.Configure(page, app.Config{Width: 640, Height: 160}), nil)
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 640, Height: 160}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -41,7 +41,8 @@ func TestVisualInstalledPermissions(t *testing.T) {
 			})
 			w.sess.values.Theme = look.theme
 			config := w.config()
-			config.Width, config.Height = 1100, 1760
+			// Leave room for the tab header, programs and every contract permission.
+			config.Width, config.Height = 1480, 600+len(permissions)*(installedPermissionLine+6+4)
 			session, err := headless.Open(config, nil, headless.Options{})
 			if err != nil {
 				t.Fatal(err)

@@ -154,7 +154,7 @@ func gitExecutionScopeLabel(language i18n.Language, scope core.GitIdentityScope)
 	return i18n.Shared(language, "desktop.git.settings.scopeGlobal")
 }
 
-func (w *window) gitExecutionCard(c ui.C, language i18n.Language) {
+func (w *window) gitExecutionCard(language i18n.Language) {
 	if w.ctrl.opts.GitExecution == nil {
 		return
 	}
@@ -162,10 +162,11 @@ func (w *window) gitExecutionCard(c ui.C, language i18n.Language) {
 	if d.work == nil {
 		w.startGitExecutionInspect(core.GitIdentityLocal)
 	}
-	w.card(c, i18n.Shared(language, "desktop.git.execution.title"), i18n.Shared(language, "desktop.git.execution.help"), func() {
-		ui.Column(c.Part("executionPolicy")).FillWidth().Gap(12).Children(func() {
+	w.card(i18n.Shared(language, "desktop.git.execution.title"), i18n.Shared(language, "desktop.git.execution.help"), func() {
+		ui.Part("executionPolicy")
+		ui.Column().FillWidth().Gap(12).Children(func() {
 			if !d.ready && d.busy {
-				ui.Text(c, i18n.Shared(language, "desktop.git.settings.identityLoading")).Color(w.pal.muted)
+				ui.Text(i18n.Shared(language, "desktop.git.settings.identityLoading")).Color(w.pal.muted)
 				return
 			}
 			scope := d.scope
@@ -176,40 +177,46 @@ func (w *window) gitExecutionCard(c ui.C, language i18n.Language) {
 			if d.ready && !d.snapshot.Target.IsRepository {
 				choices = []core.GitIdentityScope{core.GitIdentityGlobal}
 			}
-			w.settingsRow(c, i18n.Shared(language, "desktop.git.settings.identityScope"), i18n.Shared(language, "desktop.git.execution.scopeHelp"), func() {
-				ui.Row(c.Part("scopeControls")).Items(ui.Center).Gap(8).Children(func() {
-					if ui.Select(c.Part("scope"), &scope, choices, func(s core.GitIdentityScope) string {
+			w.settingsRow(i18n.Shared(language, "desktop.git.settings.identityScope"), i18n.Shared(language, "desktop.git.execution.scopeHelp"), func() {
+				ui.Part("scopeControls")
+				ui.Row().Items(ui.Center).Gap(8).Children(func() {
+					ui.Part("scope")
+					if ui.Select(&scope, choices, func(s core.GitIdentityScope) string {
 						return gitExecutionScopeLabel(language, s)
 					}).Width(selectWidth).Label(i18n.Shared(language, "desktop.git.settings.identityScope")).Disabled(d.busy).Changed() {
-						c.After(func() { w.startGitExecutionInspect(scope) })
+						ui.After(func() { w.startGitExecutionInspect(scope) })
 					}
-					if ui.Button(c.Part("reload"), i18n.Shared(language, "desktop.git.settings.identityReload")).Outline().Disabled(d.busy).Clicked() {
-						c.After(func() { w.startGitExecutionInspect(scope) })
+					ui.Part("reload")
+					if ui.Button(i18n.Shared(language, "desktop.git.settings.identityReload")).Outline().Disabled(d.busy).Clicked() {
+						ui.After(func() { w.startGitExecutionInspect(scope) })
 					}
 				})
 			})
 			if d.ready && !d.snapshot.Target.IsRepository {
-				ui.Text(c, i18n.Shared(language, "desktop.git.settings.identityNotRepository")).Color(w.pal.muted)
+				ui.Text(i18n.Shared(language, "desktop.git.settings.identityNotRepository")).Color(w.pal.muted)
 			}
 			if d.snapshot.Target.File != "" {
-				ui.Text(c, i18n.SharedFormat(language, "desktop.git.settings.identityTarget", map[string]string{"path": d.snapshot.Target.File})).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted).Ellipsis()
+				ui.Text(i18n.SharedFormat(language, "desktop.git.settings.identityTarget", map[string]string{"path": d.snapshot.Target.File})).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted).Ellipsis()
 			}
-			ui.Column(c.Part("fields")).FillWidth().Children(func() {
+			ui.Part("fields")
+			ui.Column().FillWidth().Children(func() {
 				for index, field := range d.snapshot.Policy.Fields {
 					if index != 0 {
-						ui.Row(c.Part(field.Key + "Divider")).FillWidth().Height(0.5).Background(w.pal.line)
+						ui.Part(field.Key + "Divider")
+						ui.Row().FillWidth().Height(0.5).Background(w.pal.line)
 					}
-					w.gitExecutionFieldRow(c.Part(field.Key), language, field)
+					ui.Part(field.Key)
+					w.gitExecutionFieldRow(language, field)
 				}
 			})
 			if d.failure != "" {
-				ui.Paragraph(c, d.failure, 4).Color(w.pal.danger)
+				ui.Paragraph(d.failure, 4).Color(w.pal.danger)
 			}
 		})
 	})
 }
 
-func (w *window) gitExecutionFieldRow(c ui.C, language i18n.Language, field core.GitExecutionField) {
+func (w *window) gitExecutionFieldRow(language i18n.Language, field core.GitExecutionField) {
 	d := &w.gitExecution
 	label, help := gitExecutionFieldText(language, field.Key)
 	if label == "" {
@@ -226,16 +233,21 @@ func (w *window) gitExecutionFieldRow(c ui.C, language i18n.Language, field core
 		choices = append(choices, selected)
 	}
 	canWrite := d.ready && !d.busy && !d.stale && !d.untrusted
-	ui.Row(c).FillWidth().PadY(8).Items(ui.Center).Gap(12).Children(func() {
-		ui.Column(c.Part("description")).WidthPercent(40).Shrink(0).MinWidth(0).Gap(3).Children(func() {
-			ui.Row(c.Part("label")).FillWidth().Items(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, label).FontSize(12).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
-				w.infoButton(c.Part("help"), help)
+	ui.Row().FillWidth().PadY(8).Items(ui.Center).Gap(12).Children(func() {
+		ui.Part("description")
+		ui.Column().WidthPercent(40).Shrink(0).MinWidth(0).Gap(3).Children(func() {
+			ui.Part("label")
+			ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
+				ui.Text(label).FontSize(12).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
+				ui.Part("help")
+				w.infoButton(help)
 			})
-			ui.Text(c, status).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted).FillWidth().Ellipsis()
+			ui.Text(status).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted).FillWidth().Ellipsis()
 		})
-		ui.Row(c.Part("edit")).Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).Gap(8).Children(func() {
-			if ui.Select(c.Part("value"), &selected, choices, func(value string) string {
+		ui.Part("edit")
+		ui.Row().Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).Gap(8).Children(func() {
+			ui.Part("value")
+			if ui.Select(&selected, choices, func(value string) string {
 				if value == gitExecutionUnset {
 					if len(field.ConfiguredValues) != 0 {
 						return i18n.Shared(language, "desktop.git.execution.removeOverride")
@@ -252,16 +264,18 @@ func (w *window) gitExecutionFieldRow(c ui.C, language i18n.Language, field core
 			}).FillWidth().Grow(1).Shrink(1).MinWidth(0).Label(label).Disabled(d.busy || d.untrusted).Changed() {
 				d.values[field.Key] = selected
 			}
-			if ui.Button(c.Part("save"), i18n.Shared(language, "desktop.git.settings.identitySave")).Disabled(!canWrite || selected == d.baseline[field.Key]).Clicked() {
+			ui.Part("save")
+			if ui.Button(i18n.Shared(language, "desktop.git.settings.identitySave")).Primary().Disabled(!canWrite || selected == d.baseline[field.Key]).Clicked() {
 				var value *string
 				if selected != gitExecutionUnset {
 					v := selected
 					value = &v
 				}
-				c.After(func() { w.startGitExecutionWrite(field, value) })
+				ui.After(func() { w.startGitExecutionWrite(field, value) })
 			}
-			if ui.Button(c.Part("reset"), i18n.Shared(language, "desktop.git.settings.identityReset")).Outline().Disabled(!canWrite || len(field.ConfiguredValues) == 0).Clicked() {
-				c.After(func() { w.startGitExecutionWrite(field, nil) })
+			ui.Part("reset")
+			if ui.Button(i18n.Shared(language, "desktop.git.settings.identityReset")).Outline().Disabled(!canWrite || len(field.ConfiguredValues) == 0).Clicked() {
+				ui.After(func() { w.startGitExecutionWrite(field, nil) })
 			}
 		})
 	})

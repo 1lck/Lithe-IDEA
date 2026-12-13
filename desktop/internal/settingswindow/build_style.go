@@ -133,24 +133,24 @@ func (b *buildPalette) statusColor(status string) gfx.Color {
 
 // dot is a filled circle of size in color: a state (sdot), a change (moddot) or the mark
 // of a changed row.
-func dot(c ui.C, size float32, color gfx.Color) {
-	ui.Row(c).Size(size, size).Shrink(0).Radius(size / 2).Background(color)
+func dot(size float32, color gfx.Color) {
+	ui.Row().Size(size, size).Shrink(0).Radius(size / 2).Background(color)
 }
 
 // badge is the count of problems at the end of a row: white on the error or the warning
 // color.
-func (w *window) badge(c ui.C, count int, warning bool) ui.Box {
+func (w *window) badge(count int, warning bool) ui.Box {
 	ground := w.bp.err
 	if warning {
 		ground = w.bp.warn
 	}
-	return ui.Row(c).Height(16).MinWidth(16).PadX(5).Shrink(0).Radius(8).Background(ground).Center().Children(func() {
-		ui.Text(c, formatCount(count)).FontSize(10).Weight(gfx.WeightSemibold).Color(w.bp.white)
+	return ui.Row().Height(16).MinWidth(16).PadX(5).Shrink(0).Radius(8).Background(ground).Center().Children(func() {
+		ui.Text(formatCount(count)).FontSize(10).Weight(gfx.WeightSemibold).Color(w.bp.white)
 	})
 }
 
 // tag is a small rounded label of one kind.
-func (w *window) tag(c ui.C, kind int, text string) ui.Box {
+func (w *window) tag(kind int, text string) ui.Box {
 	b := &w.bp
 	ground, words := b.pill, b.sub
 	switch kind {
@@ -163,51 +163,52 @@ func (w *window) tag(c ui.C, kind int, text string) ui.Box {
 	case tagErr:
 		ground, words = b.tagErr, b.err
 	}
-	box := ui.Row(c).Shrink(0).PadX(7).PadY(1).Radius(999).Items(ui.Center)
+	box := ui.Row().Shrink(0).PadX(7).PadY(1).Radius(999).Items(ui.Center)
 	if kind == tagSource {
 		box = box.Border(1, b.line)
 	} else {
 		box = box.Background(ground)
 	}
 	return box.Children(func() {
-		ui.Text(c, text).FontSize(buildTiny).Color(words)
+		ui.Text(text).FontSize(buildTiny).Color(words)
 	})
 }
 
 // box is a notice: a rounded box in the colors of its kind. Its sentence is a boxText,
 // which takes the room the buttons after it leave and wraps inside it.
-func (w *window) box(c ui.C, kind int, body func(words gfx.Color)) ui.Box {
+func (w *window) box(kind int, body func(words gfx.Color)) ui.Box {
 	colors := w.bp.boxes[kind]
-	return ui.Row(c).FillWidth().MinWidth(0).Shrink(0).PadX(10).PadY(8).Gap(8).Items(ui.Center).Radius(8).
+	return ui.Row().FillWidth().MinWidth(0).Shrink(0).PadX(10).PadY(8).Gap(8).Items(ui.Center).Radius(8).
 		Border(1, colors.border).Background(colors.background).Children(func() { body(colors.text) })
 }
 
 // boxText is the sentence of a notice box.
-func boxText(c ui.C, text string, words gfx.Color) ui.Box {
-	return ui.Wrap(c, text).FontSize(buildSmall).LineHeight(18.5).Color(words).Grow(1).Shrink(1).MinWidth(0)
+func boxText(text string, words gfx.Color) ui.Box {
+	return ui.Wrap(text).FontSize(buildSmall).LineHeight(18.5).Color(words).Grow(1).Shrink(1).MinWidth(0)
 }
 
 // boxIcon is the glyph a notice box starts with.
-func boxIcon(c ui.C, icon gfx.Icon, color gfx.Color) {
-	ui.Icon(c, icon).Size(14, 14).Color(color).Shrink(0)
+func boxIcon(icon gfx.Icon, color gfx.Color) {
+	ui.Icon(icon).Size(14, 14).Color(color).Shrink(0)
 }
 
 // section is a card of the detail pane: its title row, with help and trailing controls,
 // over its body. The body sets its own margins, as each card of the prototype does.
-func (w *window) section(c ui.C, title, help string, trailing func(), body func()) ui.Box {
+func (w *window) section(title, help string, trailing func(), body func()) ui.Box {
 	b := &w.bp
-	return ui.Column(c).FillWidth().MinWidth(0).Shrink(0).Radius(10).Border(1, b.line).Background(b.surface).Children(func() {
-		ui.Row(c).FillWidth().PadSides(10, 12, 6, 12).Gap(6).Items(ui.Center).Children(func() {
-			ui.Text(c, title).FontSize(buildFont).Weight(gfx.WeightSemibold).Color(b.text).Shrink(1).Ellipsis()
+	return ui.Column().FillWidth().MinWidth(0).Shrink(0).Radius(10).Border(1, b.line).Background(b.surface).Children(func() {
+		ui.Row().FillWidth().PadSides(10, 12, 6, 12).Gap(6).Items(ui.Center).Children(func() {
+			ui.Text(title).FontSize(buildFont).Weight(gfx.WeightSemibold).Color(b.text).Shrink(1).Ellipsis()
 			if help != "" {
-				w.infoButton(c.Part("help"), help)
+				ui.Part("help")
+				w.infoButton(help)
 			}
-			ui.Spacer(c)
+			ui.Spacer()
 			if trailing != nil {
 				trailing()
 			}
 		})
-		ui.Column(c).FillWidth().MinWidth(0).Children(body)
+		ui.Column().FillWidth().MinWidth(0).Children(body)
 	})
 }
 
@@ -227,14 +228,14 @@ const (
 
 // button declares a button of the Build pages and reports whether it was pressed. A
 // disabled one is dimmed and never reports a press.
-func (w *window) button(c ui.C, kind buttonKind, label string, disabled bool) bool {
-	return w.buttonTip(c, kind, label, "", disabled)
+func (w *window) button(kind buttonKind, label string, disabled bool) bool {
+	return w.buttonTip(kind, label, "", disabled)
 }
 
 // buttonTip is a button with a tip that says what it does, empty for none.
-func (w *window) buttonTip(c ui.C, kind buttonKind, label, tip string, disabled bool) bool {
+func (w *window) buttonTip(kind buttonKind, label, tip string, disabled bool) bool {
 	b := &w.bp
-	box := ui.ButtonBase(c, label).Shrink(0).Radius(6).Items(ui.Center).Justify(ui.Center)
+	box := ui.ButtonBase(label).Shrink(0).Radius(6).Items(ui.Center).Justify(ui.Center)
 	if tip != "" {
 		box = box.Tooltip(tip)
 	}
@@ -260,54 +261,54 @@ func (w *window) buttonTip(c ui.C, kind buttonKind, label, tip string, disabled 
 	}
 	clicked := box.Clicked()
 	box.Children(func() {
-		ui.Text(c, label).FontSize(size).Color(words)
+		ui.Text(label).FontSize(size).Color(words)
 	})
 	return clicked && !disabled
 }
 
 // iconButton is a 26-point square button holding a glyph, with its words as a tip.
-func (w *window) iconButton(c ui.C, icon gfx.Icon, label string, disabled bool) bool {
+func (w *window) iconButton(icon gfx.Icon, label string, disabled bool) bool {
 	b := &w.bp
-	box := ui.ButtonBase(c, label).Size(26, 26).Shrink(0).Radius(6).Center().Hover(ui.Look{}.Background(b.hover)).Tooltip(label)
+	box := ui.ButtonBase(label).Size(26, 26).Shrink(0).Radius(6).Center().Hover(ui.Look{}.Background(b.hover)).Tooltip(label)
 	if disabled {
 		box = box.Disabled(true).Opacity(0.45)
 	}
 	clicked := box.Clicked()
 	box.Children(func() {
-		ui.Icon(c, icon).Size(14, 14).Color(b.sub)
+		ui.Icon(icon).Size(14, 14).Color(b.sub)
 	})
 	return clicked && !disabled
 }
 
 // filterField is a field of the prototype's look: a frame with the search glyph in front
 // of the words. It returns the field's box, whose Submitted reports Enter.
-func (w *window) filterField(c ui.C, value *string, label, placeholder string, glyph bool) ui.Box {
+func (w *window) filterField(value *string, label, placeholder string, glyph bool) ui.Box {
 	b := &w.bp
 	var field ui.Box
-	ui.Row(c).FillWidth().MinWidth(0).Height(26).PadX(8).Gap(6).Items(ui.Center).Radius(6).Border(1, b.line).Background(b.surface).Children(func() {
+	ui.Row().FillWidth().MinWidth(0).Height(26).PadX(8).Gap(6).Items(ui.Center).Radius(6).Border(1, b.line).Background(b.surface).Children(func() {
 		if glyph {
-			ui.Icon(c, icons.Search).Size(12, 12).Color(b.faint).Shrink(0)
+			ui.Icon(icons.Search).Size(12, 12).Color(b.faint).Shrink(0)
 		}
-		field = ui.TextFieldBase(c, value, label, placeholder).Grow(1).Shrink(1).MinWidth(0).FillHeight().FontSize(buildFont).Color(b.text)
+		field = ui.TextFieldBase(value, label, placeholder).Grow(1).Shrink(1).MinWidth(0).FillHeight().FontSize(buildFont).Color(b.text)
 	})
 	return field
 }
 
 // chip is a filter chip with its count: on, it takes the accent. A dot of the problems'
 // color follows the count where one is given. It reports a press.
-func (w *window) chip(c ui.C, label string, count int, on bool, mark *gfx.Color) bool {
+func (w *window) chip(label string, count int, on bool, mark *gfx.Color) bool {
 	b := &w.bp
 	ground, words, counted, border := b.pill, b.sub, b.text, gfx.Color{}
 	if on {
 		ground, words, counted, border = b.chip, b.accent, b.accent, b.accent
 	}
-	box := ui.ButtonBase(c, label).Shrink(0).PadX(9).PadY(2).Gap(5).Radius(999).Items(ui.Center).Background(ground).Border(1, border)
+	box := ui.ButtonBase(label).Shrink(0).PadX(9).PadY(2).Gap(5).Radius(999).Items(ui.Center).Background(ground).Border(1, border)
 	clicked := box.Clicked()
 	box.Children(func() {
-		ui.Text(c, label).FontSize(buildSmall).Color(words)
-		ui.Text(c, formatCount(count)).FontSize(buildSmall).Weight(gfx.WeightSemibold).Color(counted)
+		ui.Text(label).FontSize(buildSmall).Color(words)
+		ui.Text(formatCount(count)).FontSize(buildSmall).Weight(gfx.WeightSemibold).Color(counted)
 		if mark != nil {
-			ui.Text(c, "●").FontSize(buildSmall).Color(*mark)
+			ui.Text("●").FontSize(buildSmall).Color(*mark)
 		}
 	})
 	return clicked
@@ -325,14 +326,14 @@ type segment struct {
 
 // segmented is the prototype's segmented control: the chosen segment raised on the pill.
 // A press of another segment writes its value into value and reports true.
-func (w *window) segmented(c ui.C, value *string, segments []segment) bool {
+func (w *window) segmented(value *string, segments []segment) bool {
 	b := &w.bp
 	changed := false
-	ui.Row(c).Shrink(0).Pad(2).Radius(7).Background(b.pill).Items(ui.Center).Children(func() {
+	ui.Row().Shrink(0).Pad(2).Radius(7).Background(b.pill).Items(ui.Center).Children(func() {
 		for _, s := range segments {
-			k := c.Key(s.value)
+			ui.Key(s.value)
 			on := *value == s.value
-			box := ui.ButtonBase(k, s.label).Shrink(0).PadX(12).PadY(3).Radius(5).Items(ui.Center)
+			box := ui.ButtonBase(s.label).Shrink(0).PadX(12).PadY(3).Radius(5).Items(ui.Center)
 			words := b.sub
 			if on {
 				box = box.Background(b.surface).Shadow(gfx.ShadowXS)
@@ -345,10 +346,10 @@ func (w *window) segmented(c ui.C, value *string, segments []segment) bool {
 				*value, changed = s.value, true
 			}
 			box.Children(func() {
-				ui.Text(c, s.label).FontSize(buildFont).Color(words)
+				ui.Text(s.label).FontSize(buildFont).Color(words)
 				if s.changed {
-					ui.Row(k).Size(5, 1).Shrink(0)
-					dot(k, 6, b.accent)
+					ui.Row().Size(5, 1).Shrink(0)
+					dot(6, b.accent)
 				}
 			})
 		}
@@ -359,15 +360,15 @@ func (w *window) segmented(c ui.C, value *string, segments []segment) bool {
 // tabsBar is the row of tabs over a detail: the open one underlined in the accent. A
 // disabled tab is dimmed with its reason as a tip. It reports whether a press opened
 // another tab.
-func (w *window) tabsBar(c ui.C, tabs []segment, open *string) bool {
+func (w *window) tabsBar(tabs []segment, open *string) bool {
 	b := &w.bp
 	changed := false
-	ui.Column(c).FillWidth().Shrink(0).Children(func() {
-		ui.Row(c).FillWidth().Gap(2).Children(func() {
+	ui.Column().FillWidth().Shrink(0).Children(func() {
+		ui.Row().FillWidth().Gap(2).Children(func() {
 			for _, t := range tabs {
-				k := c.Key(t.value)
+				ui.Key(t.value)
 				on := t.value == *open
-				box := ui.ButtonBase(k, t.label).Shrink(0)
+				box := ui.ButtonBase(t.label).Shrink(0)
 				if t.disabled {
 					box = box.Disabled(true).Opacity(0.45)
 				}
@@ -378,24 +379,24 @@ func (w *window) tabsBar(c ui.C, tabs []segment, open *string) bool {
 					*open, changed = t.value, true
 				}
 				box.Children(func() {
-					ui.Column(k).Children(func() {
+					ui.Column().Children(func() {
 						words, weight := b.sub, float32(0)
 						if on {
 							words, weight = b.text, gfx.WeightSemibold
 						}
-						ui.Row(k).PadX(12).PadY(6).Children(func() {
-							ui.Text(c, t.label).FontSize(buildFont).Weight(weight).Color(words)
+						ui.Row().PadX(12).PadY(6).Children(func() {
+							ui.Text(t.label).FontSize(buildFont).Weight(weight).Color(words)
 						})
 						underline := gfx.Color{}
 						if on {
 							underline = b.accent
 						}
-						ui.Row(k).FillWidth().Height(2).Background(underline)
+						ui.Row().FillWidth().Height(2).Background(underline)
 					})
 				})
 			}
 		})
-		ui.Row(c).FillWidth().Height(1).Background(b.line)
+		ui.Row().FillWidth().Height(1).Background(b.line)
 	})
 	return changed
 }
@@ -403,13 +404,13 @@ func (w *window) tabsBar(c ui.C, tabs []segment, open *string) bool {
 // pluginTile is the rounded square that stands for a plugin: a short abbreviation of its
 // name in white on a color derived from the name, so one plugin keeps one tile
 // everywhere. size is 20, 28 or 40.
-func (w *window) pluginTile(c ui.C, name string, size float32) {
-	w.tile(c, nameColor(name), name, size)
+func (w *window) pluginTile(name string, size float32) {
+	w.tile(nameColor(name), name, size)
 }
 
 // tile is a rounded square in color holding the abbreviation of name: a tool's tile is
 // its plugin's color with the tool's own name.
-func (w *window) tile(c ui.C, color gfx.Color, name string, size float32) {
+func (w *window) tile(color gfx.Color, name string, size float32) {
 	radius, font := float32(7), float32(11)
 	switch {
 	case size <= 20:
@@ -417,20 +418,20 @@ func (w *window) tile(c ui.C, color gfx.Color, name string, size float32) {
 	case size >= 40:
 		radius, font = 10, 14
 	}
-	ui.Row(c).Size(size, size).Shrink(0).Radius(radius).Background(color).Center().Children(func() {
-		ui.Text(c, nameAbbreviation(name)).FontSize(font).Weight(gfx.WeightBold).Color(w.bp.white)
+	ui.Row().Size(size, size).Shrink(0).Radius(radius).Background(color).Center().Children(func() {
+		ui.Text(nameAbbreviation(name)).FontSize(font).Weight(gfx.WeightBold).Color(w.bp.white)
 	})
 }
 
 // glyphTile is the rounded square of a fixed entry of the Build pages: an icon in white
 // on its color.
-func (w *window) glyphTile(c ui.C, color gfx.Color, icon gfx.Icon, size float32) {
+func (w *window) glyphTile(color gfx.Color, icon gfx.Icon, size float32) {
 	radius, glyph := float32(7), float32(14)
 	if size <= 20 {
 		radius, glyph = 5, 11
 	}
-	ui.Row(c).Size(size, size).Shrink(0).Radius(radius).Background(color).Center().Children(func() {
-		ui.Icon(c, icon).Size(glyph, glyph).Color(w.bp.white)
+	ui.Row().Size(size, size).Shrink(0).Radius(radius).Background(color).Center().Children(func() {
+		ui.Icon(icon).Size(glyph, glyph).Color(w.bp.white)
 	})
 }
 

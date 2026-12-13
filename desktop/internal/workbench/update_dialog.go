@@ -109,7 +109,7 @@ type updateArrowPaint struct {
 // updateArrow declares the green arrow at the trailing end of the title bar while a version is
 // available that the user did not skip. Its tooltip says what it leads to, and a click opens
 // the update dialog.
-func (a *App) updateArrow(c ui.C) {
+func (a *App) updateArrow() {
 	u := a.updates
 	if u == nil {
 		return
@@ -131,9 +131,9 @@ func (a *App) updateArrow(c ui.C) {
 		// The ring fades, and the arc drawn over it fills as the download goes.
 		tint.Alpha = 0.3
 	}
-	k := c.Part("update-arrow")
-	box := a.chromeHover(ui.Row(k).Size(chromeIconButton, chromeIconButton).Shrink(0).Center().Radius(chromeIconButton/2).
-		HitWith(ui.ID(k), label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
+	ui.Part("update-arrow")
+	box := a.chromeHover(ui.Row().Size(chromeIconButton, chromeIconButton).Shrink(0).Center().Radius(chromeIconButton/2).
+		HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
 		Tooltip(label).TooltipOn(ui.TooltipBottom))
 	if s.Ready || s.Installing {
 		// Downloaded: the button itself turns green, so it shows from across the window.
@@ -144,10 +144,10 @@ func (a *App) updateArrow(c ui.C) {
 		box = box.DrawOver(u.arrow.draw)
 	}
 	box.Children(func() {
-		ui.Icon(c, updateIcon).Size(chromeIconSize, chromeIconSize).Color(tint)
+		ui.Icon(updateIcon).Size(chromeIconSize, chromeIconSize).Color(tint)
 	})
 	if box.Clicked() {
-		c.After(func() { a.showUpdateDialog(surfaceToolbar) })
+		ui.After(func() { a.showUpdateDialog(surfaceToolbar) })
 	}
 }
 
@@ -196,7 +196,7 @@ func (a *App) paintUpdateArc(dc *ui.DrawContext) {
 // updateDialog declares the update dialog while it is open: what the version changed, then
 // what to do with it. Every action is taken after the paint, and dismissing the dialog is
 // Later.
-func (a *App) updateDialog(c ui.C) {
+func (a *App) updateDialog() {
 	u := a.updates
 	if u == nil || !u.dialog {
 		return
@@ -218,41 +218,42 @@ func (a *App) updateDialog(c ui.C) {
 	if size := updateSizeText(lang, s); size != "" && !downloaded {
 		description += " · " + size
 	}
-	bounds := c.Bounds()
+	bounds := ui.PageBounds()
 	width := min(updateDialogWidth, bounds.Width-32)
 	bodyWidth := width - 2*(a.theme.Metrics.PadSurface+a.theme.Metrics.GapItem)
 	maxNotes := max(min(updateNotesMaxHeight, bounds.Height-updateDialogChrome), updateNotesMinHeight)
 	body := func() {
-		ui.Column(c).FillWidth().Gap(10).Children(func() {
+		ui.Column().FillWidth().Gap(10).Children(func() {
 			if s.Cross {
-				ui.Column(c).FillWidth().PadX(10).PadY(8).Radius(a.theme.Metrics.RadiusItem()).Background(a.theme.Muted).Children(func() {
-					ui.Wrap(c, i18n.SharedFormat(lang, "desktop.updates.dialog.cross", map[string]string{
+				ui.Column().FillWidth().PadX(10).PadY(8).Radius(a.theme.Metrics.RadiusItem()).Background(a.theme.Muted).Children(func() {
+					ui.Wrap(i18n.SharedFormat(lang, "desktop.updates.dialog.cross", map[string]string{
 						"channel": settingswindow.ChannelName(lang, s.Channel),
 					})).FontSize(12).Color(a.theme.MutedForeground)
 				})
 			}
-			a.updateNotesBox(c, lang, s, bodyWidth, maxNotes)
+			a.updateNotesBox(lang, s, bodyWidth, maxNotes)
 			if s.NotesURL != "" {
-				ui.Row(c).FillWidth().Children(func() {
-					if ui.Button(c.Part("update-full-notes"), i18n.Shared(lang, "desktop.updates.dialog.fullNotes")).Link().Small().Clicked() {
-						c.After(func() { a.openUpdateNotes(s.NotesURL) })
+				ui.Row().FillWidth().Children(func() {
+					ui.Part("update-full-notes")
+					if ui.Button(i18n.Shared(lang, "desktop.updates.dialog.fullNotes")).Link().Small().Clicked() {
+						ui.After(func() { a.openUpdateNotes(s.NotesURL) })
 					}
 				})
 			}
 			if s.Downloading || s.Installing {
-				ui.Column(c).FillWidth().Gap(6).Children(func() {
-					ui.Wrap(c, settingswindow.UpdateLine(lang, s, a.version)).FontSize(12).Color(a.colors.Subtle)
+				ui.Column().FillWidth().Gap(6).Children(func() {
+					ui.Wrap(settingswindow.UpdateLine(lang, s, a.version)).FontSize(12).Color(a.colors.Subtle)
 					if s.Downloading && !s.Applying {
-						ui.Progress(c, s.Progress).FillWidth()
+						ui.Progress(s.Progress).FillWidth()
 					}
 				})
 			}
 			if s.Failure != "" {
-				ui.Wrap(c, i18n.SharedFormat(lang, "desktop.settings.updates.failed", map[string]string{"reason": s.Failure})).
+				ui.Wrap(i18n.SharedFormat(lang, "desktop.settings.updates.failed", map[string]string{"reason": s.Failure})).
 					FontSize(12).Color(a.theme.Danger)
 			}
 			if s.Manual != "" {
-				ui.Wrap(c, s.Manual).FontSize(12).Color(a.colors.Warning)
+				ui.Wrap(s.Manual).FontSize(12).Color(a.colors.Warning)
 			}
 		})
 	}
@@ -261,61 +262,71 @@ func (a *App) updateDialog(c ui.C) {
 		later := i18n.Shared(lang, "desktop.updates.dialog.later")
 		switch {
 		case s.Manual != "":
-			if ui.Button(c.Part("update-later"), later).Outline().Clicked() {
+			ui.Part("update-later")
+			if ui.Button(later).Outline().Clicked() {
 				action = "later"
 			}
-			if ui.Button(c.Part("update-downloads"), i18n.Shared(lang, "desktop.updates.dialog.downloads")).AutoFocus().Clicked() {
+			ui.Part("update-downloads")
+			if ui.Button(i18n.Shared(lang, "desktop.updates.dialog.downloads")).Primary().AutoFocus().Clicked() {
 				action = "downloads"
 			}
 		case s.Installing:
-			if ui.Button(c.Part("update-later"), later).Secondary().Clicked() {
+			ui.Part("update-later")
+			if ui.Button(later).Secondary().Clicked() {
 				action = "later"
 			}
 		case s.Downloading:
 			// Applying a patch cannot be stopped, so it offers no Cancel.
-			if !s.Applying && ui.Button(c.Part("update-cancel"), i18n.Shared(lang, "ui.cancel")).Outline().Clicked() {
+			ui.Part("update-cancel")
+			if !s.Applying && ui.Button(i18n.Shared(lang, "ui.cancel")).Outline().Clicked() {
 				action = "cancel"
 			}
-			if ui.Button(c.Part("update-later"), later).Secondary().AutoFocus().Clicked() {
+			ui.Part("update-later")
+			if ui.Button(later).Secondary().AutoFocus().Clicked() {
 				action = "later"
 			}
 		case s.Ready:
-			if ui.Button(c.Part("update-later"), later).Secondary().Clicked() {
+			ui.Part("update-later")
+			if ui.Button(later).Secondary().Clicked() {
 				action = "later"
 			}
-			if ui.Button(c.Part("update-restart"), i18n.Shared(lang, "desktop.updates.dialog.restart")).AutoFocus().Clicked() {
+			ui.Part("update-restart")
+			if ui.Button(i18n.Shared(lang, "desktop.updates.dialog.restart")).Primary().AutoFocus().Clicked() {
 				action = "update"
 			}
 		default:
 			// A version the user skipped and opened again from the settings can only be taken
 			// or left: skipping it again would change nothing.
-			if !s.Skipped && ui.Button(c.Part("update-skip"), i18n.Shared(lang, "desktop.updates.dialog.skip")).Outline().Clicked() {
+			ui.Part("update-skip")
+			if !s.Skipped && ui.Button(i18n.Shared(lang, "desktop.updates.dialog.skip")).Outline().Clicked() {
 				action = "skip"
 			}
-			if ui.Button(c.Part("update-later"), later).Secondary().Clicked() {
+			ui.Part("update-later")
+			if ui.Button(later).Secondary().Clicked() {
 				action = "later"
 			}
-			if ui.Button(c.Part("update-download"), i18n.Shared(lang, "desktop.updates.dialog.download")).
+			ui.Part("update-download")
+			if ui.Button(i18n.Shared(lang, "desktop.updates.dialog.download")).Primary().
 				Disabled(s.Checking).AutoFocus().Clicked() {
 				action = "update"
 			}
 		}
 	}
 	open := true
-	if ui.Modal(c, &open, title, ui.ModalSpec{Description: description, Width: width}, body, footer) {
+	if ui.Modal(&open, title, ui.ModalSpec{Description: description, Width: width}, body, footer) {
 		action = "later"
 	}
 	switch action {
 	case "later":
-		c.After(a.closeUpdateDialog)
+		ui.After(a.closeUpdateDialog)
 	case "skip":
-		c.After(a.skipUpdate)
+		ui.After(a.skipUpdate)
 	case "update":
-		c.After(a.updateNow)
+		ui.After(a.updateNow)
 	case "cancel":
-		c.After(a.cancelUpdate)
+		ui.After(a.cancelUpdate)
 	case "downloads":
-		c.After(a.openUpdateDownloads)
+		ui.After(a.openUpdateDownloads)
 	}
 }
 
@@ -336,20 +347,20 @@ func updateSizeText(lang i18n.Language, s settingswindow.UpdateStatus) string {
 // updateNotesBox declares the bordered box with the release notes: a line while they are on
 // the way, another when the version has none, and else the Markdown, as tall as it is up to
 // maxHeight and scrolling past it.
-func (a *App) updateNotesBox(c ui.C, lang i18n.Language, s settingswindow.UpdateStatus, width, maxHeight float32) {
-	box := ui.Column(c).FillWidth().Shrink(0).Border(1, a.theme.Border).Radius(a.theme.Metrics.RadiusItem())
+func (a *App) updateNotesBox(lang i18n.Language, s settingswindow.UpdateStatus, width, maxHeight float32) {
+	box := ui.Column().FillWidth().Shrink(0).Border(1, a.theme.Border).Radius(a.theme.Metrics.RadiusItem())
 	switch {
 	case s.NotesLoading:
 		box.PadX(updateNotesPadX).PadY(updateNotesPadY).Children(func() {
-			ui.Row(c).Gap(8).Items(ui.Center).Children(func() {
-				ui.Spinner(c)
-				ui.Text(c, i18n.Shared(lang, "desktop.updates.dialog.notesLoading")).FontSize(12).Color(a.colors.Subtle)
+			ui.Row().Gap(8).Items(ui.Center).Children(func() {
+				ui.Spinner()
+				ui.Text(i18n.Shared(lang, "desktop.updates.dialog.notesLoading")).FontSize(12).Color(a.colors.Subtle)
 			})
 		})
 		return
 	case s.Notes == "":
 		box.PadX(updateNotesPadX).PadY(updateNotesPadY).Children(func() {
-			ui.Wrap(c, i18n.Shared(lang, "desktop.updates.dialog.noNotes")).FontSize(12).Color(a.colors.Subtle)
+			ui.Wrap(i18n.Shared(lang, "desktop.updates.dialog.noNotes")).FontSize(12).Color(a.colors.Subtle)
 		})
 		return
 	}
@@ -358,15 +369,19 @@ func (a *App) updateNotesBox(c ui.C, lang i18n.Language, s settingswindow.Update
 		u.notes = a.newUpdateNotesPage(s.Notes)
 	}
 	page := u.notes
-	if canvas := c.Canvas(); canvas != nil {
+	if canvas := ui.Canvas(); canvas != nil {
 		// The box's border takes a pixel on each side.
 		a.layoutUpdateNotes(canvas, page, width-2-2*updateNotesPadX)
 	}
 	height := min(page.height+2*updateNotesPadY, maxHeight)
 	box.Height(height + 2).Children(func() {
 		const name = "update-notes"
-		ui.Control(c.Part(name), page.label, &page.input).Fill().Draw(page.draw).
-			HitWith(ui.ID(c.Part(name)), page.label, gfx.HitOptions{Role: gfx.RoleGroup})
+		ui.Part(name)
+		ui.Control(page.label, &page.input).Fill().Draw(page.draw).
+			HitWith(func() gfx.ID {
+				ui.Part(name)
+				return ui.ID()
+			}(), page.label, gfx.HitOptions{Role: gfx.RoleGroup})
 	})
 }
 

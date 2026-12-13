@@ -133,13 +133,13 @@ func (s *pullRequestMarkdownSizer) PlaceHeight(ctx *ui.LayoutContext, bounds ui.
 	ctx.SetHeight(0, bounds.Height)
 }
 
-func (a *App) drawPullRequestMarkdown(c ui.C, text *pullRequestMarkdown, label string) {
+func (a *App) drawPullRequestMarkdown(text *pullRequestMarkdown, label string) {
 	if text == nil {
 		return
 	}
 	a.preparePullRequestMarkdown(text)
 	if !text.ready && text.source != "" {
-		ui.Text(c, i18n.Shared(a.language(), "desktop.github.loading")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+		ui.Text(i18n.Shared(a.language(), "desktop.github.loading")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 		return
 	}
 	if text.draw == nil {
@@ -176,10 +176,12 @@ func (a *App) drawPullRequestMarkdown(c ui.C, text *pullRequestMarkdown, label s
 		text.style, text.laid = style, false
 		text.palette = palette
 	}
-	text.canvas, text.id = c.Canvas(), ui.ID(c.Part("body"))
+	ui.Part("body")
+	text.canvas, text.id = ui.Canvas(), ui.ID()
 	var control ui.Box
-	ui.CustomLayout(c, &text.sizer).FillWidth().MinWidth(0).Children(func() {
-		control = ui.Control(c.Part("body"), label, &text.input).
+	ui.CustomLayout(&text.sizer).FillWidth().MinWidth(0).Children(func() {
+		ui.Part("body")
+		control = ui.Control(label, &text.input).
 			HitWith(text.id, label, gfx.HitOptions{Role: gfx.RoleGroup, Cursor: gfx.PointerCursorText}).Draw(text.draw)
 	})
 	if control.Shortcut(ui.Primary, "a") {
@@ -187,7 +189,7 @@ func (a *App) drawPullRequestMarkdown(c ui.C, text *pullRequestMarkdown, label s
 	}
 	if control.Shortcut(ui.Primary, "c") {
 		if selected := text.view.SelectedText(text.selection); selected != "" {
-			c.After(func() { a.copyMenuText(selected) })
+			ui.After(func() { a.copyMenuText(selected) })
 		}
 	}
 }
@@ -255,22 +257,23 @@ type pullRequestMarkdownDraft struct {
 	preview *pullRequestMarkdown
 }
 
-func (a *App) pullRequestMarkdownToggle(c ui.C, draft *pullRequestMarkdownDraft, disabled bool) {
+func (a *App) pullRequestMarkdownToggle(draft *pullRequestMarkdownDraft, disabled bool) {
 	label, icon := i18n.Shared(a.language(), "desktop.github.markdown.edit"), icons.Pencil
 	if draft.editing {
 		label, icon = i18n.Shared(a.language(), "desktop.github.markdown.preview"), icons.Eye
 	}
-	if _, hit := a.toolIconButton(c, label, icon, draft.editing, disabled); hit {
-		c.After(func() {
+	if _, hit := a.toolIconButton(label, icon, draft.editing, disabled); hit {
+		ui.After(func() {
 			a.performed("github.markdown.mode", surfaceButton)
 			draft.editing = !draft.editing
 		})
 	}
 }
 
-func (a *App) drawPullRequestMarkdownDraft(c ui.C, field *ui.Field, draft *pullRequestMarkdownDraft, label string, height float32, disabled bool) {
+func (a *App) drawPullRequestMarkdownDraft(field *ui.Field, draft *pullRequestMarkdownDraft, label string, height float32, disabled bool) {
 	if draft.editing {
-		ui.TextArea(c.Part("editor"), field, label, label).FillWidth().Height(height).Disabled(disabled)
+		ui.Part("editor")
+		ui.TextArea(field, label, label).FillWidth().Height(height).Disabled(disabled)
 		return
 	}
 	source := field.Text()
@@ -278,11 +281,12 @@ func (a *App) drawPullRequestMarkdownDraft(c ui.C, field *ui.Field, draft *pullR
 		draft.preview.close()
 		draft.preview = newPullRequestMarkdown(source)
 	}
-	ui.Scroll(c.Part("preview")).Scrollbars().FillWidth().Height(height).Children(func() {
+	ui.Part("preview")
+	ui.Scroll().Scrollbars().FillWidth().Height(height).Children(func() {
 		if source == "" {
-			ui.Text(c, i18n.Shared(a.language(), "desktop.github.markdown.empty")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+			ui.Text(i18n.Shared(a.language(), "desktop.github.markdown.empty")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 			return
 		}
-		a.drawPullRequestMarkdown(c, draft.preview, label)
+		a.drawPullRequestMarkdown(draft.preview, label)
 	})
 }

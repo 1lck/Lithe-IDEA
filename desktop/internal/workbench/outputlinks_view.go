@@ -35,7 +35,7 @@ type outputMenu struct {
 // outputLineMenu is the menu of a console: Copy takes the selection, or the line
 // right-clicked when nothing is selected, and is off below the lines with no selection. A line
 // that links to a file puts Jump to Source first, which opens it as a click on the link does.
-func (a *App) outputLineMenu(c ui.C, p *project, scope string, view *textview.View, src textview.Source, m *outputMenu) func(*ui.MenuItems) {
+func (a *App) outputLineMenu(p *project, scope string, view *textview.View, src textview.Source, m *outputMenu) func(*ui.MenuItems) {
 	return func(menu *ui.MenuItems) {
 		lang := a.language()
 		menu.WidthRange(200, 280)
@@ -45,7 +45,7 @@ func (a *App) outputLineMenu(c ui.C, p *project, scope string, view *textview.Vi
 		if onLine {
 			if link, ok := firstLocationLink(a.outputLinksFor(p, scope, src.Line(n))); ok {
 				if menu.Item(i18n.Shared(lang, "git.jumpToSource")).Clicked() {
-					c.After(func() { a.openOutputLink(p, link) })
+					ui.After(func() { a.openOutputLink(p, link) })
 				}
 				menu.Separator()
 			}
@@ -55,20 +55,20 @@ func (a *App) outputLineMenu(c ui.C, p *project, scope string, view *textview.Vi
 		}
 		primary := primaryModifier()
 		if menu.Item(i18n.Shared(lang, "menu.copy")).Icon(a.actionIcon(actionicons.Copy)).Keys(primary, "c").Disabled(!copyable).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed(action, surfaceContextMenu)
 				_ = app.SetClipboardText(text)
 			})
 		}
 		if menu.Item(i18n.Shared(lang, "git.console.copyOutput")).Clicked() {
 			all := m.all()
-			c.After(func() {
+			ui.After(func() {
 				a.performed("output.copyAll", surfaceContextMenu)
 				_ = app.SetClipboardText(all)
 			})
 		}
 		if menu.Item(i18n.Shared(lang, "menu.selectAll")).Keys(primary, "a").Disabled(src.Count() == 0).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("output.selectAll", surfaceContextMenu)
 				view.SelectAll()
 			})
@@ -76,20 +76,20 @@ func (a *App) outputLineMenu(c ui.C, p *project, scope string, view *textview.Vi
 		if m.find != nil {
 			menu.Separator()
 			if a.withCommandKeys(menu.Item(i18n.Shared(lang, "desktop.editorFind.find")).Icon(a.actionIcon(actionicons.Search)), "editor.find").Clicked() {
-				c.After(m.find)
+				ui.After(m.find)
 			}
 		}
 		if m.clear != nil || m.toggleWrap != nil {
 			menu.Separator()
 		}
 		if m.clear != nil && menu.Item(i18n.Shared(lang, "git.console.clear")).Disabled(src.Count() == 0).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("output.clear", surfaceContextMenu)
 				m.clear()
 			})
 		}
 		if m.toggleWrap != nil && menu.Item(i18n.Shared(lang, "git.console.wrap")).Icon(a.actionIcon(actionicons.SoftWrap)).Checked(m.wrap).Clicked() {
-			c.After(m.toggleWrap)
+			ui.After(m.toggleWrap)
 		}
 		if m.extra != nil {
 			menu.Separator()
@@ -174,13 +174,13 @@ func (s outputSource) Line(n int) string { return s.output.row(n - s.output.star
 // to the newest line as output arrives, until the user scrolls up, and keeps to it again once
 // they scroll back down. A line wider than the console breaks onto more rows when wrap is set
 // and otherwise scrolls horizontally without cutting it off with an ellipsis.
-func (a *App) outputList(c ui.C, p *project, view *textview.View, scope, label string, output *outputBuffer, from int, wrap bool, menu *outputMenu) ui.Box {
-	return a.outputListWithScroll(c, p, view, scope, label, output, from, wrap, nil, nil, menu)
+func (a *App) outputList(p *project, view *textview.View, scope, label string, output *outputBuffer, from int, wrap bool, menu *outputMenu) ui.Box {
+	return a.outputListWithScroll(p, view, scope, label, output, from, wrap, nil, nil, menu)
 }
 
-func (a *App) outputListWithScroll(c ui.C, p *project, view *textview.View, scope, label string, output *outputBuffer, from int, wrap bool, scrollToEnd *bool, find *outputFind, menu *outputMenu) ui.Box {
+func (a *App) outputListWithScroll(p *project, view *textview.View, scope, label string, output *outputBuffer, from int, wrap bool, scrollToEnd *bool, find *outputFind, menu *outputMenu) ui.Box {
 	if menu != nil && menu.key != "" {
-		c = c.Key(menu.key)
+		ui.Key(menu.key)
 	}
 	font := a.outputFont()
 	ink := a.outputInk()
@@ -192,7 +192,7 @@ func (a *App) outputListWithScroll(c ui.C, p *project, view *textview.View, scop
 		Label:      label,
 		Source:     src,
 		Font:       font.textStyle(),
-		LineHeight: font.lineHeight(c.Canvas()),
+		LineHeight: font.lineHeight(ui.Canvas()),
 		PadX:       8,
 		Selection:  a.terminalLook().Selection,
 		Scroll:     true,
@@ -219,17 +219,17 @@ func (a *App) outputListWithScroll(c ui.C, p *project, view *textview.View, scop
 	}
 	spec.Font.Color = ink.foreground
 	if !wrap {
-		cellW, _ := c.Canvas().MonoCellSize(spec.Font.Size, spec.Font.MonoFace)
+		cellW, _ := ui.Canvas().MonoCellSize(spec.Font.Size, spec.Font.MonoFace)
 		spec.ContentWidth = float32(output.widestCells())*cellW + 2*spec.PadX + 8
 	}
 	if menu != nil {
-		spec.Menu = a.outputLineMenu(c, p, scope, view, src, menu)
+		spec.Menu = a.outputLineMenu(p, scope, view, src, menu)
 	}
 	if scrollToEnd != nil && *scrollToEnd {
 		*scrollToEnd = false
 		view.ScrollToEnd()
 	}
-	box := view.Declare(c, spec)
+	box := view.Declare(spec)
 	// The links of the lines on screen are asked for before they are drawn, so the request
 	// goes out in this frame; the answer repaints.
 	first, last := view.Visible()

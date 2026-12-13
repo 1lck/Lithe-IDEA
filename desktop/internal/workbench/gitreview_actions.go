@@ -25,15 +25,15 @@ func (a *App) openChange(p *project, change core.GitChange, surface actionSurfac
 
 // changeMenuItems are the Git actions of one change of the Commit window. They apply to the
 // change the menu was opened for, never to a row index, which moves when the status reloads.
-func (a *App) changeMenuItems(c ui.C, p *project, change core.GitChange) func(*ui.MenuItems) {
+func (a *App) changeMenuItems(p *project, change core.GitChange) func(*ui.MenuItems) {
 	return func(menu *ui.MenuItems) {
 		menu.WidthRange(220, 320)
 		if sel := p.selectedChanges(); len(sel) > 1 && p.lists.marked[change.Path] && !p.lists.hidden {
-			a.changeListBatchMenu(c, p, sel, menu)
+			a.changeListBatchMenu(p, sel, menu)
 			return
 		}
 		if _, ok := a.reviewKernel(); !ok {
-			a.changeListMenuItems(c, p, change, menu)
+			a.changeListMenuItems(p, change, menu)
 			return
 		}
 		lang := a.language()
@@ -41,21 +41,21 @@ func (a *App) changeMenuItems(c ui.C, p *project, change core.GitChange) func(*u
 		full := filepath.Join(p.git.repositoryRoot(p.root), filepath.FromSlash(strings.TrimSuffix(change.Path, "/")))
 		deleted := strings.ContainsRune(change.Status, 'D')
 		if !folder && !deleted && menu.Item(i18n.Shared(lang, "desktop.files.open")).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("git.change.open", surfaceContextMenu)
 				a.openFile(p, full)
 			})
 		}
 		if folder {
 			if menu.Item(i18n.Shared(lang, "desktop.gitReview.untrackedMenu")).Clicked() {
-				c.After(func() { a.openUntracked(p, change.Path) })
+				ui.After(func() { a.openUntracked(p, change.Path) })
 			}
 		} else if menu.Item(i18n.Shared(lang, "git.showDiff")).Clicked() {
-			c.After(func() { a.openChange(p, change, surfaceContextMenu) })
+			ui.After(func() { a.openChange(p, change, surfaceContextMenu) })
 		}
 		tracked := !change.Untracked && change.Status != "??" && !strings.HasSuffix(change.Status, "A") && !strings.HasPrefix(change.Status, "A")
 		if !folder && tracked && menu.Item(i18n.Shared(lang, "git.blame.annotate")).Clicked() {
-			c.After(func() { a.openBlame(p, change.Path) })
+			ui.After(func() { a.openBlame(p, change.Path) })
 		}
 		menu.Separator()
 		untracked := change.Untracked || change.Status == "??"
@@ -68,30 +68,33 @@ func (a *App) changeMenuItems(c ui.C, p *project, change core.GitChange) func(*u
 			label = i18n.Shared(lang, "desktop.files.stage")
 		}
 		if menu.Item(label).Disabled(p.commit.busy || !change.CanToggleStaging).Clicked() {
-			c.After(func() { a.stageChange(p, change) })
+			ui.After(func() { a.stageChange(p, change) })
 		}
 		if untracked {
 			if menu.Item(i18n.Shared(lang, "desktop.git.excludeLocally")).Clicked() {
-				c.After(func() { a.excludeLocally(p, change) })
+				ui.After(func() { a.excludeLocally(p, change) })
+			}
+			if menu.Item(i18n.Shared(lang, "git.addToGitignore")).Clicked() {
+				ui.After(func() { a.addToGitignore(p, change) })
 			}
 		}
-		a.changeListMenuItems(c, p, change, menu)
+		a.changeListMenuItems(p, change, menu)
 		menu.Separator()
 		if menu.Item(i18n.Shared(lang, "git.rollback")).Destructive().Clicked() {
-			c.After(func() { a.openRollback(p, []core.GitChange{change}) })
+			ui.After(func() { a.openRollback(p, []core.GitChange{change}) })
 		}
 		rel, inside := projectRelative(p.root, full)
 		if !deleted && inside && rel != "" && menu.Item(i18n.Shared(lang, "desktop.files.delete")).Clicked() {
-			c.After(func() { a.openTreeRemoval(p, []string{rel}) })
+			ui.After(func() { a.openTreeRemoval(p, []string{rel}) })
 		}
 		menu.Separator()
 		// The placeholder path of a remote workspace's file is nothing the file manager can show.
 		if !deleted && p.remote == nil && menu.Item(revealLabel(lang)).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("git.change.reveal", surfaceContextMenu)
 				a.revealPath(full)
 			})
 		}
-		a.copyPathMenu(c, menu, full, true, "git.change")
+		a.copyPathMenu(menu, full, true, "git.change")
 	}
 }

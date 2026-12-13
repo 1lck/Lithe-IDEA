@@ -356,7 +356,7 @@ func editorFindFailure(language i18n.Language, failure string) string {
 	}
 }
 
-func (a *App) editorFindBar(c ui.C, p *project, d *document) {
+func (a *App) editorFindBar(p *project, d *document) {
 	f := &d.find
 	if !f.open {
 		return
@@ -364,28 +364,31 @@ func (a *App) editorFindBar(c ui.C, p *project, d *document) {
 	a.refreshEditorFind(p, d)
 	f.controls = f.controls[:0]
 
-	ui.Column(c.Part("find" + strconv.Itoa(d.id))).FillWidth().Shrink(0).PadX(8).PadY(5).Gap(4).Background(a.colors.Panel).Children(func() {
-		ui.Row(c).FillWidth().Items(ui.Center).Gap(5).Children(func() {
+	ui.Part("find" + strconv.Itoa(d.id))
+	ui.Column().FillWidth().Shrink(0).PadX(8).PadY(5).Gap(4).Background(a.colors.Panel).Children(func() {
+		ui.Row().FillWidth().Items(ui.Center).Gap(5).Children(func() {
 			toggleLabel := i18n.Shared(a.language(), "desktop.editorFind.showReplace")
 			toggleIcon := icons.ChevronRight
 			if f.replace {
 				toggleLabel = i18n.Shared(a.language(), "desktop.editorFind.hideReplace")
 				toggleIcon = icons.ChevronDown
 			}
-			toggle, toggled := a.gitToolButton(c.Part("toggle-replace"), toggleLabel, toggleIcon, false, false)
+			ui.Part("toggle-replace")
+			toggle, toggled := a.gitToolButton(toggleLabel, toggleIcon, false, false)
 			f.controls = append(f.controls, toggle.N().ID)
 			if toggled {
-				c.After(func() {
+				ui.After(func() {
 					a.performed("editor.find.toggleReplace", surfaceButton)
 					f.replace = !f.replace
 				})
 			}
-			queryID := ui.ID(c.Part("find-query"))
+			ui.Part("find-query")
+			queryID := ui.ID()
 			if f.focus {
-				c.Canvas().RequestFocus(queryID)
+				ui.Canvas().RequestFocus(queryID)
 				f.focus = false
 			}
-			ui.TextField(c, &f.query, i18n.Shared(a.language(), "desktop.editorFind.find"), i18n.Shared(a.language(), "desktop.editorFind.find"), ui.WithID(queryID)).Icon(icons.Search).Grow(1).MinWidth(70).OnKey(func(event gfx.KeyEvent) gfx.EventResult {
+			ui.TextField(&f.query, i18n.Shared(a.language(), "desktop.editorFind.find"), i18n.Shared(a.language(), "desktop.editorFind.find"), ui.WithID(queryID)).Icon(icons.Search).Grow(1).MinWidth(70).OnKey(func(event gfx.KeyEvent) gfx.EventResult {
 				if event.Release {
 					return gfx.EventResult{}
 				}
@@ -412,40 +415,43 @@ func (a *App) editorFindBar(c ui.C, p *project, d *document) {
 				if !f.pending && len(f.matches) == 0 && f.query.Text() != "" && f.failure == "" {
 					label = i18n.Shared(a.language(), "desktop.editorFind.noMatches")
 				}
-				ui.Text(c, label).FontSize(12).Color(a.colors.Subtle)
+				ui.Text(label).FontSize(12).Color(a.colors.Subtle)
 			} else {
-				ui.Text(c, i18n.SharedFormat(a.language(), "desktop.editorFind.count", map[string]string{"current": strconv.Itoa(current), "total": strconv.Itoa(len(f.matches))})).FontSize(12).Color(a.colors.Subtle)
+				ui.Text(i18n.SharedFormat(a.language(), "desktop.editorFind.count", map[string]string{"current": strconv.Itoa(current), "total": strconv.Itoa(len(f.matches))})).FontSize(12).Color(a.colors.Subtle)
 			}
-			prev, prevClicked := a.gitToolButton(c, i18n.Shared(a.language(), "desktop.editorFind.previous"), icons.ArrowUp, false, f.pending || len(f.matches) == 0)
+			prev, prevClicked := a.gitToolButton(i18n.Shared(a.language(), "desktop.editorFind.previous"), icons.ArrowUp, false, f.pending || len(f.matches) == 0)
 			f.controls = append(f.controls, prev.N().ID)
 			if prevClicked {
-				c.After(func() { a.stepEditorFind(d, -1) })
+				ui.After(func() { a.stepEditorFind(d, -1) })
 			}
-			next, nextClicked := a.gitToolButton(c, i18n.Shared(a.language(), "desktop.editorFind.next"), icons.ArrowDown, false, f.pending || len(f.matches) == 0)
+			next, nextClicked := a.gitToolButton(i18n.Shared(a.language(), "desktop.editorFind.next"), icons.ArrowDown, false, f.pending || len(f.matches) == 0)
 			f.controls = append(f.controls, next.N().ID)
 			if nextClicked {
-				c.After(func() { a.stepEditorFind(d, 1) })
+				ui.After(func() { a.stepEditorFind(d, 1) })
 			}
-			closeBtn, closeClicked := a.gitToolButton(c, i18n.Shared(a.language(), "desktop.editorFind.close"), icons.X, false, false)
+			closeBtn, closeClicked := a.gitToolButton(i18n.Shared(a.language(), "desktop.editorFind.close"), icons.X, false, false)
 			f.controls = append(f.controls, closeBtn.N().ID)
 			if closeClicked {
-				c.After(func() { a.closeEditorFind(d) })
+				ui.After(func() { a.closeEditorFind(d) })
 			}
 		})
-		ui.Row(c.Part("find-options")).FillWidth().Items(ui.Center).Gap(18).Children(func() {
+		ui.Part("find-options")
+		ui.Row().FillWidth().Items(ui.Center).Gap(18).Children(func() {
 			for _, option := range []struct {
 				key      string
 				label    string
 				value    *bool
 				disabled bool
 			}{{"case", i18n.Shared(a.language(), "desktop.editorFind.case"), &f.matchCase, false}, {"word", i18n.Shared(a.language(), "desktop.editorFind.word"), &f.word, false}, {"regex", i18n.Shared(a.language(), "desktop.editorFind.regex"), &f.regex, false}, {"selection", i18n.Shared(a.language(), "desktop.editorFind.selection"), &f.selection, f.scope == nil}} {
-				cb := ui.Checkbox(c.Part(option.key), option.value, option.label).Disabled(option.disabled)
+				ui.Part(option.key)
+				cb := ui.Checkbox(option.value, option.label).Disabled(option.disabled)
 				f.controls = append(f.controls, cb.N().ID)
 			}
 		})
 		if f.replace {
-			ui.Row(c).FillWidth().Items(ui.Center).Gap(6).Children(func() {
-				ui.TextField(c.Part("replacement"), &f.replacement, i18n.Shared(a.language(), "desktop.editorFind.replace"), i18n.Shared(a.language(), "desktop.editorFind.replace")).Grow(1).MinWidth(70).OnKey(func(event gfx.KeyEvent) gfx.EventResult {
+			ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
+				ui.Part("replacement")
+				ui.TextField(&f.replacement, i18n.Shared(a.language(), "desktop.editorFind.replace"), i18n.Shared(a.language(), "desktop.editorFind.replace")).Grow(1).MinWidth(70).OnKey(func(event gfx.KeyEvent) gfx.EventResult {
 					if event.Release {
 						return gfx.EventResult{}
 					}
@@ -456,10 +462,10 @@ func (a *App) editorFindBar(c ui.C, p *project, d *document) {
 					return gfx.EventResult{}
 				})
 				disabled := d.view.ReadOnly() || d.view.IsComposing() || f.pending || len(f.matches) == 0 || f.failure != ""
-				replaceOne := ui.Button(c, i18n.Shared(a.language(), "desktop.editorFind.replaceOne")).Outline().Small().Disabled(disabled)
+				replaceOne := ui.Button(i18n.Shared(a.language(), "desktop.editorFind.replaceOne")).Outline().Small().Disabled(disabled)
 				f.controls = append(f.controls, replaceOne.N().ID)
 				if replaceOne.Clicked() {
-					c.After(func() {
+					ui.After(func() {
 						if f.unvisited {
 							// After an edit nothing is selected yet: show the match first, as Next
 							// would, and replace it on the next click.
@@ -472,10 +478,10 @@ func (a *App) editorFindBar(c ui.C, p *project, d *document) {
 						a.runEditorFind(p, d, &r, &at)
 					})
 				}
-				replaceAll := ui.Button(c, i18n.Shared(a.language(), "desktop.editorFind.replaceAll")).Outline().Small().Disabled(disabled || f.truncated || d.large)
+				replaceAll := ui.Button(i18n.Shared(a.language(), "desktop.editorFind.replaceAll")).Outline().Small().Disabled(disabled || f.truncated || d.large)
 				f.controls = append(f.controls, replaceAll.N().ID)
 				if replaceAll.Clicked() {
-					c.After(func() {
+					ui.After(func() {
 						r := f.replacement.Text()
 						a.performed("editor.find.replaceAll", surfaceButton)
 						a.runEditorFind(p, d, &r, nil)
@@ -483,18 +489,18 @@ func (a *App) editorFindBar(c ui.C, p *project, d *document) {
 				}
 			})
 			if d.large {
-				ui.Wrap(c, i18n.Shared(a.language(), "desktop.editorFind.largeReplaceAllDisabled")).FontSize(12).Color(a.colors.Subtle)
+				ui.Wrap(i18n.Shared(a.language(), "desktop.editorFind.largeReplaceAllDisabled")).FontSize(12).Color(a.colors.Subtle)
 			}
 		}
 		if f.failure != "" {
-			ui.Wrap(c, editorFindFailure(a.language(), f.failure)).FontSize(12).Color(a.colors.Deleted)
+			ui.Wrap(editorFindFailure(a.language(), f.failure)).FontSize(12).Color(a.colors.Deleted)
 		} else if f.pending {
-			ui.Text(c, i18n.Shared(a.language(), "desktop.editorFind.loading")).FontSize(12).Color(a.colors.Subtle)
+			ui.Text(i18n.Shared(a.language(), "desktop.editorFind.loading")).FontSize(12).Color(a.colors.Subtle)
 		} else if f.truncated {
-			ui.Wrap(c, i18n.Shared(a.language(), "desktop.editorFind.tooMany")).FontSize(12).Color(a.colors.Subtle)
+			ui.Wrap(i18n.Shared(a.language(), "desktop.editorFind.tooMany")).FontSize(12).Color(a.colors.Subtle)
 		}
 	})
-	ui.Divider(c)
+	ui.Divider()
 }
 
 func (f *editorFind) dispose() {

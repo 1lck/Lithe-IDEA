@@ -18,9 +18,9 @@ import (
 // window's build console.
 
 // buildRowMenu is the menu of one project, target or task row of the build tree.
-func (a *App) buildRowMenu(c ui.C, row ui.Box, p *project, instance *buildInstance, spec buildRow) {
+func (a *App) buildRowMenu(row ui.Box, p *project, instance *buildInstance, spec buildRow) {
 	node := spec.node
-	ui.ContextMenu(c, row, func(menu *ui.MenuItems) {
+	ui.ContextMenu(row, func(menu *ui.MenuItems) {
 		b, lang := &p.build, a.language()
 		menu.WidthRange(180, 280)
 		index := spec.instance
@@ -32,7 +32,7 @@ func (a *App) buildRowMenu(c ui.C, row ui.Box, p *project, instance *buildInstan
 		switch spec.kind {
 		case buildRowTask:
 			if menu.Item(i18n.Shared(lang, "desktop.runConfig.run")).Disabled(b.operation != nil).Clicked() {
-				c.After(func() {
+				ui.After(func() {
 					a.performed("build.task.run", surfaceContextMenu)
 					choose()
 					a.runSelectedBuildTask(p)
@@ -50,7 +50,7 @@ func (a *App) buildRowMenu(c ui.C, row ui.Box, p *project, instance *buildInstan
 				}
 				runID := run.ID
 				if menu.Item(a.text.Build.RunTarget(run.ActionName(spec.target.Name))).Disabled(instance.modelLoading).Clicked() {
-					c.After(func() {
+					ui.After(func() {
 						a.performed("build.target.run", surfaceContextMenu)
 						choose()
 						a.runBuildTarget(p, targetID, runID)
@@ -61,7 +61,7 @@ func (a *App) buildRowMenu(c ui.C, row ui.Box, p *project, instance *buildInstan
 				// own plugin starts the program the provider prepares, or the registered adapter of
 				// its public type attaches to the service the provider starts.
 				if run.Debuggable() && menu.Item(i18n.Shared(lang, "desktop.build.debugTarget")).Disabled(instance.modelLoading || p.debug.preparing).Clicked() {
-					c.After(func() {
+					ui.After(func() {
 						a.performed("build.target.debug", surfaceContextMenu)
 						choose()
 						a.debugBuildTarget(p, targetID, runID)
@@ -71,7 +71,7 @@ func (a *App) buildRowMenu(c ui.C, row ui.Box, p *project, instance *buildInstan
 			for _, entry := range buildTargetRunEntries(instance, targetID) {
 				entryID := entry.ID
 				if menu.Item(a.text.Build.RunTarget(entry.Name)).Disabled(instance.modelLoading).Clicked() {
-					c.After(func() {
+					ui.After(func() {
 						a.performed("build.target.run", surfaceContextMenu)
 						choose()
 						a.runBuildEntry(p, entryID)
@@ -81,7 +81,7 @@ func (a *App) buildRowMenu(c ui.C, row ui.Box, p *project, instance *buildInstan
 			}
 			if buildTargetTestable(instance, *spec.target) {
 				if menu.Item(i18n.Shared(lang, "native.runTests")).Disabled(p.tests.running || instance.modelLoading).Clicked() {
-					c.After(func() {
+					ui.After(func() {
 						a.performed("build.target.test", surfaceContextMenu)
 						choose()
 						a.runBuildTargetTests(p, instance, targetID)
@@ -89,9 +89,9 @@ func (a *App) buildRowMenu(c ui.C, row ui.Box, p *project, instance *buildInstan
 				}
 			}
 		case buildRowProject:
-			a.buildProjectMenuItems(c, menu, p, instance, index, node.ProjectID)
+			a.buildProjectMenuItems(menu, p, instance, index, node.ProjectID)
 			if menu.Item(i18n.Shared(lang, "native.reload")).Disabled(instance.modelLoading || b.operation != nil).Clicked() {
-				c.After(func() {
+				ui.After(func() {
 					a.performed("build.model.reload", surfaceContextMenu)
 					a.reloadBuildModel(p, index)
 				})
@@ -103,11 +103,11 @@ func (a *App) buildRowMenu(c ui.C, row ui.Box, p *project, instance *buildInstan
 // buildProjectMenuItems are the items of a project's menu, on its row or on the group row that
 // stands for it: run its tests, when its build system declares the project test scope, and open
 // its build file.
-func (a *App) buildProjectMenuItems(c ui.C, menu *ui.MenuItems, p *project, instance *buildInstance, index int, projectID string) {
+func (a *App) buildProjectMenuItems(menu *ui.MenuItems, p *project, instance *buildInstance, index int, projectID string) {
 	lang := a.language()
 	if buildTestDeclares(instance, "project") {
 		if menu.Item(i18n.Shared(lang, "native.runTests")).Disabled(p.tests.running || instance.modelLoading).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("build.project.test", surfaceContextMenu)
 				a.chooseBuildInstance(p, index)
 				a.runBuildProjectTests(p, instance, projectID)
@@ -117,7 +117,7 @@ func (a *App) buildProjectMenuItems(c ui.C, menu *ui.MenuItems, p *project, inst
 	if path := buildFileOf(p, instance, projectID); path != "" {
 		label := i18n.SharedFormat(lang, "native.open", map[string]string{"arg1": filepath.Base(path)})
 		if menu.Item(label).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("build.project.openBuildFile", surfaceContextMenu)
 				a.openFile(p, path)
 			})
@@ -127,13 +127,13 @@ func (a *App) buildProjectMenuItems(c ui.C, menu *ui.MenuItems, p *project, inst
 
 // buildDependencyMenu is the menu of the dependency tree of the chosen project: of one of its
 // rows, or of the line that stands for it while it loads, after it failed or when it is empty.
-func (a *App) buildDependencyMenu(c ui.C, row ui.Box, p *project, instance *buildInstance, projectID string) {
-	ui.ContextMenu(c, row, func(menu *ui.MenuItems) {
+func (a *App) buildDependencyMenu(row ui.Box, p *project, instance *buildInstance, projectID string) {
+	ui.ContextMenu(row, func(menu *ui.MenuItems) {
 		lang := a.language()
 		menu.WidthRange(180, 280)
 		deps := a.dependenciesOf(p, instance, projectID)
 		if menu.Item(i18n.Shared(lang, "native.reload")).Disabled(deps.loading).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("build.dependencies.reload", surfaceContextMenu)
 				a.loadBuildDependencies(p, instance, projectID, deps, true)
 			})
@@ -141,7 +141,7 @@ func (a *App) buildDependencyMenu(c ui.C, row ui.Box, p *project, instance *buil
 		if path := buildFileOf(p, instance, projectID); path != "" {
 			label := i18n.SharedFormat(lang, "native.open", map[string]string{"arg1": filepath.Base(path)})
 			if menu.Item(label).Clicked() {
-				c.After(func() {
+				ui.After(func() {
 					a.performed("build.dependencies.openBuildFile", surfaceContextMenu)
 					a.openFile(p, path)
 				})

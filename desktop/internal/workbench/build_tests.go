@@ -425,78 +425,81 @@ func (a *App) buildTestRows(p *project, index int, scope, query string, level in
 // buildTestStatusRow declares a line of the Discovered Tests section that is not a test. The
 // line that offers discovery starts it when clicked.
 func (a *App) buildTestStatusRow(row ui.ListRow, p *project, instance *buildInstance, spec buildRow) {
-	c := row.C
+
 	element := a.buildTreeRowElement(row, spec)
-	ui.Row(c.Part("arrow")).Size(treelist.Disclosure, treelist.Icon).Shrink(0)
+	ui.Part("arrow")
+	ui.Row().Size(treelist.Disclosure, treelist.Icon).Shrink(0)
 	color := a.colors.Subtle
 	switch {
 	case spec.warning:
 		color = a.colors.Warning
 	case spec.discover:
 		color = a.colors.Accent
-		ui.Icon(c, icons.Search).Size(14, 14).Shrink(0).Color(color)
+		ui.Icon(icons.Search).Size(14, 14).Shrink(0).Color(color)
 		if element.Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("build.tests.discover", surfaceButton)
 				a.discoverBuildTests(p, instance, false)
 			})
 		}
 	}
-	ui.Text(c, spec.label).FontSize(treeFontSize - 1).Color(color).Ellipsis().Shrink(1).MinWidth(0)
-	a.buildTestsMenu(c, element, p, instance)
+	ui.Text(spec.label).FontSize(treeFontSize - 1).Color(color).Ellipsis().Shrink(1).MinWidth(0)
+	a.buildTestsMenu(element, p, instance)
 }
 
 // buildTestRow declares one discovered test: its icon, name and project, and the button that
 // runs it alone. A double click runs it too.
 func (a *App) buildTestRow(row ui.ListRow, p *project, instance *buildInstance, spec buildRow) {
-	c := row.C
+
 	element := a.buildTreeRowElement(row, spec)
-	ui.Row(c.Part("arrow")).Size(treelist.Disclosure, treelist.Icon).Shrink(0)
-	ui.Icon(c, icons.CircleCheck).Size(14, 14).Shrink(0).Color(a.colors.Subtle)
-	ui.Text(c, spec.label).FontSize(treeFontSize).Color(treelist.Text(a.colors.Dark)).Ellipsis().Shrink(1).MinWidth(0)
+	ui.Part("arrow")
+	ui.Row().Size(treelist.Disclosure, treelist.Icon).Shrink(0)
+	ui.Icon(icons.CircleCheck).Size(14, 14).Shrink(0).Color(a.colors.Subtle)
+	ui.Text(spec.label).FontSize(treeFontSize).Color(treelist.Text(a.colors.Dark)).Ellipsis().Shrink(1).MinWidth(0)
 	if spec.detail != "" {
-		ui.Text(c, spec.detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Text(spec.detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 	}
-	ui.Spacer(c)
+	ui.Spacer()
 	test := *spec.test
 	label := i18n.Shared(a.language(), "native.runTests")
-	if a.gitIconButton(c.Part("run"), label, icons.Play, false, p.tests.running) || (element.DoubleClicked() && !p.tests.running) {
-		c.After(func() {
+	ui.Part("run")
+	if a.gitIconButton(label, icons.Play, false, p.tests.running) || (element.DoubleClicked() && !p.tests.running) {
+		ui.After(func() {
 			a.performed("build.tests.runCase", surfaceButton)
 			a.runDiscoveredTest(p, instance, test)
 		})
 	}
-	ui.ContextMenu(c, element, func(menu *ui.MenuItems) {
+	ui.ContextMenu(element, func(menu *ui.MenuItems) {
 		menu.WidthRange(180, 280)
 		if menu.Item(label).Disabled(p.tests.running).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("build.tests.runCase", surfaceContextMenu)
 				a.runDiscoveredTest(p, instance, test)
 			})
 		}
 		if (test.Case != "" || test.Suite != "") && menu.Item(i18n.Shared(a.language(), "git.jumpToSource")).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("build.tests.openSource", surfaceContextMenu)
 				a.openTestSource(p, test.Suite, test.Case)
 			})
 		}
-		a.buildTestsMenuItems(c, menu, p, instance)
+		a.buildTestsMenuItems(menu, p, instance)
 	})
 }
 
 // buildTestsMenu is the menu of the Discovered Tests status lines.
-func (a *App) buildTestsMenu(c ui.C, row ui.Box, p *project, instance *buildInstance) {
-	ui.ContextMenu(c, row, func(menu *ui.MenuItems) {
+func (a *App) buildTestsMenu(row ui.Box, p *project, instance *buildInstance) {
+	ui.ContextMenu(row, func(menu *ui.MenuItems) {
 		menu.WidthRange(180, 280)
-		a.buildTestsMenuItems(c, menu, p, instance)
+		a.buildTestsMenuItems(menu, p, instance)
 	})
 }
 
 // buildTestsMenuItems are the items every Discovered Tests line shares.
-func (a *App) buildTestsMenuItems(c ui.C, menu *ui.MenuItems, p *project, instance *buildInstance) {
+func (a *App) buildTestsMenuItems(menu *ui.MenuItems, p *project, instance *buildInstance) {
 	tests := p.discoveredTestsView(instance)
 	if menu.Item(i18n.Shared(a.language(), "native.refreshDiscoveredTests")).Disabled(tests.loading).Clicked() {
-		c.After(func() {
+		ui.After(func() {
 			a.performed("build.tests.refresh", surfaceContextMenu)
 			a.discoverBuildTests(p, instance, true)
 		})

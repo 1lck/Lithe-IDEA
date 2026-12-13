@@ -47,11 +47,11 @@ func (a *App) remoteStatusLook(r *remoteProject) (gfx.Icon, gfx.Color) {
 }
 
 // remoteStatus declares the title bar's host selector, and nothing for a local project.
-func (a *App) remoteStatus(c ui.C) {
+func (a *App) remoteStatus() {
 	p := a.project
 	if p == nil || p.remote == nil {
 		if a.remote.hostsOnly {
-			c.After(a.closeRemoteHostMenu)
+			ui.After(a.closeRemoteHostMenu)
 		}
 		return
 	}
@@ -60,11 +60,11 @@ func (a *App) remoteStatus(c ui.C) {
 	text := remoteStatusText(language, r)
 	details := strings.Join([]string{text, r.host.address(), r.remoteLocation()}, "\n")
 	icon, color := a.remoteStatusLook(r)
-	k := c.Part("remote")
+	ui.Part("remote")
 	open := r.menuOpen
-	button := ui.Row(k).Height(chromeIconButton).Shrink(0).Items(ui.Center).Gap(chromeTitleGap).PadX(chromeEdge).
+	button := ui.Row().Height(chromeIconButton).Shrink(0).Items(ui.Center).Gap(chromeTitleGap).PadX(chromeEdge).
 		Radius(a.theme.Metrics.RadiusItem()).
-		HitWith(ui.ID(k), i18n.Shared(language, "desktop.remote.status.label"), gfx.HitOptions{
+		HitWith(ui.ID(), i18n.Shared(language, "desktop.remote.status.label"), gfx.HitOptions{
 			Role:        gfx.RoleButton,
 			Cursor:      gfx.PointerCursorHand,
 			Value:       text,
@@ -79,34 +79,34 @@ func (a *App) remoteStatus(c ui.C) {
 	}
 	button.Children(func() {
 		if r.link == remoteReconnecting {
-			ui.Spinner(k).Size(chromeIconSize, chromeIconSize).Shrink(0)
+			ui.Spinner().Size(chromeIconSize, chromeIconSize).Shrink(0)
 		} else {
-			ui.Icon(k, icon).Size(chromeIconSize, chromeIconSize).Shrink(0).Color(color)
+			ui.Icon(icon).Size(chromeIconSize, chromeIconSize).Shrink(0).Color(color)
 		}
-		ui.Text(k, r.name).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().MaxWidth(chromeRemoteNameMax)
-		ui.Icon(c, icons.ChevronDown).Size(chromeMarkSize, chromeMarkSize).Shrink(0).Color(a.colors.Subtle)
+		ui.Text(r.name).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().MaxWidth(chromeRemoteNameMax)
+		ui.Icon(icons.ChevronDown).Size(chromeMarkSize, chromeMarkSize).Shrink(0).Color(a.colors.Subtle)
 	})
 	clicked := button.Clicked()
 	if open {
-		a.remoteStatusMenu(k, p, button)
+		a.remoteStatusMenu(p, button)
 		if !r.menuOpen {
-			c.After(a.closeRemoteHostMenu)
+			ui.After(a.closeRemoteHostMenu)
 		}
 	}
 	if clicked && !open {
-		c.After(a.openRemoteHostMenu)
+		ui.After(a.openRemoteHostMenu)
 	}
 }
 
 // remoteStatusMenu hangs below the host selector: the current link's details, available hosts,
 // and the actions for reconnecting, choosing folders/files, closing and managing connections.
-func (a *App) remoteStatusMenu(c ui.C, p *project, anchor ui.Box) {
+func (a *App) remoteStatusMenu(p *project, anchor ui.Box) {
 	r := p.remote
 	if !r.menuOpen {
 		return
 	}
 	language := a.language()
-	ui.Menu(c, anchor, &r.menuOpen, func(menu *ui.MenuItems) {
+	ui.Menu(anchor, &r.menuOpen, func(menu *ui.MenuItems) {
 		menu.WidthRange(240, 560)
 		icon, _ := a.remoteStatusLook(r)
 		menu.Item(remoteStatusText(language, r)).Description(r.host.address()).Icon(icon).Disabled(true)
@@ -118,22 +118,22 @@ func (a *App) remoteStatusMenu(c ui.C, p *project, anchor ui.Box) {
 		}
 		menu.Separator()
 		menu.Label(i18n.Shared(language, "desktop.remote.hostSwitcher.switch"))
-		a.remoteHostChoices(c, menu, r)
+		a.remoteHostChoices(menu, r)
 		menu.Separator()
 		if menu.Item(i18n.Shared(language, "desktop.remote.hostSwitcher.chooseFolder")).Icon(icons.FolderOpen).Clicked() {
 			target := remoteReopen{connectionID: r.connectionID, host: r.host, name: r.name}
-			c.After(func() { a.chooseRemoteHost(target) })
+			ui.After(func() { a.chooseRemoteHost(target) })
 		}
 		if r.session == "" && r.reconnecting == nil {
 			if menu.Item(i18n.Shared(language, "desktop.remote.status.reconnect")).Icon(icons.RefreshCw).Clicked() {
-				c.After(func() { a.reconnectRemoteByUser(surfaceMenu) })
+				ui.After(func() { a.reconnectRemoteByUser(surfaceMenu) })
 			}
 		}
 		if menu.Item(i18n.Shared(language, "desktop.remote.status.openHostFile")).Icon(icons.FolderOpen).Disabled(r.session == "").Clicked() {
-			c.After(func() { a.openRemoteHostFiles(p, surfaceMenu) })
+			ui.After(func() { a.openRemoteHostFiles(p, surfaceMenu) })
 		}
 		if menu.Item(i18n.Shared(language, "desktop.remote.status.disconnect")).Icon(icons.X).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("remote.workspace.disconnect", surfaceMenu)
 				a.post(func(a *App) {
 					if a.project == p {
@@ -144,14 +144,14 @@ func (a *App) remoteStatusMenu(c ui.C, p *project, anchor ui.Box) {
 		}
 		menu.Separator()
 		if menu.Item(i18n.Shared(language, "desktop.remote.menuItem")).Icon(icons.Server).Clicked() {
-			c.After(func() { a.openRemote(surfaceMenu) })
+			ui.After(func() { a.openRemote(surfaceMenu) })
 		}
 	})
 }
 
 // remoteHostChoices presents the same Core sections and discovered rows as the connection
 // window. An SSH entry is reselected from the source before connecting, keeping edits current.
-func (a *App) remoteHostChoices(c ui.C, menu *ui.MenuItems, current *remoteProject) {
+func (a *App) remoteHostChoices(menu *ui.MenuItems, current *remoteProject) {
 	r := &a.remote
 	language := a.language()
 	if r.readErr != "" {
@@ -178,7 +178,7 @@ func (a *App) remoteHostChoices(c ui.C, menu *ui.MenuItems, current *remoteProje
 		}
 		item := menu.Item(target.name).Description(target.host.address()).Icon(icons.Server).Chosen(target.connectionID == current.connectionID)
 		if item.Clicked() {
-			c.After(func() { a.switchRemoteHostRow(row) })
+			ui.After(func() { a.switchRemoteHostRow(row) })
 		}
 	}
 	if r.loaded && r.wsl.loaded && r.containers.loaded && len(r.rows) == 0 && r.readErr == "" {

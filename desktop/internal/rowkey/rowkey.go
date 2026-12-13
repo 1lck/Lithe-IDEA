@@ -1,4 +1,4 @@
-// Package rowkey names the rows of one list for ui.C.Key when the list's data does not itself
+// Package rowkey names the rows of one list for ui.Key when the list's data does not itself
 // promise unique keys.
 //
 // Viva requires the keys of siblings to be unique in each paint, and panics when two are the

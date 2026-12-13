@@ -8,12 +8,12 @@ import (
 // generationPage is the Generation page: the provider and output choice of commit message
 // generation and inline edits, the instructions handed to a commit message generation, and the
 // provider each source reads from its configuration.
-func (w *window) generationPage(c ui.C) {
-	w.pageScroll(c, pageAIGeneration, func() { w.generationCard(c) })
+func (w *window) generationPage() {
+	w.pageScroll(pageAIGeneration, func() { w.generationCard() })
 }
 
 // generationCard is the Generation page's one card.
-func (w *window) generationCard(c ui.C) {
+func (w *window) generationCard() {
 	s := w.generation
 	s.beginProviders(false)
 	current := s.generation()
@@ -24,29 +24,32 @@ func (w *window) generationCard(c ui.C) {
 	s.mu.Lock()
 	st := s.read
 	s.mu.Unlock()
-	w.card(c, i18n.Shared(w.marketLanguage(), "desktop.settings.aiGeneration.title"), i18n.Shared(w.marketLanguage(), "desktop.settings.aiGeneration.help"), func() {
-		ui.Column(c).FillWidth().Gap(8).Children(func() {
+	w.card(i18n.Shared(w.marketLanguage(), "desktop.settings.aiGeneration.title"), i18n.Shared(w.marketLanguage(), "desktop.settings.aiGeneration.help"), func() {
+		ui.Column().FillWidth().Gap(8).Children(func() {
 			if st.loading && !st.loaded {
-				ui.Text(c, i18n.Shared(w.marketLanguage(), "desktop.settings.aiGeneration.loading")).FontSize(12).Color(w.pal.muted)
+				ui.Text(i18n.Shared(w.marketLanguage(), "desktop.settings.aiGeneration.loading")).FontSize(12).Color(w.pal.muted)
 			}
 			for _, source := range []string{"codex", "claude"} {
-				ui.Wrap(c, w.generationSourceLine(w.marketLanguage(), source, st.providers, st.loaded)).FontSize(12).Color(w.pal.muted)
+				ui.Wrap(w.generationSourceLine(w.marketLanguage(), source, st.providers, st.loaded)).FontSize(12).Color(w.pal.muted)
 			}
 			provider := generationIndex(generationProviderChoices[:], current.Provider)
 			providers := []int{0, 1, 2}
 			// A bound control writes the user's choice into its value only when it is asked
 			// (Changed) or when the page ends, so each is asked before the values are read.
-			providerChanged := ui.Select(c.Key("genProvider"), &provider, providers, func(i int) string { return w.generationProviderLabel(i) }).
+			ui.Key("genProvider")
+			providerChanged := ui.Select(&provider, providers, func(i int) string { return w.generationProviderLabel(i) }).
 				Label(i18n.Shared(w.marketLanguage(), "desktop.settings.aiGeneration.provider")).Height(28).Changed()
 			language := generationIndex(generationLanguageChoices[:], current.Language)
 			languages := []int{0, 1, 2}
-			languageChanged := ui.Select(c.Key("genLanguage"), &language, languages, func(i int) string { return w.generationLanguageLabel(i) }).
+			ui.Key("genLanguage")
+			languageChanged := ui.Select(&language, languages, func(i int) string { return w.generationLanguageLabel(i) }).
 				Label(i18n.Shared(w.marketLanguage(), "desktop.settings.aiGeneration.language")).Height(28).Changed()
 			body := current.IncludeBody
-			bodyChanged := ui.Switch(c.Key("genBody"), &body, i18n.Shared(w.marketLanguage(), "desktop.settings.aiGeneration.includeBody")).Changed()
+			ui.Key("genBody")
+			bodyChanged := ui.Switch(&body, i18n.Shared(w.marketLanguage(), "desktop.settings.aiGeneration.includeBody")).Changed()
 			// The text area is declared in every paint, before anything decides to save, so
 			// it is drawn whether or not a choice changed.
-			instructionsChanged := w.generationInstructionsField(c, draft)
+			instructionsChanged := w.generationInstructionsField(draft)
 			if !providerChanged && !languageChanged && !bodyChanged && !instructionsChanged {
 				return
 			}
@@ -75,14 +78,16 @@ func (w *window) generationCard(c ui.C) {
 // generation is given, under its title and information glyph. It edits the draft in place and
 // reports whether this paint finds the text edited; the text is then in draft.text exactly as
 // typed.
-func (w *window) generationInstructionsField(c ui.C, draft *generationInstructions) bool {
+func (w *window) generationInstructionsField(draft *generationInstructions) bool {
 	language := w.marketLanguage()
 	label := i18n.Shared(language, "desktop.commit.instructions")
-	ui.Row(c.Key("genInstructionsTitle")).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-		ui.Text(c, label).FontSize(12).Color(w.pal.text).Ellipsis()
-		w.infoButton(c, i18n.Shared(language, "desktop.commit.instructionsHelp"))
+	ui.Key("genInstructionsTitle")
+	ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+		ui.Text(label).FontSize(12).Color(w.pal.text).Ellipsis()
+		w.infoButton(i18n.Shared(language, "desktop.commit.instructionsHelp"))
 	})
-	return ui.TextArea(c.Key("genInstructions"), &draft.text, label, i18n.Shared(language, "desktop.commit.instructionsPlaceholder")).
+	ui.Key("genInstructions")
+	return ui.TextArea(&draft.text, label, i18n.Shared(language, "desktop.commit.instructionsPlaceholder")).
 		FillWidth().Height(76).Changed()
 }
 

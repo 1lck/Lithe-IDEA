@@ -63,9 +63,9 @@ type legacyImportItem struct {
 
 // legacyImportMenuItem declares the settings menu's item that starts the import. It is
 // disabled while the earlier preferences are read.
-func (a *App) legacyImportMenuItem(c ui.C, menu *ui.MenuItems) {
+func (a *App) legacyImportMenuItem(menu *ui.MenuItems) {
 	if menu.Item(i18n.Shared(a.language(), "desktop.legacyImport.menu")).Disabled(a.legacyImport.reading).Clicked() {
-		c.After(func() { a.readLegacyImport(surfaceMenu) })
+		ui.After(func() { a.readLegacyImport(surfaceMenu) })
 	}
 }
 
@@ -130,14 +130,15 @@ const legacyPluginsShown = 8
 // legacyPluginsView lists the earlier client's plugins this client has not installed,
 // with the way to the marketplace. Packages are never copied: a plugin is installed again
 // from the marketplace, which checks it for this host.
-func (a *App) legacyPluginsView(c ui.C) {
+func (a *App) legacyPluginsView() {
 	s := &a.legacyImport
 	if len(s.plugins) == 0 {
 		return
 	}
 	language := a.language()
-	ui.Column(c.Part("legacy-plugins")).FillWidth().Gap(4).PadY(4).Children(func() {
-		ui.Text(c, i18n.Shared(language, "desktop.legacyImport.plugins")).Weight(gfx.WeightMedium)
+	ui.Part("legacy-plugins")
+	ui.Column().FillWidth().Gap(4).PadY(4).Children(func() {
+		ui.Text(i18n.Shared(language, "desktop.legacyImport.plugins")).Weight(gfx.WeightMedium)
 		names := make([]string, 0, legacyPluginsShown+1)
 		for _, plugin := range s.plugins[:min(len(s.plugins), legacyPluginsShown)] {
 			names = append(names, plugin.Name)
@@ -145,10 +146,11 @@ func (a *App) legacyPluginsView(c ui.C) {
 		if rest := len(s.plugins) - legacyPluginsShown; rest > 0 {
 			names = append(names, i18n.SharedFormat(language, "desktop.legacyImport.pluginsMore", map[string]string{"count": strconv.Itoa(rest)}))
 		}
-		ui.Paragraph(c, strings.Join(names, " · "), 4).FontSize(a.theme.Metrics.FontSizeS)
-		ui.Paragraph(c, i18n.Shared(language, "desktop.legacyImport.pluginsHelp"), 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
-		if ui.Button(c.Part("marketplace"), i18n.Shared(language, "desktop.legacyImport.openMarketplace")).Outline().Small().Clicked() {
-			c.After(func() { a.openPluginSettings(surfaceButton) })
+		ui.Paragraph(strings.Join(names, " · "), 4).FontSize(a.theme.Metrics.FontSizeS)
+		ui.Paragraph(i18n.Shared(language, "desktop.legacyImport.pluginsHelp"), 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+		ui.Part("marketplace")
+		if ui.Button(i18n.Shared(language, "desktop.legacyImport.openMarketplace")).Outline().Small().Clicked() {
+			ui.After(func() { a.openPluginSettings(surfaceButton) })
 		}
 	})
 }
@@ -234,7 +236,7 @@ func (a *App) legacyFontText(font legacyimport.Font) string {
 }
 
 // legacyImportView declares the dialog that lists what the earlier client stored.
-func (a *App) legacyImportView(c ui.C) {
+func (a *App) legacyImportView() {
 	s := &a.legacyImport
 	if !s.open {
 		return
@@ -243,28 +245,30 @@ func (a *App) legacyImportView(c ui.C) {
 	chosen := slices.ContainsFunc(s.items, func(item legacyImportItem) bool { return item.chosen })
 	confirmed, cancelled := false, false
 	spec := ui.ModalSpec{Description: i18n.SharedFormat(language, "desktop.legacyImport.description", map[string]string{"source": s.found.Source}), Width: 480}
-	closed := ui.Modal(c, &s.open, i18n.Shared(language, "desktop.legacyImport.title"), spec, func() {
-		ui.Column(c.Part("legacy-import")).FillWidth().Gap(6).Children(func() {
+	closed := ui.Modal(&s.open, i18n.Shared(language, "desktop.legacyImport.title"), spec, func() {
+		ui.Part("legacy-import")
+		ui.Column().FillWidth().Gap(6).Children(func() {
 			for index := range s.items {
 				entry := &s.items[index]
 				label, value := a.legacyItemText(entry.item)
-				k := c.Key(strconv.Itoa(int(entry.item)))
-				ui.Row(k).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-					ui.Switch(k.Part("chosen"), &entry.chosen, label).Grow(1).Shrink(1).MinWidth(0)
+				ui.Key(strconv.Itoa(int(entry.item)))
+				ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+					ui.Part("chosen")
+					ui.Switch(&entry.chosen, label).Grow(1).Shrink(1).MinWidth(0)
 					if value != "" {
-						ui.Text(c, value).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+						ui.Text(value).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 					}
 				})
 			}
-			a.legacyPluginsView(c)
+			a.legacyPluginsView()
 		})
 	}, func() {
-		cancelled = ui.Button(c, i18n.Shared(language, "desktop.git.cancel")).Outline().Clicked()
-		confirmed = ui.Button(c, i18n.Shared(language, "desktop.legacyImport.confirm")).Disabled(!chosen).AutoFocus().Clicked()
+		cancelled = ui.Button(i18n.Shared(language, "desktop.git.cancel")).Outline().Clicked()
+		confirmed = ui.Button(i18n.Shared(language, "desktop.legacyImport.confirm")).Primary().Disabled(!chosen).AutoFocus().Clicked()
 	})
 	switch {
 	case confirmed:
-		c.After(a.applyLegacyImport)
+		ui.After(a.applyLegacyImport)
 	case closed || cancelled:
 		s.open = false
 	}
