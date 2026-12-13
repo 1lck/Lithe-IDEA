@@ -22,7 +22,7 @@
 - **标签栏。** 编辑器分组和终端工具窗口共用 `tabBar`（`workbench/tabstrip.go`），保留“单行滚动 / 压缩 / 多行”三种设置语义和隐藏标签菜单（`ui.Menu`）。单行滚动由自己管理偏移并在 `OnScroll` 里处理滚轮，因为这一版 Viva 没有横向滚动容器。`internal/hscroll` 删除。
 - **拖拽用 `ui.DragState`。** 工具按钮在侧栏、标题栏、状态栏之间拖动，终端标签重排和拆分分组，都是 `DragSource` 加一个覆盖整个工作台的 `DropTarget`；落点由 `accept` 回调用现有的纯函数（`dragLocate`、`dropAt`、`splitEdgeAt` 等，及其测试）按指针位置算，`drop` 回调执行。拖拽幽灵与落点预览是一个无命中的绘制层。`drag.go`、`tabdrag.go` 里的按下/移动/松开状态机删除。
 - **文件树。** 升级后用 `TreeState.RowID` 让选中跟随键盘焦点：方向键移动选中，点击行把焦点放到行，“定位当前文件”把焦点移到行。
-- **窗口回调只剩三件上游没给的事**：`OnKey`（Splitter 的方向键、Search Everywhere 的方向键与 Enter）、`OnShortcut`（终端和编辑器的复制、剪切、粘贴、Ctrl 系列等“chord”，`Handlers` 只收键、不收 chord）、`OnScroll`/`OnPointer`（树的横向滚轮、标签栏滚轮、纵向滑动时去掉横向分量、指针离开窗口时关悬停）。它们都只做这一件事，不再有分发层。
+- **窗口回调只剩三件上游没给的事**：`OnKey`（Splitter 的方向键、Search Everywhere 的 Enter 和上下键兜底，查询框先通过 TextField.OnKey 处理 ↑↓）、`OnShortcut`（终端和编辑器的复制、剪切、粘贴、Ctrl 系列等“chord”，`Handlers` 只收键、不收 chord）、`OnScroll`/`OnPointer`（树的横向滚轮、标签栏滚轮、纵向滑动时去掉横向分量、指针离开窗口时关悬停）。它们都只做这一件事，不再有分发层。
 
 ### 工作台背景的绘制顺序
 
