@@ -15,7 +15,7 @@ import (
 )
 
 // This file draws the History tab (agents_history.go keeps its state): the heading with the
-// filter and refresh buttons, the search field, a line while a refresh runs or after it failed,
+// archive, filter and refresh buttons, the search field, a line while a refresh runs or after it failed,
 // and the sessions grouped by directory, each with a title and one secondary line: the agent and age
 // or, while searching, the matching text. The filter holds the scope and the agents, so the
 // list starts right under the search.
@@ -35,11 +35,21 @@ const (
 	agentPreviewTextAlpha = 0.78
 )
 
+// Each list owns its controls and results. Sync, mutations and the removal dialog belong to the window.
+type agentHistoryView struct {
+	*App
+	h *agentHistory
+}
+
+func (a *App) agentsHistoryPanel(c ui.C, p *project) {
+	agentHistoryView{a, &a.agentsView.history}.agentsHistoryPanel(c, p)
+}
+
 // agentsHistoryPanel declares the History tab: why there is nothing to list, a recorded
 // session read in place of the list, or the list itself.
-func (a *App) agentsHistoryPanel(c ui.C, p *project) {
+func (a agentHistoryView) agentsHistoryPanel(c ui.C, p *project) {
 	v := &a.agentsView
-	h := &v.history
+	h := a.h
 	lang := a.language()
 	if len(v.readableAgents()) == 0 {
 		ui.Column(c).Fill().Center().Gap(10).PadX(shellContentPad).Children(func() {
@@ -74,12 +84,16 @@ func (a *App) agentsHistoryPanel(c ui.C, p *project) {
 }
 
 // agentHistoryHeading declares the tab's title, which names what the list holds (the open
-// folder's sessions, its repository's or every directory's), with the filter and refresh buttons;
+// folder's sessions, its repository's or every directory's), with the archive, filter and refresh buttons;
 // the title's tooltip names the agents read.
-func (a *App) agentHistoryHeading(c ui.C, p *project, lang i18n.Language) {
-	h := &a.agentsView.history
+func (a agentHistoryView) agentHistoryHeading(c ui.C, p *project, lang i18n.Language) {
+	h := a.h
 	ui.Row(c).FillWidth().Shrink(0).Height(42).PadSides(10, 12, 6, 12).Gap(8).Items(ui.Center).Children(func() {
-		title := ui.Text(c, agentScopeTitle(lang, h.scope)).FontSize(12.5).Weight(gfx.WeightSemibold).
+		heading := agentScopeTitle(lang, h.scope)
+		if h.archived {
+			heading = i18n.SharedFormat(lang, "desktop.agents.history.archivedTitle", map[string]string{"scope": heading})
+		}
+		title := ui.Text(c, heading).FontSize(12.5).Weight(gfx.WeightSemibold).
 			Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
 		if names := a.agentHistoryAgentNames(lang); names != "" {
 			title.Hit(ui.ID(c.Part("title")), names).Tooltip(names)
@@ -89,12 +103,19 @@ func (a *App) agentHistoryHeading(c ui.C, p *project, lang i18n.Language) {
 	})
 }
 
-// agentHistoryHeadingButtons declares the heading's filter and refresh buttons.
-func (a *App) agentHistoryHeadingButtons(c ui.C, p *project, lang i18n.Language) {
-	h := &a.agentsView.history
+// agentHistoryHeadingButtons declares the heading's archive, filter and refresh buttons.
+func (a agentHistoryView) agentHistoryHeadingButtons(c ui.C, p *project, lang i18n.Language) {
+	h := a.h
 	ui.Row(c).Shrink(0).Gap(2).Items(ui.Center).Children(func() {
+		label := i18n.Shared(lang, "desktop.agents.history.showArchived")
+		if h.archived {
+			label = i18n.Shared(lang, "desktop.agents.history.showActive")
+		}
+		if _, hit := a.toolIconButton(c.Part("archived"), label, icons.Archive, h.archived, a.agentsView.history.mutating); hit {
+			c.After(func() { a.toggleAgentHistoryArchive(p, h) })
+		}
 		a.agentHistoryFilterButton(c, p, lang)
-		if _, hit := a.toolIconButton(c.Part("refresh"), i18n.Shared(lang, "desktop.agents.history.refresh"), icons.RefreshCw, false, h.refreshing); hit {
+		if _, hit := a.toolIconButton(c.Part("refresh"), i18n.Shared(lang, "desktop.agents.history.refresh"), icons.RefreshCw, false, a.agentsView.history.refreshing); hit {
 			c.After(func() {
 				a.performed("agents.history.refresh", surfaceButton)
 				a.refreshAgentHistory(p)
@@ -105,8 +126,8 @@ func (a *App) agentHistoryHeadingButtons(c ui.C, p *project, lang i18n.Language)
 
 // agentHistoryFilterButton declares the filter button, with the count of the filter's choices
 // that narrow the list, and the filter it opens.
-func (a *App) agentHistoryFilterButton(c ui.C, p *project, lang i18n.Language) {
-	h := &a.agentsView.history
+func (a agentHistoryView) agentHistoryFilterButton(c ui.C, p *project, lang i18n.Language) {
+	h := a.h
 	metrics := a.theme.Metrics
 	var filter ui.Box
 	var filterHit bool
@@ -121,7 +142,7 @@ func (a *App) agentHistoryFilterButton(c ui.C, p *project, lang i18n.Language) {
 		}
 	})
 	if filterHit {
-		c.After(func() { a.agentsView.history.popup = agentPopupFilter })
+		c.After(func() { h.popup = agentPopupFilter })
 	}
 	a.agentHistoryFilter(c, p, filter, lang)
 }
@@ -137,9 +158,9 @@ func (a *App) agentHistoryAgentNames(lang i18n.Language) string {
 
 // agentHistoryFilter declares the filter's popover under its button: the scope and the agents
 // listed.
-func (a *App) agentHistoryFilter(c ui.C, p *project, anchor ui.Box, lang i18n.Language) {
+func (a agentHistoryView) agentHistoryFilter(c ui.C, p *project, anchor ui.Box, lang i18n.Language) {
 	v := &a.agentsView
-	h := &v.history
+	h := a.h
 	if h.popup != agentPopupFilter {
 		return
 	}
@@ -179,8 +200,8 @@ func (a *App) agentHistoryFilter(c ui.C, p *project, anchor ui.Box, lang i18n.La
 						if button.Clicked() {
 							chosen := option.scope
 							c.After(func() {
-								a.agentsView.history.scope = chosen
-								a.loadAgentHistory(p)
+								h.scope = chosen
+								a.loadAgentHistoryView(p, h)
 							})
 						}
 					}
@@ -206,7 +227,6 @@ func (a *App) agentHistoryFilter(c ui.C, p *project, anchor ui.Box, lang i18n.La
 				}).FillWidth().Height(28).Changed() {
 					chosen := selected
 					c.After(func() {
-						h := &a.agentsView.history
 						h.hidden = nil
 						if chosen > 0 {
 							h.hidden = make(map[string]bool, len(keys)-1)
@@ -216,7 +236,7 @@ func (a *App) agentHistoryFilter(c ui.C, p *project, anchor ui.Box, lang i18n.La
 								}
 							}
 						}
-						a.loadAgentHistory(p)
+						a.loadAgentHistoryView(p, h)
 					})
 				}
 			})
@@ -228,7 +248,7 @@ func (a *App) agentHistoryFilter(c ui.C, p *project, anchor ui.Box, lang i18n.La
 					ui.Text(c, resetLabel).FontSize(11).Color(t.textSecondary)
 				})
 				if reset.Clicked() {
-					c.After(func() { a.resetAgentHistoryFilter(p) })
+					c.After(func() { a.resetAgentHistoryFilter(p, h) })
 				}
 			})
 		})
@@ -251,8 +271,8 @@ func agentScopeTitle(lang i18n.Language, scope agentHistoryScope) string {
 
 // agentHistorySearch declares the search field: Return searches, clearing it lists the sessions
 // again.
-func (a *App) agentHistorySearch(c ui.C, p *project, lang i18n.Language) {
-	h := &a.agentsView.history
+func (a agentHistoryView) agentHistorySearch(c ui.C, p *project, lang i18n.Language) {
+	h := a.h
 	tokens := a.agentTokens()
 	ui.Row(c).FillWidth().Shrink(0).Height(38).Gap(7).Items(ui.Center).PadSides(0, 12, 8, 12).Children(func() {
 		field := ui.TextField(c.Key("query"), &h.query, i18n.Shared(lang, "desktop.agents.history.search"),
@@ -264,16 +284,16 @@ func (a *App) agentHistorySearch(c ui.C, p *project, lang i18n.Language) {
 		switch {
 		case field.ActionClicked():
 			c.After(func() {
-				a.agentsView.history.query = ""
-				a.loadAgentHistory(p)
+				h.query = ""
+				a.loadAgentHistoryView(p, h)
 			})
 		case field.Submitted():
 			c.After(func() {
 				a.performed("agents.history.search", surfaceShortcut)
-				a.loadAgentHistory(p)
+				a.loadAgentHistoryView(p, h)
 			})
 		case field.Changed() && strings.TrimSpace(h.query) == "" && h.searching():
-			a.loadAgentHistory(p)
+			a.loadAgentHistoryView(p, h)
 			if canvas := c.Canvas(); canvas != nil {
 				canvas.RequestFrame()
 			}
@@ -311,8 +331,8 @@ func (a *App) agentHistoryStatus(c ui.C, lang i18n.Language) {
 }
 
 // agentHistoryBody declares the list, or why it shows nothing.
-func (a *App) agentHistoryBody(c ui.C, p *project, lang i18n.Language) {
-	h := &a.agentsView.history
+func (a agentHistoryView) agentHistoryBody(c ui.C, p *project, lang i18n.Language) {
+	h := a.h
 	switch {
 	case h.failure != "":
 		a.panelMessage(c.Part("failure"), i18n.SharedFormat(lang, "desktop.agents.history.failed", map[string]string{"reason": h.failure}), a.colors.Warning)
@@ -329,8 +349,8 @@ func (a *App) agentHistoryBody(c ui.C, p *project, lang i18n.Language) {
 
 // agentHistoryList declares the rows: each directory's heading, which collapses it, and its
 // sessions, which open their record on a click or Return.
-func (a *App) agentHistoryList(c ui.C, p *project, lang i18n.Language) {
-	h := &a.agentsView.history
+func (a agentHistoryView) agentHistoryList(c ui.C, p *project, lang i18n.Language) {
+	h := a.h
 	list := &h.list
 	rows := h.rows
 	home, _ := os.UserHomeDir()
@@ -355,7 +375,7 @@ func (a *App) agentHistoryList(c ui.C, p *project, lang i18n.Language) {
 		switch item := rows[index]; item.kind {
 		case agentRowGroup:
 			cwd := item.cwd
-			c.After(func() { a.agentsView.history.toggleGroup(cwd) })
+			c.After(func() { h.toggleGroup(cwd) })
 		case agentRowSession:
 			session := h.sessions[item.session]
 			c.After(func() { a.openHistorySession(p, session, false) })
@@ -365,8 +385,8 @@ func (a *App) agentHistoryList(c ui.C, p *project, lang i18n.Language) {
 
 // agentHistoryGroupRow declares a directory's heading: a chevron, its last two path components and
 // how many sessions it has; a click collapses or expands it.
-func (a *App) agentHistoryGroupRow(row ui.ListRow, item agentHistoryRow, home string, lang i18n.Language) {
-	h := &a.agentsView.history
+func (a agentHistoryView) agentHistoryGroupRow(row ui.ListRow, item agentHistoryRow, home string, lang i18n.Language) {
+	h := a.h
 	metrics := a.theme.Metrics
 	collapsed := h.collapsed[item.cwd]
 	chevron := icons.ChevronDown
@@ -388,17 +408,44 @@ func (a *App) agentHistoryGroupRow(row ui.ListRow, item agentHistoryRow, home st
 	})
 	if row.Element.Clicked() {
 		cwd := item.cwd
-		row.C.After(func() { a.agentsView.history.toggleGroup(cwd) })
+		row.C.After(func() { h.toggleGroup(cwd) })
 	}
 }
 
 // agentHistorySessionRow shows a title and one secondary line. Search uses that line for the match.
-func (a *App) agentHistorySessionRow(row ui.ListRow, p *project, session agents.RecordedSession, lang i18n.Language) {
-	h := &a.agentsView.history
+func (a agentHistoryView) agentHistorySessionRow(row ui.ListRow, p *project, session agents.RecordedSession, lang i18n.Language) {
+	h := a.h
 	key := agentSessionKey(session.Agent, session.SessionID)
-	title := session.Title
-	if title == "" {
-		title = session.SessionID
+	title := agentHistorySessionTitle(session)
+	archiveLabel, archiveIcon := i18n.Shared(lang, "desktop.agents.history.archive"), icons.Archive
+	if session.Archived {
+		archiveLabel, archiveIcon = i18n.Shared(lang, "desktop.agents.history.unarchive"), icons.Undo2
+	}
+	deleteLabel := i18n.Shared(lang, "desktop.agents.history.delete")
+	action := false
+	archive := func() {
+		action = true
+		row.C.After(func() {
+			h.menu = ""
+			a.archiveHistorySession(p, session)
+		})
+	}
+	remove := func() {
+		action = true
+		row.C.After(func() {
+			h.menu = ""
+			a.prepareHistoryRemoval(p, h, session)
+		})
+	}
+	items := func(menu *ui.MenuItems) {
+		a.agentHistorySessionMenu(row.C, p, menu, session, lang)
+		menu.Separator()
+		if menu.Item(archiveLabel).Icon(archiveIcon).Disabled(a.agentsView.history.mutating).Clicked() {
+			archive()
+		}
+		if menu.Item(deleteLabel).Icon(icons.Trash2).Destructive().Disabled(a.agentsView.history.mutating).Clicked() {
+			remove()
+		}
 	}
 	tokens := a.agentTokens()
 	row.Element.FillWidth().PadSides(8, 9, 8, 9).Gap(3).Radius(agentRadiusMD).
@@ -407,15 +454,31 @@ func (a *App) agentHistorySessionRow(row ui.ListRow, p *project, session agents.
 			ui.Row(row.C).FillWidth().Height(18.75).Gap(2).Items(ui.Center).Children(func() {
 				ui.Text(row.C, title).FontSize(12.5).Weight(gfx.WeightMedium).Color(tokens.textPrimary).
 					Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+				// Keep the controls mounted as the pointer moves from the row onto a child button.
+				if ui.Button(row.C.Key("archive"), archiveLabel).Icon(archiveIcon).IconOnly().Ghost().
+					Size(20, 20).Disabled(a.agentsView.history.mutating).Tooltip(archiveLabel).Clicked() {
+					archive()
+				}
+				if ui.Button(row.C.Key("delete"), deleteLabel).Icon(icons.Trash2).IconOnly().Ghost().
+					Size(20, 20).Disabled(a.agentsView.history.mutating).Tooltip(i18n.Shared(lang, "desktop.agents.history.deleteHint")).Clicked() {
+					remove()
+				}
 				more := ui.Button(row.C.Key("more"), i18n.Shared(lang, "desktop.agents.history.moreActions")).Icon(icons.Ellipsis).IconOnly().Ghost().
 					Size(20, 20).Tooltip(i18n.Shared(lang, "desktop.agents.history.moreActions"))
 				if h.menu == key {
 					more = more.Background(a.colors.Active)
 				}
 				if more.Clicked() {
-					row.C.After(func() { a.agentsView.history.menu = key })
+					action = true
+					row.C.After(func() { h.menu = key })
 				}
-				a.agentHistorySessionMenu(row.C, p, more, session, lang)
+				if h.menu == key {
+					open := true
+					ui.Menu(row.C.Part("menu"), more, &open, items)
+					if !open {
+						h.menu = ""
+					}
+				}
 			})
 			if h.searching() {
 				a.agentHistoryPreview(row.C, session, lang)
@@ -441,17 +504,69 @@ func (a *App) agentHistorySessionRow(row ui.ListRow, p *project, session agents.
 			}
 		})
 	})
-	if row.Element.Clicked() {
+	ui.ContextMenu(row.C, row.Element, items)
+	if !action && row.Element.Clicked() {
 		row.C.After(func() { a.openHistorySession(p, session, false) })
 	}
+}
+
+func agentHistorySessionTitle(session agents.RecordedSession) string {
+	if session.Title != "" {
+		return session.Title
+	}
+	return session.SessionID
+}
+
+// The confirmation belongs to the window so scrolling a row away cannot dismiss it.
+func (a *App) agentHistoryRemovalDialog(c ui.C, p *project) {
+	h := &a.agentsView.history
+	r := h.removal
+	if r == nil {
+		return
+	}
+	lang := a.language()
+	title := i18n.Shared(lang, "desktop.agents.history.deleteTitle")
+	message := i18n.SharedFormat(lang, "desktop.agents.history.deleteMessage", map[string]string{"count": strconv.Itoa(len(r.files))})
+	open := true
+	closed := ui.Modal(c.Part("agent-history-removal"), &open, title, ui.ModalSpec{Width: 440}, func() {
+		ui.Column(c).FillWidth().Gap(8).Children(func() {
+			ui.Text(c, agentHistorySessionTitle(r.session)).FillWidth().Weight(gfx.WeightSemibold).Ellipsis()
+			if r.session.Title != "" && r.session.Title != r.session.SessionID {
+				ui.Text(c, r.session.SessionID).FillWidth().Muted().Ellipsis()
+			}
+			ui.Paragraph(c, message, 4).FillWidth()
+		})
+	}, func() {
+		if ui.Button(c.Key("cancel"), i18n.Shared(lang, "desktop.files.cancel")).Outline().AutoFocus().Clicked() {
+			open = false
+		}
+		if ui.Button(c.Key("trash"), i18n.Shared(lang, "desktop.files.moveToTrash")).Destructive().Disabled(h.mutating).Clicked() {
+			c.After(func() {
+				if h.removal == r {
+					a.confirmHistoryRemoval(p)
+				}
+			})
+		}
+	})
+	if closed || !open {
+		c.After(func() {
+			if h.removal == r {
+				h.removal = nil
+			}
+		})
+	}
+}
+
+func (a *App) openHistorySession(p *project, session agents.RecordedSession, inEditor bool) {
+	agentHistoryView{a, &a.agentsView.history}.openHistorySession(p, session, inEditor)
 }
 
 // openHistorySession opens a row's record: at the match a search found in it, else from its end.
 // When inEditor is set, the record opens in its own editor tab instead of switching focus back
 // to the sidebar.
-func (a *App) openHistorySession(p *project, session agents.RecordedSession, inEditor bool) {
-	h := &a.agentsView.history
-	if inEditor {
+func (a agentHistoryView) openHistorySession(p *project, session agents.RecordedSession, inEditor bool) {
+	h := a.h
+	if inEditor || h != &a.agentsView.history {
 		if hit, ok := h.hits[agentSessionKey(session.Agent, session.SessionID)]; ok && h.searching() {
 			a.openHistoryHitInEditor(p, hit)
 			return
@@ -466,48 +581,38 @@ func (a *App) openHistorySession(p *project, session agents.RecordedSession, inE
 	a.openRecordedSession(p, session)
 }
 
-// agentHistorySessionMenu declares a session's menu under its ⋯ button, while it is open.
-func (a *App) agentHistorySessionMenu(c ui.C, p *project, anchor ui.Box, session agents.RecordedSession, lang i18n.Language) {
-	h := &a.agentsView.history
-	if h.menu != agentSessionKey(session.Agent, session.SessionID) {
-		return
+// agentHistorySessionMenu declares the record and clipboard commands shared by both menus.
+func (a agentHistoryView) agentHistorySessionMenu(c ui.C, p *project, menu *ui.MenuItems, session agents.RecordedSession, lang i18n.Language) {
+	if menu.Item(i18n.Shared(lang, "desktop.agents.history.openRecord")).Icon(icons.Eye).Clicked() {
+		c.After(func() {
+			a.h.menu = ""
+			a.openHistorySession(p, session, false)
+		})
 	}
-	open := true
-	ui.Menu(c.Part("menu"), anchor, &open, func(menu *ui.MenuItems) {
-		if menu.Item(i18n.Shared(lang, "desktop.agents.history.openRecord")).Icon(icons.Eye).Clicked() {
-			c.After(func() {
-				a.agentsView.history.menu = ""
-				a.openHistorySession(p, session, false)
-			})
-		}
-		if menu.Item(i18n.Shared(lang, "desktop.agents.history.openInEditor")).Icon(icons.ArrowUpRight).Clicked() {
-			c.After(func() {
-				a.agentsView.history.menu = ""
-				a.openHistorySession(p, session, true)
-			})
-		}
-		if menu.Item(i18n.Shared(lang, "desktop.agents.history.resume")).Icon(icons.Play).Disabled(!a.canResume(session.PluginID, session.AgentID)).Clicked() {
-			c.After(func() {
-				a.agentsView.history.menu = ""
-				a.resumeSessionRecord(p, session)
-			})
-		}
-		menu.Separator()
-		if menu.Item(i18n.Shared(lang, "desktop.agents.history.copySessionID")).Icon(icons.Copy).Clicked() {
-			c.After(func() {
-				a.agentsView.history.menu = ""
-				a.copyAgentHistoryText(session.SessionID)
-			})
-		}
-		if menu.Item(i18n.Shared(lang, "desktop.agents.history.copyDirectory")).Icon(icons.Folder).Disabled(session.Cwd == "").Clicked() {
-			c.After(func() {
-				a.agentsView.history.menu = ""
-				a.copyAgentHistoryText(session.Cwd)
-			})
-		}
-	})
-	if !open {
-		h.menu = ""
+	if menu.Item(i18n.Shared(lang, "desktop.agents.history.openInEditor")).Icon(icons.ArrowUpRight).Clicked() {
+		c.After(func() {
+			a.h.menu = ""
+			a.openHistorySession(p, session, true)
+		})
+	}
+	if menu.Item(i18n.Shared(lang, "desktop.agents.history.resume")).Icon(icons.Play).Disabled(!a.canResume(session.PluginID, session.AgentID)).Clicked() {
+		c.After(func() {
+			a.h.menu = ""
+			a.resumeSessionRecord(p, session)
+		})
+	}
+	menu.Separator()
+	if menu.Item(i18n.Shared(lang, "desktop.agents.history.copySessionID")).Icon(icons.Copy).Clicked() {
+		c.After(func() {
+			a.h.menu = ""
+			a.copyAgentHistoryText(session.SessionID)
+		})
+	}
+	if menu.Item(i18n.Shared(lang, "desktop.agents.history.copyDirectory")).Icon(icons.Folder).Disabled(session.Cwd == "").Clicked() {
+		c.After(func() {
+			a.h.menu = ""
+			a.copyAgentHistoryText(session.Cwd)
+		})
 	}
 }
 
@@ -522,8 +627,8 @@ func (a *App) copyAgentHistoryText(text string) {
 }
 
 // agentHistoryPreview keeps the speaker and highlighted match on one line.
-func (a *App) agentHistoryPreview(c ui.C, session agents.RecordedSession, lang i18n.Language) {
-	h := &a.agentsView.history
+func (a agentHistoryView) agentHistoryPreview(c ui.C, session agents.RecordedSession, lang i18n.Language) {
+	h := a.h
 	key, ok := h.previewKeyOf(session)
 	if !ok {
 		return
@@ -611,16 +716,16 @@ func agentCount(lang i18n.Language, what agentCounted, count uint64) string {
 
 // agentHistoryMoreRow declares the row after the loaded sessions: it reads the next page as it
 // comes into view, and offers to try again when that failed.
-func (a *App) agentHistoryMoreRow(row ui.ListRow, p *project, lang i18n.Language) {
-	h := &a.agentsView.history
+func (a agentHistoryView) agentHistoryMoreRow(row ui.ListRow, p *project, lang i18n.Language) {
+	h := a.h
 	small := a.theme.Metrics.FontSizeS
 	row.Element.FillWidth().PadY(10).Gap(6).Items(ui.Center).Justify(ui.Center).Children(func() {
 		if h.moreFailed {
 			ui.Text(row.C, i18n.Shared(lang, "desktop.agents.history.moreFailed")).FontSize(small).Color(a.colors.Warning)
 			if ui.Button(row.C.Key("retry"), i18n.Shared(lang, "desktop.agents.history.retry")).Outline().Clicked() {
 				row.C.After(func() {
-					a.agentsView.history.moreFailed = false
-					a.loadMoreAgentHistory(p)
+					h.moreFailed = false
+					a.loadMoreAgentHistory(p, h)
 				})
 			}
 			return

@@ -918,6 +918,110 @@
       }
     },
     {
+      "id": "desktop.agents.history.showArchived",
+      "description": "Show archived sessions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.showActive",
+      "description": "Return from archived sessions to regular history",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.archivedTitle",
+      "description": "History heading while viewing archived sessions",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "scope": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.history.archive",
+      "description": "Archive a recorded session",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.unarchive",
+      "description": "Restore an archived session to history",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.delete",
+      "description": "Request confirmation before deleting session files",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.deleteHint",
+      "description": "Explain the effect of deleting a recorded session",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.deleteTitle",
+      "description": "Confirmation for removing a recorded session",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.deleteMessage",
+      "description": "Number of files and effect on the CLI",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "integer"
+      }
+    },
+    {
+      "id": "desktop.agents.history.archiveFailed",
+      "description": "Changing the archive state failed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.deleteFailed",
+      "description": "Removing session files failed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.deleteUnsafe",
+      "description": "Shared, changed or incomplete session files",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.deletePartial",
+      "description": "Only some files reached the Trash",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.deleteRefreshFailed",
+      "description": "Files were trashed but history could not be updated",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.agents.history.moreActions",
       "description": "Tooltip of a session row's menu button",
       "platforms": [
@@ -2177,6 +2281,20 @@
       "desktop.agents.history.copySessionID": "Copy Session ID",
       "desktop.agents.history.copyDirectory": "Copy Directory",
       "desktop.agents.history.copyFailed": "Could not copy: {reason}",
+      "desktop.agents.history.showArchived": "View Archived",
+      "desktop.agents.history.showActive": "Back to History",
+      "desktop.agents.history.archivedTitle": "Archived · {scope}",
+      "desktop.agents.history.archive": "Archive",
+      "desktop.agents.history.unarchive": "Unarchive",
+      "desktop.agents.history.delete": "Delete…",
+      "desktop.agents.history.deleteHint": "Delete session… Moves CLI session files to the system Trash.",
+      "desktop.agents.history.deleteTitle": "Delete session?",
+      "desktop.agents.history.deleteMessage": "Files to move to the system Trash: {count}. The CLI will no longer be able to load this session.",
+      "desktop.agents.history.archiveFailed": "Could not update the archive status. Refresh and try again.",
+      "desktop.agents.history.deleteFailed": "Could not delete the session. Refresh and try again.",
+      "desktop.agents.history.deleteUnsafe": "Session files are shared, have changed, or are incomplete. Refresh or archive the session.",
+      "desktop.agents.history.deletePartial": "Only some files were moved to the Trash. Check the files and refresh.",
+      "desktop.agents.history.deleteRefreshFailed": "Files were moved to the Trash, but history could not be updated. Refresh to try again.",
       "desktop.agents.history.moreActions": "More Actions",
       "desktop.agents.history.justNow": "Just now",
       "desktop.agents.history.minutesAgo": "{count} minutes ago",
@@ -2448,6 +2566,20 @@
       "desktop.agents.history.copySessionID": "复制会话 ID",
       "desktop.agents.history.copyDirectory": "复制目录",
       "desktop.agents.history.copyFailed": "无法复制：{reason}",
+      "desktop.agents.history.showArchived": "查看已归档",
+      "desktop.agents.history.showActive": "返回历史记录",
+      "desktop.agents.history.archivedTitle": "已归档 · {scope}",
+      "desktop.agents.history.archive": "归档",
+      "desktop.agents.history.unarchive": "取消归档",
+      "desktop.agents.history.delete": "删除…",
+      "desktop.agents.history.deleteHint": "删除会话… 将 CLI 会话文件移到系统废纸篓。",
+      "desktop.agents.history.deleteTitle": "删除会话？",
+      "desktop.agents.history.deleteMessage": "将把 {count} 个文件移到系统废纸篓。CLI 将无法再读取此会话。",
+      "desktop.agents.history.archiveFailed": "无法更新归档状态，请刷新后重试。",
+      "desktop.agents.history.deleteFailed": "无法删除会话，请刷新后重试。",
+      "desktop.agents.history.deleteUnsafe": "会话文件被多个会话共用、已发生变化或不完整。请刷新或归档此会话。",
+      "desktop.agents.history.deletePartial": "只有部分文件已移到废纸篓。请检查文件并刷新。",
+      "desktop.agents.history.deleteRefreshFailed": "文件已移到废纸篓，但历史记录更新失败。请刷新。",
       "desktop.agents.history.moreActions": "更多操作",
       "desktop.agents.history.justNow": "刚刚",
       "desktop.agents.history.minutesAgo": "{count} 分钟前",

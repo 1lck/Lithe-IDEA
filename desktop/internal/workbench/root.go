@@ -442,6 +442,7 @@ func (a *App) overlays(c ui.C) {
 		a.drawProjectReplace(c, p)
 		a.drawLocalHistory(c, p)
 		a.drawLocalHistoryCreate(c, p)
+		a.agentHistoryRemovalDialog(c, p)
 		a.drawCommitReviews(c, p)
 		a.inlineEditView(c, p)
 		a.reviewOverlays(c, p)

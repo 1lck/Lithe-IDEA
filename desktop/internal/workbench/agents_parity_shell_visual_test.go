@@ -63,7 +63,8 @@ func TestAgentProtoParityShell(t *testing.T) {
 		}},
 		{name: "09-tab-history-view", host: protoHostTab, size: gfx.Size{Width: 1314, Height: 860}, set: func(pp *protoParity, conv *agentConversation) {
 			conv.historyOpen = true
-			pp.h.app.agentsView.history = agentShellHistory(pp.catalog, pp.h.app.now())
+			history := agentShellHistory(pp.catalog, pp.h.app.now())
+			conv.historyPanel = &history
 		}},
 		{name: "10-history-filter", host: protoHostSidebar, size: gfx.Size{Width: 420, Height: 896}, set: func(pp *protoParity, _ *agentConversation) {
 			pp.h.app.agentsView.tab = agentsTabHistory
@@ -84,12 +85,9 @@ func TestAgentProtoParityShell(t *testing.T) {
 			pp.h.app.agentsView.history.record = record
 		}},
 		{name: "22-tab-dormant-record", host: protoHostTab, size: gfx.Size{Width: 1314, Height: 860}, set: func(pp *protoParity, conv *agentConversation) {
-			conv.tab = 1
-			conv.historyOpen = true
-			pp.h.app.agentsView.history = agentShellHistory(pp.catalog, pp.h.app.now())
-			record := agentShellRecord(pp, pp.h.app.agentsView.history.sessions[1])
-			record.conversation.tab = 1
-			pp.h.app.agentsView.history.record = record
+			history := agentShellHistory(pp.catalog, pp.h.app.now())
+			record := agentShellRecord(pp, history.sessions[1])
+			pp.h.app.attachDormantConversation(pp.h.app.project, record.conversation)
 		}},
 	}
 	for _, scene := range scenes {
@@ -150,9 +148,7 @@ func TestAgentProtoParityShell(t *testing.T) {
 						dump := protoDumpOf(pp.h.driver.Snapshot(), root)
 						dump.Scene, dump.Host, dump.Theme, dump.Language = "shell-"+scene.name, string(scene.host), pp.look.theme, pp.look.language
 						agentShellAssertRecordBanner(pp.t, dump)
-						if scene.name == "22-dormant-record" {
-							agentShellAssertBannerText(pp.t, dump, "desktop.agents.record.readOnlyPreview")
-						}
+						agentShellAssertBannerText(pp.t, dump, "desktop.agents.record.readOnlyPreview")
 						if scene.name == "22-tab-dormant-record" {
 							agentShellAssertNoRecordOpenAction(pp.t, dump)
 						} else {
@@ -935,7 +931,9 @@ func agentShellAssertBannerText(t *testing.T, dump protoDump, statusKey string) 
 	wanted := map[string]bool{
 		i18n.Shared(lang, "desktop.agents.record.bannerBack"): false,
 		i18n.Shared(lang, statusKey):                          false,
-		i18n.Shared(lang, "desktop.agents.record.openTab"):    false,
+	}
+	if dump.Host != string(protoHostTab) {
+		wanted[i18n.Shared(lang, "desktop.agents.record.openTab")] = false
 	}
 	for _, text := range dump.Texts {
 		if _, ok := wanted[text.Text]; ok {

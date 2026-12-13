@@ -119,7 +119,11 @@ func duplicateTreeEntry(ctx context.Context, kernel Kernel, tree *fileTree, root
 // moveToTrash sends the file or folder at full to the system trash with the platform's own
 // command: Finder on macOS, the shell's recycle bin on Windows, and gio where it is available.
 func moveToTrash(full string) error {
-	output, err := trashCommand(context.Background(), full).CombinedOutput()
+	return moveToTrashContext(context.Background(), full)
+}
+
+func moveToTrashContext(ctx context.Context, full string) error {
+	output, err := trashCommand(ctx, full).CombinedOutput()
 	if err != nil {
 		if message := strings.TrimSpace(string(output)); message != "" {
 			return &trashError{message: message}

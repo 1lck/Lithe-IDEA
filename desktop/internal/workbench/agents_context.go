@@ -161,12 +161,6 @@ func (a *App) sendEditorContextToAgent(p *project, d *document, surface actionSu
 	if conversation := a.targetAgentConversationForContext(); conversation != nil {
 		a.appendAgentContext(conversation, path, ref)
 		a.focusAgentConversation(p, conversation)
-		if conversation.tab == 0 {
-			a.agentsView.tab = agentsTabChat
-			a.openToolWindow(itemAgents)
-		} else {
-			conversation.historyOpen = false
-		}
 		return
 	}
 	v := &a.agentsView

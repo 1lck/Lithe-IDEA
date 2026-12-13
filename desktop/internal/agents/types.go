@@ -425,7 +425,7 @@ type RecordsConfig struct {
 	PricesFile  string            `json:"pricesFile,omitempty"`
 	// DataDirectory is an absolute directory of the platform's application data, never the cache
 	// directory, where Core keeps what the user sets for usage (prices, currency, alerts) and the
-	// rate-limit history; Core creates it on the first write.
+	// rate-limit history and session archive marks. Core creates it on the first write.
 	DataDirectory string `json:"dataDirectory,omitempty"`
 }
 
@@ -461,6 +461,7 @@ type ByteRange struct {
 
 // ListQuery is agentSessions.list's payload.
 type ListQuery struct {
+	Archived  string   `json:"archived,omitempty"` // hide, only, or include (default)
 	Agents    []string `json:"agents,omitempty"`
 	Cwd       string   `json:"cwd,omitempty"`
 	SessionID string   `json:"sessionID,omitempty"`
@@ -507,6 +508,7 @@ const (
 
 // RecordedSession is one recorded session.
 type RecordedSession struct {
+	Archived  bool   `json:"archived,omitempty"`
 	Agent     string `json:"agent"`
 	SessionID string `json:"sessionID"`
 	Path      string `json:"path"`
@@ -538,6 +540,7 @@ type RecordedSession struct {
 
 // SearchQuery is agentSessions.search's payload.
 type SearchQuery struct {
+	Archived  string   `json:"archived,omitempty"` // applied before the hit limit
 	Text      string   `json:"text"`
 	Agents    []string `json:"agents,omitempty"`
 	SessionID string   `json:"sessionID,omitempty"`
