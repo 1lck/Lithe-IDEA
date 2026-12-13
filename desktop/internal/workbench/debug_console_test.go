@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprocess"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
 
@@ -29,6 +30,17 @@ func decodedDebugOutput(t *testing.T, decoder *outputDecoder, text string) outpu
 	return chunks[0]
 }
 
+// deliverDebugTestOutput decodes process output with one stream's decoder and applies it.
+func deliverDebugTestOutput(t *testing.T, c *debugConsole, source debugOutputSource, decoder *outputDecoder, text string) {
+	t.Helper()
+	decoder.deliver(text, func(chunk outputChunk, err error) {
+		if err != nil {
+			t.Error(err)
+		}
+		c.apply(source, chunk)
+	})
+}
+
 // A session's console keeps as many lines as a run's and drops the oldest first, where the
 // panel used to keep only the last 200.
 func TestDebugConsoleKeepsBoundedOutput(t *testing.T) {
@@ -46,7 +58,7 @@ func TestDebugConsoleKeepsBoundedOutput(t *testing.T) {
 	}
 
 	long := strings.Repeat("x", debugOutputBytes/4)
-	c.apply(debugOutputProcess, outputChunk{lines: []styledLine{{text: long}, {text: long}, {text: long}, {text: long}, {text: long}}})
+	c.apply(debugOutputStderr, outputChunk{lines: []styledLine{{text: long}, {text: long}, {text: long}, {text: long}, {text: long}}})
 	if c.output.bytes > debugOutputBytes {
 		t.Fatalf("console holds %d bytes, want at most %d", c.output.bytes, debugOutputBytes)
 	}
@@ -74,12 +86,7 @@ func TestDebugConsoleInterleavesSourcesByWholeLines(t *testing.T) {
 	decoders := h.app.newDebugOutputDecoders()
 	c := newDebugConsole("s1")
 	c.apply(debugOutputDAP, decodedDebugOutput(t, decoders.dap, "Breakpoint hit: "))
-	decoders.process.deliver("adapter log\n", func(chunk outputChunk, err error) {
-		if err != nil {
-			t.Fatal(err)
-		}
-		c.apply(debugOutputProcess, chunk)
-	})
+	deliverDebugTestOutput(t, c, debugOutputStderr, decoders.stderr, "adapter log\n")
 	if got := c.output.all(); got != "adapter log\nBreakpoint hit: " {
 		t.Fatalf("console = %q, want the process line before the unfinished DAP line", got)
 	}
@@ -103,7 +110,7 @@ func TestDebugConsoleDecodesDAPOutputAsUTF8WithColors(t *testing.T) {
 	if spans := chunk.lines[0].spans; len(spans) != 1 || spans[0].Style.Foreground == nil || spans[0].Style.Foreground.Index == nil || *spans[0].Style.Foreground.Index != 1 {
 		t.Fatalf("DAP output colors = %+v, want one red range", spans)
 	}
-	processed, err := decoders.process.decode("é\n")
+	processed, err := decoders.stderr.decode("é\n")
 	if err != nil || len(processed.lines) != 1 || processed.lines[0].text != "茅" {
 		t.Fatalf("process output decoded = %+v, err = %v; want the GBK reading %q", processed.lines, err, "茅")
 	}
@@ -127,7 +134,7 @@ func TestDebugConsoleBelongsToItsSession(t *testing.T) {
 
 	h.app.applyDebugUpdate(p, first, core.DebugUpdate{State: "running", Events: []core.DebugEvent{{Type: "output", Output: "first\n"}}},
 		[]outputChunk{plainDebugOutput("first\n")})
-	h.app.applyDebugOutput(p, second, debugOutputProcess, plainDebugOutput("second\n"))
+	h.app.applyDebugOutput(p, second, debugOutputStderr, plainDebugOutput("second\n"))
 	if got := debugConsoleText(p); got != "second\n" {
 		t.Fatalf("shown console = %q, want the second session's", got)
 	}
@@ -151,7 +158,7 @@ func TestDebugConsoleActionsLinksAndMenu(t *testing.T) {
 	h, p := pausedDebugSession(t)
 	defer releaseLaunchedDebug(h, p)
 	p.debug.section = debugSectionConsole
-	h.app.deliverDebugProcessOutput(p, p.debug.activeSession(), "Tomcat started on http://localhost:8080/.\n"+strings.Repeat("frame ", 80)+"end\n")
+	h.app.deliverDebugProcessOutput(p, p.debug.activeSession(), buildprocess.Stdout, "Tomcat started on http://localhost:8080/.\n"+strings.Repeat("frame ", 80)+"end\n")
 	awaitStateWithin(t, h, 10*time.Second, "the process output in the console", func() bool {
 		return strings.Contains(debugConsoleText(p), "Tomcat started on")
 	})
@@ -198,6 +205,46 @@ func TestDebugConsoleActionsLinksAndMenu(t *testing.T) {
 	}
 	h.clickNamed(h.shared("git.console.clear"))
 	h.settle()
+	if got := debugConsoleText(p); got != "" {
+		t.Fatalf("console after Clear = %q, want empty", got)
+	}
+}
+
+// A tcpAnnounced adapter's stdout and stderr decode apart: an unfinished stderr line is not
+// finished by the stdout line that follows it (Devin review on #3073).
+func TestDebugConsoleKeepsProcessStreamsApart(t *testing.T) {
+	h := newHarness(t, core.NewClient())
+	decoders := h.app.newDebugOutputDecoders()
+	c := newDebugConsole("s1")
+	deliverDebugTestOutput(t, c, debugOutputStderr, decoders.stderr, "Waiting…")
+	deliverDebugTestOutput(t, c, debugOutputStdout, decoders.stdout, "Adapter ready\n")
+	if got := c.output.all(); got != "Adapter ready\nWaiting…" {
+		t.Fatalf("console = %q, want the stdout line apart from the unfinished stderr line", got)
+	}
+	deliverDebugTestOutput(t, c, debugOutputStderr, decoders.stderr, " done\n")
+	if got := c.output.all(); got != "Adapter ready\nWaiting… done\n" {
+		t.Fatalf("console = %q, want the stderr line finished once", got)
+	}
+}
+
+// Once a session leaves the list, the lines its sources left unfinished stay readable, each
+// once, and Clear then empties the console.
+func TestDebugConsoleFinishesOpenLinesWhenTheSessionEnds(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.open(t.TempDir())
+	p := h.app.project
+	session := &debugSession{generation: 1, output: h.app.newDebugOutputDecoders()}
+	session.view.console = newDebugConsole("ended")
+	p.debug.generation = 1
+	p.debug.addSession(session)
+	c := p.debug.console
+	c.apply(debugOutputDAP, decodedDebugOutput(t, session.output.dap, "Done"))
+	deliverDebugTestOutput(t, c, debugOutputStderr, session.output.stderr, "Disconnected")
+	p.debug.removeSession(session)
+	if got := debugConsoleText(p); got != "Done\nDisconnected\n" {
+		t.Fatalf("console after the session ended = %q, want both unfinished lines once", got)
+	}
+	c.clear()
 	if got := debugConsoleText(p); got != "" {
 		t.Fatalf("console after Clear = %q, want empty", got)
 	}

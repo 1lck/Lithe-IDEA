@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprocess"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/headless"
 )
@@ -67,7 +68,7 @@ func TestVisualDebugConsole(t *testing.T) {
 			})
 			p.debug.section = debugSectionConsole
 			p.debug.console.clear()
-			h.app.deliverDebugProcessOutput(p, p.debug.activeSession(), debugConsoleVisualOutput)
+			h.app.deliverDebugProcessOutput(p, p.debug.activeSession(), buildprocess.Stdout, debugConsoleVisualOutput)
 			awaitStateWithin(t, h, 10*time.Second, "the output in the console", func() bool {
 				return strings.Contains(debugConsoleText(p), "invokeForRequest")
 			})

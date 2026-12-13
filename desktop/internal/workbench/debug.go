@@ -179,6 +179,12 @@ func (s *debugState) removeSession(session *debugSession) {
 		return
 	}
 	shown := index == s.current
+	// No source finishes the session's unfinished lines once it leaves the list.
+	if shown {
+		s.debugSessionView.console.finish()
+	} else {
+		session.view.console.finish()
+	}
 	s.sessions = slices.Delete(s.sessions, index, index+1)
 	switch {
 	case len(s.sessions) == 0:

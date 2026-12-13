@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprocess"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/vivaui/viva/ui/textview"
 )
@@ -24,11 +25,22 @@ type debugOutputSource int
 const (
 	// debugOutputDAP is the adapter's DAP output events.
 	debugOutputDAP debugOutputSource = iota
-	// debugOutputProcess is what the adapter process writes outside the DAP stream: a stdio
-	// adapter's standard error, or a tcpAnnounced adapter's output besides its announcement.
-	debugOutputProcess
+	// debugOutputStdout and debugOutputStderr are what the adapter process writes outside the
+	// DAP stream: a stdio adapter's standard error, or a tcpAnnounced adapter's two streams
+	// besides its announcement. Each stream keeps its own decoder, so an unfinished line on one
+	// is never finished by the other.
+	debugOutputStdout
+	debugOutputStderr
 	debugOutputSources
 )
+
+// debugProcessSource is the console source of one of the adapter process's streams.
+func debugProcessSource(stream buildprocess.Stream) debugOutputSource {
+	if stream == buildprocess.Stderr {
+		return debugOutputStderr
+	}
+	return debugOutputStdout
+}
 
 // debugConsole is one session's console. Window thread only. It lives behind a pointer in the
 // session's view, which the Debug window copies as it switches sessions, so the text view and
@@ -40,25 +52,58 @@ type debugConsole struct {
 	view        textview.View
 	find        outputFind
 	scrollToEnd bool
-	// opens is each source's line still being written. The buffer has room for one: it shows
-	// the open line of the source that wrote last, or the other's when that one has none, and
-	// a hidden open line comes back whole once its source finishes it.
-	opens [debugOutputSources]styledLine
+	// opens is each source's line still being written and recent the sources, the one that
+	// wrote last first. The buffer has room for one open line: it shows that of the most recent
+	// source that has one, and a hidden open line comes back whole once its source finishes it.
+	opens  [debugOutputSources]styledLine
+	recent [debugOutputSources]debugOutputSource
 }
 
 func newDebugConsole(sessionID string) *debugConsole {
-	return &debugConsole{key: "debugconsole/" + sessionID, output: newOutputBuffer(debugOutputMaxLines, debugOutputBytes)}
+	c := &debugConsole{key: "debugconsole/" + sessionID, output: newOutputBuffer(debugOutputMaxLines, debugOutputBytes)}
+	for i := range c.recent {
+		c.recent[i] = debugOutputSource(i)
+	}
+	return c
 }
 
 // apply adds a decoded chunk from one source. Each source's decoder repeats its open line in
-// the line that finishes it, so lines from the two sources interleave whole and none is shown
+// the line that finishes it, so lines from different sources interleave whole and none is shown
 // twice.
 func (c *debugConsole) apply(source debugOutputSource, chunk outputChunk) {
 	c.opens[source] = chunk.open
-	if chunk.open.text == "" {
-		chunk.open = c.opens[debugOutputSources-1-source]
+	at := 0
+	for c.recent[at] != source {
+		at++
+	}
+	copy(c.recent[1:at+1], c.recent[:at])
+	c.recent[0] = source
+	chunk.open = styledLine{}
+	for _, recent := range c.recent {
+		if c.opens[recent].text != "" {
+			chunk.open = c.opens[recent]
+			break
+		}
 	}
 	c.output.apply(chunk)
+}
+
+// finish ends the lines still being written, the oldest writer's first, once the session is
+// gone and no source will finish them: they stay readable and copyable, and Clear drops them.
+func (c *debugConsole) finish() {
+	if c == nil {
+		return
+	}
+	var lines []styledLine
+	for i := len(c.recent) - 1; i >= 0; i-- {
+		if open := c.opens[c.recent[i]]; open.text != "" {
+			lines = append(lines, open)
+		}
+	}
+	c.opens = [debugOutputSources]styledLine{}
+	if len(lines) > 0 || c.output.open.text != "" {
+		c.output.apply(outputChunk{lines: lines})
+	}
 }
 
 // clear drops the lines the console shows; the lines still being written stay, as a run's do.
@@ -67,10 +112,11 @@ func (c *debugConsole) clear() {
 	c.find.invalidate()
 }
 
-// debugOutputDecoders turns a session's output into styled lines. They run off the window
-// thread; nil decoders (a session built without a kernel) split the text as it is.
+// debugOutputDecoders turns a session's output into styled lines, one decoder for each source.
+// They run off the window thread; nil decoders (a session built without a kernel) split the text
+// as it is.
 type debugOutputDecoders struct {
-	dap, process *outputDecoder
+	dap, stdout, stderr *outputDecoder
 }
 
 func (a *App) newDebugOutputDecoders() debugOutputDecoders {
@@ -78,8 +124,9 @@ func (a *App) newDebugOutputDecoders() debugOutputDecoders {
 		return debugOutputDecoders{}
 	}
 	return debugOutputDecoders{
-		dap:     newOutputDecoder(a.kernel, core.OutputEncodingPolicy{Setting: debugDAPEncoding}),
-		process: newOutputDecoder(a.kernel, a.outputEncodingPolicy()),
+		dap:    newOutputDecoder(a.kernel, core.OutputEncodingPolicy{Setting: debugDAPEncoding}),
+		stdout: newOutputDecoder(a.kernel, a.outputEncodingPolicy()),
+		stderr: newOutputDecoder(a.kernel, a.outputEncodingPolicy()),
 	}
 }
 
@@ -116,23 +163,28 @@ func plainDebugOutput(text string) outputChunk {
 	return outputChunk{lines: lines}
 }
 
-// deliverDebugProcessOutput decodes text the adapter process wrote outside the DAP stream and
-// adds it to the session's console. It runs on the goroutine that read the text.
-func (a *App) deliverDebugProcessOutput(p *project, session *debugSession, text string) {
+// deliverDebugProcessOutput decodes text one of the adapter process's streams wrote outside the
+// DAP stream and adds it to the session's console. It runs on the goroutine that read the text.
+func (a *App) deliverDebugProcessOutput(p *project, session *debugSession, stream buildprocess.Stream, text string) {
 	if text == "" {
 		return
 	}
+	source := debugProcessSource(stream)
 	post := func(chunk outputChunk, failure error) {
 		a.post(func(a *App) {
 			a.reportOutputStyleFailure(failure)
-			a.applyDebugOutput(p, session, debugOutputProcess, chunk)
+			a.applyDebugOutput(p, session, source, chunk)
 		})
 	}
-	if session.output.process == nil {
+	decoder := session.output.stdout
+	if source == debugOutputStderr {
+		decoder = session.output.stderr
+	}
+	if decoder == nil {
 		post(plainDebugOutput(text), nil)
 		return
 	}
-	session.output.process.deliver(text, post)
+	decoder.deliver(text, post)
 }
 
 // applyDebugOutput adds a decoded chunk to the console of a session the project still runs.

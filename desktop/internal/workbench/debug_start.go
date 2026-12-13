@@ -704,7 +704,7 @@ func (a *App) watchDebugInitialize(p *project, session *debugSession, window tim
 func (a *App) stdioDebugOutput(p *project, session *debugSession) func(buildprocess.Stream, string) {
 	return func(stream buildprocess.Stream, text string) {
 		if stream == buildprocess.Stderr {
-			a.deliverDebugProcessOutput(p, session, text)
+			a.deliverDebugProcessOutput(p, session, stream, text)
 			return
 		}
 		a.receiveDebug(p, session, []byte(text))

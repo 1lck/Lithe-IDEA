@@ -51,7 +51,7 @@ func (a *App) openAnnouncedTransport(ctx context.Context, p *project, session *d
 			defer cancel()
 			return a.kernel.ReadDebugAnnouncement(readContext, prepared.Endpoint, stream, line)
 		},
-		func(text string) { a.deliverDebugProcessOutput(p, session, text) },
+		func(stream buildprocess.Stream, text string) { a.deliverDebugProcessOutput(p, session, stream, text) },
 		errors.New(messages.InvalidEndpoint),
 	)
 	hooks.Discover = func(wait context.Context) (string, int, error) {
@@ -91,7 +91,7 @@ type debugAnnouncementReader struct {
 	// read asks Core whether one line, without its line break, announces the endpoint.
 	read func(stream, line string) (core.DebugAnnouncement, error)
 	// console shows output that is not the announcement.
-	console func(text string)
+	console func(stream buildprocess.Stream, text string)
 	// invalid is what an announced endpoint Core refuses reports.
 	invalid error
 	// found receives the one result once a line decided it.
@@ -105,7 +105,7 @@ type debugAnnouncementReader struct {
 	overlong map[buildprocess.Stream]bool
 }
 
-func newDebugAnnouncementReader(read func(stream, line string) (core.DebugAnnouncement, error), console func(text string), invalid error) *debugAnnouncementReader {
+func newDebugAnnouncementReader(read func(stream, line string) (core.DebugAnnouncement, error), console func(stream buildprocess.Stream, text string), invalid error) *debugAnnouncementReader {
 	return &debugAnnouncementReader{
 		read:     read,
 		console:  console,
@@ -133,7 +133,7 @@ func (r *debugAnnouncementReader) observe(stream buildprocess.Stream, text strin
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.done {
-		r.console(text)
+		r.console(stream, text)
 		return
 	}
 	text = r.pending[stream] + text
@@ -165,7 +165,7 @@ func (r *debugAnnouncementReader) observe(stream buildprocess.Stream, text strin
 		r.pending[stream] = text
 	}
 	if shown.Len() > 0 {
-		r.console(shown.String())
+		r.console(stream, shown.String())
 	}
 }
 
@@ -192,7 +192,7 @@ func (r *debugAnnouncementReader) finish(endpoint debugAnnouncedEndpoint) {
 	// Everything left unread is the debuggee's output now.
 	for stream, text := range r.pending {
 		if text != "" {
-			r.console(text)
+			r.console(stream, text)
 		}
 		delete(r.pending, stream)
 	}
