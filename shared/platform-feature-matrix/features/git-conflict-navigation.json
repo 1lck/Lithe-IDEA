@@ -2,15 +2,16 @@
   "id": "git-conflict-navigation",
   "area": "版本控制",
   "group": "Git",
-  "capability": "从冲突文件列表定位冲突，在三栏视图中逐块接受我方或对方内容",
+  "capability": "从冲突文件列表定位冲突，在完整三栏合并视图中同步滚动对照、查看差异连接带与词级高亮，并逐块或批量接受/自动解决冲突",
   "owner": "Git",
-  "verification": "打开含普通冲突和 diff3 冲突的 CRLF 文件，前后跳转并分别接受两侧，核对非冲突文本、逐步撤销和手动编辑。检查残缺标记回退到编辑器，保存并标记解决后检查未解决文件与暂存标记列表。",
-  "notes": "左、右栏预览当前冲突的我方、对方文本，中栏编辑真实工作区文档。仅替换当前冲突块，保留 Git 已自动合并的内容。",
+  "verification": "打开含普通冲突和 diff3 冲突的 CRLF 文件，验证左右完整版本与中栏工作区文档同步滚动、连接带和差异高亮。测试单块接受我方/对方/两侧、一键解决简单冲突、忽略空白切换、全部接受、逐步撤销与过期编辑保护。检查残缺标记回退，保存并标记解决后核对未解决文件与暂存标记列表。",
+  "notes": "Core 的 git.conflictVersions 读取索引三方版本、diff.mergeLayout 计算全文片段映射、祖先差异、词级高亮、洁净共同祖先文本与四类可自动解决块；桌面端三栏视图中栏从无冲突标记的共同祖先起步，支持同步滚动、连接带、单块与批量接受、忽略空白及保存写回工作区文件。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/core/git_conflict.go",
+      "desktop/internal/core/mergelayout.go",
       "desktop/internal/workbench/git_conflicts.go",
       "desktop/internal/workbench/git_conflicts_view.go",
       "desktop/internal/workbench/git_conflicts_test.go",
@@ -25,6 +26,7 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/core/git_conflict.go",
+      "desktop/internal/core/mergelayout.go",
       "desktop/internal/workbench/git_conflicts.go",
       "desktop/internal/workbench/git_conflicts_view.go",
       "desktop/internal/workbench/git_conflicts_test.go",
@@ -39,6 +41,7 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/core/git_conflict.go",
+      "desktop/internal/core/mergelayout.go",
       "desktop/internal/workbench/git_conflicts.go",
       "desktop/internal/workbench/git_conflicts_view.go",
       "desktop/internal/workbench/git_conflicts_test.go",

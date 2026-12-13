@@ -25,7 +25,17 @@ func TestVisualGitConflictBanners(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(root, paths[0]), []byte(twoGitConflicts), 0600); err != nil {
 				t.Fatal(err)
 			}
-			kernel := &operationConflictKernel{testKernel: conflictTestKernel(root), operation: core.GitOperation{Kind: "merge", ConflictedPaths: paths}, markers: []string{paths[0]}}
+			oursFull := "heading\nleft\nbetween\na\n"
+			theirsFull := "heading\nright\nbetween\nc\n"
+			baseFull := "heading\norig\nbetween\nb\n"
+			kernel := &operationConflictKernel{
+				testKernel: conflictTestKernel(root),
+				operation:  core.GitOperation{Kind: "merge", ConflictedPaths: paths},
+				markers:    []string{paths[0]},
+				versions: map[string]core.GitConflictVersions{
+					paths[0]: {Base: strPtr(baseFull), Ours: strPtr(oursFull), Theirs: strPtr(theirsFull)},
+				},
+			}
 			h, _, shot := ellipsisVisual(t, kernel, look.theme, look.language, "git-conflicts")
 			p := h.openCommit(root)
 			h.await("operation conflict list", func() bool { return len(p.gitHistory.operation.ConflictedPaths) == len(paths) })
@@ -48,11 +58,12 @@ func TestVisualGitConflictBanners(t *testing.T) {
 			h.clickNamed(paths[0])
 			h.await("editor conflict banner", func() bool {
 				d := p.docs.byPath(filepath.Join(root, paths[0]))
-				return d != nil && !d.gitConflicts.pending && len(d.gitConflicts.lines) == 2
+				s := p.gitHistory.conflicts.selection
+				return d != nil && s != nil && s.merge.loaded && s.merge.fresh(d) && !d.gitConflicts.pending && len(d.gitConflicts.lines) == 2
 			})
 			h.settleChain()
-			left := h.pageHit(h.shared("desktop.gitMerge.acceptOurs")).Bounds
-			right := h.pageHit(h.shared("desktop.gitMerge.acceptTheirs")).Bounds
+			left := h.pageHit(h.shared("desktop.gitMerge.acceptAllOurs")).Bounds
+			right := h.pageHit(h.shared("desktop.gitMerge.acceptAllTheirs")).Bounds
 			if left.X+left.Width >= right.X {
 				t.Fatal("merge actions overlap or are reversed")
 			}

@@ -143,6 +143,7 @@ type operationConflictKernel struct {
 	*testKernel
 	operation core.GitOperation
 	markers   []string
+	versions  map[string]core.GitConflictVersions
 }
 
 func (k *operationConflictKernel) GitOperationState(context.Context, string) (core.GitOperation, error) {
@@ -151,6 +152,13 @@ func (k *operationConflictKernel) GitOperationState(context.Context, string) (co
 
 func (k *operationConflictKernel) GitConflictMarkers(context.Context, string) ([]string, error) {
 	return k.markers, nil
+}
+
+func (k *operationConflictKernel) GitConflictVersions(ctx context.Context, root, path string) (core.GitConflictVersions, error) {
+	if v, ok := k.versions[path]; ok {
+		return v, nil
+	}
+	return k.testKernel.GitConflictVersions(ctx, root, path)
 }
 
 func TestGitOperationBannerConflictFileClick(t *testing.T) {

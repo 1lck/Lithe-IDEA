@@ -743,6 +743,8 @@ type project struct {
 	patch gitPatchState
 	// remotes is the Manage Remotes dialog (git_remotes.go).
 	remotes gitRemotesState
+	// tracking is the Branch Tracking & Push Targets dialog (git_tracking.go).
+	tracking gitTrackingState
 	// gitHistory is the history actions of the log's commit menu and the merge, cherry-pick or
 	// revert Git holds active (git_history.go).
 	gitHistory           historyState

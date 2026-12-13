@@ -581,6 +581,9 @@ func (a *App) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	if result, handled := a.diffShortcut(event); handled {
 		return result
 	}
+	if result, handled := a.gitMergeShortcut(event); handled {
+		return result
+	}
 	if !event.Release {
 		if result := a.pluginSemanticsShortcut(event); result.Handled {
 			return result

@@ -588,7 +588,7 @@ func (a *App) loadGitOperation(p *project) {
 				a.backgroundFailed("git_conflict_markers", markerErr)
 			}
 			if state.Kind != h.operation.Kind || state.Kind == "" || h.conflicts.root != root {
-				h.conflicts = gitConflictDialog{}
+				h.conflicts.reset(p)
 			}
 			h.operation, h.markerPaths = state, markers
 			// An operation finished outside Lithe takes the push that waited for it along: the
