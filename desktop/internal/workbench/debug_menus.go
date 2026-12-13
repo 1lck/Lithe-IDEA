@@ -162,6 +162,25 @@ func (a *App) debugVariableMenu(name ui.Box, p *project, node *debugVarNode) {
 				v.edit.field.Select(0, len([]rune(node.value)))
 			})
 		}
+		// Only Core's indexed assignment is offered as an expression. The
+		// user chooses it; the host never infers it from a type name.
+		if edits && node.editSuggestion[0] != "" && menu.Item(i18n.Shared(lang, "native.setValueAsExpression")).Clicked() {
+			ui.After(func() {
+				a.performed("debug.variable.setValueAsExpression", surfaceContextMenu)
+				if a.project != p || node.writing || !canEditDebugVariable(d, node) {
+					return
+				}
+				v.json, v.selected = false, node
+				if v.edit.node == node {
+					// Keep what the user typed, for example after Set Value was refused.
+					v.edit.expression, v.edit.focus, v.edit.failure = true, true, ""
+					return
+				}
+				v.edit = debugVariableEdit{node: node, focus: true, expression: true}
+				v.edit.field.SetText(node.value)
+				v.edit.field.Select(0, len([]rune(node.value)))
+			})
+		}
 		if !node.scope && node.parentRef > 0 && d.state == "paused" && d.capabilities != nil && d.capabilities.SupportsDataBreakpoints &&
 			menu.Item(i18n.Shared(lang, "native.breakOnFieldAccess")).Clicked() {
 			name, parent := node.name, node.parentRef

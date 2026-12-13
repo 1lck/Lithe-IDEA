@@ -14,9 +14,10 @@ import (
 )
 
 // TestVisualDebugVariables captures the Variables section against the fixture
-// adapter in both themes and languages: a lazy row whose only child is named
-// stays above that child, and an empty Set Value expression shows its hint
-// under the tree.
+// adapter in both themes and languages: a lazy row shows the value its
+// reference returned, an element Core can assign offers Set Value and Set
+// Value as Expression, a refused Set Value offers the expression with the text
+// kept, and an empty expression shows its hint.
 func TestVisualDebugVariables(t *testing.T) {
 	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
 	if out == "" {
@@ -31,10 +32,32 @@ func TestVisualDebugVariables(t *testing.T) {
 			ref  int64
 			show func(t *testing.T, h *harness, p *project, scope *debugVarNode)
 		}{
-			{"lazy-named-child", 330, func(t *testing.T, h *harness, p *project, scope *debugVarNode) {
-				pair := findDebugVariable(scope.container.nodes, "pair")
-				expandDebugChildren(t, h, p, pair)
-				expandDebugChildren(t, h, p, findDebugVariable(pair.container.nodes, "inner"))
+			{"lazy-value", 330, func(t *testing.T, h *harness, p *project, scope *debugVarNode) {
+				expandDebugChildren(t, h, p, findDebugVariable(scope.container.nodes, "pair"))
+			}},
+			{"set-value-menu", 320, func(t *testing.T, h *harness, p *project, scope *debugVarNode) {
+				h.redraw()
+				h.settle()
+				h.rightClickNamed(debugVariableLabel(scope.container.nodes[0]))
+				h.popupHit(h.shared("native.setValue"))
+				h.popupHit(h.shared("native.setValueAsExpression"))
+			}},
+			{"set-value-refused", 320, func(t *testing.T, h *harness, p *project, scope *debugVarNode) {
+				v := &p.debug.vars
+				row := scope.container.nodes[0]
+				h.redraw()
+				h.settle()
+				h.rightClickNamed(debugVariableLabel(row))
+				h.click(center(h.popupHit(h.shared("native.setValue"))))
+				h.settle()
+				if err := h.driver.Type("new Box(3)"); err != nil {
+					t.Fatal(err)
+				}
+				if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+					t.Fatal(err)
+				}
+				awaitStateWithin(t, h, 10*time.Second, "the refused write", func() bool { return v.edit.failure != "" && !row.writing })
+				h.pageHit(h.shared("native.setValueAsExpression"))
 			}},
 			{"empty-expression", 320, func(t *testing.T, h *harness, p *project, scope *debugVarNode) {
 				v := &p.debug.vars
@@ -42,7 +65,7 @@ func TestVisualDebugVariables(t *testing.T) {
 				h.redraw()
 				h.settle()
 				h.rightClickNamed(debugVariableLabel(row))
-				h.click(center(h.popupHit(h.shared("native.setValue"))))
+				h.click(center(h.popupHit(h.shared("native.setValueAsExpression"))))
 				h.settle()
 				for _, key := range []gfx.Key{gfx.KeyBackspace, gfx.KeyEnter} {
 					if err := h.driver.Key(key, 0); err != nil {

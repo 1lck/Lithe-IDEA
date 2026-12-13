@@ -102,7 +102,7 @@ func TestDebugVariablesPageAndEditThroughCore(t *testing.T) {
 	if !canEditDebugVariable(&p.debug, count) || canEditDebugVariable(&p.debug, locals) {
 		t.Fatal("only a variable of a container is editable while paused")
 	}
-	h.app.setDebugVariable(p, count, " 99 ")
+	h.app.setDebugVariable(p, count, " 99 ", false)
 	awaitStateWithin(t, h, 20*time.Second, "the replaced value", func() bool { return count.value == "99" })
 	if p.debug.failure != "" || v.failure != "" {
 		t.Fatalf("failure = %q / %q", p.debug.failure, v.failure)
@@ -290,8 +290,9 @@ func TestDebugEvaluationReloadsLocals(t *testing.T) {
 	})
 }
 
-// Enter should issue just the indexed expression, then reload the container.
-// The fixture rejects a malformed edit, which must keep the original input.
+// Set Value as Expression issues just the indexed expression, then reloads the
+// container. The fixture rejects a malformed edit, which must keep the input.
+// Set Value on the same row stays the adapter's setVariable.
 func TestDebugDirectIndexedEdit(t *testing.T) {
 	h, p := pausedDebugSession(t)
 	defer releaseLaunchedDebug(h, p)
@@ -303,8 +304,21 @@ func TestDebugDirectIndexedEdit(t *testing.T) {
 	row := v.scopes[0].container.nodes[0]
 	row.editSuggestion = [2]string{"items.set(0, ", ")"}
 	prior := v.scopes[0].container
+	h.redraw()
 	h.rightClickNamed("count = 1")
 	h.click(center(h.popupHit(h.shared("native.setValue"))))
+	if v.edit.node != row || v.edit.expression {
+		t.Fatal("Set Value opened the expression editor")
+	}
+	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	h.rightClickNamed("count = 1")
+	h.click(center(h.popupHit(h.shared("native.setValueAsExpression"))))
+	if v.edit.node != row || !v.edit.expression {
+		t.Fatal("Set Value as Expression did not open the expression editor")
+	}
 	enter := func(input string) {
 		t.Helper()
 		if err := h.driver.Type(input); err != nil {
@@ -418,15 +432,15 @@ func TestDebugPendingWriteSurvivesEditorReset(t *testing.T) {
 	v := &p.debug.vars
 	row := findDebugVariable(v.scopes[0].container.nodes, "count")
 	v.edit = debugVariableEdit{node: row}
-	h.app.setDebugVariable(p, row, "2")
+	h.app.setDebugVariable(p, row, "2", false)
 	seq := v.sequence
 	v.edit = debugVariableEdit{node: row}
-	h.app.setDebugVariable(p, row, "3")
+	h.app.setDebugVariable(p, row, "3", false)
 	if v.sequence != seq {
 		t.Fatal("sent a duplicate write")
 	}
 	awaitStateWithin(t, h, 10*time.Second, "first edit", func() bool { return row.value == "2" })
-	h.app.setDebugVariable(p, row, "4")
+	h.app.setDebugVariable(p, row, "4", false)
 	awaitStateWithin(t, h, 10*time.Second, "second edit", func() bool { return row.value == "4" })
 }
 
@@ -445,7 +459,7 @@ func TestDebugObjectArrayEdit(t *testing.T) {
 	}
 	row := before.nodes[0]
 	v.edit = debugVariableEdit{node: row}
-	h.app.setDebugVariable(p, row, "new Box(3)")
+	h.app.setDebugVariable(p, row, "new Box(3)", true)
 	awaitStateWithin(t, h, 10*time.Second, "object edit", func() bool { return !row.writing })
 	if v.edit.failure != "" {
 		t.Fatal(v.edit.failure)
@@ -458,8 +472,9 @@ func TestDebugObjectArrayEdit(t *testing.T) {
 	}
 }
 
-// A null slot and a populated one use the same editor. The preview must
-// match the assignment that the adapter evaluates before locals reload.
+// A null slot and a populated one use the same editor. As an expression, the
+// preview must match the assignment that the adapter evaluates before locals
+// reload; as Set Value, the same text is the adapter's value text.
 func TestDebugStringArrayExpressions(t *testing.T) {
 	h, p := pausedDebugSession(t)
 	defer releaseLaunchedDebug(h, p)
@@ -477,10 +492,7 @@ func TestDebugStringArrayExpressions(t *testing.T) {
 		if got := row.indexedExpression(tc.input); got != tc.expression {
 			t.Errorf("preview %q, want %q", got, tc.expression)
 		}
-		if row.indexedExpression(`"C:\temp"`) != "" || row.indexedExpression(`""`) != "" {
-			t.Fatal("literal text should use the adapter value editor")
-		}
-		h.app.setDebugVariable(p, row, tc.input)
+		h.app.setDebugVariable(p, row, tc.input, true)
 		awaitStateWithin(t, h, 10*time.Second, "string write", func() bool { return !row.writing })
 		if array.container == before {
 			t.Errorf("wrote %q as raw text instead of evaluating %q", row.value, tc.expression)
@@ -522,7 +534,8 @@ func TestDebugClearStringArrayElement(t *testing.T) {
 	awaitStateWithin(t, h, 10*time.Second, "cleared string", func() bool { return v.edit.node == nil && row.value == "" })
 }
 
-// A string array accepts adapter value text. An expression would reinterpret backslashes.
+// Set Value hands a string element's text to the adapter unchanged. Only an
+// explicit expression would reinterpret backslashes.
 func TestDebugArrayValueText(t *testing.T) {
 	h, p := pausedDebugSession(t)
 	defer releaseLaunchedDebug(h, p)
@@ -545,11 +558,7 @@ func TestDebugArrayValueText(t *testing.T) {
 	}
 	row := element("paths")
 	for _, text := range []string{path, `"C:\temp\"draft"`, `"odd\\\"quote"`} {
-		if row.indexedExpression(text) != "" {
-			t.Errorf("turned literal %q into source", text)
-			continue
-		}
-		h.app.setDebugVariable(p, row, text)
+		h.app.setDebugVariable(p, row, text, false)
 		awaitStateWithin(t, h, 10*time.Second, "literal write", func() bool { return !row.writing })
 		if row.value != text {
 			t.Fatalf("stored %q, want %q", row.value, text)
@@ -616,45 +625,49 @@ func expandDebugChildren(t *testing.T, h *harness, p *project, n *debugVarNode) 
 	})
 }
 
-// Java Debug answers a lazy reference with one unnamed row that carries the
-// value. A single named row is a real child and must stay under its parent.
-func TestDebugDeferredSingleNamedChild(t *testing.T) {
+// DAP: a lazy variable's reference returns the one variable that holds its
+// value. The row keeps its own name and container and takes that variable's
+// value, type and reference, whatever the returned variable is named.
+func TestDebugDeferredValueIgnoresName(t *testing.T) {
 	h, p := pausedDebugSession(t)
 	defer releaseLaunchedDebug(h, p)
 	scope := &debugVarNode{scope: true, ref: 330}
 	p.debug.vars.scopes = []*debugVarNode{scope}
 	expandDebugChildren(t, h, p, scope)
 	for _, tc := range []struct {
-		name, value string
-		ref         int64
-	}{{"pair", "Box", 331}, {"scalar", "7", 333}} {
+		name, value, typeName string
+		ref                   int64
+	}{{"pair", "Box", "Box", 311}, {"scalar", "7", "int", 0}} {
 		row := findDebugVariable(scope.container.nodes, tc.name)
 		if row == nil || !row.deferred {
 			t.Fatalf("missing lazy row %s", tc.name)
 		}
 		h.app.expandDebugNode(p, row)
-		awaitStateWithin(t, h, 10*time.Second, "first answer of "+tc.name, func() bool {
-			return row.container == nil || !row.container.loading && len(row.container.nodes) > 0
+		awaitStateWithin(t, h, 10*time.Second, "the value of "+tc.name, func() bool {
+			return !row.deferred && (row.container == nil || !row.container.loading)
 		})
-		if row.name != tc.name || row.value != "Pair" || row.typeName != "Pair" || row.parentRef != 330 || row.ref != tc.ref || !row.expanded || row.container == nil {
-			t.Fatalf("%s was replaced by its only child: value=%q type=%q ref=%d expanded=%t", tc.name, row.value, row.typeName, row.ref, row.expanded)
+		if row.name != tc.name || row.parentRef != 330 || row.value != tc.value || row.typeName != tc.typeName || row.ref != tc.ref {
+			t.Fatalf("%s: name=%q parent=%d value=%q type=%q ref=%d", tc.name, row.name, row.parentRef, row.value, row.typeName, row.ref)
 		}
-		child := findDebugVariable(row.container.nodes, "inner")
-		if child == nil || child.value != tc.value || child.parentRef != tc.ref {
-			t.Fatalf("%s lost its child: %+v", tc.name, row.container.nodes)
-		}
-		if tc.name == "pair" {
-			expandDebugChildren(t, h, p, child)
-			if findDebugVariable(child.container.nodes, "size") == nil {
-				t.Fatal("the named child did not expand")
+		if tc.ref == 0 {
+			if row.expanded || row.container != nil {
+				t.Fatalf("%s stayed open without children", tc.name)
 			}
+			continue
+		}
+		awaitStateWithin(t, h, 10*time.Second, "fields of "+tc.name, func() bool {
+			return row.container != nil && !row.container.loading && len(row.container.nodes) > 0
+		})
+		if findDebugVariable(row.container.nodes, "size") == nil {
+			t.Fatalf("%s did not show the value's fields", tc.name)
 		}
 	}
 }
 
-// A qualified array type is still a String array: literals keep their
-// backslashes and quotes, and only other input is evaluated.
-func TestDebugQualifiedStringArray(t *testing.T) {
+// The host never reads a type name to choose the write. Set Value is the
+// adapter's setVariable for every element type, and Set Value as Expression
+// is offered wherever Core suggests an indexed assignment.
+func TestDebugSetValueIgnoresTypeNames(t *testing.T) {
 	h, p := pausedDebugSession(t)
 	defer releaseLaunchedDebug(h, p)
 	scope := &debugVarNode{scope: true, ref: 323}
@@ -662,33 +675,26 @@ func TestDebugQualifiedStringArray(t *testing.T) {
 	expandDebugChildren(t, h, p, scope)
 	array := findDebugVariable(scope.container.nodes, "qualified")
 	expandDebugChildren(t, h, p, array)
-	if len(array.container.nodes) != 2 {
-		t.Fatalf("got %d elements", len(array.container.nodes))
+	grid := findDebugVariable(scope.container.nodes, "grid")
+	expandDebugChildren(t, h, p, grid)
+	rows := append(append([]*debugVarNode{}, array.container.nodes...), grid.container.nodes...)
+	if len(rows) != 3 {
+		t.Fatalf("got %d elements", len(rows))
 	}
-	for _, row := range array.container.nodes {
-		for _, text := range []string{`"C:\temp"`, `"C:\temp\"draft"`, `""`, ""} {
-			if got := row.indexedExpression(text); got != "" {
-				t.Errorf("%s: literal %q became %q", row.evaluateName, text, got)
-			}
-		}
-		for _, input := range []string{"replacement", `"a" + "b"`, "null"} {
+	for _, row := range rows {
+		for _, input := range []string{`"C:\temp"`, "replacement", `"a" + "b"`} {
 			if got, want := row.indexedExpression(input), row.evaluateName+" = "+input; got != want {
 				t.Errorf("%s: %q became %q, want %q", row.evaluateName, input, got, want)
 			}
 		}
 	}
 	row := array.container.nodes[0]
-	for _, text := range []string{`"C:\temp\"draft"`, ""} {
-		h.app.setDebugVariable(p, row, text)
-		awaitStateWithin(t, h, 10*time.Second, "literal write", func() bool { return !row.writing })
+	for _, text := range []string{`"C:\temp\"draft"`, "replacement", ""} {
+		h.app.setDebugVariable(p, row, text, false)
+		awaitStateWithin(t, h, 10*time.Second, "value text write", func() bool { return !row.writing })
 		if row.value != text {
-			t.Fatalf("stored %q, want %q", row.value, text)
+			t.Fatalf("stored %q, want the adapter to receive %q", row.value, text)
 		}
-	}
-	grid := findDebugVariable(scope.container.nodes, "grid")
-	expandDebugChildren(t, h, p, grid)
-	if inner := grid.container.nodes[0]; inner.useAdapterValue(`"text"`) || inner.indexedExpression("other") != "grid[0] = other" {
-		t.Fatal("a nested array element is not a String slot")
 	}
 }
 
@@ -700,10 +706,10 @@ func TestDebugUnchangedValueSkipsWrite(t *testing.T) {
 	v := &p.debug.vars
 	array := &debugVarNode{ref: 320, typeName: "Box[]", indexed: 2}
 	expandDebugChildren(t, h, p, array)
-	for _, row := range []*debugVarNode{findDebugVariable(v.scopes[0].container.nodes, "count"), array.container.nodes[0]} {
+	for i, row := range []*debugVarNode{findDebugVariable(v.scopes[0].container.nodes, "count"), array.container.nodes[0]} {
 		v.edit = debugVariableEdit{node: row}
 		seq := v.sequence
-		h.app.setDebugVariable(p, row, " "+row.value+" ")
+		h.app.setDebugVariable(p, row, " "+row.value+" ", i == 1)
 		if v.sequence != seq || row.writing || v.edit.node != nil {
 			t.Fatalf("unchanged %q sent a request or kept the editor", row.value)
 		}
@@ -720,7 +726,7 @@ func TestDebugWriteOutlivesRefresh(t *testing.T) {
 	v.scopes = []*debugVarNode{scope}
 	expandDebugChildren(t, h, p, scope)
 	row := scope.container.nodes[0]
-	h.app.setDebugVariable(p, row, "5")
+	h.app.setDebugVariable(p, row, "5", false)
 	if !row.writing {
 		t.Fatal("the write did not start")
 	}
@@ -732,7 +738,7 @@ func TestDebugWriteOutlivesRefresh(t *testing.T) {
 	awaitStateWithin(t, h, 10*time.Second, "the rows shown after the evaluation", func() bool {
 		return scope.container != nil && !scope.container.loading && len(scope.container.nodes) == 1
 	})
-	h.app.setDebugVariable(p, scope.container.nodes[0], "6")
+	h.app.setDebugVariable(p, scope.container.nodes[0], "6", false)
 	debugEvaluate(t, h, p, "release")
 	awaitStateWithin(t, h, 10*time.Second, "the written value in the current tree", func() bool {
 		if scope.container == nil || scope.container.loading {
@@ -756,7 +762,7 @@ func TestDebugWriteAnsweredAfterFrameSwitch(t *testing.T) {
 	expandDebugChildren(t, h, p, scope)
 	row := scope.container.nodes[0]
 	v.edit = debugVariableEdit{node: row}
-	h.app.setDebugVariable(p, row, "5")
+	h.app.setDebugVariable(p, row, "5", false)
 	h.app.selectDebugFrame(p, 1)
 	awaitStateWithin(t, h, 10*time.Second, "the other frame", func() bool {
 		return v.frame == 1 && len(v.scopes) == 2 && v.scopes[0].container != nil && len(v.scopes[0].container.nodes) == 3
@@ -838,4 +844,47 @@ func TestDebugRefreshKeepsSelectionAndDraft(t *testing.T) {
 			t.Fatalf("%s lost the draft", expression)
 		}
 	}
+}
+
+// When the adapter refuses Set Value on an element Core can assign, the editor
+// offers Set Value as Expression. The typed text stays and runs only on Enter.
+func TestDebugRefusedSetValueOffersExpression(t *testing.T) {
+	h, p := pausedDebugSession(t)
+	defer releaseLaunchedDebug(h, p)
+	v := &p.debug.vars
+	if err := h.driver.Resize(1280, 1100); err != nil {
+		t.Fatal(err)
+	}
+	array := &debugVarNode{name: "boxes", ref: 320, typeName: "Box[]", indexed: 2}
+	v.scopes = []*debugVarNode{array}
+	expandDebugChildren(t, h, p, array)
+	row := array.container.nodes[0]
+	before := array.container
+	h.redraw()
+	h.settle()
+	h.rightClickNamed(debugVariableLabel(row))
+	h.click(center(h.popupHit(h.shared("native.setValue"))))
+	if err := h.driver.Type("new Box(3)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	awaitStateWithin(t, h, 10*time.Second, "the refused write", func() bool { return v.edit.failure != "" && !row.writing })
+	if v.edit.expression || array.container != before || row.value != "Box(1)" {
+		t.Fatal("a refused Set Value changed the row or the mode")
+	}
+	seq := v.sequence
+	h.clickNamed(h.shared("native.setValueAsExpression"))
+	h.settle()
+	if !v.edit.expression || v.edit.field.Text() != "new Box(3)" || v.edit.failure != "" || v.sequence != seq {
+		t.Fatalf("switching kept text %q, expression=%t, and must not send anything", v.edit.field.Text(), v.edit.expression)
+	}
+	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	awaitStateWithin(t, h, 10*time.Second, "the evaluated assignment", func() bool {
+		c := array.container
+		return c != nil && c != before && !c.loading && len(c.nodes) == 2 && c.nodes[0].value == "Box(3)"
+	})
 }

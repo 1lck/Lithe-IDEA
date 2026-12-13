@@ -277,17 +277,32 @@ func (a *App) debugVariableEdit(p *project) {
 		*e = debugVariableEdit{}
 		return gfx.EventResult{Handled: true, Repaint: true}
 	})
+	if !e.expression && e.failure != "" && node.editSuggestion[0] != "" && !node.writing {
+		// The adapter refused the text. Offer Core's indexed assignment as an
+		// explicit choice; the typed text stays, and nothing runs until Enter.
+		retry := ui.Button(i18n.Shared(a.language(), "native.setValueAsExpression")).Small()
+		if expr := node.indexedExpression(e.field.Text()); expr != "" {
+			retry.Tooltip(expr)
+		}
+		if retry.Clicked() {
+			ui.After(func() {
+				if e.node == node {
+					e.expression, e.focus, e.failure = true, true, ""
+				}
+			})
+		}
+	}
 	submit := ui.Button(t.SetValue).Small().Disabled(node.writing)
 	if e.failure != "" {
 		submit.Tooltip(e.failure)
-	} else if expr := e.node.indexedExpression(e.field.Text()); expr != "" {
+	} else if expr := e.node.indexedExpression(e.field.Text()); e.expression && expr != "" {
 		submit.Tooltip(expr)
 	}
 	if !node.writing && (submit.Clicked() || field.Submitted()) {
-		text := e.field.Text()
+		text, expression := e.field.Text(), e.expression
 		ui.After(func() {
 			if a.project == p && e.node == node && !node.writing && canEditDebugVariable(&p.debug, node) {
-				a.setDebugVariable(p, node, text)
+				a.setDebugVariable(p, node, text, expression)
 			}
 		})
 	}

@@ -32,10 +32,9 @@ type debugVarNode struct {
 	parentRef int64
 	depth     int
 	expanded  bool
-	// editSuggestion wraps the user's input for an explicit expression preview.
+	// editSuggestion is Core's indexed assignment around the user's input. Set
+	// Value as Expression shows and evaluates it; Set Value never uses it.
 	editSuggestion [2]string
-	// A string slot can hold null, so its editor follows the parent array.
-	stringElement bool
 	// deferred means the first request resolves this value, not its children.
 	deferred bool
 	reopen   debugExpansion
@@ -89,17 +88,6 @@ func (node *debugVarNode) expandedChildren(v *debugVariables) debugExpansion {
 	return saved
 }
 
-// debugArrayElement is the declared element type of an array type name without
-// its package: "String" for both "String[]" and "java.lang.String[]". It
-// reports false for a type that is not an array.
-func debugArrayElement(typeName string) (string, bool) {
-	element, ok := strings.CutSuffix(strings.TrimSpace(typeName), "[]")
-	if !ok {
-		return "", false
-	}
-	return element[strings.LastIndexByte(element, '.')+1:], true
-}
-
 // debugVarContainer is the children of one node and their page cursor.
 type debugVarContainer struct {
 	ref     int64
@@ -119,49 +107,24 @@ type debugVarContainer struct {
 }
 
 // debugVariableEdit is the value being typed for the selected variable.
+// expression marks Set Value as Expression: the input is source code for
+// Core's indexed assignment, not the adapter's value text.
 type debugVariableEdit struct {
-	node    *debugVarNode
-	field   ui.Field
-	focus   bool
-	failure string
+	node       *debugVarNode
+	field      ui.Field
+	focus      bool
+	expression bool
+	failure    string
 }
 
-// A single quoted value belongs to the adapter's text editor. Do not
-// unescape paths or mistake a composite expression like "a" + "b" for text.
-func (node *debugVarNode) useAdapterValue(input string) bool {
-	if node.editSuggestion[0] == "" {
-		return true
-	}
-	if !node.stringElement {
-		return false
-	}
-	text := strings.TrimSpace(input)
-	if text == "" {
-		return true // Clearing a string element writes an empty string.
-	}
-	if len(text) < 2 || text[0] != '"' || text[len(text)-1] != '"' || strings.ContainsAny(text, "\r\n") {
-		return false
-	}
-	// Skip escaped pairs only for locating the closing quote. The adapter
-	// receives the original text, including every backslash.
-	for i := 1; i < len(text)-1; i++ {
-		switch text[i] {
-		case '\\':
-			i++
-		case '"':
-			return false // The first literal ends before the expression does.
-		}
-	}
-	return true
-}
-
-// indexedExpression inserts only the entered text into the indexed write
-// supplied by Core. The adapter's displayed value can be an object summary.
+// indexedExpression inserts the entered text into the indexed assignment
+// supplied by Core. It is empty when Core has none or the input is blank.
 func (node *debugVarNode) indexedExpression(input string) string {
-	if node == nil || node.useAdapterValue(input) || strings.TrimSpace(input) == "" || strings.ContainsAny(input, "\r\n") {
+	input = strings.TrimSpace(input)
+	if node == nil || node.editSuggestion[0] == "" || input == "" || strings.ContainsAny(input, "\r\n") {
 		return ""
 	}
-	return node.editSuggestion[0] + strings.TrimSpace(input) + node.editSuggestion[1]
+	return node.editSuggestion[0] + input + node.editSuggestion[1]
 }
 
 // debugVariables is the Variables section of the Debug tool window.
@@ -488,9 +451,9 @@ func (a *App) loadDebugContainer(p *project, node *debugVarNode) {
 		}
 		if node.deferred && len(result.Variables) == 1 {
 			value := result.Variables[0]
-			// Java Debug answers a lazy reference with one unnamed row that
-			// holds the value. A named row is a real child and stays below.
-			if value.Name == "" && !value.Lazy && value.VariablesReference != node.ref {
+			// DAP: a lazy variable's reference returns the variable that holds
+			// its value. VS Code's evaluateLazy also adopts exactly one result.
+			if !value.Lazy && value.VariablesReference != node.ref {
 				// Preserve the row identity and parent for setVariable.
 				node.value, node.ref = value.Value, value.VariablesReference
 				if value.Type != "" {
@@ -537,7 +500,6 @@ func (a *App) reduceDebugVariablePage(p *project, node *debugVarNode, requested 
 		}
 	}
 	state := container.page
-	element, array := debugArrayElement(node.typeName)
 	a.background(p, debugOperationTimeout, func(ctx context.Context) func(*App) {
 		accept, next, err := a.kernel.ReduceDebugVariablePage(ctx, state, requested, items, fresh)
 		return func(a *App) {
@@ -559,21 +521,10 @@ func (a *App) reduceDebugVariablePage(p *project, node *debugVarNode, requested 
 						continue
 					}
 					container.seen[key] = struct{}{}
-					suggestion := variable.EditSuggestion
-					// Primitive arrays use adapter text. String slots keep both
-					// options until the editor has the user's input. The array's
-					// declared type decides: an Object[] slot holding a String
-					// still takes an expression.
-					switch element {
-					case "bool", "boolean", "byte", "char", "short", "int", "long", "float", "double":
-						if array {
-							suggestion = [2]string{}
-						}
-					}
 					child := &debugVarNode{
 						name: variable.Name, value: variable.Value, typeName: variable.Type, evaluateName: variable.EvaluateName,
-						editSuggestion: suggestion, stringElement: array && (element == "String" || element == "string"),
-						deferred: variable.Lazy, ref: variable.VariablesReference, named: variable.NamedVariables, indexed: variable.IndexedVariables,
+						editSuggestion: variable.EditSuggestion,
+						deferred:       variable.Lazy, ref: variable.VariablesReference, named: variable.NamedVariables, indexed: variable.IndexedVariables,
 						parentRef: container.ref, depth: node.depth + 1,
 					}
 					container.nodes = append(container.nodes, child)
@@ -618,7 +569,10 @@ func canEditDebugVariable(d *debugState, node *debugVarNode) bool {
 }
 
 // setDebugVariable replaces the selected variable's value in its container.
-func (a *App) setDebugVariable(p *project, node *debugVarNode, text string) {
+// Set Value hands the text to the adapter's setVariable, whatever the type.
+// asExpression evaluates Core's indexed assignment once instead, only when the
+// user chose Set Value as Expression.
+func (a *App) setDebugVariable(p *project, node *debugVarNode, text string, asExpression bool) {
 	if !canEditDebugVariable(&p.debug, node) {
 		return
 	}
@@ -635,9 +589,9 @@ func (a *App) setDebugVariable(p *project, node *debugVarNode, text string) {
 		}
 		return
 	}
-	// Select one operation before sending anything. A failed operation may
-	// already have changed the debuggee and must never be retried implicitly.
-	if !node.useAdapterValue(text) {
+	// The user selects the operation. A failed operation may already have
+	// changed the debuggee and is never retried another way implicitly.
+	if asExpression {
 		expr := node.indexedExpression(text)
 		if expr == "" {
 			if e.node == node {

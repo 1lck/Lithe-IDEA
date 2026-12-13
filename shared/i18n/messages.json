@@ -82135,6 +82135,13 @@
       }
     },
     {
+      "id": "native.setValueAsExpression",
+      "description": "Debug variable menu item that writes the typed text as source code through the indexed assignment Core suggests",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "native.setVariableValue",
       "description": "Native UI: Set Variable Value",
       "platforms": [
