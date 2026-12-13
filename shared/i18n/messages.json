@@ -57056,6 +57056,7 @@
       "id": "native.enterAValue",
       "description": "Native UI: Enter a value.",
       "platforms": [
+        "desktop",
         "macos"
       ],
       "macos": {

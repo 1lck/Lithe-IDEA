@@ -313,6 +313,16 @@ func TestDebugDirectIndexedEdit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := h.driver.Key(gfx.KeyBackspace, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if v.edit.node != row || v.edit.failure != h.shared("native.enterAValue") || row.writing || prior != v.scopes[0].container {
+		t.Fatal("empty indexed expression should keep the editor and explain why it cannot be submitted")
+	}
 	enter("missing")
 	awaitStateWithin(t, h, 10*time.Second, "indexed edit response", func() bool { return v.edit.node == nil || v.edit.failure != "" })
 	if v.edit.node != row || v.edit.field.Text() != "missing" || row.value != "1" || prior != v.scopes[0].container {
@@ -476,6 +486,35 @@ func TestDebugStringArrayExpressions(t *testing.T) {
 	}
 }
 
+// Deleting the selection is a valid edit for a string element.
+func TestDebugClearStringArrayElement(t *testing.T) {
+	h, p := pausedDebugSession(t)
+	defer releaseLaunchedDebug(h, p)
+	v := &p.debug.vars
+	array := &debugVarNode{name: "texts", ref: 321, typeName: "String[]", indexed: 2}
+	v.scopes = []*debugVarNode{array}
+	h.app.expandDebugNode(p, array)
+	awaitStateWithin(t, h, 10*time.Second, "string elements", func() bool { return len(array.container.nodes) == 2 })
+	row := array.container.nodes[1]
+	h.redraw()
+	h.rightClickNamed(debugVariableLabel(row))
+	h.click(center(h.popupHit(h.shared("native.setValue"))))
+	if err := h.driver.Key(gfx.KeyBackspace, 0); err != nil {
+		t.Fatal(err)
+	}
+	if v.edit.node != row || v.edit.field.Text() != "" {
+		t.Fatal("expected an empty draft")
+	}
+	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if v.edit.node == row && !row.writing {
+		t.Fatalf("clear was ignored: value=%q failure=%q", row.value, v.edit.failure)
+	}
+	awaitStateWithin(t, h, 10*time.Second, "cleared string", func() bool { return v.edit.node == nil && row.value == "" })
+}
+
 // A string array accepts adapter value text. An expression would reinterpret backslashes.
 func TestDebugArrayValueText(t *testing.T) {
 	h, p := pausedDebugSession(t)
@@ -498,13 +537,21 @@ func TestDebugArrayValueText(t *testing.T) {
 		t.Fatalf("mixed array expression: %q", got)
 	}
 	row := element("paths")
-	if row.indexedExpression(path) != "" {
-		t.Fatal("typed array turned literal text into source")
+	for _, text := range []string{path, `"C:\temp\"draft"`, `"odd\\\"quote"`} {
+		if row.indexedExpression(text) != "" {
+			t.Errorf("turned literal %q into source", text)
+			continue
+		}
+		h.app.setDebugVariable(p, row, text)
+		awaitStateWithin(t, h, 10*time.Second, "literal write", func() bool { return !row.writing })
+		if row.value != text {
+			t.Fatalf("stored %q, want %q", row.value, text)
+		}
 	}
-	h.app.setDebugVariable(p, row, path)
-	awaitStateWithin(t, h, 10*time.Second, "literal write", func() bool { return !row.writing })
-	if row.value != path {
-		t.Fatalf("stored %q, want %q", row.value, path)
+	for _, expr := range []string{`"a" + "b"`, `"a\\" + "b"`, `"a\"b" + "c"`} {
+		if got := row.indexedExpression(expr); got != "paths[0] = "+expr {
+			t.Errorf("expression %q became %q", expr, got)
+		}
 	}
 }
 

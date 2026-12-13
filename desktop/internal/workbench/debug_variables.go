@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -115,8 +116,23 @@ func (node *debugVarNode) useAdapterValue(input string) bool {
 		return false
 	}
 	text := strings.TrimSpace(input)
-	return len(text) >= 2 && text[0] == '"' && text[len(text)-1] == '"' &&
-		!strings.ContainsAny(text[1:len(text)-1], "\"\r\n")
+	if text == "" {
+		return true // Clearing a string element writes an empty string.
+	}
+	if len(text) < 2 || text[0] != '"' || text[len(text)-1] != '"' || strings.ContainsAny(text, "\r\n") {
+		return false
+	}
+	// Skip escaped pairs only for locating the closing quote. The adapter
+	// receives the original text, including every backslash.
+	for i := 1; i < len(text)-1; i++ {
+		switch text[i] {
+		case '\\':
+			i++
+		case '"':
+			return false // The first literal ends before the expression does.
+		}
+	}
+	return true
 }
 
 // indexedExpression inserts only the entered text into the indexed write
@@ -574,7 +590,13 @@ func (a *App) setDebugVariable(p *project, node *debugVarNode, text string) {
 	// already have changed the debuggee and must never be retried implicitly.
 	if !node.useAdapterValue(text) {
 		expr := node.indexedExpression(text)
-		if expr == "" || len(p.debug.frames) == 0 {
+		if expr == "" {
+			if e.node == node {
+				e.failure, e.focus = i18n.Shared(a.language(), "native.enterAValue"), true
+			}
+			return
+		}
+		if len(p.debug.frames) == 0 {
 			return
 		}
 		if text == node.value && e.node == node {
