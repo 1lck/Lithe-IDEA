@@ -24,7 +24,7 @@ const query = `query($number: Int!) {
           state contexts(first: 100) {
             pageInfo { hasNextPage }
             nodes { ... on CheckRun {
-              name status conclusion
+              name status conclusion detailsUrl
               checkSuite { workflowRun { databaseId runNumber runAttempt event file { path } } }
             } }
           }
@@ -78,6 +78,11 @@ export function checkMerge(number, base, head, api = github, classify = detectRe
   const first = snapshot(api, number);
   const id = first.run?.databaseId;
   const evidence = Number.isSafeInteger(id) ? api("repos/" + repo + "/actions/runs/" + id) : null;
+  // A workflowRun is shared by many CheckRuns. On a retry its attempt
+  // number alone cannot identify which jobs were rerun (or retained).
+  const attempt = evidence?.run_attempt;
+  const retry = Number.isSafeInteger(attempt) && attempt > 1 && evidence.id === id
+    ? api("repos/" + repo + "/actions/runs/" + id + "/attempts/" + attempt + "/jobs?per_page=100") : null;
   const { pr, commit, rollup, checks, run } = evidence ? snapshot(api, number) : first;
   const gaps = [];
   if (pr.state !== "OPEN" || pr.isDraft !== false) gaps.push("PR 未开放或仍为 Draft");
@@ -106,7 +111,7 @@ export function checkMerge(number, base, head, api = github, classify = detectRe
   }
   if (rollup?.state !== "SUCCESS" || !complete(rollup.contexts)) gaps.push("检查汇总未通过或记录不完整");
 
-  if (!evidence || !run || !Number.isSafeInteger(run.runAttempt) || id !== run.databaseId || evidence.id !== id ||
+  if (!evidence || !run || !Number.isSafeInteger(run.runAttempt) || run.runAttempt < 1 || id !== run.databaseId || evidence.id !== id ||
       evidence.run_number !== run.runNumber || evidence.run_attempt !== run.runAttempt || first.run.runAttempt !== run.runAttempt ||
       evidence.event !== "pull_request" || evidence.path !== workflow || evidence.head_sha !== head ||
       evidence.status !== "completed" || evidence.conclusion !== "success" ||
@@ -119,6 +124,14 @@ export function checkMerge(number, base, head, api = github, classify = detectRe
   const jobs = checks.filter((job) => job.checkSuite.workflowRun.databaseId === id);
   if (jobs.some((job) => job.checkSuite.workflowRun.runAttempt !== run.runAttempt)) {
     gaps.push("Desktop CI 任务来自不同重试轮次");
+  }
+  if (run.runAttempt > 1) {
+    const matched = Array.isArray(retry?.jobs) && retry.total_count === retry.jobs.length &&
+      jobs.every((check) => check.detailsUrl && retry.jobs.some((job) =>
+        job.run_id === id && job.run_attempt === run.runAttempt && job.head_sha === head &&
+        job.html_url === check.detailsUrl && job.name === check.name && job.status === "completed" &&
+        job.conclusion === check.conclusion?.toLowerCase()));
+    if (!matched) gaps.push("重试任务清单不完整或与汇总不一致，请核对各轮原始记录");
   }
   const result = (name) => {
     const matches = jobs.filter((job) => job.name === name);

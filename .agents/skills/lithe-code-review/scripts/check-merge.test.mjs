@@ -28,6 +28,8 @@ test("the Ready fixture follows the checked-in Desktop CI jobs and reusable work
   assert.match(ci, /uses: \.\/\.github\/workflows\/desktop-remote-server\.yml\b/);
   const dependencies = ci.match(/^  gate:\n    name: .+\n    needs: \[([^\]]+)\]/m)[1].split(/,\s*/);
   const names = new Map([...ci.matchAll(/^  ([\w-]+):\n    name: (.+)$/gm)].map(([, key, name]) => [key, name]));
+  assert.equal(names.get("gate"), "${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true && 'Desktop CI draft' || 'Desktop CI gate' }}");
+  names.set("gate", "Desktop CI gate");
   const arches = [...remote.matchAll(/^\s*- arch: (\w+)$/gm)].map(([, arch]) => arch);
   const remoteJobs = [...remote.matchAll(/^    name: (.+)$/gm)].flatMap(([, name]) =>
     name.includes("matrix.arch") ? arches.map((arch) => name.replace("${{ matrix.arch }}", arch)) : [name]);
@@ -62,6 +64,7 @@ function fixture() {
       if (++reads === 2) state.onRecheck?.();
       return { data: { repository: { pullRequest: structuredClone(pr) } } };
     }
+    if (route === "repos/1lck/Lithe-IDEA/actions/runs/102/attempts/2/jobs?per_page=100") return state.retry;
     assert.equal(route, "repos/1lck/Lithe-IDEA/actions/runs/102");
     return evidence;
   };
@@ -88,11 +91,41 @@ test("an independent approval and one complete Ready run pass even with an old D
   assert.deepEqual(result.approval, { reviewer: "reviewer", url: f.review.url });
 });
 
+test("a retry must prove which jobs actually ran in that attempt", () => {
+  const f = fixture();
+  f.evidence.run_attempt = 2;
+  // A check's workflowRun describes the run, not the individual job.
+  const jobs = f.checks.map((check, i) => {
+    check.checkSuite.workflowRun.runAttempt = 2;
+    check.detailsUrl = "https://github.com/1lck/Lithe-IDEA/actions/runs/102/job/" + (200 + i);
+    return { run_id: 102, run_attempt: 2, head_sha: head, html_url: check.detailsUrl,
+      name: check.name, status: "completed", conclusion: "success" };
+  });
+  f.retry = { jobs, total_count: jobs.length };
+  assert.deepEqual(f.check().gaps, []);
+  for (const bad of [{ run_id: 101 }, { run_attempt: 1 }, { head_sha: base }, { html_url: "other" },
+    { name: "other" }, { status: "in_progress" }, { conclusion: "failure" }]) {
+    f.retry.jobs = [{ ...jobs[0], ...bad }, ...jobs.slice(1)];
+    assert.match(f.check().gaps.join(), /重试/, JSON.stringify(bad));
+  }
+  f.retry.jobs = jobs.slice(1);
+  assert.match(f.check().gaps.join(), /重试/);
+  f.retry.total_count--;
+  assert.match(f.check().gaps.join(), /重试/);
+});
+
 test("a successful Draft gate cannot supply the two native lanes for Ready (#3021)", () => {
   const f = fixture();
   for (const job of f.checks.filter((job) => /macOS|Windows/.test(job.name))) job.conclusion = "SKIPPED";
   f.checks.push(...run(1));
   assert.match(f.check().gaps.join(), /macos=skipped.*windows=skipped/);
+});
+
+test("even for release-only changes, a Draft summary cannot replace the Ready gate", () => {
+  const f = fixture();
+  f.checks.find((job) => job.name === "Desktop CI gate").name = "Desktop CI draft";
+  f.checks.push(...run(1));
+  assert.match(f.check(["docs/releases/v0.8.33.md"]).gaps.join(), /Desktop CI/);
 });
 
 test("only a verified release-only diff admits the four skipped lanes", () => {

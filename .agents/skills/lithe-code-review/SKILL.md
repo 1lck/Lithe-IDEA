@@ -69,7 +69,7 @@ gh pr checks "$n" -R "$repo"
 node .agents/skills/lithe-code-review/scripts/check-merge.mjs "$n" "$base" "$head"
 ```
 
-工具接受完整小写 SHA，需要 Node.js、Git 和已登录且可读该仓库的 `gh`。返回 0 表示自动核对项通过，1 表示存在缺口，2 表示参数或取证失败。不能验证审查深度、普通评论内容、被解决线程的处理质量或操作授权。记录超过单页 100 条、试合并或可复用工作流引用缺失时，须查原始记录。变更 CI 名称或跳过条件时，用 `node --test --test-timeout=60000 .agents/skills/lithe-code-review/scripts/check-merge.test.mjs` 检查联动。
+工具接受完整小写 SHA，需要 Node.js、Git 和已登录且可读该仓库的 `gh`。返回 0 表示自动核对项通过，1 表示存在缺口，2 表示参数或取证失败。不能验证审查深度、普通评论内容、被解决线程的处理质量或操作授权。记录超过单页 100 条、试合并或可复用工作流引用缺失时，须查原始记录。重试时还会按任务链接和结果核对该轮任务清单。若只重跑了部分任务，查清同一次运行中各项的来源和失败处理经过，保留原始记录。变更 CI 名称或跳过条件时，用 `node --test --test-timeout=60000 .agents/skills/lithe-code-review/scripts/check-merge.test.mjs` 检查联动。
 
 ## 4. 返回结论
 

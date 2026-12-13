@@ -49,13 +49,13 @@ node .agents/skills/lithe-code-review/scripts/check-merge.mjs <编号> <已审�
 
 | [Desktop CI](.github/workflows/desktop-ci.yml) 场景 | 所需证据 |
 | --- | --- |
-| 普通 Draft | 范围分类、版本固定、格式与脚本、Linux、远端服务。macOS 和 Windows 可以跳过。**不能合入** |
+| 普通 Draft | 范围分类、版本固定、格式与脚本、Linux、远端服务。macOS 和 Windows 可以跳过。汇总名为 `Desktop CI draft`，**不能合入** |
 | 普通 Ready，包括文档、测试和工作流变更 | 上述检查及 macOS、Windows 均成功，`Desktop CI gate` 成功 |
-| 纯发版或单份说明修订 | [分类器](scripts/ci/desktop-ci/detect-release-only.mjs) 确认范围。只改一份版本说明，可同时对 `desktop/viva.toml` 只改一行匹配的应用版本。新增说明必须匹配目标清单并通过格式检查。范围分类、版本固定、格式与脚本、gate 均须成功。Linux 测试、远端服务、macOS 和 Windows 可跳过。仍须 Ready 和独立评审 |
+| 纯发版或单份说明修订 | [分类器](scripts/ci/desktop-ci/detect-release-only.mjs) 确认范围。只改一份版本说明，可同时对 `desktop/viva.toml` 只改一行匹配的应用版本。新增说明必须匹配目标清单并通过格式检查。范围分类、版本固定、格式与脚本、Ready 的 `Desktop CI gate` 均须成功。Linux 测试、远端服务、macOS 和 Windows 可跳过。仍须 Ready 和独立评审 |
 
 对发版 PR，核对目标版本、清单、说明、下载地址与实际打包脚本。单独修改应用版本、删除说明、同改其他代码均不能使用纯发版例外。修正以前的说明无需把当前版本改回旧版本。
 
-出现失败先看具体任务和首次失败日志，必要时用同环境基线复现。历史失败、偶发失败或“改动没碰那个文件”都不能把失败改判为通过。查明原因后再决定修复或重跑，保留原运行和复核结果。路径过滤导致某个独立工作流未触发时按[实际 CI 规则](docs/ci-builds.md)核实。
+出现失败先看具体任务和首次失败日志，必要时用同环境基线复现。历史失败、偶发失败或“改动没碰那个文件”都不能把失败改判为通过。查明原因后再决定修复或重跑，保留原运行和复核结果。部分重试时，工具会指出任务证据缺口。按同一运行编号和各次尝试的实际任务核对哪些结果被保留、哪些已经重测，不要为消除提示而重跑全套。路径过滤导致某个独立工作流未触发时按[实际 CI 规则](docs/ci-builds.md)核实。
 
 ## 执行与合入后确认
 

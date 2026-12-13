@@ -176,6 +176,12 @@ jobs:
           MATRIX_UPDATE_EXEMPT: ${{ contains(github.event.pull_request.labels.*.name, 'matrix-exempt') }}
         run: ./scripts/platform-feature-matrix/verify-platform-feature-matrix-change.sh
 
+      - name: Check new blocking patterns in tests
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: ./.agents/skills/write-stable-tests/scripts/verify-test-stability.sh --base "${CI_BASE_SHA:?}" --head "${GITHUB_SHA:?}"
+
       - name: Check installed resource paths
         run: |
           ./scripts/desktop/verify/verify-runtime-bundle-immutability.sh
@@ -185,6 +191,7 @@ jobs:
         run: |
           node --test --test-timeout=60000 \
             scripts/ci/desktop-ci/verify-guides.test.mjs \
+            .agents/skills/write-stable-tests/scripts/test-stability-source-classification.mjs \
             .agents/skills/lithe-code-review/scripts/check-merge.test.mjs
           node --test \
             scripts/release/notes/test-validate-stable-release-notes.mjs \
@@ -597,6 +604,14 @@ jobs:
           mkdir -p .artifacts/test-stability
           node --test --test-reporter=junit --test-reporter-destination=.artifacts/test-stability/core-cache.junit.xml scripts/desktop/desktop-core-cache.test.mjs
 
+      - name: Test the macOS timing wrapper
+        timeout-minutes: 3
+        run: |
+          node --test --test-timeout=60000 --test-concurrency=1 \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=junit --test-reporter-destination=.artifacts/test-stability/timing-wrapper.junit.xml \
+            .agents/skills/write-stable-tests/scripts/test-go-timing.mjs
+
       - name: Vet and test
         run: ./scripts/desktop/check.sh
 
@@ -736,6 +751,14 @@ jobs:
           mkdir -p .artifacts/test-stability
           node --test --test-reporter=junit --test-reporter-destination=.artifacts/test-stability/core-cache.junit.xml scripts/desktop/desktop-core-cache.test.mjs
 
+      - name: Test the Windows timing wrapper
+        timeout-minutes: 3
+        run: |
+          node --test --test-timeout=60000 --test-concurrency=1 \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=junit --test-reporter-destination=.artifacts/test-stability/timing-wrapper.junit.xml \
+            .agents/skills/write-stable-tests/scripts/test-windows-timing.mjs
+
       - name: Vet and test
         run: ./scripts/desktop/check.sh
 
@@ -779,8 +802,10 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # A Draft and Ready run may share the same head. Only the latter may
+  # satisfy the required check, including when both are release-only.
   gate:
-    name: Desktop CI gate
+    name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true && 'Desktop CI draft' || 'Desktop CI gate' }}
     needs: [prepare, pins, linux, linux-test, remote-server, macos, windows]
     # Aggregate failures as well as successes; missing dependencies fail closed.
     if: always()
@@ -794,6 +819,8 @@ jobs:
       - name: Require every selected lane to pass
         env:
           CI_NEEDS: ${{ toJSON(needs) }}
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           CI_DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}
           CI_RELEASE_ONLY: ${{ needs.prepare.outputs.release_only == 'true' }}
         run: node scripts/ci/desktop-ci/verify-ci-gate.mjs

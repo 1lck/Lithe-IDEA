@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { verifyCIGate } from "./verify-ci-gate.mjs";
@@ -57,15 +59,46 @@ test("release-only commits skip heavy platform lanes but still require prepare, 
 });
 
 test("the gate job depends on exactly the lanes it requires", { timeout: 1000 }, () => {
-  const workflow = readFileSync(new URL("../../../.github/workflows/desktop-ci.yml", import.meta.url), "utf8");
+  const workflow = readFileSync(new URL("../../../.github/workflows/desktop-ci.yml", import.meta.url), "utf8").replaceAll("\r\n", "\n");
   const gate = workflow.slice(workflow.indexOf("\n  gate:\n"));
   const needs = /\n    needs: \[([^\]]*)\]\n/.exec(gate);
   assert.ok(needs, "the gate job lists its dependencies on one line");
   assert.deepEqual(needs[1].split(",").map((lane) => lane.trim()), lanes);
 });
 
+const script = fileURLToPath(new URL("./verify-ci-gate.mjs", import.meta.url));
+
+test("the summary shows the tested commits and failed lanes without exposing job outputs", { timeout: 10000 }, (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "desktop-ci-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const summary = join(dir, "summary.md");
+  const needs = passed();
+  needs.prepare.outputs = { diagnostic: "private" };
+  needs.linux.result = "failure";
+  needs.macos.result = needs.windows.result = "skipped";
+  needs.pins.result = "private";
+  const result = spawnSync(process.execPath, [script], {
+    env: {
+      ...process.env, CI_NEEDS: JSON.stringify(needs), CI_DRAFT: "true", CI_RELEASE_ONLY: "false",
+      CI_BASE_SHA: "a".repeat(40), CI_HEAD_SHA: "b".repeat(40), GITHUB_SHA: "c".repeat(40),
+      GITHUB_STEP_SUMMARY: summary,
+    },
+    encoding: "utf8", timeout: 5000,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /linux=failure/);
+  const report = readFileSync(summary, "utf8");
+  assert.match(report, /Draft · Linux/);
+  assert.match(report, /Base `a{40}`/);
+  assert.match(report, /Head `b{40}`/);
+  assert.match(report, /Tested `c{40}`/);
+  assert.ok(report.includes("| linux | failure |") && report.includes("| windows | skipped |"));
+  assert.ok(report.includes("| pins | missing |"));
+  assert.doesNotMatch(report, /private/);
+});
+
 test("workflow entry point fails closed for missing or malformed inputs", { timeout: 15000 }, () => {
-  const script = fileURLToPath(new URL("./verify-ci-gate.mjs", import.meta.url));
   for (const [draft, releaseOnly, needs, success] of [
     ["false", "false", JSON.stringify(passed()), true],
     ["false", "true", JSON.stringify({ ...passed(), "linux-test": { result: "skipped" }, "remote-server": { result: "skipped" }, macos: { result: "skipped" }, windows: { result: "skipped" } }), true],
@@ -76,7 +109,7 @@ test("workflow entry point fails closed for missing or malformed inputs", { time
     ["", "false", JSON.stringify(passed()), false],
   ]) {
     const result = spawnSync(process.execPath, [script], {
-      env: { ...process.env, CI_DRAFT: draft, CI_RELEASE_ONLY: releaseOnly, CI_NEEDS: needs },
+      env: { ...process.env, GITHUB_STEP_SUMMARY: "", CI_DRAFT: draft, CI_RELEASE_ONLY: releaseOnly, CI_NEEDS: needs },
       encoding: "utf8", timeout: 2000,
     });
     assert.ifError(result.error);
