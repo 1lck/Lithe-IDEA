@@ -135,9 +135,9 @@ func (m *gitMergeState) cleanActive() bool {
 // fresh says the merge state is ready to accept block edits.
 func (m *gitMergeState) fresh(d *document) bool {
 	if m.cleanActive() {
-		return !m.pending && m.laidOutWhitespace == m.ignoreWhitespace
+		return !m.pending && !m.layoutFailed && m.laidOutWhitespace == m.ignoreWhitespace
 	}
-	return m.layout != nil && !m.pending && m.version == d.view.Revision() && m.laidOutWhitespace == m.ignoreWhitespace
+	return m.layout != nil && !m.pending && !m.layoutFailed && m.version == d.view.Revision() && m.laidOutWhitespace == m.ignoreWhitespace
 }
 
 // unresolvedCount counts the conflict blocks that still need a choice.
@@ -472,11 +472,12 @@ func (a *App) requestGitMergeVersions(p *project, root string, s *gitConflictSel
 }
 
 // scheduleGitMergeLayout reads the layout of the working document when it first loads or when
-// the whitespace toggle changes.
+// the whitespace toggle changes. When index stages are absent (such as in the Staged Markers
+// tab), it still parses the working document's conflict markers so accept actions remain usable.
 func (a *App) scheduleGitMergeLayout(p *project, d *document, s *gitConflictSelection) {
 	m := &s.merge
 	kernel, ok := a.kernel.(gitMergeKernel)
-	if !ok || !m.loaded || m.pending {
+	if !ok || (!m.loaded && !m.failed) || m.pending {
 		return
 	}
 	version, whitespace := d.view.Revision(), m.ignoreWhitespace
@@ -484,7 +485,12 @@ func (a *App) scheduleGitMergeLayout(p *project, d *document, s *gitConflictSele
 		return
 	}
 	text := d.view.TextSnapshot()
-	request := core.MergeLayoutRequest{Ours: deref(m.versions.Ours), Theirs: deref(m.versions.Theirs), Base: m.versions.Base, IgnoreWhitespace: whitespace}
+	request := core.MergeLayoutRequest{IgnoreWhitespace: whitespace}
+	if m.loaded {
+		request.Ours = deref(m.versions.Ours)
+		request.Theirs = deref(m.versions.Theirs)
+		request.Base = m.versions.Base
+	}
 	m.pending = true
 	m.generation++
 	gen := m.generation
@@ -508,14 +514,14 @@ func (a *App) scheduleGitMergeLayout(p *project, d *document, s *gitConflictSele
 				return
 			}
 			m.layout, m.layoutFailed = &layout, false
-			if m.clean == nil {
+			if m.loaded && m.clean == nil {
 				if len(layout.Blocks) > 0 {
 					a.initCleanFromLayout(s, rawText, &layout)
 				} else {
 					m.oursFrags, m.theirsFrags = layout.Ours.Fragments, layout.Theirs.Fragments
 					m.left, m.right = gitMergeFragments(layout.Ours.Fragments), gitMergeFragments(layout.Theirs.Fragments)
 				}
-			} else if len(layout.Blocks) == len(m.blocks) {
+			} else if m.clean != nil && len(layout.Blocks) == len(m.blocks) {
 				// Whitespace toggle: update auto-resolutions on remaining unresolved blocks without discarding edits.
 				for i := range m.blocks {
 					if !m.blocks[i].resolved {
@@ -573,10 +579,35 @@ func gitMergeCleanText(b gitMergeCleanBlock, choice gitMergeChoice) (string, boo
 	return "", false
 }
 
+// gitMergeRawText is what choice puts in place of raw marker block b of text (used in
+// marker-only fallback mode such as the Staged Markers tab).
+func gitMergeRawText(text string, b core.MergeBlock, choice gitMergeChoice) (string, bool) {
+	ours, theirs := text[b.Ours.Bytes[0]:b.Ours.Bytes[1]], text[b.Theirs.Bytes[0]:b.Theirs.Bytes[1]]
+	switch choice {
+	case gitMergeOurs:
+		return ours, true
+	case gitMergeTheirs:
+		return theirs, true
+	case gitMergeOursThenTheirs:
+		return ours + theirs, true
+	case gitMergeTheirsThenOurs:
+		return theirs + ours, true
+	case gitMergeResolved:
+		if b.Resolution != nil {
+			return b.Resolution.Text, true
+		}
+	}
+	return "", false
+}
+
 // acceptGitMerge replaces the unresolved conflict blocks listed in blocks with what choice puts
 // there, in one edit the user can undo at once.
 func (a *App) acceptGitMerge(p *project, d *document, selection *gitConflictSelection, blocks []int, choice gitMergeChoice) {
-	if !a.canAcceptGitMerge(p, d, selection) || !selection.merge.cleanActive() {
+	if !a.canAcceptGitMerge(p, d, selection) {
+		return
+	}
+	if !selection.merge.cleanActive() {
+		a.acceptGitMergeRaw(p, d, selection, blocks, choice)
 		return
 	}
 	m := &selection.merge
@@ -687,6 +718,62 @@ func (a *App) acceptGitMerge(p *project, d *document, selection *gitConflictSele
 	})
 }
 
+// acceptGitMergeRaw replaces conflict marker blocks directly in d.view when index stages are
+// unavailable (for example, in the Staged Markers tab).
+func (a *App) acceptGitMergeRaw(p *project, d *document, selection *gitConflictSelection, blocks []int, choice gitMergeChoice) {
+	layout := selection.merge.layout
+	if layout == nil {
+		return
+	}
+	before, saved, wrap := d.view.TextSnapshot(), d.view.SavedSnapshot(), d.view.WrapColumns()
+	selection.applying = true
+	a.performed("git.conflict.accept", surfaceButton)
+	a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
+		text := before.String()
+		var edits []editorview.TextEdit
+		for _, i := range blocks {
+			if i < 0 || i >= len(layout.Blocks) {
+				continue
+			}
+			b := layout.Blocks[i]
+			if b.Whole.Bytes[1] > len(text) || b.Theirs.Bytes[1] > len(text) {
+				continue
+			}
+			if replacement, ok := gitMergeRawText(text, b, choice); ok {
+				edits = append(edits, editorview.TextEdit{Range: editorview.Range{Start: b.Whole.Bytes[0], End: b.Whole.Bytes[1]}, Text: replacement})
+			}
+		}
+		var prepared editorview.PreparedEdit
+		var err error
+		switch len(edits) {
+		case 0:
+		case 1:
+			prepared, err = editorview.PrepareSingleEdit(before, saved, edits[0], wrap)
+		default:
+			prepared, err = editorview.PrepareEdits(before, saved, edits)
+		}
+		if err == nil {
+			err = ctx.Err()
+		}
+		return func(a *App) {
+			selection.applying = false
+			if len(edits) == 0 || !a.canAcceptGitMerge(p, d, selection) {
+				return
+			}
+			if err != nil {
+				a.backgroundFailed("git_merge_edit", err)
+				return
+			}
+			if !d.view.ApplyPreparedEdit(prepared) {
+				a.notifyInfo(i18n.Shared(a.language(), "desktop.editorFind.stale"))
+				return
+			}
+			d.gitConflicts.refocus = true
+			a.focusDocument(d.id)
+		}
+	})
+}
+
 // applyAndSaveGitMerge writes the clean marker-free centre buffer into the working document d
 // as one undoable edit and saves d to disk.
 func (a *App) applyAndSaveGitMerge(p *project, d *document, s *gitConflictSelection) {
@@ -713,11 +800,22 @@ func gitMergeBlocks(m *gitMergeState, choice gitMergeChoice) []int {
 		return nil
 	}
 	var blocks []int
-	for i, b := range m.blocks {
-		if b.resolved {
-			continue
+	if m.cleanActive() {
+		for i, b := range m.blocks {
+			if b.resolved {
+				continue
+			}
+			if choice != gitMergeResolved || b.resolution != nil {
+				blocks = append(blocks, i)
+			}
 		}
-		if choice != gitMergeResolved || b.resolution != nil {
+		return blocks
+	}
+	if m.layout == nil {
+		return nil
+	}
+	for i, b := range m.layout.Blocks {
+		if choice != gitMergeResolved || b.Resolution != nil {
 			blocks = append(blocks, i)
 		}
 	}

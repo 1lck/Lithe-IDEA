@@ -139,14 +139,15 @@ func (a *App) gitMergeView(p *project, d *document, s *gitConflictSelection) {
 	root := p.gitHistory.conflicts.root
 	if !m.requested {
 		a.requestGitMergeVersions(p, root, s)
-	} else if m.loaded && !m.pending && (m.laidOutWhitespace != m.ignoreWhitespace || (m.layout == nil && !m.layoutFailed) || (!m.cleanActive() && m.version != d.view.Revision())) {
+	} else if (m.loaded || m.failed) && !m.pending && (m.laidOutWhitespace != m.ignoreWhitespace || (m.layout == nil && !m.layoutFailed) || (!m.cleanActive() && m.version != d.view.Revision())) {
 		a.scheduleGitMergeLayout(p, d, s)
 	}
 	m.syncGitMergeCleanState()
 	a.tintGitMergeResult(d, m)
 	sides := m.loaded && m.ours != nil && m.theirs != nil
+	showToolbar := sides || (m.failed && m.layout != nil && len(m.layout.Blocks) > 0)
 	ui.Column().Fill().MinWidth(0).Children(func() {
-		if sides {
+		if showToolbar {
 			a.gitMergeToolbar(p, d, s)
 			ui.Divider()
 		}
@@ -403,12 +404,31 @@ func (a *App) syncGitMergeScroll(d *document, s *gitConflictSelection, height fl
 		return
 	}
 	mid := float64(height / 2)
+	// Use each pane's LineTop / LineAt geometry so soft-wrapped lines map to exact logical lines.
 	place := func(v *editorview.View, x float32, line float64) {
-		v.SetScrollOffset(x, float32(math.Round(line*float64(lineH)-mid)))
+		_, curY := v.ScrollOffset()
+		origin := v.LineTop(0) + curY
+		lo := int(math.Floor(line))
+		if lo < 0 {
+			lo = 0
+		}
+		frac := line - float64(lo)
+		topLo := float64(v.LineTop(lo) + curY - origin)
+		topHi := float64(v.LineTop(lo+1) + curY - origin)
+		docY := topLo + frac*(topHi-topLo)
+		v.SetScrollOffset(x, float32(math.Round(docY-mid)))
 	}
 	middle := func(v *editorview.View) float64 {
-		_, y := v.ScrollOffset()
-		return (float64(y) + mid) / float64(lineH)
+		_, curY := v.ScrollOffset()
+		midWinY := v.LineTop(0) + curY + float32(mid)
+		if line, ok := v.LineAt(midWinY); ok {
+			t0, t1 := v.LineTop(line), v.LineTop(line+1)
+			if t1 > t0 {
+				return float64(line) + float64(midWinY-t0)/float64(t1-t0)
+			}
+			return float64(line)
+		}
+		return (float64(curY) + mid) / float64(lineH)
 	}
 	moved := false
 	cx, cy := centre.ScrollOffset()

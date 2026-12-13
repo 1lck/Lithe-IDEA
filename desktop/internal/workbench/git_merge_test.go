@@ -204,3 +204,42 @@ func TestGitMergeResolveSimpleAndIgnoreWhitespace(t *testing.T) {
 		t.Fatal("resolve simple must be one undo step")
 	}
 }
+
+func TestGitMergeStagedMarkersFallbackAndFailedRelayout(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "staged.txt")
+	content := "top\n<<<<<<< ours\nleft\n=======\nright\n>>>>>>> theirs\nbottom\n"
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// No index versions (staged file with markers): GitConflictVersions fails, falling back to
+	// marker-only layout so Accept All Ours/Theirs still works.
+	k := &operationConflictKernel{
+		testKernel: conflictTestKernel(root),
+		operation:  core.GitOperation{Kind: "merge"},
+		markers:    []string{"staged.txt"},
+	}
+	h := newHarnessWithLanguages(t, k, []string{"en-US"})
+	h.app.settings.DisableAutoSave = true
+	p := h.openCommit(root)
+	h.await("staged markers", func() bool { return len(p.gitHistory.markerPaths) == 1 })
+	h.settleChain()
+	h.clickNamed(h.shared("desktop.gitConflicts.resolve"))
+	h.clickNamed("staged.txt")
+	h.await("marker-only layout", func() bool {
+		s := p.gitHistory.conflicts.selection
+		d := p.docs.byPath(path)
+		return s != nil && d != nil && s.merge.failed && s.merge.fresh(d) && len(s.merge.layout.Blocks) == 1
+	})
+	d := p.docs.byPath(path)
+	s := p.gitHistory.conflicts.selection
+	// A failed relayout must mark the state not fresh so stale byte offsets cannot be applied.
+	s.merge.layoutFailed = true
+	if s.merge.fresh(d) {
+		t.Fatal("fresh() must return false when layoutFailed is true")
+	}
+	s.merge.layoutFailed = false
+	h.settleChain()
+	h.clickNamed(h.shared("desktop.gitMerge.acceptAllTheirs"))
+	h.await("staged marker accepted", func() bool { return !s.applying && d.view.TextSnapshot().String() == "top\nright\nbottom\n" })
+}

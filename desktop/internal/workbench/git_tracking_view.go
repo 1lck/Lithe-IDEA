@@ -49,12 +49,23 @@ func (a *App) drawGitTrackingDialog(p *project) {
 			}
 		})
 	}, func() {
+		dirty := s.hasDraftChanges()
 		ui.Part("refresh")
 		if ui.Button(i18n.Shared(lang, "desktop.gitTracking.refresh")).Outline().Disabled(s.loading || s.running).Clicked() {
 			ui.After(func() { a.loadGitTracking(p, "") })
 		}
+		ui.Part("apply")
+		if ui.Button(i18n.Shared(lang, "desktop.gitTracking.apply")).Primary().Disabled(s.loading || s.running || !dirty).Clicked() {
+			ui.After(func() { a.applyGitTrackingDrafts(p) })
+		}
 		ui.Part("close")
-		if ui.Button(i18n.Shared(lang, "desktop.gitTracking.close")).Primary().Clicked() {
+		closeBtn := ui.Button(i18n.Shared(lang, "desktop.gitTracking.close"))
+		if dirty {
+			closeBtn = closeBtn.Outline()
+		} else {
+			closeBtn = closeBtn.Primary()
+		}
+		if closeBtn.Clicked() {
 			ui.After(func() { a.closeGitTracking(p) })
 		}
 	})
@@ -86,8 +97,8 @@ func (a *App) drawGitTrackingHeader(p *project) {
 			Tooltip(i18n.Shared(lang, "desktop.gitTracking.defaultPushHint"))
 		remotes := s.overview.Remotes
 		selected := 0
-		if s.overview.PushDefault != "" {
-			if idx := slices.Index(remotes, s.overview.PushDefault); idx >= 0 {
+		if s.draftPushDefault != "" {
+			if idx := slices.Index(remotes, s.draftPushDefault); idx >= 0 {
 				selected = idx + 1
 			}
 		}
@@ -107,7 +118,8 @@ func (a *App) drawGitTrackingHeader(p *project) {
 			if selected > 0 && selected-1 < len(remotes) {
 				target = remotes[selected-1]
 			}
-			a.setGitTrackingPushDefault(p, target)
+			s.draftPushDefault = target
+			s.writeErr = ""
 		}
 		ui.Spacer()
 		total := len(s.overview.Branches)
@@ -310,14 +322,15 @@ func (a *App) drawGitTrackingInspector(p *project) {
 					Tooltip(i18n.Shared(lang, "desktop.gitTracking.pushHint"))
 			})
 			remotes := s.overview.Remotes
+			draftRemote := s.draftPushRemote(b.Name)
 			selected := 0
-			if b.PushRemote != "" {
-				if idx := slices.Index(remotes, b.PushRemote); idx >= 0 {
+			if draftRemote != "" {
+				if idx := slices.Index(remotes, draftRemote); idx >= 0 {
 					selected = idx + 1
 				}
 			}
 			previous := selected
-			autoLabel := a.gitTrackingPushAutoLabel(lang, s.overview, b)
+			autoLabel := a.gitTrackingPushAutoLabel(lang, s.overview, s.draftPushDefault, b)
 			ui.Part("branchPushRemote")
 			ui.Select(&selected, pullChoices(len(remotes)+1), func(i int) string {
 				if i == 0 {
@@ -330,7 +343,11 @@ func (a *App) drawGitTrackingInspector(p *project) {
 				if selected > 0 && selected-1 < len(remotes) {
 					target = remotes[selected-1]
 				}
-				a.setGitTrackingPushRemote(p, b.Name, target)
+				if s.draftPushRemotes == nil {
+					s.draftPushRemotes = make(map[string]string)
+				}
+				s.draftPushRemotes[b.Name] = target
+				s.writeErr = ""
 			}
 		})
 	})
@@ -338,19 +355,17 @@ func (a *App) drawGitTrackingInspector(p *project) {
 
 // gitTrackingPushAutoLabel formats the "Auto (...)" option with the actual effective push remote
 // and its resolution source, so the user never sees a bare "Auto".
-func (a *App) gitTrackingPushAutoLabel(lang i18n.Language, overview core.GitTrackingOverview, b core.GitTrackedBranch) string {
-	effective, source := b.EffectivePushRemote, b.PushSource
-	if b.PushRemote != "" {
-		// Show what clearing the per-branch override will resolve to.
-		effective, source = "", ""
-		switch {
-		case overview.PushDefault != "":
-			effective, source = overview.PushDefault, "default"
-		case b.UpstreamRemote != "" && b.UpstreamRemote != ".":
-			effective, source = b.UpstreamRemote, "upstream"
-		case len(overview.Remotes) == 1:
-			effective, source = overview.Remotes[0], "fallback"
-		}
+func (a *App) gitTrackingPushAutoLabel(lang i18n.Language, overview core.GitTrackingOverview, pushDefault string, b core.GitTrackedBranch) string {
+	effective, source := "", ""
+	switch {
+	case pushDefault != "":
+		effective, source = pushDefault, "default"
+	case b.UpstreamRemote != "" && b.UpstreamRemote != ".":
+		effective, source = b.UpstreamRemote, "upstream"
+	case len(overview.Remotes) == 1:
+		effective, source = overview.Remotes[0], "fallback"
+	case b.PushRemote == "":
+		effective, source = b.EffectivePushRemote, b.PushSource
 	}
 	if effective == "" {
 		return i18n.Shared(lang, "desktop.gitTracking.pushAutoNone")

@@ -6,12 +6,15 @@ import (
 	"slices"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/ui"
 )
 
 // This file is the Branch Tracking & Push Targets dialog: where every local branch of a
 // repository pulls from (upstream) and pushes to (branch.<name>.pushRemote, remote.pushDefault,
-// upstream or fallback), plus detection and repair of gone or missing-remote upstreams. Core
+// upstream or fallback), plus detection and repair of gone or missing-remote upstreams. Push
+// configuration changes stay in a local draft until the user clicks Apply, which checks the
+// loaded baseline against current Git config before writing and reloads effective values. Core
 // computes the overview and runs every Git write; the dialog is declared in git_tracking_view.go.
 
 // gitTrackingKernel is the part of the kernel the tracking dialog uses. *core.Client implements it.
@@ -35,6 +38,9 @@ type gitTrackingState struct {
 	loading, running bool
 	overview         core.GitTrackingOverview
 	remoteRefs       []core.GitReference
+	// Source-backed drafts for remote.pushDefault and per-branch branch.<name>.pushRemote.
+	draftPushDefault string
+	draftPushRemotes map[string]string
 	loadErr          string
 	writeErr         string
 	selected         int
@@ -60,6 +66,41 @@ func (s *gitTrackingState) staleCount() int {
 	return n
 }
 
+// draftPushRemote returns the draft pushRemote value for branch.
+func (s *gitTrackingState) draftPushRemote(branch string) string {
+	if v, ok := s.draftPushRemotes[branch]; ok {
+		return v
+	}
+	for _, b := range s.overview.Branches {
+		if b.Name == branch {
+			return b.PushRemote
+		}
+	}
+	return ""
+}
+
+// hasDraftChanges reports whether any push setting draft differs from the loaded Git baseline.
+func (s *gitTrackingState) hasDraftChanges() bool {
+	if s.draftPushDefault != s.overview.PushDefault {
+		return true
+	}
+	for _, b := range s.overview.Branches {
+		if s.draftPushRemote(b.Name) != b.PushRemote {
+			return true
+		}
+	}
+	return false
+}
+
+// resetDrafts initializes push setting drafts from the loaded overview.
+func (s *gitTrackingState) resetDrafts() {
+	s.draftPushDefault = s.overview.PushDefault
+	s.draftPushRemotes = make(map[string]string, len(s.overview.Branches))
+	for _, b := range s.overview.Branches {
+		s.draftPushRemotes[b.Name] = b.PushRemote
+	}
+}
+
 // canManageGitTracking reports whether the dialog can be opened for p.
 func (a *App) canManageGitTracking(p *project) bool {
 	_, ok := a.kernel.(gitTrackingKernel)
@@ -70,6 +111,12 @@ func (a *App) canManageGitTracking(p *project) bool {
 // walks (or the first workspace repository) and selects pickBranch if non-empty, else the
 // checked-out branch.
 func (a *App) openGitTracking(p *project, surface actionSurface, pickBranch string) {
+	a.openGitTrackingAt(p, "", surface, pickBranch)
+}
+
+// openGitTrackingAt opens the Branch Tracking & Push Targets dialog on repoRoot if non-empty
+// and present in workspaceRepositories, otherwise defaulting to the Git Log repository.
+func (a *App) openGitTrackingAt(p *project, repoRoot string, surface actionSurface, pickBranch string) {
 	if !a.canManageGitTracking(p) {
 		return
 	}
@@ -81,20 +128,31 @@ func (a *App) openGitTracking(p *project, surface actionSurface, pickBranch stri
 		return
 	}
 	selected := 0
-	for i, repo := range repos {
-		if repo.id == p.logRepoID() {
-			selected = i
-			break
+	if repoRoot != "" {
+		for i, repo := range repos {
+			if repo.root == repoRoot {
+				selected = i
+				break
+			}
+		}
+	} else {
+		for i, repo := range repos {
+			if repo.id == p.logRepoID() {
+				selected = i
+				break
+			}
 		}
 	}
 	*s = gitTrackingState{open: true, gen: gen, root: repos[selected].root, repos: repos, repo: selected}
 	a.loadGitTracking(p, pickBranch)
 }
 
-// closeGitTracking closes the dialog and invalidates in-flight reads.
+// closeGitTracking closes the dialog, discarding any unapplied draft changes and invalidating
+// in-flight reads.
 func (a *App) closeGitTracking(p *project) {
 	s := &p.tracking
 	s.open, s.running = false, false
+	s.draftPushDefault, s.draftPushRemotes = "", nil
 	s.gen++
 }
 
@@ -142,6 +200,7 @@ func (a *App) loadGitTracking(p *project, pickBranch string) {
 				prevName = b.Name
 			}
 			s.loadErr, s.overview, s.remoteRefs = "", overview, remoteRefs
+			s.resetDrafts()
 			target := pickBranch
 			if target == "" {
 				target = prevName
@@ -161,8 +220,90 @@ func (a *App) loadGitTracking(p *project, pickBranch string) {
 	})
 }
 
-// runGitTrackingWrite executes one tracking configuration write, reloads the overview and
-// refreshes the Git status and log views.
+// applyGitTrackingDrafts checks that the repository's Git push config has not changed externally
+// since the dialog loaded, then writes all modified push settings and reloads effective values.
+func (a *App) applyGitTrackingDrafts(p *project) {
+	kernel, ok := a.kernel.(gitTrackingKernel)
+	s := &p.tracking
+	if !ok || s.running || s.loading || !s.hasDraftChanges() {
+		return
+	}
+	basePushDefault := s.overview.PushDefault
+	wantPushDefault := s.draftPushDefault
+	pushDefaultChanged := wantPushDefault != basePushDefault
+	type branchChange struct {
+		name string
+		base string
+		want string
+	}
+	var branchChanges []branchChange
+	for _, b := range s.overview.Branches {
+		want := s.draftPushRemote(b.Name)
+		if want != b.PushRemote {
+			branchChanges = append(branchChanges, branchChange{name: b.Name, base: b.PushRemote, want: want})
+		}
+	}
+	a.performed("git.tracking.apply", surfaceButton)
+	s.running, s.writeErr = true, ""
+	gen, root := s.gen, s.root
+	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
+		current, err := kernel.GitTrackingOverview(ctx, root)
+		conflict := false
+		if err == nil {
+			if pushDefaultChanged && current.PushDefault != basePushDefault {
+				conflict = true
+			}
+			if !conflict {
+				for _, ch := range branchChanges {
+					idx := slices.IndexFunc(current.Branches, func(b core.GitTrackedBranch) bool { return b.Name == ch.name })
+					if idx < 0 || current.Branches[idx].PushRemote != ch.base {
+						conflict = true
+						break
+					}
+				}
+			}
+		}
+		if err == nil && !conflict {
+			if pushDefaultChanged {
+				err = kernel.GitSetPushDefault(ctx, root, wantPushDefault)
+			}
+			for _, ch := range branchChanges {
+				if err != nil {
+					break
+				}
+				err = kernel.GitSetPushRemote(ctx, root, ch.name, ch.want)
+			}
+		}
+		return func(a *App) {
+			s := &p.tracking
+			if s.gen != gen {
+				if err != nil {
+					a.operationFailed("git_tracking_apply", p.logError(err))
+				}
+				return
+			}
+			s.running = false
+			if conflict {
+				s.writeErr = i18n.Shared(a.language(), "desktop.gitTracking.conflict")
+				a.operationRejected("git_tracking_apply", "config_conflict")
+				a.loadGitTracking(p, "")
+				return
+			}
+			if err != nil {
+				s.writeErr = reviewReason(err)
+				a.operationFailed("git_tracking_apply", p.logError(err))
+			}
+			a.loadGitTracking(p, "")
+			a.reloadGit(p)
+			if p.log.started {
+				a.loadLog(p)
+			}
+		}
+	})
+}
+
+// runGitTrackingWrite executes one immediate upstream action, reloads the overview and refreshes
+// the Git status and log views.
 func (a *App) runGitTrackingWrite(p *project, action, op, pickBranch string, fn func(context.Context, gitTrackingKernel, string) error) {
 	kernel, ok := a.kernel.(gitTrackingKernel)
 	s := &p.tracking
@@ -193,20 +334,6 @@ func (a *App) runGitTrackingWrite(p *project, action, op, pickBranch string, fn 
 				a.loadLog(p)
 			}
 		}
-	})
-}
-
-// setGitTrackingPushDefault sets or clears remote.pushDefault for the dialog's repository.
-func (a *App) setGitTrackingPushDefault(p *project, remote string) {
-	a.runGitTrackingWrite(p, "git.tracking.pushDefault", "git_set_push_default", "", func(ctx context.Context, k gitTrackingKernel, root string) error {
-		return k.GitSetPushDefault(ctx, root, remote)
-	})
-}
-
-// setGitTrackingPushRemote sets or clears branch.<branch>.pushRemote.
-func (a *App) setGitTrackingPushRemote(p *project, branch, remote string) {
-	a.runGitTrackingWrite(p, "git.tracking.pushRemote", "git_set_push_remote", branch, func(ctx context.Context, k gitTrackingKernel, root string) error {
-		return k.GitSetPushRemote(ctx, root, branch, remote)
 	})
 }
 

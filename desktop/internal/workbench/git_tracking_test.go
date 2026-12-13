@@ -11,7 +11,8 @@ import (
 )
 
 // TestGitTrackingOverviewPushRemotesAndStaleRepair drives the Branch Tracking & Push Targets
-// dialog against real repositories: multiple remotes, remote.pushDefault, per-branch pushRemote
+// dialog against real repositories: draft editing with explicit Apply, discard on Close,
+// external-conflict protection, multiple remotes, remote.pushDefault, per-branch pushRemote
 // precedence, and detecting and repairing a gone upstream.
 func TestGitTrackingOverviewPushRemotesAndStaleRepair(t *testing.T) {
 	requireTestGit(t)
@@ -53,34 +54,59 @@ func TestGitTrackingOverviewPushRemotesAndStaleRepair(t *testing.T) {
 		t.Fatalf("staleCount = %d, branches = %+v", s.staleCount(), s.overview.Branches)
 	}
 
-	// Set remote.pushDefault to upstream and verify effective push remote changes.
-	h.app.setGitTrackingPushDefault(p, "upstream")
-	settled("set pushDefault")
-	if s.overview.PushDefault != "upstream" {
-		t.Fatalf("PushDefault = %q, want upstream", s.overview.PushDefault)
+	// Draft changes must NOT write Git config until Apply; Close discards them.
+	s.draftPushDefault = "upstream"
+	if !s.hasDraftChanges() {
+		t.Fatal("draft change not detected")
+	}
+	h.app.closeGitTracking(p)
+	if got, err := core.NewClient().GitTrackingOverview(t.Context(), dir); err != nil || got.PushDefault != "" {
+		t.Fatalf("Close wrote unapplied draft remote.pushDefault = %q, err=%v", got.PushDefault, err)
+	}
+
+	// Re-open, edit remote.pushDefault draft, and explicitly Apply.
+	h.app.openGitTracking(p, surfacePalette, "")
+	settled("reopen tracking overview")
+	s.draftPushDefault = "upstream"
+	h.app.applyGitTrackingDrafts(p)
+	settled("apply pushDefault")
+	if s.overview.PushDefault != "upstream" || s.writeErr != "" {
+		t.Fatalf("PushDefault = %q, writeErr = %q, want upstream", s.overview.PushDefault, s.writeErr)
 	}
 	cur, ok := s.selectedBranch()
 	if !ok || cur.Name != branch || cur.EffectivePushRemote != "upstream" || cur.PushSource != "default" {
 		t.Fatalf("current branch after pushDefault = %+v", cur)
 	}
 
-	// Set per-branch pushRemote to origin and verify branch override wins over pushDefault.
-	h.app.setGitTrackingPushRemote(p, branch, "origin")
-	settled("set branch pushRemote")
+	// Edit per-branch pushRemote draft and Apply; branch override wins over pushDefault.
+	s.draftPushRemotes[branch] = "origin"
+	h.app.applyGitTrackingDrafts(p)
+	settled("apply branch pushRemote")
 	cur, _ = s.selectedBranch()
 	if cur.PushRemote != "origin" || cur.EffectivePushRemote != "origin" || cur.PushSource != "branch" {
 		t.Fatalf("current branch after branch pushRemote = %+v", cur)
 	}
-	autoLabel := h.app.gitTrackingPushAutoLabel(i18n.English, s.overview, cur)
+	autoLabel := h.app.gitTrackingPushAutoLabel(i18n.English, s.overview, s.draftPushDefault, cur)
 	if !strings.Contains(autoLabel, "upstream") {
 		t.Fatalf("autoLabel = %q, want effective fallback remote 'upstream' shown", autoLabel)
 	}
 
-	// Clear per-branch pushRemote and remote.pushDefault.
-	h.app.setGitTrackingPushRemote(p, branch, "")
+	// External config change before Apply must be detected as a conflict and not overwritten.
+	s.draftPushDefault = "origin"
+	gitRun(t, dir, "config", "--unset", "remote.pushDefault")
+	h.app.applyGitTrackingDrafts(p)
+	settled("conflict check on apply")
+	if s.writeErr == "" {
+		t.Fatal("expected external config conflict error, got none")
+	}
+	if s.overview.PushDefault != "" {
+		t.Fatalf("conflict should have reloaded PushDefault='', got %q", s.overview.PushDefault)
+	}
+
+	// Clear per-branch pushRemote via draft + Apply.
+	s.draftPushRemotes[branch] = ""
+	h.app.applyGitTrackingDrafts(p)
 	settled("clear branch pushRemote")
-	h.app.setGitTrackingPushDefault(p, "")
-	settled("clear pushDefault")
 	cur, _ = s.selectedBranch()
 	if cur.PushRemote != "" || s.overview.PushDefault != "" || cur.EffectivePushRemote != "origin" || cur.PushSource != "upstream" {
 		t.Fatalf("after clearing push overrides: default=%q branch=%+v", s.overview.PushDefault, cur)
@@ -110,23 +136,33 @@ func TestGitTrackingOverviewPushRemotesAndStaleRepair(t *testing.T) {
 	}
 }
 
-func TestGitTrackingNestedRepositories(t *testing.T) {
+func TestGitTrackingNestedRepositoriesAndRemotesHandoff(t *testing.T) {
 	requireTestGit(t)
 	parent := newWorkspaceFolder(t, "alpha", "beta")
 	gitRun(t, filepath.Join(parent, "alpha"), "remote", "add", "origin", "https://example.invalid/alpha")
 	gitRun(t, filepath.Join(parent, "beta"), "remote", "add", "upstream", "https://example.invalid/beta")
 	h := newHarnessWithLanguages(t, &gitKernel{Client: core.NewClient()}, []string{"en-US"})
 	p := h.openWorkspaceFolder(parent)
-	h.app.openGitTracking(p, surfacePalette, "")
-	s := &p.tracking
-	h.settleUntil("read alpha tracking", func() bool { return !s.loading })
-	if !slices.Equal(s.overview.Remotes, []string{"origin"}) {
-		t.Fatalf("alpha remotes = %v", s.overview.Remotes)
-	}
+
+	// Switch Manage Remotes to beta, then jump to Tracking via its footer button:
+	// Tracking must open on beta, not alpha.
+	h.app.openGitRemotes(p, surfacePalette)
+	h.settleUntil("read alpha remotes", func() bool { return !p.remotes.loading })
 	h.clickNamed(h.app.text.Sync.Pull.Repository)
 	h.clickNamed("beta")
-	h.settleUntil("switch to beta tracking", func() bool { return !s.loading })
+	h.settleUntil("switch remotes to beta", func() bool { return !p.remotes.loading })
+	h.clickNamed(h.shared("desktop.git.branchTracking"))
+	s := &p.tracking
+	h.settleUntil("tracking opened on beta", func() bool { return s.open && !s.loading })
 	if !slices.Equal(s.overview.Remotes, []string{"upstream"}) {
-		t.Fatalf("beta remotes = %v", s.overview.Remotes)
+		t.Fatalf("tracking from Manage Remotes(beta) opened on remotes = %v, want [upstream]", s.overview.Remotes)
+	}
+
+	// Switching back to alpha in Tracking updates remotes.
+	h.clickNamed(h.app.text.Sync.Pull.Repository)
+	h.clickNamed("alpha")
+	h.settleUntil("switch tracking to alpha", func() bool { return !s.loading })
+	if !slices.Equal(s.overview.Remotes, []string{"origin"}) {
+		t.Fatalf("alpha remotes = %v", s.overview.Remotes)
 	}
 }

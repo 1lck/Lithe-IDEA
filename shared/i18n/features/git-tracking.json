@@ -40,6 +40,8 @@
     {"id": "desktop.gitTracking.upstreamSelect", "description": "Select label for choosing any remote branch as upstream", "platforms": ["desktop"]},
     {"id": "desktop.gitTracking.upstreamNone", "description": "Upstream select option for not tracking any branch", "platforms": ["desktop"]},
     {"id": "desktop.gitTracking.refresh", "description": "Refresh button", "platforms": ["desktop"]},
+    {"id": "desktop.gitTracking.apply", "description": "Apply pending push remote draft changes", "platforms": ["desktop"]},
+    {"id": "desktop.gitTracking.conflict", "description": "Error when Git push configuration changed externally before Apply", "platforms": ["desktop"]},
     {"id": "desktop.gitTracking.close", "description": "Close button", "platforms": ["desktop"]}
   ],
   "locales": {
@@ -83,6 +85,8 @@
       "desktop.gitTracking.upstreamSelect": "Upstream branch",
       "desktop.gitTracking.upstreamNone": "Not tracking",
       "desktop.gitTracking.refresh": "Refresh",
+      "desktop.gitTracking.apply": "Apply",
+      "desktop.gitTracking.conflict": "Git push settings changed outside this dialog. The latest values were reloaded; review and apply again.",
       "desktop.gitTracking.close": "Close"
     },
     "zh-CN": {
@@ -125,6 +129,8 @@
       "desktop.gitTracking.upstreamSelect": "上游分支",
       "desktop.gitTracking.upstreamNone": "不跟踪",
       "desktop.gitTracking.refresh": "刷新",
+      "desktop.gitTracking.apply": "应用",
+      "desktop.gitTracking.conflict": "Git 推送配置已在外部变更，已重新加载最新值，请核对后重新应用。",
       "desktop.gitTracking.close": "关闭"
     }
   }
