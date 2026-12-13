@@ -2,9 +2,9 @@
   "id": "debug-tcp-transport",
   "area": "运行与调试",
   "group": "调试器",
-  "capability": "连接语言服务器托管或自行报告端口的调试适配器，并在超时、断线和停止时清理连接。",
+  "capability": "连接语言服务器托管或自行报告端口的调试适配器，支持同一适配器进程内独立调试嵌套目标，并在超时、断线和停止时清理连接。",
   "owner": "Debug",
-  "verification": "用合成适配器分别覆盖语言服务器提供端口和进程输出端口；检查分块协议、发现或连接超时、对端断开、写入阻塞和用户停止时的断开请求与有界清理。",
+  "verification": "用合成适配器分别覆盖语言服务器提供端口和进程输出端口；让进程通过 startDebugging 连续请求两层子会话，确认每层独立连接 Core 核准的父进程环回端点，子配置不能改向，子会话超时不停止父进程，父会话关闭后清理整棵树。检查 systemCommand 仅为实际选中的可信托管命令补入同目录 PATH。检查分块协议、发现或连接超时、对端断开、写入阻塞和用户停止时的断开请求与有界清理。",
   "notes": "当前连接已声明的环回端点；直接连接用户指定的远程适配器端点和固定端口传输尚未接入。",
   "macos": {
     "implementationStatus": "partial",
@@ -16,7 +16,9 @@
       "desktop/internal/core/debug_transport.go",
       "desktop/internal/workbench/debug_transport_test.go",
       "desktop/internal/workbench/debug_tcp_test.go",
-      "desktop/internal/workbench/debug_announced_test.go"
+      "desktop/internal/workbench/debug_announced_test.go",
+      "desktop/internal/workbench/debug_announced_child_test.go",
+      "desktop/internal/workbench/debug_launch.go"
     ]
   },
   "windows": {
@@ -29,7 +31,9 @@
       "desktop/internal/core/debug_transport.go",
       "desktop/internal/workbench/debug_transport_test.go",
       "desktop/internal/workbench/debug_tcp_test.go",
-      "desktop/internal/workbench/debug_announced_test.go"
+      "desktop/internal/workbench/debug_announced_test.go",
+      "desktop/internal/workbench/debug_announced_child_test.go",
+      "desktop/internal/workbench/debug_launch.go"
     ]
   },
   "linux": {
@@ -42,7 +46,9 @@
       "desktop/internal/core/debug_transport.go",
       "desktop/internal/workbench/debug_transport_test.go",
       "desktop/internal/workbench/debug_tcp_test.go",
-      "desktop/internal/workbench/debug_announced_test.go"
+      "desktop/internal/workbench/debug_announced_test.go",
+      "desktop/internal/workbench/debug_announced_child_test.go",
+      "desktop/internal/workbench/debug_launch.go"
     ]
   },
   "legacy": {

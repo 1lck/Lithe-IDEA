@@ -49,6 +49,13 @@ func (a *App) debugAdapterAnswered(session *debugSession, state string) {
 		a.recordDebugStart(session.ctx, session, core.StageInitialize, errDebugInitializeRefused)
 	default:
 		a.recordDebugStart(session.ctx, session, "", nil)
+		if session.parent != nil && session.announced != nil && !session.startAnswered.Load() {
+			a.post(func(a *App) {
+				if session.ctx.Err() == nil && session.project.debug.hasSession(session) {
+					a.answerChildStart(session.project, session, true, "")
+				}
+			})
+		}
 	}
 }
 

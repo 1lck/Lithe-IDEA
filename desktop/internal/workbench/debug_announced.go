@@ -15,6 +15,12 @@ import (
 // while the announcement is awaited. A longer line goes to the console unread.
 const debugAnnouncementLineLimit = 64 << 10
 
+type announcedAdapter struct {
+	host        string
+	port        int
+	declaration preparedDebugLaunch
+}
+
 // openAnnouncedTransport starts a tcpAnnounced adapter: its process, whose
 // output Core reads line by line until a line announces the loopback endpoint
 // the adapter listens on, and the stream Core's transport lifecycle drives to
@@ -23,6 +29,22 @@ const debugAnnouncementLineLimit = 64 << 10
 // and the socket, and runs the effects Core returns. Output that is not the
 // announcement, and all output after it, is the debug console's.
 func (a *App) openAnnouncedTransport(ctx context.Context, p *project, session *debugSession, prepared preparedDebugLaunch, messages i18n.DebugMessages) error {
+	hooks := a.debugStreamHooks(p, session, messages)
+	if session.parent != nil {
+		hooks.Discover = func(context.Context) (string, int, error) {
+			return session.announced.host, session.announced.port, ctx.Err()
+		}
+		// Publish and start together so Stop cannot precede Start. Release
+		// waits for startupDone before joining the transport's reader.
+		session.transportMu.Lock()
+		defer session.transportMu.Unlock()
+		if session.stopped.Load() || ctx.Err() != nil {
+			return context.Canceled
+		}
+		session.hosted = newDebugTransport(a.kernel, session.id+"-transport", hooks)
+		session.transport = session.hosted
+		return session.hosted.Start(nil)
+	}
 	reader := newDebugAnnouncementReader(
 		func(stream, line string) (core.DebugAnnouncement, error) {
 			readContext, cancel := context.WithTimeout(session.ctx, debugOperationTimeout)
@@ -32,13 +54,19 @@ func (a *App) openAnnouncedTransport(ctx context.Context, p *project, session *d
 		func(text string) { a.post(func(a *App) { a.appendDebugOutput(p, session, text) }) },
 		errors.New(messages.InvalidEndpoint),
 	)
-	hooks := a.debugStreamHooks(p, session, messages)
-	hooks.Discover = reader.wait
+	hooks.Discover = func(wait context.Context) (string, int, error) {
+		host, port, err := reader.wait(wait)
+		if err == nil {
+			session.announced = &announcedAdapter{host: host, port: port, declaration: preparedDebugLaunch{
+				DisabledCapabilities: prepared.DisabledCapabilities, Features: prepared.Features, Defaults: prepared.Defaults,
+			}}
+		}
+		return host, port, err
+	}
 	transport := newDebugTransport(a.kernel, session.id+"-transport", hooks)
 	if !session.setTransport(transport) {
 		return context.Canceled
 	}
-	session.hosted = transport
 	// The stream starts before the process: Core's default discovery limit then
 	// bounds the process start and its announcement together, and a process that
 	// exits at once finds a started stream to stop.
