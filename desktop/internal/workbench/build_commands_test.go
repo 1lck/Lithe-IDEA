@@ -1,7 +1,6 @@
 package workbench
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -12,22 +11,26 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 )
 
-// Supply Core's per-command consumers independently of the pinned manifest parser.
-type buildCommandsKernel struct{ Kernel }
-
-func (k buildCommandsKernel) CommandInstallerRequirements(context.Context, json.RawMessage, *core.CommandArchivePlatform) (core.CommandRequirements, error) {
-	id, installer := "fixture-provider-tests", "helpers"
-	result := core.CommandRequirements{Installers: []core.CommandInstaller{{ID: installer}}}
-	for _, name := range []string{"fixture-first-helper", "fixture-second-helper"} {
-		result.Consumers = append(result.Consumers, core.CommandConsumer{Kind: "buildProvider", ID: &id, Commands: []core.RequiredCommand{{Command: name, Installer: &installer}}})
-	}
-	return result, nil
-}
-
 func TestBuildProviderManagedCommandRefresh(t *testing.T) {
-	manifest := providerSettingsManifest(t)
+	// Exercise the pinned Core's manifest validation and per-command requirements.
+	var declaration map[string]any
+	if err := json.Unmarshal([]byte(providerSettingsManifest(t)), &declaration); err != nil {
+		t.Fatal(err)
+	}
+	declaration["requires"].(map[string]any)["commandInstallers"] = 1
+	declaration["permissions"] = append(declaration["permissions"].([]any), "commands.install")
+	declaration["requiresTools"] = []string{"builder"}
+	declaration["commandInstallers"] = []any{map[string]any{
+		"id": "helpers", "buildProvider": true, "commands": []string{"fixture-first-helper", "fixture-second-helper"},
+		"tool": "builder", "arguments": []string{"install", "helpers"}, "mayUseNetwork": true,
+		"targets": map[string]any{"managed": map[string]any{"environment": map[string]string{"BUILDER_BIN": "${installDirectory}"}}},
+	}}
+	encoded, err := json.Marshal(declaration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := string(encoded)
 	h := providerTestsHarnessWith(t, manifest)
-	h.app.kernel = buildCommandsKernel{h.app.kernel}
 	p := openProviderSettingsFixture(t, h, "record-path.marker")
 	instance := settingsFixtureInstance(h, manifest)
 	original := os.Getenv("PATH")
