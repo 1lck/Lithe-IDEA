@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -11,13 +12,13 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
-func TestAppendInfoExcludeUsesCorePlan(t *testing.T) {
+func TestAppendIgnoreFileUsesCorePlan(t *testing.T) {
 	commonDir := t.TempDir()
 	file := filepath.Join(commonDir, "info", "exclude")
 	client := core.NewClient()
 	exclude := func(path string) {
 		t.Helper()
-		if err := appendInfoExclude(commonDir, func(existing []byte) (string, error) {
+		if err := appendIgnoreFile(file, func(existing []byte) (string, error) {
 			return client.GitLocalExcludePlan(t.Context(), path, existing, false)
 		}); err != nil {
 			t.Fatalf("exclude %q: %v", path, err)
@@ -141,5 +142,48 @@ func TestExcludeLocallyRespectsRepositoryIgnoreCase(t *testing.T) {
 				t.Fatalf("info/exclude after repeated excludeLocally = %q, want %q", string(gotAgain), tc.wantExclude)
 			}
 		})
+	}
+}
+
+// TestAddToGitignoreAppendsToRootGitignore adds an untracked file to the repository's root
+// .gitignore once, keeping what the file held, and Git stops listing it.
+func TestAddToGitignoreAppendsToRootGitignore(t *testing.T) {
+	requireTestGit(t)
+	dir := newTestRepository(t)
+	ignore := filepath.Join(dir, ".gitignore")
+	if err := os.WriteFile(ignore, []byte("# kept"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "add", ".gitignore")
+	gitRun(t, dir, "commit", "-m", "ignore file")
+	if err := os.MkdirAll(filepath.Join(dir, "out"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "out", "build.log"), []byte("log\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openCommit(dir)
+	add := func() {
+		t.Helper()
+		generation := p.gitStatusGeneration.Load()
+		h.app.addToGitignore(p, core.GitChange{Path: "out/", Untracked: true})
+		h.await("the .gitignore append and status reload", func() bool {
+			read := p.currentGitStatusRead()
+			return p.gitStatusGeneration.Load() > generation && read != nil && read.completed
+		})
+		h.settle()
+	}
+	add()
+	add()
+	data, err := os.ReadFile(ignore)
+	if err != nil || string(data) != "# kept\n/out/\n" {
+		t.Fatalf(".gitignore is %q, %v; want the old line and /out/ once", data, err)
+	}
+	if exclude, _ := os.ReadFile(filepath.Join(dir, ".git", "info", "exclude")); strings.Contains(string(exclude), "/out/") {
+		t.Fatal("Add to .gitignore wrote info/exclude")
+	}
+	if got := gitRun(t, dir, "ls-files", "--others", "--exclude-standard", "--", "out"); got != "" {
+		t.Fatalf("Git still lists %q as untracked", got)
 	}
 }

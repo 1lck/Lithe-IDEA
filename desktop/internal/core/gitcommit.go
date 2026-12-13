@@ -17,9 +17,12 @@ type gitWriteRequest struct {
 	GitReference *gitReferenceRequest `json:"gitReference,omitempty"`
 	// Name is the new name of a created or renamed branch, or the local branch whose upstream is set.
 	Name string `json:"name,omitempty"`
-	// Remote and Destination are passed unchanged to Core for a clone.
+	// Remote and Destination are passed unchanged to Core for a clone; Remote also names the
+	// remote a remote operation renames, removes or repoints.
 	Remote      string `json:"remote,omitempty"`
 	Destination string `json:"destination,omitempty"`
+	// URL is the fetch URL addRemote and setRemoteUrl record.
+	URL string `json:"url,omitempty"`
 	// Revision is the commit, tag or other revision a detached checkout goes to.
 	Revision string `json:"revision,omitempty"`
 	// Checkout switches to a branch right after creating it.

@@ -732,6 +732,8 @@ type project struct {
 	rebase rebaseState
 	// patch owns native patch exchange and the cancellable reviewed preview.
 	patch gitPatchState
+	// remotes is the Manage Remotes dialog (git_remotes.go).
+	remotes gitRemotesState
 	// gitHistory is the history actions of the log's commit menu and the merge, cherry-pick or
 	// revert Git holds active (git_history.go).
 	gitHistory           historyState
