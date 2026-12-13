@@ -14,11 +14,12 @@ import (
 )
 
 // This file draws the three-pane merge of the conflict dialog, as IDEA lays it out: the whole
-// ours version on the left, the working document in the centre and the whole theirs version on
-// the right. Bands join each difference across the gaps; a conflict is red, one Core can resolve
-// on its own green, and a change the result already took from one side blue. The gaps carry the
-// controls of each conflict: take the side, take both with that side first, or take what Core
-// resolved. The centre's scroll drives the sides, and a side scrolled by the user drives the rest.
+// ours version on the left, the clean marker-free result buffer in the centre and the whole
+// theirs version on the right. Bands join each difference across the gaps; a conflict is red,
+// one Core can resolve on its own green, and a change already integrated blue. The gaps carry
+// the controls of each conflict: take the side, take both with that side first, or take what
+// Core resolved. The centre's scroll drives the sides, and a side scrolled by the user drives
+// the rest.
 
 const (
 	// gitMergeGap is the width of a gap between two panes: room for two controls and the band.
@@ -27,11 +28,12 @@ const (
 	gitMergeHeader = 32
 )
 
-// gitMergePane is one read-only side of the merge.
+// gitMergePane is one editor pane of the merge (read-only ours/theirs, or editable clean centre).
 type gitMergePane struct {
 	view  *editorview.View
 	label string
 	ours  bool
+	clean bool
 	hit   gfx.ID
 	input ui.Handlers
 	draw  func(*ui.DrawContext)
@@ -49,18 +51,28 @@ type gitMergeGapState struct {
 	draw     func(*ui.DrawContext)
 }
 
-// gitMergePane makes the editor of one side of s; a side Git has no version of, because that
-// side deleted the file, is shown empty.
+// gitMergePane makes the read-only editor of one side of s; a side Git has no version of,
+// because that side deleted the file, is shown empty.
 func (a *App) gitMergePane(s *gitConflictSelection, text *string, ours bool) *gitMergePane {
 	lang := a.language()
 	label := i18n.Shared(lang, "desktop.gitMerge.theirs") + " " + s.path
 	if ours {
 		label = i18n.Shared(lang, "desktop.gitMerge.ours") + " " + s.path
 	}
+	return a.newGitMergeEditorPane(s, label, deref(text), ours, false)
+}
+
+// gitMergeCleanPane makes the editable, marker-free centre result editor.
+func (a *App) gitMergeCleanPane(s *gitConflictSelection, cleanText string) *gitMergePane {
+	label := i18n.Shared(a.language(), "desktop.gitMerge.result") + " " + s.path
+	return a.newGitMergeEditorPane(s, label, cleanText, false, true)
+}
+
+func (a *App) newGitMergeEditorPane(s *gitConflictSelection, label, text string, ours, clean bool) *gitMergePane {
 	grammar := a.gitMergeGrammar(s)
-	pane := &gitMergePane{label: label, ours: ours}
-	pane.view = editorview.New(editorview.Config{Label: label, Content: editorview.Prepare([]byte(deref(text))), Syntax: grammar, Notify: a.invalidator.Invalidate})
-	pane.view.SetReadOnly(true)
+	pane := &gitMergePane{label: label, ours: ours, clean: clean}
+	pane.view = editorview.New(editorview.Config{Label: label, Content: editorview.Prepare([]byte(text)), Syntax: grammar, Notify: a.invalidator.Invalidate})
+	pane.view.SetReadOnly(!clean)
 	pane.view.SetWrap(false)
 	pane.view.SetMinimap(false)
 	v := pane.view
@@ -83,8 +95,8 @@ func (a *App) gitMergePane(s *gitConflictSelection, text *string, ours bool) *gi
 	return pane
 }
 
-// gitMergeGrammar is the grammar of the selected file's document, so the sides are colored as
-// the result is.
+// gitMergeGrammar is the grammar of the selected file's document, so all panes are colored as
+// the working document is.
 func (a *App) gitMergeGrammar(s *gitConflictSelection) *syntax.Syntax {
 	if p := a.project; p != nil {
 		if d := p.docs.find(s.document); d != nil {
@@ -94,15 +106,15 @@ func (a *App) gitMergeGrammar(s *gitConflictSelection) *syntax.Syntax {
 	return nil
 }
 
-// gitMergeShortcut gives the editor chords pressed in a side of the merge, such as copy and
-// select all, to that side.
+// gitMergeShortcut gives the editor chords pressed in a pane of the merge (copy, select all,
+// undo/redo in the clean centre pane) to that pane.
 func (a *App) gitMergeShortcut(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	p := a.project
 	if p == nil || p.gitHistory.conflicts.selection == nil {
 		return gfx.EventResult{}, false
 	}
 	m := &p.gitHistory.conflicts.selection.merge
-	for _, pane := range []*gitMergePane{m.ours, m.theirs} {
+	for _, pane := range []*gitMergePane{m.ours, m.theirs, m.clean} {
 		if pane != nil && pane.view.Owns(event.Target) {
 			return pane.view.Shortcut(event)
 		}
@@ -110,17 +122,27 @@ func (a *App) gitMergeShortcut(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	return gfx.EventResult{}, false
 }
 
+// gitMergeCentreView returns the editor view shown in the centre pane: the clean marker-free
+// buffer when active, otherwise the raw working document view.
+func gitMergeCentreView(d *document, m *gitMergeState) *editorview.View {
+	if m.cleanActive() {
+		return m.clean.view
+	}
+	return d.view
+}
+
 // gitMergeView declares the merge of the selected file d: the toolbar, then the three panes with
 // the gaps between them. Until the index versions arrive, or when they cannot be read, the
-// result is shown alone.
+// working document is shown alone.
 func (a *App) gitMergeView(p *project, d *document, s *gitConflictSelection) {
 	m := &s.merge
 	root := p.gitHistory.conflicts.root
 	if !m.requested {
 		a.requestGitMergeVersions(p, root, s)
-	} else if m.loaded && !m.pending && (m.version != d.view.Revision() || m.laidOutWhitespace != m.ignoreWhitespace || m.layout == nil && !m.layoutFailed) {
+	} else if m.loaded && !m.pending && (m.laidOutWhitespace != m.ignoreWhitespace || (m.layout == nil && !m.layoutFailed) || (!m.cleanActive() && m.version != d.view.Revision())) {
 		a.scheduleGitMergeLayout(p, d, s)
 	}
+	m.syncGitMergeCleanState()
 	a.tintGitMergeResult(d, m)
 	sides := m.loaded && m.ours != nil && m.theirs != nil
 	ui.Column().Fill().MinWidth(0).Children(func() {
@@ -140,7 +162,11 @@ func (a *App) gitMergeView(p *project, d *document, s *gitConflictSelection) {
 					ui.Button(i18n.Shared(a.language(), "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
 						Tooltip(i18n.Shared(a.language(), "desktop.gitMerge.help"))
 				})
-				a.documentView(d.group, d)
+				if m.cleanActive() {
+					a.gitMergeCleanEditor(d, s, m.clean)
+				} else {
+					a.documentView(d.group, d)
+				}
 			})
 			if sides {
 				a.gitMergeGapColumn(p, d, s, false)
@@ -148,6 +174,17 @@ func (a *App) gitMergeView(p *project, d *document, s *gitConflictSelection) {
 			}
 		})
 	})
+}
+
+// gitMergeCleanEditor declares the editable marker-free centre editor pane.
+func (a *App) gitMergeCleanEditor(d *document, s *gitConflictSelection, pane *gitMergePane) {
+	if pane.draw == nil {
+		pane.draw = func(dc *ui.DrawContext) { a.drawGitMergePane(dc, d, s, pane) }
+	}
+	ui.Part("mergeclean")
+	pane.hit = ui.ID()
+	ui.Part("mergeclean")
+	ui.Control(pane.label, &pane.input).Grow(1).Basis(0).FillWidth().Draw(pane.draw)
 }
 
 // gitMergeHeaderRow declares the title above a pane: its name, a subtle detail such as the
@@ -169,25 +206,22 @@ func (a *App) gitMergeHeaderRow(title, detail string, trailing func()) {
 func (a *App) gitMergeToolbar(p *project, d *document, s *gitConflictSelection) {
 	m, lang := &s.merge, a.language()
 	can := a.canAcceptGitMerge(p, d, s)
-	conflicts := 0
-	if m.layout != nil {
-		conflicts = len(m.layout.Blocks)
-	}
+	conflicts := m.unresolvedCount()
 	resolvable := m.resolvable()
 	ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(6).PadX(10).PadY(6).Background(a.colors.Panel).Children(func() {
 		simple := i18n.SharedFormat(lang, "desktop.gitMerge.resolveSimple", map[string]string{"count": strconv.Itoa(resolvable)})
 		ui.Part("resolveSimple")
 		if ui.Button(simple).Icon(icons.Sparkles).Small().Primary().Disabled(!can || resolvable == 0).
 			Tooltip(i18n.Shared(lang, "desktop.gitMerge.resolveSimpleHint")).Clicked() {
-			ui.After(func() { a.acceptGitMerge(p, d, s, gitMergeBlocks(m.layout, gitMergeResolved), gitMergeResolved) })
+			ui.After(func() { a.acceptGitMerge(p, d, s, gitMergeBlocks(m, gitMergeResolved), gitMergeResolved) })
 		}
 		ui.Part("acceptAllOurs")
 		if ui.Button(i18n.Shared(lang, "desktop.gitMerge.acceptAllOurs")).Icon(icons.ChevronRight).Small().Outline().Disabled(!can || conflicts == 0).Clicked() {
-			ui.After(func() { a.acceptGitMerge(p, d, s, gitMergeBlocks(m.layout, gitMergeOurs), gitMergeOurs) })
+			ui.After(func() { a.acceptGitMerge(p, d, s, gitMergeBlocks(m, gitMergeOurs), gitMergeOurs) })
 		}
 		ui.Part("acceptAllTheirs")
 		if ui.Button(i18n.Shared(lang, "desktop.gitMerge.acceptAllTheirs")).Icon(icons.ChevronLeft).Small().Outline().Disabled(!can || conflicts == 0).Clicked() {
-			ui.After(func() { a.acceptGitMerge(p, d, s, gitMergeBlocks(m.layout, gitMergeTheirs), gitMergeTheirs) })
+			ui.After(func() { a.acceptGitMerge(p, d, s, gitMergeBlocks(m, gitMergeTheirs), gitMergeTheirs) })
 		}
 		ui.Part("whitespace")
 		if ui.Checkbox(&m.ignoreWhitespace, i18n.Shared(lang, "desktop.gitMerge.ignoreWhitespace")).Changed() {
@@ -218,7 +252,12 @@ func (a *App) gitMergeSideColumn(p *project, d *document, s *gitConflictSelectio
 		title, name = i18n.Shared(lang, "desktop.gitMerge.ours"), "mergeours"
 	}
 	detail := ""
-	if m.layout != nil && len(m.layout.Blocks) > 0 {
+	if len(m.blocks) > 0 {
+		detail = m.blocks[0].theirsLabel
+		if pane.ours {
+			detail = m.blocks[0].oursLabel
+		}
+	} else if m.layout != nil && len(m.layout.Blocks) > 0 {
 		detail = m.layout.Blocks[0].TheirsLabel
 		if pane.ours {
 			detail = m.layout.Blocks[0].OursLabel
@@ -247,9 +286,9 @@ func (a *App) gitMergeGapColumn(p *project, d *document, s *gitConflictSelection
 	if gap.draw == nil {
 		gap.handlers = ui.Handlers{
 			Role: gfx.RoleGroup,
-			// The wheel over a gap scrolls the result, and the sides follow it.
+			// The wheel over a gap scrolls the centre result, and the sides follow it.
 			Scroll: func(event gfx.ScrollEvent) gfx.EventResult {
-				result, _ := d.view.Scroll(event)
+				result, _ := gitMergeCentreView(d, &s.merge).Scroll(event)
 				return result
 			},
 		}
@@ -263,14 +302,16 @@ func (a *App) gitMergeGapColumn(p *project, d *document, s *gitConflictSelection
 	})
 }
 
-// drawGitMergePane paints one side: its tints follow the layout, its scroll follows the rest.
+// drawGitMergePane paints one pane: its tints follow the layout, its scroll follows the rest.
 func (a *App) drawGitMergePane(dc *ui.DrawContext, d *document, s *gitConflictSelection, pane *gitMergePane) {
 	v := pane.view
 	v.BindWithoutMinimap(pane.hit, pane.input.Parts())
 	v.SetFont(a.editorFont())
 	v.SetWrap(false)
 	v.SetMessages(a.editorMessages())
-	a.decorateGitMergePane(s, pane)
+	if !pane.clean {
+		a.decorateGitMergePane(s, pane)
+	}
 	a.syncGitMergeScroll(d, s, dc.Rect.Height)
 	x, y := v.ScrollOffset()
 	v.Paint(dc.Canvas, dc.Rect, a.editorLook())
@@ -312,24 +353,40 @@ func (a *App) decorateGitMergePane(s *gitConflictSelection, pane *gitMergePane) 
 
 // gitMergeBlockColor is the color of conflict block i: green when Core can resolve it, red
 // when the user has to choose.
-func (a *App) gitMergeBlockColor(layout *core.MergeLayout, i int) gfx.Color {
-	if i >= 0 && i < len(layout.Blocks) && layout.Blocks[i].Resolution != nil {
+func (a *App) gitMergeBlockColor(m *gitMergeState, i int) gfx.Color {
+	if i >= 0 && i < len(m.blocks) && m.blocks[i].resolution != nil {
 		return a.colors.Success
 	}
 	return a.theme.Danger
 }
 
-// tintGitMergeResult tints the conflict blocks of the result, markers included, once per layout.
+// tintGitMergeResult tints the unresolved conflict blocks of the centre buffer.
 func (a *App) tintGitMergeResult(d *document, m *gitMergeState) {
+	if m.cleanActive() {
+		if m.highlightedRev == m.cleanRev {
+			return
+		}
+		m.highlightedRev = m.cleanRev
+		highlights := make([]editorview.LineHighlight, 0, len(m.blocks))
+		for i, b := range m.blocks {
+			if b.resolved {
+				continue
+			}
+			color := a.gitMergeBlockColor(m, i)
+			if b.resultLines[0] == b.resultLines[1] {
+				highlights = append(highlights, editorview.LineHighlight{StartLine: b.resultLines[0], Color: color, Boundary: true})
+			} else {
+				highlights = append(highlights, editorview.LineHighlight{StartLine: b.resultLines[0], EndLine: b.resultLines[1] - 1, Color: color.WithAlpha(diffTint)})
+			}
+		}
+		m.clean.view.SetLineHighlights(highlights)
+		return
+	}
 	if m.layout == nil || m.highlighted == m.layout {
 		return
 	}
 	m.highlighted = m.layout
-	highlights := make([]editorview.LineHighlight, 0, len(m.layout.Blocks))
-	for i, b := range m.layout.Blocks {
-		highlights = append(highlights, editorview.LineHighlight{StartLine: b.Whole.Lines[0], EndLine: b.Whole.Lines[1] - 1, Color: a.gitMergeBlockColor(m.layout, i).WithAlpha(diffTint)})
-	}
-	d.view.SetLineHighlights(highlights)
+	d.view.SetLineHighlights(nil)
 }
 
 // syncGitMergeScroll keeps the three panes in step. A side the user scrolled moves the result
@@ -340,7 +397,7 @@ func (a *App) syncGitMergeScroll(d *document, s *gitConflictSelection, height fl
 	if m.layout == nil || m.ours == nil || m.theirs == nil {
 		return
 	}
-	centre := d.view
+	centre := gitMergeCentreView(d, m)
 	lineH := centre.LineHeight()
 	if lineH <= 0 || m.ours.view.LineHeight() <= 0 || m.theirs.view.LineHeight() <= 0 {
 		return
@@ -401,19 +458,19 @@ const (
 )
 
 // drawGitMergeGap paints a gap: a band for every difference of its side in view, and on each
-// conflict the controls that settle it. A click on a control, delivered in this paint, does what
-// it says.
+// unresolved conflict the controls that settle it. A click on a control, delivered in this
+// paint, does what it says.
 func (a *App) drawGitMergeGap(dc *ui.DrawContext, p *project, d *document, s *gitConflictSelection, gap *gitMergeGapState, ours bool) {
 	m, r, canvas := &s.merge, dc.Rect, dc.Canvas
 	if m.layout == nil || m.ours == nil || m.theirs == nil || r.Width <= 0 || r.Height <= 0 {
 		return
 	}
 	a.syncGitMergeScroll(d, s, r.Height)
-	sideView, frags := m.theirs.view, m.layout.Theirs.Fragments
+	sideView, frags := m.theirs.view, m.theirsFrags
 	if ours {
-		sideView, frags = m.ours.view, m.layout.Ours.Fragments
+		sideView, frags = m.ours.view, m.oursFrags
 	}
-	centre := d.view
+	centre := gitMergeCentreView(d, m)
 	lineH := centre.LineHeight()
 	if lineH <= 0 || sideView.LineHeight() <= 0 {
 		a.invalidator.Invalidate()
@@ -438,14 +495,14 @@ func (a *App) drawGitMergeGap(dc *ui.DrawContext, p *project, d *document, s *gi
 		}
 		color := a.colors.Accent
 		if f.Block != nil {
-			color = a.gitMergeBlockColor(m.layout, *f.Block)
+			color = a.gitMergeBlockColor(m, *f.Block)
 		}
 		if ours {
 			a.drawDiffBand(canvas, r, x0, x1, st, sb, rt, rb, color)
 		} else {
 			a.drawDiffBand(canvas, r, x0, x1, rt, rb, st, sb, color)
 		}
-		if f.Block == nil || !fresh || *f.Block >= len(m.layout.Blocks) {
+		if f.Block == nil || !fresh || *f.Block >= len(m.blocks) || m.blocks[*f.Block].resolved {
 			continue
 		}
 		block := *f.Block
@@ -479,8 +536,8 @@ func (a *App) drawGitMergeGap(dc *ui.DrawContext, p *project, d *document, s *gi
 		control(gitMergeControlAccept, accept, acceptIcon, acceptText, a.colors.Text)
 		control(gitMergeControlBoth, both, icons.Plus, bothText, a.colors.Text)
 		// One resolve control per conflict, in the ours gap.
-		if ours && m.layout.Blocks[block].Resolution != nil {
-			control(gitMergeControlResolve, resolve, icons.Sparkles, gitMergeResolutionLabel(lang, m.layout.Blocks[block].Resolution.Kind), a.colors.Success)
+		if ours && m.blocks[block].resolution != nil {
+			control(gitMergeControlResolve, resolve, icons.Sparkles, gitMergeResolutionLabel(lang, m.blocks[block].resolution.Kind), a.colors.Success)
 		}
 	}
 }

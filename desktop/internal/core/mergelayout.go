@@ -25,6 +25,8 @@ type MergeBlock struct {
 	// OursLabel and TheirsLabel follow the opening and closing markers, such as HEAD.
 	OursLabel   string `json:"oursLabel"`
 	TheirsLabel string `json:"theirsLabel"`
+	// BaseText is the clean ancestor text for this block (from diff3 or aligned stage-1 base).
+	BaseText *string `json:"baseText,omitempty"`
 	// Resolution is nil when the sides really collide and the user has to choose.
 	Resolution *MergeResolution `json:"resolution"`
 }

@@ -176,7 +176,11 @@ func (a *App) drawGitConflictDialog(p *project) {
 							a.documentConflict(d)
 						}
 						ui.Part("gitConflicts")
-						a.documentGitConflicts(p, d)
+						if s.merge.cleanActive() {
+							a.documentGitMergeConflicts(s)
+						} else {
+							a.documentGitConflicts(p, d)
+						}
 						a.editorFindBar(p, d)
 						a.gitMergeView(p, d, s)
 					}
@@ -195,8 +199,22 @@ func (a *App) drawGitConflictDialog(p *project) {
 			r.open = false
 			ui.After(func() { a.performed("git.conflict.openEditor", surfaceButton); a.selectDocument(p, d.id) })
 		}
-		if ui.Button(i18n.Shared(lang, "ui.save")).Primary().Disabled(d == nil || !d.dirty() || d.saving || d.view.IsComposing()).Clicked() {
-			ui.After(func() { a.performed("git.conflict.save", surfaceButton); a.saveDocument(p, d.id) })
+		saveDisabled := d == nil || d.saving || d.view.IsComposing()
+		if r.selection != nil && r.selection.merge.cleanActive() {
+			saveDisabled = d == nil || d.saving || r.selection.merge.clean.view.IsComposing() || r.selection.merge.unresolvedCount() > 0 || (!r.selection.merge.cleanDirty && !d.dirty())
+		} else if d != nil {
+			saveDisabled = saveDisabled || !d.dirty()
+		}
+		if ui.Button(i18n.Shared(lang, "ui.save")).Primary().Disabled(saveDisabled).Clicked() {
+			sel := r.selection
+			ui.After(func() {
+				if sel != nil && sel.merge.cleanActive() {
+					a.applyAndSaveGitMerge(p, d, sel)
+					return
+				}
+				a.performed("git.conflict.save", surfaceButton)
+				a.saveDocument(p, d.id)
+			})
 		}
 		if ui.Button(i18n.Shared(lang, "desktop.gitConflicts.markResolved")).Primary().Disabled(!a.gitConflictResolvable(p, d)).
 			Tooltip(i18n.Shared(lang, "desktop.gitConflicts.markResolvedHint")).Clicked() {

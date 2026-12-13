@@ -77,53 +77,78 @@ func TestGitMergeDialogAcceptAndUndo(t *testing.T) {
 	h.settleChain()
 	h.clickNamed(h.shared("desktop.gitConflicts.resolve"))
 	h.clickNamed("merge.txt")
-	h.await("three-pane layout", func() bool {
+	h.await("three-pane clean layout", func() bool {
 		s := p.gitHistory.conflicts.selection
 		d := p.docs.byPath(path)
-		return s != nil && d != nil && s.merge.loaded && s.merge.fresh(d) && len(s.merge.layout.Blocks) == 2
+		return s != nil && d != nil && s.merge.cleanActive() && s.merge.fresh(d) && s.merge.unresolvedCount() == 2
 	})
 	d := p.docs.byPath(path)
-	d.gitConflicts.debounce = -1
+	s := p.gitHistory.conflicts.selection
+	cv := s.merge.clean.view
+	cleanInitial := crlf("heading\norig\nbetween\nb\n自动合并\n")
+	if got := cv.TextSnapshot().String(); got != cleanInitial {
+		t.Fatalf("clean centre text = %q, want %q (no Git markers)", got, cleanInitial)
+	}
+	if strings.Contains(cv.TextSnapshot().String(), "<<<<<<<") {
+		t.Fatal("clean centre text must not contain Git conflict markers")
+	}
+
 	h.settleChain()
 	h.clickNamed("Conflict 2 " + h.shared("desktop.gitMerge.acceptTheirs"))
 	h.await("one conflict", func() bool {
-		s := p.gitHistory.conflicts.selection
-		return s != nil && s.merge.fresh(d) && len(s.merge.layout.Blocks) == 1
+		return s.merge.unresolvedCount() == 1 && !s.applying
 	})
-	want := crlf("heading\n<<<<<<< ours\nleft\n=======\nright\n>>>>>>> theirs\nbetween\nc\n自动合并\n")
-	if got := d.view.TextSnapshot().String(); got != want {
-		t.Fatalf("after theirs = %q", got)
+	want := crlf("heading\norig\nbetween\nc\n自动合并\n")
+	if got := cv.TextSnapshot().String(); got != want {
+		t.Fatalf("after theirs = %q, want %q", got, want)
 	}
+
 	h.settleChain()
 	h.clickNamed("Conflict 1 " + h.shared("desktop.gitMerge.acceptOurs"))
 	h.await("both accepted", func() bool {
-		s := p.gitHistory.conflicts.selection
-		return s != nil && s.merge.fresh(d) && len(s.merge.layout.Blocks) == 0 && !d.gitConflicts.pending && len(d.gitConflicts.lines) == 0
+		return s.merge.unresolvedCount() == 0 && !s.applying
 	})
-	if got := d.view.TextSnapshot().String(); got != crlf("heading\nleft\nbetween\nc\n自动合并\n") || !d.dirty() {
-		t.Fatalf("result = %q", got)
+	resolved := crlf("heading\nleft\nbetween\nc\n自动合并\n")
+	if got := cv.TextSnapshot().String(); got != resolved {
+		t.Fatalf("result = %q, want %q", got, resolved)
 	}
-	if !d.view.Undo() || d.view.TextSnapshot().String() != want || !d.view.Undo() || d.view.TextSnapshot().String() != original {
+	// Working file on disk is still untouched until Save.
+	if data, err := os.ReadFile(path); err != nil || string(data) != original {
+		t.Fatalf("unexpected save before clicking Save: %q, %v", data, err)
+	}
+
+	// Undo restores clean text and conflict counts step by step.
+	if !cv.Undo() || cv.TextSnapshot().String() != want || !cv.Undo() || cv.TextSnapshot().String() != cleanInitial {
 		t.Fatal("each acceptance must be a single undo step")
 	}
-	h.await("undo layout", func() bool {
-		s := p.gitHistory.conflicts.selection
-		return s != nil && s.merge.fresh(d) && len(s.merge.layout.Blocks) == 2
-	})
-	s := p.gitHistory.conflicts.selection
+	s.merge.syncGitMergeCleanState()
+	if s.merge.unresolvedCount() != 2 {
+		t.Fatalf("unresolved after undo = %d, want 2", s.merge.unresolvedCount())
+	}
+
+	// Stale edit rejection when user edits while an acceptance is in flight.
 	h.app.acceptGitMerge(p, d, s, []int{0}, gitMergeOurs)
 	if !s.applying {
 		t.Fatal("edit preparation did not start")
 	}
-	if err := d.view.ApplyEdits([]editorview.TextEdit{{Range: editorview.Range{Start: 0, End: 0}, Text: "manual\r\n"}}); err != nil {
+	if err := cv.ApplyEdits([]editorview.TextEdit{{Range: editorview.Range{Start: 0, End: 0}, Text: "manual\r\n"}}); err != nil {
 		t.Fatal(err)
 	}
-	h.await("stale edit rejected", func() bool { return !s.applying && !d.gitConflicts.pending })
-	if got := d.view.TextSnapshot().String(); got != "manual\r\n"+original {
+	h.await("stale edit rejected", func() bool { return !s.applying })
+	if got := cv.TextSnapshot().String(); got != "manual\r\n"+cleanInitial {
 		t.Fatalf("stale edit replaced manual work: %q", got)
 	}
-	if data, err := os.ReadFile(path); err != nil || string(data) != original {
-		t.Fatalf("unexpected save: %q, %v", data, err)
+
+	// Resolve all and Save writes clean marker-free text to disk.
+	h.settleChain()
+	h.clickNamed(h.shared("desktop.gitMerge.acceptAllOurs"))
+	h.await("all ours accepted", func() bool { return s.merge.unresolvedCount() == 0 && !s.applying })
+	h.settleChain()
+	h.clickNamed(h.shared("ui.save"))
+	h.await("saved clean result", func() bool { return !d.saving && !d.dirty() })
+	wantDisk := "manual\r\n" + oursFull
+	if data, err := os.ReadFile(path); err != nil || string(data) != wantDisk {
+		t.Fatalf("saved disk text = %q, want %q, err=%v", data, wantDisk, err)
 	}
 }
 
@@ -154,12 +179,15 @@ func TestGitMergeResolveSimpleAndIgnoreWhitespace(t *testing.T) {
 	h.await("initial layout", func() bool {
 		s := p.gitHistory.conflicts.selection
 		d := p.docs.byPath(path)
-		return s != nil && d != nil && s.merge.loaded && s.merge.fresh(d) && len(s.merge.layout.Blocks) == 2
+		return s != nil && d != nil && s.merge.cleanActive() && s.merge.fresh(d) && s.merge.unresolvedCount() == 2
 	})
 	d := p.docs.byPath(path)
 	s := p.gitHistory.conflicts.selection
+	cv := s.merge.clean.view
+	if got := cv.TextSnapshot().String(); got != base {
+		t.Fatalf("clean centre text = %q, want %q", got, base)
+	}
 	if got := s.merge.resolvable(); got != 2 {
-		// Both blocks are one-sided against base (block 0 only theirs changed; block 1 only ours changed).
 		t.Fatalf("resolvable = %d, want 2", got)
 	}
 	h.settleChain()
@@ -167,12 +195,12 @@ func TestGitMergeResolveSimpleAndIgnoreWhitespace(t *testing.T) {
 	h.await("whitespace relayout", func() bool { return s.merge.ignoreWhitespace && s.merge.fresh(d) })
 	h.settleChain()
 	h.clickNamed(i18n.SharedFormat(h.app.language(), "desktop.gitMerge.resolveSimple", map[string]string{"count": "2"}))
-	h.await("simple conflicts resolved", func() bool { return s.merge.fresh(d) && len(s.merge.layout.Blocks) == 0 })
+	h.await("simple conflicts resolved", func() bool { return s.merge.unresolvedCount() == 0 && !s.applying })
 	want := "top\nbeta\nmid\nspace  \nend\n"
-	if got := d.view.TextSnapshot().String(); got != want {
+	if got := cv.TextSnapshot().String(); got != want {
 		t.Fatalf("after resolve simple = %q, want %q", got, want)
 	}
-	if !d.view.Undo() || d.view.TextSnapshot().String() != result {
+	if !cv.Undo() || cv.TextSnapshot().String() != base {
 		t.Fatal("resolve simple must be one undo step")
 	}
 }

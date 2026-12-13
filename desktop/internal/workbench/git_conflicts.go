@@ -221,6 +221,31 @@ func (a *App) documentGitConflicts(p *project, d *document) {
 	ui.Divider()
 }
 
+// documentGitMergeConflicts shows the conflict count and Previous/Next navigation over the
+// unresolved blocks of the clean marker-free centre merge buffer.
+func (a *App) documentGitMergeConflicts(s *gitConflictSelection) {
+	count := s.merge.unresolvedCount()
+	if count == 0 {
+		return
+	}
+	label := i18n.SharedFormat(a.language(), "desktop.gitConflicts.count", map[string]string{"count": strconv.Itoa(count)})
+	ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(8).PadX(12).PadY(6).Background(a.colors.Panel).Children(func() {
+		ui.Icon(icons.GitCompare).Size(16, 16).Color(a.colors.Warning).Shrink(0)
+		ui.Paragraph(label, 2).FontSize(a.theme.Metrics.FontSizeS).Grow(1).MinWidth(0)
+		for _, backwards := range []bool{true, false} {
+			label, icon := i18n.Shared(a.language(), "desktop.gitConflicts.next"), icons.ChevronDown
+			if backwards {
+				label, icon = i18n.Shared(a.language(), "desktop.gitConflicts.previous"), icons.ChevronUp
+			}
+			ui.Key(label)
+			if ui.Button(label).Icon(icon).Small().Outline().Disabled(s.merge.clean.view.IsComposing()).Clicked() {
+				ui.After(func() { a.stepGitMergeConflict(s, backwards) })
+			}
+		}
+	})
+	ui.Divider()
+}
+
 // gitConflictResolvable reports that the conflict dialog may stage the selected file d as
 // resolved: the file is still listed, d is saved, and Core's scan of the saved revision finished
 // without finding a conflict marker, so no marker is staged by mistake.
