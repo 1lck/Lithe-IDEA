@@ -412,3 +412,65 @@ func TestDebugPendingWriteSurvivesEditorReset(t *testing.T) {
 	h.app.setDebugVariable(p, row, "4")
 	awaitStateWithin(t, h, 10*time.Second, "second edit", func() bool { return row.value == "4" })
 }
+
+// A typed array accepts adapter value text. An expression would reinterpret backslashes.
+func TestDebugArrayValueText(t *testing.T) {
+	h, p := pausedDebugSession(t)
+	defer releaseLaunchedDebug(h, p)
+	scope := &debugVarNode{scope: true, ref: 316}
+	h.app.expandDebugNode(p, scope)
+	awaitStateWithin(t, h, 10*time.Second, "arrays", func() bool { return len(scope.container.nodes) == 3 })
+	element := func(name string) *debugVarNode {
+		t.Helper()
+		array := findDebugVariable(scope.container.nodes, name)
+		if array == nil {
+			t.Fatalf("missing %s", name)
+		}
+		h.app.expandDebugNode(p, array)
+		awaitStateWithin(t, h, 10*time.Second, name, func() bool { return len(array.container.nodes) == 1 })
+		return array.container.nodes[0]
+	}
+	const path = `"C:\temp"`
+	if got := element("mixed").indexedExpression("other"); got != "mixed[0] = other" {
+		t.Fatalf("mixed array expression: %q", got)
+	}
+	row := element("paths")
+	if row.indexedExpression(path) != "" {
+		t.Fatal("typed array turned literal text into source")
+	}
+	h.app.setDebugVariable(p, row, path)
+	awaitStateWithin(t, h, 10*time.Second, "literal write", func() bool { return !row.writing })
+	if row.value != path {
+		t.Fatalf("stored %q, want %q", row.value, path)
+	}
+}
+
+// Restore the loaded range with fresh references, stopping before unseen pages.
+func TestDebugRefreshRestoresSecondPage(t *testing.T) {
+	h, p := pausedDebugSession(t)
+	defer releaseLaunchedDebug(h, p)
+	scope := &debugVarNode{scope: true, ref: 316}
+	p.debug.vars.scopes = []*debugVarNode{scope}
+	h.app.expandDebugNode(p, scope)
+	awaitStateWithin(t, h, 10*time.Second, "arrays", func() bool { return len(scope.container.nodes) == 3 })
+	array := findDebugVariable(scope.container.nodes, "boxes")
+	if array == nil {
+		t.Fatal("missing boxes")
+	}
+	h.app.expandDebugNode(p, array)
+	awaitStateWithin(t, h, 10*time.Second, "page one", func() bool { return len(array.container.nodes) == 100 })
+	h.app.loadDebugContainer(p, array)
+	awaitStateWithin(t, h, 10*time.Second, "page two", func() bool { return len(array.container.nodes) == 200 })
+	row := array.container.nodes[105]
+	h.app.expandDebugNode(p, row)
+	awaitStateWithin(t, h, 10*time.Second, "original fields", func() bool { return len(row.container.nodes) == 1 })
+	h.app.refreshDebugLocals(p)
+	awaitStateWithin(t, h, 10*time.Second, "restored pages", func() bool {
+		fresh := findDebugVariable(scope.container.nodes, "boxes")
+		if fresh == nil || fresh == array || fresh.container == nil || fresh.container.loading || len(fresh.container.nodes) != 200 {
+			return false
+		}
+		child := fresh.container.nodes[105]
+		return !fresh.container.complete && child != row && child.expanded && child.container != nil && len(child.container.nodes) == 1 && child.container.nodes[0].name == "size"
+	})
+}

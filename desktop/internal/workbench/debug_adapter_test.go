@@ -161,6 +161,24 @@ func serveFixtureAdapter(input io.Reader, output io.Writer, workspace string, si
 					map[string]any{"name": "items", "value": "List(250)", "type": "List", "variablesReference": 200, "indexedVariables": 250},
 					map[string]any{"name": "label", "value": "\"x\"", "type": "string", "variablesReference": 0},
 				}})
+			case 316:
+				respond(map[string]any{"variables": []any{
+					map[string]any{"name": "paths", "type": "String[]", "value": "paths", "variablesReference": 317, "indexedVariables": 1},
+					map[string]any{"name": "boxes", "type": "Box[]", "value": "boxes", "variablesReference": 318, "indexedVariables": 250},
+					map[string]any{"name": "mixed", "type": "Object[]", "value": "mixed", "variablesReference": 319, "indexedVariables": 1},
+				}})
+			case 317, 319:
+				expr := "paths[0]"
+				if arguments.Reference == 319 {
+					expr = "mixed[0]"
+				}
+				respond(map[string]any{"variables": []any{map[string]any{"name": "0", "value": "prior", "type": "String", "evaluateName": expr, "variablesReference": 0}}})
+			case 318:
+				var rows []any
+				for i := arguments.Start; i < arguments.Start+arguments.Count && i < 250; i++ {
+					rows = append(rows, map[string]any{"name": strconv.Itoa(i), "type": "Box", "value": "Box", "variablesReference": 311})
+				}
+				respond(map[string]any{"variables": rows})
 			case 312:
 				// No child counts and no slice support, like a large object.
 				if arguments.Count != 0 || arguments.Start != 0 || arguments.Filter != "" {

@@ -54,23 +54,27 @@ type debugVarNode struct {
 	registers bool
 }
 
-// debugExpansion keeps only expanded paths, never stale adapter references.
-type debugExpansion map[string]debugExpansion
+// debugExpansion keeps a bounded page count and expanded paths, never stale
+// adapter references or page cursors.
+type debugExpansion struct {
+	pages    int
+	children map[string]debugExpansion
+}
 
 func (node *debugVarNode) expandedChildren() debugExpansion {
 	if !node.expanded || node.container == nil {
-		return nil
+		return debugExpansion{}
 	}
-	var paths debugExpansion
+	saved := debugExpansion{pages: len(node.container.page.LoadedPages)}
 	for _, child := range node.container.nodes {
 		if child.expanded {
-			if paths == nil {
-				paths = make(debugExpansion)
+			if saved.children == nil {
+				saved.children = make(map[string]debugExpansion)
 			}
-			paths[child.name] = child.expandedChildren()
+			saved.children[child.name] = child.expandedChildren()
 		}
 	}
-	return paths
+	return saved
 }
 
 // debugVarContainer is the children of one node and their page cursor.
@@ -493,12 +497,19 @@ func (a *App) reduceDebugVariablePage(p *project, node *debugVarNode, requested 
 						continue
 					}
 					container.seen[key] = struct{}{}
+					// A matching array component takes adapter value text. Parsing it as
+					// source would reinterpret escapes. A heterogeneous element may
+					// still need the indexed expression, as may a collection accessor.
+					suggestion := variable.EditSuggestion
+					if component, array := strings.CutSuffix(node.typeName, "[]"); array && (component == variable.Type || variable.Type == "") {
+						suggestion = [2]string{}
+					}
 					container.nodes = append(container.nodes, &debugVarNode{
 						name: variable.Name, value: variable.Value, typeName: variable.Type, evaluateName: variable.EvaluateName,
-						editSuggestion: variable.EditSuggestion, deferred: variable.Lazy, ref: variable.VariablesReference, named: variable.NamedVariables, indexed: variable.IndexedVariables,
+						editSuggestion: suggestion, deferred: variable.Lazy, ref: variable.VariablesReference, named: variable.NamedVariables, indexed: variable.IndexedVariables,
 						parentRef: container.ref, depth: node.depth + 1,
 					})
-					if paths, reopen := node.reopen[variable.Name]; reopen && !variable.Lazy && node.expanded {
+					if paths, reopen := node.reopen.children[variable.Name]; reopen && !variable.Lazy && node.expanded {
 						child := container.nodes[len(container.nodes)-1]
 						child.reopen = paths
 						a.expandDebugNode(p, child)
@@ -514,8 +525,11 @@ func (a *App) reduceDebugVariablePage(p *project, node *debugVarNode, requested 
 			}
 			if next.Next == nil || finishedBuffer {
 				container.buffered = nil
-				node.reopen = nil
+				node.reopen = debugExpansion{}
 				container.complete = true
+			} else if accept && node.expanded && len(next.LoadedPages) < node.reopen.pages {
+				// Replay only previously visible pages through the new cursor.
+				a.loadDebugContainer(p, node)
 			}
 		}
 	})
