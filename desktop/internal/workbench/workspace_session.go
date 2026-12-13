@@ -252,7 +252,6 @@ func (s *windowSessions) restoreProjects(projects []string, active string) {
 		tab := New(s.options)
 		s.list = append(s.list, tab)
 		tab.reloadPluginLanguages()
-		tab.loadGitHubAccount()
 		tabs[i] = tab
 	}
 	activeIdx := 0
