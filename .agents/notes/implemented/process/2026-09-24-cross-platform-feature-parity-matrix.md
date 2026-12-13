@@ -19,7 +19,7 @@ Viva 桌面端在 macOS、Windows 和 Linux 上共用同一套界面，但 Rust 
 - `scripts/platform-feature-matrix/verify-platform-feature-matrix.sh` 只校验源数据及证据路径，适合作为本地和 PR gate。
 - `docs/development/platform-parity.md` 说明矩阵的使用规则；仓库根目录 `AGENTS.md` 只负责把贡献者引到 `develop-lithe` Skill，避免规则正文出现第二份副本。功能 PR 必须更新源数据，不得直接手改生成视图。
 - `.github/workflows/verify-platform-feature-matrix.yml` 对符合路径条件的 PR、`main` 推送和手动运行执行校验，上传 HTML、JSON、Markdown、CSV 视图，方便在线查看和下载。
-- `scripts/platform-feature-matrix/verify-platform-feature-matrix-change.sh` 检查平台实现路径（包括 Viva 的 `desktop/`）变更是否同时更新矩阵；评审人可对没有用户可见变化的纯重构添加 `matrix-exempt`。只有一行应用版本与匹配的新说明时，由发版分类器核实两份文件，不要求改写能力记录。
+- `scripts/platform-feature-matrix/verify-platform-feature-matrix-change.sh` 检查平台实现路径（包括 Viva 的 `desktop/`）变更是否同时更新矩阵；评审人可对没有用户可见变化的纯重构添加 `matrix-exempt`。只有一行应用版本与匹配的新说明时，按[评审与合入证据](2026-12-12-pr-review-and-merge-evidence.md)核实两份文件，不要求改写能力记录。
 - 矩阵按三个平台的代码入口和共享契约盘点。实现状态不是实机验收结论，能力点的 `verificationStatus` 仍需后续跨平台验证推进。
 
 实现状态由 metadata 定义，包括 `implemented`、`partial`、`missing`、`platform-specific` 和 `unassessed`。原有的 `plugin-provided` 状态已删除：具体插件提供的能力不进宿主矩阵，由插件仓库维护自己的矩阵，见 [插件的测试、功能矩阵和翻译只在插件仓库](../architecture/2026-11-14-plugin-owned-tests-matrix-i18n.md)。验证状态分为 `verified`、`pending` 和 `not-applicable`。矩阵行按“一个可单独验收的用户能力”拆分，`area` 和 `group` 只用于导航，不作为状态统计单位。只有 `implemented` 与 `verified` 同时成立才表示已经验收，避免把“有文件”误报成“跨平台可用”。

@@ -67,7 +67,7 @@ YAML 表单时，`gh` 列不出任何模板，反复重试 `--template` 也没�
 
 仓库的 Issue 门禁（见 `.agents/notes/implemented/process/2026-10-01-issue-form-enforcement.md`）
 接受两种表单证明：`issue-form:*` 标签，或正文包含某个表单全部必填字段的
-`### 字段名`。按表单逐字段生成正文，维护者拿到的信息与网页表单相同，Bot 也会
+`### 字段名`。按表单逐字段生成正文，维护者拿到的信息与网页表单相同，[分诊规则](../../../../scripts/ci/lithe-issue-triage/rules.mjs)会
 按正文里的优先级、平台、模块和标题前缀自动打分派标签。因此原生模板不可用时，
 用 `gh issue create --body-file` 提交按表单生成的正文。
 
@@ -95,8 +95,8 @@ gh issue create --repo 1lck/Lithe-IDEA \
 ```
 
 以上命令是占位示例，标题和文件路径替换成本次实际内容。不要用 `--label` 添加
-`issue-form:*`；`P*`、`platform:*`、`area:*`、`bug`、`enhancement` 由 Bot 按正文
-自动维护，提交后回读确认，Bot 未处理且当前账号有权限时再按下文补普通标签。
+`issue-form:*`；`P*`、`platform:*`、`area:*`、`bug`、`enhancement` 由工作流按正文
+自动维护，提交后回读确认，工作流未处理且当前账号有权限时再按下文补普通标签。
 
 ### 何时改用网页表单
 

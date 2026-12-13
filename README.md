@@ -280,7 +280,7 @@ node scripts/i18n/generate-i18n.mjs --check
 ```
 
 - Validate plugin contract and SDK changes in [Lithe-core-rust](https://github.com/Lithe-IDEA/Lithe-core-rust), and plugin tests in their own repositories.
-- Read [AGENTS.md](./AGENTS.md) and its development rules before contributing, and include your verification scope and platform status in PRs.
+- See [Contributing](./CONTRIBUTING.md) for PR evidence, independent review and merge checks. [AGENTS.md](./AGENTS.md) directs coding agents to the relevant development rules.
 
 </details>
 

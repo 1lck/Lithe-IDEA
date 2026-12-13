@@ -3,7 +3,7 @@ name: Desktop CI
 on:
   pull_request:
     branches: [main]
-    # ready_for_review runs the macOS lane that drafts defer.
+    # Ready runs both native lanes deferred by ordinary Drafts.
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches:
@@ -183,6 +183,9 @@ jobs:
 
       - name: Run script tests
         run: |
+          node --test --test-timeout=60000 \
+            scripts/ci/desktop-ci/verify-guides.test.mjs \
+            .agents/skills/lithe-code-review/scripts/check-merge.test.mjs
           node --test \
             scripts/release/notes/test-validate-stable-release-notes.mjs \
             scripts/desktop/package-desktop.test.mjs \
