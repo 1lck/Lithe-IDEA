@@ -137,8 +137,42 @@ func TestVisualDocCommentRenderingAndHoverHTML(t *testing.T) {
 				return session.Driver(), session.Close, nil
 			})
 			h.app.editor.docComments.scanDelay = -1
+			annotation := filepath.Join(root, "Demo.java")
+			const demo = `public @interface Demo {
+    /** First member documentation. */
+    String staticName() default "";
+    /**
+     * Constructor annotations.
+     */
+    AnyAnnotation[] onConstructor() default {};
+}
+`
+			if err := os.WriteFile(annotation, []byte(demo), 0o600); err != nil {
+				t.Fatal(err)
+			}
 			h.open(root)
 			p := h.app.project
+			h.app.openFile(p, annotation)
+			h.await("Demo.java member Javadoc rendered", func() bool {
+				d := p.docs.byPath(annotation)
+				if d == nil || d.view.ActiveDocBlockCount() != 2 {
+					return false
+				}
+				first, ok := d.view.RenderedDocBlockText(1)
+				second, ready := d.view.RenderedDocBlockText(3)
+				return ok && ready && strings.Contains(first, "First member") && strings.Contains(second, "Constructor annotations")
+			})
+			for _, mode := range []string{"reading", "source"} {
+				if mode == "source" {
+					p.docs.byPath(annotation).view.SetAllDocBlocksRendered(false)
+				}
+				h.app.invalidator.Invalidate()
+				h.settleChain()
+				if err := session.Screenshot(filepath.Join(out, "doc-comments-annotation-"+mode+"-"+tc.name+".png")); err != nil {
+					t.Fatal(err)
+				}
+			}
+
 			h.app.openFile(p, path)
 			h.await("ArrayList.java rendered doc comment ready", func() bool {
 				d := p.docs.byPath(path)

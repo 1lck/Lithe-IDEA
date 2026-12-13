@@ -54,7 +54,6 @@ func ExtractDocComments(ctx context.Context, syn *Syntax, text rope.Rope, maxByt
 	}
 
 	isRust := syn.language != nil && syn.language.ID == "rust"
-	isJava := syn.language != nil && syn.language.ID == "java"
 	tz := syn.grammar.NewTokenizer()
 	var (
 		state     *textmate.StateStack
@@ -229,7 +228,7 @@ func ExtractDocComments(ctx context.Context, syn *Syntax, text rope.Rope, maxByt
 		if dialects.Block == "" {
 			continue
 		}
-		if !opensBlockDocComment(trimmed, openScopes, isRust, isJava) {
+		if !opensBlockDocComment(trimmed, openScopes, isRust) {
 			continue
 		}
 		if !allRangeInBlockComment(tokens, len(lineBuf), startCol, endCol) {
@@ -389,7 +388,7 @@ func matchLineDocPrefix(trimmed []byte, scopes *textmate.ScopeStack, isRust bool
 	return "", false
 }
 
-func opensBlockDocComment(trimmed []byte, scopes *textmate.ScopeStack, isRust, isJava bool) bool {
+func opensBlockDocComment(trimmed []byte, scopes *textmate.ScopeStack, isRust bool) bool {
 	if len(trimmed) < 3 {
 		return false
 	}
@@ -407,14 +406,6 @@ func opensBlockDocComment(trimmed []byte, scopes *textmate.ScopeStack, isRust, i
 		return false
 	}
 	if outermostBlockCommentIsDoc(scopes) {
-		return true
-	}
-	// The bundled Java grammar matches "@interface Name" as an annotation before the class
-	// pattern, so the body of an annotation type keeps the generic comment.block.java scope
-	// instead of comment.block.javadoc.java. Javadoc is defined by its /** shell rather than by
-	// the grammar's scope name, so accept it whenever the tokenizer still reports a real block
-	// comment (a /** inside a string or text block is not one).
-	if isJava && isStar && blockCommentDepth(scopes) > 0 {
 		return true
 	}
 	// The bundled Rust TextMate grammar tags /*! as comment.block.rust rather than
