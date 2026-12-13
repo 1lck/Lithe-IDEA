@@ -92,7 +92,7 @@ type layoutMemory struct {
 	// paint began, and keyedFrame that one did before this paint.
 	splits            map[string]splitMemo
 	keyed, keyedFrame bool
-	writer layoutWriter
+	writer            layoutWriter
 	// chosen are the sizes views keep themselves (chosenSize).
 	chosen map[string]chosenMemo
 	// shell is what the window last knew of the workbench's chosen sizes and tabs.
@@ -101,14 +101,14 @@ type layoutMemory struct {
 
 // Only pending changes are protected here. Disk I/O never holds the queue lock.
 type layoutWriter struct {
-	mu sync.Mutex
+	mu      sync.Mutex
 	pending savedLayoutMemory
 	running bool
 }
 
 var (
-	layoutMemoryMu sync.Mutex
-	layoutMemorySeq atomic.Uint64
+	layoutMemoryMu      sync.Mutex
+	layoutMemorySeq     atomic.Uint64
 	layoutMemoryWritten = map[string]uint64{}
 )
 
