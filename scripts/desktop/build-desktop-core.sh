@@ -505,7 +505,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # silently refreshes stale index stat caches (#323), file-menu-context-v1 includes conflicted
 # (#326), Go plugin SDK supports litheBuild v0/v1 (#325), and git-host removes Windows process
 # snapshot, pipe polling, and launcher overhead (#2864, #327).
-PINNED_CORE_REVISION="f477c21b6d2d1b8365b8da5833a89df96cab1c99"
+# Packaged build providers can declare managed helper commands (Core #337).
+PINNED_CORE_REVISION="5486fdda80c564e014e2a8cfa6110d395f59d9fa"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
