@@ -21,6 +21,16 @@ test("ready PRs and main pushes require every lane to pass", { timeout: 1000 }, 
   }
 });
 
+// Ready supersedes the Draft run on the same head. A cancelled Draft
+// must not publish a separate red summary after the Ready run has begun.
+test("only a cancelled Draft may omit the aggregate job", { timeout: 1000 }, () => {
+  const workflow = readFileSync(new URL("../../../.github/workflows/desktop-ci.yml", import.meta.url), "utf8")
+    .replaceAll("\r\n", "\n");
+  const gate = workflow.split("\n  gate:\n")[1]?.split(/\n  [\w-]+:\n/)[0];
+  assert.equal(gate?.match(/^    if: (.+)$/m)?.[1],
+    "always() && (github.event_name != 'pull_request' || github.event.pull_request.draft != true || !cancelled())");
+});
+
 test("drafts defer only native lanes and still require all Linux lanes", { timeout: 1000 }, () => {
   const needs = passed();
   needs.macos.result = "skipped";

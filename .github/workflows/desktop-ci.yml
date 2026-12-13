@@ -807,8 +807,9 @@ jobs:
   gate:
     name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true && 'Desktop CI draft' || 'Desktop CI gate' }}
     needs: [prepare, pins, linux, linux-test, remote-server, macos, windows]
-    # Aggregate failures as well as successes; missing dependencies fail closed.
-    if: always()
+    # Ready and main must report even on failure. When Ready supersedes a
+    # Draft on the same head, do not leave a failing Draft summary behind.
+    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft != true || !cancelled())
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
