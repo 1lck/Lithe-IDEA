@@ -165,12 +165,17 @@ func TestVisualAgents(t *testing.T) {
 			}
 			agentsWindow(false)
 			shot("chat-tab-wide")
-			v.inspectorOpen = true
+			done.inspector.open = true
 			shot("chat-tab-inspector")
-			v.inspectorOpen = false
+			done.inspector.open = false
 			v.history = sampleAgentHistory(root, time.Now())
 			shot("chat-tab-history")
 			agentsWindow(true)
+			// The tab's plan and changes are its own: the tool window beside it keeps showing its
+			// conversation without them.
+			done.inspector.open = true
+			shot("chat-tab-inspector-beside-sidebar")
+			done.inspector.open = false
 			// The next prompt with a pasted picture and a project file attached.
 			done.prompt = "Round the invoice the same way"
 			done.attachments = []string{filepath.Join(pasted, "paste-1.png"), filepath.Join(root, "src", "order.go")}

@@ -17,7 +17,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
-	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/textview"
 )
@@ -133,15 +132,9 @@ type agentsState struct {
 	// thumbs are what the attachment chips show of the paths attached
 	// (agents_attachments.go).
 	thumbs agentThumbs
-	// inspectorOpen shows the plan and changes beside the conversation when the root is wide.
-	inspectorOpen bool
-	// inspectorWidth and inspectorSplit track the docked panel.
-	inspectorWidth     float32
-	inspectorSplit     ui.SplitterState
-	inspectorBodyRect  gfx.Rect
-	inspectorBodyWidth float32
-	inspectorDerived   float32
-	inspectorBodyDraw  func(*ui.DrawContext)
+	// inspector is the plan and changes of the conversation the tool window shows; each editor
+	// tab keeps its own (agentConversation.inspector), so toggling one leaves the others be.
+	inspector agentInspector
 	// menuFor is the conversation whose editor tab opened the menu that is open, for the menus
 	// of an editor tab.
 	menuFor *agentConversation
@@ -212,6 +205,9 @@ type agentConversation struct {
 	questionGutter    bool
 	// answering is the permission request whose answer is on its way.
 	answering string
+	// inspector is the plan and changes of the editor tab showing the conversation; the tool
+	// window uses agentsState.inspector instead (agentInspectorOf).
+	inspector agentInspector
 	// alertedRequests tracks permission and question request IDs already seen by the background
 	// alert notifier so each waiting request notifies at most once (agents_attention.go).
 	alertedRequests map[string]bool
