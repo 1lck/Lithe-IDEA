@@ -31,7 +31,6 @@ type gitDocumentConflicts struct {
 	first      bool
 	refocus    bool
 	lines      []int
-	blocks     []gitMergeBlock
 	truncated  bool
 	// failed says the scan of version did not finish, so lines says nothing about it.
 	failed bool
@@ -72,7 +71,7 @@ func (a *App) scheduleGitDocumentConflicts(p *project, d *document, immediate bo
 	s.dispose()
 	s.version, s.computed, s.pending, s.failed = version, true, true, false
 	// Old positions cannot be used against newly edited text.
-	s.lines, s.blocks = nil, nil
+	s.lines = nil
 	gen := s.generation
 	if immediate || s.debounce < 0 {
 		a.runGitDocumentConflicts(p, d, gen)
@@ -100,11 +99,6 @@ func (a *App) runGitDocumentConflicts(p *project, d *document, gen uint64) {
 		ctx = core.AutomaticRefresh(ctx)
 		source := before.Bytes()
 		result, err := kernel.FindEditorText(ctx, source, core.EditorFindRequest{Query: gitConflictQuery, Regex: true, CaseSensitive: true})
-		var blocks []gitMergeBlock
-		var mergeErr error
-		if err == nil {
-			blocks, mergeErr = findGitMergeBlocks(ctx, kernel, source, result)
-		}
 		lines := make([]int, len(result.Matches))
 		for index, match := range result.Matches {
 			lines[index] = before.LineOf(match.Start)
@@ -127,10 +121,7 @@ func (a *App) runGitDocumentConflicts(p *project, d *document, gen uint64) {
 				}
 				return
 			}
-			if mergeErr != nil && !errors.Is(mergeErr, context.Canceled) {
-				a.backgroundFailed("git_merge_ranges", mergeErr)
-			}
-			s.lines, s.truncated, s.blocks = lines, result.Truncated, blocks
+			s.lines, s.truncated = lines, result.Truncated
 			if s.first {
 				s.first = false
 				if len(lines) > 0 && p.selectedDocument(p.docs.group) == d {

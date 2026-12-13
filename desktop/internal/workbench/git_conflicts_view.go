@@ -32,7 +32,9 @@ type gitConflictSelection struct {
 	loading  bool
 	failed   bool
 	applying bool
-	preview  gitMergePreview
+	merge    gitMergeState
+	// mergeGaps are the input of the gap by the ours side and the gap by the theirs side.
+	mergeGaps [2]gitMergeGapState
 }
 
 func (r *gitConflictDialog) rowID(path string) int {
@@ -47,11 +49,35 @@ func (r *gitConflictDialog) rowID(path string) int {
 	return id
 }
 
+// release lets go of the selection: its merge stops reading layouts and closes its side editors,
+// and the document loses the tints of the conflict blocks. The debugger's paused line, which
+// shares those tints, is handed to the view again on its next paint.
+func (r *gitConflictDialog) release(p *project) {
+	s := r.selection
+	if s == nil {
+		return
+	}
+	s.merge.dispose()
+	if d := p.docs.find(s.document); d != nil && s.merge.highlighted != nil {
+		d.view.SetLineHighlights(nil)
+		d.debugGutter.executionSet = false
+	}
+	s.merge.highlighted = nil
+	r.selection = nil
+}
+
+// reset closes the dialog and forgets it.
+func (r *gitConflictDialog) reset(p *project) {
+	r.release(p)
+	*r = gitConflictDialog{}
+}
+
 func (a *App) showGitConflicts(p *project) {
 	if a.project != p || p.remote != nil || p.gitHistory.operation.Kind == "" {
 		return
 	}
 	a.performed("git.conflict.show", surfaceButton)
+	p.gitHistory.conflicts.reset(p)
 	p.gitHistory.conflicts = gitConflictDialog{open: true, root: p.historyOperationRoot(), staged: len(p.gitHistory.operation.ConflictedPaths) == 0}
 }
 
@@ -60,6 +86,7 @@ func (a *App) selectGitConflict(p *project, relative string) {
 	if a.project != p || !r.open || r.root != p.historyOperationRoot() {
 		return
 	}
+	r.release(p)
 	r.selection = &gitConflictSelection{path: relative, loading: true}
 	a.openGitConflict(p, r.root, relative, r.selection)
 }
@@ -177,6 +204,6 @@ func (a *App) drawGitConflictDialog(p *project) {
 		}
 	})
 	if closed || !r.open {
-		ui.After(func() { p.gitHistory.conflicts = gitConflictDialog{} })
+		ui.After(func() { p.gitHistory.conflicts.reset(p) })
 	}
 }

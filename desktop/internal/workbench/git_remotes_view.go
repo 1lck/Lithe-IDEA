@@ -58,6 +58,14 @@ func (a *App) drawGitRemotesDialog(p *project) {
 			}
 		})
 	}, func() {
+		if a.canManageGitTracking(p) {
+			if ui.Button(i18n.Shared(lang, "desktop.git.branchTracking")).Outline().Disabled(s.loading).Clicked() {
+				ui.After(func() {
+					a.closeGitRemotes(p)
+					a.openGitTracking(p, surfaceButton, "")
+				})
+			}
+		}
 		if ui.Button(i18n.Shared(lang, "desktop.gitRemotes.close")).Primary().Clicked() {
 			ui.After(func() { a.closeGitRemotes(p) })
 		}

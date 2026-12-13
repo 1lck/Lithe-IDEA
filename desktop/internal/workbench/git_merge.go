@@ -2,92 +2,200 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"slices"
-	"sort"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
 
-// Keep marker-like lines out of every body, including the diff3 ancestor.
-// editor.find returns whole matches only. Prefix matches give the byte offsets
-// of the two bodies without transporting captures or decoding text in Go.
+// This file is the model of the three-pane merge of the conflict dialog. The left and right
+// panes hold the whole ours and theirs versions of the file as the index keeps them; the centre is
+// the working document itself, with Git's conflict markers. Core lays the three out with
+// diff.mergeLayout: which lines of each side match which lines of the result, what each side
+// changed against the common ancestor, and which conflict blocks it can resolve on its own. The
+// layout is read again whenever the document changes, and every acceptance replaces a whole block,
+// markers included, in one undoable edit of the document.
+
+// gitMergeKernel is what the merge view asks Core for.
+type gitMergeKernel interface {
+	GitConflictVersions(ctx context.Context, root, path string) (core.GitConflictVersions, error)
+	MergeLayout(ctx context.Context, request core.MergeLayoutRequest) (core.MergeLayout, error)
+}
+
+// gitMergeChoice is what an acceptance puts in place of a conflict block.
+type gitMergeChoice int
+
 const (
-	gitMergeOpen       = `^<<<<<<< [^\r\n]+\r?\n`
-	gitMergeBody       = `(?:^(?:[<=>|]{0,6}(?:[^<=>|\n][^\n]*)?)\n)*`
-	gitMergeBase       = `(?:^\|{7} [^\r\n]+\r?\n` + gitMergeBody + `)?`
-	gitMergeDivider    = `^=======\r?\n`
-	gitMergeClose      = `^>>>>>>> [^\r\n]+(?:\r?\n|\z)`
-	gitMergeLeft       = gitMergeOpen + gitMergeBody
-	gitMergeRightStart = gitMergeLeft + gitMergeBase + gitMergeDivider
-	gitMergeRight      = gitMergeRightStart + gitMergeBody
-	gitMergeFull       = gitMergeRight + gitMergeClose
+	gitMergeOurs gitMergeChoice = iota
+	gitMergeTheirs
+	// gitMergeOursThenTheirs and gitMergeTheirsThenOurs keep both sides, in that order.
+	gitMergeOursThenTheirs
+	gitMergeTheirsThenOurs
+	// gitMergeResolved is the text Core resolved the block to, for blocks it could resolve.
+	gitMergeResolved
 )
 
-type gitMergeBlock struct {
-	whole, ours, theirs core.EditorByteRange
+// gitMergeState is the merge of one selected conflict file.
+type gitMergeState struct {
+	// requested says the index versions were asked for; loaded that they arrived, failed that
+	// they could not be read, so the dialog shows the result alone.
+	requested, loaded, failed bool
+	versions                  core.GitConflictVersions
+	// ours and theirs are the read-only editors of the two sides, made when the versions arrive.
+	ours, theirs *gitMergePane
+	// layout is Core's layout of the document at revision version with ignoreWhitespace as
+	// laidOutWhitespace; nil before the first one arrived. pending says a layout is being read,
+	// layoutFailed that the one of version could not be.
+	layout            *core.MergeLayout
+	version           int
+	laidOutWhitespace bool
+	pending           bool
+	layoutFailed      bool
+	generation        uint64
+	cancel            context.CancelFunc
+	// ignoreWhitespace is the toggle of the toolbar: Core then treats blocks that differ only in
+	// whitespace as resolvable and aligns lines regardless of whitespace.
+	ignoreWhitespace bool
+	// left and right map lines between each side and the result for the scroll and the bands.
+	left, right diffLayout
+	// resultY is the centre's scroll at the last sync, so the sync sees which pane moved.
+	resultX, resultY float32
+	// highlighted is the layout the centre's tints were made from.
+	highlighted *core.MergeLayout
 }
 
-func findGitMergeBlocks(ctx context.Context, kernel editorFindKernel, source []byte, navigation core.EditorFindResult) ([]gitMergeBlock, error) {
-	if navigation.Truncated || len(navigation.Matches) == 0 {
-		return nil, nil
+// dispose stops the layout being read, so a closed or replaced selection publishes nothing.
+func (m *gitMergeState) dispose() {
+	m.generation++
+	if m.cancel != nil {
+		m.cancel()
+		m.cancel = nil
 	}
-	blocks := make([]gitMergeBlock, len(navigation.Matches))
-	for i, query := range []string{gitMergeFull, gitMergeOpen, gitMergeLeft, gitMergeRightStart, gitMergeRight} {
-		if err := ctx.Err(); err != nil {
-			return nil, err
+	m.pending = false
+	for _, pane := range []*gitMergePane{m.ours, m.theirs} {
+		if pane != nil {
+			pane.view.Close()
 		}
-		result, err := kernel.FindEditorText(ctx, source, core.EditorFindRequest{Query: query, Regex: true, CaseSensitive: true})
-		if err != nil {
-			return nil, err
+	}
+	m.ours, m.theirs = nil, nil
+}
+
+// fresh says the layout describes the document as it is now, so its byte ranges may be edited.
+func (m *gitMergeState) fresh(d *document) bool {
+	return m.layout != nil && !m.pending && m.version == d.view.Revision() && m.laidOutWhitespace == m.ignoreWhitespace
+}
+
+// resolvable counts the blocks Core resolved on its own.
+func (m *gitMergeState) resolvable() int {
+	if m.layout == nil {
+		return 0
+	}
+	n := 0
+	for _, b := range m.layout.Blocks {
+		if b.Resolution != nil {
+			n++
 		}
-		if result.Truncated || len(result.Matches) != len(blocks) {
-			return nil, nil
-		}
-		for j, m := range result.Matches {
-			b := &blocks[j]
-			if m.Start != navigation.Matches[j].Start || m.Start < 0 || m.End <= m.Start || m.End > len(source) {
-				return nil, nil
+	}
+	return n
+}
+
+// gitMergeFragments turns one side's fragments into the spans a diff layout maps lines with:
+// before is the side, after the result.
+func gitMergeFragments(side core.MergeSide) diffLayout {
+	l := diffLayout{split: true, fragments: make([]diffFragment, len(side.Fragments))}
+	for i, f := range side.Fragments {
+		l.fragments[i] = diffFragment{before: diffSpan{f.Side[0], f.Side[1]}, after: diffSpan{f.Result[0], f.Result[1]}}
+	}
+	return l
+}
+
+// requestGitMergeVersions reads the index versions of the selected file once.
+func (a *App) requestGitMergeVersions(p *project, root string, s *gitConflictSelection) {
+	m := &s.merge
+	kernel, ok := a.kernel.(gitMergeKernel)
+	if m.requested || !ok {
+		m.failed = m.failed || !ok
+		return
+	}
+	m.requested = true
+	relative := s.path
+	a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
+		versions, err := kernel.GitConflictVersions(ctx, root, relative)
+		return func(a *App) {
+			r := &p.gitHistory.conflicts
+			if a.project != p || !r.open || r.selection != s || r.root != root {
+				return
 			}
-			switch i {
-			case 0:
-				if m != navigation.Matches[j] || j > 0 && m.Start < blocks[j-1].whole.End {
-					return nil, nil
+			if err != nil {
+				m.failed = true
+				// log-exempt: 用户取消：对话框关闭或选择了别的文件。
+				if !errors.Is(err, context.Canceled) {
+					a.backgroundFailed("git_conflict_versions", err)
 				}
-				b.whole = m
-			case 1:
-				b.ours.Start = m.End
-			case 2:
-				b.ours.End = m.End
-			case 3:
-				b.theirs.Start = m.End
-			case 4:
-				b.theirs.End = m.End
-				if b.ours.Start > b.ours.End || b.ours.End >= b.theirs.Start || b.theirs.Start > b.theirs.End || b.theirs.End >= b.whole.End {
-					return nil, nil
-				}
+				return
 			}
+			m.versions, m.loaded = versions, true
+			m.ours = a.gitMergePane(s, versions.Ours, true)
+			m.theirs = a.gitMergePane(s, versions.Theirs, false)
 		}
-	}
-	return blocks, nil
+	})
 }
 
-func (d *document) currentGitMerge() *gitMergeBlock {
-	s := &d.gitConflicts
-	if !s.computed || s.pending || s.failed || s.version != d.view.Revision() || len(s.blocks) == 0 {
-		return nil
+// scheduleGitMergeLayout reads the layout of the document again when it changed since the last
+// one, or the whitespace toggle did.
+func (a *App) scheduleGitMergeLayout(p *project, d *document, s *gitConflictSelection) {
+	m := &s.merge
+	kernel, ok := a.kernel.(gitMergeKernel)
+	if !ok || !m.loaded || m.pending {
+		return
 	}
-	line, _ := d.view.Caret()
-	index := sort.SearchInts(s.lines, line)
-	if index > 0 && d.view.TextSnapshot().LineStart(line) < s.blocks[index-1].whole.End {
-		index--
+	version, whitespace := d.view.Revision(), m.ignoreWhitespace
+	if m.version == version && m.laidOutWhitespace == whitespace && (m.layout != nil || m.layoutFailed) {
+		return
 	}
-	return &s.blocks[index%len(s.blocks)]
+	text := d.view.TextSnapshot()
+	request := core.MergeLayoutRequest{Ours: deref(m.versions.Ours), Theirs: deref(m.versions.Theirs), Base: m.versions.Base, IgnoreWhitespace: whitespace}
+	m.pending = true
+	m.generation++
+	gen := m.generation
+	m.cancel = a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
+		ctx = core.AutomaticRefresh(ctx)
+		request.Result = text.String()
+		layout, err := kernel.MergeLayout(ctx, request)
+		return func(a *App) {
+			if m.generation != gen {
+				return
+			}
+			m.cancel, m.pending = nil, false
+			m.version, m.laidOutWhitespace = version, whitespace
+			if err != nil {
+				m.layoutFailed = true
+				// log-exempt: 用户取消：文档又改了或对话框已关闭。
+				if !errors.Is(err, context.Canceled) {
+					a.backgroundFailed("git_merge_layout", err)
+				}
+				return
+			}
+			m.layout, m.layoutFailed = &layout, false
+			m.left, m.right = gitMergeFragments(layout.Ours), gitMergeFragments(layout.Theirs)
+			a.invalidator.Invalidate()
+		}
+	})
 }
 
-func (a *App) canAcceptGitMerge(p *project, d *document, selection *gitConflictSelection, b *gitMergeBlock) bool {
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// canAcceptGitMerge says the selected file's document may take an acceptance now: the dialog
+// still shows it, the file is still conflicted, and the layout describes the text as it is.
+func (a *App) canAcceptGitMerge(p *project, d *document, selection *gitConflictSelection) bool {
 	r := &p.gitHistory.conflicts
 	if a.project != p || !r.open || r.selection != selection || selection.document != d.id || p.docs.find(d.id) != d || r.resolving || r.root != p.historyOperationRoot() || filepath.Join(r.root, filepath.FromSlash(selection.path)) != d.path {
 		return false
@@ -96,30 +204,70 @@ func (a *App) canAcceptGitMerge(p *project, d *document, selection *gitConflictS
 	if r.staged {
 		paths = p.gitHistory.markerPaths
 	}
-	return !d.saving && !d.conflicted && !d.view.ReadOnly() && !d.view.IsComposing() && b != nil && d.currentGitMerge() == b && slices.Contains(paths, selection.path)
+	return !selection.applying && !d.saving && !d.conflicted && !d.view.ReadOnly() && !d.view.IsComposing() && selection.merge.fresh(d) && slices.Contains(paths, selection.path)
 }
 
-func (a *App) acceptGitMerge(p *project, d *document, selection *gitConflictSelection, b *gitMergeBlock, ours bool) {
-	if selection.applying || !a.canAcceptGitMerge(p, d, selection, b) {
+// gitMergeText is what choice puts in place of block b of text.
+func gitMergeText(text string, b core.MergeBlock, choice gitMergeChoice) (string, bool) {
+	ours, theirs := text[b.Ours.Bytes[0]:b.Ours.Bytes[1]], text[b.Theirs.Bytes[0]:b.Theirs.Bytes[1]]
+	switch choice {
+	case gitMergeOurs:
+		return ours, true
+	case gitMergeTheirs:
+		return theirs, true
+	case gitMergeOursThenTheirs:
+		return ours + theirs, true
+	case gitMergeTheirsThenOurs:
+		return theirs + ours, true
+	case gitMergeResolved:
+		if b.Resolution != nil {
+			return b.Resolution.Text, true
+		}
+	}
+	return "", false
+}
+
+// acceptGitMerge replaces the conflict blocks listed in blocks with what choice puts there, in
+// one edit the user can undo at once. A block choice leaves as it is, such as one Core did not
+// resolve, is skipped.
+func (a *App) acceptGitMerge(p *project, d *document, selection *gitConflictSelection, blocks []int, choice gitMergeChoice) {
+	if !a.canAcceptGitMerge(p, d, selection) {
 		return
 	}
-	side := b.theirs
-	if ours {
-		side = b.ours
-	}
+	layout := selection.merge.layout
 	before, saved, wrap := d.view.TextSnapshot(), d.view.SavedSnapshot(), d.view.WrapColumns()
 	selection.applying = true
 	a.performed("git.conflict.accept", surfaceButton)
 	a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
-		text, _ := before.Substring(side.Start, side.End)
-		edit := editorview.TextEdit{Range: editorview.Range{Start: b.whole.Start, End: b.whole.End}, Text: text}
-		prepared, err := editorview.PrepareSingleEdit(before, saved, edit, wrap)
+		text := before.String()
+		var edits []editorview.TextEdit
+		for _, i := range blocks {
+			if i < 0 || i >= len(layout.Blocks) {
+				continue
+			}
+			b := layout.Blocks[i]
+			if b.Whole.Bytes[1] > len(text) || b.Theirs.Bytes[1] > len(text) {
+				continue
+			}
+			if replacement, ok := gitMergeText(text, b, choice); ok {
+				edits = append(edits, editorview.TextEdit{Range: editorview.Range{Start: b.Whole.Bytes[0], End: b.Whole.Bytes[1]}, Text: replacement})
+			}
+		}
+		var prepared editorview.PreparedEdit
+		var err error
+		switch len(edits) {
+		case 0:
+		case 1:
+			prepared, err = editorview.PrepareSingleEdit(before, saved, edits[0], wrap)
+		default:
+			prepared, err = editorview.PrepareEdits(before, saved, edits)
+		}
 		if err == nil {
 			err = ctx.Err()
 		}
 		return func(a *App) {
 			selection.applying = false
-			if !a.canAcceptGitMerge(p, d, selection, b) {
+			if len(edits) == 0 || !a.canAcceptGitMerge(p, d, selection) {
 				return
 			}
 			if err != nil {
@@ -134,4 +282,19 @@ func (a *App) acceptGitMerge(p *project, d *document, selection *gitConflictSele
 			a.focusDocument(d.id)
 		}
 	})
+}
+
+// gitMergeBlocks lists every block of the layout, or every block Core resolved when choice is
+// gitMergeResolved.
+func gitMergeBlocks(layout *core.MergeLayout, choice gitMergeChoice) []int {
+	if layout == nil {
+		return nil
+	}
+	var blocks []int
+	for i, b := range layout.Blocks {
+		if choice != gitMergeResolved || b.Resolution != nil {
+			blocks = append(blocks, i)
+		}
+	}
+	return blocks
 }
