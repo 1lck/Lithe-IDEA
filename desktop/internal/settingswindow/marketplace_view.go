@@ -84,10 +84,11 @@ func (w *window) marketplacePage() {
 	ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
 		w.pluginHeader(language)
 		ui.Row().FillWidth().Height(1).Shrink(0).Background(w.pal.line)
+		// Both tabs read the same catalog. Associate the cache with it before either tab loads an icon.
+		if w.marketIcons.catalog != m.search.catalog {
+			w.marketIcons.reset(m.search.catalog)
+		}
 		if w.pluginTab == pluginTabMarketplace {
-			if w.marketIcons.catalog != m.search.catalog {
-				w.marketIcons.reset(m.search.catalog)
-			}
 			w.marketSearch()
 			w.pluginColumns(language, func() { w.marketSidebar(language) }, func() { w.marketDetail(language) })
 		} else {
