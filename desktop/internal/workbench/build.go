@@ -452,12 +452,14 @@ type buildRuntime struct {
 
 type buildProviderLaunchKey struct {
 	settings      string
+	commands      []core.RequiredCommand
+	commandPath   string
 	usesToolchain bool
 	toolchain     toolchain.SourceRevision
 }
 
 func (key buildProviderLaunchKey) equal(other buildProviderLaunchKey) bool {
-	return key.settings == other.settings && key.usesToolchain == other.usesToolchain && key.toolchain.Equal(other.toolchain)
+	return key.settings == other.settings && key.commandPath == other.commandPath && key.usesToolchain == other.usesToolchain && key.toolchain.Equal(other.toolchain)
 }
 
 var errBuildProviderSourceChanged = errors.New("build provider source changed during launch")
@@ -478,14 +480,19 @@ func (a *App) standaloneBuildProvider(ctx context.Context, p *project, instance 
 	}
 	client := r.providers[key]
 	if cached := r.launchKeys[key]; client != nil && !client.Closed() && cached.settings == settingsKey {
-		if !cached.usesToolchain {
+		if !cached.usesToolchain && len(cached.commands) == 0 {
 			r.mu.Unlock()
 			return client, nil
 		}
 		r.mu.Unlock()
-		revision, err := a.buildToolchainSource(ctx, p)
-		if err != nil {
-			return nil, err
+		path := a.buildCommandPath(instance.PluginID, cached.commands)
+		var revision toolchain.SourceRevision
+		if cached.usesToolchain {
+			var err error
+			revision, err = a.buildToolchainSource(ctx, p)
+			if err != nil {
+				return nil, err
+			}
 		}
 		r.mu.Lock()
 		if r.closed || r.detached != detached {
@@ -500,7 +507,7 @@ func (a *App) standaloneBuildProvider(ctx context.Context, p *project, instance 
 			r.mu.Unlock()
 			return nil, errBuildProviderSourceChanged
 		}
-		if !client.Closed() && cached.toolchain.Equal(revision) {
+		if !client.Closed() && cached.commandPath == path && cached.toolchain.Equal(revision) {
 			r.mu.Unlock()
 			return client, nil
 		}
@@ -545,6 +552,15 @@ func (a *App) standaloneBuildProvider(ctx context.Context, p *project, instance 
 		// Core plans no provider process that runs project code in safe mode; the requests
 		// that would reach it already ask to trust the project first.
 		ProjectCodeAllowed: p.trust.allowed(),
+		BuildCommandPath: func(ctx context.Context) (string, error) {
+			requirements, err := a.kernel.CommandInstallerRequirements(ctx, instance.Manifest, archivePlatform())
+			if err != nil {
+				return "", err
+			}
+			launchKey.commands = buildCommands(requirements, instance.BuildSystemID)
+			launchKey.commandPath = a.buildCommandPath(instance.PluginID, launchKey.commands)
+			return launchKey.commandPath, nil
+		},
 		BeforeResolveTool: func(ctx context.Context) error {
 			revision, err := a.buildToolchainSource(ctx, p)
 			if err != nil {
@@ -566,9 +582,10 @@ func (a *App) standaloneBuildProvider(ctx context.Context, p *project, instance 
 	if launchKey.usesToolchain {
 		latest, revisionErr = a.buildToolchainSource(ctx, p)
 	}
+	latestPath := a.buildCommandPath(instance.PluginID, launchKey.commands)
 	r.mu.Lock()
 	open := !r.closed && r.detached == detached && ctx.Err() == nil
-	current := open && revisionErr == nil && launchKey.toolchain.Equal(latest)
+	current := open && launchKey.commandPath == latestPath && revisionErr == nil && launchKey.toolchain.Equal(latest)
 	client = r.providers[key]
 	if current && startErr == nil && client == nil {
 		if r.providers == nil {
@@ -2297,11 +2314,12 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 		execution := buildExecution{}
 		switch launch.Executable.Kind {
 		case "command":
-			executable, lookupErr := exec.LookPath(launch.Executable.Value)
+			executable, environment, lookupErr := a.resolveBuildRunCommand(prepare, captured, launch.Executable.Value, launch.Environment, p.trust.allowed())
 			if lookupErr != nil {
 				return func(a *App) { a.finishBuildError(p, op, lookupErr) }
 			}
 			execution.Executable = executable
+			launch.Environment = environment
 		case "toolchain":
 			selection, selectErr := a.resolveToolchainSelection(prepare, p.root, captured.Root, launch.Executable.Value, "")
 			if selectErr != nil {

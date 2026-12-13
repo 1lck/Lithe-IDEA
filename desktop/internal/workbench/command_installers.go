@@ -21,6 +21,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginruntime"
@@ -137,12 +138,97 @@ func (s settingsCommandInstalls) Missing(ctx context.Context, pluginID string) (
 	return missing, nil
 }
 
+// A run keeps its original executable lookup first. Only the exact command
+// requested by a trusted packaged provider can fall back to its installation.
+func (a *App) resolveBuildRunCommand(ctx context.Context, instance buildInstance, name string, env map[string]string, trusted bool) (string, map[string]string, error) {
+	file, lookupErr := exec.LookPath(name)
+	if lookupErr == nil || !errors.Is(lookupErr, exec.ErrNotFound) || !trusted || !packagedBuildConsumer(instance.Manifest, &instance.BuildSystemID) {
+		return file, env, lookupErr
+	}
+	requirements, err := a.kernel.CommandInstallerRequirements(ctx, instance.Manifest, archivePlatform())
+	if err != nil {
+		return "", env, err
+	}
+	for _, required := range buildCommands(requirements, instance.BuildSystemID) {
+		if required.Command != name {
+			continue
+		}
+		dir := a.buildCommandPath(instance.PluginID, []core.RequiredCommand{required})
+		if dir != "" {
+			file, err := pluginhost.CommandInDirectory(dir, name)
+			return file, pluginbackend.AppendBuildPath(env, dir), err
+		}
+	}
+	return "", env, lookupErr
+}
+
+func buildCommands(requirements core.CommandRequirements, system string) []core.RequiredCommand {
+	var commands []core.RequiredCommand
+	for _, consumer := range requirements.Consumers {
+		if consumer.Kind == "buildProvider" && consumer.ID != nil && *consumer.ID == system {
+			commands = append(commands, consumer.Commands...)
+		}
+	}
+	return commands
+}
+
+// buildCommandPath follows Core's consumer order. Several commands can share
+// one installation. Never search another installer's record for a missing one.
+func (a *App) buildCommandPath(pluginID string, commands []core.RequiredCommand) string {
+	store := a.installedCommands()
+	if store == nil || len(commands) == 0 {
+		return ""
+	}
+	installed := store.Installations(pluginID)
+	var dirs []string
+	for _, required := range commands {
+		if required.Installer == nil {
+			continue
+		}
+		for _, record := range installed {
+			if record.Installer != *required.Installer || slices.Contains(dirs, record.Directory) {
+				continue
+			}
+			if dir := store.ManagedCommandDirectory(pluginID, record, required.Command); dir != "" {
+				dirs = append(dirs, dir)
+			}
+		}
+	}
+	return strings.Join(dirs, string(os.PathListSeparator))
+}
+
+// Core reports both system-command launches and packaged helpers as buildProvider.
+// Preserve the former's normal system-command lookup (including toolDefault).
+func packagedBuildConsumer(manifest json.RawMessage, id *string) bool {
+	var declared struct {
+		BuildSystems []struct {
+			ID       string
+			Provider struct{ Launch struct{ Kind string } }
+		}
+	}
+	if id == nil || json.Unmarshal(manifest, &declared) != nil {
+		return false
+	}
+	for _, system := range declared.BuildSystems {
+		if system.ID == *id {
+			return system.Provider.Launch.Kind == pluginhost.LaunchPackaged
+		}
+	}
+	return false
+}
+
 // found reports whether the launch or agent consumer finds one of commands. Only a launch that
 // would fail for want of a command counts as missing; any other failure is not one an installer
 // fixes.
 func (s settingsCommandInstalls) found(ctx context.Context, pluginID string, manifest json.RawMessage, consumer core.CommandConsumer, commands []string) bool {
 	var err error
 	switch consumer.Kind {
+	case "buildProvider":
+		if packagedBuildConsumer(manifest, consumer.ID) {
+			_, err = pluginhost.ResolveCommand(commands, exec.LookPath)
+			return err == nil || s.app.buildCommandPath(pluginID, consumer.Commands) != ""
+		}
+		_, err = s.app.plugins.Backend.ResolveCommand(pluginID, commands)
 	case "agent":
 		if consumer.ID == nil {
 			return true

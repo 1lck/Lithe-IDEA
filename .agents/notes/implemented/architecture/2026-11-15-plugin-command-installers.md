@@ -39,7 +39,9 @@
 - **记录与查找**（`desktop/internal/pluginhost/commands.go` 的 `CommandStore`）：
   - 受管目录是 `<插件根目录>/.state/<插件 ID>/commands/<安装器 ID>`。
   - 记录文件是 `<插件根目录>/.state/<插件 ID>/commands.json`，读取上限 64 KiB，先写临时文件再改名替换。
-  - 之后的启动通过 `CommandStore.Lookup` 和 `Backend.ResolveCommand` 先在记录的目录里找，再按原来的方式找。
+  - 普通命令启动通过 `CommandStore.Lookup` 和 `Backend.ResolveCommand` 先查 PATH，再查记录的目录。
+  - 打包的构建提供者可以用 `commandInstallers: 1` 的 `buildProvider: true` 声明所需命令。Core 按构建系统和命令分别返回消费者。桌面逐项判断缺失，只把本插件对应安装器内通过路径和可执行文件检查的受管目录追加到该进程的 PATH。把所有记录加到宿主 PATH 会改变其他插件选中的程序，也会把工具默认目录中的无关程序带进来。
+  - 常驻进程无法接收事后修改的环境。工作台在发布进程前和复用时重新检查目录，变化时让旧请求结束，下一次请求使用新进程。受信项目的运行计划找不到裸命令时，只允许回退到该提供者声明的同名命令，并把它的目录追加到运行环境，供脚本查找同目录的解释器。
 - **界面**（`desktop/internal/settingswindow/command_install.go`）：
   - 能力卡片显示“未找到 xxx”和安装按钮。没有卡片的后端命令显示在横幅里。
   - 对话框列出两个位置。工具默认位置探测不到时，该选项不可选并说明原因。
