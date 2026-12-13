@@ -13,7 +13,8 @@ Every timing runner writes these artifacts below `.artifacts/test-stability/`:
 
 [Desktop CI](../../../../.github/workflows/desktop-ci.yml) attempts to upload
 this directory as `core-cache-<OS>-<arch>` at the end of each platform job.
-It can contain only the cache JUnit file if the timed scenarios never ran.
+On macOS and Windows, `timing-wrapper.junit.xml` covers the wrapper fixtures.
+Neither this file nor `core-cache.junit.xml` proves that application tests ran.
 Inspect the test names and per-scenario files, and check the workflow logs
 for skipped or interrupted steps. Screenshots use separate artifacts.
 
@@ -26,13 +27,13 @@ The dashboard separates correctness from performance:
   emitted as a JUnit failure even when the underlying assertion passed.
   A Rust case may carry its own `maxMs` for a scoped integration budget; otherwise
   the report-level value applies. HTML and JUnit use the same effective value.
-- A duration at or above `warnMs` but below `maxMs` is a performance warning.
-  It remains a passing JUnit case but appears in the optimization queue.
-- Faster passing cases are healthy. Skipped cases are reported separately.
+- A passing case at or above `warnMs` but below `maxMs` stays green in JUnit.
+  The dashboard counts it under performance warnings, separately from healthy
+  passes. The total includes skipped cases and shows how many were skipped.
 - Go records the elapsed time reported by `go test -json`, including both
   parent tests and subtests. Parent time already includes its children; sums of
   these rows are not wall-clock duration. Package names distinguish equal test
-  names. Empty matches, unfinished cases, package failures and invalid output
+  names. Empty matches, all-skipped selections, unfinished cases, package failures and invalid output
   fail rather than producing an empty passing report. Output is capped at
   64 MiB. A failed or unconfirmed process-tree cleanup is a failure and is
   recorded explicitly; killing only the direct process is not proof the tree

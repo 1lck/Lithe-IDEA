@@ -105,7 +105,10 @@ states what that means for writing a test.
 
    Without `--base` the gate compares the working tree with `HEAD`; with
    `--base` it compares the committed `HEAD` (or `--head`) with that revision,
-   so use the exact pull request base/head for revision validation. The gate is a ratchet on
+   so use the reviewed revisions for local validation. Desktop CI checks the
+   PR base against the tested merge commit, or the previous and current
+   `main` revisions on push. A manual run has no event baseline.
+   The gate is a ratchet on
    blocking patterns in test code: a pattern is new when the base revision has
    no line with the same rule, enclosing test declaration, and statement text.
    Moving a test between files or re-indenting it is therefore not a violation,
@@ -140,8 +143,8 @@ states what that means for writing a test.
    Replace `TestName` with a real test name. Both wrappers pass `-tags=dev` for
    Viva attribute validation. Run `make check` separately for the default-tag
    package coverage and both buildinfo modes. Go runs serially with `-count=1`
-   and records per-test elapsed time. Zero
-   matching tests, unfinished tests, failures and budget overruns fail the
+   and records per-test elapsed time. Zero matches, an entirely skipped
+   selection, unfinished tests, failures and budget overruns fail the
    runner. A suite deadline stops the process tree; individual durations are
    checked after Go reports them, rather than interrupting a buffered result.
    Parent and subtest durations overlap, so totals are not wall time.

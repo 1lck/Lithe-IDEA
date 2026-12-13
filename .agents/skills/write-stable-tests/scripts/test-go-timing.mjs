@@ -68,7 +68,40 @@ test("Go timing uses reported test duration and keeps package identities", { tim
   assert.match(readFileSync(options.report.replace(/\.json$/, ".junit.xml"), "utf8"), /TestExample\/nested/);
   const html = readFileSync(path.join(path.dirname(options.report), "index.html"), "utf8");
   assert.match(html, /TestExample/);
+  assert.doesNotMatch(html, /全部通过/);
   assert.match(html, /Go 父子测试耗时重叠，不等于墙钟时间/);
+});
+
+test("a selection with only skipped tests cannot provide passing evidence", { timeout: 5000 }, async (t) => {
+  const options = fixture(t);
+  const events = [
+    { Action: "run", Package: "one", Test: "TestNoPlatform" },
+    { Action: "skip", Package: "one", Test: "TestNoPlatform", Elapsed: 0 },
+  ];
+  await assert.rejects(run(options, { runProcessImpl: fake(events) }), /failed or exceeded/);
+  const report = JSON.parse(readFileSync(options.report, "utf8"));
+  assert.deepEqual(report.tests.map((record) => record.status), ["skipped", "error"]);
+  assert.match(report.tests.at(-1).details, /allSkipped=true/);
+  assert.match(readFileSync(options.report.replace(/\.json$/, ".junit.xml"), "utf8"), /errors="1" skipped="1"/);
+});
+
+test("timing summaries separate healthy passes from warnings and skips", { timeout: 5000 }, async (t) => {
+  const options = fixture(t);
+  const events = [
+    { Action: "run", Package: "one", Test: "TestFast" },
+    { Action: "pass", Package: "one", Test: "TestFast", Elapsed: 0.1 },
+    { Action: "run", Package: "one", Test: "TestWarn" },
+    { Action: "pass", Package: "one", Test: "TestWarn", Elapsed: 1 },
+    { Action: "run", Package: "one", Test: "TestOtherOS" },
+    { Action: "skip", Package: "one", Test: "TestOtherOS", Elapsed: 0 },
+  ];
+  const report = await run(options, { runProcessImpl: fake(events) });
+  assert.deepEqual(report.tests.map((record) => record.status), ["passed", "passed", "skipped"]);
+  const html = readFileSync(path.join(path.dirname(options.report), "index.html"), "utf8");
+  assert.match(html, /正常通过<\/span>\s*<strong>1<\/strong>/);
+  assert.match(html, /性能预警<\/span>\s*<strong>1<\/strong>/);
+  assert.match(html, /跳过 1 项/);
+  assert.match(readFileSync(options.report.replace(/\.json$/, ".junit.xml"), "utf8"), /failures="0" errors="0" skipped="1"/);
 });
 
 test("Go timing fails closed on zero matches, malformed output and incomplete tests", { timeout: 5000 }, async (t) => {

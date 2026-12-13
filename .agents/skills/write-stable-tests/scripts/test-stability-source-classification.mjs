@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { classifySource, reconcile, run, runWithCoverage, scanFile } from "./verify-test-stability.mjs";
+import { classifySource, parseDiff, reconcile, run, runWithCoverage, scanFile } from "./verify-test-stability.mjs";
 
 const scannerSource = readFileSync(new URL("./verify-test-stability.mjs", import.meta.url), "utf8");
 const goSleepSource = "package sample\nfunc TestWait(t *testing.T) { time.Sleep(time.Second) }\n";
@@ -126,6 +126,22 @@ await test("all platform invocations scan desktop Go test files consistently", {
   }
 });
 
+await test("quoted patch paths are decoded only in file headers", { timeout: 5_000 }, () => {
+  const file = "desktop/path with\ttab/sample_test.go";
+  const { added, basePaths } = parseDiff([
+    "diff --git " + JSON.stringify("a/" + file) + " " + JSON.stringify("b/" + file),
+    "--- " + JSON.stringify("a/" + file),
+    "+++ " + JSON.stringify("b/" + file),
+    "@@ -1 +1,2 @@",
+    "--- a/inside-a-raw-string",
+    "+++ b/also-in-a-raw-string",
+    "+time.Sleep(time.Second)",
+  ].join("\n"));
+  assert.deepEqual([...basePaths], [file]);
+  assert.deepEqual([...added.keys()], [file]);
+  assert.deepEqual([...added.get(file)], [1, 2]);
+});
+
 await test("revision and working-tree scans catch tracked and untracked Go regressions", { timeout: 10_000 }, (t) => {
   const f = fixture(t);
   f.git("init", "-q");
@@ -135,18 +151,22 @@ await test("revision and working-tree scans catch tracked and untracked Go regre
   f.git("add", ".");
   f.git("commit", "-qm", "baseline");
   const base = f.git("rev-parse", "HEAD");
-  f.put("desktop/example_test.go", goSleepSource);
+  // Git terminates unquoted patch headers with a tab when the path has a
+  // space. Its regular ls-files output can also quote non-ASCII paths.
+  const tracked = "desktop/测试 project/example_test.go";
+  const untracked = "desktop/internal/新增_test.go";
+  f.put(tracked, goSleepSource);
   f.git("add", ".");
   f.git("commit", "-qm", "tracked Go regression");
   const head = f.git("rev-parse", "HEAD");
-  f.put("desktop/internal/other_test.go", goGoroutineFatalSource);
+  f.put(untracked, goGoroutineFatalSource);
 
   const revision = runWithCoverage({ root: f.root, base, head, platform: "windows" });
-  assert.deepEqual(revision.coverage, { rustFiles: [], goFiles: ["desktop/example_test.go"] });
+  assert.deepEqual(revision.coverage, { rustFiles: [], goFiles: [tracked] });
   assert.deepEqual(revision.violations.map(({ rule }) => rule), ["go-real-sleep"]);
 
   const working = runWithCoverage({ root: f.root, platform: "macos" });
-  assert.deepEqual(working.coverage, { rustFiles: [], goFiles: ["desktop/internal/other_test.go"] });
+  assert.deepEqual(working.coverage, { rustFiles: [], goFiles: [untracked] });
   assert.deepEqual(working.violations.map(({ rule }) => rule), ["go-fatal-in-goroutine", "go-fatal-in-goroutine"]);
 });
 
