@@ -4,6 +4,8 @@
 
 ## 先说结论
 
+**阅读范围。** 本文保留最初的分期、未完成的设想与备选方案。已经实现的会话和管理能力分别以[轮次交互与交付](../../implemented/architecture/2026-11-30-agent-turn-interaction-and-delivery.md)、[AI 管理窗口](../../implemented/feature/2026-11-28-ai-management-window.md)及[功能矩阵](../../../../shared/platform-feature-matrix/features/agent-native-sessions.json)为准。协议以宿主固定的 Core 修订为准，不能依照下文的草案重新实现已退役的管理插件。
+
 Lithe 重新做 Agent，但只调用用户自己安装、自己登录好的官方命令行工具（CLI）：Claude Code、Codex，以及先做但暂不开放的反重力（Antigravity，命令 `agy`）；不做 Gemini CLI。Lithe 不提供登录，不读凭据，不改模型请求的去向，也不冒充别的客户端。这四条是防封号的底线，能由 Core 在结构上保证的，就由 Core 强制，不靠插件自觉。
 
 连接 CLI 有两种模式，**能原生就原生，实在不行才用 ACP**：
@@ -27,7 +29,7 @@ Lithe 重新做 Agent，但只调用用户自己安装、自己登录好的官�
 - 适配器内部走 Agent SDK，用量也不计入 Claude Code、Codex 本身的额度。
 - 每次模型调用的统计靠本机代理改写 `ANTHROPIC_BASE_URL` 和 Codex 的推理地址（2026-10-13 的“通过本机代理观测 Agent 的模型调用”，已随旧方案归档）。
 
-删除记录见 [Viva 桌面端不做 Agent 对话](../../implemented/feature/2026-11-12-viva-agent-conversation-removed.md)。
+旧适配器的移除背景见[冻结的 Viva 迁移清单](../../../../docs/viva-migration.md)。
 
 **用户仍然需要三件事：**
 
@@ -445,7 +447,8 @@ Core #223 最初给 `agents.prompt` 加了 `images`：桌面端把图片读成�
 ## 适用范围
 
 - `docs/development/macos-plugin-api-plan.md`
-- `.agents/notes/implemented/feature/2026-11-12-viva-agent-conversation-removed.md`
+- `desktop/internal/agents/`
+- `shared/platform-feature-matrix/features/agent-native-sessions.json`
 - `https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/shared/plugins/contract/v1/README.md`
 - `https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/rust/crates/plugin-model/src/capabilities.rs`
 - `https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/rust/crates/ide-host/src/lib.rs`

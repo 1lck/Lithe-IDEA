@@ -1,23 +1,39 @@
-# CI builds and test downloads
+# 桌面端 CI、测试产物与本地缓存
 
 CI 构建缓存、架构并行、测试产物和 artifact 保留策略见
 [`2026-09-13-ci-build-cache-and-artifact-strategy.md`](../.agents/notes/implemented/process/2026-09-13-ci-build-cache-and-artifact-strategy.md)。
 本文只保留 CI 使用说明、下载方式和本地资源复用规则。
 
-仓库里会单独触发的桌面端工作流有四个，都位于 `.github/workflows/`；另一个文件 `desktop-remote-server.yml` 只能被它们调用（`workflow_call`），负责构建并冒烟测试远端服务：
+## 工作流和验证范围
 
-| 工作流 | 触发 | 内容 |
-| --- | --- | --- |
-| **Desktop CI**（`desktop-ci.yml`） | PR（Draft 只跑 Linux 作业，`ready_for_review` 时补跑完整矩阵）、推送到 `main`、手动运行 | `pins` 校验固定版本；`linux`（Format and script tests）运行 gofmt、ShellCheck、本地化校验、安装资源路径检查和脚本测试；`linux-test`（`ubuntu-22.04`）通过 `scripts/ci/common/linux-glibc228-env.sh` 在 `almalinux:8.10`（glibc 2.28）容器中构建并暂存 Core，校验 `lithe-mcp` 与 `lithe` 二进制不超过 glibc 2.28 后，在宿主机通过 `scripts/desktop/check.sh` 运行 Linux 的 vet 和测试；`remote-server`（Remote server）调用可复用工作流 `desktop-remote-server.yml`，分两步：Build for linux amd64 and arm64 任务在一台 x86_64 runner 上编译两种架构的 Linux musl 远端服务，只检查静态链接、ELF 架构、清单与 SHA-256（不运行），上传产物 `remote-server-linux-musl` 并把体积写进任务摘要；随后 Test on linux amd64（`ubuntu-24.04`）和 Test on linux arm64（`ubuntu-24.04-arm`）两个任务并行下载同一份产物，重新校验并各自运行本架构的冒烟测试，两种架构都在原生硬件上运行，不用模拟器；`macos`（`macos-26`）、`windows`（`windows-2022`）同样运行 vet 和测试，只在非 Draft 时执行 |
-| **Desktop Release**（`desktop-release.yml`） | 推送 `desktop-v*.*.*` 标签，或手动运行并填写版本 | 先调用 `desktop-remote-server.yml` 编译并在两种架构上冒烟测试远端服务，再打包并校验 macOS、Windows、Linux 产物（Linux 在 `almalinux:8.10` glibc 2.28 容器内打包并由 `verify-linux-glibc.mjs` 校验符号版本，每个包都嵌入这一份远端服务），核对校验和，然后创建或更新 GitHub prerelease，再签名发布正式版更新源。手动版本必须与 `desktop/viva.toml` 中的版本一致 |
-| **Desktop AutoBuild**（`desktop-autobuild.yml`） | 每天 UTC 10:00 定时，或手动运行 | 与 Release 一样先调用 `desktop-remote-server.yml`，再构建 macOS arm64 与 x64、Windows x64、Linux x64 和 arm64（Linux 在 `almalinux:8.10` glibc 2.28 容器内打包并校验符号版本），发布到滚动预发布 `desktop-AutoBuild`。同一提交已经发布时，定时运行不会重复构建 |
-| **Desktop Core cache**（`desktop-core-cache.yml`） | 推送到 `main` 且改了 `scripts/desktop/build-desktop-core.sh`、`scripts/ci/common/linux-glibc228-env.sh`、`.github/actions/resolve-desktop-core-pin/action.yml` 或本工作流，或手动运行 | 只编译 Desktop CI 不编的两个目标的发布档 Core：`x86_64-apple-darwin`（`macos-26`）和 `aarch64-unknown-linux-gnu`（`ubuntu-22.04-arm` 宿主内的 `almalinux:8.10` glibc 2.28 容器），校验 `lithe-mcp` 符号版本后存进 `main` 的缓存。这个版本的 Core 已有缓存时，查询完就结束 |
+提交、审查和合入按[贡献流程](../CONTRIBUTING.md)执行。CI 验证的是某次事件的提交和配置。查结果时先对齐事件类型、PR、目标与 head、运行编号和重试次数。
 
-- Draft PR 只运行 Linux 检查：macOS 和 Windows 作业带有 `draft == false` 条件。标记为 ready 后，才运行完整的 Desktop CI。
-- `Desktop CI gate` 汇总固定版本、Linux 格式与脚本、Linux 测试、远端服务（可复用工作流里的构建任务和 amd64、arm64 两个测试任务都成功，`remote-server` 才算成功）、macOS 测试和 Windows 测试；普通 PR 必须全部成功，Draft 只允许跳过 macOS 和 Windows。更换已有 PR 的目标分支后，保留 Draft 状态；需要评审时标记为 ready 以针对新基线重新运行完整检查。单纯修改标题或正文不触发平台 runner。
-- Desktop CI 通过 `scripts/desktop/check.sh` 执行 Go 检查：gofmt，带与不带 `dev` 标签各 vet 一次全部包；测试时 `settingswindow`、`pluginview`、`workbench` 三个界面包只在 `dev` 标签下跑一次，其余包不带标签跑，`buildinfo` 两种标签都跑。对这三个包，`dev` 标签只换掉两个文件：Viva 的属性检查只会多报错误；`buildinfo.Development` 只影响 Dock 角标（只在真实窗口里设置）和已安装的更新渠道（测试构建不带打包信息，两种标签下都为空）。所以不带标签再跑一遍检查不到更多问题，只会让 macOS 和 Windows 多花约 8 分钟。Windows 的 `workbench` 用例按顶层测试名分三组串行运行，三组合起来覆盖全部用例，每组仍遵守 Go 默认的 10 分钟上限。Rust 内核由 `scripts/desktop/build-desktop-core.sh` 按 `PINNED_CORE_REVISION` 固定的 Lithe-core-rust 修订构建。
+| 工作流 | 触发与职责 |
+| --- | --- |
+| [Desktop CI](../.github/workflows/desktop-ci.yml) | 面向 `main` 的 PR 在打开、推送更新、重新打开、转 Ready 时触发。也检查 `main` push 和手动运行。标题、正文、标签或仅修改目标分支不会启动新一轮 Desktop CI |
+| [Verify Agent Notes](../.github/workflows/verify-agent-notes.yml) | 仅对命中路径过滤的 PR 单独运行。Desktop CI 的格式与脚本作业也校验笔记 |
+| [Verify Platform Feature Matrix](../.github/workflows/verify-platform-feature-matrix.yml) | 有路径过滤，PR 标签变动也会触发。检查源记录、生成历史版本视图。见[矩阵维护](development/platform-parity.md) |
+| [Desktop Release](../.github/workflows/desktop-release.yml) | `desktop-v*.*.*` 标签或手动指定版本。验证并按参数发布稳定版和签名更新源 |
+| [Desktop AutoBuild](../.github/workflows/desktop-autobuild.yml) | 每天 UTC 10:00 或手动构建滚动预发布版 |
+| [Desktop Core cache](../.github/workflows/desktop-core-cache.yml) | `main` 上固定版本、环境或工作流等指定路径变更，或手动触发。补编 Intel Mac 和 Linux ARM64 需要的 Core |
+
+### Desktop CI 如何判定
+
+- [分类器](../scripts/ci/desktop-ci/detect-release-only.mjs) 比较事件中的两个提交。新增 `docs/releases/v<版本>.md` 时，范围分类还要检查说明格式和目标提交内的 `desktop/viva.toml` 应用版本。只改历史说明时保留旧版本。手动运行始终选择完整检查。[汇总脚本](../scripts/ci/desktop-ci/verify-ci-gate.mjs) 判定选中的作业是否成功。Draft、Ready 和纯发版允许跳过的任务见[合入核对表](../CONTRIBUTING.md#维护者在合入前核对)。缺失、失败、取消和意外跳过均不能视为通过。
+- Draft 的汇总任务名为 `Desktop CI draft`，转 Ready 后的运行才会上报 PR 要求的 `Desktop CI gate`。两轮检查可能使用同一 head。转 Ready 会取消仍在执行的 Draft。已取消的 Draft 不再启动汇总，其他 Draft 失败仍正常报告。Ready 和主线仍会汇总失败及取消情况。打开本轮运行的摘要，核对目标提交（Base）、分支提交（Head）、实际测试的提交（Tested）和各任务结果。PR 的 Tested 是 GitHub 生成的试合并提交。主线推送的 Tested 就是推送后的提交。
+- 普通 Ready、主线和手动运行会在分配原生 runner 前等待进行中的 Desktop Release。每个 PR 的新运行会取消旧运行，`main` 的新 push 也会取消旧运行。手动运行独立。关闭 PR 后另有[取消清理](../.github/workflows/cancel-closed-pr-runs.yml)。
+- Linux 的格式与脚本作业覆盖 gofmt、ShellCheck、本地化、笔记、矩阵、安装目录和脚本测试。[文档检查](../scripts/ci/desktop-ci/verify-guides.test.mjs)核对 Agent 入口能否找到各 Skill，以及 Skill 和现行开发指南里的相对链接目标是否存在。合入工具在这里运行离线回归测试，核对任务名称和远端测试架构，不向 GitHub 发起评审或合入操作。
+- 格式与脚本作业还运行[测试稳定性检查](../.agents/skills/write-stable-tests/SKILL.md)。PR 用目标提交与试合并提交作比较，推送到 `main` 时比较推送前后两个提交。只拦截新引入的阻塞用法，没有适用测试时输出 `N/A`。手动运行缺少基线，仍执行检查器的自测。
+- [远端服务](../.github/workflows/desktop-remote-server.yml) 由 CI、Release 和 AutoBuild 调用。先在同一台 runner 构建 Linux musl 的 amd64 与 arm64 文件，核验静态链接、ELF 架构、清单与 SHA-256，上传 `remote-server-linux-musl`。再由两种架构的原生 runner 下载、核验并运行各自的冒烟测试。
+- Linux 的桌面测试先在 AlmaLinux 8.10 容器构建 Core，校验 `lithe-mcp` 和 `lithe` 的 glibc 2.28 兼容性，再在宿主机运行 Go 检查。
+
+### 本地复现与产物
+
+- 三个平台都运行 [check.sh](../scripts/desktop/check.sh)，本地对应 `make check`。先检查 gofmt，带与不带 `dev` 标签各做一次 vet。`DEV_TESTED` 中的 UI 包只在 `dev` 下测试以启用 Viva 属性检查，`buildinfo` 两次都测，其余包按默认标签测。macOS 和 Windows 按顶层测试名将 `workbench` 分为 A–C、D–P 和其余三组，各组独立计时。具体包清单和分组以脚本为准。
+- macOS 和 Windows 的作业还用各自的计时入口运行测试夹具，核对 `-tags=dev`、用例筛选、时间上限和退出码。报告名为 `timing-wrapper.junit.xml`，只证明计时工具本身的行为。工作台测试结果仍须查看 `Vet and test` 步骤。
+- 三个平台的 `core-cache-<系统>-<架构>` artifact 来自 `.artifacts/test-stability/`，可包括缓存测试的 JUnit 和已执行场景的计时报告。截图在各场景的独立 artifact 中。先确认实际执行了哪些步骤，再解释缺失报告。
 - Linux 测试作业也运行 `TestVisualLSPActions`，覆盖中英文与明暗主题的代码操作、签名帮助和内联提示失败重试。全量测试失败时仍采集截图。结果作为 `lsp-editor-visual-<系统>-<架构>` artifact 保留 14 天。
-- 发版和 AutoBuild 打包时不编译 Core，五个目标的 staged Core（`build-desktop-core.sh` 输出的静态库、头文件和 `lithe-mcp`）都从 `main` 的缓存恢复。`main` 换了 Core 固定版本后，Desktop CI 的 `linux-test`、`macos`、`windows` 三个任务分别编好 `x86_64-unknown-linux-gnu`、`aarch64-apple-darwin`、`x86_64-pc-windows-gnu`，Desktop Core cache 编好另外两个，编完立即保存，不等测试结果。缓存 key 怎么命名、哪些运行只读不写，见上面链接的 Agent 笔记。
+- 发版和 AutoBuild 优先从 `main` 恢复五个目标的 staged Core（`build-desktop-core.sh` 输出的静态库、头文件和 `lithe-mcp`），未命中时按目标编译。`main` 换了 Core 固定版本后，Desktop CI 的 `linux-test`、`macos`、`windows` 三个任务分别编好 `x86_64-unknown-linux-gnu`、`aarch64-apple-darwin`、`x86_64-pc-windows-gnu`，Desktop Core cache 编好另外两个，编完立即保存，不等测试结果。缓存 key 怎么命名、哪些运行只读不写，见上面链接的 Agent 笔记。
 - Desktop Release 的打包脚本是 `scripts/ci/desktop-release/package-release.sh`，AutoBuild 的打包和发布脚本位于 `scripts/ci/desktop-autobuild/`。
 - 两条发布入口共用 `scripts/desktop/package-desktop.sh`，通过 Viva 的 `--cgo` 选项保留 Rust Core 原生桥接；`desktop-go.sh` 提供目标编译器、静态库及头文件。Linux 发布包在 `ubuntu-22.04` / `ubuntu-22.04-arm` 上通过 `scripts/ci/common/linux-glibc228-env.sh` 进入 `almalinux:8.10`（glibc 2.28）容器构建，并由 `scripts/desktop/verify/verify-linux-glibc.mjs` 检查 ELF 符号不超过 `GLIBC_2.28`，其运行时图形库依赖仍按 `desktop/viva.toml` 与 `scripts/install/linux.sh` 声明验证，不能按 Viva 的默认纯 Go 包假设没有 glibc 依赖。
 - 本地复现与 CI 相同的检查见 [`desktop-getting-started.md`](development/desktop-getting-started.md) 的“提交前检查”。
@@ -34,7 +50,9 @@ CI 构建缓存、架构并行、测试产物和 artifact 保留策略见
 
 同渠道补丁使用上次清单列出的归档原件。某一架构取不到基线时，它的客户端改下完整包。清理滚动资产时保留有效清单引用的文件和补丁基线。客户端在“关于”里显示并比较完整预发布版本，deb 和 rpm 的原生版本用 `~autobuild.` 排在同基础版本的正式版之前。旧的纯数字 AutoBuild 首次接入可手动安装。
 
-正式版由 `desktop-release.yml` 发布：推送 `desktop-v*.*.*` 标签，或手动运行并填写与 `desktop/viva.toml` 一致的版本。它打包并校验三个平台的产物后创建 prerelease，与 AutoBuild 的 Release 互不替换。 发布前必须先提交并校验 `docs/releases/v<version>.md`；版本解析器和发布步骤读取同一个文件，不能把 `desktop-v` 标签前缀当成发布说明文件名。正式包显示纯版本号，GitHub prerelease 标记仍用于隔离旧客户端的更新渠道。
+### 稳定版
+
+`desktop-release.yml` 由 `desktop-v*.*.*` 标签或手动指定版本触发。推送标签即进入稳定版发布流程。手动运行默认 `publish=true`，仅预检打包时要显式设 `publish=false`、`feed_only=false`。版本必须与 `desktop/viva.toml` 相同，发布说明文件名为 `docs/releases/v<version>.md`。三平台产物通过校验后，`publish` 使用 `--prerelease=false` 发布，最高桌面版本标为 Latest。目标与文件名见[打包清单](../scripts/ci/common/desktop-packages.mjs)。发版前按 [release-lithe](../.agents/skills/release-lithe/SKILL.md) 验证。
 
 正式版的应用内更新读取滚动 Release `desktop-update-feed` 中的 `stable.json`、`stable.json.sig` 和 `stable.notes.md`。`publish` 把安装包上传到版本 Release 后，`update-feed` 作业运行 `scripts/ci/desktop-release/publish-update-feed.sh`：
 
@@ -42,10 +60,12 @@ CI 构建缓存、架构并行、测试产物和 artifact 保留策略见
 - 增量补丁以当前更新源提供的版本为基线：下载该版本 Release 中各平台的 zip 或 tar.gz，同时核对更新源里的摘要和 Release 的 `.sha256`，一致后传给 `viva feed -patch-from`，生成的 `.patch` 上传到本版 Release。下载失败或摘要不符的平台只发完整包；还没有更新源时全部发完整包。更新源已经提供更新的版本时保持不变；对同一版本重新运行时，沿用原补丁的基线版本。
 - Windows 客户端安装 NSIS 安装程序，补丁只挂在同平台的 zip 上；两者的文件布局相同，客户端对 NSIS 安装版使用 zip 的补丁。
 - `stable.notes.md` 是 `docs/releases/v<version>.md`，首行为 `<!-- lithe-update-notes version=<version> -->`。更新对话框在用户决定下载前显示它；它不签名，安装哪个文件只由签名的更新源决定。
-- 私钥是 Actions secret `VIVA_UPDATE_KEY`（`viva update-keygen` 生成，base64），只交给这一个作业里的 `viva feed`；打包作业只拿到公钥 `vars.LITHE_UPDATE_PUBLIC_KEYS`。没有私钥时跳过更新源发布，Release 照常完成。同一时间只有一次运行写更新源。
+- 私钥是 Actions secret `VIVA_UPDATE_KEY`（`viva update-keygen` 生成，base64），只交给各自渠道的签名步骤；打包作业只拿到公钥 `vars.LITHE_UPDATE_PUBLIC_KEYS`。没有私钥时跳过更新源发布，Release 照常完成。同一时间只有一次运行写正式版更新源。
 - `LITHE_UPDATE_PUBLIC_KEYS` 里还要有一把备用公钥，对应的私钥离线保存，不进 GitHub。客户端接受任何一把内置公钥签的更新源。私钥丢失时，换用备用私钥签名。私钥泄露时，从变量里删掉对应的公钥，并尽快发布一个用剩下那把钥签名的版本；只加新公钥不会撤销旧钥。完整步骤见 [Agent 笔记第 7 节](../.agents/notes/implemented/feature/2026-11-15-desktop-update-channels-and-dialog.md)。
 
-合并修复后，可等待下一次定时任务，或由仓库所有者及 `LITHE_RELEASE_ACTOR` 中的授权发布者手动重新构建并发布：
+### 手动重建 AutoBuild
+
+合并修复后，可等待下一次定时任务。经明确授权，仓库所有者或 `LITHE_RELEASE_ACTOR` 中的发布者也可手动触发预发布工作流：
 
 ```bash
 gh workflow run desktop-autobuild.yml \
@@ -55,6 +75,8 @@ gh workflow run desktop-autobuild.yml \
 ```
 
 不要直接重跑旧的失败任务，它仍然使用旧的工作流文件。确认各平台 build job 与 publish job 均成功后，再检查 `desktop-AutoBuild` Release 的更新时间和资产。
+
+### 三平台打包清单
 
 Desktop Release 与 AutoBuild 共同读取 `scripts/ci/common/desktop-packages.mjs`，系统、架构和下载格式必须相同：
 

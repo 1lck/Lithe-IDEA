@@ -20,9 +20,8 @@ import (
 // then the items extra adds. The empty space below the lines opens it too. key names the
 // console, so each run's keeps its own scroll and focus.
 type outputMenu struct {
-	key  string
-	all  func() string
-	find func()
+	key string
+	all func() string
 	// clear empties the console; nil leaves Clear out.
 	clear func()
 	// wrap is whether the console breaks long lines, and toggleWrap switches it; a nil
@@ -35,7 +34,7 @@ type outputMenu struct {
 // outputLineMenu is the menu of a console: Copy takes the selection, or the line
 // right-clicked when nothing is selected, and is off below the lines with no selection. A line
 // that links to a file puts Jump to Source first, which opens it as a click on the link does.
-func (a *App) outputLineMenu(p *project, scope string, view *textview.View, src textview.Source, m *outputMenu) func(*ui.MenuItems) {
+func (a *App) outputLineMenu(p *project, scope string, view *textview.View, src textview.Source, find *outputFind, m *outputMenu) func(*ui.MenuItems) {
 	return func(menu *ui.MenuItems) {
 		lang := a.language()
 		menu.WidthRange(200, 280)
@@ -73,10 +72,17 @@ func (a *App) outputLineMenu(p *project, scope string, view *textview.View, src 
 				view.SelectAll()
 			})
 		}
-		if m.find != nil {
+		if find != nil {
+			// The console owns focus when the menu opens. By the time a row
+			// is clicked, focus belongs to the menu and will disappear with it.
+			origin := ui.State[gfx.ID]("output-menu-focus")
+			if origin.IsZero() {
+				*origin = ui.Canvas().Focused()
+			}
 			menu.Separator()
 			if a.withCommandKeys(menu.Item(i18n.Shared(lang, "desktop.editorFind.find")).Icon(a.actionIcon(actionicons.Search)), "editor.find").Clicked() {
-				ui.After(m.find)
+				focused := *origin
+				ui.After(func() { a.openOutputFind(find, view, focused, surfaceContextMenu) })
 			}
 		}
 		if m.clear != nil || m.toggleWrap != nil {
@@ -223,7 +229,7 @@ func (a *App) outputListWithScroll(p *project, view *textview.View, scope, label
 		spec.ContentWidth = float32(output.widestCells())*cellW + 2*spec.PadX + 8
 	}
 	if menu != nil {
-		spec.Menu = a.outputLineMenu(p, scope, view, src, menu)
+		spec.Menu = a.outputLineMenu(p, scope, view, src, find, menu)
 	}
 	if scrollToEnd != nil && *scrollToEnd {
 		*scrollToEnd = false

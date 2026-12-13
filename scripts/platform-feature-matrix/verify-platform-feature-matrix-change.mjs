@@ -2,6 +2,7 @@
 
 import { execFileSync } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
+import { detectReleaseOnlyInRepo } from "../ci/desktop-ci/detect-release-only.mjs";
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", timeout: 10_000 });
 const base = process.argv[2] || process.env.MATRIX_BASE_SHA;
@@ -10,8 +11,12 @@ if (!base) throw new Error("provide <base> <head> or MATRIX_BASE_SHA");
 // Platform implementation paths in this repository (develop-lithe 第三节“目录归属”).
 const platformPaths = ["desktop"];
 const changed = (paths) => git("diff", "--name-only", "--no-renames", "-z", base, head, "--", ...paths).split("\0").filter(Boolean);
-if (changed(platformPaths).length === 0) {
+const platformChanges = changed(platformPaths);
+if (platformChanges.length === 0) {
   console.log("matrix change gate passed: no platform implementation paths changed");
+} else if (platformChanges.length === 1 && platformChanges[0] === "desktop/viva.toml" &&
+           detectReleaseOnlyInRepo({ baseSha: base, headSha: head }).pairedRelease) {
+  console.log("matrix change gate passed: only the app version and matching new release notes changed");
 } else if (process.env.MATRIX_UPDATE_EXEMPT === "true") {
   console.log("matrix change gate passed: explicit matrix-exempt label is present");
 } else {

@@ -53,7 +53,10 @@ repository's own toolchain, targets and tests.
 
 Use an existing Parallels shared folder, commonly `\\psf\Home`, to transfer a
 bounded source snapshot or archive into a guest-owned local checkout. Confirm
-that the share exists; do not assume a different alias works in SYSTEM context.
+that the interactive user can read the actual source path. A visible share
+does not guarantee access to hidden worktree directories. If necessary, stage
+only the required files in a task-owned shared folder. Check that the guest
+received the same bytes and remove both temporary copies after verification.
 
 - Keep the source revision and any uncommitted task changes identifiable.
   Preserve guest work; do not overwrite an unrelated checkout or running app.
@@ -71,11 +74,20 @@ Git for Windows Bash, not a WSL `bash.exe`. Set `GOARCH=amd64` and select the
 verified x64 MinGW compiler for cgo. From the repository root:
 
 ```powershell
+$ErrorActionPreference = 'Stop'
 $env:GOARCH = 'amd64'
 $env:CC = 'gcc'
 & '<Git for Windows>\bin\bash.exe' ./scripts/desktop/desktop-go.sh build -o ../.artifacts/desktop/bin/lithe.exe ./cmd/lithe
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & ./.agents/skills/write-stable-tests/scripts/test-stability-windows.ps1 -Scope DesktopGo -GoPackages ./internal/core -GoTestPattern '<focused-test>'
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 ```
+
+Check each native command's exit code immediately. A subsequent command
+can replace it even when PowerShell stops on its own errors. For changes
+limited to the timing wrappers, run the [script tests](../write-stable-tests/SKILL.md)
+with a bounded timeout in the guest. Record skipped cases and the Node and
+PowerShell versions. This verifies the wrappers only.
 
 Use `scripts/desktop/package-desktop.sh --arch amd64` through the same Git Bash
 when the task needs a packaged client; read its current options before running.

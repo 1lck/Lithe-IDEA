@@ -1,12 +1,16 @@
 package workbench
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/documentio"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
 
@@ -57,7 +61,12 @@ func (a *App) ignoreChange(p *project, change core.GitChange, shared bool) {
 		}
 		ignoreCase := watch.IgnoreCase != nil && *watch.IgnoreCase
 		plan := func(existing []byte) (string, error) {
-			return kernel.GitLocalExcludePlan(ctx, change.Path, existing, ignoreCase)
+			addition, err := kernel.GitLocalExcludePlan(ctx, change.Path, existing, ignoreCase)
+			if err != nil {
+				return "", err
+			}
+			// Even an exact rule already in the destination can be overridden.
+			return addition, checkIgnoreOverrides(ctx, kernel, host, root, change.Path, shared, ignoreCase)
 		}
 		file := filepath.Join(watch.GitCommonDirectory, "info", "exclude")
 		if shared {
@@ -96,27 +105,76 @@ func (a *App) excludeFailureReason(err error) string {
 	return reviewReason(err)
 }
 
-// appendIgnoreFile reads the ignore file and appends the bytes Core planned. It creates the
-// file and its directory only if an append is needed.
+// checkIgnoreOverrides applies higher-priority files in Git order. The root
+// .gitignore also outranks info/exclude. Core has validated the Git path.
+func checkIgnoreOverrides(ctx context.Context, kernel gitLocalExcludeKernel, host *remoteDocuments, root, target string, shared, ignoreCase bool) error {
+	var conflict error
+	// A directory's own .gitignore does not apply to the directory itself.
+	var prefix string
+	for component := range strings.SplitSeq(strings.TrimSuffix(target, "/"), "/") {
+		name := prefix + ".gitignore"
+		rel := target[len(prefix):]
+		prefix += component + "/"
+		if shared && name == ".gitignore" {
+			continue
+		}
+		local, err := filepath.Localize(name)
+		if err != nil {
+			return err
+		}
+		file := filepath.Join(root, local)
+		var data []byte
+		if host != nil {
+			data, err = host.read(ctx, file, remoteInfoExcludeLimit)
+		} else {
+			data, err = documentio.ReadFile(file)
+		}
+		// Git does not follow a symlink when reading a working-tree .gitignore.
+		if err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, documentio.ErrSymbolicLink) {
+			return err
+		}
+		if len(data) == 0 {
+			continue
+		}
+		// Seed Core's planner with the inherited decision, expressed as an
+		// exact rule relative to this file. Only the in-memory copy changes.
+		rule, err := kernel.GitLocalExcludePlan(ctx, rel, nil, ignoreCase)
+		if err != nil {
+			return err
+		}
+		if conflict != nil {
+			rule += "!" + rule
+		}
+		data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+		addition, err := kernel.GitLocalExcludePlan(ctx, rel, append([]byte(rule), data...), ignoreCase)
+		if err != nil {
+			return err
+		}
+		if addition == "" {
+			conflict = nil
+		} else if conflict == nil {
+			conflict = fmt.Errorf("%s: %w", name, errIgnoreNegated)
+		}
+	}
+	return conflict
+}
+
+var errIgnoreNegated = errors.New("a negated Git ignore rule keeps this path unignored")
+
+// appendIgnoreFile never follows the final link. Publish only against the
+// snapshot Core saw, including when another writer creates a missing file.
 func appendIgnoreFile(file string, plan func([]byte) (string, error)) error {
-	existing, err := os.ReadFile(file)
-	if err != nil && !os.IsNotExist(err) {
+	existing, err := documentio.ReadFile(file)
+	missing := errors.Is(err, os.ErrNotExist)
+	if err != nil && !missing {
 		return err
 	}
 	addition, err := plan(existing)
 	if err != nil || addition == "" {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		return err
+	if missing {
+		return documentio.WriteMissing(file, []byte(addition))
 	}
-	out, err := os.OpenFile(file, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
-	if err != nil {
-		return err
-	}
-	if _, err := out.WriteString(addition); err != nil {
-		out.Close()
-		return err
-	}
-	return out.Close()
+	return documentio.WriteGuarded(file, append(existing, addition...), existing)
 }

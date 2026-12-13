@@ -32,9 +32,7 @@ func (a *App) referencesPanel(p *project) {
 			return
 		}
 		a.syncReferencePreview(p)
-		if s.split.Pos <= 0 {
-			s.split.Pos = referenceTreeWidth
-		}
+		a.split("references.tree", &s.split, referenceTreeWidth)
 		ui.Row().Grow(1).Basis(0).Shrink(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() {
 			ui.Column().Width(s.split.Pos).Shrink(0).FillHeight().MinHeight(0).Children(func() { a.referencesTree(p, lang) })
 			ui.Splitter(&s.split).Mins(referenceTreeMin, referencePreviewMin).Label(a.text.Panel.Resize)

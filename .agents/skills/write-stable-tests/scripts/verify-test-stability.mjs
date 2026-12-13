@@ -337,21 +337,35 @@ export function scanFile(filePath, content, selectedLineNumbers = null, platform
   return violations.map((entry) => ({ ...entry, file: normalized }));
 }
 
+function patchPath(line) {
+  // With core.quotePath=false Git still terminates paths containing spaces
+  // with a tab, and quotes special characters such as tabs and double quotes.
+  const value = line.slice(4).replace(/\t$/, "");
+  return value.startsWith('"') ? JSON.parse(value) : value;
+}
+
 /// Parses a unified diff with zero context into the added line numbers of each
 /// new path and the set of paths that existed in the base revision.
 export function parseDiff(diff) {
   const added = new Map();
   const basePaths = new Set();
   let currentPath = null;
-  let newLine = 0;
+  let newLine = null;
   for (const line of diff.split(/\r?\n/)) {
-    if (line.startsWith("--- ")) {
-      const value = line.slice(4);
+    if (line.startsWith("diff --git ")) {
+      currentPath = null;
+      newLine = null;
+      continue;
+    }
+    // Only the file header carries paths. A change inside a raw string
+    // can itself start with the patch's +++ or --- markers.
+    if (newLine === null && line.startsWith("--- ")) {
+      const value = patchPath(line);
       if (value !== "/dev/null") basePaths.add(normalizePath(value.replace(/^a\//, "")));
       continue;
     }
-    if (line.startsWith("+++ ")) {
-      const value = line.slice(4);
+    if (newLine === null && line.startsWith("+++ ")) {
+      const value = patchPath(line);
       currentPath = value === "/dev/null" ? null : normalizePath(value.replace(/^b\//, ""));
       continue;
     }
@@ -360,7 +374,7 @@ export function parseDiff(diff) {
       newLine = Number(hunk[1]);
       continue;
     }
-    if (!currentPath || line.startsWith("\\ No newline")) continue;
+    if (!currentPath || newLine === null || line.startsWith("\\ No newline")) continue;
     if (line.startsWith("+")) {
       if (!added.has(currentPath)) added.set(currentPath, new Set());
       added.get(currentPath).add(newLine);
@@ -442,19 +456,16 @@ function git(root, ...arguments_) {
   return execFileSync("git", ["-c", `safe.directory=${root}`, ...arguments_], {
     cwd: root,
     encoding: "utf8",
+    timeout: 15_000,
     maxBuffer: 64 * 1024 * 1024,
   });
 }
 
-// Reads a file as it is at `revision`, or from the working tree when
-// `revision` is null. Returns null for a path that does not exist there.
+// Only read paths listed for this side of the diff. An unreadable file
+// must fail the scan instead of being counted as an empty change.
 function fileAt(root, revision, file) {
-  try {
-    if (revision === null) return readFileSync(path.resolve(root, file), "utf8");
-    return git(root, "-c", "core.quotePath=false", "show", `${revision}:${file}`);
-  } catch {
-    return null;
-  }
+  if (revision === null) return readFileSync(path.resolve(root, file), "utf8");
+  return git(root, "cat-file", "blob", `${revision}:${file}`);
 }
 
 export function parseArguments(arguments_) {
@@ -507,7 +518,7 @@ export function runWithCoverage(options) {
     for (const file of walk(root)) {
       const language = classifySource(file);
       if (!language) continue;
-      const content = fileAt(root, null, file) ?? "";
+      const content = fileAt(root, null, file);
       recordCoverage(language, file, content);
       violations.push(...scanFile(file, content, null, platform));
     }
@@ -524,6 +535,8 @@ export function runWithCoverage(options) {
     "core.quotePath=false",
     "diff",
     "--unified=0",
+    "--no-ext-diff",
+    "--no-textconv",
     "--no-color",
     "--no-renames",
     "--src-prefix=a/",
@@ -535,8 +548,8 @@ export function runWithCoverage(options) {
   const { added, basePaths } = parseDiff(git(root, ...diffArguments));
 
   if (headRevision === null) {
-    const untracked = git(root, "ls-files", "--others", "--exclude-standard")
-      .split(/\r?\n/)
+    const untracked = git(root, "ls-files", "-z", "--others", "--exclude-standard")
+      .split("\0")
       .filter(Boolean);
     for (const file of untracked) added.set(normalizePath(file), null);
   }
@@ -546,7 +559,6 @@ export function runWithCoverage(options) {
     const language = classifySource(file);
     if (!language) continue;
     const content = fileAt(root, headRevision, file);
-    if (content === null) continue;
     recordCoverage(language, file, content);
     headFiles.set(file, { content, addedLines });
   }
@@ -554,8 +566,7 @@ export function runWithCoverage(options) {
   const baseFiles = new Map();
   for (const file of basePaths) {
     if (!classifySource(file)) continue;
-    const content = fileAt(root, baseRevision, file);
-    if (content !== null) baseFiles.set(file, content);
+    baseFiles.set(file, fileAt(root, baseRevision, file));
   }
 
   return report(reconcile({ headFiles, baseFiles, platform }));

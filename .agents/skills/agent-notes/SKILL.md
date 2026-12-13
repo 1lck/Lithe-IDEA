@@ -5,7 +5,7 @@ description: 创建、迁移、更新或审查 Lithe 的 .agents/notes 决策笔
 
 # Agent Notes
 
-本 Skill 负责维护 `.agents/notes/`。这里是 Lithe 架构决策、工程取舍、
+先读 [develop-lithe](../develop-lithe/SKILL.md)。本 Skill 负责维护 `.agents/notes/`。这里是 Lithe 架构决策、工程取舍、
 被否方案和历史约束的记录位置。
 
 ## 基本原则
@@ -93,44 +93,18 @@ Agent Notes 不是只写给 AI 的提示词，也不是源码的镜像。团队�
 
 专业术语本身不是问题，**没有解释、没有行动指引、只有术语堆叠**才是问题。
 
-已落地决策使用：
-
-```markdown
-# Agent 笔记：标题
-
-状态：已实现
-
-## 先说结论
-
-用普通开发者能理解的话说明最终决定和直接影响。
-
-## 问题
-
-## 决策
-
-## 考虑过的备选方案
-
-## 后果
-
-## 验证
-
-## 适用范围
-```
-
-提案使用 `状态：提议中`，并把 `## 决策` 换成 `## 提案`，把 `## 后果`
-换成 `## 验收标准` 和 `## 风险`。
-
-被否方案使用 `状态：已否决：一句话原因`，保留提案视角，并包含
-`## 否决理由`。
-
-模板在本 Skill 的 `templates/` 目录中。写完后运行：
+按生命周期选用[已实现](templates/implemented.md)、[提案](templates/proposed.md)或[已否决](templates/rejected.md)模板。填写实际路径和依据，去掉模板中的提示语。写完运行下列检查。
 
 ```bash
 ./scripts/agent-notes/verify-agent-notes.sh
 ```
 
-该脚本同时校验 Note 格式、路径、链接、验证命令和目录骨架；新增生命周期
-或分类必须同步更新 `.agents/notes/manifest.json`、本 Skill 和校验脚本。
+校验器检查目录、格式、适用范围和相对链接。它只核对验证段落中以 `scripts/` 或
+`.agents/` 起头的命令路径，无法证明参数仍有效、正则选到了目标测试或命令实际成功。
+
+- 区分当前可重跑的验证与当时的实验记录。修正过期路径和测试名，注明已迁出或删除的测试归属，不把旧成绩当作本次验证。
+- 对照当前调用方、构建标签、测试名称和执行结果。桌面端运行方式见 [write-stable-tests](../write-stable-tests/SKILL.md) 和[本地上手](../../../docs/development/desktop-getting-started.md)。
+- 新增生命周期或分类时同步更新 `.agents/notes/manifest.json`、本 Skill 和校验脚本。
 
 ## 检索流程
 
@@ -151,38 +125,11 @@ Agent Notes 不是只写给 AI 的提示词，也不是源码的镜像。团队�
 
 ## 看板与发布
 
-工程看板是由当前 `.agents/notes/` 和 GitHub 上的 PR、Issue 生成的只读视图，
-不保存第二份决策内容。决策原因见
-`.agents/notes/implemented/process/2026-11-28-engineering-board-prs-issues-and-release-snapshots.md`。
+[工程看板](../../notes/implemented/process/2026-11-28-engineering-board-prs-issues-and-release-snapshots.md)展示决策笔记和 GitHub 快照。评审或合入前，按[贡献流程](../../../CONTRIBUTING.md)查询当前 PR，不能把快照作为批准或 CI 已通过的证据。
 
-本地查看实时状态（打开的 PR 的评审、CI、冲突每 10 分钟刷新，保存 Note 立即重建）：
-
-```bash
-node scripts/agent-notes/serve-agent-notes-board.mjs --open
-```
-
-生成与 Pages 相同的静态站点（默认输出 `.artifacts/agent-notes-board/site`；
-`--offline` 只用已有缓存，不访问 GitHub）：
-
-```bash
-node scripts/agent-notes/build-agent-notes-board.mjs
-```
-
-读取 GitHub 时依次使用 `GITHUB_TOKEN`、`GH_TOKEN` 和 `gh auth token` 中
-找到的第一个令牌。没有令牌时，本地服务只显示 Note 和已有缓存并在页面上提示；
-构建脚本直接失败（`--offline` 除外），避免生成没有 PR 和 Issue 的站点。
-
-`.github/workflows/deploy-agent-notes-board.yml` 在 `Desktop Release` 成功后发布 Pages，
-也可以手动运行；它还每 6 小时（`23 */6 * * *`）定时运行一次，由
-`scripts/ci/deploy-agent-notes-board/board-changed.mjs` 先判断上次成功运行以来 main
-有没有新提交、关注的仓库有没有 PR 或 Issue 更新，没有变化就跳过生成。发布的页面右上角的
-“更新快照”在新标签页打开这个工作流的页面，再跟随新运行、在发布完成后载入新快照；工作流
-改名时同步修改 `BOARD_CONFIG.pagesWorkflow`。不要为了更快看到变化缩短定时间隔或去掉
-变化判断，也不要把令牌放进页面。工作流把 GitHub 缓存保存在数据分支
-`engineering-board-cache` 上，下次运行先恢复它，只读取变化的记录；读写由
-`scripts/ci/deploy-agent-notes-board/board-cache.sh` 完成。不要手动修改或合并这个分支，
-也不要把生成的站点或 `.artifacts/agent-notes-board/cache/` 下的缓存提交到 `main`。
-删除数据分支后，下一次运行全量读取并重新创建它。
+- 检查笔记展示用 `node scripts/agent-notes/build-agent-notes-board.mjs --offline`。输出在 `.artifacts/agent-notes-board/site`，仅使用本地缓存。没有缓存时 PR 或 Issue 可能为空。
+- 需要本地服务时运行 `node scripts/agent-notes/serve-agent-notes-board.mjs --open`。用完关闭本次启动的服务。
+- 发布和增量刷新以 [Pages 工作流](../../../.github/workflows/deploy-agent-notes-board.yml) 为准。保留变更检测，工作流改名时同步检查 `BOARD_CONFIG.pagesWorkflow`。不要将凭据写入页面，不提交生成物或缓存，不手动修改或合并 `engineering-board-cache` 数据分支。
 
 ## 代码入口绑定
 
@@ -202,6 +149,7 @@ node scripts/agent-notes/build-agent-notes-board.mjs
 - 长文档可以拆分；已经落地的事实进入 `implemented/`，未完成方案进入
   `proposed/`，被否但容易复犯的方案进入 `rejected/`。
 - 如果一篇旧文档混合了当前事实和未完成计划，先拆生命周期，再删除旧文档。
+- 归档被替代的已实现决策时保留原状态和文件名，按[归档规则](../../notes/archived/AGENTS.md)写入归档日期和替代依据。搜索整个仓库并更新引用，包括代码注释和其他归档笔记。当前指引链接到替代决策，历史链接仍可追溯。
 
 ## 收尾
 

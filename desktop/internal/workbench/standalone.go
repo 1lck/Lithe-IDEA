@@ -29,6 +29,7 @@ func (a *App) openStandaloneFile(path string) {
 func (a *App) standaloneWorkbench() {
 	a.syncWindowTitle()
 	a.layout.capture()
+	a.syncShellLayout()
 	a.layout.insetW, a.layout.insetH = 0, titleBarHeight+statusBarHeight+a.sessions.stripHeight()
 	// Use the existing bottom panel and splitter without restoring any project panels.
 	open := [slotCount]int{-1, -1, -1, -1, -1, -1}

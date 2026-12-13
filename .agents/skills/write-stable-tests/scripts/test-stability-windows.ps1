@@ -62,7 +62,7 @@ $arguments = @(
     "--max-ms", $maxMilliseconds,
     "--suite-timeout-ms", $suiteTimeoutMilliseconds,
     "--report", (Join-Path $reportRoot "windows-desktop-go.json"),
-    "--", $bash, $wrapperUnix.Trim(), "test", "-json", "-count=1", "-p=1", "-parallel=1",
+    "--", $bash, $wrapperUnix.Trim(), "test", "-json", "-tags=dev", "-count=1", "-p=1", "-parallel=1",
     "-timeout=${SuiteTimeoutSeconds}s", "-run", $GoTestPattern
 ) + $GoPackages
 & node @arguments

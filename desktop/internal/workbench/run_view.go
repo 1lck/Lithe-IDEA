@@ -8,6 +8,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/textview"
 )
 
 const (
@@ -315,9 +316,7 @@ func (a *App) runToolIcon(label string, icon gfx.Icon, tint gfx.Color, on, disab
 // between them.
 func (a *App) runPanes(p *project, tab runTab, run *runEntry) {
 	split := &p.panels.runSplit
-	if split.Ratio <= 0 {
-		split.Ratio = runTreeRatio
-	}
+	a.splitRatio("run.tree", split, runTreeRatio)
 	var tree, console ui.Box
 	ui.Row().Fill().Clip().Children(func() {
 		ui.Part("tree")
@@ -664,11 +663,8 @@ func (a *App) runConsole(p *project, run *runEntry) {
 			return
 		}
 		menu := &outputMenu{
-			key: "runconsole/" + run.id,
-			all: run.output.all,
-			find: func() {
-				a.openOutputFind(&run.find, &run.console, ui.Canvas().Focused(), surfaceContextMenu)
-			},
+			key:        "runconsole/" + run.id,
+			all:        run.output.all,
 			clear:      clearConsole,
 			wrap:       a.runWrap,
 			toggleWrap: a.toggleRunWrapFromMenu,
@@ -688,13 +684,7 @@ func (a *App) runConsole(p *project, run *runEntry) {
 		a.outputListWithScroll(p, &run.console, outputScopeRun, a.text.Build.Output, &run.output, 0, a.runWrap, &run.scrollToEnd, &run.find, menu).Grow(1)
 	})
 	ui.Divider()
-	a.runConsoleActions(run.output.empty(), run.find.open, func() {
-		if run.find.open {
-			a.closeOutputFind(&run.find, surfaceButton)
-			return
-		}
-		a.openOutputFind(&run.find, &run.console, ui.Canvas().Focused(), surfaceButton)
-	}, func() {
+	a.runConsoleActions(run.output.empty(), &run.find, &run.console, func() {
 		run.console.ScrollToEnd()
 		run.scrollToEnd = true
 	}, clearConsole)
@@ -703,12 +693,17 @@ func (a *App) runConsole(p *project, run *runEntry) {
 // runConsoleActions declares the column of a Run window console's actions on its right, which
 // an execution's console and a plugin's output channel share: find, soft-wrap, scroll to the end
 // and clear, off while the console is empty.
-func (a *App) runConsoleActions(empty, findOpen bool, toggleFind, scrollToEnd, clear func()) {
+func (a *App) runConsoleActions(empty bool, find *outputFind, view *textview.View, scrollToEnd, clear func()) {
 	lang := a.language()
 	ui.Column().FillHeight().Shrink(0).Gap(2).Pad(4).Children(func() {
 		ui.Part("find")
-		if toggleFind != nil && a.runToolToggle(i18n.Shared(lang, "desktop.editorFind.find"), icons.Search, findOpen) {
-			ui.After(toggleFind)
+		if a.runToolToggle(i18n.Shared(lang, "desktop.editorFind.find"), icons.Search, find.open) {
+			if find.open {
+				ui.After(func() { a.closeOutputFind(find, surfaceButton) })
+			} else {
+				focused := ui.Canvas().Focused()
+				ui.After(func() { a.openOutputFind(find, view, focused, surfaceButton) })
+			}
 		}
 		ui.Part("wrap")
 		if a.runToolToggle(i18n.Shared(lang, "git.console.wrap"), icons.WrapText, a.runWrap) {

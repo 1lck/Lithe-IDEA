@@ -47,9 +47,7 @@ func (a *App) runConfigList(p *project) {
 		ui.Divider()
 		return
 	}
-	if b.split.Pos == 0 {
-		b.split.Pos = runConfigListHeight
-	}
+	a.split("run.configs.list", &b.split, runConfigListHeight)
 	scopes := s.scopes()
 	if !slices.Contains(scopes, b.scope) {
 		b.scope = ""

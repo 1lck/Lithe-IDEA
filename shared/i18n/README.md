@@ -35,7 +35,7 @@ node --test --test-timeout=60000 scripts/i18n/test-i18n.mjs
 ```
 
 提交共享源文件和生成结果。`shared.generated.go` 是唯一的生成物，不要手工修改，也不要把新词条手写进 `en.go`、
-`zh.go` 等 Go 目录，或在页面里重新判断中英文。开发、构建与独立跨平台 CI 会检查结果是否最新；`--check`
+`zh.go` 等 Go 目录，或在页面里重新判断中英文。[Desktop CI](../../.github/workflows/desktop-ci.yml) 在 `Format and script tests` 任务核对生成结果。`--check`
 只读，不写文件。测试文件总预算为 60 秒；单项测试由源码中的独立超时控制，最长 15 秒，避免把整份顺序测试的
 耗时误算成单项超时。生成文件由根目录 `.gitattributes` 固定使用 LF 换行，Windows 启用 Git 自动换行转换时
 也应保持相同字节；不要通过重新生成或跳过校验掩盖检出格式差异。

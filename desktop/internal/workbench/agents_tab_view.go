@@ -401,6 +401,7 @@ func (a *App) agentShellInspectorShadow() {
 func (a *App) agentShellDockedInspector(p *project, conversation *agentConversation, main func()) {
 	in := a.agentInspectorOf(conversation)
 	in.capture()
+	a.chosenSize("agents.inspector", &in.width, in.split.Dragging())
 	if in.bodyDraw == nil {
 		in.bodyDraw = func(d *ui.DrawContext) { in.bodyRect = d.Rect }
 	}
@@ -413,7 +414,8 @@ func (a *App) agentShellDockedInspector(p *project, conversation *agentConversat
 		if in.bodyWidth > 0 && !in.split.Dragging() {
 			maxWidth := min(agentInspectorMaxWidth, max(in.bodyWidth-shellSplitter-agentCenterMinWidth, agentInspectorMinWidth))
 			width = min(max(width, agentInspectorMinWidth), maxWidth)
-			in.width = width
+			// A narrow viewport only constrains the displayed width.
+			in.width = min(max(in.width, agentInspectorMinWidth), agentInspectorMaxWidth)
 			in.derived = max(in.bodyWidth-shellSplitter-width, agentCenterMinWidth)
 			in.split.Pos = in.derived
 		}

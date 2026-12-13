@@ -38,13 +38,15 @@ testing/
 3. 做新方案时再查看 `.agents/notes/proposed/`。
 4. 遇到看似熟悉但可能被否过的方案时查看 `.agents/notes/rejected/`。
 
-本地校验：
+笔记记录的是决策依据。重跑验证前，按[当前开发规范](../skills/develop-lithe/SKILL.md)核对命令、构建标签和测试名称。评审与合入按[贡献流程](../../CONTRIBUTING.md)取证，工程看板只用于查找关联记录。
+
+本地校验笔记结构和路径可运行下列命令。
 
 ```bash
 ./scripts/agent-notes/verify-agent-notes.sh
 ```
 
-本地查看工程看板（Note 加上各仓库的 PR 与 Issue，实时刷新）：
+仅查看本地资料可运行 `node scripts/agent-notes/build-agent-notes-board.mjs --offline`，没有缓存时 PR 与 Issue 列表可能为空。需要刷新跨仓库数据时启动本地看板，用完关闭服务。
 
 ```bash
 node scripts/agent-notes/serve-agent-notes-board.mjs --open

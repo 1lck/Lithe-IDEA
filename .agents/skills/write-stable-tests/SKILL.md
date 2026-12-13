@@ -8,6 +8,10 @@ description: Write and review deterministic, bounded Lithe tests and test infras
 Apply this Skill after `develop-lithe`. Its purpose is to make a broken test
 fail locally with a useful diagnostic instead of waiting for a CI job timeout.
 
+## Local verification ownership
+
+Follow the [local verification guidance](../develop-lithe/SKILL.md) when splitting work across agents. By default, delegated agents return suggested commands and run only checks explicitly assigned to them. Include timing, screenshot and benchmark runners when coordinating builds. Group compatible tests and choose concurrency based on user preferences and available resources. Check for surviving processes before retrying a timed-out run. Report unfinished checks as pending.
+
 ## Toolchain boundaries
 
 - Viva desktop timing uses Go, Node.js and `scripts/desktop/desktop-go.sh`
@@ -105,7 +109,10 @@ states what that means for writing a test.
 
    Without `--base` the gate compares the working tree with `HEAD`; with
    `--base` it compares the committed `HEAD` (or `--head`) with that revision,
-   so use the exact pull request base/head for revision validation. The gate is a ratchet on
+   so use the reviewed revisions for local validation. Desktop CI checks the
+   PR base against the tested merge commit, or the previous and current
+   `main` revisions on push. A manual run has no event baseline.
+   The gate is a ratchet on
    blocking patterns in test code: a pattern is new when the base revision has
    no line with the same rule, enclosing test declaration, and statement text.
    Moving a test between files or re-indenting it is therefore not a violation,
@@ -114,6 +121,7 @@ states what that means for writing a test.
 
    ```bash
    node .agents/skills/write-stable-tests/scripts/test-verify-test-stability.mjs
+   node --test --test-timeout=60000 --test-concurrency=1 .agents/skills/write-stable-tests/scripts/test-go-timing.mjs .agents/skills/write-stable-tests/scripts/test-windows-timing.mjs
    ```
 
    The static scanner enforces ratchet rules on both `desktop/**/*_test.go`
@@ -123,16 +131,24 @@ states what that means for writing a test.
    Static scanning complements — and does not replace — manual review of waits,
    cancellation, cleanup, `-tags dev`, `-race`, and the timing runners below.
 
-4. Run the platform timing harness. A changed test is not verified until its
-   individual duration appears in the generated HTML and JUnit reports:
+4. Select the runner for the changed tests. Use the linked Core checkout for
+   Rust. For repository Node tests, use `node --test --test-timeout=60000 <files>`
+   and inspect the executed cases and skips. For desktop Go, run the applicable
+   platform harness and confirm the changed tests ran in its HTML and JUnit reports.
 
    ```bash
-   ./.agents/skills/write-stable-tests/scripts/test-stability-macos.sh --package ./internal/workbench -- --filter '<focused-test>'
-   ./.agents/skills/write-stable-tests/scripts/test-stability-windows.ps1 -Scope DesktopGo -GoPackages ./internal/workbench -GoTestPattern '<focused-test>'
+   ./.agents/skills/write-stable-tests/scripts/test-stability-macos.sh --package ./internal/workbench --filter '^TestName$'
    ```
 
-   Go runs serially with `-count=1` and records per-test elapsed time; zero
-   matching tests, unfinished tests, failures and budget overruns fail the
+   ```powershell
+   ./.agents/skills/write-stable-tests/scripts/test-stability-windows.ps1 -Scope DesktopGo -GoPackages ./internal/workbench -GoTestPattern '^TestName$'
+   ```
+
+   Replace `TestName` with a real test name. Both wrappers pass `-tags=dev` for
+   Viva attribute validation. Run `make check` separately for the default-tag
+   package coverage and both buildinfo modes. Go runs serially with `-count=1`
+   and records per-test elapsed time. Zero matches, an entirely skipped
+   selection, unfinished tests, failures and budget overruns fail the
    runner. A suite deadline stops the process tree; individual durations are
    checked after Go reports them, rather than interrupting a buffered result.
    Parent and subtest durations overlap, so totals are not wall time.
@@ -140,8 +156,9 @@ states what that means for writing a test.
    as an empty lane.
 
 5. Run the broader affected validation required by `develop-lithe`. Report the
-   HTML report path, slowest changed tests, exact commands, and any suite that
-   could not run on the current platform. Open
+   exact commands, executed cases and any suite that
+   could not run on the current platform. For timed suites, report the HTML
+   path and slowest changed tests. Open
    `.artifacts/test-stability/index.html` to review failures, module health, and
    performance warnings before handoff.
 

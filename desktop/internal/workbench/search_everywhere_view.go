@@ -375,9 +375,7 @@ func (a *App) everywhereFilter(p *project, language i18n.Language) {
 // result's file. A click then only selects; a double click or Enter opens.
 func (a *App) everywhereWithPreview(p *project, language i18n.Language) {
 	v, s := &a.everywhereView, &p.everywhere
-	if v.split.Pos <= 0 {
-		v.split.Pos = everywherePreviewList
-	}
+	a.split("everywhere.results", &v.split, everywherePreviewList)
 	if s.selected >= 0 && s.selected < len(s.matches) {
 		result := s.matches[s.selected]
 		if path, ok := everywhereResultPath(p, result); ok {

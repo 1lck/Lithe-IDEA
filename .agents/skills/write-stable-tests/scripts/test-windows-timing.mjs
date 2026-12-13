@@ -135,7 +135,7 @@ test("default and explicit DesktopGo preserve arguments and timing reports", { t
     assert.equal(result.code, 0, result.stderr);
     assert.equal(existsSync(f.gate), true);
     assert.deepEqual(JSON.parse(readFileSync(f.argumentsFile, "utf8")),
-      ["test", "-json", "-count=1", "-p=1", "-parallel=1", "-timeout=9s", "-run", "^TestSaved Text$", "./internal/one", "./internal/two"]);
+      ["test", "-json", "-tags=dev", "-count=1", "-p=1", "-parallel=1", "-timeout=9s", "-run", "^TestSaved Text$", "./internal/one", "./internal/two"]);
     const report = JSON.parse(readFileSync(f.report, "utf8"));
     assert.equal(report.warnMs, 2000);
     assert.equal(report.maxMs, 7000);

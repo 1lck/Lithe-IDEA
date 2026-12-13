@@ -271,6 +271,7 @@ func (a *App) loadLogWithReferenceFailure(p *project, referenceFailure core.Erro
 	if !l.started {
 		*l = newGitLogState()
 		l.started = true
+		restoreGitLogLayout(p)
 	}
 	if !p.logFileHistoryInScope() {
 		l.path, l.fileHistoryRoot = "", ""

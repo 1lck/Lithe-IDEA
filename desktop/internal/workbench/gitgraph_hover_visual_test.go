@@ -48,7 +48,7 @@ func TestVisualGitGraphNarrowMetadata(t *testing.T) {
 		ClearColor: app.Color{Red: 31.0 / 255, Green: 34.0 / 255, Blue: 39.0 / 255, Alpha: 1},
 		Paint: func(c *gfx.Canvas, size gfx.Size) {
 			if page == nil {
-				graphRight := size.Width - a.logView.dateColumn(c) - logMetaGap
+				graphRight := size.Width - a.logView.metadataWidth(c)
 				hiddenLane := int((graphRight-m.laneCenter+2*logDatePad)/m.laneSpacing) + 1
 				page = narrowLogGraphPage(a, hiddenLane, chain)
 			}

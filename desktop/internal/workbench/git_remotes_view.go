@@ -29,6 +29,16 @@ func (a *App) drawGitRemotesDialog(p *project) {
 	spec := ui.ModalSpec{Description: i18n.Shared(lang, "desktop.gitRemotes.description"), Width: gitRemotesDialogWidth}
 	closed := ui.Modal(&open, i18n.Shared(lang, "desktop.gitRemotes.title"), spec, func() {
 		ui.Column().FillWidth().Gap(6).Children(func() {
+			if len(s.repos) > 1 {
+				previous := s.repo
+				ui.Select(&s.repo, pullChoices(len(s.repos)), func(i int) string { return s.repos[i].name }).Label(a.text.Sync.Pull.Repository).FillWidth()
+				if s.repo != previous {
+					s.gen++
+					s.root = s.repos[s.repo].root
+					s.remotes, s.selected, s.loadErr, s.list = nil, 0, "", ui.ListState{}
+					a.loadGitRemotes(p, "")
+				}
+			}
 			_, picked := s.selectedRemote()
 			ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(2).Children(func() {
 				if a.gitIconButton(i18n.Shared(lang, "desktop.gitRemotes.add"), icons.Plus, false, s.loading) {

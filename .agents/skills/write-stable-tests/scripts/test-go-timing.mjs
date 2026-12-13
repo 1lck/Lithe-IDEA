@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -24,6 +24,32 @@ function fake(events, result = {}) {
   };
 }
 
+test("macOS timing forwards the dev tag, bounded run and selected tests to the wrapper", {
+  timeout: 15000, skip: process.platform !== "darwin",
+}, (t) => {
+  const { report } = fixture(t);
+  const root = path.dirname(report);
+  const scripts = path.join(root, ".agents/skills/write-stable-tests/scripts");
+  mkdirSync(scripts, { recursive: true });
+  mkdirSync(path.join(root, "scripts/desktop"), { recursive: true });
+  for (const file of ["test-stability-macos.sh", "run-go-tests-with-timing.mjs", "test-timing-lib.mjs", "generate-test-report.mjs"]) {
+    copyFileSync(new URL(file, import.meta.url), path.join(scripts, file));
+  }
+  writeFileSync(path.join(scripts, "verify-test-stability.sh"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const wrapper = path.join(root, "scripts/desktop/desktop-go.sh");
+  writeFileSync(wrapper, `#!/usr/bin/env node
+require("node:fs").writeFileSync("args.json", JSON.stringify(process.argv.slice(2)));
+for (const Action of ["run", "pass"]) console.log(JSON.stringify({ Action, Package: "ui", Test: "TestRow", Elapsed: 0.002 }));
+`, { mode: 0o755 });
+  const result = spawnSync("zsh", [path.join(scripts, "test-stability-macos.sh"),
+    "--suite-timeout-seconds", "5", "--report", report, "--package", "./internal/workbench", "--filter", "^TestRow$"],
+  { cwd: root, encoding: "utf8", timeout: 10000 });
+  assert.equal(result.status, 0, result.stderr || result.error?.message);
+  assert.deepEqual(JSON.parse(readFileSync(path.join(root, "args.json"), "utf8")),
+    ["test", "-json", "-tags=dev", "-count=1", "-p=1", "-parallel=1", "-timeout=5s", "-run", "^TestRow$", "./internal/workbench"]);
+  assert.equal(JSON.parse(readFileSync(report, "utf8")).tests[0].name, "TestRow");
+});
+
 test("Go timing uses reported test duration and keeps package identities", { timeout: 5000 }, async (t) => {
   const options = fixture(t);
   const events = [
@@ -42,7 +68,40 @@ test("Go timing uses reported test duration and keeps package identities", { tim
   assert.match(readFileSync(options.report.replace(/\.json$/, ".junit.xml"), "utf8"), /TestExample\/nested/);
   const html = readFileSync(path.join(path.dirname(options.report), "index.html"), "utf8");
   assert.match(html, /TestExample/);
+  assert.doesNotMatch(html, /全部通过/);
   assert.match(html, /Go 父子测试耗时重叠，不等于墙钟时间/);
+});
+
+test("a selection with only skipped tests cannot provide passing evidence", { timeout: 5000 }, async (t) => {
+  const options = fixture(t);
+  const events = [
+    { Action: "run", Package: "one", Test: "TestNoPlatform" },
+    { Action: "skip", Package: "one", Test: "TestNoPlatform", Elapsed: 0 },
+  ];
+  await assert.rejects(run(options, { runProcessImpl: fake(events) }), /failed or exceeded/);
+  const report = JSON.parse(readFileSync(options.report, "utf8"));
+  assert.deepEqual(report.tests.map((record) => record.status), ["skipped", "error"]);
+  assert.match(report.tests.at(-1).details, /allSkipped=true/);
+  assert.match(readFileSync(options.report.replace(/\.json$/, ".junit.xml"), "utf8"), /errors="1" skipped="1"/);
+});
+
+test("timing summaries separate healthy passes from warnings and skips", { timeout: 5000 }, async (t) => {
+  const options = fixture(t);
+  const events = [
+    { Action: "run", Package: "one", Test: "TestFast" },
+    { Action: "pass", Package: "one", Test: "TestFast", Elapsed: 0.1 },
+    { Action: "run", Package: "one", Test: "TestWarn" },
+    { Action: "pass", Package: "one", Test: "TestWarn", Elapsed: 1 },
+    { Action: "run", Package: "one", Test: "TestOtherOS" },
+    { Action: "skip", Package: "one", Test: "TestOtherOS", Elapsed: 0 },
+  ];
+  const report = await run(options, { runProcessImpl: fake(events) });
+  assert.deepEqual(report.tests.map((record) => record.status), ["passed", "passed", "skipped"]);
+  const html = readFileSync(path.join(path.dirname(options.report), "index.html"), "utf8");
+  assert.match(html, /正常通过<\/span>\s*<strong>1<\/strong>/);
+  assert.match(html, /性能预警<\/span>\s*<strong>1<\/strong>/);
+  assert.match(html, /跳过 1 项/);
+  assert.match(readFileSync(options.report.replace(/\.json$/, ".junit.xml"), "utf8"), /failures="0" errors="0" skipped="1"/);
 });
 
 test("Go timing fails closed on zero matches, malformed output and incomplete tests", { timeout: 5000 }, async (t) => {

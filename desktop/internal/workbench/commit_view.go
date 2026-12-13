@@ -76,7 +76,7 @@ func (a *App) commitPageView() {
 			return
 		}
 		a.drawChangeListBar(p)
-		a.drawCommitBody(v, func() ui.Box { return a.drawCommitChanges(p) },
+		a.drawCommitBody(v, "commit.area", func() ui.Box { return a.drawCommitChanges(p) },
 			func() ui.Box { return a.drawCommitAreaWithFocus(p, &v.focus) })
 	})
 	a.drawGeneratedMessageConfirm(p)
@@ -426,12 +426,14 @@ func (a *App) drawCommitAreaOf(p *project, area commitArea) ui.Box {
 			ui.Checkbox(&cs.amend, t.Amend).Disabled(cs.busy)
 			ui.Spacer()
 			ui.Text(t.Staged(area.staged)).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
+			a.drawCommitHistory(p, area.target)
 		})
 		if area.lists && p.otherStaged() {
 			ui.Paragraph(i18n.Shared(a.language(), "native.otherChangeListsHaveStagedFilesUnstageThemBeforeCommittingTheCurrentChangeList"), 2).
 				FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Warning)
 		}
 		message := ui.TextArea(&cs.messageField, t.MessageLabel, t.MessagePlaceholder).FillWidth().Grow(1).Disabled(cs.busy)
+		a.bindCommitHistory(p, area.target, message)
 		if area.focus != nil && *area.focus {
 			*area.focus = false
 			if !cs.busy {
@@ -450,14 +452,16 @@ func (a *App) drawCommitAreaOf(p *project, area commitArea) ui.Box {
 		}
 		ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(6).Children(func() {
 			label := t.Commit
-			if cs.busy {
+			if cs.checking {
+				label = i18n.Shared(a.language(), "desktop.commitChecks.checking")
+			} else if cs.busy {
 				label = t.Committing
 			}
 			ready := area.ready()
 			if ui.Button(label).Primary().Disabled(!ready).Clicked() {
 				ui.After(func() { a.startCommitIn(p, area.target, false, surfaceButton) })
 			}
-			if ui.Button(t.CommitAndPush).Outline().Disabled(!ready).Clicked() {
+			if ui.Button(t.CommitAndPush).Outline().MinWidth(0).Shrink(1).Disabled(!ready).Clicked() {
 				ui.After(func() { a.startCommitIn(p, area.target, true, surfaceButton) })
 			}
 			if area.lists {
@@ -508,6 +512,7 @@ func (a *App) drawCommitOptions(cs *commitState, generates bool) {
 					a.commitOptionHelp(i18n.Shared(lang, "desktop.commit.parentsHelp"))
 				})
 			}
+			a.drawCommitCheckOptions(cs, generates)
 			if !generates {
 				return
 			}
@@ -611,7 +616,7 @@ func (a *App) commitStatusLabel(status core.WorkspaceCommitStatus) string {
 // drawCommitReviews declares the review that is open, of the project's repository or of a
 // linked worktree, over the workbench wherever the commit was started.
 func (a *App) drawCommitReviews(p *project) {
-	if p.commit.review != nil {
+	if p.commit.review != nil || p.commit.checks != nil {
 		ui.Key("commit-review")
 		a.drawCommitReview(p, p.projectCommit())
 		return
@@ -620,7 +625,7 @@ func (a *App) drawCommitReviews(p *project) {
 	// opens when it closes.
 	first := ""
 	for path, cs := range p.worktrees.commits {
-		if cs.review != nil && (first == "" || path < first) {
+		if (cs.review != nil || cs.checks != nil) && (first == "" || path < first) {
 			first = path
 		}
 	}
@@ -635,6 +640,10 @@ func (a *App) drawCommitReviews(p *project) {
 // the files it takes.
 func (a *App) drawCommitReview(p *project, target commitTarget) {
 	cs, t := target.state, a.text.Commit
+	if cs.checks != nil {
+		a.drawCommitChecks(p, target)
+		return
+	}
 	r := cs.review
 	session := r.prep.Session
 	title := t.ReviewTitle

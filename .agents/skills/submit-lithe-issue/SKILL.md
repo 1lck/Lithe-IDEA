@@ -1,10 +1,8 @@
 ---
 name: submit-lithe-issue
 description: >-
-  用户要求为 Lithe 报告问题、提出功能建议、整理 Issue 草稿或提交 GitHub Issue 时使用。
-  根据用户描述追问缺失信息，采集并脱敏必要诊断数据，先查重和初步诊断，
-  再严格遵循仓库最新 Issue 模板及 #394 提交须知；gh 不支持 YAML 表单时，按表单字段逐项
-  生成正文用 gh 提交，禁止空白正文、API 直建或手工添加表单来源标签。
+  整理、起草或按授权提交 Lithe Bug 报告和功能建议，登记开发中的既有技术债或缺失平台跟进单。
+  通过 gh 查重、脱敏、按当前表单逐字段填写并回读结果。只读审查与草稿请求不发布。
 ---
 
 # 提交 Lithe Issue
@@ -29,17 +27,20 @@ description: >-
 不用 Computer Use。沿用现有 `gh` 登录态；遇到沙盒访问限制时按环境规则申请
 该命令所需权限，不输出 Token，不通过导出凭据或改用其他接口绕过限制。
 
-## 先选轨道（避免过度流程）
+## 先区分内部跟进和用户报告
 
-- **轨道 A：内部技术债 / 平台补齐跟进单**（由 `develop-lithe` 第九节或单平台 PR 触发，提交 `refactor` 或平台跟进功能建议）
-  1. **查重**：`gh issue list --repo 1lck/Lithe-IDEA --state all --search '<符号或模块>' --limit 30 --json number,title,state,url`；已有同因单直接引用。
-  2. **确认标签**：`gh label list --repo 1lck/Lithe-IDEA`（存在 `refactor` 才用，缺失则告知用户、不自建）。
-  3. **按功能建议模板字段生成正文并用 `gh` 提交**：写清代码位置（路径与符号）、全仓检索依据、保留代价、清理/补齐方案与优先级，字段标题按 `references/gh-template-submission.md` 保持与模板一致；同因合并，异因分建。
-  4. **回读核验**：确认 URL、正文结构与标签无误后回填到 PR 描述。
-  - **跳过**：本轨道不读 `references/environment-checklist.md`，不采集本机硬件/OS/网络环境，不套用 #394 外部用户追问流程。
+### 开发时的技术债与缺失平台
 
-- **轨道 B：外部用户 Bug 报告 / 复杂功能建议 / 排障草稿**
-  - 按下方 1～6 步完整流程执行，采集前按需读取 [环境信息核对清单](references/environment-checklist.md) 并完成双轮脱敏。
+按 [develop-lithe 第九、十节](../develop-lithe/SKILL.md)与[贡献流程](../../../CONTRIBUTING.md)核对触发条件。只读审查中列出缺失的跟进单，不代作者发布。内部跟进直接使用代码、矩阵和验证证据，无须采集个人设备和网络信息。
+
+1. 用 `gh issue list --repo 1lck/Lithe-IDEA --state all --search '<符号或模块>' --limit 50 --json number,title,state,url` 查重，阅读候选正文。同因且范围一致的开放 Issue 可以复用。已关闭的核对原因和修复版本，不能用已完成的单代替新回归或未覆盖的平台。
+2. 读取默认分支的[功能建议模板](../../../.github/ISSUE_TEMPLATE/feature_request.yml)，用 `gh label list --repo 1lck/Lithe-IDEA --limit 200` 核实标签。技术债写清路径与符号、检索依据、保留代价、清理方案和优先级，加 `refactor`。该标签缺失时报告，不自行创建。
+3. 缺失平台的单说明目标平台、已实现平台、行为差异和验收条件。按功能建议填写，不因属于跟进单而加 `refactor`。平台专属功能按矩阵记录理由。
+4. 按下方第 5、6 节和 [gh 模板提交规则](references/gh-template-submission.md)逐字段填写、脱敏、提交并核验。把确认过的链接写进 PR 材料。授权、权限或证据不足时报告缺口，不伪造编号。
+
+### 用户报告、功能建议和排障草稿
+
+按下方 1～6 步处理。采集前按需读取[环境信息核对清单](references/environment-checklist.md)。草稿在提交前停止。
 
 ## 1. 读取当前规则，选定模板
 
@@ -178,7 +179,7 @@ Bug 至少需要以下实质信息，即使某些字段在 YAML 中是可选的�
   “优化一下”等无信息标题。
 - 按 `body` 顺序保留所有输入字段；正文使用 `### <attributes.label>` 对应当前
   字段原名，逐字复制，不翻译、合并、改名、删节或另起一套顶层结构。gh 提交时
-  这份正文就是表单内容，Bot 依据这些标题识别必填字段并打分派标签。静态说明不
+  这份正文就是表单内容，[分诊工作流](../../../.github/workflows/lithe-issue-triage.yml)依据这些标题识别必填字段并打分派标签。静态说明不
   冒充用户回答；证据、推测和关联链接放在模板已有的适当字段中。
 - 下拉框只使用模板允许的准确选项；复选框逐条保留原文，只勾选已完成事项。
   所有必填字段和必选检查项均须真实完成，不能用“待补充”“未知”或占位符充数。

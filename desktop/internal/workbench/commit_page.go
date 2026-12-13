@@ -44,7 +44,8 @@ func (v *commitView) begin() {
 // drawCommitBody declares the change list list draws over the commit area area draws, with
 // the splitter between them; the area keeps its chosen height while the list keeps its least,
 // and the list takes the rest.
-func (a *App) drawCommitBody(v *commitView, list, area func() ui.Box) {
+func (a *App) drawCommitBody(v *commitView, key string, list, area func() ui.Box) {
+	a.chosenSize(key, &v.areaHeight, v.split.Dragging())
 	height := v.areaHeight
 	if v.bodyHeight > 0 {
 		height = min(height, max(v.bodyHeight-shellSplitter-commitListMin, commitAreaMin))

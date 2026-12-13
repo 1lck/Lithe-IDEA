@@ -69,9 +69,7 @@ func (a *App) problemsContent(p *project, lang i18n.Language) {
 		return
 	}
 	a.syncProblemsPreview(p, ui.Canvas().Focused())
-	if v.split.Pos <= 0 {
-		v.split.Pos = problemsTreeWidth
-	}
+	a.split("problems.tree", &v.split, problemsTreeWidth)
 	ui.Row().Grow(1).Basis(0).Shrink(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() {
 		ui.Column().Width(v.split.Pos).Shrink(0).FillHeight().MinHeight(0).Children(func() { a.problemsTree(p, lang) })
 		ui.Splitter(&v.split).Mins(problemsTreeMin, problemsPreviewMin).Label(a.text.Panel.Resize)

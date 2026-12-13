@@ -1,0 +1,273 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.commitChecks.optionsHeading",
+      "description": "Commit options group heading: checks run before a commit",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.checkMessage",
+      "description": "Commit option: check the commit message format before committing",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.checkMessageHelp",
+      "description": "Help for the commit message check option",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.checkTodo",
+      "description": "Commit option: look for TODO comments the staged changes add",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.checkTodoHelp",
+      "description": "Help for the TODO check option",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.analyzeCode",
+      "description": "Commit option: report language server problems in staged files",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.analyzeCodeHelp",
+      "description": "Help for the analyze code option",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.title",
+      "description": "Title of the dialog listing what the commit checks found",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.description",
+      "description": "Description of the commit checks dialog",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.commitAnyway",
+      "description": "Button: commit despite the problems the checks found",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.cancel",
+      "description": "Button: close the commit checks dialog without committing",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.messageSection",
+      "description": "Section heading: commit message findings",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.todoSection",
+      "description": "Section heading: TODO comments the staged changes add",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.problemsSection",
+      "description": "Section heading: language server problems in staged files",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.subjectTooLong",
+      "description": "Finding: the subject is longer than the limit",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "length": "integer",
+        "limit": "integer"
+      }
+    },
+    {
+      "id": "desktop.commitChecks.missingBlankLine",
+      "description": "Finding: the body does not follow a blank line",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.bodyLineTooLong",
+      "description": "Finding: a body line is longer than the limit",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "line": "integer",
+        "length": "integer",
+        "limit": "integer"
+      }
+    },
+    {
+      "id": "desktop.commitChecks.todoTruncated",
+      "description": "Note under the TODO list when more were found than shown",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.problemCounts",
+      "description": "Problem counts of one staged file",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "errors": "integer",
+        "warnings": "integer"
+      }
+    },
+    {
+      "id": "desktop.commitChecks.failed",
+      "description": "Notice when the commit checks could not run; the commit continues",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.commitChecks.checking",
+      "description": "Commit button label while the commit checks run",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitHistory.button",
+      "description": "Tooltip and name of the button that opens the commit message history",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitHistory.empty",
+      "description": "Commit message history when there is nothing to show",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitHistory.loading",
+      "description": "Commit message history while it is read",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitHistory.template",
+      "description": "Commit message history section: the configured commit.template",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitHistory.recent",
+      "description": "Commit message history section: the user's recent commit messages",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitHistory.failed",
+      "description": "Commit message history when it could not be read",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.commitChecks.optionsHeading": "Before Commit",
+      "desktop.commitChecks.checkMessage": "Check commit message",
+      "desktop.commitChecks.checkMessageHelp": "Before committing, warn when the subject is longer than 72 characters, the body does not follow a blank line, or a body line is longer than 72 characters.",
+      "desktop.commitChecks.checkTodo": "Check TODO",
+      "desktop.commitChecks.checkTodoHelp": "Before committing, warn about TODO and FIXME comments the staged changes add.",
+      "desktop.commitChecks.analyzeCode": "Analyze code",
+      "desktop.commitChecks.analyzeCodeHelp": "Before committing, warn about the errors and warnings language servers reported in the staged files. Only files a language server has already checked are counted.",
+      "desktop.commitChecks.title": "Commit Checks Found Problems",
+      "desktop.commitChecks.description": "Review them before committing, or commit anyway.",
+      "desktop.commitChecks.commitAnyway": "Commit Anyway",
+      "desktop.commitChecks.cancel": "Cancel",
+      "desktop.commitChecks.messageSection": "Commit message",
+      "desktop.commitChecks.todoSection": "TODO comments added",
+      "desktop.commitChecks.problemsSection": "Code analysis",
+      "desktop.commitChecks.subjectTooLong": "Subject length: {length} (limit: {limit})",
+      "desktop.commitChecks.missingBlankLine": "Separate the subject from the body with a blank line.",
+      "desktop.commitChecks.bodyLineTooLong": "Line {line} length: {length} (limit: {limit})",
+      "desktop.commitChecks.todoTruncated": "More TODO comments were found than are listed.",
+      "desktop.commitChecks.problemCounts": "Errors: {errors} · Warnings: {warnings}",
+      "desktop.commitChecks.failed": "Could not run the commit checks: {reason}",
+      "desktop.commitChecks.checking": "Checking…",
+      "desktop.commitHistory.button": "Commit Message History",
+      "desktop.commitHistory.empty": "No earlier commit messages.",
+      "desktop.commitHistory.loading": "Reading commit messages…",
+      "desktop.commitHistory.template": "Commit template",
+      "desktop.commitHistory.recent": "Recent messages",
+      "desktop.commitHistory.failed": "Could not read the commit messages: {reason}"
+    },
+    "zh-CN": {
+      "desktop.commitChecks.optionsHeading": "提交前",
+      "desktop.commitChecks.checkMessage": "检查提交信息",
+      "desktop.commitChecks.checkMessageHelp": "提交前提醒：标题超过 72 个字符、标题和正文之间没有空行，或正文某行超过 72 个字符。",
+      "desktop.commitChecks.checkTodo": "检查 TODO",
+      "desktop.commitChecks.checkTodoHelp": "提交前提醒暂存改动里新增的 TODO 和 FIXME 注释。",
+      "desktop.commitChecks.analyzeCode": "分析代码",
+      "desktop.commitChecks.analyzeCodeHelp": "提交前提醒语言服务器在暂存文件里报告的错误和警告。只统计语言服务器已经检查过的文件。",
+      "desktop.commitChecks.title": "提交检查发现问题",
+      "desktop.commitChecks.description": "可以先处理这些问题，也可以仍然提交。",
+      "desktop.commitChecks.commitAnyway": "仍然提交",
+      "desktop.commitChecks.cancel": "取消",
+      "desktop.commitChecks.messageSection": "提交信息",
+      "desktop.commitChecks.todoSection": "新增的 TODO",
+      "desktop.commitChecks.problemsSection": "代码分析",
+      "desktop.commitChecks.subjectTooLong": "标题长度 {length}，超过 {limit}",
+      "desktop.commitChecks.missingBlankLine": "标题和正文之间应空一行。",
+      "desktop.commitChecks.bodyLineTooLong": "第 {line} 行长度 {length}，超过 {limit}",
+      "desktop.commitChecks.todoTruncated": "还有更多 TODO 未列出。",
+      "desktop.commitChecks.problemCounts": "错误 {errors} · 警告 {warnings}",
+      "desktop.commitChecks.failed": "无法运行提交检查：{reason}",
+      "desktop.commitChecks.checking": "正在检查…",
+      "desktop.commitHistory.button": "提交信息历史",
+      "desktop.commitHistory.empty": "没有以前的提交信息。",
+      "desktop.commitHistory.loading": "正在读取提交信息…",
+      "desktop.commitHistory.template": "提交模板",
+      "desktop.commitHistory.recent": "最近的提交信息",
+      "desktop.commitHistory.failed": "无法读取提交信息：{reason}"
+    }
+  }
+}
