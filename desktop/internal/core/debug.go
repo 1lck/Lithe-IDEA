@@ -118,11 +118,13 @@ type DebugScope struct {
 
 // DebugVariable is one debugger variable value.
 type DebugVariable struct {
-	Name               string `json:"name"`
-	Value              string `json:"value"`
-	Type               string `json:"type,omitempty"`
-	EvaluateName       string `json:"evaluateName,omitempty"`
-	VariablesReference int64  `json:"variablesReference"`
+	EditSuggestion     [2]string `json:"editSuggestion,omitempty"`
+	Lazy               bool      `json:"lazy,omitempty"`
+	Name               string    `json:"name"`
+	Value              string    `json:"value"`
+	Type               string    `json:"type,omitempty"`
+	EvaluateName       string    `json:"evaluateName,omitempty"`
+	VariablesReference int64     `json:"variablesReference"`
 	// NamedVariables and IndexedVariables are the adapter-reported child counts,
 	// zero when unavailable; they size the variable paging plan.
 	NamedVariables   int64 `json:"namedVariables"`

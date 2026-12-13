@@ -7747,6 +7747,7 @@
     "native.set": "Set",
     "native.setTheDefaultsUsedByOrdinaryFetchInEveryProjectCredentialsUseYourExistingGitHea37790d0a5": "Set the defaults used by ordinary Fetch in every project. Credentials use your existing Git helper and SSH configuration.",
     "native.setValue": "Set Value…",
+    "native.setValueAsExpression": "Set Value as Expression…",
     "native.setVariableValue": "Set Variable Value",
     "native.setYourGitNameAndEmailInSettingsBeforeCommitting": "Set your Git name and email in Settings before committing.",
     "native.setsAsTheUpstream": "Sets {arg1} as the upstream",

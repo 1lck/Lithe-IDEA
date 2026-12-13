@@ -125,6 +125,25 @@ func (a *App) debugVariablesView(p *project) {
 	a.debugEvaluateField(p)
 	a.debugExceptionInfo(p)
 	a.debugWatchView(p)
+	if e := &v.edit; e.failure != "" {
+		ui.Text(e.failure).Color(a.theme.Danger).FillWidth().Shrink(0).Ellipsis()
+		// Keep the optional action out of the indented row so the draft and Set still fit.
+		if node := e.node; !v.json && !e.expression && canEditDebugVariable(d, node) && !node.writing && node.editSuggestion[0] != "" {
+			ui.Row().FillWidth().Shrink(0).Children(func() {
+				retry := ui.Button(i18n.Shared(a.language(), "native.setValueAsExpression")).Small().Shrink(0)
+				if expr := node.indexedExpression(e.field.Text()); expr != "" {
+					retry.Tooltip(expr)
+				}
+				if retry.Clicked() {
+					ui.After(func() {
+						if e.node == node {
+							e.expression, e.focus, e.failure = true, true, ""
+						}
+					})
+				}
+			})
+		}
+	}
 	if v.registersScope() != nil || v.failure != "" {
 		ui.Row().FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
 			a.debugRegistersTabs(p)
@@ -146,7 +165,6 @@ func (a *App) debugVariablesView(p *project) {
 	default:
 		a.debugVariablesTree(p)
 	}
-	a.debugVariableEdit(p)
 	a.debugVariableBreak(p)
 }
 
@@ -195,6 +213,10 @@ func (a *App) debugVariableRow(p *project, row gfx.ID, node *debugVarNode) {
 	ui.Icon(icon).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
 	name := ui.Text(node.name).Shrink(0).FontSize(12.5).Color(treelist.Text(a.colors.Dark)).Weight(gfx.WeightMedium).LabelFor(row)
 	a.debugVariableMenu(name, p, node)
+	if p.debug.vars.edit.node == node && canEditDebugVariable(&p.debug, node) {
+		a.debugVariableEdit(p)
+		return
+	}
 	if node.scope || (node.value == "" && node.typeName == "") {
 		return
 	}
@@ -231,6 +253,9 @@ func (a *App) chooseDebugVariable(p *project, node *debugVarNode) {
 		a.loadDebugContainer(p, node.moreFor)
 		return
 	}
+	if v.edit.node != node {
+		v.edit = debugVariableEdit{}
+	}
 	v.selected = node
 }
 
@@ -250,27 +275,38 @@ func (a *App) debugVariablesJSON(p *project) {
 	}).Scrollbars().Label(a.text.Debug.ViewJSON).FillWidth().Grow(1)
 }
 
-// debugVariableEdit declares the field that gives the selected variable a new
-// value. It is shown only for a variable Core would let the user change.
+// debugVariableEdit keeps the input on the row that opened the menu.
 func (a *App) debugVariableEdit(p *project) {
-	t, d := a.text.Debug, &p.debug
-	v := &d.vars
-	if !canEditDebugVariable(d, v.selected) || v.json {
-		return
+	t, e := a.text.Debug, &p.debug.vars.edit
+	node := e.node
+	ui.Key("variableEdit")
+	id := ui.ID()
+	if e.focus {
+		ui.Canvas().RequestFocus(id)
+		e.focus = false
 	}
-	if v.edit.node != v.selected {
-		v.edit.node = v.selected
-		v.edit.field.SetText(v.selected.value)
-	}
-	ui.Divider()
-	ui.Row().FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
-		ui.Text(v.selected.name).Shrink(0).FontSize(12.5).Color(a.colors.Text).Weight(gfx.WeightMedium)
-		ui.TextField(&v.edit.field, t.EditValue, t.EditValue).Grow(1)
-		if ui.Button(t.SetValue).Primary().Clicked() {
-			node, text := v.selected, v.edit.field.Text()
-			ui.After(func() { a.setDebugVariable(p, node, text) })
+	field := ui.TextField(&e.field, t.EditValue, t.EditValue, ui.WithID(id)).Grow(1).MinWidth(0).Height(22)
+	field.OnKey(func(event gfx.KeyEvent) gfx.EventResult {
+		if event.Key != gfx.KeyEscape {
+			return gfx.EventResult{}
 		}
+		*e = debugVariableEdit{}
+		return gfx.EventResult{Handled: true, Repaint: true}
 	})
+	submit := ui.Button(t.SetValue).Small().Shrink(0).Disabled(node.writing)
+	if e.failure != "" {
+		submit.Tooltip(e.failure)
+	} else if expr := e.node.indexedExpression(e.field.Text()); e.expression && expr != "" {
+		submit.Tooltip(expr)
+	}
+	if !node.writing && (submit.Clicked() || field.Submitted()) {
+		text, expression := e.field.Text(), e.expression
+		ui.After(func() {
+			if a.project == p && e.node == node && !node.writing && canEditDebugVariable(&p.debug, node) {
+				a.setDebugVariable(p, node, text, expression)
+			}
+		})
+	}
 }
 
 // debugExceptionsView declares the breakpoints dialog's exception breakpoints: one checkbox per
