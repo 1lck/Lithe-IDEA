@@ -302,9 +302,7 @@ func (a *App) testPanes(p *project, s *testState) {
 		var list, detail ui.Box
 		if ui.AtLeast(ui.Width(testSideWidth)) {
 			split := &p.panels.testSide
-			if split.Ratio <= 0 {
-				split.Ratio = testSideRatio
-			}
+			a.splitRatio("tests.side", split, testSideRatio)
 			ui.Row().Fill().Clip().Children(func() {
 				ui.Part("list")
 				list = ui.Column().Children(func() { a.testTree(p, s) })
@@ -317,9 +315,7 @@ func (a *App) testPanes(p *project, s *testState) {
 			return
 		}
 		split := &p.panels.testStack
-		if split.Ratio <= 0 {
-			split.Ratio = testStackRatio
-		}
+		a.splitRatio("tests.stack", split, testStackRatio)
 		ui.Column().Fill().Clip().Children(func() {
 			ui.Part("list")
 			list = ui.Column().Children(func() { a.testTree(p, s) })

@@ -315,9 +315,7 @@ func (a *App) runToolIcon(label string, icon gfx.Icon, tint gfx.Color, on, disab
 // between them.
 func (a *App) runPanes(p *project, tab runTab, run *runEntry) {
 	split := &p.panels.runSplit
-	if split.Ratio <= 0 {
-		split.Ratio = runTreeRatio
-	}
+	a.splitRatio("run.tree", split, runTreeRatio)
 	var tree, console ui.Box
 	ui.Row().Fill().Clip().Children(func() {
 		ui.Part("tree")

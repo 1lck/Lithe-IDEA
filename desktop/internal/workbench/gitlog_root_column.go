@@ -50,6 +50,9 @@ type logRootColumn struct {
 	// the width the names ask for and room the width of a row less its author and date columns at
 	// the last paint, 0 before the first.
 	width, want, room float32
+	// chosen is the width a drag or a key gave the wide column, 0 while it takes the width of the
+	// names (gitlog_columns.go).
+	chosen float32
 	// ids are the repositories the log walks, names their names and tips the tooltips of their cells,
 	// narrow then wide, made for the fonts fonts and the language; nameWidth is the widest name.
 	// single holds the ID of the one repository the log walks alone, so finding it allocates nothing.
@@ -79,12 +82,18 @@ func (r *logRootColumn) fit(room float32) float32 {
 	if r.want <= 0 {
 		return 0
 	}
-	graph := float32(math.Floor(float64(6*graphLaneSpacing+graphTextGap))) + 2
-	width := min(r.want, room-graph-logRootSubjectMin-logRootGap)
+	width := min(r.want, r.most(room))
 	if width < logRootMinWidth {
 		return 0
 	}
 	return width
+}
+
+// most is the widest the wide column gets in a row whose width less its author and date columns is
+// room, leaving the graph's six lanes and logRootSubjectMin to the subject.
+func (r *logRootColumn) most(room float32) float32 {
+	graph := float32(math.Floor(float64(6*graphLaneSpacing+graphTextGap))) + 2
+	return room - graph - logRootSubjectMin - logRootGap
 }
 
 // name is the name of the repository with ID and the tooltip of its cell while the column is wide or
@@ -140,6 +149,9 @@ func (a *App) syncLogRootColumn(canvas *gfx.Canvas, p *project) {
 	}
 	if p.log.rootNames {
 		r.want = min(float32(math.Ceil(float64(r.nameWidth)))+2*logRootPad, logRootMaxWidth)
+		if r.chosen > 0 {
+			r.want = r.chosen
+		}
 		r.width = r.want
 		if r.room > 0 {
 			r.width = r.fit(r.room)

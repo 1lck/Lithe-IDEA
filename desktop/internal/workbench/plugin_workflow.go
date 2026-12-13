@@ -585,9 +585,7 @@ func (a *App) pluginOutputView(p *project) {
 	}
 	state.selected = output.id
 	split := &p.panels.runSplit
-	if split.Ratio <= 0 {
-		split.Ratio = runTreeRatio
-	}
+	a.splitRatio("run.tree", split, runTreeRatio)
 	var list, console ui.Box
 	ui.Row().Fill().Clip().Children(func() {
 		ui.Part("channels")

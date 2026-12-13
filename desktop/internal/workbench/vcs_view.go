@@ -271,7 +271,7 @@ func (a *App) drawVcsChanges(p *project, t vcsTarget) {
 	}
 	// The commit area keeps its height and the changes take the rest, as in the Commit window,
 	// so a short tool window still shows the message and the Commit button.
-	a.drawCommitBody(&view.commit, func() ui.Box { return a.drawVcsChangeList(p, t) },
+	a.drawCommitBody(&view.commit, "vcs.commit.area", func() ui.Box { return a.drawVcsChangeList(p, t) },
 		func() ui.Box { return a.drawVcsCommitArea(p, t) })
 	for _, line := range []struct {
 		text  string
@@ -516,9 +516,7 @@ func (a *App) drawVcsHistory(p *project, t vcsTarget) {
 		a.gitEmpty(i18n.Shared(lang, "native.noRevisions"))
 		return
 	}
-	if view.split.Pos == 0 {
-		view.split.Pos = vcsListHeight
-	}
+	a.split("vcs.history.list", &view.split, vcsListHeight)
 	if !view.revisions.Changed() && view.revisions.Selected() != state.revision {
 		view.revisions.Select(state.revision)
 	}

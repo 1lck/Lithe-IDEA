@@ -76,7 +76,7 @@ func (a *App) commitPageView() {
 			return
 		}
 		a.drawChangeListBar(p)
-		a.drawCommitBody(v, func() ui.Box { return a.drawCommitChanges(p) },
+		a.drawCommitBody(v, "commit.area", func() ui.Box { return a.drawCommitChanges(p) },
 			func() ui.Box { return a.drawCommitAreaWithFocus(p, &v.focus) })
 	})
 	a.drawGeneratedMessageConfirm(p)
