@@ -68,7 +68,7 @@ func (w *window) updateKeymapScheme(bindings shortcuts.Overrides) bool {
 	return w.reduceScheme(core.KeymapSchemeRequest{Operation: "update", Bindings: bindings})
 }
 
-func (w *window) keymapSchemeCard(c ui.C) {
+func (w *window) keymapSchemeCard() {
 
 	s := &w.scheme
 	if !s.ready {
@@ -76,7 +76,7 @@ func (w *window) keymapSchemeCard(c ui.C) {
 		w.reduceScheme(core.KeymapSchemeRequest{})
 	}
 	state := w.sess.values.KeymapSchemes
-	w.card(c, i18n.Shared(w.marketLanguage(), "desktop.keymapSchemes.scheme"), "", func() {
+	w.card(i18n.Shared(w.marketLanguage(), "desktop.keymapSchemes.scheme"), "", func() {
 		ids := make([]string, 0, len(state.Schemes))
 		for _, scheme := range state.Schemes {
 			ids = append(ids, scheme.ID)
@@ -84,8 +84,10 @@ func (w *window) keymapSchemeCard(c ui.C) {
 		selected := state.Active
 		// The scheme and every action on it share one line, wrapping only where the window
 		// is too narrow for them.
-		ui.Flow(c.Part("scheme-actions")).FillWidth().Gap(8).LineGap(8).Items(ui.Center).Children(func() {
-			if ui.Select(c.Part("scheme"), &selected, ids, func(id string) string {
+		ui.Part("scheme-actions")
+		ui.Flow().FillWidth().Gap(8).LineGap(8).Items(ui.Center).Children(func() {
+			ui.Part("scheme")
+			if ui.Select(&selected, ids, func(id string) string {
 				for _, scheme := range state.Schemes {
 					if scheme.ID == id {
 						if id == "default" {
@@ -98,7 +100,7 @@ func (w *window) keymapSchemeCard(c ui.C) {
 			}).Width(schemeSelectWidth).Label(i18n.Shared(w.marketLanguage(), "desktop.keymapSchemes.scheme")).Changed() {
 				w.reduceScheme(core.KeymapSchemeRequest{Operation: "select", ID: selected})
 			}
-			if ui.Button(c, i18n.Shared(w.marketLanguage(), "desktop.keymapImport.title")).Outline().Small().Clicked() {
+			if ui.Button(i18n.Shared(w.marketLanguage(), "desktop.keymapImport.title")).Outline().Small().Clicked() {
 				w.openKeymapImport()
 			}
 			begin := func(operation string) {
@@ -111,18 +113,18 @@ func (w *window) keymapSchemeCard(c ui.C) {
 					}
 				}
 			}
-			if ui.Button(c, i18n.Shared(w.marketLanguage(), "desktop.keymapSchemes.saveAs")).Outline().Small().Clicked() {
+			if ui.Button(i18n.Shared(w.marketLanguage(), "desktop.keymapSchemes.saveAs")).Outline().Small().Clicked() {
 				begin("saveAs")
 			}
-			if ui.Button(c, i18n.Shared(w.marketLanguage(), "desktop.keymapSchemes.rename")).Outline().Small().Disabled(state.Active == "default").Clicked() {
+			if ui.Button(i18n.Shared(w.marketLanguage(), "desktop.keymapSchemes.rename")).Outline().Small().Disabled(state.Active == "default").Clicked() {
 				begin("rename")
 			}
-			if ui.Button(c, i18n.Shared(w.marketLanguage(), "desktop.keymapSchemes.delete")).Outline().Small().Disabled(state.Active == "default").Clicked() {
+			if ui.Button(i18n.Shared(w.marketLanguage(), "desktop.keymapSchemes.delete")).Outline().Small().Disabled(state.Active == "default").Clicked() {
 				begin("delete")
 			}
 		})
 		if s.failure != "" && !s.open {
-			ui.Wrap(c, s.failure).Color(w.pal.danger).FontSize(12)
+			ui.Wrap(s.failure).Color(w.pal.danger).FontSize(12)
 		}
 	})
 	if !s.open {
@@ -135,18 +137,19 @@ func (w *window) keymapSchemeCard(c ui.C) {
 	if s.operation == "delete" {
 		title = i18n.Shared(w.marketLanguage(), "desktop.keymapSchemes.delete")
 	}
-	ui.Modal(c.Part("scheme-name"), &s.open, title, ui.ModalSpec{Width: 410}, func() {
+	ui.Part("scheme-name")
+	ui.Modal(&s.open, title, ui.ModalSpec{Width: 410}, func() {
 		if s.operation != "delete" {
-			ui.TextField(c, &s.name, i18n.Shared(w.marketLanguage(), "desktop.keymapSchemes.name"), "").FillWidth()
+			ui.TextField(&s.name, i18n.Shared(w.marketLanguage(), "desktop.keymapSchemes.name"), "").FillWidth()
 		}
 		if s.failure != "" {
-			ui.Wrap(c, s.failure).FontSize(12).Color(w.pal.danger)
+			ui.Wrap(s.failure).FontSize(12).Color(w.pal.danger)
 		}
 	}, func() {
-		if ui.Button(c, w.text.Settings.Cancel).Outline().Clicked() {
+		if ui.Button(w.text.Settings.Cancel).Outline().Clicked() {
 			s.open = false
 		}
-		if ui.Button(c, w.text.Settings.OK).Clicked() {
+		if ui.Button(w.text.Settings.OK).Primary().Clicked() {
 			id := s.id
 			if s.operation == "saveAs" {
 				var random [16]byte

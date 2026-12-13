@@ -18,7 +18,7 @@ import (
 // All but Pinned and the tab limit.
 
 // tabMenuItems declares the menu of tab t in group, whose tabs are tabs.
-func (a *App) tabMenuItems(c ui.C, group string, t shownTab, tabs []shownTab) func(*ui.MenuItems) {
+func (a *App) tabMenuItems(group string, t shownTab, tabs []shownTab) func(*ui.MenuItems) {
 	return func(menu *ui.MenuItems) {
 		p := a.project
 		if p == nil {
@@ -35,13 +35,13 @@ func (a *App) tabMenuItems(c ui.C, group string, t shownTab, tabs []shownTab) fu
 					members = append(members, s.member())
 				}
 			}
-			c.After(func() {
+			ui.After(func() {
 				a.performed(action, surfaceContextMenu)
 				a.closeMembers(p, members)
 			})
 		}
 		if a.withCommandKeys(menu.Item(i18n.Shared(language, "desktop.tab.close")), shortcuts.CloseTab).Icon(a.actionIcon(actionicons.Close)).Clicked() {
-			c.After(func() { a.closeTab(t) })
+			ui.After(func() { a.closeTab(t) })
 		}
 		tabPinned := func(s shownTab) bool { return p.terms.bench.Group(group).IsPinned(s.member()) }
 		if menu.Item(i18n.Shared(language, "native.closeOtherTabs")).Disabled(len(tabs) < 2).Clicked() {
@@ -79,10 +79,10 @@ func (a *App) tabMenuItems(c ui.C, group string, t shownTab, tabs []shownTab) fu
 				pin = i18n.Shared(language, "desktop.tab.unpin")
 			}
 			if menu.Item(pin).Icon(a.actionIcon(actionicons.Pin)).Clicked() {
-				c.After(func() { a.setTabPinned(p, group, d, !pinned) })
+				ui.After(func() { a.setTabPinned(p, group, d, !pinned) })
 			}
 		}
-		a.tabSplitMenu(c, p, menu, group, t, len(tabs))
+		a.tabSplitMenu(p, menu, group, t, len(tabs))
 		if !file {
 			return
 		}
@@ -90,15 +90,15 @@ func (a *App) tabMenuItems(c ui.C, group string, t shownTab, tabs []shownTab) fu
 		path := d.path
 		_, inside := projectRelative(p.root, path)
 		// A file outside the project has no path relative to it.
-		a.copyPathMenuWith(c, menu, path, inside, "editor.tabs", func(paths *ui.MenuItems) {
+		a.copyPathMenuWith(menu, path, inside, "editor.tabs", func(paths *ui.MenuItems) {
 			paths.Separator()
 			if paths.Item(i18n.Shared(language, "native.copySourceLocation")).Clicked() {
-				c.After(func() { a.copyReferenceLocation(p, d) })
+				ui.After(func() { a.copyReferenceLocation(p, d) })
 			}
 		})
-		a.openInMenu(c, p, menu, path, false)
+		a.openInMenu(p, menu, path, false)
 		if !p.standalone && inside && menu.Item(i18n.Shared(language, "desktop.tab.selectInProject")).Icon(a.actionIcon(actionicons.Locate)).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("editor.tabs.selectInProject", surfaceContextMenu)
 				a.selectDocument(p, d.id)
 				a.reduceChrome(core.SetChromeOpen(itemProject, true))
@@ -106,9 +106,9 @@ func (a *App) tabMenuItems(c ui.C, group string, t shownTab, tabs []shownTab) fu
 			})
 		}
 		if !p.standalone && inside {
-			a.localHistoryMenu(c, p, menu, path, false)
+			a.localHistoryMenu(p, menu, path, false)
 		}
-		a.fileGitMenu(c, p, menu, path, nil)
+		a.fileGitMenu(p, menu, path, nil)
 	}
 }
 
@@ -117,7 +117,7 @@ func (a *App) tabMenuItems(c ui.C, group string, t shownTab, tabs []shownTab) fu
 // that edge does, or moves the tab into an existing group immediately to the right. A group's
 // only tab, and a tab of the docked group, cannot split it; only a group with a right neighbor
 // can move a tab to the right group.
-func (a *App) tabSplitMenu(c ui.C, p *project, menu *ui.MenuItems, group string, t shownTab, count int) {
+func (a *App) tabSplitMenu(p *project, menu *ui.MenuItems, group string, t shownTab, count int) {
 	language := a.language()
 	docked := slices.Contains(dockedGroups, group)
 	splitDisabled := count < 2 || docked
@@ -127,7 +127,7 @@ func (a *App) tabSplitMenu(c ui.C, p *project, menu *ui.MenuItems, group string,
 	}
 	member := t.member()
 	split := func(action string, side edge) {
-		c.After(func() {
+		ui.After(func() {
 			a.performed(action, surfaceContextMenu)
 			a.dropTab(member, dropTarget{kind: dropSplit, group: group, edge: side})
 		})
@@ -141,7 +141,7 @@ func (a *App) tabSplitMenu(c ui.C, p *project, menu *ui.MenuItems, group string,
 		}
 		sub.Separator()
 		if sub.Item(i18n.Shared(language, "desktop.contextMenu.moveToRightGroup")).Disabled(rightGroup == "").Clicked() {
-			c.After(func() { a.moveTabToRightGroup(p, group, member) })
+			ui.After(func() { a.moveTabToRightGroup(p, group, member) })
 		}
 	})
 }

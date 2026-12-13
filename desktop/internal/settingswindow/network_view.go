@@ -184,7 +184,7 @@ func (d *networkDraft) settings(stored NetworkSettings) (NetworkSettings, *strin
 // system's proxies, go direct or go through a server the user names, with its account
 // and the hosts reached directly. It shows the stored values; nothing is written until
 // Apply, and a stored password is never shown.
-func (w *window) networkPage(c ui.C) {
+func (w *window) networkPage() {
 	language := w.marketLanguage()
 	d := &w.network
 	stored := w.sess.values.Network
@@ -207,58 +207,66 @@ func (w *window) networkPage(c ui.C) {
 		return "HTTP"
 	}
 	row := func(name string, body func()) {
-		ui.Row(c).FillWidth().Height(28).Items(ui.Center).Gap(12).Children(func() {
-			ui.Row(c).WidthPercent(34).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
-				ui.Text(c, name).FontSize(12).Color(w.pal.text).Ellipsis()
+		ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(12).Children(func() {
+			ui.Row().WidthPercent(34).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
+				ui.Text(name).FontSize(12).Color(w.pal.text).Ellipsis()
 			})
 			body()
 		})
 	}
-	w.pageScroll(c, pageNetwork, func() {
-		w.card(c, i18n.Shared(language, "desktop.settings.network.proxy"), i18n.Shared(language, "desktop.settings.network.proxyHelp"), func() {
-			ui.Column(c).FillWidth().Gap(8).Children(func() {
+	w.pageScroll(pageNetwork, func() {
+		w.card(i18n.Shared(language, "desktop.settings.network.proxy"), i18n.Shared(language, "desktop.settings.network.proxyHelp"), func() {
+			ui.Column().FillWidth().Gap(8).Children(func() {
 				row(i18n.Shared(language, "desktop.settings.network.mode"), func() {
-					ui.Select(c.Part("mode"), &d.mode, networkModes, modeLabel).Width(selectWidth).Label(i18n.Shared(language, "desktop.settings.network.mode"))
+					ui.Part("mode")
+					ui.Select(&d.mode, networkModes, modeLabel).Width(selectWidth).Label(i18n.Shared(language, "desktop.settings.network.mode"))
 				})
 				if d.mode != "custom" {
 					return
 				}
 				row(i18n.Shared(language, "desktop.settings.network.type"), func() {
-					ui.Select(c.Part("type"), &d.proxyType, proxyTypes, typeLabel).Width(selectWidth).Label(i18n.Shared(language, "desktop.settings.network.type"))
+					ui.Part("type")
+					ui.Select(&d.proxyType, proxyTypes, typeLabel).Width(selectWidth).Label(i18n.Shared(language, "desktop.settings.network.type"))
 				})
 				row(i18n.Shared(language, "desktop.settings.network.host"), func() {
+					ui.Part("host")
 					// i18n-exempt: example: proxy hostname placeholder
-					ui.TextField(c.Part("host"), &d.host, i18n.Shared(language, "desktop.settings.network.host"), "proxy.example.com").Grow(1).MinWidth(0)
+					ui.TextField(&d.host, i18n.Shared(language, "desktop.settings.network.host"), "proxy.example.com").Grow(1).MinWidth(0)
 				})
 				row(i18n.Shared(language, "desktop.settings.network.port"), func() {
-					ui.TextField(c.Part("port"), &d.port, i18n.Shared(language, "desktop.settings.network.port"), "8080").Width(100)
+					ui.Part("port")
+					ui.TextField(&d.port, i18n.Shared(language, "desktop.settings.network.port"), "8080").Width(100)
 				})
 				row(i18n.Shared(language, "desktop.settings.network.username"), func() {
-					ui.TextField(c.Part("username"), &d.username, i18n.Shared(language, "desktop.settings.network.username"), "").Grow(1).MinWidth(0)
+					ui.Part("username")
+					ui.TextField(&d.username, i18n.Shared(language, "desktop.settings.network.username"), "").Grow(1).MinWidth(0)
 				})
 				row(i18n.Shared(language, "desktop.settings.network.password"), func() {
 					placeholder := ""
 					if stored.HasPassword && !d.clearPassword {
 						placeholder = i18n.Shared(language, "desktop.settings.network.passwordStored")
 					}
-					ui.TextField(c.Part("password"), &d.password, i18n.Shared(language, "desktop.settings.network.password"), placeholder).Secure().Grow(1).MinWidth(0)
+					ui.Part("password")
+					ui.TextField(&d.password, i18n.Shared(language, "desktop.settings.network.password"), placeholder).Secure().Grow(1).MinWidth(0)
 					if stored.HasPassword && !d.clearPassword {
-						if ui.Button(c.Part("clear-password"), i18n.Shared(language, "desktop.settings.network.clearPassword")).Ghost().Small().Clicked() {
+						ui.Part("clear-password")
+						if ui.Button(i18n.Shared(language, "desktop.settings.network.clearPassword")).Ghost().Small().Clicked() {
 							d.clearPassword = true
 							d.password.SetText("")
 						}
 					}
 				})
-				ui.Column(c).FillWidth().Gap(4).Children(func() {
-					ui.Text(c, i18n.Shared(language, "desktop.settings.network.exclusions")).FontSize(12).Color(w.pal.text)
+				ui.Column().FillWidth().Gap(4).Children(func() {
+					ui.Text(i18n.Shared(language, "desktop.settings.network.exclusions")).FontSize(12).Color(w.pal.text)
+					ui.Part("exclusions")
 					// i18n-exempt: example: proxy bypass host list placeholder
-					ui.TextField(c.Part("exclusions"), &d.exclusions, i18n.Shared(language, "desktop.settings.network.exclusions"), "localhost, *.internal, 10.0.0.0/8").FillWidth()
-					ui.Wrap(c, i18n.Shared(language, "desktop.settings.network.exclusionsHelp")).FontSize(12).Color(w.pal.muted)
+					ui.TextField(&d.exclusions, i18n.Shared(language, "desktop.settings.network.exclusions"), "localhost, *.internal, 10.0.0.0/8").FillWidth()
+					ui.Wrap(i18n.Shared(language, "desktop.settings.network.exclusionsHelp")).FontSize(12).Color(w.pal.muted)
 				})
 			})
 		})
 		if d.failure != "" {
-			ui.Wrap(c, d.failure).FontSize(12).Color(w.pal.danger)
+			ui.Wrap(d.failure).FontSize(12).Color(w.pal.danger)
 		}
 		checking, outcome := d.check.state()
 		checkable := d.mode == "custom" && w.ctrl.opts.CheckNetwork != nil
@@ -268,23 +276,26 @@ func (w *window) networkPage(c ui.C) {
 			if succeeded {
 				color = w.pal.muted
 			}
-			ui.Wrap(c, text).FontSize(12).Color(color)
+			ui.Wrap(text).FontSize(12).Color(color)
 		}
-		ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
+		ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 			if checkable {
 				label := i18n.Shared(language, "settings.network.testConnection")
 				if checking {
 					label = i18n.Shared(language, "settings.network.testing")
 				}
-				if ui.Button(c.Part("check"), label).Outline().Disabled(checking).Clicked() {
+				ui.Part("check")
+				if ui.Button(label).Outline().Disabled(checking).Clicked() {
 					w.checkNetwork()
 				}
 			}
-			ui.Spacer(c)
-			if ui.Button(c.Part("revert"), i18n.Shared(language, "desktop.settings.network.revert")).Outline().Clicked() {
+			ui.Spacer()
+			ui.Part("revert")
+			if ui.Button(i18n.Shared(language, "desktop.settings.network.revert")).Outline().Clicked() {
 				d.load(stored)
 			}
-			if ui.Button(c.Part("apply"), i18n.Shared(language, "desktop.settings.network.apply")).Clicked() {
+			ui.Part("apply")
+			if ui.Button(i18n.Shared(language, "desktop.settings.network.apply")).Primary().Clicked() {
 				w.applyNetwork(language)
 			}
 		})

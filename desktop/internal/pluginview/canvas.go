@@ -243,19 +243,20 @@ func (s *canvasState) pointerEvent(event gfx.PointerEvent) gfx.EventResult {
 
 // canvas declares a canvas: the zoom buttons above it when it zooms, then the scene, and
 // sends click for a group clicked or activated with Enter or Space.
-func (r *renderer) canvas(c ui.C, n *Node) {
+func (r *renderer) canvas(n *Node) {
 	state := r.s.canvas(n.ID)
 	if !state.made {
 		state.make()
 	}
 	state.node, state.host, state.session = n, r.host, r.s
-	ui.Column(c).FillWidth().Gap(4).Children(func() {
+	ui.Column().FillWidth().Gap(4).Children(func() {
 		if n.Zoom != nil {
-			r.zoomButtons(c, state)
+			r.zoomButtons(state)
 		}
-		ui.Control(c.Part("canvas"), n.Label, &state.input).FillWidth().Height(float32(n.Height)).Clip().Draw(state.draw)
+		ui.Part("canvas")
+		ui.Control(n.Label, &state.input).FillWidth().Height(float32(n.Height)).Clip().Draw(state.draw)
 	})
-	canvas := c.Canvas()
+	canvas := ui.Canvas()
 	if canvas == nil {
 		return
 	}
@@ -276,44 +277,47 @@ func (r *renderer) canvas(c ui.C, n *Node) {
 
 // zoomButtons declares the zoom buttons over the canvas's trailing edge: zoom out, the
 // percentage, which resets the zoom to 100%, and zoom in. They zoom about the middle.
-func (r *renderer) zoomButtons(c ui.C, state *canvasState) {
+func (r *renderer) zoomButtons(state *canvasState) {
 	p := &r.host.Palette
 	language := r.host.Language
 	zoomTo := func(zoom float64) {
-		c.After(func() {
+		ui.After(func() {
 			rect := state.rect
 			if state.zoomAt(rect, state.node, zoom, rect.X+rect.Width/2, rect.Y+rect.Height/2) {
 				state.moved()
 			}
 		})
 	}
-	ui.Row(c.Part("zoom")).FillWidth().Items(ui.Center).Justify(ui.End).Gap(2).Children(func() {
-		if zoomButton(c.Part("zoom-out"), i18n.Shared(language, "desktop.viewer.zoomOut"), icons.ZoomOut) {
+	ui.Part("zoom")
+	ui.Row().FillWidth().Items(ui.Center).Justify(ui.End).Gap(2).Children(func() {
+		ui.Part("zoom-out")
+		if zoomButton(i18n.Shared(language, "desktop.viewer.zoomOut"), icons.ZoomOut) {
 			zoomTo(state.zoom / canvasZoomStep)
 		}
-		k := c.Part("zoom-reset")
+		ui.Part("zoom-reset")
 		percent := strconv.Itoa(int(math.Round(state.zoom*100))) + "%"
-		button := ui.Row(k).Size(44, 26).Shrink(0).Center().Radius(6).
-			HitWith(ui.ID(k), i18n.Shared(language, "desktop.pluginView.zoom"), gfx.HitOptions{
+		button := ui.Row().Size(44, 26).Shrink(0).Center().Radius(6).
+			HitWith(ui.ID(), i18n.Shared(language, "desktop.pluginView.zoom"), gfx.HitOptions{
 				Role: gfx.RoleButton, Value: percent, Hint: i18n.Shared(language, "desktop.pluginView.resetZoomHint"), Cursor: gfx.PointerCursorHand,
 			}).
 			Hover(ui.Look{}.Background(p.Hover)).Pressed(ui.Look{}.Background(p.Selection)).
 			Tooltip(i18n.Shared(language, "desktop.pluginView.resetZoom"))
 		button.Children(func() {
-			ui.Text(c, percent).FontSize(11).Weight(gfx.WeightMedium).Mono().Color(p.Text)
+			ui.Text(percent).FontSize(11).Weight(gfx.WeightMedium).Mono().Color(p.Text)
 		})
 		if button.Clicked() {
 			zoomTo(1)
 		}
-		if zoomButton(c.Part("zoom-in"), i18n.Shared(language, "desktop.viewer.zoomIn"), icons.ZoomIn) {
+		ui.Part("zoom-in")
+		if zoomButton(i18n.Shared(language, "desktop.viewer.zoomIn"), icons.ZoomIn) {
 			zoomTo(state.zoom * canvasZoomStep)
 		}
 	})
 }
 
 // zoomButton declares one icon button of the zoom buttons and reports a click.
-func zoomButton(c ui.C, label string, icon gfx.Icon) bool {
-	return ui.Button(c, label).Icon(icon).IconOnly().Ghost().Size(26, 26).Shrink(0).Tooltip(label).Clicked()
+func zoomButton(label string, icon gfx.Icon) bool {
+	return ui.Button(label).Icon(icon).IconOnly().Ghost().Size(26, 26).Shrink(0).Tooltip(label).Clicked()
 }
 
 // place maps view-box coordinates to pixels: pixel = origin + point × k.

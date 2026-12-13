@@ -591,21 +591,21 @@ test("desktop localization verifier rejects modern Viva UI calls and uncovered U
   const verify = () => spawnSync(process.execPath, [path.join(root, "scripts/i18n/verify-app-language-localization.mjs")], { encoding: "utf8", timeout: 5000 });
 
   for (const [pkg, importUI, stmt] of [
-    ["workbench", true, 'ui.Text(c, "Settings")'],
-    ["workbench", true, 'ui.Wrap(c, "Warning details")'],
-    ["workbench", true, 'ui.Paragraph(c, "Description", 3)'],
-    ["workbench", true, 'ui.Button(c, "Open")'],
-    ["workbench", true, 'ui.ButtonBase(c, "Submit")'],
-    ["workbench", true, 'ui.Checkbox(c, &on, "Enable feature")'],
-    ["workbench", true, 'ui.Switch(c, &on, "Auto update")'],
-    ["workbench", true, 'ui.Radio(c, &mode, modeA, "Option A")'],
-    ["workbench", true, 'ui.TextField(c, &val, "Filter", "")'],
-    ["workbench", true, 'ui.TextField(c, &val, i18n.Shared(lang, "menu.settings"), "Enter filter")'],
-    ["workbench", true, 'ui.TextArea(c, &val, "Notes", "")'],
-    ["workbench", true, 'ui.Modal(c, &open, "Confirm Action", spec, nil, nil)'],
-    ["workbench", true, 'ui.Drawer(c, &open, "Details", spec, nil, nil)'],
-    ["workbench", true, 'ui.Combobox(c, &val, opts, nameOf, "Choose")'],
-    ["workbench", true, 'ui.Badge(c, "Beta")'],
+    ["workbench", true, 'ui.Text("Settings")'],
+    ["workbench", true, 'ui.Wrap("Warning details")'],
+    ["workbench", true, 'ui.Paragraph("Description", 3)'],
+    ["workbench", true, 'ui.Button("Open")'],
+    ["workbench", true, 'ui.ButtonBase("Submit")'],
+    ["workbench", true, 'ui.Checkbox(&on, "Enable feature")'],
+    ["workbench", true, 'ui.Switch(&on, "Auto update")'],
+    ["workbench", true, 'ui.Radio(&mode, modeA, "Option A")'],
+    ["workbench", true, 'ui.TextField(&val, "Filter", "")'],
+    ["workbench", true, 'ui.TextField(&val, i18n.Shared(lang, "menu.settings"), "Enter filter")'],
+    ["workbench", true, 'ui.TextArea(&val, "Notes", "")'],
+    ["workbench", true, 'ui.Modal(&open, "Confirm Action", spec, nil, nil)'],
+    ["workbench", true, 'ui.Drawer(&open, "Details", spec, nil, nil)'],
+    ["workbench", true, 'ui.Combobox(&val, opts, nameOf, "Choose")'],
+    ["workbench", true, 'ui.Badge("Beta")'],
     ["workbench", true, 'menu.Item("Copy Path")'],
     ["workbench", true, 'menu.Sub("More Actions", nil)'],
     ["workbench", true, 'menu.Label("Recent")'],
@@ -616,15 +616,15 @@ test("desktop localization verifier rejects modern Viva UI calls and uncovered U
     ["workbench", true, 'box.SwitchText("Active", "Inactive")'],
     ["workbench", true, 'win.SetTitle("Preferences")'],
     ["workbench", true, 'a.notifyError("Save failed")'],
-    ["aiwindow", true, 'ui.Text(c, "AI Providers")'],
-    ["pluginview", true, 'ui.Wrap(c, "Plugin view error")'],
-    ["custompanel", true, 'ui.Text(c, "Custom Viva panel")'],
+    ["aiwindow", true, 'ui.Text("AI Providers")'],
+    ["pluginview", true, 'ui.Wrap("Plugin view error")'],
+    ["custompanel", true, 'ui.Text("Custom Viva panel")'],
   ]) {
     const dir = path.join(root, "desktop/internal", pkg);
     await mkdir(dir, { recursive: true });
     const file = path.join(dir, "sample.go");
     const uiImport = importUI ? 'import "github.com/vivaui/viva/ui"\n' : "";
-    await writeFile(file, `package ${pkg}\n${uiImport}func draw(c ui.C) {\n\t${stmt}\n}\n`);
+    await writeFile(file, `package ${pkg}\n${uiImport}func draw() {\n\t${stmt}\n}\n`);
     const res = verify();
     assert.notEqual(res.status, 0, stmt);
     assert.match(res.stderr, /desktop interface text must use shared\/i18n/, stmt);
@@ -640,12 +640,12 @@ test("desktop localization verifier tracks indirect variables, concat, and fmt.S
   const verify = () => spawnSync(process.execPath, [path.join(root, "scripts/i18n/verify-app-language-localization.mjs")], { encoding: "utf8", timeout: 5000 });
 
   for (const [name, src] of [
-    ["package const", 'package workbench\nimport "github.com/vivaui/viva/ui"\nconst hardTitle = "Hardcoded Title"\nfunc draw(c ui.C) {\n\tui.Text(c, hardTitle)\n}\n'],
-    ["package var", 'package workbench\nimport "github.com/vivaui/viva/ui"\nvar hardLabel = "Hardcoded Label"\nfunc draw(c ui.C) {\n\tui.Button(c, hardLabel)\n}\n'],
-    ["local short decl", 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\ttitle := "Local Title"\n\tui.Text(c, title)\n}\n'],
-    ["conditional branch", 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, ok bool, lang i18n.Language) {\n\tlabel := i18n.Shared(lang, "menu.settings")\n\tif !ok {\n\t\tlabel = "Fallback"\n\t}\n\tui.Text(c, label)\n}\n'],
-    ["string concatenation", 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, name string) {\n\tui.Text(c, "Open " + name)\n}\n'],
-    ["fmt.Sprintf text", 'package workbench\nimport (\n\t"fmt"\n\t"github.com/vivaui/viva/ui"\n)\nfunc draw(c ui.C, reason string) {\n\tui.Wrap(c, fmt.Sprintf("Failed: %s", reason))\n}\n'],
+    ["package const", 'package workbench\nimport "github.com/vivaui/viva/ui"\nconst hardTitle = "Hardcoded Title"\nfunc draw() {\n\tui.Text(hardTitle)\n}\n'],
+    ["package var", 'package workbench\nimport "github.com/vivaui/viva/ui"\nvar hardLabel = "Hardcoded Label"\nfunc draw() {\n\tui.Button(hardLabel)\n}\n'],
+    ["local short decl", 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\ttitle := "Local Title"\n\tui.Text(title)\n}\n'],
+    ["conditional branch", 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(ok bool, lang i18n.Language) {\n\tlabel := i18n.Shared(lang, "menu.settings")\n\tif !ok {\n\t\tlabel = "Fallback"\n\t}\n\tui.Text(label)\n}\n'],
+    ["string concatenation", 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(name string) {\n\tui.Text("Open " + name)\n}\n'],
+    ["fmt.Sprintf text", 'package workbench\nimport (\n\t"fmt"\n\t"github.com/vivaui/viva/ui"\n)\nfunc draw(reason string) {\n\tui.Wrap(fmt.Sprintf("Failed: %s", reason))\n}\n'],
   ]) {
     await writeFile(file, src);
     const res = verify();
@@ -661,13 +661,13 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 var title = "Should be shadowed"
-func draw(c ui.C, lang i18n.Language, title string, index int, name string, value string) {
+func draw(lang i18n.Language, title string, index int, name string, value string) {
 	label := "Old"
 	label = i18n.Shared(lang, "menu.settings")
-	ui.Text(c, title)
-	ui.Text(c, label)
-	ui.Text(c, fmt.Sprintf("%d. %s", index+1, name))
-	ui.Text(c, ":" + value)
+	ui.Text(title)
+	ui.Text(label)
+	ui.Text(fmt.Sprintf("%d. %s", index+1, name))
+	ui.Text(":" + value)
 }
 `);
   const clean = verify();
@@ -755,27 +755,27 @@ test("desktop localization verifier enforces strict closed i18n-exempt policy", 
 import "github.com/vivaui/viva/ui"
 // i18n-exempt: format: timestamp mask
 const hint = "YYYY-MM-DD"
-func draw(c ui.C) {
-	ui.Text(c, "MB") // i18n-exempt: unit: storage unit
+func draw() {
+	ui.Text("MB") // i18n-exempt: unit: storage unit
 	// i18n-exempt: example: sample hostname
-	ui.TextField(c, &v, i18n.Shared(lang, "menu.settings"), "proxy.example.com")
-	ui.TextField(c, &v, i18n.Shared(lang, "menu.settings"), hint)
-	ui.Text(c, "M") // i18n-exempt: brand: product initial
-	ui.Text(c, "x") // i18n-exempt: identifier: code variable
+	ui.TextField(&v, i18n.Shared(lang, "menu.settings"), "proxy.example.com")
+	ui.TextField(&v, i18n.Shared(lang, "menu.settings"), hint)
+	ui.Text("M") // i18n-exempt: brand: product initial
+	ui.Text("x") // i18n-exempt: identifier: code variable
 }
 `);
   assert.equal(verify().status, 0);
 
   // Unknown category rejected.
-  await writeFile(ui, 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tui.Text(c, "Save") // i18n-exempt: todo: fix later\n}\n');
+  await writeFile(ui, 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\tui.Text("Save") // i18n-exempt: todo: fix later\n}\n');
   assert.match(verify().stderr, /invalid i18n-exempt annotation/);
 
   // Missing reason rejected.
-  await writeFile(ui, 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tui.Text(c, "MB") // i18n-exempt: unit:\n}\n');
+  await writeFile(ui, 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\tui.Text("MB") // i18n-exempt: unit:\n}\n');
   assert.match(verify().stderr, /invalid i18n-exempt annotation/);
 
   // Misplaced comment (2+ lines before) does not exempt the UI call.
-  await writeFile(ui, 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\t// i18n-exempt: example: too far\n\tx := 1\n\t_ = x\n\tui.Text(c, "Save")\n}\n');
+  await writeFile(ui, 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\t// i18n-exempt: example: too far\n\tx := 1\n\t_ = x\n\tui.Text("Save")\n}\n');
   assert.match(verify().stderr, /desktop interface text must use shared\/i18n/);
 
   // Exemption never silences Shared/SharedFormat errors.
@@ -783,18 +783,18 @@ func draw(c ui.C) {
   assert.match(verify().stderr, /desktop key missing from shared\/i18n/);
 
   // Full-width colon prefix and dangling/unused exemption annotations rejected.
-  await writeFile(ui, 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tui.Text(c, "MB") // i18n-exempt：unit：megabyte\n}\n');
+  await writeFile(ui, 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\tui.Text("MB") // i18n-exempt：unit：megabyte\n}\n');
   assert.match(verify().stderr, /invalid i18n-exempt annotation/);
 
-  await writeFile(ui, 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\t// i18n-exempt: example: dangling\n\tui.Text(c, i18n.Shared(lang, "menu.settings"))\n}\n');
+  await writeFile(ui, 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\t// i18n-exempt: example: dangling\n\tui.Text(i18n.Shared(lang, "menu.settings"))\n}\n');
   assert.match(verify().stderr, /unattached or unused exemption comment/);
 
   // Call-line exemption above a multiline call must not leak onto non-exempt inner args.
   await writeFile(ui, `package workbench
 import "github.com/vivaui/viva/ui"
-func draw(c ui.C) {
+func draw() {
 	// i18n-exempt: example: placeholder
-	ui.TextField(c, &v,
+	ui.TextField(&v,
 		"Hardcoded Label",
 		i18n.Shared(lang, "menu.settings"),
 	)
@@ -817,13 +817,13 @@ test("desktop localization verifier handles control-flow composite headers, coll
   // Positive control: valid map keys, anonymous non-text helper structs, Textf("%d"), and empty controls pass.
   await writeFile(wbFile, `package workbench
 import "github.com/vivaui/viva/ui"
-func draw(c ui.C, n int) {
+func draw(n int) {
 	labels := map[string]string{"EnglishKey": i18n.Shared(lang, "menu.settings")}
 	for _, entry := range []struct{ key string; id string }{{key: "menu.settings", id: "open"}} {
-		ui.Text(c, labels[entry.key])
+		ui.Text(labels[entry.key])
 	}
 	if items := []string{"menu.settings"}; len(items) > 0 {
-		ui.Textf(c, "%d", n)
+		ui.Textf("%d", n)
 	}
 }
 `);
@@ -831,23 +831,23 @@ func draw(c ui.C, n int) {
 
   // Control flow bodies after composite headers must not be skipped.
   const controlCases = [
-    ['for range []string', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tfor _, label := range []string{"Hardcoded"} {\n\t\tui.Text(c, label)\n\t}\n}\n'],
-    ['for range []string direct', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tfor range []string{"a"} {\n\t\tui.Text(c, "Direct")\n\t}\n}\n'],
+    ['for range []string', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\tfor _, label := range []string{"Hardcoded"} {\n\t\tui.Text(label)\n\t}\n}\n'],
+    ['for range []string direct', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\tfor range []string{"a"} {\n\t\tui.Text("Direct")\n\t}\n}\n'],
     ['for range []ui.ModalSpec', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\tfor _, m := range []ui.ModalSpec{{Description: "Hardcoded"}} {\n\t\t_ = m\n\t}\n}\n'],
-    ['if composite header + else', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tif items := []string{"a"}; len(items) > 0 {\n\t\t_ = items\n\t} else {\n\t\tui.Text(c, "Else Hardcoded")\n\t}\n}\n'],
-    ['bare block + += concat', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\t{\n\t\tmsg := i18n.Shared(lang, "menu.settings")\n\t\tmsg += " Hardcoded"\n\t\tui.Text(c, msg)\n\t}\n}\n'],
-    ['slice/map indexing', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tm := map[string]string{"k": "Hardcoded"}\n\tui.Text(c, m["k"])\n}\n'],
-    ['inline slice index', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tui.Text(c, []string{"Hardcoded"}[0])\n}\n'],
-    ['ui.Label / Bubble / Collapsible', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tui.Label(c, "Field")\n}\n'],
+    ['if composite header + else', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\tif items := []string{"a"}; len(items) > 0 {\n\t\t_ = items\n\t} else {\n\t\tui.Text("Else Hardcoded")\n\t}\n}\n'],
+    ['bare block + += concat', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\t{\n\t\tmsg := i18n.Shared(lang, "menu.settings")\n\t\tmsg += " Hardcoded"\n\t\tui.Text(msg)\n\t}\n}\n'],
+    ['slice/map indexing', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\tm := map[string]string{"k": "Hardcoded"}\n\tui.Text(m["k"])\n}\n'],
+    ['inline slice index', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\tui.Text([]string{"Hardcoded"}[0])\n}\n'],
+    ['ui.Label / Bubble / Collapsible', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\tui.Label("Field")\n}\n'],
     ['Toaster ShowAction', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(m *model) {\n\tm.toaster.ShowAction(i18n.Shared(lang, "menu.settings"), "", ui.ToastInfo, "Retry")\n}\n'],
     ['Toaster Done', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(m *model, id ui.ToastID) {\n\tm.toaster.Done(id, "Finished", "", ui.ToastSuccess)\n}\n'],
     ['notifyAction', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(a *App) {\n\ta.notifyAction(i18n.Shared(lang, "menu.settings"), ui.ToastInfo, "Open", nil)\n}\n'],
-    ['AlertDialogSpec', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tui.AlertDialog(c, &open, ui.AlertDialogSpec{Title: i18n.Shared(lang, "menu.settings"), ActionLabel: "Delete"})\n}\n'],
-    ['SplitButtonSpec', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tui.SplitButton(c, ui.SplitButtonSpec{Label: i18n.Shared(lang, "menu.settings"), MenuHint: "More"})\n}\n'],
+    ['AlertDialogSpec', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\tui.AlertDialog(&open, ui.AlertDialogSpec{Title: i18n.Shared(lang, "menu.settings"), ActionLabel: "Delete"})\n}\n'],
+    ['SplitButtonSpec', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\tui.SplitButton(ui.SplitButtonSpec{Label: i18n.Shared(lang, "menu.settings"), MenuHint: "More"})\n}\n'],
     ['ToastConfig', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(m *model) {\n\tm.toaster.ShowConfig(i18n.Shared(lang, "menu.settings"), "", ui.ToastInfo, ui.ToastConfig{Action: "Retry"})\n}\n'],
     ['ui alias ModalSpec', 'package workbench\nimport vui "github.com/vivaui/viva/ui"\nfunc draw() {\n\t_ = vui.ModalSpec{Description: "Hardcoded"}\n}\n'],
     ['true anonymous struct', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\t_ = struct{ Title string }{Title: "Hardcoded"}\n}\n'],
-    ['ui.Textf format + arg', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tui.Textf(c, "%s", "Hardcoded")\n}\n'],
+    ['ui.Textf format + arg', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\tui.Textf("%s", "Hardcoded")\n}\n'],
   ];
   for (const [label, src] of controlCases) {
     await writeFile(wbFile, src);
@@ -880,7 +880,7 @@ func draw(c ui.C, n int) {
 
   // Package-level var UI call is reported only once (no duplicate pre-pass reporting).
   const pkgVarRes = analyzeGoLocalization(
-    'package workbench\nimport "github.com/vivaui/viva/ui"\nvar _ = ui.Text(c, "Hardcoded")\n',
+    'package workbench\nimport "github.com/vivaui/viva/ui"\nvar _ = ui.Text("Hardcoded")\n',
     { inUIPackage: true },
   );
   assert.equal(pkgVarRes.uiViolations.length, 1);
@@ -902,16 +902,16 @@ func items() []struct{ id string } {
 	outer:
 	for i := 0; i < 1; i++ {
 		if err := check(); err != nil {
-			ui.Text(c, i18n.Shared(lang, "menu.settings"))
+			ui.Text(i18n.Shared(lang, "menu.settings"))
 		} else {
 			switch tag := get(); tag {
 			case 1:
-				ui.Button(c, i18n.Shared(lang, "menu.settings"))
+				ui.Button(i18n.Shared(lang, "menu.settings"))
 			}
 		}
 	}
 	_ = func() interface{} {
-		ui.Text(c, i18n.Shared(lang, "menu.settings"))
+		ui.Text(i18n.Shared(lang, "menu.settings"))
 		return nil
 	}
 	return nil
@@ -920,18 +920,18 @@ func items() []struct{ id string } {
   assert.equal(verify().status, 0);
 
   const syntaxUIBadCases = [
-    ['for init; cond; post', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, n int) {\n\tfor i := 0; i < n; i++ {\n\t\tmsg := "Hardcoded"\n\t\tui.Text(c, msg)\n\t}\n}\n'],
-    ['if init; cond body var', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tif err := check(); err != nil {\n\t\tmsg := "Hardcoded"\n\t\tui.Text(c, msg)\n\t}\n}\n'],
-    ['if init binds literal; cond', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tif s := "Hardcoded"; s != "" {\n\t\tui.Text(c, s)\n\t}\n}\n'],
-    ['single-line if body before next stmt', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, ok bool) {\n\tif ok { ui.Text(c, i18n.Shared(lang, "menu.settings")) }; next := "Hardcoded"; ui.Text(c, next)\n}\n'],
-    ['switch init; tag', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tswitch x := get(); x {\n\tcase 1:\n\t\tmsg := "Hardcoded"\n\t\tui.Text(c, msg)\n\t}\n}\n'],
-    ['labelled for loop', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\touter:\n\tfor i := 0; i < 1; i++ {\n\t\tmsg := "Hardcoded"\n\t\tui.Text(c, msg)\n\t}\n}\n'],
-    ['func returning interface{}', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc f(c ui.C) interface{} {\n\tui.Text(c, "Hardcoded")\n\treturn nil\n}\n'],
-    ['func returning []struct{}', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc f(c ui.C) []struct{ a string } {\n\tmsg := "Hardcoded"\n\tui.Text(c, msg)\n\treturn nil\n}\n'],
-    ['func literal returning interface{}', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc f(c ui.C) {\n\tg := func() interface{} {\n\t\tmsg := "Hardcoded"\n\t\tui.Text(c, msg)\n\t\treturn nil\n\t}\n\t_ = g\n}\n'],
-    ['forward decl does not swallow next func', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc fwd() interface{}\nfunc real(c ui.C) {\n\tui.Text(c, "Hardcoded")\n}\n'],
+    ['for init; cond; post', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(n int) {\n\tfor i := 0; i < n; i++ {\n\t\tmsg := "Hardcoded"\n\t\tui.Text(msg)\n\t}\n}\n'],
+    ['if init; cond body var', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\tif err := check(); err != nil {\n\t\tmsg := "Hardcoded"\n\t\tui.Text(msg)\n\t}\n}\n'],
+    ['if init binds literal; cond', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\tif s := "Hardcoded"; s != "" {\n\t\tui.Text(s)\n\t}\n}\n'],
+    ['single-line if body before next stmt', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(ok bool) {\n\tif ok { ui.Text(i18n.Shared(lang, "menu.settings")) }; next := "Hardcoded"; ui.Text(next)\n}\n'],
+    ['switch init; tag', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\tswitch x := get(); x {\n\tcase 1:\n\t\tmsg := "Hardcoded"\n\t\tui.Text(msg)\n\t}\n}\n'],
+    ['labelled for loop', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\touter:\n\tfor i := 0; i < 1; i++ {\n\t\tmsg := "Hardcoded"\n\t\tui.Text(msg)\n\t}\n}\n'],
+    ['func returning interface{}', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc f() interface{} {\n\tui.Text("Hardcoded")\n\treturn nil\n}\n'],
+    ['func returning []struct{}', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc f() []struct{ a string } {\n\tmsg := "Hardcoded"\n\tui.Text(msg)\n\treturn nil\n}\n'],
+    ['func literal returning interface{}', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc f() {\n\tg := func() interface{} {\n\t\tmsg := "Hardcoded"\n\t\tui.Text(msg)\n\t\treturn nil\n\t}\n\t_ = g\n}\n'],
+    ['forward decl does not swallow next func', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc fwd() interface{}\nfunc real() {\n\tui.Text("Hardcoded")\n}\n'],
     ['pointer slice UI struct', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\t_ = []*ui.ModalSpec{{Description: "Hardcoded"}}\n}\n'],
-    ['append slice taint', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\txs := []string{i18n.Shared(lang, "menu.settings")}\n\txs = append(xs, "Hardcoded")\n\tui.Text(c, xs[1])\n}\n'],
+    ['append slice taint', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\txs := []string{i18n.Shared(lang, "menu.settings")}\n\txs = append(xs, "Hardcoded")\n\tui.Text(xs[1])\n}\n'],
   ];
   for (const [label, src] of syntaxUIBadCases) {
     await writeFile(wbFile, src);
@@ -988,7 +988,7 @@ test("desktop localization verifier covers expanded UI structs, exemption scopin
   // 2. Trailing end-of-line i18n-exempt must not leak to the next line.
   {
     const res = analyzeGoLocalization(
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tui.Text(c, "MB") // i18n-exempt: unit: megabyte\n\tui.Text(c, "Save")\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\tui.Text("MB") // i18n-exempt: unit: megabyte\n\tui.Text("Save")\n}\n',
       { inUIPackage: true },
     );
     assert.equal(res.exemptionErrors.length, 0);
@@ -997,7 +997,7 @@ test("desktop localization verifier covers expanded UI structs, exemption scopin
   }
   {
     const res = analyzeGoLocalization(
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tx := 1 // i18n-exempt: example: wrong line\n\t_ = x\n\tui.Text(c, "Save")\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\tx := 1 // i18n-exempt: example: wrong line\n\t_ = x\n\tui.Text("Save")\n}\n',
       { inUIPackage: true },
     );
     assert.equal(res.exemptionErrors.length, 1);
@@ -1005,7 +1005,7 @@ test("desktop localization verifier covers expanded UI structs, exemption scopin
   }
   {
     const res = analyzeGoLocalization(
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\t/* i18n-exempt: unit: megabyte */ ui.Text(c, "MB")\n\tui.Text(c, "Save")\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\t/* i18n-exempt: unit: megabyte */ ui.Text("MB")\n\tui.Text("Save")\n}\n',
       { inUIPackage: true },
     );
     assert.equal(res.exemptionErrors.length, 0);
@@ -1014,7 +1014,7 @@ test("desktop localization verifier covers expanded UI structs, exemption scopin
   }
   {
     const res = analyzeGoLocalization(
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\t/*\n\t   i18n-exempt: unit: megabyte\n\t*/\n\tui.Text(c, "MB")\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\t/*\n\t   i18n-exempt: unit: megabyte\n\t*/\n\tui.Text("MB")\n}\n',
       { inUIPackage: true },
     );
     assert.equal(res.exemptionErrors.length, 0);
@@ -1025,32 +1025,32 @@ test("desktop localization verifier covers expanded UI structs, exemption scopin
   for (const [label, src, expectViolation] of [
     [
       "unconditional nested block clears outer taint",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\t{\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(c, msg)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(lang i18n.Language) {\n\tmsg := "Hardcoded"\n\t{\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(msg)\n}\n',
       false,
     ],
     [
       "if/else both translate outer var",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, ok bool, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tif ok {\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t} else {\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(c, msg)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(ok bool, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tif ok {\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t} else {\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(msg)\n}\n',
       false,
     ],
     [
       "use inside if branch after translating outer var",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, ok bool, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tif ok {\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t\tui.Text(c, msg)\n\t}\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(ok bool, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tif ok {\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t\tui.Text(msg)\n\t}\n}\n',
       false,
     ],
     [
       "single-branch if translates outer var preserves taint after if",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, ok bool, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tif ok {\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(c, msg)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(ok bool, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tif ok {\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(msg)\n}\n',
       true,
     ],
     [
       "if translates outer var while else leaves it tainted",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, ok bool, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tif ok {\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t} else {\n\t\t_ = msg\n\t}\n\tui.Text(c, msg)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(ok bool, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tif ok {\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t} else {\n\t\t_ = msg\n\t}\n\tui.Text(msg)\n}\n',
       true,
     ],
     [
       "closure translating outer var preserves outer taint",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tfn := func() {\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\t_ = fn\n\tui.Text(c, msg)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tfn := func() {\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\t_ = fn\n\tui.Text(msg)\n}\n',
       true,
     ],
   ]) {
@@ -1062,42 +1062,42 @@ test("desktop localization verifier covers expanded UI structs, exemption scopin
   for (const [label, src, expectViolation] of [
     [
       "switch case shadow does not leak to sibling case",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, tag int, lang i18n.Language) {\n\tmsg := i18n.Shared(lang, "menu.settings")\n\tswitch tag {\n\tcase 1:\n\t\tmsg := "Hardcoded"\n\t\t_ = msg\n\tcase 2:\n\t\tui.Text(c, msg)\n\t}\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(tag int, lang i18n.Language) {\n\tmsg := i18n.Shared(lang, "menu.settings")\n\tswitch tag {\n\tcase 1:\n\t\tmsg := "Hardcoded"\n\t\t_ = msg\n\tcase 2:\n\t\tui.Text(msg)\n\t}\n}\n',
       false,
     ],
     [
       "switch case taint caught on subsequent line inside clause",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, tag int) {\n\tswitch tag {\n\tcase 1:\n\t\ta := 1\n\t\tmsg := "Hardcoded"\n\t\t_ = a\n\t\tui.Text(c, msg)\n\t}\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(tag int) {\n\tswitch tag {\n\tcase 1:\n\t\ta := 1\n\t\tmsg := "Hardcoded"\n\t\t_ = a\n\t\tui.Text(msg)\n\t}\n}\n',
       true,
     ],
     [
       "switch all cases including default translate outer var",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, tag int, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tswitch tag {\n\tcase 1:\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\tdefault:\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(c, msg)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(tag int, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tswitch tag {\n\tcase 1:\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\tdefault:\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(msg)\n}\n',
       false,
     ],
     [
       "switch without default preserves outer taint",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, tag int, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tswitch tag {\n\tcase 1:\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(c, msg)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(tag int, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tswitch tag {\n\tcase 1:\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(msg)\n}\n',
       true,
     ],
     [
       "switch case 1 mutates outer var; case 2 stays clean while post-switch is tainted",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, tag int, lang i18n.Language) {\n\tmsg := i18n.Shared(lang, "menu.settings")\n\tswitch tag {\n\tcase 1:\n\t\tmsg = "Hardcoded"\n\tcase 2:\n\t\tui.Text(c, msg)\n\t}\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(tag int, lang i18n.Language) {\n\tmsg := i18n.Shared(lang, "menu.settings")\n\tswitch tag {\n\tcase 1:\n\t\tmsg = "Hardcoded"\n\tcase 2:\n\t\tui.Text(msg)\n\t}\n}\n',
       false,
     ],
     [
       "switch case 1 mutates outer var; post-switch is tainted",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, tag int, lang i18n.Language) {\n\tmsg := i18n.Shared(lang, "menu.settings")\n\tswitch tag {\n\tcase 1:\n\t\tmsg = "Hardcoded"\n\t}\n\tui.Text(c, msg)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(tag int, lang i18n.Language) {\n\tmsg := i18n.Shared(lang, "menu.settings")\n\tswitch tag {\n\tcase 1:\n\t\tmsg = "Hardcoded"\n\t}\n\tui.Text(msg)\n}\n',
       true,
     ],
     [
       "select isolates case clauses",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, ch chan string, lang i18n.Language) {\n\tmsg := i18n.Shared(lang, "menu.settings")\n\tselect {\n\tcase msg := <-ch:\n\t\t_ = msg\n\tcase <-ch:\n\t\tui.Text(c, msg)\n\t}\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(ch chan string, lang i18n.Language) {\n\tmsg := i18n.Shared(lang, "menu.settings")\n\tselect {\n\tcase msg := <-ch:\n\t\t_ = msg\n\tcase <-ch:\n\t\tui.Text(msg)\n\t}\n}\n',
       false,
     ],
     [
       "select catches hardcoded text in second clause",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, ch chan string) {\n\tselect {\n\tcase v := <-ch:\n\t\t_ = v\n\tdefault:\n\t\tmsg := "Hardcoded"\n\t\tui.Text(c, msg)\n\t}\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(ch chan string) {\n\tselect {\n\tcase v := <-ch:\n\t\t_ = v\n\tdefault:\n\t\tmsg := "Hardcoded"\n\t\tui.Text(msg)\n\t}\n}\n',
       true,
     ],
   ]) {
@@ -1109,27 +1109,27 @@ test("desktop localization verifier covers expanded UI structs, exemption scopin
   for (const [label, src, expectViolation] of [
     [
       "leading string '(' concat with hardcoded text",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tui.Text(c, "(" + "Hardcoded")\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\tui.Text("(" + "Hardcoded")\n}\n',
       true,
     ],
     [
       "leading string '(' and trailing ')' around hardcoded text",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tui.Text(c, "(" + "Hardcoded" + ")")\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\tui.Text("(" + "Hardcoded" + ")")\n}\n',
       true,
     ],
     [
       "leading string '(' concat with clean var",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, name string) {\n\tui.Text(c, "(" + name)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(name string) {\n\tui.Text("(" + name)\n}\n',
       false,
     ],
     [
       "trailing string ']' concat with hardcoded text",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tui.Text(c, "Hardcoded" + "]")\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\tui.Text("Hardcoded" + "]")\n}\n',
       true,
     ],
     [
       "map literal with ':' string key",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tm := map[string]string{":": "Hardcoded"}\n\tui.Text(c, m[":"])\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\tm := map[string]string{":": "Hardcoded"}\n\tui.Text(m[":"])\n}\n',
       true,
     ],
   ]) {
@@ -1141,22 +1141,22 @@ test("desktop localization verifier covers expanded UI structs, exemption scopin
   for (const [label, src, expectViolation] of [
     [
       "swap moves taint to second LHS",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, lang i18n.Language) {\n\ta := "Hardcoded"\n\tb := i18n.Shared(lang, "menu.settings")\n\ta, b = b, a\n\tui.Text(c, b)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(lang i18n.Language) {\n\ta := "Hardcoded"\n\tb := i18n.Shared(lang, "menu.settings")\n\ta, b = b, a\n\tui.Text(b)\n}\n',
       true,
     ],
     [
       "swap clears first LHS",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, lang i18n.Language) {\n\ta := "Hardcoded"\n\tb := i18n.Shared(lang, "menu.settings")\n\ta, b = b, a\n\tui.Text(c, a)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(lang i18n.Language) {\n\ta := "Hardcoded"\n\tb := i18n.Shared(lang, "menu.settings")\n\ta, b = b, a\n\tui.Text(a)\n}\n',
       false,
     ],
     [
       "swap clears second LHS when first was clean",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, lang i18n.Language) {\n\ta := i18n.Shared(lang, "menu.settings")\n\tb := "Hardcoded"\n\ta, b = b, a\n\tui.Text(c, b)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(lang i18n.Language) {\n\ta := i18n.Shared(lang, "menu.settings")\n\tb := "Hardcoded"\n\ta, b = b, a\n\tui.Text(b)\n}\n',
       false,
     ],
     [
       "multi short-decl reads pre-assignment first LHS",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, lang i18n.Language) {\n\ta := "Hardcoded"\n\ta, d := i18n.Shared(lang, "menu.settings"), a\n\tui.Text(c, d)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(lang i18n.Language) {\n\ta := "Hardcoded"\n\ta, d := i18n.Shared(lang, "menu.settings"), a\n\tui.Text(d)\n}\n',
       true,
     ],
   ]) {
@@ -1190,10 +1190,10 @@ import "github.com/vivaui/viva/ui"
 var title = "Settings"
 func refresh(lang i18n.Language) {
 	title = i18n.Shared(lang, "menu.settings")
-	ui.Text(nil, title)
+	ui.Text(title)
 }
-func draw(c ui.C) {
-	ui.Text(c, title)
+func draw() {
+	ui.Text(title)
 }
 `,
       { inUIPackage: true },
@@ -1206,42 +1206,42 @@ func draw(c ui.C) {
   for (const [label, src, expectViolation] of [
     [
       "for post translates after iter 1; body still sees initial taint",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, n int, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tfor i := 0; i < n; msg = i18n.Shared(lang, "menu.settings") {\n\t\tui.Text(c, msg)\n\t}\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(n int, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tfor i := 0; i < n; msg = i18n.Shared(lang, "menu.settings") {\n\t\tui.Text(msg)\n\t}\n}\n',
       true,
     ],
     [
       "for post translates; post-loop still sees initial taint on 0 iterations",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, n int, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tfor i := 0; i < n; msg = i18n.Shared(lang, "menu.settings") {\n\t\t_ = i\n\t}\n\tui.Text(c, msg)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(n int, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tfor i := 0; i < n; msg = i18n.Shared(lang, "menu.settings") {\n\t\t_ = i\n\t}\n\tui.Text(msg)\n}\n',
       true,
     ],
     [
       "for post taints clean outer var",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, n int, lang i18n.Language) {\n\tmsg := i18n.Shared(lang, "menu.settings")\n\tfor i := 0; i < n; msg = "Hardcoded" {\n\t\t_ = i\n\t}\n\tui.Text(c, msg)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(n int, lang i18n.Language) {\n\tmsg := i18n.Shared(lang, "menu.settings")\n\tfor i := 0; i < n; msg = "Hardcoded" {\n\t\t_ = i\n\t}\n\tui.Text(msg)\n}\n',
       true,
     ],
     [
       "for empty init with post tainting outer var",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, ok bool, lang i18n.Language) {\n\tmsg := i18n.Shared(lang, "menu.settings")\n\tfor ; ok; msg = "Hardcoded" {\n\t\tbreak\n\t}\n\tui.Text(c, msg)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(ok bool, lang i18n.Language) {\n\tmsg := i18n.Shared(lang, "menu.settings")\n\tfor ; ok; msg = "Hardcoded" {\n\t\tbreak\n\t}\n\tui.Text(msg)\n}\n',
       true,
     ],
     [
       "for init translates unconditionally before entry",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, ok bool, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tfor msg = i18n.Shared(lang, "menu.settings"); ok; {\n\t\tui.Text(c, msg)\n\t}\n\tui.Text(c, msg)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(ok bool, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tfor msg = i18n.Shared(lang, "menu.settings"); ok; {\n\t\tui.Text(msg)\n\t}\n\tui.Text(msg)\n}\n',
       false,
     ],
     [
       "for-range clean slice clears msg inside body",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tfor _, msg = range []string{i18n.Shared(lang, "menu.settings")} {\n\t\tui.Text(c, msg)\n\t}\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tfor _, msg = range []string{i18n.Shared(lang, "menu.settings")} {\n\t\tui.Text(msg)\n\t}\n}\n',
       false,
     ],
     [
       "for-range clean slice preserves pre-loop taint after loop (0 iterations)",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tfor _, msg = range []string{i18n.Shared(lang, "menu.settings")} {\n\t\t_ = msg\n\t}\n\tui.Text(c, msg)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tfor _, msg = range []string{i18n.Shared(lang, "menu.settings")} {\n\t\t_ = msg\n\t}\n\tui.Text(msg)\n}\n',
       true,
     ],
     [
       "for-range tainted slice taints clean outer var after loop",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, lang i18n.Language) {\n\tmsg := i18n.Shared(lang, "menu.settings")\n\tfor _, msg = range []string{"Hardcoded"} {\n\t\t_ = msg\n\t}\n\tui.Text(c, msg)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(lang i18n.Language) {\n\tmsg := i18n.Shared(lang, "menu.settings")\n\tfor _, msg = range []string{"Hardcoded"} {\n\t\t_ = msg\n\t}\n\tui.Text(msg)\n}\n',
       true,
     ],
   ]) {
@@ -1253,27 +1253,27 @@ func draw(c ui.C) {
   for (const [label, src, expectViolation] of [
     [
       "if branch sets %s and else/pre sets Name: %s",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, showName bool, name string) {\n\tformat := "%s"\n\tif showName {\n\t\tformat = "Name: %s"\n\t}\n\tui.Textf(c, format, name)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(showName bool, name string) {\n\tformat := "%s"\n\tif showName {\n\t\tformat = "Name: %s"\n\t}\n\tui.Textf(format, name)\n}\n',
       true,
     ],
     [
       "if sets %s and else sets Name: %s",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, showName bool, name string) {\n\tvar format string\n\tif showName {\n\t\tformat = "%s"\n\t} else {\n\t\tformat = "Name: %s"\n\t}\n\tui.Textf(c, format, name)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(showName bool, name string) {\n\tvar format string\n\tif showName {\n\t\tformat = "%s"\n\t} else {\n\t\tformat = "Name: %s"\n\t}\n\tui.Textf(format, name)\n}\n',
       true,
     ],
     [
       "copying merged format variable preserves all candidates",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, showName bool, name string) {\n\tformat := "%s"\n\tif showName {\n\t\tformat = "Name: %s"\n\t}\n\tcopied := format\n\tui.Textf(c, copied, name)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(showName bool, name string) {\n\tformat := "%s"\n\tif showName {\n\t\tformat = "Name: %s"\n\t}\n\tcopied := format\n\tui.Textf(copied, name)\n}\n',
       true,
     ],
     [
       "fmt.Sprintf sees merged non-verb candidate",
-      'package workbench\nimport (\n\t"fmt"\n\t"github.com/vivaui/viva/ui"\n)\nfunc draw(c ui.C, showName bool, name string) {\n\tformat := "%s"\n\tif showName {\n\t\tformat = "Name: %s"\n\t}\n\tui.Text(c, fmt.Sprintf(format, name))\n}\n',
+      'package workbench\nimport (\n\t"fmt"\n\t"github.com/vivaui/viva/ui"\n)\nfunc draw(showName bool, name string) {\n\tformat := "%s"\n\tif showName {\n\t\tformat = "Name: %s"\n\t}\n\tui.Text(fmt.Sprintf(format, name))\n}\n',
       true,
     ],
     [
       "branches with only printf verbs remain clean under Textf",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, asInt bool, v any) {\n\tformat := "%s"\n\tif asInt {\n\t\tformat = "%d"\n\t}\n\tui.Textf(c, format, v)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(asInt bool, v any) {\n\tformat := "%s"\n\tif asInt {\n\t\tformat = "%d"\n\t}\n\tui.Textf(format, v)\n}\n',
       false,
     ],
   ]) {
@@ -1285,27 +1285,27 @@ func draw(c ui.C) {
   for (const [label, src, expectViolation] of [
     [
       "switch case conditional break before translation preserves taint",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, tag int, skip bool, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tswitch tag {\n\tcase 1:\n\t\tif skip {\n\t\t\tbreak\n\t\t}\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\tdefault:\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(c, msg)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(tag int, skip bool, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tswitch tag {\n\tcase 1:\n\t\tif skip {\n\t\t\tbreak\n\t\t}\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\tdefault:\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(msg)\n}\n',
       true,
     ],
     [
       "select case conditional break before translation preserves taint",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, ch chan int, skip bool, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tselect {\n\tcase <-ch:\n\t\tif skip {\n\t\t\tbreak\n\t\t}\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\tdefault:\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(c, msg)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(ch chan int, skip bool, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tselect {\n\tcase <-ch:\n\t\tif skip {\n\t\t\tbreak\n\t\t}\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\tdefault:\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(msg)\n}\n',
       true,
     ],
     [
       "switch case break after tainting outer var preserves taint",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, tag int, skip bool, lang i18n.Language) {\n\tmsg := i18n.Shared(lang, "menu.settings")\n\tswitch tag {\n\tcase 1:\n\t\tmsg = "Hardcoded"\n\t\tif skip {\n\t\t\tbreak\n\t\t}\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\tdefault:\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(c, msg)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(tag int, skip bool, lang i18n.Language) {\n\tmsg := i18n.Shared(lang, "menu.settings")\n\tswitch tag {\n\tcase 1:\n\t\tmsg = "Hardcoded"\n\t\tif skip {\n\t\t\tbreak\n\t\t}\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\tdefault:\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(msg)\n}\n',
       true,
     ],
     [
       "inner for unlabeled break does not break outer switch",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, tag int, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tswitch tag {\n\tcase 1:\n\t\tfor i := 0; i < 1; i++ {\n\t\t\tbreak\n\t\t}\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\tdefault:\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(c, msg)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(tag int, lang i18n.Language) {\n\tmsg := "Hardcoded"\n\tswitch tag {\n\tcase 1:\n\t\tfor i := 0; i < 1; i++ {\n\t\t\tbreak\n\t\t}\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\tdefault:\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(msg)\n}\n',
       false,
     ],
     [
       "labeled break from inner loop breaks outer switch before translation",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, tag int, skip bool, lang i18n.Language) {\n\tmsg := "Hardcoded"\nouter:\n\tswitch tag {\n\tcase 1:\n\t\tfor i := 0; i < 1; i++ {\n\t\t\tif skip {\n\t\t\t\tbreak outer\n\t\t\t}\n\t\t}\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\tdefault:\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(c, msg)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(tag int, skip bool, lang i18n.Language) {\n\tmsg := "Hardcoded"\nouter:\n\tswitch tag {\n\tcase 1:\n\t\tfor i := 0; i < 1; i++ {\n\t\t\tif skip {\n\t\t\t\tbreak outer\n\t\t\t}\n\t\t}\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\tdefault:\n\t\tmsg = i18n.Shared(lang, "menu.settings")\n\t}\n\tui.Text(msg)\n}\n',
       true,
     ],
   ]) {
@@ -1325,7 +1325,7 @@ func draw(c ui.C) {
     ],
     [
       "multi-assignment with untracked field on exempt line",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc f(c ui.C, cfg *struct{ CacheKey string }) {\n\ta := ""\n\ta, cfg.CacheKey = "",\n\t\t"preview" // i18n-exempt: identifier: unused on field\n\tui.Text(c, a)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc f(cfg *struct{ CacheKey string }) {\n\ta := ""\n\ta, cfg.CacheKey = "",\n\t\t"preview" // i18n-exempt: identifier: unused on field\n\tui.Text(a)\n}\n',
     ],
     [
       "for-range without value binding",
@@ -1349,8 +1349,8 @@ var title = "Settings"
 func init() {
 	title = i18n.Shared(English, "menu.settings")
 }
-func draw(c ui.C) {
-	ui.Text(c, title)
+func draw() {
+	ui.Text(title)
 }
 `,
       [],
@@ -1360,8 +1360,8 @@ func draw(c ui.C) {
       `package workbench
 import "github.com/vivaui/viva/ui"
 var title = "Settings"
-func draw(c ui.C) {
-	ui.Text(c, title)
+func draw() {
+	ui.Text(title)
 }
 func init() {
 	title = i18n.Shared(English, "menu.settings")
@@ -1374,14 +1374,14 @@ func init() {
       `package workbench
 import "github.com/vivaui/viva/ui"
 var title = i18n.Shared(English, "menu.settings")
-func drawBefore(c ui.C) {
-	ui.Text(c, title)
+func drawBefore() {
+	ui.Text(title)
 }
 func init() {
 	title = "Hardcoded in init"
 }
-func drawAfter(c ui.C) {
-	ui.Text(c, title)
+func drawAfter() {
+	ui.Text(title)
 }
 `,
       [5, 11],
@@ -1397,8 +1397,8 @@ func init() {
 func refresh() {
 	title = "Stale"
 }
-func draw(c ui.C) {
-	ui.Text(c, title)
+func draw() {
+	ui.Text(title)
 }
 `,
       [],
@@ -1412,8 +1412,8 @@ var title = "Settings"
 func (m *model) init() {
 	title = i18n.Shared(English, "menu.settings")
 }
-func draw(c ui.C) {
-	ui.Text(c, title)
+func draw() {
+	ui.Text(title)
 }
 `,
       [9],
@@ -1423,7 +1423,7 @@ func draw(c ui.C) {
       `package workbench
 import "github.com/vivaui/viva/ui"
 func init() {
-	ui.Text(nil, "Hardcoded in init")
+	ui.Text("Hardcoded in init")
 }
 `,
       [4],
@@ -1441,57 +1441,57 @@ func init() {
   for (const [label, src, expectViolation] of [
     [
       "slice constant index 0 (%s) is clean under Textf",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, name string) {\n\tformats := []string{"%s", "Name: %s"}\n\tui.Textf(c, formats[0], name)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(name string) {\n\tformats := []string{"%s", "Name: %s"}\n\tui.Textf(formats[0], name)\n}\n',
       false,
     ],
     [
       "slice constant index 1 (Name: %s) is caught under Textf",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, name string) {\n\tformats := []string{"%s", "Name: %s"}\n\tui.Textf(c, formats[1], name)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(name string) {\n\tformats := []string{"%s", "Name: %s"}\n\tui.Textf(formats[1], name)\n}\n',
       true,
     ],
     [
       "slice dynamic index falls back to union under Textf",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, i int, name string) {\n\tformats := []string{"%s", "Name: %s"}\n\tui.Textf(c, formats[i], name)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(i int, name string) {\n\tformats := []string{"%s", "Name: %s"}\n\tui.Textf(formats[i], name)\n}\n',
       true,
     ],
     [
       "map constant key clean (%s) vs tainted (Name: %s) vs dynamic key",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, name string) {\n\tm := map[string]string{"fmt": "%s", "msg": "Name: %s"}\n\tui.Textf(c, m["fmt"], name)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(name string) {\n\tm := map[string]string{"fmt": "%s", "msg": "Name: %s"}\n\tui.Textf(m["fmt"], name)\n}\n',
       false,
     ],
     [
       "map constant key tainted (Name: %s)",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, name string) {\n\tm := map[string]string{"fmt": "%s", "msg": "Name: %s"}\n\tui.Textf(c, m["msg"], name)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(name string) {\n\tm := map[string]string{"fmt": "%s", "msg": "Name: %s"}\n\tui.Textf(m["msg"], name)\n}\n',
       true,
     ],
     [
       "map dynamic key falls back to union",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, k string, name string) {\n\tm := map[string]string{"fmt": "%s", "msg": "Name: %s"}\n\tui.Textf(c, m[k], name)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(k string, name string) {\n\tm := map[string]string{"fmt": "%s", "msg": "Name: %s"}\n\tui.Textf(m[k], name)\n}\n',
       true,
     ],
     [
       "inline slice literal constant index 0 (%s) is clean under Textf",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, name string) {\n\tui.Textf(c, []string{"%s", "Name: %s"}[0], name)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(name string) {\n\tui.Textf([]string{"%s", "Name: %s"}[0], name)\n}\n',
       false,
     ],
     [
       "inline slice literal constant index 1 (Name: %s) is caught under Textf",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, name string) {\n\tui.Textf(c, []string{"%s", "Name: %s"}[1], name)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(name string) {\n\tui.Textf([]string{"%s", "Name: %s"}[1], name)\n}\n',
       true,
     ],
     [
       "branch merge of collections falls back to union for constant index",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, ok bool, name string) {\n\tformats := []string{"%s", "Name: %s"}\n\tif ok {\n\t\tformats = []string{"%d", "%v"}\n\t}\n\tui.Textf(c, formats[0], name)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(ok bool, name string) {\n\tformats := []string{"%s", "Name: %s"}\n\tif ok {\n\t\tformats = []string{"%d", "%v"}\n\t}\n\tui.Textf(formats[0], name)\n}\n',
       true,
     ],
     [
       "dynamic index mutation invalidates exact elements and falls back to union",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, i int, name string) {\n\tformats := []string{"%s", "%d"}\n\tformats[i] = "Name: %s"\n\tui.Textf(c, formats[0], name)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(i int, name string) {\n\tformats := []string{"%s", "%d"}\n\tformats[i] = "Name: %s"\n\tui.Textf(formats[0], name)\n}\n',
       true,
     ],
     [
       "constant index mutation updates exact element cleanly",
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C, name string) {\n\tformats := []string{"%s", "Name: %s"}\n\tformats[1] = "%d"\n\tui.Textf(c, formats[1], name)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(name string) {\n\tformats := []string{"%s", "Name: %s"}\n\tformats[1] = "%d"\n\tui.Textf(formats[1], name)\n}\n',
       false,
     ],
   ]) {
@@ -1502,7 +1502,7 @@ func init() {
   // 3. Indexed composite literal assignment, inline element line preservation, init() early returns, and initially clean collections.
   {
     const res = analyzeGoLocalization(
-      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(c ui.C) {\n\tmsg := []string{"Save"}[0]\n\tui.Text(c, msg)\n}\n',
+      'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\tmsg := []string{"Save"}[0]\n\tui.Text(msg)\n}\n',
       { inUIPackage: true },
     );
     assert.equal(res.uiViolations.length, 1);
@@ -1511,8 +1511,8 @@ func init() {
     const res = analyzeGoLocalization(
       `package workbench
 import "github.com/vivaui/viva/ui"
-func draw(c ui.C) {
-	ui.Text(c, []string{
+func draw() {
+	ui.Text([]string{
 		"Settings",
 	}[0])
 }
@@ -1526,8 +1526,8 @@ func draw(c ui.C) {
     const res = analyzeGoLocalization(
       `package workbench
 import "github.com/vivaui/viva/ui"
-func draw(c ui.C) {
-	ui.Text(c, []string{
+func draw() {
+	ui.Text([]string{
 		// i18n-exempt: unit: megabyte
 		"MB",
 	}[0])
@@ -1550,8 +1550,8 @@ func init() {
 	}
 	title = i18n.Shared(English, "menu.settings")
 }
-func draw(c ui.C) {
-	ui.Text(c, title)
+func draw() {
+	ui.Text(title)
 }
 `,
       true,
@@ -1568,8 +1568,8 @@ func init() {
 	}
 	title = i18n.Shared(English, "menu.open")
 }
-func draw(c ui.C) {
-	ui.Text(c, title)
+func draw() {
+	ui.Text(title)
 }
 `,
       false,
@@ -1586,8 +1586,8 @@ func init() {
 	_ = fn
 	title = i18n.Shared(English, "menu.settings")
 }
-func draw(c ui.C) {
-	ui.Text(c, title)
+func draw() {
+	ui.Text(title)
 }
 `,
       false,
@@ -1596,10 +1596,10 @@ func draw(c ui.C) {
       "initially clean map preserves exact keys after adding tainted entry",
       `package workbench
 import "github.com/vivaui/viva/ui"
-func draw(c ui.C) {
+func draw() {
 	labels := map[string]string{"main": ""}
 	labels["debug"] = "Debug"
-	ui.Text(c, labels["main"])
+	ui.Text(labels["main"])
 }
 `,
       false,
@@ -1608,10 +1608,10 @@ func draw(c ui.C) {
       "initially clean map catches read of newly added tainted key",
       `package workbench
 import "github.com/vivaui/viva/ui"
-func draw(c ui.C) {
+func draw() {
 	labels := map[string]string{"main": ""}
 	labels["debug"] = "Debug"
-	ui.Text(c, labels["debug"])
+	ui.Text(labels["debug"])
 }
 `,
       true,
@@ -1620,13 +1620,13 @@ func draw(c ui.C) {
       "initially clean map keeps exact keys across unrelated branch merge",
       `package workbench
 import "github.com/vivaui/viva/ui"
-func draw(c ui.C, ok bool) {
+func draw(ok bool) {
 	labels := map[string]string{"main": ""}
 	if ok {
 		_ = 1
 	}
 	labels["debug"] = "Debug"
-	ui.Text(c, labels["main"])
+	ui.Text(labels["main"])
 }
 `,
       false,
@@ -1635,10 +1635,10 @@ func draw(c ui.C, ok bool) {
       "initially clean slice preserves clean index 0 after mutating index 1",
       `package workbench
 import "github.com/vivaui/viva/ui"
-func draw(c ui.C, lang i18n.Language) {
+func draw(lang i18n.Language) {
 	formats := []string{i18n.Shared(lang, "menu.settings"), ""}
 	formats[1] = "Hardcoded"
-	ui.Text(c, formats[0])
+	ui.Text(formats[0])
 }
 `,
       false,

@@ -29,53 +29,60 @@ const (
 
 // remotePortsActions declares the Ports window's header actions: the security note of forwards
 // (S30), Add Forwarding Rule and Stop All Forwards.
-func (a *App) remotePortsActions(c ui.C, p *project) {
+func (a *App) remotePortsActions(p *project) {
 	r := p.remote
 	if r == nil {
 		return
 	}
 	language := a.language()
-	ui.Button(c.Part("ports-help"), i18n.Shared(language, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
+	ui.Part("ports-help")
+	ui.Button(i18n.Shared(language, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
 		Tooltip(i18n.Shared(language, "desktop.remote.ports.help"))
-	if _, clicked := a.toolIconButton(c.Part("ports-rule-add"), i18n.Shared(language, "desktop.remote.ports.ruleAdd"), icons.Plus, false, r.session == ""); clicked {
-		c.After(func() { a.openRemotePortRule(p, nil, surfaceToolbar) })
+	ui.Part("ports-rule-add")
+	if _, clicked := a.toolIconButton(i18n.Shared(language, "desktop.remote.ports.ruleAdd"), icons.Plus, false, r.session == ""); clicked {
+		ui.After(func() { a.openRemotePortRule(p, nil, surfaceToolbar) })
 	}
 	disabled := r.session == "" || len(r.ports.forwards) == 0 || r.ports.stoppingAll
-	if _, clicked := a.toolIconButton(c.Part("ports-stop-all"), i18n.Shared(language, "desktop.remote.ports.stopAll"), icons.Square, false, disabled); clicked {
-		c.After(func() { a.stopAllRemotePorts(p, surfaceToolbar) })
+	ui.Part("ports-stop-all")
+	if _, clicked := a.toolIconButton(i18n.Shared(language, "desktop.remote.ports.stopAll"), icons.Square, false, disabled); clicked {
+		ui.After(func() { a.stopAllRemotePorts(p, surfaceToolbar) })
 	}
 }
 
 // remotePortsView declares the body of the Ports window: the field a port is typed into, the
 // window's message, the list of ports and the forwarding rules, running or remembered.
-func (a *App) remotePortsView(c ui.C, p *project) {
+func (a *App) remotePortsView(p *project) {
 	r := p.remote
 	if r == nil {
-		a.toolPlaceholder(c)
+		a.toolPlaceholder()
 		return
 	}
 	a.showRemotePorts(p)
 	ports := &r.ports
 	language := a.language()
-	ui.Column(c).Fill().Background(a.colors.Editor).Children(func() {
-		a.remotePortsAddRow(c, p)
+	ui.Column().Fill().Background(a.colors.Editor).Children(func() {
+		a.remotePortsAddRow(p)
 		switch ports.addRefused {
 		case "":
 		case "credentials":
-			a.remotePortsLine(c.Part("add-invalid"), i18n.Shared(language, "desktop.remote.ports.addCredentials"), a.theme.Danger)
+			ui.Part("add-invalid")
+			a.remotePortsLine(i18n.Shared(language, "desktop.remote.ports.addCredentials"), a.theme.Danger)
 		default:
-			a.remotePortsLine(c.Part("add-invalid"), i18n.Shared(language, "desktop.remote.ports.addInvalid"), a.theme.Danger)
+			ui.Part("add-invalid")
+			a.remotePortsLine(i18n.Shared(language, "desktop.remote.ports.addInvalid"), a.theme.Danger)
 		}
 		if ports.notice != "" {
-			a.remotePortsLine(c.Part("notice"), ports.notice, a.colors.Warning)
+			ui.Part("notice")
+			a.remotePortsLine(ports.notice, a.colors.Warning)
 		}
-		ui.Divider(c)
+		ui.Divider()
 		if r.session == "" {
-			a.panelMessage(c, i18n.Shared(language, "desktop.remote.ports.disconnected"), a.colors.Subtle)
+			a.panelMessage(i18n.Shared(language, "desktop.remote.ports.disconnected"), a.colors.Subtle)
 			return
 		}
 		if ports.readFailed != "" {
-			a.remotePortsLine(c.Part("read-failed"), i18n.SharedFormat(language, "desktop.remote.ports.readFailed",
+			ui.Part("read-failed")
+			a.remotePortsLine(i18n.SharedFormat(language, "desktop.remote.ports.readFailed",
 				map[string]string{"reason": ports.readFailed}), a.theme.Danger)
 		}
 		rows, rules, idle := ports.rows(), ports.rules(), ports.idleRules()
@@ -84,73 +91,79 @@ func (a *App) remotePortsView(c ui.C, p *project) {
 			empty = i18n.Shared(language, "desktop.remote.ports.loading")
 		}
 		if len(rows) == 0 && len(rules) == 0 && len(idle) == 0 {
-			a.panelMessage(c, empty, a.colors.Subtle)
+			a.panelMessage(empty, a.colors.Subtle)
 			return
 		}
 		if len(rows) > 0 {
-			a.remotePortsHeader(c)
+			a.remotePortsHeader()
 		}
-		ui.Scroll(c.Part("ports-list")).Scrollbars().Fill().Children(func() {
+		ui.Part("ports-list")
+		ui.Scroll().Scrollbars().Fill().Children(func() {
 			if len(rows) == 0 {
-				a.remotePortsLine(c.Part("ports-empty"), empty, a.colors.Subtle)
+				ui.Part("ports-empty")
+				a.remotePortsLine(empty, a.colors.Subtle)
 			}
 			for _, row := range rows {
-				a.remotePortsRow(c.Key("port:"+row.key.host+":"+strconv.Itoa(int(row.key.port))), p, row)
+				ui.Key("port:" + row.key.host + ":" + strconv.Itoa(int(row.key.port)))
+				a.remotePortsRow(p, row)
 			}
 			if len(rules) > 0 || len(idle) > 0 {
-				a.remotePortRules(c, p, rules, idle)
+				a.remotePortRules(p, rules, idle)
 			}
 		})
 	})
-	a.remotePortsConfirm(c, p)
-	a.remotePortsLocal(c, p)
-	a.remotePortsLabel(c, p)
-	a.remotePortRuleDialog(c, p)
+	a.remotePortsConfirm(p)
+	a.remotePortsLocal(p)
+	a.remotePortsLabel(p)
+	a.remotePortRuleDialog(p)
 }
 
 // remotePortsLine declares a line of the window's messages in color.
-func (a *App) remotePortsLine(c ui.C, text string, color gfx.Color) {
-	ui.Row(c).FillWidth().Shrink(0).PadX(shellContentPad).PadY(4).Children(func() {
-		ui.Paragraph(c, text, 3).Grow(1).Color(color)
+func (a *App) remotePortsLine(text string, color gfx.Color) {
+	ui.Row().FillWidth().Shrink(0).PadX(shellContentPad).PadY(4).Children(func() {
+		ui.Paragraph(text, 3).Grow(1).Color(color)
 	})
 }
 
 // remotePortsAddRow declares the field a port, host:port or URL is typed into and the button that
 // forwards it.
-func (a *App) remotePortsAddRow(c ui.C, p *project) {
+func (a *App) remotePortsAddRow(p *project) {
 	ports := &p.remote.ports
 	language := a.language()
-	k := c.Part("ports-add")
-	ui.Row(k).FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
-		submitted := ui.TextField(k.Part("field"), &ports.add, i18n.Shared(language, "desktop.remote.ports.addLabel"),
+	ui.Part("ports-add")
+	ui.Row().FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
+		ui.Part("field")
+		submitted := ui.TextField(&ports.add, i18n.Shared(language, "desktop.remote.ports.addLabel"),
 			i18n.Shared(language, "desktop.remote.ports.addPlaceholder")).Grow(1).Submitted()
 		unavailable := p.remote.session == "" || ports.adding
-		add := ui.Button(k.Part("button"), i18n.Shared(language, "desktop.remote.ports.add")).Outline().
+		ui.Part("button")
+		add := ui.Button(i18n.Shared(language, "desktop.remote.ports.add")).Outline().
 			Disabled(unavailable || strings.TrimSpace(ports.add.Text()) == "")
 		if (submitted || add.Clicked()) && !unavailable {
 			surface := surfaceButton
 			if submitted {
 				surface = surfaceShortcut
 			}
-			c.After(func() { a.addRemotePort(p, surface) })
+			ui.After(func() { a.addRemotePort(p, surface) })
 		}
 	})
 }
 
 // remotePortsHeader declares the header of the list.
-func (a *App) remotePortsHeader(c ui.C) {
+func (a *App) remotePortsHeader() {
 	language := a.language()
-	k := c.Part("ports-header")
-	ui.Row(k).FillWidth().Height(remotePortsRowHeight).Shrink(0).Items(ui.Center).PadX(shellContentPad).Children(func() {
+	ui.Part("ports-header")
+	ui.Row().FillWidth().Height(remotePortsRowHeight).Shrink(0).Items(ui.Center).PadX(shellContentPad).Children(func() {
 		column := func(key, text string, width float32) {
-			cell := ui.Row(k.Part(key)).Shrink(0).Items(ui.Center)
+			ui.Part(key)
+			cell := ui.Row().Shrink(0).Items(ui.Center)
 			if width > 0 {
 				cell = cell.Width(width)
 			} else {
 				cell = cell.Grow(1).Shrink(1).MinWidth(0)
 			}
 			cell.Children(func() {
-				ui.Text(c, text).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
+				ui.Text(text).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
 			})
 		}
 		column("remote", i18n.Shared(language, "desktop.remote.ports.columnRemote"), remotePortsRemoteWidth)
@@ -159,9 +172,10 @@ func (a *App) remotePortsHeader(c ui.C) {
 		column("process", i18n.Shared(language, "desktop.remote.ports.columnProcess"), 0)
 		column("source", i18n.Shared(language, "desktop.remote.ports.columnSource"), remotePortsSourceWidth)
 		column("status", i18n.Shared(language, "desktop.remote.ports.columnStatus"), remotePortsStatusWidth)
-		ui.Row(k.Part("actions")).Width(remotePortsActionWidth).Shrink(0)
+		ui.Part("actions")
+		ui.Row().Width(remotePortsActionWidth).Shrink(0)
 	})
-	ui.Divider(c)
+	ui.Divider()
 }
 
 // remotePortsProcess is the Process column of row: the command name and process ID of each
@@ -242,7 +256,7 @@ func (a *App) remotePortsStatus(ports *remotePorts, row remotePortRow) (string, 
 }
 
 // remotePortsRow declares one row of the list, its actions and its context menu.
-func (a *App) remotePortsRow(c ui.C, p *project, row remotePortRow) {
+func (a *App) remotePortsRow(p *project, row remotePortRow) {
 	r := p.remote
 	ports := &r.ports
 	language := a.language()
@@ -264,79 +278,87 @@ func (a *App) remotePortsRow(c ui.C, p *project, row remotePortRow) {
 		}
 	}
 	remote, remoteTip := remotePortsRemote(language, row)
-	line := ui.Row(c).FillWidth().Height(remotePortsRowHeight).Shrink(0).Items(ui.Center).PadX(shellContentPad).
+	line := ui.Row().FillWidth().Height(remotePortsRowHeight).Shrink(0).Items(ui.Center).PadX(shellContentPad).
 		Hover(ui.Look{}.Background(a.colors.Hover)).
-		HitWith(ui.ID(c), remote, gfx.HitOptions{Value: status, SkipFocus: true})
+		HitWith(ui.ID(), remote, gfx.HitOptions{Value: status, SkipFocus: true})
 	line.Children(func() {
-		remoteCell := ui.Row(c.Part("remote")).Width(remotePortsRemoteWidth).Shrink(0).Items(ui.Center)
+		ui.Part("remote")
+		remoteCell := ui.Row().Width(remotePortsRemoteWidth).Shrink(0).Items(ui.Center)
 		if remoteTip != "" {
 			// The cell takes an identity for its tooltip, which gives what the column cuts off or
 			// leaves out.
-			remoteCell = remoteCell.HitWith(ui.ID(c.Part("remote")), remoteTip, gfx.HitOptions{Role: gfx.RoleStatus, SkipFocus: true}).
+			ui.Part("remote")
+			remoteCell = remoteCell.HitWith(ui.ID(), remoteTip, gfx.HitOptions{Role: gfx.RoleStatus, SkipFocus: true}).
 				Tooltip(remoteTip)
 		}
 		remoteCell.Children(func() {
-			ui.Text(c, remote).Color(a.colors.Text).Ellipsis()
+			ui.Text(remote).Color(a.colors.Text).Ellipsis()
 		})
-		a.remotePortsLabelCell(c, ports.labels[row.key])
-		localCell := ui.Row(c.Part("local")).Width(remotePortsLocalWidth).Shrink(0).Items(ui.Center)
+		a.remotePortsLabelCell(ports.labels[row.key])
+		ui.Part("local")
+		localCell := ui.Row().Width(remotePortsLocalWidth).Shrink(0).Items(ui.Center)
 		color := a.colors.Text
 		if localTip != "" {
 			// The cell takes an identity for its tooltip, which says why the port differs.
 			color = a.colors.Warning
-			localCell = localCell.HitWith(ui.ID(c.Part("local")), local, gfx.HitOptions{Role: gfx.RoleStatus, Value: localTip, SkipFocus: true}).
+			ui.Part("local")
+			localCell = localCell.HitWith(ui.ID(), local, gfx.HitOptions{Role: gfx.RoleStatus, Value: localTip, SkipFocus: true}).
 				Tooltip(localTip)
 		}
 		localCell.Children(func() {
-			ui.Text(c, local).Color(color).Ellipsis()
+			ui.Text(local).Color(color).Ellipsis()
 		})
-		ui.Row(c.Part("process")).Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
-			ui.Text(c, remotePortsProcess(language, row)).Color(a.colors.Subtle).Ellipsis()
+		ui.Part("process")
+		ui.Row().Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
+			ui.Text(remotePortsProcess(language, row)).Color(a.colors.Subtle).Ellipsis()
 		})
-		ui.Row(c.Part("source")).Width(remotePortsSourceWidth).Shrink(0).Items(ui.Center).Children(func() {
-			ui.Text(c, source).Color(a.colors.Subtle).Ellipsis()
+		ui.Part("source")
+		ui.Row().Width(remotePortsSourceWidth).Shrink(0).Items(ui.Center).Children(func() {
+			ui.Text(source).Color(a.colors.Subtle).Ellipsis()
 		})
-		ui.Row(c.Part("status")).Width(remotePortsStatusWidth).Shrink(0).Items(ui.Center).Children(func() {
-			ui.Text(c, status).Color(statusColor).Ellipsis()
+		ui.Part("status")
+		ui.Row().Width(remotePortsStatusWidth).Shrink(0).Items(ui.Center).Children(func() {
+			ui.Text(status).Color(statusColor).Ellipsis()
 		})
-		ui.Row(c.Part("actions")).Width(remotePortsActionWidth).Shrink(0).Items(ui.Center).Justify(ui.End).Gap(2).Children(func() {
-			a.remotePortsRowActions(c, p, row, busy)
+		ui.Part("actions")
+		ui.Row().Width(remotePortsActionWidth).Shrink(0).Items(ui.Center).Justify(ui.End).Gap(2).Children(func() {
+			a.remotePortsRowActions(p, row, busy)
 		})
 	})
-	ui.ContextMenu(c, line, func(menu *ui.MenuItems) {
+	ui.ContextMenu(line, func(menu *ui.MenuItems) {
 		menu.WidthRange(180, 280)
 		if row.forward != nil {
 			forward := *row.forward
 			if _, browsable := row.browserURL(); browsable {
 				if menu.Item(i18n.Shared(language, "desktop.remote.ports.openBrowser")).Icon(icons.ExternalLink).Clicked() {
-					c.After(func() { a.openRemotePort(row, surfaceContextMenu) })
+					ui.After(func() { a.openRemotePort(row, surfaceContextMenu) })
 				}
 			}
 			if menu.Item(i18n.Shared(language, "desktop.remote.ports.copyAddress")).Icon(icons.Copy).Clicked() {
-				c.After(func() { a.copyRemotePort(row, surfaceContextMenu) })
+				ui.After(func() { a.copyRemotePort(row, surfaceContextMenu) })
 			}
 			if menu.Item(i18n.Shared(language, "desktop.remote.ports.changeLocal")).Icon(icons.Pencil).Disabled(busy || r.session == "").Clicked() {
-				c.After(func() { a.chooseRemoteLocalPort(p, row.key, surfaceContextMenu) })
+				ui.After(func() { a.chooseRemoteLocalPort(p, row.key, surfaceContextMenu) })
 			}
 			if menu.Item(i18n.Shared(language, "desktop.remote.ports.stop")).Icon(icons.Square).Disabled(busy).Clicked() {
-				c.After(func() { a.stopRemotePort(p, row.key, forward.ID, surfaceContextMenu) })
+				ui.After(func() { a.stopRemotePort(p, row.key, forward.ID, surfaceContextMenu) })
 			}
 		} else {
 			if menu.Item(i18n.Shared(language, "desktop.remote.ports.forward")).Icon(icons.ArrowLeftRight).Disabled(busy || r.session == "").Clicked() {
-				c.After(func() { a.forwardRemotePort(p, row.key, row.target(), false, surfaceContextMenu) })
+				ui.After(func() { a.forwardRemotePort(p, row.key, row.target(), false, surfaceContextMenu) })
 			}
 			if menu.Item(i18n.Shared(language, "desktop.remote.ports.forwardLocal")).Icon(icons.Pencil).Disabled(busy || r.session == "").Clicked() {
-				c.After(func() { a.chooseRemoteLocalPort(p, row.key, surfaceContextMenu) })
+				ui.After(func() { a.chooseRemoteLocalPort(p, row.key, surfaceContextMenu) })
 			}
 		}
 		menu.Separator()
 		if menu.Item(i18n.Shared(language, "desktop.remote.ports.editLabel")).Icon(icons.Tag).Clicked() {
 			key := row.key
-			c.After(func() { a.editRemotePortLabel(p, remotePortLabelTarget{key: &key}, surfaceContextMenu) })
+			ui.After(func() { a.editRemotePortLabel(p, remotePortLabelTarget{key: &key}, surfaceContextMenu) })
 		}
 		if row.added != nil && row.forward == nil && len(row.listening) == 0 {
 			if menu.Item(i18n.Shared(language, "desktop.remote.ports.remove")).Icon(icons.Trash2).Disabled(busy).Clicked() {
-				c.After(func() { a.removeRemotePort(p, row.key) })
+				ui.After(func() { a.removeRemotePort(p, row.key) })
 			}
 		}
 	})
@@ -345,31 +367,35 @@ func (a *App) remotePortsRow(c ui.C, p *project, row remotePortRow) {
 // remotePortsRowActions declares the buttons at the end of row: Open in Browser — unless the row's
 // URL is not one a browser opens — Copy Local Address and Stop Forwarding for a forwarded port,
 // Forward otherwise.
-func (a *App) remotePortsRowActions(c ui.C, p *project, row remotePortRow, busy bool) {
+func (a *App) remotePortsRowActions(p *project, row remotePortRow, busy bool) {
 	language := a.language()
 	if row.forward == nil {
-		if _, clicked := a.toolIconButton(c.Part("forward"), i18n.Shared(language, "desktop.remote.ports.forward"), icons.ArrowLeftRight, false, busy || p.remote.session == ""); clicked {
-			c.After(func() { a.forwardRemotePort(p, row.key, row.target(), false, surfaceButton) })
+		ui.Part("forward")
+		if _, clicked := a.toolIconButton(i18n.Shared(language, "desktop.remote.ports.forward"), icons.ArrowLeftRight, false, busy || p.remote.session == ""); clicked {
+			ui.After(func() { a.forwardRemotePort(p, row.key, row.target(), false, surfaceButton) })
 		}
 		return
 	}
 	forward := *row.forward
 	if _, browsable := row.browserURL(); browsable {
-		if _, clicked := a.toolIconButton(c.Part("open"), i18n.Shared(language, "desktop.remote.ports.openBrowser"), icons.ExternalLink, false, false); clicked {
-			c.After(func() { a.openRemotePort(row, surfaceButton) })
+		ui.Part("open")
+		if _, clicked := a.toolIconButton(i18n.Shared(language, "desktop.remote.ports.openBrowser"), icons.ExternalLink, false, false); clicked {
+			ui.After(func() { a.openRemotePort(row, surfaceButton) })
 		}
 	}
-	if _, clicked := a.toolIconButton(c.Part("copy"), i18n.Shared(language, "desktop.remote.ports.copyAddress"), icons.Copy, false, false); clicked {
-		c.After(func() { a.copyRemotePort(row, surfaceButton) })
+	ui.Part("copy")
+	if _, clicked := a.toolIconButton(i18n.Shared(language, "desktop.remote.ports.copyAddress"), icons.Copy, false, false); clicked {
+		ui.After(func() { a.copyRemotePort(row, surfaceButton) })
 	}
-	if _, clicked := a.toolIconButton(c.Part("stop"), i18n.Shared(language, "desktop.remote.ports.stop"), icons.Square, false, busy); clicked {
-		c.After(func() { a.stopRemotePort(p, row.key, forward.ID, surfaceButton) })
+	ui.Part("stop")
+	if _, clicked := a.toolIconButton(i18n.Shared(language, "desktop.remote.ports.stop"), icons.Square, false, busy); clicked {
+		ui.After(func() { a.stopRemotePort(p, row.key, forward.ID, surfaceButton) })
 	}
 }
 
 // remotePortsConfirm declares the question a forward to a target outside the host's loopback
 // interface waits for (S28). Closing it is a refusal.
-func (a *App) remotePortsConfirm(c ui.C, p *project) {
+func (a *App) remotePortsConfirm(p *project) {
 	ports := &p.remote.ports
 	if ports.confirm == nil {
 		ports.confirmOpen = false
@@ -378,15 +404,16 @@ func (a *App) remotePortsConfirm(c ui.C, p *project) {
 	language := a.language()
 	pending := *ports.confirm
 	target := net.JoinHostPort(pending.host, strconv.Itoa(int(pending.key.port)))
-	closed := ui.Modal(c.Part("ports-confirm"), &ports.confirmOpen, i18n.Shared(language, "desktop.remote.ports.confirmTitle"), ui.ModalSpec{}, func() {
-		ui.Paragraph(c, i18n.SharedFormat(language, "desktop.remote.ports.confirmBody",
+	ui.Part("ports-confirm")
+	closed := ui.Modal(&ports.confirmOpen, i18n.Shared(language, "desktop.remote.ports.confirmTitle"), ui.ModalSpec{}, func() {
+		ui.Paragraph(i18n.SharedFormat(language, "desktop.remote.ports.confirmBody",
 			map[string]string{"target": target, "name": p.remote.name}), 5).Color(a.colors.Warning)
 	}, func() {
-		if ui.Button(c, i18n.Shared(language, "desktop.remote.ports.confirmCancel")).Outline().Clicked() {
+		if ui.Button(i18n.Shared(language, "desktop.remote.ports.confirmCancel")).Outline().Clicked() {
 			ports.confirmOpen = false
 		}
-		if ui.Button(c, i18n.Shared(language, "desktop.remote.ports.confirmForward")).Clicked() {
-			c.After(func() { a.confirmRemotePort(p) })
+		if ui.Button(i18n.Shared(language, "desktop.remote.ports.confirmForward")).Primary().Clicked() {
+			ui.After(func() { a.confirmRemotePort(p) })
 		}
 	})
 	if closed || !ports.confirmOpen {
@@ -399,7 +426,7 @@ func (a *App) remotePortsConfirm(c ui.C, p *project) {
 
 // remotePortsLocal declares the dialog the local port of a row is chosen in. Closing it changes
 // nothing.
-func (a *App) remotePortsLocal(c ui.C, p *project) {
+func (a *App) remotePortsLocal(p *project) {
 	ports := &p.remote.ports
 	if ports.local == nil {
 		ports.localOpen = false
@@ -408,23 +435,25 @@ func (a *App) remotePortsLocal(c ui.C, p *project) {
 	language := a.language()
 	row, _ := ports.row(*ports.local)
 	remote, _ := remotePortsRemote(language, row)
-	closed := ui.Modal(c.Part("ports-local"), &ports.localOpen, i18n.Shared(language, "desktop.remote.ports.localTitle"), ui.ModalSpec{}, func() {
-		ui.Paragraph(c, i18n.SharedFormat(language, "desktop.remote.ports.localBody",
+	ui.Part("ports-local")
+	closed := ui.Modal(&ports.localOpen, i18n.Shared(language, "desktop.remote.ports.localTitle"), ui.ModalSpec{}, func() {
+		ui.Paragraph(i18n.SharedFormat(language, "desktop.remote.ports.localBody",
 			map[string]string{"remote": remote, "name": p.remote.name}), 5).Color(a.colors.Text)
-		submitted := ui.TextField(c.Part("ports-local-field"), &ports.localField, i18n.Shared(language, "desktop.remote.ports.localLabel"),
+		ui.Part("ports-local-field")
+		submitted := ui.TextField(&ports.localField, i18n.Shared(language, "desktop.remote.ports.localLabel"),
 			i18n.Shared(language, "desktop.remote.ports.localLabel")).FillWidth().Submitted()
 		if ports.localInvalid {
-			ui.Text(c, i18n.Shared(language, "desktop.remote.ports.localInvalid")).FontSize(12).Color(a.theme.Danger)
+			ui.Text(i18n.Shared(language, "desktop.remote.ports.localInvalid")).FontSize(12).Color(a.theme.Danger)
 		}
 		if submitted {
-			c.After(func() { a.applyRemoteLocalPort(p) })
+			ui.After(func() { a.applyRemoteLocalPort(p) })
 		}
 	}, func() {
-		if ui.Button(c, i18n.Shared(language, "desktop.remote.ports.localCancel")).Outline().Clicked() {
+		if ui.Button(i18n.Shared(language, "desktop.remote.ports.localCancel")).Outline().Clicked() {
 			ports.localOpen = false
 		}
-		if ui.Button(c, i18n.Shared(language, "desktop.remote.ports.localApply")).Clicked() {
-			c.After(func() { a.applyRemoteLocalPort(p) })
+		if ui.Button(i18n.Shared(language, "desktop.remote.ports.localApply")).Primary().Clicked() {
+			ui.After(func() { a.applyRemoteLocalPort(p) })
 		}
 	})
 	if closed || !ports.localOpen {
@@ -436,42 +465,46 @@ func (a *App) remotePortsLocal(c ui.C, p *project) {
 const remotePortsLabelFits = 14
 
 // remotePortsLabelCell declares the Label column of a row or a rule: the name the user gave it.
-func (a *App) remotePortsLabelCell(c ui.C, label string) {
-	cell := ui.Row(c.Part("label")).Width(remotePortsLabelWidth).Shrink(0).Items(ui.Center)
+func (a *App) remotePortsLabelCell(label string) {
+	ui.Part("label")
+	cell := ui.Row().Width(remotePortsLabelWidth).Shrink(0).Items(ui.Center)
 	if utf8.RuneCountInString(label) > remotePortsLabelFits {
 		// The cell takes an identity for its tooltip, which gives the label the column cuts off.
-		cell = cell.HitWith(ui.ID(c.Part("label")), label, gfx.HitOptions{Role: gfx.RoleStatus, SkipFocus: true}).Tooltip(label)
+		ui.Part("label")
+		cell = cell.HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleStatus, SkipFocus: true}).Tooltip(label)
 	}
 	cell.Children(func() {
-		ui.Text(c, label).Color(a.colors.Text).Ellipsis()
+		ui.Text(label).Color(a.colors.Text).Ellipsis()
 	})
 }
 
 // remotePortsLabel declares the dialog the label of a row or a rule is typed in. Closing it
 // changes nothing.
-func (a *App) remotePortsLabel(c ui.C, p *project) {
+func (a *App) remotePortsLabel(p *project) {
 	ports := &p.remote.ports
 	if ports.label == nil {
 		ports.labelOpen = false
 		return
 	}
 	language := a.language()
-	closed := ui.Modal(c.Part("ports-label"), &ports.labelOpen, i18n.Shared(language, "desktop.remote.ports.labelTitle"), ui.ModalSpec{}, func() {
-		ui.Paragraph(c, i18n.Shared(language, "desktop.remote.ports.labelBody"), 5).Color(a.colors.Text)
-		submitted := ui.TextField(c.Part("ports-label-field"), &ports.labelField, i18n.Shared(language, "desktop.remote.ports.labelField"),
+	ui.Part("ports-label")
+	closed := ui.Modal(&ports.labelOpen, i18n.Shared(language, "desktop.remote.ports.labelTitle"), ui.ModalSpec{}, func() {
+		ui.Paragraph(i18n.Shared(language, "desktop.remote.ports.labelBody"), 5).Color(a.colors.Text)
+		ui.Part("ports-label-field")
+		submitted := ui.TextField(&ports.labelField, i18n.Shared(language, "desktop.remote.ports.labelField"),
 			i18n.Shared(language, "desktop.remote.ports.labelField")).FillWidth().Submitted()
 		if ports.labelInvalid {
-			ui.Text(c, i18n.Shared(language, "desktop.remote.ports.labelInvalid")).FontSize(12).Color(a.theme.Danger)
+			ui.Text(i18n.Shared(language, "desktop.remote.ports.labelInvalid")).FontSize(12).Color(a.theme.Danger)
 		}
 		if submitted {
-			c.After(func() { a.applyRemotePortLabel(p) })
+			ui.After(func() { a.applyRemotePortLabel(p) })
 		}
 	}, func() {
-		if ui.Button(c, i18n.Shared(language, "desktop.remote.ports.labelCancel")).Outline().Clicked() {
+		if ui.Button(i18n.Shared(language, "desktop.remote.ports.labelCancel")).Outline().Clicked() {
 			ports.labelOpen = false
 		}
-		if ui.Button(c, i18n.Shared(language, "desktop.remote.ports.labelApply")).Clicked() {
-			c.After(func() { a.applyRemotePortLabel(p) })
+		if ui.Button(i18n.Shared(language, "desktop.remote.ports.labelApply")).Primary().Clicked() {
+			ui.After(func() { a.applyRemotePortLabel(p) })
 		}
 	})
 	if closed || !ports.labelOpen {
@@ -481,29 +514,29 @@ func (a *App) remotePortsLabel(c ui.C, p *project) {
 
 // remotePortsStatusItem declares the status bar's count of the forwards of the open remote
 // workspace, next to its connection, while it forwards a port. A click opens the Ports window.
-func (a *App) remotePortsStatusItem(c ui.C) {
+func (a *App) remotePortsStatusItem() {
 	p := a.project
 	if p == nil || p.remote == nil || len(p.remote.ports.forwards) == 0 {
 		return
 	}
 	language := a.language()
 	count := strconv.Itoa(len(p.remote.ports.forwards))
-	k := c.Part("remote-ports")
-	button := ui.Row(k).Height(chromeStatusItem).Shrink(0).Items(ui.Center).Gap(chromeGap).PadX(chromeStatusPad).
+	ui.Part("remote-ports")
+	button := ui.Row().Height(chromeStatusItem).Shrink(0).Items(ui.Center).Gap(chromeGap).PadX(chromeStatusPad).
 		Radius(a.theme.Metrics.RadiusItem()).
 		Hover(ui.Look{}.Background(a.colors.Hover)).
-		HitWith(ui.ID(k), i18n.Shared(language, "desktop.remote.ports.statusLabel"), gfx.HitOptions{
+		HitWith(ui.ID(), i18n.Shared(language, "desktop.remote.ports.statusLabel"), gfx.HitOptions{
 			Role:   gfx.RoleButton,
 			Cursor: gfx.PointerCursorHand,
 			Value:  count,
 		}).
 		Tooltip(i18n.SharedFormat(language, "desktop.remote.ports.statusTooltip", map[string]string{"count": count}))
 	button.Children(func() {
-		ui.Icon(c, icons.ArrowLeftRight).Size(chromeMarkSize, chromeMarkSize).Shrink(0).Color(a.colors.Accent)
-		a.chromeStatusLabel(k, count)
+		ui.Icon(icons.ArrowLeftRight).Size(chromeMarkSize, chromeMarkSize).Shrink(0).Color(a.colors.Accent)
+		a.chromeStatusLabel(count)
 	})
 	if button.Clicked() {
-		c.After(func() {
+		ui.After(func() {
 			a.performed("remote.ports.status", surfaceButton)
 			a.openToolWindow(itemPorts)
 		})

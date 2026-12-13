@@ -89,34 +89,38 @@ func symbolKindColor(kind int, dark bool) gfx.Color {
 // outlineActions declares the Structure window's header buttons: sort by name, follow the caret,
 // unfold all and fold all. They act on the symbols shown, so they wait for an answer; folding
 // waits for the filter to be cleared too, because a filter shows every match unfolded.
-func (a *App) outlineActions(c ui.C, p *project) {
+func (a *App) outlineActions(p *project) {
 	language := a.language()
 	s := &a.editor.outline
 	d := p.selectedDocument(p.docs.group)
 	ready := d != nil && s.project == p && s.documentID == d.id && s.loaded && len(s.symbols) > 0
-	ui.Row(c).Shrink(0).Items(ui.Center).Gap(2).Children(func() {
-		if _, hit := a.toolIconButton(c.Part("sort"), i18n.Shared(language, "desktop.outline.sort"), icons.ArrowUpDown, s.sorted, !ready); hit {
-			c.After(func() {
+	ui.Row().Shrink(0).Items(ui.Center).Gap(2).Children(func() {
+		ui.Part("sort")
+		if _, hit := a.toolIconButton(i18n.Shared(language, "desktop.outline.sort"), icons.ArrowUpDown, s.sorted, !ready); hit {
+			ui.After(func() {
 				a.performed("outline.sort", surfaceButton)
 				s.sorted, s.rowsDirty = !s.sorted, true
 			})
 		}
-		if _, hit := a.toolIconButton(c.Part("follow"), i18n.Shared(language, "desktop.outline.follow"), icons.Locate, !s.still, !ready); hit {
-			c.After(func() {
+		ui.Part("follow")
+		if _, hit := a.toolIconButton(i18n.Shared(language, "desktop.outline.follow"), icons.Locate, !s.still, !ready); hit {
+			ui.After(func() {
 				a.performed("outline.followCaret", surfaceButton)
 				s.still = !s.still
 				s.follow = !s.still
 			})
 		}
 		foldable := ready && !s.filtering()
-		if _, hit := a.toolIconButton(c.Part("expand"), i18n.Shared(language, "outline.expandAll"), icons.ChevronsUpDown, false, !foldable); hit {
-			c.After(func() {
+		ui.Part("expand")
+		if _, hit := a.toolIconButton(i18n.Shared(language, "outline.expandAll"), icons.ChevronsUpDown, false, !foldable); hit {
+			ui.After(func() {
 				a.performed("outline.expandAll", surfaceButton)
 				s.setAllCollapsed(false)
 			})
 		}
-		if _, hit := a.toolIconButton(c.Part("collapse"), i18n.Shared(language, "outline.collapseAll"), icons.ChevronsDownUp, false, !foldable); hit {
-			c.After(func() {
+		ui.Part("collapse")
+		if _, hit := a.toolIconButton(i18n.Shared(language, "outline.collapseAll"), icons.ChevronsDownUp, false, !foldable); hit {
+			ui.After(func() {
 				a.performed("outline.collapseAll", surfaceButton)
 				s.setAllCollapsed(true)
 			})
@@ -126,19 +130,19 @@ func (a *App) outlineActions(c ui.C, p *project) {
 
 // outlinePanel declares the Structure tool window: the tree of the selected file's symbols under
 // a filter field, or why there is none.
-func (a *App) outlinePanel(c ui.C, p *project) {
+func (a *App) outlinePanel(p *project) {
 	language := a.language()
 	d := p.selectedDocument(p.docs.group)
 	if d == nil {
-		a.outlineNotice(c, i18n.Shared(language, "desktop.outline.noFile"), "", nil)
+		a.outlineNotice(i18n.Shared(language, "desktop.outline.noFile"), "", nil)
 		return
 	}
 	s := &a.editor.outline
 	if retry := a.outlineSync(p, d, a.now()); retry > 0 {
-		c.Canvas().RequestFrameIn(retry)
+		ui.Canvas().RequestFrameIn(retry)
 	}
 	if !s.loaded {
-		a.outlineStatus(c, s)
+		a.outlineStatus(s)
 		return
 	}
 	if len(s.symbols) == 0 {
@@ -146,7 +150,7 @@ func (a *App) outlinePanel(c ui.C, p *project) {
 		if s.availability == outlineMarkdown {
 			empty = i18n.Shared(language, "desktop.outline.noHeadings")
 		}
-		a.outlineNotice(c, empty, "", nil)
+		a.outlineNotice(empty, "", nil)
 		return
 	}
 	if s.view.Node == nil {
@@ -157,33 +161,33 @@ func (a *App) outlinePanel(c ui.C, p *project) {
 		s.view.Key = func(i int) int { return s.rows[i].id }
 		s.view.RowHeight, s.view.Indent = treelist.RowHeight, treelist.Indent
 	}
-	a.syncOutlineSelection(c.Canvas())
-	ui.Column(c).Fill().Children(func() {
-		a.outlineFilter(c, s)
+	a.syncOutlineSelection(ui.Canvas())
+	ui.Column().Fill().Children(func() {
+		a.outlineFilter(s)
 		if len(s.rows) == 0 {
-			a.outlineNotice(c, i18n.Shared(language, "outline.noSymbolsFound"), "", nil)
+			a.outlineNotice(i18n.Shared(language, "outline.noSymbolsFound"), "", nil)
 			return
 		}
 		if !s.still {
-			a.followOutlineCaret(c, d)
+			a.followOutlineCaret(d)
 		}
 		s.view.Disclosure = &components.TreeDisclosure{
 			Collapsed: fileicons.TreeChevron(false, a.colors.Dark),
 			Expanded:  fileicons.TreeChevron(true, a.colors.Dark),
 			Size:      16,
 		}
-		ui.Tree(c, &s.view, len(s.rows),
+		ui.Tree(&s.view, len(s.rows),
 			func(i int) string { return s.rows[i].symbol.Name },
-			func(i int) { a.outlineRowContent(c, s.rows[i]) },
+			func(i int) { a.outlineRowContent(s.rows[i]) },
 		).Scrollbars().Label(a.text.Tools.Structure).Grow(1).FillWidth().PadY(treelist.PadY)
 	})
 	if i, ok := s.view.Toggled(); ok && i < len(s.rows) {
 		key := s.rows[i].key
-		c.After(func() { s.collapsed[key] = !s.collapsed[key]; s.rowsDirty = true })
+		ui.After(func() { s.collapsed[key] = !s.collapsed[key]; s.rowsDirty = true })
 	}
 	if i, ok := s.view.Chosen(); ok && i < len(s.rows) {
 		symbol := s.rows[i].symbol
-		c.After(func() {
+		ui.After(func() {
 			s.selected = i
 			a.outlineGo(p, d, symbol)
 		})
@@ -193,41 +197,41 @@ func (a *App) outlinePanel(c ui.C, p *project) {
 // outlineStatus declares why the symbols are not shown yet: no server serves the file, it is
 // starting or not running, it lacks document symbols, a Markdown file is too large, the request
 // failed, or the answer is on its way.
-func (a *App) outlineStatus(c ui.C, s *outlineState) {
+func (a *App) outlineStatus(s *outlineState) {
 	language := a.language()
 	switch {
 	case s.availability == outlineMarkdown && s.tooLarge:
-		a.outlineNotice(c, i18n.Shared(language, "desktop.outline.tooLarge"), "", nil)
+		a.outlineNotice(i18n.Shared(language, "desktop.outline.tooLarge"), "", nil)
 	case s.failed && (s.availability == outlineAsk || s.availability == outlineMarkdown):
-		a.outlineNotice(c, i18n.Shared(language, "desktop.outline.failed"), "", func() {
-			if ui.Button(c, i18n.Shared(language, "ui.retry")).Outline().Small().Clicked() {
-				c.After(func() {
+		a.outlineNotice(i18n.Shared(language, "desktop.outline.failed"), "", func() {
+			if ui.Button(i18n.Shared(language, "ui.retry")).Outline().Small().Clicked() {
+				ui.After(func() {
 					a.performed("outline.retry", surfaceButton)
 					s.retry()
 				})
 			}
 		})
 	case s.availability == outlineNoServer:
-		a.outlineNotice(c, i18n.Shared(language, "desktop.outline.unavailable"), i18n.Shared(language, "desktop.outline.noServerHint"), nil)
+		a.outlineNotice(i18n.Shared(language, "desktop.outline.unavailable"), i18n.Shared(language, "desktop.outline.noServerHint"), nil)
 	case s.availability == outlineStarting:
-		a.outlineNotice(c, i18n.Shared(language, "desktop.outline.starting"), "", nil)
+		a.outlineNotice(i18n.Shared(language, "desktop.outline.starting"), "", nil)
 	case s.availability == outlineServerDown:
-		a.outlineNotice(c, i18n.Shared(language, "desktop.outline.serverDown"), i18n.Shared(language, "desktop.outline.serverDownHint"), nil)
+		a.outlineNotice(i18n.Shared(language, "desktop.outline.serverDown"), i18n.Shared(language, "desktop.outline.serverDownHint"), nil)
 	case s.availability == outlineUnsupported:
-		a.outlineNotice(c, i18n.Shared(language, "desktop.outline.unsupported"), "", nil)
+		a.outlineNotice(i18n.Shared(language, "desktop.outline.unsupported"), "", nil)
 	default:
-		a.outlineNotice(c, i18n.Shared(language, "desktop.outline.loading"), "", nil)
+		a.outlineNotice(i18n.Shared(language, "desktop.outline.loading"), "", nil)
 	}
 }
 
 // outlineNotice declares the centered message that stands in for the tree: the Structure icon,
 // the message, an optional hint below it and an optional action below that.
-func (a *App) outlineNotice(c ui.C, message, hint string, action func()) {
-	ui.Column(c).Fill().Center().Gap(8).PadX(shellContentPad).Children(func() {
-		ui.Icon(c, icons.ListTree).Size(28, 28).Shrink(0).Color(a.colors.Subtle).Opacity(0.6)
-		ui.Paragraph(c, message, 3).FillWidth().TextCenter().Color(a.colors.Text)
+func (a *App) outlineNotice(message, hint string, action func()) {
+	ui.Column().Fill().Center().Gap(8).PadX(shellContentPad).Children(func() {
+		ui.Icon(icons.ListTree).Size(28, 28).Shrink(0).Color(a.colors.Subtle).Opacity(0.6)
+		ui.Paragraph(message, 3).FillWidth().TextCenter().Color(a.colors.Text)
 		if hint != "" {
-			ui.Paragraph(c, hint, 4).FillWidth().TextCenter().FontSize(treeFontSize - 1).Color(a.colors.Subtle)
+			ui.Paragraph(hint, 4).FillWidth().TextCenter().FontSize(treeFontSize - 1).Color(a.colors.Subtle)
 		}
 		if action != nil {
 			action()
@@ -238,15 +242,15 @@ func (a *App) outlineNotice(c ui.C, message, hint string, action func()) {
 // outlineFilter declares the field that filters the symbols by name, with the count of matches
 // after it while a filter is in effect. The field takes the typed text while it is declared, so
 // the rows are rebuilt after it: the tree of this frame already shows what was typed.
-func (a *App) outlineFilter(c ui.C, s *outlineState) {
+func (a *App) outlineFilter(s *outlineState) {
 	language := a.language()
 	label := i18n.Shared(language, "desktop.outline.filter")
-	ui.Row(c).FillWidth().Shrink(0).Items(ui.Center).Gap(8).PadSides(6, 8, 4, 8).Children(func() {
-		field := ui.TextField(c, &s.filter, label, label).Icon(icons.Search).Grow(1).MinWidth(0)
+	ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(8).PadSides(6, 8, 4, 8).Children(func() {
+		field := ui.TextField(&s.filter, label, label).Icon(icons.Search).Grow(1).MinWidth(0)
 		if s.filter != "" {
 			field = field.Action(icons.X, i18n.Shared(language, "native.clearSearch"))
 			if field.ActionClicked() {
-				c.After(func() {
+				ui.After(func() {
 					a.performed("outline.filter.clear", surfaceButton)
 					s.filter = ""
 				})
@@ -256,7 +260,7 @@ func (a *App) outlineFilter(c ui.C, s *outlineState) {
 			s.view.Select(s.selected)
 		}
 		if s.filtering() {
-			ui.Text(c, i18n.SharedFormat(language, "desktop.outline.matches", map[string]string{
+			ui.Text(i18n.SharedFormat(language, "desktop.outline.matches", map[string]string{
 				"matches": strconv.Itoa(s.matches), "total": strconv.Itoa(s.total),
 			})).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Shrink(0)
 		}
@@ -282,7 +286,7 @@ func (a *App) syncOutlineSelection(canvas *gfx.Canvas) {
 
 // followOutlineCaret selects the row of the symbol the caret is in, once the caret has moved
 // or a new answer came, and brings it into view.
-func (a *App) followOutlineCaret(c ui.C, d *document) {
+func (a *App) followOutlineCaret(d *document) {
 	s := &a.editor.outline
 	line, column := d.view.CaretUTF16()
 	if !s.follow && line == s.caretLine && column == s.caretColumn {
@@ -298,7 +302,7 @@ func (a *App) followOutlineCaret(c ui.C, d *document) {
 	if row >= 0 {
 		if first, last := s.view.Visible(); row < first || row > last {
 			s.view.ScrollTo(row, ui.ListCenter)
-			c.Canvas().RequestFrame()
+			ui.Canvas().RequestFrame()
 		}
 	}
 }
@@ -319,30 +323,30 @@ func (a *App) outlineGo(p *project, d *document, symbol *core.DocumentSymbol) {
 // the server's detail. A leaf keeps the chevron's room empty, so its badge lines up with the
 // badges of the branches beside it. A deprecated symbol, and a row the filter keeps only for a
 // match below it, is drawn muted.
-func (a *App) outlineRowContent(c ui.C, row outlineRow) {
+func (a *App) outlineRowContent(row outlineRow) {
 	content := func() {
 		symbol := row.symbol
-		a.symbolBadge(c, symbol.Kind)
-		name := ui.Text(c, symbol.Name).FontSize(treeFontSize).Color(treelist.Text(a.colors.Dark)).Shrink(0)
+		a.symbolBadge(symbol.Kind)
+		name := ui.Text(symbol.Name).FontSize(treeFontSize).Color(treelist.Text(a.colors.Dark)).Shrink(0)
 		if symbol.Deprecated || !row.match {
 			name.Color(a.colors.Subtle)
 		}
 		if symbol.Detail != nil && *symbol.Detail != "" {
-			ui.Text(c, *symbol.Detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Shrink(1).Ellipsis()
+			ui.Text(*symbol.Detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Shrink(1).Ellipsis()
 		}
 	}
 	if len(row.symbol.Children) > 0 {
 		content()
 		return
 	}
-	ui.Row(c).Shrink(1).Items(ui.Center).Gap(c.Theme().Metrics.GapItem).PadLeft(treeChevron).Children(content)
+	ui.Row().Shrink(1).Items(ui.Center).Gap(ui.PageTheme().Metrics.GapItem).PadLeft(treeChevron).Children(content)
 }
 
 // symbolBadge declares the IntelliJ node icon of the symbol's LSP SymbolKind, in the current
 // look. A kind without an icon keeps its letter on a tinted square of its family's color.
-func (a *App) symbolBadge(c ui.C, kind int) {
+func (a *App) symbolBadge(kind int) {
 	if icon, ok := fileicons.ForSymbolKind(kind, a.colors.Dark); ok {
-		ui.Icon(c, icon).Size(treelist.Icon, treelist.Icon).Shrink(0)
+		ui.Icon(icon).Size(treelist.Icon, treelist.Icon).Shrink(0)
 		return
 	}
 	color := symbolKindColor(kind, a.colors.Dark)
@@ -350,7 +354,7 @@ func (a *App) symbolBadge(c ui.C, kind int) {
 	if a.colors.Dark {
 		tint = 0.22
 	}
-	ui.Row(c).Size(treelist.Icon, treelist.Icon).Shrink(0).Center().Radius(4).Background(color.WithAlpha(tint)).Children(func() {
-		ui.Text(c, symbolKindMark(kind)).FontSize(10).Weight(gfx.WeightBold).Color(color)
+	ui.Row().Size(treelist.Icon, treelist.Icon).Shrink(0).Center().Radius(4).Background(color.WithAlpha(tint)).Children(func() {
+		ui.Text(symbolKindMark(kind)).FontSize(10).Weight(gfx.WeightBold).Color(color)
 	})
 }

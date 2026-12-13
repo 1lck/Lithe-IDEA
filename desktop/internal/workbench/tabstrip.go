@@ -294,18 +294,18 @@ func squeezeTabs(widths []float32, avail, gap float32) {
 // row of the strip. An editor group's tabs fill the strip, so its buttons are at the strip's
 // end; the Terminal tool window's take only the room they need, up to what the strip has, and
 // its buttons follow them.
-func (a *App) tabBar(c ui.C, place *groupPlace, layout tabLayout, buttons func()) {
+func (a *App) tabBar(place *groupPlace, layout tabLayout, buttons func()) {
 	u := &a.term
 	s := u.stripOf(place.id)
 	s.seen = true
 	tabs, current := a.groupTabs(place.id)
-	canvas := c.Canvas()
+	canvas := ui.Canvas()
 	s.widths = s.widths[:0]
 	for _, t := range tabs {
 		s.widths = append(s.widths, a.tabWidth(canvas, t))
 	}
 	if layout == tabsRows {
-		a.tabRows(c, place, s, tabs, current, buttons)
+		a.tabRows(place, s, tabs, current, buttons)
 		return
 	}
 	if layout == tabsSqueeze && s.width > 0 {
@@ -320,8 +320,8 @@ func (a *App) tabBar(c ui.C, place *groupPlace, layout tabLayout, buttons func()
 	a.stripReveal(s, current, tabs)
 	hiddenNow := a.stripHidden(s, tabs)
 
-	ui.Row(c).Height(panelHeaderHeight).Shrink(1).MinWidth(0).Items(ui.Center).Gap(chromeGap).Grow(1).Children(func() {
-		view := ui.Row(c).FillHeight().Items(ui.Center).Shrink(1).MinWidth(0).Clip()
+	ui.Row().Height(panelHeaderHeight).Shrink(1).MinWidth(0).Items(ui.Center).Gap(chromeGap).Grow(1).Children(func() {
+		view := ui.Row().FillHeight().Items(ui.Center).Shrink(1).MinWidth(0).Clip()
 		if place.id != toolGroup {
 			view.Grow(1)
 		} else {
@@ -330,14 +330,14 @@ func (a *App) tabBar(c ui.C, place *groupPlace, layout tabLayout, buttons func()
 		}
 		view.Draw(s.hook).Children(func() {
 			// The row of tabs is moved left by the offset and clipped to the view.
-			ui.Row(c).FillHeight().Items(ui.Center).Gap(chromeGap).Shrink(0).MarginSides(0, 0, 0, -s.offset).Children(func() {
+			ui.Row().FillHeight().Items(ui.Center).Gap(chromeGap).Shrink(0).MarginSides(0, 0, 0, -s.offset).Children(func() {
 				for i, t := range tabs {
-					a.stripTab(c, place, t, current, i, tabs, s.widths[i])
+					a.stripTab(place, t, current, i, tabs, s.widths[i])
 				}
 			})
 		})
 		if hiddenNow {
-			a.hiddenTabsButton(c, place, s, tabs, current)
+			a.hiddenTabsButton(place, s, tabs, current)
 		}
 		buttons()
 	})
@@ -400,38 +400,39 @@ func (a *App) stripHidden(s *tabStrip, tabs []shownTab) bool {
 
 // tabRows declares the tabs wrapped onto as many rows as they need, the strip's buttons at
 // the end of the first row.
-func (a *App) tabRows(c ui.C, place *groupPlace, s *tabStrip, tabs []shownTab, current string, buttons func()) {
+func (a *App) tabRows(place *groupPlace, s *tabStrip, tabs []shownTab, current string, buttons func()) {
 	s.starts = wrapTabs(s.starts[:0], s.widths, s.width, chromeGap)
 	s.hidden = s.hidden[:0]
 	s.menu = false
-	ui.Row(c).FillWidth().Shrink(0).Items(ui.Start).Children(func() {
-		view := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Clip().Children(func() {
+	ui.Row().FillWidth().Shrink(0).Items(ui.Start).Children(func() {
+		view := ui.Column().Grow(1).Shrink(1).MinWidth(0).Clip().Children(func() {
 			for r, start := range s.starts {
 				end := len(tabs)
 				if r+1 < len(s.starts) {
 					end = s.starts[r+1]
 				}
-				ui.Row(c.KeyInt(r)).FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(chromeGap).Clip().Children(func() {
+				ui.KeyInt(r)
+				ui.Row().FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(chromeGap).Clip().Children(func() {
 					for i := start; i < end; i++ {
-						a.stripTab(c, place, tabs[i], current, i, tabs, s.widths[i])
+						a.stripTab(place, tabs[i], current, i, tabs, s.widths[i])
 					}
 				})
 			}
 		})
 		view.Draw(s.hook)
-		ui.Row(c).Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(chromeGap).Children(buttons)
+		ui.Row().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(chromeGap).Children(buttons)
 	})
 }
 
 // stripTab declares tab i of the size tabs of a strip: a terminal's or a file's, width wide.
-func (a *App) stripTab(c ui.C, place *groupPlace, t shownTab, current string, i int, tabs []shownTab, width float32) {
+func (a *App) stripTab(place *groupPlace, t shownTab, current string, i int, tabs []shownTab, width float32) {
 	size := len(tabs)
 	member := t.member()
 	selected := member == current
-	k := c.Key(member)
-	chip := ui.Row(k).Width(width).Height(rowHeight).Shrink(0).Items(ui.Center).Gap(terminalChipGap).PadSides(0, 2, 0, 8).
+	ui.Key(member)
+	chip := ui.Row().Width(width).Height(rowHeight).Shrink(0).Items(ui.Center).Gap(terminalChipGap).PadSides(0, 2, 0, 8).
 		Radius(a.theme.Metrics.RadiusItem())
-	id := ui.ID(k)
+	id := ui.ID()
 	options := gfx.HitOptions{
 		Role: gfx.RoleTab, Cursor: gfx.PointerCursorHand, Selected: selected,
 		PosInSet: int32(i + 1), SetSize: int32(size), Hint: a.text.Tools.DragHint,
@@ -463,42 +464,42 @@ func (a *App) stripTab(c ui.C, place *groupPlace, t shownTab, current string, i 
 	}
 	var closeButton ui.Box
 	chip.Children(func() {
-		ui.Icon(c, icon).Size(terminalChipIcon, terminalChipIcon).Shrink(0).Color(a.colors.Subtle)
+		ui.Icon(icon).Size(terminalChipIcon, terminalChipIcon).Shrink(0).Color(a.colors.Subtle)
 		if a.project.terms.bench.Group(place.id).IsPinned(member) {
-			ui.Icon(c, icons.Pin).Size(terminalCloseIcon, terminalCloseIcon).Shrink(0).Color(a.colors.Subtle)
+			ui.Icon(icons.Pin).Size(terminalCloseIcon, terminalCloseIcon).Shrink(0).Color(a.colors.Subtle)
 		}
-		text := ui.Text(c, label).Ellipsis().Grow(1)
+		text := ui.Text(label).Ellipsis().Grow(1)
 		if selected {
 			text.Color(a.colors.Text)
 		} else {
 			text.Color(a.colors.Subtle).StateFrom(chip).Hover(ui.Look{}.Color(a.colors.Text))
 		}
 		if t.doc != nil && t.doc.dirty() {
-			ui.Row(k).Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(a.colors.Accent)
+			ui.Row().Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(a.colors.Accent)
 		} else if t.agent != nil {
 			if dot, ok := a.agentTabDotColor(t.agent); ok {
-				ui.Row(k).Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(dot)
+				ui.Row().Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(dot)
 			}
 		}
-		cc := k.Part("close")
-		closeButton = ui.Row(cc).Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
+		ui.Part("close")
+		closeButton = ui.Row().Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
 			Radius(a.theme.Metrics.RadiusItem()).
-			HitWith(ui.ID(cc), closeLabel, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
+			HitWith(ui.ID(), closeLabel, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
 			Hover(ui.Look{}.Background(a.colors.Hover)).Pressed(ui.Look{}.Background(a.colors.Active))
 		closeButton.Children(func() {
-			ui.Icon(cc, icons.X).Size(terminalCloseIcon, terminalCloseIcon).Color(a.colors.Subtle).
+			ui.Icon(icons.X).Size(terminalCloseIcon, terminalCloseIcon).Color(a.colors.Subtle).
 				StateFrom(closeButton).Hover(ui.Look{}.Color(a.colors.Text))
 		})
 	})
-	ui.ContextMenu(c, chip, a.tabMenuItems(c, place.id, t, tabs))
+	ui.ContextMenu(chip, a.tabMenuItems(place.id, t, tabs))
 	// A middle click on a tab closes it, as in IntelliJ IDEA and the browsers. The gesture is
 	// built in: the keymap binds the middle button only with a modifier.
 	middle := chip.Shortcut(0, builtinMiddleButton)
 	switch {
 	case closeButton.Clicked() || middle:
-		c.After(func() { a.closeTab(t) })
+		ui.After(func() { a.closeTab(t) })
 	case chip.Clicked():
-		c.After(func() { a.selectTab(t) })
+		ui.After(func() { a.selectTab(t) })
 	}
 }
 
@@ -546,31 +547,34 @@ func (a *App) closeTab(t shownTab) {
 // and the list it opens under it. A row selects its tab, scrolls it into view and closes the
 // list; its close button closes the tab and keeps the list open. A long list scrolls inside
 // tabMenuMaxHeight.
-func (a *App) hiddenTabsButton(c ui.C, place *groupPlace, s *tabStrip, tabs []shownTab, current string) {
+func (a *App) hiddenTabsButton(place *groupPlace, s *tabStrip, tabs []shownTab, current string) {
 	icon := icons.ChevronDown
 	if place.id == toolGroup {
 		icon = icons.Ellipsis
 	}
-	button, clicked := a.toolIconButton(c.Part("more"), a.text.Editor.HiddenTabs, icon, s.menu, false)
+	ui.Part("more")
+	button, clicked := a.toolIconButton(a.text.Editor.HiddenTabs, icon, s.menu, false)
 	wasOpen := s.menu
 	if s.menu {
 		spec := ui.PopoverSpec{Align: ui.End, Offset: chromeMenuOffset, Width: tabMenuWidth, ConsumeOutsidePress: true}
-		ui.Popover(c, button, &s.menu, spec, func() {
-			ui.Scroll(c.Part("hidden")).Scrollbars().FillWidth().MaxHeight(tabMenuMaxHeight).Gap(chromeMenuItems).Children(func() {
+		ui.Popover(button, &s.menu, spec, func() {
+			ui.Part("hidden")
+			ui.Scroll().Scrollbars().FillWidth().MaxHeight(tabMenuMaxHeight).Gap(chromeMenuItems).Children(func() {
 				for _, member := range s.hidden {
 					i := slices.IndexFunc(tabs, func(t shownTab) bool { return t.member() == member })
 					if i < 0 {
 						continue
 					}
 					t := tabs[i]
-					switch a.hiddenTabRow(c.Key(member), t, member == current) {
+					ui.Key(member)
+					switch a.hiddenTabRow(t, member == current) {
 					case hiddenSelect:
-						c.After(func() {
+						ui.After(func() {
 							a.selectTab(t)
 							s.menu, s.revealed = false, ""
 						})
 					case hiddenClose:
-						c.After(func() { a.closeTab(t) })
+						ui.After(func() { a.closeTab(t) })
 					}
 				}
 			})
@@ -592,11 +596,11 @@ const (
 )
 
 // hiddenTabRow declares the row of one hidden tab: its icon, its name and a close button.
-func (a *App) hiddenTabRow(c ui.C, t shownTab, selected bool) hiddenClick {
+func (a *App) hiddenTabRow(t shownTab, selected bool) hiddenClick {
 	label := a.tabLabel(t)
-	row := ui.Row(c).Height(chromeMenuRow).Shrink(0).FillWidth().Items(ui.Center).Gap(chromeMenuGap).PadX(chromeEdge).
+	row := ui.Row().Height(chromeMenuRow).Shrink(0).FillWidth().Items(ui.Center).Gap(chromeMenuGap).PadX(chromeEdge).
 		Radius(a.theme.Metrics.RadiusItem()).
-		HitWith(ui.ID(c), label, gfx.HitOptions{Role: gfx.RoleMenuItem, Cursor: gfx.PointerCursorHand, Selected: selected})
+		HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleMenuItem, Cursor: gfx.PointerCursorHand, Selected: selected})
 	if selected {
 		row = row.Background(a.colors.Active)
 	} else {
@@ -608,22 +612,22 @@ func (a *App) hiddenTabRow(c ui.C, t shownTab, selected bool) hiddenClick {
 	}
 	var closeButton ui.Box
 	row.Children(func() {
-		ui.Icon(c, a.tabIcon(t)).Size(terminalChipIcon, terminalChipIcon).Shrink(0).Color(a.colors.Subtle)
-		ui.Text(c, label).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().Grow(1)
+		ui.Icon(a.tabIcon(t)).Size(terminalChipIcon, terminalChipIcon).Shrink(0).Color(a.colors.Subtle)
+		ui.Text(label).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().Grow(1)
 		if t.doc != nil && t.doc.dirty() {
-			ui.Row(c).Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(a.colors.Accent)
+			ui.Row().Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(a.colors.Accent)
 		} else if t.agent != nil {
 			if dot, ok := a.agentTabDotColor(t.agent); ok {
-				ui.Row(c).Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(dot)
+				ui.Row().Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(dot)
 			}
 		}
-		cc := c.Part("close")
-		closeButton = ui.Row(cc).Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
+		ui.Part("close")
+		closeButton = ui.Row().Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
 			Radius(a.theme.Metrics.RadiusItem()).
-			HitWith(ui.ID(cc), closeLabel, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
+			HitWith(ui.ID(), closeLabel, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
 			Hover(ui.Look{}.Background(a.colors.Hover)).Pressed(ui.Look{}.Background(a.colors.Active))
 		closeButton.Children(func() {
-			ui.Icon(cc, icons.X).Size(terminalCloseIcon, terminalCloseIcon).Color(a.colors.Subtle).
+			ui.Icon(icons.X).Size(terminalCloseIcon, terminalCloseIcon).Color(a.colors.Subtle).
 				StateFrom(closeButton).Hover(ui.Look{}.Color(a.colors.Text))
 		})
 	})

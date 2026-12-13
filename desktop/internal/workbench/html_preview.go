@@ -100,29 +100,31 @@ func (a *App) htmlState(d *document) *htmlPreviewState {
 
 // htmlDocument declares the body of group for HTML file d in the file's mode: the source, the
 // page, or the two in equal halves.
-func (a *App) htmlDocument(c ui.C, p *project, group string, d *document) {
+func (a *App) htmlDocument(p *project, group string, d *document) {
 	switch d.pageMode {
 	case pageSource:
-		a.documentView(c, group, d)
+		a.documentView(group, d)
 		return
 	case pageOnly:
 		d.group = group
-		a.htmlPage(c, p, d)
+		a.htmlPage(p, d)
 		return
 	}
-	ui.Row(c).Fill().Children(func() {
-		ui.Column(c.Part("source")).Grow(1).Basis(0).FillHeight().Clip().Children(func() {
-			a.documentView(c, group, d)
+	ui.Row().Fill().Children(func() {
+		ui.Part("source")
+		ui.Column().Grow(1).Basis(0).FillHeight().Clip().Children(func() {
+			a.documentView(group, d)
 		})
-		ui.Row(c).Width(1).FillHeight().Shrink(0).Background(a.colors.Line)
-		ui.Column(c.Part("page")).Grow(1).Basis(0).FillHeight().Clip().Children(func() {
-			a.htmlPage(c, p, d)
+		ui.Row().Width(1).FillHeight().Shrink(0).Background(a.colors.Line)
+		ui.Part("page")
+		ui.Column().Grow(1).Basis(0).FillHeight().Clip().Children(func() {
+			a.htmlPage(p, d)
 		})
 	})
 }
 
 // htmlPage declares d's page under the viewer's bar, once Core named its site.
-func (a *App) htmlPage(c ui.C, p *project, d *document) {
+func (a *App) htmlPage(p *project, d *document) {
 	s := a.htmlState(d)
 	a.askHTMLSite(p, d, s)
 	var entry *previewPage
@@ -134,21 +136,22 @@ func (a *App) htmlPage(c ui.C, p *project, d *document) {
 	}
 	language := a.language()
 	name := filepath.Base(d.path)
-	ui.Column(c.Part("html")).Fill().Background(a.colors.Editor).Clip().Children(func() {
-		bar := viewerBar{name: name, actions: func() { a.htmlActions(c, p, d, s, entry) }}
+	ui.Part("html")
+	ui.Column().Fill().Background(a.colors.Editor).Clip().Children(func() {
+		bar := viewerBar{name: name, actions: func() { a.htmlActions(p, d, s, entry) }}
 		if !s.too {
 			bar.info = siteBarInfo(entry, name)
 		}
-		a.viewerToolbar(c, bar)
+		a.viewerToolbar(bar)
 		switch {
 		case s.failed:
-			a.panelMessage(c, i18n.Shared(language, "desktop.htmlPreview.failed"), a.colors.Subtle)
+			a.panelMessage(i18n.Shared(language, "desktop.htmlPreview.failed"), a.colors.Subtle)
 		case entry == nil:
 			// Core has not named the site yet.
 		case s.too:
-			a.panelMessage(c, i18n.Shared(language, "desktop.htmlPreview.tooLarge"), a.colors.Subtle)
+			a.panelMessage(i18n.Shared(language, "desktop.htmlPreview.tooLarge"), a.colors.Subtle)
 		default:
-			a.showSiteBody(c, entry, func() {
+			a.showSiteBody(entry, func() {
 				if d.html == s && s.entry == entry {
 					entry.close()
 					s.entry = nil
@@ -161,11 +164,12 @@ func (a *App) htmlPage(c ui.C, p *project, d *document) {
 
 // htmlActions declares the buttons of d's page on the viewer's bar: back, forward and load
 // again while the page is shown, and open in the system browser.
-func (a *App) htmlActions(c ui.C, p *project, d *document, s *htmlPreviewState, entry *previewPage) {
+func (a *App) htmlActions(p *project, d *document, s *htmlPreviewState, entry *previewPage) {
 	language := a.language()
-	a.siteNavActions(c, entry, s.too)
-	if browserPreviewable(d) && a.viewerIconButton(c.Part("browser"), i18n.Shared(language, "desktop.editorMenu.openInBrowser"), icons.ExternalLink) {
-		c.After(func() { a.openInBrowser(p, d, surfaceButton) })
+	a.siteNavActions(entry, s.too)
+	ui.Part("browser")
+	if browserPreviewable(d) && a.viewerIconButton(i18n.Shared(language, "desktop.editorMenu.openInBrowser"), icons.ExternalLink) {
+		ui.After(func() { a.openInBrowser(p, d, surfaceButton) })
 	}
 }
 

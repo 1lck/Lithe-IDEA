@@ -320,7 +320,7 @@ func (a *App) branchDeletionReason(err error) string {
 // drawBranchDeleteDialog declares the dialog that confirms deleting the branches of the session:
 // one branch is named in the prompt, several are listed with whether each is local or remote. The
 // focus starts on Cancel, the first control, so Enter does not delete by accident.
-func (a *App) drawBranchDeleteDialog(c ui.C, p *project) {
+func (a *App) drawBranchDeleteDialog(p *project) {
 	b, t := &a.branch, a.text.Branch
 	lang := a.language()
 	title, prompt := t.DeleteTitle, ""
@@ -334,26 +334,26 @@ func (a *App) drawBranchDeleteDialog(c ui.C, p *project) {
 		prompt = t.DeletePrompt(b.target.ShortName)
 	}
 	body := func() {
-		a.drawBranchDeleteList(c, many)
+		a.drawBranchDeleteList(many)
 		if b.deleteError != "" {
-			ui.Paragraph(c, b.deleteError, 4).Color(a.theme.Danger)
+			ui.Paragraph(b.deleteError, 4).Color(a.theme.Danger)
 		}
 	}
-	a.branchDialogOf(c, title, prompt, body, func() {
-		if ui.Button(c, t.Cancel).Outline().Disabled(b.busy).AutoFocus().Clicked() {
-			c.After(a.cancelBranchDialog)
+	a.branchDialogOf(title, prompt, body, func() {
+		if ui.Button(t.Cancel).Outline().Disabled(b.busy).AutoFocus().Clicked() {
+			ui.After(a.cancelBranchDialog)
 		}
-		if ui.Button(c, t.DeleteButton).Destructive().Disabled(b.busy).Clicked() {
-			c.After(func() { a.confirmDelete(p) })
+		if ui.Button(t.DeleteButton).Danger().Disabled(b.busy).Clicked() {
+			ui.After(func() { a.confirmDelete(p) })
 		}
 	})
 }
 
 // drawBranchForceDeleteDialog separates the failed safe deletion from the destructive
 // confirmation. A new modal identity resets focus to Cancel before force can run.
-func (a *App) drawBranchForceDeleteDialog(c ui.C, p *project) {
+func (a *App) drawBranchForceDeleteDialog(p *project) {
 	b, lang := &a.branch, a.language()
-	c = c.Part(strconv.Itoa(int(b.dialog)))
+	ui.Part(strconv.Itoa(int(b.dialog)))
 	confirming := b.dialog == branchDialogForceDelete
 	title := i18n.Shared(lang, "desktop.branch.unmergedTitle")
 	prompt := i18n.Shared(lang, "desktop.branch.unmergedPrompt")
@@ -368,24 +368,24 @@ func (a *App) drawBranchForceDeleteDialog(c ui.C, p *project) {
 		prompt = i18n.Shared(lang, "desktop.branch.forceDeletePrompt")
 		button = i18n.Shared(lang, "desktop.branch.forceDelete")
 	}
-	a.branchDialogOf(c, title, prompt, func() {
-		ui.Text(c, b.deleteReport.repositoryLabel(lang)).Weight(gfx.WeightMedium).Ellipsis()
-		a.drawGitRemovalPath(c, b.deleteReport.root)
+	a.branchDialogOf(title, prompt, func() {
+		ui.Text(b.deleteReport.repositoryLabel(lang)).Weight(gfx.WeightMedium).Ellipsis()
+		a.drawGitRemovalPath(b.deleteReport.root)
 		if confirming {
-			a.drawBranchDeleteRows(c)
+			a.drawBranchDeleteRows()
 		} else {
-			a.drawBranchDeletionResults(c)
+			a.drawBranchDeletionResults()
 		}
 	}, func() {
 		label := a.text.Branch.Cancel
 		if result {
 			label = i18n.Shared(lang, "ui.close")
 		}
-		if ui.Button(c, label).Outline().Disabled(b.busy).AutoFocus().Clicked() {
-			c.After(a.cancelBranchDialog)
+		if ui.Button(label).Outline().Disabled(b.busy).AutoFocus().Clicked() {
+			ui.After(a.cancelBranchDialog)
 		}
-		if !result && ui.Button(c, button).Destructive().Disabled(b.busy).Clicked() {
-			c.After(func() {
+		if !result && ui.Button(button).Danger().Disabled(b.busy).Clicked() {
+			ui.After(func() {
 				if confirming {
 					a.confirmDelete(p)
 				} else {
@@ -398,28 +398,28 @@ func (a *App) drawBranchForceDeleteDialog(c ui.C, p *project) {
 }
 
 // drawBranchDeleteRows virtualizes the selection in either confirmation dialog.
-func (a *App) drawBranchDeleteRows(c ui.C) {
+func (a *App) drawBranchDeleteRows() {
 	b, g := &a.branch, a.text.Git
 	height := min(branchBlockingHeight, float32(len(b.deleting))*28)
-	ui.List(c, &b.deleteList, len(b.deleting), func(row ui.ListRow) {
+	ui.List(&b.deleteList, len(b.deleting), func(row ui.ListRow) {
 		r := b.deleting[row.Index]
 		kind := g.LocalGroup
 		if r.Kind == "remote" {
 			kind = g.RemoteGroup
 		}
 		row.Element.FillWidth().Height(28).Gap(8).Items(ui.Center).Children(func() {
-			name := ui.Text(row.C, r.ShortName).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
+			name := ui.Text(r.ShortName).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
 			if b.dialog == branchDialogForceDelete {
 				name.Color(a.theme.Danger)
 			}
-			ui.Text(row.C, kind).Shrink(0).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+			ui.Text(kind).Shrink(0).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 		})
 	}).Scrollbars().FillWidth().Height(height)
 }
 
 // drawBranchDeletionResults retains the original selection's outcomes. Failed names are red and
 // each status exposes its own reason, including failures outside the force-delete selection.
-func (a *App) drawBranchDeletionResults(c ui.C) {
+func (a *App) drawBranchDeletionResults() {
 	b, lang := &a.branch, a.language()
 	results := b.deleteReport.results
 	deleted := 0
@@ -428,10 +428,10 @@ func (a *App) drawBranchDeletionResults(c ui.C) {
 			deleted++
 		}
 	}
-	ui.Paragraph(c, i18n.SharedFormat(lang, "desktop.branch.deleteResultSummary", map[string]string{
+	ui.Paragraph(i18n.SharedFormat(lang, "desktop.branch.deleteResultSummary", map[string]string{
 		"deleted": strconv.Itoa(deleted), "kept": strconv.Itoa(len(results) - deleted)}), 3)
 	height := min(branchBlockingHeight, float32(len(results))*28)
-	ui.List(c, &b.deleteResultList, len(results), func(row ui.ListRow) {
+	ui.List(&b.deleteResultList, len(results), func(row ui.ListRow) {
 		d := results[row.Index]
 		status, reason := i18n.Shared(lang, "desktop.branch.deleteResultDeleted"), ""
 		color := a.colors.Text
@@ -442,9 +442,9 @@ func (a *App) drawBranchDeletionResults(c ui.C) {
 				status = i18n.Shared(lang, "desktop.branch.deleteResultUnmerged")
 			}
 		}
-		row.Element.FillWidth().Height(28).Gap(8).Items(ui.Center).Hit(ui.ID(row.C), d.branch.ShortName).Tooltip(reason).Children(func() {
-			ui.Text(row.C, d.branch.ShortName).Color(color).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
-			ui.Text(row.C, status).Color(color).FontSize(a.theme.Metrics.FontSizeS).Shrink(0)
+		row.Element.FillWidth().Height(28).Gap(8).Items(ui.Center).Hit(ui.ID(), d.branch.ShortName).Tooltip(reason).Children(func() {
+			ui.Text(d.branch.ShortName).Color(color).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
+			ui.Text(status).Color(color).FontSize(a.theme.Metrics.FontSizeS).Shrink(0)
 		})
 	}).Scrollbars().FillWidth().Height(height)
 }
@@ -452,14 +452,14 @@ func (a *App) drawBranchDeletionResults(c ui.C) {
 // drawBranchDeleteList declares the body of the delete dialog: with many set, the branches it
 // deletes and what deleting local and remote branches does; then the marked references it leaves
 // out, if any.
-func (a *App) drawBranchDeleteList(c ui.C, many bool) {
+func (a *App) drawBranchDeleteList(many bool) {
 	b := &a.branch
 	lang := a.language()
 	small := a.theme.Metrics.FontSizeS
-	note := func(text string) { ui.Paragraph(c, text, 3).FontSize(small).Color(a.colors.Subtle) }
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
+	note := func(text string) { ui.Paragraph(text, 3).FontSize(small).Color(a.colors.Subtle) }
+	ui.Column().FillWidth().Gap(8).Children(func() {
 		if many {
-			a.drawBranchDeleteRows(c)
+			a.drawBranchDeleteRows()
 			if slices.ContainsFunc(b.deleting, func(r core.GitReference) bool { return r.Kind == "local" }) {
 				note(i18n.Shared(lang, "desktop.branch.deleteManyLocal"))
 			}

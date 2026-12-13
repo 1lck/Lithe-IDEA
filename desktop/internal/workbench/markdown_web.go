@@ -151,10 +151,10 @@ func (a *App) markdownWebPage(p *project, d *document, s *markdownPreviewState) 
 
 // markdownWebBody declares d's web page, rendering the source again when it changed, and beside
 // the source scrolls the page to the editor's line when the editor moved.
-func (a *App) markdownWebBody(c ui.C, p *project, d *document, s *markdownPreviewState, w *markdownWeb) {
+func (a *App) markdownWebBody(p *project, d *document, s *markdownPreviewState, w *markdownWeb) {
 	a.renderMarkdownWeb(p, d, s, w)
 	if s.too {
-		a.panelMessage(c, i18n.Shared(a.language(), "desktop.markdown.tooLarge"), a.colors.Subtle)
+		a.panelMessage(i18n.Shared(a.language(), "desktop.markdown.tooLarge"), a.colors.Subtle)
 		return
 	}
 	view := w.entry.view
@@ -165,7 +165,7 @@ func (a *App) markdownWebBody(c ui.C, p *project, d *document, s *markdownPrevie
 		s.followEditorWeb(d, w, s.followOnce)
 		s.followOnce = false
 	}
-	a.showPreviewPage(c, w.entry)
+	a.showPreviewPage(w.entry)
 }
 
 // renderMarkdownWeb asks Core for the HTML of d's text when it changed since the page was last

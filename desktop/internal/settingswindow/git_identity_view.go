@@ -238,7 +238,7 @@ func (w *window) gitIdentityStatusText(language i18n.Language, configured, effec
 // gitIdentityCard declares the source-backed Git commit identity card: scope selector, target
 // config file path, author name/email draft inputs with effective-value status badges, and
 // explicit Save / Reset / Reload actions.
-func (w *window) gitIdentityCard(c ui.C, language i18n.Language) {
+func (w *window) gitIdentityCard(language i18n.Language) {
 	if w.ctrl.opts.GitIdentity == nil {
 		return
 	}
@@ -248,10 +248,10 @@ func (w *window) gitIdentityCard(c ui.C, language i18n.Language) {
 	}
 	title := i18n.Shared(language, "desktop.git.settings.identity")
 	help := i18n.Shared(language, "desktop.git.settings.identityHelp")
-	w.card(c, title, help, func() {
-		ui.Column(c).FillWidth().Gap(8).Children(func() {
+	w.card(title, help, func() {
+		ui.Column().FillWidth().Gap(8).Children(func() {
 			if !d.ready && d.busy {
-				ui.Text(c, i18n.Shared(language, "desktop.git.settings.identityLoading")).Color(w.pal.muted)
+				ui.Text(i18n.Shared(language, "desktop.git.settings.identityLoading")).Color(w.pal.muted)
 				return
 			}
 			// Scope selector + Reload button.
@@ -271,30 +271,35 @@ func (w *window) gitIdentityCard(c ui.C, language i18n.Language) {
 				}
 				return i18n.Shared(language, "desktop.git.settings.scopeGlobal")
 			}
-			w.settingsRow(c, scopeTitle, scopeHelp, func() {
-				ui.Row(c.Part("scopeControls")).Items(ui.Center).Gap(8).Children(func() {
-					if ui.Select(c.Part("scope"), &selectedScope, scopeChoices, scopeLabel).Width(selectWidth).Label(scopeTitle).Disabled(d.busy).Changed() {
+			w.settingsRow(scopeTitle, scopeHelp, func() {
+				ui.Part("scopeControls")
+				ui.Row().Items(ui.Center).Gap(8).Children(func() {
+					ui.Part("scope")
+					if ui.Select(&selectedScope, scopeChoices, scopeLabel).Width(selectWidth).Label(scopeTitle).Disabled(d.busy).Changed() {
 						next := selectedScope
-						c.After(func() { w.startGitIdentityInspect(next) })
+						ui.After(func() { w.startGitIdentityInspect(next) })
 					}
-					if ui.Button(c.Part("reload"), i18n.Shared(language, "desktop.git.settings.identityReload")).Outline().Disabled(d.busy).Clicked() {
+					ui.Part("reload")
+					if ui.Button(i18n.Shared(language, "desktop.git.settings.identityReload")).Outline().Disabled(d.busy).Clicked() {
 						scope := d.scope
-						c.After(func() { w.startGitIdentityInspect(scope) })
+						ui.After(func() { w.startGitIdentityInspect(scope) })
 					}
 				})
 			})
 			if d.ready && !d.state.IsRepository {
-				ui.Text(c, i18n.Shared(language, "desktop.git.settings.identityNotRepository")).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted)
+				ui.Text(i18n.Shared(language, "desktop.git.settings.identityNotRepository")).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted)
 			}
 			if d.state.TargetFile != nil && *d.state.TargetFile != "" {
-				ui.Text(c, i18n.SharedFormat(language, "desktop.git.settings.identityTarget", map[string]string{
+				ui.Text(i18n.SharedFormat(language, "desktop.git.settings.identityTarget", map[string]string{
 					"path": *d.state.TargetFile,
 				})).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted).Ellipsis()
 			}
-			w.gitIdentityFieldRow(c.Part("nameRow"), language, core.GitIdentityName,
+			ui.Part("nameRow")
+			w.gitIdentityFieldRow(language, core.GitIdentityName,
 				i18n.Shared(language, "desktop.git.settings.identityName"),
 				&d.name, d.nameBase, d.state.ConfiguredName, d.state.EffectiveName, d.state.EffectiveNameOrigin)
-			w.gitIdentityFieldRow(c.Part("emailRow"), language, core.GitIdentityEmail,
+			ui.Part("emailRow")
+			w.gitIdentityFieldRow(language, core.GitIdentityEmail,
 				i18n.Shared(language, "desktop.git.settings.identityEmail"),
 				&d.email, d.emailBase, d.state.ConfiguredEmail, d.state.EffectiveEmail, d.state.EffectiveEmailOrigin)
 			if d.failure != "" && !d.failureSigning {
@@ -302,14 +307,13 @@ func (w *window) gitIdentityCard(c ui.C, language i18n.Language) {
 				if d.untrusted {
 					color = w.pal.muted
 				}
-				ui.Paragraph(c, d.failure, 3).Color(color)
+				ui.Paragraph(d.failure, 3).Color(color)
 			}
 		})
 	})
 }
 
 func (w *window) gitIdentityFieldRow(
-	c ui.C,
 	language i18n.Language,
 	key core.GitIdentityKey,
 	label string,
@@ -326,27 +330,32 @@ func (w *window) gitIdentityFieldRow(
 	canSave := d.ready && !d.busy && !d.stale && !d.untrusted && trimmed != "" && dirty
 	canReset := d.ready && !d.busy && !d.stale && !d.untrusted && configured != nil
 
-	ui.Column(c).FillWidth().Gap(4).Children(func() {
-		ui.Row(c.Part("head")).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, label).Weight(gfx.WeightMedium)
-			ui.Spacer(c)
-			ui.Text(c, status).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted).Ellipsis()
+	ui.Column().FillWidth().Gap(4).Children(func() {
+		ui.Part("head")
+		ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+			ui.Text(label).Weight(gfx.WeightMedium)
+			ui.Spacer()
+			ui.Text(status).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted).Ellipsis()
 		})
-		ui.Row(c.Part("edit")).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-			ui.TextField(c.Part("input"), field, label, label).FillWidth().Grow(1).Disabled(d.busy || d.untrusted)
-			if ui.Button(c.Part("save"), i18n.Shared(language, "desktop.git.settings.identitySave")).Disabled(!canSave).Clicked() {
+		ui.Part("edit")
+		ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+			ui.Part("input")
+			ui.TextField(field, label, label).FillWidth().Grow(1).Disabled(d.busy || d.untrusted)
+			ui.Part("save")
+			if ui.Button(i18n.Shared(language, "desktop.git.settings.identitySave")).Primary().Disabled(!canSave).Clicked() {
 				val := trimmed
 				var expected *string
 				if configured != nil {
 					v := *configured
 					expected = &v
 				}
-				c.After(func() { w.startGitIdentityWrite(key, &val, expected) })
+				ui.After(func() { w.startGitIdentityWrite(key, &val, expected) })
 			}
 			if configured != nil {
-				if ui.Button(c.Part("reset"), i18n.Shared(language, "desktop.git.settings.identityReset")).Outline().Disabled(!canReset).Clicked() {
+				ui.Part("reset")
+				if ui.Button(i18n.Shared(language, "desktop.git.settings.identityReset")).Outline().Disabled(!canReset).Clicked() {
 					v := *configured
-					c.After(func() { w.startGitIdentityWrite(key, nil, &v) })
+					ui.After(func() { w.startGitIdentityWrite(key, nil, &v) })
 				}
 			}
 		})

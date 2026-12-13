@@ -14,20 +14,23 @@ var librarySorts = [...]string{"", agents.SortByName, agents.SortByAgents}
 // libraryFilterBar is the row over the items of the servers, skills and hooks tabs: the search
 // field, the agent filter and the order. The filter is the page's, so it holds from tab to tab;
 // Core keeps and orders the items.
-func (w *window) libraryFilterBar(c ui.C) {
+func (w *window) libraryFilterBar() {
 	w.model.typedLibraryQuery()
-	ui.Row(c.Part("filter")).FillWidth().Height(28).Shrink(0).Gap(8).Items(ui.Center).Children(func() {
-		w.librarySearch(c)
-		w.libraryAgentFilter(c.Part("agent"))
-		ui.Spacer(c)
-		w.librarySort(c.Part("sort"))
+	ui.Part("filter")
+	ui.Row().FillWidth().Height(28).Shrink(0).Gap(8).Items(ui.Center).Children(func() {
+		w.librarySearch()
+		ui.Part("agent")
+		w.libraryAgentFilter()
+		ui.Spacer()
+		ui.Part("sort")
+		w.librarySort()
 	})
 }
 
 // librarySearch is the field whose text narrows the items, with a button that clears it.
-func (w *window) librarySearch(c ui.C) {
+func (w *window) librarySearch() {
 	// An emptied field reads the whole library again on the next paint, see typedLibraryQuery.
-	w.searchBox(c, &w.model.library.filter.query, searchBoxSpec{
+	w.searchBox(&w.model.library.filter.query, searchBoxSpec{
 		label: i18n.Shared(w.lang, "desktop.aiWindow.library.filter.search"), minWidth: filterSearchMin, maxWidth: filterSearchMax,
 	})
 }
@@ -35,7 +38,7 @@ func (w *window) librarySearch(c ui.C) {
 // libraryAgentFilter is the button and the menu that keep the items an agent has, or those it
 // lacks. Only agents the user lets Lithe configure are offered: Core knows nothing of the others'
 // items.
-func (w *window) libraryAgentFilter(c ui.C) {
+func (w *window) libraryAgentFilter() {
 	l := &w.model.library
 	f := &l.filter
 	label := i18n.Shared(w.lang, "desktop.aiWindow.library.filter.allAgents")
@@ -43,10 +46,11 @@ func (w *window) libraryAgentFilter(c ui.C) {
 		label = w.presenceLabel(f.agent, f.presence)
 	}
 	spec := dropdownSpec{which: menuLibraryAgent, label: label, icon: icons.ListFilter, active: f.agent != "", width: menuWidth}
-	w.dropdown(c, spec, func() {
-		ui.Column(c).FillWidth().Gap(1).Children(func() {
-			if w.menuRow(c.Part("all"), i18n.Shared(w.lang, "desktop.aiWindow.library.filter.allAgents"), f.agent == "", nil, "") {
-				c.After(func() {
+	w.dropdown(spec, func() {
+		ui.Column().FillWidth().Gap(1).Children(func() {
+			ui.Part("all")
+			if w.menuRow(i18n.Shared(w.lang, "desktop.aiWindow.library.filter.allAgents"), f.agent == "", nil, "") {
+				ui.After(func() {
 					w.controls.menu = menuNone
 					w.model.filterLibrary("", "")
 				})
@@ -57,10 +61,11 @@ func (w *window) libraryAgentFilter(c ui.C) {
 				}
 				key := agent.Agent
 				for _, presence := range [...]string{agents.PresencePresent, agents.PresenceMissing} {
-					lead := func() { w.agentIcon(c, key, 14) }
+					lead := func() { w.agentIcon(key, 14) }
 					chosen := f.agent == key && f.presence == presence
-					if w.menuRow(c.Key(key+"\x00"+presence), w.presenceLabel(key, presence), chosen, lead, "") {
-						c.After(func() {
+					ui.Key(key + "\x00" + presence)
+					if w.menuRow(w.presenceLabel(key, presence), chosen, lead, "") {
+						ui.After(func() {
 							w.controls.menu = menuNone
 							w.model.filterLibrary(key, presence)
 						})
@@ -81,7 +86,7 @@ func (w *window) presenceLabel(key, presence string) string {
 }
 
 // librarySort is the choice of the items' order.
-func (w *window) librarySort(c ui.C) {
+func (w *window) librarySort() {
 	f := &w.model.library.filter
 	options := []segment{
 		{label: i18n.Shared(w.lang, "desktop.aiWindow.library.sort.library")},
@@ -94,8 +99,8 @@ func (w *window) librarySort(c ui.C) {
 			chosen = i
 		}
 	}
-	if picked, changed := w.segmented(c, options, chosen); changed {
-		c.After(func() { w.model.sortLibrary(librarySorts[picked]) })
+	if picked, changed := w.segmented(options, chosen); changed {
+		ui.After(func() { w.model.sortLibrary(librarySorts[picked]) })
 	}
 }
 
@@ -109,10 +114,12 @@ func libraryShown(shown, total int, filtered bool) string {
 }
 
 // noMatches says no item is left by the filter, with a button that clears it.
-func (w *window) noMatches(c ui.C) {
-	w.empty(c.Part("none"), i18n.Shared(w.lang, "desktop.aiWindow.library.filter.noMatches"), "", func() {
-		if w.textButton(c.Part("clear"), i18n.Shared(w.lang, "desktop.aiWindow.library.filter.clear"), icons.X, buttonAction, false) {
-			c.After(w.model.clearLibraryFilter)
+func (w *window) noMatches() {
+	ui.Part("none")
+	w.empty(i18n.Shared(w.lang, "desktop.aiWindow.library.filter.noMatches"), "", func() {
+		ui.Part("clear")
+		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.filter.clear"), icons.X, buttonAction, false) {
+			ui.After(w.model.clearLibraryFilter)
 		}
 	})
 }

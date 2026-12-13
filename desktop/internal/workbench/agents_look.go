@@ -79,12 +79,12 @@ func (a *App) agentFileBadge(name string) (tag string, fill, ink gfx.Color, ok b
 }
 
 // agentFileBadgeBox draws the shared .file-badge (prototype CSS 473–477).
-func (a *App) agentFileBadgeBox(c ui.C, name string) {
+func (a *App) agentFileBadgeBox(name string) {
 	tag, fill, ink, ok := a.agentFileBadge(name)
 	if !ok {
 		return
 	}
-	ui.Row(c).Size(15, 15).Radius(3).Background(fill).Items(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
-		ui.Text(c, tag).FontSize(9.5).Weight(gfx.WeightBold).Mono().Color(ink).Shrink(0)
+	ui.Row().Size(15, 15).Radius(3).Background(fill).Items(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
+		ui.Text(tag).FontSize(9.5).Weight(gfx.WeightBold).Mono().Color(ink).Shrink(0)
 	})
 }

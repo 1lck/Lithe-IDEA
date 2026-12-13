@@ -10,11 +10,11 @@ import (
 // resolved, so a user who never chose sees imports on and the rest off. Core decides which
 // ranges belong to each choice from the language server's folding ranges and symbols; the
 // card's information says so, and that a change leaves files already open as they are.
-func (w *window) editorFoldingCard(c ui.C) {
+func (w *window) editorFoldingCard() {
 	lang := w.marketLanguage()
 	current := w.sess.values.EditorPreferences
-	w.card(c, i18n.Shared(lang, "desktop.editorPrefs.folding.title"), i18n.Shared(lang, "desktop.editorPrefs.folding.help"), func() {
-		ui.Text(c, i18n.Shared(lang, "desktop.editorPrefs.folding.onOpen")).FontSize(12).Color(w.pal.muted).PadY(4)
+	w.card(i18n.Shared(lang, "desktop.editorPrefs.folding.title"), i18n.Shared(lang, "desktop.editorPrefs.folding.help"), func() {
+		ui.Text(i18n.Shared(lang, "desktop.editorPrefs.folding.onOpen")).FontSize(12).Color(w.pal.muted).PadY(4)
 		choices := []struct {
 			part, label string
 			value       *bool
@@ -25,7 +25,8 @@ func (w *window) editorFoldingCard(c ui.C) {
 			{"fold-types-in-functions", i18n.Shared(lang, "desktop.editorPrefs.folding.typesInFunctions"), &current.FoldTypesInFunctionsByDefault},
 		}
 		for _, choice := range choices {
-			if ui.Switch(c.Part(choice.part), choice.value, choice.label).Changed() {
+			ui.Part(choice.part)
+			if ui.Switch(choice.value, choice.label).Changed() {
 				w.setEditorFolding(current)
 			}
 		}

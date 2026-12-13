@@ -93,10 +93,10 @@ func toolchainStatus(result toolchainResult) string {
 }
 
 // toolchainsPage is the Toolchains page under Build, Execution, Deployment.
-func (w *window) toolchainsPage(c ui.C) {
+func (w *window) toolchainsPage() {
 	t := w.toolchains
 	if !t.available() {
-		w.unavailablePage(c)
+		w.unavailablePage()
 		return
 	}
 	language := w.marketLanguage()
@@ -107,36 +107,39 @@ func (w *window) toolchainsPage(c ui.C) {
 	t.requestView()
 	scope := t.current()
 	b := &w.bp
-	ui.Column(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).Background(b.surface).Children(func() {
-		w.toolchainsToolbar(c.Part("bar"), language, scope)
-		w.toolchainsChips(c.Part("chips"), language)
-		w.toolchainsNotices(c, language, scope)
+	ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Background(b.surface).Children(func() {
+		ui.Part("bar")
+		w.toolchainsToolbar(language, scope)
+		ui.Part("chips")
+		w.toolchainsChips(language)
+		w.toolchainsNotices(language, scope)
 		switch {
 		case t.scope == scopeProject && t.noProject():
-			w.toolchainsEmpty(c, i18n.Shared(language, "desktop.toolchains.noProject"))
+			w.toolchainsEmpty(i18n.Shared(language, "desktop.toolchains.noProject"))
 		case !scope.loaded || !t.view.ready:
 			if scope.failed == nil && t.view.failed == nil {
-				w.toolchainsEmpty(c, i18n.Shared(language, "desktop.toolchains.loading"))
+				w.toolchainsEmpty(i18n.Shared(language, "desktop.toolchains.loading"))
 			}
 		default:
-			w.toolchainsSplit(c.Part("split"), language, scope)
+			ui.Part("split")
+			w.toolchainsSplit(language, scope)
 		}
 	})
 }
 
 // toolchainsEmpty is a sentence in the middle of what is left of the page.
-func (w *window) toolchainsEmpty(c ui.C, text string) {
-	ui.Column(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).Center().Children(func() {
-		ui.Wrap(c, text).FontSize(buildSmall).LineHeight(21.6).Color(w.bp.faint).TextCenter().MaxWidth(emptyWidth)
+func (w *window) toolchainsEmpty(text string) {
+	ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Center().Children(func() {
+		ui.Wrap(text).FontSize(buildSmall).LineHeight(21.6).Color(w.bp.faint).TextCenter().MaxWidth(emptyWidth)
 	})
 }
 
 // toolchainsToolbar is the prototype's .tbar: the scope switch and its help, the project's trust,
 // then the filter and the re-detect button.
-func (w *window) toolchainsToolbar(c ui.C, language i18n.Language, scope *toolchainScope) {
+func (w *window) toolchainsToolbar(language i18n.Language, scope *toolchainScope) {
 	t := w.toolchains
 	b := &w.bp
-	ui.Row(c).FillWidth().Shrink(0).PadSides(10, 14, 6, 14).Gap(8).Items(ui.Center).Children(func() {
+	ui.Row().FillWidth().Shrink(0).PadSides(10, 14, 6, 14).Gap(8).Items(ui.Center).Children(func() {
 		if len(t.order) > 1 {
 			project := i18n.Shared(language, "desktop.toolchains.project")
 			if name := t.projectName(); name != "" {
@@ -148,29 +151,34 @@ func (w *window) toolchainsToolbar(c ui.C, language i18n.Language, scope *toolch
 				tip = i18n.Shared(language, "desktop.toolchains.noProject")
 			}
 			value := t.scope
-			if w.segmented(c.Part("scope"), &value, []segment{
+			ui.Part("scope")
+			if w.segmented(&value, []segment{
 				{value: scopeGlobal, label: i18n.Shared(language, "desktop.toolchains.global"), changed: t.drafts(scopeGlobal) > 0},
 				{value: scopeProject, label: project, changed: t.drafts(scopeProject) > 0, disabled: noProject, tip: tip},
 			}) {
 				t.setScope(value)
 			}
-			w.infoButton(c.Part("scope-help"), i18n.Shared(language, "desktop.buildSettings.scopeHelp"))
+			ui.Part("scope-help")
+			w.infoButton(i18n.Shared(language, "desktop.buildSettings.scopeHelp"))
 		}
 		if t.scope == scopeProject && scope.loaded && scope.snapshot.ProjectCodeAllowed && t.trustEffect != nil {
-			k := c.Part("trust")
+			ui.Part("trust")
 			trusted := i18n.Shared(language, "desktop.toolchains.trustStatusTrusted")
-			w.tag(k, tagGreen, trusted).HitWith(ui.ID(k), trusted, gfx.HitOptions{Role: gfx.RoleStatus}).
+			w.tag(tagGreen, trusted).HitWith(ui.ID(), trusted, gfx.HitOptions{Role: gfx.RoleStatus}).
 				Tooltip(i18n.Shared(language, "desktop.buildSettings.trustedHelp"))
-			if w.button(c.Part("revoke"), buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.revokeTrust"), t.busy()) {
+			ui.Part("revoke")
+			if w.button(buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.revokeTrust"), t.busy()) {
 				t.beginTrust(false)
 			}
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		filter := i18n.Shared(language, "desktop.buildSettings.filterLabel")
-		ui.Row(c).Width(260).Shrink(1).MinWidth(120).Children(func() {
-			w.filterField(c.Part("filter"), &t.query, filter, i18n.Shared(language, "desktop.buildSettings.filterPlaceholder"), true)
+		ui.Row().Width(260).Shrink(1).MinWidth(120).Children(func() {
+			ui.Part("filter")
+			w.filterField(&t.query, filter, i18n.Shared(language, "desktop.buildSettings.filterPlaceholder"), true)
 		})
-		if w.iconButton(c.Part("redetect"), icons.RefreshCw, i18n.Shared(language, "desktop.buildSettings.redetect"), t.busy()) {
+		ui.Part("redetect")
+		if w.iconButton(icons.RefreshCw, i18n.Shared(language, "desktop.buildSettings.redetect"), t.busy()) {
 			t.reload()
 		}
 	})
@@ -179,13 +187,14 @@ func (w *window) toolchainsToolbar(c ui.C, language i18n.Language, scope *toolch
 
 // toolchainsChips is the prototype's .tbar2: the filter chips with their counts, then the
 // grouping.
-func (w *window) toolchainsChips(c ui.C, language i18n.Language) {
+func (w *window) toolchainsChips(language i18n.Language) {
 	t := w.toolchains
 	b := &w.bp
 	counts := t.view.view.Counts
-	ui.Column(c).FillWidth().Shrink(0).Children(func() {
-		ui.Row(c).FillWidth().PadSides(2, 14, 8, 14).Gap(6).Items(ui.Center).Children(func() {
-			if w.chip(c.Part("all"), i18n.Shared(language, "desktop.buildSettings.filterAll"), counts.Total, t.filter == "all", nil) {
+	ui.Column().FillWidth().Shrink(0).Children(func() {
+		ui.Row().FillWidth().PadSides(2, 14, 8, 14).Gap(6).Items(ui.Center).Children(func() {
+			ui.Part("all")
+			if w.chip(i18n.Shared(language, "desktop.buildSettings.filterAll"), counts.Total, t.filter == "all", nil) {
 				t.filter = "all"
 			}
 			var mark *gfx.Color
@@ -196,21 +205,25 @@ func (w *window) toolchainsChips(c ui.C, language i18n.Language) {
 				}
 				mark = &color
 			}
-			if w.chip(c.Part("problems"), i18n.Shared(language, "desktop.buildSettings.filterProblems"), counts.Problems, t.filter == "problems", mark) {
+			ui.Part("problems")
+			if w.chip(i18n.Shared(language, "desktop.buildSettings.filterProblems"), counts.Problems, t.filter == "problems", mark) {
 				t.filter = "problems"
 			}
-			if w.chip(c.Part("pinned"), i18n.Shared(language, "desktop.buildSettings.filterPinned"), counts.Pinned, t.filter == "pinned", nil) {
+			ui.Part("pinned")
+			if w.chip(i18n.Shared(language, "desktop.buildSettings.filterPinned"), counts.Pinned, t.filter == "pinned", nil) {
 				t.filter = "pinned"
 			}
 			if counts.Changed > 0 {
-				if w.chip(c.Part("changed"), i18n.Shared(language, "desktop.buildSettings.filterChanged"), counts.Changed, t.filter == "changed", nil) {
+				ui.Part("changed")
+				if w.chip(i18n.Shared(language, "desktop.buildSettings.filterChanged"), counts.Changed, t.filter == "changed", nil) {
 					t.filter = "changed"
 				}
 			}
-			ui.Spacer(c)
+			ui.Spacer()
 			groupBy := i18n.Shared(language, "desktop.buildSettings.groupBy")
-			ui.Text(c, groupBy).FontSize(buildSmall).Color(b.sub).Shrink(0)
-			ui.Select(c.Part("group"), &t.groupBy, []string{"category", "plugin", "none"}, func(value string) string {
+			ui.Text(groupBy).FontSize(buildSmall).Color(b.sub).Shrink(0)
+			ui.Part("group")
+			ui.Select(&t.groupBy, []string{"category", "plugin", "none"}, func(value string) string {
 				switch value {
 				case "plugin":
 					return i18n.Shared(language, "desktop.buildSettings.groupPlugin")
@@ -220,13 +233,13 @@ func (w *window) toolchainsChips(c ui.C, language i18n.Language) {
 				return i18n.Shared(language, "desktop.buildSettings.groupCategory")
 			}).Label(groupBy)
 		})
-		ui.Row(c).FillWidth().Height(1).Shrink(0).Background(b.line)
+		ui.Row().FillWidth().Height(1).Shrink(0).Background(b.line)
 	})
 }
 
 // toolchainsNotices are the banner and the messages over the list: the project's untrusted
 // environments, a read or write that failed, and the request that is out.
-func (w *window) toolchainsNotices(c ui.C, language i18n.Language, scope *toolchainScope) {
+func (w *window) toolchainsNotices(language i18n.Language, scope *toolchainScope) {
 	t := w.toolchains
 	banner := false
 	count, sources := 0, []string(nil)
@@ -252,36 +265,44 @@ func (w *window) toolchainsNotices(c ui.C, language i18n.Language, scope *toolch
 	if !banner && !scope.snapshot.DiscoveryIncomplete && scope.failed == nil && t.failed == nil && t.view.failed == nil && busy == "" {
 		return
 	}
-	ui.Column(c.Part("notices")).FillWidth().Shrink(0).PadSides(8, 14, 0, 14).Gap(8).Children(func() {
+	ui.Part("notices")
+	ui.Column().FillWidth().Shrink(0).PadSides(8, 14, 0, 14).Gap(8).Children(func() {
 		if banner {
 			if len(sources) > 3 {
 				sources = sources[:3]
 			}
 			text := trustBannerText(language, count, strings.Join(sources, i18n.Shared(language, "desktop.buildSettings.listSeparator")))
-			w.box(c.Part("banner"), boxWarn, func(words gfx.Color) {
-				boxIcon(c, icons.CircleAlert, words)
-				boxText(c, text, words)
-				w.infoButton(c.Part("banner-help"), i18n.Shared(language, "desktop.toolchains.trustProjectHelp"))
-				if t.trustEffect != nil && w.button(c.Part("banner-trust"), buttonSmall, i18n.Shared(language, "desktop.buildSettings.trustProject"), t.busy()) {
+			ui.Part("banner")
+			w.box(boxWarn, func(words gfx.Color) {
+				boxIcon(icons.CircleAlert, words)
+				boxText(text, words)
+				ui.Part("banner-help")
+				w.infoButton(i18n.Shared(language, "desktop.toolchains.trustProjectHelp"))
+				ui.Part("banner-trust")
+				if t.trustEffect != nil && w.button(buttonSmall, i18n.Shared(language, "desktop.buildSettings.trustProject"), t.busy()) {
 					t.beginTrust(true)
 				}
 			})
 		}
 		if scope.loaded && scope.snapshot.DiscoveryIncomplete {
-			w.box(c.Part("discovery-incomplete"), boxWarn, func(words gfx.Color) {
-				boxIcon(c, icons.CircleAlert, words)
-				boxText(c, i18n.Shared(language, "desktop.toolchains.discoveryIncomplete"), words)
-				if w.button(c.Part("discovery-reload"), buttonSmall, i18n.Shared(language, "desktop.toolchains.reload"), t.busy()) {
+			ui.Part("discovery-incomplete")
+			w.box(boxWarn, func(words gfx.Color) {
+				boxIcon(icons.CircleAlert, words)
+				boxText(i18n.Shared(language, "desktop.toolchains.discoveryIncomplete"), words)
+				ui.Part("discovery-reload")
+				if w.button(buttonSmall, i18n.Shared(language, "desktop.toolchains.reload"), t.busy()) {
 					t.reload()
 				}
 			})
 		}
 		if scope.failed != nil {
 			message := toolchainFailureMessage(language, scope.failed)
-			w.box(c.Part("load-failed"), boxErr, func(words gfx.Color) {
-				boxIcon(c, icons.CircleX, words)
-				boxText(c, message, words)
-				if w.button(c.Part("load-retry"), buttonSmall, i18n.Shared(language, "desktop.toolchains.reload"), t.busy()) {
+			ui.Part("load-failed")
+			w.box(boxErr, func(words gfx.Color) {
+				boxIcon(icons.CircleX, words)
+				boxText(message, words)
+				ui.Part("load-retry")
+				if w.button(buttonSmall, i18n.Shared(language, "desktop.toolchains.reload"), t.busy()) {
 					scope.failed = nil
 					t.reload()
 				}
@@ -289,58 +310,63 @@ func (w *window) toolchainsNotices(c ui.C, language i18n.Language, scope *toolch
 		}
 		if t.failed != nil {
 			message := toolchainFailureMessage(language, t.failed)
-			w.box(c.Part("failed"), boxErr, func(words gfx.Color) {
-				boxIcon(c, icons.CircleX, words)
-				boxText(c, message, words)
+			ui.Part("failed")
+			w.box(boxErr, func(words gfx.Color) {
+				boxIcon(icons.CircleX, words)
+				boxText(message, words)
 			})
 		}
 		if t.view.failed != nil {
 			message := toolchainFailureMessage(language, t.view.failed)
-			w.box(c.Part("view-failed"), boxErr, func(words gfx.Color) {
-				boxIcon(c, icons.CircleX, words)
-				boxText(c, message, words)
+			ui.Part("view-failed")
+			w.box(boxErr, func(words gfx.Color) {
+				boxIcon(icons.CircleX, words)
+				boxText(message, words)
 			})
 		}
 		if busy != "" {
-			w.box(c.Part("busy"), boxInfo, func(words gfx.Color) {
-				boxIcon(c, icons.Clock, words)
-				boxText(c, busy, words)
+			ui.Part("busy")
+			w.box(boxInfo, func(words gfx.Color) {
+				boxIcon(icons.Clock, words)
+				boxText(busy, words)
 			})
 		}
 	})
 }
 
 // toolchainsSplit is the list beside the detail of the chosen tool.
-func (w *window) toolchainsSplit(c ui.C, language i18n.Language, scope *toolchainScope) {
+func (w *window) toolchainsSplit(language i18n.Language, scope *toolchainScope) {
 	b := &w.bp
 	width := float32(toolchainListWidth)
 	if room := w.extent - 1 - toolchainDetailMin; room < width {
 		width = max(toolchainListMin, room)
 	}
-	ui.Row(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
-		ui.Column(c).Width(width).Shrink(0).FillHeight().MinHeight(0).Children(func() {
-			w.toolchainsList(c.Part("list"), language, scope)
-			ui.Row(c).FillWidth().Height(1).Shrink(0).Background(b.line)
+	ui.Row().FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
+		ui.Column().Width(width).Shrink(0).FillHeight().MinHeight(0).Children(func() {
+			ui.Part("list")
+			w.toolchainsList(language, scope)
+			ui.Row().FillWidth().Height(1).Shrink(0).Background(b.line)
 			tools := 0
 			for _, row := range w.toolchains.view.view.Rows {
 				if row.Kind == "tool" {
 					tools++
 				}
 			}
-			ui.Row(c).FillWidth().Shrink(0).PadX(12).PadY(5).Gap(8).Children(func() {
-				ui.Text(c, toolchainListCount(language, tools, w.toolchains.view.view.Counts.Total)).FontSize(11).Color(b.faint).Ellipsis()
+			ui.Row().FillWidth().Shrink(0).PadX(12).PadY(5).Gap(8).Children(func() {
+				ui.Text(toolchainListCount(language, tools, w.toolchains.view.view.Counts.Total)).FontSize(11).Color(b.faint).Ellipsis()
 			})
 		})
-		ui.Row(c).Width(1).Shrink(0).FillHeight().Background(b.line)
-		ui.Scroll(c.Key("detail:"+w.toolchains.selected)).Scrollbars().Grow(1).Shrink(1).MinWidth(0).FillHeight().
+		ui.Row().Width(1).Shrink(0).FillHeight().Background(b.line)
+		ui.Key("detail:" + w.toolchains.selected)
+		ui.Scroll().Scrollbars().Grow(1).Shrink(1).MinWidth(0).FillHeight().
 			PadSides(buildPagePadTop, buildPagePadX, buildPagePadEnd, buildPagePadX).Children(func() {
-			w.toolchainDetail(c, language, scope)
+			w.toolchainDetail(language, scope)
 		})
 	})
 }
 
 // toolchainsList is Core's projected rows: group headers that fold, and the tools under them.
-func (w *window) toolchainsList(c ui.C, language i18n.Language, scope *toolchainScope) {
+func (w *window) toolchainsList(language i18n.Language, scope *toolchainScope) {
 	t := w.toolchains
 	b := &w.bp
 	rows := t.view.view.Rows
@@ -359,12 +385,12 @@ func (w *window) toolchainsList(c ui.C, language i18n.Language, scope *toolchain
 		if check {
 			empty = i18n.Shared(language, "desktop.buildSettings.noProblems")
 		}
-		ui.Column(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).PadSides(50, 20, 50, 20).Items(ui.Center).Children(func() {
-			ui.Row(c).Gap(6).Items(ui.Center).Children(func() {
+		ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).PadSides(50, 20, 50, 20).Items(ui.Center).Children(func() {
+			ui.Row().Gap(6).Items(ui.Center).Children(func() {
 				if check {
-					ui.Icon(c, icons.Check).Size(12, 12).Color(b.faint).Shrink(0)
+					ui.Icon(icons.Check).Size(12, 12).Color(b.faint).Shrink(0)
 				}
-				ui.Wrap(c, empty).FontSize(buildSmall).LineHeight(21.6).Color(b.faint).TextCenter()
+				ui.Wrap(empty).FontSize(buildSmall).LineHeight(21.6).Color(b.faint).TextCenter()
 			})
 		})
 		return
@@ -394,7 +420,7 @@ func (w *window) toolchainsList(c ui.C, language i18n.Language, scope *toolchain
 			t.list.ScrollIntoView(at)
 		}
 	}
-	ui.List(c, &t.list, len(rows), func(r ui.ListRow) {
+	ui.List(&t.list, len(rows), func(r ui.ListRow) {
 		row := rows[r.Index]
 		if row.Kind == "group" {
 			w.toolchainGroupRow(r, language, row)
@@ -445,12 +471,13 @@ func (w *window) toolchainGroupLabel(language i18n.Language, row core.ToolchainS
 func (w *window) toolchainGroupRow(r ui.ListRow, language i18n.Language, row core.ToolchainSettingsRow) {
 	t := w.toolchains
 	b := &w.bp
-	c := r.C
+
 	label := w.toolchainGroupLabel(language, row)
 	r.Element.Height(toolchainGroupRow).Background(b.side).Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
-			ui.Row(c).FillWidth().Grow(1).PadX(12).Gap(6).Items(ui.Center).Children(func() {
-				toggle := ui.ButtonBase(c.Part("toggle"), label).Shrink(1).MinWidth(0).FillHeight().Gap(6).Items(ui.Center)
+		ui.Column().Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
+			ui.Row().FillWidth().Grow(1).PadX(12).Gap(6).Items(ui.Center).Children(func() {
+				ui.Part("toggle")
+				toggle := ui.ButtonBase(label).Shrink(1).MinWidth(0).FillHeight().Gap(6).Items(ui.Center)
 				if toggle.Clicked() {
 					t.toggleGroup(row)
 				}
@@ -459,24 +486,26 @@ func (w *window) toolchainGroupRow(r ui.ListRow, language i18n.Language, row cor
 					if row.Collapsed {
 						caret = icons.ChevronRight
 					}
-					ui.Row(c).Width(10).Shrink(0).Center().Children(func() {
-						ui.Icon(c, caret).Size(10, 10).Color(b.faint)
+					ui.Row().Width(10).Shrink(0).Center().Children(func() {
+						ui.Icon(caret).Size(10, 10).Color(b.faint)
 					})
-					ui.Text(c, label).FontSize(11.5).Weight(gfx.WeightSemibold).Color(b.sub).Shrink(1).Ellipsis()
-					ui.Text(c, formatCount(row.Count)).FontSize(11.5).Color(b.faint).Shrink(0)
+					ui.Text(label).FontSize(11.5).Weight(gfx.WeightSemibold).Color(b.sub).Shrink(1).Ellipsis()
+					ui.Text(formatCount(row.Count)).FontSize(11.5).Color(b.faint).Shrink(0)
 					if row.Problems > 0 {
-						w.badge(c, row.Problems, t.view.view.Counts.Errors == 0).MarginLeft(4)
+						w.badge(row.Problems, t.view.view.Counts.Errors == 0).MarginLeft(4)
 					}
 				})
 				if row.Key == "audience:plugin" && t.groupBy == "category" {
-					w.infoButton(c.Part("info"), i18n.Shared(language, "desktop.buildSettings.pluginGroupHelp"))
+					ui.Part("info")
+					w.infoButton(i18n.Shared(language, "desktop.buildSettings.pluginGroupHelp"))
 				}
-				fill := ui.ButtonBase(c.Part("fill"), label).Grow(1).FillHeight()
+				ui.Part("fill")
+				fill := ui.ButtonBase(label).Grow(1).FillHeight()
 				if fill.Clicked() {
 					t.toggleGroup(row)
 				}
 			})
-			ui.Row(c).FillWidth().Height(1).Shrink(0).Background(b.line)
+			ui.Row().FillWidth().Height(1).Shrink(0).Background(b.line)
 		})
 	})
 }
@@ -489,12 +518,12 @@ func (w *window) toolchainToolRow(r ui.ListRow, language i18n.Language, scope *t
 	if r.Selected() {
 		r.Element.Background(b.sel)
 	}
-	r.Element.Children(func() { w.toolchainToolContent(r.C, language, scope, entry, status) })
+	r.Element.Children(func() { w.toolchainToolContent(language, scope, entry, status) })
 }
 
 // toolchainToolContent is what a tool's row holds, inside the row the caller lays out: the
 // toolchains list's row, or a plugin region's tool node, which draws the same row.
-func (w *window) toolchainToolContent(c ui.C, language i18n.Language, scope *toolchainScope, entry *toolchainEntry, status string) {
+func (w *window) toolchainToolContent(language i18n.Language, scope *toolchainScope, entry *toolchainEntry, status string) {
 	b := &w.bp
 	tool := &entry.tool
 	if fresh := scope.tool(tool.ID); fresh != nil {
@@ -506,14 +535,14 @@ func (w *window) toolchainToolContent(c ui.C, language i18n.Language, scope *too
 	}
 	changed := scope.changed(tool.ID)
 	if changed {
-		ui.Row(c).Absolute().Left(4).Top(20).Size(6, 6).Radius(3).Background(b.accent)
+		ui.Row().Absolute().Left(4).Top(20).Size(6, 6).Radius(3).Background(b.accent)
 	}
-	dot(c, 8, b.statusColor(status))
-	ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-		ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-			ui.Text(c, toolchainName(tool)).FontSize(buildFont).Weight(gfx.WeightSemibold).Color(b.text).Shrink(1).Ellipsis()
+	dot(8, b.statusColor(status))
+	ui.Column().Grow(1).Shrink(1).MinWidth(0).Children(func() {
+		ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+			ui.Text(toolchainName(tool)).FontSize(buildFont).Weight(gfx.WeightSemibold).Color(b.text).Shrink(1).Ellipsis()
 			if current.ok {
-				ui.Text(c, current.version).FontSize(11).Mono().Color(b.sub).Shrink(0)
+				ui.Text(current.version).FontSize(11).Mono().Color(b.sub).Shrink(0)
 			}
 			if changed {
 				next := toolchainNext(scope, tool)
@@ -521,21 +550,21 @@ func (w *window) toolchainToolContent(c ui.C, language i18n.Language, scope *too
 				if next.ok {
 					version = next.version
 				}
-				ui.Text(c, "→ "+version).FontSize(11).Mono().Color(b.accent).Shrink(0)
+				ui.Text("→ " + version).FontSize(11).Mono().Color(b.accent).Shrink(0)
 			}
-			ui.Spacer(c)
+			ui.Spacer()
 			if tool.ManagedOnly && current.ok {
-				w.tag(c, tagPlain, toolchainSourceLabel(language, "host:managed"))
+				w.tag(tagPlain, toolchainSourceLabel(language, "host:managed"))
 			} else {
-				w.layerTag(c, language, current, status)
+				w.layerTag(language, current, status)
 			}
 		})
-		ui.Row(c).FillWidth().Height(2).Shrink(0)
-		ui.Row(c).FillWidth().MinWidth(0).Items(ui.Center).Children(func() {
+		ui.Row().FillWidth().Height(2).Shrink(0)
+		ui.Row().FillWidth().MinWidth(0).Items(ui.Center).Children(func() {
 			plugin := toolchainDeclaringPlugins(language, scope, tool)
 			if current.ok {
 				short := midTrim(current.home, 44)
-				box := ui.Text(c, plugin+" · "+short).FontSize(11).Color(b.faint).Shrink(1).Ellipsis()
+				box := ui.Text(plugin + " · " + short).FontSize(11).Color(b.faint).Shrink(1).Ellipsis()
 				if short != current.home {
 					box.OverflowTooltip(plugin + " · " + current.home)
 				}
@@ -543,11 +572,11 @@ func (w *window) toolchainToolContent(c ui.C, language i18n.Language, scope *too
 			}
 			detail := w.toolchainReasonDetail(language, scope, entry, tool)
 			if detail == "" {
-				ui.Text(c, plugin).FontSize(11).Color(b.faint).Shrink(1).Ellipsis()
+				ui.Text(plugin).FontSize(11).Color(b.faint).Shrink(1).Ellipsis()
 				return
 			}
-			ui.Text(c, plugin+" · ").FontSize(11).Color(b.faint).Shrink(0)
-			ui.Text(c, detail).FontSize(11).Color(b.statusColor(status)).Shrink(1).Ellipsis()
+			ui.Text(plugin + " · ").FontSize(11).Color(b.faint).Shrink(0)
+			ui.Text(detail).FontSize(11).Color(b.statusColor(status)).Shrink(1).Ellipsis()
 		})
 	})
 }
@@ -577,13 +606,13 @@ func toolchainConflictPlugins(language i18n.Language, scope *toolchainScope, ent
 
 // layerTag is the tag at the end of a tool's first line: the layer that chose its
 // installation, or the reason none applies.
-func (w *window) layerTag(c ui.C, language i18n.Language, result toolchainResult, status string) {
+func (w *window) layerTag(language i18n.Language, result toolchainResult, status string) {
 	if !result.ok {
 		kind := tagErr
 		if status == "warning" {
 			kind = tagWarn
 		}
-		w.tag(c, kind, toolchainReasonLabel(language, result.reason))
+		w.tag(kind, toolchainReasonLabel(language, result.reason))
 		return
 	}
 	kind := tagPlain
@@ -593,7 +622,7 @@ func (w *window) layerTag(c ui.C, language i18n.Language, result toolchainResult
 	case "global":
 		kind = tagBlue
 	}
-	w.tag(c, kind, ToolchainLayerLabel(language, result.layer))
+	w.tag(kind, ToolchainLayerLabel(language, result.layer))
 }
 
 // toolchainName is a tool's display name, its ID when it has none.
@@ -694,13 +723,13 @@ func (t *toolchainState) toolchainEntryFor(scope *toolchainScope, id string) *to
 
 // toolchainDetail is the prototype's .dt: the chosen tool's head, its problem, what it uses
 // now and the choices of the scope.
-func (w *window) toolchainDetail(c ui.C, language i18n.Language, scope *toolchainScope) {
+func (w *window) toolchainDetail(language i18n.Language, scope *toolchainScope) {
 	t := w.toolchains
 	b := &w.bp
 	entry := t.toolchainEntryFor(scope, t.selected)
 	if entry == nil {
-		ui.Column(c).FillWidth().PadY(50).Items(ui.Center).Children(func() {
-			ui.Text(c, i18n.Shared(language, "desktop.buildSettings.selectTool")).FontSize(buildSmall).Color(b.faint)
+		ui.Column().FillWidth().PadY(50).Items(ui.Center).Children(func() {
+			ui.Text(i18n.Shared(language, "desktop.buildSettings.selectTool")).FontSize(buildSmall).Color(b.faint)
 		})
 		return
 	}
@@ -709,38 +738,42 @@ func (w *window) toolchainDetail(c ui.C, language i18n.Language, scope *toolchai
 	status := toolchainStatus(current)
 	name := toolchainName(tool)
 	plugin := toolchainDeclaringPlugins(language, scope, tool)
-	ui.Column(c).FillWidth().MinWidth(0).Children(func() {
-		w.toolchainHead(c.Part("head"), language, scope, tool, name, plugin)
-		ui.Row(c).Height(14).Shrink(0)
-		if w.toolchainProblem(c, language, scope, entry, current, status, name, plugin) {
-			ui.Row(c).Height(12).Shrink(0)
+	ui.Column().FillWidth().MinWidth(0).Children(func() {
+		ui.Part("head")
+		w.toolchainHead(language, scope, tool, name, plugin)
+		ui.Row().Height(14).Shrink(0)
+		if w.toolchainProblem(language, scope, entry, current, status, name, plugin) {
+			ui.Row().Height(12).Shrink(0)
 		}
-		w.toolchainEffective(c.Part("effective"), language, scope, entry, current, status)
-		ui.Row(c).Height(12).Shrink(0)
+		ui.Part("effective")
+		w.toolchainEffective(language, scope, entry, current, status)
+		ui.Row().Height(12).Shrink(0)
 		if tool.ManagedOnly {
-			w.toolchainManagedOnlyNote(c.Part("managed"), language, tool, plugin)
+			ui.Part("managed")
+			w.toolchainManagedOnlyNote(language, tool, plugin)
 		} else {
-			w.toolchainChoices(c.Part("choices"), language, scope, tool, current)
+			ui.Part("choices")
+			w.toolchainChoices(language, scope, tool, current)
 		}
-		ui.Row(c).Height(12).Shrink(0)
-		ui.Row(c).FillWidth().PadSides(10, 12, 0, 12).Children(func() {
+		ui.Row().Height(12).Shrink(0)
+		ui.Row().FillWidth().PadSides(10, 12, 0, 12).Children(func() {
 			displayID := tool.ID
 			if tool.ManagedOnly {
 				displayID = strings.TrimPrefix(tool.ID, tool.PluginID+":")
 			}
 			// Not monospaced as in the prototype: the monospaced face sets CJK words a cell apart.
-			ui.Wrap(c, i18n.SharedFormat(language, "desktop.buildSettings.toolFooter", map[string]string{"id": displayID, "plugin": toolchainDeclaringPluginIDs(language, tool)})).
+			ui.Wrap(i18n.SharedFormat(language, "desktop.buildSettings.toolFooter", map[string]string{"id": displayID, "plugin": toolchainDeclaringPluginIDs(language, tool)})).
 				FontSize(11).Color(b.faint).Grow(1).Shrink(1).MinWidth(0)
 		})
 	})
 }
 
 // toolchainManagedOnlyNote explains a plugin-managed dependency that cannot be manually pinned.
-func (w *window) toolchainManagedOnlyNote(c ui.C, language i18n.Language, tool *toolchain.Tool, plugin string) {
+func (w *window) toolchainManagedOnlyNote(language i18n.Language, tool *toolchain.Tool, plugin string) {
 	b := &w.bp
-	w.section(c, i18n.Shared(language, "desktop.buildSettings.categoryPlugin"), "", nil, func() {
-		ui.Row(c).FillWidth().MinWidth(0).PadSides(2, 12, 10, 12).Items(ui.Center).Children(func() {
-			ui.Wrap(c, i18n.SharedFormat(language, "desktop.toolchains.managedOnlyNote", map[string]string{"plugin": plugin})).
+	w.section(i18n.Shared(language, "desktop.buildSettings.categoryPlugin"), "", nil, func() {
+		ui.Row().FillWidth().MinWidth(0).PadSides(2, 12, 10, 12).Items(ui.Center).Children(func() {
+			ui.Wrap(i18n.SharedFormat(language, "desktop.toolchains.managedOnlyNote", map[string]string{"plugin": plugin})).
 				FontSize(buildSmall).Color(b.sub).Grow(1).Shrink(1).MinWidth(0)
 		})
 	})
@@ -748,19 +781,19 @@ func (w *window) toolchainManagedOnlyNote(c ui.C, language i18n.Language, tool *
 
 // toolchainHead is the tile, name and declaring plugin of the chosen tool, with the button that
 // drops the scope's choice.
-func (w *window) toolchainHead(c ui.C, language i18n.Language, scope *toolchainScope, tool *toolchain.Tool, name, plugin string) {
+func (w *window) toolchainHead(language i18n.Language, scope *toolchainScope, tool *toolchain.Tool, name, plugin string) {
 	b := &w.bp
-	ui.Row(c).FillWidth().Gap(12).Items(ui.Start).Children(func() {
-		w.tile(c, nameColor(plugin), name, 40)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			ui.Text(c, name).FontSize(buildHeading).Weight(gfx.WeightBold).Color(b.text).Ellipsis()
-			ui.Row(c).Height(4).Shrink(0)
-			ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-				w.pluginTile(c, plugin, 20)
-				ui.Text(c, i18n.SharedFormat(language, "desktop.buildSettings.declaredBy", map[string]string{"plugin": plugin})).
+	ui.Row().FillWidth().Gap(12).Items(ui.Start).Children(func() {
+		w.tile(nameColor(plugin), name, 40)
+		ui.Column().Grow(1).Shrink(1).MinWidth(0).Children(func() {
+			ui.Text(name).FontSize(buildHeading).Weight(gfx.WeightBold).Color(b.text).Ellipsis()
+			ui.Row().Height(4).Shrink(0)
+			ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+				w.pluginTile(plugin, 20)
+				ui.Text(i18n.SharedFormat(language, "desktop.buildSettings.declaredBy", map[string]string{"plugin": plugin})).
 					FontSize(buildSmall).Color(b.sub).Shrink(1).Ellipsis()
-				ui.Text(c, "·").FontSize(buildSmall).Color(b.sub).Shrink(0)
-				ui.Text(c, toolchainCategoryLabel(language, tool.Category, tool.Audience)).FontSize(buildSmall).Color(b.sub).Shrink(1).Ellipsis()
+				ui.Text("·").FontSize(buildSmall).Color(b.sub).Shrink(0)
+				ui.Text(toolchainCategoryLabel(language, tool.Category, tool.Audience)).FontSize(buildSmall).Color(b.sub).Shrink(1).Ellipsis()
 			})
 		})
 		if scope.wanted(tool.ID) != "" {
@@ -770,7 +803,8 @@ func (w *window) toolchainHead(c ui.C, language i18n.Language, scope *toolchainS
 				label = i18n.Shared(language, "desktop.buildSettings.restoreInherited")
 				tip = i18n.Shared(language, "desktop.buildSettings.restoreInheritedTip")
 			}
-			if w.buttonTip(c.Part("restore"), buttonSmall, label, tip, w.toolchains.saving) {
+			ui.Part("restore")
+			if w.buttonTip(buttonSmall, label, tip, w.toolchains.saving) {
 				scope.choose(tool.ID, "")
 			}
 		}
@@ -779,7 +813,7 @@ func (w *window) toolchainHead(c ui.C, language i18n.Language, scope *toolchainS
 
 // toolchainProblem is the box that says what keeps the tool from resolving and what fixes it.
 // It reports whether it showed one.
-func (w *window) toolchainProblem(c ui.C, language i18n.Language, scope *toolchainScope, entry *toolchainEntry, current toolchainResult, status, name, plugin string) bool {
+func (w *window) toolchainProblem(language i18n.Language, scope *toolchainScope, entry *toolchainEntry, current toolchainResult, status, name, plugin string) bool {
 	if current.ok {
 		return false
 	}
@@ -808,13 +842,16 @@ func (w *window) toolchainProblem(c ui.C, language i18n.Language, scope *toolcha
 		text = toolchainReasonLabel(language, current.reason)
 	}
 	prepareRuntime := entry.tool.ManagedRuntime && t.runtimeEffect != nil && !trust
-	w.box(c.Part("problem"), kind, func(words gfx.Color) {
-		boxIcon(c, icon, words)
-		boxText(c, text, words)
-		if trust && w.button(c.Part("trust"), buttonSmall, i18n.Shared(language, "desktop.buildSettings.trustProject"), t.busy()) {
+	ui.Part("problem")
+	w.box(kind, func(words gfx.Color) {
+		boxIcon(icon, words)
+		boxText(text, words)
+		ui.Part("trust")
+		if trust && w.button(buttonSmall, i18n.Shared(language, "desktop.buildSettings.trustProject"), t.busy()) {
 			t.beginTrust(true)
 		}
-		if prepareRuntime && w.button(c.Part("prepare-runtime"), buttonSmall, i18n.Shared(language, "desktop.toolchains.prepareRuntime"), t.busy()) {
+		ui.Part("prepare-runtime")
+		if prepareRuntime && w.button(buttonSmall, i18n.Shared(language, "desktop.toolchains.prepareRuntime"), t.busy()) {
 			t.beginPrepareRuntime(entry.tool)
 		}
 	})
@@ -823,24 +860,25 @@ func (w *window) toolchainProblem(c ui.C, language i18n.Language, scope *toolcha
 
 // toolchainEffective is the prototype's 当前生效 card: the program, version and source the tool
 // uses now, what the draft changes it to, and the resolution steps on request.
-func (w *window) toolchainEffective(c ui.C, language i18n.Language, scope *toolchainScope, entry *toolchainEntry, current toolchainResult, status string) {
+func (w *window) toolchainEffective(language i18n.Language, scope *toolchainScope, entry *toolchainEntry, current toolchainResult, status string) {
 	t := w.toolchains
 	b := &w.bp
 	tool := &entry.tool
 	var trailing func()
 	if tool.ManagedRuntime && current.ok && t.runtimeEffect != nil {
 		trailing = func() {
-			if w.button(c.Part("verify-runtime"), buttonSmall, i18n.Shared(language, "desktop.toolchains.verifyRuntime"), t.busy()) {
+			ui.Part("verify-runtime")
+			if w.button(buttonSmall, i18n.Shared(language, "desktop.toolchains.verifyRuntime"), t.busy()) {
 				t.beginPrepareRuntime(*tool)
 			}
 		}
 	}
-	w.section(c, i18n.Shared(language, "desktop.buildSettings.effectiveTitle"), i18n.Shared(language, "desktop.buildSettings.effectiveHelp"), trailing, func() {
-		ui.Column(c).FillWidth().MinWidth(0).PadSides(2, 12, 4, 12).Gap(6).Children(func() {
+	w.section(i18n.Shared(language, "desktop.buildSettings.effectiveTitle"), i18n.Shared(language, "desktop.buildSettings.effectiveHelp"), trailing, func() {
+		ui.Column().FillWidth().MinWidth(0).PadSides(2, 12, 4, 12).Gap(6).Children(func() {
 			if !current.ok {
-				w.toolchainKV(c, i18n.Shared(language, "desktop.buildSettings.status"), func() {
-					dot(c, 8, b.statusColor(status))
-					ui.Wrap(c, w.toolchainReasonText(language, scope, entry, current.reason)).FontSize(buildFont).Color(b.text).Grow(1).Shrink(1).MinWidth(0)
+				w.toolchainKV(i18n.Shared(language, "desktop.buildSettings.status"), func() {
+					dot(8, b.statusColor(status))
+					ui.Wrap(w.toolchainReasonText(language, scope, entry, current.reason)).FontSize(buildFont).Color(b.text).Grow(1).Shrink(1).MinWidth(0)
 				})
 				return
 			}
@@ -852,10 +890,11 @@ func (w *window) toolchainEffective(c ui.C, language i18n.Language, scope *toolc
 			if tool.ManagedOnly {
 				pathLabel = i18n.Shared(language, "desktop.toolchains.managedDirectory")
 			}
-			w.toolchainKVTop(c, pathLabel, func() {
-				ui.Wrap(c, program).FontSize(buildMono).Mono().Color(b.text).Grow(1).Shrink(1).MinWidth(0)
+			w.toolchainKVTop(pathLabel, func() {
+				ui.Wrap(program).FontSize(buildMono).Mono().Color(b.text).Grow(1).Shrink(1).MinWidth(0)
 				copyLabel := i18n.Shared(language, "desktop.buildSettings.copyPath")
-				copyButton := ui.ButtonBase(c.Part("copy"), copyLabel).Size(20, 20).Shrink(0).Radius(6).Center().
+				ui.Part("copy")
+				copyButton := ui.ButtonBase(copyLabel).Size(20, 20).Shrink(0).Radius(6).Center().
 					Hover(ui.Look{}.Background(b.hover)).Tooltip(copyLabel)
 				if copyButton.Clicked() {
 					if err := copyText(program); err != nil {
@@ -864,18 +903,18 @@ func (w *window) toolchainEffective(c ui.C, language i18n.Language, scope *toolc
 					}
 				}
 				copyButton.Children(func() {
-					ui.Icon(c, icons.Copy).Size(11, 11).Color(b.sub)
+					ui.Icon(icons.Copy).Size(11, 11).Color(b.sub)
 				})
 			})
-			w.toolchainKV(c, i18n.Shared(language, "desktop.buildSettings.version"), func() {
-				ui.Text(c, current.version).FontSize(buildMono).Mono().Color(b.text).Shrink(1).Ellipsis()
+			w.toolchainKV(i18n.Shared(language, "desktop.buildSettings.version"), func() {
+				ui.Text(current.version).FontSize(buildMono).Mono().Color(b.text).Shrink(1).Ellipsis()
 			})
-			w.toolchainKV(c, i18n.Shared(language, "desktop.buildSettings.source"), func() {
+			w.toolchainKV(i18n.Shared(language, "desktop.buildSettings.source"), func() {
 				if tool.ManagedOnly {
-					w.tag(c, tagSource, toolchainSourceLabel(language, "host:managed"))
+					w.tag(tagSource, toolchainSourceLabel(language, "host:managed"))
 					return
 				}
-				w.layerTag(c, language, current, status)
+				w.layerTag(language, current, status)
 				layerLabel := ToolchainLayerLabel(language, current.layer)
 				for _, option := range t.options(language, scope, tool) {
 					if !option.auto && option.home == current.home {
@@ -883,7 +922,7 @@ func (w *window) toolchainEffective(c ui.C, language i18n.Language, scope *toolc
 							if source == layerLabel {
 								continue
 							}
-							w.tag(c, tagSource, source)
+							w.tag(tagSource, source)
 						}
 						break
 					}
@@ -892,35 +931,38 @@ func (w *window) toolchainEffective(c ui.C, language i18n.Language, scope *toolc
 		})
 		if scope.changed(tool.ID) {
 			next := toolchainNext(scope, tool)
-			ui.Row(c).FillWidth().PadSides(8, 12, 2, 12).Children(func() {
-				w.box(c.Part("next"), boxNext, func(words gfx.Color) {
-					dot(c, 7, b.accent)
-					ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
-						ui.Text(c, i18n.Shared(language, "desktop.buildSettings.afterApply")).FontSize(buildSmall).Color(words).Shrink(0)
+			ui.Row().FillWidth().PadSides(8, 12, 2, 12).Children(func() {
+				ui.Part("next")
+				w.box(boxNext, func(words gfx.Color) {
+					dot(7, b.accent)
+					ui.Row().Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
+						ui.Text(i18n.Shared(language, "desktop.buildSettings.afterApply")).FontSize(buildSmall).Color(words).Shrink(0)
 						if !next.ok {
-							ui.Text(c, toolchainReasonLabel(language, next.reason)).FontSize(buildSmall).Color(words).Shrink(1).Ellipsis()
+							ui.Text(toolchainReasonLabel(language, next.reason)).FontSize(buildSmall).Color(words).Shrink(1).Ellipsis()
 							return
 						}
-						ui.Text(c, next.version).FontSize(buildSmall).Mono().Weight(gfx.WeightBold).Color(words).Shrink(0)
-						ui.Text(c, " · ").FontSize(buildSmall).Color(words).Shrink(0)
+						ui.Text(next.version).FontSize(buildSmall).Mono().Weight(gfx.WeightBold).Color(words).Shrink(0)
+						ui.Text(" · ").FontSize(buildSmall).Color(words).Shrink(0)
 						short := midTrim(next.home, 60)
-						path := ui.Text(c, short).FontSize(buildSmall).Mono().Color(words).Shrink(1).Ellipsis()
+						path := ui.Text(short).FontSize(buildSmall).Mono().Color(words).Shrink(1).Ellipsis()
 						if short != next.home {
 							path.OverflowTooltip(next.home)
 						}
-						ui.Text(c, i18n.SharedFormat(language, "desktop.buildSettings.parenthesized", map[string]string{"text": ToolchainLayerLabel(language, next.layer)})).
+						ui.Text(i18n.SharedFormat(language, "desktop.buildSettings.parenthesized", map[string]string{"text": ToolchainLayerLabel(language, next.layer)})).
 							FontSize(buildSmall).Color(words).Shrink(0)
 					})
-					if w.button(c.Part("undo"), buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.undoChange"), t.saving) {
+					ui.Part("undo")
+					if w.button(buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.undoChange"), t.saving) {
 						scope.undo(tool.ID)
 					}
 				})
 			})
 		}
 		if len(tool.Trace) > 0 {
-			ui.Row(c).FillWidth().Children(func() {
+			ui.Row().FillWidth().Children(func() {
 				why := i18n.Shared(language, "desktop.buildSettings.why")
-				disclose := ui.ButtonBase(c.Part("why"), why).PadX(12).PadY(4).Gap(4).Items(ui.Center).Shrink(0)
+				ui.Part("why")
+				disclose := ui.ButtonBase(why).PadX(12).PadY(4).Gap(4).Items(ui.Center).Shrink(0)
 				if disclose.Clicked() {
 					t.whyOpen = !t.whyOpen
 				}
@@ -929,35 +971,36 @@ func (w *window) toolchainEffective(c ui.C, language i18n.Language, scope *toolc
 					if t.whyOpen {
 						caret = icons.ChevronDown
 					}
-					ui.Icon(c, caret).Size(10, 10).Color(b.accent)
-					ui.Text(c, why).FontSize(buildSmall).Color(b.accent)
+					ui.Icon(caret).Size(10, 10).Color(b.accent)
+					ui.Text(why).FontSize(buildSmall).Color(b.accent)
 				})
 			})
 			if t.whyOpen {
-				w.toolchainTrace(c.Part("trace"), language, tool, current)
+				ui.Part("trace")
+				w.toolchainTrace(language, tool, current)
 			}
 		}
-		ui.Row(c).Height(6).Shrink(0)
+		ui.Row().Height(6).Shrink(0)
 	})
 }
 
 // toolchainKV is one line of the 当前生效 card: the key in its 72-point column, the value after.
-func (w *window) toolchainKV(c ui.C, key string, value func()) {
-	w.toolchainKVAt(c, key, ui.Center, value)
+func (w *window) toolchainKV(key string, value func()) {
+	w.toolchainKVAt(key, ui.Center, value)
 }
 
 // toolchainKVTop is a line whose value may wrap: the key stays on its first line.
-func (w *window) toolchainKVTop(c ui.C, key string, value func()) {
-	w.toolchainKVAt(c, key, ui.Start, value)
+func (w *window) toolchainKVTop(key string, value func()) {
+	w.toolchainKVAt(key, ui.Start, value)
 }
 
-func (w *window) toolchainKVAt(c ui.C, key string, align ui.Align, value func()) {
+func (w *window) toolchainKVAt(key string, align ui.Align, value func()) {
 	b := &w.bp
-	ui.Row(c).FillWidth().MinWidth(0).Gap(10).Items(align).Children(func() {
-		ui.Row(c).Width(72).Shrink(0).MinHeight(20).Items(ui.Center).Children(func() {
-			ui.Text(c, key).FontSize(buildSmall).Color(b.sub).Ellipsis()
+	ui.Row().FillWidth().MinWidth(0).Gap(10).Items(align).Children(func() {
+		ui.Row().Width(72).Shrink(0).MinHeight(20).Items(ui.Center).Children(func() {
+			ui.Text(key).FontSize(buildSmall).Color(b.sub).Ellipsis()
 		})
-		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).MinHeight(20).Gap(6).Items(align).Children(value)
+		ui.Row().Grow(1).Shrink(1).MinWidth(0).MinHeight(20).Gap(6).Items(align).Children(value)
 	})
 }
 
@@ -976,11 +1019,11 @@ func (w *window) toolchainReasonText(language i18n.Language, scope *toolchainSco
 
 // toolchainTrace is the prototype's .trace: each layer Core tried, the one it used checked and
 // the ones it could not use marked.
-func (w *window) toolchainTrace(c ui.C, language i18n.Language, tool *toolchain.Tool, current toolchainResult) {
+func (w *window) toolchainTrace(language i18n.Language, tool *toolchain.Tool, current toolchainResult) {
 	b := &w.bp
-	ui.Column(c).FillWidth().MinWidth(0).PadSides(4, 12, 2, 12).Children(func() {
+	ui.Column().FillWidth().MinWidth(0).PadSides(4, 12, 2, 12).Children(func() {
 		for index, step := range tool.Trace {
-			k := c.KeyInt(index)
+			ui.KeyInt(index)
 			layer := ToolchainLayerLabel(language, step.Layer)
 			candidate := toolchainTraceCandidate(tool, step.CandidateID)
 			var text string
@@ -1013,15 +1056,15 @@ func (w *window) toolchainTrace(c ui.C, language i18n.Language, tool *toolchain.
 				}
 				text = i18n.SharedFormat(language, "desktop.buildSettings.traceStep", map[string]string{"layer": layer, "detail": detail})
 			}
-			ui.Row(k).FillWidth().MinWidth(0).PadY(3).Gap(8).Items(ui.Start).Children(func() {
-				ui.Row(k).Width(14).Shrink(0).MinHeight(16).Center().Children(func() {
+			ui.Row().FillWidth().MinWidth(0).PadY(3).Gap(8).Items(ui.Start).Children(func() {
+				ui.Row().Width(14).Shrink(0).MinHeight(16).Center().Children(func() {
 					if mark == "" {
-						ui.Icon(c, icons.Check).Size(11, 11).Color(markColor)
+						ui.Icon(icons.Check).Size(11, 11).Color(markColor)
 						return
 					}
-					ui.Text(c, mark).FontSize(buildSmall).Weight(gfx.WeightBold).Color(markColor)
+					ui.Text(mark).FontSize(buildSmall).Weight(gfx.WeightBold).Color(markColor)
 				})
-				ui.Wrap(c, text).FontSize(buildSmall).Color(words).Grow(1).Shrink(1).MinWidth(0)
+				ui.Wrap(text).FontSize(buildSmall).Color(words).Grow(1).Shrink(1).MinWidth(0)
 			})
 		}
 	})
@@ -1053,7 +1096,7 @@ func toolchainTraceCandidate(tool *toolchain.Tool, id string) string {
 
 // toolchainChoices is the prototype's 本项目使用 / 全局默认使用 card: the automatic or inherited
 // choice, each home the scope knows, and the field that adds a directory.
-func (w *window) toolchainChoices(c ui.C, language i18n.Language, scope *toolchainScope, tool *toolchain.Tool, current toolchainResult) {
+func (w *window) toolchainChoices(language i18n.Language, scope *toolchainScope, tool *toolchain.Tool, current toolchainResult) {
 	t := w.toolchains
 	b := &w.bp
 	options := t.options(language, scope, tool)
@@ -1076,13 +1119,15 @@ func (w *window) toolchainChoices(c ui.C, language i18n.Language, scope *toolcha
 		}
 	}
 	pick := scope.wanted(tool.ID)
-	w.section(c, title, help, nil, func() {
-		ui.Column(c).FillWidth().MinWidth(0).PadX(4).Children(func() {
+	w.section(title, help, nil, func() {
+		ui.Column().FillWidth().MinWidth(0).PadX(4).Children(func() {
 			for _, option := range options {
-				w.toolchainOption(c.Key("option:"+option.home), language, scope, tool, option, option.home == pick, current)
+				ui.Key("option:" + option.home)
+				w.toolchainOption(language, scope, tool, option, option.home == pick, current)
 			}
 		})
-		w.toolchainAddRow(c.Part("add"), language, scope, tool)
+		ui.Part("add")
+		w.toolchainAddRow(language, scope, tool)
 	})
 	_ = b
 }
@@ -1122,7 +1167,7 @@ func toolchainAutoLabel(language i18n.Language, scope *toolchainScope, tool *too
 
 // toolchainOption is one radio row of the choices: the version, the home and its sources, or
 // the reason it cannot be chosen.
-func (w *window) toolchainOption(c ui.C, language i18n.Language, scope *toolchainScope, tool *toolchain.Tool, option toolchainOption, on bool, current toolchainResult) {
+func (w *window) toolchainOption(language i18n.Language, scope *toolchainScope, tool *toolchain.Tool, option toolchainOption, on bool, current toolchainResult) {
 	t := w.toolchains
 	b := &w.bp
 	label := option.home
@@ -1130,7 +1175,7 @@ func (w *window) toolchainOption(c ui.C, language i18n.Language, scope *toolchai
 		label = toolchainAutoLabel(language, scope, tool)
 	}
 	disabled := option.why != "" || t.saving
-	box := ui.ButtonBase(c, label).FillWidth().MinWidth(0).PadX(8).PadY(6).Gap(8).Radius(7).Items(ui.Center)
+	box := ui.ButtonBase(label).FillWidth().MinWidth(0).PadX(8).PadY(6).Gap(8).Radius(7).Items(ui.Center)
 	switch {
 	case on:
 		box = box.Background(b.chip)
@@ -1147,45 +1192,45 @@ func (w *window) toolchainOption(c ui.C, language i18n.Language, scope *toolchai
 		scope.choose(tool.ID, option.home)
 	}
 	box.Children(func() {
-		ui.Row(c).Width(18).Shrink(0).Items(ui.Center).Children(func() {
+		ui.Row().Width(18).Shrink(0).Items(ui.Center).Children(func() {
 			ring := b.faint
 			if on {
 				ring = b.accent
 			}
-			ui.Row(c).Size(14, 14).Shrink(0).Radius(7).Border(1.5, ring).Center().Children(func() {
+			ui.Row().Size(14, 14).Shrink(0).Radius(7).Border(1.5, ring).Center().Children(func() {
 				if on {
-					dot(c, 6, b.accent)
+					dot(6, b.accent)
 				}
 			})
 		})
 		if option.auto {
-			ui.Text(c, label).FontSize(12.5).Color(b.text).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
+			ui.Text(label).FontSize(12.5).Color(b.text).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
 			return
 		}
 		version := option.version
 		if version == "" {
 			version = "—"
 		}
-		ui.Text(c, version).FontSize(buildMono).Mono().Color(b.text).Width(92).Shrink(0).Ellipsis()
+		ui.Text(version).FontSize(buildMono).Mono().Color(b.text).Width(92).Shrink(0).Ellipsis()
 		short := midTrim(option.home, 58)
-		path := ui.Text(c, short).FontSize(buildMono).Mono().Color(b.sub).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
+		path := ui.Text(short).FontSize(buildMono).Mono().Color(b.sub).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
 		if short != option.home {
 			path.OverflowTooltip(option.home)
 		}
-		ui.Row(c).Shrink(0).Gap(4).Items(ui.Center).Children(func() {
+		ui.Row().Shrink(0).Gap(4).Items(ui.Center).Children(func() {
 			if option.why != "" {
 				kind := tagErr
 				if option.why == i18n.Shared(language, "desktop.toolchains.reasonProjectTrustRequired") {
 					kind = tagWarn
 				}
-				w.tag(c, kind, option.why)
+				w.tag(kind, option.why)
 				return
 			}
 			if current.ok && option.home == current.home {
-				w.tag(c, tagGreen, i18n.Shared(language, "desktop.buildSettings.inUse"))
+				w.tag(tagGreen, i18n.Shared(language, "desktop.buildSettings.inUse"))
 			}
 			for _, source := range option.sources {
-				w.tag(c, tagSource, source)
+				w.tag(tagSource, source)
 			}
 		})
 	})
@@ -1193,14 +1238,15 @@ func (w *window) toolchainOption(c ui.C, language i18n.Language, scope *toolchai
 
 // toolchainAddRow is the prototype's .addrow: a link that opens the field for an installation
 // directory, then the field with its browse, check and cancel.
-func (w *window) toolchainAddRow(c ui.C, language i18n.Language, scope *toolchainScope, tool *toolchain.Tool) {
+func (w *window) toolchainAddRow(language i18n.Language, scope *toolchainScope, tool *toolchain.Tool) {
 	t := w.toolchains
 	if t.inspectEffect == nil {
 		return
 	}
-	ui.Row(c).FillWidth().MinWidth(0).PadX(8).PadY(6).Gap(6).Items(ui.Center).Children(func() {
+	ui.Row().FillWidth().MinWidth(0).PadX(8).PadY(6).Gap(6).Items(ui.Center).Children(func() {
 		if t.adding != tool.ID {
-			if w.button(c.Part("open"), buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.addDirectory"), t.saving) {
+			ui.Part("open")
+			if w.button(buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.addDirectory"), t.saving) {
 				t.adding = tool.ID
 			}
 			return
@@ -1208,20 +1254,25 @@ func (w *window) toolchainAddRow(c ui.C, language i18n.Language, scope *toolchai
 		input := scope.input(tool.ID)
 		directory := i18n.Shared(language, "desktop.toolchains.directory")
 		var field ui.Box
-		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			field = w.filterField(c.Part("field"), input, directory, i18n.Shared(language, "desktop.buildSettings.addPlaceholder"), false)
+		ui.Row().Grow(1).Shrink(1).MinWidth(0).Children(func() {
+			ui.Part("field")
+			field = w.filterField(input, directory, i18n.Shared(language, "desktop.buildSettings.addPlaceholder"), false)
 		})
-		w.infoButton(c.Part("help"), i18n.Shared(language, "desktop.buildSettings.addHelp"))
-		if w.button(c.Part("browse"), buttonSmall, i18n.Shared(language, "desktop.pluginSettings.browse"), t.busy()) {
+		ui.Part("help")
+		w.infoButton(i18n.Shared(language, "desktop.buildSettings.addHelp"))
+		ui.Part("browse")
+		if w.button(buttonSmall, i18n.Shared(language, "desktop.pluginSettings.browse"), t.busy()) {
 			// The native picker runs a modal message loop on Windows, so it must run after paint.
-			c.After(func() { w.pickToolchainDirectory(tool.ID, input, directory) })
+			ui.After(func() { w.pickToolchainDirectory(tool.ID, input, directory) })
 		}
 		home := strings.TrimSpace(*input)
-		check := w.button(c.Part("check"), buttonSmall, i18n.Shared(language, "desktop.buildSettings.checkAndUse"), home == "" || t.busy())
+		ui.Part("check")
+		check := w.button(buttonSmall, i18n.Shared(language, "desktop.buildSettings.checkAndUse"), home == "" || t.busy())
 		if (check || field.Submitted()) && home != "" && !t.busy() {
 			t.beginInspect(tool.ID, home)
 		}
-		if w.button(c.Part("cancel"), buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.cancel"), false) {
+		ui.Part("cancel")
+		if w.button(buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.cancel"), false) {
 			t.adding = ""
 		}
 	})

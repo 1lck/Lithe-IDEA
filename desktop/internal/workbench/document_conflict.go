@@ -37,7 +37,7 @@ func (a *App) conflictMessage(d *document) string {
 
 // documentConflict declares the notice for d: a warning icon, the message and the two ways
 // out: keep the editor's text, or load the disk's version / discard a deleted document.
-func (a *App) documentConflict(c ui.C, d *document) {
+func (a *App) documentConflict(d *document) {
 	busy := d.saving || d.checking || d.checkPending || d.resolvingConflict || d.view.IsComposing()
 	background, border, foreground := gfx.RGB24(0xFFF6E9), gfx.RGB24(0xF4CD9A), gfx.RGB24(0x000000)
 	if a.colors.Dark {
@@ -47,30 +47,37 @@ func (a *App) documentConflict(c ui.C, d *document) {
 	if d.conflictMissing {
 		keepLabel = i18n.Shared(a.language(), "native.allowRecreatingFile")
 	}
-	ui.Column(c).FillWidth().Shrink(0).Background(background).Children(func() {
-		ui.Row(c.Part("top")).FillWidth().Height(1).Shrink(0).Background(border)
-		ui.Row(c).FillWidth().Gap(conflictGap).PadX(conflictPadX).PadY(conflictPadY).Items(ui.Start).Children(func() {
-			ui.Icon(c, icons.BannerWarning).Size(conflictIcon, conflictIcon).Shrink(0).Color(gfx.RGB24(0xFFFFFF))
-			ui.Column(c.Part("body")).Grow(1).Shrink(1).Gap(conflictGap).Children(func() {
-				ui.Paragraph(c, a.conflictMessage(d), conflictMaxRows).FontSize(13).Color(foreground)
-				ui.Row(c.Part("actions")).Gap(16).Children(func() {
-					if ui.Button(c.Key("keep"), keepLabel).Link().Disabled(busy).Clicked() {
-						c.After(func() { a.keepDocumentEditor(a.project, d) })
+	ui.Column().FillWidth().Shrink(0).Background(background).Children(func() {
+		ui.Part("top")
+		ui.Row().FillWidth().Height(1).Shrink(0).Background(border)
+		ui.Row().FillWidth().Gap(conflictGap).PadX(conflictPadX).PadY(conflictPadY).Items(ui.Start).Children(func() {
+			ui.Icon(icons.BannerWarning).Size(conflictIcon, conflictIcon).Shrink(0).Color(gfx.RGB24(0xFFFFFF))
+			ui.Part("body")
+			ui.Column().Grow(1).Shrink(1).Gap(conflictGap).Children(func() {
+				ui.Paragraph(a.conflictMessage(d), conflictMaxRows).FontSize(13).Color(foreground)
+				ui.Part("actions")
+				ui.Row().Gap(16).Children(func() {
+					ui.Key("keep")
+					if ui.Button(keepLabel).Link().Disabled(busy).Clicked() {
+						ui.After(func() { a.keepDocumentEditor(a.project, d) })
 					}
+					ui.Key("load")
 					if d.conflictMissing {
-						if ui.Button(c.Key("discard"), i18n.Shared(a.language(), "desktop.document.discardAndClose")).Link().Disabled(busy).Clicked() {
-							c.After(func() {
+						ui.Key("discard")
+						if ui.Button(i18n.Shared(a.language(), "desktop.document.discardAndClose")).Link().Disabled(busy).Clicked() {
+							ui.After(func() {
 								a.performed("document.discardDeleted", surfaceButton)
 								a.discardDeletedDocument(a.project, d)
 							})
 						}
-					} else if ui.Button(c.Key("load"), i18n.Shared(a.language(), "native.loadDiskVersion")).Link().Disabled(busy).Clicked() {
-						c.After(func() { a.loadDocumentDisk(a.project, d) })
+					} else if ui.Button(i18n.Shared(a.language(), "native.loadDiskVersion")).Link().Disabled(busy).Clicked() {
+						ui.After(func() { a.loadDocumentDisk(a.project, d) })
 					}
 				})
 			})
 		})
-		ui.Row(c.Part("bottom")).FillWidth().Height(1).Shrink(0).Background(border)
+		ui.Part("bottom")
+		ui.Row().FillWidth().Height(1).Shrink(0).Background(border)
 	})
 }
 

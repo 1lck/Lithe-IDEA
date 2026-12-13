@@ -245,31 +245,39 @@ func (a *App) reloadRemoteTrust(p *project) {
 
 // remoteTrustView declares the question: the folder on its host, what trusting it lets run, what
 // each answer opens it with, and whether to trust the folders beside it too.
-func (a *App) remoteTrustView(c ui.C, language i18n.Language, t *remoteTrustPrompt) {
+func (a *App) remoteTrustView(language i18n.Language, t *remoteTrustPrompt) {
 	small := a.theme.Metrics.FontSizeS
 	of := t.trust.State.WorkspaceTrust
-	ui.Scroll(c.Part("trust")).Fill().Children(func() {
-		ui.Column(c).FillWidth().Items(ui.Center).PadSides(28, 32, 32, 32).Children(func() {
-			ui.Row(c.Part("card")).Width(560).Gap(14).Children(func() {
-				ui.Row(c.Part("mark")).Size(40, 40).Shrink(0).Center().Radius(8).Background(a.colors.Warning).Children(func() {
-					ui.Text(c, "!").FontSize(16).Weight(gfx.WeightBold).Color(gfx.RGB24(0xFFFFFF))
+	ui.Part("trust")
+	ui.Scroll().Fill().Children(func() {
+		ui.Column().FillWidth().Items(ui.Center).PadSides(28, 32, 32, 32).Children(func() {
+			ui.Part("card")
+			ui.Row().Width(560).Gap(14).Children(func() {
+				ui.Part("mark")
+				ui.Row().Size(40, 40).Shrink(0).Center().Radius(8).Background(a.colors.Warning).Children(func() {
+					ui.Text("!").FontSize(16).Weight(gfx.WeightBold).Color(gfx.RGB24(0xFFFFFF))
 				})
-				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(12).Children(func() {
-					ui.Column(c).FillWidth().Gap(6).Children(func() {
-						ui.Text(c, i18n.Shared(language, "desktop.remote.trust.title")).FontSize(16).Weight(gfx.WeightSemibold)
-						ui.Text(c, t.browser.host.address()+" : "+t.dir).Mono().FontSize(small).Ellipsis().Shrink(1).MinWidth(0)
+				ui.Column().Grow(1).Basis(0).MinWidth(0).Gap(12).Children(func() {
+					ui.Column().FillWidth().Gap(6).Children(func() {
+						ui.Text(i18n.Shared(language, "desktop.remote.trust.title")).FontSize(16).Weight(gfx.WeightSemibold)
+						ui.Text(t.browser.host.address() + " : " + t.dir).Mono().FontSize(small).Ellipsis().Shrink(1).MinWidth(0)
 					})
-					ui.Paragraph(c, i18n.Shared(language, "desktop.remote.trust.body"), 6).FontSize(small).Color(a.colors.Subtle)
-					ui.Column(c.Part("choices")).FillWidth().Gap(4).Pad(12).Radius(8).Stroke(1, a.colors.Line).Children(func() {
-						a.remoteTrustChoice(c.Part("full"), language, i18n.Shared(language, "desktop.remote.trust.trustOpen"), i18n.Shared(language, "desktop.remote.trust.full"))
-						a.remoteTrustChoice(c.Part("safe"), language, i18n.Shared(language, "desktop.remote.trust.safeOpen"), i18n.Shared(language, "desktop.remote.trust.safe"))
+					ui.Paragraph(i18n.Shared(language, "desktop.remote.trust.body"), 6).FontSize(small).Color(a.colors.Subtle)
+					ui.Part("choices")
+					ui.Column().FillWidth().Gap(4).Pad(12).Radius(8).Stroke(1, a.colors.Line).Children(func() {
+						ui.Part("full")
+						a.remoteTrustChoice(language, i18n.Shared(language, "desktop.remote.trust.trustOpen"), i18n.Shared(language, "desktop.remote.trust.full"))
+						ui.Part("safe")
+						a.remoteTrustChoice(language, i18n.Shared(language, "desktop.remote.trust.safeOpen"), i18n.Shared(language, "desktop.remote.trust.safe"))
 					})
 					if of != nil && of.OfferedLocation != nil {
-						ui.Checkbox(c.Part("parent"), &t.parent, i18n.SharedFormat(language, "desktop.remote.trust.parent", map[string]string{"parent": *of.OfferedLocation})).
+						ui.Part("parent")
+						ui.Checkbox(&t.parent, i18n.SharedFormat(language, "desktop.remote.trust.parent", map[string]string{"parent": *of.OfferedLocation})).
 							Disabled(t.deciding)
 					}
 					if t.err != "" {
-						a.remoteNotice(c.Part("error"), icons.CircleX, a.theme.Danger, t.err)
+						ui.Part("error")
+						a.remoteNotice(icons.CircleX, a.theme.Danger, t.err)
 					}
 				})
 			})
@@ -278,29 +286,32 @@ func (a *App) remoteTrustView(c ui.C, language i18n.Language, t *remoteTrustProm
 }
 
 // remoteTrustChoice declares an answer's name in bold, then effect, what the folder opens with.
-func (a *App) remoteTrustChoice(c ui.C, language i18n.Language, choice, effect string) {
+func (a *App) remoteTrustChoice(language i18n.Language, choice, effect string) {
 	small := a.theme.Metrics.FontSizeS
-	ui.Row(c).FillWidth().Items(ui.Start).Gap(0).Children(func() {
-		ui.Text(c, i18n.SharedFormat(language, "desktop.remote.trust.choice", map[string]string{"choice": choice})).
+	ui.Row().FillWidth().Items(ui.Start).Gap(0).Children(func() {
+		ui.Text(i18n.SharedFormat(language, "desktop.remote.trust.choice", map[string]string{"choice": choice})).
 			FontSize(small).Weight(gfx.WeightSemibold).Shrink(0)
-		ui.Paragraph(c, effect, 3).FontSize(small).Grow(1).Basis(0).MinWidth(0)
+		ui.Paragraph(effect, 3).FontSize(small).Grow(1).Basis(0).MinWidth(0)
 	})
 }
 
 // remoteTrustFooter declares where the answer is kept and the question's answers.
-func (a *App) remoteTrustFooter(c ui.C, language i18n.Language, t *remoteTrustPrompt) {
-	ui.Row(c).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-		ui.Icon(c, icons.Info).Size(14, 14).Shrink(0).Color(a.colors.Subtle)
-		ui.Text(c, i18n.Shared(language, "desktop.remote.trust.local")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
-		ui.Spacer(c)
-		if ui.Button(c.Part("back"), i18n.Shared(language, "desktop.remote.trust.back")).Outline().Disabled(t.deciding).Clicked() {
-			c.After(a.leaveRemoteTrust)
+func (a *App) remoteTrustFooter(language i18n.Language, t *remoteTrustPrompt) {
+	ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+		ui.Icon(icons.Info).Size(14, 14).Shrink(0).Color(a.colors.Subtle)
+		ui.Text(i18n.Shared(language, "desktop.remote.trust.local")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Spacer()
+		ui.Part("back")
+		if ui.Button(i18n.Shared(language, "desktop.remote.trust.back")).Outline().Disabled(t.deciding).Clicked() {
+			ui.After(a.leaveRemoteTrust)
 		}
-		if ui.Button(c.Part("safe"), i18n.Shared(language, "desktop.remote.trust.safeOpen")).Outline().Disabled(t.deciding).Clicked() {
-			c.After(func() { a.decideRemoteTrust(false) })
+		ui.Part("safe")
+		if ui.Button(i18n.Shared(language, "desktop.remote.trust.safeOpen")).Outline().Disabled(t.deciding).Clicked() {
+			ui.After(func() { a.decideRemoteTrust(false) })
 		}
-		if ui.Button(c.Part("trust"), i18n.Shared(language, "desktop.remote.trust.trustOpen")).Disabled(t.deciding).Clicked() {
-			c.After(func() { a.decideRemoteTrust(true) })
+		ui.Part("trust")
+		if ui.Button(i18n.Shared(language, "desktop.remote.trust.trustOpen")).Primary().Disabled(t.deciding).Clicked() {
+			ui.After(func() { a.decideRemoteTrust(true) })
 		}
 	})
 }

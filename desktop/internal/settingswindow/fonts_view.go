@@ -98,9 +98,9 @@ func (s *fontListState) take() {
 
 // declare keeps the load alive until the window ends. It is declared from every paint, so
 // leaving the page does not cancel a load that is out.
-func (s *fontListState) declare(c ui.C) {
+func (s *fontListState) declare() {
 	if s.effect != nil && s.key != 0 {
-		ui.Effect(c, s.effect, s.key)
+		ui.Effect(s.effect, s.key)
 	}
 }
 
@@ -317,28 +317,29 @@ func (w *window) fontsInner() float32 {
 // family, size, line spacing and ligatures. Opening the page writes nothing and neither does
 // editing the card: only Save hands a list to setFonts, which gives the checked places the
 // card's look and leaves the others as they are.
-func (w *window) fontsPage(c ui.C) {
+func (w *window) fontsPage() {
 	w.fonts.begin()
 	words := w.fontWords()
 	fonts := fontprefs.Normalize(w.sess.values.Fonts)
 	w.fontEdit.prepare(fonts)
-	w.pageScroll(c, pageFonts, func() {
-		w.fontsOverviewCard(c, words, fonts)
-		w.fontEditCard(c, words, fonts)
+	w.pageScroll(pageFonts, func() {
+		w.fontsOverviewCard(words, fonts)
+		w.fontEditCard(words, fonts)
 	})
 }
 
 // fontsOverviewCard shows one row for each place, in the font it is drawn with now, so the
 // effect of a save is visible at once and in every place. The checkbox of a row chooses the
 // places the card below changes.
-func (w *window) fontsOverviewCard(c ui.C, words fontWords, fonts []fontprefs.Font) {
+func (w *window) fontsOverviewCard(words fontWords, fonts []fontprefs.Font) {
 	title := i18n.Shared(words.language, "desktop.settings.fontsOverview")
 	help := i18n.Shared(words.language, "desktop.settings.fontsOverviewHelp")
 	oneLine := w.fontsInner() >= fontOverviewInner
-	w.card(c, title, help, func() {
-		ui.Column(c).FillWidth().Gap(6).Children(func() {
+	w.card(title, help, func() {
+		ui.Column().FillWidth().Gap(6).Children(func() {
 			for _, scope := range fontprefs.Scopes {
-				w.fontsOverviewRow(c.Key(string(scope)), words, fonts, scope, oneLine)
+				ui.Key(string(scope))
+				w.fontsOverviewRow(words, fonts, scope, oneLine)
 			}
 		})
 	})
@@ -350,34 +351,35 @@ func (w *window) fontsOverviewCard(c ui.C, words fontWords, fonts []fontprefs.Fo
 // when it is not, the sample moves under the other two so that it keeps the room to be read.
 // Run output does not draw ligatures yet, so its sample does not either, whatever its font
 // sets.
-func (w *window) fontsOverviewRow(c ui.C, words fontWords, fonts []fontprefs.Font, scope fontprefs.Scope, oneLine bool) {
+func (w *window) fontsOverviewRow(words fontWords, fonts []fontprefs.Font, scope fontprefs.Scope, oneLine bool) {
 	p := &w.pal
 	e := &w.fontEdit
 	resolved := fontprefs.For(fonts, scope)
 	name := func() {
 		checked := slices.Contains(e.chosen, scope)
-		if ui.Checkbox(c.Part("checked"), &checked, words.scope(scope)).Changed() {
+		ui.Part("checked")
+		if ui.Checkbox(&checked, words.scope(scope)).Changed() {
 			e.choose(scope, checked)
 		}
 	}
 	sample := func() ui.Box {
-		return w.fontSampleBox(c, resolved.Family, resolved.Size, resolved.LineSpacing, resolved.Ligatures && scope != fontprefs.Output)
+		return w.fontSampleBox(resolved.Family, resolved.Size, resolved.LineSpacing, resolved.Ligatures && scope != fontprefs.Output)
 	}
 	summary := func() {
-		ui.Text(c, words.summary(resolved)).FontSize(12).Color(p.muted).Ellipsis()
+		ui.Text(words.summary(resolved)).FontSize(12).Color(p.muted).Ellipsis()
 	}
 	if oneLine {
-		ui.Row(c).FillWidth().MinHeight(fontRowHeight).Gap(12).Items(ui.Center).Children(func() {
-			ui.Row(c).Width(fontOverviewLabelWidth).Shrink(0).Items(ui.Center).Children(name)
+		ui.Row().FillWidth().MinHeight(fontRowHeight).Gap(12).Items(ui.Center).Children(func() {
+			ui.Row().Width(fontOverviewLabelWidth).Shrink(0).Items(ui.Center).Children(name)
 			sample().Grow(1)
-			ui.Row(c).Width(fontSummaryWidth).Shrink(1).MinWidth(0).Items(ui.Center).Children(summary)
+			ui.Row().Width(fontSummaryWidth).Shrink(1).MinWidth(0).Items(ui.Center).Children(summary)
 		})
 		return
 	}
-	ui.Column(c).FillWidth().Gap(4).Children(func() {
-		ui.Row(c).FillWidth().MinHeight(fontRowHeight).Gap(8).Items(ui.Center).Children(func() {
-			ui.Row(c).Width(fontOverviewLabelWidth).Shrink(0).Items(ui.Center).Children(name)
-			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).Children(summary)
+	ui.Column().FillWidth().Gap(4).Children(func() {
+		ui.Row().FillWidth().MinHeight(fontRowHeight).Gap(8).Items(ui.Center).Children(func() {
+			ui.Row().Width(fontOverviewLabelWidth).Shrink(0).Items(ui.Center).Children(name)
+			ui.Row().Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).Children(summary)
 		})
 		sample().FillWidth()
 	})
@@ -387,28 +389,31 @@ func (w *window) fontsOverviewRow(c ui.C, words fontWords, fonts []fontprefs.Fon
 // its rows edit the unsaved look, and at the end of its last row Revert drops the changes and
 // Save gives the checked places the look, which fontprefs.Assign does. Save is offered only
 // when a place is checked and saving would change the stored list.
-func (w *window) fontEditCard(c ui.C, words fontWords, fonts []fontprefs.Font) {
+func (w *window) fontEditCard(words fontWords, fonts []fontprefs.Font) {
 	e := &w.fontEdit
 	title := i18n.Shared(words.language, "desktop.settings.fontsNoneChecked")
 	if len(e.chosen) > 0 {
 		title = words.scopes(e.chosen)
 	}
 	help := i18n.Shared(words.language, "desktop.settings.fontsEditHelp")
-	w.card(c.Part("edit"), title, help, func() {
-		ui.Column(c).FillWidth().Gap(6).Children(func() {
-			w.fontFamilyRow(c, words)
-			w.fontPreviewRow(c, words)
-			w.fontSizeRow(c, words)
-			w.fontSpacingRow(c, words)
-			w.fontLigaturesRow(c, words)
-			ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
-				ui.Spacer(c)
-				if ui.Button(c.Part("revert"), i18n.Shared(words.language, "desktop.settings.network.revert")).Outline().Disabled(!e.edited).Clicked() {
+	ui.Part("edit")
+	w.card(title, help, func() {
+		ui.Column().FillWidth().Gap(6).Children(func() {
+			w.fontFamilyRow(words)
+			w.fontPreviewRow(words)
+			w.fontSizeRow(words)
+			w.fontSpacingRow(words)
+			w.fontLigaturesRow(words)
+			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
+				ui.Spacer()
+				ui.Part("revert")
+				if ui.Button(i18n.Shared(words.language, "desktop.settings.network.revert")).Outline().Disabled(!e.edited).Clicked() {
 					e.edited = false
 					e.prepare(fonts)
 				}
 				next := fontprefs.Assign(fonts, e.chosen, e.draft)
-				if ui.Button(c.Part("save"), i18n.Shared(words.language, "ui.save")).Disabled(len(e.chosen) == 0 || fontprefs.Equal(fonts, next)).Clicked() {
+				ui.Part("save")
+				if ui.Button(i18n.Shared(words.language, "ui.save")).Primary().Disabled(len(e.chosen) == 0 || fontprefs.Equal(fonts, next)).Clicked() {
 					w.setFonts(next, false)
 					e.edited = false
 				}
@@ -422,24 +427,24 @@ func (w *window) fontEditCard(c ui.C, words fontWords, fonts []fontprefs.Font) {
 // General page lays out its rows. When the card is too narrow for two columns the control
 // goes under the name instead, so that neither is cut off. The control is declared into a
 // row that takes the rest of the line.
-func (w *window) fontRow(c ui.C, label, help string, control func()) {
+func (w *window) fontRow(label, help string, control func()) {
 	p := &w.pal
 	name := func() {
-		ui.Text(c, label).FontSize(12).Color(p.text).Ellipsis()
+		ui.Text(label).FontSize(12).Color(p.text).Ellipsis()
 		if help != "" {
-			w.infoButton(c, help)
+			w.infoButton(help)
 		}
 	}
 	if w.fontsInner() < fontStackedInner {
-		ui.Column(c).FillWidth().Gap(4).Children(func() {
-			ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(name)
-			ui.Row(c).FillWidth().MinHeight(fontRowHeight).Gap(12).Items(ui.Center).Children(control)
+		ui.Column().FillWidth().Gap(4).Children(func() {
+			ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(name)
+			ui.Row().FillWidth().MinHeight(fontRowHeight).Gap(12).Items(ui.Center).Children(control)
 		})
 		return
 	}
-	ui.Row(c).FillWidth().MinHeight(fontRowHeight).Gap(12).Items(ui.Center).Children(func() {
-		ui.Row(c).WidthPercent(fontLabelPercent).Shrink(1).MinWidth(0).Items(ui.Center).Gap(6).Children(name)
-		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(12).Items(ui.Center).Children(control)
+	ui.Row().FillWidth().MinHeight(fontRowHeight).Gap(12).Items(ui.Center).Children(func() {
+		ui.Row().WidthPercent(fontLabelPercent).Shrink(1).MinWidth(0).Items(ui.Center).Gap(6).Children(name)
+		ui.Row().Grow(1).Shrink(1).MinWidth(0).Gap(12).Items(ui.Center).Children(control)
 	})
 }
 
@@ -448,7 +453,7 @@ func (w *window) fontRow(c ui.C, label, help string, control func()) {
 // always among the choices: while the list is being read it is named as it is stored, with a
 // note that the fonts are being read, and once the list is here a family it lacks is named as
 // not installed. It stays chosen either way, so it changes only when the user chooses another.
-func (w *window) fontFamilyRow(c ui.C, words fontWords) {
+func (w *window) fontFamilyRow(words fontWords) {
 	state := &w.fonts
 	e := &w.fontEdit
 	current := e.draft.Family
@@ -462,12 +467,13 @@ func (w *window) fontFamilyRow(c ui.C, words fontWords) {
 		}
 		return words.family(family)
 	}
-	w.fontRow(c, label, "", func() {
-		field := ui.Combobox(c.Part("family"), &choice, choices, nameOf, label).
+	w.fontRow(label, "", func() {
+		ui.Part("family")
+		field := ui.Combobox(&choice, choices, nameOf, label).
 			Placeholder(i18n.Shared(words.language, "desktop.settings.fontsSearch")).Width(fontComboWidth).Shrink(1).MinWidth(0)
 		if state.pending() {
-			ui.Row(c).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
-				ui.Text(c, i18n.Shared(words.language, "desktop.settings.fontsLoading")).FontSize(12).Color(w.pal.subtle).Ellipsis()
+			ui.Row().Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
+				ui.Text(i18n.Shared(words.language, "desktop.settings.fontsLoading")).FontSize(12).Color(w.pal.subtle).Ellipsis()
 			})
 		}
 		if field.Changed() {
@@ -478,28 +484,28 @@ func (w *window) fontFamilyRow(c ui.C, words fontWords) {
 
 // fontPreviewRow draws the sample in the card's look, with the line spacing of the first
 // checked place when the spacing is automatic, so the look can be judged before it is saved.
-func (w *window) fontPreviewRow(c ui.C, words fontWords) {
+func (w *window) fontPreviewRow(words fontWords) {
 	e := &w.fontEdit
 	font := e.draft
 	spacing := font.LineSpacing
 	if spacing == 0 {
 		spacing = fontprefs.AutoLineSpacing(e.first())
 	}
-	w.fontRow(c, i18n.Shared(words.language, "desktop.settings.fontsPreview"), "", func() {
-		w.fontSampleBox(c, font.Family, font.Size, spacing, font.Ligatures).Grow(1)
+	w.fontRow(i18n.Shared(words.language, "desktop.settings.fontsPreview"), "", func() {
+		w.fontSampleBox(font.Family, font.Size, spacing, font.Ligatures).Grow(1)
 	})
 }
 
 // fontSizeRow steps the size by one point between the two ends of its range.
-func (w *window) fontSizeRow(c ui.C, words fontWords) {
+func (w *window) fontSizeRow(words fontWords) {
 	e := &w.fontEdit
 	size := e.draft.Size
-	w.fontRow(c, i18n.Shared(words.language, "settings.editor.fontSize"), "", func() {
-		if fontStep(c, icons.Minus, i18n.Shared(words.language, "desktop.settings.fontsSizeDecrease"), size <= fontprefs.MinSize) {
+	w.fontRow(i18n.Shared(words.language, "settings.editor.fontSize"), "", func() {
+		if fontStep(icons.Minus, i18n.Shared(words.language, "desktop.settings.fontsSizeDecrease"), size <= fontprefs.MinSize) {
 			e.edit(func(f *fontprefs.Font) { f.Size = size - 1 })
 		}
-		w.fontStepValue(c, words.sizeValue(size))
-		if fontStep(c, icons.Plus, i18n.Shared(words.language, "desktop.settings.fontsSizeIncrease"), size >= fontprefs.MaxSize) {
+		w.fontStepValue(words.sizeValue(size))
+		if fontStep(icons.Plus, i18n.Shared(words.language, "desktop.settings.fontsSizeIncrease"), size >= fontprefs.MaxSize) {
 			e.edit(func(f *fontprefs.Font) { f.Size = size + 1 })
 		}
 	})
@@ -509,7 +515,7 @@ func (w *window) fontSizeRow(c ui.C, words fontWords) {
 // sets. Unchecking automatic starts the manual spacing at what automatic gives the first
 // checked place, so the lines do not jump; checking it again clears the manual spacing. The
 // buttons that step the manual spacing are shown only while it is manual.
-func (w *window) fontSpacingRow(c ui.C, words fontWords) {
+func (w *window) fontSpacingRow(words fontWords) {
 	e := &w.fontEdit
 	spacing := e.draft.LineSpacing
 	auto := spacing == 0
@@ -517,9 +523,10 @@ func (w *window) fontSpacingRow(c ui.C, words fontWords) {
 	if len(places) == 0 {
 		places = []fontprefs.Scope{e.first()}
 	}
-	w.fontRow(c, i18n.Shared(words.language, "desktop.settings.fontsLineSpacing"), "", func() {
+	w.fontRow(i18n.Shared(words.language, "desktop.settings.fontsLineSpacing"), "", func() {
 		checked := auto
-		if ui.Checkbox(c.Part("line-spacing-auto"), &checked, words.autoSpacing(places)).Changed() {
+		ui.Part("line-spacing-auto")
+		if ui.Checkbox(&checked, words.autoSpacing(places)).Changed() {
 			next := float32(0)
 			if !checked {
 				next = fontprefs.AutoLineSpacing(e.first())
@@ -529,11 +536,11 @@ func (w *window) fontSpacingRow(c ui.C, words fontWords) {
 		if auto {
 			return
 		}
-		if fontStep(c, icons.Minus, i18n.Shared(words.language, "desktop.settings.fontsLineSpacingDecrease"), spacing <= fontprefs.MinLineSpacing) {
+		if fontStep(icons.Minus, i18n.Shared(words.language, "desktop.settings.fontsLineSpacingDecrease"), spacing <= fontprefs.MinLineSpacing) {
 			e.edit(func(f *fontprefs.Font) { f.LineSpacing = spacing - fontprefs.LineSpacingStep })
 		}
-		w.fontStepValue(c, formatSpacing(spacing))
-		if fontStep(c, icons.Plus, i18n.Shared(words.language, "desktop.settings.fontsLineSpacingIncrease"), spacing >= fontprefs.MaxLineSpacing) {
+		w.fontStepValue(formatSpacing(spacing))
+		if fontStep(icons.Plus, i18n.Shared(words.language, "desktop.settings.fontsLineSpacingIncrease"), spacing >= fontprefs.MaxLineSpacing) {
 			e.edit(func(f *fontprefs.Font) { f.LineSpacing = spacing + fontprefs.LineSpacingStep })
 		}
 	})
@@ -541,13 +548,14 @@ func (w *window) fontSpacingRow(c ui.C, words fontWords) {
 
 // fontLigaturesRow switches the ligatures of the card's look. The help says the font itself
 // must support them and that run output does not draw them yet.
-func (w *window) fontLigaturesRow(c ui.C, words fontWords) {
+func (w *window) fontLigaturesRow(words fontWords) {
 	e := &w.fontEdit
 	label := i18n.Shared(words.language, "settings.editor.fontLigatures")
 	help := i18n.Shared(words.language, "desktop.settings.fontsLigaturesHelp")
-	w.fontRow(c, label, help, func() {
+	w.fontRow(label, help, func() {
 		on := e.draft.Ligatures
-		if ui.Switch(c.Part("ligatures"), &on, "").Label(label).Changed() {
+		ui.Part("ligatures")
+		if ui.Switch(&on, "").Label(label).Changed() {
 			e.edit(func(f *fontprefs.Font) { f.Ligatures = on })
 		}
 	})
@@ -556,15 +564,15 @@ func (w *window) fontLigaturesRow(c ui.C, words fontWords) {
 // fontStep is one of the two buttons that move a number by a step, a minus or a plus. It
 // reports whether this paint delivers a click on it. At the end of the range it is disabled,
 // so it cannot ask for a value the range does not have.
-func fontStep(c ui.C, icon gfx.Icon, label string, disabled bool) bool {
-	return ui.Button(c, label).Icon(icon).IconOnly().Outline().Size(fontStepSize, fontStepSize).Disabled(disabled).Clicked()
+func fontStep(icon gfx.Icon, label string, disabled bool) bool {
+	return ui.Button(label).Icon(icon).IconOnly().Outline().Size(fontStepSize, fontStepSize).Disabled(disabled).Clicked()
 }
 
 // fontStepValue is the number between the two buttons that step it. It has a fixed width, so
 // the buttons do not move while the number changes its digits.
-func (w *window) fontStepValue(c ui.C, value string) {
-	ui.Row(c).Width(fontValueWidth).Shrink(0).Center().Children(func() {
-		ui.Text(c, value).FontSize(12).Color(w.pal.text)
+func (w *window) fontStepValue(value string) {
+	ui.Row().Width(fontValueWidth).Shrink(0).Center().Children(func() {
+		ui.Text(value).FontSize(12).Color(w.pal.text)
 	})
 }
 
@@ -572,16 +580,16 @@ func (w *window) fontStepValue(c ui.C, value string) {
 // the font at the given spacing, so a spacing the user sets is seen as well as the family
 // and the size, with room above and below. The text is clipped to the frame, so a long line
 // in a narrow card shows its beginning. The caller gives the frame its width.
-func (w *window) fontSampleBox(c ui.C, family string, size, spacing float32, ligatures bool) ui.Box {
+func (w *window) fontSampleBox(family string, size, spacing float32, ligatures bool) ui.Box {
 	p := &w.pal
 	face := faceOf(family)
 	cellH := float32(0)
-	if canvas := c.Canvas(); canvas != nil {
+	if canvas := ui.Canvas(); canvas != nil {
 		_, cellH = canvas.MonoCellSize(size, face)
 	}
 	line := float32(math.Round(float64(cellH * spacing)))
 	color := p.text
-	return ui.Row(c).Height(max(fontRowHeight, line+2*fontPreviewPadY)).Shrink(1).MinWidth(0).Radius(4).
+	return ui.Row().Height(max(fontRowHeight, line+2*fontPreviewPadY)).Shrink(1).MinWidth(0).Radius(4).
 		Background(p.window).Stroke(1, p.line).Clip().
 		Draw(func(d *ui.DrawContext) { paintFontSample(d, color, face, size, ligatures) })
 }

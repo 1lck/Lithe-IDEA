@@ -24,7 +24,7 @@ type gitConsoleOption struct {
 }
 
 // gitConsoleCards declares the two Git console cards for the preferences the window holds.
-func (w *window) gitConsoleCards(c ui.C, language i18n.Language) {
+func (w *window) gitConsoleCards(language i18n.Language) {
 	value := w.sess.values.GitConsole
 	omitted := [...]gitConsoleOption{
 		{"references", i18n.Shared(language, "desktop.git.settings.console.references"), i18n.Shared(language, "desktop.git.settings.console.referencesHelp"), &value.ShowReferenceQueries, true},
@@ -43,16 +43,16 @@ func (w *window) gitConsoleCards(c ui.C, language i18n.Language) {
 		{"temporaryConfig", i18n.Shared(language, "desktop.git.settings.console.temporaryConfig"), i18n.Shared(language, "desktop.git.settings.console.temporaryConfigHelp"), &value.HideTemporaryConfig, false},
 		{"repository", i18n.Shared(language, "desktop.git.settings.console.repository"), i18n.Shared(language, "desktop.git.settings.console.repositoryHelp"), &value.HideRepository, false},
 	}
-	w.card(c, i18n.Shared(language, "desktop.git.settings.console.omitted"), i18n.Shared(language, "desktop.git.settings.console.omittedHelp"), func() {
+	w.card(i18n.Shared(language, "desktop.git.settings.console.omitted"), i18n.Shared(language, "desktop.git.settings.console.omittedHelp"), func() {
 		for _, option := range omitted {
-			if w.gitConsoleSwitch(c, option) {
+			if w.gitConsoleSwitch(option) {
 				w.setGitConsole(value, false)
 			}
 		}
 	})
-	w.card(c, i18n.Shared(language, "desktop.git.settings.console.display"), i18n.Shared(language, "desktop.git.settings.console.displayHelp"), func() {
+	w.card(i18n.Shared(language, "desktop.git.settings.console.display"), i18n.Shared(language, "desktop.git.settings.console.displayHelp"), func() {
 		for _, option := range display {
-			if w.gitConsoleSwitch(c, option) {
+			if w.gitConsoleSwitch(option) {
 				w.setGitConsole(value, false)
 			}
 		}
@@ -61,12 +61,13 @@ func (w *window) gitConsoleCards(c ui.C, language i18n.Language) {
 
 // gitConsoleSwitch declares the switch of option with its help glyph and reports whether the
 // user flipped it, which it has then written into the preference.
-func (w *window) gitConsoleSwitch(c ui.C, option gitConsoleOption) bool {
+func (w *window) gitConsoleSwitch(option gitConsoleOption) bool {
 	on := *option.field != option.inverted
 	changed := false
-	ui.Row(c).FillWidth().MinHeight(28).Items(ui.Center).Gap(6).Children(func() {
-		changed = ui.Switch(c.Part("console-"+option.key), &on, option.title).Changed()
-		w.infoButton(c, option.help)
+	ui.Row().FillWidth().MinHeight(28).Items(ui.Center).Gap(6).Children(func() {
+		ui.Part("console-" + option.key)
+		changed = ui.Switch(&on, option.title).Changed()
+		w.infoButton(option.help)
 	})
 	if changed {
 		*option.field = on != option.inverted

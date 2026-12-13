@@ -185,14 +185,14 @@ func (t *tableState) init(w *window) {
 // the visible ones. The list follows the end of the log while the model follows it, scrolls
 // to the row the model asks for, and keeps the row at its top where it was when rows appear
 // above it.
-func (w *window) tablePanel(c ui.C) {
+func (w *window) tablePanel() {
 	m := w.model
 	t := &w.table
-	canvas := c.Canvas()
+	canvas := ui.Canvas()
 	// The table is the window less the channel list and its divider. The layout does not
 	// say how wide an element was in an earlier frame, so the widths the columns show are
 	// worked out from this.
-	viewport := c.Bounds().Width - w.sideSplit.Pos - max(w.sideSplit.GetThickness(), 1)
+	viewport := ui.PageBounds().Width - w.sideSplit.Pos - max(w.sideSplit.GetThickness(), 1)
 
 	grid := w.gridOfColumns()
 	widths := w.tableWidths(&grid, viewport)
@@ -202,7 +202,7 @@ func (w *window) tablePanel(c ui.C) {
 	if !t.list.Changed() && t.syncedRevision != m.selectionRevision {
 		w.syncTableSelection(rows)
 	}
-	t.scrolled = w.scrollTable(c, rows)
+	t.scrolled = w.scrollTable(rows)
 
 	var rowWidth float32
 	for _, column := range grid.visible[:grid.count] {
@@ -226,9 +226,9 @@ func (w *window) tablePanel(c ui.C) {
 		}
 	}
 
-	panel := ui.Column(c).Fill().Children(func() {
-		w.tableHeader(c, &grid, &widths, viewport, rowWidth)
-		area := ui.List(c, &t.list, n, func(row ui.ListRow) {
+	panel := ui.Column().Fill().Children(func() {
+		w.tableHeader(&grid, &widths, viewport, rowWidth)
+		area := ui.List(&t.list, n, func(row ui.ListRow) {
 			w.tableRow(row, &grid, &widths, &paint)
 		}).Scrollbars().Label(w.text.Logs.Logs).Grow(1).Shrink(1).MinHeight(0).FillWidth().Follow(m.follows)
 		if t.list.Changed() {
@@ -286,14 +286,14 @@ func (w *window) chooseTableRow(i int) {
 
 // scrollTable acts on what the model asks of the scroll position: to the end, or to a row,
 // and keeps the row that was at the top where it was when rows came or went above it.
-func (w *window) scrollTable(c ui.C, rows []displayRow) (scrolled bool) {
+func (w *window) scrollTable(rows []displayRow) (scrolled bool) {
 	m := w.model
 	t := &w.table
 	if !t.revisionSeen || t.revision != m.scrollRevision {
 		t.revisionSeen, t.revision = true, m.scrollRevision
 		// The list places its rows from heights it has not measured yet, so the paint that
 		// scrolls it is followed by one that settles.
-		c.Canvas().RequestFrame()
+		ui.Canvas().RequestFrame()
 		if m.scrollTarget == "" {
 			t.list.ScrollToEnd()
 			t.topID = ""
@@ -314,7 +314,7 @@ func (w *window) scrollTable(c ui.C, rows []displayRow) (scrolled bool) {
 	}
 	if i := tableRowIndex(rows, t.topID); i >= 0 {
 		t.list.ScrollTo(i, ui.ListStart)
-		c.Canvas().RequestFrame()
+		ui.Canvas().RequestFrame()
 		return true
 	}
 	return false
@@ -345,27 +345,28 @@ func (w *window) trackTable(area ui.Box, rows []displayRow) {
 // short divider at the end of each cell, the handle that drags the column's width, and the
 // line under the whole header. A secondary press on it opens the menu of columns. The cells
 // follow the rows when they scroll sideways.
-func (w *window) tableHeader(c ui.C, grid *tableGrid, widths *[tableColumnCount]float32, viewport, rowWidth float32) {
-	header := ui.Row(c).FillWidth().Height(tableHeaderHeight).Shrink(0).Clip().Background(w.pal.bg2).
-		Hit(ui.ID(c), w.text.Logs.Columns)
+func (w *window) tableHeader(grid *tableGrid, widths *[tableColumnCount]float32, viewport, rowWidth float32) {
+	header := ui.Row().FillWidth().Height(tableHeaderHeight).Shrink(0).Clip().Background(w.pal.bg2).
+		Hit(ui.ID(), w.text.Logs.Columns)
 	header.Children(func() {
-		ui.Row(c).Width(max(rowWidth, viewport)).Height(tableHeaderHeight).Items(ui.Center).ScrollWith(&w.table.list).Children(func() {
+		ui.Row().Width(max(rowWidth, viewport)).Height(tableHeaderHeight).Items(ui.Center).ScrollWith(&w.table.list).Children(func() {
 			for _, column := range grid.visible[:grid.count] {
 				title := w.tableColumnTitle(column)
-				cell := w.sizeTableCell(ui.Row(c.Part(tableColumnPart[column])), grid, column, tableHeaderHeight)
+				ui.Part(tableColumnPart[column])
+				cell := w.sizeTableCell(ui.Row(), grid, column, tableHeaderHeight)
 				if column == tableColSeq {
 					cell = cell.Justify(ui.End)
 				}
 				cell.Children(func() {
-					w.mono(c, title, tableHeaderFont, w.pal.tx3).Ellipsis()
-					ui.Row(c).Absolute().Top(4).Bottom(4).Right(0).Width(1).Background(w.pal.bd)
-					w.resizeHandle(c, grid, column, title, viewport)
+					w.mono(title, tableHeaderFont, w.pal.tx3).Ellipsis()
+					ui.Row().Absolute().Top(4).Bottom(4).Right(0).Width(1).Background(w.pal.bd)
+					w.resizeHandle(grid, column, title, viewport)
 				})
 			}
 		})
-		ui.Row(c).Absolute().Left(0).Right(0).Bottom(0).Height(1).Background(w.pal.line)
+		ui.Row().Absolute().Left(0).Right(0).Bottom(0).Height(1).Background(w.pal.line)
 	})
-	ui.ContextMenu(c, header, w.headerMenu)
+	ui.ContextMenu(header, w.headerMenu)
 }
 
 // headerMenu is the menu of the header that shows and hides columns.
@@ -382,11 +383,11 @@ func (w *window) headerMenu(menu *ui.MenuItems) {
 // resizeHandle is the strip at a header cell's trailing edge that drags the column's width:
 // the primary button down on it starts a drag, moving follows the pointer and releasing
 // adopts the width.
-func (w *window) resizeHandle(c ui.C, grid *tableGrid, column int, title string, viewport float32) {
-	id := ui.ID(c)
-	ui.Row(c).Absolute().Top(0).Bottom(0).Right(0).Width(tableHandleWidth).
+func (w *window) resizeHandle(grid *tableGrid, column int, title string, viewport float32) {
+	id := ui.ID()
+	ui.Row().Absolute().Top(0).Bottom(0).Right(0).Width(tableHandleWidth).
 		HitWith(id, title, gfx.HitOptions{Role: gfx.RoleSeparator, Cursor: gfx.PointerCursorResizeHorizontal, SkipFocus: true})
-	canvas := c.Canvas()
+	canvas := ui.Canvas()
 	ev, ok := canvas.PointerOn(id)
 	if !ok {
 		return
@@ -426,7 +427,7 @@ func (w *window) resizeHandle(c ui.C, grid *tableGrid, column int, title string,
 // its start and the line under it. A secondary press on it chooses it, if it is not chosen,
 // and opens its menu.
 func (w *window) tableRow(row ui.ListRow, grid *tableGrid, widths *[tableColumnCount]float32, p *tableRowPaint) {
-	c := row.C
+
 	m := w.model
 	rows := w.table.rows
 	i := row.Index
@@ -464,52 +465,53 @@ func (w *window) tableRow(row ui.ListRow, grid *tableGrid, widths *[tableColumnC
 		hint = w.table.runTooltip(w.text, display)
 		row.Element.Tooltip(hint)
 	}
-	if ev, ok := c.Canvas().PointerOn(row.ID); ok && ev.Kind == gfx.PointerDown && ev.Button == gfx.PointerButtonSecondary && !selected {
+	if ev, ok := ui.Canvas().PointerOn(row.ID); ok && ev.Kind == gfx.PointerDown && ev.Button == gfx.PointerButtonSecondary && !selected {
 		w.chooseTableRow(i)
 	}
-	ui.ContextMenu(c, row.Element, func(menu *ui.MenuItems) { w.rowMenu(menu, i) })
+	ui.ContextMenu(row.Element, func(menu *ui.MenuItems) { w.rowMenu(menu, i) })
 
 	for _, column := range grid.visible[:grid.count] {
-		cell := w.sizeTableCell(ui.Row(c.Part(tableColumnPart[column])), grid, column, tableRowHeight)
+		ui.Part(tableColumnPart[column])
+		cell := w.sizeTableCell(ui.Row(), grid, column, tableRowHeight)
 		if column == tableColSeq {
 			cell = cell.Justify(ui.End)
 		}
 		cell.Children(func() {
-			w.tableCell(c, column, i, rows, widths[column], p, hint)
+			w.tableCell(column, i, rows, widths[column], p, hint)
 		})
 	}
-	ui.Row(c).Absolute().Left(0).Right(0).Bottom(0).Height(1).Background(w.pal.line)
+	ui.Row().Absolute().Left(0).Right(0).Bottom(0).Height(1).Background(w.pal.line)
 	if hasStripe {
-		ui.Row(c).Absolute().Left(0).Top(0).Bottom(0).Width(tableStripeWidth).Background(stripe)
+		ui.Row().Absolute().Left(0).Top(0).Bottom(0).Width(tableStripeWidth).Background(stripe)
 	}
 }
 
 // tableCell declares the content of one cell of the row at position i, whose column shows
 // width points of text.
-func (w *window) tableCell(c ui.C, column, i int, rows []displayRow, width float32, p *tableRowPaint, hint string) {
+func (w *window) tableCell(column, i int, rows []displayRow, width float32, p *tableRowPaint, hint string) {
 	m := w.model
 	row := rows[i]
 	record := &m.records[row.index]
 	switch column {
 	case tableColSeq:
-		w.mono(c, strconv.FormatUint(record.Seq, 10), tableCellFont, w.pal.tx3).Ellipsis()
+		w.mono(strconv.FormatUint(record.Seq, 10), tableCellFont, w.pal.tx3).Ellipsis()
 	case tableColTime:
-		w.mono(c, w.tableTime(i, rows, record, p), tableCellFont, w.pal.tx3).Ellipsis()
+		w.mono(w.tableTime(i, rows, record, p), tableCellFont, w.pal.tx3).Ellipsis()
 	case tableColLevel:
-		w.mono(c, levelSymbol(record.Level)+" "+string(record.Level), tableSmallFont, w.pal.levelColor(record.Level)).
+		w.mono(levelSymbol(record.Level)+" "+string(record.Level), tableSmallFont, w.pal.levelColor(record.Level)).
 			Weight(gfx.WeightSemibold).Ellipsis()
 	case tableColChannel:
 		color := channelColor(record.Channel)
-		ui.Row(c).Height(tableChipHeight).PadX(tableCellPad).Items(ui.Center).Radius(tableChipRadius).
+		ui.Row().Height(tableChipHeight).PadX(tableCellPad).Items(ui.Center).Radius(tableChipRadius).
 			Background(color.WithAlpha(tableChipFill)).Children(func() {
-			w.mono(c, record.Channel, tableSmallFont, color).Ellipsis()
+			w.mono(record.Channel, tableSmallFont, color).Ellipsis()
 		})
 	case tableColEvent:
-		w.mono(c, record.Event, tableCellFont, w.pal.pur).Ellipsis()
+		w.mono(record.Event, tableCellFont, w.pal.pur).Ellipsis()
 	case tableColMessage:
-		w.messageCell(c, row, record, width, p, hint)
+		w.messageCell(row, record, width, p, hint)
 	case tableColFields:
-		w.fieldsCell(c, record, w.model.keyBase+row.index, width, p)
+		w.fieldsCell(record, w.model.keyBase+row.index, width, p)
 	}
 }
 
@@ -517,15 +519,15 @@ func (w *window) tableCell(c ui.C, column, i int, rows []displayRow, width float
 // that counts the run, and a click on the start of the cell folds or unfolds it; the row
 // tells how many records the run holds and when the last one arrived in a tooltip. The parts
 // of the message that match a text term of the filter are marked.
-func (w *window) messageCell(c ui.C, row displayRow, record *core.LogRecord, width float32, p *tableRowPaint, hint string) {
+func (w *window) messageCell(row displayRow, record *core.LogRecord, width float32, p *tableRowPaint, hint string) {
 	avail := width
 	if row.isRun {
 		avail -= tableTextOffset
-		ui.Row(c).Size(tableBadgeWidth, tableBadgeHeight).Shrink(0).PadSides(0, 0, 0, 4).Items(ui.Center).
+		ui.Row().Size(tableBadgeWidth, tableBadgeHeight).Shrink(0).PadSides(0, 0, 0, 4).Items(ui.Center).
 			Radius(tableBadgeRadius).Background(w.pal.bg3).Border(1, w.pal.bd).Children(func() {
-			w.mono(c, "×"+strconv.Itoa(row.count), tableHeaderFont, w.pal.tx2).Shrink(0)
+			w.mono("×"+strconv.Itoa(row.count), tableHeaderFont, w.pal.tx2).Shrink(0)
 		})
-		ui.Row(c).Width(tableTextOffset - tableBadgeWidth).Shrink(0)
+		ui.Row().Width(tableTextOffset - tableBadgeWidth).Shrink(0)
 	}
 	cells := 0
 	if p.cellW > 0 {
@@ -537,7 +539,7 @@ func (w *window) messageCell(c ui.C, row displayRow, record *core.LogRecord, wid
 	switch {
 	case len(runs) == 1 && !runs[0].hit:
 		if text != "" {
-			label := w.mono(c, text, tableCellFont, w.pal.tx).Ellipsis()
+			label := w.mono(text, tableCellFont, w.pal.tx).Ellipsis()
 			if cut {
 				label.OverflowTooltip(record.Msg)
 			}
@@ -545,15 +547,15 @@ func (w *window) messageCell(c ui.C, row displayRow, record *core.LogRecord, wid
 	case cut:
 		// The marked runs of a shortened message share one hint over the space
 		// they fill. Only these rows pay for the extra container.
-		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Clip().OverflowTooltip(record.Msg).Children(func() {
-			w.messageRuns(c, runs)
+		ui.Row().Grow(1).Shrink(1).MinWidth(0).Clip().OverflowTooltip(record.Msg).Children(func() {
+			w.messageRuns(runs)
 		})
 	default:
-		w.messageRuns(c, runs)
+		w.messageRuns(runs)
 	}
 	if row.isRun {
-		fold := ui.Row(c).Absolute().Left(tableCellPad).Top(0).Bottom(0).Width(tableFoldWidth).
-			HitWith(ui.ID(c), hint, gfx.HitOptions{Role: gfx.RoleButton, Hint: hint, SkipFocus: true})
+		fold := ui.Row().Absolute().Left(tableCellPad).Top(0).Bottom(0).Width(tableFoldWidth).
+			HitWith(ui.ID(), hint, gfx.HitOptions{Role: gfx.RoleButton, Hint: hint, SkipFocus: true})
 		// The fold target covers the message's first characters. Preserve the
 		// complete message there as well as over the remaining text.
 		if cut {
@@ -566,9 +568,9 @@ func (w *window) messageCell(c ui.C, row displayRow, record *core.LogRecord, wid
 }
 
 // messageRuns declares the runs of a message, the ones that match the filter marked.
-func (w *window) messageRuns(c ui.C, runs []tableRun) {
+func (w *window) messageRuns(runs []tableRun) {
 	for _, run := range runs {
-		mark := w.mono(c, run.text, tableCellFont, w.pal.tx).Shrink(0)
+		mark := w.mono(run.text, tableCellFont, w.pal.tx).Shrink(0)
 		if run.hit {
 			mark.Background(w.pal.yel.WithAlpha(tableHighlightAlpha))
 		}
@@ -626,7 +628,7 @@ func (t *tableState) fieldItems(recordKey int, fields map[string]string) []field
 // fieldsCell declares the fields of a row as key=value pairs: keys in cyan, values in pink
 // (booleans), blue (numbers), green (text, quoted) or gray (redacted). A value that is not
 // redacted adds the field to the filter when it is pressed.
-func (w *window) fieldsCell(c ui.C, record *core.LogRecord, recordKey int, width float32, p *tableRowPaint) {
+func (w *window) fieldsCell(record *core.LogRecord, recordKey int, width float32, p *tableRowPaint) {
 	cells := 0
 	if p.cellW > 0 {
 		cells = int(width / p.cellW)
@@ -656,7 +658,7 @@ func (w *window) fieldsCell(c ui.C, record *core.LogRecord, recordKey int, width
 			if text == "" {
 				return
 			}
-			box := w.mono(c, tableFlatten(text), tableCellFont, textColor).Shrink(0)
+			box := w.mono(tableFlatten(text), tableCellFont, textColor).Shrink(0)
 			if cut {
 				// Stored in the cached item, so a field is joined once, and only if it is shortened.
 				if item.full == "" {
@@ -665,7 +667,7 @@ func (w *window) fieldsCell(c ui.C, record *core.LogRecord, recordKey int, width
 				box.OverflowTooltip(item.full)
 			}
 			if part == 1 && item.kind != fieldRedacted && slot < tableFieldSlots {
-				if box.HitWith(ui.ID(c), item.key, gfx.HitOptions{Role: gfx.RoleLink, SkipFocus: true}).Clicked() {
+				if box.HitWith(ui.ID(), item.key, gfx.HitOptions{Role: gfx.RoleLink, SkipFocus: true}).Clicked() {
 					w.model.compose(core.LogFilterTerm{Kind: "field", Key: item.key, Value: record.Fields[item.key]})
 				}
 			}
@@ -674,7 +676,7 @@ func (w *window) fieldsCell(c ui.C, record *core.LogRecord, recordKey int, width
 				return
 			}
 		}
-		ui.Row(c).Width(p.cellW).Shrink(0)
+		ui.Row().Width(p.cellW).Shrink(0)
 		used++
 	}
 }

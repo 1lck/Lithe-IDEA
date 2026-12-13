@@ -276,7 +276,7 @@ func (conversation *agentConversation) rowKey(i int) int {
 // more than one. When every conversation is in an editor tab, conversation is nil and the pill
 // summarizes how many are open there. A click lists them all, each saying whether it is in the
 // tool window or in an editor tab; picking one shows it where it is.
-func (a *App) agentSwitcher(c ui.C, p *project, conversation *agentConversation) {
+func (a *App) agentSwitcher(p *project, conversation *agentConversation) {
 	v := &a.agentsView
 	lang := a.language()
 	title := ""
@@ -288,7 +288,7 @@ func (a *App) agentSwitcher(c ui.C, p *project, conversation *agentConversation)
 	open := v.menu == agentsMenuSwitch
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
 	t := a.agentTokens()
-	switcher := ui.ButtonBase(c, title).Height(28).Shrink(1).MinWidth(60).MaxWidth(agentSwitcherWidth).
+	switcher := ui.ButtonBase(title).Height(28).Shrink(1).MinWidth(60).MaxWidth(agentSwitcherWidth).
 		PadSides(0, 8, 0, 8).Gap(6).Radius(agentRadiusSM).Items(ui.Center).Tooltip(title).
 		Hover(ui.Look{}.Background(t.surfaceHover)).Pressed(ui.Look{}.Background(t.surfaceHover)).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
@@ -298,23 +298,23 @@ func (a *App) agentSwitcher(c ui.C, p *project, conversation *agentConversation)
 	switcher.Children(func() {
 		switch {
 		case conversation != nil && (conversation.transcript.ActiveTurn != 0 || conversation.continuing):
-			ui.Spinner(c).Size(13, 13)
+			ui.Spinner().Size(13, 13)
 		case conversation != nil:
-			a.agentBadge(c, conversation.agent.Key())
+			a.agentBadge(conversation.agent.Key())
 		default:
-			ui.Icon(c, icons.Bot).Size(17, 17).Color(a.colors.Subtle).Shrink(0)
+			ui.Icon(icons.Bot).Size(17, 17).Color(a.colors.Subtle).Shrink(0)
 		}
-		ui.Text(c, title).FontSize(12.5).Weight(gfx.WeightSemibold).Color(t.textPrimary).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Text(title).FontSize(12.5).Weight(gfx.WeightSemibold).Color(t.textPrimary).Ellipsis().Shrink(1).MinWidth(0)
 		if a.agentsHasBackgroundAttention(conversation) {
-			ui.Row(c).Size(7, 7).Radius(3.5).Background(t.warning).Shrink(0)
+			ui.Row().Size(7, 7).Radius(3.5).Background(t.warning).Shrink(0)
 		}
 		if n := len(v.conversations); n > 0 && conversation != nil {
-			a.agentCountPill(c, strconv.Itoa(n), gfx.Color{}, gfx.Color{})
+			a.agentCountPill(strconv.Itoa(n), gfx.Color{}, gfx.Color{})
 		}
-		ui.Icon(c, icons.AgentChevronDown).Size(11, 11).Color(t.textMuted).Shrink(0)
+		ui.Icon(icons.AgentChevronDown).Size(11, 11).Color(t.textMuted).Shrink(0)
 	})
 	if switcher.Clicked() {
-		c.After(func() { v.menu, v.switcherQuery = agentsMenuSwitch, "" })
+		ui.After(func() { v.menu, v.switcherQuery = agentsMenuSwitch, "" })
 	}
 	if !open {
 		return
@@ -322,20 +322,27 @@ func (a *App) agentSwitcher(c ui.C, p *project, conversation *agentConversation)
 	stays := true
 	query := &v.switcherQuery
 	spec := ui.PopoverSpec{Align: ui.Start, AlignOffset: -4, Offset: 4, Width: 352, Padding: 1, ConsumeOutsidePress: true}
-	closed := a.agentPopover(c.Part("menu"), switcher, &stays, spec, func() {
+	ui.Part("menu")
+	closed := a.agentPopover(switcher, &stays, spec, func() {
 		t := a.agentTokens()
-		ui.Column(c).FillWidth().Gap(0).Hit(ui.ID(c.Part("menu-content")), i18n.Shared(lang, "desktop.agents.sessions")).Children(func() {
-			ui.Row(c).FillWidth().Height(33).Gap(6).PadX(10).Items(ui.Center).Children(func() {
-				ui.Icon(c, icons.Search).Size(13, 13).Color(t.textMuted)
+		ui.Column().FillWidth().Gap(0).Hit(func() gfx.ID {
+			ui.Part("menu-content")
+			return ui.ID()
+		}(), i18n.Shared(lang, "desktop.agents.sessions")).Children(func() {
+			ui.Row().FillWidth().Height(33).Gap(6).PadX(10).Items(ui.Center).Children(func() {
+				ui.Icon(icons.Search).Size(13, 13).Color(t.textMuted)
 				searchPlaceholder := i18n.Shared(lang, "desktop.agents.switcher.searchPlaceholderOne")
 				if len(v.conversations) != 1 {
 					searchPlaceholder = i18n.SharedFormat(lang, "desktop.agents.switcher.searchPlaceholder", map[string]string{"count": strconv.Itoa(len(v.conversations))})
 				}
-				ui.TextField(c.Key("query"), query, i18n.Shared(lang, "desktop.agents.switcher.search"),
+				ui.Key("query")
+				ui.TextField(query, i18n.Shared(lang, "desktop.agents.switcher.search"),
 					searchPlaceholder).FillWidth().Shrink(1).MinWidth(0).Height(24).Border(0, gfx.Color{}).Background(gfx.Color{})
 			})
-			ui.Row(c.Part("search-divider")).FillWidth().Height(1).Background(t.borderSubtle)
-			ui.Scroll(c.Part("list")).Scrollbars().FillWidth().Gap(2).PadSides(4, 4, 4, 4).MaxHeight(278).Children(func() {
+			ui.Part("search-divider")
+			ui.Row().FillWidth().Height(1).Background(t.borderSubtle)
+			ui.Part("list")
+			ui.Scroll().Scrollbars().FillWidth().Gap(2).PadSides(4, 4, 4, 4).MaxHeight(278).Children(func() {
 				needle := strings.ToLower(strings.TrimSpace(*query))
 				for i, each := range v.conversations {
 					title, name := agentConversationTitle(each), a.agentDisplayName(each.agent.Key())
@@ -346,7 +353,8 @@ func (a *App) agentSwitcher(c ui.C, p *project, conversation *agentConversation)
 					if each.tab != 0 {
 						where = i18n.Shared(lang, "desktop.agents.inEditor")
 					}
-					row := ui.ButtonBase(c.KeyInt(i), title).FillWidth().Height(45.5).PadSides(0, 8, 0, 8).Gap(8).Radius(agentRadiusSM).Items(ui.Center).
+					ui.KeyInt(i)
+					row := ui.ButtonBase(title).FillWidth().Height(45.5).PadSides(0, 8, 0, 8).Gap(8).Radius(agentRadiusSM).Items(ui.Center).
 						Hover(ui.Look{}.Background(t.surfaceHover))
 					ink := t.textPrimary
 					if each == conversation {
@@ -354,10 +362,10 @@ func (a *App) agentSwitcher(c ui.C, p *project, conversation *agentConversation)
 						ink = t.accentText
 					}
 					row.Children(func() {
-						a.agentBadge(c, each.agent.Key())
-						ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(0).Children(func() {
-							ui.Text(c, title).FontSize(12).Weight(gfx.WeightMedium).LineHeight(16.5).Color(ink).Ellipsis()
-							ui.Text(c, i18n.SharedFormat(lang, "desktop.agents.switcher.location", map[string]string{"agent": name, "location": where})).FontSize(11).LineHeight(15).Color(t.textMuted).Ellipsis()
+						a.agentBadge(each.agent.Key())
+						ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(0).Children(func() {
+							ui.Text(title).FontSize(12).Weight(gfx.WeightMedium).LineHeight(16.5).Color(ink).Ellipsis()
+							ui.Text(i18n.SharedFormat(lang, "desktop.agents.switcher.location", map[string]string{"agent": name, "location": where})).FontSize(11).LineHeight(15).Color(t.textMuted).Ellipsis()
 						})
 						if attention := conversationAttention(each); attention != agentAttentionNone {
 							label, fill, border, ink := "", t.surface2, t.border, t.textMuted
@@ -369,13 +377,13 @@ func (a *App) agentSwitcher(c ui.C, p *project, conversation *agentConversation)
 							case agentAttentionWorking:
 								label, fill, border, ink = i18n.Shared(lang, "desktop.agents.working"), t.accentSoft, t.accentBorder, t.accentText
 							}
-							ui.Row(c).Shrink(0).PadX(6).Height(20).Radius(agentRadiusSM).Border(1, border).Background(fill).Items(ui.Center).Children(func() {
-								ui.Text(c, label).FontSize(10).Color(ink)
+							ui.Row().Shrink(0).PadX(6).Height(20).Radius(agentRadiusSM).Border(1, border).Background(fill).Items(ui.Center).Children(func() {
+								ui.Text(label).FontSize(10).Color(ink)
 							})
 						}
 					})
 					if row.Clicked() {
-						c.After(func() {
+						ui.After(func() {
 							a.agentsView.menu = agentsMenuNone
 							if each.tab != 0 {
 								a.openAgentTab(p, each)
@@ -386,17 +394,19 @@ func (a *App) agentSwitcher(c ui.C, p *project, conversation *agentConversation)
 					}
 				}
 			})
-			ui.Row(c.Part("footer-divider")).FillWidth().Height(1).Background(t.borderSubtle)
-			ui.Row(c).FillWidth().Height(40).Gap(6).PadX(6).Items(ui.Center).Children(func() {
+			ui.Part("footer-divider")
+			ui.Row().FillWidth().Height(1).Background(t.borderSubtle)
+			ui.Row().FillWidth().Height(40).Gap(6).PadX(6).Items(ui.Center).Children(func() {
 				newLabel := i18n.Shared(lang, "desktop.agents.new")
-				newButton := ui.ButtonBase(c.Key("new"), newLabel).Grow(1).Height(28).PadX(8).Gap(5).Radius(agentRadiusSM).Background(t.accentSoft).Border(1, t.accentBorder).Color(t.accentText).Items(ui.Center).Justify(ui.Center).
+				ui.Key("new")
+				newButton := ui.ButtonBase(newLabel).Grow(1).Height(28).PadX(8).Gap(5).Radius(agentRadiusSM).Background(t.accentSoft).Border(1, t.accentBorder).Color(t.accentText).Items(ui.Center).Justify(ui.Center).
 					Hover(ui.Look{}.Background(t.accentSoft).Border(t.accentBorder).Color(t.accentText))
 				newButton.Children(func() {
-					ui.Icon(c, icons.Plus).Size(12, 12).Color(t.accentText)
-					ui.Text(c, newLabel).FontSize(11.5).Weight(gfx.WeightMedium).Color(t.accentText)
+					ui.Icon(icons.Plus).Size(12, 12).Color(t.accentText)
+					ui.Text(newLabel).FontSize(11.5).Weight(gfx.WeightMedium).Color(t.accentText)
 				})
 				if newButton.Clicked() {
-					c.After(func() {
+					ui.After(func() {
 						v.menu, v.newMenuInSidebarList = agentsMenuNew, false
 						if conversation != nil && conversation.tab != 0 {
 							v.menu, v.menuFor = agentsMenuTabNew, conversation
@@ -404,14 +414,15 @@ func (a *App) agentSwitcher(c ui.C, p *project, conversation *agentConversation)
 					})
 				}
 				historyLabel := i18n.Shared(lang, "desktop.agents.history")
-				historyButton := ui.ButtonBase(c.Key("history"), historyLabel).Height(28).PadX(8).Gap(5).Radius(agentRadiusSM).Background(t.surface).Border(1, t.border).Color(t.textPrimary).Items(ui.Center).Justify(ui.Center).
+				ui.Key("history")
+				historyButton := ui.ButtonBase(historyLabel).Height(28).PadX(8).Gap(5).Radius(agentRadiusSM).Background(t.surface).Border(1, t.border).Color(t.textPrimary).Items(ui.Center).Justify(ui.Center).
 					Hover(ui.Look{}.Background(t.surfaceHover).Color(t.textPrimary))
 				historyButton.Children(func() {
-					ui.Icon(c, icons.History).Size(12, 12).Color(t.textSecondary)
-					ui.Text(c, historyLabel).FontSize(11.5).Weight(gfx.WeightMedium).Color(t.textPrimary)
+					ui.Icon(icons.History).Size(12, 12).Color(t.textSecondary)
+					ui.Text(historyLabel).FontSize(11.5).Weight(gfx.WeightMedium).Color(t.textPrimary)
 				})
 				if historyButton.Clicked() {
-					c.After(func() {
+					ui.After(func() {
 						if conversation != nil && conversation.tab != 0 {
 							conversation.historyOpen = true
 							a.wantAgentHistory(p)
@@ -431,7 +442,7 @@ func (a *App) agentSwitcher(c ui.C, p *project, conversation *agentConversation)
 // agentTranscriptView declares the transcript's rows, newest at the bottom, centered at the
 // layout's width. It opens at the end and follows new rows while it shows the last one; scrolled
 // up, a button takes it back down.
-func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConversation, layout agentLayout) {
+func (a *App) agentTranscriptView(p *project, conversation *agentConversation, layout agentLayout) {
 	lang := a.language()
 	list := &conversation.list
 	// The list follows its end while it shows it, and a list not laid out yet opens there. The
@@ -452,8 +463,8 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 	if conversation.streamGutter {
 		streamGutter = 7
 	}
-	ui.Column(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
-		area := ui.List(c, list, n, func(row ui.ListRow) {
+	ui.Column().Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
+		area := ui.List(list, n, func(row ui.ListRow) {
 			shown := conversation.rows[row.Index]
 			gapBefore, gapAfter := float32(0), float32(0)
 			if row.Index > 0 {
@@ -487,20 +498,24 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 			row.Element.Column().FillWidth().PadSides(outerTop, rightPad+streamGutter, outerBottom, leftPad).Items(ui.Center)
 			if shown.kind == agentRowTool || shown.kind == agentRowThought {
 				innerTop, innerBottom := padTop-outerTop, padBottom-outerBottom
-				rail := ui.Row(row.C.Part("rail")).FillWidth().MaxWidth(width).Items(ui.Stretch)
+				ui.Part("rail")
+				rail := ui.Row().FillWidth().MaxWidth(width).Items(ui.Stretch)
 				rail.Children(func() {
-					ui.Column(row.C.Part("rail-rule")).Width(1.5).FillHeight().Background(a.agentTokens().borderSubtle).Shrink(0)
-					ui.Column(row.C.Part("rail-content-box")).FillWidth().MinWidth(0).PadSides(innerTop, 0, innerBottom, 10).Children(func() {
-						a.agentRowView(row.C.Part("rail-content"), p, conversation, shown)
+					ui.Part("rail-rule")
+					ui.Column().Width(1.5).FillHeight().Background(a.agentTokens().borderSubtle).Shrink(0)
+					ui.Part("rail-content-box")
+					ui.Column().FillWidth().MinWidth(0).PadSides(innerTop, 0, innerBottom, 10).Children(func() {
+						ui.Part("rail-content")
+						a.agentRowView(p, conversation, shown)
 					})
 				})
 			} else {
-				content := ui.Column(row.C).FillWidth().MinWidth(0)
+				content := ui.Column().FillWidth().MinWidth(0)
 				if width != 0 {
 					content = content.MaxWidth(width)
 				}
 				content.MarginSides(0, right, 0, left)
-				content.Children(func() { a.agentRowView(row.C, p, conversation, shown) })
+				content.Children(func() { a.agentRowView(p, conversation, shown) })
 			}
 		}).Label(i18n.Shared(lang, "desktop.agents.transcript")).Scrollbars().Grow(1).Shrink(1).MinHeight(0).FillWidth().Follow(follow)
 		conversation.transcriptBox = area
@@ -513,7 +528,8 @@ func (a *App) agentTranscriptView(c ui.C, p *project, conversation *agentConvers
 		// Where this paint puts the list, not where the last one left it: a list on its way to
 		// the end shows no button.
 		if scroll := area.ScrollState(); scroll.Max() > 0 && !scroll.Pinned() {
-			a.agentScrollDown(c.Part("down"), conversation)
+			ui.Part("down")
+			a.agentScrollDown(conversation)
 		}
 	})
 }
@@ -547,119 +563,124 @@ func agentStreamSpacing(layout agentLayout) (top, right, bottom, left, turnGap f
 }
 
 // agentScrollDown declares the round button over the transcript that scrolls it to the end.
-func (a *App) agentScrollDown(c ui.C, conversation *agentConversation) {
+func (a *App) agentScrollDown(conversation *agentConversation) {
 	label := i18n.Shared(a.language(), "desktop.agents.scrollToEnd")
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
 	tokens := a.agentTokens()
-	button := ui.ButtonBase(c, label).Absolute().Right(16).Bottom(12).Size(28, 28).Radius(14).
+	button := ui.ButtonBase(label).Absolute().Right(16).Bottom(12).Size(28, 28).Radius(14).
 		Background(tokens.popover).Border(1, tokens.borderStrong).Items(ui.Center).Justify(ui.Center).
 		Hover(ui.Look{}.Border(tokens.accent)).Draw(agentStreamShadow(tokens.shadowFloat, 14)).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring)).Tooltip(label)
 	button.Children(func() {
-		ui.Icon(c, icons.AgentArrowDown).Size(14, 14).Color(tokens.textSecondary).
+		ui.Icon(icons.AgentArrowDown).Size(14, 14).Color(tokens.textSecondary).
 			StateFrom(button).Hover(ui.Look{}.Color(tokens.textPrimary))
 	})
 	if button.Clicked() {
-		c.After(func() { conversation.list.ScrollToEnd() })
+		ui.After(func() { conversation.list.ScrollToEnd() })
 	}
 }
 
 // agentRowView declares one transcript row.
-func (a *App) agentRowView(c ui.C, p *project, conversation *agentConversation, row agentRow) {
+func (a *App) agentRowView(p *project, conversation *agentConversation, row agentRow) {
 	t := conversation.transcript
 	lang := a.language()
 	switch row.kind {
 	case agentRowRecordBefore:
-		a.agentRecordEdge(c, p, conversation.history, true)
+		a.agentRecordEdge(p, conversation.history, true)
 	case agentRowRecordAfter:
-		a.agentRecordEdge(c, p, conversation.history, false)
+		a.agentRecordEdge(p, conversation.history, false)
 	case agentRowGap:
-		a.agentGapRow(c, lang, t)
+		a.agentGapRow(lang, t)
 	case agentRowWorking:
-		ui.Row(c).FillWidth().Height(agentStepHeight).Gap(8).Items(ui.Center).Children(func() {
-			ui.Spinner(c).Size(12, 12)
-			ui.Text(c, i18n.Shared(lang, "desktop.agents.working")).FontSize(agentStepFontSize).Color(a.colors.Subtle)
+		ui.Row().FillWidth().Height(agentStepHeight).Gap(8).Items(ui.Center).Children(func() {
+			ui.Spinner().Size(12, 12)
+			ui.Text(i18n.Shared(lang, "desktop.agents.working")).FontSize(agentStepFontSize).Color(a.colors.Subtle)
 		})
 	case agentRowWorked:
-		a.agentWorkedRow(c, lang, conversation, row)
+		a.agentWorkedRow(lang, conversation, row)
 	case agentRowActions:
-		a.agentActionsRow(c, p, lang, conversation, row)
+		a.agentActionsRow(p, lang, conversation, row)
 	default:
 		entry := t.Entries[row.entry]
 		switch row.kind {
 		case agentRowUser:
-			a.agentUserRow(c, p, conversation, entry)
+			a.agentUserRow(p, conversation, entry)
 		case agentRowReply:
 			complete := entry.Turn == 0 || entry.Turn != t.ActiveTurn
-			a.agentMarkdownBlock(c, a.agentMarkdownOf(conversation, entry.Serial, entry.Text), complete)
+			a.agentMarkdownBlock(a.agentMarkdownOf(conversation, entry.Serial, entry.Text), complete)
 		case agentRowThought:
-			a.agentThoughtRow(c, lang, conversation, entry)
+			a.agentThoughtRow(lang, conversation, entry)
 		case agentRowNotice:
-			a.agentNoticeRow(c, p, lang, conversation, entry)
+			a.agentNoticeRow(p, lang, conversation, entry)
 		case agentRowTool:
-			a.agentToolView(c, p, lang, conversation, entry)
+			a.agentToolView(p, lang, conversation, entry)
 		}
 	}
 }
 
 // agentUserRow draws the selectable prompt and any attachments on the right. The
 // footer takes up space even when hidden, so hovering does not shift the stream.
-func (a *App) agentUserRow(c ui.C, p *project, conversation *agentConversation, entry agents.Entry) {
+func (a *App) agentUserRow(p *project, conversation *agentConversation, entry agents.Entry) {
 	lang, tokens := a.language(), a.agentTokens()
 	share := float32(agentBubbleShare)
 	if conversation.tab != 0 {
 		share = agentBubbleShareWide
 	}
-	row := ui.Column(c).FillWidth().Gap(4).Items(ui.End).
-		HitWith(ui.ID(c.Part("card")), i18n.Shared(lang, "desktop.agents.you"), gfx.HitOptions{Role: gfx.RoleGroup, SkipTab: true})
+	row := ui.Column().FillWidth().Gap(4).Items(ui.End).
+		HitWith(func() gfx.ID {
+			ui.Part("card")
+			return ui.ID()
+		}(), i18n.Shared(lang, "desktop.agents.you"), gfx.HitOptions{Role: gfx.RoleGroup, SkipTab: true})
 	row.Children(func() {
-		bubble := ui.Column(c).MaxWidthPercent(share).Shrink(1).MinWidth(0).Radius(agentUserBubbleRadius).Background(tokens.surface2).
+		bubble := ui.Column().MaxWidthPercent(share).Shrink(1).MinWidth(0).Radius(agentUserBubbleRadius).Background(tokens.surface2).
 			Border(1, tokens.borderSubtle).PadX(12).PadY(9).Gap(7).StateFrom(row).
 			Hover(ui.Look{}.Border(tokens.border))
 		bubble.Children(func() {
 			if len(entry.Attachments) > 0 {
-				a.agentAttachments(c, p, entry.Attachments, nil)
-				a.agentUserText(c, p, conversation, entry)
+				a.agentAttachments(p, entry.Attachments, nil)
+				a.agentUserText(p, conversation, entry)
 			} else if entry.Text != "" {
-				ui.TextSelectionArea(c, conversation.selection(entry.Serial)).Children(func() {
-					ui.Wrap(c, entry.Text).FontSize(13).LineHeight(20.28).Color(tokens.textPrimary)
+				ui.TextSelectionArea(conversation.selection(entry.Serial)).Children(func() {
+					ui.Wrap(entry.Text).FontSize(13).LineHeight(20.28).Color(tokens.textPrimary)
 				})
 			}
 		})
 		shown := ui.Look{}.Opacity(1)
-		foot := ui.Row(c.Part("foot")).Height(22).Gap(8).PadSides(0, 2, 0, 0).Items(ui.Center).Shrink(0).
+		ui.Part("foot")
+		foot := ui.Row().Height(22).Gap(8).PadSides(0, 2, 0, 0).Items(ui.Center).Shrink(0).
 			Opacity(0).StateFrom(row).Hover(shown).Pressed(shown).Focus(shown)
 		foot.Children(func() {
-			if entry.Text != "" && a.agentCopyButton(c.Part("copy"), i18n.Shared(lang, "desktop.agents.copyPrompt")) {
+			ui.Part("copy")
+			if entry.Text != "" && a.agentCopyButton(i18n.Shared(lang, "desktop.agents.copyPrompt")) {
 				text := entry.Text
-				c.After(func() { a.copyAgentText(text) })
+				ui.After(func() { a.copyAgentText(text) })
 			}
 			if started := conversation.turnTimes[entry.Turn].started; !started.IsZero() {
-				ui.Text(c, agentClockTime(a.now(), started)).FontSize(10.5).LineHeight(15.75).Color(tokens.textMuted).Shrink(0)
+				ui.Text(agentClockTime(a.now(), started)).FontSize(10.5).LineHeight(15.75).Color(tokens.textMuted).Shrink(0)
 			}
 		})
 	})
 }
 
 // agentCopyButton draws the text-only action in the prompt footer and reports a click.
-func (a *App) agentCopyButton(c ui.C, label string) bool {
+func (a *App) agentCopyButton(label string) bool {
 	tokens := a.agentTokens()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	button := ui.ButtonBase(c, label).Height(22).PadX(6).Radius(agentRadiusXS).Shrink(0).Items(ui.Center).Tooltip(label).
+	button := ui.ButtonBase(label).Height(22).PadX(6).Radius(agentRadiusXS).Shrink(0).Items(ui.Center).Tooltip(label).
 		Hover(ui.Look{}.Background(tokens.surfaceHover)).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 	button.Children(func() {
-		ui.Text(c, label).FontSize(11).Color(tokens.textMuted).StateFrom(button).Hover(ui.Look{}.Color(tokens.textPrimary))
+		ui.Text(label).FontSize(11).Color(tokens.textMuted).StateFrom(button).Hover(ui.Look{}.Color(tokens.textPrimary))
 	})
 	return button.Clicked()
 }
 
 // agentActionButton declares a small ghost button of icon, with label beside it when withLabel
 // is set, and reports a click on it. Its tooltip is help, or the label of an icon alone.
-func (a *App) agentActionButton(c ui.C, label string, icon gfx.Icon, withLabel bool, help string, disabled bool) bool {
+func (a *App) agentActionButton(label string, icon gfx.Icon, withLabel bool, help string, disabled bool) bool {
 	tones := a.agentTones()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	button := ui.ButtonBase(c, label).Shrink(0).Gap(4).Radius(6).Items(ui.Center).Justify(ui.Center).Disabled(disabled).
+	button := ui.ButtonBase(label).Shrink(0).Gap(4).Radius(6).Items(ui.Center).Justify(ui.Center).Disabled(disabled).
 		Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 	if withLabel {
@@ -680,9 +701,9 @@ func (a *App) agentActionButton(c ui.C, label string, icon gfx.Icon, withLabel b
 	// the hover's.
 	hover := ui.Look{}.Color(a.colors.Text)
 	button.Children(func() {
-		ui.Icon(c, icon).Size(12, 12).Color(a.colors.Subtle).Shrink(0).StateFrom(button).Hover(hover)
+		ui.Icon(icon).Size(12, 12).Color(a.colors.Subtle).Shrink(0).StateFrom(button).Hover(hover)
 		if withLabel {
-			ui.Text(c, label).FontSize(agentActionFontSize).Color(a.colors.Subtle).StateFrom(button).Hover(hover)
+			ui.Text(label).FontSize(agentActionFontSize).Color(a.colors.Subtle).StateFrom(button).Hover(hover)
 		}
 	})
 	return !disabled && button.Clicked()
@@ -690,62 +711,65 @@ func (a *App) agentActionButton(c ui.C, label string, icon gfx.Icon, withLabel b
 
 // agentRowHead is the quiet button that heads a row which opens and folds: a turn's work, a
 // thought or a step's output. Its children follow.
-func (a *App) agentRowHead(c ui.C, label string) ui.Box {
+func (a *App) agentRowHead(label string) ui.Box {
 	tones := a.agentTones()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	return ui.ButtonBase(c, label).Height(agentRowHeadHeight).Shrink(1).MinWidth(0).PadX(7).Gap(6).Radius(6).Items(ui.Center).
+	return ui.ButtonBase(label).Height(agentRowHeadHeight).Shrink(1).MinWidth(0).PadX(7).Gap(6).Radius(6).Items(ui.Center).
 		Hover(ui.Look{}.Background(tones.hover)).Pressed(ui.Look{}.Background(tones.active)).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 }
 
 // agentChevron declares the chevron of a head that opens, size across, pointing down while open.
-func (a *App) agentChevron(c ui.C, open bool, size float32) {
+func (a *App) agentChevron(open bool, size float32) {
 	chevron := icons.ChevronRight
 	if open {
 		chevron = icons.ChevronDown
 	}
-	ui.Icon(c, chevron).Size(size, size).Color(a.agentTokens().textMuted).Shrink(0)
+	ui.Icon(chevron).Size(size, size).Color(a.agentTokens().textMuted).Shrink(0)
 }
 
 // agentStepCard is the card a step shows in: a command run, a thought opened or a step's output.
 // Its children follow.
-func (a *App) agentStepCard(c ui.C) ui.Box {
+func (a *App) agentStepCard() ui.Box {
 	tokens := a.agentTokens()
-	return ui.Column(c).FillWidth().Radius(agentRadiusMD).Border(1, tokens.border).Background(tokens.elevated).Clip()
+	return ui.Column().FillWidth().Radius(agentRadiusMD).Border(1, tokens.border).Background(tokens.elevated).Clip()
 }
 
 // agentThoughtRow declares the agent's reasoning on its turn's rail: a quiet toggle that opens
 // into the text, in a card.
-func (a *App) agentThoughtRow(c ui.C, lang i18n.Language, conversation *agentConversation, entry agents.Entry) {
+func (a *App) agentThoughtRow(lang i18n.Language, conversation *agentConversation, entry agents.Entry) {
 	tokens := a.agentTokens()
 	open := conversation.expanded[entry.Serial]
 	label := i18n.Shared(lang, "desktop.agents.thinking")
-	ui.Column(c).FillWidth().Gap(4).Children(func() {
-		ui.Row(c).FillWidth().Children(func() {
+	ui.Column().FillWidth().Gap(4).Children(func() {
+		ui.Row().FillWidth().Children(func() {
 			focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-			head := ui.ButtonBase(c.Part("head"), label).Shrink(1).MinWidth(0).PadSides(3, 6, 3, 6).
+			ui.Part("head")
+			head := ui.ButtonBase(label).Shrink(1).MinWidth(0).PadSides(3, 6, 3, 6).
 				MarginLeft(-6).Radius(agentRadiusXS).Gap(5).Items(ui.Center).
 				Hover(ui.Look{}.Background(tokens.surfaceHover)).
 				Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 			head.Children(func() {
-				ui.Icon(c, icons.Sparkles).Size(9.5, 14.5).Color(tokens.purpleText).Shrink(0)
-				ui.Text(c, label).FontSize(agentStepFontSize).LineHeight(agentWorkedTitleLine).Color(tokens.textSecondary).
+				ui.Icon(icons.Sparkles).Size(9.5, 14.5).Color(tokens.purpleText).Shrink(0)
+				ui.Text(label).FontSize(agentStepFontSize).LineHeight(agentWorkedTitleLine).Color(tokens.textSecondary).
 					StateFrom(head).Hover(ui.Look{}.Color(tokens.textPrimary)).Ellipsis().Shrink(1).MinWidth(0)
 				chevron := icons.ChevronRight
 				if open {
 					chevron = icons.ChevronDown
 				}
-				ui.Icon(c, chevron).Size(10, 10).Color(tokens.textSecondary).StateFrom(head).Hover(ui.Look{}.Color(tokens.textPrimary)).Shrink(0)
+				ui.Icon(chevron).Size(10, 10).Color(tokens.textSecondary).StateFrom(head).Hover(ui.Look{}.Color(tokens.textPrimary)).Shrink(0)
 			})
 			if head.Clicked() {
 				serial := entry.Serial
-				c.After(func() { conversation.toggleExpanded(serial) })
+				ui.After(func() { conversation.toggleExpanded(serial) })
 			}
 		})
 		if open {
-			ui.Column(c.Part("body")).FillWidth().Radius(agentRadiusMD).Border(1, tokens.borderSubtle).Background(tokens.elevated).Children(func() {
-				ui.TextSelectionArea(c.Part("body-text"), conversation.selection(entry.Serial)).FillWidth().PadX(10).PadY(8).Children(func() {
-					ui.Paragraph(c, entry.Text, 0).FontSize(agentStepFontSize).LineHeight(agentThoughtLine).Color(tokens.textSecondary)
+			ui.Part("body")
+			ui.Column().FillWidth().Radius(agentRadiusMD).Border(1, tokens.borderSubtle).Background(tokens.elevated).Children(func() {
+				ui.Part("body-text")
+				ui.TextSelectionArea(conversation.selection(entry.Serial)).FillWidth().PadX(10).PadY(8).Children(func() {
+					ui.Paragraph(entry.Text, 0).FontSize(agentStepFontSize).LineHeight(agentThoughtLine).Color(tokens.textSecondary)
 				})
 			})
 		}
@@ -753,7 +777,7 @@ func (a *App) agentThoughtRow(c ui.C, lang i18n.Language, conversation *agentCon
 }
 
 // agentNoticeRow declares a notice: the backend's text, or why a turn did not complete.
-func (a *App) agentNoticeRow(c ui.C, p *project, lang i18n.Language, conversation *agentConversation, entry agents.Entry) {
+func (a *App) agentNoticeRow(p *project, lang i18n.Language, conversation *agentConversation, entry agents.Entry) {
 	color := a.colors.Subtle
 	if entry.Level == "warning" || entry.Level == "error" {
 		color = a.colors.Warning
@@ -766,15 +790,17 @@ func (a *App) agentNoticeRow(c ui.C, p *project, lang i18n.Language, conversatio
 	if text == "" {
 		text = agentNoticeText(lang, entry.Code)
 	}
-	ui.Row(c).FillWidth().Gap(6).Items(ui.Start).Children(func() {
-		ui.Icon(c, icons.CircleAlert).Size(13, 13).Color(color).Shrink(0)
+	ui.Row().FillWidth().Gap(6).Items(ui.Start).Children(func() {
+		ui.Icon(icons.CircleAlert).Size(13, 13).Color(color).Shrink(0)
 		if !update {
-			ui.Wrap(c, text).FontSize(a.theme.Metrics.FontSizeS).Color(color).Grow(1).Shrink(1)
+			ui.Wrap(text).FontSize(a.theme.Metrics.FontSizeS).Color(color).Grow(1).Shrink(1)
 			return
 		}
-		ui.Column(c.Part("cli-recovery")).Items(ui.Start).Gap(5).Grow(1).Shrink(1).Children(func() {
-			ui.Wrap(c, text).FontSize(a.theme.Metrics.FontSizeS).Color(color).FillWidth()
-			if ui.Button(c.Part("update-cli"), i18n.SharedFormat(lang, "desktop.agents.cliRecovery.action", map[string]string{"agent": conversation.agent.DisplayName})).Outline().Small().Clicked() {
+		ui.Part("cli-recovery")
+		ui.Column().Items(ui.Start).Gap(5).Grow(1).Shrink(1).Children(func() {
+			ui.Wrap(text).FontSize(a.theme.Metrics.FontSizeS).Color(color).FillWidth()
+			ui.Part("update-cli")
+			if ui.Button(i18n.SharedFormat(lang, "desktop.agents.cliRecovery.action", map[string]string{"agent": conversation.agent.DisplayName})).Outline().Small().Clicked() {
 				a.openCLIRecovery(recovery)
 			}
 		})
@@ -806,21 +832,21 @@ func agentToolIcon(kind string) gfx.Icon {
 
 // agentToolState declares the state of a tool call: a spinner while it runs, a mark when it
 // failed, nothing once it completed. The state's words are its tooltip.
-func (a *App) agentToolState(c ui.C, lang i18n.Language, status string) {
+func (a *App) agentToolState(lang i18n.Language, status string) {
 	running := status == "pending" || status == "inProgress"
 	if !running && status != "failed" {
 		return
 	}
 	// Tooltip needs an element with an identity: the mark is a status the pointer can rest on.
 	label := agentToolStatus(lang, status)
-	sk := c.Part("state")
-	ui.Row(sk).Shrink(0).Items(ui.Center).
-		HitWith(ui.ID(sk), label, gfx.HitOptions{Role: gfx.RoleStatus, SkipFocus: true}).
+	ui.Part("state")
+	ui.Row().Shrink(0).Items(ui.Center).
+		HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleStatus, SkipFocus: true}).
 		Tooltip(label).Children(func() {
 		if running {
-			ui.Spinner(c).Size(11, 11)
+			ui.Spinner().Size(11, 11)
 		} else {
-			ui.Icon(c, icons.CircleX).Size(12, 12).Color(a.colors.Warning).Shrink(0)
+			ui.Icon(icons.CircleX).Size(12, 12).Color(a.colors.Warning).Shrink(0)
 		}
 	})
 }
@@ -858,9 +884,9 @@ func agentToolTitle(lang i18n.Language, entry agents.Entry) string {
 // agentToolView declares a tool call on its turn's rail. A command shows in a card of its own. A
 // call that reads or changes files says what it did beside a pill for each file, which opens it;
 // another says what it did and its title. Output a call has opens under it in a card.
-func (a *App) agentToolView(c ui.C, p *project, lang i18n.Language, conversation *agentConversation, entry agents.Entry) {
+func (a *App) agentToolView(p *project, lang i18n.Language, conversation *agentConversation, entry agents.Entry) {
 	if entry.ToolKind == "execute" {
-		a.agentCommandCard(c, p, lang, conversation, entry)
+		a.agentCommandCard(p, lang, conversation, entry)
 		return
 	}
 	tokens := a.agentTokens()
@@ -871,7 +897,7 @@ func (a *App) agentToolView(c ui.C, p *project, lang i18n.Language, conversation
 	diff := a.ensureAgentEntryDiff(p, conversation, entry)
 	counts := func() {
 		if diff != nil && diff.ready {
-			a.agentDiffCounts(c, diff.file.Additions, diff.file.Deletions)
+			a.agentDiffCounts(diff.file.Additions, diff.file.Deletions)
 		}
 	}
 	verb := agentStepVerb(lang, entry.ToolKind)
@@ -885,47 +911,50 @@ func (a *App) agentToolView(c ui.C, p *project, lang i18n.Language, conversation
 	title := agentToolTitle(lang, entry)
 	toggle := func() {
 		serial := entry.Serial
-		c.After(func() { conversation.toggleExpanded(serial) })
+		ui.After(func() { conversation.toggleExpanded(serial) })
 	}
-	ui.Column(c).FillWidth().Gap(6).EllipsisTooltip(false).Children(func() {
+	ui.Column().FillWidth().Gap(6).EllipsisTooltip(false).Children(func() {
 		if len(files) > 0 {
 			home, _ := os.UserHomeDir()
 			dir := agentFileDir(p, conversation)
-			ui.Flow(c).FillWidth().MinHeight(24).Gap(6).LineGap(6).Items(ui.Center).Children(func() {
-				ui.Row(c).Height(24).Items(ui.Center).Shrink(0).Children(func() {
-					ui.Text(c, verb).FontSize(agentStepFontSize).Color(tokens.textMuted)
+			ui.Flow().FillWidth().MinHeight(24).Gap(6).LineGap(6).Items(ui.Center).Children(func() {
+				ui.Row().Height(24).Items(ui.Center).Shrink(0).Children(func() {
+					ui.Text(verb).FontSize(agentStepFontSize).Color(tokens.textMuted)
 				})
 				for i, location := range files {
-					a.agentFilePill(c.KeyInt(i), p, dir, home, location)
+					ui.KeyInt(i)
+					a.agentFilePill(p, dir, home, location)
 				}
 				counts()
-				a.agentToolState(c, lang, entry.Status)
+				a.agentToolState(lang, entry.Status)
 				if hasBody {
-					button := a.agentRowHead(c.Part("output"), i18n.Shared(lang, "desktop.agents.step.output")).
+					ui.Part("output")
+					button := a.agentRowHead(i18n.Shared(lang, "desktop.agents.step.output")).
 						Size(agentStepHeight, agentStepHeight).PadX(0).Justify(ui.Center).Tooltip(i18n.Shared(lang, "desktop.agents.step.output"))
-					button.Children(func() { a.agentChevron(c, open, 11) })
+					button.Children(func() { a.agentChevron(open, 11) })
 					if button.Clicked() {
 						toggle()
 					}
 				}
 			})
 		} else {
-			ui.Row(c).FillWidth().Children(func() {
-				line := ui.Row(c).Height(24).Shrink(1).MinWidth(0).Gap(6).Items(ui.Center)
+			ui.Row().FillWidth().Children(func() {
+				line := ui.Row().Height(24).Shrink(1).MinWidth(0).Gap(6).Items(ui.Center)
 				if hasBody {
-					line = a.agentRowHead(c.Part("head"), title).Height(24).Gap(6).PadSides(0, 6, 0, 0)
+					ui.Part("head")
+					line = a.agentRowHead(title).Height(24).Gap(6).PadSides(0, 6, 0, 0)
 				}
 				line.Children(func() {
 					if verb != "" {
-						ui.Text(c, verb).FontSize(agentStepFontSize).Color(tokens.textMuted).Shrink(0)
+						ui.Text(verb).FontSize(agentStepFontSize).Color(tokens.textMuted).Shrink(0)
 					} else {
-						ui.Icon(c, agentToolIcon(entry.ToolKind)).Size(12, 12).Color(tokens.textMuted).Shrink(0)
+						ui.Icon(agentToolIcon(entry.ToolKind)).Size(12, 12).Color(tokens.textMuted).Shrink(0)
 					}
-					ui.Text(c, title).FontSize(agentStepFontSize).Color(tokens.textSecondary).Ellipsis().Shrink(1).MinWidth(0)
+					ui.Text(title).FontSize(agentStepFontSize).Color(tokens.textSecondary).Ellipsis().Shrink(1).MinWidth(0)
 					counts()
-					a.agentToolState(c, lang, entry.Status)
+					a.agentToolState(lang, entry.Status)
 					if hasBody {
-						a.agentChevron(c, open, 11)
+						a.agentChevron(open, 11)
 					}
 				})
 				if hasBody && line.Clicked() {
@@ -934,12 +963,12 @@ func (a *App) agentToolView(c ui.C, p *project, lang i18n.Language, conversation
 			})
 		}
 		if open && diff != nil {
-			a.agentToolDiffPreview(c, p, lang, conversation, entry, diff, agentDiffPreviewHeight)
+			a.agentToolDiffPreview(p, lang, conversation, entry, diff, agentDiffPreviewHeight)
 		}
 		if open && output != "" {
-			a.agentStepCard(c).Children(func() {
-				ui.Column(c).FillWidth().PadX(10).PadY(7).Children(func() {
-					a.agentToolOutput(c, lang, conversation, entry, output)
+			a.agentStepCard().Children(func() {
+				ui.Column().FillWidth().PadX(10).PadY(7).Children(func() {
+					a.agentToolOutput(lang, conversation, entry, output)
 				})
 			})
 		}
@@ -948,18 +977,20 @@ func (a *App) agentToolView(c ui.C, p *project, lang i18n.Language, conversation
 
 // agentToolOutput uses the same selectable virtual text viewport as the console. A tool's
 // first opening shows its tail; scrolling up detaches it from later output.
-func (a *App) agentToolOutput(c ui.C, lang i18n.Language, conversation *agentConversation, entry agents.Entry, output string) {
+func (a *App) agentToolOutput(lang i18n.Language, conversation *agentConversation, entry agents.Entry, output string) {
 	state := conversation.toolOutput(entry.Serial, output)
-	state.view.Declare(c.Part("output-scroll"), textview.Spec{
+	ui.Part("output-scroll")
+	state.view.Declare(textview.Spec{
 		Label: i18n.Shared(lang, "desktop.agents.step.output"), Source: state.lines,
 		Font:       gfx.TextStyle{Size: agentCommandFontSize, Mono: true, Color: a.colors.Subtle},
 		LineHeight: agentCommandFontSize * 1.5, Selection: a.colors.Selection,
 		Scroll: true, Follow: true, Wrap: true, Revision: state.revision, Copy: a.copyAgentText,
 	}).EllipsisTooltip(false).FillWidth().MaxHeight(agentOutputScrollHeight)
-	ui.Row(c).FillWidth().Gap(8).Items(ui.Center).PadSides(4, 0, 0, 0).Children(func() {
-		ui.Spacer(c)
-		if a.agentActionButton(c.Part("output-copy"), i18n.Shared(lang, "desktop.agents.output.copy"), icons.Copy, false, "", false) {
-			c.After(func() { a.copyAgentText(output) })
+	ui.Row().FillWidth().Gap(8).Items(ui.Center).PadSides(4, 0, 0, 0).Children(func() {
+		ui.Spacer()
+		ui.Part("output-copy")
+		if a.agentActionButton(i18n.Shared(lang, "desktop.agents.output.copy"), icons.Copy, false, "", false) {
+			ui.After(func() { a.copyAgentText(output) })
 		}
 	})
 }
@@ -969,28 +1000,29 @@ func (a *App) agentToolOutput(c ui.C, lang i18n.Language, conversation *agentCon
 // command colored as a shell script and, under a rule, the end of its output. When the backend
 // sent the command apart from the title, the head says what the command was for in the title's
 // words and only the card shows the command; otherwise the head shows the title as the command.
-func (a *App) agentCommandCard(c ui.C, p *project, lang i18n.Language, conversation *agentConversation, entry agents.Entry) {
+func (a *App) agentCommandCard(p *project, lang i18n.Language, conversation *agentConversation, entry agents.Entry) {
 	tones := a.agentTones()
 	title := agentToolTitle(lang, entry)
 	command, described := agentCommandOf(entry), entry.Command != ""
 	output := strings.TrimRight(entry.Output, "\n")
 	open := conversation.expanded[entry.Serial]
-	ui.Column(c).FillWidth().Gap(6).EllipsisTooltip(false).Children(func() {
-		ui.Row(c).FillWidth().Children(func() {
-			head := a.agentRowHead(c.Part("head"), title).Height(agentStepHeight).PadSides(0, 6, 0, 0)
+	ui.Column().FillWidth().Gap(6).EllipsisTooltip(false).Children(func() {
+		ui.Row().FillWidth().Children(func() {
+			ui.Part("head")
+			head := a.agentRowHead(title).Height(agentStepHeight).PadSides(0, 6, 0, 0)
 			head.Children(func() {
-				ui.Text(c, agentStepVerb(lang, entry.ToolKind)).FontSize(agentStepFontSize).Color(a.colors.Subtle).Shrink(0)
+				ui.Text(agentStepVerb(lang, entry.ToolKind)).FontSize(agentStepFontSize).Color(a.colors.Subtle).Shrink(0)
 				if described {
-					ui.Text(c, agentOneLine(title)).FontSize(agentStepFontSize).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+					ui.Text(agentOneLine(title)).FontSize(agentStepFontSize).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
 				} else {
-					ui.Text(c, agentOneLine(title)).FontSize(agentCommandFontSize).Mono().Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+					ui.Text(agentOneLine(title)).FontSize(agentCommandFontSize).Mono().Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
 				}
-				a.agentToolState(c, lang, entry.Status)
-				a.agentChevron(c, open, 11)
+				a.agentToolState(lang, entry.Status)
+				a.agentChevron(open, 11)
 			})
 			if head.Clicked() {
 				serial := entry.Serial
-				c.After(func() { conversation.toggleExpanded(serial) })
+				ui.After(func() { conversation.toggleExpanded(serial) })
 			}
 		})
 		if !open {
@@ -1004,21 +1036,22 @@ func (a *App) agentCommandCard(c ui.C, p *project, lang i18n.Language, conversat
 		// A tool call has no reply of its own, so its serial keys the view of its command.
 		md := a.agentMarkdownOf(conversation, entry.Serial, agentShellBlock(command))
 		md.bare = true
-		a.agentStepCard(c).Children(func() {
+		a.agentStepCard().Children(func() {
 			// The prompt leads the command's first line, at the size of the block's code and as
 			// far down as the block puts its first line; the command's next lines hang under its
 			// first.
-			ui.Row(c).FillWidth().Items(ui.Start).Children(func() {
-				ui.Text(c, prompt).FontSize(max(a.theme.Metrics.FontSizeM-1, 9)).Mono().Color(a.colors.Subtle).
+			ui.Row().FillWidth().Items(ui.Start).Children(func() {
+				ui.Text(prompt).FontSize(max(a.theme.Metrics.FontSizeM-1, 9)).Mono().Color(a.colors.Subtle).
 					PadSides(agentCommandPadY, 0, 0, 10).Ellipsis().MaxWidth(agentPromptFolderWidth).Shrink(0)
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-					a.agentMarkdownBlock(c.Part("command"), md, true)
+				ui.Column().Grow(1).Shrink(1).MinWidth(0).Children(func() {
+					ui.Part("command")
+					a.agentMarkdownBlock(md, true)
 				})
 			})
 			if output != "" {
-				ui.Column(c).FillWidth().Height(1).Background(tones.line)
-				ui.Column(c).FillWidth().PadSides(7, 10, 9, 10).Children(func() {
-					a.agentToolOutput(c, lang, conversation, entry, output)
+				ui.Column().FillWidth().Height(1).Background(tones.line)
+				ui.Column().FillWidth().PadSides(7, 10, 9, 10).Children(func() {
+					a.agentToolOutput(lang, conversation, entry, output)
 				})
 			}
 		})
@@ -1077,32 +1110,32 @@ func agentPromptFolder(root, home string) string {
 
 // agentFilePill declares the pill of a file a step touched: the badge of its kind, its name and
 // the line, opening the file there. Its tooltip is where the file is, home written as ~.
-func (a *App) agentFilePill(c ui.C, p *project, dir, home string, location agents.ToolLocation) {
+func (a *App) agentFilePill(p *project, dir, home string, location agents.ToolLocation) {
 	tokens := a.agentTokens()
 	location.Path = agentFilePath(dir, location.Path)
 	name := filepath.Base(location.Path)
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	pill := ui.ButtonBase(c, name).Height(22).PadX(7).Gap(5).Radius(agentRadiusXS).Shrink(1).MinWidth(0).Items(ui.Center).
+	pill := ui.ButtonBase(name).Height(22).PadX(7).Gap(5).Radius(agentRadiusXS).Shrink(1).MinWidth(0).Items(ui.Center).
 		Border(1, tokens.borderSubtle).Background(tokens.surface).
 		Hover(ui.Look{}.Border(tokens.accentBorder).Background(tokens.accentSoft)).
 		Pressed(ui.Look{}.Border(tokens.accentBorder).Background(tokens.accentSoft)).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring)).Tooltip(agentHomePath(agentShownPath(p, location.Path), home))
 	pill.Children(func() {
 		if tag, fill, ink, ok := a.agentFileBadge(name); ok {
-			ui.Row(c).Shrink(0).PadX(4).PadY(1).Radius(agentRadiusXS).Background(fill).Children(func() {
-				ui.Text(c, tag).FontSize(9.5).Weight(gfx.WeightBold).Mono().Color(ink)
+			ui.Row().Shrink(0).PadX(4).PadY(1).Radius(agentRadiusXS).Background(fill).Children(func() {
+				ui.Text(tag).FontSize(9.5).Weight(gfx.WeightBold).Mono().Color(ink)
 			})
 		}
-		ui.Text(c, name).FontSize(11).Mono().Color(tokens.textPrimary).StateFrom(pill).Hover(ui.Look{}.Color(tokens.accentText)).
+		ui.Text(name).FontSize(11).Mono().Color(tokens.textPrimary).StateFrom(pill).Hover(ui.Look{}.Color(tokens.accentText)).
 			Pressed(ui.Look{}.Color(tokens.accentText)).Ellipsis().Shrink(1).MinWidth(0)
 		if location.Line > 0 {
 			// i18n-exempt: identifier: source line number anchor prefix
-			ui.Text(c, "#L"+strconv.FormatUint(location.Line, 10)).FontSize(10.5).Mono().Color(tokens.textMuted).Shrink(0)
+			ui.Text("#L" + strconv.FormatUint(location.Line, 10)).FontSize(10.5).Mono().Color(tokens.textMuted).Shrink(0)
 		}
 	})
 	if pill.Clicked() {
 		path, line := location.Path, int(location.Line)
-		c.After(func() { a.openAgentFile(p, path, line) })
+		ui.After(func() { a.openAgentFile(p, path, line) })
 	}
 }
 
@@ -1155,7 +1188,7 @@ func agentStepCount(entries []agents.Entry) int {
 // how long it worked on a line of its own and what kinds of steps it took on a quiet line below;
 // one not timed says only the kinds. Its steps before its last reply show under these lines, and
 // a click on the head folds them there or shows them again. While the turn runs a spinner leads the kinds and its steps show.
-func (a *App) agentWorkedRow(c ui.C, lang i18n.Language, conversation *agentConversation, row agentRow) {
+func (a *App) agentWorkedRow(lang i18n.Language, conversation *agentConversation, row agentRow) {
 	tokens := a.agentTokens()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
 	entries := conversation.transcript.Entries
@@ -1167,41 +1200,45 @@ func (a *App) agentWorkedRow(c ui.C, lang i18n.Language, conversation *agentConv
 	}
 	took, timed := conversation.worked(row.turn)
 	kinds := agentActivityKinds(lang, steps)
-	ui.Row(c).FillWidth().Items(ui.Center).Children(func() {
+	ui.Row().FillWidth().Items(ui.Center).Children(func() {
 		if live {
 			if agentStepCount(steps) == 0 {
 				kinds = i18n.Shared(lang, "desktop.agents.working")
 			}
-			ui.Row(c).Height(agentRowHeadHeight).Shrink(1).MinWidth(0).PadX(7).Gap(6).Items(ui.Center).Children(func() {
-				ui.Spinner(c).Size(12, 12)
-				ui.Text(c, kinds).FontSize(agentStepFontSize).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
+			ui.Row().Height(agentRowHeadHeight).Shrink(1).MinWidth(0).PadX(7).Gap(6).Items(ui.Center).Children(func() {
+				ui.Spinner().Size(12, 12)
+				ui.Text(kinds).FontSize(agentStepFontSize).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
 			})
 			return
 		}
 		open := !conversation.folded[row.turn]
-		rowBox := ui.Row(c).FillWidth().Items(ui.Start).MarginTop(agentWorkedHeadNudge)
+		rowBox := ui.Row().FillWidth().Items(ui.Start).MarginTop(agentWorkedHeadNudge)
 		rowBox.Children(func() {
-			head := ui.Column(c.Part("head")).FillWidth().MinWidth(0).PadSides(4, 7, 4, 7).Gap(1).Radius(agentRadiusSM).
-				Hit(ui.ID(c.Part("head")), agentActivityLabel(lang, steps, took, timed)).
+			ui.Part("head")
+			head := ui.Column().FillWidth().MinWidth(0).PadSides(4, 7, 4, 7).Gap(1).Radius(agentRadiusSM).
+				Hit(func() gfx.ID {
+					ui.Part("head")
+					return ui.ID()
+				}(), agentActivityLabel(lang, steps, took, timed)).
 				Hover(ui.Look{}.Background(tokens.surfaceHover)).Pressed(ui.Look{}.Background(tokens.surfaceActive)).
 				Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 			head.Children(func() {
-				ui.Row(c).Gap(6).Items(ui.Center).Children(func() {
+				ui.Row().Gap(6).Items(ui.Center).Children(func() {
 					if timed {
-						ui.Text(c, agentWorkedFor(lang, took)).FontSize(agentStepFontSize).LineHeight(agentWorkedTitleLine).Weight(gfx.WeightMedium).
+						ui.Text(agentWorkedFor(lang, took)).FontSize(agentStepFontSize).LineHeight(agentWorkedTitleLine).Weight(gfx.WeightMedium).
 							Color(tokens.textSecondary).Ellipsis().Shrink(1).MinWidth(0)
 					} else {
-						ui.Text(c, kinds).FontSize(agentStepFontSize).LineHeight(agentWorkedTitleLine).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
+						ui.Text(kinds).FontSize(agentStepFontSize).LineHeight(agentWorkedTitleLine).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
 					}
-					a.agentChevron(c, open, 11)
+					a.agentChevron(open, 11)
 				})
 				if timed {
-					ui.Text(c, kinds).FontSize(agentStepFontSize - 1).LineHeight(agentWorkedSubLine).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
+					ui.Text(kinds).FontSize(agentStepFontSize - 1).LineHeight(agentWorkedSubLine).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
 				}
 			})
 			if head.Clicked() {
 				turn := row.turn
-				c.After(func() { conversation.toggleFolded(turn) })
+				ui.After(func() { conversation.toggleFolded(turn) })
 			}
 		})
 	})
@@ -1296,20 +1333,21 @@ func agentDuration(lang i18n.Language, took time.Duration) string {
 // agentActionsRow declares what follows a completed turn's last reply: the card of the files the
 // turn changed, each opening the file, then the buttons that copy the reply and, after the last
 // prompt, send that prompt again, and when the turn ended.
-func (a *App) agentActionsRow(c ui.C, p *project, lang i18n.Language, conversation *agentConversation, row agentRow) {
+func (a *App) agentActionsRow(p *project, lang i18n.Language, conversation *agentConversation, row agentRow) {
 	t := conversation.transcript
 	turnEntries := t.Entries[row.from : row.from+row.count]
 	files := t.Files.Spans[t.Entries[row.from].Serial]
 	reply := t.Entries[row.entry].Text
 	tokens := a.agentTokens()
-	ui.Column(c).FillWidth().Gap(6).Children(func() {
+	ui.Column().FillWidth().Gap(6).Children(func() {
 		if len(files) > 0 {
-			ui.Column(c.Part("changed")).FillWidth().Radius(agentRadiusMD).Border(1, tokens.borderSubtle).Background(tokens.elevated).
+			ui.Part("changed")
+			ui.Column().FillWidth().Radius(agentRadiusMD).Border(1, tokens.borderSubtle).Background(tokens.elevated).
 				Clip().Children(func() {
-				ui.Row(c).FillWidth().Height(35).PadSides(6, 10, 6, 10).Items(ui.Center).Background(tokens.surface).DrawOver(func(dc *ui.DrawContext) {
+				ui.Row().FillWidth().Height(35).PadSides(6, 10, 6, 10).Items(ui.Center).Background(tokens.surface).DrawOver(func(dc *ui.DrawContext) {
 					dc.Canvas.Fill(gfx.Rect{X: dc.Rect.X, Y: dc.Rect.Y + dc.Rect.Height - 1, Width: dc.Rect.Width, Height: 1}, tokens.borderSubtle)
 				}).Children(func() {
-					ui.Text(c, i18n.SharedFormat(lang, "desktop.agents.changedFiles", map[string]string{"count": strconv.Itoa(len(files))})).
+					ui.Text(i18n.SharedFormat(lang, "desktop.agents.changedFiles", map[string]string{"count": strconv.Itoa(len(files))})).
 						FontSize(11.5).Weight(gfx.WeightMedium).Color(tokens.textSecondary).Ellipsis().Shrink(1).MinWidth(0)
 				})
 				for i, path := range files {
@@ -1319,61 +1357,66 @@ func (a *App) agentActionsRow(c ui.C, p *project, lang i18n.Language, conversati
 					shown := agentShownPath(p, path)
 					added, deleted, counted := a.agentFileDiffStats(p, conversation, turnEntries, path)
 					help := i18n.SharedFormat(lang, "desktop.agents.stream2.openDiffOf", map[string]string{"path": path})
-					ui.Column(c.KeyInt(i)).FillWidth().Children(func() {
-						file := ui.ButtonBase(c.Part("diff"), shown).FillWidth().Height(29.25).PadSides(6, 10, 6, 10).
+					ui.KeyInt(i)
+					ui.Column().FillWidth().Children(func() {
+						ui.Part("diff")
+						file := ui.ButtonBase(shown).FillWidth().Height(29.25).PadSides(6, 10, 6, 10).
 							Gap(8).Items(ui.Center).Justify(ui.Between).Hover(ui.Look{}.Background(tokens.surfaceHover)).Tooltip(help)
 						file.Children(func() {
-							ui.Row(c).Gap(6).Items(ui.Center).Shrink(1).MinWidth(0).Children(func() {
-								a.agentFileBadgeBox(c, path)
-								ui.Text(c, shown).FontSize(11.5).Weight(gfx.WeightMedium).Mono().Color(tokens.textPrimary).Ellipsis().Shrink(1).MinWidth(0)
+							ui.Row().Gap(6).Items(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+								a.agentFileBadgeBox(path)
+								ui.Text(shown).FontSize(11.5).Weight(gfx.WeightMedium).Mono().Color(tokens.textPrimary).Ellipsis().Shrink(1).MinWidth(0)
 							})
-							ui.Row(c).Gap(4).Items(ui.Center).Shrink(0).Children(func() {
+							ui.Row().Gap(4).Items(ui.Center).Shrink(0).Children(func() {
 								label := i18n.Shared(lang, "desktop.agents.diff.openFile")
 								visible := ui.Look{}.Opacity(1)
-								open := ui.ButtonBase(c.Part("open-file"), label).Size(17, 17).Radius(agentRadiusXS).
+								ui.Part("open-file")
+								open := ui.ButtonBase(label).Size(17, 17).Radius(agentRadiusXS).
 									Items(ui.Center).Justify(ui.Center).Opacity(0).StateFrom(file).Hover(visible).Focused(visible).Tooltip(label)
-								open.Children(func() { ui.Icon(c, icons.ArrowUpRight).Size(12, 12).Color(tokens.textSecondary) })
+								open.Children(func() { ui.Icon(icons.ArrowUpRight).Size(12, 12).Color(tokens.textSecondary) })
 								if open.Clicked() {
-									c.After(func() { a.openAgentFile(p, path, 0) })
+									ui.After(func() { a.openAgentFile(p, path, 0) })
 								}
 								if counted {
-									a.agentDiffCounts(c, added, deleted)
+									a.agentDiffCounts(added, deleted)
 								}
 							})
 						})
 						if file.Clicked() {
-							c.After(func() { a.openAgentChangedFileDiff(p, conversation, path, files) })
+							ui.After(func() { a.openAgentChangedFileDiff(p, conversation, path, files) })
 						}
 					})
 				}
 			})
 		}
-		ui.Row(c).FillWidth().PadSides(2, 0, 0, 0).Gap(8).Items(ui.Center).Children(func() {
-			ui.Row(c).Gap(4).Items(ui.Center).Children(func() {
-				if a.agentFootAction(c.Part("copy"), i18n.Shared(lang, "desktop.agents.copyReply"), "", reply == "") {
-					c.After(func() { a.copyAgentText(reply) })
+		ui.Row().FillWidth().PadSides(2, 0, 0, 0).Gap(8).Items(ui.Center).Children(func() {
+			ui.Row().Gap(4).Items(ui.Center).Children(func() {
+				ui.Part("copy")
+				if a.agentFootAction(i18n.Shared(lang, "desktop.agents.copyReply"), "", reply == "") {
+					ui.After(func() { a.copyAgentText(reply) })
 				}
 				if prompt := conversation.lastPrompt(); prompt >= 0 && t.Entries[prompt].Turn == row.turn {
-					if a.agentFootAction(c.Part("regenerate"), i18n.Shared(lang, "desktop.agents.stream2.regenerateAction"),
+					ui.Part("regenerate")
+					if a.agentFootAction(i18n.Shared(lang, "desktop.agents.stream2.regenerateAction"),
 						i18n.Shared(lang, "desktop.agents.regenerateHelp"), !conversation.canRegenerate(prompt)) {
 						serial := t.Entries[prompt].Serial
-						c.After(func() { a.regenerate(p, conversation, serial) })
+						ui.After(func() { a.regenerate(p, conversation, serial) })
 					}
 				}
 			})
-			ui.Spacer(c)
+			ui.Spacer()
 			if ended := conversation.turnTimes[row.turn].ended; !ended.IsZero() {
-				ui.Text(c, agentClockTime(a.now(), ended)).FontSize(11).Color(tokens.textMuted).Shrink(0)
+				ui.Text(agentClockTime(a.now(), ended)).FontSize(11).Color(tokens.textMuted).Shrink(0)
 			}
 		})
 	})
 }
 
 // agentFootAction draws a text-only turn action (prototype CSS 1063–1069).
-func (a *App) agentFootAction(c ui.C, label, help string, disabled bool) bool {
+func (a *App) agentFootAction(label, help string, disabled bool) bool {
 	tokens := a.agentTokens()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	button := ui.ButtonBase(c, label).Height(22).PadX(6).Radius(agentRadiusXS).Items(ui.Center).Shrink(0).
+	button := ui.ButtonBase(label).Height(22).PadX(6).Radius(agentRadiusXS).Items(ui.Center).Shrink(0).
 		Hover(ui.Look{}.Background(tokens.surfaceHover)).Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring)).Disabled(disabled)
 	if help != "" {
 		button.Tooltip(help)
@@ -1382,7 +1425,7 @@ func (a *App) agentFootAction(c ui.C, label, help string, disabled bool) bool {
 		button.Opacity(0.5)
 	}
 	button.Children(func() {
-		ui.Text(c, label).FontSize(11).Color(tokens.textMuted).StateFrom(button).Hover(ui.Look{}.Color(tokens.textPrimary))
+		ui.Text(label).FontSize(11).Color(tokens.textMuted).StateFrom(button).Hover(ui.Look{}.Color(tokens.textPrimary))
 	})
 	return !disabled && button.Clicked()
 }
@@ -1408,54 +1451,57 @@ var agentSendChord = keymap.Chord{Modifiers: keymap.Primary, Key: gfx.KeyEnter}
 // layout wider than narrow gives each setting its own pill, as a wider root has the room for. An
 // ended session keeps its plan and unsent draft accessible without offering to send. planDocked
 // leaves the plan to the inspector beside the conversation (agents_tab_view.go).
-func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversation, layout agentLayout, planDocked bool) {
+func (a *App) agentPromptCard(p *project, conversation *agentConversation, layout agentLayout, planDocked bool) {
 	wide := layout != agentLayoutNarrow
 	a.prepareAgentAttachments(conversation)
 	t := conversation.transcript
 	lang := a.language()
 	tones := a.agentTones()
 	if !t.Live() {
-		ui.Column(c).FillWidth().Shrink(0).Children(func() {
+		ui.Column().FillWidth().Shrink(0).Children(func() {
 			exit := t.Exit
 			if diagnostic := strings.TrimSpace(exit.StderrTail); diagnostic != "" && (exit.Reason == "failed" || (exit.ExitCode != nil && *exit.ExitCode != 0)) {
-				part := c.Part("exit-diagnostic")
-				ui.Row(part).FillWidth().Shrink(0).Hit(ui.ID(part), diagnostic).Tooltip(diagnostic).Children(func() {
-					ui.Text(c, lastLines(diagnostic, 1)).Ellipsis().FillWidth().Color(a.colors.Warning)
+				ui.Part("exit-diagnostic")
+				ui.Row().FillWidth().Shrink(0).Hit(ui.ID(), diagnostic).Tooltip(diagnostic).Children(func() {
+					ui.Text(lastLines(diagnostic, 1)).Ellipsis().FillWidth().Color(a.colors.Warning)
 				})
 			}
 			if a.canContinueDormant(conversation) {
-				a.agentDormantPromptCard(c, p, conversation, wide, planDocked)
+				a.agentDormantPromptCard(p, conversation, wide, planDocked)
 				return
 			}
 			if len(t.Plan) > 0 && !planDocked {
-				ui.Column(c).FillWidth().Shrink(0).PadSides(4, 12, 0, 12).Children(func() {
-					ui.Column(c).FillWidth().Radius(agentComposerRadius).Border(1, tones.lineStrong).Background(tones.surface1).
+				ui.Column().FillWidth().Shrink(0).PadSides(4, 12, 0, 12).Children(func() {
+					ui.Column().FillWidth().Radius(agentComposerRadius).Border(1, tones.lineStrong).Background(tones.surface1).
 						Clip().Children(func() {
-						a.agentPlanCap(c.Part("plan"), conversation)
+						ui.Part("plan")
+						a.agentPlanCap(conversation)
 					})
 				})
 			}
-			ui.Text(c, i18n.Shared(lang, "desktop.agents.ended")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).
+			ui.Text(i18n.Shared(lang, "desktop.agents.ended")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).
 				FillWidth().TextCenter().PadY(10).Shrink(0)
 			if conversation.prompt != "" || len(conversation.attachments) > 0 {
-				ui.Column(c.Part("draft")).FillWidth().Shrink(0).Children(func() {
-					ui.Column(c).FillWidth().Radius(agentComposerRadius).Border(1, tones.lineStrong).Background(tones.surface1).Pad(10).Gap(6).Children(func() {
-						ui.Row(c).FillWidth().Items(ui.Center).Children(func() {
-							ui.Text(c, i18n.Shared(lang, "desktop.agents.unsentDraft")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
-							ui.Spacer(c)
-							if ui.Button(c.Part("copy"), i18n.Shared(lang, "desktop.agents.copyDraft")).Ghost().Tooltip(i18n.Shared(lang, "desktop.agents.copyDraftHelp")).Clicked() {
+				ui.Part("draft")
+				ui.Column().FillWidth().Shrink(0).Children(func() {
+					ui.Column().FillWidth().Radius(agentComposerRadius).Border(1, tones.lineStrong).Background(tones.surface1).Pad(10).Gap(6).Children(func() {
+						ui.Row().FillWidth().Items(ui.Center).Children(func() {
+							ui.Text(i18n.Shared(lang, "desktop.agents.unsentDraft")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+							ui.Spacer()
+							ui.Part("copy")
+							if ui.Button(i18n.Shared(lang, "desktop.agents.copyDraft")).Ghost().Tooltip(i18n.Shared(lang, "desktop.agents.copyDraftHelp")).Clicked() {
 								parts := []string{}
 								if conversation.prompt != "" {
 									parts = append(parts, conversation.prompt)
 								}
 								parts = append(parts, conversation.attachments...)
 								text := strings.Join(parts, "\n\n")
-								c.After(func() { a.copyAgentText(text) })
+								ui.After(func() { a.copyAgentText(text) })
 							}
 						})
-						a.agentAttachments(c, p, conversation.attachments, nil)
+						a.agentAttachments(p, conversation.attachments, nil)
 						if conversation.prompt != "" {
-							a.agentUserText(c, p, conversation, agents.Entry{Serial: ^uint64(0) - 1, Text: conversation.prompt, Attachments: conversation.attachments})
+							a.agentUserText(p, conversation, agents.Entry{Serial: ^uint64(0) - 1, Text: conversation.prompt, Attachments: conversation.attachments})
 						}
 					})
 				})
@@ -1463,10 +1509,10 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 		})
 		return
 	}
-	ui.Column(c).FillWidth().Shrink(0).Children(func() {
+	ui.Column().FillWidth().Shrink(0).Children(func() {
 		// Keep the contents inside the rounded border when a plan or image fills the top.
 		tokens := a.agentTokens()
-		shell := ui.Column(c).FillWidth().Radius(agentPromptCardRadius).Border(1, tokens.borderStrong).
+		shell := ui.Column().FillWidth().Radius(agentPromptCardRadius).Border(1, tokens.borderStrong).
 			Background(tokens.elevated).Pad(0).Clip()
 		if conversation.drop.Over() {
 			shell = shell.Border(1, tokens.accent).Ring(2, tokens.accentSoft)
@@ -1475,15 +1521,17 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 		shell.Children(func() {
 			// An empty plan declares nothing, so it takes no name: the name would go to the next
 			// element declared.
-			if len(t.Plan) > 0 && !planDocked && a.agentPlanCap(c.Part("plan"), conversation) {
-				ui.Divider(c).Background(tones.line)
+			ui.Part("plan")
+			if len(t.Plan) > 0 && !planDocked && a.agentPlanCap(conversation) {
+				ui.Divider().Background(tones.line)
 			}
 			if a.agentHasImages(conversation.attachments) {
-				ui.Column(c).FillWidth().PadSides(8, 10, 2, 10).Children(func() {
-					a.agentAttachments(c, p, conversation.attachments, conversation.detach)
+				ui.Column().FillWidth().PadSides(8, 10, 2, 10).Children(func() {
+					a.agentAttachments(p, conversation.attachments, conversation.detach)
 				})
 			}
-			field = ui.TextArea(c.Key("prompt"), &conversation.prompt, i18n.Shared(lang, "desktop.agents.promptLabel"),
+			ui.Key("prompt")
+			field = ui.TextArea(&conversation.prompt, i18n.Shared(lang, "desktop.agents.promptLabel"),
 				i18n.SharedFormat(lang, "desktop.agents.dock.promptPlaceholder", map[string]string{
 					"agent": conversation.agent.DisplayName, "send": shortcuts.Keycaps(agentSendChord),
 				})).
@@ -1495,53 +1543,56 @@ func (a *App) agentPromptCard(c ui.C, p *project, conversation *agentConversatio
 			if field.Shortcut(ui.Primary, "enter") {
 				switch {
 				case conversation.canSendPrompt():
-					c.After(func() { a.sendPrompt(p, conversation, surfaceShortcut) })
+					ui.After(func() { a.sendPrompt(p, conversation, surfaceShortcut) })
 				case conversation.canInput("queue"):
-					c.After(func() { a.sendAgentInput(p, conversation, "queue", surfaceShortcut) })
+					ui.After(func() { a.sendAgentInput(p, conversation, "queue", surfaceShortcut) })
 				case conversation.canInput("steer"):
-					c.After(func() { a.sendAgentInput(p, conversation, "steer", surfaceShortcut) })
+					ui.After(func() { a.sendAgentInput(p, conversation, "steer", surfaceShortcut) })
 				}
 			}
 			state := t.Interaction
 			hasMidTurnStatus := state != nil && (state.Stopping || conversation.stopping || state.Steering != nil)
 			if hasMidTurnStatus {
-				ui.Row(c.Part("status")).FillWidth().PadSides(2, 11, 4, 11).Gap(6).Items(ui.Center).Children(func() {
-					ui.Spinner(c).Size(10, 10)
+				ui.Part("status")
+				ui.Row().FillWidth().PadSides(2, 11, 4, 11).Gap(6).Items(ui.Center).Children(func() {
+					ui.Spinner().Size(10, 10)
 					statusText := i18n.Shared(lang, "desktop.agents.input.waiting")
 					if state.Stopping || conversation.stopping {
 						statusText = i18n.Shared(lang, "desktop.agents.stopping")
 					}
-					ui.Text(c, statusText).FontSize(agentMetaFontSize).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+					ui.Text(statusText).FontSize(agentMetaFontSize).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 				})
 			}
-			ui.Row(c).FillWidth().PadSides(4, 8, 7, 8).Gap(6).Items(ui.Center).Children(func() {
+			ui.Row().FillWidth().PadSides(4, 8, 7, 8).Gap(6).Items(ui.Center).Children(func() {
 				// In a narrow window the pills give way, so the usage and the Send button stay in
 				// the card.
-				ui.Row(c).Shrink(1).MinWidth(0).Gap(4).Items(ui.Center).Children(func() {
-					a.agentAttachButton(c.Part("attach"), conversation)
-					width := ui.State[float32](c, "composer-width")
+				ui.Row().Shrink(1).MinWidth(0).Gap(4).Items(ui.Center).Children(func() {
+					ui.Part("attach")
+					a.agentAttachButton(conversation)
+					width := ui.State[float32]("composer-width")
 					shell.Draw(func(draw *ui.DrawContext) { *width = draw.Rect.Width })
-					a.agentSettingsPills(c, p, conversation, wide, *width)
+					a.agentSettingsPills(p, conversation, wide, *width)
 				})
-				ui.Spacer(c)
-				ui.Row(c).Shrink(0).Gap(4).Items(ui.Center).Children(func() {
+				ui.Spacer()
+				ui.Row().Shrink(0).Gap(4).Items(ui.Center).Children(func() {
 					if agentShowsMeters(t, wide) {
-						a.agentMeters(c.Part("meters"), conversation, wide)
+						ui.Part("meters")
+						a.agentMeters(conversation, wide)
 					}
-					a.agentSendButton(c, p, conversation)
+					a.agentSendButton(p, conversation)
 				})
 			})
 		})
 		a.agentInlinePrompt(field, conversation, tokens.textPrimary)
 		shell.StateFrom(field).Focused(ui.Look{}.Border(tokens.accent).Ring(2, tokens.accentSoft))
-		a.agentComposerPopover(c, p, conversation, shell, field, wide)
+		a.agentComposerPopover(p, conversation, shell, field, wide)
 	})
 }
 
 // agentDormantPromptCard declares the unified composer of a stopped or recorded conversation
 // that can resume in place: it preserves plan, attachments, drag-drop and paste, and sending
 // starts a resumed CLI session seamlessly in the same sidebar or editor tab slot.
-func (a *App) agentDormantPromptCard(c ui.C, p *project, conversation *agentConversation, wide, planDocked bool) {
+func (a *App) agentDormantPromptCard(p *project, conversation *agentConversation, wide, planDocked bool) {
 	a.prepareAgentAttachments(conversation)
 	t := conversation.transcript
 	lang := a.language()
@@ -1549,27 +1600,29 @@ func (a *App) agentDormantPromptCard(c ui.C, p *project, conversation *agentConv
 	tokens := a.agentTokens()
 	resuming := conversation.continuing || (conversation.history != nil && conversation.history.continuing)
 	ready := (strings.TrimSpace(conversation.prompt) != "" || len(conversation.attachments) > 0) && !resuming && conversation.pasting == 0 && len(conversation.composer.pendingFiles) == 0
-	ui.Column(c).FillWidth().Shrink(0).Children(func() {
-		shell := ui.Column(c).FillWidth().Radius(agentPromptCardRadius).Border(1, tokens.borderStrong).
+	ui.Column().FillWidth().Shrink(0).Children(func() {
+		shell := ui.Column().FillWidth().Radius(agentPromptCardRadius).Border(1, tokens.borderStrong).
 			Background(tokens.elevated).Pad(0).Clip()
 		if conversation.drop.Over() {
 			shell = shell.Border(1, tokens.accent).Ring(2, tokens.accentSoft)
 		}
 		var field ui.Box
 		shell.Children(func() {
-			if len(t.Plan) > 0 && !planDocked && a.agentPlanCap(c.Part("plan"), conversation) {
-				ui.Divider(c).Background(tones.line)
+			ui.Part("plan")
+			if len(t.Plan) > 0 && !planDocked && a.agentPlanCap(conversation) {
+				ui.Divider().Background(tones.line)
 			}
 			if a.agentHasImages(conversation.attachments) {
-				ui.Column(c).FillWidth().PadSides(8, 10, 2, 10).Children(func() {
+				ui.Column().FillWidth().PadSides(8, 10, 2, 10).Children(func() {
 					var remove func(string)
 					if !resuming {
 						remove = conversation.detach
 					}
-					a.agentAttachments(c, p, conversation.attachments, remove)
+					a.agentAttachments(p, conversation.attachments, remove)
 				})
 			}
-			field = ui.TextArea(c.Key("prompt"), &conversation.prompt, i18n.Shared(lang, "desktop.agents.promptLabel"),
+			ui.Key("prompt")
+			field = ui.TextArea(&conversation.prompt, i18n.Shared(lang, "desktop.agents.promptLabel"),
 				i18n.SharedFormat(lang, "desktop.agents.dock2.dormantPlaceholder", map[string]string{
 					"send": shortcuts.Keycaps(agentSendChord),
 				})).
@@ -1582,61 +1635,66 @@ func (a *App) agentDormantPromptCard(c ui.C, p *project, conversation *agentConv
 					return a.pasteIntoPrompt(conversation, text)
 				})
 			if field.Shortcut(ui.Primary, "enter") && ready {
-				c.After(func() { a.continueConversation(p, conversation, surfaceShortcut) })
+				ui.After(func() { a.continueConversation(p, conversation, surfaceShortcut) })
 			}
 			if resuming {
-				ui.Row(c.Part("status")).FillWidth().PadSides(0, 11, 4, 11).Gap(6).Items(ui.Center).Children(func() {
-					ui.Spinner(c).Size(10, 10)
-					ui.Text(c, i18n.Shared(lang, "desktop.agents.record.continuing")).FontSize(agentMetaFontSize).Color(tokens.textMuted).
+				ui.Part("status")
+				ui.Row().FillWidth().PadSides(0, 11, 4, 11).Gap(6).Items(ui.Center).Children(func() {
+					ui.Spinner().Size(10, 10)
+					ui.Text(i18n.Shared(lang, "desktop.agents.record.continuing")).FontSize(agentMetaFontSize).Color(tokens.textMuted).
 						Ellipsis().Shrink(1).MinWidth(0)
 				})
 			}
-			ui.Row(c).FillWidth().PadSides(4, 8, 7, 8).Gap(6).Items(ui.Center).Children(func() {
-				ui.Row(c).Shrink(1).MinWidth(0).Gap(4).Items(ui.Center).Children(func() {
+			ui.Row().FillWidth().PadSides(4, 8, 7, 8).Gap(6).Items(ui.Center).Children(func() {
+				ui.Row().Shrink(1).MinWidth(0).Gap(4).Items(ui.Center).Children(func() {
 					if !resuming {
-						a.agentAttachButton(c.Part("attach"), conversation)
+						ui.Part("attach")
+						a.agentAttachButton(conversation)
 					}
 					if agentDockHasSettings(t) {
-						width := ui.State[float32](c, "composer-width")
+						width := ui.State[float32]("composer-width")
 						shell.Draw(func(draw *ui.DrawContext) { *width = draw.Rect.Width })
-						a.agentSettingsPills(c, p, conversation, wide, *width)
+						a.agentSettingsPills(p, conversation, wide, *width)
 					} else if !resuming {
-						ui.Text(c, i18n.Shared(lang, "desktop.agents.continueHint")).FontSize(agentMetaFontSize).Color(tokens.textMuted).
+						ui.Text(i18n.Shared(lang, "desktop.agents.continueHint")).FontSize(agentMetaFontSize).Color(tokens.textMuted).
 							Ellipsis().Shrink(1).MinWidth(0)
 					}
 				})
-				ui.Spacer(c)
-				ui.Row(c).Shrink(0).Gap(4).Items(ui.Center).Children(func() {
+				ui.Spacer()
+				ui.Row().Shrink(0).Gap(4).Items(ui.Center).Children(func() {
 					if !conversation.isDormantHistory() && (conversation.prompt != "" || len(conversation.attachments) > 0) {
-						if a.agentActionButton(c.Part("copy-draft"), i18n.Shared(lang, "desktop.agents.copyDraft"), icons.Copy, false, i18n.Shared(lang, "desktop.agents.copyDraftHelp"), false) {
+						ui.Part("copy-draft")
+						if a.agentActionButton(i18n.Shared(lang, "desktop.agents.copyDraft"), icons.Copy, false, i18n.Shared(lang, "desktop.agents.copyDraftHelp"), false) {
 							parts := []string{}
 							if conversation.prompt != "" {
 								parts = append(parts, conversation.prompt)
 							}
 							parts = append(parts, conversation.attachments...)
 							text := strings.Join(parts, "\n\n")
-							c.After(func() { a.copyAgentText(text) })
+							ui.After(func() { a.copyAgentText(text) })
 						}
 					}
 					if agentShowsMeters(t, wide) {
-						a.agentMeters(c.Part("meters"), conversation, wide)
+						ui.Part("meters")
+						a.agentMeters(conversation, wide)
 					}
-					if a.agentRoundButton(c.Key("send"), i18n.Shared(lang, "desktop.agents.send"), icons.AgentSend, !ready) {
-						c.After(func() { a.continueConversation(p, conversation, surfaceButton) })
+					ui.Key("send")
+					if a.agentRoundButton(i18n.Shared(lang, "desktop.agents.send"), icons.AgentSend, !ready) {
+						ui.After(func() { a.continueConversation(p, conversation, surfaceButton) })
 					}
 				})
 			})
 		})
 		a.agentInlinePrompt(field, conversation, tokens.textPrimary)
 		shell.StateFrom(field).Focused(ui.Look{}.Border(tokens.accent).Ring(2, tokens.accentSoft))
-		a.agentComposerPopover(c, p, conversation, shell, field, wide)
+		a.agentComposerPopover(p, conversation, shell, field, wide)
 	})
 }
 
 // agentSettingsPills keeps permission modes behind one shield icon. Model and
 // effort share a pill so both settings stay together in narrow and wide hosts.
 // A backend without settings shows only the model and effort it reported.
-func (a *App) agentSettingsPills(c ui.C, p *project, conversation *agentConversation, wide bool, composerWidth float32) {
+func (a *App) agentSettingsPills(p *project, conversation *agentConversation, wide bool, composerWidth float32) {
 	t := conversation.transcript
 	if len(t.ConfigOptions) == 0 {
 		model := t.Model
@@ -1644,7 +1702,8 @@ func (a *App) agentSettingsPills(c ui.C, p *project, conversation *agentConversa
 			model = t.Usage.Model
 		}
 		if label := strings.TrimSpace(model + " " + t.Effort); label != "" {
-			a.agentChip(c.Part("model"), label, conversation.agent.Key(), wide)
+			ui.Part("model")
+			a.agentChip(label, conversation.agent.Key(), wide)
 		}
 		return
 	}
@@ -1654,7 +1713,8 @@ func (a *App) agentSettingsPills(c ui.C, p *project, conversation *agentConversa
 	if mode := t.Setting("mode"); mode != nil {
 		label := agentSettingHeading(a.language(), mode)
 		open := conversation.settingsOpen && conversation.settingsFrom == "mode"
-		button := ui.ButtonBase(c.Part("mode"), label).Size(agentPillHeight, agentPillHeight).Radius(agentPillHeight/2).
+		ui.Part("mode")
+		button := ui.ButtonBase(label).Size(agentPillHeight, agentPillHeight).Radius(agentPillHeight/2).
 			Border(1, tokens.border).Background(tokens.surface).Shrink(0).Items(ui.Center).Justify(ui.Center).Tooltip(agentShownName(conversation, mode)).
 			Hover(ui.Look{}.Background(tokens.surfaceHover).Border(tokens.borderStrong)).
 			Pressed(ui.Look{}.Background(tokens.surfaceHover).Border(tokens.borderStrong))
@@ -1667,10 +1727,10 @@ func (a *App) agentSettingsPills(c ui.C, p *project, conversation *agentConversa
 			ink, hoverInk = tokens.accentText, tokens.accentText
 		}
 		button.Children(func() {
-			ui.Icon(c, icons.AgentShield).Size(13, 13).Color(ink).StateFrom(button).Hover(ui.Look{}.Color(hoverInk))
+			ui.Icon(icons.AgentShield).Size(13, 13).Color(ink).StateFrom(button).Hover(ui.Look{}.Color(hoverInk))
 		})
 		if button.Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				conversation.settingsOpen, conversation.settingsFrom, conversation.settingsPage = true, "mode", mode.ID
 				conversation.settingListFor = ""
 			})
@@ -1691,9 +1751,10 @@ func (a *App) agentSettingsPills(c ui.C, p *project, conversation *agentConversa
 		main = name
 	}
 	open := conversation.settingsOpen && conversation.settingsFrom == "settings"
-	box := a.agentPill(c.Part("settings"), name, main, suffix, conversation.agent.Key(), open, wide).Tooltip(help)
+	ui.Part("settings")
+	box := a.agentPill(name, main, suffix, conversation.agent.Key(), open, wide).Tooltip(help)
 	if box.Clicked() {
-		c.After(func() {
+		ui.After(func() {
 			conversation.settingsOpen, conversation.settingsFrom, conversation.settingsPage = true, "settings", ""
 			conversation.settingListFor = ""
 			conversation.models.query, conversation.models.initialized = "", false
@@ -1705,21 +1766,22 @@ func (a *App) agentSettingsPills(c ui.C, p *project, conversation *agentConversa
 	// A closed menu declares nothing, so it takes its name only while open: a name nothing takes
 	// would go to the next element declared, the Spacer that follows the pills.
 	if conversation.settingsOpen {
-		a.agentSettingsMenu(c.Part("menu"), p, conversation, anchor, composerWidth)
+		ui.Part("menu")
+		a.agentSettingsMenu(p, conversation, anchor, composerWidth)
 	}
 }
 
 // agentPill declares a round pill of the prompt card named name, showing main after icon and
 // suffix, when set, after it in smaller, quieter type, with a chevron that says it opens a
 // menu, open while it does.
-func (a *App) agentPill(c ui.C, name, main, suffix, key string, open, wide bool) ui.Box {
+func (a *App) agentPill(name, main, suffix, key string, open, wide bool) ui.Box {
 	tokens := a.agentTokens()
 	maxWidth := float32(170)
 	if wide {
 		maxWidth = 215
 	}
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	pill := ui.ButtonBase(c, name).Height(agentPillHeight).Shrink(1).MinWidth(0).MaxWidth(maxWidth).PadX(8).Gap(5).Radius(agentPillHeight/2).
+	pill := ui.ButtonBase(name).Height(agentPillHeight).Shrink(1).MinWidth(0).MaxWidth(maxWidth).PadX(8).Gap(5).Radius(agentPillHeight/2).
 		Items(ui.Center).Border(1, tokens.border).Background(tokens.surface).
 		Hover(ui.Look{}.Background(tokens.surfaceHover).Border(tokens.borderStrong)).
 		Pressed(ui.Look{}.Background(tokens.surfaceHover).Border(tokens.borderStrong)).
@@ -1731,28 +1793,30 @@ func (a *App) agentPill(c ui.C, name, main, suffix, key string, open, wide bool)
 		ink, chevronInk = tokens.accentText, tokens.accentText
 	}
 	pill.Children(func() {
-		a.agentBadge(c.Part("badge"), key)
-		ui.Text(c, main).FontSize(agentCommandFontSize).Weight(gfx.WeightMedium).Color(ink).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Part("badge")
+		a.agentBadge(key)
+		ui.Text(main).FontSize(agentCommandFontSize).Weight(gfx.WeightMedium).Color(ink).Ellipsis().Shrink(1).MinWidth(0)
 		if suffix != "" {
-			ui.Text(c, suffix).FontSize(10.5).Weight(gfx.WeightMedium).Color(tokens.textMuted).Shrink(0)
+			ui.Text(suffix).FontSize(10.5).Weight(gfx.WeightMedium).Color(tokens.textMuted).Shrink(0)
 		}
-		ui.Icon(c, icons.AgentChevronDownBold).Size(10, 10).Color(chevronInk).Shrink(0)
+		ui.Icon(icons.AgentChevronDownBold).Size(10, 10).Color(chevronInk).Shrink(0)
 	})
 	return pill
 }
 
 // agentChip declares a pill of the prompt card that only names label after icon: the model and
 // effort of a backend that reports no settings, which cannot be changed here.
-func (a *App) agentChip(c ui.C, label, key string, wide bool) {
+func (a *App) agentChip(label, key string, wide bool) {
 	tokens := a.agentTokens()
 	maxWidth := float32(170)
 	if wide {
 		maxWidth = 215
 	}
-	ui.Row(c).Height(agentPillHeight).Shrink(1).MinWidth(0).MaxWidth(maxWidth).PadX(8).Gap(5).Radius(agentPillHeight/2).Items(ui.Center).
+	ui.Row().Height(agentPillHeight).Shrink(1).MinWidth(0).MaxWidth(maxWidth).PadX(8).Gap(5).Radius(agentPillHeight/2).Items(ui.Center).
 		Border(1, tokens.border).Background(tokens.surface).Children(func() {
-		a.agentBadge(c.Part("badge"), key)
-		ui.Text(c, label).FontSize(agentCommandFontSize).Weight(gfx.WeightMedium).Color(tokens.textPrimary).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Part("badge")
+		a.agentBadge(key)
+		ui.Text(label).FontSize(agentCommandFontSize).Weight(gfx.WeightMedium).Color(tokens.textPrimary).Ellipsis().Shrink(1).MinWidth(0)
 	})
 }
 
@@ -1812,7 +1876,7 @@ func agentSettingHeading(lang i18n.Language, setting *agents.ConfigOption) strin
 
 // agentSettingsMenu places searchable models above effort and other session
 // controls. The permission icon opens its values directly, without a second page.
-func (a *App) agentSettingsMenu(c ui.C, p *project, conversation *agentConversation, anchor ui.Box, composerWidth float32) {
+func (a *App) agentSettingsMenu(p *project, conversation *agentConversation, anchor ui.Box, composerWidth float32) {
 	if !conversation.settingsOpen {
 		return
 	}
@@ -1845,41 +1909,48 @@ func (a *App) agentSettingsMenu(c ui.C, p *project, conversation *agentConversat
 		conversation.settingListFor = ""
 	}
 	if conversation.settingsFrom == "mode" && page != nil {
-		a.agentPopover(c, anchor, &open, spec, func() {
-			ui.Column(c).FillWidth().Children(func() {
-				a.agentDockPopupHeading(c.Part("heading"), i18n.Shared(lang, "desktop.agents.dock2.permissionHeading"), "")
-				a.agentSettingValues(c.Part("page"), p, conversation, page, true, func() { conversation.settingsOpen = false })
+		a.agentPopover(anchor, &open, spec, func() {
+			ui.Column().FillWidth().Children(func() {
+				ui.Part("heading")
+				a.agentDockPopupHeading(i18n.Shared(lang, "desktop.agents.dock2.permissionHeading"), "")
+				ui.Part("page")
+				a.agentSettingValues(p, conversation, page, true, func() { conversation.settingsOpen = false })
 			})
 		})
 	} else {
 		show := func() {
 			if page != nil {
-				a.agentSettingPage(c.Part("page"), p, lang, conversation, page)
+				ui.Part("page")
+				a.agentSettingPage(p, lang, conversation, page)
 				return
 			}
 			model, effort := t.Setting("model"), t.Setting("thoughtLevel")
-			ui.Column(c).FillWidth().Children(func() {
+			ui.Column().FillWidth().Children(func() {
 				if model != nil {
-					a.agentModelList(c.Part("model"), p, conversation, model)
+					ui.Part("model")
+					a.agentModelList(p, conversation, model)
 				}
 				if effort != nil && len(effort.Options) >= 2 {
-					a.agentEffortSlider(c.Part("effort"), p, lang, conversation, effort)
+					ui.Part("effort")
+					a.agentEffortSlider(p, lang, conversation, effort)
 				}
-				ui.Flow(c.Part("options")).FillWidth().Gap(6).Children(func() {
+				ui.Part("options")
+				ui.Flow().FillWidth().Gap(6).Children(func() {
 					for i := range t.ConfigOptions {
 						setting := &t.ConfigOptions[i]
 						if setting == model || setting == effort && len(setting.Options) >= 2 || setting.Category == "mode" {
 							continue
 						}
-						a.agentSessionOptionPill(c.KeyInt(i), lang, conversation, setting)
+						ui.KeyInt(i)
+						a.agentSessionOptionPill(lang, conversation, setting)
 					}
 				})
 			})
 		}
 		if conversation.settingsFrom == "settings" {
-			a.agentPopover(c, anchor, &open, spec, show)
+			a.agentPopover(anchor, &open, spec, show)
 		} else {
-			ui.Popover(c, anchor, &open, spec, show)
+			ui.Popover(anchor, &open, spec, show)
 		}
 	}
 	if !open {
@@ -1897,7 +1968,7 @@ func (a *App) agentSettingsMenu(c ui.C, p *project, conversation *agentConversat
 // effect when it shows a setting. With described set each value's description is written under
 // its name, otherwise it is the row's tooltip. A pick sets the value, then runs then when it is
 // not nil.
-func (a *App) agentSettingValues(c ui.C, p *project, conversation *agentConversation, setting *agents.ConfigOption, described bool, then func()) {
+func (a *App) agentSettingValues(p *project, conversation *agentConversation, setting *agents.ConfigOption, described bool, then func()) {
 	list := &conversation.settingList
 	shown := conversation.shownValue(setting)
 	start := max(conversation.shownIndex(setting), 0)
@@ -1910,7 +1981,7 @@ func (a *App) agentSettingValues(c ui.C, p *project, conversation *agentConversa
 		}
 		picked = true
 		id, value := setting.ID, setting.Options[i].Value
-		c.After(func() {
+		ui.After(func() {
 			a.setAgentOption(p, conversation, id, value)
 			if then != nil {
 				then()
@@ -1919,9 +1990,9 @@ func (a *App) agentSettingValues(c ui.C, p *project, conversation *agentConversa
 	}
 	height := agentOptionListHeight(setting.Options, described)
 	keyed := list.HasFocus()
-	ui.List(c, list, len(setting.Options), func(row ui.ListRow) {
+	ui.List(list, len(setting.Options), func(row ui.ListRow) {
 		value := setting.Options[row.Index]
-		c := row.C
+
 		chosen := value.Value == shown
 		tokens := a.agentTokens()
 		item := row.Element.FillWidth().PadX(8).PadY(agentSettingRowPadY).Gap(8).Radius(agentRadiusSM).Items(ui.Center).
@@ -1946,18 +2017,18 @@ func (a *App) agentSettingValues(c ui.C, p *project, conversation *agentConversa
 			item.AutoFocus()
 		}
 		item.Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(0).Children(func() {
+			ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(0).Children(func() {
 				ink := tokens.textPrimary
 				if chosen {
 					ink = tokens.accentText
 				}
-				ui.Text(c, agentValueName(value)).FontSize(12).LineHeight(agentSettingTitleLine).Weight(gfx.WeightMedium).Color(ink).Ellipsis().FillWidth()
+				ui.Text(agentValueName(value)).FontSize(12).LineHeight(agentSettingTitleLine).Weight(gfx.WeightMedium).Color(ink).Ellipsis().FillWidth()
 				if described && value.Description != "" {
-					ui.Text(c, value.Description).FontSize(11).LineHeight(agentSettingDescLine).Color(tokens.textMuted).Ellipsis().FillWidth()
+					ui.Text(value.Description).FontSize(11).LineHeight(agentSettingDescLine).Color(tokens.textMuted).Ellipsis().FillWidth()
 				}
 			})
 			if chosen {
-				ui.Icon(c, icons.Check).Size(14, 14).Color(tokens.accentText).Shrink(0)
+				ui.Icon(icons.Check).Size(14, 14).Color(tokens.accentText).Shrink(0)
 			}
 		})
 		if item.Clicked() {
@@ -1992,30 +2063,33 @@ func agentOptionListHeight(options []agents.ConfigValue, described bool) float32
 
 // agentSettingPage declares the page of one setting: a row back to the menu's first page under
 // the setting's heading, then its values with what each does. Picking one goes back.
-func (a *App) agentSettingPage(c ui.C, p *project, lang i18n.Language, conversation *agentConversation, setting *agents.ConfigOption) {
+func (a *App) agentSettingPage(p *project, lang i18n.Language, conversation *agentConversation, setting *agents.ConfigOption) {
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	ui.Column(c).FillWidth().Gap(4).Children(func() {
-		back := ui.ButtonBase(c.Part("back"), i18n.Shared(lang, "desktop.agents.session.back")).FillWidth().Height(28).PadX(4).Gap(4).
+	ui.Column().FillWidth().Gap(4).Children(func() {
+		ui.Part("back")
+		back := ui.ButtonBase(i18n.Shared(lang, "desktop.agents.session.back")).FillWidth().Height(28).PadX(4).Gap(4).
 			Radius(6).Items(ui.Center).Hover(ui.Look{}.Background(a.colors.Hover)).Pressed(ui.Look{}.Background(a.colors.Active)).
 			Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 		back.Children(func() {
-			ui.Icon(c, icons.ChevronLeft).Size(14, 14).Color(a.colors.Subtle).Shrink(0)
-			ui.Text(c, agentSettingHeading(lang, setting)).FontSize(a.theme.Metrics.FontSizeM).Weight(gfx.WeightSemibold).
+			ui.Icon(icons.ChevronLeft).Size(14, 14).Color(a.colors.Subtle).Shrink(0)
+			ui.Text(agentSettingHeading(lang, setting)).FontSize(a.theme.Metrics.FontSizeM).Weight(gfx.WeightSemibold).
 				Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
 		})
 		if back.Clicked() {
-			c.After(func() { conversation.settingsPage = "" })
+			ui.After(func() { conversation.settingsPage = "" })
 		}
-		ui.Divider(c)
-		ui.Column(c.Part("values")).FillWidth().Gap(1).Children(func() {
-			a.agentSettingValues(c.Part("values"), p, conversation, setting, true, func() { conversation.settingsPage = "" })
+		ui.Divider()
+		ui.Part("values")
+		ui.Column().FillWidth().Gap(1).Children(func() {
+			ui.Part("values")
+			a.agentSettingValues(p, conversation, setting, true, func() { conversation.settingsPage = "" })
 		})
 	})
 }
 
 // agentEffortSlider declares the reasoning effort as a slider over its values, least to most.
 // The value under the thumb shows while it is dragged; letting go picks it.
-func (a *App) agentEffortSlider(c ui.C, p *project, lang i18n.Language, conversation *agentConversation, setting *agents.ConfigOption) {
+func (a *App) agentEffortSlider(p *project, lang i18n.Language, conversation *agentConversation, setting *agents.ConfigOption) {
 	n := len(setting.Options)
 	state := &conversation.effort
 	shown := conversation.shownIndex(setting)
@@ -2033,24 +2107,29 @@ func (a *App) agentEffortSlider(c ui.C, p *project, lang i18n.Language, conversa
 		state.Value = float32(max(shown, 0))
 	}
 	under := func() int { return min(max(int(math.Round(float64(state.Value))), 0), n-1) }
-	ui.Column(c).FillWidth().Shrink(0).Children(func() {
+	ui.Column().FillWidth().Shrink(0).Children(func() {
 		tokens := a.agentTokens()
-		ui.Divider(c).FillWidth().Height(1).Background(tokens.borderSubtle)
-		ui.Column(c.Part("effort-body")).FillWidth().Shrink(0).PadSides(agentEffortPadTop, agentEffortPadX, agentEffortPadBottom, agentEffortPadX).Background(tokens.elevated).Children(func() {
-			ui.Row(c.Part("heading")).FillWidth().MarginBottom(agentEffortHeadGap).Items(ui.Center).Children(func() {
-				ui.Text(c, i18n.Shared(lang, "desktop.agents.dock2.reasoningEffort")).FontSize(11).LineHeight(16.5).Color(tokens.textSecondary)
-				ui.Spacer(c)
-				ui.Text(c, agentValueName(setting.Options[under()])).FontSize(11).LineHeight(16.5).Weight(gfx.WeightBold).Color(tokens.accentText)
+		ui.Divider().FillWidth().Height(1).Background(tokens.borderSubtle)
+		ui.Part("effort-body")
+		ui.Column().FillWidth().Shrink(0).PadSides(agentEffortPadTop, agentEffortPadX, agentEffortPadBottom, agentEffortPadX).Background(tokens.elevated).Children(func() {
+			ui.Part("heading")
+			ui.Row().FillWidth().MarginBottom(agentEffortHeadGap).Items(ui.Center).Children(func() {
+				ui.Text(i18n.Shared(lang, "desktop.agents.dock2.reasoningEffort")).FontSize(11).LineHeight(16.5).Color(tokens.textSecondary)
+				ui.Spacer()
+				ui.Text(agentValueName(setting.Options[under()])).FontSize(11).LineHeight(16.5).Weight(gfx.WeightBold).Color(tokens.accentText)
 			})
-			ui.Row(c.Part("range")).FillWidth().Height(agentEffortRangeRow).PadSides(2, 0, 0, 2).Items(ui.Start).Children(func() {
-				if ui.Slider(c.Key("effort"), state).Range(0, float32(n-1)).Step(1).FillWidth().Height(16).
+			ui.Part("range")
+			ui.Row().FillWidth().Height(agentEffortRangeRow).PadSides(2, 0, 0, 2).Items(ui.Start).Children(func() {
+				ui.Key("effort")
+				if ui.Slider(state).Range(0, float32(n-1)).Step(1).FillWidth().Height(16).
 					Label(agentSettingHeading(lang, setting)).Tooltip(agentSettingHeading(lang, setting)).Changed() {
 					conversation.effortMoved = true
 				}
 			})
-			ui.Row(c.Part("ticks")).FillWidth().Justify(ui.Between).MarginTop(agentEffortTicksGap).Children(func() {
+			ui.Part("ticks")
+			ui.Row().FillWidth().Justify(ui.Between).MarginTop(agentEffortTicksGap).Children(func() {
 				for i := range setting.Options {
-					ui.Text(c, agentValueName(setting.Options[i])).FontSize(10).LineHeight(15).Color(tokens.textMuted)
+					ui.Text(agentValueName(setting.Options[i])).FontSize(10).LineHeight(15).Color(tokens.textMuted)
 				}
 			})
 		})
@@ -2062,7 +2141,7 @@ func (a *App) agentEffortSlider(c ui.C, p *project, lang i18n.Language, conversa
 			state.Value = float32(at)
 			if at != shown {
 				id, picked := setting.ID, setting.Options[at].Value
-				c.After(func() { a.setAgentOption(p, conversation, id, picked) })
+				ui.After(func() { a.setAgentOption(p, conversation, id, picked) })
 			}
 		} else {
 			state.Value = float32(max(shown, 0))
@@ -2108,7 +2187,7 @@ func agentShowsMeters(t *agents.Transcript, wide bool) bool {
 // window, green until it is mostly used, each with the share used beside it, and the card that
 // details them on hover. A narrow card shows the context alone, leaving the room to the
 // settings, and the usage window only when the agent reports no context.
-func (a *App) agentMeters(c ui.C, conversation *agentConversation, wide bool) {
+func (a *App) agentMeters(conversation *agentConversation, wide bool) {
 	t := conversation.transcript
 	context, hasContext := agentContextFraction(t.Usage)
 	rated := agentShowsRate(t, wide, hasContext)
@@ -2119,26 +2198,31 @@ func (a *App) agentMeters(c ui.C, conversation *agentConversation, wide bool) {
 	tokens := a.agentTokens()
 	// Each meter is its own pointer target so it lights alone; the card opens over either, since
 	// it watches the pointer anywhere within the anchor.
-	meter := func(c ui.C, label string, fraction float32, status ui.Status) {
-		row := ui.Row(c).Height(24).PadX(5).Gap(4).Radius(agentRadiusXS).Items(ui.Center).
-			Hit(ui.ID(c.Part("hit")), label).Hover(ui.Look{}.Background(tokens.surfaceHover))
+	meter := func(label string, fraction float32, status ui.Status) {
+		row := ui.Row().Height(24).PadX(5).Gap(4).Radius(agentRadiusXS).Items(ui.Center).
+			Hit(func() gfx.ID {
+				ui.Part("hit")
+				return ui.ID()
+			}(), label).Hover(ui.Look{}.Background(tokens.surfaceHover))
 		if conversation.contextOpen {
 			row = row.Background(tokens.surfaceHover)
 		}
 		row.Children(func() {
-			ui.Progress(c.Part("ring"), fraction).Circle().Size(agentRingSize, agentRingSize).Status(status)
+			ui.Part("ring")
+			ui.Progress(fraction).Circle().Size(agentRingSize, agentRingSize).Status(status)
 			percentColor := tokens.textMuted
 			if conversation.contextOpen {
 				percentColor = tokens.textPrimary
 			}
-			ui.Text(c, agentPercent(fraction)+"%").FontSize(10.5).Mono().Color(percentColor).Shrink(0).
+			ui.Text(agentPercent(fraction) + "%").FontSize(10.5).Mono().Color(percentColor).Shrink(0).
 				StateFrom(row).Hover(ui.Look{}.Color(tokens.textPrimary))
 		})
 	}
-	anchor := ui.Row(c).Shrink(0).Height(24).Gap(4).Items(ui.Center)
+	anchor := ui.Row().Shrink(0).Height(24).Gap(4).Items(ui.Center)
 	anchor.Children(func() {
 		if hasContext {
-			meter(c.Part("context"), i18n.Shared(lang, "desktop.agents.context.title"), context, ui.StatusDefault)
+			ui.Part("context")
+			meter(i18n.Shared(lang, "desktop.agents.context.title"), context, ui.StatusDefault)
 		}
 		if rated {
 			rate := agentRateFraction(t.RateLimits[0])
@@ -2146,40 +2230,44 @@ func (a *App) agentMeters(c ui.C, conversation *agentConversation, wide bool) {
 			if rate >= agentRateWarning {
 				status = ui.StatusWarning
 			}
-			meter(c.Part("rate"), i18n.Shared(lang, "desktop.agents.rate.title"), rate, status)
+			ui.Part("rate")
+			meter(i18n.Shared(lang, "desktop.agents.rate.title"), rate, status)
 		}
 	})
-	card := c.Part("card")
-	hovercard.View(card, i18n.Shared(lang, "desktop.agents.context.title"), (&hovercard.Card{
+	ui.Part("card")
+	hovercard.View(i18n.Shared(lang, "desktop.agents.context.title"), (&hovercard.Card{
 		Anchor: anchor, Open: &conversation.contextOpen,
-		Body: func() { a.agentUsageCard(card, lang, t) },
+		Body: func() { a.agentUsageCard(lang, t) },
 	}).Side(hovercard.Top).Align(hovercard.End).Width(288).Delays(250*time.Millisecond, 200*time.Millisecond))
 }
 
 // agentUsageCard declares the usage card: the context window used and left, its tokens and the
 // model, then each usage window with when it resets.
-func (a *App) agentUsageCard(c ui.C, lang i18n.Language, t *agents.Transcript) {
+func (a *App) agentUsageCard(lang i18n.Language, t *agents.Transcript) {
 	tokens := a.agentTokens()
 	small := float32(11)
-	ui.Column(c).FillWidth().Gap(10).Children(func() {
+	ui.Column().FillWidth().Gap(10).Children(func() {
 		context, hasContext := agentContextFraction(t.Usage)
 		if hasContext {
 			usage := t.Usage
 			used := agentPercent(context)
-			ui.Row(c.Part("context-head")).FillWidth().Items(ui.Center).Children(func() {
-				ui.Text(c, i18n.Shared(lang, "desktop.agents.context.title")).FontSize(12).Weight(gfx.WeightBold).Color(tokens.textPrimary)
-				ui.Spacer(c)
-				ui.Text(c, i18n.SharedFormat(lang, "desktop.agents.dock2.contextUsage", map[string]string{
+			ui.Part("context-head")
+			ui.Row().FillWidth().Items(ui.Center).Children(func() {
+				ui.Text(i18n.Shared(lang, "desktop.agents.context.title")).FontSize(12).Weight(gfx.WeightBold).Color(tokens.textPrimary)
+				ui.Spacer()
+				ui.Text(i18n.SharedFormat(lang, "desktop.agents.dock2.contextUsage", map[string]string{
 					"percent": used, "used": compactCount(usage.ContextUsed), "window": compactCount(usage.ContextWindow),
 				})).Mono().FontSize(small).Color(tokens.accentText)
 			})
-			ui.Row(c.Part("context")).FillWidth().Items(ui.Center).Children(func() {
-				ui.Text(c, i18n.SharedFormat(lang, "desktop.agents.usedPercent", map[string]string{"percent": used})).FontSize(small).Color(tokens.textSecondary)
-				ui.Spacer(c)
-				ui.Text(c, i18n.SharedFormat(lang, "desktop.agents.leftPercent", map[string]string{"percent": strconv.Itoa(100 - int(math.Round(float64(context)*100)))})).FontSize(small).Color(tokens.textMuted)
+			ui.Part("context")
+			ui.Row().FillWidth().Items(ui.Center).Children(func() {
+				ui.Text(i18n.SharedFormat(lang, "desktop.agents.usedPercent", map[string]string{"percent": used})).FontSize(small).Color(tokens.textSecondary)
+				ui.Spacer()
+				ui.Text(i18n.SharedFormat(lang, "desktop.agents.leftPercent", map[string]string{"percent": strconv.Itoa(100 - int(math.Round(float64(context)*100)))})).FontSize(small).Color(tokens.textMuted)
 			})
-			agentUsageContextBar(c.Part("context-bar"), context, tokens)
-			ui.Text(c, i18n.SharedFormat(lang, "desktop.agents.context.tokens", map[string]string{
+			ui.Part("context-bar")
+			agentUsageContextBar(context, tokens)
+			ui.Text(i18n.SharedFormat(lang, "desktop.agents.context.tokens", map[string]string{
 				"used": compactCount(usage.ContextUsed), "window": compactCount(usage.ContextWindow),
 			})).FontSize(small).Color(tokens.textMuted)
 			model := t.Model
@@ -2187,9 +2275,10 @@ func (a *App) agentUsageCard(c ui.C, lang i18n.Language, t *agents.Transcript) {
 				model = usage.Model
 			}
 			if model != "" {
-				ui.Row(c.Part("model")).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-					ui.Icon(c, icons.Sparkles).Size(12, 12).Color(tokens.textSecondary).Shrink(0)
-					ui.Text(c, model).FontSize(small).Color(tokens.textSecondary).Ellipsis().Shrink(1).MinWidth(0)
+				ui.Part("model")
+				ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+					ui.Icon(icons.Sparkles).Size(12, 12).Color(tokens.textSecondary).Shrink(0)
+					ui.Text(model).FontSize(small).Color(tokens.textSecondary).Ellipsis().Shrink(1).MinWidth(0)
 				})
 			}
 		}
@@ -2197,28 +2286,30 @@ func (a *App) agentUsageCard(c ui.C, lang i18n.Language, t *agents.Transcript) {
 			return
 		}
 		if hasContext {
-			ui.Divider(c)
+			ui.Divider()
 		}
-		ui.Row(c.Part("rate-head")).FillWidth().Items(ui.Center).Children(func() {
-			ui.Text(c, i18n.Shared(lang, "desktop.agents.rate.title")).FontSize(small).Weight(gfx.WeightSemibold).Color(tokens.textPrimary)
+		ui.Part("rate-head")
+		ui.Row().FillWidth().Items(ui.Center).Children(func() {
+			ui.Text(i18n.Shared(lang, "desktop.agents.rate.title")).FontSize(small).Weight(gfx.WeightSemibold).Color(tokens.textPrimary)
 		})
 		for i, window := range t.RateLimits {
-			k := c.KeyInt(i)
+			ui.KeyInt(i)
 			rate := agentRateFraction(window)
-			ui.Column(k).FillWidth().Gap(4).Children(func() {
-				ui.Row(k).FillWidth().Children(func() {
+			ui.Column().FillWidth().Gap(4).Children(func() {
+				ui.Row().FillWidth().Children(func() {
 					label := agentRateLabel(lang, window)
 					if window.WindowMinutes == 5*60 {
 						label = i18n.Shared(lang, "desktop.agents.dock2.fiveHourWindow")
 					}
-					ui.Text(k, label).FontSize(small).Color(tokens.textSecondary)
-					ui.Spacer(k)
-					ui.Text(k, i18n.SharedFormat(lang, "desktop.agents.usedPercent", map[string]string{"percent": agentPercent(rate)})).
+					ui.Text(label).FontSize(small).Color(tokens.textSecondary)
+					ui.Spacer()
+					ui.Text(i18n.SharedFormat(lang, "desktop.agents.usedPercent", map[string]string{"percent": agentPercent(rate)})).
 						Mono().FontSize(small).Color(tokens.successText)
 				})
-				agentUsageRateBar(k.Part("bar"), rate, tokens)
+				ui.Part("bar")
+				agentUsageRateBar(rate, tokens)
 				if window.ResetsAtMs > 0 {
-					ui.Text(k, i18n.SharedFormat(lang, "desktop.agents.rate.resets", map[string]string{
+					ui.Text(i18n.SharedFormat(lang, "desktop.agents.rate.resets", map[string]string{
 						"time": agentResetTime(time.Now(), time.UnixMilli(window.ResetsAtMs)),
 					})).FontSize(small).Color(tokens.textMuted)
 				}
@@ -2255,7 +2346,7 @@ func agentResetTime(now, at time.Time) string {
 }
 
 // agentSendButton declares the round Send button, or Stop while a turn runs.
-func (a *App) agentSendButton(c ui.C, p *project, conversation *agentConversation) {
+func (a *App) agentSendButton(p *project, conversation *agentConversation) {
 	lang := a.language()
 	if conversation.transcript.ActiveTurn != 0 {
 		label, disabled := i18n.Shared(lang, "desktop.agents.stop"), conversation.stopping
@@ -2272,83 +2363,86 @@ func (a *App) agentSendButton(c ui.C, p *project, conversation *agentConversatio
 			if !conversation.canInput("queue") && conversation.canInput("steer") {
 				mode, name, tip = "steer", i18n.Shared(lang, "desktop.agents.input.steer"), i18n.Shared(lang, "desktop.agents.input.steerHelp")
 			}
-			if a.agentRoundButtonTip(c.Key("queue"), name, tip, icons.AgentSend, !conversation.canInput(mode)) {
-				c.After(func() { a.sendAgentInput(p, conversation, mode, surfaceButton) })
+			ui.Key("queue")
+			if a.agentRoundButtonTip(name, tip, icons.AgentSend, !conversation.canInput(mode)) {
+				ui.After(func() { a.sendAgentInput(p, conversation, mode, surfaceButton) })
 			}
 		}
-		if a.agentStopButton(c.Key("stop"), label, disabled) {
-			c.After(func() { a.cancelTurn(p, conversation) })
+		ui.Key("stop")
+		if a.agentStopButton(label, disabled) {
+			ui.After(func() { a.cancelTurn(p, conversation) })
 		}
 		return
 	}
-	if a.agentRoundButton(c.Key("send"), i18n.Shared(lang, "desktop.agents.send"), icons.AgentSend, !conversation.canSendPrompt()) {
-		c.After(func() { a.sendPrompt(p, conversation, surfaceButton) })
+	ui.Key("send")
+	if a.agentRoundButton(i18n.Shared(lang, "desktop.agents.send"), icons.AgentSend, !conversation.canSendPrompt()) {
+		ui.After(func() { a.sendPrompt(p, conversation, surfaceButton) })
 	}
 }
 
 // agentStopButton declares the round Stop button, ringed in the accent color around a filled
 // square, and reports a click on it.
-func (a *App) agentStopButton(c ui.C, label string, disabled bool) bool {
+func (a *App) agentStopButton(label string, disabled bool) bool {
 	t := a.agentTokens()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	button := ui.ButtonBase(c, label).Size(agentSendSize, agentSendSize).Radius(agentSendSize/2).Shrink(0).
+	button := ui.ButtonBase(label).Size(agentSendSize, agentSendSize).Radius(agentSendSize/2).Shrink(0).
 		Items(ui.Center).Justify(ui.Center).Background(t.accentSoft).Border(2, t.accent).Tooltip(label).
 		Disabled(disabled).Hover(ui.Look{}.Background(t.dangerSoft).Border(t.danger)).Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 	if disabled {
 		button = button.Opacity(0.35)
 	}
 	button.Children(func() {
-		ui.Column(c).Size(agentStopMarkSize, agentStopMarkSize).Radius(2).Background(t.accentText).
+		ui.Column().Size(agentStopMarkSize, agentStopMarkSize).Radius(2).Background(t.accentText).
 			StateFrom(button).Hover(ui.Look{}.Background(t.dangerText))
 	})
 	return !disabled && button.Clicked()
 }
 
 // agentAttachButton declares the round + button that picks files to attach to the next prompt.
-func (a *App) agentAttachButton(c ui.C, conversation *agentConversation) {
+func (a *App) agentAttachButton(conversation *agentConversation) {
 	label := i18n.Shared(a.language(), "desktop.agents.attach")
 	tip := i18n.Shared(a.language(), "desktop.agents.dock.attachTip")
 	tones := a.agentTones()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	button := ui.ButtonBase(c, label).Size(26, 26).Radius(13).Shrink(0).
+	button := ui.ButtonBase(label).Size(26, 26).Radius(13).Shrink(0).
 		Items(ui.Center).Justify(ui.Center).Border(1, tones.line).Background(tones.surface1).Tooltip(tip).
 		Hover(ui.Look{}.Background(tones.hover).Border(tones.lineStrong)).
 		Pressed(ui.Look{}.Background(tones.active).Border(tones.lineStrong)).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 	t := a.agentTokens()
 	button.Children(func() {
-		ui.Icon(c, icons.AgentAttach).Size(13, 13).Color(t.textSecondary).StateFrom(button).Hover(ui.Look{}.Color(t.textPrimary))
+		ui.Icon(icons.AgentAttach).Size(13, 13).Color(t.textSecondary).StateFrom(button).Hover(ui.Look{}.Color(t.textPrimary))
 	})
 	if button.Clicked() {
-		c.After(func() { a.chooseAttachments(conversation) })
+		ui.After(func() { a.chooseAttachments(conversation) })
 	}
 }
 
 // agentRoundButton declares the accent send circle, dimmed while disabled, and reports a click on it.
-func (a *App) agentRoundButton(c ui.C, label string, icon gfx.Icon, disabled bool) bool {
-	return a.agentRoundButtonTip(c, label, label, icon, disabled)
+func (a *App) agentRoundButton(label string, icon gfx.Icon, disabled bool) bool {
+	return a.agentRoundButtonTip(label, label, icon, disabled)
 }
 
 // agentRoundButtonTip is agentRoundButton with a tooltip that says more than its name.
-func (a *App) agentRoundButtonTip(c ui.C, label, tip string, icon gfx.Icon, disabled bool) bool {
+func (a *App) agentRoundButtonTip(label, tip string, icon gfx.Icon, disabled bool) bool {
 	t := a.agentTokens()
 	background, color := t.accent, agentOnAccent
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	button := ui.ButtonBase(c, label).Size(agentSendSize, agentSendSize).Radius(agentSendSize / 2).Shrink(0).
+	button := ui.ButtonBase(label).Size(agentSendSize, agentSendSize).Radius(agentSendSize / 2).Shrink(0).
 		Items(ui.Center).Justify(ui.Center).Background(background).Tooltip(tip).Disabled(disabled).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring)).Hover(ui.Look{}.Background(t.accentHover))
 	if disabled {
 		button = button.Opacity(0.35)
 	}
 	button.Children(func() {
-		ui.Icon(c, icon).Size(14, 14).Color(color)
+		ui.Icon(icon).Size(14, 14).Color(color)
 	})
 	return !disabled && button.Clicked()
 }
 
 // agentChatFooter declares the footer naming where the agent works, this computer, the folder
 // and its branch, and at its end the agent.
-func (a *App) agentChatFooter(c ui.C, p *project, conversation *agentConversation) {
+func (a *App) agentChatFooter(p *project, conversation *agentConversation) {
 	if p == nil {
 		return
 	}
@@ -2357,10 +2451,11 @@ func (a *App) agentChatFooter(c ui.C, p *project, conversation *agentConversatio
 	grounding := i18n.SharedFormat(lang, "desktop.agents.dock.grounding", map[string]string{
 		"host": agentHostLabel(lang), "workspace": filepath.Base(p.root),
 	})
-	ui.Row(c.Part("footer")).FillWidth().Shrink(0).PadSides(2, 4, 0, 4).Gap(10).Items(ui.Center).Clip().Children(func() {
-		ui.Text(c, grounding).FontSize(11).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
-		ui.Spacer(c)
-		ui.Text(c, conversation.agent.DisplayName).FontSize(11).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
+	ui.Part("footer")
+	ui.Row().FillWidth().Shrink(0).PadSides(2, 4, 0, 4).Gap(10).Items(ui.Center).Clip().Children(func() {
+		ui.Text(grounding).FontSize(11).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Spacer()
+		ui.Text(conversation.agent.DisplayName).FontSize(11).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
 	})
 }
 
@@ -2382,13 +2477,13 @@ const (
 )
 
 // agentPromptNavigator centers the prompt dots beside the transcript.
-func (a *App) agentPromptNavigator(c ui.C, conversation *agentConversation, floating bool) {
+func (a *App) agentPromptNavigator(conversation *agentConversation, floating bool) {
 	n := len(conversation.prompts)
 	if n < 2 {
 		return
 	}
 	dots := min(n, agentNavDots)
-	column := ui.Column(c).Width(agentNavWidth).Shrink(0).Self(ui.Center)
+	column := ui.Column().Width(agentNavWidth).Shrink(0).Self(ui.Center)
 	if floating {
 		left := float32(agentPromptNavLeft)
 		if conversation.tab != 0 {
@@ -2408,7 +2503,8 @@ func (a *App) agentPromptNavigator(c ui.C, conversation *agentConversation, floa
 		}).Children(func() {
 		for d := range dots {
 			i, next := agentDotPrompt(d, dots, n), agentDotPrompt(d+1, dots, n)
-			a.agentNavDot(c.KeyInt(d), conversation, i, current >= i && current < next)
+			ui.KeyInt(d)
+			a.agentNavDot(conversation, i, current >= i && current < next)
 		}
 	})
 }
@@ -2461,7 +2557,7 @@ func (conversation *agentConversation) currentPrompt() int {
 }
 
 // agentNavDot declares the shared prompt dot and its pointer preview.
-func (a *App) agentNavDot(c ui.C, conversation *agentConversation, i int, current bool) {
+func (a *App) agentNavDot(conversation *agentConversation, i int, current bool) {
 	row := conversation.prompts[i]
 	entry := conversation.transcript.Entries[conversation.rows[row].entry]
 	tokens := a.agentTokens()
@@ -2471,7 +2567,7 @@ func (a *App) agentNavDot(c ui.C, conversation *agentConversation, i int, curren
 	}
 	// The exact dot bounds anchor the preview. The scaled mark stays centered
 	// over the same hit target and leaves the neighboring dots in place.
-	dot := ui.ButtonBase(c, agentFirstLine(entry.Text)).Size(6, height).Shrink(0).Draw(func(dc *ui.DrawContext) {
+	dot := ui.ButtonBase(agentFirstLine(entry.Text)).Size(6, height).Shrink(0).Draw(func(dc *ui.DrawContext) {
 		mark, ink := dc.Rect, color
 		if dc.State.Hovered && !current {
 			const inset = (8.1 - 6) / 2
@@ -2481,10 +2577,10 @@ func (a *App) agentNavDot(c ui.C, conversation *agentConversation, i int, curren
 		dc.Canvas.Rounded(mark, mark.Width/2, dc.Fade(ink))
 	})
 	if dot.Clicked() {
-		c.After(func() { conversation.list.ScrollTo(row, ui.ListStart) })
+		ui.After(func() { conversation.list.ScrollTo(row, ui.ListStart) })
 	}
 	if dot.State().Hovered || conversation.navCard == i+1 {
-		a.agentPromptPreview(c, a.language(), conversation, i, entry, dot)
+		a.agentPromptPreview(a.language(), conversation, i, entry, dot)
 	}
 }
 
@@ -2492,14 +2588,14 @@ func (a *App) agentNavDot(c ui.C, conversation *agentConversation, i int, curren
 const agentPromptPreviewWidth = 240
 
 // agentPromptPreview opens a pointer-transparent card next to the dot.
-func (a *App) agentPromptPreview(c ui.C, lang i18n.Language, conversation *agentConversation, i int, entry agents.Entry, dot ui.Box) {
+func (a *App) agentPromptPreview(lang i18n.Language, conversation *agentConversation, i int, entry agents.Entry, dot ui.Box) {
 	tokens := a.agentTokens()
-	c.GetF().Popup().BesideBox(dot, 10, ui.Center).Width(agentPromptPreviewWidth).
+	ui.CurrentFrame().Popup().BesideBox(dot, 10, ui.Center).Width(agentPromptPreviewWidth).
 		PadSides(8, 10, 8, 10).Radius(agentRadiusMD).Border(1, tokens.borderStrong).Background(tokens.popover).
 		Draw(agentStreamShadow(tokens.shadowPopover, agentRadiusMD)).Children(func() {
-		ui.Paragraph(c, strings.Join(strings.Fields(entry.Text), " "), 3).FontSize(11.5).LineHeight(11.5 * 1.45).Color(tokens.textPrimary).FillWidth()
-		ui.Row(c).FillWidth().MarginSides(5, 0, 0, 0).Justify(ui.Between).Children(func() {
-			ui.Text(c, i18n.SharedFormat(lang, "desktop.agents.stream2.promptPosition", map[string]string{
+		ui.Paragraph(strings.Join(strings.Fields(entry.Text), " "), 3).FontSize(11.5).LineHeight(11.5 * 1.45).Color(tokens.textPrimary).FillWidth()
+		ui.Row().FillWidth().MarginSides(5, 0, 0, 0).Justify(ui.Between).Children(func() {
+			ui.Text(i18n.SharedFormat(lang, "desktop.agents.stream2.promptPosition", map[string]string{
 				"number": strconv.Itoa(i + 1), "total": strconv.Itoa(len(conversation.prompts)),
 			})).FontSize(10).Mono().Color(tokens.textMuted)
 			sent := conversation.sentAt
@@ -2507,7 +2603,7 @@ func (a *App) agentPromptPreview(c ui.C, lang i18n.Language, conversation *agent
 				sent = conversation.turnTimes[entry.Turn].started
 			}
 			if !sent.IsZero() {
-				ui.Text(c, agentClockTime(a.now(), sent)).FontSize(10).Mono().Color(tokens.textMuted)
+				ui.Text(agentClockTime(a.now(), sent)).FontSize(10).Mono().Color(tokens.textMuted)
 			}
 		})
 	})

@@ -302,7 +302,7 @@ type documentServerLinks struct {
 
 // linkSync asks for a shown document's server links when its text has settled since they were last
 // asked for, or when its language server became able to answer.
-func (a *App) linkSync(c ui.C, p *project, d *document) {
+func (a *App) linkSync(p *project, d *document) {
 	s := &d.serverLinks
 	if a.editorRequestWaiting(s.pending) {
 		return
@@ -319,7 +319,7 @@ func (a *App) linkSync(c ui.C, p *project, d *document) {
 	}
 	if s.revision >= 0 {
 		if wait := s.changedAt.Add(documentLinkDelay).Sub(now); wait > 0 {
-			c.Canvas().RequestFrameIn(wait)
+			ui.Canvas().RequestFrameIn(wait)
 			return
 		}
 	}

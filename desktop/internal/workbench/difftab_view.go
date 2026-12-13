@@ -50,16 +50,17 @@ const (
 )
 
 // diffView declares Diff tab t in the group that shows it.
-func (a *App) diffView(c ui.C, p *project, t *diffTab) {
-	ui.Column(c.Key("diff" + strconv.Itoa(t.id))).Fill().Background(a.colors.Editor).Children(func() {
-		a.diffToolbar(c, p, t)
-		ui.Divider(c)
+func (a *App) diffView(p *project, t *diffTab) {
+	ui.Key("diff" + strconv.Itoa(t.id))
+	ui.Column().Fill().Background(a.colors.Editor).Children(func() {
+		a.diffToolbar(p, t)
+		ui.Divider()
 		if t.find.open && t.file != nil {
-			a.diffFindBar(c, p, t)
+			a.diffFindBar(p, t)
 		}
-		a.diffSides(c, t)
-		ui.Divider(c)
-		a.diffBody(c, p, t)
+		a.diffSides(t)
+		ui.Divider()
+		a.diffBody(p, t)
 	})
 }
 
@@ -67,35 +68,35 @@ func (a *App) diffView(c ui.C, p *project, t *diffTab) {
 // the file, the previous and the next changed file, fold the unchanged lines, then the count of
 // the differences and the two modes. A rollback waiting for the user's word shows its question
 // and its buttons in it.
-func (a *App) diffToolbar(c ui.C, p *project, t *diffTab) {
+func (a *App) diffToolbar(p *project, t *diffTab) {
 	lang, size := a.language(), a.theme.Metrics.FontSizeS
 	n := t.differences()
-	ui.Row(c).Height(logToolbarHeight).FillWidth().Shrink(0).Items(ui.Center).Gap(4).PadX(6).Children(func() {
-		if a.gitIconButton(c, i18n.Shared(lang, "git.diff.previousDifference"), icons.ArrowUp, false, n == 0 || t.current <= 0) {
-			c.After(func() { t.step(-1) })
+	ui.Row().Height(logToolbarHeight).FillWidth().Shrink(0).Items(ui.Center).Gap(4).PadX(6).Children(func() {
+		if a.gitIconButton(i18n.Shared(lang, "git.diff.previousDifference"), icons.ArrowUp, false, n == 0 || t.current <= 0) {
+			ui.After(func() { t.step(-1) })
 		}
-		if a.gitIconButton(c, i18n.Shared(lang, "git.diff.nextDifference"), icons.ArrowDown, false, n == 0 || t.current >= n-1) {
-			c.After(func() { t.step(1) })
+		if a.gitIconButton(i18n.Shared(lang, "git.diff.nextDifference"), icons.ArrowDown, false, n == 0 || t.current >= n-1) {
+			ui.After(func() { t.step(1) })
 		}
-		if a.gitIconButton(c, i18n.Shared(lang, "git.openFile"), icons.Pencil, false, strings.Contains(t.change.Status, "D") || t.saved != nil && t.saved.title != "") {
-			c.After(func() { a.openDiffFile(p, t) })
+		if a.gitIconButton(i18n.Shared(lang, "git.openFile"), icons.Pencil, false, strings.Contains(t.change.Status, "D") || t.saved != nil && t.saved.title != "") {
+			ui.After(func() { a.openDiffFile(p, t) })
 		}
 		if len(t.files) > 1 {
 			i := t.fileIndex()
-			if a.gitIconButton(c, i18n.Shared(lang, "git.diff.previousFile"), icons.ChevronLeft, false, t.busy || i <= 0) {
-				c.After(func() { a.stepFile(p, t, -1) })
+			if a.gitIconButton(i18n.Shared(lang, "git.diff.previousFile"), icons.ChevronLeft, false, t.busy || i <= 0) {
+				ui.After(func() { a.stepFile(p, t, -1) })
 			}
 			count := a.text.Commit.Files(len(t.files))
-			ui.Text(c, count).FontSize(size).Color(a.colors.Subtle).Shrink(0)
-			if a.gitIconButton(c, i18n.Shared(lang, "git.diff.nextFile"), icons.ChevronRight, false, t.busy || i < 0 || i >= len(t.files)-1) {
-				c.After(func() { a.stepFile(p, t, 1) })
+			ui.Text(count).FontSize(size).Color(a.colors.Subtle).Shrink(0)
+			if a.gitIconButton(i18n.Shared(lang, "git.diff.nextFile"), icons.ChevronRight, false, t.busy || i < 0 || i >= len(t.files)-1) {
+				ui.After(func() { a.stepFile(p, t, 1) })
 			}
 		}
-		if a.gitIconButton(c, i18n.Shared(lang, "native.collapseUnchangedFragments"), icons.FoldVertical, !t.whole, t.file == nil) {
-			c.After(func() { a.setDiffMode(p, t, t.split, !t.whole) })
+		if a.gitIconButton(i18n.Shared(lang, "native.collapseUnchangedFragments"), icons.FoldVertical, !t.whole, t.file == nil) {
+			ui.After(func() { a.setDiffMode(p, t, t.split, !t.whole) })
 		}
-		if a.gitIconButton(c, i18n.Shared(lang, "desktop.diffFind.open"), icons.Search, t.find.open, t.file == nil) {
-			c.After(func() {
+		if a.gitIconButton(i18n.Shared(lang, "desktop.diffFind.open"), icons.Search, t.find.open, t.file == nil) {
+			ui.After(func() {
 				if t.find.open {
 					t.closeDiffFind()
 				} else {
@@ -103,45 +104,46 @@ func (a *App) diffToolbar(c ui.C, p *project, t *diffTab) {
 				}
 			})
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		if block := t.confirming(); block != nil {
-			a.diffRollbackConfirm(c, p, t, *block)
+			a.diffRollbackConfirm(p, t, *block)
 		} else if t.note != "" {
-			ui.Text(c, t.note).FontSize(size).Color(a.colors.Warning).Ellipsis().Shrink(1)
+			ui.Text(t.note).FontSize(size).Color(a.colors.Warning).Ellipsis().Shrink(1)
 		}
 		if t.file != nil {
 			count := i18n.SharedFormat(lang, "git.diff.differences", map[string]string{"count": strconv.Itoa(n)})
-			ui.Text(c, count).FontSize(size).Color(a.colors.Subtle).Shrink(0)
+			ui.Text(count).FontSize(size).Color(a.colors.Subtle).Shrink(0)
 		}
 
-		ui.Row(c).Shrink(0).Items(ui.Center).Gap(2).Label(i18n.Shared(lang, "desktop.gitReview.diffTab")).Children(func() {
-			if a.gitIconButton(c, i18n.Shared(lang, "git.diff.split"), icons.Columns2, t.split, false) && !t.split {
-				c.After(func() { a.setDiffMode(p, t, true, t.whole) })
+		ui.Row().Shrink(0).Items(ui.Center).Gap(2).Label(i18n.Shared(lang, "desktop.gitReview.diffTab")).Children(func() {
+			if a.gitIconButton(i18n.Shared(lang, "git.diff.split"), icons.Columns2, t.split, false) && !t.split {
+				ui.After(func() { a.setDiffMode(p, t, true, t.whole) })
 			}
-			if a.gitIconButton(c, i18n.Shared(lang, "git.diff.unified"), icons.Square, !t.split, false) && t.split {
-				c.After(func() { a.setDiffMode(p, t, false, t.whole) })
+			if a.gitIconButton(i18n.Shared(lang, "git.diff.unified"), icons.Square, !t.split, false) && t.split {
+				ui.After(func() { a.setDiffMode(p, t, false, t.whole) })
 			}
 		})
 		label := i18n.Shared(lang, "native.diffSettings")
-		gear, clicked := a.toolIconButton(c.Part("diff-settings"), label, icons.Settings, t.settingsOpen, false)
+		ui.Part("diff-settings")
+		gear, clicked := a.toolIconButton(label, icons.Settings, t.settingsOpen, false)
 		if clicked {
 			t.settingsOpen = !t.settingsOpen
 		}
-		ui.Menu(c, gear, &t.settingsOpen, func(menu *ui.MenuItems) {
+		ui.Menu(gear, &t.settingsOpen, func(menu *ui.MenuItems) {
 			menu.WidthRange(180, 260)
 			if menu.Item(i18n.Shared(lang, "desktop.diff.keepWhitespace")).Checked(!t.ignoreSpace).Disabled(t.saved != nil).Clicked() {
-				c.After(func() { a.setDiffWhitespace(p, t, false) })
+				ui.After(func() { a.setDiffWhitespace(p, t, false) })
 			}
 			if menu.Item(i18n.Shared(lang, "git.diff.ignoreWhitespace")).Checked(t.ignoreSpace).Disabled(t.saved != nil).Clicked() {
-				c.After(func() { a.setDiffWhitespace(p, t, true) })
+				ui.After(func() { a.setDiffWhitespace(p, t, true) })
 			}
 			menu.Separator()
 			if menu.Item(i18n.Shared(lang, "native.collapseUnchangedFragments")).Checked(!t.whole).Clicked() {
-				c.After(func() { a.setDiffMode(p, t, t.split, !t.whole) })
+				ui.After(func() { a.setDiffMode(p, t, t.split, !t.whole) })
 			}
 			menu.Separator()
 			if menu.Item(i18n.Shared(lang, "native.closeDiff")).Clicked() {
-				c.After(func() { a.closeDiffTab(p, t.id) })
+				ui.After(func() { a.closeDiffTab(p, t.id) })
 			}
 		})
 	})
@@ -162,16 +164,16 @@ func (t *diffTab) confirming() *core.DiffBlock {
 }
 
 // diffRollbackConfirm declares the question of a rollback and its two answers.
-func (a *App) diffRollbackConfirm(c ui.C, p *project, t *diffTab, block core.DiffBlock) {
+func (a *App) diffRollbackConfirm(p *project, t *diffTab, block core.DiffBlock) {
 	lang := a.language()
 	question := i18n.SharedFormat(lang, "git.diff.rollbackHunkConfirm", map[string]string{"path": t.change.Path})
-	ui.Text(c, question).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Warning).Ellipsis().Shrink(1)
-	if ui.Button(c, i18n.Shared(lang, "git.rollback.confirm")).Destructive().Disabled(t.busy).Clicked() {
+	ui.Text(question).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Warning).Ellipsis().Shrink(1)
+	if ui.Button(i18n.Shared(lang, "git.rollback.confirm")).Danger().Disabled(t.busy).Clicked() {
 		id := block.ID
-		c.After(func() { a.writeDiffBlock(p, t, id, core.DiffBlockRollback) })
+		ui.After(func() { a.writeDiffBlock(p, t, id, core.DiffBlockRollback) })
 	}
-	if ui.Button(c, i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked() {
-		c.After(func() { t.confirm = "" })
+	if ui.Button(i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked() {
+		ui.After(func() { t.confirm = "" })
 	}
 }
 
@@ -204,37 +206,37 @@ func (a *App) diffSideLabels(t *diffTab) (left, right string) {
 // diffSides declares the row that names the two sides: side by side over each editor, with the
 // gap between them as wide as the editors', one after the other over the unified editor. A side
 // that cannot be edited shows a lock.
-func (a *App) diffSides(c ui.C, t *diffTab) {
+func (a *App) diffSides(t *diffTab) {
 	left, right := a.diffSideLabels(t)
 	original := t.change.Path
 	if t.change.OriginalPath != "" {
 		original = t.change.OriginalPath
 	}
-	ui.Row(c).Height(diffSidesHeight).FillWidth().Shrink(0).Items(ui.Center).Background(a.colors.Panel).Children(func() {
+	ui.Row().Height(diffSidesHeight).FillWidth().Shrink(0).Items(ui.Center).Background(a.colors.Panel).Children(func() {
 		if t.split {
-			ui.Row(c).Grow(1).Basis(0).Items(ui.Center).Gap(6).PadX(8).Clip().Children(func() { a.diffSide(c, left, original, true) })
-			ui.Row(c).Width(a.diffGapWidth(t)).Shrink(0)
-			ui.Row(c).Grow(1).Basis(0).Items(ui.Center).Gap(6).PadX(8).Clip().Children(func() { a.diffSide(c, right, t.change.Path, t.readOnly()) })
-			ui.Row(c).Width(diffRulerWidth).Shrink(0)
+			ui.Row().Grow(1).Basis(0).Items(ui.Center).Gap(6).PadX(8).Clip().Children(func() { a.diffSide(left, original, true) })
+			ui.Row().Width(a.diffGapWidth(t)).Shrink(0)
+			ui.Row().Grow(1).Basis(0).Items(ui.Center).Gap(6).PadX(8).Clip().Children(func() { a.diffSide(right, t.change.Path, t.readOnly()) })
+			ui.Row().Width(diffRulerWidth).Shrink(0)
 			return
 		}
-		ui.Row(c).Grow(1).Items(ui.Center).Gap(6).PadX(8).Clip().Children(func() {
-			a.diffSide(c, left, "", true)
-			a.diffSide(c, right, t.change.Path, t.readOnly())
+		ui.Row().Grow(1).Items(ui.Center).Gap(6).PadX(8).Clip().Children(func() {
+			a.diffSide(left, "", true)
+			a.diffSide(right, t.change.Path, t.readOnly())
 		})
 	})
 }
 
 // diffSide declares the name of one side: a lock when it is read only, the label, and the path
 // of the file on that side when there is one to show.
-func (a *App) diffSide(c ui.C, label, path string, locked bool) {
+func (a *App) diffSide(label, path string, locked bool) {
 	size := a.theme.Metrics.FontSizeS
 	if locked {
-		ui.Icon(c, icons.Lock).Size(12, 12).Color(a.colors.Subtle).Shrink(0)
+		ui.Icon(icons.Lock).Size(12, 12).Color(a.colors.Subtle).Shrink(0)
 	}
-	ui.Text(c, label).FontSize(size).Weight(gfx.WeightMedium).Shrink(0)
+	ui.Text(label).FontSize(size).Weight(gfx.WeightMedium).Shrink(0)
 	if path != "" {
-		ui.Text(c, path).FontSize(size).Color(a.colors.Subtle).Ellipsis().Shrink(1)
+		ui.Text(path).FontSize(size).Color(a.colors.Subtle).Ellipsis().Shrink(1)
 	}
 }
 
@@ -258,17 +260,17 @@ func (a *App) diffGapWidth(t *diffTab) float32 {
 // diffBody declares what the tab shows under its names: the editors with the gap and the ruler
 // of the differences, or a message while it is read, when it failed, and for a file without
 // lines.
-func (a *App) diffBody(c ui.C, p *project, t *diffTab) {
+func (a *App) diffBody(p *project, t *diffTab) {
 	lang := a.language()
 	switch {
 	case t.loading && t.file == nil:
-		a.gitEmpty(c, i18n.Shared(lang, "git.loadingDiff"))
+		a.gitEmpty(i18n.Shared(lang, "git.loadingDiff"))
 	case t.err != "":
-		a.panelMessage(c, t.err, a.theme.Danger)
+		a.panelMessage(t.err, a.theme.Danger)
 	case t.file == nil || t.layout == nil || t.after == nil:
-		a.gitEmpty(c, i18n.Shared(lang, "git.diff.noDifferences"))
+		a.gitEmpty(i18n.Shared(lang, "git.diff.noDifferences"))
 	case t.file.IsBinary:
-		a.gitEmpty(c, i18n.SharedFormat(lang, "git.binaryDiffDescription", map[string]string{"name": t.change.Path}))
+		a.gitEmpty(i18n.SharedFormat(lang, "git.binaryDiffDescription", map[string]string{"name": t.change.Path}))
 	default:
 		if t.ruler == nil {
 			t.ruler = func(d *ui.DrawContext) { a.drawDiffRuler(d, t) }
@@ -289,14 +291,15 @@ func (a *App) diffBody(c ui.C, p *project, t *diffTab) {
 		}
 		id := strconv.Itoa(t.id)
 		label := i18n.Shared(lang, "git.diff.title") + " " + t.change.Path
-		ui.Row(c).Fill().Children(func() {
+		ui.Row().Fill().Children(func() {
 			if t.layout.split && t.before != nil {
-				a.diffEditorControl(c, p, t, t.before, "diffbefore"+id, false)
+				a.diffEditorControl(p, t, t.before, "diffbefore"+id, false)
 			}
-			ui.Control(c.Part("diffgap"+id), label, &t.gap).Width(a.diffGapWidth(t)).FillHeight().Shrink(0).
+			ui.Part("diffgap" + id)
+			ui.Control(label, &t.gap).Width(a.diffGapWidth(t)).FillHeight().Shrink(0).
 				Background(a.colors.Editor).Clip().Draw(t.gapDraw)
-			a.diffEditorControl(c, p, t, t.after, "diffafter"+id, true)
-			ui.Column(c).Width(diffRulerWidth).FillHeight().Shrink(0).Draw(t.ruler)
+			a.diffEditorControl(p, t, t.after, "diffafter"+id, true)
+			ui.Column().Width(diffRulerWidth).FillHeight().Shrink(0).Draw(t.ruler)
 		})
 	}
 }
@@ -304,11 +307,12 @@ func (a *App) diffBody(c ui.C, p *project, t *diffTab) {
 // diffEditorControl declares the control of editor e of tab t under name. The editor paints
 // into it and takes keys, pointer, wheel and typing through its handlers; the after side's
 // control is the one that takes the tab's keyboard.
-func (a *App) diffEditorControl(c ui.C, p *project, t *diffTab, e *diffEditor, name string, focus bool) {
+func (a *App) diffEditorControl(p *project, t *diffTab, e *diffEditor, name string, focus bool) {
 	// A part names the next element only, so it is given again for the control: its identity is
 	// the one the view paints its hits under.
-	e.hit = ui.ID(c.Part(name))
-	focused := c.Canvas().Focused()
+	ui.Part(name)
+	e.hit = ui.ID()
+	focused := ui.Canvas().Focused()
 	e.focused = !focused.IsZero() && (focused == e.hit || (e.view != nil && e.view.Owns(focused)))
 	if e.focused {
 		t.lastFocused = e
@@ -318,8 +322,9 @@ func (a *App) diffEditorControl(c ui.C, p *project, t *diffTab, e *diffEditor, n
 			}
 		}
 	}
-	box := ui.Control(c.Part(name), e.label, &e.input).Grow(1).Basis(0).FillHeight().Draw(e.draw)
-	ui.ContextMenu(c, box, a.diffEditorMenuItems(c, p, t, e, e == t.before))
+	ui.Part(name)
+	box := ui.Control(e.label, &e.input).Grow(1).Basis(0).FillHeight().Draw(e.draw)
+	ui.ContextMenu(box, a.diffEditorMenuItems(p, t, e, e == t.before))
 	if focus {
 		ui.FocusBind(box, &a.focus, focusTarget{diff: t.id})
 	}

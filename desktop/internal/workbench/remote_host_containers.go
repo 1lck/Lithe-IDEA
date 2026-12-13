@@ -158,19 +158,23 @@ func (a *App) enterRemoteHostContainer() {
 
 // remoteHostContainersView declares the host's containers in place of its folders: the user to
 // enter as, the list, and the engines' words when listing failed.
-func (a *App) remoteHostContainersView(c ui.C, language i18n.Language, list *remoteBrowserContainers) {
+func (a *App) remoteHostContainersView(language i18n.Language, list *remoteBrowserContainers) {
 	small := a.theme.Metrics.FontSizeS
-	ui.Column(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).Gap(12).Children(func() {
-		ui.Paragraph(c, i18n.Shared(language, "desktop.remote.hostContainers.about"), 4).FontSize(small).Color(a.colors.Subtle)
+	ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Gap(12).Children(func() {
+		ui.Paragraph(i18n.Shared(language, "desktop.remote.hostContainers.about"), 4).FontSize(small).Color(a.colors.Subtle)
 		label := i18n.Shared(language, "desktop.remote.container.user")
-		ui.Row(c.Part("account")).FillWidth().Gap(8).Items(ui.Center).Children(func() {
-			ui.Text(c, label).FontSize(small).Shrink(0)
-			ui.TextField(c.Part("user"), &list.user, label, i18n.Shared(language, "desktop.remote.container.userPlaceholder")).Width(260)
+		ui.Part("account")
+		ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
+			ui.Text(label).FontSize(small).Shrink(0)
+			ui.Part("user")
+			ui.TextField(&list.user, label, i18n.Shared(language, "desktop.remote.container.userPlaceholder")).Width(260)
 		})
 		if list.err != "" {
-			a.remoteNotice(c.Part("error"), icons.CircleAlert, a.theme.Danger, list.err)
+			ui.Part("error")
+			a.remoteNotice(icons.CircleAlert, a.theme.Danger, list.err)
 		}
-		ui.Column(c.Part("rows")).FillWidth().Grow(1).Shrink(1).MinHeight(0).
+		ui.Part("rows")
+		ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).
 			Border(1, a.colors.Line).Radius(a.theme.Metrics.RadiusItem()).Clip().Children(func() {
 			if list.loading || len(list.list) == 0 {
 				text := i18n.Shared(language, "desktop.remote.hostContainers.empty")
@@ -180,10 +184,11 @@ func (a *App) remoteHostContainersView(c ui.C, language i18n.Language, list *rem
 				case list.engines == 0 && list.err == "":
 					text = i18n.Shared(language, "desktop.remote.hostContainers.noEngine")
 				}
-				ui.Column(c.Part("empty")).FillWidth().Pad(12).Gap(8).Children(func() {
-					ui.Paragraph(c, text, 3).FontSize(small).Color(a.colors.Subtle)
+				ui.Part("empty")
+				ui.Column().FillWidth().Pad(12).Gap(8).Children(func() {
+					ui.Paragraph(text, 3).FontSize(small).Color(a.colors.Subtle)
 					for _, words := range list.diagnostics {
-						ui.Paragraph(c, words, 6).Mono().FontSize(small).Color(a.colors.Subtle)
+						ui.Paragraph(words, 6).Mono().FontSize(small).Color(a.colors.Subtle)
 					}
 				})
 				return
@@ -194,8 +199,9 @@ func (a *App) remoteHostContainersView(c ui.C, language i18n.Language, list *rem
 				}
 				return ""
 			}
-			ui.List(c.Part("list"), &list.rows, len(list.list), func(row ui.ListRow) {
-				rc := row.C
+			ui.Part("list")
+			ui.List(&list.rows, len(list.list), func(row ui.ListRow) {
+
 				container := list.list[row.Index]
 				row.Element.Height(remoteRowHeight).PadX(12).Gap(10).Items(ui.Center)
 				if row.Selected() {
@@ -204,19 +210,20 @@ func (a *App) remoteHostContainersView(c ui.C, language i18n.Language, list *rem
 					row.Element.Hover(ui.Look{}.Background(a.colors.Hover))
 				}
 				row.Element.Children(func() {
-					a.remoteTile(rc.Part("tile"), "", container.Name, "", 26, 10)
-					ui.Column(rc).Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(rc, container.Name).Weight(gfx.WeightMedium).Ellipsis().MinWidth(0)
+					ui.Part("tile")
+					a.remoteTile("", container.Name, "", 26, 10)
+					ui.Column().Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
+						ui.Text(container.Name).Weight(gfx.WeightMedium).Ellipsis().MinWidth(0)
 						line := i18n.SharedFormat(language, "desktop.remote.container.row", map[string]string{
 							"engine": remoteContainerEngineName(language, container.engine), "image": container.Image,
 						})
-						ui.Text(rc, line).FontSize(small).Color(a.colors.Subtle).Ellipsis().MinWidth(0)
+						ui.Text(line).FontSize(small).Color(a.colors.Subtle).Ellipsis().MinWidth(0)
 					})
-					ui.Text(rc, container.Status).FontSize(small).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+					ui.Text(container.Status).FontSize(small).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 				})
 			}).Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).Label(i18n.Shared(language, "desktop.remote.container.heading"))
 			if _, ok := list.rows.Submitted(); ok {
-				c.After(a.enterRemoteHostContainer)
+				ui.After(a.enterRemoteHostContainer)
 			}
 		})
 	})
@@ -224,12 +231,14 @@ func (a *App) remoteHostContainersView(c ui.C, language i18n.Language, list *rem
 
 // remoteHostContainersFooter declares the buttons under the host's containers: back to its
 // folders, and Enter Container, which connects to the selected one.
-func (a *App) remoteHostContainersFooter(c ui.C, language i18n.Language, list *remoteBrowserContainers) {
-	ui.Spacer(c)
-	if ui.Button(c.Part("folders"), i18n.Shared(language, "desktop.remote.hostContainers.back")).Outline().Clicked() {
-		c.After(a.hideRemoteHostContainers)
+func (a *App) remoteHostContainersFooter(language i18n.Language, list *remoteBrowserContainers) {
+	ui.Spacer()
+	ui.Part("folders")
+	if ui.Button(i18n.Shared(language, "desktop.remote.hostContainers.back")).Outline().Clicked() {
+		ui.After(a.hideRemoteHostContainers)
 	}
-	if ui.Button(c.Part("enter"), i18n.Shared(language, "desktop.remote.hostContainers.enter")).Disabled(list.selectedContainer() == nil).Clicked() {
-		c.After(a.enterRemoteHostContainer)
+	ui.Part("enter")
+	if ui.Button(i18n.Shared(language, "desktop.remote.hostContainers.enter")).Primary().Disabled(list.selectedContainer() == nil).Clicked() {
+		ui.After(a.enterRemoteHostContainer)
 	}
 }

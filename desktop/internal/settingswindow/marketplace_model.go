@@ -364,9 +364,9 @@ func (m *marketplaceState) take() (ended bool, kept error) {
 }
 
 // declare keeps the wanted fetch alive in the paint.
-func (m *marketplaceState) declare(c ui.C) {
+func (m *marketplaceState) declare() {
 	if m.active {
-		ui.Effect(c, m.effects[m.source], m.request)
+		ui.Effect(m.effects[m.source], m.request)
 	}
 }
 

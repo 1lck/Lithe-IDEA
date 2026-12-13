@@ -124,7 +124,7 @@ func (w pluginWorkbench) Prompt(ctx context.Context, request pluginservice.Promp
 }
 
 // pluginPromptView declares the first waiting prompt.
-func (a *App) pluginPromptView(c ui.C) {
+func (a *App) pluginPromptView() {
 	if len(a.prompts.queue) == 0 {
 		return
 	}
@@ -133,45 +133,52 @@ func (a *App) pluginPromptView(c ui.C) {
 	// The modal is named by the prompt's own open flag, so a following prompt
 	// is a new dialog; it is raised again for each paint the prompt is first.
 	prompt.open = true
-	dismissed := ui.Modal(c, &prompt.open, prompt.title, ui.ModalSpec{Width: 520, Height: 320}, func() {
+	dismissed := ui.Modal(&prompt.open, prompt.title, ui.ModalSpec{Width: 520, Height: 320}, func() {
 		if prompt.quick != nil {
-			if a.quickInputBody(c, prompt.quick) {
+			if a.quickInputBody(prompt.quick) {
 				chosen = 1
 			}
 			return
 		}
-		ui.Scroll(c).Scrollbars().Grow(1).FillWidth().Children(func() {
-			text := ui.Wrap(c, prompt.text).FontSize(13)
+		ui.Scroll().Scrollbars().Grow(1).FillWidth().Children(func() {
+			text := ui.Wrap(prompt.text).FontSize(13)
 			if prompt.mono {
 				text.Mono()
 			}
 		})
 		if prompt.check != "" {
-			ui.Row(c.Part("checkRow")).FillWidth().Items(ui.Center).Gap(4).Children(func() {
+			ui.Part("checkRow")
+			ui.Row().FillWidth().Items(ui.Center).Gap(4).Children(func() {
 				// Checkbox captions are single-line; a linked label can wrap without adding a focus stop.
-				check := ui.Checkbox(c.Part("check"), &prompt.checked, "").Label(prompt.check).Shrink(0)
-				label := ui.Wrap(c, prompt.check).FontSize(a.theme.Metrics.FontSizeM).Weight(gfx.WeightMedium).
+				ui.Part("check")
+				check := ui.Checkbox(&prompt.checked, "").Label(prompt.check).Shrink(0)
+				label := ui.Wrap(prompt.check).FontSize(a.theme.Metrics.FontSizeM).Weight(gfx.WeightMedium).
 					Shrink(1).MinWidth(0).LabelFor(check.N().ID)
 				if prompt.checkFull != "" {
 					check.OverflowTooltip(prompt.checkFull)
 					label.OverflowTooltip(prompt.checkFull)
 				}
 				if prompt.checkHelp != "" {
-					ui.Button(c.Part("checkHelp"), i18n.Shared(a.language(), "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).Shrink(0).
+					ui.Part("checkHelp")
+					ui.Button(i18n.Shared(a.language(), "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).Shrink(0).
 						Tooltip(prompt.checkHelp)
 				}
 			})
 		}
 	}, func() {
 		for i, action := range prompt.actions {
-			button := ui.Button(c.KeyInt(i), action)
+			ui.KeyInt(i)
+			button := ui.Button(action)
 			if prompt.quick != nil && i == 1 {
 				button = button.Disabled(!prompt.quick.ready)
 			}
 			if i < len(prompt.actions)-1 {
 				button.Outline()
-			} else if prompt.quick == nil {
-				button.AutoFocus()
+			} else {
+				button.Primary()
+				if prompt.quick == nil {
+					button.AutoFocus()
+				}
 			}
 			if button.Clicked() {
 				chosen = i
@@ -180,8 +187,8 @@ func (a *App) pluginPromptView(c ui.C) {
 	})
 	switch {
 	case chosen >= 0:
-		c.After(func() { a.answerPrompt(&chosen) })
+		ui.After(func() { a.answerPrompt(&chosen) })
 	case dismissed:
-		c.After(func() { a.answerPrompt(nil) })
+		ui.After(func() { a.answerPrompt(nil) })
 	}
 }

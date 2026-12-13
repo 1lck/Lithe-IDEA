@@ -8,12 +8,13 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/uistyle"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // paintWithTrailingText renders body followed immediately by an unnamed Text element in the same
 // frame. Under -tags dev, any Part or Key passed to a leaf (Wrap, Icon, Text) leaves nextSet
 // pending and triggers Viva's unusedName check on the trailing element.
-func paintWithTrailingText(t *testing.T, page Page, prepare func(w *window), body func(w *window, c ui.C)) *app.Driver {
+func paintWithTrailingText(t *testing.T, page Page, prepare func(w *window), body func(w *window)) *app.Driver {
 	t.Helper()
 	w, log := openScenario(t, i18n.English, false, page)
 	w.model.start()
@@ -23,10 +24,10 @@ func paintWithTrailingText(t *testing.T, page Page, prepare func(w *window), bod
 	}
 	w.look()
 	p := ui.NewPage(ui.PageConfig{
-		View: func(c ui.C) {
-			ui.Column(c).Fill().Children(func() {
-				body(w, c)
-				ui.Text(c, "after")
+		View: func() {
+			ui.Column().Fill().Children(func() {
+				body(w)
+				ui.Text("after")
 			})
 		},
 		Theme:       &w.theme,
@@ -35,7 +36,7 @@ func paintWithTrailingText(t *testing.T, page Page, prepare func(w *window), bod
 		BarStyle:    uistyle.Bars,
 	})
 	w.page = p
-	config := ui.Configure(p, app.Config{
+	config := desktop.Configure(p, app.Config{
 		Title:       "test",
 		Width:       windowWidth,
 		Height:      windowHeight,
@@ -112,8 +113,8 @@ func TestDocumentsUnreadableAsidePaintsInDevMode(t *testing.T) {
 			markUnreadable(w.model, 1)
 			w.model.library.view.Found.Subagents = nil
 			w.model.showLibraryTab(librarySubagents)
-		}, func(w *window, c ui.C) {
-			w.foundDocuments(c, agents.CategorySubagents)
+		}, func(w *window) {
+			w.foundDocuments(agents.CategorySubagents)
 		})
 
 		want := i18n.SharedFormat(i18n.English, "desktop.aiWindow.library.documents.unreadable", map[string]string{
@@ -134,7 +135,7 @@ func TestPlansAsidesPaintWithoutLeakingLeafNamesInDevMode(t *testing.T) {
 		name    string
 		want    string
 		prepare func(w *window)
-		body    func(w *window, c ui.C)
+		body    func(w *window)
 	}{
 		{
 			name: "unread",
@@ -144,8 +145,9 @@ func TestPlansAsidesPaintWithoutLeakingLeafNamesInDevMode(t *testing.T) {
 			prepare: func(w *window) {
 				w.model.plans.unread = []agents.PlanItem{{Agent: alphaKey, Reason: "agentProviders.readFailed"}}
 			},
-			body: func(w *window, c ui.C) {
-				w.plansSection(c.Part("plans"))
+			body: func(w *window) {
+				ui.Part("plans")
+				w.plansSection()
 			},
 		},
 		{
@@ -157,8 +159,9 @@ func TestPlansAsidesPaintWithoutLeakingLeafNamesInDevMode(t *testing.T) {
 				// triggering the separate named-leaf on plans_view.go:155 tracked in #2736.
 				w.model.plans.problem = ""
 			},
-			body: func(w *window, c ui.C) {
-				w.planNameField(c.Part("naming"))
+			body: func(w *window) {
+				ui.Part("naming")
+				w.planNameField()
 			},
 		},
 		{
@@ -168,8 +171,9 @@ func TestPlansAsidesPaintWithoutLeakingLeafNamesInDevMode(t *testing.T) {
 				w.model.plans.list = append(w.model.plans.list, emptyPlan)
 				w.model.plans.open = emptyPlan.ID
 			},
-			body: func(w *window, c ui.C) {
-				w.planDetail(c.Part("detail"), emptyPlan)
+			body: func(w *window) {
+				ui.Part("detail")
+				w.planDetail(emptyPlan)
 			},
 		},
 	}

@@ -157,7 +157,7 @@ func (a *App) inlayHintsRefresh(server *pluginServer) {
 
 // inlayHintsSync requests visible-viewport (+ bounded margin) inlay hints when enabled,
 // coalescing scroll and edit bursts without idle polling or idle repaints.
-func (a *App) inlayHintsSync(c ui.C, p *project, d *document) {
+func (a *App) inlayHintsSync(p *project, d *document) {
 	if p == nil || d == nil {
 		return
 	}
@@ -212,7 +212,7 @@ func (a *App) inlayHintsSync(c ui.C, p *project, d *document) {
 	}
 	if ih.failedAttempts > 0 {
 		if wait := ih.retryAt.Sub(now); wait > 0 {
-			c.Canvas().RequestFrameIn(wait)
+			ui.Canvas().RequestFrameIn(wait)
 			return
 		}
 	}
@@ -222,7 +222,7 @@ func (a *App) inlayHintsSync(c ui.C, p *project, d *document) {
 	}
 	if ih.revision >= 0 && delay > 0 {
 		if wait := ih.changedAt.Add(delay).Sub(now); wait > 0 {
-			c.Canvas().RequestFrameIn(wait)
+			ui.Canvas().RequestFrameIn(wait)
 			return
 		}
 	}
@@ -475,7 +475,7 @@ func (a *App) applyInlayHintEdits(p *project, d *document, hintIndex int) {
 	a.applyEditsToDocument(p, d, edits, "plugin_inlay_hint_apply")
 }
 
-func (a *App) inlayHintHoverPopup(c ui.C) {
+func (a *App) inlayHintHoverPopup() {
 	st := &a.semantics.inlayHover
 	if !st.open || !a.editorPreferences.InlayHints {
 		return
@@ -494,7 +494,7 @@ func (a *App) inlayHintHoverPopup(c ui.C) {
 	if tooltip == "" && !hasEdits {
 		return
 	}
-	bounds := c.Bounds()
+	bounds := ui.PageBounds()
 	width := float32(300)
 	if tooltip == "" {
 		width = 180
@@ -510,25 +510,26 @@ func (a *App) inlayHintHoverPopup(c ui.C) {
 	lang := a.language()
 	label := i18n.Shared(lang, "desktop.semantics.inlayHintTooltip")
 	applyClicked := false
-	ui.Stack(c.Part("inlay-hover-layer")).Fill().Children(func() {
-		hc := c.Part("inlay-hover-card")
-		ui.Column(hc).Absolute().Left(x).Top(y).Width(width).Pad(8).Gap(6).
+	ui.Part("inlay-hover-layer")
+	ui.Stack().Fill().Children(func() {
+		ui.Part("inlay-hover-card")
+		ui.Column().Absolute().Left(x).Top(y).Width(width).Pad(8).Gap(6).
 			Background(a.theme.Popover).Border(1, a.theme.Border).
 			Radius(a.theme.Metrics.RadiusPopup()).Shadow(gfx.ShadowMD).
-			HitWith(ui.ID(hc), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true}).
+			HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true}).
 			Children(func() {
 				if tooltip != "" {
-					ui.Wrap(hc, tooltip).FontSize(11.5).Color(a.colors.Text)
+					ui.Wrap(tooltip).FontSize(11.5).Color(a.colors.Text)
 				}
 				if hasEdits {
 					btnLabel := i18n.Shared(lang, "desktop.semantics.inlayHintApply")
-					bc := hc.Part("apply-inlay-edit")
-					btn := ui.Row(bc).Height(22).PadX(8).Center().Radius(4).
+					ui.Part("apply-inlay-edit")
+					btn := ui.Row().Height(22).PadX(8).Center().Radius(4).
 						Background(a.colors.Active).
-						HitWith(ui.ID(bc), btnLabel, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true, Cursor: gfx.PointerCursorHand}).
+						HitWith(ui.ID(), btnLabel, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true, Cursor: gfx.PointerCursorHand}).
 						Hover(ui.Look{}.Background(a.colors.Hover))
 					btn.Children(func() {
-						ui.Text(bc, btnLabel).FontSize(11.5).Color(a.colors.Text)
+						ui.Text(btnLabel).FontSize(11.5).Color(a.colors.Text)
 					})
 					if btn.Clicked() {
 						applyClicked = true
@@ -538,6 +539,6 @@ func (a *App) inlayHintHoverPopup(c ui.C) {
 	})
 	if applyClicked {
 		idx := st.hintIndex
-		c.After(func() { a.applyInlayHintEdits(p, d, idx) })
+		ui.After(func() { a.applyInlayHintEdits(p, d, idx) })
 	}
 }

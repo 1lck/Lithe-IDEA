@@ -30,72 +30,72 @@ const (
 
 // consolePageView declares the body of the Console tab: the toolbar over the rows, or the
 // empty message when the console holds no command.
-func (a *App) consolePageView(c ui.C) {
+func (a *App) consolePageView() {
 	v := &a.consoleView
 	a.syncConsole()
-	ui.Column(c).Fill().Background(a.colors.Editor).Children(func() {
-		a.drawConsoleToolbar(c)
-		ui.Divider(c)
+	ui.Column().Fill().Background(a.colors.Editor).Children(func() {
+		a.drawConsoleToolbar()
+		ui.Divider()
 		if len(v.snapshot.Records) == 0 {
-			a.gitEmpty(c, a.text.Console.Empty)
+			a.gitEmpty(a.text.Console.Empty)
 			return
 		}
-		a.drawConsoleList(c)
+		a.drawConsoleList()
 	})
 }
 
 // drawConsoleToolbar declares the toolbar: the search with its count and the buttons that
 // step through the hits, then the view and console actions.
-func (a *App) drawConsoleToolbar(c ui.C) {
+func (a *App) drawConsoleToolbar() {
 	v, t := &a.consoleView, &a.text.Console
-	ui.Row(c).Height(logToolbarHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(6).Children(func() {
-		ui.TextField(c, &v.search, t.Find, t.Find, ui.WithID(consoleSearchID)).MinWidth(150).Grow(1).MaxWidth(320)
+	ui.Row().Height(logToolbarHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(6).Children(func() {
+		ui.TextField(&v.search, t.Find, t.Find, ui.WithID(consoleSearchID)).MinWidth(150).Grow(1).MaxWidth(320)
 		if v.searchFor != "" && v.counted {
 			if v.total == 0 {
-				a.drawConsoleCount(c, t.NoMatches)
+				a.drawConsoleCount(t.NoMatches)
 			} else {
-				a.drawConsoleCount(c, t.Matches(v.total))
+				a.drawConsoleCount(t.Matches(v.total))
 				if v.total > len(v.hits) {
-					a.drawConsoleCount(c, t.SearchLimit(len(v.hits)))
+					a.drawConsoleCount(t.SearchLimit(len(v.hits)))
 				}
 			}
 		}
 		noHits := len(v.hits) == 0
-		if a.gitIconButton(c, t.PreviousMatch, icons.ChevronUp, false, noHits) {
-			c.After(func() { a.stepConsoleMatch(-1) })
+		if a.gitIconButton(t.PreviousMatch, icons.ChevronUp, false, noHits) {
+			ui.After(func() { a.stepConsoleMatch(-1) })
 		}
-		if a.gitIconButton(c, t.NextMatch, icons.ChevronDown, false, noHits) {
-			c.After(func() { a.stepConsoleMatch(1) })
+		if a.gitIconButton(t.NextMatch, icons.ChevronDown, false, noHits) {
+			ui.After(func() { a.stepConsoleMatch(1) })
 		}
-		if a.gitIconButton(c, t.CloseSearch, icons.X, false, v.searchFor == "") {
-			c.After(a.closeConsoleSearch)
+		if a.gitIconButton(t.CloseSearch, icons.X, false, v.searchFor == "") {
+			ui.After(a.closeConsoleSearch)
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		empty := len(v.snapshot.Records) == 0
-		if a.gitIconButton(c, t.Settings, icons.Settings, false, false) {
-			c.After(a.openGitConsoleSettings)
+		if a.gitIconButton(t.Settings, icons.Settings, false, false) {
+			ui.After(a.openGitConsoleSettings)
 		}
-		if a.gitIconButton(c, t.Wrap, icons.WrapText, v.wrap, false) {
-			c.After(a.toggleConsoleWrap)
+		if a.gitIconButton(t.Wrap, icons.WrapText, v.wrap, false) {
+			ui.After(a.toggleConsoleWrap)
 		}
-		if a.gitIconButton(c, t.ScrollToEnd, icons.ArrowDownToLine, false, empty) {
-			c.After(a.consoleScrollToEnd)
+		if a.gitIconButton(t.ScrollToEnd, icons.ArrowDownToLine, false, empty) {
+			ui.After(a.consoleScrollToEnd)
 		}
-		if a.gitIconButton(c, t.Stop, icons.Square, false, !v.snapshot.Running) {
-			c.After(a.stopConsole)
+		if a.gitIconButton(t.Stop, icons.Square, false, !v.snapshot.Running) {
+			ui.After(a.stopConsole)
 		}
-		if a.gitIconButton(c, t.Clear, icons.Eraser, false, empty) {
-			c.After(a.clearConsole)
+		if a.gitIconButton(t.Clear, icons.Eraser, false, empty) {
+			ui.After(a.clearConsole)
 		}
-		if a.gitIconButton(c, t.CopyAll, icons.Copy, false, empty) {
-			c.After(a.copyConsoleAll)
+		if a.gitIconButton(t.CopyAll, icons.Copy, false, empty) {
+			ui.After(a.copyConsoleAll)
 		}
 	})
 }
 
 // drawConsoleCount declares a note of the search's count beside the search field.
-func (a *App) drawConsoleCount(c ui.C, value string) {
-	ui.Text(c, value).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
+func (a *App) drawConsoleCount(value string) {
+	ui.Text(value).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
 }
 
 // consoleSource is the console's rows as the text of its view, numbered from 0.
@@ -109,7 +109,7 @@ func (s consoleSource) Line(n int) string { return s.v.rows[n].text }
 // the user leaves it there. The current hit's row is drawn selected and the other rows with a
 // hit are tinted; a header's configuration is a link that opens or closes its fold, and the
 // toggle of another fold, after its row, a button.
-func (a *App) drawConsoleList(c ui.C) {
+func (a *App) drawConsoleList() {
 	v := &a.consoleView
 	font := a.outputFont()
 	small := gfx.TextStyle{Size: a.theme.Metrics.FontSizeS, Weight: gfx.WeightRegular, Color: a.colors.Subtle}
@@ -119,7 +119,7 @@ func (a *App) drawConsoleList(c ui.C) {
 		Label:      a.text.Git.Console,
 		Source:     consoleSource{v},
 		Font:       font.textStyle(),
-		LineHeight: font.lineHeight(c.Canvas()),
+		LineHeight: font.lineHeight(ui.Canvas()),
 		PadX:       consoleRowPadX,
 		Selection:  a.terminalLook().Selection,
 		Scroll:     true,
@@ -163,10 +163,11 @@ func (a *App) drawConsoleList(c ui.C) {
 			a.performed("git.console.copySelection", surfaceShortcut)
 			a.copyConsoleText(text)
 		},
-		Menu: a.consoleMenu(c),
+		Menu: a.consoleMenu(),
 	}
 	spec.Font.Color = a.colors.Text
-	v.text.Declare(c.Key("rows"), spec).Grow(1).FillWidth()
+	ui.Key("rows")
+	v.text.Declare(spec).Grow(1).FillWidth()
 }
 
 // consoleTextSpans appends to dst the spans of row r, each in the color of its kind. The
@@ -230,7 +231,7 @@ func (a *App) consoleToneColor(tone consoleTone) gfx.Color {
 // output or the directory of the record the row right-clicked is of; then clear the console and
 // switch its line wrapping, as its toolbar does. The values are taken while the menu is
 // declared, because the snapshot may change before the action runs.
-func (a *App) consoleMenu(c ui.C) func(*ui.MenuItems) {
+func (a *App) consoleMenu() func(*ui.MenuItems) {
 	return func(menu *ui.MenuItems) {
 		v, t := &a.consoleView, &a.text.Console
 		lang := a.language()
@@ -243,10 +244,10 @@ func (a *App) consoleMenu(c ui.C) func(*ui.MenuItems) {
 		}
 		primary := primaryModifier()
 		if menu.Item(i18n.Shared(lang, "menu.copy")).Icon(a.actionIcon(actionicons.Copy)).Keys(primary, "c").Disabled(!copyable).Clicked() {
-			c.After(func() { a.copyConsoleRecord(action, text) })
+			ui.After(func() { a.copyConsoleRecord(action, text) })
 		}
 		if menu.Item(i18n.Shared(lang, "menu.selectAll")).Keys(primary, "a").Disabled(len(v.rows) == 0).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("git.console.selectAll", surfaceContextMenu)
 				v.text.SelectAll()
 			})
@@ -260,25 +261,25 @@ func (a *App) consoleMenu(c ui.C) func(*ui.MenuItems) {
 		}
 		if menu.Item(t.CopyCommand).Disabled(r == nil || len(r.Arguments) == 0).Clicked() {
 			command := consoleCommand(r)
-			c.After(func() { a.copyConsoleRecord("copyCommand", command) })
+			ui.After(func() { a.copyConsoleRecord("copyCommand", command) })
 		}
 		if menu.Item(t.CopyOutput).Disabled(r == nil || len(r.Lines) == 0).Clicked() {
 			output := consoleOutput(r)
-			c.After(func() { a.copyConsoleRecord("copyOutput", output) })
+			ui.After(func() { a.copyConsoleRecord("copyOutput", output) })
 		}
 		if menu.Item(t.CopyPath).Disabled(r == nil || r.Root == "").Clicked() {
 			root := r.Root
-			c.After(func() { a.copyConsoleRecord("copyPath", root) })
+			ui.After(func() { a.copyConsoleRecord("copyPath", root) })
 		}
 		menu.Separator()
 		if menu.Item(i18n.Shared(lang, "git.console.clear")).Disabled(len(v.snapshot.Records) == 0).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("git.console.clear", surfaceContextMenu)
 				a.gitConsole.Clear()
 			})
 		}
 		if menu.Item(i18n.Shared(lang, "git.console.wrap")).Icon(a.actionIcon(actionicons.SoftWrap)).Checked(v.wrap).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("git.console.wrap", surfaceContextMenu)
 				v.wrap = !v.wrap
 			})

@@ -14,69 +14,80 @@ import (
 // pasteBody is the server dialog's view of a pasted configuration: the text, then what Core could
 // not read of it and the servers it read when there are several, each with the name it goes into
 // the library under, and the agents they also go into.
-func (w *window) pasteBody(c ui.C) {
+func (w *window) pasteBody() {
 	p := &w.pal
 	d := &w.model.library.server
-	ui.Column(c).FillWidth().Gap(12).Children(func() {
+	ui.Column().FillWidth().Gap(12).Children(func() {
 		label := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.pasteLabel")
-		w.field(c, label, func() {
-			ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.pasteHelp")).FontSize(11.5).Color(p.muted).LineHeight(17).FillWidth()
-			ui.TextArea(c.Part("text"), &d.pasted, label, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.pastePlaceholder")).
+		w.field(label, func() {
+			ui.Wrap(i18n.Shared(w.lang, "desktop.aiWindow.library.servers.pasteHelp")).FontSize(11.5).Color(p.muted).LineHeight(17).FillWidth()
+			ui.Part("text")
+			ui.TextArea(&d.pasted, label, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.pastePlaceholder")).
 				Disabled(d.reading).FillWidth().Height(150).FontSize(12)
 		})
 		if d.failure != "" {
-			w.errorBanner(c.Part("failure"), d.failure, w.model.readPasted)
+			ui.Part("failure")
+			w.errorBanner(d.failure, w.model.readPasted)
 		}
 		if len(d.problems) > 0 {
-			ui.Column(c.Part("problems")).FillWidth().Gap(4).Children(func() {
+			ui.Part("problems")
+			ui.Column().FillWidth().Gap(4).Children(func() {
 				for i, problem := range d.problems {
-					ui.Row(c.KeyInt(i)).FillWidth().Gap(6).Items(ui.Start).Children(func() {
-						ui.Icon(c, icons.CircleAlert).Size(13, 13).Color(p.amber).Shrink(0)
-						ui.Wrap(c, w.parseProblemText(problem)).FontSize(12).Color(p.fg2).Grow(1).Shrink(1).MinWidth(0)
+					ui.KeyInt(i)
+					ui.Row().FillWidth().Gap(6).Items(ui.Start).Children(func() {
+						ui.Icon(icons.CircleAlert).Size(13, 13).Color(p.amber).Shrink(0)
+						ui.Wrap(w.parseProblemText(problem)).FontSize(12).Color(p.fg2).Grow(1).Shrink(1).MinWidth(0)
 					})
 				}
 			})
 		}
 		if len(d.found) > 0 {
-			w.pastedList(c.Part("found"))
-			w.giveField(c.Part("give"))
-			ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.valuesNote")).FontSize(11.5).Color(p.faint).LineHeight(17).FillWidth()
+			ui.Part("found")
+			w.pastedList()
+			ui.Part("give")
+			w.giveField()
+			ui.Wrap(i18n.Shared(w.lang, "desktop.aiWindow.library.servers.valuesNote")).FontSize(11.5).Color(p.faint).LineHeight(17).FillWidth()
 		}
 		if d.problem != "" {
-			ui.Wrap(c, w.problemText(d.problem)).FontSize(12).Color(p.red).FillWidth()
+			ui.Wrap(w.problemText(d.problem)).FontSize(12).Color(p.red).FillWidth()
 		}
 	})
 }
 
 // pastedList lists the servers Core read from the pasted text, each with a checkbox that adds it,
 // the name it goes into the library under, how it runs and why it cannot be added as named.
-func (w *window) pastedList(c ui.C) {
+func (w *window) pastedList() {
 	p := &w.pal
 	l := &w.model.library
 	d := &l.server
-	ui.Column(c).FillWidth().Gap(6).Children(func() {
+	ui.Column().FillWidth().Gap(6).Children(func() {
 		title := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.pastedFound", map[string]string{"count": strconv.Itoa(len(d.found))})
-		ui.Text(c, title).FontSize(11.5).Weight(gfx.WeightMedium).Color(p.fg2)
+		ui.Text(title).FontSize(11.5).Weight(gfx.WeightMedium).Color(p.fg2)
 		for i := range d.found {
 			row := &d.found[i]
 			at := i
-			ui.Column(c.KeyInt(i)).FillWidth().Gap(4).PadSides(8, 10, 8, 10).Radius(8).Border(1, p.line).Background(p.card).Children(func() {
-				ui.Row(c.Part("head")).FillWidth().Gap(8).Items(ui.Center).Children(func() {
+			ui.KeyInt(i)
+			ui.Column().FillWidth().Gap(4).PadSides(8, 10, 8, 10).Radius(8).Border(1, p.line).Background(p.card).Children(func() {
+				ui.Part("head")
+				ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 					on := row.pick
 					name := strings.TrimSpace(row.name)
-					box := ui.Checkbox(c.Part("pick"), &on, "").Label(i18n.SharedFormat(w.lang, "desktop.aiWindow.library.pick.row", map[string]string{"name": name}))
+					ui.Part("pick")
+					box := ui.Checkbox(&on, "").Label(i18n.SharedFormat(w.lang, "desktop.aiWindow.library.pick.row", map[string]string{"name": name}))
 					if box.Changed() {
 						want := on
-						c.After(func() { d.found[at].pick = want })
+						ui.After(func() { d.found[at].pick = want })
 					}
-					ui.Icon(c, serverIcon(row.server.Transport)).Size(14, 14).Color(p.muted).Shrink(0)
+					ui.Icon(serverIcon(row.server.Transport)).Size(14, 14).Color(p.muted).Shrink(0)
 					nameLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.name")
-					ui.TextField(c.Part("name"), &row.name, nameLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.namePlaceholder")).
+					ui.Part("name")
+					ui.TextField(&row.name, nameLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.namePlaceholder")).
 						Width(190).Shrink(0).Mono()
-					w.pastedTags(c.Part("tags"), row.server)
+					ui.Part("tags")
+					w.pastedTags(row.server)
 				})
 				line := w.serverLine(row.server.Transport, row.server.Command, row.server.Args, row.server.URL)
-				ui.Text(c, line).Mono().FontSize(11.5).Color(p.muted).Ellipsis().FillWidth().Shrink(1).MinWidth(0).Hit(ui.ID(c), line).Tooltip(line)
+				ui.Text(line).Mono().FontSize(11.5).Color(p.muted).Ellipsis().FillWidth().Shrink(1).MinWidth(0).Hit(ui.ID(), line).Tooltip(line)
 				// A server that starts unchecked says why, quietly; a checked one that cannot go in as
 				// named says so in red.
 				if problem := l.pastedProblem(at); problem != "" {
@@ -84,7 +95,7 @@ func (w *window) pastedList(c ui.C) {
 					if row.pick {
 						ink = p.red
 					}
-					ui.Wrap(c, w.problemText(problem)).FontSize(11.5).Color(ink).FillWidth()
+					ui.Wrap(w.problemText(problem)).FontSize(11.5).Color(ink).FillWidth()
 				}
 			})
 		}
@@ -93,17 +104,19 @@ func (w *window) pastedList(c ui.C) {
 
 // pastedTags count a listed server's variables or headers; their names are in the tooltip, never
 // their values.
-func (w *window) pastedTags(c ui.C, server agents.LibraryServer) {
-	ui.Row(c).Gap(4).Items(ui.Center).Children(func() {
+func (w *window) pastedTags(server agents.LibraryServer) {
+	ui.Row().Gap(4).Items(ui.Center).Children(func() {
 		if names := variableNames(server.Environment); len(names) > 0 {
 			text := plural(len(names), i18n.Shared(w.lang, "desktop.aiWindow.library.servers.envCountOne"),
 				i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.envCount", map[string]string{"count": strconv.Itoa(len(names))}))
-			w.tipTag(c.Part("env"), text, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.env", map[string]string{"names": strings.Join(names, ", ")}), tagFaint)
+			ui.Part("env")
+			w.tipTag(text, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.env", map[string]string{"names": strings.Join(names, ", ")}), tagFaint)
 		}
 		if names := variableNames(server.Headers); len(names) > 0 {
 			text := plural(len(names), i18n.Shared(w.lang, "desktop.aiWindow.library.servers.headersCountOne"),
 				i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.headersCount", map[string]string{"count": strconv.Itoa(len(names))}))
-			w.tipTag(c.Part("headers"), text, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.headers", map[string]string{"names": strings.Join(names, ", ")}), tagFaint)
+			ui.Part("headers")
+			w.tipTag(text, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.headers", map[string]string{"names": strings.Join(names, ", ")}), tagFaint)
 		}
 	})
 }

@@ -19,26 +19,27 @@ func agentDockPadding(layout agentLayout) (top, right, bottom, left float32) {
 // stream: the permission requests, the agent's questions, the queued prompts and the prompt
 // card, centered as the layout asks, then the footer naming where the agent works. planDocked
 // leaves the plan to the inspector beside the conversation.
-func (a *App) agentDockRegion(c ui.C, p *project, conversation *agentConversation, layout agentLayout, planDocked bool) {
+func (a *App) agentDockRegion(p *project, conversation *agentConversation, layout agentLayout, planDocked bool) {
 	top, right, bottom, left := agentDockPadding(layout)
-	ui.Column(c).FillWidth().Shrink(0).PadSides(top, right, bottom, left).Children(func() {
+	ui.Column().FillWidth().Shrink(0).PadSides(top, right, bottom, left).Children(func() {
 		inner := func() {
-			ui.Column(c).FillWidth().Shrink(0).Gap(7).Children(func() {
-				a.agentPending(c, p, conversation)
-				a.agentQuestions(c, p, conversation)
-				a.agentQueue(c, p, conversation)
-				a.agentPromptCard(c.Part("prompt"), p, conversation, layout, planDocked)
-				a.agentChatFooter(c, p, conversation)
+			ui.Column().FillWidth().Shrink(0).Gap(7).Children(func() {
+				a.agentPending(p, conversation)
+				a.agentQuestions(p, conversation)
+				a.agentQueue(p, conversation)
+				ui.Part("prompt")
+				a.agentPromptCard(p, conversation, layout, planDocked)
+				a.agentChatFooter(p, conversation)
 			})
 		}
 		switch layout {
 		case agentLayoutTab:
-			ui.Column(c).FillWidth().Shrink(0).Items(ui.Center).Children(func() {
-				ui.Column(c).FillWidth().Shrink(0).MaxWidth(agentDockInnerTab).Children(inner)
+			ui.Column().FillWidth().Shrink(0).Items(ui.Center).Children(func() {
+				ui.Column().FillWidth().Shrink(0).MaxWidth(agentDockInnerTab).Children(inner)
 			})
 		case agentLayoutWide:
-			ui.Column(c).FillWidth().Shrink(0).Items(ui.Center).Children(func() {
-				ui.Column(c).FillWidth().Shrink(0).MaxWidth(agentDockInnerWide).Children(inner)
+			ui.Column().FillWidth().Shrink(0).Items(ui.Center).Children(func() {
+				ui.Column().FillWidth().Shrink(0).MaxWidth(agentDockInnerWide).Children(inner)
 			})
 		default:
 			inner()

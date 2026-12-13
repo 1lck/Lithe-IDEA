@@ -142,8 +142,8 @@ func testLogFooterPaging(t *testing.T, click bool) {
 		}
 	}
 	t.Cleanup(waitForRead)
-	page := ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func(c ui.C) {
-		ui.Column(c).Fill().Children(func() { a.drawLogList(c, p) })
+	page := ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func() {
+		ui.Column().Fill().Children(func() { a.drawLogList(p) })
 	}})
 	var footerID gfx.ID
 	var repaintOperation operation

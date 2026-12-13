@@ -16,6 +16,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // visualView is a tool window view that uses every host control and a canvas with clickable,
@@ -106,14 +107,15 @@ func TestVisualPluginView(t *testing.T) {
 			invalidator := &app.Invalidator{}
 			host := &Host{Palette: visualPalette(theme, dark), Language: i18n.English, Icon: HostIcon}
 			page := ui.NewPage(ui.PageConfig{
-				View: func(c ui.C) {
-					ui.Column(c.Key("body")).Fill().Background(theme.Background).Children(func() { Draw(c, s, host, true) })
+				View: func() {
+					ui.Key("body")
+					ui.Column().Fill().Background(theme.Background).Children(func() { Draw(s, host, true) })
 				},
 				Theme: &theme, Background: &background, Invalidator: invalidator,
 				// Every client window the view is drawn in turns these on.
 				EllipsisTooltips: true,
 			})
-			session, err := headless.Open(ui.Configure(page, app.Config{Width: 480, Height: 860, Invalidator: invalidator}), nil, headless.Options{})
+			session, err := headless.Open(desktop.Configure(page, app.Config{Width: 480, Height: 860, Invalidator: invalidator}), nil, headless.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -167,11 +169,11 @@ func TestVisualCanvasEllipsis(t *testing.T) {
 				background := theme.Background
 				host := &Host{Palette: visualPalette(theme, dark), Language: language, Icon: HostIcon}
 				page := ui.NewPage(ui.PageConfig{
-					View: func(c ui.C) { Draw(c, s, host, true) }, Theme: &theme, Background: &background,
+					View: func() { Draw(s, host, true) }, Theme: &theme, Background: &background,
 					// So does every client window, which shows the full text of the cut node.
 					EllipsisTooltips: true,
 				})
-				session, err := headless.Open(ui.Configure(page, app.Config{Width: 480, Height: 300}), nil, headless.Options{})
+				session, err := headless.Open(desktop.Configure(page, app.Config{Width: 480, Height: 300}), nil, headless.Options{})
 				if err != nil {
 					t.Fatal(err)
 				}

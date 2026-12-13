@@ -28,54 +28,61 @@ const (
 // serverCheckDialog shows what checking a library server found: whether an agent can reach it and,
 // when it answered, its tools, which the user turns on or off for agents here; what it wrote to its
 // standard error; and whether its processes all ended.
-func (w *window) serverCheckDialog(c ui.C) {
+func (w *window) serverCheckDialog() {
 	p := &w.pal
 	m := w.model
 	d := &m.library.check
 	title := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.check.title", map[string]string{"name": d.name})
-	closed := ui.Modal(c, &d.open, title, ui.ModalSpec{Width: checkDialogWidth}, func() {
-		ui.Column(c).FillWidth().Gap(12).Children(func() {
+	closed := ui.Modal(&d.open, title, ui.ModalSpec{Width: checkDialogWidth}, func() {
+		ui.Column().FillWidth().Gap(12).Children(func() {
 			switch {
 			case d.running:
-				ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.library.check.running")).FontSize(12).Color(p.muted).LineHeight(18).FillWidth()
-				ui.Progress(c.Part("progress"), 0).Indeterminate().FillWidth()
+				ui.Wrap(i18n.Shared(w.lang, "desktop.aiWindow.library.check.running")).FontSize(12).Color(p.muted).LineHeight(18).FillWidth()
+				ui.Part("progress")
+				ui.Progress(0).Indeterminate().FillWidth()
 			case d.err != "" && slices.Contains(serverCheckCodes, d.err):
-				w.checkRefused(c.Part("refused"), d.err)
+				ui.Part("refused")
+				w.checkRefused(d.err)
 			case d.err != "":
-				w.errorBanner(c.Part("error"), d.err, m.runServerCheck)
+				ui.Part("error")
+				w.errorBanner(d.err, m.runServerCheck)
 			case d.result != nil:
-				w.checkResult(c, d.result)
+				w.checkResult(d.result)
 			}
 		})
 	}, func() {
-		if w.textButton(c.Part("close"), i18n.Shared(w.lang, "desktop.aiWindow.library.close"), gfx.Icon{}, buttonGhost, false) {
-			c.After(m.closeServerCheck)
+		ui.Part("close")
+		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.close"), gfx.Icon{}, buttonGhost, false) {
+			ui.After(m.closeServerCheck)
 		}
-		if w.textButton(c.Part("again"), i18n.Shared(w.lang, "desktop.aiWindow.library.check.again"), icons.RefreshCw, buttonAction, d.running || d.saving) {
-			c.After(m.runServerCheck)
+		ui.Part("again")
+		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.check.again"), icons.RefreshCw, buttonAction, d.running || d.saving) {
+			ui.After(m.runServerCheck)
 		}
 		if d.result != nil && d.changed() {
-			if w.textButton(c.Part("save"), i18n.Shared(w.lang, "desktop.aiWindow.library.check.saveTools"), gfx.Icon{}, buttonPrimary, d.saving) {
-				c.After(m.saveCheckedTools)
+			ui.Part("save")
+			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.check.saveTools"), gfx.Icon{}, buttonPrimary, d.saving) {
+				ui.After(m.saveCheckedTools)
 			}
 		}
 	})
 	if closed {
-		c.After(m.closeServerCheck)
+		ui.After(m.closeServerCheck)
 	}
 }
 
 // checkRefused says why Core did not check the server: it is being checked, or a variable or header
 // has no value, which the server's dialog gives.
-func (w *window) checkRefused(c ui.C, code string) {
+func (w *window) checkRefused(code string) {
 	p := &w.pal
-	ui.Row(c).FillWidth().PadSides(8, 8, 8, 12).Gap(8).Radius(10).Background(p.amberSoft).Items(ui.Center).Children(func() {
-		ui.Icon(c, icons.CircleAlert).Size(14, 14).Color(p.amber).Shrink(0)
-		ui.Wrap(c, w.failureText(code)).FontSize(12).Color(p.fg).LineHeight(17).Grow(1).Shrink(1).MinWidth(0)
+	ui.Row().FillWidth().PadSides(8, 8, 8, 12).Gap(8).Radius(10).Background(p.amberSoft).Items(ui.Center).Children(func() {
+		ui.Icon(icons.CircleAlert).Size(14, 14).Color(p.amber).Shrink(0)
+		ui.Wrap(w.failureText(code)).FontSize(12).Color(p.fg).LineHeight(17).Grow(1).Shrink(1).MinWidth(0)
 		if code == "agentLibrary.valueMissing" {
-			if w.textButton(c.Part("edit"), i18n.Shared(w.lang, "desktop.aiWindow.library.check.editServer"), icons.Pencil, buttonAction, false) {
+			ui.Part("edit")
+			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.check.editServer"), icons.Pencil, buttonAction, false) {
 				name := w.model.library.check.name
-				c.After(func() {
+				ui.After(func() {
 					w.model.closeServerCheck()
 					w.model.openServer(name)
 				})
@@ -86,49 +93,58 @@ func (w *window) checkRefused(c ui.C, code string) {
 
 // checkResult is what the check found: how it ended, what the server said of itself, its tools and
 // what it wrote to its standard error.
-func (w *window) checkResult(c ui.C, result *agents.ServerCheck) {
+func (w *window) checkResult(result *agents.ServerCheck) {
 	p := &w.pal
 	ok := result.Result == agents.ServerCheckOK
 	ink, fill, icon := p.green, p.greenSoft, icons.CircleCheck
 	if !ok {
 		ink, fill, icon = p.red, p.redSoft, icons.CircleX
 	}
-	ui.Row(c.Part("outcome")).FillWidth().PadSides(8, 12, 8, 12).Gap(8).Radius(10).Background(fill).Items(ui.Center).Children(func() {
-		ui.Icon(c, icon).Size(14, 14).Color(ink).Shrink(0)
-		ui.Wrap(c, w.checkOutcome(result)).FontSize(12).Weight(gfx.WeightMedium).Color(p.fg).LineHeight(17).Grow(1).Shrink(1).MinWidth(0)
-		ui.Text(c, w.duration(result.DurationMs)).FontSize(11.5).Color(p.muted).Shrink(0)
+	ui.Part("outcome")
+	ui.Row().FillWidth().PadSides(8, 12, 8, 12).Gap(8).Radius(10).Background(fill).Items(ui.Center).Children(func() {
+		ui.Icon(icon).Size(14, 14).Color(ink).Shrink(0)
+		ui.Wrap(w.checkOutcome(result)).FontSize(12).Weight(gfx.WeightMedium).Color(p.fg).LineHeight(17).Grow(1).Shrink(1).MinWidth(0)
+		ui.Text(w.duration(result.DurationMs)).FontSize(11.5).Color(p.muted).Shrink(0)
 	})
-	ui.Column(c.Part("facts")).FillWidth().Gap(6).Children(func() {
+	ui.Part("facts")
+	ui.Column().FillWidth().Gap(6).Children(func() {
 		if info := result.ServerInfo; info != nil && (info.Name != "" || info.Version != "") {
-			w.previewLine(c.Part("server"), i18n.Shared(w.lang, "desktop.aiWindow.library.check.serverInfo"), func() {
-				ui.Wrap(c, strings.TrimSpace(info.Name+" "+info.Version)).FontSize(12).Color(p.fg).Grow(1).Shrink(1).MinWidth(0)
+			ui.Part("server")
+			w.previewLine(i18n.Shared(w.lang, "desktop.aiWindow.library.check.serverInfo"), func() {
+				ui.Wrap(strings.TrimSpace(info.Name + " " + info.Version)).FontSize(12).Color(p.fg).Grow(1).Shrink(1).MinWidth(0)
 			})
 		}
 		if result.ProtocolVersion != "" {
-			w.previewLine(c.Part("protocol"), i18n.Shared(w.lang, "desktop.aiWindow.library.check.protocol"), func() {
-				ui.Text(c, result.ProtocolVersion).Mono().FontSize(12).Color(p.fg)
+			ui.Part("protocol")
+			w.previewLine(i18n.Shared(w.lang, "desktop.aiWindow.library.check.protocol"), func() {
+				ui.Text(result.ProtocolVersion).Mono().FontSize(12).Color(p.fg)
 			})
 		}
 		if result.Step != "" {
-			w.previewLine(c.Part("step"), i18n.Shared(w.lang, "desktop.aiWindow.library.check.step"), func() {
-				ui.Text(c, w.checkStep(result.Step)).FontSize(12).Color(p.fg)
+			ui.Part("step")
+			w.previewLine(i18n.Shared(w.lang, "desktop.aiWindow.library.check.step"), func() {
+				ui.Text(w.checkStep(result.Step)).FontSize(12).Color(p.fg)
 			})
 		}
 	})
 	if result.CleanupFailed {
-		ui.Row(c.Part("cleanup")).FillWidth().PadSides(8, 8, 8, 12).Gap(8).Radius(10).Background(p.amberSoft).Items(ui.Center).Children(func() {
-			ui.Icon(c, icons.CircleAlert).Size(14, 14).Color(p.amber).Shrink(0)
-			ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.library.check.cleanupFailed")).FontSize(12).Color(p.fg).LineHeight(17).Grow(1).Shrink(1).MinWidth(0)
-			if w.textButton(c.Part("processes"), i18n.Shared(w.lang, "desktop.aiWindow.library.processes.open"), icons.Cpu, buttonAction, false) {
-				c.After(w.model.openServerProcesses)
+		ui.Part("cleanup")
+		ui.Row().FillWidth().PadSides(8, 8, 8, 12).Gap(8).Radius(10).Background(p.amberSoft).Items(ui.Center).Children(func() {
+			ui.Icon(icons.CircleAlert).Size(14, 14).Color(p.amber).Shrink(0)
+			ui.Wrap(i18n.Shared(w.lang, "desktop.aiWindow.library.check.cleanupFailed")).FontSize(12).Color(p.fg).LineHeight(17).Grow(1).Shrink(1).MinWidth(0)
+			ui.Part("processes")
+			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.processes.open"), icons.Cpu, buttonAction, false) {
+				ui.After(w.model.openServerProcesses)
 			}
 		})
 	}
 	if ok {
-		w.checkTools(c.Part("tools"), result)
+		ui.Part("tools")
+		w.checkTools(result)
 	}
 	if result.Stderr != nil && result.Stderr.Text != "" {
-		w.checkStderr(c.Part("stderr"), result.Stderr)
+		ui.Part("stderr")
+		w.checkStderr(result.Stderr)
 	}
 }
 
@@ -192,30 +208,32 @@ func (w *window) checkStep(step string) string {
 
 // checkTools lists the tools the server listed, each with the switch that lets agents use it or
 // leaves it out, and offers to forget the names agents leave out that the server no longer lists.
-func (w *window) checkTools(c ui.C, result *agents.ServerCheck) {
+func (w *window) checkTools(result *agents.ServerCheck) {
 	p := &w.pal
 	d := &w.model.library.check
-	ui.Column(c).FillWidth().Gap(6).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
-			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.check.tools")).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg).Shrink(0)
-			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.check.toolsNote")).FontSize(11.5).Color(p.faint).Ellipsis().Shrink(1).MinWidth(0)
+	ui.Column().FillWidth().Gap(6).Children(func() {
+		ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
+			ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.library.check.tools")).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg).Shrink(0)
+			ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.library.check.toolsNote")).FontSize(11.5).Color(p.faint).Ellipsis().Shrink(1).MinWidth(0)
 		})
 		if len(result.Tools) == 0 {
-			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.check.noTools")).FontSize(12).Color(p.muted)
+			ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.library.check.noTools")).FontSize(12).Color(p.muted)
 		} else {
-			ui.Scroll(c.Part("list")).Scrollbars().FillWidth().MaxHeight(checkToolsHeight).Radius(8).Border(1, p.line).Children(func() {
+			ui.Part("list")
+			ui.Scroll().Scrollbars().FillWidth().MaxHeight(checkToolsHeight).Radius(8).Border(1, p.line).Children(func() {
 				for i, tool := range result.Tools {
-					ui.Column(c.Key(tool.Name)).FillWidth().Children(func() {
+					ui.Key(tool.Name)
+					ui.Column().FillWidth().Children(func() {
 						if i > 0 {
-							w.rule(c)
+							w.rule()
 						}
-						w.checkToolRow(c, tool)
+						w.checkToolRow(tool)
 					})
 				}
 			})
 		}
 		if result.ToolsTruncated {
-			ui.Wrap(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.check.toolsTruncated", map[string]string{
+			ui.Wrap(i18n.SharedFormat(w.lang, "desktop.aiWindow.library.check.toolsTruncated", map[string]string{
 				"shown": strconv.Itoa(len(result.Tools)), "count": strconv.Itoa(result.ToolCount),
 			})).FontSize(11.5).Color(p.faint).LineHeight(16).FillWidth()
 		}
@@ -226,12 +244,14 @@ func (w *window) checkTools(c ui.C, result *agents.ServerCheck) {
 			}
 		}
 		if len(unlisted) > 0 {
-			ui.Row(c.Part("unlisted")).FillWidth().PadSides(6, 6, 6, 12).Gap(8).Radius(10).Background(p.card2).Items(ui.Center).Children(func() {
-				ui.Wrap(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.check.unlisted", map[string]string{
+			ui.Part("unlisted")
+			ui.Row().FillWidth().PadSides(6, 6, 6, 12).Gap(8).Radius(10).Background(p.card2).Items(ui.Center).Children(func() {
+				ui.Wrap(i18n.SharedFormat(w.lang, "desktop.aiWindow.library.check.unlisted", map[string]string{
 					"names": strings.Join(unlisted, i18n.Shared(w.lang, "desktop.aiWindow.library.separator")),
 				})).FontSize(12).Color(p.fg2).LineHeight(17).Grow(1).Shrink(1).MinWidth(0)
-				if w.textButton(c.Part("drop"), i18n.Shared(w.lang, "desktop.aiWindow.library.check.dropUnlisted"), gfx.Icon{}, buttonGhost, d.saving) {
-					c.After(w.model.dropUnlistedTools)
+				ui.Part("drop")
+				if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.check.dropUnlisted"), gfx.Icon{}, buttonGhost, d.saving) {
+					ui.After(w.model.dropUnlistedTools)
 				}
 			})
 		}
@@ -239,123 +259,133 @@ func (w *window) checkTools(c ui.C, result *agents.ServerCheck) {
 }
 
 // checkToolRow is one tool of the check's list: its switch, its name and its description.
-func (w *window) checkToolRow(c ui.C, tool agents.ServerTool) {
+func (w *window) checkToolRow(tool agents.ServerTool) {
 	p := &w.pal
 	d := &w.model.library.check
-	ui.Row(c).FillWidth().PadSides(6, 10, 6, 10).Gap(10).Items(ui.Center).Children(func() {
+	ui.Row().FillWidth().PadSides(6, 10, 6, 10).Gap(10).Items(ui.Center).Children(func() {
 		on := !d.toolOff(tool.Name)
 		label := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.check.toolSwitch", map[string]string{"name": tool.Name})
 		full := !on || len(d.disabled) < maxDisabledTools
-		if w.toggle(c.Part("switch"), &on, label, d.saving || !full) {
+		ui.Part("switch")
+		if w.toggle(&on, label, d.saving || !full) {
 			name, want := tool.Name, on
-			c.After(func() { w.model.switchCheckedTool(name, want) })
+			ui.After(func() { w.model.switchCheckedTool(name, want) })
 		}
 		ink := p.fg
 		if !on {
 			ink = p.faint
 		}
-		ui.Text(c, tool.Name).Mono().FontSize(12).Color(ink).Shrink(0).MaxWidth(240).Ellipsis()
+		ui.Text(tool.Name).Mono().FontSize(12).Color(ink).Shrink(0).MaxWidth(240).Ellipsis()
 		if tool.Description != "" {
-			part := c.Part("description")
-			ui.Text(part, tool.Description).FontSize(11.5).Color(p.muted).Ellipsis().Grow(1).Shrink(1).MinWidth(0).
-				Hit(ui.ID(part), tool.Description).Tooltip(tool.Description)
+			ui.Part("description")
+			ui.Text(tool.Description).FontSize(11.5).Color(p.muted).Ellipsis().Grow(1).Shrink(1).MinWidth(0).
+				Hit(ui.ID(), tool.Description).Tooltip(tool.Description)
 		}
 	})
 }
 
 // checkStderr shows the end of what the server wrote to its standard error, which is its own text:
 // Lithe has hidden the values it passed the server, not what the server read elsewhere.
-func (w *window) checkStderr(c ui.C, stderr *agents.ServerStderr) {
+func (w *window) checkStderr(stderr *agents.ServerStderr) {
 	p := &w.pal
-	ui.Column(c).FillWidth().Gap(6).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
-			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.check.stderr")).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg).Shrink(0)
+	ui.Column().FillWidth().Gap(6).Children(func() {
+		ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
+			ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.library.check.stderr")).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg).Shrink(0)
 			note := i18n.Shared(w.lang, "desktop.aiWindow.library.check.stderrNote")
 			if stderr.Truncated {
 				note = i18n.Shared(w.lang, "desktop.aiWindow.library.check.stderrTruncated")
 			}
-			ui.Text(c, note).FontSize(11.5).Color(p.faint).Ellipsis().Shrink(1).MinWidth(0)
+			ui.Text(note).FontSize(11.5).Color(p.faint).Ellipsis().Shrink(1).MinWidth(0)
 		})
-		ui.Scroll(c.Part("text")).Scrollbars().FillWidth().MaxHeight(checkStderrHeight).Pad(8).Radius(8).Background(p.card2).Border(1, p.line).Children(func() {
-			ui.Wrap(c, stderr.Text).Mono().FontSize(11).Color(p.fg).FillWidth()
+		ui.Part("text")
+		ui.Scroll().Scrollbars().FillWidth().MaxHeight(checkStderrHeight).Pad(8).Radius(8).Background(p.card2).Border(1, p.line).Children(func() {
+			ui.Wrap(stderr.Text).Mono().FontSize(11).Color(p.fg).FillWidth()
 		})
 	})
 }
 
 // serverProcessesDialog lists the processes of this computer that run the library's stdio servers,
 // whoever started them, each with what it runs, who started it and the button that ends it.
-func (w *window) serverProcessesDialog(c ui.C) {
+func (w *window) serverProcessesDialog() {
 	p := &w.pal
 	m := w.model
 	d := &m.library.processes
-	closed := ui.Modal(c, &d.open, i18n.Shared(w.lang, "desktop.aiWindow.library.processes.title"), ui.ModalSpec{Width: checkDialogWidth}, func() {
-		ui.Column(c).FillWidth().Gap(10).Children(func() {
-			ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.library.processes.text")).FontSize(12).Color(p.muted).LineHeight(18).FillWidth()
+	closed := ui.Modal(&d.open, i18n.Shared(w.lang, "desktop.aiWindow.library.processes.title"), ui.ModalSpec{Width: checkDialogWidth}, func() {
+		ui.Column().FillWidth().Gap(10).Children(func() {
+			ui.Wrap(i18n.Shared(w.lang, "desktop.aiWindow.library.processes.text")).FontSize(12).Color(p.muted).LineHeight(18).FillWidth()
 			switch {
 			case d.err != "":
-				w.errorBanner(c.Part("error"), d.err, m.readServerProcesses)
+				ui.Part("error")
+				w.errorBanner(d.err, m.readServerProcesses)
 				return
 			case d.loading && len(d.list.Processes) == 0:
-				ui.Progress(c.Part("progress"), 0).Indeterminate().FillWidth()
+				ui.Part("progress")
+				ui.Progress(0).Indeterminate().FillWidth()
 				return
 			case len(d.list.Processes) == 0:
-				ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.processes.none")).FontSize(12).Color(p.faint)
+				ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.library.processes.none")).FontSize(12).Color(p.faint)
 			default:
-				ui.Scroll(c.Part("list")).Scrollbars().FillWidth().MaxHeight(processListHeight).Radius(10).Border(1, p.line).Children(func() {
+				ui.Part("list")
+				ui.Scroll().Scrollbars().FillWidth().MaxHeight(processListHeight).Radius(10).Border(1, p.line).Children(func() {
 					for i, process := range d.list.Processes {
-						ui.Column(c.Key(processKey(process))).FillWidth().Children(func() {
+						ui.Key(processKey(process))
+						ui.Column().FillWidth().Children(func() {
 							if i > 0 {
-								w.rule(c)
+								w.rule()
 							}
-							w.processRow(c, process)
+							w.processRow(process)
 						})
 					}
 				})
 			}
 			if d.list.Truncated {
-				ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.processes.truncated")).FontSize(11.5).Color(p.faint)
+				ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.library.processes.truncated")).FontSize(11.5).Color(p.faint)
 			}
 			if d.problem != "" {
-				ui.Wrap(c, w.failureText(d.problem)).FontSize(12).Color(p.red).LineHeight(17).FillWidth()
+				ui.Wrap(w.failureText(d.problem)).FontSize(12).Color(p.red).LineHeight(17).FillWidth()
 			}
 		})
 	}, func() {
-		if w.textButton(c.Part("refresh"), i18n.Shared(w.lang, "desktop.aiWindow.refresh"), icons.RefreshCw, buttonGhost, d.loading) {
-			c.After(m.readServerProcesses)
+		ui.Part("refresh")
+		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.refresh"), icons.RefreshCw, buttonGhost, d.loading) {
+			ui.After(m.readServerProcesses)
 		}
-		if w.textButton(c.Part("close"), i18n.Shared(w.lang, "desktop.aiWindow.library.close"), gfx.Icon{}, buttonAction, false) {
-			c.After(m.closeServerProcesses)
+		ui.Part("close")
+		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.close"), gfx.Icon{}, buttonAction, false) {
+			ui.After(m.closeServerProcesses)
 		}
 	})
 	if closed {
-		c.After(m.closeServerProcesses)
+		ui.After(m.closeServerProcesses)
 	}
 }
 
 // processRow is one process: the servers it runs and the agent that started it, then its ID, when
 // it started, how many processes it started and the program that started it.
-func (w *window) processRow(c ui.C, process agents.ServerProcess) {
+func (w *window) processRow(process agents.ServerProcess) {
 	p := &w.pal
 	d := &w.model.library.processes
-	ui.Row(c).FillWidth().PadSides(8, 10, 8, 12).Gap(10).Items(ui.Center).Children(func() {
-		ui.Icon(c, icons.Cpu).Size(15, 15).Color(p.muted).Shrink(0)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
+	ui.Row().FillWidth().PadSides(8, 10, 8, 12).Gap(10).Items(ui.Center).Children(func() {
+		ui.Icon(icons.Cpu).Size(15, 15).Color(p.muted).Shrink(0)
+		ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
+			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 				servers := strings.Join(process.Servers, i18n.Shared(w.lang, "desktop.aiWindow.library.separator"))
-				ui.Text(c, servers).FontSize(12.5).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
+				ui.Text(servers).FontSize(12.5).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
 				if agent := process.Agent; agent != nil {
-					w.tag(c.Part("agent"), w.processAgent(agent), tagAccent)
+					ui.Part("agent")
+					w.tag(w.processAgent(agent), tagAccent)
 				}
 			})
-			ui.Text(c, w.processFacts(process)).FontSize(11.5).Color(p.muted).Ellipsis().FillWidth()
+			ui.Text(w.processFacts(process)).FontSize(11.5).Color(p.muted).Ellipsis().FillWidth()
 		})
 		ending := d.ending == processKey(process)
 		label := i18n.Shared(w.lang, "desktop.aiWindow.library.processes.end")
 		if ending {
 			label = i18n.Shared(w.lang, "desktop.aiWindow.library.processes.ending")
 		}
-		if w.textButton(c.Part("end"), label, gfx.Icon{}, buttonDanger, d.ending != "") {
-			c.After(func() { w.model.askEndServerProcess(process) })
+		ui.Part("end")
+		if w.textButton(label, gfx.Icon{}, buttonDanger, d.ending != "") {
+			ui.After(func() { w.model.askEndServerProcess(process) })
 		}
 	})
 }

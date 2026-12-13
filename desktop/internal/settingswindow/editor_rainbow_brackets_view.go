@@ -74,34 +74,41 @@ func (w *window) loadRainbowPalettes(value core.EditorPreferences) {
 	w.rainbowDark.load(value.RainbowDarkColors)
 }
 
-func (w *window) editorRainbowCard(c ui.C) {
-	w.card(c, i18n.Shared(w.marketLanguage(), "desktop.editorPrefs.rainbowBrackets"), "", func() {
-		w.rainbowControls(c, w.sess.values.EditorPreferences)
+func (w *window) editorRainbowCard() {
+	w.card(i18n.Shared(w.marketLanguage(), "desktop.editorPrefs.rainbowBrackets"), "", func() {
+		w.rainbowControls(w.sess.values.EditorPreferences)
 	})
 }
 
-func (w *window) rainbowControls(c ui.C, current core.EditorPreferences) {
+func (w *window) rainbowControls(current core.EditorPreferences) {
 	lang := w.marketLanguage()
-	ui.Row(c).FillWidth().Items(ui.Center).Gap(20).Children(func() {
-		ui.Row(c.Part("rainbow-brackets")).Items(ui.Center).Gap(6).Children(func() {
-			if ui.Switch(c, &current.RainbowBrackets, i18n.Shared(lang, "desktop.editorPrefs.rainbowBrackets")).Changed() {
+	ui.Row().FillWidth().Items(ui.Center).Gap(20).Children(func() {
+		ui.Part("rainbow-brackets")
+		ui.Row().Items(ui.Center).Gap(6).Children(func() {
+			if ui.Switch(&current.RainbowBrackets, i18n.Shared(lang, "desktop.editorPrefs.rainbowBrackets")).Changed() {
 				w.setEditorPresentation(current)
 			}
-			w.infoButton(c.Part("brackets-info"), i18n.Shared(lang, "desktop.editorPrefs.rainbowBracketsHelp"))
+			ui.Part("brackets-info")
+			w.infoButton(i18n.Shared(lang, "desktop.editorPrefs.rainbowBracketsHelp"))
 		})
-		ui.Row(c.Part("rainbow-variables")).Items(ui.Center).Gap(6).Children(func() {
-			if ui.Switch(c, &current.RainbowVariables, i18n.Shared(lang, "desktop.editorPrefs.rainbowVariables")).Changed() {
+		ui.Part("rainbow-variables")
+		ui.Row().Items(ui.Center).Gap(6).Children(func() {
+			if ui.Switch(&current.RainbowVariables, i18n.Shared(lang, "desktop.editorPrefs.rainbowVariables")).Changed() {
 				w.setEditorPresentation(current)
 			}
-			w.infoButton(c.Part("variables-info"), i18n.Shared(lang, "desktop.editorPrefs.rainbowVariablesHelp"))
+			ui.Part("variables-info")
+			w.infoButton(i18n.Shared(lang, "desktop.editorPrefs.rainbowVariablesHelp"))
 		})
 	})
-	ui.Row(c.Part("rainbow-indent-guides-row")).Items(ui.Center).Gap(6).Children(func() {
-		if ui.Switch(c.Part("rainbow-indent-guides"), &current.RainbowIndentGuides, i18n.Shared(lang, "desktop.editorPrefs.rainbowIndentGuides")).
+	ui.Part("rainbow-indent-guides-row")
+	ui.Row().Items(ui.Center).Gap(6).Children(func() {
+		ui.Part("rainbow-indent-guides")
+		if ui.Switch(&current.RainbowIndentGuides, i18n.Shared(lang, "desktop.editorPrefs.rainbowIndentGuides")).
 			Disabled(!current.IndentGuides).Changed() {
 			w.setEditorPresentation(current)
 		}
-		w.infoButton(c.Part("rainbow-indent-guides-info"), i18n.Shared(lang, "desktop.editorPrefs.rainbowIndentGuidesHelp"))
+		ui.Part("rainbow-indent-guides-info")
+		w.infoButton(i18n.Shared(lang, "desktop.editorPrefs.rainbowIndentGuidesHelp"))
 	})
 	if !current.RainbowBrackets && !current.RainbowVariables && !current.RainbowIndentGuidesEffective {
 		return
@@ -122,11 +129,13 @@ func (w *window) rainbowControls(c ui.C, current core.EditorPreferences) {
 		}
 		w.loadRainbowPalettes(current)
 	}
-	w.rainbowPaletteRow(c.Part("rainbow-light"), &w.rainbowLight, i18n.Shared(lang, "desktop.editorPrefs.rainbowLightColors"), false, current)
-	w.rainbowPaletteRow(c.Part("rainbow-dark"), &w.rainbowDark, i18n.Shared(lang, "desktop.editorPrefs.rainbowDarkColors"), true, current)
+	ui.Part("rainbow-light")
+	w.rainbowPaletteRow(&w.rainbowLight, i18n.Shared(lang, "desktop.editorPrefs.rainbowLightColors"), false, current)
+	ui.Part("rainbow-dark")
+	w.rainbowPaletteRow(&w.rainbowDark, i18n.Shared(lang, "desktop.editorPrefs.rainbowDarkColors"), true, current)
 }
 
-func (w *window) rainbowPaletteRow(c ui.C, draft *rainbowPaletteEditor, title string, dark bool, current core.EditorPreferences) {
+func (w *window) rainbowPaletteRow(draft *rainbowPaletteEditor, title string, dark bool, current core.EditorPreferences) {
 	lang := w.marketLanguage()
 	labels := base.ColorPickerLabels{
 		Saturation:   i18n.Shared(lang, "desktop.editorPrefs.rainbowSaturation"),
@@ -140,28 +149,32 @@ func (w *window) rainbowPaletteRow(c ui.C, draft *rainbowPaletteEditor, title st
 	if len(draft.swatches) == 1 {
 		labels.Clear = i18n.Shared(lang, "desktop.editorPrefs.rainbowResetPalette")
 	}
-	w.settingsRow(c, title, "", func() {
-		ui.Row(c.Part("swatches")).Items(ui.Center).Gap(5).Children(func() {
+	w.settingsRow(title, "", func() {
+		ui.Part("swatches")
+		ui.Row().Items(ui.Center).Gap(5).Children(func() {
 			for i, swatch := range draft.swatches {
 				label := i18n.SharedFormat(lang, "desktop.editorPrefs.rainbowPaletteColor", map[string]string{
 					"palette": title, "number": strconv.Itoa(i + 1),
 				})
-				ui.ColorPicker(c.KeyInt(i), &swatch.picker, &swatch.color, label).
+				ui.KeyInt(i)
+				ui.ColorPicker(&swatch.picker, &swatch.color, label).
 					Size(22, 22).RoundTrigger().PanelLabels(labels)
 			}
 			if len(draft.swatches) < rainbowPaletteCapacity {
 				addLabels := labels
 				addLabels.Clear = i18n.Shared(lang, "ui.clear")
 				label := i18n.SharedFormat(lang, "desktop.editorPrefs.rainbowAddColor", map[string]string{"palette": title})
-				ui.ColorPicker(c.Part("add"), &draft.add.picker, &draft.add.color, label).
+				ui.Part("add")
+				ui.ColorPicker(&draft.add.picker, &draft.add.color, label).
 					Size(22, 22).RoundTrigger().NoColor(true).TriggerIcon(&icons.Plus).PanelLabels(addLabels)
 			}
 		})
-		rainbowPreview(c.Part("preview"), draft, dark, current.RainbowBrackets, current.RainbowVariables)
+		ui.Part("preview")
+		rainbowPreview(draft, dark, current.RainbowBrackets, current.RainbowVariables)
 	})
 }
 
-func rainbowPreview(c ui.C, draft *rainbowPaletteEditor, dark, brackets, variables bool) {
+func rainbowPreview(draft *rainbowPaletteEditor, dark, brackets, variables bool) {
 	look := paletteFor(dark)
 	const opening = "([{"
 	const closing = ")]}"
@@ -172,17 +185,17 @@ func rainbowPreview(c ui.C, draft *rainbowPaletteEditor, dark, brackets, variabl
 		}
 		return swatch.color
 	}
-	ui.Row(c).Items(ui.Center).Height(22).MarginLeft(12).PadX(5).Radius(4).Background(look.window).
+	ui.Row().Items(ui.Center).Height(22).MarginLeft(12).PadX(5).Radius(4).Background(look.window).
 		Stroke(0.5, look.border).Children(func() {
 		if !brackets && !variables {
 			for i := range draft.swatches {
-				ui.Text(c, "│").Mono().Color(previewColor(i)).FontSize(12)
+				ui.Text("│").Mono().Color(previewColor(i)).FontSize(12)
 			}
 			return
 		}
 		paint := func(samples string, i int) {
 			index := i % len(samples)
-			ui.Text(c, samples[index:index+1]).Mono().Color(previewColor(i)).FontSize(12)
+			ui.Text(samples[index : index+1]).Mono().Color(previewColor(i)).FontSize(12)
 		}
 		if brackets {
 			for i := range draft.swatches {
@@ -192,13 +205,13 @@ func rainbowPreview(c ui.C, draft *rainbowPaletteEditor, dark, brackets, variabl
 		if variables && len(draft.swatches) > 0 {
 			color := previewColor(0)
 			// i18n-exempt: identifier: code preview variable identifier
-			ui.Text(c, "x").Mono().Color(color).FontSize(12)
-			ui.Text(c, "+").Mono().Color(look.text).FontSize(12)
+			ui.Text("x").Mono().Color(color).FontSize(12)
+			ui.Text("+").Mono().Color(look.text).FontSize(12)
 			// i18n-exempt: identifier: code preview variable identifier
-			ui.Text(c, "x").Mono().Color(color).FontSize(12)
+			ui.Text("x").Mono().Color(color).FontSize(12)
 		} else {
 			// i18n-exempt: identifier: code preview variable identifier
-			ui.Text(c, "x").Mono().Color(look.text).FontSize(12)
+			ui.Text("x").Mono().Color(look.text).FontSize(12)
 		}
 		if brackets {
 			for i := len(draft.swatches) - 1; i >= 0; i-- {

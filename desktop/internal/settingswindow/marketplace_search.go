@@ -171,9 +171,9 @@ func (s *marketplaceSearch) take(m *marketplaceState, currentInput string) {
 }
 
 // declare keeps the wanted ranking alive in the paint.
-func (s *marketplaceSearch) declare(c ui.C) {
+func (s *marketplaceSearch) declare() {
 	if s.effect != nil && s.requested {
-		ui.Effect(c, s.effect, s.want)
+		ui.Effect(s.effect, s.want)
 	}
 }
 

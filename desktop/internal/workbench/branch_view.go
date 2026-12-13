@@ -51,20 +51,21 @@ func branchRowKey(section string, r core.GitReference) string {
 func branchInset(depth int) float32 { return chromeEdge + float32(depth)*branchIndent }
 
 // drawBranchPopup hangs the shared popover from the title-bar branch button.
-func (a *App) drawBranchPopup(c ui.C, p *project, anchor ui.Box) {
+func (a *App) drawBranchPopup(p *project, anchor ui.Box) {
 	b, t := &a.branch, a.text.Branch
-	resize := ui.State[branchPopupDrag](c, "branch-popup-drag")
-	width, offset := resize.layout(c.Bounds(), &b.popupWidth)
+	resize := ui.State[branchPopupDrag]("branch-popup-drag")
+	width, offset := resize.layout(ui.PageBounds(), &b.popupWidth)
 	anchor.Draw(resize.recordAnchor)
 	padding := a.theme.Metrics.PadSurface
 	spec := ui.PopoverSpec{
 		Align: ui.Start, AlignOffset: offset, Offset: chromeMenuOffset, Width: width,
 		Margin: branchPopupMargin, Padding: padding, ConsumeOutsidePress: true,
 	}
-	ui.Popover(c, anchor, &b.open, spec, func() {
-		ui.Column(c).FillWidth().MaxHeight(branchPopupMaxHeight).Gap(chromeMenuItems).Draw(resize.recordPanel).Children(func() {
-			a.drawBranchPanel(c, p, t)
-			resize.handle(c.Part("resize"), a.text.Panel.Resize, padding, a.theme.Ring)
+	ui.Popover(anchor, &b.open, spec, func() {
+		ui.Column().FillWidth().MaxHeight(branchPopupMaxHeight).Gap(chromeMenuItems).Draw(resize.recordPanel).Children(func() {
+			a.drawBranchPanel(p, t)
+			ui.Part("resize")
+			resize.handle(a.text.Panel.Resize, padding, a.theme.Ring)
 		})
 	})
 	if !b.open {
@@ -115,13 +116,13 @@ func (d *branchPopupDrag) recordPanel(ctx *ui.DrawContext) {
 	d.left = ctx.Rect.X - (d.width-ctx.Rect.Width)/2
 }
 
-func (d *branchPopupDrag) handle(c ui.C, label string, padding float32, focusColor gfx.Color) {
+func (d *branchPopupDrag) handle(label string, padding float32, focusColor gfx.Color) {
 	if d.input.Key == nil {
 		d.input = ui.Handlers{Role: gfx.RoleSeparator, Key: d.key, Pointer: d.pointer, Cursor: gfx.PointerCursorResizeHorizontal}
 	}
 	// Straddle the border without taking the search or scrollbar's hit area.
 	gripWidth := min(padding, branchPopupDragInside) + branchPopupDragOutside
-	ui.Control(c, label, &d.input).Absolute().Top(-padding).Bottom(-padding).Right(-padding - branchPopupDragOutside).
+	ui.Control(label, &d.input).Absolute().Top(-padding).Bottom(-padding).Right(-padding - branchPopupDragOutside).
 		Width(gripWidth).Focus(ui.Look{}.Ring(2, focusColor)).Draw(d.pointerStrip)
 }
 
@@ -212,20 +213,20 @@ func (d *branchPopupDrag) pointer(event gfx.PointerEvent) gfx.EventResult {
 // references. Without a search the sections show Core's folder trees; a search lists every match
 // by its full name. A project folder with several repositories lists them instead, as IDEA does
 // (drawWorkspaceBranchPanel).
-func (a *App) drawBranchPanel(c ui.C, p *project, t i18n.BranchMessages) {
+func (a *App) drawBranchPanel(p *project, t i18n.BranchMessages) {
 	if p.workspaceMode() {
-		a.drawWorkspaceBranchPanel(c, p, t)
+		a.drawWorkspaceBranchPanel(p, t)
 		return
 	}
 	b := &a.branch
 	current := b.currentReference()
 	query := branchQuery(b)
-	ui.TextField(c, &b.search, t.Search, t.Search).FillWidth().AutoFocus()
-	if a.drawBranchActions(c, p, current, query, true) {
-		ui.Divider(c)
+	ui.TextField(&b.search, t.Search, t.Search).FillWidth().AutoFocus()
+	if a.drawBranchActions(p, current, query, true) {
+		ui.Divider()
 	}
-	ui.Scroll(c).Scrollbars().FillWidth().MaxHeight(branchPopupMaxHeight).Children(func() {
-		a.drawBranchReferences(c, p, t, query, [4]string{t.Recent, t.Local, t.Remote, t.Tags})
+	ui.Scroll().Scrollbars().FillWidth().MaxHeight(branchPopupMaxHeight).Children(func() {
+		a.drawBranchReferences(p, t, query, [4]string{t.Recent, t.Local, t.Remote, t.Tags})
 	})
 }
 
@@ -236,14 +237,14 @@ func branchQuery(b *branchState) string {
 
 // drawBranchReferences declares the sections of the references the popup read, under labels in
 // the order of branchSectionKeys, filtered by query.
-func (a *App) drawBranchReferences(c ui.C, p *project, t i18n.BranchMessages, query string, labels [4]string) {
+func (a *App) drawBranchReferences(p *project, t i18n.BranchMessages, query string, labels [4]string) {
 	b := &a.branch
 	switch {
 	case b.err != nil && !b.loading:
-		ui.Paragraph(c, t.LoadFailed(b.err.Error()), 4).Color(a.colors.Subtle).PadX(chromeEdge)
+		ui.Paragraph(t.LoadFailed(b.err.Error()), 4).Color(a.colors.Subtle).PadX(chromeEdge)
 		return
 	case !b.loaded:
-		a.drawBranchNote(c, t.Loading)
+		a.drawBranchNote(t.Loading)
 		return
 	}
 	current := b.currentReference()
@@ -265,22 +266,22 @@ func (a *App) drawBranchReferences(c ui.C, p *project, t i18n.BranchMessages, qu
 		}
 		listed += len(refs)
 		collapsed := query == "" && b.collapsed[key]
-		if a.drawBranchSection(c, key, labels[i], collapsed, query == "") {
-			c.After(func() { b.collapsed[key] = !b.collapsed[key] })
+		if a.drawBranchSection(key, labels[i], collapsed, query == "") {
+			ui.After(func() { b.collapsed[key] = !b.collapsed[key] })
 		}
 		switch {
 		case collapsed:
 		case i == 0 || query != "":
 			for _, r := range refs {
-				a.drawBranchRow(c, p, key, r, r.ShortName, 1, r.FullName == current.FullName)
+				a.drawBranchRow(p, key, r, r.ShortName, 1, r.FullName == current.FullName)
 			}
 		default:
 			s := &b.sections[i-1]
-			a.drawBranchNodes(c, p, s, key, s.nodes, 1, current)
+			a.drawBranchNodes(p, s, key, s.nodes, 1, current)
 		}
 	}
 	if listed == 0 {
-		a.drawBranchNote(c, t.NoMatches)
+		a.drawBranchNote(t.NoMatches)
 	}
 }
 
@@ -291,25 +292,25 @@ func (a *App) drawBranchReferences(c ui.C, p *project, t i18n.BranchMessages, qu
 // (drawCommonBranches). A click on a repository's row opens its panel beside it with its actions
 // and references; every write there acts in that repository alone, and every write on a common
 // branch acts in all of them.
-func (a *App) drawWorkspaceBranchPanel(c ui.C, p *project, t i18n.BranchMessages) {
+func (a *App) drawWorkspaceBranchPanel(p *project, t i18n.BranchMessages) {
 	b := &a.branch
 	query := branchQuery(b)
-	ui.TextField(c, &b.search, t.Search, t.Search).FillWidth().AutoFocus()
-	if a.drawWorkspaceBranchActions(c, p, t, query) {
-		ui.Divider(c)
+	ui.TextField(&b.search, t.Search, t.Search).FillWidth().AutoFocus()
+	if a.drawWorkspaceBranchActions(p, t, query) {
+		ui.Divider()
 	}
-	ui.Scroll(c).Scrollbars().FillWidth().MaxHeight(branchPopupMaxHeight).Children(func() {
+	ui.Scroll().Scrollbars().FillWidth().MaxHeight(branchPopupMaxHeight).Children(func() {
 		for _, repo := range p.workspaceRepositories() {
-			a.drawWorkspaceBranchRepo(c, p, t, repo, query)
+			a.drawWorkspaceBranchRepo(p, t, repo, query)
 		}
-		a.drawCommonBranches(c, p, t, query)
+		a.drawCommonBranches(p, t, query)
 	})
 }
 
 // drawWorkspaceBranchActions declares the workspace-wide actions at the top of a multi-repository
 // branch popup in IDEA's order and reports whether any were shown. A search keeps the actions
 // whose names contain it; Fetch shows while the search names it, as in drawBranchActions.
-func (a *App) drawWorkspaceBranchActions(c ui.C, p *project, t i18n.BranchMessages, query string) bool {
+func (a *App) drawWorkspaceBranchActions(p *project, t i18n.BranchMessages, query string) bool {
 	b, g := &a.branch, a.text.Git
 	lang := a.language()
 	busy := b.busy || p.log.sync.busy
@@ -319,8 +320,8 @@ func (a *App) drawWorkspaceBranchActions(c ui.C, p *project, t i18n.BranchMessag
 	shown := 0
 	if query != "" && named(g.Fetch) {
 		shown++
-		if a.drawBranchAction(c, "ws-fetch", icons.Download, g.Fetch, busy) {
-			c.After(func() {
+		if a.drawBranchAction("ws-fetch", icons.Download, g.Fetch, busy) {
+			ui.After(func() {
 				a.closeBranches()
 				a.fetchAllWorkspace(p, surfaceButton)
 			})
@@ -328,8 +329,8 @@ func (a *App) drawWorkspaceBranchActions(c ui.C, p *project, t i18n.BranchMessag
 	}
 	if update := i18n.Shared(lang, "desktop.branch.updateProject"); named(update) {
 		shown++
-		if a.drawBranchAction(c, "ws-update", icons.ArrowDownLeft, update, busy) {
-			c.After(func() {
+		if a.drawBranchAction("ws-update", icons.ArrowDownLeft, update, busy) {
+			ui.After(func() {
 				a.closeBranches()
 				a.updateWorkspaceProject(p, surfaceButton)
 			})
@@ -337,14 +338,14 @@ func (a *App) drawWorkspaceBranchActions(c ui.C, p *project, t i18n.BranchMessag
 	}
 	if commit := i18n.Shared(lang, "desktop.command.commit"); named(commit) {
 		shown++
-		if a.drawBranchAction(c, "ws-commit", icons.GitCommitHorizontal, commit, false) {
-			c.After(a.commitFromBranches)
+		if a.drawBranchAction("ws-commit", icons.GitCommitHorizontal, commit, false) {
+			ui.After(a.commitFromBranches)
 		}
 	}
 	if push := i18n.Shared(lang, "git.contextMenu.push"); named(push) {
 		shown++
-		if a.drawBranchAction(c, "ws-push", icons.ArrowUp, push, busy || !canPush) {
-			c.After(func() {
+		if a.drawBranchAction("ws-push", icons.ArrowUp, push, busy || !canPush) {
+			ui.After(func() {
 				a.closeBranches()
 				a.openWorkspacePushAll(p, surfaceButton)
 			})
@@ -352,20 +353,20 @@ func (a *App) drawWorkspaceBranchActions(c ui.C, p *project, t i18n.BranchMessag
 	}
 	if pull := a.text.Sync.Pull.MenuItem; named(pull) {
 		shown++
-		if a.drawBranchAction(c, "ws-pull", icons.ArrowDown, pull, busy) {
-			c.After(func() {
+		if a.drawBranchAction("ws-pull", icons.ArrowDown, pull, busy) {
+			ui.After(func() {
 				a.closeBranches()
 				a.openPullDialog(p)
 			})
 		}
 	}
 	if shown > 0 && named(t.NewBranch) {
-		ui.Divider(c)
+		ui.Divider()
 	}
 	if named(t.NewBranch) {
 		shown++
-		if a.drawBranchAction(c, "ws-new", icons.Plus, t.NewBranch, busy || !commonCurrent.IsCurrent) {
-			c.After(func() { a.beginCreateCommon(p, commonCurrent) })
+		if a.drawBranchAction("ws-new", icons.Plus, t.NewBranch, busy || !commonCurrent.IsCurrent) {
+			ui.After(func() { a.beginCreateCommon(p, commonCurrent) })
 		}
 	}
 	return shown > 0
@@ -374,7 +375,7 @@ func (a *App) drawWorkspaceBranchActions(c ui.C, p *project, t i18n.BranchMessag
 // drawWorkspaceBranchRepo declares the row of one repository of the folder's popup and, while it is
 // open, its panel beside it: the actions of drawBranchActions and the sections of its references,
 // each named after the repository.
-func (a *App) drawWorkspaceBranchRepo(c ui.C, p *project, t i18n.BranchMessages, repo workspaceRepository, query string) {
+func (a *App) drawWorkspaceBranchRepo(p *project, t i18n.BranchMessages, repo workspaceRepository, query string) {
 	b := &a.branch
 	open := b.repoOpen && a.branchRoot(p) == repo.root
 	branch := p.branchOf(repo.id)
@@ -382,25 +383,26 @@ func (a *App) drawWorkspaceBranchRepo(c ui.C, p *project, t i18n.BranchMessages,
 	if branch != "" {
 		label = i18n.SharedFormat(a.language(), "desktop.branch.repositoryPanel", map[string]string{"repository": repo.name, "branch": branch})
 	}
-	row := ui.Row(c.Key("repo/"+repo.id)).Height(branchRowHeight).Shrink(0).FillWidth().Items(ui.Center).Gap(chromeMenuGap).PadX(chromeEdge).
-		Radius(a.theme.Metrics.RadiusItem()).HitWith(ui.ID(c), label, gfx.HitOptions{Role: gfx.RoleMenuItem, Cursor: gfx.PointerCursorHand, Expandable: true, Expanded: open})
+	ui.Key("repo/" + repo.id)
+	row := ui.Row().Height(branchRowHeight).Shrink(0).FillWidth().Items(ui.Center).Gap(chromeMenuGap).PadX(chromeEdge).
+		Radius(a.theme.Metrics.RadiusItem()).HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleMenuItem, Cursor: gfx.PointerCursorHand, Expandable: true, Expanded: open})
 	if open {
 		row = row.Background(a.colors.Selection)
 	} else {
 		row = a.chromeHover(row)
 	}
 	row.Children(func() {
-		a.drawRepositorySwatch(c, p, repo.id)
-		ui.Text(c, repo.name).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().Shrink(1)
-		ui.Spacer(c)
+		a.drawRepositorySwatch(p, repo.id)
+		ui.Text(repo.name).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().Shrink(1)
+		ui.Spacer()
 		if branch != "" {
-			ui.Text(c, branch).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).LineHeight(chromeLineHeight).
+			ui.Text(branch).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).LineHeight(chromeLineHeight).
 				Ellipsis().MaxWidth(branchPopupWidth / 2)
 		}
-		ui.Icon(c, icons.ChevronRight).Size(chromeMarkSize, chromeMarkSize).Shrink(0).Color(a.colors.Subtle)
+		ui.Icon(icons.ChevronRight).Size(chromeMarkSize, chromeMarkSize).Shrink(0).Color(a.colors.Subtle)
 	})
 	if row.Clicked() {
-		c.After(func() { a.toggleBranchRepo(p, repo.root) })
+		ui.After(func() { a.toggleBranchRepo(p, repo.root) })
 	}
 	if !open {
 		return
@@ -408,14 +410,14 @@ func (a *App) drawWorkspaceBranchRepo(c ui.C, p *project, t i18n.BranchMessages,
 	// The press that closes the panel goes on to the popup, so a click on another repository opens
 	// that one's panel at once.
 	spec := ui.PopoverSpec{Side: components.PopoverRight, Align: ui.Start, Offset: chromeMenuOffset, Width: branchPopupWidth}
-	ui.Popover(c, row, &b.repoOpen, spec, func() {
-		ui.Column(c).FillWidth().MaxHeight(branchPopupMaxHeight).Gap(chromeMenuItems).Children(func() {
-			if a.drawBranchActions(c, p, b.currentReference(), query, false) {
-				ui.Divider(c)
+	ui.Popover(row, &b.repoOpen, spec, func() {
+		ui.Column().FillWidth().MaxHeight(branchPopupMaxHeight).Gap(chromeMenuItems).Children(func() {
+			if a.drawBranchActions(p, b.currentReference(), query, false) {
+				ui.Divider()
 			}
-			ui.Scroll(c).Scrollbars().FillWidth().MaxHeight(branchPopupMaxHeight).Children(func() {
+			ui.Scroll().Scrollbars().FillWidth().MaxHeight(branchPopupMaxHeight).Children(func() {
 				lang := a.language()
-				a.drawBranchReferences(c, p, t, query, [4]string{
+				a.drawBranchReferences(p, t, query, [4]string{
 					i18n.SharedFormat(lang, "desktop.branch.recentIn", map[string]string{"repository": repo.name}),
 					i18n.SharedFormat(lang, "desktop.branch.localIn", map[string]string{"repository": repo.name}),
 					i18n.SharedFormat(lang, "desktop.branch.remoteIn", map[string]string{"repository": repo.name}),
@@ -443,7 +445,7 @@ func (a *App) commitFromBranches() {
 // committing, unless commit is false, and pushing the current branch, then creating a branch,
 // checking out a revision and creating a tag. A search keeps the actions whose names contain it.
 // Every action works in the repository the popup lists.
-func (a *App) drawBranchActions(c ui.C, p *project, current core.GitReference, query string, commit bool) bool {
+func (a *App) drawBranchActions(p *project, current core.GitReference, query string, commit bool) bool {
 	b, t, g := &a.branch, a.text.Branch, a.text.Git
 	lang := a.language()
 	root := a.branchRoot(p)
@@ -453,8 +455,8 @@ func (a *App) drawBranchActions(c ui.C, p *project, current core.GitReference, q
 	shown := 0
 	if query != "" && named(g.Fetch) {
 		shown++
-		if a.drawBranchAction(c, "fetch", icons.Download, g.Fetch, busy) {
-			c.After(func() {
+		if a.drawBranchAction("fetch", icons.Download, g.Fetch, busy) {
+			ui.After(func() {
 				a.closeBranches()
 				a.fetchAllAt(p, root, surfaceButton)
 			})
@@ -462,8 +464,8 @@ func (a *App) drawBranchActions(c ui.C, p *project, current core.GitReference, q
 	}
 	if named(g.UpdateBranch) {
 		shown++
-		if a.drawBranchAction(c, "update", icons.ArrowDownLeft, g.UpdateBranch, busy || !onBranch) {
-			c.After(func() {
+		if a.drawBranchAction("update", icons.ArrowDownLeft, g.UpdateBranch, busy || !onBranch) {
+			ui.After(func() {
 				a.closeBranches()
 				a.updateCurrentBranchAt(p, root, current.ShortName, surfaceButton)
 			})
@@ -471,14 +473,14 @@ func (a *App) drawBranchActions(c ui.C, p *project, current core.GitReference, q
 	}
 	if label := i18n.Shared(lang, "desktop.command.commit"); commit && named(label) {
 		shown++
-		if a.drawBranchAction(c, "commit", icons.GitCommitHorizontal, label, false) {
-			c.After(a.commitFromBranches)
+		if a.drawBranchAction("commit", icons.GitCommitHorizontal, label, false) {
+			ui.After(a.commitFromBranches)
 		}
 	}
 	if push := i18n.Shared(lang, "git.contextMenu.push"); named(push) {
 		shown++
-		if a.drawBranchAction(c, "push", icons.ArrowUp, push, busy || !onBranch) {
-			c.After(func() {
+		if a.drawBranchAction("push", icons.ArrowUp, push, busy || !onBranch) {
+			ui.After(func() {
 				a.closeBranches()
 				a.openPushOf(p, root, core.GitReference{}, surfaceButton)
 			})
@@ -486,24 +488,24 @@ func (a *App) drawBranchActions(c ui.C, p *project, current core.GitReference, q
 	}
 	tag := i18n.Shared(lang, "desktop.tags.newTag")
 	if shown > 0 && (named(t.NewBranch) || named(t.CheckoutRevision) || named(tag)) {
-		ui.Divider(c)
+		ui.Divider()
 	}
 	if named(t.NewBranch) {
 		shown++
-		if a.drawBranchAction(c, "new", icons.Plus, t.NewBranch, busy) {
-			c.After(func() { a.beginCreate(p, current) })
+		if a.drawBranchAction("new", icons.Plus, t.NewBranch, busy) {
+			ui.After(func() { a.beginCreate(p, current) })
 		}
 	}
 	if named(t.CheckoutRevision) {
 		shown++
-		if a.drawBranchAction(c, "revision", gfx.Icon{}, t.CheckoutRevision, busy) {
-			c.After(a.beginRevision)
+		if a.drawBranchAction("revision", gfx.Icon{}, t.CheckoutRevision, busy) {
+			ui.After(a.beginRevision)
 		}
 	}
 	if named(tag) {
 		shown++
-		if a.drawBranchAction(c, "tag", icons.Tag, tag, busy) {
-			c.After(func() { a.beginCreateTag(p) })
+		if a.drawBranchAction("tag", icons.Tag, tag, busy) {
+			ui.After(func() { a.beginCreateTag(p) })
 		}
 	}
 	return shown > 0
@@ -523,13 +525,14 @@ func matchingReferences(refs []core.GitReference, query string) []core.GitRefere
 
 // drawBranchAction declares one of the actions at the top of the popup, an icon and its
 // name, and reports a click on it. A zero icon leaves its place empty, so the names line up.
-func (a *App) drawBranchAction(c ui.C, part string, icon gfx.Icon, label string, disabled bool) bool {
+func (a *App) drawBranchAction(part string, icon gfx.Icon, label string, disabled bool) bool {
 	options := gfx.HitOptions{Role: gfx.RoleMenuItem, Cursor: gfx.PointerCursorHand, Disabled: disabled}
 	if disabled {
 		options.Cursor = gfx.PointerCursorDefault
 	}
-	row := ui.Row(c.Part(part)).Height(branchRowHeight).Shrink(0).FillWidth().Items(ui.Center).Gap(chromeMenuGap).PadX(chromeEdge).
-		Radius(a.theme.Metrics.RadiusItem()).HitWith(ui.ID(c), label, options)
+	ui.Part(part)
+	row := ui.Row().Height(branchRowHeight).Shrink(0).FillWidth().Items(ui.Center).Gap(chromeMenuGap).PadX(chromeEdge).
+		Radius(a.theme.Metrics.RadiusItem()).HitWith(ui.ID(), label, options)
 	if !disabled {
 		row = a.chromeHover(row)
 	}
@@ -539,31 +542,32 @@ func (a *App) drawBranchAction(c ui.C, part string, icon gfx.Icon, label string,
 	}
 	row.Children(func() {
 		if len(icon.Commands) == 0 {
-			ui.Spacer(c).Size(chromeIconSize, chromeIconSize).Grow(0).Shrink(0)
+			ui.Spacer().Size(chromeIconSize, chromeIconSize).Grow(0).Shrink(0)
 		} else {
-			ui.Icon(c, icon).Size(chromeIconSize, chromeIconSize).Shrink(0).Color(mark)
+			ui.Icon(icon).Size(chromeIconSize, chromeIconSize).Shrink(0).Color(mark)
 		}
-		ui.Text(c, label).Color(text).LineHeight(chromeLineHeight).Ellipsis()
+		ui.Text(label).Color(text).LineHeight(chromeLineHeight).Ellipsis()
 	})
 	return !disabled && row.Clicked()
 }
 
 // drawBranchNote declares a line of the list that says why it shows no branch.
-func (a *App) drawBranchNote(c ui.C, note string) {
-	ui.Row(c).Height(branchRowHeight).Shrink(0).Items(ui.Center).PadX(chromeEdge).Children(func() {
-		ui.Text(c, note).Color(a.colors.Subtle).LineHeight(chromeLineHeight)
+func (a *App) drawBranchNote(note string) {
+	ui.Row().Height(branchRowHeight).Shrink(0).Items(ui.Center).PadX(chromeEdge).Children(func() {
+		ui.Text(note).Color(a.colors.Subtle).LineHeight(chromeLineHeight)
 	})
 }
 
 // drawBranchSection declares the head of a section and reports a click on it. A head folds
 // its section while the list is not filtered; a filtered list shows every match.
-func (a *App) drawBranchSection(c ui.C, key, label string, collapsed, foldable bool) bool {
+func (a *App) drawBranchSection(key, label string, collapsed, foldable bool) bool {
 	options := gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, Expandable: true, Expanded: !collapsed}
 	if !foldable {
 		options.Cursor, options.Disabled = gfx.PointerCursorDefault, true
 	}
-	head := ui.Row(c.Key("section/"+key)).Height(branchRowHeight).Shrink(0).FillWidth().Items(ui.Center).Gap(chromeGap).PadX(chromeEdge).
-		Radius(a.theme.Metrics.RadiusItem()).HitWith(ui.ID(c), label, options)
+	ui.Key("section/" + key)
+	head := ui.Row().Height(branchRowHeight).Shrink(0).FillWidth().Items(ui.Center).Gap(chromeGap).PadX(chromeEdge).
+		Radius(a.theme.Metrics.RadiusItem()).HitWith(ui.ID(), label, options)
 	if foldable {
 		head = a.chromeHover(head)
 	}
@@ -572,8 +576,8 @@ func (a *App) drawBranchSection(c ui.C, key, label string, collapsed, foldable b
 		if collapsed {
 			chevron = icons.ChevronRight
 		}
-		ui.Icon(c, chevron).Size(chromeMarkSize, chromeMarkSize).Color(a.colors.Subtle)
-		ui.Text(c, label).FontSize(a.theme.Metrics.FontSizeS).Bold().Color(a.colors.Subtle).LineHeight(chromeLineHeight)
+		ui.Icon(chevron).Size(chromeMarkSize, chromeMarkSize).Color(a.colors.Subtle)
+		ui.Text(label).FontSize(a.theme.Metrics.FontSizeS).Bold().Color(a.colors.Subtle).LineHeight(chromeLineHeight)
 	})
 	return foldable && head.Clicked()
 }
@@ -581,43 +585,44 @@ func (a *App) drawBranchSection(c ui.C, key, label string, collapsed, foldable b
 // drawBranchNodes declares the folders and references of nodes, a level of the folder tree
 // Core built for section s, at depth. A folder starts closed; an open one shows its level
 // under it. A reference row shows the last part of its name, which its folders spell out.
-func (a *App) drawBranchNodes(c ui.C, p *project, s *logSection, section string, nodes []core.ReferenceTreeNode, depth int, current core.GitReference) {
+func (a *App) drawBranchNodes(p *project, s *logSection, section string, nodes []core.ReferenceTreeNode, depth int, current core.GitReference) {
 	b := &a.branch
 	for i := range nodes {
 		node := &nodes[i]
 		if node.Reference != nil {
 			if r := *node.Reference; r >= 0 && r < len(s.refs) {
 				ref := s.refs[r]
-				a.drawBranchRow(c, p, section, ref, node.Name, depth, ref.FullName == current.FullName)
+				a.drawBranchRow(p, section, ref, node.Name, depth, ref.FullName == current.FullName)
 			}
 			continue
 		}
 		key := "f" + s.kind + "/" + node.Path
 		open := b.expanded[key]
-		if a.drawBranchFolder(c, key, node.Name, depth, open) {
-			c.After(func() { b.expanded[key] = !b.expanded[key] })
+		if a.drawBranchFolder(key, node.Name, depth, open) {
+			ui.After(func() { b.expanded[key] = !b.expanded[key] })
 		}
 		if open {
-			a.drawBranchNodes(c, p, s, section, node.Children, depth+1, current)
+			a.drawBranchNodes(p, s, section, node.Children, depth+1, current)
 		}
 	}
 }
 
 // drawBranchFolder declares the row of a folder of references at depth, its chevron one step
 // left of its icon, and reports a click on it.
-func (a *App) drawBranchFolder(c ui.C, key, name string, depth int, open bool) bool {
+func (a *App) drawBranchFolder(key, name string, depth int, open bool) bool {
 	chevron := icons.ChevronRight
 	if open {
 		chevron = icons.ChevronDown
 	}
-	row := ui.Row(c.Key("folder/"+key)).Height(branchRowHeight).Shrink(0).FillWidth().Items(ui.Center).Gap(chromeGap).
+	ui.Key("folder/" + key)
+	row := ui.Row().Height(branchRowHeight).Shrink(0).FillWidth().Items(ui.Center).Gap(chromeGap).
 		PadLeft(branchInset(depth)-branchIndent).PadRight(chromeEdge).Radius(a.theme.Metrics.RadiusItem()).
-		HitWith(ui.ID(c), name, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, Expandable: true, Expanded: open})
+		HitWith(ui.ID(), name, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, Expandable: true, Expanded: open})
 	a.chromeHover(row).Children(func() {
-		ui.Icon(c, chevron).Size(chromeMarkSize, chromeMarkSize).Shrink(0).Color(a.colors.Subtle)
-		ui.Row(c).Items(ui.Center).Gap(chromeMenuGap).Grow(1).Children(func() {
-			ui.Icon(c, icons.Folder).Size(chromeIconSize, chromeIconSize).Shrink(0).Color(a.colors.Subtle)
-			ui.Text(c, name).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis()
+		ui.Icon(chevron).Size(chromeMarkSize, chromeMarkSize).Shrink(0).Color(a.colors.Subtle)
+		ui.Row().Items(ui.Center).Gap(chromeMenuGap).Grow(1).Children(func() {
+			ui.Icon(icons.Folder).Size(chromeIconSize, chromeIconSize).Shrink(0).Color(a.colors.Subtle)
+			ui.Text(name).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis()
 		})
 	})
 	return row.Clicked()
@@ -640,7 +645,7 @@ func branchTracking(r core.GitReference) string {
 // mark, its name, how far it and its upstream are apart, the upstream on the right, and the
 // chevron of its menu. A click opens the menu of the row beside it: drawCommonBranchRowMenu for a
 // row of a common section, whose actions run in every repository, drawBranchRowMenu otherwise.
-func (a *App) drawBranchRow(c ui.C, p *project, section string, r core.GitReference, label string, depth int, current bool) {
+func (a *App) drawBranchRow(p *project, section string, r core.GitReference, label string, depth int, current bool) {
 	b, t := &a.branch, a.text.Branch
 	rowKey := branchRowKey(section, r)
 	open := b.menu == rowKey
@@ -656,28 +661,29 @@ func (a *App) drawBranchRow(c ui.C, p *project, section string, r core.GitRefere
 	if current {
 		options.Value = t.Current
 	}
-	row := ui.Row(c.Key(rowKey)).Height(branchRowHeight).Shrink(0).FillWidth().Items(ui.Center).Gap(chromeMenuGap).
-		PadLeft(branchInset(depth)).PadRight(chromeEdge).Radius(a.theme.Metrics.RadiusItem()).HitWith(ui.ID(c), r.ShortName, options)
+	ui.Key(rowKey)
+	row := ui.Row().Height(branchRowHeight).Shrink(0).FillWidth().Items(ui.Center).Gap(chromeMenuGap).
+		PadLeft(branchInset(depth)).PadRight(chromeEdge).Radius(a.theme.Metrics.RadiusItem()).HitWith(ui.ID(), r.ShortName, options)
 	if open {
 		row = row.Background(a.colors.Selection)
 	} else {
 		row = a.chromeHover(row)
 	}
 	row.Children(func() {
-		ui.Icon(c, icon).Size(chromeIconSize, chromeIconSize).Shrink(0).Color(referenceColor(kind, a.colors.Dark))
-		ui.Text(c, label).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().Shrink(1)
+		ui.Icon(icon).Size(chromeIconSize, chromeIconSize).Shrink(0).Color(referenceColor(kind, a.colors.Dark))
+		ui.Text(label).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().Shrink(1)
 		if tracking := branchTracking(r); tracking != "" {
-			ui.Text(c, tracking).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).LineHeight(chromeLineHeight).Shrink(0)
+			ui.Text(tracking).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).LineHeight(chromeLineHeight).Shrink(0)
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		if r.UpstreamShortName != "" {
-			ui.Text(c, r.UpstreamShortName).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).LineHeight(chromeLineHeight).
+			ui.Text(r.UpstreamShortName).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).LineHeight(chromeLineHeight).
 				Ellipsis().MaxWidth(branchPopupWidth / 3)
 		}
-		ui.Icon(c, icons.ChevronRight).Size(chromeMarkSize, chromeMarkSize).Shrink(0).Color(a.colors.Subtle)
+		ui.Icon(icons.ChevronRight).Size(chromeMarkSize, chromeMarkSize).Shrink(0).Color(a.colors.Subtle)
 	})
 	if row.Clicked() {
-		c.After(func() {
+		ui.After(func() {
 			if b.menu == rowKey {
 				b.menu = ""
 			} else {
@@ -688,12 +694,12 @@ func (a *App) drawBranchRow(c ui.C, p *project, section string, r core.GitRefere
 	if !open {
 		return
 	}
-	ui.Menu(c, row, &open, func(menu *ui.MenuItems) {
+	ui.Menu(row, &open, func(menu *ui.MenuItems) {
 		menu.Beside()
 		if strings.HasPrefix(section, commonSectionPrefix) {
-			a.drawCommonBranchRowMenu(c, menu, p, r, current)
+			a.drawCommonBranchRowMenu(menu, p, r, current)
 		} else {
-			a.drawBranchRowMenu(c, menu, p, r, current)
+			a.drawBranchRowMenu(menu, p, r, current)
 		}
 	})
 	if !open {
@@ -706,23 +712,23 @@ func (a *App) drawBranchRow(c ui.C, p *project, section string, r core.GitRefere
 // rename, and the delete. The checked-out branch is not checked out again, compared with
 // itself or deleted; only a local branch is updated, pushed or renamed. A remote branch is deleted
 // from its remote. The comparisons, the update and the push work in the repository the popup lists.
-func (a *App) drawBranchRowMenu(c ui.C, menu *ui.MenuItems, p *project, r core.GitReference, current bool) {
+func (a *App) drawBranchRowMenu(menu *ui.MenuItems, p *project, r core.GitReference, current bool) {
 	b, t, g := &a.branch, a.text.Branch, a.text.Git
 	lang := a.language()
 	root := a.branchRoot(p)
 	busy := b.busy || p.log.sync.busy
 	head := b.currentReference()
 	if menu.Item(t.NewBranchFrom(r.ShortName)).Clicked() {
-		c.After(func() { a.beginCreate(p, r) })
+		ui.After(func() { a.beginCreate(p, r) })
 	}
 	if menu.Item(g.CompareWorkingTree).Disabled(p.log.comparing).Clicked() {
-		c.After(func() {
+		ui.After(func() {
 			a.closeBranches()
 			a.compareReferencesAt(p, root, r, nil)
 		})
 	}
 	if !current && head.IsCurrent && menu.Item(g.CompareWithCurrent).Disabled(p.log.comparing).Clicked() {
-		c.After(func() {
+		ui.After(func() {
 			a.closeBranches()
 			a.compareReferencesAt(p, root, head, &r)
 		})
@@ -730,75 +736,75 @@ func (a *App) drawBranchRowMenu(c ui.C, menu *ui.MenuItems, p *project, r core.G
 	if !current {
 		menu.Separator()
 		if menu.Item(t.Checkout).Disabled(busy).Clicked() {
-			c.After(func() { a.checkoutBranch(p, r, surfaceMenu) })
+			ui.After(func() { a.checkoutBranch(p, r, surfaceMenu) })
 		}
 	}
 	if r.Kind == "local" {
 		menu.Separator()
 		// Any other local branch fast-forwards from its upstream in place, as in IDEA.
 		if menu.Item(i18n.Shared(lang, "git.log.updateBranch")).Disabled(busy || !current && r.UpstreamShortName == "").Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.closeBranches()
 				a.updateBranchAt(p, root, r, surfaceMenu)
 			})
 		}
 		if menu.Item(i18n.Shared(lang, "git.contextMenu.push")).Disabled(busy).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.closeBranches()
 				a.openPushOf(p, root, r, surfaceMenu)
 			})
 		}
 		if menu.Item(t.Rename).Disabled(busy).Clicked() {
-			c.After(func() { a.beginRename(p, r) })
+			ui.After(func() { a.beginRename(p, r) })
 		}
 	}
 	if r.Kind == "tag" || deletableBranch(r) && !current {
 		menu.Separator()
 		if menu.Item(t.Delete).Destructive().Disabled(busy).Clicked() {
 			if r.Kind == "tag" {
-				c.After(func() { a.beginDeleteTag(r) })
+				ui.After(func() { a.beginDeleteTag(r) })
 			} else {
-				c.After(func() { a.beginDelete(r) })
+				ui.After(func() { a.beginDelete(r) })
 			}
 		}
 	}
 }
 
 // drawBranchDialog declares the dialog the popup opened, if any.
-func (a *App) drawBranchDialog(c ui.C, p *project) {
+func (a *App) drawBranchDialog(p *project) {
 	b := &a.branch
 	switch b.dialog {
 	case branchDialogCreate, branchDialogRename:
-		a.drawBranchNameDialog(c, p)
+		a.drawBranchNameDialog(p)
 	case branchDialogRevision:
-		a.drawBranchRevisionDialog(c, p)
+		a.drawBranchRevisionDialog(p)
 	case branchDialogConflict:
-		a.drawBranchConflictDialog(c, p)
+		a.drawBranchConflictDialog(p)
 	case branchDialogDelete:
-		a.drawBranchDeleteDialog(c, p)
+		a.drawBranchDeleteDialog(p)
 	case branchDialogDeleteUnmerged, branchDialogForceDelete, branchDialogDeleteResult:
-		a.drawBranchForceDeleteDialog(c, p)
+		a.drawBranchForceDeleteDialog(p)
 	case branchDialogTag:
-		a.drawTagDialog(c, p)
+		a.drawTagDialog(p)
 	case branchDialogTagDelete:
-		a.drawTagDeleteDialog(c, p)
+		a.drawTagDeleteDialog(p)
 	case branchDialogRollback:
-		a.drawBranchRollbackDialog(c, p)
+		a.drawBranchRollbackDialog(p)
 	}
 }
 
 // branchDialog shows one dialog of the popup with its words, and closes it when the user
 // dismisses it.
-func (a *App) branchDialogOf(c ui.C, title, description string, body, footer func()) {
+func (a *App) branchDialogOf(title, description string, body, footer func()) {
 	open := true
-	if ui.Modal(c, &open, title, ui.ModalSpec{Description: description, Width: branchDialogWidth}, body, footer) {
-		c.After(a.cancelBranchDialog)
+	if ui.Modal(&open, title, ui.ModalSpec{Description: description, Width: branchDialogWidth}, body, footer) {
+		ui.After(a.cancelBranchDialog)
 	}
 }
 
 // drawBranchNameDialog declares the dialog that creates a branch or renames one: the name
 // field, cleaned by the kernel as the user types, and why the name cannot be used.
-func (a *App) drawBranchNameDialog(c ui.C, p *project) {
+func (a *App) drawBranchNameDialog(p *project) {
 	b, t := &a.branch, a.text.Branch
 	a.syncBranchName(p)
 	creating := b.dialog == branchDialogCreate
@@ -813,26 +819,26 @@ func (a *App) drawBranchNameDialog(c ui.C, p *project) {
 	name := b.preview.CleanedName
 	ready := !b.busy && problem == "" && name != "" && (creating || name != b.target.ShortName)
 	submitted := false
-	a.branchDialogOf(c, title, description, func() {
-		ui.Column(c).FillWidth().Gap(8).Children(func() {
-			submitted = ui.TextField(c, &b.name, t.BranchName, t.BranchName).FillWidth().Submitted()
+	a.branchDialogOf(title, description, func() {
+		ui.Column().FillWidth().Gap(8).Children(func() {
+			submitted = ui.TextField(&b.name, t.BranchName, t.BranchName).FillWidth().Submitted()
 			if problem != "" {
-				ui.Paragraph(c, problem, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
+				ui.Paragraph(problem, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 			}
 			if creating {
-				ui.Checkbox(c, &b.checkout, t.CheckoutAfter).Disabled(b.busy)
+				ui.Checkbox(&b.checkout, t.CheckoutAfter).Disabled(b.busy)
 			}
 		})
 	}, func() {
-		if ui.Button(c, t.Cancel).Outline().Clicked() {
-			c.After(a.cancelBranchDialog)
+		if ui.Button(t.Cancel).Outline().Clicked() {
+			ui.After(a.cancelBranchDialog)
 		}
-		if ui.Button(c, confirm).Disabled(!ready).Clicked() {
-			c.After(func() { a.submitBranchName(p) })
+		if ui.Button(confirm).Primary().Disabled(!ready).Clicked() {
+			ui.After(func() { a.submitBranchName(p) })
 		}
 	})
 	if submitted && ready {
-		c.After(func() { a.submitBranchName(p) })
+		ui.After(func() { a.submitBranchName(p) })
 	}
 }
 
@@ -846,52 +852,52 @@ func (a *App) submitBranchName(p *project) {
 }
 
 // drawBranchRevisionDialog declares the dialog that checks out a typed tag or revision.
-func (a *App) drawBranchRevisionDialog(c ui.C, p *project) {
+func (a *App) drawBranchRevisionDialog(p *project) {
 	b, t := &a.branch, a.text.Branch
 	ready := !b.busy && strings.TrimSpace(b.revision.Text()) != ""
 	submitted := false
-	a.branchDialogOf(c, t.RevisionTitle, t.RevisionPrompt, func() {
-		ui.Column(c).FillWidth().Gap(8).Children(func() {
-			submitted = ui.TextField(c, &b.revision, t.Revision, t.Revision).FillWidth().Submitted()
-			ui.Paragraph(c, t.DetachedNote, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+	a.branchDialogOf(t.RevisionTitle, t.RevisionPrompt, func() {
+		ui.Column().FillWidth().Gap(8).Children(func() {
+			submitted = ui.TextField(&b.revision, t.Revision, t.Revision).FillWidth().Submitted()
+			ui.Paragraph(t.DetachedNote, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 		})
 	}, func() {
-		if ui.Button(c, t.Cancel).Outline().Clicked() {
-			c.After(a.cancelBranchDialog)
+		if ui.Button(t.Cancel).Outline().Clicked() {
+			ui.After(a.cancelBranchDialog)
 		}
-		if ui.Button(c, t.Checkout).Disabled(!ready).Clicked() {
-			c.After(func() { a.submitRevision(p) })
+		if ui.Button(t.Checkout).Primary().Disabled(!ready).Clicked() {
+			ui.After(func() { a.submitRevision(p) })
 		}
 	})
 	if submitted {
-		c.After(func() { a.submitRevision(p) })
+		ui.After(func() { a.submitRevision(p) })
 	}
 }
 
 // drawBranchConflictDialog declares the dialog that lists the local changes a checkout
 // would overwrite and offers to carry them over or to discard them.
-func (a *App) drawBranchConflictDialog(c ui.C, p *project) {
+func (a *App) drawBranchConflictDialog(p *project) {
 	b, t := &a.branch, a.text.Branch
-	a.branchDialogOf(c, t.ConflictTitle, t.ConflictPrompt(b.target.ShortName), func() {
-		ui.Column(c).FillWidth().Gap(8).Children(func() {
-			ui.Scroll(c).Scrollbars().FillWidth().MaxHeight(branchBlockingHeight).Children(func() {
-				ui.Column(c).FillWidth().Gap(2).Children(func() {
+	a.branchDialogOf(t.ConflictTitle, t.ConflictPrompt(b.target.ShortName), func() {
+		ui.Column().FillWidth().Gap(8).Children(func() {
+			ui.Scroll().Scrollbars().FillWidth().MaxHeight(branchBlockingHeight).Children(func() {
+				ui.Column().FillWidth().Gap(2).Children(func() {
 					for _, path := range b.blocking {
-						ui.Text(c, path).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Text).Ellipsis()
+						ui.Text(path).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Text).Ellipsis()
 					}
 				})
 			})
-			ui.Paragraph(c, t.ConflictHint, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+			ui.Paragraph(t.ConflictHint, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 		})
 	}, func() {
-		if ui.Button(c, t.Cancel).Outline().Clicked() {
-			c.After(a.cancelBranchDialog)
+		if ui.Button(t.Cancel).Outline().Clicked() {
+			ui.After(a.cancelBranchDialog)
 		}
-		if ui.Button(c, t.ForceCheckout).Destructive().Disabled(b.busy).Clicked() {
-			c.After(func() { a.resolveConflict(p, core.CheckoutForce) })
+		if ui.Button(t.ForceCheckout).Danger().Disabled(b.busy).Clicked() {
+			ui.After(func() { a.resolveConflict(p, core.CheckoutForce) })
 		}
-		if ui.Button(c, t.SmartCheckout).Disabled(b.busy).Clicked() {
-			c.After(func() { a.resolveConflict(p, core.CheckoutSmart) })
+		if ui.Button(t.SmartCheckout).Primary().Disabled(b.busy).Clicked() {
+			ui.After(func() { a.resolveConflict(p, core.CheckoutSmart) })
 		}
 	})
 }

@@ -159,15 +159,15 @@ func (s *steppingState) take() (saved steppingSave, err error, done bool) {
 	return steppingSave{}, nil, false
 }
 
-func (s *steppingState) declare(c ui.C) {
+func (s *steppingState) declare() {
 	if !s.available() {
 		return
 	}
 	if s.loadKey != 0 {
-		ui.Effect(c, s.loadEffect, s.loadKey)
+		ui.Effect(s.loadEffect, s.loadKey)
 	}
 	if s.saveKey != 0 {
-		ui.Effect(c, s.saveEffect, s.saveKey)
+		ui.Effect(s.saveEffect, s.saveKey)
 	}
 }
 
@@ -308,10 +308,10 @@ func steppingPluginName(adapter SteppingAdapter) string {
 }
 
 // debuggersPage is the Debuggers page under Build, Execution, Deployment.
-func (w *window) debuggersPage(c ui.C) {
+func (w *window) debuggersPage() {
 	s := w.stepping
 	if !s.available() {
-		w.unavailablePage(c)
+		w.unavailablePage()
 		return
 	}
 	language := w.marketLanguage()
@@ -319,45 +319,48 @@ func (w *window) debuggersPage(c ui.C) {
 	b := &w.bp
 	switch {
 	case !s.loaded:
-		w.toolchainsEmpty(c, i18n.Shared(language, "desktop.settings.stepping.loading"))
+		w.toolchainsEmpty(i18n.Shared(language, "desktop.settings.stepping.loading"))
 		return
 	case s.loadErr != nil && len(s.adapters) == 0:
-		w.toolchainsEmpty(c, i18n.SharedFormat(language, "desktop.settings.stepping.loadFailed", map[string]string{"reason": s.loadErr.Error()}))
+		w.toolchainsEmpty(i18n.SharedFormat(language, "desktop.settings.stepping.loadFailed", map[string]string{"reason": s.loadErr.Error()}))
 		return
 	case len(s.adapters) == 0:
-		w.toolchainsEmpty(c, i18n.Shared(language, "desktop.settings.stepping.none"))
+		w.toolchainsEmpty(i18n.Shared(language, "desktop.settings.stepping.none"))
 		return
 	}
 	width := float32(debuggerListWidth)
 	if room := w.extent - 1 - toolchainDetailMin; room < width {
 		width = max(220, room)
 	}
-	ui.Row(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).Background(b.surface).Children(func() {
-		ui.Column(c).Width(width).Shrink(0).FillHeight().MinHeight(0).Children(func() {
-			ui.Row(c).FillWidth().Shrink(0).PadX(10).PadY(10).Children(func() {
+	ui.Row().FillWidth().Grow(1).Shrink(1).MinHeight(0).Background(b.surface).Children(func() {
+		ui.Column().Width(width).Shrink(0).FillHeight().MinHeight(0).Children(func() {
+			ui.Row().FillWidth().Shrink(0).PadX(10).PadY(10).Children(func() {
 				label := i18n.Shared(language, "desktop.buildSettings.debuggerFilter")
-				w.filterField(c.Part("filter"), &s.query, label, label, true)
+				ui.Part("filter")
+				w.filterField(&s.query, label, label, true)
 			})
-			ui.Row(c).FillWidth().Height(1).Shrink(0).Background(b.line)
-			w.debuggerList(c.Part("list"), language)
-			ui.Row(c).FillWidth().Height(1).Shrink(0).Background(b.line)
-			ui.Row(c).FillWidth().Shrink(0).PadX(12).PadY(5).Children(func() {
-				ui.Text(c, debuggerCount(language, len(s.adapters))).
+			ui.Row().FillWidth().Height(1).Shrink(0).Background(b.line)
+			ui.Part("list")
+			w.debuggerList(language)
+			ui.Row().FillWidth().Height(1).Shrink(0).Background(b.line)
+			ui.Row().FillWidth().Shrink(0).PadX(12).PadY(5).Children(func() {
+				ui.Text(debuggerCount(language, len(s.adapters))).
 					FontSize(11).Color(b.faint).Ellipsis()
 			})
 		})
-		ui.Row(c).Width(1).Shrink(0).FillHeight().Background(b.line)
-		ui.Scroll(c.Key("debugger:"+s.selected)).Scrollbars().Grow(1).Shrink(1).MinWidth(0).FillHeight().
+		ui.Row().Width(1).Shrink(0).FillHeight().Background(b.line)
+		ui.Key("debugger:" + s.selected)
+		ui.Scroll().Scrollbars().Grow(1).Shrink(1).MinWidth(0).FillHeight().
 			PadSides(buildPagePadTop, buildPagePadX, buildPagePadEnd, buildPagePadX).Children(func() {
 			if adapter := s.adapter(s.selected); adapter != nil {
-				w.debuggerDetail(c, language, *adapter)
+				w.debuggerDetail(language, *adapter)
 			}
 		})
 	})
 }
 
 // debuggerList is the adapters whose name or plugin holds the query.
-func (w *window) debuggerList(c ui.C, language i18n.Language) {
+func (w *window) debuggerList(language i18n.Language) {
 	s := w.stepping
 	b := &w.bp
 	query := strings.ToLower(strings.TrimSpace(s.query))
@@ -368,8 +371,8 @@ func (w *window) debuggerList(c ui.C, language i18n.Language) {
 		}
 	}
 	if len(shown) == 0 {
-		ui.Column(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).PadSides(50, 20, 50, 20).Items(ui.Center).Children(func() {
-			ui.Wrap(c, i18n.Shared(language, "desktop.buildSettings.debuggerNoMatches")).FontSize(buildSmall).Color(b.faint).TextCenter()
+		ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).PadSides(50, 20, 50, 20).Items(ui.Center).Children(func() {
+			ui.Wrap(i18n.Shared(language, "desktop.buildSettings.debuggerNoMatches")).FontSize(buildSmall).Color(b.faint).TextCenter()
 		})
 		return
 	}
@@ -388,9 +391,9 @@ func (w *window) debuggerList(c ui.C, language i18n.Language) {
 			s.list.ScrollIntoView(at)
 		}
 	}
-	ui.List(c, &s.list, len(shown), func(r ui.ListRow) {
+	ui.List(&s.list, len(shown), func(r ui.ListRow) {
 		adapter := shown[r.Index]
-		k := r.C
+
 		changed := w.steppingChanged(adapter)
 		_, stored := w.effectiveFilters(adapter)
 		r.Element.Height(debuggerRow).PadSides(0, 12, 0, 14).Gap(9).Items(ui.Center)
@@ -403,19 +406,19 @@ func (w *window) debuggerList(c ui.C, language i18n.Language) {
 		}
 		r.Element.Children(func() {
 			if changed {
-				ui.Row(k).Absolute().Left(4).Top(19).Size(6, 6).Radius(3).Background(b.accent)
+				ui.Row().Absolute().Left(4).Top(19).Size(6, 6).Radius(3).Background(b.accent)
 			}
-			w.pluginTile(k, steppingPluginName(adapter), 20)
-			ui.Column(k).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				ui.Row(k).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-					ui.Text(c, adapter.Name).FontSize(buildFont).Weight(gfx.WeightSemibold).Color(b.text).Shrink(1).Ellipsis()
-					ui.Spacer(c)
+			w.pluginTile(steppingPluginName(adapter), 20)
+			ui.Column().Grow(1).Shrink(1).MinWidth(0).Children(func() {
+				ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+					ui.Text(adapter.Name).FontSize(buildFont).Weight(gfx.WeightSemibold).Color(b.text).Shrink(1).Ellipsis()
+					ui.Spacer()
 					if stored || changed {
-						w.tag(k, tagBlue, i18n.Shared(language, "desktop.settings.stepping.customized"))
+						w.tag(tagBlue, i18n.Shared(language, "desktop.settings.stepping.customized"))
 					}
 				})
-				ui.Row(k).FillWidth().Height(2).Shrink(0)
-				ui.Text(c, steppingPluginName(adapter)).FontSize(11).Color(b.faint).Ellipsis()
+				ui.Row().FillWidth().Height(2).Shrink(0)
+				ui.Text(steppingPluginName(adapter)).FontSize(11).Color(b.faint).Ellipsis()
 			})
 		})
 	}).Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).Label(i18n.Shared(language, "desktop.buildSettings.debuggers"))
@@ -428,7 +431,7 @@ func (w *window) debuggerList(c ui.C, language i18n.Language) {
 
 // debuggerDetail is the prototype's adapter detail: the head with the plugin's defaults or the
 // user's, the tabs and the stepping tab's patterns and switches.
-func (w *window) debuggerDetail(c ui.C, language i18n.Language, adapter SteppingAdapter) {
+func (w *window) debuggerDetail(language i18n.Language, adapter SteppingAdapter) {
 	s := w.stepping
 	b := &w.bp
 	draft := w.steppingDraftOf(adapter)
@@ -436,65 +439,73 @@ func (w *window) debuggerDetail(c ui.C, language i18n.Language, adapter Stepping
 	_, stored := w.effectiveFilters(adapter)
 	customized := stored || changed
 	plugin := steppingPluginName(adapter)
-	ui.Column(c).FillWidth().MinWidth(0).Children(func() {
-		ui.Row(c).FillWidth().Gap(12).Items(ui.Start).Children(func() {
-			w.pluginTile(c, plugin, 40)
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				ui.Text(c, adapter.Name).FontSize(buildHeading).Weight(gfx.WeightBold).Color(b.text).Ellipsis()
-				ui.Row(c).Height(4).Shrink(0)
-				ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
+	ui.Column().FillWidth().MinWidth(0).Children(func() {
+		ui.Row().FillWidth().Gap(12).Items(ui.Start).Children(func() {
+			w.pluginTile(plugin, 40)
+			ui.Column().Grow(1).Shrink(1).MinWidth(0).Children(func() {
+				ui.Text(adapter.Name).FontSize(buildHeading).Weight(gfx.WeightBold).Color(b.text).Ellipsis()
+				ui.Row().Height(4).Shrink(0)
+				ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
 					if adapter.PluginName != "" || adapter.PluginID != "" {
-						ui.Text(c, i18n.SharedFormat(language, "desktop.buildSettings.providedBy", map[string]string{"plugin": plugin})).
+						ui.Text(i18n.SharedFormat(language, "desktop.buildSettings.providedBy", map[string]string{"plugin": plugin})).
 							FontSize(buildSmall).Color(b.sub).Shrink(1).Ellipsis()
-						ui.Text(c, "·").FontSize(buildSmall).Color(b.sub).Shrink(0)
+						ui.Text("·").FontSize(buildSmall).Color(b.sub).Shrink(0)
 					}
 					if customized {
-						w.tag(c, tagBlue, i18n.Shared(language, "desktop.settings.stepping.customized"))
+						w.tag(tagBlue, i18n.Shared(language, "desktop.settings.stepping.customized"))
 					} else {
-						w.tag(c, tagPlain, i18n.Shared(language, "desktop.settings.stepping.usingDefaults"))
+						w.tag(tagPlain, i18n.Shared(language, "desktop.settings.stepping.usingDefaults"))
 					}
 				})
 			})
-			if customized && w.button(c.Part("restore"), buttonSmall, i18n.Shared(language, "desktop.settings.stepping.restoreDefaults"), s.saving) {
+			ui.Part("restore")
+			if customized && w.button(buttonSmall, i18n.Shared(language, "desktop.settings.stepping.restoreDefaults"), s.saving) {
 				*draft = draftOf(adapter.Defaults)
 				s.saveErr = nil
 			}
 		})
-		ui.Row(c).Height(14).Shrink(0)
-		w.tabsBar(c.Part("tabs"), []segment{{value: steppingTab, label: i18n.Shared(language, "desktop.buildSettings.tabStepping")}}, &s.tab)
-		ui.Row(c).Height(12).Shrink(0)
+		ui.Row().Height(14).Shrink(0)
+		ui.Part("tabs")
+		w.tabsBar([]segment{{value: steppingTab, label: i18n.Shared(language, "desktop.buildSettings.tabStepping")}}, &s.tab)
+		ui.Row().Height(12).Shrink(0)
 		if changed {
-			w.box(c.Part("next"), boxNext, func(words gfx.Color) {
-				dot(c, 7, b.accent)
-				boxText(c, i18n.Shared(language, "desktop.buildSettings.steppingPending"), words)
+			ui.Part("next")
+			w.box(boxNext, func(words gfx.Color) {
+				dot(7, b.accent)
+				boxText(i18n.Shared(language, "desktop.buildSettings.steppingPending"), words)
 			})
-			ui.Row(c).Height(12).Shrink(0)
+			ui.Row().Height(12).Shrink(0)
 		}
 		if s.saveErr != nil && s.pending.adapter == adapter.ID {
 			message := i18n.SharedFormat(language, "desktop.settings.stepping.saveFailed", map[string]string{"reason": s.saveErr.Error()})
-			w.box(c.Part("failed"), boxErr, func(words gfx.Color) {
-				boxIcon(c, icons.CircleX, words)
-				boxText(c, message, words)
+			ui.Part("failed")
+			w.box(boxErr, func(words gfx.Color) {
+				boxIcon(icons.CircleX, words)
+				boxText(message, words)
 			})
-			ui.Row(c).Height(12).Shrink(0)
+			ui.Row().Height(12).Shrink(0)
 		}
-		w.section(c.Part("patterns"), i18n.Shared(language, "desktop.buildSettings.skipCode"), i18n.Shared(language, "desktop.buildSettings.skipCodeHelp"), nil, func() {
-			ui.Row(c).FillWidth().MinWidth(0).PadSides(0, 12, 10, 12).Children(func() {
-				w.patternList(c.Part("list"), language, draft)
+		ui.Part("patterns")
+		w.section(i18n.Shared(language, "desktop.buildSettings.skipCode"), i18n.Shared(language, "desktop.buildSettings.skipCodeHelp"), nil, func() {
+			ui.Row().FillWidth().MinWidth(0).PadSides(0, 12, 10, 12).Children(func() {
+				ui.Part("list")
+				w.patternList(language, draft)
 			})
 		})
-		ui.Row(c).Height(12).Shrink(0)
-		ui.Column(c).FillWidth().MinWidth(0).Shrink(0).Radius(10).Border(1, b.line).Background(b.surface).Pad(6).Children(func() {
+		ui.Row().Height(12).Shrink(0)
+		ui.Column().FillWidth().MinWidth(0).Shrink(0).Radius(10).Border(1, b.line).Background(b.surface).Pad(6).Children(func() {
 			for _, feature := range steppingFeatures(language, draft) {
-				k := c.Part(feature.key)
-				ui.Row(k).FillWidth().MinHeight(34).PadX(8).PadY(3).Gap(10).Radius(7).Items(ui.Center).
-					HitWith(ui.ID(k), feature.label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true}).
+				ui.Part(feature.key)
+				ui.Row().FillWidth().MinHeight(34).PadX(8).PadY(3).Gap(10).Radius(7).Items(ui.Center).
+					HitWith(ui.ID(), feature.label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true}).
 					Hover(ui.Look{}.Background(b.hover)).Children(func() {
-					ui.Row(k).Grow(1).Shrink(1).MinWidth(0).Gap(5).Items(ui.Center).Children(func() {
-						ui.Text(c, feature.label).FontSize(buildFont).Color(b.text).Shrink(1).Ellipsis()
-						w.infoButton(k.Part("help"), feature.help)
+					ui.Row().Grow(1).Shrink(1).MinWidth(0).Gap(5).Items(ui.Center).Children(func() {
+						ui.Text(feature.label).FontSize(buildFont).Color(b.text).Shrink(1).Ellipsis()
+						ui.Part("help")
+						w.infoButton(feature.help)
 					})
-					ui.Switch(k.Part("switch"), feature.value, "").Label(feature.label).Disabled(s.saving)
+					ui.Part("switch")
+					ui.Switch(feature.value, "").Label(feature.label).Disabled(s.saving)
 				})
 			}
 		})
@@ -503,40 +514,43 @@ func (w *window) debuggerDetail(c ui.C, language i18n.Language, adapter Stepping
 
 // patternList is the prototype's .lst: one row per pattern with its remove button, then the
 // field that adds one.
-func (w *window) patternList(c ui.C, language i18n.Language, draft *steppingDraft) {
+func (w *window) patternList(language i18n.Language, draft *steppingDraft) {
 	s := w.stepping
 	b := &w.bp
-	ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Radius(8).Border(1, b.line).Children(func() {
+	ui.Column().Grow(1).Shrink(1).MinWidth(0).Radius(8).Border(1, b.line).Children(func() {
 		if len(draft.patterns) == 0 {
-			ui.Row(c).FillWidth().PadX(8).PadY(5).Children(func() {
-				ui.Text(c, i18n.Shared(language, "desktop.buildSettings.noPatterns")).FontSize(buildFont).Color(b.faint)
+			ui.Row().FillWidth().PadX(8).PadY(5).Children(func() {
+				ui.Text(i18n.Shared(language, "desktop.buildSettings.noPatterns")).FontSize(buildFont).Color(b.faint)
 			})
-			ui.Row(c).FillWidth().Height(1).Shrink(0).Background(b.line)
+			ui.Row().FillWidth().Height(1).Shrink(0).Background(b.line)
 		}
 		remove := -1
 		for index, pattern := range draft.patterns {
-			k := c.KeyInt(index)
-			ui.Row(k).FillWidth().MinWidth(0).PadX(8).PadY(5).Gap(8).Items(ui.Center).
-				HitWith(ui.ID(k), pattern, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true}).
+			ui.KeyInt(index)
+			ui.Row().FillWidth().MinWidth(0).PadX(8).PadY(5).Gap(8).Items(ui.Center).
+				HitWith(ui.ID(), pattern, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true}).
 				Hover(ui.Look{}.Background(b.hover)).Children(func() {
-				ui.Text(c, pattern).FontSize(buildMono).Mono().Color(b.text).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
-				if w.iconButton(k.Part("remove"), icons.X, i18n.Shared(language, "desktop.buildSettings.removePattern"), s.saving) {
+				ui.Text(pattern).FontSize(buildMono).Mono().Color(b.text).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
+				ui.Part("remove")
+				if w.iconButton(icons.X, i18n.Shared(language, "desktop.buildSettings.removePattern"), s.saving) {
 					remove = index
 				}
 			})
-			ui.Row(k).FillWidth().Height(1).Shrink(0).Background(b.line)
+			ui.Row().FillWidth().Height(1).Shrink(0).Background(b.line)
 		}
 		if remove >= 0 {
 			draft.patterns = slices.Delete(slices.Clone(draft.patterns), remove, remove+1)
 		}
-		ui.Row(c).FillWidth().MinWidth(0).Pad(6).Gap(6).Items(ui.Center).Children(func() {
+		ui.Row().FillWidth().MinWidth(0).Pad(6).Gap(6).Items(ui.Center).Children(func() {
 			label := i18n.Shared(language, "desktop.buildSettings.addPattern")
 			var field ui.Box
-			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				field = w.filterField(c.Part("field"), &s.add, label, label, false)
+			ui.Row().Grow(1).Shrink(1).MinWidth(0).Children(func() {
+				ui.Part("field")
+				field = w.filterField(&s.add, label, label, false)
 			})
 			pattern := strings.TrimSpace(s.add)
-			add := w.button(c.Part("add"), buttonSmall, i18n.Shared(language, "ai.add"), pattern == "" || s.saving)
+			ui.Part("add")
+			add := w.button(buttonSmall, i18n.Shared(language, "ai.add"), pattern == "" || s.saving)
 			if (add || field.Submitted()) && pattern != "" && !s.saving {
 				if !slices.Contains(draft.patterns, pattern) {
 					draft.patterns = append(slices.Clone(draft.patterns), pattern)

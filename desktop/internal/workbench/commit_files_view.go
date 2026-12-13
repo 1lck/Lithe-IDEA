@@ -11,32 +11,33 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
-func (a *App) drawCommitFiles(c ui.C, p *project) {
+func (a *App) drawCommitFiles(p *project) {
 	f := &p.commit.files
 	if f.data == nil || f.dirty {
 		a.prepareCommitFiles(p)
 	}
 	if f.data == nil {
-		a.gitEmpty(c, a.text.Git.Loading)
+		a.gitEmpty(a.text.Git.Loading)
 		return
 	}
 	f.collect(p)
 	clickedRow := -1
-	list := ui.List(c.Part("changes"), &f.list, len(f.visible), func(row ui.ListRow) {
+	ui.Part("changes")
+	list := ui.List(&f.list, len(f.visible), func(row ui.ListRow) {
 		rowIndex := f.visible[row.Index]
 		r := f.data.rows[rowIndex]
 		if r.kind != commitReferenceNote {
 			row.Element.Height(logItemHeight)
 		}
 		row.Element.Children(func() {
-			if a.drawCommitFileRow(row.C, p, rowIndex) {
+			if a.drawCommitFileRow(p, rowIndex) {
 				clickedRow = row.Index
 			}
 		})
 	}).Scrollbars().Grow(1).FillWidth().PadY(4)
 	if clickedRow >= 0 {
 		f.list.Select(clickedRow)
-		c.Canvas().RequestFocus(f.list.RowID(clickedRow))
+		ui.Canvas().RequestFocus(f.list.RowID(clickedRow))
 	}
 	if f.list.Changed() {
 		if sel := f.list.Selected(); sel >= 0 && sel < len(f.visible) {
@@ -76,7 +77,7 @@ func (a *App) drawCommitFiles(c ui.C, p *project) {
 	}
 }
 
-func (a *App) drawCommitFileRow(c ui.C, p *project, rowIndex int) bool {
+func (a *App) drawCommitFileRow(p *project, rowIndex int) bool {
 	f := &p.commit.files
 	r := f.data.rows[rowIndex]
 	section := &f.data.sections[r.section]
@@ -111,14 +112,15 @@ func (a *App) drawCommitFileRow(c ui.C, p *project, rowIndex int) bool {
 	switch r.kind {
 	case commitWorkspaceHeader:
 		g := p.nested.groups
-		a.drawChangeListHeader(c, t.ChangeList, t.Files(g.FileCount), g.AllStaged, g.StageAll != nil, p.commit.busy, &p.nested.listFolded, func() {
+		a.drawChangeListHeader(t.ChangeList, t.Files(g.FileCount), g.AllStaged, g.StageAll != nil, p.commit.busy, &p.nested.listFolded, func() {
 			if g.StageAll != nil {
 				a.stageWorkspace(p, *g.StageAll)
 			}
 		})
 	case commitSectionHeader:
 		if section.repo != nil {
-			a.drawRepositoryHeader(c.Key(section.key), p, *section.repo)
+			ui.Key(section.key)
+			a.drawRepositoryHeader(p, *section.repo)
 			return false
 		}
 		title, busy := t.ChangeList, p.commit.busy
@@ -132,9 +134,9 @@ func (a *App) drawCommitFileRow(c ui.C, p *project, rowIndex int) bool {
 			busy = busy || !p.listsReady()
 			toggle = func() { a.stageChanges(p, changes, surfaceButton) }
 		}
-		a.drawChangeListHeader(c, title, t.Files(fileCount(changes)), allStaged(changes), hasToggleable(changes), busy, nil, toggle)
+		a.drawChangeListHeader(title, t.Files(fileCount(changes)), allStaged(changes), hasToggleable(changes), busy, nil, toggle)
 	case commitReferenceNote:
-		ui.Paragraph(c, i18n.Shared(lang, "desktop.nested.refUnchanged"), 2).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).
+		ui.Paragraph(i18n.Shared(lang, "desktop.nested.refUnchanged"), 2).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).
 			PadSides(0, 8, 0, leafIndent)
 	case commitFolder:
 		key := f.data.folderKey(r)
@@ -159,21 +161,21 @@ func (a *App) drawCommitFileRow(c ui.C, p *project, rowIndex int) bool {
 			f.closed[key] = !f.closed[key]
 			f.visible = nil
 		}
-		rowC := c.Key(r.dir)
-		row := ui.Row(rowC).Height(logItemHeight).FillWidth().Items(ui.Center).PadSides(0, 8, 0, indent).
+		ui.Key(r.dir)
+		row := ui.Row().Height(logItemHeight).FillWidth().Items(ui.Center).PadSides(0, 8, 0, indent).
 			Hover(ui.Look{}.Background(a.colors.Hover)).
-			HitWith(ui.ID(rowC), r.dir, gfx.HitOptions{Cursor: gfx.PointerCursorHand})
+			HitWith(ui.ID(), r.dir, gfx.HitOptions{Cursor: gfx.PointerCursorHand})
 		var foldClicked, checkClicked bool
 		row.Children(func() {
-			foldClicked = a.drawChangeTreeFold(c, f.closed[key], collapse, expand)
-			ui.Row(c).Grow(1).FillHeight().Items(ui.Center).Gap(changeTreeGap).Children(func() {
-				checkClicked = a.treeCheckbox(c, &all, checkLabel).Disabled(busy || !toggleable).Clicked()
-				ui.Icon(c, fileicons.ForDirectory(name, a.colors.Dark)).Size(14, 14).Color(a.colors.Subtle)
-				ui.Text(c, label).Ellipsis().Shrink(1)
+			foldClicked = a.drawChangeTreeFold(f.closed[key], collapse, expand)
+			ui.Row().Grow(1).FillHeight().Items(ui.Center).Gap(changeTreeGap).Children(func() {
+				checkClicked = a.treeCheckbox(&all, checkLabel).Disabled(busy || !toggleable).Clicked()
+				ui.Icon(fileicons.ForDirectory(name, a.colors.Dark)).Size(14, 14).Color(a.colors.Subtle)
+				ui.Text(label).Ellipsis().Shrink(1)
 			})
 		})
 		if checkClicked {
-			c.After(func() {
+			ui.After(func() {
 				if section.repo == nil || section.repo.Role == core.RepositoryWorkspace {
 					a.stageChanges(p, changes, surfaceButton)
 					return
@@ -183,20 +185,20 @@ func (a *App) drawCommitFileRow(c ui.C, p *project, rowIndex int) bool {
 				}
 			})
 		} else if foldClicked || row.Clicked() {
-			c.After(toggleFold)
+			ui.After(toggleFold)
 			return true
 		}
 	case commitFileLeaf:
 		change := section.changes[r.file]
 		if section.repo == nil || section.repo.Role == core.RepositoryWorkspace {
-			return a.drawCommitChange(c, p, change, leafIndent, !grouped)
+			return a.drawCommitChange(p, change, leafIndent, !grouped)
 		}
-		toggled, _, _, _ := a.drawChangeRow(c, change, p.commit.busy, false, leafIndent, !grouped, func(ui.C) func(*ui.MenuItems) {
+		toggled, _, _, _ := a.drawChangeRow(change, p.commit.busy, false, leafIndent, !grouped, func() func(*ui.MenuItems) {
 			return func(*ui.MenuItems) {}
 		})
 		if repo, ok := p.nested.repo(section.repo.ID); toggled && ok {
 			target := *repo
-			c.After(func() { a.stageNestedChange(p, target, change) })
+			ui.After(func() { a.stageNestedChange(p, target, change) })
 		}
 	}
 	return false

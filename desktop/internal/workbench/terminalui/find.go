@@ -43,18 +43,20 @@ type FindStyle struct {
 }
 
 // Draw declares the visible bar and delegates closing to the owning terminal.
-func (f *FindBar) Draw(c ui.C, terminalID int, view *termview.View, words *i18n.TerminalMessages, style FindStyle, closeFind func()) {
-	id := ui.ID(c.Part("term-find" + strconv.Itoa(terminalID)))
+func (f *FindBar) Draw(terminalID int, view *termview.View, words *i18n.TerminalMessages, style FindStyle, closeFind func()) {
+	ui.Part("term-find" + strconv.Itoa(terminalID))
+	id := ui.ID()
 	if f.focus {
-		c.Canvas().RequestFocus(id)
+		ui.Canvas().RequestFocus(id)
 		f.focus = false
 	}
 	if query := f.field.Text(); query != f.query {
 		f.query = query
 		f.count, f.current = view.Find(query)
 	}
-	ui.Row(c.Part("term-find-row" + strconv.Itoa(terminalID))).FillWidth().PadX(8).PadY(4).Items(ui.Center).Gap(6).Background(style.Panel).Children(func() {
-		field := ui.TextField(c, &f.field, words.Find, words.Find, ui.WithID(id)).Icon(icons.Search).Grow(1).MinWidth(0)
+	ui.Part("term-find-row" + strconv.Itoa(terminalID))
+	ui.Row().FillWidth().PadX(8).PadY(4).Items(ui.Center).Gap(6).Background(style.Panel).Children(func() {
+		field := ui.TextField(&f.field, words.Find, words.Find, ui.WithID(id)).Icon(icons.Search).Grow(1).MinWidth(0)
 		if field.Submitted() {
 			f.count, f.current = view.FindStep(-1)
 		}
@@ -63,18 +65,21 @@ func (f *FindBar) Draw(c ui.C, terminalID int, view *termview.View, words *i18n.
 			label = words.FindCount(strconv.Itoa(f.current+1), strconv.Itoa(f.count))
 		}
 		if f.query != "" {
-			ui.Text(c, label).FontSize(style.FontSize).Color(style.Subtle).Shrink(0)
+			ui.Text(label).FontSize(style.FontSize).Color(style.Subtle).Shrink(0)
 		}
-		if ui.Button(c.Key("previous"), words.FindPrevious).Icon(icons.ChevronUp).IconOnly().Ghost().Disabled(f.count == 0).
+		ui.Key("previous")
+		if ui.Button(words.FindPrevious).Icon(icons.ChevronUp).IconOnly().Ghost().Disabled(f.count == 0).
 			Tooltip(words.FindPrevious).Clicked() {
 			f.count, f.current = view.FindStep(-1)
 		}
-		if ui.Button(c.Key("next"), words.FindNext).Icon(icons.ChevronDown).IconOnly().Ghost().Disabled(f.count == 0).
+		ui.Key("next")
+		if ui.Button(words.FindNext).Icon(icons.ChevronDown).IconOnly().Ghost().Disabled(f.count == 0).
 			Tooltip(words.FindNext).Clicked() {
 			f.count, f.current = view.FindStep(1)
 		}
-		if ui.Button(c.Key("close"), words.FindClose).Icon(icons.X).IconOnly().Ghost().Tooltip(words.FindClose).Clicked() {
-			c.After(closeFind)
+		ui.Key("close")
+		if ui.Button(words.FindClose).Icon(icons.X).IconOnly().Ghost().Tooltip(words.FindClose).Clicked() {
+			ui.After(closeFind)
 		}
 	})
 }

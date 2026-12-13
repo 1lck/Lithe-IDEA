@@ -33,7 +33,7 @@ func (a *App) beginDeleteTag(r core.GitReference) {
 
 // drawTagDialog declares the dialog that creates a tag: its name, an annotation when the
 // annotated choice is on, and the commit it is put on.
-func (a *App) drawTagDialog(c ui.C, p *project) {
+func (a *App) drawTagDialog(p *project) {
 	b := &a.branch
 	lang := a.language()
 	name := strings.TrimSpace(b.name.Text())
@@ -43,37 +43,37 @@ func (a *App) drawTagDialog(c ui.C, p *project) {
 	if b.target.FullName != headReference.FullName {
 		description = i18n.SharedFormat(lang, "desktop.tags.createAt", map[string]string{"hash": b.target.ShortName})
 	}
-	a.branchDialogOf(c, i18n.Shared(lang, "desktop.tags.createTitle"), description, func() {
-		ui.Column(c).FillWidth().Gap(8).Children(func() {
-			submitted = ui.TextField(c, &b.name, i18n.Shared(lang, "desktop.tags.name"), i18n.Shared(lang, "desktop.tags.name")).FillWidth().Submitted()
-			ui.Checkbox(c, &b.annotated, i18n.Shared(lang, "desktop.tags.annotated")).Disabled(b.busy)
+	a.branchDialogOf(i18n.Shared(lang, "desktop.tags.createTitle"), description, func() {
+		ui.Column().FillWidth().Gap(8).Children(func() {
+			submitted = ui.TextField(&b.name, i18n.Shared(lang, "desktop.tags.name"), i18n.Shared(lang, "desktop.tags.name")).FillWidth().Submitted()
+			ui.Checkbox(&b.annotated, i18n.Shared(lang, "desktop.tags.annotated")).Disabled(b.busy)
 			if b.annotated {
-				ui.TextField(c, &b.tagMessage, i18n.Shared(lang, "desktop.tags.message"), i18n.Shared(lang, "desktop.tags.message")).FillWidth()
+				ui.TextField(&b.tagMessage, i18n.Shared(lang, "desktop.tags.message"), i18n.Shared(lang, "desktop.tags.message")).FillWidth()
 			}
 		})
 	}, func() {
-		if ui.Button(c, a.text.Branch.Cancel).Outline().Clicked() {
-			c.After(a.cancelBranchDialog)
+		if ui.Button(a.text.Branch.Cancel).Outline().Clicked() {
+			ui.After(a.cancelBranchDialog)
 		}
-		if ui.Button(c, i18n.Shared(lang, "desktop.tags.create")).Disabled(!ready).Clicked() {
-			c.After(func() { a.submitTag(p) })
+		if ui.Button(i18n.Shared(lang, "desktop.tags.create")).Primary().Disabled(!ready).Clicked() {
+			ui.After(func() { a.submitTag(p) })
 		}
 	})
 	if submitted && ready {
-		c.After(func() { a.submitTag(p) })
+		ui.After(func() { a.submitTag(p) })
 	}
 }
 
 // drawTagDeleteDialog declares the dialog that confirms deleting the tag of the popup.
-func (a *App) drawTagDeleteDialog(c ui.C, p *project) {
+func (a *App) drawTagDeleteDialog(p *project) {
 	b := &a.branch
 	lang := a.language()
-	a.branchDialogOf(c, i18n.Shared(lang, "desktop.tags.deleteTitle"), i18n.SharedFormat(lang, "desktop.tags.deletePrompt", map[string]string{"name": b.target.ShortName}), nil, func() {
-		if ui.Button(c, a.text.Branch.Cancel).Outline().Clicked() {
-			c.After(a.cancelBranchDialog)
+	a.branchDialogOf(i18n.Shared(lang, "desktop.tags.deleteTitle"), i18n.SharedFormat(lang, "desktop.tags.deletePrompt", map[string]string{"name": b.target.ShortName}), nil, func() {
+		if ui.Button(a.text.Branch.Cancel).Outline().Clicked() {
+			ui.After(a.cancelBranchDialog)
 		}
-		if ui.Button(c, i18n.Shared(lang, "desktop.tags.delete")).Destructive().Disabled(b.busy).Clicked() {
-			c.After(func() { a.confirmDeleteTag(p) })
+		if ui.Button(i18n.Shared(lang, "desktop.tags.delete")).Danger().Disabled(b.busy).Clicked() {
+			ui.After(func() { a.confirmDeleteTag(p) })
 		}
 	})
 }

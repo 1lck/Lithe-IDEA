@@ -51,9 +51,9 @@ type historyIntegrateState struct {
 
 // drawLogRefMenu gives the name of a reference row the menu of reference r, which opens from
 // the name or anywhere on its row, with Shift+F10 too while the row has the focus.
-func (a *App) drawLogRefMenu(c ui.C, name ui.Box, p *project, r core.GitReference) {
-	ui.ContextMenu(c, name, func(menu *ui.MenuItems) {
-		a.drawLogRefMenuItems(c, menu, p, r)
+func (a *App) drawLogRefMenu(name ui.Box, p *project, r core.GitReference) {
+	ui.ContextMenu(name, func(menu *ui.MenuItems) {
+		a.drawLogRefMenuItems(menu, p, r)
 	})
 }
 
@@ -62,7 +62,7 @@ func (a *App) drawLogRefMenu(c ui.C, name ui.Box, p *project, r core.GitReferenc
 // or rebased, only a remote branch pulled, and only a local branch updated, pushed, renamed or
 // given a tracking branch. A remote branch is deleted from its remote. When r is marked with
 // other rows of the pane, the menu only deletes the marked branches (branch_delete.go).
-func (a *App) drawLogRefMenuItems(c ui.C, menu *ui.MenuItems, p *project, r core.GitReference) {
+func (a *App) drawLogRefMenuItems(menu *ui.MenuItems, p *project, r core.GitReference) {
 	l, v, t, g := &p.log, &a.logView, a.text.Branch, a.text.Git
 	lang := a.language()
 	root := p.logRepositoryRoot()
@@ -71,7 +71,7 @@ func (a *App) drawLogRefMenuItems(c ui.C, menu *ui.MenuItems, p *project, r core
 		// A reference marked with others opens the menu of the marks, which deletes their branches.
 		label := i18n.SharedFormat(lang, "desktop.branch.deleteSelected", map[string]string{"count": strconv.Itoa(len(batch))})
 		if menu.Item(label).Destructive().Disabled(busy || len(batch) == 0).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.adoptLogBranches(p)
 				a.beginDeleteBranches(batch, skipped)
 			})
@@ -82,71 +82,71 @@ func (a *App) drawLogRefMenuItems(c ui.C, menu *ui.MenuItems, p *project, r core
 	onBranch := head.Kind == "local" && head.IsCurrent
 	current := r.Kind == "local" && r.IsCurrent
 	if menu.Item(t.NewBranchFrom(r.ShortName)).Disabled(busy).Clicked() {
-		c.After(func() {
+		ui.After(func() {
 			a.adoptLogBranches(p)
 			a.beginCreate(p, r)
 		})
 	}
 	if menu.Item(g.CompareWorkingTree).Disabled(l.comparing).Clicked() {
-		c.After(func() { a.compareReferencesAt(p, root, r, nil) })
+		ui.After(func() { a.compareReferencesAt(p, root, r, nil) })
 	}
 	if !current && onBranch && menu.Item(g.CompareWithCurrent).Disabled(l.comparing).Clicked() {
-		c.After(func() { a.compareReferencesAt(p, root, head, &r) })
+		ui.After(func() { a.compareReferencesAt(p, root, head, &r) })
 	}
 	if source := v.compareSource; source != nil && v.compareRoot == root && source.FullName != r.FullName {
 		label := i18n.SharedFormat(lang, "native.compareWith", map[string]string{"arg1": source.ShortName, "arg2": r.ShortName})
 		if menu.Item(label).Disabled(l.comparing).Clicked() {
 			base := *source
-			c.After(func() {
+			ui.After(func() {
 				v.compareSource = nil
 				a.compareReferencesAt(p, root, base, &r)
 			})
 		}
 	} else if menu.Item(i18n.Shared(lang, "native.selectForCompare")).Clicked() {
-		c.After(func() { v.compareSource, v.compareRoot = &r, root })
+		ui.After(func() { v.compareSource, v.compareRoot = &r, root })
 	}
 	if !current {
 		menu.Separator()
 		if menu.Item(t.Checkout).Disabled(busy).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.adoptLogBranches(p)
 				a.checkoutBranch(p, r, surfaceContextMenu)
 			})
 		}
 		if r.Kind != "tag" {
-			a.logRefIntegrateItem(c, menu, p, r, refCheckoutAndRebase, i18n.Shared(lang, "native.checkoutAndRebaseOntoCurrentBranch"), busy || !onBranch)
-			a.logRefIntegrateItem(c, menu, p, r, refMerge, i18n.Shared(lang, "native.mergeIntoCurrentBranch"), busy || !onBranch)
-			a.logRefIntegrateItem(c, menu, p, r, refRebase, i18n.Shared(lang, "native.rebaseCurrentBranchOnto"), busy || !onBranch)
+			a.logRefIntegrateItem(menu, p, r, refCheckoutAndRebase, i18n.Shared(lang, "native.checkoutAndRebaseOntoCurrentBranch"), busy || !onBranch)
+			a.logRefIntegrateItem(menu, p, r, refMerge, i18n.Shared(lang, "native.mergeIntoCurrentBranch"), busy || !onBranch)
+			a.logRefIntegrateItem(menu, p, r, refRebase, i18n.Shared(lang, "native.rebaseCurrentBranchOnto"), busy || !onBranch)
 		}
 	}
 	if r.Kind == "remote" {
 		menu.Separator()
-		a.logRefIntegrateItem(c, menu, p, r, refPullRebase, i18n.Shared(lang, "native.pullWithRebase"), busy || !onBranch)
-		a.logRefIntegrateItem(c, menu, p, r, refPullMerge, i18n.Shared(lang, "native.pullWithMerge"), busy || !onBranch)
+		a.logRefIntegrateItem(menu, p, r, refPullRebase, i18n.Shared(lang, "native.pullWithRebase"), busy || !onBranch)
+		a.logRefIntegrateItem(menu, p, r, refPullMerge, i18n.Shared(lang, "native.pullWithMerge"), busy || !onBranch)
 	}
 	if r.Kind == "local" {
 		menu.Separator()
 		// Any other local branch fast-forwards from its upstream in place, as in IDEA.
 		if menu.Item(i18n.Shared(lang, "git.log.updateBranch")).Disabled(busy || !current && r.UpstreamShortName == "").Clicked() {
-			c.After(func() { a.updateBranchAt(p, root, r, surfaceContextMenu) })
+			ui.After(func() { a.updateBranchAt(p, root, r, surfaceContextMenu) })
 		}
 		if menu.Item(i18n.Shared(lang, "git.contextMenu.push")).Disabled(busy).Clicked() {
-			c.After(func() { a.openPushOf(p, root, r, surfaceContextMenu) })
+			ui.After(func() { a.openPushOf(p, root, r, surfaceContextMenu) })
 		}
 		if menu.Item(t.Rename).Disabled(busy).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.adoptLogBranches(p)
 				a.beginRename(p, r)
 			})
 		}
 		menu.Sub(i18n.Shared(lang, "native.trackingBranch"), func(sub *ui.MenuItems) {
-			a.drawLogTrackingMenu(c, sub, p, r, busy)
+			a.drawLogTrackingMenu(sub, p, r, busy)
 		}).Disabled(busy)
 	}
 	if r.Kind == "tag" || deletableBranch(r) {
 		menu.Separator()
 		if menu.Item(t.Delete).Destructive().Disabled(busy).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.adoptLogBranches(p)
 				if r.Kind == "tag" {
 					a.beginDeleteTag(r)
@@ -159,7 +159,7 @@ func (a *App) drawLogRefMenuItems(c ui.C, menu *ui.MenuItems, p *project, r core
 	if r.Kind != "tag" {
 		menu.Separator()
 		if menu.Item(i18n.Shared(lang, "git.log.copyBranchName")).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				if err := app.SetClipboardText(r.ShortName); err != nil {
 					a.operationFailed("clipboard_copy", err)
 					a.notifyError(i18n.SharedFormat(a.language(), "git.log.copyFailed", map[string]string{"label": r.ShortName}))
@@ -171,9 +171,9 @@ func (a *App) drawLogRefMenuItems(c ui.C, menu *ui.MenuItems, p *project, r core
 
 // logRefIntegrateItem declares the item named label that asks to confirm the integration
 // operation of r.
-func (a *App) logRefIntegrateItem(c ui.C, menu *ui.MenuItems, p *project, r core.GitReference, operation, label string, disabled bool) {
+func (a *App) logRefIntegrateItem(menu *ui.MenuItems, p *project, r core.GitReference, operation, label string, disabled bool) {
 	if menu.Item(label).Disabled(disabled).Clicked() {
-		c.After(func() {
+		ui.After(func() {
 			p.gitHistory.integrate = historyIntegrateState{open: true, operation: operation, reference: r, root: p.logRepositoryRoot()}
 		})
 	}
@@ -182,12 +182,12 @@ func (a *App) logRefIntegrateItem(c ui.C, menu *ui.MenuItems, p *project, r core
 // drawLogTrackingMenu declares the submenu that sets the remote branch the local branch r
 // tracks: the one it tracks, checked, with the item that stops tracking it, then the remote
 // branches of the repository in the folders of the reference pane's remote section.
-func (a *App) drawLogTrackingMenu(c ui.C, sub *ui.MenuItems, p *project, r core.GitReference, busy bool) {
+func (a *App) drawLogTrackingMenu(sub *ui.MenuItems, p *project, r core.GitReference, busy bool) {
 	lang := a.language()
 	if r.UpstreamShortName != "" {
 		sub.Item(r.UpstreamShortName).Checked(true).Disabled(true)
 		if sub.Item(i18n.Shared(lang, "native.stopTrackingBranch")).Disabled(busy).Clicked() {
-			c.After(func() { a.setLogUpstream(p, r, nil) })
+			ui.After(func() { a.setLogUpstream(p, r, nil) })
 		}
 		sub.Separator()
 	}
@@ -195,26 +195,26 @@ func (a *App) drawLogTrackingMenu(c ui.C, sub *ui.MenuItems, p *project, r core.
 	if len(remotes.refs) == 0 {
 		sub.Item(i18n.Shared(lang, "native.noRemoteBranches")).Disabled(true)
 	}
-	a.drawLogTrackingNodes(c, sub, p, r, remotes, remotes.nodes, busy)
+	a.drawLogTrackingNodes(sub, p, r, remotes, remotes.nodes, busy)
 }
 
 // drawLogTrackingNodes declares the nodes of the remote section's tree in menu: a folder, such
 // as the remote "origin" or "codex" in "origin/codex/fix", opens a submenu of what it holds, and
 // a remote branch is an item named by its last part that makes r track it. The tree is Core's
 // git.referenceTree, so the folders and their order are the reference pane's.
-func (a *App) drawLogTrackingNodes(c ui.C, menu *ui.MenuItems, p *project, r core.GitReference, s *logSection, nodes []core.ReferenceTreeNode, busy bool) {
+func (a *App) drawLogTrackingNodes(menu *ui.MenuItems, p *project, r core.GitReference, s *logSection, nodes []core.ReferenceTreeNode, busy bool) {
 	for i := range nodes {
 		node := &nodes[i]
 		if node.Reference == nil {
 			menu.Sub(node.Name, func(folder *ui.MenuItems) {
-				a.drawLogTrackingNodes(c, folder, p, r, s, node.Children, busy)
+				a.drawLogTrackingNodes(folder, p, r, s, node.Children, busy)
 			})
 			continue
 		}
 		if j := *node.Reference; j >= 0 && j < len(s.refs) {
 			remote := s.refs[j]
 			if menu.Item(node.Name).Disabled(busy || remote.ShortName == r.UpstreamShortName).Clicked() {
-				c.After(func() { a.setLogUpstream(p, r, &remote) })
+				ui.After(func() { a.setLogUpstream(p, r, &remote) })
 			}
 		}
 	}
@@ -347,7 +347,7 @@ func (a *App) runRefPull(p *project, in historyIntegrateState) {
 }
 
 // drawRefIntegrateDialog declares the confirmation of an integration of a reference.
-func (a *App) drawRefIntegrateDialog(c ui.C, p *project) {
+func (a *App) drawRefIntegrateDialog(p *project) {
 	h := &p.gitHistory
 	lang := a.language()
 	name := h.integrate.reference.ShortName
@@ -370,15 +370,15 @@ func (a *App) drawRefIntegrateDialog(c ui.C, p *project) {
 		description = i18n.SharedFormat(lang, "native.pullIntoTheCurrentBranchWithAMerge", map[string]string{"arg1": name})
 	}
 	open := true
-	closed := ui.Modal(c, &open, title, ui.ModalSpec{Description: description, Width: 460}, nil, func() {
-		if ui.Button(c, i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked() {
+	closed := ui.Modal(&open, title, ui.ModalSpec{Description: description, Width: 460}, nil, func() {
+		if ui.Button(i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked() {
 			open = false
 		}
-		if ui.Button(c, action).Disabled(p.historyBusy() || p.log.sync.busy || a.branch.busy).Clicked() {
-			c.After(func() { a.runRefIntegration(p) })
+		if ui.Button(action).Primary().Disabled(p.historyBusy() || p.log.sync.busy || a.branch.busy).Clicked() {
+			ui.After(func() { a.runRefIntegration(p) })
 		}
 	})
 	if closed || !open {
-		c.After(func() { h.integrate.open = false })
+		ui.After(func() { h.integrate.open = false })
 	}
 }

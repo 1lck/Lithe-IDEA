@@ -23,52 +23,64 @@ var reconnectChoices = []int{reconnectAutomatic, 0, 15, 30, 60, 120, 300, 600, 1
 // remoteWorkspacePage shows the remote workspace preferences as Core read them from the preference
 // directory and what each automatic value resolves to. Opening it only reads; a change is a draft
 // the footer's Apply writes.
-func (w *window) remoteWorkspacePage(c ui.C) {
+func (w *window) remoteWorkspacePage() {
 	r := w.toolchains.prefs
 	language := w.marketLanguage()
 	r.ensureLoaded()
-	w.pageScroll(c, pageRemoteWorkspace, func() {
+	w.pageScroll(pageRemoteWorkspace, func() {
 		if !r.loaded {
 			if r.readFailed == nil {
-				ui.Row(c.Part("loading")).FillWidth().Height(28).Items(ui.Center).Children(func() {
-					ui.Text(c, i18n.Shared(language, "desktop.toolchains.loading")).FontSize(12).Color(w.pal.muted)
+				ui.Part("loading")
+				ui.Row().FillWidth().Height(28).Items(ui.Center).Children(func() {
+					ui.Text(i18n.Shared(language, "desktop.toolchains.loading")).FontSize(12).Color(w.pal.muted)
 				})
 			}
-			w.remotePreferencesNotices(c, language, r)
+			w.remotePreferencesNotices(language, r)
 			return
 		}
-		w.card(c.Part("connection"), i18n.Shared(language, "desktop.remoteSettings.connection"), "", func() {
-			w.remoteProgramRow(c.Part("program"), language, r)
-			w.remoteSSHConfigRow(c, language, r)
+		ui.Part("connection")
+		w.card(i18n.Shared(language, "desktop.remoteSettings.connection"), "", func() {
+			ui.Part("program")
+			w.remoteProgramRow(language, r)
+			w.remoteSSHConfigRow(language, r)
 		})
-		w.card(c.Part("reconnection"), i18n.Shared(language, "desktop.remoteSettings.reconnection"), "", func() {
-			w.remoteReconnectRow(c.Part("reconnect"), language, r)
+		ui.Part("reconnection")
+		w.card(i18n.Shared(language, "desktop.remoteSettings.reconnection"), "", func() {
+			ui.Part("reconnect")
+			w.remoteReconnectRow(language, r)
 		})
-		w.card(c.Part("forwarding"), i18n.Shared(language, "desktop.remoteSettings.forwarding"), "", func() {
-			w.remoteReverseRow(c.Part("reverse"), language, r)
+		ui.Part("forwarding")
+		w.card(i18n.Shared(language, "desktop.remoteSettings.forwarding"), "", func() {
+			ui.Part("reverse")
+			w.remoteReverseRow(language, r)
 		})
-		w.card(c.Part("closing"), i18n.Shared(language, "desktop.remoteSettings.closing"), "", func() {
-			w.remoteCloseRow(c.Part("close-programs"), language, r)
-			w.remoteIdleTimeoutRow(c, language, r)
+		ui.Part("closing")
+		w.card(i18n.Shared(language, "desktop.remoteSettings.closing"), "", func() {
+			ui.Part("close-programs")
+			w.remoteCloseRow(language, r)
+			w.remoteIdleTimeoutRow(language, r)
 		})
-		w.card(c.Part("storage"), i18n.Shared(language, "desktop.remoteSettings.storage"), "", func() {
+		ui.Part("storage")
+		w.card(i18n.Shared(language, "desktop.remoteSettings.storage"), "", func() {
 			title := i18n.Shared(language, "desktop.remoteSettings.storage")
 			note := ""
 			if !r.source.Saved.Exists() {
 				note = i18n.Shared(language, "desktop.remoteSettings.storageNone")
 			}
-			w.settingsRow(c.Part("storage-row"), title, i18n.Shared(language, "desktop.remoteSettings.storageHelp"), func() {
-				w.remotePathText(c.Part("storage-path"), r.source.Saved.Path(), note)
+			ui.Part("storage-row")
+			w.settingsRow(title, i18n.Shared(language, "desktop.remoteSettings.storageHelp"), func() {
+				ui.Part("storage-path")
+				w.remotePathText(r.source.Saved.Path(), note)
 			})
 		})
-		w.remotePreferencesNotices(c, language, r)
+		w.remotePreferencesNotices(language, r)
 	})
 }
 
 // remoteProgramRow chooses the OpenSSH client: Automatic, naming the ssh found on PATH, or a file
 // the user picked. A saved program that went missing or lost its executable bit is reported under
 // the row.
-func (w *window) remoteProgramRow(c ui.C, language i18n.Language, r *remotePreferencesState) {
+func (w *window) remoteProgramRow(language i18n.Language, r *remotePreferencesState) {
 	title := i18n.Shared(language, "desktop.remoteSettings.sshProgram")
 	shown := r.shownProgram()
 	saved := r.source.Saved.State.Preferences.SSHProgram
@@ -93,9 +105,10 @@ func (w *window) remoteProgramRow(c ui.C, language i18n.Language, r *remotePrefe
 		return i18n.SharedFormat(language, "desktop.remoteSettings.programAutomatic", map[string]string{"path": *automatic.Path})
 	}
 	busy := r.busy()
-	w.settingsRow(c, title, i18n.Shared(language, "desktop.remoteSettings.sshProgramHelp"), func() {
-		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Items(ui.Center).Children(func() {
-			if ui.Select(c.Part("program"), &value, choices, label).Grow(1).Shrink(1).MinWidth(0).Label(title).Disabled(busy).Changed() {
+	w.settingsRow(title, i18n.Shared(language, "desktop.remoteSettings.sshProgramHelp"), func() {
+		ui.Row().Grow(1).Shrink(1).MinWidth(0).Gap(8).Items(ui.Center).Children(func() {
+			ui.Part("program")
+			if ui.Select(&value, choices, label).Grow(1).Shrink(1).MinWidth(0).Label(title).Disabled(busy).Changed() {
 				if value == "" {
 					r.setProgram(nil)
 				} else {
@@ -103,9 +116,10 @@ func (w *window) remoteProgramRow(c ui.C, language i18n.Language, r *remotePrefe
 					r.setProgram(&path)
 				}
 			}
-			if w.button(c.Part("choose"), buttonSmall, i18n.Shared(language, "desktop.remoteSettings.chooseProgram"), busy) {
+			ui.Part("choose")
+			if w.button(buttonSmall, i18n.Shared(language, "desktop.remoteSettings.chooseProgram"), busy) {
 				// The native picker runs a modal message loop on Windows, so it must run after paint.
-				c.After(func() { w.pickRemoteProgram(language, r) })
+				ui.After(func() { w.pickRemoteProgram(language, r) })
 			}
 		})
 	})
@@ -115,14 +129,14 @@ func (w *window) remoteProgramRow(c ui.C, language i18n.Language, r *remotePrefe
 	}
 	switch ssh.Status {
 	case core.RemoteProgramMissing:
-		ui.Wrap(c, i18n.SharedFormat(language, "desktop.remoteSettings.programMissing", map[string]string{"path": *ssh.Path})).FontSize(12).Color(w.pal.danger)
+		ui.Wrap(i18n.SharedFormat(language, "desktop.remoteSettings.programMissing", map[string]string{"path": *ssh.Path})).FontSize(12).Color(w.pal.danger)
 	case core.RemoteProgramNotExecutable:
-		ui.Wrap(c, i18n.SharedFormat(language, "desktop.remoteSettings.programNotExecutable", map[string]string{"path": *ssh.Path})).FontSize(12).Color(w.pal.danger)
+		ui.Wrap(i18n.SharedFormat(language, "desktop.remoteSettings.programNotExecutable", map[string]string{"path": *ssh.Path})).FontSize(12).Color(w.pal.danger)
 	}
 }
 
 // remoteSSHConfigRow names the user's OpenSSH configuration file; Lithe only reads it.
-func (w *window) remoteSSHConfigRow(c ui.C, language i18n.Language, r *remotePreferencesState) {
+func (w *window) remoteSSHConfigRow(language i18n.Language, r *remotePreferencesState) {
 	config := r.source.Saved.State.SSHConfig
 	if config == nil {
 		return
@@ -131,14 +145,16 @@ func (w *window) remoteSSHConfigRow(c ui.C, language i18n.Language, r *remotePre
 	if !config.Exists {
 		note = i18n.Shared(language, "desktop.remoteSettings.sshConfigMissing")
 	}
-	w.settingsRow(c.Part("ssh-config"), i18n.Shared(language, "desktop.remoteSettings.sshConfig"), i18n.Shared(language, "desktop.remoteSettings.sshConfigHelp"), func() {
-		w.remotePathText(c.Part("path"), config.Path, note)
+	ui.Part("ssh-config")
+	w.settingsRow(i18n.Shared(language, "desktop.remoteSettings.sshConfig"), i18n.Shared(language, "desktop.remoteSettings.sshConfigHelp"), func() {
+		ui.Part("path")
+		w.remotePathText(config.Path, note)
 	})
 }
 
 // remoteReconnectRow chooses how long a lost connection is retried: Automatic, naming Core's
 // default, never, or a time; a saved time that is not among the choices is listed too.
-func (w *window) remoteReconnectRow(c ui.C, language i18n.Language, r *remotePreferencesState) {
+func (w *window) remoteReconnectRow(language i18n.Language, r *remotePreferencesState) {
 	title := i18n.Shared(language, "desktop.remoteSettings.reconnectLimit")
 	value := reconnectAutomatic
 	if shown := r.shownLimit(); shown != nil {
@@ -161,8 +177,9 @@ func (w *window) remoteReconnectRow(c ui.C, language i18n.Language, r *remotePre
 		}
 		return remoteDuration(language, seconds)
 	}
-	w.settingsRow(c, title, i18n.Shared(language, "desktop.remoteSettings.reconnectLimitHelp"), func() {
-		if ui.Select(c.Part("limit"), &value, choices, label).FillWidth().Label(title).Disabled(r.busy()).Changed() {
+	w.settingsRow(title, i18n.Shared(language, "desktop.remoteSettings.reconnectLimitHelp"), func() {
+		ui.Part("limit")
+		if ui.Select(&value, choices, label).FillWidth().Label(title).Disabled(r.busy()).Changed() {
 			if value == reconnectAutomatic {
 				r.setLimit(nil)
 			} else {
@@ -182,7 +199,7 @@ const (
 
 // remoteReverseRow chooses whether the Ports window may add rules that bring a host port back to
 // this computer. Automatic names what it resolves to, which is refused.
-func (w *window) remoteReverseRow(c ui.C, language i18n.Language, r *remotePreferencesState) {
+func (w *window) remoteReverseRow(language i18n.Language, r *remotePreferencesState) {
 	title := i18n.Shared(language, "desktop.remoteSettings.reverseForwarding")
 	value := reverseAutomatic
 	if shown := r.shownReverse(); shown != nil {
@@ -208,9 +225,10 @@ func (w *window) remoteReverseRow(c ui.C, language i18n.Language, r *remotePrefe
 			"value": allowedText(r.source.Automatic.Reverse.Allowed),
 		})
 	}
-	w.settingsRow(c, title, i18n.Shared(language, "desktop.remoteSettings.reverseForwardingHelp"), func() {
+	w.settingsRow(title, i18n.Shared(language, "desktop.remoteSettings.reverseForwardingHelp"), func() {
 		choices := []int{reverseAutomatic, reverseAllowed, reverseRefused}
-		if ui.Select(c.Part("reverse"), &value, choices, label).FillWidth().Label(title).Disabled(r.busy()).Changed() {
+		ui.Part("reverse")
+		if ui.Select(&value, choices, label).FillWidth().Label(title).Disabled(r.busy()).Changed() {
 			switch value {
 			case reverseAutomatic:
 				r.setReverse(nil)
@@ -226,7 +244,7 @@ func (w *window) remoteReverseRow(c ui.C, language i18n.Language, r *remotePrefe
 // the host: Automatic, which asks every time, End them or Keep on host. A saved "ask" is listed
 // as its own choice so the row shows what the file holds; Remember my choice in the close
 // question writes End or Keep here (workbench, remote_close.go).
-func (w *window) remoteCloseRow(c ui.C, language i18n.Language, r *remotePreferencesState) {
+func (w *window) remoteCloseRow(language i18n.Language, r *remotePreferencesState) {
 	title := i18n.Shared(language, "desktop.remoteSettings.closePrograms")
 	value := core.RemoteClosePrograms("")
 	if shown := r.shownClosing(); shown != nil {
@@ -249,8 +267,9 @@ func (w *window) remoteCloseRow(c ui.C, language i18n.Language, r *remotePrefere
 		}
 		return i18n.Shared(language, "desktop.remoteSettings.closeAskSaved")
 	}
-	w.settingsRow(c, title, i18n.Shared(language, "desktop.remoteSettings.closeProgramsHelp"), func() {
-		if ui.Select(c.Part("programs"), &value, choices, label).FillWidth().Label(title).Disabled(r.busy()).Changed() {
+	w.settingsRow(title, i18n.Shared(language, "desktop.remoteSettings.closeProgramsHelp"), func() {
+		ui.Part("programs")
+		if ui.Select(&value, choices, label).FillWidth().Label(title).Disabled(r.busy()).Changed() {
 			if value == "" {
 				r.setClosing(nil)
 			} else {
@@ -263,13 +282,14 @@ func (w *window) remoteCloseRow(c ui.C, language i18n.Language, r *remotePrefere
 
 // remoteIdleTimeoutRow shows how long the host keeps a session whose connection was lost, as the
 // remote server reports it; nothing on this machine changes it.
-func (w *window) remoteIdleTimeoutRow(c ui.C, language i18n.Language, r *remotePreferencesState) {
+func (w *window) remoteIdleTimeoutRow(language i18n.Language, r *remotePreferencesState) {
 	seconds := r.source.Saved.State.Closing.IdleTimeoutSeconds
 	if seconds == 0 {
 		return
 	}
-	w.settingsRow(c.Part("idle-timeout"), i18n.Shared(language, "desktop.remoteSettings.idleTimeout"), i18n.Shared(language, "desktop.remoteSettings.idleTimeoutHelp"), func() {
-		ui.Text(c, remoteDuration(language, int(seconds))).FontSize(12).Color(w.pal.text)
+	ui.Part("idle-timeout")
+	w.settingsRow(i18n.Shared(language, "desktop.remoteSettings.idleTimeout"), i18n.Shared(language, "desktop.remoteSettings.idleTimeoutHelp"), func() {
+		ui.Text(remoteDuration(language, int(seconds))).FontSize(12).Color(w.pal.text)
 	})
 }
 
@@ -283,43 +303,48 @@ func remoteDuration(language i18n.Language, seconds int) string {
 
 // remotePathText is a local path the row's width may cut, with the whole path as its tooltip, and
 // a note such as "does not exist" after it that the width never cuts.
-func (w *window) remotePathText(c ui.C, path, note string) {
-	ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Items(ui.Center).
-		HitWith(ui.ID(c), path, gfx.HitOptions{Role: gfx.RoleGroup}).Tooltip(path).Children(func() {
-		ui.Text(c, path).FontSize(12).Mono().Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
+func (w *window) remotePathText(path, note string) {
+	ui.Row().Grow(1).Shrink(1).MinWidth(0).Gap(8).Items(ui.Center).
+		HitWith(ui.ID(), path, gfx.HitOptions{Role: gfx.RoleGroup}).Tooltip(path).Children(func() {
+		ui.Text(path).FontSize(12).Mono().Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
 		if note != "" {
-			ui.Text(c, note).FontSize(12).Color(w.pal.muted).Shrink(0)
+			ui.Text(note).FontSize(12).Color(w.pal.muted).Shrink(0)
 		}
 	})
 }
 
 // remotePreferencesNotices are the read's and the write's failures, and the write that is out.
-func (w *window) remotePreferencesNotices(c ui.C, language i18n.Language, r *remotePreferencesState) {
+func (w *window) remotePreferencesNotices(language i18n.Language, r *remotePreferencesState) {
 	if r.readFailed == nil && r.failed == nil && !r.saving {
 		return
 	}
-	ui.Column(c.Part("notices")).FillWidth().Shrink(0).Gap(8).Children(func() {
+	ui.Part("notices")
+	ui.Column().FillWidth().Shrink(0).Gap(8).Children(func() {
 		if r.readFailed != nil {
 			message := remotePreferencesFailureMessage(language, r.readFailed, r.damagedPath)
-			w.box(c.Part("load-failed"), boxErr, func(words gfx.Color) {
-				boxIcon(c, icons.CircleX, words)
-				boxText(c, message, words)
-				if w.button(c.Part("load-retry"), buttonSmall, i18n.Shared(language, "desktop.toolchains.reload"), r.busy()) {
+			ui.Part("load-failed")
+			w.box(boxErr, func(words gfx.Color) {
+				boxIcon(icons.CircleX, words)
+				boxText(message, words)
+				ui.Part("load-retry")
+				if w.button(buttonSmall, i18n.Shared(language, "desktop.toolchains.reload"), r.busy()) {
 					r.reload()
 				}
 			})
 		}
 		if r.failed != nil {
 			message := remotePreferencesFailureMessage(language, r.failed, r.source.Saved.Path())
-			w.box(c.Part("failed"), boxErr, func(words gfx.Color) {
-				boxIcon(c, icons.CircleX, words)
-				boxText(c, message, words)
+			ui.Part("failed")
+			w.box(boxErr, func(words gfx.Color) {
+				boxIcon(icons.CircleX, words)
+				boxText(message, words)
 			})
 		}
 		if r.saving {
-			w.box(c.Part("busy"), boxInfo, func(words gfx.Color) {
-				boxIcon(c, icons.Clock, words)
-				boxText(c, i18n.Shared(language, "desktop.toolchains.saving"), words)
+			ui.Part("busy")
+			w.box(boxInfo, func(words gfx.Color) {
+				boxIcon(icons.Clock, words)
+				boxText(i18n.Shared(language, "desktop.toolchains.saving"), words)
 			})
 		}
 	})

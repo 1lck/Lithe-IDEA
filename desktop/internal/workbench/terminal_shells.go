@@ -24,14 +24,15 @@ type shellMenu struct {
 // the menu: a row for each installed shell, which opens a terminal running it, then the
 // Terminal settings. A name only one installation has is shown alone, and a name two
 // installations share carries the path, as the system's bash and Homebrew's do.
-func (a *App) shellMenuButton(c ui.C) {
+func (a *App) shellMenuButton() {
 	u := &a.term
 	m := &u.shells
 	m.drawn = true
-	button, clicked := a.toolIconButton(c.Part("shells"), a.text.Terminal.ShellMenu, icons.ChevronDown, m.open, false)
+	ui.Part("shells")
+	button, clicked := a.toolIconButton(a.text.Terminal.ShellMenu, icons.ChevronDown, m.open, false)
 	wasOpen := m.open
 	if m.open {
-		ui.Menu(c, button, &m.open, func(menu *ui.MenuItems) {
+		ui.Menu(button, &m.open, func(menu *ui.MenuItems) {
 			menu.WidthRange(tabMenuWidth, tabMenuWidth)
 			switch {
 			case len(m.list) == 0 && m.loading:
@@ -42,20 +43,20 @@ func (a *App) shellMenuButton(c ui.C) {
 				for i, label := range localshell.Labels(m.list, a.text.Terminal.ShellWithPath) {
 					if menu.Item(label).Icon(icons.SquareTerminal).Clicked() {
 						shell := m.list[i].Path
-						c.After(func() { a.openToolTerminal(shell) })
+						ui.After(func() { a.openToolTerminal(shell) })
 					}
 				}
 			}
 			menu.Separator()
 			if menu.Item(a.text.Terminal.Settings).Icon(icons.Settings).Clicked() {
-				c.After(func() { a.openTerminalSettings(surfaceMenu) })
+				ui.After(func() { a.openTerminalSettings(surfaceMenu) })
 			}
 		})
 	}
 	if clicked && !wasOpen {
 		u.closeStripMenus()
 		m.open = true
-		c.After(a.findShells)
+		ui.After(a.findShells)
 	}
 }
 

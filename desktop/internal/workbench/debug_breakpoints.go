@@ -120,7 +120,7 @@ func (a *App) setBreakpointEnabled(p *project, path string, line int64, enabled 
 }
 
 // debugBreakpointEditor declares the breakpoint editor modal while it is open.
-func (a *App) debugBreakpointEditor(c ui.C, p *project) {
+func (a *App) debugBreakpointEditor(p *project) {
 	edit := &p.debug.breakpointEdit
 	if !edit.open {
 		return
@@ -128,22 +128,26 @@ func (a *App) debugBreakpointEditor(c ui.C, p *project) {
 	t := a.text.Debug.Breakpoint
 	open := true
 	title := t.Title(debugFileName(edit.path), strconv.FormatInt(edit.line, 10))
-	closed := ui.Modal(c, &open, title, ui.ModalSpec{Width: 460}, func() {
-		ui.Column(c.Part("breakpoint-editor")).FillWidth().Gap(10).Children(func() {
-			ui.TextField(c.Part("condition"), &edit.condition, t.Condition, t.ConditionPlaceholder).FillWidth()
-			ui.TextField(c.Part("hit-condition"), &edit.hitCondition, t.HitCondition, t.HitConditionPlaceholder).FillWidth()
-			ui.TextField(c.Part("log-message"), &edit.logMessage, t.LogMessage, t.LogMessagePlaceholder).FillWidth()
+	closed := ui.Modal(&open, title, ui.ModalSpec{Width: 460}, func() {
+		ui.Part("breakpoint-editor")
+		ui.Column().FillWidth().Gap(10).Children(func() {
+			ui.Part("condition")
+			ui.TextField(&edit.condition, t.Condition, t.ConditionPlaceholder).FillWidth()
+			ui.Part("hit-condition")
+			ui.TextField(&edit.hitCondition, t.HitCondition, t.HitConditionPlaceholder).FillWidth()
+			ui.Part("log-message")
+			ui.TextField(&edit.logMessage, t.LogMessage, t.LogMessagePlaceholder).FillWidth()
 		})
 	}, func() {
-		if ui.Button(c, t.Cancel).Outline().Clicked() {
-			c.After(func() { p.debug.breakpointEdit = debugBreakpointEdit{} })
+		if ui.Button(t.Cancel).Outline().Clicked() {
+			ui.After(func() { p.debug.breakpointEdit = debugBreakpointEdit{} })
 		}
-		if ui.Button(c, t.Save).Clicked() {
-			c.After(func() { a.saveBreakpointEdit(p) })
+		if ui.Button(t.Save).Primary().Clicked() {
+			ui.After(func() { a.saveBreakpointEdit(p) })
 		}
 	})
 	if closed || !open {
-		c.After(func() { p.debug.breakpointEdit = debugBreakpointEdit{} })
+		ui.After(func() { p.debug.breakpointEdit = debugBreakpointEdit{} })
 	}
 }
 
@@ -201,19 +205,22 @@ func (a *App) sendFunctionBreakpoints(p *project) {
 
 // debugFunctionBreakpoints declares the name field and the list of method breakpoints. A row
 // removes its breakpoint when clicked.
-func (a *App) debugFunctionBreakpoints(c ui.C, p *project) {
+func (a *App) debugFunctionBreakpoints(p *project) {
 	t := a.text.Debug.Breakpoint
-	ui.Row(c).FillWidth().Height(debugRowHeight + 4).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
-		ui.TextField(c.Part("function-name"), &p.debug.functionName, t.FunctionName, t.FunctionPlaceholder).Grow(1)
-		if ui.Button(c.Part("add-function"), t.AddFunction).Outline().Disabled(strings.TrimSpace(p.debug.functionName) == "").Clicked() {
-			c.After(func() { a.addFunctionBreakpoint(p) })
+	ui.Row().FillWidth().Height(debugRowHeight + 4).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
+		ui.Part("function-name")
+		ui.TextField(&p.debug.functionName, t.FunctionName, t.FunctionPlaceholder).Grow(1)
+		ui.Part("add-function")
+		if ui.Button(t.AddFunction).Outline().Disabled(strings.TrimSpace(p.debug.functionName) == "").Clicked() {
+			ui.After(func() { a.addFunctionBreakpoint(p) })
 		}
 	})
 	for index, breakpoint := range p.debug.functionBreakpoints {
 		index, name := index, breakpoint.Name
-		ui.Row(c).FillWidth().Height(debugRowHeight).Shrink(0).PadX(8).Items(ui.Center).Children(func() {
-			if ui.Button(c.Key("function-"+strconv.Itoa(index)), t.FunctionRow(name)).Small().Outline().Tooltip(t.RemoveFunction).Clicked() {
-				c.After(func() { a.removeFunctionBreakpoint(p, index) })
+		ui.Row().FillWidth().Height(debugRowHeight).Shrink(0).PadX(8).Items(ui.Center).Children(func() {
+			ui.Key("function-" + strconv.Itoa(index))
+			if ui.Button(t.FunctionRow(name)).Small().Outline().Tooltip(t.RemoveFunction).Clicked() {
+				ui.After(func() { a.removeFunctionBreakpoint(p, index) })
 			}
 		})
 	}
@@ -361,23 +368,24 @@ func (a *App) sendDataBreakpoints(p *project) {
 
 // debugVariableBreak declares the "break when the value changes" action of the selected variable,
 // and the data breakpoints already set. It shows only while paused on an adapter that supports them.
-func (a *App) debugVariableBreak(c ui.C, p *project) {
+func (a *App) debugVariableBreak(p *project) {
 	t, d := a.text.Debug, &p.debug
 	node := d.vars.selected
 	if node == nil || node.scope || node.parentRef <= 0 || d.state != "paused" || d.capabilities == nil || !d.capabilities.SupportsDataBreakpoints {
 		return
 	}
 	name, parent := node.name, node.parentRef
-	ui.Row(c).FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
-		if ui.Button(c, t.Breakpoint.BreakOnChange).Outline().Clicked() {
-			c.After(func() { a.requestDataBreakpoint(p, name, parent) })
+	ui.Row().FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
+		if ui.Button(t.Breakpoint.BreakOnChange).Outline().Clicked() {
+			ui.After(func() { a.requestDataBreakpoint(p, name, parent) })
 		}
 	})
 	for index, breakpoint := range d.dataBreakpoints {
 		index, label := index, breakpoint.Label
-		ui.Row(c).FillWidth().Height(debugRowHeight).Shrink(0).PadX(8).Items(ui.Center).Children(func() {
-			if ui.Button(c.Key("data-bp-"+strconv.Itoa(index)), t.Breakpoint.DataRow(label)).Small().Outline().Tooltip(t.Breakpoint.RemoveData).Clicked() {
-				c.After(func() { a.removeDataBreakpoint(p, index) })
+		ui.Row().FillWidth().Height(debugRowHeight).Shrink(0).PadX(8).Items(ui.Center).Children(func() {
+			ui.Key("data-bp-" + strconv.Itoa(index))
+			if ui.Button(t.Breakpoint.DataRow(label)).Small().Outline().Tooltip(t.Breakpoint.RemoveData).Clicked() {
+				ui.After(func() { a.removeDataBreakpoint(p, index) })
 			}
 		})
 	}

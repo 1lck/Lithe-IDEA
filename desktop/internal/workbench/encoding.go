@@ -119,7 +119,7 @@ type encodingState struct {
 
 // encodingMenu declares the menu the status bar's encoding item opens: reopen the file with an
 // encoding, or save it in one.
-func (a *App) encodingMenu(c ui.C, anchor ui.Box) {
+func (a *App) encodingMenu(anchor ui.Box) {
 	p := a.project
 	if p == nil || !a.editor.encoding.open {
 		return
@@ -130,14 +130,14 @@ func (a *App) encodingMenu(c ui.C, anchor ui.Box) {
 		return
 	}
 	language := a.language()
-	ui.Menu(c, anchor, &a.editor.encoding.open, func(menu *ui.MenuItems) {
+	ui.Menu(anchor, &a.editor.encoding.open, func(menu *ui.MenuItems) {
 		menu.Above()
 		menu.WidthRange(220, 220)
 		menu.Sub(i18n.Shared(language, "desktop.encoding.reopen"), func(sub *ui.MenuItems) {
 			sub.WidthRange(180, 180)
 			for _, id := range core.FileEncodings {
 				if sub.Item(encodingname.DisplayName(id)).Clicked() {
-					c.After(func() { a.reopenWithEncoding(p, d, id) })
+					ui.After(func() { a.reopenWithEncoding(p, d, id) })
 				}
 			}
 		})
@@ -145,7 +145,7 @@ func (a *App) encodingMenu(c ui.C, anchor ui.Box) {
 			sub.WidthRange(180, 180)
 			for _, id := range core.FileEncodings {
 				if sub.Item(encodingname.DisplayName(id)).Clicked() {
-					c.After(func() { a.saveWithEncoding(p, d, id) })
+					ui.After(func() { a.saveWithEncoding(p, d, id) })
 				}
 			}
 		})

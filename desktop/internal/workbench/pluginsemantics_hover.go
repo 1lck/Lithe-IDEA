@@ -438,14 +438,14 @@ func (page *hoverPage) clamp(y float32) float32 {
 
 // hoverPopup declares the open hover popup under the hovered row, or over it when the window
 // has more room there. The popup takes no focus, so the editor keeps the keyboard.
-func (a *App) hoverPopup(c ui.C) {
+func (a *App) hoverPopup() {
 	state := &a.semantics.hover
 	page := state.page
-	canvas := c.Canvas()
+	canvas := ui.Canvas()
 	if page == nil || canvas == nil {
 		return
 	}
-	bounds := c.Bounds()
+	bounds := ui.PageBounds()
 	maxWidth := min(semanticHoverMaxWidth, bounds.Width-2*semanticHoverMargin-2*semanticHoverPadX)
 	if maxWidth < 40 {
 		return
@@ -472,28 +472,30 @@ func (a *App) hoverPopup(c ui.C) {
 	y = min(max(y, bounds.Y+semanticHoverMargin), max(bounds.Y+bounds.Height-semanticHoverMargin-height, bounds.Y+semanticHoverMargin))
 	state.rect = gfx.Rect{X: x, Y: y, Width: width, Height: height}
 	label := i18n.Shared(a.language(), "desktop.semantics.hover")
-	ui.Stack(c).Fill().Children(func() {
-		ui.Column(c).Absolute().Left(x).Top(y).Width(width).Height(height).
+	ui.Stack().Fill().Children(func() {
+		ui.Column().Absolute().Left(x).Top(y).Width(width).Height(height).
 			Background(a.theme.Popover).Border(1, a.theme.Border).
 			Radius(a.theme.Metrics.RadiusPopup()).Shadow(gfx.ShadowMD).
-			HitWith(ui.ID(c), label, gfx.HitOptions{Role: gfx.RoleMenu, SkipFocus: true}).
+			HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleMenu, SkipFocus: true}).
 			Children(func() {
 				// A part names the next element only, so it is given again for the control; the
 				// hit is given again so a press on the popup leaves the keyboard to the editor.
 				const name = "semantic-hover"
-				id := ui.ID(c.Part(name))
-				ui.Control(c.Part(name), page.label, &page.input).Fill().Draw(page.draw).
+				ui.Part(name)
+				id := ui.ID()
+				ui.Part(name)
+				ui.Control(page.label, &page.input).Fill().Draw(page.draw).
 					HitWith(id, page.label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 				if state.quickFix != nil {
 					label := i18n.Shared(a.language(), "desktop.semantics.codeActionQuickFix")
-					key := c.Part("diagnostic-quick-fix")
-					button := ui.Row(key).FillWidth().Height(28).PadX(8).Items(ui.Center).
-						HitWith(ui.ID(key), label, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true, Cursor: gfx.PointerCursorHand}).
+					ui.Part("diagnostic-quick-fix")
+					button := ui.Row().FillWidth().Height(28).PadX(8).Items(ui.Center).
+						HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true, Cursor: gfx.PointerCursorHand}).
 						Hover(ui.Look{}.Background(a.colors.Hover))
-					button.Children(func() { ui.Text(c, label).FontSize(12) })
+					button.Children(func() { ui.Text(label).FontSize(12) })
 					if button.Clicked() {
 						docID, span, anchor := state.documentID, *state.quickFix, state.anchor
-						c.After(func() {
+						ui.After(func() {
 							p, d := a.currentSemanticDocument(docID)
 							a.startPluginCodeActionsAtRange(p, d, span, anchor, []string{"quickfix"}, surfaceButton)
 						})

@@ -316,9 +316,9 @@ func (p *toolchainProjection) request(want toolchainWant, build func() (core.Too
 	p.mu.Unlock()
 }
 
-func (p *toolchainProjection) declare(c ui.C) {
+func (p *toolchainProjection) declare() {
 	if p.effect != nil && p.requested {
-		ui.Effect(c, p.effect, p.want)
+		ui.Effect(p.effect, p.want)
 	}
 }
 
@@ -734,32 +734,32 @@ func (t *toolchainState) acceptInspection(name, id string, selection core.Toolch
 
 // declare keeps the requests that are out alive. The window declares it in every paint, so
 // leaving the page does not cancel a write.
-func (t *toolchainState) declare(c ui.C) {
+func (t *toolchainState) declare() {
 	if t.loader == nil {
 		return
 	}
 	for _, name := range t.order {
 		if scope := t.scopes[name]; scope.loadKey != 0 {
-			ui.Effect(c, scope.loadEffect, scope.loadKey)
+			ui.Effect(scope.loadEffect, scope.loadKey)
 		}
 	}
 	if t.saveKey != 0 {
-		ui.Effect(c, t.saveEffect, t.saveKey)
+		ui.Effect(t.saveEffect, t.saveKey)
 	}
 	if t.inspectKey != 0 && t.inspectEffect != nil {
-		ui.Effect(c, t.inspectEffect, t.inspectKey)
+		ui.Effect(t.inspectEffect, t.inspectKey)
 	}
 	if t.trustKey != 0 && t.trustEffect != nil {
-		ui.Effect(c, t.trustEffect, t.trustKey)
+		ui.Effect(t.trustEffect, t.trustKey)
 	}
 	if t.runtimeKey != 0 && t.runtimeEffect != nil {
-		ui.Effect(c, t.runtimeEffect, t.runtimeKey)
+		ui.Effect(t.runtimeEffect, t.runtimeKey)
 	}
-	t.locations.declare(c)
-	t.remote.declare(c)
-	t.prefs.declare(c)
-	t.view.declare(c)
-	t.search.declare(c)
+	t.locations.declare()
+	t.remote.declare()
+	t.prefs.declare()
+	t.view.declare()
+	t.search.declare()
 }
 
 // foldKey is the comparable form of the user's folds.

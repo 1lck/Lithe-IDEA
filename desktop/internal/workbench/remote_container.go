@@ -283,26 +283,30 @@ func (a *App) remoteContainerEnvironment(language i18n.Language, container remot
 // image, and on the right whether a window has it open.
 func (a *App) remoteContainerRow(row ui.ListRow, language i18n.Language, container remoteListedContainer) {
 	r := &a.remote
-	rc := row.C
+
 	small := a.theme.Metrics.FontSizeS
 	row.Element.Height(remoteRowHeight).Items(ui.Center).Gap(9).PadSides(0, 12, 0, 0).Radius(6)
 	if selected := r.containers.selected; selected != nil && selected.key() == container.key() {
 		row.Element.Background(a.colors.Selection)
 	}
 	// The stripe's room keeps the rows aligned with the saved connections'.
-	ui.Row(rc.Part("stripe")).Width(3).Height(remoteRowHeight - 14).Shrink(0)
-	a.remoteTile(rc.Part("tile"), "", container.Name, "", 26, 10)
-	ui.Column(rc).Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
-		ui.Text(rc, container.Name).Weight(gfx.WeightMedium).Ellipsis().MinWidth(0)
+	ui.Part("stripe")
+	ui.Row().Width(3).Height(remoteRowHeight - 14).Shrink(0)
+	ui.Part("tile")
+	a.remoteTile("", container.Name, "", 26, 10)
+	ui.Column().Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
+		ui.Text(container.Name).Weight(gfx.WeightMedium).Ellipsis().MinWidth(0)
 		line := i18n.SharedFormat(language, "desktop.remote.container.row", map[string]string{
 			"engine": a.remoteContainerEnvironment(language, container), "image": container.Image,
 		})
-		ui.Text(rc, line).FontSize(small).Color(a.colors.Subtle).Ellipsis().MinWidth(0)
+		ui.Text(line).FontSize(small).Color(a.colors.Subtle).Ellipsis().MinWidth(0)
 	})
 	if a.remoteContainerWindows(container.engine, container.Name, container.runtime) > 0 {
-		ui.Row(rc.Part("live")).Shrink(0).Items(ui.Center).Gap(5).Children(func() {
-			a.remoteDot(rc.Part("dot"), a.colors.Success, 6)
-			ui.Text(rc, i18n.Shared(language, "desktop.remote.connectedNow")).FontSize(small).Color(a.colors.Success)
+		ui.Part("live")
+		ui.Row().Shrink(0).Items(ui.Center).Gap(5).Children(func() {
+			ui.Part("dot")
+			a.remoteDot(a.colors.Success, 6)
+			ui.Text(i18n.Shared(language, "desktop.remote.connectedNow")).FontSize(small).Color(a.colors.Success)
 		})
 	}
 }
@@ -310,38 +314,45 @@ func (a *App) remoteContainerRow(row ui.ListRow, language i18n.Language, contain
 // remoteContainerPage declares the selected container's page: its name, image and state, that it
 // opens through its engine on this computer without being changed, the user it opens as, and
 // Open Folder.
-func (a *App) remoteContainerPage(c ui.C, language i18n.Language) {
+func (a *App) remoteContainerPage(language i18n.Language) {
 	r := &a.remote
 	container := *r.containers.selected
 	engine := remoteContainerEngineName(language, container.engine)
 	small := a.theme.Metrics.FontSizeS
-	ui.Scroll(c.Part("container")).Scrollbars().Fill().Children(func() {
-		ui.Column(c).FillWidth().Gap(22).PadSides(20, 24, 24, 24).Children(func() {
-			a.remoteNotices(c)
-			h := c.Part("hero")
-			ui.Row(h).FillWidth().Items(ui.Center).Gap(14).Children(func() {
-				a.remoteTile(h.Part("tile"), "", container.Name, "", remoteHeroTile, 15)
-				ui.Column(h).Grow(1).Basis(0).MinWidth(0).Gap(5).Children(func() {
-					ui.Row(h).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-						ui.Text(h, container.Name).FontSize(16).Weight(gfx.WeightSemibold).Ellipsis().Shrink(1).MinWidth(0)
-						a.remotePill(h.Part("kind"), engine, a.colors.Subtle)
+	ui.Part("container")
+	ui.Scroll().Scrollbars().Fill().Children(func() {
+		ui.Column().FillWidth().Gap(22).PadSides(20, 24, 24, 24).Children(func() {
+			a.remoteNotices()
+			ui.Part("hero")
+			ui.Row().FillWidth().Items(ui.Center).Gap(14).Children(func() {
+				ui.Part("tile")
+				a.remoteTile("", container.Name, "", remoteHeroTile, 15)
+				ui.Column().Grow(1).Basis(0).MinWidth(0).Gap(5).Children(func() {
+					ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+						ui.Text(container.Name).FontSize(16).Weight(gfx.WeightSemibold).Ellipsis().Shrink(1).MinWidth(0)
+						ui.Part("kind")
+						a.remotePill(engine, a.colors.Subtle)
 						if windows := a.remoteContainerWindows(container.engine, container.Name, container.runtime); windows > 0 {
-							a.remoteStatusPill(h.Part("live"), i18n.SharedFormat(language, "desktop.remote.connectedWindows", map[string]string{"count": strconv.Itoa(windows)}), a.colors.Success)
+							ui.Part("live")
+							a.remoteStatusPill(i18n.SharedFormat(language, "desktop.remote.connectedWindows", map[string]string{"count": strconv.Itoa(windows)}), a.colors.Success)
 						}
 					})
 					connection := r.containers.connection()
-					ui.Text(h, connection.Identity()).Mono().FontSize(small).Color(a.colors.Subtle).Ellipsis().MinWidth(0)
+					ui.Text(connection.Identity()).Mono().FontSize(small).Color(a.colors.Subtle).Ellipsis().MinWidth(0)
 					state := i18n.SharedFormat(language, "desktop.remote.container.state", map[string]string{"image": container.Image, "status": container.Status})
-					ui.Text(h, state).FontSize(small).Color(a.colors.Subtle).Ellipsis().MinWidth(0)
+					ui.Text(state).FontSize(small).Color(a.colors.Subtle).Ellipsis().MinWidth(0)
 				})
-				if ui.Button(h.Part("open"), i18n.Shared(language, "desktop.remote.openFolder")).Icon(icons.FolderOpen).Shrink(0).Disabled(!r.connectable()).Clicked() {
-					c.After(func() { a.connectRemote("") })
+				ui.Part("open")
+				if ui.Button(i18n.Shared(language, "desktop.remote.openFolder")).Primary().Icon(icons.FolderOpen).Shrink(0).Disabled(!r.connectable()).Clicked() {
+					ui.After(func() { a.connectRemote("") })
 				}
 			})
-			ui.Paragraph(c, i18n.SharedFormat(language, "desktop.remote.container.about", map[string]string{"engine": engine}), 5).FontSize(small).Color(a.colors.Subtle)
+			ui.Paragraph(i18n.SharedFormat(language, "desktop.remote.container.about", map[string]string{"engine": engine}), 5).FontSize(small).Color(a.colors.Subtle)
 			label := i18n.Shared(language, "desktop.remote.container.user")
-			a.remoteSection(c.Part("account"), label, i18n.Shared(language, "desktop.remote.container.userHelp"), nil, func() {
-				ui.TextField(c.Part("user"), &r.containers.user, label, i18n.Shared(language, "desktop.remote.container.userPlaceholder")).
+			ui.Part("account")
+			a.remoteSection(label, i18n.Shared(language, "desktop.remote.container.userHelp"), nil, func() {
+				ui.Part("user")
+				ui.TextField(&r.containers.user, label, i18n.Shared(language, "desktop.remote.container.userPlaceholder")).
 					Width(260).Disabled(r.connect != nil || r.browser != nil)
 			})
 		})
