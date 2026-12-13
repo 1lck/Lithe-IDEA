@@ -1,11 +1,39 @@
 package workbench
 
 import (
+	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
+
+func TestManageRemotesNestedOnly(t *testing.T) {
+	parent := newWorkspaceFolder(t, "alpha", "beta")
+	for _, name := range []string{"alpha", "beta"} {
+		gitRun(t, filepath.Join(parent, name), "remote", "add", "origin", "https://example.invalid/"+name)
+	}
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openWorkspaceFolder(parent)
+	h.app.openGitRemotes(p, surfacePalette)
+	s := &p.remotes
+	h.settleUntil("read nested remotes", func() bool { return !s.loading })
+	if len(s.remotes) != 1 || s.remotes[0].URL != "https://example.invalid/alpha" {
+		t.Fatalf("initial remotes = %+v, err=%q", s.remotes, s.loadErr)
+	}
+	h.clickNamed(h.app.text.Sync.Pull.Repository)
+	h.clickNamed("beta")
+	h.settleUntil("switch repository", func() bool { return !s.loading })
+	if len(s.remotes) != 1 || s.remotes[0].URL != "https://example.invalid/beta" {
+		t.Fatalf("selected remotes = %+v", s.remotes)
+	}
+	h.app.openGitRemoteForm(p, gitRemoteRemoveForm)
+	h.app.submitGitRemoteForm(p)
+	h.settleUntil("remove from beta", func() bool { return !s.loading && !s.running })
+	if gitRun(t, filepath.Join(parent, "alpha"), "remote") != "origin" || gitRun(t, filepath.Join(parent, "beta"), "remote") != "" {
+		t.Fatal("wrong repository changed")
+	}
+}
 
 // TestManageRemotesAddsEditsAndRemovesRemotes drives the Manage Remotes dialog against a real
 // repository: an add, an edit that renames and repoints, a refused add that keeps the form open

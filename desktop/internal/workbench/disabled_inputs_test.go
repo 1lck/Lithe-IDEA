@@ -387,6 +387,9 @@ func TestCommitPanelDisabledInputsRejectInputWhileBusy(t *testing.T) {
 	if err := h.driver.Key(gfx.KeyEnter, primaryModifier()); err != nil {
 		t.Fatalf("submitting commit via Primary+Enter from message field: %v", err)
 	}
+	// Pump the UI callback that hands the completed checks to prepare before
+	// blocking on the worker gate, which does not wake the window itself.
+	h.await("commit checks before preparation", func() bool { return p.commit.busy && !p.commit.checking })
 	gate.AwaitStarted(t, "WorkspaceCommitPrepare")
 	pumpBusyFrame(t, h)
 	if !p.commit.busy {

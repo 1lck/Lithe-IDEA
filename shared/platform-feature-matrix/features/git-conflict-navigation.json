@@ -2,10 +2,10 @@
   "id": "git-conflict-navigation",
   "area": "版本控制",
   "group": "Git",
-  "capability": "从冲突文件列表打开文件并定位、切换冲突标记",
+  "capability": "从冲突文件列表定位冲突，在三栏视图中逐块接受我方或对方内容",
   "owner": "Git",
-  "verification": "制造含冲突标记的合并冲突，打开冲突对话框，选择文件并前后跳转冲突；编辑保存后刷新，检查未解决文件与已暂存标记。",
-  "notes": "提供冲突列表和编辑定位，尚无三栏自动合并界面。",
+  "verification": "打开含普通冲突和 diff3 冲突的 CRLF 文件，前后跳转并分别接受两侧，核对非冲突文本、逐步撤销和手动编辑。检查残缺标记回退到编辑器，保存并标记解决后检查未解决文件与暂存标记列表。",
+  "notes": "左、右栏预览当前冲突的我方、对方文本，中栏编辑真实工作区文档。仅替换当前冲突块，保留 Git 已自动合并的内容。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -13,7 +13,11 @@
       "desktop/internal/core/git_conflict.go",
       "desktop/internal/workbench/git_conflicts.go",
       "desktop/internal/workbench/git_conflicts_view.go",
-      "desktop/internal/workbench/git_conflicts_test.go"
+      "desktop/internal/workbench/git_conflicts_test.go",
+      "desktop/internal/workbench/git_merge.go",
+      "desktop/internal/workbench/git_merge_view.go",
+      "desktop/internal/workbench/git_merge_test.go",
+      "desktop/internal/workbench/git_conflicts_visual_test.go"
     ]
   },
   "windows": {
@@ -23,7 +27,11 @@
       "desktop/internal/core/git_conflict.go",
       "desktop/internal/workbench/git_conflicts.go",
       "desktop/internal/workbench/git_conflicts_view.go",
-      "desktop/internal/workbench/git_conflicts_test.go"
+      "desktop/internal/workbench/git_conflicts_test.go",
+      "desktop/internal/workbench/git_merge.go",
+      "desktop/internal/workbench/git_merge_view.go",
+      "desktop/internal/workbench/git_merge_test.go",
+      "desktop/internal/workbench/git_conflicts_visual_test.go"
     ]
   },
   "linux": {
@@ -33,7 +41,11 @@
       "desktop/internal/core/git_conflict.go",
       "desktop/internal/workbench/git_conflicts.go",
       "desktop/internal/workbench/git_conflicts_view.go",
-      "desktop/internal/workbench/git_conflicts_test.go"
+      "desktop/internal/workbench/git_conflicts_test.go",
+      "desktop/internal/workbench/git_merge.go",
+      "desktop/internal/workbench/git_merge_view.go",
+      "desktop/internal/workbench/git_merge_test.go",
+      "desktop/internal/workbench/git_conflicts_visual_test.go"
     ]
   }
 }

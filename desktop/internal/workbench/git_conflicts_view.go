@@ -31,6 +31,8 @@ type gitConflictSelection struct {
 	document int
 	loading  bool
 	failed   bool
+	applying bool
+	preview  gitMergePreview
 }
 
 func (r *gitConflictDialog) rowID(path string) int {
@@ -72,7 +74,7 @@ func (p *project) gitConflictDialogShows(d *document) bool {
 func (a *App) drawGitConflictDialog(p *project) {
 	r := &p.gitHistory.conflicts
 	lang := a.language()
-	closed := ui.Modal(&r.open, i18n.Shared(lang, "desktop.gitConflicts.title"), ui.ModalSpec{Width: 1060, Height: 640}, func() {
+	closed := ui.Modal(&r.open, i18n.Shared(lang, "desktop.gitConflicts.title"), ui.ModalSpec{Width: 1260, Height: 640}, func() {
 		ui.Column().Fill().Gap(8).Children(func() {
 			paths := p.gitHistory.operation.ConflictedPaths
 			list := &r.lists[0]
@@ -94,7 +96,7 @@ func (a *App) drawGitConflictDialog(p *project) {
 					Tooltip(description).TooltipOn(ui.TooltipRight)
 			})
 			ui.Row().Fill().Gap(1).Radius(6).Background(a.colors.Line).Stroke(1, a.colors.Line).Children(func() {
-				ui.Column().Width(260).MinWidth(160).Shrink(1).FillHeight().Background(a.colors.Panel).Children(func() {
+				ui.Column().Width(204).MinWidth(138).Shrink(1).FillHeight().Background(a.colors.Panel).Children(func() {
 					if len(paths) == 0 {
 						a.gitEmpty(i18n.Shared(lang, "desktop.gitConflicts.empty"))
 						return
@@ -149,8 +151,7 @@ func (a *App) drawGitConflictDialog(p *project) {
 						ui.Part("gitConflicts")
 						a.documentGitConflicts(p, d)
 						a.editorFindBar(p, d)
-						ui.Part("editor")
-						a.documentView(d.group, d)
+						a.gitMergeView(p, d, s)
 					}
 				})
 			})

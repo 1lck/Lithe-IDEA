@@ -66,6 +66,12 @@ type commitState struct {
 	pushAfter bool
 	// ai is the AI message generation of the commit area (aicommit.go).
 	ai aiCommitState
+	// checking is set, with busy, while the checks before a commit run; checks is what they
+	// found while their dialog is open (commit_checks.go).
+	checking bool
+	checks   *commitCheckReport
+	// history is the commit message history of the commit area (commit_checks.go).
+	history commitHistory
 }
 
 // commitReview is an open review: the kernel's plan, and the destination the user picked for
@@ -228,9 +234,9 @@ func (c *commitState) stagingActive() bool {
 }
 
 // idle reports that no commit or staging work is under way or waiting for the user: nothing
-// runs, no review is open and the last run does not wait for a retry.
+// runs, no review or dialog of the checks is open and the last run does not wait for a retry.
 func (c *commitState) idle() bool {
-	return !c.busy && !c.stagingActive() && c.review == nil && !c.retryable()
+	return !c.busy && !c.stagingActive() && c.review == nil && c.checks == nil && !c.retryable()
 }
 
 // retryable reports that the last run stopped part of the way and can be continued.
@@ -274,7 +280,7 @@ func (a *App) startCommit(p *project, push bool, surface actionSurface) {
 // startCommitIn is startCommit in the checkout of t.
 func (a *App) startCommitIn(p *project, t commitTarget, push bool, surface actionSurface) {
 	c := t.state
-	if c.busy || c.stagingActive() || c.review != nil {
+	if c.busy || c.stagingActive() || c.review != nil || c.checks != nil {
 		return
 	}
 	action := "git.commit"
@@ -291,6 +297,9 @@ func (a *App) startCommitIn(p *project, t commitTarget, push bool, surface actio
 	if request.Message == "" {
 		c.pushAfter = false
 		a.notify(a.text.Commit.EnterMessage)
+		return
+	}
+	if a.checkCommit(p, t, request, push && !dialog) {
 		return
 	}
 	a.prepareCommit(p, t, request, push && !dialog)
@@ -464,6 +473,7 @@ func (a *App) commitFinished(c *commitState, session core.WorkspaceCommitSession
 	}
 	if session.Succeeded {
 		c.resetMessage()
+		c.prefillTemplate()
 		c.amend = false
 		c.author.SetText("")
 		c.attempt = nil

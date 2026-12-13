@@ -27,6 +27,8 @@ Lithe 推送时不让 Git 的全局配置决定“推到哪”。创建分支不
 
 错误做法：在推送路径上用固定写法绕过目标解析（例如固定 `git push --set-upstream origin <name>`）；在未确认时用 `--force` 或远端保护规则兜底；让预览用一套目标、推送用另一套目标；在客户端替 Core 预判“要不要问”。
 
+在拉取窗口手动换远端后，先清空原分支选择，再按新选择决定能否拉取。新列表的第一项可能是 HEAD 或无关的发布分支。多一次选择能避免误合并，且单次拉取不改长期跟踪关系。管理远程时默认采用日志选中的实际仓库，切换仓库后丢弃旧读取结果，防止同名远端串到另一个仓库。
+
 ## 考虑过的备选方案
 
 - **设置仓库级 `branch.autoSetupMerge=false` 后恢复**：需要临时改用户配置，崩溃或中断会留下脏状态，且影响其他工具。改用命令级 `--no-track`。
@@ -43,6 +45,8 @@ Lithe 推送时不让 Git 的全局配置决定“推到哪”。创建分支不
 代价：从远端新建的分支不再有 upstream，`pushPreview` 改走“排除远端可达提交”的计算路径。异名分支的存量仓库在推送时会出现一次选择交互，这是预期行为。
 
 ## 验证
+
+- `desktop/internal/workbench/git_upstream_switch_test.go` 和 `desktop/internal/workbench/git_remotes_test.go` 用本地仓库核对拉取来源、推送落点、实际跟踪引用和跨仓库删除隔离。
 
 - Core 仓库的 [`rust/crates/core/tests/git_push.rs`](https://github.com/Lithe-IDEA/Lithe-core-rust/tree/main/rust/crates/core/tests/git_push.rs)：新建分支无 upstream、检出远端分支仍建立跟踪、异名未确认被拒、确认 `publish` 与 `upstream` 各自的落点、旧调用方省略 `targetKind` 仍可推送、`--force-with-lease` 作用在所选 upstream 分支上。
 - Core 仓库的 `rust/crates/core/src/tests/git_workspace_commit.rs` 覆盖提交计划内的推送路径。异名分支在提交前被询问且不产生提交、多仓库逐个提问与确认、重试时恢复并重新校验确认值。

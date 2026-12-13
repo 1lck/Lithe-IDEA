@@ -1,6 +1,9 @@
 package workbench
 
-import "github.com/vivaui/viva/ui"
+import (
+	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/vivaui/viva/ui"
+)
 
 // drawGenerateCommitButton declares the commit area's "generate message" button, which turns
 // into "cancel" while a generation runs.
@@ -20,7 +23,7 @@ func (a *App) drawGenerateCommitButton(p *project) {
 		return
 	}
 	ui.Part("ai")
-	if ui.Button(t.Generate).Ghost().Disabled(!a.canGenerateCommit(p)).Clicked() {
+	if _, clicked := a.gitToolButton(t.Generate, icons.Sparkles, false, !a.canGenerateCommit(p)); clicked {
 		ui.After(func() { a.generateCommitMessage(p) })
 	}
 }
