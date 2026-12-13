@@ -126,7 +126,6 @@ func (a *App) debugVariablesView(c ui.C, p *project) {
 	a.debugWatchView(c, p)
 	if failure := p.debug.vars.edit.failure; failure != "" {
 		ui.Text(c, failure).Color(a.theme.Danger).FillWidth().Ellipsis()
-		a.debugEditPreview(c, p)
 	}
 	if v.registersScope() != nil || v.failure != "" {
 		ui.Row(c).FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
@@ -259,43 +258,6 @@ func (a *App) debugVariablesJSON(c ui.C, p *project) {
 	}).Scrollbars().Label(a.text.Debug.ViewJSON).FillWidth().Grow(1)
 }
 
-// debugEditPreview requires a separate click: an adapter failure does not
-// guarantee the original request had no side effects.
-func (a *App) debugEditPreview(c ui.C, p *project) {
-	v := &p.debug.vars
-	e := &v.edit
-	node, expr := e.node, e.expression()
-	if expr == "" || !canEditDebugVariable(&p.debug, node) {
-		return
-	}
-	ui.Row(c).FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
-		ui.Text(c, expr).Grow(1).MinWidth(0).Mono().Ellipsis()
-		button := ui.Button(c, i18n.Shared(a.language(), "native.evaluateExpression")).Small()
-		button.Tooltip(expr)
-		if button.Clicked() {
-			c.After(func() {
-				if a.project != p || e.node != node || e.expression() != expr || !canEditDebugVariable(&p.debug, node) {
-					return
-				}
-				frame := v.frame
-				e.pending = true
-				a.evaluateDebugExpression(p, expr, "repl", func(_, _, failure string) {
-					if p.debug.state != "paused" || v.frame != frame {
-						return
-					}
-					if failure == "" {
-						a.refreshDebugLocals(p)
-						return
-					}
-					if e.node == node {
-						e.pending, e.focus, e.failure = false, true, failure
-					}
-				})
-			})
-		}
-	})
-}
-
 // debugVariableEdit keeps the input on the row that opened the menu.
 func (a *App) debugVariableEdit(c ui.C, p *project) {
 	t, e := a.text.Debug, &p.debug.vars.edit
@@ -315,12 +277,13 @@ func (a *App) debugVariableEdit(c ui.C, p *project) {
 	submit := ui.Button(c, t.SetValue).Small().Disabled(e.pending)
 	if e.failure != "" {
 		submit.Tooltip(e.failure)
+	} else if expr := e.node.indexedExpression(e.field.Text()); expr != "" {
+		submit.Tooltip(expr)
 	}
 	if !e.pending && (submit.Clicked() || field.Submitted()) {
 		node, text := e.node, e.field.Text()
 		c.After(func() {
 			if a.project == p && e.node == node && !e.pending && canEditDebugVariable(&p.debug, node) {
-				e.failure, e.pending = "", true
 				a.setDebugVariable(p, node, text)
 			}
 		})

@@ -266,7 +266,7 @@ func serveFixtureAdapter(input io.Reader, output io.Writer, workspace string, si
 				Expression string `json:"expression"`
 			}
 			_ = json.Unmarshal(request.Body, &arguments)
-			if arguments.Expression == "missing" {
+			if arguments.Expression == "missing" || arguments.Expression == "items.set(0, missing)" {
 				write(map[string]any{"type": "response", "request_seq": request.Seq, "success": false,
 					"command": request.Command, "message": "cannot evaluate"})
 				continue

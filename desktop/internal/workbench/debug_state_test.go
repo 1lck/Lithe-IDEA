@@ -289,29 +289,37 @@ func TestDebugEvaluationReloadsLocals(t *testing.T) {
 	})
 }
 
-// A rejected edit must not implicitly run user code. The explicit expression
-// action must be bound to the row that supplied the preview.
-func TestDebugExplicitIndexedEdit(t *testing.T) {
+// Enter should issue just the indexed expression, then reload the container.
+// The fixture rejects a malformed edit, which must keep the original input.
+func TestDebugDirectIndexedEdit(t *testing.T) {
 	h, p := pausedDebugSession(t)
 	defer releaseLaunchedDebug(h, p)
 	v := &p.debug.vars
-	row := v.scopes[0].container.nodes[0]
-	row.editSuggestion = [2]string{"items.set(0, ", ")"}
-	v.edit = debugVariableEdit{node: row, failure: "refused"}
-	v.edit.field.SetText("42")
-	if got := v.edit.expression(); got != "items.set(0, 42)" {
-		t.Fatal(got)
-	}
-	v.edit.field.SetText(" ")
-	if v.edit.expression() != "" {
-		t.Fatal("empty edit")
-	}
-	v.edit.field.SetText("42")
-	prior := v.scopes[0].container
 	if err := h.driver.Resize(1280, 1100); err != nil {
 		t.Fatal(err)
 	}
 	h.settle()
-	h.clickNamed(h.shared("native.evaluateExpression"))
-	awaitStateWithin(t, h, 10*time.Second, "reload after explicit edit", func() bool { return v.edit.node == nil && v.scopes[0].container != prior })
+	row := v.scopes[0].container.nodes[0]
+	row.editSuggestion = [2]string{"items.set(0, ", ")"}
+	prior := v.scopes[0].container
+	h.rightClickNamed("count = 1")
+	h.click(center(h.popupHit(h.shared("native.setValue"))))
+	enter := func(input string) {
+		t.Helper()
+		if err := h.driver.Type(input); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	enter("missing")
+	awaitStateWithin(t, h, 10*time.Second, "indexed edit response", func() bool { return v.edit.node == nil || v.edit.failure != "" })
+	if v.edit.node != row || v.edit.field.Text() != "missing" || row.value != "1" || prior != v.scopes[0].container {
+		t.Fatal("failed indexed assignment must keep input and the old value")
+	}
+	v.edit.field.Select(0, len("missing"))
+	h.settle()
+	enter("42")
+	awaitStateWithin(t, h, 10*time.Second, "refresh on Enter", func() bool { return v.edit.node == nil && v.scopes[0].container != prior })
 }

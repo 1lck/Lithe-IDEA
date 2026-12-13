@@ -76,16 +76,13 @@ type debugVariableEdit struct {
 	failure        string
 }
 
-// expression fills the preview provided by Core after an adapter refusal.
-func (e *debugVariableEdit) expression() string {
-	if e.node == nil || e.pending || e.failure == "" || e.node.editSuggestion[0] == "" {
+// indexedExpression inserts only the entered text into the indexed write
+// supplied by Core. The adapter's displayed value can be an object summary.
+func (node *debugVarNode) indexedExpression(input string) string {
+	if node == nil || node.editSuggestion[0] == "" || strings.TrimSpace(input) == "" || strings.ContainsAny(input, "\r\n") {
 		return ""
 	}
-	input := strings.TrimSpace(e.field.Text())
-	if input == "" || strings.ContainsAny(input, "\r\n") {
-		return ""
-	}
-	return e.node.editSuggestion[0] + input + e.node.editSuggestion[1]
+	return node.editSuggestion[0] + strings.TrimSpace(input) + node.editSuggestion[1]
 }
 
 // debugVariables is the Variables section of the Debug tool window.
@@ -489,6 +486,44 @@ func canEditDebugVariable(d *debugState, node *debugVarNode) bool {
 func (a *App) setDebugVariable(p *project, node *debugVarNode, text string) {
 	if !canEditDebugVariable(&p.debug, node) {
 		return
+	}
+	v := &p.debug.vars
+	e := &v.edit
+	if e.node == node && e.pending {
+		return
+	}
+	// Select one operation before sending anything. A failed operation may
+	// already have changed the debuggee and must never be retried implicitly.
+	if node.editSuggestion[0] != "" {
+		expr := node.indexedExpression(text)
+		if expr == "" || len(p.debug.frames) == 0 {
+			return
+		}
+		if text == node.value && e.node == node {
+			v.edit = debugVariableEdit{}
+			return
+		}
+		if e.node == node {
+			e.pending, e.failure = true, ""
+		}
+		frame := v.frame
+		a.evaluateDebugExpression(p, expr, "repl", func(_, _, failure string) {
+			if p.debug.state != "paused" || v.frame != frame {
+				return
+			}
+			if failure != "" {
+				if e.node == node {
+					e.failure, e.pending, e.focus = failure, false, true
+				}
+				return
+			}
+			// A setter may return the previous value. Reload instead of displaying it.
+			a.refreshDebugLocals(p)
+		})
+		return
+	}
+	if e.node == node {
+		e.pending, e.failure = true, ""
 	}
 	text = strings.TrimSpace(text)
 	parent, name := node.parentRef, node.name
