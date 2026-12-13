@@ -328,6 +328,7 @@ const (
 	gitTabLog = iota
 	gitTabWorktrees
 	gitTabConsole
+	gitTabCount
 )
 
 // commitTabs declares the tabs of the Commit tool window's header: the local changes, the
@@ -344,6 +345,7 @@ const (
 	commitTabChanges = iota
 	commitTabStash
 	commitTabShelf
+	commitTabCount
 )
 
 // toolTabs declares the tabs of a tool window's header, as the macOS tool windows draw them

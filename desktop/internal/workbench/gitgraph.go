@@ -25,10 +25,9 @@ const (
 	logFontSize  = 13
 	logMetaSize  = 12
 	logRefSize   = 12
-	// logAuthorWidth is the author column; logMetaGap is the room the author column and
-	// the gaps around it take before the date.
+	// logAuthorWidth is the author column until it is resized; logDatePad is the room before the
+	// author column and after the date.
 	logAuthorWidth = 104
-	logMetaGap     = 120
 	logDatePad     = 8
 	logDateFormat  = "2006/1/2 15:04"
 	logDateSample  = "0000/00/00 00:00"
@@ -433,8 +432,14 @@ func (a *App) paintLogRow(canvas *gfx.Canvas, rect gfx.Rect, index int) {
 		return
 	}
 	dark := a.colors.Dark
-	color, metadataWidth := a.graphColors(), v.metadataWidth(canvas)
-	dateWidth := metadataWidth - logMetaGap
+	color := a.graphColors()
+	if v.columns.rowX != rect.X || v.columns.rowWidth != rect.Width {
+		// The grip controls were declared using the previous row bounds.
+		v.columns.rowX, v.columns.rowWidth = rect.X, rect.Width
+		canvas.RequestFrame()
+	}
+	authorWidth, dateWidth := v.fitMetadata(canvas)
+	metadataWidth := authorWidth + dateWidth + 2*logDatePad
 	m := newGraphMetrics(canvas.PixelScale())
 	upstream := v.upstreams(l)
 	row := l.graph.Rows[index]
@@ -497,7 +502,7 @@ func (a *App) paintLogRow(canvas *gfx.Canvas, rect gfx.Rect, index int) {
 		labelRect = gfx.Rect{X: rect.X + contentEnd - width, Y: rect.Y, Width: width, Height: rect.Height}
 	}
 	a.paintText(canvas, commit.Subject, gfx.Rect{X: rect.X + start, Y: rect.Y, Width: contentEnd - start - labelsWidth, Height: rect.Height}, logFontSize, foreground, gfx.AlignStart)
-	a.paintText(canvas, commit.AuthorName, gfx.Rect{X: rect.X + max(0, rect.Width-metadataWidth+logDatePad), Y: rect.Y, Width: logAuthorWidth, Height: rect.Height}, logMetaSize, foreground, gfx.AlignStart)
+	a.paintText(canvas, commit.AuthorName, gfx.Rect{X: rect.X + max(0, rect.Width-metadataWidth+logDatePad), Y: rect.Y, Width: authorWidth, Height: rect.Height}, logMetaSize, foreground, gfx.AlignStart)
 	a.paintText(canvas, v.date(commit), gfx.Rect{X: rect.X + max(0, rect.Width-dateWidth-logDatePad), Y: rect.Y, Width: dateWidth, Height: rect.Height}, logMetaSize, foreground, gfx.AlignEnd)
 	if labelRect.Width > 0 {
 		background := a.colors.Ground
@@ -534,10 +539,6 @@ func (v *logView) dateColumn(canvas *gfx.Canvas) float32 {
 		v.dateWidth, v.dateFonts = canvas.TextWidth(logDateSample, logMetaSize), fonts
 	}
 	return v.dateWidth
-}
-
-func (v *logView) metadataWidth(canvas *gfx.Canvas) float32 {
-	return v.dateColumn(canvas) + logMetaGap
 }
 
 // paintGraphRow strokes the edges of one row and paints its node. Each row owns

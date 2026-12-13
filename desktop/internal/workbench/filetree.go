@@ -131,6 +131,9 @@ type fileTree struct {
 	// expandReadsLeft belongs to one Expand All. Empty results never refund reads.
 	expandReadsLeft int
 	refreshing      bool
+	// reopen is the paths of the folders that were open when the project last closed, which open
+	// again as the folders above them are listed (layout_memory.go).
+	reopen map[string]bool
 	// optionsOpen says the menu of the header's view options is open.
 	optionsOpen bool
 	// prompt is the open New File, New Directory or Rename dialog of a row
@@ -301,6 +304,7 @@ func (a *App) pumpTreeListings(p *project) {
 			// rootRead is set when the root was listed in this batch, and rootListed when it
 			// could be.
 			rootRead, rootListed := false, false
+			var reopen []string
 			byPath := make(map[string]core.DirectoryListing, len(listings))
 			for _, listing := range listings {
 				byPath[listing.Path] = listing
@@ -350,6 +354,7 @@ func (a *App) pumpTreeListings(p *project) {
 						t.failed = ""
 						rootRead, rootListed = true, true
 					}
+					reopen = t.reopenChildren(n, reopen)
 				} else {
 					if n == t.root {
 						a.operationFailed("project_tree_list", errors.New("workspace root unavailable"))
@@ -365,6 +370,9 @@ func (a *App) pumpTreeListings(p *project) {
 			if t.rowsDirty {
 				// Rows inserted or removed above the top of the view leave the same row at its top.
 				a.refreshTreeRows(p, top)
+			}
+			if len(reopen) > 0 {
+				a.listTree(p, reopen...)
 			}
 			a.pruneTreeWatches(p)
 			if t.failed == "" {
@@ -385,6 +393,25 @@ func (a *App) pumpTreeListings(p *project) {
 			a.continueTreeActions(p)
 		}
 	})
+}
+
+// reopenChildren opens again the folders of n, just listed, that were open when the project last
+// closed, and adds their paths to paths for listing. A folder is reopened once; one the user
+// closes since stays closed.
+func (t *fileTree) reopenChildren(n *treeNode, paths []string) []string {
+	if len(t.reopen) == 0 || n != t.root && !n.expanded {
+		return paths
+	}
+	for _, child := range n.children {
+		if child.dir && t.reopen[child.path] {
+			delete(t.reopen, child.path)
+			if !child.expanded && !child.empty {
+				child.expanded, t.rowsDirty = true, true
+				paths = append(paths, child.path)
+			}
+		}
+	}
+	return paths
 }
 
 // toggleFolder expands a collapsed folder, listing it the first time, and collapses an

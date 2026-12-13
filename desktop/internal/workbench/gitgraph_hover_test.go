@@ -97,7 +97,7 @@ func TestGraphLogKeepsMetadataClearInNarrowPane(t *testing.T) {
 	a := &App{theme: ui.LightTheme(), colors: palette{Text: gfx.RGB(235, 240, 250)}, project: p, sessions: &windowSessions{}}
 	m := newGraphMetrics(scale)
 	size := gfx.Size{Width: logCommitsMin, Height: 65}
-	graphRight := size.Width - a.logView.dateColumn(&canvas) - logMetaGap
+	graphRight := size.Width - a.logView.metadataWidth(&canvas)
 	hiddenLane := int((graphRight-m.laneCenter+2*logDatePad)/m.laneSpacing) + 1
 	page := narrowLogGraphPage(a, hiddenLane, chain)
 	v := &a.logView
@@ -108,7 +108,7 @@ func TestGraphLogKeepsMetadataClearInNarrowPane(t *testing.T) {
 	row := v.graphHover.rows[0].rect
 	visible := gfx.Point{X: row.X + m.laneCenter, Y: row.Y + m.rowCenter + 7}
 	hidden := gfx.Point{X: visible.X + float32(hiddenLane)*m.laneSpacing, Y: visible.Y}
-	graphRight = row.Right() - v.dateColumn(&canvas) - logMetaGap
+	graphRight = row.Right() - v.metadataWidth(&canvas)
 	assertClipped := func(name string, color gfx.Color) {
 		t.Helper()
 		found := false

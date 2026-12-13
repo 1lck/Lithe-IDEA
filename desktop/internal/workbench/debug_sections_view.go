@@ -75,9 +75,7 @@ func (a *App) debugThreadsAndVariables(p *project) {
 // moves between them.
 func (a *App) debugBesideFrames(p *project, part string, pane func()) {
 	split := &p.panels.debugSplit
-	if split.Ratio <= 0 {
-		split.Ratio = debugFramesRatio
-	}
+	a.splitRatio("debug.frames", split, debugFramesRatio)
 	var frames, beside ui.Box
 	ui.Row().Fill().Clip().Children(func() {
 		ui.Part("frames")

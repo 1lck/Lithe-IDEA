@@ -141,6 +141,8 @@ type logView struct {
 	slotRow    [logRowSlots]int
 	painters   [logRowSlots]func(*ui.DrawContext)
 	graphHover logGraphHover
+	// columns are the resizable columns of the commit list.
+	columns logColumns
 	// Arrow highlights refer to the commit projection being painted.
 	hoveredGraphArrow, focusedGraphArrow logGraphArrowHighlight
 	pressedGraphArrow                    logGraphArrowPress
@@ -196,8 +198,6 @@ type logView struct {
 
 func newLogView() logView {
 	v := logView{detailWidth: logDetailsWidth}
-	v.refSplit.Pos = logRefsWidth
-	v.filesSplit.Pos = logFilesHeight
 	v.refs.RowHeight = logItemHeight
 	return v
 }
