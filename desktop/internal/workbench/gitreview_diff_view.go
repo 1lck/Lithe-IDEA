@@ -43,6 +43,9 @@ func (a *App) reviewOverlays(p *project) {
 	if p.patch.open {
 		a.drawGitPatchDialog(p)
 	}
+	if p.remotes.open {
+		a.drawGitRemotesDialog(p)
+	}
 	a.drawHistoryDialogs(p)
 }
 

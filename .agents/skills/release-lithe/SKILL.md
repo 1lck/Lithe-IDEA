@@ -1,20 +1,45 @@
 ---
 name: release-lithe
-description: Check and sync the Viva fork before every desktop release, choose version numbers for the Lithe app and Lithe plugins, and prepare and validate stable Lithe release notes and publishing workflows. Use when preparing any desktop release (a desktop-v* prerelease or a stable release), deciding a version number, drafting docs/releases files, cutting a stable version, publishing a GitHub Release, or changing release automation.
+description: Prepare or validate Lithe desktop releases, AutoBuild previews, app and plugin versions, bilingual stable release notes, packaging and publishing workflows. Check the Viva fork before a desktop release. Publishing requires explicit authorization.
 ---
 
 # Release Lithe
 
-Apply this Skill after `develop-lithe`. Each section applies to these
-releases:
+Apply [develop-lithe](../develop-lithe/SKILL.md) first. For a preparation PR, follow the
+[normal review and merge process](../../../CONTRIBUTING.md). Approval to prepare a
+version or review a release does not authorize publication.
 
-- "Sync Viva before a desktop release" applies to every release of the
-  desktop app: `desktop-v*` prereleases and stable releases. Plugin releases
-  skip it.
-- "Choose the version number" applies to every release of the Lithe app and
-  of every Lithe plugin.
-- The remaining sections apply to stable app releases. Preview releases keep
-  their existing workflow unless the task explicitly includes them.
+| Target | Source of truth | Apply |
+| --- | --- | --- |
+| Stable desktop | [Desktop Release](../../../.github/workflows/desktop-release.yml) publishes `desktop-vMAJOR.MINOR.PATCH` with `--prerelease=false` | All sections below |
+| Rolling desktop preview | [Desktop AutoBuild](../../../.github/workflows/desktop-autobuild.yml) publishes `desktop-AutoBuild` with a timestamped package version | Check Viva before preparing a preview. The workflow derives the suffix automatically |
+| Plugin | The plugin repository and Store rules | Choose the version number. Check the required host version and publication status |
+
+For a manual Desktop Release preflight, explicitly set `publish=false` and
+`feed_only=false`. The default publishes. `feed_only=true` with `publish=true`
+signs and republishes an existing feed and patches. Each dispatch needs authorization.
+
+## Prepare and review a stable desktop PR
+
+Keep the `[app]` version in [desktop/viva.toml](../../../desktop/viva.toml)
+and the new `docs/releases/v<version>.md` in the same PR. Run the publisher's
+read-only checks on the exact tree intended for the tag. Set `version` to
+the selected version without the tag prefix.
+
+```sh
+bash scripts/ci/desktop-release/resolve-release-version.sh "desktop-v$version"
+```
+
+Record the commit and output. Check that the tag will point to the reviewed,
+merged commit with both files. Do not tag a PR head, a moving branch, or a
+commit where release notes passed but the app still has its earlier version.
+Recheck the resolved version and the main branch results before tagging.
+
+[Desktop CI](../../../CONTRIBUTING.md#维护者在合入前核对) can skip expensive
+jobs for a verified release preparation. Only a single app version line plus
+matching new notes counts as unchanged platform behavior in the matrix gate.
+A historical notes correction keeps its published version. A standalone
+manifest change or a mixed change gets normal checks.
 
 ## Sync Viva before a desktop release
 
@@ -69,8 +94,7 @@ Continue the release only when one of these holds:
 
 ## Choose the version number
 
-Every release uses a `MAJOR.MINOR.PATCH` version. This covers stable app
-releases, `desktop-v*` desktop prereleases, and plugins, including the
+Use a `MAJOR.MINOR.PATCH` base version for the app and plugins, including
 community plugins in the Lithe-IDEA organization. Compare the release with the
 previous published version of the same artifact, stable or prerelease. The app
 and plugins use different rules for which part to increment.
@@ -146,10 +170,9 @@ A plugin increments MINOR for features and PATCH for everything else:
   number.
 - Incrementing MAJOR resets MINOR and PATCH to 0. Incrementing MINOR resets
   PATCH to 0.
-- The version number does not say whether a release is a prerelease. Publish
-  a release as a prerelease when no stable host can use it yet, whatever its
-  number. Keep the plain number and the plain tag (`v<version>`, or
-  `desktop-v<version>` for the desktop app), with no `-beta` or similar suffix.
+- A **plugin** which no stable host can use yet is a prerelease. Keep its
+  plain `v<version>` tag without a `-beta` suffix. The desktop channels above
+  have separate publication rules.
 - The desktop app shows its version without the preview label only when the
   Desktop Release built it for the commit of its `desktop-v<version>` tag:
   `scripts/ci/desktop-release/package-release.sh` packages with
@@ -171,7 +194,7 @@ A plugin increments MINOR for features and PATCH for everything else:
 ## Prepare the release notes first
 
 - Create `docs/releases/v<version>.md` and commit it before creating the tag or
-  manually dispatching either stable release workflow.
+  manually dispatching Desktop Release. Use the [bilingual template](../../../docs/releases/TEMPLATE.md).
 - Derive the content from the commits, pull requests, tests, packaging changes,
   and known limitations between the previous stable tag and the target commit.
   Do not invent features, compatibility claims, download assets, or fixes.
@@ -237,32 +260,21 @@ traceable to the plugin that asked for it.
 
 ## Use the bilingual structure
 
-Write Simplified Chinese first and English second, separated by `---`. Keep the
-two sections equivalent in meaning. Use these literal required headings and
-this order:
+Copy [TEMPLATE.md](../../../docs/releases/TEMPLATE.md). Keep its headings, order,
+summary before the first category in each language, matching sections, upgrade
+instructions, compatibility guidance, comparison links and contributor lists.
+Remove empty categories from both languages, the authoring comment and all
+placeholders. Previous releases are factual references only.
+Check platform, signing and upgrade instructions against the target version.
 
-1. `## 中文`, a short release summary, `### 下载`, and `### 重点更新`.
-2. A brief overview sentence under `### 重点更新`, then `#### ✨ 新功能`,
-   `#### ⚡ 改进`, `#### 🛠 修复`, and `#### 🔌 插件需要的新宿主能力`;
-   omit categories with no changes.
-3. `### 升级说明` and `### 兼容性与已知问题`.
-4. A comparison link from the previous stable tag to the new tag.
-5. `## English`, a short release summary, `### Downloads`, and `### Highlights`.
-6. A matching overview under `### Highlights`, then `#### ✨ New features`,
-   `#### ⚡ Improvements`, `#### 🛠 Fixes`, and
-   `#### 🔌 New host capabilities that plugins need`; omit the same empty
-   categories.
-7. `### Upgrade instructions` and `### Compatibility and known issues`.
-8. The equivalent English comparison link.
-9. At the very bottom, `### 🙌 感谢贡献者` followed by `### 🙌 Contributors`, with
-   equivalent contributor names or GitHub profile links in both languages.
+Derive the links for macOS, Windows and Linux from `packageTargets` and
+`packageNames` in [desktop-packages.mjs](../../../scripts/ci/common/desktop-packages.mjs).
+Use the release's `desktop-v<version>` tag for downloads and both tagged
+versions for the comparison. Run the notes tests after editing the template.
 
-The download sections cover the project page, both macOS architectures,
-Windows x64, and the complete Release Assets page. Use versioned asset URLs
-that match the packaging workflows. Upgrade instructions cover macOS DMG,
-Homebrew, and Windows. The compatibility section must include the Gatekeeper
-note, plus platform preview or signing limitations only when they actually
-apply to that version.
+```sh
+node --test --test-timeout=60000 scripts/release/notes/test-validate-stable-release-notes.mjs
+```
 
 ## User-facing writing checklist
 
@@ -285,11 +297,6 @@ apply to that version.
   Applications and choose Open. If it is still blocked, run
   `xattr -dr com.apple.quarantine /Applications/Lithe.app` in Terminal. Use
   this only for an app from a source you trust.”
-
-Use [the reusable release template](../../../docs/releases/TEMPLATE.md) as the
-formatting source of truth. Copy it to `docs/releases/v<version>.md`, replace
-all placeholders, and remove its authoring comment. Previous releases are only
-factual references; do not inherit their structure or stale claims.
 
 Keep change bullets as single Markdown source lines with no nested lists. Aim
 for roughly 40 Chinese characters or 20 English words when practical; this is
@@ -331,7 +338,7 @@ before committing the notes.
   with the previous published version, that the filename is exactly
   `docs/releases/v<version>.md`, and that the file is non-empty.
 - Check that Chinese and English describe the same release and that download
-  filenames match the artifacts produced by both platform workflows.
+  filenames match the actual Desktop Release matrix and published file list.
 - Check the comparison range, current platform requirements, bundled tools,
   signing status, updater availability, and known issues against the target
   commit and release configuration.
@@ -339,10 +346,10 @@ before committing the notes.
   `update-feed` job of `desktop-release.yml` runs
   `scripts/ci/desktop-release/publish-update-feed.sh` once the release holds
   the packages. The repository needs the Actions secret `VIVA_UPDATE_KEY`, the
-  Ed25519 private key from `viva update-keygen`, which only that job receives
-  and which is never committed. It also needs the variable
-  `LITHE_UPDATE_PUBLIC_KEYS`, the matching public keys separated by commas,
-  which every package carries. One of those public keys belongs to a backup
+  Ed25519 private key from `viva update-keygen`, which goes only to the
+  feed signing step in this job and the corresponding step of the AutoBuild
+  `publish` job. Never commit it or give it to packaging jobs. Every package
+  carries the matching comma-separated public keys from `LITHE_UPDATE_PUBLIC_KEYS`. One of those public keys belongs to a backup
   private key kept offline, outside GitHub. A lost key is replaced by the
   backup. A leaked key must be removed from the variable and followed by a
   release signed with the remaining key, because clients accept any key they
@@ -353,12 +360,11 @@ before committing the notes.
   read well there too. A feed that already offers a later version is left as
   it is. When the feed rules change after a release (for example which clients
   get a patch), dispatch `desktop-release.yml` with that release's `version` and
-  `feed_only` on: it builds and uploads nothing but signs the feed again from
+  `feed_only` and `publish` on. It signs the feed again from
   the published packages with the current script. It is a publication like any
   other and needs the user's explicit request. See
   `.agents/notes/implemented/feature/2026-11-15-desktop-update-channels-and-dialog.md`.
-- For a desktop release, confirm that the published release is marked Latest
-  on GitHub. The `release` job of `desktop-release.yml` marks it Latest
+- After publishing, verify whether this version should be Latest on GitHub. The `publish` job of `desktop-release.yml` marks it Latest
   unless a published desktop release has a higher version, so that
   `releases/latest` and the README download links lead to it. Never pass
   `--latest=false` for the release of the highest desktop version.

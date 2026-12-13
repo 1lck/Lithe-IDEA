@@ -15,6 +15,9 @@ function fixture(t) {
   for (const name of ["generate-platform-feature-matrix.mjs", "verify-platform-feature-matrix-change.mjs"]) {
     cpSync(resolve(repository, "scripts/platform-feature-matrix", name), resolve(root, "scripts/platform-feature-matrix", name));
   }
+  for (const file of ["scripts/ci/desktop-ci/detect-release-only.mjs", "scripts/release/notes/validate-stable-release-notes.mjs"]) {
+    cpSync(resolve(repository, file), resolve(root, file));
+  }
   const directory = resolve(root, "shared/platform-feature-matrix");
   mkdirSync(resolve(directory, "features"), { recursive: true });
   cpSync(resolve(repository, "shared/platform-feature-matrix/metadata.json"), resolve(directory, "metadata.json"));
@@ -136,4 +139,36 @@ test("desktop client changes require a capability update", { timeout: 15_000 }, 
   failed(f.run("verify-platform-feature-matrix-change.mjs", [base, changed]), /without a substantive capability update/);
   f.save({ ...f.feature, capability: "Desktop behavior" });
   succeeded(f.run("verify-platform-feature-matrix-change.mjs", [base, commit()]));
+});
+
+test("only a matching release pair leaves desktop capabilities unchanged (#2977)", { timeout: 20_000 }, (t) => {
+  const f = fixture(t);
+  f.git("init", "-q");
+  f.git("config", "user.name", "Matrix Fixture");
+  f.git("config", "user.email", "matrix@example.invalid");
+  const commit = () => {
+    f.git("add", ".");
+    f.git("-c", "commit.gpgsign=false", "commit", "-qm", "fixture");
+    return f.git("rev-parse", "HEAD").trim();
+  };
+  mkdirSync(resolve(f.root, "desktop"));
+  mkdirSync(resolve(f.root, "docs/releases"), { recursive: true });
+  const manifest = resolve(f.root, "desktop/viva.toml");
+  writeFileSync(manifest, '[app]\nversion = "1.0.0"\n');
+  const base = commit();
+  const gate = () => f.run("verify-platform-feature-matrix-change.mjs", [base, commit()]);
+  writeFileSync(manifest, '[app]\nversion = "1.0.1"\n');
+  failed(gate(), /without a substantive capability update/);
+  const note = resolve(f.root, "docs/releases/v1.0.1.md");
+  writeFileSync(note, "incomplete");
+  failed(gate(), /without a substantive capability update|not a valid stable release note/);
+  writeFileSync(note, readFileSync(resolve(repository, "docs/releases/TEMPLATE.md"), "utf8")
+    .replace(/<!--[\s\S]*?-->/, "").replaceAll("{version}", "1.0.1")
+    .replaceAll("{previous_version}", "1.0.0").replace(/\{[^{}]+\}/g, "Example"));
+  succeeded(gate());
+  writeFileSync(manifest, '[app]\nversion = "1.0.1"\nmin_system = "14.0"\n');
+  failed(gate(), /without a substantive capability update/);
+  writeFileSync(manifest, '[app]\nversion = "1.0.1"\n');
+  writeFileSync(resolve(f.root, "desktop/client.go"), "package client\n");
+  failed(gate(), /without a substantive capability update/);
 });

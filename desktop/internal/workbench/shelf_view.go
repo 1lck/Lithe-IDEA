@@ -18,9 +18,7 @@ import (
 // shelfPageView declares the Shelf tab of the open project.
 func (a *App) shelfPageView(p *project) {
 	s := &p.shelf
-	if s.split.Pos == 0 {
-		s.split.Pos = stashListHeight
-	}
+	a.split("commit.shelf.list", &s.split, stashListHeight)
 	ui.Column().Fill().Background(a.colors.Editor).Children(func() {
 		a.drawShelfToolbar(p)
 		ui.Divider()

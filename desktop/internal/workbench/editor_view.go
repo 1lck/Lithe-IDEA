@@ -651,6 +651,14 @@ func (a *App) onKey(event gfx.KeyEvent) gfx.EventResult {
 // declared; only the one that has the keyboard focus acts on it, and the size it chose is
 // remembered at once.
 func (a *App) splitterKey(event gfx.KeyEvent) gfx.EventResult {
+	r := a.routeSplitterKey(event)
+	if r.Handled {
+		a.layoutMemory.keyed = true
+	}
+	return r
+}
+
+func (a *App) routeSplitterKey(event gfx.KeyEvent) gfx.EventResult {
 	if r := a.layout.key(event); r.Handled {
 		return r
 	}

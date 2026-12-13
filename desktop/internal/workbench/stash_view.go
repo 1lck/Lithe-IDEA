@@ -16,9 +16,7 @@ import (
 // stashPageView declares the Stash tab of the open project.
 func (a *App) stashPageView(p *project) {
 	s := &p.stash
-	if s.split.Pos == 0 {
-		s.split.Pos = stashListHeight
-	}
+	a.split("commit.stash.list", &s.split, stashListHeight)
 	ui.Column().Fill().Background(a.colors.Editor).Children(func() {
 		a.drawStashToolbar(p)
 		ui.Divider()

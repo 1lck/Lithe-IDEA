@@ -1,5 +1,7 @@
 # Viva 迁移清单（冻结）
 
+> 这份清单保留迁移时的基线和去留决定。下文的“本分支”和“现状”均指当时的快照。查当前实现、平台差异或更新能力记录，请用[跨平台功能矩阵](development/platform-parity.md)。
+
 本文冻结 #1794 / #1799 的迁移范围，来源与口径如下。状态只记事实，查不到的写“未找到”。
 
 - 基线：分支分叉点 `5a54c41`（`origin/preview` 与本分支的 merge-base）上的功能矩阵，250 项；本分支新增 4 项（`agent-minimal-conversation`、`editor-line-operations`、`runtime-package-integrity`、`viva-debug-session`），合计 254 项，基线列写“本分支新增”。
@@ -463,6 +465,8 @@ MCP 管理随 Agent 对话失去消费者后，本轮整块删除，后续重新
 用户决定 Viva 不做社区论坛，两项“不纳入”能力不再保留重新引入的入口。旧 macOS 的 LINUX DO 插件早已退役，两端客户端都没有社区入口，只剩 Rust Core 里没有消费者的 Discourse 实现。Lithe-core-rust#26 删除了 `community` 模块、`community.discourse.*` 七个命令（`auth.begin`、`auth.complete`、`auth.revoke`、`topics`、`topic`、`categories`、`search`）、`rust/fixtures/community`，以及只为它引入的依赖 `reqwest`（blocking、rustls-tls）、`rsa`、`sha1`；`lithe-ide-host` 自带的 `reqwest` 依赖不受影响。本仓库删除两个能力记录（`community-auth`、`community-feed`），主表两行保留作为冻结基线。README 中对 LINUX DO 的致谢与此无关，保留。
 
 ## 放弃：Agent 对话（38 项，2026-11-12 用户决定）
+
+> 下文记录旧实现退出时的取舍。后续版本已经提供[原生会话](../shared/platform-feature-matrix/features/agent-native-sessions.json)和[AI 管理窗口](../shared/platform-feature-matrix/features/agent-management-window.json)。
 
 用户决定 Viva 桌面端不做 Agent 对话。#1799 删除了助手面板、会话与历史、卡片、Agent 安装与管理、自定义 Agent，以及 AI 设置下的 Agents、Instructions、Skills、Hooks、MCP 配置页。保留 AI 生成提交信息（`ai-commit-generation`）、编辑器内联 AI 编辑（`ai-inline-edit`）和 IDE 连接（`ide-mcp-connection`），它们读取用户 Codex/Claude 配置的服务商发现先移到 `desktop/internal/workbench`，2026-11-14 起与 Core AI 命令封装、HTTP 请求和生成流程一起放在独立的 Go 包 `desktop/internal/ai`。Rust Core 中的 Agent 代码与 `shared/fixtures/agent`、`shared/fixtures/mcp` 契约当时暂留，随后 Agent 代码由 Lithe-core-rust#18 删除，MCP 契约由 #19 删除；本仓库的 `shared/fixtures/agent` 与 `shared/contracts/agent-turn-policy.json` 在 #1853 删除整个 `shared/contracts`、`shared/fixtures` 副本时一并删除。
 

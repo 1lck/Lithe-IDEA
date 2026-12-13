@@ -681,6 +681,8 @@ type project struct {
 	everywherePlugins everywherePluginState
 	// tree is the Project tool window's tree of the project folder.
 	tree fileTree
+	// layout is the state its trees had when the project last closed (layout_memory.go).
+	layout savedProjectLayout
 	// pluginViews are the plugin views the project's tool windows show, by window (plugin_view.go).
 	pluginViews map[string]*pluginViewState
 	workflow    pluginWorkflowUI
@@ -732,6 +734,8 @@ type project struct {
 	rebase rebaseState
 	// patch owns native patch exchange and the cancellable reviewed preview.
 	patch gitPatchState
+	// remotes is the Manage Remotes dialog (git_remotes.go).
+	remotes gitRemotesState
 	// gitHistory is the history actions of the log's commit menu and the merge, cherry-pick or
 	// revert Git holds active (git_history.go).
 	gitHistory           historyState
@@ -1044,7 +1048,9 @@ type App struct {
 	drag                 dragState
 	title                titleState
 	layout               layoutState
-	logView              logView
+	// layoutMemory keeps the sizes, tabs and tree states the user arranged (layout_memory.go).
+	layoutMemory layoutMemory
+	logView      logView
 	// branch is the title bar's branch popup and the dialogs it opens.
 	branch branchState
 	// commitView is the Commit tool window's splitter and message input.
@@ -1291,6 +1297,7 @@ func New(options Options) *App {
 		a.loadRecent()
 	}
 	a.loadChrome()
+	a.loadLayoutMemory()
 	if options.first == nil && a.store != nil {
 		a.restoreBackground()
 		if settingsErr == nil {
@@ -1989,6 +1996,7 @@ func (a *App) openProjectWithTrust(root string, trusted bool) {
 		a.logView.reset()
 		a.worktreeView.reset()
 		a.commitView.focus = false
+		a.restoreProjectLayout(p)
 		a.installIndexing(p, false)
 		a.loadGit(p)
 		a.ensurePullRequests(p)
@@ -2092,6 +2100,9 @@ func (a *App) disposeProject(p *project) {
 	a.closePullRequests()
 	a.closeCreatePullRequest()
 	a.clearFileGitMenu()
+	// A tab click can be the last event before close, with no following paint.
+	a.syncShellLayout()
+	a.saveProjectLayout(p)
 	a.saveEditorSession(p)
 	a.closePluginViews(p)
 	a.releaseIndexing(p)

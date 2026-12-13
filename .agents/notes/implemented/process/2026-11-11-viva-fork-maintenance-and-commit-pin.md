@@ -49,7 +49,7 @@ replace github.com/vivaui/viva => github.com/Lithe-IDEA/viva <fork commit 的伪
 
 ### 发版前同步上游
 
-每次发布桌面端（`desktop-v*` 预发布版和稳定版）之前做一次。发版时由 `.agents/skills/release-lithe/SKILL.md` 检查 fork 的状态；发现差距就停下来提醒用户，由用户授权后才按下面的步骤做。Lithe 的固定版本升级合入 main 以后，才开始写发布说明，因为同步会改变这个版本包含的内容。
+每次发布桌面端（稳定版 `desktop-v*` 和滚动预发布版 `desktop-AutoBuild`）之前做一次。发版时由 `.agents/skills/release-lithe/SKILL.md` 检查 fork 的状态；发现差距就停下来提醒用户，由用户授权后才按下面的步骤做。Lithe 的固定版本升级合入 main 以后，才开始写发布说明，因为同步会改变这个版本包含的内容。
 
 1. **盘点。** 在 fork 的克隆里 fetch 上游和 fork，然后列出四样东西：
    - `git log --oneline main..upstream/main`：上游有、fork 还没有的提交。

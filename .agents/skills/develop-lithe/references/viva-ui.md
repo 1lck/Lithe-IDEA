@@ -8,56 +8,55 @@
 
 以下均为本仓库踩过的真实崩溃与静默回归，改 Viva 代码时逐条规避：
 
-### 1. 身份与命名（重复或误挂会直接 panic）
+### 1. 身份与命名
 
-- **兄弟 `Key` / `KeyInt` 重复在 dev 和 release 构建都会 panic**（窗口直接打不开或闪退）。`c.Key`、`c.KeyInt`、`c.Part` 只作用于**下一个元素**，不建立作用域；只有容器的 `.Children(...)` 才开启新作用域（见 `.agents/notes/implemented/bug-fix/2026-12-04-viva-duplicate-row-keys.md`）：
-  - 来自插件合并、LSP/DAP 上报、多仓库并集、用户可编辑列表或远程接口的数据，一律用 `desktop/internal/rowkey` 的 `Keys.Next`，不得用列表下标代替。
-  - 双字段决定身份时拼成 `c.Key(a + "\x00" + b)`，**不要**连写 `c.Key(a).Key(b)` 或 `c.Key(a).Part(b)`（后一次会覆盖前一次）。
-  - 一组数据的子行包进具名容器 `ui.Column(c.Key(group.ID)).Children(...)`；同父容器内多段 `KeyInt` 循环各自包 `ui.Column(c.Part("..."))`，不用 `i*1000+j`。
-  - `Part` 只用于静态结构名；动态数据 ID（如请求 ID、会话 ID）用 `c.Key(...)`。
-- **不要给无身份叶子或“可能不消费名字”的组件传名**（`dev` 构建严格校验直接 panic，见 `.agents/notes/implemented/bug-fix/2026-11-21-viva-settings-and-window-shutdown.md` 与 #2954 / #2963）：
-  - `ui.Text`、`ui.Wrap`、`ui.Icon`、`ui.Spacer`、`ui.Divider`、`ui.Effect` 和 `ui.ContextMenu(c, target, items)` **不消费名字**；传名给它们、或先调 `c.Key(...)` 再画分隔线/可选组件提前 `return`，会让待消费名字串到下一个兄弟元素或在叶子上 panic。
-  - `ui.Menu` / `MenuAt` / `ContextMenuAt` / `ModalWith` / `PopoverWith` 只在打开时消费名字、关闭时直接返回：先判断打开状态或非空条件，再给真实绘制的元素命名。
-  - 子组件内部自己挂 `c.Part(...)` 时，调用方只传 `c`（不要内外双重命名）；不要把 `qc := c.Part(...)` 存变量后反复传给多个子元素。
+用 `desktop/go.mod` 固定的 Viva 版本核对 API。Viva 0.7 的页面函数不接收绘制上下文。`ui.Key`、`ui.KeyInt`、`ui.Part` 各自是独立调用，只给下一个元素命名。先做可见性判断，再紧挨着要命名的元素调用一次。不要在组件内外重复命名。
+
+- 兄弟元素的键必须唯一，重复会让窗口无法绘制。插件合并、LSP/DAP、多个仓库或可编辑列表的数据可能重复，按每次绘制的每个列表重新声明 `rowkey.Keys`。优先用稳定的数据 ID，多个字段组成键时要能区分每个字段。
+- 一组子行需要独立作用域。命名组容器，在 `ui.Column().Children(...)` 内声明子行，见[推送窗口](../../../../desktop/internal/workbench/gitpush_workspace_view.go)和[重复键故障](../../../notes/implemented/bug-fix/2026-12-04-viva-duplicate-row-keys.md)。`ui.Part` 用于固定结构，`ui.Key` 用于动态数据。
+- `ui.Text`、`ui.Wrap`、`ui.Icon`、`ui.Spacer`、`ui.Divider`、`ui.Effect` 和 `ui.ContextMenu(target, items)` 不消费新名字。`Menu`、`MenuAt`、`ContextMenuAt`、`ModalWith` 和 `PopoverWith` 关闭时直接返回。给这类调用提前命名可能触发开发断言或影响下个元素，见[设置窗口故障](../../../notes/implemented/bug-fix/2026-11-21-viva-settings-and-window-shutdown.md)。
 
 ```go
-// 正确：动态列表去重 + 组容器建作用域 + 分隔线先画再命名
-ui.Column(c).Children(func() {
+ui.Part("checks")
+ui.Column().Children(func() {
 	var keys rowkey.Keys
-	for _, item := range items {
-		ui.Divider(c)
-		ui.Row(c.Key(keys.Next(item.ID))).Children(func() { /* ... */ })
+	for i, item := range items {
+		if i > 0 {
+			ui.Divider()
+		}
+		ui.Key(keys.Next(item.ID))
+		ui.Row().Children(func() { ui.Text(item.Label) })
 	}
 })
 ```
 
 ### 2. 事件通道、重绘与输入状态
 
-- **不要把 `.Changed()` 包进 `c.After(...)`**：`c.After`（底层 `Canvas.AfterPaint`）只在点击/指针事件通道排队，在键盘输入、IME 提交和方向键步进的普通重绘帧里会**静默丢弃**！响应 `ui.TextField.Changed()`、`ui.TextArea.Changed()`、`inputnumber.InputNumber.Changed()` 必须直接更新模型状态，影响同一帧其他兄弟组件时调用 `c.Canvas().RequestFrame()`（按钮 `Clicked()`、菜单选择与拖放 `Dropped()` 继续用 `c.After`；见 `.agents/notes/implemented/bug-fix/2026-12-07-viva-changed-callbacks-outside-event-pass.md`）。
+- **直接处理输入变化**。`ui.After` 仅在点击或指针事件通道排队。键盘输入、IME 提交、方向键步进可能在普通重绘帧触发 `Changed()`，此时回调会被丢弃。直接更新模型，如影响已声明的控件，再请求下一帧。按钮点击、菜单选择和拖放可以用 `ui.After` 推迟结构变化。见[故障与复现](../../../notes/implemented/bug-fix/2026-12-07-viva-changed-callbacks-outside-event-pass.md)。
+- [运行配置表单](../../../../desktop/internal/workbench/runconfig_form_view.go)的 `markRunConfigFormEdited` 直接标记修改并调用 `ui.Canvas()` 请求重绘。
 
 ```go
-// 正确：普通输入帧直接更新并请求重绘，不包 c.After
-if ui.TextField(c.Part("value"), &v, label, label).Changed() {
-	a.onFieldEdited(c, p)
-	c.Canvas().RequestFrame()
+ui.Part("value")
+if ui.TextField(&variable.value, valueLabel, valueLabel).Disabled(!ready).Changed() {
+	a.markRunConfigFormEdited(p, f)
 }
 ```
 
-- **重绘同步模型值时不要覆盖聚焦中的输入框**：调 `field.SetText(...)` 前先检查 `!editing && c.Canvas().Focused() != fieldID`，否则重绘会把用户刚敲的字洗掉（见 #2910）。
+- **重绘同步模型值时不要覆盖聚焦中的输入框**：调 `field.SetText(...)` 前先检查 `!editing && ui.Canvas().Focused() != fieldID`，否则重绘会把用户刚敲的字洗掉（见 #2910）。
 - **保存/提交期间禁用表单输入**：异步保存期间给输入框加 `.Disabled(saving)`，防止并发修改丢失（见 #2967）。
 - **`ui.Effect` 声明在输入同步之后**：先处理本帧输入变化，再声明依赖最新请求键的 `ui.Effect`，并把 `requestKey` 带入结果防止过期响应回写（见 #2948）。
 - **关闭弹层/查找栏后主动恢复焦点**：关闭按钮销毁时，仅靠模型保留旧目标 ID 不会把键盘焦点拉回原控件（如终端网格），须标记并在目标控件下一帧绘制时请求一次焦点（见 `.agents/notes/implemented/bug-fix/2026-12-04-terminal-find-shortcut-and-focus.md`）。
 
 ### 3. 布局、滚动与裁切
 
-- **可滚区域用 `ui.Scroll` / `ui.List` / `ui.Tree` 并显式 `.Scrollbars()`**：不要给普通 `ui.Column(...).MaxHeight(...)` 挂 `.Scrollbars()`，溢出时会触发 Viva scroll/bounds panic（见 #2963）；也不要漏 `.Scrollbars()`（Viva 默认不画滚动条）。
+- **可滚区域用 `ui.Scroll` / `ui.List` / `ui.Tree` 并显式 `.Scrollbars()`**：不要给普通 `ui.Column().MaxHeight(...)` 挂 `.Scrollbars()`，溢出时会触发 Viva scroll/bounds panic（见 #2963）；也不要漏 `.Scrollbars()`（Viva 默认不画滚动条）。
 - **不要在虚拟 `ui.List` 内嵌套第二个 `ui.List`**：内外列表会共用行高测量范围导致外层定位错乱；长日志或工具输出改用 `ui/textview`（支持虚拟滚动与字符级拖选复制，见 `.agents/notes/implemented/bug-fix/2026-12-12-agent-tool-output-text-viewport.md`）。
 - **窄宽度 `ui.Row` 里的徽标、计数和操作按钮必须加 `.Shrink(0)`**：否则空间不足时会把 pill/徽标压扁裁切，只让可省略的主文本收缩（见 #2968）；行内动态标签/按钮过多时设可见上限并把溢出项收进下拉菜单。
 - **热路径交给画布的字符串保持不可变**：不得用 `unsafe` 把复用缓冲转成 `string` 传给 Viva 画布。
 
 ### 4. Page 结构、测试与窗口退出
 
-- **一窗一 Page，不新写 `*ui.Frame`**：页面用 `ui.NewPage` / `func (m *model) page(c ui.C)`，面板/工具窗口/弹窗写成组件函数由窗口 Page 调用；后台工作用 `ui.Effect`，自绘控件（编辑器、终端）用 `ui.Control` + `ui.Handlers`；仅 `ui.View.Draw` 内部保留 `ui.Frame`。
+- **一窗一 Page**。参照[工作台](../../../../desktop/internal/workbench/root.go)使用 `ui.NewPage(ui.PageConfig{View: m.page})` 和 `func (m *model) page()`。面板和弹窗由页面调用，后台工作用 `ui.Effect`，自绘控件用 `ui.Control` 和 `ui.Handlers`。
 - **UI 回归测试必须跑 `-tags dev`**：Viva 的无身份叶子命名和严格属性校验只在 `dev` 构建开启，漏加 `-tags dev` 会放过真实 panic。
 - **窗口循环返回后直接收尾**：退出时直接取消存活项目、释放服务器并写恢复草稿，不要再往已停的 `OnWake` 投递 UI 回调（见 `.agents/notes/implemented/bug-fix/2026-11-21-viva-settings-and-window-shutdown.md`）。
 

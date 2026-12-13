@@ -66,7 +66,7 @@ Run 自己启动的进程还必须随附加的调试会话释放。单独发送 
 - `scripts/desktop/desktop-go.sh test ./internal/pluginservice/... ./internal/pluginbackend/... ./internal/pluginhost/... -race -count=1`。
 - ~~设置 `LITHE_JAVA_PLUGIN_MANIFEST` 指向 Java Support 的 `plugin.json` 时，`TestJavaSupportManifestOnlyLacksOtherLanesCapabilities` 用 Core 验证清单仅缺上述其他车道的能力。~~（该测试已随插件归属规则从宿主删除，同类验证归插件仓库，见 [插件的测试、功能矩阵和翻译只在插件仓库](2026-11-14-plugin-owned-tests-matrix-i18n.md)）
 
-- 设置 `LITHE_JAVA_PLUGIN_PACKAGE` 指向用插件仓库的 build-package 脚本（arm64）构建出的包目录时，`TestJavaSupportStartsJDTLSAndPublishesDiagnostics` 在 macOS 上安装包副本、启动后端、解析启动、启动 JDT LS 并收到含类型错误文件的诊断（约 15 秒，需要先下载 JDT LS 与 JDK）。
+- 迁移前曾在 macOS arm64 安装实际插件、启动后端和 JDT LS，确认收到类型错误诊断。这个端到端测试已从宿主移除，应从插件仓库按其固定的宿主或 Core 版本验证。
 
 ## 第二批宿主服务：凭据、文档与编辑器、窗口消息、浏览器、终端、内容提供者
 

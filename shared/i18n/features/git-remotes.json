@@ -1,0 +1,191 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.git.manageRemotes",
+      "description": "Git action: open the Manage Remotes dialog",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.gitignoreDone",
+      "description": "Notice after an untracked change was added to the root .gitignore",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.git.gitignoreFailed",
+      "description": "Notice when an untracked change could not be added to the root .gitignore",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.gitRemotes.title",
+      "description": "Manage Remotes dialog: title",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.description",
+      "description": "Manage Remotes dialog: what the dialog changes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.add",
+      "description": "Manage Remotes dialog: add a remote button",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.edit",
+      "description": "Manage Remotes dialog: edit the selected remote button",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.remove",
+      "description": "Manage Remotes dialog: remove the selected remote button and confirmation",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.close",
+      "description": "Manage Remotes dialog: close button",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.empty",
+      "description": "Manage Remotes dialog: the repository has no remotes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.loading",
+      "description": "Manage Remotes dialog: the remotes are being read",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.loadFailed",
+      "description": "Manage Remotes dialog: the remotes could not be read",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.gitRemotes.addTitle",
+      "description": "Remote form: title when adding",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.editTitle",
+      "description": "Remote form: title when editing",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.name",
+      "description": "Remote form: name field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.url",
+      "description": "Remote form: URL field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.urlPlaceholder",
+      "description": "Remote form: URL field example",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.removeTitle",
+      "description": "Remove remote confirmation: title",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.removeDescription",
+      "description": "Remove remote confirmation: what removing deletes",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.git.manageRemotes": "Manage Remotes…",
+      "desktop.git.gitignoreDone": "Added {path} to .gitignore.",
+      "desktop.git.gitignoreFailed": "Could not add the item to .gitignore: {reason}",
+      "desktop.gitRemotes.title": "Git Remotes",
+      "desktop.gitRemotes.description": "The remotes of this repository. Fetch, pull and push reach them by name.",
+      "desktop.gitRemotes.add": "Add Remote",
+      "desktop.gitRemotes.edit": "Edit Remote",
+      "desktop.gitRemotes.remove": "Remove Remote",
+      "desktop.gitRemotes.close": "Close",
+      "desktop.gitRemotes.empty": "This repository has no remotes.",
+      "desktop.gitRemotes.loading": "Reading remotes…",
+      "desktop.gitRemotes.loadFailed": "Could not read the remotes: {reason}",
+      "desktop.gitRemotes.addTitle": "Add Remote",
+      "desktop.gitRemotes.editTitle": "Edit Remote",
+      "desktop.gitRemotes.name": "Name",
+      "desktop.gitRemotes.url": "URL",
+      "desktop.gitRemotes.urlPlaceholder": "https://example.com/owner/repository.git",
+      "desktop.gitRemotes.removeTitle": "Remove Remote?",
+      "desktop.gitRemotes.removeDescription": "Its remote-tracking branches and settings are deleted too. The remote repository itself is not changed."
+    },
+    "zh-CN": {
+      "desktop.git.manageRemotes": "管理远程…",
+      "desktop.git.gitignoreDone": "已将 {path} 添加到 .gitignore。",
+      "desktop.git.gitignoreFailed": "无法添加到 .gitignore：{reason}",
+      "desktop.gitRemotes.title": "Git 远程",
+      "desktop.gitRemotes.description": "此仓库的远程。获取、拉取和推送按名称连接它们。",
+      "desktop.gitRemotes.add": "添加远程",
+      "desktop.gitRemotes.edit": "编辑远程",
+      "desktop.gitRemotes.remove": "移除远程",
+      "desktop.gitRemotes.close": "关闭",
+      "desktop.gitRemotes.empty": "此仓库没有远程。",
+      "desktop.gitRemotes.loading": "正在读取远程…",
+      "desktop.gitRemotes.loadFailed": "无法读取远程：{reason}",
+      "desktop.gitRemotes.addTitle": "添加远程",
+      "desktop.gitRemotes.editTitle": "编辑远程",
+      "desktop.gitRemotes.name": "名称",
+      "desktop.gitRemotes.url": "URL",
+      "desktop.gitRemotes.urlPlaceholder": "https://example.com/owner/repository.git",
+      "desktop.gitRemotes.removeTitle": "移除远程？",
+      "desktop.gitRemotes.removeDescription": "它的远程跟踪分支和设置也会被删除。远程仓库本身不受影响。"
+    }
+  }
+}

@@ -243,6 +243,7 @@ func (a *App) workbench() {
 	open := a.chrome.open
 	a.syncWindowTitle()
 	a.layout.capture()
+	a.syncShellLayout()
 	// The strip of project tabs, when the window has several projects, takes its height from
 	// the main column.
 	a.layout.insetH = titleBarHeight + statusBarHeight + a.sessions.stripHeight()

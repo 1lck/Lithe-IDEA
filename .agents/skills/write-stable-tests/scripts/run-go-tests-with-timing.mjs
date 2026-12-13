@@ -115,9 +115,10 @@ export async function run(options, { runProcessImpl = runProcess, outputLimitByt
         details: "The package failed without an individual test failure; inspect the raw log." });
     }
   }
-  if (records.length === 0 || malformed || result.timedOut || overflow || result.code !== 0 || !result.terminationConfirmed) {
+  const allSkipped = records.length > 0 && records.every((record) => record.status === "skipped");
+  if (records.length === 0 || allSkipped || malformed || result.timedOut || overflow || result.code !== 0 || !result.terminationConfirmed) {
     records.push({ name: "Go test runner", suite: "Go test runner", status: "error", durationMs: 0,
-      details: `exit=${result.code} signal=${result.signal} timeout=${result.timedOut} outputLimit=${overflow} malformed=${malformed} terminationConfirmed=${result.terminationConfirmed}` });
+      details: `exit=${result.code} signal=${result.signal} timeout=${result.timedOut} outputLimit=${overflow} malformed=${malformed} allSkipped=${allSkipped} terminationConfirmed=${result.terminationConfirmed}` });
   }
   const report = { schemaVersion: 1, runner: "go", platform: process.platform, startedAt,
     command: [options.command, ...options.commandArguments], warnMs: options.warnMs, maxMs: options.maxMs,

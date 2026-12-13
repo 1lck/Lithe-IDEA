@@ -585,9 +585,7 @@ func (a *App) pluginOutputView(p *project) {
 	}
 	state.selected = output.id
 	split := &p.panels.runSplit
-	if split.Ratio <= 0 {
-		split.Ratio = runTreeRatio
-	}
+	a.splitRatio("run.tree", split, runTreeRatio)
 	var list, console ui.Box
 	ui.Row().Fill().Clip().Children(func() {
 		ui.Part("channels")
@@ -654,11 +652,8 @@ func (a *App) pluginOutputConsole(p *project, output *pluginOutput) {
 	}
 	scope := "plugin:" + output.id
 	menu := &outputMenu{
-		key: scope,
-		all: output.buffer.all,
-		find: func() {
-			a.openOutputFind(&output.find, &output.view, ui.Canvas().Focused(), surfaceContextMenu)
-		},
+		key:        scope,
+		all:        output.buffer.all,
 		clear:      output.clear,
 		wrap:       a.runWrap,
 		toggleWrap: a.toggleRunWrapFromMenu,
@@ -672,13 +667,7 @@ func (a *App) pluginOutputConsole(p *project, output *pluginOutput) {
 		a.outputListWithScroll(p, &output.view, scope, a.text.Build.Output, &output.buffer, 0, a.runWrap, &output.scrollToEnd, &output.find, menu).Grow(1)
 	})
 	ui.Divider()
-	a.runConsoleActions(output.buffer.empty(), output.find.open, func() {
-		if output.find.open {
-			a.closeOutputFind(&output.find, surfaceButton)
-			return
-		}
-		a.openOutputFind(&output.find, &output.view, ui.Canvas().Focused(), surfaceButton)
-	}, func() {
+	a.runConsoleActions(output.buffer.empty(), &output.find, &output.view, func() {
 		output.view.ScrollToEnd()
 		output.scrollToEnd = true
 	}, output.clear)

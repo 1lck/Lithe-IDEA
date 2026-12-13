@@ -2,6 +2,8 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
+import { packageNames, packageTargets } from "../../ci/common/desktop-packages.mjs";
 
 import { validateStableReleaseNotes } from "./validate-stable-release-notes.mjs";
 
@@ -100,4 +102,27 @@ test("ignores required-looking headings inside fenced code blocks", () => {
     () => validateStableReleaseNotes(fencedHeadings, "fenced.md"),
     /required heading "## English" must appear exactly once; found 0/,
   );
+});
+
+test("both template languages point to the tagged artifacts for every Desktop Release target", () => {
+  const version = "1.2.3";
+  const root = "https://github.com/1lck/Lithe-IDEA";
+  const notes = readFileSync(new URL("../../../docs/releases/TEMPLATE.md", import.meta.url), "utf8")
+    .replaceAll("{version}", version).replaceAll("{previous_version}", "1.2.2");
+  validateStableReleaseNotes(notes);
+  const languages = notes.split(/^## (?:中文|English)\r?$/m).slice(1);
+  assert.equal(languages.length, 2);
+  for (const language of languages) {
+    const links = [...language.matchAll(/\]\((https:\/\/[^)]+)\)/g)].map((match) => match[1]);
+    assert.ok(links.includes(root + "/compare/desktop-v1.2.2...desktop-v" + version));
+    assert.ok(links.includes(root + "/releases/tag/desktop-v" + version));
+    const downloads = links.filter((url) => url.includes("/releases/download/"));
+    const url = (name) => root + "/releases/download/desktop-v" + version + "/" + name;
+    const assets = new Set(packageNames(version).map(url));
+    for (const link of downloads) assert.ok(assets.has(link), "unknown asset " + link);
+    for (const { os, arch } of packageTargets) {
+      const names = packageNames(version, os, arch);
+      assert.ok(names.some((name) => downloads.includes(url(name))), os + "/" + arch + " is missing");
+    }
+  }
 });

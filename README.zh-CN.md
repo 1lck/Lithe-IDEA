@@ -280,7 +280,7 @@ node scripts/i18n/generate-i18n.mjs --check
 ```
 
 - 插件契约与 SDK 改动请在 [Lithe-core-rust](https://github.com/Lithe-IDEA/Lithe-core-rust) 仓库验证；插件业务与测试请在对应插件仓库运行。
-- 贡献代码前请先阅读 [AGENTS.md](./AGENTS.md) 与其中的开发规范，并在 PR 中说明验证范围与平台状态。
+- 提交、评审或合入 PR 前请阅读[贡献流程](./CONTRIBUTING.md)。Agent 的开发规范从 [AGENTS.md](./AGENTS.md) 进入。
 
 </details>
 

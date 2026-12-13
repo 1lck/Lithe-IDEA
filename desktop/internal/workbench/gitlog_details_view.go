@@ -23,6 +23,7 @@ import (
 // drawLogDetails declares the details pane: the changed files over the commit details.
 func (a *App) drawLogDetails(p *project) ui.Box {
 	v := &a.logView
+	a.split(layoutGitLogFiles, &v.filesSplit, logFilesHeight)
 	return ui.Column().FillHeight().Clip().Background(a.colors.Editor).Children(func() {
 		a.drawLogFiles(p).Height(v.filesSplit.Pos).Shrink(0)
 		ui.Splitter(&v.filesSplit).Mins(logFilesMin, logCommitMin).Label(a.text.Panel.Resize)

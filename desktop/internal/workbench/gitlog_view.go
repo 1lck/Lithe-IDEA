@@ -32,6 +32,7 @@ func (a *App) logPageView() {
 	}
 	// What the splitter was dragged to in the last paint is the details' width now.
 	v.capture()
+	a.chosenSize(layoutGitLogDetails, &v.detailWidth, v.detailSplit.Dragging())
 	v.hasBody, v.details = false, false
 	p := a.project
 	if p == nil {
@@ -49,6 +50,7 @@ func (a *App) logPageView() {
 		} else {
 			a.drawLogStripe(p)
 			ui.Divider()
+			a.split(layoutGitLogRefs, &v.refSplit, logRefsWidth)
 			a.drawLogReferences(p).Width(v.refSplit.Pos).Shrink(0)
 			ui.Splitter(&v.refSplit).Mins(logRefsMin, logCommitsMin).Label(a.text.Panel.Resize)
 		}
@@ -924,18 +926,28 @@ func (a *App) drawLogList(p *project) {
 	if l.hasMore || l.loadingMore || l.limitReached || l.projFailed {
 		total++
 	}
+	a.syncLogColumns()
 	a.syncLogRootColumn(ui.Canvas(), p)
 	v.graphHover.rows = v.graphHover.rows[:0]
 	v.hoveredGraphArrow, v.focusedGraphArrow = logGraphArrowHighlight{}, logGraphArrowHighlight{}
 	if ui.Canvas().Pressed().IsZero() {
 		v.pressedGraphArrow = logGraphArrowPress{}
 	}
-	area := ui.List(&v.commits, total, func(row ui.ListRow) {
-		if row.Index == focusRow {
-			ui.Canvas().RequestFocusOnce(row.ID)
-		}
-		a.drawLogRow(p, rows, row)
-	}).Scrollbars().Grow(1).FillWidth().DrawOver(v.graphHoverDraw)
+	if v.columns.listDraw == nil {
+		v.columns.listDraw = func(d *ui.DrawContext) { v.columns.listX = d.Rect.X }
+	}
+	var area ui.Box
+	// The edges of the columns lie over the list, in a stack with it.
+	ui.Stack().Grow(1).FillWidth().MinHeight(0).Draw(v.columns.listDraw).Children(func() {
+		ui.Part("commits")
+		area = ui.List(&v.commits, total, func(row ui.ListRow) {
+			if row.Index == focusRow {
+				ui.Canvas().RequestFocusOnce(row.ID)
+			}
+			a.drawLogRow(p, rows, row)
+		}).Scrollbars().Fill().DrawOver(v.graphHoverDraw)
+		a.drawLogColumnGrips(ui.Canvas())
+	})
 	if v.commits.Changed() {
 		if i := v.commits.Selected(); i >= 0 && i < n {
 			a.selectCommit(p, rows[i].CommitHash)

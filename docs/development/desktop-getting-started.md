@@ -254,10 +254,10 @@ make run
 | `make run` / `make dev` | 编译开发版（`dev` 标签）并启动 |
 | `make build` | 只编译开发版，输出到 `.artifacts/desktop/bin/lithe[.exe]` |
 | `make core` | 只编译并暂存 debug 版 Rust 内核 |
-| `make test` | 运行全部 Go 测试 |
-| `make vet` | 运行 `go vet` |
+| `make test` | 全包按默认标签测试，再对 Makefile 列出的包追加 `dev` 测试 |
+| `make vet` | 分别用默认标签和 `dev` 运行 `go vet` |
 | `make fmt` / `make fmt-check` | 用 `gofmt` 格式化全部文件 / 只列出需要格式化的文件 |
-| `make check` | `fmt-check`、`vet` 和 `test`，与 macOS CI 车道相同 |
+| `make check` | 运行三平台 CI 共用的 [check.sh](../../scripts/desktop/check.sh)，按平台与构建标签分组 |
 | `make package NO_SIGN=1` | 编译不带 `dev` 标签的发布版，并打包到 `dist/desktop/<os>-<arch>/` |
 | `make version` | 打印 `desktop/viva.toml` 中的版本号 |
 | `make clean` | 删除客户端构建和安装包（保留 Rust 内核缓存） |
@@ -265,8 +265,10 @@ make run
 只跑某个包或某个测试时，直接调用 `desktop-go.sh`。它会自己切换到 `desktop/` 目录，所以包路径相对于 `desktop/`：
 
 ```bash
-scripts/desktop/desktop-go.sh test ./internal/editor -run TestName -count=1
+./scripts/desktop/desktop-go.sh test -tags dev -count=1 -run '^TestName$' ./internal/workbench
 ```
+
+把 `TestName` 换成实际测试名，确认测试被选中。UI 改动另按[界面验证要求](../../.agents/skills/develop-lithe/SKILL.md#ui-改动必须提供无头截图证据)核验无头截图和原生交互。
 
 常用环境变量：
 
@@ -285,7 +287,7 @@ LITHE_CORE_RUST_DIR=$HOME/Dev/Lithe-core-rust make -C desktop run
 
 打包说明：
 
-- `make package` 默认产出 macOS 的 `app,zip,dmg`、Windows 的 `nsis,zip`、Linux 的 `tar.gz,deb`；用 `FORMAT=zip` 等只生成指定格式。
+- `make package` 默认产出 macOS 的 `app,zip,dmg`、Windows 的 `nsis,zip`、Linux 的 `tar.gz,deb,rpm`；用 `FORMAT=zip` 等只生成指定格式。
 - 在 Apple 芯片的 Mac 上打 Intel 包：先在仓库目录里运行 `rustup target add x86_64-apple-darwin`，再 `make package ARCH=amd64 NO_SIGN=1`。
 - Windows 生成 NSIS 安装包需要 NSIS（`choco install nsis -y`）。
 
@@ -298,7 +300,7 @@ tasklist //FI "IMAGENAME eq lithe.exe"        # Windows（Git Bash）
 
 ## 七、开发版的数据目录
 
-`dev` 标签只给 Dock 图标加 “Dev” 角标，**开发版和已安装的正式版 Lithe Desktop 读写同一套偏好、插件和日志目录**。调试会改写偏好或插件的功能前，先备份下表中的目录。
+`dev` 标签启用 Viva 属性检查，影响 Dock 角标和更新渠道判断。**开发版和已安装的正式版 Lithe Desktop 读写同一套偏好、插件和日志目录**。调试会改写偏好或插件的功能前，先备份下表中的目录。
 
 | 内容 | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -310,13 +312,11 @@ Linux 的偏好目录和插件目录按 `$XDG_CONFIG_HOME` 解析，表中是未
 
 ## 八、在多个 worktree 中开发
 
-- 每个 worktree 有自己的 `.artifacts/desktop/`（Rust 内核检出、Cargo 输出和暂存库），新 worktree 第一次构建要完整编译一次 Rust 内核。两个 worktree 的 Core 固定版本、Viva 版本、平台和工具链都相同时，可以在 macOS 用 `cp -cR <已有 worktree>/.artifacts/desktop <新 worktree>/.artifacts/` 克隆一份再构建，构建脚本只重编 Core 自己的 crate；不要用链接或让两个 worktree 共用同一个目录。
-- Cargo 的 crate 下载缓存（`~/.cargo/registry`）、Go 的模块缓存和构建缓存是所有 worktree 共用的全局缓存，新 worktree 不会重复下载依赖。不要为某个 worktree 另设 `GOCACHE`、`GOMODCACHE` 或 `CARGO_HOME`，也不要清空它们。新 worktree 第一次编译仍会重编 `desktop/` 下的包和 cgo 包，这是正常现象。
-- 详细说明见 [`docs/ci-builds.md` 的“独立工作树的本地编译”](../ci-builds.md#独立工作树的本地编译)。
+先按[检出与缓存规则](../../.agents/skills/develop-lithe/references/checkout-and-cache.md)选择空闲检出。工作树各自拥有 `.artifacts/desktop/`，只有依赖版本、工具链、平台和架构匹配且没有本地 Core 覆盖时才能按规则复制。不得复制运行时数据或共享同一编译目录。Go 和 Cargo 的全局缓存保持原位。各类资源的生命周期见[独立工作树的本地编译](../ci-builds.md#独立工作树的本地编译)。
 
 ## 九、提交前检查
 
-在本地运行与 CI 相同的检查：
+以下是桌面改动常用的本地检查。按[验证与交付](../../.agents/skills/develop-lithe/SKILL.md#十一验证与交付)选择专项检查，测试代码还要遵循 [write-stable-tests](../../.agents/skills/write-stable-tests/SKILL.md)。
 
 ```bash
 make -C desktop check                                      # gofmt、vet 和测试
@@ -328,7 +328,7 @@ node scripts/i18n/generate-i18n.mjs --check                # i18n 生成结果�
 - 新增或修改界面文案时，先在 `shared/i18n/` 补齐中英词条，再运行 `node scripts/i18n/generate-i18n.mjs`，规则见 [`shared/i18n/README.md`](../../shared/i18n/README.md)。
 - 改动工作台窗口中影响启动、打开项目、项目树、搜索、控制台输出、Agent 对话或输入的代码时，按 [工作台性能基线](../../.agents/skills/develop-lithe/references/workbench-performance.md) 在改动前后各运行一次 `scripts/desktop/perf/workbench-bench.sh`。
 - 改动编辑器模块（`desktop/internal/editor/**`、`desktop/internal/editorview/**`）时，按 [编辑器性能基线](../../.agents/skills/develop-lithe/references/editor-performance.md) 在改动前后各运行一次 `scripts/desktop/perf/editor-bench.sh run`，把对比写进 PR 说明。
-- PR 默认以 Draft 提交，Draft 只运行 Linux 检查；本地验证通过、可以评审时再用 `gh pr ready` 触发完整 CI。
+- `desktop/` 有变更时核对[功能矩阵](platform-parity.md)。提交后自审完整差异，按[贡献流程](../../CONTRIBUTING.md)准备 Draft、独立评审和当前提交的 CI 证据。
 
 ## 十、常见问题
 

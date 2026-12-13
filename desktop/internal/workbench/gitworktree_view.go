@@ -37,9 +37,7 @@ func (a *App) worktreePageView() {
 		return
 	}
 	v := &a.worktreeView
-	if v.split.Pos == 0 {
-		v.split.Pos = worktreeListWidth
-	}
+	a.split("git.worktrees.list", &v.split, worktreeListWidth)
 	v.commit.begin()
 	ui.Column().Fill().Background(a.colors.Editor).Children(func() {
 		if !a.drawCommitStatus(p) {
@@ -525,7 +523,7 @@ func (a *App) drawWorktreeChanges(p *project, w core.GitWorktree) {
 			}
 		})
 	}
-	a.drawCommitBody(&a.worktreeView.commit, list, func() ui.Box {
+	a.drawCommitBody(&a.worktreeView.commit, "git.worktrees.commit", list, func() ui.Box {
 		if p.projectCheckout(w.Path) {
 			return a.drawCommitArea(p)
 		}
