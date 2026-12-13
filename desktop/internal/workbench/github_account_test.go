@@ -200,72 +200,97 @@ func TestNewHarnessIsolatesGitHubCredentialsAcrossTabs(t *testing.T) {
 	}
 }
 
-// Opening a second project tab reads GitHub credentials exclusively from the injected store and
-// releases its background task once the store returns.
-func TestSecondTabLoadsGitHubAccountFromInjectedCredentials(t *testing.T) {
-	backend := newBlockingCredentialBackend(t)
-	h, alpha, beta := newGitHubCredentialHarness(t, &testKernel{Client: core.NewClient()}, backend)
+// Opening a second project tab shares the window's GitHub account without reading the
+// credential store again, and sign-in/sign-out stays synchronized across every tab.
+func TestSecondTabSharesGitHubAccountWithoutReloadingCredentials(t *testing.T) {
+	service := credentials.Service(githubCredentialPlugin)
+	backend := &memoryCredentialBackend{
+		items: map[string]string{service + "|" + githubCredentialKey: "tok-shared"},
+	}
+	counting := &countingCredentialBackend{Backend: backend}
+	h, alpha, beta := newGitHubCredentialHarness(t, &testKernel{Client: core.NewClient()}, counting)
+	h.app.github.mu.Lock()
+	h.app.github.client = &deviceFlowClientStub{
+		doFn: func(_ context.Context, req core.GitHubRequest, token string) (json.RawMessage, error) {
+			if req.Operation != "currentUser" || token != "tok-shared" {
+				return nil, errors.New("unexpected validation request")
+			}
+			return json.RawMessage(`{"login":"octocat"}`), nil
+		},
+	}
+	h.app.github.mu.Unlock()
+
+	h.app.loadGitHubAccount()
+	h.settle()
+	if got := counting.gets(); got != 1 {
+		t.Fatalf("initial loadGitHubAccount Get count = %d, want 1", got)
+	}
+
 	h.open(alpha)
 	h.app.sessions.openTab(beta)
-
-	want := [2]string{credentials.Service(githubCredentialPlugin), githubCredentialKey}
-	if got := awaitCredentialStart(t, backend.started, 5*time.Second); got != want {
-		t.Fatalf("credential Get called with %v, want %v", got, want)
-	}
-	tab2 := h.app.sessions.active
-	if tab2 == h.app || tab2.tasks.running.Count() == 0 {
-		t.Fatalf("expected active second tab with running credential load task, got same=%v running=%d", tab2 == h.app, tab2.tasks.running.Count())
-	}
-
-	backend.unblock()
-	backend.waitExited(t, 2*time.Second)
 	h.settleTabs()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	if err := tab2.tasks.running.WaitContext(ctx); err != nil {
-		t.Fatalf("tab2 background tasks did not finish after unblock: %v", err)
+	tab2 := h.app.sessions.active
+	if tab2 == h.app {
+		t.Fatal("openTab did not open a second tab")
 	}
-	if extra := len(backend.started); extra != 0 {
-		t.Fatalf("unexpected extra credential Get calls: %d", extra)
+	if got := counting.gets(); got != 1 {
+		t.Fatalf("opening a second project tab triggered extra credential Get calls: total = %d, want 1", got)
+	}
+	if snap := tab2.githubAccountSnapshot(); !snap.connected || snap.login != "octocat" || tab2.githubToken() != "tok-shared" {
+		t.Fatalf("second tab did not share loaded GitHub account: snapshot=%+v token=%q", snap, tab2.githubToken())
+	}
+
+	tab2.signOutGitHub()
+	h.settleTabs()
+	if snap := h.app.githubAccountSnapshot(); snap.connected || snap.login != "" || h.app.githubToken() != "" {
+		t.Fatalf("first tab did not reflect sign-out from second tab: snapshot=%+v token=%q", snap, h.app.githubToken())
 	}
 }
 
-// Closing a tab or shutting down the window cancels an in-flight GitHub credential load so
-// teardown never blocks on a slow or stalled credential store.
+type countingCredentialBackend struct {
+	credentials.Backend
+	mu       sync.Mutex
+	getCount int
+}
+
+func (c *countingCredentialBackend) Get(service, account string) (string, error) {
+	c.mu.Lock()
+	c.getCount++
+	c.mu.Unlock()
+	return c.Backend.Get(service, account)
+}
+
+func (c *countingCredentialBackend) gets() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.getCount
+}
+
+// Closing the window cancels an in-flight shared GitHub credential load so teardown never blocks
+// on a slow or stalled credential store, while closing a sibling tab leaves the window's load intact.
 func TestGitHubAccountLoadCancelsOnTabCloseAndShutdown(t *testing.T) {
-	t.Run("tabClose", func(t *testing.T) {
+	t.Run("siblingTabCloseKeepsWindowLoad", func(t *testing.T) {
 		backend := newBlockingCredentialBackend(t)
 		h, alpha, beta := newGitHubCredentialHarness(t, &testKernel{Client: core.NewClient()}, backend)
 		h.open(alpha)
-		h.app.sessions.openTab(beta)
+		h.app.loadGitHubAccount()
 		awaitCredentialStart(t, backend.started, 5*time.Second)
 
+		h.app.sessions.openTab(beta)
 		tab2 := h.app.sessions.active
 		tab2.closeProject()
 		h.await("second tab to close", func() bool { return len(h.app.sessions.list) == 1 })
 
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		if err := tab2.tasks.running.WaitContext(ctx); err != nil {
-			t.Fatalf("closing tab did not cancel in-flight loadGitHubAccount: %v", err)
+		if h.app.tasks.running.Count() == 0 {
+			t.Fatal("closing a sibling tab cancelled the window's in-flight loadGitHubAccount")
 		}
-	})
-
-	t.Run("disposeTabs", func(t *testing.T) {
-		backend := newBlockingCredentialBackend(t)
-		h, alpha, beta := newGitHubCredentialHarness(t, &testKernel{Client: core.NewClient()}, backend)
-		h.open(alpha)
-		h.app.sessions.openTab(beta)
-		awaitCredentialStart(t, backend.started, 5*time.Second)
-
-		tab2 := h.app.sessions.active
-		h.disposeTabs()
-
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		if err := tab2.tasks.running.WaitContext(ctx); err != nil {
-			t.Fatalf("disposeTabs did not cancel in-flight loadGitHubAccount: %v", err)
+		if extra := len(backend.started); extra != 0 {
+			t.Fatalf("opening a sibling tab triggered %d extra credential Get calls", extra)
 		}
+
+		backend.unblock()
+		backend.waitExited(t, 2*time.Second)
+		h.settleTabs()
 	})
 
 	t.Run("shutdownSessions", func(t *testing.T) {
@@ -273,16 +298,16 @@ func TestGitHubAccountLoadCancelsOnTabCloseAndShutdown(t *testing.T) {
 		h, alpha, beta := newGitHubCredentialHarness(t, &testKernel{Client: core.NewClient()}, backend)
 		h.open(alpha)
 		h.app.sessions.openTab(beta)
+		h.app.loadGitHubAccount()
 		awaitCredentialStart(t, backend.started, 5*time.Second)
 
-		tab2 := h.app.sessions.active
 		start := time.Now()
 		h.app.shutdownSessions()
 		if elapsed := time.Since(start); elapsed >= 2*time.Second {
 			t.Fatalf("shutdownSessions took %v waiting on blocked loadGitHubAccount", elapsed)
 		}
-		if got := tab2.tasks.running.Count(); got != 0 {
-			t.Fatalf("tab2 running tasks = %d after shutdownSessions, want 0", got)
+		if got := h.app.tasks.running.Count(); got != 0 {
+			t.Fatalf("first tab running tasks = %d after shutdownSessions, want 0", got)
 		}
 	})
 
@@ -301,33 +326,41 @@ func TestGitHubAccountLoadCancelsOnTabCloseAndShutdown(t *testing.T) {
 	})
 }
 
-// Workspace session restore and opening a remote tab both use windowSessions.options and inherit
-// the injected GitHub credential store.
-func TestOpenRemoteTabAndWorkspaceRestoreUseInjectedGitHubCredentials(t *testing.T) {
-	want := [2]string{credentials.Service(githubCredentialPlugin), githubCredentialKey}
-
+// Workspace session restore and opening a remote tab share the window's GitHub account without
+// reading the credential store again for each tab.
+func TestOpenRemoteTabAndWorkspaceRestoreShareGitHubAccount(t *testing.T) {
 	t.Run("restoreProjects", func(t *testing.T) {
-		backend := newBlockingCredentialBackend(t)
-		backend.unblock()
-		h, alpha, beta := newGitHubCredentialHarness(t, &testKernel{Client: core.NewClient()}, backend)
+		counting := &countingCredentialBackend{Backend: &memoryCredentialBackend{}}
+		h, alpha, beta := newGitHubCredentialHarness(t, &testKernel{Client: core.NewClient()}, counting)
+		h.app.github.mu.Lock()
+		h.app.github.connected, h.app.github.login, h.app.github.token = true, "octocat", "tok-restored"
+		h.app.github.mu.Unlock()
+
 		h.app.sessions.restoreProjects([]string{alpha, beta}, beta)
-		if got := awaitCredentialStart(t, backend.started, 5*time.Second); got != want {
-			t.Fatalf("restoreProjects credential Get = %v, want %v", got, want)
-		}
 		h.settleTabs()
 		if len(h.app.sessions.list) != 2 {
 			t.Fatalf("restored tabs = %d, want 2", len(h.app.sessions.list))
 		}
-		if h.app.sessions.list[1].github.credentials != h.app.github.credentials {
+		if got := counting.gets(); got != 0 {
+			t.Fatalf("restoreProjects triggered %d credential Get calls, want 0", got)
+		}
+		restored := h.app.sessions.list[1]
+		if restored.github.credentials != h.app.github.credentials {
 			t.Fatal("restored tab did not inherit githubCredentials")
+		}
+		if snap := restored.githubAccountSnapshot(); !snap.connected || snap.login != "octocat" || restored.githubToken() != "tok-restored" {
+			t.Fatalf("restored tab did not share window GitHub account: snapshot=%+v token=%q", snap, restored.githubToken())
 		}
 	})
 
 	t.Run("openRemoteTab", func(t *testing.T) {
-		backend := newBlockingCredentialBackend(t)
-		backend.unblock()
+		counting := &countingCredentialBackend{Backend: &memoryCredentialBackend{}}
 		k := &remoteHostKernel{testKernel: &testKernel{Client: core.NewClient()}}
-		h, alpha, _ := newGitHubCredentialHarness(t, k, backend)
+		h, alpha, _ := newGitHubCredentialHarness(t, k, counting)
+		h.app.github.mu.Lock()
+		h.app.github.connected, h.app.github.login, h.app.github.token = true, "octocat", "tok-remote"
+		h.app.github.mu.Unlock()
+
 		timers := &remoteTimers{}
 		anchor := filepath.Join(t.TempDir(), remoteplaceholder.AnchorName)
 		h.app.remoteBundle = func() (remoteserver.Bundle, error) {
@@ -352,12 +385,16 @@ func TestOpenRemoteTabAndWorkspaceRestoreUseInjectedGitHubCredentials(t *testing
 			root:         remoteplaceholder.Root(anchor, "conn-1", remoteTestHome+"/project"),
 		}
 		h.app.sessions.openRemoteTab(h.app, target)
-		if got := awaitCredentialStart(t, backend.started, 5*time.Second); got != want {
-			t.Fatalf("openRemoteTab credential Get = %v, want %v", got, want)
-		}
 		h.settleTabs()
 		if len(h.app.sessions.list) != 2 || h.app.sessions.active.project == nil || h.app.sessions.active.project.remote == nil {
 			t.Fatalf("openRemoteTab did not open remote project tab: tabs=%d", len(h.app.sessions.list))
+		}
+		if got := counting.gets(); got != 0 {
+			t.Fatalf("openRemoteTab triggered %d credential Get calls, want 0", got)
+		}
+		remoteTab := h.app.sessions.active
+		if snap := remoteTab.githubAccountSnapshot(); !snap.connected || snap.login != "octocat" || remoteTab.githubToken() != "tok-remote" {
+			t.Fatalf("remote tab did not share window GitHub account: snapshot=%+v token=%q", snap, remoteTab.githubToken())
 		}
 	})
 }

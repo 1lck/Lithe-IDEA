@@ -72,7 +72,7 @@ type githubAccount struct {
 // githubSecrets returns the credential store GitHub sign-in reads, writes and deletes its
 // token in, falling back to the platform store in production.
 func (a *App) githubSecrets() *credentials.Store {
-	g := &a.github
+	g := a.github
 	g.mu.Lock()
 	store := g.credentials
 	g.mu.Unlock()
@@ -104,7 +104,7 @@ func githubClientID() string {
 
 // githubAPI is the client that plans and sends GitHub requests, made once with the kernel.
 func (a *App) githubAPI() githubClient {
-	g := &a.github
+	g := a.github
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.client == nil {
@@ -123,10 +123,10 @@ func (g *githubAccount) cancelLoadLocked() {
 	g.loadGen++
 }
 
-// cancelGitHubAccount stops any GitHub credential read or sign-in in progress when a tab or
-// window closes, so teardown never waits on the platform credential store or network.
+// cancelGitHubAccount stops any GitHub credential read or sign-in in progress when the window
+// closes, so teardown never waits on the platform credential store or network.
 func (a *App) cancelGitHubAccount() {
-	g := &a.github
+	g := a.github
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.cancelLoadLocked()
@@ -146,7 +146,7 @@ func (a *App) loadGitHubAccount() {
 		return
 	}
 	secrets := a.githubSecrets()
-	g := &a.github
+	g := a.github
 	g.mu.Lock()
 	g.cancelLoadLocked()
 	gen := g.loadGen
@@ -179,7 +179,7 @@ func (a *App) loadGitHubAccount() {
 			return nil
 		}
 		return func(a *App) {
-			g := &a.github
+			g := a.github
 			g.mu.Lock()
 			defer g.mu.Unlock()
 			if g.loadGen != gen {
@@ -212,7 +212,7 @@ func (a *App) startGitHubSignIn() {
 	secrets := a.githubSecrets()
 	clientID := githubClientID()
 	open := openURL
-	g := &a.github
+	g := a.github
 	g.mu.Lock()
 	if client == nil || g.phase != githubIdle {
 		g.mu.Unlock()
@@ -276,7 +276,7 @@ func (a *App) startGitHubSignIn() {
 // shown. An answer from a sign-in that was replaced is dropped.
 func (a *App) finishGitHubSignIn(gen int, token, login string, err error) func(*App) {
 	return func(a *App) {
-		g := &a.github
+		g := a.github
 		g.mu.Lock()
 		defer g.mu.Unlock()
 		if g.gen != gen {
@@ -308,7 +308,7 @@ func githubFailure(language i18n.Language, err error) string {
 
 // cancelGitHubSignIn stops the sign-in in progress.
 func (a *App) cancelGitHubSignIn() {
-	g := &a.github
+	g := a.github
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.cancel != nil {
@@ -323,7 +323,7 @@ func (a *App) signOutGitHub() {
 	a.cancelGitHubAccount()
 	a.performed("github.signOut", surfaceButton)
 	secrets := a.githubSecrets()
-	g := &a.github
+	g := a.github
 	g.mu.Lock()
 	g.token, g.login, g.connected, g.err = "", "", false, ""
 	g.mu.Unlock()
@@ -353,7 +353,7 @@ type githubSnapshot struct {
 // GitHub requests; githubAPI takes the account's lock itself, so it is asked first.
 func (a *App) githubAccountSnapshot() githubSnapshot {
 	available := a.githubAPI() != nil
-	g := &a.github
+	g := a.github
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return githubSnapshot{

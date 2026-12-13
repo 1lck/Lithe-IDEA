@@ -320,7 +320,6 @@ func (s *windowSessions) openTabWith(path string, prepare func(*App)) {
 	s.mu.Unlock()
 	s.activate(a)
 	a.reloadPluginLanguages()
-	a.loadGitHubAccount()
 	if prepare != nil {
 		prepare(a)
 	}
@@ -340,7 +339,6 @@ func (s *windowSessions) openRemoteTab(from *App, target remoteTarget) {
 	s.mu.Unlock()
 	s.activate(a)
 	a.reloadPluginLanguages()
-	a.loadGitHubAccount()
 	a.openRemoteProject(target)
 }
 
@@ -376,7 +374,6 @@ func (s *windowSessions) leave(a *App) {
 	if activateFallback != nil {
 		s.activate(activateFallback)
 	}
-	a.cancelGitHubAccount()
 	a.unsubscribeSettings()
 	a.stopWatchingDiagnostics()
 	a.stopLSPLog()

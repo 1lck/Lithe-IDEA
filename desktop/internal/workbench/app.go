@@ -781,7 +781,7 @@ type App struct {
 	// statusPath is the navigation path at the leading end of the status bar (status_path.go).
 	statusPath statusPath
 	// github is the GitHub account and its sign-in (github_account.go).
-	github githubAccount
+	github *githubAccount
 	// network holds the proxy settings' secret store seam and policy update generation (network.go).
 	network networkState
 	// pullRequests belongs to the independent GitHub sidebar (github_prs.go).
@@ -1146,7 +1146,6 @@ func New(options Options) *App {
 	a := &App{
 		kernel:               options.Kernel,
 		trustEveryWorkspace:  options.trustEveryWorkspace,
-		github:               githubAccount{credentials: options.githubCredentials},
 		network:              networkState{credentials: options.networkCredentials},
 		documentWriter:       documentio.WriteGuarded,
 		documentLinkedWriter: documentio.WriteGuardedLinked,
@@ -1250,8 +1249,10 @@ func New(options Options) *App {
 		a.updates = first.updates
 		a.pluginAuto = first.pluginAuto
 		a.pluginRecommendations = first.pluginRecommendations
+		a.github = first.github
 	} else {
 		a.sessions = newWindowSessions(a, options)
+		a.github = &githubAccount{credentials: options.githubCredentials}
 		a.updates = newUpdater(a.settings)
 		a.pluginAuto = &pluginAutoUpdater{enabled: a.settings.AutoUpdatePlugins}
 		a.pluginRecommendations = newPluginRecommendationState()

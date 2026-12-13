@@ -153,7 +153,7 @@ func (a *App) githubOperationFailedIn(ctx context.Context, operation string, err
 
 // githubToken is the signed-in account's token, empty when none is connected.
 func (a *App) githubToken() string {
-	g := &a.github
+	g := a.github
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.token

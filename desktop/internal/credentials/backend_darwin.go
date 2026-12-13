@@ -51,11 +51,11 @@ static int lithe_kc_get(const char *service, const char *account, int noUI, unsi
 static int lithe_kc_set(const char *service, const char *account, const unsigned char *bytes, int length) {
 	CFMutableDictionaryRef query = lithe_query(service, account, 0);
 	CFDataRef data = lithe_data(bytes, length);
-	CFMutableDictionaryRef update = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-	CFDictionarySetValue(update, kSecValueData, data);
-	OSStatus status = SecItemUpdate(query, update);
-	CFRelease(update);
-	if (status == errSecItemNotFound) {
+	// Recreate the item instead of calling SecItemUpdate so macOS binds the ACL
+	// to the current binary's code signature rather than keeping an older ad-hoc
+	// build's ACL across updates.
+	OSStatus status = SecItemDelete(query);
+	if (status == errSecSuccess || status == errSecItemNotFound) {
 		CFDictionarySetValue(query, kSecValueData, data);
 		CFDictionarySetValue(query, kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly);
 		status = SecItemAdd(query, NULL);
