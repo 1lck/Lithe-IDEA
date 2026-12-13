@@ -262,6 +262,7 @@ func (a *App) debugVariablesJSON(p *project) {
 // debugVariableEdit keeps the input on the row that opened the menu.
 func (a *App) debugVariableEdit(p *project) {
 	t, e := a.text.Debug, &p.debug.vars.edit
+	node := e.node
 	ui.Key("variableEdit")
 	id := ui.ID()
 	if e.focus {
@@ -276,16 +277,16 @@ func (a *App) debugVariableEdit(p *project) {
 		*e = debugVariableEdit{}
 		return gfx.EventResult{Handled: true, Repaint: true}
 	})
-	submit := ui.Button(t.SetValue).Small().Disabled(e.pending)
+	submit := ui.Button(t.SetValue).Small().Disabled(node.writing)
 	if e.failure != "" {
 		submit.Tooltip(e.failure)
 	} else if expr := e.node.indexedExpression(e.field.Text()); expr != "" {
 		submit.Tooltip(expr)
 	}
-	if !e.pending && (submit.Clicked() || field.Submitted()) {
-		node, text := e.node, e.field.Text()
+	if !node.writing && (submit.Clicked() || field.Submitted()) {
+		text := e.field.Text()
 		ui.After(func() {
-			if a.project == p && e.node == node && !e.pending && canEditDebugVariable(&p.debug, node) {
+			if a.project == p && e.node == node && !node.writing && canEditDebugVariable(&p.debug, node) {
 				a.setDebugVariable(p, node, text)
 			}
 		})

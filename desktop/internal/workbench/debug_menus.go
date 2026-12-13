@@ -149,11 +149,11 @@ func (a *App) debugVariableMenu(name ui.Box, p *project, node *debugVarNode) {
 	ui.ContextMenu(name, func(menu *ui.MenuItems) {
 		lang := a.language()
 		menu.WidthRange(180, 260)
-		edits := canEditDebugVariable(d, node)
+		edits := !node.writing && canEditDebugVariable(d, node)
 		if edits && menu.Item(i18n.Shared(lang, "native.setValue")).Clicked() {
 			ui.After(func() {
 				a.performed("debug.variable.setValue", surfaceContextMenu)
-				if a.project != p || !canEditDebugVariable(d, node) {
+				if a.project != p || node.writing || !canEditDebugVariable(d, node) {
 					return
 				}
 				v.json, v.selected = false, node

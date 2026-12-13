@@ -161,6 +161,29 @@ func serveFixtureAdapter(input io.Reader, output io.Writer, workspace string, si
 					map[string]any{"name": "items", "value": "List(250)", "type": "List", "variablesReference": 200, "indexedVariables": 250},
 					map[string]any{"name": "label", "value": "\"x\"", "type": "string", "variablesReference": 0},
 				}})
+			case 312:
+				// No child counts and no slice support, like a large object.
+				if arguments.Count != 0 || arguments.Start != 0 || arguments.Filter != "" {
+					write(map[string]any{"type": "response", "request_seq": request.Seq, "command": request.Command, "success": false, "message": "unexpected slice"})
+					continue
+				}
+				fields := make([]any, 5000)
+				for i := range fields {
+					fields[i] = map[string]any{"name": strconv.Itoa(i), "value": "0", "evaluateName": fmt.Sprintf("os[%d]", i), "variablesReference": 0}
+				}
+				respond(map[string]any{"variables": fields})
+			case 313:
+				respond(map[string]any{"variables": []any{
+					map[string]any{"name": "outer", "value": "Box", "variablesReference": 314},
+					map[string]any{"name": "lazy", "value": "Box", "variablesReference": 315, "presentationHint": map[string]any{"lazy": true}},
+				}})
+			case 314:
+				respond(map[string]any{"variables": []any{map[string]any{"name": "inner", "value": "Box", "variablesReference": 311}}})
+			case 315:
+				respond(map[string]any{"variables": []any{
+					map[string]any{"name": "0", "value": "1", "evaluateName": "xs.get(0)"},
+					map[string]any{"name": "1", "value": "2", "evaluateName": "xs.get(1)"},
+				}})
 			case 310, 311:
 				if arguments.Count != 0 || arguments.Start != 0 || arguments.Filter != "" {
 					write(map[string]any{"type": "response", "request_seq": request.Seq, "command": request.Command, "success": false, "message": "object does not support slices"})

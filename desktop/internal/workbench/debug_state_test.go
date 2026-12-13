@@ -323,3 +323,92 @@ func TestDebugDirectIndexedEdit(t *testing.T) {
 	enter("42")
 	awaitStateWithin(t, h, 10*time.Second, "refresh on Enter", func() bool { return v.edit.node == nil && v.scopes[0].container != prior })
 }
+
+// Unpaged responses should only materialize the requested window of rows.
+func TestDebugLargeUncountedObject(t *testing.T) {
+	h, p := pausedDebugSession(t)
+	defer releaseLaunchedDebug(h, p)
+	obj := &debugVarNode{ref: 312}
+	h.app.expandDebugNode(p, obj)
+	for page := 1; page <= 2; page++ {
+		awaitStateWithin(t, h, 10*time.Second, "local page", func() bool { return !obj.container.loading })
+		c := obj.container
+		if len(c.nodes) != page*debugVariablePageSize || c.complete || c.failure != "" {
+			t.Fatalf("page %d: rows=%d complete=%t failure=%s", page, len(c.nodes), c.complete, c.failure)
+		}
+		if page == 1 {
+			if got := c.nodes[0].indexedExpression("3"); got != "os[0] = 3" {
+				t.Fatalf("array edit %q", got)
+			}
+			h.app.loadDebugContainer(p, obj)
+		} else if c.nodes[100].name != "100" {
+			t.Fatal("second page lost its offset")
+		}
+	}
+}
+
+// Exercise the adapter to Core to host path, including a lazy row that returns children directly.
+func TestDebugNestedReloadAndLazyFallback(t *testing.T) {
+	h, p := pausedDebugSession(t)
+	defer releaseLaunchedDebug(h, p)
+	scope := &debugVarNode{ref: 313, scope: true}
+	p.debug.vars.scopes = []*debugVarNode{scope}
+	open := func(n *debugVarNode) {
+		t.Helper()
+		h.app.expandDebugNode(p, n)
+		awaitStateWithin(t, h, 10*time.Second, "children", func() bool { return n.container != nil && !n.container.loading })
+		if len(n.container.nodes) == 0 {
+			t.Fatalf("no children for %s: %s", n.name, n.container.failure)
+		}
+	}
+	open(scope)
+	if len(scope.container.nodes) != 2 {
+		t.Fatal("missing fixture rows")
+	}
+	outer, lazy := scope.container.nodes[0], scope.container.nodes[1]
+	if !lazy.deferred {
+		t.Fatal("lost lazy flag")
+	}
+	open(lazy)
+	if len(lazy.container.nodes) != 2 || lazy.container.nodes[0].indexedExpression("7") != "xs.set(0, 7)" {
+		t.Fatal("lost list suggestion or fallback children")
+	}
+	open(outer)
+	open(outer.container.nodes[0])
+	h.app.refreshDebugLocals(p)
+	awaitStateWithin(t, h, 10*time.Second, "restored nested fields", func() bool {
+		n := scope
+		for _, name := range []string{"outer", "inner", "size"} {
+			if !n.expanded || n.container == nil || n.container.loading {
+				return false
+			}
+			n = findDebugVariable(n.container.nodes, name)
+			if n == nil {
+				return false
+			}
+		}
+		return n.value == "8"
+	})
+	if n := findDebugVariable(scope.container.nodes, "lazy"); n == nil || n.expanded || n.container != nil {
+		t.Fatal("refresh must not evaluate a lazy row")
+	}
+}
+
+// Closing the editor must not let a second submission race the first response.
+func TestDebugPendingWriteSurvivesEditorReset(t *testing.T) {
+	h, p := pausedDebugSession(t)
+	defer releaseLaunchedDebug(h, p)
+	v := &p.debug.vars
+	row := findDebugVariable(v.scopes[0].container.nodes, "count")
+	v.edit = debugVariableEdit{node: row}
+	h.app.setDebugVariable(p, row, "2")
+	seq := v.sequence
+	v.edit = debugVariableEdit{node: row}
+	h.app.setDebugVariable(p, row, "3")
+	if v.sequence != seq {
+		t.Fatal("sent a duplicate write")
+	}
+	awaitStateWithin(t, h, 10*time.Second, "first edit", func() bool { return row.value == "2" })
+	h.app.setDebugVariable(p, row, "4")
+	awaitStateWithin(t, h, 10*time.Second, "second edit", func() bool { return row.value == "4" })
+}

@@ -35,7 +35,9 @@ type debugVarNode struct {
 	editSuggestion [2]string
 	// deferred means the first request resolves this value, not its children.
 	deferred bool
-	reopen   map[string]bool
+	reopen   debugExpansion
+	// A write outlives the inline editor, even if the user dismisses it.
+	writing bool
 	// container holds the children once the node was expanded.
 	container *debugVarContainer
 	// scope marks a top-level scope row.
@@ -52,12 +54,33 @@ type debugVarNode struct {
 	registers bool
 }
 
+// debugExpansion keeps only expanded paths, never stale adapter references.
+type debugExpansion map[string]debugExpansion
+
+func (node *debugVarNode) expandedChildren() debugExpansion {
+	if !node.expanded || node.container == nil {
+		return nil
+	}
+	var paths debugExpansion
+	for _, child := range node.container.nodes {
+		if child.expanded {
+			if paths == nil {
+				paths = make(debugExpansion)
+			}
+			paths[child.name] = child.expandedChildren()
+		}
+	}
+	return paths
+}
+
 // debugVarContainer is the children of one node and their page cursor.
 type debugVarContainer struct {
 	ref     int64
 	planned bool
 	page    core.DebugVariablePageState
 	nodes   []*debugVarNode
+	// Uncounted objects may return all fields at once. Materialize one window at a time.
+	buffered []core.DebugVariable
 	// seen fingerprints the children already shown, so Core can count the new
 	// ones of a page and recognize an adapter that repeats one.
 	seen map[string]struct{}
@@ -70,10 +93,10 @@ type debugVarContainer struct {
 
 // debugVariableEdit is the value being typed for the selected variable.
 type debugVariableEdit struct {
-	node           *debugVarNode
-	field          ui.Field
-	focus, pending bool
-	failure        string
+	node    *debugVarNode
+	field   ui.Field
+	focus   bool
+	failure string
 }
 
 // indexedExpression inserts only the entered text into the indexed write
@@ -352,6 +375,9 @@ func (a *App) loadDebugContainer(p *project, node *debugVarNode) {
 	session := p.debug.activeSession()
 	if !container.planned {
 		named, indexed := node.named, node.indexed
+		if node.deferred {
+			named, indexed = 0, 0
+		}
 		a.background(p, debugOperationTimeout, func(ctx context.Context) func(*App) {
 			state, err := a.kernel.PlanDebugVariablePage(ctx, container.ref, named, indexed, debugVariablePageSize)
 			return func(a *App) {
@@ -375,6 +401,10 @@ func (a *App) loadDebugContainer(p *project, node *debugVarNode) {
 		return
 	}
 	requested := *container.page.Next
+	if len(container.buffered) > 0 {
+		a.reduceDebugVariablePage(p, node, requested, container.buffered)
+		return
+	}
 	start, count, reference := int64(requested.Start), int64(requested.Count), container.ref
 	// A count can select array-only paging in Java adapters. A lazy
 	// reference also needs an unfiltered request for the value itself.
@@ -412,6 +442,11 @@ func (a *App) loadDebugContainer(p *project, node *debugVarNode) {
 				return
 			}
 		}
+		if limit == nil {
+			// A non-summary lazy response is already the full list of children.
+			node.deferred = false
+			container.buffered = result.Variables
+		}
 		a.reduceDebugVariablePage(p, node, requested, result.Variables)
 	}, failed: func(a *App, message string, _ bool) {
 		container.loading, container.failure = false, message
@@ -422,6 +457,9 @@ func (a *App) loadDebugContainer(p *project, node *debugVarNode) {
 // whether the container is exhausted.
 func (a *App) reduceDebugVariablePage(p *project, node *debugVarNode, requested core.DebugVariablePageRequest, page []core.DebugVariable) {
 	container, session := node.container, p.debug.activeSession()
+	if len(container.buffered) > 0 {
+		page = page[:min(len(page), int(requested.Count))]
+	}
 	items := make([]core.DebugVariablePageItem, 0, len(page))
 	fresh := uint64(0)
 	for _, variable := range page {
@@ -460,13 +498,22 @@ func (a *App) reduceDebugVariablePage(p *project, node *debugVarNode, requested 
 						editSuggestion: variable.EditSuggestion, deferred: variable.Lazy, ref: variable.VariablesReference, named: variable.NamedVariables, indexed: variable.IndexedVariables,
 						parentRef: container.ref, depth: node.depth + 1,
 					})
-					if node.reopen[variable.Name] && !variable.Lazy && node.expanded {
-						a.expandDebugNode(p, container.nodes[len(container.nodes)-1])
+					if paths, reopen := node.reopen[variable.Name]; reopen && !variable.Lazy && node.expanded {
+						child := container.nodes[len(container.nodes)-1]
+						child.reopen = paths
+						a.expandDebugNode(p, child)
 					}
 				}
 				p.debug.vars.version++
 			}
-			if next.Next == nil || (!node.scope && node.named == 0 && node.indexed == 0) {
+			finishedBuffer := false
+			if len(container.buffered) > 0 {
+				clear(container.buffered[:len(page)])
+				container.buffered = container.buffered[len(page):]
+				finishedBuffer = len(container.buffered) == 0
+			}
+			if next.Next == nil || finishedBuffer {
+				container.buffered = nil
 				node.reopen = nil
 				container.complete = true
 			}
@@ -489,7 +536,7 @@ func (a *App) setDebugVariable(p *project, node *debugVarNode, text string) {
 	}
 	v := &p.debug.vars
 	e := &v.edit
-	if e.node == node && e.pending {
+	if node.writing {
 		return
 	}
 	// Select one operation before sending anything. A failed operation may
@@ -503,17 +550,19 @@ func (a *App) setDebugVariable(p *project, node *debugVarNode, text string) {
 			v.edit = debugVariableEdit{}
 			return
 		}
+		node.writing = true
 		if e.node == node {
-			e.pending, e.failure = true, ""
+			e.failure = ""
 		}
 		frame := v.frame
 		a.evaluateDebugExpression(p, expr, "repl", func(_, _, failure string) {
+			node.writing = false
 			if p.debug.state != "paused" || v.frame != frame {
 				return
 			}
 			if failure != "" {
 				if e.node == node {
-					e.failure, e.pending, e.focus = failure, false, true
+					e.failure, e.focus = failure, true
 				}
 				return
 			}
@@ -522,14 +571,16 @@ func (a *App) setDebugVariable(p *project, node *debugVarNode, text string) {
 		})
 		return
 	}
+	node.writing = true
 	if e.node == node {
-		e.pending, e.failure = true, ""
+		e.failure = ""
 	}
 	text = strings.TrimSpace(text)
 	parent, name := node.parentRef, node.name
 	a.debugOperation(p, "setVariable", func(ctx context.Context, session *debugSession, operationID string) (core.DebugUpdate, error) {
 		return a.kernel.SetDebugVariable(ctx, session.id, operationID, parent, name, text)
 	}, debugOperationHandlers{done: func(a *App, result core.DebugOperationResult) {
+		node.writing = false
 		if result.Kind != "setVariable" || result.Variable == nil {
 			return
 		}
@@ -544,8 +595,9 @@ func (a *App) setDebugVariable(p *project, node *debugVarNode, text string) {
 		node.expanded, node.container = false, nil
 		p.debug.vars.version++
 	}, failed: func(a *App, message string, _ bool) {
+		node.writing = false
 		if e := &p.debug.vars.edit; e.node == node {
-			e.failure, e.pending, e.focus = message, false, true
+			e.failure, e.focus = message, true
 		}
 	}})
 }
@@ -556,15 +608,7 @@ func (a *App) refreshDebugLocals(p *project) {
 	v := &p.debug.vars
 	v.selected, v.edit = nil, debugVariableEdit{}
 	for _, scope := range v.scopes {
-		scope.reopen = nil
-		if scope.expanded && scope.container != nil {
-			scope.reopen = make(map[string]bool)
-			for _, child := range scope.container.nodes {
-				if child.expanded {
-					scope.reopen[child.name] = true
-				}
-			}
-		}
+		scope.reopen = scope.expandedChildren()
 		scope.container = nil
 		if scope.expanded {
 			a.expandDebugNode(p, scope)
