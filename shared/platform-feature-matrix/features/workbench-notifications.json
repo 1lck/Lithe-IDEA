@@ -4,7 +4,7 @@
   "group": "通知与资源",
   "capability": "通知自动消失并保留历史，重复消息合并计数，可查看未读项和关联操作日志。",
   "owner": "Workbench",
-  "verification": "连续触发相同及不同类型、详情的通知，检查合并计数、时间刷新和未读状态；从状态栏与工具窗口查看历史，检查失败通知关联日志、清空同步、悬停展开与超时关闭。",
+  "verification": "连续触发相同及不同类型、详情的通知，检查合并计数、时间刷新和未读状态；从状态栏与工具窗口查看历史，检查失败通知关联日志、清空同步、悬停展开与超时关闭。启用 dev 检查，在工具窗口把无按钮的通知从最新一条滚到最早一条，确认相邻通知的操作按钮只触发自己的回调。",
   "notes": "历史最多一百条，同时最多三个浮动通知，悬停或焦点位于通知时暂停计时。尚无应用后台暂停、固定来源改写计数或切换语言后重新翻译历史通知。",
   "macos": {
     "implementationStatus": "partial",
@@ -12,7 +12,8 @@
     "evidence": [
       "desktop/internal/workbench/notifications.go",
       "desktop/internal/workbench/shell_view.go",
-      "desktop/internal/workbench/notifications_test.go"
+      "desktop/internal/workbench/notifications_test.go",
+      "desktop/internal/workbench/notifications_visual_test.go"
     ]
   },
   "windows": {
@@ -21,7 +22,8 @@
     "evidence": [
       "desktop/internal/workbench/notifications.go",
       "desktop/internal/workbench/shell_view.go",
-      "desktop/internal/workbench/notifications_test.go"
+      "desktop/internal/workbench/notifications_test.go",
+      "desktop/internal/workbench/notifications_visual_test.go"
     ]
   },
   "linux": {
@@ -30,7 +32,8 @@
     "evidence": [
       "desktop/internal/workbench/notifications.go",
       "desktop/internal/workbench/shell_view.go",
-      "desktop/internal/workbench/notifications_test.go"
+      "desktop/internal/workbench/notifications_test.go",
+      "desktop/internal/workbench/notifications_visual_test.go"
     ]
   },
   "legacy": {

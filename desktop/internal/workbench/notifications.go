@@ -359,20 +359,26 @@ func (a *App) notificationEntry(entry *notification) {
 	}
 	ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
 		ui.Text(meta).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Grow(1).Ellipsis()
-		ui.Part("act")
-		if entry.act != nil && ui.Button(entry.actLabel).Ghost().Small().Shrink(0).Clicked() {
-			act := entry.act
-			ui.After(func() { a.notificationAct(act) })
+		if entry.act != nil {
+			ui.Part("act")
+			if ui.Button(entry.actLabel).Ghost().Small().Shrink(0).Clicked() {
+				act := entry.act
+				ui.After(func() { a.notificationAct(act) })
+			}
 		}
-		ui.Part("secondary")
-		if entry.secondaryAct != nil && ui.Button(entry.secondaryActLabel).Ghost().Small().Shrink(0).Clicked() {
-			act := entry.secondaryAct
-			ui.After(func() { a.notificationAct(act) })
+		if entry.secondaryAct != nil {
+			ui.Part("secondary")
+			if ui.Button(entry.secondaryActLabel).Ghost().Small().Shrink(0).Clicked() {
+				act := entry.secondaryAct
+				ui.After(func() { a.notificationAct(act) })
+			}
 		}
-		ui.Part("logs")
-		if a.viewsLogs(entry) && ui.Button(i18n.Shared(language, "desktop.notifications.viewLogs")).Ghost().Small().Shrink(0).Clicked() {
-			op := entry.op
-			ui.After(func() { a.viewNotificationLogs(op) })
+		if a.viewsLogs(entry) {
+			ui.Part("logs")
+			if ui.Button(i18n.Shared(language, "desktop.notifications.viewLogs")).Ghost().Small().Shrink(0).Clicked() {
+				op := entry.op
+				ui.After(func() { a.viewNotificationLogs(op) })
+			}
 		}
 	})
 }

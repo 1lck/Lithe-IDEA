@@ -507,7 +507,7 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # snapshot, pipe polling, and launcher overhead (#2864, #327).
 # Agent history archive (#335), archive-aware search and user-initiated trash preflight (#336).
 # Packaged build providers can declare managed helper commands (Core #337).
-PINNED_CORE_REVISION="4977930251c7de75d3b5aa5d216ac26c5255d538"
+PINNED_CORE_REVISION="a57af66804be61ff01114b4aeed56297e0dad6ba"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

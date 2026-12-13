@@ -74,6 +74,9 @@ func (a *App) changeMenuItems(p *project, change core.GitChange) func(*ui.MenuIt
 			if menu.Item(i18n.Shared(lang, "desktop.git.excludeLocally")).Clicked() {
 				ui.After(func() { a.excludeLocally(p, change) })
 			}
+			if menu.Item(i18n.Shared(lang, "git.addToGitignore")).Clicked() {
+				ui.After(func() { a.addToGitignore(p, change) })
+			}
 		}
 		a.changeListMenuItems(p, change, menu)
 		menu.Separator()

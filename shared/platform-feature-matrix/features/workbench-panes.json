@@ -4,13 +4,15 @@
   "group": "命令与布局",
   "capability": "拆分编辑区并拖动标签在分组间移动，调整各面板大小",
   "owner": "Workbench",
-  "verification": "打开多个文档，用标签菜单向右或向下拆分并拖动标签换组；拖动分隔条调整大小，关闭空组并检查其他文档和终端会话保持；固定标签后检查批量关闭保留它。",
+  "verification": "打开多个文档，用标签菜单向右或向下拆分并拖动标签换组。先移动工具按钮，再把文件和终端标签拖入同一个编辑区，检查拖到中间加入分组、拖到边缘拆分。拖动分隔条调整大小，关闭空组并检查其他文档和终端会话保持。固定标签后检查批量关闭保留它。",
   "notes": "标签固定已接入；未找到独立的预览标签生命周期，编辑器分组和面板受各自最小尺寸约束。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/editorgroups.go",
+      "desktop/internal/workbench/root.go",
+      "desktop/internal/workbench/editorgroups_test.go",
       "desktop/internal/workbench/tabstrip.go",
       "desktop/internal/workbench/tab_menu.go",
       "desktop/internal/workbench/shell.go"
@@ -21,6 +23,8 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/editorgroups.go",
+      "desktop/internal/workbench/root.go",
+      "desktop/internal/workbench/editorgroups_test.go",
       "desktop/internal/workbench/tabstrip.go",
       "desktop/internal/workbench/tab_menu.go",
       "desktop/internal/workbench/shell.go"
@@ -31,6 +35,8 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/editorgroups.go",
+      "desktop/internal/workbench/root.go",
+      "desktop/internal/workbench/editorgroups_test.go",
       "desktop/internal/workbench/tabstrip.go",
       "desktop/internal/workbench/tab_menu.go",
       "desktop/internal/workbench/shell.go"
