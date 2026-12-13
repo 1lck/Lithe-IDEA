@@ -81,6 +81,23 @@ const visualHoverHTMLPayload = "```java\npublic class ArrayList<E> extends Abstr
 	"<ul><li><b>Constant time</b>: <code>size</code>, <code>get</code>, <code>set</code></li><li><b>Amortized O(1)</b>: <code>add</code></li></ul>\n" +
 	"<pre>List list = Collections.synchronizedList(new ArrayList&lt;&gt;());</pre>"
 
+// Javadoc on members of an annotation type (#2528). The bundled Java grammar scopes these
+// comments as plain block comments, so this fixture covers the extraction fix in a rendered view.
+const visualAnnotationJava = `/** Type documentation. */
+public @interface Demo {
+    /** First member documentation. */
+    String staticName() default "";
+
+    /**
+     * Any annotations listed here are put on the generated constructor.
+     * @return List of annotations to apply to the generated constructor.
+     */
+    AnyAnnotation[] onConstructor() default {};
+}
+
+@interface AnyAnnotation {}
+`
+
 func TestVisualDocCommentRenderingAndHoverHTML(t *testing.T) {
 	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
 	if out == "" {
@@ -171,6 +188,27 @@ func TestVisualDocCommentRenderingAndHoverHTML(t *testing.T) {
 				if err := session.Screenshot(filepath.Join(out, "doc-comments-hover-"+tc.name+".png")); err != nil {
 					t.Fatal(err)
 				}
+			}
+
+			// Members of an annotation type keep their Javadoc in the reading view (#2528).
+			h.app.closeSemanticHover()
+			annotationPath := filepath.Join(root, "Demo.java")
+			if err := os.WriteFile(annotationPath, []byte(visualAnnotationJava), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			h.app.openFile(p, annotationPath)
+			h.await("Demo.java annotation doc comments ready", func() bool {
+				d := p.docs.byPath(annotationPath)
+				if d == nil || d.view.ActiveDocBlockCount() != 3 {
+					return false
+				}
+				text, ok := d.view.RenderedDocBlockText(2)
+				return ok && strings.Contains(text, "First member documentation")
+			})
+			h.app.invalidator.Invalidate()
+			h.settleChain()
+			if err := session.Screenshot(filepath.Join(out, "doc-comments-annotation-"+tc.name+".png")); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}
