@@ -12,7 +12,7 @@ import (
 
 // outputFindBar declares the find bar above a Run or plugin output console: query input,
 // match count, previous/next navigation, match options popover, and close button.
-func (a *App) outputFindBar(c ui.C, p *project, f *outputFind, output *outputBuffer, view *textview.View) {
+func (a *App) outputFindBar(p *project, f *outputFind, output *outputBuffer, view *textview.View) {
 	if f == nil || !f.open {
 		return
 	}
@@ -21,16 +21,18 @@ func (a *App) outputFindBar(c ui.C, p *project, f *outputFind, output *outputBuf
 	lang := a.language()
 	n := len(f.matches)
 
-	ui.Column(c).FillWidth().Shrink(0).Background(a.colors.Panel).Children(func() {
-		ui.Row(c.Part("row")).FillWidth().Height(logToolbarHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(6).Children(func() {
-			queryID := ui.ID(c.Part("query"))
+	ui.Column().FillWidth().Shrink(0).Background(a.colors.Panel).Children(func() {
+		ui.Part("row")
+		ui.Row().FillWidth().Height(logToolbarHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(6).Children(func() {
+			ui.Part("query")
+			queryID := ui.ID()
 			f.queryID = queryID
 			if f.focus {
-				c.Canvas().RequestFocus(queryID)
+				ui.Canvas().RequestFocus(queryID)
 				f.focus = false
 			}
 			placeholder := i18n.Shared(lang, "desktop.runFind.field")
-			ui.TextField(c, &f.query, placeholder, placeholder, ui.WithID(queryID)).
+			ui.TextField(&f.query, placeholder, placeholder, ui.WithID(queryID)).
 				Icon(icons.Search).Grow(1).MinWidth(100).
 				OnKey(func(event gfx.KeyEvent) gfx.EventResult {
 					if event.Release {
@@ -52,27 +54,31 @@ func (a *App) outputFindBar(c ui.C, p *project, f *outputFind, output *outputBuf
 				})
 
 			count := outputFindCountText(lang, f)
-			ui.Text(c, count).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
+			ui.Text(count).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
 
-			prevBtn, prevClicked := a.gitToolButton(c.Part("prev"), i18n.Shared(lang, "desktop.editorFind.previous"), icons.ArrowUp, false, f.pending || n == 0)
+			ui.Part("prev")
+			prevBtn, prevClicked := a.gitToolButton(i18n.Shared(lang, "desktop.editorFind.previous"), icons.ArrowUp, false, f.pending || n == 0)
 			f.controls = append(f.controls, prevBtn.N().ID)
 			if prevClicked {
-				c.After(func() { a.stepOutputFind(f, view, -1) })
+				ui.After(func() { a.stepOutputFind(f, view, -1) })
 			}
 
-			nextBtn, nextClicked := a.gitToolButton(c.Part("next"), i18n.Shared(lang, "desktop.editorFind.next"), icons.ArrowDown, false, f.pending || n == 0)
+			ui.Part("next")
+			nextBtn, nextClicked := a.gitToolButton(i18n.Shared(lang, "desktop.editorFind.next"), icons.ArrowDown, false, f.pending || n == 0)
 			f.controls = append(f.controls, nextBtn.N().ID)
 			if nextClicked {
-				c.After(func() { a.stepOutputFind(f, view, 1) })
+				ui.After(func() { a.stepOutputFind(f, view, 1) })
 			}
 
 			optionsActive := f.matchCase || f.word || f.regex
-			optBtn, optClicked := a.gitToolButton(c.Part("options"), i18n.Shared(lang, "native.searchOptions"), icons.Settings, optionsActive, false)
+			ui.Part("options")
+			optBtn, optClicked := a.gitToolButton(i18n.Shared(lang, "native.searchOptions"), icons.Settings, optionsActive, false)
 			f.controls = append(f.controls, optBtn.N().ID)
 			if optClicked {
 				f.optionsOpen = !f.optionsOpen
 			}
-			ui.Popover(c.Part("options-popover"), optBtn, &f.optionsOpen, ui.PopoverSpec{Align: ui.End, Width: 200}, func() {
+			ui.Part("options-popover")
+			ui.Popover(optBtn, &f.optionsOpen, ui.PopoverSpec{Align: ui.End, Width: 200}, func() {
 				for _, opt := range []struct {
 					key   string
 					label string
@@ -82,27 +88,31 @@ func (a *App) outputFindBar(c ui.C, p *project, f *outputFind, output *outputBuf
 					{"word", i18n.Shared(lang, "desktop.editorFind.word"), &f.word},
 					{"regex", i18n.Shared(lang, "desktop.editorFind.regex"), &f.regex},
 				} {
-					ui.Checkbox(c.Part(opt.key), opt.value, opt.label)
+					ui.Part(opt.key)
+					ui.Checkbox(opt.value, opt.label)
 				}
 			})
 
-			closeBtn, closeClicked := a.gitToolButton(c.Part("close"), i18n.Shared(lang, "desktop.editorFind.close"), icons.X, false, false)
+			ui.Part("close")
+			closeBtn, closeClicked := a.gitToolButton(i18n.Shared(lang, "desktop.editorFind.close"), icons.X, false, false)
 			f.controls = append(f.controls, closeBtn.N().ID)
 			if closeClicked {
-				c.After(func() { a.closeOutputFind(f, surfaceButton) })
+				ui.After(func() { a.closeOutputFind(f, surfaceButton) })
 			}
 		})
 
 		if f.failure != "" {
-			ui.Row(c.Part("error")).FillWidth().PadSides(0, 8, 4, 8).Children(func() {
-				ui.Wrap(c, outputFindFailure(lang, f.failure)).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Deleted)
+			ui.Part("error")
+			ui.Row().FillWidth().PadSides(0, 8, 4, 8).Children(func() {
+				ui.Wrap(outputFindFailure(lang, f.failure)).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Deleted)
 			})
 		} else if f.truncated {
-			ui.Row(c.Part("truncated")).FillWidth().PadSides(0, 8, 4, 8).Children(func() {
-				ui.Wrap(c, i18n.Shared(lang, "desktop.runFind.tooMany")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+			ui.Part("truncated")
+			ui.Row().FillWidth().PadSides(0, 8, 4, 8).Children(func() {
+				ui.Wrap(i18n.Shared(lang, "desktop.runFind.tooMany")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 			})
 		}
-		ui.Divider(c)
+		ui.Divider()
 	})
 }
 

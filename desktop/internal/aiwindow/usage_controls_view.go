@@ -88,18 +88,19 @@ func (w *window) periodLabel(period usagePeriod) string {
 
 // usageHead is the row of the tabs and the periods, and under them the stretch of a custom period or
 // of the last hours.
-func (w *window) usageHead(c ui.C) {
+func (w *window) usageHead() {
 	u := &w.model.usage
-	ui.Row(c).FillWidth().Height(34).Shrink(0).Gap(8).Items(ui.Center).Children(func() {
+	ui.Row().FillWidth().Height(34).Shrink(0).Gap(8).Items(ui.Center).Children(func() {
 		tabs := []segment{
 			{label: w.usageTabName(usageOverview)},
 			{label: w.usageTabName(usageRequests)},
 			{label: w.usageTabName(usageSessions)},
 		}
-		if i, ok := w.segmented(c.Part("tabs"), tabs, int(u.tab)); ok {
-			c.After(func() { w.model.showUsageTab(usageTab(i)) })
+		ui.Part("tabs")
+		if i, ok := w.segmented(tabs, int(u.tab)); ok {
+			ui.After(func() { w.model.showUsageTab(usageTab(i)) })
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		periods := make([]segment, len(usagePeriodOrder))
 		chosen := 0
 		for i, period := range usagePeriodOrder {
@@ -108,15 +109,18 @@ func (w *window) usageHead(c ui.C) {
 				chosen = i
 			}
 		}
-		if i, ok := w.segmented(c.Part("period"), periods, chosen); ok {
-			c.After(func() { w.model.setPeriod(usagePeriodOrder[i]) })
+		ui.Part("period")
+		if i, ok := w.segmented(periods, chosen); ok {
+			ui.After(func() { w.model.setPeriod(usagePeriodOrder[i]) })
 		}
 	})
 	switch u.period {
 	case periodCustom:
-		w.rangeRow(c.Part("range"))
+		ui.Part("range")
+		w.rangeRow()
 	case periodHours:
-		w.hoursRow(c.Part("hours"))
+		ui.Part("hours")
+		w.hoursRow()
 	}
 }
 
@@ -132,7 +136,7 @@ func minuteOf(v timepicker.Value) (int, bool) {
 
 // rangeRow is the date and time fields of the custom period. A day or a time picked in any of them
 // sums the stretch from the first to the last.
-func (w *window) rangeRow(c ui.C) {
+func (w *window) rangeRow() {
 	u := &w.model.usage
 	ctl := &w.controls
 	if ctl.from == nil {
@@ -164,14 +168,18 @@ func (w *window) rangeRow(c ui.C) {
 	ctl.to.Max(today)
 	p := &w.pal
 	from, to := i18n.Shared(w.lang, "desktop.aiWindow.usage.rangeFrom"), i18n.Shared(w.lang, "desktop.aiWindow.usage.rangeTo")
-	ui.Row(c).FillWidth().Height(30).Shrink(0).Gap(6).Items(ui.Center).Children(func() {
-		ui.Spacer(c)
-		ui.Text(c, from).FontSize(12).Color(p.muted)
-		ctl.from.View(c.Part("from"), from, &ctl.start).Width(dateFieldWidth)
-		ctl.fromTime.View(c.Part("fromTime"), from, &ctl.startAt).Width(timeFieldWidth)
-		ui.Text(c, to).FontSize(12).Color(p.muted).PadSides(0, 0, 0, 4)
-		ctl.to.View(c.Part("to"), to, &ctl.end).Width(dateFieldWidth)
-		ctl.toTime.View(c.Part("toTime"), to, &ctl.endAt).Width(timeFieldWidth)
+	ui.Row().FillWidth().Height(30).Shrink(0).Gap(6).Items(ui.Center).Children(func() {
+		ui.Spacer()
+		ui.Text(from).FontSize(12).Color(p.muted)
+		ui.Part("from")
+		ctl.from.View(from, &ctl.start).Width(dateFieldWidth)
+		ui.Part("fromTime")
+		ctl.fromTime.View(from, &ctl.startAt).Width(timeFieldWidth)
+		ui.Text(to).FontSize(12).Color(p.muted).PadSides(0, 0, 0, 4)
+		ui.Part("to")
+		ctl.to.View(to, &ctl.end).Width(dateFieldWidth)
+		ui.Part("toTime")
+		ctl.toTime.View(to, &ctl.endAt).Width(timeFieldWidth)
 	})
 	fromMin, fromOK := minuteOf(ctl.startAt)
 	toMin, toOK := minuteOf(ctl.endAt)
@@ -183,7 +191,7 @@ func (w *window) rangeRow(c ui.C) {
 	}
 	edited := dateRange{from: ctl.start, to: ctl.end, fromMin: fromMin, toMin: toMin}
 	if !edited.equal(ctl.seen) {
-		c.After(func() {
+		ui.After(func() {
 			// Whatever the model makes of the range, the fields follow it on the next paint.
 			ctl.seen = dateRange{}
 			w.model.setCustomWindow(edited.from, edited.to, edited.fromMin, edited.toMin)
@@ -192,7 +200,7 @@ func (w *window) rangeRow(c ui.C) {
 }
 
 // hoursRow is the field of the last hours: how many hours back the period reaches.
-func (w *window) hoursRow(c ui.C) {
+func (w *window) hoursRow() {
 	u := &w.model.usage
 	ctl := &w.controls
 	if ctl.hours == nil {
@@ -204,16 +212,17 @@ func (w *window) hoursRow(c ui.C) {
 	}
 	p := &w.pal
 	label := i18n.Shared(w.lang, "desktop.aiWindow.usage.hoursBack")
-	ui.Row(c).FillWidth().Height(30).Shrink(0).Gap(6).Items(ui.Center).Children(func() {
-		ui.Spacer(c)
-		ui.Text(c, label).FontSize(12).Color(p.muted)
-		ctl.hours.View(c.Part("n"), label, &ctl.hoursValue).Width(hoursFieldWidth)
+	ui.Row().FillWidth().Height(30).Shrink(0).Gap(6).Items(ui.Center).Children(func() {
+		ui.Spacer()
+		ui.Text(label).FontSize(12).Color(p.muted)
+		ui.Part("n")
+		ctl.hours.View(label, &ctl.hoursValue).Width(hoursFieldWidth)
 	})
 	if ctl.hours.Changed() {
 		if hours := int(ctl.hoursValue); hours != u.hours {
 			ctl.seenHours = 0
 			w.model.setHours(hours)
-			if canvas := c.Canvas(); canvas != nil {
+			if canvas := ui.Canvas(); canvas != nil {
 				canvas.RequestFrame()
 			}
 		}
@@ -269,7 +278,7 @@ type dropdownSpec struct {
 
 // dropdown declares the button of spec and, while its menu is open, the menu with body. A click
 // on the button opens it, or closes it when it is open; a click outside closes it.
-func (w *window) dropdown(c ui.C, spec dropdownSpec, body func()) {
+func (w *window) dropdown(spec dropdownSpec, body func()) {
 	p := &w.pal
 	ctl := &w.controls
 	border := p.line
@@ -277,7 +286,7 @@ func (w *window) dropdown(c ui.C, spec dropdownSpec, body func()) {
 	if spec.active {
 		border = p.accent
 	}
-	button := ui.ButtonBase(c, spec.label).Height(27).Shrink(0).MaxWidth(200).PadX(10).Gap(6).Radius(7).
+	button := ui.ButtonBase(spec.label).Height(27).Shrink(0).MaxWidth(200).PadX(10).Gap(6).Radius(7).
 		Background(p.card).Border(1, border).Items(ui.Center).
 		Hover(ui.Look{}.Background(p.pill)).Pressed(ui.Look{}.Background(p.pillHover)).Focus(w.focusRing())
 	if spec.tooltip != "" {
@@ -285,14 +294,14 @@ func (w *window) dropdown(c ui.C, spec dropdownSpec, body func()) {
 	}
 	button.Children(func() {
 		if hasIcon(spec.icon) {
-			ui.Icon(c, spec.icon).Size(13, 13).Color(p.ctlFg).Shrink(0)
+			ui.Icon(spec.icon).Size(13, 13).Color(p.ctlFg).Shrink(0)
 		}
 		weight := float32(0)
 		if spec.active {
 			weight = gfx.WeightMedium
 		}
-		ui.Text(c, spec.label).FontSize(12).Weight(weight).Color(ink).Ellipsis().Shrink(1).MinWidth(0)
-		ui.Icon(c, icons.ChevronDown).Size(12, 12).Color(p.faint).Shrink(0)
+		ui.Text(spec.label).FontSize(12).Weight(weight).Color(ink).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Icon(icons.ChevronDown).Size(12, 12).Color(p.faint).Shrink(0)
 	})
 	clicked := button.Clicked()
 	wasOpen := ctl.menu == spec.which
@@ -302,7 +311,7 @@ func (w *window) dropdown(c ui.C, spec dropdownSpec, body func()) {
 		if spec.end {
 			pop.Align = ui.End
 		}
-		ui.Popover(c, button, &open, pop, body)
+		ui.Popover(button, &open, pop, body)
 		if !open {
 			ctl.menu = menuNone
 		}
@@ -310,21 +319,22 @@ func (w *window) dropdown(c ui.C, spec dropdownSpec, body func()) {
 	if clicked && !wasOpen {
 		ctl.menu = spec.which
 		if spec.opened != nil {
-			c.After(spec.opened)
+			ui.After(spec.opened)
 		}
 	}
 }
 
 // menuRow is a row of a menu: a check while it is chosen, what leads its name, the name and, at the
 // end, a note. It reports a click.
-func (w *window) menuRow(c ui.C, name string, chosen bool, lead func(), note string) bool {
+func (w *window) menuRow(name string, chosen bool, lead func(), note string) bool {
 	p := &w.pal
-	row := ui.ButtonBase(c, name).FillWidth().Height(28).Shrink(0).PadX(8).Gap(8).Radius(6).Items(ui.Center).
+	row := ui.ButtonBase(name).FillWidth().Height(28).Shrink(0).PadX(8).Gap(8).Radius(6).Items(ui.Center).
 		Hover(ui.Look{}.Background(p.pill)).Pressed(ui.Look{}.Background(p.pillHover)).Focus(w.focusRing())
 	row.Children(func() {
-		ui.Row(c.Part("check")).Size(14, 14).Shrink(0).Center().Children(func() {
+		ui.Part("check")
+		ui.Row().Size(14, 14).Shrink(0).Center().Children(func() {
 			if chosen {
-				ui.Icon(c, icons.Check).Size(13, 13).Color(p.accent)
+				ui.Icon(icons.Check).Size(13, 13).Color(p.accent)
 			}
 		})
 		if lead != nil {
@@ -334,9 +344,9 @@ func (w *window) menuRow(c ui.C, name string, chosen bool, lead func(), note str
 		if chosen {
 			weight = gfx.WeightMedium
 		}
-		ui.Text(c, name).FontSize(12).Weight(weight).Color(p.fg).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+		ui.Text(name).FontSize(12).Weight(weight).Color(p.fg).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
 		if note != "" {
-			ui.Text(c, note).FontSize(11).Color(p.faint).Shrink(0)
+			ui.Text(note).FontSize(11).Color(p.faint).Shrink(0)
 		}
 	})
 	return row.Clicked()
@@ -351,21 +361,24 @@ type choice struct {
 
 // choiceMenu is the body of a filter menu: "All" to drop the filter, and each choice to add to it
 // or take from it. status, when it is not empty, says why there are no choices yet.
-func (w *window) choiceMenu(c ui.C, choices []choice, chosen []string, status string, toggle func(id string), clear func()) {
+func (w *window) choiceMenu(choices []choice, chosen []string, status string, toggle func(id string), clear func()) {
 	p := &w.pal
-	ui.Column(c).FillWidth().Gap(1).Children(func() {
-		if w.menuRow(c.Part("all"), i18n.Shared(w.lang, "desktop.aiWindow.usage.menuAll"), len(chosen) == 0, nil, "") {
-			c.After(clear)
+	ui.Column().FillWidth().Gap(1).Children(func() {
+		ui.Part("all")
+		if w.menuRow(i18n.Shared(w.lang, "desktop.aiWindow.usage.menuAll"), len(chosen) == 0, nil, "") {
+			ui.After(clear)
 		}
 		if status != "" {
-			ui.Text(c, status).FontSize(11.5).Color(p.muted).PadSides(6, 8, 6, 8)
+			ui.Text(status).FontSize(11.5).Color(p.muted).PadSides(6, 8, 6, 8)
 			return
 		}
-		ui.Scroll(c.Part("list")).Scrollbars().FillWidth().MaxHeight(menuListHeight).Gap(1).Children(func() {
+		ui.Part("list")
+		ui.Scroll().Scrollbars().FillWidth().MaxHeight(menuListHeight).Gap(1).Children(func() {
 			for i, item := range choices {
-				if w.menuRow(c.KeyInt(i), item.label, slices.Contains(chosen, item.id), item.lead, "") {
+				ui.KeyInt(i)
+				if w.menuRow(item.label, slices.Contains(chosen, item.id), item.lead, "") {
 					id := item.id
-					c.After(func() { toggle(id) })
+					ui.After(func() { toggle(id) })
 				}
 			}
 		})
@@ -399,75 +412,87 @@ func withChosen(names, chosen []string) []string {
 // filterBar is the two rows over the Overview, the Requests tab and the Sessions tab: the search, the tokens' basis
 // and the export of what they sum, and under them the filters of agents, models, providers,
 // purposes and outcome, and the stretch a click on a bar narrowed the page to.
-func (w *window) filterBar(c ui.C) {
+func (w *window) filterBar() {
 	u := &w.model.usage
 	w.model.typedSearch()
-	ui.Row(c.Part("search")).FillWidth().Height(28).Shrink(0).Gap(8).Items(ui.Center).Children(func() {
-		w.usageSearch(c)
-		ui.Spacer(c)
-		w.exportStatus(c)
-		w.basisControl(c.Part("basis"))
+	ui.Part("search")
+	ui.Row().FillWidth().Height(28).Shrink(0).Gap(8).Items(ui.Center).Children(func() {
+		w.usageSearch()
+		ui.Spacer()
+		w.exportStatus()
+		ui.Part("basis")
+		w.basisControl()
 		if w.model.opts.SaveFile != nil {
 			label := i18n.Shared(w.lang, "desktop.aiWindow.usage.export")
-			if w.textButton(c.Part("export"), label, icons.Download, buttonAction, u.export.phase == exportRunning) {
-				c.After(w.model.exportCSV)
+			ui.Part("export")
+			if w.textButton(label, icons.Download, buttonAction, u.export.phase == exportRunning) {
+				ui.After(w.model.exportCSV)
 			}
 		}
 	})
-	ui.Row(c.Part("filters")).FillWidth().Height(27).Shrink(0).Gap(8).Items(ui.Center).Children(func() {
-		w.agentsFilter(c.Part("agents"))
-		w.namesFilter(c.Part("models"), menuModels, i18n.Shared(w.lang, "desktop.aiWindow.usage.filterModel"), u.filter.models,
+	ui.Part("filters")
+	ui.Row().FillWidth().Height(27).Shrink(0).Gap(8).Items(ui.Center).Children(func() {
+		ui.Part("agents")
+		w.agentsFilter()
+		ui.Part("models")
+		w.namesFilter(menuModels, i18n.Shared(w.lang, "desktop.aiWindow.usage.filterModel"), u.filter.models,
 			func(f *usageFilter, names []string) { f.models = names }, func(name string) string {
 				if name == "" {
 					return i18n.Shared(w.lang, "desktop.aiWindow.usage.noModel")
 				}
 				return name
 			}, u.options.models)
-		w.namesFilter(c.Part("providers"), menuProviders, i18n.Shared(w.lang, "desktop.aiWindow.usage.filterProvider"), u.filter.providers,
+		ui.Part("providers")
+		w.namesFilter(menuProviders, i18n.Shared(w.lang, "desktop.aiWindow.usage.filterProvider"), u.filter.providers,
 			func(f *usageFilter, names []string) { f.providers = names }, func(name string) string {
 				if name == "" {
 					return i18n.Shared(w.lang, "desktop.aiWindow.usage.noProvider")
 				}
 				return name
 			}, u.options.providers)
-		w.namesFilter(c.Part("purposes"), menuPurposes, i18n.Shared(w.lang, "desktop.aiWindow.usage.filterPurpose"), u.filter.purposes,
+		ui.Part("purposes")
+		w.namesFilter(menuPurposes, i18n.Shared(w.lang, "desktop.aiWindow.usage.filterPurpose"), u.filter.purposes,
 			func(f *usageFilter, names []string) { f.purposes = names }, w.purposeName, u.options.purposes)
 		outcomes := []segment{
 			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.filterAll")},
 			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.filterSucceeded")},
 			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.filterFailed")},
 		}
-		if i, ok := w.segmented(c.Part("outcome"), outcomes, int(u.filter.outcome)); ok {
-			c.After(func() {
+		ui.Part("outcome")
+		if i, ok := w.segmented(outcomes, int(u.filter.outcome)); ok {
+			ui.After(func() {
 				filter := u.filter
 				filter.outcome = outcome(i)
 				w.model.setFilter(filter)
 			})
 		}
 		if !u.filter.none() || u.searchText != "" {
-			if w.textButton(c.Part("clear"), i18n.Shared(w.lang, "desktop.aiWindow.usage.clearFilters"), icons.X, buttonGhost, false) {
-				c.After(w.model.clearFilters)
+			ui.Part("clear")
+			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.usage.clearFilters"), icons.X, buttonGhost, false) {
+				ui.After(w.model.clearFilters)
 			}
 		}
-		w.projectChip(c.Part("project"))
-		w.focusChip(c.Part("focus"))
+		ui.Part("project")
+		w.projectChip()
+		ui.Part("focus")
+		w.focusChip()
 	})
 }
 
 // usageSearch is the field that narrows the Overview to the requests that hold every word typed
 // in it, with a button that clears it.
-func (w *window) usageSearch(c ui.C) {
+func (w *window) usageSearch() {
 	// An emptied field shows every request again on the next paint, see typedSearch.
-	w.searchBox(c, &w.model.usage.searchText, searchBoxSpec{
+	w.searchBox(&w.model.usage.searchText, searchBoxSpec{
 		label: i18n.Shared(w.lang, "desktop.aiWindow.usage.searchPlaceholder"), minWidth: filterSearchMin, maxWidth: filterSearchMax,
 	})
 }
 
 // agentsFilter is the button and the menu that keep the requests of some agents.
-func (w *window) agentsFilter(c ui.C) {
+func (w *window) agentsFilter() {
 	u := &w.model.usage
 	name := func(key string) string { return w.agentName(key) }
-	w.dropdown(c, dropdownSpec{
+	w.dropdown(dropdownSpec{
 		which: menuAgents, label: filterLabel(i18n.Shared(w.lang, "desktop.aiWindow.usage.filterAgent"), u.filter.agents, name),
 		active: len(u.filter.agents) > 0, width: menuWidth,
 	}, func() {
@@ -475,9 +500,9 @@ func (w *window) agentsFilter(c ui.C) {
 		choices := make([]choice, 0, len(agents))
 		for _, agent := range agents {
 			key := agent.Key
-			choices = append(choices, choice{id: key, label: w.agentName(key), lead: func() { w.agentIcon(c, key, 14) }})
+			choices = append(choices, choice{id: key, label: w.agentName(key), lead: func() { w.agentIcon(key, 14) }})
 		}
-		w.choiceMenu(c, choices, u.filter.agents, "", func(id string) {
+		w.choiceMenu(choices, u.filter.agents, "", func(id string) {
 			filter := u.filter
 			filter.agents = toggled(filter.agents, id)
 			w.model.setFilter(filter)
@@ -491,9 +516,9 @@ func (w *window) agentsFilter(c ui.C) {
 
 // namesFilter is the button and the menu that keep the requests of some models, providers or
 // purposes: names the period used, most used first. set puts the names on the filter.
-func (w *window) namesFilter(c ui.C, which usageMenu, dimension string, chosen []string, set func(*usageFilter, []string), show func(string) string, names []string) {
+func (w *window) namesFilter(which usageMenu, dimension string, chosen []string, set func(*usageFilter, []string), show func(string) string, names []string) {
 	u := &w.model.usage
-	w.dropdown(c, dropdownSpec{
+	w.dropdown(dropdownSpec{
 		which: which, label: filterLabel(dimension, chosen, show), active: len(chosen) > 0, width: menuWidth,
 		opened: w.model.loadOptions,
 	}, func() {
@@ -511,7 +536,7 @@ func (w *window) namesFilter(c ui.C, which usageMenu, dimension string, chosen [
 		for _, name := range all {
 			choices = append(choices, choice{id: name, label: show(name)})
 		}
-		w.choiceMenu(c, choices, chosen, status, func(id string) {
+		w.choiceMenu(choices, chosen, status, func(id string) {
 			filter := u.filter
 			set(&filter, toggled(chosen, id))
 			w.model.setFilter(filter)
@@ -524,7 +549,7 @@ func (w *window) namesFilter(c ui.C, which usageMenu, dimension string, chosen [
 }
 
 // exportStatus is the line beside the export button: how far the file is, or how it ended.
-func (w *window) exportStatus(c ui.C) {
+func (w *window) exportStatus() {
 	p := &w.pal
 	e := &w.model.usage.export
 	var text string
@@ -547,7 +572,7 @@ func (w *window) exportStatus(c ui.C) {
 	default:
 		return
 	}
-	ui.Text(c, text).FontSize(11.5).Color(color).Ellipsis().Shrink(1).MinWidth(0)
+	ui.Text(text).FontSize(11.5).Color(color).Ellipsis().Shrink(1).MinWidth(0)
 }
 
 // intervalName is how often the shown tab reads again by itself, in words.
@@ -568,31 +593,36 @@ func (w *window) intervalName(every time.Duration) string {
 // usageHeaderTools are what the Usage page adds to the header: the cost of the period, the menu of
 // the currency costs are shown in, the button of the models' prices and the menu of how often the
 // page reads again by itself. They sit before the refresh button.
-func (w *window) usageHeaderTools(c ui.C) {
+func (w *window) usageHeaderTools() {
 	u := &w.model.usage
 	p := &w.pal
 	if u.tab == usageOverview && u.overview.answered && u.overview.priced {
-		ui.Row(c.Part("cost")).Shrink(0).Gap(6).Items(ui.Center).Children(func() {
-			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.totalCost")).FontSize(12).Color(p.muted)
-			ui.Text(c, w.money(u.overview.cost)).FontSize(13).Weight(gfx.WeightSemibold).Color(p.green)
+		ui.Part("cost")
+		ui.Row().Shrink(0).Gap(6).Items(ui.Center).Children(func() {
+			ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.usage.totalCost")).FontSize(12).Color(p.muted)
+			ui.Text(w.money(u.overview.cost)).FontSize(13).Weight(gfx.WeightSemibold).Color(p.green)
 		})
 	}
-	w.currencyMenu(c.Part("currency"))
-	if w.iconButton(c.Part("prices"), icons.Tag, i18n.Shared(w.lang, "desktop.aiWindow.usage.pricesTitle"), false) {
-		c.After(w.model.openPrices)
+	ui.Part("currency")
+	w.currencyMenu()
+	ui.Part("prices")
+	if w.iconButton(icons.Tag, i18n.Shared(w.lang, "desktop.aiWindow.usage.pricesTitle"), false) {
+		ui.After(w.model.openPrices)
 	}
 	label := i18n.Shared(w.lang, "desktop.aiWindow.usage.intervalLabel")
 	if u.refreshEvery > 0 {
 		label = w.intervalName(u.refreshEvery)
 	}
-	w.dropdown(c.Part("interval"), dropdownSpec{
+	ui.Part("interval")
+	w.dropdown(dropdownSpec{
 		which: menuInterval, label: label, icon: icons.Clock, active: u.refreshEvery > 0, end: true, width: 168,
 		tooltip: i18n.Shared(w.lang, "desktop.aiWindow.usage.intervalTip"),
 	}, func() {
-		ui.Column(c).FillWidth().Gap(1).Children(func() {
+		ui.Column().FillWidth().Gap(1).Children(func() {
 			for i, every := range refreshIntervals {
-				if w.menuRow(c.KeyInt(i), w.intervalName(every), every == u.refreshEvery, nil, "") {
-					c.After(func() {
+				ui.KeyInt(i)
+				if w.menuRow(w.intervalName(every), every == u.refreshEvery, nil, "") {
+					ui.After(func() {
 						w.model.setRefreshInterval(every)
 						w.controls.menu = menuNone
 					})

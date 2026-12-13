@@ -256,17 +256,17 @@ func (l *trustedLocationsState) take() (saveFailed error) {
 
 // declare keeps the requests that are out alive in every paint, so leaving the page does not
 // cancel a write.
-func (l *trustedLocationsState) declare(c ui.C) {
+func (l *trustedLocationsState) declare() {
 	if !l.available() {
 		return
 	}
 	if l.loadKey != 0 {
-		ui.Effect(c, l.loadEffect, l.loadKey)
+		ui.Effect(l.loadEffect, l.loadKey)
 	}
 	if l.previewKey != 0 {
-		ui.Effect(c, l.previewEffect, l.previewKey)
+		ui.Effect(l.previewEffect, l.previewKey)
 	}
 	if l.saveKey != 0 {
-		ui.Effect(c, l.saveEffect, l.saveKey)
+		ui.Effect(l.saveEffect, l.saveKey)
 	}
 }

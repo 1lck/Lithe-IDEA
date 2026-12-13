@@ -3,9 +3,7 @@
 ## Run local Windows verification in the VM
 
 Use the local Windows VM under [debug-windows-on-parallels](../../debug-windows-on-parallels/SKILL.md).
-The former standalone cloud server is retired. Existing GitHub Actions Windows
-checks remain in CI; historical cloud measurements are not a current execution
-route or evidence for this revision.
+GitHub Actions Windows checks remain part of CI.
 
 Record guest and output architectures, emulation, source revision and toolchain.
 Run as the interactive user with the correct Go, GNU Rust target, MinGW-w64 GCC,
@@ -21,7 +19,7 @@ From the guest checkout:
 ```
 
 The harness resolves Git for Windows Bash and invokes
-`scripts/desktop/desktop-go.sh` with serialized Go execution, explicit test and
+`scripts/desktop/desktop-go.sh` with `-tags=dev`, serialized execution, explicit test and
 suite deadlines and per-test reporting. Inspect HTML/JUnit results under
 `.artifacts/test-stability/`; zero matches or an unfinished test are failures.
 The wrapper selects the pinned Core and its fixtures. Do not bypass it with an
@@ -56,21 +54,16 @@ Core/plugin tests back into the desktop host.
   retaining the enclosing suite deadline and in-test deadlines. Never increase
   a budget to conceal a hang or retry a failed assertion as cache recovery.
 
-## Keep retired test scopes out of current instructions
+## Supported scope and entry self-test
 
-The PowerShell harness accepts only `DesktopGo`. The former `Frontend`,
-`WindowsRust`, `SharedRust*` and `All` values are rejected during parameter
-binding, before tool discovery, checks or reports. `FrontendTestPath` and
-`CoreShardIndex` / `CoreShardCount` are removed too. Historical commands in
-archived Notes describe removed clients, not current coverage; `All` is not
-an alias that silently verifies only Go. Use `DesktopGo` and the actual
-external Core test entry points. A missing `desktop/go.mod` or desktop wrapper
-fails with a source diagnostic instead of yielding an empty passing lane.
+The PowerShell harness accepts only `DesktopGo`; unsupported scopes or missing
+`desktop/go.mod` / `scripts/desktop/desktop-go.sh` fail fast before tool
+discovery, checks or reports run. Run Rust checks in the external Core checkout.
 
 To test the entry's routing without compiling Core, run:
 
 ```powershell
-node --test --test-concurrency=1 .agents/skills/write-stable-tests/scripts/test-windows-timing.mjs
+node --test --test-timeout=60000 --test-concurrency=1 .agents/skills/write-stable-tests/scripts/test-windows-timing.mjs
 ```
 
 This integration test requires Node.js and PowerShell (`powershell.exe` on

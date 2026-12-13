@@ -50,6 +50,9 @@ type logRootColumn struct {
 	// the width the names ask for and room the width of a row less its author and date columns at
 	// the last paint, 0 before the first.
 	width, want, room float32
+	// chosen is the width a drag or a key gave the wide column, 0 while it takes the width of the
+	// names (gitlog_columns.go).
+	chosen float32
 	// ids are the repositories the log walks, names their names and tips the tooltips of their cells,
 	// narrow then wide, made for the fonts fonts and the language; nameWidth is the widest name.
 	// single holds the ID of the one repository the log walks alone, so finding it allocates nothing.
@@ -79,12 +82,18 @@ func (r *logRootColumn) fit(room float32) float32 {
 	if r.want <= 0 {
 		return 0
 	}
-	graph := float32(math.Floor(float64(6*graphLaneSpacing+graphTextGap))) + 2
-	width := min(r.want, room-graph-logRootSubjectMin-logRootGap)
+	width := min(r.want, r.most(room))
 	if width < logRootMinWidth {
 		return 0
 	}
 	return width
+}
+
+// most is the widest the wide column gets in a row whose width less its author and date columns is
+// room, leaving the graph's six lanes and logRootSubjectMin to the subject.
+func (r *logRootColumn) most(room float32) float32 {
+	graph := float32(math.Floor(float64(6*graphLaneSpacing+graphTextGap))) + 2
+	return room - graph - logRootSubjectMin - logRootGap
 }
 
 // name is the name of the repository with ID and the tooltip of its cell while the column is wide or
@@ -140,6 +149,9 @@ func (a *App) syncLogRootColumn(canvas *gfx.Canvas, p *project) {
 	}
 	if p.log.rootNames {
 		r.want = min(float32(math.Ceil(float64(r.nameWidth)))+2*logRootPad, logRootMaxWidth)
+		if r.chosen > 0 {
+			r.want = r.chosen
+		}
 		r.width = r.want
 		if r.room > 0 {
 			r.width = r.fit(r.room)
@@ -158,7 +170,7 @@ func rootNamesOffered(p *project) bool {
 // narrows the column; a secondary click opens the row's menu, as anywhere else on the row. The cells
 // take no Tab stop: the column's state is a view setting, not a choice of each row, which the
 // keyboard reaches in the commit menu instead.
-func (a *App) drawLogRootCell(c ui.C, p *project, repo string, menu func(*ui.MenuItems)) {
+func (a *App) drawLogRootCell(p *project, repo string, menu func(*ui.MenuItems)) {
 	r := &a.logView.root
 	if _, ok := p.repositorySlot(repo); !ok && r.width <= 0 || !p.workspaceMode() {
 		return
@@ -168,13 +180,13 @@ func (a *App) drawLogRootCell(c ui.C, p *project, repo string, menu func(*ui.Men
 		width = r.width
 	}
 	_, tip := r.name(p, repo)
-	rc := c.Part("root")
-	cell := ui.Slot(rc).Absolute().Left(0).Top(0).Size(width, logRowHeight).
-		HitWith(ui.ID(rc), tip, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, SkipTab: true}).
+	ui.Part("root")
+	cell := ui.Slot().Absolute().Left(0).Top(0).Size(width, logRowHeight).
+		HitWith(ui.ID(), tip, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, SkipTab: true}).
 		Tooltip(tip)
-	ui.ContextMenu(rc, cell, menu)
+	ui.ContextMenu(cell, menu)
 	if cell.Clicked() {
-		c.After(func() {
+		ui.After(func() {
 			if a.project == p {
 				p.log.rootNames = !p.log.rootNames
 			}

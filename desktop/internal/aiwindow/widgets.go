@@ -23,9 +23,9 @@ func (w *window) focusRing() ui.Look {
 
 // iconButton is a quiet 26-point square button that shows icon and names itself label in its
 // tooltip. It reports a click.
-func (w *window) iconButton(c ui.C, icon gfx.Icon, label string, disabled bool) bool {
+func (w *window) iconButton(icon gfx.Icon, label string, disabled bool) bool {
 	p := &w.pal
-	button := ui.ButtonBase(c, label).Size(26, 26).Shrink(0).Radius(7).Center().Disabled(disabled).
+	button := ui.ButtonBase(label).Size(26, 26).Shrink(0).Radius(7).Center().Disabled(disabled).
 		Hover(ui.Look{}.Background(p.pill)).Pressed(ui.Look{}.Background(p.pillHover)).Focus(w.focusRing()).
 		Tooltip(label)
 	color := p.ctlFg
@@ -33,16 +33,16 @@ func (w *window) iconButton(c ui.C, icon gfx.Icon, label string, disabled bool) 
 		color = p.faint
 	}
 	button.Children(func() {
-		ui.Icon(c, icon).Size(15, 15).Color(color)
+		ui.Icon(icon).Size(15, 15).Color(color)
 	})
 	return button.Clicked()
 }
 
 // rowButton is an icon button at the end of a library row. It returns the button, so the row reads
 // its click and its state, and hides it while neither the pointer nor the keyboard is on the row.
-func (w *window) rowButton(c ui.C, icon gfx.Icon, label string, disabled bool) ui.Box {
+func (w *window) rowButton(icon gfx.Icon, label string, disabled bool) ui.Box {
 	p := &w.pal
-	button := ui.ButtonBase(c, label).Size(28, 28).Shrink(0).Radius(7).Center().Disabled(disabled).
+	button := ui.ButtonBase(label).Size(28, 28).Shrink(0).Radius(7).Center().Disabled(disabled).
 		Hover(ui.Look{}.Background(p.pill)).Pressed(ui.Look{}.Background(p.pillHover)).Focus(w.focusRing()).
 		Tooltip(label)
 	color := p.ctlFg
@@ -50,32 +50,32 @@ func (w *window) rowButton(c ui.C, icon gfx.Icon, label string, disabled bool) u
 		color = p.faint
 	}
 	button.Children(func() {
-		ui.Icon(c, icon).Size(15, 15).Color(color)
+		ui.Icon(icon).Size(15, 15).Color(color)
 	})
 	return button
 }
 
 // hoverRow gives row an identity that only takes the pointer, with no tab stop, so what reveal
 // declares in it can follow it: the row's state takes in what the row holds.
-func hoverRow(c ui.C, row ui.Box) ui.Box {
-	return row.HitWith(ui.ID(c), "", gfx.HitOptions{Presentational: true})
+func hoverRow(row ui.Box) ui.Box {
+	return row.HitWith(ui.ID(), "", gfx.HitOptions{Presentational: true})
 }
 
 // reveal is the group of buttons at the end of row, which hoverRow gave an identity: it shows
 // while the pointer or the keyboard is on the row or anything in it, and keeps its room otherwise,
 // so the row does not move.
-func reveal(c ui.C, row ui.Box) ui.Box {
+func reveal(row ui.Box) ui.Box {
 	shown := ui.Look{}.Opacity(1)
-	return ui.Row(c).Shrink(0).Gap(8).Items(ui.Center).Opacity(0).
+	return ui.Row().Shrink(0).Gap(8).Items(ui.Center).Opacity(0).
 		StateFrom(row).Hover(shown).Pressed(shown).Focused(shown)
 }
 
 // infoButton is the information glyph: resting the pointer on it shows help, so the explanation
 // is there for whoever wants it and takes no room otherwise. The tip opens to the left of the
 // glyph when there is no room on its right.
-func (w *window) infoButton(c ui.C, help string) {
-	ui.Row(c).Size(18, 18).Shrink(0).Center().Children(func() {
-		ui.Button(c, i18n.Shared(w.lang, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
+func (w *window) infoButton(help string) {
+	ui.Row().Size(18, 18).Shrink(0).Center().Children(func() {
+		ui.Button(i18n.Shared(w.lang, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
 			Tooltip(help).TooltipOn(ui.TooltipRight)
 	})
 }
@@ -101,9 +101,9 @@ const (
 
 // textButton is a button with words and, when icon is not empty, an icon before them. It
 // reports a click.
-func (w *window) textButton(c ui.C, label string, icon gfx.Icon, kind buttonKind, disabled bool) bool {
+func (w *window) textButton(label string, icon gfx.Icon, kind buttonKind, disabled bool) bool {
 	p := &w.pal
-	button := ui.ButtonBase(c, label).Shrink(0).Gap(5).Items(ui.Center).Disabled(disabled).Focus(w.focusRing())
+	button := ui.ButtonBase(label).Shrink(0).Gap(5).Items(ui.Center).Disabled(disabled).Focus(w.focusRing())
 	ink, weight := p.fg, float32(0)
 	switch kind {
 	case buttonAction:
@@ -138,9 +138,9 @@ func (w *window) textButton(c ui.C, label string, icon gfx.Icon, kind buttonKind
 	}
 	button.Children(func() {
 		if hasIcon(icon) {
-			ui.Icon(c, icon).Size(13, 13).Color(ink).Shrink(0)
+			ui.Icon(icon).Size(13, 13).Color(ink).Shrink(0)
 		}
-		ui.Text(c, label).FontSize(12).Weight(weight).Color(ink)
+		ui.Text(label).FontSize(12).Weight(weight).Color(ink)
 	})
 	return button.Clicked()
 }
@@ -155,18 +155,19 @@ type segment struct {
 
 // segmented is a row of options on a sunken track with the chosen one raised on it. It reports
 // the option clicked other than the chosen one.
-func (w *window) segmented(c ui.C, options []segment, chosen int) (int, bool) {
-	return w.segmentedDisabled(c, options, chosen, false)
+func (w *window) segmented(options []segment, chosen int) (int, bool) {
+	return w.segmentedDisabled(options, chosen, false)
 }
 
 // segmentedDisabled is segmented that disables every option when disabled is true.
-func (w *window) segmentedDisabled(c ui.C, options []segment, chosen int, disabled bool) (int, bool) {
+func (w *window) segmentedDisabled(options []segment, chosen int, disabled bool) (int, bool) {
 	p := &w.pal
 	picked, changed := chosen, false
-	ui.Row(c).Shrink(0).Pad(2).Radius(7).Background(p.segTrack).Items(ui.Center).Children(func() {
+	ui.Row().Shrink(0).Pad(2).Radius(7).Background(p.segTrack).Items(ui.Center).Children(func() {
 		for i, option := range options {
 			on := i == chosen
-			button := ui.ButtonBase(c.KeyInt(i), option.label).Height(22).PadX(10).Radius(5).Gap(5).Items(ui.Center).
+			ui.KeyInt(i)
+			button := ui.ButtonBase(option.label).Height(22).PadX(10).Radius(5).Gap(5).Items(ui.Center).
 				Disabled(disabled).Focus(w.focusRing())
 			ink := p.muted
 			if on {
@@ -180,15 +181,15 @@ func (w *window) segmentedDisabled(c ui.C, options []segment, chosen int, disabl
 			}
 			button.Children(func() {
 				if hasIcon(option.icon) {
-					ui.Icon(c, option.icon).Size(13, 13).Color(ink).Shrink(0)
+					ui.Icon(option.icon).Size(13, 13).Color(ink).Shrink(0)
 				}
 				weight := float32(0)
 				if on {
 					weight = gfx.WeightMedium
 				}
-				ui.Text(c, option.label).FontSize(12).Weight(weight).Color(ink)
+				ui.Text(option.label).FontSize(12).Weight(weight).Color(ink)
 				if option.count != "" {
-					ui.Text(c, option.count).FontSize(10.5).Color(p.faint)
+					ui.Text(option.count).FontSize(10.5).Color(p.faint)
 				}
 			})
 			if !disabled && button.Clicked() && !on {
@@ -201,13 +202,13 @@ func (w *window) segmentedDisabled(c ui.C, options []segment, chosen int, disabl
 
 // card is a white box with a hairline border and rounded corners that the page's lists and
 // figures sit in.
-func (w *window) card(c ui.C) ui.Box {
-	return ui.Column(c).FillWidth().Background(w.pal.card).Border(1, w.pal.line).Radius(12).Clip()
+func (w *window) card() ui.Box {
+	return ui.Column().FillWidth().Background(w.pal.card).Border(1, w.pal.line).Radius(12).Clip()
 }
 
 // rule is the hairline between two rows of a card.
-func (w *window) rule(c ui.C) {
-	ui.Row(c).FillWidth().Height(1).Shrink(0).Background(w.pal.line2)
+func (w *window) rule() {
+	ui.Row().FillWidth().Height(1).Shrink(0).Background(w.pal.line2)
 }
 
 // tagTone is the color of a tag.
@@ -223,21 +224,21 @@ const (
 )
 
 // tag is a small rounded label beside a name: a state, a kind or an origin.
-func (w *window) tag(c ui.C, text string, tone tagTone) ui.Box { return w.tagged(c, text, tone, false) }
+func (w *window) tag(text string, tone tagTone) ui.Box { return w.tagged(text, tone, false) }
 
 // codeTag is a tag whose text is typed as code, such as a hook's matcher: it is set in the
 // fixed-pitch face. Mono goes to the Text inside, as the tag itself is a Row.
-func (w *window) codeTag(c ui.C, text string, tone tagTone) ui.Box {
-	return w.tagged(c, text, tone, true)
+func (w *window) codeTag(text string, tone tagTone) ui.Box {
+	return w.tagged(text, tone, true)
 }
 
-func (w *window) tagged(c ui.C, text string, tone tagTone, mono bool) ui.Box {
-	return w.taggedAt(c, text, tone, mono, 20, 11)
+func (w *window) tagged(text string, tone tagTone, mono bool) ui.Box {
+	return w.taggedAt(text, tone, mono, 20, 11)
 }
 
 // taggedAt is a tag of the given height whose text has the given size: the rows of the Library's
 // items set theirs smaller than a page's.
-func (w *window) taggedAt(c ui.C, text string, tone tagTone, mono bool, height, size float32) ui.Box {
+func (w *window) taggedAt(text string, tone tagTone, mono bool, height, size float32) ui.Box {
 	p := &w.pal
 	ink, fill, dot := p.fg2, p.pill, false
 	switch tone {
@@ -252,12 +253,12 @@ func (w *window) taggedAt(c ui.C, text string, tone tagTone, mono bool, height, 
 	case tagFaint:
 		ink = p.faint
 	}
-	box := ui.Row(c).Height(height).Shrink(0).PadX(7).Gap(5).Radius(6).Background(fill).Items(ui.Center)
+	box := ui.Row().Height(height).Shrink(0).PadX(7).Gap(5).Radius(6).Background(fill).Items(ui.Center)
 	box.Children(func() {
 		if dot {
-			ui.Row(c).Size(5, 5).Radius(2.5).Background(ink).Shrink(0)
+			ui.Row().Size(5, 5).Radius(2.5).Background(ink).Shrink(0)
 		}
-		label := ui.Text(c, text).FontSize(size).Color(ink)
+		label := ui.Text(text).FontSize(size).Color(ink)
 		if mono {
 			label.Mono()
 		}
@@ -269,7 +270,7 @@ func (w *window) taggedAt(c ui.C, text string, tone tagTone, mono bool, height, 
 // names the switch with a Part, which Viva keeps whatever value it is bound to. On, its track is
 // the accent with the knob at its end. A click flips *value as the switch is declared, and toggle
 // reports it.
-func (w *window) toggle(c ui.C, value *bool, label string, disabled bool) bool {
+func (w *window) toggle(value *bool, label string, disabled bool) bool {
 	p := &w.pal
 	on := *value
 	track := p.line
@@ -277,7 +278,7 @@ func (w *window) toggle(c ui.C, value *bool, label string, disabled bool) bool {
 		track = p.accent
 	}
 	knob := gfx.RGB24(0xffffff)
-	box := ui.SwitchBase(c, value, label).Size(32, 19).Shrink(0).Pad(2).Radius(10).Background(track).
+	box := ui.SwitchBase(value, label).Size(32, 19).Shrink(0).Pad(2).Radius(10).Background(track).
 		Items(ui.Center).Focus(w.focusRing()).Disabled(disabled)
 	if on {
 		box = box.Justify(ui.End)
@@ -286,35 +287,36 @@ func (w *window) toggle(c ui.C, value *bool, label string, disabled bool) bool {
 		box = box.Opacity(0.4)
 	}
 	box.Children(func() {
-		ui.Row(c).Size(15, 15).Radius(7.5).Background(knob).Shadow(gfx.ShadowXS)
+		ui.Row().Size(15, 15).Radius(7.5).Background(knob).Shadow(gfx.ShadowXS)
 	})
 	return box.Changed()
 }
 
 // empty is the dashed box a list shows when it has nothing: a title, a sentence under it and,
 // when action is not nil, what the user can do.
-func (w *window) empty(c ui.C, title, text string, action func()) {
+func (w *window) empty(title, text string, action func()) {
 	p := &w.pal
-	ui.Column(c).FillWidth().PadSides(34, 20, 30, 20).Gap(6).Items(ui.Center).Background(p.card).
+	ui.Column().FillWidth().PadSides(34, 20, 30, 20).Gap(6).Items(ui.Center).Background(p.card).
 		Border(1, p.line).Dashed().Radius(12).Children(func() {
-		ui.Text(c, title).FontSize(13).Weight(gfx.WeightSemibold).Color(p.fg).TextCenter()
+		ui.Text(title).FontSize(13).Weight(gfx.WeightSemibold).Color(p.fg).TextCenter()
 		if text != "" {
-			ui.Wrap(c, text).FontSize(12).Color(p.muted).MaxWidth(380).LineHeight(18).TextCenter()
+			ui.Wrap(text).FontSize(12).Color(p.muted).MaxWidth(380).LineHeight(18).TextCenter()
 		}
 		if action != nil {
-			ui.Row(c).PadTop(6).Children(action)
+			ui.Row().PadTop(6).Children(action)
 		}
 	})
 }
 
 // errorBanner says a read failed, by the code of the failure, with a button that reads again.
-func (w *window) errorBanner(c ui.C, code string, retry func()) {
+func (w *window) errorBanner(code string, retry func()) {
 	p := &w.pal
-	ui.Row(c).FillWidth().PadSides(8, 8, 8, 12).Gap(8).Radius(10).Background(p.redSoft).Items(ui.Center).Children(func() {
-		ui.Icon(c, icons.CircleAlert).Size(14, 14).Color(p.red).Shrink(0)
-		ui.Wrap(c, w.failureText(code)).FontSize(12).Color(p.fg).Grow(1).Shrink(1).MinWidth(0)
-		if retry != nil && w.textButton(c.Part("retry"), i18n.Shared(w.lang, "desktop.aiWindow.retry"), gfx.Icon{}, buttonGhost, false) {
-			c.After(retry)
+	ui.Row().FillWidth().PadSides(8, 8, 8, 12).Gap(8).Radius(10).Background(p.redSoft).Items(ui.Center).Children(func() {
+		ui.Icon(icons.CircleAlert).Size(14, 14).Color(p.red).Shrink(0)
+		ui.Wrap(w.failureText(code)).FontSize(12).Color(p.fg).Grow(1).Shrink(1).MinWidth(0)
+		ui.Part("retry")
+		if retry != nil && w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.retry"), gfx.Icon{}, buttonGhost, false) {
+			ui.After(retry)
 		}
 	})
 }
@@ -597,14 +599,14 @@ func failureTextIn(lang i18n.Language, code string) string {
 
 // sectionHead is the line over a list: its title, a note after it and, at its end, what trailing
 // declares.
-func (w *window) sectionHead(c ui.C, title, note string, trailing func()) {
+func (w *window) sectionHead(title, note string, trailing func()) {
 	p := &w.pal
-	ui.Row(c).FillWidth().Height(30).Shrink(0).PadTop(6).Gap(8).Items(ui.Center).Children(func() {
-		ui.Text(c, title).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg).Shrink(0)
+	ui.Row().FillWidth().Height(30).Shrink(0).PadTop(6).Gap(8).Items(ui.Center).Children(func() {
+		ui.Text(title).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg).Shrink(0)
 		if note != "" {
-			ui.Text(c, note).FontSize(11.5).Color(p.faint).Ellipsis().Shrink(1).MinWidth(0)
+			ui.Text(note).FontSize(11.5).Color(p.faint).Ellipsis().Shrink(1).MinWidth(0)
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		if trailing != nil {
 			trailing()
 		}
@@ -612,15 +614,16 @@ func (w *window) sectionHead(c ui.C, title, note string, trailing func()) {
 }
 
 // intro is the sentence under a page's tabs that says what the page is for.
-func (w *window) intro(c ui.C, text string) {
-	ui.Wrap(c, text).FontSize(12).Color(w.pal.muted).LineHeight(18).FillWidth().PadSides(2, 2, 4, 2)
+func (w *window) intro(text string) {
+	ui.Wrap(text).FontSize(12).Color(w.pal.muted).LineHeight(18).FillWidth().PadSides(2, 2, 4, 2)
 }
 
 // skeleton stands in for rows that are still loading: count bars of the given height.
-func (w *window) skeleton(c ui.C, count int, height float32) {
-	ui.Column(c).FillWidth().Gap(6).Children(func() {
+func (w *window) skeleton(count int, height float32) {
+	ui.Column().FillWidth().Gap(6).Children(func() {
 		for i := range count {
-			ui.Row(c.KeyInt(i)).FillWidth().Height(height).Radius(8).Background(w.pal.pill).Opacity(0.7)
+			ui.KeyInt(i)
+			ui.Row().FillWidth().Height(height).Radius(8).Background(w.pal.pill).Opacity(0.7)
 		}
 	})
 }
@@ -629,7 +632,7 @@ func (w *window) skeleton(c ui.C, count int, height float32) {
 func (w *window) agentName(key string) string { return w.model.agentName(key) }
 
 // agentIcon draws the icon of the agent of key at size, or the generic agent icon.
-func (w *window) agentIcon(c ui.C, key string, size float32) {
+func (w *window) agentIcon(key string, size float32) {
 	icon := icons.Bot
 	if agent, ok := w.model.agent(key); ok {
 		switch {
@@ -639,7 +642,7 @@ func (w *window) agentIcon(c ui.C, key string, size float32) {
 			icon = agent.Icon
 		}
 	}
-	ui.Icon(c, icon).Size(size, size).Color(w.pal.muted).Shrink(0)
+	ui.Icon(icon).Size(size, size).Color(w.pal.muted).Shrink(0)
 }
 
 // count is a whole number grouped in thousands.

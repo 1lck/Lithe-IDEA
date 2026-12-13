@@ -252,8 +252,8 @@ func TestPluginRelayGrantAndRevocation(t *testing.T) {
 			}
 			open()
 			h.sendNamed(label)
-			h.await("authorized session starts without another click", func() bool { return a.currentConversation() != nil })
-			c := a.currentConversation()
+			h.await("authorized session starts without another click", func() bool { return a.selectedAgentTab(a.project.docs.group) != nil })
+			c := a.selectedAgentTab(a.project.docs.group)
 			run := c.relay
 			if run == nil || len(k.eventsOf(relayStart)) != 1 {
 				t.Fatal("missing grant")

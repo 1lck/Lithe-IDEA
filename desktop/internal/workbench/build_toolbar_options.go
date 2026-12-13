@@ -120,7 +120,7 @@ func (instance *buildInstance) optionOn(id string) bool {
 // buildToolbarToggles declares the toolbar toggles of the selected instance. An icon not read yet
 // is read off the window thread once; until then, or when it cannot be read, the toggle shows a
 // generic icon.
-func (a *App) buildToolbarToggles(c ui.C, p *project) {
+func (a *App) buildToolbarToggles(p *project) {
 	instance := p.selectedBuildInstance()
 	if instance == nil {
 		return
@@ -140,9 +140,10 @@ func (a *App) buildToolbarToggles(c ui.C, p *project) {
 			state = i18n.Shared(a.language(), "desktop.build.toggleOn")
 		}
 		label := i18n.SharedFormat(a.language(), "desktop.build.toggleOption", map[string]string{"option": option.title, "state": state})
-		if _, hit := a.toolIconButton(c.Key("toggle:"+option.id), label, icon, on, busy); hit {
+		ui.Key("toggle:" + option.id)
+		if _, hit := a.toolIconButton(label, icon, on, busy); hit {
 			instanceID, optionID := instance.ID, option.id
-			c.After(func() {
+			ui.After(func() {
 				a.performed("build.toolbarOption.toggle", surfaceButton)
 				a.toggleBuildToolbarOption(p, instanceID, optionID)
 			})

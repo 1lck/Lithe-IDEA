@@ -17,7 +17,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
-	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/textview"
 )
@@ -135,15 +134,9 @@ type agentsState struct {
 	// thumbs are what the attachment chips show of the paths attached
 	// (agents_attachments.go).
 	thumbs agentThumbs
-	// inspectorOpen shows the plan and changes beside the conversation when the root is wide.
-	inspectorOpen bool
-	// inspectorWidth and inspectorSplit track the docked panel.
-	inspectorWidth     float32
-	inspectorSplit     ui.SplitterState
-	inspectorBodyRect  gfx.Rect
-	inspectorBodyWidth float32
-	inspectorDerived   float32
-	inspectorBodyDraw  func(*ui.DrawContext)
+	// inspector is the plan and changes of the conversation the tool window shows; each editor
+	// tab keeps its own (agentConversation.inspector), so toggling one leaves the others be.
+	inspector agentInspector
 	// menuFor is the conversation whose editor tab opened the menu that is open, for the menus
 	// of an editor tab.
 	menuFor *agentConversation
@@ -217,6 +210,13 @@ type agentConversation struct {
 	questionGutter    bool
 	// answering is the permission request whose answer is on its way.
 	answering string
+	// inspector is the plan and changes of the editor tab showing the conversation; the tool
+	// window uses agentsState.inspector instead (agentInspectorOf).
+	inspector agentInspector
+	// historyOpen shows the History list in place of the conversation in its editor tab; the
+	// tool window uses agentsState.tab instead.
+	historyOpen  bool
+	historyPanel *agentHistory
 	// alertedRequests tracks permission and question request IDs already seen by the background
 	// alert notifier so each waiting request notifies at most once (agents_attention.go).
 	alertedRequests map[string]bool
@@ -727,11 +727,15 @@ func (a *App) applyAgentCatalog(result agentCatalogResult) {
 	a.publishAgentSettings()
 	a.publishAIWindowAgents()
 	a.refreshIDEAPISessionTools()
-	v.history.forgetUnreadable(v.readableAgents())
+	readable := v.readableAgents()
+	v.history.forgetUnreadable(readable)
 	if v.history.record != nil && !v.recordReadable(v.history.record) {
 		a.closeRecord()
 	}
 	for _, conversation := range v.conversations {
+		if conversation.historyPanel != nil {
+			conversation.historyPanel.forgetUnreadable(readable)
+		}
 		if conversation.history != nil && !v.recordReadable(conversation.history) {
 			a.releaseRecordView(conversation.history)
 			conversation.history = nil
@@ -1013,8 +1017,10 @@ func (a *App) finishConversationStart(p *project, agent agents.CatalogAgent, ses
 	conversation := &agentConversation{agent: agent, transcript: agents.NewTranscript(session, agent.PluginID, agent.AgentID), seen: probe, resumed: resumed}
 	v.conversations = append(v.conversations, conversation)
 	a.trimConversations(p, conversation)
-	a.selectConversation(conversation)
-	v.tab = agentsTabChat
+	if !inEditor {
+		a.selectConversation(conversation)
+		v.tab = agentsTabChat
+	}
 	if draft != nil && draft.relay != nil {
 		draft.relay.attach(conversation)
 	} else if draft != nil {
@@ -1705,6 +1711,7 @@ func (a *App) setAgentOption(p *project, conversation *agentConversation, settin
 }
 
 func (a *App) releaseConversationView(conversation *agentConversation) {
+	conversation.historyPanel = nil
 	a.dismissAgentComposer(conversation)
 	for _, md := range conversation.markdown {
 		md.cancelUserLinks()
@@ -1970,12 +1977,10 @@ func (a *App) resumeRecorded(p *project, pluginID, agentID, sessionID string, in
 		// viewer closes.
 		a.keepWarmup(conversation)
 		a.takeResumePrompt(p, conversation, sessionID)
-		a.selectConversation(conversation)
-		a.agentsView.tab = agentsTabChat
-		if conversation.tab != 0 || inEditor {
+		if inEditor && conversation.tab == 0 {
 			a.openAgentTab(p, conversation)
 		} else {
-			a.openToolWindow(itemAgents)
+			a.focusAgentConversation(p, conversation)
 		}
 		return
 	}

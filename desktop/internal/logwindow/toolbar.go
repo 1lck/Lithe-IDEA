@@ -207,7 +207,7 @@ type toolbarItem struct {
 // display options and the log directory. The controls wrap onto further lines when the
 // window is too narrow for one; only the filter field, always the first control, grows into
 // the room a line has left. A one point line closes the band at the bottom.
-func (w *window) toolbar(c ui.C) {
+func (w *window) toolbar() {
 	// An editor or a menu that is not open will be seeded again the next time it opens.
 	if !w.menus.timeRange {
 		w.rangeSeeded = false
@@ -215,37 +215,37 @@ func (w *window) toolbar(c ui.C) {
 	if !w.menus.maintenance {
 		w.usedLoaded = false
 	}
-	lines := toolbarWrap(w.toolbarItems(c), c.Bounds().Width-2*toolbarPadX)
-	ui.Stack(c).FillWidth().Shrink(0).Background(w.pal.bg3).Children(func() {
-		ui.Column(c).FillWidth().PadSides(toolbarPadY, toolbarPadX, toolbarPadY, toolbarPadX).Gap(toolbarGap).Children(func() {
+	lines := toolbarWrap(w.toolbarItems(), ui.PageBounds().Width-2*toolbarPadX)
+	ui.Stack().FillWidth().Shrink(0).Background(w.pal.bg3).Children(func() {
+		ui.Column().FillWidth().PadSides(toolbarPadY, toolbarPadX, toolbarPadY, toolbarPadX).Gap(toolbarGap).Children(func() {
 			for _, line := range lines {
-				ui.Row(c).FillWidth().Gap(toolbarGap).Items(ui.Center).Children(func() {
+				ui.Row().FillWidth().Gap(toolbarGap).Items(ui.Center).Children(func() {
 					for _, item := range line {
 						item.draw()
 					}
 				})
 			}
 		})
-		ui.Row(c).Absolute().Left(0).Right(0).Bottom(0).Height(1).Background(w.pal.line)
+		ui.Row().Absolute().Left(0).Right(0).Bottom(0).Height(1).Background(w.pal.line)
 	})
 }
 
 // toolbarItems lists the toolbar's controls in the order of the macOS client's toolbar,
 // each with its width and the code that declares it. A control that depends on the model
 // reads it when it is declared.
-func (w *window) toolbarItems(c ui.C) []toolbarItem {
+func (w *window) toolbarItems() []toolbarItem {
 	logs := &w.text.Logs
 	m := w.model
-	levelCell, _ := c.Canvas().CellSize(toolbarLevelFont)
+	levelCell, _ := ui.Canvas().CellSize(toolbarLevelFont)
 
-	items := []toolbarItem{{width: toolbarSearchMin, draw: func() { w.searchField(c) }}}
+	items := []toolbarItem{{width: toolbarSearchMin, draw: func() { w.searchField() }}}
 	add := func(width float32, draw func()) {
 		items = append(items, toolbarItem{width: width, draw: draw})
 	}
 	// addButton adds a plain button that runs click, unless it is disabled.
 	addButton := func(name, symbol, title string, o buttonOptions, click func()) {
-		add(toolbarButtonWidth(c.Canvas(), symbol, title), func() {
-			if w.button(c, name, symbol, title, o).Clicked() && !o.disabled {
+		add(toolbarButtonWidth(ui.Canvas(), symbol, title), func() {
+			if w.button(name, symbol, title, o).Clicked() && !o.disabled {
 				click()
 			}
 		})
@@ -253,8 +253,8 @@ func (w *window) toolbarItems(c ui.C) []toolbarItem {
 	// addMenu adds a button that opens a menu or the editor under itself; declare puts it
 	// there, hanging off the button.
 	addMenu := func(name string, open *bool, symbol, title string, o buttonOptions, declare func(anchor ui.Box)) {
-		add(toolbarButtonWidth(c.Canvas(), symbol, title), func() {
-			anchor := w.button(c, name, symbol, title, o)
+		add(toolbarButtonWidth(ui.Canvas(), symbol, title), func() {
+			anchor := w.button(name, symbol, title, o)
 			if anchor.Clicked() {
 				*open = !*open
 			}
@@ -263,20 +263,20 @@ func (w *window) toolbarItems(c ui.C) []toolbarItem {
 	}
 
 	for _, level := range core.LogLevels {
-		add(float32(len(level))*levelCell+2*toolbarLevelPad, func() { w.levelToggle(c, level) })
+		add(float32(len(level))*levelCell+2*toolbarLevelPad, func() { w.levelToggle(level) })
 	}
 	session := w.sessionTitle(m.prefs.Query.Session)
 	addMenu("session", &w.menus.session, session, "⌄", buttonOptions{label: session}, func(anchor ui.Box) {
-		ui.Menu(c, anchor, &w.menus.session, w.sessionMenu)
+		ui.Menu(anchor, &w.menus.session, w.sessionMenu)
 	})
 	addMenu("time-range", &w.menus.timeRange, logs.TimeRange, w.rangeLabel(), buttonOptions{}, func(anchor ui.Box) {
-		w.rangeEditor(c, anchor)
+		w.rangeEditor(anchor)
 	})
 	addMenu("saved", &w.menus.saved, "★", logs.SavedFilters, buttonOptions{}, func(anchor ui.Box) {
-		ui.Menu(c, anchor, &w.menus.saved, w.savedMenu)
+		ui.Menu(anchor, &w.menus.saved, w.savedMenu)
 	})
 	addMenu("columns", &w.menus.columns, "▦", logs.Columns, buttonOptions{}, func(anchor ui.Box) {
-		ui.Menu(c, anchor, &w.menus.columns, w.columnMenu)
+		ui.Menu(anchor, &w.menus.columns, w.columnMenu)
 	})
 	addButton("export", "⇩", logs.Export, buttonOptions{label: logs.ExportLabel}, w.openExport)
 	addButton("collapse", "⇊", logs.CollapseRepeats, buttonOptions{active: m.prefs.Collapse}, m.toggleCollapse)
@@ -286,10 +286,10 @@ func (w *window) toolbarItems(c ui.C) []toolbarItem {
 		followSymbol, followTitle = "●", logs.LiveFollow
 	}
 	addButton("follow", followSymbol, followTitle, buttonOptions{recording: m.follows}, m.toggleFollow)
-	add(toolbarInfoSize, func() { w.info(c, logs.FollowHelp) })
+	add(toolbarInfoSize, func() { w.info(logs.FollowHelp) })
 	addButton("clear-view", "⌫", logs.ClearView, buttonOptions{hint: logs.ClearViewHelp}, m.clearDisplay)
 	addMenu("maintenance", &w.menus.maintenance, "⋯", "", buttonOptions{label: logs.Maintenance}, func(anchor ui.Box) {
-		ui.Menu(c, anchor, &w.menus.maintenance, w.maintenanceMenu)
+		ui.Menu(anchor, &w.menus.maintenance, w.maintenanceMenu)
 	})
 	return items
 }
@@ -297,16 +297,16 @@ func (w *window) toolbarItems(c ui.C) []toolbarItem {
 // searchField is the filter field with the magnifier and the button that clears it inside
 // its frame, and the ⓘ and the ⌘F badge beside it. Typing in it becomes the model's
 // expression; an expression the model changed replaces the text.
-func (w *window) searchField(c ui.C) {
+func (w *window) searchField() {
 	logs := &w.text.Logs
 	m := w.model
 	if w.filterRevision != m.expressionRevision {
 		w.filterRevision = m.expressionRevision
 		w.filterText = m.prefs.Query.Expression
 	}
-	ui.Row(c).Basis(toolbarSearchMin).MinWidth(toolbarSearchMin).Grow(1).Shrink(0).
+	ui.Row().Basis(toolbarSearchMin).MinWidth(toolbarSearchMin).Grow(1).Shrink(0).
 		Height(toolbarSearchHeight).PadX(toolbarSearchPad).Gap(toolbarSearchGap).Items(ui.Center).Children(func() {
-		field := ui.TextField(c, &w.filterText, logs.FilterPlaceholder, logs.FilterPlaceholder).
+		field := ui.TextField(&w.filterText, logs.FilterPlaceholder, logs.FilterPlaceholder).
 			Icon(icons.Search).Grow(1).MinWidth(0).Height(toolbarSearchField)
 		if w.filterText != "" {
 			field = field.Action(icons.X, logs.ClearSearch)
@@ -324,14 +324,14 @@ func (w *window) searchField(c ui.C) {
 		case field.Changed():
 			m.setExpression(w.filterText)
 		}
-		w.info(c, logs.FilterHelp)
-		w.badge(c, "⌘F")
+		w.info(logs.FilterHelp)
+		w.badge("⌘F")
 	})
 }
 
 // levelToggle is the button that shows or hides one level. A shown level is filled in its
 // own color (gray for DEBUG); a hidden one is an outline on the window's background.
-func (w *window) levelToggle(c ui.C, level core.LogLevel) {
+func (w *window) levelToggle(level core.LogLevel) {
 	enabled := w.model.levelEnabled(level)
 	fill, stroke, textColor := w.pal.bg, w.pal.bd, w.pal.tx2
 	if enabled {
@@ -346,10 +346,11 @@ func (w *window) levelToggle(c ui.C, level core.LogLevel) {
 		}
 	}
 	on := enabled
-	toggle := ui.ToggleBase(c.Part(levelPart[level]), &on, string(level)).Height(toolbarLevelHeight).Shrink(0).
+	ui.Part(levelPart[level])
+	toggle := ui.ToggleBase(&on, string(level)).Height(toolbarLevelHeight).Shrink(0).
 		PadX(toolbarLevelPad).Items(ui.Center).Background(fill).Radius(toolbarLevelRadius).Stroke(1, stroke).
 		Children(func() {
-			label := w.mono(c, string(level), toolbarLevelFont, textColor)
+			label := w.mono(string(level), toolbarLevelFont, textColor)
 			if enabled {
 				label.Weight(gfx.WeightSemibold)
 			}
@@ -437,7 +438,7 @@ func (w *window) maintenanceMenu(menu *ui.MenuItems) {
 // edits the two times with the system's calendar and clock controls; Viva has none, so each
 // endpoint is a text field that holds the local time as YYYY-MM-DD HH:MM:SS. Apply is
 // available while both times read and the end is not before the start.
-func (w *window) rangeEditor(c ui.C, anchor ui.Box) {
+func (w *window) rangeEditor(anchor ui.Box) {
 	if !w.menus.timeRange {
 		return
 	}
@@ -449,35 +450,35 @@ func (w *window) rangeEditor(c ui.C, anchor ui.Box) {
 		w.rangeEnd = end.Format(toolbarTimeFormat)
 	}
 	spec := ui.PopoverSpec{Width: toolbarRangeWidth, Align: ui.Start, Offset: toolbarMenuGap}
-	ui.Popover(c, anchor, &w.menus.timeRange, spec, func() {
+	ui.Popover(anchor, &w.menus.timeRange, spec, func() {
 		start, startOK := parseRangeTime(w.rangeStart)
 		end, endOK := parseRangeTime(w.rangeEnd)
 		readable := startOK && endOK
 		reversed := readable && start.After(end)
-		ui.Column(c).FillWidth().Gap(toolbarRangePad).Children(func() {
-			ui.Row(c).Gap(toolbarGap).Items(ui.Center).Children(func() {
-				ui.Text(c, logs.TimeRange).FontSize(toolbarFont).Color(w.pal.tx)
-				w.info(c, logs.TimeHelp)
+		ui.Column().FillWidth().Gap(toolbarRangePad).Children(func() {
+			ui.Row().Gap(toolbarGap).Items(ui.Center).Children(func() {
+				ui.Text(logs.TimeRange).FontSize(toolbarFont).Color(w.pal.tx)
+				w.info(logs.TimeHelp)
 			})
-			ui.Row(c).Gap(16).Children(func() {
-				w.rangeEndpoint(c, &w.rangeStart, logs.StartTime)
-				w.rangeEndpoint(c, &w.rangeEnd, logs.EndTime)
+			ui.Row().Gap(16).Children(func() {
+				w.rangeEndpoint(&w.rangeStart, logs.StartTime)
+				w.rangeEndpoint(&w.rangeEnd, logs.EndTime)
 			})
-			ui.Text(c, w.timeZoneLine()).FontSize(11).Color(w.pal.tx2)
+			ui.Text(w.timeZoneLine()).FontSize(11).Color(w.pal.tx2)
 			switch {
 			case reversed:
-				ui.Text(c, logs.ReversedTime).FontSize(toolbarFont).Color(w.pal.red)
+				ui.Text(logs.ReversedTime).FontSize(toolbarFont).Color(w.pal.red)
 			case !readable:
-				ui.Text(c, logs.InvalidTime).FontSize(toolbarFont).Color(w.pal.red)
+				ui.Text(logs.InvalidTime).FontSize(toolbarFont).Color(w.pal.red)
 			}
-			ui.Row(c).FillWidth().Items(ui.Center).Children(func() {
-				if ui.Button(c, logs.ClearTimeRange).Outline().Clicked() {
+			ui.Row().FillWidth().Items(ui.Center).Children(func() {
+				if ui.Button(logs.ClearTimeRange).Outline().Clicked() {
 					w.model.clearRange()
 					w.menus.timeRange = false
 				}
-				ui.Spacer(c)
+				ui.Spacer()
 				valid := readable && !reversed
-				if ui.Button(c, logs.Apply).Outline().Disabled(!valid).Clicked() && valid {
+				if ui.Button(logs.Apply).Outline().Disabled(!valid).Clicked() && valid {
 					// The range includes the whole of the last second, as the macOS client's does.
 					w.model.setRange(start.Unix()*1000, end.Unix()*1000+999)
 					w.menus.timeRange = false
@@ -488,10 +489,10 @@ func (w *window) rangeEditor(c ui.C, anchor ui.Box) {
 }
 
 // rangeEndpoint is one end of the time range: its title over a field for the time.
-func (w *window) rangeEndpoint(c ui.C, value *string, title string) {
-	ui.Column(c).Width(toolbarEndpointWidth).Shrink(0).Gap(toolbarGap).Children(func() {
-		ui.Text(c, title).FontSize(toolbarFont).Color(w.pal.tx)
-		ui.TextField(c, value, title, toolbarTimeHint).FillWidth().Height(toolbarSearchField)
+func (w *window) rangeEndpoint(value *string, title string) {
+	ui.Column().Width(toolbarEndpointWidth).Shrink(0).Gap(toolbarGap).Children(func() {
+		ui.Text(title).FontSize(toolbarFont).Color(w.pal.tx)
+		ui.TextField(value, title, toolbarTimeHint).FillWidth().Height(toolbarSearchField)
 	})
 }
 

@@ -15,6 +15,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // viewDriver draws a session's view as a tool window body in a headless window and
@@ -50,14 +51,14 @@ func paintView(t *testing.T, b *backend, s *Session) *viewDriver {
 	invalidator := &app.Invalidator{}
 	host := &Host{Palette: testPalette(false), Language: i18n.English, Icon: HostIcon}
 	page := ui.NewPage(ui.PageConfig{
-		View:        func(c ui.C) { Draw(c, s, host, true) },
+		View:        func() { Draw(s, host, true) },
 		Theme:       &theme,
 		Background:  &background,
 		Invalidator: invalidator,
 		// Every client window the view is drawn in turns these on.
 		EllipsisTooltips: true,
 	})
-	driver, err := app.NewDriver(ui.Configure(page, app.Config{Width: 480, Height: 400, Invalidator: invalidator}), nil)
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 480, Height: 400, Invalidator: invalidator}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,11 +188,11 @@ func TestDrawSendsSelectOnceAndActivateForATreeItem(t *testing.T) {
 	}
 }
 
-// hitOf is the front-most control labeled label, ok false for none drawn.
+// hitOf finds the front-most visible control. Viva retains offscreen rows for Tab navigation.
 func (d *viewDriver) hitOf(label string) (gfx.Rect, bool) {
 	hits := d.driver.Snapshot().Hits
 	for i := len(hits) - 1; i >= 0; i-- {
-		if hit := hits[i]; hit.Label == label && !hit.IsLabel && !hit.Backdrop && !hit.ID.IsZero() {
+		if hit := hits[i]; hit.Label == label && !hit.Offscreen && !hit.IsLabel && !hit.Backdrop && !hit.ID.IsZero() {
 			return hit.Bounds, true
 		}
 	}

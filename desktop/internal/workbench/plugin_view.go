@@ -189,8 +189,8 @@ func (a *App) setPluginViewTrust(p *project, v *pluginViewState) {
 		}
 		v.clearDrafts()
 	} else {
-		v.host.Participants = func(c ui.C, node *pluginview.Node, value string) bool {
-			return a.pluginParticipants(c, p, v, node, value)
+		v.host.Participants = func(key pluginview.NodeKey, node *pluginview.Node, value string) bool {
+			return a.pluginParticipants(key, p, v, node, value)
 		}
 		v.host.RequestPreview = func(node, kind string) {
 			if !v.pickerCapable.Load() || v.relay != nil || !p.trust.allowed() {
@@ -211,22 +211,23 @@ func (a *App) setPluginViewTrust(p *project, v *pluginViewState) {
 }
 
 // pluginViewBody declares a plugin tool window's body: its view, opened the first time.
-func (a *App) pluginViewBody(c ui.C, p *project, window *pluginservice.ToolWindow) {
+func (a *App) pluginViewBody(p *project, window *pluginservice.ToolWindow) {
 	v := a.pluginView(p, window)
 	v.shown = true
 	v.session.Open()
 	v.host.Palette, v.host.Language = a.pluginViewPalette(), a.language()
-	ui.Column(c.Key("plugin-view")).Fill().Background(a.colors.Editor).Children(func() {
+	ui.Key("plugin-view")
+	ui.Column().Fill().Background(a.colors.Editor).Children(func() {
 		if run := v.relay; run != nil {
-			run.controls(c)
+			run.controls()
 		}
-		pluginview.Draw(c, v.session, &v.host, true)
+		pluginview.Draw(v.session, &v.host, true)
 	})
 }
 
 // pluginViewInfo is the workbench's ⓘ for a view's info text, a hover tip as elsewhere.
-func (a *App) pluginViewInfo(c ui.C, text string) {
-	ui.Button(c, i18n.Shared(a.language(), "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().
+func (a *App) pluginViewInfo(text string) {
+	ui.Button(i18n.Shared(a.language(), "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().
 		Size(18, 18).Shrink(0).Tooltip(text)
 }
 

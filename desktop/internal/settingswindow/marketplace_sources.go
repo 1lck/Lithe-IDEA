@@ -82,44 +82,46 @@ func (w *window) notifyMarketSource(text string) {
 // repositoriesModal is the plugin repositories dialog the page's gear opens: the help on what
 // can be added, a field that adds an index, then every repository the page reads with its own
 // refresh, the built-in ones marked as such and the added ones with a remove button.
-func (w *window) repositoriesModal(c ui.C, language i18n.Language) {
+func (w *window) repositoriesModal(language i18n.Language) {
 	if !w.repositoriesOpen {
 		return
 	}
 	m := w.market
 	title := i18n.Shared(language, "native.pluginRepositories")
 	body := func() {
-		ui.Column(c).FillWidth().Gap(12).Children(func() {
-			ui.Wrap(c, i18n.Shared(language, "native.pasteAnHttpsPluginIndexURLOrAGitHubRepositoryURLAGitHubRepositoryMustContainLi7616c31790")).
+		ui.Column().FillWidth().Gap(12).Children(func() {
+			ui.Wrap(i18n.Shared(language, "native.pasteAnHttpsPluginIndexURLOrAGitHubRepositoryURLAGitHubRepositoryMustContainLi7616c31790")).
 				FontSize(12).Color(w.pal.muted)
-			ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
+			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 				// i18n-exempt: example: repository URL placeholder
-				ui.TextField(c, &w.marketSourceDraft, title, "https://github.com/owner/repository").Grow(1).Shrink(1).MinWidth(0)
-				if ui.Button(c, i18n.Shared(language, "ai.add")).Disabled(strings.TrimSpace(w.marketSourceDraft) == "").Clicked() {
-					c.After(w.addMarketSource)
+				ui.TextField(&w.marketSourceDraft, title, "https://github.com/owner/repository").Grow(1).Shrink(1).MinWidth(0)
+				if ui.Button(i18n.Shared(language, "ai.add")).Primary().Disabled(strings.TrimSpace(w.marketSourceDraft) == "").Clicked() {
+					ui.After(w.addMarketSource)
 				}
 			})
 			if w.marketSourceNotice != "" {
-				ui.Wrap(c, w.marketSourceNotice).FontSize(12).Color(w.pal.warning)
+				ui.Wrap(w.marketSourceNotice).FontSize(12).Color(w.pal.warning)
 			}
-			ui.Scroll(c.Part("repositories")).Scrollbars().FillWidth().MaxHeight(320).Radius(8).Stroke(1, w.pal.line).Background(w.pal.card).Children(func() {
-				ui.Column(c).FillWidth().Shrink(0).Children(func() {
+			ui.Part("repositories")
+			ui.Scroll().Scrollbars().FillWidth().MaxHeight(320).Radius(8).Stroke(1, w.pal.line).Background(w.pal.card).Children(func() {
+				ui.Column().FillWidth().Shrink(0).Children(func() {
 					for position, source := range m.sourceChoices() {
 						if source == m.aggregateSource() || source == 2 {
 							continue
 						}
 						if position > 0 {
-							ui.Row(c).FillWidth().Height(1).Shrink(0).Background(w.pal.line)
+							ui.Row().FillWidth().Height(1).Shrink(0).Background(w.pal.line)
 						}
-						w.repositoryRow(c.KeyInt(source), language, source)
+						ui.KeyInt(source)
+						w.repositoryRow(language, source)
 					}
 				})
 			})
 		})
 	}
 	footer := func() {
-		if ui.Button(c, i18n.Shared(language, "native.refreshAll")).Outline().Clicked() {
-			c.After(func() {
+		if ui.Button(i18n.Shared(language, "native.refreshAll")).Outline().Clicked() {
+			ui.After(func() {
 				if m.source != m.aggregateSource() {
 					m.chooseSource(m.aggregateSource())
 					return
@@ -127,11 +129,12 @@ func (w *window) repositoriesModal(c ui.C, language i18n.Language) {
 				w.refreshMarket()
 			})
 		}
-		if ui.Button(c, i18n.Shared(language, "ui.done")).Clicked() {
+		if ui.Button(i18n.Shared(language, "ui.done")).Primary().Clicked() {
 			w.repositoriesOpen = false
 		}
 	}
-	ui.Modal(c.Part("repositories-modal"), &w.repositoriesOpen, title, ui.ModalSpec{Width: 600}, body, footer)
+	ui.Part("repositories-modal")
+	ui.Modal(&w.repositoriesOpen, title, ui.ModalSpec{Width: 600}, body, footer)
 	if !w.repositoriesOpen {
 		w.marketSourceNotice = ""
 	}
@@ -139,7 +142,7 @@ func (w *window) repositoriesModal(c ui.C, language i18n.Language) {
 
 // repositoryRow is one repository of the dialog: its name and badge over its address, then
 // its refresh and either the built-in mark or the remove button.
-func (w *window) repositoryRow(c ui.C, language i18n.Language, source int) {
+func (w *window) repositoryRow(language i18n.Language, source int) {
 	m := w.market
 	custom := source >= marketFixedSources
 	address := ""
@@ -151,22 +154,22 @@ func (w *window) repositoryRow(c ui.C, language i18n.Language, source int) {
 	default:
 		address = w.ctrl.opts.MarketplaceURL
 	}
-	ui.Row(c).FillWidth().PadX(12).PadY(9).Gap(10).Items(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
+	ui.Row().FillWidth().PadX(12).PadY(9).Gap(10).Items(ui.Center).Children(func() {
+		ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
+			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 				name := w.marketSourceLabel(source)
 				if custom {
 					name = repositoryName(address)
 				}
-				ui.Text(c, name).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
-				w.originBadge(c, language, source == 1)
+				ui.Text(name).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
+				w.originBadge(language, source == 1)
 			})
 			if address != "" {
-				ui.Text(c, address).Mono().FontSize(12).Color(w.pal.muted).Ellipsis()
+				ui.Text(address).Mono().FontSize(12).Color(w.pal.muted).Ellipsis()
 			}
 		})
-		if ui.Button(c, i18n.Shared(language, "ui.refresh")).XSmall().Ghost().Clicked() {
-			c.After(func() {
+		if ui.Button(i18n.Shared(language, "ui.refresh")).XSmall().Ghost().Clicked() {
+			ui.After(func() {
 				if m.source != source {
 					m.chooseSource(source)
 					return
@@ -175,12 +178,12 @@ func (w *window) repositoryRow(c ui.C, language i18n.Language, source int) {
 			})
 		}
 		if !custom {
-			ui.Text(c, i18n.Shared(language, "native.default")).FontSize(11).Color(w.pal.subtle).Shrink(0)
+			ui.Text(i18n.Shared(language, "native.default")).FontSize(11).Color(w.pal.subtle).Shrink(0)
 			return
 		}
-		if ui.Button(c, i18n.Shared(language, "ui.remove")).XSmall().Ghost().Color(w.pal.danger).Clicked() {
+		if ui.Button(i18n.Shared(language, "ui.remove")).XSmall().Ghost().Color(w.pal.danger).Clicked() {
 			index := source - marketFixedSources
-			c.After(func() { w.removeMarketSource(index) })
+			ui.After(func() { w.removeMarketSource(index) })
 		}
 	})
 }

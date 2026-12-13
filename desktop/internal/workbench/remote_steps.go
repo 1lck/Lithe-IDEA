@@ -158,7 +158,7 @@ func (a *App) remoteAsksOnPage() bool {
 }
 
 // remoteStepsView declares the connection's steps.
-func (a *App) remoteStepsView(c ui.C, language i18n.Language, s *remoteSteps) {
+func (a *App) remoteStepsView(language i18n.Language, s *remoteSteps) {
 	question := a.remoteQuestion()
 	reached := s.reached
 	if question != nil && question.Kind != core.RemoteQuestionHostKey && reached == remoteStepConnect && !s.failed {
@@ -169,16 +169,20 @@ func (a *App) remoteStepsView(c ui.C, language i18n.Language, s *remoteSteps) {
 	if s.failed {
 		title = i18n.SharedFormat(language, "desktop.remote.steps.failed", map[string]string{"name": s.entry.Name})
 	}
-	ui.Scroll(c.Part("steps")).Fill().Children(func() {
-		ui.Column(c).FillWidth().Gap(18).PadSides(20, 24, 24, 24).Children(func() {
-			ui.Row(c.Part("head")).FillWidth().Items(ui.Center).Gap(14).Children(func() {
-				a.remoteTile(c.Part("tile"), remoteSystemMark(a.remote.probedOutcome(s.entry.Connection)), s.entry.Name, s.entry.Color, remoteHeroTile, 15)
-				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(5).Children(func() {
-					ui.Text(c, title).FontSize(16).Weight(gfx.WeightSemibold).Ellipsis().MinWidth(0)
-					ui.Text(c, s.host.address()).Mono().FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().MinWidth(0)
+	ui.Part("steps")
+	ui.Scroll().Fill().Children(func() {
+		ui.Column().FillWidth().Gap(18).PadSides(20, 24, 24, 24).Children(func() {
+			ui.Part("head")
+			ui.Row().FillWidth().Items(ui.Center).Gap(14).Children(func() {
+				ui.Part("tile")
+				a.remoteTile(remoteSystemMark(a.remote.probedOutcome(s.entry.Connection)), s.entry.Name, s.entry.Color, remoteHeroTile, 15)
+				ui.Column().Grow(1).Basis(0).MinWidth(0).Gap(5).Children(func() {
+					ui.Text(title).FontSize(16).Weight(gfx.WeightSemibold).Ellipsis().MinWidth(0)
+					ui.Text(s.host.address()).Mono().FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().MinWidth(0)
 				})
 			})
-			a.remoteBordered(c.Part("list")).Children(func() {
+			ui.Part("list")
+			a.remoteBordered().Children(func() {
 				first := true
 				for step := remoteStepConfig; step < remoteStepCount; step++ {
 					if !s.shows(step) {
@@ -186,15 +190,16 @@ func (a *App) remoteStepsView(c ui.C, language i18n.Language, s *remoteSteps) {
 					}
 					// The rule is declared before the step's key, which it would otherwise replace.
 					if !first {
-						ui.Row(c).FillWidth().Height(1).Shrink(0).Background(a.colors.Line)
+						ui.Row().FillWidth().Height(1).Shrink(0).Background(a.colors.Line)
 					}
 					first = false
-					k := c.KeyInt(int(step))
-					a.remoteStepRow(k, language, s, step, reached, question)
+					ui.KeyInt(int(step))
+					a.remoteStepRow(language, s, step, reached, question)
 				}
 			})
 			if s.failed && s.outcome != nil {
-				a.remoteOutcomeBox(c.Part("outcome"), language, s.outcome)
+				ui.Part("outcome")
+				a.remoteOutcomeBox(language, s.outcome)
 			}
 		})
 	})
@@ -202,40 +207,45 @@ func (a *App) remoteStepsView(c ui.C, language i18n.Language, s *remoteSteps) {
 
 // remoteStepRow declares a step: done, running, failed or still to come, and the question it
 // asks.
-func (a *App) remoteStepRow(c ui.C, language i18n.Language, s *remoteSteps, step, reached remoteStep, question *gitAuthQuestion) {
+func (a *App) remoteStepRow(language i18n.Language, s *remoteSteps, step, reached remoteStep, question *gitAuthQuestion) {
 	small := a.theme.Metrics.FontSizeS
 	done := step < reached
 	current := step == reached
-	ui.Column(c).FillWidth().Gap(10).PadSides(10, 12, 10, 12).Children(func() {
-		ui.Row(c.Part("head")).FillWidth().Items(ui.Center).Gap(10).Children(func() {
-			ui.Row(c.Part("mark")).Size(16, 16).Shrink(0).Center().Children(func() {
+	ui.Column().FillWidth().Gap(10).PadSides(10, 12, 10, 12).Children(func() {
+		ui.Part("head")
+		ui.Row().FillWidth().Items(ui.Center).Gap(10).Children(func() {
+			ui.Part("mark")
+			ui.Row().Size(16, 16).Shrink(0).Center().Children(func() {
 				switch {
 				case done:
-					ui.Icon(c, icons.CircleCheck).Size(16, 16).Color(a.colors.Success)
+					ui.Icon(icons.CircleCheck).Size(16, 16).Color(a.colors.Success)
 				case current && s.failed:
-					ui.Icon(c, icons.CircleX).Size(16, 16).Color(a.theme.Danger)
+					ui.Icon(icons.CircleX).Size(16, 16).Color(a.theme.Danger)
 				case current:
-					ui.Spinner(c).Size(14, 14)
+					ui.Spinner().Size(14, 14)
 				default:
-					ui.Row(c.Part("todo")).Size(12, 12).Radius(6).Stroke(1, a.colors.TabIdleBorder)
+					ui.Part("todo")
+					ui.Row().Size(12, 12).Radius(6).Stroke(1, a.colors.TabIdleBorder)
 				}
 			})
 			color := a.colors.Text
 			if !done && !current {
 				color = a.colors.Subtle
 			}
-			label := ui.Text(c, s.name(language, step)).Color(color).Grow(1).MinWidth(0).Ellipsis()
+			label := ui.Text(s.name(language, step)).Color(color).Grow(1).MinWidth(0).Ellipsis()
 			if current {
 				label.Weight(gfx.WeightMedium)
 			}
 			if done && s.took[step] >= 100*time.Millisecond {
-				ui.Text(c, remoteDuration(language, s.took[step])).Mono().FontSize(small).Color(a.colors.Subtle).Shrink(0)
+				ui.Text(remoteDuration(language, s.took[step])).Mono().FontSize(small).Color(a.colors.Subtle).Shrink(0)
 			}
 		})
 		if step == remoteStepInstall && current && !s.failed && s.total > 0 {
-			ui.Column(c.Part("upload")).FillWidth().Gap(4).PadSides(0, 0, 0, 26).Children(func() {
-				ui.Progress(c.Part("progress"), float32(s.sent)/float32(s.total)).FillWidth()
-				ui.Text(c, i18n.SharedFormat(language, "desktop.remote.steps.upload", map[string]string{
+			ui.Part("upload")
+			ui.Column().FillWidth().Gap(4).PadSides(0, 0, 0, 26).Children(func() {
+				ui.Part("progress")
+				ui.Progress(float32(s.sent) / float32(s.total)).FillWidth()
+				ui.Text(i18n.SharedFormat(language, "desktop.remote.steps.upload", map[string]string{
 					"sent": memorySize(language, s.sent), "total": memorySize(language, s.total),
 				})).Mono().FontSize(small).Color(a.colors.Subtle)
 			})
@@ -248,7 +258,8 @@ func (a *App) remoteStepRow(c ui.C, language i18n.Language, s *remoteSteps, step
 			asks = remoteStepConnect
 		}
 		if step == asks {
-			a.remoteQuestionCard(c.Part("question"), language, s, *question)
+			ui.Part("question")
+			a.remoteQuestionCard(language, s, *question)
 		}
 	})
 }
@@ -260,23 +271,23 @@ func remoteDuration(language i18n.Language, took time.Duration) string {
 
 // remoteQuestionCard declares OpenSSH's question under the step that asks it: the host's key to
 // trust, or a field for the answer.
-func (a *App) remoteQuestionCard(c ui.C, language i18n.Language, s *remoteSteps, head gitAuthQuestion) {
+func (a *App) remoteQuestionCard(language i18n.Language, s *remoteSteps, head gitAuthQuestion) {
 	g := &a.gitAuth
 	g.answering(head)
 	small := a.theme.Metrics.FontSizeS
 	id := head.RequestID
 	answer := func(text string, confirm bool) {
-		c.After(func() {
+		ui.After(func() {
 			if text != "" {
 				a.gitAuth.field.SetText(text)
 			}
 			a.answerGitAuth(id, confirm)
 		})
 	}
-	ui.Column(c).FillWidth().Gap(10).Pad(12).MarginLeft(26).Radius(6).Background(a.colors.Hover).Stroke(1, a.colors.Line).Children(func() {
+	ui.Column().FillWidth().Gap(10).Pad(12).MarginLeft(26).Radius(6).Background(a.colors.Hover).Stroke(1, a.colors.Line).Children(func() {
 		switch {
 		case head.Kind == core.RemoteQuestionHostKey:
-			ui.Text(c, i18n.SharedFormat(language, "desktop.remote.hostKey.title", map[string]string{"host": s.entry.Connection.Host})).Weight(gfx.WeightMedium).Ellipsis().MinWidth(0)
+			ui.Text(i18n.SharedFormat(language, "desktop.remote.hostKey.title", map[string]string{"host": s.entry.Connection.Host})).Weight(gfx.WeightMedium).Ellipsis().MinWidth(0)
 			for index, item := range [][2]string{
 				{i18n.Shared(language, "desktop.remote.hostKey.type"), head.KeyType},
 				{i18n.Shared(language, "desktop.remote.hostKey.fingerprint"), head.Fingerprint},
@@ -284,51 +295,61 @@ func (a *App) remoteQuestionCard(c ui.C, language i18n.Language, s *remoteSteps,
 				if item[1] == "" {
 					continue
 				}
-				k := c.KeyInt(index)
-				ui.Row(k).FillWidth().Items(ui.Center).Gap(10).Children(func() {
-					ui.Text(c, item[0]).FontSize(small).Color(a.colors.Subtle).Width(80).Shrink(0)
-					ui.Text(c, item[1]).Mono().FontSize(small).Ellipsis().Grow(1).MinWidth(0)
+				ui.KeyInt(index)
+				ui.Row().FillWidth().Items(ui.Center).Gap(10).Children(func() {
+					ui.Text(item[0]).FontSize(small).Color(a.colors.Subtle).Width(80).Shrink(0)
+					ui.Text(item[1]).Mono().FontSize(small).Ellipsis().Grow(1).MinWidth(0)
 				})
 			}
-			ui.Paragraph(c, i18n.Shared(language, "desktop.remote.hostKey.hint"), 3).FontSize(small).Color(a.colors.Subtle)
-			ui.Row(c.Part("buttons")).FillWidth().Gap(8).Children(func() {
-				ui.Spacer(c)
-				if ui.Button(c.Part("reject"), i18n.Shared(language, "desktop.remote.hostKey.reject")).Outline().Clicked() {
+			ui.Paragraph(i18n.Shared(language, "desktop.remote.hostKey.hint"), 3).FontSize(small).Color(a.colors.Subtle)
+			ui.Part("buttons")
+			ui.Row().FillWidth().Gap(8).Children(func() {
+				ui.Spacer()
+				ui.Part("reject")
+				if ui.Button(i18n.Shared(language, "desktop.remote.hostKey.reject")).Outline().Clicked() {
 					answer("no", true)
 				}
-				if ui.Button(c.Part("trust"), i18n.Shared(language, "desktop.remote.hostKey.trust")).Clicked() {
+				ui.Part("trust")
+				if ui.Button(i18n.Shared(language, "desktop.remote.hostKey.trust")).Primary().Clicked() {
 					answer("yes", true)
 				}
 			})
 		case head.Retry:
-			ui.Paragraph(c, i18n.Shared(language, "desktop.gitAuth.retryMessage"), 3).Color(a.theme.Danger)
-			ui.Row(c.Part("buttons")).FillWidth().Gap(8).Children(func() {
-				ui.Spacer(c)
-				if ui.Button(c.Part("cancel"), i18n.Shared(language, "desktop.remote.cancel")).Outline().Clicked() {
+			ui.Paragraph(i18n.Shared(language, "desktop.gitAuth.retryMessage"), 3).Color(a.theme.Danger)
+			ui.Part("buttons")
+			ui.Row().FillWidth().Gap(8).Children(func() {
+				ui.Spacer()
+				ui.Part("cancel")
+				if ui.Button(i18n.Shared(language, "desktop.remote.cancel")).Outline().Clicked() {
 					answer("", false)
 				}
-				if ui.Button(c.Part("retry"), i18n.Shared(language, "desktop.gitAuth.retry")).Clicked() {
+				ui.Part("retry")
+				if ui.Button(i18n.Shared(language, "desktop.gitAuth.retry")).Primary().Clicked() {
 					answer("", true)
 				}
 			})
 		default:
-			ui.Text(c, i18n.Shared(language, "desktop.remote.question.asks")).Weight(gfx.WeightMedium)
+			ui.Text(i18n.Shared(language, "desktop.remote.question.asks")).Weight(gfx.WeightMedium)
 			if prompt := strings.TrimSpace(head.Prompt); prompt != "" {
-				ui.Paragraph(c, prompt, 3).Mono().FontSize(small).Color(a.colors.Subtle)
+				ui.Paragraph(prompt, 3).Mono().FontSize(small).Color(a.colors.Subtle)
 			}
-			a.gitAuthAgain(c, language, head, small)
-			field := ui.TextField(c.Part(head.RequestID), &g.field, i18n.Shared(language, "desktop.remote.question.answer"), "").FillWidth().AutoFocus()
+			a.gitAuthAgain(language, head, small)
+			ui.Part(head.RequestID)
+			field := ui.TextField(&g.field, i18n.Shared(language, "desktop.remote.question.answer"), "").FillWidth().AutoFocus()
 			if head.Secret {
 				field = field.Secure()
 			}
 			submitted := field.Submitted()
-			a.gitAuthKeeping(c, language, head, small)
-			ui.Row(c.Part("buttons")).FillWidth().Gap(8).Children(func() {
-				ui.Spacer(c)
-				if ui.Button(c.Part("cancel"), i18n.Shared(language, "desktop.remote.cancel")).Outline().Clicked() {
+			a.gitAuthKeeping(language, head, small)
+			ui.Part("buttons")
+			ui.Row().FillWidth().Gap(8).Children(func() {
+				ui.Spacer()
+				ui.Part("cancel")
+				if ui.Button(i18n.Shared(language, "desktop.remote.cancel")).Outline().Clicked() {
 					answer("", false)
 				}
-				if ui.Button(c.Part("continue"), i18n.Shared(language, "desktop.remote.question.continue")).Clicked() || submitted {
+				ui.Part("continue")
+				if ui.Button(i18n.Shared(language, "desktop.remote.question.continue")).Primary().Clicked() || submitted {
 					answer("", true)
 				}
 			})
@@ -339,29 +360,33 @@ func (a *App) remoteQuestionCard(c ui.C, language i18n.Language, s *remoteSteps,
 // remoteStepsFooter declares the buttons under a connection: Stop while it runs; back to the
 // connection, its form, or again once it failed. Only a saved connection has a form to go to;
 // again connects to the same host, a container on a host included.
-func (a *App) remoteStepsFooter(c ui.C, language i18n.Language, s *remoteSteps) {
+func (a *App) remoteStepsFooter(language i18n.Language, s *remoteSteps) {
 	r := &a.remote
-	ui.Row(c).FillWidth().Items(ui.Center).Gap(8).Children(func() {
+	ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
 		if !s.failed {
-			ui.Spacer(c)
-			if ui.Button(c.Part("stop"), i18n.Shared(language, "desktop.remote.stop")).Outline().Clicked() {
-				c.After(a.stopRemoteConnect)
+			ui.Spacer()
+			ui.Part("stop")
+			if ui.Button(i18n.Shared(language, "desktop.remote.stop")).Outline().Clicked() {
+				ui.After(a.stopRemoteConnect)
 			}
 			return
 		}
-		if ui.Button(c.Part("back"), i18n.Shared(language, "desktop.remote.steps.back")).Outline().Clicked() {
-			c.After(func() { r.steps = nil })
+		ui.Part("back")
+		if ui.Button(i18n.Shared(language, "desktop.remote.steps.back")).Outline().Clicked() {
+			ui.After(func() { r.steps = nil })
 		}
-		ui.Spacer(c)
-		if s.host.saved() && ui.Button(c.Part("edit"), i18n.Shared(language, "desktop.remote.steps.editConnection")).Outline().Disabled(!r.editable()).Clicked() {
-			c.After(func() {
+		ui.Spacer()
+		ui.Part("edit")
+		if s.host.saved() && ui.Button(i18n.Shared(language, "desktop.remote.steps.editConnection")).Outline().Disabled(!r.editable()).Clicked() {
+			ui.After(func() {
 				r.steps = nil
 				a.editSelectedRemote()
 			})
 		}
-		if ui.Button(c.Part("retry"), i18n.Shared(language, "desktop.remote.steps.retry")).Clicked() {
+		ui.Part("retry")
+		if ui.Button(i18n.Shared(language, "desktop.remote.steps.retry")).Primary().Clicked() {
 			folder := s.folder
-			c.After(func() {
+			ui.After(func() {
 				r.steps = nil
 				if s.host.container != nil {
 					a.connectRemoteTo(s.entry, s.host, folder)

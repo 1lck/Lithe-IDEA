@@ -44,7 +44,7 @@ Codex 服务商声明了 `env_key` 时，只使用该变量，缺失或为空不
 ## 验证
 
 - 单元测试：`scripts/desktop/desktop-go.sh test ./internal/ai/...`，覆盖配置解析、提交上下文、协议请求与响应，以及 HTTP 请求构造。
-- 设置与生成流程：`scripts/desktop/desktop-go.sh test ./internal/settingswindow/... ./internal/workbench/...`。
+- 设置与生成流程：`scripts/desktop/desktop-go.sh test -tags dev ./internal/settingswindow/... ./internal/workbench/...`。
 - Core 侧的协议与预算测试在 Lithe-core-rust 仓库中运行，参见 Core 仓库的 `AGENTS.md`。
 
 单元测试不访问真实网络，也不读取个人 Codex 或 Claude 文件。真实服务商联调需要用户选定的服务和凭据，并在测试结束后移除测试密钥、临时配置和测试仓库。

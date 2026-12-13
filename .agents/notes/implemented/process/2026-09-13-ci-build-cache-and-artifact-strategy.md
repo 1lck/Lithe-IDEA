@@ -2,11 +2,9 @@
 
 状态：已实现
 
-> 2026-11-08 Viva 迁移：下文的 CI 门禁以当前工作流为准。`desktop-ci.yml` 对 Draft PR 只运行 Linux 格式、脚本和桌面测试，非 Draft 另运行 macOS 与 Windows 测试；旧的 Swift/Tauri 工作流、分片和 lane 复用的 CI 接线尚未迁移，不能当作当前门禁；资源复用脚本已在 #2002 删除。
-
 ## 先说结论
 
-CI 缓存的是经过版本和依赖约束的中间构建结果（Core 的编译输出和下载依赖），不缓存最终安装包或可执行文件。五个发布目标的 Core 都由 main 上的运行提前编好，Desktop CI、AutoBuild 和 Desktop Release 用同一个缓存键，正常发版不编译 Core。Draft PR 只跑 Linux 检查，不占用 macOS 和 Windows runner；标记为 ready 后才运行完整的平台测试。组织使用 GitHub Free 计划，全组织同时最多运行 5 个 GitHub 托管 macOS job，所以每次推送占用的 macOS runner 数量本身就是需要控制的成本。
+缓存只保存受版本和依赖约束的中间构建结果，最终程序和安装包始终从当前源码构建。主线预热五个发布目标的 Core，未命中时由使用它的作业补编。普通 Draft 延后 macOS 和 Windows 检查，减少原生 runner 的占用。合入时如何核对实际执行范围见[评审与合入证据](2026-12-12-pr-review-and-merge-evidence.md)。
 
 ## 问题
 
@@ -15,9 +13,9 @@ Viva 桌面端要在 macOS、Windows 和 Linux 上构建，Rust Core 和 Go 桌�
 ## 决策
 
 - 日常开发只使用 `main` 作为基线：新分支从最新 `origin/main` 创建，PR 直接合入 `main`。每日 AutoBuild 默认构建 `main`，Agent Notes 和功能矩阵网页也跟随 `main`；`preview` 不再承担集成或发布源码入口。预发布渠道、标签和 appcast 名称是产品更新协议，不随源码分支改名。
-- main 的合并保护统一放在一个规则集中，默认需要 CODEOWNER 审批、最后一次推送后批准以及 `Desktop CI gate`。只有 `1lck` 和 `xiaoyumuxi` 能在 PR 页面选择绕过审批和 CI；豁免只用于 PR，不允许直接推送、强推或删除 main。授权发布者由仓库所有者和 `LITHE_RELEASE_ACTOR` 决定，定时 AutoBuild 仍自动执行。其他 Write 协作者的 GitHub 手工 Release 权限不是工作流名单能限制的，不能宣称该名单覆盖手工发布。
-- `Desktop CI gate` 必须读取五个明确依赖的结果；普通 PR 和 main 推送要求五项全部成功，缺失、失败、取消或意外跳过均失败。Draft 只允许 macOS 和 Windows 两项被跳过，Linux 格式、脚本、测试及固定版本检查仍必须成功。Linux 作业同时检查 Agent Notes、功能矩阵源数据及平台变更对应的能力记录，使文档路径过滤不会绕过必需门禁。
-- 例如功能分支应从 `origin/main` 创建并向 main 提 PR；不要继续向 preview 合并后再提升到 main，也不要把旧 `macOS CI gate` 设为必需检查，它属于已移除客户端。切换已有 PR 的目标分支后先保留 Draft，需要评审时再标记为 ready，针对新基线重跑完整 CI。标题和正文编辑不触发 CI，避免同一提交的跳过结果覆盖先前失败的门禁。
+- `main` 的保护由 GitHub 规则集控制。用 `gh api repos/1lck/Lithe-IDEA/rules/branches/main` 查询生效条件，审批人员和豁免名单随授权变化，不在笔记中固定。仓库所有者和 `LITHE_RELEASE_ACTOR` 控制 Desktop Release 工作流的运行资格，不能由此推断所有手工发布权限。
+- `Desktop CI gate` 依赖范围分类、版本固定、格式与脚本、Linux 测试、远端服务、macOS 和 Windows 的结果。只有[汇总脚本](../../../../scripts/ci/desktop-ci/verify-ci-gate.mjs)允许的 Draft 和纯发版任务可以跳过。Linux 作业还检查 Agent 笔记、功能矩阵源数据及平台变更对应的能力记录，防止独立工作流的路径过滤遗漏必需检查。
+- 更换 PR 目标后需要对新目标重新取证。标题、正文或仅修改目标分支不会触发 Desktop CI，原有结果可能仍对应旧基线。
 - 发版和测试都尽量不编译 Core。暂存 Core（staged Core，`build-desktop-core.sh` 编好、可以直接拿去链接的 Core 静态库、头文件、`lithe-mcp` 和记录构建身份的 `identity.txt`，每个目标约 13 MB）按构建目标分开缓存。缓存键由“构建目标 + Linux 的 glibc 版本 + Rust 工具链身份 + release + 固定的 Core 修订”组成，Desktop CI、Desktop Core cache、AutoBuild 和 Desktop Release 对同一目标用同一个键。例如 Release 打 Linux arm64 包时恢复 `desktop-core-staged-aarch64-unknown-linux-gnu-glibc2.28-<工具链>-release-<修订>`，这份由 main 上的 Desktop Core cache 保存；恢复后 `build-desktop-core.sh` 核对 `identity.txt`（含 `linux-glibc=2.28`）一致就直接返回，不跑 git 和 cargo。
 - main 负责把五个目标都编好。Desktop CI 在 main 推送时编 aarch64-apple-darwin、x86_64-unknown-linux-gnu 和 x86_64-pc-windows-gnu；`desktop-core-cache.yml` 在 main 改动固定修订或工具链时，编 CI 不测的 x86_64-apple-darwin 和 aarch64-unknown-linux-gnu；AutoBuild 缺哪个就编哪个，存在 main 的作用域。发布标签的运行能读 main 的缓存，所以正常发版一个 Core 都不编。
 - 编完 Core 立刻保存暂存 Core，不等测试或打包成功。不要用 `actions/cache` 在任务结束时统一保存：它只在任务成功时保存，测试失败一次，下一次运行又要冷编。v0.8.20 发版耗时 49 分钟，就是因为 Core 缓存这样丢失了。
@@ -26,9 +24,8 @@ Viva 桌面端要在 macOS、Windows 和 Linux 上构建，Rust Core 和 Go 桌�
 - macOS 两种芯片（`darwin/arm64` 与 `darwin/amd64`）在 Desktop Release 与 AutoBuild 中拆成两个独立矩阵任务并行打包，不再在同一台 macOS runner 上串行循环；每个任务只编单个目标，Cargo 构建目录缓存键直接用单目标 `matrix.rust-target`（`aarch64-apple-darwin` 或 `x86_64-apple-darwin`），与 Desktop CI 和 Desktop Core cache 的键保持一致。
 - 读取固定修订和 glibc 版本的逻辑只在 `.github/actions/resolve-desktop-core-pin` 一处，所有工作流都调用它，不要在工作流里再复制一份 sed。桌面 Core 的键不含构建脚本的哈希，判断旧缓存能否使用靠 `identity.txt` 记录的修订、rustc、目标、配置、`linux-glibc` 与 macOS 部署版本。如果修改构建脚本会改变 Core 的字节，却不改变这些字段（例如新增 Cargo 特性或链接参数），就必须同时把新参数写进 `identity.txt`，否则会继续恢复旧 Core。远程服务器的缓存键另含 `build-remote-server.sh` 的哈希。
 - 只缓存 Cargo 构建目录和暂存 Core，不缓存最终安装包或桌面可执行文件。Go 桌面端和安装包每次都从当前源码重新构建和打包。
-- Draft PR 关闭所有 macOS 和 Windows 测试，只保留 Linux 上的分类、格式、脚本和桌面测试；PR 标记为 ready for review 时重新触发完整检查。
 - 关闭或合并 PR 时，清理工作流按来源仓库、来源分支和关闭时间查找所有历史运行，不能只查最后一次提交。清理使用 GitHub 的强制取消接口，避免旧运行继续占用托管 runner。取消失败只有在运行已经结束时才视为正常竞争；权限或 API 故障必须使清理检查失败，不能伪装成清理成功。保留关闭后创建的运行、其他来源仓库和非 PR 事件。
-- 同一个 PR 的运行共享 concurrency group，新提交取消旧运行。`main` 的 push 使用独立的 concurrency group，`cancel-in-progress: false`，每个提交都完整运行。
+- Desktop CI 按 PR 编号或分支对运行分组。后续推送会取消同一个 PR 或 `main` 的旧运行，防止连续合入挤占原生 runner。手动运行单独分组。确认主线结果时必须找到覆盖该提交的成功运行。
 - 取消不算验证通过。当前工作流未被取消时，即使测试失败，汇总检查也必须执行并失败；不能在 shell 中把取消结果转换为成功。
 - Windows 的 Core 克隆使用 `--no-checkout`。即使克隆的 HEAD 已经等于固定修订，也必须在没有 Git 索引时检出工作树；否则 Cargo 清单不存在。这个恢复不使用 `--force`，冲突的未跟踪文件会阻止检出。已有索引的工作树如果缺少清单则报错，不静默恢复用户删除的文件。
 - Windows 的 Rust 静态库依赖 Cargo crate 提供的导入库，不能只传系统库名称给 Go 链接器。桌面构建入口读取对应 target/profile 的 Cargo 构建输出，把实际使用的导入库目录加入链接搜索路径；相同库名对应不同字节时拒绝构建，避免误用旧缓存。路径按 Go 的参数解析规则整体引用，包含空格的目录也可使用。
@@ -100,8 +97,8 @@ Release 编译和打包会把反馈推迟到最慢的任务结束。Draft PR 和
 
 - `node --test scripts/ci/desktop-autobuild/package-autobuild.test.mjs`：离线验证 Linux 双架构 RPM 收集及校验和、macOS 临时签名选择和无效签名拒绝发布。
 
-- `node --test --test-timeout=60000 scripts/ci/desktop-ci/verify-ci-gate.test.mjs`：离线验证五项结果汇总、Draft 原生检查延期、失败/取消/缺失结果拒绝，以及命令入口的输入校验。
-- `actionlint`：核对当前工作流的事件、依赖和表达式；GitHub 上还要确认 main 的 `Desktop CI gate` 为必需检查，且只有两个指定账号拥有 PR 豁免。
+- `node --test --test-timeout=60000 scripts/ci/desktop-ci/verify-ci-gate.test.mjs scripts/ci/desktop-ci/detect-release-only.test.mjs` 验证汇总规则、纯发版分类、失败、取消、缺失结果及命令入口。
+- `actionlint` 核对工作流事件、依赖和表达式。另查 GitHub 上 `main` 的实际必需检查与权限范围。
 - Core 缓存共用的验收要在 GitHub 上看：main 上的 Desktop CI 和 Desktop Core cache 跑完后，`gh cache list --repo 1lck/Lithe-IDEA --ref refs/heads/main --key desktop-core-staged-` 能列出五个目标当前修订的键；之后的 AutoBuild 或 Desktop Release 日志里，五个 “Restore staged … Core” 步骤都显示命中，“Restore the core build” 步骤被跳过。
 - `make -C desktop check`：当前 macOS 本机的格式、vet 和 Go 测试；它不证明 GitHub Actions 或 Windows 已通过。
 - `scripts/desktop/desktop-go.sh test ./internal/core -run '^TestDesktopGoFindsWindowsCargoImportLibraries$'`：受控 Cargo 输出夹具验证导入库发现、带空格路径和冲突拒绝；Windows 实机仍须编译与链接实际 Core。

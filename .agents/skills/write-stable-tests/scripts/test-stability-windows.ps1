@@ -2,9 +2,8 @@
 .SYNOPSIS
 Run the current Viva desktop Go tests with bounded per-test timing.
 .PARAMETER Scope
-DesktopGo is the only supported scope. All, Frontend, WindowsRust and
-SharedRust* were retired with the old clients and in-repository Core.
-Run Rust checks in the external Core checkout linked by the desktop wrapper.
+DesktopGo is the only supported scope. Run Rust checks in the external Core
+checkout linked by the desktop wrapper.
 #>
 [CmdletBinding()]
 param(
@@ -63,7 +62,7 @@ $arguments = @(
     "--max-ms", $maxMilliseconds,
     "--suite-timeout-ms", $suiteTimeoutMilliseconds,
     "--report", (Join-Path $reportRoot "windows-desktop-go.json"),
-    "--", $bash, $wrapperUnix.Trim(), "test", "-json", "-count=1", "-p=1", "-parallel=1",
+    "--", $bash, $wrapperUnix.Trim(), "test", "-json", "-tags=dev", "-count=1", "-p=1", "-parallel=1",
     "-timeout=${SuiteTimeoutSeconds}s", "-run", $GoTestPattern
 ) + $GoPackages
 & node @arguments

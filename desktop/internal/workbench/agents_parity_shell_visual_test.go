@@ -26,11 +26,11 @@ func TestAgentProtoParityShell(t *testing.T) {
 	}{
 		{name: "01-sidebar-default", host: protoHostSidebar, size: gfx.Size{Width: 420, Height: 896}},
 		{name: "03-tab-host", host: protoHostTab, size: gfx.Size{Width: 1314, Height: 860}},
-		{name: "04-tab-inspector", host: protoHostTab, size: gfx.Size{Width: 1314, Height: 860}, set: func(pp *protoParity, _ *agentConversation) {
-			pp.h.app.agentsView.inspectorOpen = true
+		{name: "04-tab-inspector", host: protoHostTab, size: gfx.Size{Width: 1314, Height: 860}, set: func(pp *protoParity, conv *agentConversation) {
+			pp.h.app.agentInspectorOf(conv).open = true
 		}},
-		{name: "05-sidebar-inspector", host: protoHostSidebar, size: gfx.Size{Width: 420, Height: 896}, set: func(pp *protoParity, _ *agentConversation) {
-			pp.h.app.agentsView.inspectorOpen = true
+		{name: "05-sidebar-inspector", host: protoHostSidebar, size: gfx.Size{Width: 420, Height: 896}, set: func(pp *protoParity, conv *agentConversation) {
+			pp.h.app.agentInspectorOf(conv).open = true
 		}},
 		{name: "31-all-in-editor", host: protoHostSidebar, size: gfx.Size{Width: 420, Height: 896}, set: func(pp *protoParity, conv *agentConversation) {
 			question, queue := agentShellOtherConversations(pp.catalog)
@@ -61,9 +61,10 @@ func TestAgentProtoParityShell(t *testing.T) {
 			pp.h.app.agentsView.tab = agentsTabHistory
 			pp.h.app.agentsView.history = agentShellHistory(pp.catalog, pp.h.app.now())
 		}},
-		{name: "09-tab-history-view", host: protoHostTab, size: gfx.Size{Width: 1314, Height: 860}, set: func(pp *protoParity, _ *agentConversation) {
-			pp.h.app.agentsView.tab = agentsTabHistory
-			pp.h.app.agentsView.history = agentShellHistory(pp.catalog, pp.h.app.now())
+		{name: "09-tab-history-view", host: protoHostTab, size: gfx.Size{Width: 1314, Height: 860}, set: func(pp *protoParity, conv *agentConversation) {
+			conv.historyOpen = true
+			history := agentShellHistory(pp.catalog, pp.h.app.now())
+			conv.historyPanel = &history
 		}},
 		{name: "10-history-filter", host: protoHostSidebar, size: gfx.Size{Width: 420, Height: 896}, set: func(pp *protoParity, _ *agentConversation) {
 			pp.h.app.agentsView.tab = agentsTabHistory
@@ -84,12 +85,9 @@ func TestAgentProtoParityShell(t *testing.T) {
 			pp.h.app.agentsView.history.record = record
 		}},
 		{name: "22-tab-dormant-record", host: protoHostTab, size: gfx.Size{Width: 1314, Height: 860}, set: func(pp *protoParity, conv *agentConversation) {
-			conv.tab = 1
-			pp.h.app.agentsView.tab = agentsTabHistory
-			pp.h.app.agentsView.history = agentShellHistory(pp.catalog, pp.h.app.now())
-			record := agentShellRecord(pp, pp.h.app.agentsView.history.sessions[1])
-			record.conversation.tab = 1
-			pp.h.app.agentsView.history.record = record
+			history := agentShellHistory(pp.catalog, pp.h.app.now())
+			record := agentShellRecord(pp, history.sessions[1])
+			pp.h.app.attachDormantConversation(pp.h.app.project, record.conversation)
 		}},
 	}
 	for _, scene := range scenes {
@@ -150,9 +148,7 @@ func TestAgentProtoParityShell(t *testing.T) {
 						dump := protoDumpOf(pp.h.driver.Snapshot(), root)
 						dump.Scene, dump.Host, dump.Theme, dump.Language = "shell-"+scene.name, string(scene.host), pp.look.theme, pp.look.language
 						agentShellAssertRecordBanner(pp.t, dump)
-						if scene.name == "22-dormant-record" {
-							agentShellAssertBannerText(pp.t, dump, "desktop.agents.record.readOnlyPreview")
-						}
+						agentShellAssertBannerText(pp.t, dump, "desktop.agents.record.readOnlyPreview")
 						if scene.name == "22-tab-dormant-record" {
 							agentShellAssertNoRecordOpenAction(pp.t, dump)
 						} else {
@@ -243,7 +239,7 @@ func TestAgentProtoParityShell(t *testing.T) {
 				conv := agentShellDefaultConversation(pp.catalog[0], pp.project)
 				pp.show(conv, protoHostSidebar)
 				pp.fit(conv, protoHostSidebar, gfx.Size{Width: float32(width - 2), Height: 886})
-				pp.h.app.agentsView.inspectorOpen = true
+				pp.h.app.agentInspectorOf(conv).open = true
 				pp.frame()
 				dump := pp.capture("shell-30-inspector-"+itoaShell(width), conv, protoHostSidebar)
 				agentShellAssertInspector(t, dump)
@@ -935,7 +931,9 @@ func agentShellAssertBannerText(t *testing.T, dump protoDump, statusKey string) 
 	wanted := map[string]bool{
 		i18n.Shared(lang, "desktop.agents.record.bannerBack"): false,
 		i18n.Shared(lang, statusKey):                          false,
-		i18n.Shared(lang, "desktop.agents.record.openTab"):    false,
+	}
+	if dump.Host != string(protoHostTab) {
+		wanted[i18n.Shared(lang, "desktop.agents.record.openTab")] = false
 	}
 	for _, text := range dump.Texts {
 		if _, ok := wanted[text.Text]; ok {
@@ -965,7 +963,7 @@ func TestAgentShellDockedInspectorResize(t *testing.T) {
 				conv := agentShellDefaultConversation(pp.catalog[0], pp.project)
 				pp.show(conv, tc.host)
 				root := pp.fit(conv, tc.host, tc.size)
-				pp.h.app.agentsView.inspectorOpen = true
+				pp.h.app.agentInspectorOf(conv).open = true
 				pp.frame()
 				lang := pp.h.app.language()
 				read := func() (panel, chat, split protoRect) {

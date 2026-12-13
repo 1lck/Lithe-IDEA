@@ -110,6 +110,7 @@ func (a *App) closeAgentTab(p *project, conversation *agentConversation) {
 		}
 	}
 	conversation.tab = 0
+	conversation.historyOpen, conversation.historyPanel = false, nil
 }
 
 // dockAgentTab moves the conversation from its editor tab back to the Agent tool window and

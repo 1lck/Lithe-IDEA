@@ -98,17 +98,18 @@ func remoteDevcontainerRuntimeLabel(language i18n.Language, runtime core.Contain
 	return label
 }
 
-func (a *App) remoteDevcontainerRuntimeView(c ui.C, language i18n.Language, d *remoteDevcontainer) {
+func (a *App) remoteDevcontainerRuntimeView(language i18n.Language, d *remoteDevcontainer) {
 	title := i18n.Shared(language, "desktop.remote.devcontainer.runtime")
-	a.remoteSection(c, title, i18n.Shared(language, "desktop.remote.devcontainer.runtimeHelp"), nil, func() {
-		ui.Row(c).FillWidth().Gap(8).Children(func() {
+	a.remoteSection(title, i18n.Shared(language, "desktop.remote.devcontainer.runtimeHelp"), nil, func() {
+		ui.Row().FillWidth().Gap(8).Children(func() {
 			if len(d.runtimes.Runtimes) > 0 {
 				ids := make([]string, len(d.runtimes.Runtimes))
 				for i, runtime := range d.runtimes.Runtimes {
 					ids[i] = runtime.ID
 				}
 				runtimes := d.runtimes.Runtimes
-				if ui.Select(c.Part("target"), &d.runtimeID, ids, func(id string) string {
+				ui.Part("target")
+				if ui.Select(&d.runtimeID, ids, func(id string) string {
 					for _, runtime := range runtimes {
 						if runtime.ID == id {
 							return remoteDevcontainerRuntimeLabel(language, runtime)
@@ -116,7 +117,7 @@ func (a *App) remoteDevcontainerRuntimeView(c ui.C, language i18n.Language, d *r
 					}
 					return id
 				}).Label(title).Grow(1).Basis(0).MinWidth(0).Disabled(d.busy() || d.detecting).Changed() {
-					c.After(func() {
+					ui.After(func() {
 						if target := d.runtimeTarget(); target != nil {
 							d.engine = target.Engine
 						}
@@ -129,10 +130,11 @@ func (a *App) remoteDevcontainerRuntimeView(c ui.C, language i18n.Language, d *r
 				if d.detecting {
 					text = i18n.Shared(language, "desktop.remote.devcontainer.detecting")
 				}
-				ui.Text(c, text).Color(a.colors.Subtle).Grow(1).MinWidth(0).Ellipsis()
+				ui.Text(text).Color(a.colors.Subtle).Grow(1).MinWidth(0).Ellipsis()
 			}
-			if ui.Button(c.Part("refresh"), i18n.Shared(language, "desktop.remote.devcontainer.refreshRuntimes")).Icon(icons.RefreshCw).Outline().Disabled(d.busy() || d.detecting).Clicked() {
-				c.After(func() {
+			ui.Part("refresh")
+			if ui.Button(i18n.Shared(language, "desktop.remote.devcontainer.refreshRuntimes")).Icon(icons.RefreshCw).Outline().Disabled(d.busy() || d.detecting).Clicked() {
+				ui.After(func() {
 					a.performed("remote.devcontainer.detect", surfaceButton)
 					a.detectRemoteDevcontainerRuntimes(d)
 				})
@@ -140,28 +142,34 @@ func (a *App) remoteDevcontainerRuntimeView(c ui.C, language i18n.Language, d *r
 		})
 		for _, diagnostic := range d.runtimes.Diagnostics {
 			if diagnostic != "" {
-				a.remoteNotice(c.Part("discovery-error"), icons.Info, a.colors.Warning, diagnostic)
+				ui.Part("discovery-error")
+				a.remoteNotice(icons.Info, a.colors.Warning, diagnostic)
 			}
 		}
 		for _, runtime := range d.runtimes.Runtimes {
 			if runtime.ID == d.runtimeID && runtime.Diagnostics != "" {
-				a.remoteNotice(c.Part("runtime-error"), icons.Info, a.colors.Warning, runtime.Diagnostics)
+				ui.Part("runtime-error")
+				a.remoteNotice(icons.Info, a.colors.Warning, runtime.Diagnostics)
 			}
 		}
 	})
 }
 
-func (a *App) remoteDevcontainerFormView(c ui.C, language i18n.Language, d *remoteDevcontainer) {
-	field := func(c ui.C, id string, value *ui.Field, title, help, placeholder string) {
-		a.remoteSection(c.Part(id), title, help, nil, func() {
-			ui.TextField(c.Part(id+"-field"), value, title, placeholder).FillWidth().Disabled(d.busy())
+func (a *App) remoteDevcontainerFormView(language i18n.Language, d *remoteDevcontainer) {
+	field := func(id string, value *ui.Field, title, help, placeholder string) {
+		ui.Part(id)
+		a.remoteSection(title, help, nil, func() {
+			ui.Part(id + "-field")
+			ui.TextField(value, title, placeholder).FillWidth().Disabled(d.busy())
 		})
 	}
-	ui.Column(c).FillWidth().Gap(12).Children(func() {
-		field(c, "name", &d.name, i18n.Shared(language, "desktop.remote.devcontainer.form.name"), i18n.Shared(language, "desktop.remote.devcontainer.form.nameHelp"), "")
+	ui.Column().FillWidth().Gap(12).Children(func() {
+		field("name", &d.name, i18n.Shared(language, "desktop.remote.devcontainer.form.name"), i18n.Shared(language, "desktop.remote.devcontainer.form.nameHelp"), "")
 		title := i18n.Shared(language, "desktop.remote.devcontainer.form.source")
-		a.remoteSection(c.Part("source"), title, i18n.Shared(language, "desktop.remote.devcontainer.form.sourceHelp"), nil, func() {
-			ui.Select(c.Part("source-select"), &d.source, []string{"image", "dockerfile"}, func(source string) string {
+		ui.Part("source")
+		a.remoteSection(title, i18n.Shared(language, "desktop.remote.devcontainer.form.sourceHelp"), nil, func() {
+			ui.Part("source-select")
+			ui.Select(&d.source, []string{"image", "dockerfile"}, func(source string) string {
 				if source == "dockerfile" {
 					return i18n.Shared(language, "desktop.remote.devcontainer.form.source.dockerfile")
 				}
@@ -169,23 +177,27 @@ func (a *App) remoteDevcontainerFormView(c ui.C, language i18n.Language, d *remo
 			}).Label(title).FillWidth().Disabled(d.busy())
 		})
 		if d.source == "dockerfile" {
-			field(c, "dockerfile", &d.dockerfile, i18n.Shared(language, "desktop.remote.devcontainer.form.dockerfile"), i18n.Shared(language, "desktop.remote.devcontainer.form.dockerfileHelp"), "Dockerfile")
-			field(c, "buildContext", &d.buildContext, i18n.Shared(language, "desktop.remote.devcontainer.form.buildContext"), i18n.Shared(language, "desktop.remote.devcontainer.form.buildContextHelp"), ".")
+			field("dockerfile", &d.dockerfile, i18n.Shared(language, "desktop.remote.devcontainer.form.dockerfile"), i18n.Shared(language, "desktop.remote.devcontainer.form.dockerfileHelp"), "Dockerfile")
+			field("buildContext", &d.buildContext, i18n.Shared(language, "desktop.remote.devcontainer.form.buildContext"), i18n.Shared(language, "desktop.remote.devcontainer.form.buildContextHelp"), ".")
 		} else {
-			field(c, "image", &d.image, i18n.Shared(language, "desktop.remote.devcontainer.form.image"), i18n.Shared(language, "desktop.remote.devcontainer.form.imageHelp"), "debian:bookworm-slim")
+			field("image", &d.image, i18n.Shared(language, "desktop.remote.devcontainer.form.image"), i18n.Shared(language, "desktop.remote.devcontainer.form.imageHelp"), "debian:bookworm-slim")
 		}
-		ui.Row(c.Part("user-folder")).FillWidth().Gap(16).Children(func() {
-			user, folder := c.Part("user"), c.Part("folder")
-			ui.Column(user).Grow(1).Basis(0).MinWidth(0).Children(func() {
-				field(user, "remoteUser", &d.remoteUser, i18n.Shared(language, "desktop.remote.devcontainer.form.remoteUser"), i18n.Shared(language, "desktop.remote.devcontainer.form.remoteUserHelp"), "")
+		ui.Part("user-folder")
+		ui.Row().FillWidth().Gap(16).Children(func() {
+
+			ui.Part("user")
+			ui.Column().Grow(1).Basis(0).MinWidth(0).Children(func() {
+				field("remoteUser", &d.remoteUser, i18n.Shared(language, "desktop.remote.devcontainer.form.remoteUser"), i18n.Shared(language, "desktop.remote.devcontainer.form.remoteUserHelp"), "")
 			})
-			ui.Column(folder).Grow(1).Basis(0).MinWidth(0).Children(func() {
-				field(folder, "workspaceFolder", &d.workspaceFolder, i18n.Shared(language, "desktop.remote.devcontainer.form.workspaceFolder"), i18n.Shared(language, "desktop.remote.devcontainer.form.workspaceFolderHelp"), "")
+			ui.Part("folder")
+			ui.Column().Grow(1).Basis(0).MinWidth(0).Children(func() {
+				field("workspaceFolder", &d.workspaceFolder, i18n.Shared(language, "desktop.remote.devcontainer.form.workspaceFolder"), i18n.Shared(language, "desktop.remote.devcontainer.form.workspaceFolderHelp"), "")
 			})
 		})
-		field(c, "ports", &d.ports, i18n.Shared(language, "desktop.remote.devcontainer.form.ports"), i18n.Shared(language, "desktop.remote.devcontainer.form.portsHelp"), "3000, 8080")
-		field(c, "postCreateCommand", &d.postCreate, i18n.Shared(language, "desktop.remote.devcontainer.form.postCreateCommand"), i18n.Shared(language, "desktop.remote.devcontainer.form.postCreateCommandHelp"), "")
-		a.remoteNotice(c.Part("destination"), icons.FileCode, a.colors.Subtle, i18n.SharedFormat(language, "desktop.remote.devcontainer.configDestination", map[string]string{"path": filepath.Join(d.nativeFolder, ".devcontainer", "devcontainer.json")}))
+		field("ports", &d.ports, i18n.Shared(language, "desktop.remote.devcontainer.form.ports"), i18n.Shared(language, "desktop.remote.devcontainer.form.portsHelp"), "3000, 8080")
+		field("postCreateCommand", &d.postCreate, i18n.Shared(language, "desktop.remote.devcontainer.form.postCreateCommand"), i18n.Shared(language, "desktop.remote.devcontainer.form.postCreateCommandHelp"), "")
+		ui.Part("destination")
+		a.remoteNotice(icons.FileCode, a.colors.Subtle, i18n.SharedFormat(language, "desktop.remote.devcontainer.configDestination", map[string]string{"path": filepath.Join(d.nativeFolder, ".devcontainer", "devcontainer.json")}))
 	})
 }
 

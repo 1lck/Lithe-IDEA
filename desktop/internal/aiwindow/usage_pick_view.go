@@ -76,7 +76,7 @@ type stripKey struct {
 // requestsStrip is the bars of how many requests came in each hour or day of the page's stretch,
 // over the table. A click on a bar narrows the page to it, and a second click shows the stretch
 // again.
-func (w *window) requestsStrip(c ui.C, r *requestsModel) {
+func (w *window) requestsStrip(r *requestsModel) {
 	p := &w.pal
 	v := &w.overview.strip
 	if len(r.slots) == 0 {
@@ -96,10 +96,13 @@ func (w *window) requestsStrip(c ui.C, r *requestsModel) {
 		})
 	}
 	label := i18n.Shared(w.lang, "desktop.aiWindow.usage.stripTitle")
-	ui.Column(c.Part("strip")).FillWidth().Shrink(0).PadSides(8, 12, 6, 12).Gap(2).Background(p.card).Border(1, p.line).Radius(12).Children(func() {
-		ui.Row(c.Part("head")).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-			ui.Text(c, label).FontSize(11).Weight(gfx.WeightSemibold).Color(p.muted).Shrink(0)
-			w.infoButton(c.Part("hint"), i18n.Shared(w.lang, "desktop.aiWindow.usage.barHint"))
+	ui.Part("strip")
+	ui.Column().FillWidth().Shrink(0).PadSides(8, 12, 6, 12).Gap(2).Background(p.card).Border(1, p.line).Radius(12).Children(func() {
+		ui.Part("head")
+		ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+			ui.Text(label).FontSize(11).Weight(gfx.WeightSemibold).Color(p.muted).Shrink(0)
+			ui.Part("hint")
+			w.infoButton(i18n.Shared(w.lang, "desktop.aiWindow.usage.barHint"))
 		})
 		v.bar.Chart = components.BarChart{
 			Series: v.series, X: v.x, Values: v.values, Stack: components.ChartStackNone, Radius: 2,
@@ -111,7 +114,8 @@ func (w *window) requestsStrip(c ui.C, r *requestsModel) {
 			},
 			Label: label, Version: v.version,
 		}
-		chart.Bar(c.Part("bars"), label, &v.bar).Height(stripHeight)
+		ui.Part("bars")
+		chart.Bar(label, &v.bar).Height(stripHeight)
 	})
 }
 
@@ -157,11 +161,11 @@ func slotLabelFormat(hourly bool, bars int) func(dst []byte, v float32) []byte {
 
 // basisControl is the choice of counting the tokens with the cache's or without, which every figure
 // of the page that sums tokens follows.
-func (w *window) basisControl(c ui.C) {
+func (w *window) basisControl() {
 	p := &w.pal
 	u := &w.model.usage
-	ui.Row(c).Shrink(0).Gap(6).Items(ui.Center).Children(func() {
-		ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.basisLabel")).FontSize(11.5).Color(p.muted).Shrink(0)
+	ui.Row().Shrink(0).Gap(6).Items(ui.Center).Children(func() {
+		ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.usage.basisLabel")).FontSize(11.5).Color(p.muted).Shrink(0)
 		options := []segment{
 			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.basisWithCache")},
 			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.basisWithoutCache")},
@@ -170,10 +174,12 @@ func (w *window) basisControl(c ui.C) {
 		if u.excludeCache {
 			chosen = 1
 		}
-		if i, ok := w.segmented(c.Part("basis"), options, chosen); ok {
-			c.After(func() { w.model.setExcludeCache(i == 1) })
+		ui.Part("basis")
+		if i, ok := w.segmented(options, chosen); ok {
+			ui.After(func() { w.model.setExcludeCache(i == 1) })
 		}
-		w.infoButton(c.Part("tip"), i18n.Shared(w.lang, "desktop.aiWindow.usage.basisTip"))
+		ui.Part("tip")
+		w.infoButton(i18n.Shared(w.lang, "desktop.aiWindow.usage.basisTip"))
 	})
 }
 
@@ -196,17 +202,18 @@ func (w *window) focusLabel(f usageFocus) string {
 
 // focusChip is the stretch a click on a bar narrowed the page to, with a button that takes the
 // narrowing off. It is nothing while the page shows the whole period.
-func (w *window) focusChip(c ui.C) {
+func (w *window) focusChip() {
 	f := w.model.usage.focus
 	if f == nil {
 		return
 	}
 	p := &w.pal
 	name := i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.focusChip", map[string]string{"range": w.focusLabel(*f)})
-	ui.Row(c).Height(26).Shrink(1).MinWidth(0).MaxWidth(320).PadSides(0, 0, 0, 10).Gap(4).Radius(7).Background(p.accentSoft).Items(ui.Center).Children(func() {
-		ui.Text(c, name).FontSize(12).Color(p.accent).Ellipsis().Shrink(1).MinWidth(0)
-		if w.iconButton(c.Part("clear"), icons.X, i18n.Shared(w.lang, "desktop.aiWindow.usage.focusClear"), false) {
-			c.After(func() { w.model.setFocus(nil) })
+	ui.Row().Height(26).Shrink(1).MinWidth(0).MaxWidth(320).PadSides(0, 0, 0, 10).Gap(4).Radius(7).Background(p.accentSoft).Items(ui.Center).Children(func() {
+		ui.Text(name).FontSize(12).Color(p.accent).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Part("clear")
+		if w.iconButton(icons.X, i18n.Shared(w.lang, "desktop.aiWindow.usage.focusClear"), false) {
+			ui.After(func() { w.model.setFocus(nil) })
 		}
 	})
 }
@@ -214,21 +221,24 @@ func (w *window) focusChip(c ui.C) {
 // speedCard is the models ranked by their median output speed over the requests the page shows,
 // fastest first, with a bar of each speed against the fastest. A click on a model narrows the page to
 // it, and a second click shows every model again.
-func (w *window) speedCard(c ui.C, o *overviewModel) {
+func (w *window) speedCard(o *overviewModel) {
 	if !o.speedsOK {
 		return
 	}
 	p := &w.pal
 	u := &w.model.usage
-	ui.Column(c).FillWidth().Background(p.card).Border(1, p.line).Radius(12).Clip().Children(func() {
-		ui.Row(c.Part("head")).FillWidth().PadSides(11, 14, 6, 14).Gap(8).Items(ui.Center).Children(func() {
-			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.speedRankTitle")).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
-			ui.Text(c, count(uint64(len(o.speeds)))).FontSize(11.5).Color(p.faint).Shrink(0)
-			w.infoButton(c.Part("tip"), i18n.Shared(w.lang, "desktop.aiWindow.usage.speedRankTip"))
+	ui.Column().FillWidth().Background(p.card).Border(1, p.line).Radius(12).Clip().Children(func() {
+		ui.Part("head")
+		ui.Row().FillWidth().PadSides(11, 14, 6, 14).Gap(8).Items(ui.Center).Children(func() {
+			ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.usage.speedRankTitle")).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
+			ui.Text(count(uint64(len(o.speeds)))).FontSize(11.5).Color(p.faint).Shrink(0)
+			ui.Part("tip")
+			w.infoButton(i18n.Shared(w.lang, "desktop.aiWindow.usage.speedRankTip"))
 		})
 		if len(o.speeds) == 0 {
-			w.rule(c.Part("rule"))
-			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.cardNoData")).FontSize(11.5).Color(p.muted).PadSides(9, 14, 11, 14)
+			ui.Part("rule")
+			w.rule()
+			ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.usage.cardNoData")).FontSize(11.5).Color(p.muted).PadSides(9, 14, 11, 14)
 			return
 		}
 		fastest := 0.0
@@ -236,15 +246,17 @@ func (w *window) speedCard(c ui.C, o *overviewModel) {
 			fastest = max(fastest, rank.MedianTokensPerSecond)
 		}
 		for i, rank := range o.speeds[:min(len(o.speeds), maxSpeedRows)] {
-			w.rule(c.KeyInt(i * 2))
-			w.speedRow(c.KeyInt(i*2+1), rank, fastest, u.filter.keepsModel(rank.Model), i)
+			ui.KeyInt(i * 2)
+			w.rule()
+			ui.KeyInt(i*2 + 1)
+			w.speedRow(rank, fastest, u.filter.keepsModel(rank.Model), i)
 		}
 	})
 }
 
 // speedRow is one model of the list of speeds: its name and speed, a bar of the speed against the
 // fastest model's, and how many requests the median covers.
-func (w *window) speedRow(c ui.C, rank agents.SpeedRank, fastest float64, active bool, i int) {
+func (w *window) speedRow(rank agents.SpeedRank, fastest float64, active bool, i int) {
 	p := &w.pal
 	name := rank.Model
 	if name == "" {
@@ -254,25 +266,28 @@ func (w *window) speedRow(c ui.C, rank agents.SpeedRank, fastest float64, active
 	if fastest > 0 {
 		share = rank.MedianTokensPerSecond / fastest
 	}
-	row := ui.ButtonBase(c, name).FillWidth().Shrink(0).PadSides(8, 14, 8, 14).Items(ui.Center).
+	row := ui.ButtonBase(name).FillWidth().Shrink(0).PadSides(8, 14, 8, 14).Items(ui.Center).
 		Hover(ui.Look{}.Background(p.card2)).Pressed(ui.Look{}.Background(p.pill)).Focus(w.focusRing()).
 		Tooltip(i18n.Shared(w.lang, "desktop.aiWindow.usage.pickHint"))
 	if active {
 		row = row.Background(p.accentSoft)
 	}
 	row.Children(func() {
-		ui.Column(c.Part("body")).Grow(1).Shrink(1).MinWidth(0).Gap(5).Children(func() {
-			ui.Row(c.Part("line")).FillWidth().Gap(8).Items(ui.Center).Children(func() {
-				ui.Text(c, strconv.Itoa(i+1)).Width(14).Shrink(0).FontSize(11.5).Color(p.faint)
-				ui.Text(c, name).FontSize(12.5).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
-				ui.Text(c, w.speed(rank.MedianTokensPerSecond, rank.LowerBound)).FontSize(12).Weight(gfx.WeightSemibold).Color(p.fg).Shrink(0)
+		ui.Part("body")
+		ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(5).Children(func() {
+			ui.Part("line")
+			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
+				ui.Text(strconv.Itoa(i + 1)).Width(14).Shrink(0).FontSize(11.5).Color(p.faint)
+				ui.Text(name).FontSize(12.5).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+				ui.Text(w.speed(rank.MedianTokensPerSecond, rank.LowerBound)).FontSize(12).Weight(gfx.WeightSemibold).Color(p.fg).Shrink(0)
 			})
-			w.shareBar(c.Part("share"), share, p.fast, 4)
-			ui.Text(c, w.samples(rank.Calls)).FontSize(10.5).Color(p.muted).Ellipsis()
+			ui.Part("share")
+			w.shareBar(share, p.fast, 4)
+			ui.Text(w.samples(rank.Calls)).FontSize(10.5).Color(p.muted).Ellipsis()
 		})
 	})
 	if row.Clicked() {
 		model := rank.Model
-		c.After(func() { w.model.toggleModel(model) })
+		ui.After(func() { w.model.toggleModel(model) })
 	}
 }

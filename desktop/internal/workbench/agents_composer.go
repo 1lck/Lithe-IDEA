@@ -409,7 +409,7 @@ func (a *App) acceptAgentComposer(p *project, conversation *agentConversation) {
 	a.invalidator.Invalidate()
 }
 
-func (a *App) agentComposerPopover(c ui.C, p *project, conversation *agentConversation, shell, field ui.Box, _ bool) {
+func (a *App) agentComposerPopover(p *project, conversation *agentConversation, shell, field ui.Box, _ bool) {
 	st := &conversation.composer
 	if st.shellDraw == nil {
 		// Box.Rect is zero before f.End() lays out the frame; record the shell's laid-out width on Draw.
@@ -468,22 +468,25 @@ func (a *App) agentComposerPopover(c ui.C, p *project, conversation *agentConver
 		width = triggerWidth
 	}
 	spec := ui.PopoverSpec{Side: components.PopoverTop, Align: ui.Start, Offset: 5, Width: min(width, triggerWidth), Padding: 1, Instant: true, KeepOpenOnAnchor: true}
-	a.agentPopover(c.Part("trigger"), shell, &st.open, spec, func() {
-		ui.Column(c).FillWidth().Children(func() {
-			a.agentDockPopupHeading(c.Part("heading"), title, i18n.Shared(lang, "desktop.agents.dock2.triggerKeys"))
+	ui.Part("trigger")
+	a.agentPopover(shell, &st.open, spec, func() {
+		ui.Column().FillWidth().Children(func() {
+			ui.Part("heading")
+			a.agentDockPopupHeading(title, i18n.Shared(lang, "desktop.agents.dock2.triggerKeys"))
 			if len(st.rows) > 0 {
 				height := float32(4)
 				for _, row := range st.rows {
 					height += a.agentTriggerRowHeight(p, row) + 2
 				}
-				ui.List(c.Part("candidates"), &st.list, len(st.rows), func(row ui.ListRow) {
-					a.agentComposerCandidate(row.C, p, conversation, row.Element, row.Index, st.rows[row.Index])
+				ui.Part("candidates")
+				ui.List(&st.list, len(st.rows), func(row ui.ListRow) {
+					a.agentComposerCandidate(p, conversation, row.Element, row.Index, st.rows[row.Index])
 				}).Scrollbars().FillWidth().Pad(5).Gap(2).Height(min(height, 259))
 			} else {
-				ui.Row(c).FillWidth().PadSides(7, 13, 7, 13).Gap(8).Items(ui.Center).Children(func() {
+				ui.Row().FillWidth().PadSides(7, 13, 7, 13).Gap(8).Items(ui.Center).Children(func() {
 					status := i18n.Shared(lang, "desktop.agents.composer.noMatches")
 					if st.loading || st.files.loading {
-						ui.Spinner(c).Size(10, 10)
+						ui.Spinner().Size(10, 10)
 						status = i18n.Shared(lang, "desktop.agents.context.searching")
 					}
 					if st.files.err != "" {
@@ -492,7 +495,7 @@ func (a *App) agentComposerPopover(c ui.C, p *project, conversation *agentConver
 					if st.err != "" {
 						status = st.err
 					}
-					ui.Text(c, status).FontSize(11).Color(tones.textMuted)
+					ui.Text(status).FontSize(11).Color(tones.textMuted)
 				})
 			}
 		})
@@ -502,7 +505,7 @@ func (a *App) agentComposerPopover(c ui.C, p *project, conversation *agentConver
 	}
 }
 
-func (a *App) agentComposerCandidate(c ui.C, p *project, conversation *agentConversation, row ui.Box, index int, value agentComposerRow) {
+func (a *App) agentComposerCandidate(p *project, conversation *agentConversation, row ui.Box, index int, value agentComposerRow) {
 	st, tones := &conversation.composer, a.agentTokens()
 	name, sub := a.agentTriggerRowText(p, value)
 	kind, source := "file", ""
@@ -517,45 +520,46 @@ func (a *App) agentComposerCandidate(c ui.C, p *project, conversation *agentConv
 	}
 	row.HitWith(row.N().ID, name, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, SkipFocus: true})
 	row.Children(func() {
-		a.agentDockCandidateBadge(c.Part("badge"), kind, name)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+		ui.Part("badge")
+		a.agentDockCandidateBadge(kind, name)
+		ui.Column().Grow(1).Shrink(1).MinWidth(0).Children(func() {
 			if len(spans) == 0 {
-				ui.Text(c, name).FontSize(12).LineHeight(14.5).Weight(gfx.WeightMedium).Color(nameColor).Ellipsis().FillWidth()
+				ui.Text(name).FontSize(12).LineHeight(14.5).Weight(gfx.WeightMedium).Color(nameColor).Ellipsis().FillWidth()
 			} else {
-				ui.Row(c).FillWidth().Clip().Children(func() {
+				ui.Row().FillWidth().Clip().Children(func() {
 					at := 0
 					for _, span := range spans {
 						if span[0] < at || span[1] < span[0] || span[1] > len(name) {
 							continue
 						}
 						if span[0] > at {
-							ui.Text(c, name[at:span[0]]).FontSize(12).LineHeight(14.5).Weight(gfx.WeightMedium).Color(nameColor)
+							ui.Text(name[at:span[0]]).FontSize(12).LineHeight(14.5).Weight(gfx.WeightMedium).Color(nameColor)
 						}
-						ui.Text(c, name[span[0]:span[1]]).FontSize(12).LineHeight(14.5).Weight(gfx.WeightSemibold).Color(tones.accentText)
+						ui.Text(name[span[0]:span[1]]).FontSize(12).LineHeight(14.5).Weight(gfx.WeightSemibold).Color(tones.accentText)
 						at = span[1]
 					}
 					if at < len(name) {
-						ui.Text(c, name[at:]).FontSize(12).LineHeight(14.5).Weight(gfx.WeightMedium).Color(nameColor).Ellipsis().Shrink(1).MinWidth(0)
+						ui.Text(name[at:]).FontSize(12).LineHeight(14.5).Weight(gfx.WeightMedium).Color(nameColor).Ellipsis().Shrink(1).MinWidth(0)
 					}
 				})
 			}
 			if sub != "" {
-				ui.Text(c, sub).FontSize(11).LineHeight(15).Color(tones.textMuted).Ellipsis().FillWidth()
+				ui.Text(sub).FontSize(11).LineHeight(15).Color(tones.textMuted).Ellipsis().FillWidth()
 			}
 		})
 		if source != "" {
-			ui.Text(c, source).FontSize(10).Color(tones.textMuted).Background(tones.surface2).Radius(4).PadX(5).PadY(2).Shrink(0)
+			ui.Text(source).FontSize(10).Color(tones.textMuted).Background(tones.surface2).Radius(4).PadX(5).PadY(2).Shrink(0)
 		}
 		if value.path != "" && slices.Contains(conversation.attachments, value.path) {
-			ui.Icon(c, icons.Check).Size(12, 12).Color(tones.accentText).Shrink(0)
+			ui.Icon(icons.Check).Size(12, 12).Color(tones.accentText).Shrink(0)
 		}
 	})
-	if canvas := c.Canvas(); canvas != nil {
+	if canvas := ui.Canvas(); canvas != nil {
 		if event, ok := canvas.PointerOn(row.N().ID); ok && event.Kind == gfx.PointerMove && st.active != index {
-			c.After(func() { st.active = index })
+			ui.After(func() { st.active = index })
 		}
 	}
 	if row.Clicked() {
-		c.After(func() { st.active = index; a.acceptAgentComposer(p, conversation) })
+		ui.After(func() { st.active = index; a.acceptAgentComposer(p, conversation) })
 	}
 }

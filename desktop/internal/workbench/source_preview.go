@@ -478,14 +478,16 @@ func (a *App) sourcePreviewDraw(sp *sourcePreview) func(*ui.DrawContext) {
 }
 
 // sourcePreviewPane declares the preview, or empty when nothing is shown yet.
-func (a *App) sourcePreviewPane(c ui.C, sp *sourcePreview, part, empty string) {
+func (a *App) sourcePreviewPane(sp *sourcePreview, part, empty string) {
 	switch {
 	case sp.failure != nil:
-		a.panelMessage(c, a.text.Errors.Core(sp.failure.Error()), a.theme.Danger)
+		a.panelMessage(a.text.Errors.Core(sp.failure.Error()), a.theme.Danger)
 	case sp.view == nil:
-		a.panelMessage(c, empty, a.colors.Subtle)
+		a.panelMessage(empty, a.colors.Subtle)
 	default:
-		sp.hit = ui.ID(c.Part(part))
-		ui.Control(c.Part(part), filepath.Base(sp.path), &sp.input).Grow(1).Basis(0).FillHeight().MinHeight(0).Draw(sp.draw)
+		ui.Part(part)
+		sp.hit = ui.ID()
+		ui.Part(part)
+		ui.Control(filepath.Base(sp.path), &sp.input).Grow(1).Basis(0).FillHeight().MinHeight(0).Draw(sp.draw)
 	}
 }

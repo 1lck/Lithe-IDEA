@@ -314,14 +314,28 @@ func TestWelcomeProjectMenuRemovesOnlyTheChosenRecentEntry(t *testing.T) {
 	if h.app.welcome.menuPath != second || !h.app.welcome.menuOpen || h.app.project != nil {
 		t.Fatalf("menu button opened project or the wrong menu: %q", h.app.welcome.menuPath)
 	}
-	// The reducer can reorder the list while a menu is open. Its action must still
-	// apply to the project the menu was opened for, not to whatever now occupies
-	// the old index.
-	h.app.recent[0], h.app.recent[1] = h.app.recent[1], h.app.recent[0]
+	// Move the selected project ahead of the first one through the reducer.
+	// An in-memory swap alone is lost when the store watcher reloads the list.
+	if len(h.app.recent) != 2 || h.app.recent[1].Path != second {
+		t.Fatal("expected the open menu's project in the second row")
+	}
+	h.app.changeRecent(core.SetPinnedRecent(second, true), nil)
+	h.await("the second project to move ahead of the first", func() bool {
+		return len(h.app.recent) == 2 && h.app.recent[0].Path == second &&
+			h.app.recent[0].Pinned && h.app.recent[1].Path == first
+	})
 	if err := h.driver.Resize(901, 600); err != nil {
 		t.Fatal(err)
 	}
-	h.clickNamed(h.app.text.Welcome.MenuRemove)
+	// Exercise a refresh between locating the action and clicking it, even
+	// when this platform delivers the file notification outside that window.
+	removeAt := center(h.pageHit(h.app.text.Welcome.MenuRemove).Bounds)
+	h.app.refreshRecent()
+	h.await("the recent project list to reload", func() bool { return !h.app.recentWrites.refreshing })
+	if !h.app.welcome.menuOpen || h.app.welcome.menuPath != second {
+		t.Fatal("reordering changed the open project's menu")
+	}
+	h.click(removeAt)
 	h.settle()
 	if len(h.app.recent) != 1 || h.app.recent[0].Path != first {
 		t.Fatalf("remaining entries = %v", h.app.recent)

@@ -11,35 +11,36 @@ import (
 // viewerView is a viewer tab's body: the bar with the file's name, an image's zoom and the
 // file's actions (viewer_image.go), over the image, the PDF, the hex lines or the offer to open
 // the file in the system's application.
-func (a *App) viewerView(c ui.C, p *project, t *viewerTab) {
+func (a *App) viewerView(p *project, t *viewerTab) {
 	language := a.language()
-	ui.Column(c.Key("viewer-" + strconv.Itoa(t.id))).Fill().Background(a.colors.Editor).Children(func() {
+	ui.Key("viewer-" + strconv.Itoa(t.id))
+	ui.Column().Fill().Background(a.colors.Editor).Children(func() {
 		bar := viewerBar{name: t.name, info: t.info(), path: t.path, close: func() { a.closeViewer(p, t.id) }}
 		if t.kind == viewerImage {
 			bar.zoom, bar.zoomTo = t.imageZoom(), func(request zoomRequest) { a.zoomViewer(t, request) }
 		}
-		a.viewerToolbar(c, bar)
+		a.viewerToolbar(bar)
 		switch {
 		case t.loading:
-			ui.Row(c).Fill().Center().Children(func() { ui.Spinner(c) })
+			ui.Row().Fill().Center().Children(func() { ui.Spinner() })
 		case t.failure != "":
-			ui.Row(c).Fill().Center().Pad(20).Children(func() {
-				ui.Paragraph(c, i18n.SharedFormat(language, "desktop.viewer.failed", map[string]string{"reason": t.failure}), 4).Color(a.theme.Danger)
+			ui.Row().Fill().Center().Pad(20).Children(func() {
+				ui.Paragraph(i18n.SharedFormat(language, "desktop.viewer.failed", map[string]string{"reason": t.failure}), 4).Color(a.theme.Danger)
 			})
 		case t.tooLarge:
-			a.panelMessage(c, i18n.Shared(language, "desktop.viewer.tooLarge"), a.colors.Subtle)
+			a.panelMessage(i18n.Shared(language, "desktop.viewer.tooLarge"), a.colors.Subtle)
 		case t.kind == viewerImage:
-			a.viewerImageBody(c, p, t)
+			a.viewerImageBody(p, t)
 		case t.kind == viewerPDF:
 			if entry := a.viewerWebPage(p, t); entry != nil {
-				a.showPreviewPage(c, entry)
+				a.showPreviewPage(entry)
 			} else {
-				a.viewerExternalHint(c, t)
+				a.viewerExternalHint(t)
 			}
 		case t.kind == viewerExternal:
-			a.viewerExternalHint(c, t)
+			a.viewerExternalHint(t)
 		default:
-			a.viewerHex(c, t)
+			a.viewerHex(t)
 		}
 	})
 }
@@ -83,44 +84,45 @@ func (a *App) zoomViewer(t *viewerTab, request zoomRequest) {
 }
 
 // viewerImageBody declares t's image: on its web page, or, where none can show it, drawn by Viva.
-func (a *App) viewerImageBody(c ui.C, p *project, t *viewerTab) {
+func (a *App) viewerImageBody(p *project, t *viewerTab) {
 	if entry := a.viewerWebPage(p, t); entry != nil {
-		a.showPreviewPage(c, entry)
+		a.showPreviewPage(entry)
 		return
 	}
 	if t.webFailed {
-		a.imageFailure(c, t.path)
+		a.imageFailure(t.path)
 		return
 	}
 	n := a.viewerCanvas(p, t)
 	switch n.state {
 	case canvasReady:
-		a.imageCanvasView(c, t.name, n)
+		a.imageCanvasView(t.name, n)
 	case canvasFailed:
-		a.imageFailure(c, t.path)
+		a.imageFailure(t.path)
 	default:
-		ui.Row(c).Fill().Center().Children(func() { ui.Spinner(c) })
+		ui.Row().Fill().Center().Children(func() { ui.Spinner() })
 	}
 }
 
 // viewerExternalHint offers to open t in the system's application, with the bar's button.
-func (a *App) viewerExternalHint(c ui.C, t *viewerTab) {
-	ui.Column(c).Fill().Center().Gap(10).PadX(20).Children(func() {
-		ui.Text(c, t.name).FontSize(14).Color(a.colors.Text)
-		ui.Text(c, i18n.Shared(a.language(), "desktop.viewer.externalHint")).FontSize(12).Color(a.colors.Subtle)
+func (a *App) viewerExternalHint(t *viewerTab) {
+	ui.Column().Fill().Center().Gap(10).PadX(20).Children(func() {
+		ui.Text(t.name).FontSize(14).Color(a.colors.Text)
+		ui.Text(i18n.Shared(a.language(), "desktop.viewer.externalHint")).FontSize(12).Color(a.colors.Subtle)
 	})
 }
 
 // viewerHex lists the hex lines, and says when the file goes on past them.
-func (a *App) viewerHex(c ui.C, t *viewerTab) {
+func (a *App) viewerHex(t *viewerTab) {
 	language := a.language()
-	ui.Scroll(c.Part("hex")).Scrollbars().Fill().PadX(12).PadY(8).Children(func() {
-		ui.Text(c, i18n.Shared(language, "desktop.viewer.binaryHint")).FontSize(12).Color(a.colors.Subtle)
+	ui.Part("hex")
+	ui.Scroll().Scrollbars().Fill().PadX(12).PadY(8).Children(func() {
+		ui.Text(i18n.Shared(language, "desktop.viewer.binaryHint")).FontSize(12).Color(a.colors.Subtle)
 		for _, line := range t.hex {
-			ui.Text(c, line).Mono().FontSize(12).Color(a.colors.Text)
+			ui.Text(line).Mono().FontSize(12).Color(a.colors.Text)
 		}
 		if t.truncated {
-			ui.Text(c, i18n.Shared(language, "desktop.viewer.truncated")).FontSize(12).Color(a.colors.Subtle)
+			ui.Text(i18n.Shared(language, "desktop.viewer.truncated")).FontSize(12).Color(a.colors.Subtle)
 		}
 	})
 }

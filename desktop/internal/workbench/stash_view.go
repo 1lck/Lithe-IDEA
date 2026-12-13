@@ -14,15 +14,13 @@ import (
 // make a stash and confirm dropping one. State and actions are in stash.go.
 
 // stashPageView declares the Stash tab of the open project.
-func (a *App) stashPageView(c ui.C, p *project) {
+func (a *App) stashPageView(p *project) {
 	s := &p.stash
-	if s.split.Pos == 0 {
-		s.split.Pos = stashListHeight
-	}
-	ui.Column(c).Fill().Background(a.colors.Editor).Children(func() {
-		a.drawStashToolbar(c, p)
-		ui.Divider(c)
-		if !a.drawCommitStatus(c, p) {
+	a.split("commit.stash.list", &s.split, stashListHeight)
+	ui.Column().Fill().Background(a.colors.Editor).Children(func() {
+		a.drawStashToolbar(p)
+		ui.Divider()
+		if !a.drawCommitStatus(p) {
 			return
 		}
 		if !s.loaded && !s.loading {
@@ -30,75 +28,75 @@ func (a *App) stashPageView(c ui.C, p *project) {
 		}
 		for _, problem := range []string{s.err, s.writeErr} {
 			if problem != "" {
-				ui.Row(c).FillWidth().Shrink(0).PadX(8).PadY(4).Children(func() {
-					ui.Paragraph(c, problem, 3).Grow(1).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
+				ui.Row().FillWidth().Shrink(0).PadX(8).PadY(4).Children(func() {
+					ui.Paragraph(problem, 3).Grow(1).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 				})
 			}
 		}
-		a.drawStashList(c, p).Height(s.split.Pos).Shrink(0)
-		ui.Splitter(c, &s.split).Mins(stashListMin, stashFilesMin).Label(a.text.Panel.Resize)
-		a.drawStashFiles(c, p).Grow(1)
-		ui.Divider(c)
-		a.drawStashButtons(c, p)
+		a.drawStashList(p).Height(s.split.Pos).Shrink(0)
+		ui.Splitter(&s.split).Mins(stashListMin, stashFilesMin).Label(a.text.Panel.Resize)
+		a.drawStashFiles(p).Grow(1)
+		ui.Divider()
+		a.drawStashButtons(p)
 	})
 	if s.pushOpen {
-		a.drawStashPushDialog(c, p)
+		a.drawStashPushDialog(p)
 	}
 	if s.dropping != nil {
-		a.drawStashDropDialog(c, p)
+		a.drawStashDropDialog(p)
 	}
 }
 
 // drawStashToolbar declares the buttons over the stash list, as on macOS: read the stashes
 // again, show the selected file's diff, stash the local changes, and open or close every
 // folder of the files.
-func (a *App) drawStashToolbar(c ui.C, p *project) {
+func (a *App) drawStashToolbar(p *project) {
 	s, lang := &p.stash, a.language()
 	repository := p.git.isRepository()
 	changes, _ := p.git.changeCount()
-	ui.Row(c).Height(logToolbarHeight).FillWidth().Shrink(0).Items(ui.Center).Gap(4).PadX(6).Children(func() {
-		if a.gitIconButton(c, i18n.Shared(lang, "desktop.gitReview.refresh"), icons.RefreshCw, false, !repository || s.loading) {
-			c.After(func() { a.loadStashes(p) })
+	ui.Row().Height(logToolbarHeight).FillWidth().Shrink(0).Items(ui.Center).Gap(4).PadX(6).Children(func() {
+		if a.gitIconButton(i18n.Shared(lang, "desktop.gitReview.refresh"), icons.RefreshCw, false, !repository || s.loading) {
+			ui.After(func() { a.loadStashes(p) })
 		}
-		if a.gitIconButton(c, i18n.Shared(lang, "git.showDiff"), icons.Eye, false, s.tree.file.path == "") {
+		if a.gitIconButton(i18n.Shared(lang, "git.showDiff"), icons.Eye, false, s.tree.file.path == "") {
 			file := s.tree.file.path
-			c.After(func() { a.openStashFile(p, file) })
+			ui.After(func() { a.openStashFile(p, file) })
 		}
-		if a.gitIconButton(c, i18n.Shared(lang, "desktop.gitReview.stashPush"), icons.Archive, false, !repository || s.busy || changes == 0) {
-			c.After(func() { a.openStashPush(p) })
+		if a.gitIconButton(i18n.Shared(lang, "desktop.gitReview.stashPush"), icons.Archive, false, !repository || s.busy || changes == 0) {
+			ui.After(func() { a.openStashPush(p) })
 		}
 		folders := !s.tree.hasFolders()
-		if a.gitIconButton(c, i18n.Shared(lang, "outline.expandAll"), icons.ChevronsUpDown, false, folders) {
-			c.After(func() { s.tree.openFolders(true) })
+		if a.gitIconButton(i18n.Shared(lang, "outline.expandAll"), icons.ChevronsUpDown, false, folders) {
+			ui.After(func() { s.tree.openFolders(true) })
 		}
-		if a.gitIconButton(c, i18n.Shared(lang, "files.collapseAll"), icons.ChevronsDownUp, false, folders) {
-			c.After(func() { s.tree.openFolders(false) })
+		if a.gitIconButton(i18n.Shared(lang, "files.collapseAll"), icons.ChevronsDownUp, false, folders) {
+			ui.After(func() { s.tree.openFolders(false) })
 		}
 	})
 }
 
 // drawStashList declares the repository's stashes, newest first: each with its message, its
 // name and its date. A click selects one, and its context menu applies, pops or drops it.
-func (a *App) drawStashList(c ui.C, p *project) ui.Box {
+func (a *App) drawStashList(p *project) ui.Box {
 	s, lang := &p.stash, a.language()
-	return ui.Column(c).FillWidth().Clip().Children(func() {
+	return ui.Column().FillWidth().Clip().Children(func() {
 		if len(s.list) == 0 {
 			message := i18n.Shared(lang, "git.noStashes")
 			if !s.loaded {
 				message = a.text.Git.Loading
 			}
-			a.gitEmpty(c, message)
+			a.gitEmpty(message)
 			return
 		}
 		selected := slices.IndexFunc(s.list, func(stash core.GitStash) bool { return stash.OID == s.selected })
 		if !s.stashes.Changed() && s.stashes.Selected() != selected {
 			s.stashes.Select(selected)
 		}
-		ui.List(c, &s.stashes, len(s.list), func(row ui.ListRow) { a.drawStashRow(p, row, row.Index == selected) }).Scrollbars().Grow(1).FillWidth()
+		ui.List(&s.stashes, len(s.list), func(row ui.ListRow) { a.drawStashRow(p, row, row.Index == selected) }).Scrollbars().Grow(1).FillWidth()
 		if s.stashes.Changed() {
 			if i := s.stashes.Selected(); i >= 0 && i < len(s.list) {
 				oid := s.list[i].OID
-				c.After(func() { a.selectStash(p, oid) })
+				ui.After(func() { a.selectStash(p, oid) })
 			}
 		}
 	})
@@ -114,115 +112,115 @@ func (a *App) drawStashRow(p *project, row ui.ListRow, selected bool) {
 	} else {
 		box = box.Hover(ui.Look{}.Background(a.colors.Hover))
 	}
-	ui.ContextMenu(row.C, box, func(menu *ui.MenuItems) {
+	ui.ContextMenu(box, func(menu *ui.MenuItems) {
 		menu.WidthRange(180, 260)
 		if menu.Item(i18n.Shared(lang, "git.applyStash")).Disabled(s.busy).Clicked() {
-			row.C.After(func() { a.applyStash(p, stash, false) })
+			ui.After(func() { a.applyStash(p, stash, false) })
 		}
 		if menu.Item(i18n.Shared(lang, "git.popStash")).Disabled(s.busy).Clicked() {
-			row.C.After(func() { a.applyStash(p, stash, true) })
+			ui.After(func() { a.applyStash(p, stash, true) })
 		}
 		menu.Separator()
 		if menu.Item(i18n.Shared(lang, "git.dropStash")).Destructive().Disabled(s.busy).Clicked() {
-			row.C.After(func() { s.confirmDropStash(stash) })
+			ui.After(func() { s.confirmDropStash(stash) })
 		}
 	})
 	box.Children(func() {
-		ui.Icon(row.C, icons.Archive).Size(14, 14).Shrink(0).Color(a.colors.Subtle)
-		ui.Text(row.C, stash.Message).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
-		ui.Spacer(row.C)
-		ui.Text(row.C, stash.Reference).Muted().Shrink(0)
-		ui.Text(row.C, stashDate(stash)).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
+		ui.Icon(icons.Archive).Size(14, 14).Shrink(0).Color(a.colors.Subtle)
+		ui.Text(stash.Message).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Spacer()
+		ui.Text(stash.Reference).Muted().Shrink(0)
+		ui.Text(stashDate(stash)).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
 	})
 }
 
 // drawStashFiles declares the files the selected stash saved, grouped by folder, or why there
 // are none to show.
-func (a *App) drawStashFiles(c ui.C, p *project) ui.Box {
+func (a *App) drawStashFiles(p *project) ui.Box {
 	s, lang := &p.stash, a.language()
-	return ui.Column(c).FillWidth().Clip().Children(func() {
+	return ui.Column().FillWidth().Clip().Children(func() {
 		switch {
 		case s.selected == "":
-			a.gitEmpty(c, i18n.Shared(lang, "native.selectSavedChanges"))
+			a.gitEmpty(i18n.Shared(lang, "native.selectSavedChanges"))
 		case s.filesLoading:
-			a.gitEmpty(c, a.text.Git.LoadingFiles)
+			a.gitEmpty(a.text.Git.LoadingFiles)
 		case s.filesErr != "":
-			a.panelMessage(c, s.filesErr, a.theme.Danger)
+			a.panelMessage(s.filesErr, a.theme.Danger)
 		case len(s.files) == 0:
-			a.gitEmpty(c, i18n.Shared(lang, "git.diff.noChangesInStash"))
+			a.gitEmpty(i18n.Shared(lang, "git.diff.noChangesInStash"))
 		default:
-			a.drawSavedFileList(c, &s.tree, func(file savedPath) { a.openStashFile(p, file.path) })
+			a.drawSavedFileList(&s.tree, func(file savedPath) { a.openStashFile(p, file.path) })
 		}
 	})
 }
 
 // drawStashButtons declares the buttons under the files that apply or pop the selected stash.
-func (a *App) drawStashButtons(c ui.C, p *project) {
+func (a *App) drawStashButtons(p *project) {
 	s, lang := &p.stash, a.language()
 	stash, ok := s.selectedStash()
-	ui.Row(c).Height(logToolbarHeight + 6).FillWidth().Shrink(0).Items(ui.Center).Gap(8).PadX(8).Children(func() {
-		if ui.Button(c, i18n.Shared(lang, "desktop.git.apply")).Disabled(!ok || s.busy).Clicked() {
-			c.After(func() { a.applyStash(p, stash, false) })
+	ui.Row().Height(logToolbarHeight + 6).FillWidth().Shrink(0).Items(ui.Center).Gap(8).PadX(8).Children(func() {
+		if ui.Button(i18n.Shared(lang, "desktop.git.apply")).Primary().Disabled(!ok || s.busy).Clicked() {
+			ui.After(func() { a.applyStash(p, stash, false) })
 		}
-		if ui.Button(c, i18n.Shared(lang, "native.pop")).Outline().Disabled(!ok || s.busy).Clicked() {
-			c.After(func() { a.applyStash(p, stash, true) })
+		if ui.Button(i18n.Shared(lang, "native.pop")).Outline().Disabled(!ok || s.busy).Clicked() {
+			ui.After(func() { a.applyStash(p, stash, true) })
 		}
 	})
 }
 
 // drawStashPushDialog declares the dialog that stashes the local changes: the stash's message
 // and whether the untracked files go into it too.
-func (a *App) drawStashPushDialog(c ui.C, p *project) {
+func (a *App) drawStashPushDialog(p *project) {
 	s, lang := &p.stash, a.language()
 	title := i18n.Shared(lang, "desktop.gitReview.stashPush")
 	open, submitted := true, false
 	spec := ui.ModalSpec{Width: 440, Description: i18n.Shared(lang, "native.storeTemporaryChangesInGitSStashList")}
-	closed := ui.Modal(c, &open, title, spec, func() {
-		ui.Column(c).FillWidth().Gap(10).Children(func() {
+	closed := ui.Modal(&open, title, spec, func() {
+		ui.Column().FillWidth().Gap(10).Children(func() {
 			label := i18n.Shared(lang, "git.stashMessage")
-			submitted = ui.TextField(c, &s.message, label, label).FillWidth().Submitted()
-			ui.Checkbox(c, &s.untracked, i18n.Shared(lang, "git.saved.untracked"))
+			submitted = ui.TextField(&s.message, label, label).FillWidth().Submitted()
+			ui.Checkbox(&s.untracked, i18n.Shared(lang, "git.saved.untracked"))
 		})
 	}, func() {
-		if ui.Button(c, i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked() {
+		if ui.Button(i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked() {
 			open = false
 		}
-		if ui.Button(c, title).Disabled(s.busy).Clicked() {
+		if ui.Button(title).Primary().Disabled(s.busy).Clicked() {
 			submitted = true
 		}
 	})
 	switch {
 	case submitted && !s.busy:
-		c.After(func() { a.pushStash(p) })
+		ui.After(func() { a.pushStash(p) })
 	case closed || !open:
-		c.After(func() { s.pushOpen = false })
+		ui.After(func() { s.pushOpen = false })
 	}
 }
 
 // drawStashDropDialog declares the dialog that confirms dropping a stash, which cannot be
 // undone.
-func (a *App) drawStashDropDialog(c ui.C, p *project) {
+func (a *App) drawStashDropDialog(p *project) {
 	s, lang := &p.stash, a.language()
 	stash := *s.dropping
 	open, drop := true, false
 	spec := ui.ModalSpec{Width: 420, Description: i18n.Shared(lang, "native.thisRemovesTheStashFromGitAndCannotBeUndone")}
-	closed := ui.Modal(c, &open, i18n.Shared(lang, "native.dropStash"), spec, func() {
-		ui.Column(c).FillWidth().Gap(4).Children(func() {
-			ui.Text(c, stash.Message).Color(a.colors.Text).Ellipsis()
-			ui.Text(c, stash.Reference).Muted()
+	closed := ui.Modal(&open, i18n.Shared(lang, "native.dropStash"), spec, func() {
+		ui.Column().FillWidth().Gap(4).Children(func() {
+			ui.Text(stash.Message).Color(a.colors.Text).Ellipsis()
+			ui.Text(stash.Reference).Muted()
 		})
 	}, func() {
-		if ui.Button(c, i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked() {
+		if ui.Button(i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked() {
 			open = false
 		}
-		if ui.Button(c, i18n.Shared(lang, "git.delete")).Destructive().Disabled(s.busy).Clicked() {
+		if ui.Button(i18n.Shared(lang, "git.delete")).Danger().Disabled(s.busy).Clicked() {
 			drop = true
 		}
 	})
 	switch {
 	case drop && !s.busy:
-		c.After(func() { a.dropStash(p) })
+		ui.After(func() { a.dropStash(p) })
 	case closed || !open:
-		c.After(func() { s.dropping = nil })
+		ui.After(func() { s.dropping = nil })
 	}
 }

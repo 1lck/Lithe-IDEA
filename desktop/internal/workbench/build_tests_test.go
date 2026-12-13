@@ -52,10 +52,21 @@ func readProviderTestRequest(t *testing.T, root string) providerTestRequest {
 	return request
 }
 
-// hasPopupItem reports whether the open menu has an item with label.
+// hasPopupItem reports whether an open popup or dialog has an interactive control with label.
+// Prefer hasPopupMenuItem for context-menu assertions so tree or toolbar labels do not match.
 func (h *harness) hasPopupItem(label string) bool {
 	for _, hit := range h.driver.Snapshot().Hits {
 		if hit.Label == label && !hit.IsLabel {
+			return true
+		}
+	}
+	return false
+}
+
+// hasPopupMenuItem reports whether the open menu has a menu item with label.
+func (h *harness) hasPopupMenuItem(label string) bool {
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Role == gfx.RoleMenuItem && hit.Label == label && !hit.IsLabel {
 			return true
 		}
 	}
@@ -147,7 +158,7 @@ func TestBuildWindowRunsProjectTargetAndDiscoveredTests(t *testing.T) {
 	// A target carrying a declared tag runs with its project; one without it has no entry.
 	showBuild()
 	h.rightClickAt(h.labelBounds("libapp"))
-	if h.hasPopupItem(runTests) {
+	if h.hasPopupMenuItem(runTests) {
 		t.Fatal("a target without a declared test tag offers Run Tests")
 	}
 	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {

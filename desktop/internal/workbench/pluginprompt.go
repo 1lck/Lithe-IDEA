@@ -134,7 +134,7 @@ func (w pluginWorkbench) Prompt(ctx context.Context, request pluginservice.Promp
 }
 
 // pluginPromptView declares the first waiting prompt.
-func (a *App) pluginPromptView(c ui.C) {
+func (a *App) pluginPromptView() {
 	if len(a.prompts.queue) == 0 {
 		return
 	}
@@ -147,15 +147,15 @@ func (a *App) pluginPromptView(c ui.C) {
 	if prompt.pair {
 		size = ui.ModalSpec{Width: 610, Height: 490}
 	}
-	dismissed := ui.Modal(c, &prompt.open, prompt.title, size, func() {
+	dismissed := ui.Modal(&prompt.open, prompt.title, size, func() {
 		if prompt.quick != nil {
-			if a.quickInputBody(c, prompt.quick) {
+			if a.quickInputBody(prompt.quick) {
 				chosen = 1
 			}
 			return
 		}
 		if prompt.subject != "" {
-			ui.Wrap(c, prompt.subject).FontSize(12).Color(a.colors.Subtle).FillWidth()
+			ui.Wrap(prompt.subject).FontSize(12).Color(a.colors.Subtle).FillWidth()
 		}
 		if prompt.pair {
 			lang := a.language()
@@ -164,53 +164,63 @@ func (a *App) pluginPromptView(c ui.C) {
 				if i == 1 {
 					caption = i18n.Shared(lang, "desktop.agents.relay.review")
 				}
-				ui.Row(c.KeyInt(100 + i)).FillWidth().Gap(10).Items(ui.Center).Children(func() {
-					ui.Text(c, caption).FontSize(13)
+				ui.KeyInt(100 + i)
+				ui.Row().FillWidth().Gap(10).Items(ui.Center).Children(func() {
+					ui.Text(caption).FontSize(13)
 					if prompt.fixed {
-						ui.Wrap(c, prompt.destinations[*choice]).FontSize(13).Weight(gfx.WeightSemibold).Grow(1).MinWidth(0)
+						ui.Wrap(prompt.destinations[*choice]).FontSize(13).Weight(gfx.WeightSemibold).Grow(1).MinWidth(0)
 						return
 					}
-					ui.Select(c.KeyInt(200+i), choice, indexRange(len(prompt.destinations)), func(j int) string { return prompt.destinations[j] }).Label(caption).Grow(1)
+					ui.KeyInt(200 + i)
+					ui.Select(choice, indexRange(len(prompt.destinations)), func(j int) string { return prompt.destinations[j] }).Label(caption).Grow(1)
 				})
 			}
 		} else if prompt.fixed && len(prompt.destinations) == 1 {
-			ui.Wrap(c, prompt.destinations[0]).FontSize(13).Weight(gfx.WeightSemibold).FillWidth()
+			ui.Wrap(prompt.destinations[0]).FontSize(13).Weight(gfx.WeightSemibold).FillWidth()
 		} else if len(prompt.destinations) > 0 {
-			ui.Select(c.Part("destination"), &prompt.destination, indexRange(len(prompt.destinations)), func(i int) string { return prompt.destinations[i] }).
+			ui.Part("destination")
+			ui.Select(&prompt.destination, indexRange(len(prompt.destinations)), func(i int) string { return prompt.destinations[i] }).
 				Label(i18n.Shared(a.language(), "desktop.agents.handoff.target")).FillWidth()
 		}
-		ui.Scroll(c).Scrollbars().Grow(1).FillWidth().Children(func() {
-			text := ui.Wrap(c, prompt.text).FontSize(13)
+		ui.Scroll().Scrollbars().Grow(1).FillWidth().Children(func() {
+			text := ui.Wrap(prompt.text).FontSize(13)
 			if prompt.mono {
 				text.Mono()
 			}
 		})
 		if prompt.check != "" {
-			ui.Row(c.Part("checkRow")).FillWidth().Items(ui.Center).Gap(4).Children(func() {
+			ui.Part("checkRow")
+			ui.Row().FillWidth().Items(ui.Center).Gap(4).Children(func() {
 				// Checkbox captions are single-line; a linked label can wrap without adding a focus stop.
-				check := ui.Checkbox(c.Part("check"), &prompt.checked, "").Label(prompt.check).Shrink(0)
-				label := ui.Wrap(c, prompt.check).FontSize(a.theme.Metrics.FontSizeM).Weight(gfx.WeightMedium).
+				ui.Part("check")
+				check := ui.Checkbox(&prompt.checked, "").Label(prompt.check).Shrink(0)
+				label := ui.Wrap(prompt.check).FontSize(a.theme.Metrics.FontSizeM).Weight(gfx.WeightMedium).
 					Shrink(1).MinWidth(0).LabelFor(check.N().ID)
 				if prompt.checkFull != "" {
 					check.OverflowTooltip(prompt.checkFull)
 					label.OverflowTooltip(prompt.checkFull)
 				}
 				if prompt.checkHelp != "" {
-					ui.Button(c.Part("checkHelp"), i18n.Shared(a.language(), "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).Shrink(0).
+					ui.Part("checkHelp")
+					ui.Button(i18n.Shared(a.language(), "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).Shrink(0).
 						Tooltip(prompt.checkHelp)
 				}
 			})
 		}
 	}, func() {
 		for i, action := range prompt.actions {
-			button := ui.Button(c.KeyInt(i), action)
+			ui.KeyInt(i)
+			button := ui.Button(action)
 			if prompt.quick != nil && i == 1 {
 				button = button.Disabled(!prompt.quick.ready)
 			}
 			if i < len(prompt.actions)-1 {
 				button.Outline()
-			} else if prompt.quick == nil && !prompt.pair {
-				button.AutoFocus()
+			} else {
+				button.Primary()
+				if prompt.quick == nil && !prompt.pair {
+					button.AutoFocus()
+				}
 			}
 			if button.Clicked() {
 				chosen = i
@@ -219,8 +229,8 @@ func (a *App) pluginPromptView(c ui.C) {
 	})
 	switch {
 	case chosen >= 0:
-		c.After(func() { a.answerPrompt(&chosen) })
+		ui.After(func() { a.answerPrompt(&chosen) })
 	case dismissed:
-		c.After(func() { a.answerPrompt(nil) })
+		ui.After(func() { a.answerPrompt(nil) })
 	}
 }

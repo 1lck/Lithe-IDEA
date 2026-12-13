@@ -192,7 +192,7 @@ func (b *buildState) batchFileLinkActions(nodes []*treeNode) (addGroups, unlinkG
 
 // appendBatchBuildLinkMenu adds batch link/unlink items for marked build marker files to the
 // project tree batch context menu.
-func (a *App) appendBatchBuildLinkMenu(c ui.C, p *project, menu *ui.MenuItems, nodes []*treeNode) {
+func (a *App) appendBatchBuildLinkMenu(p *project, menu *ui.MenuItems, nodes []*treeNode) {
 	addGroups, unlinkGroups := p.build.batchFileLinkActions(nodes)
 	if len(addGroups) == 0 && len(unlinkGroups) == 0 {
 		return
@@ -210,7 +210,7 @@ func (a *App) appendBatchBuildLinkMenu(c ui.C, p *project, menu *ui.MenuItems, n
 			})
 		}
 		if menu.Item(label).Icon(a.actionIcon(actionicons.Add)).Disabled(disabled).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("build.linkedRoots.addBatch", surfaceContextMenu)
 				edits := make([]buildLinkEdit, 0, len(g.roots))
 				for _, root := range g.roots {
@@ -235,7 +235,7 @@ func (a *App) appendBatchBuildLinkMenu(c ui.C, p *project, menu *ui.MenuItems, n
 			})
 		}
 		if menu.Item(label).Disabled(disabled).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("build.linkedRoots.unlinkBatch", surfaceContextMenu)
 				edits := make([]buildLinkEdit, 0, len(g.roots))
 				for _, root := range g.roots {
@@ -707,7 +707,7 @@ func (a *App) hasDetectedInstanceAt(p *project, systemID, root string) bool {
 
 // buildLinkedRootsSection declares the Linked Projects section in the Build Options dialog,
 // listing active and stale linked roots with their source and a local Unlink action.
-func (a *App) buildLinkedRootsSection(c ui.C, p *project, ready bool) {
+func (a *App) buildLinkedRootsSection(p *project, ready bool) {
 	if p == nil || p.remote != nil {
 		return
 	}
@@ -720,24 +720,30 @@ func (a *App) buildLinkedRootsSection(c ui.C, p *project, ready bool) {
 		return
 	}
 	language := a.language()
-	ui.Column(c.Part("linked-roots")).FillWidth().Gap(6).MarginTop(6).Children(func() {
-		ui.Row(c.Part("heading")).FillWidth().Items(ui.Center).Gap(4).Children(func() {
-			a.buildOptionsHeading(c, i18n.Shared(language, "desktop.build.linkedProjects"))
-			ui.Button(c.Part("help"), i18n.Shared(language, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
+	ui.Part("linked-roots")
+	ui.Column().FillWidth().Gap(6).MarginTop(6).Children(func() {
+		ui.Part("heading")
+		ui.Row().FillWidth().Items(ui.Center).Gap(4).Children(func() {
+			a.buildOptionsHeading(i18n.Shared(language, "desktop.build.linkedProjects"))
+			ui.Part("help")
+			ui.Button(i18n.Shared(language, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
 				Tooltip(i18n.SharedFormat(language, "desktop.build.linkedProjectsHelp", map[string]string{"file": buildTeamOptionsFile})).TooltipOn(ui.TooltipRight)
 		})
 		for _, item := range rows {
 			entry := item
 			// One folder can be linked for several build systems: a row is the pair. A second Key
 			// would replace the first rather than add to it.
-			row := c.Key(entry.systemID + "\x00" + entry.root)
-			ui.Row(row).FillWidth().Items(ui.Center).Gap(8).PadSides(6, 8, 6, 8).Background(a.colors.Editor).Border(1, a.colors.Line).Radius(a.theme.Metrics.RadiusItem()).Children(func() {
-				ui.Column(row.Part("label")).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Row(row.Part("top")).FillWidth().Items(ui.Center).Gap(6).Children(func() {
-						ui.Text(row, entry.displayName).FontSize(a.theme.Metrics.FontSizeS).Weight(gfx.WeightMedium).Color(a.colors.Text).Shrink(0)
-						ui.Text(row, entry.root).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+			ui.Key(entry.systemID + "\x00" + entry.root)
+			ui.Row().FillWidth().Items(ui.Center).Gap(8).PadSides(6, 8, 6, 8).Background(a.colors.Editor).Border(1, a.colors.Line).Radius(a.theme.Metrics.RadiusItem()).Children(func() {
+				ui.Part("label")
+				ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+					ui.Part("top")
+					ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
+						ui.Text(entry.displayName).FontSize(a.theme.Metrics.FontSizeS).Weight(gfx.WeightMedium).Color(a.colors.Text).Shrink(0)
+						ui.Text(entry.root).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 					})
-					ui.Row(row.Part("meta")).FillWidth().Items(ui.Center).Gap(8).Children(func() {
+					ui.Part("meta")
+					ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
 						source := i18n.Shared(language, "desktop.build.linkedRootLocal")
 						switch {
 						case entry.team && entry.local:
@@ -745,15 +751,16 @@ func (a *App) buildLinkedRootsSection(c ui.C, p *project, ready bool) {
 						case entry.team:
 							source = i18n.SharedFormat(language, "desktop.build.linkedRootTeam", map[string]string{"file": buildTeamOptionsFile})
 						}
-						ui.Text(row, source).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+						ui.Text(source).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 						if entry.missing {
-							ui.Text(row, i18n.Shared(language, "desktop.build.linkedRootMissing")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Warning).Shrink(0)
+							ui.Text(i18n.Shared(language, "desktop.build.linkedRootMissing")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Warning).Shrink(0)
 						}
 					})
 				})
 				if entry.local {
-					if ui.Button(row.Part("unlink"), i18n.Shared(language, "desktop.build.unlinkAction")).Ghost().Small().Disabled(!ready || p.build.optionSaving).Clicked() {
-						c.After(func() {
+					ui.Part("unlink")
+					if ui.Button(i18n.Shared(language, "desktop.build.unlinkAction")).Ghost().Small().Disabled(!ready || p.build.optionSaving).Clicked() {
+						ui.After(func() {
 							a.performed("build.linkedRoots.unlinkDialog", surfaceButton)
 							session := e.session
 							a.applyBuildLinkedRootEdits(p, []buildLinkEdit{{
@@ -778,7 +785,7 @@ func (a *App) buildLinkedRootsSection(c ui.C, p *project, ready bool) {
 
 // buildLinkBanner renders an editor top banner when an open local build marker file belongs to an
 // unlinked directory that is not already covered by an active instance or outer module.
-func (a *App) buildLinkBanner(c ui.C, p *project, d *document) {
+func (a *App) buildLinkBanner(p *project, d *document) {
 	if p == nil || p.remote != nil || p.safeMode() || !p.build.loaded || d == nil || d.virtual || d.path == "" {
 		return
 	}
@@ -811,24 +818,27 @@ func (a *App) buildLinkBanner(c ui.C, p *project, d *document) {
 			"name": addable[0].displayName,
 		})
 	}
-	ui.Column(c).FillWidth().Shrink(0).Background(background).Children(func() {
-		ui.Row(c.Part("top")).FillWidth().Height(1).Shrink(0).Background(border)
-		ui.Row(c).FillWidth().Gap(conflictGap).PadX(conflictPadX).PadY(7).Items(ui.Center).Children(func() {
-			ui.Icon(c, icons.Info).Size(15, 15).Shrink(0).Color(a.colors.Accent)
-			ui.Paragraph(c, message, 2).FontSize(13).Color(foreground).Grow(1).Shrink(1)
+	ui.Column().FillWidth().Shrink(0).Background(background).Children(func() {
+		ui.Part("top")
+		ui.Row().FillWidth().Height(1).Shrink(0).Background(border)
+		ui.Row().FillWidth().Gap(conflictGap).PadX(conflictPadX).PadY(7).Items(ui.Center).Children(func() {
+			ui.Icon(icons.Info).Size(15, 15).Shrink(0).Color(a.colors.Accent)
+			ui.Paragraph(message, 2).FontSize(13).Color(foreground).Grow(1).Shrink(1)
 			for _, act := range addable {
 				target := act
 				label := i18n.SharedFormat(language, "desktop.build.addProject", map[string]string{"name": target.displayName})
-				if ui.Button(c.Key(target.systemID), label).Link().Disabled(p.build.optionSaving).Clicked() {
-					c.After(func() {
+				ui.Key(target.systemID)
+				if ui.Button(label).Link().Disabled(p.build.optionSaving).Clicked() {
+					ui.After(func() {
 						a.performed("build.linkedRoots.addBanner", surfaceButton)
 						a.editBuildLinkedRoot(p, target.systemID, target.displayName, target.root, core.BuildLinkedRootsActionLink)
 					})
 				}
 			}
 			dismissLabel := i18n.Shared(language, "desktop.build.dismissBanner")
-			if ui.Button(c.Part("dismiss"), dismissLabel).Icon(icons.X).IconOnly().Ghost().Size(18, 18).Tooltip(dismissLabel).Clicked() {
-				c.After(func() {
+			ui.Part("dismiss")
+			if ui.Button(dismissLabel).Icon(icons.X).IconOnly().Ghost().Size(18, 18).Tooltip(dismissLabel).Clicked() {
+				ui.After(func() {
 					a.performed("build.linkedRoots.dismissBanner", surfaceButton)
 					if p.build.dismissedBannerPaths == nil {
 						p.build.dismissedBannerPaths = map[string]bool{}
@@ -837,7 +847,8 @@ func (a *App) buildLinkBanner(c ui.C, p *project, d *document) {
 				})
 			}
 		})
-		ui.Row(c.Part("bottom")).FillWidth().Height(1).Shrink(0).Background(border)
+		ui.Part("bottom")
+		ui.Row().FillWidth().Height(1).Shrink(0).Background(border)
 	})
 }
 

@@ -100,7 +100,7 @@ func (a *App) dropGitAuth(requestID string) {
 // question is upstream text, shown as Core redacted it; the question whether to retry is
 // Lithe's own and is translated. Dismissing the dialog cancels the question, which fails the
 // operation that asked.
-func (a *App) gitAuthDialog(c ui.C) {
+func (a *App) gitAuthDialog() {
 	g := &a.gitAuth
 	if len(g.queue) == 0 {
 		return
@@ -118,74 +118,76 @@ func (a *App) gitAuthDialog(c ui.C) {
 	if head.Remote {
 		title = i18n.Shared(lang, "desktop.remoteAuth.title")
 	}
-	closed := ui.Modal(c, &g.open, title, ui.ModalSpec{Width: gitAuthDialogWidth}, func() {
-		ui.Column(c).FillWidth().Gap(10).Children(func() {
+	closed := ui.Modal(&g.open, title, ui.ModalSpec{Width: gitAuthDialogWidth}, func() {
+		ui.Column().FillWidth().Gap(10).Children(func() {
 			if head.Retry {
-				ui.Wrap(c, i18n.Shared(lang, "desktop.gitAuth.retryMessage"))
+				ui.Wrap(i18n.Shared(lang, "desktop.gitAuth.retryMessage"))
 			} else {
-				ui.Wrap(c, strings.TrimSpace(head.Prompt))
-				a.gitAuthAgain(c, lang, head, 12)
+				ui.Wrap(strings.TrimSpace(head.Prompt))
+				a.gitAuthAgain(lang, head, 12)
 				// The field is the question's own part, so it takes the focus again for the next
 				// question as it appears.
-				field := ui.TextField(c.Part(head.RequestID), &g.field, i18n.Shared(lang, "desktop.gitAuth.answer"), "").FillWidth().AutoFocus()
+				ui.Part(head.RequestID)
+				field := ui.TextField(&g.field, i18n.Shared(lang, "desktop.gitAuth.answer"), "").FillWidth().AutoFocus()
 				if head.Secret {
 					field = field.Secure()
 				}
 				submitted = field.Submitted()
-				a.gitAuthKeeping(c, lang, head, 12)
+				a.gitAuthKeeping(lang, head, 12)
 			}
 			if head.WorkingDirectory != "" {
-				ui.Wrap(c, i18n.SharedFormat(lang, "desktop.gitAuth.directory", map[string]string{"path": head.WorkingDirectory})).
+				ui.Wrap(i18n.SharedFormat(lang, "desktop.gitAuth.directory", map[string]string{"path": head.WorkingDirectory})).
 					FontSize(12).Color(a.colors.Subtle)
 			}
 		})
 	}, func() {
-		cancelled = ui.Button(c, i18n.Shared(lang, "desktop.gitAuth.cancel")).Outline().Clicked()
+		cancelled = ui.Button(i18n.Shared(lang, "desktop.gitAuth.cancel")).Outline().Clicked()
 		label := i18n.Shared(lang, "desktop.gitAuth.submit")
 		if head.Retry {
 			label = i18n.Shared(lang, "desktop.gitAuth.retry")
 		}
-		confirmed = ui.Button(c, label).Clicked()
+		confirmed = ui.Button(label).Primary().Clicked()
 	})
 	switch {
 	case closed || cancelled:
-		c.After(func() { a.answerGitAuth(head.RequestID, false) })
+		ui.After(func() { a.answerGitAuth(head.RequestID, false) })
 	case confirmed || submitted:
-		c.After(func() { a.answerGitAuth(head.RequestID, true) })
+		ui.After(func() { a.answerGitAuth(head.RequestID, true) })
 	}
 }
 
 // gitAuthAgain declares, at size, that the question is asked again: the remembered answer was
 // refused, or what was typed before.
-func (a *App) gitAuthAgain(c ui.C, lang i18n.Language, head gitAuthQuestion, size float32) {
+func (a *App) gitAuthAgain(lang i18n.Language, head gitAuthQuestion, size float32) {
 	switch {
 	case head.refused:
-		ui.Wrap(c, i18n.Shared(lang, "desktop.remoteAuth.rememberedRefused")).FontSize(size).Color(a.theme.Danger)
+		ui.Wrap(i18n.Shared(lang, "desktop.remoteAuth.rememberedRefused")).FontSize(size).Color(a.theme.Danger)
 	case head.Attempt > 1:
-		ui.Wrap(c, i18n.SharedFormat(lang, "desktop.gitAuth.again", map[string]string{"attempt": strconv.Itoa(head.Attempt)})).
+		ui.Wrap(i18n.SharedFormat(lang, "desktop.gitAuth.again", map[string]string{"attempt": strconv.Itoa(head.Attempt)})).
 			FontSize(size).Color(a.colors.Warning)
 	}
 }
 
 // gitAuthKeeping declares, at size, what happens to a secret answer: the Remember box of one a
 // saved connection may remember, with where it is kept once ticked, or that it is not kept.
-func (a *App) gitAuthKeeping(c ui.C, lang i18n.Language, head gitAuthQuestion, size float32) {
+func (a *App) gitAuthKeeping(lang i18n.Language, head gitAuthQuestion, size float32) {
 	g := &a.gitAuth
 	if head.rememberable() {
 		label := i18n.Shared(lang, "desktop.remoteAuth.rememberPassword")
 		if head.Kind == core.RemoteQuestionPassphrase {
 			label = i18n.Shared(lang, "desktop.remoteAuth.rememberPassphrase")
 		}
-		ui.Checkbox(c.Part("remember"), &g.remember, label)
+		ui.Part("remember")
+		ui.Checkbox(&g.remember, label)
 	}
 	switch {
 	case head.rememberable() && g.remember:
-		ui.Wrap(c, i18n.Shared(lang, "desktop.remoteAuth.rememberHint")).FontSize(size).Color(a.colors.Subtle)
+		ui.Wrap(i18n.Shared(lang, "desktop.remoteAuth.rememberHint")).FontSize(size).Color(a.colors.Subtle)
 	case !head.Secret:
 	case head.Remote:
-		ui.Wrap(c, i18n.Shared(lang, "desktop.remoteAuth.secretHint")).FontSize(size).Color(a.colors.Subtle)
+		ui.Wrap(i18n.Shared(lang, "desktop.remoteAuth.secretHint")).FontSize(size).Color(a.colors.Subtle)
 	default:
-		ui.Wrap(c, i18n.Shared(lang, "desktop.gitAuth.secretHint")).FontSize(size).Color(a.colors.Subtle)
+		ui.Wrap(i18n.Shared(lang, "desktop.gitAuth.secretHint")).FontSize(size).Color(a.colors.Subtle)
 	}
 }
 

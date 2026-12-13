@@ -135,6 +135,11 @@ func TestProviderTestRunner(t *testing.T) {
 		}
 		switch request.Method {
 		case "initialize":
+			if _, err := os.Stat("record-path.marker"); err == nil {
+				if err := os.WriteFile("provider-path", []byte(os.Getenv("PATH")), 0o600); err != nil {
+					os.Exit(15)
+				}
+			}
 			// initialize.marker selects the settings fixture (build_provider_restart_test.go): each
 			// start records the initializationOptions it got, one line per process.
 			if _, err := os.Stat("initialize.marker"); err == nil {

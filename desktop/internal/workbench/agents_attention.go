@@ -66,7 +66,7 @@ func (a *App) agentConversationVisible(conversation *agentConversation) bool {
 		return false
 	}
 	if conversation.tab != 0 {
-		if a.project == nil {
+		if a.project == nil || conversation.historyOpen {
 			return false
 		}
 		member := agentMember(conversation.tab)
@@ -137,6 +137,7 @@ func (a *App) focusAgentConversation(p *project, conversation *agentConversation
 		return
 	}
 	if conversation.tab != 0 {
+		conversation.historyOpen, conversation.historyPanel = false, nil
 		a.openAgentTab(p, conversation)
 		return
 	}

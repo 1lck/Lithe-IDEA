@@ -18,25 +18,29 @@ const agentUsageBarHeight = 6
 // prototype's context and rate tracks are 264px wide.
 const agentUsageBarWidth = 288 - 2*11 - 2
 
-func agentUsageContextBar(c ui.C, fraction float32, tokens agentTokens) {
-	ui.Row(c).Width(agentUsageBarWidth).Height(agentUsageBarHeight).Radius(99).Background(tokens.surfaceActive).Children(func() {
+func agentUsageContextBar(fraction float32, tokens agentTokens) {
+	ui.Row().Width(agentUsageBarWidth).Height(agentUsageBarHeight).Radius(99).Background(tokens.surfaceActive).Children(func() {
 		if fraction > 0 {
-			ui.Row(c.Part("fill")).Grow(fraction).Height(agentUsageBarHeight).Radius(99).Background(tokens.accent)
+			ui.Part("fill")
+			ui.Row().Grow(fraction).Height(agentUsageBarHeight).Radius(99).Background(tokens.accent)
 		}
 		if fraction < 1 {
-			ui.Row(c.Part("remaining")).Grow(1 - fraction).Height(agentUsageBarHeight)
+			ui.Part("remaining")
+			ui.Row().Grow(1 - fraction).Height(agentUsageBarHeight)
 		}
 	})
 }
 
 // Rate bars follow prototype.html 1429–1430. Their width comes from the laid-out card content.
-func agentUsageRateBar(c ui.C, fraction float32, tokens agentTokens) {
-	ui.Row(c).Width(agentUsageBarWidth).Height(5).Radius(99).Background(tokens.surfaceActive).Children(func() {
+func agentUsageRateBar(fraction float32, tokens agentTokens) {
+	ui.Row().Width(agentUsageBarWidth).Height(5).Radius(99).Background(tokens.surfaceActive).Children(func() {
 		if fraction > 0 {
-			ui.Row(c.Part("fill")).Grow(fraction).Height(5).Radius(99).Background(tokens.success)
+			ui.Part("fill")
+			ui.Row().Grow(fraction).Height(5).Radius(99).Background(tokens.success)
 		}
 		if fraction < 1 {
-			ui.Row(c.Part("remaining")).Grow(1 - fraction).Height(5)
+			ui.Part("remaining")
+			ui.Row().Grow(1 - fraction).Height(5)
 		}
 	})
 }
@@ -53,15 +57,15 @@ func agentDockCandidateDirectory(dir string) string {
 }
 
 // agentDockPopupHeading draws the shared .pop-head and its bottom rule.
-func (a *App) agentDockPopupHeading(c ui.C, title, hint string) {
+func (a *App) agentDockPopupHeading(title, hint string) {
 	t := a.agentTokens()
-	ui.Row(c).FillWidth().Height(27.75).PadSides(6, 10, 6, 10).Gap(8).Items(ui.Center).Children(func() {
-		ui.Text(c, title).FontSize(10.5).Weight(gfx.WeightSemibold).Color(t.textMuted).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+	ui.Row().FillWidth().Height(27.75).PadSides(6, 10, 6, 10).Gap(8).Items(ui.Center).Children(func() {
+		ui.Text(title).FontSize(10.5).Weight(gfx.WeightSemibold).Color(t.textMuted).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
 		if hint != "" {
-			ui.Text(c, hint).Mono().FontSize(10.5).Weight(gfx.WeightSemibold).Color(t.textMuted).Shrink(0)
+			ui.Text(hint).Mono().FontSize(10.5).Weight(gfx.WeightSemibold).Color(t.textMuted).Shrink(0)
 		}
 	})
-	ui.Divider(c).Background(t.borderSubtle)
+	ui.Divider().Background(t.borderSubtle)
 }
 
 func (a *App) agentTriggerRowText(p *project, row agentComposerRow) (name, sub string) {
@@ -131,7 +135,7 @@ func agentBadgeBlue(dark bool) (fill, ink gfx.Color) {
 }
 
 // agentDockCandidateBadge draws the 15 pt file badge for a completion row.
-func (a *App) agentDockCandidateBadge(c ui.C, kind, name string) {
+func (a *App) agentDockCandidateBadge(kind, name string) {
 	t := a.agentTokens()
 	chip, fill, ink := "", t.accentSoft, t.accentText
 	switch kind {
@@ -147,16 +151,16 @@ func (a *App) agentDockCandidateBadge(c ui.C, kind, name string) {
 		chip = "M"
 		fill, ink = agentBadgeBlue(a.colors.Dark)
 	}
-	ui.Row(c).Size(15, 15).Radius(3).Background(fill).Shrink(0).Items(ui.Center).Justify(ui.Center).Children(func() {
+	ui.Row().Size(15, 15).Radius(3).Background(fill).Shrink(0).Items(ui.Center).Justify(ui.Center).Children(func() {
 		if chip == "" {
-			ui.Icon(c, icons.FileCode).Size(12, 12).Color(t.textMuted)
+			ui.Icon(icons.FileCode).Size(12, 12).Color(t.textMuted)
 			return
 		}
 		if len(chip) > 2 {
 			chip = strings.ToUpper(chip[:1])
 		}
 		// i18n-exempt: identifier: single-letter MCP or file-kind badge glyph
-		ui.Text(c, chip).Mono().FontSize(9.5).Weight(gfx.WeightBold).Color(ink)
+		ui.Text(chip).Mono().FontSize(9.5).Weight(gfx.WeightBold).Color(ink)
 	})
 }
 

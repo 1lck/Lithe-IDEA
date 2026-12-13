@@ -286,6 +286,10 @@ func TestPluginPickerOpensIndependentAgentTabs(t *testing.T) {
 	if client.count("agents.start") != 0 {
 		t.Fatal("drawing the participants started an agent")
 	}
+	sidebar := sampleAgentConversation()
+	a.agentsView.conversations = append(a.agentsView.conversations, sidebar)
+	a.selectConversation(sidebar)
+	a.agentsView.tab = agentsTabHistory
 	open := func(agent agents.CatalogAgent, session string) *agentConversation {
 		t.Helper()
 		client.mu.Lock()
@@ -297,7 +301,10 @@ func TestPluginPickerOpensIndependentAgentTabs(t *testing.T) {
 			return len(a.agentsView.conversations) == before+1 && a.selectedAgentTab(p.docs.group) != nil
 		})
 		c := a.selectedAgentTab(p.docs.group)
-		if c != a.currentConversation() || c.agent.Key() != agent.Key() || c.transcript.Session != session || c.handoff != nil || c.prompt != "" || c.resumed || len(c.references) != 0 || len(c.attachments) != 0 || len(a.prompts.queue) != 0 {
+		if a.currentConversation() != sidebar || a.agentsView.tab != agentsTabHistory {
+			t.Fatal("opening an editor tab changed the sidebar conversation or closed its history")
+		}
+		if c.agent.Key() != agent.Key() || c.transcript.Session != session || c.handoff != nil || c.prompt != "" || c.resumed || len(c.references) != 0 || len(c.attachments) != 0 || len(a.prompts.queue) != 0 {
 			t.Fatal("expected an empty editor tab owned by the chosen agent")
 		}
 		return c
@@ -329,7 +336,7 @@ func TestPluginPickerOpensIndependentAgentTabs(t *testing.T) {
 	}
 	h.chromeAction(core.SetChromeOpen(declarativeUIItemID, false))
 	h.settleChain()
-	if len(a.agentsView.conversations) != 3 || a.selectedAgentTab(p.docs.group) != again {
+	if len(a.agentsView.conversations) != 4 || a.selectedAgentTab(p.docs.group) != again {
 		t.Fatal("closing the originating view also closed its independent tabs")
 	}
 }

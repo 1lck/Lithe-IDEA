@@ -268,7 +268,7 @@ func (s *markdownPreviewState) sync(d *document) {
 
 // pageModeSwitch declares the buttons at the end of the tab strip that show d's source, both
 // side by side, or the page.
-func (a *App) pageModeSwitch(c ui.C, d *document) {
+func (a *App) pageModeSwitch(d *document) {
 	language := a.language()
 	labels := [len(pageModes)]string{
 		i18n.Shared(language, "editor.markdownSourceView"),
@@ -278,9 +278,9 @@ func (a *App) pageModeSwitch(c ui.C, d *document) {
 	for i, entry := range pageModes {
 		label := labels[i]
 		on := d.pageMode == entry.mode
-		k := c.Part("md" + strconv.Itoa(int(entry.mode)))
-		button := ui.Row(k).Size(shellHideSize, shellHideSize).Shrink(0).Center().Radius(a.theme.Metrics.RadiusItem()).
-			HitWith(ui.ID(k), label, gfx.HitOptions{Role: gfx.RoleRadio, Checked: on, Cursor: gfx.PointerCursorHand}).
+		ui.Part("md" + strconv.Itoa(int(entry.mode)))
+		button := ui.Row().Size(shellHideSize, shellHideSize).Shrink(0).Center().Radius(a.theme.Metrics.RadiusItem()).
+			HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleRadio, Checked: on, Cursor: gfx.PointerCursorHand}).
 			Pressed(ui.Look{}.Background(a.colors.Active))
 		icon := a.colors.Subtle
 		if on {
@@ -290,7 +290,7 @@ func (a *App) pageModeSwitch(c ui.C, d *document) {
 			button = button.Hover(ui.Look{}.Background(a.colors.Hover))
 		}
 		button.Tooltip(label).Children(func() {
-			ui.Icon(c, entry.icon).Size(shellIconSize, shellIconSize).Color(icon).
+			ui.Icon(entry.icon).Size(shellIconSize, shellIconSize).Color(icon).
 				StateFrom(button).Hover(ui.Look{}.Color(a.colors.Text))
 		})
 		if button.Clicked() && !on {
@@ -311,46 +311,49 @@ func (a *App) pageModeSwitch(c ui.C, d *document) {
 
 // markdownDocument declares the body of group for Markdown file d in the file's mode: the
 // source, the page, or the two in equal halves.
-func (a *App) markdownDocument(c ui.C, p *project, group string, d *document) {
+func (a *App) markdownDocument(p *project, group string, d *document) {
 	switch d.pageMode {
 	case pageSource:
-		a.documentView(c, group, d)
+		a.documentView(group, d)
 		return
 	case pageOnly:
 		d.group = group
-		a.markdownPage(c, p, d)
+		a.markdownPage(p, d)
 		return
 	}
-	ui.Row(c).Fill().Children(func() {
-		ui.Column(c.Part("source")).Grow(1).Basis(0).FillHeight().Clip().Children(func() {
-			a.documentView(c, group, d)
+	ui.Row().Fill().Children(func() {
+		ui.Part("source")
+		ui.Column().Grow(1).Basis(0).FillHeight().Clip().Children(func() {
+			a.documentView(group, d)
 		})
-		ui.Row(c).Width(1).FillHeight().Shrink(0).Background(a.colors.Line)
-		ui.Column(c.Part("page")).Grow(1).Basis(0).FillHeight().Clip().Children(func() {
-			a.markdownPage(c, p, d)
+		ui.Row().Width(1).FillHeight().Shrink(0).Background(a.colors.Line)
+		ui.Part("page")
+		ui.Column().Grow(1).Basis(0).FillHeight().Clip().Children(func() {
+			a.markdownPage(p, d)
 		})
 	})
 }
 
 // markdownPage declares d's rendered page: the web page where one can be shown, and otherwise
 // the page Viva draws.
-func (a *App) markdownPage(c ui.C, p *project, d *document) {
+func (a *App) markdownPage(p *project, d *document) {
 	language := a.language()
 	s := a.markdownState(p, d)
 	if w := a.markdownWebPage(p, d, s); w != nil {
-		ui.Column(c).Fill().Background(a.colors.Editor).Clip().Children(func() {
-			a.markdownWebBody(c, p, d, s, w)
+		ui.Column().Fill().Background(a.colors.Editor).Clip().Children(func() {
+			a.markdownWebBody(p, d, s, w)
 		})
 		return
 	}
 	a.windowMarkdown(p, d, s)
 	s.sync(d)
 	if s.too {
-		a.panelMessage(c, i18n.Shared(language, "desktop.markdown.tooLarge"), a.colors.Subtle)
+		a.panelMessage(i18n.Shared(language, "desktop.markdown.tooLarge"), a.colors.Subtle)
 		return
 	}
-	ui.Column(c).Fill().Background(a.colors.Editor).Clip().Children(func() {
-		ui.Control(c.Part("markdown"+strconv.Itoa(d.id)), i18n.Shared(language, "desktop.markdown.preview"), &s.input).Fill().Draw(s.draw)
+	ui.Column().Fill().Background(a.colors.Editor).Clip().Children(func() {
+		ui.Part("markdown" + strconv.Itoa(d.id))
+		ui.Control(i18n.Shared(language, "desktop.markdown.preview"), &s.input).Fill().Draw(s.draw)
 	})
 }
 
@@ -361,7 +364,7 @@ func (a *App) markdownPage(c ui.C, p *project, d *document) {
 // A web page draws its contents itself, as an outline over its top right that stays while the
 // user goes from heading to heading (markdown.js); the button turns it on and off. The page Viva
 // draws shows them as a list under the button, which closes once a heading is chosen.
-func (a *App) markdownContentsButton(c ui.C, p *project, d *document) {
+func (a *App) markdownContentsButton(p *project, d *document) {
 	if d.pageMode == pageSource {
 		return
 	}
@@ -377,9 +380,9 @@ func (a *App) markdownContentsButton(c ui.C, p *project, d *document) {
 	}
 	title := i18n.Shared(a.language(), "desktop.markdown.contents")
 	on := s.contentsOpen
-	k := c.Part("contents")
-	button := ui.Row(k).Size(shellHideSize, shellHideSize).Shrink(0).Center().Radius(a.theme.Metrics.RadiusItem()).
-		HitWith(ui.ID(k), title, gfx.HitOptions{Role: gfx.RoleButton, Expandable: true, Expanded: on, Cursor: gfx.PointerCursorHand}).
+	ui.Part("contents")
+	button := ui.Row().Size(shellHideSize, shellHideSize).Shrink(0).Center().Radius(a.theme.Metrics.RadiusItem()).
+		HitWith(ui.ID(), title, gfx.HitOptions{Role: gfx.RoleButton, Expandable: true, Expanded: on, Cursor: gfx.PointerCursorHand}).
 		Pressed(ui.Look{}.Background(a.colors.Active))
 	icon := a.colors.Subtle
 	if on {
@@ -389,7 +392,7 @@ func (a *App) markdownContentsButton(c ui.C, p *project, d *document) {
 		button = button.Hover(ui.Look{}.Background(a.colors.Hover))
 	}
 	button.Tooltip(title).Children(func() {
-		ui.Icon(c, icons.ListTree).Size(shellIconSize, shellIconSize).Color(icon).
+		ui.Icon(icons.ListTree).Size(shellIconSize, shellIconSize).Color(icon).
 			StateFrom(button).Hover(ui.Look{}.Color(a.colors.Text))
 	})
 	if button.Clicked() {
@@ -406,14 +409,14 @@ func (a *App) markdownContentsButton(c ui.C, p *project, d *document) {
 		top = min(top, h.level)
 	}
 	spec := ui.PopoverSpec{Align: ui.End, Width: markdownContentsWidth, ConsumeOutsidePress: true, Title: title}
-	ui.Popover(c, button, &s.contentsOpen, spec, func() {
+	ui.Popover(button, &s.contentsOpen, spec, func() {
 		height := min(float32(len(s.headings))*markdownContentsRow, markdownContentsMax)
-		ui.List(c, &s.contents, len(s.headings), func(row ui.ListRow) {
+		ui.List(&s.contents, len(s.headings), func(row ui.ListRow) {
 			h := s.headings[row.Index]
 			indent := markdownContentsInset + float32(h.level-top)*markdownContentsIndent
 			row.Element.FillWidth().Height(markdownContentsRow).PadSides(0, markdownContentsInset, 0, indent).Items(ui.Center).
 				Radius(a.theme.Metrics.RadiusItem()).Hover(ui.Look{}.Background(a.colors.Hover)).Children(func() {
-				ui.Text(row.C, h.text).FontSize(12.5).Color(a.colors.Text).Ellipsis().Shrink(1)
+				ui.Text(h.text).FontSize(12.5).Color(a.colors.Text).Ellipsis().Shrink(1)
 			})
 			if row.Element.Clicked() {
 				jump = row.Index

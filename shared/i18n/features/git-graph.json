@@ -39,6 +39,27 @@
       "parameters": {
         "name": "string"
       }
+    },
+    {
+      "id": "desktop.git.graph.resizeRootColumn",
+      "description": "Accessible label of the separator at the right edge of the Git Log column that names each commit's repository: dragging it or pressing Left and Right resizes the column",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.graph.resizeAuthorColumn",
+      "description": "Accessible label of the separator at the left edge of the Git Log author column: dragging it or pressing Left and Right resizes the column",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.graph.resizeDateColumn",
+      "description": "Accessible label of the separator at the left edge of the Git Log date column: dragging it or pressing Left and Right resizes the column",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -46,13 +67,19 @@
       "desktop.git.graph.jumpToCommit": "Jump to “{subject}” (by {author}, {date})",
       "desktop.git.graph.showRootNames": "{name}: click to show repository names",
       "desktop.git.graph.hideRootNames": "{name}: click to hide repository names",
-      "desktop.git.graph.rootNames": "Show Repository Names"
+      "desktop.git.graph.rootNames": "Show Repository Names",
+      "desktop.git.graph.resizeRootColumn": "Resize repository column",
+      "desktop.git.graph.resizeAuthorColumn": "Resize author column",
+      "desktop.git.graph.resizeDateColumn": "Resize date column"
     },
     "zh-CN": {
       "desktop.git.graph.jumpToCommit": "跳转到“{subject}”（作者 {author}，{date}）",
       "desktop.git.graph.showRootNames": "{name}：点击显示仓库名",
       "desktop.git.graph.hideRootNames": "{name}：点击隐藏仓库名",
-      "desktop.git.graph.rootNames": "显示仓库名"
+      "desktop.git.graph.rootNames": "显示仓库名",
+      "desktop.git.graph.resizeRootColumn": "调整仓库列宽度",
+      "desktop.git.graph.resizeAuthorColumn": "调整作者列宽度",
+      "desktop.git.graph.resizeDateColumn": "调整日期列宽度"
     }
   }
 }

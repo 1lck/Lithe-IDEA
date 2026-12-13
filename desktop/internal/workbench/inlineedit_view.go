@@ -9,7 +9,7 @@ import (
 
 // inlineEditView declares the inline edit dialog: the instruction first, then the diff of the
 // model's replacement to accept or reject.
-func (a *App) inlineEditView(c ui.C, p *project) {
+func (a *App) inlineEditView(p *project) {
 	s := &a.inline
 	if !s.open {
 		return
@@ -20,29 +20,30 @@ func (a *App) inlineEditView(c ui.C, p *project) {
 		title = t.ReviewTitle
 	}
 	open := true
-	closed := ui.Modal(c, &open, title, ui.ModalSpec{Width: 640}, func() {
-		ui.Column(c).FillWidth().Gap(8).Children(func() {
+	closed := ui.Modal(&open, title, ui.ModalSpec{Width: 640}, func() {
+		ui.Column().FillWidth().Gap(8).Children(func() {
 			if !s.hasResult {
 				scope := i18n.Shared(a.language(), "desktop.ai.inlineEdit.editSelection")
 				if s.currentLine {
 					scope = i18n.Shared(a.language(), "desktop.ai.inlineEdit.editCurrentLine")
 				}
-				ui.Text(c, scope).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
-				a.inlineEditProviderPicker(c, s)
-				field := ui.TextField(c.Part("instruction"), &s.instruction, t.Instruction, t.Instruction).FillWidth().Disabled(s.running).AutoFocus()
+				ui.Text(scope).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+				a.inlineEditProviderPicker(s)
+				ui.Part("instruction")
+				field := ui.TextField(&s.instruction, t.Instruction, t.Instruction).FillWidth().Disabled(s.running).AutoFocus()
 				if field.Submitted() && !s.running {
-					c.After(func() { a.runInlineEdit(p) })
+					ui.After(func() { a.runInlineEdit(p) })
 				}
 				if s.running {
-					ui.Text(c, t.Running).Color(a.colors.Subtle)
+					ui.Text(t.Running).Color(a.colors.Subtle)
 				}
 			} else {
 				if s.result == "" {
-					ui.Paragraph(c, t.Empty, 2).Color(a.colors.Warning)
+					ui.Paragraph(t.Empty, 2).Color(a.colors.Warning)
 				} else if s.result == s.selected {
-					ui.Text(c, t.Unchanged).Color(a.colors.Subtle)
+					ui.Text(t.Unchanged).Color(a.colors.Subtle)
 				}
-				ui.Scroll(c).Scrollbars().FillWidth().MaxHeight(360).Children(func() {
+				ui.Scroll().Scrollbars().FillWidth().MaxHeight(360).Children(func() {
 					for _, line := range s.diff {
 						color, mark := a.colors.Text, "  "
 						switch line.kind {
@@ -51,33 +52,33 @@ func (a *App) inlineEditView(c ui.C, p *project) {
 						case diffAdded:
 							color, mark = a.colors.Success, "+ "
 						}
-						ui.Text(c, mark+line.text).Mono().FontSize(a.theme.Metrics.FontSizeS).Color(color)
+						ui.Text(mark + line.text).Mono().FontSize(a.theme.Metrics.FontSizeS).Color(color)
 					}
 				})
 			}
 			if s.failure != "" {
-				ui.Paragraph(c, s.failure, 3).Color(a.colors.Warning)
+				ui.Paragraph(s.failure, 3).Color(a.colors.Warning)
 			}
 		})
 	}, func() {
 		if s.hasResult {
-			if ui.Button(c, t.Reject).Outline().Clicked() {
-				c.After(a.closeInlineEdit)
+			if ui.Button(t.Reject).Outline().Clicked() {
+				ui.After(a.closeInlineEdit)
 			}
-			if ui.Button(c, t.Accept).Clicked() {
-				c.After(func() { a.acceptInlineEdit(p) })
+			if ui.Button(t.Accept).Primary().Clicked() {
+				ui.After(func() { a.acceptInlineEdit(p) })
 			}
 			return
 		}
-		if ui.Button(c, t.Cancel).Outline().Clicked() {
-			c.After(a.closeInlineEdit)
+		if ui.Button(t.Cancel).Outline().Clicked() {
+			ui.After(a.closeInlineEdit)
 		}
-		if ui.Button(c, t.Run).Disabled(s.running).Clicked() {
-			c.After(func() { a.runInlineEdit(p) })
+		if ui.Button(t.Run).Primary().Disabled(s.running).Clicked() {
+			ui.After(func() { a.runInlineEdit(p) })
 		}
 	})
 	if closed {
-		c.After(a.closeInlineEdit)
+		ui.After(a.closeInlineEdit)
 	}
 }
 
@@ -86,7 +87,7 @@ var inlineEditChoices = []string{"", "codex", "claude"}
 
 // inlineEditProviderPicker declares the provider choice of the next edit. The model is the one
 // the chosen configuration declares, as the commit message generation uses it.
-func (a *App) inlineEditProviderPicker(c ui.C, s *inlineEditState) {
+func (a *App) inlineEditProviderPicker(s *inlineEditState) {
 	t := a.text.AI.InlineEdit
 	selected := 0
 	for i, choice := range inlineEditChoices {
@@ -98,7 +99,8 @@ func (a *App) inlineEditProviderPicker(c ui.C, s *inlineEditState) {
 	for i := range indices {
 		indices[i] = i
 	}
-	if ui.Select(c.Part("provider"), &selected, indices, func(i int) string {
+	ui.Part("provider")
+	if ui.Select(&selected, indices, func(i int) string {
 		switch inlineEditChoices[i] {
 		case "codex":
 			return t.ProviderCodex
@@ -108,6 +110,6 @@ func (a *App) inlineEditProviderPicker(c ui.C, s *inlineEditState) {
 		return t.ProviderDefault
 	}).Label(t.Provider).Height(26).Disabled(s.running); selected != max(slices.Index(inlineEditChoices, s.source), 0) {
 		choice := inlineEditChoices[selected]
-		c.After(func() { s.source = choice })
+		ui.After(func() { s.source = choice })
 	}
 }

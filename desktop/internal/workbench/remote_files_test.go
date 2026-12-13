@@ -299,7 +299,7 @@ func TestRemoteProjectTreeMenuParity(t *testing.T) {
 			t.Fatalf("remote file menu missing %q (%s)", h.shared(key), key)
 		}
 	}
-	if h.hasPopupItem(h.shared("desktop.history.show")) {
+	if h.hasPopupItem(h.shared("native.localHistory")) || h.hasPopupItem(h.shared("desktop.history.show")) {
 		t.Fatal("remote file menu should not show Local History")
 	}
 	// Open In submenu on remote has Terminal, not Open With or Finder/Explorer.
@@ -336,6 +336,9 @@ func TestRemoteProjectTreeMenuParity(t *testing.T) {
 	}
 	if h.hasPopupItem(h.shared("desktop.files.excludeFromSearch")) {
 		t.Fatal("remote folder menu should not show Exclude from Search")
+	}
+	if h.hasPopupItem(h.shared("native.localHistory")) || h.hasPopupItem(h.shared("desktop.history.show")) {
+		t.Fatal("remote folder menu should not show Local History")
 	}
 }
 

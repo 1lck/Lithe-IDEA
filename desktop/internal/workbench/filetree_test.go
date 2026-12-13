@@ -1007,6 +1007,10 @@ func TestProjectTreeCanRetryAfterRootDisappears(t *testing.T) {
 	h.await("the initial tree listing", func() bool {
 		return p.tree.find("first.txt") != nil && !p.tree.reading
 	})
+	// Project-open tasks such as repository discovery can still use the root
+	// after the first listing. Drain them before replacing watches and removing
+	// the directory, which Windows rejects while it is in use.
+	h.treeAtRest(p)
 	// Drive the invalidation through the watcher boundary. This case checks
 	// relisting and Retry while the root really is missing, independent of native
 	// delivery timing (the external change tests exercise that separately).

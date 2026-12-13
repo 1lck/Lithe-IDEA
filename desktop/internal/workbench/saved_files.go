@@ -172,7 +172,7 @@ func (f *savedFiles) openFolders(open bool) {
 
 // drawSavedFileList declares the list. Selecting a file keeps it for the Show Diff button;
 // Enter or a double click opens its diff through open, and on a folder opens or closes it.
-func (a *App) drawSavedFileList(c ui.C, f *savedFiles, open func(file savedPath)) {
+func (a *App) drawSavedFileList(f *savedFiles, open func(file savedPath)) {
 	f.collect()
 	if f.list.Key == nil {
 		f.list.Key = func(i int) int { return f.rows[i].key }
@@ -182,7 +182,7 @@ func (a *App) drawSavedFileList(c ui.C, f *savedFiles, open func(file savedPath)
 	if !f.list.Changed() && f.list.Selected() != f.selected {
 		f.list.Select(f.selected)
 	}
-	ui.List(c, &f.list, len(f.rows), func(row ui.ListRow) { a.drawSavedFileRow(f, row) }).Scrollbars().Grow(1).FillWidth()
+	ui.List(&f.list, len(f.rows), func(row ui.ListRow) { a.drawSavedFileRow(f, row) }).Scrollbars().Grow(1).FillWidth()
 	if f.list.Changed() {
 		if i := f.list.Selected(); i >= 0 && i < len(f.rows) {
 			if r := f.rows[i]; r.file >= 0 {
@@ -196,9 +196,9 @@ func (a *App) drawSavedFileList(c ui.C, f *savedFiles, open func(file savedPath)
 		switch r := f.rows[i]; {
 		case r.file >= 0:
 			file := savedPath{r.layer, f.layers[r.layer].files[r.file].Path}
-			c.After(func() { open(file) })
+			ui.After(func() { open(file) })
 		case r.folder >= 0:
-			c.After(func() { f.toggleFolder(r.layer, r.folder) })
+			ui.After(func() { f.toggleFolder(r.layer, r.folder) })
 		}
 	}
 }
@@ -221,38 +221,39 @@ func (a *App) drawSavedFileRow(f *savedFiles, row ui.ListRow) {
 	box.Children(func() {
 		switch {
 		case r.folder < 0:
-			ui.Text(row.C, layer.label).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
+			ui.Text(layer.label).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
 		case r.file < 0:
 			dir := layer.folders[r.folder].dir
-			a.drawSavedFolderArrow(row.C, f, r, dir)
-			ui.Icon(row.C, fileicons.ForDirectory(path.Base(dir), a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
-			ui.Text(row.C, dir).FontSize(treeFontSize).Color(treelist.Text(a.colors.Dark)).Ellipsis()
+			a.drawSavedFolderArrow(f, r, dir)
+			ui.Icon(fileicons.ForDirectory(path.Base(dir), a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
+			ui.Text(dir).FontSize(treeFontSize).Color(treelist.Text(a.colors.Dark)).Ellipsis()
 		default:
 			file := layer.files[r.file]
 			color := a.fileStatusColor(file.Status)
-			ui.Row(row.C.Part("arrow")).Size(treelist.Disclosure, treelist.Icon).Shrink(0)
-			ui.Text(row.C, statusLetter(file.Status)).Mono().FontSize(a.theme.Metrics.FontSizeS).Color(color).Width(logFileStatus).Shrink(0)
-			ui.Icon(row.C, fileicons.ForFile(path.Base(file.Path), a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
-			ui.Text(row.C, path.Base(file.Path)).FontSize(treeFontSize).Color(color).Ellipsis()
+			ui.Part("arrow")
+			ui.Row().Size(treelist.Disclosure, treelist.Icon).Shrink(0)
+			ui.Text(statusLetter(file.Status)).Mono().FontSize(a.theme.Metrics.FontSizeS).Color(color).Width(logFileStatus).Shrink(0)
+			ui.Icon(fileicons.ForFile(path.Base(file.Path), a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
+			ui.Text(path.Base(file.Path)).FontSize(treeFontSize).Color(color).Ellipsis()
 		}
 	})
 }
 
 // drawSavedFolderArrow declares the arrow that opens or closes a folder of the list.
-func (a *App) drawSavedFolderArrow(c ui.C, f *savedFiles, r savedFileRow, dir string) {
+func (a *App) drawSavedFolderArrow(f *savedFiles, r savedFileRow, dir string) {
 	open := !f.closed[savedPath{r.layer, dir}]
 	name, chevron := i18n.Shared(a.language(), "native.collapseDirectory"), icons.ChevronDown
 	if !open {
 		name, chevron = i18n.Shared(a.language(), "native.expandDirectory"), icons.ChevronRight
 	}
-	k := c.Part("arrow")
-	slot := ui.Row(k).Size(treelist.Disclosure, treelist.Icon).Shrink(0).Center().
-		HitWith(ui.ID(k), name+" "+dir, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, Expandable: true, Expanded: open, SkipFocus: true})
+	ui.Part("arrow")
+	slot := ui.Row().Size(treelist.Disclosure, treelist.Icon).Shrink(0).Center().
+		HitWith(ui.ID(), name+" "+dir, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, Expandable: true, Expanded: open, SkipFocus: true})
 	slot.Children(func() {
-		ui.Icon(c, chevron).Size(12, 12).Color(a.colors.Subtle)
+		ui.Icon(chevron).Size(12, 12).Color(a.colors.Subtle)
 	})
 	if slot.Clicked() {
 		layer, folder := r.layer, r.folder
-		c.After(func() { f.toggleFolder(layer, folder) })
+		ui.After(func() { f.toggleFolder(layer, folder) })
 	}
 }

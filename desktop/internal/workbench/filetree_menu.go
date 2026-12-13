@@ -68,7 +68,7 @@ type treePrompt struct {
 // A row of a remote workspace shares the same menu and file operations over its host session
 // (remote_files.go), omitting only items that require this computer's file system (Local
 // History, local search exclusions, Open With and the local file manager).
-func (a *App) projectTreeMenu(c ui.C, p *project, row gfx.ID, n *treeNode, target ui.Box) {
+func (a *App) projectTreeMenu(p *project, row gfx.ID, n *treeNode, target ui.Box) {
 	language := a.language()
 	root := n == p.tree.root
 	target.LabelFor(row)
@@ -79,10 +79,10 @@ func (a *App) projectTreeMenu(c ui.C, p *project, row gfx.ID, n *treeNode, targe
 	if n.dir && !root {
 		target.DropTarget(&a.dnd.tree, a.treeDragAccept, a.treeDragDrop)
 	}
-	ui.ContextMenu(c, target, func(menu *ui.MenuItems) {
+	ui.ContextMenu(target, func(menu *ui.MenuItems) {
 		menu.WidthRange(220, 300)
 		if nodes := p.tree.batchTargets(); len(nodes) > 1 && p.tree.marked[n.path] {
-			a.treeBatchMenu(c, p, menu, nodes)
+			a.treeBatchMenu(p, menu, nodes)
 			return
 		}
 		full := filepath.Join(p.root, filepath.FromSlash(n.path))
@@ -92,36 +92,36 @@ func (a *App) projectTreeMenu(c ui.C, p *project, row gfx.ID, n *treeNode, targe
 			folder = p.tree.find(treeFolderOf(n))
 		}
 		if folder != nil {
-			a.treeNewMenu(c, p, menu, folder)
+			a.treeNewMenu(p, menu, folder)
 			menu.Separator()
 		}
 		if !root {
 			if menu.Item(i18n.Shared(language, "desktop.files.cut")).Icon(a.actionIcon(actionicons.Cut)).Clicked() {
-				c.After(func() { a.treeCut(p, n) })
+				ui.After(func() { a.treeCut(p, n) })
 			}
 			if menu.Item(i18n.Shared(language, "desktop.files.copy")).Icon(a.actionIcon(actionicons.Copy)).Clicked() {
-				c.After(func() { a.treeCopy(p, n) })
+				ui.After(func() { a.treeCopy(p, n) })
 			}
 		}
-		a.copyPathMenu(c, menu, full, !root, "workspace.tree")
+		a.copyPathMenu(menu, full, !root, "workspace.tree")
 		if folder != nil && a.treeClipboardHas(p) && menu.Item(i18n.Shared(language, "desktop.files.paste")).Icon(a.actionIcon(actionicons.Paste)).Clicked() {
-			c.After(func() { a.treePaste(p, folder) })
+			ui.After(func() { a.treePaste(p, folder) })
 		}
 		if !root && menu.Item(i18n.Shared(language, "desktop.files.duplicate")).Clicked() {
-			c.After(func() { a.duplicateTreeItem(p, n) })
+			ui.After(func() { a.duplicateTreeItem(p, n) })
 		}
 		menu.Separator()
 		// Find in Files searches the whole project, as the IDE's entry does; it is offered on a
 		// folder, where the IDE offers it.
 		if n.dir {
 			if menu.Item(i18n.Shared(language, "native.findInFiles")).Icon(a.actionIcon(actionicons.Search)).Clicked() {
-				c.After(func() {
+				ui.After(func() {
 					a.performed("workspace.search.open", surfaceContextMenu)
 					a.openFindInFiles(p, false)
 				})
 			}
 			if menu.Item(i18n.Shared(language, "desktop.command.replaceInFiles")).Icon(a.actionIcon(actionicons.Replace)).Clicked() {
-				c.After(func() {
+				ui.After(func() {
 					a.performed("workspace.replace.open", surfaceContextMenu)
 					a.openFindInFiles(p, true)
 				})
@@ -129,46 +129,35 @@ func (a *App) projectTreeMenu(c ui.C, p *project, row gfx.ID, n *treeNode, targe
 		}
 		if !root {
 			if menu.Item(i18n.Shared(language, "desktop.files.rename")).Clicked() {
-				c.After(func() { a.openTreePrompt(p, treePromptRename, n) })
+				ui.After(func() { a.openTreePrompt(p, treePromptRename, n) })
 			}
 			if menu.Item(i18n.Shared(language, "desktop.files.delete")).Icon(a.actionIcon(actionicons.Delete)).Clicked() {
-				c.After(func() { a.openTreeRemoval(p, []string{n.path}) })
+				ui.After(func() { a.openTreeRemoval(p, []string{n.path}) })
 			}
 		}
 		menu.Separator()
 		if !n.dir && menu.Item(i18n.Shared(language, "desktop.files.open")).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("workspace.tree.open", surfaceContextMenu)
 				a.activateTreeNode(p, n)
 			})
 		}
 		if !n.dir && menu.Item(i18n.Shared(language, "desktop.contextMenu.openInRightSplit")).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("workspace.tree.openInRightSplit", surfaceContextMenu)
 				a.openTreeNodeInRightSplit(p, n)
 			})
 		}
-		a.openInMenu(c, p, menu, full, n.dir)
+		a.openInMenu(p, menu, full, n.dir)
 		menu.Separator()
-		if p.remote == nil {
-			if _, ok := a.kernel.(localHistoryKernel); ok && menu.Item(i18n.Shared(language, "desktop.history.show")).Icon(a.actionIcon(actionicons.History)).Clicked() {
-				c.After(func() {
-					a.performed("localHistory.show", surfaceContextMenu)
-					if n.dir {
-						a.openDirectoryLocalHistory(p, full)
-					} else {
-						a.openLocalHistory(p, full)
-					}
-				})
-			}
-		}
+		a.localHistoryMenu(p, menu, full, n.dir)
 		if n.dir {
-			a.treeFolderGitMenu(c, p, menu, full)
+			a.treeFolderGitMenu(p, menu, full)
 		} else {
-			a.fileGitMenu(c, p, menu, full, nil)
+			a.fileGitMenu(p, menu, full, nil)
 		}
 		if menu.Item(i18n.Shared(language, "native.reloadFromDisk")).Icon(a.actionIcon(actionicons.Refresh)).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("workspace.tree.refresh", surfaceContextMenu)
 				a.refreshProjectTree(p)
 			})
@@ -179,11 +168,11 @@ func (a *App) projectTreeMenu(c ui.C, p *project, row gfx.ID, n *treeNode, targe
 			menu.Separator()
 		}
 		if marks {
-			a.directoryMarkMenu(c, p, n, menu, language)
+			a.directoryMarkMenu(p, n, menu, language)
 		}
 		if autoGit {
 			if on := p.indexing.gitIgnore; menu.Item(i18n.Shared(language, "indexing.autoGit")).Checked(on).Clicked() {
-				c.After(func() { a.setGitIgnoreIndexing(p, !on) })
+				ui.After(func() { a.setGitIgnoreIndexing(p, !on) })
 			}
 		}
 		if !n.dir && p.remote == nil && p.build.loaded {
@@ -195,7 +184,7 @@ func (a *App) projectTreeMenu(c ui.C, p *project, row gfx.ID, n *treeNode, targe
 					if act.unlink {
 						label := i18n.SharedFormat(language, "desktop.build.unlinkProject", map[string]string{"name": act.displayName})
 						if menu.Item(label).Disabled(busy).Clicked() {
-							c.After(func() {
+							ui.After(func() {
 								a.performed("build.project.unlink", surfaceContextMenu)
 								a.editBuildLinkedRoot(p, act.systemID, act.displayName, act.root, core.BuildLinkedRootsActionUnlink)
 							})
@@ -203,7 +192,7 @@ func (a *App) projectTreeMenu(c ui.C, p *project, row gfx.ID, n *treeNode, targe
 					} else {
 						label := i18n.SharedFormat(language, "desktop.build.addProject", map[string]string{"name": act.displayName})
 						if menu.Item(label).Icon(a.actionIcon(actionicons.Add)).Disabled(busy).Clicked() {
-							c.After(func() {
+							ui.After(func() {
 								a.performed("build.project.link", surfaceContextMenu)
 								a.editBuildLinkedRoot(p, act.systemID, act.displayName, act.root, core.BuildLinkedRootsActionLink)
 							})
@@ -239,21 +228,21 @@ func treeFolderOf(n *treeNode) string {
 
 // treeNewMenu declares the New submenu of folder: a file, a folder, and a scratch file, which
 // is not in the project.
-func (a *App) treeNewMenu(c ui.C, p *project, menu *ui.MenuItems, folder *treeNode) {
+func (a *App) treeNewMenu(p *project, menu *ui.MenuItems, folder *treeNode) {
 	language := a.language()
 	menu.Sub(i18n.Shared(language, "native.new"), func(sub *ui.MenuItems) {
 		if sub.Item(i18n.Shared(language, "desktop.files.newFile")).Clicked() {
-			c.After(func() { a.openTreePrompt(p, treePromptNewFile, folder) })
+			ui.After(func() { a.openTreePrompt(p, treePromptNewFile, folder) })
 		}
 		if sub.Item(i18n.Shared(language, "desktop.files.newDirectory")).Icon(a.actionIcon(actionicons.NewFolder)).Clicked() {
-			c.After(func() { a.openTreePrompt(p, treePromptNewDirectory, folder) })
+			ui.After(func() { a.openTreePrompt(p, treePromptNewDirectory, folder) })
 		}
 		if p.standalone {
 			return
 		}
 		sub.Separator()
 		if a.withCommandKeys(sub.Item(a.text.Commands.NewScratch), "editor.newScratch").Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("command.editor.newScratch", surfaceContextMenu)
 				a.newScratch(p)
 			})
@@ -264,20 +253,20 @@ func (a *App) treeNewMenu(c ui.C, p *project, menu *ui.MenuItems, folder *treeNo
 // treeFolderGitMenu declares the Git submenu of the folder at full: the changes of the repository
 // that holds it, and the working tree's differences with a branch. It is a no-op for a folder no
 // repository holds.
-func (a *App) treeFolderGitMenu(c ui.C, p *project, menu *ui.MenuItems, full string) {
+func (a *App) treeFolderGitMenu(p *project, menu *ui.MenuItems, full string) {
 	if !p.hasRepository() {
 		return
 	}
 	language := a.language()
 	menu.Sub(i18n.Shared(language, "desktop.files.gitSubmenu"), func(sub *ui.MenuItems) {
 		if sub.Item(i18n.Shared(language, "desktop.files.showRepositoryChanges")).Icon(a.actionIcon(actionicons.Diff)).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("git.contextMenu.showRepositoryChanges", surfaceContextMenu)
 				a.showRepositoryChangesOf(p, full)
 			})
 		}
 		if p.git.isRepository() {
-			a.gitCompareMenu(c, p, sub)
+			a.gitCompareMenu(p, sub)
 		}
 	}).Icon(a.actionIcon(actionicons.Vcs))
 }
@@ -302,17 +291,17 @@ func (a *App) revealPath(full string) {
 // absolute path, its path relative to the project when relative is set, and its name. Every menu
 // that copies a path uses it, so the items sit in one submenu everywhere, as in the IDE. surface
 // prefixes the performed actions; an empty surface logs none.
-func (a *App) copyPathMenu(c ui.C, menu *ui.MenuItems, full string, relative bool, surface string) {
-	a.copyPathMenuWith(c, menu, full, relative, surface, nil)
+func (a *App) copyPathMenu(menu *ui.MenuItems, full string, relative bool, surface string) {
+	a.copyPathMenuWith(menu, full, relative, surface, nil)
 }
 
 // copyPathMenuWith is copyPathMenu with more declares the caller's own items after the
 // submenu's, as the editor adds its source location.
-func (a *App) copyPathMenuWith(c ui.C, menu *ui.MenuItems, full string, relative bool, surface string, more func(*ui.MenuItems)) {
+func (a *App) copyPathMenuWith(menu *ui.MenuItems, full string, relative bool, surface string, more func(*ui.MenuItems)) {
 	language := a.language()
 	menu.Sub(i18n.Shared(language, "native.copyPathReference"), func(sub *ui.MenuItems) {
 		if sub.Item(i18n.Shared(language, "native.copyPath")).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				if surface != "" {
 					a.performed(surface+".copyPath", surfaceContextMenu)
 				}
@@ -320,7 +309,7 @@ func (a *App) copyPathMenuWith(c ui.C, menu *ui.MenuItems, full string, relative
 			})
 		}
 		if relative && sub.Item(i18n.Shared(language, "native.copyRelativePath")).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				if surface != "" {
 					a.performed(surface+".copyRelativePath", surfaceContextMenu)
 				}
@@ -328,7 +317,7 @@ func (a *App) copyPathMenuWith(c ui.C, menu *ui.MenuItems, full string, relative
 			})
 		}
 		if sub.Item(i18n.Shared(language, "desktop.contextMenu.copyFileName")).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				if surface != "" {
 					a.performed(surface+".copyFileName", surfaceContextMenu)
 				}
@@ -376,7 +365,7 @@ func (a *App) openTreePrompt(p *project, kind treePromptKind, n *treeNode) {
 // treePromptDialog declares the open New File, New Directory or Rename dialog. It applies
 // nothing on its own: Enter, Create or Rename runs the action once the text is known, and
 // closing the dialog cancels.
-func (a *App) treePromptDialog(c ui.C, p *project) {
+func (a *App) treePromptDialog(p *project) {
 	pr := &p.tree.prompt
 	if !pr.open || pr.node == nil {
 		return
@@ -395,20 +384,20 @@ func (a *App) treePromptDialog(c ui.C, p *project) {
 		return
 	}
 	open := pr.open
-	closed := ui.Modal(c, &open, title, ui.ModalSpec{NoClose: pr.busy}, func() {
-		submitted := ui.TextField(c, &pr.name, i18n.Shared(language, "desktop.files.name"), i18n.Shared(language, "desktop.files.name")).FillWidth().Disabled(pr.busy).Submitted()
+	closed := ui.Modal(&open, title, ui.ModalSpec{NoClose: pr.busy}, func() {
+		submitted := ui.TextField(&pr.name, i18n.Shared(language, "desktop.files.name"), i18n.Shared(language, "desktop.files.name")).FillWidth().Disabled(pr.busy).Submitted()
 		if pr.err != "" {
-			ui.Text(c, pr.err).FontSize(12).Color(a.colors.Deleted)
+			ui.Text(pr.err).FontSize(12).Color(a.colors.Deleted)
 		}
 		if submitted && !pr.busy {
-			c.After(func() { a.submitTreePrompt(p) })
+			ui.After(func() { a.submitTreePrompt(p) })
 		}
 	}, func() {
-		if ui.Button(c, i18n.Shared(language, "desktop.files.cancel")).Outline().Disabled(pr.busy).Clicked() && !pr.busy {
+		if ui.Button(i18n.Shared(language, "desktop.files.cancel")).Outline().Disabled(pr.busy).Clicked() && !pr.busy {
 			open = false
 		}
-		if ui.Button(c, confirm).Disabled(pr.busy).Clicked() {
-			c.After(func() { a.submitTreePrompt(p) })
+		if ui.Button(confirm).Primary().Disabled(pr.busy).Clicked() {
+			ui.After(func() { a.submitTreePrompt(p) })
 		}
 	})
 	if (closed || !open) && !pr.busy {
@@ -815,7 +804,7 @@ func treeErrorReason(err error) string {
 // directoryMarkMenu declares the "Mark Directory as ▸" submenu on a project folder,
 // grouping built-in roles, custom folder modes, inline quick-color swatches, clear/restore
 // automatic and the settings link under one clean second-level menu.
-func (a *App) directoryMarkMenu(c ui.C, p *project, n *treeNode, menu *ui.MenuItems, language i18n.Language) {
+func (a *App) directoryMarkMenu(p *project, n *treeNode, menu *ui.MenuItems, language i18n.Language) {
 	entry, hasMeta := p.indexing.presentation[n.path]
 	rulesState := core.ParseDirectoryRules(p.indexing.rules)
 	excluded := p.directoryExcluded(n.path)
@@ -841,16 +830,16 @@ func (a *App) directoryMarkMenu(c ui.C, p *project, n *treeNode, menu *ui.MenuIt
 			role := item.role
 			checked := hasMeta && entry.Role == role
 			if sub.Item(item.label).Icon(fileicons.ForDirectoryIconName(item.icon, a.colors.Dark)).Checked(checked).Clicked() {
-				c.After(func() { a.setDirectoryRole(p, n.path, role) })
+				ui.After(func() { a.setDirectoryRole(p, n.path, role) })
 			}
 		}
 		if canCancelExclusion {
 			if sub.Item(i18n.Shared(language, "indexing.cancelExclusion")).Icon(fileicons.ForDirectoryIconName("excluded", a.colors.Dark)).Checked(true).Clicked() {
-				c.After(func() { a.excludeFromSearch(p, n.path, true) })
+				ui.After(func() { a.excludeFromSearch(p, n.path, true) })
 			}
 		} else {
 			if sub.Item(i18n.Shared(language, "desktop.directoryMarks.role.excluded")).Icon(fileicons.ForDirectoryIconName("excluded", a.colors.Dark)).Clicked() {
-				c.After(func() { a.excludeFromSearch(p, n.path, false) })
+				ui.After(func() { a.excludeFromSearch(p, n.path, false) })
 			}
 		}
 
@@ -861,7 +850,7 @@ func (a *App) directoryMarkMenu(c ui.C, p *project, n *treeNode, menu *ui.MenuIt
 				customID := ct.ID
 				checked := hasMeta && entry.Role == customID
 				if sub.Item(ct.Name).Icon(a.directoryIconFor(p, ct.Icon)).Checked(checked).Clicked() {
-					c.After(func() { a.setDirectoryRole(p, n.path, customID) })
+					ui.After(func() { a.setDirectoryRole(p, n.path, customID) })
 				}
 			}
 		}
@@ -873,7 +862,7 @@ func (a *App) directoryMarkMenu(c ui.C, p *project, n *treeNode, menu *ui.MenuIt
 				pluginTypeID := pt.ID
 				checked := hasMeta && entry.Role == pluginTypeID
 				if sub.Item(pt.Name).Icon(fileicons.ForDirectoryIconName(pt.Icon, a.colors.Dark)).Checked(checked).Clicked() {
-					c.After(func() { a.setDirectoryRole(p, n.path, pluginTypeID) })
+					ui.After(func() { a.setDirectoryRole(p, n.path, pluginTypeID) })
 				}
 			}
 		}
@@ -908,7 +897,7 @@ func (a *App) directoryMarkMenu(c ui.C, p *project, n *treeNode, menu *ui.MenuIt
 				}
 				surface.RoundedBorder(rect, dotSize/2, borderWidth, borderColor, col)
 				if surface.Clicked(id) {
-					c.After(func() { a.setDirectoryColor(p, n.path, hex) })
+					ui.After(func() { a.setDirectoryColor(p, n.path, hex) })
 				}
 				x += dotSize + dotGap
 			}
@@ -920,7 +909,7 @@ func (a *App) directoryMarkMenu(c ui.C, p *project, n *treeNode, menu *ui.MenuIt
 				iconRect := gfx.Rect{X: rect.X + 3.5, Y: rect.Y + 3.5, Width: 11, Height: 11}
 				surface.DrawIcon(icons.X, iconRect, a.colors.Subtle)
 				if surface.Clicked(id) {
-					c.After(func() { a.setDirectoryColor(p, n.path, "") })
+					ui.After(func() { a.setDirectoryColor(p, n.path, "") })
 				}
 			}
 		})
@@ -930,16 +919,16 @@ func (a *App) directoryMarkMenu(c ui.C, p *project, n *treeNode, menu *ui.MenuIt
 			if entry.AutoFallbackRole != "" {
 				fallbackLabel := directoryRoleDisplayName(language, entry.AutoFallbackRole, rulesState.CustomTypes)
 				if sub.Item(i18n.SharedFormat(language, "desktop.directoryMarks.restoreAuto", map[string]string{"value": fallbackLabel})).Icon(icons.RotateCcw).Clicked() {
-					c.After(func() { a.clearDirectoryMark(p, n.path) })
+					ui.After(func() { a.clearDirectoryMark(p, n.path) })
 				}
 			} else {
 				if sub.Item(i18n.Shared(language, "desktop.directoryMarks.clearMark")).Icon(icons.X).Clicked() {
-					c.After(func() { a.clearDirectoryMark(p, n.path) })
+					ui.After(func() { a.clearDirectoryMark(p, n.path) })
 				}
 			}
 		}
 		if sub.Item(i18n.Shared(language, "desktop.directoryMarks.openSettings")).Icon(icons.Settings).Clicked() {
-			c.After(func() { a.openDirectoryMarksSettings() })
+			ui.After(func() { a.openDirectoryMarksSettings() })
 		}
 	})
 }

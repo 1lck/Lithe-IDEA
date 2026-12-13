@@ -1,0 +1,4 @@
+interface:
+  display_name: "Lithe 代码审查"
+  short_description: "审查 Lithe 变更和真实调用路径，复核当前 PR 的批准与 CI 证据"
+  default_prompt: "使用 $lithe-code-review 只读审查指定 PR 或本地改动，列出有证据的缺陷、验证缺口和适用的合入条件。"

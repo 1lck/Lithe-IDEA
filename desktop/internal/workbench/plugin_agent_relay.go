@@ -246,13 +246,14 @@ func (r *agentRelayRun) valid() bool {
 	return r.app.stillAvailable(r.providers[0]) && r.app.stillAvailable(r.providers[1])
 }
 
-func (r *agentRelayRun) controls(c ui.C) {
+func (r *agentRelayRun) controls() {
 	lang := r.app.language()
 	status := i18n.SharedFormat(lang, "desktop.agents.relay.active", map[string]string{"round": strconv.Itoa((r.step.Step + 1) / 2), "agent": r.providers[r.slot()].agent.DisplayName})
-	ui.Row(c.Part("relay")).FillWidth().Pad(7).Gap(6).Items(ui.Center).Children(func() {
-		ui.Text(c, status).FontSize(12).Grow(1).MinWidth(0).Ellipsis()
-		if ui.Button(c, i18n.Shared(lang, "desktop.agents.relay.stop")).Small().Outline().Shrink(0).Clicked() {
-			c.After(func() { r.finish(true, "stopped") })
+	ui.Part("relay")
+	ui.Row().FillWidth().Pad(7).Gap(6).Items(ui.Center).Children(func() {
+		ui.Text(status).FontSize(12).Grow(1).MinWidth(0).Ellipsis()
+		if ui.Button(i18n.Shared(lang, "desktop.agents.relay.stop")).Small().Outline().Shrink(0).Clicked() {
+			ui.After(func() { r.finish(true, "stopped") })
 		}
 	})
 }
@@ -442,7 +443,7 @@ func (r *agentRelayRun) advance() {
 			a.beginAgentConversation(p, participant, "", true, &pluginAgentDraft{origin: origin, relay: r})
 			return
 		}
-		a.selectConversation(c)
+		c.historyOpen, c.historyPanel = false, nil
 		a.openAgentTab(p, c)
 		r.phase = relayReady
 		fallthrough
@@ -501,8 +502,8 @@ func (r *agentRelayRun) finish(revoke bool, reason string) {
 	if revoke && r.view.session.Opened() && r.view.session.Instance() == r.instance {
 		r.view.session.Send(pluginview.Event{Name: relayStop, Node: r.step.Run})
 	}
-	current := a.currentConversation()
-	owned := current != nil && current.relay == r
+	current := a.selectedAgentTab(p.docs.group)
+	owned := a.project == p && current != nil && current.relay == r
 	for _, c := range r.sessions {
 		if c == nil || c.relay != r {
 			continue

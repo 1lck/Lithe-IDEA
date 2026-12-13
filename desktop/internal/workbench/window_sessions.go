@@ -456,22 +456,22 @@ func (s *windowSessions) stripHeight() float32 {
 }
 
 // projectTabs declares the strip of project tabs while the window has more than one visible project.
-func (a *App) projectTabs(c ui.C) {
+func (a *App) projectTabs() {
 	s := a.sessions
 	visible := s.visibleTabCount()
 	if visible < 2 {
 		return
 	}
-	c = c.Part("projecttabs")
-	ui.Column(c).FillWidth().Height(projectTabStripHeight + shellSplitter).Shrink(0).Children(func() {
-		ui.Row(c).FillWidth().Height(projectTabStripHeight).Shrink(0).Items(ui.Center).Gap(projectTabGap).PadX(projectTabGap).
+	ui.Part("projecttabs")
+	ui.Column().FillWidth().Height(projectTabStripHeight + shellSplitter).Shrink(0).Children(func() {
+		ui.Row().FillWidth().Height(projectTabStripHeight).Shrink(0).Items(ui.Center).Gap(projectTabGap).PadX(projectTabGap).
 			Background(a.colors.Panel).Clip().Children(func() {
 			pos := 0
 			for i, tab := range s.list {
 				if tab.project == nil {
 					continue
 				}
-				a.projectTab(c, tab, i, pos, visible)
+				a.projectTab(tab, i, pos, visible)
 				pos++
 			}
 		})
@@ -481,7 +481,7 @@ func (a *App) projectTabs(c ui.C) {
 // projectTab declares the tab of workbench tab: the folder, the project's name and the file its
 // focused group shows, and the button that closes the project. The tab of a hidden workbench
 // shows it, and closing it shows it first so its questions are on screen.
-func (a *App) projectTab(c ui.C, tab *App, slot, pos, size int) {
+func (a *App) projectTab(tab *App, slot, pos, size int) {
 	p := tab.project
 	if p == nil {
 		return
@@ -493,10 +493,10 @@ func (a *App) projectTab(c ui.C, tab *App, slot, pos, size int) {
 		// another editor-only tab can share; its place in the strip is its own.
 		key = "document:" + strconv.Itoa(slot)
 	}
-	k := c.Key(key)
-	chip := ui.Row(k).Height(projectTabHeight).MinWidth(projectTabMinWidth).MaxWidth(projectTabMaxWidth).Shrink(0).
+	ui.Key(key)
+	chip := ui.Row().Height(projectTabHeight).MinWidth(projectTabMinWidth).MaxWidth(projectTabMaxWidth).Shrink(0).
 		Items(ui.Center).Gap(7).PadSides(0, 3, 0, 12).Radius(a.theme.Metrics.RadiusItem()).
-		HitWith(ui.ID(k), p.name, gfx.HitOptions{
+		HitWith(ui.ID(), p.name, gfx.HitOptions{
 			Role: gfx.RoleTab, Cursor: gfx.PointerCursorHand, Selected: shown,
 			PosInSet: int32(pos + 1), SetSize: int32(size),
 		}).
@@ -508,37 +508,37 @@ func (a *App) projectTab(c ui.C, tab *App, slot, pos, size int) {
 	}
 	var closeButton ui.Box
 	chip.Children(func() {
-		ui.Icon(c, icons.Folder).Size(projectTabIcon, projectTabIcon).Shrink(0).Color(a.colors.Subtle)
-		name := ui.Text(c, p.name).Ellipsis().Shrink(0)
+		ui.Icon(icons.Folder).Size(projectTabIcon, projectTabIcon).Shrink(0).Color(a.colors.Subtle)
+		name := ui.Text(p.name).Ellipsis().Shrink(0)
 		if shown {
 			name.Color(a.colors.Text)
 		} else {
 			name.Color(a.colors.Subtle).StateFrom(chip).Hover(ui.Look{}.Color(a.colors.Text))
 		}
 		if d := p.selectedDocument(p.terms.bench.FocusedGroup); d != nil && d.path != "" {
-			ui.Text(c, "· "+filepath.Base(d.path)).Color(a.colors.Subtle).Ellipsis()
+			ui.Text("· " + filepath.Base(d.path)).Color(a.colors.Subtle).Ellipsis()
 		}
-		ui.Spacer(c)
-		cc := k.Part("close")
-		closeButton = ui.Row(cc).Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
+		ui.Spacer()
+		ui.Part("close")
+		closeButton = ui.Row().Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
 			Radius(a.theme.Metrics.RadiusItem()).
-			HitWith(ui.ID(cc), a.text.Title.CloseProject, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
+			HitWith(ui.ID(), a.text.Title.CloseProject, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
 			Hover(ui.Look{}.Background(a.colors.Hover)).Pressed(ui.Look{}.Background(a.colors.Active))
 		closeButton.Children(func() {
-			ui.Icon(cc, icons.X).Size(terminalCloseIcon, terminalCloseIcon).Color(a.colors.Subtle).
+			ui.Icon(icons.X).Size(terminalCloseIcon, terminalCloseIcon).Color(a.colors.Subtle).
 				StateFrom(closeButton).Hover(ui.Look{}.Color(a.colors.Text))
 		})
 	})
 	switch {
 	case closeButton.Clicked():
-		c.After(func() {
+		ui.After(func() {
 			a.performed("workspace.tab.close", surfaceButton)
 			a.sessions.activate(tab)
 			// The tab closes as part of the action, whichever workbench shows the bar.
 			tab.within(a.op, (*App).closeProject)
 		})
 	case chip.Clicked():
-		c.After(func() {
+		ui.After(func() {
 			a.performed("workspace.tab.show", surfaceButton)
 			a.sessions.restoreActive = nil
 			a.sessions.activate(tab)

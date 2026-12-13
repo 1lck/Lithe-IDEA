@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
@@ -363,13 +364,39 @@ func (a *App) diffCursorNavigable(p *project, t *diffTab, e *diffEditor, before 
 	return ok
 }
 
-func (a *App) diffEditorMenuItems(c ui.C, p *project, t *diffTab, e *diffEditor, before bool) func(*ui.MenuItems) {
+func (a *App) diffEditorMenuItems(p *project, t *diffTab, e *diffEditor, before bool) func(*ui.MenuItems) {
 	language := a.language()
+	primary := primaryModifier()
 	return func(menu *ui.MenuItems) {
 		menu.WidthRange(220, 300)
+		hasView := e != nil && e.view != nil
+		hasSelection := false
+		if hasView {
+			start, end := e.view.Selection()
+			hasSelection = start != end || e.view.HasExtraCarets()
+		}
+		if menu.Item(i18n.Shared(language, "menu.copy")).Icon(a.actionIcon(actionicons.Copy)).Keys(primary, "c").Disabled(!hasSelection).Clicked() {
+			ui.After(func() {
+				if a.project != p {
+					return
+				}
+				a.performed("diff.contextMenu.copy", surfaceContextMenu)
+				a.diffEditorChord(e, "c")
+			})
+		}
+		if menu.Item(i18n.Shared(language, "menu.selectAll")).Keys(primary, "a").Disabled(!hasView).Clicked() {
+			ui.After(func() {
+				if a.project != p {
+					return
+				}
+				a.performed("diff.contextMenu.selectAll", surfaceContextMenu)
+				a.diffEditorChord(e, "a")
+			})
+		}
+		menu.Separator()
 		canJump := t.canJumpToSource(p)
 		if a.withCommandKeys(menu.Item(i18n.Shared(language, "git.jumpToSource")), shortcuts.OpenSelected).Disabled(!canJump).Clicked() {
-			c.After(func() { a.jumpToDiffSource(p, t, surfaceContextMenu) })
+			ui.After(func() { a.jumpToDiffSource(p, t, surfaceContextMenu) })
 		}
 		if p != nil && !p.standalone && t.canNavigateWorkingFile(p) {
 			menu.Separator()
@@ -386,13 +413,13 @@ func (a *App) diffEditorMenuItems(c ui.C, p *project, t *diffTab, e *diffEditor,
 				}
 			}
 			if a.withCommandKeys(menu.Item(i18n.Shared(language, "desktop.contextMenu.goToDefinition")), shortcuts.Declaration).Disabled(!canNav).Clicked() {
-				c.After(func() {
+				ui.After(func() {
 					paneLine, paneCol := e.view.CaretUTF16()
 					a.triggerDiffSemanticNavigation(p, t, e, before, pluginSemanticDefinition, paneLine, paneCol, false)
 				})
 			}
 			if a.withCommandKeys(menu.Item(i18n.Shared(language, "desktop.contextMenu.goToImplementation")), shortcuts.Implementation).Disabled(implDisabled).Clicked() {
-				c.After(func() {
+				ui.After(func() {
 					paneLine, paneCol := e.view.CaretUTF16()
 					a.triggerDiffSemanticNavigation(p, t, e, before, pluginSemanticImplementation, paneLine, paneCol, false)
 				})

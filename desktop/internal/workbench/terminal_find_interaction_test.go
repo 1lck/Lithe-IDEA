@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // Closing the bar changes the terminal layout. Input must reach the grid in its new layout.
@@ -19,16 +20,16 @@ func TestTerminalFindCloseRestoresGridFocus(t *testing.T) {
 	find := primaryModifier()
 	projectFind := find | gfx.ModifierShift
 	projectSearches := 0
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-		if ui.Shortcut(c, find, "f") {
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		if ui.Shortcut(find, "f") {
 			t.Fatal("window shortcut stole Find from the focused terminal")
 		}
-		if ui.Shortcut(c, projectFind, "f") {
+		if ui.Shortcut(projectFind, "f") {
 			projectSearches++
 		}
-		a.terminalView(c, &term)
+		a.terminalView(&term)
 	}})
-	driver, err := app.NewDriver(ui.Configure(page, app.Config{Width: 600, Height: 200}), nil)
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 600, Height: 200}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

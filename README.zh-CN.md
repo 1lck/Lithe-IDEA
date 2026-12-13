@@ -41,8 +41,8 @@ https://github.com/user-attachments/assets/17e2325b-afed-4bbb-9926-a962f777269b
     <th>微信群</th>
   </tr>
   <tr>
-    <td align="center"><a href="https://qm.qq.com/cgi-bin/qm/qr?k=&amp;group_code=163027877"><img src="./docs/assets/contact/qq-group-qr.png" width="280" alt="Lithe QQ 群二维码"></a></td>
-    <td align="center"><a href="https://gcnctzuuwe9u.feishu.cn/wiki/HJFbwZ0hZirAPnkWF3xcPWkCnid?from=from_copylink"><img src="./docs/assets/contact/wechat-group-qr.png" width="280" alt="Lithe 微信群二维码"></a></td>
+    <td align="center"><a href="https://qm.qq.com/cgi-bin/qm/qr?k=&amp;group_code=163027877"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/contact/qq-group-qr.png" width="280" alt="Lithe QQ 群二维码"></a></td>
+    <td align="center"><a href="https://gcnctzuuwe9u.feishu.cn/wiki/HJFbwZ0hZirAPnkWF3xcPWkCnid?from=from_copylink"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/contact/wechat-group-qr.png" width="280" alt="Lithe 微信群二维码"></a></td>
   </tr>
 </table>
 </div>
@@ -135,7 +135,7 @@ Lithe 是一款基于 **Viva（Go 原生工作台）+ Rust Core** 重构的插�
 手动下载或临时签名（ad hoc）的 AutoBuild 安装包尚未经过 Apple 公证时，macOS 可能会拦截首次启动。请先确认安装包来自官方 [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases)，然后任选以下一种方式放行：
 
 <p align="center">
-  <img src="./docs/assets/screenshots/macos-app-verification-warning.png" width="492" alt="macOS 提示无法打开 Lithe">
+  <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/macos-app-verification-warning.png" width="492" alt="macOS 提示无法打开 Lithe">
 </p>
 
 1. 在“应用程序”中按住 `Control` 键点按 `Lithe Desktop.app`（或旧版 `Lithe.app`），选择 **打开**，在确认弹窗中再次点击 **打开**。
@@ -159,7 +159,7 @@ Lithe 是一款基于 **Viva（Go 原生工作台）+ Rust Core** 重构的插�
 在同一窗口切换项目、审查 Diff、编写提交信息，并直观管理多个 Git Worktree。
 
 <p align="center">
-  <a href="./docs/assets/screenshots/git-diff-worktrees.png"><img src="./docs/assets/screenshots/git-diff-worktrees.png" width="100%" alt="Git、Diff 与工作树"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/git-diff-worktrees.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/git-diff-worktrees.png" width="100%" alt="Git、Diff 与工作树"></a>
 </p>
 
 ### 全局搜索与 Markdown 预览
@@ -167,7 +167,7 @@ Lithe 是一款基于 **Viva（Go 原生工作台）+ Rust Core** 重构的插�
 双击 `Shift` 搜索文件、符号与操作；Markdown 支持双栏编辑、实时预览与大纲导航。
 
 <p align="center">
-  <a href="./docs/assets/screenshots/search-everywhere-markdown.png"><img src="./docs/assets/screenshots/search-everywhere-markdown.png" width="100%" alt="全局搜索与 Markdown 预览"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/search-everywhere-markdown.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/search-everywhere-markdown.png" width="100%" alt="全局搜索与 Markdown 预览"></a>
 </p>
 
 <details>
@@ -178,7 +178,7 @@ Lithe 是一款基于 **Viva（Go 原生工作台）+ Rust Core** 重构的插�
 结合分支列表、提交图、筛选器和变更文件浏览 Git 历史。
 
 <p align="center">
-  <a href="./docs/assets/screenshots/git-history-markdown.png"><img src="./docs/assets/screenshots/git-history-markdown.png" width="100%" alt="Git 历史与分支浏览"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/git-history-markdown.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/git-history-markdown.png" width="100%" alt="Git 历史与分支浏览"></a>
 </p>
 
 ### HTML 预览与运行服务
@@ -186,7 +186,7 @@ Lithe 是一款基于 **Viva（Go 原生工作台）+ Rust Core** 重构的插�
 并排编辑和预览 HTML，在运行面板中查看项目入口与服务配置。
 
 <p align="center">
-  <a href="./docs/assets/screenshots/html-preview-run-services.png"><img src="./docs/assets/screenshots/html-preview-run-services.png" width="100%" alt="HTML 预览与运行服务"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/html-preview-run-services.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/html-preview-run-services.png" width="100%" alt="HTML 预览与运行服务"></a>
 </p>
 
 ### 插件管理与原生调试
@@ -194,7 +194,7 @@ Lithe 是一款基于 **Viva（Go 原生工作台）+ Rust Core** 重构的插�
 管理语言服务、构建和调试插件；图中同时展示 LLDB 反汇编与寄存器视图。
 
 <p align="center">
-  <a href="./docs/assets/screenshots/plugins-native-debugging.png"><img src="./docs/assets/screenshots/plugins-native-debugging.png" width="100%" alt="插件管理与原生调试"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/plugins-native-debugging.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/plugins-native-debugging.png" width="100%" alt="插件管理与原生调试"></a>
 </p>
 
 ### AI 对话与上下文
@@ -202,7 +202,7 @@ Lithe 是一款基于 **Viva（Go 原生工作台）+ Rust Core** 重构的插�
 在编辑区中与 Agent 对话，展开命令执行记录，查看上下文用量、文件更改和会话统计。
 
 <p align="center">
-  <a href="./docs/assets/screenshots/agent-chat-context.png"><img src="./docs/assets/screenshots/agent-chat-context.png" width="100%" alt="AI 对话与上下文"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/agent-chat-context.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/agent-chat-context.png" width="100%" alt="AI 对话与上下文"></a>
 </p>
 
 ### Agent 资源与 MCP 配置
@@ -210,7 +210,7 @@ Lithe 是一款基于 **Viva（Go 原生工作台）+ Rust Core** 重构的插�
 集中管理 Agent 的指令、技能、Hooks 和 MCP 配置，在对话中查看运行耗时与 Token 用量。
 
 <p align="center">
-  <a href="./docs/assets/screenshots/agent-mcp-settings.png"><img src="./docs/assets/screenshots/agent-mcp-settings.png" width="100%" alt="Agent 资源与 MCP 配置"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/agent-mcp-settings.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/agent-mcp-settings.png" width="100%" alt="Agent 资源与 MCP 配置"></a>
 </p>
 
 </details>
@@ -280,7 +280,7 @@ node scripts/i18n/generate-i18n.mjs --check
 ```
 
 - 插件契约与 SDK 改动请在 [Lithe-core-rust](https://github.com/Lithe-IDEA/Lithe-core-rust) 仓库验证；插件业务与测试请在对应插件仓库运行。
-- 贡献代码前请先阅读 [AGENTS.md](./AGENTS.md) 与其中的开发规范，并在 PR 中说明验证范围与平台状态。
+- 提交、评审或合入 PR 前请阅读[贡献流程](./CONTRIBUTING.md)。Agent 的开发规范从 [AGENTS.md](./AGENTS.md) 进入。
 
 </details>
 
@@ -292,7 +292,7 @@ node scripts/i18n/generate-i18n.mjs --check
 
 <p align="center">
   <a href="https://www.fastaitoken.com/">
-    <img src="./docs/assets/sponsors/fastai-qrcode.png" width="720" alt="FastAI Token 交流群二维码">
+    <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/fastai-qrcode.png" width="720" alt="FastAI Token 交流群二维码">
   </a>
 </p>
 <p align="center">
@@ -302,7 +302,7 @@ node scripts/i18n/generate-i18n.mjs --check
 
 <p align="center">
   <a href="https://pateway.ai/?ch=68i69k">
-    <img src="./docs/assets/sponsors/patewayai-banner-zh-CN.png" width="720" alt="PatewayAI">
+    <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/patewayai-banner-zh-CN.png" width="720" alt="PatewayAI">
   </a>
 </p>
 <p align="center">
@@ -317,7 +317,7 @@ node scripts/i18n/generate-i18n.mjs --check
   <tr>
     <td width="112" align="center">
       <a href="https://timicc.com">
-        <img src="./docs/assets/sponsors/timicc.png" width="64" alt="TIMI CC">
+        <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/timicc.png" width="64" alt="TIMI CC">
       </a>
     </td>
     <td>
@@ -327,7 +327,7 @@ node scripts/i18n/generate-i18n.mjs --check
   <tr>
     <td width="112" align="center">
       <a href="https://www.deepsiderapi.com/?utm_source=lithe">
-        <img src="./docs/assets/sponsors/deepsider-api.jpg" width="112" alt="DeepSider API">
+        <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/deepsider-api.jpg" width="112" alt="DeepSider API">
       </a>
     </td>
     <td>
@@ -337,7 +337,7 @@ node scripts/i18n/generate-i18n.mjs --check
   <tr>
     <td width="112" align="center">
       <a href="https://zeusnorun.com/register?ref=AZD4UMG9">
-        <img src="./docs/assets/sponsors/zeus.png" width="64" alt="Zeus 宙斯中转站">
+        <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/zeus.png" width="64" alt="Zeus 宙斯中转站">
       </a>
     </td>
     <td>
@@ -347,7 +347,7 @@ node scripts/i18n/generate-i18n.mjs --check
   <tr>
     <td width="112" align="center">
       <a href="https://dash.clidex.dev">
-        <img src="./docs/assets/sponsors/clidex.svg" width="64" alt="Clidex">
+        <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/clidex.svg" width="64" alt="Clidex">
       </a>
     </td>
     <td>
@@ -357,7 +357,7 @@ node scripts/i18n/generate-i18n.mjs --check
   <tr>
     <td width="112" align="center">
       <a href="https://www.atlascloud.ai/zh">
-        <img src="./docs/assets/sponsors/atlas-cloud.png" width="112" alt="Atlas Cloud">
+        <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/atlas-cloud.png" width="112" alt="Atlas Cloud">
       </a>
     </td>
     <td>
@@ -378,9 +378,9 @@ node scripts/i18n/generate-i18n.mjs --check
     <td width="112" align="center">
       <a href="https://www.qiniu.com/">
         <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/sponsors/qiniu-dark.png">
-          <source media="(prefers-color-scheme: light)" srcset="./docs/assets/sponsors/qiniu-light.png">
-          <img src="./docs/assets/sponsors/qiniu-light.png" width="64" alt="七牛云">
+          <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/qiniu-dark.png">
+          <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/qiniu-light.png">
+          <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/qiniu-light.png" width="64" alt="七牛云">
         </picture>
       </a>
     </td>
@@ -394,7 +394,7 @@ node scripts/i18n/generate-i18n.mjs --check
 
 <p align="center">
   <a href="https://linux.do/">
-    <img src="./docs/assets/special-thanks/linux-do.png" width="42%" alt="LINUX DO">
+    <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/special-thanks/linux-do.png" width="42%" alt="LINUX DO">
   </a>
 </p>
 

@@ -134,7 +134,7 @@ func (a *App) offerPluginDraft(p *project, v *pluginViewState, node string, prop
 			}
 		}
 		if existing != nil {
-			a.selectConversation(existing)
+			existing.historyOpen, existing.historyPanel = false, nil
 			a.openAgentTab(p, existing)
 			if existing.handoff.node == node {
 				// A second click focuses the original, including any edits.

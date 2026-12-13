@@ -71,17 +71,19 @@ func (w *window) keymapImportFailure(err error) string {
 	return i18n.Shared(language, "desktop.keymapImport.failed")
 }
 
-func (w *window) keymapImportDialog(c ui.C) {
+func (w *window) keymapImportDialog() {
 	s := &w.keyImport
 	if !s.open {
 		return
 	}
 	language := w.marketLanguage()
-	ui.Modal(c.Part("keymap-import-dialog"), &s.open, i18n.Shared(language, "desktop.keymapImport.title"), ui.ModalSpec{Width: 620}, func() {
-		ui.Column(c).FillWidth().Gap(10).Children(func() {
-			ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
+	ui.Part("keymap-import-dialog")
+	ui.Modal(&s.open, i18n.Shared(language, "desktop.keymapImport.title"), ui.ModalSpec{Width: 620}, func() {
+		ui.Column().FillWidth().Gap(10).Children(func() {
+			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 				source := s.format
-				if ui.Select(c.Part("source"), &source, []string{"vscode", "idea"}, func(value string) string {
+				ui.Part("source")
+				if ui.Select(&source, []string{"vscode", "idea"}, func(value string) string {
 					if value == "idea" {
 						return i18n.Shared(language, "desktop.keymapImport.idea")
 					}
@@ -92,52 +94,52 @@ func (w *window) keymapImportDialog(c ui.C) {
 					s.failure = nil
 					s.result = keymapImportResult{}
 				}
-				w.infoButton(c, i18n.Shared(language, "desktop.keymapImport.help"))
-				if ui.Button(c, i18n.Shared(language, "desktop.keymapImport.chooseFile")).Outline().Disabled(s.busy).Clicked() {
-					c.After(w.pickKeymapSource)
+				w.infoButton(i18n.Shared(language, "desktop.keymapImport.help"))
+				if ui.Button(i18n.Shared(language, "desktop.keymapImport.chooseFile")).Outline().Disabled(s.busy).Clicked() {
+					ui.After(w.pickKeymapSource)
 				}
 			})
-			w.settingsRow(c, i18n.Shared(language, "desktop.keymapImport.name"), "", func() {
-				ui.TextField(c, &s.name, i18n.Shared(language, "desktop.keymapImport.name"), "").Grow(1).MinWidth(0).Disabled(s.busy)
+			w.settingsRow(i18n.Shared(language, "desktop.keymapImport.name"), "", func() {
+				ui.TextField(&s.name, i18n.Shared(language, "desktop.keymapImport.name"), "").Grow(1).MinWidth(0).Disabled(s.busy)
 			})
 			if s.busy {
-				ui.Text(c, i18n.Shared(language, "desktop.keymapImport.working")).Color(w.pal.muted)
+				ui.Text(i18n.Shared(language, "desktop.keymapImport.working")).Color(w.pal.muted)
 			}
 			if s.failure != nil {
-				ui.Wrap(c, w.keymapImportFailure(s.failure)).Color(w.pal.danger)
+				ui.Wrap(w.keymapImportFailure(s.failure)).Color(w.pal.danger)
 			}
 			if !s.ready {
 				return
 			}
 			p := s.result.Preview
-			ui.Text(c, s.result.Snapshot.Path()).Ellipsis().Color(w.pal.muted)
-			ui.Text(c, i18n.SharedFormat(language, "desktop.keymapImport.summary", map[string]string{"imported": strconv.Itoa(len(p.Imported)), "skipped": strconv.Itoa(len(p.Skipped)), "conflicts": strconv.Itoa(len(p.Conflicts))}))
+			ui.Text(s.result.Snapshot.Path()).Ellipsis().Color(w.pal.muted)
+			ui.Text(i18n.SharedFormat(language, "desktop.keymapImport.summary", map[string]string{"imported": strconv.Itoa(len(p.Imported)), "skipped": strconv.Itoa(len(p.Skipped)), "conflicts": strconv.Itoa(len(p.Conflicts))}))
 			if p.Inherited {
-				ui.Wrap(c, i18n.Shared(language, "desktop.keymapImport.inherited")).Color(w.pal.muted)
+				ui.Wrap(i18n.Shared(language, "desktop.keymapImport.inherited")).Color(w.pal.muted)
 			}
 			if len(p.Conflicts) > 0 {
-				ui.Wrap(c, i18n.Shared(language, "desktop.keymapImport.conflicts")).Color(w.pal.danger)
+				ui.Wrap(i18n.Shared(language, "desktop.keymapImport.conflicts")).Color(w.pal.danger)
 			}
 			count := len(p.Imported) + len(p.Displaced) + len(p.Conflicts) + len(p.Skipped)
 			if count == 0 {
-				ui.Text(c, i18n.Shared(language, "desktop.keymapImport.empty")).Color(w.pal.muted)
+				ui.Text(i18n.Shared(language, "desktop.keymapImport.empty")).Color(w.pal.muted)
 			} else {
-				ui.List(c, &s.rows, count, func(row ui.ListRow) {
+				ui.List(&s.rows, count, func(row ui.ListRow) {
 					row.Element.FillWidth().Height(46).Children(func() {
-						ui.Column(row.C).FillWidth().Gap(3).Children(func() {
+						ui.Column().FillWidth().Gap(3).Children(func() {
 							title, detail := w.keymapImportRow(row.Index, p)
-							ui.Text(row.C, title).FontSize(12).Ellipsis()
-							ui.Text(row.C, detail).FontSize(11).Color(w.pal.muted).Ellipsis()
+							ui.Text(title).FontSize(12).Ellipsis()
+							ui.Text(detail).FontSize(11).Color(w.pal.muted).Ellipsis()
 						})
 					})
 				}).Scrollbars().FillWidth().Height(float32(min(230, count*46))).Label(i18n.Shared(language, "desktop.keymapImport.preview"))
 			}
 		})
 	}, func() {
-		if ui.Button(c, w.text.Settings.Cancel).Outline().Clicked() {
+		if ui.Button(w.text.Settings.Cancel).Outline().Clicked() {
 			s.open = false
 		}
-		if ui.Button(c, i18n.Shared(language, "desktop.keymapImport.apply")).Disabled(s.busy || !s.ready || len(s.result.Preview.Imported) == 0 || len(s.result.Preview.Conflicts) > 0 || strings.TrimSpace(s.name.Text()) == "").Clicked() {
+		if ui.Button(i18n.Shared(language, "desktop.keymapImport.apply")).Primary().Disabled(s.busy || !s.ready || len(s.result.Preview.Imported) == 0 || len(s.result.Preview.Conflicts) > 0 || strings.TrimSpace(s.name.Text()) == "").Clicked() {
 			previous := s.request
 			w.startKeymapImport(&keymapImportWork{Format: s.format, Name: s.name.Text(), Snapshot: s.result.Snapshot, State: previous.State, Current: previous.Current, Apply: true})
 		}

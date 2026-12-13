@@ -103,9 +103,9 @@ func providerLabel(lang i18n.Language, agent agents.CatalogAgent) string {
 	return i18n.SharedFormat(lang, "desktop.agents.picker.selection", map[string]string{"agent": agent.DisplayName, "id": agent.Key()})
 }
 
-func (a *App) pluginParticipants(c ui.C, p *project, v *pluginViewState, n *pluginview.Node, value string) bool {
+func (a *App) pluginParticipants(nodeKey pluginview.NodeKey, p *project, v *pluginViewState, n *pluginview.Node, value string) bool {
 	if !v.pickerCapable.Load() || !p.trust.allowed() {
-		ui.Wrap(c, i18n.Shared(v.language, "desktop.agents.handoff.unavailable")).FontSize(12).Color(a.colors.Subtle)
+		ui.Wrap(i18n.Shared(v.language, "desktop.agents.handoff.unavailable")).FontSize(12).Color(a.colors.Subtle)
 		return false
 	}
 	pair := a.viewPair(p, v)
@@ -114,14 +114,15 @@ func (a *App) pluginParticipants(c ui.C, p *project, v *pluginViewState, n *plug
 		v.session.ChangeParticipant(n.ID, value, v.userActionContext(p))
 	}
 	if n.Type == "agentTarget" {
-		return a.pluginAgentTargets(c, v, pair, n, value, enabled, change)
+		nodeKey.Apply()
+		return a.pluginAgentTargets(v, pair, n, value, enabled, change)
 	}
 	if len(pair.keys) == 0 {
 		message := i18n.Shared(v.language, "desktop.agents.picker.none")
 		if !a.agentsView.configured {
 			message = i18n.Shared(v.language, "native.loading")
 		}
-		ui.Wrap(c, message).FontSize(12).Color(a.colors.Subtle)
+		ui.Wrap(message).FontSize(12).Color(a.colors.Subtle)
 		return false
 	}
 	colors := &v.host.Palette
@@ -133,30 +134,33 @@ func (a *App) pluginParticipants(c ui.C, p *project, v *pluginViewState, n *plug
 	}
 	next := pair.selected
 	drawSlot := func(i int, caption string) {
-		ui.Column(c.KeyInt(i)).Basis(0).Grow(1).MinWidth(0).Gap(5).Children(func() {
-			ui.Text(c, caption).FontSize(11.5).Color(colors.TextSecondary).Ellipsis().MinWidth(0)
+		ui.KeyInt(i)
+		ui.Column().Basis(0).Grow(1).MinWidth(0).Gap(5).Children(func() {
+			ui.Text(caption).FontSize(11.5).Color(colors.TextSecondary).Ellipsis().MinWidth(0)
 			if !enabled || (len(pair.keys) == 1 && next[i] == pair.keys[0]) {
-				ui.Text(c, name(next[i])).FontSize(13).Weight(gfx.WeightSemibold).Height(26).MinWidth(0).Ellipsis()
+				ui.Text(name(next[i])).FontSize(13).Weight(gfx.WeightSemibold).Height(26).MinWidth(0).Ellipsis()
 				return
 			}
-			ui.Select(c, &next[i], pair.keys, name).Label(caption).FillWidth().MinWidth(0)
+			ui.Select(&next[i], pair.keys, name).Label(caption).FillWidth().MinWidth(0)
 		})
 	}
-	ui.Column(c).FillWidth().MinWidth(0).Gap(6).Children(func() {
-		ui.Row(c).FillWidth().MinWidth(0).Items(ui.Center).Gap(8).Children(func() {
+	nodeKey.Apply()
+	ui.Column().FillWidth().MinWidth(0).Gap(6).Children(func() {
+		ui.Row().FillWidth().MinWidth(0).Items(ui.Center).Gap(8).Children(func() {
 			drawSlot(0, n.Label)
 			swap := i18n.Shared(v.language, "desktop.agents.picker.swap")
 			if enabled && len(pair.keys) > 1 {
-				if ui.Button(c.Part("swap"), swap).Ghost().Icon(icons.ArrowLeftRight).IconOnly().Size(30, 30).Shrink(0).Tooltip(swap).Disabled(next[0] == next[1]).Clicked() {
+				ui.Part("swap")
+				if ui.Button(swap).Ghost().Icon(icons.ArrowLeftRight).IconOnly().Size(30, 30).Shrink(0).Tooltip(swap).Disabled(next[0] == next[1]).Clicked() {
 					next[0], next[1] = next[1], next[0]
 				}
 			} else {
-				ui.Icon(c, icons.ArrowLeftRight).Size(16, 16).Color(colors.TextMuted).Shrink(0)
+				ui.Icon(icons.ArrowLeftRight).Size(16, 16).Color(colors.TextMuted).Shrink(0)
 			}
 			drawSlot(1, n.PeerLabel)
 		})
 		if enabled {
-			a.pluginAgentNewTabs(c, p, v, pair)
+			a.pluginAgentNewTabs(p, v, pair)
 		}
 	})
 	if enabled && next != pair.selected {
@@ -169,9 +173,10 @@ func (a *App) pluginParticipants(c ui.C, p *project, v *pluginViewState, n *plug
 
 // New conversations are native workbench actions. Neither a plugin event
 // nor a draft is involved, and the plugin cannot address the new session.
-func (a *App) pluginAgentNewTabs(c ui.C, p *project, v *pluginViewState, pair *pluginAgentPair) {
+func (a *App) pluginAgentNewTabs(p *project, v *pluginViewState, pair *pluginAgentPair) {
 	colors := &v.host.Palette
-	ui.Row(c.Part("new-tabs")).FillWidth().MinWidth(0).Gap(6).Children(func() {
+	ui.Part("new-tabs")
+	ui.Row().FillWidth().MinWidth(0).Gap(6).Children(func() {
 		for i, key := range pair.selected {
 			name, available := pair.labels[key]
 			if !available || (i == 1 && key == pair.selected[0]) {
@@ -179,18 +184,19 @@ func (a *App) pluginAgentNewTabs(c ui.C, p *project, v *pluginViewState, pair *p
 			}
 			title := i18n.SharedFormat(v.language, "desktop.agents.picker.newTab", map[string]string{"agent": name})
 			hint := i18n.SharedFormat(v.language, "desktop.agents.picker.newTabHint", map[string]string{"agent": name})
-			button := ui.ButtonBase(c.Key(key), title).Height(29).MinWidth(0).Grow(1).Shrink(1).
+			ui.Key(key)
+			button := ui.ButtonBase(title).Height(29).MinWidth(0).Grow(1).Shrink(1).
 				Gap(4).PadX(5).Radius(6).Border(1, colors.Line).Background(colors.Surface).
 				Items(ui.Center).Justify(ui.Center).Tooltip(hint).
 				Disabled(a.agentsView.pendingContextPath != "" || a.agentsView.starting()).
 				Focus(ui.Look{}.Ring(1, colors.Accent)).Hover(ui.Look{}.Background(colors.Hover))
 			button.Children(func() {
-				ui.Icon(c, icons.Plus).Size(13, 13).Color(colors.Accent).Shrink(0)
-				ui.Text(c, title).FontSize(12).Color(colors.Text).Ellipsis().MinWidth(0).Shrink(1)
+				ui.Icon(icons.Plus).Size(13, 13).Color(colors.Accent).Shrink(0)
+				ui.Text(title).FontSize(12).Color(colors.Text).Ellipsis().MinWidth(0).Shrink(1)
 			})
 			if button.Clicked() {
 				target := pair.targets[i]
-				c.After(func() {
+				ui.After(func() {
 					if a.project != p || !p.trust.allowed() || p.remote != nil || v.relay != nil ||
 						p.pluginViews[pluginViewKey(&v.window)] != v || !v.session.Opened() || a.agentsView.pendingContextPath != "" {
 						return
@@ -204,14 +210,15 @@ func (a *App) pluginAgentNewTabs(c ui.C, p *project, v *pluginViewState, pair *p
 	})
 }
 
-func (a *App) pluginAgentTargets(c ui.C, v *pluginViewState, pair *pluginAgentPair, n *pluginview.Node, value string, enabled bool, change func(string)) bool {
+func (a *App) pluginAgentTargets(v *pluginViewState, pair *pluginAgentPair, n *pluginview.Node, value string, enabled bool, change func(string)) bool {
 	colors := &v.host.Palette
 	focusComposer := false
-	ui.Row(c).FillWidth().MinWidth(0).Gap(3).Pad(3).Radius(8).Background(colors.Sidebar).Children(func() {
+	ui.Row().FillWidth().MinWidth(0).Gap(3).Pad(3).Radius(8).Background(colors.Sidebar).Children(func() {
 		draw := func(key string, label, caption string, available bool) {
 			selected := key == value
 			ink := colors.Text
-			b := ui.ButtonBase(c.Key(key), caption).Height(30).Grow(1).Shrink(1).MinWidth(0).Radius(6).Gap(4).PadX(4).
+			ui.Key(key)
+			b := ui.ButtonBase(caption).Height(30).Grow(1).Shrink(1).MinWidth(0).Radius(6).Gap(4).PadX(4).
 				Items(ui.Center).Justify(ui.Center).Disabled(!enabled || !available).Tooltip(caption).
 				Focus(ui.Look{}.Ring(1, colors.Accent)).Hover(ui.Look{}.Background(colors.Hover))
 			if selected {
@@ -222,9 +229,9 @@ func (a *App) pluginAgentTargets(c ui.C, v *pluginViewState, pair *pluginAgentPa
 			}
 			b.Children(func() {
 				if n.Text == "" {
-					ui.Icon(c, icons.MessageCircle).Size(13, 13).Color(ink).Shrink(0)
+					ui.Icon(icons.MessageCircle).Size(13, 13).Color(ink).Shrink(0)
 				}
-				ui.Text(c, label).FontSize(12).Color(ink).Ellipsis().MinWidth(0).Shrink(1)
+				ui.Text(label).FontSize(12).Color(ink).Ellipsis().MinWidth(0).Shrink(1)
 			})
 			if enabled && available && b.Clicked() {
 				if n.Text != "" {

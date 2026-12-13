@@ -263,10 +263,10 @@ Core 在读取正文前就拒绝大文档的批量请求，避免只有按钮禁
 
 无头光栅化（2×），GBK 编码、2 MiB 的 Go 文件以大文档打开，`TestVisualLargeDocument` 生成：
 
-![打开时，浅色](../../../../docs/assets/large-documents/large-document-opened-light.png)
-![滚到第 30000 行，浅色](../../../../docs/assets/large-documents/large-document-middle-light.png)
-![打开时，深色](../../../../docs/assets/large-documents/large-document-opened-dark.png)
-![滚到第 30000 行，深色](../../../../docs/assets/large-documents/large-document-middle-dark.png)
+![打开时，浅色](https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/large-documents/large-document-opened-light.png)
+![滚到第 30000 行，浅色](https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/large-documents/large-document-middle-light.png)
+![打开时，深色](https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/large-documents/large-document-opened-dark.png)
+![滚到第 30000 行，深色](https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/large-documents/large-document-middle-dark.png)
 
 ## 验证
 

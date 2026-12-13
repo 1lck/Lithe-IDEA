@@ -21,17 +21,18 @@ import (
 // grouped by folder, over the commit's details.
 
 // drawLogDetails declares the details pane: the changed files over the commit details.
-func (a *App) drawLogDetails(c ui.C, p *project) ui.Box {
+func (a *App) drawLogDetails(p *project) ui.Box {
 	v := &a.logView
-	return ui.Column(c).FillHeight().Clip().Background(a.colors.Editor).Children(func() {
-		a.drawLogFiles(c, p).Height(v.filesSplit.Pos).Shrink(0)
-		ui.Splitter(c, &v.filesSplit).Mins(logFilesMin, logCommitMin).Label(a.text.Panel.Resize)
-		a.drawLogCommitDetail(c, p).Grow(1)
+	a.split(layoutGitLogFiles, &v.filesSplit, logFilesHeight)
+	return ui.Column().FillHeight().Clip().Background(a.colors.Editor).Children(func() {
+		a.drawLogFiles(p).Height(v.filesSplit.Pos).Shrink(0)
+		ui.Splitter(&v.filesSplit).Mins(logFilesMin, logCommitMin).Label(a.text.Panel.Resize)
+		a.drawLogCommitDetail(p).Grow(1)
 	})
 }
 
 // drawLogFiles declares the files the selected commit changed, grouped by folder.
-func (a *App) drawLogFiles(c ui.C, p *project) ui.Box {
+func (a *App) drawLogFiles(p *project) ui.Box {
 	l, v, g := &p.log, &a.logView, a.text.Git
 	if !slices.ContainsFunc(l.files, func(file core.GitCommitFile) bool { return file.Path == v.file }) {
 		v.file = ""
@@ -39,37 +40,37 @@ func (a *App) drawLogFiles(c ui.C, p *project) ui.Box {
 	if !slices.ContainsFunc(l.folders, func(folder logFolder) bool { return folder.dir == v.folder }) {
 		v.folder = ""
 	}
-	return ui.Column(c).FillWidth().Clip().Children(func() {
-		ui.Row(c).Height(logToolbarHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(6).Children(func() {
-			if a.gitIconButton(c, g.CompareChanges, icons.ArrowLeftRight, false, v.file == "") {
-				c.After(func() { a.compareLogFile(p, v.file) })
+	return ui.Column().FillWidth().Clip().Children(func() {
+		ui.Row().Height(logToolbarHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(6).Children(func() {
+			if a.gitIconButton(g.CompareChanges, icons.ArrowLeftRight, false, v.file == "") {
+				ui.After(func() { a.compareLogFile(p, v.file) })
 			}
-			if a.gitIconButton(c, g.FileHistory, icons.Clock, false, v.file == "") {
-				c.After(func() { a.showLogFileHistory(p, v.file) })
+			if a.gitIconButton(g.FileHistory, icons.Clock, false, v.file == "") {
+				ui.After(func() { a.showLogFileHistory(p, v.file) })
 			}
 		})
-		ui.Divider(c)
+		ui.Divider()
 		switch l.filesState {
 		case logFilesIdle:
-			a.gitEmpty(c, g.SelectCommit)
+			a.gitEmpty(g.SelectCommit)
 			return
 		case logFilesLoading:
-			a.gitEmpty(c, g.LoadingFiles)
+			a.gitEmpty(g.LoadingFiles)
 			return
 		case logFilesFailed:
-			ui.Column(c).Fill().Center().Gap(8).Children(func() {
-				ui.Text(c, g.FilesFailed).Color(a.colors.Subtle)
-				if ui.Button(c, g.Retry).Ghost().Clicked() {
-					c.After(func() { a.selectCommit(p, l.selected) })
+			ui.Column().Fill().Center().Gap(8).Children(func() {
+				ui.Text(g.FilesFailed).Color(a.colors.Subtle)
+				if ui.Button(g.Retry).Ghost().Clicked() {
+					ui.After(func() { a.selectCommit(p, l.selected) })
 				}
 			})
 			return
 		}
 		if len(l.files) == 0 {
-			a.gitEmpty(c, g.NoChangedFiles)
+			a.gitEmpty(g.NoChangedFiles)
 			return
 		}
-		a.drawLogFileList(c, p)
+		a.drawLogFileList(p)
 	})
 }
 
@@ -94,10 +95,10 @@ type logFileItem struct {
 // drawLogFileList declares the list of the changed files. Names are never cut short: the rows
 // are as wide as the widest one, and the list scrolls sideways to show the rest of it, as the
 // project tree does.
-func (a *App) drawLogFileList(c ui.C, p *project) {
+func (a *App) drawLogFileList(p *project) {
 	v := &a.logView
 	a.collectLogFiles(p)
-	v.files.RowWidth = a.measureLogFiles(c.Canvas(), p)
+	v.files.RowWidth = a.measureLogFiles(ui.Canvas(), p)
 	if v.files.Key == nil {
 		v.files.Key, v.files.Label = v.fileKey, v.fileLabel
 	}
@@ -105,8 +106,8 @@ func (a *App) drawLogFileList(c ui.C, p *project) {
 		v.files.Select(v.fileSelected)
 	}
 	// The arrow keys are the list's container's, so they act while a row has the keyboard.
-	pane := ui.Column(c).Grow(1).FillWidth().Children(func() {
-		ui.List(c, &v.files, len(v.fileRows), func(row ui.ListRow) { a.drawLogFileRow(c, p, row) }).Scrollbars().Grow(1).FillWidth()
+	pane := ui.Column().Grow(1).FillWidth().Children(func() {
+		ui.List(&v.files, len(v.fileRows), func(row ui.ListRow) { a.drawLogFileRow(p, row) }).Scrollbars().Grow(1).FillWidth()
 	})
 	if v.files.Changed() {
 		if i := v.files.Selected(); i >= 0 && i < len(v.fileRows) {
@@ -115,17 +116,17 @@ func (a *App) drawLogFileList(c ui.C, p *project) {
 	}
 	if i, ok := v.files.Submitted(); ok && i >= 0 && i < len(v.fileRows) {
 		if r := v.fileRows[i]; r.branch {
-			c.After(func() { a.toggleLogFolder(p, r.folder) })
+			ui.After(func() { a.toggleLogFolder(p, r.folder) })
 		} else if r.file >= 0 {
 			file := p.log.files[r.file].Path
-			c.After(func() { a.compareLogFile(p, file) })
+			ui.After(func() { a.compareLogFile(p, file) })
 		}
 	}
 	if pane.Shortcut(0, "right") {
-		c.After(func() { a.stepLogFile(p, true) })
+		ui.After(func() { a.stepLogFile(p, true) })
 	}
 	if pane.Shortcut(0, "left") {
-		c.After(func() { a.stepLogFile(p, false) })
+		ui.After(func() { a.stepLogFile(p, false) })
 	}
 }
 
@@ -164,7 +165,7 @@ func (a *App) collectLogFiles(p *project) {
 
 // drawLogFileRow declares one row of the changed files: its arrow or the room of one, and a
 // folder's icon and path or a file's change, icon and name in the color of its change.
-func (a *App) drawLogFileRow(c ui.C, p *project, row ui.ListRow) {
+func (a *App) drawLogFileRow(p *project, row ui.ListRow) {
 	l, v := &p.log, &a.logView
 	r := v.fileRows[row.Index]
 	box := row.Element.Height(treelist.RowHeight).Items(ui.Center).Gap(treelist.Gap).
@@ -176,25 +177,26 @@ func (a *App) drawLogFileRow(c ui.C, p *project, row ui.ListRow) {
 		box = box.Hover(ui.Look{}.Background(a.colors.Hover))
 	}
 	box.Children(func() {
-		a.drawLogFileArrow(c, p, r)
+		a.drawLogFileArrow(p, r)
 		if r.file < 0 {
 			dir := l.folders[r.folder].dir
-			ui.Icon(c, fileicons.ForDirectory(path.Base(dir), a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
-			ui.Text(c, dir).FontSize(treeFontSize).Color(treelist.Text(a.colors.Dark)).Shrink(0)
+			ui.Icon(fileicons.ForDirectory(path.Base(dir), a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
+			ui.Text(dir).FontSize(treeFontSize).Color(treelist.Text(a.colors.Dark)).Shrink(0)
 			return
 		}
 		file := l.files[r.file]
 		color := a.fileStatusColor(file.Status)
-		ui.Text(c, statusLetter(file.Status)).Mono().FontSize(a.theme.Metrics.FontSizeS).Color(color).Width(logFileStatus).Shrink(0)
-		ui.Icon(c, fileicons.ForFile(path.Base(file.Path), a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
-		ui.Text(c, path.Base(file.Path)).FontSize(treeFontSize).Color(color).Shrink(0)
+		ui.Text(statusLetter(file.Status)).Mono().FontSize(a.theme.Metrics.FontSizeS).Color(color).Width(logFileStatus).Shrink(0)
+		ui.Icon(fileicons.ForFile(path.Base(file.Path), a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
+		ui.Text(path.Base(file.Path)).FontSize(treeFontSize).Color(color).Shrink(0)
 	})
 }
 
 // drawLogFileArrow declares the arrow that opens or closes a folder, or the room of one before
 // a file, so a folder's files line up with its sub-folders.
-func (a *App) drawLogFileArrow(c ui.C, p *project, r logFileRow) {
-	slot := ui.Row(c.Part("arrow")).Size(treelist.Disclosure, treelist.Icon).Shrink(0).Center()
+func (a *App) drawLogFileArrow(p *project, r logFileRow) {
+	ui.Part("arrow")
+	slot := ui.Row().Size(treelist.Disclosure, treelist.Icon).Shrink(0).Center()
 	if !r.branch {
 		return
 	}
@@ -204,12 +206,12 @@ func (a *App) drawLogFileArrow(c ui.C, p *project, r logFileRow) {
 		name = i18n.Shared(a.language(), "native.expandDirectory")
 		chevron = icons.ChevronRight
 	}
-	slot = slot.HitWith(ui.ID(c), name+" "+r.label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, Expandable: true, Expanded: r.expanded, SkipFocus: true})
+	slot = slot.HitWith(ui.ID(), name+" "+r.label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, Expandable: true, Expanded: r.expanded, SkipFocus: true})
 	slot.Children(func() {
-		ui.Icon(c, chevron).Size(12, 12).Color(a.colors.Subtle)
+		ui.Icon(chevron).Size(12, 12).Color(a.colors.Subtle)
 	})
 	if slot.Clicked() {
-		c.After(func() {
+		ui.After(func() {
 			a.selectLogFileRow(p, a.logFileIndex(r.key))
 			a.toggleLogFolder(p, r.folder)
 		})
@@ -367,17 +369,17 @@ func (a *App) fileStatusColor(status string) gfx.Color {
 }
 
 // drawLogCommitDetail declares the details of the selected commit.
-func (a *App) drawLogCommitDetail(c ui.C, p *project) ui.Box {
+func (a *App) drawLogCommitDetail(p *project) ui.Box {
 	l, g := &p.log, a.text.Git
-	return ui.Column(c).FillWidth().Clip().Children(func() {
-		ui.Divider(c)
+	return ui.Column().FillWidth().Clip().Children(func() {
+		ui.Divider()
 		if l.selected == "" {
-			a.gitEmpty(c, g.SelectCommit)
+			a.gitEmpty(g.SelectCommit)
 			return
 		}
 		if l.detail == nil {
 			if l.filesState == logFilesLoading {
-				a.gitEmpty(c, g.LoadingFiles)
+				a.gitEmpty(g.LoadingFiles)
 			}
 			return
 		}
@@ -389,12 +391,12 @@ func (a *App) drawLogCommitDetail(c ui.C, p *project) ui.Box {
 				break
 			}
 		}
-		ui.Scroll(c).Scrollbars().Grow(1).Pad(logDetailPad).Gap(8).Children(func() {
-			a.drawLogDetailText(c, d)
+		ui.Scroll().Scrollbars().Grow(1).Pad(logDetailPad).Gap(8).Children(func() {
+			a.drawLogDetailText(d)
 			if chips := slices.DeleteFunc(slices.Clone(labels), func(x core.GraphLabel) bool { return x.Kind == "head" }); len(chips) > 0 {
-				ui.Flow(c).FillWidth().Gap(logRefChipGap).Children(func() {
+				ui.Flow().FillWidth().Gap(logRefChipGap).Children(func() {
 					for _, label := range chips {
-						a.drawLogRefChip(c, label)
+						a.drawLogRefChip(label)
 					}
 				})
 			}
@@ -408,7 +410,7 @@ func (a *App) drawLogCommitDetail(c ui.C, p *project) ui.Box {
 // the email and the date, each in its color. Nothing is cut short: a line wider than the
 // details wraps, at a space where it can, so a long email breaks inside itself only when it
 // is wider than a line.
-func (a *App) drawLogDetailText(c ui.C, d *core.GitCommitDetail) {
+func (a *App) drawLogDetailText(d *core.GitCommitDetail) {
 	v := &a.logView
 	if v.detailHash != d.Commit.Hash {
 		v.detailHash = d.Commit.Hash
@@ -441,9 +443,10 @@ func (a *App) drawLogDetailText(c ui.C, d *core.GitCommitDetail) {
 	}
 	v.detailLines = lines
 	style := gfx.TextStyle{Size: logFontSize, Mono: true, Color: a.theme.Foreground}
-	_, cellH := c.Canvas().MonoCellSize(style.Size, style.MonoFace)
+	_, cellH := ui.Canvas().MonoCellSize(style.Size, style.MonoFace)
 	lang := a.language()
-	v.detailText.Declare(c.Key("details"), textview.Spec{
+	ui.Key("details")
+	v.detailText.Declare(textview.Spec{
 		Label:      i18n.Shared(lang, "git.log.commitDetails"),
 		Source:     lines,
 		Font:       style,
@@ -470,13 +473,13 @@ func (a *App) drawLogDetailText(c ui.C, d *core.GitCommitDetail) {
 			view := &v.detailText
 			text, has := view.Text(), view.Has()
 			if menu.Item(i18n.Shared(lang, "menu.copy")).Disabled(!has).Clicked() {
-				c.After(func() {
+				ui.After(func() {
 					a.performed("git.log.copyDetails", surfaceContextMenu)
 					_ = app.SetClipboardText(text)
 				})
 			}
 			if menu.Item(i18n.Shared(lang, "menu.selectAll")).Clicked() {
-				c.After(func() {
+				ui.After(func() {
 					a.performed("git.log.selectDetails", surfaceContextMenu)
 					view.SelectAll()
 				})
@@ -489,11 +492,12 @@ func (a *App) drawLogDetailText(c ui.C, d *core.GitCommitDetail) {
 // measures a chip as it is laid out here, and a name is drawn whole unless the chip is wider
 // than a line; then the chip has a line to itself, shrinks to it and its name ends in an
 // ellipsis.
-func (a *App) drawLogRefChip(c ui.C, label core.GraphLabel) {
-	chip := ui.Row(c.Key(label.ID)).Height(logRefChipHeight).Shrink(1).Items(ui.Center).Gap(logRefChipGap).PadX(logRefChipPad).
+func (a *App) drawLogRefChip(label core.GraphLabel) {
+	ui.Key(label.ID)
+	chip := ui.Row().Height(logRefChipHeight).Shrink(1).Items(ui.Center).Gap(logRefChipGap).PadX(logRefChipPad).
 		Radius(a.theme.Metrics.RadiusItem()).Background(a.colors.Hover)
 	chip.Children(func() {
-		ui.Icon(c, icons.Tag).Size(logRefIconSize, logRefIconSize).Color(referenceColor(label.Kind, a.colors.Dark))
-		ui.Text(c, label.Title).FontSize(a.theme.Metrics.FontSizeS).Ellipsis()
+		ui.Icon(icons.Tag).Size(logRefIconSize, logRefIconSize).Color(referenceColor(label.Kind, a.colors.Dark))
+		ui.Text(label.Title).FontSize(a.theme.Metrics.FontSizeS).Ellipsis()
 	})
 }

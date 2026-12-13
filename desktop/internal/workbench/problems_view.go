@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -29,14 +30,14 @@ var problemsGroupings = []string{core.ProblemsGroupByFile, core.ProblemsGroupByS
 // problemsPanel declares the Problems tool window of an open project: the column of actions,
 // and the tree of the chosen tab's diagnostics with, beside it, the preview of the selected one.
 // The actions stay while the tree is empty, so the options that emptied it can be undone.
-func (a *App) problemsPanel(c ui.C, p *project) {
+func (a *App) problemsPanel(p *project) {
 	a.requestProblemsQuery(p)
 	lang := a.language()
-	ui.Row(c).Fill().Clip().Children(func() {
-		a.problemsToolbar(c, lang)
-		ui.Divider(c)
-		ui.Column(c).Grow(1).Basis(0).Shrink(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() {
-			a.problemsContent(c, p, lang)
+	ui.Row().Fill().Clip().Children(func() {
+		a.problemsToolbar(lang)
+		ui.Divider()
+		ui.Column().Grow(1).Basis(0).Shrink(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() {
+			a.problemsContent(p, lang)
 		})
 	})
 }
@@ -44,37 +45,35 @@ func (a *App) problemsPanel(c ui.C, p *project) {
 // problemsContent declares the tree and the preview, or why there is no tree: Core refused the
 // query, no file is open on the File tab, or the chosen tab has no problems. Nothing shows
 // until the first answer arrives, so an empty message does not flash before it.
-func (a *App) problemsContent(c ui.C, p *project, lang i18n.Language) {
+func (a *App) problemsContent(p *project, lang i18n.Language) {
 	v := &a.problems
 	switch {
 	case v.failure != nil:
-		a.panelMessage(c, a.text.Errors.Core(v.failure.Error()), a.theme.Danger)
+		a.panelMessage(a.text.Errors.Core(v.failure.Error()), a.theme.Danger)
 		return
 	case !v.loaded:
 		return
 	case !v.project && v.file == "":
-		a.panelMessage(c, i18n.Shared(lang, "desktop.problems.noOpenFile"), a.colors.Subtle)
+		a.panelMessage(i18n.Shared(lang, "desktop.problems.noOpenFile"), a.colors.Subtle)
 		return
 	case len(v.result.Rows) == 0:
 		scope := p.name
 		if !v.project {
 			scope = filepath.Base(v.file)
 		}
-		a.panelMessage(c, i18n.SharedFormat(lang, "native.noProblemsIn", map[string]string{"arg1": scope}), a.colors.Subtle)
+		a.panelMessage(i18n.SharedFormat(lang, "native.noProblemsIn", map[string]string{"arg1": scope}), a.colors.Subtle)
 		return
 	}
 	if !v.show {
-		a.problemsTree(c, p, lang)
+		a.problemsTree(p, lang)
 		return
 	}
-	a.syncProblemsPreview(p, c.Canvas().Focused())
-	if v.split.Pos <= 0 {
-		v.split.Pos = problemsTreeWidth
-	}
-	ui.Row(c).Grow(1).Basis(0).Shrink(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() {
-		ui.Column(c).Width(v.split.Pos).Shrink(0).FillHeight().MinHeight(0).Children(func() { a.problemsTree(c, p, lang) })
-		ui.Splitter(c, &v.split).Mins(problemsTreeMin, problemsPreviewMin).Label(a.text.Panel.Resize)
-		a.problemsPreviewPane(c)
+	a.syncProblemsPreview(p, ui.Canvas().Focused())
+	a.split("problems.tree", &v.split, problemsTreeWidth)
+	ui.Row().Grow(1).Basis(0).Shrink(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() {
+		ui.Column().Width(v.split.Pos).Shrink(0).FillHeight().MinHeight(0).Children(func() { a.problemsTree(p, lang) })
+		ui.Splitter(&v.split).Mins(problemsTreeMin, problemsPreviewMin).Label(a.text.Panel.Resize)
+		a.problemsPreviewPane()
 	})
 }
 
@@ -82,30 +81,31 @@ func (a *App) problemsContent(c ui.C, p *project, lang i18n.Language) {
 // window puts them: the View Options menu (the severities shown and the grouping), opening and
 // closing every node, and turning the preview on or off. Each option is a preference that asks
 // Core for the tree again.
-func (a *App) problemsToolbar(c ui.C, lang i18n.Language) {
+func (a *App) problemsToolbar(lang i18n.Language) {
 	v := &a.problems
-	ui.Column(c).FillHeight().Shrink(0).Gap(2).Pad(4).Children(func() {
-		eye, clicked := a.toolIconButton(c.Part("problemsOptions"), i18n.Shared(lang, "desktop.problems.viewOptions"), icons.Eye, v.optionsOpen, false)
+	ui.Column().FillHeight().Shrink(0).Gap(2).Pad(4).Children(func() {
+		ui.Part("problemsOptions")
+		eye, clicked := a.toolIconButton(i18n.Shared(lang, "desktop.problems.viewOptions"), icons.Eye, v.optionsOpen, false)
 		if clicked {
 			v.optionsOpen = !v.optionsOpen
 		}
-		ui.Menu(c, eye, &v.optionsOpen, func(menu *ui.MenuItems) {
+		ui.Menu(eye, &v.optionsOpen, func(menu *ui.MenuItems) {
 			menu.WidthRange(180, 260)
 			menu.Label(i18n.Shared(lang, "desktop.problems.showHeading"))
 			if menu.Item(i18n.Shared(lang, "desktop.problems.showErrors")).Checked(!v.hideErrors).Clicked() {
-				c.After(func() { v.hideErrors = !v.hideErrors; a.markProblemsChanged() })
+				ui.After(func() { v.hideErrors = !v.hideErrors; a.markProblemsChanged() })
 			}
 			if menu.Item(i18n.Shared(lang, "desktop.problems.showWarnings")).Checked(!v.hideWarnings).Clicked() {
-				c.After(func() { v.hideWarnings = !v.hideWarnings; a.markProblemsChanged() })
+				ui.After(func() { v.hideWarnings = !v.hideWarnings; a.markProblemsChanged() })
 			}
 			if menu.Item(i18n.Shared(lang, "desktop.problems.showInfo")).Checked(!v.hideInfo).Clicked() {
-				c.After(func() { v.hideInfo = !v.hideInfo; a.markProblemsChanged() })
+				ui.After(func() { v.hideInfo = !v.hideInfo; a.markProblemsChanged() })
 			}
 			menu.Separator()
 			menu.Label(i18n.Shared(lang, "desktop.problems.groupHeading"))
 			for _, grouping := range problemsGroupings {
 				if menu.Item(problemsGroupingText(lang, grouping)).Chosen(v.grouping() == grouping).Clicked() {
-					c.After(func() {
+					ui.After(func() {
 						if v.grouping() != grouping {
 							v.groupBy, v.reveal = grouping, true
 							a.markProblemsChanged()
@@ -116,14 +116,17 @@ func (a *App) problemsToolbar(c ui.C, lang i18n.Language) {
 		})
 		// The ungrouped list has no nodes to open or close.
 		flat := v.grouping() == core.ProblemsGroupByNone || len(v.result.Rows) == 0
-		if _, clicked := a.toolIconButton(c.Part("problemsExpand"), i18n.Shared(lang, "outline.expandAll"), icons.ChevronsUpDown, false, flat); clicked {
-			c.After(func() { a.expandProblems(true) })
+		ui.Part("problemsExpand")
+		if _, clicked := a.toolIconButton(i18n.Shared(lang, "outline.expandAll"), icons.ChevronsUpDown, false, flat); clicked {
+			ui.After(func() { a.expandProblems(true) })
 		}
-		if _, clicked := a.toolIconButton(c.Part("problemsCollapse"), i18n.Shared(lang, "outline.collapseAll"), icons.ChevronsDownUp, false, flat); clicked {
-			c.After(func() { a.expandProblems(false) })
+		ui.Part("problemsCollapse")
+		if _, clicked := a.toolIconButton(i18n.Shared(lang, "outline.collapseAll"), icons.ChevronsDownUp, false, flat); clicked {
+			ui.After(func() { a.expandProblems(false) })
 		}
-		if _, clicked := a.toolIconButton(c.Part("problemsPreview"), i18n.Shared(lang, "desktop.problems.showPreview"), icons.PanelRight, v.show, false); clicked {
-			c.After(func() {
+		ui.Part("problemsPreview")
+		if _, clicked := a.toolIconButton(i18n.Shared(lang, "desktop.problems.showPreview"), icons.PanelRight, v.show, false); clicked {
+			ui.After(func() {
 				a.performed("workspace.problems.preview", surfaceButton)
 				v.show = !v.show
 				if !v.show {
@@ -137,7 +140,7 @@ func (a *App) problemsToolbar(c ui.C, lang i18n.Language) {
 // problemsTree declares the tree of diagnostics. A click selects a row, and the preview follows
 // it; a double click or Enter opens a diagnostic, or opens or closes a node. With the preview
 // off, a click on a diagnostic opens it, as there is nothing else to show it.
-func (a *App) problemsTree(c ui.C, p *project, lang i18n.Language) {
+func (a *App) problemsTree(p *project, lang i18n.Language) {
 	v := &a.problems
 	if v.view.Node == nil {
 		v.view.Node = v.node
@@ -151,25 +154,25 @@ func (a *App) problemsTree(c ui.C, p *project, lang i18n.Language) {
 		Expanded:  fileicons.TreeChevron(true, a.colors.Dark),
 		Size:      16,
 	}
-	a.syncProblemsSelection(c.Canvas())
+	a.syncProblemsSelection(ui.Canvas())
 	rows := v.result.Rows
-	ui.Tree(c, &v.view, len(rows), v.view.Label, func(i int) {
-		a.drawProblemsRow(c, p, v.view.RowID(i), i, lang)
+	ui.Tree(&v.view, len(rows), v.view.Label, func(i int) {
+		a.drawProblemsRow(p, v.view.RowID(i), i, lang)
 	}).Scrollbars().Label(i18n.Shared(lang, "native.problems")).Grow(1).FillWidth().MinHeight(0).PadY(treelist.PadY)
 	if i, ok := v.view.Toggled(); ok && i < len(rows) {
 		key := rows[i].Key
-		c.After(func() { a.toggleProblemsNode(key) })
+		ui.After(func() { a.toggleProblemsNode(key) })
 	}
 	i, ok := v.view.Chosen()
 	if !ok || i >= len(rows) {
 		return
 	}
-	info, clicked := c.Canvas().ClickInfo()
+	info, clicked := ui.Canvas().ClickInfo()
 	repeated := clicked && info.Clicks >= 2
 	row := rows[i]
 	// The row a click chose takes the keyboard, so the arrow keys go on from it.
-	c.Canvas().RequestFocus(v.view.RowID(i))
-	c.After(func() {
+	ui.Canvas().RequestFocus(v.view.RowID(i))
+	ui.After(func() {
 		if !v.selectRow(row.Key) {
 			return // a new answer in this frame no longer shows it
 		}
@@ -263,7 +266,7 @@ func (v *problemsView) group(g int) (core.ProblemsGroup, bool) {
 // message, source and line, with its file's name when the nodes are not files. A diagnostic
 // under a node has no chevron, so it keeps the chevron's room empty and its mark lines up
 // under its node's icon.
-func (a *App) drawProblemsRow(c ui.C, p *project, row gfx.ID, i int, lang i18n.Language) {
+func (a *App) drawProblemsRow(p *project, row gfx.ID, i int, lang i18n.Language) {
 	v := &a.problems
 	r := v.result.Rows[i]
 	g, ok := v.group(r.Group)
@@ -273,20 +276,26 @@ func (a *App) drawProblemsRow(c ui.C, p *project, row gfx.ID, i int, lang i18n.L
 	if r.Kind == core.ProblemsRowGroup {
 		count := a.text.Status.Problems(len(g.Indices))
 		if g.Kind == core.ProblemsGroupByFile {
-			ui.Icon(c, fileicons.ForFile(g.Name, a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
-			name := ui.Text(c, g.Name).FontSize(treeFontSize).Color(a.colors.Text).Shrink(0)
-			if g.FileKey != "" {
-				a.problemsRowMenu(c, p, name.LabelFor(row), r.Key, g.FileKey, 0, 0, false)
-			}
+			ui.Icon(fileicons.ForFile(g.Name, a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
+			name := ui.Text(g.Name).FontSize(treeFontSize).Color(a.colors.Text).Shrink(0)
+			a.problemsRowMenu(p, name.LabelFor(row), problemsRowMenuSpec{
+				rowKey:   r.Key,
+				fileKey:  g.FileKey,
+				copyText: firstNonEmptyText(g.DisplayPath, g.Name),
+			})
 			if g.Folder != "" {
-				ui.Text(c, g.Folder).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(1).MinWidth(0).Ellipsis()
+				ui.Text(g.Folder).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(1).MinWidth(0).Ellipsis()
 			}
 		} else {
 			icon, tint := a.problemSeverityMark(g.Severity)
-			ui.Icon(c, icon).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(tint)
-			ui.Text(c, problemsSeverityText(lang, g.Severity)).FontSize(treeFontSize).Color(a.colors.Text).Shrink(0)
+			ui.Icon(icon).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(tint)
+			sevLabel := ui.Text(problemsSeverityText(lang, g.Severity)).FontSize(treeFontSize).Color(a.colors.Text).Shrink(0)
+			a.problemsRowMenu(p, sevLabel.LabelFor(row), problemsRowMenuSpec{
+				rowKey:   r.Key,
+				copyText: problemsSeverityText(lang, g.Severity),
+			})
 		}
-		ui.Text(c, count).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(0)
+		ui.Text(count).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(0)
 		return
 	}
 	item, ok := v.shown(i)
@@ -302,48 +311,108 @@ func (a *App) drawProblemsRow(c ui.C, p *project, row gfx.ID, i int, lang i18n.L
 		location = path.Base(item.DisplayPath) + location
 	}
 	icon, tint := a.problemSeverityMark(item.Severity)
-	ui.Row(c).Shrink(1).MinWidth(0).Items(ui.Center).Gap(c.Theme().Metrics.GapItem).PadLeft(indent).Children(func() {
-		ui.Icon(c, icon).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(tint)
-		msg := ui.Text(c, item.Message).FontSize(treeFontSize).Color(a.colors.Text).Shrink(1).MinWidth(0).Ellipsis()
-		if item.FileKey != "" {
-			a.problemsRowMenu(c, p, msg.LabelFor(row), r.Key, item.FileKey, item.Line, item.Column, true)
-		}
+	ui.Row().Shrink(1).MinWidth(0).Items(ui.Center).Gap(ui.PageTheme().Metrics.GapItem).PadLeft(indent).Children(func() {
+		ui.Icon(icon).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(tint)
+		msg := ui.Text(item.Message).FontSize(treeFontSize).Color(a.colors.Text).Shrink(1).MinWidth(0).Ellipsis()
+		a.problemsRowMenu(p, msg.LabelFor(row), problemsRowMenuSpec{
+			rowKey:     r.Key,
+			fileKey:    item.FileKey,
+			copyText:   firstNonEmptyText(item.Message, a.problemsRowLabel(i)),
+			line:       item.Line,
+			column:     item.Column,
+			atPosition: true,
+		})
 		if item.Source != "" {
 			// The message gives way first; a source keeps its name up to a cap.
-			ui.Text(c, item.Source).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(0).MaxWidth(120).Ellipsis()
+			ui.Text(item.Source).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(0).MaxWidth(120).Ellipsis()
 		}
-		ui.Text(c, location).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(0)
+		ui.Text(location).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(0)
 	})
 }
 
-func (a *App) problemsRowMenu(c ui.C, p *project, target ui.Box, rowKey, fileKey string, line, column int, atPosition bool) {
-	ui.ContextMenu(c, target, func(menu *ui.MenuItems) {
+type problemsRowMenuSpec struct {
+	rowKey     string
+	fileKey    string
+	copyText   string
+	line       int
+	column     int
+	atPosition bool
+}
+
+func (a *App) problemsRowMenu(p *project, target ui.Box, spec problemsRowMenuSpec) {
+	ui.ContextMenu(target, func(menu *ui.MenuItems) {
 		lang := a.language()
 		menu.WidthRange(200, 280)
 		open := func(rightSplit bool, action string) {
-			c.After(func() {
+			ui.After(func() {
 				if a.project != p {
 					return
 				}
-				a.problems.selectRow(rowKey)
+				a.problems.selectRow(spec.rowKey)
 				a.performed(action, surfaceContextMenu)
 				switch {
-				case rightSplit && atPosition:
-					a.openFileAtPositionInRightSplit(p, fileKey, line, column)
+				case rightSplit && spec.atPosition:
+					a.openFileAtPositionInRightSplit(p, spec.fileKey, spec.line, spec.column)
 				case rightSplit:
-					a.openFileInRightSplit(p, fileKey)
-				case atPosition:
-					a.openFileAtPosition(p, fileKey, line, column)
+					a.openFileInRightSplit(p, spec.fileKey)
+				case spec.atPosition:
+					a.openFileAtPosition(p, spec.fileKey, spec.line, spec.column)
 				default:
-					a.openFile(p, fileKey)
+					a.openFile(p, spec.fileKey)
 				}
 			})
 		}
-		if menu.Item(i18n.Shared(lang, "git.jumpToSource")).Clicked() {
-			open(false, "workspace.problems.open")
+		if spec.fileKey != "" {
+			if menu.Item(i18n.Shared(lang, "git.jumpToSource")).Clicked() {
+				open(false, "workspace.problems.open")
+			}
+			if menu.Item(i18n.Shared(lang, "desktop.contextMenu.openInRightSplit")).Clicked() {
+				open(true, "workspace.problems.openInRightSplit")
+			}
+			if spec.atPosition {
+				canCodeActions := a.problemsCanShowCodeActions(p, spec.fileKey)
+				if menu.Item(i18n.Shared(lang, "desktop.editorMenu.codeActions")).Icon(a.actionIcon(actionicons.IntentionBulb)).Keys(gfx.ModifierAlt, "enter").Disabled(!canCodeActions).Clicked() {
+					ui.After(func() {
+						if a.project != p {
+							return
+						}
+						a.problems.selectRow(spec.rowKey)
+						a.showProblemsCodeActions(p, spec.fileKey, spec.line, spec.column)
+					})
+				}
+			}
+			menu.Separator()
 		}
-		if menu.Item(i18n.Shared(lang, "desktop.contextMenu.openInRightSplit")).Clicked() {
-			open(true, "workspace.problems.openInRightSplit")
+		if menu.Item(i18n.Shared(lang, "menu.copy")).Icon(a.actionIcon(actionicons.Copy)).Disabled(spec.copyText == "").Clicked() {
+			ui.After(func() {
+				if a.project != p {
+					return
+				}
+				a.problems.selectRow(spec.rowKey)
+				a.performed("workspace.problems.copy", surfaceContextMenu)
+				a.copyMenuText(spec.copyText)
+			})
+		}
+		if a.problems.grouping() != core.ProblemsGroupByNone && len(a.problems.result.Groups) > 0 {
+			menu.Separator()
+			if menu.Item(i18n.Shared(lang, "outline.expandAll")).Icon(a.actionIcon(actionicons.ExpandAll)).Clicked() {
+				ui.After(func() {
+					if a.project != p {
+						return
+					}
+					a.performed("workspace.problems.expandAll", surfaceContextMenu)
+					a.expandProblems(true)
+				})
+			}
+			if menu.Item(i18n.Shared(lang, "outline.collapseAll")).Icon(a.actionIcon(actionicons.CollapseAll)).Clicked() {
+				ui.After(func() {
+					if a.project != p {
+						return
+					}
+					a.performed("workspace.problems.collapseAll", surfaceContextMenu)
+					a.expandProblems(false)
+				})
+			}
 		}
 	})
 }
@@ -351,7 +420,7 @@ func (a *App) problemsRowMenu(c ui.C, p *project, target ui.Box, rowKey, fileKey
 // problemsScopeTabs declares the header's tabs, File and Project, each with the number of
 // problems it holds under the severity options, as IDEA's Problems tool window heads its tree.
 // The current file is the selected editor tab's.
-func (a *App) problemsScopeTabs(c ui.C) {
+func (a *App) problemsScopeTabs() {
 	v := &a.problems
 	lang := a.language()
 	labels := []string{problemsFileTabText(lang, v.fileCount), problemsProjectTabText(lang, v.projectCount)}
@@ -359,7 +428,7 @@ func (a *App) problemsScopeTabs(c ui.C) {
 	if v.project {
 		selected = 1
 	}
-	a.toolTabsWith(c, selected, labels, func(i int) { a.chooseProblemsScope(i == 1) })
+	a.toolTabsWith(selected, labels, func(i int) { a.chooseProblemsScope(i == 1) })
 }
 
 // problemsFileTabText is the File tab's name, followed by its number of problems when it holds any.

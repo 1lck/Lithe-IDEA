@@ -4,7 +4,7 @@
   "group": "命令与布局",
   "capability": "拖动、排序和隐藏工具窗口入口，调整停靠分组并恢复布局",
   "owner": "Workbench",
-  "verification": "把工具入口拖到左右及底部各组并组内排序；拖动时取消检查原位置保留；隐藏入口后从省略号列表恢复，右键取消隐藏只恢复按钮；重启检查位置、显隐和尺寸。",
+  "verification": "把工具入口拖到左、右及底部各组并在组内排序。把标题栏按钮拖到空组，检查预览和落点一致。在没有目标的区域松开或取消，检查原位置保留。隐藏入口后从省略号列表恢复，右键取消隐藏只恢复按钮。重启检查位置、显隐和尺寸。",
   "notes": "停靠布局保存在全局工作台布局文件，尚未按每个工作区分别恢复；设置、搜索和调试按钮也可在标题栏与侧栏间移动。",
   "macos": {
     "implementationStatus": "partial",
@@ -14,6 +14,8 @@
       "desktop/internal/workbench/dockdrag.go",
       "desktop/internal/workbench/chrome_view.go",
       "desktop/internal/workbench/shell.go",
+      "desktop/internal/workbench/root.go",
+      "desktop/internal/workbench/app_test.go",
       "desktop/internal/workbench/title_stripe_test.go"
     ]
   },
@@ -25,6 +27,8 @@
       "desktop/internal/workbench/dockdrag.go",
       "desktop/internal/workbench/chrome_view.go",
       "desktop/internal/workbench/shell.go",
+      "desktop/internal/workbench/root.go",
+      "desktop/internal/workbench/app_test.go",
       "desktop/internal/workbench/title_stripe_test.go"
     ]
   },
@@ -36,6 +40,8 @@
       "desktop/internal/workbench/dockdrag.go",
       "desktop/internal/workbench/chrome_view.go",
       "desktop/internal/workbench/shell.go",
+      "desktop/internal/workbench/root.go",
+      "desktop/internal/workbench/app_test.go",
       "desktop/internal/workbench/title_stripe_test.go"
     ]
   },

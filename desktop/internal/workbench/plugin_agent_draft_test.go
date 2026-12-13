@@ -74,8 +74,8 @@ func exercisePluginDraft(t *testing.T, open func(testing.TB, Options) *harness, 
 	h.sendNamed("Explain diagnostic")
 	h.await("draft review again", func() bool { return h.shows(prepare) })
 	h.sendNamed(prepare)
-	h.await("draft in editor", func() bool { return a.currentConversation() != nil })
-	c := a.currentConversation()
+	h.await("draft in editor", func() bool { return a.selectedAgentTab(p.docs.group) != nil })
+	c := a.selectedAgentTab(p.docs.group)
 	if c.prompt != "Look at the error." || c.tab == 0 || client.count("agents.prompt") != 0 || client.count("agents.start") != 1 {
 		t.Fatalf("draft %q, tab %d, CLI calls %d", c.prompt, c.tab, client.count("agents.prompt"))
 	}

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -11,13 +12,86 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
-func TestAppendInfoExcludeUsesCorePlan(t *testing.T) {
+func TestAppendIgnoreFileRejectsSymlinks(t *testing.T) {
+	for _, when := range []string{"existing", "dangling", "after read", "before creation"} {
+		t.Run(when, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), ".gitignore")
+			target := filepath.Join(t.TempDir(), "outside")
+			if when != "dangling" {
+				if err := os.WriteFile(target, []byte("# untouched\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			link := func() {
+				t.Helper()
+				if err := os.Symlink(target, file); err != nil {
+					t.Skipf("cannot create symlink: %v", err)
+				}
+			}
+			switch when {
+			case "existing", "dangling":
+				link()
+			case "after read":
+				if err := os.WriteFile(file, []byte("# untouched\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := appendIgnoreFile(file, func([]byte) (string, error) {
+				switch when {
+				case "existing", "dangling":
+					t.Fatal("planned an append through a link")
+				case "after read":
+					if err := os.Remove(file); err != nil {
+						t.Fatal(err)
+					}
+				}
+				link()
+				return "/out\n", nil
+			})
+			if err == nil {
+				t.Fatal("accepted a symbolic link")
+			}
+			if got, err := os.Readlink(file); err != nil || got != target {
+				t.Fatalf("link changed: %q, %v", got, err)
+			}
+			data, err := os.ReadFile(target)
+			if when == "dangling" {
+				if !os.IsNotExist(err) {
+					t.Fatalf("dangling target: %q, %v", data, err)
+				}
+			} else if err != nil || string(data) != "# untouched\n" {
+				t.Fatalf("link target changed: %q, %v", data, err)
+			}
+		})
+	}
+}
+
+func TestAppendIgnoreFilePreservesConcurrentEdit(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "exclude")
+	if err := os.WriteFile(file, []byte("# original\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := appendIgnoreFile(file, func([]byte) (string, error) {
+		if err := os.WriteFile(file, []byte("# concurrent\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return "/out\n", nil
+	})
+	if err == nil {
+		t.Fatal("accepted a stale ignore plan")
+	}
+	if got, err := os.ReadFile(file); err != nil || string(got) != "# concurrent\n" {
+		t.Fatalf("concurrent edit changed: %q, %v", got, err)
+	}
+}
+
+func TestAppendIgnoreFileUsesCorePlan(t *testing.T) {
 	commonDir := t.TempDir()
 	file := filepath.Join(commonDir, "info", "exclude")
 	client := core.NewClient()
 	exclude := func(path string) {
 		t.Helper()
-		if err := appendInfoExclude(commonDir, func(existing []byte) (string, error) {
+		if err := appendIgnoreFile(file, func(existing []byte) (string, error) {
 			return client.GitLocalExcludePlan(t.Context(), path, existing, false)
 		}); err != nil {
 			t.Fatalf("exclude %q: %v", path, err)
@@ -141,5 +215,112 @@ func TestExcludeLocallyRespectsRepositoryIgnoreCase(t *testing.T) {
 				t.Fatalf("info/exclude after repeated excludeLocally = %q, want %q", string(gotAgain), tc.wantExclude)
 			}
 		})
+	}
+}
+
+func TestAddToGitignoreReportsNestedNegation(t *testing.T) {
+	requireTestGit(t)
+	dir := newTestRepository(t)
+	if err := os.Mkdir(filepath.Join(dir, "reports"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const nested = "reports/.gitignore"
+	const target = "reports/keep.log"
+	for name, text := range map[string]string{nested: "!keep.log\n", target: "log\n", ".gitignore": "# kept\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitRun(t, dir, "add", ".gitignore", nested)
+	gitRun(t, dir, "commit", "-m", "keep the report")
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openCommit(dir)
+	h.app.addToGitignore(p, core.GitChange{Path: target, Untracked: true})
+	h.await("conflicting ignore file named in failure", func() bool {
+		for _, n := range h.app.notifications.list {
+			if n.kind == ui.ToastError && strings.Contains(n.text, nested) {
+				return true
+			}
+		}
+		return false
+	})
+	h.settle()
+	if got := gitRun(t, dir, "diff", "HEAD", "--", ".gitignore", nested); got != "" {
+		t.Fatalf("changed ignore files despite negation: %s", got)
+	}
+	if got := gitRun(t, dir, "ls-files", "--others", "--exclude-standard", "--", target); got != target {
+		t.Fatalf("untracked report = %q, want %q", got, target)
+	}
+}
+
+func TestIgnoreOverridesFollowDirectoryPrecedence(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "a", "b"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	client := core.NewClient()
+	for _, tc := range []struct {
+		name, parent, child string
+		blocked             bool
+	}{
+		{"anchored parent", "!/b/*.log\n", "# unrelated\n", true},
+		{"child wins", "!*.log\n", "*.log\n", false},
+		{"unrelated negation", "!other.log\n", "!/b/file.log\n", false},
+		{"last match wins", "", "!*.log\n/file.log\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for dir, rules := range map[string]string{"a": tc.parent, "a/b": tc.child} {
+				if err := os.WriteFile(filepath.Join(root, dir, ".gitignore"), []byte(rules), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := checkIgnoreOverrides(t.Context(), client, nil, root, "a/b/file.log", true, false)
+			if (err != nil) != tc.blocked || err != nil && !strings.Contains(err.Error(), "a/.gitignore") {
+				t.Fatalf("override error = %v, want blocked = %v", err, tc.blocked)
+			}
+		})
+	}
+}
+
+// TestAddToGitignoreAppendsToRootGitignore adds an untracked file to the repository's root
+// .gitignore once, keeping what the file held, and Git stops listing it.
+func TestAddToGitignoreAppendsToRootGitignore(t *testing.T) {
+	requireTestGit(t)
+	dir := newTestRepository(t)
+	ignore := filepath.Join(dir, ".gitignore")
+	if err := os.WriteFile(ignore, []byte("# kept"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "add", ".gitignore")
+	gitRun(t, dir, "commit", "-m", "ignore file")
+	if err := os.MkdirAll(filepath.Join(dir, "out"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "out", "build.log"), []byte("log\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openCommit(dir)
+	add := func() {
+		t.Helper()
+		generation := p.gitStatusGeneration.Load()
+		h.app.addToGitignore(p, core.GitChange{Path: "out/", Untracked: true})
+		h.await("the .gitignore append and status reload", func() bool {
+			read := p.currentGitStatusRead()
+			return p.gitStatusGeneration.Load() > generation && read != nil && read.completed
+		})
+		h.settle()
+	}
+	add()
+	add()
+	data, err := os.ReadFile(ignore)
+	if err != nil || string(data) != "# kept\n/out/\n" {
+		t.Fatalf(".gitignore is %q, %v; want the old line and /out/ once", data, err)
+	}
+	if exclude, _ := os.ReadFile(filepath.Join(dir, ".git", "info", "exclude")); strings.Contains(string(exclude), "/out/") {
+		t.Fatal("Add to .gitignore wrote info/exclude")
+	}
+	if got := gitRun(t, dir, "ls-files", "--others", "--exclude-standard", "--", "out"); got != "" {
+		t.Fatalf("Git still lists %q as untracked", got)
 	}
 }

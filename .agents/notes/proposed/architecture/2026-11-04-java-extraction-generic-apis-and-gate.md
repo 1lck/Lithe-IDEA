@@ -33,7 +33,7 @@ Java、Maven、Gradle、JDT、Spring、MyBatis 的业务已经全部迁到插件
 
 ### 一、通用能力对应计划条目，不新增编号
 
-下表列出迁移依赖的通用能力。“旧路径”列是迁移前宿主或 Core 中写死的实现，已经迁出，不再存在于 `desktop/` 或 Core 生产代码中。通用接口的当前实现状态以[macOS 插件 API 计划](../../../../docs/development/macos-plugin-api-plan.md)为准。
+下表列出迁移依赖的通用能力。“旧路径”列是迁移前宿主或 Core 中写死的实现，已经迁出，不再存在于 `desktop/` 或 Core 生产代码中。编号见[原计划索引](../../../../docs/development/macos-plugin-api-plan.md)。通用接口的实施状态查桌面端所固定修订的 Core API 总表及真实宿主接入。
 
 | 计划条目 | 通用能力 | 迁移前写死的旧路径（已删除） |
 | --- | --- | --- |

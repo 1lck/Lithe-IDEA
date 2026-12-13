@@ -86,8 +86,10 @@ installed_package_workflows=(
     desktop/internal/workbench/file_type_mappings_test.go:TestFileTypeMappingsStayOutsideInstalledPackage
     desktop/internal/workbench/welcome_recent_test.go:TestRecentProjectsLeaveInstalledPackageUnchanged
     desktop/internal/workbench/workspace_session_test.go:TestWorkspaceSessionLeavesInstalledPackageUnchanged
+    desktop/internal/workbench/layout_memory_installed_package_test.go:TestLayoutMemoryLeavesInstalledPackageUnchanged
     desktop/internal/workbench/ai_window_test.go:TestAgentLibraryLeavesInstalledPackageUnchanged
     desktop/internal/workbench/ai_window_test.go:TestAgentUsageDataLeavesInstalledPackageUnchanged
+    desktop/internal/workbench/agents_history_actions_test.go:TestAgentArchiveLeavesInstalledPackageUnchanged
     desktop/internal/workbench/git_patch_test.go:TestGitPatchNativePickersPreserveBytesAndFilters
 )
 for workflow in $installed_package_workflows; do

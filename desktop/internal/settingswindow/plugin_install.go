@@ -163,7 +163,7 @@ func (w *window) dismissPluginInstall() {
 	w.dismissUpdateAll()
 }
 
-func (w *window) pluginInstallModal(c ui.C) {
+func (w *window) pluginInstallModal() {
 	dialog := w.install
 	if dialog == nil {
 		return
@@ -202,54 +202,54 @@ func (w *window) pluginInstallModal(c ui.C) {
 	if outcome == pluginInstallFailed {
 		title = i18n.Shared(language, "desktop.marketplace.installFailed")
 	}
-	closed := ui.Modal(c, &dialog.open, title,
+	closed := ui.Modal(&dialog.open, title,
 		ui.ModalSpec{Width: 620, Description: description}, func() {
-			ui.Column(c).FillWidth().Gap(8).Children(func() {
+			ui.Column().FillWidth().Gap(8).Children(func() {
 				switch {
 				case outcome == pluginInstallSucceeded:
-					ui.Wrap(c, i18n.Shared(language, "desktop.marketplace.installCompleteHelp"))
+					ui.Wrap(i18n.Shared(language, "desktop.marketplace.installCompleteHelp"))
 				case dialog.download != nil:
-					ui.Wrap(c, i18n.Shared(language, "desktop.marketplace.downloadPrompt"))
+					ui.Wrap(i18n.Shared(language, "desktop.marketplace.downloadPrompt"))
 				case outcome == pluginInstallFailed:
-					ui.Wrap(c, pluginInstallFailureText(language, dialog.failure.Load())).Color(w.pal.danger)
+					ui.Wrap(pluginInstallFailureText(language, dialog.failure.Load())).Color(w.pal.danger)
 					if preparingRuntime {
-						ui.Wrap(c, i18n.Shared(language, "desktop.marketplace.runtimeFailureHelp"))
+						ui.Wrap(i18n.Shared(language, "desktop.marketplace.runtimeFailureHelp"))
 					}
 				case review != nil && !committing:
-					renderPluginInstallReviewConsent(c, language, &dialog.expanded, &dialog.details, review)
+					renderPluginInstallReviewConsent(language, &dialog.expanded, &dialog.details, review)
 				default:
-					renderPluginInstallProgress(c, language, progress, committing, dialog.marketplace)
+					renderPluginInstallProgress(language, progress, committing, dialog.marketplace)
 				}
 			})
 		}, func() {
 			if outcome == pluginInstallSucceeded {
-				cancelled = ui.Button(c, i18n.Shared(language, "ui.done")).Clicked()
+				cancelled = ui.Button(i18n.Shared(language, "ui.done")).Primary().Clicked()
 				return
 			}
 			if outcome == pluginInstallFailed {
-				cancelled = ui.Button(c, i18n.Shared(language, "ui.close")).Outline().Clicked()
-				retried = ui.Button(c, i18n.Shared(language, "ui.retry")).Disabled(dialog.retry == nil).Clicked()
+				cancelled = ui.Button(i18n.Shared(language, "ui.close")).Outline().Clicked()
+				retried = ui.Button(i18n.Shared(language, "ui.retry")).Primary().Disabled(dialog.retry == nil).Clicked()
 				return
 			}
 			if committing && !preparingRuntime {
 				return
 			}
-			cancelled = ui.Button(c, i18n.Shared(language, "desktop.marketplace.cancel")).Outline().Clicked()
+			cancelled = ui.Button(i18n.Shared(language, "desktop.marketplace.cancel")).Outline().Clicked()
 			if dialog.download != nil {
-				downloadConfirmed = ui.Button(c, i18n.Shared(language, "native.download")).AutoFocus().Clicked()
+				downloadConfirmed = ui.Button(i18n.Shared(language, "native.download")).Primary().AutoFocus().Clicked()
 			} else if review != nil && !committing {
-				confirmed = ui.Button(c, i18n.Shared(language, "desktop.marketplace.confirmInstall")).AutoFocus().Clicked()
+				confirmed = ui.Button(i18n.Shared(language, "desktop.marketplace.confirmInstall")).Primary().AutoFocus().Clicked()
 			}
 		})
 	switch {
 	case retried:
-		c.After(func() {
+		ui.After(func() {
 			if w.install == dialog && dialog.retry != nil {
 				dialog.retry()
 			}
 		})
 	case downloadConfirmed:
-		c.After(func() {
+		ui.After(func() {
 			if w.install == dialog && dialog.download != nil {
 				start := dialog.download
 				dialog.download = nil
@@ -257,15 +257,15 @@ func (w *window) pluginInstallModal(c ui.C) {
 			}
 		})
 	case confirmed:
-		c.After(func() {
+		ui.After(func() {
 			close(dialog.approved)
 		})
 	case closed || cancelled:
-		c.After(w.dismissPluginInstall)
+		ui.After(w.dismissPluginInstall)
 	}
 }
 
-func renderPluginInstallProgress(c ui.C, language i18n.Language, progress *pluginInstallProgress, committing, fromMarketplace bool) {
+func renderPluginInstallProgress(language i18n.Language, progress *pluginInstallProgress, committing, fromMarketplace bool) {
 	label := i18n.Shared(language, "native.loading")
 	determinate := false
 	var fraction float32
@@ -294,29 +294,29 @@ func renderPluginInstallProgress(c ui.C, language i18n.Language, progress *plugi
 	case fromMarketplace:
 		label = i18n.Shared(language, "desktop.marketplace.connecting")
 	}
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		ui.Text(c, label)
+	ui.Column().FillWidth().Gap(8).Children(func() {
+		ui.Text(label)
 		if determinate {
-			ui.Progress(c, fraction).FillWidth()
+			ui.Progress(fraction).FillWidth()
 		} else {
-			ui.Progress(c, 0).Indeterminate().FillWidth()
+			ui.Progress(0).Indeterminate().FillWidth()
 		}
 	})
 }
 
-func renderPluginInstallReviewConsent(c ui.C, language i18n.Language, expanded *bool, details *ui.ListState, review *pluginInstallReview) {
-	ui.Wrap(c, i18n.Shared(language, "desktop.marketplace.reviewConsent"))
+func renderPluginInstallReviewConsent(language i18n.Language, expanded *bool, details *ui.ListState, review *pluginInstallReview) {
+	ui.Wrap(i18n.Shared(language, "desktop.marketplace.reviewConsent"))
 	shown := *review
 	if len(review.programs) > 0 {
 		label := i18n.SharedFormat(language, "desktop.marketplace.programDetails", map[string]string{"count": strconv.Itoa(len(review.programs))})
-		if ui.Button(c, label).Outline().Clicked() {
+		if ui.Button(label).Outline().Clicked() {
 			*expanded = !*expanded
 		}
 		if !*expanded {
 			shown.programs = nil
 		}
 	}
-	pluginInstallReviewBody(c, language, details, &shown)
+	pluginInstallReviewBody(language, details, &shown)
 }
 
 // RuntimeProgressText formats preparation progress for installation and startup UI.
@@ -324,12 +324,12 @@ func RuntimeProgressText(language i18n.Language, progress pluginruntime.Progress
 	return commandinstall.ProgressText(language, progress)
 }
 
-func pluginInstallReviewBody(c ui.C, language i18n.Language, details *ui.ListState, review *pluginInstallReview) {
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
+func pluginInstallReviewBody(language i18n.Language, details *ui.ListState, review *pluginInstallReview) {
+	ui.Column().FillWidth().Gap(8).Children(func() {
 		permissions := i18n.Shared(language, "desktop.marketplace.reviewPermissions")
 		if len(review.permissions) == 0 && len(review.programs) == 0 {
-			ui.Text(c, permissions).FontSize(13).Bold()
-			ui.Wrap(c, i18n.Shared(language, "desktop.marketplace.reviewEmpty")).FontSize(12).Muted()
+			ui.Text(permissions).FontSize(13).Bold()
+			ui.Wrap(i18n.Shared(language, "desktop.marketplace.reviewEmpty")).FontSize(12).Muted()
 			return
 		}
 		programs := i18n.Shared(language, "desktop.marketplace.reviewPrograms")
@@ -350,20 +350,20 @@ func pluginInstallReviewBody(c ui.C, language i18n.Language, details *ui.ListSta
 				return review.programs[index-programHeading-1]
 			}
 		}
-		ui.List(c, details, rows, func(row ui.ListRow) {
+		ui.List(details, rows, func(row ui.ListRow) {
 			row.Element.PadY(3).PadRight(12).Children(func() {
 				label := details.Label(row.Index)
 				switch {
 				case row.Index == 0 || row.Index == programHeading:
-					ui.Text(row.C, label).FontSize(13).Bold()
+					ui.Text(label).FontSize(13).Bold()
 				case row.Index < programHeading:
 					description := permissionDescription(language, label)
 					if description != "" {
-						ui.Wrap(row.C, description).FontSize(12).FillWidth()
+						ui.Wrap(description).FontSize(12).FillWidth()
 					}
-					ui.Wrap(row.C, label).FontSize(11).Mono().Muted().FillWidth()
+					ui.Wrap(label).FontSize(11).Mono().Muted().FillWidth()
 				default:
-					ui.Wrap(row.C, label).FontSize(11).Mono().Muted().FillWidth()
+					ui.Wrap(label).FontSize(11).Mono().Muted().FillWidth()
 				}
 			})
 		}).Scrollbars().Label(i18n.Shared(language, "desktop.marketplace.reviewTitle")).FillWidth().MaxHeight(pluginReviewMaxDetailsHeight)

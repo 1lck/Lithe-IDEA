@@ -191,8 +191,8 @@ func (p *logGraphArrowPainters) endFrame() {
 // drawLogGraphArrows gives each arrow its own primary action and shares the row's
 // context menu so a secondary click on the graph still opens the commit menu.
 func (a *App) drawLogGraphArrows(p *project, row ui.ListRow, graphRow core.GraphRow, menu func(*ui.MenuItems)) {
-	c := row.C
-	canvas := c.Canvas()
+
+	canvas := ui.Canvas()
 	v := &a.logView
 	m := newGraphMetrics(canvas.PixelScale())
 	var arrowArea ui.Box
@@ -208,7 +208,7 @@ func (a *App) drawLogGraphArrows(p *project, row ui.ListRow, graphRow core.Graph
 		}
 		if arrowArea == (ui.Box{}) {
 			center, headRadius = m.marker(graphRow)
-			arrowArea = ui.Slot(c).Absolute().Left(v.root.offset()).Right(v.metadataWidth(canvas)).Top(0).Height(logRowHeight).Clip()
+			arrowArea = ui.Slot().Absolute().Left(v.root.offset()).Right(v.metadataWidth(canvas)).Top(0).Height(logRowHeight).Clip()
 		}
 		shape := newGraphArrowShape(m, edge, center, headRadius)
 		bounds := shape.bounds
@@ -217,7 +217,8 @@ func (a *App) drawLogGraphArrows(p *project, row ui.ListRow, graphRow core.Graph
 		}
 		arrowArea.Children(func() {
 			key, tip := a.logGraphArrowTip(p, target, edge)
-			id := ui.ID(c.Key(key))
+			ui.Key(key)
+			id := ui.ID()
 			if canvas.Hovered() == id {
 				v.hoveredGraphArrow = logGraphArrowHighlight{row.Index + 1, i}
 			}
@@ -226,10 +227,10 @@ func (a *App) drawLogGraphArrows(p *project, row ui.ListRow, graphRow core.Graph
 			}
 			// Give the slot an identity for click, tooltip and menu routing. Emit
 			// its hit during drawing, when the list and column clips are known.
-			button := ui.Slot(c).Absolute().Left(bounds.X).Top(bounds.Y).Size(bounds.Width, bounds.Height)
+			button := ui.Slot().Absolute().Left(bounds.X).Top(bounds.Y).Size(bounds.Width, bounds.Height)
 			button.N().ID = id
 			button.Tooltip(tip).TooltipOn(ui.TooltipRight).Draw(v.arrowPainters.painter(shape, id, tip))
-			ui.ContextMenu(c, button, menu)
+			ui.ContextMenu(button, menu)
 			clicked, pressed := button.Clicked(), canvas.Pressed() == id
 			if !clicked && !pressed {
 				return
@@ -239,7 +240,7 @@ func (a *App) drawLogGraphArrows(p *project, row ui.ListRow, graphRow core.Graph
 				v.pressedGraphArrow = press
 			}
 			if clicked && (canvas.ClickedByKey(id) || v.pressedGraphArrow == press) {
-				c.After(func() { a.jumpLogGraphArrow(p, edge.TargetHash) })
+				ui.After(func() { a.jumpLogGraphArrow(p, edge.TargetHash) })
 			}
 		})
 	}

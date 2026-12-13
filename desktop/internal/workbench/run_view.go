@@ -8,6 +8,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/textview"
 )
 
 const (
@@ -31,22 +32,26 @@ const (
 // tab's execution tree beside the selected execution's console, with rerun and stop on the left
 // and the console's own actions on its right. While the Output tab is selected the body shows the
 // plugins' output channels instead (pluginOutputView).
-func (a *App) runView(c ui.C, p *project) {
-	body := ui.Column(c).Fill().Background(a.colors.Editor)
+func (a *App) runView(p *project) {
+	body := ui.Column().Fill().Background(a.colors.Editor)
 	if p.runShowsOutput() {
-		body.Children(func() { a.pluginOutputView(c.Part("pluginOutput"), p) })
+		body.Children(func() {
+			ui.Part("pluginOutput")
+			a.pluginOutputView(p)
+		})
 		return
 	}
 	tab, run, ok := p.activeRunTab()
 	if !ok || run == nil {
-		body.Children(func() { a.panelMessage(c, a.text.Run.Empty, a.colors.Subtle) })
+		body.Children(func() { a.panelMessage(a.text.Run.Empty, a.colors.Subtle) })
 		return
 	}
 	body.Children(func() {
-		ui.Row(c).Fill().Clip().Children(func() {
-			a.runToolbar(c, p, run)
-			ui.Divider(c)
-			a.runPanes(c.Key(tab.key), p, tab, run)
+		ui.Row().Fill().Clip().Children(func() {
+			a.runToolbar(p, run)
+			ui.Divider()
+			ui.Key(tab.key)
+			a.runPanes(p, tab, run)
 		})
 	})
 }
@@ -54,7 +59,7 @@ func (a *App) runView(c ui.C, p *project) {
 // runSessionTabs declares the header's tabs: one aggregated tab per plugin group and one tab per
 // standalone or user-detached execution, oldest first. A click selects the tab; a finished tab's
 // × closes its sessions; tabs can be dragged to reorder or merge back into their plugin group.
-func (a *App) runSessionTabs(c ui.C, p *project) {
+func (a *App) runSessionTabs(p *project) {
 	tabs, shown := p.runTabs(), p.activeRun()
 	outputs, outputOn := p.workflow.outputTab(), p.runShowsOutput()
 	count := len(tabs)
@@ -63,14 +68,14 @@ func (a *App) runSessionTabs(c ui.C, p *project) {
 	}
 	places := &a.dnd.runPlaces
 	places.beginTabs()
-	ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Height(panelHeaderHeight).Items(ui.Center).Gap(2).Clip().
+	ui.Row().Grow(1).Shrink(1).MinWidth(0).Height(panelHeaderHeight).Items(ui.Center).Gap(2).Clip().
 		Draw(func(d *ui.DrawContext) {
 			places.tabBar = d.Rect
 		}).
 		Children(func() {
 			for index, tab := range tabs {
 				tab := tab
-				k := c.Key(tab.key)
+				ui.Key(tab.key)
 				on := !outputOn && shown != nil && tab.contains(shown.id)
 				running := tab.anyRunning()
 				remote := tab.anyRemote()
@@ -79,7 +84,7 @@ func (a *App) runSessionTabs(c ui.C, p *project) {
 				if remote {
 					tooltip += "\n" + i18n.Shared(a.language(), "desktop.run.remote.badgeHelp")
 				}
-				chipID := ui.ID(k)
+				chipID := ui.ID()
 				firstID := ""
 				if len(tab.entries) > 0 {
 					firstID = tab.entries[0].id
@@ -98,7 +103,7 @@ func (a *App) runSessionTabs(c ui.C, p *project) {
 					detached:       tab.detached,
 					firstSessionID: firstID,
 				})
-				chip := ui.Row(k).Height(rowHeight).Shrink(1).MinWidth(0).Items(ui.Center).Gap(6).PadX(toolTabPad).
+				chip := ui.Row().Height(rowHeight).Shrink(1).MinWidth(0).Items(ui.Center).Gap(6).PadX(toolTabPad).
 					Radius(a.theme.Metrics.RadiusItem()).
 					HitWith(chipID, tab.label, gfx.HitOptions{
 						Role: gfx.RoleTab, Cursor: gfx.PointerCursorHand, Selected: on,
@@ -126,53 +131,56 @@ func (a *App) runSessionTabs(c ui.C, p *project) {
 				}
 				var closeButton ui.Box
 				chip.Children(func() {
-					a.runTabStatusMark(k, tab, terminalChipIcon)
-					text := ui.Text(c, tab.label).Ellipsis().Shrink(1)
+					a.runTabStatusMark(tab, terminalChipIcon)
+					text := ui.Text(tab.label).Ellipsis().Shrink(1)
 					if on {
 						text.Color(a.colors.Text)
 					} else {
 						text.Color(a.colors.Subtle).StateFrom(chip).Hover(ui.Look{}.Color(a.colors.Text))
 					}
 					if remote {
-						a.runTabBadge(k.Part("host"), i18n.Shared(a.language(), "desktop.run.remote.badge"), on)
+						ui.Part("host")
+						a.runTabBadge(i18n.Shared(a.language(), "desktop.run.remote.badge"), on)
 					}
 					if portRun != nil {
-						a.runTabPortBadge(k.Part("ports"), portRun, on)
+						ui.Part("ports")
+						a.runTabPortBadge(portRun, on)
 					}
 					if running {
 						return
 					}
-					cc := k.Part("close")
-					closeButton = ui.Row(cc).Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
+					ui.Part("close")
+					closeButton = ui.Row().Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
 						Radius(a.theme.Metrics.RadiusItem()).
-						HitWith(ui.ID(cc), a.text.Run.CloseSession, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
+						HitWith(ui.ID(), a.text.Run.CloseSession, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
 						Hover(ui.Look{}.Background(a.colors.Hover)).Pressed(ui.Look{}.Background(a.colors.Active))
 					closeButton.Children(func() {
-						ui.Icon(cc, icons.X).Size(terminalCloseIcon, terminalCloseIcon).Color(a.colors.Subtle).
+						ui.Icon(icons.X).Size(terminalCloseIcon, terminalCloseIcon).Color(a.colors.Subtle).
 							StateFrom(closeButton).Hover(ui.Look{}.Color(a.colors.Text))
 					})
 				})
 				if tab.detached && tab.groupID != "" {
-					ui.ContextMenu(k, chip, func(menu *ui.MenuItems) {
+					ui.ContextMenu(chip, func(menu *ui.MenuItems) {
 						if menu.Item(a.text.Run.MergeIntoGroup).Clicked() {
-							c.After(func() { p.mergeRunSessions(firstID) })
+							ui.After(func() { p.mergeRunSessions(firstID) })
 						}
 						if !running && menu.Item(a.text.Run.CloseSession).Clicked() {
-							c.After(func() { p.closeRunTab(tab) })
+							ui.After(func() { p.closeRunTab(tab) })
 						}
 					})
 				}
 				switch {
 				case !running && closeButton.Clicked():
-					c.After(func() { p.closeRunTab(tab) })
+					ui.After(func() { p.closeRunTab(tab) })
 				case chip.Clicked():
-					c.After(func() { p.selectRunTab(tab) })
+					ui.After(func() { p.selectRunTab(tab) })
 				}
 			}
 			if outputs {
-				a.runOutputTab(c.Part("pluginOutput"), p, outputOn, count)
+				ui.Part("pluginOutput")
+				a.runOutputTab(p, outputOn, count)
 			}
-			ui.Spacer(c)
+			ui.Spacer()
 		})
 }
 
@@ -187,11 +195,11 @@ func (p *project) runShowsOutput() bool {
 // (pluginOutputView), selecting an execution's tab shows that execution again
 // (project.selectRun), and its × puts the tab away until a plugin creates or shows a channel
 // again; the channels stay. It is the last of count tabs.
-func (a *App) runOutputTab(c ui.C, p *project, on bool, count int) {
+func (a *App) runOutputTab(p *project, on bool, count int) {
 	label := a.text.Tools.Output
-	chip := ui.Row(c).Height(rowHeight).Shrink(1).MinWidth(0).Items(ui.Center).Gap(6).PadSides(0, 2, 0, toolTabPad).
+	chip := ui.Row().Height(rowHeight).Shrink(1).MinWidth(0).Items(ui.Center).Gap(6).PadSides(0, 2, 0, toolTabPad).
 		Radius(a.theme.Metrics.RadiusItem()).
-		HitWith(ui.ID(c), label, gfx.HitOptions{
+		HitWith(ui.ID(), label, gfx.HitOptions{
 			Role: gfx.RoleTab, Cursor: gfx.PointerCursorHand, Selected: on,
 			PosInSet: int32(count), SetSize: int32(count),
 		}).
@@ -203,31 +211,31 @@ func (a *App) runOutputTab(c ui.C, p *project, on bool, count int) {
 	}
 	var closeButton ui.Box
 	chip.Children(func() {
-		ui.Icon(c, icons.FileText).Size(terminalChipIcon, terminalChipIcon).Shrink(0).Color(a.colors.Subtle)
-		text := ui.Text(c, label).Ellipsis().Shrink(1)
+		ui.Icon(icons.FileText).Size(terminalChipIcon, terminalChipIcon).Shrink(0).Color(a.colors.Subtle)
+		text := ui.Text(label).Ellipsis().Shrink(1)
 		if on {
 			text.Color(a.colors.Text)
 		} else {
 			text.Color(a.colors.Subtle).StateFrom(chip).Hover(ui.Look{}.Color(a.colors.Text))
 		}
-		cc := c.Part("close")
-		closeButton = ui.Row(cc).Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
+		ui.Part("close")
+		closeButton = ui.Row().Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
 			Radius(a.theme.Metrics.RadiusItem()).
-			HitWith(ui.ID(cc), a.text.Editor.CloseTab, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
+			HitWith(ui.ID(), a.text.Editor.CloseTab, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
 			Hover(ui.Look{}.Background(a.colors.Hover)).Pressed(ui.Look{}.Background(a.colors.Active))
 		closeButton.Children(func() {
-			ui.Icon(cc, icons.X).Size(terminalCloseIcon, terminalCloseIcon).Color(a.colors.Subtle).
+			ui.Icon(icons.X).Size(terminalCloseIcon, terminalCloseIcon).Color(a.colors.Subtle).
 				StateFrom(closeButton).Hover(ui.Look{}.Color(a.colors.Text))
 		})
 	})
 	switch {
 	case closeButton.Clicked():
-		c.After(func() {
+		ui.After(func() {
 			a.performed("run.output.hide", surfaceButton)
 			p.workflow.shown, p.workflow.hidden = false, true
 		})
 	case chip.Clicked():
-		c.After(func() {
+		ui.After(func() {
 			a.performed("run.output.show", surfaceButton)
 			p.workflow.shown = true
 		})
@@ -238,13 +246,15 @@ func (a *App) runOutputTab(c ui.C, p *project, on bool, count int) {
 // puts them: rerun, in green, which starts an ended execution again, and stop, in red, while it
 // runs. A host's execution reruns only while no other one runs, since the window runs one at a
 // time; a stop asked of a host's execution already stopping forces it.
-func (a *App) runToolbar(c ui.C, p *project, run *runEntry) {
-	ui.Column(c).FillHeight().Shrink(0).Gap(2).Pad(4).Children(func() {
-		if a.runToolButton(c.Part("rerun"), a.text.Run.Rerun, icons.RotateCcw, a.colors.Success, run.running || !p.runRerunnable(run)) {
-			c.After(func() { a.rerunRun(p, run) })
+func (a *App) runToolbar(p *project, run *runEntry) {
+	ui.Column().FillHeight().Shrink(0).Gap(2).Pad(4).Children(func() {
+		ui.Part("rerun")
+		if a.runToolButton(a.text.Run.Rerun, icons.RotateCcw, a.colors.Success, run.running || !p.runRerunnable(run)) {
+			ui.After(func() { a.rerunRun(p, run) })
 		}
-		if a.runToolButton(c.Part("stop"), a.runStopLabel(run), icons.Square, a.theme.Danger, !run.running) {
-			c.After(func() { a.stopRun(p, run) })
+		ui.Part("stop")
+		if a.runToolButton(a.runStopLabel(run), icons.Square, a.theme.Danger, !run.running) {
+			ui.After(func() { a.stopRun(p, run) })
 		}
 	})
 }
@@ -268,23 +278,23 @@ func (a *App) runStopLabel(run *runEntry) string {
 // rerun and stop, dimmed and inert while disabled, and naming the action when the pointer rests
 // on it. It reports a click. Viva's icon buttons draw their icon in the text color, so the
 // toolbars draw their own.
-func (a *App) runToolButton(c ui.C, label string, icon gfx.Icon, tint gfx.Color, disabled bool) bool {
-	return a.runToolIcon(c, label, icon, tint, false, disabled, gfx.HitOptions{Role: gfx.RoleButton, Disabled: disabled})
+func (a *App) runToolButton(label string, icon gfx.Icon, tint gfx.Color, disabled bool) bool {
+	return a.runToolIcon(label, icon, tint, false, disabled, gfx.HitOptions{Role: gfx.RoleButton, Disabled: disabled})
 }
 
 // runToolToggle declares a switch of the Run window's toolbars, which keeps the background the
 // Git console's switches take while it is on. It reports a click.
-func (a *App) runToolToggle(c ui.C, label string, icon gfx.Icon, on bool) bool {
-	return a.runToolIcon(c, label, icon, a.colors.Text, on, false, gfx.HitOptions{Role: gfx.RoleSwitch, Checked: on})
+func (a *App) runToolToggle(label string, icon gfx.Icon, on bool) bool {
+	return a.runToolIcon(label, icon, a.colors.Text, on, false, gfx.HitOptions{Role: gfx.RoleSwitch, Checked: on})
 }
 
 // runToolIcon declares the button runToolButton and runToolToggle share.
-func (a *App) runToolIcon(c ui.C, label string, icon gfx.Icon, tint gfx.Color, on, disabled bool, options gfx.HitOptions) bool {
+func (a *App) runToolIcon(label string, icon gfx.Icon, tint gfx.Color, on, disabled bool, options gfx.HitOptions) bool {
 	if !disabled {
 		options.Cursor = gfx.PointerCursorHand
 	}
-	button := ui.Row(c).Size(shellHideSize, shellHideSize).Shrink(0).Center().Radius(a.theme.Metrics.RadiusItem()).
-		HitWith(ui.ID(c), label, options).Tooltip(label)
+	button := ui.Row().Size(shellHideSize, shellHideSize).Shrink(0).Center().Radius(a.theme.Metrics.RadiusItem()).
+		HitWith(ui.ID(), label, options).Tooltip(label)
 	if on {
 		button = button.Background(a.colors.Active)
 	}
@@ -292,7 +302,7 @@ func (a *App) runToolIcon(c ui.C, label string, icon gfx.Icon, tint gfx.Color, o
 		button = button.Hover(ui.Look{}.Background(a.colors.Hover)).Pressed(ui.Look{}.Background(a.colors.Active))
 	}
 	button.Children(func() {
-		mark := ui.Icon(c, icon).Size(runToolIcon, runToolIcon)
+		mark := ui.Icon(icon).Size(runToolIcon, runToolIcon)
 		if disabled {
 			mark.Color(a.colors.Subtle).Opacity(0.5)
 		} else {
@@ -304,22 +314,25 @@ func (a *App) runToolIcon(c ui.C, label string, icon gfx.Icon, tint gfx.Color, o
 
 // runPanes declares the execution tree beside the selected execution's console, with the divider
 // between them.
-func (a *App) runPanes(c ui.C, p *project, tab runTab, run *runEntry) {
+func (a *App) runPanes(p *project, tab runTab, run *runEntry) {
 	split := &p.panels.runSplit
-	if split.Ratio <= 0 {
-		split.Ratio = runTreeRatio
-	}
+	a.splitRatio("run.tree", split, runTreeRatio)
 	var tree, console ui.Box
-	ui.Row(c).Fill().Clip().Children(func() {
-		tree = ui.Column(c.Part("tree")).Children(func() { a.runTree(c, p, tab, run) })
-		ui.Splitter(c, split).Mins(runTreeMinWidth, runConsoleMinWidth).Label(a.text.Panel.Resize)
-		console = ui.Row(c.Part("console")).Children(func() { a.runConsole(c.Key(run.id), p, run) })
+	ui.Row().Fill().Clip().Children(func() {
+		ui.Part("tree")
+		tree = ui.Column().Children(func() { a.runTree(p, tab, run) })
+		ui.Splitter(split).Mins(runTreeMinWidth, runConsoleMinWidth).Label(a.text.Panel.Resize)
+		ui.Part("console")
+		console = ui.Row().Children(func() {
+			ui.Key(run.id)
+			a.runConsole(p, run)
+		})
 	})
 	tree.FillHeight().MinWidth(runTreeMinWidth).Shrink(1)
 	console.Fill().MinWidth(runConsoleMinWidth)
 	if a.elementShortcut(console, "editor.find") {
-		focused := c.Canvas().Focused()
-		c.After(func() { a.openOutputFind(&run.find, &run.console, focused, surfaceShortcut) })
+		focused := ui.Canvas().Focused()
+		ui.After(func() { a.openOutputFind(&run.find, &run.console, focused, surfaceShortcut) })
 	}
 }
 
@@ -327,10 +340,11 @@ func (a *App) runPanes(c ui.C, p *project, tab runTab, run *runEntry) {
 // aggregates several executions, each appears as a selectable collapsible node; clicking a node
 // switches the console on the right, clicking its chevron expands or collapses its detail rows,
 // and dragging a grouped node up to the tab bar detaches it into its own tab.
-func (a *App) runTree(c ui.C, p *project, tab runTab, shown *runEntry) {
+func (a *App) runTree(p *project, tab runTab, shown *runEntry) {
 	places := &a.dnd.runPlaces
 	multi := len(tab.entries) > 1
-	ui.Scroll(c.Part("scroll")).Scrollbars().Grow(1).FillWidth().PadY(4).
+	ui.Part("scroll")
+	ui.Scroll().Scrollbars().Grow(1).FillWidth().PadY(4).
 		Draw(func(d *ui.DrawContext) {
 			places.treePane = d.Rect
 		}).
@@ -339,14 +353,15 @@ func (a *App) runTree(c ui.C, p *project, tab runTab, shown *runEntry) {
 			// its port pills) are named within that node: two services of one group that both
 			// listen would otherwise give their pills the same names side by side.
 			for _, entry := range tab.entries {
-				ui.Column(c.Key(entry.id)).FillWidth().Shrink(0).Children(func() {
-					a.runTreeNode(c, p, entry, entry == shown, multi)
+				ui.Key(entry.id)
+				ui.Column().FillWidth().Shrink(0).Children(func() {
+					a.runTreeNode(p, entry, entry == shown, multi)
 				})
 			}
 		})
 }
 
-func (a *App) runTreeNode(c ui.C, p *project, run *runEntry, selected, multi bool) {
+func (a *App) runTreeNode(p *project, run *runEntry, selected, multi bool) {
 	status := a.runStatusText(run)
 	duration := ""
 	if !run.running {
@@ -357,8 +372,8 @@ func (a *App) runTreeNode(c ui.C, p *project, run *runEntry, selected, multi boo
 	hasChildren := detail != "" || hasPorts
 	expanded := hasChildren && p.runNodeExpanded(run)
 
-	rk := c.Part("root")
-	rowID := ui.ID(rk)
+	ui.Part("root")
+	rowID := ui.ID()
 	label := run.label + ", " + status
 	if duration != "" {
 		label += ", " + duration
@@ -378,7 +393,7 @@ func (a *App) runTreeNode(c ui.C, p *project, run *runEntry, selected, multi boo
 		rowOpts.Cursor = gfx.PointerCursorHand
 		rowOpts.Selected = selected
 	}
-	row := ui.Row(rk).FillWidth().Height(buildRowHeight).Shrink(0).Items(ui.Center).Gap(4).PadSides(0, 6, 0, 4).
+	row := ui.Row().FillWidth().Height(buildRowHeight).Shrink(0).Items(ui.Center).Gap(4).PadSides(0, 6, 0, 4).
 		HitWith(rowID, label, rowOpts).Tooltip(status)
 	if multi && selected {
 		row = row.Background(a.colors.Selection).Radius(a.theme.Metrics.RadiusItem())
@@ -395,76 +410,77 @@ func (a *App) runTreeNode(c ui.C, p *project, run *runEntry, selected, multi boo
 	var toggleButton, closeButton ui.Box
 	row.Children(func() {
 		if hasChildren {
-			tk := rk.Part("toggle")
+			ui.Part("toggle")
 			chevron := icons.ChevronRight
 			toggleLabel := a.text.Run.ExpandDetails
 			if expanded {
 				chevron = icons.ChevronDown
 				toggleLabel = a.text.Run.CollapseDetails
 			}
-			toggleButton = ui.Row(tk).Size(runTreeChevron, runTreeChevron).Shrink(0).Center().
+			toggleButton = ui.Row().Size(runTreeChevron, runTreeChevron).Shrink(0).Center().
 				Radius(a.theme.Metrics.RadiusItem()).
-				HitWith(ui.ID(tk), toggleLabel, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, Expanded: expanded}).
+				HitWith(ui.ID(), toggleLabel, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, Expanded: expanded}).
 				Tooltip(toggleLabel).
 				Hover(ui.Look{}.Background(a.colors.Hover)).
 				Pressed(ui.Look{}.Background(a.colors.Active))
 			toggleButton.Children(func() {
-				ui.Icon(tk, chevron).Size(12, 12).Color(a.colors.Subtle).
+				ui.Icon(chevron).Size(12, 12).Color(a.colors.Subtle).
 					StateFrom(toggleButton).Hover(ui.Look{}.Color(a.colors.Text))
 			})
 		} else {
-			ui.Row(rk.Part("indent")).Size(runTreeChevron, runTreeChevron).Shrink(0)
+			ui.Part("indent")
+			ui.Row().Size(runTreeChevron, runTreeChevron).Shrink(0)
 		}
 
-		a.runStatusMark(rk, run, runTreeIcon)
+		a.runStatusMark(run, runTreeIcon)
 		// The start follows the name with no gap, since its words begin with the separator.
-		ui.Row(rk).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
-			name := ui.Text(c, run.label).Color(a.colors.Text).Ellipsis().Shrink(1)
+		ui.Row().Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
+			name := ui.Text(run.label).Color(a.colors.Text).Ellipsis().Shrink(1)
 			if selected || !multi {
 				name.Weight(gfx.WeightBold)
 			}
-			ui.Text(c, a.text.Run.StartedAt(run.started.Format(runStartedLayout))).Color(a.colors.Subtle).
+			ui.Text(a.text.Run.StartedAt(run.started.Format(runStartedLayout))).Color(a.colors.Subtle).
 				Ellipsis().Shrink(buildDetailShrink)
 		})
-		ui.Spacer(c)
+		ui.Spacer()
 		if duration != "" {
-			ui.Text(c, duration).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
+			ui.Text(duration).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
 		}
 		if multi && !run.running {
-			ck := rk.Part("close")
-			closeButton = ui.Row(ck).Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
+			ui.Part("close")
+			closeButton = ui.Row().Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
 				Radius(a.theme.Metrics.RadiusItem()).
-				HitWith(ui.ID(ck), a.text.Run.CloseSession, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
+				HitWith(ui.ID(), a.text.Run.CloseSession, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
 				Hover(ui.Look{}.Background(a.colors.Hover)).
 				Pressed(ui.Look{}.Background(a.colors.Active))
 			closeButton.Children(func() {
-				ui.Icon(ck, icons.X).Size(terminalCloseIcon, terminalCloseIcon).Color(a.colors.Subtle).
+				ui.Icon(icons.X).Size(terminalCloseIcon, terminalCloseIcon).Color(a.colors.Subtle).
 					StateFrom(closeButton).Hover(ui.Look{}.Color(a.colors.Text))
 			})
 		}
 	})
 
 	if draggable || (multi && !run.running) {
-		ui.ContextMenu(rk, row, func(menu *ui.MenuItems) {
+		ui.ContextMenu(row, func(menu *ui.MenuItems) {
 			if draggable && menu.Item(a.text.Run.DetachTab).Clicked() {
-				c.After(func() { p.detachRunSession(run.id, -1) })
+				ui.After(func() { p.detachRunSession(run.id, -1) })
 			}
 			if !run.running && menu.Item(a.text.Run.CloseSession).Clicked() {
-				c.After(func() { p.closeRunSession(run.id) })
+				ui.After(func() { p.closeRunSession(run.id) })
 			}
 		})
 	}
 
 	switch {
 	case hasChildren && toggleButton.Clicked():
-		c.After(func() { p.toggleRunNodeExpanded(run) })
+		ui.After(func() { p.toggleRunNodeExpanded(run) })
 	case multi && !run.running && closeButton.Clicked():
-		c.After(func() { p.closeRunSession(run.id) })
+		ui.After(func() { p.closeRunSession(run.id) })
 	case row.Clicked():
 		if multi && !selected {
-			c.After(func() { p.selectRun(run.id) })
+			ui.After(func() { p.selectRun(run.id) })
 		} else if hasChildren && !multi {
-			c.After(func() { p.toggleRunNodeExpanded(run) })
+			ui.After(func() { p.toggleRunNodeExpanded(run) })
 		}
 	}
 
@@ -473,13 +489,15 @@ func (a *App) runTreeNode(c ui.C, p *project, run *runEntry, selected, multi boo
 	}
 	childIndent := float32(4 + runTreeChevron + 4 + runTreeIcon + 4)
 	if hasPorts {
-		a.runPortsRow(c.Part("ports"), run, childIndent)
+		ui.Part("ports")
+		a.runPortsRow(run, childIndent)
 	}
 	if detail != "" {
-		ui.Row(c.Part("detail")).FillWidth().Height(buildRowHeight).Shrink(0).Items(ui.Center).
+		ui.Part("detail")
+		ui.Row().FillWidth().Height(buildRowHeight).Shrink(0).Items(ui.Center).
 			PadSides(0, 8, 0, childIndent).
 			Children(func() {
-				ui.Text(c, detail).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1)
+				ui.Text(detail).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1)
 			})
 	}
 }
@@ -502,64 +520,66 @@ func runDetail(p *project, run *runEntry) string {
 
 // runTabPortBadge declares the badge of a Run tab whose process listens: its first port, and how
 // many more it has.
-func (a *App) runTabPortBadge(c ui.C, run *runEntry, selected bool) {
+func (a *App) runTabPortBadge(run *runEntry, selected bool) {
 	badge := run.ports[0].Label
 	if len(run.ports) > 1 {
 		badge += " " + a.text.Run.Ports.More(len(run.ports)-1)
 	}
-	a.runTabBadge(c, badge, selected)
+	a.runTabBadge(badge, selected)
 }
 
 // runTabBadge declares a small label after a Run tab's name, such as the host a remote
 // workspace's program runs on or the ports it listens on.
-func (a *App) runTabBadge(c ui.C, badge string, selected bool) {
+func (a *App) runTabBadge(badge string, selected bool) {
 	fill := a.colors.Hover
 	if selected {
 		fill = a.colors.Active
 	}
-	ui.Row(c).Shrink(0).Height(18).Items(ui.Center).PadX(5).Radius(4).
+	ui.Row().Shrink(0).Height(18).Items(ui.Center).PadX(5).Radius(4).
 		Background(fill).Stroke(1, a.colors.TabIdleBorder).
 		Children(func() {
-			ui.Text(c, badge).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Accent).Shrink(0)
+			ui.Text(badge).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Accent).Shrink(0)
 		})
 }
 
-func (a *App) runPortsRow(c ui.C, run *runEntry, leftIndent float32) {
+func (a *App) runPortsRow(run *runEntry, leftIndent float32) {
 	const pillHeight = buildRowHeight - 4
-	ui.Column(c).FillWidth().Shrink(0).PadSides(2, 8, 2, leftIndent).Children(func() {
-		ui.Flow(c).FillWidth().Gap(6).Children(func() {
-			ui.Row(c.Part("label")).Height(pillHeight).Shrink(0).Items(ui.Center).Children(func() {
-				ui.Text(c, a.text.Run.Ports.Label).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
+	ui.Column().FillWidth().Shrink(0).PadSides(2, 8, 2, leftIndent).Children(func() {
+		ui.Flow().FillWidth().Gap(6).Children(func() {
+			ui.Part("label")
+			ui.Row().Height(pillHeight).Shrink(0).Items(ui.Center).Children(func() {
+				ui.Text(a.text.Run.Ports.Label).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
 			})
 			for index, port := range run.ports {
 				port := port
-				pk := c.Key("port" + strconv.Itoa(index))
-				pill := ui.Row(pk).Height(pillHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(6).
+				ui.Key("port" + strconv.Itoa(index))
+				pill := ui.Row().Height(pillHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(6).
 					Radius(a.theme.Metrics.RadiusItem()).
 					Background(a.colors.Hover).Stroke(1, a.colors.TabIdleBorder).
 					Hover(ui.Look{}.Background(a.colors.Active)).
 					Pressed(ui.Look{}.Background(a.colors.Active)).
-					HitWith(ui.ID(pk), port.URL, gfx.HitOptions{Role: gfx.RoleLink, Cursor: gfx.PointerCursorHand}).
+					HitWith(ui.ID(), port.URL, gfx.HitOptions{Role: gfx.RoleLink, Cursor: gfx.PointerCursorHand}).
 					Tooltip(port.URL)
 				pill.Children(func() {
-					ui.Icon(pk, icons.ExternalLink).Size(12, 12).Color(a.colors.Accent).Shrink(0)
-					ui.Text(pk, port.Label).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Accent).Shrink(0)
+					ui.Icon(icons.ExternalLink).Size(12, 12).Color(a.colors.Accent).Shrink(0)
+					ui.Text(port.Label).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Accent).Shrink(0)
 				})
 				if pill.Clicked() {
-					c.After(func() { a.openRunPort(port, surfaceButton) })
+					ui.After(func() { a.openRunPort(port, surfaceButton) })
 				}
-				ui.ContextMenu(c, pill, func(menu *ui.MenuItems) {
+				ui.ContextMenu(pill, func(menu *ui.MenuItems) {
 					if menu.Item(a.text.Run.Ports.Open).Clicked() {
-						c.After(func() { a.openRunPort(port, surfaceContextMenu) })
+						ui.After(func() { a.openRunPort(port, surfaceContextMenu) })
 					}
 					if menu.Item(a.text.Run.Ports.Copy).Clicked() {
-						c.After(func() { a.copyRunPortURL(port) })
+						ui.After(func() { a.copyRunPortURL(port) })
 					}
 				})
 			}
 			if run.portsTruncated {
-				ui.Row(c.Part("truncated")).Height(pillHeight).Shrink(0).Items(ui.Center).Children(func() {
-					ui.Text(c, "...").FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
+				ui.Part("truncated")
+				ui.Row().Height(pillHeight).Shrink(0).Items(ui.Center).Children(func() {
+					ui.Text("...").FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
 				})
 			}
 		})
@@ -571,22 +591,22 @@ func (a *App) runPortsRow(c ui.C, run *runEntry, leftIndent float32) {
 // runs, a green check once it succeeded, a red cross once it failed, and a grey slash once the
 // user stopped it. A service runs until it is stopped, so a spinner for as long as it runs would
 // never say it started.
-func (a *App) runStatusMark(c ui.C, run *runEntry, size float32) {
-	a.runOutcomeMark(c, run.running, run.processRunning, run.outcome, size)
+func (a *App) runStatusMark(run *runEntry, size float32) {
+	a.runOutcomeMark(run.running, run.processRunning, run.outcome, size)
 }
 
-func (a *App) runTabStatusMark(c ui.C, tab runTab, size float32) {
+func (a *App) runTabStatusMark(tab runTab, size float32) {
 	running, processRunning, outcome := tab.aggregateStatus()
-	a.runOutcomeMark(c, running, processRunning, outcome, size)
+	a.runOutcomeMark(running, processRunning, outcome, size)
 }
 
-func (a *App) runOutcomeMark(c ui.C, running, processRunning bool, outcome runOutcome, size float32) {
+func (a *App) runOutcomeMark(running, processRunning bool, outcome runOutcome, size float32) {
 	if running && processRunning {
-		ui.Icon(c, icons.Play).Size(size, size).Shrink(0).Color(a.colors.Success)
+		ui.Icon(icons.Play).Size(size, size).Shrink(0).Color(a.colors.Success)
 		return
 	}
 	if running {
-		ui.Spinner(c).Size(size, size).Shrink(0)
+		ui.Spinner().Size(size, size).Shrink(0)
 		return
 	}
 	icon, tint := icons.CircleCheck, a.colors.Success
@@ -596,7 +616,7 @@ func (a *App) runOutcomeMark(c ui.C, running, processRunning bool, outcome runOu
 	case runStopped:
 		icon, tint = icons.CircleSlash, a.colors.Subtle
 	}
-	ui.Icon(c, icon).Size(size, size).Shrink(0).Color(tint)
+	ui.Icon(icon).Size(size, size).Shrink(0).Color(tint)
 }
 
 // runStatusText names where an execution stands, the words its status icon stands for.
@@ -619,10 +639,10 @@ func (a *App) runStatusText(run *runEntry) string {
 // lines arrive, then the console's own actions on its right: scroll to the end and clear. A
 // clear drops the lines the console holds, as trimming does, so a reader of the IDE API that
 // asks past them is told of the gap.
-func (a *App) runConsole(c ui.C, p *project, run *runEntry) {
+func (a *App) runConsole(p *project, run *runEntry) {
 	if run.find.refocus {
 		if !run.find.returnFocus.IsZero() {
-			c.Canvas().RequestFocus(run.find.returnFocus)
+			ui.Canvas().RequestFocus(run.find.returnFocus)
 		}
 		run.find.refocus = false
 	}
@@ -630,49 +650,41 @@ func (a *App) runConsole(c ui.C, p *project, run *runEntry) {
 		run.output.clear()
 		run.find.invalidate()
 	}
-	ui.Column(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().Clip().Children(func() {
-		a.runPerformanceChart(c, run)
+	ui.Column().Grow(1).Shrink(1).MinWidth(0).FillHeight().Clip().Children(func() {
+		a.runPerformanceChart(run)
 		if run.find.open {
-			a.outputFindBar(c.Part("find"), p, &run.find, &run.output, &run.console)
+			ui.Part("find")
+			a.outputFindBar(p, &run.find, &run.output, &run.console)
 		}
 		if run.output.empty() {
-			ui.Row(c).FillWidth().Grow(1).Items(ui.Center).PadX(shellContentPad).Children(func() {
-				ui.Text(c, a.text.Build.EmptyOutput).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
+			ui.Row().FillWidth().Grow(1).Items(ui.Center).PadX(shellContentPad).Children(func() {
+				ui.Text(a.text.Build.EmptyOutput).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
 			})
 			return
 		}
 		menu := &outputMenu{
-			key: "runconsole/" + run.id,
-			all: run.output.all,
-			find: func() {
-				a.openOutputFind(&run.find, &run.console, c.Canvas().Focused(), surfaceContextMenu)
-			},
+			key:        "runconsole/" + run.id,
+			all:        run.output.all,
 			clear:      clearConsole,
 			wrap:       a.runWrap,
 			toggleWrap: a.toggleRunWrapFromMenu,
 			extra: func(menu *ui.MenuItems) {
 				if menu.Item(a.text.Run.Rerun).Disabled(run.running || !p.runRerunnable(run)).Clicked() {
-					c.After(func() { a.rerunRun(p, run) })
+					ui.After(func() { a.rerunRun(p, run) })
 				}
 				if menu.Item(a.runStopLabel(run)).Icon(a.actionIcon(actionicons.Stop)).Disabled(!run.running).Clicked() {
-					c.After(func() { a.stopRun(p, run) })
+					ui.After(func() { a.stopRun(p, run) })
 				}
 				menu.Separator()
 				if menu.Item(a.text.Run.Snapshot.Menu).Clicked() {
-					c.After(func() { a.snapshotRunOutput(p, run) })
+					ui.After(func() { a.snapshotRunOutput(p, run) })
 				}
 			},
 		}
-		a.outputListWithScroll(c, p, &run.console, outputScopeRun, a.text.Build.Output, &run.output, 0, a.runWrap, &run.scrollToEnd, &run.find, menu).Grow(1)
+		a.outputListWithScroll(p, &run.console, outputScopeRun, a.text.Build.Output, &run.output, 0, a.runWrap, &run.scrollToEnd, &run.find, menu).Grow(1)
 	})
-	ui.Divider(c)
-	a.runConsoleActions(c, run.output.empty(), run.find.open, func() {
-		if run.find.open {
-			a.closeOutputFind(&run.find, surfaceButton)
-			return
-		}
-		a.openOutputFind(&run.find, &run.console, c.Canvas().Focused(), surfaceButton)
-	}, func() {
+	ui.Divider()
+	a.runConsoleActions(run.output.empty(), &run.find, &run.console, func() {
 		run.console.ScrollToEnd()
 		run.scrollToEnd = true
 	}, clearConsole)
@@ -681,20 +693,29 @@ func (a *App) runConsole(c ui.C, p *project, run *runEntry) {
 // runConsoleActions declares the column of a Run window console's actions on its right, which
 // an execution's console and a plugin's output channel share: find, soft-wrap, scroll to the end
 // and clear, off while the console is empty.
-func (a *App) runConsoleActions(c ui.C, empty, findOpen bool, toggleFind, scrollToEnd, clear func()) {
+func (a *App) runConsoleActions(empty bool, find *outputFind, view *textview.View, scrollToEnd, clear func()) {
 	lang := a.language()
-	ui.Column(c).FillHeight().Shrink(0).Gap(2).Pad(4).Children(func() {
-		if toggleFind != nil && a.runToolToggle(c.Part("find"), i18n.Shared(lang, "desktop.editorFind.find"), icons.Search, findOpen) {
-			c.After(toggleFind)
+	ui.Column().FillHeight().Shrink(0).Gap(2).Pad(4).Children(func() {
+		ui.Part("find")
+		if a.runToolToggle(i18n.Shared(lang, "desktop.editorFind.find"), icons.Search, find.open) {
+			if find.open {
+				ui.After(func() { a.closeOutputFind(find, surfaceButton) })
+			} else {
+				focused := ui.Canvas().Focused()
+				ui.After(func() { a.openOutputFind(find, view, focused, surfaceButton) })
+			}
 		}
-		if a.runToolToggle(c.Part("wrap"), i18n.Shared(lang, "git.console.wrap"), icons.WrapText, a.runWrap) {
-			c.After(a.toggleRunWrap)
+		ui.Part("wrap")
+		if a.runToolToggle(i18n.Shared(lang, "git.console.wrap"), icons.WrapText, a.runWrap) {
+			ui.After(a.toggleRunWrap)
 		}
-		if a.runToolButton(c.Part("end"), i18n.Shared(lang, "git.console.scrollToEnd"), icons.ArrowDownToLine, a.colors.Text, empty) {
-			c.After(scrollToEnd)
+		ui.Part("end")
+		if a.runToolButton(i18n.Shared(lang, "git.console.scrollToEnd"), icons.ArrowDownToLine, a.colors.Text, empty) {
+			ui.After(scrollToEnd)
 		}
-		if a.runToolButton(c.Part("clear"), i18n.Shared(lang, "git.console.clear"), icons.Trash2, a.colors.Text, empty) {
-			c.After(clear)
+		ui.Part("clear")
+		if a.runToolButton(i18n.Shared(lang, "git.console.clear"), icons.Trash2, a.colors.Text, empty) {
+			ui.After(clear)
 		}
 	})
 }

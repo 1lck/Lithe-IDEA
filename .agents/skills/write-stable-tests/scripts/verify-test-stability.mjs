@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// Static gate for blocking primitives in Rust test code. Desktop Go tests are
-// explicitly reported as uncovered; their timing and cleanup need runtime checks.
+// Static gate for blocking or unsafe synchronization primitives in Rust and
+// desktop Go test code.
 //
-// The gate is a ratchet: it fails only when a change introduces a blocking
+// The gate is a ratchet: it fails only when a change introduces a disallowed
 // pattern that did not exist before. A pattern counts as pre-existing when the
 // base revision already contains a line with the same rule, the same enclosing
-// test declaration, and the same statement text. Moving a test module between
-// files or re-indenting it therefore does not trip the gate, while adding a
-// second sleep to a test that already had one does.
+// test declaration, and the same statement text. Moving a test between files or
+// re-indenting it therefore does not trip the gate, while adding a second sleep
+// to a test that already had one does.
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
@@ -31,6 +31,19 @@ const RULES = {
       message: "Use recv_timeout or another bounded receive in test synchronization.",
     },
   ],
+  go: [
+    {
+      id: "go-real-sleep",
+      pattern: /\btime\.Sleep\s*\(/,
+      message: "Use a channel, clock, or bounded wait instead of sleeping to coordinate a test.",
+    },
+    {
+      id: "go-fatal-in-goroutine",
+      goroutineOnly: true,
+      pattern: /\b(?:t|tb|b)\.(?:Fatal|Fatalf|FailNow)\s*\(/,
+      message: "Do not call t.Fatal/Fatalf/FailNow inside a goroutine; report the error to the main test goroutine.",
+    },
+  ],
 };
 
 // The nearest enclosing declaration names the test a pattern belongs to. It is
@@ -39,6 +52,7 @@ const RULES = {
 // test is new.
 const DECLARATIONS = {
   rust: /\bfn\s+([A-Za-z_]\w*)/,
+  go: /\bfunc\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)\s*\(/,
 };
 
 const SKIPPED_DIRECTORIES = new Set([".git", ".build", ".artifacts", "target", "node_modules"]);
@@ -47,12 +61,11 @@ function normalizePath(filePath) {
   return filePath.split(path.sep).join("/").replace(/^\.\//, "");
 }
 
-// Only Rust has static rules here. The active desktop client shares Go tests
-// across platforms; a platform flag must not hide their missing static coverage.
+// Active static rules cover Rust test regions and desktop Go test files.
 export function classifySource(filePath) {
   const normalized = normalizePath(filePath);
   if (normalized.endsWith(".rs")) return "rust";
-  if (normalized.startsWith("desktop/") && normalized.endsWith("_test.go")) return "uncovered-go";
+  if (normalized.startsWith("desktop/") && normalized.endsWith("_test.go")) return "go";
   return null;
 }
 
@@ -79,6 +92,140 @@ function stripStringsAndLineComments(line) {
     result += character;
   }
   return result;
+}
+
+// Strips Go line comments, block comments, quoted strings, and multi-line raw
+// backtick strings so fixture snippets embedded in test code never trip rules
+// or corrupt brace depth.
+function stripGoLines(lines) {
+  const structural = [];
+  let inBlockComment = false;
+  let inRawString = false;
+
+  for (const line of lines) {
+    let result = "";
+    let quote = null;
+    let escaped = false;
+
+    for (let index = 0; index < line.length; index += 1) {
+      const ch = line[index];
+      const next = line[index + 1];
+
+      if (inBlockComment) {
+        if (ch === "*" && next === "/") {
+          inBlockComment = false;
+          result += "  ";
+          index += 1;
+        } else {
+          result += " ";
+        }
+        continue;
+      }
+
+      if (inRawString) {
+        if (ch === "`") inRawString = false;
+        result += " ";
+        continue;
+      }
+
+      if (quote) {
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === quote) quote = null;
+        result += " ";
+        continue;
+      }
+
+      if (ch === "/" && next === "/") break;
+      if (ch === "/" && next === "*") {
+        inBlockComment = true;
+        result += "  ";
+        index += 1;
+        continue;
+      }
+      if (ch === "`") {
+        inRawString = true;
+        result += " ";
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        quote = ch;
+        result += " ";
+        continue;
+      }
+      result += ch;
+    }
+    structural.push(result);
+  }
+  return structural;
+}
+
+// Marks lines inside `go func(...) { ... }` literals in Go test files so
+// non-test-goroutine calls to `t.Fatal`/`t.Fatalf`/`t.FailNow` can be caught.
+function goGoroutineLineMask(structuralLines) {
+  const mask = structuralLines.map(() => false);
+  let depth = 0;
+  let goroutineState = null;
+  let paramParenDepth = 0;
+  const activeDepths = [];
+
+  for (let index = 0; index < structuralLines.length; index += 1) {
+    const line = structuralLines[index];
+    let hasInlineGoroutine = false;
+    const inGoroutineBeforeLine = activeDepths.length > 0;
+
+    // Scan token-by-token on this line so single-line `go func() { t.Fatalf(...) }()`
+    // is marked accurately without tripping on `struct{}` inside parameter lists.
+    let i = 0;
+    while (i < line.length) {
+      if (goroutineState === null && (i === 0 || !/\w/.test(line[i - 1]))) {
+        const match = line.slice(i).match(/^go\s+func\b/);
+        if (match) {
+          goroutineState = "await_params";
+          i += match[0].length;
+          continue;
+        }
+      }
+
+      const ch = line[i];
+      if (goroutineState === "await_params") {
+        if (ch === "(") {
+          goroutineState = "in_params";
+          paramParenDepth = 1;
+        } else if (!/\s/.test(ch)) {
+          goroutineState = null;
+        }
+      } else if (goroutineState === "in_params") {
+        if (ch === "(") paramParenDepth += 1;
+        else if (ch === ")") {
+          paramParenDepth -= 1;
+          if (paramParenDepth === 0) goroutineState = "await_body";
+        }
+      }
+
+      if (ch === "{") {
+        depth += 1;
+        if (goroutineState === "await_body") {
+          activeDepths.push(depth);
+          goroutineState = null;
+          hasInlineGoroutine = true;
+        }
+      } else if (ch === "}") {
+        depth -= 1;
+        while (activeDepths.length > 0 && depth < activeDepths[activeDepths.length - 1]) {
+          activeDepths.pop();
+        }
+      } else if (ch === ";" && goroutineState === "await_body") {
+        goroutineState = null;
+      }
+      i += 1;
+    }
+
+    if (inGoroutineBeforeLine || hasInlineGoroutine || activeDepths.length > 0) {
+      mask[index] = true;
+    }
+  }
+  return mask;
 }
 
 // Rust keeps tests next to production code, so only lines inside
@@ -144,14 +291,14 @@ function enclosingDeclaration(lines, lineIndex, language) {
   return "";
 }
 
-function violation(lines, lineIndex, rule, reason, language, reportIndex = lineIndex) {
+function violation(lines, lineIndex, rule, reason, language, reportIndex = lineIndex, declarationLines = lines) {
   return {
     file: null,
     line: reportIndex + 1,
     rule: rule.id,
     message: reason ? `Exception reason is too short. ${rule.message}` : rule.message,
     source: lines[reportIndex].trim(),
-    declaration: enclosingDeclaration(lines, lineIndex, language),
+    declaration: enclosingDeclaration(declarationLines, lineIndex, language),
   };
 }
 
@@ -159,16 +306,18 @@ function isAllowed(reason) {
   return reason !== null && reason.length >= MINIMUM_REASON_LENGTH;
 }
 
-// Scans Rust test regions in one source file. `selectedLineNumbers` restricts
-// matches to changed lines. `platform` remains a compatible call argument, but
-// current shared sources are no longer filtered through retired client paths.
+// Scans Rust test regions or desktop Go test files. `selectedLineNumbers`
+// restricts matches to changed lines. `platform` remains a compatible call
+// argument, and shared sources use the same cross-platform rules.
 export function scanFile(filePath, content, selectedLineNumbers = null, platform = "all") {
   const normalized = normalizePath(filePath);
   const language = classifySource(normalized);
-  if (language !== "rust") return [];
+  if (!language || !RULES[language]) return [];
 
   const lines = content.split(/\r?\n/);
   const rustMask = language === "rust" ? rustTestLineMask(lines, normalized) : null;
+  const goStructural = language === "go" ? stripGoLines(lines) : null;
+  const goGoroutineMask = goStructural ? goGoroutineLineMask(goStructural) : null;
   const selected = selectedLineNumbers ? new Set(selectedLineNumbers) : null;
   const violations = [];
 
@@ -176,14 +325,23 @@ export function scanFile(filePath, content, selectedLineNumbers = null, platform
     if (selected && !selected.has(index + 1)) continue;
     if (rustMask && !rustMask[index]) continue;
 
+    const textToMatch = language === "go" ? goStructural[index] : stripStringsAndLineComments(lines[index]);
     for (const rule of RULES[language]) {
-      if (!rule.pattern.test(lines[index])) continue;
+      if (rule.goroutineOnly && !(goGoroutineMask && goGoroutineMask[index])) continue;
+      if (!rule.pattern.test(textToMatch)) continue;
       const reason = exceptionReason(lines, index, rule.id);
       if (isAllowed(reason)) continue;
-      violations.push(violation(lines, index, rule, reason, language));
+      violations.push(violation(lines, index, rule, reason, language, index, goStructural ?? lines));
     }
   }
   return violations.map((entry) => ({ ...entry, file: normalized }));
+}
+
+function patchPath(line) {
+  // With core.quotePath=false Git still terminates paths containing spaces
+  // with a tab, and quotes special characters such as tabs and double quotes.
+  const value = line.slice(4).replace(/\t$/, "");
+  return value.startsWith('"') ? JSON.parse(value) : value;
 }
 
 /// Parses a unified diff with zero context into the added line numbers of each
@@ -192,15 +350,22 @@ export function parseDiff(diff) {
   const added = new Map();
   const basePaths = new Set();
   let currentPath = null;
-  let newLine = 0;
+  let newLine = null;
   for (const line of diff.split(/\r?\n/)) {
-    if (line.startsWith("--- ")) {
-      const value = line.slice(4);
+    if (line.startsWith("diff --git ")) {
+      currentPath = null;
+      newLine = null;
+      continue;
+    }
+    // Only the file header carries paths. A change inside a raw string
+    // can itself start with the patch's +++ or --- markers.
+    if (newLine === null && line.startsWith("--- ")) {
+      const value = patchPath(line);
       if (value !== "/dev/null") basePaths.add(normalizePath(value.replace(/^a\//, "")));
       continue;
     }
-    if (line.startsWith("+++ ")) {
-      const value = line.slice(4);
+    if (newLine === null && line.startsWith("+++ ")) {
+      const value = patchPath(line);
       currentPath = value === "/dev/null" ? null : normalizePath(value.replace(/^b\//, ""));
       continue;
     }
@@ -209,7 +374,7 @@ export function parseDiff(diff) {
       newLine = Number(hunk[1]);
       continue;
     }
-    if (!currentPath || line.startsWith("\\ No newline")) continue;
+    if (!currentPath || newLine === null || line.startsWith("\\ No newline")) continue;
     if (line.startsWith("+")) {
       if (!added.has(currentPath)) added.set(currentPath, new Set());
       added.get(currentPath).add(newLine);
@@ -291,19 +456,16 @@ function git(root, ...arguments_) {
   return execFileSync("git", ["-c", `safe.directory=${root}`, ...arguments_], {
     cwd: root,
     encoding: "utf8",
+    timeout: 15_000,
     maxBuffer: 64 * 1024 * 1024,
   });
 }
 
-// Reads a file as it is at `revision`, or from the working tree when
-// `revision` is null. Returns null for a path that does not exist there.
+// Only read paths listed for this side of the diff. An unreadable file
+// must fail the scan instead of being counted as an empty change.
 function fileAt(root, revision, file) {
-  try {
-    if (revision === null) return readFileSync(path.resolve(root, file), "utf8");
-    return git(root, "-c", "core.quotePath=false", "show", `${revision}:${file}`);
-  } catch {
-    return null;
-  }
+  if (revision === null) return readFileSync(path.resolve(root, file), "utf8");
+  return git(root, "cat-file", "blob", `${revision}:${file}`);
 }
 
 export function parseArguments(arguments_) {
@@ -332,34 +494,32 @@ export function parseArguments(arguments_) {
 export function runWithCoverage(options) {
   const root = options.root ?? REPOSITORY_ROOT;
   const platform = options.platform ?? "all";
-  // rustFiles names applicable Rust test sources, not every .rs file inspected
-  // by the rules. uncoveredGoFiles makes the current desktop coverage gap explicit.
-  const coverage = { rustFiles: [], uncoveredGoFiles: [] };
-  const classify = (file) => {
-    const source = classifySource(file);
-    if (source === "uncovered-go") coverage.uncoveredGoFiles.push(file);
-    return source;
-  };
-  const recordRustCoverage = (file, content) => {
+  const coverage = { rustFiles: [], goFiles: [] };
+  const recordCoverage = (language, file, content) => {
+    const normalized = normalizePath(file);
+    if (language === "go") {
+      coverage.goFiles.push(normalized);
+      return;
+    }
     // Go's data-only samples may contain #[test] for syntax highlighting. Keep
     // scanning their patterns, but do not count them as executable Rust tests.
-    const normalized = normalizePath(file);
     if (normalized.startsWith("desktop/") && normalized.split("/").includes("testdata")) return;
     // Production-only Rust files do not prove that a test region was checked.
-    if (rustTestLineMask(content.split(/\r?\n/), file).some(Boolean)) coverage.rustFiles.push(file);
+    if (rustTestLineMask(content.split(/\r?\n/), file).some(Boolean)) coverage.rustFiles.push(normalized);
   };
   const report = (result) => {
     coverage.rustFiles.sort();
-    coverage.uncoveredGoFiles.sort();
+    coverage.goFiles.sort();
     return { ...result, coverage };
   };
 
   if (options.all) {
     const violations = [];
     for (const file of walk(root)) {
-      if (classify(file) !== "rust") continue;
-      const content = fileAt(root, null, file) ?? "";
-      recordRustCoverage(file, content);
+      const language = classifySource(file);
+      if (!language) continue;
+      const content = fileAt(root, null, file);
+      recordCoverage(language, file, content);
       violations.push(...scanFile(file, content, null, platform));
     }
     return report({ violations, moved: 0 });
@@ -375,6 +535,8 @@ export function runWithCoverage(options) {
     "core.quotePath=false",
     "diff",
     "--unified=0",
+    "--no-ext-diff",
+    "--no-textconv",
     "--no-color",
     "--no-renames",
     "--src-prefix=a/",
@@ -382,40 +544,35 @@ export function runWithCoverage(options) {
   ];
   diffArguments.push(baseRevision);
   if (headRevision !== null) diffArguments.push(headRevision);
-  // Include Go test paths so an uncovered change cannot look like a passed
-  // static check. Unrelated generated-file deletions stay outside the bounded
-  // diff buffer; deleted Rust paths still participate in the moved-code ratchet.
   diffArguments.push("--", ":(glob)**/*.rs", ":(glob)desktop/**/*_test.go");
   const { added, basePaths } = parseDiff(git(root, ...diffArguments));
 
   if (headRevision === null) {
-    const untracked = git(root, "ls-files", "--others", "--exclude-standard")
-      .split(/\r?\n/)
+    const untracked = git(root, "ls-files", "-z", "--others", "--exclude-standard")
+      .split("\0")
       .filter(Boolean);
     for (const file of untracked) added.set(normalizePath(file), null);
   }
 
   const headFiles = new Map();
   for (const [file, addedLines] of added) {
-    if (classify(file) !== "rust") continue;
+    const language = classifySource(file);
+    if (!language) continue;
     const content = fileAt(root, headRevision, file);
-    if (content === null) continue;
-    recordRustCoverage(file, content);
+    recordCoverage(language, file, content);
     headFiles.set(file, { content, addedLines });
   }
 
   const baseFiles = new Map();
   for (const file of basePaths) {
-    if (classifySource(file) !== "rust") continue;
-    const content = fileAt(root, baseRevision, file);
-    if (content !== null) baseFiles.set(file, content);
+    if (!classifySource(file)) continue;
+    baseFiles.set(file, fileAt(root, baseRevision, file));
   }
 
   return report(reconcile({ headFiles, baseFiles, platform }));
 }
 
-// Preserve the original programmatic result shape for existing callers. The CLI
-// consumes runWithCoverage so the absence of rules is never presented as a pass.
+// Preserve the original programmatic result shape for existing callers.
 export function run(options) {
   const { violations, moved } = runWithCoverage(options);
   return { violations, moved };
@@ -439,8 +596,7 @@ function main() {
         "the committed --head revision (default HEAD) with --base. Blocking patterns",
         "that already existed in the base revision under the same rule, enclosing",
         "test and statement text are treated as moved code and are not reported.",
-        "--all scans Rust test regions in the whole tree and reports every pattern.",
-        "Desktop Go tests have no static rules; uncovered files are reported explicitly.",
+        "--all scans Rust test regions and desktop Go tests in the whole tree.",
         "--platform labels the invocation; shared sources use the same classification.",
       ].join("\n"),
     );
@@ -452,15 +608,15 @@ function main() {
   if (moved > 0) {
     console.log(`Ignored ${moved} pre-existing blocking pattern(s) that only moved.`);
   }
-  if (coverage.uncoveredGoFiles.length > 0) {
-    console.log(`Static coverage unavailable for ${coverage.uncoveredGoFiles.length} desktop Go test file(s) (${scope}, ${options.platform}).`);
-    console.log("Run DesktopGo timing and race checks, and review Go waits, cancellation and cleanup manually.");
-  }
+  const totalChecked = coverage.rustFiles.length + coverage.goFiles.length;
   if (violations.length === 0) {
-    if (coverage.rustFiles.length === 0) {
-      console.log(`Test stability static scan N/A: no applicable Rust source files (${scope}, ${options.platform}); this is not a Go stability pass.`);
+    if (totalChecked === 0) {
+      console.log(`Test stability static scan N/A: no applicable Rust or desktop Go test files (${scope}, ${options.platform}).`);
     } else {
-      console.log(`Rust test stability check passed for ${coverage.rustFiles.length} source file(s) (${scope}, ${options.platform}).`);
+      const parts = [];
+      if (coverage.goFiles.length > 0) parts.push(`${coverage.goFiles.length} desktop Go test file(s)`);
+      if (coverage.rustFiles.length > 0) parts.push(`${coverage.rustFiles.length} Rust source file(s)`);
+      console.log(`Test stability static check passed for ${parts.join(" and ")} (${scope}, ${options.platform}).`);
     }
     return;
   }

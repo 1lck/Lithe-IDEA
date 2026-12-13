@@ -344,34 +344,59 @@ func TestRunConsoleFindStreamingAndClear(t *testing.T) {
 
 func TestRunConsoleFindToolbarButtonAndContextMenu(t *testing.T) {
 	h, run := showRunConsole(t, "first line\nsecond line\n")
-	run.find.debounce = -1
+	checkConsoleFindControls(t, h, &run.console, run.output.start, &run.find)
+}
+
+func TestWorkflowOutputConsoleFindToolbarButtonAndContextMenu(t *testing.T) {
+	h, output := showWorkflowOutputConsole(t)
+	checkConsoleFindControls(t, h, &output.view, output.buffer.start, &output.find)
+}
+
+func checkConsoleFindControls(t *testing.T, h *harness, view *textview.View, first int, find *outputFind) {
+	t.Helper()
+	find.debounce = -1
+	line, ok := view.RowRect(first)
+	if !ok {
+		t.Fatal("first line is not on screen")
+	}
+	h.click(center(line))
+	consoleFocus := h.driver.Snapshot().Focused
 
 	// Open and close via the right-side console toolbar Find toggle.
 	h.clickNamed(h.shared("desktop.editorFind.find"))
 	h.settleChain()
-	if !run.find.open {
-		t.Fatal("toolbar Find toggle did not open Run find bar")
+	if !find.open || h.focusedName() != h.shared("desktop.runFind.field") {
+		t.Fatalf("toolbar Find: open=%v, focused=%q, want the query field", find.open, h.focusedName())
 	}
 	h.clickNamed(h.shared("desktop.editorFind.find"))
 	h.settleChain()
-	if run.find.open {
-		t.Fatal("toolbar Find toggle did not close Run find bar")
+	if find.open {
+		t.Fatal("toolbar Find toggle did not close console find bar")
 	}
 
-	// Open via the console right-click context menu.
-	line, ok := run.console.RowRect(run.output.start)
+	// A secondary click from the toolbar should restore the console, not
+	// the toolbar button or the temporary menu item, when Find closes.
+	line, ok = view.RowRect(first)
 	if !ok {
-		t.Fatal("first line is not on screen")
+		t.Fatal("first line disappeared after toggling Find")
 	}
 	h.rightClickAt(line)
 	h.click(center(h.popupHit(h.shared("desktop.editorFind.find"))))
 	h.settleChain()
-	if !run.find.open {
-		t.Fatal("context menu Find did not open Run find bar")
+	if !find.open || h.focusedName() != h.shared("desktop.runFind.field") {
+		t.Fatalf("context menu Find: open=%v, focused=%q, want the query field", find.open, h.focusedName())
+	}
+	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	if got := h.driver.Snapshot().Focused; find.open || got.IsZero() || got != consoleFocus {
+		t.Fatalf("Escape after context menu Find: open=%v, focus=%v, want console %v", find.open, got, consoleFocus)
 	}
 }
 
-func TestWorkflowOutputConsoleFindWithPrimaryF(t *testing.T) {
+func showWorkflowOutputConsole(t *testing.T) (*harness, *pluginOutput) {
+	t.Helper()
 	h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
 	root := t.TempDir()
 	h.open(root)
@@ -387,7 +412,11 @@ func TestWorkflowOutputConsoleFindWithPrimaryF(t *testing.T) {
 		}
 	}
 	h.settleChain()
-	output := p.workflow.outputs[0]
+	return h, p.workflow.outputs[0]
+}
+
+func TestWorkflowOutputConsoleFindWithPrimaryF(t *testing.T) {
+	h, output := showWorkflowOutputConsole(t)
 	output.find.debounce = -1
 
 	pt, ok := output.view.PointOf(textview.Point{Line: output.buffer.start + 1, Byte: 0})

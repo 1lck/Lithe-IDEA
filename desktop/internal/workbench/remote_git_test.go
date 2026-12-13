@@ -706,6 +706,57 @@ func TestRemoteWorkspaceExcludesOnTheHost(t *testing.T) {
 	sessionKept(t, logger, p, "session-1")
 }
 
+func TestRemoteWorkspaceIgnoreRejectsSymlinks(t *testing.T) {
+	h, k, _, _ := remoteWorkspaceHarness(t)
+	k.trustAtHost(core.WorkspaceTrusted, ".")
+	p := h.openRemoteTestProject(t)
+	h.awaitRemoteGit(p)
+	host := h.app.remoteDocuments(p)
+	for _, name := range []string{".gitignore", ".git/info/exclude"} {
+		file := remoteTestFolder + "/" + name
+		k.set(func(k *remoteHostKernel) {
+			k.kinds = map[string]core.RemoteFileKind{file: core.RemoteFileKindSymlink}
+		})
+		err := host.appendIgnoreFile(t.Context(), filepath.Join(p.root, name), func([]byte) (string, error) {
+			t.Fatal("planned an append through a host link")
+			return "", nil
+		})
+		if !errors.Is(err, documentio.ErrSymbolicLink) {
+			t.Fatalf("%s: expected symlink error, got %v", name, err)
+		}
+	}
+}
+
+func TestRemoteWorkspaceIgnoreHonorsHostNegations(t *testing.T) {
+	h, k, _, logger := remoteWorkspaceHarness(t)
+	k.trustAtHost(core.WorkspaceTrusted, ".")
+	k.set(func(k *remoteHostKernel) { k.git.ignoreCase = true })
+	p := h.openRemoteTestProject(t)
+	h.awaitRemoteGit(p)
+	root := remoteTestFolder + "/.gitignore"
+	const original = "/reports/keep.log\n!local.log\n"
+	k.put(root, original)
+	k.put(remoteTestFolder+"/reports/.gitignore", "!KEEP*.LOG\n")
+	// Even an existing exact rule must not produce a false success.
+	h.app.addToGitignore(p, core.GitChange{Path: "reports/keep.log", Untracked: true})
+	h.await("host child negation", func() bool { return countFailures(logger, "git_gitignore") == 1 })
+	h.app.excludeLocally(p, core.GitChange{Path: "local.log", Untracked: true})
+	h.await("host root negation", func() bool { return countFailures(logger, "git_exclude") == 1 })
+	h.settle()
+	if got, _ := k.file(root); got != original {
+		t.Fatalf("changed host .gitignore to %q", got)
+	}
+	if _, ok := k.file(remoteTestFolder + "/.git/info/exclude"); ok {
+		t.Fatal("created an ineffective host exclusion")
+	}
+	h.app.addToGitignore(p, core.GitChange{Path: "reports/other.log", Untracked: true})
+	h.await("unrelated host rule appended at root", func() bool {
+		got, _ := k.file(root)
+		return got == original+"/reports/other.log\n"
+	})
+	h.settle()
+}
+
 func TestRemoteWorkspaceExcludePreservesConcurrentEdit(t *testing.T) {
 	h, k, _, _ := remoteWorkspaceHarness(t)
 	k.trustAtHost(core.WorkspaceTrusted, ".")
@@ -715,7 +766,7 @@ func TestRemoteWorkspaceExcludePreservesConcurrentEdit(t *testing.T) {
 	k.put(exclude, "# original\n")
 	host := h.app.remoteDocuments(p)
 	ctx := t.Context()
-	err := host.appendInfoExclude(ctx, filepath.Join(p.root, ".git"), func(existing []byte) (string, error) {
+	err := host.appendIgnoreFile(ctx, filepath.Join(p.root, ".git", "info", "exclude"), func(existing []byte) (string, error) {
 		// The read has returned its version; change the host before the write.
 		k.put(exclude, "# concurrent edit\n")
 		return k.GitLocalExcludePlan(ctx, "out.log", existing, false)

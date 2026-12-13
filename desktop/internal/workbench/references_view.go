@@ -2,7 +2,9 @@ package workbench
 
 import (
 	"strconv"
+	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -15,28 +17,26 @@ import (
 
 // referencesPanel declares the References tool window: the toolbar, the tree of usages and,
 // beside it, the preview of the selected usage's file.
-func (a *App) referencesPanel(c ui.C, p *project) {
+func (a *App) referencesPanel(p *project) {
 	s := &a.editor.refs
 	if s.project != p || len(s.targets) == 0 {
-		a.panelMessage(c, i18n.Shared(a.language(), "desktop.references.empty"), a.colors.Subtle)
+		a.panelMessage(i18n.Shared(a.language(), "desktop.references.empty"), a.colors.Subtle)
 		return
 	}
 	lang := a.language()
-	ui.Row(c).Fill().Clip().Children(func() {
-		a.referencesToolbar(c, p, lang)
-		ui.Divider(c)
+	ui.Row().Fill().Clip().Children(func() {
+		a.referencesToolbar(p, lang)
+		ui.Divider()
 		if s.hidePreview {
-			ui.Column(c).Grow(1).Basis(0).Shrink(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() { a.referencesTree(c, p, lang) })
+			ui.Column().Grow(1).Basis(0).Shrink(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() { a.referencesTree(p, lang) })
 			return
 		}
 		a.syncReferencePreview(p)
-		if s.split.Pos <= 0 {
-			s.split.Pos = referenceTreeWidth
-		}
-		ui.Row(c).Grow(1).Basis(0).Shrink(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() {
-			ui.Column(c).Width(s.split.Pos).Shrink(0).FillHeight().MinHeight(0).Children(func() { a.referencesTree(c, p, lang) })
-			ui.Splitter(c, &s.split).Mins(referenceTreeMin, referencePreviewMin).Label(a.text.Panel.Resize)
-			a.referencesPreviewPane(c, lang)
+		a.split("references.tree", &s.split, referenceTreeWidth)
+		ui.Row().Grow(1).Basis(0).Shrink(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() {
+			ui.Column().Width(s.split.Pos).Shrink(0).FillHeight().MinHeight(0).Children(func() { a.referencesTree(p, lang) })
+			ui.Splitter(&s.split).Mins(referenceTreeMin, referencePreviewMin).Label(a.text.Panel.Resize)
+			a.referencesPreviewPane(lang)
 		})
 	})
 }
@@ -44,38 +44,44 @@ func (a *App) referencesPanel(c ui.C, p *project) {
 // referencesToolbar declares the column of actions left of the tree, as IDEA's Find tool window
 // puts them: ask again, step to the previous or next usage, open or close every file's node, and
 // turn the preview on or off.
-func (a *App) referencesToolbar(c ui.C, p *project, lang i18n.Language) {
+func (a *App) referencesToolbar(p *project, lang i18n.Language) {
 	s := &a.editor.refs
-	ui.Column(c).FillHeight().Shrink(0).Gap(2).Pad(4).Children(func() {
-		if _, clicked := a.toolIconButton(c.Part("rerun"), i18n.Shared(lang, "native.rerun"), icons.RotateCcw, false, s.queryDocument(p) == nil); clicked {
-			c.After(func() {
+	ui.Column().FillHeight().Shrink(0).Gap(2).Pad(4).Children(func() {
+		ui.Part("rerun")
+		if _, clicked := a.toolIconButton(i18n.Shared(lang, "native.rerun"), icons.RotateCcw, false, s.queryDocument(p) == nil); clicked {
+			ui.After(func() {
 				a.performed("editor.references.rerun", surfaceButton)
 				a.rerunReferences(p)
 			})
 		}
 		_, hasPrevious := s.stepTarget(false)
-		if _, clicked := a.toolIconButton(c.Part("previous"), i18n.Shared(lang, "desktop.references.previousUsage"), icons.ArrowUp, false, !hasPrevious); clicked {
-			c.After(func() {
+		ui.Part("previous")
+		if _, clicked := a.toolIconButton(i18n.Shared(lang, "desktop.references.previousUsage"), icons.ArrowUp, false, !hasPrevious); clicked {
+			ui.After(func() {
 				a.performed("editor.references.previous", surfaceButton)
 				a.stepReference(false)
 			})
 		}
 		_, hasNext := s.stepTarget(true)
-		if _, clicked := a.toolIconButton(c.Part("next"), i18n.Shared(lang, "desktop.references.nextUsage"), icons.ArrowDown, false, !hasNext); clicked {
-			c.After(func() {
+		ui.Part("next")
+		if _, clicked := a.toolIconButton(i18n.Shared(lang, "desktop.references.nextUsage"), icons.ArrowDown, false, !hasNext); clicked {
+			ui.After(func() {
 				a.performed("editor.references.next", surfaceButton)
 				a.stepReference(true)
 			})
 		}
-		if _, clicked := a.toolIconButton(c.Part("expand"), i18n.Shared(lang, "outline.expandAll"), icons.ChevronsUpDown, false, false); clicked {
-			c.After(func() { a.expandReferences(true) })
+		ui.Part("expand")
+		if _, clicked := a.toolIconButton(i18n.Shared(lang, "outline.expandAll"), icons.ChevronsUpDown, false, false); clicked {
+			ui.After(func() { a.expandReferences(true) })
 		}
-		if _, clicked := a.toolIconButton(c.Part("collapse"), i18n.Shared(lang, "outline.collapseAll"), icons.ChevronsDownUp, false, false); clicked {
-			c.After(func() { a.expandReferences(false) })
+		ui.Part("collapse")
+		if _, clicked := a.toolIconButton(i18n.Shared(lang, "outline.collapseAll"), icons.ChevronsDownUp, false, false); clicked {
+			ui.After(func() { a.expandReferences(false) })
 		}
-		if _, clicked := a.toolIconButton(c.Part("preview"), i18n.Shared(lang, "desktop.references.showPreview"), icons.PanelRight, !s.hidePreview, false); clicked {
+		ui.Part("preview")
+		if _, clicked := a.toolIconButton(i18n.Shared(lang, "desktop.references.showPreview"), icons.PanelRight, !s.hidePreview, false); clicked {
 			show := s.hidePreview
-			c.After(func() {
+			ui.After(func() {
 				a.performed("editor.references.preview", surfaceButton)
 				a.setReferencePreview(show)
 			})
@@ -86,7 +92,7 @@ func (a *App) referencesToolbar(c ui.C, p *project, lang i18n.Language) {
 // referencesTree declares the tree of usages. A click selects a row, and the preview follows it;
 // a double click or Enter opens a usage, or opens or closes a node. With the preview off, a click
 // on a usage opens it, as there is nothing else to show it.
-func (a *App) referencesTree(c ui.C, p *project, lang i18n.Language) {
+func (a *App) referencesTree(p *project, lang i18n.Language) {
 	s := &a.editor.refs
 	if s.view.Node == nil {
 		s.view.Node = s.node
@@ -100,24 +106,24 @@ func (a *App) referencesTree(c ui.C, p *project, lang i18n.Language) {
 		Expanded:  fileicons.TreeChevron(true, a.colors.Dark),
 		Size:      16,
 	}
-	a.syncReferenceSelection(c.Canvas())
-	ui.Tree(c, &s.view, len(s.rows), s.view.Label, func(i int) {
-		a.drawReferenceRow(c, p, s.view.RowID(i), i, lang)
+	a.syncReferenceSelection(ui.Canvas())
+	ui.Tree(&s.view, len(s.rows), s.view.Label, func(i int) {
+		a.drawReferenceRow(p, s.view.RowID(i), i, lang)
 	}).Scrollbars().Label(i18n.Shared(lang, "desktop.semantics.references")).Grow(1).FillWidth().MinHeight(0).PadY(treelist.PadY)
 	if i, ok := s.view.Toggled(); ok && i < len(s.rows) {
 		key := s.rows[i].Key
-		c.After(func() { a.toggleReference(key) })
+		ui.After(func() { a.toggleReference(key) })
 	}
 	i, ok := s.view.Chosen()
 	if !ok || i >= len(s.rows) {
 		return
 	}
-	info, clicked := c.Canvas().ClickInfo()
+	info, clicked := ui.Canvas().ClickInfo()
 	repeated := clicked && info.Clicks >= 2
 	row := s.rows[i]
 	// The row a click chose takes the keyboard, so the arrow keys go on from it.
-	c.Canvas().RequestFocus(s.view.RowID(i))
-	c.After(func() {
+	ui.Canvas().RequestFocus(s.view.RowID(i))
+	ui.After(func() {
 		if !s.selectRow(row.Key) {
 			return // a node above it closed in this frame
 		}
@@ -208,79 +214,155 @@ func referenceUsages(lang i18n.Language, n int) string {
 // number found; a file's icon, name, folder and number of usages; or a usage's line number and
 // line, the usage in bold. A usage row has no chevron, so it keeps the chevron's room empty and
 // its text lines up under its file's icon.
-func (a *App) drawReferenceRow(c ui.C, p *project, row gfx.ID, i int, lang i18n.Language) {
+func (a *App) drawReferenceRow(p *project, row gfx.ID, i int, lang i18n.Language) {
 	s := &a.editor.refs
 	switch r := s.rows[i]; r.Kind {
 	case core.ReferenceRowRoot:
-		ui.Text(c, i18n.Shared(lang, "desktop.references.usages")).FontSize(treeFontSize).Bold().Color(a.colors.Text).Shrink(0)
-		ui.Text(c, referenceResults(lang, len(s.targets))).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(0)
+		rootLabel := ui.Text(i18n.Shared(lang, "desktop.references.usages")).FontSize(treeFontSize).Bold().Color(a.colors.Text).Shrink(0)
+		a.referenceRowMenu(p, rootLabel.LabelFor(row), referenceRowMenuSpec{
+			rowKey:        r.Key,
+			copyText:      a.referenceRowLabel(i),
+			excludeTarget: -1,
+		})
+		ui.Text(referenceResults(lang, len(s.targets))).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(0)
 	case core.ReferenceRowFile:
 		g := s.groups[referenceRowGroup(r)]
-		ui.Icon(c, fileicons.ForFile(g.Name, a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
-		name := ui.Text(c, g.Name).FontSize(treeFontSize).Color(a.colors.Text).Shrink(0)
-		if r.Shows >= 0 && r.Shows < len(s.targets) {
-			a.referenceRowMenu(c, p, name.LabelFor(row), r.Key, s.targets[r.Shows])
+		ui.Icon(fileicons.ForFile(g.Name, a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
+		name := ui.Text(g.Name).FontSize(treeFontSize).Color(a.colors.Text).Shrink(0)
+		var loc core.PluginSemanticLocation
+		hasLocation := r.Shows >= 0 && r.Shows < len(s.targets)
+		if hasLocation {
+			loc = s.targets[r.Shows]
 		}
+		a.referenceRowMenu(p, name.LabelFor(row), referenceRowMenuSpec{
+			rowKey:        r.Key,
+			hasLocation:   hasLocation,
+			location:      loc,
+			copyText:      firstNonEmptyText(g.DisplayPath, g.Name),
+			excludeTarget: -1,
+			excludeFile:   g.FileKey,
+		})
 		if g.Folder != "" {
-			ui.Text(c, g.Folder).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(1).MinWidth(0).Ellipsis()
+			ui.Text(g.Folder).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(1).MinWidth(0).Ellipsis()
 		}
-		ui.Text(c, referenceUsages(lang, len(g.Indices))).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(0)
+		ui.Text(referenceUsages(lang, len(g.Indices))).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(0)
 	default:
 		if r.Shows < 0 || r.Shows >= len(s.targets) || r.Shows >= len(s.lines) {
 			return
 		}
 		line := strconv.Itoa(s.targets[r.Shows].Range.Start.Line + 1)
-		ui.Row(c).Shrink(1).MinWidth(0).Items(ui.Center).Gap(c.Theme().Metrics.GapItem).PadLeft(treeChevron).Children(func() {
-			lineLabel := ui.Text(c, line).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(0)
-			a.referenceRowMenu(c, p, lineLabel.LabelFor(row), r.Key, s.targets[r.Shows])
-			a.referenceLineText(c, s.lines[r.Shows])
+		ui.Row().Shrink(1).MinWidth(0).Items(ui.Center).Gap(ui.PageTheme().Metrics.GapItem).PadLeft(treeChevron).Children(func() {
+			lineLabel := ui.Text(line).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(0)
+			a.referenceRowMenu(p, lineLabel.LabelFor(row), referenceRowMenuSpec{
+				rowKey:        r.Key,
+				hasLocation:   true,
+				location:      s.targets[r.Shows],
+				copyText:      firstNonEmptyText(strings.TrimSpace(s.lines[r.Shows].Text), a.referenceRowLabel(i)),
+				excludeTarget: r.Shows,
+			})
+			a.referenceLineText(s.lines[r.Shows])
 		})
 	}
 }
 
-func (a *App) referenceRowMenu(c ui.C, p *project, target ui.Box, rowKey string, location core.PluginSemanticLocation) {
-	ui.ContextMenu(c, target, func(menu *ui.MenuItems) {
+type referenceRowMenuSpec struct {
+	rowKey        string
+	hasLocation   bool
+	location      core.PluginSemanticLocation
+	copyText      string
+	excludeTarget int
+	excludeFile   string
+}
+
+func (a *App) referenceRowMenu(p *project, target ui.Box, spec referenceRowMenuSpec) {
+	ui.ContextMenu(target, func(menu *ui.MenuItems) {
 		lang := a.language()
 		menu.WidthRange(200, 280)
 		open := func(rightSplit bool, action string) {
-			c.After(func() {
+			ui.After(func() {
 				if a.project != p {
 					return
 				}
-				a.editor.refs.selectRow(rowKey)
+				a.editor.refs.selectRow(spec.rowKey)
 				a.performed(action, surfaceContextMenu)
 				if rightSplit {
-					a.openReferenceInRightSplit(location)
+					a.openReferenceInRightSplit(spec.location)
 					return
 				}
-				a.openReference(location)
+				a.openReference(spec.location)
 			})
 		}
-		if menu.Item(i18n.Shared(lang, "git.jumpToSource")).Clicked() {
-			open(false, "editor.references.open")
+		if spec.hasLocation {
+			if menu.Item(i18n.Shared(lang, "git.jumpToSource")).Clicked() {
+				open(false, "editor.references.open")
+			}
+			if menu.Item(i18n.Shared(lang, "desktop.contextMenu.openInRightSplit")).Clicked() {
+				open(true, "editor.references.openInRightSplit")
+			}
+			menu.Separator()
 		}
-		if menu.Item(i18n.Shared(lang, "desktop.contextMenu.openInRightSplit")).Clicked() {
-			open(true, "editor.references.openInRightSplit")
+		if menu.Item(i18n.Shared(lang, "menu.copy")).Icon(a.actionIcon(actionicons.Copy)).Disabled(spec.copyText == "").Clicked() {
+			ui.After(func() {
+				if a.project != p {
+					return
+				}
+				a.editor.refs.selectRow(spec.rowKey)
+				a.performed("editor.references.copy", surfaceContextMenu)
+				a.copyMenuText(spec.copyText)
+			})
+		}
+		if spec.excludeTarget >= 0 || spec.excludeFile != "" {
+			if menu.Item(i18n.Shared(lang, "desktop.contextMenu.excludeFromResults")).Clicked() {
+				ui.After(func() {
+					if a.project != p {
+						return
+					}
+					if spec.excludeTarget >= 0 {
+						a.excludeReferenceTarget(p, spec.excludeTarget)
+						return
+					}
+					a.excludeReferenceFile(p, spec.excludeFile)
+				})
+			}
+		}
+		menu.Separator()
+		if menu.Item(i18n.Shared(lang, "outline.expandAll")).Icon(a.actionIcon(actionicons.ExpandAll)).Clicked() {
+			ui.After(func() {
+				if a.project != p {
+					return
+				}
+				a.performed("editor.references.expandAll", surfaceContextMenu)
+				a.expandReferences(true)
+			})
+		}
+		if menu.Item(i18n.Shared(lang, "outline.collapseAll")).Icon(a.actionIcon(actionicons.CollapseAll)).Clicked() {
+			ui.After(func() {
+				if a.project != p {
+					return
+				}
+				a.performed("editor.references.collapseAll", surfaceContextMenu)
+				a.expandReferences(false)
+			})
 		}
 	})
 }
 
 // referenceLineText declares a usage's line in the editor's font, the usage in bold (semibold barely
 // shows in a fixed-pitch face), cut short at the row's end.
-func (a *App) referenceLineText(c ui.C, line core.ReferenceLine) {
+func (a *App) referenceLineText(line core.ReferenceLine) {
 	spans := utf16Spans(line.Text, line.Ranges)
 	part := func(text string, bold bool) {
 		if text == "" {
 			return
 		}
-		t := ui.Text(c, text).Mono().FontSize(treeFontSize).Color(a.colors.Text)
+		t := ui.Text(text).Mono().FontSize(treeFontSize).Color(a.colors.Text)
 		if bold {
 			t.Weight(gfx.WeightBold).Shrink(0)
 		} else {
 			t.Shrink(1).MinWidth(0).Ellipsis()
 		}
 	}
-	ui.Row(c).Shrink(1).MinWidth(0).Clip().Children(func() {
+	ui.Row().Shrink(1).MinWidth(0).Clip().Children(func() {
 		cursor := 0
 		for _, span := range spans {
 			part(line.Text[cursor:span[0]], false)
@@ -293,66 +375,66 @@ func (a *App) referenceLineText(c ui.C, line core.ReferenceLine) {
 
 // referencesPreviewPane declares the preview of the selected usage's file: its name and how many
 // usages it holds over the read-only source.
-func (a *App) referencesPreviewPane(c ui.C, lang i18n.Language) {
+func (a *App) referencesPreviewPane(lang i18n.Language) {
 	s := &a.editor.refs
-	ui.Column(c).Grow(1).Basis(0).Shrink(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() {
+	ui.Column().Grow(1).Basis(0).Shrink(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() {
 		if target, ok := s.shownTarget(); ok {
 			g := s.groups[s.groupOf[target]]
-			ui.Row(c).FillWidth().Height(treelist.RowHeight + 6).Shrink(0).Items(ui.Center).Gap(6).PadX(10).Children(func() {
-				ui.Icon(c, fileicons.ForFile(g.Name, a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
-				ui.Text(c, g.Name).FontSize(treeFontSize).Color(a.colors.Accent).Shrink(0)
+			ui.Row().FillWidth().Height(treelist.RowHeight + 6).Shrink(0).Items(ui.Center).Gap(6).PadX(10).Children(func() {
+				ui.Icon(fileicons.ForFile(g.Name, a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
+				ui.Text(g.Name).FontSize(treeFontSize).Color(a.colors.Accent).Shrink(0)
 				if g.Folder != "" {
-					ui.Text(c, g.Folder).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(1).MinWidth(0).Ellipsis()
+					ui.Text(g.Folder).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(1).MinWidth(0).Ellipsis()
 				}
-				ui.Spacer(c)
-				ui.Text(c, referenceUsages(lang, len(g.Indices))).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(0)
+				ui.Spacer()
+				ui.Text(referenceUsages(lang, len(g.Indices))).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(0)
 			})
-			ui.Divider(c)
+			ui.Divider()
 		}
-		a.sourcePreviewPane(c, &s.preview, "referencesPreview", i18n.Shared(lang, "desktop.references.previewEmpty"))
+		a.sourcePreviewPane(&s.preview, "referencesPreview", i18n.Shared(lang, "desktop.references.previewEmpty"))
 	})
 }
 
 // referencesSearchTab declares the header's tab of the shown answer, named for the symbol it was
 // asked for, as IDEA's Find tool window names its tab, with the × that closes it. Closing the
 // only tab closes the tool window, as IDEA does. The row takes the room a spacer would.
-func (a *App) referencesSearchTab(c ui.C, p *project) {
+func (a *App) referencesSearchTab(p *project) {
 	s := &a.editor.refs
-	ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Height(panelHeaderHeight).Items(ui.Center).Gap(2).Clip().Children(func() {
+	ui.Row().Grow(1).Shrink(1).MinWidth(0).Height(panelHeaderHeight).Items(ui.Center).Gap(2).Clip().Children(func() {
 		if s.project == p && len(s.targets) > 0 {
 			lang := a.language()
 			name := s.symbol
 			if name == "" {
 				name = i18n.Shared(lang, "desktop.references.usages")
 			}
-			k := c.Key("referencesSearch")
-			chip := ui.Row(k).Height(rowHeight).Shrink(1).MinWidth(0).Items(ui.Center).Gap(6).PadSides(0, 2, 0, toolTabPad).
+			ui.Key("referencesSearch")
+			chip := ui.Row().Height(rowHeight).Shrink(1).MinWidth(0).Items(ui.Center).Gap(6).PadSides(0, 2, 0, toolTabPad).
 				Background(a.colors.TabIdle).Stroke(1, a.colors.TabIdleBorder).Radius(6).
-				HitWith(ui.ID(k), name, gfx.HitOptions{Role: gfx.RoleTab, Selected: true, PosInSet: 1, SetSize: 1}).
+				HitWith(ui.ID(), name, gfx.HitOptions{Role: gfx.RoleTab, Selected: true, PosInSet: 1, SetSize: 1}).
 				Tooltip(name)
 			var closeButton ui.Box
 			chip.Children(func() {
-				ui.Text(c, name).Color(a.colors.Text).Ellipsis().Shrink(1)
-				cc := k.Part("close")
+				ui.Text(name).Color(a.colors.Text).Ellipsis().Shrink(1)
+				ui.Part("close")
 				label := i18n.Shared(lang, "desktop.references.closeSearch")
-				closeButton = ui.Row(cc).Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
+				closeButton = ui.Row().Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
 					Radius(a.theme.Metrics.RadiusItem()).
-					HitWith(ui.ID(cc), label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
+					HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
 					Tooltip(label).
 					Hover(ui.Look{}.Background(a.colors.Hover)).Pressed(ui.Look{}.Background(a.colors.Active))
 				closeButton.Children(func() {
-					ui.Icon(cc, icons.X).Size(terminalCloseIcon, terminalCloseIcon).Color(a.colors.Subtle).
+					ui.Icon(icons.X).Size(terminalCloseIcon, terminalCloseIcon).Color(a.colors.Subtle).
 						StateFrom(closeButton).Hover(ui.Look{}.Color(a.colors.Text))
 				})
 			})
 			if closeButton.Clicked() {
-				c.After(func() {
+				ui.After(func() {
 					a.performed("editor.references.close", surfaceButton)
 					a.closeReferences()
 					a.reduceChrome(core.SetChromeOpen(itemReferences, false))
 				})
 			}
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 	})
 }

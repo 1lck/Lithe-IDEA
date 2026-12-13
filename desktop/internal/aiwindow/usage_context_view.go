@@ -34,7 +34,7 @@ type contextView struct {
 
 // contextCard is the context curve of the session the Requests tab is narrowed to: the prompt each
 // request of its main thread sent, oldest first, under the model's window when Core knows it.
-func (w *window) contextCard(c ui.C, r *requestsModel) {
+func (w *window) contextCard(r *requestsModel) {
 	curve := &r.curve
 	if r.session == nil || !curve.drawn() {
 		return
@@ -47,12 +47,15 @@ func (w *window) contextCard(c ui.C, r *requestsModel) {
 		v.build(w, curve)
 	}
 	label := i18n.Shared(w.lang, "desktop.aiWindow.usage.contextTitle")
-	ui.Column(c.Part("context")).FillWidth().Shrink(0).PadSides(8, 12, 6, 12).Gap(2).Background(p.card).Border(1, p.line).Radius(12).Children(func() {
-		ui.Row(c.Part("head")).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-			ui.Text(c, label).FontSize(11).Weight(gfx.WeightSemibold).Color(p.muted).Shrink(0)
-			w.infoButton(c.Part("hint"), i18n.Shared(w.lang, "desktop.aiWindow.usage.contextTip"))
-			ui.Spacer(c)
-			ui.Text(c, w.contextSummary(curve)).FontSize(11).Color(p.muted).Ellipsis().Shrink(1).MinWidth(0)
+	ui.Part("context")
+	ui.Column().FillWidth().Shrink(0).PadSides(8, 12, 6, 12).Gap(2).Background(p.card).Border(1, p.line).Radius(12).Children(func() {
+		ui.Part("head")
+		ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+			ui.Text(label).FontSize(11).Weight(gfx.WeightSemibold).Color(p.muted).Shrink(0)
+			ui.Part("hint")
+			w.infoButton(i18n.Shared(w.lang, "desktop.aiWindow.usage.contextTip"))
+			ui.Spacer()
+			ui.Text(w.contextSummary(curve)).FontSize(11).Color(p.muted).Ellipsis().Shrink(1).MinWidth(0)
 		})
 		v.area.Chart = components.AreaChart{
 			Series: v.series, Values: v.values, Dots: len(curve.points) <= denseDots,
@@ -62,7 +65,8 @@ func (w *window) contextCard(c ui.C, r *requestsModel) {
 			ValueFormat: appendCount,
 			Label:       label, Version: v.version,
 		}
-		chart.View(c.Part("chart"), label, &v.area).Height(contextChartHeight)
+		ui.Part("chart")
+		chart.View(label, &v.area).Height(contextChartHeight)
 	})
 }
 

@@ -21,22 +21,24 @@ import (
 // running build operation, detect the build systems again, open and close every group, and open
 // the Build options of the project. The run waits for a task or a runnable target to be chosen;
 // folding waits for the filter to be cleared, because a filter shows every match open.
-func (a *App) buildToolActions(c ui.C, p *project) {
+func (a *App) buildToolActions(p *project) {
 	b, t, language := &p.build, a.text.Build, a.language()
-	ui.Row(c).Shrink(0).Items(ui.Center).Gap(2).Children(func() {
+	ui.Row().Shrink(0).Items(ui.Center).Gap(2).Children(func() {
 		label, run, ok := a.buildChosenAction(p)
 		if !ok {
 			label = t.ChooseTask
 		}
-		if _, hit := a.toolIconButton(c.Part("run"), label, icons.Play, false, !ok || b.taskID != "" && b.operation != nil); hit {
-			c.After(func() {
+		ui.Part("run")
+		if _, hit := a.toolIconButton(label, icons.Play, false, !ok || b.taskID != "" && b.operation != nil); hit {
+			ui.After(func() {
 				a.performed("build.runChosen", surfaceButton)
 				run()
 				a.showBuildConsole(p)
 			})
 		}
-		if _, hit := a.toolIconButton(c.Part("stop"), runStopLabel(language, b.latest()), icons.Square, false, !b.active()); hit {
-			c.After(func() {
+		ui.Part("stop")
+		if _, hit := a.toolIconButton(runStopLabel(language, b.latest()), icons.Square, false, !b.active()); hit {
+			ui.After(func() {
 				a.performed("build.stop", surfaceButton)
 				a.stopBuildOperation(p)
 			})
@@ -49,36 +51,41 @@ func (a *App) buildToolActions(c ui.C, p *project) {
 				break
 			}
 		}
-		if _, hit := a.toolIconButton(c.Part("reload"), t.Refresh, icons.RefreshCw, pending, b.loading || b.optionSaving || b.operation != nil); hit {
-			c.After(func() {
+		ui.Part("reload")
+		if _, hit := a.toolIconButton(t.Refresh, icons.RefreshCw, pending, b.loading || b.optionSaving || b.operation != nil); hit {
+			ui.After(func() {
 				a.performed("build.systems.reload", surfaceButton)
 				a.reloadBuildSystems(p)
 			})
 		}
 		if p.remote == nil && len(b.systems) > 0 {
-			if _, hit := a.toolIconButton(c.Part("add"), i18n.Shared(language, "desktop.build.addBuildProject"), icons.Plus, false, b.loading || b.optionSaving || b.operation != nil); hit {
-				c.After(func() {
+			ui.Part("add")
+			if _, hit := a.toolIconButton(i18n.Shared(language, "desktop.build.addBuildProject"), icons.Plus, false, b.loading || b.optionSaving || b.operation != nil); hit {
+				ui.After(func() {
 					a.performed("build.linkedRoots.addDialog", surfaceButton)
 					a.chooseBuildProjectToLink(p)
 				})
 			}
 		}
 		foldable := len(b.instances) != 0 && p.buildFilterQuery() == ""
-		if _, hit := a.toolIconButton(c.Part("expand"), i18n.Shared(language, "outline.expandAll"), icons.ChevronsUpDown, false, !foldable); hit {
-			c.After(func() {
+		ui.Part("expand")
+		if _, hit := a.toolIconButton(i18n.Shared(language, "outline.expandAll"), icons.ChevronsUpDown, false, !foldable); hit {
+			ui.After(func() {
 				a.performed("build.expandAll", surfaceButton)
 				p.setAllBuildGroups(true)
 			})
 		}
-		if _, hit := a.toolIconButton(c.Part("collapse"), i18n.Shared(language, "outline.collapseAll"), icons.ChevronsDownUp, false, !foldable); hit {
-			c.After(func() {
+		ui.Part("collapse")
+		if _, hit := a.toolIconButton(i18n.Shared(language, "outline.collapseAll"), icons.ChevronsDownUp, false, !foldable); hit {
+			ui.After(func() {
 				a.performed("build.collapseAll", surfaceButton)
 				p.setAllBuildGroups(false)
 			})
 		}
-		a.buildToolbarToggles(c, p)
-		if _, hit := a.toolIconButton(c.Part("options"), i18n.Shared(language, "desktop.build.ignoredPaths"), icons.Settings, false, false); hit {
-			c.After(func() {
+		a.buildToolbarToggles(p)
+		ui.Part("options")
+		if _, hit := a.toolIconButton(i18n.Shared(language, "desktop.build.ignoredPaths"), icons.Settings, false, false); hit {
+			ui.After(func() {
 				a.performed("build.options.open", surfaceButton)
 				a.openBuildOptions(p, nil)
 			})
@@ -91,18 +98,18 @@ func (a *App) buildToolActions(c ui.C, p *project) {
 // whatever detection found, so the built-in script and program runs stay reachable in a project
 // without a build system or while detection fails. The models of the groups the tree shows open
 // are loaded after it is declared, a few at a time.
-func (a *App) buildToolView(c ui.C, p *project) {
+func (a *App) buildToolView(p *project) {
 	b := &p.build
 	if !b.loaded && !b.loading {
 		a.loadBuildSystems(p)
 	}
-	ui.Column(c).Fill().Children(func() {
-		a.runConfigList(c, p)
+	ui.Column().Fill().Children(func() {
+		a.runConfigList(p)
 		// The filter field and the tree, or the notice that stands for them, are one pane, the
 		// second of the splitter under the run configurations, so the splitter's limits count
 		// the whole tree and not the field alone.
-		ui.Column(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
-			a.buildSystemsPane(c, p)
+		ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
+			a.buildSystemsPane(p)
 		})
 	})
 	if b.loaded && b.failed == "" && len(b.instances) > 0 {
@@ -112,18 +119,18 @@ func (a *App) buildToolView(c ui.C, p *project) {
 
 // buildSystemsPane declares the build systems' part of the Build window: the filter field and
 // the tree, or why there is none.
-func (a *App) buildSystemsPane(c ui.C, p *project) {
+func (a *App) buildSystemsPane(p *project) {
 	b, t, language := &p.build, a.text.Build, a.language()
 	switch {
 	case b.loading || !b.loaded:
-		a.buildNotice(c, t.LoadingModel, "", func() {
-			ui.Spinner(c).Size(16, 16)
+		a.buildNotice(t.LoadingModel, "", func() {
+			ui.Spinner().Size(16, 16)
 		})
 		return
 	case b.failed != "":
-		a.buildNotice(c, b.failed, "", func() {
-			if ui.Button(c, i18n.Shared(language, "ui.retry")).Outline().Small().Clicked() {
-				c.After(func() {
+		a.buildNotice(b.failed, "", func() {
+			if ui.Button(i18n.Shared(language, "ui.retry")).Outline().Small().Clicked() {
+				ui.After(func() {
 					a.performed("build.systems.retry", surfaceButton)
 					a.reloadBuildSystems(p)
 				})
@@ -131,17 +138,19 @@ func (a *App) buildSystemsPane(c ui.C, p *project) {
 		})
 		return
 	case len(b.instances) == 0:
-		a.buildNotice(c, t.NoBuildSystems, "", func() {
-			ui.Row(c.Part("empty-actions")).Items(ui.Center).Gap(8).Children(func() {
-				if ui.Button(c, t.Refresh).Outline().Small().Clicked() {
-					c.After(func() {
+		a.buildNotice(t.NoBuildSystems, "", func() {
+			ui.Part("empty-actions")
+			ui.Row().Items(ui.Center).Gap(8).Children(func() {
+				if ui.Button(t.Refresh).Outline().Small().Clicked() {
+					ui.After(func() {
 						a.performed("build.systems.reload", surfaceButton)
 						a.reloadBuildSystems(p)
 					})
 				}
 				if p.remote == nil && len(b.systems) > 0 {
-					if ui.Button(c.Part("add"), i18n.Shared(language, "desktop.build.addBuildProject")).Outline().Small().Disabled(b.loading || b.optionSaving).Clicked() {
-						c.After(func() {
+					ui.Part("add")
+					if ui.Button(i18n.Shared(language, "desktop.build.addBuildProject")).Outline().Small().Disabled(b.loading || b.optionSaving).Clicked() {
+						ui.After(func() {
 							a.performed("build.linkedRoots.addDialog", surfaceButton)
 							a.chooseBuildProjectToLink(p)
 						})
@@ -151,14 +160,14 @@ func (a *App) buildSystemsPane(c ui.C, p *project) {
 		})
 		return
 	}
-	a.buildFilter(c, p)
+	a.buildFilter(p)
 	// The rows are listed after the filter field took this frame's typing, so the tree
 	// already shows what was typed.
 	rows, pending := a.buildTreeRows(p)
 	if len(rows) == 0 {
 		// A filter whose trees are still being laid out shows nothing rather than no match.
 		if !pending {
-			a.buildNotice(c, i18n.Shared(language, "desktop.build.noMatches"), "", nil)
+			a.buildNotice(i18n.Shared(language, "desktop.build.noMatches"), "", nil)
 		}
 		return
 	}
@@ -171,22 +180,22 @@ func (a *App) buildSystemsPane(c ui.C, p *project) {
 		}
 		return ""
 	}
-	ui.List(c, list, len(rows), func(row ui.ListRow) {
+	ui.List(list, len(rows), func(row ui.ListRow) {
 		a.buildTreeRow(row, p, rows[row.Index])
 	}).Scrollbars().Label(t.Systems).FillWidth().Grow(1).MinHeight(0).PadY(treelist.PadY)
 }
 
 // buildFilter declares the field that narrows the tree to the build systems, projects,
 // targets, tasks and tests whose name or detail holds what is typed.
-func (a *App) buildFilter(c ui.C, p *project) {
+func (a *App) buildFilter(p *project) {
 	language := a.language()
 	label := i18n.Shared(language, "desktop.build.filter")
-	ui.Row(c).FillWidth().Shrink(0).Items(ui.Center).Gap(8).PadSides(6, 8, 4, 8).Children(func() {
-		field := ui.TextField(c, &p.panels.buildFilter, label, label).Icon(icons.Search).Grow(1).MinWidth(0)
+	ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(8).PadSides(6, 8, 4, 8).Children(func() {
+		field := ui.TextField(&p.panels.buildFilter, label, label).Icon(icons.Search).Grow(1).MinWidth(0)
 		if p.panels.buildFilter != "" {
 			field = field.Action(icons.X, i18n.Shared(language, "native.clearSearch"))
 			if field.ActionClicked() {
-				c.After(func() {
+				ui.After(func() {
 					a.performed("build.filter.clear", surfaceButton)
 					p.panels.buildFilter = ""
 				})
@@ -197,12 +206,12 @@ func (a *App) buildFilter(c ui.C, p *project) {
 
 // buildNotice declares the centered message that stands in for the tree: the Build icon, the
 // message, an optional hint below it and an optional action below that.
-func (a *App) buildNotice(c ui.C, message, hint string, action func()) {
-	ui.Column(c).Fill().Center().Gap(8).PadX(shellContentPad).Children(func() {
-		ui.Icon(c, icons.Wrench).Size(28, 28).Shrink(0).Color(a.colors.Subtle).Opacity(0.6)
-		ui.Paragraph(c, message, 3).FillWidth().TextCenter().Color(a.colors.Text)
+func (a *App) buildNotice(message, hint string, action func()) {
+	ui.Column().Fill().Center().Gap(8).PadX(shellContentPad).Children(func() {
+		ui.Icon(icons.Wrench).Size(28, 28).Shrink(0).Color(a.colors.Subtle).Opacity(0.6)
+		ui.Paragraph(message, 3).FillWidth().TextCenter().Color(a.colors.Text)
 		if hint != "" {
-			ui.Paragraph(c, hint, 4).FillWidth().TextCenter().FontSize(treeFontSize - 1).Color(a.colors.Subtle)
+			ui.Paragraph(hint, 4).FillWidth().TextCenter().FontSize(treeFontSize - 1).Color(a.colors.Subtle)
 		}
 		if action != nil {
 			action()
@@ -250,27 +259,27 @@ func (a *App) buildTreeRowElement(row ui.ListRow, spec buildRow) ui.Box {
 // buildArrow declares the arrow of a row that opens and closes, and reports a click on it; a
 // row without children keeps the arrow's room empty, so its icon lines up with the icons of
 // the rows beside it. title names the row for assistive technology.
-func (a *App) buildArrow(c ui.C, title string, branch, open bool) bool {
-	k := c.Part("arrow")
+func (a *App) buildArrow(title string, branch, open bool) bool {
+	ui.Part("arrow")
 	if !branch {
-		ui.Row(k).Size(treelist.Disclosure, treelist.Icon).Shrink(0)
+		ui.Row().Size(treelist.Disclosure, treelist.Icon).Shrink(0)
 		return false
 	}
 	name := i18n.Shared(a.language(), "native.collapseSection")
 	if !open {
 		name = i18n.Shared(a.language(), "native.expandSection")
 	}
-	slot := ui.Row(k).Size(treelist.Disclosure, treelist.Icon).Shrink(0).Center().
-		HitWith(ui.ID(k), name+" "+title, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, Expandable: true, Expanded: open, SkipFocus: true})
+	slot := ui.Row().Size(treelist.Disclosure, treelist.Icon).Shrink(0).Center().
+		HitWith(ui.ID(), name+" "+title, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, Expandable: true, Expanded: open, SkipFocus: true})
 	slot.Children(func() {
-		ui.Icon(c, fileicons.TreeChevron(open, a.colors.Dark)).Size(16, 16)
+		ui.Icon(fileicons.TreeChevron(open, a.colors.Dark)).Size(16, 16)
 	})
 	return slot.Clicked()
 }
 
 // buildSystemBadge declares the first letter of a build system's name on a tinted square of
 // its color, as the Structure window marks a symbol's kind.
-func (a *App) buildSystemBadge(c ui.C, instance *buildInstance) {
+func (a *App) buildSystemBadge(instance *buildInstance) {
 	hues := symbolFamilyColors[buildSystemFamily(instance.BuildSystemID)]
 	color := gfx.RGB24(hues[0])
 	tint := float32(0.14)
@@ -281,8 +290,8 @@ func (a *App) buildSystemBadge(c ui.C, instance *buildInstance) {
 	if first, _ := utf8.DecodeRuneInString(buildSystemName(instance)); first != utf8.RuneError {
 		mark = strings.ToUpper(string(first))
 	}
-	ui.Row(c).Size(treelist.Icon, treelist.Icon).Shrink(0).Center().Radius(4).Background(color.WithAlpha(tint)).Children(func() {
-		ui.Text(c, mark).FontSize(10).Weight(gfx.WeightBold).Color(color)
+	ui.Row().Size(treelist.Icon, treelist.Icon).Shrink(0).Center().Radius(4).Background(color.WithAlpha(tint)).Children(func() {
+		ui.Text(mark).FontSize(10).Weight(gfx.WeightBold).Color(color)
 	})
 }
 
@@ -294,7 +303,7 @@ func (a *App) buildSystemBadge(c ui.C, instance *buildInstance) {
 // closes it. The selected build system's row has the buttons that load its model again and
 // open its options.
 func (a *App) buildGroupRow(row ui.ListRow, p *project, instance *buildInstance, spec buildRow) {
-	c, b := row.C, &p.build
+	b := &p.build
 	index := spec.instance
 	root := ""
 	if spec.node != nil {
@@ -314,30 +323,33 @@ func (a *App) buildGroupRow(row ui.ListRow, p *project, instance *buildInstance,
 		}
 		element = element.Tooltip(tip)
 	}
-	toggled := a.buildArrow(c, label, !spec.fixed, spec.open)
-	a.buildSystemBadge(c.Part("badge"), instance)
-	ui.Text(c, label).FontSize(treeFontSize).Weight(gfx.WeightSemibold).Color(treelist.Text(a.colors.Dark)).Ellipsis().Shrink(0)
+	toggled := a.buildArrow(label, !spec.fixed, spec.open)
+	ui.Part("badge")
+	a.buildSystemBadge(instance)
+	ui.Text(label).FontSize(treeFontSize).Weight(gfx.WeightSemibold).Color(treelist.Text(a.colors.Dark)).Ellipsis().Shrink(0)
 	if spec.detail != "" {
-		ui.Text(c, spec.detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Text(spec.detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 	}
 	switch {
 	case spec.loading:
-		ui.Spinner(c).Size(12, 12)
+		ui.Spinner().Size(12, 12)
 	case spec.warning:
-		ui.Icon(c, icons.CircleAlert).Size(14, 14).Shrink(0).Color(a.colors.Warning)
+		ui.Icon(icons.CircleAlert).Size(14, 14).Shrink(0).Color(a.colors.Warning)
 	}
-	ui.Spacer(c)
+	ui.Spacer()
 	language := a.language()
 	options := instance.hasDeclaredOptions()
 	if spec.selected {
-		if a.gitIconButton(c.Part("reload"), i18n.Shared(language, "native.reload"), icons.RefreshCw, false, instance.modelLoading || b.operation != nil) {
-			c.After(func() {
+		ui.Part("reload")
+		if a.gitIconButton(i18n.Shared(language, "native.reload"), icons.RefreshCw, false, instance.modelLoading || b.operation != nil) {
+			ui.After(func() {
 				a.performed("build.model.reload", surfaceButton)
 				a.reloadBuildModel(p, index)
 			})
 		}
-		if options && a.gitIconButton(c.Part("options"), i18n.SharedFormat(language, "desktop.build.instanceOptions", map[string]string{"name": buildSystemName(instance)}), icons.Settings, false, false) {
-			c.After(func() {
+		ui.Part("options")
+		if options && a.gitIconButton(i18n.SharedFormat(language, "desktop.build.instanceOptions", map[string]string{"name": buildSystemName(instance)}), icons.Settings, false, false) {
+			ui.After(func() {
 				a.performed("build.options.open", surfaceButton)
 				a.openBuildOptions(p, p.selectedBuildInstance())
 			})
@@ -346,12 +358,12 @@ func (a *App) buildGroupRow(row ui.ListRow, p *project, instance *buildInstance,
 	fixed, open := spec.fixed, spec.open
 	switch {
 	case !fixed && (toggled || element.DoubleClicked()):
-		c.After(func() {
+		ui.After(func() {
 			a.performed("build.group.toggle", surfaceButton)
 			p.setBuildGroupOpen(index, !open)
 		})
 	case element.Clicked():
-		c.After(func() {
+		ui.After(func() {
 			a.performed("build.group.select", surfaceButton)
 			if index == b.selected {
 				b.projectID, b.targetID, b.taskID = "", "", ""
@@ -363,23 +375,23 @@ func (a *App) buildGroupRow(row ui.ListRow, p *project, instance *buildInstance,
 			p.setBuildGroupOpen(index, shown)
 		})
 	}
-	ui.ContextMenu(c, element, func(menu *ui.MenuItems) {
+	ui.ContextMenu(element, func(menu *ui.MenuItems) {
 		menu.WidthRange(180, 280)
 		if menu.Item(i18n.Shared(language, "native.reload")).Disabled(instance.modelLoading || b.operation != nil).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("build.model.reload", surfaceContextMenu)
 				a.reloadBuildModel(p, index)
 			})
 		}
 		if options && menu.Item(i18n.SharedFormat(language, "desktop.build.instanceOptions", map[string]string{"name": buildSystemName(instance)})).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("build.options.open", surfaceContextMenu)
 				a.chooseBuildInstance(p, index)
 				a.openBuildOptions(p, p.selectedBuildInstance())
 			})
 		}
 		if root != "" {
-			a.buildProjectMenuItems(c, menu, p, instance, index, root)
+			a.buildProjectMenuItems(menu, p, instance, index, root)
 		}
 		if b.isLocallyLinked(instance.BuildSystemID, instance.Root) {
 			menu.Separator()
@@ -387,7 +399,7 @@ func (a *App) buildGroupRow(row ui.ListRow, p *project, instance *buildInstance,
 			label := i18n.SharedFormat(language, "desktop.build.unlinkProject", map[string]string{"name": name})
 			if menu.Item(label).Disabled(b.loading || b.optionSaving || b.operation != nil).Clicked() {
 				systemID, rootPath := instance.BuildSystemID, instance.Root
-				c.After(func() {
+				ui.After(func() {
 					a.performed("build.project.unlink", surfaceContextMenu)
 					a.editBuildLinkedRoot(p, systemID, name, rootPath, core.BuildLinkedRootsActionUnlink)
 				})
@@ -412,40 +424,41 @@ var buildFolderIcons = map[string]fileicons.BuildNode{
 // Dependencies and Discovered Tests rows have the menu of their rows, and the Dependencies
 // row the ⓘ that says when its tree is read.
 func (a *App) buildFolderRow(row ui.ListRow, p *project, instance *buildInstance, spec buildRow) {
-	c, node := row.C, spec.node
+	node := spec.node
 	element := a.buildTreeRowElement(row, spec)
 	if spec.tooltip != "" {
 		element = element.Tooltip(spec.tooltip)
 	}
-	toggled := a.buildArrow(c, spec.label, spec.branch && !spec.fixed, spec.open)
+	toggled := a.buildArrow(spec.label, spec.branch && !spec.fixed, spec.open)
 	if icon, ok := buildFolderIcons[node.Kind]; ok {
-		ui.Icon(c, fileicons.ForBuildNode(icon, a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0)
+		ui.Icon(fileicons.ForBuildNode(icon, a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0)
 	}
-	ui.Text(c, spec.label).FontSize(treeFontSize).Color(treelist.Text(a.colors.Dark)).Ellipsis().Shrink(1).MinWidth(0)
+	ui.Text(spec.label).FontSize(treeFontSize).Color(treelist.Text(a.colors.Dark)).Ellipsis().Shrink(1).MinWidth(0)
 	if spec.detail != "" {
-		ui.Text(c, spec.detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Ellipsis().Shrink(buildDetailShrink).MinWidth(0)
+		ui.Text(spec.detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Ellipsis().Shrink(buildDetailShrink).MinWidth(0)
 	}
 	if node.Kind == core.BuildTreeDependencies {
 		// Opening the node runs the build tool, so the ⓘ says when that happens and how to read
 		// the tree again.
 		language := a.language()
-		ui.Button(c.Part("help"), i18n.Shared(language, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
+		ui.Part("help")
+		ui.Button(i18n.Shared(language, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
 			Tooltip(i18n.Shared(language, "desktop.build.dependenciesHelp")).TooltipOn(ui.TooltipRight)
 	}
-	ui.Spacer(c)
+	ui.Spacer()
 	if spec.branch && !spec.fixed && (toggled || element.Clicked()) {
 		key := buildOpenKey(instance.ID, node.Key)
 		state := buildOpenState{open: !spec.open, dependencies: node.Kind == core.BuildTreeDependencies}
-		c.After(func() {
+		ui.After(func() {
 			a.performed("build.folder.toggle", surfaceButton)
 			p.setBuildOpen(key, state)
 		})
 	}
 	switch node.Kind {
 	case core.BuildTreeDependencies:
-		a.buildDependencyMenu(c, element, p, instance, node.ProjectID)
+		a.buildDependencyMenu(element, p, instance, node.ProjectID)
 	case core.BuildTreeTests:
-		a.buildTestsMenu(c, element, p, instance)
+		a.buildTestsMenu(element, p, instance)
 	}
 }
 
@@ -455,41 +468,42 @@ func (a *App) buildFolderRow(row ui.ListRow, p *project, instance *buildInstance
 // about a model load shows, while the load runs, the last line of the build tool's output, and
 // a click on it shows the load's whole output in the Run window.
 func (a *App) buildNoteRow(row ui.ListRow, p *project, instance *buildInstance, spec buildRow) {
-	c := row.C
+
 	element := a.buildTreeRowElement(row, spec)
-	ui.Row(c.Part("arrow")).Size(treelist.Disclosure, treelist.Icon).Shrink(0)
+	ui.Part("arrow")
+	ui.Row().Size(treelist.Disclosure, treelist.Icon).Shrink(0)
 	color := a.colors.Subtle
 	switch {
 	case spec.loading:
-		ui.Spinner(c).Size(12, 12)
+		ui.Spinner().Size(12, 12)
 	case spec.warning:
 		color = a.colors.Warning
-		ui.Icon(c, icons.CircleAlert).Size(14, 14).Shrink(0).Color(color)
+		ui.Icon(icons.CircleAlert).Size(14, 14).Shrink(0).Color(color)
 	}
-	ui.Text(c, spec.label).FontSize(treeFontSize - 1).Color(color).Ellipsis().Shrink(1).MinWidth(0)
+	ui.Text(spec.label).FontSize(treeFontSize - 1).Color(color).Ellipsis().Shrink(1).MinWidth(0)
 	if spec.detail != "" {
-		ui.Text(c, spec.detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Ellipsis().Shrink(buildDetailShrink).MinWidth(0)
+		ui.Text(spec.detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Ellipsis().Shrink(buildDetailShrink).MinWidth(0)
 	}
 	if spec.tooltip != "" {
 		element = element.Tooltip(spec.tooltip)
 	}
 	if spec.sync != "" && element.Clicked() {
 		id := spec.sync
-		c.After(func() {
+		ui.After(func() {
 			a.performed("build.sync.show", surfaceButton)
 			a.showBuildSync(p, id)
 		})
 	}
 	if spec.dependencies {
-		a.buildDependencyMenu(c, element, p, instance, spec.project)
+		a.buildDependencyMenu(element, p, instance, spec.project)
 		return
 	}
 	if spec.model {
 		index := spec.instance
-		ui.ContextMenu(c, element, func(menu *ui.MenuItems) {
+		ui.ContextMenu(element, func(menu *ui.MenuItems) {
 			menu.WidthRange(180, 280)
 			if menu.Item(i18n.Shared(a.language(), "native.reload")).Disabled(instance.modelLoading || p.build.operation != nil).Clicked() {
-				c.After(func() {
+				ui.After(func() {
 					a.performed("build.model.reload", surfaceContextMenu)
 					a.reloadBuildModel(p, index)
 				})
@@ -514,19 +528,19 @@ const buildDetailShrink = 1000
 // it. label names what the click starts, for its hover hint and for assistive technology.
 // While a build operation runs or the model loads, the triangle is dimmed and takes no click,
 // and a click there falls to the row.
-func (a *App) buildRunMark(c ui.C, label string, disabled bool) bool {
-	k := c.Part("run")
+func (a *App) buildRunMark(label string, disabled bool) bool {
+	ui.Part("run")
 	// As wide as the icons of the rows beside it, so the names line up.
-	slot := ui.Row(k).Size(treelist.Icon, treelist.Icon).Shrink(0).Center()
+	slot := ui.Row().Size(treelist.Icon, treelist.Icon).Shrink(0).Center()
 	if disabled {
 		slot.Children(func() {
-			ui.Icon(c, icons.Play).Size(14, 14).Color(a.colors.Subtle).Opacity(0.5)
+			ui.Icon(icons.Play).Size(14, 14).Color(a.colors.Subtle).Opacity(0.5)
 		})
 		return false
 	}
-	slot = slot.HitWith(ui.ID(k), label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, SkipFocus: true}).Tooltip(label)
+	slot = slot.HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, SkipFocus: true}).Tooltip(label)
 	slot.Children(func() {
-		ui.Icon(c, icons.Play).Size(14, 14).Color(a.colors.Success)
+		ui.Icon(icons.Play).Size(14, 14).Color(a.colors.Success)
 	})
 	return slot.Clicked()
 }
@@ -553,7 +567,7 @@ func buildItemTip(spec buildRow) string {
 // it. When the row is too narrow, the detail gives way before the name, and the hover hint
 // shows both whole.
 func (a *App) buildItemRow(row ui.ListRow, p *project, instance *buildInstance, spec buildRow) {
-	c, b, node := row.C, &p.build, spec.node
+	b, node := &p.build, spec.node
 	element := a.buildTreeRowElement(row, spec)
 	if tip := buildItemTip(spec); tip != "" {
 		element = element.Tooltip(tip)
@@ -586,16 +600,16 @@ func (a *App) buildItemRow(row ui.ListRow, p *project, instance *buildInstance, 
 			}
 		}
 	}
-	if a.buildArrow(c, spec.label, spec.branch && !spec.fixed, spec.open) {
+	if a.buildArrow(spec.label, spec.branch && !spec.fixed, spec.open) {
 		key, state := buildOpenKey(instance.ID, node.Key), buildOpenState{open: !spec.open}
-		c.After(func() {
+		ui.After(func() {
 			a.performed("build.node.toggle", surfaceButton)
 			p.setBuildOpen(key, state)
 		})
 	}
 	if run != nil {
-		if a.buildRunMark(c, runLabel, busy) {
-			c.After(func() {
+		if a.buildRunMark(runLabel, busy) {
+			ui.After(func() {
 				a.performed("build.item.run", surfaceButton)
 				choose()
 				run()
@@ -603,15 +617,16 @@ func (a *App) buildItemRow(row ui.ListRow, p *project, instance *buildInstance, 
 			})
 		}
 	} else if icon, ok := buildItemIcons[spec.kind]; ok {
-		ui.Icon(c, fileicons.ForBuildNode(icon, a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0)
+		ui.Icon(fileicons.ForBuildNode(icon, a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0)
 	}
-	ui.Text(c, spec.label).FontSize(treeFontSize).Color(treelist.Text(a.colors.Dark)).Ellipsis().Shrink(1).MinWidth(0)
+	ui.Text(spec.label).FontSize(treeFontSize).Color(treelist.Text(a.colors.Dark)).Ellipsis().Shrink(1).MinWidth(0)
 	if spec.detail != "" {
-		ui.Text(c, spec.detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Ellipsis().Shrink(buildDetailShrink).MinWidth(0)
+		ui.Text(spec.detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Ellipsis().Shrink(buildDetailShrink).MinWidth(0)
 	}
-	ui.Spacer(c)
-	if spec.selected && debug != nil && a.gitIconButton(c.Part("debug"), i18n.Shared(a.language(), "desktop.build.debugTarget"), icons.Bug, false, busy || p.debug.preparing) {
-		c.After(func() {
+	ui.Spacer()
+	ui.Part("debug")
+	if spec.selected && debug != nil && a.gitIconButton(i18n.Shared(a.language(), "desktop.build.debugTarget"), icons.Bug, false, busy || p.debug.preparing) {
+		ui.After(func() {
 			a.performed("build.target.debug", surfaceButton)
 			choose()
 			debug()
@@ -621,12 +636,12 @@ func (a *App) buildItemRow(row ui.ListRow, p *project, instance *buildInstance, 
 	case element.DoubleClicked():
 		switch {
 		case spec.kind == buildRowProject:
-			c.After(func() {
+			ui.After(func() {
 				a.performed("build.project.openBuildFile", surfaceButton)
 				a.openBuildFile(p, instance, node.ProjectID)
 			})
 		case run != nil && !busy:
-			c.After(func() {
+			ui.After(func() {
 				a.performed("build.item.run", surfaceButton)
 				choose()
 				run()
@@ -635,7 +650,7 @@ func (a *App) buildItemRow(row ui.ListRow, p *project, instance *buildInstance, 
 		}
 	case element.Clicked():
 		selected := spec.selected
-		c.After(func() {
+		ui.After(func() {
 			a.performed("build.item.choose", surfaceButton)
 			if !selected {
 				choose()
@@ -644,7 +659,7 @@ func (a *App) buildItemRow(row ui.ListRow, p *project, instance *buildInstance, 
 			b.projectID, b.targetID, b.taskID = "", "", ""
 		})
 	}
-	a.buildRowMenu(c, element, p, instance, spec)
+	a.buildRowMenu(element, p, instance, spec)
 }
 
 // buildOptionChoiceRow declares one choice of a tree-presented multi-select option: its empty
@@ -652,7 +667,7 @@ func (a *App) buildItemRow(row ui.ListRow, p *project, instance *buildInstance, 
 // it active by default. Clicking the checkbox or the row toggles the choice in the project's
 // local Build options and reloads the build systems.
 func (a *App) buildOptionChoiceRow(row ui.ListRow, p *project, instance *buildInstance, spec buildRow) {
-	c, b, node := row.C, &p.build, spec.node
+	b, node := &p.build, spec.node
 	element := a.buildTreeRowElement(row, spec)
 	if tip := buildItemTip(spec); tip != "" {
 		element = element.Tooltip(tip)
@@ -663,18 +678,21 @@ func (a *App) buildOptionChoiceRow(row ui.ListRow, p *project, instance *buildIn
 		"option": spec.optionTitle,
 		"choice": spec.label,
 	})
-	ui.Row(c.Part("arrow")).Size(treelist.Disclosure, treelist.Icon).Shrink(0)
+	ui.Part("arrow")
+	ui.Row().Size(treelist.Disclosure, treelist.Icon).Shrink(0)
 	var boxClicked bool
-	ui.Row(c.Part("content")).Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).Gap(changeTreeGap).Children(func() {
-		boxClicked = a.treeCheckbox(c.Part("check"), &checked, toggleLabel).Disabled(busy).Clicked()
-		ui.Text(c, spec.label).FontSize(treeFontSize).Color(treelist.Text(a.colors.Dark)).Ellipsis().Shrink(1).MinWidth(0)
+	ui.Part("content")
+	ui.Row().Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).Gap(changeTreeGap).Children(func() {
+		ui.Part("check")
+		boxClicked = a.treeCheckbox(&checked, toggleLabel).Disabled(busy).Clicked()
+		ui.Text(spec.label).FontSize(treeFontSize).Color(treelist.Text(a.colors.Dark)).Ellipsis().Shrink(1).MinWidth(0)
 		if spec.detail != "" {
-			ui.Text(c, spec.detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Ellipsis().Shrink(buildDetailShrink).MinWidth(0)
+			ui.Text(spec.detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Ellipsis().Shrink(buildDetailShrink).MinWidth(0)
 		}
 	})
 	if !busy && (boxClicked || element.Clicked()) {
 		index, optionID, choiceValue := spec.instance, node.OptionID, node.OptionValue
-		c.After(func() {
+		ui.After(func() {
 			a.performed("build.optionChoice.toggle", surfaceButton)
 			a.chooseBuildInstance(p, index)
 			a.toggleBuildTreeOptionChoice(p, index, optionID, choiceValue)

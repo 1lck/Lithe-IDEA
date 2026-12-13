@@ -37,8 +37,6 @@ function formatDuration(milliseconds) {
 
 function reportLabel(report) {
   if (report.runner === "go") return `${report.platform === "darwin" ? "macOS" : report.platform === "win32" ? "Windows" : report.platform ?? "Desktop"} · Go`;
-  if (report.runner === "swift") return "macOS · Swift";
-  if (report.runner === "bun") return "Windows · Frontend";
   if (report.runner === "rust") {
     return report.package ? `Shared Rust · ${report.package}` : "Windows · Rust";
   }
@@ -71,7 +69,7 @@ function normalizedEntries(reportEntries) {
       const status = String(test.status ?? "unknown").toLowerCase();
       const failed = FAILURE_STATUSES.has(status);
       const overBudget = durationMs >= maxMs;
-      const slow = durationMs >= warnMs;
+      const slow = status === "passed" && durationMs >= warnMs && !overBudget;
       return {
         source,
         runner: report.runner,
@@ -94,12 +92,12 @@ function normalizedEntries(reportEntries) {
 function summarize(tests) {
   return {
     total: tests.length,
-    passed: tests.filter((test) => test.status === "passed" && !test.overBudget).length,
+    healthy: tests.filter((test) => test.status === "passed" && !test.overBudget && !test.slow).length,
     failed: tests.filter((test) => test.failed).length,
     skipped: tests.filter((test) => test.status === "skipped").length,
     overBudget: tests.filter((test) => test.overBudget).length,
     issues: tests.filter((test) => test.failed || test.overBudget).length,
-    slow: tests.filter((test) => test.slow && !test.overBudget).length,
+    slow: tests.filter((test) => test.slow).length,
     durationMs: tests.reduce((total, test) => total + test.durationMs, 0),
   };
 }
@@ -162,7 +160,7 @@ function testTableRows(tests) {
 
 function performanceRows(tests) {
   return tests
-    .filter((test) => test.slow || test.failed)
+    .filter((test) => test.slow || test.failed || test.overBudget)
     .sort((left, right) => {
       const leftPriority = Number(left.failed || left.overBudget);
       const rightPriority = Number(right.failed || right.overBudget);
@@ -202,9 +200,15 @@ export function renderHTML(reportEntries, title = "Lithe Test Stability Report")
   const summary = summarize(tests);
   const modules = moduleRows(tests);
   const issueCount = summary.issues;
-  const overallTone = issueCount > 0 ? "critical" : summary.slow > 0 ? "warning" : "success";
-  const overallLabel = issueCount > 0 ? "需要处理" : summary.slow > 0 ? "通过，有性能预警" : "全部通过";
+  const empty = summary.total === summary.skipped;
+  const overallTone = issueCount > 0 ? "critical" : empty || summary.slow || summary.skipped ? "warning" : "success";
+  const overallLabel = issueCount > 0 ? "需要处理"
+    : empty ? "没有执行测试"
+    : summary.slow > 0 ? "通过，有性能预警"
+    : summary.skipped > 0 ? "通过，含跳过项" : "全部通过";
   const containsGo = reportEntries.some(({ report }) => report.runner === "go");
+  const totalHint = (containsGo ? "含 Go 父测试与子测试行" : "全部 runner") +
+    (summary.skipped ? "，跳过 " + summary.skipped + " 项" : "");
   const generatedAt = new Date().toISOString();
   const moduleHTML = modules.map((module) => {
     const issues = module.summary.issues;
@@ -247,11 +251,11 @@ export function renderHTML(reportEntries, title = "Lithe Test Stability Report")
 <main>
   <header><div><h1>${escapeHTML(title)}</h1><p>生成时间 ${escapeHTML(generatedAt)} · 慢测试以各 runner 的 warn/max 预算判定</p></div><div class="overall"><span class="health ${overallTone}"></span><strong>${overallLabel}</strong></div></header>
   <section class="summary-grid">
-    ${summaryCard("测试总数", summary.total, "", containsGo ? "含 Go 父测试与子测试行" : "全部 runner")}
-    ${summaryCard("正常通过", summary.passed, "success", "未触发性能预警")}
+    ${summaryCard("测试总数", summary.total, "", totalHint)}
+    ${summaryCard("正常通过", summary.healthy, "success", "未触发性能预警")}
     ${summaryCard("失败 / 超时", summary.failed, summary.failed ? "critical" : "", "功能或稳定性问题")}
     ${summaryCard("超过硬预算", summary.overBudget, summary.overBudget ? "critical" : "", "会导致测试门禁失败")}
-    ${summaryCard("性能预警", summary.slow, summary.slow ? "warning" : "", "超过 warn，尚未超过 max")}
+    ${summaryCard("性能预警", summary.slow, summary.slow ? "warning" : "", "已达 warn，低于 max")}
     ${summaryCard("累计测试耗时", formatDuration(summary.durationMs), "", containsGo ? "Go 父子测试耗时重叠，不等于墙钟时间" : "逐测试耗时之和")}
   </section>
   <section class="panel"><h2>模块健康度</h2><div class="table-wrap"><table><thead><tr><th>模块 / Suite</th><th class="number">测试</th><th class="number">问题</th><th class="number">慢测试</th><th class="number">耗时</th></tr></thead><tbody>${moduleHTML || '<tr><td colspan="5" class="empty">没有测试数据</td></tr>'}</tbody></table></div></section>
@@ -323,7 +327,7 @@ export function writeTestReportArtifacts(reportPath) {
   writeFileSync(`${stem}.html`, renderHTML([entry], `${reportLabel(entry.report)} Test Report`));
   const indexPath = path.join(directory, "index.html");
   // A runner must not silently merge stale local reports into the current
-  // result. CI performs an explicit directory aggregation after all lanes.
+  // result. Combining reports from multiple lanes is an explicit operation.
   writeFileSync(indexPath, renderHTML([entry]));
   console.log(`HTML test report: ${indexPath}`);
   return indexPath;

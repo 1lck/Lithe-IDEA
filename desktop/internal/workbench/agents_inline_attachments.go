@@ -37,7 +37,7 @@ func agentMentionLabel(p *project, path string, mentions []agentFileMention) str
 // The read-only prompt uses the shared rich-text view with literal text spans,
 // so a typed Markdown link is never mistaken for an attachment. Core validates
 // the token ranges in the background before any file becomes clickable.
-func (a *App) agentUserText(c ui.C, p *project, conversation *agentConversation, entry agents.Entry) {
+func (a *App) agentUserText(p *project, conversation *agentConversation, entry agents.Entry) {
 	md := a.agentTextOf(conversation, entry.Serial)
 	paths := make([]string, 0, len(entry.Attachments))
 	size := a.theme.Metrics.FontSizeM
@@ -66,10 +66,10 @@ func (a *App) agentUserText(c ui.C, p *project, conversation *agentConversation,
 		md.userPaths = paths
 		md.userWidth = 0
 		for _, line := range strings.Split(entry.Text, "\n") {
-			md.userWidth = max(md.userWidth, c.Canvas().TextWidth(line, size)+2)
+			md.userWidth = max(md.userWidth, ui.Canvas().TextWidth(line, size)+2)
 		}
 		for _, path := range paths {
-			md.userWidth = max(md.userWidth, c.Canvas().TextWidth("@"+filepath.Base(path), size)+2)
+			md.userWidth = max(md.userWidth, ui.Canvas().TextWidth("@"+filepath.Base(path), size)+2)
 		}
 		kernel := a.agentKernel
 		md.userCancel = a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
@@ -93,7 +93,8 @@ func (a *App) agentUserText(c ui.C, p *project, conversation *agentConversation,
 			}
 		})
 	}
-	a.agentMarkdownBlock(c.Part("text"), md, false)
+	ui.Part("text")
+	a.agentMarkdownBlock(md, false)
 }
 
 func appendAgentUserParagraph(doc *markdown.Document, spans []markdown.Span) {

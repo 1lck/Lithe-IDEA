@@ -41,8 +41,8 @@ Join the Lithe community to share feedback, discuss performance and plugins, and
     <th>WeChat group</th>
   </tr>
   <tr>
-    <td align="center"><a href="https://qm.qq.com/cgi-bin/qm/qr?k=&amp;group_code=163027877"><img src="./docs/assets/contact/qq-group-qr.png" width="280" alt="QR code for the Lithe QQ group"></a></td>
-    <td align="center"><a href="https://gcnctzuuwe9u.feishu.cn/wiki/HJFbwZ0hZirAPnkWF3xcPWkCnid?from=from_copylink"><img src="./docs/assets/contact/wechat-group-qr.png" width="280" alt="QR code for the Lithe WeChat group"></a></td>
+    <td align="center"><a href="https://qm.qq.com/cgi-bin/qm/qr?k=&amp;group_code=163027877"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/contact/qq-group-qr.png" width="280" alt="QR code for the Lithe QQ group"></a></td>
+    <td align="center"><a href="https://gcnctzuuwe9u.feishu.cn/wiki/HJFbwZ0hZirAPnkWF3xcPWkCnid?from=from_copylink"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/contact/wechat-group-qr.png" width="280" alt="QR code for the Lithe WeChat group"></a></td>
   </tr>
 </table>
 </div>
@@ -135,7 +135,7 @@ Starting from `0.8.1`, releases ship the unified Viva + Rust Core client as `Lit
 Manually downloaded packages or ad-hoc signed AutoBuild builds without Apple notarization may be blocked on first launch. Confirm the download came from official [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases), then use one of these options:
 
 <p align="center">
-  <img src="./docs/assets/screenshots/macos-app-verification-warning.png" width="492" alt="macOS warning that Lithe cannot be opened">
+  <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/macos-app-verification-warning.png" width="492" alt="macOS warning that Lithe cannot be opened">
 </p>
 
 1. In **Applications**, Control-click `Lithe Desktop.app` (or legacy `Lithe.app`), choose **Open**, and click **Open** again in the confirmation dialog.
@@ -159,7 +159,7 @@ The screenshots below illustrate Lithe's core workflows (some captures are from 
 Switch projects in one window, review diffs, prepare commits, and inspect and manage Git worktrees.
 
 <p align="center">
-  <a href="./docs/assets/screenshots/git-diff-worktrees.png"><img src="./docs/assets/screenshots/git-diff-worktrees.png" width="100%" alt="Git, diffs, and worktrees"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/git-diff-worktrees.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/git-diff-worktrees.png" width="100%" alt="Git, diffs, and worktrees"></a>
 </p>
 
 ### Search Everywhere and Markdown Preview
@@ -167,7 +167,7 @@ Switch projects in one window, review diffs, prepare commits, and inspect and ma
 Double-Shift searches files, symbols, and actions. Edit Markdown alongside its preview and navigate with the table of contents.
 
 <p align="center">
-  <a href="./docs/assets/screenshots/search-everywhere-markdown.png"><img src="./docs/assets/screenshots/search-everywhere-markdown.png" width="100%" alt="Search Everywhere and Markdown preview"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/search-everywhere-markdown.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/search-everywhere-markdown.png" width="100%" alt="Search Everywhere and Markdown preview"></a>
 </p>
 
 <details>
@@ -178,7 +178,7 @@ Double-Shift searches files, symbols, and actions. Edit Markdown alongside its p
 Browse Git history with a branch list, commit graph, filters, and changed files.
 
 <p align="center">
-  <a href="./docs/assets/screenshots/git-history-markdown.png"><img src="./docs/assets/screenshots/git-history-markdown.png" width="100%" alt="Git history and branches"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/git-history-markdown.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/git-history-markdown.png" width="100%" alt="Git history and branches"></a>
 </p>
 
 ### HTML Preview and Run Services
@@ -186,7 +186,7 @@ Browse Git history with a branch list, commit graph, filters, and changed files.
 Edit HTML alongside its preview and browse project entry points and service configurations in the Run panel.
 
 <p align="center">
-  <a href="./docs/assets/screenshots/html-preview-run-services.png"><img src="./docs/assets/screenshots/html-preview-run-services.png" width="100%" alt="HTML preview and run services"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/html-preview-run-services.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/html-preview-run-services.png" width="100%" alt="HTML preview and run services"></a>
 </p>
 
 ### Plugin Management and Native Debugging
@@ -194,7 +194,7 @@ Edit HTML alongside its preview and browse project entry points and service conf
 Manage language, build, and debugger plugins. The screenshot also shows LLDB disassembly and registers.
 
 <p align="center">
-  <a href="./docs/assets/screenshots/plugins-native-debugging.png"><img src="./docs/assets/screenshots/plugins-native-debugging.png" width="100%" alt="Plugin management and native debugging"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/plugins-native-debugging.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/plugins-native-debugging.png" width="100%" alt="Plugin management and native debugging"></a>
 </p>
 
 ### AI Chat and Context
@@ -202,7 +202,7 @@ Manage language, build, and debugger plugins. The screenshot also shows LLDB dis
 Chat with an agent in the editor area, expand command output, and inspect context usage, file changes, and session statistics.
 
 <p align="center">
-  <a href="./docs/assets/screenshots/agent-chat-context.png"><img src="./docs/assets/screenshots/agent-chat-context.png" width="100%" alt="AI chat and context"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/agent-chat-context.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/agent-chat-context.png" width="100%" alt="AI chat and context"></a>
 </p>
 
 ### Agent Resources and MCP Configuration
@@ -210,7 +210,7 @@ Chat with an agent in the editor area, expand command output, and inspect contex
 Manage agent instructions, skills, hooks, and MCP configuration, and inspect runtime and token usage in chat.
 
 <p align="center">
-  <a href="./docs/assets/screenshots/agent-mcp-settings.png"><img src="./docs/assets/screenshots/agent-mcp-settings.png" width="100%" alt="Agent resources and MCP configuration"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/agent-mcp-settings.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/agent-mcp-settings.png" width="100%" alt="Agent resources and MCP configuration"></a>
 </p>
 
 </details>
@@ -280,7 +280,7 @@ node scripts/i18n/generate-i18n.mjs --check
 ```
 
 - Validate plugin contract and SDK changes in [Lithe-core-rust](https://github.com/Lithe-IDEA/Lithe-core-rust), and plugin tests in their own repositories.
-- Read [AGENTS.md](./AGENTS.md) and its development rules before contributing, and include your verification scope and platform status in PRs.
+- See [Contributing](./CONTRIBUTING.md) for PR evidence, independent review and merge checks. [AGENTS.md](./AGENTS.md) directs coding agents to the relevant development rules.
 
 </details>
 
@@ -292,7 +292,7 @@ node scripts/i18n/generate-i18n.mjs --check
 
 <p align="center">
   <a href="https://www.fastaitoken.com/">
-    <img src="./docs/assets/sponsors/fastai-qrcode.png" width="720" alt="FastAI Token community chat group QR code">
+    <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/fastai-qrcode.png" width="720" alt="FastAI Token community chat group QR code">
   </a>
 </p>
 <p align="center">
@@ -302,7 +302,7 @@ node scripts/i18n/generate-i18n.mjs --check
 
 <p align="center">
   <a href="https://pateway.ai/?ch=68i69k">
-    <img src="./docs/assets/sponsors/patewayai-banner-en.png" width="720" alt="PatewayAI">
+    <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/patewayai-banner-en.png" width="720" alt="PatewayAI">
   </a>
 </p>
 <p align="center">
@@ -317,7 +317,7 @@ node scripts/i18n/generate-i18n.mjs --check
   <tr>
     <td width="112" align="center">
       <a href="https://timicc.com">
-        <img src="./docs/assets/sponsors/timicc.png" width="64" alt="TIMI CC">
+        <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/timicc.png" width="64" alt="TIMI CC">
       </a>
     </td>
     <td>
@@ -327,7 +327,7 @@ node scripts/i18n/generate-i18n.mjs --check
   <tr>
     <td width="112" align="center">
       <a href="https://www.deepsiderapi.com/?utm_source=lithe">
-        <img src="./docs/assets/sponsors/deepsider-api.jpg" width="112" alt="DeepSider API">
+        <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/deepsider-api.jpg" width="112" alt="DeepSider API">
       </a>
     </td>
     <td>
@@ -337,7 +337,7 @@ node scripts/i18n/generate-i18n.mjs --check
   <tr>
     <td width="112" align="center">
       <a href="https://zeusnorun.com/register?ref=AZD4UMG9">
-        <img src="./docs/assets/sponsors/zeus.png" width="64" alt="Zeus">
+        <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/zeus.png" width="64" alt="Zeus">
       </a>
     </td>
     <td>
@@ -347,7 +347,7 @@ node scripts/i18n/generate-i18n.mjs --check
   <tr>
     <td width="112" align="center">
       <a href="https://dash.clidex.dev">
-        <img src="./docs/assets/sponsors/clidex.svg" width="64" alt="Clidex">
+        <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/clidex.svg" width="64" alt="Clidex">
       </a>
     </td>
     <td>
@@ -357,7 +357,7 @@ node scripts/i18n/generate-i18n.mjs --check
   <tr>
     <td width="112" align="center">
       <a href="https://www.atlascloud.ai/zh">
-        <img src="./docs/assets/sponsors/atlas-cloud.png" width="112" alt="Atlas Cloud">
+        <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/atlas-cloud.png" width="112" alt="Atlas Cloud">
       </a>
     </td>
     <td>
@@ -378,9 +378,9 @@ node scripts/i18n/generate-i18n.mjs --check
     <td width="112" align="center">
       <a href="https://www.qiniu.com/">
         <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/sponsors/qiniu-dark.png">
-          <source media="(prefers-color-scheme: light)" srcset="./docs/assets/sponsors/qiniu-light.png">
-          <img src="./docs/assets/sponsors/qiniu-light.png" width="64" alt="Qiniu Cloud">
+          <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/qiniu-dark.png">
+          <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/qiniu-light.png">
+          <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/qiniu-light.png" width="64" alt="Qiniu Cloud">
         </picture>
       </a>
     </td>
@@ -394,7 +394,7 @@ node scripts/i18n/generate-i18n.mjs --check
 
 <p align="center">
   <a href="https://linux.do/">
-    <img src="./docs/assets/special-thanks/linux-do.png" width="42%" alt="LINUX DO">
+    <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/special-thanks/linux-do.png" width="42%" alt="LINUX DO">
   </a>
 </p>
 

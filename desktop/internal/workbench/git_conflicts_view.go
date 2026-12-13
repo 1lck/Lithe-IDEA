@@ -31,6 +31,8 @@ type gitConflictSelection struct {
 	document int
 	loading  bool
 	failed   bool
+	applying bool
+	preview  gitMergePreview
 }
 
 func (r *gitConflictDialog) rowID(path string) int {
@@ -69,11 +71,11 @@ func (p *project) gitConflictDialogShows(d *document) bool {
 	return r.open && r.selection != nil && r.selection.document == d.id
 }
 
-func (a *App) drawGitConflictDialog(c ui.C, p *project) {
+func (a *App) drawGitConflictDialog(p *project) {
 	r := &p.gitHistory.conflicts
 	lang := a.language()
-	closed := ui.Modal(c, &r.open, i18n.Shared(lang, "desktop.gitConflicts.title"), ui.ModalSpec{Width: 1060, Height: 640}, func() {
-		ui.Column(c).Fill().Gap(8).Children(func() {
+	closed := ui.Modal(&r.open, i18n.Shared(lang, "desktop.gitConflicts.title"), ui.ModalSpec{Width: 1260, Height: 640}, func() {
+		ui.Column().Fill().Gap(8).Children(func() {
 			paths := p.gitHistory.operation.ConflictedPaths
 			list := &r.lists[0]
 			description := i18n.Shared(lang, "desktop.gitConflicts.description")
@@ -81,25 +83,28 @@ func (a *App) drawGitConflictDialog(c ui.C, p *project) {
 				paths, description = p.gitHistory.markerPaths, i18n.Shared(lang, "desktop.gitConflicts.stagedDescription")
 				list = &r.lists[1]
 			}
-			ui.Row(c).FillWidth().Shrink(0).Items(ui.Center).Gap(8).Children(func() {
-				ui.Tabs(c.Part("source"), &r.staged, []bool{false, true}, func(staged bool) string {
+			ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(8).Children(func() {
+				ui.Part("source")
+				ui.Tabs(&r.staged, []bool{false, true}, func(staged bool) string {
 					if staged {
 						return i18n.Shared(lang, "desktop.gitConflicts.stagedTab")
 					}
 					return i18n.Shared(lang, "desktop.gitConflicts.unmergedTab")
 				}).Grow(1).MinWidth(0)
-				ui.Button(c.Part("help"), i18n.Shared(lang, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
+				ui.Part("help")
+				ui.Button(i18n.Shared(lang, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
 					Tooltip(description).TooltipOn(ui.TooltipRight)
 			})
-			ui.Row(c).Fill().Gap(1).Radius(6).Background(a.colors.Line).Stroke(1, a.colors.Line).Children(func() {
-				ui.Column(c).Width(260).MinWidth(160).Shrink(1).FillHeight().Background(a.colors.Panel).Children(func() {
+			ui.Row().Fill().Gap(1).Radius(6).Background(a.colors.Line).Stroke(1, a.colors.Line).Children(func() {
+				ui.Column().Width(204).MinWidth(138).Shrink(1).FillHeight().Background(a.colors.Panel).Children(func() {
 					if len(paths) == 0 {
-						a.gitEmpty(c, i18n.Shared(lang, "desktop.gitConflicts.empty"))
+						a.gitEmpty(i18n.Shared(lang, "desktop.gitConflicts.empty"))
 						return
 					}
 					list.Key = func(index int) int { return r.rowID(paths[index]) }
 					list.Label = func(index int) string { return paths[index] }
-					ui.List(c.Part("files"), list, len(paths), func(row ui.ListRow) {
+					ui.Part("files")
+					ui.List(list, len(paths), func(row ui.ListRow) {
 						relative := paths[row.Index]
 						box := row.Element.Height(treelist.RowHeight).Items(ui.Center).Gap(6).PadX(treelist.Gutter).Tooltip(relative)
 						if list.Chosen(row.Index) {
@@ -108,69 +113,70 @@ func (a *App) drawGitConflictDialog(c ui.C, p *project) {
 							box = box.Hover(ui.Look{}.Background(a.colors.Hover))
 						}
 						box.Children(func() {
-							ui.Icon(row.C, fileicons.ForFile(path.Base(relative), a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0)
-							ui.Text(row.C, relative).FontSize(treeFontSize).Ellipsis().MinWidth(0).Grow(1)
+							ui.Icon(fileicons.ForFile(path.Base(relative), a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0)
+							ui.Text(relative).FontSize(treeFontSize).Ellipsis().MinWidth(0).Grow(1)
 						})
 						if box.Clicked() {
-							c.After(func() { a.selectGitConflict(p, relative) })
+							ui.After(func() { a.selectGitConflict(p, relative) })
 						}
 					}).Scrollbars().Fill()
 					if index, submitted := list.Submitted(); submitted && index >= 0 && index < len(paths) {
 						relative := paths[index]
-						c.After(func() { a.selectGitConflict(p, relative) })
+						ui.After(func() { a.selectGitConflict(p, relative) })
 					}
 				})
-				ui.Column(c).Fill().MinWidth(0).Background(a.colors.Editor).Children(func() {
+				ui.Column().Fill().MinWidth(0).Background(a.colors.Editor).Children(func() {
 					s := r.selection
 					switch {
 					case s == nil:
-						a.gitEmpty(c, i18n.Shared(lang, "desktop.gitConflicts.selectFile"))
+						a.gitEmpty(i18n.Shared(lang, "desktop.gitConflicts.selectFile"))
 					case s.loading:
-						a.gitEmpty(c, i18n.Shared(lang, "git.loadingDiff"))
+						a.gitEmpty(i18n.Shared(lang, "git.loadingDiff"))
 					case s.failed:
-						a.gitEmpty(c, i18n.Shared(lang, "desktop.gitConflicts.openFailed"))
+						a.gitEmpty(i18n.Shared(lang, "desktop.gitConflicts.openFailed"))
 					default:
 						d := p.docs.find(s.document)
 						if d == nil {
-							a.gitEmpty(c, i18n.Shared(lang, "desktop.gitConflicts.selectFile"))
+							a.gitEmpty(i18n.Shared(lang, "desktop.gitConflicts.selectFile"))
 							return
 						}
-						ui.Row(c).FillWidth().Shrink(0).Items(ui.Center).Gap(6).PadSides(7, 12, 7, 12).Background(a.colors.Panel).Children(func() {
-							ui.Icon(c, fileicons.ForFile(path.Base(s.path), a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0)
-							ui.Text(c, s.path).Ellipsis().MinWidth(0).Grow(1).FontSize(a.theme.Metrics.FontSizeS).Weight(gfx.WeightMedium)
+						ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(6).PadSides(7, 12, 7, 12).Background(a.colors.Panel).Children(func() {
+							ui.Icon(fileicons.ForFile(path.Base(s.path), a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0)
+							ui.Text(s.path).Ellipsis().MinWidth(0).Grow(1).FontSize(a.theme.Metrics.FontSizeS).Weight(gfx.WeightMedium)
 						})
-						ui.Divider(c)
+						ui.Divider()
 						if d.conflicted {
-							a.documentConflict(c, d)
+							a.documentConflict(d)
 						}
-						a.documentGitConflicts(c.Part("gitConflicts"), p, d)
-						a.editorFindBar(c, p, d)
-						a.documentView(c.Part("editor"), d.group, d)
+						ui.Part("gitConflicts")
+						a.documentGitConflicts(p, d)
+						a.editorFindBar(p, d)
+						a.gitMergeView(p, d, s)
 					}
 				})
 			})
 		})
 	}, func() {
-		if ui.Button(c, i18n.Shared(lang, "desktop.gitReview.close")).Outline().Clicked() {
+		if ui.Button(i18n.Shared(lang, "desktop.gitReview.close")).Outline().Clicked() {
 			r.open = false
 		}
 		var d *document
 		if r.selection != nil {
 			d = p.docs.find(r.selection.document)
 		}
-		if ui.Button(c, i18n.Shared(lang, "desktop.gitConflicts.openEditor")).Outline().Disabled(d == nil).Clicked() {
+		if ui.Button(i18n.Shared(lang, "desktop.gitConflicts.openEditor")).Outline().Disabled(d == nil).Clicked() {
 			r.open = false
-			c.After(func() { a.performed("git.conflict.openEditor", surfaceButton); a.selectDocument(p, d.id) })
+			ui.After(func() { a.performed("git.conflict.openEditor", surfaceButton); a.selectDocument(p, d.id) })
 		}
-		if ui.Button(c, i18n.Shared(lang, "ui.save")).Disabled(d == nil || !d.dirty() || d.saving || d.view.IsComposing()).Clicked() {
-			c.After(func() { a.performed("git.conflict.save", surfaceButton); a.saveDocument(p, d.id) })
+		if ui.Button(i18n.Shared(lang, "ui.save")).Primary().Disabled(d == nil || !d.dirty() || d.saving || d.view.IsComposing()).Clicked() {
+			ui.After(func() { a.performed("git.conflict.save", surfaceButton); a.saveDocument(p, d.id) })
 		}
-		if ui.Button(c, i18n.Shared(lang, "desktop.gitConflicts.markResolved")).Disabled(!a.gitConflictResolvable(p, d)).
+		if ui.Button(i18n.Shared(lang, "desktop.gitConflicts.markResolved")).Primary().Disabled(!a.gitConflictResolvable(p, d)).
 			Tooltip(i18n.Shared(lang, "desktop.gitConflicts.markResolvedHint")).Clicked() {
-			c.After(func() { a.markGitConflictResolved(p) })
+			ui.After(func() { a.markGitConflictResolved(p) })
 		}
 	})
 	if closed || !r.open {
-		c.After(func() { p.gitHistory.conflicts = gitConflictDialog{} })
+		ui.After(func() { p.gitHistory.conflicts = gitConflictDialog{} })
 	}
 }

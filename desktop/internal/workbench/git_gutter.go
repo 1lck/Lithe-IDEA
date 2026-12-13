@@ -482,7 +482,7 @@ func expandGutterTabs(line string, tabSize int) string {
 // gitGutterPeekOverlay declares the popover of a clicked or stepped change marker in the
 // workbench overlay layer, anchored directly below (or flipped above) the changed lines and
 // aligned with the editor's code column.
-func (a *App) gitGutterPeekOverlay(c ui.C, p *project) {
+func (a *App) gitGutterPeekOverlay(p *project) {
 	if p == nil {
 		return
 	}
@@ -523,23 +523,24 @@ func (a *App) gitGutterPeekOverlay(c ui.C, p *project) {
 	for i := range displayCount {
 		line := expandGutterTabs(h.change.OriginalLines[i], tabSize)
 		displayLines[i] = line
-		maxLineWidth = max(maxLineWidth, c.Canvas().TextWidthStyle(line, codeStyle))
+		maxLineWidth = max(maxLineWidth, ui.Canvas().TextWidthStyle(line, codeStyle))
 	}
 	if len(displayLines) == 0 {
-		maxLineWidth = c.Canvas().TextWidth(i18n.Shared(lang, "desktop.git.gutter.noEarlier"), 12)
+		maxLineWidth = ui.Canvas().TextWidth(i18n.Shared(lang, "desktop.git.gutter.noEarlier"), 12)
 	}
 
 	stageLabel := i18n.Shared(lang, "desktop.git.gutter.stage")
-	toolbarWidth := 3*shellHideSize + 3*4 + 8 + c.Canvas().TextWidth(stageLabel, a.theme.Metrics.FontSizeS) + 28
+	toolbarWidth := 3*shellHideSize + 3*4 + 8 + ui.Canvas().TextWidth(stageLabel, a.theme.Metrics.FontSizeS) + 28
 	minWidth := max(float32(260), toolbarWidth)
-	availRight := c.Bounds().Right() - anchorRect.X - 8
-	maxWidth := min(max(availRight, minWidth), c.Bounds().Width-16)
+	availRight := ui.PageBounds().Right() - anchorRect.X - 8
+	maxWidth := min(max(availRight, minWidth), ui.PageBounds().Width-16)
 	maxWidth = min(maxWidth, 760)
 	width := min(max(float32(math.Ceil(float64(maxLineWidth)))+26, minWidth), maxWidth)
 
 	var anchor ui.Box
-	ui.Stack(c.Part("gutter-peek-anchor")).Fill().Children(func() {
-		anchor = ui.Row(c).Absolute().Left(anchorRect.X).Top(anchorRect.Y).Width(width).Height(anchorRect.Height)
+	ui.Part("gutter-peek-anchor")
+	ui.Stack().Fill().Children(func() {
+		anchor = ui.Row().Absolute().Left(anchorRect.X).Top(anchorRect.Y).Width(width).Height(anchorRect.Height)
 	})
 
 	spec := ui.PopoverSpec{
@@ -551,40 +552,45 @@ func (a *App) gitGutterPeekOverlay(c ui.C, p *project) {
 		Instant:          true,
 		KeepOpenOnAnchor: true,
 	}
-	ui.Popover(c.Key("gutterpeek"), anchor, &d.gutter.peekOpen, spec, func() {
-		ui.Column(c).FillWidth().Gap(0).Children(func() {
-			ui.Row(c).FillWidth().Items(ui.Center).Gap(4).PadX(4).PadY(3).Children(func() {
-				if a.gitIconButton(c.Key("previous"), i18n.Shared(lang, "desktop.git.gutter.previous"), icons.ArrowUp, false, len(d.gutter.hunks) <= 1) {
-					c.After(func() { a.gitGutterStep(d, -1) })
+	ui.Key("gutterpeek")
+	ui.Popover(anchor, &d.gutter.peekOpen, spec, func() {
+		ui.Column().FillWidth().Gap(0).Children(func() {
+			ui.Row().FillWidth().Items(ui.Center).Gap(4).PadX(4).PadY(3).Children(func() {
+				ui.Key("previous")
+				if a.gitIconButton(i18n.Shared(lang, "desktop.git.gutter.previous"), icons.ArrowUp, false, len(d.gutter.hunks) <= 1) {
+					ui.After(func() { a.gitGutterStep(d, -1) })
 				}
-				if a.gitIconButton(c.Key("next"), i18n.Shared(lang, "desktop.git.gutter.next"), icons.ArrowDown, false, len(d.gutter.hunks) <= 1) {
-					c.After(func() { a.gitGutterStep(d, 1) })
+				ui.Key("next")
+				if a.gitIconButton(i18n.Shared(lang, "desktop.git.gutter.next"), icons.ArrowDown, false, len(d.gutter.hunks) <= 1) {
+					ui.After(func() { a.gitGutterStep(d, 1) })
 				}
-				if a.gitIconButton(c.Key("revert"), i18n.Shared(lang, "desktop.git.gutter.revert"), a.actionIcon(actionicons.Revert), false, false) {
-					c.After(func() { a.revertGitGutter(p, d, surfaceButton) })
+				ui.Key("revert")
+				if a.gitIconButton(i18n.Shared(lang, "desktop.git.gutter.revert"), a.actionIcon(actionicons.Revert), false, false) {
+					ui.After(func() { a.revertGitGutter(p, d, surfaceButton) })
 				}
-				stageBtn := ui.Button(c.Key("stage"), stageLabel).Small().Outline().Disabled(d.dirty())
+				ui.Key("stage")
+				stageBtn := ui.Button(stageLabel).Small().Outline().Disabled(d.dirty())
 				if d.dirty() {
 					stageBtn = stageBtn.Tooltip(i18n.Shared(lang, "desktop.git.gutter.saveFirst"))
 				}
 				if stageBtn.Clicked() {
-					c.After(func() { a.stageGitGutter(p, d, h) })
+					ui.After(func() { a.stageGitGutter(p, d, h) })
 				}
 			})
-			ui.Divider(c)
+			ui.Divider()
 			renderLines := func() {
 				if len(displayLines) == 0 {
-					ui.Text(c, i18n.Shared(lang, "desktop.git.gutter.noEarlier")).FontSize(12).Color(a.colors.Subtle)
+					ui.Text(i18n.Shared(lang, "desktop.git.gutter.noEarlier")).FontSize(12).Color(a.colors.Subtle)
 					return
 				}
 				for _, line := range displayLines {
-					ui.Text(c, line).MonoFace(editorFont.Face).FontSize(codeFontSize).Color(a.colors.Text).Ellipsis()
+					ui.Text(line).MonoFace(editorFont.Face).FontSize(codeFontSize).Color(a.colors.Text).Ellipsis()
 				}
 			}
-			ui.Column(c).FillWidth().PadX(6).PadY(6).Gap(2).Background(a.colors.Ground).Radius(a.theme.Metrics.RadiusItem()).Children(func() {
+			ui.Column().FillWidth().PadX(6).PadY(6).Gap(2).Background(a.colors.Ground).Radius(a.theme.Metrics.RadiusItem()).Children(func() {
 				if len(displayLines) > 10 {
-					ui.Scroll(c).Scrollbars().FillWidth().MaxHeight(240).Children(func() {
-						ui.Column(c).FillWidth().Gap(2).Children(renderLines)
+					ui.Scroll().Scrollbars().FillWidth().MaxHeight(240).Children(func() {
+						ui.Column().FillWidth().Gap(2).Children(renderLines)
 					})
 				} else {
 					renderLines()

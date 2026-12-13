@@ -1,6 +1,8 @@
 package workbench
 
 import (
+	"slices"
+
 	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -19,7 +21,7 @@ const gitMenuBranches = 30
 
 // fileGitMenu declares the Git submenu of the file at full. d is the file's editor when the menu is
 // the editor's, and nil otherwise. Menu items use the status and paths of the file's checkout.
-func (a *App) fileGitMenu(c ui.C, p *project, menu *ui.MenuItems, full string, d *document) {
+func (a *App) fileGitMenu(p *project, menu *ui.MenuItems, full string, d *document) {
 	session, ok := p.fileGitMenuSession()
 	if !ok || full == "" {
 		return
@@ -27,7 +29,7 @@ func (a *App) fileGitMenu(c ui.C, p *project, menu *ui.MenuItems, full string, d
 	request := fileGitMenuRequest{project: p, path: full, open: menu.GetOpen(), session: session}
 	lookup := a.fileGitLookup
 	if lookup == nil || lookup.request != request {
-		c.After(func() { a.loadFileGitMenu(request) })
+		ui.After(func() { a.loadFileGitMenu(request) })
 		return
 	}
 	lookup.seen = true
@@ -60,7 +62,7 @@ func (a *App) fileGitMenu(c ui.C, p *project, menu *ui.MenuItems, full string, d
 			change := *menuState.Change
 			if actions.StageAndCommit {
 				if sub.Item(i18n.Shared(lang, "desktop.files.stageAndCommit")).Icon(a.actionIcon(actionicons.Commit)).Clicked() {
-					c.After(func() {
+					ui.After(func() {
 						a.performed("git.contextMenu.stageAndCommit", surfaceContextMenu)
 						a.stageFileChange(p, repoID, root, change, true, true)
 					})
@@ -68,14 +70,14 @@ func (a *App) fileGitMenu(c ui.C, p *project, menu *ui.MenuItems, full string, d
 			}
 			if actions.Stage {
 				if sub.Item(i18n.Shared(lang, "desktop.files.stage")).Clicked() {
-					c.After(func() {
+					ui.After(func() {
 						a.performed("git.contextMenu.stage", surfaceContextMenu)
 						a.stageFileChange(p, repoID, root, change, true, false)
 					})
 				}
 			} else if actions.Unstage {
 				if sub.Item(i18n.Shared(lang, "desktop.files.unstage")).Clicked() {
-					c.After(func() {
+					ui.After(func() {
 						a.performed("git.contextMenu.unstage", surfaceContextMenu)
 						a.stageFileChange(p, repoID, root, change, false, false)
 					})
@@ -83,7 +85,7 @@ func (a *App) fileGitMenu(c ui.C, p *project, menu *ui.MenuItems, full string, d
 			}
 			if actions.ShowDiff {
 				if sub.Item(i18n.Shared(lang, "desktop.files.showDiff")).Icon(a.actionIcon(actionicons.Diff)).Clicked() {
-					c.After(func() {
+					ui.After(func() {
 						source := fileMenuDiffSource{repoID: repoID, session: session, editorRoot: editorRoot, root: root}
 						if !source.current(p, root) {
 							return
@@ -108,31 +110,31 @@ func (a *App) fileGitMenu(c ui.C, p *project, menu *ui.MenuItems, full string, d
 					blameLabel = i18n.Shared(lang, "git.blame.hide")
 				}
 				if sub.Item(blameLabel).Clicked() {
-					c.After(func() { a.toggleBlameAnnotate(p, d, surfaceContextMenu) })
+					ui.After(func() { a.toggleBlameAnnotate(p, d, surfaceContextMenu) })
 				}
 			} else if sub.Item(i18n.Shared(lang, "git.blame.annotate")).Clicked() {
-				c.After(func() { a.openBlameIn(p, root, rel) })
+				ui.After(func() { a.openBlameIn(p, root, rel) })
 			}
 		}
 		if sub.Item(i18n.Shared(lang, "desktop.files.showHistory")).Icon(a.actionIcon(actionicons.History)).Clicked() {
-			c.After(func() { a.showFileHistory(p, repoID, rel) })
+			ui.After(func() { a.showFileHistory(p, repoID, rel) })
 		}
 		if d != nil {
 			if sub.Item(i18n.Shared(lang, "desktop.editorMenu.lineHistory")).Clicked() {
-				c.After(func() { a.startLineHistoryIn(p, d, root, rel, surfaceContextMenu) })
+				ui.After(func() { a.startLineHistoryIn(p, d, root, rel, surfaceContextMenu) })
 			}
 			// Gutter markers are populated from the project's own repository.
 			if projectFile {
 				line, _ := d.view.CaretUTF16()
-				a.gitHunkMenu(c, p, d, sub, line)
+				a.gitHunkMenu(p, d, sub, line)
 			}
 		}
-		a.gitFileCompareMenu(c, p, sub, repoID, root, rel)
+		a.gitFileCompareMenu(p, sub, repoID, root, rel, session)
 		if actions.Rollback && hasChange && projectFile {
 			change := *menuState.Change
 			sub.Separator()
 			if sub.Item(i18n.Shared(lang, "git.rollback")).Icon(a.actionIcon(actionicons.Revert)).Destructive().Clicked() {
-				c.After(func() { a.openRollback(p, []core.GitChange{change}) })
+				ui.After(func() { a.openRollback(p, []core.GitChange{change}) })
 			}
 		}
 	}).Icon(a.actionIcon(actionicons.Vcs))
@@ -141,7 +143,7 @@ func (a *App) fileGitMenu(c ui.C, p *project, menu *ui.MenuItems, full string, d
 // gitHunkMenu declares the submenu of the change marker that covers the zero-based line of d:
 // show what it replaced, stage it, or revert it, as the marker's popover does. A line no marker
 // covers shows none.
-func (a *App) gitHunkMenu(c ui.C, p *project, d *document, menu *ui.MenuItems, line int) {
+func (a *App) gitHunkMenu(p *project, d *document, menu *ui.MenuItems, line int) {
 	if d.virtual || !a.gitGutterEnabled() {
 		return
 	}
@@ -152,46 +154,79 @@ func (a *App) gitHunkMenu(c ui.C, p *project, d *document, menu *ui.MenuItems, l
 	lang := a.language()
 	menu.Sub(i18n.Shared(lang, "desktop.contextMenu.gitChange"), func(sub *ui.MenuItems) {
 		if sub.Item(i18n.Shared(lang, "desktop.contextMenu.showGitChange")).Icon(a.actionIcon(actionicons.Diff)).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("git.gutter.peek", surfaceContextMenu)
 				a.openGitGutterPeek(p, d, h, line)
 			})
 		}
 		if sub.Item(i18n.Shared(lang, "desktop.git.gutter.stage")).Disabled(d.dirty()).Clicked() {
-			c.After(func() { a.stageGitGutter(p, d, h) })
+			ui.After(func() { a.stageGitGutter(p, d, h) })
 		}
 		if sub.Item(i18n.Shared(lang, "desktop.git.gutter.revert")).Icon(a.actionIcon(actionicons.Revert)).Clicked() {
-			c.After(func() { a.revertGitGutter(p, d, surfaceContextMenu) })
+			ui.After(func() { a.revertGitGutter(p, d, surfaceContextMenu) })
+		}
+	})
+}
+
+// localCompareBranches collects all local branch references in order.
+func localCompareBranches(references []core.GitReference) []core.GitReference {
+	var branches []core.GitReference
+	for _, r := range references {
+		if r.Kind == "local" {
+			branches = append(branches, r)
+		}
+	}
+	return branches
+}
+
+// compareBranchSubmenu declares the Compare with Branch submenu for root (and exact path rel
+// when non-empty). When branches exceeds gitMenuBranches, it appends Other Branches… to open
+// a searchable picker across all local branches.
+func (a *App) compareBranchSubmenu(p *project, sub *ui.MenuItems, root, rel, session string, hasSession bool, branches []core.GitReference) {
+	if len(branches) == 0 || root == "" {
+		return
+	}
+	lang := a.language()
+	inlineCount := min(len(branches), gitMenuBranches)
+	sub.Sub(i18n.Shared(lang, "desktop.files.compareBranch"), func(branchMenu *ui.MenuItems) {
+		if len(branches) > gitMenuBranches {
+			if branchMenu.Item(i18n.Shared(lang, "desktop.contextMenu.otherBranches")).Clicked() {
+				all := slices.Clone(branches)
+				ui.After(func() {
+					a.performed("git.contextMenu.compareOtherBranches", surfaceContextMenu)
+					a.openCompareBranchPicker(p, root, rel, session, hasSession, all)
+				})
+			}
+			branchMenu.Separator()
+		}
+		for _, r := range branches[:inlineCount] {
+			ref := r
+			if branchMenu.Item(ref.ShortName).Clicked() {
+				ui.After(func() {
+					if rel != "" {
+						a.compareReferencesAt(p, root, ref, nil, rel)
+						return
+					}
+					a.compareReferencesAt(p, root, ref, nil)
+				})
+			}
 		}
 	})
 }
 
 // gitCompareMenu declares the repository-wide compare submenu: each local branch of the log's
 // repository, and the working tree's differences with it.
-func (a *App) gitCompareMenu(c ui.C, p *project, sub *ui.MenuItems) {
-	lang := a.language()
-	var branches []core.GitReference
-	for _, r := range p.log.refs.References {
-		if r.Kind == "local" && len(branches) < gitMenuBranches {
-			branches = append(branches, r)
-		}
-	}
-	if len(branches) == 0 {
+func (a *App) gitCompareMenu(p *project, sub *ui.MenuItems) {
+	session, ok := p.gitSession()
+	if !ok {
 		return
 	}
-	sub.Sub(i18n.Shared(lang, "desktop.files.compareBranch"), func(branchMenu *ui.MenuItems) {
-		for _, r := range branches {
-			ref := r
-			if branchMenu.Item(ref.ShortName).Clicked() {
-				c.After(func() { a.compareReferences(p, ref, nil) })
-			}
-		}
-	})
+	branches := localCompareBranches(p.log.refs.References)
+	a.compareBranchSubmenu(p, sub, p.logRepositoryRoot(), "", session, true, branches)
 }
 
 // gitFileCompareMenu lists the local branches of the file's checkout.
-func (a *App) gitFileCompareMenu(c ui.C, p *project, sub *ui.MenuItems, repoID, root, rel string) {
-	lang := a.language()
+func (a *App) gitFileCompareMenu(p *project, sub *ui.MenuItems, repoID, root, rel, session string) {
 	var references []core.GitReference
 	if repoID == p.logRepoID() && !p.log.loading {
 		references = p.log.refs.References
@@ -200,23 +235,8 @@ func (a *App) gitFileCompareMenu(c ui.C, p *project, sub *ui.MenuItems, repoID, 
 			references = append(references, cached.sections[i].refs...)
 		}
 	}
-	var branches []core.GitReference
-	for _, r := range references {
-		if r.Kind == "local" && len(branches) < gitMenuBranches {
-			branches = append(branches, r)
-		}
-	}
-	if len(branches) == 0 {
-		return
-	}
-	sub.Sub(i18n.Shared(lang, "desktop.files.compareBranch"), func(branchMenu *ui.MenuItems) {
-		for _, r := range branches {
-			ref := r
-			if branchMenu.Item(ref.ShortName).Clicked() {
-				c.After(func() { a.compareReferencesAt(p, root, ref, nil, rel) })
-			}
-		}
-	})
+	branches := localCompareBranches(references)
+	a.compareBranchSubmenu(p, sub, root, rel, session, true, branches)
 }
 
 // showFileHistory narrows the Git Log to the file in its repository. Repository selection

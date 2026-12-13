@@ -184,7 +184,7 @@ func (a *App) viewsLogs(entry *notification) bool {
 
 // notificationActed runs the button of the notice whose toast this paint delivered a press on:
 // its own, or View Logs, which opens its records. Call it after ui.Toasts.
-func (a *App) notificationActed(c ui.C) {
+func (a *App) notificationActed() {
 	id, ok := a.overlay.toaster.Acted()
 	if !ok {
 		return
@@ -192,12 +192,12 @@ func (a *App) notificationActed(c ui.C) {
 	for _, entry := range a.notifications.list {
 		if entry.toast == id && entry.act != nil {
 			act := entry.act
-			c.After(func() { a.notificationAct(act) })
+			ui.After(func() { a.notificationAct(act) })
 			return
 		}
 		if entry.toast == id && entry.op != "" {
 			op := entry.op
-			c.After(func() { a.viewNotificationLogs(op) })
+			ui.After(func() { a.viewNotificationLogs(op) })
 			return
 		}
 	}
@@ -234,22 +234,23 @@ func (a *App) clearNotifications() {
 	a.notifications.list = nil
 }
 
-func (a *App) notificationClearButton(c ui.C) {
+func (a *App) notificationClearButton() {
 	if len(a.notifications.list) == 0 {
 		return
 	}
 	label := i18n.Shared(a.language(), "desktop.notifications.clear")
-	if ui.Button(c.Part("clear"), label).Ghost().Small().Shrink(0).Clicked() {
-		c.After(a.clearNotifications)
+	ui.Part("clear")
+	if ui.Button(label).Ghost().Small().Shrink(0).Clicked() {
+		ui.After(a.clearNotifications)
 	}
 }
 
 // notificationsToolBody declares the docked history in the available panel space.
-func (a *App) notificationsToolBody(c ui.C) {
+func (a *App) notificationsToolBody() {
 	center := &a.notifications
 	center.markRead()
 	if len(center.list) == 0 {
-		a.panelMessage(c, i18n.Shared(a.language(), "desktop.notifications.empty"), a.colors.Subtle)
+		a.panelMessage(i18n.Shared(a.language(), "desktop.notifications.empty"), a.colors.Subtle)
 		return
 	}
 	list := &center.toolList
@@ -264,34 +265,34 @@ func (a *App) notificationsToolBody(c ui.C) {
 		}
 	}
 	label := i18n.Shared(a.language(), "desktop.notifications.title")
-	ui.List(c, list, len(center.list), func(row ui.ListRow) {
-		a.notificationRow(row.C, row.Element.PadX(shellContentPad).PadY(4), center.list[row.Index])
+	ui.List(list, len(center.list), func(row ui.ListRow) {
+		a.notificationRow(row.Element.PadX(shellContentPad).PadY(4), center.list[row.Index])
 	}).Scrollbars().Label(label).FillWidth().Grow(1).MinHeight(0)
 }
 
 // notificationBell declares the status bar's bell: it names the unread notices, and a
 // press opens the history, which marks them read.
-func (a *App) notificationBell(c ui.C) {
+func (a *App) notificationBell() {
 	center := &a.notifications
 	language := a.language()
-	k := c.Part("notifications")
+	ui.Part("notifications")
 	unread := center.unread()
 	label := i18n.Shared(language, "desktop.notifications.title")
 	if unread > 0 {
 		label = i18n.SharedFormat(language, "desktop.notifications.unread", map[string]string{"count": strconv.Itoa(unread)})
 	}
-	bell := ui.Row(k).Height(chromeStatusItem).Shrink(0).Items(ui.Center).Gap(4).PadX(chromeStatusPad).
+	bell := ui.Row().Height(chromeStatusItem).Shrink(0).Items(ui.Center).Gap(4).PadX(chromeStatusPad).
 		Radius(a.theme.Metrics.RadiusItem()).
-		HitWith(ui.ID(k), label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
+		HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
 		Hover(ui.Look{}.Background(a.colors.Hover))
 	bell.Children(func() {
 		color := a.colors.Subtle
 		if unread > 0 {
 			color = a.colors.Text
 		}
-		ui.Icon(c, icons.Bell).Size(chromeMarkSize, chromeMarkSize).Color(color)
+		ui.Icon(icons.Bell).Size(chromeMarkSize, chromeMarkSize).Color(color)
 		if unread > 0 {
-			a.chromeStatusLabel(k, strconv.Itoa(unread))
+			a.chromeStatusLabel(strconv.Itoa(unread))
 		}
 	})
 	if bell.Clicked() {
@@ -300,12 +301,12 @@ func (a *App) notificationBell(c ui.C) {
 	if center.open {
 		center.markRead()
 	}
-	a.notificationPanel(c, bell)
+	a.notificationPanel(bell)
 }
 
 // notificationPanel declares the open history above the bell: a Clear button, then each
 // notice with when it came last and how often, newest first.
-func (a *App) notificationPanel(c ui.C, anchor ui.Box) {
+func (a *App) notificationPanel(anchor ui.Box) {
 	center := &a.notifications
 	language := a.language()
 	align := ui.End
@@ -314,60 +315,70 @@ func (a *App) notificationPanel(c ui.C, anchor ui.Box) {
 		align = ui.Start
 	}
 	spec := ui.PopoverSpec{Side: components.PopoverTop, Align: align, Offset: chromeMenuOffset, Width: notificationPanelWidth, ConsumeOutsidePress: true}
-	ui.Popover(c, anchor, &center.open, spec, func() {
-		ui.Row(c).FillWidth().Height(28).Items(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, i18n.Shared(language, "desktop.notifications.title")).Weight(gfx.WeightSemibold).Grow(1).Ellipsis()
-			a.notificationClearButton(c)
+	ui.Popover(anchor, &center.open, spec, func() {
+		ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(8).Children(func() {
+			ui.Text(i18n.Shared(language, "desktop.notifications.title")).Weight(gfx.WeightSemibold).Grow(1).Ellipsis()
+			a.notificationClearButton()
 		})
 		if len(center.list) == 0 {
-			ui.Text(c, i18n.Shared(language, "desktop.notifications.empty")).Color(a.colors.Subtle)
+			ui.Text(i18n.Shared(language, "desktop.notifications.empty")).Color(a.colors.Subtle)
 			return
 		}
-		ui.Scroll(c.Part("list")).Scrollbars().FillWidth().MaxHeight(notificationPanelHeight).Gap(8).Children(func() {
+		ui.Part("list")
+		ui.Scroll().Scrollbars().FillWidth().MaxHeight(notificationPanelHeight).Gap(8).Children(func() {
 			for i, entry := range center.list {
-				k := c.KeyInt(i)
-				a.notificationRow(k, ui.Row(k), entry)
+				ui.KeyInt(i)
+				a.notificationRow(ui.Row(), entry)
 			}
 		})
 	})
 }
 
-func (a *App) notificationRow(c ui.C, row ui.Box, entry *notification) {
+func (a *App) notificationRow(row ui.Box, entry *notification) {
 	row.FillWidth().Shrink(0).Gap(8).Items(ui.Start).Children(func() {
-		ui.Row(c).Size(8, 8).Shrink(0).MarginTop(5).Radius(4).Background(a.notificationColor(entry.kind))
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			a.notificationEntry(c, entry)
+		ui.Row().Size(8, 8).Shrink(0).MarginTop(5).Radius(4).Background(a.notificationColor(entry.kind))
+		ui.Column().Grow(1).MinWidth(0).Gap(2).Children(func() {
+			a.notificationEntry(entry)
 		})
 	})
 }
 
 // notificationEntry declares a notice of the history: its words, when it came last and how
 // often, and View Logs when it refers to an action's records.
-func (a *App) notificationEntry(c ui.C, entry *notification) {
+func (a *App) notificationEntry(entry *notification) {
 	language := a.language()
 	if entry.detail != "" {
-		ui.Wrap(c, entry.text).FontSize(a.theme.Metrics.FontSizeS).Weight(gfx.WeightMedium)
-		ui.Wrap(c, entry.detail).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+		ui.Wrap(entry.text).FontSize(a.theme.Metrics.FontSizeS).Weight(gfx.WeightMedium)
+		ui.Wrap(entry.detail).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 	} else {
-		ui.Wrap(c, entry.text).FontSize(a.theme.Metrics.FontSizeS)
+		ui.Wrap(entry.text).FontSize(a.theme.Metrics.FontSizeS)
 	}
 	meta := entry.at.Format("15:04:05")
 	if entry.count > 1 {
 		meta = i18n.SharedFormat(language, "desktop.notifications.meta", map[string]string{"time": meta, "count": strconv.Itoa(entry.count)})
 	}
-	ui.Row(c).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-		ui.Text(c, meta).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Grow(1).Ellipsis()
-		if entry.act != nil && ui.Button(c.Part("act"), entry.actLabel).Ghost().Small().Shrink(0).Clicked() {
-			act := entry.act
-			c.After(func() { a.notificationAct(act) })
+	ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+		ui.Text(meta).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Grow(1).Ellipsis()
+		if entry.act != nil {
+			ui.Part("act")
+			if ui.Button(entry.actLabel).Ghost().Small().Shrink(0).Clicked() {
+				act := entry.act
+				ui.After(func() { a.notificationAct(act) })
+			}
 		}
-		if entry.secondaryAct != nil && ui.Button(c.Part("secondary"), entry.secondaryActLabel).Ghost().Small().Shrink(0).Clicked() {
-			act := entry.secondaryAct
-			c.After(func() { a.notificationAct(act) })
+		if entry.secondaryAct != nil {
+			ui.Part("secondary")
+			if ui.Button(entry.secondaryActLabel).Ghost().Small().Shrink(0).Clicked() {
+				act := entry.secondaryAct
+				ui.After(func() { a.notificationAct(act) })
+			}
 		}
-		if a.viewsLogs(entry) && ui.Button(c.Part("logs"), i18n.Shared(language, "desktop.notifications.viewLogs")).Ghost().Small().Shrink(0).Clicked() {
-			op := entry.op
-			c.After(func() { a.viewNotificationLogs(op) })
+		if a.viewsLogs(entry) {
+			ui.Part("logs")
+			if ui.Button(i18n.Shared(language, "desktop.notifications.viewLogs")).Ghost().Small().Shrink(0).Clicked() {
+				op := entry.op
+				ui.After(func() { a.viewNotificationLogs(op) })
+			}
 		}
 	})
 }

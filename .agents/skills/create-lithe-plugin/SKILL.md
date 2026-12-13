@@ -44,9 +44,9 @@ description: 创建新的 Lithe 插件，或为已有插件新增语言服务器
 | 语言服务器的构建与资源归属 | `.agents/notes/implemented/architecture/2026-09-30-lsp-plugin-build-and-distribution.md` |
 | 插件进入插件市场 | [Lithe Store 发布指南](https://github.com/Lithe-IDEA/Lithe-store/blob/main/docs/publishing.md) |
 | 插件内容与宿主的边界 | `.agents/skills/develop-lithe/SKILL.md` 第三节“插件归属与宿主零依赖” |
-| 契约变更的登记与验证 | `AGENTS.md` 的“插件契约只在 Rust Core” |
+| 契约变更的登记与验证 | [插件契约只在 Rust Core](../develop-lithe/references/plugin-architecture.md#四插件契约只在-rust-core) |
 
-现有字段、接口和运行时行为有冲突时，以契约为准，并告知用户哪份资料已经过时。新增 API 与引入新版本的贡献决策必须同时遵守上表链接的“API 复用与版本演进”，不能把历史升版说明当作本次升版依据。
+验证目标应用时，先从宿主对应提交的 [Core 构建脚本](../../../scripts/desktop/build-desktop-core.sh) 读取 `PINNED_CORE_REVISION`，核对该修订的契约、SDK 和 fixture。Core 主线新增的能力要等目标宿主升级后才能依赖。契约和实现冲突时，列出对应版本及差异，不能仅凭主线资料宣称已兼容。新增 API 与引入新版本的贡献决策必须同时遵守上表链接的“API 复用与版本演进”，不能把历史升版说明当作本次升版依据。
 
 ## 二、核心要求
 

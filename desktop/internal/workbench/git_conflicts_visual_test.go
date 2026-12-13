@@ -51,7 +51,15 @@ func TestVisualGitConflictBanners(t *testing.T) {
 				return d != nil && !d.gitConflicts.pending && len(d.gitConflicts.lines) == 2
 			})
 			h.settleChain()
+			left := h.pageHit(h.shared("desktop.gitMerge.acceptOurs")).Bounds
+			right := h.pageHit(h.shared("desktop.gitMerge.acceptTheirs")).Bounds
+			if left.X+left.Width >= right.X {
+				t.Fatal("merge actions overlap or are reversed")
+			}
 			shot("dialog-editor")
+			h.clickNamed(h.shared("desktop.gitConflicts.next"))
+			h.settleChain()
+			shot("merge-diff3")
 			if err := h.driver.Resize(800, 682); err != nil {
 				t.Fatal(err)
 			}

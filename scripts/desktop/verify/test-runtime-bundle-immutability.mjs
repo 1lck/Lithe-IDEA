@@ -7,6 +7,7 @@ import test from "node:test";
 
 // The workflows the script requires to keep an installed-package test.
 const installedPackageWorkflows = [
+  ["desktop/internal/workbench/layout_memory_installed_package_test.go", "TestLayoutMemoryLeavesInstalledPackageUnchanged"],
   ["desktop/internal/workbench/remote_devcontainer_form_test.go", "TestRemoteDevcontainerConfigurationLeavesInstalledPackageUnchanged"],
   ["desktop/internal/remoteserver/remoteserver_test.go", "TestResolveLeavesTheInstalledPackageUnchanged"],
   ["desktop/internal/remoteplaceholder/remoteplaceholder_test.go", "TestEnsureLeavesTheInstalledPackageUnchanged"],
@@ -26,6 +27,7 @@ const installedPackageWorkflows = [
     "TestAgentLibraryLeavesInstalledPackageUnchanged",
     "TestAgentUsageDataLeavesInstalledPackageUnchanged",
   ],
+  ["desktop/internal/workbench/agents_history_actions_test.go", "TestAgentArchiveLeavesInstalledPackageUnchanged"],
   ["desktop/internal/workbench/git_patch_test.go", "TestGitPatchNativePickersPreserveBytesAndFilters"],
 ];
 

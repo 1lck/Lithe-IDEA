@@ -100,7 +100,7 @@ Viva 桌面端的应用日志只在一个地方看：独立的日志窗口，所
 
 ## Viva 实现写法
 
-日志窗口用 `ui.NewPage` 和 `func (w *window) view(c ui.C)` 声明，不持有窗口级的按键、滚动和指针分发。
+日志窗口用 `ui.NewPage` 和 `func (w *window) view()` 声明，不持有窗口级的按键、滚动和指针分发。
 
 - 记录表是 `ui.List`：只声明可见行，多选和键盘导航由列表给出，表头是单独一行并用 `ScrollWith` 跟随。列表按记录的稳定 key（`Model.keyBase` 加下标，永不复用）持有选中状态，Model 的 `selection`（按记录 id）仍是详情和复制读取的真源。
 - 日志查询是页面的 `ui.Effect`，以 `Model.queryKey` 为 key：新的过滤条件取消上一次查询，清屏只让在途结果过期、不重新查询。实时订阅是推送流，仍走 Model 的邮箱（`post`、`drain`），在 `OnWake` 里应用。

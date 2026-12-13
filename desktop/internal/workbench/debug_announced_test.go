@@ -109,6 +109,10 @@ func TestDebugAnnouncedAdapterRunner(t *testing.T) {
 	fmt.Println("stdout before the announcement")
 	// A CRLF line end, as a Windows adapter may print it.
 	fmt.Printf("DAP server listening at: %s\r\n", listener.Addr())
+	if fixture.Mode == "tree" || fixture.Mode == "stall" {
+		serveAnnouncedTree(listener, watch, fixture.Mode)
+		os.Exit(0)
+	}
 	conn, err := listener.Accept()
 	_ = listener.Close()
 	if err != nil {

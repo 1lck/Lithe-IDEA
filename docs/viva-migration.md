@@ -1,5 +1,7 @@
 # Viva 迁移清单（冻结）
 
+> 这份清单保留迁移时的基线和去留决定。下文的“本分支”和“现状”均指当时的快照。查当前实现、平台差异或更新能力记录，请用[跨平台功能矩阵](development/platform-parity.md)。
+
 本文冻结 #1794 / #1799 的迁移范围，来源与口径如下。状态只记事实，查不到的写“未找到”。
 
 - 基线：分支分叉点 `5a54c41`（`origin/preview` 与本分支的 merge-base）上的功能矩阵，250 项；本分支新增 4 项（`agent-minimal-conversation`、`editor-line-operations`、`runtime-package-integrity`、`viva-debug-session`），合计 254 项，基线列写“本分支新增”。
@@ -304,7 +306,7 @@
 | `git-local-changelists` | 本地 ChangeList | 必须迁移 | 实现/实现 | 部分 | changelists.go、changelists_view.go、core/changelists.go；多选/目录批量移动未做 |
 | `git-metadata-observation` | Git 元数据变化观察与刷新 | 必须迁移 | 实现/实现 | 部分 | `workbench/git_observation.go` |
 | `git-multi-repository-change-groups` | 多仓库变更折叠分组 | 必须迁移 | 实现/实现 | 部分 | core/workspace.go、nested_repos.go、nested_repos_view.go：提交窗口按 Core 的 GroupWorkspaceChanges 按仓库折叠分组，顶部复选框按 Core 的 StageAll 计划暂存全部仓库，状态栏统计所有仓库的更改数；文件夹本身不是 Git 仓库时同样分组 |
-| `git-multi-repository-references` | 多仓库引用面板 | 必须迁移 | 实现/实现 | 部分 | branch_view.go、gitlog_popover_view.go、gitgraph.go：分支入口按 IDEA 样式逐行列出仓库，点一行在旁边展开该仓库的分支面板，写操作只作用于该仓库；Git Log 行左侧是仓库颜色条，路径筛选器下方“仓库根目录”切换日志的仓库（截图见 `docs/assets/workspace-repositories/`）；仓库列表下方是 Common Local / Remote Branches，检出和新建分支作用于所有仓库，部分仓库失败时可回滚（branch_common.go）；勾选多个仓库时日志按提交时间混排（gitlog_multi.go）；共同分支上的合并、删除、推送等其他操作和跨仓库 Update / Push 未做 |
+| `git-multi-repository-references` | 多仓库引用面板 | 必须迁移 | 实现/实现 | 部分 | branch_view.go、gitlog_popover_view.go、gitgraph.go：分支入口按 IDEA 样式逐行列出仓库，点一行在旁边展开该仓库的分支面板，写操作只作用于该仓库；Git Log 行左侧是仓库颜色条，路径筛选器下方“仓库根目录”切换日志的仓库（截图见 `assets` 分支 `docs/assets/workspace-repositories/`）；仓库列表下方是 Common Local / Remote Branches，检出和新建分支作用于所有仓库，部分仓库失败时可回滚（branch_common.go）；勾选多个仓库时日志按提交时间混排（gitlog_multi.go）；共同分支上的合并、删除、推送等其他操作和跨仓库 Update / Push 未做 |
 | `git-rebase-stash` | Rebase 与 Stash | 必须迁移 | 实现/实现 | 部分 | stash.go、stash_view.go：Commit 工具窗口暂存页可查看、应用、弹出、删除与新建 stash；拉取分叉时可选变基（gitsync.go）；独立 Rebase（含交互式）未找到 |
 | `git-repository-discovery` | 仓库自动发现排除隐藏目录与构建缓存 | 必须迁移 | 实现/实现 | 部分 | core/repository_colors.go、gitmetadata/ |
 | `git-status-colors-idea-alignment` | Windows 默认主题 Git 状态配色与 IDEA 对齐（修改/… | 必须迁移 | 专属/实现 | 部分 | theme.go 新增 GitModified/GitModifiedStaged/GitRenamed/GitAdded/GitFileDeleted/GitUntracked 与 Gutter* 令牌（IDEA expUI 明暗值）；commit_view.go、gitlog_details_view.go 统一走 palette.gitStatusColor，删除文件改灰、未跟踪改暖红、暂存修改用浅蓝；documents.go 的 gutter 改用浅色令牌。未做：项目文件树与 Git Log 文件树尚未按状态着色（filetree 缺少状态字段） |
@@ -464,6 +466,8 @@ MCP 管理随 Agent 对话失去消费者后，本轮整块删除，后续重新
 
 ## 放弃：Agent 对话（38 项，2026-11-12 用户决定）
 
+> 下文记录旧实现退出时的取舍。后续版本已经提供[原生会话](../shared/platform-feature-matrix/features/agent-native-sessions.json)和[AI 管理窗口](../shared/platform-feature-matrix/features/agent-management-window.json)。
+
 用户决定 Viva 桌面端不做 Agent 对话。#1799 删除了助手面板、会话与历史、卡片、Agent 安装与管理、自定义 Agent，以及 AI 设置下的 Agents、Instructions、Skills、Hooks、MCP 配置页。保留 AI 生成提交信息（`ai-commit-generation`）、编辑器内联 AI 编辑（`ai-inline-edit`）和 IDE 连接（`ide-mcp-connection`），它们读取用户 Codex/Claude 配置的服务商发现先移到 `desktop/internal/workbench`，2026-11-14 起与 Core AI 命令封装、HTTP 请求和生成流程一起放在独立的 Go 包 `desktop/internal/ai`。Rust Core 中的 Agent 代码与 `shared/fixtures/agent`、`shared/fixtures/mcp` 契约当时暂留，随后 Agent 代码由 Lithe-core-rust#18 删除，MCP 契约由 #19 删除；本仓库的 `shared/fixtures/agent` 与 `shared/contracts/agent-turn-policy.json` 在 #1853 删除整个 `shared/contracts`、`shared/fixtures` 副本时一并删除。
 
 第二轮清理删掉了只描述放弃能力的记录：`shared/i18n/` 里 593 条含 `agent` 的词条（唯一还被引用的 `agent.state.cancel` 改用通用 `ui.cancel`）、功能矩阵的 36 个 `agent-*.json` 条目（矩阵从 255 条降到 219 条），以及旧客户端 Agent 对话的 15 篇 Note（移入 `.agents/notes/archived/`）。下表保留为放弃清单，不再对应矩阵文件。
@@ -593,5 +597,5 @@ Viva 编辑器新增文件内查找替换（Unicode、正则捕获组、选区�
 
 `editor-in-file-find-replace`、`editor-unsaved-recovery`、`editor-recent-files`、`editor-scratch-files`
 记录独立能力；已有显示偏好与快捷键矩阵补充新范围。实际 Page 的无头截图见
-[测试截图](assets/ide-essentials/README.md)，覆盖深色中文与浅色英文。
+[测试截图](https://github.com/1lck/Lithe-IDEA/blob/assets/docs/assets/ide-essentials/README.md)，覆盖深色中文与浅色英文。
 原生 macOS 窗口和 Windows 的运行时验收仍为 pending。

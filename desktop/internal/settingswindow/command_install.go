@@ -170,19 +170,19 @@ func (s *commandInstalls) take() {
 }
 
 // declare declares the work the tab asked for.
-func (s *commandInstalls) declare(c ui.C) {
+func (s *commandInstalls) declare() {
 	if s == nil || s.check == nil {
 		return
 	}
 	if s.key.plugin != "" {
-		ui.Effect(c, s.check, s.key)
+		ui.Effect(s.check, s.key)
 	}
 	if dialog := s.dialog; dialog != nil {
 		if dialog.offerRequest != nil {
-			ui.Effect(c, s.offer, dialog.offerRequest)
+			ui.Effect(s.offer, dialog.offerRequest)
 		}
 		if dialog.installRequest != nil {
-			ui.Effect(c, s.install, dialog.installRequest)
+			ui.Effect(s.install, dialog.installRequest)
 		}
 	}
 }
@@ -250,40 +250,40 @@ func unmatchedMissing(missing []MissingCommand, capabilities []PluginCapability)
 
 // commandMissingStatus is a card's status line for a launch whose commands are missing: the
 // words, then an install button, or a note that the user has to install them.
-func (w *window) commandMissingStatus(c ui.C, language i18n.Language, fact PluginFacts, missing MissingCommand) {
-	ui.Text(c, i18n.SharedFormat(language, "desktop.plugins.commandMissing", map[string]string{"commands": commandinstall.List(missing.Commands)})).
+func (w *window) commandMissingStatus(language i18n.Language, fact PluginFacts, missing MissingCommand) {
+	ui.Text(i18n.SharedFormat(language, "desktop.plugins.commandMissing", map[string]string{"commands": commandinstall.List(missing.Commands)})).
 		FontSize(11).Color(w.pal.warning).Shrink(1).MinWidth(0).Ellipsis()
 	if missing.Installer == "" {
-		w.infoButton(c, i18n.Shared(language, "desktop.plugins.commandMissingManual"))
+		w.infoButton(i18n.Shared(language, "desktop.plugins.commandMissingManual"))
 		return
 	}
-	if ui.Button(c, i18n.Shared(language, "desktop.marketplace.install")).XSmall().Clicked() {
+	if ui.Button(i18n.Shared(language, "desktop.marketplace.install")).Primary().XSmall().Clicked() {
 		pluginID, name := fact.ID, fact.Name
-		c.After(func() { w.commands.start(pluginID, name, missing) })
+		ui.After(func() { w.commands.start(pluginID, name, missing) })
 	}
 }
 
 // commandMissingBanner shows, above the cards, the missing launches no card shows.
-func (w *window) commandMissingBanner(c ui.C, language i18n.Language, fact PluginFacts, missing []MissingCommand) {
+func (w *window) commandMissingBanner(language i18n.Language, fact PluginFacts, missing []MissingCommand) {
 	for index, entry := range missing {
-		k := c.Key("command-missing:" + strconv.Itoa(index))
-		ui.Row(k).FillWidth().Gap(8).Pad(10).Radius(8).Items(ui.Center).Stroke(1, w.pal.line).Background(w.pal.card).Children(func() {
-			ui.Wrap(c, i18n.SharedFormat(language, "desktop.plugins.commandMissingBanner", map[string]string{"commands": commandinstall.List(entry.Commands)})).
+		ui.Key("command-missing:" + strconv.Itoa(index))
+		ui.Row().FillWidth().Gap(8).Pad(10).Radius(8).Items(ui.Center).Stroke(1, w.pal.line).Background(w.pal.card).Children(func() {
+			ui.Wrap(i18n.SharedFormat(language, "desktop.plugins.commandMissingBanner", map[string]string{"commands": commandinstall.List(entry.Commands)})).
 				FontSize(12).Color(w.pal.warning).Grow(1).Shrink(1).MinWidth(0)
 			if entry.Installer == "" {
-				w.infoButton(k, i18n.Shared(language, "desktop.plugins.commandMissingManual"))
+				w.infoButton(i18n.Shared(language, "desktop.plugins.commandMissingManual"))
 				return
 			}
-			if ui.Button(k, i18n.Shared(language, "desktop.marketplace.install")).XSmall().Clicked() {
+			if ui.Button(i18n.Shared(language, "desktop.marketplace.install")).Primary().XSmall().Clicked() {
 				pluginID, name, chosen := fact.ID, fact.Name, entry
-				k.After(func() { w.commands.start(pluginID, name, chosen) })
+				ui.After(func() { w.commands.start(pluginID, name, chosen) })
 			}
 		})
 	}
 }
 
 // commandInstallModal is the install dialog, when one is open.
-func (w *window) commandInstallModal(c ui.C) {
+func (w *window) commandInstallModal() {
 	s := w.commands
 	if s == nil || s.dialog == nil {
 		return
@@ -295,46 +295,46 @@ func (w *window) commandInstallModal(c ui.C) {
 	installFailed := dialog.output != nil && !installing && dialog.installErr != nil
 	var cancelled, confirmed, retried bool
 	title := i18n.SharedFormat(language, "desktop.plugins.commandInstallTitle", map[string]string{"commands": commandinstall.List(dialog.missing.Commands)})
-	closed := ui.Modal(c, &dialog.open, title, ui.ModalSpec{Width: 620, Description: dialog.pluginName}, func() {
-		ui.Column(c).FillWidth().Gap(8).Children(func() {
+	closed := ui.Modal(&dialog.open, title, ui.ModalSpec{Width: 620, Description: dialog.pluginName}, func() {
+		ui.Column().FillWidth().Gap(8).Children(func() {
 			switch {
 			case installing:
-				w.commandInstallProgress(c, language, dialog.output)
-				w.commandInstallOutput(c, language, dialog.output)
+				w.commandInstallProgress(language, dialog.output)
+				w.commandInstallOutput(language, dialog.output)
 			case installed:
-				ui.Wrap(c, i18n.SharedFormat(language, "desktop.plugins.commandInstalled", map[string]string{"directory": dialog.directory})).Color(w.pal.success)
-				w.commandInstallOutput(c, language, dialog.output)
+				ui.Wrap(i18n.SharedFormat(language, "desktop.plugins.commandInstalled", map[string]string{"directory": dialog.directory})).Color(w.pal.success)
+				w.commandInstallOutput(language, dialog.output)
 			case installFailed:
-				ui.Wrap(c, commandinstall.FailureText(language, dialog.missing.Tool, dialog.installErr)).Color(w.pal.danger)
-				w.commandInstallOutput(c, language, dialog.output)
+				ui.Wrap(commandinstall.FailureText(language, dialog.missing.Tool, dialog.installErr)).Color(w.pal.danger)
+				w.commandInstallOutput(language, dialog.output)
 			case dialog.offerErr != nil:
-				ui.Wrap(c, commandinstall.FailureText(language, dialog.missing.Tool, dialog.offerErr)).Color(w.pal.danger)
+				ui.Wrap(commandinstall.FailureText(language, dialog.missing.Tool, dialog.offerErr)).Color(w.pal.danger)
 			case dialog.offer == nil:
-				ui.Text(c, i18n.Shared(language, "native.loading"))
-				ui.Progress(c, 0).Indeterminate().FillWidth()
+				ui.Text(i18n.Shared(language, "native.loading"))
+				ui.Progress(0).Indeterminate().FillWidth()
 			default:
-				w.commandInstallOffer(c, language, dialog)
+				w.commandInstallOffer(language, dialog)
 			}
 		})
 	}, func() {
 		switch {
 		case installing:
-			cancelled = ui.Button(c, i18n.Shared(language, "ui.cancel")).Outline().Clicked()
+			cancelled = ui.Button(i18n.Shared(language, "ui.cancel")).Outline().Clicked()
 		case installed:
-			cancelled = ui.Button(c, i18n.Shared(language, "ui.done")).AutoFocus().Clicked()
+			cancelled = ui.Button(i18n.Shared(language, "ui.done")).Primary().AutoFocus().Clicked()
 		case installFailed, dialog.offerErr != nil:
-			cancelled = ui.Button(c, i18n.Shared(language, "ui.close")).Outline().Clicked()
-			retried = ui.Button(c, i18n.Shared(language, "ui.retry")).Clicked()
+			cancelled = ui.Button(i18n.Shared(language, "ui.close")).Outline().Clicked()
+			retried = ui.Button(i18n.Shared(language, "ui.retry")).Primary().Clicked()
 		case dialog.offer == nil:
-			cancelled = ui.Button(c, i18n.Shared(language, "ui.cancel")).Outline().Clicked()
+			cancelled = ui.Button(i18n.Shared(language, "ui.cancel")).Outline().Clicked()
 		default:
-			cancelled = ui.Button(c, i18n.Shared(language, "ui.cancel")).Outline().Clicked()
-			confirmed = ui.Button(c, i18n.Shared(language, "desktop.marketplace.install")).Disabled(!dialog.targetUsable()).AutoFocus().Clicked()
+			cancelled = ui.Button(i18n.Shared(language, "ui.cancel")).Outline().Clicked()
+			confirmed = ui.Button(i18n.Shared(language, "desktop.marketplace.install")).Primary().Disabled(!dialog.targetUsable()).AutoFocus().Clicked()
 		}
 	})
 	switch {
 	case retried:
-		c.After(func() {
+		ui.After(func() {
 			if s.dialog != dialog {
 				return
 			}
@@ -345,13 +345,13 @@ func (w *window) commandInstallModal(c ui.C) {
 			}
 		})
 	case confirmed:
-		c.After(func() {
+		ui.After(func() {
 			if s.dialog == dialog && dialog.targetUsable() {
 				s.runInstall()
 			}
 		})
 	case closed || cancelled:
-		c.After(func() {
+		ui.After(func() {
 			if s.dialog == dialog {
 				s.close()
 			}
@@ -366,70 +366,72 @@ func (d *commandInstallDialog) targetUsable() bool {
 
 // commandInstallProgress is the running installation's status: a download's phase, with
 // how much of the archive arrived when its size is known, or that a tool is installing.
-func (w *window) commandInstallProgress(c ui.C, language i18n.Language, output *commandinstall.Output) {
+func (w *window) commandInstallProgress(language i18n.Language, output *commandinstall.Output) {
 	progress, ok := output.LastProgress()
 	if !ok {
-		ui.Text(c, i18n.Shared(language, "settings.general.installing"))
-		ui.Progress(c, 0).Indeterminate().FillWidth()
+		ui.Text(i18n.Shared(language, "settings.general.installing"))
+		ui.Progress(0).Indeterminate().FillWidth()
 		return
 	}
-	ui.Wrap(c, commandinstall.ProgressText(language, progress))
+	ui.Wrap(commandinstall.ProgressText(language, progress))
 	if progress.Phase == "downloading" && progress.Total > 0 {
-		ui.Progress(c, float32(progress.Received)/float32(progress.Total)).FillWidth()
+		ui.Progress(float32(progress.Received) / float32(progress.Total)).FillWidth()
 		return
 	}
-	ui.Progress(c, 0).Indeterminate().FillWidth()
+	ui.Progress(0).Indeterminate().FillWidth()
 }
 
 // commandInstallOffer is the confirmation: what runs, whether it downloads, and where the
 // commands may go. A download names the archive's addresses and digest instead of a tool and
 // its command line.
-func (w *window) commandInstallOffer(c ui.C, language i18n.Language, dialog *commandInstallDialog) {
+func (w *window) commandInstallOffer(language i18n.Language, dialog *commandInstallDialog) {
 	offer := dialog.offer
 	if download := offer.Download; download != nil {
-		ui.Wrap(c, i18n.SharedFormat(language, "desktop.plugins.commandInstallDownloadPrompt", map[string]string{
+		ui.Wrap(i18n.SharedFormat(language, "desktop.plugins.commandInstallDownloadPrompt", map[string]string{
 			"commands": commandinstall.List(offer.Commands), "version": download.Version,
 		}))
-		ui.Wrap(c, i18n.Shared(language, "desktop.plugins.commandInstallDownloadNetwork")).FontSize(12).Color(w.pal.warning)
-		ui.Text(c, i18n.Shared(language, "desktop.plugins.commandInstallSource")).FontSize(13).Bold().PadTop(4)
+		ui.Wrap(i18n.Shared(language, "desktop.plugins.commandInstallDownloadNetwork")).FontSize(12).Color(w.pal.warning)
+		ui.Text(i18n.Shared(language, "desktop.plugins.commandInstallSource")).FontSize(13).Bold().PadTop(4)
 		// Labels are in the text font, so a translated label keeps its own spacing; the address
 		// and the digest are monospaced.
-		labelled := func(k ui.C, label, value string) {
-			ui.Row(k).FillWidth().Gap(6).Children(func() {
-				ui.Text(c, label).FontSize(11).Color(w.pal.muted).Shrink(0)
-				ui.Wrap(c, value).Mono().FontSize(11).Color(w.pal.muted).Grow(1).Shrink(1).MinWidth(0)
+		labelled := func(label, value string) {
+			ui.Row().FillWidth().Gap(6).Children(func() {
+				ui.Text(label).FontSize(11).Color(w.pal.muted).Shrink(0)
+				ui.Wrap(value).Mono().FontSize(11).Color(w.pal.muted).Grow(1).Shrink(1).MinWidth(0)
 			})
 		}
-		ui.Column(c).FillWidth().Gap(2).Pad(8).Radius(6).Background(w.pal.card).Stroke(1, w.pal.line).Children(func() {
-			ui.Wrap(c, download.URL).Mono().FontSize(11).Color(w.pal.text)
+		ui.Column().FillWidth().Gap(2).Pad(8).Radius(6).Background(w.pal.card).Stroke(1, w.pal.line).Children(func() {
+			ui.Wrap(download.URL).Mono().FontSize(11).Color(w.pal.text)
 			for index, mirror := range download.Mirrors {
-				labelled(c.KeyInt(index), i18n.Shared(language, "desktop.plugins.commandInstallMirror"), mirror)
+				ui.KeyInt(index)
+				labelled(i18n.Shared(language, "desktop.plugins.commandInstallMirror"), mirror)
 			}
-			labelled(c.KeyInt(len(download.Mirrors)), i18n.Shared(language, "desktop.plugins.commandInstallDigest"), download.SHA256)
+			ui.KeyInt(len(download.Mirrors))
+			labelled(i18n.Shared(language, "desktop.plugins.commandInstallDigest"), download.SHA256)
 		})
 	} else {
-		ui.Wrap(c, i18n.SharedFormat(language, "desktop.plugins.commandInstallPrompt", map[string]string{
+		ui.Wrap(i18n.SharedFormat(language, "desktop.plugins.commandInstallPrompt", map[string]string{
 			"tool": offer.Tool, "commands": commandinstall.List(offer.Commands),
 		}))
 		if offer.MayUseNetwork {
-			ui.Wrap(c, i18n.Shared(language, "desktop.plugins.commandInstallNetwork")).FontSize(12).Color(w.pal.warning)
+			ui.Wrap(i18n.Shared(language, "desktop.plugins.commandInstallNetwork")).FontSize(12).Color(w.pal.warning)
 		}
 	}
-	ui.Text(c, i18n.Shared(language, "desktop.plugins.commandInstallLocation")).FontSize(13).Bold().PadTop(4)
+	ui.Text(i18n.Shared(language, "desktop.plugins.commandInstallLocation")).FontSize(13).Bold().PadTop(4)
 	var chosen *CommandInstallTarget
 	for index := range offer.Targets {
 		target := &offer.Targets[index]
-		k := c.KeyInt(index)
+		ui.KeyInt(index)
 		label, help := commandinstall.TargetWords(language, offer.Tool, target.Target)
 		if target.Directory == "" {
 			help = i18n.SharedFormat(language, "desktop.plugins.commandInstallNoDirectory", map[string]string{"tool": offer.Tool})
 		}
-		ui.Column(k).FillWidth().Gap(2).Children(func() {
-			w.radio(k, &dialog.target, target.Target, label, target.Directory == "")
-			ui.Column(k).FillWidth().Gap(2).PadLeft(radioSize + 8).Children(func() {
-				ui.Wrap(c, help).FontSize(11).Color(w.pal.muted)
+		ui.Column().FillWidth().Gap(2).Children(func() {
+			w.radio(&dialog.target, target.Target, label, target.Directory == "")
+			ui.Column().FillWidth().Gap(2).PadLeft(radioSize + 8).Children(func() {
+				ui.Wrap(help).FontSize(11).Color(w.pal.muted)
 				if target.Directory != "" {
-					ui.Wrap(c, target.Directory).Mono().FontSize(11).Color(w.pal.subtle)
+					ui.Wrap(target.Directory).Mono().FontSize(11).Color(w.pal.subtle)
 				}
 			})
 		})
@@ -440,23 +442,24 @@ func (w *window) commandInstallOffer(c ui.C, language i18n.Language, dialog *com
 	if chosen == nil || chosen.CommandLine == "" {
 		return
 	}
-	ui.Text(c, i18n.Shared(language, "desktop.plugins.commandInstallCommand")).FontSize(13).Bold().PadTop(4)
-	ui.Column(c).FillWidth().Gap(2).Pad(8).Radius(6).Background(w.pal.card).Stroke(1, w.pal.line).Children(func() {
+	ui.Text(i18n.Shared(language, "desktop.plugins.commandInstallCommand")).FontSize(13).Bold().PadTop(4)
+	ui.Column().FillWidth().Gap(2).Pad(8).Radius(6).Background(w.pal.card).Stroke(1, w.pal.line).Children(func() {
 		for _, variable := range chosen.Environment {
-			ui.Wrap(c, variable).Mono().FontSize(11).Color(w.pal.muted)
+			ui.Wrap(variable).Mono().FontSize(11).Color(w.pal.muted)
 		}
-		ui.Wrap(c, chosen.CommandLine).Mono().FontSize(11).Color(w.pal.text)
+		ui.Wrap(chosen.CommandLine).Mono().FontSize(11).Color(w.pal.text)
 	})
 }
 
 // commandInstallOutput shows what the installation printed so far.
-func (w *window) commandInstallOutput(c ui.C, language i18n.Language, output *commandinstall.Output) {
+func (w *window) commandInstallOutput(language i18n.Language, output *commandinstall.Output) {
 	text := output.Text()
 	if text == "" {
 		return
 	}
-	ui.Text(c, i18n.Shared(language, "desktop.plugins.commandInstallOutput")).FontSize(13).Bold().PadTop(4)
-	ui.Scroll(c.Part("command-output")).Scrollbars().FillWidth().MaxHeight(commandOutputHeight).Pad(8).Radius(6).Background(w.pal.card).Stroke(1, w.pal.line).Children(func() {
-		ui.Wrap(c, text).Mono().FontSize(11).Color(w.pal.text).FillWidth()
+	ui.Text(i18n.Shared(language, "desktop.plugins.commandInstallOutput")).FontSize(13).Bold().PadTop(4)
+	ui.Part("command-output")
+	ui.Scroll().Scrollbars().FillWidth().MaxHeight(commandOutputHeight).Pad(8).Radius(6).Background(w.pal.card).Stroke(1, w.pal.line).Children(func() {
+		ui.Wrap(text).Mono().FontSize(11).Color(w.pal.text).FillWidth()
 	})
 }

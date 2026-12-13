@@ -137,7 +137,7 @@ func (a *App) stopTerminalZoomSave() {
 // precedence over window-level editor folding chords (Primary+= / Primary+- /
 // Primary+Shift+=) while the terminal has keyboard focus. All chords are declared
 // unconditionally on every paint so Viva keeps each binding registered.
-func (a *App) terminalZoomShortcuts(c ui.C, box ui.Box) {
+func (a *App) terminalZoomShortcuts(box ui.Box) {
 	primary := primaryModifier()
 	zoomIn := box.Shortcut(primary, "=")
 	zoomIn = box.Shortcut(primary, "+") || zoomIn
@@ -147,17 +147,17 @@ func (a *App) terminalZoomShortcuts(c ui.C, box ui.Box) {
 	zoomReset := box.Shortcut(primary, "0")
 	switch {
 	case zoomIn:
-		c.After(func() {
+		ui.After(func() {
 			a.performed("terminal.zoomIn", surfaceShortcut)
 			a.zoomTerminal(1, false)
 		})
 	case zoomOut:
-		c.After(func() {
+		ui.After(func() {
 			a.performed("terminal.zoomOut", surfaceShortcut)
 			a.zoomTerminal(-1, false)
 		})
 	case zoomReset:
-		c.After(func() {
+		ui.After(func() {
 			a.performed("terminal.zoomReset", surfaceShortcut)
 			a.zoomTerminal(0, true)
 		})

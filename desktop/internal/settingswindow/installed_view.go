@@ -146,7 +146,7 @@ func (w *window) installedFacts() []PluginFacts {
 }
 
 // installedColumns declares the Installed tab: the list beside the chosen plugin.
-func (w *window) installedColumns(c ui.C, language i18n.Language) {
+func (w *window) installedColumns(language i18n.Language) {
 	s := &w.installed
 	facts := w.installedFacts()
 	s.layout(w, language, facts)
@@ -157,12 +157,12 @@ func (w *window) installedColumns(c ui.C, language i18n.Language) {
 			break
 		}
 	}
-	w.pluginColumns(c, language, func() { w.installedSidebar(c, language, facts) }, func() {
+	w.pluginColumns(language, func() { w.installedSidebar(language, facts) }, func() {
 		if chosen == nil {
-			w.emptyDetail(c, i18n.Shared(language, "native.selectAPlugin"), 36)
+			w.emptyDetail(i18n.Shared(language, "native.selectAPlugin"), 36)
 			return
 		}
-		w.installedDetail(c, language, *chosen)
+		w.installedDetail(language, *chosen)
 	})
 }
 
@@ -316,9 +316,9 @@ func (w *window) marketEntry(id string) (core.MarketplacePlugin, bool) {
 // read, and otherwise the initials avatar. The package carries no icon of its own (the manifest
 // has no such field), so a plugin the index does not list, or lists without an icon, and every
 // plugin while the index is unread or failed, keeps the avatar.
-func (w *window) installedPluginIcon(c ui.C, fact PluginFacts, size float32) {
+func (w *window) installedPluginIcon(fact PluginFacts, size float32) {
 	entry, _ := w.marketEntry(fact.ID)
-	w.pluginIcon(c, entry.Icon, fact.ID, installedName(fact), size)
+	w.pluginIcon(entry.Icon, fact.ID, installedName(fact), size)
 }
 
 // installedUpdate is the listing that updates an installed plugin, and whether there is one.
@@ -346,22 +346,22 @@ func (w *window) installedUpdates(facts []PluginFacts) []updateAllItem {
 
 // installedSidebar is the Installed tab's list column: the search and the filter chips,
 // how many are installed and enabled, then the plugins.
-func (w *window) installedSidebar(c ui.C, language i18n.Language, facts []PluginFacts) {
+func (w *window) installedSidebar(language i18n.Language, facts []PluginFacts) {
 	s := &w.installed
-	ui.Column(c).FillWidth().Shrink(0).Pad(8).Gap(8).Children(func() {
+	ui.Column().FillWidth().Shrink(0).Pad(8).Gap(8).Children(func() {
 		search := i18n.Shared(language, "native.typeToSeeOptions")
-		ui.TextField(c, &s.query, search, search).Icon(icons.Search).FillWidth().Height(30)
+		ui.TextField(&s.query, search, search).Icon(icons.Search).FillWidth().Height(30)
 		if strings.HasPrefix(s.query, "/") {
-			w.installedSlashMenu(c, language)
+			w.installedSlashMenu(language)
 			return
 		}
-		ui.Flow(c).FillWidth().Gap(5).LineGap(5).Children(func() {
+		ui.Flow().FillWidth().Gap(5).LineGap(5).Children(func() {
 			for filter := range installedFilterCount {
-				w.installedChip(c, language, filter)
+				w.installedChip(language, filter)
 			}
 		})
 	})
-	ui.Row(c).FillWidth().Height(1).Shrink(0).Background(w.pal.line)
+	ui.Row().FillWidth().Height(1).Shrink(0).Background(w.pal.line)
 	enabled := 0
 	for _, fact := range facts {
 		if w.pluginState(fact.ID).Enabled {
@@ -369,34 +369,34 @@ func (w *window) installedSidebar(c ui.C, language i18n.Language, facts []Plugin
 		}
 	}
 	updates := w.installedUpdates(facts)
-	ui.Row(c).FillWidth().Height(38).Shrink(0).PadX(14).Gap(8).Items(ui.Center).Children(func() {
+	ui.Row().FillWidth().Height(38).Shrink(0).PadX(14).Gap(8).Items(ui.Center).Children(func() {
 		summary := i18n.SharedFormat(language, "native.installedLldOfLldEnabled", map[string]string{"arg1": strconv.Itoa(enabled), "arg2": strconv.Itoa(len(facts))})
-		ui.Text(c, summary).FontSize(12).Weight(gfx.WeightMedium).Color(w.pal.muted).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
+		ui.Text(summary).FontSize(12).Weight(gfx.WeightMedium).Color(w.pal.muted).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
 		if len(updates) > 0 && w.ctrl.opts.InstallPlugin != nil {
 			label := i18n.SharedFormat(language, "desktop.marketplace.updateAll", map[string]string{"count": strconv.Itoa(len(updates))})
-			if ui.Button(c, label).Tooltip(i18n.Shared(language, "desktop.marketplace.updateAllHelp")).Outline().XSmall().Shrink(0).Clicked() {
+			if ui.Button(label).Tooltip(i18n.Shared(language, "desktop.marketplace.updateAllHelp")).Outline().XSmall().Shrink(0).Clicked() {
 				w.startMarketplaceUpdateAll(updates)
 			}
 		}
 	})
 	if len(s.rows) == 0 {
-		ui.Column(c).FillWidth().Grow(1).Center().Gap(10).Children(func() {
-			ui.Icon(c, icons.Cpu).Size(30, 30).Color(w.pal.subtle)
-			ui.Text(c, i18n.Shared(language, "native.noPlugins")).FontSize(15).Weight(gfx.WeightMedium).Color(w.pal.muted)
+		ui.Column().FillWidth().Grow(1).Center().Gap(10).Children(func() {
+			ui.Icon(icons.Cpu).Size(30, 30).Color(w.pal.subtle)
+			ui.Text(i18n.Shared(language, "native.noPlugins")).FontSize(15).Weight(gfx.WeightMedium).Color(w.pal.muted)
 		})
 		return
 	}
-	w.installedList(c, language, facts)
+	w.installedList(language, facts)
 }
 
 // installedChip is one filter chip: filled while it is chosen, outlined otherwise.
-func (w *window) installedChip(c ui.C, language i18n.Language, filter int) {
+func (w *window) installedChip(language i18n.Language, filter int) {
 	s := &w.installed
-	k := c.KeyInt(filter)
+	ui.KeyInt(filter)
 	title := installedFilterTitle(language, filter)
 	chosen := s.filter == filter
-	chip := ui.Row(k).Shrink(0).PadX(8).PadY(3).Radius(100).Items(ui.Center).
-		HitWith(ui.ID(k), title, gfx.HitOptions{Role: gfx.RoleRadio, Cursor: gfx.PointerCursorHand, Checked: chosen})
+	chip := ui.Row().Shrink(0).PadX(8).PadY(3).Radius(100).Items(ui.Center).
+		HitWith(ui.ID(), title, gfx.HitOptions{Role: gfx.RoleRadio, Cursor: gfx.PointerCursorHand, Checked: chosen})
 	weight := gfx.WeightRegular
 	if chosen {
 		chip = chip.Background(w.pal.selection)
@@ -405,7 +405,7 @@ func (w *window) installedChip(c ui.C, language i18n.Language, filter int) {
 		chip = chip.Stroke(1, w.pal.border).Hover(ui.Look{}.Background(w.pal.hover))
 	}
 	chip.Children(func() {
-		ui.Text(c, title).FontSize(11).Weight(weight).Color(w.pal.text)
+		ui.Text(title).FontSize(11).Weight(weight).Color(w.pal.text)
 	})
 	if chip.Clicked() {
 		s.filter = filter
@@ -415,10 +415,10 @@ func (w *window) installedChip(c ui.C, language i18n.Language, filter int) {
 
 // installedSlashMenu is what typing "/" offers: the filters whose word starts with what
 // follows it. Choosing one picks its chip and clears the search.
-func (w *window) installedSlashMenu(c ui.C, language i18n.Language) {
+func (w *window) installedSlashMenu(language i18n.Language) {
 	s := &w.installed
 	typed := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(s.query), "/"))
-	ui.Column(c).FillWidth().PadY(4).Radius(7).Background(w.pal.card).Stroke(1, w.pal.border).Children(func() {
+	ui.Column().FillWidth().PadY(4).Radius(7).Background(w.pal.card).Stroke(1, w.pal.border).Children(func() {
 		found := false
 		for filter := installedAll + 1; filter < installedFilterCount; filter++ {
 			token := installedFilterTokens[filter]
@@ -426,14 +426,14 @@ func (w *window) installedSlashMenu(c ui.C, language i18n.Language) {
 				continue
 			}
 			found = true
-			k := c.KeyInt(filter)
+			ui.KeyInt(filter)
 			title := installedFilterTitle(language, filter)
-			option := ui.Row(k).FillWidth().PadX(10).PadY(5).Gap(6).Items(ui.Center).
-				HitWith(ui.ID(k), title, gfx.HitOptions{Role: gfx.RoleMenuItem, Cursor: gfx.PointerCursorHand}).
+			option := ui.Row().FillWidth().PadX(10).PadY(5).Gap(6).Items(ui.Center).
+				HitWith(ui.ID(), title, gfx.HitOptions{Role: gfx.RoleMenuItem, Cursor: gfx.PointerCursorHand}).
 				Hover(ui.Look{}.Background(w.pal.hover))
 			option.Children(func() {
-				ui.Text(c, "/"+token).Mono().FontSize(12).Color(w.pal.text).Width(92).Shrink(0)
-				ui.Text(c, title).FontSize(11).Color(w.pal.muted).Ellipsis()
+				ui.Text("/" + token).Mono().FontSize(12).Color(w.pal.text).Width(92).Shrink(0)
+				ui.Text(title).FontSize(11).Color(w.pal.muted).Ellipsis()
 			})
 			if option.Clicked() {
 				s.filter, s.query = filter, ""
@@ -441,13 +441,13 @@ func (w *window) installedSlashMenu(c ui.C, language i18n.Language) {
 			}
 		}
 		if !found {
-			ui.Text(c, i18n.Shared(language, "native.noMatches")).FontSize(12).Color(w.pal.muted).PadX(10).PadY(5)
+			ui.Text(i18n.Shared(language, "native.noMatches")).FontSize(12).Color(w.pal.muted).PadX(10).PadY(5)
 		}
 	})
 }
 
 // installedList is the plugins the search and the chip keep, under their groups' headings.
-func (w *window) installedList(c ui.C, language i18n.Language, facts []PluginFacts) {
+func (w *window) installedList(language i18n.Language, facts []PluginFacts) {
 	s := &w.installed
 	if s.listFor != s.selected {
 		s.listFor = s.selected
@@ -460,11 +460,11 @@ func (w *window) installedList(c ui.C, language i18n.Language, facts []PluginFac
 			}
 		}
 	}
-	ui.List(c, &s.list, len(s.rows), func(row ui.ListRow) {
+	ui.List(&s.list, len(s.rows), func(row ui.ListRow) {
 		entry := s.rows[row.Index]
 		if row.Header {
 			row.Element.FillWidth().PadX(14).PadTop(10).PadBottom(4).Background(w.pal.sidebar).Children(func() {
-				ui.Text(row.C, entry.heading).FontSize(11).Weight(gfx.WeightMedium).Color(w.pal.muted)
+				ui.Text(entry.heading).FontSize(11).Weight(gfx.WeightMedium).Color(w.pal.muted)
 			})
 			return
 		}
@@ -474,20 +474,20 @@ func (w *window) installedList(c ui.C, language i18n.Language, facts []PluginFac
 			row.Element.Background(w.pal.selectionIdle)
 		}
 		row.Element.Children(func() {
-			w.installedPluginIcon(row.C, fact, 32)
-			ui.Column(row.C).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Text(row.C, installedName(fact)).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text).Ellipsis()
-				ui.Text(row.C, installedSubtitle(fact)).FontSize(11).Color(w.pal.muted).Ellipsis()
+			w.installedPluginIcon(fact, 32)
+			ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
+				ui.Text(installedName(fact)).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text).Ellipsis()
+				ui.Text(installedSubtitle(fact)).FontSize(11).Color(w.pal.muted).Ellipsis()
 			})
 			if _, update := w.installedUpdate(fact); update {
-				k := row.C.Part("update")
+				ui.Part("update")
 				available := i18n.Shared(language, "native.updateAvailable.variant2")
-				ui.Row(k).Size(16, 16).Shrink(0).Radius(8).Background(w.pal.accent).Center().
-					HitWith(ui.ID(k), available, gfx.HitOptions{Role: gfx.RoleStatus}).Tooltip(available).Children(func() {
-					ui.Icon(c, icons.ArrowUp).Size(10, 10).Color(w.pal.white)
+				ui.Row().Size(16, 16).Shrink(0).Radius(8).Background(w.pal.accent).Center().
+					HitWith(ui.ID(), available, gfx.HitOptions{Role: gfx.RoleStatus}).Tooltip(available).Children(func() {
+					ui.Icon(icons.ArrowUp).Size(10, 10).Color(w.pal.white)
 				})
 			}
-			w.enabledMark(row.C, w.pluginState(fact.ID).Enabled)
+			w.enabledMark(w.pluginState(fact.ID).Enabled)
 		})
 	}).Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).Label(i18n.Shared(language, "native.installed"))
 	if s.list.Changed() {
@@ -500,14 +500,14 @@ func (w *window) installedList(c ui.C, language i18n.Language, facts []PluginFac
 
 // enabledMark shows whether a plugin is on: a checked box in the accent, or an empty one.
 // It only shows the state; the detail's button turns the plugin on or off.
-func (w *window) enabledMark(c ui.C, enabled bool) {
+func (w *window) enabledMark(enabled bool) {
 	if enabled {
-		ui.Row(c).Size(16, 16).Shrink(0).Radius(4).Background(w.pal.accent).Center().Children(func() {
-			ui.Icon(c, icons.Check).Size(11, 11).Color(w.pal.white)
+		ui.Row().Size(16, 16).Shrink(0).Radius(4).Background(w.pal.accent).Center().Children(func() {
+			ui.Icon(icons.Check).Size(11, 11).Color(w.pal.white)
 		})
 		return
 	}
-	ui.Row(c).Size(16, 16).Shrink(0).Radius(4).Stroke(1, w.pal.muted)
+	ui.Row().Size(16, 16).Shrink(0).Radius(4).Stroke(1, w.pal.muted)
 }
 
 // installedSubtitle is a row's second line: the version, the vendor and what it provides.
@@ -534,32 +534,33 @@ func installedSubtitle(fact PluginFacts) string {
 // installedDetail is the chosen plugin: its header with the actions, the notices, the tab
 // bar and the open tab, which scrolls under the header. The tab grows to the scroll's height,
 // so the settings form's list can fill what the tab bar leaves.
-func (w *window) installedDetail(c ui.C, language i18n.Language, fact PluginFacts) {
+func (w *window) installedDetail(language i18n.Language, fact PluginFacts) {
 	s := &w.installed
-	ui.Column(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
-		w.installedHeader(c, language, fact)
-		w.installedNotices(c, language, fact)
-		w.installedTabs(c, language, fact)
-		ui.Row(c).FillWidth().Height(1).Shrink(0).Background(w.pal.line)
-		ui.Scroll(c.Part("installed-detail")).Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
-			ui.Column(c).FillWidth().Grow(1).Shrink(0).MinWidth(0).Pad(22).Gap(16).Children(func() {
+	ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
+		w.installedHeader(language, fact)
+		w.installedNotices(language, fact)
+		w.installedTabs(language, fact)
+		ui.Row().FillWidth().Height(1).Shrink(0).Background(w.pal.line)
+		ui.Part("installed-detail")
+		ui.Scroll().Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
+			ui.Column().FillWidth().Grow(1).Shrink(0).MinWidth(0).Pad(22).Gap(16).Children(func() {
 				switch s.tab {
 				case installedFeatures:
-					w.installedFeatures(c, language, fact)
+					w.installedFeatures(language, fact)
 				case installedSettings:
 					if fact.Settings == 0 {
-						ui.Wrap(c, i18n.Shared(language, "desktop.pluginSettings.empty")).FontSize(12).Color(w.pal.muted)
+						ui.Wrap(i18n.Shared(language, "desktop.pluginSettings.empty")).FontSize(12).Color(w.pal.muted)
 					} else {
-						w.pluginSettingsPanel(c, fact.ID, true)
+						w.pluginSettingsPanel(fact.ID, true)
 					}
 				case installedPermissions:
-					w.installedPermissions(c, language, fact)
+					w.installedPermissions(language, fact)
 				case installedVersions:
-					w.installedVersions(c, language, fact)
+					w.installedVersions(language, fact)
 				case installedChangelog:
-					w.installedChangelog(c, language, fact)
+					w.installedChangelog(language, fact)
 				default:
-					w.installedOverview(c, language, fact)
+					w.installedOverview(language, fact)
 				}
 			})
 		})
@@ -568,42 +569,42 @@ func (w *window) installedDetail(c ui.C, language i18n.Language, fact PluginFact
 
 // installedHeader is the plugin's icon, name, badge, vendor, version and state beside its
 // actions; a narrow detail puts the actions under the rest.
-func (w *window) installedHeader(c ui.C, language i18n.Language, fact PluginFacts) {
+func (w *window) installedHeader(language i18n.Language, fact PluginFacts) {
 	identity := func() {
-		w.installedPluginIcon(c, fact, 48)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(5).Children(func() {
-			ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
-				ui.Text(c, installedName(fact)).FontSize(20).Weight(gfx.WeightBold).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
-				w.originBadge(c, language, false)
+		w.installedPluginIcon(fact, 48)
+		ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(5).Children(func() {
+			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
+				ui.Text(installedName(fact)).FontSize(20).Weight(gfx.WeightBold).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
+				w.originBadge(language, false)
 			})
-			ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
+			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 				byline := fact.Version
 				if fact.Vendor != "" {
 					byline = fact.Vendor + " · " + fact.Version
 				}
-				ui.Text(c, byline).FontSize(12).Color(w.pal.muted).Shrink(1).MinWidth(0).Ellipsis()
-				w.statusPill(c, language, fact)
+				ui.Text(byline).FontSize(12).Color(w.pal.muted).Shrink(1).MinWidth(0).Ellipsis()
+				w.statusPill(language, fact)
 			})
 		})
 	}
 	actions := func() {
-		ui.Row(c).Shrink(0).Gap(8).Items(ui.Center).Children(func() { w.installedActions(c, language, fact) })
+		ui.Row().Shrink(0).Gap(8).Items(ui.Center).Children(func() { w.installedActions(language, fact) })
 	}
 	if w.extent-w.marketApplied-marketSplitterWidth >= 520 {
-		ui.Row(c).FillWidth().Shrink(0).PadX(22).PadTop(20).PadBottom(12).Gap(14).Items(ui.Start).Children(func() {
+		ui.Row().FillWidth().Shrink(0).PadX(22).PadTop(20).PadBottom(12).Gap(14).Items(ui.Start).Children(func() {
 			identity()
 			actions()
 		})
 		return
 	}
-	ui.Column(c).FillWidth().Shrink(0).PadX(22).PadTop(20).PadBottom(12).Gap(12).Children(func() {
-		ui.Row(c).FillWidth().Gap(14).Items(ui.Start).Children(identity)
+	ui.Column().FillWidth().Shrink(0).PadX(22).PadTop(20).PadBottom(12).Gap(12).Children(func() {
+		ui.Row().FillWidth().Gap(14).Items(ui.Start).Children(identity)
 		actions()
 	})
 }
 
 // statusPill is whether the plugin's language server runs, or whether the plugin is on.
-func (w *window) statusPill(c ui.C, language i18n.Language, fact PluginFacts) {
+func (w *window) statusPill(language i18n.Language, fact PluginFacts) {
 	label, color := i18n.Shared(language, "native.disabled.variant2"), w.pal.muted
 	switch {
 	case w.serverRunning(fact.ID):
@@ -611,8 +612,8 @@ func (w *window) statusPill(c ui.C, language i18n.Language, fact PluginFacts) {
 	case w.pluginState(fact.ID).Enabled:
 		label, color = i18n.Shared(language, "native.enabled.variant2"), w.pal.success
 	}
-	ui.Row(c).Shrink(0).PadX(7).PadY(2).Radius(100).Background(color.WithAlpha(0.12)).Children(func() {
-		ui.Text(c, label).FontSize(11).Weight(gfx.WeightMedium).Color(color)
+	ui.Row().Shrink(0).PadX(7).PadY(2).Radius(100).Background(color.WithAlpha(0.12)).Children(func() {
+		ui.Text(label).FontSize(11).Weight(gfx.WeightMedium).Color(color)
 	})
 }
 
@@ -629,26 +630,26 @@ func (w *window) serverRunning(id string) bool {
 }
 
 // installedActions shows the available controls to enable, disable, update, or remove a plugin.
-func (w *window) installedActions(c ui.C, language i18n.Language, fact PluginFacts) {
+func (w *window) installedActions(language i18n.Language, fact PluginFacts) {
 	opts := w.ctrl.opts
 	if opts.SetPluginEnabled != nil {
 		if w.pluginState(fact.ID).Enabled {
-			if ui.Button(c, i18n.Shared(language, "native.disable")).Small().Clicked() {
+			if ui.Button(i18n.Shared(language, "native.disable")).Primary().Small().Clicked() {
 				opts.SetPluginEnabled(fact.ID, false)
 			}
-		} else if ui.Button(c, i18n.Shared(language, "desktop.marketplace.enable")).Small().Clicked() {
+		} else if ui.Button(i18n.Shared(language, "desktop.marketplace.enable")).Primary().Small().Clicked() {
 			opts.SetPluginEnabled(fact.ID, true)
 		}
 	}
 	if opts.InstallPlugin != nil {
 		if entry, available := w.installedUpdate(fact); available {
 			label := i18n.SharedFormat(language, "native.updateTo.variant2", map[string]string{"arg1": offeredVersion(entry)})
-			if ui.Button(c, label).Small().Clicked() {
+			if ui.Button(label).Primary().Small().Clicked() {
 				w.startMarketplaceInstall(entry)
 			}
 		}
 	}
-	if opts.UninstallPlugin != nil && ui.Button(c, i18n.Shared(language, "desktop.marketplace.uninstall")).Small().Outline().Clicked() {
+	if opts.UninstallPlugin != nil && ui.Button(i18n.Shared(language, "desktop.marketplace.uninstall")).Small().Outline().Clicked() {
 		w.askUninstall(fact.ID, installedName(fact))
 	}
 }
@@ -660,17 +661,18 @@ func (w *window) askUninstall(id, name string) {
 }
 
 // uninstallModal asks before a plugin is removed; both tabs open it.
-func (w *window) uninstallModal(c ui.C, language i18n.Language) {
+func (w *window) uninstallModal(language i18n.Language) {
 	s := &w.installed
 	if !s.uninstallOpen {
 		return
 	}
 	title := i18n.SharedFormat(language, "native.uninstall", map[string]string{"arg1": s.uninstallName})
-	ui.Modal(c.Part("uninstall"), &s.uninstallOpen, title, ui.ModalSpec{Width: 400}, nil, func() {
-		if ui.Button(c, i18n.Shared(language, "ui.cancel")).Outline().Clicked() {
+	ui.Part("uninstall")
+	ui.Modal(&s.uninstallOpen, title, ui.ModalSpec{Width: 400}, nil, func() {
+		if ui.Button(i18n.Shared(language, "ui.cancel")).Outline().Clicked() {
 			s.uninstallOpen = false
 		}
-		if ui.Button(c, i18n.Shared(language, "desktop.marketplace.uninstall")).Destructive().Clicked() {
+		if ui.Button(i18n.Shared(language, "desktop.marketplace.uninstall")).Danger().Clicked() {
 			s.uninstallOpen = false
 			if w.ctrl.opts.UninstallPlugin != nil {
 				w.ctrl.opts.UninstallPlugin(s.uninstallID)
@@ -680,7 +682,7 @@ func (w *window) uninstallModal(c ui.C, language i18n.Language) {
 }
 
 // installedNotices are the warnings about where a community plugin came from.
-func (w *window) installedNotices(c ui.C, language i18n.Language, fact PluginFacts) {
+func (w *window) installedNotices(language i18n.Language, fact PluginFacts) {
 	var notice string
 	switch fact.Source {
 	case PluginSourceMarketplace:
@@ -690,15 +692,15 @@ func (w *window) installedNotices(c ui.C, language i18n.Language, fact PluginFac
 	default:
 		return
 	}
-	ui.Column(c).FillWidth().Shrink(0).PadX(22).PadBottom(10).Gap(6).Children(func() {
-		ui.Row(c).FillWidth().PadX(10).PadY(7).Radius(6).Background(w.pal.warning.WithAlpha(0.08)).Children(func() {
-			ui.Wrap(c, notice).FontSize(12).Color(w.pal.warning).Grow(1).Shrink(1).MinWidth(0)
+	ui.Column().FillWidth().Shrink(0).PadX(22).PadBottom(10).Gap(6).Children(func() {
+		ui.Row().FillWidth().PadX(10).PadY(7).Radius(6).Background(w.pal.warning.WithAlpha(0.08)).Children(func() {
+			ui.Wrap(notice).FontSize(12).Color(w.pal.warning).Grow(1).Shrink(1).MinWidth(0)
 		})
 	})
 }
 
 // installedTabs is the detail's tab bar; a tab with something to count shows the count.
-func (w *window) installedTabs(c ui.C, language i18n.Language, fact PluginFacts) {
+func (w *window) installedTabs(language i18n.Language, fact PluginFacts) {
 	s := &w.installed
 	counts := [installedTabCount]int{
 		installedFeatures:    len(fact.Capabilities),
@@ -707,29 +709,29 @@ func (w *window) installedTabs(c ui.C, language i18n.Language, fact PluginFacts)
 	}
 	// The tabs wrap onto a second line where the detail is too narrow for all of them, as in
 	// English at the window's least width, so none is cut off.
-	ui.Flow(c).FillWidth().Shrink(0).PadX(22).Gap(18).LineGap(8).Items(ui.End).Children(func() {
+	ui.Flow().FillWidth().Shrink(0).PadX(22).Gap(18).LineGap(8).Items(ui.End).Children(func() {
 		for tab := range installedTabCount {
 			if tab == installedChangelog && !w.changelog.available() {
 				continue
 			}
-			k := c.KeyInt(tab)
+			ui.KeyInt(tab)
 			title := installedTabTitle(language, tab)
 			chosen := s.tab == tab
-			button := ui.Column(k).Shrink(0).Gap(6).
-				HitWith(ui.ID(k), title, gfx.HitOptions{Role: gfx.RoleTab, Cursor: gfx.PointerCursorHand, Selected: chosen})
+			button := ui.Column().Shrink(0).Gap(6).
+				HitWith(ui.ID(), title, gfx.HitOptions{Role: gfx.RoleTab, Cursor: gfx.PointerCursorHand, Selected: chosen})
 			button.Children(func() {
-				ui.Row(k).Gap(5).Items(ui.Center).Children(func() {
-					text := ui.Text(c, title).FontSize(13).Color(w.pal.muted)
+				ui.Row().Gap(5).Items(ui.Center).Children(func() {
+					text := ui.Text(title).FontSize(13).Color(w.pal.muted)
 					if chosen {
 						text.Weight(gfx.WeightSemibold).Color(w.pal.text)
 					}
 					if counts[tab] > 0 {
-						ui.Row(k).PadX(5).PadY(1).Radius(100).Background(w.pal.selectionIdle).Children(func() {
-							ui.Text(c, strconv.Itoa(counts[tab])).FontSize(10).Weight(gfx.WeightMedium).Color(w.pal.muted)
+						ui.Row().PadX(5).PadY(1).Radius(100).Background(w.pal.selectionIdle).Children(func() {
+							ui.Text(strconv.Itoa(counts[tab])).FontSize(10).Weight(gfx.WeightMedium).Color(w.pal.muted)
 						})
 					}
 				})
-				underline := ui.Row(k).FillWidth().Height(2).Radius(1)
+				underline := ui.Row().FillWidth().Height(2).Radius(1)
 				if chosen {
 					underline.Background(w.pal.accent)
 				}
@@ -758,39 +760,39 @@ const installedLinkInset = 14
 // installedField is one line of a detail's grid: a label in the secondary color beside
 // what body declares. The label and the value stand on one text baseline, whatever their
 // fonts, and a value that wraps keeps the label beside its first line.
-func (w *window) installedField(c ui.C, label string, body func()) {
-	w.installedFieldHelp(c, label, "", body)
+func (w *window) installedField(label string, body func()) {
+	w.installedFieldHelp(label, "", body)
 }
 
 // installedFieldHelp is installedField whose label is followed, inside the label's column,
 // by an ⓘ whose tip is help, so a note on the field neither takes a line of its own nor
 // pushes the value aside. An empty help leaves the label alone.
-func (w *window) installedFieldHelp(c ui.C, label, help string, body func()) {
-	ui.Row(c).FillWidth().MinHeight(installedFieldLine).Gap(16).Items(ui.Baseline).Children(func() {
-		ui.Row(c).Width(installedLabelColumn).Shrink(0).Gap(4).Items(ui.Baseline).Children(func() {
-			ui.Text(c, label).FontSize(12).Color(w.pal.muted).Shrink(1).MinWidth(0)
+func (w *window) installedFieldHelp(label, help string, body func()) {
+	ui.Row().FillWidth().MinHeight(installedFieldLine).Gap(16).Items(ui.Baseline).Children(func() {
+		ui.Row().Width(installedLabelColumn).Shrink(0).Gap(4).Items(ui.Baseline).Children(func() {
+			ui.Text(label).FontSize(12).Color(w.pal.muted).Shrink(1).MinWidth(0)
 			if help != "" {
-				w.infoButton(c, help)
+				w.infoButton(help)
 			}
 		})
-		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Items(ui.Baseline).Children(body)
+		ui.Row().Grow(1).Shrink(1).MinWidth(0).Gap(8).Items(ui.Baseline).Children(body)
 	})
 }
 
 // installedLink is a field's value that opens something: link words that line up with the
 // plain values of the other lines and keep the line as tall as theirs.
-func (w *window) installedLink(c ui.C, label string) ui.Box {
-	return ui.Button(c, label).Link().Height(installedFieldLine).MarginLeft(-installedLinkInset)
+func (w *window) installedLink(label string) ui.Box {
+	return ui.Button(label).Link().Height(installedFieldLine).MarginLeft(-installedLinkInset)
 }
 
 // installedValue is a field's plain value.
-func (w *window) installedValue(c ui.C, value string) {
-	ui.Wrap(c, value).FontSize(12).Color(w.pal.text).Grow(1).Shrink(1).MinWidth(0)
+func (w *window) installedValue(value string) {
+	ui.Wrap(value).FontSize(12).Color(w.pal.text).Grow(1).Shrink(1).MinWidth(0)
 }
 
 // installedOverview is what the plugin is about, what it provides, where it came from and
 // where its settings are.
-func (w *window) installedOverview(c ui.C, language i18n.Language, fact PluginFacts) {
+func (w *window) installedOverview(language i18n.Language, fact PluginFacts) {
 	entry, listed := w.marketEntry(fact.ID)
 	summary := installedName(fact)
 	if listed {
@@ -798,53 +800,53 @@ func (w *window) installedOverview(c ui.C, language i18n.Language, fact PluginFa
 			summary = description
 		}
 	}
-	ui.Wrap(c, summary).FontSize(13).Color(w.pal.text)
+	ui.Wrap(summary).FontSize(13).Color(w.pal.text)
 	none := i18n.Shared(language, "desktop.newProject.none")
-	ui.Column(c).FillWidth().Gap(9).Children(func() {
-		w.installedField(c, i18n.Shared(language, "native.status"), func() { w.statusPill(c, language, fact) })
-		w.installedField(c, i18n.Shared(language, "native.provides"), func() {
+	ui.Column().FillWidth().Gap(9).Children(func() {
+		w.installedField(i18n.Shared(language, "native.status"), func() { w.statusPill(language, fact) })
+		w.installedField(i18n.Shared(language, "native.provides"), func() {
 			provides := w.providedKinds(language, fact)
 			if provides == "" {
 				provides = none
 			}
-			w.installedValue(c, provides)
+			w.installedValue(provides)
 		})
-		w.installedField(c, i18n.Shared(language, "native.pluginSource"), func() {
+		w.installedField(i18n.Shared(language, "native.pluginSource"), func() {
 			switch fact.Source {
 			case PluginSourceDisk:
-				ui.Text(c, i18n.Shared(language, "native.installedFromDisk")).FontSize(12).Color(w.pal.text).Shrink(0)
+				ui.Text(i18n.Shared(language, "native.installedFromDisk")).FontSize(12).Color(w.pal.text).Shrink(0)
 				if fact.Path != "" {
-					ui.Text(c, filepath.Base(fact.Path)).Mono().FontSize(12).Color(w.pal.muted).Shrink(1).MinWidth(0).Ellipsis()
+					ui.Text(filepath.Base(fact.Path)).Mono().FontSize(12).Color(w.pal.muted).Shrink(1).MinWidth(0).Ellipsis()
 				}
 			case PluginSourceMarketplace:
-				ui.Text(c, i18n.SharedFormat(language, "native.installedFrom", map[string]string{"arg1": i18n.Shared(language, "native.marketplace")})).
+				ui.Text(i18n.SharedFormat(language, "native.installedFrom", map[string]string{"arg1": i18n.Shared(language, "native.marketplace")})).
 					FontSize(12).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
 				if listed && webURL(entry.Repository) && w.ctrl.opts.OpenURL != nil {
-					if w.installedLink(c, i18n.Shared(language, "native.sourceRepository")).Tooltip(entry.Repository).Clicked() {
+					if w.installedLink(i18n.Shared(language, "native.sourceRepository")).Tooltip(entry.Repository).Clicked() {
 						w.ctrl.opts.OpenURL(entry.Repository)
 					}
 				}
 			default:
-				w.installedValue(c, none)
+				w.installedValue(none)
 			}
 		})
-		w.installedField(c, i18n.Shared(language, "desktop.marketplace.tab.settings"), func() {
+		w.installedField(i18n.Shared(language, "desktop.marketplace.tab.settings"), func() {
 			if fact.Settings == 0 {
-				w.installedValue(c, none)
+				w.installedValue(none)
 				return
 			}
-			ui.Text(c, strconv.Itoa(fact.Settings)).FontSize(12).Color(w.pal.text).Shrink(0)
-			if w.installedLink(c, i18n.Shared(language, "native.view")).Clicked() {
+			ui.Text(strconv.Itoa(fact.Settings)).FontSize(12).Color(w.pal.text).Shrink(0)
+			if w.installedLink(i18n.Shared(language, "native.view")).Clicked() {
 				w.installed.tab = installedSettings
 			}
 		})
 	})
-	w.configureInSettings(c, language, fact)
+	w.configureInSettings(language, fact)
 }
 
 // configureInSettings lists the settings pages the plugin adds its settings to, each a
 // link to its page.
-func (w *window) configureInSettings(c ui.C, language i18n.Language, fact PluginFacts) {
+func (w *window) configureInSettings(language i18n.Language, fact PluginFacts) {
 	type contribution struct {
 		page     core.SettingsPage
 		subjects string
@@ -867,22 +869,22 @@ func (w *window) configureInSettings(c ui.C, language i18n.Language, fact Plugin
 	if len(pages) == 0 {
 		return
 	}
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		ui.Text(c, i18n.Shared(language, "native.configureInSettings")).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text)
+	ui.Column().FillWidth().Gap(8).Children(func() {
+		ui.Text(i18n.Shared(language, "native.configureInSettings")).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text)
 		for _, entry := range pages {
-			k := c.Key(entry.page.Key)
-			ui.Row(k).FillWidth().Gap(8).Items(ui.Center).Children(func() {
+			ui.Key(entry.page.Key)
+			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 				icon := icons.FileCode
 				if entry.page.Kind == "buildSystem" {
 					icon = icons.Play
 				}
-				ui.Icon(c, icon).Size(14, 14).Color(w.pal.muted).Shrink(0)
+				ui.Icon(icon).Size(14, 14).Color(w.pal.muted).Shrink(0)
 				if entry.subjects != "" {
-					ui.Text(c, entry.subjects).FontSize(12).Color(w.pal.muted).Shrink(1).MinWidth(0).Ellipsis()
+					ui.Text(entry.subjects).FontSize(12).Color(w.pal.muted).Shrink(1).MinWidth(0).Ellipsis()
 				}
-				if ui.Button(k, entry.page.Title).Link().Clicked() {
+				if ui.Button(entry.page.Title).Link().Clicked() {
 					key, pluginID := entry.page.Key, fact.ID
-					k.After(func() { w.openContributedPage(key, pluginID) })
+					ui.After(func() { w.openContributedPage(key, pluginID) })
 				}
 			})
 		}
@@ -940,47 +942,47 @@ func capabilityKindTitle(language i18n.Language, kind string) string {
 }
 
 // installedFeatures is a card for each thing the plugin's manifest declares.
-func (w *window) installedFeatures(c ui.C, language i18n.Language, fact PluginFacts) {
-	ui.Row(c).FillWidth().Children(func() {
-		ui.Spacer(c)
-		w.infoButton(c, i18n.Shared(language, "native.generatedFromThePluginSDeclaration"))
+func (w *window) installedFeatures(language i18n.Language, fact PluginFacts) {
+	ui.Row().FillWidth().Children(func() {
+		ui.Spacer()
+		w.infoButton(i18n.Shared(language, "native.generatedFromThePluginSDeclaration"))
 	})
 	if len(fact.Capabilities) == 0 {
-		ui.Wrap(c, i18n.Shared(language, "desktop.marketplace.noFeatures")).FontSize(12).Color(w.pal.muted)
+		ui.Wrap(i18n.Shared(language, "desktop.marketplace.noFeatures")).FontSize(12).Color(w.pal.muted)
 		return
 	}
 	enabled := w.pluginState(fact.ID).Enabled
 	var missing []MissingCommand
 	if enabled {
 		missing = w.commands.want(fact.ID)
-		w.commandMissingBanner(c, language, fact, unmatchedMissing(missing, fact.Capabilities))
+		w.commandMissingBanner(language, fact, unmatchedMissing(missing, fact.Capabilities))
 	}
-	ui.Grid(c, 220).FillWidth().Gap(10).Children(func() {
+	ui.Grid(220).FillWidth().Gap(10).Children(func() {
 		for index, capability := range fact.Capabilities {
-			k := c.KeyInt(index)
-			ui.Column(k).FillWidth().Gap(5).Pad(12).Radius(8).Background(w.pal.card).Stroke(1, w.pal.line).Children(func() {
-				ui.Text(c, capabilityKindTitle(language, capability.Kind)).FontSize(11).Weight(gfx.WeightMedium).Color(w.pal.muted)
+			ui.KeyInt(index)
+			ui.Column().FillWidth().Gap(5).Pad(12).Radius(8).Background(w.pal.card).Stroke(1, w.pal.line).Children(func() {
+				ui.Text(capabilityKindTitle(language, capability.Kind)).FontSize(11).Weight(gfx.WeightMedium).Color(w.pal.muted)
 				title := capability.Title
 				if title == "" {
 					title = capability.ID
 				}
-				ui.Text(c, title).FontSize(13).Color(w.pal.text).Ellipsis()
+				ui.Text(title).FontSize(13).Color(w.pal.text).Ellipsis()
 				if detail := capabilityDetail(language, capability); detail != "" {
-					ui.Wrap(c, detail).FontSize(11).Color(w.pal.muted)
+					ui.Wrap(detail).FontSize(11).Color(w.pal.muted)
 				}
-				ui.Row(k).FillWidth().Gap(8).Items(ui.Center).Children(func() {
+				ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 					if entry, ok := missingFor(missing, capability); enabled && ok {
-						w.commandMissingStatus(k, language, fact, entry)
+						w.commandMissingStatus(language, fact, entry)
 					} else if enabled {
-						ui.Text(c, i18n.Shared(language, "native.available")).FontSize(11).Color(w.pal.success)
+						ui.Text(i18n.Shared(language, "native.available")).FontSize(11).Color(w.pal.success)
 					} else {
-						ui.Text(c, i18n.Shared(language, "native.pluginDisabled")).FontSize(11).Color(w.pal.muted)
+						ui.Text(i18n.Shared(language, "native.pluginDisabled")).FontSize(11).Color(w.pal.muted)
 					}
-					ui.Spacer(c)
+					ui.Spacer()
 					if key := capabilityPage(capability); enabled && key != "" && w.dynamic.selected(key) != nil {
-						if ui.Button(k, i18n.Shared(language, "native.configure")+" →").Link().XSmall().Clicked() {
+						if ui.Button(i18n.Shared(language, "native.configure") + " →").Link().XSmall().Clicked() {
 							pluginID := fact.ID
-							k.After(func() { w.openContributedPage(key, pluginID) })
+							ui.After(func() { w.openContributedPage(key, pluginID) })
 						}
 					}
 				})
@@ -1111,6 +1113,8 @@ func permissionDescription(language i18n.Language, permission string) string {
 		return i18n.Shared(language, "desktop.marketplace.permissionWorkspaceFilesWatch")
 	case "workspace.search":
 		return i18n.Shared(language, "desktop.marketplace.permissionWorkspaceSearch")
+	case "workspace.searchProviders":
+		return i18n.Shared(language, "desktop.marketplace.permissionWorkspaceSearchProviders")
 	case "build.options.read":
 		return i18n.Shared(language, "desktop.marketplace.permissionBuildOptionsRead")
 	case "build.configuration.watch":
@@ -1149,37 +1153,38 @@ const installedPermissionLine = 19
 // installedPermissions is what the user approved: the permissions, each one line of what it
 // lets the plugin do followed by its name in the contract, then the programs the plugin may
 // run, each one line that opens to its full declaration.
-func (w *window) installedPermissions(c ui.C, language i18n.Language, fact PluginFacts) {
-	ui.Column(c).FillWidth().Gap(4).Children(func() {
-		ui.Text(c, i18n.Shared(language, "native.permissions")).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text).PadBottom(4)
+func (w *window) installedPermissions(language i18n.Language, fact PluginFacts) {
+	ui.Column().FillWidth().Gap(4).Children(func() {
+		ui.Text(i18n.Shared(language, "native.permissions")).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text).PadBottom(4)
 		if len(fact.Permissions) == 0 {
-			ui.Wrap(c, i18n.Shared(language, "native.needsNoExtraPermissions")).FontSize(12).Color(w.pal.muted)
+			ui.Wrap(i18n.Shared(language, "native.needsNoExtraPermissions")).FontSize(12).Color(w.pal.muted)
 		}
 		for index, permission := range fact.Permissions {
-			k := c.KeyInt(index)
-			ui.Row(k).FillWidth().PadY(3).Gap(8).Items(ui.Start).Children(func() {
-				ui.Row(k).Height(installedPermissionLine).Shrink(0).Items(ui.Center).Children(func() {
-					ui.Icon(c, icons.ShieldCheck).Size(14, 14).Color(w.pal.accent)
+			ui.KeyInt(index)
+			ui.Row().FillWidth().PadY(3).Gap(8).Items(ui.Start).Children(func() {
+				ui.Row().Height(installedPermissionLine).Shrink(0).Items(ui.Center).Children(func() {
+					ui.Icon(icons.ShieldCheck).Size(14, 14).Color(w.pal.accent)
 				})
-				ui.Row(k).Grow(1).Shrink(1).MinWidth(0).Gap(8).Items(ui.Baseline).Children(func() {
+				ui.Row().Grow(1).Shrink(1).MinWidth(0).Gap(8).Items(ui.Baseline).Children(func() {
 					if description := permissionDescription(language, permission); description != "" {
-						ui.Wrap(c, description).FontSize(12).LineHeight(installedPermissionLine).Color(w.pal.text).Shrink(1).MinWidth(0)
+						ui.Wrap(description).FontSize(12).LineHeight(installedPermissionLine).Color(w.pal.text).Shrink(1).MinWidth(0)
 					}
-					ui.Text(c, permission).Mono().FontSize(11).Color(w.pal.subtle).Shrink(0)
+					ui.Text(permission).Mono().FontSize(11).Color(w.pal.subtle).Shrink(0)
 				})
 			})
 		}
-		ui.Row(c).FillWidth().Gap(6).Items(ui.Center).PadTop(14).PadBottom(4).Children(func() {
-			ui.Text(c, i18n.Shared(language, "native.programsItCanRun")).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text)
+		ui.Row().FillWidth().Gap(6).Items(ui.Center).PadTop(14).PadBottom(4).Children(func() {
+			ui.Text(i18n.Shared(language, "native.programsItCanRun")).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text)
 			if len(fact.Programs) != 0 {
-				w.infoButton(c, i18n.Shared(language, "desktop.marketplace.programsSettingsHelp"))
+				w.infoButton(i18n.Shared(language, "desktop.marketplace.programsSettingsHelp"))
 			}
 		})
 		if len(fact.Programs) == 0 {
-			ui.Wrap(c, i18n.Shared(language, "native.startsNoPrograms")).FontSize(12).Color(w.pal.muted)
+			ui.Wrap(i18n.Shared(language, "native.startsNoPrograms")).FontSize(12).Color(w.pal.muted)
 		}
 		for index, program := range fact.Programs {
-			w.installedProgram(c.KeyInt(1000+index), language, fact, program)
+			ui.KeyInt(1000 + index)
+			w.installedProgram(language, fact, program)
 		}
 	})
 }
@@ -1193,14 +1198,15 @@ func programKey(fact PluginFacts, program string) string {
 // the words its declaration gives it, which opens and closes the declaration in full, and a
 // button that copies the declaration. The line's caret sits in the column of the permissions'
 // shields, so the two lists start at one edge.
-func (w *window) installedProgram(c ui.C, language i18n.Language, fact PluginFacts, program string) {
+func (w *window) installedProgram(language i18n.Language, fact PluginFacts, program string) {
 	key := programKey(fact, program)
 	open := w.installed.programsOpen[key]
 	kind, detail := programSummary(program)
 	declaration := programDeclaration(program)
-	ui.Column(c).FillWidth().Gap(4).Children(func() {
-		ui.Row(c).FillWidth().Gap(4).Items(ui.Center).Children(func() {
-			disclose := ui.ButtonBase(c.Part("open"), strings.TrimSpace(kind+" "+detail)).Grow(1).Shrink(1).MinWidth(0).
+	ui.Column().FillWidth().Gap(4).Children(func() {
+		ui.Row().FillWidth().Gap(4).Items(ui.Center).Children(func() {
+			ui.Part("open")
+			disclose := ui.ButtonBase(strings.TrimSpace(kind + " " + detail)).Grow(1).Shrink(1).MinWidth(0).
 				MinHeight(installedFieldLine).PadX(4).PadY(3).MarginLeft(-4).Gap(8).Radius(6).Items(ui.Center).Justify(ui.Start).
 				Hover(ui.Look{}.Background(w.pal.hover)).Tooltip(i18n.Shared(language, "native.fullProgramDeclaration"))
 			if disclose.Clicked() {
@@ -1222,20 +1228,21 @@ func (w *window) installedProgram(c ui.C, language i18n.Language, fact PluginFac
 				if open {
 					caret = icons.ChevronDown
 				}
-				ui.Row(c).Width(14).Shrink(0).Center().Children(func() {
-					ui.Icon(c, caret).Size(10, 10).Color(w.pal.muted)
+				ui.Row().Width(14).Shrink(0).Center().Children(func() {
+					ui.Icon(caret).Size(10, 10).Color(w.pal.muted)
 				})
 				if kind == "" {
-					ui.Text(c, program).Mono().FontSize(11).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
+					ui.Text(program).Mono().FontSize(11).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
 					return
 				}
-				ui.Text(c, kind).Mono().FontSize(11).Color(w.pal.text).Shrink(0)
+				ui.Text(kind).Mono().FontSize(11).Color(w.pal.text).Shrink(0)
 				if detail != "" {
-					ui.Text(c, detail).Mono().FontSize(11).Color(w.pal.subtle).Shrink(1).MinWidth(0).Ellipsis()
+					ui.Text(detail).Mono().FontSize(11).Color(w.pal.subtle).Shrink(1).MinWidth(0).Ellipsis()
 				}
 			})
 			copyLabel := i18n.Shared(language, "native.copyJSON")
-			copyButton := ui.ButtonBase(c.Part("copy"), copyLabel).Size(20, 20).Shrink(0).Radius(6).Center().
+			ui.Part("copy")
+			copyButton := ui.ButtonBase(copyLabel).Size(20, 20).Shrink(0).Radius(6).Center().
 				Hover(ui.Look{}.Background(w.pal.hover)).Tooltip(copyLabel)
 			if copyButton.Clicked() {
 				if err := copyText(declaration); err != nil {
@@ -1243,16 +1250,17 @@ func (w *window) installedProgram(c ui.C, language i18n.Language, fact PluginFac
 				}
 			}
 			copyButton.Children(func() {
-				ui.Icon(c, icons.Copy).Size(11, 11).Color(w.pal.muted)
+				ui.Icon(icons.Copy).Size(11, 11).Color(w.pal.muted)
 			})
 		})
 		if open {
 			text := w.declarationText(key, declaration)
 			theme := w.declarationTheme()
-			ui.Column(c).FillWidth().MarginLeft(22).Pad(8).Radius(6).Background(w.pal.card).Stroke(1, w.pal.line).Children(func() {
+			ui.Column().FillWidth().MarginLeft(22).Pad(8).Radius(6).Background(w.pal.card).Stroke(1, w.pal.line).Children(func() {
 				// The lines never change for one text, so it wraps them again only when its
 				// width does.
-				text.view.Declare(c.Key("declaration"), textview.Spec{
+				ui.Key("declaration")
+				text.view.Declare(textview.Spec{
 					Label:      i18n.Shared(language, "native.fullProgramDeclaration"),
 					Source:     text.lines,
 					Font:       gfx.TextStyle{Size: 11, Weight: gfx.WeightRegular, Mono: true, Color: w.pal.text},
@@ -1406,7 +1414,7 @@ func programDeclaration(program string) string {
 
 // installedVersions is the installed version, where updates come from and what the
 // approval recorded about the package.
-func (w *window) installedVersions(c ui.C, language i18n.Language, fact PluginFacts) {
+func (w *window) installedVersions(language i18n.Language, fact PluginFacts) {
 	entry, listed := w.marketEntry(fact.ID)
 	dash := "—"
 	mono := func(value string) func() {
@@ -1414,44 +1422,44 @@ func (w *window) installedVersions(c ui.C, language i18n.Language, fact PluginFa
 			if value == "" {
 				value = dash
 			}
-			ui.Wrap(c, value).Mono().FontSize(11).Color(w.pal.text).Grow(1).Shrink(1).MinWidth(0)
+			ui.Wrap(value).Mono().FontSize(11).Color(w.pal.text).Grow(1).Shrink(1).MinWidth(0)
 		}
 	}
-	ui.Column(c).FillWidth().Gap(9).Children(func() {
-		w.installedField(c, i18n.Shared(language, "native.currentVersion"), func() { w.installedValue(c, fact.Version) })
-		w.installedField(c, i18n.Shared(language, "native.previousVersion"), func() { w.installedValue(c, dash) })
-		w.installedField(c, i18n.Shared(language, "native.updates"), func() {
+	ui.Column().FillWidth().Gap(9).Children(func() {
+		w.installedField(i18n.Shared(language, "native.currentVersion"), func() { w.installedValue(fact.Version) })
+		w.installedField(i18n.Shared(language, "native.previousVersion"), func() { w.installedValue(dash) })
+		w.installedField(i18n.Shared(language, "native.updates"), func() {
 			switch fact.Source {
 			case PluginSourceMarketplace:
-				w.installedValue(c, i18n.SharedFormat(language, "native.installedFromUpdatesOnlyComeFromThatRepository", map[string]string{"arg1": i18n.Shared(language, "native.marketplace")}))
+				w.installedValue(i18n.SharedFormat(language, "native.installedFromUpdatesOnlyComeFromThatRepository", map[string]string{"arg1": i18n.Shared(language, "native.marketplace")}))
 			case PluginSourceDisk:
-				w.installedValue(c, i18n.Shared(language, "native.managedOutsideTheMarketplaceNoUpdateSource"))
+				w.installedValue(i18n.Shared(language, "native.managedOutsideTheMarketplaceNoUpdateSource"))
 			default:
-				w.installedValue(c, dash)
+				w.installedValue(dash)
 			}
 		})
-		w.installedField(c, i18n.Shared(language, "native.sourceRepository"), func() {
+		w.installedField(i18n.Shared(language, "native.sourceRepository"), func() {
 			if !listed || !webURL(entry.Repository) {
-				w.installedValue(c, dash)
+				w.installedValue(dash)
 				return
 			}
 			if w.ctrl.opts.OpenURL == nil {
-				w.installedValue(c, entry.Repository)
+				w.installedValue(entry.Repository)
 				return
 			}
-			if w.installedLink(c, repositoryName(entry.Repository)).Tooltip(entry.Repository).Clicked() {
+			if w.installedLink(repositoryName(entry.Repository)).Tooltip(entry.Repository).Clicked() {
 				w.ctrl.opts.OpenURL(entry.Repository)
 			}
 		})
-		w.installedField(c, i18n.Shared(language, "native.localPackage"), mono(fact.Path))
-		w.installedField(c, i18n.Shared(language, "native.archiveSHA256"), mono(fact.ArchiveSHA256))
+		w.installedField(i18n.Shared(language, "native.localPackage"), mono(fact.Path))
+		w.installedField(i18n.Shared(language, "native.archiveSHA256"), mono(fact.ArchiveSHA256))
 		// The ⓘ that says when the digest is checked follows the label: after the digest it would
 		// sit at the far end of a line the digest fills, away from what it explains.
 		checked := ""
 		if fact.ContentDigest != "" {
 			checked = i18n.Shared(language, "native.checkedAgainEveryTimeLitheLoadsThePlugin")
 		}
-		w.installedFieldHelp(c, i18n.Shared(language, "native.contentSHA256"), checked, mono(fact.ContentDigest))
-		w.installedField(c, i18n.Shared(language, "native.pluginID"), mono(fact.ID))
+		w.installedFieldHelp(i18n.Shared(language, "native.contentSHA256"), checked, mono(fact.ContentDigest))
+		w.installedField(i18n.Shared(language, "native.pluginID"), mono(fact.ID))
 	})
 }

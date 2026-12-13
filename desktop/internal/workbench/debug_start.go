@@ -443,7 +443,12 @@ func (a *App) beginDebug(p *project, start debugStart) {
 	for path, lines := range p.debug.breakpoints {
 		breakpoints[path] = append([]debugBreakpoint(nil), lines...)
 	}
-	ctx, cancel := context.WithCancel(p.ctx)
+	shared := announced && start.parent != nil
+	owner := p.ctx
+	if shared {
+		owner = start.parent.ctx
+	}
+	ctx, cancel := context.WithCancel(owner)
 	id := fmt.Sprintf("desktop-debug-%d", debugSessionSequence.Add(1))
 	session := &debugSession{
 		id:             id,
@@ -514,31 +519,43 @@ func (a *App) beginDebug(p *project, start debugStart) {
 		if err := ctx.Err(); err != nil {
 			return nil
 		}
-		if err := os.MkdirAll(stateRoot, 0o700); err != nil {
-			a.recordDebugStart(ctx, session, core.StageResolve, err)
-			return func(a *App) { a.finishDebugError(p, session, err) }
-		}
-		stateDirectory, err := os.MkdirTemp(stateRoot, "desktop-debug-")
-		if err != nil {
-			a.recordDebugStart(ctx, session, core.StageResolve, err)
-			return func(a *App) { a.finishDebugError(p, session, err) }
-		}
-		// Assigned only by startup; cleanup reads it after startupDone closes.
-		session.stateDirectory = stateDirectory
-		preparationContext, cancelPreparation := context.WithTimeout(ctx, debugOperationTimeout)
-		prepared, err := a.prepareDebugLaunch(preparationContext, start, session.stateDirectory, p, targetPath, generation, targetUnavailable)
-		if err != nil {
-			// Only the adapter's own launch is the plugin's start; a debuggee that cannot be
-			// found or a remote endpoint waiting for the user is not. The preparation's
-			// context says whether its deadline stopped it, so it is read before release.
-			var unresolved *debugAdapterUnresolved
-			if errors.As(err, &unresolved) || errors.Is(preparationContext.Err(), context.DeadlineExceeded) {
-				a.recordDebugStart(preparationContext, session, core.StageResolve, err)
+		var prepared preparedDebugLaunch
+		if shared {
+			// Core decoded this reverse request. Its opaque arguments belong to
+			// the running adapter, not to a new plugin backend launch plan.
+			session.announced = start.parent.announced
+			if session.announced == nil {
+				return func(a *App) { a.finishDebugError(p, session, errors.New(messages.InvalidEndpoint)) }
 			}
-		}
-		cancelPreparation()
-		if err != nil {
-			return func(a *App) { a.finishDebugError(p, session, err) }
+			prepared = session.announced.declaration
+			prepared.Configuration = core.DebugLaunchConfiguration{Name: adapter.Declaration.DisplayName, Request: start.request, Arguments: start.configuration}
+		} else {
+			if err := os.MkdirAll(stateRoot, 0o700); err != nil {
+				a.recordDebugStart(ctx, session, core.StageResolve, err)
+				return func(a *App) { a.finishDebugError(p, session, err) }
+			}
+			stateDirectory, err := os.MkdirTemp(stateRoot, "desktop-debug-")
+			if err != nil {
+				a.recordDebugStart(ctx, session, core.StageResolve, err)
+				return func(a *App) { a.finishDebugError(p, session, err) }
+			}
+			// Assigned only by startup; cleanup reads it after startupDone closes.
+			session.stateDirectory = stateDirectory
+			preparationContext, cancelPreparation := context.WithTimeout(ctx, debugOperationTimeout)
+			prepared, err = a.prepareDebugLaunch(preparationContext, start, session.stateDirectory, p, targetPath, generation, targetUnavailable)
+			if err != nil {
+				// Only the adapter's own launch is the plugin's start; a debuggee that cannot be
+				// found or a remote endpoint waiting for the user is not. The preparation's
+				// context says whether its deadline stopped it, so it is read before release.
+				var unresolved *debugAdapterUnresolved
+				if errors.As(err, &unresolved) || errors.Is(preparationContext.Err(), context.DeadlineExceeded) {
+					a.recordDebugStart(preparationContext, session, core.StageResolve, err)
+				}
+			}
+			cancelPreparation()
+			if err != nil {
+				return func(a *App) { a.finishDebugError(p, session, err) }
+			}
 		}
 		prepared.Configuration.SteppingFilters = stepping
 		policy, err := a.kernel.DebugTransportPolicy(ctx)
@@ -573,7 +590,7 @@ func (a *App) beginDebug(p *project, start debugStart) {
 			return func(a *App) { a.finishDebugError(p, session, err) }
 		}
 		session.created = true
-		if session.parent != nil {
+		if session.parent != nil && !shared {
 			a.post(func(a *App) { a.answerChildStart(p, session, true, "") })
 		}
 		window := time.Duration(policy.InitializationMilliseconds) * time.Millisecond
@@ -581,7 +598,7 @@ func (a *App) beginDebug(p *project, start debugStart) {
 			// The session clock starts before discovery here, so it also covers
 			// the language-server start the discovery limit was raised for.
 			window += pluginServerStartTimeout
-		} else if announced {
+		} else if announced && !shared {
 			// Likewise it covers the wait for the adapter to print its endpoint,
 			// which Core's default discovery limit bounds.
 			window += time.Duration(policy.Limits.DiscoveryMilliseconds) * time.Millisecond
@@ -812,7 +829,6 @@ func (a *App) openHostedTransport(p *project, session *debugSession, adapter deb
 	if !session.setTransport(transport) {
 		return context.Canceled
 	}
-	session.hosted = transport
 	// Core's default discovery budget is a cold-start allowance; the language
 	// server's own start budget is the one this host already owns, so it raises
 	// only the discovery limit (an override the contract allows).

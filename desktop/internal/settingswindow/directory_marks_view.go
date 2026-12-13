@@ -348,102 +348,110 @@ func (d *directoryMarksDraft) pullTypeFields() {
 
 // dirFormRow renders a compact settings form row with a fixed-width label column (matching
 // the prototype's 124pt label column) so address boxes and editors get full horizontal room.
-func (w *window) dirFormRow(c ui.C, labelWidth float32, title, help string, body func()) {
-	ui.Row(c).FillWidth().MinHeight(28).Items(ui.Start).Gap(12).Children(func() {
-		ui.Row(c).Width(labelWidth).Height(28).Shrink(0).Items(ui.Center).Gap(5).Children(func() {
-			ui.Text(c, title).FontSize(12).Color(w.bp.sub).Ellipsis().Shrink(1)
+func (w *window) dirFormRow(labelWidth float32, title, help string, body func()) {
+	ui.Row().FillWidth().MinHeight(28).Items(ui.Start).Gap(12).Children(func() {
+		ui.Row().Width(labelWidth).Height(28).Shrink(0).Items(ui.Center).Gap(5).Children(func() {
+			ui.Text(title).FontSize(12).Color(w.bp.sub).Ellipsis().Shrink(1)
 			if help != "" {
-				w.infoButton(c, help)
+				w.infoButton(help)
 			}
 		})
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(body)
+		ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(body)
 	})
 }
 
-func (w *window) dirBadge(c ui.C, text string, fg, bg gfx.Color) {
-	ui.Row(c).Shrink(0).PadSides(2, 7, 2, 7).Radius(4).Background(bg).Items(ui.Center).Children(func() {
-		ui.Text(c, text).FontSize(11).Color(fg).Shrink(0)
+func (w *window) dirBadge(text string, fg, bg gfx.Color) {
+	ui.Row().Shrink(0).PadSides(2, 7, 2, 7).Radius(4).Background(bg).Items(ui.Center).Children(func() {
+		ui.Text(text).FontSize(11).Color(fg).Shrink(0)
 	})
 }
 
-func (w *window) directoryMarksPage(c ui.C) {
+func (w *window) directoryMarksPage() {
 	d := &w.dirMarksDraft
 	language := w.marketLanguage()
 	dark := w.dark
 	if d.work == nil {
 		w.startDirectoryMarks(&directoryMarksWork{})
 	}
-	w.pageScroll(c, pageDirectoryMarks, func() {
+	w.pageScroll(pageDirectoryMarks, func() {
 		if !d.ready && d.busy {
-			ui.Text(c, i18n.Shared(language, "quickOpen.searching")).Muted()
+			ui.Text(i18n.Shared(language, "quickOpen.searching")).Muted()
 			return
 		}
 		if d.ready && !d.working.HasWorkspace {
-			w.card(c, i18n.Shared(language, "desktop.directoryMarks.pageTitle"), "", func() {
-				ui.Wrap(c, i18n.Shared(language, "desktop.directoryMarks.settings.noWorkspace")).Muted()
+			w.card(i18n.Shared(language, "desktop.directoryMarks.pageTitle"), "", func() {
+				ui.Wrap(i18n.Shared(language, "desktop.directoryMarks.settings.noWorkspace")).Muted()
 			})
 			return
 		}
 
 		// Section 1: Configuration file address boxes & single-line display/indexing toggles.
-		ui.Column(c).FillWidth().Gap(10).Children(func() {
-			ui.Row(c).FillWidth().Items(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, i18n.Shared(language, "desktop.directoryMarks.settings.sourcesTitle")).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text)
-				w.infoButton(c, i18n.Shared(language, "desktop.directoryMarks.settings.sourcesHelp"))
+		ui.Column().FillWidth().Gap(10).Children(func() {
+			ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
+				ui.Text(i18n.Shared(language, "desktop.directoryMarks.settings.sourcesTitle")).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text)
+				w.infoButton(i18n.Shared(language, "desktop.directoryMarks.settings.sourcesHelp"))
 			})
-			ui.Row(c).FillWidth().Height(1).Background(w.pal.line)
+			ui.Row().FillWidth().Height(1).Background(w.pal.line)
 
-			w.dirFormRow(c, 156,
+			w.dirFormRow(156,
 				i18n.Shared(language, "desktop.directoryMarks.settings.localPath"),
 				i18n.Shared(language, "desktop.directoryMarks.settings.localPathHelp"),
 				func() {
-					ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-						ui.TextField(c.Part("local-path"), &d.localPathField, "", "").Grow(1).ReadOnly(true)
-						if ui.Button(c.Part("open-local"), i18n.Shared(language, "desktop.directoryMarks.settings.openFile")).Outline().Disabled(d.working.LocalConfigPath == "").Clicked() {
+					ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+						ui.Part("local-path")
+						ui.TextField(&d.localPathField, "", "").Grow(1).ReadOnly(true)
+						ui.Part("open-local")
+						if ui.Button(i18n.Shared(language, "desktop.directoryMarks.settings.openFile")).Outline().Disabled(d.working.LocalConfigPath == "").Clicked() {
 							if w.ctrl.opts.DirectoryMarks != nil {
 								w.ctrl.opts.DirectoryMarks.OpenFile(d.working.LocalConfigPath)
 							}
 						}
-						w.dirBadge(c, i18n.Shared(language, "desktop.directoryMarks.settings.localStoredBadge"), w.bp.sub, w.pal.card)
+						w.dirBadge(i18n.Shared(language, "desktop.directoryMarks.settings.localStoredBadge"), w.bp.sub, w.pal.card)
 					})
 				},
 			)
 
-			w.dirFormRow(c, 156,
+			w.dirFormRow(156,
 				i18n.Shared(language, "desktop.directoryMarks.settings.sharedPath"),
 				i18n.Shared(language, "desktop.directoryMarks.settings.sharedPathHelp"),
 				func() {
-					ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
+					ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
+						ui.Part("shared-path")
 						// i18n-exempt: example: default relative config file path example
-						ui.TextField(c.Part("shared-path"), &d.sharedPathField, ".lithe/directories.json", "").Grow(1).Disabled(!d.working.SharedConfigEnabled || d.busy)
+						ui.TextField(&d.sharedPathField, ".lithe/directories.json", "").Grow(1).Disabled(!d.working.SharedConfigEnabled || d.busy)
 						if v := d.sharedPathField.Text(); v != d.working.SharedConfigPath {
 							d.working.SharedConfigPath = v
 							d.dirty = true
 						}
-						if ui.Button(c.Part("open-shared"), i18n.Shared(language, "desktop.directoryMarks.settings.openFile")).Outline().Disabled(!d.working.SharedConfigEnabled || strings.TrimSpace(d.working.SharedConfigPath) == "").Clicked() {
+						ui.Part("open-shared")
+						if ui.Button(i18n.Shared(language, "desktop.directoryMarks.settings.openFile")).Outline().Disabled(!d.working.SharedConfigEnabled || strings.TrimSpace(d.working.SharedConfigPath) == "").Clicked() {
 							if w.ctrl.opts.DirectoryMarks != nil {
 								w.ctrl.opts.DirectoryMarks.OpenFile(strings.TrimSpace(d.working.SharedConfigPath))
 							}
 						}
-						if ui.Checkbox(c.Part("enable-shared"), &d.working.SharedConfigEnabled, i18n.Shared(language, "desktop.directoryMarks.settings.enabledShort")).Disabled(d.busy).Changed() {
+						ui.Part("enable-shared")
+						if ui.Checkbox(&d.working.SharedConfigEnabled, i18n.Shared(language, "desktop.directoryMarks.settings.enabledShort")).Disabled(d.busy).Changed() {
 							d.dirty = true
 						}
 					})
 				},
 			)
 
-			w.dirFormRow(c, 156,
+			w.dirFormRow(156,
 				i18n.Shared(language, "desktop.directoryMarks.settings.displayBehavior"),
 				i18n.Shared(language, "desktop.directoryMarks.settings.displayBehaviorHelp"),
 				func() {
-					ui.Flow(c).FillWidth().Gap(16).LineGap(6).Items(ui.Center).Children(func() {
-						if ui.Checkbox(c.Part("show-bg"), &d.working.ShowBgTint, i18n.Shared(language, "desktop.directoryMarks.settings.showBgTint")).Disabled(d.busy).Changed() {
+					ui.Flow().FillWidth().Gap(16).LineGap(6).Items(ui.Center).Children(func() {
+						ui.Part("show-bg")
+						if ui.Checkbox(&d.working.ShowBgTint, i18n.Shared(language, "desktop.directoryMarks.settings.showBgTint")).Disabled(d.busy).Changed() {
 							d.dirty = true
 						}
-						if ui.Checkbox(c.Part("show-tags"), &d.working.ShowTags, i18n.Shared(language, "desktop.directoryMarks.settings.showTags")).Disabled(d.busy).Changed() {
+						ui.Part("show-tags")
+						if ui.Checkbox(&d.working.ShowTags, i18n.Shared(language, "desktop.directoryMarks.settings.showTags")).Disabled(d.busy).Changed() {
 							d.dirty = true
 						}
-						if ui.Checkbox(c.Part("git-ignore"), &d.working.GitIgnoreEnabled, i18n.Shared(language, "desktop.directoryMarks.settings.gitIgnore")).Disabled(d.busy).Changed() {
+						ui.Part("git-ignore")
+						if ui.Checkbox(&d.working.GitIgnoreEnabled, i18n.Shared(language, "desktop.directoryMarks.settings.gitIgnore")).Disabled(d.busy).Changed() {
 							d.dirty = true
 						}
 					})
@@ -455,12 +463,13 @@ func (w *window) directoryMarksPage(c ui.C) {
 		builtins := builtinDirectoryTypes(language)
 		totalTypes := len(builtins) + len(d.working.CustomTypes)
 
-		ui.Column(c).FillWidth().Gap(10).Children(func() {
-			ui.Row(c).FillWidth().Items(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, i18n.Shared(language, "desktop.directoryMarks.settings.typesTitle")).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text)
-				w.infoButton(c, i18n.Shared(language, "desktop.directoryMarks.settings.typesHelp"))
-				ui.Spacer(c)
-				if ui.Button(c.Part("new-type"), "+ "+i18n.Shared(language, "desktop.directoryMarks.settings.newType")).Disabled(d.busy).Clicked() {
+		ui.Column().FillWidth().Gap(10).Children(func() {
+			ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
+				ui.Text(i18n.Shared(language, "desktop.directoryMarks.settings.typesTitle")).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text)
+				w.infoButton(i18n.Shared(language, "desktop.directoryMarks.settings.typesHelp"))
+				ui.Spacer()
+				ui.Part("new-type")
+				if ui.Button("+ " + i18n.Shared(language, "desktop.directoryMarks.settings.newType")).Primary().Disabled(d.busy).Clicked() {
 					d.pullTypeFields()
 					idx := len(d.working.CustomTypes) + 1
 					newID := fmt.Sprintf("custom.mode_%d", time.Now().UnixMilli()%100000)
@@ -481,38 +490,38 @@ func (w *window) directoryMarksPage(c ui.C) {
 			})
 
 			// Split pane container.
-			ui.Row(c).FillWidth().Radius(8).Stroke(1, w.pal.line).Background(w.pal.card).Clip().Children(func() {
+			ui.Row().FillWidth().Radius(8).Stroke(1, w.pal.line).Background(w.pal.card).Clip().Children(func() {
 				// Left column: grouped type list (Built-in + User Custom).
-				ui.Column(c).Width(232).Shrink(0).Background(w.pal.sidebar).Children(func() {
-					ui.Row(c).FillWidth().Height(34).PadX(12).Items(ui.Center).Children(func() {
-						ui.Text(c, i18n.Shared(language, "desktop.directoryMarks.settings.typeList")).FontSize(12).Weight(gfx.WeightSemibold).Color(w.bp.sub)
-						ui.Spacer(c)
-						ui.Text(c, i18n.SharedFormat(language, "desktop.directoryMarks.settings.typeCount", map[string]string{"count": strconv.Itoa(totalTypes + len(d.working.PluginTypes))})).FontSize(11).Color(w.bp.faint)
+				ui.Column().Width(232).Shrink(0).Background(w.pal.sidebar).Children(func() {
+					ui.Row().FillWidth().Height(34).PadX(12).Items(ui.Center).Children(func() {
+						ui.Text(i18n.Shared(language, "desktop.directoryMarks.settings.typeList")).FontSize(12).Weight(gfx.WeightSemibold).Color(w.bp.sub)
+						ui.Spacer()
+						ui.Text(i18n.SharedFormat(language, "desktop.directoryMarks.settings.typeCount", map[string]string{"count": strconv.Itoa(totalTypes + len(d.working.PluginTypes))})).FontSize(11).Color(w.bp.faint)
 					})
-					ui.Row(c).FillWidth().Height(1).Background(w.pal.line)
+					ui.Row().FillWidth().Height(1).Background(w.pal.line)
 
-					ui.Column(c).FillWidth().Pad(8).Gap(2).Children(func() {
+					ui.Column().FillWidth().Pad(8).Gap(2).Children(func() {
 						// The three groups share this column, and plugin types are gathered from every session
 						// of every plugin, so one type ID can be listed more than once.
 						var types rowkey.Keys
-						ui.Text(c, i18n.Shared(language, "desktop.directoryMarks.settings.groupBuiltin")).FontSize(10.5).Weight(gfx.WeightSemibold).Color(w.bp.faint).PadSides(4, 6, 4, 6)
+						ui.Text(i18n.Shared(language, "desktop.directoryMarks.settings.groupBuiltin")).FontSize(10.5).Weight(gfx.WeightSemibold).Color(w.bp.faint).PadSides(4, 6, 4, 6)
 						for _, item := range builtins {
-							w.dirTypeListRow(c, &types, d, item, language, dark)
+							w.dirTypeListRow(&types, d, item, language, dark)
 						}
 
-						ui.Text(c, i18n.Shared(language, "desktop.directoryMarks.settings.groupCustom")).FontSize(10.5).Weight(gfx.WeightSemibold).Color(w.bp.faint).PadSides(10, 6, 4, 6)
+						ui.Text(i18n.Shared(language, "desktop.directoryMarks.settings.groupCustom")).FontSize(10.5).Weight(gfx.WeightSemibold).Color(w.bp.faint).PadSides(10, 6, 4, 6)
 						if len(d.working.CustomTypes) == 0 {
-							ui.Wrap(c, i18n.Shared(language, "desktop.directoryMarks.settings.emptyTypes")).FontSize(11).Color(w.bp.faint).PadX(6)
+							ui.Wrap(i18n.Shared(language, "desktop.directoryMarks.settings.emptyTypes")).FontSize(11).Color(w.bp.faint).PadX(6)
 						} else {
 							for _, item := range d.working.CustomTypes {
-								w.dirTypeListRow(c, &types, d, item, language, dark)
+								w.dirTypeListRow(&types, d, item, language, dark)
 							}
 						}
 
 						if len(d.working.PluginTypes) > 0 {
-							ui.Text(c, i18n.Shared(language, "desktop.directoryMarks.settings.groupPlugin")).FontSize(10.5).Weight(gfx.WeightSemibold).Color(w.bp.faint).PadSides(10, 6, 4, 6)
+							ui.Text(i18n.Shared(language, "desktop.directoryMarks.settings.groupPlugin")).FontSize(10.5).Weight(gfx.WeightSemibold).Color(w.bp.faint).PadSides(10, 6, 4, 6)
 							for _, pt := range d.working.PluginTypes {
-								w.dirTypeListRow(c, &types, d, core.CustomDirectoryType{
+								w.dirTypeListRow(&types, d, core.CustomDirectoryType{
 									ID:              pt.ID,
 									Name:            pt.Name,
 									Tag:             pt.Tag,
@@ -531,30 +540,31 @@ func (w *window) directoryMarksPage(c ui.C) {
 				})
 
 				// Vertical divider.
-				ui.Row(c).Width(1).FillHeight().Shrink(0).Background(w.pal.line)
+				ui.Row().Width(1).FillHeight().Shrink(0).Background(w.pal.line)
 
 				// Right column: selected type detail editor + live preview.
 				selected, isCustom := d.findSelectedType(language)
 				customPtr := d.findSelectedCustomType()
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Pad(16).Gap(9).Children(func() {
+				ui.Column().Grow(1).Shrink(1).MinWidth(0).Pad(16).Gap(9).Children(func() {
 					// Detail header: icon + title + badge + delete button.
 					iconColor := w.bp.sub
 					if parsed, ok := parseDirHexColor(selected.Color, 1); ok {
 						iconColor = parsed
 					}
-					ui.Row(c).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-						ui.Icon(c, fileicons.ForDirectoryIconName(selected.Icon, dark)).Size(18, 18).Color(iconColor).Shrink(0)
-						ui.Text(c, selected.Name).FontSize(13.5).Weight(gfx.WeightSemibold).Color(w.pal.text).Ellipsis().Shrink(1)
+					ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+						ui.Icon(fileicons.ForDirectoryIconName(selected.Icon, dark)).Size(18, 18).Color(iconColor).Shrink(0)
+						ui.Text(selected.Name).FontSize(13.5).Weight(gfx.WeightSemibold).Color(w.pal.text).Ellipsis().Shrink(1)
 						badgeLabel := i18n.Shared(language, "desktop.directoryMarks.settings.badgeBuiltin")
 						if isCustom {
 							badgeLabel = i18n.Shared(language, "desktop.directoryMarks.settings.badgeCustom")
 						} else if strings.HasPrefix(selected.ID, "plugin.") {
 							badgeLabel = i18n.Shared(language, "desktop.directoryMarks.settings.badgePlugin")
 						}
-						w.dirBadge(c, badgeLabel, w.bp.sub, w.pal.sidebar)
-						ui.Spacer(c)
+						w.dirBadge(badgeLabel, w.bp.sub, w.pal.sidebar)
+						ui.Spacer()
 						if isCustom && customPtr != nil {
-							if ui.Button(c.Part("del-type"), i18n.Shared(language, "desktop.directoryMarks.settings.deleteType")).Outline().Disabled(d.busy).Clicked() {
+							ui.Part("del-type")
+							if ui.Button(i18n.Shared(language, "desktop.directoryMarks.settings.deleteType")).Outline().Disabled(d.busy).Clicked() {
 								next := make([]core.CustomDirectoryType, 0, len(d.working.CustomTypes)-1)
 								for _, item := range d.working.CustomTypes {
 									if item.ID != customPtr.ID {
@@ -573,24 +583,27 @@ func (w *window) directoryMarksPage(c ui.C) {
 						}
 					})
 
-					w.dirFormRow(c, 128, i18n.Shared(language, "desktop.directoryMarks.settings.typeName"), "", func() {
-						ui.TextField(c.Part("type-name"), &d.nameField, "", "").FillWidth().Disabled(!isCustom || d.busy)
+					w.dirFormRow(128, i18n.Shared(language, "desktop.directoryMarks.settings.typeName"), "", func() {
+						ui.Part("type-name")
+						ui.TextField(&d.nameField, "", "").FillWidth().Disabled(!isCustom || d.busy)
 					})
 
-					w.dirFormRow(c, 128, i18n.Shared(language, "desktop.directoryMarks.settings.typeTag"), "", func() {
-						ui.TextField(c.Part("type-tag"), &d.tagField, "", "").FillWidth().Disabled(!isCustom || d.busy)
+					w.dirFormRow(128, i18n.Shared(language, "desktop.directoryMarks.settings.typeTag"), "", func() {
+						ui.Part("type-tag")
+						ui.TextField(&d.tagField, "", "").FillWidth().Disabled(!isCustom || d.busy)
 					})
 
 					// Icon row: real vector icon buttons + expandable searchable picker for large icon sets.
-					w.dirFormRow(c, 128,
+					w.dirFormRow(128,
 						i18n.Shared(language, "desktop.directoryMarks.settings.typeIcon"),
 						i18n.Shared(language, "desktop.directoryMarks.settings.importIconHelp"),
 						func() {
-							ui.Flow(c).FillWidth().Gap(5).LineGap(5).Items(ui.Center).Children(func() {
+							ui.Flow().FillWidth().Gap(5).LineGap(5).Items(ui.Center).Children(func() {
 								for _, icName := range settingsDirIcons {
 									ic := icName
 									active := selected.Icon == ic
-									w.dirIconTile(c.Key("tile-"+ic), ic, active, iconColor, dark, !isCustom || d.busy, func() {
+									ui.Key("tile-" + ic)
+									w.dirIconTile(ic, active, iconColor, dark, !isCustom || d.busy, func() {
 										if customPtr != nil {
 											customPtr.Icon = ic
 											d.dirty = true
@@ -601,25 +614,27 @@ func (w *window) directoryMarksPage(c ui.C) {
 								if d.iconPickerOpen {
 									toggleLabel = i18n.Shared(language, "desktop.directoryMarks.settings.closeIconPicker")
 								}
-								if ui.Button(c.Part("toggle-icon-picker"), toggleLabel).Outline().Disabled(!isCustom || d.busy).Clicked() {
+								ui.Part("toggle-icon-picker")
+								if ui.Button(toggleLabel).Outline().Disabled(!isCustom || d.busy).Clicked() {
 									d.iconPickerOpen = !d.iconPickerOpen
 								}
 							})
 							if isCustom && customPtr != nil && d.iconPickerOpen {
-								w.directoryIconPicker(c, d, customPtr, language, dark)
+								w.directoryIconPicker(d, customPtr, language, dark)
 							}
 						},
 					)
 
 					// Color row: real circular color swatches + preview square + hex input.
-					w.dirFormRow(c, 128, i18n.Shared(language, "desktop.directoryMarks.settings.typeColor"), "", func() {
-						ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
-							ui.Row(c).PadSides(4, 6, 4, 6).Gap(6).Radius(5).Stroke(1, w.pal.line).Background(w.pal.sidebar).Items(ui.Center).Children(func() {
+					w.dirFormRow(128, i18n.Shared(language, "desktop.directoryMarks.settings.typeColor"), "", func() {
+						ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
+							ui.Row().PadSides(4, 6, 4, 6).Gap(6).Radius(5).Stroke(1, w.pal.line).Background(w.pal.sidebar).Items(ui.Center).Children(func() {
 								for _, sw := range settingsDirColorOptions(language) {
 									hex := sw.hex
 									active := strings.EqualFold(selected.Color, hex)
 									swatchCol, _ := parseDirHexColor(hex, 1)
-									btn := ui.ButtonBase(c.Key("sw-"+hex), sw.label).Size(18, 18).Radius(9).Background(swatchCol).Disabled(!isCustom || d.busy)
+									ui.Key("sw-" + hex)
+									btn := ui.ButtonBase(sw.label).Size(18, 18).Radius(9).Background(swatchCol).Disabled(!isCustom || d.busy)
 									if active {
 										btn = btn.Stroke(2, w.pal.text)
 									}
@@ -631,49 +646,56 @@ func (w *window) directoryMarksPage(c ui.C) {
 								}
 							})
 							if curCol, ok := parseDirHexColor(selected.Color, 1); ok {
-								ui.Row(c).Size(24, 22).Radius(4).Background(curCol).Stroke(1, w.pal.line).Shrink(0)
+								ui.Row().Size(24, 22).Radius(4).Background(curCol).Stroke(1, w.pal.line).Shrink(0)
 							}
+							ui.Part("type-color")
 							// i18n-exempt: example: hex color code example
-							ui.TextField(c.Part("type-color"), &d.colorField, "#4e8df5", "").Width(96).Disabled(!isCustom || d.busy)
+							ui.TextField(&d.colorField, "#4e8df5", "").Width(96).Disabled(!isCustom || d.busy)
 						})
 					})
 
 					// Visual & Semantic behavior checkboxes.
-					w.dirFormRow(c, 128, i18n.Shared(language, "desktop.directoryMarks.settings.visualSemantics"), "", func() {
+					w.dirFormRow(128, i18n.Shared(language, "desktop.directoryMarks.settings.visualSemantics"), "", func() {
 						tintBg := selected.TintBg
 						tintText := selected.TintText
 						inheritBg := selected.InheritBg
 						excl := selected.ExcludeIndexing
 						ro := selected.ReadOnlyHint
 						disabled := !isCustom || d.busy
-						if ui.Checkbox(c.Part("ct-tint-bg"), &tintBg, i18n.Shared(language, "desktop.directoryMarks.settings.tintBg")).Disabled(disabled).Changed() && customPtr != nil {
+						ui.Part("ct-tint-bg")
+						if ui.Checkbox(&tintBg, i18n.Shared(language, "desktop.directoryMarks.settings.tintBg")).Disabled(disabled).Changed() && customPtr != nil {
 							customPtr.TintBg = tintBg
 							d.dirty = true
 						}
-						if ui.Checkbox(c.Part("ct-tint-text"), &tintText, i18n.Shared(language, "desktop.directoryMarks.settings.tintText")).Disabled(disabled).Changed() && customPtr != nil {
+						ui.Part("ct-tint-text")
+						if ui.Checkbox(&tintText, i18n.Shared(language, "desktop.directoryMarks.settings.tintText")).Disabled(disabled).Changed() && customPtr != nil {
 							customPtr.TintText = tintText
 							d.dirty = true
 						}
-						if ui.Checkbox(c.Part("ct-inherit-bg"), &inheritBg, i18n.Shared(language, "desktop.directoryMarks.settings.inheritBg")).Disabled(disabled).Changed() && customPtr != nil {
+						ui.Part("ct-inherit-bg")
+						if ui.Checkbox(&inheritBg, i18n.Shared(language, "desktop.directoryMarks.settings.inheritBg")).Disabled(disabled).Changed() && customPtr != nil {
 							customPtr.InheritBg = inheritBg
 							d.dirty = true
 						}
-						if ui.Checkbox(c.Part("ct-excl"), &excl, i18n.Shared(language, "desktop.directoryMarks.settings.excludeIndexing")).Disabled(disabled).Changed() && customPtr != nil {
+						ui.Part("ct-excl")
+						if ui.Checkbox(&excl, i18n.Shared(language, "desktop.directoryMarks.settings.excludeIndexing")).Disabled(disabled).Changed() && customPtr != nil {
 							customPtr.ExcludeIndexing = excl
 							d.dirty = true
 						}
-						if ui.Checkbox(c.Part("ct-ro"), &ro, i18n.Shared(language, "desktop.directoryMarks.settings.readOnlyHint")).Disabled(disabled).Changed() && customPtr != nil {
+						ui.Part("ct-ro")
+						if ui.Checkbox(&ro, i18n.Shared(language, "desktop.directoryMarks.settings.readOnlyHint")).Disabled(disabled).Changed() && customPtr != nil {
 							customPtr.ReadOnlyHint = ro
 							d.dirty = true
 						}
 					})
 
-					w.dirFormRow(c, 128,
+					w.dirFormRow(128,
 						i18n.Shared(language, "desktop.directoryMarks.settings.typeGlob"),
 						i18n.Shared(language, "desktop.directoryMarks.settings.typeGlobHelp"),
 						func() {
+							ui.Part("type-glob")
 							// i18n-exempt: example: glob pattern example
-							ui.TextField(c.Part("type-glob"), &d.globField, "**/fixtures, legacy/**", "").FillWidth().Disabled(!isCustom || d.busy)
+							ui.TextField(&d.globField, "**/fixtures, legacy/**", "").FillWidth().Disabled(!isCustom || d.busy)
 						},
 					)
 
@@ -683,34 +705,37 @@ func (w *window) directoryMarksPage(c ui.C) {
 					}
 
 					// Live tree row preview card (2 rows: folder + child file).
-					ui.Column(c).FillWidth().Gap(5).PadTop(4).Children(func() {
-						ui.Text(c, i18n.Shared(language, "desktop.directoryMarks.settings.livePreview")).FontSize(11.5).Color(w.bp.faint)
-						w.dirLivePreview(c, selected, dark)
+					ui.Column().FillWidth().Gap(5).PadTop(4).Children(func() {
+						ui.Text(i18n.Shared(language, "desktop.directoryMarks.settings.livePreview")).FontSize(11.5).Color(w.bp.faint)
+						w.dirLivePreview(selected, dark)
 					})
 				})
 			})
 
 			// Draft footer bar.
 			if d.failure != "" {
-				ui.Wrap(c, d.failure).Color(w.pal.danger)
+				ui.Wrap(d.failure).Color(w.pal.danger)
 			}
-			ui.Row(c).FillWidth().Items(ui.Center).Gap(8).PadTop(4).Children(func() {
+			ui.Row().FillWidth().Items(ui.Center).Gap(8).PadTop(4).Children(func() {
 				if d.dirty {
-					dot(c, 7, w.pal.accent)
-					ui.Text(c, i18n.Shared(language, "desktop.directoryMarks.settings.unsavedDraft")).FontSize(12).Color(w.pal.text)
+					dot(7, w.pal.accent)
+					ui.Text(i18n.Shared(language, "desktop.directoryMarks.settings.unsavedDraft")).FontSize(12).Color(w.pal.text)
 				}
-				ui.Spacer(c)
-				if ui.Button(c.Part("dir-refresh"), i18n.Shared(language, "ui.refresh")).Outline().Disabled(d.busy).Clicked() {
+				ui.Spacer()
+				ui.Part("dir-refresh")
+				if ui.Button(i18n.Shared(language, "ui.refresh")).Outline().Disabled(d.busy).Clicked() {
 					w.startDirectoryMarks(&directoryMarksWork{})
 				}
-				if ui.Button(c.Part("dir-discard"), i18n.Shared(language, "desktop.directoryMarks.settings.discard")).Outline().Disabled(!d.ready || d.busy || !d.dirty).Clicked() {
+				ui.Part("dir-discard")
+				if ui.Button(i18n.Shared(language, "desktop.directoryMarks.settings.discard")).Outline().Disabled(!d.ready || d.busy || !d.dirty).Clicked() {
 					d.working = cloneDirectoryMarksSnapshot(d.snapshot)
 					d.dirty = false
 					d.localPathField.SetText(d.working.LocalConfigPath)
 					d.sharedPathField.SetText(d.working.SharedConfigPath)
 					d.syncTypeFields(language)
 				}
-				if ui.Button(c.Part("dir-apply"), i18n.Shared(language, "desktop.buildSettings.apply")).Disabled(!d.ready || d.busy || !d.dirty).Clicked() {
+				ui.Part("dir-apply")
+				if ui.Button(i18n.Shared(language, "desktop.buildSettings.apply")).Primary().Disabled(!d.ready || d.busy || !d.dirty).Clicked() {
 					d.pullTypeFields()
 					next := cloneDirectoryMarksSnapshot(d.working)
 					w.startDirectoryMarks(&directoryMarksWork{save: &next})
@@ -720,7 +745,7 @@ func (w *window) directoryMarksPage(c ui.C) {
 	})
 }
 
-func (w *window) dirTypeListRow(c ui.C, keys *rowkey.Keys, d *directoryMarksDraft, item core.CustomDirectoryType, language i18n.Language, dark bool) {
+func (w *window) dirTypeListRow(keys *rowkey.Keys, d *directoryMarksDraft, item core.CustomDirectoryType, language i18n.Language, dark bool) {
 	selected := d.selectedID == item.ID
 	iconColor := w.bp.sub
 	tagFg := w.bp.sub
@@ -736,7 +761,8 @@ func (w *window) dirTypeListRow(c ui.C, keys *rowkey.Keys, d *directoryMarksDraf
 	if strings.TrimSpace(label) == "" {
 		label = item.ID
 	}
-	btn := ui.ButtonBase(c.Key(keys.Next("type-row-"+item.ID)), label).FillWidth().Height(28).PadX(8).Radius(5).Items(ui.Center).Gap(7)
+	ui.Key(keys.Next("type-row-" + item.ID))
+	btn := ui.ButtonBase(label).FillWidth().Height(28).PadX(8).Radius(5).Items(ui.Center).Gap(7)
 	if selected {
 		btn = btn.Background(gfx.RGBA(53, 116, 240, 0.16))
 	}
@@ -746,18 +772,18 @@ func (w *window) dirTypeListRow(c ui.C, keys *rowkey.Keys, d *directoryMarksDraf
 		d.syncTypeFields(language)
 	}
 	btn.Children(func() {
-		ui.Icon(c, fileicons.ForDirectoryIconName(item.Icon, dark)).Size(14, 14).Color(iconColor).Shrink(0)
-		ui.Text(c, label).FontSize(12).Color(w.pal.text).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+		ui.Icon(fileicons.ForDirectoryIconName(item.Icon, dark)).Size(14, 14).Color(iconColor).Shrink(0)
+		ui.Text(label).FontSize(12).Color(w.pal.text).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
 		if item.Tag != "" {
-			ui.Row(c).Shrink(0).PadSides(1, 5, 1, 5).Radius(3).Background(tagBg).Children(func() {
-				ui.Text(c, item.Tag).FontSize(10.5).Color(tagFg).Shrink(0)
+			ui.Row().Shrink(0).PadSides(1, 5, 1, 5).Radius(3).Background(tagBg).Children(func() {
+				ui.Text(item.Tag).FontSize(10.5).Color(tagFg).Shrink(0)
 			})
 		}
 	})
 }
 
-func (w *window) dirIconTile(c ui.C, iconName string, active bool, activeColor gfx.Color, dark, disabled bool, onClick func()) {
-	btn := ui.ButtonBase(c, iconName).Size(28, 28).Radius(5).Center().Disabled(disabled)
+func (w *window) dirIconTile(iconName string, active bool, activeColor gfx.Color, dark, disabled bool, onClick func()) {
+	btn := ui.ButtonBase(iconName).Size(28, 28).Radius(5).Center().Disabled(disabled)
 	if active {
 		btn = btn.Background(gfx.RGBA(53, 116, 240, 0.16)).Stroke(1, w.pal.accent)
 	} else {
@@ -771,11 +797,11 @@ func (w *window) dirIconTile(c ui.C, iconName string, active bool, activeColor g
 		tint = activeColor
 	}
 	btn.Children(func() {
-		ui.Icon(c, fileicons.ForDirectoryIconName(iconName, dark)).Size(15, 15).Color(tint)
+		ui.Icon(fileicons.ForDirectoryIconName(iconName, dark)).Size(15, 15).Color(tint)
 	})
 }
 
-func (w *window) dirLivePreview(c ui.C, ct core.CustomDirectoryType, dark bool) {
+func (w *window) dirLivePreview(ct core.CustomDirectoryType, dark bool) {
 	alpha := float32(0.11)
 	if dark {
 		alpha = 0.14
@@ -784,22 +810,22 @@ func (w *window) dirLivePreview(c ui.C, ct core.CustomDirectoryType, dark bool) 
 	bgTint, hasBg := parseDirHexColor(ct.Color, alpha)
 	tagBg, _ := parseDirHexColor(ct.Color, 0.16)
 
-	ui.Column(c).FillWidth().Radius(6).Stroke(1, w.pal.line).Background(w.pal.sidebar).Clip().Children(func() {
+	ui.Column().FillWidth().Radius(6).Stroke(1, w.pal.line).Background(w.pal.sidebar).Clip().Children(func() {
 		// Row 1: folder row.
-		r1 := ui.Row(c).FillWidth().Height(26).PadSides(0, 10, 0, 10).Items(ui.Center).Gap(6)
+		r1 := ui.Row().FillWidth().Height(26).PadSides(0, 10, 0, 10).Items(ui.Center).Gap(6)
 		if ct.TintBg && hasBg {
 			r1 = r1.Background(bgTint)
 		}
 		r1.Children(func() {
 			if ct.TintBg && hasColor {
-				ui.Row(c).Width(2).FillHeight().Background(accent).Shrink(0)
+				ui.Row().Width(2).FillHeight().Background(accent).Shrink(0)
 			}
-			ui.Icon(c, icons.ChevronDown).Size(12, 12).Color(w.bp.faint).Shrink(0)
+			ui.Icon(icons.ChevronDown).Size(12, 12).Color(w.bp.faint).Shrink(0)
 			icTint := w.bp.sub
 			if hasColor {
 				icTint = accent
 			}
-			ui.Icon(c, fileicons.ForDirectoryIconName(ct.Icon, dark)).Size(14, 14).Color(icTint).Shrink(0)
+			ui.Icon(fileicons.ForDirectoryIconName(ct.Icon, dark)).Size(14, 14).Color(icTint).Shrink(0)
 			nameCol := w.pal.text
 			if ct.ExcludeIndexing {
 				nameCol = w.bp.faint
@@ -807,45 +833,46 @@ func (w *window) dirLivePreview(c ui.C, ct core.CustomDirectoryType, dark bool) 
 				nameCol = accent
 			}
 			// i18n-exempt: example: directory preview sample folder name
-			ui.Text(c, "example-folder").FontSize(12.5).Color(nameCol).Shrink(0)
+			ui.Text("example-folder").FontSize(12.5).Color(nameCol).Shrink(0)
 			if ct.Tag != "" {
 				fg := w.bp.sub
 				if hasColor {
 					fg = accent
 				}
-				ui.Row(c).Shrink(0).PadSides(1, 5, 1, 5).Radius(3).Background(tagBg).Children(func() {
-					ui.Text(c, ct.Tag).FontSize(10.5).Color(fg).Shrink(0)
+				ui.Row().Shrink(0).PadSides(1, 5, 1, 5).Radius(3).Background(tagBg).Children(func() {
+					ui.Text(ct.Tag).FontSize(10.5).Color(fg).Shrink(0)
 				})
 			}
 		})
 
 		// Row 2: child file row (shows background inheritance).
-		r2 := ui.Row(c).FillWidth().Height(26).PadSides(0, 10, 0, 32).Items(ui.Center).Gap(6)
+		r2 := ui.Row().FillWidth().Height(26).PadSides(0, 10, 0, 32).Items(ui.Center).Gap(6)
 		if ct.TintBg && ct.InheritBg && hasBg {
 			r2 = r2.Background(bgTint)
 		}
 		r2.Children(func() {
-			ui.Icon(c, icons.FileText).Size(14, 14).Color(w.bp.sub).Shrink(0)
+			ui.Icon(icons.FileText).Size(14, 14).Color(w.bp.sub).Shrink(0)
 			fileCol := w.pal.text
 			if ct.ExcludeIndexing {
 				fileCol = w.bp.faint
 			}
 			// i18n-exempt: example: directory preview sample file name
-			ui.Text(c, "SampleFile.java").FontSize(12.5).Color(fileCol).Shrink(0)
+			ui.Text("SampleFile.java").FontSize(12.5).Color(fileCol).Shrink(0)
 		})
 	})
 }
 
 // directoryIconPicker renders a bounded, searchable, categorized icon selector with custom
 // SVG import and deletion so large icon libraries never blow up the form height.
-func (w *window) directoryIconPicker(c ui.C, d *directoryMarksDraft, ct *core.CustomDirectoryType, language i18n.Language, dark bool) {
+func (w *window) directoryIconPicker(d *directoryMarksDraft, ct *core.CustomDirectoryType, language i18n.Language, dark bool) {
 	accent, hasColor := parseDirHexColor(ct.Color, 1)
 	if !hasColor {
 		accent = w.pal.accent
 	}
-	ui.Column(c).FillWidth().Pad(10).Gap(8).Radius(6).Stroke(1, w.pal.line).Background(w.pal.sidebar).Children(func() {
-		ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-			ui.TextField(c.Part("icon-search"), &d.iconSearchField, i18n.Shared(language, "desktop.directoryMarks.settings.searchIcons"), "").Grow(1)
+	ui.Column().FillWidth().Pad(10).Gap(8).Radius(6).Stroke(1, w.pal.line).Background(w.pal.sidebar).Children(func() {
+		ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+			ui.Part("icon-search")
+			ui.TextField(&d.iconSearchField, i18n.Shared(language, "desktop.directoryMarks.settings.searchIcons"), "").Grow(1)
 			filters := []struct {
 				kind  iconFilterKind
 				label string
@@ -856,9 +883,12 @@ func (w *window) directoryIconPicker(c ui.C, d *directoryMarksDraft, ct *core.Cu
 			}
 			for _, f := range filters {
 				fk := f.kind
-				b := ui.Button(c.KeyInt(int(fk)), f.label)
+				ui.KeyInt(int(fk))
+				b := ui.Button(f.label)
 				if d.iconFilter != fk {
 					b = b.Outline()
+				} else {
+					b = b.Primary()
 				}
 				if b.Clicked() {
 					d.iconFilter = fk
@@ -887,16 +917,18 @@ func (w *window) directoryIconPicker(c ui.C, d *directoryMarksDraft, ct *core.Cu
 			}
 		}
 
-		ui.Scroll(c.Part("icon-grid")).FillWidth().MaxHeight(136).Scrollbars().Children(func() {
+		ui.Part("icon-grid")
+		ui.Scroll().FillWidth().MaxHeight(136).Scrollbars().Children(func() {
 			if len(options) == 0 {
-				ui.Text(c, i18n.Shared(language, "desktop.directoryMarks.settings.noMatchingIcons")).FontSize(12).Muted()
+				ui.Text(i18n.Shared(language, "desktop.directoryMarks.settings.noMatchingIcons")).FontSize(12).Muted()
 				return
 			}
-			ui.Flow(c).FillWidth().Gap(6).LineGap(6).Children(func() {
+			ui.Flow().FillWidth().Gap(6).LineGap(6).Children(func() {
 				for _, opt := range options {
 					id := opt.id
 					active := ct.Icon == id
-					btn := ui.ButtonBase(c.Key("pick-"+id), opt.label).Height(26).PadX(8).Radius(4).Items(ui.Center).Gap(5).Disabled(d.busy)
+					ui.Key("pick-" + id)
+					btn := ui.ButtonBase(opt.label).Height(26).PadX(8).Radius(4).Items(ui.Center).Gap(5).Disabled(d.busy)
 					if active {
 						btn = btn.Background(gfx.RGBA(53, 116, 240, 0.16)).Stroke(1, w.pal.accent)
 					} else {
@@ -911,25 +943,28 @@ func (w *window) directoryIconPicker(c ui.C, d *directoryMarksDraft, ct *core.Cu
 						if active {
 							icTint = accent
 						}
-						ui.Icon(c, fileicons.ForDirectoryIconName(id, dark)).Size(13, 13).Color(icTint).Shrink(0)
-						ui.Text(c, opt.label).FontSize(11.5).Color(w.pal.text).Shrink(0)
+						ui.Icon(fileicons.ForDirectoryIconName(id, dark)).Size(13, 13).Color(icTint).Shrink(0)
+						ui.Text(opt.label).FontSize(11.5).Color(w.pal.text).Shrink(0)
 					})
 				}
 			})
 		})
 
-		ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-			ui.TextField(c.Part("icon-import-path"), &d.iconImportField, i18n.Shared(language, "desktop.directoryMarks.settings.importIconPath"), "").Grow(1).Disabled(d.busy)
-			if ui.Button(c.Part("icon-import-btn"), i18n.Shared(language, "desktop.directoryMarks.settings.importIcon")).Outline().Disabled(d.busy).Clicked() {
+		ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+			ui.Part("icon-import-path")
+			ui.TextField(&d.iconImportField, i18n.Shared(language, "desktop.directoryMarks.settings.importIconPath"), "").Grow(1).Disabled(d.busy)
+			ui.Part("icon-import-btn")
+			if ui.Button(i18n.Shared(language, "desktop.directoryMarks.settings.importIcon")).Outline().Disabled(d.busy).Clicked() {
 				if p := strings.TrimSpace(d.iconImportField.Text()); p != "" {
 					w.startDirectoryMarks(&directoryMarksWork{importPath: p})
 				} else {
-					c.After(w.pickDirectoryIconSVG)
+					ui.After(w.pickDirectoryIconSVG)
 				}
 			}
 			if d.isCustomIcon(ct.Icon) {
 				delID := ct.Icon
-				if ui.Button(c.Part("del-custom-icon"), i18n.Shared(language, "desktop.directoryMarks.settings.deleteIcon")).Outline().Disabled(d.busy).Clicked() {
+				ui.Part("del-custom-icon")
+				if ui.Button(i18n.Shared(language, "desktop.directoryMarks.settings.deleteIcon")).Outline().Disabled(d.busy).Clicked() {
 					w.startDirectoryMarks(&directoryMarksWork{deleteIcon: delID})
 				}
 			}
