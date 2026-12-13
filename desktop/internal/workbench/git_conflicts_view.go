@@ -181,7 +181,9 @@ func (a *App) drawGitConflictDialog(p *project) {
 						} else {
 							a.documentGitConflicts(p, d)
 						}
-						a.editorFindBar(p, d)
+						if !s.merge.cleanActive() {
+							a.editorFindBar(p, d)
+						}
 						a.gitMergeView(p, d, s)
 					}
 				})

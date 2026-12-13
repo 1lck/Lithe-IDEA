@@ -359,14 +359,20 @@ func (a *App) initCleanFromLayout(s *gitConflictSelection, rawText string, layou
 	m.rebuildCleanFragments()
 }
 
-const gitMergeMaxSnapshots = 64
+const gitMergeMaxSnapshots = 1024
 
 func (m *gitMergeState) saveSnapshot() {
 	if m.snapshots == nil {
 		m.snapshots = make(map[string]gitMergeSnapshot)
 	}
 	if len(m.snapshots) >= gitMergeMaxSnapshots {
-		clear(m.snapshots)
+		// Evict one arbitrary non-current entry rather than clearing all history.
+		for k := range m.snapshots {
+			if k != m.cleanText {
+				delete(m.snapshots, k)
+				break
+			}
+		}
 	}
 	m.snapshots[m.cleanText] = m.takeSnapshot()
 }
@@ -384,6 +390,15 @@ func (m *gitMergeState) syncGitMergeCleanState() {
 	newText := m.clean.view.TextSnapshot().String()
 	if snap, ok := m.snapshots[newText]; ok {
 		m.blocks = slices.Clone(snap.blocks)
+		// Always apply the active whitespace policy's resolutions to reopened blocks so Undo
+		// never revives a whitespace-only resolution after the toggle was turned off.
+		if m.layout != nil && len(m.layout.Blocks) == len(m.blocks) {
+			for i := range m.blocks {
+				if !m.blocks[i].resolved {
+					m.blocks[i].resolution = m.layout.Blocks[i].Resolution
+				}
+			}
+		}
 		m.nonConflictOurs = slices.Clone(snap.nonConflictOurs)
 		m.nonConflictTheirs = slices.Clone(snap.nonConflictTheirs)
 		m.cleanText = snap.text

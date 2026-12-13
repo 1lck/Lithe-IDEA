@@ -250,13 +250,15 @@ func (a *App) applyGitTrackingDrafts(p *project) {
 		current, err := kernel.GitTrackingOverview(ctx, root)
 		conflict := false
 		if err == nil {
-			if pushDefaultChanged && current.PushDefault != basePushDefault {
-				conflict = true
+			if pushDefaultChanged {
+				if current.PushDefault != basePushDefault || (wantPushDefault != "" && !slices.Contains(current.Remotes, wantPushDefault)) {
+					conflict = true
+				}
 			}
 			if !conflict {
 				for _, ch := range branchChanges {
 					idx := slices.IndexFunc(current.Branches, func(b core.GitTrackedBranch) bool { return b.Name == ch.name })
-					if idx < 0 || current.Branches[idx].PushRemote != ch.base {
+					if idx < 0 || current.Branches[idx].PushRemote != ch.base || (ch.want != "" && !slices.Contains(current.Remotes, ch.want)) {
 						conflict = true
 						break
 					}
@@ -290,8 +292,10 @@ func (a *App) applyGitTrackingDrafts(p *project) {
 				return
 			}
 			if err != nil {
+				// Preserve the user's draft on write failure so they can retry or adjust.
 				s.writeErr = reviewReason(err)
 				a.operationFailed("git_tracking_apply", p.logError(err))
+				return
 			}
 			a.loadGitTracking(p, "")
 			a.reloadGit(p)
