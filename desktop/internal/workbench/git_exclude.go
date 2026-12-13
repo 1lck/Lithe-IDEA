@@ -10,11 +10,13 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
 
-// This file excludes an untracked file or folder from Git on this machine only (matrix id
-// workspace-indexing-exclusions): the pattern is added to the common directory's info/exclude,
-// which Git reads like .gitignore but which is never committed. The repository's common
-// directory comes from Core's watch context, so a linked worktree or a submodule writes to the
-// right place. Directory exclusions from the search index are not implemented.
+// This file keeps an untracked file or folder out of Git. Exclude Locally adds its pattern to
+// the common directory's info/exclude (matrix id workspace-indexing-exclusions), which Git reads
+// like .gitignore but which is never committed; Add to .gitignore adds it to the .gitignore at the
+// repository's root, which is shared with the repository. Core plans the line for either file
+// from what it already holds. The repository's common directory comes from Core's watch context,
+// so a linked worktree or a submodule writes to the right place. Directory exclusions from the
+// search index are not implemented.
 
 type gitLocalExcludeKernel interface {
 	GitWatchContextWithIgnoreCase(ctx context.Context, root string) (core.GitWatchContext, bool, error)
@@ -22,17 +24,33 @@ type gitLocalExcludeKernel interface {
 }
 
 // excludeLocally adds the change's pattern to the repository's info/exclude and reads the status
-// again. A remote workspace's repository is on its host, where the file is written
-// (remoteDocuments.appendInfoExclude).
+// again.
 func (a *App) excludeLocally(p *project, change core.GitChange) {
+	a.ignoreChange(p, change, false)
+}
+
+// addToGitignore adds the change's pattern to the .gitignore at the repository's root and reads
+// the status again.
+func (a *App) addToGitignore(p *project, change core.GitChange) {
+	a.ignoreChange(p, change, true)
+}
+
+// ignoreChange adds the change's pattern to the repository's root .gitignore when shared, else
+// to its info/exclude. A remote workspace's repository is on its host, where the file is written
+// (remoteDocuments.appendIgnoreFile).
+func (a *App) ignoreChange(p *project, change core.GitChange, shared bool) {
 	kernel, ok := a.kernel.(gitLocalExcludeKernel)
 	if !ok {
 		return
 	}
-	a.performed("git.excludeLocally", surfaceContextMenu)
+	action, operation := "git.excludeLocally", "git_exclude"
+	if shared {
+		action, operation = "git.addToGitignore", "git_gitignore"
+	}
+	a.performed(action, surfaceContextMenu)
 	root := p.git.repositoryRoot(p.root)
 	host := a.remoteDocuments(p)
-	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
+	a.backgroundHostWrite(p, gitTimeout, func(ctx context.Context) func(*App) {
 		watch, found, err := kernel.GitWatchContextWithIgnoreCase(ctx, root)
 		if err == nil && !found {
 			err = errors.New("not a Git repository")
@@ -41,15 +59,26 @@ func (a *App) excludeLocally(p *project, change core.GitChange) {
 		plan := func(existing []byte) (string, error) {
 			return kernel.GitLocalExcludePlan(ctx, change.Path, existing, ignoreCase)
 		}
+		file := filepath.Join(watch.GitCommonDirectory, "info", "exclude")
+		if shared {
+			file = filepath.Join(root, ".gitignore")
+		}
 		if err == nil && host != nil {
-			err = host.appendInfoExclude(ctx, watch.GitCommonDirectory, plan)
+			err = host.appendIgnoreFile(ctx, file, plan)
 		} else if err == nil {
-			err = appendInfoExclude(watch.GitCommonDirectory, plan)
+			err = appendIgnoreFile(file, plan)
 		}
 		return func(a *App) {
 			if err != nil {
-				a.notifyError(i18n.SharedFormat(a.language(), "desktop.git.excludeFailed", map[string]string{"reason": a.excludeFailureReason(err)}))
-				a.operationFailed("git_exclude", p.logError(documentLogError(err)))
+				reason := a.excludeFailureReason(err)
+				if shared {
+					a.notifyError(i18n.SharedFormat(a.language(), "desktop.git.gitignoreFailed", map[string]string{"reason": reason}))
+				} else {
+					a.notifyError(i18n.SharedFormat(a.language(), "desktop.git.excludeFailed", map[string]string{"reason": reason}))
+				}
+				a.operationFailed(operation, p.logError(documentLogError(err)))
+			} else if shared {
+				a.notifySuccess(i18n.SharedFormat(a.language(), "desktop.git.gitignoreDone", map[string]string{"path": change.Path}))
 			} else {
 				a.notifySuccess(i18n.SharedFormat(a.language(), "desktop.git.excludeDone", map[string]string{"path": change.Path}))
 			}
@@ -67,11 +96,9 @@ func (a *App) excludeFailureReason(err error) string {
 	return reviewReason(err)
 }
 
-// appendInfoExclude reads the checkout-local file and appends the bytes Core
-// planned. It creates the file and its directory only if an append is needed.
-func appendInfoExclude(commonDir string, plan func([]byte) (string, error)) error {
-	dir := filepath.Join(commonDir, "info")
-	file := filepath.Join(dir, "exclude")
+// appendIgnoreFile reads the ignore file and appends the bytes Core planned. It creates the
+// file and its directory only if an append is needed.
+func appendIgnoreFile(file string, plan func([]byte) (string, error)) error {
 	existing, err := os.ReadFile(file)
 	if err != nil && !os.IsNotExist(err) {
 		return err
@@ -80,7 +107,7 @@ func appendInfoExclude(commonDir string, plan func([]byte) (string, error)) erro
 	if err != nil || addition == "" {
 		return err
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		return err
 	}
 	out, err := os.OpenFile(file, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
