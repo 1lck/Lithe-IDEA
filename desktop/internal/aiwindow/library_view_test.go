@@ -190,3 +190,47 @@ func TestLibraryInstructionPathOfAMissingFileShowsItsDirectory(t *testing.T) {
 		t.Fatalf("revealed %v", log.revealed)
 	}
 }
+
+func TestLibraryCodeAreasUseMonospace(t *testing.T) {
+	// The set row previews the first line. Only the editor paints the second.
+	const line = "echo 'Wi  00'"
+	const value = "first line\n" + line
+	for _, tc := range []struct {
+		name string
+		tab  libraryTab
+		open func(*Model)
+	}{
+		{"instruction-set", libraryInstructions, func(m *Model) {
+			set := m.library.draft.sets[0]
+			m.library.openSet = set.ID
+			set.Text = value
+		}},
+		{"agent-extra", libraryInstructions, func(m *Model) {
+			m.library.openAgent = alphaKey
+			m.library.draft.agent(alphaKey).Extra = value
+		}},
+		{"server-args", libraryServers, func(m *Model) {
+			m.openServer("")
+			m.library.server.args = value
+		}},
+		{"hook-command", libraryHooks, func(m *Model) {
+			m.openHook("")
+			m.library.hook.command = value
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, driver, _, _ := libraryWindow(t, tc.tab)
+			tc.open(w.model)
+			paint(t, driver)
+			for _, text := range driver.Snapshot().Texts {
+				if text.Value == line {
+					if !text.Style.Mono {
+						t.Errorf("%q painted in a proportional font", line)
+					}
+					return
+				}
+			}
+			t.Fatalf("did not paint %q", line)
+		})
+	}
+}
