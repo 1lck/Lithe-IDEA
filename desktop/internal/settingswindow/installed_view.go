@@ -1111,6 +1111,8 @@ func permissionDescription(language i18n.Language, permission string) string {
 		return i18n.Shared(language, "desktop.marketplace.permissionWorkspaceFilesWatch")
 	case "workspace.search":
 		return i18n.Shared(language, "desktop.marketplace.permissionWorkspaceSearch")
+	case "workspace.searchProviders":
+		return i18n.Shared(language, "desktop.marketplace.permissionWorkspaceSearchProviders")
 	case "build.options.read":
 		return i18n.Shared(language, "desktop.marketplace.permissionBuildOptionsRead")
 	case "build.configuration.watch":
