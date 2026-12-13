@@ -95,6 +95,46 @@ func TestGitStatusLatestRequestWins(t *testing.T) {
 	}
 }
 
+// A status read the window starts on its own, such as the first one after a project opens,
+// fails as background work. A read the user asked for, a refresh or the reload after a Git
+// operation, fails as the user's operation (#3067).
+func TestGitStatusFailureNamesWhoAskedForTheRead(t *testing.T) {
+	for _, userAsked := range []bool{false, true} {
+		name := "automatic"
+		if userAsked {
+			name = "user"
+		}
+		t.Run(name, func(t *testing.T) {
+			h, k := gitOrderHarness(t)
+			logger := &treeRecordingLog{}
+			h.app.logSink = logger
+			p := h.app.project
+			if userAsked {
+				h.app.reloadGit(p)
+			} else {
+				h.app.loadGit(p)
+			}
+			k.next(t) <- gitStatusAnswer{err: errors.New("status failed")}
+			h.await("failed status", func() bool { return p.git.err != nil })
+			want, other := backgroundFailedEvent, operationFailedEvent
+			if userAsked {
+				want, other = other, want
+			}
+			logger.mu.Lock()
+			defer logger.mu.Unlock()
+			counts := map[string]int{}
+			for _, event := range logger.events {
+				if event.Fields["operation"] == "git_status" {
+					counts[event.Event]++
+				}
+			}
+			if counts[want] != 1 || counts[other] != 0 {
+				t.Fatalf("git_status failures = %v, want one %s and no %s", counts, want, other)
+			}
+		})
+	}
+}
+
 func TestGitStatusLatestFailureIsNotReplacedByOlderSuccess(t *testing.T) {
 	h, k := gitOrderHarness(t)
 	p := h.app.project
