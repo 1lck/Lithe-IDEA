@@ -607,6 +607,24 @@ func TestEverywhereQueryArrowsSelectAndOpen(t *testing.T) {
 					t.Fatal("arrow changed query or focus")
 				}
 			}
+			// Command moves the caret without changing the result Enter opens.
+			if primaryModifier() == gfx.ModifierMeta {
+				editor := h.app.everywhereView.queryEditor
+				for _, step := range []struct {
+					key  gfx.Key
+					want int
+				}{{gfx.KeyUp, 0}, {gfx.KeyDown, editor.RuneCount()}} {
+					if err := h.driver.Key(step.key, gfx.ModifierMeta); err != nil {
+						t.Fatal(err)
+					}
+					if got := editor.Selection(); got.Start != step.want || got.End != step.want {
+						t.Fatalf("Command+%v selection %v, want caret at %d", step.key, got, step.want)
+					}
+					if s.selected != 1 || h.driver.Snapshot().Focused != everywhereQueryID || h.app.everywhereView.query.Text() != query {
+						t.Fatal("Command+arrow changed result, focus or query")
+					}
+				}
+			}
 			if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
 				t.Fatal(err)
 			}

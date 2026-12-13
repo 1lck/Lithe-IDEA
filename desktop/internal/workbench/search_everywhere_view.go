@@ -667,6 +667,18 @@ func (a *App) everywhereKey(p *project, event gfx.KeyEvent) gfx.EventResult {
 		if _, composing := input.Editor.Composition(); composing {
 			return gfx.EventResult{}
 		}
+		// TextField.OnKey also routes Command+Up/Down away from the native editor.
+		if event.Modifiers == gfx.ModifierMeta && primaryModifier() == gfx.ModifierMeta {
+			switch event.Key {
+			case gfx.KeyUp:
+				input.Editor.MoveTo(0, false)
+			case gfx.KeyDown:
+				input.Editor.MoveTo(input.Editor.RuneCount(), false)
+			default:
+				return gfx.EventResult{}
+			}
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
 	}
 	v := &a.everywhereView
 	if !p.everywhereActionsOnly() && event.Key == gfx.KeyTab && (event.Modifiers == 0 || event.Modifiers == gfx.ModifierShift) {
