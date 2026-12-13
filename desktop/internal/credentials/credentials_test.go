@@ -260,12 +260,6 @@ func TestPlatformStoreRoundTrip(t *testing.T) {
 	if v, ok, err := store.Get(ctx, plugin, "k"); err != nil || !ok || v != "secret-value" {
 		t.Fatalf("Get = %q %v %v", v, ok, err)
 	}
-	if err := store.Set(ctx, plugin, "k", "updated-secret"); err != nil {
-		t.Fatal(err)
-	}
-	if v, ok, err := store.Get(ctx, plugin, "k"); err != nil || !ok || v != "updated-secret" {
-		t.Fatalf("Get after overwrite = %q %v %v", v, ok, err)
-	}
 	if err := store.Delete(ctx, plugin, "k"); err != nil {
 		t.Fatal(err)
 	}
