@@ -201,6 +201,10 @@ func (s *windowSessions) config() app.Config {
 			// A file change no watch reported reaches the Changes of the Commit tool window.
 			s.active.resumeGitObservation()
 		}
+		// A background fetch that came due while the window was in the background runs now.
+		for _, a := range s.list {
+			a.resumeAutoFetch()
+		}
 	}
 	window.OnFrameChange = func(frame gfx.Rect) {
 		meter.begin(true)

@@ -1,0 +1,140 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.git.settings.autoFetchSection",
+      "description": "Git settings page: title of the Background Fetch card",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.autoFetchSectionHelp",
+      "description": "Git settings page: what the Background Fetch card is for",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.autoFetch",
+      "description": "Git settings page: switch that fetches the repositories of open projects in the background",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.autoFetchHelp",
+      "description": "Git settings page: info of the background fetch switch",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.autoFetchInterval",
+      "description": "Git settings page: label of the background fetch interval",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.autoFetchIntervalHelp",
+      "description": "Git settings page: info of the background fetch interval",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.autoFetchDefault",
+      "description": "Git settings page: an interval choice that is the default",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "interval": "string"
+      }
+    },
+    {
+      "id": "desktop.git.settings.autoFetchSeconds",
+      "description": "Git settings page: an interval of several seconds",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "integer"
+      }
+    },
+    {
+      "id": "desktop.git.settings.autoFetchMinute",
+      "description": "Git settings page: an interval of one minute",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.autoFetchMinutes",
+      "description": "Git settings page: an interval of several minutes",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "integer"
+      }
+    },
+    {
+      "id": "desktop.git.settings.autoFetchHour",
+      "description": "Git settings page: an interval of one hour",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.autoFetchHours",
+      "description": "Git settings page: an interval of several hours",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "integer"
+      }
+    },
+    {
+      "id": "desktop.git.autoFetch.paused",
+      "description": "Notification shown once when background fetch stops because a remote needs credentials",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.git.settings.autoFetchSection": "Background Fetch",
+      "desktop.git.settings.autoFetchSectionHelp": "Keeps remote branches, ahead/behind counts and the Git Log current without pressing Fetch.",
+      "desktop.git.settings.autoFetch": "Fetch in background",
+      "desktop.git.settings.autoFetchHelp": "Fetches every remote of every repository in open projects at the interval below, with Git's defaults, and refreshes the status and the Git Log quietly. It never asks for credentials: when a remote needs them, background fetch pauses until a fetch, pull or push you start succeeds. Projects in safe mode are skipped. Off by default, since it connects to the network.",
+      "desktop.git.settings.autoFetchInterval": "Interval",
+      "desktop.git.settings.autoFetchIntervalHelp": "How long to wait between background fetches. After a failure each wait doubles, up to 1 hour, until a fetch succeeds. A fetch that comes due while the window is in the background runs when you return to it.",
+      "desktop.git.settings.autoFetchDefault": "{interval} (default)",
+      "desktop.git.settings.autoFetchSeconds": "{count} seconds",
+      "desktop.git.settings.autoFetchMinute": "1 minute",
+      "desktop.git.settings.autoFetchMinutes": "{count} minutes",
+      "desktop.git.settings.autoFetchHour": "1 hour",
+      "desktop.git.settings.autoFetchHours": "{count} hours",
+      "desktop.git.autoFetch.paused": "Background fetch paused: a remote needs credentials. It resumes after a fetch, pull or push you start succeeds."
+    },
+    "zh-CN": {
+      "desktop.git.settings.autoFetchSection": "后台获取",
+      "desktop.git.settings.autoFetchSectionHelp": "无需手动点“获取”，远程分支、领先/落后计数和 Git 日志也能保持最新。",
+      "desktop.git.settings.autoFetch": "后台定期获取",
+      "desktop.git.settings.autoFetchHelp": "按下方间隔，以 Git 默认选项获取已打开项目中每个仓库的所有远程，完成后静默刷新状态和 Git 日志。后台获取从不弹出认证：远程需要凭据时会暂停，直到你手动执行的获取、拉取或推送成功后恢复。安全模式下的项目不参与。因为会联网，默认关闭。",
+      "desktop.git.settings.autoFetchInterval": "间隔",
+      "desktop.git.settings.autoFetchIntervalHelp": "两次后台获取之间的等待时间。获取失败后每次等待时间翻倍，最长 1 小时，成功后恢复。窗口在后台时到期的获取，会在回到窗口时执行。",
+      "desktop.git.settings.autoFetchDefault": "{interval}（默认）",
+      "desktop.git.settings.autoFetchSeconds": "{count} 秒",
+      "desktop.git.settings.autoFetchMinute": "1 分钟",
+      "desktop.git.settings.autoFetchMinutes": "{count} 分钟",
+      "desktop.git.settings.autoFetchHour": "1 小时",
+      "desktop.git.settings.autoFetchHours": "{count} 小时",
+      "desktop.git.autoFetch.paused": "后台获取已暂停：远程仓库需要认证。手动执行的获取、拉取或推送成功后会自动恢复。"
+    }
+  }
+}

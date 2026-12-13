@@ -423,6 +423,7 @@ func (a *App) loseRemote(p *project, session string, err error) {
 	a.backgroundFailed("remote_session_lost", remoteLogError(err))
 	a.stopRemoteWatch(p)
 	a.closeGitObservation(p)
+	a.stopAutoFetch(p)
 	r.logNeedsReload = true
 	p.log.stopLogPublication()
 	logOwner, cursors := a.takeOwnedLogCursors(p)

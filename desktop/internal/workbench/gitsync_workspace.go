@@ -34,6 +34,7 @@ func (a *App) runWorkspaceSync(p *project, operation, label string,
 	relay := &syncProgressRelay{}
 	s.busy, s.label, s.cancel = true, label, cancel
 	s.relay, s.progress, s.hasProgress = relay, core.GitProgress{}, false
+	a.autoFetchSyncStarted(p)
 	kernel := a.kernel
 	// Each repository call bounds itself by syncTimeout so a folder with many repositories is not
 	// cut short while still obeying the user's Cancel button.
@@ -52,6 +53,7 @@ func (a *App) runWorkspaceSync(p *project, operation, label string,
 				s.done = nil
 				hook(a, err)
 			}
+			a.autoFetchSyncEnded(p, err)
 			switch {
 			case err == nil:
 				if done != nil {
