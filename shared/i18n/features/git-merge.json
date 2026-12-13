@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {"id": "desktop.gitMerge.ours", "description": "Current conflict, our side", "platforms": ["desktop"]},
+    {"id": "desktop.gitMerge.result", "description": "Editable working document", "platforms": ["desktop"]},
+    {"id": "desktop.gitMerge.theirs", "description": "Current conflict, their side", "platforms": ["desktop"]},
+    {"id": "desktop.gitMerge.acceptOurs", "description": "Keep our side of this block", "platforms": ["desktop"]},
+    {"id": "desktop.gitMerge.acceptTheirs", "description": "Keep their side of this block", "platforms": ["desktop"]},
+    {"id": "desktop.gitMerge.help", "description": "Scope of accepting a side", "platforms": ["desktop"]},
+    {"id": "desktop.gitMerge.empty", "description": "Empty conflict side", "platforms": ["desktop"]}
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.gitMerge.ours": "Ours",
+      "desktop.gitMerge.result": "Result",
+      "desktop.gitMerge.theirs": "Theirs",
+      "desktop.gitMerge.acceptOurs": "Accept Ours",
+      "desktop.gitMerge.acceptTheirs": "Accept Theirs",
+      "desktop.gitMerge.help": "Accept replaces only the current conflict in the result. You can undo it. Save and mark the file resolved separately.",
+      "desktop.gitMerge.empty": "No lines"
+    },
+    "zh-CN": {
+      "desktop.gitMerge.ours": "我方",
+      "desktop.gitMerge.result": "结果",
+      "desktop.gitMerge.theirs": "对方",
+      "desktop.gitMerge.acceptOurs": "接受我方",
+      "desktop.gitMerge.acceptTheirs": "接受对方",
+      "desktop.gitMerge.help": "接受一侧只会替换结果中的当前冲突块，可以撤销。请另行保存并标记文件已解决。",
+      "desktop.gitMerge.empty": "无内容"
+    }
+  }
+}

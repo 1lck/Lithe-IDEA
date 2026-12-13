@@ -19,8 +19,6 @@ func pullChoices(n int) []int {
 func (a *App) drawPullDialog(p *project) {
 	s := &p.log.sync
 	pull, t := &s.pull, a.text.Sync.Pull
-	_, _, _, picked := pull.selection()
-	ready := picked && !s.busy
 	a.syncDialogOf(p, t.Title, t.Prompt, func() {
 		ui.Column().FillWidth().Gap(8).Children(func() {
 			if pull.loading {
@@ -44,13 +42,14 @@ func (a *App) drawPullDialog(p *project) {
 			prevRemote := pull.remote
 			ui.Select(&pull.remote, pullChoices(len(remotes)), func(i int) string { return remotes[i].Name }).Label(t.Remote).FillWidth()
 			if pull.remote != prevRemote {
-				pull.branch = 0
+				// A new remote has a different list. Its first entry is not a user choice.
+				pull.branch = -1
 			}
 			branches := pull.pickedBranches()
 			if len(remotes) > 0 && len(branches) == 0 {
 				ui.Paragraph(t.NoBranch, 2).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 			}
-			ui.Select(&pull.branch, pullChoices(len(branches)), func(i int) string { return branches[i].ShortName }).Label(t.RemoteBranch).FillWidth()
+			ui.Select(&pull.branch, pullChoices(len(branches)), func(i int) string { return branches[i].ShortName }).Label(t.RemoteBranch).Placeholder(t.RemoteBranch).FillWidth()
 			strategies := []string{t.Merge, t.Rebase, t.FastForward}
 			ui.Select(&pull.strategy, pullChoices(len(strategies)), func(i int) string { return strategies[i] }).Label(t.Strategy).FillWidth()
 		})
@@ -58,7 +57,8 @@ func (a *App) drawPullDialog(p *project) {
 		if ui.Button(a.text.Branch.Cancel).Outline().Clicked() {
 			ui.After(func() { s.dialog = syncDialogNone })
 		}
-		if ui.Button(t.Button).Primary().Disabled(!ready).Clicked() {
+		_, _, _, picked := pull.selection()
+		if ui.Button(t.Button).Primary().Disabled(!picked || s.busy).Clicked() {
 			ui.After(func() { a.submitPull(p) })
 		}
 	})

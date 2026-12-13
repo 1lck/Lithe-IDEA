@@ -497,6 +497,13 @@ type settings struct {
 	// HideParentReferences hides the option that records submodule commits in the parent
 	// repositories; while it is hidden every commit updates them. The option shows by default.
 	HideParentReferences bool `json:"hideParentReferences,omitempty"`
+	// SkipCommitMessageChecks turns off the check of the commit message before a commit
+	// (commit_checks.go); the check runs by default. CommitCheckTODO looks for the TODO comments
+	// the staged changes add, and CommitAnalyzeCode counts the problems language servers
+	// reported in the staged files; both are off by default, as in IDEA.
+	SkipCommitMessageChecks bool `json:"skipCommitMessageChecks,omitempty"`
+	CommitCheckTODO         bool `json:"commitCheckTodo,omitempty"`
+	CommitAnalyzeCode       bool `json:"commitAnalyzeCode,omitempty"`
 	// AutoUpdateRejectedPush updates a branch whose push the remote refused for lacking its new
 	// commits, and pushes it again, without asking first (gitpush_update.go). Off by default.
 	AutoUpdateRejectedPush bool `json:"autoUpdateRejectedPush,omitempty"`

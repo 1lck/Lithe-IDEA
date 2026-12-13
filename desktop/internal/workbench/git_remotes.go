@@ -35,9 +35,11 @@ const (
 // gitRemotesState is what the dialog holds. gen tells a read or write that finished after the
 // dialog was closed or opened again from the one the dialog waits for.
 type gitRemotesState struct {
-	open bool
-	gen  int
-	root string
+	open  bool
+	gen   int
+	root  string
+	repos []workspaceRepository
+	repo  int
 	// loading is set while the remotes are read and running while a form's change is made.
 	loading, running bool
 	remotes          []core.GitRemote
@@ -75,7 +77,18 @@ func (a *App) openGitRemotes(p *project, surface actionSurface) {
 	a.performed("git.manageRemotes", surface)
 	s := &p.remotes
 	gen := s.gen + 1
-	*s = gitRemotesState{open: true, gen: gen, root: p.git.repositoryRoot(p.root)}
+	repos := p.workspaceRepositories()
+	if len(repos) == 0 {
+		return
+	}
+	selected := 0
+	for i, repo := range repos {
+		if repo.id == p.logRepoID() {
+			selected = i
+			break
+		}
+	}
+	*s = gitRemotesState{open: true, gen: gen, root: repos[selected].root, repos: repos, repo: selected}
 	a.loadGitRemotes(p, "")
 }
 
