@@ -48,7 +48,7 @@ scripts/desktop/perf/editor-bench.sh run --out .artifacts/editor-perf/before.txt
 scripts/desktop/perf/editor-bench.sh run --out .artifacts/editor-perf/after.txt \
   --base .artifacts/editor-perf/before.txt
 
-# 用 Viva perfhistory 检查回归（阈值 15%，忽略 20 ns 以下的结果）
+# 用 Viva perfhistory 比较耗时中位数和最大分配次数
 scripts/desktop/perf/editor-bench.sh compare .artifacts/editor-perf/before.txt .artifacts/editor-perf/after.txt
 
 # 只跑相关的基准
@@ -61,7 +61,12 @@ scripts/desktop/perf/editor-bench.sh run --bench '^BenchmarkEditorViewPaint/' --
 
 ## 读报告
 
-报告的每一行是一个基准结果，状态有四种：
+编辑器和工作台共用两种比较方式。先核对原始日志中每个场景的有效样本数和失败行，再分别解读结果。
+
+- `report` 的预算表对每个指标取中位数，包括 `allocs/op`。带 `--base` 时也按中位数计算变化。
+- `compare` 调用固定版本 Viva 的 `perfhistory`。耗时中位数相对增加超过 15% 且绝对增加至少 20 ns/op 时提示回归。分配次数比较每组的最大值，增加就提示。PR 中列明提示的指标和前后数值，避免把最大值和中位数混用。
+
+预算表的每一行是一个基准结果，状态有四种。
 
 | 状态 | 含义 |
 | --- | --- |
