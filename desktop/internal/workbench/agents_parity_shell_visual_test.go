@@ -61,8 +61,8 @@ func TestAgentProtoParityShell(t *testing.T) {
 			pp.h.app.agentsView.tab = agentsTabHistory
 			pp.h.app.agentsView.history = agentShellHistory(pp.catalog, pp.h.app.now())
 		}},
-		{name: "09-tab-history-view", host: protoHostTab, size: gfx.Size{Width: 1314, Height: 860}, set: func(pp *protoParity, _ *agentConversation) {
-			pp.h.app.agentsView.tab = agentsTabHistory
+		{name: "09-tab-history-view", host: protoHostTab, size: gfx.Size{Width: 1314, Height: 860}, set: func(pp *protoParity, conv *agentConversation) {
+			conv.historyOpen = true
 			pp.h.app.agentsView.history = agentShellHistory(pp.catalog, pp.h.app.now())
 		}},
 		{name: "10-history-filter", host: protoHostSidebar, size: gfx.Size{Width: 420, Height: 896}, set: func(pp *protoParity, _ *agentConversation) {
@@ -85,7 +85,7 @@ func TestAgentProtoParityShell(t *testing.T) {
 		}},
 		{name: "22-tab-dormant-record", host: protoHostTab, size: gfx.Size{Width: 1314, Height: 860}, set: func(pp *protoParity, conv *agentConversation) {
 			conv.tab = 1
-			pp.h.app.agentsView.tab = agentsTabHistory
+			conv.historyOpen = true
 			pp.h.app.agentsView.history = agentShellHistory(pp.catalog, pp.h.app.now())
 			record := agentShellRecord(pp, pp.h.app.agentsView.history.sessions[1])
 			record.conversation.tab = 1

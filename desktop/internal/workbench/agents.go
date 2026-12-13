@@ -208,6 +208,9 @@ type agentConversation struct {
 	// inspector is the plan and changes of the editor tab showing the conversation; the tool
 	// window uses agentsState.inspector instead (agentInspectorOf).
 	inspector agentInspector
+	// historyOpen shows the History list in place of the conversation in its editor tab; the
+	// tool window uses agentsState.tab instead.
+	historyOpen bool
 	// alertedRequests tracks permission and question request IDs already seen by the background
 	// alert notifier so each waiting request notifies at most once (agents_attention.go).
 	alertedRequests map[string]bool

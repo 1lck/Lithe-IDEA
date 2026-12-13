@@ -283,3 +283,58 @@ func TestAgentInspectorTogglesPerSurface(t *testing.T) {
 		t.Fatalf("closing one surface's inspector: sidebar=%v tab=%v, want the other still open", first, second)
 	}
 }
+
+func TestAgentHistoryTogglesPerSurface(t *testing.T) {
+	sidebar := sampleAgentConversation()
+	h, _ := showAgentConversationWith(t, sidebar)
+	if err := h.driver.Resize(1440, 900); err != nil {
+		t.Fatal(err)
+	}
+	tab := liveConversation("agent-2")
+	tab.agent = sidebar.agent
+	p := h.app.project
+	h.app.agentsView.conversations = append(h.app.agentsView.conversations, tab)
+	h.app.openAgentTab(p, tab)
+	h.redraw()
+	h.settle()
+
+	// Each surface's header has its own History button; the History list shares its label.
+	label := i18n.Shared(h.app.language(), "desktop.agents.history")
+	toggles := func() []gfx.Point {
+		var at []gfx.Point
+		for _, hit := range h.driver.Snapshot().Hits {
+			if hit.Label == label && !hit.IsLabel && hit.Bounds.Height <= agentHeaderButtonSize {
+				at = append(at, center(hit.Bounds))
+			}
+		}
+		if len(at) != 2 {
+			t.Fatalf("history toggles = %d, want one in the tool window and one in the tab", len(at))
+		}
+		return at
+	}
+	open := func() (bool, bool) { return h.app.agentsView.tab == agentsTabHistory, tab.historyOpen }
+
+	h.click(toggles()[0])
+	h.settle()
+	first, second := open()
+	if first == second {
+		t.Fatalf("one toggle opened History sidebar=%v tab=%v, want only its own surface", first, second)
+	}
+	h.click(toggles()[1])
+	h.settle()
+	if first, second = open(); !first || !second {
+		t.Fatalf("after both toggles: sidebar=%v tab=%v, want both on History", first, second)
+	}
+	h.click(toggles()[0])
+	h.settle()
+	if first, second = open(); first == second {
+		t.Fatalf("closing one surface's History: sidebar=%v tab=%v, want the other still on History", first, second)
+	}
+
+	// Moving the conversation back to the tool window leaves no History behind for it.
+	tab.historyOpen = true
+	h.app.dockAgentTab(p, tab)
+	if tab.historyOpen {
+		t.Fatal("docking a tab kept its History open")
+	}
+}

@@ -411,7 +411,14 @@ func (a *App) agentSwitcher(c ui.C, p *project, conversation *agentConversation)
 					ui.Text(c, historyLabel).FontSize(11.5).Weight(gfx.WeightMedium).Color(t.textPrimary)
 				})
 				if historyButton.Clicked() {
-					c.After(func() { a.chooseAgentsTab(p, agentsTabHistory) })
+					c.After(func() {
+						if conversation != nil && conversation.tab != 0 {
+							conversation.historyOpen = true
+							a.wantAgentHistory(p)
+							return
+						}
+						a.chooseAgentsTab(p, agentsTabHistory)
+					})
 				}
 			})
 		})
