@@ -31,6 +31,8 @@ type debugVarNode struct {
 	parentRef int64
 	depth     int
 	expanded  bool
+	// editSuggestion wraps the user's input for an explicit expression preview.
+	editSuggestion [2]string
 	// deferred means the first request resolves this value, not its children.
 	deferred bool
 	reopen   map[string]bool
@@ -72,6 +74,18 @@ type debugVariableEdit struct {
 	field          ui.Field
 	focus, pending bool
 	failure        string
+}
+
+// expression fills the preview provided by Core after an adapter refusal.
+func (e *debugVariableEdit) expression() string {
+	if e.node == nil || e.pending || e.failure == "" || e.node.editSuggestion[0] == "" {
+		return ""
+	}
+	input := strings.TrimSpace(e.field.Text())
+	if input == "" || strings.ContainsAny(input, "\r\n") {
+		return ""
+	}
+	return e.node.editSuggestion[0] + input + e.node.editSuggestion[1]
 }
 
 // debugVariables is the Variables section of the Debug tool window.
@@ -446,7 +460,7 @@ func (a *App) reduceDebugVariablePage(p *project, node *debugVarNode, requested 
 					container.seen[key] = struct{}{}
 					container.nodes = append(container.nodes, &debugVarNode{
 						name: variable.Name, value: variable.Value, typeName: variable.Type, evaluateName: variable.EvaluateName,
-						deferred: variable.Lazy, ref: variable.VariablesReference, named: variable.NamedVariables, indexed: variable.IndexedVariables,
+						editSuggestion: variable.EditSuggestion, deferred: variable.Lazy, ref: variable.VariablesReference, named: variable.NamedVariables, indexed: variable.IndexedVariables,
 						parentRef: container.ref, depth: node.depth + 1,
 					})
 					if node.reopen[variable.Name] && !variable.Lazy && node.expanded {

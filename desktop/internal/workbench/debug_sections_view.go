@@ -126,6 +126,7 @@ func (a *App) debugVariablesView(c ui.C, p *project) {
 	a.debugWatchView(c, p)
 	if failure := p.debug.vars.edit.failure; failure != "" {
 		ui.Text(c, failure).Color(a.theme.Danger).FillWidth().Ellipsis()
+		a.debugEditPreview(c, p)
 	}
 	if v.registersScope() != nil || v.failure != "" {
 		ui.Row(c).FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
@@ -256,6 +257,43 @@ func (a *App) debugVariablesJSON(c ui.C, p *project) {
 		row.Element.Height(debugRowHeight).PadX(10).Items(ui.Center)
 		ui.Text(row.C, lines[row.Index]).FontSize(12.5).Color(a.colors.Text).Mono()
 	}).Scrollbars().Label(a.text.Debug.ViewJSON).FillWidth().Grow(1)
+}
+
+// debugEditPreview requires a separate click: an adapter failure does not
+// guarantee the original request had no side effects.
+func (a *App) debugEditPreview(c ui.C, p *project) {
+	v := &p.debug.vars
+	e := &v.edit
+	node, expr := e.node, e.expression()
+	if expr == "" || !canEditDebugVariable(&p.debug, node) {
+		return
+	}
+	ui.Row(c).FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
+		ui.Text(c, expr).Grow(1).MinWidth(0).Mono().Ellipsis()
+		button := ui.Button(c, i18n.Shared(a.language(), "native.evaluateExpression")).Small()
+		button.Tooltip(expr)
+		if button.Clicked() {
+			c.After(func() {
+				if a.project != p || e.node != node || e.expression() != expr || !canEditDebugVariable(&p.debug, node) {
+					return
+				}
+				frame := v.frame
+				e.pending = true
+				a.evaluateDebugExpression(p, expr, "repl", func(_, _, failure string) {
+					if p.debug.state != "paused" || v.frame != frame {
+						return
+					}
+					if failure == "" {
+						a.refreshDebugLocals(p)
+						return
+					}
+					if e.node == node {
+						e.pending, e.focus, e.failure = false, true, failure
+					}
+				})
+			})
+		}
+	})
 }
 
 // debugVariableEdit keeps the input on the row that opened the menu.

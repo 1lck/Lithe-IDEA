@@ -288,3 +288,30 @@ func TestDebugEvaluationReloadsLocals(t *testing.T) {
 		return n != nil && n.value == "1"
 	})
 }
+
+// A rejected edit must not implicitly run user code. The explicit expression
+// action must be bound to the row that supplied the preview.
+func TestDebugExplicitIndexedEdit(t *testing.T) {
+	h, p := pausedDebugSession(t)
+	defer releaseLaunchedDebug(h, p)
+	v := &p.debug.vars
+	row := v.scopes[0].container.nodes[0]
+	row.editSuggestion = [2]string{"items.set(0, ", ")"}
+	v.edit = debugVariableEdit{node: row, failure: "refused"}
+	v.edit.field.SetText("42")
+	if got := v.edit.expression(); got != "items.set(0, 42)" {
+		t.Fatal(got)
+	}
+	v.edit.field.SetText(" ")
+	if v.edit.expression() != "" {
+		t.Fatal("empty edit")
+	}
+	v.edit.field.SetText("42")
+	prior := v.scopes[0].container
+	if err := h.driver.Resize(1280, 1100); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	h.clickNamed(h.shared("native.evaluateExpression"))
+	awaitStateWithin(t, h, 10*time.Second, "reload after explicit edit", func() bool { return v.edit.node == nil && v.scopes[0].container != prior })
+}
