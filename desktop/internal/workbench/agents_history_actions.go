@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
@@ -67,7 +68,24 @@ func historyFileInfo(file agents.SessionFile) (os.FileInfo, error) {
 	if !info.Mode().IsRegular() || uint64(info.Size()) != file.Size || info.ModTime().UnixMilli() != file.ModifiedMs {
 		return nil, errHistoryChanged
 	}
-	return info, nil
+	if runtime.GOOS != "windows" {
+		return info, nil
+	}
+	// On Windows SameFile can resolve an Lstat ID by path on first use,
+	// after a replacement. Capture the ID from the handle before returning.
+	f, err := os.Open(file.Path)
+	if err != nil {
+		return nil, err
+	}
+	opened, statErr := f.Stat()
+	if err := errors.Join(statErr, f.Close()); err != nil {
+		return nil, err
+	}
+	if !opened.Mode().IsRegular() || opened.Size() != info.Size() ||
+		!opened.ModTime().Equal(info.ModTime()) || !os.SameFile(info, opened) {
+		return nil, errHistoryChanged
+	}
+	return opened, nil
 }
 
 func inspectHistoryRemoval(ctx context.Context, client *agents.Client, session agents.RecordedSession) (*agentHistoryRemoval, error) {
