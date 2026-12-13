@@ -39,6 +39,7 @@ func serveFixtureAdapter(input io.Reader, output io.Writer, workspace string, si
 	source := filepath.Join(workspace, "tests", "debug_source.go")
 	reader := bufio.NewReader(input)
 	seq := 1
+	boxValue := "Box(1)"
 	write := func(value map[string]any) {
 		value["seq"] = seq
 		seq++
@@ -161,6 +162,11 @@ func serveFixtureAdapter(input io.Reader, output io.Writer, workspace string, si
 					map[string]any{"name": "items", "value": "List(250)", "type": "List", "variablesReference": 200, "indexedVariables": 250},
 					map[string]any{"name": "label", "value": "\"x\"", "type": "string", "variablesReference": 0},
 				}})
+			case 320:
+				respond(map[string]any{"variables": []any{
+					map[string]any{"name": "0", "value": boxValue, "type": "Box", "evaluateName": "boxes[0]", "variablesReference": 311},
+					map[string]any{"name": "1", "value": "null", "evaluateName": "boxes[1]", "variablesReference": 0},
+				}})
 			case 316:
 				respond(map[string]any{"variables": []any{
 					map[string]any{"name": "paths", "type": "String[]", "value": "paths", "variablesReference": 317, "indexedVariables": 1},
@@ -225,10 +231,15 @@ func serveFixtureAdapter(input io.Reader, output io.Writer, workspace string, si
 			}
 		case "setVariable":
 			var arguments struct {
-				Name  string `json:"name"`
-				Value string `json:"value"`
+				Reference int    `json:"variablesReference"`
+				Name      string `json:"name"`
+				Value     string `json:"value"`
 			}
 			_ = json.Unmarshal(request.Body, &arguments)
+			if arguments.Reference == 320 {
+				write(map[string]any{"type": "response", "request_seq": request.Seq, "command": request.Command, "success": false, "message": "object text unsupported"})
+				continue
+			}
 			respond(map[string]any{"value": arguments.Value, "type": "int"})
 		case "disassemble":
 			var arguments struct {
@@ -307,6 +318,9 @@ func serveFixtureAdapter(input io.Reader, output io.Writer, workspace string, si
 				Expression string `json:"expression"`
 			}
 			_ = json.Unmarshal(request.Body, &arguments)
+			if arguments.Expression == "boxes[0] = new Box(3)" {
+				boxValue = "Box(3)"
+			}
 			if arguments.Expression == "missing" || arguments.Expression == "items.set(0, missing)" {
 				write(map[string]any{"type": "response", "request_seq": request.Seq, "success": false,
 					"command": request.Command, "message": "cannot evaluate"})

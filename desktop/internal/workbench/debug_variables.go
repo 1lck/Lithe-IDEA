@@ -497,11 +497,12 @@ func (a *App) reduceDebugVariablePage(p *project, node *debugVarNode, requested 
 						continue
 					}
 					container.seen[key] = struct{}{}
-					// A matching array component takes adapter value text. Parsing it as
-					// source would reinterpret escapes. A heterogeneous element may
-					// still need the indexed expression, as may a collection accessor.
+					// Keep scalar array edits in the adapter's value editor so literal
+					// text (including backslashes) is not parsed as source. Object
+					// constructors need Core's edit suggestion even for matching types.
 					suggestion := variable.EditSuggestion
-					if component, array := strings.CutSuffix(node.typeName, "[]"); array && (component == variable.Type || variable.Type == "") {
+					switch node.typeName {
+					case "string[]", "String[]", "bool[]", "boolean[]", "byte[]", "char[]", "short[]", "int[]", "long[]", "float[]", "double[]":
 						suggestion = [2]string{}
 					}
 					container.nodes = append(container.nodes, &debugVarNode{

@@ -413,7 +413,35 @@ func TestDebugPendingWriteSurvivesEditorReset(t *testing.T) {
 	awaitStateWithin(t, h, 10*time.Second, "second edit", func() bool { return row.value == "4" })
 }
 
-// A typed array accepts adapter value text. An expression would reinterpret backslashes.
+// Matching display types do not mean the adapter can parse an object constructor.
+func TestDebugObjectArrayEdit(t *testing.T) {
+	h, p := pausedDebugSession(t)
+	defer releaseLaunchedDebug(h, p)
+	v := &p.debug.vars
+	array := &debugVarNode{ref: 320, typeName: "Box[]", indexed: 2}
+	v.scopes = []*debugVarNode{array}
+	h.app.expandDebugNode(p, array)
+	awaitStateWithin(t, h, 10*time.Second, "object elements", func() bool { return len(array.container.nodes) == 2 })
+	before := array.container
+	if got := before.nodes[1].indexedExpression("other"); got != "boxes[1] = other" {
+		t.Errorf("missing element type lost the edit suggestion: %q", got)
+	}
+	row := before.nodes[0]
+	v.edit = debugVariableEdit{node: row}
+	h.app.setDebugVariable(p, row, "new Box(3)")
+	awaitStateWithin(t, h, 10*time.Second, "object edit", func() bool { return !row.writing })
+	if v.edit.failure != "" {
+		t.Fatal(v.edit.failure)
+	}
+	awaitStateWithin(t, h, 10*time.Second, "reloaded object", func() bool {
+		return array.container != nil && array.container != before && len(array.container.nodes) == 2
+	})
+	if got := array.container.nodes[0].value; got != "Box(3)" {
+		t.Fatalf("reloaded %q, want Box(3)", got)
+	}
+}
+
+// A string array accepts adapter value text. An expression would reinterpret backslashes.
 func TestDebugArrayValueText(t *testing.T) {
 	h, p := pausedDebugSession(t)
 	defer releaseLaunchedDebug(h, p)
