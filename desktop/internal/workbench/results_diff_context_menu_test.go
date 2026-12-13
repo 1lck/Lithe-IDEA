@@ -12,15 +12,6 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
-func hasPopupMenuItem(h *harness, label string) bool {
-	for _, hit := range h.driver.Snapshot().Hits {
-		if hit.Role == gfx.RoleMenuItem && hit.Label == label && !hit.IsLabel {
-			return true
-		}
-	}
-	return false
-}
-
 func rightClickOption(t *testing.T, h *harness, label string) {
 	t.Helper()
 	var target *gfx.Hit
@@ -80,7 +71,7 @@ func TestProblemsContextMenuCopyCodeActionsAndExpandCollapse(t *testing.T) {
 
 	diagB := problemsDiagnosticRow(t, h, "err in B")
 	h.rightClickNamed(problemsRowNamed(t, h, diagB))
-	if !h.hasPopupItem(h.shared("menu.copy")) {
+	if !h.hasPopupMenuItem(h.shared("menu.copy")) {
 		t.Fatalf("Problems diagnostic row menu missing %q", h.shared("menu.copy"))
 	}
 	h.click(center(h.popupHit(h.shared("menu.copy"))))
@@ -117,7 +108,7 @@ func TestProblemsContextMenuCopyCodeActionsAndExpandCollapse(t *testing.T) {
 	awaitProblems(t, h)
 	sevLabel := problemsSeverityText(lang, 1) + " " + h.app.text.Status.Problems(1)
 	h.rightClickNamed(sevLabel)
-	if hasPopupMenuItem(h, h.shared("git.jumpToSource")) || hasPopupMenuItem(h, h.shared("desktop.editorMenu.codeActions")) {
+	if h.hasPopupMenuItem(h.shared("git.jumpToSource")) || h.hasPopupMenuItem(h.shared("desktop.editorMenu.codeActions")) {
 		t.Fatal("severity group row must not offer Jump to Source or Code Actions")
 	}
 	h.click(center(h.popupHit(h.shared("menu.copy"))))
@@ -130,7 +121,7 @@ func TestProblemsContextMenuCopyCodeActionsAndExpandCollapse(t *testing.T) {
 	h.clickNamed(h.shared("desktop.problems.group.none"))
 	awaitProblems(t, h)
 	h.rightClickNamed(problemsRowNamed(t, h, diagB))
-	if hasPopupMenuItem(h, h.shared("outline.expandAll")) || hasPopupMenuItem(h, h.shared("outline.collapseAll")) {
+	if h.hasPopupMenuItem(h.shared("outline.expandAll")) || h.hasPopupMenuItem(h.shared("outline.collapseAll")) {
 		t.Fatal("ungrouped Problems menu should omit Expand All / Collapse All")
 	}
 	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
@@ -191,9 +182,9 @@ func TestReferencesContextMenuCopyExcludeAndExpandCollapse(t *testing.T) {
 
 	// Root row: Copy + Expand/Collapse All, no Jump to Source / Open in Right Split / Exclude.
 	h.rightClickNamed(h.app.referenceRowLabel(0))
-	if hasPopupMenuItem(h, h.shared("git.jumpToSource")) ||
-		hasPopupMenuItem(h, h.shared("desktop.contextMenu.openInRightSplit")) ||
-		hasPopupMenuItem(h, h.shared("desktop.contextMenu.excludeFromResults")) {
+	if h.hasPopupMenuItem(h.shared("git.jumpToSource")) ||
+		h.hasPopupMenuItem(h.shared("desktop.contextMenu.openInRightSplit")) ||
+		h.hasPopupMenuItem(h.shared("desktop.contextMenu.excludeFromResults")) {
 		t.Fatal("root Usages row must not offer navigation or Exclude from Results")
 	}
 	wantRoot := h.app.referenceRowLabel(0)
