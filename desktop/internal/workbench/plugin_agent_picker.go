@@ -24,6 +24,9 @@ type pluginAgentPair struct {
 	selected [2]string
 	handles  [2]string
 	targets  [2]string
+	// Until the view echoes this click the footer still belongs to the old
+	// channel. Only the button that is still focused may transfer focus.
+	focusTarget string
 }
 
 func (pair *pluginAgentPair) update(lang i18n.Language, catalog []agents.CatalogAgent, revision uint64) {
@@ -100,19 +103,18 @@ func providerLabel(lang i18n.Language, agent agents.CatalogAgent) string {
 	return i18n.SharedFormat(lang, "desktop.agents.picker.selection", map[string]string{"agent": agent.DisplayName, "id": agent.Key()})
 }
 
-func (a *App) pluginParticipants(c ui.C, p *project, v *pluginViewState, n *pluginview.Node, value string) {
+func (a *App) pluginParticipants(c ui.C, p *project, v *pluginViewState, n *pluginview.Node, value string) bool {
 	if !v.pickerCapable.Load() || !p.trust.allowed() {
 		ui.Wrap(c, i18n.Shared(v.language, "desktop.agents.handoff.unavailable")).FontSize(12).Color(a.colors.Subtle)
-		return
+		return false
 	}
 	pair := a.viewPair(p, v)
 	enabled := (n.Enabled == nil || *n.Enabled) && v.relay == nil
 	change := func(value string) {
-		v.session.Send(pluginview.Event{Name: "change", Node: n.ID, Value: value, Grant: v.userActionContext(p)})
+		v.session.ChangeParticipant(n.ID, value, v.userActionContext(p))
 	}
 	if n.Type == "agentTarget" {
-		a.pluginAgentTargets(c, v, pair, n, value, enabled, change)
-		return
+		return a.pluginAgentTargets(c, v, pair, n, value, enabled, change)
 	}
 	if len(pair.keys) == 0 {
 		message := i18n.Shared(v.language, "desktop.agents.picker.none")
@@ -120,7 +122,7 @@ func (a *App) pluginParticipants(c ui.C, p *project, v *pluginViewState, n *plug
 			message = i18n.Shared(v.language, "native.loading")
 		}
 		ui.Wrap(c, message).FontSize(12).Color(a.colors.Subtle)
-		return
+		return false
 	}
 	colors := &v.host.Palette
 	name := func(key string) string {
@@ -140,50 +142,108 @@ func (a *App) pluginParticipants(c ui.C, p *project, v *pluginViewState, n *plug
 			ui.Select(c, &next[i], pair.keys, name).Label(caption).FillWidth().MinWidth(0)
 		})
 	}
-	ui.Row(c).FillWidth().MinWidth(0).Items(ui.Center).Gap(8).Children(func() {
-		drawSlot(0, n.Label)
-		swap := i18n.Shared(v.language, "desktop.agents.picker.swap")
-		if enabled && len(pair.keys) > 1 {
-			if ui.Button(c.Part("swap"), swap).Ghost().Icon(icons.ArrowLeftRight).IconOnly().Size(30, 30).Shrink(0).Tooltip(swap).Disabled(next[0] == next[1]).Clicked() {
-				next[0], next[1] = next[1], next[0]
+	ui.Column(c).FillWidth().MinWidth(0).Gap(6).Children(func() {
+		ui.Row(c).FillWidth().MinWidth(0).Items(ui.Center).Gap(8).Children(func() {
+			drawSlot(0, n.Label)
+			swap := i18n.Shared(v.language, "desktop.agents.picker.swap")
+			if enabled && len(pair.keys) > 1 {
+				if ui.Button(c.Part("swap"), swap).Ghost().Icon(icons.ArrowLeftRight).IconOnly().Size(30, 30).Shrink(0).Tooltip(swap).Disabled(next[0] == next[1]).Clicked() {
+					next[0], next[1] = next[1], next[0]
+				}
+			} else {
+				ui.Icon(c, icons.ArrowLeftRight).Size(16, 16).Color(colors.TextMuted).Shrink(0)
 			}
-		} else {
-			ui.Icon(c, icons.ArrowLeftRight).Size(16, 16).Color(colors.TextMuted).Shrink(0)
+			drawSlot(1, n.PeerLabel)
+		})
+		if enabled {
+			a.pluginAgentNewTabs(c, p, v, pair)
 		}
-		drawSlot(1, n.PeerLabel)
 	})
 	if enabled && next != pair.selected {
+		pair.focusTarget = ""
 		pair.assign(next)
 		change(pair.handles[0] + "." + pair.handles[1])
 	}
+	return false
 }
 
-func (a *App) pluginAgentTargets(c ui.C, v *pluginViewState, pair *pluginAgentPair, n *pluginview.Node, value string, enabled bool, change func(string)) {
+// New conversations are native workbench actions. Neither a plugin event
+// nor a draft is involved, and the plugin cannot address the new session.
+func (a *App) pluginAgentNewTabs(c ui.C, p *project, v *pluginViewState, pair *pluginAgentPair) {
 	colors := &v.host.Palette
+	ui.Row(c.Part("new-tabs")).FillWidth().MinWidth(0).Gap(6).Children(func() {
+		for i, key := range pair.selected {
+			name, available := pair.labels[key]
+			if !available || (i == 1 && key == pair.selected[0]) {
+				continue
+			}
+			title := i18n.SharedFormat(v.language, "desktop.agents.picker.newTab", map[string]string{"agent": name})
+			hint := i18n.SharedFormat(v.language, "desktop.agents.picker.newTabHint", map[string]string{"agent": name})
+			button := ui.ButtonBase(c.Key(key), title).Height(29).MinWidth(0).Grow(1).Shrink(1).
+				Gap(4).PadX(5).Radius(6).Border(1, colors.Line).Background(colors.Surface).
+				Items(ui.Center).Justify(ui.Center).Tooltip(hint).
+				Disabled(a.agentsView.pendingContextPath != "" || a.agentsView.starting()).
+				Focus(ui.Look{}.Ring(1, colors.Accent)).Hover(ui.Look{}.Background(colors.Hover))
+			button.Children(func() {
+				ui.Icon(c, icons.Plus).Size(13, 13).Color(colors.Accent).Shrink(0)
+				ui.Text(c, title).FontSize(12).Color(colors.Text).Ellipsis().MinWidth(0).Shrink(1)
+			})
+			if button.Clicked() {
+				target := pair.targets[i]
+				c.After(func() {
+					if a.project != p || !p.trust.allowed() || p.remote != nil || v.relay != nil ||
+						p.pluginViews[pluginViewKey(&v.window)] != v || !v.session.Opened() || a.agentsView.pendingContextPath != "" {
+						return
+					}
+					if member, ok := a.participant(p, v, target); ok && member.agent.Key() == key {
+						a.startConversationIn(p, member.agent, "", true)
+					}
+				})
+			}
+		}
+	})
+}
+
+func (a *App) pluginAgentTargets(c ui.C, v *pluginViewState, pair *pluginAgentPair, n *pluginview.Node, value string, enabled bool, change func(string)) bool {
+	colors := &v.host.Palette
+	focusComposer := false
 	ui.Row(c).FillWidth().MinWidth(0).Gap(3).Pad(3).Radius(8).Background(colors.Sidebar).Children(func() {
-		draw := func(key string, label, caption string, icon gfx.Icon, available bool) {
+		draw := func(key string, label, caption string, available bool) {
 			selected := key == value
-			ink := colors.TextSecondary
+			ink := colors.Text
 			b := ui.ButtonBase(c.Key(key), caption).Height(30).Grow(1).Shrink(1).MinWidth(0).Radius(6).Gap(4).PadX(4).
 				Items(ui.Center).Justify(ui.Center).Disabled(!enabled || !available).Tooltip(caption).
 				Focus(ui.Look{}.Ring(1, colors.Accent)).Hover(ui.Look{}.Background(colors.Hover))
 			if selected {
-				b = b.Background(colors.Surface).Border(1, colors.Line)
-				ink = colors.Text
+				b = b.Background(colors.Surface).Border(1, colors.Accent)
 			}
 			if !available {
 				ink = colors.TextMuted
 			}
 			b.Children(func() {
-				ui.Icon(c, icon).Size(13, 13).Color(ink).Shrink(0)
+				if n.Text == "" {
+					ui.Icon(c, icons.MessageCircle).Size(13, 13).Color(ink).Shrink(0)
+				}
 				ui.Text(c, label).FontSize(12).Color(ink).Ellipsis().MinWidth(0).Shrink(1)
 			})
-			if enabled && available && !selected && b.Clicked() {
-				change(key)
+			if enabled && available && b.Clicked() {
+				if n.Text != "" {
+					pair.focusTarget = key
+				}
+				if !selected {
+					change(key)
+				}
+			}
+			if n.Text != "" && pair.focusTarget == key {
+				focused := enabled && available && b.State().Focused
+				focusComposer = selected && focused
+				if selected || !focused || !v.session.Busy() {
+					pair.focusTarget = ""
+				}
 			}
 		}
 		if n.Text != "" {
-			draw("room", n.Text, n.Text, icons.MessagesSquare, true)
+			draw("room", n.Text, n.Text, true)
 		}
 		if len(pair.keys) == 0 {
 			return
@@ -208,12 +268,14 @@ func (a *App) pluginAgentTargets(c ui.C, v *pluginViewState, pair *pluginAgentPa
 				}
 			}
 			if n.Text == "" {
-				draw(pair.targets[i], label, i18n.SharedFormat(v.language, "desktop.agents.picker.select", map[string]string{"agent": name}), icons.MessageCircle, ok)
+				draw(pair.targets[i], label, i18n.SharedFormat(v.language, "desktop.agents.picker.select", map[string]string{"agent": name}), ok)
 			} else {
-				draw(pair.targets[i], label, i18n.SharedFormat(v.language, "desktop.agents.picker.private", map[string]string{"agent": name}), icons.Lock, ok)
+				label = i18n.SharedFormat(v.language, "desktop.agents.picker.privateTab", map[string]string{"agent": label})
+				draw(pair.targets[i], label, i18n.SharedFormat(v.language, "desktop.agents.picker.private", map[string]string{"agent": name}), ok)
 			}
 		}
 	})
+	return focusComposer
 }
 
 // Only the exact click response may open a sheet. A second candidate, a

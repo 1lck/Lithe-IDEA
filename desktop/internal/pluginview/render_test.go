@@ -512,3 +512,68 @@ func TestDrawTableKeyValueBannerAndCanvasZoomButtons(t *testing.T) {
 		t.Fatalf("zoom-out viewport = %v", zoomedOut)
 	}
 }
+
+func TestFooterControlsOnlyChooseAnUnambiguousDraft(t *testing.T) {
+	field := Node{Type: "textField", ID: "body"}
+	preview := Node{Type: "button", ID: "preview", Tone: "primary", AgentPreview: "draft"}
+	disabled, off := preview, false
+	disabled.Enabled = &off
+	for _, test := range []struct {
+		name                 string
+		actions              []Node
+		wantField, wantDraft bool
+	}{
+		{"one draft", []Node{preview}, true, true},
+		{"disabled", []Node{disabled}, true, false},
+		{"no implicit click", []Node{{Type: "button", Tone: "primary"}}, true, false},
+		{"no relay", []Node{{Type: "button", Tone: "primary", AgentPreview: "relay"}}, true, false},
+		{"two drafts", []Node{preview, preview}, true, false},
+		{"multiple fields", []Node{field, preview}, false, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			nodes := []Node{field, {Type: "row", Children: test.actions}}
+			input, action := footerControls(nodes)
+			if (input != nil) != test.wantField || (action != nil) != test.wantDraft || input != nil && input != &nodes[0] || action != nil && action != &test.actions[0] {
+				t.Fatalf("wrong keyboard targets: field=%v draft=%v", input != nil, action != nil)
+			}
+		})
+	}
+}
+
+func TestParticipantChangeCommitsTheOutgoingComposerBeforeSwitching(t *testing.T) {
+	d := drawView(t, `[
+		{"type":"agentTarget","id":"recipient","text":"Shared","value":"room"},
+		{"type":"section","style":"footer","children":[
+			{"type":"textField","id":"outgoing","label":"Note","value":""}
+		]}
+	]`)
+	d.click("Note")
+	if err := d.driver.Type("still editing"); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.b.pending) != 0 {
+		t.Fatal("typing sent the note before switching")
+	}
+	// A native activation can deliver the selection before the next
+	// paint reports blur on the old field. Keep that ordering explicit.
+	revoked, cancel := context.WithCancel(t.Context())
+	cancel()
+	d.s.ChangeParticipant("recipient", "first.0123456789abcdef00000000", revoked)
+	if len(d.b.pending) != 0 {
+		t.Fatal("revoked selection flushed a pending message")
+	}
+	d.s.ChangeParticipant("recipient", "first.0123456789abcdef00000000", t.Context())
+	if e := d.sent(); e["node"] != "outgoing" || e["value"] != "still editing" {
+		t.Fatalf("first event = %v, want the outgoing input", e)
+	}
+	if e := d.sent(); e["node"] != "recipient" || e["value"] != "first.0123456789abcdef00000000" {
+		t.Fatalf("second event = %v, want the new recipient", e)
+	}
+	if err := d.driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	d.repaint()
+	if len(d.b.pending) != 0 {
+		t.Fatal("the same text was submitted twice")
+	}
+}

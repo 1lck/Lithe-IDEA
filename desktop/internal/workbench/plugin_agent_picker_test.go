@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
+	"github.com/vivaui/viva/gfx"
 )
 
 func TestPluginPickerSeparatesProjectsAndRecipients(t *testing.T) {
@@ -156,5 +158,178 @@ func exercisePluginPicker(t *testing.T, open func(testing.TB, Options) *harness,
 	h.settleChain()
 	if client.count("agents.start") != 0 || client.count("agents.prompt") != 0 || len(kernel.eventsOf("agentReply")) != 0 {
 		t.Fatal("continued with an unavailable recipient")
+	}
+}
+
+// Selecting a destination should be the only click required before typing.
+// No backend response can claim the keyboard by merely drawing a footer.
+func TestPluginPickerFocusesOnlyTheSelectedComposer(t *testing.T) {
+	kernel := newWorkbenchPluginViewKernel()
+	client := &agentCore{}
+	kernel.handler = func(call recordedViewCall, events chan core.BackendEvent) {
+		if call.params["agentPicker"] != true {
+			kernel.complete(events, call.operation, json.RawMessage(`{"view":[{"type":"label","text":"Picker unavailable"}]}`))
+			return
+		}
+		channel, text := "room", ""
+		for _, change := range kernel.eventsOf("change") {
+			switch change.params["node"] {
+			case "recipient":
+				channel = change.params["value"].(string)
+			case "body":
+				text = change.params["value"].(string)
+			}
+		}
+		footer := []any{map[string]any{"type": "textField", "id": "body", "label": "Question", "value": text, "width": "fill"}}
+		if channel != "room" {
+			footer = append(footer, map[string]any{"type": "row", "children": []any{map[string]any{
+				"type": "button", "id": "preview", "text": "Preview question", "agentPreview": "draft", "tone": "primary",
+			}}})
+		}
+		if call.params["event"] == "click" && call.params["node"] == "preview" {
+			footer = []any{map[string]any{"type": "button", "id": "review", "text": "Check again", "agentDraft": pluginview.AgentDraft{
+				Thread: "question", Recipient: channel, Text: text,
+			}}}
+		}
+		raw, err := json.Marshal(map[string]any{"view": []any{
+			map[string]any{"type": "agentPair", "id": "participants", "label": "Author", "peerLabel": "Reader"},
+			map[string]any{"type": "agentTarget", "id": "recipient", "text": "Shared", "value": channel},
+			map[string]any{"type": "section", "style": "footer", "children": footer},
+		}})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		kernel.complete(events, call.operation, raw)
+	}
+	h, _ := installDeclarativeViewWithAgent(t, kernel, agents.NewClient(client), newHarnessWithOptions)
+	a := h.app
+	first := sampleAgentConversation().agent
+	first.Modes, first.DisplayName = []string{"native"}, "Maple"
+	second := first
+	second.AgentID, second.DisplayName = "other", "Cedar"
+	a.agentsView.catalog = []agents.CatalogAgent{first, second}
+	a.agentsView.catalogRevision++
+	h.chromeAction(core.SetChromeOpen(declarativeUIItemID, true))
+	h.await("recipient or older Core", func() bool { return h.shows("Shared") || h.shows("Picker unavailable") })
+	if h.shows("Picker unavailable") {
+		t.Skip("linked Core predates the participant picker")
+	}
+	v := a.project.pluginViews[declarativeUIPluginID+"\x00"+declarativeUIWindowID]
+	input := func() bool { return h.driver.Snapshot().Focused == h.pageHit("Question").ID }
+	if input() {
+		t.Fatal("opening a tool window took keyboard focus")
+	}
+	name := i18n.SharedFormat(a.language(), "desktop.agents.picker.private", map[string]string{"agent": "Maple"})
+	h.sendNamed(name)
+	h.await("selected recipient", func() bool { return h.shows("Preview question") && !v.session.Busy() })
+	h.settleChain()
+	if !input() {
+		t.Fatal("the recipient tab kept focus instead of the message field")
+	}
+	if err := h.driver.Compose("ce"); err != nil {
+		t.Fatal(err)
+	}
+	if len(kernel.eventsOf("click")) != 0 || len(a.prompts.queue) != 0 {
+		t.Fatal("composition opened a preview")
+	}
+	if err := h.driver.Type("测试 A"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.await("keyboard draft preview", func() bool { return len(a.prompts.queue) == 1 })
+	events := kernel.eventsOf("click")
+	if len(events) != 1 || events[0].params["node"] != "preview" || a.prompts.queue[0].text != "测试 A" || !strings.HasPrefix(a.prompts.queue[0].destinations[0], "Maple") {
+		t.Fatal("the preview did not use the committed text and selected recipient")
+	}
+	if client.count("agents.start") != 0 || client.count("agents.prompt") != 0 {
+		t.Fatal("Enter sent the private draft")
+	}
+	h.clickShared("desktop.files.cancel")
+}
+
+func TestPluginPickerOpensIndependentAgentTabs(t *testing.T) {
+	kernel := newWorkbenchPluginViewKernel()
+	client := &agentCore{answers: map[string]string{}}
+	kernel.handler = func(call recordedViewCall, events chan core.BackendEvent) {
+		if call.params["agentPicker"] != true {
+			kernel.complete(events, call.operation, json.RawMessage(`{"view":[{"type":"label","text":"Picker unavailable"}]}`))
+			return
+		}
+		kernel.complete(events, call.operation, json.RawMessage(`{"view":[
+			{"type":"agentPair","id":"pair","label":"Author","peerLabel":"Reviewer"},
+			{"type":"section","style":"footer","children":[{"type":"textField","id":"body","label":"Discussion","value":"","width":"fill"}]}
+		]}`))
+	}
+	h, _ := installDeclarativeViewWithAgent(t, kernel, agents.NewClient(client), newHarnessWithOptions)
+	a, p := h.app, h.app.project
+	first := sampleAgentConversation().agent
+	first.PluginID, first.Tool, first.Modes, first.DisplayName = declarativeUIPluginID, "fixture", []string{"native"}, "Maple"
+	second := first
+	second.AgentID, second.DisplayName = "other", "Cedar"
+	a.agentsView.catalog = []agents.CatalogAgent{first, second}
+	a.agentsView.catalogRevision++
+	a.agentsView.pumping = true
+	a.toolchainResolve = func(context.Context, string, string, string, string) (core.ToolchainSelection, error) {
+		return core.ToolchainSelection{Executable: "fixture"}, nil
+	}
+	h.chromeAction(core.SetChromeOpen(declarativeUIItemID, true))
+	h.await("native participant controls", func() bool { return h.shows("Maple") || h.shows("Picker unavailable") })
+	if h.shows("Picker unavailable") {
+		t.Skip("linked Core predates the participant picker")
+	}
+	a.layout.right = 280
+	h.redraw()
+	h.redraw()
+	if client.count("agents.start") != 0 {
+		t.Fatal("drawing the participants started an agent")
+	}
+	open := func(agent agents.CatalogAgent, session string) *agentConversation {
+		t.Helper()
+		client.mu.Lock()
+		client.answers["agents.start"] = `{"session":"` + session + `"}`
+		client.mu.Unlock()
+		before := len(a.agentsView.conversations)
+		h.sendNamed("New " + agent.DisplayName + " chat")
+		h.await("fresh conversation tab", func() bool {
+			return len(a.agentsView.conversations) == before+1 && a.selectedAgentTab(p.docs.group) != nil
+		})
+		c := a.selectedAgentTab(p.docs.group)
+		if c != a.currentConversation() || c.agent.Key() != agent.Key() || c.transcript.Session != session || c.handoff != nil || c.prompt != "" || c.resumed || len(c.references) != 0 || len(c.attachments) != 0 || len(a.prompts.queue) != 0 {
+			t.Fatal("expected an empty editor tab owned by the chosen agent")
+		}
+		return c
+	}
+	h.sendNamed("Discussion")
+	if err := h.driver.Type("unpublished note"); err != nil {
+		t.Fatal(err)
+	}
+	original := open(first, "original")
+	original.prompt = "keep my edits"
+	other := open(second, "other")
+	h.sendNamed(i18n.Shared(a.language(), "desktop.agents.picker.swap"))
+	h.await("swap", func() bool {
+		v := p.pluginViews[declarativeUIPluginID+"\x00"+declarativeUIWindowID]
+		return v != nil && !v.session.Busy() && v.pair.selected[0] == second.Key()
+	})
+	again := open(first, "again")
+	if original.tab == 0 || other.tab == 0 || again.tab == original.tab || original.prompt != "keep my edits" || !h.shows("unpublished note") {
+		t.Fatal("opening a fresh conversation replaced a tab or discarded the shared input")
+	}
+	a.agentsView.catalog = []agents.CatalogAgent{first}
+	a.agentsView.catalogRevision++
+	h.redraw()
+	if _, ok := h.findPageHit("New Cedar chat"); ok {
+		t.Fatal("a removed participant was still offered")
+	}
+	if client.count("agents.start") != 3 || client.count("agents.prompt") != 0 || len(kernel.eventsOf("click")) != 0 || len(kernel.eventsOf("agentReply")) != 0 {
+		t.Fatal("starting a native tab sent a message, called a plugin action or shared a reply")
+	}
+	h.chromeAction(core.SetChromeOpen(declarativeUIItemID, false))
+	h.settleChain()
+	if len(a.agentsView.conversations) != 3 || a.selectedAgentTab(p.docs.group) != again {
+		t.Fatal("closing the originating view also closed its independent tabs")
 	}
 }

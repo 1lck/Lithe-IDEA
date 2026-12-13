@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -32,7 +33,8 @@ type Host struct {
 	OfferRelay func(node string, relay AgentRelay)
 	// Both controls belong to the native tool window. The backend never
 	// receives a list of installed agents or labels.
-	Participants   func(ui.C, *Node, string) // viva:ignore kept-context
+	// Participants requests focus only in response to a channel activation.
+	Participants   func(ui.C, *Node, string) bool // viva:ignore kept-context
 	RequestPreview func(node, kind string)
 }
 
@@ -127,14 +129,14 @@ func Draw(c ui.C, s *Session, host *Host, fill bool) {
 		}
 		nodes := s.View()
 		if fill && !hasTree(nodes) {
-			var footer *Node
-			if last := len(nodes) - 1; last >= 0 && nodes[last].Type == "section" && nodes[last].Style == "footer" {
-				footer, nodes = &nodes[last], nodes[:last]
-			}
+			nodes, footer := splitFooter(nodes)
 			ui.Scroll(c).Scrollbars().FillWidth().Grow(1).MinHeight(0).Children(func() {
 				ui.Column(c).FillWidth().Gap(10).PadX(bodyPadding).PadY(bodyPadding).Children(func() { r.nodes(c, nodes) })
 			})
 			if footer != nil {
+				if r.channel != "" {
+					r.composer, r.preview = footerControls(footer.Children)
+				}
 				// Keep the primary input reachable independently of history.
 				// A long quote or a very short panel can scroll the footer too.
 				ui.Scroll(c.Part("footer")).Scrollbars().FillWidth().MinHeight(0).MaxHeight(220).Children(func() {
@@ -177,12 +179,73 @@ func hasTree(nodes []Node) bool {
 
 // renderer declares the nodes of one view in one paint.
 type renderer struct {
-	s    *Session
-	host *Host
+	s             *Session
+	host          *Host
+	channel       string
+	focusComposer bool
+	composer      *Node
+	preview       *Node
 	// fillTree says a tree declared now is a top-level node of a view that fills its
 	// window, so it takes the height the other nodes leave; a tree in a row or a section
 	// sits in the scrolling body and takes the height of its rows.
 	fillTree bool
+}
+
+func splitFooter(nodes []Node) ([]Node, *Node) {
+	if last := len(nodes) - 1; last >= 0 && nodes[last].Type == "section" && nodes[last].Style == "footer" {
+		return nodes[:last], &nodes[last]
+	}
+	return nodes, nil
+}
+
+// ChangeParticipant runs before the footer is drawn. A native activation may
+// select another channel in the very paint that reports blur. Commit the old
+// field first, while its node still belongs to the outgoing participant.
+func (s *Session) ChangeParticipant(node, value string, grant context.Context) {
+	if !s.Opened() || grant == nil || grant.Err() != nil {
+		return
+	}
+	if _, footer := splitFooter(s.nodes); footer != nil {
+		if field, _ := footerControls(footer.Children); field != nil {
+			if state := s.fields[field.ID]; state != nil && state.started && state.text != state.sent {
+				state.sent = state.text
+				s.Send(Event{Name: "change", Node: field.ID, Value: state.text, Grant: grant})
+			}
+		}
+	}
+	s.Send(Event{Name: "change", Node: node, Value: value, Grant: grant})
+}
+
+// A keyboard shortcut requires an unambiguous composer. Never infer a
+// default action from button order, a generic primary button or a relay.
+func footerControls(nodes []Node) (field, draft *Node) {
+	fields, previews := 0, 0
+	var walk func([]Node)
+	walk = func(items []Node) {
+		for i := range items {
+			n := &items[i]
+			switch n.Type {
+			case "row", "section":
+				walk(n.Children)
+			case "textField":
+				fields++
+				field = n
+			case "button":
+				if n.Tone == "primary" && n.AgentPreview == "draft" && n.enabled() {
+					previews++
+					draft = n
+				}
+			}
+		}
+	}
+	walk(nodes)
+	if fields != 1 || field.Setting != "" || !field.enabled() {
+		return nil, nil
+	}
+	if previews != 1 {
+		return field, nil
+	}
+	return field, draft
 }
 
 // treeRows is the most rows a tree in the scrolling body shows before it scrolls itself.
@@ -288,7 +351,10 @@ func (r *renderer) node(c ui.C, n *Node, key NodeKey) {
 		r.button(key.Apply(c), n, false)
 	case "agentPair", "agentTarget":
 		if r.host.Participants != nil {
-			r.host.Participants(key.Apply(c), n, n.stringValue())
+			focus := r.host.Participants(key.Apply(c), n, n.stringValue())
+			if n.Type == "agentTarget" && n.Text != "" && n.enabled() {
+				r.channel, r.focusComposer = n.stringValue(), focus
+			}
 		}
 	case "keyValue":
 		r.keyValue(key.Apply(c), n)
@@ -441,6 +507,12 @@ func (r *renderer) textField(c ui.C, n *Node, key NodeKey) {
 			return
 		}
 		field := ui.TextField(c, text, label, n.Placeholder).Height(30).MinWidth(0)
+		if n == r.composer {
+			field = field.Height(38)
+			if r.focusComposer {
+				field.RequestFocus()
+			}
+		}
 		if n.Mono {
 			field = field.Mono()
 		}
@@ -453,9 +525,17 @@ func (r *renderer) textField(c ui.C, n *Node, key NodeKey) {
 			binding.Edited()
 		}
 		focused := field.State().Focused
-		if (field.Submitted() || (state.focused && !focused)) && *text != state.sent {
+		submitted := field.Submitted()
+		if (submitted || (state.focused && !focused)) && *text != state.sent {
 			state.sent = *text
 			r.changed(n, binding, bound, *text)
+		}
+		// Return activates the same private preview button as a click, after
+		// the input change in the session's queue. It never opens a session
+		// or sends a message. Blur and IME composition only edit the input.
+		if submitted && n == r.composer && r.channel != "room" && r.preview != nil &&
+			r.host.RequestPreview != nil && r.host.OfferDraft != nil && strings.TrimSpace(*text) != "" {
+			r.host.RequestPreview(r.preview.ID, "draft")
 		}
 		state.focused = focused
 	})

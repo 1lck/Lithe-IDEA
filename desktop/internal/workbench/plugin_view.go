@@ -189,8 +189,8 @@ func (a *App) setPluginViewTrust(p *project, v *pluginViewState) {
 		}
 		v.clearDrafts()
 	} else {
-		v.host.Participants = func(c ui.C, node *pluginview.Node, value string) {
-			a.pluginParticipants(c, p, v, node, value)
+		v.host.Participants = func(c ui.C, node *pluginview.Node, value string) bool {
+			return a.pluginParticipants(c, p, v, node, value)
 		}
 		v.host.RequestPreview = func(node, kind string) {
 			if !v.pickerCapable.Load() || v.relay != nil || !p.trust.allowed() {

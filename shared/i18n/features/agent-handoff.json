@@ -189,8 +189,38 @@
       ]
     },
     {
+      "id": "desktop.agents.picker.newTab",
+      "description": "Compact button for a new independent editor conversation with the chosen provider",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.picker.newTabHint",
+      "description": "Explain that an independent conversation opens empty with no draft attached",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
       "id": "desktop.agents.picker.private",
       "description": "Accessible name of an individual recipient tab",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.picker.privateTab",
+      "description": "Compact visible private recipient tab in a narrow tool window",
       "platforms": [
         "desktop"
       ],
@@ -271,7 +301,10 @@
       "desktop.agents.relay.unavailable": "The view or an agent changed. Reopen the task and check both agents.",
       "desktop.agents.relay.busy": "Stop the active collaboration before starting another.",
       "desktop.agents.picker.swap": "Swap agents",
+      "desktop.agents.picker.newTab": "New {agent} chat",
+      "desktop.agents.picker.newTabHint": "Open a blank {agent} conversation in a new editor tab. Nothing will be sent.",
       "desktop.agents.picker.private": "Private chat with {agent}",
+      "desktop.agents.picker.privateTab": "DM {agent}",
       "desktop.agents.picker.identity": "{agent} · {role}",
       "desktop.agents.picker.none": "Enable an agent with native chat to choose participants.",
       "desktop.agents.picker.missing": "Unavailable",
@@ -303,7 +336,10 @@
       "desktop.agents.relay.unavailable": "视图或 Agent 已变化。请重新打开任务并检查两位参与者。",
       "desktop.agents.relay.busy": "已有自动协作正在进行，请先停止当前协作。",
       "desktop.agents.picker.swap": "交换两位 Agent 的职责",
+      "desktop.agents.picker.newTab": "新建 {agent} 对话",
+      "desktop.agents.picker.newTabHint": "在新标签页打开空白的 {agent} 对话。不会自动发送消息。",
       "desktop.agents.picker.private": "私聊 {agent}",
+      "desktop.agents.picker.privateTab": "私聊 {agent}",
       "desktop.agents.picker.identity": "{agent} · {role}",
       "desktop.agents.picker.none": "请先启用支持原生会话的 Agent，再选择成员。",
       "desktop.agents.picker.missing": "不可用",
