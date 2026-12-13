@@ -21,7 +21,7 @@ const (
 // so the transcript and the composer above it keep their place and identity whether it shows
 // or not, and its viewport is capped even when every file is expanded. While the agent works
 // it declares nothing and gathers the files again when the work is done.
-func (a *App) agentSidebarDiff(c ui.C, p *project, conversation *agentConversation) {
+func (a *App) agentSidebarDiff(p *project, conversation *agentConversation) {
 	s := conversation.sidebarDiff
 	if !agentSidebarDiffSettled(conversation) {
 		if s != nil {
@@ -45,27 +45,31 @@ func (a *App) agentSidebarDiff(c ui.C, p *project, conversation *agentConversati
 	lang := a.language()
 	label := i18n.Shared(lang, "desktop.agents.sidebarDiff.title")
 	tokens := a.agentTokens()
-	ui.Column(c.Part("sidebar-diff")).FillWidth().MinHeight(0).Shrink(1).MaxHeight(agentSidebarDiffMaxHeight).
+	ui.Part("sidebar-diff")
+	ui.Column().FillWidth().MinHeight(0).Shrink(1).MaxHeight(agentSidebarDiffMaxHeight).
 		MaxHeightPercent(agentSidebarDiffMaxShare).Background(tokens.elevated).Clip().Children(func() {
-		ui.Row(c.Part("title")).FillWidth().Height(agentSidebarDiffRowHeight).Shrink(0).PadX(12).Items(ui.Center).
+		ui.Part("title")
+		ui.Row().FillWidth().Height(agentSidebarDiffRowHeight).Shrink(0).PadX(12).Items(ui.Center).
 			Background(tokens.surface).Children(func() {
-			ui.Text(c, label).FontSize(11.5).Weight(gfx.WeightSemibold).Color(tokens.textSecondary).Ellipsis().Shrink(1).MinWidth(0)
+			ui.Text(label).FontSize(11.5).Weight(gfx.WeightSemibold).Color(tokens.textSecondary).Ellipsis().Shrink(1).MinWidth(0)
 		})
 		if t.Missed || t.Dropped > 0 {
-			ui.Row(c.Part("partial")).FillWidth().Shrink(0).PadSides(4, 12, 4, 12).Children(func() {
-				ui.Wrap(c, i18n.Shared(lang, "desktop.agents.sidebarDiff.partial")).FontSize(11).Color(a.colors.Subtle)
+			ui.Part("partial")
+			ui.Row().FillWidth().Shrink(0).PadSides(4, 12, 4, 12).Children(func() {
+				ui.Wrap(i18n.Shared(lang, "desktop.agents.sidebarDiff.partial")).FontSize(11).Color(a.colors.Subtle)
 			})
 		}
-		ui.List(c.Part("files"), &s.list, s.rows, func(row ui.ListRow) {
+		ui.Part("files")
+		ui.List(&s.list, s.rows, func(row ui.ListRow) {
 			file, edit, body := s.rowAt(row.Index)
 			row.Element.FillWidth().Height(agentSidebarDiffRowHeight).Clip().Items(ui.Center).Children(func() {
 				switch {
 				case edit == nil:
-					a.agentSidebarDiffFileRow(row.C, p, conversation, s, file)
+					a.agentSidebarDiffFileRow(p, conversation, s, file)
 				case body < 0:
-					a.agentSidebarDiffEditRow(row.C, file, edit)
+					a.agentSidebarDiffEditRow(file, edit)
 				default:
-					a.agentSidebarDiffBodyRow(row.C, edit, body)
+					a.agentSidebarDiffBodyRow(edit, body)
 				}
 			})
 		}).FillWidth().Height(float32(s.rows) * agentSidebarDiffRowHeight).Grow(1).Shrink(1).MinHeight(0).
@@ -75,7 +79,7 @@ func (a *App) agentSidebarDiff(c ui.C, p *project, conversation *agentConversati
 
 // agentSidebarDiffFileRow is a file's header: a toggle showing its edits, with what they add and
 // delete together once every one is compared, and a button opening the file.
-func (a *App) agentSidebarDiffFileRow(c ui.C, p *project, conversation *agentConversation, s *agentSidebarDiffState, file *agentSidebarDiffFile) {
+func (a *App) agentSidebarDiffFileRow(p *project, conversation *agentConversation, s *agentSidebarDiffState, file *agentSidebarDiffFile) {
 	lang := a.language()
 	for j := range file.edits {
 		edit := &file.edits[j]
@@ -87,37 +91,39 @@ func (a *App) agentSidebarDiffFileRow(c ui.C, p *project, conversation *agentCon
 		}
 	}
 	added, deleted, counted := agentSidebarDiffTotals(file)
-	ui.Row(c).FillWidth().Items(ui.Center).PadSides(0, 9, 0, 5).Gap(2).Children(func() {
+	ui.Row().FillWidth().Items(ui.Center).PadSides(0, 9, 0, 5).Gap(2).Children(func() {
 		content := func() {
 			if len(file.edits) > 0 {
-				a.agentChevron(c, file.open, 12)
+				a.agentChevron(file.open, 12)
 			}
-			ui.Text(c, file.shown).FontSize(11.5).Color(a.colors.Text).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+			ui.Text(file.shown).FontSize(11.5).Color(a.colors.Text).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
 			if counted {
-				a.agentDiffCounts(c, added, deleted)
+				a.agentDiffCounts(added, deleted)
 			}
 		}
 		if len(file.edits) == 0 {
-			ui.Row(c).PadSides(0, 7, 0, 25).Grow(1).Shrink(1).MinWidth(0).Children(content)
+			ui.Row().PadSides(0, 7, 0, 25).Grow(1).Shrink(1).MinWidth(0).Children(content)
 		} else {
-			toggle := a.agentRowHead(c.Part("toggle"), file.shown).Grow(1).Tooltip(file.shown)
+			ui.Part("toggle")
+			toggle := a.agentRowHead(file.shown).Grow(1).Tooltip(file.shown)
 			toggle.Children(content)
 			if toggle.Clicked() {
-				c.After(func() {
+				ui.After(func() {
 					file.open = !file.open
 					s.dirty = true
 				})
 			}
 		}
-		if a.agentActionButton(c.Part("open"), i18n.Shared(lang, "desktop.agents.diff.openFile"), icons.ArrowUpRight, false, "", p.remote != nil || !within(p.root, file.path)) {
-			c.After(func() { a.openAgentFile(p, file.path, 0) })
+		ui.Part("open")
+		if a.agentActionButton(i18n.Shared(lang, "desktop.agents.diff.openFile"), icons.ArrowUpRight, false, "", p.remote != nil || !within(p.root, file.path)) {
+			ui.After(func() { a.openAgentFile(p, file.path, 0) })
 		}
 	})
 }
 
 // agentSidebarDiffEditRow numbers one of a file's several edits, in the order the agent made
 // them, with what that edit added and deleted.
-func (a *App) agentSidebarDiffEditRow(c ui.C, file *agentSidebarDiffFile, edit *agentSidebarDiffEdit) {
+func (a *App) agentSidebarDiffEditRow(file *agentSidebarDiffFile, edit *agentSidebarDiffEdit) {
 	tokens := a.agentTokens()
 	index := 1
 	for j := range file.edits {
@@ -128,17 +134,17 @@ func (a *App) agentSidebarDiffEditRow(c ui.C, file *agentSidebarDiffFile, edit *
 	}
 	text := i18n.SharedFormat(a.language(), "desktop.agents.sidebarDiff.edit",
 		map[string]string{"index": strconv.Itoa(index), "count": strconv.Itoa(len(file.edits))})
-	ui.Row(c).FillWidth().Items(ui.Center).PadSides(0, 12, 0, 26).Gap(6).Children(func() {
-		ui.Text(c, text).FontSize(11).Weight(gfx.WeightMedium).Color(tokens.textSecondary).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+	ui.Row().FillWidth().Items(ui.Center).PadSides(0, 12, 0, 26).Gap(6).Children(func() {
+		ui.Text(text).FontSize(11).Weight(gfx.WeightMedium).Color(tokens.textSecondary).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
 		if d := edit.diff; d != nil && d.ready {
-			a.agentDiffCounts(c, d.file.Additions, d.file.Deletions)
+			a.agentDiffCounts(d.file.Additions, d.file.Deletions)
 		}
 	})
 }
 
 // agentSidebarDiffBodyRow is a row of an edit's lines: a hunk's header or one of its lines, or
 // the one row saying the comparison is loading, failed or found no text changes.
-func (a *App) agentSidebarDiffBodyRow(c ui.C, edit *agentSidebarDiffEdit, row int) {
+func (a *App) agentSidebarDiffBodyRow(edit *agentSidebarDiffEdit, row int) {
 	tokens := a.agentTokens()
 	if len(edit.hunks) == 0 {
 		lang := a.language()
@@ -148,19 +154,19 @@ func (a *App) agentSidebarDiffBodyRow(c ui.C, edit *agentSidebarDiffEdit, row in
 		} else if d.ready {
 			text = i18n.Shared(lang, "desktop.agents.sidebarDiff.noTextChanges")
 		}
-		ui.Row(c).FillWidth().PadX(12).Children(func() {
-			ui.Text(c, text).FontSize(11).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Row().FillWidth().PadX(12).Children(func() {
+			ui.Text(text).FontSize(11).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
 		})
 		return
 	}
 	h := edit.hunks[sort.Search(len(edit.hunks), func(i int) bool { return edit.hunks[i].row > row })-1]
 	if row == h.row {
-		ui.Row(c).Fill().PadX(12).Background(tokens.diffHunkBg).Items(ui.Center).Children(func() {
-			ui.Text(c, h.label).FontSize(10.5).Mono().Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Row().Fill().PadX(12).Background(tokens.diffHunkBg).Items(ui.Center).Children(func() {
+			ui.Text(h.label).FontSize(10.5).Mono().Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
 		})
 		return
 	}
 	line := edit.diff.file.Lines[h.start+row-h.row-1]
 	style := gfx.TextStyle{Size: agentDiffLineSize, Mono: true}
-	a.agentDiffUnifiedLine(c, line, c.Canvas().TextWidthStyle("00000", style)+12, c.Canvas().TextWidthStyle("+", style)+4)
+	a.agentDiffUnifiedLine(line, ui.Canvas().TextWidthStyle("00000", style)+12, ui.Canvas().TextWidthStyle("+", style)+4)
 }

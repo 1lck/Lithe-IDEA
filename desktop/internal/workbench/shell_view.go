@@ -13,36 +13,36 @@ import (
 // window is open. The columns and the panels have fixed sizes and the editor and the top
 // row fill what is left; each splitter is declared right after the pane its Pos measures and
 // before the next one, as Viva wants.
-func (a *App) shellMain(c ui.C, plan shellPlan, open [slotCount]int, hidden *slot) {
+func (a *App) shellMain(plan shellPlan, open [slotCount]int, hidden *slot) {
 	if a.layout.mainHook == nil {
 		a.layout.mainHook = func(d *ui.DrawContext) { a.layout.mainRect = d.Rect }
 	}
-	ui.Column(c).Fill().Draw(a.layout.mainHook).Children(func() {
-		ui.Row(c).Fill().Children(func() {
+	ui.Column().Fill().Draw(a.layout.mainHook).Children(func() {
+		ui.Row().Fill().Children(func() {
 			if plan.left() {
-				a.shellColumn(c, open, hidden, slotLeftTop, slotLeftBottom, shellSplitLeftColumn, plan.leftUpperH).Width(plan.leftW).Shrink(0)
-				a.shellSplitter(c, shellSplitLeft).Mins(shellPanelMin, shellEditorMin)
+				a.shellColumn(open, hidden, slotLeftTop, slotLeftBottom, shellSplitLeftColumn, plan.leftUpperH).Width(plan.leftW).Shrink(0)
+				a.shellSplitter(shellSplitLeft).Mins(shellPanelMin, shellEditorMin)
 			}
-			a.editorArea(c)
+			a.editorArea()
 			if plan.right() {
-				a.shellSplitter(c, shellSplitRight).Mins(shellEditorMin, shellPanelMin)
-				a.shellColumn(c, open, hidden, slotRightTop, slotRightBottom, shellSplitRightColumn, plan.rightUpperH).Width(plan.rightW).Shrink(0)
+				a.shellSplitter(shellSplitRight).Mins(shellEditorMin, shellPanelMin)
+				a.shellColumn(open, hidden, slotRightTop, slotRightBottom, shellSplitRightColumn, plan.rightUpperH).Width(plan.rightW).Shrink(0)
 			}
 		})
 		if !plan.bottom() {
 			return
 		}
-		a.shellSplitter(c, shellSplitBottom).Mins(plan.topMin, shellPanelHeightMin)
-		ui.Row(c).Height(plan.bottomH).Children(func() {
+		a.shellSplitter(shellSplitBottom).Mins(plan.topMin, shellPanelHeightMin)
+		ui.Row().Height(plan.bottomH).Children(func() {
 			switch {
 			case plan.bottomLeft && plan.bottomRight:
-				a.shellPanel(c, slotBottomLeft, open[slotBottomLeft], hidden).Width(plan.bottomLeftW).Shrink(0)
-				a.shellSplitter(c, shellSplitMid).Mins(shellPanelMin, shellPanelMin)
-				a.shellPanel(c, slotBottomRight, open[slotBottomRight], hidden).Fill()
+				a.shellPanel(slotBottomLeft, open[slotBottomLeft], hidden).Width(plan.bottomLeftW).Shrink(0)
+				a.shellSplitter(shellSplitMid).Mins(shellPanelMin, shellPanelMin)
+				a.shellPanel(slotBottomRight, open[slotBottomRight], hidden).Fill()
 			case plan.bottomLeft:
-				a.shellPanel(c, slotBottomLeft, open[slotBottomLeft], hidden).Fill()
+				a.shellPanel(slotBottomLeft, open[slotBottomLeft], hidden).Fill()
 			default:
-				a.shellPanel(c, slotBottomRight, open[slotBottomRight], hidden).Fill()
+				a.shellPanel(slotBottomRight, open[slotBottomRight], hidden).Fill()
 			}
 		})
 	})
@@ -54,25 +54,25 @@ func (a *App) shellMain(c ui.C, plan shellPlan, open [slotCount]int, hidden *slo
 // bottom slot), the upper one upperH high and the lower one filling, with the column's
 // splitter between them. The caller gives the column its width. The splitter is declared
 // right after the upper tool window, the pane its Pos measures.
-func (a *App) shellColumn(c ui.C, open [slotCount]int, hidden *slot, top, bottom slot, which shellSplit, upperH float32) ui.Box {
-	return ui.Column(c).Children(func() {
+func (a *App) shellColumn(open [slotCount]int, hidden *slot, top, bottom slot, which shellSplit, upperH float32) ui.Box {
+	return ui.Column().Children(func() {
 		switch {
 		case open[top] >= 0 && open[bottom] >= 0:
-			a.shellPanel(c, top, open[top], hidden).Height(upperH).Shrink(0)
-			a.shellSplitter(c, which).Mins(shellPanelHeightMin, shellPanelHeightMin)
-			a.shellPanel(c, bottom, open[bottom], hidden).Fill()
+			a.shellPanel(top, open[top], hidden).Height(upperH).Shrink(0)
+			a.shellSplitter(which).Mins(shellPanelHeightMin, shellPanelHeightMin)
+			a.shellPanel(bottom, open[bottom], hidden).Fill()
 		case open[top] >= 0:
-			a.shellPanel(c, top, open[top], hidden).Fill()
+			a.shellPanel(top, open[top], hidden).Fill()
 		default:
-			a.shellPanel(c, bottom, open[bottom], hidden).Fill()
+			a.shellPanel(bottom, open[bottom], hidden).Fill()
 		}
 	})
 }
 
 // shellSplitter declares one of the workbench's splitters. Its accessibility label is set
 // because Viva's own is an English word that would ignore the chosen language.
-func (a *App) shellSplitter(c ui.C, which shellSplit) ui.Box {
-	return ui.Splitter(c, &a.layout.split[which]).Label(a.text.Panel.Resize)
+func (a *App) shellSplitter(which shellSplit) ui.Box {
+	return ui.Splitter(&a.layout.split[which]).Label(a.text.Panel.Resize)
 }
 
 // tooltipSide is where the full text of a value the tool window in slot s cuts short with an
@@ -97,7 +97,7 @@ func (s slot) tooltipSide() ui.TooltipSide {
 // its views will be shown under, and a body of its own on the log tab; the Terminal tool
 // window of an open project holds that project's terminals, one tab each in its header, and
 // the body shows the selected one.
-func (a *App) shellPanel(c ui.C, s slot, index int, hidden *slot) ui.Box {
+func (a *App) shellPanel(s slot, index int, hidden *slot) ui.Box {
 	tool := a.chrome.catalog[index]
 	p := a.project
 	tabbed := tool.id == itemGit
@@ -114,87 +114,89 @@ func (a *App) shellPanel(c ui.C, s slot, index int, hidden *slot) ui.Box {
 			header = agentTabHeaderHeight
 		}
 	}
-	return ui.Column(c.KeyInt(int(s))).Background(a.colors.Panel).Radius(workbenchPanelRadius).Clip().
+	ui.KeyInt(int(s))
+	return ui.Column().Background(a.colors.Panel).Radius(workbenchPanelRadius).Clip().
 		EllipsisTooltipOn(s.tooltipSide()).Children(func() {
 		// The header is a target of its own so a right-click on it offers to hide the tool
 		// window, as the earlier client's tool window headers did.
-		hk := c.Part("header")
+		ui.Part("header")
 		title := tool.label(a.text)
-		headerRow := ui.Row(hk).FillWidth().Height(header).Shrink(0).Items(ui.Center).Gap(shellHeaderGap).PadSides(0, 8, 0, 12).
-			HitWith(ui.ID(hk), i18n.Shared(a.language(), "desktop.panel.header"), gfx.HitOptions{Value: title, SkipFocus: true})
+		headerRow := ui.Row().FillWidth().Height(header).Shrink(0).Items(ui.Center).Gap(shellHeaderGap).PadSides(0, 8, 0, 12).
+			HitWith(ui.ID(), i18n.Shared(a.language(), "desktop.panel.header"), gfx.HitOptions{Value: title, SkipFocus: true})
 		headerRow.Children(func() {
 			// The Commit tool window's first tab carries its name, so a project's Commit tool
 			// window shows its tabs without the title, which would only repeat it.
 			// The Agent tool window shows the switcher of its conversations in place of its name
 			// while one is shown.
 			if tool.id == itemCommit && p != nil {
-				a.commitTabs(c)
+				a.commitTabs()
 			} else if tool.id != itemAgents || !a.agentsSwitcherShown(p) {
-				ui.Text(c, tool.label(a.text)).Color(a.colors.Text).Weight(gfx.WeightBold).Ellipsis()
+				ui.Text(tool.label(a.text)).Color(a.colors.Text).Weight(gfx.WeightBold).Ellipsis()
 			}
 			if tabbed {
-				a.gitTabs(c)
+				a.gitTabs()
 			}
 			switch {
 			case tool.id == itemTerminal && p != nil:
 				// The tabs of the open project's terminals take the room a spacer would.
-				a.terminalTabs(c)
+				a.terminalTabs()
 			case tool.id == itemRun && p != nil:
 				// So do the tabs of the Run window's executions.
-				a.runSessionTabs(c, p)
+				a.runSessionTabs(p)
 			case tool.id == itemReferences && p != nil:
 				// And the tab of the usages the References window shows.
-				a.referencesSearchTab(c, p)
+				a.referencesSearchTab(p)
 			case tool.id == itemProblems && p != nil:
 				// The Problems window's File and Project tabs come before the spacer.
-				a.problemsScopeTabs(c)
-				ui.Spacer(c)
+				a.problemsScopeTabs()
+				ui.Spacer()
 			case tool.id == itemAgents && a.agentsSwitcherShown(p):
-				a.agentSwitcher(c.Part("switcher"), p, a.sidebarConversation())
-				ui.Spacer(c)
+				ui.Part("switcher")
+				a.agentSwitcher(p, a.sidebarConversation())
+				ui.Spacer()
 			default:
-				ui.Spacer(c)
+				ui.Spacer()
 			}
 			if tool.id == itemProject && p != nil {
-				a.projectTreeActions(c, p)
+				a.projectTreeActions(p)
 			}
 			if tool.id == itemGitHub && p != nil {
-				a.githubToolActions(c, p)
+				a.githubToolActions(p)
 			}
 			if tool.id == itemStructure && p != nil {
-				a.outlineActions(c, p)
+				a.outlineActions(p)
 			}
 			if tool.id == itemBuild && p != nil {
-				a.buildToolActions(c, p)
+				a.buildToolActions(p)
 			}
 			if tool.id == itemAgents && a.agentsHeaderShown(p) {
-				a.agentsToolActions(c, p)
+				a.agentsToolActions(p)
 			}
 			if tool.id == itemNotifications {
-				a.notificationClearButton(hk)
+				a.notificationClearButton()
 			}
 			if tool.id == itemPorts && p != nil {
-				a.remotePortsActions(c, p)
+				a.remotePortsActions(p)
 			}
 			if tabbed && p != nil {
-				a.drawGitActions(c, p)
+				a.drawGitActions(p)
 			}
-			hide := ui.Button(c, a.text.Panel.Hide).Icon(icons.Minus).IconOnly().Ghost().Size(shellHideSize, shellHideSize).Shrink(0).
+			hide := ui.Button(a.text.Panel.Hide).Icon(icons.Minus).IconOnly().Ghost().Size(shellHideSize, shellHideSize).Shrink(0).
 				Tooltip(a.text.Panel.Hide)
 			if hide.Clicked() {
 				*hidden = s
 			}
 		})
-		ui.ContextMenu(hk, headerRow, func(menu *ui.MenuItems) {
+		ui.ContextMenu(headerRow, func(menu *ui.MenuItems) {
 			menu.WidthRange(180, 280)
 			if menu.Item(i18n.SharedFormat(a.language(), "native.hideToolWindow", map[string]string{"arg1": title})).Clicked() {
-				c.After(func() {
+				ui.After(func() {
 					a.performed("workbench.toolWindow.hide", surfaceContextMenu)
 					a.hidePanel(s)
 				})
 			}
 		})
-		a.toolBody(c, tool, p)
+		a.toolBody(tool, p)
 	})
 }
 
@@ -212,111 +214,113 @@ func remoteToolWindow(id string) bool {
 
 // toolBody declares the body of a tool window under its header: the component of the tool,
 // or the placeholder of a tool that has no contents yet.
-func (a *App) toolBody(c ui.C, tool item, p *project) {
-	body := ui.Column(c).FillWidth().Grow(1).Shrink(1).MinHeight(0)
+func (a *App) toolBody(tool item, p *project) {
+	body := ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0)
 	if p == nil {
-		body.Children(func() { a.toolPlaceholder(c) })
+		body.Children(func() { a.toolPlaceholder() })
 		return
 	}
 	if p.remote != nil && !remoteToolWindow(tool.id) {
 		// The tool window reads or runs the project on this computer, so it says it does not work
 		// in a remote workspace yet.
-		body.Children(func() { a.remoteLocalOnlyPanel(c) })
+		body.Children(func() { a.remoteLocalOnlyPanel() })
 		return
 	}
 	body.Clip().Children(func() {
 		switch tool.id {
 		case itemGitHub:
-			a.githubPanel(c, p)
+			a.githubPanel(p)
 		case itemGit:
 			switch a.layout.gitTab {
 			case gitTabLog:
-				a.logPageView(c)
+				a.logPageView()
 			case gitTabWorktrees:
-				a.worktreePageView(c)
+				a.worktreePageView()
 			default:
-				a.consolePageView(c)
+				a.consolePageView()
 			}
 		case itemTerminal:
-			a.terminalToolBody(c, p)
+			a.terminalToolBody(p)
 		case itemCommit:
 			switch a.layout.commitTab {
 			case commitTabStash:
-				a.stashPageView(c, p)
+				a.stashPageView(p)
 			case commitTabShelf:
-				a.shelfPageView(c, p)
+				a.shelfPageView(p)
 			default:
-				a.commitPageView(c)
+				a.commitPageView()
 			}
 		case itemProject:
-			a.projectTree(c, p)
+			a.projectTree(p)
 		case itemFind:
-			a.searchPanel(c)
+			a.searchPanel()
 		case itemReferences:
-			a.referencesPanel(c, p)
+			a.referencesPanel(p)
 		case itemStructure:
-			a.outlinePanel(c, p)
+			a.outlinePanel(p)
 		case itemProblems:
-			a.problemsPanel(c, p)
+			a.problemsPanel(p)
 		case itemBuild:
-			a.buildToolView(c, p)
+			a.buildToolView(p)
 		case itemAgents:
-			a.agentsPanel(c, p)
+			a.agentsPanel(p)
 		case itemRun:
-			a.runView(c, p)
+			a.runView(p)
 		case itemTests:
-			a.testsView(c, p)
+			a.testsView(p)
 		case itemDebug:
-			a.debugView(c, p)
+			a.debugView(p)
 		case itemNotifications:
-			a.notificationsToolBody(c.Part("notificationHistory"))
+			ui.Part("notificationHistory")
+			a.notificationsToolBody()
 		case itemPorts:
-			a.remotePortsView(c, p)
+			a.remotePortsView(p)
 		default:
 			switch {
 			case tool.tool != nil && tool.tool.View != "":
-				a.pluginViewBody(c, p, tool.tool)
+				a.pluginViewBody(p, tool.tool)
 			case tool.tool != nil && tool.tool.Web != "":
-				a.pluginWebBody(c, tool, p)
+				a.pluginWebBody(tool, p)
 			case tool.tool != nil:
-				a.pluginTextBody(c, tool.tool)
+				a.pluginTextBody(tool.tool)
 			case tool.vcs != nil:
-				a.vcsView(c, p, tool)
+				a.vcsView(p, tool)
 			default:
-				a.toolPlaceholder(c)
+				a.toolPlaceholder()
 			}
 		}
 	})
 }
 
-func (a *App) toolPlaceholder(c ui.C) {
-	ui.Row(c).Fill().Items(ui.Center).PadX(shellContentPad).Children(func() {
-		ui.Paragraph(c, a.text.Panel.Placeholder, 3).Grow(1).TextCenter().Color(a.colors.Subtle)
+func (a *App) toolPlaceholder() {
+	ui.Row().Fill().Items(ui.Center).PadX(shellContentPad).Children(func() {
+		ui.Paragraph(a.text.Panel.Placeholder, 3).Grow(1).TextCenter().Color(a.colors.Subtle)
 	})
 }
 
 // toolIconButton declares an icon button of a tool window and reports a click on it. on
 // shows it pressed, for the buttons that toggle a view; a disabled one is dimmed and takes no
 // click. It returns the button, for a menu or a popover to hang from.
-func (a *App) toolIconButton(c ui.C, label string, icon gfx.Icon, on, disabled bool) (ui.Box, bool) {
-	return a.gitToolButton(c, label, icon, on, disabled)
+func (a *App) toolIconButton(label string, icon gfx.Icon, on, disabled bool) (ui.Box, bool) {
+	return a.gitToolButton(label, icon, on, disabled)
 }
 
 // toolIconButtonWithShortcut is toolIconButton whose hover hint appends the active keymap
 // binding for shortcutID when one is bound.
-func (a *App) toolIconButtonWithShortcut(c ui.C, label, shortcutID string, icon gfx.Icon, on, disabled bool) (ui.Box, bool) {
-	return a.iconButtonWithTooltip(c, label, a.actionTooltip(label, shortcutID), icon, on, disabled)
+func (a *App) toolIconButtonWithShortcut(label, shortcutID string, icon gfx.Icon, on, disabled bool) (ui.Box, bool) {
+	return a.iconButtonWithTooltip(label, a.actionTooltip(label, shortcutID), icon, on, disabled)
 }
 
 // gitTabs declares the tabs of the Git tool window's header and takes a click on one as the
 // new selection. The tabs may give up width, with the Log tab's branch cut, before they push
 // the hide button out of a narrow panel.
-func (a *App) gitTabs(c ui.C) {
+func (a *App) gitTabs() {
 	labels := [3]string{a.text.Git.Log, a.text.Git.Worktrees, a.text.Git.Console}
 	if p := a.project; p != nil && p.log.reference != "" {
 		labels[0] = a.text.Git.LogTab(p.log.referenceLabel)
 	}
-	a.toolTabs(c.Key("git-tabs"), &a.layout.gitTab, labels[:])
+	ui.Key("git-tabs")
+	a.toolTabs(&a.layout.gitTab, labels[:])
 }
 
 // The tabs of the Git tool window, in their order on its header.
@@ -328,10 +332,11 @@ const (
 
 // commitTabs declares the tabs of the Commit tool window's header: the local changes, the
 // stashes and the shelves.
-func (a *App) commitTabs(c ui.C) {
+func (a *App) commitTabs() {
 	lang := a.language()
 	labels := [3]string{i18n.Shared(lang, "workbench.commit"), i18n.Shared(lang, "native.stash"), i18n.Shared(lang, "git.saved.tab")}
-	a.toolTabs(c.Key("commit-tabs"), &a.layout.commitTab, labels[:])
+	ui.Key("commit-tabs")
+	a.toolTabs(&a.layout.commitTab, labels[:])
 }
 
 // The tabs of the Commit tool window, in their order on its header.
@@ -346,20 +351,20 @@ const (
 // active background and the others lit while the pointer is on them. selected is the index
 // of the selected tab, and a click selects another. The row may shrink, the labels cut, in a
 // narrow panel.
-func (a *App) toolTabs(c ui.C, selected *int, labels []string) {
-	a.toolTabsWith(c, *selected, labels, func(index int) { *selected = index })
+func (a *App) toolTabs(selected *int, labels []string) {
+	a.toolTabsWith(*selected, labels, func(index int) { *selected = index })
 }
 
 // toolTabsWith is toolTabs for a selection the caller keeps its own way: selected is the
 // index of the selected tab, and choose takes the index of a clicked one after the frame.
-func (a *App) toolTabsWith(c ui.C, selected int, labels []string, choose func(int)) {
-	ui.Row(c).Shrink(1).MinWidth(0).Height(panelHeaderHeight).Items(ui.Center).Gap(2).Clip().Children(func() {
+func (a *App) toolTabsWith(selected int, labels []string, choose func(int)) {
+	ui.Row().Shrink(1).MinWidth(0).Height(panelHeaderHeight).Items(ui.Center).Gap(2).Clip().Children(func() {
 		for i, label := range labels {
-			k := c.KeyInt(i)
+			ui.KeyInt(i)
 			on := i == selected
-			chip := ui.Row(k).Height(rowHeight).Shrink(1).MinWidth(0).Items(ui.Center).PadX(toolTabPad).
+			chip := ui.Row().Height(rowHeight).Shrink(1).MinWidth(0).Items(ui.Center).PadX(toolTabPad).
 				Radius(a.theme.Metrics.RadiusItem()).
-				HitWith(ui.ID(k), label, gfx.HitOptions{
+				HitWith(ui.ID(), label, gfx.HitOptions{
 					Role: gfx.RoleTab, Cursor: gfx.PointerCursorHand, Selected: on,
 					PosInSet: int32(i + 1), SetSize: int32(len(labels)),
 				}).
@@ -370,7 +375,7 @@ func (a *App) toolTabsWith(c ui.C, selected int, labels []string, choose func(in
 				chip = chip.Hover(ui.Look{}.Background(a.colors.Hover))
 			}
 			chip.Children(func() {
-				text := ui.Text(c, label).Ellipsis().Shrink(1)
+				text := ui.Text(label).Ellipsis().Shrink(1)
 				if on {
 					text.Color(a.colors.Text)
 				} else {
@@ -379,7 +384,7 @@ func (a *App) toolTabsWith(c ui.C, selected int, labels []string, choose func(in
 			})
 			if chip.Clicked() {
 				index := i
-				c.After(func() { choose(index) })
+				ui.After(func() { choose(index) })
 			}
 		}
 	})
@@ -398,15 +403,15 @@ type emptyEditorHint struct {
 // drop files, which is also where a dragged tab opens the first group. The shortcuts are key
 // symbols, not words, and so are not translated. They come from the keymap, so each platform
 // shows its own defaults and a user's changes, the same as the menus.
-func (a *App) editorArea(c ui.C) {
-	if a.editorGroups(c) {
+func (a *App) editorArea() {
+	if a.editorGroups() {
 		return
 	}
 	if a.documentOnly {
-		ui.Column(c).Fill().Center().Background(a.colors.Editor).Children(func() {
-			ui.Text(c, i18n.Shared(a.language(), "desktop.singleFile.help")).Color(a.colors.Subtle)
-			if ui.Button(c, i18n.Shared(a.language(), "desktop.singleFile.openFile")).Outline().Clicked() {
-				c.After(a.chooseStandaloneFile)
+		ui.Column().Fill().Center().Background(a.colors.Editor).Children(func() {
+			ui.Text(i18n.Shared(a.language(), "desktop.singleFile.help")).Color(a.colors.Subtle)
+			if ui.Button(i18n.Shared(a.language(), "desktop.singleFile.openFile")).Outline().Clicked() {
+				ui.After(a.chooseStandaloneFile)
 			}
 		})
 		return
@@ -418,20 +423,22 @@ func (a *App) editorArea(c ui.C) {
 	if p := a.project; p != nil && p.remote != nil {
 		// The notice that says what works in a remote workspace, or that it is in safe mode, stands
 		// over its empty editor.
-		ui.Column(c.Part("remote")).Fill().Children(func() {
-			a.safeModeNotice(c.Part("safeMode"), p)
-			a.emptyEditorHints(c, hints[:])
+		ui.Part("remote")
+		ui.Column().Fill().Children(func() {
+			ui.Part("safeMode")
+			a.safeModeNotice(p)
+			a.emptyEditorHints(hints[:])
 		})
 		return
 	}
-	a.emptyEditorHints(c, hints[:])
+	a.emptyEditorHints(hints[:])
 }
 
 // emptyEditorHints declares an empty editor: the commands that find something to open, with
 // their shortcuts.
-func (a *App) emptyEditorHints(c ui.C, hints []emptyEditorHint) {
-	editor := ui.Column(c).Fill().Clip().Center().Pad(shellContentPad).Background(a.colors.Editor).Radius(workbenchPanelRadius).Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(shellHintWidth).Children(func() {
+func (a *App) emptyEditorHints(hints []emptyEditorHint) {
+	editor := ui.Column().Fill().Clip().Center().Pad(shellContentPad).Background(a.colors.Editor).Radius(workbenchPanelRadius).Children(func() {
+		ui.Column().FillWidth().MaxWidth(shellHintWidth).Children(func() {
 			// Labels end and shortcuts start at one line down the middle, so the two read as
 			// columns however long the words are.
 			for _, hint := range hints {
@@ -442,9 +449,9 @@ func (a *App) emptyEditorHints(c ui.C, hints []emptyEditorHint) {
 						keys = gesture + "  " + keys
 					}
 				}
-				ui.Row(c).Height(rowHeight).Items(ui.Center).Gap(12).Children(func() {
-					ui.Text(c, hint.label).Color(a.colors.Subtle).TextEnd().Ellipsis().FillWidth()
-					ui.Text(c, keys).Color(a.colors.Text).FillWidth()
+				ui.Row().Height(rowHeight).Items(ui.Center).Gap(12).Children(func() {
+					ui.Text(hint.label).Color(a.colors.Subtle).TextEnd().Ellipsis().FillWidth()
+					ui.Text(keys).Color(a.colors.Text).FillWidth()
 				})
 			}
 		})

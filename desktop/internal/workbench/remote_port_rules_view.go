@@ -23,24 +23,28 @@ const (
 
 // remotePortRules declares the list of the session's host and reverse rules, then the rules the
 // window remembers that are not running.
-func (a *App) remotePortRules(c ui.C, p *project, rules []core.RemoteForward, idle []core.RemotePortRule) {
+func (a *App) remotePortRules(p *project, rules []core.RemoteForward, idle []core.RemotePortRule) {
 	language := a.language()
-	k := c.Part("rules")
-	ui.Row(k.Part("heading")).FillWidth().Height(remotePortsRowHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(shellContentPad).Children(func() {
-		ui.Text(c, i18n.Shared(language, "desktop.remote.ports.rulesHeading")).Color(a.colors.Text).Ellipsis()
-		ui.Button(k.Part("help"), i18n.Shared(language, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(16, 16).
+	ui.Part("rules")
+	ui.Part("heading")
+	ui.Row().FillWidth().Height(remotePortsRowHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(shellContentPad).Children(func() {
+		ui.Text(i18n.Shared(language, "desktop.remote.ports.rulesHeading")).Color(a.colors.Text).Ellipsis()
+		ui.Part("help")
+		ui.Button(i18n.Shared(language, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(16, 16).
 			Tooltip(i18n.Shared(language, "desktop.remote.ports.rulesHelp"))
 	})
-	ui.Row(k.Part("header")).FillWidth().Height(remotePortsRowHeight).Shrink(0).Items(ui.Center).PadX(shellContentPad).Children(func() {
+	ui.Part("header")
+	ui.Row().FillWidth().Height(remotePortsRowHeight).Shrink(0).Items(ui.Center).PadX(shellContentPad).Children(func() {
 		column := func(key, text string, width float32) {
-			cell := ui.Row(k.Part(key)).Shrink(0).Items(ui.Center)
+			ui.Part(key)
+			cell := ui.Row().Shrink(0).Items(ui.Center)
 			if width > 0 {
 				cell = cell.Width(width)
 			} else {
 				cell = cell.Grow(1).Shrink(1).MinWidth(0)
 			}
 			cell.Children(func() {
-				ui.Text(c, text).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
+				ui.Text(text).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
 			})
 		}
 		column("listen", i18n.Shared(language, "desktop.remote.ports.ruleColumnListen"), remotePortRulesListenWidth)
@@ -48,14 +52,17 @@ func (a *App) remotePortRules(c ui.C, p *project, rules []core.RemoteForward, id
 		column("target", i18n.Shared(language, "desktop.remote.ports.ruleColumnTarget"), 0)
 		column("connections", i18n.Shared(language, "desktop.remote.ports.ruleColumnConnections"), remotePortRulesConnectionsWidth)
 		column("status", i18n.Shared(language, "desktop.remote.ports.columnStatus"), remotePortsStatusWidth)
-		ui.Row(k.Part("actions")).Width(remotePortsActionWidth).Shrink(0)
+		ui.Part("actions")
+		ui.Row().Width(remotePortsActionWidth).Shrink(0)
 	})
-	ui.Divider(c)
+	ui.Divider()
 	for _, rule := range rules {
-		a.remotePortRuleRow(c.Key("rule:"+strconv.FormatUint(rule.ID, 10)), p, rule)
+		ui.Key("rule:" + strconv.FormatUint(rule.ID, 10))
+		a.remotePortRuleRow(p, rule)
 	}
 	for _, rule := range idle {
-		a.remotePortIdleRuleRow(c.Key("idle:"+remotePortIdleKey(rule)), p, rule)
+		ui.Key("idle:" + remotePortIdleKey(rule))
+		a.remotePortIdleRuleRow(p, rule)
 	}
 }
 
@@ -87,7 +94,7 @@ func remotePortIdleTarget(language i18n.Language, rule core.RemotePortRule) stri
 // remotePortIdleRuleRow declares a remembered rule that is not running, its Start and Forget
 // buttons and its context menu. Start opens Add Forwarding Rule filled in with it, so the rule
 // starts only once the user adds it there.
-func (a *App) remotePortIdleRuleRow(c ui.C, p *project, rule core.RemotePortRule) {
+func (a *App) remotePortIdleRuleRow(p *project, rule core.RemotePortRule) {
 	r := p.remote
 	language := a.language()
 	listen := remotePortIdleListen(language, rule)
@@ -97,42 +104,49 @@ func (a *App) remotePortIdleRuleRow(c ui.C, p *project, rule core.RemotePortRule
 	if rule.Kind == core.RemoteForwardReverse {
 		icon = icons.Monitor
 	}
-	line := ui.Row(c).FillWidth().Height(remotePortsRowHeight).Shrink(0).Items(ui.Center).PadX(shellContentPad).
+	line := ui.Row().FillWidth().Height(remotePortsRowHeight).Shrink(0).Items(ui.Center).PadX(shellContentPad).
 		Hover(ui.Look{}.Background(a.colors.Hover)).
-		HitWith(ui.ID(c), listen, gfx.HitOptions{Value: status, SkipFocus: true})
+		HitWith(ui.ID(), listen, gfx.HitOptions{Value: status, SkipFocus: true})
 	line.Children(func() {
-		ui.Row(c.Part("listen")).Width(remotePortRulesListenWidth).Shrink(0).Items(ui.Center).Gap(6).Children(func() {
-			ui.Icon(c, icon).Size(14, 14).Shrink(0).Color(a.colors.Subtle)
-			ui.Text(c, listen).Color(a.colors.Subtle).Ellipsis()
+		ui.Part("listen")
+		ui.Row().Width(remotePortRulesListenWidth).Shrink(0).Items(ui.Center).Gap(6).Children(func() {
+			ui.Icon(icon).Size(14, 14).Shrink(0).Color(a.colors.Subtle)
+			ui.Text(listen).Color(a.colors.Subtle).Ellipsis()
 		})
-		a.remotePortsLabelCell(c, rule.Label)
-		ui.Row(c.Part("target")).Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
-			ui.Text(c, remotePortIdleTarget(language, rule)).Color(a.colors.Subtle).Ellipsis()
+		a.remotePortsLabelCell(rule.Label)
+		ui.Part("target")
+		ui.Row().Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
+			ui.Text(remotePortIdleTarget(language, rule)).Color(a.colors.Subtle).Ellipsis()
 		})
-		ui.Row(c.Part("connections")).Width(remotePortRulesConnectionsWidth).Shrink(0)
-		ui.Row(c.Part("status")).Width(remotePortsStatusWidth).Shrink(0).Items(ui.Center).Children(func() {
-			ui.Text(c, status).Color(a.colors.Subtle).Ellipsis()
+		ui.Part("connections")
+		ui.Row().Width(remotePortRulesConnectionsWidth).Shrink(0)
+		ui.Part("status")
+		ui.Row().Width(remotePortsStatusWidth).Shrink(0).Items(ui.Center).Children(func() {
+			ui.Text(status).Color(a.colors.Subtle).Ellipsis()
 		})
-		ui.Row(c.Part("actions")).Width(remotePortsActionWidth).Shrink(0).Items(ui.Center).Justify(ui.End).Gap(2).Children(func() {
-			if _, clicked := a.toolIconButton(c.Part("start"), i18n.Shared(language, "desktop.remote.ports.ruleStart"), icons.Play, false, unavailable); clicked {
-				c.After(func() { a.startRememberedRule(p, rule, surfaceButton) })
+		ui.Part("actions")
+		ui.Row().Width(remotePortsActionWidth).Shrink(0).Items(ui.Center).Justify(ui.End).Gap(2).Children(func() {
+			ui.Part("start")
+			if _, clicked := a.toolIconButton(i18n.Shared(language, "desktop.remote.ports.ruleStart"), icons.Play, false, unavailable); clicked {
+				ui.After(func() { a.startRememberedRule(p, rule, surfaceButton) })
 			}
-			if _, clicked := a.toolIconButton(c.Part("forget"), i18n.Shared(language, "desktop.remote.ports.ruleForget"), icons.Trash2, false, false); clicked {
-				c.After(func() { a.forgetRemotePortRule(p, rule, surfaceButton) })
+			ui.Part("forget")
+			if _, clicked := a.toolIconButton(i18n.Shared(language, "desktop.remote.ports.ruleForget"), icons.Trash2, false, false); clicked {
+				ui.After(func() { a.forgetRemotePortRule(p, rule, surfaceButton) })
 			}
 		})
 	})
-	ui.ContextMenu(c, line, func(menu *ui.MenuItems) {
+	ui.ContextMenu(line, func(menu *ui.MenuItems) {
 		menu.WidthRange(180, 280)
 		if menu.Item(i18n.Shared(language, "desktop.remote.ports.ruleStart")).Icon(icons.Play).Disabled(unavailable).Clicked() {
-			c.After(func() { a.startRememberedRule(p, rule, surfaceContextMenu) })
+			ui.After(func() { a.startRememberedRule(p, rule, surfaceContextMenu) })
 		}
 		if menu.Item(i18n.Shared(language, "desktop.remote.ports.editLabel")).Icon(icons.Tag).Clicked() {
-			c.After(func() { a.editRemotePortLabel(p, remotePortLabelTarget{rule: &rule}, surfaceContextMenu) })
+			ui.After(func() { a.editRemotePortLabel(p, remotePortLabelTarget{rule: &rule}, surfaceContextMenu) })
 		}
 		menu.Separator()
 		if menu.Item(i18n.Shared(language, "desktop.remote.ports.ruleForget")).Icon(icons.Trash2).Clicked() {
-			c.After(func() { a.forgetRemotePortRule(p, rule, surfaceContextMenu) })
+			ui.After(func() { a.forgetRemotePortRule(p, rule, surfaceContextMenu) })
 		}
 	})
 }
@@ -151,7 +165,7 @@ func (a *App) remotePortRuleStatus(ports *remotePorts, rule core.RemoteForward) 
 
 // remotePortRuleRow declares one rule of the list, its Stop button and its context menu. A rule
 // that listens on every interface of the host reads in the warning colour.
-func (a *App) remotePortRuleRow(c ui.C, p *project, rule core.RemoteForward) {
+func (a *App) remotePortRuleRow(p *project, rule core.RemoteForward) {
 	r := p.remote
 	ports := &r.ports
 	language := a.language()
@@ -170,60 +184,67 @@ func (a *App) remotePortRuleRow(c ui.C, p *project, rule core.RemoteForward) {
 	if rule.Kind == core.RemoteForwardReverse {
 		icon = icons.Monitor
 	}
-	line := ui.Row(c).FillWidth().Height(remotePortsRowHeight).Shrink(0).Items(ui.Center).PadX(shellContentPad).
+	line := ui.Row().FillWidth().Height(remotePortsRowHeight).Shrink(0).Items(ui.Center).PadX(shellContentPad).
 		Hover(ui.Look{}.Background(a.colors.Hover)).
-		HitWith(ui.ID(c), listen, gfx.HitOptions{Value: status, SkipFocus: true})
+		HitWith(ui.ID(), listen, gfx.HitOptions{Value: status, SkipFocus: true})
 	line.Children(func() {
-		listenCell := ui.Row(c.Part("listen")).Width(remotePortRulesListenWidth).Shrink(0).Items(ui.Center).Gap(6)
+		ui.Part("listen")
+		listenCell := ui.Row().Width(remotePortRulesListenWidth).Shrink(0).Items(ui.Center).Gap(6)
 		color := a.colors.Text
 		if rule.AllInterfaces {
 			// The cell takes an identity for its tooltip, which says who can reach the port.
 			color = a.colors.Warning
 			tip := i18n.Shared(language, "desktop.remote.ports.ruleAllInterfacesTip")
-			listenCell = listenCell.HitWith(ui.ID(c.Part("listen")), listen, gfx.HitOptions{Role: gfx.RoleStatus, Value: tip, SkipFocus: true}).
+			ui.Part("listen")
+			listenCell = listenCell.HitWith(ui.ID(), listen, gfx.HitOptions{Role: gfx.RoleStatus, Value: tip, SkipFocus: true}).
 				Tooltip(tip)
 		}
 		listenCell.Children(func() {
-			ui.Icon(c, icon).Size(14, 14).Shrink(0).Color(color)
-			ui.Text(c, listen).Color(color).Ellipsis()
+			ui.Icon(icon).Size(14, 14).Shrink(0).Color(color)
+			ui.Text(listen).Color(color).Ellipsis()
 		})
-		a.remotePortsLabelCell(c, ports.ruleLabel(rule))
-		ui.Row(c.Part("target")).Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
-			ui.Text(c, remotePortRuleTarget(language, rule)).Color(a.colors.Text).Ellipsis()
+		a.remotePortsLabelCell(ports.ruleLabel(rule))
+		ui.Part("target")
+		ui.Row().Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
+			ui.Text(remotePortRuleTarget(language, rule)).Color(a.colors.Text).Ellipsis()
 		})
-		ui.Row(c.Part("connections")).Width(remotePortRulesConnectionsWidth).Shrink(0).Items(ui.Center).Children(func() {
-			ui.Text(c, connections).Color(connectionsColor).Ellipsis()
+		ui.Part("connections")
+		ui.Row().Width(remotePortRulesConnectionsWidth).Shrink(0).Items(ui.Center).Children(func() {
+			ui.Text(connections).Color(connectionsColor).Ellipsis()
 		})
-		ui.Row(c.Part("status")).Width(remotePortsStatusWidth).Shrink(0).Items(ui.Center).Children(func() {
-			ui.Text(c, status).Color(statusColor).Ellipsis()
+		ui.Part("status")
+		ui.Row().Width(remotePortsStatusWidth).Shrink(0).Items(ui.Center).Children(func() {
+			ui.Text(status).Color(statusColor).Ellipsis()
 		})
-		ui.Row(c.Part("actions")).Width(remotePortsActionWidth).Shrink(0).Items(ui.Center).Justify(ui.End).Gap(2).Children(func() {
-			if _, clicked := a.toolIconButton(c.Part("stop"), i18n.Shared(language, "desktop.remote.ports.stop"), icons.Square, false, busy); clicked {
-				c.After(func() { a.stopRemotePortRule(p, rule.ID, surfaceButton) })
+		ui.Part("actions")
+		ui.Row().Width(remotePortsActionWidth).Shrink(0).Items(ui.Center).Justify(ui.End).Gap(2).Children(func() {
+			ui.Part("stop")
+			if _, clicked := a.toolIconButton(i18n.Shared(language, "desktop.remote.ports.stop"), icons.Square, false, busy); clicked {
+				ui.After(func() { a.stopRemotePortRule(p, rule.ID, surfaceButton) })
 			}
 		})
 	})
-	ui.ContextMenu(c, line, func(menu *ui.MenuItems) {
+	ui.ContextMenu(line, func(menu *ui.MenuItems) {
 		menu.WidthRange(180, 280)
 		record := remotePortRuleOf(rule)
 		if menu.Item(i18n.Shared(language, "desktop.remote.ports.editLabel")).Icon(icons.Tag).Clicked() {
-			c.After(func() { a.editRemotePortLabel(p, remotePortLabelTarget{rule: &record}, surfaceContextMenu) })
+			ui.After(func() { a.editRemotePortLabel(p, remotePortLabelTarget{rule: &record}, surfaceContextMenu) })
 		}
 		if _, remembered := ports.rememberedRule(record); remembered {
 			if menu.Item(i18n.Shared(language, "desktop.remote.ports.ruleForget")).Icon(icons.Trash2).Clicked() {
-				c.After(func() { a.forgetRemotePortRule(p, record, surfaceContextMenu) })
+				ui.After(func() { a.forgetRemotePortRule(p, record, surfaceContextMenu) })
 			}
 		}
 		menu.Separator()
 		if menu.Item(i18n.Shared(language, "desktop.remote.ports.stop")).Icon(icons.Square).Disabled(busy).Clicked() {
-			c.After(func() { a.stopRemotePortRule(p, rule.ID, surfaceContextMenu) })
+			ui.After(func() { a.stopRemotePortRule(p, rule.ID, surfaceContextMenu) })
 		}
 	})
 }
 
 // remotePortRuleDialog declares the Add Forwarding Rule dialog: its fields, or the question the
 // rule waits for in their place. Closing it starts nothing.
-func (a *App) remotePortRuleDialog(c ui.C, p *project) {
+func (a *App) remotePortRuleDialog(p *project) {
 	ports := &p.remote.ports
 	draft := ports.rule
 	if draft == nil {
@@ -241,28 +262,33 @@ func (a *App) remotePortRuleDialog(c ui.C, p *project) {
 		title = i18n.Shared(language, "desktop.remote.ports.ruleConfirmReverseTitle")
 	}
 	unavailable := p.remote.session == "" || draft.starting
-	closed := ui.Modal(c.Part("ports-rule"), &ports.ruleOpen, title, ui.ModalSpec{}, func() {
+	ui.Part("ports-rule")
+	closed := ui.Modal(&ports.ruleOpen, title, ui.ModalSpec{}, func() {
 		if draft.confirm != remotePortRuleNoConfirm {
-			ui.Paragraph(c, a.remotePortRuleQuestion(p, draft), 6).Color(a.colors.Warning)
+			ui.Paragraph(a.remotePortRuleQuestion(p, draft), 6).Color(a.colors.Warning)
 			return
 		}
-		a.remotePortRuleFields(c, p, draft, unavailable)
+		a.remotePortRuleFields(p, draft, unavailable)
 	}, func() {
 		if draft.confirm != remotePortRuleNoConfirm {
-			if ui.Button(c.Part("rule-back"), i18n.Shared(language, "desktop.remote.ports.ruleBack")).Outline().Clicked() {
-				c.After(func() { a.declineRemotePortRule(p) })
+			ui.Part("rule-back")
+			if ui.Button(i18n.Shared(language, "desktop.remote.ports.ruleBack")).Outline().Clicked() {
+				ui.After(func() { a.declineRemotePortRule(p) })
 			}
-			if ui.Button(c.Part("rule-confirm"), i18n.Shared(language, "desktop.remote.ports.ruleConfirm")).Disabled(unavailable).Clicked() {
-				c.After(func() { a.confirmRemotePortRule(p, surfaceButton) })
+			ui.Part("rule-confirm")
+			if ui.Button(i18n.Shared(language, "desktop.remote.ports.ruleConfirm")).Primary().Disabled(unavailable).Clicked() {
+				ui.After(func() { a.confirmRemotePortRule(p, surfaceButton) })
 			}
 			return
 		}
-		if ui.Button(c.Part("rule-cancel"), i18n.Shared(language, "desktop.remote.ports.ruleCancel")).Outline().Clicked() {
+		ui.Part("rule-cancel")
+		if ui.Button(i18n.Shared(language, "desktop.remote.ports.ruleCancel")).Outline().Clicked() {
 			ports.ruleOpen = false
 		}
 		empty := strings.TrimSpace(draft.target.Text()) == ""
-		if ui.Button(c.Part("rule-submit"), i18n.Shared(language, "desktop.remote.ports.ruleSubmit")).Disabled(unavailable || empty).Clicked() {
-			c.After(func() { a.submitRemotePortRule(p, surfaceButton) })
+		ui.Part("rule-submit")
+		if ui.Button(i18n.Shared(language, "desktop.remote.ports.ruleSubmit")).Primary().Disabled(unavailable || empty).Clicked() {
+			ui.After(func() { a.submitRemotePortRule(p, surfaceButton) })
 		}
 	})
 	if closed || !ports.ruleOpen {
@@ -275,7 +301,7 @@ func (a *App) remotePortRuleDialog(c ui.C, p *project) {
 
 // remotePortRuleFields declares the dialog's fields: the direction, the host port, what the rule
 // reaches and, for a host rule, the choice to listen on every interface of the host.
-func (a *App) remotePortRuleFields(c ui.C, p *project, draft *remotePortRuleDraft, unavailable bool) {
+func (a *App) remotePortRuleFields(p *project, draft *remotePortRuleDraft, unavailable bool) {
 	language := a.language()
 	kinds := []remotePortRuleKind{remotePortRuleHost}
 	// A remembered reverse rule is shown as one while the preferences are read.
@@ -289,13 +315,14 @@ func (a *App) remotePortRuleFields(c ui.C, p *project, draft *remotePortRuleDraf
 		return i18n.Shared(language, "desktop.remote.ports.ruleKindHost")
 	}
 	kindTitle := i18n.Shared(language, "desktop.remote.ports.ruleKind")
-	ui.Text(c, kindTitle).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
-	if ui.Select(c.Part("rule-kind"), &draft.kind, kinds, kindLabel).FillWidth().Label(kindTitle).Disabled(unavailable).Changed() {
+	ui.Text(kindTitle).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+	ui.Part("rule-kind")
+	if ui.Select(&draft.kind, kinds, kindLabel).FillWidth().Label(kindTitle).Disabled(unavailable).Changed() {
 		draft.message = ""
 		draft.target.SetText("")
 	}
 	if !draft.reverseAllowed {
-		ui.Paragraph(c, i18n.Shared(language, "desktop.remote.ports.ruleReverseOff"), 3).
+		ui.Paragraph(i18n.Shared(language, "desktop.remote.ports.ruleReverseOff"), 3).
 			FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 	}
 	reverse := draft.kind == remotePortRuleReverse
@@ -307,28 +334,31 @@ func (a *App) remotePortRuleFields(c ui.C, p *project, draft *remotePortRuleDraf
 		targetTitle = i18n.Shared(language, "desktop.remote.ports.ruleLocal")
 		targetPlaceholder = i18n.Shared(language, "desktop.remote.ports.ruleLocalPlaceholder")
 	}
-	ui.Paragraph(c, note, 4).Color(a.colors.Text)
+	ui.Paragraph(note, 4).Color(a.colors.Text)
 	listenTitle := i18n.Shared(language, "desktop.remote.ports.ruleListen")
-	ui.Text(c, listenTitle).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
-	listened := ui.TextField(c.Part("rule-listen"), &draft.listen, listenTitle,
+	ui.Text(listenTitle).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+	ui.Part("rule-listen")
+	listened := ui.TextField(&draft.listen, listenTitle,
 		i18n.Shared(language, "desktop.remote.ports.ruleListenPlaceholder")).FillWidth().Submitted()
-	ui.Text(c, targetTitle).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
-	targeted := ui.TextField(c.Part("rule-target"), &draft.target, targetTitle, targetPlaceholder).FillWidth().Submitted()
+	ui.Text(targetTitle).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+	ui.Part("rule-target")
+	targeted := ui.TextField(&draft.target, targetTitle, targetPlaceholder).FillWidth().Submitted()
 	if !reverse {
-		ui.Checkbox(c.Part("rule-all"), &draft.allInterfaces, i18n.Shared(language, "desktop.remote.ports.ruleAllInterfaces")).Disabled(unavailable)
+		ui.Part("rule-all")
+		ui.Checkbox(&draft.allInterfaces, i18n.Shared(language, "desktop.remote.ports.ruleAllInterfaces")).Disabled(unavailable)
 		if draft.allInterfaces {
-			ui.Paragraph(c, i18n.Shared(language, "desktop.remote.ports.ruleAllInterfacesNote"), 3).
+			ui.Paragraph(i18n.Shared(language, "desktop.remote.ports.ruleAllInterfacesNote"), 3).
 				FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Warning)
 		}
 	}
 	if draft.starting {
-		ui.Text(c, i18n.Shared(language, "desktop.remote.ports.statusForwarding")).FontSize(12).Color(a.colors.Subtle)
+		ui.Text(i18n.Shared(language, "desktop.remote.ports.statusForwarding")).FontSize(12).Color(a.colors.Subtle)
 	}
 	if draft.message != "" {
-		ui.Paragraph(c, draft.message, 3).FontSize(12).Color(a.theme.Danger)
+		ui.Paragraph(draft.message, 3).FontSize(12).Color(a.theme.Danger)
 	}
 	if (listened || targeted) && !unavailable {
-		c.After(func() { a.submitRemotePortRule(p, surfaceShortcut) })
+		ui.After(func() { a.submitRemotePortRule(p, surfaceShortcut) })
 	}
 }
 

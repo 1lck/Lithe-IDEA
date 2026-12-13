@@ -37,12 +37,12 @@ func rootColumnLog(t *testing.T, walk ...int) (*App, *ui.Page) {
 	a := &App{theme: theme, colors: colors, project: p, sessions: &windowSessions{}, systemLanguage: i18n.English}
 	v := &a.logView
 	rows := l.graph.Rows
-	page := ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func(c ui.C) {
-		a.syncLogRootColumn(c.Canvas(), p)
+	page := ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func() {
+		a.syncLogRootColumn(ui.Canvas(), p)
 		v.graphHover.rows = v.graphHover.rows[:0]
-		ui.List(c, &v.commits, len(rows), func(row ui.ListRow) {
+		ui.List(&v.commits, len(rows), func(row ui.ListRow) {
 			row.Element.Height(logRowHeight).FillWidth().Draw(v.rowPainter(a, row.Index))
-			a.drawLogRootCell(row.C, p, p.logCommitRepo(rows[row.Index].CommitHash), func(*ui.MenuItems) {})
+			a.drawLogRootCell(p, p.logCommitRepo(rows[row.Index].CommitHash), func(*ui.MenuItems) {})
 		}).Fill()
 	}})
 	return a, page

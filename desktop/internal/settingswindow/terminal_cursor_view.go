@@ -49,15 +49,16 @@ func NormalCursorThickness(thickness string) string {
 // program asks for its own, and how thick a bar or an underline draws. The thickness stays
 // open with the block chosen, as it is also the thickness of a bar or an underline a program
 // asks for. Open terminals take a change at their next paint.
-func (w *window) cursorCard(c ui.C) {
+func (w *window) cursorCard() {
 	language := w.marketLanguage()
 	shape := NormalCursorShape(w.sess.values.TerminalCursorShape)
 	thickness := NormalCursorThickness(w.sess.values.TerminalCursorThickness)
 	shapeTitle := i18n.Shared(language, "desktop.settings.terminal.cursorShape")
 	thicknessTitle := i18n.Shared(language, "desktop.settings.terminal.cursorThickness")
-	w.card(c, i18n.Shared(language, "desktop.settings.terminal.cursor"), i18n.Shared(language, "desktop.settings.terminal.cursorHelp"), func() {
-		w.settingsRow(c, shapeTitle, "", func() {
-			if ui.Select(c.Part("cursor-shape"), &shape, cursorShapeChoices, func(choice string) string {
+	w.card(i18n.Shared(language, "desktop.settings.terminal.cursor"), i18n.Shared(language, "desktop.settings.terminal.cursorHelp"), func() {
+		w.settingsRow(shapeTitle, "", func() {
+			ui.Part("cursor-shape")
+			if ui.Select(&shape, cursorShapeChoices, func(choice string) string {
 				switch choice {
 				case CursorShapeBar:
 					return i18n.Shared(language, "desktop.settings.terminal.cursorShapeBar")
@@ -69,8 +70,9 @@ func (w *window) cursorCard(c ui.C) {
 				w.setTerminalCursor(shape, thickness, false)
 			}
 		})
-		w.settingsRow(c, thicknessTitle, "", func() {
-			if ui.Select(c.Part("cursor-thickness"), &thickness, cursorThicknessChoices, func(choice string) string {
+		w.settingsRow(thicknessTitle, "", func() {
+			ui.Part("cursor-thickness")
+			if ui.Select(&thickness, cursorThicknessChoices, func(choice string) string {
 				switch choice {
 				case CursorThicknessThin:
 					return i18n.Shared(language, "desktop.settings.terminal.cursorThin")

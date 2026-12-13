@@ -35,12 +35,12 @@ const (
 // keyboard: the editor keeps it, and pluginSemanticsKey moves their selection.
 // Lists lay out only the visible window, so a large server answer costs a
 // constant number of views.
-func (a *App) semanticPopups(c ui.C) {
+func (a *App) semanticPopups() {
 	state := &a.semantics
 	if p := a.project; p != nil {
-		a.codeActionLightbulb(c, p, p.selectedDocument(p.docs.group))
+		a.codeActionLightbulb(p, p.selectedDocument(p.docs.group))
 		if !state.rename.open && !state.codeActions.open && !state.definition.open {
-			a.editorActionHoverPopup(c, p, p.selectedDocument(p.docs.group))
+			a.editorActionHoverPopup(p, p.selectedDocument(p.docs.group))
 		}
 	}
 	if a.project == nil || state.project != a.project {
@@ -49,49 +49,49 @@ func (a *App) semanticPopups(c ui.C) {
 	var completionBounds gfx.Rect
 	switch {
 	case state.rename.open:
-		a.renameDialog(c)
+		a.renameDialog()
 	case state.codeActions.open:
-		a.codeActionsPopup(c)
+		a.codeActionsPopup()
 	case state.definition.open:
-		a.definitionPopup(c)
+		a.definitionPopup()
 	case state.completion.open:
-		completionBounds = a.completionPopup(c)
+		completionBounds = a.completionPopup()
 	case state.hover.open:
-		a.hoverPopup(c)
+		a.hoverPopup()
 	}
 	if !state.rename.open && !state.codeActions.open && !state.definition.open {
-		a.signatureHelpPopup(c, completionBounds)
-		a.inlayHintHoverPopup(c)
+		a.signatureHelpPopup(completionBounds)
+		a.inlayHintHoverPopup()
 	}
 }
 
 // semanticPopup declares a popup panel at x, y over the window. The panel is
 // named so a press on it does not reach the editor behind it, and takes no focus.
-func (a *App) semanticPopup(c ui.C, x, y, width, maxHeight float32, label string, pad float32, body func()) {
-	ui.Stack(c).Fill().Children(func() {
-		ui.Column(c).Absolute().Left(x).Top(y).Width(width).MaxHeight(maxHeight).Pad(pad).
+func (a *App) semanticPopup(x, y, width, maxHeight float32, label string, pad float32, body func()) {
+	ui.Stack().Fill().Children(func() {
+		ui.Column().Absolute().Left(x).Top(y).Width(width).MaxHeight(maxHeight).Pad(pad).
 			Background(a.theme.Popover).Border(semanticPopupBorder, a.theme.Border).
 			Radius(a.theme.Metrics.RadiusPopup()).Shadow(gfx.ShadowMD).
-			HitWith(ui.ID(c), label, gfx.HitOptions{Role: gfx.RoleMenu, SkipFocus: true}).
+			HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleMenu, SkipFocus: true}).
 			Children(body)
 	})
 }
 
 // semanticRow declares one choice of a popup and reports whether it was clicked.
-func (a *App) semanticRow(c ui.C, index int, label string, selected bool, content func(c ui.C)) bool {
-	rc := c.KeyInt(index)
-	row := ui.Row(rc).FillWidth().Height(semanticRowHeight).Items(ui.Center).PadX(semanticRowPad).Gap(semanticRowGap).
+func (a *App) semanticRow(index int, label string, selected bool, content func()) bool {
+	ui.KeyInt(index)
+	row := ui.Row().FillWidth().Height(semanticRowHeight).Items(ui.Center).PadX(semanticRowPad).Gap(semanticRowGap).
 		Radius(a.theme.Metrics.RadiusItem()).
-		HitWith(ui.ID(rc), label, gfx.HitOptions{Role: gfx.RoleOption, SkipFocus: true, Cursor: gfx.PointerCursorHand}).
+		HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleOption, SkipFocus: true, Cursor: gfx.PointerCursorHand}).
 		Hover(ui.Look{}.Background(a.colors.Hover)).Pressed(ui.Look{}.Background(a.colors.Active))
 	if selected {
 		row = row.Background(a.colors.Active)
 	}
-	row.Children(func() { content(rc) })
+	row.Children(func() { content() })
 	return row.Clicked()
 }
 
-func (a *App) definitionPopup(c ui.C) {
+func (a *App) definitionPopup() {
 	state := &a.semantics.definition
 	p, d := a.currentSemanticDocument(state.documentID)
 	if d == nil || p != a.project || d.view.Revision() != state.revision {
@@ -110,15 +110,15 @@ func (a *App) definitionPopup(c ui.C) {
 		return
 	}
 	first, last := semanticWindow(state.selected, len(state.targets))
-	x, y := popupOrigin(anchor.X, anchor.Y+anchor.Height+2, semanticDefinitionWidth, c.Bounds())
+	x, y := popupOrigin(anchor.X, anchor.Y+anchor.Height+2, semanticDefinitionWidth, ui.PageBounds())
 	chosen := -1
-	a.semanticPopup(c, x, y, semanticDefinitionWidth, float32(visibleSemanticRows)*semanticRowHeight+2*semanticPopupPad,
+	a.semanticPopup(x, y, semanticDefinitionWidth, float32(visibleSemanticRows)*semanticRowHeight+2*semanticPopupPad,
 		a.definitionPopupTitle(), semanticPopupPad, func() {
-			ui.Column(c).FillWidth().Gap(1).Children(func() {
+			ui.Column().FillWidth().Gap(1).Children(func() {
 				for i := first; i < last; i++ {
 					label := a.definitionLabel(state.targets[i])
-					if a.semanticRow(c, i, label, i == state.selected, func(rc ui.C) {
-						ui.Text(rc, label).FontSize(12).Ellipsis()
+					if a.semanticRow(i, label, i == state.selected, func() {
+						ui.Text(label).FontSize(12).Ellipsis()
 					}) {
 						chosen = i
 					}
@@ -126,7 +126,7 @@ func (a *App) definitionPopup(c ui.C) {
 			})
 		})
 	if chosen >= 0 {
-		c.After(func() { a.choosePluginDefinition(chosen) })
+		ui.After(func() { a.choosePluginDefinition(chosen) })
 	}
 }
 
@@ -153,7 +153,7 @@ func completionSummary(value string) (string, bool) {
 	return value[:end], end < len(value)
 }
 
-func (a *App) completionPopup(c ui.C) gfx.Rect {
+func (a *App) completionPopup() gfx.Rect {
 	state := &a.semantics.completion
 	p, d := a.currentSemanticDocument(state.documentID)
 	if p != a.project || !completionPositionCurrent(d, state.revision, state.line, state.column) {
@@ -166,7 +166,7 @@ func (a *App) completionPopup(c ui.C) gfx.Rect {
 		return gfx.Rect{}
 	}
 
-	bounds := c.Bounds().Inset(gfx.All(semanticPopupMargin))
+	bounds := ui.PageBounds().Inset(gfx.All(semanticPopupMargin))
 	const (
 		popupInsets = 2 * (semanticPopupPad + semanticPopupBorder)
 		rowInsets   = popupInsets + 2*semanticRowPad
@@ -183,7 +183,7 @@ func (a *App) completionPopup(c ui.C) gfx.Rect {
 	if first == last {
 		return gfx.Rect{}
 	}
-	canvas := c.Canvas()
+	canvas := ui.Canvas()
 	var rows [visibleSemanticRows]completionRowLayout
 	desiredWidth := float32(completionMinWidth)
 	for i, item := range state.items[first:last] {
@@ -239,17 +239,17 @@ func (a *App) completionPopup(c ui.C) gfx.Rect {
 
 	chosen := -1
 	language := a.language()
-	a.semanticPopup(c, x, y, width, height, i18n.Shared(language, "desktop.semantics.completion"), semanticPopupPad, func() {
-		ui.Column(c).FillWidth().Gap(semanticListGap).Children(func() {
+	a.semanticPopup(x, y, width, height, i18n.Shared(language, "desktop.semantics.completion"), semanticPopupPad, func() {
+		ui.Column().FillWidth().Gap(semanticListGap).Children(func() {
 			for index := from; index < to; index++ {
 				item := state.items[index]
 				row := rows[index-first]
-				if a.semanticRow(c, index, item.Label, index == state.selected, func(rc ui.C) {
+				if a.semanticRow(index, item.Label, index == state.selected, func() {
 					nameWidth := min(row.nameWidth, textWidth)
-					ui.Text(rc, row.name).FontSize(completionLabelSize).Width(nameWidth).Shrink(0).Ellipsis()
+					ui.Text(row.name).FontSize(completionLabelSize).Width(nameWidth).Shrink(0).Ellipsis()
 					detailRoom := textWidth - nameWidth - semanticRowGap
 					if row.detail != "" && detailRoom >= min(row.detailWidth, completionDetailSize*3) {
-						ui.Text(rc, row.detail).FontSize(completionDetailSize).Color(a.colors.Subtle).
+						ui.Text(row.detail).FontSize(completionDetailSize).Color(a.colors.Subtle).
 							Width(detailRoom).Shrink(0).Ellipsis()
 					}
 				}) {
@@ -258,14 +258,15 @@ func (a *App) completionPopup(c ui.C) gfx.Rect {
 			}
 		})
 		if footerHeight > 0 {
-			ui.Divider(c).Height(semanticListGap)
-			ui.Column(c.KeyInt(state.selected)).FillWidth().Height(previewHeight).Children(func() {
-				a.completionPreview(c, preview, previewHeight)
+			ui.Divider().Height(semanticListGap)
+			ui.KeyInt(state.selected)
+			ui.Column().FillWidth().Height(previewHeight).Children(func() {
+				a.completionPreview(preview, previewHeight)
 			})
 		}
 	})
 	if chosen >= 0 {
-		c.After(func() { a.acceptPluginCompletion(chosen) })
+		ui.After(func() { a.acceptPluginCompletion(chosen) })
 	}
 	return gfx.Rect{X: x, Y: y, Width: width, Height: height}
 }
@@ -286,18 +287,18 @@ func completionPreviewHeight(canvas *gfx.Canvas, text [2]string, width float32) 
 	return float32(lineCount)*completionPreviewLineHeight + 2*completionPreviewPadY
 }
 
-func (a *App) completionPreview(c ui.C, text [2]string, height float32) {
+func (a *App) completionPreview(text [2]string, height float32) {
 	first := completionBlockCount(text[0])
 	total := first + completionBlockCount(text[1])
 	language := a.language()
 	vertical := i18n.Shared(language, "desktop.editor.verticalScrollbar")
 	horizontal := i18n.Shared(language, "desktop.editor.horizontalScrollbar")
 	if len(text[0]) <= completionTextBlockBytes && len(text[1]) <= completionTextBlockBytes {
-		ui.Scroll(c).FillWidth().Height(height).Scrollbars().ScrollbarLabels(vertical, horizontal).Children(func() {
-			ui.Column(c).FillWidth().PadX(semanticRowPad).PadY(completionPreviewPadY).Children(func() {
+		ui.Scroll().FillWidth().Height(height).Scrollbars().ScrollbarLabels(vertical, horizontal).Children(func() {
+			ui.Column().FillWidth().PadX(semanticRowPad).PadY(completionPreviewPadY).Children(func() {
 				for _, part := range text {
 					if part != "" {
-						ui.Wrap(c, part).FillWidth().FontSize(completionLabelSize).LineHeight(completionPreviewLineHeight)
+						ui.Wrap(part).FillWidth().FontSize(completionLabelSize).LineHeight(completionPreviewLineHeight)
 					}
 				}
 			})
@@ -305,8 +306,8 @@ func (a *App) completionPreview(c ui.C, text [2]string, height float32) {
 		return
 	}
 
-	list := ui.State[ui.ListState](c, "preview-blocks")
-	ui.List(c, list, total, func(row ui.ListRow) {
+	list := ui.State[ui.ListState]("preview-blocks")
+	ui.List(list, total, func(row ui.ListRow) {
 		part, index := 0, row.Index
 		if index >= first {
 			part, index = 1, index-first
@@ -322,7 +323,7 @@ func (a *App) completionPreview(c ui.C, text [2]string, height float32) {
 		start := completionBlockStart(text[part], index)
 		end := completionBlockStart(text[part], index+1)
 		value := text[part][start:end]
-		ui.Wrap(row.C, value).Grow(1).MinWidth(0).FontSize(completionLabelSize).LineHeight(completionPreviewLineHeight)
+		ui.Wrap(value).Grow(1).MinWidth(0).FontSize(completionLabelSize).LineHeight(completionPreviewLineHeight)
 	}).FillWidth().Height(height).Scrollbars().ScrollbarLabels(vertical, horizontal)
 }
 
@@ -354,23 +355,23 @@ func completionBlockStart(value string, index int) int {
 
 // renameDialog is the thin view over renameState: it shows the name field and
 // reports confirm or cancel to the rename logic.
-func (a *App) renameDialog(c ui.C) {
+func (a *App) renameDialog() {
 	state := &a.semantics.rename
 	language := a.language()
 	label := i18n.Shared(language, "desktop.semantics.renameName")
 	submitted, cancelled, confirmed := false, false, false
-	closed := ui.Modal(c, &state.open, i18n.Shared(language, "desktop.semantics.renameTitle"),
+	closed := ui.Modal(&state.open, i18n.Shared(language, "desktop.semantics.renameTitle"),
 		ui.ModalSpec{Description: i18n.Shared(language, "desktop.semantics.renameDescription"), Width: 420}, func() {
-			submitted = ui.TextField(c, &state.name, label, label).FillWidth().Disabled(state.busy).Submitted()
+			submitted = ui.TextField(&state.name, label, label).FillWidth().Disabled(state.busy).Submitted()
 		}, func() {
-			cancelled = ui.Button(c, i18n.Shared(language, "desktop.semantics.renameCancel")).Outline().Clicked()
-			confirmed = ui.Button(c, i18n.Shared(language, "desktop.semantics.renameButton")).Disabled(!a.renameReady()).Clicked()
+			cancelled = ui.Button(i18n.Shared(language, "desktop.semantics.renameCancel")).Outline().Clicked()
+			confirmed = ui.Button(i18n.Shared(language, "desktop.semantics.renameButton")).Primary().Disabled(!a.renameReady()).Clicked()
 		})
 	switch {
 	case closed || cancelled:
 		state.open = true
-		c.After(a.cancelPluginRename)
+		ui.After(a.cancelPluginRename)
 	case confirmed || submitted:
-		c.After(a.confirmPluginRename)
+		ui.After(a.confirmPluginRename)
 	}
 }

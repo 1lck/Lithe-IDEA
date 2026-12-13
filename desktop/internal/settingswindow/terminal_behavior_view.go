@@ -33,21 +33,21 @@ var optionAsMetaOffered = runtime.GOOS == "darwin"
 // behaviorCard is the Terminal page's switches: the shell integration and the click that
 // moves the cursor, both on by default, and on macOS Option as the Meta key, off by default.
 // Each switch hands its change to the settings owner at once.
-func (w *window) behaviorCard(c ui.C) {
+func (w *window) behaviorCard() {
 	language := w.marketLanguage()
 	behavior := w.sess.values.TerminalBehavior
 	integration, clickMove, optionMeta := !behavior.DisableShellIntegration, !behavior.DisableClickMove, behavior.OptionAsMeta
-	w.card(c, i18n.Shared(language, "desktop.settings.terminal.behavior"), "", func() {
-		w.behaviorSwitch(c, "shell-integration", &integration, i18n.Shared(language, "desktop.settings.terminal.shellIntegration"),
+	w.card(i18n.Shared(language, "desktop.settings.terminal.behavior"), "", func() {
+		w.behaviorSwitch("shell-integration", &integration, i18n.Shared(language, "desktop.settings.terminal.shellIntegration"),
 			i18n.Shared(language, "desktop.settings.terminal.shellIntegrationHelp"), func() {
 				behavior.DisableShellIntegration = !integration
 			})
-		w.behaviorSwitch(c, "click-move", &clickMove, i18n.Shared(language, "desktop.settings.terminal.clickMove"),
+		w.behaviorSwitch("click-move", &clickMove, i18n.Shared(language, "desktop.settings.terminal.clickMove"),
 			i18n.Shared(language, "desktop.settings.terminal.clickMoveHelp"), func() {
 				behavior.DisableClickMove = !clickMove
 			})
 		if optionAsMetaOffered {
-			w.behaviorSwitch(c, "option-meta", &optionMeta, i18n.Shared(language, "desktop.settings.terminal.optionAsMeta"),
+			w.behaviorSwitch("option-meta", &optionMeta, i18n.Shared(language, "desktop.settings.terminal.optionAsMeta"),
 				i18n.Shared(language, "desktop.settings.terminal.optionAsMetaHelp"), func() {
 					behavior.OptionAsMeta = optionMeta
 				})
@@ -57,12 +57,13 @@ func (w *window) behaviorCard(c ui.C) {
 }
 
 // behaviorSwitch is one switch of the card with its ⓘ. changed runs when the user flipped it.
-func (w *window) behaviorSwitch(c ui.C, part string, on *bool, title, help string, changed func()) {
-	ui.Row(c).FillWidth().Height(28).Items(ui.Center).Gap(6).Children(func() {
-		if ui.Switch(c.Part(part), on, title).Changed() {
+func (w *window) behaviorSwitch(part string, on *bool, title, help string, changed func()) {
+	ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(6).Children(func() {
+		ui.Part(part)
+		if ui.Switch(on, title).Changed() {
 			changed()
 		}
-		w.infoButton(c, help)
+		w.infoButton(help)
 	})
 }
 

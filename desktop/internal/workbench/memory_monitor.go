@@ -363,13 +363,13 @@ func memoryShowsIcon() bool { return runtime.GOOS == "darwin" }
 
 // memoryStatusItem declares the status item's content, the chip icon on macOS and the readout
 // elsewhere, and reads the memory when the last reading is old enough.
-func (a *App) memoryStatusItem(c ui.C) {
+func (a *App) memoryStatusItem() {
 	a.sampleMemory(a.now())
 	if memoryShowsIcon() {
-		ui.Icon(c, icons.Cpu).Size(chromeMarkSize, chromeMarkSize).Color(a.colors.Subtle)
+		ui.Icon(icons.Cpu).Size(chromeMarkSize, chromeMarkSize).Color(a.colors.Subtle)
 		return
 	}
-	a.chromeStatusLabel(c, a.memoryStatusText())
+	a.chromeStatusLabel(a.memoryStatusText())
 }
 
 // memoryKindLabel names a part of the instance.
@@ -432,59 +432,65 @@ func (m *memoryState) parts() []core.MemoryCategory {
 
 // memoryDetails is the popover the status item opens: the total, a bar of the parts and their
 // sums, then the largest processes of the instance other than the main one.
-func (a *App) memoryDetails(c ui.C, anchor ui.Box) {
+func (a *App) memoryDetails(anchor ui.Box) {
 	m := &a.memory
 	if !m.open {
 		return
 	}
 	// The details refresh on their own: the next paint takes the next reading.
-	c.Canvas().RequestFrameIn(memoryDetailInterval)
+	ui.Canvas().RequestFrameIn(memoryDetailInterval)
 	language := a.language()
 	spec := ui.PopoverSpec{Side: components.PopoverTop, Align: ui.End, Offset: chromeMenuOffset, Width: memoryPanelWidth, ConsumeOutsidePress: true}
-	ui.Popover(c.Key("memoryDetails"), anchor, &m.open, spec, func() {
-		ui.Column(c).FillWidth().Gap(memorySectionGap).Children(func() {
-			a.memoryHeader(c, language)
+	ui.Key("memoryDetails")
+	ui.Popover(anchor, &m.open, spec, func() {
+		ui.Column().FillWidth().Gap(memorySectionGap).Children(func() {
+			a.memoryHeader(language)
 			switch {
 			case m.failed:
-				ui.Text(c, i18n.Shared(language, "desktop.memory.unavailable")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+				ui.Text(i18n.Shared(language, "desktop.memory.unavailable")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 			case !m.read:
-				ui.Text(c, i18n.Shared(language, "desktop.memory.reading")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+				ui.Text(i18n.Shared(language, "desktop.memory.reading")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 			default:
 				parts := m.parts()
 				columns := m.columns()
-				a.memoryStats(c, language)
-				a.memoryBar(c.Part("bar"), parts)
-				a.memoryLegend(c.Part("legend"), language, parts, columns)
-				ui.Divider(c)
-				a.memoryEntries(c.Part("entries"), language, columns)
+				a.memoryStats(language)
+				ui.Part("bar")
+				a.memoryBar(parts)
+				ui.Part("legend")
+				a.memoryLegend(language, parts, columns)
+				ui.Divider()
+				ui.Part("entries")
+				a.memoryEntries(language, columns)
 			}
 		})
 	})
 }
 
 // memoryHeader declares the details' title, the ⓘ with what is counted, and the total.
-func (a *App) memoryHeader(c ui.C, language i18n.Language) {
+func (a *App) memoryHeader(language i18n.Language) {
 	m := &a.memory
-	ui.Row(c).FillWidth().Height(28).Items(ui.Center).Gap(memoryHeaderGap).Children(func() {
-		ui.Text(c, i18n.Shared(language, "desktop.memory.title")).Weight(gfx.WeightSemibold).Shrink(0)
-		ui.Button(c.Part("help"), i18n.Shared(language, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
+	ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(memoryHeaderGap).Children(func() {
+		ui.Text(i18n.Shared(language, "desktop.memory.title")).Weight(gfx.WeightSemibold).Shrink(0)
+		ui.Part("help")
+		ui.Button(i18n.Shared(language, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
 			Tooltip(memoryHelp(language))
-		ui.Row(c).Grow(1)
+		ui.Row().Grow(1)
 		if m.shown() {
-			ui.Text(c, memorySize(language, m.summary.TotalBytes)).Weight(gfx.WeightSemibold).Shrink(0)
+			ui.Text(memorySize(language, m.summary.TotalBytes)).Weight(gfx.WeightSemibold).Shrink(0)
 		}
 	})
 }
 
 // memoryBar declares the parts side by side, each as wide as its share of the total.
-func (a *App) memoryBar(c ui.C, parts []core.MemoryCategory) {
+func (a *App) memoryBar(parts []core.MemoryCategory) {
 	total := a.memory.summary.TotalBytes
-	ui.Row(c).FillWidth().Height(memoryBarHeight).Gap(memoryBarGap).Children(func() {
+	ui.Row().FillWidth().Height(memoryBarHeight).Gap(memoryBarGap).Children(func() {
 		for i, part := range parts {
 			if part.Bytes == 0 || total == 0 {
 				continue
 			}
-			ui.Row(c.KeyInt(i)).Basis(0).Grow(float32(float64(part.Bytes) / float64(total))).MinWidth(memoryBarHeight).
+			ui.KeyInt(i)
+			ui.Row().Basis(0).Grow(float32(float64(part.Bytes) / float64(total))).MinWidth(memoryBarHeight).
 				Height(memoryBarHeight).Radius(memoryBarHeight / 2).Background(a.memoryColor(part.Kind))
 		}
 	})
@@ -513,7 +519,7 @@ func memoryPercent(language i18n.Language, value *float64) string {
 // memoryStats declares the instance's figures beyond what is in memory, the total of which the
 // header shows: what is compressed or swapped out, graphics memory, and the processor and
 // graphics use. A figure the reading does not have is left out, and the line with all of them.
-func (a *App) memoryStats(c ui.C, language i18n.Language) {
+func (a *App) memoryStats(language i18n.Language) {
 	usage := a.memory.summary.MemoryUsage
 	var stats []string
 	if usage.CompressedBytes != nil {
@@ -531,18 +537,18 @@ func (a *App) memoryStats(c ui.C, language i18n.Language) {
 	if len(stats) == 0 {
 		return
 	}
-	ui.Text(c, strings.Join(stats, i18n.Shared(language, "desktop.memory.statSeparator"))).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().FillWidth()
+	ui.Text(strings.Join(stats, i18n.Shared(language, "desktop.memory.statSeparator"))).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().FillWidth()
 }
 
 // memoryHeadings declares the names of the figure columns above the legend, right-aligned over
 // the figures they name.
-func (a *App) memoryHeadings(c ui.C, language i18n.Language, columns memoryColumns) {
+func (a *App) memoryHeadings(language i18n.Language, columns memoryColumns) {
 	small := a.theme.Metrics.FontSizeS
 	heading := func(text string, width float32) {
-		ui.Text(c, text).FontSize(small).Color(a.colors.Subtle).Width(width).Shrink(0).TextEnd().Ellipsis()
+		ui.Text(text).FontSize(small).Color(a.colors.Subtle).Width(width).Shrink(0).TextEnd().Ellipsis()
 	}
-	ui.Row(c).FillWidth().Height(memoryRowHeight).Shrink(0).Items(ui.Center).Gap(memoryColumnGap).Children(func() {
-		ui.Row(c).Grow(1)
+	ui.Row().FillWidth().Height(memoryRowHeight).Shrink(0).Items(ui.Center).Gap(memoryColumnGap).Children(func() {
+		ui.Row().Grow(1)
 		if columns.cpu {
 			heading(i18n.Shared(language, "desktop.memory.columnCPU"), memoryPercentWidth)
 		}
@@ -558,11 +564,13 @@ func (a *App) memoryHeadings(c ui.C, language i18n.Language, columns memoryColum
 
 // memoryLegend declares the column headings, then one row per part: its color, name, process
 // count and figures.
-func (a *App) memoryLegend(c ui.C, language i18n.Language, parts []core.MemoryCategory, columns memoryColumns) {
-	ui.Column(c).FillWidth().Children(func() {
-		a.memoryHeadings(c.Part("headings"), language, columns)
+func (a *App) memoryLegend(language i18n.Language, parts []core.MemoryCategory, columns memoryColumns) {
+	ui.Column().FillWidth().Children(func() {
+		ui.Part("headings")
+		a.memoryHeadings(language, columns)
 		for i, part := range parts {
-			a.memoryRow(c, c.KeyInt(i), language, memoryLine{
+			ui.KeyInt(i)
+			a.memoryRow(language, memoryLine{
 				kind: part.Kind, name: memoryKindLabel(language, part.Kind), processes: part.ProcessCount, bytes: part.Bytes, usage: part.MemoryUsage,
 			}, columns)
 		}
@@ -571,23 +579,25 @@ func (a *App) memoryLegend(c ui.C, language i18n.Language, parts []core.MemoryCa
 
 // memoryEntries declares the largest processes of the instance other than the main one, each
 // with what Core counts under it, and the sum of the ones past the list.
-func (a *App) memoryEntries(c ui.C, language i18n.Language, columns memoryColumns) {
+func (a *App) memoryEntries(language i18n.Language, columns memoryColumns) {
 	summary := &a.memory.summary
-	ui.Column(c).FillWidth().Gap(memorySectionGap).Children(func() {
-		ui.Text(c, i18n.Shared(language, "desktop.memory.processes")).FontSize(a.theme.Metrics.FontSizeS).Weight(gfx.WeightSemibold).Color(a.colors.Subtle)
+	ui.Column().FillWidth().Gap(memorySectionGap).Children(func() {
+		ui.Text(i18n.Shared(language, "desktop.memory.processes")).FontSize(a.theme.Metrics.FontSizeS).Weight(gfx.WeightSemibold).Color(a.colors.Subtle)
 		if len(summary.Entries) == 0 {
-			ui.Text(c, i18n.Shared(language, "desktop.memory.noOtherProcesses")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+			ui.Text(i18n.Shared(language, "desktop.memory.noOtherProcesses")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 			return
 		}
-		ui.Scroll(c.Part("list")).Scrollbars().FillWidth().MaxHeight(memoryListHeight).Children(func() {
+		ui.Part("list")
+		ui.Scroll().Scrollbars().FillWidth().MaxHeight(memoryListHeight).Children(func() {
 			for i, entry := range summary.Entries {
-				a.memoryRow(c, c.KeyInt(i), language, memoryLine{
+				ui.KeyInt(i)
+				a.memoryRow(language, memoryLine{
 					kind: entry.Kind, name: entry.Name, processes: entry.ProcessCount, bytes: entry.Bytes, usage: entry.MemoryUsage,
 				}, columns)
 			}
 		})
 		if summary.Omitted.Count > 0 {
-			ui.Text(c, i18n.SharedFormat(language, "desktop.memory.omitted", map[string]string{
+			ui.Text(i18n.SharedFormat(language, "desktop.memory.omitted", map[string]string{
 				"count": strconv.Itoa(summary.Omitted.Count), "value": memorySize(language, summary.Omitted.Bytes),
 			})).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 		}
@@ -604,17 +614,17 @@ type memoryLine struct {
 
 // memoryRow declares a row of the legend or the list: the part's dot, the name, how many
 // processes it sums when more than one, then the figures of the columns, right-aligned.
-func (a *App) memoryRow(c, k ui.C, language i18n.Language, line memoryLine, columns memoryColumns) {
+func (a *App) memoryRow(language i18n.Language, line memoryLine, columns memoryColumns) {
 	small := a.theme.Metrics.FontSizeS
 	figure := func(text string, width float32) {
-		ui.Text(c, text).FontSize(small).Width(width).Shrink(0).TextEnd()
+		ui.Text(text).FontSize(small).Width(width).Shrink(0).TextEnd()
 	}
-	ui.Row(k).FillWidth().Height(memoryRowHeight).Shrink(0).Items(ui.Center).Gap(memoryColumnGap).Children(func() {
-		ui.Row(k).Grow(1).MinWidth(0).Items(ui.Center).Gap(8).Children(func() {
-			ui.Row(k).Size(memoryDotSize, memoryDotSize).Shrink(0).Radius(memoryDotSize / 2).Background(a.memoryColor(line.kind))
-			ui.Text(c, line.name).FontSize(small).Shrink(1).MinWidth(0).Ellipsis()
+	ui.Row().FillWidth().Height(memoryRowHeight).Shrink(0).Items(ui.Center).Gap(memoryColumnGap).Children(func() {
+		ui.Row().Grow(1).MinWidth(0).Items(ui.Center).Gap(8).Children(func() {
+			ui.Row().Size(memoryDotSize, memoryDotSize).Shrink(0).Radius(memoryDotSize / 2).Background(a.memoryColor(line.kind))
+			ui.Text(line.name).FontSize(small).Shrink(1).MinWidth(0).Ellipsis()
 			if line.processes > 1 {
-				ui.Text(c, i18n.SharedFormat(language, "desktop.memory.processCount", map[string]string{"count": strconv.Itoa(line.processes)})).
+				ui.Text(i18n.SharedFormat(language, "desktop.memory.processCount", map[string]string{"count": strconv.Itoa(line.processes)})).
 					FontSize(small).Color(a.colors.Subtle).Shrink(0)
 			}
 		})

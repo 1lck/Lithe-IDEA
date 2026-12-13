@@ -33,16 +33,17 @@ func Tooltip(dark bool) gfx.TooltipStyle {
 }
 
 // SettingsRow is the vertical spacing for an individual settings form entry.
-func SettingsRow(c ui.C) ui.Box {
-	return ui.Column(c).FillWidth().Shrink(0).Gap(4).PadY(6)
+func SettingsRow() ui.Box {
+	return ui.Column().FillWidth().Shrink(0).Gap(4).PadY(6)
 }
 
 // SettingsLine wraps the title and its control together on narrow pages.
-func SettingsLine(c ui.C) ui.Box {
-	return ui.Flow(c).FillWidth().MinHeight(30).Items(ui.Center).Gap(8).LineGap(6)
+func SettingsLine() ui.Box {
+	return ui.Flow().FillWidth().MinHeight(30).Items(ui.Center).Gap(8).LineGap(6)
 }
 
 // SettingsTitle aligns labels and their host-provided information buttons.
-func SettingsTitle(c ui.C) ui.Box {
-	return ui.Row(c.Part("title")).Basis(0).Grow(2).Shrink(1).MinWidth(120).Items(ui.Center).Gap(8)
+func SettingsTitle() ui.Box {
+	ui.Part("title")
+	return ui.Row().Basis(0).Grow(2).Shrink(1).MinWidth(120).Items(ui.Center).Gap(8)
 }

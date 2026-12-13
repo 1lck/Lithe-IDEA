@@ -6,6 +6,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // A form can omit fields it does not support and show several validation errors
@@ -31,14 +32,14 @@ func TestRunConfigFormOptionalErrorsKeepTheirOwnIdentity(t *testing.T) {
 				flags:  map[string]*bool{"storeAsProjectFile": &flag},
 				errors: errors,
 			}
-			page := ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func(c ui.C) {
-				ui.Column(c).Fill().Children(func() {
-					a.drawRunConfigFormFields(c, &project{}, f, true)
-					ui.Text(c, "After the form")
-					ui.Text(c, "End")
+			page := ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func() {
+				ui.Column().Fill().Children(func() {
+					a.drawRunConfigFormFields(&project{}, f, true)
+					ui.Text("After the form")
+					ui.Text("End")
 				})
 			}})
-			driver, err := app.NewDriver(ui.Configure(page, app.Config{Width: 800, Height: 600}), nil)
+			driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 800, Height: 600}), nil)
 			if err != nil {
 				t.Fatal(err)
 			}

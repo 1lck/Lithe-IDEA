@@ -73,11 +73,11 @@ func (a *App) agentBadgeTintOf(key string) agentBadgeTint {
 // agentBadge declares the badge of the agent with key: its icon (agentIcon, the generic agent icon
 // for an agent not in the catalog) in the ink of its tint, on the tint's fill. An icon with colors
 // of its own keeps them; the ink paints only what has none.
-func (a *App) agentBadge(c ui.C, key string) {
+func (a *App) agentBadge(key string) {
 	tint := a.agentBadgeTintOf(key)
-	ui.Row(c).Size(agentBadgeSize, agentBadgeSize).Radius(agentBadgeRadius).Background(tint.background).Shrink(0).
+	ui.Row().Size(agentBadgeSize, agentBadgeSize).Radius(agentBadgeRadius).Background(tint.background).Shrink(0).
 		Items(ui.Center).Justify(ui.Center).Children(func() {
-		ui.Icon(c, a.agentIcon(key)).Size(agentBadgeIconSize, agentBadgeIconSize).Color(tint.ink)
+		ui.Icon(a.agentIcon(key)).Size(agentBadgeIconSize, agentBadgeIconSize).Color(tint.ink)
 	})
 }
 
@@ -121,13 +121,13 @@ type agentButtonStyle struct {
 
 // agentButton declares a button of kind showing label, styled as its prototype class with the
 // changes in style, and reports a click on it.
-func (a *App) agentButton(c ui.C, kind agentButtonKind, label string, style agentButtonStyle) bool {
-	_, clicked := a.agentButtonBox(c, kind, label, style)
+func (a *App) agentButton(kind agentButtonKind, label string, style agentButtonStyle) bool {
+	_, clicked := a.agentButtonBox(kind, label, style)
 	return clicked
 }
 
 // agentButtonBox also returns the button as an anchor for a popover.
-func (a *App) agentButtonBox(c ui.C, kind agentButtonKind, label string, style agentButtonStyle) (ui.Box, bool) {
+func (a *App) agentButtonBox(kind agentButtonKind, label string, style agentButtonStyle) (ui.Box, bool) {
 	t := a.agentTokens()
 	height := agentButtonHeight
 	if style.height > 0 {
@@ -138,7 +138,7 @@ func (a *App) agentButtonBox(c ui.C, kind agentButtonKind, label string, style a
 		size = style.fontSize
 	}
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	button := ui.ButtonBase(c, label).Height(height).Radius(agentRadiusSM).Items(ui.Center).Justify(ui.Start).
+	button := ui.ButtonBase(label).Height(height).Radius(agentRadiusSM).Items(ui.Center).Justify(ui.Start).
 		MarginTop(style.marginTop).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 	if style.disabled {
@@ -172,7 +172,7 @@ func (a *App) agentButtonBox(c ui.C, kind agentButtonKind, label string, style a
 		weight = gfx.WeightRegular
 	}
 	button.Children(func() {
-		ui.Text(c, label).FontSize(size).Weight(weight).Color(ink).Ellipsis().Shrink(1).MinWidth(0).
+		ui.Text(label).FontSize(size).Weight(weight).Color(ink).Ellipsis().Shrink(1).MinWidth(0).
 			StateFrom(button).Hover(ui.Look{}.Color(hoverInk))
 	})
 	return button, button.Clicked()
@@ -189,7 +189,7 @@ const (
 // agentCountPill declares a count pill showing text. A zero border or ink keeps the class's
 // border and secondary text, as most places do; the attention cards give their own, as the
 // prototype's inline styles do.
-func (a *App) agentCountPill(c ui.C, text string, border, ink gfx.Color) {
+func (a *App) agentCountPill(text string, border, ink gfx.Color) {
 	t := a.agentTokens()
 	if border == (gfx.Color{}) {
 		border = t.border
@@ -197,10 +197,10 @@ func (a *App) agentCountPill(c ui.C, text string, border, ink gfx.Color) {
 	if ink == (gfx.Color{}) {
 		ink = t.textSecondary
 	}
-	ui.Row(c).Height(agentCountPillHeight).MinWidth(agentCountPillHeight).PadX(agentCountPillPadX).
+	ui.Row().Height(agentCountPillHeight).MinWidth(agentCountPillHeight).PadX(agentCountPillPadX).
 		Radius(agentCountPillHeight/2).Background(t.surface2).Border(1, border).Shrink(0).
 		Items(ui.Center).Justify(ui.Center).Children(func() {
-		ui.Text(c, text).FontSize(agentCountPillFontSize).Weight(gfx.WeightSemibold).Mono().Color(ink)
+		ui.Text(text).FontSize(agentCountPillFontSize).Weight(gfx.WeightSemibold).Mono().Color(ink)
 	})
 }
 
@@ -209,12 +209,12 @@ func (a *App) agentCountPill(c ui.C, text string, border, ink gfx.Color) {
 // panel opens, its width and its padding; its Radius is replaced. Viva paints every popover with
 // its medium shadow level (ui/popover_paint.go framePopover), so the prototype's --shadow-popover
 // is not drawn: a Viva limit, not a Lithe value.
-func (a *App) agentPopover(c ui.C, anchor ui.Box, open *bool, spec ui.PopoverSpec, body func()) bool {
+func (a *App) agentPopover(anchor ui.Box, open *bool, spec ui.PopoverSpec, body func()) bool {
 	t := a.agentTokens()
-	palette := c.Theme()
+	palette := ui.PageTheme()
 	fill, border := palette.Popover, palette.Border
 	palette.Popover, palette.Border = t.popover, t.borderStrong
 	defer func() { palette.Popover, palette.Border = fill, border }()
 	spec.Radius = agentRadiusLG
-	return ui.Popover(c, anchor, open, spec, body)
+	return ui.Popover(anchor, open, spec, body)
 }

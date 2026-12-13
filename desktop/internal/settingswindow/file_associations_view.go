@@ -40,10 +40,10 @@ type associationRegistration struct {
 	folderFailed bool
 }
 
-func (w *window) declareAssociations(c ui.C) {
+func (w *window) declareAssociations() {
 	s := &w.associations
 	if s.effect != nil && s.request != nil {
-		ui.Effect(c, s.effect, s.request)
+		ui.Effect(s.effect, s.request)
 	}
 }
 
@@ -96,7 +96,7 @@ func associationCanceled(err error) bool {
 	return errors.Is(err, context.Canceled)
 }
 
-func (w *window) associationsCard(c ui.C) {
+func (w *window) associationsCard() {
 	manager := w.ctrl.opts.FileAssociations
 	if manager == nil {
 		return
@@ -157,62 +157,68 @@ func (w *window) associationsCard(c ui.C) {
 		help, apply = i18n.Shared(language, "desktop.associations.helpWindows"), i18n.Shared(language, "desktop.associations.applyWindows")
 	}
 	if s.state.FolderMenuSupported {
-		w.card(c, i18n.Shared(language, "desktop.associations.folderMenuTitle"), i18n.Shared(language, "desktop.associations.folderMenuHelp"), func() {
+		w.card(i18n.Shared(language, "desktop.associations.folderMenuTitle"), i18n.Shared(language, "desktop.associations.folderMenuHelp"), func() {
 			enabled := s.state.FolderMenuEnabled
-			if ui.Checkbox(c.Part("folder-menu"), &enabled, i18n.Shared(language, "desktop.associations.folderMenuVerb")).Disabled(busy || !s.state.Available).Changed() {
+			ui.Part("folder-menu")
+			if ui.Checkbox(&enabled, i18n.Shared(language, "desktop.associations.folderMenuVerb")).Disabled(busy || !s.state.Available).Changed() {
 				action := "disableFolderMenu"
 				if enabled {
 					action = "enableFolderMenu"
 				}
-				c.After(func() { w.requestAssociations(action, nil) })
+				ui.After(func() { w.requestAssociations(action, nil) })
 			}
 			if s.err != nil && s.folderFailed {
-				ui.Wrap(c, i18n.Shared(language, "desktop.associations.folderMenuFailed")).FontSize(12).Color(w.pal.danger)
+				ui.Wrap(i18n.Shared(language, "desktop.associations.folderMenuFailed")).FontSize(12).Color(w.pal.danger)
 			}
 		})
 	}
-	w.card(c, i18n.Shared(language, "desktop.associations.title"), help, func() {
-		ui.Row(c).FillWidth().Height(30).Items(ui.Center).Gap(8).Children(func() {
-			if ui.Button(c.Part("association-all"), i18n.Shared(language, "desktop.associations.selectAll")).Ghost().Disabled(busy || !s.loaded).Clicked() {
-				c.After(func() {
+	w.card(i18n.Shared(language, "desktop.associations.title"), help, func() {
+		ui.Row().FillWidth().Height(30).Items(ui.Center).Gap(8).Children(func() {
+			ui.Part("association-all")
+			if ui.Button(i18n.Shared(language, "desktop.associations.selectAll")).Ghost().Disabled(busy || !s.loaded).Clicked() {
+				ui.After(func() {
 					for _, format := range s.state.Formats {
 						s.picked[format.Extension] = true
 					}
 				})
 			}
-			if ui.Button(c.Part("association-none"), i18n.Shared(language, "desktop.associations.clearSelection")).Ghost().Disabled(busy || !s.loaded).Clicked() {
-				c.After(func() { clear(s.picked) })
+			ui.Part("association-none")
+			if ui.Button(i18n.Shared(language, "desktop.associations.clearSelection")).Ghost().Disabled(busy || !s.loaded).Clicked() {
+				ui.After(func() { clear(s.picked) })
 			}
-			ui.Spacer(c)
+			ui.Spacer()
 			if busy {
 				message := i18n.Shared(language, "native.loading")
 				if s.request.action == "apply" {
 					message = i18n.Shared(language, "desktop.associations.applying")
 				}
-				ui.Text(c, message).FontSize(12).Color(w.pal.muted)
+				ui.Text(message).FontSize(12).Color(w.pal.muted)
 			}
-			if ui.Button(c.Part("association-refresh"), i18n.Shared(language, "desktop.associations.refresh")).Ghost().Disabled(busy).Clicked() {
-				c.After(func() { w.requestAssociations("refresh", nil) })
+			ui.Part("association-refresh")
+			if ui.Button(i18n.Shared(language, "desktop.associations.refresh")).Ghost().Disabled(busy).Clicked() {
+				ui.After(func() { w.requestAssociations("refresh", nil) })
 			}
 		})
-		ui.Row(c).FillWidth().Height(24).Items(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, i18n.Shared(language, "desktop.associations.format")).WidthPercent(24).Ellipsis().Color(w.pal.muted).FontSize(11)
-			ui.Text(c, i18n.Shared(language, "desktop.associations.language")).WidthPercent(19).Ellipsis().Color(w.pal.muted).FontSize(11)
-			ui.Text(c, i18n.Shared(language, "desktop.associations.currentDefault")).Grow(1).Ellipsis().Color(w.pal.muted).FontSize(11)
-			ui.Text(c, i18n.Shared(language, "desktop.associations.status")).WidthPercent(22).Ellipsis().Color(w.pal.muted).FontSize(11)
+		ui.Row().FillWidth().Height(24).Items(ui.Center).Gap(8).Children(func() {
+			ui.Text(i18n.Shared(language, "desktop.associations.format")).WidthPercent(24).Ellipsis().Color(w.pal.muted).FontSize(11)
+			ui.Text(i18n.Shared(language, "desktop.associations.language")).WidthPercent(19).Ellipsis().Color(w.pal.muted).FontSize(11)
+			ui.Text(i18n.Shared(language, "desktop.associations.currentDefault")).Grow(1).Ellipsis().Color(w.pal.muted).FontSize(11)
+			ui.Text(i18n.Shared(language, "desktop.associations.status")).WidthPercent(22).Ellipsis().Color(w.pal.muted).FontSize(11)
 		})
-		ui.List(c.Part("association-formats"), &s.list, len(s.state.Formats), func(row ui.ListRow) {
+		ui.Part("association-formats")
+		ui.List(&s.list, len(s.state.Formats), func(row ui.ListRow) {
 			format := s.state.Formats[row.Index]
 			handler := s.state.Handlers[row.Index]
 			row.Element.FillWidth().Children(func() {
-				ui.Row(row.C).FillWidth().Height(28).Items(ui.Center).Gap(8).Children(func() {
-					ui.Row(row.C).WidthPercent(24).Shrink(0).Children(func() {
+				ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(8).Children(func() {
+					ui.Row().WidthPercent(24).Shrink(0).Children(func() {
 						picked := s.picked[format.Extension]
-						if ui.Checkbox(row.C.Key(format.Extension), &picked, format.Extension).Disabled(busy).Changed() {
+						ui.Key(format.Extension)
+						if ui.Checkbox(&picked, format.Extension).Disabled(busy).Changed() {
 							s.picked[format.Extension] = picked
 						}
 					})
-					ui.Text(row.C, format.Language).WidthPercent(19).Ellipsis().FontSize(12).Color(w.pal.muted)
+					ui.Text(format.Language).WidthPercent(19).Ellipsis().FontSize(12).Color(w.pal.muted)
 					name := handler.DefaultName
 					if name == "" {
 						name = handler.DefaultID
@@ -223,9 +229,9 @@ func (w *window) associationsCard(c ui.C) {
 					if handler.IsDefault {
 						name = i18n.Shared(language, "desktop.associations.litheDefault")
 					}
-					cell := row.C.Part("default-application")
-					ui.Row(cell).Hit(ui.ID(cell), name).Grow(1).MinWidth(0).Tooltip(name).Children(func() {
-						ui.Text(row.C, name).Ellipsis().FontSize(12).Color(w.pal.text)
+					ui.Part("default-application")
+					ui.Row().Hit(ui.ID(), name).Grow(1).MinWidth(0).Tooltip(name).Children(func() {
+						ui.Text(name).Ellipsis().FontSize(12).Color(w.pal.text)
 					})
 					status := i18n.Shared(language, "desktop.associations.unregistered")
 					if !s.state.Available {
@@ -235,7 +241,7 @@ func (w *window) associationsCard(c ui.C) {
 					} else if handler.Registered {
 						status = i18n.Shared(language, "desktop.associations.candidateRegistered")
 					}
-					ui.Text(row.C, status).WidthPercent(22).Ellipsis().FontSize(11).Color(w.pal.muted)
+					ui.Text(status).WidthPercent(22).Ellipsis().FontSize(11).Color(w.pal.muted)
 				})
 			})
 		}).Scrollbars().FillWidth().Height(224).Label(i18n.Shared(language, "desktop.associations.formats"))
@@ -245,21 +251,22 @@ func (w *window) associationsCard(c ui.C) {
 				selected = append(selected, format.Extension)
 			}
 		}
-		ui.Row(c).FillWidth().Height(34).Items(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, i18n.SharedFormat(language, "desktop.associations.selected", map[string]string{"count": strconv.Itoa(len(selected))})).FontSize(12).Color(w.pal.muted).Grow(1)
-			if ui.Button(c.Part("association-apply"), apply).Outline().Disabled(busy || !s.loaded || !s.state.Available || len(selected) == 0).Clicked() {
-				c.After(func() { w.requestAssociations("apply", selected) })
+		ui.Row().FillWidth().Height(34).Items(ui.Center).Gap(8).Children(func() {
+			ui.Text(i18n.SharedFormat(language, "desktop.associations.selected", map[string]string{"count": strconv.Itoa(len(selected))})).FontSize(12).Color(w.pal.muted).Grow(1)
+			ui.Part("association-apply")
+			if ui.Button(apply).Outline().Disabled(busy || !s.loaded || !s.state.Available || len(selected) == 0).Clicked() {
+				ui.After(func() { w.requestAssociations("apply", selected) })
 			}
 		})
 		if s.loaded && !s.state.Available {
-			ui.Wrap(c, i18n.Shared(language, "desktop.associations.requiresInstalled")).FontSize(12).Color(w.pal.muted)
+			ui.Wrap(i18n.Shared(language, "desktop.associations.requiresInstalled")).FontSize(12).Color(w.pal.muted)
 		}
 		if s.applied {
 			message := i18n.Shared(language, "desktop.associations.appliedMac")
 			if runtime.GOOS == "windows" {
 				message = i18n.Shared(language, "desktop.associations.appliedWindows")
 			}
-			ui.Wrap(c, message).FontSize(12).Color(w.pal.muted)
+			ui.Wrap(message).FontSize(12).Color(w.pal.muted)
 		}
 		if s.err != nil && !s.folderFailed {
 			message := i18n.Shared(language, "desktop.associations.failed")
@@ -270,10 +277,10 @@ func (w *window) associationsCard(c ui.C) {
 			} else if errors.Is(s.err, context.DeadlineExceeded) {
 				message = i18n.Shared(language, "desktop.associations.timedOut")
 			}
-			ui.Wrap(c, message).FontSize(12).Color(w.pal.danger)
+			ui.Wrap(message).FontSize(12).Color(w.pal.danger)
 			var formats *fileassociations.FormatError
 			if errors.As(s.err, &formats) {
-				ui.Wrap(c, i18n.SharedFormat(language, "desktop.associations.failedFormats", map[string]string{"formats": strings.Join(formats.Extensions, ", ")})).FontSize(12).Color(w.pal.danger)
+				ui.Wrap(i18n.SharedFormat(language, "desktop.associations.failedFormats", map[string]string{"formats": strings.Join(formats.Extensions, ", ")})).FontSize(12).Color(w.pal.danger)
 			}
 		}
 	})

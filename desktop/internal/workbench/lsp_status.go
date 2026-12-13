@@ -347,7 +347,7 @@ func lspLogServer(servers []*pluginServer, plugin string) *pluginServer {
 // each running server with its state and version, whose submenu opens its log, restarts it or
 // stops it; then the log of the server the item reads, restarting or stopping every server,
 // and the plugin page, where language server plugins are installed and set up.
-func (a *App) lspStatusMenu(c ui.C, anchor ui.Box) {
+func (a *App) lspStatusMenu(anchor ui.Box) {
 	v := &a.editor.lsp
 	if !v.menu {
 		return
@@ -363,7 +363,7 @@ func (a *App) lspStatusMenu(c ui.C, anchor ui.Box) {
 	failed := a.lspFailedServers()
 	preparations := a.lspPreparations()
 	failedText := i18n.Shared(language, "desktop.status.lspFailed")
-	ui.Menu(c, anchor, &v.menu, func(menu *ui.MenuItems) {
+	ui.Menu(anchor, &v.menu, func(menu *ui.MenuItems) {
 		menu.Above()
 		menu.WidthRange(240, 380)
 		menu.Label(i18n.Shared(language, "native.languageServices"))
@@ -378,7 +378,7 @@ func (a *App) lspStatusMenu(c ui.C, anchor ui.Box) {
 			menu.Sub(preparation.languageID, func(sub *ui.MenuItems) {
 				if sub.Item(i18n.Shared(language, "desktop.marketplace.cancel")).Icon(icons.Square).Clicked() {
 					attempt := preparation.attempt
-					c.After(func() {
+					ui.After(func() {
 						attempt.stop()
 						a.dismissRuntimePreparationNotice(attempt)
 					})
@@ -393,16 +393,16 @@ func (a *App) lspStatusMenu(c ui.C, anchor ui.Box) {
 			}
 			menu.Sub(id, func(sub *ui.MenuItems) {
 				if sub.Item(viewLogs).Icon(icons.FileText).Clicked() {
-					c.After(func() { a.showLSPLog(p, id) })
+					ui.After(func() { a.showLSPLog(p, id) })
 				}
 				if sub.Item(i18n.Shared(language, "desktop.lsp.restartServer")).Icon(icons.RefreshCw).Clicked() {
-					c.After(func() {
+					ui.After(func() {
 						a.performed("lsp.server.restart", surfaceMenu)
 						a.restartLSPServer(server)
 					})
 				}
 				if sub.Item(i18n.Shared(language, "desktop.lsp.stopServer")).Icon(icons.Square).Clicked() {
-					c.After(func() {
+					ui.After(func() {
 						a.performed("lsp.server.stop", surfaceMenu)
 						a.stopPluginServer(id)
 					})
@@ -432,16 +432,16 @@ func (a *App) lspStatusMenu(c ui.C, anchor ui.Box) {
 					sub.Separator()
 				}
 				if sub.Item(viewLogs).Icon(icons.FileText).Clicked() {
-					c.After(func() { a.showLSPLog(p, id) })
+					ui.After(func() { a.showLSPLog(p, id) })
 				}
 				if entry.untrusted {
 					if sub.Item(i18n.Shared(language, "desktop.trust.bannerLink")).Icon(icons.LockOpen).Disabled(p.trust.asking).Clicked() {
-						c.After(func() { a.askToTrustProject(p, nil) })
+						ui.After(func() { a.askToTrustProject(p, nil) })
 					}
 					return
 				}
 				if sub.Item(i18n.Shared(language, "desktop.lsp.restartServer")).Icon(icons.RefreshCw).Clicked() {
-					c.After(func() {
+					ui.After(func() {
 						a.performed("lsp.server.restart", surfaceMenu)
 						a.retryFailedLSPServer(langID)
 					})
@@ -457,10 +457,10 @@ func (a *App) lspStatusMenu(c ui.C, anchor ui.Box) {
 				} else if entry := a.lspStatusFailedServer(); entry != nil {
 					plugin = entry.displayID()
 				}
-				c.After(func() { a.showLSPLog(p, plugin) })
+				ui.After(func() { a.showLSPLog(p, plugin) })
 			}
 			if menu.Item(i18n.Shared(language, "native.restartAllServers")).Icon(icons.RefreshCw).Clicked() {
-				c.After(func() {
+				ui.After(func() {
 					a.performed("lsp.servers.restartAll", surfaceMenu)
 					for _, server := range servers {
 						a.restartLSPServer(server)
@@ -475,7 +475,7 @@ func (a *App) lspStatusMenu(c ui.C, anchor ui.Box) {
 			}
 			if len(servers) > 0 {
 				if menu.Item(i18n.Shared(language, "native.stopAllServers")).Icon(icons.Square).Clicked() {
-					c.After(func() {
+					ui.After(func() {
 						a.performed("lsp.servers.stopAll", surfaceMenu)
 						for _, server := range servers {
 							a.stopPluginServer(server.session.PluginID)
@@ -486,7 +486,7 @@ func (a *App) lspStatusMenu(c ui.C, anchor ui.Box) {
 		}
 		menu.Separator()
 		if menu.Item(i18n.Shared(language, "desktop.lsp.managePlugins")).Icon(icons.Settings).Clicked() {
-			c.After(func() { a.openPluginSettings(surfaceMenu) })
+			ui.After(func() { a.openPluginSettings(surfaceMenu) })
 		}
 	})
 }
@@ -560,48 +560,50 @@ func (p *project) selectedLSPLog(group string) bool {
 
 // lspLogView is the LSP Logs tab's body: a bar with the server shown, minimum level, Core filter
 // expression, server state and controls over Core's v2 diagnostic log records for that server.
-func (a *App) lspLogView(c ui.C) {
+func (a *App) lspLogView() {
 	v := &a.editor.lsp
 	language := a.language()
 	servers := a.lspServers()
 	failed := a.lspFailedServers()
 	shown, shownFailed := a.resolveLSPLogSelection(servers, failed)
-	ui.Column(c.Key("lsp-log")).Fill().Background(a.colors.Panel).Children(func() {
+	ui.Key("lsp-log")
+	ui.Column().Fill().Background(a.colors.Panel).Children(func() {
 		if shown == nil && shownFailed == nil {
 			if v.active {
-				c.After(func() { a.stopLSPLog() })
+				ui.After(func() { a.stopLSPLog() })
 			}
-			a.lspLogMessage(c, i18n.Shared(language, "desktop.lsp.noServers"))
+			a.lspLogMessage(i18n.Shared(language, "desktop.lsp.noServers"))
 			return
 		}
 		targetKey, providerID, pluginID, directChannel := lspLogTarget(shown, shownFailed)
 		if !v.active || v.targetKey != targetKey || v.targetProvider != providerID || (directChannel != "" && v.channel != directChannel) {
-			c.After(func() { a.syncLSPLogTarget(targetKey, providerID, pluginID, directChannel) })
+			ui.After(func() { a.syncLSPLogTarget(targetKey, providerID, pluginID, directChannel) })
 		}
-		a.lspLogBar(c, servers, failed, shown, shownFailed)
-		ui.Row(c).FillWidth().Height(1).Shrink(0).Background(a.colors.Line)
+		a.lspLogBar(servers, failed, shown, shownFailed)
+		ui.Row().FillWidth().Height(1).Shrink(0).Background(a.colors.Line)
 		if shownFailed != nil && shownFailed.message != "" {
 			color := a.theme.Danger
 			if shownFailed.untrusted {
 				color = a.colors.Subtle
 			}
-			ui.Row(c.Key("lsp-failure")).FillWidth().Shrink(0).PadX(lspLogPadX).PadY(6).Children(func() {
-				ui.Wrap(c, shownFailed.message).FontSize(lspLogFont).Color(color).Grow(1).Shrink(1).MinWidth(0)
+			ui.Key("lsp-failure")
+			ui.Row().FillWidth().Shrink(0).PadX(lspLogPadX).PadY(6).Children(func() {
+				ui.Wrap(shownFailed.message).FontSize(lspLogFont).Color(color).Grow(1).Shrink(1).MinWidth(0)
 			})
 		}
-		a.lspLogFilterError(c)
-		a.lspLogLoadError(c)
-		v.measureNewRows(c.Canvas())
+		a.lspLogFilterError()
+		a.lspLogLoadError()
+		v.measureNewRows(ui.Canvas())
 		if len(v.rows) == 0 {
 			v.seen, v.list = 0, ui.ListState{}
 			switch {
 			case v.loadFailed || len(v.filterErrors) > 0:
 			case v.cleared[v.targetKey] && strings.TrimSpace(v.filter) == "" && v.effectiveMinLevel() == core.LevelDebug:
-				a.lspLogMessage(c, i18n.Shared(language, "logs.window.viewClearedFilesOnDiskAreUntouchedNewRecordsWillAppearHere"))
+				a.lspLogMessage(i18n.Shared(language, "logs.window.viewClearedFilesOnDiskAreUntouchedNewRecordsWillAppearHere"))
 			case strings.TrimSpace(v.filter) != "" || v.effectiveMinLevel() != core.LevelDebug:
-				a.lspLogMessage(c, i18n.Shared(language, "desktop.lsp.noFilteredLog"))
+				a.lspLogMessage(i18n.Shared(language, "desktop.lsp.noFilteredLog"))
 			default:
-				a.lspLogMessage(c, i18n.Shared(language, "desktop.lsp.noLog"))
+				a.lspLogMessage(i18n.Shared(language, "desktop.lsp.noLog"))
 			}
 			return
 		}
@@ -619,34 +621,38 @@ func (a *App) lspLogView(c ui.C) {
 		}
 		wrap := v.wrap
 		rows := v.rows
-		ui.List(c.Key("lspLogList"), &v.list, len(rows), func(row ui.ListRow) {
+		ui.Key("lspLogList")
+		ui.List(&v.list, len(rows), func(row ui.ListRow) {
 			a.lspLogRowView(row, rows[row.Index], wrap)
 		}).Scrollbars().Label(i18n.Shared(language, "logs.language.tabTitle")).Fill().MinHeight(0)
 	})
 }
 
-func (a *App) lspLogFilterError(c ui.C) {
+func (a *App) lspLogFilterError() {
 	v := &a.editor.lsp
 	if len(v.filterErrors) == 0 {
 		return
 	}
 	d := v.filterErrors[0]
 	caret := strings.Repeat(" ", min(128, max(0, d.Start))) + strings.Repeat("^", max(1, min(128, d.End-d.Start)))
-	ui.Column(c.Key("lsp-filter-error")).FillWidth().Shrink(0).PadX(lspLogPadX).PadY(4).Gap(2).Children(func() {
-		ui.Text(c, a.text.Logs.FilterError(d.Start, d.End, a.text.Logs.Filter.Reason(d.Code, d.Message))).
+	ui.Key("lsp-filter-error")
+	ui.Column().FillWidth().Shrink(0).PadX(lspLogPadX).PadY(4).Gap(2).Children(func() {
+		ui.Text(a.text.Logs.FilterError(d.Start, d.End, a.text.Logs.Filter.Reason(d.Code, d.Message))).
 			Mono().FontSize(12).Color(a.theme.Danger)
-		ui.Text(c, caret).Mono().FontSize(11).Color(a.theme.Danger)
+		ui.Text(caret).Mono().FontSize(11).Color(a.theme.Danger)
 	})
 }
 
-func (a *App) lspLogLoadError(c ui.C) {
+func (a *App) lspLogLoadError() {
 	if !a.editor.lsp.loadFailed {
 		return
 	}
-	ui.Row(c.Key("lsp-load-error")).FillWidth().Shrink(0).PadX(lspLogPadX).PadY(4).Gap(8).Items(ui.Center).Children(func() {
-		ui.Text(c, a.text.Logs.LoadFailed).Mono().FontSize(12).Color(a.theme.Danger)
-		if ui.Button(c.Key("lspRetry"), a.text.Logs.Retry).XSmall().Outline().Clicked() {
-			c.After(func() {
+	ui.Key("lsp-load-error")
+	ui.Row().FillWidth().Shrink(0).PadX(lspLogPadX).PadY(4).Gap(8).Items(ui.Center).Children(func() {
+		ui.Text(a.text.Logs.LoadFailed).Mono().FontSize(12).Color(a.theme.Danger)
+		ui.Key("lspRetry")
+		if ui.Button(a.text.Logs.Retry).XSmall().Outline().Clicked() {
+			ui.After(func() {
 				a.performed("lsp.log.retry", surfaceButton)
 				a.retryLSPLog()
 			})
@@ -667,12 +673,12 @@ func (a *App) lspLogRowView(row ui.ListRow, line lspLogRow, wrap bool) {
 	color := a.lspLogColor(level)
 	item.Children(func() {
 		if line.tag != "" {
-			ui.Text(row.C, line.tag).Mono().FontSize(lspLogFont).Color(a.lspLevelColor(level)).Shrink(0)
+			ui.Text(line.tag).Mono().FontSize(lspLogFont).Color(a.lspLevelColor(level)).Shrink(0)
 		}
 		if wrap {
-			ui.Wrap(row.C, line.text).Mono().FontSize(lspLogFont).Color(color).Grow(1).Shrink(1).MinWidth(0)
+			ui.Wrap(line.text).Mono().FontSize(lspLogFont).Color(color).Grow(1).Shrink(1).MinWidth(0)
 		} else {
-			ui.Text(row.C, line.text).Mono().FontSize(lspLogFont).Color(color).Shrink(0)
+			ui.Text(line.text).Mono().FontSize(lspLogFont).Color(color).Shrink(0)
 		}
 	})
 }
@@ -681,21 +687,24 @@ func (a *App) lspLogRowView(row ui.ListRow, line lspLogRow, wrap bool) {
 // expression, the server's state, and the buttons that wrap long lines, clear the view, stop the
 // server and restart it. It stacks query controls above status and action buttons across two
 // compact rows so filter input stays readable and trailing buttons do not clip beside sidebars.
-func (a *App) lspLogBar(c ui.C, servers []*pluginServer, failed []*failedPluginServer, shown *pluginServer, shownFailed *failedPluginServer) {
+func (a *App) lspLogBar(servers []*pluginServer, failed []*failedPluginServer, shown *pluginServer, shownFailed *failedPluginServer) {
 	language := a.language()
-	ui.Column(c.Key("lsp-bar-col")).FillWidth().Shrink(0).PadX(10).PadY(6).Gap(6).Children(func() {
-		ui.Row(c.Key("lsp-bar-query")).FillWidth().Height(28).Shrink(0).Gap(8).Items(ui.Center).Children(func() {
-			a.lspLogQueryControls(c, language, servers, failed)
+	ui.Key("lsp-bar-col")
+	ui.Column().FillWidth().Shrink(0).PadX(10).PadY(6).Gap(6).Children(func() {
+		ui.Key("lsp-bar-query")
+		ui.Row().FillWidth().Height(28).Shrink(0).Gap(8).Items(ui.Center).Children(func() {
+			a.lspLogQueryControls(language, servers, failed)
 		})
-		ui.Row(c.Key("lsp-bar-actions")).FillWidth().Height(26).Shrink(0).Gap(8).Items(ui.Center).Children(func() {
-			a.lspLogStateLabel(c, language, shown, shownFailed)
-			ui.Spacer(c)
-			a.lspLogActionButtons(c, language, shown, shownFailed)
+		ui.Key("lsp-bar-actions")
+		ui.Row().FillWidth().Height(26).Shrink(0).Gap(8).Items(ui.Center).Children(func() {
+			a.lspLogStateLabel(language, shown, shownFailed)
+			ui.Spacer()
+			a.lspLogActionButtons(language, shown, shownFailed)
 		})
 	})
 }
 
-func (a *App) lspLogQueryControls(c ui.C, language i18n.Language, servers []*pluginServer, failed []*failedPluginServer) {
+func (a *App) lspLogQueryControls(language i18n.Language, servers []*pluginServer, failed []*failedPluginServer) {
 	v := &a.editor.lsp
 	ids := make([]string, 0, len(servers)+len(failed))
 	for _, server := range servers {
@@ -705,22 +714,25 @@ func (a *App) lspLogQueryControls(c ui.C, language i18n.Language, servers []*plu
 		ids = append(ids, entry.displayID())
 	}
 	selectedPlugin := v.plugin
-	ui.Select(c.Key("lspServer"), &v.plugin, ids, func(id string) string { return id }).
+	ui.Key("lspServer")
+	ui.Select(&v.plugin, ids, func(id string) string { return id }).
 		Label(i18n.Shared(language, "native.languageServer")).Width(200).Height(26).Shrink(1).MinWidth(100)
 	if v.plugin != selectedPlugin {
 		next := v.plugin
-		c.After(func() { a.selectLSPLogServer(next) })
+		ui.After(func() { a.selectLSPLogServer(next) })
 	}
 	minLevel := v.effectiveMinLevel()
 	selectedLevel := minLevel
-	ui.Select(c.Key("lspMinLevel"), &minLevel, lspLogMinLevels, func(level core.LogLevel) string {
+	ui.Key("lspMinLevel")
+	ui.Select(&minLevel, lspLogMinLevels, func(level core.LogLevel) string {
 		return lspLogLevelLabel(language, level)
 	}).Label(i18n.Shared(language, "logs.language.minimumLevel")).Width(104).Height(26).Shrink(0)
 	if minLevel != selectedLevel {
 		next := minLevel
-		c.After(func() { a.setLSPLogMinLevel(next) })
+		ui.After(func() { a.setLSPLogMinLevel(next) })
 	}
-	field := ui.TextField(c.Key("lspFilter"), &v.filter,
+	ui.Key("lspFilter")
+	field := ui.TextField(&v.filter,
 		i18n.Shared(language, "desktop.lsp.filterPlaceholder"), i18n.Shared(language, "desktop.lsp.filterPlaceholder")).
 		Height(26).Grow(1).Shrink(1).MinWidth(120)
 	if v.filter != "" {
@@ -728,55 +740,59 @@ func (a *App) lspLogQueryControls(c ui.C, language i18n.Language, servers []*plu
 	}
 	switch {
 	case field.ActionClicked():
-		c.After(func() { a.replaceLSPLogFilter("") })
+		ui.After(func() { a.replaceLSPLogFilter("") })
 	case field.Changed():
 		next := v.filter
-		c.After(func() { a.setLSPLogFilter(next) })
+		ui.After(func() { a.setLSPLogFilter(next) })
 	}
 }
 
-func (a *App) lspLogStateLabel(c ui.C, language i18n.Language, shown *pluginServer, shownFailed *failedPluginServer) {
+func (a *App) lspLogStateLabel(language i18n.Language, shown *pluginServer, shownFailed *failedPluginServer) {
 	stateText := "failed"
 	if shown != nil {
 		stateText = shown.stateName()
 	} else if shownFailed != nil && shownFailed.untrusted {
 		stateText = "untrusted"
 	}
-	ui.Text(c, i18n.SharedFormat(language, "desktop.lsp.state", map[string]string{"state": stateText})).
+	ui.Text(i18n.SharedFormat(language, "desktop.lsp.state", map[string]string{"state": stateText})).
 		FontSize(12).Color(a.colors.Subtle).Shrink(0)
 }
 
-func (a *App) lspLogActionButtons(c ui.C, language i18n.Language, shown *pluginServer, shownFailed *failedPluginServer) {
+func (a *App) lspLogActionButtons(language i18n.Language, shown *pluginServer, shownFailed *failedPluginServer) {
 	v := &a.editor.lsp
-	wrap := ui.Button(c.Key("lspWrap"), i18n.Shared(language, "native.softWraps")).Icon(icons.WrapText).Ghost().Small()
+	ui.Key("lspWrap")
+	wrap := ui.Button(i18n.Shared(language, "native.softWraps")).Icon(icons.WrapText).Ghost().Small()
 	if v.wrap {
 		wrap = wrap.Background(a.colors.Active)
 	}
 	if wrap.Clicked() {
-		c.After(func() {
+		ui.After(func() {
 			a.performed("lsp.log.wrap", surfaceButton)
 			v.wrap = !v.wrap
 			v.list.ScrollToX(0)
 		})
 	}
-	if ui.Button(c.Key("lspClear"), i18n.Shared(language, "native.clearLogView")).Icon(icons.Eraser).Ghost().Small().Tooltip(i18n.Shared(language, "logs.language.clearHelp")).Clicked() {
+	ui.Key("lspClear")
+	if ui.Button(i18n.Shared(language, "native.clearLogView")).Icon(icons.Eraser).Ghost().Small().Tooltip(i18n.Shared(language, "logs.language.clearHelp")).Clicked() {
 		// Only hides rows currently shown for this server; collected v2 log files stay untouched.
-		c.After(func() {
+		ui.After(func() {
 			a.performed("lsp.log.clear", surfaceButton)
 			a.clearLSPLogView()
 		})
 	}
 	if shown != nil {
 		pluginID := shown.session.PluginID
-		if ui.Button(c.Key("lspStop"), i18n.Shared(language, "desktop.lsp.stopServer")).Icon(icons.Square).Ghost().Small().Clicked() {
-			c.After(func() {
+		ui.Key("lspStop")
+		if ui.Button(i18n.Shared(language, "desktop.lsp.stopServer")).Icon(icons.Square).Ghost().Small().Clicked() {
+			ui.After(func() {
 				a.performed("lsp.server.stop", surfaceButton)
 				a.stopPluginServer(pluginID)
 			})
 		}
-		if ui.Button(c.Key("lspRestart"), i18n.Shared(language, "desktop.lsp.restartServer")).Icon(icons.RefreshCw).Ghost().Small().Clicked() {
+		ui.Key("lspRestart")
+		if ui.Button(i18n.Shared(language, "desktop.lsp.restartServer")).Icon(icons.RefreshCw).Ghost().Small().Clicked() {
 			server := shown
-			c.After(func() {
+			ui.After(func() {
 				a.performed("lsp.server.restart", surfaceButton)
 				a.restartLSPServer(server)
 			})
@@ -784,14 +800,16 @@ func (a *App) lspLogActionButtons(c ui.C, language i18n.Language, shown *pluginS
 	} else if shownFailed != nil && shownFailed.untrusted {
 		// Safe mode holds the server back; trusting the project starts it.
 		if p := shownFailed.project; p == a.project {
-			if ui.Button(c.Key("lspTrust"), i18n.Shared(language, "desktop.trust.bannerLink")).Icon(icons.LockOpen).Ghost().Small().Disabled(p.trust.asking).Clicked() {
-				c.After(func() { a.askToTrustProject(p, nil) })
+			ui.Key("lspTrust")
+			if ui.Button(i18n.Shared(language, "desktop.trust.bannerLink")).Icon(icons.LockOpen).Ghost().Small().Disabled(p.trust.asking).Clicked() {
+				ui.After(func() { a.askToTrustProject(p, nil) })
 			}
 		}
 	} else if shownFailed != nil {
 		langID := shownFailed.languageID
-		if ui.Button(c.Key("lspRestart"), i18n.Shared(language, "desktop.lsp.restartServer")).Icon(icons.RefreshCw).Ghost().Small().Clicked() {
-			c.After(func() {
+		ui.Key("lspRestart")
+		if ui.Button(i18n.Shared(language, "desktop.lsp.restartServer")).Icon(icons.RefreshCw).Ghost().Small().Clicked() {
+			ui.After(func() {
 				a.performed("lsp.server.restart", surfaceButton)
 				a.retryFailedLSPServer(langID)
 			})
@@ -800,9 +818,9 @@ func (a *App) lspLogActionButtons(c ui.C, language i18n.Language, shown *pluginS
 }
 
 // lspLogMessage declares a message in place of the log.
-func (a *App) lspLogMessage(c ui.C, text string) {
-	ui.Row(c).Fill().Center().Pad(20).Children(func() {
-		ui.Paragraph(c, text, 3).Color(a.colors.Subtle)
+func (a *App) lspLogMessage(text string) {
+	ui.Row().Fill().Center().Pad(20).Children(func() {
+		ui.Paragraph(text, 3).Color(a.colors.Subtle)
 	})
 }
 

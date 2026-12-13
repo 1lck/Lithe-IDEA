@@ -19,7 +19,7 @@ var (
 )
 
 // tabLimitCard is the Editor page's tab limit: the number, and the tab closed past it.
-func (w *window) tabLimitCard(c ui.C) {
+func (w *window) tabLimitCard() {
 	language := w.marketLanguage()
 	values := &w.sess.values
 	limit, policy := values.EditorTabLimit, values.EditorTabPolicy
@@ -40,20 +40,22 @@ func (w *window) tabLimitCard(c ui.C) {
 		return i18n.Shared(language, "desktop.settings.editor.tabPolicyRecent")
 	}
 	row := func(name string, body func()) {
-		ui.Row(c).FillWidth().Height(28).Items(ui.Center).Gap(12).Children(func() {
-			ui.Text(c, name).FontSize(12).Color(w.pal.text).Grow(1).MinWidth(0).Ellipsis()
+		ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(12).Children(func() {
+			ui.Text(name).FontSize(12).Color(w.pal.text).Grow(1).MinWidth(0).Ellipsis()
 			body()
 		})
 	}
-	w.card(c, i18n.Shared(language, "desktop.settings.editor.tabLimit"), i18n.Shared(language, "desktop.settings.editor.tabLimitHelp"), func() {
-		ui.Column(c).FillWidth().Gap(6).Children(func() {
+	w.card(i18n.Shared(language, "desktop.settings.editor.tabLimit"), i18n.Shared(language, "desktop.settings.editor.tabLimitHelp"), func() {
+		ui.Column().FillWidth().Gap(6).Children(func() {
 			row(i18n.Shared(language, "desktop.settings.editor.tabLimitCount"), func() {
-				if ui.Select(c.Part("limit"), &limit, choices, limitLabel).Width(selectWidth).Label(i18n.Shared(language, "desktop.settings.editor.tabLimitCount")).Changed() {
+				ui.Part("limit")
+				if ui.Select(&limit, choices, limitLabel).Width(selectWidth).Label(i18n.Shared(language, "desktop.settings.editor.tabLimitCount")).Changed() {
 					w.setTabLimit(limit, policy)
 				}
 			})
 			row(i18n.Shared(language, "desktop.settings.editor.tabPolicy"), func() {
-				if ui.Select(c.Part("policy"), &policy, tabPolicyChoices, policyLabel).Width(selectWidth).Disabled(limit == 0).Label(i18n.Shared(language, "desktop.settings.editor.tabPolicy")).Changed() {
+				ui.Part("policy")
+				if ui.Select(&policy, tabPolicyChoices, policyLabel).Width(selectWidth).Disabled(limit == 0).Label(i18n.Shared(language, "desktop.settings.editor.tabPolicy")).Changed() {
 					w.setTabLimit(limit, policy)
 				}
 			})

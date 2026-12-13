@@ -34,7 +34,7 @@ func ClampGitLogLimit(limit, fallback int) int {
 
 // gitLogLimitsCard declares the Git Log card: a row for each limit, each a list of the choices
 // with the default marked, and the stored value among them when it is not one of them.
-func (w *window) gitLogLimitsCard(c ui.C, language i18n.Language) {
+func (w *window) gitLogLimitsCard(language i18n.Language) {
 	values := &w.sess.values
 	single := ClampGitLogLimit(values.GitLogLimit, DefaultGitLogLimit)
 	merged := ClampGitLogLimit(values.GitLogMergedLimit, DefaultGitLogMergedLimit)
@@ -50,13 +50,14 @@ func (w *window) gitLogLimitsCard(c ui.C, language i18n.Language) {
 			return strconv.Itoa(n)
 		}
 		changed := false
-		w.settingsRow(c, title, help, func() {
-			changed = ui.Select(c.Part(key), value, choices, label).Width(selectWidth).Label(title).Changed()
+		w.settingsRow(title, help, func() {
+			ui.Part(key)
+			changed = ui.Select(value, choices, label).Width(selectWidth).Label(title).Changed()
 		})
 		return changed
 	}
-	w.card(c, i18n.Shared(language, "desktop.git.settings.logLimits"), i18n.Shared(language, "desktop.git.settings.logLimitsHelp"), func() {
-		ui.Column(c).FillWidth().Gap(6).Children(func() {
+	w.card(i18n.Shared(language, "desktop.git.settings.logLimits"), i18n.Shared(language, "desktop.git.settings.logLimitsHelp"), func() {
+		ui.Column().FillWidth().Gap(6).Children(func() {
 			singleChanged := row("logLimit", i18n.Shared(language, "desktop.git.settings.logLimitSingle"),
 				i18n.Shared(language, "desktop.git.settings.logLimitSingleHelp"), &single, DefaultGitLogLimit)
 			mergedChanged := row("logMergedLimit", i18n.Shared(language, "desktop.git.settings.logLimitMerged"),

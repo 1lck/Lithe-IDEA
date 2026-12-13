@@ -4,13 +4,16 @@
   "group": "外观",
   "capability": "普通文字按钮按主题显示主次操作、禁用状态和键盘交互",
   "owner": "Workbench",
-  "verification": "在欢迎页和设置表单检查普通与主操作按钮的悬停、按下和禁用状态；切换明暗主题与中英文，使用键盘激活并缩窄窗口检查长文案。",
+  "verification": "在欢迎页和设置表单检查普通与主操作按钮的悬停、按下和禁用状态。打开运行配置，核对保存按钮突出显示、取消按钮为中性描边、删除确认按钮使用危险色，保存期间禁用编辑。切换明暗主题与中英文，使用键盘激活并缩窄窗口检查长文案。",
   "notes": "各页面仍自行设置按钮宽度与动作组布局，未统一为所有文字按钮和窄窗口共用的完整几何规范。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/welcome_view.go",
+      "desktop/internal/workbench/visual_welcome_start_capture_test.go",
+      "desktop/internal/workbench/runconfig_view.go",
+      "desktop/internal/workbench/runconfig_disabled_inputs_visual_test.go",
       "desktop/internal/settingswindow/window_view.go",
       "desktop/internal/settingswindow/keymap_import_view.go"
     ]
@@ -20,6 +23,9 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/welcome_view.go",
+      "desktop/internal/workbench/visual_welcome_start_capture_test.go",
+      "desktop/internal/workbench/runconfig_view.go",
+      "desktop/internal/workbench/runconfig_disabled_inputs_visual_test.go",
       "desktop/internal/settingswindow/window_view.go",
       "desktop/internal/settingswindow/keymap_import_view.go"
     ]
@@ -29,6 +35,9 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/welcome_view.go",
+      "desktop/internal/workbench/visual_welcome_start_capture_test.go",
+      "desktop/internal/workbench/runconfig_view.go",
+      "desktop/internal/workbench/runconfig_disabled_inputs_visual_test.go",
       "desktop/internal/settingswindow/window_view.go",
       "desktop/internal/settingswindow/keymap_import_view.go"
     ]

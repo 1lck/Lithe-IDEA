@@ -92,7 +92,7 @@ func (w *window) money(usd float64) string { return w.model.pricing.money().text
 
 // currencyMenu is the menu of the currency the costs are shown in: US dollars and every currency a
 // plugin reported a rate of, with the rate, and the action that asks for the rates.
-func (w *window) currencyMenu(c ui.C) {
+func (w *window) currencyMenu() {
 	m := w.model
 	p := &w.pal
 	pr := &m.pricing
@@ -101,13 +101,14 @@ func (w *window) currencyMenu(c ui.C) {
 	if current != "" {
 		label = current
 	}
-	w.dropdown(c, dropdownSpec{
+	w.dropdown(dropdownSpec{
 		which: menuCurrency, label: label, icon: icons.ArrowLeftRight, active: current != "", end: true, width: currencyMenuWidth,
 		tooltip: i18n.Shared(w.lang, "desktop.aiWindow.usage.currencyTip"),
 	}, func() {
-		ui.Column(c).FillWidth().Gap(1).Children(func() {
-			if w.menuRow(c.Part("usd"), "USD", current == "", nil, i18n.Shared(w.lang, "desktop.aiWindow.usage.currencyUSD")) {
-				c.After(func() {
+		ui.Column().FillWidth().Gap(1).Children(func() {
+			ui.Part("usd")
+			if w.menuRow("USD", current == "", nil, i18n.Shared(w.lang, "desktop.aiWindow.usage.currencyUSD")) {
+				ui.After(func() {
 					m.chooseCurrency("USD")
 					w.controls.menu = menuNone
 				})
@@ -119,25 +120,28 @@ func (w *window) currencyMenu(c ui.C) {
 				note := i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.currencyRate", map[string]string{
 					"rate": strconv.FormatFloat(rate.PerUSD, 'g', 6, 64), "time": w.relativeTime(rate.AtMs),
 				})
-				if w.menuRow(c.Key("rate\x00"+code), code, current == code, nil, note) {
-					c.After(func() {
+				ui.Key("rate\x00" + code)
+				if w.menuRow(code, current == code, nil, note) {
+					ui.After(func() {
 						m.chooseCurrency(code)
 						w.controls.menu = menuNone
 					})
 				}
 			}
 			if len(rates) == 0 {
-				ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.currencyNoRates")).FontSize(11.5).Color(p.muted).LineHeight(16).
+				ui.Wrap(i18n.Shared(w.lang, "desktop.aiWindow.usage.currencyNoRates")).FontSize(11.5).Color(p.muted).LineHeight(16).
 					PadSides(4, 8, 4, 8).FillWidth()
 			}
-			w.rule(c.Part("rule"))
+			ui.Part("rule")
+			w.rule()
 			name := i18n.Shared(w.lang, "desktop.aiWindow.usage.fetchRates")
 			if pr.fetching {
 				name = i18n.Shared(w.lang, "desktop.aiWindow.usage.fetchingRates")
 			}
-			lead := func() { ui.Icon(c, icons.RefreshCw).Size(12, 12).Color(p.muted).Shrink(0) }
-			if w.menuRow(c.Part("fetch"), name, false, lead, "") && !pr.fetching {
-				c.After(func() {
+			lead := func() { ui.Icon(icons.RefreshCw).Size(12, 12).Color(p.muted).Shrink(0) }
+			ui.Part("fetch")
+			if w.menuRow(name, false, lead, "") && !pr.fetching {
+				ui.After(func() {
 					m.fetchRates()
 					w.controls.menu = menuNone
 				})
@@ -148,35 +152,40 @@ func (w *window) currencyMenu(c ui.C) {
 
 // pricesDialog edits the prices the user set for an agent's models: the agent, the models its
 // requests used with what they cost, and the form of one model's price.
-func (w *window) pricesDialog(c ui.C) {
+func (w *window) pricesDialog() {
 	p := &w.pal
 	m := w.model
 	d := &m.pricing.prices
 	agent, _ := m.agent(d.agent)
 	open := true
-	closed := ui.Modal(c, &open, i18n.Shared(w.lang, "desktop.aiWindow.usage.pricesTitle"), ui.ModalSpec{Width: pricesDialogWidth, NoClose: d.saving}, func() {
-		ui.Column(c).FillWidth().Gap(12).Children(func() {
-			ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.pricesHelp")).FontSize(12).Color(p.muted).LineHeight(18).FillWidth()
+	closed := ui.Modal(&open, i18n.Shared(w.lang, "desktop.aiWindow.usage.pricesTitle"), ui.ModalSpec{Width: pricesDialogWidth, NoClose: d.saving}, func() {
+		ui.Column().FillWidth().Gap(12).Children(func() {
+			ui.Wrap(i18n.Shared(w.lang, "desktop.aiWindow.usage.pricesHelp")).FontSize(12).Color(p.muted).LineHeight(18).FillWidth()
 			if d.edit == nil {
-				w.pricesAgents(c.Part("agents"))
+				ui.Part("agents")
+				w.pricesAgents()
 			}
 			if !agent.Usage.CustomPrices {
-				ui.Wrap(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.pricesUnsupported", map[string]string{"agent": m.agentName(d.agent)})).
+				ui.Wrap(i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.pricesUnsupported", map[string]string{"agent": m.agentName(d.agent)})).
 					FontSize(12).Color(p.fg2).LineHeight(18).FillWidth()
 			}
 			if d.edit != nil {
-				w.priceForm(c.Part("form"), d.edit)
+				ui.Part("form")
+				w.priceForm(d.edit)
 			} else {
-				w.priceList(c.Part("list"), agent)
+				ui.Part("list")
+				w.priceList(agent)
 			}
 			if d.err != "" {
-				w.noticeBanner(c.Part("error"), d.err, func() { d.err = "" })
+				ui.Part("error")
+				w.noticeBanner(d.err, func() { d.err = "" })
 			}
 		})
 	}, func() {
 		if d.edit == nil {
-			if w.textButton(c.Part("close"), i18n.Shared(w.lang, "desktop.aiWindow.usage.pricesClose"), gfx.Icon{}, buttonGhost, d.saving) {
-				c.After(func() {
+			ui.Part("close")
+			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.usage.pricesClose"), gfx.Icon{}, buttonGhost, d.saving) {
+				ui.After(func() {
 					if !d.saving {
 						d.open = false
 					}
@@ -184,20 +193,22 @@ func (w *window) pricesDialog(c ui.C) {
 			}
 			return
 		}
-		if w.textButton(c.Part("back"), i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, d.saving) {
-			c.After(func() {
+		ui.Part("back")
+		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, d.saving) {
+			ui.After(func() {
 				if !d.saving {
 					d.edit, d.err = nil, ""
 				}
 			})
 		}
 		_, valid := d.edit.price()
-		if w.textButton(c.Part("save"), i18n.Shared(w.lang, "desktop.aiWindow.save"), gfx.Icon{}, buttonPrimary, d.saving || !valid) {
-			c.After(m.savePrice)
+		ui.Part("save")
+		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.save"), gfx.Icon{}, buttonPrimary, d.saving || !valid) {
+			ui.After(m.savePrice)
 		}
 	})
 	if closed && !d.saving {
-		c.After(func() {
+		ui.After(func() {
 			if !d.saving {
 				d.open = false
 			}
@@ -206,7 +217,7 @@ func (w *window) pricesDialog(c ui.C) {
 }
 
 // pricesAgents are the agents the dialog can show the prices of.
-func (w *window) pricesAgents(c ui.C) {
+func (w *window) pricesAgents() {
 	m := w.model
 	d := &m.pricing.prices
 	list := m.agents()
@@ -221,48 +232,53 @@ func (w *window) pricesAgents(c ui.C) {
 			chosen = i
 		}
 	}
-	if picked, changed := w.segmentedDisabled(c, options, chosen, d.saving); changed {
+	if picked, changed := w.segmentedDisabled(options, chosen, d.saving); changed {
 		key := list[picked].Key
-		c.After(func() { m.choosePricesAgent(key) })
+		ui.After(func() { m.choosePricesAgent(key) })
 	}
 }
 
 // priceList lists the models of the dialog's agent: what each cost so far and the price the user
 // set for it, with the buttons that edit and remove it, and the one that prices another model.
-func (w *window) priceList(c ui.C, agent Agent) {
+func (w *window) priceList(agent Agent) {
 	p := &w.pal
 	m := w.model
 	d := &m.pricing.prices
 	switch {
 	case d.err != "" && !d.answered:
 		key := d.agent
-		w.errorBanner(c.Part("error"), d.err, func() { m.choosePricesAgent(key) })
+		ui.Part("error")
+		w.errorBanner(d.err, func() { m.choosePricesAgent(key) })
 		return
 	case !d.answered:
-		ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.pricesLoading")).FontSize(12).Color(p.muted)
+		ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.usage.pricesLoading")).FontSize(12).Color(p.muted)
 		return
 	}
 	models := m.priceModels()
 	prices := m.pricing.userPrices(d.agent)
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
+	ui.Column().FillWidth().Gap(8).Children(func() {
 		if len(models) == 0 {
-			ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.pricesEmpty")).FontSize(12).Color(p.fg2).LineHeight(18).FillWidth()
+			ui.Wrap(i18n.Shared(w.lang, "desktop.aiWindow.usage.pricesEmpty")).FontSize(12).Color(p.fg2).LineHeight(18).FillWidth()
 		} else {
-			w.card(c.Part("models")).Children(func() {
+			ui.Part("models")
+			w.card().Children(func() {
 				var keys rowkey.Keys
 				for i, model := range models {
 					if i > 0 {
-						w.rule(c.KeyInt(i))
+						ui.KeyInt(i)
+						w.rule()
 					}
 					price, set := prices[model]
-					w.priceRow(c.Key(keys.Next("model\x00"+model)), agent, model, w.modelSummary(model), price, set)
+					ui.Key(keys.Next("model\x00" + model))
+					w.priceRow(agent, model, w.modelSummary(model), price, set)
 				}
 			})
 		}
 		if agent.Usage.CustomPrices {
-			ui.Row(c.Part("add")).FillWidth().Children(func() {
-				if w.textButton(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.priceAdd"), icons.Plus, buttonGhost, d.saving) {
-					c.After(func() { m.editPrice("") })
+			ui.Part("add")
+			ui.Row().FillWidth().Children(func() {
+				if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.usage.priceAdd"), icons.Plus, buttonGhost, d.saving) {
+					ui.After(func() { m.editPrice("") })
 				}
 			})
 		}
@@ -281,27 +297,29 @@ func (w *window) modelSummary(model string) *agents.Summary {
 
 // priceRow is one model of the dialog: its name, where its price comes from, what its requests
 // cost so far, and the buttons that edit the price and remove the one the user set.
-func (w *window) priceRow(c ui.C, agent Agent, model string, s *agents.Summary, price agents.Price, set bool) {
+func (w *window) priceRow(agent Agent, model string, s *agents.Summary, price agents.Price, set bool) {
 	p := &w.pal
 	m := w.model
 	saving := m.pricing.prices.saving
-	ui.Row(c).FillWidth().PadSides(9, 12, 9, 12).Gap(10).Items(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Text(c, model).FontSize(12.5).Weight(gfx.WeightMedium).Color(p.fg).Mono().Ellipsis().FillWidth()
+	ui.Row().FillWidth().PadSides(9, 12, 9, 12).Gap(10).Items(ui.Center).Children(func() {
+		ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
+			ui.Text(model).FontSize(12.5).Weight(gfx.WeightMedium).Color(p.fg).Mono().Ellipsis().FillWidth()
 			line, ink := w.priceSource(s, price, set)
-			ui.Text(c, line).FontSize(11.5).Color(ink).Ellipsis().FillWidth()
+			ui.Text(line).FontSize(11.5).Color(ink).Ellipsis().FillWidth()
 		})
 		if s != nil && s.Cost != nil && s.Cost.PricedCalls > 0 {
-			ui.Text(c, w.money(s.Cost.USD)).FontSize(12).Weight(gfx.WeightMedium).Color(p.green).Shrink(0)
+			ui.Text(w.money(s.Cost.USD)).FontSize(12).Weight(gfx.WeightMedium).Color(p.green).Shrink(0)
 		}
 		if !agent.Usage.CustomPrices {
 			return
 		}
-		if w.iconButton(c.Part("edit"), icons.Pencil, i18n.Shared(w.lang, "desktop.aiWindow.usage.priceEdit"), saving) {
-			c.After(func() { m.editPrice(model) })
+		ui.Part("edit")
+		if w.iconButton(icons.Pencil, i18n.Shared(w.lang, "desktop.aiWindow.usage.priceEdit"), saving) {
+			ui.After(func() { m.editPrice(model) })
 		}
-		if set && w.iconButton(c.Part("remove"), icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.usage.priceRemove"), saving) {
-			c.After(func() { m.removePrice(model) })
+		ui.Part("remove")
+		if set && w.iconButton(icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.usage.priceRemove"), saving) {
+			ui.After(func() { m.removePrice(model) })
 		}
 	})
 }
@@ -372,40 +390,46 @@ func (w *window) priceFieldHint(field priceField) string {
 
 // priceForm is the form of one model's price: the model's name when the user names it, and its
 // prices in US dollars per million tokens, two to a row.
-func (w *window) priceForm(c ui.C, e *priceEdit) {
+func (w *window) priceForm(e *priceEdit) {
 	p := &w.pal
 	saving := w.model.pricing.prices.saving
-	ui.Column(c).FillWidth().Gap(12).Children(func() {
+	ui.Column().FillWidth().Gap(12).Children(func() {
 		if e.added {
-			w.field(c.Part("model"), i18n.Shared(w.lang, "desktop.aiWindow.usage.priceModel"), func() {
+			ui.Part("model")
+			w.field(i18n.Shared(w.lang, "desktop.aiWindow.usage.priceModel"), func() {
 				label := i18n.Shared(w.lang, "desktop.aiWindow.usage.priceModel")
-				ui.TextField(c.Part("name"), &e.model, label, i18n.Shared(w.lang, "desktop.aiWindow.usage.priceModelHint")).Disabled(saving).FillWidth().Mono()
+				ui.Part("name")
+				ui.TextField(&e.model, label, i18n.Shared(w.lang, "desktop.aiWindow.usage.priceModelHint")).Disabled(saving).FillWidth().Mono()
 				if e.model != "" && !e.modelValid() {
-					ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.priceModelInvalid")).FontSize(11.5).Color(p.red).FillWidth()
+					ui.Wrap(i18n.Shared(w.lang, "desktop.aiWindow.usage.priceModelInvalid")).FontSize(11.5).Color(p.red).FillWidth()
 				}
 			})
 		} else {
-			ui.Text(c, e.model).FontSize(13).Weight(gfx.WeightSemibold).Color(p.fg).Mono().Ellipsis().FillWidth()
+			ui.Text(e.model).FontSize(13).Weight(gfx.WeightSemibold).Color(p.fg).Mono().Ellipsis().FillWidth()
 		}
 		rows := [][]priceField{{priceInput, priceOutput}, {priceCacheRead, priceCacheWrite}, {priceReasoning}}
 		for i, row := range rows {
-			ui.Row(c.KeyInt(i)).FillWidth().Gap(12).Items(ui.Start).Children(func() {
+			ui.KeyInt(i)
+			ui.Row().FillWidth().Gap(12).Items(ui.Start).Children(func() {
 				for _, field := range row {
-					ui.Column(c.KeyInt(int(field))).Grow(1).Basis(0).MinWidth(0).Children(func() {
+					ui.KeyInt(int(field))
+					ui.Column().Grow(1).Basis(0).MinWidth(0).Children(func() {
 						name := w.priceFieldName(field)
-						w.field(c, name, func() {
-							ui.TextField(c.Part("value"), &e.fields[field], name, w.priceFieldHint(field)).Disabled(saving).FillWidth().Mono()
+						w.field(name, func() {
+							ui.Part("value")
+							ui.TextField(&e.fields[field], name, w.priceFieldHint(field)).Disabled(saving).FillWidth().Mono()
 							if e.fields[field] != "" && !e.fieldValid(field) {
-								ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.priceInvalid")).FontSize(11.5).Color(p.red).FillWidth()
+								ui.Wrap(i18n.Shared(w.lang, "desktop.aiWindow.usage.priceInvalid")).FontSize(11.5).Color(p.red).FillWidth()
 							}
 						})
 					})
 				}
 				if len(row) == 1 {
-					ui.Column(c.Part("pad")).Grow(1).Basis(0).MinWidth(0)
+					ui.Part("pad")
+					ui.Column().Grow(1).Basis(0).MinWidth(0)
 				}
 			})
 		}
-		ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.priceUnit")).FontSize(11.5).Color(p.faint).LineHeight(16).FillWidth()
+		ui.Wrap(i18n.Shared(w.lang, "desktop.aiWindow.usage.priceUnit")).FontSize(11.5).Color(p.faint).LineHeight(16).FillWidth()
 	})
 }

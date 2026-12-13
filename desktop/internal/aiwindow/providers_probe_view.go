@@ -26,13 +26,14 @@ var presetKinds = []string{agents.PresetVendor, agents.PresetRelay, agents.Prese
 // presetList offers the presets the agent's plugin lists to start a new provider from, grouped by
 // kind in the plugin's order, and after them a provider the user describes. Presets of no kind,
 // such as one for each protocol the agent speaks, are one list without a heading.
-func (w *window) presetList(c ui.C, owner agents.ProvidersAgent) {
+func (w *window) presetList(owner agents.ProvidersAgent) {
 	p := &w.pal
 	m := w.model
-	ui.Column(c).FillWidth().Gap(10).Children(func() {
-		ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.providers.preset.note")).FontSize(12).Color(p.fg2).LineHeight(17).FillWidth()
-		ui.Scroll(c.Part("list")).Scrollbars().FillWidth().MaxHeight(presetListHeight).Radius(8).Border(1, p.line).Children(func() {
-			ui.Column(c).FillWidth().Pad(4).Gap(1).Children(func() {
+	ui.Column().FillWidth().Gap(10).Children(func() {
+		ui.Wrap(i18n.Shared(w.lang, "desktop.aiWindow.providers.preset.note")).FontSize(12).Color(p.fg2).LineHeight(17).FillWidth()
+		ui.Part("list")
+		ui.Scroll().Scrollbars().FillWidth().MaxHeight(presetListHeight).Radius(8).Border(1, p.line).Children(func() {
+			ui.Column().FillWidth().Pad(4).Gap(1).Children(func() {
 				// The plugin names the presets; an ID it gives twice must not make two rows of one key.
 				var keys rowkey.Keys
 				headings := presetHeadings(owner.Presets)
@@ -43,21 +44,24 @@ func (w *window) presetList(c ui.C, owner agents.ProvidersAgent) {
 							continue
 						}
 						if first && headings {
-							ui.Row(c.Key("kind:"+kind)).FillWidth().PadSides(6, 8, 2, 8).Children(func() {
-								ui.Text(c, w.presetKindText(kind)).FontSize(11).Weight(gfx.WeightMedium).Color(p.faint)
+							ui.Key("kind:" + kind)
+							ui.Row().FillWidth().PadSides(6, 8, 2, 8).Children(func() {
+								ui.Text(w.presetKindText(kind)).FontSize(11).Weight(gfx.WeightMedium).Color(p.faint)
 							})
 						}
 						first = false
 						id := preset.ID
-						if w.presetRow(c.Key(keys.Next(id)), preset) {
-							c.After(func() { m.choosePreset(id) })
+						ui.Key(keys.Next(id))
+						if w.presetRow(preset) {
+							ui.After(func() { m.choosePreset(id) })
 						}
 					}
 				}
 			})
 		})
-		if w.textButton(c.Part("custom"), i18n.Shared(w.lang, "desktop.aiWindow.providers.preset.custom"), icons.Plus, buttonGhost, false) {
-			c.After(func() { m.choosePreset("") })
+		ui.Part("custom")
+		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.providers.preset.custom"), icons.Plus, buttonGhost, false) {
+			ui.After(func() { m.choosePreset("") })
 		}
 	})
 }
@@ -92,27 +96,27 @@ func (w *window) presetKindText(kind string) string {
 
 // presetRow is one preset of the list: its name, what the plugin says of it and where it is
 // reached. It reports a click.
-func (w *window) presetRow(c ui.C, preset agents.ProviderPreset) bool {
+func (w *window) presetRow(preset agents.ProviderPreset) bool {
 	p := &w.pal
 	name := preset.Name
 	if name == "" {
 		name = preset.ID
 	}
-	row := ui.ButtonBase(c, name).FillWidth().Shrink(0).PadSides(6, 8, 6, 8).Gap(10).Radius(6).Items(ui.Center).
+	row := ui.ButtonBase(name).FillWidth().Shrink(0).PadSides(6, 8, 6, 8).Gap(10).Radius(6).Items(ui.Center).
 		Hover(ui.Look{}.Background(p.pill)).Pressed(ui.Look{}.Background(p.pillHover)).Focus(w.focusRing())
 	row.Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, name).FontSize(12.5).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis()
+		ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+			ui.Text(name).FontSize(12.5).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis()
 			if preset.Description != "" {
-				ui.Text(c, preset.Description).FontSize(11.5).Color(p.muted).Ellipsis()
+				ui.Text(preset.Description).FontSize(11.5).Color(p.muted).Ellipsis()
 			}
 		})
 		if preset.BaseURL == "" {
 			// Words, not an address: the monospaced face is for what the user would type.
-			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.providers.preset.ownAddress")).FontSize(11).Color(p.faint).Shrink(0)
+			ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.providers.preset.ownAddress")).FontSize(11).Color(p.faint).Shrink(0)
 			return
 		}
-		ui.Text(c, preset.BaseURL).FontSize(11).Mono().Color(p.faint).Ellipsis().Shrink(1).MinWidth(0).MaxWidth(220)
+		ui.Text(preset.BaseURL).FontSize(11).Mono().Color(p.faint).Ellipsis().Shrink(1).MinWidth(0).MaxWidth(220)
 	})
 	return row.Clicked()
 }
@@ -120,7 +124,7 @@ func (w *window) presetRow(c ui.C, preset agents.ProviderPreset) bool {
 // presetNote says, over the fields of a new provider, which preset filled them in, with the way
 // back to the presets and, when the preset names one, the page where the user makes a key. The
 // page opens in the browser on the click and never by itself.
-func (w *window) presetNote(c ui.C, d *providerDialog) {
+func (w *window) presetNote(d *providerDialog) {
 	p := &w.pal
 	m := w.model
 	preset, chosen := m.presetOf(d.agent, d.preset)
@@ -128,23 +132,25 @@ func (w *window) presetNote(c ui.C, d *providerDialog) {
 	if chosen {
 		text = i18n.SharedFormat(w.lang, "desktop.aiWindow.providers.preset.from", map[string]string{"name": preset.Name})
 	}
-	ui.Column(c).FillWidth().PadSides(8, 8, 8, 12).Gap(4).Radius(10).Background(p.card2).Children(func() {
-		ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-			ui.Text(c, text).FontSize(12).Color(p.fg).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+	ui.Column().FillWidth().PadSides(8, 8, 8, 12).Gap(4).Radius(10).Background(p.card2).Children(func() {
+		ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+			ui.Text(text).FontSize(12).Color(p.fg).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+			ui.Part("keys")
 			if chosen && preset.KeysURL != "" && m.opts.OpenURL != nil && strings.HasPrefix(preset.KeysURL, "https://") &&
-				w.textButton(c.Part("keys"), i18n.Shared(w.lang, "desktop.aiWindow.providers.preset.keys"), icons.ExternalLink, buttonGhost, false) {
+				w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.providers.preset.keys"), icons.ExternalLink, buttonGhost, false) {
 				address := preset.KeysURL
-				c.After(func() { m.openLink(address) })
+				ui.After(func() { m.openLink(address) })
 			}
-			if w.textButton(c.Part("change"), i18n.Shared(w.lang, "desktop.aiWindow.providers.preset.change"), gfx.Icon{}, buttonGhost, false) {
-				c.After(m.choosePresets)
+			ui.Part("change")
+			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.providers.preset.change"), gfx.Icon{}, buttonGhost, false) {
+				ui.After(m.choosePresets)
 			}
 		})
 		if chosen && preset.Description != "" {
-			ui.Wrap(c, preset.Description).FontSize(11.5).Color(p.muted).LineHeight(16).FillWidth()
+			ui.Wrap(preset.Description).FontSize(11.5).Color(p.muted).LineHeight(16).FillWidth()
 		}
 		if chosen && preset.KeyOptional {
-			ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.providers.preset.keyOptional")).FontSize(11.5).Color(p.muted).LineHeight(16).FillWidth()
+			ui.Wrap(i18n.Shared(w.lang, "desktop.aiWindow.providers.preset.keyOptional")).FontSize(11.5).Color(p.muted).LineHeight(16).FillWidth()
 		}
 	})
 }
@@ -152,28 +158,32 @@ func (w *window) presetNote(c ui.C, d *providerDialog) {
 // providerHeadersField edits the request headers of a provider whose plugin saves them: a name
 // and a value on each line. A value is typed as a password and never shown; a header the provider
 // has says in its blank field where its value comes from, and leaving the field blank keeps it.
-func (w *window) providerHeadersField(c ui.C, d *providerDialog) {
+func (w *window) providerHeadersField(d *providerDialog) {
 	p := &w.pal
 	label := i18n.Shared(w.lang, "desktop.aiWindow.providers.headersField")
 	nameLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.headerName")
 	valueLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.variableValue")
-	ui.Column(c).FillWidth().Gap(5).Children(func() {
-		ui.Row(c).FillWidth().Gap(4).Items(ui.Center).Children(func() {
-			ui.Text(c, label).FontSize(11.5).Weight(gfx.WeightMedium).Color(p.fg2)
-			w.infoButton(c.Part("help"), i18n.Shared(w.lang, "desktop.aiWindow.providers.headersHelp"))
-			ui.Spacer(c)
-			if w.textButton(c.Part("add"), i18n.Shared(w.lang, "desktop.aiWindow.library.servers.addHeader"), icons.Plus, buttonGhost, len(d.headers) >= maxProviderHeaders) {
-				c.After(func() { d.headers = append(d.headers, variableDraft{}) })
+	ui.Column().FillWidth().Gap(5).Children(func() {
+		ui.Row().FillWidth().Gap(4).Items(ui.Center).Children(func() {
+			ui.Text(label).FontSize(11.5).Weight(gfx.WeightMedium).Color(p.fg2)
+			ui.Part("help")
+			w.infoButton(i18n.Shared(w.lang, "desktop.aiWindow.providers.headersHelp"))
+			ui.Spacer()
+			ui.Part("add")
+			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.servers.addHeader"), icons.Plus, buttonGhost, len(d.headers) >= maxProviderHeaders) {
+				ui.After(func() { d.headers = append(d.headers, variableDraft{}) })
 			}
 		})
 		if len(d.headers) == 0 {
-			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.providers.noHeaders")).FontSize(12).Color(p.faint)
+			ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.providers.noHeaders")).FontSize(12).Color(p.faint)
 			return
 		}
 		for i := range d.headers {
 			header := &d.headers[i]
-			ui.Row(c.KeyInt(i)).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-				ui.TextField(c.Part("name"), &header.name, nameLabel, nameLabel).Width(170).Shrink(0).Mono()
+			ui.KeyInt(i)
+			ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+				ui.Part("name")
+				ui.TextField(&header.name, nameLabel, nameLabel).Width(170).Shrink(0).Mono()
 				placeholder := valueLabel
 				if held, ok := d.held[strings.ToLower(strings.TrimSpace(header.name))]; ok {
 					switch {
@@ -183,10 +193,12 @@ func (w *window) providerHeadersField(c ui.C, d *providerDialog) {
 						placeholder = i18n.Shared(w.lang, "desktop.aiWindow.library.servers.valueKept")
 					}
 				}
-				ui.TextField(c.Part("value"), &header.value, valueLabel, placeholder).Secure().Grow(1).MinWidth(0)
+				ui.Part("value")
+				ui.TextField(&header.value, valueLabel, placeholder).Secure().Grow(1).MinWidth(0)
 				at := i
-				if w.iconButton(c.Part("remove"), icons.X, i18n.Shared(w.lang, "desktop.aiWindow.providers.removeHeader"), false) {
-					c.After(func() { d.headers = slices.Delete(d.headers, at, at+1) })
+				ui.Part("remove")
+				if w.iconButton(icons.X, i18n.Shared(w.lang, "desktop.aiWindow.providers.removeHeader"), false) {
+					ui.After(func() { d.headers = slices.Delete(d.headers, at, at+1) })
 				}
 			})
 		}
@@ -196,7 +208,7 @@ func (w *window) providerHeadersField(c ui.C, d *providerDialog) {
 // probeSection has the buttons of the probes the agent's plugin declares, and under them how the
 // latest one went: a line of the host's own words for the result, and the models a list found. A
 // model of the list fills in the dialog's model field when it has one.
-func (w *window) probeSection(c ui.C, owner agents.ProvidersAgent, d *providerDialog) {
+func (w *window) probeSection(owner agents.ProvidersAgent, d *providerDialog) {
 	fetch, test := owner.CanProbe(agents.ProbeFetchModels), owner.CanProbe(agents.ProbeTestConnection)
 	if !fetch && !test {
 		return
@@ -205,68 +217,76 @@ func (w *window) probeSection(c ui.C, owner agents.ProvidersAgent, d *providerDi
 	m := w.model
 	probe := &d.probe
 	running := probe.running != ""
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-			if test && w.textButton(c.Part("test"), i18n.Shared(w.lang, "desktop.aiWindow.providers.probe.test"), icons.Zap, buttonGhost, running) {
-				c.After(func() { m.probeProvider(agents.ProbeTestConnection) })
+	ui.Column().FillWidth().Gap(8).Children(func() {
+		ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+			ui.Part("test")
+			if test && w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.providers.probe.test"), icons.Zap, buttonGhost, running) {
+				ui.After(func() { m.probeProvider(agents.ProbeTestConnection) })
 			}
-			if fetch && w.textButton(c.Part("fetch"), i18n.Shared(w.lang, "desktop.aiWindow.providers.probe.fetch"), icons.Download, buttonGhost, running) {
-				c.After(func() { m.probeProvider(agents.ProbeFetchModels) })
+			ui.Part("fetch")
+			if fetch && w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.providers.probe.fetch"), icons.Download, buttonGhost, running) {
+				ui.After(func() { m.probeProvider(agents.ProbeFetchModels) })
 			}
-			w.infoButton(c.Part("help"), i18n.Shared(w.lang, "desktop.aiWindow.providers.probe.help"))
+			ui.Part("help")
+			w.infoButton(i18n.Shared(w.lang, "desktop.aiWindow.providers.probe.help"))
 		})
 		switch {
 		case running:
-			ui.Row(c.Part("running")).FillWidth().Gap(8).Items(ui.Center).Children(func() {
-				ui.Spinner(c).Size(14, 14)
+			ui.Part("running")
+			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
+				ui.Spinner().Size(14, 14)
 				text := i18n.Shared(w.lang, "desktop.aiWindow.providers.probe.testing")
 				if probe.running == agents.ProbeFetchModels {
 					text = i18n.Shared(w.lang, "desktop.aiWindow.providers.probe.fetching")
 				}
-				ui.Text(c, text).FontSize(12).Color(p.muted)
+				ui.Text(text).FontSize(12).Color(p.muted)
 			})
 		case probe.err != "":
-			w.probeLine(c.Part("refused"), false, w.failureText(probe.err))
+			ui.Part("refused")
+			w.probeLine(false, w.failureText(probe.err))
 		case probe.result != nil:
 			result := *probe.result
 			ok := result.Category == agents.ProbeOK
-			w.probeLine(c.Part("result"), ok, probeResultText(w.lang, result))
+			ui.Part("result")
+			w.probeLine(ok, probeResultText(w.lang, result))
 			if ok && probe.kind == agents.ProbeFetchModels {
-				w.probedModels(c.Part("models"), d)
+				ui.Part("models")
+				w.probedModels(d)
 			}
 		}
 	})
 }
 
 // probeLine is how a probe went, on one line: a mark for whether it went well, and the words.
-func (w *window) probeLine(c ui.C, ok bool, text string) {
+func (w *window) probeLine(ok bool, text string) {
 	p := &w.pal
 	icon, color, background := icons.CircleAlert, p.red, p.redSoft
 	if ok {
 		icon, color, background = icons.CircleCheck, p.green, p.card2
 	}
-	ui.Row(c).FillWidth().PadSides(8, 8, 8, 12).Gap(8).Radius(10).Background(background).Items(ui.Center).Children(func() {
-		ui.Icon(c, icon).Size(14, 14).Color(color).Shrink(0)
-		ui.Wrap(c, text).FontSize(12).Color(p.fg).LineHeight(17).Grow(1).Shrink(1).MinWidth(0)
+	ui.Row().FillWidth().PadSides(8, 8, 8, 12).Gap(8).Radius(10).Background(background).Items(ui.Center).Children(func() {
+		ui.Icon(icon).Size(14, 14).Color(color).Shrink(0)
+		ui.Wrap(text).FontSize(12).Color(p.fg).LineHeight(17).Grow(1).Shrink(1).MinWidth(0)
 	})
 }
 
 // probedModels lists the models the provider serves, as the latest probe found them. In a dialog
 // with a model field a click puts the model there; elsewhere the list is only to read.
-func (w *window) probedModels(c ui.C, d *providerDialog) {
+func (w *window) probedModels(d *providerDialog) {
 	p := &w.pal
 	models := d.probe.models
-	ui.Column(c).FillWidth().Gap(6).Children(func() {
+	ui.Column().FillWidth().Gap(6).Children(func() {
 		note := i18n.SharedFormat(w.lang, "desktop.aiWindow.providers.probe.models", map[string]string{"count": strconv.Itoa(len(models))})
 		if d.keptByLithe && len(models) > 0 {
 			note += i18n.Shared(w.lang, "desktop.aiWindow.providers.probe.modelsPick")
 		}
-		ui.Wrap(c, note).FontSize(11.5).Color(p.muted).LineHeight(16).FillWidth()
+		ui.Wrap(note).FontSize(11.5).Color(p.muted).LineHeight(16).FillWidth()
 		if len(models) == 0 {
 			return
 		}
-		ui.Scroll(c.Part("list")).Scrollbars().FillWidth().MaxHeight(probedModelHeight).Radius(8).Border(1, p.line).Children(func() {
-			ui.Column(c).FillWidth().Pad(4).Gap(1).Children(func() {
+		ui.Part("list")
+		ui.Scroll().Scrollbars().FillWidth().MaxHeight(probedModelHeight).Radius(8).Border(1, p.line).Children(func() {
+			ui.Column().FillWidth().Pad(4).Gap(1).Children(func() {
 				var keys rowkey.Keys
 				for _, model := range models {
 					id := model.ID
@@ -279,16 +299,18 @@ func (w *window) probedModels(c ui.C, d *providerDialog) {
 						label = model.Name + "  " + id
 					}
 					if !d.keptByLithe {
-						ui.Row(c.Key(keys.Next(id))).FillWidth().Height(26).Shrink(0).PadX(8).Gap(8).Items(ui.Center).Children(func() {
-							ui.Text(c, label).FontSize(12).Mono().Color(p.fg).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+						ui.Key(keys.Next(id))
+						ui.Row().FillWidth().Height(26).Shrink(0).PadX(8).Gap(8).Items(ui.Center).Children(func() {
+							ui.Text(label).FontSize(12).Mono().Color(p.fg).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
 							if note != "" {
-								ui.Text(c, note).FontSize(11).Color(p.faint).Shrink(0)
+								ui.Text(note).FontSize(11).Color(p.faint).Shrink(0)
 							}
 						})
 						continue
 					}
-					if w.menuRow(c.Key(keys.Next(id)), label, strings.TrimSpace(d.model) == id, nil, note) {
-						c.After(func() { d.model = id })
+					ui.Key(keys.Next(id))
+					if w.menuRow(label, strings.TrimSpace(d.model) == id, nil, note) {
+						ui.After(func() { d.model = id })
 					}
 				}
 			})

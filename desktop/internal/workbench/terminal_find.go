@@ -7,7 +7,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/termview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/workbench/terminalui"
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/ui"
 )
 
 // terminalFindMaxQuery bounds, in characters, the query a selection fills Find with, so a
@@ -66,9 +65,9 @@ func (f *terminalFind) openingSelection(view *termview.View) string {
 
 // terminalFindBar declares the Find bar over a terminal while it is open: the query,
 // the match count, previous and next, and close. Typing searches again.
-func (a *App) terminalFindBar(c ui.C, t *terminal) {
+func (a *App) terminalFindBar(t *terminal) {
 	style := terminalui.FindStyle{Panel: a.colors.Panel, Subtle: a.colors.Subtle, FontSize: a.theme.Metrics.FontSizeS}
-	t.find.bar.Draw(c, t.id, t.view, &a.text.Terminal, style, func() { a.closeTerminalFind(t) })
+	t.find.bar.Draw(t.id, t.view, &a.text.Terminal, style, func() { a.closeTerminalFind(t) })
 }
 
 // closeTerminalFind hides the bar, drops its selection and gives the keyboard back

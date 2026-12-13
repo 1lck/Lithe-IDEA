@@ -9,25 +9,27 @@ import (
 
 // consolePage edits the application's decoding preference. Core owns the encodings and
 // automatic candidates; opening the page reads the snapshot without changing settings.
-func (w *window) consolePage(c ui.C) {
+func (w *window) consolePage() {
 	language := w.marketLanguage()
 	encodings, known := w.consoleEncodings()
-	w.pageScroll(c, pageConsole, func() {
-		w.card(c, i18n.Shared(language, "desktop.consoleSettings.outputCard"), "", func() {
+	w.pageScroll(pageConsole, func() {
+		w.card(i18n.Shared(language, "desktop.consoleSettings.outputCard"), "", func() {
 			title := i18n.Shared(language, "desktop.consoleSettings.encoding")
-			w.settingsRow(c.Part("encoding-row"), title, i18n.Shared(language, "desktop.consoleSettings.encodingHelp"), func() {
+			ui.Part("encoding-row")
+			w.settingsRow(title, i18n.Shared(language, "desktop.consoleSettings.encodingHelp"), func() {
 				choices := make([]string, 1, len(encodings.Choices)+1)
 				for _, encoding := range encodings.Choices {
 					choices = append(choices, encoding.ID)
 				}
 				value := w.sess.values.ConsoleEncoding
-				if ui.Select(c.Part("encoding"), &value, choices, w.consoleEncodingLabel).FillWidth().Label(title).
+				ui.Part("encoding")
+				if ui.Select(&value, choices, w.consoleEncodingLabel).FillWidth().Label(title).
 					Disabled(!known || encodings.Error != "").Changed() {
 					w.setConsoleEncoding(value, false)
 				}
 			})
 			if encodings.Error != "" {
-				ui.Wrap(c, encodings.Error).FontSize(12).Color(w.pal.danger)
+				ui.Wrap(encodings.Error).FontSize(12).Color(w.pal.danger)
 			}
 		})
 	})

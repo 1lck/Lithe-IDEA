@@ -5,7 +5,6 @@ import (
 	"strconv"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/gitmetadata"
-	"github.com/vivaui/viva/ui"
 )
 
 // branchRead is what one read of the recent projects' branches found.
@@ -21,7 +20,7 @@ func (a *App) refreshWelcomeBranches() { a.welcome.branchRevision++ }
 // collectWelcomeBranches declares the branch read of the recent projects and
 // applies what it finished. It runs at the start of every paint of the start
 // screen and never performs filesystem IO on the window thread.
-func (a *App) collectWelcomeBranches(c ui.C) {
+func (a *App) collectWelcomeBranches() {
 	w := &a.welcome
 	if w.branchesFx == nil {
 		w.branchesFx = newKeyedEffect(func(ctx context.Context, paths []string) (branchRead, error) {
@@ -49,7 +48,7 @@ func (a *App) collectWelcomeBranches(c ui.C) {
 	if len(paths) == 0 {
 		w.branches = nil
 	} else {
-		w.branchesFx.declare(c, strconv.Itoa(w.branchRevision), paths)
+		w.branchesFx.declare(strconv.Itoa(w.branchRevision), paths)
 	}
 	if read, err, ok := w.branchesFx.take(); ok && err == nil {
 		w.branches = read.branches

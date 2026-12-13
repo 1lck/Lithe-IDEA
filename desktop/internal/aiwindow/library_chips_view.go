@@ -19,7 +19,7 @@ var chipMotion = gfx.Motion{Duration: 150 * time.Millisecond, Easing: gfx.EaseOu
 // when they fan out to be read and clicked; the stack takes the room of the fanned switches, so
 // the row does not move. An agent whose plugin does not ask to change its files has none; the note
 // over the page names it. name is what the item is named by in a change (a hook's ID).
-func (w *window) chips(c ui.C, category itemCategory, name, item string, states map[string]string, click func(agent, state string)) {
+func (w *window) chips(category itemCategory, name, item string, states map[string]string, click func(agent, state string)) {
 	p := &w.pal
 	l := &w.model.library
 	var shown []agents.LibraryAgent
@@ -31,10 +31,10 @@ func (w *window) chips(c ui.C, category itemCategory, name, item string, states 
 	if len(shown) == 0 {
 		return
 	}
-	ui.Row(c).Shrink(0).Gap(6).Items(ui.Center).Children(func() {
-		stack := c.Part("stack")
-		group := ui.Row(stack).Shrink(0).Height(chipSize).Gap(chipFan).Items(ui.Center).
-			HitWith(ui.ID(stack), "", gfx.HitOptions{Presentational: true})
+	ui.Row().Shrink(0).Gap(6).Items(ui.Center).Children(func() {
+		ui.Part("stack")
+		group := ui.Row().Shrink(0).Height(chipSize).Gap(chipFan).Items(ui.Center).
+			HitWith(ui.ID(), "", gfx.HitOptions{Presentational: true})
 		chips := make([]ui.Box, 0, len(shown))
 		group.Children(func() {
 			for i, agent := range shown {
@@ -54,11 +54,12 @@ func (w *window) chips(c ui.C, category itemCategory, name, item string, states 
 				default:
 					tip, usable = w.chipTip(category, agent, state, "")
 				}
-				chip := w.chip(stack.KeyInt(i), agent.Agent, state, tip, !usable || l.busy(item))
+				ui.KeyInt(i)
+				chip := w.chip(agent.Agent, state, tip, !usable || l.busy(item))
 				chips = append(chips, chip)
 				if chip.Clicked() {
 					key := agent.Agent
-					c.After(func() { click(key, state) })
+					ui.After(func() { click(key, state) })
 				}
 			}
 		})
@@ -82,17 +83,18 @@ func (w *window) chips(c ui.C, category itemCategory, name, item string, states 
 		}
 		label := i18n.Shared(w.lang, "desktop.aiWindow.library.all")
 		disabled := len(changes) == 0 || l.busy(item)
-		all := ui.ButtonBase(c.Part("all"), tip).Height(chipSize).Shrink(0).PadX(7).Radius(7).Center().Tooltip(tip).
+		ui.Part("all")
+		all := ui.ButtonBase(tip).Height(chipSize).Shrink(0).PadX(7).Radius(7).Center().Tooltip(tip).
 			Focus(w.focusRing()).Disabled(disabled).
 			Hover(ui.Look{}.Background(p.pill)).Pressed(ui.Look{}.Background(p.pillHover))
 		all.Children(func() {
-			text := ui.Text(c, label).FontSize(11.5).Weight(gfx.WeightMedium).Color(p.fg2)
+			text := ui.Text(label).FontSize(11.5).Weight(gfx.WeightMedium).Color(p.fg2)
 			if disabled {
 				text.Color(p.faint)
 			}
 		})
 		if all.Clicked() {
-			c.After(func() { w.model.applyAll(item, changes) })
+			ui.After(func() { w.model.applyAll(item, changes) })
 		}
 	})
 }
@@ -101,10 +103,10 @@ func (w *window) chips(c ui.C, category itemCategory, name, item string, states 
 // faded when it is off, ringed in amber when the agent holds a different item of the name. A ring
 // of the card's color cuts it off from the switch it lies over while they are stacked. It returns
 // the switch, whose click and state the row reads.
-func (w *window) chip(c ui.C, key, state, tip string, disabled bool) ui.Box {
+func (w *window) chip(key, state, tip string, disabled bool) ui.Box {
 	p := &w.pal
 	on := state == agents.ItemOn
-	button := ui.ButtonBase(c, tip).Size(chipSize, chipSize).Shrink(0).Radius(7).Center().Tooltip(tip).
+	button := ui.ButtonBase(tip).Size(chipSize, chipSize).Shrink(0).Radius(7).Center().Tooltip(tip).
 		Focus(w.focusRing()).Disabled(disabled).Ring(1.5, p.card)
 	switch {
 	case on:
@@ -118,7 +120,7 @@ func (w *window) chip(c ui.C, key, state, tip string, disabled bool) ui.Box {
 		button = button.Hover(ui.Look{}.Background(p.pillHover)).Pressed(ui.Look{}.Background(p.pillHover))
 	}
 	button.Children(func() {
-		icon := ui.Icon(c, w.agentGlyph(key)).Size(14, 14).Shrink(0)
+		icon := ui.Icon(w.agentGlyph(key)).Size(14, 14).Shrink(0)
 		switch {
 		case on:
 			icon.Color(p.fg)

@@ -97,17 +97,18 @@ type viewerBar struct {
 }
 
 // viewerToolbar declares the bar over a viewer and the line under it.
-func (a *App) viewerToolbar(c ui.C, bar viewerBar) {
+func (a *App) viewerToolbar(bar viewerBar) {
 	language := a.language()
-	ui.Row(c.Part("viewer-bar")).FillWidth().Height(34).Shrink(0).PadX(12).Gap(8).Items(ui.Center).Background(a.colors.Panel).Children(func() {
-		ui.Icon(c, fileicons.ForFile(bar.name, a.colors.Dark)).Size(14, 14).Shrink(0)
-		ui.Text(c, bar.name).FontSize(12).Weight(gfx.WeightMedium).Color(a.colors.Text).Shrink(1).MinWidth(0).Ellipsis()
+	ui.Part("viewer-bar")
+	ui.Row().FillWidth().Height(34).Shrink(0).PadX(12).Gap(8).Items(ui.Center).Background(a.colors.Panel).Children(func() {
+		ui.Icon(fileicons.ForFile(bar.name, a.colors.Dark)).Size(14, 14).Shrink(0)
+		ui.Text(bar.name).FontSize(12).Weight(gfx.WeightMedium).Color(a.colors.Text).Shrink(1).MinWidth(0).Ellipsis()
 		if bar.info != "" {
-			ui.Text(c, bar.info).FontSize(12).Color(a.colors.Subtle).Shrink(2).MinWidth(0).Ellipsis()
+			ui.Text(bar.info).FontSize(12).Color(a.colors.Subtle).Shrink(2).MinWidth(0).Ellipsis()
 		}
-		ui.Row(c).Grow(1).MinWidth(0)
+		ui.Row().Grow(1).MinWidth(0)
 		if bar.zoom != nil && bar.zoom.known() {
-			a.viewerZoom(c, *bar.zoom, bar.zoomTo)
+			a.viewerZoom(*bar.zoom, bar.zoomTo)
 		}
 		if bar.actions != nil {
 			bar.actions()
@@ -115,69 +116,75 @@ func (a *App) viewerToolbar(c ui.C, bar viewerBar) {
 		if bar.path == "" {
 			return
 		}
-		if ui.Button(c.Part("open"), i18n.Shared(language, "desktop.viewer.openExternally")).Ghost().Small().Shrink(0).Clicked() {
+		ui.Part("open")
+		if ui.Button(i18n.Shared(language, "desktop.viewer.openExternally")).Ghost().Small().Shrink(0).Clicked() {
 			path := bar.path
-			c.After(func() {
+			ui.After(func() {
 				if err := app.OpenPath(path); err != nil {
 					a.operationFailed("open_externally", documentLogError(err))
 					a.notifyError(i18n.SharedFormat(language, "desktop.viewer.openFailed", map[string]string{"reason": err.Error()}))
 				}
 			})
 		}
-		if a.viewerIconButton(c.Part("reveal"), revealLabel(language), icons.Folder) {
+		ui.Part("reveal")
+		if a.viewerIconButton(revealLabel(language), icons.Folder) {
 			path := bar.path
-			c.After(func() { a.revealPath(path) })
+			ui.After(func() { a.revealPath(path) })
 		}
-		if a.viewerIconButton(c.Part("close"), i18n.Shared(language, "desktop.viewer.close"), icons.X) && bar.close != nil {
-			c.After(bar.close)
+		ui.Part("close")
+		if a.viewerIconButton(i18n.Shared(language, "desktop.viewer.close"), icons.X) && bar.close != nil {
+			ui.After(bar.close)
 		}
 	})
-	ui.Row(c).FillWidth().Height(1).Shrink(0).Background(a.colors.Line)
+	ui.Row().FillWidth().Height(1).Shrink(0).Background(a.colors.Line)
 }
 
 // viewerZoom declares the zoom buttons of the bar: zoom out, the percentage, which resets the zoom
 // to 100%, and zoom in.
-func (a *App) viewerZoom(c ui.C, zoom imageZoom, zoomTo func(zoomRequest)) {
+func (a *App) viewerZoom(zoom imageZoom, zoomTo func(zoomRequest)) {
 	language := a.language()
-	if a.viewerIconButton(c.Part("zoom-out"), i18n.Shared(language, "desktop.viewer.zoomOut"), icons.ZoomOut) {
+	ui.Part("zoom-out")
+	if a.viewerIconButton(i18n.Shared(language, "desktop.viewer.zoomOut"), icons.ZoomOut) {
 		zoomTo(zoomRequest{by: -imageZoomStep})
 	}
-	k := c.Part("zoom")
+	ui.Part("zoom")
 	percent := zoomPercent(zoom.shown)
-	button := ui.Row(k).Size(44, 28).Shrink(0).Center().Radius(a.theme.Metrics.RadiusItem()).
-		HitWith(ui.ID(k), i18n.Shared(language, "desktop.viewer.zoom"), gfx.HitOptions{
+	button := ui.Row().Size(44, 28).Shrink(0).Center().Radius(a.theme.Metrics.RadiusItem()).
+		HitWith(ui.ID(), i18n.Shared(language, "desktop.viewer.zoom"), gfx.HitOptions{
 			Role: gfx.RoleButton, Value: percent, Hint: i18n.Shared(language, "desktop.viewer.resetZoomHint"), Cursor: gfx.PointerCursorHand,
 		}).
 		Hover(ui.Look{}.Background(a.colors.Hover)).Pressed(ui.Look{}.Background(a.colors.Active)).
 		Tooltip(i18n.Shared(language, "desktop.viewer.resetZoom"))
 	button.Children(func() {
-		ui.Text(c, percent).FontSize(11).Weight(gfx.WeightMedium).Mono().Color(a.colors.Text)
+		ui.Text(percent).FontSize(11).Weight(gfx.WeightMedium).Mono().Color(a.colors.Text)
 	})
 	if button.Clicked() {
 		zoomTo(zoomRequest{to: 1})
 	}
-	if a.viewerIconButton(c.Part("zoom-in"), i18n.Shared(language, "desktop.viewer.zoomIn"), icons.ZoomIn) {
+	ui.Part("zoom-in")
+	if a.viewerIconButton(i18n.Shared(language, "desktop.viewer.zoomIn"), icons.ZoomIn) {
 		zoomTo(zoomRequest{by: imageZoomStep})
 	}
 }
 
 // viewerIconButton declares one icon button of the bar and reports whether it was clicked.
-func (a *App) viewerIconButton(c ui.C, label string, icon gfx.Icon) bool {
-	return a.viewerIconButtonDisabled(c, label, icon, false)
+func (a *App) viewerIconButton(label string, icon gfx.Icon) bool {
+	return a.viewerIconButtonDisabled(label, icon, false)
 }
 
 // viewerIconButtonDisabled declares one icon button of the bar with an explicit disabled state.
-func (a *App) viewerIconButtonDisabled(c ui.C, label string, icon gfx.Icon, disabled bool) bool {
-	return ui.Button(c, label).Icon(icon).IconOnly().Ghost().Size(shellHideSize, shellHideSize).Shrink(0).Disabled(disabled).Tooltip(label).Clicked()
+func (a *App) viewerIconButtonDisabled(label string, icon gfx.Icon, disabled bool) bool {
+	return ui.Button(label).Icon(icon).IconOnly().Ghost().Size(shellHideSize, shellHideSize).Shrink(0).Disabled(disabled).Tooltip(label).Clicked()
 }
 
 // imageFailure declares what stands for an image that could not be shown: a broken picture,
 // the message, and the file's path.
-func (a *App) imageFailure(c ui.C, path string) {
-	ui.Column(c.Part("image-failed")).Fill().Center().Gap(10).PadX(20).Children(func() {
-		ui.Icon(c, icons.ImageOff).Size(28, 28).Color(a.colors.Subtle)
-		ui.Text(c, i18n.Shared(a.language(), "desktop.viewer.imageFailed")).FontSize(13).Color(a.colors.Text)
-		ui.Paragraph(c, path, 2).FillWidth().FontSize(11).TextCenter().Color(a.colors.Subtle)
+func (a *App) imageFailure(path string) {
+	ui.Part("image-failed")
+	ui.Column().Fill().Center().Gap(10).PadX(20).Children(func() {
+		ui.Icon(icons.ImageOff).Size(28, 28).Color(a.colors.Subtle)
+		ui.Text(i18n.Shared(a.language(), "desktop.viewer.imageFailed")).FontSize(13).Color(a.colors.Text)
+		ui.Paragraph(path, 2).FillWidth().FontSize(11).TextCenter().Color(a.colors.Subtle)
 	})
 }
 
@@ -326,8 +333,9 @@ func (a *App) makeImageCanvas(n *imageCanvas) {
 }
 
 // imageCanvasView declares the canvas filling c.
-func (a *App) imageCanvasView(c ui.C, label string, n *imageCanvas) {
-	ui.Control(c.Part("image-canvas"), label, &n.input).Fill().Clip().Draw(n.draw)
+func (a *App) imageCanvasView(label string, n *imageCanvas) {
+	ui.Part("image-canvas")
+	ui.Control(label, &n.input).Fill().Clip().Draw(n.draw)
 }
 
 // paintImageCanvas draws the checkerboard and the image at its scale.

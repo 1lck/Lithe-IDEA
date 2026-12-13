@@ -192,7 +192,7 @@ func (r *runEntry) addSample(sample runSample) {
 
 // runPerformanceChart declares the chart of a run's samples and the latest reading beside it. Nothing
 // shows until the first sample arrives.
-func (a *App) runPerformanceChart(c ui.C, run *runEntry) {
+func (a *App) runPerformanceChart(run *runEntry) {
 	if len(run.samples) == 0 {
 		return
 	}
@@ -200,34 +200,38 @@ func (a *App) runPerformanceChart(c ui.C, run *runEntry) {
 	latest := samples[len(samples)-1]
 	t := a.text.Run.Performance
 	collapsed := a.settings.RunPerformanceCollapsed
-	ui.Column(c.Part("performance")).FillWidth().Gap(2).PadX(8).Children(func() {
+	ui.Part("performance")
+	ui.Column().FillWidth().Gap(2).PadX(8).Children(func() {
 		// All executions share this view preference, but keep separate samples.
 		if !collapsed {
-			ui.Row(c.Part("chart")).FillWidth().Height(runChartHeight).Shrink(0).Draw(func(d *ui.DrawContext) {
+			ui.Part("chart")
+			ui.Row().FillWidth().Height(runChartHeight).Shrink(0).Draw(func(d *ui.DrawContext) {
 				a.paintRunSamples(d, samples)
 			})
 		}
-		ui.Row(c.Part("summary")).FillWidth().Height(24).Shrink(0).Items(ui.Center).Gap(8).Children(func() {
+		ui.Part("summary")
+		ui.Row().FillWidth().Height(24).Shrink(0).Items(ui.Center).Gap(8).Children(func() {
 			label, icon := i18n.Shared(a.language(), "native.collapseSection"), icons.ChevronUp
 			if collapsed {
 				label, icon = i18n.Shared(a.language(), "native.expandSection"), icons.ChevronDown
 			}
-			if a.runToolIcon(c.Part("performanceToggle"), label, icon, a.colors.Subtle, false, false, gfx.HitOptions{
+			ui.Part("performanceToggle")
+			if a.runToolIcon(label, icon, a.colors.Subtle, false, false, gfx.HitOptions{
 				Role:       gfx.RoleButton,
 				Expandable: true,
 				Expanded:   !collapsed,
 			}) {
-				c.After(func() {
+				ui.After(func() {
 					a.setRunPerformanceCollapsed(!collapsed)
 				})
 			}
 			if latest.cpuPercent != nil {
-				ui.Text(c, t.CPU(strconv.FormatFloat(*latest.cpuPercent, 'f', 0, 64))).FontSize(11).Color(a.colors.Accent).Shrink(0)
+				ui.Text(t.CPU(strconv.FormatFloat(*latest.cpuPercent, 'f', 0, 64))).FontSize(11).Color(a.colors.Accent).Shrink(0)
 			}
-			ui.Text(c, t.Memory(strconv.FormatUint(latest.memoryBytes/(1<<20), 10))).FontSize(11).Color(a.colors.Subtle).Shrink(0)
+			ui.Text(t.Memory(strconv.FormatUint(latest.memoryBytes/(1<<20), 10))).FontSize(11).Color(a.colors.Subtle).Shrink(0)
 		})
 	})
-	ui.Divider(c)
+	ui.Divider()
 }
 
 // setRunPerformanceCollapsed stores the Run performance graph collapse preference across

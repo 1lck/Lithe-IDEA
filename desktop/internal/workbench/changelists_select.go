@@ -199,13 +199,13 @@ func (p *project) selectableCommitPaths() []string {
 
 // changeListBatchMenu declares the batch items of a selected change's menu: how many changes the
 // move takes, then the lists to move them to.
-func (a *App) changeListBatchMenu(c ui.C, p *project, changes []core.GitChange, menu *ui.MenuItems) {
+func (a *App) changeListBatchMenu(p *project, changes []core.GitChange, menu *ui.MenuItems) {
 	lang := a.language()
 	menu.Sub(i18n.SharedFormat(lang, "desktop.changelists.moveSelected", map[string]string{"count": strconv.Itoa(len(changes))}), func(sub *ui.MenuItems) {
 		for _, list := range p.lists.state.Lists {
 			id := list.ID
 			if sub.Item(a.changeListName(list)).Clicked() {
-				c.After(func() { a.moveToChangeList(p, changes, id) })
+				ui.After(func() { a.moveToChangeList(p, changes, id) })
 			}
 		}
 	})

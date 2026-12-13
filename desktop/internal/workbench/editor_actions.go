@@ -408,7 +408,7 @@ func (a *App) pressEditorActionLane(d *document, line, slot int, cell gfx.Rect) 
 
 // editorActionLaneMenu declares the menu a lane's icon opened: one row per choice of the lane. Choosing
 // a row closes the menu and calls the plugin through runEditorActionAt.
-func (a *App) editorActionLaneMenu(c ui.C, p *project, d *document) func(*ui.MenuItems) {
+func (a *App) editorActionLaneMenu(p *project, d *document) func(*ui.MenuItems) {
 	return func(menu *ui.MenuItems) {
 		menu.WidthRange(240, 320)
 		anchor := d.actionPanel.menuAt
@@ -421,7 +421,7 @@ func (a *App) editorActionLaneMenu(c ui.C, p *project, d *document) func(*ui.Men
 			}
 			if item.Clicked() {
 				d.actionPanel.menuOpen = false
-				c.After(func() {
+				ui.After(func() {
 					anchor := anchor
 					a.runEditorActionAt(p, d, choice.action, choice.alternative, &anchor)
 				})
@@ -540,13 +540,13 @@ func (a *App) editorActionHoverPointer(event gfx.PointerEvent, p *project, d *do
 	return gfx.EventResult{}, false
 }
 
-func (a *App) editorActionHoverPopup(c ui.C, p *project, d *document) {
+func (a *App) editorActionHoverPopup(p *project, d *document) {
 	if p == nil || d == nil || a.project != p || len(d.actions) == 0 || !d.actionPanel.hoverOpen || d.actionPanel.menuOpen || d.actionPanel.hoverText == "" {
 		return
 	}
 	anchor := d.actionPanel.hoverAt
-	bounds := c.Bounds()
-	canvas := c.Canvas()
+	bounds := ui.PageBounds()
+	canvas := ui.Canvas()
 	maxTextWidth := float32(340)
 	textWidth := float32(0)
 	for _, line := range strings.Split(d.actionPanel.hoverText, "\n") {
@@ -559,15 +559,16 @@ func (a *App) editorActionHoverPopup(c ui.C, p *project, d *document) {
 	x, y := popupOrigin(anchor.Right()+6, anchor.Y, width, bounds)
 	lang := a.language()
 	label := i18n.Shared(lang, "desktop.editorActions.tooltip")
-	ui.Stack(c.Part("editor-action-hover-layer")).Fill().Children(func() {
-		hc := c.Part("editor-action-hover-card")
-		ui.Column(hc).Absolute().Left(x).Top(y).Width(width).PadX(8).PadY(5).Gap(2).
+	ui.Part("editor-action-hover-layer")
+	ui.Stack().Fill().Children(func() {
+		ui.Part("editor-action-hover-card")
+		ui.Column().Absolute().Left(x).Top(y).Width(width).PadX(8).PadY(5).Gap(2).
 			Background(a.theme.Popover).Border(1, a.theme.Border).
 			Radius(a.theme.Metrics.RadiusPopup()).Shadow(gfx.ShadowMD).
-			HitWith(ui.ID(hc), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true}).
+			HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true}).
 			Children(func() {
 				for _, line := range strings.Split(d.actionPanel.hoverText, "\n") {
-					ui.Wrap(hc, line).FontSize(11.5).Color(a.colors.Text)
+					ui.Wrap(line).FontSize(11.5).Color(a.colors.Text)
 				}
 			})
 	})
@@ -575,7 +576,7 @@ func (a *App) editorActionHoverPopup(c ui.C, p *project, d *document) {
 
 // editorActionMenuItems declares the actions that start on the caret line as menu entries, each
 // alternative as its own entry after its action, and reports whether it declared any.
-func (a *App) editorActionMenuItems(c ui.C, p *project, d *document, menu *ui.MenuItems) bool {
+func (a *App) editorActionMenuItems(p *project, d *document, menu *ui.MenuItems) bool {
 	if len(d.actions) == 0 {
 		return false
 	}
@@ -588,12 +589,12 @@ func (a *App) editorActionMenuItems(c ui.C, p *project, d *document, menu *ui.Me
 		}
 		shown = true
 		if menu.Item(action.Title).Clicked() {
-			c.After(func() { a.runEditorAction(p, d, action, -1) })
+			ui.After(func() { a.runEditorAction(p, d, action, -1) })
 		}
 		for alternative, choice := range action.Alternatives {
 			alternative := alternative
 			if menu.Item(choice.Title).Clicked() {
-				c.After(func() { a.runEditorAction(p, d, action, alternative) })
+				ui.After(func() { a.runEditorAction(p, d, action, alternative) })
 			}
 		}
 	}

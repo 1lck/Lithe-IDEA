@@ -99,17 +99,17 @@ func (w *window) gitSigningFormatStatusText(language i18n.Language, configured, 
 // gitSigningCard declares the IntelliJ IDEA-style source-backed Commit Signing (GPG / SSH) card:
 // commit.gpgsign switch, gpg.format selector, detected GPG/SSH key picker, user.signingkey input
 // with optional .pub browser, and explicit Save / Reset controls backed by Core conflict checks.
-func (w *window) gitSigningCard(c ui.C, language i18n.Language) {
+func (w *window) gitSigningCard(language i18n.Language) {
 	if w.ctrl.opts.GitIdentity == nil {
 		return
 	}
 	d := &w.gitIdentity
 	title := i18n.Shared(language, "desktop.git.settings.signing")
 	help := i18n.Shared(language, "desktop.git.settings.signingHelp")
-	w.card(c, title, help, func() {
-		ui.Column(c).FillWidth().Gap(10).Children(func() {
+	w.card(title, help, func() {
+		ui.Column().FillWidth().Gap(10).Children(func() {
 			if !d.ready && d.busy {
-				ui.Text(c, i18n.Shared(language, "desktop.git.settings.identityLoading")).Color(w.pal.muted)
+				ui.Text(i18n.Shared(language, "desktop.git.settings.identityLoading")).Color(w.pal.muted)
 				return
 			}
 			// 1. commit.gpgsign
@@ -118,19 +118,24 @@ func (w *window) gitSigningCard(c ui.C, language i18n.Language) {
 			signDirty := d.gpgSignDraft != d.gpgSignBase
 			canSaveSign := d.ready && !d.busy && !d.stale && !d.untrusted && signDirty
 			canResetSign := d.ready && !d.busy && !d.stale && !d.untrusted && d.state.ConfiguredGpgSign != nil
-			ui.Column(c.Part("gpgSignRow")).FillWidth().Gap(4).Children(func() {
-				ui.Row(c.Part("head")).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-					w.helpLabel(c, signTitle, signHelp)
-					ui.Spacer(c)
-					ui.Text(c, w.gitSigningBoolStatusText(language, d.state.ConfiguredGpgSign, d.state.EffectiveGpgSign, d.state.EffectiveGpgSignOrigin)).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted).Ellipsis()
+			ui.Part("gpgSignRow")
+			ui.Column().FillWidth().Gap(4).Children(func() {
+				ui.Part("head")
+				ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+					w.helpLabel(signTitle, signHelp)
+					ui.Spacer()
+					ui.Text(w.gitSigningBoolStatusText(language, d.state.ConfiguredGpgSign, d.state.EffectiveGpgSign, d.state.EffectiveGpgSignOrigin)).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted).Ellipsis()
 				})
-				ui.Row(c.Part("controls")).FillWidth().Items(ui.Center).Gap(8).Children(func() {
+				ui.Part("controls")
+				ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
 					checked := d.gpgSignDraft
-					if ui.Switch(c.Part("switch"), &checked, "").Label(signTitle).Disabled(d.busy || d.untrusted).Changed() {
+					ui.Part("switch")
+					if ui.Switch(&checked, "").Label(signTitle).Disabled(d.busy || d.untrusted).Changed() {
 						d.gpgSignDraft = checked
 					}
-					ui.Spacer(c)
-					if ui.Button(c.Part("save"), i18n.Shared(language, "desktop.git.settings.identitySave")).Disabled(!canSaveSign).Clicked() {
+					ui.Spacer()
+					ui.Part("save")
+					if ui.Button(i18n.Shared(language, "desktop.git.settings.identitySave")).Primary().Disabled(!canSaveSign).Clicked() {
 						val := "false"
 						if d.gpgSignDraft {
 							val = "true"
@@ -140,12 +145,13 @@ func (w *window) gitSigningCard(c ui.C, language i18n.Language) {
 							v := *d.state.ConfiguredGpgSign
 							expected = &v
 						}
-						c.After(func() { w.startGitIdentityWrite(core.GitIdentityGpgSign, &val, expected) })
+						ui.After(func() { w.startGitIdentityWrite(core.GitIdentityGpgSign, &val, expected) })
 					}
 					if d.state.ConfiguredGpgSign != nil {
-						if ui.Button(c.Part("reset"), i18n.Shared(language, "desktop.git.settings.identityReset")).Outline().Disabled(!canResetSign).Clicked() {
+						ui.Part("reset")
+						if ui.Button(i18n.Shared(language, "desktop.git.settings.identityReset")).Outline().Disabled(!canResetSign).Clicked() {
 							v := *d.state.ConfiguredGpgSign
-							c.After(func() { w.startGitIdentityWrite(core.GitIdentityGpgSign, nil, &v) })
+							ui.After(func() { w.startGitIdentityWrite(core.GitIdentityGpgSign, nil, &v) })
 						}
 					}
 				})
@@ -157,36 +163,42 @@ func (w *window) gitSigningCard(c ui.C, language i18n.Language) {
 			formatDirty := d.gpgFormatDraft != d.gpgFormatBase
 			canSaveFormat := d.ready && !d.busy && !d.stale && !d.untrusted && formatDirty
 			canResetFormat := d.ready && !d.busy && !d.stale && !d.untrusted && d.state.ConfiguredGpgFormat != nil
-			ui.Column(c.Part("gpgFormatRow")).FillWidth().Gap(4).Children(func() {
-				ui.Row(c.Part("head")).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-					w.helpLabel(c, formatTitle, formatHelp)
-					ui.Spacer(c)
-					ui.Text(c, w.gitSigningFormatStatusText(language, d.state.ConfiguredGpgFormat, d.state.EffectiveGpgFormat, d.state.EffectiveGpgFormatOrigin)).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted).Ellipsis()
+			ui.Part("gpgFormatRow")
+			ui.Column().FillWidth().Gap(4).Children(func() {
+				ui.Part("head")
+				ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+					w.helpLabel(formatTitle, formatHelp)
+					ui.Spacer()
+					ui.Text(w.gitSigningFormatStatusText(language, d.state.ConfiguredGpgFormat, d.state.EffectiveGpgFormat, d.state.EffectiveGpgFormatOrigin)).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted).Ellipsis()
 				})
-				ui.Row(c.Part("controls")).FillWidth().Items(ui.Center).Gap(8).Children(func() {
+				ui.Part("controls")
+				ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
 					selected := d.gpgFormatDraft
 					if selected == "" {
 						selected = "openpgp"
 					}
-					if ui.Select(c.Part("format"), &selected, gitSigningFormats, func(f string) string {
+					ui.Part("format")
+					if ui.Select(&selected, gitSigningFormats, func(f string) string {
 						return gitSigningFormatLabel(language, f)
 					}).Width(selectWidth).Label(formatTitle).Disabled(d.busy || d.untrusted).Changed() {
 						d.gpgFormatDraft = selected
 					}
-					ui.Spacer(c)
-					if ui.Button(c.Part("save"), i18n.Shared(language, "desktop.git.settings.identitySave")).Disabled(!canSaveFormat).Clicked() {
+					ui.Spacer()
+					ui.Part("save")
+					if ui.Button(i18n.Shared(language, "desktop.git.settings.identitySave")).Primary().Disabled(!canSaveFormat).Clicked() {
 						val := d.gpgFormatDraft
 						var expected *string
 						if d.state.ConfiguredGpgFormat != nil {
 							v := *d.state.ConfiguredGpgFormat
 							expected = &v
 						}
-						c.After(func() { w.startGitIdentityWrite(core.GitIdentityGpgFormat, &val, expected) })
+						ui.After(func() { w.startGitIdentityWrite(core.GitIdentityGpgFormat, &val, expected) })
 					}
 					if d.state.ConfiguredGpgFormat != nil {
-						if ui.Button(c.Part("reset"), i18n.Shared(language, "desktop.git.settings.identityReset")).Outline().Disabled(!canResetFormat).Clicked() {
+						ui.Part("reset")
+						if ui.Button(i18n.Shared(language, "desktop.git.settings.identityReset")).Outline().Disabled(!canResetFormat).Clicked() {
 							v := *d.state.ConfiguredGpgFormat
-							c.After(func() { w.startGitIdentityWrite(core.GitIdentityGpgFormat, nil, &v) })
+							ui.After(func() { w.startGitIdentityWrite(core.GitIdentityGpgFormat, nil, &v) })
 						}
 					}
 				})
@@ -211,11 +223,13 @@ func (w *window) gitSigningCard(c ui.C, language i18n.Language) {
 				}
 			}
 
-			ui.Column(c.Part("signingKeyRow")).FillWidth().Gap(4).Children(func() {
-				ui.Row(c.Part("head")).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-					w.helpLabel(c, keyTitle, keyHelp)
-					ui.Spacer(c)
-					ui.Text(c, keyStatus).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted).Ellipsis()
+			ui.Part("signingKeyRow")
+			ui.Column().FillWidth().Gap(4).Children(func() {
+				ui.Part("head")
+				ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+					w.helpLabel(keyTitle, keyHelp)
+					ui.Spacer()
+					ui.Text(keyStatus).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted).Ellipsis()
 				})
 				if len(matchingKeys) > 0 {
 					options := make([]string, 0, len(matchingKeys)+1)
@@ -231,9 +245,11 @@ func (w *window) gitSigningCard(c ui.C, language i18n.Language) {
 						}
 					}
 					pickerTitle := i18n.Shared(language, "desktop.git.settings.signingKeyPicker")
-					ui.Row(c.Part("pickerRow")).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-						ui.Text(c, pickerTitle).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted)
-						if ui.Select(c.Part("picker"), &selectedID, options, func(id string) string {
+					ui.Part("pickerRow")
+					ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+						ui.Text(pickerTitle).FontSize(w.theme.Metrics.FontSizeS).Color(w.pal.muted)
+						ui.Part("picker")
+						if ui.Select(&selectedID, options, func(id string) string {
 							return labels[id]
 						}).FillWidth().Grow(1).Label(pickerTitle).Disabled(d.busy || d.untrusted).Changed() && selectedID != "" {
 							d.signingKey.SetText(selectedID)
@@ -244,11 +260,14 @@ func (w *window) gitSigningCard(c ui.C, language i18n.Language) {
 				if activeFormat == "ssh" {
 					placeholder = i18n.Shared(language, "desktop.git.settings.signingKeyPlaceholderSSH")
 				}
-				ui.Row(c.Part("edit")).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-					ui.TextField(c.Part("input"), &d.signingKey, placeholder, keyTitle).FillWidth().Grow(1).Disabled(d.busy || d.untrusted)
+				ui.Part("edit")
+				ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+					ui.Part("input")
+					ui.TextField(&d.signingKey, placeholder, keyTitle).FillWidth().Grow(1).Disabled(d.busy || d.untrusted)
 					if activeFormat == "ssh" {
-						if ui.Button(c.Part("browse"), i18n.Shared(language, "desktop.git.settings.executableBrowse")).Outline().Disabled(d.busy || d.untrusted).Clicked() {
-							c.After(func() {
+						ui.Part("browse")
+						if ui.Button(i18n.Shared(language, "desktop.git.settings.executableBrowse")).Outline().Disabled(d.busy || d.untrusted).Clicked() {
+							ui.After(func() {
 								paths, err := openSigningKeyFiles(app.OpenFileOptions{
 									Title: i18n.Shared(language, "desktop.git.settings.signingKeyBrowseTitle"),
 								})
@@ -259,19 +278,21 @@ func (w *window) gitSigningCard(c ui.C, language i18n.Language) {
 							})
 						}
 					}
-					if ui.Button(c.Part("save"), i18n.Shared(language, "desktop.git.settings.identitySave")).Disabled(!canSaveKey).Clicked() {
+					ui.Part("save")
+					if ui.Button(i18n.Shared(language, "desktop.git.settings.identitySave")).Primary().Disabled(!canSaveKey).Clicked() {
 						val := trimmedKey
 						var expected *string
 						if d.state.ConfiguredSigningKey != nil {
 							v := *d.state.ConfiguredSigningKey
 							expected = &v
 						}
-						c.After(func() { w.startGitIdentityWrite(core.GitIdentitySigningKey, &val, expected) })
+						ui.After(func() { w.startGitIdentityWrite(core.GitIdentitySigningKey, &val, expected) })
 					}
 					if d.state.ConfiguredSigningKey != nil {
-						if ui.Button(c.Part("reset"), i18n.Shared(language, "desktop.git.settings.identityReset")).Outline().Disabled(!canResetKey).Clicked() {
+						ui.Part("reset")
+						if ui.Button(i18n.Shared(language, "desktop.git.settings.identityReset")).Outline().Disabled(!canResetKey).Clicked() {
 							v := *d.state.ConfiguredSigningKey
-							c.After(func() { w.startGitIdentityWrite(core.GitIdentitySigningKey, nil, &v) })
+							ui.After(func() { w.startGitIdentityWrite(core.GitIdentitySigningKey, nil, &v) })
 						}
 					}
 				})
@@ -281,17 +302,19 @@ func (w *window) gitSigningCard(c ui.C, language i18n.Language) {
 				if d.untrusted {
 					color = w.pal.muted
 				}
-				ui.Paragraph(c, d.failure, 3).Color(color)
+				ui.Paragraph(d.failure, 3).Color(color)
 			}
 		})
 	})
 }
 
-func (w *window) helpLabel(c ui.C, label, help string) {
-	ui.Row(c.Part("label")).Items(ui.Center).Gap(4).Children(func() {
-		ui.Text(c, label).Weight(gfx.WeightMedium)
+func (w *window) helpLabel(label, help string) {
+	ui.Part("label")
+	ui.Row().Items(ui.Center).Gap(4).Children(func() {
+		ui.Text(label).Weight(gfx.WeightMedium)
 		if help != "" {
-			w.infoButton(c.Part("help"), help)
+			ui.Part("help")
+			w.infoButton(help)
 		}
 	})
 }

@@ -15,41 +15,44 @@ import (
 var searchReplaceID = tree.ID(shellPage, "project-search-replace")
 
 // searchReplaceToggle is the search bar button that shows the Replace row.
-func (a *App) searchReplaceToggle(c ui.C) {
+func (a *App) searchReplaceToggle() {
 	v := &a.searchView
 	t := a.text.Search
-	button := ui.Button(c.Key("replace-toggle"), t.ReplaceToggle).Icon(icons.ArrowLeftRight).IconOnly().Tooltip(t.ReplaceToggle)
+	ui.Key("replace-toggle")
+	button := ui.Button(t.ReplaceToggle).Primary().Icon(icons.ArrowLeftRight).IconOnly().Tooltip(t.ReplaceToggle)
 	if !v.replaceOpen {
 		button = button.Ghost()
 	}
 	if button.Clicked() {
 		v.replaceOpen = !v.replaceOpen
 		if v.replaceOpen {
-			c.Canvas().RequestFocus(searchReplaceID)
+			ui.Canvas().RequestFocus(searchReplaceID)
 		}
 	}
 }
 
 // searchReplaceRow is the replacement field and its Replace All button, under the query.
-func (a *App) searchReplaceRow(c ui.C, query searchQuery) {
+func (a *App) searchReplaceRow(query searchQuery) {
 	v, p := &a.searchView, a.project
 	if !v.replaceOpen || p == nil {
 		return
 	}
 	t := a.text.Search
-	ui.Row(c.Key("replace-row")).FillWidth().PadSides(0, 10, 6, 10).Items(ui.Center).Gap(6).Children(func() {
-		ui.TextField(c, &v.replace, t.Replace, t.ReplacePlaceholder, ui.WithID(searchReplaceID)).Grow(1).MinWidth(0)
+	ui.Key("replace-row")
+	ui.Row().FillWidth().PadSides(0, 10, 6, 10).Items(ui.Center).Gap(6).Children(func() {
+		ui.TextField(&v.replace, t.Replace, t.ReplacePlaceholder, ui.WithID(searchReplaceID)).Grow(1).MinWidth(0)
 		disabled := strings.TrimSpace(query.text) == "" || p.replace.loading || p.replace.applying
-		if ui.Button(c.Key("replace-all"), t.ReplaceAll).Small().Disabled(disabled).Clicked() {
+		ui.Key("replace-all")
+		if ui.Button(t.ReplaceAll).Primary().Small().Disabled(disabled).Clicked() {
 			replacement := v.replace.Text()
-			c.After(func() { a.previewProjectReplace(p, query, replacement) })
+			ui.After(func() { a.previewProjectReplace(p, query, replacement) })
 		}
 	})
 }
 
 // drawProjectReplace declares the Replace in Files preview: every file that changes
 // with a box to leave it out, its changed lines on demand, and the confirmation.
-func (a *App) drawProjectReplace(c ui.C, p *project) {
+func (a *App) drawProjectReplace(p *project) {
 	r := &p.replace
 	if p == nil || !r.open {
 		return
@@ -61,39 +64,42 @@ func (a *App) drawProjectReplace(c ui.C, p *project) {
 	if !r.loading && r.failure == "" {
 		description = t.ReplaceSummary(strconv.Itoa(occurrences), strconv.Itoa(files))
 	}
-	closed := ui.Modal(c, &open, t.PreviewTitle, ui.ModalSpec{Width: 620, Description: description}, func() {
-		ui.Column(c.Part("replace-preview")).FillWidth().Gap(4).Children(func() {
+	closed := ui.Modal(&open, t.PreviewTitle, ui.ModalSpec{Width: 620, Description: description}, func() {
+		ui.Part("replace-preview")
+		ui.Column().FillWidth().Gap(4).Children(func() {
 			switch {
 			case r.loading:
-				ui.Text(c, t.Previewing).Muted()
+				ui.Text(t.Previewing).Muted()
 			case r.failure != "":
-				ui.Paragraph(c, r.failure, 4).Color(a.theme.Danger)
+				ui.Paragraph(r.failure, 4).Color(a.theme.Danger)
 			case len(r.files) == 0:
-				ui.Text(c, t.NoReplacements).Muted()
+				ui.Text(t.NoReplacements).Muted()
 			default:
-				ui.Scroll(c.Part("replace-files")).Scrollbars().FillWidth().MaxHeight(360).Children(func() {
+				ui.Part("replace-files")
+				ui.Scroll().Scrollbars().FillWidth().MaxHeight(360).Children(func() {
 					for i := range r.files {
-						a.replacePreviewFile(c.KeyInt(i), p, i)
+						ui.KeyInt(i)
+						a.replacePreviewFile(p, i)
 					}
 				})
 			}
 		})
 	}, func() {
-		if ui.Button(c, t.Cancel).Outline().Disabled(r.applying).Clicked() {
-			c.After(func() { a.closeProjectReplace(p) })
+		if ui.Button(t.Cancel).Outline().Disabled(r.applying).Clicked() {
+			ui.After(func() { a.closeProjectReplace(p) })
 		}
-		if ui.Button(c, t.ReplaceAll).Disabled(r.loading || r.applying || files == 0).Clicked() {
-			c.After(func() { a.applyProjectReplace(p) })
+		if ui.Button(t.ReplaceAll).Primary().Disabled(r.loading || r.applying || files == 0).Clicked() {
+			ui.After(func() { a.applyProjectReplace(p) })
 		}
 	})
 	if closed {
-		c.After(func() { a.closeProjectReplace(p) })
+		ui.After(func() { a.closeProjectReplace(p) })
 	}
 }
 
 // replacePreviewFile is one file of the preview: a box that keeps it in the
 // replacement, its path and count, and its changed lines when expanded.
-func (a *App) replacePreviewFile(c ui.C, p *project, index int) {
+func (a *App) replacePreviewFile(p *project, index int) {
 	r := &p.replace
 	file := &r.files[index]
 	path := file.Path
@@ -101,19 +107,21 @@ func (a *App) replacePreviewFile(c ui.C, p *project, index int) {
 	for _, match := range file.Matches {
 		count += match.OccurrenceCount
 	}
-	ui.Column(c).FillWidth().Gap(2).Children(func() {
-		fk := c.Part("file")
-		fileRow := ui.Row(fk).FillWidth().Items(ui.Center).Gap(6).
-			HitWith(ui.ID(fk), i18n.Shared(a.language(), "desktop.search.replaceFile"), gfx.HitOptions{Value: path, SkipFocus: true})
+	ui.Column().FillWidth().Gap(2).Children(func() {
+		ui.Part("file")
+		fileRow := ui.Row().FillWidth().Items(ui.Center).Gap(6).
+			HitWith(ui.ID(), i18n.Shared(a.language(), "desktop.search.replaceFile"), gfx.HitOptions{Value: path, SkipFocus: true})
 		fileRow.Children(func() {
-			ui.Checkbox(c.Key("include"), &r.include[index], path)
-			ui.Spacer(c)
-			ui.Text(c, strconv.Itoa(count)).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+			ui.Key("include")
+			ui.Checkbox(&r.include[index], path)
+			ui.Spacer()
+			ui.Text(strconv.Itoa(count)).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 			label := i18n.Shared(a.language(), "desktop.search.expandFile")
 			if r.expanded[path] {
 				label = i18n.Shared(a.language(), "desktop.search.collapseFile")
 			}
-			if ui.Button(c.Key("expand"), label).Ghost().Small().Clicked() {
+			ui.Key("expand")
+			if ui.Button(label).Ghost().Small().Clicked() {
 				r.expanded[path] = !r.expanded[path]
 			}
 		})
@@ -124,7 +132,7 @@ func (a *App) replacePreviewFile(c ui.C, p *project, index int) {
 			line := file.Matches[0].Line
 			result.Line = &line
 		}
-		a.searchResultMenu(fk, fileRow, p, result, a.language(), "workspace.replace", func() { a.closeProjectReplace(p) })
+		a.searchResultMenu(fileRow, p, result, a.language(), "workspace.replace", func() { a.closeProjectReplace(p) })
 		if !r.expanded[path] {
 			return
 		}
@@ -132,10 +140,11 @@ func (a *App) replacePreviewFile(c ui.C, p *project, index int) {
 			if i >= 50 {
 				break
 			}
-			ui.Column(c.KeyInt(i)).FillWidth().PadX(22).Children(func() {
+			ui.KeyInt(i)
+			ui.Column().FillWidth().PadX(22).Children(func() {
 				line := strconv.Itoa(match.Line) + "  "
-				ui.Text(c, line+"- "+match.Before).Mono().FontSize(11.5).Color(a.theme.Danger).Ellipsis()
-				ui.Text(c, line+"+ "+match.After).Mono().FontSize(11.5).Color(a.theme.Success).Ellipsis()
+				ui.Text(line + "- " + match.Before).Mono().FontSize(11.5).Color(a.theme.Danger).Ellipsis()
+				ui.Text(line + "+ " + match.After).Mono().FontSize(11.5).Color(a.theme.Success).Ellipsis()
 			})
 		}
 	})

@@ -330,12 +330,12 @@ func (a *App) openFindAction() {
 
 // everywhereActions lists the matching actions in Search Everywhere: a click or
 // Enter runs one, a greyed one cannot run now.
-func (a *App) everywhereActions(c ui.C) {
+func (a *App) everywhereActions() {
 	v := &a.everywhereView
 	matches := matchCommands(a.commands(), v.actionQuery())
 	v.actionCount = len(matches)
 	if len(matches) == 0 {
-		ui.Text(c, a.text.Commands.NoActions).Muted()
+		ui.Text(a.text.Commands.NoActions).Muted()
 		return
 	}
 	v.actionSelected = min(max(v.actionSelected, 0), len(matches)-1)
@@ -345,18 +345,18 @@ func (a *App) everywhereActions(c ui.C) {
 	}
 	v.actionList.Label = func(i int) string { return matches[i].title }
 	run := -1
-	ui.List(c, &v.actionList, len(matches), func(row ui.ListRow) {
+	ui.List(&v.actionList, len(matches), func(row ui.ListRow) {
 		command := matches[row.Index]
 		color := a.colors.Text
 		if !command.enabled {
 			color = a.colors.Subtle
 		}
 		row.Element.FillWidth().Height(everywhereFileHeight).Items(ui.Center).PadX(10).Gap(8).Children(func() {
-			ui.Text(row.C, command.title).Grow(1).Shrink(1).MinWidth(0).FontSize(13).Color(color).Ellipsis()
+			ui.Text(command.title).Grow(1).Shrink(1).MinWidth(0).FontSize(13).Color(color).Ellipsis()
 			if command.shortcut != "" {
-				ui.Text(row.C, command.shortcut).FontSize(12).Color(a.colors.Subtle).Shrink(0)
+				ui.Text(command.shortcut).FontSize(12).Color(a.colors.Subtle).Shrink(0)
 			}
-			ui.Text(row.C, command.group).FontSize(12).Color(a.colors.Subtle).Shrink(0)
+			ui.Text(command.group).FontSize(12).Color(a.colors.Subtle).Shrink(0)
 		})
 		if row.Element.Clicked() {
 			run = row.Index
@@ -367,7 +367,7 @@ func (a *App) everywhereActions(c ui.C) {
 	}
 	if run >= 0 {
 		command := matches[run]
-		c.After(func() { a.runCommand(command, surfacePalette) })
+		ui.After(func() { a.runCommand(command, surfacePalette) })
 	}
 }
 

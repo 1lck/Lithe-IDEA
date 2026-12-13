@@ -265,9 +265,9 @@ func (s *settingsSurfaces) take() bool {
 }
 
 // declare keeps the request for the current sidebar alive.
-func (s *settingsSurfaces) declare(c ui.C) {
+func (s *settingsSurfaces) declare() {
 	if s.effect != nil && s.requested && s.opts.SettingsNavigation != nil {
-		ui.Effect(c, s.effect, s.want)
+		ui.Effect(s.effect, s.want)
 	}
 }
 
@@ -352,14 +352,15 @@ func (w *window) selectPluginForm(id string) bool {
 // plugins that provide it and the state of a language's server. It scrolls, named by the page
 // so it starts at its top each time the page is opened, and the form grows to the scroll's
 // height.
-func (w *window) dynamicSettingsPage(c ui.C) {
+func (w *window) dynamicSettingsPage() {
 	page := w.dynamic.selected(w.dynamicPage)
-	ui.Scroll(c.Key(w.dynamicPage)).Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).Pad(contentPad).Gap(10).Children(func() {
+	ui.Key(w.dynamicPage)
+	ui.Scroll().Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).Pad(contentPad).Gap(10).Children(func() {
 		if w.dynamic.failed != nil {
-			ui.Wrap(c, i18n.Shared(w.marketLanguage(), "desktop.pluginSettings.failed")).Color(w.pal.danger)
+			ui.Wrap(i18n.Shared(w.marketLanguage(), "desktop.pluginSettings.failed")).Color(w.pal.danger)
 		}
 		if page == nil || len(page.Contributors) == 0 {
-			ui.Wrap(c, i18n.Shared(w.marketLanguage(), "desktop.pluginSettings.pageUnavailable")).Color(w.pal.muted)
+			ui.Wrap(i18n.Shared(w.marketLanguage(), "desktop.pluginSettings.pageUnavailable")).Color(w.pal.muted)
 			return
 		}
 		// A refreshed catalog may no longer list the chosen contributor: the first one stands in.
@@ -369,9 +370,9 @@ func (w *window) dynamicSettingsPage(c ui.C) {
 		chooser := len(page.Contributors) > 1
 		if chooser {
 			ids := w.dynamic.contributorIDs[page.Key]
-			ui.Select(c, &w.contributorID, ids, w.contributorLabel).FillWidth().Label(i18n.Shared(w.marketLanguage(), "desktop.pluginSettings.contributor"))
+			ui.Select(&w.contributorID, ids, w.contributorLabel).FillWidth().Label(i18n.Shared(w.marketLanguage(), "desktop.pluginSettings.contributor"))
 		}
-		w.pluginSettingsPanel(c, w.contributorID, chooser)
+		w.pluginSettingsPanel(w.contributorID, chooser)
 	})
 }
 

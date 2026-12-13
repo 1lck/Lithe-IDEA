@@ -238,38 +238,40 @@ func (a *App) clearDroppedBuildOptions(p *project) {
 }
 
 // buildRuntimeSection declares the Runtime section of a build system's options dialog.
-func (a *App) buildRuntimeSection(c ui.C, language i18n.Language, e *buildOptionsEditor) {
+func (a *App) buildRuntimeSection(language i18n.Language, e *buildOptionsEditor) {
 	if !e.runtimesLoaded || len(e.runtimes) == 0 {
 		return
 	}
-	ui.Column(c.Part("runtime")).FillWidth().Gap(6).MarginTop(6).Children(func() {
-		a.buildRuntimeRows(c, language, e)
+	ui.Part("runtime")
+	ui.Column().FillWidth().Gap(6).MarginTop(6).Children(func() {
+		a.buildRuntimeRows(language, e)
 	})
 }
 
 // buildRuntimeRows declares the Runtime section's heading, its rows and its help.
-func (a *App) buildRuntimeRows(c ui.C, language i18n.Language, e *buildOptionsEditor) {
-	ui.Row(c).FillWidth().Items(ui.Center).Gap(4).Children(func() {
-		a.buildOptionsHeading(c, i18n.Shared(language, "desktop.build.runtimeHeading"))
-		ui.Spacer(c)
-		if ui.Button(c.Part("toolchains"), i18n.Shared(language, "desktop.build.openToolchains")).Ghost().Small().Clicked() {
-			c.After(func() { a.openSettingsPage(surfaceButton, settingsToolchainsPage) })
+func (a *App) buildRuntimeRows(language i18n.Language, e *buildOptionsEditor) {
+	ui.Row().FillWidth().Items(ui.Center).Gap(4).Children(func() {
+		a.buildOptionsHeading(i18n.Shared(language, "desktop.build.runtimeHeading"))
+		ui.Spacer()
+		ui.Part("toolchains")
+		if ui.Button(i18n.Shared(language, "desktop.build.openToolchains")).Ghost().Small().Clicked() {
+			ui.After(func() { a.openSettingsPage(surfaceButton, settingsToolchainsPage) })
 		}
 	})
 	for index, runtime := range e.runtimes {
-		k := c.KeyInt(index)
-		ui.Row(k).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, runtime.name).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Text).Ellipsis().Shrink(0).MaxWidth(120)
+		ui.KeyInt(index)
+		ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+			ui.Text(runtime.name).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Text).Ellipsis().Shrink(0).MaxWidth(120)
 			if runtime.failure != "" {
-				ui.Text(c, runtime.failure).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger).Ellipsis().Shrink(1).MinWidth(0)
+				ui.Text(runtime.failure).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger).Ellipsis().Shrink(1).MinWidth(0)
 				return
 			}
-			ui.Text(c, runtime.executable).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
-			ui.Spacer(c)
-			ui.Text(c, buildExecutionSourceLabel(language, runtime.source)).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(0).MaxWidth(160)
+			ui.Text(runtime.executable).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+			ui.Spacer()
+			ui.Text(buildExecutionSourceLabel(language, runtime.source)).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(0).MaxWidth(160)
 		})
 	}
-	ui.Wrap(c, i18n.Shared(language, "desktop.build.runtimeHelp")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+	ui.Wrap(i18n.Shared(language, "desktop.build.runtimeHelp")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 }
 
 // buildExecutionSourceLabel names where an executable was found: the toolchain's version and resolver
@@ -299,35 +301,36 @@ func buildExecutionSourceLabel(language i18n.Language, source buildExecutionSour
 }
 
 // buildDroppedOptionsSection declares the notice of saved options the build system no longer declares.
-func (a *App) buildDroppedOptionsSection(c ui.C, language i18n.Language, p *project, ready bool) {
+func (a *App) buildDroppedOptionsSection(language i18n.Language, p *project, ready bool) {
 	e := &p.build.options
 	if len(e.dropped) == 0 {
 		return
 	}
-	ui.Column(c.Part("dropped")).FillWidth().Gap(6).MarginTop(6).Children(func() {
-		a.buildDroppedOptionRows(c, language, p, ready)
+	ui.Part("dropped")
+	ui.Column().FillWidth().Gap(6).MarginTop(6).Children(func() {
+		a.buildDroppedOptionRows(language, p, ready)
 	})
 }
 
 // buildDroppedOptionRows declares the notice, one row a dropped option, and Clear when this machine
 // holds a value.
-func (a *App) buildDroppedOptionRows(c ui.C, language i18n.Language, p *project, ready bool) {
+func (a *App) buildDroppedOptionRows(language i18n.Language, p *project, ready bool) {
 	e := &p.build.options
-	ui.Row(c).FillWidth().Items(ui.Start).Gap(6).Children(func() {
-		ui.Icon(c, icons.Info).Size(14, 14).Color(a.colors.Warning).Shrink(0)
-		ui.Wrap(c, i18n.Shared(language, "desktop.build.droppedOptions")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Text).Shrink(1).MinWidth(0)
+	ui.Row().FillWidth().Items(ui.Start).Gap(6).Children(func() {
+		ui.Icon(icons.Info).Size(14, 14).Color(a.colors.Warning).Shrink(0)
+		ui.Wrap(i18n.Shared(language, "desktop.build.droppedOptions")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Text).Shrink(1).MinWidth(0)
 	})
 	local := false
 	for index, option := range e.dropped {
-		k := c.KeyInt(index)
+		ui.KeyInt(index)
 		value := option.local
 		if !option.hasLocal {
 			value = option.team
 		}
-		ui.Column(k).FillWidth().Gap(2).Children(func() {
-			ui.Text(c, option.id+" = "+value).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Text).Ellipsis()
+		ui.Column().FillWidth().Gap(2).Children(func() {
+			ui.Text(option.id + " = " + value).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Text).Ellipsis()
 			if option.hasTeam {
-				ui.Text(c, i18n.SharedFormat(language, "desktop.build.droppedInTeam", map[string]string{"file": buildTeamOptionsFile})).
+				ui.Text(i18n.SharedFormat(language, "desktop.build.droppedInTeam", map[string]string{"file": buildTeamOptionsFile})).
 					FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
 			}
 		})
@@ -336,10 +339,11 @@ func (a *App) buildDroppedOptionRows(c ui.C, language i18n.Language, p *project,
 	if !local {
 		return
 	}
-	ui.Row(c).FillWidth().Children(func() {
-		ui.Spacer(c)
-		if ui.Button(c.Part("clear-dropped"), i18n.Shared(language, "desktop.build.clearDropped")).Outline().Small().Disabled(!ready).Clicked() {
-			c.After(func() {
+	ui.Row().FillWidth().Children(func() {
+		ui.Spacer()
+		ui.Part("clear-dropped")
+		if ui.Button(i18n.Shared(language, "desktop.build.clearDropped")).Outline().Small().Disabled(!ready).Clicked() {
+			ui.After(func() {
 				a.performed("build.options.clearDropped", surfaceButton)
 				a.clearDroppedBuildOptions(p)
 			})

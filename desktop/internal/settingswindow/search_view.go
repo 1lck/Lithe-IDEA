@@ -73,39 +73,42 @@ func (w *window) takeSearchPreferences() {
 	d.search.SetText(strconv.FormatUint(result.Effective.MaxFileBytes>>20, 10))
 	d.replace.SetText(strconv.FormatUint(result.Effective.ReplacementMaxFileBytes>>20, 10))
 }
-func (w *window) searchPage(c ui.C) {
+func (w *window) searchPage() {
 	d := &w.searchDraft
 	language := w.marketLanguage()
 	if d.work == nil {
 		w.startSearchPreferences(nil)
 	}
-	w.pageScroll(c, pageSearch, func() {
-		w.card(c, i18n.Shared(language, "desktop.search.settings.limits"), i18n.Shared(language, "desktop.search.settings.limitsHelp"), func() {
+	w.pageScroll(pageSearch, func() {
+		w.card(i18n.Shared(language, "desktop.search.settings.limits"), i18n.Shared(language, "desktop.search.settings.limitsHelp"), func() {
 			if !d.ready && d.busy {
-				ui.Text(c, i18n.Shared(language, "quickOpen.searching")).Muted()
+				ui.Text(i18n.Shared(language, "quickOpen.searching")).Muted()
 				return
 			}
-			w.settingsRow(c, i18n.Shared(language, "desktop.search.settings.search"), i18n.Shared(language, "desktop.search.settings.searchHelp"), func() {
-				ui.TextField(c.Part("search-budget"), &d.search, i18n.Shared(language, "desktop.search.settings.search"), "").Width(100).Disabled(d.busy)
+			w.settingsRow(i18n.Shared(language, "desktop.search.settings.search"), i18n.Shared(language, "desktop.search.settings.searchHelp"), func() {
+				ui.Part("search-budget")
+				ui.TextField(&d.search, i18n.Shared(language, "desktop.search.settings.search"), "").Width(100).Disabled(d.busy)
 			})
-			w.settingsRow(c, i18n.Shared(language, "desktop.search.settings.replace"), i18n.Shared(language, "desktop.search.settings.replaceHelp"), func() {
-				ui.TextField(c.Part("replace-budget"), &d.replace, i18n.Shared(language, "desktop.search.settings.replace"), "").Width(100).Disabled(d.busy)
+			w.settingsRow(i18n.Shared(language, "desktop.search.settings.replace"), i18n.Shared(language, "desktop.search.settings.replaceHelp"), func() {
+				ui.Part("replace-budget")
+				ui.TextField(&d.replace, i18n.Shared(language, "desktop.search.settings.replace"), "").Width(100).Disabled(d.busy)
 			})
 			if d.ready {
-				ui.Text(c, i18n.SharedFormat(language, "desktop.search.settings.range", map[string]string{"maximum": strconv.FormatUint(d.snapshot.Effective.MaximumFileBytes>>20, 10)})).FontSize(12).Muted()
-				ui.Text(c, d.snapshot.Path).FontSize(11).Muted().Ellipsis()
+				ui.Text(i18n.SharedFormat(language, "desktop.search.settings.range", map[string]string{"maximum": strconv.FormatUint(d.snapshot.Effective.MaximumFileBytes>>20, 10)})).FontSize(12).Muted()
+				ui.Text(d.snapshot.Path).FontSize(11).Muted().Ellipsis()
 			}
 			if d.failure != "" {
-				ui.Wrap(c, d.failure).Color(w.pal.danger)
+				ui.Wrap(d.failure).Color(w.pal.danger)
 			}
-			ui.Row(c).Gap(8).Children(func() {
-				if ui.Button(c, i18n.Shared(language, "desktop.buildSettings.apply")).Disabled(!d.ready || d.busy || d.stale).Clicked() {
+			ui.Row().Gap(8).Children(func() {
+				if ui.Button(i18n.Shared(language, "desktop.buildSettings.apply")).Primary().Disabled(!d.ready || d.busy || d.stale).Clicked() {
 					w.applySearchPreferences(false)
 				}
-				if ui.Button(c.Part("search-reset"), w.text.Settings.RestoreDefaults).Outline().Disabled(!d.ready || d.busy || d.stale).Clicked() {
+				ui.Part("search-reset")
+				if ui.Button(w.text.Settings.RestoreDefaults).Outline().Disabled(!d.ready || d.busy || d.stale).Clicked() {
 					w.applySearchPreferences(true)
 				}
-				if ui.Button(c, i18n.Shared(language, "ui.refresh")).Outline().Disabled(d.busy).Clicked() {
+				if ui.Button(i18n.Shared(language, "ui.refresh")).Outline().Disabled(d.busy).Clicked() {
 					w.startSearchPreferences(nil)
 				}
 			})

@@ -560,47 +560,53 @@ func (a *App) endAgentRecordFrame() {
 // agentRecordPanel declares the session viewer: its header with the way back, the session's
 // title and, for an agent that can resume it, the button that goes on with it in an editor tab;
 // then the session's turns as a conversation shows them.
-func (a *App) agentRecordPanel(c ui.C, p *project, record *agentRecord) {
+func (a *App) agentRecordPanel(p *project, record *agentRecord) {
 	lang := a.language()
 	conversation := record.conversation
-	column := a.agentDropArea(ui.Column(c).Fill(), conversation)
+	column := a.agentDropArea(ui.Column().Fill(), conversation)
 	column.Children(func() {
-		a.agentRecordBanner(c.Part("banner"), p, record, lang)
+		ui.Part("banner")
+		a.agentRecordBanner(p, record, lang)
 		conversation.pruneSelections()
 		conversation.layRows()
 		if conversation.list.Key == nil {
 			conversation.list.Key = conversation.rowKey
 		}
-		ui.Container(c.Part("frame")).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
-			layout := min(agentLayoutAt(c), agentLayoutTab)
-			ui.Row(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
+		ui.Part("frame")
+		ui.Container().FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
+			layout := min(agentLayoutAt(), agentLayoutTab)
+			ui.Row().FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
 				navigates := len(conversation.prompts) >= 2
 				if navigates && layout == agentLayoutNarrow {
-					a.agentPromptNavigator(c.Part("navigator"), conversation, false)
+					ui.Part("navigator")
+					a.agentPromptNavigator(conversation, false)
 				}
-				a.agentTranscriptView(c.Part("transcript"), p, conversation, layout)
+				ui.Part("transcript")
+				a.agentTranscriptView(p, conversation, layout)
 				if navigates && layout != agentLayoutNarrow {
-					a.agentPromptNavigator(c.Part("navigator"), conversation, true)
+					ui.Part("navigator")
+					a.agentPromptNavigator(conversation, true)
 				}
 			})
-			a.agentRecordComposer(c, p, record)
+			a.agentRecordComposer(p, record)
 		})
 	})
 }
 
-func (a *App) agentRecordBanner(c ui.C, p *project, record *agentRecord, lang i18n.Language) {
+func (a *App) agentRecordBanner(p *project, record *agentRecord, lang i18n.Language) {
 	t := a.agentTokens()
-	ui.Column(c).FillWidth().Height(37).Shrink(0).Background(t.elevated).Children(func() {
-		ui.Row(c).FillWidth().Height(36).PadSides(7, 12, 7, 12).Gap(8).Items(ui.Center).Justify(ui.Between).Children(func() {
+	ui.Column().FillWidth().Height(37).Shrink(0).Background(t.elevated).Children(func() {
+		ui.Row().FillWidth().Height(36).PadSides(7, 12, 7, 12).Gap(8).Items(ui.Center).Justify(ui.Between).Children(func() {
 			conversation := record.conversation
 			backText := i18n.Shared(lang, "desktop.agents.record.bannerBack")
-			back := ui.ButtonBase(c.Part("back"), backText).Height(22).Shrink(0).PadSides(0, 7, 0, 2).Gap(4).Radius(agentRadiusXS).Items(ui.Center).
+			ui.Part("back")
+			back := ui.ButtonBase(backText).Height(22).Shrink(0).PadSides(0, 7, 0, 2).Gap(4).Radius(agentRadiusXS).Items(ui.Center).
 				Color(t.textSecondary).Hover(ui.Look{}.Background(t.surfaceHover).Color(t.textPrimary))
 			back.Children(func() {
-				ui.Text(c, backText).FontSize(11).Weight(gfx.WeightMedium).Color(t.textSecondary).StateFrom(back).Hover(ui.Look{}.Color(t.textPrimary))
+				ui.Text(backText).FontSize(11).Weight(gfx.WeightMedium).Color(t.textSecondary).StateFrom(back).Hover(ui.Look{}.Color(t.textPrimary))
 			})
 			if back.Clicked() {
-				c.After(func() {
+				ui.After(func() {
 					if conversation.tab != 0 {
 						conversation.historyOpen = true
 						a.wantAgentHistory(p)
@@ -613,28 +619,34 @@ func (a *App) agentRecordBanner(c ui.C, p *project, record *agentRecord, lang i1
 			if record.warming {
 				status = i18n.Shared(lang, "desktop.agents.record.warmingBanner")
 			}
-			statusPill := ui.Row(c.Part("status")).Height(20).PadX(7).Gap(4).Radius(99).Background(t.accentSoft).Shrink(1).MinWidth(0).
-				Hit(ui.ID(c.Part("status-hit")), status).Tooltip(status).Items(ui.Center)
+			ui.Part("status")
+			statusPill := ui.Row().Height(20).PadX(7).Gap(4).Radius(99).Background(t.accentSoft).Shrink(1).MinWidth(0).
+				Hit(func() gfx.ID {
+					ui.Part("status-hit")
+					return ui.ID()
+				}(), status).Tooltip(status).Items(ui.Center)
 			statusPill.Children(func() {
-				ui.Text(c, status).FontSize(10.5).Weight(gfx.WeightMedium).Color(t.accentText).Ellipsis().Shrink(1).MinWidth(0)
+				ui.Text(status).FontSize(10.5).Weight(gfx.WeightMedium).Color(t.accentText).Ellipsis().Shrink(1).MinWidth(0)
 			})
 			if conversation.tab != 0 {
-				ui.Row(c.Part("open-placeholder")).Width(0)
+				ui.Part("open-placeholder")
+				ui.Row().Width(0)
 			} else {
 				openText := i18n.Shared(lang, "desktop.agents.record.openTab")
-				open := ui.ButtonBase(c.Part("open"), i18n.Shared(lang, "desktop.agents.openInEditor")).Height(22).Shrink(0).PadX(7).Gap(4).Radius(agentRadiusXS).
+				ui.Part("open")
+				open := ui.ButtonBase(i18n.Shared(lang, "desktop.agents.openInEditor")).Height(22).Shrink(0).PadX(7).Gap(4).Radius(agentRadiusXS).
 					Items(ui.Center).Disabled(record.continuing || !a.canResume(record.pluginID, record.agentID)).Color(t.textSecondary).
 					Hover(ui.Look{}.Background(t.surfaceHover).Color(t.textPrimary))
 				open.Children(func() {
-					ui.Icon(c, icons.ArrowUpRight).Size(10, 10).Color(t.textSecondary).StateFrom(open).Hover(ui.Look{}.Color(t.textPrimary)).Shrink(0)
-					ui.Text(c, openText).FontSize(11).Weight(gfx.WeightMedium).Color(t.textSecondary).StateFrom(open).Hover(ui.Look{}.Color(t.textPrimary))
+					ui.Icon(icons.ArrowUpRight).Size(10, 10).Color(t.textSecondary).StateFrom(open).Hover(ui.Look{}.Color(t.textPrimary)).Shrink(0)
+					ui.Text(openText).FontSize(11).Weight(gfx.WeightMedium).Color(t.textSecondary).StateFrom(open).Hover(ui.Look{}.Color(t.textPrimary))
 				})
 				if open.Clicked() {
-					c.After(func() { a.openRecordInEditor(p, record) })
+					ui.After(func() { a.openRecordInEditor(p, record) })
 				}
 			}
 		})
-		ui.Divider(c).Color(t.borderSubtle)
+		ui.Divider().Color(t.borderSubtle)
 	})
 }
 
@@ -643,22 +655,23 @@ func (a *App) agentRecordBanner(c ui.C, p *project, record *agentRecord, lang i1
 // field resumes the session in the background (warmRecord), and once it runs the settings it
 // reports show as the chat's pills, which change the session the message goes to. An agent that
 // cannot start a conversation now says so in its place.
-func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
+func (a *App) agentRecordComposer(p *project, record *agentRecord) {
 	lang := a.language()
 	conversation := record.conversation
 	a.prepareAgentAttachments(conversation)
 	live := a.resumedConversation(record.pluginID, record.agentID, record.sessionID)
 	if live == nil && !record.warming && !a.canResume(record.pluginID, record.agentID) {
 		// The caller names this region; a text takes no name, so a column carries it.
-		ui.Column(c.Part("composer")).FillWidth().Shrink(0).PadSides(10, 12, 12, 12).Children(func() {
-			ui.Wrap(c, i18n.Shared(lang, "desktop.agents.record.cannotContinue")).FontSize(a.theme.Metrics.FontSizeS).
+		ui.Part("composer")
+		ui.Column().FillWidth().Shrink(0).PadSides(10, 12, 12, 12).Children(func() {
+			ui.Wrap(i18n.Shared(lang, "desktop.agents.record.cannotContinue")).FontSize(a.theme.Metrics.FontSizeS).
 				Color(a.colors.Subtle).FillWidth().TextCenter()
 		})
 		return
 	}
 	tokens := a.agentTokens()
 	ready := (strings.TrimSpace(conversation.prompt) != "" || len(conversation.attachments) > 0) && !record.continuing && conversation.pasting == 0 && len(conversation.composer.pendingFiles) == 0
-	wide := agentLayoutAt(c) != agentLayoutNarrow
+	wide := agentLayoutAt() != agentLayoutNarrow
 	settingsConv := live
 	if settingsConv == nil || !agentDockHasSettings(settingsConv.transcript) {
 		if agentDockHasSettings(conversation.transcript) {
@@ -671,8 +684,9 @@ func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 	if metersConv == nil || !agentShowsMeters(metersConv.transcript, wide) {
 		metersConv = conversation
 	}
-	ui.Column(c.Part("composer")).FillWidth().Shrink(0).PadSides(6, 12, 0, 12).Children(func() {
-		shell := ui.Column(c).FillWidth().Radius(agentPromptCardRadius).Border(1, tokens.borderStrong).
+	ui.Part("composer")
+	ui.Column().FillWidth().Shrink(0).PadSides(6, 12, 0, 12).Children(func() {
+		shell := ui.Column().FillWidth().Radius(agentPromptCardRadius).Border(1, tokens.borderStrong).
 			Background(tokens.elevated).Pad(0).Clip()
 		if conversation.drop.Over() {
 			shell = shell.Border(1, tokens.accent).Ring(2, tokens.accentSoft)
@@ -680,15 +694,16 @@ func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 		var field ui.Box
 		shell.Children(func() {
 			if a.agentHasImages(conversation.attachments) {
-				ui.Column(c).FillWidth().PadSides(8, 11, 0, 11).Children(func() {
+				ui.Column().FillWidth().PadSides(8, 11, 0, 11).Children(func() {
 					var remove func(string)
 					if !record.continuing {
 						remove = conversation.detach
 					}
-					a.agentAttachments(c, p, conversation.attachments, remove)
+					a.agentAttachments(p, conversation.attachments, remove)
 				})
 			}
-			field = ui.TextArea(c.Key("prompt"), &conversation.prompt, i18n.Shared(lang, "desktop.agents.promptLabel"),
+			ui.Key("prompt")
+			field = ui.TextArea(&conversation.prompt, i18n.Shared(lang, "desktop.agents.promptLabel"),
 				i18n.SharedFormat(lang, "desktop.agents.dock2.dormantPlaceholder", map[string]string{
 					"send": shortcuts.Keycaps(agentSendChord),
 				})).
@@ -701,50 +716,54 @@ func (a *App) agentRecordComposer(c ui.C, p *project, record *agentRecord) {
 					return a.pasteIntoPrompt(conversation, text)
 				})
 			if field.State().Focused && live == nil && !record.warmed {
-				c.After(func() { a.warmRecord(p, record) })
+				ui.After(func() { a.warmRecord(p, record) })
 			}
 			if field.Shortcut(ui.Primary, "enter") && ready {
-				c.After(func() { a.continueRecord(p, record) })
+				ui.After(func() { a.continueRecord(p, record) })
 			}
 			if record.continuing {
-				ui.Row(c.Part("status")).FillWidth().PadSides(0, 11, 4, 11).Gap(6).Items(ui.Center).Children(func() {
-					ui.Spinner(c).Size(10, 10)
-					ui.Text(c, i18n.Shared(lang, "desktop.agents.record.continuing")).FontSize(agentMetaFontSize).Color(tokens.textMuted).
+				ui.Part("status")
+				ui.Row().FillWidth().PadSides(0, 11, 4, 11).Gap(6).Items(ui.Center).Children(func() {
+					ui.Spinner().Size(10, 10)
+					ui.Text(i18n.Shared(lang, "desktop.agents.record.continuing")).FontSize(agentMetaFontSize).Color(tokens.textMuted).
 						Ellipsis().Shrink(1).MinWidth(0)
 				})
 			}
-			ui.Row(c).FillWidth().PadSides(4, 8, 7, 8).Gap(6).Items(ui.Center).Children(func() {
-				ui.Row(c).Shrink(1).MinWidth(0).Gap(4).Items(ui.Center).Children(func() {
+			ui.Row().FillWidth().PadSides(4, 8, 7, 8).Gap(6).Items(ui.Center).Children(func() {
+				ui.Row().Shrink(1).MinWidth(0).Gap(4).Items(ui.Center).Children(func() {
 					if !record.continuing {
-						a.agentAttachButton(c.Part("attach"), conversation)
+						ui.Part("attach")
+						a.agentAttachButton(conversation)
 					}
 					switch {
 					case settingsConv != nil:
-						width := ui.State[float32](c, "composer-width")
+						width := ui.State[float32]("composer-width")
 						shell.Draw(func(draw *ui.DrawContext) { *width = draw.Rect.Width })
-						a.agentSettingsPills(c, p, settingsConv, wide, *width)
+						a.agentSettingsPills(p, settingsConv, wide, *width)
 					case !record.continuing:
 						if record.warming {
-							ui.Spinner(c).Size(12, 12)
+							ui.Spinner().Size(12, 12)
 						}
-						ui.Text(c, a.agentDisplayName(record.agent)).FontSize(agentMetaFontSize).Color(tokens.textMuted).
+						ui.Text(a.agentDisplayName(record.agent)).FontSize(agentMetaFontSize).Color(tokens.textMuted).
 							Ellipsis().Shrink(1).MinWidth(0)
 					}
 				})
-				ui.Spacer(c)
-				ui.Row(c).Shrink(0).Gap(4).Items(ui.Center).Children(func() {
+				ui.Spacer()
+				ui.Row().Shrink(0).Gap(4).Items(ui.Center).Children(func() {
 					if agentShowsMeters(metersConv.transcript, wide) {
-						a.agentMeters(c.Part("meters"), metersConv, wide)
+						ui.Part("meters")
+						a.agentMeters(metersConv, wide)
 					}
-					if a.agentRoundButton(c.Key("send"), i18n.Shared(lang, "desktop.agents.send"), icons.AgentSend, !ready) {
-						c.After(func() { a.continueRecord(p, record) })
+					ui.Key("send")
+					if a.agentRoundButton(i18n.Shared(lang, "desktop.agents.send"), icons.AgentSend, !ready) {
+						ui.After(func() { a.continueRecord(p, record) })
 					}
 				})
 			})
 		})
 		a.agentInlinePrompt(field, conversation, tokens.textPrimary)
 		shell.StateFrom(field).Focused(ui.Look{}.Border(tokens.accent).Ring(2, tokens.accentSoft))
-		a.agentComposerPopover(c, p, conversation, shell, field, wide)
+		a.agentComposerPopover(p, conversation, shell, field, wide)
 	})
 }
 
@@ -769,13 +788,14 @@ func agentRecordRole(lang i18n.Language, message agents.RecordedMessage) string 
 // agentRecordEdge declares the row before the record's first page, or the viewer's row after its
 // last: why the record stops there, or the way to read on. Showing the row after the last page
 // reads the next one.
-func (a *App) agentRecordEdge(c ui.C, p *project, record *agentRecord, before bool) {
+func (a *App) agentRecordEdge(p *project, record *agentRecord, before bool) {
 	lang := a.language()
 	small := a.theme.Metrics.FontSizeS
-	ui.Column(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
+	ui.Column().FillWidth().Gap(6).Items(ui.Center).Children(func() {
 		if before && record.viewer && record.start > 0 && record.whole != nil {
-			if ui.Button(c.Key("from-start"), i18n.Shared(lang, "desktop.agents.record.fromStart")).Outline().Clicked() {
-				c.After(func() { a.viewRecordFromStart(p, record) })
+			ui.Key("from-start")
+			if ui.Button(i18n.Shared(lang, "desktop.agents.record.fromStart")).Outline().Clicked() {
+				ui.After(func() { a.viewRecordFromStart(p, record) })
 			}
 		}
 		switch {
@@ -783,9 +803,10 @@ func (a *App) agentRecordEdge(c ui.C, p *project, record *agentRecord, before bo
 			if record.before != before {
 				return
 			}
-			ui.Wrap(c, i18n.Shared(lang, "desktop.agents.record.changed")).FontSize(small).Color(a.colors.Warning).TextCenter()
-			if ui.Button(c.Key("refresh"), i18n.Shared(lang, "desktop.agents.history.refresh")).Outline().Clicked() {
-				c.After(func() {
+			ui.Wrap(i18n.Shared(lang, "desktop.agents.record.changed")).FontSize(small).Color(a.colors.Warning).TextCenter()
+			ui.Key("refresh")
+			if ui.Button(i18n.Shared(lang, "desktop.agents.history.refresh")).Outline().Clicked() {
+				ui.After(func() {
 					if record.viewer && record.conversation.tab != 0 {
 						record.conversation.historyOpen = true
 						a.refreshAgentHistory(p)
@@ -799,16 +820,17 @@ func (a *App) agentRecordEdge(c ui.C, p *project, record *agentRecord, before bo
 			if record.before != before {
 				return
 			}
-			ui.Wrap(c, i18n.Shared(lang, "desktop.agents.record.tooLong")).FontSize(small).Color(a.colors.Warning).TextCenter()
+			ui.Wrap(i18n.Shared(lang, "desktop.agents.record.tooLong")).FontSize(small).Color(a.colors.Warning).TextCenter()
 			return
 		case record.failure != "" && record.before == before:
-			ui.Wrap(c, i18n.SharedFormat(lang, "desktop.agents.record.failed", map[string]string{"reason": record.failure})).FontSize(small).Color(a.colors.Warning).TextCenter()
-			if ui.Button(c.Key("retry"), i18n.Shared(lang, "desktop.agents.history.retry")).Outline().Clicked() {
-				c.After(func() { a.loadRecordPage(p, record, before) })
+			ui.Wrap(i18n.SharedFormat(lang, "desktop.agents.record.failed", map[string]string{"reason": record.failure})).FontSize(small).Color(a.colors.Warning).TextCenter()
+			ui.Key("retry")
+			if ui.Button(i18n.Shared(lang, "desktop.agents.history.retry")).Outline().Clicked() {
+				ui.After(func() { a.loadRecordPage(p, record, before) })
 			}
 			return
 		case record.loading && record.before == before:
-			ui.Text(c, i18n.Shared(lang, "desktop.agents.record.loading")).FontSize(small).Color(a.colors.Subtle)
+			ui.Text(i18n.Shared(lang, "desktop.agents.record.loading")).FontSize(small).Color(a.colors.Subtle)
 			return
 		}
 		if before {
@@ -816,21 +838,21 @@ func (a *App) agentRecordEdge(c ui.C, p *project, record *agentRecord, before bo
 				return
 			}
 			if !record.recordRoom() {
-				ui.Wrap(c, i18n.Shared(lang, "desktop.agents.record.full")).FontSize(small).Color(a.colors.Subtle).TextCenter()
+				ui.Wrap(i18n.Shared(lang, "desktop.agents.record.full")).FontSize(small).Color(a.colors.Subtle).TextCenter()
 				return
 			}
 			// Scrolling up to here, by pointer or keyboard, reads the page before.
 			record.earlierShown = true
-			ui.Text(c, i18n.Shared(lang, "desktop.agents.record.loading")).FontSize(small).Color(a.colors.Subtle)
+			ui.Text(i18n.Shared(lang, "desktop.agents.record.loading")).FontSize(small).Color(a.colors.Subtle)
 			return
 		}
 		if record.recordHasLater() {
 			record.laterShown = true
-			ui.Text(c, i18n.Shared(lang, "desktop.agents.record.loading")).FontSize(small).Color(a.colors.Subtle)
+			ui.Text(i18n.Shared(lang, "desktop.agents.record.loading")).FontSize(small).Color(a.colors.Subtle)
 			return
 		}
 		if record.read && len(record.conversation.transcript.Entries) == 0 && !record.loading {
-			ui.Text(c, i18n.Shared(lang, "desktop.agents.record.empty")).FontSize(small).Color(a.colors.Subtle)
+			ui.Text(i18n.Shared(lang, "desktop.agents.record.empty")).FontSize(small).Color(a.colors.Subtle)
 		}
 	})
 }

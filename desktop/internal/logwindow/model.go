@@ -597,11 +597,11 @@ func (m *Model) refresh(debounce bool) {
 
 // declareQuery declares the query effect in the window's page and applies the answer it
 // finished with. It is called once in each paint, before anything reads the records.
-func (m *Model) declareQuery(c ui.C) {
+func (m *Model) declareQuery() {
 	if m.job.Load() == nil {
 		return
 	}
-	ui.Effect(c, m.queryFx, m.queryKey)
+	ui.Effect(m.queryFx, m.queryKey)
 	if result, err, ok := m.queryFx.Take(); ok {
 		m.finishQuery(result, err)
 	}

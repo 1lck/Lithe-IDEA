@@ -32,7 +32,7 @@ func sourceEntriesDisabled(p *sourceSettingsForm, source core.SettingsSource) bo
 // sourceEntryToolbar is the line above an entry list: add, remove, move up and
 // down, and the headings of its attribute columns. A read-only list keeps only
 // the headings.
-func (w *window) sourceEntryToolbar(c ui.C, p *sourceSettingsForm, source core.SettingsSource, field core.SourceSettingField) {
+func (w *window) sourceEntryToolbar(p *sourceSettingsForm, source core.SettingsSource, field core.SourceSettingField) {
 	language := w.marketLanguage()
 	control := p.controls[source.ID][field.ID]
 	disabled := sourceEntriesDisabled(p, source)
@@ -40,26 +40,27 @@ func (w *window) sourceEntryToolbar(c ui.C, p *sourceSettingsForm, source core.S
 	// A read-only list without attribute columns has nothing to put on the line.
 	if !source.Writable && (len(field.Attributes) == 0 || len(entries) == 0) {
 		if len(entries) == 0 {
-			ui.Text(c, i18n.Shared(language, "desktop.sourceSettings.entryEmpty")).FontSize(12).Color(w.pal.muted).PadX(8)
+			ui.Text(i18n.Shared(language, "desktop.sourceSettings.entryEmpty")).FontSize(12).Color(w.pal.muted).PadX(8)
 		}
 		return
 	}
-	ui.Row(c).FillWidth().Height(28).PadRight(8).Items(ui.Center).Gap(2).Children(func() {
+	ui.Row().FillWidth().Height(28).PadRight(8).Items(ui.Center).Gap(2).Children(func() {
 		if source.Writable {
 			addLabel := i18n.Shared(language, "desktop.sourceSettings.entryAdd")
-			add := ui.Button(c.Part("add"), addLabel).Icon(icons.Plus).IconOnly().Ghost().Size(26, 26).
+			ui.Part("add")
+			add := ui.Button(addLabel).Icon(icons.Plus).IconOnly().Ghost().Size(26, 26).
 				Disabled(disabled || len(entries) >= maximumSourceEntries).Tooltip(addLabel)
 			if add.Clicked() {
 				control.menu = !control.menu
 			}
-			ui.Menu(c, add, &control.menu, func(menu *ui.MenuItems) {
+			ui.Menu(add, &control.menu, func(menu *ui.MenuItems) {
 				for index, kind := range field.EntryKinds {
 					item := menu.Item(i18n.SharedFormat(language, "desktop.sourceSettings.entryKind", map[string]string{"title": kind.Title}))
 					if kind.Input == "choice" {
 						item = item.Disabled(len(choiceEntries(field, index, entries)) == 0)
 					}
 					if item.Clicked() {
-						w.addSourceEntries(c, p, source, field, index)
+						w.addSourceEntries(p, source, field, index)
 					}
 				}
 			})
@@ -74,26 +75,27 @@ func (w *window) sourceEntryToolbar(c ui.C, p *sourceSettingsForm, source core.S
 				{"down", i18n.Shared(language, "desktop.sourceSettings.entryDown"), icons.ArrowDown, control.entry < 0 || control.entry >= len(entries)-1, func() { p.moveEntry(source.ID, field, 1) }},
 			}
 			for _, button := range buttons {
-				if ui.Button(c.Part(button.part), button.label).Icon(button.icon).IconOnly().Ghost().Size(26, 26).Disabled(disabled || button.off).Tooltip(button.label).Clicked() {
+				ui.Part(button.part)
+				if ui.Button(button.label).Icon(button.icon).IconOnly().Ghost().Size(26, 26).Disabled(disabled || button.off).Tooltip(button.label).Clicked() {
 					button.run()
 				}
 			}
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		if len(entries) > 0 {
 			for _, attribute := range field.Attributes {
-				ui.Text(c, attribute.Title).FontSize(11).Color(w.pal.muted).Width(entryAttributeWidth(attribute)).Shrink(0).Ellipsis()
+				ui.Text(attribute.Title).FontSize(11).Color(w.pal.muted).Width(entryAttributeWidth(attribute)).Shrink(0).Ellipsis()
 			}
 		}
 	})
 	if len(entries) == 0 {
-		ui.Text(c, i18n.Shared(language, "desktop.sourceSettings.entryEmpty")).FontSize(12).Color(w.pal.muted).PadX(8)
+		ui.Text(i18n.Shared(language, "desktop.sourceSettings.entryEmpty")).FontSize(12).Color(w.pal.muted).PadX(8)
 	}
 }
 
 // sourceEntryRow is one entry: its kind's icon, its title and detail, and its
 // attribute columns. A click selects it for remove and move.
-func (w *window) sourceEntryRow(c ui.C, p *sourceSettingsForm, source core.SettingsSource, field core.SourceSettingField, index int) {
+func (w *window) sourceEntryRow(p *sourceSettingsForm, source core.SettingsSource, field core.SourceSettingField, index int) {
 	control := p.controls[source.ID][field.ID]
 	if index >= len(control.input.Entries) {
 		return
@@ -111,30 +113,31 @@ func (w *window) sourceEntryRow(c ui.C, p *sourceSettingsForm, source core.Setti
 		}
 	}
 	label := entryLabel(entry)
-	row := ui.Row(c).FillWidth().Height(28).PadX(8).Gap(8).Items(ui.Center).Radius(4).
-		HitWith(ui.ID(c), label, gfx.HitOptions{Role: gfx.RoleOption, Selected: selected, Value: entry.Value, Disabled: disabled})
+	row := ui.Row().FillWidth().Height(28).PadX(8).Gap(8).Items(ui.Center).Radius(4).
+		HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleOption, Selected: selected, Value: entry.Value, Disabled: disabled})
 	if selected {
 		row = row.Background(w.pal.selectionIdle)
 	}
 	row.Children(func() {
-		ui.Icon(c, icon).Size(14, 14).Color(w.pal.muted)
+		ui.Icon(icon).Size(14, 14).Color(w.pal.muted)
 		// The title keeps its width up to most of the row; the detail takes
 		// what is left and is cut first.
-		ui.Text(c, label).FontSize(12).Color(w.pal.text).Shrink(0).MaxWidthPercent(60).Ellipsis()
-		ui.Text(c, entry.Detail).FontSize(11).Color(w.pal.muted).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
+		ui.Text(label).FontSize(12).Color(w.pal.text).Shrink(0).MaxWidthPercent(60).Ellipsis()
+		ui.Text(entry.Detail).FontSize(11).Color(w.pal.muted).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
 		for column, attribute := range field.Attributes {
 			title := attribute.Title + " " + label
 			if attribute.Kind == "boolean" {
 				on := entryBool(entry, attribute.ID)
-				ui.Row(c.Key(attribute.ID)).Width(entryFlagWidth).Shrink(0).Items(ui.Center).Children(func() {
-					box := ui.Row(c).Size(16, 16).Radius(4).Border(1, w.pal.border).Center().
-						HitWith(ui.ID(c), title, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: on, Disabled: disabled})
+				ui.Key(attribute.ID)
+				ui.Row().Width(entryFlagWidth).Shrink(0).Items(ui.Center).Children(func() {
+					box := ui.Row().Size(16, 16).Radius(4).Border(1, w.pal.border).Center().
+						HitWith(ui.ID(), title, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: on, Disabled: disabled})
 					if on {
 						box = box.Background(w.pal.accent)
 					}
 					box.Children(func() {
 						if on {
-							ui.Icon(c, icons.Check).Size(12, 12).Color(w.pal.white)
+							ui.Icon(icons.Check).Size(12, 12).Color(w.pal.white)
 						}
 					})
 					if !disabled && box.Clicked() {
@@ -155,10 +158,11 @@ func (w *window) sourceEntryRow(c ui.C, p *sourceSettingsForm, source core.Setti
 			}
 			optionTitle := func(option int) string { return attribute.Options[option].Title }
 			if disabled {
-				ui.Text(c, optionTitle(*choice)).FontSize(12).Color(w.pal.muted).Width(entryChoiceWidth).Shrink(0).Ellipsis()
+				ui.Text(optionTitle(*choice)).FontSize(12).Color(w.pal.muted).Width(entryChoiceWidth).Shrink(0).Ellipsis()
 				continue
 			}
-			if ui.Select(c.Key(attribute.ID), choice, indices, optionTitle).Width(entryChoiceWidth).Shrink(0).Label(title).Changed() {
+			ui.Key(attribute.ID)
+			if ui.Select(choice, indices, optionTitle).Width(entryChoiceWidth).Shrink(0).Label(title).Changed() {
 				value := attribute.Options[*choice].Value
 				p.editEntries(source.ID, field, func(control *sourceSettingControl) {
 					setEntryAttribute(&control.input.Entries[index], attribute.ID, value)
@@ -173,14 +177,14 @@ func (w *window) sourceEntryRow(c ui.C, p *sourceSettingsForm, source core.Setti
 
 // addSourceEntries runs one add-menu item: a native picker for files or
 // folders, or the dialog of the choices the list does not hold yet.
-func (w *window) addSourceEntries(c ui.C, p *sourceSettingsForm, source core.SettingsSource, field core.SourceSettingField, kindIndex int) {
+func (w *window) addSourceEntries(p *sourceSettingsForm, source core.SettingsSource, field core.SourceSettingField, kindIndex int) {
 	kind := field.EntryKinds[kindIndex]
 	control := p.controls[source.ID][field.ID]
 	if kind.Input == "choice" {
 		p.chooser = sourceEntryChooser{open: true, source: source.ID, field: field.ID, kind: kindIndex, picked: make([]bool, len(kind.Choices))}
 		return
 	}
-	c.After(func() {
+	ui.After(func() {
 		var paths []string
 		var err error
 		if kind.Input == "directory" {
@@ -218,7 +222,7 @@ func (w *window) addSourceEntries(c ui.C, p *sourceSettingsForm, source core.Set
 
 // sourceEntryChooser is the dialog that adds entries of a choice kind: the
 // choices the list does not hold yet, each with a checkbox.
-func (w *window) sourceEntryChooser(c ui.C, p *sourceSettingsForm) {
+func (w *window) sourceEntryChooser(p *sourceSettingsForm) {
 	chooser := &p.chooser
 	if !chooser.open {
 		return
@@ -245,23 +249,23 @@ func (w *window) sourceEntryChooser(c ui.C, p *sourceSettingsForm) {
 	kind := field.EntryKinds[chooser.kind]
 	available := choiceEntries(field, chooser.kind, control.input.Entries)
 	title := i18n.SharedFormat(language, "desktop.sourceSettings.chooseTitle", map[string]string{"title": kind.Title})
-	ui.Modal(c, &chooser.open, title, ui.ModalSpec{Width: 480, Height: 440}, func() {
+	ui.Modal(&chooser.open, title, ui.ModalSpec{Width: 480, Height: 440}, func() {
 		if len(available) == 0 {
-			ui.Wrap(c, i18n.Shared(language, "desktop.sourceSettings.chooseNone")).FontSize(12).Color(w.pal.muted)
+			ui.Wrap(i18n.Shared(language, "desktop.sourceSettings.chooseNone")).FontSize(12).Color(w.pal.muted)
 			return
 		}
-		ui.List(c, &chooser.list, len(available), func(row ui.ListRow) {
+		ui.List(&chooser.list, len(available), func(row ui.ListRow) {
 			index := available[row.Index]
 			choice := kind.Choices[index]
 			row.Element.FillWidth().Children(func() {
-				ui.Row(row.C).FillWidth().Gap(8).Items(ui.Center).PadY(4).Children(func() {
-					ui.Checkbox(row.C, &chooser.picked[index], choice.Title).Shrink(0)
-					ui.Text(row.C, choice.Detail).FontSize(11).Color(w.pal.muted).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
+				ui.Row().FillWidth().Gap(8).Items(ui.Center).PadY(4).Children(func() {
+					ui.Checkbox(&chooser.picked[index], choice.Title).Shrink(0)
+					ui.Text(choice.Detail).FontSize(11).Color(w.pal.muted).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
 				})
 			})
 		}).Scrollbars().FillWidth().Grow(1).MinHeight(200).Label(title)
 	}, func() {
-		if ui.Button(c, i18n.Shared(language, "desktop.sourceSettings.cancel")).Outline().Clicked() {
+		if ui.Button(i18n.Shared(language, "desktop.sourceSettings.cancel")).Outline().Clicked() {
 			chooser.open = false
 		}
 		var entries []core.SourceEntry
@@ -271,7 +275,7 @@ func (w *window) sourceEntryChooser(c ui.C, p *sourceSettingsForm) {
 				entries = append(entries, core.SourceEntry{Kind: kind.ID, Value: choice.Value, Title: choice.Title, Detail: choice.Detail})
 			}
 		}
-		if ui.Button(c, i18n.Shared(language, "desktop.sourceSettings.entryAdd")).Disabled(len(entries) == 0).Clicked() {
+		if ui.Button(i18n.Shared(language, "desktop.sourceSettings.entryAdd")).Primary().Disabled(len(entries) == 0).Clicked() {
 			p.addEntries(source.ID, field, entries)
 			chooser.open = false
 		}

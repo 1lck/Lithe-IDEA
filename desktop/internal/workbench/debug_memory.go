@@ -281,11 +281,11 @@ func debugMemoryCellFormat(radix int) (format string, width int) {
 // debugMemoryView declares the read-only memory window of the selected frame: an address field
 // to read anywhere, the way back to the current instruction, the bytes-per-row and base
 // pickers, then the rows with the byte at the address read highlighted.
-func (a *App) debugMemoryView(c ui.C, p *project) {
+func (a *App) debugMemoryView(p *project) {
 	t, d := a.text.Debug, &p.debug
 	m := &d.memory
 	if !canReadDebugMemory(d) {
-		a.panelMessage(c, t.NoMemory, a.colors.Subtle)
+		a.panelMessage(t.NoMemory, a.colors.Subtle)
 		return
 	}
 	reference := debugMemoryReference(d)
@@ -295,10 +295,10 @@ func (a *App) debugMemoryView(c ui.C, p *project) {
 		m.requested = true
 		a.loadDebugMemory(p)
 	}
-	a.debugMemoryToolbar(c, p)
+	a.debugMemoryToolbar(p)
 	if reference == "" {
 		// The frame has no instruction pointer to start from; the address field reads anywhere.
-		a.panelMessage(c, i18n.Shared(a.language(), "desktop.debug.memoryTypeAddress"), a.colors.Subtle)
+		a.panelMessage(i18n.Shared(a.language(), "desktop.debug.memoryTypeAddress"), a.colors.Subtle)
 		return
 	}
 	columns, radix := m.layout()
@@ -316,17 +316,17 @@ func (a *App) debugMemoryView(c ui.C, p *project) {
 	marked := a.colors.Accent
 	marked.Alpha *= debugMemoryMarkAlpha
 	m.list.Label = func(i int) string { return lines[i].text }
-	ui.List(c, &m.list, len(lines), func(row ui.ListRow) {
+	ui.List(&m.list, len(lines), func(row ui.ListRow) {
 		row.Element.Height(debugRowHeight).PadX(10).Items(ui.Center)
 		line := lines[row.Index]
 		if line.cell[1] == 0 {
-			ui.Text(row.C, line.text).FontSize(12.5).Color(a.colors.Text).Mono().Ellipsis()
+			ui.Text(line.text).FontSize(12.5).Color(a.colors.Text).Mono().Ellipsis()
 			return
 		}
 		// The row of the byte read at is written in pieces so that byte's cell and character
 		// can be highlighted; monospace keeps the pieces in their columns.
 		segment := func(text string, mark bool) {
-			piece := ui.Text(row.C, text).Shrink(0).FontSize(12.5).Color(a.colors.Text).Mono()
+			piece := ui.Text(text).Shrink(0).FontSize(12.5).Color(a.colors.Text).Mono()
 			if mark {
 				piece.Background(marked).Radius(2)
 			}
@@ -335,62 +335,67 @@ func (a *App) debugMemoryView(c ui.C, p *project) {
 		segment(line.text[line.cell[0]:line.cell[1]], true)
 		segment(line.text[line.cell[1]:line.char[0]], false)
 		segment(line.text[line.char[0]:line.char[1]], true)
-		ui.Text(row.C, line.text[line.char[1]:]).Shrink(1).FontSize(12.5).Color(a.colors.Text).Mono().Ellipsis()
+		ui.Text(line.text[line.char[1]:]).Shrink(1).FontSize(12.5).Color(a.colors.Text).Mono().Ellipsis()
 	}).Scrollbars().Label(t.Memory).FillWidth().Grow(1)
 }
 
 // debugMemoryToolbar declares the memory window's controls. Enter in the address field or the
 // search button reads at the typed address; the locate button reads at the selected frame's
 // instruction pointer again. The pickers lay the same bytes out again without reading.
-func (a *App) debugMemoryToolbar(c ui.C, p *project) {
+func (a *App) debugMemoryToolbar(p *project) {
 	t, d := a.text.Debug, &p.debug
 	m := &d.memory
 	lang := a.language()
-	ui.Row(c).FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(8).Children(func() {
+	ui.Row().FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(8).Children(func() {
 		placeholder := i18n.Shared(lang, "desktop.debug.memoryAddressPlaceholder")
-		field := ui.TextField(c.Key("memoryAddress"), &m.input, i18n.Shared(lang, "desktop.debug.memoryAddress"), placeholder).
+		ui.Key("memoryAddress")
+		field := ui.TextField(&m.input, i18n.Shared(lang, "desktop.debug.memoryAddress"), placeholder).
 			Width(debugMemoryAddressWidth).Shrink(1).Mono()
 		goTo := field.Submitted()
-		if _, clicked := a.toolIconButton(c.Part("memoryGo"), i18n.Shared(lang, "desktop.debug.memoryGoToAddress"), icons.Search, false, m.loading || strings.TrimSpace(m.input) == ""); clicked {
+		ui.Part("memoryGo")
+		if _, clicked := a.toolIconButton(i18n.Shared(lang, "desktop.debug.memoryGoToAddress"), icons.Search, false, m.loading || strings.TrimSpace(m.input) == ""); clicked {
 			goTo = true
 		}
 		if goTo && strings.TrimSpace(m.input) != "" {
 			address := m.input
-			c.After(func() {
+			ui.After(func() {
 				a.performed("debug.memory.goToAddress", surfaceButton)
 				a.readDebugMemoryAt(p, address)
 				p.debug.memory.input = p.debug.memory.at
 			})
 		}
 		// Going back to the current instruction needs a frame that has one.
-		if _, clicked := a.toolIconButton(c.Part("memoryCurrent"), t.Reload, icons.Locate, false, m.loading || debugFrameInstruction(d) == ""); clicked {
-			c.After(func() {
+		ui.Part("memoryCurrent")
+		if _, clicked := a.toolIconButton(t.Reload, icons.Locate, false, m.loading || debugFrameInstruction(d) == ""); clicked {
+			ui.After(func() {
 				a.performed("debug.memory.currentInstruction", surfaceButton)
 				a.readDebugMemoryAt(p, "")
 			})
 		}
 		if m.unreadable > 0 {
-			ui.Text(c, t.MemoryUnreadableBytes(int(m.unreadable))).Shrink(0).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Warning)
+			ui.Text(t.MemoryUnreadableBytes(int(m.unreadable))).Shrink(0).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Warning)
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		switch {
 		case m.failure != "":
-			ui.Text(c, m.failure).Shrink(1).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger).Ellipsis()
+			ui.Text(m.failure).Shrink(1).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger).Ellipsis()
 		case m.loading:
-			ui.Text(c, t.LoadingVariables).Shrink(1).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+			ui.Text(t.LoadingVariables).Shrink(1).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 		}
 		columns, radix := m.layout()
-		if ui.Select(c.Key("memoryColumns"), &columns, debugMemoryColumnChoices, func(count int) string {
+		ui.Key("memoryColumns")
+		if ui.Select(&columns, debugMemoryColumnChoices, func(count int) string {
 			return i18n.SharedFormat(lang, "desktop.debug.memoryRowBytes", map[string]string{"bytes": strconv.Itoa(count)})
 		}).Label(i18n.Shared(lang, "desktop.debug.memoryBytesPerRow")).Width(debugMemoryPickerWidth).Height(24).Shrink(1); columns != m.columns && (m.columns != 0 || columns != debugMemoryDefaultColumns) {
 			value := columns
-			c.After(func() { a.setDebugMemoryLayout(p, value, 0) })
+			ui.After(func() { a.setDebugMemoryLayout(p, value, 0) })
 		}
-		if ui.Select(c.Key("memoryRadix"), &radix, debugMemoryRadixChoices, func(radix int) string {
+		ui.Key("memoryRadix")
+		if ui.Select(&radix, debugMemoryRadixChoices, func(radix int) string {
 			return debugMemoryRadixName(lang, radix)
 		}).Label(i18n.Shared(lang, "desktop.debug.memoryRadix")).Width(debugMemoryPickerWidth).Height(24).Shrink(1); radix != m.radix && (m.radix != 0 || radix != 16) {
 			value := radix
-			c.After(func() { a.setDebugMemoryLayout(p, 0, value) })
+			ui.After(func() { a.setDebugMemoryLayout(p, 0, value) })
 		}
 	})
 }

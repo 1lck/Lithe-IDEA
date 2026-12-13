@@ -242,7 +242,7 @@ func (t *fileTree) batchTargets() []*treeNode {
 // treeBatchMenu declares the context menu of a marked row when several rows are marked: the
 // clipboard and the paths of all of them, deleting them, and the Git actions on the changes at or
 // below them.
-func (a *App) treeBatchMenu(c ui.C, p *project, menu *ui.MenuItems, nodes []*treeNode) {
+func (a *App) treeBatchMenu(p *project, menu *ui.MenuItems, nodes []*treeNode) {
 	lang := a.language()
 	count := strconv.Itoa(len(nodes))
 	paths := make([]string, 0, len(nodes))
@@ -250,36 +250,36 @@ func (a *App) treeBatchMenu(c ui.C, p *project, menu *ui.MenuItems, nodes []*tre
 		paths = append(paths, n.path)
 	}
 	if menu.Item(i18n.Shared(lang, "desktop.files.cut")).Icon(a.actionIcon(actionicons.Cut)).Clicked() {
-		c.After(func() {
+		ui.After(func() {
 			a.treeClipboardWrite(p, paths, true, surfaceContextMenu)
 		})
 	}
 	if menu.Item(i18n.Shared(lang, "desktop.files.copy")).Icon(a.actionIcon(actionicons.Copy)).Clicked() {
-		c.After(func() {
+		ui.After(func() {
 			a.treeClipboardWrite(p, paths, false, surfaceContextMenu)
 		})
 	}
 	menu.Sub(i18n.Shared(lang, "native.copyPathReference"), func(sub *ui.MenuItems) {
 		if sub.Item(i18n.SharedFormat(lang, "desktop.contextMenu.copyPaths", map[string]string{"count": count})).Clicked() {
-			c.After(func() { a.copyTreePaths(p, paths, false) })
+			ui.After(func() { a.copyTreePaths(p, paths, false) })
 		}
 		if sub.Item(i18n.SharedFormat(lang, "desktop.contextMenu.copyRelativePaths", map[string]string{"count": count})).Clicked() {
-			c.After(func() { a.copyTreePaths(p, paths, true) })
+			ui.After(func() { a.copyTreePaths(p, paths, true) })
 		}
 	})
 	menu.Separator()
 	if menu.Item(i18n.Shared(lang, "desktop.contextMenu.findInSelectedScope")).Icon(a.actionIcon(actionicons.Search)).Clicked() {
-		c.After(func() {
+		ui.After(func() {
 			a.performed("workspace.search.openInScope", surfaceContextMenu)
 			a.openFindInFilesInScope(p, paths, false)
 		})
 	}
 	menu.Separator()
 	if menu.Item(i18n.SharedFormat(lang, "desktop.files.batchDelete", map[string]string{"count": count})).Icon(a.actionIcon(actionicons.Delete)).Clicked() {
-		c.After(func() { a.openTreeRemoval(p, paths) })
+		ui.After(func() { a.openTreeRemoval(p, paths) })
 	}
 	if p.remote == nil {
-		a.appendBatchBuildLinkMenu(c, p, menu, nodes)
+		a.appendBatchBuildLinkMenu(p, menu, nodes)
 	}
 	changes := changesUnderNodes(p, nodes)
 	if len(changes) == 0 {
@@ -290,16 +290,16 @@ func (a *App) treeBatchMenu(c ui.C, p *project, menu *ui.MenuItems, nodes []*tre
 		committable := committableBatchChanges(changes)
 		if len(committable) > 0 {
 			if sub.Item(commitFilesLabel(lang, len(committable))).Icon(a.actionIcon(actionicons.Commit)).Disabled(p.commit.busy).Clicked() {
-				c.After(func() { a.commitTreeBatchChanges(p, committable) })
+				ui.After(func() { a.commitTreeBatchChanges(p, committable) })
 			}
 		}
 		stageable := len(stagingPaths(changes)) > 0
 		if stageable && sub.Item(i18n.Shared(lang, "git.diff.stage")).Disabled(p.commit.busy).Clicked() {
-			c.After(func() { a.stageChanges(p, changes, surfaceContextMenu) })
+			ui.After(func() { a.stageChanges(p, changes, surfaceContextMenu) })
 		}
 		staged := stagedPaths(changes)
 		if len(staged) > 0 && sub.Item(i18n.Shared(lang, "git.diff.unstage")).Disabled(p.commit.busy).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				if p.commit.busy {
 					return
 				}
@@ -311,14 +311,14 @@ func (a *App) treeBatchMenu(c ui.C, p *project, menu *ui.MenuItems, nodes []*tre
 			sub.Separator()
 		}
 		if sub.Item(i18n.Shared(lang, "git.rollback")).Icon(a.actionIcon(actionicons.Revert)).Destructive().Clicked() {
-			c.After(func() { a.openRollback(p, changes) })
+			ui.After(func() { a.openRollback(p, changes) })
 		}
 		sub.Separator()
 		sub.Sub(i18n.Shared(lang, "native.moveToChangeList"), func(lists *ui.MenuItems) {
 			for _, list := range p.lists.state.Lists {
 				id := list.ID
 				if lists.Item(a.changeListName(list)).Clicked() {
-					c.After(func() { a.moveToChangeList(p, changes, id) })
+					ui.After(func() { a.moveToChangeList(p, changes, id) })
 				}
 			}
 		})
@@ -543,7 +543,7 @@ func (a *App) finishRemoval(p *project, paths, parents []string, performed strin
 
 // treeRemovalDialog declares the open Delete dialog: what it removes, Cancel, Delete Permanently,
 // and Move to Trash, the default, since the trash can give the items back.
-func (a *App) treeRemovalDialog(c ui.C, p *project) {
+func (a *App) treeRemovalDialog(p *project) {
 	r := &p.tree.removal
 	if !r.open || len(r.paths) == 0 {
 		return
@@ -558,25 +558,25 @@ func (a *App) treeRemovalDialog(c ui.C, p *project) {
 	}
 	run := func(permanent bool) {
 		paths := r.paths
-		c.After(func() {
+		ui.After(func() {
 			p.tree.removal = treeRemoval{}
 			a.removeTreeItems(p, paths, permanent)
 		})
 		open = false
 	}
-	closed := ui.Modal(c, &open, title, ui.ModalSpec{Description: description, Width: 440}, nil, func() {
-		if ui.Button(c, i18n.Shared(lang, "desktop.files.cancel")).Outline().Clicked() {
+	closed := ui.Modal(&open, title, ui.ModalSpec{Description: description, Width: 440}, nil, func() {
+		if ui.Button(i18n.Shared(lang, "desktop.files.cancel")).Outline().Clicked() {
 			open = false
 		}
-		if ui.Button(c, i18n.Shared(lang, "desktop.files.deletePermanently")).Destructive().Clicked() {
+		if ui.Button(i18n.Shared(lang, "desktop.files.deletePermanently")).Danger().Clicked() {
 			run(true)
 		}
-		if ui.Button(c, i18n.Shared(lang, "desktop.files.moveToTrash")).Clicked() {
+		if ui.Button(i18n.Shared(lang, "desktop.files.moveToTrash")).Primary().Clicked() {
 			run(false)
 		}
 	})
 	if closed || !open {
-		c.After(func() { p.tree.removal = treeRemoval{} })
+		ui.After(func() { p.tree.removal = treeRemoval{} })
 	}
 }
 

@@ -37,7 +37,7 @@ func (a *App) changeListNameByID(p *project, id string) string {
 // create, rename and delete one, and why the lists cannot be used when they cannot. Whether a
 // commit updates the parent repositories' references is a commit option (drawCommitOptions),
 // so the bar fits a narrow tool window.
-func (a *App) drawChangeListBar(c ui.C, p *project) {
+func (a *App) drawChangeListBar(p *project) {
 	if _, ok := a.kernel.(changeListKernel); !ok || p.lists.hidden {
 		return
 	}
@@ -54,34 +54,34 @@ func (a *App) drawChangeListBar(c ui.C, p *project) {
 		l.pick = active
 	}
 	unusable := !l.read || l.failed != nil
-	ui.Row(c).Height(logToolbarHeight).FillWidth().Shrink(0).Items(ui.Center).Gap(4).PadX(6).Children(func() {
+	ui.Row().Height(logToolbarHeight).FillWidth().Shrink(0).Items(ui.Center).Gap(4).PadX(6).Children(func() {
 		help := i18n.Shared(lang, "native.stageAllAndCommitUseTheCurrentChangeList")
-		ui.Select(c, &l.pick, ids, func(id string) string { return a.changeListNameByID(p, id) }).
+		ui.Select(&l.pick, ids, func(id string) string { return a.changeListNameByID(p, id) }).
 			Label(help).Width(changeListPickerWidth).Disabled(busy || unusable)
 		if picked := l.pick; picked != active {
 			l.pick = active // shown again once Core activated the list picked
-			c.After(func() { a.activateChangeList(p, picked) })
+			ui.After(func() { a.activateChangeList(p, picked) })
 		}
-		if a.gitIconButton(c, i18n.Shared(lang, "native.newChangeList"), icons.Plus, false, unusable) {
-			c.After(func() { a.openChangeListDialog(p, changeListCreate, nil) })
+		if a.gitIconButton(i18n.Shared(lang, "native.newChangeList"), icons.Plus, false, unusable) {
+			ui.After(func() { a.openChangeListDialog(p, changeListCreate, nil) })
 		}
 		fixed := unusable || active == changeListDefaultID
-		if a.gitIconButton(c, i18n.Shared(lang, "native.renameChangeList"), icons.Pencil, false, fixed) {
-			c.After(func() { a.openChangeListDialog(p, changeListRename, nil) })
+		if a.gitIconButton(i18n.Shared(lang, "native.renameChangeList"), icons.Pencil, false, fixed) {
+			ui.After(func() { a.openChangeListDialog(p, changeListRename, nil) })
 		}
-		if a.gitIconButton(c, i18n.Shared(lang, "native.deleteChangeList"), icons.Trash2, false, fixed) {
-			c.After(func() { a.openChangeListDialog(p, changeListDelete, nil) })
+		if a.gitIconButton(i18n.Shared(lang, "native.deleteChangeList"), icons.Trash2, false, fixed) {
+			ui.After(func() { a.openChangeListDialog(p, changeListDelete, nil) })
 		}
 	})
 	if l.failed != nil {
-		ui.Paragraph(c, i18n.Shared(lang, "git.changelists.unavailable"), 3).
+		ui.Paragraph(i18n.Shared(lang, "git.changelists.unavailable"), 3).
 			FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger).PadX(8)
 	}
 }
 
 // changeListMenuItems adds the "Move to ChangeList" submenu of change to menu: every other
 // list, then a new list that takes it.
-func (a *App) changeListMenuItems(c ui.C, p *project, change core.GitChange, menu *ui.MenuItems) {
+func (a *App) changeListMenuItems(p *project, change core.GitChange, menu *ui.MenuItems) {
 	l, lang := &p.lists, a.language()
 	if _, ok := a.kernel.(changeListKernel); !ok || !l.read || l.failed != nil || l.hidden {
 		return
@@ -96,21 +96,21 @@ func (a *App) changeListMenuItems(c ui.C, p *project, change core.GitChange, men
 			others++
 			id := list.ID
 			if sub.Item(a.changeListName(list)).Clicked() {
-				c.After(func() { a.moveToChangeList(p, []core.GitChange{change}, id) })
+				ui.After(func() { a.moveToChangeList(p, []core.GitChange{change}, id) })
 			}
 		}
 		if others > 0 {
 			sub.Separator()
 		}
 		if sub.Item(i18n.Shared(lang, "native.newChangeList")).Clicked() {
-			c.After(func() { a.openChangeListDialog(p, changeListCreate, []core.GitChange{change}) })
+			ui.After(func() { a.openChangeListDialog(p, changeListCreate, []core.GitChange{change}) })
 		}
 	})
 }
 
 // drawChangeListDialog declares the dialog of the lists that is open: the name of a list
 // being created or renamed, or the confirmation that deletes one.
-func (a *App) drawChangeListDialog(c ui.C, p *project) {
+func (a *App) drawChangeListDialog(p *project) {
 	l, lang := &p.lists, a.language()
 	cancel := i18n.Shared(lang, "desktop.git.cancel")
 	switch l.dialog {
@@ -122,26 +122,26 @@ func (a *App) drawChangeListDialog(c ui.C, p *project) {
 		label := i18n.Shared(lang, "native.name")
 		ready := !l.running && l.name.Text() != ""
 		open, submitted := true, false
-		closed := ui.Modal(c, &open, title, ui.ModalSpec{Width: 380}, func() {
-			ui.Column(c).FillWidth().Gap(8).Children(func() {
-				submitted = ui.TextField(c, &l.name, label, label).FillWidth().AutoFocus().Submitted()
+		closed := ui.Modal(&open, title, ui.ModalSpec{Width: 380}, func() {
+			ui.Column().FillWidth().Gap(8).Children(func() {
+				submitted = ui.TextField(&l.name, label, label).FillWidth().AutoFocus().Submitted()
 				if l.nameError != "" {
-					ui.Paragraph(c, l.nameError, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
+					ui.Paragraph(l.nameError, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 				}
 			})
 		}, func() {
-			if ui.Button(c, cancel).Outline().Clicked() {
-				c.After(func() { a.closeChangeListDialog(p) })
+			if ui.Button(cancel).Outline().Clicked() {
+				ui.After(func() { a.closeChangeListDialog(p) })
 			}
-			if ui.Button(c, i18n.Shared(lang, "ui.save")).Disabled(!ready).Clicked() {
-				c.After(func() { a.submitChangeListName(p) })
+			if ui.Button(i18n.Shared(lang, "ui.save")).Primary().Disabled(!ready).Clicked() {
+				ui.After(func() { a.submitChangeListName(p) })
 			}
 		})
 		if submitted && ready {
-			c.After(func() { a.submitChangeListName(p) })
+			ui.After(func() { a.submitChangeListName(p) })
 		}
 		if closed {
-			c.After(func() { a.closeChangeListDialog(p) })
+			ui.After(func() { a.closeChangeListDialog(p) })
 		}
 	case changeListDelete:
 		open := true
@@ -149,18 +149,18 @@ func (a *App) drawChangeListDialog(c ui.C, p *project) {
 			Description: i18n.Shared(lang, "native.filesReturnToTheDefaultChangeListAndMayBeIncludedByStageAllTheirGitStagingStateIsUnchanged"),
 			Width:       420,
 		}
-		closed := ui.Modal(c, &open, i18n.Shared(lang, "native.deleteChangeList.variant2"), spec, func() {
-			ui.Text(c, a.changeListNameByID(p, l.target)).Weight(gfx.WeightMedium)
+		closed := ui.Modal(&open, i18n.Shared(lang, "native.deleteChangeList.variant2"), spec, func() {
+			ui.Text(a.changeListNameByID(p, l.target)).Weight(gfx.WeightMedium)
 		}, func() {
-			if ui.Button(c, cancel).Outline().Clicked() {
-				c.After(func() { a.closeChangeListDialog(p) })
+			if ui.Button(cancel).Outline().Clicked() {
+				ui.After(func() { a.closeChangeListDialog(p) })
 			}
-			if ui.Button(c, i18n.Shared(lang, "git.delete")).Destructive().Disabled(l.running).Clicked() {
-				c.After(func() { a.removeChangeList(p) })
+			if ui.Button(i18n.Shared(lang, "git.delete")).Danger().Disabled(l.running).Clicked() {
+				ui.After(func() { a.removeChangeList(p) })
 			}
 		})
 		if closed {
-			c.After(func() { a.closeChangeListDialog(p) })
+			ui.After(func() { a.closeChangeListDialog(p) })
 		}
 	}
 }

@@ -46,45 +46,50 @@ func treeExpansionLimitedFields(limit string, reads int) map[string]any {
 
 // projectTreeActions declares the buttons of the Project tool window's header. They wait for
 // the root's listing, but refresh also asks again for a root that could not be listed.
-func (a *App) projectTreeActions(c ui.C, p *project) {
+func (a *App) projectTreeActions(p *project) {
 	t := &p.tree
 	language := a.language()
 	ready := t.root != nil && t.root.listed && t.failed == ""
-	ui.Row(c).Shrink(0).Items(ui.Center).Gap(2).Children(func() {
+	ui.Row().Shrink(0).Items(ui.Center).Gap(2).Children(func() {
 		_, located := activeTreePath(p)
-		if _, hit := a.toolIconButton(c.Part("locate"), i18n.Shared(language, "native.revealActiveFileInProjectTree"), icons.Locate, false, !ready || !located); hit {
-			c.After(func() {
+		ui.Part("locate")
+		if _, hit := a.toolIconButton(i18n.Shared(language, "native.revealActiveFileInProjectTree"), icons.Locate, false, !ready || !located); hit {
+			ui.After(func() {
 				a.performed("workspace.tree.revealActiveFile", surfaceButton)
 				a.revealActiveFile(p)
 			})
 		}
 		refreshable := t.failed != "" || ready && !t.refreshing
-		if _, hit := a.toolIconButton(c.Part("refresh"), i18n.Shared(language, "ui.refresh"), icons.RefreshCw, false, !refreshable); hit {
-			c.After(func() {
+		ui.Part("refresh")
+		if _, hit := a.toolIconButton(i18n.Shared(language, "ui.refresh"), icons.RefreshCw, false, !refreshable); hit {
+			ui.After(func() {
 				a.performed("workspace.tree.refresh", surfaceButton)
 				a.refreshProjectTree(p)
 			})
 		}
-		if _, hit := a.toolIconButton(c.Part("expand"), i18n.Shared(language, "outline.expandAll"), icons.ChevronsUpDown, false, !ready || t.expandingAll); hit {
-			c.After(func() {
+		ui.Part("expand")
+		if _, hit := a.toolIconButton(i18n.Shared(language, "outline.expandAll"), icons.ChevronsUpDown, false, !ready || t.expandingAll); hit {
+			ui.After(func() {
 				a.performed("workspace.tree.expandAll", surfaceButton)
 				a.expandProjectTree(p)
 			})
 		}
-		if _, hit := a.toolIconButton(c.Part("collapse"), i18n.Shared(language, "files.collapseAll"), icons.ChevronsDownUp, false, !ready); hit {
-			c.After(func() {
+		ui.Part("collapse")
+		if _, hit := a.toolIconButton(i18n.Shared(language, "files.collapseAll"), icons.ChevronsDownUp, false, !ready); hit {
+			ui.After(func() {
 				a.performed("workspace.tree.collapseAll", surfaceButton)
 				a.collapseProjectTree(p)
 			})
 		}
-		options, hit := a.toolIconButton(c.Part("options"), i18n.Shared(language, "desktop.files.viewOptions"), icons.Ellipsis, t.optionsOpen, false)
+		ui.Part("options")
+		options, hit := a.toolIconButton(i18n.Shared(language, "desktop.files.viewOptions"), icons.Ellipsis, t.optionsOpen, false)
 		if hit {
 			t.optionsOpen = !t.optionsOpen
 		}
-		ui.Menu(c, options, &t.optionsOpen, func(menu *ui.MenuItems) {
+		ui.Menu(options, &t.optionsOpen, func(menu *ui.MenuItems) {
 			compact := a.compactFolders()
 			if menu.Item(i18n.Shared(language, "desktop.files.compactFolders")).Checked(compact).Clicked() {
-				c.After(func() {
+				ui.After(func() {
 					a.performed("workspace.tree.compactFolders", surfaceMenu)
 					a.setCompactFolders(!compact)
 				})

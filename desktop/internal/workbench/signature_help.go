@@ -317,7 +317,7 @@ func (a *App) signatureHelpKey(event gfx.KeyEvent) gfx.EventResult {
 	return gfx.EventResult{}
 }
 
-func (a *App) signatureHelpPopup(c ui.C, completion gfx.Rect) {
+func (a *App) signatureHelpPopup(completion gfx.Rect) {
 	st := &a.semantics.signatureHelp
 	if !st.open || st.help == nil || len(st.help.Signatures) == 0 {
 		return
@@ -371,7 +371,7 @@ func (a *App) signatureHelpPopup(c ui.C, completion gfx.Rect) {
 		signatureDocSize = 11
 	)
 	const horizontalInsets = 2 * (padX + semanticPopupBorder)
-	bounds := c.Bounds().Inset(gfx.All(semanticPopupMargin))
+	bounds := ui.PageBounds().Inset(gfx.All(semanticPopupMargin))
 	if bounds.Width <= horizontalInsets {
 		st.rect = gfx.Rect{}
 		return
@@ -393,7 +393,7 @@ func (a *App) signatureHelpPopup(c ui.C, completion gfx.Rect) {
 			size float32
 		}{{paramDoc, paramDocSize}, {sigDoc, signatureDocSize}} {
 			if doc.text != "" {
-				lines := c.Canvas().WrapLinesStyle(scratch[:0], doc.text, gfx.TextStyle{Size: doc.size},
+				lines := ui.Canvas().WrapLinesStyle(scratch[:0], doc.text, gfx.TextStyle{Size: doc.size},
 					width-horizontalInsets, utf8.RuneCountInString(doc.text), nil)
 				height += float32(len(lines))*docLineHeight + gap
 			}
@@ -408,27 +408,29 @@ func (a *App) signatureHelpPopup(c ui.C, completion gfx.Rect) {
 	title := i18n.Shared(lang, "desktop.semantics.signatureHelp")
 	stepDelta := 0
 
-	ui.Stack(c.Part("signature-help-layer")).Fill().Children(func() {
-		sc := c.Part("signature-help-card")
-		ui.Column(sc).Absolute().Left(rect.X).Top(rect.Y).Width(width).Height(height).PadX(padX).PadY(padY).Gap(gap).
+	ui.Part("signature-help-layer")
+	ui.Stack().Fill().Children(func() {
+		ui.Part("signature-help-card")
+		ui.Column().Absolute().Left(rect.X).Top(rect.Y).Width(width).Height(height).PadX(padX).PadY(padY).Gap(gap).
 			Background(a.theme.Popover).Border(semanticPopupBorder, a.theme.Border).
 			Radius(a.theme.Metrics.RadiusPopup()).Shadow(gfx.ShadowMD).
-			HitWith(ui.ID(sc), title, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true}).
+			HitWith(ui.ID(), title, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true}).
 			Children(func() {
-				ui.Row(sc).FillWidth().Height(headerHeight).Items(ui.Center).Gap(6).Children(func() {
-					ui.Row(sc).Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).Gap(0).Clip().Children(func() {
+				ui.Row().FillWidth().Height(headerHeight).Items(ui.Center).Gap(6).Children(func() {
+					ui.Row().Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).Gap(0).Clip().Children(func() {
 						if prefix != "" {
-							ui.Text(sc, prefix).Mono().FontSize(12).Color(a.colors.Subtle).Shrink(1).Ellipsis()
+							ui.Text(prefix).Mono().FontSize(12).Color(a.colors.Subtle).Shrink(1).Ellipsis()
 						}
 						if highlighted != "" {
-							ui.Row(sc.Part("active-param")).PadX(3).PadY(1).Radius(3).
+							ui.Part("active-param")
+							ui.Row().PadX(3).PadY(1).Radius(3).
 								Background(a.colors.Active).Shrink(0).Children(func() {
-								ui.Text(c, highlighted).Mono().FontSize(12).
+								ui.Text(highlighted).Mono().FontSize(12).
 									Weight(gfx.WeightBold).Color(a.colors.Text)
 							})
 						}
 						if suffix != "" {
-							ui.Text(sc, suffix).Mono().FontSize(12).Color(a.colors.Subtle).Shrink(1).Ellipsis()
+							ui.Text(suffix).Mono().FontSize(12).Color(a.colors.Subtle).Shrink(1).Ellipsis()
 						}
 					})
 					if len(st.help.Signatures) > 1 {
@@ -438,24 +440,25 @@ func (a *App) signatureHelpPopup(c ui.C, completion gfx.Rect) {
 						})
 						prevLabel := i18n.Shared(lang, "desktop.semantics.signaturePrevious")
 						nextLabel := i18n.Shared(lang, "desktop.semantics.signatureNext")
-						ui.Row(sc.Part("overloads")).Shrink(0).Items(ui.Center).Gap(2).Children(func() {
-							prevC := sc.Part("sig-prev")
-							prevBtn := ui.Row(prevC).Size(16, 16).Center().Radius(3).
-								HitWith(ui.ID(prevC), prevLabel, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true, Cursor: gfx.PointerCursorHand}).
+						ui.Part("overloads")
+						ui.Row().Shrink(0).Items(ui.Center).Gap(2).Children(func() {
+							ui.Part("sig-prev")
+							prevBtn := ui.Row().Size(16, 16).Center().Radius(3).
+								HitWith(ui.ID(), prevLabel, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true, Cursor: gfx.PointerCursorHand}).
 								Hover(ui.Look{}.Background(a.colors.Hover))
 							prevBtn.Children(func() {
-								ui.Icon(prevC, icons.ChevronUp).Size(11, 11).Color(a.colors.Subtle)
+								ui.Icon(icons.ChevronUp).Size(11, 11).Color(a.colors.Subtle)
 							})
 							if prevBtn.Clicked() {
 								stepDelta = -1
 							}
-							ui.Text(sc, counter).FontSize(11).Color(a.colors.Subtle)
-							nextC := sc.Part("sig-next")
-							nextBtn := ui.Row(nextC).Size(16, 16).Center().Radius(3).
-								HitWith(ui.ID(nextC), nextLabel, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true, Cursor: gfx.PointerCursorHand}).
+							ui.Text(counter).FontSize(11).Color(a.colors.Subtle)
+							ui.Part("sig-next")
+							nextBtn := ui.Row().Size(16, 16).Center().Radius(3).
+								HitWith(ui.ID(), nextLabel, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true, Cursor: gfx.PointerCursorHand}).
 								Hover(ui.Look{}.Background(a.colors.Hover))
 							nextBtn.Children(func() {
-								ui.Icon(nextC, icons.ChevronDown).Size(11, 11).Color(a.colors.Subtle)
+								ui.Icon(icons.ChevronDown).Size(11, 11).Color(a.colors.Subtle)
 							})
 							if nextBtn.Clicked() {
 								stepDelta = 1
@@ -464,18 +467,18 @@ func (a *App) signatureHelpPopup(c ui.C, completion gfx.Rect) {
 					}
 				})
 				if hasDocs {
-					ui.Row(sc).FillWidth().Height(1).Background(a.theme.Border)
+					ui.Row().FillWidth().Height(1).Background(a.theme.Border)
 					if paramDoc != "" {
-						ui.Wrap(sc, paramDoc).FillWidth().FontSize(paramDocSize).LineHeight(docLineHeight).Color(a.colors.Text)
+						ui.Wrap(paramDoc).FillWidth().FontSize(paramDocSize).LineHeight(docLineHeight).Color(a.colors.Text)
 					}
 					if sigDoc != "" {
-						ui.Wrap(sc, sigDoc).FillWidth().FontSize(signatureDocSize).LineHeight(docLineHeight).Color(a.colors.Subtle)
+						ui.Wrap(sigDoc).FillWidth().FontSize(signatureDocSize).LineHeight(docLineHeight).Color(a.colors.Subtle)
 					}
 				}
 			})
 	})
 	if stepDelta != 0 {
-		c.After(func() { a.stepSignatureOverload(stepDelta) })
+		ui.After(func() { a.stepSignatureOverload(stepDelta) })
 	}
 }
 

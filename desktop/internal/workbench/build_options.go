@@ -427,7 +427,7 @@ func (p *project) buildInstanceByID(id string) *buildInstance {
 
 // buildOptionsDialog declares the Build options dialog while it is open: the Detection section, then the
 // options of the instance it was opened on.
-func (a *App) buildOptionsDialog(c ui.C, p *project) {
+func (a *App) buildOptionsDialog(p *project) {
 	e := &p.build.options
 	if !e.open {
 		return
@@ -441,58 +441,61 @@ func (a *App) buildOptionsDialog(c ui.C, p *project) {
 	if e.instance != "" {
 		title = i18n.SharedFormat(language, "desktop.build.instanceOptions", map[string]string{"name": e.name})
 	}
-	closed := ui.Modal(c, &open, title, ui.ModalSpec{Width: 460, Height: 480}, func() {
+	closed := ui.Modal(&open, title, ui.ModalSpec{Width: 460, Height: 480}, func() {
 		var source string
 		var sourceLines int
-		body := ui.Scroll(c.Part("build-options")).Scrollbars().FillWidth().Grow(1).MinHeight(0).Gap(10)
+		ui.Part("build-options")
+		body := ui.Scroll().Scrollbars().FillWidth().Grow(1).MinHeight(0).Gap(10)
 		e.scrollID = body.ScrollState().ID
 		body.HitWith(e.scrollID, title, gfx.HitOptions{Role: gfx.RoleGroup}).
 			Focus(ui.Look{}.Ring(2, a.theme.Ring)).Children(func() {
-			source, sourceLines = a.buildIgnoredPathsSection(c.Part("detection"), p, ready, body.ScrollState().ViewportWidth)
-			a.buildLinkedRootsSection(c, p, ready)
+			ui.Part("detection")
+			source, sourceLines = a.buildIgnoredPathsSection(p, ready, body.ScrollState().ViewportWidth)
+			a.buildLinkedRootsSection(p, ready)
 			if e.instance != "" {
-				k := c.Part("instance")
-				ui.Row(k).FillWidth().Items(ui.Center).Gap(6).MarginTop(6).Children(func() {
-					a.buildOptionsHeading(k, e.name)
+				ui.Part("instance")
+				ui.Row().FillWidth().Items(ui.Center).Gap(6).MarginTop(6).Children(func() {
+					a.buildOptionsHeading(e.name)
 					if e.root != "" {
-						ui.Text(c, e.root).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+						ui.Text(e.root).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 					}
 				})
 				if len(e.fields) == 0 && !e.loading {
-					ui.Wrap(c, i18n.Shared(language, "desktop.build.noOptions")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+					ui.Wrap(i18n.Shared(language, "desktop.build.noOptions")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 				}
 				for index := range e.fields {
-					a.drawRunOptionField(k.KeyInt(index), language, &e.fields[index], ready)
+					ui.KeyInt(index)
+					a.drawRunOptionField(language, &e.fields[index], ready)
 				}
-				a.buildRuntimeSection(c, language, e)
-				a.buildDroppedOptionsSection(c, language, p, ready)
+				a.buildRuntimeSection(language, e)
+				a.buildDroppedOptionsSection(language, p, ready)
 			}
 			if e.loading {
-				ui.Text(c, i18n.Shared(language, "native.loading")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+				ui.Text(i18n.Shared(language, "native.loading")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 			}
 		})
 		if sourceLines > 0 {
 			fontSize := a.theme.Metrics.FontSizeS
 			lineHeight := fontSize + 7
-			ui.Wrap(c, source).FillWidth().Height(float32(sourceLines) * lineHeight).LineHeight(lineHeight).
+			ui.Wrap(source).FillWidth().Height(float32(sourceLines) * lineHeight).LineHeight(lineHeight).
 				Shrink(0).MarginTop(6).FontSize(fontSize).Color(a.colors.Text)
 		}
 		if e.failure != "" {
-			ui.Paragraph(c, e.failure, 4).Shrink(0).MarginTop(10).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
+			ui.Paragraph(e.failure, 4).Shrink(0).MarginTop(10).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 		}
 	}, func() {
-		if ui.Button(c, i18n.Shared(language, "desktop.git.cancel")).Outline().Clicked() {
-			c.After(func() { p.build.options = buildOptionsEditor{} })
+		if ui.Button(i18n.Shared(language, "desktop.git.cancel")).Outline().Clicked() {
+			ui.After(func() { p.build.options = buildOptionsEditor{} })
 		}
-		if ui.Button(c, i18n.Shared(language, "ui.save")).Disabled(!ready || e.ignored.restoring || p.build.optionSaving).Clicked() {
-			c.After(func() {
+		if ui.Button(i18n.Shared(language, "ui.save")).Primary().Disabled(!ready || e.ignored.restoring || p.build.optionSaving).Clicked() {
+			ui.After(func() {
 				a.performed("build.options.save", surfaceButton)
 				a.saveBuildOptions(p)
 			})
 		}
 	})
 	if closed {
-		c.After(func() {
+		ui.After(func() {
 			if !p.build.options.saving {
 				p.build.options = buildOptionsEditor{}
 			}
@@ -501,34 +504,37 @@ func (a *App) buildOptionsDialog(c ui.C, p *project) {
 }
 
 // buildOptionsHeading declares the heading of one section of the Build options dialog.
-func (a *App) buildOptionsHeading(c ui.C, title string) {
-	ui.Text(c, title).FontSize(a.theme.Metrics.FontSizeS).Weight(gfx.WeightSemibold).Color(a.colors.Text).Ellipsis().Shrink(0)
+func (a *App) buildOptionsHeading(title string) {
+	ui.Text(title).FontSize(a.theme.Metrics.FontSizeS).Weight(gfx.WeightSemibold).Color(a.colors.Text).Ellipsis().Shrink(0)
 }
 
 // buildIgnoredPathsSection declares the Detection section of the dialog: the ignored paths, one pattern a
 // line, with an ⓘ on how they are written, the layer the shown list comes from, and Restore Default while it
 // comes from this machine. The source area reserves enough lines for any plugin so focusing a rule
 // at the edge of the viewport cannot push it out of the tab order.
-func (a *App) buildIgnoredPathsSection(c ui.C, p *project, ready bool, sourceWidth float32) (focusedSource string, sourceLines int) {
+func (a *App) buildIgnoredPathsSection(p *project, ready bool, sourceWidth float32) (focusedSource string, sourceLines int) {
 	g, language := &p.build.options.ignored, a.language()
 	label := i18n.Shared(language, "desktop.build.ignoredPaths")
-	ui.Column(c).FillWidth().Gap(10).Children(func() {
-		a.buildOptionsHeading(c, i18n.Shared(language, "desktop.build.detection"))
-		ui.Row(c).FillWidth().Items(ui.Center).Gap(4).Children(func() {
-			ui.Text(c, label).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Text).Shrink(0)
-			ui.Button(c.Part("help"), i18n.Shared(language, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
+	ui.Column().FillWidth().Gap(10).Children(func() {
+		a.buildOptionsHeading(i18n.Shared(language, "desktop.build.detection"))
+		ui.Row().FillWidth().Items(ui.Center).Gap(4).Children(func() {
+			ui.Text(label).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Text).Shrink(0)
+			ui.Part("help")
+			ui.Button(i18n.Shared(language, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
 				Tooltip(i18n.Shared(language, "desktop.build.ignoredPathsHelp")).TooltipOn(ui.TooltipRight)
-			ui.Spacer(c)
+			ui.Spacer()
 			if g.source == core.BuildIgnoredPathsLocal && !g.inherit {
-				if ui.Button(c.Part("restore"), i18n.Shared(language, "native.restoreDefault")).Ghost().Small().Disabled(!ready || g.restoring).Clicked() {
-					c.After(func() {
+				ui.Part("restore")
+				if ui.Button(i18n.Shared(language, "native.restoreDefault")).Ghost().Small().Disabled(!ready || g.restoring).Clicked() {
+					ui.After(func() {
 						a.performed("build.ignoredPaths.restoreDefault", surfaceButton)
 						a.readBuildIgnoredPaths(p, true)
 					})
 				}
 			}
 		})
-		ui.TextArea(c.Part("patterns"), &g.text, label, "").FillWidth().Height(72).Disabled(!ready || !g.loaded || g.restoring)
+		ui.Part("patterns")
+		ui.TextArea(&g.text, label, "").FillWidth().Height(72).Disabled(!ready || !g.loaded || g.restoring)
 		if !g.loaded {
 			return
 		}
@@ -541,21 +547,21 @@ func (a *App) buildIgnoredPathsSection(c ui.C, p *project, ready bool, sourceWid
 		default:
 			source = i18n.Shared(language, "desktop.build.ignoredPathsDefault")
 		}
-		ui.Wrap(c, source).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+		ui.Wrap(source).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 		separator := i18n.Shared(language, "desktop.buildSettings.listSeparator")
 		var lines []string
 		for _, group := range p.build.pluginIgnoredPaths {
 			// Two plugins can give rules for build systems of the same ID: a rule is the pair. A
 			// second Key would replace the first rather than add to it.
-			row := c.Key(group.PluginID + "\x00" + group.BuildSystemID)
+			ui.Key(group.PluginID + "\x00" + group.BuildSystemID)
 			caption := i18n.SharedFormat(language, "desktop.build.ignoredPathsPlugin", map[string]string{
 				"system": group.DisplayName, "patterns": strings.Join(group.Patterns, separator),
 			})
-			rule := ui.Wrap(row, caption).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).
-				HitWith(ui.ID(row), caption, gfx.HitOptions{Role: gfx.RoleGroup}).Tooltip(group.PluginID).
+			rule := ui.Wrap(caption).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).
+				HitWith(ui.ID(), caption, gfx.HitOptions{Role: gfx.RoleGroup}).Tooltip(group.PluginID).
 				Focus(ui.Look{}.Ring(2, a.theme.Ring))
 			provider := i18n.SharedFormat(language, "desktop.buildSettings.providedBy", map[string]string{"plugin": group.PluginID})
-			lines = c.Canvas().WrapLines(lines[:0], provider, a.theme.Metrics.FontSizeS, gfx.WeightRegular, sourceWidth, math.MaxInt32)
+			lines = ui.Canvas().WrapLines(lines[:0], provider, a.theme.Metrics.FontSizeS, gfx.WeightRegular, sourceWidth, math.MaxInt32)
 			sourceLines = max(sourceLines, 1, len(lines))
 			if rule.State().Focused {
 				focusedSource = provider

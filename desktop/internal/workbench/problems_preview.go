@@ -4,7 +4,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/ui"
 )
 
 // The Problems tree's preview is the shared source view (sourcePreview), editable: it shows the
@@ -62,6 +61,6 @@ func (a *App) syncProblemsPreview(p *project, focused gfx.ID) {
 }
 
 // problemsPreviewPane declares the preview beside the tree, or the reason there is none.
-func (a *App) problemsPreviewPane(c ui.C) {
-	a.sourcePreviewPane(c, &a.problems.preview, "problemsPreview", i18n.Shared(a.language(), "desktop.problems.previewEmpty"))
+func (a *App) problemsPreviewPane() {
+	a.sourcePreviewPane(&a.problems.preview, "problemsPreview", i18n.Shared(a.language(), "desktop.problems.previewEmpty"))
 }

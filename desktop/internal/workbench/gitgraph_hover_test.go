@@ -54,9 +54,9 @@ func TestGraphHighlightLeavesRepositoryStripClear(t *testing.T) {
 	}
 	a.project.log.graph.Rows = []core.GraphRow{{ColorID: 1, HoverChain: chain, Labels: []core.GraphLabel{{Kind: "head"}}}}
 	v := &a.logView
-	page := ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func(c ui.C) {
+	page := ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func() {
 		v.graphHover.rows = v.graphHover.rows[:0]
-		ui.List(c, &v.commits, 1, func(row ui.ListRow) {
+		ui.List(&v.commits, 1, func(row ui.ListRow) {
 			row.Element.Height(logRowHeight).FillWidth().Draw(v.rowPainter(a, row.Index))
 		}).Fill().DrawOver(a.paintLogGraphHover)
 	}})
@@ -254,9 +254,9 @@ func TestGraphHoverMeasuresDistanceToVisibleViewportStroke(t *testing.T) {
 		},
 	}}
 	v := &a.logView
-	page := ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func(c ui.C) {
+	page := ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func() {
 		v.graphHover.rows = v.graphHover.rows[:0]
-		ui.List(c, &v.commits, 1, func(row ui.ListRow) {
+		ui.List(&v.commits, 1, func(row ui.ListRow) {
 			row.Element.Height(logRowHeight).FillWidth().Draw(v.rowPainter(a, 0))
 		}).Fill()
 	}})
@@ -307,9 +307,9 @@ func narrowLogGraphPage(a *App, hiddenLane, chain int) *ui.Page {
 			core.GraphElement{Direction: "up", Position: lane, AdjacentPosition: lane, ColorID: int32(lane)},
 			core.GraphElement{Direction: "down", Position: lane, AdjacentPosition: lane, ColorID: int32(lane)})
 	}
-	return ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func(c ui.C) {
+	return ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func() {
 		v.graphHover.rows = v.graphHover.rows[:0]
-		ui.List(c, &v.commits, 1, func(row ui.ListRow) {
+		ui.List(&v.commits, 1, func(row ui.ListRow) {
 			row.Element.Height(logRowHeight).FillWidth().Draw(v.rowPainter(a, row.Index))
 			a.drawLogGraphArrows(p, row, p.log.graph.Rows[0], func(*ui.MenuItems) {})
 		}).Fill().DrawOver(a.paintLogGraphHover)

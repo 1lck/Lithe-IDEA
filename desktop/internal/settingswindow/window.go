@@ -13,6 +13,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // The metrics of the window, after the macOS client's settings window and the log window.
@@ -344,7 +345,7 @@ func (w *window) config() app.Config {
 		// when the pointer rests on them.
 		EllipsisTooltips: true,
 	})
-	config := ui.Configure(w.page, app.Config{
+	config := desktop.Configure(w.page, app.Config{
 		Title:          w.ctrl.text().Settings.Title,
 		Icon:           appicon.Window(),
 		MinWidth:       windowMinWidth,
@@ -667,43 +668,43 @@ func (w *window) reportMarket(ended bool, kept error) {
 // declareWork declares every background request the window has asked for. It runs at the end
 // of the declaration, so a request made while the page was declared starts in the same
 // paint, and in every paint, so leaving a page does not cancel what it asked for.
-func (w *window) declareWork(c ui.C) {
-	w.declareCLI(c)
-	w.declareAssociations(c)
+func (w *window) declareWork() {
+	w.declareCLI()
+	w.declareAssociations()
 	if d := &w.searchDraft; d.effect != nil && d.work != nil {
-		ui.Effect(c, d.effect, d.work)
+		ui.Effect(d.effect, d.work)
 	}
 	if d := &w.gitExecutable; d.effect != nil && d.work != nil {
-		ui.Effect(c, d.effect, d.work)
+		ui.Effect(d.effect, d.work)
 	}
 	if d := &w.gitIdentity; d.effect != nil && d.work != nil {
-		ui.Effect(c, d.effect, d.work)
+		ui.Effect(d.effect, d.work)
 	}
 	if d := &w.gitExecution; d.effect != nil && d.work != nil {
-		ui.Effect(c, d.effect, d.work)
+		ui.Effect(d.effect, d.work)
 	}
 	if d := &w.fileTypeDraft; d.effect != nil && d.work != nil {
-		ui.Effect(c, d.effect, d.work)
+		ui.Effect(d.effect, d.work)
 	}
 	if d := &w.dirMarksDraft; d.effect != nil && d.work != nil {
-		ui.Effect(c, d.effect, d.work)
+		ui.Effect(d.effect, d.work)
 	}
-	w.toolchains.declare(c)
-	w.stepping.declare(c)
-	w.terminal.declare(c)
-	w.fonts.declare(c)
-	w.changelog.declare(c)
+	w.toolchains.declare()
+	w.stepping.declare()
+	w.terminal.declare()
+	w.fonts.declare()
+	w.changelog.declare()
 	if s := &w.keyImport; s.open && s.effect != nil && s.request != nil {
-		ui.Effect(c, s.effect, s.request)
+		ui.Effect(s.effect, s.request)
 	}
-	w.commands.declare(c)
-	w.dynamic.declare(c)
-	w.market.declare(c)
-	w.market.search.declare(c)
-	w.pluginSettings.declare(c)
+	w.commands.declare()
+	w.dynamic.declare()
+	w.market.declare()
+	w.market.search.declare()
+	w.pluginSettings.declare()
 	for _, form := range w.pluginForms {
 		if form != w.pluginSettings {
-			form.declare(c)
+			form.declare()
 		}
 	}
 }

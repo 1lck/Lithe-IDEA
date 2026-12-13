@@ -19,6 +19,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // redraw repaints the window after a test changed its state directly, as SetText does without
@@ -417,14 +418,14 @@ func TestRemoteProbeWithoutDetailsKeepsFollowingTextAnonymous(t *testing.T) {
 	outcome := &remoteProbeOutcome{result: core.RemoteProbeResult{
 		Status: core.RemoteProbeConnected, Host: &core.RemoteProbedHost{},
 	}}
-	page := ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
-			a.remoteOutcomeBox(c, a.language(), outcome)
-			ui.Text(c, "After the probe")
-			ui.Text(c, "End")
+	page := ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func() {
+		ui.Column().Fill().Children(func() {
+			a.remoteOutcomeBox(a.language(), outcome)
+			ui.Text("After the probe")
+			ui.Text("End")
 		})
 	}})
-	driver, err := app.NewDriver(ui.Configure(page, app.Config{Width: 800, Height: 600}), nil)
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 800, Height: 600}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -441,13 +442,13 @@ func TestRemoteJumpRouteRepaintsWithMultipleHosts(t *testing.T) {
 	a.remote.form.proxyJump.SetText("first.example,second.example")
 	a.remote.form.host.SetText("target.example")
 	a.remote.form.user.SetText("dev")
-	page := ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
-			a.remoteHops(c, a.language(), false)
-			ui.Text(c, "After the route")
+	page := ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func() {
+		ui.Column().Fill().Children(func() {
+			a.remoteHops(a.language(), false)
+			ui.Text("After the route")
 		})
 	}})
-	driver, err := app.NewDriver(ui.Configure(page, app.Config{Width: 800, Height: 600}), nil)
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 800, Height: 600}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

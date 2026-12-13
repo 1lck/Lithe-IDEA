@@ -391,43 +391,47 @@ func (a *App) addRemoteHop() {
 
 // remoteHops declares the form's jump hosts as chips with a field that adds one, and under them
 // the route a connection takes: this computer, each jump host, then the host.
-func (a *App) remoteHops(c ui.C, language i18n.Language, disabled bool) {
+func (a *App) remoteHops(language i18n.Language, disabled bool) {
 	r := &a.remote
 	f := &r.form
 	hops := remoteHopList(f.proxyJump.Text())
 	small := a.theme.Metrics.FontSizeS
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		ui.Flow(c.Part("hops")).FillWidth().Gap(6).Children(func() {
+	ui.Column().FillWidth().Gap(8).Children(func() {
+		ui.Part("hops")
+		ui.Flow().FillWidth().Gap(6).Children(func() {
 			for index, hop := range hops {
-				k := c.KeyInt(index)
-				ui.Row(k).Height(a.theme.Metrics.ControlHeight).Shrink(0).Items(ui.Center).Gap(2).PadSides(0, 3, 0, 9).
+				ui.KeyInt(index)
+				ui.Row().Height(a.theme.Metrics.ControlHeight).Shrink(0).Items(ui.Center).Gap(2).PadSides(0, 3, 0, 9).
 					Radius(a.theme.Metrics.RadiusItem()).Background(a.colors.Hover).Stroke(1, a.colors.TabIdleBorder).Children(func() {
-					ui.Text(c, hop).Mono().FontSize(small)
-					remove := ui.Button(k.Part("remove"), i18n.SharedFormat(language, "desktop.remote.hopRemove", map[string]string{"host": hop})).
+					ui.Text(hop).Mono().FontSize(small)
+					ui.Part("remove")
+					remove := ui.Button(i18n.SharedFormat(language, "desktop.remote.hopRemove", map[string]string{"host": hop})).
 						Icon(icons.X).IconOnly().Ghost().Size(18, 18).Disabled(disabled)
 					if remove.Clicked() {
 						at := index
-						c.After(func() {
+						ui.After(func() {
 							f.proxyJump.SetText(strings.Join(slices.Delete(slices.Clone(hops), at, at+1), ","))
 						})
 					}
 				})
 			}
-			field := ui.TextField(c.Part("hop"), &r.hop, i18n.Shared(language, "desktop.remote.hopAdd"), i18n.Shared(language, "desktop.remote.hopPlaceholder")).
+			ui.Part("hop")
+			field := ui.TextField(&r.hop, i18n.Shared(language, "desktop.remote.hopAdd"), i18n.Shared(language, "desktop.remote.hopPlaceholder")).
 				Width(240).Icon(icons.Plus).Disabled(disabled)
 			if field.Submitted() {
-				c.After(a.addRemoteHop)
+				ui.After(a.addRemoteHop)
 			}
 		})
 		if len(hops) == 0 {
 			return
 		}
-		ui.Row(c.Part("route")).FillWidth().Gap(6).Items(ui.Center).Children(func() {
+		ui.Part("route")
+		ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
 			step := func(text string, color gfx.Color) {
-				ui.Icon(c, icons.ChevronRight).Size(12, 12).Shrink(0).Color(a.colors.Subtle)
-				ui.Text(c, text).Mono().FontSize(small).Color(color).Ellipsis().Shrink(1).MinWidth(0)
+				ui.Icon(icons.ChevronRight).Size(12, 12).Shrink(0).Color(a.colors.Subtle)
+				ui.Text(text).Mono().FontSize(small).Color(color).Ellipsis().Shrink(1).MinWidth(0)
 			}
-			ui.Text(c, i18n.Shared(language, "desktop.remote.thisComputer")).FontSize(small).Color(a.colors.Subtle).Shrink(0)
+			ui.Text(i18n.Shared(language, "desktop.remote.thisComputer")).FontSize(small).Color(a.colors.Subtle).Shrink(0)
 			for _, hop := range hops {
 				step(hop, a.colors.Subtle)
 			}

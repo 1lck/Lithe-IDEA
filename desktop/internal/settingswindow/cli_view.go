@@ -25,16 +25,16 @@ type cliRegistration struct {
 	changed bool
 }
 
-func (w *window) declareCLI(c ui.C) {
+func (w *window) declareCLI() {
 	s := &w.cli
 	if s.effect != nil && s.request != nil {
-		ui.Effect(c, s.effect, s.request)
+		ui.Effect(s.effect, s.request)
 	}
 }
 
 // General > CLI reports the captured native source, and only the explicit
 // install/remove button can publish. Leaving or cancelling settings never writes.
-func (w *window) cliCard(c ui.C) {
+func (w *window) cliCard() {
 	manager := w.ctrl.opts.CLI
 	if manager == nil {
 		return
@@ -64,8 +64,8 @@ func (w *window) cliCard(c ui.C) {
 			}
 		}
 	}
-	w.card(c, i18n.Shared(language, "desktop.cli.title"), i18n.Shared(language, "desktop.cli.help"), func() {
-		ui.Row(c).FillWidth().Items(ui.Center).Gap(10).Children(func() {
+	w.card(i18n.Shared(language, "desktop.cli.title"), i18n.Shared(language, "desktop.cli.help"), func() {
+		ui.Row().FillWidth().Items(ui.Center).Gap(10).Children(func() {
 			status := i18n.Shared(language, "desktop.cli.notRegistered")
 			if s.state.Installed {
 				status = i18n.Shared(language, "desktop.cli.registered")
@@ -73,14 +73,14 @@ func (w *window) cliCard(c ui.C) {
 			if s.request != nil {
 				status = i18n.Shared(language, "native.loading")
 			}
-			ui.Text(c, status).Color(w.pal.muted).Grow(1)
+			ui.Text(status).Color(w.pal.muted).Grow(1)
 			if s.loaded {
 				label, action := i18n.Shared(language, "desktop.cli.register"), "install"
 				if s.state.Registered {
 					label, action = i18n.Shared(language, "desktop.cli.remove"), "remove"
 				}
-				if ui.Button(c, label).Outline().Disabled(s.request != nil).Clicked() {
-					c.After(func() {
+				if ui.Button(label).Outline().Disabled(s.request != nil).Clicked() {
+					ui.After(func() {
 						if w.ctrl.opts.CLIAction != nil {
 							w.ctrl.opts.CLIAction(action)
 						}
@@ -89,8 +89,8 @@ func (w *window) cliCard(c ui.C) {
 				}
 			}
 			if s.loaded && s.state.Registered && !s.state.Installed {
-				if ui.Button(c, i18n.Shared(language, "desktop.cli.repair")).Outline().Disabled(s.request != nil).Clicked() {
-					c.After(func() {
+				if ui.Button(i18n.Shared(language, "desktop.cli.repair")).Outline().Disabled(s.request != nil).Clicked() {
+					ui.After(func() {
 						if w.ctrl.opts.CLIAction != nil {
 							w.ctrl.opts.CLIAction("repair")
 						}
@@ -98,8 +98,8 @@ func (w *window) cliCard(c ui.C) {
 					})
 				}
 			}
-			if ui.Button(c, i18n.Shared(language, "desktop.cli.refresh")).Ghost().Disabled(s.request != nil).Clicked() {
-				c.After(func() {
+			if ui.Button(i18n.Shared(language, "desktop.cli.refresh")).Ghost().Disabled(s.request != nil).Clicked() {
+				ui.After(func() {
 					if w.ctrl.opts.CLIAction != nil {
 						w.ctrl.opts.CLIAction("refresh")
 					}
@@ -108,11 +108,11 @@ func (w *window) cliCard(c ui.C) {
 			}
 		})
 		if s.loaded {
-			ui.Wrap(c, i18n.SharedFormat(language, "desktop.cli.source", map[string]string{"target": s.state.Target})).FontSize(11).Color(w.pal.subtle)
-			ui.Wrap(c, s.state.Launcher).Mono().FontSize(11).Color(w.pal.subtle)
+			ui.Wrap(i18n.SharedFormat(language, "desktop.cli.source", map[string]string{"target": s.state.Target})).FontSize(11).Color(w.pal.subtle)
+			ui.Wrap(s.state.Launcher).Mono().FontSize(11).Color(w.pal.subtle)
 		}
 		if s.changed {
-			ui.Wrap(c, i18n.Shared(language, "desktop.cli.reopenTerminal")).FontSize(12).Color(w.pal.muted)
+			ui.Wrap(i18n.Shared(language, "desktop.cli.reopenTerminal")).FontSize(12).Color(w.pal.muted)
 		}
 		if s.err != nil {
 			message := i18n.Shared(language, "desktop.cli.failed")
@@ -124,7 +124,7 @@ func (w *window) cliCard(c ui.C) {
 			case errors.Is(s.err, configfile.ErrConflict):
 				message = i18n.Shared(language, "desktop.cli.conflict")
 			}
-			ui.Wrap(c, message).FontSize(12).Color(w.pal.danger)
+			ui.Wrap(message).FontSize(12).Color(w.pal.danger)
 		}
 	})
 }

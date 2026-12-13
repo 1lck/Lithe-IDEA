@@ -317,11 +317,12 @@ func (a *App) skipUntrustedModel(instance *buildInstance) {
 
 // safeModePanel declares what a tool window shows in safe mode in place of what it would read by
 // running project code: message, and the button that asks to trust the project.
-func (a *App) safeModePanel(c ui.C, p *project, message string) {
-	ui.Column(c).Fill().Center().Gap(8).PadX(shellContentPad).Children(func() {
-		ui.Paragraph(c, message, 3).FillWidth().TextCenter().Color(a.colors.Subtle)
-		if ui.Button(c.Key("trust"), i18n.Shared(a.language(), "desktop.trust.bannerLink")).Ghost().Disabled(p.trust.asking).Clicked() {
-			c.After(func() { a.askToTrustProject(p, nil) })
+func (a *App) safeModePanel(p *project, message string) {
+	ui.Column().Fill().Center().Gap(8).PadX(shellContentPad).Children(func() {
+		ui.Paragraph(message, 3).FillWidth().TextCenter().Color(a.colors.Subtle)
+		ui.Key("trust")
+		if ui.Button(i18n.Shared(a.language(), "desktop.trust.bannerLink")).Ghost().Disabled(p.trust.asking).Clicked() {
+			ui.After(func() { a.askToTrustProject(p, nil) })
 		}
 	})
 }
@@ -329,9 +330,9 @@ func (a *App) safeModePanel(c ui.C, p *project, message string) {
 // remoteLocalOnlyPanel declares what a tool window that reads or runs the project on this
 // computer shows in a remote workspace: that it does not work there yet. Trust does not change
 // it, so it has no button.
-func (a *App) remoteLocalOnlyPanel(c ui.C) {
-	ui.Column(c).Fill().Center().PadX(shellContentPad).Children(func() {
-		ui.Paragraph(c, i18n.Shared(a.language(), "desktop.remote.workspace.localOnly"), 3).FillWidth().TextCenter().Color(a.colors.Subtle)
+func (a *App) remoteLocalOnlyPanel() {
+	ui.Column().Fill().Center().PadX(shellContentPad).Children(func() {
+		ui.Paragraph(i18n.Shared(a.language(), "desktop.remote.workspace.localOnly"), 3).FillWidth().TextCenter().Color(a.colors.Subtle)
 	})
 }
 
@@ -339,16 +340,17 @@ func (a *App) remoteLocalOnlyPanel(c ui.C) {
 // that asks to trust it, as IDEA's editor notification does. A remote workspace's notice also
 // stands over its empty editor: in safe mode it says so, with the link, and trusted it says what
 // works in a remote workspace, with none.
-func (a *App) safeModeNotice(c ui.C, p *project) {
+func (a *App) safeModeNotice(p *project) {
 	background, border, foreground := gfx.RGB24(0xFFF6E9), gfx.RGB24(0xF4CD9A), gfx.RGB24(0x000000)
 	if a.colors.Dark {
 		background, border, foreground = gfx.RGB24(0x44321D), gfx.RGB24(0x694820), gfx.RGB24(0xD1D3D9)
 	}
 	language := a.language()
-	ui.Column(c).FillWidth().Shrink(0).Background(background).Children(func() {
-		ui.Row(c.Part("top")).FillWidth().Height(1).Shrink(0).Background(border)
-		ui.Row(c).FillWidth().Gap(conflictGap).PadX(conflictPadX).PadY(conflictPadY).Items(ui.Center).Children(func() {
-			ui.Icon(c, icons.BannerWarning).Size(conflictIcon, conflictIcon).Shrink(0).Color(gfx.RGB24(0xFFFFFF))
+	ui.Column().FillWidth().Shrink(0).Background(background).Children(func() {
+		ui.Part("top")
+		ui.Row().FillWidth().Height(1).Shrink(0).Background(border)
+		ui.Row().FillWidth().Gap(conflictGap).PadX(conflictPadX).PadY(conflictPadY).Items(ui.Center).Children(func() {
+			ui.Icon(icons.BannerWarning).Size(conflictIcon, conflictIcon).Shrink(0).Color(gfx.RGB24(0xFFFFFF))
 			text, link := i18n.Shared(language, "desktop.trust.banner"), true
 			switch {
 			case p.remote != nil && p.safeMode():
@@ -356,11 +358,13 @@ func (a *App) safeModeNotice(c ui.C, p *project) {
 			case p.remote != nil:
 				text, link = i18n.Shared(language, "desktop.remote.workspace.banner"), false
 			}
-			ui.Paragraph(c, text, conflictMaxRows).FontSize(13).Color(foreground).Grow(1).Shrink(1)
-			if link && ui.Button(c.Key("trust"), i18n.Shared(language, "desktop.trust.bannerLink")).Link().Disabled(p.trust.asking).Clicked() {
-				c.After(func() { a.askToTrustProject(p, nil) })
+			ui.Paragraph(text, conflictMaxRows).FontSize(13).Color(foreground).Grow(1).Shrink(1)
+			ui.Key("trust")
+			if link && ui.Button(i18n.Shared(language, "desktop.trust.bannerLink")).Link().Disabled(p.trust.asking).Clicked() {
+				ui.After(func() { a.askToTrustProject(p, nil) })
 			}
 		})
-		ui.Row(c.Part("bottom")).FillWidth().Height(1).Shrink(0).Background(border)
+		ui.Part("bottom")
+		ui.Row().FillWidth().Height(1).Shrink(0).Background(border)
 	})
 }
