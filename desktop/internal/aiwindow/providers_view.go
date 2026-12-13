@@ -904,9 +904,11 @@ func (w *window) providerDialog() {
 				ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
 					ui.Part("key")
 					ui.TextField(&d.key, keyLabel, placeholder).Secure().Grow(1).MinWidth(0).Mono()
-					ui.Part("clearKey")
-					if kept && w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.providers.clearKey"), gfx.Icon{}, buttonGhost, false) {
-						ui.After(func() { d.key, d.clearKey = "", true })
+					if kept {
+						ui.Part("clearKey")
+						if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.providers.clearKey"), gfx.Icon{}, buttonGhost, false) {
+							ui.After(func() { d.key, d.clearKey = "", true })
+						}
 					}
 				})
 				if d.keySet && d.clearKey {

@@ -58,8 +58,11 @@ func (w *window) searchBox(query *string, spec searchBoxSpec) {
 		if spec.onKey != nil {
 			field.OnKey(spec.onKey)
 		}
+		if *query == "" {
+			return
+		}
 		ui.Part("clear")
-		if *query != "" && w.iconButton(icons.X, i18n.Shared(w.lang, "desktop.aiWindow.sessions.clearSearch"), false) {
+		if w.iconButton(icons.X, i18n.Shared(w.lang, "desktop.aiWindow.sessions.clearSearch"), false) {
 			clear := spec.clear
 			if clear == nil {
 				clear = func() { *query = "" }
