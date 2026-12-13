@@ -659,9 +659,15 @@ func TestAgentSwitcherShowsTheConversationPicked(t *testing.T) {
 	}
 }
 
+// Viva keeps fully clipped rows in the hit list with empty bounds. They
+// cannot receive a click even if the clipped origin lies inside the menu.
+func visiblePopoverHit(hit gfx.Hit, label string) bool {
+	return hit.Label == label && !hit.IsLabel && !hit.ID.IsZero() && !hit.Offscreen
+}
+
 func findPopoverHitBelow(h *harness, label string, minY float32) (gfx.Hit, bool) {
 	for _, hit := range h.driver.Snapshot().Hits {
-		if hit.Label == label && !hit.IsLabel && !hit.ID.IsZero() && hit.Bounds.Y >= minY {
+		if visiblePopoverHit(hit, label) && hit.Bounds.Y >= minY {
 			return hit, true
 		}
 	}
@@ -670,8 +676,8 @@ func findPopoverHitBelow(h *harness, label string, minY float32) (gfx.Hit, bool)
 
 func hasVerticalScrollbarBetween(h *harness, minY, maxY float32) bool {
 	for _, hit := range h.driver.Snapshot().Hits {
-		if hit.Label == "Vertical scrollbar" && !hit.IsLabel && !hit.ID.IsZero() &&
-			hit.Bounds.Bottom() >= minY && hit.Bounds.Y <= maxY {
+		if visiblePopoverHit(hit, "Vertical scrollbar") &&
+			hit.Bounds.Bottom() > minY && hit.Bounds.Y < maxY {
 			return true
 		}
 	}
@@ -728,7 +734,7 @@ func TestAgentSwitcherScrollsOverflowingConversations(t *testing.T) {
 	if !ok {
 		t.Fatal("first switcher row missing")
 	}
-	if lastRow, ok := findPopoverHitBelow(h, "Conversation 10", anchor.Bounds.Bottom()); ok && lastRow.Bounds.Bottom() <= footerHit.Bounds.Y {
+	if lastRow, ok := findPopoverHitBelow(h, "Conversation 10", anchor.Bounds.Bottom()); ok {
 		t.Fatalf("expected Conversation 10 to start clipped below footer y=%v, got %v", footerHit.Bounds.Y, lastRow.Bounds)
 	}
 
@@ -831,7 +837,7 @@ func TestAgentPickerScrollsOverflowingCatalog(t *testing.T) {
 		if !ok {
 			t.Fatal("Agent 01 row missing")
 		}
-		if row8, ok := findPopoverHitBelow(h, "Agent 08", newBtn.Bounds.Bottom()); ok && row8.Bounds.Bottom() <= market.Bounds.Y {
+		if row8, ok := findPopoverHitBelow(h, "Agent 08", newBtn.Bounds.Bottom()); ok {
 			t.Fatalf("expected Agent 08 to start clipped below footer y=%v, got %v", market.Bounds.Y, row8.Bounds)
 		}
 

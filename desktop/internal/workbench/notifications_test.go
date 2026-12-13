@@ -130,6 +130,49 @@ func TestNotificationsToolWindowSharesTheHistory(t *testing.T) {
 	}
 }
 
+// The docked list reuses a row when a repeated notice loses its actions.
+// The next row must keep its own action and never inherit a pending Part.
+func TestNotificationRowDropsOnlyItsOwnActions(t *testing.T) {
+	h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+	h.open(t.TempDir())
+	now := time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
+	h.app.now = func() time.Time { return now }
+	hideToasts := func() {
+		for _, entry := range h.app.notifications.list {
+			h.app.overlay.toaster.Close(entry.toast)
+		}
+		h.app.invalidator.Invalidate()
+		h.settle()
+	}
+
+	// Fill more than one viewport so the list declares a trailing spacer.
+	for i := range 24 {
+		h.app.notifyInfo(fmt.Sprintf("Earlier notice %02d", i))
+	}
+	var opened, retried, dismissed int
+	h.app.notifyAction("Report ready", ui.ToastInfo, "Open report", func(*App) { opened++ })
+	h.app.notifyActions("Check complete", "", ui.ToastInfo,
+		"Retry check", func(*App) { retried++ },
+		"Dismiss check", func(*App) { dismissed++ })
+	hideToasts()
+	h.click(center(h.button(itemNotifications)))
+	h.settle()
+	if h.pageControls("Retry check") != 1 || h.pageControls("Dismiss check") != 1 || h.pageControls("Open report") != 1 {
+		t.Fatal("expected both actions of the latest notice and the older report action")
+	}
+
+	h.app.notifyInfo("Check complete")
+	hideToasts()
+	if h.pageControls("Retry check") != 0 || h.pageControls("Dismiss check") != 0 || h.pageControls("Open report") != 1 {
+		t.Fatal("a repeat without actions should remove only the repeated notice's buttons")
+	}
+	h.clickNamed("Open report")
+	h.settle()
+	if opened != 1 || retried != 0 || dismissed != 0 {
+		t.Fatalf("clicking the older action: open=%d, retry=%d, dismiss=%d", opened, retried, dismissed)
+	}
+}
+
 func TestNotificationsToolWindowScrollsToOlderNotices(t *testing.T) {
 	h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
 	h.open(t.TempDir())
