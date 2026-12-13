@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"github.com/vivaui/viva/gfx"
 	"os"
 	"path/filepath"
 	"strings"
@@ -223,4 +224,67 @@ func TestBackendStartedDebugSessionRunsAndStopsBySessionID(t *testing.T) {
 
 	h.app.stopDebugForBackend(result.id)
 	awaitStateWithin(t, h, 20*time.Second, "the session to stop", func() bool { return p.debug.activeSession() == nil })
+}
+
+// A lazy object has a summary response before its actual fields.
+func TestDebugDeferredObject(t *testing.T) {
+	h, p := pausedDebugSession(t)
+	defer releaseLaunchedDebug(h, p)
+	parent := &debugVarNode{ref: 309, indexed: 1}
+	h.app.expandDebugNode(p, parent)
+	awaitStateWithin(t, h, 10*time.Second, "object row", func() bool { return len(parent.container.nodes) == 1 })
+	obj := parent.container.nodes[0]
+	h.app.expandDebugNode(p, obj)
+	awaitStateWithin(t, h, 10*time.Second, "object fields", func() bool { return obj.container != nil && !obj.container.loading })
+	if obj.value != "Box(8)" || obj.name != "item" || obj.parentRef != 309 || obj.typeName != "Box" || len(obj.container.nodes) != 1 || obj.container.nodes[0].name != "size" || obj.container.nodes[0].parentRef != 311 {
+		t.Fatalf("unresolved object %+v, children %+v", obj, obj.container)
+	}
+}
+
+// Invoking Set Value on a selected row must move keyboard focus to its editor.
+func TestDebugInlineValueKeys(t *testing.T) {
+	h, p := pausedDebugSession(t)
+	defer releaseLaunchedDebug(h, p)
+	if err := h.driver.Resize(1280, 900); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	h.clickNamed("count = 1")
+	for _, key := range []gfx.Key{gfx.KeyEscape, gfx.KeyEnter} {
+		h.rightClickNamed("count = 1")
+		h.click(center(h.popupHit(h.shared("native.setValue"))))
+		input := h.pageHit(h.app.text.Debug.EditValue)
+		if h.driver.Snapshot().Focused != input.ID {
+			t.Fatal("Set Value did not focus the editor")
+		}
+		if err := h.driver.Type("87"); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.driver.Key(key, 0); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+		if key == gfx.KeyEscape && (p.debug.vars.edit.node != nil || p.debug.vars.selected.value != "1") {
+			t.Fatal("Escape did not discard the edit")
+		}
+	}
+	awaitStateWithin(t, h, 10*time.Second, "changed count", func() bool { return p.debug.vars.selected.value == "87" && p.debug.vars.edit.node == nil })
+}
+
+// A user evaluation can modify even variables not named in its result.
+func TestDebugEvaluationReloadsLocals(t *testing.T) {
+	h, p := pausedDebugSession(t)
+	defer releaseLaunchedDebug(h, p)
+	scope := p.debug.vars.scopes[0]
+	old := scope.container
+	findDebugVariable(old.nodes, "count").value = "stale"
+	p.debug.watch.input = "count"
+	h.app.evaluateDebugInput(p, surfaceButton)
+	awaitStateWithin(t, h, 10*time.Second, "refreshed locals", func() bool {
+		if scope.container == nil || scope.container == old {
+			return false
+		}
+		n := findDebugVariable(scope.container.nodes, "count")
+		return n != nil && n.value == "1"
+	})
 }

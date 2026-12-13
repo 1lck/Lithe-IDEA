@@ -161,6 +161,18 @@ func serveFixtureAdapter(input io.Reader, output io.Writer, workspace string, si
 					map[string]any{"name": "items", "value": "List(250)", "type": "List", "variablesReference": 200, "indexedVariables": 250},
 					map[string]any{"name": "label", "value": "\"x\"", "type": "string", "variablesReference": 0},
 				}})
+			case 310, 311:
+				if arguments.Count != 0 || arguments.Start != 0 || arguments.Filter != "" {
+					write(map[string]any{"type": "response", "request_seq": request.Seq, "command": request.Command, "success": false, "message": "object does not support slices"})
+					continue
+				}
+				if arguments.Reference == 310 {
+					respond(map[string]any{"variables": []any{map[string]any{"name": "", "value": "Box(8)", "variablesReference": 311}}})
+				} else {
+					respond(map[string]any{"variables": []any{map[string]any{"name": "size", "value": "8", "variablesReference": 0}}})
+				}
+			case 309:
+				respond(map[string]any{"variables": []any{map[string]any{"name": "item", "value": "Box", "type": "Box", "variablesReference": 310, "presentationHint": map[string]any{"lazy": true}}}})
 			case 200:
 				variables := []any{}
 				for index := arguments.Start; index < arguments.Start+arguments.Count && index < 250; index++ {

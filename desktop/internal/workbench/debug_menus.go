@@ -153,7 +153,13 @@ func (a *App) debugVariableMenu(c ui.C, name ui.Box, p *project, node *debugVarN
 		if edits && menu.Item(i18n.Shared(lang, "native.setValue")).Clicked() {
 			c.After(func() {
 				a.performed("debug.variable.setValue", surfaceContextMenu)
+				if a.project != p || !canEditDebugVariable(d, node) {
+					return
+				}
 				v.json, v.selected = false, node
+				v.edit = debugVariableEdit{node: node, focus: true}
+				v.edit.field.SetText(node.value)
+				v.edit.field.Select(0, len([]rune(node.value)))
 			})
 		}
 		if !node.scope && node.parentRef > 0 && d.state == "paused" && d.capabilities != nil && d.capabilities.SupportsDataBreakpoints &&

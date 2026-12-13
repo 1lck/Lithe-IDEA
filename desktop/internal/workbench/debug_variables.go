@@ -31,6 +31,9 @@ type debugVarNode struct {
 	parentRef int64
 	depth     int
 	expanded  bool
+	// deferred means the first request resolves this value, not its children.
+	deferred bool
+	reopen   map[string]bool
 	// container holds the children once the node was expanded.
 	container *debugVarContainer
 	// scope marks a top-level scope row.
@@ -65,8 +68,10 @@ type debugVarContainer struct {
 
 // debugVariableEdit is the value being typed for the selected variable.
 type debugVariableEdit struct {
-	node  *debugVarNode
-	field ui.Field
+	node           *debugVarNode
+	field          ui.Field
+	focus, pending bool
+	failure        string
 }
 
 // debugVariables is the Variables section of the Debug tool window.
@@ -335,10 +340,11 @@ func (a *App) loadDebugContainer(p *project, node *debugVarNode) {
 	container.loading, container.failure = true, ""
 	session := p.debug.activeSession()
 	if !container.planned {
+		named, indexed := node.named, node.indexed
 		a.background(p, debugOperationTimeout, func(ctx context.Context) func(*App) {
-			state, err := a.kernel.PlanDebugVariablePage(ctx, container.ref, node.named, node.indexed, debugVariablePageSize)
+			state, err := a.kernel.PlanDebugVariablePage(ctx, container.ref, named, indexed, debugVariablePageSize)
 			return func(a *App) {
-				if a.project != p || !p.debug.hasSession(session) {
+				if a.project != p || !p.debug.hasSession(session) || node.container != container {
 					return
 				}
 				defer p.debug.bindSession(session)()
@@ -359,15 +365,41 @@ func (a *App) loadDebugContainer(p *project, node *debugVarNode) {
 	}
 	requested := *container.page.Next
 	start, count, reference := int64(requested.Start), int64(requested.Count), container.ref
+	// A count can select array-only paging in Java adapters. A lazy
+	// reference also needs an unfiltered request for the value itself.
+	var offset, limit *int64
+	if node.deferred {
+		requested.Filter = ""
+	} else if node.scope || node.indexed > 0 || node.named > 0 {
+		offset, limit = &start, &count
+	}
 	a.debugOperation(p, "variables", func(ctx context.Context, session *debugSession, operationID string) (core.DebugUpdate, error) {
 		return a.kernel.InspectDebug(ctx, core.DebugInspectRequest{
 			SessionID: session.id, OperationID: operationID, Kind: "variables",
-			VariablesReference: &reference, VariableFilter: requested.Filter, Start: &start, Count: &count,
+			VariablesReference: &reference, VariableFilter: requested.Filter, Start: offset, Count: limit,
 		})
 	}, debugOperationHandlers{done: func(a *App, result core.DebugOperationResult) {
-		if result.Kind != "variables" {
+		if node.container != container || result.Kind != "variables" {
 			container.loading = false
 			return
+		}
+		if node.deferred && len(result.Variables) == 1 {
+			value := result.Variables[0]
+			if !value.Lazy && value.VariablesReference != node.ref {
+				// Preserve the row identity and parent for setVariable.
+				node.value, node.ref = value.Value, value.VariablesReference
+				if value.Type != "" {
+					node.typeName = value.Type
+				}
+				node.named, node.indexed = value.NamedVariables, value.IndexedVariables
+				node.container, node.deferred = nil, false
+				node.expanded = node.expanded && node.ref > 0
+				p.debug.vars.version++
+				if node.expanded {
+					a.expandDebugNode(p, node)
+				}
+				return
+			}
 		}
 		a.reduceDebugVariablePage(p, node, requested, result.Variables)
 	}, failed: func(a *App, message string, _ bool) {
@@ -395,7 +427,7 @@ func (a *App) reduceDebugVariablePage(p *project, node *debugVarNode, requested 
 	a.background(p, debugOperationTimeout, func(ctx context.Context) func(*App) {
 		accept, next, err := a.kernel.ReduceDebugVariablePage(ctx, state, requested, items, fresh)
 		return func(a *App) {
-			if a.project != p || !p.debug.hasSession(session) {
+			if a.project != p || !p.debug.hasSession(session) || node.container != container {
 				return
 			}
 			defer p.debug.bindSession(session)()
@@ -414,13 +446,17 @@ func (a *App) reduceDebugVariablePage(p *project, node *debugVarNode, requested 
 					container.seen[key] = struct{}{}
 					container.nodes = append(container.nodes, &debugVarNode{
 						name: variable.Name, value: variable.Value, typeName: variable.Type, evaluateName: variable.EvaluateName,
-						ref: variable.VariablesReference, named: variable.NamedVariables, indexed: variable.IndexedVariables,
+						deferred: variable.Lazy, ref: variable.VariablesReference, named: variable.NamedVariables, indexed: variable.IndexedVariables,
 						parentRef: container.ref, depth: node.depth + 1,
 					})
+					if node.reopen[variable.Name] && !variable.Lazy && node.expanded {
+						a.expandDebugNode(p, container.nodes[len(container.nodes)-1])
+					}
 				}
 				p.debug.vars.version++
 			}
-			if next.Next == nil {
+			if next.Next == nil || (!node.scope && node.named == 0 && node.indexed == 0) {
+				node.reopen = nil
 				container.complete = true
 			}
 		}
@@ -431,7 +467,7 @@ func (a *App) reduceDebugVariablePage(p *project, node *debugVarNode, requested 
 // value: Core allows setVariable only while paused and when the adapter
 // advertised it, so the host only mirrors that rule to enable the control.
 func canEditDebugVariable(d *debugState, node *debugVarNode) bool {
-	return node != nil && !node.scope && node.parentRef > 0 && d.state == "paused" &&
+	return node != nil && node.name != "" && !node.scope && node.parentRef > 0 && d.state == "paused" &&
 		d.capabilities != nil && d.capabilities.SupportsSetVariable
 }
 
@@ -448,11 +484,42 @@ func (a *App) setDebugVariable(p *project, node *debugVarNode, text string) {
 		if result.Kind != "setVariable" || result.Variable == nil {
 			return
 		}
+		if p.debug.vars.edit.node == node {
+			p.debug.vars.edit = debugVariableEdit{}
+		}
 		replaced := result.Variable
+		node.deferred = replaced.Lazy
 		node.value, node.typeName, node.ref = replaced.Value, replaced.Type, replaced.VariablesReference
 		node.named, node.indexed = replaced.NamedVariables, replaced.IndexedVariables
 		// The old children described the old value.
 		node.expanded, node.container = false, nil
 		p.debug.vars.version++
+	}, failed: func(a *App, message string, _ bool) {
+		if e := &p.debug.vars.edit; e.node == node {
+			e.failure, e.pending, e.focus = message, false, true
+		}
 	}})
+}
+
+// refreshDebugLocals drops cached values after a potentially mutating REPL
+// expression. Reopen visible locals without evaluating lazy values implicitly.
+func (a *App) refreshDebugLocals(p *project) {
+	v := &p.debug.vars
+	v.selected, v.edit = nil, debugVariableEdit{}
+	for _, scope := range v.scopes {
+		scope.reopen = nil
+		if scope.expanded && scope.container != nil {
+			scope.reopen = make(map[string]bool)
+			for _, child := range scope.container.nodes {
+				if child.expanded {
+					scope.reopen[child.name] = true
+				}
+			}
+		}
+		scope.container = nil
+		if scope.expanded {
+			a.expandDebugNode(p, scope)
+		}
+	}
+	v.version++
 }

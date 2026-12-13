@@ -124,6 +124,9 @@ func (a *App) debugVariablesView(c ui.C, p *project) {
 	a.debugEvaluateField(c, p)
 	a.debugExceptionInfo(c, p)
 	a.debugWatchView(c, p)
+	if failure := p.debug.vars.edit.failure; failure != "" {
+		ui.Text(c, failure).Color(a.theme.Danger).FillWidth().Ellipsis()
+	}
 	if v.registersScope() != nil || v.failure != "" {
 		ui.Row(c).FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
 			a.debugRegistersTabs(c, p)
@@ -145,7 +148,6 @@ func (a *App) debugVariablesView(c ui.C, p *project) {
 	default:
 		a.debugVariablesTree(c, p)
 	}
-	a.debugVariableEdit(c, p)
 	a.debugVariableBreak(c, p)
 }
 
@@ -194,6 +196,10 @@ func (a *App) debugVariableRow(c ui.C, p *project, row gfx.ID, node *debugVarNod
 	ui.Icon(c, icon).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
 	name := ui.Text(c, node.name).Shrink(0).FontSize(12.5).Color(treelist.Text(a.colors.Dark)).Weight(gfx.WeightMedium).LabelFor(row)
 	a.debugVariableMenu(c, name, p, node)
+	if p.debug.vars.edit.node == node && canEditDebugVariable(&p.debug, node) {
+		a.debugVariableEdit(c, p)
+		return
+	}
 	if node.scope || (node.value == "" && node.typeName == "") {
 		return
 	}
@@ -230,6 +236,9 @@ func (a *App) chooseDebugVariable(p *project, node *debugVarNode) {
 		a.loadDebugContainer(p, node.moreFor)
 		return
 	}
+	if v.edit.node != node {
+		v.edit = debugVariableEdit{}
+	}
 	v.selected = node
 }
 
@@ -249,27 +258,35 @@ func (a *App) debugVariablesJSON(c ui.C, p *project) {
 	}).Scrollbars().Label(a.text.Debug.ViewJSON).FillWidth().Grow(1)
 }
 
-// debugVariableEdit declares the field that gives the selected variable a new
-// value. It is shown only for a variable Core would let the user change.
+// debugVariableEdit keeps the input on the row that opened the menu.
 func (a *App) debugVariableEdit(c ui.C, p *project) {
-	t, d := a.text.Debug, &p.debug
-	v := &d.vars
-	if !canEditDebugVariable(d, v.selected) || v.json {
-		return
+	t, e := a.text.Debug, &p.debug.vars.edit
+	id := ui.ID(c.Key("variableEdit"))
+	if e.focus {
+		c.Canvas().RequestFocus(id)
+		e.focus = false
 	}
-	if v.edit.node != v.selected {
-		v.edit.node = v.selected
-		v.edit.field.SetText(v.selected.value)
-	}
-	ui.Divider(c)
-	ui.Row(c).FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
-		ui.Text(c, v.selected.name).Shrink(0).FontSize(12.5).Color(a.colors.Text).Weight(gfx.WeightMedium)
-		ui.TextField(c, &v.edit.field, t.EditValue, t.EditValue).Grow(1)
-		if ui.Button(c, t.SetValue).Clicked() {
-			node, text := v.selected, v.edit.field.Text()
-			c.After(func() { a.setDebugVariable(p, node, text) })
+	field := ui.TextField(c, &e.field, t.EditValue, t.EditValue, ui.WithID(id)).Grow(1).MinWidth(0).Height(22)
+	field.OnKey(func(event gfx.KeyEvent) gfx.EventResult {
+		if event.Key != gfx.KeyEscape {
+			return gfx.EventResult{}
 		}
+		*e = debugVariableEdit{}
+		return gfx.EventResult{Handled: true, Repaint: true}
 	})
+	submit := ui.Button(c, t.SetValue).Small().Disabled(e.pending)
+	if e.failure != "" {
+		submit.Tooltip(e.failure)
+	}
+	if !e.pending && (submit.Clicked() || field.Submitted()) {
+		node, text := e.node, e.field.Text()
+		c.After(func() {
+			if a.project == p && e.node == node && !e.pending && canEditDebugVariable(&p.debug, node) {
+				e.failure, e.pending = "", true
+				a.setDebugVariable(p, node, text)
+			}
+		})
+	}
 }
 
 // debugExceptionsView declares the breakpoints dialog's exception breakpoints: one checkbox per

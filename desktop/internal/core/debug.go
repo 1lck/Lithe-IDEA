@@ -118,6 +118,7 @@ type DebugScope struct {
 
 // DebugVariable is one debugger variable value.
 type DebugVariable struct {
+	Lazy               bool   `json:"lazy,omitempty"`
 	Name               string `json:"name"`
 	Value              string `json:"value"`
 	Type               string `json:"type,omitempty"`
