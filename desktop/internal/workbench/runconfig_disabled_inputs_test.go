@@ -212,7 +212,9 @@ func scrollRunConfigPaneToHit(t testing.TB, h *harness, label string, find func(
 			delta, scrollX = searchDeltaY, paneScrollX
 		} else {
 			cy := center(hit.Bounds).Y
-			if cy >= visibleMinY && cy <= visibleMaxY {
+			// A scrolled-away keyboard stop has zero area at the clip edge,
+			// which can still fall between the dialog title and footer.
+			if !hit.Offscreen && cy >= visibleMinY && cy <= visibleMaxY {
 				return hit
 			}
 			delta = cy - scrollY
@@ -233,7 +235,7 @@ func scrollRunConfigPaneToHit(t testing.TB, h *harness, label string, find func(
 		}
 	}
 	if hit, ok := find(); ok {
-		t.Fatalf("%q center Y=%v remained outside visible run config viewport [%v, %v]", label, center(hit.Bounds).Y, visibleMinY, visibleMaxY)
+		t.Fatalf("%q bounds=%v offscreen=%v never became clickable in run config viewport [%v, %v]", label, hit.Bounds, hit.Offscreen, visibleMinY, visibleMaxY)
 	} else {
 		t.Fatalf("no control named %q became visible in run config viewport", label)
 	}
