@@ -681,16 +681,18 @@ func (a *App) everywhereKey(p *project, event gfx.KeyEvent) gfx.EventResult {
 		if _, composing := input.Editor.Composition(); composing {
 			return gfx.EventResult{}
 		}
-		// TextField.OnKey also routes Command+Up/Down away from the native editor.
-		if event.Modifiers == gfx.ModifierMeta && primaryModifier() == gfx.ModifierMeta {
-			switch event.Key {
-			case gfx.KeyUp:
-				input.Editor.MoveTo(0, false)
-			case gfx.KeyDown:
-				input.Editor.MoveTo(input.Editor.RuneCount(), false)
-			default:
+		// NavigationKeys bypasses native editing even for modified arrows.
+		if event.Modifiers != 0 && (event.Key == gfx.KeyUp || event.Key == gfx.KeyDown) {
+			base := event.Modifiers &^ gfx.ModifierShift
+			primary := primaryModifier()
+			if base != 0 && base != primary && !(primary == gfx.ModifierMeta && base == gfx.ModifierAlt) {
 				return gfx.EventResult{}
 			}
+			target := 0
+			if event.Key == gfx.KeyDown {
+				target = input.Editor.RuneCount()
+			}
+			input.Editor.MoveTo(target, event.Modifiers&gfx.ModifierShift != 0)
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 	}

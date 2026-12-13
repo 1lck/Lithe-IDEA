@@ -607,21 +607,33 @@ func TestEverywhereQueryArrowsSelectAndOpen(t *testing.T) {
 					t.Fatal("arrow changed query or focus")
 				}
 			}
-			// Command moves the caret without changing the result Enter opens.
-			if primaryModifier() == gfx.ModifierMeta {
-				editor := h.app.everywhereView.queryEditor
-				for _, step := range []struct {
-					key  gfx.Key
-					want int
-				}{{gfx.KeyUp, 0}, {gfx.KeyDown, editor.RuneCount()}} {
-					if err := h.driver.Key(step.key, gfx.ModifierMeta); err != nil {
+			// Modified arrows edit the query without changing the result Enter opens.
+			editor := h.app.everywhereView.queryEditor
+			end := editor.RuneCount()
+			primary := primaryModifier()
+			moves := []gfx.Modifiers{primary, gfx.ModifierShift, primary | gfx.ModifierShift}
+			if primary == gfx.ModifierMeta {
+				moves = append(moves, gfx.ModifierAlt, gfx.ModifierAlt|gfx.ModifierShift)
+			}
+			for _, mods := range moves {
+				for _, key := range []gfx.Key{gfx.KeyUp, gfx.KeyDown} {
+					editor.MoveTo(2, false)
+					if err := h.driver.Key(key, mods); err != nil {
 						t.Fatal(err)
 					}
-					if got := editor.Selection(); got.Start != step.want || got.End != step.want {
-						t.Fatalf("Command+%v selection %v, want caret at %d", step.key, got, step.want)
+					caret := 0
+					if key == gfx.KeyDown {
+						caret = end
+					}
+					anchor := caret
+					if mods&gfx.ModifierShift != 0 {
+						anchor = 2
+					}
+					if got := editor.Selection(); got.Start != min(anchor, caret) || got.End != max(anchor, caret) || editor.Caret() != caret {
+						t.Fatalf("mods %v key %v: selection %v caret %d, want anchor %d caret %d", mods, key, got, editor.Caret(), anchor, caret)
 					}
 					if s.selected != 1 || h.driver.Snapshot().Focused != everywhereQueryID || h.app.everywhereView.query.Text() != query {
-						t.Fatal("Command+arrow changed result, focus or query")
+						t.Fatal("modified arrow changed result, focus or query")
 					}
 				}
 			}
