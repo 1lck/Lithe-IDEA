@@ -79,11 +79,8 @@ func TestDebugAnnouncedChildren(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			h := debugPluginHarness(t, "dev.lithe.test.debug-announced", debugAnnouncedManifest, true)
 			root, _, watch := announcedWorkspace(t, mode)
-			trigger := make(chan struct{})
-			h.app.debugInitializeTrigger = trigger
 			p := openHostedPanel(t, h, root)
 			h.clickNamed(h.app.text.Debug.Start)
-			parent := p.debug.activeSession()
 			awaitStateWithin(t, h, 20*time.Second, "child session", func() bool {
 				if p.debug.failure != "" {
 					t.Fatal(p.debug.failure)
@@ -93,6 +90,11 @@ func TestDebugAnnouncedChildren(t *testing.T) {
 				}
 				return len(p.debug.sessions) == 3 && p.debug.state == "paused"
 			})
+			// Startup is asynchronous and a child may already be active after the click.
+			parent := p.debug.sessions[0]
+			if parent.parent != nil || parent.process.Load() == nil {
+				t.Fatal("missing root adapter process")
+			}
 			for i, session := range p.debug.sessions[1:] {
 				if session.parent != p.debug.sessions[i] || session.process.Load() != nil {
 					t.Fatal("child did not reuse the adapter process")
@@ -112,7 +114,8 @@ func TestDebugAnnouncedChildren(t *testing.T) {
 			child := p.debug.activeSession()
 			if mode == "stall" {
 				expect("initializing")
-				close(trigger)
+				// Only the child has stalled. A shared trigger also expires the parent.
+				h.app.watchDebugInitialize(p, child, 0)
 				awaitStateWithin(t, h, 20*time.Second, "child timeout", func() bool { return !p.debug.hasSession(child) })
 			} else {
 				h.app.stopDebug(p)
