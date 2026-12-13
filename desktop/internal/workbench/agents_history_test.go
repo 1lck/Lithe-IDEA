@@ -150,7 +150,7 @@ func TestAgentHistoryFiltersActiveAndReset(t *testing.T) {
 	if got := h.filtersActive(); got != 2 {
 		t.Fatalf("scope+hidden filtersActive = %d, want 2", got)
 	}
-	a.resetAgentHistoryFilter(nil)
+	a.resetAgentHistoryFilter(nil, h)
 	if h.scope != agentScopeWorkspace || len(h.hidden) != 0 || h.filtersActive() != 0 {
 		t.Fatalf("after Reset: scope=%d hidden=%v filtersActive=%d", h.scope, h.hidden, h.filtersActive())
 	}
@@ -180,7 +180,7 @@ func TestAgentHistoryForgetUnreadablePrunesAndResetsHiddenAgents(t *testing.T) {
 		if len(h.hidden) != 0 || h.filtersActive() != 0 {
 			t.Fatalf("after revoking B: hidden=%v filtersActive=%d, want empty hidden and filtersActive=0", h.hidden, h.filtersActive())
 		}
-		if req := a.historyRequest(p, 0); !slices.Equal(req.keys, []string{keyA}) {
+		if req := a.historyRequest(p, h, 0); !slices.Equal(req.keys, []string{keyA}) {
 			t.Fatalf("historyRequest.keys = %v, want [%s]", req.keys, keyA)
 		}
 	})
@@ -195,7 +195,7 @@ func TestAgentHistoryForgetUnreadablePrunesAndResetsHiddenAgents(t *testing.T) {
 		if len(h.hidden) != 0 || h.filtersActive() != 0 {
 			t.Fatalf("after revoking A: hidden=%v filtersActive=%d, want empty hidden and filtersActive=0", h.hidden, h.filtersActive())
 		}
-		if req := a.historyRequest(p, 0); !slices.Equal(req.keys, []string{keyB}) {
+		if req := a.historyRequest(p, h, 0); !slices.Equal(req.keys, []string{keyB}) {
 			t.Fatalf("historyRequest.keys = %v, want [%s]", req.keys, keyB)
 		}
 	})
@@ -210,7 +210,7 @@ func TestAgentHistoryForgetUnreadablePrunesAndResetsHiddenAgents(t *testing.T) {
 		if !reflect.DeepEqual(h.hidden, map[string]bool{keyA: true}) || h.filtersActive() != 1 {
 			t.Fatalf("after revoking C: hidden=%v filtersActive=%d, want {%s: true} and filtersActive=1", h.hidden, h.filtersActive(), keyA)
 		}
-		if req := a.historyRequest(p, 0); !slices.Equal(req.keys, []string{keyB}) {
+		if req := a.historyRequest(p, h, 0); !slices.Equal(req.keys, []string{keyB}) {
 			t.Fatalf("historyRequest.keys = %v, want [%s]", req.keys, keyB)
 		}
 
@@ -221,7 +221,7 @@ func TestAgentHistoryForgetUnreadablePrunesAndResetsHiddenAgents(t *testing.T) {
 		if len(h.hidden) != 0 || h.filtersActive() != 0 {
 			t.Fatalf("after revoking selected B: hidden=%v filtersActive=%d, want empty hidden and filtersActive=0", h.hidden, h.filtersActive())
 		}
-		if req := a.historyRequest(p, 0); !slices.Equal(req.keys, []string{keyA, keyC}) {
+		if req := a.historyRequest(p, h, 0); !slices.Equal(req.keys, []string{keyA, keyC}) {
 			t.Fatalf("historyRequest.keys = %v, want [%s %s]", req.keys, keyA, keyC)
 		}
 	})

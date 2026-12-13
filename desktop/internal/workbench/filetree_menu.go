@@ -150,18 +150,7 @@ func (a *App) projectTreeMenu(c ui.C, p *project, row gfx.ID, n *treeNode, targe
 		}
 		a.openInMenu(c, p, menu, full, n.dir)
 		menu.Separator()
-		if p.remote == nil {
-			if _, ok := a.kernel.(localHistoryKernel); ok && menu.Item(i18n.Shared(language, "desktop.history.show")).Icon(a.actionIcon(actionicons.History)).Clicked() {
-				c.After(func() {
-					a.performed("localHistory.show", surfaceContextMenu)
-					if n.dir {
-						a.openDirectoryLocalHistory(p, full)
-					} else {
-						a.openLocalHistory(p, full)
-					}
-				})
-			}
-		}
+		a.localHistoryMenu(c, p, menu, full, n.dir)
 		if n.dir {
 			a.treeFolderGitMenu(c, p, menu, full)
 		} else {

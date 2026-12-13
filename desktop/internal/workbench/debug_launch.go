@@ -150,10 +150,21 @@ func (a *App) resolveAdapterProcess(ctx context.Context, adapter debugAdapter, p
 					return "", nil, nil, &debugAdapterExecutableError{cause: errors.New("configured executable lookup substituted a different extension")}
 				}
 			} else {
-				lookup := a.installedCommands().Lookup(adapter.PluginID, func(name string) (string, error) { return debugLookupCommand(ctx, name) })
+				store := a.installedCommands()
+				lookup := store.Lookup(adapter.PluginID, func(name string) (string, error) { return debugLookupCommand(ctx, name) })
 				executable, err = pluginhost.ResolveCommand(plan.Launch.Commands, lookup)
 				if err != nil {
 					return "", nil, nil, err
+				}
+				// Only the selected managed runtime may expose its sibling commands.
+				for _, record := range store.Installations(adapter.PluginID) {
+					if record.Directory != filepath.Dir(executable) {
+						continue
+					}
+					if dir := store.ManagedCommandDirectory(adapter.PluginID, record, filepath.Base(executable)); dir != "" {
+						environment = applyToolchainSelection(nil, core.ToolchainSelection{PathPrepend: []string{dir}})
+						break
+					}
 				}
 			}
 		}

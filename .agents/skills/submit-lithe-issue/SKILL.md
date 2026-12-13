@@ -29,6 +29,18 @@ description: >-
 不用 Computer Use。沿用现有 `gh` 登录态；遇到沙盒访问限制时按环境规则申请
 该命令所需权限，不输出 Token，不通过导出凭据或改用其他接口绕过限制。
 
+## 先选轨道（避免过度流程）
+
+- **轨道 A：内部技术债 / 平台补齐跟进单**（由 `develop-lithe` 第九节或单平台 PR 触发，提交 `refactor` 或平台跟进功能建议）
+  1. **查重**：`gh issue list --repo 1lck/Lithe-IDEA --state all --search '<符号或模块>' --limit 30 --json number,title,state,url`；已有同因单直接引用。
+  2. **确认标签**：`gh label list --repo 1lck/Lithe-IDEA`（存在 `refactor` 才用，缺失则告知用户、不自建）。
+  3. **按功能建议模板字段生成正文并用 `gh` 提交**：写清代码位置（路径与符号）、全仓检索依据、保留代价、清理/补齐方案与优先级，字段标题按 `references/gh-template-submission.md` 保持与模板一致；同因合并，异因分建。
+  4. **回读核验**：确认 URL、正文结构与标签无误后回填到 PR 描述。
+  - **跳过**：本轨道不读 `references/environment-checklist.md`，不采集本机硬件/OS/网络环境，不套用 #394 外部用户追问流程。
+
+- **轨道 B：外部用户 Bug 报告 / 复杂功能建议 / 排障草稿**
+  - 按下方 1～6 步完整流程执行，采集前按需读取 [环境信息核对清单](references/environment-checklist.md) 并完成双轮脱敏。
+
 ## 1. 读取当前规则，选定模板
 
 每次任务都读取这些真源，不依赖本 Skill 中固化的字段清单：

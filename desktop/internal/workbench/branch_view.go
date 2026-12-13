@@ -285,19 +285,17 @@ func (a *App) drawBranchReferences(c ui.C, p *project, t i18n.BranchMessages, qu
 }
 
 // drawWorkspaceBranchPanel declares the popup of a project folder with several repositories, as
-// IDEA's: the search field, the commit of the Commit tool window, which spans every repository, a
-// row per repository in Core's order with its color, its name and the branch it is on, and the
-// branches every repository has (drawCommonBranches). A click on a repository's row opens its panel
-// beside it with its actions and references; every write there acts in that repository alone, and
-// every write on a common branch acts in all of them.
+// IDEA's: the search field, the shared actions spanning every repository (Update Project, Commit,
+// Push, Pull, New Branch, and Fetch while searching), a row per repository in Core's order with
+// its color, its name and the branch it is on, and the branches every repository has
+// (drawCommonBranches). A click on a repository's row opens its panel beside it with its actions
+// and references; every write there acts in that repository alone, and every write on a common
+// branch acts in all of them.
 func (a *App) drawWorkspaceBranchPanel(c ui.C, p *project, t i18n.BranchMessages) {
 	b := &a.branch
 	query := branchQuery(b)
 	ui.TextField(c, &b.search, t.Search, t.Search).FillWidth().AutoFocus()
-	if commit := i18n.Shared(a.language(), "desktop.command.commit"); query == "" || strings.Contains(strings.ToLower(commit), query) {
-		if a.drawBranchAction(c, "commit", icons.GitCommitHorizontal, commit, false) {
-			c.After(a.commitFromBranches)
-		}
+	if a.drawWorkspaceBranchActions(c, p, t, query) {
 		ui.Divider(c)
 	}
 	ui.Scroll(c).Scrollbars().FillWidth().MaxHeight(branchPopupMaxHeight).Children(func() {
@@ -306,6 +304,71 @@ func (a *App) drawWorkspaceBranchPanel(c ui.C, p *project, t i18n.BranchMessages
 		}
 		a.drawCommonBranches(c, p, t, query)
 	})
+}
+
+// drawWorkspaceBranchActions declares the workspace-wide actions at the top of a multi-repository
+// branch popup in IDEA's order and reports whether any were shown. A search keeps the actions
+// whose names contain it; Fetch shows while the search names it, as in drawBranchActions.
+func (a *App) drawWorkspaceBranchActions(c ui.C, p *project, t i18n.BranchMessages, query string) bool {
+	b, g := &a.branch, a.text.Git
+	lang := a.language()
+	busy := b.busy || p.log.sync.busy
+	_, canPush := a.workspacePusher()
+	commonCurrent := b.common.current()
+	named := func(label string) bool { return query == "" || strings.Contains(strings.ToLower(label), query) }
+	shown := 0
+	if query != "" && named(g.Fetch) {
+		shown++
+		if a.drawBranchAction(c, "ws-fetch", icons.Download, g.Fetch, busy) {
+			c.After(func() {
+				a.closeBranches()
+				a.fetchAllWorkspace(p, surfaceButton)
+			})
+		}
+	}
+	if update := i18n.Shared(lang, "desktop.branch.updateProject"); named(update) {
+		shown++
+		if a.drawBranchAction(c, "ws-update", icons.ArrowDownLeft, update, busy) {
+			c.After(func() {
+				a.closeBranches()
+				a.updateWorkspaceProject(p, surfaceButton)
+			})
+		}
+	}
+	if commit := i18n.Shared(lang, "desktop.command.commit"); named(commit) {
+		shown++
+		if a.drawBranchAction(c, "ws-commit", icons.GitCommitHorizontal, commit, false) {
+			c.After(a.commitFromBranches)
+		}
+	}
+	if push := i18n.Shared(lang, "git.contextMenu.push"); named(push) {
+		shown++
+		if a.drawBranchAction(c, "ws-push", icons.ArrowUp, push, busy || !canPush) {
+			c.After(func() {
+				a.closeBranches()
+				a.openWorkspacePushAll(p, surfaceButton)
+			})
+		}
+	}
+	if pull := a.text.Sync.Pull.MenuItem; named(pull) {
+		shown++
+		if a.drawBranchAction(c, "ws-pull", icons.ArrowDown, pull, busy) {
+			c.After(func() {
+				a.closeBranches()
+				a.openPullDialog(p)
+			})
+		}
+	}
+	if shown > 0 && named(t.NewBranch) {
+		ui.Divider(c)
+	}
+	if named(t.NewBranch) {
+		shown++
+		if a.drawBranchAction(c, "ws-new", icons.Plus, t.NewBranch, busy || !commonCurrent.IsCurrent) {
+			c.After(func() { a.beginCreateCommon(p, commonCurrent) })
+		}
+	}
+	return shown > 0
 }
 
 // drawWorkspaceBranchRepo declares the row of one repository of the folder's popup and, while it is

@@ -165,12 +165,22 @@ func TestVisualAgents(t *testing.T) {
 			}
 			agentsWindow(false)
 			shot("chat-tab-wide")
-			v.inspectorOpen = true
+			done.inspector.open = true
 			shot("chat-tab-inspector")
-			v.inspectorOpen = false
-			v.history = sampleAgentHistory(root, time.Now())
+			done.inspector.open = false
+			history := sampleAgentHistory(root, time.Now())
+			done.historyPanel = &history
+			done.historyOpen = true
 			shot("chat-tab-history")
 			agentsWindow(true)
+			// The tab's History is its own: the tool window beside it keeps its conversation.
+			shot("chat-tab-history-beside-sidebar")
+			done.historyOpen = false
+			// The tab's plan and changes are its own: the tool window beside it keeps showing its
+			// conversation without them.
+			done.inspector.open = true
+			shot("chat-tab-inspector-beside-sidebar")
+			done.inspector.open = false
 			// The next prompt with a pasted picture and a project file attached.
 			done.prompt = "Round the invoice the same way"
 			done.attachments = []string{filepath.Join(pasted, "paste-1.png"), filepath.Join(root, "src", "order.go")}
@@ -188,6 +198,29 @@ func TestVisualAgents(t *testing.T) {
 			v.tab = agentsTabHistory
 			v.history = sampleAgentHistory(root, time.Now())
 			shot("history")
+
+			at := center(h.shownText(v.history.sessions[0].Title))
+			if err := h.driver.Move(at.X, at.Y); err != nil {
+				t.Fatal(err)
+			}
+			shot("history-actions")
+			h.hitLabeled(h.shared("desktop.agents.history.archive"))
+			h.hitLabeled(h.shared("desktop.agents.history.delete"))
+			v.history.archived = true
+			for i := range v.history.sessions {
+				v.history.sessions[i].Archived = true
+			}
+			shot("history-archived")
+			h.hitLabeled(h.shared("desktop.agents.history.unarchive"))
+			if err := h.driver.Move(720, 450); err != nil {
+				t.Fatal(err)
+			}
+			target := v.history.sessions[0]
+			target.FileCount = 4
+			v.history.removal = &agentHistoryRemoval{session: target, files: make([]agents.SessionFile, target.FileCount)}
+			shot("history-delete")
+			h.hitLabeled(h.shared("desktop.files.moveToTrash"))
+			v.history = sampleAgentHistory(root, time.Now())
 
 			v.history.query, v.history.searched = "discount", "discount"
 			v.history.hits = map[string]agents.SearchHit{agentSessionKey("dev.lithe.test.other/other", "s2"): {

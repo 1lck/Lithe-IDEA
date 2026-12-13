@@ -158,7 +158,7 @@ feat 和 fix 必填，docs 和 release 只处理确实涉及的组。每组的�
 <!-- 触发：布局、控件、样式、文案、菜单、弹窗或可见交互状态变化。规则以 develop-lithe 第五节为准。 -->
 
 - [ ] 已运行受影响场景的 Viva 无头测试，生成并检查对应本次实现的截图；测试命令、提交、场景、主题、语言和尺寸：
-- [ ] 已在本 PR 嵌入截图或附上可访问的已上传截图 artifact 链接（本机路径或通过日志不能替代）：
+- [ ] 已在本 PR 嵌入截图或附上可访问的已上传截图 artifact 链接（本机路径或通过日志不能替代；**不得将截图提交到 `main` 分支**，人工提交用 GitHub PR 附件，脚本/Agent 推送到独立孤儿分支 `assets` 后用 raw URL 引用）：
 - [ ] 布局与视觉变化有改动前后对照，明暗主题、中英文及交互状态按影响范围覆盖；需要目标平台原生窗口验收的结果：
 
 ### 统一日志系统 / Structured logging
@@ -166,19 +166,18 @@ feat 和 fix 必填，docs 和 release 只处理确实涉及的组。每组的�
 <!--
 触发：新增或改动了生命周期里程碑、用户操作的终态、功能降级、自动恢复或失败路径。
 规则见 `.agents/skills/develop-lithe/references/logging.md` 和固定 Core 修订的 `rust/logging/README.md`。
-Windows 目前仍使用 v1 日志，Windows 改动沿用现有写法，并在此注明。
 -->
 
-- [ ] 已接入统一日志系统：事件先在固定 Core 修订的 `rust/logging/events/<root>.json` 声明，再用生成的事件类型和 span 记录；没有 `NSLog`、`os_log`/`Logger`、直接写 stderr、`print` 或手写事件 ID
+- [ ] 已接入统一日志系统：事件先在固定 Core 修订的 `rust/logging/events/<root>.json` 声明，桌面端用源码常量事件 ID/字段键与 `core.LogErrorFields` 经统一写入器记录并跑通 `TestEveryLoggedEventIsAcceptedByTheKernel`；没有直接写 `fmt.Print` / `log` / `slog` / stderr
 - [ ] 一个操作只有一条终态，错误只在处理它的边界记录一次；高频路径没有用 INFO 逐项输出
 - [ ] 没有记录源码、编辑内容、环境变量值、命令输出、凭据；路径用 `path`、错误用 `error` 类型，动态通道段来自已校验的 ID
-- [ ] 旧日志生成和使用校验脚本（`scripts/logging/`）已移除，等价检查恢复前在“验证”一节写明日志门禁未完成，不记为通过
+- [ ] 仓库无独立日志自动校验脚本时，已在“验证”一节如实写明未自动化校验边界，不记为通过
 
 ### 界面文案 / i18n
 
 <!-- 触发：任何会显示给用户的文字（错误、弹窗、按钮、状态、通知、占位符、提示、无障碍标签、菜单与窗口标题）。 -->
 
-- [ ] 宿主文案都走共享 i18n：在 `shared/i18n/` 补齐中英词条，运行 `node scripts/i18n/generate-i18n.mjs` 并提交生成结果，没有手改生成文件；Viva 代码通过 `desktop/internal/i18n/` 的接口读取
+- [ ] 宿主文案都走共享 i18n：在 `shared/i18n/` 补齐中英词条（含数量英文词条写数中性并在 `desktop/internal/i18n/count_language_test.go` 登记），运行 `node scripts/i18n/generate-i18n.mjs` 并提交生成结果，没有手改生成文件；Viva 代码通过 `desktop/internal/i18n/` 的接口读取
 - [ ] 插件提供的文字（清单标题和说明、插件界面、插件后端消息）由插件自己翻译，没有写进 `shared/i18n/`
 - [ ] 已运行 `node scripts/i18n/verify-app-language-localization.mjs` 和 `node scripts/i18n/generate-i18n.mjs --check`，没有放宽脚本或扩大豁免名单
 
@@ -204,7 +203,7 @@ Windows 目前仍使用 v1 日志，Windows 改动沿用现有写法，并在此
 
 - [ ] 难以理解的项有 ⓘ；用户可修改的配置在自动、默认、继承时显示为“自动（实际生效值）”，括号里的值来自 Core 返回的同一个解析结果
 - [ ] 非敏感的工具配置读取并回显工具的真实来源，用户确认后才写回并回读；打开页面不写文件；敏感字段不明文回显
-- [ ] 新增或移动 macOS 设置页的，归属已按设置页分类 Note 确定
+- [ ] 新增或移动设置页的，归属已按设置页分类 Note 确定
 
 ### 插件契约 / Plugin contract
 
@@ -243,7 +242,7 @@ Windows 目前仍使用 v1 日志，Windows 改动沿用现有写法，并在此
 <!--
 列出实际运行过的命令和结果，对应 `develop-lithe` 第十一节的“按改动选择验证”。
 当前机器无法执行的平台检查（例如在 macOS 上验证 Windows）必须如实写明，不得声称未执行的检查已经通过。
-组件测试通过不等于整机工作流验收通过。UI 改动按上方“UI 验证”附无头截图，录屏可作补充。Windows 本地验收使用本机虚拟机，记录来宾/产物架构、仿真情况和清理结果；原独立云服务器已退役，已有 GitHub Actions Windows 检查仍保留。
+组件测试通过不等于整机工作流验收通过。UI 改动按上方“UI 验证”附无头截图，录屏可作补充。Windows 本地验收使用本机 Parallels 虚拟机，记录来宾/产物架构、仿真情况和清理结果。
 -->
 
 | 命令或操作 | 平台 | 结果 |
@@ -256,5 +255,5 @@ Windows 目前仍使用 v1 日志，Windows 改动沿用现有写法，并在此
 
 - [ ] 分支从最新的 `main` 创建；目标分支：feat、fix、docs 为 `main`，release 以发布流程要求为准
 - [ ] 以 Draft 提交，本地验证通过后才标记 ready
-- [ ] 没有无关改动，没有提交 `.build/`、`target/`、`dist/`、`.artifacts/` 等产物，没有凭据、个人路径和未脱敏的日志或截图
+- [ ] 没有无关改动，没有提交 `.build/`、`target/`、`dist/`、`.artifacts/` 等产物，没有把 PR 截图或文档图片提交到 `main` 分支，没有凭据、个人路径和未脱敏的日志或截图
 - [ ] 本次构建、测试或预览启动的 Lithe 应用和子进程已全部关闭，没有进程残留

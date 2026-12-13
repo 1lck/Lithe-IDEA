@@ -282,6 +282,7 @@ func (a *App) applyProjectTrust(p *project, trusted bool) {
 	if !trusted {
 		a.cancelBuildBackendActivation(p)
 		a.clearFileGitMenu()
+		p.comparePicker.close()
 		a.closeGitObservation(p)
 		p.nested.invalidateDiscovery()
 		a.loadGit(p)

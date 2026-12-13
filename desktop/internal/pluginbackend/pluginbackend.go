@@ -17,8 +17,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -147,6 +149,8 @@ type StartRequest struct {
 	// Environment is added to the provider process environment. It is for host
 	// integration tests and host-owned facts, never plugin-controlled secrets.
 	Environment map[string]string
+	// BuildCommandPath is consulted only for a standalone packaged build provider.
+	BuildCommandPath func(context.Context) (string, error)
 	// ManagedTools are per-launch installations verified by the managed runtime resolver.
 	// They are never stored as global defaults or used by a different plugin/session.
 	ManagedTools map[string]ToolExecutable
@@ -484,6 +488,15 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, erro
 
 		InitializeTimeoutMilliseconds: request.InitializeTimeoutMilliseconds,
 	}
+	if request.BuildSystemID != "" && plan.Launch.Kind == pluginhost.LaunchPackaged && request.BuildCommandPath != nil {
+		extra, err := request.BuildCommandPath(ctx)
+		if err != nil {
+			return Session{}, err
+		}
+		if extra != "" {
+			start.Environment = AppendBuildPath(start.Environment, extra)
+		}
+	}
 	if start.InitializeTimeoutMilliseconds == 0 && r.initializeTimeout > 0 {
 		start.InitializeTimeoutMilliseconds = int(r.initializeTimeout / time.Millisecond)
 	}
@@ -518,6 +531,35 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, erro
 	}
 	r.trackTrace(session.ID)
 	return session, nil
+}
+
+// AppendBuildPath adds validated directories only to the child environment.
+func AppendBuildPath(environment map[string]string, extra string) map[string]string {
+	return appendBuildPath(environment, extra, runtime.GOOS == "windows")
+}
+
+// Never edit the shared plan or os.Environ. Windows accepts Path and PATH as
+// the same variable, so emit a single key even for mixed-case input.
+func appendBuildPath(environment map[string]string, extra string, windows bool) map[string]string {
+	result := make(map[string]string, len(environment)+1)
+	base, explicit := environment["PATH"]
+	for key, value := range environment {
+		if windows && strings.EqualFold(key, "PATH") {
+			if !explicit {
+				base, explicit = value, true
+			}
+			continue
+		}
+		result[key] = value
+	}
+	if !explicit {
+		base = os.Getenv("PATH")
+	}
+	if base != "" {
+		extra = base + string(os.PathListSeparator) + extra
+	}
+	result["PATH"] = extra
+	return result
 }
 
 // mergeEnvironment layers the host's variables over a launch answer's.

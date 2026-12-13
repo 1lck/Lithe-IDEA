@@ -609,7 +609,7 @@ func TestProjectSearchResultMenuCopiesThePathAndOpens(t *testing.T) {
 		t.Fatalf("the clipboard holds %q, want the path relative to the project", got)
 	}
 	h.rightClickNamed(label)
-	h.click(center(h.popupHit(h.shared("desktop.files.open"))))
+	h.click(center(h.popupHit(h.shared("git.jumpToSource"))))
 	awaitDocumentState(t, h, func() bool { return p.docs.byPath(path) != nil })
 }
 

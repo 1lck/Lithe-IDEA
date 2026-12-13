@@ -37,8 +37,6 @@ function formatDuration(milliseconds) {
 
 function reportLabel(report) {
   if (report.runner === "go") return `${report.platform === "darwin" ? "macOS" : report.platform === "win32" ? "Windows" : report.platform ?? "Desktop"} · Go`;
-  if (report.runner === "swift") return "macOS · Swift";
-  if (report.runner === "bun") return "Windows · Frontend";
   if (report.runner === "rust") {
     return report.package ? `Shared Rust · ${report.package}` : "Windows · Rust";
   }

@@ -64,8 +64,9 @@ type referencesState struct {
 	groupOf []int
 	// lines is the line of each target as its row shows it, in step with targets; empty until
 	// read.
-	lines      []core.ReferenceLine
-	generation uint64
+	lines       []core.ReferenceLine
+	linesLoaded bool
+	generation  uint64
 	// collapsed holds the fileKeys of the file nodes the user closed; rootCollapsed closes the
 	// Usages node.
 	collapsed     map[string]bool
@@ -102,6 +103,7 @@ func (a *App) showReferences(p *project, targets []core.PluginSemanticLocation, 
 		s.locations[i] = referenceLocation(p.root, target)
 	}
 	s.lines = make([]core.ReferenceLine, len(targets))
+	s.linesLoaded = false
 	s.collapsed, s.rootCollapsed, s.selected, s.marked = nil, false, "", referenceMarks{}
 	if !a.layoutReferences() {
 		s.targets, s.locations, s.lines, s.groups, s.rows, s.selectedRow = nil, nil, nil, nil, nil, -1
@@ -287,6 +289,85 @@ func (a *App) expandReferences(expanded bool) {
 	s.reveal = true
 }
 
+// excludeReferenceTarget removes one usage target from the References results.
+func (a *App) excludeReferenceTarget(p *project, targetIdx int) {
+	a.excludeReferences(p, func(i int) bool { return i == targetIdx }, "")
+}
+
+// excludeReferenceFile removes every usage belonging to fileKey from the References results.
+func (a *App) excludeReferenceFile(p *project, fileKey string) {
+	if fileKey == "" {
+		return
+	}
+	s := &a.editor.refs
+	a.excludeReferences(p, func(i int) bool {
+		return i >= 0 && i < len(s.locations) && s.locations[i].FileKey == fileKey
+	}, fileKey)
+}
+
+func (a *App) excludeReferences(p *project, drop func(i int) bool, droppedFileKey string) {
+	s := &a.editor.refs
+	if a.project != p || p == nil || s.project != p || len(s.targets) == 0 {
+		return
+	}
+	n := len(s.targets)
+	targets := make([]core.PluginSemanticLocation, 0, n)
+	locations := make([]core.ReferenceLocation, 0, n)
+	lines := make([]core.ReferenceLine, 0, n)
+	remap := make([]int, n)
+	for i := range remap {
+		remap[i] = -1
+	}
+	for i := 0; i < n; i++ {
+		if drop(i) {
+			continue
+		}
+		remap[i] = len(targets)
+		targets = append(targets, s.targets[i])
+		if i < len(s.locations) {
+			locations = append(locations, s.locations[i])
+		}
+		if i < len(s.lines) {
+			lines = append(lines, s.lines[i])
+		}
+	}
+	if len(targets) == n {
+		return
+	}
+	if strings.HasPrefix(s.selected, core.ReferenceRowUsage+":") {
+		if oldIdx, err := strconv.Atoi(strings.TrimPrefix(s.selected, core.ReferenceRowUsage+":")); err == nil && oldIdx >= 0 && oldIdx < len(remap) && remap[oldIdx] >= 0 {
+			s.selected = referenceUsageKey(remap[oldIdx])
+		} else {
+			s.selected = ""
+		}
+	} else if droppedFileKey != "" && s.selected == core.ReferenceRowFile+":"+droppedFileKey {
+		s.selected = ""
+	}
+	if droppedFileKey != "" {
+		delete(s.collapsed, droppedFileKey)
+	}
+	s.generation++
+	s.targets, s.locations, s.lines = targets, locations, lines
+	s.marked = referenceMarks{}
+	a.performed("editor.references.exclude", surfaceContextMenu)
+	if len(s.targets) == 0 {
+		s.groups, s.rows, s.groupOf, s.selected, s.selectedRow = nil, nil, nil, "", -1
+		a.closeSourcePreview(&s.preview)
+		a.invalidator.Invalidate()
+		return
+	}
+	if !a.layoutReferences() {
+		s.targets, s.locations, s.lines, s.groups, s.rows, s.groupOf, s.selected, s.selectedRow = nil, nil, nil, nil, nil, nil, "", -1
+		a.closeSourcePreview(&s.preview)
+		a.invalidator.Invalidate()
+		return
+	}
+	if !s.linesLoaded {
+		a.loadReferenceLines(p, s.generation)
+	}
+	a.invalidator.Invalidate()
+}
+
 // shownTarget is the usage the preview shows for the selected row: the usage itself, or the
 // first usage of a file or of the whole answer.
 func (s *referencesState) shownTarget() (int, bool) {
@@ -375,7 +456,11 @@ func (a *App) loadReferenceLines(p *project, generation uint64) {
 		}
 		request, asked := referenceLinesRequest(targets, texts, read)
 		if len(asked) == 0 {
-			return nil
+			return func(a *App) {
+				if s := &a.editor.refs; s.generation == generation && s.project == p {
+					s.linesLoaded = true
+				}
+			}
 		}
 		call, cancel := context.WithTimeout(ctx, kernelCallTimeout)
 		defer cancel()
@@ -397,6 +482,7 @@ func (a *App) loadReferenceLines(p *project, generation uint64) {
 					s.lines[i] = lines[k]
 				}
 			}
+			s.linesLoaded = true
 			a.invalidator.Invalidate()
 		}
 	})

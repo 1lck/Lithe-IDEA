@@ -12,6 +12,17 @@
 
 判断一次操作要不要留下轨迹，只问另一个问题：**维护者拿到诊断包时，能不能看出用户按了什么、Core 执行了哪些请求、启动了哪些外部命令、各自怎样结束。** 这三层由第七节的执行轨迹统一记录，业务代码不再逐处补写。
 
+## 一屏速查（90% 桌面 Go 业务改动看这里）
+
+| 场景 | 正确写法 | 常见踩坑 |
+| --- | --- | --- |
+| 用户主动操作入口 | 最外层调用一次 `a.performed(action, surface)`（窗口线程外用 `a.performedIn`） | `action` 用本地化标题或用户数据；在共用模型方法里重复调 `performed` |
+| 窗口线程 / 后台记录 | 窗口线程 `a.emit(...)`；后台 goroutine `a.emitIn(ctx, ...)`（经 `a.background` 或 `a.operationContext` 传递） | 裸 `go func()` 丢 op；在 goroutine 里读 `a.op` |
+| 失败三分法 | 用户操作失败 `operationFailed`（ERROR）；执行前拒绝 `operationRejected`（WARN）；后台降级/回退 `backgroundFailed`（WARN） | 后台降级错记成 ERROR；只弹 UI 提示不记日志；下层记完上层再记一次 |
+| 丢弃错误（`_ =` / 空 `if err != nil`） | 记事件，或仅限第二节 4 类封闭豁免写 `// log-exempt: <类别>：<原因>`（用户取消 / 预期的缺失 / 写入器自身失败 / 同因收尾失败） | `context.DeadlineExceeded` 当取消；写“忽略/暂时”凑理由 |
+| **目录测试硬红线** | 级别、事件 ID、字段键必须是**源码常量**；新增日志回调必须在每个生产构造接真实现（`nil` 仅限测试）；错误字段用 `core.LogErrorFields(err)` | 动态拼字段键、绕过写入器写 `log`/`slog`/`fmt.Print`/stderr |
+| 本地验证命令 | `cd desktop && ../scripts/desktop/desktop-go.sh test ./internal/core -run TestEveryLoggedEventIsAcceptedByTheKernel` | 只跑单包测试，漏跑目录测试 |
+
 ## 一、必须记录的情形
 
 下表中的情形必须记录一条目录事件。失败类情形在处理边界记录；处理边界是决定重试、降级、回退、放弃或告知用户的那一层，不是返回错误的最底层。

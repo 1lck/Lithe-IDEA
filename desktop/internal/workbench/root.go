@@ -430,6 +430,7 @@ func (a *App) overlays(c ui.C) {
 	a.legacyImportView(c)
 	if p := a.project; p != nil {
 		a.drawBranchDialog(c, p)
+		a.drawCompareBranchPicker(c, p)
 		a.drawSyncDialog(c, p)
 		a.drawWorktreeDialog(c, p)
 		a.drawRunConfigDialog(c, p)
@@ -440,6 +441,8 @@ func (a *App) overlays(c ui.C) {
 		a.drawStartupSweep(c)
 		a.drawProjectReplace(c, p)
 		a.drawLocalHistory(c, p)
+		a.drawLocalHistoryCreate(c, p)
+		a.agentHistoryRemovalDialog(c, p)
 		a.drawCommitReviews(c, p)
 		a.inlineEditView(c, p)
 		a.reviewOverlays(c, p)

@@ -331,6 +331,7 @@ func (a *App) openFileWithTreeFocus(p *project, path string, treeFocus gfx.ID) {
 		if hasLocation {
 			a.applyDocumentLocation(d, location)
 		}
+		a.openFinished(p, path, nil)
 		return
 	}
 	if p.remote != nil {
@@ -338,10 +339,12 @@ func (a *App) openFileWithTreeFocus(p *project, path string, treeFocus gfx.ID) {
 		// read-only (remote_host_files.go); the viewers still read this computer's files.
 		if _, ok := remoteplaceholder.HostPath(p.root, p.remote.binding.RemoteRoot(), path); !ok && a.refuseRemote(p, "open_file") {
 			delete(p.docs.locations, path)
+			a.openFinished(p, path, errors.New("the file cannot be opened in a remote workspace"))
 			return
 		}
 		if _, ok := viewerKindOf(path); ok && a.refuseRemote(p, "open_viewer") {
 			delete(p.docs.locations, path)
+			a.openFinished(p, path, errors.New("the viewer cannot open in a remote workspace"))
 			return
 		}
 	}
@@ -349,6 +352,7 @@ func (a *App) openFileWithTreeFocus(p *project, path string, treeFocus gfx.ID) {
 		location := p.docs.locations[path]
 		delete(p.docs.locations, path)
 		a.openViewerWith(p, path, kind, location.rightSplit, location.group)
+		a.openFinished(p, path, errors.New("the file opens in a viewer"))
 		return
 	}
 	if treeFocus.IsZero() {

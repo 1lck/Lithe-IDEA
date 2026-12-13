@@ -636,6 +636,45 @@ func (c *Client) DecodePluginContent(ctx context.Context, result json.RawMessage
 	return decoded.Content, nil
 }
 
+// PluginSearchTarget is the validated destination of one plugin-contributed Search Everywhere item.
+type PluginSearchTarget struct {
+	Kind     string          `json:"kind"`
+	Path     string          `json:"path,omitempty"`
+	Line     *int            `json:"line,omitempty"`
+	Column   *int            `json:"column,omitempty"`
+	Function string          `json:"function,omitempty"`
+	Data     json.RawMessage `json:"data,omitempty"`
+}
+
+// PluginSearchItem is one validated, ranked item returned by plugins.searchProviders.decode.
+type PluginSearchItem struct {
+	ID              string             `json:"id"`
+	Title           string             `json:"title"`
+	Subtitle        string             `json:"subtitle,omitempty"`
+	Badge           string             `json:"badge,omitempty"`
+	Target          PluginSearchTarget `json:"target"`
+	MatchingDegree  int                `json:"matchingDegree"`
+	NameMatchRanges []SearchNameRange  `json:"nameMatchRanges"`
+}
+
+// DecodePluginSearchResults asks Core to validate, deduplicate, and rank a plugin
+// search provider's raw reply against query using the shared Search Everywhere matcher.
+func (c *Client) DecodePluginSearchResults(ctx context.Context, query string, limit int, result json.RawMessage) ([]PluginSearchItem, error) {
+	const command = "plugins.searchProviders.decode"
+	request := struct {
+		Query  string          `json:"query"`
+		Limit  int             `json:"limit,omitempty"`
+		Result json.RawMessage `json:"result"`
+	}{Query: query, Limit: limit, Result: result}
+	var decoded struct {
+		Items []PluginSearchItem `json:"items"`
+	}
+	if err := c.Execute(ctx, command, request, &decoded); err != nil {
+		return nil, err
+	}
+	return decoded.Items, nil
+}
+
 // PluginDebugAdapterPlan is the launch plan's descriptor of a debug adapter: how
 // to reach it and what to show. Features and Defaults are `debugAdapters` 3
 // declarations the host hands to the debug engine with the session.

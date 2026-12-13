@@ -5,16 +5,12 @@ description: Build, test, run, and diagnose the Viva Windows desktop client from
 
 # Validate Windows in the local Parallels VM
 
-Apply `develop-lithe` first. Windows local builds, debugging, tests and native
-interaction checks use the local VM. The former standalone Windows cloud server
-has expired and is retired: do not reuse its connection details or credentials,
-renew it, or provision another cloud host as a fallback. Existing GitHub Actions
-Windows checks remain part of CI.
+Apply `develop-lithe` first. Local Windows builds, debugging, tests and native
+interaction checks run in the local Parallels VM; GitHub Actions Windows checks
+remain part of CI.
 
-The current product is Viva desktop Go/cgo linked to Rust Core. The old
-`windows/tauri/` client, Bun frontend, WebView2/CDP debugging and its build/log
-paths are not current validation entry points. Host-only edits and static checks
-do not require starting the VM.
+The product is Viva desktop Go/cgo linked to Rust Core. Host-only edits and
+static checks do not require starting the VM.
 
 ## Discover the guest and build architecture
 
@@ -47,8 +43,7 @@ prlctl exec "<vm-name>" --current-user powershell.exe -NoProfile -Command 'whoam
   or native Windows ARM64 support. State the limit in the validation report.
 - Use SYSTEM only for inspection that actually requires machine context. Do not
   globally relax Git ownership checks or change execution policy to conceal a
-  wrong user context. SSH/WinRM and old cloud-server scripts are not the default
-  transport for this workflow.
+  wrong user context. Use `prlctl exec` rather than ad-hoc SSH/WinRM transports.
 
 The desktop target mapping above does not constrain plugin backends. For a
 plugin task, reuse the guest transport and lifecycle rules, and use the plugin
@@ -83,10 +78,9 @@ $env:CC = 'gcc'
 ```
 
 Use `scripts/desktop/package-desktop.sh --arch amd64` through the same Git Bash
-when the task needs a packaged client. Read its current options and inputs
-before running it. Do not use removed Tauri build scripts or enable legacy test
-scopes that still point to deleted directories. Run affected Rust tests inside
-the actual linked Core checkout under that repository's current instructions.
+when the task needs a packaged client; read its current options before running.
+Run affected Rust tests inside the linked external Core checkout under that
+repository's instructions.
 
 For long commands, capture output and exit status in a task-owned log with a
 suite deadline and process-tree cleanup. A detached `.cmd` wrapper must have an
@@ -95,14 +89,12 @@ before replacing their executable; do not terminate every matching app process.
 
 ## Collect evidence from the running client
 
-- Current default Windows application logs come from
+- Default Windows application logs come from
   `desktop/internal/logstore/dir_windows.go`: `%LOCALAPPDATA%\Lithe Desktop\Logs`.
-  Respect a user-configured log location and collect the task session's records
-  as the same user that ran Lithe. Follow the linked Core logging contract;
-  do not import Tauri's former truncation, severity or flush assumptions.
+  Respect a user-configured log location, collect the task session's records as
+  the same user that ran Lithe, and follow the linked Core logging contract.
 - Plugin process logs and state come from that session's launch-provided
-  writable directories and the plugin's own documentation. Do not guess a
-  retired host-managed language-server cache path.
+  writable directories and the plugin's own documentation.
 - UI changes require the headless screenshots attached to the PR under
   `develop-lithe` section 五. Native Windows window, ConPTY, installer and update
   checks still run in the guest when relevant; headless output is not a
