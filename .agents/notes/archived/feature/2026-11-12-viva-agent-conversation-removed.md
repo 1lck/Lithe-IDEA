@@ -1,10 +1,11 @@
 # Agent 笔记：Viva 桌面端不做 Agent 对话，只保留 AI 生成
 
 状态：已实现
+归档日期：2026-12-12
 
 ## 先说结论
 
-2026-11-25 用户决定重新做 Agent：只调用用户自己安装、登录好的官方 CLI，能用 CLI 原生协议就用原生，不行才用 ACP，本地会话的调用记录、统计和搜索放在 Core。设计见 [Agent 原生调用官方 CLI，本地会话记录与搜索放在 Core](../../proposed/architecture/2026-11-25-agent-native-cli-and-local-session-records.md)。新方案落地后，本篇转入 `archived/`。
+2026-11-25 用户决定重新做 Agent：只调用用户自己安装、登录好的官方 CLI，能用 CLI 原生协议就用原生，不行才用 ACP，本地会话的调用记录、统计和搜索放在 Core。设计见 [Agent 原生调用官方 CLI，本地会话记录与搜索放在 Core](../../proposed/architecture/2026-11-25-agent-native-cli-and-local-session-records.md)。此后，桌面端已恢复原生会话与 AI 管理。当前约束见[轮次交互](../../implemented/architecture/2026-11-30-agent-turn-interaction-and-delivery.md)、[AI 管理窗口](../../implemented/feature/2026-11-28-ai-management-window.md)和[会话能力记录](../../../../shared/platform-feature-matrix/features/agent-native-sessions.json)。本文保留当时删除旧实现的原因。
 
 2026-11-12 用户决定 Viva 桌面端不做 Agent 对话。#1799 删除了助手工具窗口、会话与历史、Agent 安装与管理、自定义 Agent，以及 Agents、指令、技能、Hooks、MCP 配置五个设置页；理由写在 `docs/viva-migration.md` 的“放弃：Agent 对话”。
 
@@ -16,7 +17,7 @@ Rust Core 的 Agent 宿主（`lithe-agent-host` 和 C ABI 里的 Agent 入口）
 
 后续清理又删掉了 Core 侧全部 Agent 代码（Lithe-core-rust#18）。`shared/fixtures/mcp` 与 `shared/contracts/mcp-registry-page.json` 随后随 MCP 管理整块删除一起移除（Lithe-core-rust#19），历史决策见 `.agents/notes/archived/feature/2026-10-17-mcp-server-library.md`。
 
-本仓库剩下的 `shared/fixtures/agent/` 与 `shared/contracts/agent-turn-policy.json` 已没有读者，在 #1853 删除整个 `shared/contracts`、`shared/fixtures` 副本时一并删除，原因见 [应用契约与 fixture 只在 Rust Core](../architecture/2026-11-14-core-app-contracts-single-source.md)。
+本仓库剩下的 `shared/fixtures/agent/` 与 `shared/contracts/agent-turn-policy.json` 已没有读者，在 #1853 删除整个 `shared/contracts`、`shared/fixtures` 副本时一并删除，原因见 [应用契约与 fixture 只在 Rust Core](../../implemented/architecture/2026-11-14-core-app-contracts-single-source.md)。
 
 ## 问题
 
