@@ -263,13 +263,13 @@ func TestDebugStaleInspectionIsNotAFailure(t *testing.T) {
 	defer p.debug.removeSession(session)
 	h.app.applyDebugUpdate(p, session, core.DebugUpdate{State: "running", Events: []core.DebugEvent{
 		{Type: "operationFailed", OperationID: "stack-1", Command: "stackTrace", Code: debugStaleReference, Message: "The debuggee resumed or stopped again before the adapter replied."},
-	}})
+	}}, nil)
 	if p.debug.failure != "" {
 		t.Fatalf("a stale inspection was shown as a failure: %q", p.debug.failure)
 	}
 	h.app.applyDebugUpdate(p, session, core.DebugUpdate{State: "paused", Events: []core.DebugEvent{
 		{Type: "operationFailed", OperationID: "stack-2", Command: "stackTrace", Code: "adapterRejected", Message: "no stack"},
-	}})
+	}}, nil)
 	if p.debug.failure != "no stack" {
 		t.Fatalf("a rejected inspection was not shown: %q", p.debug.failure)
 	}

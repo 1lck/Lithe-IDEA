@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -24,8 +23,6 @@ import (
 )
 
 const (
-	// debugOutputLines bounds the adapter diagnostics the panel keeps.
-	debugOutputLines = 200
 	// debugMaxFrames bounds the call stack a panel row list can hold.
 	debugMaxFrames = 200
 	// debugOperationTimeout bounds one inspect or execute request when the
@@ -100,12 +97,10 @@ type debugSessionView struct {
 	state   string
 	status  string
 	failure string
-	// output is the adapter's bounded stderr and console text, and outputCount the additions
-	// to it, which tell the console new lines from a list that only dropped its oldest ones.
-	output      []string
-	outputCount int
-	exception   *core.DebugExceptionInfo
-	frames      []core.DebugStackFrame
+	// console is the session's Console tab (debug_console.go); nil before a session starts.
+	console   *debugConsole
+	exception *core.DebugExceptionInfo
+	frames    []core.DebugStackFrame
 	// hideFiltered collapses the frames the session's stepping filters match into one
 	// row per run; framesExpanded shows them again until the next stack arrives.
 	hideFiltered   bool
@@ -314,6 +309,8 @@ type debugSession struct {
 	coreGone bool
 	// view is the window's view of this session while another session is shown.
 	view debugSessionView
+	// output decodes what the session prints to its console, off the window thread.
+	output debugOutputDecoders
 }
 
 // writeFrames writes Core's framed bytes to the adapter. The mutex keeps two
@@ -410,27 +407,6 @@ func (s *debugSession) closeTransport() {
 	if transport != nil {
 		_ = transport.Close()
 	}
-}
-
-// addOutput appends text to the bounded output and counts the addition.
-func (v *debugSessionView) addOutput(text string) {
-	if text == "" {
-		return
-	}
-	v.output = appendDebugOutput(v.output, text)
-	v.outputCount++
-}
-
-// appendDebugOutput keeps the adapter's diagnostics bounded and whole-line.
-func appendDebugOutput(lines []string, text string) []string {
-	if text == "" {
-		return lines
-	}
-	lines = append(lines, strings.Split(strings.TrimSuffix(text, "\n"), "\n")...)
-	if len(lines) > debugOutputLines {
-		lines = lines[len(lines)-debugOutputLines:]
-	}
-	return lines
 }
 
 // loadDebugAdapters reads installed plugin declarations in the background the
@@ -569,9 +545,19 @@ func (a *App) receiveDebug(p *project, session *debugSession, chunk []byte) {
 	a.postDebugUpdate(p, session, update)
 }
 
-// postDebugUpdate captures a value snapshot before startup reuses its local update.
+// postDebugUpdate captures a value snapshot before startup reuses its local update. The
+// update's output events are decoded here, off the window thread, and under the decoder's lock
+// the update is posted, so console output keeps its order among updates.
 func (a *App) postDebugUpdate(p *project, session *debugSession, update core.DebugUpdate) {
-	a.post(func(a *App) { a.applyDebugUpdate(p, session, update) })
+	if decoder := session.output.dap; decoder != nil {
+		decoder.mu.Lock()
+		defer decoder.mu.Unlock()
+	}
+	output, failure := decodeDAPOutput(session.output.dap, update.Events)
+	a.post(func(a *App) {
+		a.reportOutputStyleFailure(failure)
+		a.applyDebugUpdate(p, session, update, output)
+	})
 }
 
 // debugStaleReference is Core's failure code for a reply that used a frame or variables
@@ -579,8 +565,9 @@ func (a *App) postDebugUpdate(p *project, session *debugSession, update core.Deb
 const debugStaleReference = "staleReference"
 
 // applyDebugUpdate publishes one Core update on the window thread. It can ask
-// for the next inspection; it never writes adapter bytes there.
-func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.DebugUpdate) {
+// for the next inspection; it never writes adapter bytes there. output holds the
+// decoded text of the update's output events, one chunk for each in order.
+func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.DebugUpdate, output []outputChunk) {
 	if a.project != p || !p.debug.hasSession(session) || p.debug.generation != session.generation {
 		return
 	}
@@ -684,7 +671,12 @@ func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.De
 			// Opening the child changes the sessions, so it runs after this update.
 			a.post(func(a *App) { a.startChildDebug(p, session, event) })
 		case "output":
-			p.debug.addOutput(event.Output)
+			if len(output) > 0 {
+				if p.debug.console != nil {
+					p.debug.console.apply(debugOutputDAP, output[0])
+				}
+				output = output[1:]
+			}
 		}
 	}
 }
@@ -1060,14 +1052,6 @@ func (a *App) debugFailureText(err error) string {
 	default:
 		return a.launchFailureText(err)
 	}
-}
-
-func (a *App) appendDebugOutput(p *project, session *debugSession, text string) {
-	if a.project != p || !p.debug.hasSession(session) {
-		return
-	}
-	defer p.debug.bindSession(session)()
-	p.debug.addOutput(text)
 }
 
 // debugFileName is the label of a breakpoint row.

@@ -245,12 +245,12 @@ func TestDebugAnnouncedAdapterBreakpointPauseContinueStop(t *testing.T) {
 		if p.debug.failure != "" {
 			t.Fatalf("debug start failed: %s", p.debug.failure)
 		}
-		output := strings.Join(p.debug.output, "\n")
+		output := debugConsoleText(p)
 		return p.debug.state == "paused" && len(p.debug.frames) == 2 &&
 			strings.Contains(output, "stdout before the announcement") && strings.Contains(output, "stderr before the announcement")
 	})
 	// The announcement is the host's reading, not the adapter's console output.
-	if output := strings.Join(p.debug.output, "\n"); strings.Contains(output, "DAP server listening at") {
+	if output := debugConsoleText(p); strings.Contains(output, "DAP server listening at") {
 		t.Fatalf("the console shows the announcement: %q", output)
 	}
 

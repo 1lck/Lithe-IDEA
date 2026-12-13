@@ -51,7 +51,7 @@ func (a *App) openAnnouncedTransport(ctx context.Context, p *project, session *d
 			defer cancel()
 			return a.kernel.ReadDebugAnnouncement(readContext, prepared.Endpoint, stream, line)
 		},
-		func(text string) { a.post(func(a *App) { a.appendDebugOutput(p, session, text) }) },
+		func(text string) { a.deliverDebugProcessOutput(p, session, text) },
 		errors.New(messages.InvalidEndpoint),
 	)
 	hooks.Discover = func(wait context.Context) (string, int, error) {

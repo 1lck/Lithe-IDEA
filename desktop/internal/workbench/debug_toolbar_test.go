@@ -378,7 +378,7 @@ func TestDebugDisassemblyStepsByInstructionAndTogglesItsGutterDot(t *testing.T) 
 	h.settle()
 	h.clickNamed(h.app.text.Debug.StepInto)
 	awaitStateWithin(t, h, 20*time.Second, "the instruction step", func() bool {
-		return d.state == "paused" && strings.Contains(strings.Join(d.output, ""), "stepped instruction") && d.failure == ""
+		return d.state == "paused" && strings.Contains(debugConsoleText(p), "stepped instruction") && d.failure == ""
 	})
 	if d.failure != "" {
 		t.Fatalf("the step failed: %s", d.failure)

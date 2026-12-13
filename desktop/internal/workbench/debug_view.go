@@ -468,25 +468,51 @@ func (a *App) debugFrames(p *project) {
 	}).Scrollbars().Label(t.Frames).Fill()
 }
 
-// debugConsole declares the Console tab: the output the adapter reported for the session, in
-// a list that follows new lines while it shows its end.
+// debugConsole declares the Console tab: the output the shown session printed, in its colors
+// and with its links, which keeps to its end while lines arrive, beside the actions a run's
+// console has on its right: find, soft-wrap, scroll to the end and clear.
 func (a *App) debugConsole(p *project) {
-	d, panels := &p.debug, &p.panels
-	if len(d.output) == 0 {
+	c := p.debug.console
+	if c == nil {
 		a.panelMessage(i18n.Shared(a.language(), "desktop.debug.consoleEmpty"), a.colors.Subtle)
 		return
 	}
-	list := &panels.console
-	if panels.consoleSeen != d.outputCount {
-		if panels.consoleSeen == 0 || list.AtEnd() {
-			list.ScrollToEnd()
+	if c.find.refocus {
+		if !c.find.returnFocus.IsZero() {
+			ui.Canvas().RequestFocus(c.find.returnFocus)
 		}
-		panels.consoleSeen = d.outputCount
+		c.find.refocus = false
 	}
-	lines := d.output
-	list.Label = func(i int) string { return lines[i] }
-	ui.List(list, len(lines), func(row ui.ListRow) {
-		row.Element.Height(debugRowHeight - 4).PadX(10).Items(ui.Center)
-		ui.Text(lines[row.Index]).FontSize(12.5).Color(a.colors.Text).Mono()
-	}).Scrollbars().Label(i18n.Shared(a.language(), "debugger.console")).Fill()
+	label := i18n.Shared(a.language(), "debugger.console")
+	console := ui.Row().Fill().Clip().Children(func() {
+		ui.Key(c.key)
+		ui.Column().Grow(1).Shrink(1).MinWidth(0).FillHeight().Clip().Children(func() {
+			if c.find.open {
+				ui.Part("find")
+				a.outputFindBar(p, &c.find, &c.output, &c.view)
+			}
+			if c.output.empty() {
+				a.panelMessage(i18n.Shared(a.language(), "desktop.debug.consoleEmpty"), a.colors.Subtle)
+				return
+			}
+			menu := &outputMenu{
+				key:        c.key + "/lines",
+				all:        c.output.all,
+				clear:      c.clear,
+				wrap:       a.runWrap,
+				toggleWrap: a.toggleRunWrapFromMenu,
+			}
+			ui.Part("lines")
+			a.outputListWithScroll(p, &c.view, outputScopeRun, label, &c.output, 0, a.runWrap, &c.scrollToEnd, &c.find, menu).Grow(1)
+		})
+		ui.Divider()
+		a.runConsoleActions(c.output.empty(), &c.find, &c.view, func() {
+			c.view.ScrollToEnd()
+			c.scrollToEnd = true
+		}, c.clear)
+	})
+	if a.elementShortcut(console, "editor.find") {
+		focused := ui.Canvas().Focused()
+		ui.After(func() { a.openOutputFind(&c.find, &c.view, focused, surfaceShortcut) })
+	}
 }

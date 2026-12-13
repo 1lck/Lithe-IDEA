@@ -467,7 +467,9 @@ func (a *App) beginDebug(p *project, start debugStart) {
 		// The debug session ID is the start's operation ID, so its result sits with the
 		// session's own debug records.
 		adapterStart: core.StartPluginAttempt(adapter.PluginID, core.OperationDebugAdapterStart, id),
+		output:       a.newDebugOutputDecoders(),
 	}
+	session.view.console = newDebugConsole(id)
 	// A session started while the breakpoints are muted starts muted.
 	session.muted.Store(p.debug.muted)
 	parentSessionID := ""
@@ -502,7 +504,6 @@ func (a *App) beginDebug(p *project, start debugStart) {
 	p.debug.status = a.text.Debug.Starting
 	p.debug.frames = nil
 	p.debug.pausedThread = nil
-	p.debug.output = nil
 	// Instruction addresses are valid for one run of one process: the set is not replayed.
 	p.debug.instructionBreakpoints = nil
 	p.debug.hideFiltered = hideFiltered
@@ -703,7 +704,7 @@ func (a *App) watchDebugInitialize(p *project, session *debugSession, window tim
 func (a *App) stdioDebugOutput(p *project, session *debugSession) func(buildprocess.Stream, string) {
 	return func(stream buildprocess.Stream, text string) {
 		if stream == buildprocess.Stderr {
-			a.post(func(a *App) { a.appendDebugOutput(p, session, text) })
+			a.deliverDebugProcessOutput(p, session, text)
 			return
 		}
 		a.receiveDebug(p, session, []byte(text))
