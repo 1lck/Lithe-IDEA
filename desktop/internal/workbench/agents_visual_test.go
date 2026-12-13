@@ -169,8 +169,12 @@ func TestVisualAgents(t *testing.T) {
 			shot("chat-tab-inspector")
 			done.inspector.open = false
 			v.history = sampleAgentHistory(root, time.Now())
+			done.historyOpen = true
 			shot("chat-tab-history")
 			agentsWindow(true)
+			// The tab's History is its own: the tool window beside it keeps its conversation.
+			shot("chat-tab-history-beside-sidebar")
+			done.historyOpen = false
 			// The tab's plan and changes are its own: the tool window beside it keeps showing its
 			// conversation without them.
 			done.inspector.open = true

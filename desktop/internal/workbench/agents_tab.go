@@ -120,6 +120,7 @@ func (a *App) dockAgentTab(p *project, conversation *agentConversation) {
 		return
 	}
 	a.performed("agents.moveToSidebar", surfaceButton)
+	conversation.historyOpen = false
 	a.selectConversation(conversation)
 	a.agentsView.tab = agentsTabChat
 	a.openToolWindow(itemAgents)

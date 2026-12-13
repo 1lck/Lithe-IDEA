@@ -56,7 +56,16 @@ func (a *App) chooseAgentsTab(p *project, tab agentsTab) {
 		return
 	}
 	v.tab = tab
-	if tab == agentsTabHistory && v.history.refreshedAt.IsZero() && !v.history.refreshing && len(v.readableAgents()) > 0 {
+	if tab == agentsTabHistory {
+		a.wantAgentHistory(p)
+	}
+}
+
+// wantAgentHistory reads the changed session files the first time History shows, in the tool
+// window or in an editor tab.
+func (a *App) wantAgentHistory(p *project) {
+	v := &a.agentsView
+	if v.history.refreshedAt.IsZero() && !v.history.refreshing && len(v.readableAgents()) > 0 {
 		a.performed("agents.history.open", surfaceButton)
 		a.refreshAgentHistory(p)
 	}
