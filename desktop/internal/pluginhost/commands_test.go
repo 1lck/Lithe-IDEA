@@ -170,6 +170,47 @@ func TestCommandStoreLookupTriesPathThenInstalledDirectories(t *testing.T) {
 	}
 }
 
+func TestManagedCommandDirectoryConfinesSearchEntries(t *testing.T) {
+	store := &CommandStore{State: t.TempDir()}
+	root, err := store.InstallDirectory(commandTestPlugin, "helpers")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(dir, want string) {
+		t.Helper()
+		record := CommandInstallation{Installer: "helpers", Target: core.CommandInstallManaged, Directory: dir}
+		if got := store.ManagedCommandDirectory(commandTestPlugin, record, "worker"); got != want {
+			t.Fatalf("directory %q: got %q, want %q", dir, got, want)
+		}
+	}
+	writeCommand(t, root, "worker")
+	check(root, root)
+	outside := t.TempDir()
+	for _, dir := range []string{outside, root + "-sibling", filepath.Join(root, "one"+string(os.PathListSeparator)+"two")} {
+		writeCommand(t, dir, "worker")
+		check(dir, "")
+	}
+	link := filepath.Join(root, "redirect")
+	if err := os.Symlink(outside, link); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Log(err)
+			return
+		}
+		t.Fatal(err)
+	}
+	check(link, "")
+	if runtime.GOOS != "windows" {
+		dir := filepath.Join(root, "bin")
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(outside, "worker"), filepath.Join(dir, "worker")); err != nil {
+			t.Fatal(err)
+		}
+		check(dir, "")
+	}
+}
+
 func TestCommandInDirectoryRefusesPaths(t *testing.T) {
 	directory := t.TempDir()
 	writeCommand(t, directory, "tool")
