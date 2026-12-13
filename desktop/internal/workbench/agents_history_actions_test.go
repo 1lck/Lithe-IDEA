@@ -129,15 +129,17 @@ func TestAgentHistoryRowArchiveRestoreAndCancelDelete(t *testing.T) {
 			t.Fatal(err)
 		}
 		h.settle()
-		h.clickNamed(h.shared(label))
-		h.settle()
+		h.click(center(h.hitLabeled(h.shared(label))))
+		h.settleUntil("history action and subsequent list reload", func() bool { return !state.mutating && !state.loading })
 		if state.record != nil {
 			t.Fatal("row action also opened the record")
 		}
 	}
 	rowAction("desktop.agents.history.archive")
 	if state.total != 0 || len(state.sessions) != 0 {
-		t.Fatal("archived session remained in history")
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		t.Fatalf("archive click left %d sessions, persisted=%t loading=%t generation=%d failure=%q", len(state.sessions), fake.session.Archived, state.loading, state.generation, state.failure)
 	}
 	h.clickNamed(h.shared("desktop.agents.history.showArchived"))
 	h.settle()

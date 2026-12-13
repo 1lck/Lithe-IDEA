@@ -505,8 +505,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # silently refreshes stale index stat caches (#323), file-menu-context-v1 includes conflicted
 # (#326), Go plugin SDK supports litheBuild v0/v1 (#325), and git-host removes Windows process
 # snapshot, pipe polling, and launcher overhead (#2864, #327).
-# Agent history archive and session file lookup (#335).
-PINNED_CORE_REVISION="84a89aa424e652ed734d234d5d1c65b8df9b14da"
+# Agent history archive (#335), archive-aware search and user-initiated trash preflight.
+PINNED_CORE_REVISION="e47f01524b1b3d6321ac735ba58a8839939547c2"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

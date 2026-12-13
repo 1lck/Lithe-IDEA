@@ -240,8 +240,7 @@ type agentHistoryAnswer struct {
 }
 
 // historyRequest is the request for the tab's current choices, from offset on.
-func (a *App) historyRequest(p *project, offset int) agentHistoryRequest {
-	h := &a.agentsView.history
+func (a *App) historyRequest(p *project, h *agentHistory, offset int) agentHistoryRequest {
 	var keys []string
 	for _, key := range a.agentsView.readableAgents() {
 		if !h.hidden[key] {
@@ -262,37 +261,60 @@ func (a *App) historyRequest(p *project, offset int) agentHistoryRequest {
 	return request
 }
 
-// loadAgentHistory lists the sessions, or the hits of the search field's query, from the start.
-func (a *App) loadAgentHistory(p *project) {
+// A detached panel must never accept a late page, even after the same tab reopens History.
+func (a *App) historyViewCurrent(h *agentHistory, generation uint64) bool {
+	if h.generation != generation {
+		return false
+	}
+	if h == &a.agentsView.history {
+		return true
+	}
+	return slices.ContainsFunc(a.agentsView.conversations, func(c *agentConversation) bool {
+		return c.tab != 0 && c.historyOpen && c.historyPanel == h
+	})
+}
+
+func (a *App) reloadAgentHistoryViews(p *project) {
 	v := &a.agentsView
-	h := &v.history
+	if v.tab == agentsTabHistory || v.history.loaded || v.history.loading {
+		a.loadAgentHistoryView(p, &v.history)
+	}
+	for _, c := range v.conversations {
+		if c.tab != 0 && c.historyOpen && c.historyPanel != nil {
+			a.loadAgentHistoryView(p, c.historyPanel)
+		}
+	}
+}
+
+// loadAgentHistoryView lists the sessions, or the hits of the search field's query, from the start.
+func (a *App) loadAgentHistoryView(p *project, h *agentHistory) {
+	v := &a.agentsView
 	if p == nil || a.agentKernel == nil || p.remote != nil || len(v.readableAgents()) == 0 {
 		return
 	}
-	request := a.historyRequest(p, 0)
-	h.generation++
+	request := a.historyRequest(p, h, 0)
+	h.invalidateReads()
 	generation := h.generation
 	h.loading, h.more, h.moreFailed, h.failure, h.menu = true, false, false, "", ""
 	if len(request.keys) == 0 {
 		// The filter leaves out every agent; Core would read an empty list as every agent.
-		a.applyAgentHistory(request, agentHistoryAnswer{})
+		a.applyAgentHistory(h, request, agentHistoryAnswer{})
 		return
 	}
 	agentsKernel, kernel := a.agentKernel, a.kernel
 	a.background(p, agentCallTimeout, func(ctx context.Context) func(*App) {
 		answer := runAgentHistory(ctx, agentsKernel, kernel, request)
 		return func(a *App) {
-			if a.agentsView.history.generation != generation {
+			if !a.historyViewCurrent(h, generation) {
 				return
 			}
-			a.applyAgentHistory(request, answer)
+			a.applyAgentHistory(h, request, answer)
 		}
 	})
 }
 
 // applyAgentHistory shows what a load from the start found.
-func (a *App) applyAgentHistory(request agentHistoryRequest, answer agentHistoryAnswer) {
-	h := &a.agentsView.history
+func (a *App) applyAgentHistory(h *agentHistory, request agentHistoryRequest, answer agentHistoryAnswer) {
 	h.loading, h.loaded = false, true
 	h.searched = request.query
 	h.sessions, h.total, h.groupCounts, h.hits = answer.sessions, answer.total, answer.groupCounts, answer.hits
@@ -325,20 +347,17 @@ func (h *agentHistory) sortSearch() {
 
 // resetAgentHistoryFilter puts every choice of the filter back to its default and lists the
 // sessions again.
-func (a *App) resetAgentHistoryFilter(p *project) {
-	h := &a.agentsView.history
+func (a *App) resetAgentHistoryFilter(p *project, h *agentHistory) {
 	h.hidden, h.scope = nil, agentScopeWorkspace
-	a.loadAgentHistory(p)
+	a.loadAgentHistoryView(p, h)
 }
 
 // loadMoreAgentHistory lists the next page of sessions after the loaded ones.
-func (a *App) loadMoreAgentHistory(p *project) {
-	v := &a.agentsView
-	h := &v.history
+func (a *App) loadMoreAgentHistory(p *project, h *agentHistory) {
 	if p == nil || a.agentKernel == nil || h.loading || h.more || !h.hasMore() {
 		return
 	}
-	request := a.historyRequest(p, len(h.sessions))
+	request := a.historyRequest(p, h, len(h.sessions))
 	request.query = ""
 	if len(request.keys) == 0 {
 		return
@@ -349,8 +368,7 @@ func (a *App) loadMoreAgentHistory(p *project) {
 	a.background(p, agentCallTimeout, func(ctx context.Context) func(*App) {
 		answer := runAgentHistory(ctx, agentsKernel, kernel, request)
 		return func(a *App) {
-			h := &a.agentsView.history
-			if h.generation != generation {
+			if !a.historyViewCurrent(h, generation) {
 				return
 			}
 			h.more = false
@@ -534,7 +552,7 @@ func (a *App) refreshAgentHistory(p *project) {
 			if failure := errors.Join(failures...); failure != nil {
 				a.backgroundFailed("agents_history_sync", failure)
 			}
-			a.loadAgentHistory(p)
+			a.reloadAgentHistoryViews(p)
 		}
 	})
 }
@@ -544,10 +562,20 @@ func (h *agentHistory) refreshFailed() bool {
 	return slices.ContainsFunc(h.syncs, func(result agentSyncResult) bool { return result.failure != "" })
 }
 
+func (h *agentHistory) invalidateReads() {
+	h.generation++
+	h.loading, h.more, h.moreFailed = false, false, false
+	h.wantsList, h.wantsMore = false, false
+	h.previews.loading, h.previews.queue = false, nil
+}
+
 // forgetUnreadable drops what the tab holds of agents the user no longer lets Lithe read,
 // prunes revoked agents from the hidden filter (clearing it when no readable agent remains
 // visible), and asks for a new list.
 func (h *agentHistory) forgetUnreadable(readable []string) {
+	h.invalidateReads()
+	h.menu, h.popup = "", agentPopupNone
+	h.groupCounts, h.collapsed, h.total = nil, nil, 0
 	if h.removal != nil && !slices.Contains(readable, h.removal.session.Agent) {
 		h.removal = nil
 	}
@@ -666,29 +694,45 @@ func (h *agentHistory) previewKeyOf(session agents.RecordedSession) (agentPrevie
 // only after a paint that delivers an event, and a row that scrolls into view or a list that
 // first shows comes with none.
 func (a *App) endAgentHistoryFrame() {
-	h := &a.agentsView.history
+	a.endAgentHistoryViewFrame(&a.agentsView.history)
+	for _, c := range a.agentsView.conversations {
+		if c.historyPanel == nil {
+			continue
+		}
+		// Docking and navigation can also leave History outside the header button.
+		if !c.historyOpen || c.tab == 0 {
+			c.historyPanel = nil
+			c.historyOpen = false
+			continue
+		}
+		a.endAgentHistoryViewFrame(c.historyPanel)
+	}
+}
+
+func (a *App) endAgentHistoryViewFrame(h *agentHistory) {
 	wantsList, wantsMore := h.wantsList, h.wantsMore
 	h.wantsList, h.wantsMore = false, false
 	p := a.project
 	if p == nil {
 		return
 	}
-	if wantsList && !h.loaded && !h.loading && !h.refreshing {
-		a.loadAgentHistory(p)
+	if wantsList && !h.loaded && !h.loading && !a.agentsView.history.refreshing {
+		a.loadAgentHistoryView(p, h)
 	}
 	if wantsMore && h.loaded && !h.more && !h.moreFailed {
-		a.loadMoreAgentHistory(p)
+		a.loadMoreAgentHistory(p, h)
 	}
-	a.loadAgentPreviews(p)
+	a.loadAgentPreviews(p, h)
 }
 
 // loadAgentPreviews reads the next batch of previews through Core, off the window thread.
-func (a *App) loadAgentPreviews(p *project) {
-	previews := &a.agentsView.history.previews
+func (a *App) loadAgentPreviews(p *project, h *agentHistory) {
+	previews := &h.previews
 	kernel := a.agentKernel
 	if p == nil || kernel == nil || previews.loading || len(previews.queue) == 0 {
 		return
 	}
+	generation := h.generation
 	batch := previews.take()
 	previews.loading = true
 	a.background(p, agentCallTimeout, func(ctx context.Context) func(*App) {
@@ -708,7 +752,9 @@ func (a *App) loadAgentPreviews(p *project) {
 			}
 		}
 		return func(a *App) {
-			previews := &a.agentsView.history.previews
+			if !a.historyViewCurrent(h, generation) {
+				return
+			}
 			previews.loading = false
 			readable := a.agentsView.readableAgents()
 			for i, key := range batch {
@@ -719,7 +765,7 @@ func (a *App) loadAgentPreviews(p *project) {
 			if failure != nil {
 				a.backgroundFailed("agents_preview", failure)
 			}
-			a.loadAgentPreviews(p)
+			a.loadAgentPreviews(p, h)
 		}
 	})
 }

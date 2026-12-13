@@ -11,13 +11,12 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
 
-func (a *App) toggleAgentHistoryArchive(p *project) {
-	h := &a.agentsView.history
+func (a *App) toggleAgentHistoryArchive(p *project, h *agentHistory) {
 	a.performed("agents.history.toggleArchive", surfaceButton)
 	h.archived = !h.archived
 	h.loaded = false
 	h.popup = agentPopupNone
-	a.loadAgentHistory(p)
+	a.loadAgentHistoryView(p, h)
 }
 
 func (a *App) canChangeHistory(p *project, session agents.RecordedSession) bool {
@@ -28,7 +27,6 @@ func (a *App) canChangeHistory(p *project, session agents.RecordedSession) bool 
 
 func (a *App) archiveHistorySession(p *project, session agents.RecordedSession) {
 	h := &a.agentsView.history
-	h.menu = ""
 	if !a.canChangeHistory(p, session) {
 		return
 	}
@@ -44,7 +42,7 @@ func (a *App) archiveHistorySession(p *project, session agents.RecordedSession) 
 				a.notifyError(i18n.Shared(a.language(), "desktop.agents.history.archiveFailed"))
 				return
 			}
-			a.loadAgentHistory(p)
+			a.reloadAgentHistoryViews(p)
 		}
 	})
 }
@@ -102,7 +100,8 @@ func inspectHistoryRemoval(ctx context.Context, client *agents.Client, session a
 }
 
 func (a *App) historyRemovalFailed(err error, moved int) {
-	a.operationFailed("agents_history_delete", documentLogError(err))
+	// System trash diagnostics can contain full paths, even when returned as plain strings.
+	a.operationFailed("agents_history_delete", errors.New("could not safely move session files to trash"))
 	switch {
 	case moved > 0:
 		a.notifyError(i18n.Shared(a.language(), "desktop.agents.history.deletePartial"))
@@ -113,9 +112,8 @@ func (a *App) historyRemovalFailed(err error, moved int) {
 	}
 }
 
-func (a *App) prepareHistoryRemoval(p *project, session agents.RecordedSession) {
+func (a *App) prepareHistoryRemoval(p *project, source *agentHistory, session agents.RecordedSession) {
 	h := &a.agentsView.history
-	h.menu = ""
 	if !a.canChangeHistory(p, session) {
 		return
 	}
@@ -125,7 +123,7 @@ func (a *App) prepareHistoryRemoval(p *project, session agents.RecordedSession) 
 		return
 	}
 	h.mutating = true
-	client, generation := a.agentKernel, h.generation
+	client, generation := a.agentKernel, source.generation
 	a.background(p, agentCallTimeout, func(ctx context.Context) func(*App) {
 		r, err := inspectHistoryRemoval(ctx, client, session)
 		return func(a *App) {
@@ -135,7 +133,7 @@ func (a *App) prepareHistoryRemoval(p *project, session agents.RecordedSession) 
 				a.historyRemovalFailed(err, 0)
 				return
 			}
-			if generation == h.generation && a.canChangeHistory(p, session) {
+			if a.historyViewCurrent(source, generation) && a.canChangeHistory(p, session) {
 				h.removal = r
 			}
 		}
@@ -214,11 +212,17 @@ func (a *App) confirmHistoryRemoval(p *project) {
 				a.backgroundFailed("agents_history_sync", syncErr)
 				a.notifyError(i18n.Shared(a.language(), "desktop.agents.history.deleteRefreshFailed"))
 			}
-			h.previews.forget(func(key agentPreviewKey) bool { return key.agent == s.Agent })
+			drop := func(key agentPreviewKey) bool { return key.agent == s.Agent }
+			h.previews.forget(drop)
+			for _, c := range a.agentsView.conversations {
+				if c.historyPanel != nil {
+					c.historyPanel.previews.forget(drop)
+				}
+			}
 			if record := h.record; record != nil && record.agent == s.Agent && record.sessionID == s.SessionID {
 				a.closeRecord()
 			}
-			a.loadAgentHistory(p)
+			a.reloadAgentHistoryViews(p)
 		}
 	})
 }

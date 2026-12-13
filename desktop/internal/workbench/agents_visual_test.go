@@ -168,7 +168,8 @@ func TestVisualAgents(t *testing.T) {
 			done.inspector.open = true
 			shot("chat-tab-inspector")
 			done.inspector.open = false
-			v.history = sampleAgentHistory(root, time.Now())
+			history := sampleAgentHistory(root, time.Now())
+			done.historyPanel = &history
 			done.historyOpen = true
 			shot("chat-tab-history")
 			agentsWindow(true)

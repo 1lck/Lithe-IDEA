@@ -188,10 +188,16 @@ func (a *App) agentTabLayout(c ui.C, p *project, conversation *agentConversation
 	wide := layout == agentLayoutWide
 	ui.Column(c.Part("overview")).Fill().Children(func() {
 		a.agentTabHeader(c.Part("header"), p, conversation, layout)
+		if !conversation.historyOpen && conversation.isDormantHistory() {
+			a.agentRecordBanner(c.Part("banner"), p, conversation.history, a.language())
+		}
 		ui.Stack(c.Part("body-stack")).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
 			if conversation.historyOpen {
-				ui.Column(c.Part("history-view")).Fill().Children(func() {
-					a.agentsHistoryPanel(c, p)
+				if conversation.historyPanel == nil {
+					conversation.historyPanel = &agentHistory{}
+				}
+				ui.Column(c.KeyInt(conversation.tab)).Fill().Children(func() {
+					agentHistoryView{a, conversation.historyPanel}.agentsHistoryPanel(c, p)
 				})
 				return
 			}
@@ -301,6 +307,8 @@ func (a *App) agentTabHeader(c ui.C, p *project, conversation *agentConversation
 						conversation.historyOpen = !conversation.historyOpen
 						if conversation.historyOpen {
 							a.wantAgentHistory(p)
+						} else {
+							conversation.historyPanel = nil
 						}
 					})
 				}
