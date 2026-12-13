@@ -1,6 +1,6 @@
 Bundled TextMate grammars
 
-The files below are third-party grammars, copied without changes. The client embeds them and
+The files below are third-party grammars, unmodified unless noted. The client embeds them and
 reads them only from memory: there is no download, extraction, token cache or write to the
 installation directory. Other languages get their grammars from plugins.
 
@@ -14,6 +14,7 @@ and that grammar's license, follow.
   derived from atom/language-java (MIT). VS Code records the file as MIT; the vscode-java
   repository is licensed under the Eclipse Public License 2.0, LICENSE.vscode-java.txt, so the
   file is treated as available under that license as well.
+  Local change: @interface declarations use the class body rules for member Javadoc.
 - make.tmLanguage.json (extension make): fadeevab/make.tmbundle
   1d4c0b541959995db098df751ffc129da39a294b. LICENSE.make.txt (MIT and the Original TextMate
   License).
