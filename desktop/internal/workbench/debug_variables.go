@@ -58,26 +58,46 @@ type debugVarNode struct {
 }
 
 // debugExpansion keeps a bounded page count and expanded paths, never stale
-// adapter references or page cursors.
+// adapter references or page cursors. selected and edited name the child that
+// had the selection or the inline editor, so a reload can give them back.
 type debugExpansion struct {
-	pages    int
-	children map[string]debugExpansion
+	pages            int
+	children         map[string]debugExpansion
+	selected, edited string
+	selectedID       int
 }
 
-func (node *debugVarNode) expandedChildren() debugExpansion {
+func (node *debugVarNode) expandedChildren(v *debugVariables) debugExpansion {
 	if !node.expanded || node.container == nil {
 		return debugExpansion{}
 	}
 	saved := debugExpansion{pages: len(node.container.page.LoadedPages)}
 	for _, child := range node.container.nodes {
+		if child == v.selected {
+			saved.selected, saved.selectedID = child.name, child.id
+		}
+		if child == v.edit.node {
+			saved.edited = child.name
+		}
 		if child.expanded {
 			if saved.children == nil {
 				saved.children = make(map[string]debugExpansion)
 			}
-			saved.children[child.name] = child.expandedChildren()
+			saved.children[child.name] = child.expandedChildren(v)
 		}
 	}
 	return saved
+}
+
+// debugArrayElement is the declared element type of an array type name without
+// its package: "String" for both "String[]" and "java.lang.String[]". It
+// reports false for a type that is not an array.
+func debugArrayElement(typeName string) (string, bool) {
+	element, ok := strings.CutSuffix(strings.TrimSpace(typeName), "[]")
+	if !ok {
+		return "", false
+	}
+	return element[strings.LastIndexByte(element, '.')+1:], true
 }
 
 // debugVarContainer is the children of one node and their page cursor.
@@ -170,6 +190,12 @@ type debugVariables struct {
 	jsonVersion uint64
 	// pending maps an operation ID to the handlers of its result.
 	pending map[string]debugOperationHandlers
+	// writes counts the Set Value requests still in flight. A reload waits for
+	// them (refreshAfterWrites), so an answer never lands on a dropped row.
+	writes             int
+	refreshAfterWrites bool
+	// draft is the inline editor of a row a reload replaced, until the row is back.
+	draft debugVariableEdit
 	// sequence numbers the operations of this stop.
 	sequence uint64
 	// nextID hands out row ids; it only grows, so an id is never reused.
@@ -462,7 +488,9 @@ func (a *App) loadDebugContainer(p *project, node *debugVarNode) {
 		}
 		if node.deferred && len(result.Variables) == 1 {
 			value := result.Variables[0]
-			if !value.Lazy && value.VariablesReference != node.ref {
+			// Java Debug answers a lazy reference with one unnamed row that
+			// holds the value. A named row is a real child and stays below.
+			if value.Name == "" && !value.Lazy && value.VariablesReference != node.ref {
 				// Preserve the row identity and parent for setVariable.
 				node.value, node.ref = value.Value, value.VariablesReference
 				if value.Type != "" {
@@ -509,6 +537,7 @@ func (a *App) reduceDebugVariablePage(p *project, node *debugVarNode, requested 
 		}
 	}
 	state := container.page
+	element, array := debugArrayElement(node.typeName)
 	a.background(p, debugOperationTimeout, func(ctx context.Context) func(*App) {
 		accept, next, err := a.kernel.ReduceDebugVariablePage(ctx, state, requested, items, fresh)
 		return func(a *App) {
@@ -522,6 +551,7 @@ func (a *App) reduceDebugVariablePage(p *project, node *debugVarNode, requested 
 				return
 			}
 			container.page = next
+			v := &p.debug.vars
 			if accept {
 				for _, variable := range page {
 					key := debugVariableKey(variable.Name, variable.Value, variable.Type, variable.EvaluateName, variable.VariablesReference)
@@ -531,24 +561,35 @@ func (a *App) reduceDebugVariablePage(p *project, node *debugVarNode, requested 
 					container.seen[key] = struct{}{}
 					suggestion := variable.EditSuggestion
 					// Primitive arrays use adapter text. String slots keep both
-					// options until the editor has the user's input.
-					switch node.typeName {
-					case "bool[]", "boolean[]", "byte[]", "char[]", "short[]", "int[]", "long[]", "float[]", "double[]":
-						suggestion = [2]string{}
+					// options until the editor has the user's input. The array's
+					// declared type decides: an Object[] slot holding a String
+					// still takes an expression.
+					switch element {
+					case "bool", "boolean", "byte", "char", "short", "int", "long", "float", "double":
+						if array {
+							suggestion = [2]string{}
+						}
 					}
-					container.nodes = append(container.nodes, &debugVarNode{
+					child := &debugVarNode{
 						name: variable.Name, value: variable.Value, typeName: variable.Type, evaluateName: variable.EvaluateName,
-						editSuggestion: suggestion, stringElement: node.typeName == "String[]" || node.typeName == "string[]",
+						editSuggestion: suggestion, stringElement: array && (element == "String" || element == "string"),
 						deferred: variable.Lazy, ref: variable.VariablesReference, named: variable.NamedVariables, indexed: variable.IndexedVariables,
 						parentRef: container.ref, depth: node.depth + 1,
-					})
+					}
+					container.nodes = append(container.nodes, child)
+					if node.reopen.selected == variable.Name && v.selected == nil {
+						v.selected, child.id = child, node.reopen.selectedID
+					}
+					if node.reopen.edited == variable.Name && v.draft.node != nil && v.edit.node == nil {
+						v.edit, v.draft = v.draft, debugVariableEdit{}
+						v.edit.node, v.edit.focus = child, false
+					}
 					if paths, reopen := node.reopen.children[variable.Name]; reopen && !variable.Lazy && node.expanded {
-						child := container.nodes[len(container.nodes)-1]
 						child.reopen = paths
 						a.expandDebugNode(p, child)
 					}
 				}
-				p.debug.vars.version++
+				v.version++
 			}
 			finishedBuffer := false
 			if len(container.buffered) > 0 {
@@ -586,6 +627,14 @@ func (a *App) setDebugVariable(p *project, node *debugVarNode, text string) {
 	if node.writing {
 		return
 	}
+	// As in VS Code, the shown value submitted unchanged is no edit. For an
+	// element written by expression, the shown value may be an object summary.
+	if strings.TrimSpace(text) == node.value {
+		if e.node == node {
+			v.edit = debugVariableEdit{}
+		}
+		return
+	}
 	// Select one operation before sending anything. A failed operation may
 	// already have changed the debuggee and must never be retried implicitly.
 	if !node.useAdapterValue(text) {
@@ -599,32 +648,31 @@ func (a *App) setDebugVariable(p *project, node *debugVarNode, text string) {
 		if len(p.debug.frames) == 0 {
 			return
 		}
-		if text == node.value && e.node == node {
-			v.edit = debugVariableEdit{}
-			return
-		}
 		node.writing = true
+		v.writes++
 		if e.node == node {
 			e.failure = ""
 		}
 		frame := v.frame
 		a.evaluateDebugExpression(p, expr, "repl", func(_, _, failure string) {
-			node.writing = false
-			if p.debug.state != "paused" || v.frame != frame {
-				return
-			}
-			if failure != "" {
+			current := p.debug.state == "paused" && v.frame == frame
+			if current && failure == "" {
 				if e.node == node {
-					e.failure, e.focus = failure, true
+					v.edit = debugVariableEdit{}
 				}
-				return
+				// A setter may return the previous value. Reload instead of
+				// displaying it, once no other write is in flight.
+				v.refreshAfterWrites = true
 			}
-			// A setter may return the previous value. Reload instead of displaying it.
-			a.refreshDebugLocals(p)
+			a.finishDebugWrite(p, node)
+			if current && failure != "" && e.node == node {
+				e.failure, e.focus = failure, true
+			}
 		})
 		return
 	}
 	node.writing = true
+	v.writes++
 	if e.node == node {
 		e.failure = ""
 	}
@@ -633,7 +681,7 @@ func (a *App) setDebugVariable(p *project, node *debugVarNode, text string) {
 	a.debugOperation(p, "setVariable", func(ctx context.Context, session *debugSession, operationID string) (core.DebugUpdate, error) {
 		return a.kernel.SetDebugVariable(ctx, session.id, operationID, parent, name, text)
 	}, debugOperationHandlers{done: func(a *App, result core.DebugOperationResult) {
-		node.writing = false
+		defer a.finishDebugWrite(p, node)
 		if result.Kind != "setVariable" || result.Variable == nil {
 			return
 		}
@@ -648,20 +696,44 @@ func (a *App) setDebugVariable(p *project, node *debugVarNode, text string) {
 		node.expanded, node.container = false, nil
 		p.debug.vars.version++
 	}, failed: func(a *App, message string, _ bool) {
-		node.writing = false
+		a.finishDebugWrite(p, node)
 		if e := &p.debug.vars.edit; e.node == node {
 			e.failure, e.focus = message, true
 		}
 	}})
 }
 
+// finishDebugWrite ends one write of this stop and runs the reload that waited
+// for it. Handlers of an earlier stop never run, so the count is this stop's.
+func (a *App) finishDebugWrite(p *project, node *debugVarNode) {
+	v := &p.debug.vars
+	node.writing = false
+	v.writes = max(v.writes-1, 0)
+	if v.writes == 0 && v.refreshAfterWrites {
+		v.refreshAfterWrites = false
+		a.refreshDebugLocals(p)
+	}
+}
+
 // refreshDebugLocals drops cached values after a potentially mutating REPL
-// expression. Reopen visible locals without evaluating lazy values implicitly.
+// expression, as VS Code does. It reopens the loaded pages and expanded rows
+// without evaluating lazy values, and gives back the selection and the draft.
 func (a *App) refreshDebugLocals(p *project) {
 	v := &p.debug.vars
-	v.selected, v.edit = nil, debugVariableEdit{}
+	if v.writes > 0 {
+		v.refreshAfterWrites = true
+		return
+	}
 	for _, scope := range v.scopes {
-		scope.reopen = scope.expandedChildren()
+		scope.reopen = scope.expandedChildren(v)
+	}
+	if v.selected != nil && !v.selected.scope {
+		v.selected = nil
+	}
+	if v.edit.node != nil {
+		v.draft, v.edit = v.edit, debugVariableEdit{}
+	}
+	for _, scope := range v.scopes {
 		scope.container = nil
 		if scope.expanded {
 			a.expandDebugNode(p, scope)

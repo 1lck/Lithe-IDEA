@@ -41,6 +41,10 @@ func serveFixtureAdapter(input io.Reader, output io.Writer, workspace string, si
 	seq := 1
 	boxValue := "Box(1)"
 	texts := [2]string{"null", `"old"`}
+	// held answers setVariable only when an evaluation of "release" arrives,
+	// like a slow adapter. It counts the writes and the variables requests.
+	held, heldWrites, variablesRequests := "1", 0, 0
+	var heldResponse map[string]any
 	write := func(value map[string]any) {
 		value["seq"] = seq
 		seq++
@@ -156,7 +160,31 @@ func serveFixtureAdapter(input io.Reader, output io.Writer, workspace string, si
 				Count     int    `json:"count"`
 			}
 			_ = json.Unmarshal(request.Body, &arguments)
+			variablesRequests++
 			switch arguments.Reference {
+			case 340:
+				respond(map[string]any{"variables": []any{map[string]any{"name": "held", "value": held, "type": "int", "evaluateName": "held", "variablesReference": 0}}})
+			case 330:
+				respond(map[string]any{"variables": []any{
+					map[string]any{"name": "pair", "value": "Pair", "type": "Pair", "variablesReference": 331, "presentationHint": map[string]any{"lazy": true}},
+					map[string]any{"name": "scalar", "value": "Pair", "type": "Pair", "variablesReference": 333, "presentationHint": map[string]any{"lazy": true}},
+				}})
+			case 331:
+				respond(map[string]any{"variables": []any{map[string]any{"name": "inner", "value": "Box", "type": "Box", "variablesReference": 311}}})
+			case 333:
+				respond(map[string]any{"variables": []any{map[string]any{"name": "inner", "value": "7", "type": "int", "variablesReference": 0}}})
+			case 323:
+				respond(map[string]any{"variables": []any{
+					map[string]any{"name": "qualified", "type": "java.lang.String[]", "value": "String[2]", "variablesReference": 322, "indexedVariables": 2},
+					map[string]any{"name": "grid", "type": "java.lang.String[][]", "value": "String[1][]", "variablesReference": 324, "indexedVariables": 1},
+				}})
+			case 322:
+				respond(map[string]any{"variables": []any{
+					map[string]any{"name": "0", "value": `"prior"`, "type": "java.lang.String", "evaluateName": "qualified[0]", "variablesReference": 0},
+					map[string]any{"name": "1", "value": "null", "evaluateName": "qualified[1]", "variablesReference": 0},
+				}})
+			case 324:
+				respond(map[string]any{"variables": []any{map[string]any{"name": "0", "value": "String[1]", "type": "java.lang.String[]", "evaluateName": "grid[0]", "variablesReference": 325, "indexedVariables": 1}}})
 			case 100:
 				respond(map[string]any{"variables": []any{
 					map[string]any{"name": "count", "value": "1", "type": "int", "evaluateName": "count", "variablesReference": 0},
@@ -247,6 +275,12 @@ func serveFixtureAdapter(input io.Reader, output io.Writer, workspace string, si
 				Value     string `json:"value"`
 			}
 			_ = json.Unmarshal(request.Body, &arguments)
+			if arguments.Reference == 340 {
+				heldWrites++
+				held = arguments.Value
+				heldResponse = map[string]any{"type": "response", "request_seq": request.Seq, "success": true, "command": request.Command, "body": map[string]any{"value": held, "type": "int"}}
+				continue
+			}
 			if arguments.Reference == 320 {
 				write(map[string]any{"type": "response", "request_seq": request.Seq, "command": request.Command, "success": false, "message": "object text unsupported"})
 				continue
@@ -336,6 +370,20 @@ func serveFixtureAdapter(input io.Reader, output io.Writer, workspace string, si
 				texts[1] = `"ab"`
 			case "boxes[0] = new Box(3)":
 				boxValue = "Box(3)"
+			}
+			switch arguments.Expression {
+			case "release":
+				if heldResponse != nil {
+					write(heldResponse)
+					heldResponse = nil
+				}
+			case "heldWrites", "variablesRequests":
+				count := heldWrites
+				if arguments.Expression == "variablesRequests" {
+					count = variablesRequests
+				}
+				respond(map[string]any{"result": strconv.Itoa(count), "type": "int", "variablesReference": 0})
+				continue
 			}
 			if arguments.Expression == "missing" || arguments.Expression == "items.set(0, missing)" {
 				write(map[string]any{"type": "response", "request_seq": request.Seq, "success": false,

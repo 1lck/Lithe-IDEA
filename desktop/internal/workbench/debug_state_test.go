@@ -5,6 +5,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -331,7 +332,13 @@ func TestDebugDirectIndexedEdit(t *testing.T) {
 	v.edit.field.Select(0, len("missing"))
 	h.settle()
 	enter("42")
-	awaitStateWithin(t, h, 10*time.Second, "refresh on Enter", func() bool { return v.edit.node == nil && v.scopes[0].container != prior })
+	awaitStateWithin(t, h, 10*time.Second, "refresh on Enter", func() bool {
+		c := v.scopes[0].container
+		return c != nil && c != prior && !c.loading && len(c.nodes) == 3
+	})
+	if v.edit.node != nil || v.draft.node != nil {
+		t.Fatal("the reload after a successful write reopened the editor")
+	}
 }
 
 // Unpaged responses should only materialize the requested window of rows.
@@ -583,4 +590,252 @@ func TestDebugRefreshRestoresSecondPage(t *testing.T) {
 		child := fresh.container.nodes[105]
 		return !fresh.container.complete && child != row && child.expanded && child.container != nil && len(child.container.nodes) == 1 && child.container.nodes[0].name == "size"
 	})
+}
+
+// debugEvaluate evaluates expression in the watch context, which reloads nothing,
+// and returns its value or the adapter's reason.
+func debugEvaluate(t *testing.T, h *harness, p *project, expression string) string {
+	t.Helper()
+	var got *string
+	h.app.evaluateDebugExpression(p, expression, "watch", func(value, _, failure string) {
+		if failure != "" {
+			value = failure
+		}
+		got = &value
+	})
+	awaitStateWithin(t, h, 10*time.Second, "evaluating "+expression, func() bool { return got != nil })
+	return *got
+}
+
+// expandDebugChildren opens n and waits for its first children.
+func expandDebugChildren(t *testing.T, h *harness, p *project, n *debugVarNode) {
+	t.Helper()
+	h.app.expandDebugNode(p, n)
+	awaitStateWithin(t, h, 10*time.Second, "children of "+n.name, func() bool {
+		return n.container != nil && !n.container.loading && len(n.container.nodes) > 0
+	})
+}
+
+// Java Debug answers a lazy reference with one unnamed row that carries the
+// value. A single named row is a real child and must stay under its parent.
+func TestDebugDeferredSingleNamedChild(t *testing.T) {
+	h, p := pausedDebugSession(t)
+	defer releaseLaunchedDebug(h, p)
+	scope := &debugVarNode{scope: true, ref: 330}
+	p.debug.vars.scopes = []*debugVarNode{scope}
+	expandDebugChildren(t, h, p, scope)
+	for _, tc := range []struct {
+		name, value string
+		ref         int64
+	}{{"pair", "Box", 331}, {"scalar", "7", 333}} {
+		row := findDebugVariable(scope.container.nodes, tc.name)
+		if row == nil || !row.deferred {
+			t.Fatalf("missing lazy row %s", tc.name)
+		}
+		h.app.expandDebugNode(p, row)
+		awaitStateWithin(t, h, 10*time.Second, "first answer of "+tc.name, func() bool {
+			return row.container == nil || !row.container.loading && len(row.container.nodes) > 0
+		})
+		if row.name != tc.name || row.value != "Pair" || row.typeName != "Pair" || row.parentRef != 330 || row.ref != tc.ref || !row.expanded || row.container == nil {
+			t.Fatalf("%s was replaced by its only child: value=%q type=%q ref=%d expanded=%t", tc.name, row.value, row.typeName, row.ref, row.expanded)
+		}
+		child := findDebugVariable(row.container.nodes, "inner")
+		if child == nil || child.value != tc.value || child.parentRef != tc.ref {
+			t.Fatalf("%s lost its child: %+v", tc.name, row.container.nodes)
+		}
+		if tc.name == "pair" {
+			expandDebugChildren(t, h, p, child)
+			if findDebugVariable(child.container.nodes, "size") == nil {
+				t.Fatal("the named child did not expand")
+			}
+		}
+	}
+}
+
+// A qualified array type is still a String array: literals keep their
+// backslashes and quotes, and only other input is evaluated.
+func TestDebugQualifiedStringArray(t *testing.T) {
+	h, p := pausedDebugSession(t)
+	defer releaseLaunchedDebug(h, p)
+	scope := &debugVarNode{scope: true, ref: 323}
+	p.debug.vars.scopes = []*debugVarNode{scope}
+	expandDebugChildren(t, h, p, scope)
+	array := findDebugVariable(scope.container.nodes, "qualified")
+	expandDebugChildren(t, h, p, array)
+	if len(array.container.nodes) != 2 {
+		t.Fatalf("got %d elements", len(array.container.nodes))
+	}
+	for _, row := range array.container.nodes {
+		for _, text := range []string{`"C:\temp"`, `"C:\temp\"draft"`, `""`, ""} {
+			if got := row.indexedExpression(text); got != "" {
+				t.Errorf("%s: literal %q became %q", row.evaluateName, text, got)
+			}
+		}
+		for _, input := range []string{"replacement", `"a" + "b"`, "null"} {
+			if got, want := row.indexedExpression(input), row.evaluateName+" = "+input; got != want {
+				t.Errorf("%s: %q became %q, want %q", row.evaluateName, input, got, want)
+			}
+		}
+	}
+	row := array.container.nodes[0]
+	for _, text := range []string{`"C:\temp\"draft"`, ""} {
+		h.app.setDebugVariable(p, row, text)
+		awaitStateWithin(t, h, 10*time.Second, "literal write", func() bool { return !row.writing })
+		if row.value != text {
+			t.Fatalf("stored %q, want %q", row.value, text)
+		}
+	}
+	grid := findDebugVariable(scope.container.nodes, "grid")
+	expandDebugChildren(t, h, p, grid)
+	if inner := grid.container.nodes[0]; inner.useAdapterValue(`"text"`) || inner.indexedExpression("other") != "grid[0] = other" {
+		t.Fatal("a nested array element is not a String slot")
+	}
+}
+
+// Like VS Code, submitting the shown value unchanged closes the editor
+// without a write, for a variable and for an element written by expression.
+func TestDebugUnchangedValueSkipsWrite(t *testing.T) {
+	h, p := pausedDebugSession(t)
+	defer releaseLaunchedDebug(h, p)
+	v := &p.debug.vars
+	array := &debugVarNode{ref: 320, typeName: "Box[]", indexed: 2}
+	expandDebugChildren(t, h, p, array)
+	for _, row := range []*debugVarNode{findDebugVariable(v.scopes[0].container.nodes, "count"), array.container.nodes[0]} {
+		v.edit = debugVariableEdit{node: row}
+		seq := v.sequence
+		h.app.setDebugVariable(p, row, " "+row.value+" ")
+		if v.sequence != seq || row.writing || v.edit.node != nil {
+			t.Fatalf("unchanged %q sent a request or kept the editor", row.value)
+		}
+	}
+}
+
+// A reload waits for a write in flight. Otherwise the answer lands on a row the
+// tree no longer shows, and the fresh row accepts a second write.
+func TestDebugWriteOutlivesRefresh(t *testing.T) {
+	h, p := pausedDebugSession(t)
+	defer releaseLaunchedDebug(h, p)
+	v := &p.debug.vars
+	scope := &debugVarNode{scope: true, ref: 340}
+	v.scopes = []*debugVarNode{scope}
+	expandDebugChildren(t, h, p, scope)
+	row := scope.container.nodes[0]
+	h.app.setDebugVariable(p, row, "5")
+	if !row.writing {
+		t.Fatal("the write did not start")
+	}
+	p.debug.watch.input = "count"
+	h.app.evaluateDebugInput(p, surfaceButton)
+	awaitStateWithin(t, h, 10*time.Second, "an evaluation while the write waits", func() bool {
+		return p.debug.watch.evaluated != nil && p.debug.watch.evaluated.value == "42"
+	})
+	awaitStateWithin(t, h, 10*time.Second, "the rows shown after the evaluation", func() bool {
+		return scope.container != nil && !scope.container.loading && len(scope.container.nodes) == 1
+	})
+	h.app.setDebugVariable(p, scope.container.nodes[0], "6")
+	debugEvaluate(t, h, p, "release")
+	awaitStateWithin(t, h, 10*time.Second, "the written value in the current tree", func() bool {
+		if scope.container == nil || scope.container.loading {
+			return false
+		}
+		n := findDebugVariable(scope.container.nodes, "held")
+		return n != nil && n.value == "5" && !n.writing
+	})
+	if got := debugEvaluate(t, h, p, "heldWrites"); got != "1" {
+		t.Fatalf("the adapter received %s writes", got)
+	}
+}
+
+// A write answered after the user picked another frame changes nothing there.
+func TestDebugWriteAnsweredAfterFrameSwitch(t *testing.T) {
+	h, p := pausedDebugSession(t)
+	defer releaseLaunchedDebug(h, p)
+	v := &p.debug.vars
+	scope := &debugVarNode{scope: true, ref: 340}
+	v.scopes = []*debugVarNode{scope}
+	expandDebugChildren(t, h, p, scope)
+	row := scope.container.nodes[0]
+	v.edit = debugVariableEdit{node: row}
+	h.app.setDebugVariable(p, row, "5")
+	h.app.selectDebugFrame(p, 1)
+	awaitStateWithin(t, h, 10*time.Second, "the other frame", func() bool {
+		return v.frame == 1 && len(v.scopes) == 2 && v.scopes[0].container != nil && len(v.scopes[0].container.nodes) == 3
+	})
+	debugEvaluate(t, h, p, "release")
+	h.settle()
+	if row.value != "1" || v.edit.node != nil || v.selected != nil || findDebugVariable(v.scopes[0].container.nodes, "count").value != "1" {
+		t.Fatalf("a stale write changed the new frame: row=%q edit=%v", row.value, v.edit.node)
+	}
+}
+
+// A reload after an evaluation keeps the selected row, an open draft and every
+// loaded page, and asks again only for what was shown.
+func TestDebugRefreshKeepsSelectionAndDraft(t *testing.T) {
+	h, p := pausedDebugSession(t)
+	defer releaseLaunchedDebug(h, p)
+	v := &p.debug.vars
+	scope := &debugVarNode{scope: true, ref: 316}
+	v.scopes = []*debugVarNode{scope}
+	expandDebugChildren(t, h, p, scope)
+	boxes := findDebugVariable(scope.container.nodes, "boxes")
+	expandDebugChildren(t, h, p, boxes)
+	for _, rows := range []int{200, 250} {
+		h.app.loadDebugContainer(p, boxes)
+		awaitStateWithin(t, h, 10*time.Second, "page "+strconv.Itoa(rows), func() bool {
+			return !boxes.container.loading && len(boxes.container.nodes) == rows
+		})
+	}
+	row := boxes.container.nodes[105]
+	expandDebugChildren(t, h, p, row)
+	paths := findDebugVariable(scope.container.nodes, "paths")
+	expandDebugChildren(t, h, p, paths)
+	v.selected = row
+	v.edit = debugVariableEdit{node: paths.container.nodes[0]}
+	v.edit.field.SetText("draft")
+	h.redraw()
+	h.settle()
+	selectedID := row.id
+	count := func() int {
+		t.Helper()
+		n, err := strconv.Atoi(debugEvaluate(t, h, p, "variablesRequests"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := count()
+	for _, expression := range []string{"count", "boxes[0] = new Box(3)"} {
+		old := scope.container
+		start := time.Now()
+		p.debug.watch.input = expression
+		h.app.evaluateDebugInput(p, surfaceButton)
+		var fresh, freshPath *debugVarNode
+		awaitStateWithin(t, h, 10*time.Second, "reloaded tree after "+expression, func() bool {
+			if scope.container == nil || scope.container == old || scope.container.loading {
+				return false
+			}
+			fresh = findDebugVariable(scope.container.nodes, "boxes")
+			freshPaths := findDebugVariable(scope.container.nodes, "paths")
+			if fresh == nil || fresh.container == nil || !fresh.container.complete || len(fresh.container.nodes) != 250 || freshPaths == nil || freshPaths.container == nil || len(freshPaths.container.nodes) != 1 {
+				return false
+			}
+			freshPath = freshPaths.container.nodes[0]
+			child := fresh.container.nodes[105]
+			return child.container != nil && !child.container.loading && len(child.container.nodes) == 1
+		})
+		elapsed := time.Since(start)
+		after := count()
+		t.Logf("%s: %d variables requests, reloaded in %s", expression, after-before, elapsed.Round(time.Millisecond))
+		// The scope, three pages of boxes, boxes[105] and paths; nothing unseen.
+		if after-before != 6 {
+			t.Errorf("%s: %d variables requests, want 6", expression, after-before)
+		}
+		before = after
+		if row = fresh.container.nodes[105]; v.selected != row || row.id != selectedID {
+			t.Fatalf("%s lost the selected row", expression)
+		}
+		if v.edit.node != freshPath || v.edit.field.Text() != "draft" {
+			t.Fatalf("%s lost the draft", expression)
+		}
+	}
 }
