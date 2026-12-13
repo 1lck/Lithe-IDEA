@@ -23,6 +23,9 @@ type HistoryMessages struct {
 	Truncated                       string
 	RestoredFile                    func(file string) string
 	Failed                          func(reason string) string
+	CreateEntry, NamePrompt         string
+	OptionalName, EntryCreated      string
+	NoChanges, TextFilesOnly        string
 	// Reason names the event that took a snapshot.
 	Reason func(reason string) string
 	// Actor names who caused a snapshot by its kind; plugin is the plugin's display name or
@@ -88,6 +91,12 @@ func historyMessages(language Language) HistoryMessages {
 		Failed: func(reason string) string {
 			return SharedFormat(language, "desktop.history.failed", map[string]string{"reason": reason})
 		},
+		CreateEntry:   Shared(language, "localHistory.createEntry"),
+		NamePrompt:    Shared(language, "localHistory.namePrompt"),
+		OptionalName:  Shared(language, "localHistory.optionalName"),
+		EntryCreated:  Shared(language, "localHistory.entryCreated"),
+		NoChanges:     Shared(language, "localHistory.noChanges"),
+		TextFilesOnly: Shared(language, "native.localHistoryIsAvailableForTextFiles"),
 		Reason: func(reason string) string {
 			if text, ok := reasons[reason]; ok {
 				return text

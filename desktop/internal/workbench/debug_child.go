@@ -10,12 +10,12 @@ import (
 
 // startChildDebug opens the child session an adapter asked for with a DAP
 // startDebugging reverse request. The child runs on the parent's adapter with the
-// configuration the adapter sent, so its launch or attach takes the same start path
-// as a root session; an attach reaches the host and port that configuration names.
+// configuration the adapter sent. For tcpAnnounced the adapter endpoint is
+// independent of any debuggee address in that configuration.
 // Core has already checked the request kind, and the parent answers it once the
 // child is created or fails.
 func (a *App) startChildDebug(p *project, parent *debugSession, event core.DebugEvent) {
-	if !p.debug.hasSession(parent) {
+	if a.project != p || !p.debug.hasSession(parent) || parent.ctx.Err() != nil {
 		return
 	}
 	if event.StartDebugging == nil {

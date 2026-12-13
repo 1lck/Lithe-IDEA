@@ -374,3 +374,132 @@ func TestBrowserOpenUsesTheSystemOpener(t *testing.T) {
 	}
 	var _ = app.OpenURL
 }
+
+func TestPluginOpenViewerUncleanPathAndTablessWaiters(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	root := t.TempDir()
+	imgPath := filepath.Join(root, "icon.png")
+	if err := os.WriteFile(imgPath, []byte("not-a-text-file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	textPath := filepath.Join(root, "a.txt")
+	if err := os.WriteFile(textPath, []byte("hello\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tablessPath := filepath.Join(root, "tabless.txt")
+	if err := os.WriteFile(tablessPath, []byte("tabless\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.open(root)
+	p := h.app.project
+	w := pluginWorkbench{app: h.app}
+
+	// Opening a built-in viewer path must notify and clear openWaiters instead of hanging until timeout.
+	_, err := callOnWindow(h, "open viewer", func(ctx context.Context) (pluginservice.OpenResult, error) {
+		shortCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		defer cancel()
+		return w.Open(shortCtx, root, pluginservice.OpenRequest{Path: imgPath})
+	})
+	if hostErrorCode(err) != pluginservice.CodeNotFound {
+		t.Fatalf("open viewer err = %v, want %s", err, pluginservice.CodeNotFound)
+	}
+	if len(p.docs.openWaiters) != 0 {
+		t.Fatalf("openWaiters leaked after viewer open: %d", len(p.docs.openWaiters))
+	}
+	if p.viewers.byPath(imgPath) == nil {
+		t.Fatal("expected viewer tab to open for icon.png")
+	}
+
+	// showProblemsCodeActions on a viewer path must also notify/clear openWaiters without leaking.
+	waitCalls := 0
+	var waitErr error
+	if p.docs.openWaiters == nil {
+		p.docs.openWaiters = make(map[string][]func(*document, error))
+	}
+	p.docs.openWaiters[imgPath] = append(p.docs.openWaiters[imgPath], func(d *document, err error) {
+		waitCalls++
+		waitErr = err
+		if d != nil {
+			t.Fatalf("expected nil document for viewer path, got %+v", d)
+		}
+	})
+	h.app.openFileAtPosition(p, imgPath, 0, 0)
+	if waitCalls != 1 || waitErr == nil {
+		t.Fatalf("viewer waiter calls=%d err=%v, want 1 call with error", waitCalls, waitErr)
+	}
+	if len(p.docs.openWaiters) != 0 {
+		t.Fatalf("openWaiters leaked after viewer openFileAtPosition: %d", len(p.docs.openWaiters))
+	}
+
+	// An uncleaned request path must resolve to the same openWaiters key as openFileWithTreeFocus.
+	unclean := root + string(filepath.Separator) + "." + string(filepath.Separator) + "a.txt"
+	res, err := callOnWindow(h, "open unclean", func(ctx context.Context) (pluginservice.OpenResult, error) {
+		shortCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		defer cancel()
+		return w.Open(shortCtx, root, pluginservice.OpenRequest{Path: unclean})
+	})
+	if err != nil || res.DocumentID == "" {
+		t.Fatalf("open unclean = %+v, %v", res, err)
+	}
+	if len(p.docs.openWaiters) != 0 {
+		t.Fatalf("openWaiters leaked after unclean path open: %d", len(p.docs.openWaiters))
+	}
+
+	// A waiter registered while a tabless read is in flight must complete once promoted to a tab.
+	h.app.openTablessDocument(p, tablessPath)
+	if !p.docs.opening[tablessPath] {
+		t.Fatal("expected tabless read to mark path as opening")
+	}
+	tablessRes, err := callOnWindow(h, "open during tabless", func(ctx context.Context) (pluginservice.OpenResult, error) {
+		shortCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		defer cancel()
+		return w.Open(shortCtx, root, pluginservice.OpenRequest{Path: tablessPath})
+	})
+	if err != nil || tablessRes.DocumentID == "" {
+		t.Fatalf("open during tabless = %+v, %v", tablessRes, err)
+	}
+	if len(p.docs.openWaiters) != 0 {
+		t.Fatalf("openWaiters leaked after tabless promotion: %d", len(p.docs.openWaiters))
+	}
+}
+
+func TestOpenFileRefuseRemoteNotifiesAndCleansWaiters(t *testing.T) {
+	h, _, _, _ := remoteWorkspaceHarness(t)
+	p := h.openRemoteTestProject(t)
+
+	localOutside := filepath.Join(t.TempDir(), "local.txt")
+	if err := os.WriteFile(localOutside, []byte("local\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	remoteViewer := filepath.Join(p.root, "photo.png")
+
+	for _, tc := range []struct {
+		name string
+		path string
+	}{
+		{name: "outside remote root", path: localOutside},
+		{name: "viewer inside remote root", path: remoteViewer},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			var gotErr error
+			if p.docs.openWaiters == nil {
+				p.docs.openWaiters = make(map[string][]func(*document, error))
+			}
+			p.docs.openWaiters[tc.path] = append(p.docs.openWaiters[tc.path], func(d *document, err error) {
+				calls++
+				gotErr = err
+				if d != nil {
+					t.Fatalf("expected nil document on remote refusal, got %+v", d)
+				}
+			})
+			h.app.openFile(p, tc.path)
+			if calls != 1 || gotErr == nil {
+				t.Fatalf("waiter calls=%d err=%v, want 1 call with error", calls, gotErr)
+			}
+			if len(p.docs.openWaiters) != 0 {
+				t.Fatalf("openWaiters leaked after remote refusal: %d", len(p.docs.openWaiters))
+			}
+		})
+	}
+}

@@ -26,6 +26,7 @@ const installedPackageWorkflows = [
     "TestAgentLibraryLeavesInstalledPackageUnchanged",
     "TestAgentUsageDataLeavesInstalledPackageUnchanged",
   ],
+  ["desktop/internal/workbench/agents_history_actions_test.go", "TestAgentArchiveLeavesInstalledPackageUnchanged"],
   ["desktop/internal/workbench/git_patch_test.go", "TestGitPatchNativePickersPreserveBytesAndFilters"],
 ];
 

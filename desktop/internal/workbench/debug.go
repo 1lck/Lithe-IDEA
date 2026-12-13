@@ -287,6 +287,9 @@ type debugSession struct {
 	// tcpAnnounced adapter; nil for a stdio adapter. It is also the session's
 	// transport.
 	hosted *debugTransport
+	// Published before the first DAP read. Descendants share only the immutable
+	// descriptor and the endpoint Core accepted, never the socket.
+	announced *announcedAdapter
 	// drainOnStop marks a user stop: a live hosted session sends its disconnect
 	// and lets Core's drain flush it instead of closing the stream at once.
 	drainOnStop atomic.Bool
@@ -396,6 +399,7 @@ func (s *debugSession) setTransport(transport io.WriteCloser) bool {
 		return false
 	}
 	s.transport = transport
+	s.hosted, _ = transport.(*debugTransport)
 	return true
 }
 
@@ -882,18 +886,25 @@ func (a *App) releaseDebugSession(p *project, session *debugSession) {
 	session.cleanupOnce.Do(func() {
 		// A child that ends before its start was answered fails the parent's request.
 		a.answerChildStart(p, session, false, a.text.Debug.Child.Stopped)
-		// The children go with this session: they leave the list now and their
-		// transports close once Core has removed the tree.
+		// Detach the tree now. Final release follows Core's destruction result.
 		children := p.debug.descendantsOf(session)
 		for _, child := range children {
 			p.debug.removeSession(child)
+			// Cancel in-flight child dials before the owning process can exit.
+			if child.adapter.Declaration.Transport == "tcpAnnounced" {
+				child.stopped.Store(true)
+				child.cancel()
+				child.closeTransport()
+			}
 		}
 		session.stopped.Store(true)
 		// A start still without a result when its session is taken apart was stopped, or
 		// failed for a reason that is not the adapter's: it records nothing.
 		session.adapterStart.Abandon()
 		session.cancel()
+		session.transportMu.Lock()
 		drain := session.drainOnStop.Load() && session.hosted != nil
+		session.transportMu.Unlock()
 		if !drain {
 			session.closeTransport()
 			// A tcpAnnounced adapter's process outlives the session's context; a

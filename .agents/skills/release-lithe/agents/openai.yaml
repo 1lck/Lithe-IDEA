@@ -1,0 +1,4 @@
+interface:
+  display_name: "Lithe 发布流程"
+  short_description: "发版前同步 Viva fork、确定语义化版本号并校验发布说明与工作流"
+  default_prompt: "使用 $release-lithe 检查 Viva 同步状态、确定版本号并准备发布说明与校验。"

@@ -503,6 +503,26 @@ func TestRequestPropagatesCoreErrors(t *testing.T) {
 	}
 }
 
+func TestManagedBuildPathIsolation(t *testing.T) {
+	original := map[string]string{"Path": "base", "OTHER": "kept"}
+	got := appendBuildPath(original, "managed", true)
+	if len(got) != 2 || got["PATH"] != "base"+string(os.PathListSeparator)+"managed" || got["OTHER"] != "kept" || original["Path"] != "base" {
+		t.Fatalf("Windows PATH = %v", got)
+	}
+	if got := appendBuildPath(map[string]string{"PATH": ""}, "managed", false); got["PATH"] != "managed" {
+		t.Fatal("empty PATH added a working directory entry")
+	}
+	kernel := &fakeKernel{plan: packagedPlan(), started: core.PluginBackendStarted{SessionID: "fixture"}}
+	req := startRequest(backendPackage(t))
+	req.BuildCommandPath = func(context.Context) (string, error) {
+		t.Fatal("non-build backend requested build commands")
+		return "", nil
+	}
+	if _, err := New(kernel, nil).Start(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestStartResolvesASystemCommand(t *testing.T) {
 	root := backendPackage(t)
 	plan := core.PluginBackendPlan{}

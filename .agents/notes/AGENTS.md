@@ -35,7 +35,8 @@ yyyy-mm-dd-topic.md
 `archived/`。
 
 不要启动任务时全文读取本目录。先看代码入口附近的 Note 反向引用，再按
-关键词检索最窄范围。
+关键词检索最窄范围。`implemented/` 中 Viva 迁移前的早期笔记若提到已删除旧目录
+（如 `macos/Sources/`、`windows/tauri/`），只取架构决策，不把旧路径当作现行代码。
 
 ## 写入规则
 

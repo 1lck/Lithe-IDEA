@@ -78,6 +78,10 @@ type Service struct {
 	providers2 *editorProviderBindings
 	// actions holds the editor action registrations of the window (hostactions.go).
 	actions *editorActionBindings
+	// searchProviders holds custom Search Everywhere provider registrations (hostsearch.go).
+	searchProviders *searchProviderBindings
+	// OnSearchProvidersChanged notifies the workbench when providers are added or removed for root.
+	OnSearchProvidersChanged func(root string)
 	// ledger records the run processes this app started, so the next start can end leftovers.
 	ledger *processledger.Ledger
 	// startupLeftovers are the processes an earlier run left behind that are not settled yet.

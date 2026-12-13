@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -174,9 +175,11 @@ func (a *App) searchResults(c ui.C, p *project, language i18n.Language) {
 				p.search.collapsed[item.Path] = !p.search.collapsed[item.Path]
 				a.projectSearchPresentation(p)
 			}
+			a.searchPanelGroupMenu(row.C, row.Element, p, item.Path, language)
 			return
 		}
-		result := results[*item.MatchIndex]
+		matchIdx := *item.MatchIndex
+		result := results[matchIdx]
 		row.Element.FillWidth().Height(searchResultHeight).PadSides(0, 11, 0, 31).Items(ui.Center).Gap(8).Children(func() {
 			if result.Line != nil {
 				ui.Text(row.C, strings.TrimPrefix(searchLinePosition(result), ":")).Width(36).Shrink(0).FontSize(11).Color(a.colors.Subtle)
@@ -188,7 +191,7 @@ func (a *App) searchResults(c ui.C, p *project, language i18n.Language) {
 		if row.Element.Clicked() {
 			opened = row.Index
 		}
-		a.searchResultMenu(row.C, row.Element, p, result, language, "workspace.search", nil)
+		a.searchPanelMatchMenu(row.C, row.Element, p, matchIdx, result, language)
 	}).Scrollbars().Label(i18n.Shared(language, "native.searchAcrossTheProject")).FillWidth().Grow(1).MinHeight(0)
 	if row, ok := v.list.Submitted(); ok {
 		opened = row
@@ -229,6 +232,114 @@ func searchMatchLabel(match core.WorkspaceSearchMatch) string {
 		return match.Path
 	}
 	return match.Path + searchLinePosition(match)
+}
+
+func (a *App) searchPanelGroupMenu(c ui.C, target ui.Box, p *project, relPath string, language i18n.Language) {
+	a.searchPanelRowMenu(c, target, p, searchPanelRowMenuSpec{
+		relPath:    relPath,
+		matchIndex: -1,
+		copyText:   relPath,
+		language:   language,
+	})
+}
+
+func (a *App) searchPanelMatchMenu(c ui.C, target ui.Box, p *project, matchIndex int, result core.WorkspaceSearchMatch, language i18n.Language) {
+	a.searchPanelRowMenu(c, target, p, searchPanelRowMenuSpec{
+		relPath:    result.Path,
+		matchIndex: matchIndex,
+		result:     result,
+		copyText:   firstNonEmptyText(strings.TrimSpace(result.Preview), searchMatchLabel(result)),
+		language:   language,
+	})
+}
+
+type searchPanelRowMenuSpec struct {
+	relPath    string
+	matchIndex int
+	result     core.WorkspaceSearchMatch
+	copyText   string
+	language   i18n.Language
+}
+
+func (a *App) searchPanelRowMenu(c ui.C, target ui.Box, p *project, spec searchPanelRowMenuSpec) {
+	full, ok := everywhereResultPath(p, core.WorkspaceSearchMatch{Path: spec.relPath})
+	ui.ContextMenu(c, target, func(menu *ui.MenuItems) {
+		language := spec.language
+		menu.WidthRange(220, 300)
+		if ok {
+			jumpItem := menu.Item(i18n.Shared(language, "git.jumpToSource"))
+			if spec.matchIndex >= 0 {
+				jumpItem = a.withCommandKeys(jumpItem, shortcuts.OpenSelected)
+			}
+			if jumpItem.Clicked() {
+				c.After(func() {
+					if a.project != p {
+						return
+					}
+					a.performed("workspace.search.openResult", surfaceContextMenu)
+					if spec.matchIndex >= 0 {
+						a.openSearchResult(p, spec.result)
+						return
+					}
+					a.openFile(p, full)
+				})
+			}
+			if menu.Item(i18n.Shared(language, "desktop.contextMenu.openInRightSplit")).Clicked() {
+				c.After(func() {
+					if a.project != p {
+						return
+					}
+					a.performed("workspace.search.openInRightSplit", surfaceContextMenu)
+					if spec.matchIndex >= 0 {
+						a.openSearchResultInRightSplit(p, spec.result)
+						return
+					}
+					a.openFileInRightSplit(p, full)
+				})
+			}
+			if p.remote == nil && menu.Item(revealLabel(language)).Clicked() {
+				c.After(func() {
+					if a.project != p {
+						return
+					}
+					a.performed("workspace.search.reveal", surfaceContextMenu)
+					a.revealPath(full)
+				})
+			}
+			menu.Separator()
+		}
+		if menu.Item(i18n.Shared(language, "menu.copy")).Icon(a.actionIcon(actionicons.Copy)).Disabled(spec.copyText == "").Clicked() {
+			c.After(func() {
+				if a.project != p {
+					return
+				}
+				a.performed("workspace.search.copy", surfaceContextMenu)
+				a.copyMenuText(spec.copyText)
+			})
+		}
+		if ok {
+			a.copyPathMenu(c, menu, full, true, "workspace.search")
+		}
+		if menu.Item(i18n.Shared(language, "desktop.contextMenu.excludeFromResults")).Clicked() {
+			c.After(func() {
+				if a.project != p {
+					return
+				}
+				if spec.matchIndex >= 0 {
+					a.excludeProjectSearchMatch(p, spec.matchIndex)
+					return
+				}
+				a.excludeProjectSearchFile(p, spec.relPath)
+			})
+		}
+		menu.Separator()
+		if menu.Item(i18n.Shared(language, "outline.expandAll")).Icon(a.actionIcon(actionicons.ExpandAll)).Clicked() {
+			c.After(func() { a.expandProjectSearch(p, true) })
+		}
+		if menu.Item(i18n.Shared(language, "outline.collapseAll")).Icon(a.actionIcon(actionicons.CollapseAll)).Clicked() {
+			c.After(func() { a.expandProjectSearch(p, false) })
+		}
+	})
 }
 
 // searchLinePosition is ":line" or ":line:column" of a content match.

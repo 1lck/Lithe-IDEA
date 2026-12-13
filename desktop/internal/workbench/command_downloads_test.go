@@ -44,7 +44,7 @@ func commandDownloadManifest(t *testing.T, digest string, timeoutSeconds int) st
 	var artifacts []map[string]any
 	for _, system := range []string{"macos", "linux", "windows"} {
 		for _, arch := range []string{"arm64", "x86_64"} {
-			name := fmt.Sprintf("lithe-fixture-lldb-%s-%s.zip", system, arch)
+			name := fmt.Sprintf("lithe-fixture-lldb-%s-%s.vsix", system, arch)
 			artifacts = append(artifacts, map[string]any{
 				"os": system, "arch": arch,
 				"url":     "https://downloads.example.org/lldb/1.2.3/" + name,
@@ -195,7 +195,7 @@ func commandDownloadHarness(t *testing.T, digest string, timeoutSeconds int, ser
 // hostArchiveName is the file name of the fixture archive for this machine's platform.
 func hostArchiveName() string {
 	platform := pluginservice.ArchivePlatform()
-	return fmt.Sprintf("lithe-fixture-lldb-%s-%s.zip", platform.OS, platform.Arch)
+	return fmt.Sprintf("lithe-fixture-lldb-%s-%s.vsix", platform.OS, platform.Arch)
 }
 
 func TestCommandDownloadOfferShowsTheArchiveWithoutFetchingIt(t *testing.T) {

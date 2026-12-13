@@ -3,7 +3,9 @@ package workbench
 import (
 	"context"
 	"errors"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -121,6 +123,10 @@ type projectSearch struct {
 	running, loading       bool
 	indexUsed              bool
 	matches                []core.WorkspaceSearchMatch
+	pendingMatches         []core.WorkspaceSearchMatch
+	excluded               bool
+	excludedFiles          map[string]bool
+	excludeGen             uint64
 	collapsed              map[string]bool
 	presentation           core.SearchPresentation
 	presentationGeneration uint64
@@ -145,6 +151,9 @@ func (a *App) cancelProjectSearch(p *project) {
 	p.search.request = core.WorkspaceSearchRequest{}
 	p.search.cursor = nil
 	p.search.matches = nil
+	p.search.pendingMatches = nil
+	p.search.excluded = false
+	p.search.excludedFiles = nil
 	p.search.presentation = core.SearchPresentation{}
 	p.search.want = searchQuery{}
 	p.search.loading = false
@@ -304,7 +313,8 @@ func (a *App) updateProjectSearch(p *project, query searchQuery) {
 	s.counts = nil
 	s.countFailed = false
 	s.generation++
-	s.matches, s.failed = nil, false
+	s.matches, s.pendingMatches, s.failed = nil, nil, false
+	s.excluded, s.excludedFiles = false, nil
 	s.cursor, s.next = nil, false
 	s.collapsed = make(map[string]bool)
 	s.presentation = core.SearchPresentation{}
@@ -362,7 +372,9 @@ func (a *App) runProjectSearch(p *project) {
 		delay = searchDebounce
 	}
 	kernel, root := a.kernel, p.root
-	previous := s.matches
+	previous := slices.Clone(s.currentMatches())
+	excludedFiles := maps.Clone(s.excludedFiles)
+	excludeGen := s.excludeGen
 	collapsed := []string{}
 	for path, value := range s.collapsed {
 		if value {
@@ -416,6 +428,15 @@ func (a *App) runProjectSearch(p *project) {
 			if cursor != nil && ((request.Cursor != nil && *cursor == *request.Cursor) || len(matches) == 0) {
 				err = errors.New("search page did not advance")
 			} else {
+				if len(excludedFiles) > 0 {
+					filtered := make([]core.WorkspaceSearchMatch, 0, len(matches))
+					for _, m := range matches {
+						if !excludedFiles[m.Path] {
+							filtered = append(filtered, m)
+						}
+					}
+					matches = filtered
+				}
 				matches = append(previous, matches...)
 			}
 		}
@@ -428,6 +449,11 @@ func (a *App) runProjectSearch(p *project) {
 			presentation, err = core.NewClient().SearchPresentation(operation, identities, collapsed)
 		}
 		return func(a *App) {
+			if generation == s.generation && excludeGen != s.excludeGen {
+				s.running, s.cancel = false, nil
+				s.loading = false
+				return
+			}
 			if generation == s.generation && err == nil {
 				s.cursor = cursor
 				s.request = request
@@ -436,7 +462,7 @@ func (a *App) runProjectSearch(p *project) {
 				s.presentationGeneration++
 			}
 			a.finishProjectSearch(p, generation, matches, err, full || len(paths) > 0)
-			if generation == s.generation && err == nil {
+			if generation == s.generation && err == nil && !s.excluded {
 				needsCounts := !next
 				for _, match := range matches[max(0, len(matches)-50):] {
 					if s.counts != nil {
@@ -601,9 +627,18 @@ func (a *App) finishProjectSearch(p *project, generation uint64, matches []core.
 		return
 	}
 	s.matches = matches
+	s.pendingMatches = nil
 }
 
 func (a *App) openSearchResult(p *project, result core.WorkspaceSearchMatch) {
+	a.openSearchResultTarget(p, result, false)
+}
+
+func (a *App) openSearchResultInRightSplit(p *project, result core.WorkspaceSearchMatch) {
+	a.openSearchResultTarget(p, result, true)
+}
+
+func (a *App) openSearchResultTarget(p *project, result core.WorkspaceSearchMatch, rightSplit bool) {
 	// Defend the adapter boundary even though Core returns workspace-relative paths.
 	relative := filepath.FromSlash(result.Path)
 	if relative == "" || filepath.IsAbs(relative) {
@@ -618,6 +653,10 @@ func (a *App) openSearchResult(p *project, result core.WorkspaceSearchMatch) {
 	}
 	if result.Line != nil && len(result.ContentMatchRanges) > 0 {
 		// The caret goes to the match itself, not only its line.
+		if rightSplit {
+			a.openFileAtPositionInRightSplit(p, path, *result.Line-1, result.ContentMatchRanges[0].Start)
+			return
+		}
 		a.openFileAtPosition(p, path, *result.Line-1, result.ContentMatchRanges[0].Start)
 		return
 	}
@@ -625,7 +664,133 @@ func (a *App) openSearchResult(p *project, result core.WorkspaceSearchMatch) {
 	if result.Line != nil {
 		line = *result.Line
 	}
+	if rightSplit {
+		if line > 0 {
+			a.openFileAtPositionInRightSplit(p, path, line-1, 0)
+			return
+		}
+		a.openFileInRightSplit(p, path)
+		return
+	}
 	a.openFileAt(p, path, line)
+}
+
+// currentMatches returns pendingMatches while an exclusion presentation update is in flight,
+// otherwise the committed matches slice.
+func (s *projectSearch) currentMatches() []core.WorkspaceSearchMatch {
+	if s.pendingMatches != nil {
+		return s.pendingMatches
+	}
+	return s.matches
+}
+
+// expandProjectSearch expands or collapses every file group in the Find in Files tree.
+func (a *App) expandProjectSearch(p *project, expanded bool) {
+	if a.project != p || p == nil {
+		return
+	}
+	matches := p.search.currentMatches()
+	if len(matches) == 0 {
+		return
+	}
+	p.search.collapsed = make(map[string]bool)
+	action := "workspace.search.expandAll"
+	if !expanded {
+		action = "workspace.search.collapseAll"
+		for _, m := range matches {
+			p.search.collapsed[m.Path] = true
+		}
+	}
+	a.performed(action, surfaceContextMenu)
+	a.projectSearchPresentationFor(p, matches, p.search.pendingMatches != nil)
+}
+
+// excludeProjectSearchMatch removes the single match at matchIndex from the current Find in Files results.
+func (a *App) excludeProjectSearchMatch(p *project, matchIndex int) {
+	if a.project != p || p == nil {
+		return
+	}
+	s := &p.search
+	if matchIndex < 0 || matchIndex >= len(s.matches) {
+		return
+	}
+	target := s.matches[matchIndex]
+	base := s.currentMatches()
+	dropIdx := -1
+	if s.pendingMatches == nil {
+		dropIdx = matchIndex
+	} else {
+		dropIdx = slices.IndexFunc(base, func(m core.WorkspaceSearchMatch) bool {
+			return m.Path == target.Path &&
+				((m.Line == nil && target.Line == nil) || (m.Line != nil && target.Line != nil && *m.Line == *target.Line)) &&
+				m.Preview == target.Preview &&
+				slices.Equal(m.ContentMatchRanges, target.ContentMatchRanges)
+		})
+	}
+	if dropIdx < 0 || dropIdx >= len(base) {
+		return
+	}
+	removedPath := base[dropIdx].Path
+	next := slices.Delete(slices.Clone(base), dropIdx, dropIdx+1)
+	if !slices.ContainsFunc(next, func(m core.WorkspaceSearchMatch) bool { return m.Path == removedPath }) {
+		delete(s.collapsed, removedPath)
+	}
+	a.applyProjectSearchExclusion(p, next, "")
+}
+
+// excludeProjectSearchFile removes all matches in relPath from the current Find in Files results.
+func (a *App) excludeProjectSearchFile(p *project, relPath string) {
+	if a.project != p || p == nil || relPath == "" {
+		return
+	}
+	s := &p.search
+	base := s.currentMatches()
+	next := make([]core.WorkspaceSearchMatch, 0, len(base))
+	for _, m := range base {
+		if m.Path != relPath {
+			next = append(next, m)
+		}
+	}
+	if len(next) == len(base) {
+		return
+	}
+	delete(s.collapsed, relPath)
+	a.applyProjectSearchExclusion(p, next, relPath)
+}
+
+func (a *App) applyProjectSearchExclusion(p *project, next []core.WorkspaceSearchMatch, excludedFile string) {
+	s := &p.search
+	if s.countCancel != nil {
+		s.countCancel()
+		s.countCancel = nil
+	}
+	s.counts = nil
+	s.countFailed = false
+	s.excludeGen++
+	if s.running && s.cancel != nil {
+		s.cancel()
+	}
+	s.excluded = true
+	if excludedFile != "" {
+		if s.excludedFiles == nil {
+			s.excludedFiles = make(map[string]bool)
+		}
+		s.excludedFiles[excludedFile] = true
+	}
+	a.performed("workspace.search.exclude", surfaceContextMenu)
+	if len(next) == 0 {
+		s.matches = nil
+		s.pendingMatches = nil
+		s.presentation = core.SearchPresentation{}
+		s.presentationGeneration++
+		s.cursor = nil
+		s.next = false
+		a.invalidator.Invalidate()
+		return
+	}
+	s.pendingMatches = next
+	a.projectSearchPresentationFor(p, next, true)
+	a.invalidator.Invalidate()
 }
 
 // searchMatchColumn is the one-based column of a content match's first hit, or 0.

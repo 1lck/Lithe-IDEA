@@ -2,7 +2,9 @@ package workbench
 
 import (
 	"strconv"
+	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -212,15 +214,30 @@ func (a *App) drawReferenceRow(c ui.C, p *project, row gfx.ID, i int, lang i18n.
 	s := &a.editor.refs
 	switch r := s.rows[i]; r.Kind {
 	case core.ReferenceRowRoot:
-		ui.Text(c, i18n.Shared(lang, "desktop.references.usages")).FontSize(treeFontSize).Bold().Color(a.colors.Text).Shrink(0)
+		rootLabel := ui.Text(c, i18n.Shared(lang, "desktop.references.usages")).FontSize(treeFontSize).Bold().Color(a.colors.Text).Shrink(0)
+		a.referenceRowMenu(c, p, rootLabel.LabelFor(row), referenceRowMenuSpec{
+			rowKey:        r.Key,
+			copyText:      a.referenceRowLabel(i),
+			excludeTarget: -1,
+		})
 		ui.Text(c, referenceResults(lang, len(s.targets))).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(0)
 	case core.ReferenceRowFile:
 		g := s.groups[referenceRowGroup(r)]
 		ui.Icon(c, fileicons.ForFile(g.Name, a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
 		name := ui.Text(c, g.Name).FontSize(treeFontSize).Color(a.colors.Text).Shrink(0)
-		if r.Shows >= 0 && r.Shows < len(s.targets) {
-			a.referenceRowMenu(c, p, name.LabelFor(row), r.Key, s.targets[r.Shows])
+		var loc core.PluginSemanticLocation
+		hasLocation := r.Shows >= 0 && r.Shows < len(s.targets)
+		if hasLocation {
+			loc = s.targets[r.Shows]
 		}
+		a.referenceRowMenu(c, p, name.LabelFor(row), referenceRowMenuSpec{
+			rowKey:        r.Key,
+			hasLocation:   hasLocation,
+			location:      loc,
+			copyText:      firstNonEmptyText(g.DisplayPath, g.Name),
+			excludeTarget: -1,
+			excludeFile:   g.FileKey,
+		})
 		if g.Folder != "" {
 			ui.Text(c, g.Folder).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(1).MinWidth(0).Ellipsis()
 		}
@@ -232,13 +249,28 @@ func (a *App) drawReferenceRow(c ui.C, p *project, row gfx.ID, i int, lang i18n.
 		line := strconv.Itoa(s.targets[r.Shows].Range.Start.Line + 1)
 		ui.Row(c).Shrink(1).MinWidth(0).Items(ui.Center).Gap(c.Theme().Metrics.GapItem).PadLeft(treeChevron).Children(func() {
 			lineLabel := ui.Text(c, line).FontSize(treeFontSize).Color(a.colors.Subtle).Shrink(0)
-			a.referenceRowMenu(c, p, lineLabel.LabelFor(row), r.Key, s.targets[r.Shows])
+			a.referenceRowMenu(c, p, lineLabel.LabelFor(row), referenceRowMenuSpec{
+				rowKey:        r.Key,
+				hasLocation:   true,
+				location:      s.targets[r.Shows],
+				copyText:      firstNonEmptyText(strings.TrimSpace(s.lines[r.Shows].Text), a.referenceRowLabel(i)),
+				excludeTarget: r.Shows,
+			})
 			a.referenceLineText(c, s.lines[r.Shows])
 		})
 	}
 }
 
-func (a *App) referenceRowMenu(c ui.C, p *project, target ui.Box, rowKey string, location core.PluginSemanticLocation) {
+type referenceRowMenuSpec struct {
+	rowKey        string
+	hasLocation   bool
+	location      core.PluginSemanticLocation
+	copyText      string
+	excludeTarget int
+	excludeFile   string
+}
+
+func (a *App) referenceRowMenu(c ui.C, p *project, target ui.Box, spec referenceRowMenuSpec) {
 	ui.ContextMenu(c, target, func(menu *ui.MenuItems) {
 		lang := a.language()
 		menu.WidthRange(200, 280)
@@ -247,20 +279,66 @@ func (a *App) referenceRowMenu(c ui.C, p *project, target ui.Box, rowKey string,
 				if a.project != p {
 					return
 				}
-				a.editor.refs.selectRow(rowKey)
+				a.editor.refs.selectRow(spec.rowKey)
 				a.performed(action, surfaceContextMenu)
 				if rightSplit {
-					a.openReferenceInRightSplit(location)
+					a.openReferenceInRightSplit(spec.location)
 					return
 				}
-				a.openReference(location)
+				a.openReference(spec.location)
 			})
 		}
-		if menu.Item(i18n.Shared(lang, "git.jumpToSource")).Clicked() {
-			open(false, "editor.references.open")
+		if spec.hasLocation {
+			if menu.Item(i18n.Shared(lang, "git.jumpToSource")).Clicked() {
+				open(false, "editor.references.open")
+			}
+			if menu.Item(i18n.Shared(lang, "desktop.contextMenu.openInRightSplit")).Clicked() {
+				open(true, "editor.references.openInRightSplit")
+			}
+			menu.Separator()
 		}
-		if menu.Item(i18n.Shared(lang, "desktop.contextMenu.openInRightSplit")).Clicked() {
-			open(true, "editor.references.openInRightSplit")
+		if menu.Item(i18n.Shared(lang, "menu.copy")).Icon(a.actionIcon(actionicons.Copy)).Disabled(spec.copyText == "").Clicked() {
+			c.After(func() {
+				if a.project != p {
+					return
+				}
+				a.editor.refs.selectRow(spec.rowKey)
+				a.performed("editor.references.copy", surfaceContextMenu)
+				a.copyMenuText(spec.copyText)
+			})
+		}
+		if spec.excludeTarget >= 0 || spec.excludeFile != "" {
+			if menu.Item(i18n.Shared(lang, "desktop.contextMenu.excludeFromResults")).Clicked() {
+				c.After(func() {
+					if a.project != p {
+						return
+					}
+					if spec.excludeTarget >= 0 {
+						a.excludeReferenceTarget(p, spec.excludeTarget)
+						return
+					}
+					a.excludeReferenceFile(p, spec.excludeFile)
+				})
+			}
+		}
+		menu.Separator()
+		if menu.Item(i18n.Shared(lang, "outline.expandAll")).Icon(a.actionIcon(actionicons.ExpandAll)).Clicked() {
+			c.After(func() {
+				if a.project != p {
+					return
+				}
+				a.performed("editor.references.expandAll", surfaceContextMenu)
+				a.expandReferences(true)
+			})
+		}
+		if menu.Item(i18n.Shared(lang, "outline.collapseAll")).Icon(a.actionIcon(actionicons.CollapseAll)).Clicked() {
+			c.After(func() {
+				if a.project != p {
+					return
+				}
+				a.performed("editor.references.collapseAll", surfaceContextMenu)
+				a.expandReferences(false)
+			})
 		}
 	})
 }
