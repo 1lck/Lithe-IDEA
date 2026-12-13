@@ -86,7 +86,7 @@ func (w *window) pluginRegionOf(p *pluginSettingsForm) *core.PluginSettingsRegio
 // pluginRegion declares the form's region view, when the plugin placed one with a view on
 // the page on screen and the host can call it. hasSource says the scope shown has a file
 // to write, which bound controls need as the page's rows do.
-func (w *window) pluginRegion(c ui.C, p *pluginSettingsForm, hasSource bool) {
+func (w *window) pluginRegion(p *pluginSettingsForm, hasSource bool) {
 	region := w.pluginRegionOf(p)
 	function := region.ViewFunction()
 	loader, ok := w.ctrl.opts.PluginSettings.(PluginViewLoader)
@@ -116,7 +116,8 @@ func (w *window) pluginRegion(c ui.C, p *pluginSettingsForm, hasSource bool) {
 	v.host.Palette, v.host.Language = w.regionPalette(), language
 	v.host.Settings = regionSettings{w: w, p: p, hasSource: hasSource}
 	v.pickerShown = false
-	pluginview.Draw(c.Key("plugin-region:"+region.ID), v.session, &v.host, false)
+	ui.Key("plugin-region:" + region.ID)
+	pluginview.Draw(v.session, &v.host, false)
 	if !v.pickerShown {
 		v.picker = ""
 	}
@@ -225,12 +226,13 @@ func (s regionSettings) row(setting string) int {
 	return -1
 }
 
-func (s regionSettings) Row(c ui.C, setting string, key pluginview.NodeKey) bool {
+func (s regionSettings) Row(setting string, key pluginview.NodeKey) bool {
 	index := s.row(setting)
 	if index < 0 {
 		return false
 	}
-	s.w.pluginSettingRow(key.Apply(c), index, s.hasSource)
+	key.Apply()
+	s.w.pluginSettingRow(index, s.hasSource)
 	return true
 }
 
@@ -251,7 +253,7 @@ func (s regionSettings) toolScope(t *toolchainState) *toolchainScope {
 // Tool draws the toolchains list's row for the tool, in the toolchain scope beside the scope
 // the page shows. Pressing it opens the Toolchains page in that scope with the tool chosen;
 // with choose, a tool the user may pin opens its picker instead (toolPicker).
-func (s regionSettings) Tool(c ui.C, tool string, choose bool, key pluginview.NodeKey) bool {
+func (s regionSettings) Tool(tool string, choose bool, key pluginview.NodeKey) bool {
 	w := s.w
 	t := w.toolchains
 	if t == nil || !t.available() {
@@ -274,16 +276,17 @@ func (s regionSettings) Tool(c ui.C, tool string, choose bool, key pluginview.No
 	fresh := scope.tool(tool)
 	picks := choose && v != nil && fresh != nil && !fresh.ManagedOnly
 	open := picks && v.picker == tool
-	row := ui.ButtonBase(key.Apply(c), entry.tool.DisplayName).FillWidth().Height(toolchainToolRow).PadSides(0, 12, 0, 14).
+	key.Apply()
+	row := ui.ButtonBase(entry.tool.DisplayName).FillWidth().Height(toolchainToolRow).PadSides(0, 12, 0, 14).
 		Gap(9).Items(ui.Center).Radius(6).Border(1, b.line).Hover(ui.Look{}.Background(b.hover))
 	if open {
 		row = row.Border(1, b.accent)
 	}
 	clicked := row.Clicked()
 	row.Children(func() {
-		w.toolchainToolContent(c, language, scope, entry, "")
+		w.toolchainToolContent(language, scope, entry, "")
 		if picks {
-			ui.Icon(c, icons.ChevronDown).Size(14, 14).Color(b.sub).Shrink(0)
+			ui.Icon(icons.ChevronDown).Size(14, 14).Color(b.sub).Shrink(0)
 		}
 	})
 	if !picks {
@@ -294,7 +297,8 @@ func (s regionSettings) Tool(c ui.C, tool string, choose bool, key pluginview.No
 	}
 	if open {
 		v.pickerShown = true
-		s.toolPicker(c.Part("picker"), row, language, scope, fresh, &open)
+		ui.Part("picker")
+		s.toolPicker(row, language, scope, fresh, &open)
 	} else if clicked {
 		// The add-directory field checks in the Toolchains page's scope, so the page follows
 		// the picker's.
@@ -322,7 +326,7 @@ func (s regionSettings) revealTool(t *toolchainState, scope *toolchainScope, too
 // every home the scope knows with its version and sources), the field that adds a directory,
 // and the way to the page. A choice is the scope's draft, which the footer's Apply writes and
 // Cancel drops, and it closes the menu.
-func (s regionSettings) toolPicker(c ui.C, row ui.Box, language i18n.Language, scope *toolchainScope, tool *toolchain.Tool, open *bool) {
+func (s regionSettings) toolPicker(row ui.Box, language i18n.Language, scope *toolchainScope, tool *toolchain.Tool, open *bool) {
 	w := s.w
 	t := w.toolchains
 	title := i18n.Shared(language, "desktop.buildSettings.optionsGlobal")
@@ -330,17 +334,21 @@ func (s regionSettings) toolPicker(c ui.C, row ui.Box, language i18n.Language, s
 		title = i18n.Shared(language, "desktop.buildSettings.optionsProject")
 	}
 	spec := ui.PopoverSpec{Align: ui.Start, Width: toolPickerWidth, ConsumeOutsidePress: true, Title: title}
-	ui.Popover(c, row, open, spec, func() {
+	ui.Popover(row, open, spec, func() {
 		before := scope.wanted(tool.ID)
 		current := toolchainCurrent(tool)
-		ui.Scroll(c.Part("choices")).Scrollbars().FillWidth().MaxHeight(toolPickerMaxHeight).Children(func() {
+		ui.Part("choices")
+		ui.Scroll().Scrollbars().FillWidth().MaxHeight(toolPickerMaxHeight).Children(func() {
 			for _, option := range t.options(language, scope, tool) {
-				w.toolchainOption(c.Key("option:"+option.home), language, scope, tool, option, option.home == before, current)
+				ui.Key("option:" + option.home)
+				w.toolchainOption(language, scope, tool, option, option.home == before, current)
 			}
 		})
-		w.toolchainAddRow(c.Part("add"), language, scope, tool)
-		ui.Row(c).FillWidth().PadX(8).PadY(4).Items(ui.Center).Children(func() {
-			if w.button(c.Part("toolchains"), buttonLinkSmall, i18n.Shared(language, "desktop.pluginView.toolPickerToolchains"), false) {
+		ui.Part("add")
+		w.toolchainAddRow(language, scope, tool)
+		ui.Row().FillWidth().PadX(8).PadY(4).Items(ui.Center).Children(func() {
+			ui.Part("toolchains")
+			if w.button(buttonLinkSmall, i18n.Shared(language, "desktop.pluginView.toolPickerToolchains"), false) {
 				*open = false
 				s.revealTool(t, scope, tool.ID)
 			}

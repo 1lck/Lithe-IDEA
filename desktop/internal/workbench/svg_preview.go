@@ -69,37 +69,40 @@ func (a *App) svgState(d *document) *svgPreviewState {
 
 // svgDocument declares the body of group for SVG file d in the file's mode: the source, the
 // picture, or the two in equal halves.
-func (a *App) svgDocument(c ui.C, p *project, group string, d *document) {
+func (a *App) svgDocument(p *project, group string, d *document) {
 	switch d.pageMode {
 	case pageSource:
-		a.documentView(c, group, d)
+		a.documentView(group, d)
 		return
 	case pageOnly:
 		d.group = group
-		a.svgPage(c, p, d)
+		a.svgPage(p, d)
 		return
 	}
-	ui.Row(c).Fill().Children(func() {
-		ui.Column(c.Part("source")).Grow(1).Basis(0).FillHeight().Clip().Children(func() {
-			a.documentView(c, group, d)
+	ui.Row().Fill().Children(func() {
+		ui.Part("source")
+		ui.Column().Grow(1).Basis(0).FillHeight().Clip().Children(func() {
+			a.documentView(group, d)
 		})
-		ui.Row(c).Width(1).FillHeight().Shrink(0).Background(a.colors.Line)
-		ui.Column(c.Part("page")).Grow(1).Basis(0).FillHeight().Clip().Children(func() {
-			a.svgPage(c, p, d)
+		ui.Row().Width(1).FillHeight().Shrink(0).Background(a.colors.Line)
+		ui.Part("page")
+		ui.Column().Grow(1).Basis(0).FillHeight().Clip().Children(func() {
+			a.svgPage(p, d)
 		})
 	})
 }
 
 // svgPage declares d's picture under the viewer's bar, which zooms it or switches to interactive mode.
-func (a *App) svgPage(c ui.C, p *project, d *document) {
+func (a *App) svgPage(p *project, d *document) {
 	s := a.svgState(d)
 	entry := a.svgWebPage(p, d, s)
 	if entry != nil {
 		a.giveSVG(d, s)
 	}
 	name := filepath.Base(d.path)
-	ui.Column(c.Part("svg")).Fill().Background(a.colors.Editor).Clip().Children(func() {
-		bar := viewerBar{name: name, actions: func() { a.svgActions(c, p, d, s, entry) }}
+	ui.Part("svg")
+	ui.Column().Fill().Background(a.colors.Editor).Clip().Children(func() {
+		bar := viewerBar{name: name, actions: func() { a.svgActions(p, d, s, entry) }}
 		if s.interactive {
 			if !s.too {
 				bar.info = siteBarInfo(entry, name)
@@ -109,15 +112,15 @@ func (a *App) svgPage(c ui.C, p *project, d *document) {
 			bar.zoom = &s.zoom
 			bar.zoomTo = func(request zoomRequest) { entry.view.Send(zoomMessage(request)) }
 		}
-		a.viewerToolbar(c, bar)
+		a.viewerToolbar(bar)
 		if entry == nil {
 			return
 		}
 		switch {
 		case s.too:
-			a.panelMessage(c, i18n.Shared(a.language(), "desktop.svg.tooLarge"), a.colors.Subtle)
+			a.panelMessage(i18n.Shared(a.language(), "desktop.svg.tooLarge"), a.colors.Subtle)
 		case s.interactive:
-			a.showSiteBody(c, entry, func() {
+			a.showSiteBody(entry, func() {
 				if d.svg == s && s.entry == entry {
 					entry.close()
 					s.entry = nil
@@ -125,20 +128,20 @@ func (a *App) svgPage(c ui.C, p *project, d *document) {
 				}
 			})
 		case s.failed:
-			a.imageFailure(c, d.path)
+			a.imageFailure(d.path)
 		default:
-			a.showPreviewPage(c, entry)
+			a.showPreviewPage(entry)
 		}
 	})
 }
 
-func (a *App) svgActions(c ui.C, p *project, d *document, s *svgPreviewState, entry *previewPage) {
+func (a *App) svgActions(p *project, d *document, s *svgPreviewState, entry *previewPage) {
 	language := a.language()
 	if s.interactive {
-		a.siteNavActions(c, entry, s.too)
+		a.siteNavActions(entry, s.too)
 	}
-	if a.svgInteractiveSwitch(c, s) {
-		c.After(func() {
+	if a.svgInteractiveSwitch(s) {
+		ui.After(func() {
 			s.interactive = !s.interactive
 			if s.entry != nil {
 				s.entry.close()
@@ -148,12 +151,13 @@ func (a *App) svgActions(c ui.C, p *project, d *document, s *svgPreviewState, en
 			a.invalidator.Invalidate()
 		})
 	}
-	if browserPreviewable(d) && a.viewerIconButton(c.Part("browser"), i18n.Shared(language, "desktop.editorMenu.openInBrowser"), icons.ExternalLink) {
-		c.After(func() { a.openInBrowser(p, d, surfaceButton) })
+	ui.Part("browser")
+	if browserPreviewable(d) && a.viewerIconButton(i18n.Shared(language, "desktop.editorMenu.openInBrowser"), icons.ExternalLink) {
+		ui.After(func() { a.openInBrowser(p, d, surfaceButton) })
 	}
 }
 
-func (a *App) svgInteractiveSwitch(c ui.C, s *svgPreviewState) bool {
+func (a *App) svgInteractiveSwitch(s *svgPreviewState) bool {
 	language := a.language()
 	disabled := !s.interactive && a.previews.siteFailed
 	label := i18n.Shared(language, "desktop.svg.interactive")
@@ -161,9 +165,9 @@ func (a *App) svgInteractiveSwitch(c ui.C, s *svgPreviewState) bool {
 		label = i18n.Shared(language, "desktop.svg.interactiveUnavailable")
 	}
 	on := s.interactive
-	k := c.Part("interactive")
-	button := ui.Row(k).Size(shellHideSize, shellHideSize).Shrink(0).Center().Radius(a.theme.Metrics.RadiusItem()).
-		HitWith(ui.ID(k), label, gfx.HitOptions{Role: gfx.RoleSwitch, Checked: on, Disabled: disabled, Cursor: gfx.PointerCursorHand})
+	ui.Part("interactive")
+	button := ui.Row().Size(shellHideSize, shellHideSize).Shrink(0).Center().Radius(a.theme.Metrics.RadiusItem()).
+		HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleSwitch, Checked: on, Disabled: disabled, Cursor: gfx.PointerCursorHand})
 	iconColor := a.colors.Subtle
 	switch {
 	case disabled:
@@ -174,7 +178,7 @@ func (a *App) svgInteractiveSwitch(c ui.C, s *svgPreviewState) bool {
 		button = button.Hover(ui.Look{}.Background(a.colors.Hover)).Pressed(ui.Look{}.Background(a.colors.Active))
 	}
 	button.Tooltip(label).Children(func() {
-		icon := ui.Icon(c, icons.Play).Size(shellIconSize, shellIconSize).Color(iconColor)
+		icon := ui.Icon(icons.Play).Size(shellIconSize, shellIconSize).Color(iconColor)
 		if !disabled {
 			icon.StateFrom(button).Hover(ui.Look{}.Color(a.colors.Text))
 		}

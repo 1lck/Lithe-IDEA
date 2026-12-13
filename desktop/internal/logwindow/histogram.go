@@ -56,14 +56,14 @@ func (h *histogramState) init(w *window) {
 // events of the log over time as stacked bars, and the first, middle and last time of the
 // chart under the bars. A click on a bar jumps to the first record from that time; a drag
 // limits the table to the time range it covers.
-func (w *window) histogramStrip(c ui.C) {
+func (w *window) histogramStrip() {
 	histogram := w.model.histogram
 	h := &w.histogram
-	ui.Stack(c).FillWidth().Height(histogramHeight).Shrink(0).Background(w.pal.bg2).Children(func() {
-		ui.Row(c).Fill().PadSides(6, histogramInset, 4, histogramInset).Children(func() {
-			w.histogramLegend(c)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				bars := ui.Control(c, w.text.Logs.EventsOverTime, &h.handlers).Grow(1).MinHeight(0).FillWidth().Draw(h.draw)
+	ui.Stack().FillWidth().Height(histogramHeight).Shrink(0).Background(w.pal.bg2).Children(func() {
+		ui.Row().Fill().PadSides(6, histogramInset, 4, histogramInset).Children(func() {
+			w.histogramLegend()
+			ui.Column().Grow(1).MinWidth(0).Gap(2).Children(func() {
+				bars := ui.Control(w.text.Logs.EventsOverTime, &h.handlers).Grow(1).MinHeight(0).FillWidth().Draw(h.draw)
 				if histogram != nil && h.hover >= 0 && h.hover < len(histogram.Buckets) {
 					bucket := histogram.Buckets[h.hover]
 					bars.Tooltip(w.text.Logs.HistogramTooltip(
@@ -71,30 +71,30 @@ func (w *window) histogramStrip(c ui.C) {
 						bucket.Error, bucket.Warn, bucket.Info+bucket.Debug))
 				}
 				if histogram != nil {
-					w.histogramTimes(c, histogram)
+					w.histogramTimes(histogram)
 				}
 			})
 		})
 		// The line along the bottom edge is drawn over the strip and takes no room from it.
-		ui.Row(c).Absolute().Left(0).Right(0).Bottom(0).Height(1).Background(w.pal.line)
+		ui.Row().Absolute().Left(0).Right(0).Bottom(0).Height(1).Background(w.pal.line)
 	})
 }
 
 // histogramLegend is the text at the leading end of the strip: the chart's title, what the
 // colors stand for and how to use the chart. It is as wide as the channel list below it and
 // centered along the strip, as the macOS client's is.
-func (w *window) histogramLegend(c ui.C) {
+func (w *window) histogramLegend() {
 	text := func(s string) ui.Box {
-		return w.mono(c, s, 11, w.pal.tx3).LineHeight(13)
+		return w.mono(s, 11, w.pal.tx3).LineHeight(13)
 	}
-	ui.Column(c).Width(w.sideSplit.Pos).Shrink(0).Self(ui.Center).Children(func() {
+	ui.Column().Width(w.sideSplit.Pos).Shrink(0).Self(ui.Center).Children(func() {
 		text(w.text.Logs.EventsOverTime).Ellipsis()
-		ui.Row(c).Gap(4).Children(func() {
+		ui.Row().Gap(4).Children(func() {
 			for _, key := range []struct {
 				name  string
 				color ui.Color
 			}{{"ERROR", w.pal.red}, {"WARN", w.pal.yel}, {"INFO", w.pal.blu}} {
-				w.mono(c, "■", 11, key.color).LineHeight(13)
+				w.mono("■", 11, key.color).LineHeight(13)
 				text(key.name)
 			}
 		})
@@ -149,15 +149,15 @@ func (h *histogramState) paint(d *ui.DrawContext) {
 
 // histogramTimes is the line under the bars with the time the chart starts, the time in its
 // middle and the time it ends.
-func (w *window) histogramTimes(c ui.C, histogram *core.LogHistogram) {
+func (w *window) histogramTimes(histogram *core.LogHistogram) {
 	stamp := func(ms int64) {
-		w.mono(c, histogramTime(ms), 10, w.pal.tx3).LineHeight(12).Shrink(0)
+		w.mono(histogramTime(ms), 10, w.pal.tx3).LineHeight(12).Shrink(0)
 	}
-	ui.Row(c).Shrink(0).Items(ui.Center).Children(func() {
+	ui.Row().Shrink(0).Items(ui.Center).Children(func() {
 		stamp(histogram.StartEpochMs)
-		ui.Spacer(c)
+		ui.Spacer()
 		stamp(histogram.StartEpochMs + (histogram.EndEpochMs-histogram.StartEpochMs)/2)
-		ui.Spacer(c)
+		ui.Spacer()
 		stamp(histogram.EndEpochMs)
 	})
 }

@@ -26,7 +26,7 @@ const (
 
 // buildPage is the prototype's pgBuild: the title, the tools that need attention, the
 // directory of the pages under Build, Execution, Deployment and a note on what it leaves out.
-func (w *window) buildPage(c ui.C) {
+func (w *window) buildPage() {
 	b := &w.bp
 	language := w.marketLanguage()
 	if t := w.toolchains; t.available() {
@@ -36,13 +36,13 @@ func (w *window) buildPage(c ui.C) {
 	if s := w.stepping; s.available() {
 		s.beginLoad()
 	}
-	ui.Scroll(c).Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).Background(b.surface).Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(buildPageWidth).PadSides(buildPagePadTop, buildPagePadX, buildPagePadEnd, buildPagePadX).Children(func() {
-			ui.Text(c, titleOf(&w.text.Settings, pageBuild)).FontSize(buildHeading).Weight(gfx.WeightBold).Color(b.text).Ellipsis()
-			ui.Row(c).Height(12).Shrink(0)
-			w.buildIssues(c, language)
-			w.buildDirectory(c, language)
-			ui.Wrap(c, i18n.Shared(language, "desktop.buildSettings.directoryNote")).FontSize(11.5).Color(b.faint)
+	ui.Scroll().Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).Background(b.surface).Children(func() {
+		ui.Column().FillWidth().MaxWidth(buildPageWidth).PadSides(buildPagePadTop, buildPagePadX, buildPagePadEnd, buildPagePadX).Children(func() {
+			ui.Text(titleOf(&w.text.Settings, pageBuild)).FontSize(buildHeading).Weight(gfx.WeightBold).Color(b.text).Ellipsis()
+			ui.Row().Height(12).Shrink(0)
+			w.buildIssues(language)
+			w.buildDirectory(language)
+			ui.Wrap(i18n.Shared(language, "desktop.buildSettings.directoryNote")).FontSize(11.5).Color(b.faint)
 		})
 	})
 }
@@ -51,7 +51,7 @@ func (w *window) buildPage(c ui.C) {
 // attention, the first of them, and a link to all of them once there are more. Choosing a
 // tool opens the Toolchains page on it. Nothing shows while nothing needs attention or before
 // Core projected the list.
-func (w *window) buildIssues(c ui.C, language i18n.Language) {
+func (w *window) buildIssues(language i18n.Language) {
 	t := w.toolchains
 	if !t.available() || !t.view.ready {
 		return
@@ -69,50 +69,52 @@ func (w *window) buildIssues(c ui.C, language i18n.Language) {
 	scope := t.current()
 	var chosen *core.ToolchainSettingsIssue
 	all := false
-	ui.Column(c.Part("issues")).FillWidth().MinWidth(0).Shrink(0).PadX(10).PadY(8).Radius(8).
+	ui.Part("issues")
+	ui.Column().FillWidth().MinWidth(0).Shrink(0).PadX(10).PadY(8).Radius(8).
 		Border(1, colors.border).Background(colors.background).Children(func() {
-		ui.Text(c, issuesTitle(language, view.Counts.Problems)).
+		ui.Text(issuesTitle(language, view.Counts.Problems)).
 			FontSize(buildSmall).Weight(gfx.WeightSemibold).Color(colors.text).Ellipsis()
-		ui.Row(c).Height(4).Shrink(0)
+		ui.Row().Height(4).Shrink(0)
 		for i := range view.Issues {
 			issue := &view.Issues[i]
 			if issue.Index < 0 || issue.Index >= len(t.view.entries) {
 				continue
 			}
 			entry := &t.view.entries[issue.Index]
-			k := c.Key(entry.tool.ID)
+			ui.Key(entry.tool.ID)
 			name := toolchainName(&entry.tool)
-			row := ui.ButtonBase(k, name).FillWidth().MinWidth(0).PadX(4).PadY(5).Gap(8).Radius(6).Items(ui.Center).
+			row := ui.ButtonBase(name).FillWidth().MinWidth(0).PadX(4).PadY(5).Gap(8).Radius(6).Items(ui.Center).
 				Hover(ui.Look{}.Background(b.press))
 			if row.Clicked() {
 				chosen = issue
 			}
 			row.Children(func() {
-				dot(k, 8, b.statusColor(issue.Status))
-				ui.Text(c, name).FontSize(buildSmall).Weight(gfx.WeightSemibold).Color(colors.text).Shrink(0)
-				ui.Text(c, w.toolchainReasonText(language, scope, entry, toolchainReason(entry.tool))).
+				dot(8, b.statusColor(issue.Status))
+				ui.Text(name).FontSize(buildSmall).Weight(gfx.WeightSemibold).Color(colors.text).Shrink(0)
+				ui.Text(w.toolchainReasonText(language, scope, entry, toolchainReason(entry.tool))).
 					FontSize(buildSmall).Color(colors.text).Shrink(1).MinWidth(0).Ellipsis()
-				ui.Spacer(c)
-				ui.Text(c, "›").FontSize(buildSmall).Color(colors.text).Shrink(0)
+				ui.Spacer()
+				ui.Text("›").FontSize(buildSmall).Color(colors.text).Shrink(0)
 			})
 		}
 		if view.Counts.Problems > len(view.Issues) {
 			label := i18n.SharedFormat(language, "desktop.buildSettings.issuesAll", map[string]string{"count": formatCount(view.Counts.Problems)})
-			row := ui.ButtonBase(c.Part("all"), label).FillWidth().PadX(4).PadY(5).Radius(6).Items(ui.Center).
+			ui.Part("all")
+			row := ui.ButtonBase(label).FillWidth().PadX(4).PadY(5).Radius(6).Items(ui.Center).
 				Hover(ui.Look{}.Background(b.press))
 			if row.Clicked() {
 				all = true
 			}
 			row.Children(func() {
 				// The prototype's underlined link, in the words' color: a line under the words.
-				ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
-					ui.Text(c, label).FontSize(buildSmall).Color(colors.text).Ellipsis()
-					ui.Row(c).FillWidth().Height(1).Shrink(0).Background(colors.text)
+				ui.Column().Shrink(1).MinWidth(0).Children(func() {
+					ui.Text(label).FontSize(buildSmall).Color(colors.text).Ellipsis()
+					ui.Row().FillWidth().Height(1).Shrink(0).Background(colors.text)
 				})
 			})
 		}
 	})
-	ui.Row(c).Height(14).Shrink(0)
+	ui.Row().Height(14).Shrink(0)
 	switch {
 	case chosen != nil:
 		t.reveal(t.view.entries[chosen.Index].tool.ID, chosen.Group)
@@ -137,47 +139,48 @@ type directoryEntry struct {
 
 // buildDirectory is the prototype's .sec.dir: one row for each page under Build, Execution,
 // Deployment, the host's own first and then a row for each kind of plugin page.
-func (w *window) buildDirectory(c ui.C, language i18n.Language) {
-	w.directory(c, w.directoryEntries(language))
+func (w *window) buildDirectory(language i18n.Language) {
+	w.directory(w.directoryEntries(language))
 }
 
 // directory is the outlined list of a directory page's rows, each with its tile, title, a line
 // on what it holds, a badge of its problems and an arrow; choosing a row opens its page.
-func (w *window) directory(c ui.C, entries []directoryEntry) {
+func (w *window) directory(entries []directoryEntry) {
 	if len(entries) == 0 {
 		return
 	}
 	b := &w.bp
 	var open func()
-	ui.Column(c.Part("directory")).FillWidth().MinWidth(0).Shrink(0).Pad(4).Radius(10).Border(1, b.line).Background(b.surface).Children(func() {
+	ui.Part("directory")
+	ui.Column().FillWidth().MinWidth(0).Shrink(0).Pad(4).Radius(10).Border(1, b.line).Background(b.surface).Children(func() {
 		for i := range entries {
 			entry := &entries[i]
 			if i > 0 {
 				// The prototype's .drow+.drow: a line between two rows, inside their margins. It is
 				// declared before the row's key, which it would otherwise replace.
-				ui.Row(c).FillWidth().Height(1).Shrink(0).Background(b.line)
+				ui.Row().FillWidth().Height(1).Shrink(0).Background(b.line)
 			}
-			k := c.Key(entry.key)
-			row := ui.ButtonBase(k, entry.title).FillWidth().MinWidth(0).PadX(12).PadY(10).Gap(directoryRowGap).Radius(8).Items(ui.Center).
+			ui.Key(entry.key)
+			row := ui.ButtonBase(entry.title).FillWidth().MinWidth(0).PadX(12).PadY(10).Gap(directoryRowGap).Radius(8).Items(ui.Center).
 				Hover(ui.Look{}.Background(b.hover))
 			if row.Clicked() {
 				open = entry.open
 			}
 			row.Children(func() {
-				w.glyphTile(k, entry.tile, entry.icon, 28)
-				ui.Column(k).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-					ui.Text(c, entry.title).FontSize(buildFont).Weight(gfx.WeightSemibold).Color(b.text).Ellipsis()
-					ui.Row(k).Height(2).Shrink(0)
-					ui.Text(c, entry.desc).FontSize(buildSmall).Color(b.sub).Ellipsis()
+				w.glyphTile(entry.tile, entry.icon, 28)
+				ui.Column().Grow(1).Shrink(1).MinWidth(0).Children(func() {
+					ui.Text(entry.title).FontSize(buildFont).Weight(gfx.WeightSemibold).Color(b.text).Ellipsis()
+					ui.Row().Height(2).Shrink(0)
+					ui.Text(entry.desc).FontSize(buildSmall).Color(b.sub).Ellipsis()
 				})
 				if entry.problems > 0 {
-					w.badge(k, entry.problems, false)
+					w.badge(entry.problems, false)
 				}
-				ui.Text(c, "›").FontSize(buildFont).Color(b.faint).Shrink(0)
+				ui.Text("›").FontSize(buildFont).Color(b.faint).Shrink(0)
 			})
 		}
 	})
-	ui.Row(c).Height(12).Shrink(0)
+	ui.Row().Height(12).Shrink(0)
 	if open != nil {
 		open()
 	}

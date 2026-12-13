@@ -10,6 +10,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 func recordedPerformedActions(l *treeRecordingLog) [][2]string {
@@ -219,19 +220,19 @@ func TestDebugVariableMenuAddToWatchesGuardsStaleAfter(t *testing.T) {
 			}
 			node := &debugVarNode{name: "count", evaluateName: "count"}
 			armStale := false
-			page := ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func(c ui.C) {
-				if _, ok := c.Canvas().ClickTarget(); ok && armStale {
-					c.After(func() {
+			page := ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func() {
+				if _, ok := ui.Canvas().ClickTarget(); ok && armStale {
+					ui.After(func() {
 						armStale = false
 						tc.stale(a, p, session)
 					})
 				}
-				k := c.Key("var")
-				row := ui.Row(k).Size(200, 24).Hit(ui.ID(k), "count")
-				a.debugVariableMenu(c, row, p, node)
+				ui.Key("var")
+				row := ui.Row().Size(200, 24).Hit(ui.ID(), "count")
+				a.debugVariableMenu(row, p, node)
 			}})
 			var invalidator app.Invalidator
-			driver, err := app.NewDriver(ui.Configure(page, app.Config{Width: 640, Height: 480, Invalidator: &invalidator}), nil)
+			driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 640, Height: 480, Invalidator: &invalidator}), nil)
 			if err != nil {
 				t.Fatal(err)
 			}

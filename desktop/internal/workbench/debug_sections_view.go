@@ -33,7 +33,7 @@ const (
 )
 
 // debugSections declares the tabs and the chosen tab.
-func (a *App) debugSections(c ui.C, p *project) {
+func (a *App) debugSections(p *project) {
 	t, d := a.text.Debug, &p.debug
 	lang := a.language()
 	sections := []string{debugSectionThreads, debugSectionConsole, debugSectionDisassembly}
@@ -46,42 +46,45 @@ func (a *App) debugSections(c ui.C, p *project) {
 	if selected < 0 {
 		selected, d.section = 0, debugSectionThreads
 	}
-	ui.Row(c).FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).PadX(6).Children(func() {
-		a.toolTabsWith(c.Part("debug-tabs"), selected, labels, func(index int) { d.section = sections[index] })
+	ui.Row().FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).PadX(6).Children(func() {
+		ui.Part("debug-tabs")
+		a.toolTabsWith(selected, labels, func(index int) { d.section = sections[index] })
 	})
-	ui.Divider(c)
+	ui.Divider()
 	switch d.section {
 	case debugSectionConsole:
-		a.debugConsole(c, p)
+		a.debugConsole(p)
 	case debugSectionDisassembly:
-		a.debugDisassemblyView(c, p)
+		a.debugDisassemblyView(p)
 	case debugSectionMemory:
-		a.debugMemoryView(c, p)
+		a.debugMemoryView(p)
 	default:
-		a.debugThreadsAndVariables(c, p)
+		a.debugThreadsAndVariables(p)
 	}
 }
 
 // debugThreadsAndVariables declares the Threads & Variables tab: the call stack on the left and,
 // past a divider the user moves, the variables of the selected frame.
-func (a *App) debugThreadsAndVariables(c ui.C, p *project) {
-	a.debugBesideFrames(c, p, "variables", func() { a.debugVariablesView(c, p) })
+func (a *App) debugThreadsAndVariables(p *project) {
+	a.debugBesideFrames(p, "variables", func() { a.debugVariablesView(p) })
 }
 
 // debugBesideFrames declares the thread picker and call stack on the left of a tab, as IntelliJ
 // IDEA keeps them beside the variables and the disassembly, and the tab's own pane past a
 // divider the user moves. The tabs share the divider, so the stack keeps its width as the user
 // moves between them.
-func (a *App) debugBesideFrames(c ui.C, p *project, part string, pane func()) {
+func (a *App) debugBesideFrames(p *project, part string, pane func()) {
 	split := &p.panels.debugSplit
 	if split.Ratio <= 0 {
 		split.Ratio = debugFramesRatio
 	}
 	var frames, beside ui.Box
-	ui.Row(c).Fill().Clip().Children(func() {
-		frames = ui.Column(c.Part("frames")).Children(func() { a.debugFrames(c, p) })
-		ui.Splitter(c, split).Mins(debugFramesMinWidth, debugVariablesMinWidth).Label(a.text.Panel.Resize)
-		beside = ui.Column(c.Part(part)).Children(pane)
+	ui.Row().Fill().Clip().Children(func() {
+		ui.Part("frames")
+		frames = ui.Column().Children(func() { a.debugFrames(p) })
+		ui.Splitter(split).Mins(debugFramesMinWidth, debugVariablesMinWidth).Label(a.text.Panel.Resize)
+		ui.Part(part)
+		beside = ui.Column().Children(pane)
 	})
 	frames.FillHeight().MinWidth(debugFramesMinWidth).Shrink(1)
 	beside.Fill().MinWidth(debugVariablesMinWidth)
@@ -118,17 +121,17 @@ func (v *debugVariables) label(i int) string { return debugVariableLabel(v.rows[
 // debugVariablesView declares the right pane of Threads & Variables: the field that evaluates an
 // expression or adds it as a watch, the watches, and the tree or the JSON text of the selected
 // frame's variables with the field that edits the selected one.
-func (a *App) debugVariablesView(c ui.C, p *project) {
+func (a *App) debugVariablesView(p *project) {
 	t, d := a.text.Debug, &p.debug
 	v := &d.vars
-	a.debugEvaluateField(c, p)
-	a.debugExceptionInfo(c, p)
-	a.debugWatchView(c, p)
+	a.debugEvaluateField(p)
+	a.debugExceptionInfo(p)
+	a.debugWatchView(p)
 	if v.registersScope() != nil || v.failure != "" {
-		ui.Row(c).FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
-			a.debugRegistersTabs(c, p)
+		ui.Row().FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
+			a.debugRegistersTabs(p)
 			if v.failure != "" {
-				ui.Text(c, v.failure).Shrink(1).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger).Ellipsis()
+				ui.Text(v.failure).Shrink(1).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger).Ellipsis()
 			}
 		})
 	}
@@ -138,18 +141,18 @@ func (a *App) debugVariablesView(c ui.C, p *project) {
 		if v.loading {
 			message = t.LoadingVariables
 		}
-		a.panelMessage(c, message, a.colors.Subtle)
+		a.panelMessage(message, a.colors.Subtle)
 		return
 	case v.json:
-		a.debugVariablesJSON(c, p)
+		a.debugVariablesJSON(p)
 	default:
-		a.debugVariablesTree(c, p)
+		a.debugVariablesTree(p)
 	}
-	a.debugVariableEdit(c, p)
-	a.debugVariableBreak(c, p)
+	a.debugVariableEdit(p)
+	a.debugVariableBreak(p)
 }
 
-func (a *App) debugVariablesTree(c ui.C, p *project) {
+func (a *App) debugVariablesTree(p *project) {
 	t := a.text.Debug
 	v := &p.debug.vars
 	if v.tree.Node == nil {
@@ -157,17 +160,17 @@ func (a *App) debugVariablesTree(c ui.C, p *project) {
 		v.tree.RowHeight, v.tree.Indent = debugRowHeight, treelist.Indent
 	}
 	rows := v.flatten()
-	ui.Tree(c, &v.tree, len(rows), v.label, func(i int) {
+	ui.Tree(&v.tree, len(rows), v.label, func(i int) {
 		node := rows[i]
 		if node.moreFor != nil {
-			a.debugVariableStatusRow(c, node, t.LoadingVariables, t.LoadMore)
+			a.debugVariableStatusRow(node, t.LoadingVariables, t.LoadMore)
 			return
 		}
-		a.debugVariableRow(c, p, v.tree.RowID(i), node)
+		a.debugVariableRow(p, v.tree.RowID(i), node)
 	}).Scrollbars().Grow(1).FillWidth()
 	if i, ok := v.tree.Toggled(); ok && i < len(rows) {
 		node := rows[i]
-		c.After(func() {
+		ui.After(func() {
 			if node.expanded {
 				a.collapseDebugNode(p, node)
 			} else {
@@ -177,13 +180,13 @@ func (a *App) debugVariablesTree(c ui.C, p *project) {
 	}
 	if i, ok := v.tree.Chosen(); ok && i < len(rows) {
 		node := rows[i]
-		c.After(func() { a.chooseDebugVariable(p, node) })
+		ui.After(func() { a.chooseDebugVariable(p, node) })
 	}
 }
 
 // debugVariableRow declares one variable as IntelliJ IDEA writes it, "name = {type} value", after
 // an icon that tells a value with children from a plain one. A scope is its name alone.
-func (a *App) debugVariableRow(c ui.C, p *project, row gfx.ID, node *debugVarNode) {
+func (a *App) debugVariableRow(p *project, row gfx.ID, node *debugVarNode) {
 	icon := icons.Variable
 	switch {
 	case node.scope:
@@ -191,24 +194,24 @@ func (a *App) debugVariableRow(c ui.C, p *project, row gfx.ID, node *debugVarNod
 	case node.ref > 0:
 		icon = icons.Braces
 	}
-	ui.Icon(c, icon).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
-	name := ui.Text(c, node.name).Shrink(0).FontSize(12.5).Color(treelist.Text(a.colors.Dark)).Weight(gfx.WeightMedium).LabelFor(row)
-	a.debugVariableMenu(c, name, p, node)
+	ui.Icon(icon).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
+	name := ui.Text(node.name).Shrink(0).FontSize(12.5).Color(treelist.Text(a.colors.Dark)).Weight(gfx.WeightMedium).LabelFor(row)
+	a.debugVariableMenu(name, p, node)
 	if node.scope || (node.value == "" && node.typeName == "") {
 		return
 	}
-	ui.Text(c, "=").Shrink(0).FontSize(12.5).Color(a.colors.Subtle)
+	ui.Text("=").Shrink(0).FontSize(12.5).Color(a.colors.Subtle)
 	if node.typeName != "" {
-		ui.Text(c, "{"+node.typeName+"}").Shrink(0).FontSize(12.5).Color(a.colors.Subtle)
+		ui.Text("{" + node.typeName + "}").Shrink(0).FontSize(12.5).Color(a.colors.Subtle)
 	}
 	if node.value != "" {
-		ui.Text(c, node.value).Shrink(1).FontSize(12.5).Color(a.colors.Text).Ellipsis().Mono()
+		ui.Text(node.value).Shrink(1).FontSize(12.5).Color(a.colors.Text).Ellipsis().Mono()
 	}
 }
 
 // debugVariableStatusRow is the last row of a container that has more children,
 // is loading them or failed: it loads the next page when clicked.
-func (a *App) debugVariableStatusRow(c ui.C, node *debugVarNode, loading, more string) {
+func (a *App) debugVariableStatusRow(node *debugVarNode, loading, more string) {
 	container := node.moreFor.container
 	text, color := more, a.colors.Accent
 	switch {
@@ -217,7 +220,7 @@ func (a *App) debugVariableStatusRow(c ui.C, node *debugVarNode, loading, more s
 	case container.loading:
 		text, color = loading, a.colors.Subtle
 	}
-	ui.Text(c, text).Shrink(1).FontSize(12).Color(color).Ellipsis()
+	ui.Text(text).Shrink(1).FontSize(12).Color(color).Ellipsis()
 }
 
 // chooseDebugVariable selects a row, or loads the next page for the status row.
@@ -235,7 +238,7 @@ func (a *App) chooseDebugVariable(p *project, node *debugVarNode) {
 
 // debugVariablesJSON shows the loaded variables as JSON text. The text is
 // rebuilt only when the tree changed.
-func (a *App) debugVariablesJSON(c ui.C, p *project) {
+func (a *App) debugVariablesJSON(p *project) {
 	v := &p.debug.vars
 	if v.jsonVersion != v.version || v.jsonLines == nil {
 		v.jsonLines = strings.Split(debugJSONText(v.scopes), "\n")
@@ -243,15 +246,15 @@ func (a *App) debugVariablesJSON(c ui.C, p *project) {
 	}
 	lines := v.jsonLines
 	v.jsonList.Label = func(i int) string { return lines[i] }
-	ui.List(c, &v.jsonList, len(lines), func(row ui.ListRow) {
+	ui.List(&v.jsonList, len(lines), func(row ui.ListRow) {
 		row.Element.Height(debugRowHeight).PadX(10).Items(ui.Center)
-		ui.Text(row.C, lines[row.Index]).FontSize(12.5).Color(a.colors.Text).Mono()
+		ui.Text(lines[row.Index]).FontSize(12.5).Color(a.colors.Text).Mono()
 	}).Scrollbars().Label(a.text.Debug.ViewJSON).FillWidth().Grow(1)
 }
 
 // debugVariableEdit declares the field that gives the selected variable a new
 // value. It is shown only for a variable Core would let the user change.
-func (a *App) debugVariableEdit(c ui.C, p *project) {
+func (a *App) debugVariableEdit(p *project) {
 	t, d := a.text.Debug, &p.debug
 	v := &d.vars
 	if !canEditDebugVariable(d, v.selected) || v.json {
@@ -261,34 +264,35 @@ func (a *App) debugVariableEdit(c ui.C, p *project) {
 		v.edit.node = v.selected
 		v.edit.field.SetText(v.selected.value)
 	}
-	ui.Divider(c)
-	ui.Row(c).FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
-		ui.Text(c, v.selected.name).Shrink(0).FontSize(12.5).Color(a.colors.Text).Weight(gfx.WeightMedium)
-		ui.TextField(c, &v.edit.field, t.EditValue, t.EditValue).Grow(1)
-		if ui.Button(c, t.SetValue).Clicked() {
+	ui.Divider()
+	ui.Row().FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
+		ui.Text(v.selected.name).Shrink(0).FontSize(12.5).Color(a.colors.Text).Weight(gfx.WeightMedium)
+		ui.TextField(&v.edit.field, t.EditValue, t.EditValue).Grow(1)
+		if ui.Button(t.SetValue).Primary().Clicked() {
 			node, text := v.selected, v.edit.field.Text()
-			c.After(func() { a.setDebugVariable(p, node, text) })
+			ui.After(func() { a.setDebugVariable(p, node, text) })
 		}
 	})
 }
 
 // debugExceptionsView declares the breakpoints dialog's exception breakpoints: one checkbox per
 // filter the adapter offers. The choice is the user's and outlives the session.
-func (a *App) debugExceptionsView(c ui.C, p *project) {
+func (a *App) debugExceptionsView(p *project) {
 	t, d := a.text.Debug, &p.debug
-	ui.Text(c, t.Exceptions).Color(a.colors.Text).Weight(gfx.WeightMedium)
+	ui.Text(t.Exceptions).Color(a.colors.Text).Weight(gfx.WeightMedium)
 	if d.capabilities == nil || len(d.capabilities.ExceptionBreakpointFilters) == 0 {
-		ui.Text(c, t.NoExceptionFilters).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+		ui.Text(t.NoExceptionFilters).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 		return
 	}
-	ui.Column(c).FillWidth().Gap(4).PadX(8).Children(func() {
+	ui.Column().FillWidth().Gap(4).PadX(8).Children(func() {
 		// The filters are the adapter's own list, which nothing keeps free of repeats.
 		var keys rowkey.Keys
 		for _, filter := range d.capabilities.ExceptionBreakpointFilters {
 			enabled := d.exceptions.exceptionEnabled(filter)
-			if ui.Checkbox(c.Key(keys.Next(filter.Filter)), &enabled, filter.Label).Clicked() {
+			ui.Key(keys.Next(filter.Filter))
+			if ui.Checkbox(&enabled, filter.Label).Clicked() {
 				name, value := filter.Filter, enabled
-				c.After(func() { a.setDebugException(p, name, value) })
+				ui.After(func() { a.setDebugException(p, name, value) })
 			}
 		}
 	})
@@ -297,8 +301,8 @@ func (a *App) debugExceptionsView(c ui.C, p *project) {
 // debugDisassemblyView declares the Disassembly tab: the call stack on the left, as in Threads &
 // Variables, and the instructions of the selected frame beside it. Choosing another frame
 // shows that frame's code.
-func (a *App) debugDisassemblyView(c ui.C, p *project) {
-	a.debugBesideFrames(c, p, "disassembly", func() { a.debugInstructions(c, p) })
+func (a *App) debugDisassemblyView(p *project) {
+	a.debugBesideFrames(p, "disassembly", func() { a.debugInstructions(p) })
 }
 
 // debugInstructions declares the instruction window of the selected frame as IntelliJ IDEA
@@ -306,11 +310,11 @@ func (a *App) debugDisassemblyView(c ui.C, p *project) {
 // shown (see debugStepGranularity), the toolbar's More menu goes back to the current
 // instruction, scrolling to either end loads more code, and a click in the gutter sets or
 // removes an instruction breakpoint, drawn as the editor draws a line breakpoint.
-func (a *App) debugInstructions(c ui.C, p *project) {
+func (a *App) debugInstructions(p *project) {
 	t, d := a.text.Debug, &p.debug
 	w := &d.disassembly
 	if !canDisassemble(d) {
-		a.panelMessage(c, t.NoDisassembly, a.colors.Subtle)
+		a.panelMessage(t.NoDisassembly, a.colors.Subtle)
 		return
 	}
 	if len(w.rows) == 0 && !w.loading && w.failure == "" {
@@ -320,11 +324,12 @@ func (a *App) debugInstructions(c ui.C, p *project) {
 		a.loadDisassembly(p)
 	}
 	if w.failure != "" {
-		ui.Row(c).FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(8).PadX(10).Children(func() {
-			ui.Text(c, w.failure).Shrink(1).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger).Ellipsis()
+		ui.Row().FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(8).PadX(10).Children(func() {
+			ui.Text(w.failure).Shrink(1).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger).Ellipsis()
 			// A failed load is not asked again by itself; this asks once more.
-			if ui.Button(c.Part("disassembly-retry"), i18n.Shared(a.language(), "desktop.debug.disassemblyRetry")).Small().Outline().Disabled(w.loading).Clicked() {
-				c.After(func() {
+			ui.Part("disassembly-retry")
+			if ui.Button(i18n.Shared(a.language(), "desktop.debug.disassemblyRetry")).Small().Outline().Disabled(w.loading).Clicked() {
+				ui.After(func() {
 					a.performed("debug.disassembly.retry", surfaceButton)
 					a.retryDisassembly(p)
 				})
@@ -333,7 +338,7 @@ func (a *App) debugInstructions(c ui.C, p *project) {
 	}
 	if len(w.rows) == 0 {
 		if w.loading {
-			a.panelMessage(c, t.LoadingVariables, a.colors.Subtle)
+			a.panelMessage(t.LoadingVariables, a.colors.Subtle)
 		}
 		return
 	}
@@ -345,7 +350,7 @@ func (a *App) debugInstructions(c ui.C, p *project) {
 	execution := a.colors.Accent
 	execution.Alpha *= debugExecutionAlpha
 	w.list.Label = func(i int) string { return rows[i].Address + " " + rows[i].Instruction }
-	ui.List(c, &w.list, len(rows), func(row ui.ListRow) {
+	ui.List(&w.list, len(rows), func(row ui.ListRow) {
 		instruction := rows[row.Index]
 		current := strings.EqualFold(strings.TrimSpace(instruction.Address), strings.TrimSpace(w.anchor))
 		element := row.Element.Height(debugRowHeight).PadSides(0, 10, 0, 4).Items(ui.Center).Gap(10)
@@ -353,17 +358,17 @@ func (a *App) debugInstructions(c ui.C, p *project) {
 			element.Background(execution)
 		}
 		if breakpoints {
-			a.debugInstructionGutter(row.C, p, instruction.Address)
+			a.debugInstructionGutter(p, instruction.Address)
 		}
-		ui.Text(row.C, instruction.Address).Shrink(0).FontSize(12).Color(a.colors.Subtle).Mono()
+		ui.Text(instruction.Address).Shrink(0).FontSize(12).Color(a.colors.Subtle).Mono()
 		if instruction.Symbol != "" {
-			ui.Text(row.C, instruction.Symbol).Shrink(0).FontSize(12).Color(a.colors.Accent)
+			ui.Text(instruction.Symbol).Shrink(0).FontSize(12).Color(a.colors.Accent)
 		}
-		ui.Text(row.C, instruction.Instruction).Grow(1).Shrink(1).FontSize(12.5).Color(a.colors.Text).Mono().Ellipsis()
+		ui.Text(instruction.Instruction).Grow(1).Shrink(1).FontSize(12.5).Color(a.colors.Text).Mono().Ellipsis()
 		if instruction.SourcePath != "" && instruction.Line != nil {
-			ui.Text(row.C, debugFileName(instruction.SourcePath)+":"+strconv.FormatInt(*instruction.Line, 10)).Shrink(0).FontSize(11.5).Color(a.colors.Subtle)
+			ui.Text(debugFileName(instruction.SourcePath) + ":" + strconv.FormatInt(*instruction.Line, 10)).Shrink(0).FontSize(11.5).Color(a.colors.Subtle)
 		}
-		a.debugInstructionMenu(row.C, row.Element, p, instruction)
+		a.debugInstructionMenu(row.Element, p, instruction)
 	}).Scrollbars().Label(t.Disassembly).FillWidth().Grow(1)
 }
 
@@ -371,7 +376,7 @@ func (a *App) debugInstructions(c ui.C, p *project) {
 // the dot the editor's gutter draws for a line breakpoint: filled while the instruction has a
 // breakpoint, an outline while the breakpoints are muted, and a faint dot under the pointer
 // where a click would set one. A click sets or removes the breakpoint.
-func (a *App) debugInstructionGutter(c ui.C, p *project, address string) {
+func (a *App) debugInstructionGutter(p *project, address string) {
 	d := &p.debug
 	lang := a.language()
 	index := slices.IndexFunc(d.instructionBreakpoints, func(b core.DebugInstructionBreakpoint) bool {
@@ -381,11 +386,11 @@ func (a *App) debugInstructionGutter(c ui.C, p *project, address string) {
 	if index >= 0 {
 		label = i18n.Shared(lang, "debugger.disassembly.removeBreakpoint")
 	}
-	k := c.Part("insn-bp")
+	ui.Part("insn-bp")
 	// The dot is the target; its pointer region reaches the whole gutter cell of the row.
 	reach := float32(debugRowHeight-debugGutterDot) / 2
-	dot := ui.Column(k).Width(debugGutterDot).Height(debugGutterDot).Shrink(0).Radius(debugGutterDot/2).
-		HitWith(ui.ID(k), label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
+	dot := ui.Column().Width(debugGutterDot).Height(debugGutterDot).Shrink(0).Radius(debugGutterDot/2).
+		HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
 		HitOutset(reach, 4, reach, 4)
 	color := a.theme.Danger
 	switch {
@@ -399,7 +404,7 @@ func (a *App) debugInstructionGutter(c ui.C, p *project, address string) {
 		dot.Background(color)
 	}
 	if dot.Clicked() {
-		c.After(func() {
+		ui.After(func() {
 			a.performed("debug.instruction.toggleBreakpoint", surfaceButton)
 			a.toggleInstructionBreakpoint(p, address)
 		})

@@ -8,53 +8,58 @@ import (
 
 // ideAPIPage is the IDE Connection page: one project's connection, its two grants and the
 // client configuration to copy. Grants stay fixed while the connection is on.
-func (w *window) ideAPIPage(c ui.C) {
+func (w *window) ideAPIPage() {
 	loader := w.ctrl.opts.IDEAPI
 	st := loader.State()
 	text := &w.text.IDEAPI
 	p := &w.pal
-	w.pageScroll(c, pageIDEAPI, func() {
-		ui.Wrap(c, text.Intro).FontSize(12).Color(p.muted)
-		w.card(c, text.Project, "", func() {
-			ui.Column(c).FillWidth().Gap(8).Children(func() {
+	w.pageScroll(pageIDEAPI, func() {
+		ui.Wrap(text.Intro).FontSize(12).Color(p.muted)
+		w.card(text.Project, "", func() {
+			ui.Column().FillWidth().Gap(8).Children(func() {
 				if !st.HasProject {
-					ui.Wrap(c, text.NoProject).FontSize(12).Color(p.muted)
+					ui.Wrap(text.NoProject).FontSize(12).Color(p.muted)
 					return
 				}
 				if st.HelperMissing {
-					ui.Wrap(c, text.HelperMissing).FontSize(12).Color(p.muted)
+					ui.Wrap(text.HelperMissing).FontSize(12).Color(p.muted)
 				}
 				status := text.StatusDisabled
 				if st.Enabled {
 					status = text.StatusEnabled
 				}
-				ui.Text(c, status).FontSize(12).Weight(gfx.WeightSemibold).Color(p.muted)
+				ui.Text(status).FontSize(12).Weight(gfx.WeightSemibold).Color(p.muted)
 				// Each switch writes the click into its copy only once Changed is read.
 				configure := st.Configure
-				if ui.Switch(c.Key("configure"), &configure, text.AllowConfigure).Disabled(st.Enabled).Changed() {
-					c.After(func() { loader.Allow(configure, st.Execute) })
+				ui.Key("configure")
+				if ui.Switch(&configure, text.AllowConfigure).Disabled(st.Enabled).Changed() {
+					ui.After(func() { loader.Allow(configure, st.Execute) })
 				}
-				ui.Wrap(c, text.AllowConfigureHelp).FontSize(12).Color(p.muted)
+				ui.Wrap(text.AllowConfigureHelp).FontSize(12).Color(p.muted)
 				execute := st.Execute
-				if ui.Switch(c.Key("execute"), &execute, text.AllowExecute).Disabled(st.Enabled).Changed() {
-					c.After(func() { loader.Allow(st.Configure, execute) })
+				ui.Key("execute")
+				if ui.Switch(&execute, text.AllowExecute).Disabled(st.Enabled).Changed() {
+					ui.After(func() { loader.Allow(st.Configure, execute) })
 				}
-				ui.Wrap(c, text.AllowExecuteHelp).FontSize(12).Color(p.muted)
-				ui.Wrap(c, text.GrantsFixed).FontSize(12).Color(p.muted)
-				ui.Row(c).Gap(8).Children(func() {
+				ui.Wrap(text.AllowExecuteHelp).FontSize(12).Color(p.muted)
+				ui.Wrap(text.GrantsFixed).FontSize(12).Color(p.muted)
+				ui.Row().Gap(8).Children(func() {
+					ui.Key("enable")
 					if st.Enabled {
-						if ui.Button(c.Key("disable"), text.Disable).Outline().Clicked() {
-							c.After(func() { loader.Disable() })
+						ui.Key("disable")
+						if ui.Button(text.Disable).Outline().Clicked() {
+							ui.After(func() { loader.Disable() })
 						}
-					} else if ui.Button(c.Key("enable"), text.Enable).Disabled(st.HelperMissing).Clicked() {
-						c.After(func() { loader.Enable(st.Configure, st.Execute) })
+					} else if ui.Button(text.Enable).Primary().Disabled(st.HelperMissing).Clicked() {
+						ui.After(func() { loader.Enable(st.Configure, st.Execute) })
 					}
-					if ui.Button(c.Key("copy"), text.CopyConfiguration).Outline().Disabled(!st.Enabled).Clicked() {
-						c.After(func() { loader.CopyConfiguration() })
+					ui.Key("copy")
+					if ui.Button(text.CopyConfiguration).Outline().Disabled(!st.Enabled).Clicked() {
+						ui.After(func() { loader.CopyConfiguration() })
 					}
 				})
 				if st.Error != "" {
-					ui.Wrap(c, i18n.IDEAPIFailed(w.marketLanguage(), st.Error)).FontSize(12).Color(p.muted)
+					ui.Wrap(i18n.IDEAPIFailed(w.marketLanguage(), st.Error)).FontSize(12).Color(p.muted)
 				}
 			})
 		})

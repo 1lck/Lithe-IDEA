@@ -81,71 +81,75 @@ func (w *window) libraryTabName(tab libraryTab) string {
 
 // libraryPage is the Library page: what keeps agents out of it, then the category the sidebar
 // shows.
-func (w *window) libraryPage(c ui.C) {
+func (w *window) libraryPage() {
 	l := &w.model.library
 	if l.err != "" {
-		w.errorBanner(c.Part("error"), l.err, w.model.loadLibrary)
+		ui.Part("error")
+		w.errorBanner(l.err, w.model.loadLibrary)
 	}
 	if l.notice != "" {
-		w.noticeBanner(c.Part("notice"), l.notice, func() { l.notice = "" })
+		ui.Part("notice")
+		w.noticeBanner(l.notice, func() { l.notice = "" })
 	}
 	if !l.answered {
 		if l.loading {
-			w.skeleton(c, 4, libraryRowHeight)
+			w.skeleton(4, libraryRowHeight)
 		}
 		return
 	}
 	if len(l.view.Agents) == 0 {
-		w.aside(c, i18n.Shared(w.lang, "desktop.aiWindow.library.noAgents"))
+		w.aside(i18n.Shared(w.lang, "desktop.aiWindow.library.noAgents"))
 	} else {
-		w.agentNotes(c)
+		w.agentNotes()
 	}
 	documents, isDocuments := tabDocuments(l.tab)
 	switch {
 	case isDocuments:
-		w.documentsTab(c, documents)
+		w.documentsTab(documents)
 	case l.tab == libraryServers:
-		w.serversTab(c)
+		w.serversTab()
 	case l.tab == librarySkills:
-		w.skillsTab(c)
+		w.skillsTab()
 	case l.tab == libraryHooks:
-		w.hooksTab(c)
+		w.hooksTab()
 	case l.tab == libraryEnvironment:
-		w.environmentTab(c)
+		w.environmentTab()
 	default:
-		w.instructionsTab(c)
+		w.instructionsTab()
 	}
 }
 
 // libraryHeaderTools is the button that shows the library's own folder in the system's file
 // manager: the directory Core keeps library.json, the library's skills and the backups of its
 // changes in, as its read gives it.
-func (w *window) libraryHeaderTools(c ui.C) {
+func (w *window) libraryHeaderTools() {
 	directory := w.model.library.view.Directory
 	if directory == "" || w.model.opts.Reveal == nil {
 		return
 	}
 	label := i18n.Shared(w.lang, "desktop.aiWindow.library.openFolder")
-	if w.iconButton(c.Part("folder"), icons.FolderOpen, label, false) {
-		c.After(func() { w.model.reveal(directory) })
+	ui.Part("folder")
+	if w.iconButton(icons.FolderOpen, label, false) {
+		ui.After(func() { w.model.reveal(directory) })
 	}
 }
 
 // noticeBanner says why the latest change failed, by its code, with a button that puts it away.
-func (w *window) noticeBanner(c ui.C, code string, dismiss func()) {
+func (w *window) noticeBanner(code string, dismiss func()) {
 	p := &w.pal
-	ui.Row(c).FillWidth().PadSides(6, 6, 6, 12).Gap(8).Radius(10).Background(p.redSoft).Items(ui.Center).Children(func() {
-		ui.Icon(c, icons.CircleAlert).Size(14, 14).Color(p.red).Shrink(0)
-		ui.Wrap(c, w.failureText(code)).FontSize(12).Color(p.fg).Grow(1).Shrink(1).MinWidth(0)
-		if w.iconButton(c.Part("dismiss"), icons.X, i18n.Shared(w.lang, "desktop.aiWindow.dismiss"), false) {
-			c.After(dismiss)
+	ui.Row().FillWidth().PadSides(6, 6, 6, 12).Gap(8).Radius(10).Background(p.redSoft).Items(ui.Center).Children(func() {
+		ui.Icon(icons.CircleAlert).Size(14, 14).Color(p.red).Shrink(0)
+		ui.Wrap(w.failureText(code)).FontSize(12).Color(p.fg).Grow(1).Shrink(1).MinWidth(0)
+		ui.Part("dismiss")
+		if w.iconButton(icons.X, i18n.Shared(w.lang, "desktop.aiWindow.dismiss"), false) {
+			ui.After(dismiss)
 		}
 	})
 }
 
 // agentNotes name the agents the page cannot change: those whose plugin does not ask to, and
 // those whose files could not be read.
-func (w *window) agentNotes(c ui.C) {
+func (w *window) agentNotes() {
 	var ungranted, unread []string
 	for _, agent := range w.model.library.view.Agents {
 		switch {
@@ -157,16 +161,16 @@ func (w *window) agentNotes(c ui.C) {
 	}
 	separator := i18n.Shared(w.lang, "desktop.aiWindow.library.separator")
 	if len(ungranted) > 0 {
-		w.aside(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.notGranted", map[string]string{"agents": strings.Join(ungranted, separator)}))
+		w.aside(i18n.SharedFormat(w.lang, "desktop.aiWindow.library.notGranted", map[string]string{"agents": strings.Join(ungranted, separator)}))
 	}
 	if len(unread) > 0 {
-		w.aside(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.unread", map[string]string{"agents": strings.Join(unread, separator)}))
+		w.aside(i18n.SharedFormat(w.lang, "desktop.aiWindow.library.unread", map[string]string{"agents": strings.Join(unread, separator)}))
 	}
 }
 
 // aside is a faint sentence between the page's sections.
-func (w *window) aside(c ui.C, text string) {
-	ui.Wrap(c, text).FontSize(11.5).Color(w.pal.faint).LineHeight(17).FillWidth().PadX(2)
+func (w *window) aside(text string) {
+	ui.Wrap(text).FontSize(11.5).Color(w.pal.faint).LineHeight(17).FillWidth().PadX(2)
 }
 
 // libraryName is the name of a library agent: the catalog's, else the one Core answered.
@@ -189,46 +193,46 @@ func (w *window) agentLabel(key string) string {
 }
 
 // glyph is the tile an item's icon sits on at the start of its row.
-func (w *window) glyph(c ui.C, icon gfx.Icon) {
+func (w *window) glyph(icon gfx.Icon) {
 	p := &w.pal
-	ui.Row(c).Size(glyphSize, glyphSize).Shrink(0).Radius(8).Background(p.pill).Center().Children(func() {
-		ui.Icon(c, icon).Size(16, 16).Color(p.fg2).Shrink(0)
+	ui.Row().Size(glyphSize, glyphSize).Shrink(0).Radius(8).Background(p.pill).Center().Children(func() {
+		ui.Icon(icon).Size(16, 16).Color(p.fg2).Shrink(0)
 	})
 }
 
 // itemGlyph is the tile an item's icon sits on at the start of its row on the servers, skills and
 // hooks tabs.
-func (w *window) itemGlyph(c ui.C, icon gfx.Icon) {
+func (w *window) itemGlyph(icon gfx.Icon) {
 	p := &w.pal
-	ui.Row(c).Size(itemGlyphSize, itemGlyphSize).Shrink(0).Radius(7).Background(p.pill).Center().Children(func() {
-		ui.Icon(c, icon).Size(14, 14).Color(p.fg2).Shrink(0)
+	ui.Row().Size(itemGlyphSize, itemGlyphSize).Shrink(0).Radius(7).Background(p.pill).Center().Children(func() {
+		ui.Icon(icon).Size(14, 14).Color(p.fg2).Shrink(0)
 	})
 }
 
 // rowTag is a tag on an item's row, smaller than a page's.
-func (w *window) rowTag(c ui.C, text string, tone tagTone) ui.Box {
-	return w.taggedAt(c, text, tone, false, itemTagHeight, 10.5)
+func (w *window) rowTag(text string, tone tagTone) ui.Box {
+	return w.taggedAt(text, tone, false, itemTagHeight, 10.5)
 }
 
 // rowCodeTag is a tag on an item's row whose text is typed as code.
-func (w *window) rowCodeTag(c ui.C, text string, tone tagTone) ui.Box {
-	return w.taggedAt(c, text, tone, true, itemTagHeight, 10.5)
+func (w *window) rowCodeTag(text string, tone tagTone) ui.Box {
+	return w.taggedAt(text, tone, true, itemTagHeight, 10.5)
 }
 
 // itemText is an item's name over the line under it: the name in the page's type, set off by
 // weight, then the tags tags declares, and the line, a command or a path in a fixed-width type when
 // mono.
-func (w *window) itemText(c ui.C, name string, tags func(), sub string, mono bool) {
+func (w *window) itemText(name string, tags func(), sub string, mono bool) {
 	p := &w.pal
-	ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-		ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-			ui.Text(c, name).FontSize(13.5).Weight(gfx.WeightSemibold).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
+	ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+		ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+			ui.Text(name).FontSize(13.5).Weight(gfx.WeightSemibold).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
 			if tags != nil {
 				tags()
 			}
 		})
 		if sub != "" {
-			line := ui.Text(c, sub).FontSize(12).Color(p.muted).Ellipsis().FillWidth()
+			line := ui.Text(sub).FontSize(12).Color(p.muted).Ellipsis().FillWidth()
 			if mono {
 				line.Mono().FontSize(11)
 			}
@@ -237,9 +241,9 @@ func (w *window) itemText(c ui.C, name string, tags func(), sub string, mono boo
 }
 
 // field is a labelled control of a dialog or an editor: the label over what control declares.
-func (w *window) field(c ui.C, label string, control func()) {
-	ui.Column(c).FillWidth().Gap(5).Children(func() {
-		ui.Text(c, label).FontSize(11.5).Weight(gfx.WeightMedium).Color(w.pal.fg2)
+func (w *window) field(label string, control func()) {
+	ui.Column().FillWidth().Gap(5).Children(func() {
+		ui.Text(label).FontSize(11.5).Weight(gfx.WeightMedium).Color(w.pal.fg2)
 		control()
 	})
 }
@@ -468,111 +472,122 @@ func (w *window) serverFieldNames(fields []string) string {
 
 // serversTab keeps the library's MCP servers, each with its agents' switches, then lists the
 // servers agents hold that the library does not.
-func (w *window) serversTab(c ui.C) {
+func (w *window) serversTab() {
 	l := &w.model.library
 	servers := l.view.Library.MCPServers
-	w.intro(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.intro"))
+	w.intro(i18n.Shared(w.lang, "desktop.aiWindow.library.servers.intro"))
 	add := func() {
 		label := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.add")
-		if w.textButton(c.Part("add"), label, icons.Plus, buttonAction, len(servers) >= maxLibraryItems) {
-			c.After(func() { w.model.openServer("") })
+		ui.Part("add")
+		if w.textButton(label, icons.Plus, buttonAction, len(servers) >= maxLibraryItems) {
+			ui.After(func() { w.model.openServer("") })
 		}
 	}
 	if len(servers) == 0 {
-		w.empty(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.emptyTitle"),
+		w.empty(i18n.Shared(w.lang, "desktop.aiWindow.library.servers.emptyTitle"),
 			i18n.Shared(w.lang, "desktop.aiWindow.library.servers.emptyText"), add)
 	} else {
 		shown := l.shownServers()
-		w.libraryFilterBar(c)
+		w.libraryFilterBar()
 		// The processes of the servers Core starts on this computer, whoever started them.
 		actions := func() {
 			if l.hasStdioServer() {
 				label := i18n.Shared(w.lang, "desktop.aiWindow.library.processes.open")
-				if w.textButton(c.Part("processes"), label, icons.Cpu, buttonGhost, false) {
-					c.After(w.model.openServerProcesses)
+				ui.Part("processes")
+				if w.textButton(label, icons.Cpu, buttonGhost, false) {
+					ui.After(w.model.openServerProcesses)
 				}
 			}
 			add()
 		}
-		w.itemsHead(c, libraryServers, i18n.Shared(w.lang, "desktop.aiWindow.library.inLibrary"), libraryShown(len(shown), len(servers), l.filtered()), actions)
+		w.itemsHead(libraryServers, i18n.Shared(w.lang, "desktop.aiWindow.library.inLibrary"), libraryShown(len(shown), len(servers), l.filtered()), actions)
 		if len(shown) == 0 {
-			w.noMatches(c)
+			w.noMatches()
 		} else {
-			w.card(c).Children(func() {
+			w.card().Children(func() {
 				for i, server := range shown {
-					ui.Column(c.Key(server.Name)).FillWidth().Children(func() {
+					ui.Key(server.Name)
+					ui.Column().FillWidth().Children(func() {
 						if i > 0 {
-							w.rule(c)
+							w.rule()
 						}
-						w.serverRow(c, server)
+						w.serverRow(server)
 					})
 				}
 			})
 		}
 	}
-	w.foundServers(c)
+	w.foundServers()
 }
 
 // itemOpen is the part of a library row a click on which edits the item: its icon, name and the
 // line under it.
-func (w *window) itemOpen(c ui.C, label string) ui.Box {
-	return ui.ButtonBase(c, label).Grow(1).Shrink(1).MinWidth(0).Height(itemRowHeight - 8).PadX(6).Gap(10).
+func (w *window) itemOpen(label string) ui.Box {
+	return ui.ButtonBase(label).Grow(1).Shrink(1).MinWidth(0).Height(itemRowHeight - 8).PadX(6).Gap(10).
 		Items(ui.Center).Radius(8).Hover(ui.Look{}.Background(w.pal.card2)).Focus(w.focusRing())
 }
 
 // serverRow is a library server's row: a click on it or its pencil edits it, its switches put it
 // in agents or take it out, and the bin removes it. The checkbox, the pencil and the bin show while
 // the pointer or the keyboard is on the row; they keep their room, so the row does not move.
-func (w *window) serverRow(c ui.C, server agents.LibraryServer) {
+func (w *window) serverRow(server agents.LibraryServer) {
 	l := &w.model.library
 	name := server.Name
 	item := "server:" + name
-	row := hoverRow(c, ui.Row(c).FillWidth().Height(itemRowHeight).Shrink(0).PadSides(0, 10, 0, itemInset).Gap(10).Items(ui.Center))
+	row := hoverRow(ui.Row().FillWidth().Height(itemRowHeight).Shrink(0).PadSides(0, 10, 0, itemInset).Gap(10).Items(ui.Center))
 	row.Children(func() {
-		w.pickBox(c, libraryServers, name, name, false)
+		w.pickBox(libraryServers, name, name, false)
 		label := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.edit", map[string]string{"name": name})
-		open := w.itemOpen(c.Part("open"), name)
+		ui.Part("open")
+		open := w.itemOpen(name)
 		open.Children(func() {
-			w.itemGlyph(c, serverIcon(server.Transport))
+			w.itemGlyph(serverIcon(server.Transport))
 			// The user's note says what the server is for better than its command line does.
 			sub, mono := w.serverLine(server.Transport, server.Command, server.Args, server.URL), true
 			if server.Note != "" {
 				sub, mono = firstLine(server.Note), false
 			}
-			w.itemText(c, name, func() {
-				w.rowTag(c, w.transportName(server.Transport), tagFaint)
+			w.itemText(name, func() {
+				w.rowTag(w.transportName(server.Transport), tagFaint)
 				if server.Off() {
-					w.rowTag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.off"), tagFaint)
+					w.rowTag(i18n.Shared(w.lang, "desktop.aiWindow.library.servers.off"), tagFaint)
 				}
 				if server.ValuesMissing() {
-					w.tipTag(c.Part("missing"), i18n.Shared(w.lang, "desktop.aiWindow.library.servers.valuesMissing"),
+					ui.Part("missing")
+					w.tipTag(i18n.Shared(w.lang, "desktop.aiWindow.library.servers.valuesMissing"),
 						i18n.Shared(w.lang, "desktop.aiWindow.library.servers.valuesMissingInLibrary"), tagWarn)
 				}
 			}, sub, mono)
 		})
 		on := !server.Off()
 		switchLabel := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.switch", map[string]string{"name": name})
-		if w.toggle(c.Part("switch"), &on, switchLabel, l.busy(item)) {
-			c.After(func() { w.model.switchServer(name, on) })
+		ui.Part("switch")
+		if w.toggle(&on, switchLabel, l.busy(item)) {
+			ui.After(func() { w.model.switchServer(name, on) })
 		}
-		w.chips(c.Part("agents"), categoryServers, name, item, l.view.States.MCPServers[name], func(agent, state string) {
+		ui.Part("agents")
+		w.chips(categoryServers, name, item, l.view.States.MCPServers[name], func(agent, state string) {
 			w.serverChip(name, agent, state)
 		})
 		var check, edit, remove ui.Box
-		reveal(c.Part("actions"), row).Children(func() {
+		ui.Part("actions")
+		reveal(row).Children(func() {
 			checkLabel := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.check.button", map[string]string{"name": name})
-			check = w.rowButton(c.Part("check"), icons.Zap, checkLabel, l.busy(item))
-			edit = w.rowButton(c.Part("edit"), icons.Pencil, label, false)
-			remove = w.rowButton(c.Part("remove"), icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), l.busy(item))
+			ui.Part("check")
+			check = w.rowButton(icons.Zap, checkLabel, l.busy(item))
+			ui.Part("edit")
+			edit = w.rowButton(icons.Pencil, label, false)
+			ui.Part("remove")
+			remove = w.rowButton(icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), l.busy(item))
 		})
 		if check.Clicked() {
-			c.After(func() { w.model.checkServer(name) })
+			ui.After(func() { w.model.checkServer(name) })
 		}
 		if open.Clicked() || edit.Clicked() {
-			c.After(func() { w.model.openServer(name) })
+			ui.After(func() { w.model.openServer(name) })
 		}
 		if remove.Clicked() {
-			c.After(func() { w.askRemoveServer(name) })
+			ui.After(func() { w.askRemoveServer(name) })
 		}
 	})
 }
@@ -630,36 +645,39 @@ func (w *window) removeText(agentNames string) string {
 // instructionsTab edits the shared instruction sets, each with its own switch and the agents it
 // applies to, lists what the latest save did to each agent's file, then lists the agents with an
 // instruction file, each with whether it follows the library and the text only it gets.
-func (w *window) instructionsTab(c ui.C) {
+func (w *window) instructionsTab() {
 	l := &w.model.library
 	d := &l.draft
-	w.intro(c, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.intro"))
+	w.intro(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.intro"))
 	chord, _ := keymap.Parse(ui.Primary, "s")
 	note := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.instructions.note", map[string]string{"shortcut": shortcuts.Keycaps(chord)})
-	w.sectionHead(c, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.shared"), note, func() {
+	w.sectionHead(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.shared"), note, func() {
 		label := i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.newSet")
-		if w.textButton(c.Part("newSet"), label, icons.Plus, buttonAction, len(d.sets) >= maxInstructionSets || l.saving) {
-			c.After(w.model.newSet)
+		ui.Part("newSet")
+		if w.textButton(label, icons.Plus, buttonAction, len(d.sets) >= maxInstructionSets || l.saving) {
+			ui.After(w.model.newSet)
 		}
 	})
 	if len(d.sets) == 0 {
-		w.empty(c, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.emptyTitle"),
+		w.empty(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.emptyTitle"),
 			i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.emptyText"), nil)
 	} else {
-		w.card(c).Children(func() {
+		w.card().Children(func() {
 			for i, set := range d.sets {
-				ui.Column(c.Key(set.ID)).FillWidth().Children(func() {
+				ui.Key(set.ID)
+				ui.Column().FillWidth().Children(func() {
 					if i > 0 {
-						w.rule(c)
+						w.rule()
 					}
-					w.setRow(c, set)
+					w.setRow(set)
 				})
 			}
 		})
 	}
 
 	if len(l.synced) > 0 {
-		w.syncedList(c.Part("synced"))
+		ui.Part("synced")
+		w.syncedList()
 	}
 
 	var following []agents.LibraryAgent
@@ -668,19 +686,20 @@ func (w *window) instructionsTab(c ui.C) {
 			following = append(following, agent)
 		}
 	}
-	w.sectionHead(c, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.agents"),
+	w.sectionHead(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.agents"),
 		i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.agentsNote"), nil)
 	if len(following) == 0 {
-		w.aside(c, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.noAgents"))
+		w.aside(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.noAgents"))
 		return
 	}
-	w.card(c).Children(func() {
+	w.card().Children(func() {
 		for i, agent := range following {
-			ui.Column(c.Key(agent.Agent)).FillWidth().Children(func() {
+			ui.Key(agent.Agent)
+			ui.Column().FillWidth().Children(func() {
 				if i > 0 {
-					w.rule(c)
+					w.rule()
 				}
-				w.instructionAgent(c, agent)
+				w.instructionAgent(agent)
 			})
 		}
 	})
@@ -714,7 +733,7 @@ func (w *window) scopeText(set *agents.InstructionSet) (string, tagTone) {
 
 // setRow is an instruction set's row: its switch, its name over its first line with the agents it
 // applies to, and, open, its editor.
-func (w *window) setRow(c ui.C, set *agents.InstructionSet) {
+func (w *window) setRow(set *agents.InstructionSet) {
 	p := &w.pal
 	l := &w.model.library
 	id := set.ID
@@ -723,34 +742,36 @@ func (w *window) setRow(c ui.C, set *agents.InstructionSet) {
 	if name == "" {
 		name = i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.untitled")
 	}
-	ui.Row(c).FillWidth().Height(libraryRowHeight).Shrink(0).PadSides(0, 10, 0, 16).Gap(10).Items(ui.Center).Children(func() {
-		w.toggle(c.Part("on"), &set.On, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.instructions.turnOn", map[string]string{"name": name}), l.saving)
-		row := ui.ButtonBase(c.Part("open"), name).Grow(1).Shrink(1).MinWidth(0).Height(libraryRowHeight - 10).PadX(8).Gap(10).
+	ui.Row().FillWidth().Height(libraryRowHeight).Shrink(0).PadSides(0, 10, 0, 16).Gap(10).Items(ui.Center).Children(func() {
+		ui.Part("on")
+		w.toggle(&set.On, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.instructions.turnOn", map[string]string{"name": name}), l.saving)
+		ui.Part("open")
+		row := ui.ButtonBase(name).Grow(1).Shrink(1).MinWidth(0).Height(libraryRowHeight - 10).PadX(8).Gap(10).
 			Items(ui.Center).Radius(8).Hover(ui.Look{}.Background(p.card2)).Focus(w.focusRing())
 		row.Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-					ui.Text(c, name).FontSize(13).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
+			ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
+				ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+					ui.Text(name).FontSize(13).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
 					scope, tone := w.scopeText(set)
-					w.tag(c, scope, tone)
+					w.tag(scope, tone)
 					if l.setChanged(set) {
-						w.tag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.notSaved"), tagWarn)
+						w.tag(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.notSaved"), tagWarn)
 					}
 				})
 				if preview := firstLine(set.Text); preview != "" {
-					ui.Text(c, preview).FontSize(11.5).Color(p.muted).Ellipsis().FillWidth()
+					ui.Text(preview).FontSize(11.5).Color(p.muted).Ellipsis().FillWidth()
 				} else {
-					ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.emptySet")).FontSize(11.5).Color(p.faint).Ellipsis().FillWidth()
+					ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.emptySet")).FontSize(11.5).Color(p.faint).Ellipsis().FillWidth()
 				}
 			})
 			chevron := icons.ChevronRight
 			if open {
 				chevron = icons.ChevronDown
 			}
-			ui.Icon(c, chevron).Size(14, 14).Color(p.faint).Shrink(0)
+			ui.Icon(chevron).Size(14, 14).Color(p.faint).Shrink(0)
 		})
 		if row.Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				if l.openSet == id {
 					l.openSet = ""
 				} else {
@@ -761,41 +782,48 @@ func (w *window) setRow(c ui.C, set *agents.InstructionSet) {
 		}
 	})
 	if open {
-		w.setEditor(c.Part("editor"), set)
+		ui.Part("editor")
+		w.setEditor(set)
 	}
 }
 
 // setEditor edits an open set: its name, its text, the agents it applies to, and the button that
 // removes it, which asks once more in place.
-func (w *window) setEditor(c ui.C, set *agents.InstructionSet) {
+func (w *window) setEditor(set *agents.InstructionSet) {
 	p := &w.pal
 	l := &w.model.library
 	id := set.ID
-	ui.Column(c).FillWidth().PadSides(4, 14, 14, openIndent).Gap(10).Background(p.card2).Children(func() {
+	ui.Column().FillWidth().PadSides(4, 14, 14, openIndent).Gap(10).Background(p.card2).Children(func() {
 		nameLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.setName")
-		w.field(c, nameLabel, func() {
-			ui.TextField(c.Part("name"), &set.Name, nameLabel, "").FillWidth().Disabled(l.saving)
+		w.field(nameLabel, func() {
+			ui.Part("name")
+			ui.TextField(&set.Name, nameLabel, "").FillWidth().Disabled(l.saving)
 		})
 		textLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.setText")
-		w.field(c, textLabel, func() {
-			ui.TextArea(c.Part("text"), &set.Text, textLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.setTextPlaceholder")).
+		w.field(textLabel, func() {
+			ui.Part("text")
+			ui.TextArea(&set.Text, textLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.setTextPlaceholder")).
 				FillWidth().Height(220).FontSize(12.5).Disabled(l.saving)
 		})
-		w.scopeField(c.Part("scope"), set)
-		ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
-			ui.Spacer(c)
+		ui.Part("scope")
+		w.scopeField(set)
+		ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
+			ui.Spacer()
 			if l.removingSet != id {
-				if w.textButton(c.Part("remove"), i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.removeSet"), icons.Trash2, buttonDanger, l.saving) {
-					c.After(func() { l.removingSet = id })
+				ui.Part("remove")
+				if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.removeSet"), icons.Trash2, buttonDanger, l.saving) {
+					ui.After(func() { l.removingSet = id })
 				}
 				return
 			}
-			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.removeSetAsk")).FontSize(12).Color(p.fg2).Shrink(1).Ellipsis()
-			if w.textButton(c.Part("cancel"), i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, false) {
-				c.After(func() { l.removingSet = "" })
+			ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.removeSetAsk")).FontSize(12).Color(p.fg2).Shrink(1).Ellipsis()
+			ui.Part("cancel")
+			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, false) {
+				ui.After(func() { l.removingSet = "" })
 			}
-			if w.textButton(c.Part("confirmRemove"), i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), gfx.Icon{}, buttonDangerFill, l.saving) {
-				c.After(func() { w.model.removeSet(id) })
+			ui.Part("confirmRemove")
+			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), gfx.Icon{}, buttonDangerFill, l.saving) {
+				ui.After(func() { w.model.removeSet(id) })
 			}
 		})
 	})
@@ -803,9 +831,9 @@ func (w *window) setEditor(c ui.C, set *agents.InstructionSet) {
 
 // choiceButton is one choice among a few, set in a wrapping row: its words after an icon when it
 // has one, lit while chosen. It reports a click.
-func (w *window) choiceButton(c ui.C, icon gfx.Icon, label string, chosen, disabled bool) bool {
+func (w *window) choiceButton(icon gfx.Icon, label string, chosen, disabled bool) bool {
 	p := &w.pal
-	button := ui.ButtonBase(c, label).Height(28).Shrink(0).PadX(9).Gap(6).Radius(7).Items(ui.Center).
+	button := ui.ButtonBase(label).Height(28).Shrink(0).PadX(9).Gap(6).Radius(7).Items(ui.Center).
 		Focus(w.focusRing()).Disabled(disabled)
 	ink := p.fg2
 	if chosen {
@@ -819,11 +847,11 @@ func (w *window) choiceButton(c ui.C, icon gfx.Icon, label string, chosen, disab
 	}
 	button.Children(func() {
 		if hasIcon(icon) {
-			ui.Icon(c, icon).Size(14, 14).Color(ink).Shrink(0)
+			ui.Icon(icon).Size(14, 14).Color(ink).Shrink(0)
 		}
-		ui.Text(c, label).FontSize(12).Color(ink)
+		ui.Text(label).FontSize(12).Color(ink)
 		if chosen {
-			ui.Icon(c, icons.Check).Size(12, 12).Color(ink).Shrink(0)
+			ui.Icon(icons.Check).Size(12, 12).Color(ink).Shrink(0)
 		}
 	})
 	return button.Clicked()
@@ -832,7 +860,7 @@ func (w *window) choiceButton(c ui.C, icon gfx.Icon, label string, chosen, disab
 // scopeField is the choice of the agents an open set applies to: All agents, lit while the set
 // names none, and one button for each agent with an instruction file, lit while the set names it.
 // A set also keeps an agent the catalog does not have now, so that the user can take it out.
-func (w *window) scopeField(c ui.C, set *agents.InstructionSet) {
+func (w *window) scopeField(set *agents.InstructionSet) {
 	p := &w.pal
 	l := &w.model.library
 	id := set.ID
@@ -847,20 +875,25 @@ func (w *window) scopeField(c ui.C, set *agents.InstructionSet) {
 			keys = append(keys, key)
 		}
 	}
-	ui.Column(c).FillWidth().Gap(5).Children(func() {
-		ui.Row(c.Part("head")).FillWidth().Gap(4).Items(ui.Center).Children(func() {
-			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.scope")).FontSize(11.5).Weight(gfx.WeightMedium).Color(p.fg2)
-			w.infoButton(c.Part("note"), i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.scope.note"))
+	ui.Column().FillWidth().Gap(5).Children(func() {
+		ui.Part("head")
+		ui.Row().FillWidth().Gap(4).Items(ui.Center).Children(func() {
+			ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.scope")).FontSize(11.5).Weight(gfx.WeightMedium).Color(p.fg2)
+			ui.Part("note")
+			w.infoButton(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.scope.note"))
 		})
-		ui.Flow(c.Part("agents")).FillWidth().Gap(6).LineGap(6).Children(func() {
+		ui.Part("agents")
+		ui.Flow().FillWidth().Gap(6).LineGap(6).Children(func() {
 			all := i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.scope.all")
-			if w.choiceButton(c.Part("all"), gfx.Icon{}, all, len(set.Agents) == 0, l.saving) {
-				c.After(func() { w.model.applyToAllAgents(id) })
+			ui.Part("all")
+			if w.choiceButton(gfx.Icon{}, all, len(set.Agents) == 0, l.saving) {
+				ui.After(func() { w.model.applyToAllAgents(id) })
 			}
 			for i, key := range keys {
 				chosen := slices.Contains(set.Agents, key)
-				if w.choiceButton(c.KeyInt(i), w.agentGlyph(key), w.agentLabel(key), chosen, l.saving) {
-					c.After(func() { w.model.toggleSetAgent(id, key) })
+				ui.KeyInt(i)
+				if w.choiceButton(w.agentGlyph(key), w.agentLabel(key), chosen, l.saving) {
+					ui.After(func() { w.model.toggleSetAgent(id, key) })
 				}
 			}
 		})
@@ -870,26 +903,28 @@ func (w *window) scopeField(c ui.C, set *agents.InstructionSet) {
 // syncedList lists what Core did to the instruction block of each agent that follows the library
 // after the latest save or import: written, unchanged, skipped on purpose or failed, with why for
 // the last two. Core lists only the agents that follow the library.
-func (w *window) syncedList(c ui.C) {
+func (w *window) syncedList() {
 	p := &w.pal
 	l := &w.model.library
-	w.sectionHead(c, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.synced"), i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.syncedNote"), func() {
-		if w.iconButton(c.Part("dismiss"), icons.X, i18n.Shared(w.lang, "desktop.aiWindow.dismiss"), false) {
-			c.After(w.model.dismissSynced)
+	w.sectionHead(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.synced"), i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.syncedNote"), func() {
+		ui.Part("dismiss")
+		if w.iconButton(icons.X, i18n.Shared(w.lang, "desktop.aiWindow.dismiss"), false) {
+			ui.After(w.model.dismissSynced)
 		}
 	})
-	w.card(c).Children(func() {
+	w.card().Children(func() {
 		for i, result := range l.synced {
-			ui.Column(c.KeyInt(i)).FillWidth().Children(func() {
+			ui.KeyInt(i)
+			ui.Column().FillWidth().Children(func() {
 				if i > 0 {
-					w.rule(c)
+					w.rule()
 				}
-				ui.Row(c).FillWidth().MinHeight(42).PadSides(8, 14, 8, 16).Gap(10).Items(ui.Center).Children(func() {
-					ui.Icon(c, w.agentGlyph(result.Agent)).Size(16, 16).Color(p.fg2).Shrink(0)
-					ui.Text(c, w.agentLabel(result.Agent)).FontSize(13).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
-					w.syncTag(c, result.Result)
+				ui.Row().FillWidth().MinHeight(42).PadSides(8, 14, 8, 16).Gap(10).Items(ui.Center).Children(func() {
+					ui.Icon(w.agentGlyph(result.Agent)).Size(16, 16).Color(p.fg2).Shrink(0)
+					ui.Text(w.agentLabel(result.Agent)).FontSize(13).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
+					w.syncTag(result.Result)
 					if result.Reason != "" {
-						ui.Wrap(c, w.failureText(result.Reason)).FontSize(12).Color(p.muted).LineHeight(17).Grow(1).Shrink(1).MinWidth(0)
+						ui.Wrap(w.failureText(result.Reason)).FontSize(12).Color(p.muted).LineHeight(17).Grow(1).Shrink(1).MinWidth(0)
 					}
 				})
 			})
@@ -898,23 +933,23 @@ func (w *window) syncedList(c ui.C) {
 }
 
 // syncTag is the tag of what Core did to an agent's instruction block.
-func (w *window) syncTag(c ui.C, result string) {
+func (w *window) syncTag(result string) {
 	switch result {
 	case agents.SyncWritten:
-		w.tag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.sync.written"), tagGreen)
+		w.tag(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.sync.written"), tagGreen)
 	case agents.SyncUnchanged:
-		w.tag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.sync.unchanged"), tagFaint)
+		w.tag(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.sync.unchanged"), tagFaint)
 	case agents.SyncSkipped:
-		w.tag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.sync.skipped"), tagWarn)
+		w.tag(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.sync.skipped"), tagWarn)
 	case agents.SyncFailed:
-		w.tag(c, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.sync.failed"), tagRed)
+		w.tag(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.sync.failed"), tagRed)
 	}
 }
 
 // instructionAgent is an agent's row under the sets: its instruction file and the file's state,
 // what the state allows (write or overwrite the block, move the user's own text into the library),
 // the switch that has it follow the library, and, open, the text only it gets.
-func (w *window) instructionAgent(c ui.C, agent agents.LibraryAgent) {
+func (w *window) instructionAgent(agent agents.LibraryAgent) {
 	p := &w.pal
 	l := &w.model.library
 	key := agent.Agent
@@ -925,25 +960,29 @@ func (w *window) instructionAgent(c ui.C, agent agents.LibraryAgent) {
 	item := "instructions:" + key
 	busy := l.busy(item) || l.saving
 	name := w.libraryName(agent)
-	ui.Row(c).FillWidth().Height(libraryRowHeight).Shrink(0).PadSides(0, 14, 0, 6).Gap(8).Items(ui.Center).Children(func() {
-		row := ui.ButtonBase(c.Part("open"), name).Grow(1).Shrink(1).MinWidth(0).Height(libraryRowHeight - 10).PadX(8).Gap(10).
+	ui.Row().FillWidth().Height(libraryRowHeight).Shrink(0).PadSides(0, 14, 0, 6).Gap(8).Items(ui.Center).Children(func() {
+		ui.Part("open")
+		row := ui.ButtonBase(name).Grow(1).Shrink(1).MinWidth(0).Height(libraryRowHeight - 10).PadX(8).Gap(10).
 			Items(ui.Center).Radius(8).Hover(ui.Look{}.Background(p.card2)).Focus(w.focusRing())
 		row.Children(func() {
-			w.glyph(c, w.agentGlyph(key))
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-					ui.Text(c, name).FontSize(13).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
-					w.fileState(c.Part("state"), file.State)
+			w.glyph(w.agentGlyph(key))
+			ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
+				ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+					ui.Text(name).FontSize(13).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
+					ui.Part("state")
+					w.fileState(file.State)
 					if file.OwnLines > 0 {
-						w.tag(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.instructions.ownLines", map[string]string{"count": strconv.FormatUint(file.OwnLines, 10)}), tagPlain)
-						w.infoButton(c.Part("ownNote"), i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.ownLines.note"))
+						w.tag(i18n.SharedFormat(w.lang, "desktop.aiWindow.library.instructions.ownLines", map[string]string{"count": strconv.FormatUint(file.OwnLines, 10)}), tagPlain)
+						ui.Part("ownNote")
+						w.infoButton(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.ownLines.note"))
 					}
 				})
-				w.pathLink(c.Part("path"), file)
+				ui.Part("path")
+				w.pathLink(file)
 			})
 		})
 		toggleOpen := func() {
-			c.After(func() {
+			ui.After(func() {
 				if l.openAgent == key {
 					l.openAgent = ""
 				} else {
@@ -957,40 +996,47 @@ func (w *window) instructionAgent(c ui.C, agent agents.LibraryAgent) {
 		if saved.Enabled {
 			switch file.State {
 			case agents.InstructionsAbsent, agents.InstructionsNoBlock, agents.InstructionsStale:
-				if w.textButton(c.Part("write"), i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.write"), icons.Download, buttonAction, busy || l.dirty()) {
-					c.After(func() { w.model.writeInstructions(key, false) })
+				ui.Part("write")
+				if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.write"), icons.Download, buttonAction, busy || l.dirty()) {
+					ui.After(func() { w.model.writeInstructions(key, false) })
 				}
 			case agents.InstructionsEdited:
-				if w.textButton(c.Part("replace"), i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.replace"), icons.Download, buttonAction, busy || l.dirty()) {
-					c.After(func() { w.model.askOverwriteInstructions(key) })
+				ui.Part("replace")
+				if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.replace"), icons.Download, buttonAction, busy || l.dirty()) {
+					ui.After(func() { w.model.askOverwriteInstructions(key) })
 				}
 			}
 		}
 		if file.OwnLines > 0 {
-			if w.textButton(c.Part("import"), i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.import"), icons.Layers, buttonAction, busy || l.dirty()) {
-				c.After(func() { w.model.openImport(key) })
+			ui.Part("import")
+			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.import"), icons.Layers, buttonAction, busy || l.dirty()) {
+				ui.After(func() { w.model.openImport(key) })
 			}
 		}
 		follow := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.instructions.follow", map[string]string{"agent": name})
-		w.toggle(c.Part("follow"), &settings.Enabled, follow, busy)
+		ui.Part("follow")
+		w.toggle(&settings.Enabled, follow, busy)
 		// The chevron ends the row, after the buttons that differ from agent to agent, so that the
 		// chevrons of the rows stand in one column, as the switches do.
 		chevron, label := icons.ChevronRight, i18n.Shared(w.lang, "desktop.aiWindow.library.found.show")
 		if open {
 			chevron, label = icons.ChevronDown, i18n.Shared(w.lang, "desktop.aiWindow.library.found.hide")
 		}
-		more := ui.ButtonBase(c.Part("more"), label).Size(24, 24).Shrink(0).Items(ui.Center).Justify(ui.Center).Radius(6).Tooltip(label).
+		ui.Part("more")
+		more := ui.ButtonBase(label).Size(24, 24).Shrink(0).Items(ui.Center).Justify(ui.Center).Radius(6).Tooltip(label).
 			Hover(ui.Look{}.Background(p.card2)).Focus(w.focusRing())
-		more.Children(func() { ui.Icon(c, chevron).Size(14, 14).Color(p.faint) })
+		more.Children(func() { ui.Icon(chevron).Size(14, 14).Color(p.faint) })
 		if more.Clicked() {
 			toggleOpen()
 		}
 	})
 	if open {
-		ui.Column(c.Part("own")).FillWidth().PadSides(0, 14, 14, openIndent).Gap(8).Children(func() {
+		ui.Part("own")
+		ui.Column().FillWidth().PadSides(0, 14, 14, openIndent).Gap(8).Children(func() {
 			own := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.instructions.own", map[string]string{"agent": name})
-			ui.Wrap(c, own).FontSize(11.5).Color(p.muted).LineHeight(17).FillWidth()
-			ui.TextArea(c.Part("extra"), &settings.Extra, own, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.ownPlaceholder")).
+			ui.Wrap(own).FontSize(11.5).Color(p.muted).LineHeight(17).FillWidth()
+			ui.Part("extra")
+			ui.TextArea(&settings.Extra, own, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.ownPlaceholder")).
 				FillWidth().Height(120).FontSize(12.5).Disabled(l.saving)
 		})
 	}
@@ -998,20 +1044,20 @@ func (w *window) instructionAgent(c ui.C, agent agents.LibraryAgent) {
 
 // pathLink is the path of an agent's instruction file. A click on it shows the file in the
 // system's file manager, or the directory it will be in when the file is not there yet.
-func (w *window) pathLink(c ui.C, file *agents.AgentInstructionsFile) {
+func (w *window) pathLink(file *agents.AgentInstructionsFile) {
 	p := &w.pal
 	target := file.Path
 	if file.State == agents.InstructionsAbsent {
 		target = filepath.Dir(target)
 	}
 	label := w.revealLabel()
-	link := ui.ButtonBase(c, label).FillWidth().Height(16).Items(ui.Center).Justify(ui.Start).Radius(4).Tooltip(label).Focus(w.focusRing())
+	link := ui.ButtonBase(label).FillWidth().Height(16).Items(ui.Center).Justify(ui.Start).Radius(4).Tooltip(label).Focus(w.focusRing())
 	link.Children(func() {
-		text := ui.Text(c, w.homePath(file.Path)).Mono().FontSize(11.5).Color(p.faint).Ellipsis().Shrink(1).MinWidth(0)
+		text := ui.Text(w.homePath(file.Path)).Mono().FontSize(11.5).Color(p.faint).Ellipsis().Shrink(1).MinWidth(0)
 		text.StateFrom(link).Hover(ui.Look{}.Color(p.fg2))
 	})
 	if link.Clicked() {
-		c.After(func() { w.model.reveal(target) })
+		ui.After(func() { w.model.reveal(target) })
 	}
 }
 
@@ -1029,11 +1075,12 @@ func (w *window) revealLabel() string {
 
 // fileState is the tag of an instruction file's state, with the explanation of the states that
 // leave the user something to do or something to know in the information glyph after it.
-func (w *window) fileState(c ui.C, state string) {
+func (w *window) fileState(state string) {
 	tag := func(label, note string, tone tagTone) {
-		w.tag(c, label, tone)
+		w.tag(label, tone)
 		if note != "" {
-			w.infoButton(c.Part("note"), note)
+			ui.Part("note")
+			w.infoButton(note)
 		}
 	}
 	switch state {
@@ -1056,7 +1103,7 @@ func (w *window) fileState(c ui.C, state string) {
 
 // importDialog moves the user's own text out of an agent's instruction file into the library: a
 // new set, named here, or the end of a set the library holds. The file keeps only Lithe's block.
-func (w *window) importDialog(c ui.C) {
+func (w *window) importDialog() {
 	l := &w.model.library
 	d := &l.importing
 	p := &w.pal
@@ -1068,8 +1115,8 @@ func (w *window) importDialog(c ui.C) {
 	saved := l.view.Library.Instructions.Sets
 	title := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.instructions.import.title", map[string]string{"agent": w.agentName(d.agent)})
 	description := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.instructions.import.text", map[string]string{"path": path})
-	ui.Modal(c, &d.open, title, ui.ModalSpec{Description: description, Width: dialogWidth}, func() {
-		ui.Column(c).FillWidth().Gap(12).Children(func() {
+	ui.Modal(&d.open, title, ui.ModalSpec{Description: description, Width: dialogWidth}, func() {
+		ui.Column().FillWidth().Gap(12).Children(func() {
 			if len(saved) > 0 {
 				options := []segment{
 					{label: i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.import.new")},
@@ -1079,41 +1126,47 @@ func (w *window) importDialog(c ui.C) {
 				if d.existing {
 					into = 1
 				}
-				if picked, changed := w.segmented(c.Part("into"), options, into); changed {
-					c.After(func() { d.existing, d.problem = picked == 1, "" })
+				ui.Part("into")
+				if picked, changed := w.segmented(options, into); changed {
+					ui.After(func() { d.existing, d.problem = picked == 1, "" })
 				}
 			}
 			if !d.existing || len(saved) == 0 {
 				nameLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.setName")
-				w.field(c, nameLabel, func() {
-					ui.TextField(c.Part("name"), &d.name, nameLabel, "").FillWidth()
+				w.field(nameLabel, func() {
+					ui.Part("name")
+					ui.TextField(&d.name, nameLabel, "").FillWidth()
 				})
 			} else {
-				w.field(c, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.import.set"), func() {
-					ui.Flow(c.Part("sets")).FillWidth().Gap(6).LineGap(6).Children(func() {
+				w.field(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.import.set"), func() {
+					ui.Part("sets")
+					ui.Flow().FillWidth().Gap(6).LineGap(6).Children(func() {
 						for i, set := range saved {
 							id := set.ID
 							name := strings.TrimSpace(set.Name)
 							if name == "" {
 								name = i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.untitled")
 							}
-							if w.choiceButton(c.KeyInt(i), gfx.Icon{}, name, d.target == id, false) {
-								c.After(func() { d.target, d.problem = id, "" })
+							ui.KeyInt(i)
+							if w.choiceButton(gfx.Icon{}, name, d.target == id, false) {
+								ui.After(func() { d.target, d.problem = id, "" })
 							}
 						}
 					})
 				})
 			}
 			if d.problem != "" {
-				ui.Wrap(c, w.problemText(d.problem)).FontSize(12).Color(p.red).FillWidth()
+				ui.Wrap(w.problemText(d.problem)).FontSize(12).Color(p.red).FillWidth()
 			}
 		})
 	}, func() {
-		if w.textButton(c.Part("cancel"), i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, false) {
-			c.After(func() { d.open = false })
+		ui.Part("cancel")
+		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, false) {
+			ui.After(func() { d.open = false })
 		}
-		if w.textButton(c.Part("import"), i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.import"), gfx.Icon{}, buttonPrimary, false) {
-			c.After(w.model.saveImport)
+		ui.Part("import")
+		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.import"), gfx.Icon{}, buttonPrimary, false) {
+			ui.After(w.model.saveImport)
 		}
 	})
 }
@@ -1121,34 +1174,36 @@ func (w *window) importDialog(c ui.C) {
 // libraryBar floats over the bottom of the Library page while the instructions hold changes not
 // saved: what keeps them from being saved, or that they are not saved, with Discard and Save.
 // The primary key and S save them too.
-func (w *window) libraryBar(c ui.C) {
+func (w *window) libraryBar() {
 	p := &w.pal
 	l := &w.model.library
 	if !l.dirty() && !l.saving {
 		return
 	}
-	if ui.Shortcut(c, ui.Primary, "s") {
-		c.After(w.model.saveInstructions)
+	if ui.Shortcut(ui.Primary, "s") {
+		ui.After(w.model.saveInstructions)
 	}
 	problem := l.draft.problemKey()
-	ui.Row(c).Absolute().Left(0).Right(0).Bottom(16).Justify(ui.Center).Children(func() {
-		ui.Row(c).Shrink(0).PadSides(7, 8, 7, 14).Gap(10).Radius(11).Background(p.pop).Border(1, p.line).Shadow(gfx.ShadowMD).
+	ui.Row().Absolute().Left(0).Right(0).Bottom(16).Justify(ui.Center).Children(func() {
+		ui.Row().Shrink(0).PadSides(7, 8, 7, 14).Gap(10).Radius(11).Background(p.pop).Border(1, p.line).Shadow(gfx.ShadowMD).
 			Items(ui.Center).Children(func() {
-			ui.Row(c).Size(7, 7).Radius(3.5).Background(p.amber).Shrink(0)
+			ui.Row().Size(7, 7).Radius(3.5).Background(p.amber).Shrink(0)
 			if problem != "" {
-				ui.Text(c, w.problemText(problem)).FontSize(12).Color(p.red)
+				ui.Text(w.problemText(problem)).FontSize(12).Color(p.red)
 			} else {
-				ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.bar.unsaved")).FontSize(12).Color(p.fg)
+				ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.bar.unsaved")).FontSize(12).Color(p.fg)
 			}
-			if w.textButton(c.Part("discard"), i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.bar.discard"), gfx.Icon{}, buttonGhost, l.saving) {
-				c.After(w.model.askDiscard)
+			ui.Part("discard")
+			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.bar.discard"), gfx.Icon{}, buttonGhost, l.saving) {
+				ui.After(w.model.askDiscard)
 			}
 			save := i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.bar.save")
 			if l.saving {
 				save = i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.bar.saving")
 			}
-			if w.textButton(c.Part("save"), save, gfx.Icon{}, buttonPrimary, l.saving || problem != "") {
-				c.After(w.model.saveInstructions)
+			ui.Part("save")
+			if w.textButton(save, gfx.Icon{}, buttonPrimary, l.saving || problem != "") {
+				ui.After(w.model.saveInstructions)
 			}
 		})
 	})
@@ -1158,37 +1213,39 @@ func (w *window) libraryBar(c ui.C) {
 
 // skillsTab keeps the library's skills, each with its agents' switches, then lists the skills
 // agents hold that the library does not.
-func (w *window) skillsTab(c ui.C) {
+func (w *window) skillsTab() {
 	l := &w.model.library
 	skills := l.view.Skills
-	w.intro(c, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.intro"))
-	add := func() { w.skillsActions(c) }
+	w.intro(i18n.Shared(w.lang, "desktop.aiWindow.library.skills.intro"))
+	add := func() { w.skillsActions() }
 	if len(skills) == 0 {
-		w.empty(c, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.emptyTitle"),
+		w.empty(i18n.Shared(w.lang, "desktop.aiWindow.library.skills.emptyTitle"),
 			i18n.Shared(w.lang, "desktop.aiWindow.library.skills.emptyText"), add)
 	} else {
 		shown := l.shownSkills()
-		w.libraryFilterBar(c)
-		w.itemsHead(c, librarySkills, i18n.Shared(w.lang, "desktop.aiWindow.library.inLibrary"), libraryShown(len(shown), len(skills), l.filtered()), add)
+		w.libraryFilterBar()
+		w.itemsHead(librarySkills, i18n.Shared(w.lang, "desktop.aiWindow.library.inLibrary"), libraryShown(len(shown), len(skills), l.filtered()), add)
 		if l.sources.err != "" {
-			w.errorBanner(c.Part("sourcesError"), l.sources.err, w.model.recheckSkillSources)
+			ui.Part("sourcesError")
+			w.errorBanner(l.sources.err, w.model.recheckSkillSources)
 		}
 		if len(shown) == 0 {
-			w.noMatches(c)
+			w.noMatches()
 		} else {
-			w.card(c).Children(func() {
+			w.card().Children(func() {
 				for i, skill := range shown {
-					ui.Column(c.Key(skill.Name)).FillWidth().Children(func() {
+					ui.Key(skill.Name)
+					ui.Column().FillWidth().Children(func() {
 						if i > 0 {
-							w.rule(c)
+							w.rule()
 						}
-						w.skillRow(c, skill)
+						w.skillRow(skill)
 					})
 				}
 			})
 		}
 	}
-	w.foundSkills(c)
+	w.foundSkills()
 }
 
 // skillRow is a library skill's row: a click on it or its pencil edits its SKILL.md, its agents'
@@ -1196,46 +1253,55 @@ func (w *window) skillsTab(c ui.C) {
 // from a folder says so, and what the check of the folder found: a folder that changed offers to
 // copy the skill again, as does a copy edited in the library since. The buttons show while the
 // pointer or the keyboard is on the row.
-func (w *window) skillRow(c ui.C, skill agents.LibrarySkill) {
+func (w *window) skillRow(skill agents.LibrarySkill) {
 	l := &w.model.library
 	name := skill.Name
 	item := "skill:" + name
 	check, checked := l.sources.checked[name]
 	reinstall := skill.Source != nil && checked && (check.State == agents.SkillSourceChanged || check.State == agents.SkillSourceUnchanged && check.Edited)
-	row := hoverRow(c, ui.Row(c).FillWidth().Height(itemRowHeight).Shrink(0).PadSides(0, 10, 0, itemInset).Gap(10).Items(ui.Center))
+	row := hoverRow(ui.Row().FillWidth().Height(itemRowHeight).Shrink(0).PadSides(0, 10, 0, itemInset).Gap(10).Items(ui.Center))
 	row.Children(func() {
-		w.pickBox(c, librarySkills, name, name, false)
+		w.pickBox(librarySkills, name, name, false)
 		label := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.skills.edit", map[string]string{"name": name})
-		open := w.itemOpen(c.Part("open"), label)
+		ui.Part("open")
+		open := w.itemOpen(label)
 		open.Children(func() {
-			w.itemGlyph(c, icons.Sparkles)
+			w.itemGlyph(icons.Sparkles)
 			description := skill.Description
 			if description == "" {
 				description = i18n.Shared(w.lang, "desktop.aiWindow.library.skills.noDescription")
 			}
-			w.itemText(c, name, func() { w.skillSourceTags(c.Part("source"), skill) }, description, false)
+			w.itemText(name, func() {
+				ui.Part("source")
+				w.skillSourceTags(skill)
+			}, description, false)
 		})
-		w.chips(c.Part("agents"), categorySkills, name, item, skill.Agents, func(agent, state string) {
+		ui.Part("agents")
+		w.chips(categorySkills, name, item, skill.Agents, func(agent, state string) {
 			w.model.toggleSkill(name, agent, state)
 		})
 		var edit, again, remove ui.Box
-		reveal(c.Part("actions"), row).Children(func() {
+		ui.Part("actions")
+		reveal(row).Children(func() {
 			if reinstall {
-				again = w.rowButton(c.Part("reinstall"), icons.RefreshCw, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.reinstall"), l.busy(item))
+				ui.Part("reinstall")
+				again = w.rowButton(icons.RefreshCw, i18n.Shared(w.lang, "desktop.aiWindow.library.skills.reinstall"), l.busy(item))
 			}
-			edit = w.rowButton(c.Part("edit"), icons.Pencil, label, false)
-			remove = w.rowButton(c.Part("remove"), icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), l.busy(item))
+			ui.Part("edit")
+			edit = w.rowButton(icons.Pencil, label, false)
+			ui.Part("remove")
+			remove = w.rowButton(icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), l.busy(item))
 		})
 		if open.Clicked() || edit.Clicked() {
-			c.After(func() { w.model.openSkill(name) })
+			ui.After(func() { w.model.openSkill(name) })
 		}
 		if reinstall && again.Clicked() {
 			edited := check.Edited
-			c.After(func() { w.model.askReinstallSkill(name, edited) })
+			ui.After(func() { w.model.askReinstallSkill(name, edited) })
 		}
 		if remove.Clicked() {
 			on := w.agentLabels(agentsWith(skill.Agents, agents.ItemOn))
-			c.After(func() {
+			ui.After(func() {
 				text := i18n.Shared(w.lang, "desktop.aiWindow.library.skills.confirmRemoveTextNone")
 				if on != "" {
 					text = i18n.SharedFormat(w.lang, "desktop.aiWindow.library.skills.confirmRemoveText", map[string]string{"agents": on})
@@ -1251,93 +1317,100 @@ func (w *window) skillRow(c ui.C, skill agents.LibrarySkill) {
 
 // hooksTab keeps the library's hooks, each with its agents' switches, then lists the hooks
 // agents run that the library does not hold.
-func (w *window) hooksTab(c ui.C) {
+func (w *window) hooksTab() {
 	l := &w.model.library
 	hooks := l.view.Library.Hooks
-	w.intro(c, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.intro"))
+	w.intro(i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.intro"))
 	add := func() {
-		if w.textButton(c.Part("add"), i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.add"), icons.Plus, buttonAction, len(hooks) >= maxLibraryItems) {
-			c.After(func() { w.model.openHook("") })
+		ui.Part("add")
+		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.add"), icons.Plus, buttonAction, len(hooks) >= maxLibraryItems) {
+			ui.After(func() { w.model.openHook("") })
 		}
 	}
 	if len(hooks) == 0 {
-		w.empty(c, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.emptyTitle"),
+		w.empty(i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.emptyTitle"),
 			i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.emptyText"), add)
 	} else {
 		shown := l.shownHooks()
-		w.libraryFilterBar(c)
-		w.itemsHead(c, libraryHooks, i18n.Shared(w.lang, "desktop.aiWindow.library.inLibrary"), libraryShown(len(shown), len(hooks), l.filtered()), add)
+		w.libraryFilterBar()
+		w.itemsHead(libraryHooks, i18n.Shared(w.lang, "desktop.aiWindow.library.inLibrary"), libraryShown(len(shown), len(hooks), l.filtered()), add)
 		if len(shown) == 0 {
-			w.noMatches(c)
+			w.noMatches()
 		} else {
-			w.card(c).Children(func() {
+			w.card().Children(func() {
 				for i, hook := range shown {
-					ui.Column(c.Key(hook.ID)).FillWidth().Children(func() {
+					ui.Key(hook.ID)
+					ui.Column().FillWidth().Children(func() {
 						if i > 0 {
-							w.rule(c)
+							w.rule()
 						}
-						w.hookRow(c, hook)
+						w.hookRow(hook)
 					})
 				}
 			})
 		}
 	}
-	w.foundHooks(c)
+	w.foundHooks()
 }
 
 // hookTags are the tags after a hook's event: its matcher, a portable one in words, and its
 // timeout.
-func (w *window) hookTags(c ui.C, event, matcher string, timeoutSeconds uint32) {
+func (w *window) hookTags(event, matcher string, timeoutSeconds uint32) {
 	if text, portable := w.hookMatcherText(event, matcher); text != "" && portable {
-		w.rowTag(c, text, tagPlain)
+		w.rowTag(text, tagPlain)
 	} else if text != "" {
-		w.rowCodeTag(c, text, tagPlain)
+		w.rowCodeTag(text, tagPlain)
 	}
 	if timeoutSeconds > 0 {
-		w.rowTag(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.hooks.timeoutTag", map[string]string{"seconds": strconv.FormatUint(uint64(timeoutSeconds), 10)}), tagFaint)
+		w.rowTag(i18n.SharedFormat(w.lang, "desktop.aiWindow.library.hooks.timeoutTag", map[string]string{"seconds": strconv.FormatUint(uint64(timeoutSeconds), 10)}), tagFaint)
 	}
 }
 
 // hookRow is a library hook's row: a click on it edits it, its switches put it in agents or take
 // it out, and the bin removes it.
-func (w *window) hookRow(c ui.C, hook agents.LibraryHook) {
+func (w *window) hookRow(hook agents.LibraryHook) {
 	l := &w.model.library
 	id := hook.ID
 	item := "hook:" + id
-	row := hoverRow(c, ui.Row(c).FillWidth().Height(itemRowHeight).Shrink(0).PadSides(0, 10, 0, itemInset).Gap(10).Items(ui.Center))
+	row := hoverRow(ui.Row().FillWidth().Height(itemRowHeight).Shrink(0).PadSides(0, 10, 0, itemInset).Gap(10).Items(ui.Center))
 	row.Children(func() {
 		title := w.hookTitle(hook)
-		w.pickBox(c, libraryHooks, id, title, false)
+		w.pickBox(libraryHooks, id, title, false)
 		label := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.hooks.edit", map[string]string{"event": title})
-		open := w.itemOpen(c.Part("open"), title)
+		ui.Part("open")
+		open := w.itemOpen(title)
 		open.Children(func() {
-			w.itemGlyph(c, icons.Webhook)
+			w.itemGlyph(icons.Webhook)
 			// A hook with a name shows its event as a tag, and its description, when it has one, in
 			// place of its command.
 			sub, mono := w.homeText(hook.Command), true
 			if hook.Description != "" {
 				sub, mono = firstLine(hook.Description), false
 			}
-			w.itemText(c, title, func() {
+			w.itemText(title, func() {
 				if hook.Name != "" {
-					w.hookEventTag(c, hook.Event)
+					w.hookEventTag(hook.Event)
 				}
-				w.hookTags(c, hook.Event, hook.Matcher, hook.TimeoutSeconds)
+				w.hookTags(hook.Event, hook.Matcher, hook.TimeoutSeconds)
 			}, sub, mono)
 		})
-		w.chips(c.Part("agents"), categoryHooks, id, item, l.view.States.Hooks[id], func(agent, state string) {
+		ui.Part("agents")
+		w.chips(categoryHooks, id, item, l.view.States.Hooks[id], func(agent, state string) {
 			w.model.toggleHook(id, agent, state)
 		})
 		var edit, remove ui.Box
-		reveal(c.Part("actions"), row).Children(func() {
-			edit = w.rowButton(c.Part("edit"), icons.Pencil, label, false)
-			remove = w.rowButton(c.Part("remove"), icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), l.busy(item))
+		ui.Part("actions")
+		reveal(row).Children(func() {
+			ui.Part("edit")
+			edit = w.rowButton(icons.Pencil, label, false)
+			ui.Part("remove")
+			remove = w.rowButton(icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), l.busy(item))
 		})
 		if open.Clicked() || edit.Clicked() {
-			c.After(func() { w.model.openHook(id) })
+			ui.After(func() { w.model.openHook(id) })
 		}
 		if remove.Clicked() {
-			c.After(func() { w.askRemoveHook(id) })
+			ui.After(func() { w.askRemoveHook(id) })
 		}
 	})
 }
@@ -1363,12 +1436,12 @@ func (w *window) hookTitle(hook agents.LibraryHook) string {
 }
 
 // hookEventTag is a hook's event as a tag: a portable event in words, a CLI's own event as code.
-func (w *window) hookEventTag(c ui.C, event string) {
+func (w *window) hookEventTag(event string) {
 	if text := w.hookEventText(event); text != event {
-		w.rowTag(c, text, tagFaint)
+		w.rowTag(text, tagFaint)
 		return
 	}
-	w.rowCodeTag(c, event, tagFaint)
+	w.rowCodeTag(event, tagFaint)
 }
 
 // hookEventText is a hook's event as the window shows it: a portable event, which every CLI runs
@@ -1467,13 +1540,15 @@ func choiceRows(choices []hookChoice, width float32) [][]hookChoice {
 
 // choiceButtons are the rows of choices under a field of the hook dialog; a click puts its value in
 // field. The choice field holds is lit.
-func (w *window) choiceButtons(c ui.C, choices []hookChoice, field *string) {
-	ui.Column(c).FillWidth().Gap(4).PadTop(2).Children(func() {
+func (w *window) choiceButtons(choices []hookChoice, field *string) {
+	ui.Column().FillWidth().Gap(4).PadTop(2).Children(func() {
 		for r, row := range choiceRows(choices, eventsWidth) {
-			ui.Row(c.KeyInt(r)).Gap(4).Items(ui.Center).Children(func() {
+			ui.KeyInt(r)
+			ui.Row().Gap(4).Items(ui.Center).Children(func() {
 				for i, ch := range row {
-					if w.eventButton(c.KeyInt(i), ch, strings.TrimSpace(*field) == ch.value) {
-						c.After(func() { *field = ch.value })
+					ui.KeyInt(i)
+					if w.eventButton(ch, strings.TrimSpace(*field) == ch.value) {
+						ui.After(func() { *field = ch.value })
 					}
 				}
 			})
@@ -1509,42 +1584,52 @@ func (w *window) hookMatcherChoices(event agents.PortableHookEvent) []hookChoice
 
 // libraryOverlays are the Library page's dialogs: a server's, a hook's, the one that moves the
 // user's own instructions into the library, and the confirmation.
-func (w *window) libraryOverlays(c ui.C) {
+func (w *window) libraryOverlays() {
 	l := &w.model.library
 	if l.server.open {
-		w.serverDialog(c.Part("server"))
+		ui.Part("server")
+		w.serverDialog()
 	}
 	if l.hook.open {
-		w.hookDialog(c.Part("hook"))
+		ui.Part("hook")
+		w.hookDialog()
 	}
 	if l.importing.open {
-		w.importDialog(c.Part("import"))
+		ui.Part("import")
+		w.importDialog()
 	}
 	if l.newSkill.open {
-		w.newSkillDialog(c.Part("newSkill"))
+		ui.Part("newSkill")
+		w.newSkillDialog()
 	}
 	if l.skillEdit.open {
-		w.skillEditorDialog(c.Part("skillEdit"))
+		ui.Part("skillEdit")
+		w.skillEditorDialog()
 	}
 	if l.check.open {
-		w.serverCheckDialog(c.Part("check"))
+		ui.Part("check")
+		w.serverCheckDialog()
 	}
 	if l.document.open {
-		w.documentDialog(c.Part("document"))
+		ui.Part("document")
+		w.documentDialog()
 	}
 	if l.variable.open {
-		w.variableDialog(c.Part("variable"))
+		ui.Part("variable")
+		w.variableDialog()
 	}
 	if l.processes.open {
-		w.serverProcessesDialog(c.Part("processes"))
+		ui.Part("processes")
+		w.serverProcessesDialog()
 	}
 	if l.confirm.open {
-		w.confirmDialog(c.Part("confirm"))
+		ui.Part("confirm")
+		w.confirmDialog()
 	}
 }
 
 // serverDialog adds a server to the library or edits one.
-func (w *window) serverDialog(c ui.C) {
+func (w *window) serverDialog() {
 	p := &w.pal
 	l := &w.model.library
 	d := &l.server
@@ -1552,10 +1637,11 @@ func (w *window) serverDialog(c ui.C) {
 	if d.editing != "" {
 		title = i18n.Shared(w.lang, "desktop.aiWindow.library.servers.editTitle")
 	}
-	ui.Modal(c, &d.open, title, ui.ModalSpec{Width: dialogWidth}, func() {
+	ui.Modal(&d.open, title, ui.ModalSpec{Width: dialogWidth}, func() {
 		// A server has more fields than a dialog of the window's smallest height shows: they scroll
 		// under the title, and the buttons stay in view.
-		ui.Scroll(c.Part("body")).Scrollbars().FillWidth().MaxHeight(serverDialogBodyHeight).PadRight(10).Gap(12).Children(func() {
+		ui.Part("body")
+		ui.Scroll().Scrollbars().FillWidth().MaxHeight(serverDialogBodyHeight).PadRight(10).Gap(12).Children(func() {
 			// A new server is typed into the form or read from a configuration the user pastes.
 			if d.editing == "" {
 				views := []segment{
@@ -1566,109 +1652,129 @@ func (w *window) serverDialog(c ui.C) {
 				if d.pasting {
 					chosen = 1
 				}
-				if picked, changed := w.segmentedDisabled(c.Part("view"), views, chosen, d.reading); changed {
-					c.After(func() { d.showPaste(picked == 1) })
+				ui.Part("view")
+				if picked, changed := w.segmentedDisabled(views, chosen, d.reading); changed {
+					ui.After(func() { d.showPaste(picked == 1) })
 				}
 			}
 			if d.pasting {
-				w.pasteBody(c.Part("paste"))
+				ui.Part("paste")
+				w.pasteBody()
 				return
 			}
 			if d.filled {
-				ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.filled")).FontSize(12).Color(p.accent).FillWidth()
+				ui.Wrap(i18n.Shared(w.lang, "desktop.aiWindow.library.servers.filled")).FontSize(12).Color(p.accent).FillWidth()
 			}
 			nameLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.name")
-			w.field(c, nameLabel, func() {
-				ui.TextField(c.Part("name"), &d.name, nameLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.namePlaceholder")).FillWidth().Mono()
+			w.field(nameLabel, func() {
+				ui.Part("name")
+				ui.TextField(&d.name, nameLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.namePlaceholder")).FillWidth().Mono()
 			})
-			w.field(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.runsAs"), func() {
+			w.field(i18n.Shared(w.lang, "desktop.aiWindow.library.servers.runsAs"), func() {
 				options := make([]segment, len(serverTransports))
 				for i, transport := range serverTransports {
 					options[i] = segment{label: w.transportName(transport), icon: serverIcon(transport)}
 				}
-				if picked, changed := w.segmented(c.Part("transport"), options, d.transport); changed {
-					c.After(func() { d.transport = picked })
+				ui.Part("transport")
+				if picked, changed := w.segmented(options, d.transport); changed {
+					ui.After(func() { d.transport = picked })
 				}
 			})
 			stdio := serverTransports[d.transport] == "stdio"
 			if stdio {
 				commandLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.command")
-				w.field(c, commandLabel, func() {
-					ui.TextField(c.Part("command"), &d.command, commandLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.commandPlaceholder")).FillWidth().Mono()
+				w.field(commandLabel, func() {
+					ui.Part("command")
+					ui.TextField(&d.command, commandLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.commandPlaceholder")).FillWidth().Mono()
 				})
 				argsLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.args")
-				w.field(c, argsLabel, func() {
-					ui.TextArea(c.Part("args"), &d.args, argsLabel, "").FillWidth().Height(64).FontSize(12.5)
+				w.field(argsLabel, func() {
+					ui.Part("args")
+					ui.TextArea(&d.args, argsLabel, "").FillWidth().Height(64).FontSize(12.5)
 				})
 			} else {
 				urlLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.url")
-				w.field(c, urlLabel, func() {
-					ui.TextField(c.Part("url"), &d.url, urlLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.urlPlaceholder")).FillWidth().Mono()
+				w.field(urlLabel, func() {
+					ui.Part("url")
+					ui.TextField(&d.url, urlLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.urlPlaceholder")).FillWidth().Mono()
 				})
 			}
-			w.variablesField(c.Part("variables"), d, !stdio)
+			ui.Part("variables")
+			w.variablesField(d, !stdio)
 			noteLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.note")
-			w.field(c, noteLabel, func() {
-				ui.TextArea(c.Part("note"), &d.note, noteLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.notePlaceholder")).FillWidth().Height(48).FontSize(12.5)
+			w.field(noteLabel, func() {
+				ui.Part("note")
+				ui.TextArea(&d.note, noteLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.notePlaceholder")).FillWidth().Height(48).FontSize(12.5)
 			})
 			toolsLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.disabledTools")
-			w.helpField(c, toolsLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.disabledToolsHelp"), func() {
-				ui.TextArea(c.Part("disabledTools"), &d.disabledTools, toolsLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.disabledToolsPlaceholder")).FillWidth().Height(48).FontSize(12.5)
+			w.helpField(toolsLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.disabledToolsHelp"), func() {
+				ui.Part("disabledTools")
+				ui.TextArea(&d.disabledTools, toolsLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.disabledToolsPlaceholder")).FillWidth().Height(48).FontSize(12.5)
 			})
-			ui.Row(c).FillWidth().Gap(12).Children(func() {
+			ui.Row().FillWidth().Gap(12).Children(func() {
 				startupLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.startupTimeout")
 				callLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.callTimeout")
 				placeholder := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.timeoutPlaceholder")
-				ui.Column(c.Part("startup")).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-					w.helpField(c, startupLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.startupTimeoutHelp"), func() {
-						ui.TextField(c.Part("startupTimeout"), &d.startupTimeout, startupLabel, placeholder).FillWidth()
+				ui.Part("startup")
+				ui.Column().Grow(1).Shrink(1).MinWidth(0).Children(func() {
+					w.helpField(startupLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.startupTimeoutHelp"), func() {
+						ui.Part("startupTimeout")
+						ui.TextField(&d.startupTimeout, startupLabel, placeholder).FillWidth()
 					})
 				})
-				ui.Column(c.Part("call")).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-					w.helpField(c, callLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.callTimeoutHelp"), func() {
-						ui.TextField(c.Part("callTimeout"), &d.callTimeout, callLabel, placeholder).FillWidth()
+				ui.Part("call")
+				ui.Column().Grow(1).Shrink(1).MinWidth(0).Children(func() {
+					w.helpField(callLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.callTimeoutHelp"), func() {
+						ui.Part("callTimeout")
+						ui.TextField(&d.callTimeout, callLabel, placeholder).FillWidth()
 					})
 				})
 			})
 			if d.editing == "" {
-				w.giveField(c.Part("give"))
+				ui.Part("give")
+				w.giveField()
 			}
-			ui.Wrap(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.valuesNote")).FontSize(11.5).Color(p.faint).LineHeight(17).FillWidth()
+			ui.Wrap(i18n.Shared(w.lang, "desktop.aiWindow.library.servers.valuesNote")).FontSize(11.5).Color(p.faint).LineHeight(17).FillWidth()
 			if d.problem != "" {
-				ui.Wrap(c, w.problemText(d.problem)).FontSize(12).Color(p.red).FillWidth()
+				ui.Wrap(w.problemText(d.problem)).FontSize(12).Color(p.red).FillWidth()
 			}
 		})
 	}, func() {
 		if d.editing != "" {
-			if w.textButton(c.Part("remove"), i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), gfx.Icon{}, buttonDanger, false) {
+			ui.Part("remove")
+			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), gfx.Icon{}, buttonDanger, false) {
 				name := d.editing
-				c.After(func() {
+				ui.After(func() {
 					d.open = false
 					w.askRemoveServer(name)
 				})
 			}
 		}
-		if w.textButton(c.Part("cancel"), i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, false) {
-			c.After(func() { d.open = false })
+		ui.Part("cancel")
+		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, false) {
+			ui.After(func() { d.open = false })
 		}
 		switch {
 		case d.pasting && len(d.found) > 0:
 			picked := len(d.pastedNames())
 			add := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.servers.addPasted", map[string]string{"count": strconv.Itoa(picked)})
-			if w.textButton(c.Part("add"), add, gfx.Icon{}, buttonPrimary, picked == 0) {
-				c.After(w.model.addPasted)
+			ui.Part("add")
+			if w.textButton(add, gfx.Icon{}, buttonPrimary, picked == 0) {
+				ui.After(w.model.addPasted)
 			}
 		case d.pasting:
 			label := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.read")
 			if d.reading {
 				label = i18n.Shared(w.lang, "desktop.aiWindow.library.servers.reading")
 			}
-			if w.textButton(c.Part("read"), label, gfx.Icon{}, buttonPrimary, d.reading) {
-				c.After(w.model.readPasted)
+			ui.Part("read")
+			if w.textButton(label, gfx.Icon{}, buttonPrimary, d.reading) {
+				ui.After(w.model.readPasted)
 			}
 		default:
-			if w.textButton(c.Part("save"), i18n.Shared(w.lang, "desktop.aiWindow.save"), gfx.Icon{}, buttonPrimary, false) {
-				c.After(w.model.saveServer)
+			ui.Part("save")
+			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.save"), gfx.Icon{}, buttonPrimary, false) {
+				ui.After(w.model.saveServer)
 			}
 		}
 	})
@@ -1677,7 +1783,7 @@ func (w *window) serverDialog(c ui.C) {
 // variablesField edits the environment variables of a stdio server, or the headers of an http or
 // sse one: a name and a value on each line. The value is typed as a password and never shown; a
 // variable whose value the library holds says so in its blank field, which keeps the value.
-func (w *window) variablesField(c ui.C, d *serverDialog, header bool) {
+func (w *window) variablesField(d *serverDialog, header bool) {
 	p := &w.pal
 	label := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.variablesEnvironment")
 	add := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.addVariable")
@@ -1688,30 +1794,35 @@ func (w *window) variablesField(c ui.C, d *serverDialog, header bool) {
 		namePlaceholder = i18n.Shared(w.lang, "desktop.aiWindow.library.servers.headerName")
 	}
 	variables := d.variables()
-	ui.Column(c).FillWidth().Gap(5).Children(func() {
-		ui.Row(c).FillWidth().Items(ui.Center).Children(func() {
-			ui.Text(c, label).FontSize(11.5).Weight(gfx.WeightMedium).Color(p.fg2).Grow(1)
-			if w.textButton(c.Part("add"), add, icons.Plus, buttonGhost, len(*variables) >= maxServerVariables) {
-				c.After(func() { *variables = append(*variables, variableDraft{}) })
+	ui.Column().FillWidth().Gap(5).Children(func() {
+		ui.Row().FillWidth().Items(ui.Center).Children(func() {
+			ui.Text(label).FontSize(11.5).Weight(gfx.WeightMedium).Color(p.fg2).Grow(1)
+			ui.Part("add")
+			if w.textButton(add, icons.Plus, buttonGhost, len(*variables) >= maxServerVariables) {
+				ui.After(func() { *variables = append(*variables, variableDraft{}) })
 			}
 		})
 		if len(*variables) == 0 {
-			ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.noVariables")).FontSize(12).Color(p.faint)
+			ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.library.servers.noVariables")).FontSize(12).Color(p.faint)
 			return
 		}
 		for i := range *variables {
 			variable := &(*variables)[i]
-			ui.Row(c.KeyInt(i)).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-				ui.TextField(c.Part("name"), &variable.name, namePlaceholder, namePlaceholder).Width(170).Shrink(0).Mono()
+			ui.KeyInt(i)
+			ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+				ui.Part("name")
+				ui.TextField(&variable.name, namePlaceholder, namePlaceholder).Width(170).Shrink(0).Mono()
 				valueLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.servers.variableValue")
 				placeholder := valueLabel
 				if d.held[heldKey(header, strings.TrimSpace(variable.name))] {
 					placeholder = i18n.Shared(w.lang, "desktop.aiWindow.library.servers.valueKept")
 				}
-				ui.TextField(c.Part("value"), &variable.value, valueLabel, placeholder).Secure().Grow(1).MinWidth(0)
+				ui.Part("value")
+				ui.TextField(&variable.value, valueLabel, placeholder).Secure().Grow(1).MinWidth(0)
 				at := i
-				if w.iconButton(c.Part("remove"), icons.X, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.removeVariable"), false) {
-					c.After(func() { *variables = slices.Delete(*variables, at, at+1) })
+				ui.Part("remove")
+				if w.iconButton(icons.X, i18n.Shared(w.lang, "desktop.aiWindow.library.servers.removeVariable"), false) {
+					ui.After(func() { *variables = slices.Delete(*variables, at, at+1) })
 				}
 			})
 		}
@@ -1720,7 +1831,7 @@ func (w *window) variablesField(c ui.C, d *serverDialog, header bool) {
 
 // hookDialog adds a hook to the library or edits one; the events the agents run are a click
 // away.
-func (w *window) hookDialog(c ui.C) {
+func (w *window) hookDialog() {
 	p := &w.pal
 	l := &w.model.library
 	d := &l.hook
@@ -1732,74 +1843,85 @@ func (w *window) hookDialog(c ui.C) {
 	portable, isPortable := portableEvent(l.view.PortableHookEvents, strings.TrimSpace(d.event))
 	if matcher := strings.TrimSpace(d.matcher); isPortable && matcher != "" && !slices.Contains(portable.Matchers, matcher) {
 		// A matcher of another event, or a CLI's, does not narrow this one: the choice starts at none.
-		c.After(func() { d.matcher = "" })
+		ui.After(func() { d.matcher = "" })
 	}
-	ui.Modal(c, &d.open, title, ui.ModalSpec{Width: dialogWidth}, func() {
-		ui.Column(c).FillWidth().Gap(12).Children(func() {
+	ui.Modal(&d.open, title, ui.ModalSpec{Width: dialogWidth}, func() {
+		ui.Column().FillWidth().Gap(12).Children(func() {
 			nameLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.name")
-			w.field(c, nameLabel, func() {
-				ui.TextField(c.Part("name"), &d.name, nameLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.namePlaceholder")).FillWidth()
+			w.field(nameLabel, func() {
+				ui.Part("name")
+				ui.TextField(&d.name, nameLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.namePlaceholder")).FillWidth()
 			})
 			descriptionLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.description")
-			w.field(c, descriptionLabel, func() {
-				ui.TextArea(c.Part("description"), &d.description, descriptionLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.descriptionPlaceholder")).FillWidth().Height(48).FontSize(12.5)
+			w.field(descriptionLabel, func() {
+				ui.Part("description")
+				ui.TextArea(&d.description, descriptionLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.descriptionPlaceholder")).FillWidth().Height(48).FontSize(12.5)
 			})
 			eventLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.event")
-			w.field(c, eventLabel, func() {
-				ui.TextField(c.Part("event"), &d.event, eventLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.eventPlaceholder")).FillWidth().Mono()
+			w.field(eventLabel, func() {
+				ui.Part("event")
+				ui.TextField(&d.event, eventLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.eventPlaceholder")).FillWidth().Mono()
 				if len(events) > 0 {
-					w.choiceButtons(c.Part("events"), events, &d.event)
+					ui.Part("events")
+					w.choiceButtons(events, &d.event)
 				}
 			})
 			matcherLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcher")
-			w.field(c, matcherLabel, func() {
+			w.field(matcherLabel, func() {
 				// A portable event takes only the matchers Core knows for it, which each agent's plugin
 				// translates; one without matchers runs for every turn or prompt.
 				switch {
 				case isPortable && len(portable.Matchers) > 0:
-					w.choiceButtons(c.Part("matchers"), w.hookMatcherChoices(portable), &d.matcher)
+					ui.Part("matchers")
+					w.choiceButtons(w.hookMatcherChoices(portable), &d.matcher)
 				case isPortable:
-					ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcherNone")).FontSize(12).Color(w.pal.muted)
+					ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcherNone")).FontSize(12).Color(w.pal.muted)
 				default:
-					ui.TextField(c.Part("matcher"), &d.matcher, matcherLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcherPlaceholder")).FillWidth().Mono()
+					ui.Part("matcher")
+					ui.TextField(&d.matcher, matcherLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.matcherPlaceholder")).FillWidth().Mono()
 				}
 			})
 			commandLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.command")
-			w.field(c, commandLabel, func() {
-				ui.TextArea(c.Part("command"), &d.command, commandLabel, "").FillWidth().Height(72).FontSize(12.5)
+			w.field(commandLabel, func() {
+				ui.Part("command")
+				ui.TextArea(&d.command, commandLabel, "").FillWidth().Height(72).FontSize(12.5)
 			})
 			timeoutLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.timeout")
-			w.field(c, timeoutLabel, func() {
-				ui.TextField(c.Part("timeout"), &d.timeout, timeoutLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.timeoutPlaceholder")).Width(140)
+			w.field(timeoutLabel, func() {
+				ui.Part("timeout")
+				ui.TextField(&d.timeout, timeoutLabel, i18n.Shared(w.lang, "desktop.aiWindow.library.hooks.timeoutPlaceholder")).Width(140)
 			})
 			if d.problem != "" {
-				ui.Wrap(c, w.problemText(d.problem)).FontSize(12).Color(p.red).FillWidth()
+				ui.Wrap(w.problemText(d.problem)).FontSize(12).Color(p.red).FillWidth()
 			}
 		})
 	}, func() {
 		if d.editing != "" {
-			if w.textButton(c.Part("remove"), i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), gfx.Icon{}, buttonDanger, false) {
+			ui.Part("remove")
+			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), gfx.Icon{}, buttonDanger, false) {
 				id := d.editing
-				c.After(func() {
+				ui.After(func() {
 					d.open = false
 					w.askRemoveHook(id)
 				})
 			}
 		}
-		if w.textButton(c.Part("cancel"), i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, false) {
-			c.After(func() { d.open = false })
+		ui.Part("cancel")
+		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, false) {
+			ui.After(func() { d.open = false })
 		}
-		if w.textButton(c.Part("save"), i18n.Shared(w.lang, "desktop.aiWindow.save"), gfx.Icon{}, buttonPrimary, false) {
-			c.After(w.model.saveHook)
+		ui.Part("save")
+		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.save"), gfx.Icon{}, buttonPrimary, false) {
+			ui.After(w.model.saveHook)
 		}
 	})
 }
 
 // eventButton is a choice under a field of the hook dialog: a click puts its value in the field.
 // The choice the field holds is lit.
-func (w *window) eventButton(c ui.C, ch hookChoice, chosen bool) bool {
+func (w *window) eventButton(ch hookChoice, chosen bool) bool {
 	p := &w.pal
-	button := ui.ButtonBase(c, ch.label).Height(22).Shrink(0).PadX(7).Radius(6).Items(ui.Center).Focus(w.focusRing())
+	button := ui.ButtonBase(ch.label).Height(22).Shrink(0).PadX(7).Radius(6).Items(ui.Center).Focus(w.focusRing())
 	ink := p.fg2
 	if chosen {
 		ink = p.accent
@@ -1808,7 +1930,7 @@ func (w *window) eventButton(c ui.C, ch hookChoice, chosen bool) bool {
 		button = button.Background(p.pill).Hover(ui.Look{}.Background(p.pillHover))
 	}
 	button.Children(func() {
-		text := ui.Text(c, ch.label).FontSize(11.5).Color(ink)
+		text := ui.Text(ch.label).FontSize(11.5).Color(ink)
 		if ch.mono {
 			text.Mono().FontSize(11)
 		}
@@ -1817,18 +1939,20 @@ func (w *window) eventButton(c ui.C, ch hookChoice, chosen bool) bool {
 }
 
 // confirmDialog asks before a change that removes or replaces something.
-func (w *window) confirmDialog(c ui.C) {
+func (w *window) confirmDialog() {
 	d := &w.model.library.confirm
-	ui.Modal(c, &d.open, d.title, ui.ModalSpec{Description: d.text, Width: confirmWidth}, nil, func() {
-		if w.textButton(c.Part("cancel"), i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, false) {
-			c.After(func() {
+	ui.Modal(&d.open, d.title, ui.ModalSpec{Description: d.text, Width: confirmWidth}, nil, func() {
+		ui.Part("cancel")
+		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, false) {
+			ui.After(func() {
 				d.open = false
 				d.run = nil
 			})
 		}
-		if w.textButton(c.Part("confirm"), d.action, gfx.Icon{}, buttonDangerFill, false) {
+		ui.Part("confirm")
+		if w.textButton(d.action, gfx.Icon{}, buttonDangerFill, false) {
 			run := d.run
-			c.After(func() {
+			ui.After(func() {
 				d.open = false
 				d.run = nil
 				if run != nil {

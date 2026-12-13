@@ -122,11 +122,11 @@ func (p *project) repositorySlot(id string) (int, bool) {
 
 // drawRepositorySwatch declares the square that marks a repository in its color, as IDEA marks the
 // roots of a project with several. Nothing is drawn while the view shows no colors.
-func (a *App) drawRepositorySwatch(c ui.C, p *project, id string) {
+func (a *App) drawRepositorySwatch(p *project, id string) {
 	if _, ok := p.repositorySlot(id); !ok {
 		return
 	}
-	ui.Row(c).Size(repositorySwatchSize, repositorySwatchSize).Shrink(0).Radius(2).Background(a.repositoryTint(p, id))
+	ui.Row().Size(repositorySwatchSize, repositorySwatchSize).Shrink(0).Radius(2).Background(a.repositoryTint(p, id))
 }
 
 // repositoryPalette is the pair of colors of each slot: the color on a dark surface, then on a

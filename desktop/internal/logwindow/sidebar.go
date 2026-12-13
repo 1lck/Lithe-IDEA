@@ -209,7 +209,7 @@ func (w *window) sidebarApply(rows []sidebarRow) {
 // sidebarPanel is the column at the leading side of the window: the list of channels, which
 // scrolls; under it the hint on selecting several channels; and at the bottom the card of
 // the detailed diagnostics.
-func (w *window) sidebarPanel(c ui.C) {
+func (w *window) sidebarPanel() {
 	s := &w.sidebar
 	rows := sidebarChannelRows(w.model.channels)
 	s.rows = rows
@@ -222,33 +222,33 @@ func (w *window) sidebarPanel(c ui.C) {
 			}
 		}
 	}
-	ui.List(c, &s.list, len(rows), func(row ui.ListRow) {
+	ui.List(&s.list, len(rows), func(row ui.ListRow) {
 		w.sidebarRow(row, rows[row.Index])
 	}).Scrollbars().Label(w.text.Logs.Channel).Grow(1).Shrink(1).MinHeight(0)
 	if s.list.Changed() {
 		w.sidebarApply(rows)
 	}
-	ui.Row(c).Shrink(0).Gap(4).Items(ui.Center).Children(func() {
-		ui.Row(c).Shrink(1).MinWidth(0).PadX(sidebarInset).PadY(6).Children(func() {
-			w.mono(c, w.text.Logs.SelectSeveral, 10.5, w.pal.tx3).LineHeight(13).Ellipsis()
+	ui.Row().Shrink(0).Gap(4).Items(ui.Center).Children(func() {
+		ui.Row().Shrink(1).MinWidth(0).PadX(sidebarInset).PadY(6).Children(func() {
+			w.mono(w.text.Logs.SelectSeveral, 10.5, w.pal.tx3).LineHeight(13).Ellipsis()
 		})
-		w.info(c, w.text.Logs.ChannelHelp)
+		w.info(w.text.Logs.ChannelHelp)
 	})
 	if left := w.model.diagnosticsLeft(); left > 0 {
-		w.diagnosticsOn(c, left)
+		w.diagnosticsOn(left)
 	} else {
-		w.diagnosticsOff(c)
+		w.diagnosticsOff()
 	}
 }
 
 // sidebarRow declares one row of the list. A heading is text; the other rows highlight when
 // selected.
 func (w *window) sidebarRow(row ui.ListRow, r sidebarRow) {
-	c := row.C
+
 	if !r.selectable() {
 		row.Element.Height(sidebarRowHeight).FillWidth().Background(w.pal.bg2)
-		ui.Row(c).Grow(1).MarginX(sidebarInset).Items(ui.Center).Children(func() {
-			w.sidebarName(c, r.heading, w.pal.tx3)
+		ui.Row().Grow(1).MarginX(sidebarInset).Items(ui.Center).Children(func() {
+			w.sidebarName(r.heading, w.pal.tx3)
 		})
 		return
 	}
@@ -267,33 +267,33 @@ func (w *window) sidebarRow(row ui.ListRow, r sidebarRow) {
 	// The row spans the whole width, as a table row does; the highlight and the text inside
 	// it keep the list's inset.
 	row.Element.Height(sidebarRowHeight).FillWidth()
-	_, focused := c.Canvas().Focused().In(row.ID.Scope())
-	inner := ui.Row(c).Grow(1).MarginX(sidebarInset).Radius(sidebarRadius).Gap(4).Items(ui.Center)
+	_, focused := ui.Canvas().Focused().In(row.ID.Scope())
+	inner := ui.Row().Grow(1).MarginX(sidebarInset).Radius(sidebarRadius).Gap(4).Items(ui.Center)
 	if row.Selected() {
 		inner = inner.Background(w.sidebarSelectionColor(focused))
 	}
 	inner.Children(func() {
-		w.sidebarName(c, name, color).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
-		w.mono(c, groupNumber(r.count), 11, w.pal.tx3).LineHeight(18).
+		w.sidebarName(name, color).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
+		w.mono(groupNumber(r.count), 11, w.pal.tx3).LineHeight(18).
 			Width(sidebarCountWidth).Shrink(0).TextEnd()
 	})
 }
 
 // sidebarName declares the text of a row's name, in the interface font.
-func (w *window) sidebarName(c ui.C, s string, color ui.Color) ui.Box {
-	return ui.Text(c, s).FontSize(12).LineHeight(18).Color(color)
+func (w *window) sidebarName(s string, color ui.Color) ui.Box {
+	return ui.Text(s).FontSize(12).LineHeight(18).Color(color)
 }
 
 // sidebarCard declares the box of the diagnostics card, with the margin around it, and
 // returns it for the caller to fill.
-func (w *window) sidebarCard(c ui.C, fill, outline ui.Color) ui.Box {
-	return ui.Column(c).Height(sidebarCardHeight).Shrink(0).PadX(10).PadY(8).Gap(3).
+func (w *window) sidebarCard(fill, outline ui.Color) ui.Box {
+	return ui.Column().Height(sidebarCardHeight).Shrink(0).PadX(10).PadY(8).Gap(3).
 		MarginSides(0, 10, 6, 10).Radius(sidebarCardRadius).Background(fill).Stroke(1, outline)
 }
 
 // diagnosticsOn is the green card shown while detailed diagnostics are on: what it is, the
 // category it covers, the time left before it turns itself off and a way to turn it off.
-func (w *window) diagnosticsOn(c ui.C, left time.Duration) {
+func (w *window) diagnosticsOn(left time.Duration) {
 	category := w.model.diagnosticCategory
 	if category == "" {
 		category = w.text.Logs.AllChannels
@@ -301,19 +301,20 @@ func (w *window) diagnosticsOn(c ui.C, left time.Duration) {
 	seconds := int(left / time.Second)
 	remaining := fmt.Sprintf("%02d:%02d", seconds/60, seconds%60)
 	small := func(s string) ui.Box {
-		return w.mono(c, s, 10.5, w.pal.tx2).LineHeight(13)
+		return w.mono(s, 10.5, w.pal.tx2).LineHeight(13)
 	}
-	w.sidebarCard(c, w.pal.grn.WithAlpha(0.10), w.pal.grn.WithAlpha(0.4)).Children(func() {
-		ui.Row(c).Gap(5).Items(ui.Center).Children(func() {
-			w.mono(c, "●", 12.5, w.pal.grn).LineHeight(15)
-			w.mono(c, w.text.Logs.DiagnosticsOn, 12.5, w.pal.grn).LineHeight(15).Ellipsis()
+	w.sidebarCard(w.pal.grn.WithAlpha(0.10), w.pal.grn.WithAlpha(0.4)).Children(func() {
+		ui.Row().Gap(5).Items(ui.Center).Children(func() {
+			w.mono("●", 12.5, w.pal.grn).LineHeight(15)
+			w.mono(w.text.Logs.DiagnosticsOn, 12.5, w.pal.grn).LineHeight(15).Ellipsis()
 		})
 		small(w.text.Logs.Category(category)).Ellipsis()
-		ui.Row(c).Gap(4).Items(ui.Center).Children(func() {
+		ui.Row().Gap(4).Items(ui.Center).Children(func() {
 			small(w.text.Logs.AutoOff(remaining))
 			small("·")
-			stop := ui.ButtonBase(c.Part("stop-diagnostics"), w.text.Logs.StopDiagnostics).Children(func() {
-				w.mono(c, w.text.Logs.StopDiagnostics, 10.5, w.pal.blu).LineHeight(13)
+			ui.Part("stop-diagnostics")
+			stop := ui.ButtonBase(w.text.Logs.StopDiagnostics).Children(func() {
+				w.mono(w.text.Logs.StopDiagnostics, 10.5, w.pal.blu).LineHeight(13)
 			})
 			if stop.Clicked() {
 				w.model.setDiagnosticsEnabled(false)
@@ -324,16 +325,16 @@ func (w *window) diagnosticsOn(c ui.C, left time.Duration) {
 
 // diagnosticsOff is the card shown while detailed diagnostics are off: its title with an
 // explanation, and the button that turns them on.
-func (w *window) diagnosticsOff(c ui.C) {
-	w.sidebarCard(c, w.pal.bg3, w.pal.bd).Children(func() {
-		ui.Row(c).Gap(5).Items(ui.Center).Children(func() {
-			w.mono(c, w.text.Logs.Diagnostics, 12.5, w.pal.tx).LineHeight(15).Ellipsis()
-			w.info(c, w.text.Logs.DiagnosticsHelp)
+func (w *window) diagnosticsOff() {
+	w.sidebarCard(w.pal.bg3, w.pal.bd).Children(func() {
+		ui.Row().Gap(5).Items(ui.Center).Children(func() {
+			w.mono(w.text.Logs.Diagnostics, 12.5, w.pal.tx).LineHeight(15).Ellipsis()
+			w.info(w.text.Logs.DiagnosticsHelp)
 		})
-		ui.Spacer(c)
+		ui.Spacer()
 		// The button keeps its own width and sits at the leading end.
-		ui.Row(c).Shrink(0).Children(func() {
-			if w.button(c, "enable-diagnostics", "", w.text.Logs.EnableDiagnostics, buttonOptions{height: 22}).Clicked() {
+		ui.Row().Shrink(0).Children(func() {
+			if w.button("enable-diagnostics", "", w.text.Logs.EnableDiagnostics, buttonOptions{height: 22}).Clicked() {
 				w.model.setDiagnosticsEnabled(true)
 			}
 		})

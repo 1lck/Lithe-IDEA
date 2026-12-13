@@ -21,45 +21,51 @@ const (
 
 // githubToolActions declares the GitHub tool window's title-bar actions, beside
 // its hide button, as the Project and Git tool windows declare theirs.
-func (a *App) githubToolActions(c ui.C, p *project) {
+func (a *App) githubToolActions(p *project) {
 	pr, lang := &a.pullRequests, a.language()
-	ui.Row(c).Shrink(0).Items(ui.Center).Gap(2).Children(func() {
-		if _, hit := a.toolIconButton(c.Part("new"), i18n.Shared(lang, "desktop.github.newPullRequest"), icons.Plus, a.prCreate.open, pr.repo == nil || a.prCreate.open); hit {
-			c.After(func() { a.openCreatePullRequest(p) })
+	ui.Row().Shrink(0).Items(ui.Center).Gap(2).Children(func() {
+		ui.Part("new")
+		if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.newPullRequest"), icons.Plus, a.prCreate.open, pr.repo == nil || a.prCreate.open); hit {
+			ui.After(func() { a.openCreatePullRequest(p) })
 		}
-		if _, hit := a.toolIconButton(c.Part("refresh"), i18n.Shared(lang, "desktop.github.refresh"), icons.RefreshCw, false, pr.repo == nil || a.prCreate.open); hit {
-			c.After(func() { a.performed("github.pullRequests.refresh", surfaceButton); a.refreshPullRequests(p) })
+		ui.Part("refresh")
+		if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.refresh"), icons.RefreshCw, false, pr.repo == nil || a.prCreate.open); hit {
+			ui.After(func() { a.performed("github.pullRequests.refresh", surfaceButton); a.refreshPullRequests(p) })
 		}
 	})
 }
 
 // githubPanel belongs directly to the shell's tool body, alongside Git. Project
 // and dock lifecycle callbacks initialize its data before painting.
-func (a *App) githubPanel(c ui.C, p *project) {
+func (a *App) githubPanel(p *project) {
 	pr := &a.pullRequests
 	lang := a.language()
-	ui.Column(c.Part("github-workspace")).Fill().MinHeight(0).Gap(0).Children(func() {
+	ui.Part("github-workspace")
+	ui.Column().Fill().MinHeight(0).Gap(0).Children(func() {
 		if !a.prCreate.open {
-			ui.Row(c.Part("toolbar")).FillWidth().Shrink(0).Height(panelHeaderHeight).PadSides(0, 8, 0, 12).Gap(8).Items(ui.Center).Children(func() {
+			ui.Part("toolbar")
+			ui.Row().FillWidth().Shrink(0).Height(panelHeaderHeight).PadSides(0, 8, 0, 12).Gap(8).Items(ui.Center).Children(func() {
 				if pr.repo != nil {
-					ui.Text(c, pr.repo.Owner+"/"+pr.repo.Name).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+					ui.Text(pr.repo.Owner + "/" + pr.repo.Name).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 				}
-				ui.Spacer(c)
+				ui.Spacer()
 				filter := pr.filter
-				if ui.Select(c, &filter, pullRequestFilters, func(value string) string { return pullRequestFilterText(lang, value) }).
+				if ui.Select(&filter, pullRequestFilters, func(value string) string { return pullRequestFilterText(lang, value) }).
 					Label(i18n.Shared(lang, "desktop.github.filter.label")).Disabled(pr.repo == nil).Shrink(0).Changed() {
-					c.After(func() { a.setPullRequestFilter(p, filter) })
+					ui.After(func() { a.setPullRequestFilter(p, filter) })
 				}
 			})
-			ui.Divider(c)
+			ui.Divider()
 		}
 		if pr.err != "" {
-			ui.Paragraph(c, pr.err, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger).PadSides(6, 12, 6, 12).Shrink(0)
+			ui.Paragraph(pr.err, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger).PadSides(6, 12, 6, 12).Shrink(0)
 		}
 		if a.prCreate.open {
-			a.drawCreatePullRequestForm(c.Part("create"), p)
+			ui.Part("create")
+			a.drawCreatePullRequestForm(p)
 		} else {
-			a.drawPullRequestList(c.Part("list"), p)
+			ui.Part("list")
+			a.drawPullRequestList(p)
 		}
 	})
 }
@@ -82,10 +88,10 @@ func (a *App) pullRequestStateColor(pr *githubapi.PullRequest) gfx.Color {
 
 // pullRequestStateBadge is the small rounded state label IDEA shows beside a
 // pull request: tinted with the state color, never a full-width banner.
-func (a *App) pullRequestStateBadge(c ui.C, pr *githubapi.PullRequest, height float32) {
+func (a *App) pullRequestStateBadge(pr *githubapi.PullRequest, height float32) {
 	color := a.pullRequestStateColor(pr)
-	ui.Row(c).Shrink(0).Height(height).Items(ui.Center).PadX(6).Radius(4).Background(color.WithAlpha(0.14)).Children(func() {
-		ui.Text(c, pullRequestStateText(a.language(), pr)).FontSize(a.theme.Metrics.FontSizeS - 1).Weight(gfx.WeightMedium).Color(color)
+	ui.Row().Shrink(0).Height(height).Items(ui.Center).PadX(6).Radius(4).Background(color.WithAlpha(0.14)).Children(func() {
+		ui.Text(pullRequestStateText(a.language(), pr)).FontSize(a.theme.Metrics.FontSizeS - 1).Weight(gfx.WeightMedium).Color(color)
 	})
 }
 
@@ -96,14 +102,14 @@ func pullRequestIsOpen(pr *githubapi.PullRequest) bool {
 // Each row keeps IDEA's hierarchy: the title on the first line, then the number,
 // author and branches in secondary text. Open is the expected state, so only a
 // draft, closed or merged pull request carries a badge.
-func (a *App) drawPullRequestList(c ui.C, p *project) {
+func (a *App) drawPullRequestList(p *project) {
 	pr, lang := &a.pullRequests, a.language()
 	if !pr.loaded && pr.repo != nil && len(pr.items) == 0 {
-		a.gitEmpty(c, i18n.Shared(lang, "desktop.github.loading"))
+		a.gitEmpty(i18n.Shared(lang, "desktop.github.loading"))
 		return
 	}
 	if len(pr.items) == 0 {
-		a.gitEmpty(c, i18n.Shared(lang, "desktop.github.noPullRequests"))
+		a.gitEmpty(i18n.Shared(lang, "desktop.github.noPullRequests"))
 		return
 	}
 	size := a.theme.Metrics.FontSizeS
@@ -112,7 +118,8 @@ func (a *App) drawPullRequestList(c ui.C, p *project) {
 		pr.list.Key = pr.pullRequestRowID
 		pr.list.Label = func(i int) string { return pr.items[i].Title }
 	}
-	ui.List(c.Part("pull-request-list"), &pr.list, len(pr.items), func(row ui.ListRow) {
+	ui.Part("pull-request-list")
+	ui.List(&pr.list, len(pr.items), func(row ui.ListRow) {
 		item := pr.items[row.Index]
 		look := row.Element.FillWidth().Height(pullRequestRowHeight).PadSides(5, 10, 5, 12).Items(ui.Center).
 			Hover(ui.Look{}.Background(a.colors.Hover))
@@ -120,21 +127,21 @@ func (a *App) drawPullRequestList(c ui.C, p *project) {
 			look = look.Background(a.colors.Active)
 		}
 		look.Children(func() {
-			ui.Column(row.C).FillWidth().MinWidth(0).Gap(3).Children(func() {
-				ui.Row(row.C).FillWidth().Items(ui.Center).Gap(6).Children(func() {
-					ui.Text(row.C, item.Title).Weight(gfx.WeightMedium).Ellipsis().Shrink(1).MinWidth(0)
-					ui.Spacer(row.C)
+			ui.Column().FillWidth().MinWidth(0).Gap(3).Children(func() {
+				ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
+					ui.Text(item.Title).Weight(gfx.WeightMedium).Ellipsis().Shrink(1).MinWidth(0)
+					ui.Spacer()
 					if !pullRequestIsOpen(&item) {
-						a.pullRequestStateBadge(row.C, &item, 16)
+						a.pullRequestStateBadge(&item, 16)
 					}
 				})
-				ui.Row(row.C).FillWidth().Items(ui.Center).Gap(6).Children(func() {
-					ui.Text(row.C, "#"+strconv.FormatUint(item.Number, 10)).FontSize(size).Color(a.colors.Subtle).Shrink(0)
+				ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
+					ui.Text("#" + strconv.FormatUint(item.Number, 10)).FontSize(size).Color(a.colors.Subtle).Shrink(0)
 					if item.Author.Login != "" {
-						ui.Text(row.C, item.Author.Login).FontSize(size).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+						ui.Text(item.Author.Login).FontSize(size).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 					}
 					if item.HeadRef != "" && item.BaseRef != "" {
-						ui.Text(row.C, i18n.SharedFormat(lang, "desktop.github.prBranches", map[string]string{"head": item.HeadRef, "base": item.BaseRef})).
+						ui.Text(i18n.SharedFormat(lang, "desktop.github.prBranches", map[string]string{"head": item.HeadRef, "base": item.BaseRef})).
 							FontSize(size).Color(a.colors.Subtle).Ellipsis().Shrink(2).MinWidth(0)
 					}
 				})
@@ -142,13 +149,13 @@ func (a *App) drawPullRequestList(c ui.C, p *project) {
 		})
 		if row.Element.Clicked() {
 			clicked = true
-			c.After(func() { a.selectPullRequest(p, item.Number) })
+			ui.After(func() { a.selectPullRequest(p, item.Number) })
 		}
 	}).Scrollbars().FillWidth().Grow(1).MinHeight(0)
 	if pr.list.Changed() && !clicked {
 		if index := pr.list.Selected(); index >= 0 && index < len(pr.items) {
 			number := pr.items[index].Number
-			c.After(func() { a.selectPullRequest(p, number) })
+			ui.After(func() { a.selectPullRequest(p, number) })
 		}
 	} else if pr.listSelectionPending {
 		pr.listSelectionPending = false
@@ -166,44 +173,48 @@ var pullRequestDetailTabs = []string{pullRequestOverview, pullRequestFiles, pull
 // a flat header with the title, number, state and branches and an icon toolbar;
 // the shared tool tabs for Conversation, Files and Checks; the selected page; and
 // a status panel pinned to the bottom with mergeability, checks and the merge action.
-func (a *App) drawPullRequestDetail(c ui.C, p *project, pr *pullRequestTab) {
+func (a *App) drawPullRequestDetail(p *project, pr *pullRequestTab) {
 	lang := a.language()
 	if pr.detail == nil {
-		ui.Row(c.Part("toolbar")).FillWidth().Shrink(0).Height(panelHeaderHeight).PadX(10).Items(ui.Center).Children(func() {
-			ui.Spacer(c)
-			a.drawPullRequestActions(c.Part("actions"), p, pr)
+		ui.Part("toolbar")
+		ui.Row().FillWidth().Shrink(0).Height(panelHeaderHeight).PadX(10).Items(ui.Center).Children(func() {
+			ui.Spacer()
+			ui.Part("actions")
+			a.drawPullRequestActions(p, pr)
 		})
 		switch {
 		case pr.detailErr != "":
-			ui.Paragraph(c, pr.detailErr, 4).Color(a.theme.Danger).Pad(12)
+			ui.Paragraph(pr.detailErr, 4).Color(a.theme.Danger).Pad(12)
 		case pr.selected != 0:
-			a.gitEmpty(c, i18n.Shared(lang, "desktop.github.loading"))
+			a.gitEmpty(i18n.Shared(lang, "desktop.github.loading"))
 		default:
-			a.gitEmpty(c, i18n.Shared(lang, "desktop.github.selectPullRequest"))
+			a.gitEmpty(i18n.Shared(lang, "desktop.github.selectPullRequest"))
 		}
 		return
 	}
 	d, size := pr.detail, a.theme.Metrics.FontSizeS
-	ui.Column(c.Part("summary")).FillWidth().Shrink(0).Gap(6).PadSides(12, 10, 6, pullRequestEditorPad).Children(func() {
-		ui.Row(c).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, d.Title).FontSize(a.theme.Metrics.FontSizeL).Weight(gfx.WeightSemibold).Ellipsis().Shrink(1).MinWidth(0)
-			ui.Text(c, "#"+strconv.FormatUint(d.Number, 10)).FontSize(a.theme.Metrics.FontSizeL).Color(a.colors.Subtle).Shrink(0)
-			ui.Spacer(c)
-			a.drawPullRequestActions(c.Part("actions"), p, pr)
+	ui.Part("summary")
+	ui.Column().FillWidth().Shrink(0).Gap(6).PadSides(12, 10, 6, pullRequestEditorPad).Children(func() {
+		ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+			ui.Text(d.Title).FontSize(a.theme.Metrics.FontSizeL).Weight(gfx.WeightSemibold).Ellipsis().Shrink(1).MinWidth(0)
+			ui.Text("#" + strconv.FormatUint(d.Number, 10)).FontSize(a.theme.Metrics.FontSizeL).Color(a.colors.Subtle).Shrink(0)
+			ui.Spacer()
+			ui.Part("actions")
+			a.drawPullRequestActions(p, pr)
 		})
-		ui.Row(c).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-			a.pullRequestStateBadge(c, d, 18)
+		ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+			a.pullRequestStateBadge(d, 18)
 			if d.Author.Login != "" {
-				ui.Text(c, d.Author.Login).FontSize(size).Weight(gfx.WeightMedium).Ellipsis().Shrink(1).MinWidth(0)
+				ui.Text(d.Author.Login).FontSize(size).Weight(gfx.WeightMedium).Ellipsis().Shrink(1).MinWidth(0)
 			}
-			ui.Text(c, i18n.SharedFormat(lang, "desktop.github.prBranches", map[string]string{"head": d.HeadRef, "base": d.BaseRef})).
+			ui.Text(i18n.SharedFormat(lang, "desktop.github.prBranches", map[string]string{"head": d.HeadRef, "base": d.BaseRef})).
 				FontSize(size).Mono().Color(a.colors.Subtle).PadX(6).PadY(1).Radius(4).Background(a.colors.Hover).Ellipsis().Shrink(2).MinWidth(0)
-			ui.Spacer(c)
-			ui.Text(c, pr.repo.Owner+"/"+pr.repo.Name).FontSize(size).Color(a.colors.Subtle).Ellipsis().Shrink(3).MinWidth(0)
+			ui.Spacer()
+			ui.Text(pr.repo.Owner + "/" + pr.repo.Name).FontSize(size).Color(a.colors.Subtle).Ellipsis().Shrink(3).MinWidth(0)
 		})
 		if pr.detailErr != "" {
-			ui.Row(c).FillWidth().PadSides(6, 10, 6, 10).Radius(6).Background(a.theme.Danger.WithAlpha(0.08)).Children(func() {
-				ui.Paragraph(c, pr.detailErr, 3).FontSize(size).Color(a.theme.Danger).Grow(1)
+			ui.Row().FillWidth().PadSides(6, 10, 6, 10).Radius(6).Background(a.theme.Danger.WithAlpha(0.08)).Children(func() {
+				ui.Paragraph(pr.detailErr, 3).FontSize(size).Color(a.theme.Danger).Grow(1)
 			})
 		}
 	})
@@ -217,121 +228,136 @@ func (a *App) drawPullRequestDetail(c ui.C, p *project, pr *pullRequestTab) {
 	for i, tab := range pullRequestDetailTabs {
 		labels[i] = pullRequestTabText(lang, tab)
 	}
-	ui.Row(c.Part("detail-tabs")).FillWidth().Shrink(0).PadSides(0, 10, 0, pullRequestEditorPad-toolTabPad).Items(ui.Center).Children(func() {
-		a.toolTabsWith(c.Part("nav"), selected, labels, func(index int) { a.showPullRequestTab(p, pr, pullRequestDetailTabs[index]) })
+	ui.Part("detail-tabs")
+	ui.Row().FillWidth().Shrink(0).PadSides(0, 10, 0, pullRequestEditorPad-toolTabPad).Items(ui.Center).Children(func() {
+		ui.Part("nav")
+		a.toolTabsWith(selected, labels, func(index int) { a.showPullRequestTab(p, pr, pullRequestDetailTabs[index]) })
 	})
-	ui.Divider(c)
-	ui.Column(c.Part("page")).FillWidth().Grow(1).MinHeight(0).Children(func() {
+	ui.Divider()
+	ui.Part("page")
+	ui.Column().FillWidth().Grow(1).MinHeight(0).Children(func() {
 		switch pr.tab {
 		case pullRequestFiles:
-			a.drawPullRequestFiles(c.Part("files"), p, pr)
+			ui.Part("files")
+			a.drawPullRequestFiles(p, pr)
 		case pullRequestChecks:
-			a.drawPullRequestChecksAndReviews(c.Part("checks-reviews"), p, pr)
+			ui.Part("checks-reviews")
+			a.drawPullRequestChecksAndReviews(p, pr)
 		default:
-			a.drawPullRequestOverview(c.Part("overview"), p, pr)
+			ui.Part("overview")
+			a.drawPullRequestOverview(p, pr)
 		}
 	})
-	ui.Divider(c)
-	a.drawPullRequestMerge(c.Part("merge"), p, pr)
+	ui.Divider()
+	ui.Part("merge")
+	a.drawPullRequestMerge(p, pr)
 }
 
 // drawPullRequestActions is the detail header's icon toolbar. Refresh and the
 // sidebar entry remain available when a detail read fails.
-func (a *App) drawPullRequestActions(c ui.C, p *project, pr *pullRequestTab) {
+func (a *App) drawPullRequestActions(p *project, pr *pullRequestTab) {
 	lang := a.language()
-	ui.Row(c).Shrink(0).Items(ui.Center).Gap(2).Children(func() {
+	ui.Row().Shrink(0).Items(ui.Center).Gap(2).Children(func() {
 		if pr.detail != nil {
-			if _, hit := a.toolIconButton(c.Part("checkout"), i18n.Shared(lang, "desktop.github.reviewCheckout"), icons.GitBranch, pr.preview != nil, pr.busy || pr.mergePending); hit {
-				c.After(func() { a.previewPullRequestCheckout(p, pr) })
+			ui.Part("checkout")
+			if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.reviewCheckout"), icons.GitBranch, pr.preview != nil, pr.busy || pr.mergePending); hit {
+				ui.After(func() { a.previewPullRequestCheckout(p, pr) })
 			}
-			if _, hit := a.toolIconButton(c.Part("browser"), i18n.Shared(lang, "desktop.github.openInBrowser"), icons.ExternalLink, false, pr.detail.URL == ""); hit {
+			ui.Part("browser")
+			if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.openInBrowser"), icons.ExternalLink, false, pr.detail.URL == ""); hit {
 				url := pr.detail.URL
-				c.After(func() { a.openPullRequestInBrowser(url) })
+				ui.After(func() { a.openPullRequestInBrowser(url) })
 			}
 		}
-		if _, hit := a.toolIconButton(c.Part("refresh"), i18n.Shared(lang, "desktop.github.refresh"), icons.RefreshCw, false, pr.mergePending || pr.busy || pr.replyPending); hit {
-			c.After(func() { a.loadPullRequestDetail(p, pr) })
+		ui.Part("refresh")
+		if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.refresh"), icons.RefreshCw, false, pr.mergePending || pr.busy || pr.replyPending); hit {
+			ui.After(func() { a.loadPullRequestDetail(p, pr) })
 		}
-		if _, hit := a.toolIconButton(c.Part("sidebar"), i18n.Shared(lang, "desktop.github.toolWindow.title"), icons.Github, false, false); hit {
-			c.After(func() { a.openPullRequests(p) })
+		ui.Part("sidebar")
+		if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.toolWindow.title"), icons.Github, false, false); hit {
+			ui.After(func() { a.openPullRequests(p) })
 		}
 	})
 }
 
 // pullRequestCard is a timeline item: the author line, then the body. It keeps the
 // light, single-stroke card the Git log details use instead of nested boxes.
-func (a *App) pullRequestCard(c ui.C, author string, body func()) {
-	ui.Column(c).FillWidth().Gap(4).PadSides(8, 12, 10, 12).Radius(6).Background(a.colors.Panel).Stroke(1, a.colors.Line).Children(func() {
-		ui.Text(c, author).FontSize(a.theme.Metrics.FontSizeS).Weight(gfx.WeightSemibold).Ellipsis()
+func (a *App) pullRequestCard(author string, body func()) {
+	ui.Column().FillWidth().Gap(4).PadSides(8, 12, 10, 12).Radius(6).Background(a.colors.Panel).Stroke(1, a.colors.Line).Children(func() {
+		ui.Text(author).FontSize(a.theme.Metrics.FontSizeS).Weight(gfx.WeightSemibold).Ellipsis()
 		body()
 	})
 }
 
 // The conversation creates only visible comment rows; the composer remains reachable
 // without scrolling through a long discussion.
-func (a *App) drawPullRequestOverview(c ui.C, p *project, pr *pullRequestTab) {
+func (a *App) drawPullRequestOverview(p *project, pr *pullRequestTab) {
 	lang := a.language()
-	ui.List(c.Part("conversation"), &pr.conversationList, 1+len(pr.comments), func(row ui.ListRow) {
+	ui.Part("conversation")
+	ui.List(&pr.conversationList, 1+len(pr.comments), func(row ui.ListRow) {
 		top := float32(4)
 		if row.Index == 0 {
 			top = 12
 		}
 		row.Element.FillWidth().PadSides(top, pullRequestEditorPad, 4, pullRequestEditorPad).Children(func() {
 			if row.Index == 0 {
-				a.pullRequestCard(row.C, pr.detail.Author.Login, func() {
+				a.pullRequestCard(pr.detail.Author.Login, func() {
 					if pr.detail.Body != "" {
-						a.drawPullRequestMarkdown(row.C, pr.descriptionText, i18n.Shared(lang, "desktop.github.prBody"))
+						a.drawPullRequestMarkdown(pr.descriptionText, i18n.Shared(lang, "desktop.github.prBody"))
 					}
-					a.drawPullRequestCheckout(row.C, p, pr)
+					a.drawPullRequestCheckout(p, pr)
 				})
 				return
 			}
 			comment := pr.comments[row.Index-1]
-			a.pullRequestCard(row.C, comment.Author.Login, func() {
-				a.drawPullRequestMarkdown(row.C, pr.commentTexts[row.Index-1], i18n.Shared(lang, "desktop.github.comment"))
+			a.pullRequestCard(comment.Author.Login, func() {
+				a.drawPullRequestMarkdown(pr.commentTexts[row.Index-1], i18n.Shared(lang, "desktop.github.comment"))
 			})
 		})
 	}).Scrollbars().FillWidth().Grow(1).MinHeight(0)
-	ui.Column(c.Part("reply")).FillWidth().Shrink(0).Gap(8).PadSides(8, pullRequestEditorPad, 10, pullRequestEditorPad).Children(func() {
-		ui.Row(c).FillWidth().Items(ui.Center).Children(func() {
-			ui.Text(c, i18n.Shared(lang, "desktop.github.reply")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
-			ui.Spacer(c)
-			a.pullRequestMarkdownToggle(c.Part("mode"), &pr.replyMarkdown, pr.replyPending)
+	ui.Part("reply")
+	ui.Column().FillWidth().Shrink(0).Gap(8).PadSides(8, pullRequestEditorPad, 10, pullRequestEditorPad).Children(func() {
+		ui.Row().FillWidth().Items(ui.Center).Children(func() {
+			ui.Text(i18n.Shared(lang, "desktop.github.reply")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+			ui.Spacer()
+			ui.Part("mode")
+			a.pullRequestMarkdownToggle(&pr.replyMarkdown, pr.replyPending)
 		})
-		a.drawPullRequestMarkdownDraft(c.Part("body"), &pr.replyField, &pr.replyMarkdown, i18n.Shared(lang, "desktop.github.reply"), 96, pr.replyPending)
-		ui.Flow(c).FillWidth().Gap(6).LineGap(6).Children(func() {
-			if ui.Button(c, i18n.Shared(lang, "desktop.github.comment")).Outline().Disabled(pr.replyPending || strings.TrimSpace(pr.replyField.Text()) == "").Clicked() {
-				c.After(func() { a.postPullRequestComment(p, pr) })
+		ui.Part("body")
+		a.drawPullRequestMarkdownDraft(&pr.replyField, &pr.replyMarkdown, i18n.Shared(lang, "desktop.github.reply"), 96, pr.replyPending)
+		ui.Flow().FillWidth().Gap(6).LineGap(6).Children(func() {
+			if ui.Button(i18n.Shared(lang, "desktop.github.comment")).Outline().Disabled(pr.replyPending || strings.TrimSpace(pr.replyField.Text()) == "").Clicked() {
+				ui.After(func() { a.postPullRequestComment(p, pr) })
 			}
-			if ui.Button(c, i18n.Shared(lang, "desktop.github.approve")).Outline().Disabled(pr.replyPending).Clicked() {
-				c.After(func() { a.submitPullRequestReview(p, pr, "APPROVE") })
+			if ui.Button(i18n.Shared(lang, "desktop.github.approve")).Outline().Disabled(pr.replyPending).Clicked() {
+				ui.After(func() { a.submitPullRequestReview(p, pr, "APPROVE") })
 			}
-			if ui.Button(c, i18n.Shared(lang, "desktop.github.requestChanges")).Outline().Disabled(pr.replyPending).Clicked() {
-				c.After(func() { a.submitPullRequestReview(p, pr, "REQUEST_CHANGES") })
+			if ui.Button(i18n.Shared(lang, "desktop.github.requestChanges")).Outline().Disabled(pr.replyPending).Clicked() {
+				ui.After(func() { a.submitPullRequestReview(p, pr, "REQUEST_CHANGES") })
 			}
 		})
 	})
 }
 
-func (a *App) drawPullRequestFiles(c ui.C, p *project, pr *pullRequestTab) {
+func (a *App) drawPullRequestFiles(p *project, pr *pullRequestTab) {
 	lang := a.language()
 	if pr.filesErr != "" {
-		ui.Paragraph(c, pr.filesErr, 3).Color(a.theme.Danger).Pad(12)
+		ui.Paragraph(pr.filesErr, 3).Color(a.theme.Danger).Pad(12)
 		return
 	}
 	if !pr.filesLoaded {
-		a.gitEmpty(c, i18n.Shared(lang, "desktop.github.loading"))
+		a.gitEmpty(i18n.Shared(lang, "desktop.github.loading"))
 		return
 	}
 	if len(pr.files) == 0 {
-		a.gitEmpty(c, i18n.Shared(lang, "desktop.github.noFiles"))
+		a.gitEmpty(i18n.Shared(lang, "desktop.github.noFiles"))
 		return
 	}
 	if pr.diffErr != "" {
-		ui.Paragraph(c, pr.diffErr, 3).Color(a.theme.Danger).Pad(12).Shrink(0)
+		ui.Paragraph(pr.diffErr, 3).Color(a.theme.Danger).Pad(12).Shrink(0)
 	}
 	statSize := a.theme.Metrics.FontSizeS - 1
-	ui.List(c, &pr.filesList, len(pr.files), func(row ui.ListRow) {
+	ui.List(&pr.filesList, len(pr.files), func(row ui.ListRow) {
 		file := pr.files[row.Index]
 		hasPatch := pullRequestHasPatch(file)
 		disabled := pr.diffCancel != nil || !hasPatch
@@ -340,20 +366,22 @@ func (a *App) drawPullRequestFiles(c ui.C, p *project, pr *pullRequestTab) {
 			top = 12
 		}
 		row.Element.FillWidth().PadSides(top, pullRequestEditorPad, 4, pullRequestEditorPad).Children(func() {
-			ui.Column(row.C.Key(file.Path)).FillWidth().Radius(6).Background(a.colors.Panel).Stroke(1, a.colors.Line).Children(func() {
-				ui.Row(row.C).FillWidth().Height(32).Items(ui.Center).Gap(6).PadX(8).Children(func() {
-					ui.Icon(row.C, icons.File).Size(14, 14).Color(a.colors.Subtle).Shrink(0)
-					if ui.Button(row.C, file.Path).Ghost().Shrink(1).MinWidth(0).Disabled(disabled).Clicked() {
-						c.After(func() { a.openPullRequestDiff(p, pr, file) })
+			ui.Key(file.Path)
+			ui.Column().FillWidth().Radius(6).Background(a.colors.Panel).Stroke(1, a.colors.Line).Children(func() {
+				ui.Row().FillWidth().Height(32).Items(ui.Center).Gap(6).PadX(8).Children(func() {
+					ui.Icon(icons.File).Size(14, 14).Color(a.colors.Subtle).Shrink(0)
+					if ui.Button(file.Path).Ghost().Shrink(1).MinWidth(0).Disabled(disabled).Clicked() {
+						ui.After(func() { a.openPullRequestDiff(p, pr, file) })
 					}
-					ui.Spacer(row.C)
-					ui.Text(row.C, i18n.SharedFormat(lang, "desktop.github.fileStats", map[string]string{"additions": strconv.FormatUint(file.Additions, 10), "deletions": strconv.FormatUint(file.Deletions, 10)})).Mono().FontSize(statSize).Color(a.colors.Subtle).Shrink(0)
-					if _, hit := a.toolIconButton(row.C.Part("diff"), i18n.Shared(lang, "desktop.github.diff.open"), icons.Columns2, false, disabled); hit {
-						c.After(func() { a.openPullRequestDiff(p, pr, file) })
+					ui.Spacer()
+					ui.Text(i18n.SharedFormat(lang, "desktop.github.fileStats", map[string]string{"additions": strconv.FormatUint(file.Additions, 10), "deletions": strconv.FormatUint(file.Deletions, 10)})).Mono().FontSize(statSize).Color(a.colors.Subtle).Shrink(0)
+					ui.Part("diff")
+					if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.diff.open"), icons.Columns2, false, disabled); hit {
+						ui.After(func() { a.openPullRequestDiff(p, pr, file) })
 					}
 				})
 				if !hasPatch {
-					ui.Paragraph(row.C, i18n.Shared(lang, "desktop.github.diff.unavailable"), 4).FontSize(statSize).Color(a.colors.Subtle).PadSides(0, 8, 8, 8)
+					ui.Paragraph(i18n.Shared(lang, "desktop.github.diff.unavailable"), 4).FontSize(statSize).Color(a.colors.Subtle).PadSides(0, 8, 8, 8)
 				}
 			})
 		})
@@ -362,10 +390,10 @@ func (a *App) drawPullRequestFiles(c ui.C, p *project, pr *pullRequestTab) {
 
 // pullRequestStatusLine is one line of the status panel: an icon in the state's
 // color and the explanation in ordinary text, as IDEA's merge status rows read.
-func (a *App) pullRequestStatusLine(c ui.C, icon gfx.Icon, color gfx.Color, text string) {
-	ui.Row(c).FillWidth().Items(ui.Center).Gap(6).Children(func() {
-		ui.Icon(c, icon).Size(14, 14).Color(color).Shrink(0)
-		ui.Paragraph(c, text, 3).FontSize(a.theme.Metrics.FontSizeS).Grow(1).MinWidth(0)
+func (a *App) pullRequestStatusLine(icon gfx.Icon, color gfx.Color, text string) {
+	ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
+		ui.Icon(icon).Size(14, 14).Color(color).Shrink(0)
+		ui.Paragraph(text, 3).FontSize(a.theme.Metrics.FontSizeS).Grow(1).MinWidth(0)
 	})
 }
 
@@ -428,73 +456,75 @@ func (a *App) pullRequestMergeStatus(lang i18n.Language, pr *pullRequestTab) (gf
 // drawPullRequestMerge is the status panel pinned under every detail page: the
 // merge and checks state on the left and, while the pull request is open, the
 // merge method and action on the right. The confirmation stays inline above it.
-func (a *App) drawPullRequestMerge(c ui.C, p *project, pr *pullRequestTab) {
+func (a *App) drawPullRequestMerge(p *project, pr *pullRequestTab) {
 	lang := a.language()
 	d := pr.detail
 	mergeable := !d.IsMerged && !strings.EqualFold(d.State, "closed") && !strings.EqualFold(d.State, "merged")
-	ui.Column(c).FillWidth().Shrink(0).Gap(10).PadSides(10, pullRequestEditorPad, 10, pullRequestEditorPad).Background(a.colors.Panel).Children(func() {
+	ui.Column().FillWidth().Shrink(0).Gap(10).PadSides(10, pullRequestEditorPad, 10, pullRequestEditorPad).Background(a.colors.Panel).Children(func() {
 		if confirm := pr.mergeConfirm; confirm != nil {
-			ui.Row(c).FillWidth().Items(ui.Center).Gap(8).PadSides(8, 10, 8, 12).Radius(6).Background(a.colors.Accent.WithAlpha(0.08)).Stroke(1, a.colors.Accent.WithAlpha(0.32)).Children(func() {
-				ui.Paragraph(c, i18n.SharedFormat(lang, "desktop.github.merge.confirmBody", map[string]string{
+			ui.Row().FillWidth().Items(ui.Center).Gap(8).PadSides(8, 10, 8, 12).Radius(6).Background(a.colors.Accent.WithAlpha(0.08)).Stroke(1, a.colors.Accent.WithAlpha(0.32)).Children(func() {
+				ui.Paragraph(i18n.SharedFormat(lang, "desktop.github.merge.confirmBody", map[string]string{
 					"number": strconv.FormatUint(confirm.number, 10), "method": pullRequestMergeMethodText(lang, confirm.method), "base": d.BaseRef,
 				}), 3).FontSize(a.theme.Metrics.FontSizeS).Weight(gfx.WeightMedium).Grow(1).MinWidth(0)
-				ui.Row(c).Shrink(0).Gap(8).Children(func() {
-					if ui.Button(c, i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked() {
-						c.After(func() { pr.mergeConfirm = nil })
+				ui.Row().Shrink(0).Gap(8).Children(func() {
+					if ui.Button(i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked() {
+						ui.After(func() { pr.mergeConfirm = nil })
 					}
-					if ui.Button(c, i18n.Shared(lang, "desktop.github.merge.confirm")).Disabled(!pr.pullRequestMergeReady()).Clicked() {
-						c.After(func() { a.mergePullRequest(p, pr) })
+					if ui.Button(i18n.Shared(lang, "desktop.github.merge.confirm")).Primary().Disabled(!pr.pullRequestMergeReady()).Clicked() {
+						ui.After(func() { a.mergePullRequest(p, pr) })
 					}
 				})
 			})
 		}
-		ui.Flow(c).FillWidth().Items(ui.Center).Gap(12).LineGap(8).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(220).Gap(4).Children(func() {
+		ui.Flow().FillWidth().Items(ui.Center).Gap(12).LineGap(8).Children(func() {
+			ui.Column().Grow(1).MinWidth(220).Gap(4).Children(func() {
 				icon, color, text := a.pullRequestMergeStatus(lang, pr)
-				a.pullRequestStatusLine(c.Part("merge-state"), icon, color, text)
+				ui.Part("merge-state")
+				a.pullRequestStatusLine(icon, color, text)
 				if icon, color, text, ok := a.pullRequestChecksStatus(lang, pr); ok {
-					a.pullRequestStatusLine(c.Part("checks-state"), icon, color, text)
+					ui.Part("checks-state")
+					a.pullRequestStatusLine(icon, color, text)
 				}
 			})
 			if !mergeable {
 				return
 			}
-			ui.Row(c).Shrink(0).Items(ui.Center).Gap(6).Children(func() {
+			ui.Row().Shrink(0).Items(ui.Center).Gap(6).Children(func() {
 				method := pr.mergeMethod
-				if ui.Select(c, &method, []string{"merge", "squash", "rebase"}, func(value string) string { return pullRequestMergeMethodText(lang, value) }).
+				if ui.Select(&method, []string{"merge", "squash", "rebase"}, func(value string) string { return pullRequestMergeMethodText(lang, value) }).
 					Label(i18n.Shared(lang, "desktop.github.merge.method")).Disabled(pr.mergePending).Changed() {
-					c.After(func() { a.setPullRequestMergeMethod(pr, method) })
+					ui.After(func() { a.setPullRequestMergeMethod(pr, method) })
 				}
-				ui.Button(c, i18n.Shared(lang, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
+				ui.Button(i18n.Shared(lang, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
 					Tooltip(i18n.Shared(lang, "desktop.github.merge.help"))
 				label := i18n.Shared(lang, "desktop.github.merge.action")
 				if pr.mergePending {
 					label = i18n.Shared(lang, "desktop.github.merge.busy")
 				}
-				if ui.Button(c, label).Disabled(!pr.pullRequestMergeReady() || a.githubToken() == "").Clicked() {
-					c.After(func() { a.confirmPullRequestMerge(pr) })
+				if ui.Button(label).Primary().Disabled(!pr.pullRequestMergeReady() || a.githubToken() == "").Clicked() {
+					ui.After(func() { a.confirmPullRequestMerge(pr) })
 				}
 			})
 		})
 	})
 }
 
-func (a *App) drawPullRequestCheckout(c ui.C, p *project, pr *pullRequestTab) {
+func (a *App) drawPullRequestCheckout(p *project, pr *pullRequestTab) {
 	lang := a.language()
 	if pr.preview == nil {
 		if pr.checkoutOK {
-			ui.Text(c, i18n.Shared(lang, "desktop.github.checkedOutHint")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+			ui.Text(i18n.Shared(lang, "desktop.github.checkedOutHint")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 		}
 		return
 	}
 	plan := pr.preview.Plan
-	ui.Text(c, i18n.SharedFormat(lang, "desktop.github.checkoutBranch", map[string]string{"branch": plan.Branch})).FontSize(a.theme.Metrics.FontSizeS)
+	ui.Text(i18n.SharedFormat(lang, "desktop.github.checkoutBranch", map[string]string{"branch": plan.Branch})).FontSize(a.theme.Metrics.FontSizeS)
 	if !plan.Allowed {
-		ui.Paragraph(c, i18n.Shared(lang, "desktop.github.branchExists"), 2).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
+		ui.Paragraph(i18n.Shared(lang, "desktop.github.branchExists"), 2).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 		return
 	}
-	if ui.Button(c, i18n.Shared(lang, "desktop.github.confirmCheckout")).Disabled(pr.busy).Clicked() {
-		c.After(func() { a.checkoutPullRequest(p, pr) })
+	if ui.Button(i18n.Shared(lang, "desktop.github.confirmCheckout")).Primary().Disabled(pr.busy).Clicked() {
+		ui.After(func() { a.checkoutPullRequest(p, pr) })
 	}
 }
 

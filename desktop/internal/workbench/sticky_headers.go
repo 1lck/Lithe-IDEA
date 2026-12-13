@@ -25,7 +25,7 @@ func (s *outlineState) clearStickyHeaders() {
 
 // syncStickyHeaders borrows Structure's versioned request only after a declaration
 // could have scrolled out of view. It never opens the panel or starts a server.
-func (a *App) syncStickyHeaders(c ui.C, p *project, d *document) {
+func (a *App) syncStickyHeaders(p *project, d *document) {
 	v := d.view
 	s := &a.editor.outline
 	_, y := v.ScrollOffset()
@@ -35,7 +35,7 @@ func (a *App) syncStickyHeaders(c ui.C, p *project, d *document) {
 		return
 	}
 	if retry := a.outlineSync(p, d, a.now()); retry > 0 {
-		c.Canvas().RequestFrameIn(retry)
+		ui.Canvas().RequestFrameIn(retry)
 	}
 	if s.availability != outlineAsk || !s.loaded || s.failed || s.revision != v.Revision() || len(s.symbols) == 0 {
 		v.SetStickyLayout(nil, 0)

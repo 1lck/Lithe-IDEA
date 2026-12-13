@@ -192,7 +192,7 @@ func (a *App) stepGitConflict(p *project, d *document, backwards bool) {
 	a.jumpGitConflict(p, d, s.lines[index])
 }
 
-func (a *App) documentGitConflicts(c ui.C, p *project, d *document) {
+func (a *App) documentGitConflicts(p *project, d *document) {
 	s := &d.gitConflicts
 	if len(s.lines) == 0 || s.pending || s.version != d.view.Revision() {
 		return
@@ -202,20 +202,21 @@ func (a *App) documentGitConflicts(c ui.C, p *project, d *document) {
 	if s.truncated {
 		label = i18n.SharedFormat(a.language(), "desktop.gitConflicts.countAtLeast", map[string]string{"count": count})
 	}
-	ui.Row(c).FillWidth().Shrink(0).Items(ui.Center).Gap(8).PadX(12).PadY(6).Background(a.colors.Panel).Children(func() {
-		ui.Icon(c, icons.GitCompare).Size(16, 16).Color(a.colors.Warning).Shrink(0)
-		ui.Paragraph(c, label, 2).FontSize(a.theme.Metrics.FontSizeS).Grow(1).MinWidth(0)
+	ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(8).PadX(12).PadY(6).Background(a.colors.Panel).Children(func() {
+		ui.Icon(icons.GitCompare).Size(16, 16).Color(a.colors.Warning).Shrink(0)
+		ui.Paragraph(label, 2).FontSize(a.theme.Metrics.FontSizeS).Grow(1).MinWidth(0)
 		for _, backwards := range []bool{true, false} {
 			label, icon := i18n.Shared(a.language(), "desktop.gitConflicts.next"), icons.ChevronDown
 			if backwards {
 				label, icon = i18n.Shared(a.language(), "desktop.gitConflicts.previous"), icons.ChevronUp
 			}
-			if ui.Button(c.Key(label), label).Icon(icon).Small().Outline().Disabled(d.view.IsComposing()).Clicked() {
-				c.After(func() { a.stepGitConflict(p, d, backwards) })
+			ui.Key(label)
+			if ui.Button(label).Icon(icon).Small().Outline().Disabled(d.view.IsComposing()).Clicked() {
+				ui.After(func() { a.stepGitConflict(p, d, backwards) })
 			}
 		}
 	})
-	ui.Divider(c)
+	ui.Divider()
 }
 
 // gitConflictResolvable reports that the conflict dialog may stage the selected file d as

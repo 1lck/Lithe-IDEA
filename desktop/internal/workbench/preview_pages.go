@@ -158,12 +158,12 @@ func openWebPreview(config webpreview.Config) (previewView, error) {
 }
 
 // showPreviewPage declares entry's page filling c, in the window's look.
-func (a *App) showPreviewPage(c ui.C, entry *previewPage) {
+func (a *App) showPreviewPage(entry *previewPage) {
 	entry.shown = a.previews.frame
 	if entry.view.Ready() && entry.colors != a.colors {
 		entry.view.Send(previewTheme{Type: "theme", Theme: a.previewTheme(entry)})
 	}
-	ui.Slot(c).Fill().NativeView(entry.view.ID())
+	ui.Slot().Fill().NativeView(entry.view.ID())
 }
 
 // previewTheme is the window's look for entry's page, which is about to be given it.
@@ -231,33 +231,36 @@ func siteBarInfo(entry *previewPage, fileName string) string {
 }
 
 // siteNavActions declares the loading spinner and history controls for an interactive site page.
-func (a *App) siteNavActions(c ui.C, entry *previewPage, tooLarge bool) {
+func (a *App) siteNavActions(entry *previewPage, tooLarge bool) {
 	if entry == nil || entry.closed || tooLarge {
 		return
 	}
 	language := a.language()
 	if entry.view.IsLoading() {
-		ui.Spinner(c).Size(12, 12).Shrink(0)
+		ui.Spinner().Size(12, 12).Shrink(0)
 	}
-	if a.viewerIconButtonDisabled(c.Part("back"), i18n.Shared(language, "desktop.htmlPreview.back"), icons.ChevronLeft, !entry.view.CanGoBack()) {
+	ui.Part("back")
+	if a.viewerIconButtonDisabled(i18n.Shared(language, "desktop.htmlPreview.back"), icons.ChevronLeft, !entry.view.CanGoBack()) {
 		entry.view.Back()
 	}
-	if a.viewerIconButtonDisabled(c.Part("forward"), i18n.Shared(language, "desktop.htmlPreview.forward"), icons.ChevronRight, !entry.view.CanGoForward()) {
+	ui.Part("forward")
+	if a.viewerIconButtonDisabled(i18n.Shared(language, "desktop.htmlPreview.forward"), icons.ChevronRight, !entry.view.CanGoForward()) {
 		entry.view.Forward()
 	}
-	if a.viewerIconButton(c.Part("reload"), i18n.Shared(language, "desktop.htmlPreview.reload"), icons.RefreshCw) {
+	ui.Part("reload")
+	if a.viewerIconButton(i18n.Shared(language, "desktop.htmlPreview.reload"), icons.RefreshCw) {
 		entry.view.Reload()
 	}
 }
 
 // showSiteBody renders a site page or a reloadable recovery state when its process or load failed.
-func (a *App) showSiteBody(c ui.C, entry *previewPage, reopen func()) {
+func (a *App) showSiteBody(entry *previewPage, reopen func()) {
 	language := a.language()
 	switch {
 	case entry.view.Crashed():
 		if isWebProcessHostGone(entry.view.ProcessFailure()) {
 			if reopen != nil {
-				c.After(reopen)
+				ui.After(reopen)
 			}
 			return
 		}
@@ -265,12 +268,12 @@ func (a *App) showSiteBody(c ui.C, entry *previewPage, reopen func()) {
 		if entry.view.ProcessFailure() == app.WebProcessKilled || entry.view.ProcessFailure() == app.WebProcessUnresponsive {
 			message = i18n.Shared(language, "desktop.htmlPreview.stopped")
 		}
-		a.previewReloadMessage(c, message, func() { entry.view.Reload() })
+		a.previewReloadMessage(message, func() { entry.view.Reload() })
 	case entry.view.LoadFailure() != "":
 		message := i18n.SharedFormat(language, "desktop.htmlPreview.loadFailed", map[string]string{"reason": entry.view.LoadFailure()})
-		a.previewReloadMessage(c, message, func() { entry.view.Reload() })
+		a.previewReloadMessage(message, func() { entry.view.Reload() })
 	default:
-		a.showPreviewPage(c, entry)
+		a.showPreviewPage(entry)
 	}
 }
 
@@ -281,12 +284,13 @@ func isWebProcessHostGone(failure app.WebProcessFailure) bool {
 }
 
 // previewReloadMessage centers message in the preview area with a Reload action button.
-func (a *App) previewReloadMessage(c ui.C, message string, reload func()) {
+func (a *App) previewReloadMessage(message string, reload func()) {
 	language := a.language()
-	ui.Column(c).Fill().Center().Gap(10).PadX(shellContentPad).Children(func() {
-		ui.Paragraph(c, message, 3).FillWidth().TextCenter().Color(a.colors.Subtle)
-		if reload != nil && ui.Button(c.Part("reload-page"), i18n.Shared(language, "desktop.htmlPreview.reload")).Outline().Clicked() {
-			c.After(reload)
+	ui.Column().Fill().Center().Gap(10).PadX(shellContentPad).Children(func() {
+		ui.Paragraph(message, 3).FillWidth().TextCenter().Color(a.colors.Subtle)
+		ui.Part("reload-page")
+		if reload != nil && ui.Button(i18n.Shared(language, "desktop.htmlPreview.reload")).Outline().Clicked() {
+			ui.After(reload)
 		}
 	})
 }

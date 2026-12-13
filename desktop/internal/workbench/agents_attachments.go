@@ -344,20 +344,22 @@ func (a *App) agentAttachmentName(lang i18n.Language, p *project, path string) s
 
 // agentAttachments declares image previews in a wrapping flow. Ordinary files
 // appear in the prompt or transcript text. A removable preview has a close button.
-func (a *App) agentAttachments(c ui.C, p *project, paths []string, remove func(string)) {
+func (a *App) agentAttachments(p *project, paths []string, remove func(string)) {
 	if len(paths) == 0 {
 		return
 	}
 	lang := a.language()
 	home, _ := os.UserHomeDir()
-	ui.Flow(c.Part("attachments")).FillWidth().Gap(6).Children(func() {
+	ui.Part("attachments")
+	ui.Flow().FillWidth().Gap(6).Children(func() {
 		for i, path := range paths {
 			preview, want := a.agentsView.thumbs.preview(path)
 			if want {
 				a.loadThumb(path)
 			}
 			if preview.kind == agentThumbImage {
-				a.agentImageAttachment(c.KeyInt(i), p, lang, home, path, preview, remove)
+				ui.KeyInt(i)
+				a.agentImageAttachment(p, lang, home, path, preview, remove)
 			}
 		}
 	})
@@ -374,42 +376,45 @@ func (a *App) agentHasImages(paths []string) bool {
 
 // Images have a preview of their own; ordinary files live only in the prompt.
 // Decoding and file classification have already finished off the window thread.
-func (a *App) agentImageAttachment(c ui.C, p *project, lang i18n.Language, home, path string, preview *agentThumb, remove func(string)) {
+func (a *App) agentImageAttachment(p *project, lang i18n.Language, home, path string, preview *agentThumb, remove func(string)) {
 	name := a.agentAttachmentName(lang, p, path)
 	const tileSize = 52
 	const tileInset = 3
 	const captionHeight = 12.8
 	tokens := a.agentTokens()
-	ui.Column(c).Size(tileSize, tileSize).Radius(agentRadiusSM).Border(1, tokens.borderStrong).
+	ui.Column().Size(tileSize, tileSize).Radius(agentRadiusSM).Border(1, tokens.borderStrong).
 		Background(tokens.borderStrong).Clip().Children(func() {
-		ui.Column(c).Size(tileSize-2, tileSize-2).Radius(agentRadiusXS).Pad(tileInset).Clip().Draw(func(dc *ui.DrawContext) {
+		ui.Column().Size(tileSize-2, tileSize-2).Radius(agentRadiusXS).Pad(tileInset).Clip().Draw(func(dc *ui.DrawContext) {
 			bounds := dc.Rect
 			dc.Canvas.FillGradient(bounds, 6, 135, []gfx.GradientStop{
 				gfx.Stop(0, gfx.RGB24(0x3574F0)), gfx.Stop(0.55, gfx.RGB24(0x8A5CF6)), gfx.Stop(1, gfx.RGB24(0xEC6D8A)),
 			})
 		}).Children(func() {
-			open := ui.ButtonBase(c.Part("open"), name).FillWidth().FillHeight().Radius(agentRadiusSM).Clip().Tooltip(agentHomePath(path, home)).Children(func() {
+			ui.Part("open")
+			open := ui.ButtonBase(name).FillWidth().FillHeight().Radius(agentRadiusSM).Clip().Tooltip(agentHomePath(path, home)).Children(func() {
 				if preview.bitmap.Pix != nil {
-					ui.Image(c, preview.bitmap).FillWidth().FillHeight().Radius(agentRadiusSM)
+					ui.Image(preview.bitmap).FillWidth().FillHeight().Radius(agentRadiusSM)
 				} else {
-					ui.Icon(c, icons.Image).Size(24, 24).Color(tokens.textMuted)
+					ui.Icon(icons.Image).Size(24, 24).Color(tokens.textMuted)
 				}
-				ui.Row(c.Part("caption")).Absolute().Left(0).Right(0).Bottom(0).Height(captionHeight).
+				ui.Part("caption")
+				ui.Row().Absolute().Left(0).Right(0).Bottom(0).Height(captionHeight).
 					Background(gfx.RGBA(0, 0, 0, 0.45)).Items(ui.Center).Children(func() {
-					ui.Text(c, filepath.Base(path)).FontSize(8.5).LineHeight(captionHeight).Mono().Color(gfx.RGB(255, 255, 255)).Ellipsis()
+					ui.Text(filepath.Base(path)).FontSize(8.5).LineHeight(captionHeight).Mono().Color(gfx.RGB(255, 255, 255)).Ellipsis()
 				})
 			})
 			if open.Clicked() {
-				c.After(func() { a.openAgentAttachment([]string{path}, path) })
+				ui.After(func() { a.openAgentAttachment([]string{path}, path) })
 			}
 		})
 		if remove != nil {
 			label := i18n.SharedFormat(lang, "desktop.agents.removeAttachment", map[string]string{"name": name})
-			button := ui.ButtonBase(c.Part("remove"), label).Absolute().Top(2).Right(2).Size(15, 15).Radius(7.5).
+			ui.Part("remove")
+			button := ui.ButtonBase(label).Absolute().Top(2).Right(2).Size(15, 15).Radius(7.5).
 				Background(gfx.RGBA(0, 0, 0, 0.65)).Items(ui.Center).Justify(ui.Center).Tooltip(label).
-				Hover(ui.Look{}.Background(gfx.RGBA(0, 0, 0, 0.65))).Children(func() { ui.Text(c, "×").FontSize(10).Color(gfx.RGB(255, 255, 255)) })
+				Hover(ui.Look{}.Background(gfx.RGBA(0, 0, 0, 0.65))).Children(func() { ui.Text("×").FontSize(10).Color(gfx.RGB(255, 255, 255)) })
 			if button.Clicked() {
-				c.After(func() { remove(path) })
+				ui.After(func() { remove(path) })
 			}
 		}
 	})

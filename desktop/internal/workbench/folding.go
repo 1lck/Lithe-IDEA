@@ -67,7 +67,7 @@ func setupFolding(d *document, prefs core.EditorPreferences) {
 
 // foldSync asks for a shown document's ranges when its text has settled since they were last
 // asked for, or when its language server became able to answer.
-func (a *App) foldSync(c ui.C, p *project, d *document) {
+func (a *App) foldSync(p *project, d *document) {
 	f := &d.folds
 	revision := d.view.Revision()
 	now := a.now()
@@ -80,7 +80,7 @@ func (a *App) foldSync(c ui.C, p *project, d *document) {
 	}
 	if f.revision >= 0 && f.revision != revision {
 		if wait := f.changedAt.Add(foldDelay).Sub(now); wait > 0 {
-			c.Canvas().RequestFrameIn(wait)
+			ui.Canvas().RequestFrameIn(wait)
 			return
 		}
 	}

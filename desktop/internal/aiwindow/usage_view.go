@@ -46,24 +46,26 @@ func (w *window) usageScrollKey() int {
 }
 
 // usagePage is the Usage page: the tabs and the period over the shown tab.
-func (w *window) usagePage(c ui.C) {
+func (w *window) usagePage() {
 	u := &w.model.usage
-	w.allowanceDialogs(c.Part("allowanceDialogs"))
+	ui.Part("allowanceDialogs")
+	w.allowanceDialogs()
 	if w.model.pricing.prices.open {
-		w.pricesDialog(c.Part("prices"))
+		ui.Part("prices")
+		w.pricesDialog()
 	}
 	if u.tab == usageRequests && u.requests.detail != nil {
-		w.requestDetail(c, *u.requests.detail)
+		w.requestDetail(*u.requests.detail)
 		return
 	}
-	w.usageHead(c)
+	w.usageHead()
 	switch u.tab {
 	case usageRequests:
-		w.requestsTab(c)
+		w.requestsTab()
 	case usageSessions:
-		w.usageSessionsTab(c)
+		w.usageSessionsTab()
 	default:
-		w.overviewTab(c)
+		w.overviewTab()
 	}
 }
 
@@ -83,7 +85,7 @@ func windowCardsPerRow(wide bool) int {
 // limitCards are the agents' latest allowance: for each agent that reports one, how much of
 // each window it has used and when the window resets. The choices over the cards lay them out by
 // agent or by window and order them as the agents report, by how much is used, or by when they reset.
-func (w *window) limitCards(c ui.C, limits []agents.RateSnapshot) {
+func (w *window) limitCards(limits []agents.RateSnapshot) {
 	now := w.model.now()
 	q := w.model.usage.quota
 	cards := quotaCards(limits, q.sort, now)
@@ -94,26 +96,31 @@ func (w *window) limitCards(c ui.C, limits []agents.RateSnapshot) {
 	for _, snapshot := range cards {
 		windows += len(snapshot.Windows)
 	}
-	ui.Column(c).FillWidth().Gap(10).Children(func() {
+	ui.Column().FillWidth().Gap(10).Children(func() {
 		// One window has nothing to arrange.
 		if windows > 1 {
-			w.quotaControls(c.Part("controls"))
+			ui.Part("controls")
+			w.quotaControls()
 		}
 		if q.group == quotaByWindow {
-			w.windowCards(c.Part("windows"), quotaWindows(cards, q.sort, now), now)
+			ui.Part("windows")
+			w.windowCards(quotaWindows(cards, q.sort, now), now)
 			return
 		}
 		// A card is named by its agent, which two snapshots of an answer may share.
 		var keys rowkey.Keys
 		for start := 0; start < len(cards); start += limitCardsPerRow {
 			row := cards[start:min(start+limitCardsPerRow, len(cards))]
-			ui.Row(c.KeyInt(start)).FillWidth().Gap(10).Children(func() {
+			ui.KeyInt(start)
+			ui.Row().FillWidth().Gap(10).Children(func() {
 				for _, snapshot := range row {
-					w.limitCard(c.Key(keys.Next("agent\x00"+snapshot.PluginID+"/"+snapshot.AgentID)), snapshot, now)
+					ui.Key(keys.Next("agent\x00" + snapshot.PluginID + "/" + snapshot.AgentID))
+					w.limitCard(snapshot, now)
 				}
 				// A row of one keeps the half width of a card.
 				for i := len(row); i < limitCardsPerRow; i++ {
-					ui.Row(c.KeyInt(start + i)).Grow(1).Basis(0).MinWidth(0)
+					ui.KeyInt(start + i)
+					ui.Row().Grow(1).Basis(0).MinWidth(0)
 				}
 			})
 		}
@@ -122,48 +129,53 @@ func (w *window) limitCards(c ui.C, limits []agents.RateSnapshot) {
 
 // quotaControls are the choices over the allowance cards: a card for each agent or for each window,
 // and the order of them.
-func (w *window) quotaControls(c ui.C) {
+func (w *window) quotaControls() {
 	p := &w.pal
 	q := &w.model.usage.quota
-	ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
-		ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.quotaTitle")).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg).Shrink(0)
-		ui.Spacer(c)
+	ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
+		ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.usage.quotaTitle")).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg).Shrink(0)
+		ui.Spacer()
 		groups := []segment{
 			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.quotaGroupAgent")},
 			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.quotaGroupWindow")},
 		}
-		if i, ok := w.segmented(c.Part("group"), groups, int(q.group)); ok {
-			c.After(func() { w.model.setQuotaGroup(quotaGroup(i)) })
+		ui.Part("group")
+		if i, ok := w.segmented(groups, int(q.group)); ok {
+			ui.After(func() { w.model.setQuotaGroup(quotaGroup(i)) })
 		}
-		ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.quotaSortLabel")).FontSize(11.5).Color(p.muted).Shrink(0)
+		ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.usage.quotaSortLabel")).FontSize(11.5).Color(p.muted).Shrink(0)
 		sorts := []segment{
 			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.quotaSortReported")},
 			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.quotaSortUsed")},
 			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.quotaSortReset")},
 		}
-		if i, ok := w.segmented(c.Part("sort"), sorts, int(q.sort)); ok {
-			c.After(func() { w.model.setQuotaSort(quotaSort(i)) })
+		ui.Part("sort")
+		if i, ok := w.segmented(sorts, int(q.sort)); ok {
+			ui.After(func() { w.model.setQuotaSort(quotaSort(i)) })
 		}
 	})
 }
 
 // windowCards are the allowance as a card for each window, each with the agent that reports it.
-func (w *window) windowCards(c ui.C, windows []quotaWindow, now time.Time) {
-	ui.Container(c).FillWidth().Gap(10).Children(func() {
-		perRow := windowCardsPerRow(c.AtLeast(ui.Width(breakdownWideWidth)))
+func (w *window) windowCards(windows []quotaWindow, now time.Time) {
+	ui.Container().FillWidth().Gap(10).Children(func() {
+		perRow := windowCardsPerRow(ui.AtLeast(ui.Width(breakdownWideWidth)))
 		// A card is named by its agent and window, which two windows of an answer may share: an agent
 		// that reports a window twice, or two snapshots of one agent.
 		var keys rowkey.Keys
 		for start := 0; start < len(windows); start += perRow {
 			row := windows[start:min(start+perRow, len(windows))]
-			ui.Row(c.KeyInt(start)).FillWidth().Gap(10).Children(func() {
+			ui.KeyInt(start)
+			ui.Row().FillWidth().Gap(10).Children(func() {
 				for _, item := range row {
 					name := "window\x00" + item.snapshot.PluginID + "/" + item.snapshot.AgentID + "\x00" + item.window.ID
-					w.windowCard(c.Key(keys.Next(name)), item, now)
+					ui.Key(keys.Next(name))
+					w.windowCard(item, now)
 				}
 				// A row that is not full keeps the width of its cards.
 				for i := len(row); i < perRow; i++ {
-					ui.Row(c.KeyInt(start + i)).Grow(1).Basis(0).MinWidth(0)
+					ui.KeyInt(start + i)
+					ui.Row().Grow(1).Basis(0).MinWidth(0)
 				}
 			})
 		}
@@ -171,41 +183,46 @@ func (w *window) windowCards(c ui.C, windows []quotaWindow, now time.Time) {
 }
 
 // windowCard is one window of an agent's allowance as a card of its own.
-func (w *window) windowCard(c ui.C, item quotaWindow, now time.Time) {
+func (w *window) windowCard(item quotaWindow, now time.Time) {
 	p := &w.pal
-	ui.Column(c).Grow(1).Basis(0).MinWidth(0).PadSides(12, 14, 12, 14).Gap(10).Background(p.card).Border(1, p.line).Radius(12).Children(func() {
-		w.limitHead(c.Part("head"), item.snapshot)
-		w.limitWindow(c.Part("window"), item.window, now)
+	ui.Column().Grow(1).Basis(0).MinWidth(0).PadSides(12, 14, 12, 14).Gap(10).Background(p.card).Border(1, p.line).Radius(12).Children(func() {
+		ui.Part("head")
+		w.limitHead(item.snapshot)
+		ui.Part("window")
+		w.limitWindow(item.window, now)
 	})
 }
 
 // limitHead is the line over an agent's allowance: its name and plan, the buttons that read it now,
 // set its alerts and show its history, and when it reported.
-func (w *window) limitHead(c ui.C, snapshot agents.RateSnapshot) {
+func (w *window) limitHead(snapshot agents.RateSnapshot) {
 	p := &w.pal
 	key := snapshot.PluginID + "/" + snapshot.AgentID
-	ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
-		w.agentIcon(c, key, 16)
-		ui.Text(c, w.agentName(key)).FontSize(13).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
+	ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
+		w.agentIcon(key, 16)
+		ui.Text(w.agentName(key)).FontSize(13).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
 		if snapshot.Plan != "" {
-			w.tag(c, snapshot.Plan, tagAccent)
+			w.tag(snapshot.Plan, tagAccent)
 		}
-		ui.Spacer(c)
-		w.limitActions(c.Part("actions"), snapshot)
+		ui.Spacer()
+		ui.Part("actions")
+		w.limitActions(snapshot)
 		if snapshot.AtMs > 0 {
-			w.infoButton(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.limitInfo", map[string]string{"time": w.relativeTime(snapshot.AtMs)}))
+			w.infoButton(i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.limitInfo", map[string]string{"time": w.relativeTime(snapshot.AtMs)}))
 		}
 	})
 }
 
 // limitCard is one agent's allowance: its name and plan, and each of its windows.
-func (w *window) limitCard(c ui.C, snapshot agents.RateSnapshot, now time.Time) {
+func (w *window) limitCard(snapshot agents.RateSnapshot, now time.Time) {
 	p := &w.pal
-	ui.Column(c).Grow(1).Basis(0).MinWidth(0).PadSides(12, 14, 12, 14).Gap(10).Background(p.card).Border(1, p.line).Radius(12).Children(func() {
-		w.limitHead(c.Part("head"), snapshot)
+	ui.Column().Grow(1).Basis(0).MinWidth(0).PadSides(12, 14, 12, 14).Gap(10).Background(p.card).Border(1, p.line).Radius(12).Children(func() {
+		ui.Part("head")
+		w.limitHead(snapshot)
 		var keys rowkey.Keys
 		for _, window := range snapshot.Windows {
-			w.limitWindow(c.Key(keys.Next("window\x00"+window.ID)), window, now)
+			ui.Key(keys.Next("window\x00" + window.ID))
+			w.limitWindow(window, now)
 		}
 	})
 }
@@ -218,7 +235,7 @@ func windowHasReset(window agents.RateWindow, now time.Time) bool {
 
 // limitWindow is one window of an allowance: its name, the share used as a bar, the reset and the
 // alerts set on it.
-func (w *window) limitWindow(c ui.C, window agents.RateWindow, now time.Time) {
+func (w *window) limitWindow(window agents.RateWindow, now time.Time) {
 	p := &w.pal
 	reset := windowHasReset(window, now)
 	used := min(max(window.UsedPercent, 0), 100)
@@ -235,29 +252,31 @@ func (w *window) limitWindow(c ui.C, window agents.RateWindow, now time.Time) {
 	if reset {
 		value = i18n.Shared(w.lang, "desktop.aiWindow.usage.windowReset")
 	}
-	ui.Column(c).FillWidth().Gap(5).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
-			ui.Text(c, w.windowName(window)).FontSize(12).Color(p.fg2).Ellipsis().Shrink(1).MinWidth(0)
-			ui.Spacer(c)
-			ui.Text(c, value).FontSize(12).Weight(gfx.WeightSemibold).Color(tone).Shrink(0)
+	ui.Column().FillWidth().Gap(5).Children(func() {
+		ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
+			ui.Text(w.windowName(window)).FontSize(12).Color(p.fg2).Ellipsis().Shrink(1).MinWidth(0)
+			ui.Spacer()
+			ui.Text(value).FontSize(12).Weight(gfx.WeightSemibold).Color(tone).Shrink(0)
 		})
-		w.shareBar(c, used/100, tone, 6)
+		w.shareBar(used/100, tone, 6)
 		alerted := window.Alert != nil && len(window.Alert.Thresholds) > 0
 		if !reset && window.ResetsAtMs <= now.UnixMilli() && !alerted {
 			return
 		}
-		ui.Row(c.Part("foot")).FillWidth().Gap(8).Items(ui.Center).Children(func() {
+		ui.Part("foot")
+		ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 			switch {
 			case reset:
-				ui.Text(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.resetAgo", map[string]string{"time": w.relativeTime(window.ResetsAtMs)})).
+				ui.Text(i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.resetAgo", map[string]string{"time": w.relativeTime(window.ResetsAtMs)})).
 					FontSize(11).Color(p.muted).Ellipsis().Shrink(1).MinWidth(0)
 			case window.ResetsAtMs > now.UnixMilli():
 				left := time.UnixMilli(window.ResetsAtMs).Sub(now)
-				ui.Text(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.resetsIn", map[string]string{"time": w.span(left)})).
+				ui.Text(i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.resetsIn", map[string]string{"time": w.span(left)})).
 					FontSize(11).Color(p.muted).Ellipsis().Shrink(1).MinWidth(0)
 			}
-			ui.Spacer(c)
-			w.alertNote(c.Part("alert"), window, reset)
+			ui.Spacer()
+			ui.Part("alert")
+			w.alertNote(window, reset)
 		})
 	})
 }
@@ -299,14 +318,14 @@ func (w *window) span(d time.Duration) string {
 }
 
 // shareBar is a thin track filled to share in color.
-func (w *window) shareBar(c ui.C, share float64, color gfx.Color, height float32) {
+func (w *window) shareBar(share float64, color gfx.Color, height float32) {
 	share = min(max(share, 0), 1)
-	ui.Row(c).FillWidth().Height(height).Shrink(0).Radius(height / 2).Background(w.pal.pill).Clip().Children(func() {
+	ui.Row().FillWidth().Height(height).Shrink(0).Radius(height / 2).Background(w.pal.pill).Clip().Children(func() {
 		if share > 0 {
-			ui.Row(c).Grow(float32(share * 1000)).Basis(0).FillHeight().Radius(height / 2).Background(color)
+			ui.Row().Grow(float32(share * 1000)).Basis(0).FillHeight().Radius(height / 2).Background(color)
 		}
 		if share < 1 {
-			ui.Row(c).Grow(float32((1 - share) * 1000)).Basis(0).FillHeight()
+			ui.Row().Grow(float32((1 - share) * 1000)).Basis(0).FillHeight()
 		}
 	})
 }
@@ -322,10 +341,10 @@ func appendCount(dst []byte, tokens float32) []byte {
 }
 
 // legend is a swatch and the series it colors.
-func (w *window) legend(c ui.C, color gfx.Color, label string) {
-	ui.Row(c).Shrink(0).Gap(5).Items(ui.Center).Children(func() {
-		ui.Row(c).Size(8, 8).Radius(2).Background(color)
-		ui.Text(c, label).FontSize(11).Color(w.pal.muted)
+func (w *window) legend(color gfx.Color, label string) {
+	ui.Row().Shrink(0).Gap(5).Items(ui.Center).Children(func() {
+		ui.Row().Size(8, 8).Radius(2).Background(color)
+		ui.Text(label).FontSize(11).Color(w.pal.muted)
 	})
 }
 
@@ -366,21 +385,25 @@ func (w *window) servedModel(row agents.CallRow) string {
 // requestsTab lists the requests the Usage filters keep over the page's stretch: the filters, the
 // bars of how many came in each hour or day, the totals of the same requests, a page of the table
 // and the pager.
-func (w *window) requestsTab(c ui.C) {
+func (w *window) requestsTab() {
 	u := &w.model.usage
 	r := &u.requests
-	w.filterBar(c.Part("filters"))
+	ui.Part("filters")
+	w.filterBar()
 	if r.session != nil {
-		ui.Row(c.Part("sessionRow")).FillWidth().Height(26).Shrink(0).Items(ui.Center).Children(func() {
-			w.sessionChip(c.Part("session"), *r.session)
+		ui.Part("sessionRow")
+		ui.Row().FillWidth().Height(26).Shrink(0).Items(ui.Center).Children(func() {
+			ui.Part("session")
+			w.sessionChip(*r.session)
 		})
 	}
 	if r.err != "" {
-		w.errorBanner(c.Part("error"), r.err, w.model.loadRequests)
+		ui.Part("error")
+		w.errorBanner(r.err, w.model.loadRequests)
 	}
 	if !r.answered {
 		if r.err == "" {
-			w.skeleton(c, 8, 30)
+			w.skeleton(8, 30)
 		}
 		return
 	}
@@ -394,36 +417,39 @@ func (w *window) requestsTab(c ui.C) {
 		case !u.filter.none() || u.focus != nil:
 			title, text = i18n.Shared(w.lang, "desktop.aiWindow.usage.emptyFilteredTitle"), i18n.Shared(w.lang, "desktop.aiWindow.usage.emptyFilteredText")
 			action = func() {
-				if w.textButton(c.Part("clear"), i18n.Shared(w.lang, "desktop.aiWindow.usage.clearFilters"), gfx.Icon{}, buttonAction, false) {
-					c.After(w.model.clearNarrowing)
+				ui.Part("clear")
+				if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.usage.clearFilters"), gfx.Icon{}, buttonAction, false) {
+					ui.After(w.model.clearNarrowing)
 				}
 			}
 		}
-		w.empty(c, title, text, action)
+		w.empty(title, text, action)
 		return
 	}
-	w.contextCard(c, r)
-	w.requestsStrip(c, r)
-	w.requestTotals(c, r)
-	w.requestsTable(c, r.list.Calls)
+	w.contextCard(r)
+	w.requestsStrip(r)
+	w.requestTotals(r)
+	w.requestsTable(r.list.Calls)
 	if r.list.Total > requestsPage {
-		w.pager(c.Part("pager"), r)
+		ui.Part("pager")
+		w.pager(r)
 	}
 }
 
 // sessionChip is the filter to one session, with a button that drops it.
-func (w *window) sessionChip(c ui.C, session sessionFilter) {
+func (w *window) sessionChip(session sessionFilter) {
 	p := &w.pal
 	name := session.title
 	if name == "" {
 		name = shortID(session.id)
 	}
-	ui.Row(c).Height(26).Shrink(1).MinWidth(0).MaxWidth(360).PadSides(0, 0, 0, 10).Gap(4).Radius(7).Background(p.accentSoft).Items(ui.Center).Children(func() {
-		ui.Text(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.sessionFilter", map[string]string{"name": name})).
+	ui.Row().Height(26).Shrink(1).MinWidth(0).MaxWidth(360).PadSides(0, 0, 0, 10).Gap(4).Radius(7).Background(p.accentSoft).Items(ui.Center).Children(func() {
+		ui.Text(i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.sessionFilter", map[string]string{"name": name})).
 			FontSize(12).Color(p.accent).Ellipsis().Shrink(1).MinWidth(0)
 		failedOnly := w.model.usage.filter.outcome == outcomeFailed
-		if w.iconButton(c.Part("clear"), icons.X, i18n.Shared(w.lang, "desktop.aiWindow.usage.clearSession"), false) {
-			c.After(func() { w.model.showRequests(failedOnly, nil) })
+		ui.Part("clear")
+		if w.iconButton(icons.X, i18n.Shared(w.lang, "desktop.aiWindow.usage.clearSession"), false) {
+			ui.After(func() { w.model.showRequests(failedOnly, nil) })
 		}
 	})
 }
@@ -439,7 +465,7 @@ func shortID(id string) string {
 // requestTotals is the strip of totals over the table, as Core sums the requests the table shows: the
 // cache hit rate is Core's, over the requests that report their cache counts, and the requests
 // without a price are said next to the cost they are left out of.
-func (w *window) requestTotals(c ui.C, r *requestsModel) {
+func (w *window) requestTotals(r *requestsModel) {
 	p := &w.pal
 	hit := "—"
 	if r.hit != nil {
@@ -461,18 +487,18 @@ func (w *window) requestTotals(c ui.C, r *requestsModel) {
 		}
 		cells = append(cells, cost)
 	}
-	w.card(c).Children(func() {
-		ui.Row(c).FillWidth().PadSides(10, 4, 10, 4).Children(func() {
+	w.card().Children(func() {
+		ui.Row().FillWidth().PadSides(10, 4, 10, 4).Children(func() {
 			for _, cell := range cells {
-				ui.Column(c).Grow(1).Basis(0).MinWidth(0).PadX(14).Gap(2).Children(func() {
-					ui.Text(c, cell.label).FontSize(11).Color(p.muted).Ellipsis()
+				ui.Column().Grow(1).Basis(0).MinWidth(0).PadX(14).Gap(2).Children(func() {
+					ui.Text(cell.label).FontSize(11).Color(p.muted).Ellipsis()
 					color := p.fg
 					if cell.alert {
 						color = p.red
 					}
-					ui.Text(c, cell.value).FontSize(22).Weight(gfx.WeightSemibold).Color(color).Ellipsis()
+					ui.Text(cell.value).FontSize(22).Weight(gfx.WeightSemibold).Color(color).Ellipsis()
 					if cell.sub != "" {
-						ui.Text(c, cell.sub).FontSize(10.5).Color(p.amber).Ellipsis()
+						ui.Text(cell.sub).FontSize(10.5).Color(p.amber).Ellipsis()
 					}
 				})
 			}
@@ -539,8 +565,8 @@ var columnSpecs = [...]columnSpec{
 
 // requestColumns are the columns the table shows for the width the page has now: the window less
 // the sidebar as it is, dragged wider or folded away, as the table of groups takes it.
-func (w *window) requestColumns(c ui.C, rows []agents.CallRow) []requestColumn {
-	return requestColumnsFor(rows, w.pageWidth(c)-2)
+func (w *window) requestColumns(rows []agents.CallRow) []requestColumn {
+	return requestColumnsFor(rows, w.pageWidth()-2)
 }
 
 // requestColumnsFor are the columns a table of rows shows in room: those any request of the page has
@@ -628,32 +654,33 @@ func (w *window) columnName(column requestColumn) string {
 }
 
 // requestsTable is the table of a page of requests; a click on a row opens its details.
-func (w *window) requestsTable(c ui.C, rows []agents.CallRow) {
+func (w *window) requestsTable(rows []agents.CallRow) {
 	p := &w.pal
-	columns := w.requestColumns(c, rows)
+	columns := w.requestColumns(rows)
 	grows := growingColumn(columns)
-	w.card(c).Children(func() {
-		ui.Row(c).FillWidth().Shrink(0).PadSides(7, 0, 6, 0).Items(ui.Center).Children(func() {
+	w.card().Children(func() {
+		ui.Row().FillWidth().Shrink(0).PadSides(7, 0, 6, 0).Items(ui.Center).Children(func() {
 			for _, column := range columns {
-				w.cell(c, column, column == grows, func() {
-					ui.Text(c, strings.ToUpper(w.columnName(column))).FontSize(10.5).Weight(gfx.WeightSemibold).Color(p.muted).
+				w.cell(column, column == grows, func() {
+					ui.Text(strings.ToUpper(w.columnName(column))).FontSize(10.5).Weight(gfx.WeightSemibold).Color(p.muted).
 						Ellipsis().Shrink(1).MinWidth(0)
 				})
 			}
 		})
 		for i, row := range rows {
-			w.rule(c)
+			w.rule()
 			label := w.servedModel(row) + " " + w.clock(row.Call.StartedAtMs)
-			button := ui.ButtonBase(c.KeyInt(i), label).FillWidth().Height(30).Shrink(0).Items(ui.Center).
+			ui.KeyInt(i)
+			button := ui.ButtonBase(label).FillWidth().Height(30).Shrink(0).Items(ui.Center).
 				Hover(ui.Look{}.Background(p.card2)).Pressed(ui.Look{}.Background(p.pill)).Focus(w.focusRing())
 			button.Children(func() {
 				for _, column := range columns {
-					w.cell(c, column, column == grows, func() { w.requestCell(c, column, row) })
+					w.cell(column, column == grows, func() { w.requestCell(column, row) })
 				}
 			})
 			if button.Clicked() {
 				picked := row
-				c.After(func() { w.model.usage.requests.detail = &picked })
+				ui.After(func() { w.model.usage.requests.detail = &picked })
 			}
 		}
 	})
@@ -670,9 +697,9 @@ func growingColumn(columns []requestColumn) requestColumn {
 
 // cell is a cell of the requests table in column: its width, padding and alignment around what
 // content declares. The growing column takes the room that is left.
-func (w *window) cell(c ui.C, column requestColumn, grows bool, content func()) {
+func (w *window) cell(column requestColumn, grows bool, content func()) {
 	spec := columnSpecs[column]
-	box := ui.Row(c).PadX(9).Gap(6).Items(ui.Center).MinWidth(0)
+	box := ui.Row().PadX(9).Gap(6).Items(ui.Center).MinWidth(0)
 	if grows {
 		box = box.Grow(1).Shrink(1).Basis(spec.width)
 	} else {
@@ -685,14 +712,14 @@ func (w *window) cell(c ui.C, column requestColumn, grows bool, content func()) 
 }
 
 // requestCell is what a request shows in column.
-func (w *window) requestCell(c ui.C, column requestColumn, row agents.CallRow) {
+func (w *window) requestCell(column requestColumn, row agents.CallRow) {
 	p := &w.pal
 	call := row.Call
 	text := func(value string, color gfx.Color) {
 		if value == "" {
 			value, color = "—", p.faint
 		}
-		ui.Text(c, value).FontSize(11.5).Color(color).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Text(value).FontSize(11.5).Color(color).Ellipsis().Shrink(1).MinWidth(0)
 	}
 	number := func(v *uint64) {
 		if v == nil {
@@ -705,7 +732,7 @@ func (w *window) requestCell(c ui.C, column requestColumn, row agents.CallRow) {
 	case colTime:
 		text(w.clock(call.StartedAtMs), p.fg2)
 	case colAgent:
-		w.agentIcon(c, row.Agent, 13)
+		w.agentIcon(row.Agent, 13)
 		text(w.agentName(row.Agent), p.fg)
 	case colPrompt:
 		text(row.PromptPreview, p.fg2)
@@ -764,7 +791,7 @@ func (w *window) requestCell(c ui.C, column requestColumn, row agents.CallRow) {
 			text("", p.fg)
 		}
 	case colStatus:
-		w.status(c, row)
+		w.status(row)
 	}
 }
 
@@ -781,7 +808,7 @@ func (w *window) durationColor(ms uint64) gfx.Color {
 }
 
 // status is a request's outcome: a dot and succeeded, cancelled, or failed with its category.
-func (w *window) status(c ui.C, row agents.CallRow) {
+func (w *window) status(row agents.CallRow) {
 	p := &w.pal
 	color, label, weight := p.green, i18n.Shared(w.lang, "desktop.aiWindow.usage.succeeded"), float32(0)
 	switch {
@@ -791,73 +818,78 @@ func (w *window) status(c ui.C, row agents.CallRow) {
 	case row.Cancelled():
 		color, label = p.amber, i18n.Shared(w.lang, "desktop.aiWindow.usage.cancelled")
 	}
-	ui.Row(c).Size(6, 6).Radius(3).Background(color).Shrink(0)
+	ui.Row().Size(6, 6).Radius(3).Background(color).Shrink(0)
 	ink := p.fg2
 	if row.Failed() {
 		ink = p.red
 	}
-	ui.Text(c, label).FontSize(11.5).Weight(weight).Color(ink).Ellipsis().Shrink(1).MinWidth(0)
+	ui.Text(label).FontSize(11.5).Weight(weight).Color(ink).Ellipsis().Shrink(1).MinWidth(0)
 }
 
 // pager moves between the pages of the requests.
-func (w *window) pager(c ui.C, r *requestsModel) {
+func (w *window) pager(r *requestsModel) {
 	p := &w.pal
 	from := r.offset + 1
 	to := r.offset + len(r.list.Calls)
 	older := uint64(r.offset+requestsPage) >= r.list.Total || r.offset+requestsPage > maxRequestsOffset
-	ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
-		ui.Spacer(c)
-		ui.Text(c, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.pageRange", map[string]string{
+	ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
+		ui.Spacer()
+		ui.Text(i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.pageRange", map[string]string{
 			"from": count(uint64(from)), "to": count(uint64(to)), "total": count(r.list.Total),
 		})).FontSize(11.5).Color(p.muted)
 		offset := r.offset
-		if w.textButton(c.Part("newer"), i18n.Shared(w.lang, "desktop.aiWindow.usage.newer"), icons.ChevronLeft, buttonAction, offset == 0 || r.loading) {
-			c.After(func() { w.model.pageRequests(offset - requestsPage) })
+		ui.Part("newer")
+		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.usage.newer"), icons.ChevronLeft, buttonAction, offset == 0 || r.loading) {
+			ui.After(func() { w.model.pageRequests(offset - requestsPage) })
 		}
-		if w.textButton(c.Part("older"), i18n.Shared(w.lang, "desktop.aiWindow.usage.older"), icons.ChevronRight, buttonAction, older || r.loading) {
-			c.After(func() { w.model.pageRequests(offset + requestsPage) })
+		ui.Part("older")
+		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.usage.older"), icons.ChevronRight, buttonAction, older || r.loading) {
+			ui.After(func() { w.model.pageRequests(offset + requestsPage) })
 		}
 	})
 }
 
 // requestDetail is one request in full: every field its session file records and what Core
 // derives from them. Escape goes back to the table.
-func (w *window) requestDetail(c ui.C, row agents.CallRow) {
+func (w *window) requestDetail(row agents.CallRow) {
 	p := &w.pal
 	back := func() { w.model.usage.requests.detail = nil }
-	if ui.Shortcut(c, 0, "escape") {
+	if ui.Shortcut(0, "escape") {
 		back()
 	}
 	call := row.Call
-	ui.Row(c).FillWidth().Gap(10).Items(ui.Center).PadTop(4).Children(func() {
-		if w.textButton(c.Part("back"), i18n.Shared(w.lang, "desktop.aiWindow.usage.requests"), icons.ChevronLeft, buttonGhost, false) {
-			c.After(back)
+	ui.Row().FillWidth().Gap(10).Items(ui.Center).PadTop(4).Children(func() {
+		ui.Part("back")
+		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.usage.requests"), icons.ChevronLeft, buttonGhost, false) {
+			ui.After(back)
 		}
-		ui.Text(c, w.servedModel(row)).FontSize(17).Weight(0.27).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Text(w.servedModel(row)).FontSize(17).Weight(0.27).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
 		if row.Failed() {
-			w.tag(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.failed"), tagRed)
+			w.tag(i18n.Shared(w.lang, "desktop.aiWindow.usage.failed"), tagRed)
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		if call.SessionID != "" {
 			session := &sessionFilter{agent: row.Agent, id: call.SessionID}
-			if w.textButton(c.Part("session"), i18n.Shared(w.lang, "desktop.aiWindow.usage.sessionRequests"), icons.ListFilter, buttonAction, false) {
-				c.After(func() { w.model.showRequests(false, session) })
+			ui.Part("session")
+			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.usage.sessionRequests"), icons.ListFilter, buttonAction, false) {
+				ui.After(func() { w.model.showRequests(false, session) })
 			}
 		}
 		if w.model.opts.View != nil && callLocatable(row) {
-			if w.textButton(c.Part("view"), i18n.Shared(w.lang, "desktop.aiWindow.usage.viewCall"), icons.MessageSquare, buttonAction, false) {
-				c.After(func() { w.model.viewCall(row) })
+			ui.Part("view")
+			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.usage.viewCall"), icons.MessageSquare, buttonAction, false) {
+				ui.After(func() { w.model.viewCall(row) })
 			}
 		}
 	})
-	ui.Column(c).FillWidth().PadSides(14, 18, 14, 18).Gap(6).Background(p.card).Border(1, p.line).Radius(14).Children(func() {
+	ui.Column().FillWidth().PadSides(14, 18, 14, 18).Gap(6).Background(p.card).Border(1, p.line).Radius(14).Children(func() {
 		item := func(key, value string) {
 			if value == "" {
 				return
 			}
-			ui.Row(c).FillWidth().Gap(16).Items(ui.Start).Children(func() {
-				ui.Text(c, key).Width(150).Shrink(0).FontSize(12).Color(p.muted).Ellipsis()
-				ui.Wrap(c, value).FontSize(12).Color(p.fg).Grow(1).Shrink(1).MinWidth(0)
+			ui.Row().FillWidth().Gap(16).Items(ui.Start).Children(func() {
+				ui.Text(key).Width(150).Shrink(0).FontSize(12).Color(p.muted).Ellipsis()
+				ui.Wrap(value).FontSize(12).Color(p.fg).Grow(1).Shrink(1).MinWidth(0)
 			})
 		}
 		tokens := func(key string, v *uint64) {
@@ -923,11 +955,12 @@ func (w *window) requestDetail(c ui.C, row agents.CallRow) {
 		}
 		item(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnStatus"), status)
 		if call.RequestID != "" {
-			ui.Row(c).FillWidth().Gap(16).Items(ui.Center).Children(func() {
-				ui.Text(c, i18n.Shared(w.lang, "desktop.aiWindow.usage.detailRequestID")).Width(150).Shrink(0).FontSize(12).Color(p.muted).Ellipsis()
-				ui.Text(c, call.RequestID).FontSize(12).Mono().Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
+			ui.Row().FillWidth().Gap(16).Items(ui.Center).Children(func() {
+				ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.usage.detailRequestID")).Width(150).Shrink(0).FontSize(12).Color(p.muted).Ellipsis()
+				ui.Text(call.RequestID).FontSize(12).Mono().Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
 				id := call.RequestID
-				if w.iconButton(c.Part("copy"), icons.Copy, i18n.Shared(w.lang, "desktop.aiWindow.copy"), false) {
+				ui.Part("copy")
+				if w.iconButton(icons.Copy, i18n.Shared(w.lang, "desktop.aiWindow.copy"), false) {
 					w.model.copy(id)
 				}
 			})
@@ -937,17 +970,19 @@ func (w *window) requestDetail(c ui.C, row agents.CallRow) {
 
 // usageSessionsTab lists the sessions of the requests the page shows, latest first, with what each
 // used, under the filter bar the other tabs have; a click shows the session's requests.
-func (w *window) usageSessionsTab(c ui.C) {
+func (w *window) usageSessionsTab() {
 	p := &w.pal
 	u := &w.model.usage
 	s := &u.sessions
-	w.filterBar(c.Part("filters"))
+	ui.Part("filters")
+	w.filterBar()
 	if s.err != "" {
-		w.errorBanner(c.Part("error"), s.err, w.model.loadUsageSessions)
+		ui.Part("error")
+		w.errorBanner(s.err, w.model.loadUsageSessions)
 	}
 	if !s.answered {
 		if s.err == "" {
-			w.skeleton(c, 6, 48)
+			w.skeleton(6, 48)
 		}
 		return
 	}
@@ -957,19 +992,20 @@ func (w *window) usageSessionsTab(c ui.C) {
 		if !u.filter.none() || u.focus != nil {
 			title, text = i18n.Shared(w.lang, "desktop.aiWindow.usage.emptyFilteredTitle"), i18n.Shared(w.lang, "desktop.aiWindow.usage.emptyFilteredText")
 			action = func() {
-				if w.textButton(c.Part("clear"), i18n.Shared(w.lang, "desktop.aiWindow.usage.clearFilters"), gfx.Icon{}, buttonAction, false) {
-					c.After(w.model.clearNarrowing)
+				ui.Part("clear")
+				if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.usage.clearFilters"), gfx.Icon{}, buttonAction, false) {
+					ui.After(w.model.clearNarrowing)
 				}
 			}
 		}
-		w.empty(c, title, text, action)
+		w.empty(title, text, action)
 		return
 	}
 	shown := min(s.shown, len(s.rows))
-	w.card(c).Children(func() {
+	w.card().Children(func() {
 		for i, row := range s.rows[:shown] {
 			if i > 0 {
-				w.rule(c)
+				w.rule()
 			}
 			session, known := s.sessions[sessionRef{row.Key.Agent, row.Key.SessionID}]
 			title := session.Title
@@ -986,28 +1022,29 @@ func (w *window) usageSessionsTab(c ui.C) {
 			}
 			sub = append(sub, w.relativeTime(row.LastStartedAt))
 			t := sums(row.Tokens)
-			button := ui.ButtonBase(c.KeyInt(i), title).FillWidth().Height(52).Shrink(0).PadX(14).Gap(12).Items(ui.Center).
+			ui.KeyInt(i)
+			button := ui.ButtonBase(title).FillWidth().Height(52).Shrink(0).PadX(14).Gap(12).Items(ui.Center).
 				Hover(ui.Look{}.Background(p.card2)).Pressed(ui.Look{}.Background(p.pill)).Focus(w.focusRing())
 			button.Children(func() {
-				w.agentIcon(c, row.Key.Agent, 16)
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+				w.agentIcon(row.Key.Agent, 16)
+				ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
 					color := p.fg
 					if untitled {
 						color = p.faint
 					}
-					ui.Text(c, title).FontSize(13).Weight(gfx.WeightMedium).Color(color).Ellipsis()
-					ui.Text(c, strings.Join(sub, " · ")).FontSize(11.5).Color(p.muted).Ellipsis()
+					ui.Text(title).FontSize(13).Weight(gfx.WeightMedium).Color(color).Ellipsis()
+					ui.Text(strings.Join(sub, " · ")).FontSize(11.5).Color(p.muted).Ellipsis()
 				})
-				ui.Column(c).Shrink(0).Gap(2).Items(ui.End).Children(func() {
-					ui.Text(c, compact(w.model.usage.tokens(t))).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg)
-					ui.Text(c, w.callsLine(row.Calls, row.FailedCalls, "")).FontSize(10.5).Color(p.muted)
+				ui.Column().Shrink(0).Gap(2).Items(ui.End).Children(func() {
+					ui.Text(compact(w.model.usage.tokens(t))).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg)
+					ui.Text(w.callsLine(row.Calls, row.FailedCalls, "")).FontSize(10.5).Color(p.muted)
 				})
 				if s.priced {
 					cost := "—"
 					if row.Cost != nil && row.Cost.PricedCalls > 0 {
 						cost = w.money(row.Cost.USD)
 					}
-					ui.Text(c, cost).Width(64).Shrink(0).FontSize(12).Weight(gfx.WeightMedium).Color(p.green).TextEnd()
+					ui.Text(cost).Width(64).Shrink(0).FontSize(12).Weight(gfx.WeightMedium).Color(p.green).TextEnd()
 				}
 			})
 			if button.Clicked() {
@@ -1015,14 +1052,15 @@ func (w *window) usageSessionsTab(c ui.C) {
 				if !untitled {
 					filter.title = title
 				}
-				c.After(func() { w.model.showRequests(false, filter) })
+				ui.After(func() { w.model.showRequests(false, filter) })
 			}
 		}
 	})
 	if shown < len(s.rows) {
-		ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
-			if w.textButton(c.Part("more"), i18n.Shared(w.lang, "desktop.aiWindow.showMore"), gfx.Icon{}, buttonAction, false) {
-				c.After(func() { s.shown += usageSessionsShown })
+		ui.Row().FillWidth().Justify(ui.Center).Children(func() {
+			ui.Part("more")
+			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.showMore"), gfx.Icon{}, buttonAction, false) {
+				ui.After(func() { s.shown += usageSessionsShown })
 			}
 		})
 	}

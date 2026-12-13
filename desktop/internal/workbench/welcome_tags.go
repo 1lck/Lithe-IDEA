@@ -50,14 +50,14 @@ func (a *App) welcomeProjection() core.RecentProjectsResult {
 	return result
 }
 
-func (a *App) welcomeTagFilter(c ui.C, tags []string) {
+func (a *App) welcomeTagFilter(tags []string) {
 	if len(tags) == 0 {
 		return
 	}
 	w := &a.welcome
 	lang := a.language()
-	ui.Row(c).FillWidth().Shrink(0).PadX(22).PadY(5).Children(func() {
-		ui.Select(c, &w.tag, append([]string{""}, tags...), func(tag string) string {
+	ui.Row().FillWidth().Shrink(0).PadX(22).PadY(5).Children(func() {
+		ui.Select(&w.tag, append([]string{""}, tags...), func(tag string) string {
 			if tag == "" {
 				return i18n.Shared(lang, "desktop.welcome.allTags")
 			}
@@ -94,34 +94,34 @@ func (a *App) saveWelcomeTags() {
 	})
 }
 
-func (a *App) welcomeTagsDialog(c ui.C) {
+func (a *App) welcomeTagsDialog() {
 	edit := &a.welcome.tagEdit
 	if edit.path == "" {
 		return
 	}
 	lang := a.language()
 	open, submitted := true, false
-	closed := ui.Modal(c, &open, i18n.Shared(lang, "desktop.welcome.editTags"), ui.ModalSpec{Width: 400}, func() {
+	closed := ui.Modal(&open, i18n.Shared(lang, "desktop.welcome.editTags"), ui.ModalSpec{Width: 400}, func() {
 		label := i18n.Shared(lang, "desktop.welcome.tagsInput")
-		ui.Column(c).FillWidth().Gap(6).Children(func() {
-			ui.Text(c, label).Muted()
-			submitted = ui.TextField(c, &edit.field, label, "").AutoFocus().FillWidth().Disabled(edit.saving).Submitted()
+		ui.Column().FillWidth().Gap(6).Children(func() {
+			ui.Text(label).Muted()
+			submitted = ui.TextField(&edit.field, label, "").AutoFocus().FillWidth().Disabled(edit.saving).Submitted()
 			if edit.conflict {
-				ui.Wrap(c, i18n.Shared(lang, "desktop.welcome.tagsChanged")).FillWidth().Color(a.colors.Warning)
+				ui.Wrap(i18n.Shared(lang, "desktop.welcome.tagsChanged")).FillWidth().Color(a.colors.Warning)
 			}
 		})
 	}, func() {
-		if ui.Button(c, i18n.Shared(lang, "desktop.git.cancel")).Outline().Disabled(edit.saving).Clicked() {
-			c.After(func() { *edit = welcomeTagEdit{} })
+		if ui.Button(i18n.Shared(lang, "desktop.git.cancel")).Outline().Disabled(edit.saving).Clicked() {
+			ui.After(func() { *edit = welcomeTagEdit{} })
 		}
-		if ui.Button(c, i18n.Shared(lang, "ui.save")).Disabled(edit.saving || edit.conflict).Clicked() {
-			c.After(a.saveWelcomeTags)
+		if ui.Button(i18n.Shared(lang, "ui.save")).Primary().Disabled(edit.saving || edit.conflict).Clicked() {
+			ui.After(a.saveWelcomeTags)
 		}
 	})
 	if submitted {
-		c.After(a.saveWelcomeTags)
+		ui.After(a.saveWelcomeTags)
 	}
 	if closed && !edit.saving {
-		c.After(func() { *edit = welcomeTagEdit{} })
+		ui.After(func() { *edit = welcomeTagEdit{} })
 	}
 }

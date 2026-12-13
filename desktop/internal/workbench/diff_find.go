@@ -301,17 +301,18 @@ func (t *diffTab) closeDiffFind() {
 
 // diffFindBar declares the find bar over the Diff tab: the query field, how many matches there
 // are and which one is current, and the previous, next and close buttons.
-func (a *App) diffFindBar(c ui.C, p *project, t *diffTab) {
+func (a *App) diffFindBar(p *project, t *diffTab) {
 	a.refreshDiffFind(p, t)
 	n := len(t.find.matches)
 	lang := a.language()
-	ui.Row(c).FillWidth().Height(logToolbarHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(6).Children(func() {
-		queryID := ui.ID(c.Part("diff-find-query"))
+	ui.Row().FillWidth().Height(logToolbarHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(6).Children(func() {
+		ui.Part("diff-find-query")
+		queryID := ui.ID()
 		if t.find.focus {
-			c.Canvas().RequestFocus(queryID)
+			ui.Canvas().RequestFocus(queryID)
 			t.find.focus = false
 		}
-		ui.TextField(c, &t.find.field, i18n.Shared(lang, "desktop.diffFind.field"), i18n.Shared(lang, "desktop.diffFind.field"), ui.WithID(queryID)).Grow(1).FillWidth().OnKey(func(event gfx.KeyEvent) gfx.EventResult {
+		ui.TextField(&t.find.field, i18n.Shared(lang, "desktop.diffFind.field"), i18n.Shared(lang, "desktop.diffFind.field"), ui.WithID(queryID)).Grow(1).FillWidth().OnKey(func(event gfx.KeyEvent) gfx.EventResult {
 			if event.Release {
 				return gfx.EventResult{}
 			}
@@ -339,18 +340,18 @@ func (a *App) diffFindBar(c ui.C, p *project, t *diffTab) {
 				count += "+" // Core stopped at its bound of matches in a side
 			}
 		}
-		ui.Text(c, count).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
-		if a.gitIconButton(c, i18n.Shared(lang, "desktop.diffFind.previous"), icons.ArrowUp, false, n == 0) {
-			c.After(func() { a.stepDiffFind(t, -1) })
+		ui.Text(count).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
+		if a.gitIconButton(i18n.Shared(lang, "desktop.diffFind.previous"), icons.ArrowUp, false, n == 0) {
+			ui.After(func() { a.stepDiffFind(t, -1) })
 		}
-		if a.gitIconButton(c, i18n.Shared(lang, "desktop.diffFind.next"), icons.ArrowDown, false, n == 0) {
-			c.After(func() { a.stepDiffFind(t, 1) })
+		if a.gitIconButton(i18n.Shared(lang, "desktop.diffFind.next"), icons.ArrowDown, false, n == 0) {
+			ui.After(func() { a.stepDiffFind(t, 1) })
 		}
-		if a.gitIconButton(c, i18n.Shared(lang, "desktop.diffFind.close"), icons.X, false, false) {
-			c.After(t.closeDiffFind)
+		if a.gitIconButton(i18n.Shared(lang, "desktop.diffFind.close"), icons.X, false, false) {
+			ui.After(t.closeDiffFind)
 		}
 	})
-	ui.Divider(c)
+	ui.Divider()
 }
 
 // diffFindChord opens the find bar of tab t on the find chord, Command+F on a Mac and Control+F

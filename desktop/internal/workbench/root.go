@@ -12,6 +12,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // The window is one Page. Its function declares the welcome screen while no project is open,
@@ -78,10 +79,10 @@ func (a *App) sessionConfig() app.Config {
 	background := a.colors.Chrome
 	declared := false
 	a.root = ui.NewPage(ui.PageConfig{
-		View: func(c ui.C) {
+		View: func() {
 			declared = true
 			a.beginDeclaration()
-			a.page(c)
+			a.page()
 		},
 		Tree: &tree, Root: "workbench",
 		Theme: &a.theme, Background: &background, Invalidator: a.invalidator.invalidator,
@@ -92,7 +93,7 @@ func (a *App) sessionConfig() app.Config {
 		// each region opens the tooltip toward the content beside it (shell_view.go).
 		EllipsisTooltips: true,
 	})
-	config := ui.Configure(a.root, base)
+	config := desktop.Configure(a.root, base)
 	// Composer acceptance precedes the page's textarea navigation. The native
 	// text service still owns composition and all ordinary editing commands.
 	pageKey, pageShortcut, pageText := config.OnKey, config.OnShortcut, config.TextInput
@@ -201,38 +202,39 @@ func (a *App) endPaint() {
 
 // page declares the window: one stack, so what is declared after the workbench lies over it
 // and an overlay that hangs off a point of the window is placed against the whole window.
-func (a *App) page(c ui.C) {
-	ui.Stack(c).Fill().Children(func() {
+func (a *App) page() {
+	ui.Stack().Fill().Children(func() {
 		if a.documentOnly {
-			a.standaloneWorkbench(c)
+			a.standaloneWorkbench()
 		} else if a.project == nil {
-			a.welcomePanel(c)
+			a.welcomePanel()
 		} else {
-			a.workbench(c)
+			a.workbench()
 		}
-		a.windowShortcuts(c)
-		a.noteEditorFocus(c.Canvas().Focused())
+		a.windowShortcuts()
+		a.noteEditorFocus(ui.Canvas().Focused())
 		// Declaration order alone cannot put app popups over native web views,
 		// which own the content layer. Viva also uses this band for native masks
 		// and pointer routing; its menus and dialogs stay above it.
 		// Overlay defaults to a column layout, so stack the overlay layers at (0, 0)
 		// to keep sibling popups (lightbulb, completion, hover) from pushing each other down.
-		ui.Overlay(c.Part("workbench-overlays"), ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: c.Bounds()}).Children(func() {
-			ui.Stack(c).Fill().Children(func() {
-				a.overlays(c)
+		ui.Part("workbench-overlays")
+		ui.Overlay(ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: ui.PageBounds()}).Children(func() {
+			ui.Stack().Fill().Children(func() {
+				a.overlays()
 			})
 		})
-		a.overlay.trappedFocus = !c.Canvas().TrappedFocusScope().IsZero()
-		ui.Toasts(c, &a.overlay.toaster)
-		a.notificationActed(c)
+		a.overlay.trappedFocus = !ui.Canvas().TrappedFocusScope().IsZero()
+		ui.Toasts(&a.overlay.toaster)
+		a.notificationActed()
 	})
 }
 
 // workbench declares the window of an open project: the title bar over the stripes and the
 // main column, over the status bar.
-func (a *App) workbench(c ui.C) {
+func (a *App) workbench() {
 	if a.project.standalone {
-		a.standaloneWorkbench(c)
+		a.standaloneWorkbench()
 		return
 	}
 	// A copy: a click on a stripe button changes a.chrome while this paint is still being
@@ -244,35 +246,35 @@ func (a *App) workbench(c ui.C) {
 	// The strip of project tabs, when the window has several projects, takes its height from
 	// the main column.
 	a.layout.insetH = titleBarHeight + statusBarHeight + a.sessions.stripHeight()
-	plan := a.layout.arrange(c.Bounds(), open)
+	plan := a.layout.arrange(ui.PageBounds(), open)
 	// The hide button is only noted while the paint is declared and acted on at its end, so
 	// the stripes and the status bar are declared with the same state as the panels.
 	hidden := slotCount
-	root := c.Part("workbench")
-	ui.Column(root).Fill().Draw(func(d *ui.DrawContext) {
+	ui.Part("workbench")
+	ui.Column().Fill().Draw(func(d *ui.DrawContext) {
 		// Draw before the children: absolute children are painted above the islands.
 		a.paintProjectGradient(d.Canvas, d.Rect)
 	}).
-		HitWith(ui.ID(root), a.text.App.Name, gfx.HitOptions{SkipFocus: true}).
+		HitWith(ui.ID(), a.text.App.Name, gfx.HitOptions{SkipFocus: true}).
 		DropTarget(&a.dnd.tool, a.toolAccept, a.toolDrop).
 		DropTarget(&a.dnd.tab, a.tabAccept, a.tabDrop).
 		DropTarget(&a.dnd.run, a.runDragAccept, a.runDragDrop).
 		Children(func() {
 
-			a.titleBar(c)
-			ui.Row(c).Fill().Children(func() {
-				a.stripe(c, true)
-				ui.Column(c).Fill().Children(func() {
-					a.projectTabs(c)
-					a.shellMain(c, plan, open, &hidden)
+			a.titleBar()
+			ui.Row().Fill().Children(func() {
+				a.stripe(true)
+				ui.Column().Fill().Children(func() {
+					a.projectTabs()
+					a.shellMain(plan, open, &hidden)
 				})
-				a.stripe(c, false)
+				a.stripe(false)
 			})
-			a.statusBar(c)
-			a.dragLayer(c)
+			a.statusBar()
+			a.dragLayer()
 		})
 	if hidden != slotCount {
-		c.After(func() { a.hidePanel(hidden) })
+		ui.After(func() { a.hidePanel(hidden) })
 	}
 }
 
@@ -287,7 +289,7 @@ func (a *App) workbench(c ui.C) {
 // their mouse chords here: the editor actions act at the caret of the editor group's selected
 // file, as Find Action runs them. The plain side buttons are the built-in Back and Forward,
 // which the keymap does not bind.
-func (a *App) windowShortcuts(c ui.C) {
+func (a *App) windowShortcuts() {
 	fired := ""
 	enabledDebug := a.debugShortcutActions(a.project)
 	for _, action := range shortcuts.All() {
@@ -296,32 +298,32 @@ func (a *App) windowShortcuts(c ui.C) {
 		}
 		// The keys of these belong to the control that has focus; their mouse chords act here.
 		mouseOnly := shortcuts.IsEditorAction(action.ID) || action.ID == shortcuts.NavigateBack || action.ID == shortcuts.NavigateForward
-		if shortcuts.IsDebugControl(action.ID) && (!slices.Contains(enabledDebug, action.ID) || a.focusedTerminal(c.Canvas().Focused()) != nil) {
+		if shortcuts.IsDebugControl(action.ID) && (!slices.Contains(enabledDebug, action.ID) || a.focusedTerminal(ui.Canvas().Focused()) != nil) {
 			continue
 		}
 		for _, chord := range a.settings.Keymap.Effective(action) {
 			if mouseOnly && !chord.IsMouse() {
 				continue
 			}
-			if a.shortcutApplies(c, action.ID) && !a.vimOwnsChord(c, chord.Modifiers, chord.Name()) && ui.Shortcut(c, chord.Modifiers, chord.Name()) {
+			if a.shortcutApplies(action.ID) && !a.vimOwnsChord(chord.Modifiers, chord.Name()) && ui.Shortcut(chord.Modifiers, chord.Name()) {
 				fired = action.ID
 			}
 		}
 	}
 	if a.project != nil {
-		if ui.Shortcut(c, 0, builtinBackButton) {
+		if ui.Shortcut(0, builtinBackButton) {
 			fired = shortcuts.NavigateBack
 		}
-		if ui.Shortcut(c, 0, builtinForwardButton) {
+		if ui.Shortcut(0, builtinForwardButton) {
 			fired = shortcuts.NavigateForward
 		}
 	}
 	if fired == "" {
 		return
 	}
-	focused := c.Canvas().Focused()
+	focused := ui.Canvas().Focused()
 	view, term := a.focusedDocument(focused), a.focusedTerminalTab(focused)
-	c.After(func() { a.runShortcut(fired, view, term) })
+	ui.After(func() { a.runShortcut(fired, view, term) })
 }
 
 // The mouse buttons of the built-in gestures, as Viva names them. Alone they are reserved: the
@@ -350,8 +352,8 @@ func (a *App) elementShortcut(element ui.Box, id string) bool {
 }
 
 // shortcutApplies reports whether the action's chord acts where the focus is now.
-func (a *App) shortcutApplies(c ui.C, id string) bool {
-	focused := c.Canvas().Focused()
+func (a *App) shortcutApplies(id string) bool {
+	focused := ui.Canvas().Focused()
 	switch id {
 	case shortcuts.InlineEdit:
 		return a.project != nil && !a.project.standalone && a.focusedDocument(focused) != nil
@@ -413,64 +415,64 @@ func (a *App) runShortcut(id string, view *editorview.View, term *terminal) {
 // Development window and the questions Git or a remote connection's SSH client asks while it
 // authenticates. Each dialog's
 // state stays with its own file; the toasts are declared last, over all of them.
-func (a *App) overlays(c ui.C) {
-	a.scratchPopup(c)
-	a.recentFilesPopup(c)
-	a.cloneView(c)
-	a.remoteView(c)
+func (a *App) overlays() {
+	a.scratchPopup()
+	a.recentFilesPopup()
+	a.cloneView()
+	a.remoteView()
 	if a.project != nil {
-		a.everywherePopup(c)
-		a.remoteHostFilesPopup(c)
-		a.navigationPopup(c)
-		a.semanticPopups(c)
-		a.gitGutterPeekOverlay(c, a.project)
-		a.gitBlameHoverOverlay(c, a.project)
+		a.everywherePopup()
+		a.remoteHostFilesPopup()
+		a.navigationPopup()
+		a.semanticPopups()
+		a.gitGutterPeekOverlay(a.project)
+		a.gitBlameHoverOverlay(a.project)
 	}
-	a.credentialImportView(c)
-	a.legacyImportView(c)
+	a.credentialImportView()
+	a.legacyImportView()
 	if p := a.project; p != nil {
-		a.drawBranchDialog(c, p)
-		a.drawCompareBranchPicker(c, p)
-		a.drawSyncDialog(c, p)
-		a.drawWorktreeDialog(c, p)
-		a.drawRunConfigDialog(c, p)
-		a.drawRunConfigDelete(c, p)
-		a.drawRunConfigTask(c, p)
-		a.drawBeforeLaunchConfirmation(c, p)
-		a.buildOptionsDialog(c, p)
-		a.drawStartupSweep(c)
-		a.drawProjectReplace(c, p)
-		a.drawLocalHistory(c, p)
-		a.drawLocalHistoryCreate(c, p)
-		a.agentHistoryRemovalDialog(c, p)
-		a.drawCommitReviews(c, p)
-		a.inlineEditView(c, p)
-		a.reviewOverlays(c, p)
+		a.drawBranchDialog(p)
+		a.drawCompareBranchPicker(p)
+		a.drawSyncDialog(p)
+		a.drawWorktreeDialog(p)
+		a.drawRunConfigDialog(p)
+		a.drawRunConfigDelete(p)
+		a.drawRunConfigTask(p)
+		a.drawBeforeLaunchConfirmation(p)
+		a.buildOptionsDialog(p)
+		a.drawStartupSweep()
+		a.drawProjectReplace(p)
+		a.drawLocalHistory(p)
+		a.drawLocalHistoryCreate(p)
+		a.agentHistoryRemovalDialog(p)
+		a.drawCommitReviews(p)
+		a.inlineEditView(p)
+		a.reviewOverlays(p)
 		// The tree's dialogs sit here rather than in the Project tool window, since the Git
 		// review opens Delete too, when the Project window may be closed.
-		a.treePromptDialog(c, p)
-		a.treeRemovalDialog(c, p)
+		a.treePromptDialog(p)
+		a.treeRemovalDialog(p)
 	}
-	a.newProjectModal(c)
+	a.newProjectModal()
 	// The update dialog shows on the welcome screen as on a project, over whatever is open.
-	a.updateDialog(c)
+	a.updateDialog()
 	// A workbench or plugin question (such as confirming termination of running programs on
 	// restart, remote close, or unsaved documents) blocks the operation that asked it, which may
 	// have any dialog open (including the update dialog), so it shows over all of them.
-	a.pluginPromptView(c)
+	a.pluginPromptView()
 	// A Git question holds up the operation that asked it, which may have any dialog open, so
 	// it shows over all of them.
-	a.gitAuthDialog(c)
+	a.gitAuthDialog()
 }
 
 // dragLayer declares what a drag in progress paints over the workbench: the zones and
 // previews a dragged button or tab would land in, and its ghost. It paints without a hit, so
 // it takes no input from what it lies over.
-func (a *App) dragLayer(c ui.C) {
+func (a *App) dragLayer() {
 	if !a.dnd.tool.Dragging() && !a.dnd.tab.Dragging() && !a.dnd.run.Dragging() {
 		return
 	}
-	ui.Row(c).Absolute().Left(0).Top(0).Fill().Draw(func(d *ui.DrawContext) {
+	ui.Row().Absolute().Left(0).Top(0).Fill().Draw(func(d *ui.DrawContext) {
 		a.paintDrag(d.Canvas)
 		a.paintTabDrag(d.Canvas)
 		a.paintRunDrag(d.Canvas)

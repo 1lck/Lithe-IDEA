@@ -105,13 +105,13 @@ func runConfigShellChoices(language i18n.Language, automatic *string, shells []l
 // family this host does not know. The installed shells are looked for again once per form,
 // off the window thread, so a shell installed since the menu last looked is listed, and the
 // list fills in when they are found.
-func (a *App) drawRunConfigShellPicker(c ui.C, p *project, f *runConfigForm, field core.RunEditorField, label string, ready bool) bool {
+func (a *App) drawRunConfigShellPicker(p *project, f *runConfigForm, field core.RunEditorField, label string, ready bool) bool {
 	kind, ok := runConfigShellKind(field.ShellFamily)
 	text := f.texts[field.ID]
 	if !ok || text == nil {
 		return false
 	}
-	// Asked on this paint, not through ui.C.After: the form first shows in a paint that may
+	// Asked on this paint, not through ui.After: the form first shows in a paint that may
 	// deliver no click, and such a paint drops what is deferred. The search runs in the
 	// background, so asking here does not hold the paint.
 	if !f.shellsAsked {
@@ -127,14 +127,16 @@ func (a *App) drawRunConfigShellPicker(c ui.C, p *project, f *runConfigForm, fie
 		pick.choice = current
 	}
 	shown := pick.choice
-	ui.Column(c.Part("shell")).Grow(1).MinWidth(0).Gap(6).Children(func() {
-		ui.Select(c.Part("choice"), &pick.choice, choices, func(choice string) string { return labels[choice] }).
+	ui.Part("shell")
+	ui.Column().Grow(1).MinWidth(0).Gap(6).Children(func() {
+		ui.Part("choice")
+		ui.Select(&pick.choice, choices, func(choice string) string { return labels[choice] }).
 			FillWidth().MinWidth(0).Label(label).Disabled(!ready)
 		if pick.choice != shown {
 			pick.custom = pick.choice == runConfigShellCustom
 			if !pick.custom && pick.choice != *text {
 				*text = pick.choice
-				c.After(func() {
+				ui.After(func() {
 					a.performed("run.configuration.form.interpreter.choose", surfaceMenu)
 					a.runConfigFormEdited(p, f)
 				})
@@ -145,13 +147,14 @@ func (a *App) drawRunConfigShellPicker(c ui.C, p *project, f *runConfigForm, fie
 		}
 		// The field is named apart from the list above it, as the toolchain settings name theirs.
 		named := i18n.Shared(language, "desktop.runConfig.interpreterCustomField")
-		box := ui.TextField(c.Part("custom"), text, named, runConfigFieldPlaceholder(language, field)).FillWidth().MinWidth(0).Disabled(!ready).
+		ui.Part("custom")
+		box := ui.TextField(text, named, runConfigFieldPlaceholder(language, field)).FillWidth().MinWidth(0).Disabled(!ready).
 			Action(icons.FolderOpen, i18n.Shared(language, "desktop.runConfig.browse"))
 		if box.Changed() {
-			a.markRunConfigFormEdited(c, p, f)
+			a.markRunConfigFormEdited(p, f)
 		}
 		if box.ActionClicked() {
-			c.After(func() { a.browseRunConfigField(p, f, field, label) })
+			ui.After(func() { a.browseRunConfigField(p, f, field, label) })
 		}
 	})
 	return true

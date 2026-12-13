@@ -364,7 +364,7 @@ func (a *App) diffCursorNavigable(p *project, t *diffTab, e *diffEditor, before 
 	return ok
 }
 
-func (a *App) diffEditorMenuItems(c ui.C, p *project, t *diffTab, e *diffEditor, before bool) func(*ui.MenuItems) {
+func (a *App) diffEditorMenuItems(p *project, t *diffTab, e *diffEditor, before bool) func(*ui.MenuItems) {
 	language := a.language()
 	primary := primaryModifier()
 	return func(menu *ui.MenuItems) {
@@ -376,7 +376,7 @@ func (a *App) diffEditorMenuItems(c ui.C, p *project, t *diffTab, e *diffEditor,
 			hasSelection = start != end || e.view.HasExtraCarets()
 		}
 		if menu.Item(i18n.Shared(language, "menu.copy")).Icon(a.actionIcon(actionicons.Copy)).Keys(primary, "c").Disabled(!hasSelection).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				if a.project != p {
 					return
 				}
@@ -385,7 +385,7 @@ func (a *App) diffEditorMenuItems(c ui.C, p *project, t *diffTab, e *diffEditor,
 			})
 		}
 		if menu.Item(i18n.Shared(language, "menu.selectAll")).Keys(primary, "a").Disabled(!hasView).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				if a.project != p {
 					return
 				}
@@ -396,7 +396,7 @@ func (a *App) diffEditorMenuItems(c ui.C, p *project, t *diffTab, e *diffEditor,
 		menu.Separator()
 		canJump := t.canJumpToSource(p)
 		if a.withCommandKeys(menu.Item(i18n.Shared(language, "git.jumpToSource")), shortcuts.OpenSelected).Disabled(!canJump).Clicked() {
-			c.After(func() { a.jumpToDiffSource(p, t, surfaceContextMenu) })
+			ui.After(func() { a.jumpToDiffSource(p, t, surfaceContextMenu) })
 		}
 		if p != nil && !p.standalone && t.canNavigateWorkingFile(p) {
 			menu.Separator()
@@ -413,13 +413,13 @@ func (a *App) diffEditorMenuItems(c ui.C, p *project, t *diffTab, e *diffEditor,
 				}
 			}
 			if a.withCommandKeys(menu.Item(i18n.Shared(language, "desktop.contextMenu.goToDefinition")), shortcuts.Declaration).Disabled(!canNav).Clicked() {
-				c.After(func() {
+				ui.After(func() {
 					paneLine, paneCol := e.view.CaretUTF16()
 					a.triggerDiffSemanticNavigation(p, t, e, before, pluginSemanticDefinition, paneLine, paneCol, false)
 				})
 			}
 			if a.withCommandKeys(menu.Item(i18n.Shared(language, "desktop.contextMenu.goToImplementation")), shortcuts.Implementation).Disabled(implDisabled).Clicked() {
-				c.After(func() {
+				ui.After(func() {
 					paneLine, paneCol := e.view.CaretUTF16()
 					a.triggerDiffSemanticNavigation(p, t, e, before, pluginSemanticImplementation, paneLine, paneCol, false)
 				})

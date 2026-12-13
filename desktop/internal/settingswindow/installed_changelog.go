@@ -88,9 +88,9 @@ func (s *changelogState) retry(source PluginReleaseSource) {
 
 // declare keeps the read out alive. It is declared from every paint, so leaving the tab or
 // the page does not cancel a read that is out; choosing another source replaces it.
-func (s *changelogState) declare(c ui.C) {
+func (s *changelogState) declare() {
 	if s.effect != nil && s.want != (PluginReleaseSource{}) {
-		ui.Effect(c, s.effect, s.want)
+		ui.Effect(s.effect, s.want)
 	}
 }
 
@@ -121,20 +121,20 @@ func (s *changelogState) take() {
 
 // installedChangelog is the Changelog tab: the plugin's releases in its source repository,
 // or why there are none to show.
-func (w *window) installedChangelog(c ui.C, language i18n.Language, fact PluginFacts) {
+func (w *window) installedChangelog(language i18n.Language, fact PluginFacts) {
 	s := &w.changelog
 	entry, listed := w.marketEntry(fact.ID)
 	if !listed && (w.market.status == marketIdle || w.market.status == marketLoading) {
 		// The repository comes from the marketplace listing, which is still on the way.
-		w.changelogWaiting(c, language)
+		w.changelogWaiting(language)
 		return
 	}
 	if !listed && w.market.status == marketFailed {
-		w.changelogNote(c, i18n.Shared(language, "desktop.pluginChangelog.marketFailed"))
+		w.changelogNote(i18n.Shared(language, "desktop.pluginChangelog.marketFailed"))
 		return
 	}
 	if !listed || !webURL(entry.Repository) {
-		w.changelogNote(c, i18n.Shared(language, "desktop.pluginChangelog.noRepository"))
+		w.changelogNote(i18n.Shared(language, "desktop.pluginChangelog.noRepository"))
 		return
 	}
 	repository := strings.TrimSuffix(entry.Repository, "/")
@@ -147,92 +147,93 @@ func (w *window) installedChangelog(c ui.C, language i18n.Language, fact PluginF
 	read := s.read[source]
 	if read == nil {
 		s.ask(source)
-		w.changelogWaiting(c, language)
+		w.changelogWaiting(language)
 		return
 	}
 	switch {
 	case read.err != nil:
-		w.changelogNote(c, i18n.Shared(language, "desktop.pluginChangelog.failed"))
-		ui.Wrap(c, read.err.Error()).FontSize(11).Color(w.pal.muted)
-		ui.Row(c).Gap(12).Items(ui.Center).Children(func() {
-			if ui.Button(c, i18n.Shared(language, "desktop.pluginChangelog.retry")).Clicked() {
+		w.changelogNote(i18n.Shared(language, "desktop.pluginChangelog.failed"))
+		ui.Wrap(read.err.Error()).FontSize(11).Color(w.pal.muted)
+		ui.Row().Gap(12).Items(ui.Center).Children(func() {
+			if ui.Button(i18n.Shared(language, "desktop.pluginChangelog.retry")).Primary().Clicked() {
 				s.retry(source)
 			}
-			w.changelogOpen(c, i18n.Shared(language, "desktop.pluginChangelog.openReleases"), repository+"/releases")
+			w.changelogOpen(i18n.Shared(language, "desktop.pluginChangelog.openReleases"), repository+"/releases")
 		})
 	case !read.supported:
-		w.changelogNote(c, i18n.Shared(language, "desktop.pluginChangelog.unsupported"))
-		w.changelogOpen(c, repositoryName(repository), repository)
+		w.changelogNote(i18n.Shared(language, "desktop.pluginChangelog.unsupported"))
+		w.changelogOpen(repositoryName(repository), repository)
 	case len(read.releases) == 0:
-		w.changelogNote(c, i18n.Shared(language, "desktop.pluginChangelog.empty"))
-		w.changelogOpen(c, i18n.Shared(language, "desktop.pluginChangelog.openReleases"), repository+"/releases")
+		w.changelogNote(i18n.Shared(language, "desktop.pluginChangelog.empty"))
+		w.changelogOpen(i18n.Shared(language, "desktop.pluginChangelog.openReleases"), repository+"/releases")
 	default:
-		ui.Column(c).FillWidth().Gap(14).Children(func() {
+		ui.Column().FillWidth().Gap(14).Children(func() {
 			for i := range read.releases {
-				w.changelogRelease(c.KeyInt(i), language, fact, read, i)
+				ui.KeyInt(i)
+				w.changelogRelease(language, fact, read, i)
 			}
 		})
-		w.changelogOpen(c, i18n.Shared(language, "desktop.pluginChangelog.openReleases"), repository+"/releases")
+		w.changelogOpen(i18n.Shared(language, "desktop.pluginChangelog.openReleases"), repository+"/releases")
 	}
 }
 
 // changelogWaiting is the tab while what it shows is on the way.
-func (w *window) changelogWaiting(c ui.C, language i18n.Language) {
-	ui.Row(c).Gap(8).Items(ui.Center).Children(func() {
-		ui.Spinner(c)
-		ui.Text(c, i18n.Shared(language, "desktop.pluginChangelog.loading")).FontSize(12).Color(w.pal.muted)
+func (w *window) changelogWaiting(language i18n.Language) {
+	ui.Row().Gap(8).Items(ui.Center).Children(func() {
+		ui.Spinner()
+		ui.Text(i18n.Shared(language, "desktop.pluginChangelog.loading")).FontSize(12).Color(w.pal.muted)
 	})
 }
 
 // changelogNote is a line that says why the tab lists no releases.
-func (w *window) changelogNote(c ui.C, text string) {
-	ui.Wrap(c, text).FontSize(12).Color(w.pal.muted)
+func (w *window) changelogNote(text string) {
+	ui.Wrap(text).FontSize(12).Color(w.pal.muted)
 }
 
 // changelogOpen is a link to a page of the repository on the web; with no browser to open it
 // in, the address is shown instead.
-func (w *window) changelogOpen(c ui.C, label, address string) {
+func (w *window) changelogOpen(label, address string) {
 	if w.ctrl.opts.OpenURL == nil {
-		ui.Wrap(c, address).FontSize(12).Color(w.pal.muted)
+		ui.Wrap(address).FontSize(12).Color(w.pal.muted)
 		return
 	}
-	if w.installedLink(c, label).Tooltip(address).Clicked() {
+	if w.installedLink(label).Tooltip(address).Clicked() {
 		w.ctrl.opts.OpenURL(address)
 	}
 }
 
 // changelogRelease is one release: its title, whether it is a pre-release or the installed
 // version, when it was published, and its notes.
-func (w *window) changelogRelease(c ui.C, language i18n.Language, fact PluginFacts, read *changelogRead, i int) {
+func (w *window) changelogRelease(language i18n.Language, fact PluginFacts, read *changelogRead, i int) {
 	release := read.releases[i]
 	title := release.Name
 	if title == "" {
 		title = release.Tag
 	}
-	ui.Column(c).FillWidth().Pad(14).Gap(10).Radius(8).Background(w.pal.card).Stroke(1, w.pal.line).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
-			ui.Text(c, title).FontSize(14).Weight(gfx.WeightSemibold).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
+	ui.Column().FillWidth().Pad(14).Gap(10).Radius(8).Background(w.pal.card).Stroke(1, w.pal.line).Children(func() {
+		ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
+			ui.Text(title).FontSize(14).Weight(gfx.WeightSemibold).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
 			if release.Name != "" && release.Name != release.Tag {
-				ui.Text(c, release.Tag).Mono().FontSize(11).Color(w.pal.muted).Shrink(0)
+				ui.Text(release.Tag).Mono().FontSize(11).Color(w.pal.muted).Shrink(0)
 			}
 			if release.Prerelease {
-				w.changelogBadge(c, i18n.Shared(language, "desktop.pluginChangelog.prerelease"), w.pal.warning)
+				w.changelogBadge(i18n.Shared(language, "desktop.pluginChangelog.prerelease"), w.pal.warning)
 			}
 			if fact.Version != "" && release.Version == fact.Version {
-				w.changelogBadge(c, i18n.Shared(language, "native.installed"), w.pal.success)
+				w.changelogBadge(i18n.Shared(language, "native.installed"), w.pal.success)
 			}
-			ui.Row(c).Grow(1)
+			ui.Row().Grow(1)
 			if !release.Published.IsZero() {
-				ui.Text(c, release.Published.Local().Format(time.DateOnly)).FontSize(12).Color(w.pal.muted).Shrink(0)
+				ui.Text(release.Published.Local().Format(time.DateOnly)).FontSize(12).Color(w.pal.muted).Shrink(0)
 			}
 			if webURL(release.URL) && w.ctrl.opts.OpenURL != nil {
-				if ui.Button(c, i18n.Shared(language, "desktop.pluginChangelog.openRelease")).Link().Height(installedFieldLine).Clicked() {
+				if ui.Button(i18n.Shared(language, "desktop.pluginChangelog.openRelease")).Link().Height(installedFieldLine).Clicked() {
 					w.ctrl.opts.OpenURL(release.URL)
 				}
 			}
 		})
 		if strings.TrimSpace(release.Notes) == "" {
-			ui.Text(c, i18n.Shared(language, "desktop.pluginChangelog.noNotes")).FontSize(12).Color(w.pal.muted)
+			ui.Text(i18n.Shared(language, "desktop.pluginChangelog.noNotes")).FontSize(12).Color(w.pal.muted)
 			return
 		}
 		notes := read.notes[i]
@@ -240,14 +241,14 @@ func (w *window) changelogRelease(c ui.C, language i18n.Language, fact PluginFac
 			notes = newReleaseNotes(release.Notes, w.ctrl.opts.OpenURL)
 			read.notes[i] = notes
 		}
-		notes.declare(c, title)
+		notes.declare(title)
 	})
 }
 
 // changelogBadge is a small colored word beside a release's title.
-func (w *window) changelogBadge(c ui.C, label string, color gfx.Color) {
-	ui.Row(c).Shrink(0).PadX(7).PadY(2).Radius(100).Background(color.WithAlpha(0.12)).Children(func() {
-		ui.Text(c, label).FontSize(11).Weight(gfx.WeightMedium).Color(color)
+func (w *window) changelogBadge(label string, color gfx.Color) {
+	ui.Row().Shrink(0).PadX(7).PadY(2).Radius(100).Background(color.WithAlpha(0.12)).Children(func() {
+		ui.Text(label).FontSize(11).Weight(gfx.WeightMedium).Color(color)
 	})
 }
 
@@ -293,12 +294,12 @@ func newReleaseNotes(source string, open func(string)) *releaseNotes {
 
 // declare declares the notes: the container that measures them and the control that paints
 // them, named label for assistive technology.
-func (n *releaseNotes) declare(c ui.C, label string) {
-	n.canvas = c.Canvas()
-	ui.CustomLayout(c, n).FillWidth().Children(func() {
-		k := c.Part("notes")
-		ui.Control(k, label, &n.input).Draw(n.draw).
-			HitWith(ui.ID(k), label, gfx.HitOptions{Role: gfx.RoleGroup})
+func (n *releaseNotes) declare(label string) {
+	n.canvas = ui.Canvas()
+	ui.CustomLayout(n).FillWidth().Children(func() {
+		ui.Part("notes")
+		ui.Control(label, &n.input).Draw(n.draw).
+			HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleGroup})
 	})
 }
 

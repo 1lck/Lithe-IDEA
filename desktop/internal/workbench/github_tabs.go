@@ -162,9 +162,10 @@ func (a *App) updatePullRequestVisibility(p *project) {
 	}
 }
 
-func (a *App) drawPullRequestEditor(c ui.C, p *project, tab *pullRequestTab) {
-	ui.Column(c.KeyInt(tab.id)).Fill().MinHeight(0).Clip().Children(func() {
-		a.drawPullRequestDetail(c, p, tab)
+func (a *App) drawPullRequestEditor(p *project, tab *pullRequestTab) {
+	ui.KeyInt(tab.id)
+	ui.Column().Fill().MinHeight(0).Clip().Children(func() {
+		a.drawPullRequestDetail(p, tab)
 	})
 }
 

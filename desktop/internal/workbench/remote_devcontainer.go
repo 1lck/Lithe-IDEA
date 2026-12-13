@@ -407,118 +407,134 @@ func remoteDevcontainerConfigLabel(language i18n.Language, configs []core.Devcon
 
 // remoteDevcontainerView declares the page: what it does, the folder, its configuration and
 // engine, its trust, and the CLI's log.
-func (a *App) remoteDevcontainerView(c ui.C, language i18n.Language, d *remoteDevcontainer) {
+func (a *App) remoteDevcontainerView(language i18n.Language, d *remoteDevcontainer) {
 	small := a.theme.Metrics.FontSizeS
-	ui.Column(c.Part("devcontainer")).Fill().Gap(8).Children(func() {
-		body := c.Part("form-scroll")
-		ui.Scroll(body).Scrollbars().FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
-			ui.Column(body).FillWidth().Gap(16).PadSides(20, 24, 16, 24).Children(func() {
-				h := c.Part("hero")
-				ui.Row(h).FillWidth().Shrink(0).Items(ui.Center).Gap(14).Children(func() {
-					ui.Row(h.Part("mark")).Size(40, 40).Shrink(0).Center().Radius(10).Background(a.colors.Hover).Stroke(1, a.colors.Line).Children(func() {
-						ui.Icon(h, icons.FileCode).Size(20, 20).Color(a.colors.Subtle)
+	ui.Part("devcontainer")
+	ui.Column().Fill().Gap(8).Children(func() {
+		ui.Part("form-scroll")
+		ui.Scroll().Scrollbars().FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
+			ui.Column().FillWidth().Gap(16).PadSides(20, 24, 16, 24).Children(func() {
+				ui.Part("hero")
+				ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(14).Children(func() {
+					ui.Part("mark")
+					ui.Row().Size(40, 40).Shrink(0).Center().Radius(10).Background(a.colors.Hover).Stroke(1, a.colors.Line).Children(func() {
+						ui.Icon(icons.FileCode).Size(20, 20).Color(a.colors.Subtle)
 					})
-					ui.Column(h).Grow(1).Basis(0).MinWidth(0).Gap(4).Children(func() {
-						ui.Text(c, i18n.Shared(language, "desktop.remote.devcontainer.title")).FontSize(16).Weight(gfx.WeightSemibold).Ellipsis().MinWidth(0)
-						a.remoteHelp(c, i18n.Shared(language, "desktop.remote.devcontainer.about"))
+					ui.Column().Grow(1).Basis(0).MinWidth(0).Gap(4).Children(func() {
+						ui.Text(i18n.Shared(language, "desktop.remote.devcontainer.title")).FontSize(16).Weight(gfx.WeightSemibold).Ellipsis().MinWidth(0)
+						a.remoteHelp(i18n.Shared(language, "desktop.remote.devcontainer.about"))
 					})
 				})
-				a.remoteDevcontainerRuntimeView(c.Part("runtime"), language, d)
+				ui.Part("runtime")
+				a.remoteDevcontainerRuntimeView(language, d)
 				label := i18n.Shared(language, "desktop.remote.devcontainer.folder")
-				a.remoteSection(c.Part("folder"), label, "", nil, func() {
-					field := ui.TextField(c.Part("folder-field"), &d.folder, label, i18n.Shared(language, "desktop.remote.devcontainer.folderPlaceholder")).
+				ui.Part("folder")
+				a.remoteSection(label, "", nil, func() {
+					ui.Part("folder-field")
+					field := ui.TextField(&d.folder, label, i18n.Shared(language, "desktop.remote.devcontainer.folderPlaceholder")).
 						Mono().FillWidth().Disabled(d.busy()).Action(icons.FolderOpen, i18n.Shared(language, "desktop.remote.devcontainer.choose"))
 					if field.Changed() {
 						d.forget()
-						if canvas := c.Canvas(); canvas != nil {
+						if canvas := ui.Canvas(); canvas != nil {
 							canvas.RequestFrame()
 						}
 					}
 					if field.Submitted() {
-						c.After(func() {
+						ui.After(func() {
 							a.performed("remote.devcontainer.read", surfaceShortcut)
 							a.readRemoteDevcontainer()
 						})
 					}
 					if field.ActionClicked() {
-						c.After(a.chooseRemoteDevcontainerFolder)
+						ui.After(a.chooseRemoteDevcontainerFolder)
 					}
 					if d.reading {
-						ui.Text(c, i18n.Shared(language, "native.loading")).FontSize(small).Color(a.colors.Subtle)
+						ui.Text(i18n.Shared(language, "native.loading")).FontSize(small).Color(a.colors.Subtle)
 					}
 				})
 				if d.read != "" {
 
 					configLabel := i18n.Shared(language, "desktop.remote.devcontainer.config")
-					a.remoteSection(c.Part("config"), configLabel, i18n.Shared(language, "desktop.remote.devcontainer.configHelp"), nil, func() {
+					ui.Part("config")
+					a.remoteSection(configLabel, i18n.Shared(language, "desktop.remote.devcontainer.configHelp"), nil, func() {
 						paths := make([]string, len(d.configs))
 						for i, config := range d.configs {
 							paths[i] = config.Path
 						}
 						if len(paths) > 0 && !d.create {
 							configs := d.configs
-							ui.Select(c.Part("config-select"), &d.config, paths, func(path string) string {
+							ui.Part("config-select")
+							ui.Select(&d.config, paths, func(path string) string {
 								return remoteDevcontainerConfigLabel(language, configs, path)
 							}).Label(configLabel).FillWidth().Disabled(d.busy())
 						}
 						if len(paths) == 0 {
-							ui.Text(c, i18n.Shared(language, "desktop.remote.devcontainer.createMissing")).FontSize(small).Color(a.colors.Subtle)
+							ui.Text(i18n.Shared(language, "desktop.remote.devcontainer.createMissing")).FontSize(small).Color(a.colors.Subtle)
 						}
 					})
 					if d.create {
-						a.remoteDevcontainerFormView(c.Part("basic-form"), language, d)
+						ui.Part("basic-form")
+						a.remoteDevcontainerFormView(language, d)
 					}
 
 					if !d.trusted && d.trust.Root != "" {
-						ui.Column(c.Part("trust")).FillWidth().Shrink(0).Gap(8).Children(func() {
-							a.remoteNotice(c, icons.ShieldCheck, a.colors.Warning, i18n.Shared(language, "desktop.remote.devcontainer.untrusted"))
+						ui.Part("trust")
+						ui.Column().FillWidth().Shrink(0).Gap(8).Children(func() {
+							a.remoteNotice(icons.ShieldCheck, a.colors.Warning, i18n.Shared(language, "desktop.remote.devcontainer.untrusted"))
 							if offered := d.trust.OfferedLocation; offered != nil {
 								home, _ := os.UserHomeDir()
 								text := i18n.SharedFormat(language, "desktop.trust.location", map[string]string{"folder": trustFolderLabel(*offered, home)})
-								ui.Checkbox(c.Part("location"), &d.location, text).Disabled(d.busy())
+								ui.Part("location")
+								ui.Checkbox(&d.location, text).Disabled(d.busy())
 							}
 						})
 					}
 				}
 				if d.err != "" {
-					ui.Column(c.Part("error")).FillWidth().Shrink(0).Gap(8).Children(func() {
-						a.remoteNotice(c, icons.CircleX, a.theme.Danger, d.err)
+					ui.Part("error")
+					ui.Column().FillWidth().Shrink(0).Gap(8).Children(func() {
+						a.remoteNotice(icons.CircleX, a.theme.Danger, d.err)
 						if d.diagnostics != "" {
-							l := c.Part("diagnostics")
-							ui.Scroll(l).Scrollbars().FillWidth().MaxHeight(120).Children(func() {
-								ui.Column(l).FillWidth().Pad(10).Radius(6).Background(a.colors.Hover).Stroke(1, a.colors.Line).Children(func() {
-									ui.Paragraph(c, d.diagnostics, 40).Mono().FontSize(small).Color(a.colors.Subtle)
+							ui.Part("diagnostics")
+							ui.Scroll().Scrollbars().FillWidth().MaxHeight(120).Children(func() {
+								ui.Column().FillWidth().Pad(10).Radius(6).Background(a.colors.Hover).Stroke(1, a.colors.Line).Children(func() {
+									ui.Paragraph(d.diagnostics, 40).Mono().FontSize(small).Color(a.colors.Subtle)
 								})
 							})
 						}
 					})
 				}
 				if d.stopped {
-					a.remoteNotice(c.Part("stopped"), icons.Info, a.colors.Subtle, i18n.Shared(language, "desktop.remote.devcontainer.stopped"))
+					ui.Part("stopped")
+					a.remoteNotice(icons.Info, a.colors.Subtle, i18n.Shared(language, "desktop.remote.devcontainer.stopped"))
 				}
 			})
 		})
 		if d.build != nil || len(d.lines) > 0 {
-			a.remoteDevcontainerLog(c.Part("log"), language, d)
+			ui.Part("log")
+			a.remoteDevcontainerLog(language, d)
 		}
 	})
 }
 
 // remoteDevcontainerLog declares the CLI's log: its newest lines, in a list that follows new lines
 // while it shows its end.
-func (a *App) remoteDevcontainerLog(c ui.C, language i18n.Language, d *remoteDevcontainer) {
+func (a *App) remoteDevcontainerLog(language i18n.Language, d *remoteDevcontainer) {
 	small := a.theme.Metrics.FontSizeS
 	title := i18n.Shared(language, "desktop.remote.devcontainer.log")
-	ui.Column(c).FillWidth().Height(200).Shrink(0).Gap(8).Children(func() {
-		ui.Row(c.Part("head")).FillWidth().Height(22).Shrink(0).Items(ui.Center).Gap(4).Children(func() {
-			ui.Text(c, title).FontSize(small).Weight(gfx.WeightSemibold).Color(a.colors.Subtle).Shrink(0)
-			a.remoteHelp(c, i18n.Shared(language, "desktop.remote.devcontainer.logHelp"))
+	ui.Column().FillWidth().Height(200).Shrink(0).Gap(8).Children(func() {
+		ui.Part("head")
+		ui.Row().FillWidth().Height(22).Shrink(0).Items(ui.Center).Gap(4).Children(func() {
+			ui.Text(title).FontSize(small).Weight(gfx.WeightSemibold).Color(a.colors.Subtle).Shrink(0)
+			a.remoteHelp(i18n.Shared(language, "desktop.remote.devcontainer.logHelp"))
 		})
-		a.remoteBordered(c.Part("box")).Grow(1).Basis(0).MinHeight(0).Background(a.colors.Hover).Children(func() {
-			box := c.Part("box")
+		ui.Part("box")
+		a.remoteBordered().Grow(1).Basis(0).MinHeight(0).Background(a.colors.Hover).Children(func() {
+			ui.Part("box")
 			if len(d.lines) == 0 {
-				ui.Row(box.Part("waiting")).FillWidth().Pad(10).Items(ui.Center).Gap(8).Children(func() {
-					ui.Text(box, i18n.Shared(language, "desktop.remote.devcontainer.logWaiting")).FontSize(small).Color(a.colors.Subtle)
+				ui.Part("waiting")
+				ui.Row().FillWidth().Pad(10).Items(ui.Center).Gap(8).Children(func() {
+					ui.Text(i18n.Shared(language, "desktop.remote.devcontainer.logWaiting")).FontSize(small).Color(a.colors.Subtle)
 				})
 				return
 			}
@@ -531,41 +547,44 @@ func (a *App) remoteDevcontainerLog(c ui.C, language i18n.Language, d *remoteDev
 			}
 			lines := d.lines
 			list.Label = func(i int) string { return lines[i] }
-			ui.List(box, list, len(lines), func(row ui.ListRow) {
+			ui.List(list, len(lines), func(row ui.ListRow) {
 				row.Element.Height(18).PadX(10).Items(ui.Center)
-				ui.Text(row.C, lines[row.Index]).FontSize(12).Mono().Color(a.colors.Text).Ellipsis().MinWidth(0)
+				ui.Text(lines[row.Index]).FontSize(12).Mono().Color(a.colors.Text).Ellipsis().MinWidth(0)
 			}).Scrollbars().Label(title).Fill()
 		})
 		if d.truncated {
-			ui.Text(c, i18n.Shared(language, "desktop.remote.devcontainer.truncated")).FontSize(small).Color(a.colors.Subtle)
+			ui.Text(i18n.Shared(language, "desktop.remote.devcontainer.truncated")).FontSize(small).Color(a.colors.Subtle)
 		}
 	})
 }
 
 // remoteDevcontainerFooter declares the buttons under the page: Cancel, and Build, or Stop while
 // it builds.
-func (a *App) remoteDevcontainerFooter(c ui.C, language i18n.Language, d *remoteDevcontainer) {
-	ui.Row(c).FillWidth().Items(ui.Center).Gap(8).Children(func() {
+func (a *App) remoteDevcontainerFooter(language i18n.Language, d *remoteDevcontainer) {
+	ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
 		status := ""
 		if d.build != nil {
 			status = i18n.Shared(language, "desktop.remote.devcontainer.building")
 		}
-		ui.Text(c, status).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Grow(1).MinWidth(0).Ellipsis()
-		if ui.Button(c.Part("cancel"), i18n.Shared(language, "desktop.remote.cancel")).Outline().Disabled(d.trusting || d.creating).Clicked() {
-			c.After(func() {
+		ui.Text(status).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Grow(1).MinWidth(0).Ellipsis()
+		ui.Part("cancel")
+		if ui.Button(i18n.Shared(language, "desktop.remote.cancel")).Outline().Disabled(d.trusting || d.creating).Clicked() {
+			ui.After(func() {
 				a.performed("remote.devcontainer.cancel", surfaceButton)
 				a.leaveRemoteDevcontainer()
 			})
 		}
 		if d.build != nil {
-			if ui.Button(c.Part("stop"), i18n.Shared(language, "desktop.remote.stop")).Icon(icons.Square).Clicked() {
-				c.After(a.stopRemoteDevcontainer)
+			ui.Part("stop")
+			if ui.Button(i18n.Shared(language, "desktop.remote.stop")).Primary().Icon(icons.Square).Clicked() {
+				ui.After(a.stopRemoteDevcontainer)
 			}
 			return
 		}
 		if d.create && d.read != "" {
-			if ui.Button(c.Part("create"), i18n.Shared(language, "desktop.remote.devcontainer.createConfig")).Disabled(d.busy() || d.reading).Clicked() {
-				c.After(a.createRemoteDevcontainerConfig)
+			ui.Part("create")
+			if ui.Button(i18n.Shared(language, "desktop.remote.devcontainer.createConfig")).Primary().Disabled(d.busy() || d.reading).Clicked() {
+				ui.After(a.createRemoteDevcontainerConfig)
 			}
 			return
 		}
@@ -573,8 +592,9 @@ func (a *App) remoteDevcontainerFooter(c ui.C, language i18n.Language, d *remote
 		if !d.trusted && d.trust.Root != "" {
 			label = i18n.Shared(language, "desktop.remote.devcontainer.trustAndBuild")
 		}
-		if ui.Button(c.Part("build"), label).Icon(icons.Play).Disabled(!d.buildable()).Clicked() {
-			c.After(a.startRemoteDevcontainer)
+		ui.Part("build")
+		if ui.Button(label).Primary().Icon(icons.Play).Disabled(!d.buildable()).Clicked() {
+			ui.After(a.startRemoteDevcontainer)
 		}
 	})
 }

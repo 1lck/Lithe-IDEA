@@ -21,30 +21,32 @@ const languageRowHeight = 52
 
 // languagesPage is the title, a line on what the page lists and the directory, or what stands
 // in for it while the catalog loads, after it failed or while no plugin contributes a page.
-func (w *window) languagesPage(c ui.C) {
+func (w *window) languagesPage() {
 	b := &w.bp
 	language := w.marketLanguage()
 	pages := w.languagePages()
-	ui.Column(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).Background(b.surface).
+	ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Background(b.surface).
 		PadSides(buildPagePadTop, buildPagePadX, buildPagePadEnd, buildPagePadX).Children(func() {
-		ui.Text(c, titleOf(&w.text.Settings, pageLanguages)).FontSize(buildHeading).Weight(gfx.WeightBold).Color(b.text).Ellipsis()
-		ui.Row(c).Height(4).Shrink(0)
+		ui.Text(titleOf(&w.text.Settings, pageLanguages)).FontSize(buildHeading).Weight(gfx.WeightBold).Color(b.text).Ellipsis()
+		ui.Row().Height(4).Shrink(0)
 		// The line asks to choose a page, so it shows only while there is one to choose.
 		if len(pages) > 0 {
-			ui.Wrap(c, i18n.Shared(language, "desktop.languageSettings.intro")).FontSize(buildSmall).Color(b.sub)
+			ui.Wrap(i18n.Shared(language, "desktop.languageSettings.intro")).FontSize(buildSmall).Color(b.sub)
 		}
-		ui.Row(c).Height(12).Shrink(0)
+		ui.Row().Height(12).Shrink(0)
 		if w.dynamic.failed != nil {
-			ui.Wrap(c, i18n.Shared(language, "desktop.languageSettings.failed")).FontSize(buildSmall).Color(b.err)
-			ui.Row(c).Height(8).Shrink(0)
+			ui.Wrap(i18n.Shared(language, "desktop.languageSettings.failed")).FontSize(buildSmall).Color(b.err)
+			ui.Row().Height(8).Shrink(0)
 		}
 		switch {
 		case len(pages) > 0:
-			w.languageDirectory(c.Part("directory"), language, pages)
+			ui.Part("directory")
+			w.languageDirectory(language, pages)
 		case !w.dynamic.loaded:
-			ui.Text(c, i18n.Shared(language, "desktop.languageSettings.loading")).FontSize(buildSmall).Color(b.faint)
+			ui.Text(i18n.Shared(language, "desktop.languageSettings.loading")).FontSize(buildSmall).Color(b.faint)
 		case w.dynamic.failed == nil:
-			w.languagesEmpty(c.Part("empty"), language)
+			ui.Part("empty")
+			w.languagesEmpty(language)
 		}
 	})
 }
@@ -64,7 +66,7 @@ func (w *window) languagePages() []*core.SettingsPage {
 
 // languageDirectory is the outlined list of pages. It is as tall as its rows until the page
 // is shorter, and scrolls then.
-func (w *window) languageDirectory(c ui.C, language i18n.Language, pages []*core.SettingsPage) {
+func (w *window) languageDirectory(language i18n.Language, pages []*core.SettingsPage) {
 	b := &w.bp
 	state := &w.languages
 	state.Key = func(row int) int {
@@ -84,11 +86,11 @@ func (w *window) languageDirectory(c ui.C, language i18n.Language, pages []*core
 	focused := state.HasFocus()
 	open := ""
 	height := float32(len(pages))*languageRowHeight + 10
-	ui.Column(c).FillWidth().MinWidth(0).Basis(height).Shrink(1).MinHeight(0).Pad(4).Radius(10).
+	ui.Column().FillWidth().MinWidth(0).Basis(height).Shrink(1).MinHeight(0).Pad(4).Radius(10).
 		Border(1, b.line).Background(b.surface).Children(func() {
-		ui.List(c, state, len(pages), func(r ui.ListRow) {
+		ui.List(state, len(pages), func(r ui.ListRow) {
 			page := pages[r.Index]
-			k := r.C
+
 			r.Element.Height(languageRowHeight).PadX(12).Gap(directoryRowGap).Radius(8).Items(ui.Center).
 				Hover(ui.Look{}.Background(b.hover))
 			// The row the keys are on is marked only while the list has the focus: the
@@ -97,22 +99,23 @@ func (w *window) languageDirectory(c ui.C, language i18n.Language, pages []*core
 				r.Element.Background(b.sel)
 			}
 			r.Element.Children(func() {
-				w.pluginTile(k, page.Title, 28)
-				ui.Column(k).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-					ui.Text(c, page.Title).FontSize(buildFont).Weight(gfx.WeightSemibold).Color(b.text).Ellipsis()
-					ui.Row(k).Height(2).Shrink(0)
-					ui.Text(c, i18n.SharedFormat(language, "desktop.buildSettings.providedBy", map[string]string{"plugin": kindPlugins(page, separator)})).
+				w.pluginTile(page.Title, 28)
+				ui.Column().Grow(1).Shrink(1).MinWidth(0).Children(func() {
+					ui.Text(page.Title).FontSize(buildFont).Weight(gfx.WeightSemibold).Color(b.text).Ellipsis()
+					ui.Row().Height(2).Shrink(0)
+					ui.Text(i18n.SharedFormat(language, "desktop.buildSettings.providedBy", map[string]string{"plugin": kindPlugins(page, separator)})).
 						FontSize(buildSmall).Color(b.sub).Ellipsis()
 				})
 				if page.Kind == "language" && len(page.Contributors) > 0 && w.ctrl.opts.LanguageServerState != nil {
 					words, tone := languageStateWords(language, w.languageServerState(page.Contributors[0].PluginID))
-					ui.Row(k.Part("server")).Shrink(0).Gap(6).Items(ui.Center).Children(func() {
-						dot(k, 8, b.statusColor(tone))
-						ui.Text(c, i18n.SharedFormat(language, "desktop.languageSettings.serverState", map[string]string{"state": words})).
+					ui.Part("server")
+					ui.Row().Shrink(0).Gap(6).Items(ui.Center).Children(func() {
+						dot(8, b.statusColor(tone))
+						ui.Text(i18n.SharedFormat(language, "desktop.languageSettings.serverState", map[string]string{"state": words})).
 							FontSize(buildSmall).Color(b.sub)
 					})
 				}
-				ui.Text(c, "›").FontSize(buildFont).Color(b.faint).Shrink(0)
+				ui.Text("›").FontSize(buildFont).Color(b.faint).Shrink(0)
 			})
 			if r.Element.Clicked() {
 				open = page.Key
@@ -129,12 +132,13 @@ func (w *window) languageDirectory(c ui.C, language i18n.Language, pages []*core
 
 // languagesEmpty stands in for the directory while no enabled plugin contributes a page:
 // where pages come from, and the marketplace where language plugins are found.
-func (w *window) languagesEmpty(c ui.C, language i18n.Language) {
+func (w *window) languagesEmpty(language i18n.Language) {
 	p := &w.pal
-	ui.Column(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).Center().Gap(10).Children(func() {
-		ui.Icon(c, icons.FileCode).Size(28, 28).Color(p.subtle)
-		ui.Wrap(c, i18n.Shared(language, "desktop.languageSettings.empty")).FontSize(13).Color(p.muted).TextCenter().Width(emptyWidth)
-		if w.ctrl.opts.Marketplace != nil && w.button(c.Part("marketplace"), buttonPlain, i18n.Shared(language, "desktop.languageSettings.browse"), false) {
+	ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Center().Gap(10).Children(func() {
+		ui.Icon(icons.FileCode).Size(28, 28).Color(p.subtle)
+		ui.Wrap(i18n.Shared(language, "desktop.languageSettings.empty")).FontSize(13).Color(p.muted).TextCenter().Width(emptyWidth)
+		ui.Part("marketplace")
+		if w.ctrl.opts.Marketplace != nil && w.button(buttonPlain, i18n.Shared(language, "desktop.languageSettings.browse"), false) {
 			w.pluginTab = pluginTabMarketplace
 			w.selectSettingsPage(pagePlugins, "")
 		}

@@ -158,7 +158,7 @@ func rootNamesOffered(p *project) bool {
 // narrows the column; a secondary click opens the row's menu, as anywhere else on the row. The cells
 // take no Tab stop: the column's state is a view setting, not a choice of each row, which the
 // keyboard reaches in the commit menu instead.
-func (a *App) drawLogRootCell(c ui.C, p *project, repo string, menu func(*ui.MenuItems)) {
+func (a *App) drawLogRootCell(p *project, repo string, menu func(*ui.MenuItems)) {
 	r := &a.logView.root
 	if _, ok := p.repositorySlot(repo); !ok && r.width <= 0 || !p.workspaceMode() {
 		return
@@ -168,13 +168,13 @@ func (a *App) drawLogRootCell(c ui.C, p *project, repo string, menu func(*ui.Men
 		width = r.width
 	}
 	_, tip := r.name(p, repo)
-	rc := c.Part("root")
-	cell := ui.Slot(rc).Absolute().Left(0).Top(0).Size(width, logRowHeight).
-		HitWith(ui.ID(rc), tip, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, SkipTab: true}).
+	ui.Part("root")
+	cell := ui.Slot().Absolute().Left(0).Top(0).Size(width, logRowHeight).
+		HitWith(ui.ID(), tip, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, SkipTab: true}).
 		Tooltip(tip)
-	ui.ContextMenu(rc, cell, menu)
+	ui.ContextMenu(cell, menu)
 	if cell.Clicked() {
-		c.After(func() {
+		ui.After(func() {
 			if a.project == p {
 				p.log.rootNames = !p.log.rootNames
 			}

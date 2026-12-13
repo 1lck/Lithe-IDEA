@@ -66,7 +66,7 @@ func (w *window) openKind(kind string) {
 }
 
 // buildKindPage is the page of kind: the list of its pages beside the chosen page's settings.
-func (w *window) buildKindPage(c ui.C, kind string) {
+func (w *window) buildKindPage(kind string) {
 	b := &w.bp
 	language := w.marketLanguage()
 	state := &w.kinds[kindIndex(kind)]
@@ -75,27 +75,30 @@ func (w *window) buildKindPage(c ui.C, kind string) {
 	if room := w.extent - 1 - toolchainDetailMin; room < width {
 		width = max(220, room)
 	}
-	ui.Row(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).Background(b.surface).Children(func() {
-		ui.Column(c).Width(width).Shrink(0).FillHeight().MinHeight(0).Children(func() {
-			ui.Row(c).FillWidth().Shrink(0).PadX(10).PadY(10).Children(func() {
+	ui.Row().FillWidth().Grow(1).Shrink(1).MinHeight(0).Background(b.surface).Children(func() {
+		ui.Column().Width(width).Shrink(0).FillHeight().MinHeight(0).Children(func() {
+			ui.Row().FillWidth().Shrink(0).PadX(10).PadY(10).Children(func() {
 				label := i18n.Shared(language, "desktop.buildSettings.kindFilter")
-				w.filterField(c.Part("filter"), &state.query, label, label, true)
+				ui.Part("filter")
+				w.filterField(&state.query, label, label, true)
 			})
-			ui.Row(c).FillWidth().Height(1).Shrink(0).Background(b.line)
-			w.kindList(c.Part("list"), language, kind, state)
-			ui.Row(c).FillWidth().Height(1).Shrink(0).Background(b.line)
-			ui.Row(c).FillWidth().Shrink(0).PadX(12).PadY(5).Children(func() {
-				ui.Text(c, kindPageCount(language, w.dynamic.kindCount(kind))).
+			ui.Row().FillWidth().Height(1).Shrink(0).Background(b.line)
+			ui.Part("list")
+			w.kindList(language, kind, state)
+			ui.Row().FillWidth().Height(1).Shrink(0).Background(b.line)
+			ui.Row().FillWidth().Shrink(0).PadX(12).PadY(5).Children(func() {
+				ui.Text(kindPageCount(language, w.dynamic.kindCount(kind))).
 					FontSize(11).Color(b.faint).Ellipsis()
 			})
 		})
-		ui.Row(c).Width(1).Shrink(0).FillHeight().Background(b.line)
+		ui.Row().Width(1).Shrink(0).FillHeight().Background(b.line)
 		// The detail scrolls, named by the page so it starts at its top each time a page is
 		// chosen, and grows its content to its height, which the plugin's form fills.
-		ui.Scroll(c.Key("page:"+w.dynamicPage)).Scrollbars().Grow(1).Shrink(1).MinWidth(0).FillHeight().
+		ui.Key("page:" + w.dynamicPage)
+		ui.Scroll().Scrollbars().Grow(1).Shrink(1).MinWidth(0).FillHeight().
 			PadSides(buildPagePadTop, buildPagePadX, buildPagePadEnd, buildPagePadX).Gap(10).Children(func() {
 			if page := w.dynamic.selected(w.dynamicPage); page != nil {
-				w.kindDetail(c, language, page)
+				w.kindDetail(language, page)
 			}
 		})
 	})
@@ -103,12 +106,12 @@ func (w *window) buildKindPage(c ui.C, kind string) {
 
 // kindList is the pages of kind whose title or plugin holds the filter, each with the plugins
 // that contribute to it. Choosing one shows its settings beside the list.
-func (w *window) kindList(c ui.C, language i18n.Language, kind string, state *kindState) {
+func (w *window) kindList(language i18n.Language, kind string, state *kindState) {
 	b := &w.bp
 	pages := w.kindPages(kind, state.query)
 	if len(pages) == 0 {
-		ui.Column(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).PadSides(50, 20, 50, 20).Items(ui.Center).Children(func() {
-			ui.Wrap(c, i18n.Shared(language, "desktop.buildSettings.kindNoMatches")).FontSize(buildSmall).Color(b.faint).TextCenter()
+		ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).PadSides(50, 20, 50, 20).Items(ui.Center).Children(func() {
+			ui.Wrap(i18n.Shared(language, "desktop.buildSettings.kindNoMatches")).FontSize(buildSmall).Color(b.faint).TextCenter()
 		})
 		return
 	}
@@ -133,20 +136,20 @@ func (w *window) kindList(c ui.C, language i18n.Language, kind string, state *ki
 		}
 	}
 	separator := i18n.Shared(language, "desktop.buildSettings.listSeparator")
-	ui.List(c, &state.list, len(pages), func(r ui.ListRow) {
+	ui.List(&state.list, len(pages), func(r ui.ListRow) {
 		page := pages[r.Index]
-		k := r.C
+
 		plugins := kindPlugins(page, separator)
 		r.Element.Height(debuggerRow).PadSides(0, 12, 0, 14).Gap(9).Items(ui.Center).Hover(ui.Look{}.Background(b.hover))
 		if r.Selected() {
 			r.Element.Background(b.sel)
 		}
 		r.Element.Children(func() {
-			w.pluginTile(k, plugins, 20)
-			ui.Column(k).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				ui.Text(c, page.Title).FontSize(buildFont).Weight(gfx.WeightSemibold).Color(b.text).Ellipsis()
-				ui.Row(k).FillWidth().Height(2).Shrink(0)
-				ui.Text(c, plugins).FontSize(11).Color(b.faint).Ellipsis()
+			w.pluginTile(plugins, 20)
+			ui.Column().Grow(1).Shrink(1).MinWidth(0).Children(func() {
+				ui.Text(page.Title).FontSize(buildFont).Weight(gfx.WeightSemibold).Color(b.text).Ellipsis()
+				ui.Row().FillWidth().Height(2).Shrink(0)
+				ui.Text(plugins).FontSize(11).Color(b.faint).Ellipsis()
 			})
 		})
 	}).Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).Label(kindTitle(language, kind))
@@ -159,10 +162,10 @@ func (w *window) kindList(c ui.C, language i18n.Language, kind string, state *ki
 
 // kindDetail is the chosen page: its title and the plugins that contribute to it, the chooser
 // of the contributor when there is more than one, and that contributor's settings of the page.
-func (w *window) kindDetail(c ui.C, language i18n.Language, page *core.SettingsPage) {
+func (w *window) kindDetail(language i18n.Language, page *core.SettingsPage) {
 	b := &w.bp
 	if len(page.Contributors) == 0 {
-		ui.Wrap(c, i18n.Shared(language, "desktop.pluginSettings.pageUnavailable")).Color(w.pal.muted)
+		ui.Wrap(i18n.Shared(language, "desktop.pluginSettings.pageUnavailable")).Color(w.pal.muted)
 		return
 	}
 	// A refreshed catalog may no longer list the chosen contributor: the first one stands in.
@@ -170,20 +173,20 @@ func (w *window) kindDetail(c ui.C, language i18n.Language, page *core.SettingsP
 		w.contributorID = page.Contributors[0].PluginID
 	}
 	plugins := kindPlugins(page, i18n.Shared(language, "desktop.buildSettings.listSeparator"))
-	ui.Row(c).FillWidth().Shrink(0).Gap(12).Items(ui.Center).Children(func() {
-		w.pluginTile(c, plugins, 40)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			ui.Text(c, page.Title).FontSize(buildHeading).Weight(gfx.WeightBold).Color(b.text).Ellipsis()
-			ui.Row(c).Height(4).Shrink(0)
-			ui.Text(c, i18n.SharedFormat(language, "desktop.buildSettings.providedBy", map[string]string{"plugin": plugins})).
+	ui.Row().FillWidth().Shrink(0).Gap(12).Items(ui.Center).Children(func() {
+		w.pluginTile(plugins, 40)
+		ui.Column().Grow(1).Shrink(1).MinWidth(0).Children(func() {
+			ui.Text(page.Title).FontSize(buildHeading).Weight(gfx.WeightBold).Color(b.text).Ellipsis()
+			ui.Row().Height(4).Shrink(0)
+			ui.Text(i18n.SharedFormat(language, "desktop.buildSettings.providedBy", map[string]string{"plugin": plugins})).
 				FontSize(buildSmall).Color(b.sub).Ellipsis()
 		})
 	})
 	if w.dynamic.failed != nil {
-		ui.Wrap(c, i18n.Shared(language, "desktop.pluginSettings.failed")).Color(w.pal.danger)
+		ui.Wrap(i18n.Shared(language, "desktop.pluginSettings.failed")).Color(w.pal.danger)
 	}
 	if len(page.Contributors) > 1 {
-		ui.Select(c, &w.contributorID, w.dynamic.contributorIDs[page.Key], w.contributorLabel).FillWidth().
+		ui.Select(&w.contributorID, w.dynamic.contributorIDs[page.Key], w.contributorLabel).FillWidth().
 			Label(i18n.Shared(language, "desktop.pluginSettings.contributor"))
 	}
 	if page.Kind == "buildSystem" {
@@ -195,12 +198,13 @@ func (w *window) kindDetail(c ui.C, language i18n.Language, page *core.SettingsP
 			if target.Root != "" {
 				label = i18n.SharedFormat(language, "desktop.buildSettings.workspaceOptionsAt", map[string]string{"name": target.Name, "root": target.Root})
 			}
-			if w.button(c.Part(target.InstanceID), buttonLink, label, false) {
-				c.After(target.Open)
+			ui.Part(target.InstanceID)
+			if w.button(buttonLink, label, false) {
+				ui.After(target.Open)
 			}
 		}
 	}
-	w.pluginSettingsPanel(c, w.contributorID, true)
+	w.pluginSettingsPanel(w.contributorID, true)
 }
 
 // kindRowKey is a row's identity in a kind's list, its page's key hashed to the list's

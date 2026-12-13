@@ -21,53 +21,53 @@ const remoteListFooterHeight = 30
 
 // remoteView declares the window while it is open. Escape, the scrim and the close button end it
 // like Close.
-func (a *App) remoteView(c ui.C) {
+func (a *App) remoteView() {
 	r := &a.remote
 	if !r.open || r.hostsOnly {
 		return
 	}
 	language := a.language()
 	open := true
-	ui.Modal(c, &open, a.remoteTitle(language), ui.ModalSpec{Width: remoteWindowWidth, Height: remoteWindowHeight}, func() {
-		k := c.Part("remote")
-		ui.Row(k).Fill().Children(func() {
-			a.remoteList(k, language)
-			ui.Column(k).Width(1).FillHeight().Shrink(0).Background(a.colors.Line)
-			page := k.Part("page")
-			ui.Column(page).Grow(1).Basis(0).MinWidth(0).FillHeight().Children(func() {
+	ui.Modal(&open, a.remoteTitle(language), ui.ModalSpec{Width: remoteWindowWidth, Height: remoteWindowHeight}, func() {
+		ui.Part("remote")
+		ui.Row().Fill().Children(func() {
+			a.remoteList(language)
+			ui.Column().Width(1).FillHeight().Shrink(0).Background(a.colors.Line)
+			ui.Part("page")
+			ui.Column().Grow(1).Basis(0).MinWidth(0).FillHeight().Children(func() {
 				switch {
 				case r.devcontainer != nil:
-					a.remoteDevcontainerView(page, language, r.devcontainer)
+					a.remoteDevcontainerView(language, r.devcontainer)
 				case r.importer != nil:
-					a.remoteImportView(page, language, r.importer)
+					a.remoteImportView(language, r.importer)
 				case r.trust != nil:
-					a.remoteTrustView(page, language, r.trust)
+					a.remoteTrustView(language, r.trust)
 				case r.browser != nil:
-					a.remoteBrowserView(page, r.browser)
+					a.remoteBrowserView(r.browser)
 				default:
-					a.remotePage(page, language)
+					a.remotePage(language)
 				}
 			})
 		})
 	}, func() {
-		k := c.Part("remote-footer")
+		ui.Part("remote-footer")
 		switch {
 		case r.devcontainer != nil:
-			a.remoteDevcontainerFooter(k, language, r.devcontainer)
+			a.remoteDevcontainerFooter(language, r.devcontainer)
 		case r.importer != nil:
-			a.remoteImportFooter(k, language, r.importer)
+			a.remoteImportFooter(language, r.importer)
 		case r.trust != nil:
-			a.remoteTrustFooter(k, language, r.trust)
+			a.remoteTrustFooter(language, r.trust)
 		case r.browser != nil:
-			a.remoteBrowserFooter(k, r.browser)
+			a.remoteBrowserFooter(r.browser)
 		case r.steps != nil:
-			a.remoteStepsFooter(k, language, r.steps)
+			a.remoteStepsFooter(language, r.steps)
 		default:
-			a.remoteFooter(k, language)
+			a.remoteFooter(language)
 		}
 	})
 	if !open {
-		c.After(a.closeRemote)
+		ui.After(a.closeRemote)
 	}
 }
 
@@ -107,65 +107,75 @@ func (a *App) remoteTitle(language i18n.Language) string {
 
 // remoteList declares the list: its tools, the saved connections under their groups, and where
 // they are kept.
-func (a *App) remoteList(c ui.C, language i18n.Language) {
+func (a *App) remoteList(language i18n.Language) {
 	r := &a.remote
-	k := c.Part("list")
+	ui.Part("list")
 	title := i18n.Shared(language, "desktop.remote.saved")
-	ui.Column(k).Width(remoteListWidth).FillHeight().Shrink(0).Children(func() {
-		ui.Row(k.Part("tools")).FillWidth().Shrink(0).Items(ui.Center).Gap(4).PadSides(10, 8, 8, 10).Children(func() {
-			search := ui.TextField(k.Part("search"), &r.query, i18n.Shared(language, "desktop.remote.search"), i18n.Shared(language, "desktop.remote.searchPlaceholder")).
+	ui.Column().Width(remoteListWidth).FillHeight().Shrink(0).Children(func() {
+		ui.Part("tools")
+		ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(4).PadSides(10, 8, 8, 10).Children(func() {
+			ui.Part("search")
+			search := ui.TextField(&r.query, i18n.Shared(language, "desktop.remote.search"), i18n.Shared(language, "desktop.remote.searchPlaceholder")).
 				Icon(icons.Search).Grow(1).Basis(0).MinWidth(0).Disabled(len(r.source.Connections) == 0)
 			if r.query.Text() != "" {
 				search = search.Action(icons.X, i18n.Shared(language, "native.clearSearch"))
 				if search.ActionClicked() {
-					c.After(a.clearRemoteSearch)
+					ui.After(a.clearRemoteSearch)
 				}
 			}
 			if search.Changed() {
 				a.searchRemote()
-				if canvas := c.Canvas(); canvas != nil {
+				if canvas := ui.Canvas(); canvas != nil {
 					canvas.RequestFrame()
 				}
 			}
-			a.remoteImportMenu(k.Part("import"), language)
-			if a.gitIconButton(k.Part("devcontainer"), i18n.Shared(language, "desktop.remote.devcontainer.open"), icons.FileCode, false, r.saving || r.connect != nil) {
-				c.After(a.openRemoteDevcontainer)
+			ui.Part("import")
+			a.remoteImportMenu(language)
+			ui.Part("devcontainer")
+			if a.gitIconButton(i18n.Shared(language, "desktop.remote.devcontainer.open"), icons.FileCode, false, r.saving || r.connect != nil) {
+				ui.After(a.openRemoteDevcontainer)
 			}
-			if a.gitIconButton(k.Part("new"), i18n.Shared(language, "desktop.remote.new"), icons.Plus, false, r.saving) {
-				c.After(a.newRemote)
+			ui.Part("new")
+			if a.gitIconButton(i18n.Shared(language, "desktop.remote.new"), icons.Plus, false, r.saving) {
+				ui.After(a.newRemote)
 			}
 		})
 		rows := r.rows
 		switch {
 		case len(rows) == 0 && r.loading:
-			a.remoteListNote(k.Part("loading"), i18n.Shared(language, "native.loading"))
+			ui.Part("loading")
+			a.remoteListNote(i18n.Shared(language, "native.loading"))
 		case len(rows) == 0 && r.found != nil:
-			a.remoteListNote(k.Part("none"), i18n.Shared(language, "desktop.remote.noMatch"))
+			ui.Part("none")
+			a.remoteListNote(i18n.Shared(language, "desktop.remote.noMatch"))
 		case len(rows) == 0:
-			a.remoteListNote(k.Part("empty"), i18n.Shared(language, "desktop.remote.empty"))
+			ui.Part("empty")
+			a.remoteListNote(i18n.Shared(language, "desktop.remote.empty"))
 		default:
-			a.remoteRows(k, language, title, rows)
+			a.remoteRows(language, title, rows)
 		}
-		ui.Row(k).FillWidth().Height(1).Shrink(0).Background(a.colors.Line)
-		ui.Row(k.Part("footer")).FillWidth().Height(remoteListFooterHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(8).Children(func() {
+		ui.Row().FillWidth().Height(1).Shrink(0).Background(a.colors.Line)
+		ui.Part("footer")
+		ui.Row().FillWidth().Height(remoteListFooterHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(8).Children(func() {
 			if path := r.source.Path(); path != "" {
-				a.remoteHelp(k.Part("storage"), i18n.SharedFormat(language, "desktop.remote.storageHelp", map[string]string{"path": path}))
+				ui.Part("storage")
+				a.remoteHelp(i18n.SharedFormat(language, "desktop.remote.storageHelp", map[string]string{"path": path}))
 			}
-			ui.Text(c, i18n.SharedFormat(language, "desktop.remote.listFooter", map[string]string{"count": strconv.Itoa(len(r.source.Connections))})).
+			ui.Text(i18n.SharedFormat(language, "desktop.remote.listFooter", map[string]string{"count": strconv.Itoa(len(r.source.Connections))})).
 				FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 		})
 	})
 }
 
 // remoteListNote declares a short line where the list's rows would be.
-func (a *App) remoteListNote(c ui.C, text string) {
-	ui.Column(c).FillWidth().Grow(1).Pad(14).Children(func() {
-		ui.Paragraph(c, text, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+func (a *App) remoteListNote(text string) {
+	ui.Column().FillWidth().Grow(1).Pad(14).Children(func() {
+		ui.Paragraph(text, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 	})
 }
 
 // remoteRows declares the rows of the list; choosing one shows its overview.
-func (a *App) remoteRows(k ui.C, language i18n.Language, title string, rows []remoteListRow) {
+func (a *App) remoteRows(language i18n.Language, title string, rows []remoteListRow) {
 	r := &a.remote
 	r.list.Label = func(row int) string {
 		if row < 0 || row >= len(r.rows) {
@@ -183,7 +193,8 @@ func (a *App) remoteRows(k ui.C, language i18n.Language, title string, rows []re
 		return r.rows[row].entry.Name
 	}
 	r.list.Header = func(row int) bool { return row >= 0 && row < len(r.rows) && r.rows[row].heading }
-	ui.List(k.Part("rows"), &r.list, len(rows), func(row ui.ListRow) {
+	ui.Part("rows")
+	ui.List(&r.list, len(rows), func(row ui.ListRow) {
 		switch item := rows[row.Index]; {
 		case item.heading:
 			a.remoteHeadingRow(row, language, item)
@@ -201,8 +212,8 @@ func (a *App) remoteRows(k ui.C, language i18n.Language, title string, rows []re
 		switch {
 		case at >= 0 && at < len(rows) && rows[at].entry != nil && (rows[at].entry.ID != r.selected || r.editing || r.wsl.selected != "" || r.containers.selected != nil || away):
 			id := rows[at].entry.ID
-			c := k
-			c.After(func() {
+
+			ui.After(func() {
 				if !a.leaveRemoteFlows() {
 					r.syncListSelection()
 					return
@@ -212,8 +223,8 @@ func (a *App) remoteRows(k ui.C, language i18n.Language, title string, rows []re
 			})
 		case at >= 0 && at < len(rows) && rows[at].wsl != "" && (rows[at].wsl != r.wsl.selected || away):
 			name := rows[at].wsl
-			c := k
-			c.After(func() {
+
+			ui.After(func() {
 				if !a.leaveRemoteFlows() {
 					r.syncListSelection()
 					return
@@ -224,8 +235,8 @@ func (a *App) remoteRows(k ui.C, language i18n.Language, title string, rows []re
 		case at >= 0 && at < len(rows) && rows[at].container != nil &&
 			(r.containers.selected == nil || rows[at].container.key() != r.containers.selected.key() || away):
 			container := *rows[at].container
-			c := k
-			c.After(func() {
+
+			ui.After(func() {
 				if !a.leaveRemoteFlows() {
 					r.syncListSelection()
 					return
@@ -246,28 +257,29 @@ func (a *App) remoteRows(k ui.C, language i18n.Language, title string, rows []re
 // window's background.
 func (a *App) remoteHeadingRow(row ui.ListRow, language i18n.Language, heading remoteListRow) {
 	r := &a.remote
-	rc := row.C
+
 	name := remoteGroupHeading(language, heading.group)
 	icon := icons.ChevronDown
 	if r.found == nil && r.collapsed[heading.group] {
 		icon = icons.ChevronRight
 	}
 	row.Element.Height(remoteHeadingHeight).Items(ui.Center).Gap(2).PadSides(0, 12, 0, 6).Background(a.theme.Popover)
-	fold := ui.Button(rc.Part("fold"), i18n.SharedFormat(language, "desktop.remote.groupFold", map[string]string{"group": name})).
+	ui.Part("fold")
+	fold := ui.Button(i18n.SharedFormat(language, "desktop.remote.groupFold", map[string]string{"group": name})).
 		Icon(icon).IconOnly().Ghost().Size(18, 18).Shrink(0).Disabled(r.found != nil)
 	if fold.Clicked() {
 		group := heading.group
-		rc.After(func() { a.toggleRemoteGroup(group) })
+		ui.After(func() { a.toggleRemoteGroup(group) })
 	}
-	ui.Text(rc, name).FontSize(a.theme.Metrics.FontSizeS).Weight(gfx.WeightSemibold).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
-	ui.Text(rc, strconv.Itoa(heading.count)).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0).MarginLeft(4)
+	ui.Text(name).FontSize(a.theme.Metrics.FontSizeS).Weight(gfx.WeightSemibold).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+	ui.Text(strconv.Itoa(heading.count)).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0).MarginLeft(4)
 }
 
 // remoteEntryRow declares a saved connection: the mark of its host in its color, its name over its
 // address, and on the right whether a window has it open or when it last connected.
 func (a *App) remoteEntryRow(row ui.ListRow, language i18n.Language, entry core.SavedRemoteConnection) {
 	r := &a.remote
-	rc := row.C
+
 	small := a.theme.Metrics.FontSizeS
 	row.Element.Height(remoteRowHeight).Items(ui.Center).Gap(9).PadSides(0, 12, 0, 0).Radius(6)
 	if entry.ID == r.selected {
@@ -275,29 +287,33 @@ func (a *App) remoteEntryRow(row ui.ListRow, language i18n.Language, entry core.
 	}
 	// The stripe on the left is the connection's color; a connection without one keeps the
 	// stripe's room so the rows stay aligned.
-	stripe := ui.Row(rc.Part("stripe")).Width(3).Height(remoteRowHeight - 14).Shrink(0).Radius(1.5)
+	ui.Part("stripe")
+	stripe := ui.Row().Width(3).Height(remoteRowHeight - 14).Shrink(0).Radius(1.5)
 	if tint, marked := remoteColor(a.colors.Dark, entry.Color); marked {
 		stripe.Background(tint)
 	}
-	a.remoteTile(rc.Part("tile"), remoteSystemMark(r.probedOutcome(entry.Connection)), entry.Name, entry.Color, 26, 10)
-	ui.Column(rc).Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
-		ui.Text(rc, entry.Name).Weight(gfx.WeightMedium).Ellipsis().MinWidth(0)
-		ui.Text(rc, remoteAddress(entry.Connection)).Mono().FontSize(small).Color(a.colors.Subtle).Ellipsis().MinWidth(0)
+	ui.Part("tile")
+	a.remoteTile(remoteSystemMark(r.probedOutcome(entry.Connection)), entry.Name, entry.Color, 26, 10)
+	ui.Column().Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
+		ui.Text(entry.Name).Weight(gfx.WeightMedium).Ellipsis().MinWidth(0)
+		ui.Text(remoteAddress(entry.Connection)).Mono().FontSize(small).Color(a.colors.Subtle).Ellipsis().MinWidth(0)
 	})
 	if a.remoteLive(entry.ID) {
-		ui.Row(rc.Part("live")).Shrink(0).Items(ui.Center).Gap(5).Children(func() {
-			a.remoteDot(rc.Part("dot"), a.colors.Success, 6)
-			ui.Text(rc, i18n.Shared(language, "desktop.remote.connectedNow")).FontSize(small).Color(a.colors.Success)
+		ui.Part("live")
+		ui.Row().Shrink(0).Items(ui.Center).Gap(5).Children(func() {
+			ui.Part("dot")
+			a.remoteDot(a.colors.Success, 6)
+			ui.Text(i18n.Shared(language, "desktop.remote.connectedNow")).FontSize(small).Color(a.colors.Success)
 		})
 		return
 	}
-	ui.Text(rc, a.remoteLastConnected(language, entry)).FontSize(small).Color(a.colors.Subtle).Shrink(0)
+	ui.Text(a.remoteLastConnected(language, entry)).FontSize(small).Color(a.colors.Subtle).Shrink(0)
 }
 
 // remoteTile declares the square that marks a connection's host: the first letters of its system
 // on the connection's color, as the build tree marks its build systems, or the first letter of its
 // name, outlined, while the host was never tested.
-func (a *App) remoteTile(c ui.C, mark, name string, color core.RemoteConnectionColor, size, fontSize float32) {
+func (a *App) remoteTile(mark, name string, color core.RemoteConnectionColor, size, fontSize float32) {
 	tint, marked := remoteColor(a.colors.Dark, color)
 	if !marked {
 		tint = a.colors.Subtle
@@ -310,12 +326,12 @@ func (a *App) remoteTile(c ui.C, mark, name string, color core.RemoteConnectionC
 	if text == "" {
 		text = remoteNameMark(name)
 	}
-	tile := ui.Row(c).Size(size, size).Shrink(0).Center().Radius(size / 5).Background(tint.WithAlpha(alpha))
+	tile := ui.Row().Size(size, size).Shrink(0).Center().Radius(size / 5).Background(tint.WithAlpha(alpha))
 	if mark == "" {
 		tile = tile.Stroke(1, a.colors.Line)
 	}
 	tile.Children(func() {
-		ui.Text(c, text).FontSize(fontSize).Weight(gfx.WeightBold).Color(tint)
+		ui.Text(text).FontSize(fontSize).Weight(gfx.WeightBold).Color(tint)
 	})
 }
 
@@ -328,38 +344,39 @@ func remoteNameMark(name string) string {
 }
 
 // remoteDot declares a round mark of color.
-func (a *App) remoteDot(c ui.C, color gfx.Color, size float32) {
-	ui.Row(c).Size(size, size).Shrink(0).Radius(size / 2).Background(color)
+func (a *App) remoteDot(color gfx.Color, size float32) {
+	ui.Row().Size(size, size).Shrink(0).Radius(size / 2).Background(color)
 }
 
 // remotePill declares a small tag, as the run window marks a port.
-func (a *App) remotePill(c ui.C, text string, color gfx.Color) {
-	ui.Row(c).Shrink(0).Height(20).Items(ui.Center).PadX(6).Radius(4).Background(a.colors.Hover).Stroke(1, a.colors.TabIdleBorder).Children(func() {
-		ui.Text(c, text).FontSize(a.theme.Metrics.FontSizeS).Color(color)
+func (a *App) remotePill(text string, color gfx.Color) {
+	ui.Row().Shrink(0).Height(20).Items(ui.Center).PadX(6).Radius(4).Background(a.colors.Hover).Stroke(1, a.colors.TabIdleBorder).Children(func() {
+		ui.Text(text).FontSize(a.theme.Metrics.FontSizeS).Color(color)
 	})
 }
 
 // remoteStatusPill declares a tag tinted with color, with a dot before its text.
-func (a *App) remoteStatusPill(c ui.C, text string, color gfx.Color) {
-	ui.Row(c).Shrink(0).Height(20).Items(ui.Center).Gap(5).PadX(7).Radius(10).Background(color.WithAlpha(0.14)).Children(func() {
-		a.remoteDot(c.Part("dot"), color, 6)
-		ui.Text(c, text).FontSize(a.theme.Metrics.FontSizeS).Color(color)
+func (a *App) remoteStatusPill(text string, color gfx.Color) {
+	ui.Row().Shrink(0).Height(20).Items(ui.Center).Gap(5).PadX(7).Radius(10).Background(color.WithAlpha(0.14)).Children(func() {
+		ui.Part("dot")
+		a.remoteDot(color, 6)
+		ui.Text(text).FontSize(a.theme.Metrics.FontSizeS).Color(color)
 	})
 }
 
 // remoteImportMenu declares the list's import button and the menu it opens: Motty's hosts and
 // those of ~/.ssh/config, with how many each holds to import.
-func (a *App) remoteImportMenu(c ui.C, language i18n.Language) {
+func (a *App) remoteImportMenu(language i18n.Language) {
 	r := &a.remote
-	anchor, clicked := a.gitToolButton(c, i18n.Shared(language, "desktop.remote.import"), icons.Download, r.importMenu, r.saving || !r.editable())
+	anchor, clicked := a.gitToolButton(i18n.Shared(language, "desktop.remote.import"), icons.Download, r.importMenu, r.saving || !r.editable())
 	if clicked {
-		c.After(func() { r.importMenu = !r.importMenu })
+		ui.After(func() { r.importMenu = !r.importMenu })
 	}
 	if !r.importMenu {
 		return
 	}
 	open := true
-	ui.Menu(c, anchor, &open, func(menu *ui.MenuItems) {
+	ui.Menu(anchor, &open, func(menu *ui.MenuItems) {
 		motty := menu.Item(i18n.Shared(language, "desktop.remote.import.motty"))
 		ssh := menu.Item(i18n.Shared(language, "desktop.remote.import.ssh"))
 		if r.imports.loaded {
@@ -367,10 +384,10 @@ func (a *App) remoteImportMenu(c ui.C, language i18n.Language) {
 			ssh = ssh.Description(a.remoteImportCountText(language, r.imports.sshConfig))
 		}
 		if motty.Clicked() {
-			c.After(func() { a.openRemoteImport(remoteImportMotty) })
+			ui.After(func() { a.openRemoteImport(remoteImportMotty) })
 		}
 		if ssh.Clicked() {
-			c.After(func() { a.openRemoteImport(remoteImportSSH) })
+			ui.After(func() { a.openRemoteImport(remoteImportSSH) })
 		}
 	})
 	if !open {

@@ -202,57 +202,58 @@ func (w *window) layoutDetail(fields map[string]string, header string) {
 
 // detailsPanel is the details pane: the tabs and the selected record's JSON or call chain on
 // the left, the actions on the right. The caller draws the splitter above it.
-func (w *window) detailsPanel(c ui.C) {
+func (w *window) detailsPanel() {
 	record, selected := w.model.selectedRecord()
-	ui.Row(c).Fill().Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
-			w.detailTabs(c)
+	ui.Row().Fill().Children(func() {
+		ui.Column().Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
+			w.detailTabs()
 			if w.details.tab == detailsTabTrace {
-				w.detailTrace(c, record, selected)
+				w.detailTrace(record, selected)
 			} else {
-				w.detailFields(c, record, selected)
+				w.detailFields(record, selected)
 			}
 		})
-		ui.Row(c).Width(1).FillHeight().Shrink(0).Background(w.pal.line)
-		w.detailActions(c, record, selected)
+		ui.Row().Width(1).FillHeight().Shrink(0).Background(w.pal.line)
+		w.detailActions(record, selected)
 	})
 }
 
 // detailTabs is the strip of tabs, with the call chain's record count, the help for the
 // call chain, and a line under the whole strip.
-func (w *window) detailTabs(c ui.C) {
+func (w *window) detailTabs() {
 	m := w.text.Logs
 	count := -1
 	if trace := w.model.trace; trace != nil && trace.OpSummary != nil {
 		count = trace.OpSummary.Count
 	}
-	ui.Row(c).FillWidth().Shrink(0).PadSides(4, 8, 0, 8).Gap(2).Items(ui.Center).FocusGroup(ui.FocusHorizontal).Children(func() {
-		w.detailTab(c, "detail", detailsTabFields, m.Detail, -1)
-		w.detailTab(c, "call-chain", detailsTabTrace, m.CallChain, count)
-		w.info(c, m.TraceHelp)
-		ui.Spacer(c)
+	ui.Row().FillWidth().Shrink(0).PadSides(4, 8, 0, 8).Gap(2).Items(ui.Center).FocusGroup(ui.FocusHorizontal).Children(func() {
+		w.detailTab("detail", detailsTabFields, m.Detail, -1)
+		w.detailTab("call-chain", detailsTabTrace, m.CallChain, count)
+		w.info(m.TraceHelp)
+		ui.Spacer()
 		// The line is declared last so that it paints over the bottom of the open tab's
 		// underline, as the macOS window's overlay does.
-		ui.Row(c).Absolute().Left(0).Right(0).Bottom(0).Height(1).Background(w.pal.line)
+		ui.Row().Absolute().Left(0).Right(0).Bottom(0).Height(1).Background(w.pal.line)
 	})
 }
 
 // detailTab is one tab: its title, the count after it when count is not negative, and a 2
 // point underline in the accent color when it is the open one.
-func (w *window) detailTab(c ui.C, name string, index int, title string, count int) {
+func (w *window) detailTab(name string, index int, title string, count int) {
 	open := w.details.tab == index
 	color := w.pal.tx2
 	if open {
 		color = w.pal.tx
 	}
-	ui.TabBase(c.Part(name), &w.details.tab, index, title).Shrink(0).PadSides(3, 10, 5, 10).Gap(5).Items(ui.Center).
+	ui.Part(name)
+	ui.TabBase(&w.details.tab, index, title).Shrink(0).PadSides(3, 10, 5, 10).Gap(5).Items(ui.Center).
 		Children(func() {
-			w.mono(c, title, detailsFontSize, color).Shrink(0)
+			w.mono(title, detailsFontSize, color).Shrink(0)
 			if count >= 0 {
-				w.mono(c, "("+strconv.Itoa(count)+")", detailsFontSize, color).Shrink(0)
+				w.mono("("+strconv.Itoa(count)+")", detailsFontSize, color).Shrink(0)
 			}
 			if open {
-				ui.Row(c).Absolute().Left(0).Right(0).Bottom(0).Height(2).Background(w.pal.blu)
+				ui.Row().Absolute().Left(0).Right(0).Bottom(0).Height(2).Background(w.pal.blu)
 			}
 		})
 }
@@ -261,9 +262,9 @@ func (w *window) detailTab(c ui.C, name string, index int, title string, count i
 // kernel formats it, colored. A line is never broken: the area scrolls sideways, as the macOS
 // window's does, so a long value runs on past the pane's edge. Nothing is drawn while no
 // record is selected.
-func (w *window) detailFields(c ui.C, record core.LogRecord, selected bool) {
-	_, ch := c.Canvas().CellSize(detailsFontSize)
-	area := ui.Scroll(c).Sideways().Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).
+func (w *window) detailFields(record core.LogRecord, selected bool) {
+	_, ch := ui.Canvas().CellSize(detailsFontSize)
+	area := ui.Scroll().Sideways().Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).
 		PadSides(detailsPadY, detailsPadX, detailsPadY, detailsPadX)
 	if !selected {
 		area.Children(func() {})
@@ -276,19 +277,19 @@ func (w *window) detailFields(c ui.C, record core.LogRecord, selected bool) {
 	header := "// " + relative + "  ·  " + w.text.Logs.SourceLine(record.LineNumber)
 	w.layoutDetail(record.Fields, header)
 	area.Children(func() {
-		w.detailRows(c, w.details.header, ch, record)
-		ui.Row(c).Height(2).Shrink(0)
-		w.detailRows(c, w.details.tokens, ch, record)
+		w.detailRows(w.details.header, ch, record)
+		ui.Row().Height(2).Shrink(0)
+		w.detailRows(w.details.tokens, ch, record)
 	})
 }
 
 // detailRows declares rows of the JSON, each as a row of monospaced spans. A row is as wide as
 // the area or as its longest line, so that the area scrolls to the end of the line.
-func (w *window) detailRows(c ui.C, rows []detailRow, height float32, record core.LogRecord) {
+func (w *window) detailRows(rows []detailRow, height float32, record core.LogRecord) {
 	for _, row := range rows {
-		ui.Row(c).FillWidth().Height(height).Shrink(0).Children(func() {
+		ui.Row().FillWidth().Height(height).Shrink(0).Children(func() {
 			for _, span := range row {
-				w.detailSpan(c, span, record)
+				w.detailSpan(span, record)
 			}
 		})
 	}
@@ -296,15 +297,15 @@ func (w *window) detailRows(c ui.C, rows []detailRow, height float32, record cor
 
 // detailSpan declares one span. The value of a field of the record is a link: it turns to
 // the accent color under the pointer and, when clicked, adds the field to the filter.
-func (w *window) detailSpan(c ui.C, span detailSpan, record core.LogRecord) {
+func (w *window) detailSpan(span detailSpan, record core.LogRecord) {
 	color := w.pal.detailColor(span.role)
 	if span.field == "" {
-		w.mono(c, span.text, detailsFontSize, color).Shrink(0)
+		w.mono(span.text, detailsFontSize, color).Shrink(0)
 		return
 	}
-	holder := ui.Row(c).Shrink(0).HitWith(ui.ID(c), span.text, gfx.HitOptions{Role: gfx.RoleLink, Cursor: gfx.PointerCursorHand})
+	holder := ui.Row().Shrink(0).HitWith(ui.ID(), span.text, gfx.HitOptions{Role: gfx.RoleLink, Cursor: gfx.PointerCursorHand})
 	holder.Children(func() {
-		w.mono(c, span.text, detailsFontSize, color).Shrink(0).StateFrom(holder).Hover(ui.Look{}.Color(w.pal.blu))
+		w.mono(span.text, detailsFontSize, color).Shrink(0).StateFrom(holder).Hover(ui.Look{}.Color(w.pal.blu))
 	})
 	if holder.Clicked() {
 		w.model.compose(core.LogFilterTerm{Kind: "field", Key: span.field, Value: record.Fields[span.field]})
@@ -314,9 +315,9 @@ func (w *window) detailSpan(c ui.C, span detailSpan, record core.LogRecord) {
 // detailTrace is the Call chain tab: that the record has no operation, or the operation's
 // header and its records in time order, a list that declares only the rows in view. Choosing
 // a record in it selects the record in the table.
-func (w *window) detailTrace(c ui.C, record core.LogRecord, selected bool) {
+func (w *window) detailTrace(record core.LogRecord, selected bool) {
 	m := w.text.Logs
-	_, ch := c.Canvas().CellSize(detailsFontSize)
+	_, ch := ui.Canvas().CellSize(detailsFontSize)
 	var records []core.LogRecord
 	var summary *core.LogOpSummary
 	if trace := w.model.trace; trace != nil {
@@ -325,17 +326,17 @@ func (w *window) detailTrace(c ui.C, record core.LogRecord, selected bool) {
 	noOp := !selected || record.Op == ""
 	d := &w.details
 	d.records = records
-	ui.Column(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).PadSides(detailsTracePadY, detailsTracePadX, 0, detailsTracePadX).Children(func() {
+	ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).PadSides(detailsTracePadY, detailsTracePadX, 0, detailsTracePadX).Children(func() {
 		if noOp {
-			w.mono(c, m.NoOperation, detailsFontSize, w.pal.tx3).Ellipsis().LineHeight(ch)
+			w.mono(m.NoOperation, detailsFontSize, w.pal.tx3).Ellipsis().LineHeight(ch)
 		}
 		if summary != nil {
 			duration := strconv.FormatInt(summary.DurationMs, 10) + " ms"
-			ui.Row(c).FillWidth().Shrink(0).PadSides(0, 0, 4, 0).Children(func() {
-				w.mono(c, m.Operation(summary.Op, summary.Count, duration), detailsFontSize, w.pal.tx3).Ellipsis().LineHeight(ch)
+			ui.Row().FillWidth().Shrink(0).PadSides(0, 0, 4, 0).Children(func() {
+				w.mono(m.Operation(summary.Op, summary.Count, duration), detailsFontSize, w.pal.tx3).Ellipsis().LineHeight(ch)
 			})
 		}
-		ui.List(c, &d.traceList, len(records), func(row ui.ListRow) {
+		ui.List(&d.traceList, len(records), func(row ui.ListRow) {
 			w.detailTraceRow(row, summary)
 		}).Scrollbars().Label(m.CallChain).FillWidth().Grow(1).Shrink(1).MinHeight(0)
 		if d.traceList.Changed() {
@@ -352,7 +353,7 @@ func (w *window) detailTrace(c ui.C, record core.LogRecord, selected bool) {
 // narrow ones keep theirs and the others shrink, the bar first, so that nothing runs out of
 // the pane.
 func (w *window) detailTraceRow(row ui.ListRow, summary *core.LogOpSummary) {
-	c := row.C
+
 	record := w.details.records[row.Index]
 	offset := int64(0)
 	if record.OpOffsetMs != nil {
@@ -362,25 +363,25 @@ func (w *window) detailTraceRow(row ui.ListRow, summary *core.LogOpSummary) {
 	if w.model.selection[recordID(record)] {
 		element.Background(w.pal.hl)
 	}
-	ui.Row(c).Width(70).Shrink(0).Items(ui.Center).Children(func() {
-		w.mono(c, "+"+strconv.FormatInt(offset, 10)+" ms", detailsTraceFontSize, w.pal.tx3).Shrink(0)
+	ui.Row().Width(70).Shrink(0).Items(ui.Center).Children(func() {
+		w.mono("+"+strconv.FormatInt(offset, 10)+" ms", detailsTraceFontSize, w.pal.tx3).Shrink(0)
 	})
-	ui.Row(c).Width(64).Shrink(0).Items(ui.Center).Children(func() {
-		w.mono(c, levelSymbol(record.Level)+" "+string(record.Level), detailsTraceFontSize, w.pal.levelColor(record.Level)).Shrink(0)
+	ui.Row().Width(64).Shrink(0).Items(ui.Center).Children(func() {
+		w.mono(levelSymbol(record.Level)+" "+string(record.Level), detailsTraceFontSize, w.pal.levelColor(record.Level)).Shrink(0)
 	})
-	ui.Row(c).Width(150).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
+	ui.Row().Width(150).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
 		color := channelColor(record.Channel)
-		ui.Row(c).PadX(5).Shrink(1).MinWidth(0).Radius(3).Background(color.WithAlpha(0.15)).Items(ui.Center).Children(func() {
-			w.mono(c, record.Channel, detailsTraceFontSize, color).Ellipsis()
+		ui.Row().PadX(5).Shrink(1).MinWidth(0).Radius(3).Background(color.WithAlpha(0.15)).Items(ui.Center).Children(func() {
+			w.mono(record.Channel, detailsTraceFontSize, color).Ellipsis()
 		})
 	})
-	ui.Row(c).Width(210).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
-		w.mono(c, record.Event, detailsTraceFontSize, w.pal.pur).Ellipsis()
+	ui.Row().Width(210).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
+		w.mono(record.Event, detailsTraceFontSize, w.pal.pur).Ellipsis()
 	})
-	ui.Row(c).Basis(180).Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
-		w.mono(c, record.Msg, detailsTraceFontSize, w.pal.tx).Ellipsis()
+	ui.Row().Basis(180).Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
+		w.mono(record.Msg, detailsTraceFontSize, w.pal.tx).Ellipsis()
 	})
-	ui.Row(c).Width(160).Shrink(2).MinWidth(0).Items(ui.Center).Children(func() {
+	ui.Row().Width(160).Shrink(2).MinWidth(0).Items(ui.Center).Children(func() {
 		span := int64(1)
 		if summary != nil {
 			span = max(1, summary.DurationMs)
@@ -390,7 +391,7 @@ func (w *window) detailTraceRow(row ui.ListRow, summary *core.LogOpSummary) {
 		if record.Level == core.LevelError {
 			color = w.pal.red
 		}
-		ui.Row(c).WidthPercent(share).MinWidth(3).Height(6).Radius(3).Background(color.WithAlpha(0.7))
+		ui.Row().WidthPercent(share).MinWidth(3).Height(6).Radius(3).Background(color.WithAlpha(0.7))
 	})
 }
 
@@ -398,13 +399,13 @@ func (w *window) detailTraceRow(row ui.ListRow, summary *core.LogOpSummary) {
 // values are masked. Every action needs a selected record, and tracing the operation one
 // with an operation. Exporting a bundle opens the same sheet as the toolbar's Export, as in
 // the macOS client.
-func (w *window) detailActions(c ui.C, record core.LogRecord, selected bool) {
+func (w *window) detailActions(record core.LogRecord, selected bool) {
 	m := w.text.Logs
 	action := func(name, symbol, title string, disabled bool) bool {
-		button := w.button(c, name, symbol, title, buttonOptions{fullWidth: true, height: detailsButtonHeight, disabled: disabled})
+		button := w.button(name, symbol, title, buttonOptions{fullWidth: true, height: detailsButtonHeight, disabled: disabled})
 		return !disabled && button.Clicked()
 	}
-	ui.Scroll(c).Scrollbars().Width(detailsActionsWidth).FillHeight().Shrink(0).
+	ui.Scroll().Scrollbars().Width(detailsActionsWidth).FillHeight().Shrink(0).
 		Pad(detailsActionsPad).Gap(detailsActionsGap).Children(func() {
 		if action("copy-json", "⧉", m.CopyJSON, !selected) {
 			w.model.copyFormatted(w.model.selectedRecords(), "json")
@@ -426,7 +427,7 @@ func (w *window) detailActions(c ui.C, record core.LogRecord, selected bool) {
 			w.openExport()
 		}
 
-		_, ch := c.Canvas().CellSize(detailsNoteSize)
-		ui.Wrap(c, m.RedactedNote).Mono().FontSize(detailsNoteSize).Color(w.pal.tx3).FillWidth().Shrink(0).LineHeight(ch)
+		_, ch := ui.Canvas().CellSize(detailsNoteSize)
+		ui.Wrap(m.RedactedNote).Mono().FontSize(detailsNoteSize).Color(w.pal.tx3).FillWidth().Shrink(0).LineHeight(ch)
 	})
 }

@@ -26,7 +26,7 @@ func (a *App) openStandaloneFile(path string) {
 	})
 }
 
-func (a *App) standaloneWorkbench(c ui.C) {
+func (a *App) standaloneWorkbench() {
 	a.syncWindowTitle()
 	a.layout.capture()
 	a.layout.insetW, a.layout.insetH = 0, titleBarHeight+statusBarHeight+a.sessions.stripHeight()
@@ -36,14 +36,14 @@ func (a *App) standaloneWorkbench(c ui.C) {
 	if a.project != nil && a.chrome.isOpen(terminalIndex) {
 		open[slotBottomLeft] = terminalIndex
 	}
-	plan := a.layout.arrange(c.Bounds(), open)
+	plan := a.layout.arrange(ui.PageBounds(), open)
 	hidden := slotCount
 	language := a.language()
-	leading, trailing := c.TitlebarInsets()
-	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).FillWidth().Height(titleBarHeight).Shrink(0).Items(ui.Center).Gap(8).
+	leading, trailing := ui.TitlebarInsets()
+	ui.Column().Fill().Children(func() {
+		ui.Row().FillWidth().Height(titleBarHeight).Shrink(0).Items(ui.Center).Gap(8).
 			PadSides(0, trailing+chromeEdge, 0, leading+chromeEdge).MovesWindow().Children(func() {
-			a.compactMenuButton(c)
+			a.compactMenuButton()
 			name := i18n.Shared(language, "desktop.singleFile.mode")
 			if a.project != nil {
 				name = a.project.name
@@ -51,47 +51,47 @@ func (a *App) standaloneWorkbench(c ui.C) {
 			if d := a.selectedEditorDocument(); d != nil {
 				name = d.name
 			}
-			ui.Text(c, name).Bold().Ellipsis().Color(a.colors.Text)
-			ui.Text(c, i18n.Shared(language, "desktop.singleFile.mode")).FontSize(11).Color(a.colors.Subtle)
-			a.drawRunOptionHelp(c, i18n.Shared(language, "desktop.singleFile.help"))
-			ui.Spacer(c)
-			if ui.Button(c, a.text.Tools.Terminal).Icon(icons.SquareTerminal).IconOnly().Ghost().Disabled(a.project == nil).Tooltip(a.text.Tools.Terminal).Clicked() {
-				c.After(func() {
+			ui.Text(name).Bold().Ellipsis().Color(a.colors.Text)
+			ui.Text(i18n.Shared(language, "desktop.singleFile.mode")).FontSize(11).Color(a.colors.Subtle)
+			a.drawRunOptionHelp(i18n.Shared(language, "desktop.singleFile.help"))
+			ui.Spacer()
+			if ui.Button(a.text.Tools.Terminal).Icon(icons.SquareTerminal).IconOnly().Ghost().Disabled(a.project == nil).Tooltip(a.text.Tools.Terminal).Clicked() {
+				ui.After(func() {
 					a.performed("terminal.toggle", surfaceButton)
 					a.toggleStandaloneTerminal()
 				})
 			}
-			if ui.Button(c, i18n.Shared(language, "desktop.singleFile.openFolder")).Disabled(a.selectedEditorDocument() == nil).Outline().Tooltip(i18n.Shared(language, "desktop.singleFile.openFolderHelp")).Clicked() {
-				c.After(func() {
+			if ui.Button(i18n.Shared(language, "desktop.singleFile.openFolder")).Disabled(a.selectedEditorDocument() == nil).Outline().Tooltip(i18n.Shared(language, "desktop.singleFile.openFolderHelp")).Clicked() {
+				ui.After(func() {
 					a.performed("workspace.singleFile.openFolder", surfaceButton)
 					if d := a.selectedEditorDocument(); d != nil {
 						a.openProjectInNewWindow(filepath.Dir(d.path))
 					}
 				})
 			}
-			if ui.Button(c, i18n.Shared(language, "desktop.singleFile.openFile")).Icon(icons.Folder).Ghost().Clicked() {
-				c.After(a.chooseStandaloneFile)
+			if ui.Button(i18n.Shared(language, "desktop.singleFile.openFile")).Icon(icons.Folder).Ghost().Clicked() {
+				ui.After(a.chooseStandaloneFile)
 			}
-			if ui.Button(c, a.text.Settings.Title).Icon(icons.Settings).IconOnly().Ghost().Tooltip(a.text.Settings.Title).Clicked() {
-				c.After(func() { a.openSettingsPage(surfaceButton, settingsHome) })
+			if ui.Button(a.text.Settings.Title).Icon(icons.Settings).IconOnly().Ghost().Tooltip(a.text.Settings.Title).Clicked() {
+				ui.After(func() { a.openSettingsPage(surfaceButton, settingsHome) })
 			}
 		})
-		a.projectTabs(c)
-		a.shellMain(c, plan, open, &hidden)
-		ui.Row(c).FillWidth().Height(statusBarHeight).Shrink(0).Items(ui.Center).Gap(8).PadX(8).Children(func() {
+		a.projectTabs()
+		a.shellMain(plan, open, &hidden)
+		ui.Row().FillWidth().Height(statusBarHeight).Shrink(0).Items(ui.Center).Gap(8).PadX(8).Children(func() {
 			if d := a.selectedEditorDocument(); d != nil {
-				ui.Text(c, d.path).Ellipsis().Grow(1).MinWidth(0).Color(a.colors.Subtle)
+				ui.Text(d.path).Ellipsis().Grow(1).MinWidth(0).Color(a.colors.Subtle)
 			}
 			for _, id := range []string{itemCaret, itemIndent, itemEOL, itemEncoding, itemLock} {
-				if i := slices.IndexFunc(a.chrome.catalog, func(it item) bool { return it.id == id }); i >= 0 && a.chromeStatusItem(c, i) {
+				if i := slices.IndexFunc(a.chrome.catalog, func(it item) bool { return it.id == id }); i >= 0 && a.chromeStatusItem(i) {
 					index := i
-					c.After(func() { a.activate(index) })
+					ui.After(func() { a.activate(index) })
 				}
 			}
 		})
 	})
 	if hidden != slotCount {
-		c.After(func() {
+		ui.After(func() {
 			a.performed("workbench.toolWindow.hide", surfaceButton)
 			a.reduceChrome(core.SetChromeOpen(itemTerminal, false))
 			a.invalidator.Invalidate()

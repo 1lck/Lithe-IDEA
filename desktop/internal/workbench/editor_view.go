@@ -14,12 +14,12 @@ import (
 // editorGroups declares the editor area as its tree of groups and reports whether there is
 // one. With no tree the editor is empty, and editorArea declares what an empty editor shows
 // instead.
-func (a *App) editorGroups(c ui.C) bool {
+func (a *App) editorGroups() bool {
 	p := a.project
 	if p == nil || p.terms.layout == nil {
 		return false
 	}
-	a.editorNode(c, p.terms.layout).Fill()
+	a.editorNode(p.terms.layout).Fill()
 	return true
 }
 
@@ -31,9 +31,9 @@ func (a *App) editorGroups(c ui.C) bool {
 // window resized in either direction keeps the proportion, and a share that was chosen in a
 // larger window never pushes the second child out of a smaller one: both children keep the
 // least size of a group, which is also the splitter's own limit.
-func (a *App) editorNode(c ui.C, n *splitNode) ui.Box {
+func (a *App) editorNode(n *splitNode) ui.Box {
 	if n.leaf() {
-		return a.editorGroup(c, n.group)
+		return a.editorGroup(n.group)
 	}
 	least := float32(editorGroupMinHeight)
 	declare := ui.Column
@@ -45,10 +45,11 @@ func (a *App) editorNode(c ui.C, n *splitNode) ui.Box {
 		n.state.Ratio = 0.5
 	}
 	var first, second ui.Box
-	container := declare(c.KeyInt(n.id)).Clip().Children(func() {
-		first = a.editorNode(c, n.first)
-		ui.Splitter(c, &n.state).Mins(least, least).Label(a.text.Panel.Resize)
-		second = a.editorNode(c, n.second)
+	ui.KeyInt(n.id)
+	container := declare().Clip().Children(func() {
+		first = a.editorNode(n.first)
+		ui.Splitter(&n.state).Mins(least, least).Label(a.text.Panel.Resize)
+		second = a.editorNode(n.second)
 	})
 	if n.row {
 		first.FillHeight().MinWidth(least).Shrink(1)
@@ -65,55 +66,59 @@ func (a *App) editorNode(c ui.C, n *splitNode) ui.Box {
 // and the body. A group that shows an open file ends its strip with the soft wrap switch, after
 // the Contents button and the switch of a Markdown file's view, or the switch of an SVG or an
 // HTML file's view where its picture or page can be shown.
-func (a *App) editorGroup(c ui.C, id string) ui.Box {
+func (a *App) editorGroup(id string) ui.Box {
 	u := &a.term
 	place := newGroupPlace(id)
 	u.groups = append(u.groups, place)
 	p := a.project
 	doc := p.selectedDocument(id)
-	return ui.Column(c.Key(id)).Background(a.colors.Editor).Radius(workbenchPanelRadius).Clip().Children(func() {
+	ui.Key(id)
+	return ui.Column().Background(a.colors.Editor).Radius(workbenchPanelRadius).Clip().Children(func() {
 		layout := a.tabLayout()
-		strip := ui.Row(c).FillWidth().Shrink(0).Items(ui.Start).Gap(chromeGap).PadX(chromeGap).Background(a.colors.Panel).Clip()
+		strip := ui.Row().FillWidth().Shrink(0).Items(ui.Start).Gap(chromeGap).PadX(chromeGap).Background(a.colors.Panel).Clip()
 		if layout != tabsRows {
 			strip.Height(panelHeaderHeight)
 		}
 		strip.Draw(place.stripHook).Children(func() {
 			// The tabs fill the strip and give up their room before the buttons do, so they
 			// stay at the end of the strip's first row however many files are open.
-			a.tabBar(c, place, layout, func() {
+			a.tabBar(place, layout, func() {
 				if isMarkdownDocument(doc) {
-					a.markdownContentsButton(c, p, doc)
-					a.pageModeSwitch(c, doc)
+					a.markdownContentsButton(p, doc)
+					a.pageModeSwitch(doc)
 				} else if (isSVGDocument(doc) && a.previewWeb()) || a.htmlPreviewable(doc) {
-					a.pageModeSwitch(c, doc)
+					a.pageModeSwitch(doc)
 				}
 				if doc != nil {
-					a.softWrapSwitch(c)
+					a.softWrapSwitch()
 				}
 			})
 		})
 		if doc != nil && p.gitConflictDialogShows(doc) {
-			ui.Spacer(c)
+			ui.Spacer()
 			return
 		}
 		if doc != nil && p.safeMode() {
-			a.safeModeNotice(c.Part("safeMode"), p)
+			ui.Part("safeMode")
+			a.safeModeNotice(p)
 		}
 		if doc != nil && doc.conflicted {
-			a.documentConflict(c, doc)
+			a.documentConflict(doc)
 		}
 		if doc != nil {
-			a.documentGitConflicts(c.Part("gitConflicts"), p, doc)
+			ui.Part("gitConflicts")
+			a.documentGitConflicts(p, doc)
 		}
 		if doc != nil && p.remote == nil && !p.safeMode() {
-			a.buildLinkBanner(c.Part("buildLink"), p, doc)
+			ui.Part("buildLink")
+			a.buildLinkBanner(p, doc)
 		}
 		if doc != nil {
 			doc.group = id
-			a.editorFindBar(c, p, doc)
+			a.editorFindBar(p, doc)
 		}
-		ui.Column(c).Fill().Draw(place.bodyHook).Children(func() {
-			a.groupBody(c, id, doc)
+		ui.Column().Fill().Draw(place.bodyHook).Children(func() {
+			a.groupBody(id, doc)
 		})
 	})
 }
@@ -121,56 +126,56 @@ func (a *App) editorGroup(c ui.C, id string) ui.Box {
 // groupBody declares the body of group id: the control of the file it shows (a Markdown file
 // with its rendered page, an SVG file with its picture, an HTML file with its page), of the Diff
 // tab, of the viewer tab, the LSP Logs tab or the terminal.
-func (a *App) groupBody(c ui.C, id string, doc *document) {
+func (a *App) groupBody(id string, doc *document) {
 	if isMarkdownDocument(doc) {
-		a.markdownDocument(c, a.project, id, doc)
+		a.markdownDocument(a.project, id, doc)
 		return
 	}
 	if isSVGDocument(doc) && a.previewWeb() {
-		a.svgDocument(c, a.project, id, doc)
+		a.svgDocument(a.project, id, doc)
 		return
 	}
 	if a.htmlPreviewable(doc) {
-		a.htmlDocument(c, a.project, id, doc)
+		a.htmlDocument(a.project, id, doc)
 		return
 	}
 	if doc != nil {
-		a.documentView(c, id, doc)
+		a.documentView(id, doc)
 		return
 	}
 	if t := a.project.selectedDiff(id); t != nil {
-		a.diffView(c, a.project, t)
+		a.diffView(a.project, t)
 		return
 	}
 	if t := a.project.selectedViewer(id); t != nil {
-		a.viewerView(c, a.project, t)
+		a.viewerView(a.project, t)
 		return
 	}
 	if a.project.selectedLSPLog(id) {
-		a.lspLogView(c)
+		a.lspLogView()
 		return
 	}
 	if conversation := a.selectedAgentTab(id); conversation != nil {
-		a.agentChatBody(c, a.project, conversation, true)
+		a.agentChatBody(a.project, conversation, true)
 		return
 	}
 	if tab := a.project.selectedPullRequestTab(id); tab != nil {
-		a.drawPullRequestEditor(c, a.project, tab)
+		a.drawPullRequestEditor(a.project, tab)
 		return
 	}
 	if t := a.project.terms.selected(id); t != nil {
-		a.terminalView(c, t)
+		a.terminalView(t)
 	}
 }
 
 // softWrapSwitch declares the switch that turns soft wrapping of the open files on and off,
 // at the end of the strip of a group that shows a file. It looks pressed while wrapping is
 // on. The click takes effect in this paint, which sets every view it paints to the new state.
-func (a *App) softWrapSwitch(c ui.C) {
+func (a *App) softWrapSwitch() {
 	on := a.softWrap
-	k := c.Part("wrap")
-	button := ui.Row(k).Size(shellHideSize, shellHideSize).Shrink(0).Center().Radius(a.theme.Metrics.RadiusItem()).
-		HitWith(ui.ID(k), a.text.Editor.SoftWrap, gfx.HitOptions{Role: gfx.RoleSwitch, Checked: on, Cursor: gfx.PointerCursorHand}).
+	ui.Part("wrap")
+	button := ui.Row().Size(shellHideSize, shellHideSize).Shrink(0).Center().Radius(a.theme.Metrics.RadiusItem()).
+		HitWith(ui.ID(), a.text.Editor.SoftWrap, gfx.HitOptions{Role: gfx.RoleSwitch, Checked: on, Cursor: gfx.PointerCursorHand}).
 		Pressed(ui.Look{}.Background(a.colors.Active))
 	icon := a.colors.Subtle
 	if on {
@@ -180,7 +185,7 @@ func (a *App) softWrapSwitch(c ui.C) {
 		button = button.Hover(ui.Look{}.Background(a.colors.Hover))
 	}
 	button.Children(func() {
-		ui.Icon(c, icons.WrapText).Size(shellIconSize, shellIconSize).Color(icon).
+		ui.Icon(icons.WrapText).Size(shellIconSize, shellIconSize).Color(icon).
 			StateFrom(button).Hover(ui.Look{}.Color(a.colors.Text))
 	})
 	if button.Clicked() {
@@ -191,13 +196,15 @@ func (a *App) softWrapSwitch(c ui.C) {
 // documentView declares the control of an open file in the group that shows it. The editor
 // view paints into it and takes keys, pointer, wheel and typing through the document's
 // handlers (see documentInput).
-func (a *App) documentView(c ui.C, group string, d *document) {
+func (a *App) documentView(group string, d *document) {
 	// A part names the next element only, so it is given again for the control: its identity is
 	// the one the view paints its hits under.
 	name := "doc" + strconv.Itoa(d.id)
-	d.hit = ui.ID(c.Part(name))
+	ui.Part(name)
+	d.hit = ui.ID()
 	d.group = group
-	box := ui.Control(c.Part(name), d.name, &d.input).Fill().Draw(d.draw)
+	ui.Part(name)
+	box := ui.Control(d.name, &d.input).Fill().Draw(d.draw)
 	if d.find.refocus || d.gitConflicts.refocus {
 		box.RequestFocus()
 		d.find.refocus = false
@@ -205,15 +212,15 @@ func (a *App) documentView(c ui.C, group string, d *document) {
 	}
 	ui.FocusBind(box, &a.focus, focusTarget{doc: d.id})
 	if p := a.project; p != nil {
-		a.foldSync(c, p, d)
-		a.docCommentsSync(c, p, d)
-		a.linkSync(c, p, d)
-		a.inlayHintsSync(c, p, d)
-		a.syncStickyHeaders(c, p, d)
+		a.foldSync(p, d)
+		a.docCommentsSync(p, d)
+		a.linkSync(p, d)
+		a.inlayHintsSync(p, d)
+		a.syncStickyHeaders(p, d)
 	}
 	if p := a.project; p != nil && !d.virtual {
-		items, shown := a.editorMenuItems(c, p, d), false
-		ui.ContextMenu(c, box, func(menu *ui.MenuItems) {
+		items, shown := a.editorMenuItems(p, d), false
+		ui.ContextMenu(box, func(menu *ui.MenuItems) {
 			shown = true
 			items(menu)
 		})
@@ -221,19 +228,19 @@ func (a *App) documentView(c ui.C, group string, d *document) {
 		a.docCommentMenuPainted(d, shown)
 		a.gutterMenuPainted(d, shown)
 		at := d.actionPanel.menuAt
-		ui.ContextMenuAt(c, box, &d.actionPanel.menuOpen, gfx.Point{X: at.X, Y: at.Y + at.Height}, a.editorActionLaneMenu(c, p, d))
+		ui.ContextMenuAt(box, &d.actionPanel.menuOpen, gfx.Point{X: at.X, Y: at.Y + at.Height}, a.editorActionLaneMenu(p, d))
 	} else if p := a.project; p != nil && d.virtual {
 		d.gutterMenu = nil
 		if d.view.DocBlockCount() > 0 {
 			shown := false
-			ui.ContextMenu(c, box, func(menu *ui.MenuItems) {
+			ui.ContextMenu(box, func(menu *ui.MenuItems) {
 				shown = true
 				menu.WidthRange(240, 280)
 				if menu.Item(a.text.Commands.Find).Clicked() {
-					c.After(func() { a.selectDocument(p, d.id); a.openEditorFind(false, surfaceContextMenu) })
+					ui.After(func() { a.selectDocument(p, d.id); a.openEditorFind(false, surfaceContextMenu) })
 				}
 				menu.Separator()
-				a.docCommentMenuItems(c, d, menu)
+				a.docCommentMenuItems(d, menu)
 			})
 			a.docCommentMenuPainted(d, shown)
 		}
@@ -436,23 +443,26 @@ func (a *App) documentPointer(p *project, d *document, event gfx.PointerEvent) g
 // terminalView declares the control of a terminal in the group or the tool window that shows
 // it. The terminal paints into it and takes keys, pointer, wheel and typing through its
 // handlers (see terminalInput).
-func (a *App) terminalView(c ui.C, t *terminal) {
+func (a *App) terminalView(t *terminal) {
 	name := "term" + strconv.Itoa(t.id)
-	t.hit = ui.ID(c.Part(name))
+	ui.Part(name)
+	t.hit = ui.ID()
 	if t.find.open {
-		ui.Column(c.Part(name + "-find")).Fill().Children(func() {
-			a.terminalFindBar(c, t)
-			a.terminalGrid(c, name, t)
+		ui.Part(name + "-find")
+		ui.Column().Fill().Children(func() {
+			a.terminalFindBar(t)
+			a.terminalGrid(name, t)
 		})
 		return
 	}
-	a.terminalGrid(c, name, t)
+	a.terminalGrid(name, t)
 }
 
 // terminalGrid owns terminal input in either layout. A focused grid's Find and zoom
 // chords take precedence over the window's editor Find and folding bindings.
-func (a *App) terminalGrid(c ui.C, name string, t *terminal) {
-	box := ui.Control(c.Part(name), a.text.Terminal.Label, &t.input).Fill().Draw(t.draw)
+func (a *App) terminalGrid(name string, t *terminal) {
+	ui.Part(name)
+	box := ui.Control(a.text.Terminal.Label, &t.input).Fill().Draw(t.draw)
 	if t.refocusGrid {
 		box.RequestFocus()
 		t.refocusGrid = false
@@ -462,13 +472,13 @@ func (a *App) terminalGrid(c ui.C, name string, t *terminal) {
 	ui.FocusBind(box, &a.focus, focusTarget{term: t.id})
 	if box.Shortcut(primaryModifier(), "f") {
 		selection := t.find.openingSelection(t.view)
-		c.After(func() {
+		ui.After(func() {
 			t.find.show(selection)
 			a.performed("terminal.find.open", surfaceShortcut)
 		})
 	}
-	a.terminalZoomShortcuts(c, box)
-	a.terminalMenu(c, box, t)
+	a.terminalZoomShortcuts(box)
+	a.terminalMenu(box, t)
 }
 
 // terminalInput makes the handlers and the painter of terminal t, once, when it is opened.
@@ -509,23 +519,24 @@ func (a *App) terminalInput(t *terminal) {
 // in one row, whatever the editor's tab setting says, with a button that lists the tabs out
 // of sight, as an editor group's strip does (see tabBar). The strip is recorded as the place
 // a dragged tab can join the group.
-func (a *App) terminalTabs(c ui.C) {
+func (a *App) terminalTabs() {
 	u := &a.term
 	place := newGroupPlace(toolGroup)
 	u.tool, u.toolDrawn = place, true
-	ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Height(panelHeaderHeight).Items(ui.Center).Gap(chromeGap).Clip().Draw(place.stripHook).Children(func() {
-		a.tabBar(c, place, tabsScroll, func() {
-			if ui.Button(c.Part("new"), a.text.Terminal.NewTab).Icon(icons.Plus).IconOnly().Ghost().Size(shellHideSize, shellHideSize).Shrink(0).
+	ui.Row().Grow(1).Shrink(1).MinWidth(0).Height(panelHeaderHeight).Items(ui.Center).Gap(chromeGap).Clip().Draw(place.stripHook).Children(func() {
+		a.tabBar(place, tabsScroll, func() {
+			ui.Part("new")
+			if ui.Button(a.text.Terminal.NewTab).Icon(icons.Plus).IconOnly().Ghost().Size(shellHideSize, shellHideSize).Shrink(0).
 				Tooltip(a.text.Terminal.NewTab).Clicked() {
-				c.After(func() { a.openToolTerminal("") })
+				ui.After(func() { a.openToolTerminal("") })
 			}
 			// The shell menu lists this computer's programs; a remote workspace's terminal runs
 			// the host's login shell.
 			if a.project == nil || a.project.remote == nil {
-				a.shellMenuButton(c)
+				a.shellMenuButton()
 			}
 		})
-		ui.Spacer(c)
+		ui.Spacer()
 	})
 }
 
@@ -534,7 +545,7 @@ func (a *App) terminalTabs(c ui.C) {
 //
 // A Terminal tool window that is open with no terminal anywhere gets one: the user closed the
 // last tab, hid the window and showed it again, or a failed start left it empty.
-func (a *App) terminalToolBody(c ui.C, p *project) {
+func (a *App) terminalToolBody(p *project) {
 	u := &a.term
 	set := &p.terms
 	place := u.tool
@@ -542,16 +553,16 @@ func (a *App) terminalToolBody(c ui.C, p *project) {
 		return
 	}
 	t := set.selected(toolGroup)
-	body := ui.Column(c).Fill().Background(a.colors.Editor).Draw(place.bodyHook)
+	body := ui.Column().Fill().Background(a.colors.Editor).Draw(place.bodyHook)
 	switch {
 	case t != nil:
-		body.Children(func() { a.terminalView(c, t) })
+		body.Children(func() { a.terminalView(t) })
 	case len(set.list) > 0:
 		body.Items(ui.Center).PadX(shellContentPad).Children(func() {
-			ui.Paragraph(c, a.text.Terminal.NoTerminals, 3).Grow(1).TextCenter().Color(a.colors.Subtle)
+			ui.Paragraph(a.text.Terminal.NoTerminals, 3).Grow(1).TextCenter().Color(a.colors.Subtle)
 		})
 	case !u.autoFailed:
-		c.After(func() {
+		ui.After(func() {
 			if t := a.newTerminal(p, ""); t != nil {
 				a.focusTerminal(t.id)
 			} else {

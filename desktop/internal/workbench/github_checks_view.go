@@ -15,26 +15,26 @@ import (
 // reply is its own row, so a large review never declares all its controls in one paint.
 // The page reads as IDEA's grouped details: a section header with a count, flat check
 // rows that open their details on click, then review threads grouped under their file.
-func (a *App) drawPullRequestChecksAndReviews(c ui.C, p *project, pr *pullRequestTab) {
+func (a *App) drawPullRequestChecksAndReviews(p *project, pr *pullRequestTab) {
 	lang := a.language()
 	size := a.theme.Metrics.FontSizeS
 	checks := len(pr.checks)
-	ui.List(c, &pr.reviewsList, 2+checks+len(pr.reviewRows), func(row ui.ListRow) {
+	ui.List(&pr.reviewsList, 2+checks+len(pr.reviewRows), func(row ui.ListRow) {
 		switch {
 		case row.Index == 0:
 			row.Element.FillWidth().PadSides(12, pullRequestEditorPad, 4, pullRequestEditorPad).Children(func() {
-				ui.Column(row.C).FillWidth().Gap(4).Children(func() {
-					a.pullRequestSectionHeader(row.C, i18n.Shared(lang, "desktop.github.checks"), checks)
+				ui.Column().FillWidth().Gap(4).Children(func() {
+					a.pullRequestSectionHeader(i18n.Shared(lang, "desktop.github.checks"), checks)
 					if pr.checksErr != "" {
-						ui.Paragraph(row.C, pr.checksErr, 3).FontSize(size).Color(a.theme.Danger)
+						ui.Paragraph(pr.checksErr, 3).FontSize(size).Color(a.theme.Danger)
 					}
 					switch {
 					case pr.detail.HeadSHA == nil || *pr.detail.HeadSHA == "":
-						ui.Text(row.C, i18n.Shared(lang, "desktop.github.checksUnavailable")).FontSize(size).Color(a.colors.Subtle)
+						ui.Text(i18n.Shared(lang, "desktop.github.checksUnavailable")).FontSize(size).Color(a.colors.Subtle)
 					case !pr.checksLoaded:
-						ui.Text(row.C, i18n.Shared(lang, "desktop.github.loading")).FontSize(size).Color(a.colors.Subtle)
+						ui.Text(i18n.Shared(lang, "desktop.github.loading")).FontSize(size).Color(a.colors.Subtle)
 					case checks == 0:
-						ui.Text(row.C, i18n.Shared(lang, "desktop.github.noChecks")).FontSize(size).Color(a.colors.Subtle)
+						ui.Text(i18n.Shared(lang, "desktop.github.noChecks")).FontSize(size).Color(a.colors.Subtle)
 					}
 				})
 			})
@@ -50,26 +50,26 @@ func (a *App) drawPullRequestChecksAndReviews(c ui.C, p *project, pr *pullReques
 				line = line.Hover(ui.Look{}.Background(a.colors.Hover))
 			}
 			line.Children(func() {
-				ui.Icon(row.C, icon).Size(14, 14).Color(color).Shrink(0)
-				name := ui.Text(row.C, check.Name).FontSize(size).Ellipsis().Shrink(1).MinWidth(0)
+				ui.Icon(icon).Size(14, 14).Color(color).Shrink(0)
+				name := ui.Text(check.Name).FontSize(size).Ellipsis().Shrink(1).MinWidth(0)
 				if url == "" {
 					name.Color(a.colors.Subtle)
 				}
-				ui.Spacer(row.C)
-				ui.Text(row.C, label).FontSize(size).Color(color).Shrink(0)
+				ui.Spacer()
+				ui.Text(label).FontSize(size).Color(color).Shrink(0)
 			})
 			if url != "" && row.Element.Clicked() {
-				c.After(func() { a.openPullRequestInBrowser(url) })
+				ui.After(func() { a.openPullRequestInBrowser(url) })
 			}
 		case row.Index == checks+1:
 			row.Element.FillWidth().PadSides(16, pullRequestEditorPad, 4, pullRequestEditorPad).Children(func() {
-				ui.Column(row.C).FillWidth().Gap(4).Children(func() {
-					a.pullRequestSectionHeader(row.C, i18n.Shared(lang, "desktop.github.reviewThreads"), pullRequestThreadCount(pr.reviewRows))
+				ui.Column().FillWidth().Gap(4).Children(func() {
+					a.pullRequestSectionHeader(i18n.Shared(lang, "desktop.github.reviewThreads"), pullRequestThreadCount(pr.reviewRows))
 					if pr.threadsErr != "" {
-						ui.Paragraph(row.C, pr.threadsErr, 3).FontSize(size).Color(a.theme.Danger)
+						ui.Paragraph(pr.threadsErr, 3).FontSize(size).Color(a.theme.Danger)
 					}
 					if len(pr.reviewRows) == 0 {
-						ui.Text(row.C, i18n.Shared(lang, "desktop.github.noReviewThreads")).FontSize(size).Color(a.colors.Subtle)
+						ui.Text(i18n.Shared(lang, "desktop.github.noReviewThreads")).FontSize(size).Color(a.colors.Subtle)
 					}
 				})
 			})
@@ -77,10 +77,10 @@ func (a *App) drawPullRequestChecksAndReviews(c ui.C, p *project, pr *pullReques
 			entry := &pr.reviewRows[row.Index-checks-2]
 			if entry.comment == nil {
 				row.Element.FillWidth().PadSides(8, pullRequestEditorPad, 2, pullRequestEditorPad).Children(func() {
-					ui.Row(row.C).FillWidth().Items(ui.Center).Gap(6).Children(func() {
-						ui.Icon(row.C, icons.File).Size(14, 14).Color(a.colors.Subtle).Shrink(0)
-						if ui.Button(row.C, entry.path).Ghost().Shrink(1).MinWidth(0).Clicked() {
-							c.After(func() { a.openReviewLine(p, pr, entry.path, nil) })
+					ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
+						ui.Icon(icons.File).Size(14, 14).Color(a.colors.Subtle).Shrink(0)
+						if ui.Button(entry.path).Ghost().Shrink(1).MinWidth(0).Clicked() {
+							ui.After(func() { a.openReviewLine(p, pr, entry.path, nil) })
 						}
 					})
 				})
@@ -93,21 +93,21 @@ func (a *App) drawPullRequestChecksAndReviews(c ui.C, p *project, pr *pullReques
 				left += 20
 			}
 			row.Element.FillWidth().PadSides(3, pullRequestEditorPad, 3, left).Children(func() {
-				ui.Column(row.C).FillWidth().Gap(4).PadSides(8, 12, 10, 12).Radius(6).Background(a.colors.Panel).Stroke(1, a.colors.Line).Children(func() {
-					ui.Row(row.C).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-						ui.Text(row.C, comment.Author.Login).FontSize(size).Weight(gfx.WeightSemibold).Ellipsis().Shrink(1).MinWidth(0)
-						ui.Spacer(row.C)
+				ui.Column().FillWidth().Gap(4).PadSides(8, 12, 10, 12).Radius(6).Background(a.colors.Panel).Stroke(1, a.colors.Line).Children(func() {
+					ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+						ui.Text(comment.Author.Login).FontSize(size).Weight(gfx.WeightSemibold).Ellipsis().Shrink(1).MinWidth(0)
+						ui.Spacer()
 						if !entry.reply {
 							line := i18n.Shared(lang, "desktop.github.threadOutdated")
 							if comment.Line != nil {
 								line = i18n.SharedFormat(lang, "desktop.github.threadLine", map[string]string{"line": strconv.FormatUint(*comment.Line, 10)})
 							}
-							if ui.Button(row.C, line).Ghost().Shrink(0).Clicked() {
-								c.After(func() { a.openReviewLine(p, pr, comment.Path, comment.Line) })
+							if ui.Button(line).Ghost().Shrink(0).Clicked() {
+								ui.After(func() { a.openReviewLine(p, pr, comment.Path, comment.Line) })
 							}
 						}
 					})
-					a.drawPullRequestMarkdown(row.C, entry.text, i18n.Shared(lang, "desktop.github.comment"))
+					a.drawPullRequestMarkdown(entry.text, i18n.Shared(lang, "desktop.github.comment"))
 				})
 			})
 		}
@@ -115,11 +115,11 @@ func (a *App) drawPullRequestChecksAndReviews(c ui.C, p *project, pr *pullReques
 }
 
 // pullRequestSectionHeader is a group title with its item count in secondary text.
-func (a *App) pullRequestSectionHeader(c ui.C, title string, count int) {
-	ui.Row(c).FillWidth().Items(ui.Center).Gap(6).Children(func() {
-		ui.Text(c, title).Weight(gfx.WeightSemibold)
+func (a *App) pullRequestSectionHeader(title string, count int) {
+	ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
+		ui.Text(title).Weight(gfx.WeightSemibold)
 		if count > 0 {
-			ui.Text(c, strconv.Itoa(count)).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+			ui.Text(strconv.Itoa(count)).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 		}
 	})
 }

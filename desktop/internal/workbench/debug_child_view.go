@@ -8,7 +8,7 @@ import (
 // debugSessionRow lists the live sessions at the top of the Debug window. The window
 // shows the one picked, and its threads, stack, variables, output and evaluation
 // follow it. A child session is labeled with the session that started it.
-func (a *App) debugSessionRow(c ui.C, p *project) {
+func (a *App) debugSessionRow(p *project) {
 	d := &p.debug
 	if len(d.sessions) == 0 {
 		return
@@ -19,12 +19,12 @@ func (a *App) debugSessionRow(c ui.C, p *project) {
 	}
 	selected := d.current
 	label := i18n.Shared(a.language(), "desktop.debug.session")
-	ui.Row(c).FillWidth().Height(panelHeaderHeight).Shrink(0).PadX(8).Items(ui.Center).Children(func() {
-		if ui.Select(c, &selected, indexes, func(index int) string {
+	ui.Row().FillWidth().Height(panelHeaderHeight).Shrink(0).PadX(8).Items(ui.Center).Children(func() {
+		if ui.Select(&selected, indexes, func(index int) string {
 			return a.debugSessionLabel(d.sessions[index])
 		}).Label(label).Grow(1); selected != d.current {
 			index := selected
-			c.After(func() { p.debug.selectSession(index) })
+			ui.After(func() { p.debug.selectSession(index) })
 		}
 	})
 }

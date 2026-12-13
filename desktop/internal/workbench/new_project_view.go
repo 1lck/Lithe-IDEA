@@ -46,13 +46,13 @@ func (n *newProjectState) sidebarRows(language i18n.Language) []sidebarRow {
 
 // collectNewProjectCatalog loads the installed project generators once and refreshes
 // when the plugin revision changes.
-func (a *App) collectNewProjectCatalog(c ui.C) {
+func (a *App) collectNewProjectCatalog() {
 	n := &a.newProject
 	if !n.open || n.busy {
 		return
 	}
 	revision := strconv.Itoa(n.revision)
-	n.catalogFx.declare(c, revision, struct{}{})
+	n.catalogFx.declare(revision, struct{}{})
 	if result, err, ok := n.catalogFx.take(); ok {
 		if err != nil {
 			a.operationFailed("new_project_catalog", documentLogError(err))
@@ -67,7 +67,7 @@ func (a *App) collectNewProjectCatalog(c ui.C) {
 
 // collectNewProjectSearch ranks the entries by the search text in Core after the
 // search input has synced its current edit.
-func (a *App) collectNewProjectSearch(c ui.C) {
+func (a *App) collectNewProjectSearch() {
 	n := &a.newProject
 	if !n.open || n.busy {
 		return
@@ -88,7 +88,7 @@ func (a *App) collectNewProjectSearch(c ui.C) {
 		keys[index] = choice.key
 	}
 	key := query + "\x00" + strings.Join(keys, "\x01")
-	n.searchFx.declare(c, key, searchRequest{query: query, candidates: candidates})
+	n.searchFx.declare(key, searchRequest{query: query, candidates: candidates})
 	if indices, err, ok := n.searchFx.take(); ok {
 		if err != nil {
 			a.operationFailed("new_project_search", documentLogError(err))
@@ -106,20 +106,20 @@ func (a *App) collectNewProjectSearch(c ui.C) {
 
 // collectNewProjectCheck validates the project name and location after the Name and
 // Location fields have synced the frame's edits.
-func (a *App) collectNewProjectCheck(c ui.C) {
+func (a *App) collectNewProjectCheck() {
 	n := &a.newProject
 	if !n.open || n.busy || n.created != "" {
 		return
 	}
 	key := n.parent + "\x00" + n.name
-	n.checkFx.declare(c, key, checkRequest{key: key, parent: n.parent, name: n.name})
+	n.checkFx.declare(key, checkRequest{key: key, parent: n.parent, name: n.name})
 	if result, err, ok := n.checkFx.take(); ok && err == nil {
 		n.check, n.checked = result, true
 	}
 }
 
 // collectNewProjectTools discovers tool installations needed by the selected generator.
-func (a *App) collectNewProjectTools(c ui.C, form *generatorForm) {
+func (a *App) collectNewProjectTools(form *generatorForm) {
 	n := &a.newProject
 	if !n.open || n.busy || form == nil {
 		return
@@ -132,7 +132,7 @@ func (a *App) collectNewProjectTools(c ui.C, form *generatorForm) {
 		return
 	}
 	revision := strconv.Itoa(n.revision)
-	n.toolsFx.declare(c, form.key+"#"+revision, ids)
+	n.toolsFx.declare(form.key+"#"+revision, ids)
 	if tools, err, ok := n.toolsFx.take(); ok {
 		if err != nil {
 			a.operationFailed("new_project_tools", documentLogError(err))
@@ -162,7 +162,7 @@ func (a *App) applyNewProjectForm(form *generatorForm) {
 
 // declareNewProjectForm declares formFx after generator fields have synced user edits
 // so form changes and Name edits trigger evaluation in the same frame before the footer.
-func (a *App) declareNewProjectForm(c ui.C, form *generatorForm) {
+func (a *App) declareNewProjectForm(form *generatorForm) {
 	n := &a.newProject
 	if !n.open || n.busy || form == nil || !form.toolsLoaded {
 		return
@@ -170,7 +170,7 @@ func (a *App) declareNewProjectForm(c ui.C, form *generatorForm) {
 	input := form.input(n.name)
 	key := requestKey(form.key, input)
 	form.currentKey = key
-	n.formFx.declare(c, key, formRequest{
+	n.formFx.declare(key, formRequest{
 		generatorKey: form.key,
 		requestKey:   key,
 		manifest:     form.plugin.Manifest,
@@ -181,55 +181,55 @@ func (a *App) declareNewProjectForm(c ui.C, form *generatorForm) {
 
 // newProjectModal declares the New Project dialog while it is open: the generator list on
 // the left, the selected entry's form on the right and the actions below.
-func (a *App) newProjectModal(c ui.C) {
+func (a *App) newProjectModal() {
 	n := &a.newProject
 	if !n.open {
 		return
 	}
-	a.collectNewProjectCatalog(c)
+	a.collectNewProjectCatalog()
 	language := a.language()
 	divider, sidebar := gfx.RGB24(0xD9DADF), gfx.RGB24(0xECECEE)
 	if a.colors.Dark {
 		divider, sidebar = gfx.RGB24(0x333438), gfx.RGB24(0x232427)
 	}
 	open := true
-	ui.Modal(c, &open, i18n.Shared(language, "desktop.newProject.title"), ui.ModalSpec{Width: 880, Height: 660}, func() {
-		ui.Row(c).Fill().Children(func() {
-			a.newProjectSidebar(c, language, sidebar, divider)
-			ui.Column(c).Width(1).FillHeight().Shrink(0).Background(divider)
-			a.newProjectContent(c, language)
+	ui.Modal(&open, i18n.Shared(language, "desktop.newProject.title"), ui.ModalSpec{Width: 880, Height: 660}, func() {
+		ui.Row().Fill().Children(func() {
+			a.newProjectSidebar(language, sidebar, divider)
+			ui.Column().Width(1).FillHeight().Shrink(0).Background(divider)
+			a.newProjectContent(language)
 		})
 	}, func() {
-		a.newProjectFooter(c, language)
+		a.newProjectFooter(language)
 	})
 	if !open {
 		// Escape, the scrim and the close button end the dialog like Cancel: a running
 		// creation is asked to stop first.
-		c.After(a.cancelNewProject)
+		ui.After(a.cancelNewProject)
 	}
 }
 
-func (a *App) newProjectSidebar(c ui.C, language i18n.Language, background, divider gfx.Color) {
+func (a *App) newProjectSidebar(language i18n.Language, background, divider gfx.Color) {
 	n := &a.newProject
-	ui.Column(c).Width(240).FillHeight().Shrink(0).
+	ui.Column().Width(240).FillHeight().Shrink(0).
 		Background(background).Children(func() {
-		ui.Column(c).FillWidth().Grow(1).PadSides(10, 12, 0, 12).Gap(12).Children(func() {
+		ui.Column().FillWidth().Grow(1).PadSides(10, 12, 0, 12).Gap(12).Children(func() {
 			search := i18n.Shared(language, "search.search")
-			field := ui.TextField(c, &n.search, search, search).Icon(icons.Search).Action(icons.X, i18n.Shared(language, "native.clearSearch")).AutoFocus()
+			field := ui.TextField(&n.search, search, search).Icon(icons.Search).Action(icons.X, i18n.Shared(language, "native.clearSearch")).AutoFocus()
 			if field.ActionClicked() {
 				n.search = ""
 				a.performed("workspace.search.clear", surfaceButton)
 			}
-			a.collectNewProjectSearch(c)
+			a.collectNewProjectSearch()
 			rows := n.sidebarRows(language)
 			n.list.Key = func(i int) int { return rows[i].id }
 			n.list.Label = func(i int) string { return rows[i].title }
 			n.list.Header = func(i int) bool { return rows[i].header }
-			ui.List(c, &n.list, len(rows), func(row ui.ListRow) {
+			ui.List(&n.list, len(rows), func(row ui.ListRow) {
 				entry := rows[row.Index]
 				if entry.header {
 					row.Element.FillWidth().Height(24).Items(ui.Center).PadX(10).Children(func() {
-						ui.Text(row.C, entry.title).FontSize(12).Muted()
+						ui.Text(entry.title).FontSize(12).Muted()
 					})
 					return
 				}
@@ -243,8 +243,8 @@ func (a *App) newProjectSidebar(c ui.C, language i18n.Language, background, divi
 					element.Background(background)
 				}
 				element.Children(func() {
-					ui.Icon(row.C, icons.Folder).Size(15, 15).Color(a.colors.Subtle)
-					ui.Text(row.C, entry.title)
+					ui.Icon(icons.Folder).Size(15, 15).Color(a.colors.Subtle)
+					ui.Text(entry.title)
 				})
 			}).Scrollbars().Label(i18n.Shared(language, "desktop.newProject.title")).Grow(1).FillWidth()
 			if n.list.Changed() {
@@ -255,19 +255,19 @@ func (a *App) newProjectSidebar(c ui.C, language i18n.Language, background, divi
 				n.list.Select(i)
 			}
 		})
-		ui.Row(c).FillWidth().Height(1).Shrink(0).Background(divider)
+		ui.Row().FillWidth().Height(1).Shrink(0).Background(divider)
 		// A plain button measures its full English label beyond the 240px sidebar.
 		// Keep the complete localized label in a wrapping, keyboard-accessible link.
 		label := i18n.Shared(language, "native.getMoreLanguagesAndFrameworksFromPlugins")
-		k := c.Part("more-plugins")
-		link := ui.Row(k).FillWidth().Height(40).Shrink(0).Items(ui.Center).PadX(14).
-			HitWith(ui.ID(k), label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
+		ui.Part("more-plugins")
+		link := ui.Row().FillWidth().Height(40).Shrink(0).Items(ui.Center).PadX(14).
+			HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
 			Hover(ui.Look{}.Background(a.colors.Hover)).
 			Pressed(ui.Look{}.Background(a.colors.Active)).
 			Focus(ui.Look{}.Ring(2, a.theme.Ring)).
 			Tooltip(label)
 		link.Children(func() {
-			ui.Paragraph(k, label, 2).FontSize(12).Color(a.colors.Accent).Grow(1).Shrink(1)
+			ui.Paragraph(label, 2).FontSize(12).Color(a.colors.Accent).Grow(1).Shrink(1)
 		})
 		if link.Clicked() {
 			a.openPluginSettings(surfaceButton)
@@ -275,41 +275,41 @@ func (a *App) newProjectSidebar(c ui.C, language i18n.Language, background, divi
 	})
 }
 
-func (a *App) newProjectContent(c ui.C, language i18n.Language) {
+func (a *App) newProjectContent(language i18n.Language) {
 	n := &a.newProject
 	choice := n.current()
-	ui.Column(c).Grow(1).FillHeight().PadSides(20, 24, 0, 24).Gap(12).Children(func() {
+	ui.Column().Grow(1).FillHeight().PadSides(20, 24, 0, 24).Gap(12).Children(func() {
 		description := i18n.Shared(language, "desktop.newProject.description")
 		if choice != nil && choice.entry != nil {
 			// The generator's own words, as its plugin declared them.
 			description = choice.entry.Generator.Description
 		}
 		if description != "" {
-			ui.Text(c, description).FontSize(12.5).Muted()
+			ui.Text(description).FontSize(12.5).Muted()
 		}
 		if n.busy {
-			a.newProjectProgress(c, language)
+			a.newProjectProgress(language)
 			return
 		}
-		ui.Scroll(c).Scrollbars().FillWidth().Grow(1).Gap(12).Children(func() {
-			a.newProjectFields(c, language, choice)
+		ui.Scroll().Scrollbars().FillWidth().Grow(1).Gap(12).Children(func() {
+			a.newProjectFields(language, choice)
 		})
 	})
 }
 
-func (a *App) newProjectFields(c ui.C, language i18n.Language, choice *projectChoice) {
+func (a *App) newProjectFields(language i18n.Language, choice *projectChoice) {
 	n := &a.newProject
 	locked := n.created != ""
 	labelled := func(label string, control func()) {
-		ui.Row(c).FillWidth().Items(ui.Center).Gap(12).Children(func() {
-			ui.Text(c, label).Width(120).Shrink(0)
+		ui.Row().FillWidth().Items(ui.Center).Gap(12).Children(func() {
+			ui.Text(label).Width(120).Shrink(0)
 			control()
 		})
 	}
 	nameLabel := i18n.Shared(language, "desktop.newProject.name")
 	locationLabel := i18n.Shared(language, "desktop.newProject.location")
 	labelled(nameLabel, func() {
-		name := ui.TextField(c, &n.name, nameLabel, "").Grow(1).MaxWidth(360)
+		name := ui.TextField(&n.name, nameLabel, "").Grow(1).MaxWidth(360)
 		if locked {
 			name.Disabled(true)
 		}
@@ -318,60 +318,60 @@ func (a *App) newProjectFields(c ui.C, language i18n.Language, choice *projectCh
 		}
 	})
 	labelled(locationLabel, func() {
-		field := ui.TextField(c, &n.parent, locationLabel, "").Grow(1)
+		field := ui.TextField(&n.parent, locationLabel, "").Grow(1)
 		if locked {
 			field.Disabled(true)
 		}
-		if ui.Button(c, i18n.Shared(language, "desktop.newProject.choose")).Icon(icons.Folder).IconOnly().Ghost().Disabled(locked).
+		if ui.Button(i18n.Shared(language, "desktop.newProject.choose")).Icon(icons.Folder).IconOnly().Ghost().Disabled(locked).
 			Tooltip(i18n.Shared(language, "desktop.newProject.choose")).Clicked() {
 			a.chooseNewProjectParent()
 		}
 	})
-	a.collectNewProjectCheck(c)
-	ui.Row(c).FillWidth().PadSides(0, 0, 0, 132).Children(func() {
-		ui.Text(c, i18n.SharedFormat(language, "desktop.newProject.pathPreview", map[string]string{"path": filepath.Join(n.parent, n.name)})).Muted()
+	a.collectNewProjectCheck()
+	ui.Row().FillWidth().PadSides(0, 0, 0, 132).Children(func() {
+		ui.Text(i18n.SharedFormat(language, "desktop.newProject.pathPreview", map[string]string{"path": filepath.Join(n.parent, n.name)})).Muted()
 	})
 	if n.checked && n.check.key == n.parent+"\x00"+n.name && n.check.problem != "" && !locked {
-		ui.Row(c).FillWidth().PadSides(0, 0, 0, 132).Children(func() {
-			ui.Paragraph(c, a.checkProblemMessage(language, n.check.problem), 3).Color(a.theme.Danger)
+		ui.Row().FillWidth().PadSides(0, 0, 0, 132).Children(func() {
+			ui.Paragraph(a.checkProblemMessage(language, n.check.problem), 3).Color(a.theme.Danger)
 		})
 	}
 	if choice != nil && choice.entry != nil {
 		if form := n.form(); form != nil {
-			a.collectNewProjectTools(c, form)
+			a.collectNewProjectTools(form)
 			a.applyNewProjectForm(form)
-			a.generatorFields(c, language, form, locked)
-			a.declareNewProjectForm(c, form)
+			a.generatorFields(language, form, locked)
+			a.declareNewProjectForm(form)
 		}
 	}
-	ui.Row(c).FillWidth().Items(ui.Center).PadSides(0, 0, 0, 132).Children(func() {
-		git := ui.Checkbox(c, &n.git, i18n.Shared(language, "desktop.newProject.git"))
+	ui.Row().FillWidth().Items(ui.Center).PadSides(0, 0, 0, 132).Children(func() {
+		git := ui.Checkbox(&n.git, i18n.Shared(language, "desktop.newProject.git"))
 		if locked {
 			git.Disabled(true)
 		}
 	})
 	if n.err != "" {
-		ui.Paragraph(c, n.err, 6).FillWidth().Color(a.theme.Danger)
+		ui.Paragraph(n.err, 6).FillWidth().Color(a.theme.Danger)
 	}
 	if n.progress != nil {
 		if _, _, lines := n.progress.snapshot(); len(lines) > 0 {
-			a.projectOutput(c, language, lines)
+			a.projectOutput(language, lines)
 		}
 	}
 }
 
 // generatorFields draws the fields a generator declared, in order. Core decides
 // which are visible and what is wrong with each value; the window only draws.
-func (a *App) generatorFields(c ui.C, language i18n.Language, form *generatorForm, locked bool) {
+func (a *App) generatorFields(language i18n.Language, form *generatorForm, locked bool) {
 	n := &a.newProject
 	if form.form == nil {
-		ui.Text(c, i18n.Shared(language, "native.loading")).Muted()
+		ui.Text(i18n.Shared(language, "native.loading")).Muted()
 		return
 	}
 	if form.toolsFailed {
-		ui.Paragraph(c, i18n.Shared(language, "desktop.newProject.toolsFailed"), 3).Color(a.theme.Danger)
+		ui.Paragraph(i18n.Shared(language, "desktop.newProject.toolsFailed"), 3).Color(a.theme.Danger)
 	}
-	a.requirementNotices(c, language, form)
+	a.requirementNotices(language, form)
 	advanced, problem := 0, false
 	for _, field := range form.fields {
 		if field.state.Visible && field.decl.Advanced {
@@ -381,7 +381,7 @@ func (a *App) generatorFields(c ui.C, language i18n.Language, form *generatorFor
 	}
 	for _, field := range form.fields {
 		if field.state.Visible && !field.decl.Advanced {
-			a.generatorField(c, language, form, field, locked)
+			a.generatorField(language, form, field, locked)
 		}
 	}
 	// A problem in a closed group would leave Create disabled with nothing
@@ -396,88 +396,90 @@ func (a *App) generatorFields(c ui.C, language i18n.Language, form *generatorFor
 		if n.advancedOpen {
 			chevron = icons.ChevronDown
 		}
-		if ui.Button(c, title).Ghost().Icon(chevron).Clicked() {
+		if ui.Button(title).Ghost().Icon(chevron).Clicked() {
 			n.advancedOpen = !n.advancedOpen
 		}
 		if n.advancedOpen {
 			for _, field := range form.fields {
 				if field.state.Visible && field.decl.Advanced {
-					a.generatorField(c, language, form, field, locked)
+					a.generatorField(language, form, field, locked)
 				}
 			}
 		}
 	}
 	if form.entry.UsesNetwork {
-		ui.Text(c, i18n.Shared(language, "desktop.newProject.usesNetwork")).FontSize(12).Muted()
+		ui.Text(i18n.Shared(language, "desktop.newProject.usesNetwork")).FontSize(12).Muted()
 	}
 }
 
 // generatorField draws one field by its declared type. A field's description is
 // the tip of an ⓘ beside its title, or beside its checkbox: a tip needs an element
 // with an identity, which a plain text is not.
-func (a *App) generatorField(c ui.C, language i18n.Language, form *generatorForm, field *formField, locked bool) {
+func (a *App) generatorField(language i18n.Language, form *generatorForm, field *formField, locked bool) {
 	decl := field.decl
 	help := func() {
 		if decl.Description != "" {
-			ui.Button(c.Part("help"), i18n.Shared(language, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().
+			ui.Part("help")
+			ui.Button(i18n.Shared(language, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().
 				Size(18, 18).Shrink(0).Tooltip(decl.Description).TooltipOn(ui.TooltipRight)
 		}
 	}
 	// Core rejects a generator that declares a field ID twice, so the ID names the field
 	// among its siblings and keeps each field's ⓘ apart from the others'.
-	ui.Column(c.Key(decl.ID)).FillWidth().Gap(4).Children(func() {
-		ui.Row(c).FillWidth().Items(ui.Center).Gap(12).Children(func() {
-			ui.Row(c).Width(120).Shrink(0).Items(ui.Center).Gap(4).Children(func() {
+	ui.Key(decl.ID)
+	ui.Column().FillWidth().Gap(4).Children(func() {
+		ui.Row().FillWidth().Items(ui.Center).Gap(12).Children(func() {
+			ui.Row().Width(120).Shrink(0).Items(ui.Center).Gap(4).Children(func() {
 				// A checkbox carries its own label; keep it in the controls' column.
 				if decl.Type != fieldBoolean {
-					ui.Text(c, decl.Title).Ellipsis()
+					ui.Text(decl.Title).Ellipsis()
 					help()
 				}
 			})
 			if locked {
-				ui.Text(c, field.canonical()).Muted()
+				ui.Text(field.canonical()).Muted()
 				return
 			}
 			switch decl.Type {
 			case fieldText:
-				ui.TextField(c, &field.text, decl.Title, decl.Placeholder).Grow(1).MaxWidth(360)
+				ui.TextField(&field.text, decl.Title, decl.Placeholder).Grow(1).MaxWidth(360)
 			case fieldEnum:
 				titleOf := func(value string) string { return field.titles[value] }
 				if decl.Presentation == "segmented" {
-					ui.Choice(c, &field.text, field.values, titleOf)
+					ui.Choice(&field.text, field.values, titleOf)
 				} else {
-					ui.Select(c, &field.text, field.values, titleOf).Width(240)
+					ui.Select(&field.text, field.values, titleOf).Width(240)
 				}
 			case fieldBoolean:
 				// The ⓘ sits as close to the checkbox's label as it does to a title.
-				ui.Row(c).Items(ui.Center).Gap(4).Children(func() {
-					ui.Checkbox(c, &field.flag, decl.Title)
+				ui.Row().Items(ui.Center).Gap(4).Children(func() {
+					ui.Checkbox(&field.flag, decl.Title)
 					help()
 				})
 			case fieldMultiSelect:
-				a.multiSelectField(c, field)
+				a.multiSelectField(field)
 			case fieldTool:
-				a.installationField(c, language, form, field)
+				a.installationField(language, form, field)
 			}
 		})
 		if problem := field.state.Problem; problem != "" && field.state.Visible {
-			ui.Row(c).FillWidth().PadSides(0, 0, 0, 132).Children(func() {
-				ui.Paragraph(c, fieldProblemMessage(language, problem), 3).Color(a.theme.Danger).FontSize(12)
+			ui.Row().FillWidth().PadSides(0, 0, 0, 132).Children(func() {
+				ui.Paragraph(fieldProblemMessage(language, problem), 3).Color(a.theme.Danger).FontSize(12)
 			})
 		}
 	})
 }
 
 // multiSelectField lists the options as checkboxes under their group headings.
-func (a *App) multiSelectField(c ui.C, field *formField) {
-	ui.Column(c).Grow(1).Gap(4).Children(func() {
+func (a *App) multiSelectField(field *formField) {
+	ui.Column().Grow(1).Gap(4).Children(func() {
 		group := ""
 		for _, option := range field.decl.Options {
 			if option.Group != "" && option.Group != group {
 				group = option.Group
-				ui.Text(c, group).FontSize(12).Muted()
+				ui.Text(group).FontSize(12).Muted()
 			}
-			ui.Checkbox(c, field.chosen[option.Value], option.Title)
+			ui.Checkbox(field.chosen[option.Value], option.Title)
 		}
 	})
 }
@@ -485,7 +487,7 @@ func (a *App) multiSelectField(c ui.C, field *formField) {
 // installationField is the picker of a tool or runtime field. A tool field's
 // choices and their version verdicts come from Core; a runtime field lists what
 // discovery found.
-func (a *App) installationField(c ui.C, language i18n.Language, form *generatorForm, field *formField) {
+func (a *App) installationField(language i18n.Language, form *generatorForm, field *formField) {
 	type choice struct{ home, label string }
 	var choices []choice
 	switch field.decl.Type {
@@ -503,7 +505,7 @@ func (a *App) installationField(c ui.C, language i18n.Language, form *generatorF
 		}
 	}
 	if len(choices) == 0 {
-		ui.Text(c, i18n.Shared(language, "desktop.newProject.noInstallation")).Muted()
+		ui.Text(i18n.Shared(language, "desktop.newProject.noInstallation")).Muted()
 		return
 	}
 	homes := make([]string, 0, len(choices)+1)
@@ -516,12 +518,12 @@ func (a *App) installationField(c ui.C, language i18n.Language, form *generatorF
 		homes = append(homes, option.home)
 		labels[option.home] = option.label
 	}
-	ui.Select(c, &field.text, homes, func(home string) string { return labels[home] }).Grow(1).MaxWidth(360)
+	ui.Select(&field.text, homes, func(home string) string { return labels[home] }).Grow(1).MaxWidth(360)
 }
 
 // requirementNotices says which plugins the generator needs and offers to turn
 // one on or look for it. A requirement never blocks creating the project.
-func (a *App) requirementNotices(c ui.C, language i18n.Language, form *generatorForm) {
+func (a *App) requirementNotices(language i18n.Language, form *generatorForm) {
 	var missing []core.ProjectGeneratorRequirement
 	for _, index := range form.form.ActiveRequirements {
 		if index < 0 || index >= len(form.entry.Requirements) {
@@ -541,17 +543,18 @@ func (a *App) requirementNotices(c ui.C, language i18n.Language, form *generator
 				break
 			}
 		}
-		ui.Row(c.Key(name)).FillWidth().Items(ui.Center).Gap(8).Children(func() {
+		ui.Key(name)
+		ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
 			if disabled != nil {
-				ui.Text(c, i18n.SharedFormat(language, "desktop.newProject.requiresPlugin", map[string]string{"name": disabled.PluginName})).Grow(1)
-				if ui.Button(c, i18n.Shared(language, "desktop.marketplace.enable")).Outline().Clicked() {
+				ui.Text(i18n.SharedFormat(language, "desktop.newProject.requiresPlugin", map[string]string{"name": disabled.PluginName})).Grow(1)
+				if ui.Button(i18n.Shared(language, "desktop.marketplace.enable")).Outline().Clicked() {
 					a.setPluginEnabled(disabled.PluginID, true)
 					a.newProject.revision++
 				}
 				return
 			}
-			ui.Text(c, i18n.SharedFormat(language, "desktop.newProject.requiresPlugin", map[string]string{"name": name})).Grow(1)
-			if ui.Button(c, i18n.Shared(language, "desktop.newProject.findPlugin")).Outline().Clicked() {
+			ui.Text(i18n.SharedFormat(language, "desktop.newProject.requiresPlugin", map[string]string{"name": name})).Grow(1)
+			if ui.Button(i18n.Shared(language, "desktop.newProject.findPlugin")).Outline().Clicked() {
 				a.openPluginSettingsSearch(surfaceButton, marketplaceQueryOf(requirement.LanguageID, requirement.BuildSystemID))
 			}
 		})
@@ -559,7 +562,7 @@ func (a *App) requirementNotices(c ui.C, language i18n.Language, form *generator
 }
 
 // newProjectProgress shows a running generation: its step, its output, and a way to stop it.
-func (a *App) newProjectProgress(c ui.C, language i18n.Language) {
+func (a *App) newProjectProgress(language i18n.Language) {
 	n := &a.newProject
 	step, steps, lines := 0, 0, []string(nil)
 	if n.progress != nil {
@@ -569,31 +572,31 @@ func (a *App) newProjectProgress(c ui.C, language i18n.Language) {
 	if steps > 0 {
 		fraction = float32(step-1) / float32(steps)
 	}
-	ui.Text(c, i18n.Shared(language, "desktop.newProject.creating")).Bold()
+	ui.Text(i18n.Shared(language, "desktop.newProject.creating")).Bold()
 	if steps > 0 {
-		ui.Text(c, i18n.SharedFormat(language, "desktop.newProject.stepProgress", map[string]string{"step": strconv.Itoa(step), "total": strconv.Itoa(steps)})).Muted()
+		ui.Text(i18n.SharedFormat(language, "desktop.newProject.stepProgress", map[string]string{"step": strconv.Itoa(step), "total": strconv.Itoa(steps)})).Muted()
 	}
-	ui.Progress(c, fraction).FillWidth()
-	a.projectOutput(c, language, lines)
+	ui.Progress(fraction).FillWidth()
+	a.projectOutput(language, lines)
 }
 
 // projectOutput shows the last lines a command wrote.
-func (a *App) projectOutput(c ui.C, language i18n.Language, lines []string) {
+func (a *App) projectOutput(language i18n.Language, lines []string) {
 	const shown = 12
 	if len(lines) > shown {
 		lines = lines[len(lines)-shown:]
 	}
-	ui.Text(c, i18n.Shared(language, "desktop.newProject.output")).FontSize(12).Muted()
-	ui.Column(c).FillWidth().Gap(2).Children(func() {
+	ui.Text(i18n.Shared(language, "desktop.newProject.output")).FontSize(12).Muted()
+	ui.Column().FillWidth().Gap(2).Children(func() {
 		for _, line := range lines {
-			ui.Text(c, line).Mono().FontSize(11).Color(a.colors.Subtle)
+			ui.Text(line).Mono().FontSize(11).Color(a.colors.Subtle)
 		}
 	})
 }
 
-func (a *App) newProjectFooter(c ui.C, language i18n.Language) {
+func (a *App) newProjectFooter(language i18n.Language) {
 	n := &a.newProject
-	if ui.Button(c, i18n.Shared(language, "desktop.newProject.cancel")).Outline().Disabled(n.cancelling).Clicked() {
+	if ui.Button(i18n.Shared(language, "desktop.newProject.cancel")).Outline().Disabled(n.cancelling).Clicked() {
 		a.cancelNewProject()
 	}
 	label := i18n.Shared(language, "desktop.newProject.create")
@@ -611,7 +614,7 @@ func (a *App) newProjectFooter(c ui.C, language i18n.Language) {
 			disabled = true
 		}
 	}
-	if ui.Button(c, label).Disabled(disabled).Clicked() {
+	if ui.Button(label).Primary().Disabled(disabled).Clicked() {
 		a.submitNewProject()
 	}
 }

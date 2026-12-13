@@ -106,103 +106,117 @@ func remoteAddress(connection core.SSHConnection) string {
 
 // remoteFields declares the form: two or three fields a line, each under its label, with the
 // advanced options folded below.
-func (a *App) remoteFields(c ui.C) {
+func (a *App) remoteFields() {
 	r := &a.remote
 	f := &r.form
 	language := a.language()
 	disabled := r.saving
 	effective := a.remoteFormEffective()
-	text := func(k ui.C, label, placeholder string, field *ui.Field) {
-		ui.TextField(k, field, label, placeholder).FillWidth().MinWidth(0).Disabled(disabled)
+	text := func(label, placeholder string, field *ui.Field) {
+		ui.TextField(field, label, placeholder).FillWidth().MinWidth(0).Disabled(disabled)
 	}
-	line := func(key string, cells func(ui.C)) {
-		k := c.Part(key)
-		ui.Row(k).FillWidth().Gap(14).Items(ui.Start).Children(func() { cells(k) })
+	line := func(key string, cells func()) {
+		ui.Part(key)
+		ui.Row().FillWidth().Gap(14).Items(ui.Start).Children(func() { cells() })
 	}
-	ui.Column(c).FillWidth().Gap(14).Children(func() {
-		line("line-name", func(k ui.C) {
+	ui.Column().FillWidth().Gap(14).Children(func() {
+		line("line-name", func() {
 			label := i18n.Shared(language, "desktop.remote.name")
-			a.remoteCell(k.Part("name"), "name", label, "", 0, func(k ui.C) {
-				text(k, label, i18n.Shared(language, "desktop.remote.namePlaceholder"), &f.name)
+			ui.Part("name")
+			a.remoteCell("name", label, "", 0, func() {
+				text(label, i18n.Shared(language, "desktop.remote.namePlaceholder"), &f.name)
 			})
-			a.remoteCell(k.Part("color"), "", i18n.Shared(language, "desktop.remote.color"), i18n.Shared(language, "desktop.remote.colorHelp"), -1, func(k ui.C) {
-				a.remoteSwatches(k, language, disabled)
+			ui.Part("color")
+			a.remoteCell("", i18n.Shared(language, "desktop.remote.color"), i18n.Shared(language, "desktop.remote.colorHelp"), -1, func() {
+				a.remoteSwatches(language, disabled)
 			})
 		})
-		line("line-host", func(k ui.C) {
+		line("line-host", func() {
 			label := i18n.Shared(language, "desktop.remote.host")
-			a.remoteCell(k.Part("host"), "host", label, i18n.Shared(language, "desktop.remote.hostHelp"), 0, func(k ui.C) {
-				text(k, label, i18n.Shared(language, "desktop.remote.hostPlaceholder"), &f.host)
+			ui.Part("host")
+			a.remoteCell("host", label, i18n.Shared(language, "desktop.remote.hostHelp"), 0, func() {
+				text(label, i18n.Shared(language, "desktop.remote.hostPlaceholder"), &f.host)
 			})
 			label = i18n.Shared(language, "desktop.remote.port")
-			a.remoteCell(k.Part("port"), "port", label, "", remotePortWidth, func(k ui.C) {
-				text(k, label, a.remoteAutoPlaceholder(language, effective.port, i18n.Shared(language, "desktop.remote.portPlaceholder")), &f.port)
+			ui.Part("port")
+			a.remoteCell("port", label, "", remotePortWidth, func() {
+				text(label, a.remoteAutoPlaceholder(language, effective.port, i18n.Shared(language, "desktop.remote.portPlaceholder")), &f.port)
 			})
 		})
-		line("line-user", func(k ui.C) {
+		line("line-user", func() {
 			label := i18n.Shared(language, "desktop.remote.user")
-			a.remoteCell(k.Part("user"), "user", label, "", 0, func(k ui.C) {
-				text(k, label, a.remoteAutoPlaceholder(language, effective.user, i18n.Shared(language, "desktop.remote.userPlaceholder")), &f.user)
+			ui.Part("user")
+			a.remoteCell("user", label, "", 0, func() {
+				text(label, a.remoteAutoPlaceholder(language, effective.user, i18n.Shared(language, "desktop.remote.userPlaceholder")), &f.user)
 			})
 			authLabel := i18n.Shared(language, "desktop.remote.authentication")
-			a.remoteCell(k.Part("authentication"), "authentication", authLabel, i18n.Shared(language, "desktop.remote.authenticationHelp"), 0, func(k ui.C) {
-				ui.Select(k, &f.authentication, remoteAuthentications, func(way string) string {
+			ui.Part("authentication")
+			a.remoteCell("authentication", authLabel, i18n.Shared(language, "desktop.remote.authenticationHelp"), 0, func() {
+				ui.Select(&f.authentication, remoteAuthentications, func(way string) string {
 					return remoteAuthenticationLabel(language, way)
 				}).Label(authLabel).FillWidth().MinWidth(0).Disabled(disabled)
 			})
 			if f.authentication != core.RemoteAuthenticationPrivateKey {
 				// The line keeps three columns, so that the fields line up with the key's.
-				ui.Row(k.Part("identityFile-space")).Grow(1).Basis(0)
+				ui.Part("identityFile-space")
+				ui.Row().Grow(1).Basis(0)
 				return
 			}
 			label = i18n.Shared(language, "desktop.remote.identityFile")
-			a.remoteCell(k.Part("identityFile"), "identityFile", label, i18n.Shared(language, "desktop.remote.identityFileHelp"), 0, func(k ui.C) {
-				box := ui.TextField(k, &f.identityFile, label, i18n.Shared(language, "desktop.remote.identityFilePlaceholder")).FillWidth().MinWidth(0).Disabled(disabled).
+			ui.Part("identityFile")
+			a.remoteCell("identityFile", label, i18n.Shared(language, "desktop.remote.identityFileHelp"), 0, func() {
+				box := ui.TextField(&f.identityFile, label, i18n.Shared(language, "desktop.remote.identityFilePlaceholder")).FillWidth().MinWidth(0).Disabled(disabled).
 					Action(icons.FolderOpen, i18n.Shared(language, "desktop.remote.choose"))
 				if box.ActionClicked() {
-					c.After(a.chooseRemoteIdentity)
+					ui.After(a.chooseRemoteIdentity)
 				}
 			})
 		})
-		line("line-group", func(k ui.C) { a.remoteGroupCells(k, language, disabled) })
-		line("line-jump", func(k ui.C) {
+		line("line-group", func() { a.remoteGroupCells(language, disabled) })
+		line("line-jump", func() {
 			label := i18n.Shared(language, "desktop.remote.proxyJump")
-			a.remoteCell(k.Part("proxyJump"), "proxyJump", label, i18n.Shared(language, "desktop.remote.proxyJumpHelp"), 0, func(k ui.C) {
-				a.remoteHops(k, language, disabled)
+			ui.Part("proxyJump")
+			a.remoteCell("proxyJump", label, i18n.Shared(language, "desktop.remote.proxyJumpHelp"), 0, func() {
+				a.remoteHops(language, disabled)
 			})
 		})
 		// The advanced options fold under a line; folded, the header says what they are now, so
 		// the form need not open to show them.
 		timeout := a.remoteAutoPlaceholder(language, effective.timeout, i18n.Shared(language, "desktop.remote.timeoutPlaceholder"))
 		keepAlive := a.remoteAutoPlaceholder(language, effective.keepAlive, i18n.Shared(language, "desktop.remote.keepAlivePlaceholder"))
-		ui.Row(c.Part("advanced-line")).FillWidth().Height(1).Shrink(0).Background(a.colors.Line)
-		head := c.Part("advanced")
-		ui.Row(head).FillWidth().Items(ui.Center).Gap(6).Children(func() {
+		ui.Part("advanced-line")
+		ui.Row().FillWidth().Height(1).Shrink(0).Background(a.colors.Line)
+		ui.Part("advanced")
+		ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
 			icon := icons.ChevronRight
 			if f.advanced.Open {
 				icon = icons.ChevronDown
 			}
-			if ui.Button(head.Part("fold"), i18n.Shared(language, "desktop.remote.advanced")).Icon(icon).Ghost().Shrink(0).Clicked() {
-				c.After(func() { f.advanced.Open = !f.advanced.Open })
+			ui.Part("fold")
+			if ui.Button(i18n.Shared(language, "desktop.remote.advanced")).Icon(icon).Ghost().Shrink(0).Clicked() {
+				ui.After(func() { f.advanced.Open = !f.advanced.Open })
 			}
 			if !f.advanced.Open {
-				ui.Text(head, i18n.SharedFormat(language, "desktop.remote.advancedSummary", map[string]string{
+				ui.Text(i18n.SharedFormat(language, "desktop.remote.advancedSummary", map[string]string{
 					"timeout":   remoteSecondsOr(language, f.timeout.Text(), timeout),
 					"keepAlive": remoteSecondsOr(language, f.keepAlive.Text(), keepAlive),
 				})).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().MinWidth(0)
 			}
 		})
 		if f.advanced.Open {
-			k := c.Part("advanced-fields")
-			ui.Column(k).FillWidth().Gap(14).PadTop(4).Children(func() {
-				ui.Row(k.Part("line-timing")).FillWidth().Gap(14).Items(ui.Start).Children(func() {
+			ui.Part("advanced-fields")
+			ui.Column().FillWidth().Gap(14).PadTop(4).Children(func() {
+				ui.Part("line-timing")
+				ui.Row().FillWidth().Gap(14).Items(ui.Start).Children(func() {
 					label := i18n.Shared(language, "desktop.remote.timeout")
-					a.remoteCell(k.Part("connectTimeoutSeconds"), "connectTimeoutSeconds", label, "", 0, func(k ui.C) {
-						text(k, label, timeout, &f.timeout)
+					ui.Part("connectTimeoutSeconds")
+					a.remoteCell("connectTimeoutSeconds", label, "", 0, func() {
+						text(label, timeout, &f.timeout)
 					})
 					label = i18n.Shared(language, "desktop.remote.keepAlive")
-					a.remoteCell(k.Part("keepAliveSeconds"), "keepAliveSeconds", label, i18n.Shared(language, "desktop.remote.keepAliveHelp"), 0, func(k ui.C) {
-						text(k, label, keepAlive, &f.keepAlive)
+					ui.Part("keepAliveSeconds")
+					a.remoteCell("keepAliveSeconds", label, i18n.Shared(language, "desktop.remote.keepAliveHelp"), 0, func() {
+						text(label, keepAlive, &f.keepAlive)
 					})
 				})
 			})
@@ -220,17 +234,18 @@ func remoteSecondsOr(language i18n.Language, typed, fallback string) string {
 
 // remoteSwatches declares the color choices: none, then Core's colors, as one stop of Tab that
 // the arrows move through.
-func (a *App) remoteSwatches(c ui.C, language i18n.Language, disabled bool) {
+func (a *App) remoteSwatches(language i18n.Language, disabled bool) {
 	f := &a.remote.form
-	ui.Row(c).MinHeight(a.theme.Metrics.ControlHeight).Gap(8).Items(ui.Center).FocusGroup(ui.FocusHorizontal).Children(func() {
+	ui.Row().MinHeight(a.theme.Metrics.ControlHeight).Gap(8).Items(ui.Center).FocusGroup(ui.FocusHorizontal).Children(func() {
 		for index, choice := range remoteColorChoices {
 			color, _ := remoteColor(a.colors.Dark, choice)
 			chosen := f.color == choice
 			name := remoteColorName(language, choice)
-			swatch := ui.ColorSwatch(c.KeyInt(index), color, chosen, name).Size(remoteSwatchSize, remoteSwatchSize).TabStop(chosen).
+			ui.KeyInt(index)
+			swatch := ui.ColorSwatch(color, chosen, name).Size(remoteSwatchSize, remoteSwatchSize).TabStop(chosen).
 				Disabled(disabled).Tooltip(name)
 			if swatch.Clicked() {
-				c.After(func() { f.color = choice })
+				ui.After(func() { f.color = choice })
 			}
 		}
 	})
@@ -238,7 +253,7 @@ func (a *App) remoteSwatches(c ui.C, language i18n.Language, disabled bool) {
 
 // remoteGroupCells declares the group choice: none, the list's groups and a new one, whose name is
 // typed in the field beside it.
-func (a *App) remoteGroupCells(c ui.C, language i18n.Language, disabled bool) {
+func (a *App) remoteGroupCells(language i18n.Language, disabled bool) {
 	r := &a.remote
 	f := &r.form
 	label := i18n.Shared(language, "desktop.remote.group")
@@ -249,8 +264,9 @@ func (a *App) remoteGroupCells(c ui.C, language i18n.Language, disabled bool) {
 	if typing {
 		refused = ""
 	}
-	a.remoteCell(c.Part("group"), refused, label, i18n.Shared(language, "desktop.remote.groupHelp"), 0, func(k ui.C) {
-		ui.Select(k, &f.group, choices, func(group string) string {
+	ui.Part("group")
+	a.remoteCell(refused, label, i18n.Shared(language, "desktop.remote.groupHelp"), 0, func() {
+		ui.Select(&f.group, choices, func(group string) string {
 			switch group {
 			case "":
 				return i18n.Shared(language, "desktop.remote.group.none")
@@ -261,12 +277,14 @@ func (a *App) remoteGroupCells(c ui.C, language i18n.Language, disabled bool) {
 		}).Label(label).FillWidth().MinWidth(0).Disabled(disabled)
 	})
 	if !typing {
-		ui.Row(c.Part("newGroup-space")).Grow(1).Basis(0)
+		ui.Part("newGroup-space")
+		ui.Row().Grow(1).Basis(0)
 		return
 	}
 	name := i18n.Shared(language, "desktop.remote.groupPlaceholder")
-	a.remoteCell(c.Part("newGroup"), "group", name, "", 0, func(k ui.C) {
-		ui.TextField(k, &f.newGroup, name, name).FillWidth().MinWidth(0).Disabled(disabled).AutoFocus()
+	ui.Part("newGroup")
+	a.remoteCell("group", name, "", 0, func() {
+		ui.TextField(&f.newGroup, name, name).FillWidth().MinWidth(0).Disabled(disabled).AutoFocus()
 	})
 }
 
@@ -286,9 +304,9 @@ func remoteAuthenticationLabel(language i18n.Language, way string) string {
 // remoteCell declares one field of the form: its label and ⓘ over its control, and under it the
 // reason Core refused field ("" for a control Core never refuses). width is the cell's width: 0
 // shares the line's width with the other cells, -1 takes what the control needs.
-func (a *App) remoteCell(c ui.C, field, label, help string, width float32, control func(ui.C)) {
+func (a *App) remoteCell(field, label, help string, width float32, control func()) {
 	r := &a.remote
-	cell := ui.Column(c).Gap(6).MinWidth(0)
+	cell := ui.Column().Gap(6).MinWidth(0)
 	switch {
 	case width > 0:
 		cell.Width(width).Shrink(0)
@@ -298,30 +316,32 @@ func (a *App) remoteCell(c ui.C, field, label, help string, width float32, contr
 		cell.Shrink(0)
 	}
 	cell.Children(func() {
-		ui.Row(c.Part("label")).FillWidth().Height(18).Items(ui.Center).Gap(4).Children(func() {
-			ui.Text(c, label).FontSize(a.theme.Metrics.FontSizeS).Weight(gfx.WeightMedium).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Part("label")
+		ui.Row().FillWidth().Height(18).Items(ui.Center).Gap(4).Children(func() {
+			ui.Text(label).FontSize(a.theme.Metrics.FontSizeS).Weight(gfx.WeightMedium).Ellipsis().Shrink(1).MinWidth(0)
 			if help != "" {
-				a.remoteHelp(c, help)
+				a.remoteHelp(help)
 			}
 		})
-		control(c)
+		control()
 		if field != "" && r.fieldErr.field == field {
-			ui.Paragraph(c, remoteRefusalText(a.language(), r.fieldErr), 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
+			ui.Paragraph(remoteRefusalText(a.language(), r.fieldErr), 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 		}
 	})
 }
 
 // remoteHelp declares an ⓘ whose tip is help.
-func (a *App) remoteHelp(c ui.C, help string) {
-	ui.Button(c.Part("help"), i18n.Shared(a.language(), "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().
+func (a *App) remoteHelp(help string) {
+	ui.Part("help")
+	ui.Button(i18n.Shared(a.language(), "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().
 		Size(18, 18).Shrink(0).Tooltip(help).TooltipOn(ui.TooltipRight)
 }
 
 // remoteNotice declares a line with an icon in color.
-func (a *App) remoteNotice(c ui.C, icon gfx.Icon, color gfx.Color, text string) {
-	ui.Row(c).FillWidth().Gap(8).Items(ui.Start).Children(func() {
-		ui.Icon(c, icon).Size(16, 16).Shrink(0).Color(color)
-		ui.Paragraph(c, text, 6).Color(color).Grow(1).MinWidth(0)
+func (a *App) remoteNotice(icon gfx.Icon, color gfx.Color, text string) {
+	ui.Row().FillWidth().Gap(8).Items(ui.Start).Children(func() {
+		ui.Icon(icon).Size(16, 16).Shrink(0).Color(color)
+		ui.Paragraph(text, 6).Color(color).Grow(1).MinWidth(0)
 	})
 }
 

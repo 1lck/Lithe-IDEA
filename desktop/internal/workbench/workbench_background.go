@@ -578,7 +578,7 @@ func backgroundStatusText(language i18n.Language, set bool, name string, decoded
 
 // backgroundPopover is the panel the stripe's background button opens: choose or remove the
 // image and set how much of it shows. The same setting is in the settings window's Appearance.
-func (a *App) backgroundPopover(c ui.C, anchor ui.Box) {
+func (a *App) backgroundPopover(anchor ui.Box) {
 	language := a.language()
 	b := a.backdrop
 	b.mu.Lock()
@@ -589,28 +589,33 @@ func (a *App) backgroundPopover(c ui.C, anchor ui.Box) {
 	picked := strength
 	spec := ui.PopoverSpec{Side: components.PopoverLeft, Align: ui.End, Width: 320, ConsumeOutsidePress: true}
 	open := true
-	ui.Popover(c.Key("workbenchBackground"), anchor, &open, spec, func() {
-		ui.Column(c).Gap(8).FillWidth().Children(func() {
-			ui.Row(c).FillWidth().Items(ui.Center).Gap(6).Children(func() {
-				ui.Icon(c, icons.Image).Size(14, 14).Color(a.colors.Subtle)
-				ui.Text(c, i18n.Shared(language, "native.workbenchBackground")).FontSize(13).Weight(gfx.WeightSemibold).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
+	ui.Key("workbenchBackground")
+	ui.Popover(anchor, &open, spec, func() {
+		ui.Column().Gap(8).FillWidth().Children(func() {
+			ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
+				ui.Icon(icons.Image).Size(14, 14).Color(a.colors.Subtle)
+				ui.Text(i18n.Shared(language, "native.workbenchBackground")).FontSize(13).Weight(gfx.WeightSemibold).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
 				label := i18n.Shared(language, "desktop.workbenchBackground.close")
-				closed = ui.Button(c.Part("close"), label).Icon(icons.X).IconOnly().Ghost().Size(18, 18).Tooltip(label).Clicked()
+				ui.Part("close")
+				closed = ui.Button(label).Icon(icons.X).IconOnly().Ghost().Size(18, 18).Tooltip(label).Clicked()
 			})
-			ui.Row(c).FillWidth().Items(ui.Center).Gap(6).Children(func() {
-				chosen = ui.Button(c.Part("choose"), i18n.Shared(language, "native.chooseImage")).Secondary().Small().Clicked()
+			ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
+				ui.Part("choose")
+				chosen = ui.Button(i18n.Shared(language, "native.chooseImage")).Secondary().Small().Clicked()
 				if set {
-					removed = ui.Button(c.Part("remove"), i18n.Shared(language, "desktop.workbenchBackground.remove")).Outline().Small().Clicked()
+					ui.Part("remove")
+					removed = ui.Button(i18n.Shared(language, "desktop.workbenchBackground.remove")).Outline().Small().Clicked()
 				}
 			})
-			ui.Text(c, status).FontSize(12).Color(a.colors.Subtle).MaxLines(0)
+			ui.Text(status).FontSize(12).Color(a.colors.Subtle).MaxLines(0)
 			if failure != nil {
-				ui.Text(c, backgroundFailureText(language, failure)).FontSize(12).Color(a.colors.Warning).MaxLines(0)
+				ui.Text(backgroundFailureText(language, failure)).FontSize(12).Color(a.colors.Warning).MaxLines(0)
 			}
 			// Without an image there is nothing to show more or less of, so the strength is left out.
 			if set {
-				ui.Text(c, i18n.Shared(language, "desktop.workbenchBackground.visibility")).FontSize(12).Color(a.colors.Subtle)
-				ui.Choice(c.Part("strength"), &picked, backgroundStrengths, func(s backgroundStrength) string { return s.label(language) })
+				ui.Text(i18n.Shared(language, "desktop.workbenchBackground.visibility")).FontSize(12).Color(a.colors.Subtle)
+				ui.Part("strength")
+				ui.Choice(&picked, backgroundStrengths, func(s backgroundStrength) string { return s.label(language) })
 			}
 		})
 	})
@@ -619,10 +624,10 @@ func (a *App) backgroundPopover(c ui.C, anchor ui.Box) {
 	}
 	switch {
 	case chosen:
-		c.After(a.chooseBackground)
+		ui.After(a.chooseBackground)
 	case removed:
-		c.After(a.removeBackground)
+		ui.After(a.removeBackground)
 	case picked != strength:
-		c.After(func() { a.setBackgroundStrength(picked) })
+		ui.After(func() { a.setBackgroundStrength(picked) })
 	}
 }

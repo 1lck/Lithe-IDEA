@@ -132,7 +132,7 @@ func (a *App) resetDocumentDocComments(d *document) {
 // docCommentsSync schedules off-thread TextMate doc-comment discovery for a
 // shown document once its text has settled after an edit (or immediately on
 // initial open).
-func (a *App) docCommentsSync(c ui.C, p *project, d *document) {
+func (a *App) docCommentsSync(p *project, d *document) {
 	if p == nil || d == nil || d.view == nil || d.grammar == nil {
 		return
 	}
@@ -192,7 +192,7 @@ func (a *App) docCommentsSync(c ui.C, p *project, d *document) {
 		}
 		if delay > 0 {
 			if wait := dc.changedAt.Add(delay).Sub(now); wait > 0 {
-				c.Canvas().RequestFrameIn(wait)
+				ui.Canvas().RequestFrameIn(wait)
 				return
 			}
 		}
@@ -500,7 +500,7 @@ func (a *App) docCommentMenuPainted(d *document, shown bool) {
 // docCommentMenuItems declares the documentation-comment render/edit/copy actions when the
 // document contains doc comments: the editor menu's Doc Comments submenu, and the menu of a
 // virtual document.
-func (a *App) docCommentMenuItems(c ui.C, d *document, menu *ui.MenuItems) {
+func (a *App) docCommentMenuItems(d *document, menu *ui.MenuItems) {
 	if d == nil || d.view == nil || d.view.DocBlockCount() == 0 {
 		return
 	}
@@ -510,27 +510,27 @@ func (a *App) docCommentMenuItems(c ui.C, d *document, menu *ui.MenuItems) {
 		if rendered {
 			if menu.Item(i18n.Shared(language, "desktop.editor.editDocComment")).Clicked() {
 				line := startLine
-				c.After(func() { a.toggleDocCommentAtLine(d, line) })
+				ui.After(func() { a.toggleDocCommentAtLine(d, line) })
 			}
 			if menu.Item(i18n.Shared(language, "desktop.editor.copyRenderedDocComment")).Clicked() {
 				line := startLine
-				c.After(func() { a.copyRenderedDocComment(d, line) })
+				ui.After(func() { a.copyRenderedDocComment(d, line) })
 			}
 		} else {
 			if menu.Item(i18n.Shared(language, "desktop.editor.renderDocComment")).Clicked() {
 				line := startLine
-				c.After(func() { a.toggleDocCommentAtLine(d, line) })
+				ui.After(func() { a.toggleDocCommentAtLine(d, line) })
 			}
 		}
 	}
 	if d.view.CanRenderAllDocBlocks() {
 		if menu.Item(i18n.Shared(language, "desktop.editor.renderAllDocComments")).Clicked() {
-			c.After(func() { a.setAllDocCommentsRendered(d, true) })
+			ui.After(func() { a.setAllDocCommentsRendered(d, true) })
 		}
 	}
 	if d.view.RequestedDocBlockCount() > 0 {
 		if menu.Item(i18n.Shared(language, "desktop.editor.editAllDocComments")).Clicked() {
-			c.After(func() { a.setAllDocCommentsRendered(d, false) })
+			ui.After(func() { a.setAllDocCommentsRendered(d, false) })
 		}
 	}
 }

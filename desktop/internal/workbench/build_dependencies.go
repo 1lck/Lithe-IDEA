@@ -344,25 +344,25 @@ func (a *App) appendBuildDependencyRows(rows []buildRow, p *project, index int, 
 // buildDependencyRow declares one dependency: its arrow, icon, name and scope. A click opens or
 // closes its children; a double click opens the project's build file.
 func (a *App) buildDependencyRow(row ui.ListRow, p *project, instance *buildInstance, spec buildRow) {
-	c := row.C
+
 	deps := a.dependenciesOf(p, instance, spec.project)
 	element := a.buildTreeRowElement(row, spec)
-	toggled := a.buildArrow(c, spec.label, !spec.leaf, deps.open[spec.path])
-	ui.Icon(c, fileicons.ForBuildNode(fileicons.BuildDependency, a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0)
-	ui.Text(c, spec.label).FontSize(treeFontSize).Color(treelist.Text(a.colors.Dark)).Ellipsis().Shrink(1).MinWidth(0)
+	toggled := a.buildArrow(spec.label, !spec.leaf, deps.open[spec.path])
+	ui.Icon(fileicons.ForBuildNode(fileicons.BuildDependency, a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0)
+	ui.Text(spec.label).FontSize(treeFontSize).Color(treelist.Text(a.colors.Dark)).Ellipsis().Shrink(1).MinWidth(0)
 	if spec.detail != "" {
-		ui.Text(c, spec.detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Shrink(0)
+		ui.Text(spec.detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Shrink(0)
 	}
-	ui.Spacer(c)
+	ui.Spacer()
 	switch {
 	case element.DoubleClicked():
-		c.After(func() { a.openBuildFile(p, instance, spec.project) })
+		ui.After(func() { a.openBuildFile(p, instance, spec.project) })
 	case !spec.leaf && (toggled || element.Clicked()):
 		path := spec.path
-		c.After(func() {
+		ui.After(func() {
 			deps.open[path] = !deps.open[path]
 			deps.rowsDirty = true
 		})
 	}
-	a.buildDependencyMenu(c, element, p, instance, spec.project)
+	a.buildDependencyMenu(element, p, instance, spec.project)
 }

@@ -81,19 +81,22 @@ func (a *App) updateAgentModelPicker(p *project, conversation *agentConversation
 	})
 }
 
-func (a *App) agentModelList(c ui.C, p *project, conversation *agentConversation, model *agents.ConfigOption) {
+func (a *App) agentModelList(p *project, conversation *agentConversation, model *agents.ConfigOption) {
 	st := &conversation.models
 	lang := a.language()
-	ui.Column(c).FillWidth().Children(func() {
+	ui.Column().FillWidth().Children(func() {
 		label := i18n.Shared(lang, "desktop.agents.session.searchModels")
 		tokens := a.agentTokens()
 		var field ui.Box
-		ui.Column(c.Part("search")).FillWidth().Shrink(0).Children(func() {
-			ui.Row(c.Part("search-row")).FillWidth().PadSides(7, 10, 7, 10).Gap(6).Items(ui.Center).Children(func() {
-				ui.Icon(c, icons.Search).Size(12, 12).Color(tokens.textMuted).Shrink(0)
-				field = ui.TextFieldBase(c.Part("search-field"), &st.query, label, label).FillWidth().Height(16.5).AutoFocus().FontSize(12).LineHeight(16.5).Color(tokens.textPrimary)
+		ui.Part("search")
+		ui.Column().FillWidth().Shrink(0).Children(func() {
+			ui.Part("search-row")
+			ui.Row().FillWidth().PadSides(7, 10, 7, 10).Gap(6).Items(ui.Center).Children(func() {
+				ui.Icon(icons.Search).Size(12, 12).Color(tokens.textMuted).Shrink(0)
+				ui.Part("search-field")
+				field = ui.TextFieldBase(&st.query, label, label).FillWidth().Height(16.5).AutoFocus().FontSize(12).LineHeight(16.5).Color(tokens.textPrimary)
 			})
-			ui.Divider(c).FillWidth().Height(1).Background(tokens.borderSubtle)
+			ui.Divider().FillWidth().Height(1).Background(tokens.borderSubtle)
 		})
 		// The field claims Up, Down and Enter, before its caret or the page's routes see them,
 		// so the arrows move the list's keys while the user types a filter.
@@ -107,7 +110,7 @@ func (a *App) agentModelList(c ui.C, p *project, conversation *agentConversation
 			} else if st.failure != "" {
 				status = st.failure
 			}
-			ui.Text(c, status).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Pad(8)
+			ui.Text(status).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Pad(8)
 			return
 		}
 		visibleOptions := make([]agents.ConfigValue, len(st.indices))
@@ -120,10 +123,11 @@ func (a *App) agentModelList(c ui.C, p *project, conversation *agentConversation
 		if listContentHeight+10 > float32(agentModelListMax) {
 			listRightPad += agentPopupScrollGutter
 		}
-		ui.List(c.Part("models"), &st.list, len(st.indices), func(row ui.ListRow) {
+		ui.Part("models")
+		ui.List(&st.list, len(st.indices), func(row ui.ListRow) {
 			value := model.Options[st.indices[row.Index]]
 			chosen := value.Value == conversation.shownValue(model)
-			button := ui.ButtonBase(row.C, agentValueName(value)).FillWidth().Shrink(0).PadSides(agentSettingRowPadY, 8, agentSettingRowPadY, 8).Gap(8).Radius(agentRadiusSM).Items(ui.Center).
+			button := ui.ButtonBase(agentValueName(value)).FillWidth().Shrink(0).PadSides(agentSettingRowPadY, 8, agentSettingRowPadY, 8).Gap(8).Radius(agentRadiusSM).Items(ui.Center).
 				Tooltip(value.Description).Hover(ui.Look{}.Background(tokens.surfaceHover))
 			if field.State().Focused && row.Index == st.active {
 				button = button.Background(tokens.surfaceHover)
@@ -135,22 +139,22 @@ func (a *App) agentModelList(c ui.C, p *project, conversation *agentConversation
 				button = button.Background(tokens.accentSoft).Hover(ui.Look{}.Background(tokens.accentSoft))
 			}
 			button.Children(func() {
-				ui.Column(row.C).Grow(1).Shrink(1).MinWidth(0).Gap(0).Children(func() {
+				ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(0).Children(func() {
 					ink := tokens.textPrimary
 					if chosen {
 						ink = a.agentTokens().accentText
 					}
-					ui.Text(row.C, agentValueName(value)).FontSize(12).LineHeight(agentModelTitleLine).Weight(gfx.WeightMedium).Color(ink).Ellipsis().FillWidth()
+					ui.Text(agentValueName(value)).FontSize(12).LineHeight(agentModelTitleLine).Weight(gfx.WeightMedium).Color(ink).Ellipsis().FillWidth()
 					if value.Description != "" {
-						ui.Text(row.C, value.Description).FontSize(11).LineHeight(agentSettingDescLine).Color(tokens.textMuted).Ellipsis().FillWidth()
+						ui.Text(value.Description).FontSize(11).LineHeight(agentSettingDescLine).Color(tokens.textMuted).Ellipsis().FillWidth()
 					}
 				})
 				if chosen {
-					ui.Icon(row.C, icons.Check).Size(12, 12).Color(tokens.accentText).Shrink(0)
+					ui.Icon(icons.Check).Size(12, 12).Color(tokens.accentText).Shrink(0)
 				}
 			})
 			if button.Clicked() {
-				c.After(func() {
+				ui.After(func() {
 					a.setAgentOption(p, conversation, model.ID, value.Value)
 					conversation.settingsOpen = false
 				})
@@ -203,16 +207,16 @@ func (a *App) agentModelPickerKey(p *project, conversation *agentConversation, e
 	return gfx.EventResult{Handled: true, Repaint: true}
 }
 
-func (a *App) agentSessionOptionPill(c ui.C, lang i18n.Language, conversation *agentConversation, setting *agents.ConfigOption) {
+func (a *App) agentSessionOptionPill(lang i18n.Language, conversation *agentConversation, setting *agents.ConfigOption) {
 	tones := a.agentTones()
 	heading := agentSettingHeading(lang, setting)
-	button := ui.ButtonBase(c, heading).Height(26).PadX(8).Gap(5).Radius(6).Border(1, tones.lineStrong).
+	button := ui.ButtonBase(heading).Height(26).PadX(8).Gap(5).Radius(6).Border(1, tones.lineStrong).
 		Shrink(1).MinWidth(0).Items(ui.Center).Tooltip(heading).Hover(ui.Look{}.Background(tones.hover))
 	button.Children(func() {
-		ui.Text(c, agentShownName(conversation, setting)).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
-		ui.Icon(c, icons.ChevronDown).Size(11, 11).Color(a.colors.Subtle).Shrink(0)
+		ui.Text(agentShownName(conversation, setting)).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Icon(icons.ChevronDown).Size(11, 11).Color(a.colors.Subtle).Shrink(0)
 	})
 	if button.Clicked() {
-		c.After(func() { conversation.settingsPage = setting.ID })
+		ui.After(func() { conversation.settingsPage = setting.ID })
 	}
 }

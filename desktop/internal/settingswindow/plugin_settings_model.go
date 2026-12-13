@@ -211,18 +211,18 @@ func (p *pluginSettingsForm) take() {
 
 // declare keeps the form's requests alive. The window declares every form it holds in
 // each paint, so leaving a plugin does not cancel its save.
-func (p *pluginSettingsForm) declare(c ui.C) {
+func (p *pluginSettingsForm) declare() {
 	if p.loadEffect == nil {
 		return
 	}
 	if p.loadKey != 0 {
-		ui.Effect(c, p.loadEffect, p.loadKey)
+		ui.Effect(p.loadEffect, p.loadKey)
 	}
 	if p.opKey != 0 {
-		ui.Effect(c, p.opEffect, p.opKey)
+		ui.Effect(p.opEffect, p.opKey)
 	}
 	if p.sources != nil && p.sources.key != 0 {
-		ui.Effect(c, p.sources.effect, p.sources.key)
+		ui.Effect(p.sources.effect, p.sources.key)
 	}
 }
 

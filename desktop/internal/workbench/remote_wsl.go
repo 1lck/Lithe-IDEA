@@ -240,58 +240,69 @@ func remoteWSLRefusalText(language i18n.Language, refusal remoteFieldRefusal) st
 // on the right whether a window has it open.
 func (a *App) remoteWSLRow(row ui.ListRow, language i18n.Language, name string) {
 	r := &a.remote
-	rc := row.C
+
 	small := a.theme.Metrics.FontSizeS
 	row.Element.Height(remoteRowHeight).Items(ui.Center).Gap(9).PadSides(0, 12, 0, 0).Radius(6)
 	if name == r.wsl.selected {
 		row.Element.Background(a.colors.Selection)
 	}
 	// The stripe's room keeps the rows aligned with the saved connections'.
-	ui.Row(rc.Part("stripe")).Width(3).Height(remoteRowHeight - 14).Shrink(0)
-	a.remoteTile(rc.Part("tile"), "", name, "", 26, 10)
-	ui.Column(rc).Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
-		ui.Text(rc, name).Weight(gfx.WeightMedium).Ellipsis().MinWidth(0)
-		ui.Text(rc, i18n.Shared(language, "desktop.remote.wsl.kind")).FontSize(small).Color(a.colors.Subtle).Ellipsis().MinWidth(0)
+	ui.Part("stripe")
+	ui.Row().Width(3).Height(remoteRowHeight - 14).Shrink(0)
+	ui.Part("tile")
+	a.remoteTile("", name, "", 26, 10)
+	ui.Column().Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
+		ui.Text(name).Weight(gfx.WeightMedium).Ellipsis().MinWidth(0)
+		ui.Text(i18n.Shared(language, "desktop.remote.wsl.kind")).FontSize(small).Color(a.colors.Subtle).Ellipsis().MinWidth(0)
 	})
 	if a.remoteWSLWindows(name) > 0 {
-		ui.Row(rc.Part("live")).Shrink(0).Items(ui.Center).Gap(5).Children(func() {
-			a.remoteDot(rc.Part("dot"), a.colors.Success, 6)
-			ui.Text(rc, i18n.Shared(language, "desktop.remote.connectedNow")).FontSize(small).Color(a.colors.Success)
+		ui.Part("live")
+		ui.Row().Shrink(0).Items(ui.Center).Gap(5).Children(func() {
+			ui.Part("dot")
+			a.remoteDot(a.colors.Success, 6)
+			ui.Text(i18n.Shared(language, "desktop.remote.connectedNow")).FontSize(small).Color(a.colors.Success)
 		})
 	}
 }
 
 // remoteWSLPage declares the selected distribution's page: its name, that it opens through
 // wsl.exe on this computer, the account it opens as, and Open Folder.
-func (a *App) remoteWSLPage(c ui.C, language i18n.Language) {
+func (a *App) remoteWSLPage(language i18n.Language) {
 	r := &a.remote
 	name := r.wsl.selected
 	small := a.theme.Metrics.FontSizeS
-	ui.Scroll(c.Part("wsl")).Fill().Children(func() {
-		ui.Column(c).FillWidth().Gap(22).PadSides(20, 24, 24, 24).Children(func() {
-			a.remoteNotices(c)
-			h := c.Part("hero")
-			ui.Row(h).FillWidth().Items(ui.Center).Gap(14).Children(func() {
-				a.remoteTile(h.Part("tile"), "", name, "", remoteHeroTile, 15)
-				ui.Column(h).Grow(1).Basis(0).MinWidth(0).Gap(5).Children(func() {
-					ui.Row(h).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-						ui.Text(h, name).FontSize(16).Weight(gfx.WeightSemibold).Ellipsis().Shrink(1).MinWidth(0)
-						a.remotePill(h.Part("kind"), i18n.Shared(language, "desktop.remote.wsl.heading"), a.colors.Subtle)
+	ui.Part("wsl")
+	ui.Scroll().Fill().Children(func() {
+		ui.Column().FillWidth().Gap(22).PadSides(20, 24, 24, 24).Children(func() {
+			a.remoteNotices()
+			ui.Part("hero")
+			ui.Row().FillWidth().Items(ui.Center).Gap(14).Children(func() {
+				ui.Part("tile")
+				a.remoteTile("", name, "", remoteHeroTile, 15)
+				ui.Column().Grow(1).Basis(0).MinWidth(0).Gap(5).Children(func() {
+					ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+						ui.Text(name).FontSize(16).Weight(gfx.WeightSemibold).Ellipsis().Shrink(1).MinWidth(0)
+						ui.Part("kind")
+						a.remotePill(i18n.Shared(language, "desktop.remote.wsl.heading"), a.colors.Subtle)
 						if windows := a.remoteWSLWindows(name); windows > 0 {
-							a.remoteStatusPill(h.Part("live"), i18n.SharedFormat(language, "desktop.remote.connectedWindows", map[string]string{"count": strconv.Itoa(windows)}), a.colors.Success)
+							ui.Part("live")
+							a.remoteStatusPill(i18n.SharedFormat(language, "desktop.remote.connectedWindows", map[string]string{"count": strconv.Itoa(windows)}), a.colors.Success)
 						}
 					})
 					wsl := r.wsl.connection()
-					ui.Text(h, wsl.Identity()).Mono().FontSize(small).Color(a.colors.Subtle).Ellipsis().MinWidth(0)
+					ui.Text(wsl.Identity()).Mono().FontSize(small).Color(a.colors.Subtle).Ellipsis().MinWidth(0)
 				})
-				if ui.Button(h.Part("open"), i18n.Shared(language, "desktop.remote.openFolder")).Icon(icons.FolderOpen).Shrink(0).Disabled(!r.connectable()).Clicked() {
-					c.After(func() { a.connectRemote("") })
+				ui.Part("open")
+				if ui.Button(i18n.Shared(language, "desktop.remote.openFolder")).Primary().Icon(icons.FolderOpen).Shrink(0).Disabled(!r.connectable()).Clicked() {
+					ui.After(func() { a.connectRemote("") })
 				}
 			})
-			ui.Paragraph(c, i18n.Shared(language, "desktop.remote.wsl.about"), 4).FontSize(small).Color(a.colors.Subtle)
+			ui.Paragraph(i18n.Shared(language, "desktop.remote.wsl.about"), 4).FontSize(small).Color(a.colors.Subtle)
 			label := i18n.Shared(language, "desktop.remote.wsl.user")
-			a.remoteSection(c.Part("account"), label, i18n.Shared(language, "desktop.remote.wsl.userHelp"), nil, func() {
-				ui.TextField(c.Part("user"), &r.wsl.user, label, i18n.Shared(language, "desktop.remote.wsl.userPlaceholder")).
+			ui.Part("account")
+			a.remoteSection(label, i18n.Shared(language, "desktop.remote.wsl.userHelp"), nil, func() {
+				ui.Part("user")
+				ui.TextField(&r.wsl.user, label, i18n.Shared(language, "desktop.remote.wsl.userPlaceholder")).
 					Width(260).Disabled(r.connect != nil || r.browser != nil)
 			})
 		})
@@ -300,13 +311,15 @@ func (a *App) remoteWSLPage(c ui.C, language i18n.Language) {
 
 // remoteEnvironmentFooter declares the buttons under a distribution's or a container's page:
 // Close, and Connect, which lists its folders to choose one.
-func (a *App) remoteEnvironmentFooter(c ui.C, language i18n.Language) {
+func (a *App) remoteEnvironmentFooter(language i18n.Language) {
 	r := &a.remote
-	ui.Spacer(c)
-	if ui.Button(c.Part("close"), i18n.Shared(language, "desktop.remote.close")).Outline().Clicked() {
-		c.After(a.closeRemote)
+	ui.Spacer()
+	ui.Part("close")
+	if ui.Button(i18n.Shared(language, "desktop.remote.close")).Outline().Clicked() {
+		ui.After(a.closeRemote)
 	}
-	if ui.Button(c.Part("connect"), i18n.Shared(language, "desktop.remote.connect")).Disabled(!r.connectable()).Clicked() {
-		c.After(func() { a.connectRemote("") })
+	ui.Part("connect")
+	if ui.Button(i18n.Shared(language, "desktop.remote.connect")).Primary().Disabled(!r.connectable()).Clicked() {
+		ui.After(func() { a.connectRemote("") })
 	}
 }

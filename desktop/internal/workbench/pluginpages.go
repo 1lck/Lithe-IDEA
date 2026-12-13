@@ -55,27 +55,27 @@ func (page *pluginPage) close() {
 }
 
 // pluginWebBody declares a web tool window: the page, or why it cannot be shown.
-func (a *App) pluginWebBody(c ui.C, it item, p *project) {
+func (a *App) pluginWebBody(it item, p *project) {
 	page := a.pluginPage(it, p)
 	if page == nil {
-		a.pluginPageMessage(c, i18n.Shared(a.language(), "desktop.pluginWeb.loading"))
+		a.pluginPageMessage(i18n.Shared(a.language(), "desktop.pluginWeb.loading"))
 		return
 	}
 	page.shown = true
 	if page.view == nil {
-		a.pluginPageMessage(c, i18n.SharedFormat(a.language(), "desktop.pluginWeb.unavailable", map[string]string{"reason": page.failure}))
+		a.pluginPageMessage(i18n.SharedFormat(a.language(), "desktop.pluginWeb.unavailable", map[string]string{"reason": page.failure}))
 		return
 	}
 	if page.colors != a.colors {
 		page.colors = a.colors
 		page.page.SetTheme(a.pluginPageTheme())
 	}
-	ui.Slot(c).Fill().NativeView(page.view.ID())
+	ui.Slot().Fill().NativeView(page.view.ID())
 }
 
-func (a *App) pluginPageMessage(c ui.C, message string) {
-	ui.Row(c).Fill().Items(ui.Center).PadX(shellContentPad).Children(func() {
-		ui.Paragraph(c, message, 3).Grow(1).TextCenter().Color(a.colors.Subtle)
+func (a *App) pluginPageMessage(message string) {
+	ui.Row().Fill().Items(ui.Center).PadX(shellContentPad).Children(func() {
+		ui.Paragraph(message, 3).Grow(1).TextCenter().Color(a.colors.Subtle)
 	})
 }
 

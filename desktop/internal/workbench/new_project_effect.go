@@ -33,13 +33,13 @@ func newKeyedEffect[T, R any](run func(context.Context, R) (T, error)) *keyedEff
 
 // declare starts the work for key unless it is already running or finished for
 // it. A different key cancels the previous run.
-func (k *keyedEffect[T, R]) declare(c ui.C, key string, req R) {
+func (k *keyedEffect[T, R]) declare(key string, req R) {
 	if !k.set || k.key != key {
 		k.mu.Lock()
 		k.req, k.key, k.set = req, key, true
 		k.mu.Unlock()
 	}
-	ui.Effect(c, k.state, key)
+	ui.Effect(k.state, key)
 }
 
 // take returns a finished result once.

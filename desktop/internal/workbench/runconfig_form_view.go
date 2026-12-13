@@ -264,7 +264,7 @@ func visibleRunConfigField(field core.RunEditorField, values map[string]json.Raw
 // drawRunConfigFormFields declares the header row, then every other field that shows for the
 // edited values, and last the Before Launch section, which spans the form as IDEA's does. A
 // wrong value's reason sits under its field; one for a field not drawn sits at the end.
-func (a *App) drawRunConfigFormFields(c ui.C, p *project, f *runConfigForm, ready bool) {
+func (a *App) drawRunConfigFormFields(p *project, f *runConfigForm, ready bool) {
 	if f.fields == nil {
 		return
 	}
@@ -287,63 +287,66 @@ func (a *App) drawRunConfigFormFields(c ui.C, p *project, f *runConfigForm, read
 		}
 	}
 	if len(header) > 0 {
-		ui.Row(c.Part("header")).FillWidth().Items(ui.Center).Gap(12).Children(func() {
+		ui.Part("header")
+		ui.Row().FillWidth().Items(ui.Center).Gap(12).Children(func() {
 			for _, field := range header {
-				a.drawRunConfigFormHeaderField(c.Key(field.ID), p, f, field, ready)
+				ui.Key(field.ID)
+				a.drawRunConfigFormHeaderField(p, f, field, ready)
 			}
 		})
 		for _, field := range header {
-			a.drawRunConfigFormError(c, f, field.ID, 0)
+			a.drawRunConfigFormError(f, field.ID, 0)
 		}
-		ui.Divider(c)
+		ui.Divider()
 	}
 	for _, field := range body {
-		a.drawRunConfigFormField(c.Key(field.ID), p, f, field, ready)
+		ui.Key(field.ID)
+		a.drawRunConfigFormField(p, f, field, ready)
 	}
 	for _, field := range sections {
-		k := c.Key(field.ID)
+		ui.Key(field.ID)
 		title, _ := runConfigFieldTitle(language, field)
-		ui.Column(k).FillWidth().Gap(4).Children(func() {
-			a.drawRunConfigBeforeLaunch(k, p, f.beforeLaunch, title, runConfigFieldHelp(language, f.kind.provider, field), field.Candidates, field.Tasks, ready, func() { a.runConfigFormEdited(p, f) })
-			a.drawRunConfigFormError(c, f, field.ID, 0)
+		ui.Column().FillWidth().Gap(4).Children(func() {
+			a.drawRunConfigBeforeLaunch(p, f.beforeLaunch, title, runConfigFieldHelp(language, f.kind.provider, field), field.Candidates, field.Tasks, ready, func() { a.runConfigFormEdited(p, f) })
+			a.drawRunConfigFormError(f, field.ID, 0)
 		})
 	}
 	for _, wrong := range f.fields {
 		if !drawn[wrong.ID] {
-			a.drawRunConfigFormError(c, f, wrong.ID, 0)
+			a.drawRunConfigFormError(f, wrong.ID, 0)
 		}
 	}
 }
 
 // drawRunConfigFormHeaderField declares a field of the top row: the name grows, a checkbox
 // keeps its size.
-func (a *App) drawRunConfigFormHeaderField(c ui.C, p *project, f *runConfigForm, field core.RunEditorField, ready bool) {
+func (a *App) drawRunConfigFormHeaderField(p *project, f *runConfigForm, field core.RunEditorField, ready bool) {
 	language := a.language()
 	label, _ := runConfigFieldTitle(language, field)
 	if field.Kind == runFieldCheckbox {
-		ui.Row(c).Shrink(0).Items(ui.Center).Gap(4).Children(func() {
-			if ui.Checkbox(c, f.flags[field.ID], label).Disabled(!ready).Changed() {
-				c.After(func() { a.runConfigFormEdited(p, f) })
+		ui.Row().Shrink(0).Items(ui.Center).Gap(4).Children(func() {
+			if ui.Checkbox(f.flags[field.ID], label).Disabled(!ready).Changed() {
+				ui.After(func() { a.runConfigFormEdited(p, f) })
 			}
-			a.runConfigFormHelp(c, language, f.kind.provider, field)
+			a.runConfigFormHelp(language, f.kind.provider, field)
 		})
 		return
 	}
-	ui.Row(c).Grow(1).MinWidth(0).Items(ui.Center).Gap(8).Children(func() {
-		ui.Text(c, label).Shrink(0)
-		a.drawRunConfigFormControl(c, p, f, field, label, ready)
+	ui.Row().Grow(1).MinWidth(0).Items(ui.Center).Gap(8).Children(func() {
+		ui.Text(label).Shrink(0)
+		a.drawRunConfigFormControl(p, f, field, label, ready)
 	})
 }
 
 // drawRunConfigFormField declares one field as a row: its title and ⓘ in the title column,
 // its control beside them, and the reason a saved value was wrong under it. A checkbox
 // carries its own title in the control column.
-func (a *App) drawRunConfigFormField(c ui.C, p *project, f *runConfigForm, field core.RunEditorField, ready bool) {
+func (a *App) drawRunConfigFormField(p *project, f *runConfigForm, field core.RunEditorField, ready bool) {
 	language := a.language()
 	label, _ := runConfigFieldTitle(language, field)
 	tall := field.Kind == runFieldMultilineText || field.Kind == runFieldEnvironment
-	ui.Column(c).FillWidth().Gap(4).Children(func() {
-		row := ui.Row(c).FillWidth().Gap(12)
+	ui.Column().FillWidth().Gap(4).Children(func() {
+		row := ui.Row().FillWidth().Gap(12)
 		if tall {
 			row = row.Items(ui.Start)
 		} else {
@@ -353,42 +356,43 @@ func (a *App) drawRunConfigFormField(c ui.C, p *project, f *runConfigForm, field
 		// its top.
 		titleHeight := float32(28)
 		if field.Kind == runFieldMultilineText {
-			titleHeight = runConfigTextAreaHeight(c.Theme(), 1)
+			titleHeight = runConfigTextAreaHeight(ui.PageTheme(), 1)
 		}
 		row.Children(func() {
-			ui.Row(c.Part("title")).Width(runConfigFormLabelWidth).MinHeight(titleHeight).Shrink(0).Items(ui.Center).Gap(4).Children(func() {
+			ui.Part("title")
+			ui.Row().Width(runConfigFormLabelWidth).MinHeight(titleHeight).Shrink(0).Items(ui.Center).Gap(4).Children(func() {
 				if field.Kind != runFieldCheckbox {
-					ui.Text(c, label).Ellipsis().Shrink(1).MinWidth(0)
-					a.runConfigFormHelp(c, language, f.kind.provider, field)
+					ui.Text(label).Ellipsis().Shrink(1).MinWidth(0)
+					a.runConfigFormHelp(language, f.kind.provider, field)
 				}
 			})
 			if field.Kind == runFieldCheckbox {
-				ui.Row(c).Grow(1).Items(ui.Center).Gap(4).Children(func() {
-					if ui.Checkbox(c, f.flags[field.ID], label).Disabled(!ready).Changed() {
-						c.After(func() { a.runConfigFormEdited(p, f) })
+				ui.Row().Grow(1).Items(ui.Center).Gap(4).Children(func() {
+					if ui.Checkbox(f.flags[field.ID], label).Disabled(!ready).Changed() {
+						ui.After(func() { a.runConfigFormEdited(p, f) })
 					}
-					a.runConfigFormHelp(c, language, f.kind.provider, field)
+					a.runConfigFormHelp(language, f.kind.provider, field)
 				})
 				return
 			}
-			a.drawRunConfigFormControl(c, p, f, field, label, ready)
+			a.drawRunConfigFormControl(p, f, field, label, ready)
 		})
-		a.drawRunConfigFormError(c, f, field.ID, runConfigFormLabelWidth+12)
+		a.drawRunConfigFormError(f, field.ID, runConfigFormLabelWidth+12)
 	})
 }
 
 // drawRunConfigFormControl declares the control of a field by its kind, with the placeholder
 // runConfigFieldPlaceholder gives it.
-func (a *App) drawRunConfigFormControl(c ui.C, p *project, f *runConfigForm, field core.RunEditorField, label string, ready bool) {
+func (a *App) drawRunConfigFormControl(p *project, f *runConfigForm, field core.RunEditorField, label string, ready bool) {
 	language := a.language()
 	placeholder := runConfigFieldPlaceholder(language, field)
-	edited := func() { a.markRunConfigFormEdited(c, p, f) }
+	edited := func() { a.markRunConfigFormEdited(p, f) }
 	switch field.Kind {
 	case runFieldEnvironment:
-		a.drawRunConfigVariables(c, p, f, ready)
+		a.drawRunConfigVariables(p, f, ready)
 	case runFieldChoice:
 		options := field.Options
-		if ui.Choice(c, f.texts[field.ID], options, func(option string) string {
+		if ui.Choice(f.texts[field.ID], options, func(option string) string {
 			name, _ := runConfigOptionTitle(language, field, option)
 			return name
 		}).Disabled(!ready).Changed() {
@@ -398,27 +402,27 @@ func (a *App) drawRunConfigFormControl(c ui.C, p *project, f *runConfigForm, fie
 		// The field is declared first: that brings the text up to what was just typed, and the
 		// field is sized by it in the same paint. MinHeight replaces the textarea's own minimum
 		// of several rows, so one row is one row.
-		box := ui.TextArea(c, f.texts[field.ID], label, placeholder)
+		box := ui.TextArea(f.texts[field.ID], label, placeholder)
 		area := f.textArea(field.ID)
-		height := runConfigTextAreaHeight(c.Theme(), area.rows(c, *f.texts[field.ID]))
+		height := runConfigTextAreaHeight(ui.PageTheme(), area.rows(*f.texts[field.ID]))
 		if box.Grow(1).MinWidth(0).MinHeight(height).Height(height).Draw(area.hook).Disabled(!ready).Changed() {
 			edited()
 		}
 	case runFieldFile, runFieldExecutable, runFieldDirectory:
 		// A program Core names a shell family for is chosen from the installed shells.
-		if field.Kind == runFieldExecutable && a.drawRunConfigShellPicker(c, p, f, field, label, ready) {
+		if field.Kind == runFieldExecutable && a.drawRunConfigShellPicker(p, f, field, label, ready) {
 			return
 		}
-		box := ui.TextField(c, f.texts[field.ID], label, placeholder).Grow(1).MinWidth(0).Disabled(!ready).
+		box := ui.TextField(f.texts[field.ID], label, placeholder).Grow(1).MinWidth(0).Disabled(!ready).
 			Action(icons.FolderOpen, i18n.Shared(language, "desktop.runConfig.browse"))
 		if box.Changed() {
 			edited()
 		}
 		if box.ActionClicked() {
-			c.After(func() { a.browseRunConfigField(p, f, field, label) })
+			ui.After(func() { a.browseRunConfigField(p, f, field, label) })
 		}
 	default:
-		if ui.TextField(c, f.texts[field.ID], label, placeholder).Grow(1).MinWidth(0).Disabled(!ready).Changed() {
+		if ui.TextField(f.texts[field.ID], label, placeholder).Grow(1).MinWidth(0).Disabled(!ready).Changed() {
 			edited()
 		}
 	}
@@ -457,10 +461,10 @@ func (f *runConfigForm) textArea(id string) *runConfigTextArea {
 // rows is how many rows value takes in the field, between one and runConfigFormTextRows. A
 // final newline starts a row of its own. Before the field's first paint the lines are counted
 // without wrapping.
-func (area *runConfigTextArea) rows(c ui.C, value string) int {
+func (area *runConfigTextArea) rows(value string) int {
 	rows := strings.Count(value, "\n") + 1
-	if canvas := c.Canvas(); canvas != nil && area.width > 0 {
-		rows = area.layout.RowCount(canvas, *c.Theme(), value, area.width, false)
+	if canvas := ui.Canvas(); canvas != nil && area.width > 0 {
+		rows = area.layout.RowCount(canvas, *ui.PageTheme(), value, area.width, false)
 	}
 	return min(max(rows, 1), runConfigFormTextRows)
 }
@@ -474,29 +478,34 @@ func runConfigTextAreaHeight(theme *ui.Theme, rows int) float32 {
 
 // drawRunConfigVariables declares the environment variable rows, each a name, a value and its
 // remove button, and the button that adds a row.
-func (a *App) drawRunConfigVariables(c ui.C, p *project, f *runConfigForm, ready bool) {
+func (a *App) drawRunConfigVariables(p *project, f *runConfigForm, ready bool) {
 	language := a.language()
 	nameLabel, valueLabel := i18n.Shared(language, "desktop.runConfig.variableName"), i18n.Shared(language, "desktop.runConfig.variableValue")
-	ui.Column(c.Part("variables")).Grow(1).MinWidth(0).Gap(6).Children(func() {
+	ui.Part("variables")
+	ui.Column().Grow(1).MinWidth(0).Gap(6).Children(func() {
 		for index, variable := range f.environment {
-			k := c.KeyInt(index)
-			ui.Row(k).FillWidth().Items(ui.Center).Gap(6).Children(func() {
-				if ui.TextField(k.Part("name"), &variable.name, nameLabel, nameLabel).Width(runConfigFormVariableNameWidth).Shrink(0).Disabled(!ready).Changed() {
-					a.markRunConfigFormEdited(c, p, f)
+			ui.KeyInt(index)
+			ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
+				ui.Part("name")
+				if ui.TextField(&variable.name, nameLabel, nameLabel).Width(runConfigFormVariableNameWidth).Shrink(0).Disabled(!ready).Changed() {
+					a.markRunConfigFormEdited(p, f)
 				}
-				if ui.TextField(k.Part("value"), &variable.value, valueLabel, valueLabel).Grow(1).MinWidth(0).Disabled(!ready).Changed() {
-					a.markRunConfigFormEdited(c, p, f)
+				ui.Part("value")
+				if ui.TextField(&variable.value, valueLabel, valueLabel).Grow(1).MinWidth(0).Disabled(!ready).Changed() {
+					a.markRunConfigFormEdited(p, f)
 				}
-				if a.gitIconButton(k.Part("remove"), i18n.Shared(language, "desktop.runConfig.variableRemove"), icons.Trash2, false, !ready) {
-					c.After(func() {
+				ui.Part("remove")
+				if a.gitIconButton(i18n.Shared(language, "desktop.runConfig.variableRemove"), icons.Trash2, false, !ready) {
+					ui.After(func() {
 						f.environment = removeRunConfigVariable(f.environment, variable)
 						a.runConfigFormEdited(p, f)
 					})
 				}
 			})
 		}
-		if ui.Button(c.Part("add"), i18n.Shared(language, "desktop.runConfig.variableAdd")).Icon(icons.Plus).Ghost().Disabled(!ready).Clicked() {
-			c.After(func() {
+		ui.Part("add")
+		if ui.Button(i18n.Shared(language, "desktop.runConfig.variableAdd")).Icon(icons.Plus).Ghost().Disabled(!ready).Clicked() {
+			ui.After(func() {
 				f.environment = append(f.environment, &runConfigVariable{})
 				f.dirty = true
 			})
@@ -507,9 +516,9 @@ func (a *App) drawRunConfigVariables(c ui.C, p *project, f *runConfigForm, ready
 // markRunConfigFormEdited marks the form edited after an input-pass TextField/TextArea
 // Changed() event (where c.After is ignored because no click/pointer pass is active) and
 // requests one repaint so the dialog buttons and tree update immediately.
-func (a *App) markRunConfigFormEdited(c ui.C, p *project, f *runConfigForm) {
+func (a *App) markRunConfigFormEdited(p *project, f *runConfigForm) {
 	a.runConfigFormEdited(p, f)
-	if canvas := c.Canvas(); canvas != nil {
+	if canvas := ui.Canvas(); canvas != nil {
 		canvas.RequestFrame()
 	}
 }
@@ -526,21 +535,23 @@ func removeRunConfigVariable(rows []*runConfigVariable, row *runConfigVariable) 
 }
 
 // runConfigFormHelp declares the ⓘ of a field that has a tip.
-func (a *App) runConfigFormHelp(c ui.C, language i18n.Language, provider string, field core.RunEditorField) {
+func (a *App) runConfigFormHelp(language i18n.Language, provider string, field core.RunEditorField) {
 	if help := runConfigFieldHelp(language, provider, field); help != "" {
-		ui.Button(c.Part("help"), i18n.Shared(language, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().
+		ui.Part("help")
+		ui.Button(i18n.Shared(language, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().
 			Size(18, 18).Shrink(0).Tooltip(help).TooltipOn(ui.TooltipRight)
 	}
 }
 
 // drawRunConfigFormError declares the reason the last save found field's value wrong, indented
 // under its control.
-func (a *App) drawRunConfigFormError(c ui.C, f *runConfigForm, field string, indent float32) {
+func (a *App) drawRunConfigFormError(f *runConfigForm, field string, indent float32) {
 	code, ok := f.errors[field]
 	if !ok {
 		return
 	}
-	ui.Row(c.Key("error:"+field)).FillWidth().PadSides(0, 0, 0, indent).Children(func() {
-		ui.Paragraph(c, runConfigFieldError(a.language(), code), 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
+	ui.Key("error:" + field)
+	ui.Row().FillWidth().PadSides(0, 0, 0, indent).Children(func() {
+		ui.Paragraph(runConfigFieldError(a.language(), code), 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 	})
 }

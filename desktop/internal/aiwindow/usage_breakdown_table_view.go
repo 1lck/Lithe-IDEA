@@ -51,8 +51,8 @@ const groupNameWidth = 150
 
 // pageWidth is the width of the content of a page: the window less the sidebar and the page's
 // padding, and no more than the design's widest.
-func (w *window) pageWidth(c ui.C) float32 {
-	return pageWidthOf(c.Bounds().Width, w.side.split.Pos, w.side.hidden)
+func (w *window) pageWidth() float32 {
+	return pageWidthOf(ui.PageBounds().Width, w.side.split.Pos, w.side.hidden)
 }
 
 // pageWidthOf is pageWidth for a window width wide with a sidebar side wide and its divider, or with
@@ -119,41 +119,47 @@ func (w *window) groupColumnName(column groupColumn) string {
 // input, output and cache reads, its requests and the failed ones, its cost, speed and cache hits,
 // and its share, each group in the color of its bars. A click on a row narrows the page to the group,
 // as one on the list's card does. beside says the speeds of the models stand beside the table.
-func (w *window) breakdownTable(c ui.C, o *overviewModel, beside bool) {
+func (w *window) breakdownTable(o *overviewModel, beside bool) {
 	p := &w.pal
 	u := &w.model.usage
-	room := w.pageWidth(c) - 2
+	room := w.pageWidth() - 2
 	if beside {
 		room -= breakdownListWidth + 10
 	}
 	columns := groupColumns(room, o.priced)
 	rows := w.breakdownRows(o)
 	grand := u.tokens(o.totals)
-	card := ui.Column(c).Background(p.card).Border(1, p.line).Radius(12).Clip()
+	card := ui.Column().Background(p.card).Border(1, p.line).Radius(12).Clip()
 	if beside {
 		card = card.Grow(1).Basis(0).MinWidth(0)
 	} else {
 		card = card.FillWidth()
 	}
 	card.Children(func() {
-		w.breakdownHead(c.Part("head"), o)
-		w.rule(c.Part("headRule"))
-		ui.Row(c.Part("columns")).FillWidth().Shrink(0).PadSides(7, 0, 6, 0).Items(ui.Center).Children(func() {
-			w.groupCell(c, 0, true, func() {
-				ui.Text(c, strings.ToUpper(w.splitName(o.split))).FontSize(10.5).Weight(gfx.WeightSemibold).Color(p.muted).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Part("head")
+		w.breakdownHead(o)
+		ui.Part("headRule")
+		w.rule()
+		ui.Part("columns")
+		ui.Row().FillWidth().Shrink(0).PadSides(7, 0, 6, 0).Items(ui.Center).Children(func() {
+			w.groupCell(0, true, func() {
+				ui.Text(strings.ToUpper(w.splitName(o.split))).FontSize(10.5).Weight(gfx.WeightSemibold).Color(p.muted).Ellipsis().Shrink(1).MinWidth(0)
 			})
 			for _, column := range columns {
-				w.groupCell(c.KeyInt(int(column)), column, false, func() {
-					ui.Text(c, strings.ToUpper(w.groupColumnName(column))).FontSize(10.5).Weight(gfx.WeightSemibold).Color(p.muted).Ellipsis().Shrink(1).MinWidth(0)
+				ui.KeyInt(int(column))
+				w.groupCell(column, false, func() {
+					ui.Text(strings.ToUpper(w.groupColumnName(column))).FontSize(10.5).Weight(gfx.WeightSemibold).Color(p.muted).Ellipsis().Shrink(1).MinWidth(0)
 				})
 			}
 		})
 		var keys rowkey.Keys
 		for _, row := range rows {
-			w.rule(c)
-			w.groupRow(c.Key(keys.Next(row.rowName())), row, o, columns, grand)
+			w.rule()
+			ui.Key(keys.Next(row.rowName()))
+			w.groupRow(row, o, columns, grand)
 		}
-		w.breakdownMore(c.Part("more"), o)
+		ui.Part("more")
+		w.breakdownMore(o)
 	})
 }
 
@@ -161,8 +167,8 @@ func (w *window) breakdownTable(c ui.C, o *overviewModel, beside bool) {
 // left, the others have the width of their column and align to the end. The cells have no key: a row
 // that is a button does not scope the names of what is in it, so a key there would meet the keys of the
 // rows, and the cells of a row are the same ones in the same order in every paint.
-func (w *window) groupCell(c ui.C, column groupColumn, name bool, content func()) {
-	box := ui.Row(c).PadX(9).Gap(6).Items(ui.Center).MinWidth(0)
+func (w *window) groupCell(column groupColumn, name bool, content func()) {
+	box := ui.Row().PadX(9).Gap(6).Items(ui.Center).MinWidth(0)
 	if name {
 		box.Grow(1).Shrink(1).Basis(groupNameWidth).Children(content)
 		return
@@ -172,23 +178,24 @@ func (w *window) groupCell(c ui.C, column groupColumn, name bool, content func()
 
 // groupRow is a group of the table. A row of one group narrows the page to it when clicked and shows
 // every group again when clicked once more; the row that folds several groups is not clickable.
-func (w *window) groupRow(c ui.C, row listRow, o *overviewModel, columns []groupColumn, grand uint64) {
+func (w *window) groupRow(row listRow, o *overviewModel, columns []groupColumn, grand uint64) {
 	p := &w.pal
 	u := &w.model.usage
 	body := func() {
-		w.groupCell(c, 0, true, func() {
-			ui.Row(c.Part("dot")).Size(8, 8).Shrink(0).Radius(2).Background(row.color)
-			ui.Text(c, row.name).FontSize(12.5).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
+		w.groupCell(0, true, func() {
+			ui.Part("dot")
+			ui.Row().Size(8, 8).Shrink(0).Radius(2).Background(row.color)
+			ui.Text(row.name).FontSize(12.5).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
 		})
 		for _, column := range columns {
-			w.groupCell(c, column, false, func() { w.groupFigure(c, column, row.summary, row.color, grand) })
+			w.groupCell(column, false, func() { w.groupFigure(column, row.summary, row.color, grand) })
 		}
 	}
 	if !row.single {
-		ui.Row(c).FillWidth().Height(32).Shrink(0).Items(ui.Center).Children(body)
+		ui.Row().FillWidth().Height(32).Shrink(0).Items(ui.Center).Children(body)
 		return
 	}
-	button := ui.ButtonBase(c, row.name).FillWidth().Height(32).Shrink(0).Items(ui.Center).
+	button := ui.ButtonBase(row.name).FillWidth().Height(32).Shrink(0).Items(ui.Center).
 		Hover(ui.Look{}.Background(p.card2)).Pressed(ui.Look{}.Background(p.pill)).Focus(w.focusRing()).
 		Tooltip(i18n.Shared(w.lang, "desktop.aiWindow.usage.pickHint"))
 	if u.filter.holds(row.key, o.split) {
@@ -197,20 +204,20 @@ func (w *window) groupRow(c ui.C, row listRow, o *overviewModel, columns []group
 	button.Children(body)
 	if button.Clicked() {
 		key, split := row.key, o.split
-		c.After(func() { w.model.toggleGroup(key, split) })
+		ui.After(func() { w.model.toggleGroup(key, split) })
 	}
 }
 
 // groupFigure is what a group has in a column. A figure that the group has no value for is a dash.
-func (w *window) groupFigure(c ui.C, column groupColumn, s agents.Summary, color gfx.Color, grand uint64) {
+func (w *window) groupFigure(column groupColumn, s agents.Summary, color gfx.Color, grand uint64) {
 	p := &w.pal
 	u := &w.model.usage
 	t := sums(s.Tokens)
-	plain := func(text string) { ui.Text(c, text).FontSize(12).Color(p.fg2).Shrink(0) }
-	dash := func() { ui.Text(c, "—").FontSize(12).Color(p.faint).Shrink(0) }
+	plain := func(text string) { ui.Text(text).FontSize(12).Color(p.fg2).Shrink(0) }
+	dash := func() { ui.Text("—").FontSize(12).Color(p.faint).Shrink(0) }
 	switch column {
 	case groupTokens:
-		ui.Text(c, compact(u.tokens(t))).FontSize(12).Weight(gfx.WeightSemibold).Color(p.fg).Shrink(0)
+		ui.Text(compact(u.tokens(t))).FontSize(12).Weight(gfx.WeightSemibold).Color(p.fg).Shrink(0)
 	case groupInput:
 		if u.excludeCache {
 			plain(compact(t.input))
@@ -228,13 +235,13 @@ func (w *window) groupFigure(c ui.C, column groupColumn, s agents.Summary, color
 			dash()
 			return
 		}
-		ui.Text(c, count(s.FailedCalls)).FontSize(12).Color(p.red).Shrink(0)
+		ui.Text(count(s.FailedCalls)).FontSize(12).Color(p.red).Shrink(0)
 	case groupCost:
 		if !hasPrice(s) {
 			dash()
 			return
 		}
-		ui.Text(c, w.money(s.Cost.USD)).FontSize(12).Weight(gfx.WeightMedium).Color(p.green).Shrink(0)
+		ui.Text(w.money(s.Cost.USD)).FontSize(12).Weight(gfx.WeightMedium).Color(p.green).Shrink(0)
 	case groupSpeed:
 		if s.Speed == nil || s.Speed.Calls == 0 {
 			dash()
@@ -252,9 +259,11 @@ func (w *window) groupFigure(c ui.C, column groupColumn, s agents.Summary, color
 		if grand > 0 {
 			share = float64(u.tokens(t)) / float64(grand)
 		}
-		ui.Row(c.Part("bar")).Grow(1).Basis(0).MinWidth(0).Children(func() {
-			w.shareBar(c.Part("share"), share, color, 4)
+		ui.Part("bar")
+		ui.Row().Grow(1).Basis(0).MinWidth(0).Children(func() {
+			ui.Part("share")
+			w.shareBar(share, color, 4)
 		})
-		ui.Text(c, percent(share)).Width(34).Shrink(0).FontSize(11.5).Color(p.muted).TextEnd()
+		ui.Text(percent(share)).Width(34).Shrink(0).FontSize(11.5).Color(p.muted).TextEnd()
 	}
 }
