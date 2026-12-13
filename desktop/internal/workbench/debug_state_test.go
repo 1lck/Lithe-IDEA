@@ -846,6 +846,71 @@ func TestDebugRefreshKeepsSelectionAndDraft(t *testing.T) {
 	}
 }
 
+// The expression fallback must not consume the draft's space after a rejected
+// write at the splitter limit, two levels below the scope.
+func TestDebugRefusedSetValueNarrowPane(t *testing.T) {
+	h, p := pausedDebugSession(t)
+	defer releaseLaunchedDebug(h, p)
+	h.app.setLanguage("en")
+	showNarrowRefusedWrite(t, h, p)
+	v := &p.debug.vars
+	// Row hits start after indentation and disclosure, not at the pane's left edge.
+	row := h.hit(v.tree.RowID(2))
+	width := v.tree.Scroll.ViewportWidth
+	right := row.X + row.Width
+	field, shown := h.findPageHit(h.app.text.Debug.EditValue)
+	submit := h.pageHit(h.app.text.Debug.SetValue)
+	retry := h.pageHit(h.shared("native.setValueAsExpression"))
+	t.Logf("pane=%v row=%+v draft=%q field=%+v submit=%+v expression=%+v", width, row, v.edit.field.Text(), field.Bounds, submit.Bounds, retry.Bounds)
+	if width != 220 || v.edit.node.depth != 2 {
+		t.Fatalf("expected a 220px pane and a nested element, got width %v depth %d", width, v.edit.node.depth)
+	}
+	if !shown || field.Bounds.Width < 36 || v.edit.field.Text() != "42" {
+		t.Fatalf("rejected draft must have room for both digits and padding: %+v", field.Bounds)
+	}
+	for _, hit := range []gfx.Hit{field, submit, retry} {
+		b := hit.Bounds
+		if hit.Disabled || b.Width <= 0 || b.Height <= 0 || b.X < right-width || b.X+b.Width > right {
+			t.Fatalf("%q unreachable within [%v, %v]: %+v", hit.Label, right-width, right, b)
+		}
+	}
+	seq := v.sequence
+	h.sendClick(center(submit.Bounds))
+	awaitStateWithin(t, h, 10*time.Second, "the second rejected Set Value", func() bool {
+		return v.sequence > seq && v.edit.failure != "" && v.writes == 0
+	})
+	seq = v.sequence
+	h.clickNamed(h.shared("native.setValueAsExpression"))
+	if !v.edit.expression || v.edit.field.Text() != "42" || v.edit.failure != "" || v.sequence != seq || h.driver.Snapshot().Focused != h.pageHit(h.app.text.Debug.EditValue).ID {
+		t.Fatal("switching to expression must refocus the retained draft without submitting it")
+	}
+}
+
+func showNarrowRefusedWrite(t *testing.T, h *harness, p *project) {
+	t.Helper()
+	p.panels.debugSplit.Ratio = 1
+	v := &p.debug.vars
+	array := &debugVarNode{name: "boxes", ref: 320, indexed: 2, depth: 1}
+	v.scopes = []*debugVarNode{{name: "Locals", scope: true, ref: 1, expanded: true, container: &debugVarContainer{nodes: []*debugVarNode{array}}}}
+	expandDebugChildren(t, h, p, array)
+	row := array.container.nodes[0]
+	h.redraw()
+	h.settle()
+	h.rightClickNamed(debugVariableLabel(row))
+	h.click(center(h.popupHit(h.shared("native.setValue"))))
+	if err := h.driver.Type("42"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	awaitStateWithin(t, h, 10*time.Second, "the refused nested write", func() bool {
+		return v.edit.node == row && v.edit.failure != "" && !row.writing
+	})
+	h.redraw()
+	h.settle()
+}
+
 // When the adapter refuses Set Value on an element Core can assign, the editor
 // offers Set Value as Expression. The typed text stays and runs only on Enter.
 func TestDebugRefusedSetValueOffersExpression(t *testing.T) {

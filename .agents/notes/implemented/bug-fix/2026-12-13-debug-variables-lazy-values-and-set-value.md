@@ -21,7 +21,7 @@
 
 - 分页参数只用于作用域和报告了子项数量的变量（`loadDebugContainer`）。没有数量的对象一次取回，桌面端每次只生成 100 行，后续页从缓存中取。
 - 延迟行第一次展开时发一次不带过滤和分页的请求。DAP 规定延迟变量的 `variablesReference` 指向“通过另一次 `variables` 请求提供值的变量”，VS Code 的 `evaluateLazy` 也只认恰好一个结果。所以返回唯一一个变量、它本身不再延迟且引用不同时，行保留自己的名称和所在容器，换成该变量的值、类型和引用。返回多个变量时按普通子项显示，这是对不合规适配器的容错。
-- Set Value 把输入原样交给 `setVariable`，由适配器解释文本，宿主不看类型名。Core 为简单下标给出写法（`editSuggestion`）时，菜单另有“按表达式赋值”。用户选择后，编辑框的提交按钮提示完整表达式，回车在当前栈帧求值一次，然后刷新变量。Set Value 被适配器拒绝时，编辑框旁出现“按表达式赋值”按钮。点按钮只切换写法、保留已输入的文字，回车才执行。任何失败都不会自动换另一种写法重试，因为求值可能已经改变了被调试程序。
+- Set Value 把输入原样交给 `setVariable`，由适配器解释文本，宿主不看类型名。Core 为简单下标给出写法（`editSuggestion`）时，菜单另有“按表达式赋值”。用户选择后，编辑框的提交按钮提示完整表达式，回车在当前栈帧求值一次，然后刷新变量。Set Value 被适配器拒绝时，“按表达式赋值”在变量树上方的错误提示下单独显示。在 220 像素宽的面板中，作用域和数组的两级缩进已经占用部分行宽，再把两个按钮放在行内会挤掉草稿和提交按钮。点按钮只切换写法、保留已输入的文字，回车才执行。任何失败都不会自动换另一种写法重试，因为求值可能已经改变了被调试程序。
 - 输入与当前显示值相同时，关闭编辑器，不发请求。VS Code 的变量视图也这样处理（`variablesView.ts` 的 `variable.value !== value`）。
 - 求值后刷新变量和 VS Code 一致（`debugSession.ts` 的 `addReplExpression` 之后调用 `updateViews()`），因为表达式可能改到任何变量。刷新按原路径重开已展开的行、重放已加载的页，不展开延迟行。选中行和行内草稿按名称路径挂回新行，选中行沿用原来的树行标识，键盘焦点不丢。
 - 写入进行中，刷新只做标记（`refreshAfterWrites`），等这一停顿内的写入全部返回后再执行。切换栈帧或停顿结束会清空待处理的响应，旧写入不会改动新的上下文。
@@ -45,7 +45,7 @@
 
 ### 先 `setVariable`，失败后自动改用表达式
 
-可以少一次选择。但表达式可能有副作用，失败后的自动重试会让一次输入执行两种操作。改为由用户在同一行选择“按表达式赋值”，保留已输入的文字。
+可以少一次选择。但表达式可能有副作用，失败后的自动重试会让一次输入执行两种操作。改为由用户主动选择“按表达式赋值”，保留已输入的文字。
 
 ### 刷新只恢复第一页或可见页
 
@@ -67,7 +67,7 @@
 
 ```sh
 ./scripts/desktop/desktop-go.sh test -tags dev -count=1 -timeout=300s ./internal/workbench \
-  -run '^TestDebug(DeferredObject|DeferredValueIgnoresName|NestedReloadAndLazyFallback|LargeUncountedObject|SetValueIgnoresTypeNames|RefusedSetValueOffersExpression|ArrayValueText|StringArrayExpressions|ClearStringArrayElement|ObjectArrayEdit|DirectIndexedEdit|UnchangedValueSkipsWrite|PendingWriteSurvivesEditorReset|WriteOutlivesRefresh|WriteAnsweredAfterFrameSwitch|RefreshRestoresSecondPage|RefreshKeepsSelectionAndDraft)$'
+  -run '^TestDebug(DeferredObject|DeferredValueIgnoresName|NestedReloadAndLazyFallback|LargeUncountedObject|SetValueIgnoresTypeNames|RefusedSetValueOffersExpression|RefusedSetValueNarrowPane|ArrayValueText|StringArrayExpressions|ClearStringArrayElement|ObjectArrayEdit|DirectIndexedEdit|UnchangedValueSkipsWrite|PendingWriteSurvivesEditorReset|WriteOutlivesRefresh|WriteAnsweredAfterFrameSwitch|RefreshRestoresSecondPage|RefreshKeepsSelectionAndDraft)$'
 ```
 
 `TestDebugRefreshKeepsSelectionAndDraft` 会记录每次刷新的 `variables` 请求数和耗时。请求数不是 6 时用例失败。

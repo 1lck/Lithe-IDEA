@@ -42,6 +42,9 @@ func TestVisualDebugVariables(t *testing.T) {
 				h.popupHit(h.shared("native.setValue"))
 				h.popupHit(h.shared("native.setValueAsExpression"))
 			}},
+			{"narrow-refused", 0, func(t *testing.T, h *harness, p *project, _ *debugVarNode) {
+				showNarrowRefusedWrite(t, h, p)
+			}},
 			{"set-value-refused", 320, func(t *testing.T, h *harness, p *project, scope *debugVarNode) {
 				v := &p.debug.vars
 				row := scope.container.nodes[0]
@@ -110,8 +113,10 @@ func TestVisualDebugVariables(t *testing.T) {
 				})
 				defer releaseLaunchedDebug(h, p)
 				scope := &debugVarNode{name: "Locals", scope: true, ref: scene.ref}
-				p.debug.vars.scopes = []*debugVarNode{scope}
-				expandDebugChildren(t, h, p, scope)
+				if scene.ref > 0 {
+					p.debug.vars.scopes = []*debugVarNode{scope}
+					expandDebugChildren(t, h, p, scope)
+				}
 				scene.show(t, h, p, scope)
 				if err := h.driver.Move(440, 440); err != nil {
 					t.Fatal(err)

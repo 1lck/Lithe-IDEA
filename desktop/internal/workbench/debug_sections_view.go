@@ -125,8 +125,24 @@ func (a *App) debugVariablesView(p *project) {
 	a.debugEvaluateField(p)
 	a.debugExceptionInfo(p)
 	a.debugWatchView(p)
-	if failure := p.debug.vars.edit.failure; failure != "" {
-		ui.Text(failure).Color(a.theme.Danger).FillWidth().Ellipsis()
+	if e := &v.edit; e.failure != "" {
+		ui.Text(e.failure).Color(a.theme.Danger).FillWidth().Shrink(0).Ellipsis()
+		// Keep the optional action out of the indented row so the draft and Set still fit.
+		if node := e.node; !v.json && !e.expression && canEditDebugVariable(d, node) && !node.writing && node.editSuggestion[0] != "" {
+			ui.Row().FillWidth().Shrink(0).Children(func() {
+				retry := ui.Button(i18n.Shared(a.language(), "native.setValueAsExpression")).Small().Shrink(0)
+				if expr := node.indexedExpression(e.field.Text()); expr != "" {
+					retry.Tooltip(expr)
+				}
+				if retry.Clicked() {
+					ui.After(func() {
+						if e.node == node {
+							e.expression, e.focus, e.failure = true, true, ""
+						}
+					})
+				}
+			})
+		}
 	}
 	if v.registersScope() != nil || v.failure != "" {
 		ui.Row().FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
@@ -277,22 +293,7 @@ func (a *App) debugVariableEdit(p *project) {
 		*e = debugVariableEdit{}
 		return gfx.EventResult{Handled: true, Repaint: true}
 	})
-	if !e.expression && e.failure != "" && node.editSuggestion[0] != "" && !node.writing {
-		// The adapter refused the text. Offer Core's indexed assignment as an
-		// explicit choice; the typed text stays, and nothing runs until Enter.
-		retry := ui.Button(i18n.Shared(a.language(), "native.setValueAsExpression")).Small()
-		if expr := node.indexedExpression(e.field.Text()); expr != "" {
-			retry.Tooltip(expr)
-		}
-		if retry.Clicked() {
-			ui.After(func() {
-				if e.node == node {
-					e.expression, e.focus, e.failure = true, true, ""
-				}
-			})
-		}
-	}
-	submit := ui.Button(t.SetValue).Small().Disabled(node.writing)
+	submit := ui.Button(t.SetValue).Small().Shrink(0).Disabled(node.writing)
 	if e.failure != "" {
 		submit.Tooltip(e.failure)
 	} else if expr := e.node.indexedExpression(e.field.Text()); e.expression && expr != "" {
