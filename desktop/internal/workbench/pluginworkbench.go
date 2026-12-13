@@ -390,7 +390,11 @@ func (w pluginWorkbench) Open(ctx context.Context, root string, request pluginse
 		if err != nil {
 			return struct{}{}, err
 		}
-		info, statErr := os.Stat(request.Path)
+		if request.Path == "" {
+			return struct{}{}, hostError(pluginservice.CodeNotFound, "The file does not exist.")
+		}
+		path := filepath.Clean(request.Path)
+		info, statErr := os.Stat(path)
 		switch {
 		case statErr != nil:
 			return struct{}{}, hostError(pluginservice.CodeNotFound, "The file does not exist.")
@@ -418,7 +422,7 @@ func (w pluginWorkbench) Open(ctx context.Context, root string, request pluginse
 				WindowIsForeground: true, AppliedSelection: applied,
 			}}
 		}
-		if d := p.docs.byPath(request.Path); d != nil {
+		if d := p.docs.byPath(path); d != nil {
 			if !request.Background {
 				a.selectDocument(p, d.id)
 			}
@@ -428,8 +432,8 @@ func (w pluginWorkbench) Open(ctx context.Context, root string, request pluginse
 		if p.docs.openWaiters == nil {
 			p.docs.openWaiters = make(map[string][]func(*document, error))
 		}
-		p.docs.openWaiters[request.Path] = append(p.docs.openWaiters[request.Path], func(d *document, openErr error) { finish(d, openErr, false) })
-		a.openFile(p, request.Path)
+		p.docs.openWaiters[path] = append(p.docs.openWaiters[path], func(d *document, openErr error) { finish(d, openErr, false) })
+		a.openFile(p, path)
 		return struct{}{}, nil
 	})
 	if err != nil {
