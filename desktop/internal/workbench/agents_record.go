@@ -102,6 +102,7 @@ func (a *App) openHistoryInEditor(p *project, session agents.RecordedSession) {
 		return
 	}
 	if existing := a.findSessionConversation(session.PluginID, session.AgentID, session.SessionID); existing != nil {
+		existing.historyOpen, existing.historyPanel = false, nil
 		a.openAgentTab(p, existing)
 		return
 	}
@@ -128,6 +129,7 @@ func (a *App) openHistoryHitInEditor(p *project, hit agents.SearchHit) {
 		a.readHitRecord(p, record)
 		return
 	}
+	existing.historyOpen, existing.historyPanel = false, nil
 	a.openAgentTab(p, existing)
 	if existing.isDormantHistory() && !existing.continuing {
 		// A reader not resumed yet reads again from the match, as a tab opened at it does; what
@@ -598,7 +600,14 @@ func (a *App) agentRecordBanner(c ui.C, p *project, record *agentRecord, lang i1
 				ui.Text(c, backText).FontSize(11).Weight(gfx.WeightMedium).Color(t.textSecondary).StateFrom(back).Hover(ui.Look{}.Color(t.textPrimary))
 			})
 			if back.Clicked() {
-				c.After(a.closeRecord)
+				c.After(func() {
+					if conversation.tab != 0 {
+						conversation.historyOpen = true
+						a.wantAgentHistory(p)
+						return
+					}
+					a.closeRecord()
+				})
 			}
 			status := i18n.Shared(lang, "desktop.agents.record.readOnlyPreview")
 			if record.warming {
@@ -776,7 +785,14 @@ func (a *App) agentRecordEdge(c ui.C, p *project, record *agentRecord, before bo
 			}
 			ui.Wrap(c, i18n.Shared(lang, "desktop.agents.record.changed")).FontSize(small).Color(a.colors.Warning).TextCenter()
 			if ui.Button(c.Key("refresh"), i18n.Shared(lang, "desktop.agents.history.refresh")).Outline().Clicked() {
-				c.After(func() { a.refreshRecordHistory(p) })
+				c.After(func() {
+					if record.viewer && record.conversation.tab != 0 {
+						record.conversation.historyOpen = true
+						a.refreshAgentHistory(p)
+						return
+					}
+					a.refreshRecordHistory(p)
+				})
 			}
 			return
 		case record.tooLong:

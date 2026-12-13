@@ -283,3 +283,100 @@ func TestAgentInspectorTogglesPerSurface(t *testing.T) {
 		t.Fatalf("closing one surface's inspector: sidebar=%v tab=%v, want the other still open", first, second)
 	}
 }
+
+func TestAgentHistoryTogglesPerSurface(t *testing.T) {
+	sidebar := sampleAgentConversation()
+	sidebar.agent.ReadsSessions, sidebar.agent.MayReadSessions = true, true
+	h, fake := showAgentConversationWith(t, sidebar)
+	fake.mu.Lock()
+	fake.answers = resumeHistoryAnswers()
+	fake.mu.Unlock()
+	if err := h.driver.Resize(1440, 900); err != nil {
+		t.Fatal(err)
+	}
+	tab := liveConversation("agent-2")
+	tab.agent = sidebar.agent
+	p := h.app.project
+	h.app.agentsView.conversations = append(h.app.agentsView.conversations, tab)
+	h.app.openAgentTab(p, tab)
+	h.redraw()
+	h.settle()
+
+	// Each surface's header has its own History button; the History list shares its label.
+	label := i18n.Shared(h.app.language(), "desktop.agents.history")
+	toggles := func() []gfx.Point {
+		var at []gfx.Point
+		for _, hit := range h.driver.Snapshot().Hits {
+			if hit.Label == label && !hit.IsLabel && hit.Bounds.Height <= agentHeaderButtonSize {
+				at = append(at, center(hit.Bounds))
+			}
+		}
+		if len(at) != 2 {
+			t.Fatalf("history toggles = %d, want one in the tool window and one in the tab", len(at))
+		}
+		return at
+	}
+	open := func() (bool, bool) { return h.app.agentsView.tab == agentsTabHistory, tab.historyOpen }
+
+	h.click(toggles()[0])
+	h.settle()
+	first, second := open()
+	if first == second {
+		t.Fatalf("one toggle opened History sidebar=%v tab=%v, want only its own surface", first, second)
+	}
+	h.click(toggles()[1])
+	h.settle()
+	if first, second = open(); !first || !second {
+		t.Fatalf("after both toggles: sidebar=%v tab=%v, want both on History", first, second)
+	}
+	h.settleUntil("both history lists", func() bool {
+		return tab.historyPanel != nil && len(tab.historyPanel.sessions) == 1 && len(h.app.agentsView.history.sessions) == 1
+	})
+	var fields []gfx.Point
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Label == i18n.Shared(h.app.language(), "desktop.agents.history.search") && !hit.IsLabel {
+			fields = append(fields, center(hit.Bounds))
+		}
+	}
+	if len(fields) != 2 {
+		t.Fatalf("history search fields = %d, want 2", len(fields))
+	}
+	for i, text := range []string{"first", "second"} {
+		h.click(fields[i])
+		if err := h.driver.Type(text); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+	}
+	side := &h.app.agentsView.history
+	if side.query == tab.historyPanel.query || side.query == "" || tab.historyPanel.query == "" {
+		t.Fatalf("history queries sidebar=%q tab=%q", side.query, tab.historyPanel.query)
+	}
+	// A sidebar reader must survive opening and leaving a separate editor reader.
+	h.app.openRecordedSession(p, side.sessions[0])
+	reader := side.record
+	h.settleUntil("sidebar reader", func() bool { return reader.read })
+	h.click(center(h.shownText("Earlier work")))
+	h.settleUntil("independent editor reader", func() bool {
+		c := h.app.selectedAgentTab(p.docs.group)
+		return c != nil && c.isDormantHistory() && c.history != reader && c.history.read
+	})
+	if side.record != reader || !tab.historyOpen {
+		t.Fatal("opening the editor record replaced the sidebar reader or its source list")
+	}
+	h.app.openAgentTab(p, tab)
+	h.redraw()
+	h.settle()
+	h.click(toggles()[0])
+	h.settle()
+	if first, second = open(); first == second {
+		t.Fatalf("closing one surface's History: sidebar=%v tab=%v, want the other still on History", first, second)
+	}
+
+	// Moving the conversation back to the tool window leaves no History behind for it.
+	tab.historyOpen = true
+	h.app.dockAgentTab(p, tab)
+	if tab.historyOpen {
+		t.Fatal("docking a tab kept its History open")
+	}
+}

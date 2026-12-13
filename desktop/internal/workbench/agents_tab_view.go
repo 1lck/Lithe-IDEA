@@ -184,15 +184,20 @@ func (v *agentsState) agentTabSplitKey(event gfx.KeyEvent) gfx.EventResult {
 
 // agentTabLayout declares a conversation in an editor tab with its header and body.
 func (a *App) agentTabLayout(c ui.C, p *project, conversation *agentConversation, layout agentLayout) {
-	v := &a.agentsView
 	inspector := &conversation.inspector
 	wide := layout == agentLayoutWide
 	ui.Column(c.Part("overview")).Fill().Children(func() {
 		a.agentTabHeader(c.Part("header"), p, conversation, layout)
+		if !conversation.historyOpen && conversation.isDormantHistory() {
+			a.agentRecordBanner(c.Part("banner"), p, conversation.history, a.language())
+		}
 		ui.Stack(c.Part("body-stack")).FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
-			if v.tab == agentsTabHistory {
-				ui.Column(c.Part("history-view")).Fill().Children(func() {
-					a.agentsHistoryPanel(c, p)
+			if conversation.historyOpen {
+				if conversation.historyPanel == nil {
+					conversation.historyPanel = &agentHistory{}
+				}
+				ui.Column(c.KeyInt(conversation.tab)).Fill().Children(func() {
+					agentHistoryView{a, conversation.historyPanel}.agentsHistoryPanel(c, p)
 				})
 				return
 			}
@@ -297,12 +302,13 @@ func (a *App) agentTabHeader(c ui.C, p *project, conversation *agentConversation
 			ui.Row(c.Part("actions")).Shrink(0).Gap(3).Items(ui.Center).Children(func() {
 				historyLabel := i18n.Shared(lang, "desktop.agents.history")
 				if _, hit := a.agentHeaderButton(c.Part("history"), historyLabel, icons.AgentHistory,
-					agentHeaderLook{text: historyLabel, wide: showLabels, on: v.tab == agentsTabHistory}); hit {
+					agentHeaderLook{text: historyLabel, wide: showLabels, on: conversation.historyOpen}); hit {
 					c.After(func() {
-						if v.tab == agentsTabHistory {
-							a.chooseAgentsTab(p, agentsTabChat)
+						conversation.historyOpen = !conversation.historyOpen
+						if conversation.historyOpen {
+							a.wantAgentHistory(p)
 						} else {
-							a.chooseAgentsTab(p, agentsTabHistory)
+							conversation.historyPanel = nil
 						}
 					})
 				}

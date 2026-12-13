@@ -208,6 +208,10 @@ type agentConversation struct {
 	// inspector is the plan and changes of the editor tab showing the conversation; the tool
 	// window uses agentsState.inspector instead (agentInspectorOf).
 	inspector agentInspector
+	// historyOpen shows the History list in place of the conversation in its editor tab; the
+	// tool window uses agentsState.tab instead.
+	historyOpen  bool
+	historyPanel *agentHistory
 	// alertedRequests tracks permission and question request IDs already seen by the background
 	// alert notifier so each waiting request notifies at most once (agents_attention.go).
 	alertedRequests map[string]bool
@@ -717,11 +721,15 @@ func (a *App) applyAgentCatalog(result agentCatalogResult) {
 	a.publishAgentSettings()
 	a.publishAIWindowAgents()
 	a.refreshIDEAPISessionTools()
-	v.history.forgetUnreadable(v.readableAgents())
+	readable := v.readableAgents()
+	v.history.forgetUnreadable(readable)
 	if v.history.record != nil && !v.recordReadable(v.history.record) {
 		a.closeRecord()
 	}
 	for _, conversation := range v.conversations {
+		if conversation.historyPanel != nil {
+			conversation.historyPanel.forgetUnreadable(readable)
+		}
 		if conversation.history != nil && !v.recordReadable(conversation.history) {
 			a.releaseRecordView(conversation.history)
 			conversation.history = nil
@@ -954,8 +962,10 @@ func (a *App) finishConversationStart(p *project, agent agents.CatalogAgent, ses
 	conversation := &agentConversation{agent: agent, transcript: agents.NewTranscript(session, agent.PluginID, agent.AgentID), seen: probe, resumed: resumed}
 	v.conversations = append(v.conversations, conversation)
 	a.trimConversations(p, conversation)
-	a.selectConversation(conversation)
-	v.tab = agentsTabChat
+	if !inEditor {
+		a.selectConversation(conversation)
+		v.tab = agentsTabChat
+	}
 	a.takePendingAgentContext(conversation)
 	switch {
 	case !v.cursorSet || !v.pumping:
@@ -1608,6 +1618,7 @@ func (a *App) setAgentOption(p *project, conversation *agentConversation, settin
 }
 
 func (a *App) releaseConversationView(conversation *agentConversation) {
+	conversation.historyPanel = nil
 	a.dismissAgentComposer(conversation)
 	for _, md := range conversation.markdown {
 		md.cancelUserLinks()
@@ -1869,12 +1880,10 @@ func (a *App) resumeRecorded(p *project, pluginID, agentID, sessionID string, in
 		// viewer closes.
 		a.keepWarmup(conversation)
 		a.takeResumePrompt(p, conversation, sessionID)
-		a.selectConversation(conversation)
-		a.agentsView.tab = agentsTabChat
-		if conversation.tab != 0 || inEditor {
+		if inEditor && conversation.tab == 0 {
 			a.openAgentTab(p, conversation)
 		} else {
-			a.openToolWindow(itemAgents)
+			a.focusAgentConversation(p, conversation)
 		}
 		return
 	}

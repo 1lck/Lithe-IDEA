@@ -293,9 +293,13 @@ func (c *Client) SearchSessions(ctx context.Context, query SearchQuery) ([]Found
 			continue
 		}
 		seen[key] = true
-		listed, err := c.List(ctx, ListQuery{Agents: []string{hit.Agent}, SessionID: hit.SessionID, Limit: 1, Titles: true})
+		listed, err := c.List(ctx, ListQuery{Agents: []string{hit.Agent}, SessionID: hit.SessionID, Limit: 1, Titles: true, Archived: query.Archived})
 		if err != nil {
 			return nil, err
+		}
+		if len(listed) == 0 && query.Archived != "" {
+			// The session disappeared or changed archive state after the search.
+			continue
 		}
 		session := RecordedSession{
 			Agent: hit.Agent, SessionID: hit.SessionID, Path: hit.Path, PluginID: hit.PluginID,
