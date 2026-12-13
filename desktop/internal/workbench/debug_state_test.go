@@ -441,6 +441,41 @@ func TestDebugObjectArrayEdit(t *testing.T) {
 	}
 }
 
+// A null slot and a populated one use the same editor. The preview must
+// match the assignment that the adapter evaluates before locals reload.
+func TestDebugStringArrayExpressions(t *testing.T) {
+	h, p := pausedDebugSession(t)
+	defer releaseLaunchedDebug(h, p)
+	v := &p.debug.vars
+	array := &debugVarNode{ref: 321, typeName: "String[]", indexed: 2}
+	v.scopes = []*debugVarNode{array}
+	h.app.expandDebugNode(p, array)
+	awaitStateWithin(t, h, 10*time.Second, "string elements", func() bool { return len(array.container.nodes) == 2 })
+	for i, tc := range []struct{ input, expression, want string }{
+		{"replacement", "texts[0] = replacement", `"ready"`},
+		{`"a" + "b"`, `texts[1] = "a" + "b"`, `"ab"`},
+	} {
+		before := array.container
+		row := before.nodes[i]
+		if got := row.indexedExpression(tc.input); got != tc.expression {
+			t.Errorf("preview %q, want %q", got, tc.expression)
+		}
+		if row.indexedExpression(`"C:\temp"`) != "" || row.indexedExpression(`""`) != "" {
+			t.Fatal("literal text should use the adapter value editor")
+		}
+		h.app.setDebugVariable(p, row, tc.input)
+		awaitStateWithin(t, h, 10*time.Second, "string write", func() bool { return !row.writing })
+		if array.container == before {
+			t.Errorf("wrote %q as raw text instead of evaluating %q", row.value, tc.expression)
+			continue
+		}
+		awaitStateWithin(t, h, 10*time.Second, "refreshed strings", func() bool { return array.container != nil && len(array.container.nodes) == 2 })
+		if got := array.container.nodes[i].value; got != tc.want {
+			t.Fatalf("stored %q, want %q", got, tc.want)
+		}
+	}
+}
+
 // A string array accepts adapter value text. An expression would reinterpret backslashes.
 func TestDebugArrayValueText(t *testing.T) {
 	h, p := pausedDebugSession(t)

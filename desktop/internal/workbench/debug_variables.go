@@ -33,6 +33,8 @@ type debugVarNode struct {
 	expanded  bool
 	// editSuggestion wraps the user's input for an explicit expression preview.
 	editSuggestion [2]string
+	// A string slot can hold null, so its editor follows the parent array.
+	stringElement bool
 	// deferred means the first request resolves this value, not its children.
 	deferred bool
 	reopen   debugExpansion
@@ -103,10 +105,24 @@ type debugVariableEdit struct {
 	failure string
 }
 
+// A single quoted value belongs to the adapter's text editor. Do not
+// unescape paths or mistake a composite expression like "a" + "b" for text.
+func (node *debugVarNode) useAdapterValue(input string) bool {
+	if node.editSuggestion[0] == "" {
+		return true
+	}
+	if !node.stringElement {
+		return false
+	}
+	text := strings.TrimSpace(input)
+	return len(text) >= 2 && text[0] == '"' && text[len(text)-1] == '"' &&
+		!strings.ContainsAny(text[1:len(text)-1], "\"\r\n")
+}
+
 // indexedExpression inserts only the entered text into the indexed write
 // supplied by Core. The adapter's displayed value can be an object summary.
 func (node *debugVarNode) indexedExpression(input string) string {
-	if node == nil || node.editSuggestion[0] == "" || strings.TrimSpace(input) == "" || strings.ContainsAny(input, "\r\n") {
+	if node == nil || node.useAdapterValue(input) || strings.TrimSpace(input) == "" || strings.ContainsAny(input, "\r\n") {
 		return ""
 	}
 	return node.editSuggestion[0] + strings.TrimSpace(input) + node.editSuggestion[1]
@@ -497,17 +513,17 @@ func (a *App) reduceDebugVariablePage(p *project, node *debugVarNode, requested 
 						continue
 					}
 					container.seen[key] = struct{}{}
-					// Keep scalar array edits in the adapter's value editor so literal
-					// text (including backslashes) is not parsed as source. Object
-					// constructors need Core's edit suggestion even for matching types.
 					suggestion := variable.EditSuggestion
+					// Primitive arrays use adapter text. String slots keep both
+					// options until the editor has the user's input.
 					switch node.typeName {
-					case "string[]", "String[]", "bool[]", "boolean[]", "byte[]", "char[]", "short[]", "int[]", "long[]", "float[]", "double[]":
+					case "bool[]", "boolean[]", "byte[]", "char[]", "short[]", "int[]", "long[]", "float[]", "double[]":
 						suggestion = [2]string{}
 					}
 					container.nodes = append(container.nodes, &debugVarNode{
 						name: variable.Name, value: variable.Value, typeName: variable.Type, evaluateName: variable.EvaluateName,
-						editSuggestion: suggestion, deferred: variable.Lazy, ref: variable.VariablesReference, named: variable.NamedVariables, indexed: variable.IndexedVariables,
+						editSuggestion: suggestion, stringElement: node.typeName == "String[]" || node.typeName == "string[]",
+						deferred: variable.Lazy, ref: variable.VariablesReference, named: variable.NamedVariables, indexed: variable.IndexedVariables,
 						parentRef: container.ref, depth: node.depth + 1,
 					})
 					if paths, reopen := node.reopen.children[variable.Name]; reopen && !variable.Lazy && node.expanded {
@@ -556,7 +572,7 @@ func (a *App) setDebugVariable(p *project, node *debugVarNode, text string) {
 	}
 	// Select one operation before sending anything. A failed operation may
 	// already have changed the debuggee and must never be retried implicitly.
-	if node.editSuggestion[0] != "" {
+	if !node.useAdapterValue(text) {
 		expr := node.indexedExpression(text)
 		if expr == "" || len(p.debug.frames) == 0 {
 			return

@@ -40,6 +40,7 @@ func serveFixtureAdapter(input io.Reader, output io.Writer, workspace string, si
 	reader := bufio.NewReader(input)
 	seq := 1
 	boxValue := "Box(1)"
+	texts := [2]string{"null", `"old"`}
 	write := func(value map[string]any) {
 		value["seq"] = seq
 		seq++
@@ -162,6 +163,16 @@ func serveFixtureAdapter(input io.Reader, output io.Writer, workspace string, si
 					map[string]any{"name": "items", "value": "List(250)", "type": "List", "variablesReference": 200, "indexedVariables": 250},
 					map[string]any{"name": "label", "value": "\"x\"", "type": "string", "variablesReference": 0},
 				}})
+			case 321:
+				rows := make([]any, 0, len(texts))
+				for i, text := range texts {
+					typ := "String"
+					if text == "null" {
+						typ = "null"
+					}
+					rows = append(rows, map[string]any{"name": strconv.Itoa(i), "value": text, "type": typ, "evaluateName": fmt.Sprintf("texts[%d]", i), "variablesReference": 0})
+				}
+				respond(map[string]any{"variables": rows})
 			case 320:
 				respond(map[string]any{"variables": []any{
 					map[string]any{"name": "0", "value": boxValue, "type": "Box", "evaluateName": "boxes[0]", "variablesReference": 311},
@@ -318,7 +329,12 @@ func serveFixtureAdapter(input io.Reader, output io.Writer, workspace string, si
 				Expression string `json:"expression"`
 			}
 			_ = json.Unmarshal(request.Body, &arguments)
-			if arguments.Expression == "boxes[0] = new Box(3)" {
+			switch arguments.Expression {
+			case "texts[0] = replacement":
+				texts[0] = `"ready"`
+			case `texts[1] = "a" + "b"`:
+				texts[1] = `"ab"`
+			case "boxes[0] = new Box(3)":
 				boxValue = "Box(3)"
 			}
 			if arguments.Expression == "missing" || arguments.Expression == "items.set(0, missing)" {
