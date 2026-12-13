@@ -89,6 +89,9 @@ func (a *App) drawLogMenu(p *project, button ui.Box) {
 		if menu.Item(i18n.Shared(a.language(), "desktop.github.pullRequests")).Clicked() {
 			ui.After(func() { a.openPullRequests(p) })
 		}
+		if a.canManageGitTracking(p) && menu.Item(i18n.Shared(a.language(), "desktop.git.branchTracking")).Clicked() {
+			ui.After(func() { a.openGitTracking(p, surfaceMenu, "") })
+		}
 		menu.Separator()
 		if menu.Item(g.ShowChanges).Clicked() {
 			ui.After(func() {

@@ -32,7 +32,9 @@ type gitConflictSelection struct {
 	loading  bool
 	failed   bool
 	applying bool
-	preview  gitMergePreview
+	merge    gitMergeState
+	// mergeGaps are the input of the gap by the ours side and the gap by the theirs side.
+	mergeGaps [2]gitMergeGapState
 }
 
 func (r *gitConflictDialog) rowID(path string) int {
@@ -47,11 +49,35 @@ func (r *gitConflictDialog) rowID(path string) int {
 	return id
 }
 
+// release lets go of the selection: its merge stops reading layouts and closes its side editors,
+// and the document loses the tints of the conflict blocks. The debugger's paused line, which
+// shares those tints, is handed to the view again on its next paint.
+func (r *gitConflictDialog) release(p *project) {
+	s := r.selection
+	if s == nil {
+		return
+	}
+	s.merge.dispose()
+	if d := p.docs.find(s.document); d != nil && s.merge.highlighted != nil {
+		d.view.SetLineHighlights(nil)
+		d.debugGutter.executionSet = false
+	}
+	s.merge.highlighted = nil
+	r.selection = nil
+}
+
+// reset closes the dialog and forgets it.
+func (r *gitConflictDialog) reset(p *project) {
+	r.release(p)
+	*r = gitConflictDialog{}
+}
+
 func (a *App) showGitConflicts(p *project) {
 	if a.project != p || p.remote != nil || p.gitHistory.operation.Kind == "" {
 		return
 	}
 	a.performed("git.conflict.show", surfaceButton)
+	p.gitHistory.conflicts.reset(p)
 	p.gitHistory.conflicts = gitConflictDialog{open: true, root: p.historyOperationRoot(), staged: len(p.gitHistory.operation.ConflictedPaths) == 0}
 }
 
@@ -60,6 +86,7 @@ func (a *App) selectGitConflict(p *project, relative string) {
 	if a.project != p || !r.open || r.root != p.historyOperationRoot() {
 		return
 	}
+	r.release(p)
 	r.selection = &gitConflictSelection{path: relative, loading: true}
 	a.openGitConflict(p, r.root, relative, r.selection)
 }
@@ -149,8 +176,14 @@ func (a *App) drawGitConflictDialog(p *project) {
 							a.documentConflict(d)
 						}
 						ui.Part("gitConflicts")
-						a.documentGitConflicts(p, d)
-						a.editorFindBar(p, d)
+						if s.merge.cleanActive() {
+							a.documentGitMergeConflicts(s)
+						} else {
+							a.documentGitConflicts(p, d)
+						}
+						if !s.merge.cleanActive() {
+							a.editorFindBar(p, d)
+						}
 						a.gitMergeView(p, d, s)
 					}
 				})
@@ -168,8 +201,22 @@ func (a *App) drawGitConflictDialog(p *project) {
 			r.open = false
 			ui.After(func() { a.performed("git.conflict.openEditor", surfaceButton); a.selectDocument(p, d.id) })
 		}
-		if ui.Button(i18n.Shared(lang, "ui.save")).Primary().Disabled(d == nil || !d.dirty() || d.saving || d.view.IsComposing()).Clicked() {
-			ui.After(func() { a.performed("git.conflict.save", surfaceButton); a.saveDocument(p, d.id) })
+		saveDisabled := d == nil || d.saving || d.view.IsComposing()
+		if r.selection != nil && r.selection.merge.cleanActive() {
+			saveDisabled = d == nil || d.saving || r.selection.merge.clean.view.IsComposing() || r.selection.merge.unresolvedCount() > 0 || (!r.selection.merge.cleanDirty && !d.dirty())
+		} else if d != nil {
+			saveDisabled = saveDisabled || !d.dirty()
+		}
+		if ui.Button(i18n.Shared(lang, "ui.save")).Primary().Disabled(saveDisabled).Clicked() {
+			sel := r.selection
+			ui.After(func() {
+				if sel != nil && sel.merge.cleanActive() {
+					a.applyAndSaveGitMerge(p, d, sel)
+					return
+				}
+				a.performed("git.conflict.save", surfaceButton)
+				a.saveDocument(p, d.id)
+			})
 		}
 		if ui.Button(i18n.Shared(lang, "desktop.gitConflicts.markResolved")).Primary().Disabled(!a.gitConflictResolvable(p, d)).
 			Tooltip(i18n.Shared(lang, "desktop.gitConflicts.markResolvedHint")).Clicked() {
@@ -177,6 +224,6 @@ func (a *App) drawGitConflictDialog(p *project) {
 		}
 	})
 	if closed || !r.open {
-		ui.After(func() { p.gitHistory.conflicts = gitConflictDialog{} })
+		ui.After(func() { p.gitHistory.conflicts.reset(p) })
 	}
 }

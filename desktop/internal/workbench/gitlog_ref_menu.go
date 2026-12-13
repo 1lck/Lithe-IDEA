@@ -196,6 +196,13 @@ func (a *App) drawLogTrackingMenu(sub *ui.MenuItems, p *project, r core.GitRefer
 		sub.Item(i18n.Shared(lang, "native.noRemoteBranches")).Disabled(true)
 	}
 	a.drawLogTrackingNodes(sub, p, r, remotes, remotes.nodes, busy)
+	if a.canManageGitTracking(p) {
+		sub.Separator()
+		if sub.Item(i18n.Shared(lang, "desktop.git.branchTracking")).Disabled(busy).Clicked() {
+			branchName := r.ShortName
+			ui.After(func() { a.openGitTracking(p, surfaceContextMenu, branchName) })
+		}
+	}
 }
 
 // drawLogTrackingNodes declares the nodes of the remote section's tree in menu: a folder, such

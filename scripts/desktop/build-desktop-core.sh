@@ -509,7 +509,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Packaged build providers can declare managed helper commands (Core #337).
 # Remote management (#341), commit checks and message sources (#342).
 # Exact remote identities, multiple URLs and staged TODO locations (#343).
-PINNED_CORE_REVISION="9869359b9df1e6fc3732d70998277e3837ebd5d6"
+# Three-pane merge layout, conflict index versions, tracking overview and push remotes (#344).
+PINNED_CORE_REVISION="c697cec9a9c4e33543b1d4da8587b86ba33d9aa7"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
