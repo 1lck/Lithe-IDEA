@@ -752,6 +752,11 @@ func (w *window) toolchainDetail(language i18n.Language, scope *toolchainScope) 
 			ui.Part("managed")
 			w.toolchainManagedOnlyNote(language, tool, plugin)
 		} else {
+			if len(tool.Downloads) > 0 && t.runtimeEffect != nil {
+				ui.Part("downloads")
+				w.toolDownloadChoices(language, scope, tool)
+				ui.Row().Height(12).Shrink(0)
+			}
 			ui.Part("choices")
 			w.toolchainChoices(language, scope, tool, current)
 		}
@@ -852,7 +857,7 @@ func (w *window) toolchainProblem(language i18n.Language, scope *toolchainScope,
 		}
 		ui.Part("prepare-runtime")
 		if prepareRuntime && w.button(buttonSmall, i18n.Shared(language, "desktop.toolchains.prepareRuntime"), t.busy()) {
-			t.beginPrepareRuntime(entry.tool)
+			t.beginPrepareRuntime(entry.tool, nil)
 		}
 	})
 	return true
@@ -869,7 +874,7 @@ func (w *window) toolchainEffective(language i18n.Language, scope *toolchainScop
 		trailing = func() {
 			ui.Part("verify-runtime")
 			if w.button(buttonSmall, i18n.Shared(language, "desktop.toolchains.verifyRuntime"), t.busy()) {
-				t.beginPrepareRuntime(*tool)
+				t.beginPrepareRuntime(*tool, nil)
 			}
 		}
 	}

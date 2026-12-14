@@ -37,14 +37,15 @@ const (
 	// features and, with completion, its completionOptions.
 	pluginFeaturesChanged = "featuresChanged"
 	// The semantic operations the editor asks for.
-	pluginSemanticDefinition      = "definition"
-	pluginSemanticImplementation  = "implementation"
-	pluginSemanticHover           = "hover"
-	pluginSemanticCompletion      = "completion"
-	pluginSemanticReferences      = "references"
-	pluginSemanticFormatting      = "formatting"
-	pluginSemanticRangeFormatting = "rangeFormatting"
-	pluginSemanticRename          = "rename"
+	pluginSemanticDefinition        = "definition"
+	pluginSemanticImplementation    = "implementation"
+	pluginSemanticHover             = "hover"
+	pluginSemanticCompletion        = "completion"
+	pluginSemanticResolveCompletion = "resolveCompletion"
+	pluginSemanticReferences        = "references"
+	pluginSemanticFormatting        = "formatting"
+	pluginSemanticRangeFormatting   = "rangeFormatting"
+	pluginSemanticRename            = "rename"
 	// The LSP methods Core reports on a completed event. They are matched only
 	// against the host's own pending operation, never used to derive a rule.
 	pluginMethodDefinition      = "textDocument/definition"
@@ -100,6 +101,8 @@ type semanticKind string
 
 func (k semanticKind) method() string {
 	switch k {
+	case pluginSemanticResolveCompletion:
+		return "completionItem/resolve"
 	case pluginSemanticCodeActions:
 		return pluginMethodCodeActions
 	case pluginSemanticResolveCodeAction:
@@ -171,6 +174,8 @@ type semanticPending struct {
 	// join is set on the language-server side of an explicit completion that also asks a
 	// plugin completion provider; the answer feeds the join instead of opening the popup.
 	join *completionMergeJoin
+	// Original accepted candidate while the server resolves additional edits.
+	completion *core.PluginSemanticCompletionItem
 	// usages marks the references request of a go-to-declaration gesture made on the
 	// declaration itself: its answer, without the declaration, opens a single usage or lists
 	// several, as IntelliJ IDEA's Go to Declaration or Usages does, instead of filling the
@@ -221,6 +226,7 @@ const maxEarlySemanticResults = 32
 
 // completionState is the editor's completion popup.
 type completionState struct {
+	server       *pluginServer
 	open         bool
 	automatic    bool
 	items        []core.PluginSemanticCompletionItem
@@ -357,6 +363,18 @@ func (a *App) currentSemanticDocument(id int) (*project, *document) {
 func (a *App) pluginSemanticsKey(event gfx.KeyEvent) gfx.EventResult {
 	if event.Release {
 		return gfx.EventResult{}
+	}
+	if event.Key == gfx.KeyEscape {
+		if a.semantics.codeActions.checking != nil {
+			a.closeSemanticCodeActions()
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		for _, pending := range a.semantics.pending {
+			if pending.kind == pluginSemanticResolveCompletion {
+				a.cancelSemantic(pending)
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
+		}
 	}
 	if a.semantics.codeActions.open {
 		return a.codeActionsKey(event)
@@ -952,6 +970,7 @@ func (a *App) requestPluginCompletion(p *project, d *document, line, column int,
 	}
 	position := core.PluginDocumentPosition{Line: line, UTF16Column: column}
 	a.cancelSemanticKind(pluginSemanticCompletion)
+	a.cancelSemanticKind(pluginSemanticResolveCompletion)
 	pending := a.newSemanticPending(pluginSemanticCompletion, p, d, server, line, column, true, false)
 	pending.automatic = automatic
 	if join := a.newCompletionMergeJoin(p, d, line, column, automatic); join != nil {
@@ -1192,7 +1211,7 @@ func (a *App) semanticRequestStarted(pending *semanticPending, operation string,
 			}
 		} else {
 			a.backgroundFailed("plugin_semantics", err)
-			if pending.kind == pluginSemanticInlayHints || pending.kind == pluginSemanticResolveInlayHint || pending.kind == pluginSemanticDocumentHighlight {
+			if pending.kind == pluginSemanticResolveCompletion || pending.kind == pluginSemanticInlayHints || pending.kind == pluginSemanticResolveInlayHint || pending.kind == pluginSemanticDocumentHighlight {
 				a.applyEditorEvent(pending, core.BackendEvent{}, true)
 			}
 		}
@@ -1600,6 +1619,7 @@ func (a *App) applySemanticCompletion(pending *semanticPending, event core.Backe
 	a.semantics.completion = completionState{
 		open:       true,
 		automatic:  pending.automatic,
+		server:     pending.server,
 		items:      items,
 		documentID: d.id,
 		revision:   pending.revision,
@@ -1644,6 +1664,10 @@ func (a *App) startProviderCompletion(p *project, d *document, line, column int,
 				a.backgroundFailed("plugin_provider", err)
 				a.settleMergeSide(join, false, nil, false)
 				return
+			}
+			// Provider data is not owned by this document's server.
+			for i := range items {
+				items[i].ResolvePayload = nil
 			}
 			if join != nil {
 				a.settleMergeSide(join, false, items, false)
@@ -1780,16 +1804,48 @@ func (a *App) acceptPluginCompletion(index int) {
 		return
 	}
 	p, d := a.currentSemanticDocument(state.documentID)
-	if a.project != p || !completionPositionCurrent(d, state.revision, state.line, state.column) {
+	if a.project != p || !completionPositionCurrent(d, state.revision, state.line, state.column) || d.view.ReadOnly() {
 		a.closeSemanticCompletion()
 		return
 	}
 	item := state.items[index]
-	documentID := state.documentID
-	line, column := state.line, state.column
-	revision := d.view.Revision()
-	snapshot := d.view.TextSnapshot()
+	line, column, server := state.line, state.column, state.server
 	a.closeSemanticCompletion()
+	if len(item.ResolvePayload) != 0 && server != nil {
+		current, offered := a.editorServer(d, "completionResolve")
+		if current != server || !offered {
+			a.notifyInfo(i18n.Shared(a.language(), "desktop.semantics.completionFailed"))
+			return
+		}
+		pending := a.submitEditorRequest(pluginSemanticResolveCompletion, p, d, server, core.PluginSemanticRequest{CompletionItem: item.ResolvePayload})
+		pending.line, pending.column, pending.requireCaret = line, column, true
+		pending.completion = &item
+		return
+	}
+	a.commitCompletion(p, d, item, line, column)
+}
+
+// A failed optional resolve must not swallow an otherwise usable completion.
+func (a *App) applyResolvedCompletion(pending *semanticPending, event core.BackendEvent, failed bool) {
+	p, d := a.currentSemanticDocument(pending.documentID)
+	if p != pending.project || !completionPositionCurrent(d, pending.revision, pending.line, pending.column) || d.view.ReadOnly() {
+		return
+	}
+	item := pending.completion
+	if !failed {
+		resolved, err := core.PluginSemanticResolvedCompletion(event)
+		if err != nil {
+			a.backgroundFailed("plugin_semantics", err)
+		} else if resolved != nil {
+			item = resolved
+		}
+	}
+	a.commitCompletion(p, d, *item, pending.line, pending.column)
+}
+
+func (a *App) commitCompletion(p *project, d *document, item core.PluginSemanticCompletionItem, line, column int) {
+	documentID, revision := d.id, d.view.Revision()
+	snapshot := d.view.TextSnapshot()
 	edits := a.prepareCompletionEdits(d, item, line, column)
 	if len(edits) == 0 {
 		return
@@ -1807,7 +1863,7 @@ func (a *App) acceptPluginCompletion(index int) {
 				a.notifyError(i18n.Shared(a.language(), "desktop.semantics.completionFailed"))
 				return
 			}
-			if current != p || document == nil || a.project != p || document.view.Revision() != revision {
+			if current != p || a.project != p || !completionPositionCurrent(document, revision, line, column) || document.view.ReadOnly() {
 				return
 			}
 			document.caretView().ApplyTextChange(change)
@@ -1856,9 +1912,9 @@ func (a *App) prepareCompletionEdits(d *document, item core.PluginSemanticComple
 		start, okStart := d.view.ByteOffset(int(additional.Range.Start.Line), int(additional.Range.Start.UTF16Column))
 		end, okEnd := d.view.ByteOffset(int(additional.Range.End.Line), int(additional.Range.End.UTF16Column))
 		if !okStart || !okEnd {
-			continue
+			return nil
 		}
-		edits = append(edits, preparedEdit{start: start, end: end, editRange: additional.Range, text: additional.NewText, snippet: snippet})
+		edits = append(edits, preparedEdit{start: start, end: end, editRange: additional.Range, text: additional.NewText})
 	}
 	return edits
 }
@@ -2196,6 +2252,7 @@ func (a *App) closePositionSemantics() {
 	a.cancelSemanticKind(pluginSemanticImplementation)
 	a.cancelSemanticKind(pluginSemanticHover)
 	a.cancelSemanticKind(pluginSemanticCompletion)
+	a.cancelSemanticKind(pluginSemanticResolveCompletion)
 	a.cancelSemanticKind(pluginSemanticReferences)
 	a.cancelSemanticKind(pluginSemanticFormatting)
 	a.cancelSemanticKind(pluginSemanticRangeFormatting)

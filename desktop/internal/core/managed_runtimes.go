@@ -35,10 +35,18 @@ type ManagedRuntimeDependency struct {
 	CacheKey    string   `json:"cacheKey"`
 }
 
+// ToolDownload binds an immutable artifact to the reviewed plugin manifest.
+type ToolDownload struct {
+	ManagedRuntimeDependency
+	Approval string `json:"approval"`
+}
+
 // ManagedRuntimePlan describes downloads and the plugin-owned compatibility check.
 type ManagedRuntimePlan struct {
-	Resolve      *ManagedRuntimeResolver    `json:"resolve,omitempty"`
-	Dependencies []ManagedRuntimeDependency `json:"dependencies"`
+	ToolDownloads []ToolDownload             `json:"toolDownloads,omitempty"`
+	Download      *ToolDownload              `json:"download,omitempty"`
+	Resolve       *ManagedRuntimeResolver    `json:"resolve,omitempty"`
+	Dependencies  []ManagedRuntimeDependency `json:"dependencies"`
 }
 
 // ManagedRuntimeInstallation is a validated read-only home, managed or external.
@@ -56,6 +64,22 @@ type ManagedRuntimeResolution struct {
 
 // PlanManagedRuntimes validates the manifest and chooses immutable artifacts for a platform.
 func (c *Client) PlanManagedRuntimes(ctx context.Context, manifest json.RawMessage, platform ManagedRuntimePlatform) (ManagedRuntimePlan, error) {
+	return c.runtimePlan(ctx, manifest, platform, "", nil)
+}
+
+// ConfirmToolDownload rechecks the approval and, after staging, exact probe output.
+func (c *Client) ConfirmToolDownload(ctx context.Context, manifest json.RawMessage, platform ManagedRuntimePlatform, approval string, observed *string) (ManagedRuntimeDependency, error) {
+	plan, err := c.runtimePlan(ctx, manifest, platform, approval, observed)
+	if err != nil {
+		return ManagedRuntimeDependency{}, err
+	}
+	if plan.Download == nil {
+		return ManagedRuntimeDependency{}, newParseError("plugins.managedRuntimes.plan", "missing confirmed download", "")
+	}
+	return plan.Download.ManagedRuntimeDependency, nil
+}
+
+func (c *Client) runtimePlan(ctx context.Context, manifest json.RawMessage, platform ManagedRuntimePlatform, approval string, observed *string) (ManagedRuntimePlan, error) {
 	const command = "plugins.managedRuntimes.plan"
 	var result struct {
 		Status string                `json:"status"`
@@ -63,9 +87,11 @@ func (c *Client) PlanManagedRuntimes(ctx context.Context, manifest json.RawMessa
 		Plan   *ManagedRuntimePlan   `json:"plan"`
 	}
 	if err := c.Execute(ctx, command, struct {
-		Manifest json.RawMessage        `json:"manifest"`
-		Platform ManagedRuntimePlatform `json:"platform"`
-	}{manifest, platform}, &result); err != nil {
+		Manifest          json.RawMessage        `json:"manifest"`
+		Platform          ManagedRuntimePlatform `json:"platform"`
+		ConfirmedDownload string                 `json:"confirmedDownload,omitempty"`
+		ObservedVersion   *string                `json:"observedVersion,omitempty"`
+	}{manifest, platform, approval, observed}, &result); err != nil {
 		return ManagedRuntimePlan{}, err
 	}
 	if result.Status == "rejected" && result.Error != nil {

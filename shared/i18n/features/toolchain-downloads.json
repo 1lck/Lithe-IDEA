@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.toolDownloads.title",
+      "description": "Optional versions offered by this tool's plugin",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolDownloads.help",
+      "description": "Explains where downloads go and when selection changes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolDownloads.download",
+      "description": "Review a single pinned tool download",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolDownloads.confirm",
+      "description": "Confirm a managed tool installation",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "tool": "string",
+        "version": "string"
+      }
+    },
+    {
+      "id": "desktop.toolDownloads.changed",
+      "description": "Tool installation: The available versions changed. Refresh and review the download again.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolDownloads.mismatch",
+      "description": "Tool installation: The tool reported a different version. The installation was not published.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolDownloads.failed",
+      "description": "Tool installation: Download or archive verification failed. Check the source and try again.",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.toolDownloads.title": "Available versions",
+      "desktop.toolDownloads.help": "Lithe installs each version separately on this machine and runs its version check. To switch, select the installation and click Apply.",
+      "desktop.toolDownloads.download": "Download…",
+      "desktop.toolDownloads.confirm": "Install {tool} {version}?",
+      "desktop.toolDownloads.changed": "The available versions changed. Refresh and review the download again.",
+      "desktop.toolDownloads.mismatch": "The tool reported a different version. The installation was not published.",
+      "desktop.toolDownloads.failed": "Download or archive verification failed. Check the source and try again."
+    },
+    "zh-CN": {
+      "desktop.toolDownloads.title": "可用版本",
+      "desktop.toolDownloads.help": "Lithe 会在本机独立安装每个版本并运行版本检查。需要切换时，请选择安装目录并点击“应用”。",
+      "desktop.toolDownloads.download": "下载…",
+      "desktop.toolDownloads.confirm": "安装 {tool} {version}？",
+      "desktop.toolDownloads.changed": "可用版本已更改，请刷新并重新确认下载。",
+      "desktop.toolDownloads.mismatch": "工具报告的版本与所选版本不符，未安装。",
+      "desktop.toolDownloads.failed": "下载或归档校验失败，请检查来源后重试。"
+    }
+  }
+}
