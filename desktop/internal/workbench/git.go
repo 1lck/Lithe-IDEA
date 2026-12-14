@@ -47,7 +47,7 @@ func (a *App) loadGit(p *project) {
 		p.gitRead.pending = true
 		return
 	}
-	a.readGit(p, core.AutomaticRefresh, nil)
+	a.readGit(p, false, core.AutomaticRefresh, nil)
 }
 
 // gitReadFlight is the status read of a project that runs.
@@ -151,13 +151,16 @@ func (a *App) finishGitStatusRead(p *project, read *gitStatusRead, status *core.
 }
 
 func (a *App) reloadGitWithStatus(p *project, done gitStatusCompletion) {
-	a.readGit(p, func(ctx context.Context) context.Context {
+	a.readGit(p, true, func(ctx context.Context) context.Context {
 		return core.WithQueryCategory(core.AutomaticRefresh(ctx), core.GitQueryReload)
 	}, done)
 }
 
-// readGit reads the status of p under the context policy gives its request.
-func (a *App) readGit(p *project, policy func(context.Context) context.Context, done gitStatusCompletion) {
+// readGit reads the status of p under the context policy gives its request. userAsked marks a
+// read the user asked for, a refresh or the reload after a Git operation: its failure is the
+// user's operation failing. A read the window starts on its own (loadGit), such as the first one
+// after the project opens, fails as background work.
+func (a *App) readGit(p *project, userAsked bool, policy func(context.Context) context.Context, done gitStatusCompletion) {
 	read := p.newGitStatusRead(p.root)
 	read.generation = p.gitStatusGeneration.Add(1)
 	p.gitStatusRead = &read
@@ -216,7 +219,11 @@ func (a *App) readGit(p *project, policy func(context.Context) context.Context, 
 				return
 			}
 			if err != nil {
-				a.operationFailed("git_status", err)
+				if userAsked {
+					a.operationFailed("git_status", err)
+				} else {
+					a.backgroundFailed("git_status", err)
+				}
 				a.notifyError(a.text.Git.Failed(err.Error()))
 				return
 			}

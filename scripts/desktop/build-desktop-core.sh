@@ -510,7 +510,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Remote management (#341), commit checks and message sources (#342).
 # Exact remote identities, multiple URLs and staged TODO locations (#343).
 # Three-pane merge layout, conflict index versions, tracking overview and push remotes (#344).
-PINNED_CORE_REVISION="81875c5c2cd9491c5db9bf55390a4de3935b0ce3"
+# Core main #346: inherited pipe handles no longer cause false Git cleanup timeouts on Windows (#3067).
+PINNED_CORE_REVISION="cef82e3d0174fe238a76fca12071084395e9ceef"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
