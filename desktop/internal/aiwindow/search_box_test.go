@@ -19,7 +19,7 @@ func TestSearchBoxClearsEachPagesOwnText(t *testing.T) {
 	}{
 		{"sessions", PageSessions, "desktop.aiWindow.sessions.search", func(m *Model) *string { return &m.sessions.query }},
 		{"usage", PageUsage, "desktop.aiWindow.usage.searchPlaceholder", func(m *Model) *string { return &m.usage.searchText }},
-		{"providers", PageProviders, "desktop.aiWindow.providers.search", func(m *Model) *string { return &m.providers.query }},
+		{"providers", PageProviders, "desktop.aiWindow.globalProviders.search", func(m *Model) *string { return &m.globalProviders.query }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			w, driver, _ := paintedWindow(t, test.page)

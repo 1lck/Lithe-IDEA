@@ -110,149 +110,58 @@ func pageScenarios() []pageScenario {
 		}},
 		{id: "agents", page: PageAgents, captured: true},
 		{id: "providers", page: PageProviders, captured: true},
-		// Alpha's disabled providers are folded; with more of them, an account to mask and Beta's
-		// allowance too, the page has what the fold, the mask and the allowance strips show.
-		{id: "providers-fold", page: PageProviders, captured: true, setUp: withMoreProviders},
-		{id: "providers-fold-open", page: PageProviders, captured: true, setUp: func(m *Model) {
-			withMoreProviders(m)
-			m.providers.toggleOff(alphaKey)
+		{id: "providers-fold-open", page: PageProviders, setUp: func(m *Model) {
+			m.globalProviders.providers = sampleGlobalProviders()
+			m.globalProviders.answered = true
+			m.globalProviders.disabledOpen = true
 		}},
-		{id: "providers-search", page: PageProviders, captured: true, setUp: func(m *Model) {
-			withMoreProviders(m)
-			m.providers.query = "gateway"
+		{id: "providers-search", page: PageProviders, setUp: func(m *Model) {
+			m.globalProviders.providers = sampleGlobalProviders()
+			m.globalProviders.answered = true
+			m.globalProviders.query = "gateway"
 		}},
-		{id: "providers-search-none", page: PageProviders, captured: true, setUp: func(m *Model) {
-			withMoreProviders(m)
-			m.providers.query = "no-such-provider"
+		{id: "providers-search-none", page: PageProviders, setUp: func(m *Model) {
+			m.globalProviders.providers = sampleGlobalProviders()
+			m.globalProviders.answered = true
+			m.globalProviders.query = "no-such-provider"
 		}},
-		{id: "providers-mask", page: PageProviders, captured: true, setUp: func(m *Model) {
-			withMoreProviders(m)
+		{id: "providers-mask", page: PageProviders, setUp: func(m *Model) {
+			m.globalProviders.providers = sampleGlobalProviders()
+			m.globalProviders.answered = true
 			m.setMaskAccounts(true)
 		}},
-		{id: "providers-pick", page: PageProviders, captured: true, setUp: func(m *Model) {
-			withMoreProviders(m)
-			m.providers.toggleOff(alphaKey)
-			m.providers.tick(alphaKey, "spare", true)
-			m.providers.tick(alphaKey, "lab", true)
-			m.providers.tick(betaKey, "backup-gateway", true)
+		{id: "providers-add-dialog", page: PageProviders, setUp: func(m *Model) {
+			m.globalProviders.providers = sampleGlobalProviders()
+			m.globalProviders.answered = true
+			m.openNewGlobalProvider()
 		}},
-		{id: "providers-pick-confirm", page: PageProviders, captured: true, setUp: func(m *Model) {
-			withMoreProviders(m)
-			m.providers.toggleOff(alphaKey)
-			m.providers.tick(alphaKey, "spare", true)
-			m.providers.tick(alphaKey, "lab", true)
-			m.providers.tick(betaKey, "backup-gateway", true)
-			m.askRemoveTicked()
+		{id: "providers-edit-dialog", page: PageProviders, setUp: func(m *Model) {
+			m.globalProviders.providers = sampleGlobalProviders()
+			m.globalProviders.answered = true
+			m.openEditGlobalProvider("lithe-relay")
 		}},
-		// Beta's plugin does not declare removing providers: its boxes are dimmed.
-		{id: "providers-pick-unsupported", page: PageProviders, captured: true, setUp: func(m *Model) {
-			withMoreProviders(m)
-			withoutRemoval(m)
-			m.providers.tick(alphaKey, "spare", true)
+		{id: "providers-import-dialog", page: PageProviders, setUp: func(m *Model) {
+			m.globalProviders.providers = sampleGlobalProviders()
+			m.globalProviders.answered = true
+			m.globalProviders.importDialog = globalProviderImportDialog{open: true}
 		}},
-		{id: "providers-open", page: PageProviders, captured: true, setUp: func(m *Model) {
-			m.wait()
-			m.providers.toggleProvider(usageKey(alphaKey, "test-provider"))
-			m.providers.toggleProvider(usageKey(alphaKey, "second-provider"))
+		{id: "providers-remove-confirm", page: PageProviders, setUp: func(m *Model) {
+			m.globalProviders.providers = sampleGlobalProviders()
+			m.globalProviders.answered = true
+			m.askRemoveGlobalProvider("lithe-relay", "Lithe Relay")
 		}},
-		{id: "providers-provider-dialog", page: PageProviders, captured: true, setUp: func(m *Model) {
-			m.wait()
-			m.openProvider(alphaKey, "test-provider")
-		}},
-		{id: "providers-provider-new", page: PageProviders, setUp: func(m *Model) {
-			m.wait()
-			m.openProvider(alphaKey, "")
-			m.providers.edit.id, m.providers.edit.baseURL = "gateway", "https://user@example.test"
-			m.saveProvider()
-		}},
-		// A plugin that lists presets: a new provider starts from them.
-		{id: "providers-presets", page: PageProviders, captured: true, setUp: func(m *Model) {
-			m.wait()
-			withProbingProviders(m)
-			m.openProvider(alphaKey, "")
-		}},
-		// A plugin that lists only the protocols its CLI speaks: one list, no lone heading.
-		{id: "providers-presets-protocols", page: PageProviders, captured: true, setUp: func(m *Model) {
-			m.wait()
-			withProtocolPresets(m)
-			m.openProvider(alphaKey, "")
-		}},
-		// The preset filled the fields in; its optional header waits for a value, and the list of
-		// models the user asked for came back.
-		{id: "providers-preset-form", page: PageProviders, captured: true, setUp: func(m *Model) {
-			m.wait()
-			withProbingProviders(m)
-			m.openProvider(alphaKey, "")
-			m.choosePreset("vendor")
-			m.probeProvider(agents.ProbeFetchModels)
-		}},
-		// A provider whose plugin saves request headers, after a connection test the key failed.
-		{id: "providers-headers", page: PageProviders, captured: true, setUp: func(m *Model) {
-			m.wait()
-			withProbingProviders(m)
-			m.opts.Source.(*fakeSource).answerProbes(agents.ProbeAnswer{
-				Result: agents.ProbeResult{Category: agents.ProbeUnauthorized, Status: 401, Code: "invalid_api_key", DurationMs: 95},
-			})
-			m.openProvider(alphaKey, "test-provider")
-			m.probeProvider(agents.ProbeTestConnection)
-		}},
-		// Lithe keeps the list: a model of the list the provider answered fills the model field.
-		{id: "providers-probed-models", page: PageProviders, captured: true, setUp: func(m *Model) {
-			m.wait()
-			withProbingProviders(m)
-			m.openProvider(betaKey, "")
-			m.choosePreset("hub")
-			m.probeProvider(agents.ProbeFetchModels)
-		}},
-		{id: "providers-model-dialog", page: PageProviders, setUp: func(m *Model) {
-			m.wait()
-			m.openValue(alphaKey, agents.ProviderOpSetModel)
-		}},
-		{id: "providers-provider-choice", page: PageProviders, captured: true, setUp: func(m *Model) {
-			m.wait()
-			m.openValue(alphaKey, agents.ProviderOpSetCurrent)
-		}},
-		{id: "providers-profile-choice", page: PageProviders, setUp: func(m *Model) {
-			m.wait()
-			m.openValue(alphaKey, agents.ProviderOpSetProfile)
-		}},
-		{id: "providers-confirm", page: PageProviders, setUp: func(m *Model) {
-			m.wait()
-			m.askRemoveProvider(alphaKey, "relay", "Relay")
-		}},
-		{id: "providers-notice", page: PageProviders, setUp: func(m *Model) {
-			m.providers.notice = "agentProviders.overridden"
-		}},
-		{id: "providers-cli-recovery", page: PageProviders, captured: true, setUp: func(m *Model) {
+		{id: "agents-cli-recovery", page: PageAgents, setUp: func(m *Model) {
 			m.opts.CLIs = newFakeCLIs()
 			m.opts.Agents = cliAgents
 			m.opts.cliRecovery = func(key string) (agents.CLIRecovery, bool) {
 				return cliRecovery, key == cliRecovery.Agent
 			}
+			m.toggleAgentDetail(cliRecovery.Agent)
 		}},
-		{id: "providers-cli-recovery-confirm", page: PageProviders, captured: true, setUp: func(m *Model) {
+		{id: "agents-cli-recovery-confirm", page: PageAgents, setUp: func(m *Model) {
 			m.opts.CLIs = newFakeCLIs()
 			m.opts.Agents = cliAgents
 			m.askUpdateFor([]string{cliRecovery.Agent}, cliRecovery)
-		}},
-		{id: "providers-agent-states", page: PageProviders, captured: true, setUp: func(m *Model) {
-			source := m.opts.Source.(*fakeSource)
-			source.mu.Lock()
-			alpha, beta := source.providers.Agents[0], source.providers.Agents[1]
-			source.providers.Agents = []agents.ProvidersAgent{
-				{Agent: alpha.Agent, PluginID: alpha.PluginID, AgentID: alpha.AgentID, DisplayName: alpha.DisplayName, Files: alpha.Files, MayConfigure: true, Operations: alpha.Operations, ReadError: "agentProviders.readFailed"},
-				{Agent: beta.Agent, PluginID: beta.PluginID, AgentID: beta.AgentID, DisplayName: beta.DisplayName, Operations: beta.Operations},
-			}
-			source.mu.Unlock()
-			m.refresh()
-		}},
-		// Core keeps the configuration from before Lithe changed it: Alpha's as Lithe left it, Beta's
-		// changed again since.
-		{id: "providers-backup", page: PageProviders, captured: true, setUp: withBackups},
-		{id: "providers-restore-confirm", page: PageProviders, captured: true, setUp: func(m *Model) {
-			withBackups(m)
-			m.wait()
-			m.askRestoreConfiguration(betaKey)
 		}},
 		// The plans under the agents, Focus open with what it keeps; a new plan being named; the
 		// dialog that asks before Focus is applied, with what it would change; and no plan yet.
@@ -278,30 +187,13 @@ func pageScenarios() []pageScenario {
 			m.wait()
 			m.askRestoreConfiguration(gammaKey)
 		}},
-		// The dialog of a provider with a key, and of one Lithe keeps with its model.
-		{id: "providers-key-dialog", page: PageProviders, captured: true, setUp: func(m *Model) {
-			m.wait()
-			m.openProvider(alphaKey, "relay")
-		}},
-		{id: "providers-key-cleared", page: PageProviders, setUp: func(m *Model) {
-			m.wait()
-			m.openProvider(alphaKey, "relay")
-			m.providers.edit.clearKey = true
-		}},
-		{id: "providers-saved-dialog", page: PageProviders, captured: true, setUp: func(m *Model) {
-			m.wait()
-			m.openProvider(betaKey, "backup-gateway")
-		}},
 		{id: "providers-none", page: PageProviders, setUp: func(m *Model) {
-			source := m.opts.Source.(*fakeSource)
-			source.mu.Lock()
-			source.providers = agents.ProvidersView{}
-			source.mu.Unlock()
-			m.refresh()
+			m.globalProviders.providers = nil
+			m.globalProviders.answered = true
 		}},
 		// A failed read is logged, which the paint test refuses; the page shows the code it kept.
 		{id: "providers-read-failed", page: PageProviders, setUp: func(m *Model) {
-			m.providers.err = string(core.CodeProcessFailed)
+			m.globalProviders.err = string(core.CodeProcessFailed)
 		}},
 		{id: "library-instructions", page: PageLibrary, captured: true},
 		{id: "library-instructions-new-set", page: PageLibrary, setUp: func(m *Model) { m.newSet() }},

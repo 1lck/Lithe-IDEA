@@ -278,7 +278,7 @@ func TestFieldChangesGoThroughTheProvidersPageChange(t *testing.T) {
 	if after != before {
 		t.Fatalf("%d changes were sent for names Core refuses", after-before)
 	}
-	if m.providers.pick.open || m.providers.pick.agent != "" {
+	if m.providers.pick.agent != "" || m.providers.pick.op != "" {
 		t.Fatal("the Providers page's dialog state was left behind")
 	}
 }

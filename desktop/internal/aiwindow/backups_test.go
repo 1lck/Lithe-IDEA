@@ -243,7 +243,7 @@ func TestChangesRefreshTheOtherPagesBackup(t *testing.T) {
 	w, driver, _ := paintedWindow(t, PageAgents)
 	m := w.model
 	m.toggleAgentDetail(alphaKey)
-	m.setProviderEnabled(alphaKey, "relay", true)
+	m.setAgentValue(alphaKey, agents.ProviderOpSetModel, "test-model-small")
 	settle(t, m)
 	paint(t, driver)
 	if agent, ok := m.library.libraryAgent(alphaKey); !ok || agent.Backup == nil {
@@ -271,9 +271,12 @@ func TestChangesRefreshTheOtherPagesBackup(t *testing.T) {
 	if !m.hasBackup(betaKey) {
 		t.Fatal("the Providers page does not know of the backup the library's change gave Beta")
 	}
+	m.show(PageAgents)
+	settle(t, m)
+	m.toggleAgentDetail(betaKey)
 	paint(t, driver)
 	if !paints(driver, i18n.Shared(i18n.English, "desktop.aiWindow.providers.restore")) {
-		t.Fatal("the Providers page does not offer a restore after the library's change")
+		t.Fatal("the Agents page does not offer a restore after the library's change")
 	}
 }
 

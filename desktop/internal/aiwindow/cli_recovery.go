@@ -35,7 +35,7 @@ func (c *Controller) clearCLIRecovery(recovery agents.CLIRecovery) {
 // OpenCLIRecovery opens the existing confirmation dialog for the installation
 // the failed conversation used. The caller must be on a window thread.
 func (c *Controller) OpenCLIRecovery(application *app.Application, recovery agents.CLIRecovery) error {
-	if err := c.Open(application, PageProviders); err != nil {
+	if err := c.Open(application, PageAgents); err != nil {
 		return err
 	}
 	c.mu.Lock()

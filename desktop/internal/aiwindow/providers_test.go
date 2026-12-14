@@ -19,167 +19,41 @@ func wantProviderChanges(t *testing.T, source *fakeSource, want ...appliedProvid
 	}
 }
 
-// The requests go on the provider each agent configures, by its ID or name, with its models; a
-// provider no agent configures is listed apart; together they hold every request of the 30 days.
-func TestProvidersPagePutsTheRequestsOnTheConfiguredProviders(t *testing.T) {
+// Agent value changes (model, provider, profile) validate inputs, send one change to Core, and
+// report refusals without staying busy.
+func TestAgentValueChangesAndRefusals(t *testing.T) {
 	source := newFakeSource()
-	m, _ := startedModel(t, source, PageProviders)
-	p := &m.providers
-	if len(p.view.Agents) != 2 {
-		t.Fatalf("%d agents report providers, want 2", len(p.view.Agents))
-	}
+	m, log := startedModel(t, source, PageAgents)
 
-	var summed uint64
-	for _, agent := range p.view.Agents {
-		for _, provider := range agent.Providers {
-			usage, ok := p.usageOf(agent.Agent, provider)
-			if !ok {
-				continue
-			}
-			if len(usage.models) == 0 {
-				t.Fatalf("%s's %s has requests but no models", agent.Agent, provider.ID)
-			}
-			summed += usage.summary.Calls
-		}
+	if problem := m.setAgentValue(alphaKey, agents.ProviderOpSetModel, " "); problem != "desktop.aiWindow.providers.problem.model" {
+		t.Fatalf("an empty model gave %q", problem)
 	}
-	if _, ok := p.usageOf(alphaKey, agents.ModelProvider{ID: "relay", Name: "Relay"}); ok {
-		t.Fatal("a provider no request went to has requests")
+	if problem := m.setAgentValue(alphaKey, agents.ProviderOpSetModel, "test-model-small"); problem != "" {
+		t.Fatalf("valid model refused with %q", problem)
 	}
-	byName := agents.ModelProvider{ID: "other-id", Name: "test-provider"}
-	if _, ok := p.usageOf(betaKey, byName); !ok {
-		t.Fatal("a provider the records name by its name has no requests")
-	}
-
-	unmatched := p.unmatchedUsage()
-	if len(unmatched) != 1 || unmatched[0].summary.Key.Provider != "second-provider" || unmatched[0].summary.Split.Agent != alphaKey {
-		t.Fatalf("unmatched requests = %+v, want Alpha's second-provider", unmatched)
-	}
-	summed += unmatched[0].summary.Calls
-	calls, _ := callsSince(since(period30d, testNow))
-	if summed != calls {
-		t.Fatalf("the providers hold %d requests, want %d", summed, calls)
-	}
-}
-
-// Adding a provider is checked as Core checks it before it is sent, names only the variable of
-// the key, and is read back; an edit keeps the provider's switch.
-func TestProviderDialogChecksAndWritesTheProvider(t *testing.T) {
-	source := newFakeSource()
-	m, log := startedModel(t, source, PageProviders)
-	reads := source.providerReads
-
-	m.openProvider(alphaKey, "")
-	d := &m.providers.edit
-	for _, test := range []struct {
-		id, name, url, protocol, key, problem string
-	}{
-		{"bad id", "Gateway", "", "", "", "desktop.aiWindow.providers.problem.id"},
-		{"test-provider", "Gateway", "", "", "", "desktop.aiWindow.providers.problem.idTaken"},
-		{"gateway", "  ", "", "", "", "desktop.aiWindow.providers.problem.name"},
-		{"gateway", "Gate\tway", "", "", "", "desktop.aiWindow.providers.problem.name"},
-		{"gateway", "Gateway", "https://user@example.test", "", "", "desktop.aiWindow.providers.problem.baseUrl"},
-		{"gateway", "Gateway", "https://example.test/v1?key=1", "", "", "desktop.aiWindow.providers.problem.baseUrl"},
-		{"gateway", "Gateway", "ftp://example.test", "", "", "desktop.aiWindow.providers.problem.baseUrl"},
-		{"gateway", "Gateway", "https://example.test", "chat completions", "", "desktop.aiWindow.providers.problem.protocol"},
-		{"gateway", "Gateway", "https://example.test", "chat", "1KEY", "desktop.aiWindow.providers.problem.keyVariable"},
-	} {
-		d.id, d.name, d.baseURL, d.protocol, d.keyVariable = test.id, test.name, test.url, test.protocol, test.key
-		m.saveProvider()
-		if d.problem != test.problem || !d.open {
-			t.Fatalf("%+v: problem %q, open %v", test, d.problem, d.open)
-		}
-	}
-	wantProviderChanges(t, source)
-
-	d.id, d.name, d.baseURL, d.protocol, d.keyVariable = " gateway ", "Gateway", "https://[::1]:8443/v1", "chat+v2", "GATEWAY_KEY"
-	m.saveProvider()
-	settle(t, m)
-	if d.open || d.problem != "" {
-		t.Fatalf("a valid provider left the dialog open with %q", d.problem)
-	}
-	add := agents.ProviderChange{Op: agents.ProviderOpAdd, Provider: &agents.ProviderInput{
-		ID: "gateway", Name: "Gateway", BaseURL: "https://[::1]:8443/v1", Protocol: "chat+v2", KeyVariable: "GATEWAY_KEY",
-	}}
-	wantProviderChanges(t, source, appliedProviderChange{alphaKey, add})
-	wantActions(t, log, "aiWindow.providers.addProvider")
-	if source.providerReads != reads+1 || m.toaster.Len() != 1 {
-		t.Fatalf("%d provider reads after the change and %d toasts, want %d and 1", source.providerReads, m.toaster.Len(), reads+1)
-	}
-
-	m.openProvider(alphaKey, "relay")
-	if d.editing != "relay" || d.baseURL != "https://relay.example.test" || d.enabled == nil || *d.enabled {
-		t.Fatalf("the edit of relay opened on %+v", *d)
-	}
-	d.name = "Relay 2"
-	m.saveProvider()
-	settle(t, m)
-	off := false
-	update := agents.ProviderChange{Op: agents.ProviderOpUpdate, Provider: &agents.ProviderInput{
-		ID: "relay", Name: "Relay 2", BaseURL: "https://relay.example.test", Protocol: "chat", Enabled: &off,
-	}}
-	wantProviderChanges(t, source, appliedProviderChange{alphaKey, add}, appliedProviderChange{alphaKey, update})
-}
-
-// A removal asks first; the switch, the model, the provider and the profile each write one change.
-// A refusal shows its code over the page and the page reads the providers again.
-func TestProvidersPageWritesEachChangeAndShowsRefusals(t *testing.T) {
-	source := newFakeSource()
-	m, log := startedModel(t, source, PageProviders)
-
-	m.askRemoveProvider(alphaKey, "relay", "Relay")
-	if !m.library.confirm.open {
-		t.Fatal("removing a provider did not ask first")
-	}
-	wantProviderChanges(t, source)
-	m.library.confirm.run()
 	settle(t, m)
 
-	m.setProviderEnabled(alphaKey, "relay", true)
-	settle(t, m)
-
-	m.openValue(alphaKey, agents.ProviderOpSetModel)
-	if m.providers.pick.value != "test-model-large" {
-		t.Fatalf("the model dialog opened on %q", m.providers.pick.value)
+	if problem := m.setAgentValue(alphaKey, agents.ProviderOpSetCurrent, "default-provider"); problem != "" {
+		t.Fatalf("valid provider refused with %q", problem)
 	}
-	m.providers.pick.value = " "
-	m.saveValue()
-	if m.providers.pick.problem != "desktop.aiWindow.providers.problem.model" {
-		t.Fatalf("an empty model gave %q", m.providers.pick.problem)
+	settle(t, m)
+
+	if problem := m.setAgentValue(alphaKey, agents.ProviderOpSetProfile, "review"); problem != "" {
+		t.Fatalf("valid profile refused with %q", problem)
 	}
-	m.providers.pick.value = "test-model-small"
-	m.saveValue()
 	settle(t, m)
 
-	m.openValue(alphaKey, agents.ProviderOpSetCurrent)
-	m.providers.pick.value = "default-provider"
-	m.saveValue()
-	settle(t, m)
-
-	m.openValue(alphaKey, agents.ProviderOpSetProfile)
-	if m.providers.pick.value != "fast" {
-		t.Fatalf("the profile dialog opened on %q", m.providers.pick.value)
-	}
-	m.providers.pick.value = "review"
-	m.saveValue()
-	settle(t, m)
-
-	on := true
 	wantProviderChanges(t, source,
-		appliedProviderChange{alphaKey, agents.ProviderChange{Op: agents.ProviderOpRemove, ID: "relay"}},
-		appliedProviderChange{alphaKey, agents.ProviderChange{Op: agents.ProviderOpSetEnabled, ID: "relay", Enabled: &on}},
 		appliedProviderChange{alphaKey, agents.ProviderChange{Op: agents.ProviderOpSetModel, Model: "test-model-small"}},
 		appliedProviderChange{alphaKey, agents.ProviderChange{Op: agents.ProviderOpSetCurrent, ID: "default-provider"}},
 		appliedProviderChange{alphaKey, agents.ProviderChange{Op: agents.ProviderOpSetProfile, Name: "review"}},
 	)
-	wantActions(t, log, "aiWindow.providers.removeProvider", "aiWindow.providers.setProviderEnabled",
-		"aiWindow.providers.setModel", "aiWindow.providers.setProvider", "aiWindow.providers.setProfile")
+	wantActions(t, log, "aiWindow.providers.setModel", "aiWindow.providers.setProvider", "aiWindow.providers.setProfile")
 
 	reads := source.providerReads
 	source.fail["ApplyProviders"] = &core.Error{Command: "agentProviders.apply", Code: core.CodeInvalidRequest,
 		Details: "agentProviders.overridden", Message: "private detail"}
-	m.openValue(betaKey, agents.ProviderOpSetModel)
-	m.providers.pick.value = "test-model-large"
-	m.saveValue()
+	m.setAgentValue(betaKey, agents.ProviderOpSetModel, "test-model-large")
 	settle(t, m)
 	if m.providers.notice != "agentProviders.overridden" || source.providerReads != reads+1 {
 		t.Fatalf("a refusal left notice %q after %d reads", m.providers.notice, source.providerReads-reads)
@@ -189,12 +63,11 @@ func TestProvidersPageWritesEachChangeAndShowsRefusals(t *testing.T) {
 	}
 }
 
-// A provider read that fails shows its code; an agent whose read failed or that is not granted
-// keeps its place, and the other agents still show.
-func TestProvidersPageShowsFailedReads(t *testing.T) {
+// A provider read that fails shows its code; retrying recovers the agents snapshot.
+func TestProvidersReadFailureRecoversOnRetry(t *testing.T) {
 	source := newFakeSource()
 	source.fail["ReadProviders"] = &core.Error{Command: "agentProviders.read", Code: core.CodeProcessFailed, Message: "private detail"}
-	m, _ := startedModel(t, source, PageProviders)
+	m, _ := startedModel(t, source, PageAgents)
 	if m.providers.err == "" || m.providers.answered {
 		t.Fatalf("a failed read left err %q, answered %v", m.providers.err, m.providers.answered)
 	}
@@ -209,7 +82,7 @@ func TestProvidersPageShowsFailedReads(t *testing.T) {
 // Every layer a value comes from has words; a layer the window does not know, and a source the
 // plugin left out, say nothing.
 func TestSourceTextNamesEveryLayer(t *testing.T) {
-	w, _ := openScenario(t, i18n.English, false, PageProviders)
+	w, _ := openScenario(t, i18n.English, false, PageAgents)
 	seen := map[string]bool{}
 	for _, layer := range []string{agents.LayerUser, agents.LayerProfile, agents.LayerDefault, agents.LayerEnvironment} {
 		text := w.sourceText(&agents.ValueSource{Layer: layer, Profile: "fast", Variable: "KEY"})
@@ -223,7 +96,7 @@ func TestSourceTextNamesEveryLayer(t *testing.T) {
 	}
 }
 
-// The checks of a provider's fields follow Core's rules.
+// The checks of provider IDs and value names follow Core's rules.
 func TestProviderFieldChecks(t *testing.T) {
 	for _, test := range []struct {
 		check func(string) bool
@@ -231,11 +104,7 @@ func TestProviderFieldChecks(t *testing.T) {
 		bad   []string
 	}{
 		{isProviderID, []string{"a", "test-provider", "a.b_c-1"}, []string{"", "a b", "a/b", string(make([]byte, 129))}},
-		{isProtocol, []string{"chat", "chat+v2", "a.b_c-1"}, []string{"", "chat completions", "a/b"}},
-		{isVariableName, []string{"KEY", "_KEY", "a1_B"}, []string{"", "1KEY", "KEY-1", "KEY NAME"}},
 		{isValueName, []string{"Gateway", "模型 A", "a"}, []string{"", " a", "a ", "a\tb"}},
-		{isEndpoint, []string{"https://example.test", "http://localhost:8080/v1", "https://[::1]/v1"},
-			[]string{"", "example.test", "https://", "https://u:p@example.test", "https://example.test?a=1", "https://example.test/#a", "https://example.test/a b"}},
 	} {
 		for _, value := range test.good {
 			if !test.check(value) {

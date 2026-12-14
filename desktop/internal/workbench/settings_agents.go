@@ -37,7 +37,8 @@ func (a *App) publishAgentSettings() {
 		MCPSearch:  a.settings.AgentSessionsMCPSearch,
 		AlertsMode: settingswindow.NormalizeAgentAlertsMode(a.settings.AgentAlertsMode),
 		// The check is on until the user turns it off, so it needs no setting to start.
-		VersionCheck: !a.settings.AgentVersionCheckOff,
+		VersionCheck:       !a.settings.AgentVersionCheckOff,
+		ProviderKeyStorage: settingswindow.NormalizeProviderKeyStorage(a.settings.ProviderKeyStorage),
 	}
 	for _, plugin := range v.plugins {
 		if !slices.Contains(plugin.Permissions, agents.PermissionReadSessions) {
@@ -181,6 +182,47 @@ func (s agentSessionSettings) SetAlertsMode(mode string) {
 // SetVersionCheck hands the choice of the newest-version check to the window thread.
 func (s agentSessionSettings) SetVersionCheck(on bool) {
 	s.a.post(func(a *App) { a.setAgentVersionCheck(on) })
+}
+
+// SetProviderKeyStorage hands the provider key storage mode choice to the window thread.
+func (s agentSessionSettings) SetProviderKeyStorage(mode string) {
+	s.a.post(func(a *App) { a.setProviderKeyStorage(mode) })
+}
+
+// setProviderKeyStorage migrates stored global AI provider API keys between Lithe's owner-only
+// file and the platform keychain, then persists the chosen storage mode across every tab.
+func (a *App) setProviderKeyStorage(mode string) {
+	normalized := settingswindow.NormalizeProviderKeyStorage(mode)
+	if settingswindow.NormalizeProviderKeyStorage(a.settings.ProviderKeyStorage) == normalized {
+		return
+	}
+	a.performed("agents.providerKeys.setStorage", surfaceButton)
+	a.recordAgentSettingsFailure(nil)
+	store := a.providerKeys
+	if store == nil {
+		for _, tab := range a.everyTab() {
+			tab.settings.ProviderKeyStorage = normalized
+		}
+		a.saveSettings()
+		a.publishAgentSettings()
+		return
+	}
+	a.background(nil, pluginStateTimeout, func(ctx context.Context) func(*App) {
+		err := store.Migrate(ctx, normalized)
+		return func(a *App) {
+			if err != nil {
+				a.operationFailed("provider_key_storage_migrate", err)
+				a.recordAgentSettingsFailure(err)
+				a.publishAgentSettings()
+				return
+			}
+			for _, tab := range a.everyTab() {
+				tab.settings.ProviderKeyStorage = normalized
+			}
+			a.saveSettings()
+			a.publishAgentSettings()
+		}
+	})
 }
 
 // setAgentVersionCheck saves whether the AI management window's Agents page asks the agents'

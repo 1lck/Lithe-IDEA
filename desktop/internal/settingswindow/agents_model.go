@@ -21,6 +21,25 @@ func NormalizeAgentAlertsMode(mode string) string {
 	}
 }
 
+// AI provider API key storage modes configured under Settings › AI › Agents.
+const (
+	// ProviderKeyStorageFile keeps global AI provider API keys in an owner-only file in Lithe's
+	// application data directory (the default).
+	ProviderKeyStorageFile = "file"
+	// ProviderKeyStorageKeychain keeps global AI provider API keys in the operating system keychain.
+	ProviderKeyStorageKeychain = "keychain"
+)
+
+// NormalizeProviderKeyStorage maps empty or unknown persisted values to the default local file mode.
+func NormalizeProviderKeyStorage(mode string) string {
+	switch mode {
+	case ProviderKeyStorageKeychain:
+		return ProviderKeyStorageKeychain
+	default:
+		return ProviderKeyStorageFile
+	}
+}
+
 // AgentSessionsState is what the Agents page shows: the plugins whose agents can read the
 // local session files their CLIs write, whether the user lets Lithe read them, and how
 // background conversations signal when they need attention. The settings window reads it on
@@ -38,6 +57,9 @@ type AgentSessionsState struct {
 	// VersionCheck says the AI management window asks the agents' plugins for the newest
 	// version of each CLI when its Agents page opens. It is on until the user turns it off.
 	VersionCheck bool
+	// ProviderKeyStorage selects where Lithe saves global AI provider API keys
+	// (ProviderKeyStorageFile or ProviderKeyStorageKeychain).
+	ProviderKeyStorage string
 	// Error is the last failure of saving a choice or forgetting a plugin's records.
 	Error string
 }
@@ -72,4 +94,7 @@ type AgentSessionsLoader interface {
 	// SetVersionCheck saves whether the AI management window checks the newest CLI versions
 	// when its Agents page opens; the page then shows what Core kept of an earlier check.
 	SetVersionCheck(on bool)
+	// SetProviderKeyStorage switches global AI provider API key storage between Lithe's owner-only
+	// file and the system keychain, migrating existing keys before removing the old copies.
+	SetProviderKeyStorage(mode string)
 }
