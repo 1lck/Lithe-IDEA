@@ -752,11 +752,6 @@ func (w *window) toolchainDetail(language i18n.Language, scope *toolchainScope) 
 			ui.Part("managed")
 			w.toolchainManagedOnlyNote(language, tool, plugin)
 		} else {
-			if len(tool.Downloads) > 0 && t.runtimeEffect != nil {
-				ui.Part("downloads")
-				w.toolDownloadChoices(language, scope, tool)
-				ui.Row().Height(12).Shrink(0)
-			}
 			ui.Part("choices")
 			w.toolchainChoices(language, scope, tool, current)
 		}
@@ -1132,7 +1127,7 @@ func (w *window) toolchainChoices(language i18n.Language, scope *toolchainScope,
 			}
 		})
 		ui.Part("add")
-		w.toolchainAddRow(language, scope, tool)
+		w.toolchainAddRow(language, scope, tool, nil)
 	})
 	_ = b
 }
@@ -1242,8 +1237,9 @@ func (w *window) toolchainOption(language i18n.Language, scope *toolchainScope, 
 }
 
 // toolchainAddRow is the prototype's .addrow: a link that opens the field for an installation
-// directory, then the field with its browse, check and cancel.
-func (w *window) toolchainAddRow(language i18n.Language, scope *toolchainScope, tool *toolchain.Tool) {
+// directory, then the field with its browse, check and cancel; beside the link, the way to the
+// download dialog when the tool's plugins offer downloads. opened runs when the dialog opens.
+func (w *window) toolchainAddRow(language i18n.Language, scope *toolchainScope, tool *toolchain.Tool, opened func()) {
 	t := w.toolchains
 	if t.inspectEffect == nil {
 		return
@@ -1254,6 +1250,8 @@ func (w *window) toolchainAddRow(language i18n.Language, scope *toolchainScope, 
 			if w.button(buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.addDirectory"), t.saving) {
 				t.adding = tool.ID
 			}
+			ui.Part("download")
+			w.toolDownloadEntry(language, scope, tool, opened)
 			return
 		}
 		input := scope.input(tool.ID)

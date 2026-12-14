@@ -441,7 +441,7 @@ func (s *Service) ManagedToolchainFacts(ctx context.Context, manifests []json.Ra
 			continue
 		}
 		manager := pluginruntime.Manager{Root: filepath.Join(pluginpkg.StateRoot(s.Root, identity.ID), "runtimes")}
-		for _, offer := range plan.ToolDownloads {
+		for _, offer := range orderedToolDownloads(plan) {
 			if downloads == nil {
 				break // Only the settings catalog needs optional installations.
 			}
@@ -486,6 +486,31 @@ func (s *Service) ManagedToolchainFacts(ctx context.Context, manifests []json.Ra
 		}
 	}
 	return homes, declarers, dependencies
+}
+
+// orderedToolDownloads lists the plan's downloads in Core's release grouping, so
+// the settings page shows adjacent offers of one release line as one choice.
+func orderedToolDownloads(plan core.ManagedRuntimePlan) []core.ToolDownload {
+	byID := make(map[string]core.ToolDownload, len(plan.ToolDownloads))
+	for _, offer := range plan.ToolDownloads {
+		byID[offer.ID] = offer
+	}
+	ordered := make([]core.ToolDownload, 0, len(plan.ToolDownloads))
+	for _, release := range plan.ToolDownloadReleases {
+		for _, id := range release.Downloads {
+			if offer, ok := byID[id]; ok {
+				ordered = append(ordered, offer)
+				delete(byID, id)
+			}
+		}
+	}
+	// Keep any offer a group omits, in Core's (tool, ID) order.
+	for _, offer := range plan.ToolDownloads {
+		if _, ok := byID[offer.ID]; ok {
+			ordered = append(ordered, offer)
+		}
+	}
+	return ordered
 }
 
 // Never use URLs or layouts from view state. Rebind approval to the current
