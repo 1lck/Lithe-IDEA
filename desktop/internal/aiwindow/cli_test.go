@@ -35,7 +35,9 @@ func TestProviderCLIRecoveryUpdatesTheDiagnosedInstallation(t *testing.T) {
 		return recovery, active && key == recovery.Agent
 	}
 	m.opts.clearCLIRecovery = func(updated agents.CLIRecovery) { active = updated != recovery }
-	m.show(PageProviders)
+	m.show(PageAgents)
+	h.settled(t)
+	m.toggleAgentDetail(alphaKey)
 	h.settled(t)
 	if _, ok := m.modelCLIRecovery(alphaKey, "another-model"); ok {
 		t.Fatal("the update was offered for a different model")

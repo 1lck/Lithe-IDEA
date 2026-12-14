@@ -154,6 +154,20 @@ func TestCountNoticesUseNumberNeutralEnglish(t *testing.T) {
 		{"startup sweep one process", "desktop.startupSweep.body", map[string]string{"arg1": "1"}, "Processes still running from an earlier Lithe session: 1. Choosing End stops what is listed below."},
 		{"startup sweep many processes", "desktop.startupSweep.body", map[string]string{"arg1": "2"}, "Processes still running from an earlier Lithe session: 2. Choosing End stops what is listed below."},
 		{"exit body one process", "desktop.exit.body", map[string]string{"processes": "• Run “app”"}, "Programs started by Lithe (stopped on close):\n• Run “app”"},
+
+		// Global AI providers
+		{"global providers one model", "desktop.aiWindow.globalProviders.modelsCount", map[string]string{"count": "1"}, "Models: 1"},
+		{"global providers many models", "desktop.aiWindow.globalProviders.modelsCount", map[string]string{"count": "4"}, "Models: 4"},
+		{"global providers one key", "desktop.aiWindow.globalProviders.keysCount", map[string]string{"count": "1"}, "Keys: 1"},
+		{"global providers many keys", "desktop.aiWindow.globalProviders.keysCount", map[string]string{"count": "3"}, "Keys: 3"},
+		{"global providers one disabled", "desktop.aiWindow.globalProviders.disabledFold", map[string]string{"count": "1"}, "Disabled providers (1)"},
+		{"global providers many disabled", "desktop.aiWindow.globalProviders.disabledFold", map[string]string{"count": "5"}, "Disabled providers (5)"},
+		{"global providers show remaining one", "desktop.aiWindow.globalProviders.showRemaining", map[string]string{"count": "1"}, "Show remaining (1)"},
+		{"global providers show remaining many", "desktop.aiWindow.globalProviders.showRemaining", map[string]string{"count": "8"}, "Show remaining (8)"},
+		{"global providers working summary one", "desktop.aiWindow.globalProviders.modelsSummary", map[string]string{"working": "1", "total": "1"}, "Working models: 1/1"},
+		{"global providers working summary many", "desktop.aiWindow.globalProviders.modelsSummary", map[string]string{"working": "3", "total": "5"}, "Working models: 3/5"},
+		{"global providers all available one", "desktop.aiWindow.globalProviders.allModelsAvailable", map[string]string{"count": "1"}, "All working · Models: 1"},
+		{"global providers all available many", "desktop.aiWindow.globalProviders.allModelsAvailable", map[string]string{"count": "4"}, "All working · Models: 4"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

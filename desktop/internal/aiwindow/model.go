@@ -39,11 +39,12 @@ type Model struct {
 	// cache keeps what the Usage page read; the Controller's outlives the window.
 	cache *usageCache
 
-	usage      usageModel
-	sessions   sessionsModel
-	library    libraryModel
-	agentsPage statsPage
-	providers  providersModel
+	usage           usageModel
+	sessions        sessionsModel
+	library         libraryModel
+	agentsPage      statsPage
+	providers       providersModel
+	globalProviders globalProvidersModel
 	// agentsUI is how the Agents page is arranged and what is open on it.
 	agentsUI agentsUI
 	// cli is what the page knows of the agents' CLIs: their versions, updates and installation.
@@ -123,6 +124,7 @@ func (m *Model) wait() {
 // close stops every task and drops what they would still deliver.
 func (m *Model) close() {
 	m.stopAll()
+	m.globalProviders.clearTransientSecrets()
 	m.mu.Lock()
 	m.closed = true
 	m.pending = nil
@@ -142,6 +144,9 @@ func (m *Model) start() {
 
 // show switches to page and loads what it shows the first time it opens.
 func (m *Model) show(page Page) {
+	if m.page != page {
+		m.globalProviders.clearTransientSecrets()
+	}
 	m.page = page
 	if !m.started {
 		return
@@ -160,6 +165,9 @@ func (m *Model) show(page Page) {
 	case PageAgents:
 		m.loadAgentsPage(false)
 	case PageProviders:
+		if !m.globalProviders.loaded && !m.globalProviders.loading {
+			m.loadGlobalProviders()
+		}
 		m.loadProviders(false)
 	}
 }
@@ -177,6 +185,7 @@ func (m *Model) refresh() {
 	case PageAgents:
 		m.loadAgentsPage(true)
 	case PageProviders:
+		m.loadGlobalProviders()
 		m.loadProviders(true)
 	}
 }

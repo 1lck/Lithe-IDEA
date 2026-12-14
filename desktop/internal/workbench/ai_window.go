@@ -5,6 +5,7 @@ import (
 	"sync/atomic"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -38,10 +39,14 @@ func (a *App) newAIWindow() *aiwindow.Controller {
 	}
 	home, _ := os.UserHomeDir()
 	shown := a.aiAgents
+	probeKernel, _ := a.aiKernel.(ai.ProbeKernel)
 	return aiwindow.NewController(aiwindow.WindowOptions{
-		Source:   a.agentKernel,
-		Language: func() i18n.Language { return i18n.Language(a.shared.language.Load()) },
-		Dark:     a.shared.dark.Load,
+		Source:          a.agentKernel,
+		GlobalProviders: a.agentKernel,
+		ProbeKernel:     probeKernel,
+		ProviderKeys:    a.providerKeys,
+		Language:        func() i18n.Language { return i18n.Language(a.shared.language.Load()) },
+		Dark:            a.shared.dark.Load,
 		Agents: func() []aiwindow.Agent {
 			if list := shown.Load(); list != nil {
 				return *list

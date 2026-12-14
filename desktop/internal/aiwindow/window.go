@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appicon"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
@@ -29,6 +31,14 @@ import (
 type WindowOptions struct {
 	// Source is what the window reads and changes.
 	Source Source
+	// GlobalProviders reads and updates Lithe's global custom AI provider list (aiProviders.*).
+	GlobalProviders GlobalProviderSource
+	// ProbeKernel plans and decodes four-protocol provider probes and model family grouping.
+	ProbeKernel ai.ProbeKernel
+	// ProviderKeys stores global AI provider API keys in Lithe's owner-only file or system keychain.
+	ProviderKeys *credentials.ProviderKeyStore
+	// ChooseImageFile opens a native file picker for custom provider icons; nil defaults to app.OpenFiles.
+	ChooseImageFile func(title string) (string, error)
 	// Language is the interface language the window paints; nil is English.
 	Language func() i18n.Language
 	// Dark says whether the window uses the dark palette; nil is light.
@@ -158,6 +168,21 @@ func (c *Controller) Open(application *app.Application, page Page) error {
 				return "", nil
 			}
 			return path, err
+		}
+	}
+	if opts.ChooseImageFile == nil {
+		opts.ChooseImageFile = func(title string) (string, error) {
+			paths, err := app.OpenFiles(app.OpenFileOptions{
+				Title: title,
+				Filters: []app.FileFilter{{
+					Name:    "Images",
+					Pattern: "*.png;*.jpg;*.jpeg;*.ico;*.webp;*.gif",
+				}},
+			})
+			if errors.Is(err, app.ErrCanceled) || len(paths) == 0 {
+				return "", nil
+			}
+			return paths[0], err
 		}
 	}
 	w.model = newModel(opts, page, func() { w.inv.Invalidate() })
@@ -698,7 +723,7 @@ func (w *window) content() {
 	}
 	// The Library page keeps room under its last row for the bar that saves its instructions.
 	bottom := float32(40)
-	if w.model.page == PageLibrary || (w.model.page == PageProviders && len(w.model.providers.ticked) > 0) {
+	if w.model.page == PageLibrary {
 		bottom = 80
 	}
 	ui.KeyInt(key)
@@ -713,7 +738,7 @@ func (w *window) content() {
 				case PageAgents:
 					w.agentsPage()
 				case PageProviders:
-					w.providersPage()
+					w.globalProvidersPage()
 				default:
 					w.sessionsPage()
 				}
@@ -724,8 +749,6 @@ func (w *window) content() {
 	case PageLibrary:
 		w.libraryBar()
 		w.libraryPickBar()
-	case PageProviders:
-		w.providersPickBar()
 	}
 }
 
@@ -734,11 +757,12 @@ func (w *window) overlays() {
 	switch w.model.page {
 	case PageLibrary:
 		w.libraryOverlays()
-	case PageProviders, PageAgents:
-		// Both pages can restore configuration and confirm a CLI update.
+	case PageProviders:
+		w.globalProvidersOverlays()
+	case PageAgents:
 		w.providersOverlays()
 		w.cliOverlays()
-		if w.model.page == PageAgents && w.model.plans.apply.open {
+		if w.model.plans.apply.open {
 			ui.Part("planApply")
 			w.planApplyDialog()
 		}
@@ -755,7 +779,7 @@ func (m *Model) busy() bool {
 	case PageAgents:
 		return m.agentsPage.loading || m.library.loading || m.providers.loading
 	case PageProviders:
-		return m.providers.loading || m.providers.usageLoading()
+		return m.globalProviders.loading || m.providers.loading
 	}
 	return m.sessions.loading
 }

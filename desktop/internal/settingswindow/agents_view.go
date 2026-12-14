@@ -74,6 +74,24 @@ func (w *window) agentsPage() {
 				ui.After(func() { loader.SetVersionCheck(on) })
 			}
 		})
+		w.card(i18n.Shared(lang, "desktop.agents.settings.providerKeyStorageTitle"), i18n.Shared(lang, "desktop.agents.settings.providerKeyStorageHelp"), func() {
+			storageMode := NormalizeProviderKeyStorage(st.ProviderKeyStorage)
+			storageModes := []string{ProviderKeyStorageFile, ProviderKeyStorageKeychain}
+			storageLabel := func(m string) string {
+				if m == ProviderKeyStorageKeychain {
+					return i18n.Shared(lang, "desktop.agents.settings.providerKeyStorageKeychain")
+				}
+				return i18n.Shared(lang, "desktop.agents.settings.providerKeyStorageFile")
+			}
+			label := i18n.Shared(lang, "desktop.agents.settings.providerKeyStorageLabel")
+			w.settingsRow(label, "", func() {
+				ui.Part("provider-key-storage")
+				if ui.Select(&storageMode, storageModes, storageLabel).Grow(1).MaxWidth(280).Label(label).Changed() {
+					chosen := storageMode
+					ui.After(func() { loader.SetProviderKeyStorage(chosen) })
+				}
+			})
+		})
 		if st.Error != "" {
 			ui.Wrap(i18n.SharedFormat(lang, "desktop.agents.settings.failed", map[string]string{"reason": st.Error})).FontSize(12).Color(p.muted)
 		}

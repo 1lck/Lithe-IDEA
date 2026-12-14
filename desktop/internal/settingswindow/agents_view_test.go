@@ -13,12 +13,13 @@ import (
 // fakeAgentSessions is the workbench side of the Agents page: it records each choice and
 // shows it in the next State, as the workbench does once it saved the choice.
 type fakeAgentSessions struct {
-	mu      sync.Mutex
-	state   AgentSessionsState
-	allowed []string
-	search  []bool
-	alerts  []string
-	checks  []bool
+	mu         sync.Mutex
+	state      AgentSessionsState
+	allowed    []string
+	search     []bool
+	alerts     []string
+	checks     []bool
+	keyStorage []string
 }
 
 func (f *fakeAgentSessions) State() AgentSessionsState {
@@ -64,6 +65,14 @@ func (f *fakeAgentSessions) SetVersionCheck(on bool) {
 	defer f.mu.Unlock()
 	f.checks = append(f.checks, on)
 	f.state.VersionCheck = on
+}
+
+func (f *fakeAgentSessions) SetProviderKeyStorage(mode string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	normalized := NormalizeProviderKeyStorage(mode)
+	f.keyStorage = append(f.keyStorage, normalized)
+	f.state.ProviderKeyStorage = normalized
 }
 
 func (f *fakeAgentSessions) versionChoices() []bool {

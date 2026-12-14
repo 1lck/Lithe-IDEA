@@ -91,6 +91,12 @@ func (w *window) agentDetail(agent Agent, owner agents.ProvidersAgent, reported 
 				})
 			})
 		}
+		if owner.Model != nil {
+			if recovery, ok := m.modelCLIRecovery(agent.Key, owner.Model.ID); ok {
+				ui.Part("cli-update")
+				w.modelCLIUpdateRow(recovery)
+			}
+		}
 		// The line that says Lithe changed the agent's files and restores the original, as it is on
 		// the Providers page. Core keeps a backup for any agent whose files Lithe changed, with or
 		// without providers, and whether or not its files read now: a restore is what puts a broken

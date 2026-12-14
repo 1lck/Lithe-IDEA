@@ -17,6 +17,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginruntime"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
 )
@@ -408,5 +409,101 @@ func TestAgentVersionCheckSettingGatesTheWindowAndIsSaved(t *testing.T) {
 	tab.setAgentVersionCheck(true)
 	if h.app.agentVersionCheckOff.Load() || logs.actionCount("agents.versionCheck.enable") != 1 {
 		t.Fatal("turning the check on again did not undo it")
+	}
+}
+
+type fakeProviderKeyBackend struct {
+	mu    sync.Mutex
+	items map[string]string
+}
+
+func (b *fakeProviderKeyBackend) Get(service, account string) (string, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	v, ok := b.items[service+"\x00"+account]
+	if !ok {
+		return "", credentials.ErrNotFound
+	}
+	return v, nil
+}
+
+func (b *fakeProviderKeyBackend) Set(service, account, secret string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.items == nil {
+		b.items = map[string]string{}
+	}
+	b.items[service+"\x00"+account] = secret
+	return nil
+}
+
+func (b *fakeProviderKeyBackend) Delete(service, account string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.items, service+"\x00"+account)
+	return nil
+}
+
+// Switching AI provider key storage between Lithe's owner-only file and the system keychain
+// migrates existing keys in the background, keeps the choice across every tab, and logs the action.
+func TestProviderKeyStorageSettingMigratesAndPersistsAcrossTabs(t *testing.T) {
+	h, _, logs, alpha, beta := aiWindowHarness(t)
+	h.open(alpha)
+
+	keyFile := filepath.Join(t.TempDir(), "ai-provider-keys.json")
+	backend := &fakeProviderKeyBackend{items: map[string]string{}}
+	store := credentials.NewProviderKeyStore(keyFile, backend, credentials.ProviderKeyStorageFile)
+	if err := store.Set(context.Background(), "lithe-relay", "primary", "sk-migrate-test-1234"); err != nil {
+		t.Fatal(err)
+	}
+	h.app.providerKeys = store
+
+	h.app.sessions.openTab(beta)
+	h.settleTabs()
+	tab := h.app.sessions.active
+	if tab == h.app || tab.providerKeys != store {
+		t.Fatal("a tab does not share the global provider key store")
+	}
+
+	tab.setProviderKeyStorage(credentials.ProviderKeyStorageKeychain)
+	// First settle finishes the background key migration and pumps the UI callback; second settle
+	// finishes the queued settings.json write triggered by that callback.
+	h.settleTabs()
+	h.settleTabs()
+	if store.Mode() != credentials.ProviderKeyStorageKeychain {
+		t.Fatalf("store mode = %q, want keychain", store.Mode())
+	}
+	secret, ok, err := store.Get(context.Background(), "lithe-relay", "primary")
+	if err != nil || !ok || secret != "sk-migrate-test-1234" {
+		t.Fatalf("migrated key = (%q, %v, %v)", secret, ok, err)
+	}
+	if _, statErr := os.Stat(keyFile); !os.IsNotExist(statErr) {
+		t.Fatalf("local key file should be removed after migrating to keychain, stat err = %v", statErr)
+	}
+	if n := logs.actionCount("agents.providerKeys.setStorage"); n != 1 {
+		t.Fatalf("agents.providerKeys.setStorage logged %d times, want 1", n)
+	}
+	var saved settings
+	if _, err := h.store.Load(settingsFile, &saved); err != nil || saved.ProviderKeyStorage != credentials.ProviderKeyStorageKeychain {
+		t.Fatalf("saved = %+v, err = %v", saved, err)
+	}
+	// Saving from another tab keeps the migrated storage mode.
+	h.app.saveSettings()
+	h.settleTabs()
+	saved = settings{}
+	if _, err := h.store.Load(settingsFile, &saved); err != nil || saved.ProviderKeyStorage != credentials.ProviderKeyStorageKeychain {
+		t.Fatalf("after another tab saved, saved = %+v, err = %v", saved, err)
+	}
+
+	// Migrate back to file mode and verify key returns intact.
+	h.app.setProviderKeyStorage(credentials.ProviderKeyStorageFile)
+	h.settleTabs()
+	h.settleTabs()
+	if store.Mode() != credentials.ProviderKeyStorageFile {
+		t.Fatalf("store mode after migrating back = %q, want file", store.Mode())
+	}
+	secret, ok, err = store.Get(context.Background(), "lithe-relay", "primary")
+	if err != nil || !ok || secret != "sk-migrate-test-1234" {
+		t.Fatalf("key after round-trip migration = (%q, %v, %v)", secret, ok, err)
 	}
 }

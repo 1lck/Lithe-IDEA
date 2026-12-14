@@ -1,7 +1,6 @@
 package aiwindow
 
 import (
-	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -47,15 +46,17 @@ func paints(driver *app.Driver, text string) bool {
 // The first change of a configuration Core had not backed up says in its toast that the original
 // is kept; a later change does not. The backup line shows once Core keeps one.
 func TestFirstChangeSaysTheOriginalIsBackedUp(t *testing.T) {
-	w, driver, _ := paintedWindow(t, PageProviders)
+	w, driver, _ := paintedWindow(t, PageAgents)
 	m := w.model
+	m.toggleAgentDetail(alphaKey)
+	paint(t, driver)
 	backedUp := i18n.Shared(i18n.English, "desktop.aiWindow.providers.backedUp")
 	restore := i18n.Shared(i18n.English, "desktop.aiWindow.providers.restore")
 	if m.hasBackup(alphaKey) || paints(driver, restore) {
 		t.Fatal("the page offers a restore before any change")
 	}
 
-	m.setProviderEnabled(alphaKey, "relay", true)
+	m.setAgentValue(alphaKey, agents.ProviderOpSetModel, "test-model-small")
 	settle(t, m)
 	paint(t, driver)
 	if !m.hasBackup(alphaKey) {
@@ -76,7 +77,7 @@ func TestFirstChangeSaysTheOriginalIsBackedUp(t *testing.T) {
 	if paints(driver, backedUp) {
 		t.Fatal("the first toast is still shown")
 	}
-	m.setProviderEnabled(alphaKey, "relay", false)
+	m.setAgentValue(alphaKey, agents.ProviderOpSetModel, "test-model-large")
 	settle(t, m)
 	paint(t, driver)
 	if m.toaster.Len() == 0 || paints(driver, backedUp) {
@@ -88,7 +89,7 @@ func TestFirstChangeSaysTheOriginalIsBackedUp(t *testing.T) {
 // providers again; a refusal shows its code.
 func TestRestoreAsksAndSendsWhetherLaterChangesGo(t *testing.T) {
 	source := newFakeSource()
-	m, log := startedModel(t, source, PageProviders)
+	m, log := startedModel(t, source, PageAgents)
 	source.mu.Lock()
 	source.setBackup(alphaKey, func(backup **agents.ConfigBackup) { *backup = &agents.ConfigBackup{SavedAtMs: ago(time.Hour)} })
 	source.setBackup(betaKey, func(backup **agents.ConfigBackup) {
@@ -96,6 +97,7 @@ func TestRestoreAsksAndSendsWhetherLaterChangesGo(t *testing.T) {
 	})
 	source.mu.Unlock()
 	m.loadProviders(true)
+	m.loadLibrary()
 	settle(t, m)
 	reads := source.providerReads
 
@@ -132,6 +134,7 @@ func TestRestoreAsksAndSendsWhetherLaterChangesGo(t *testing.T) {
 	source.setBackup(alphaKey, func(backup **agents.ConfigBackup) { *backup = &agents.ConfigBackup{} })
 	source.mu.Unlock()
 	m.loadProviders(true)
+	m.loadLibrary()
 	settle(t, m)
 	source.fail["RestoreConfiguration"] = refusal("agentProviders.restoreFailed")
 	m.askRestoreConfiguration(alphaKey)
@@ -149,174 +152,4 @@ func TestRestoreAsksAndSendsWhetherLaterChangesGo(t *testing.T) {
 		t.Fatalf("restores = %+v, want %+v", restores, want)
 	}
 	wantActions(t, log, "aiWindow.providers.restore", "aiWindow.providers.restore")
-}
-
-// A key typed goes once, in the change that adds or updates the provider, and the dialog forgets
-// it on save and on close. An edit never shows the key set; clearing it sends clearKey. A key Core
-// would refuse is caught first.
-func TestProviderDialogSendsTheKeyOnce(t *testing.T) {
-	const key = "test-key-not-real"
-	source := newFakeSource()
-	m, _ := startedModel(t, source, PageProviders)
-	d := &m.providers.edit
-
-	m.openProvider(alphaKey, "")
-	d.id, d.name, d.key = "gateway", "Gateway", "  "+key+"  "
-	m.saveProvider()
-	settle(t, m)
-	if d.key != "" {
-		t.Fatal("the dialog kept the key after it was saved")
-	}
-
-	m.openProvider(alphaKey, "relay")
-	if !d.keySet || d.key != "" {
-		t.Fatalf("the edit of a provider with a key opened with keySet %v and a key typed", d.keySet)
-	}
-	d.clearKey = true
-	m.saveProvider()
-	settle(t, m)
-
-	m.openProvider(alphaKey, "relay")
-	d.key = key
-	d.open = false
-	d.forgetKey()
-	if d.key != "" {
-		t.Fatal("a dialog closed without saving kept the key")
-	}
-
-	m.openProvider(alphaKey, "spare")
-	if d.keySet {
-		t.Fatal("the edit of a provider without a key says one is set")
-	}
-	for _, bad := range []string{"line\nbreak", "tab\tkey", strings.Repeat("k", maxKeyBytes+1)} {
-		d.key = bad
-		m.saveProvider()
-		if d.problem != "desktop.aiWindow.providers.problem.key" || !d.open {
-			t.Fatalf("the key %q gave %q", bad, d.problem)
-		}
-	}
-	d.key = "a key with spaces"
-	m.saveProvider()
-	settle(t, m)
-
-	source.mu.Lock()
-	changes := slices.Clone(source.providerChanges)
-	source.mu.Unlock()
-	if len(changes) != 3 {
-		t.Fatalf("%d changes, want 3", len(changes))
-	}
-	if c := changes[0].change; c.Op != agents.ProviderOpAdd || c.Key != key || c.ClearKey {
-		t.Fatalf("the addition sent %v without the key trimmed, or with clearKey", c)
-	}
-	if c := changes[1].change; c.Op != agents.ProviderOpUpdate || c.Key != "" || !c.ClearKey {
-		t.Fatalf("clearing the key sent clearKey %v and a key", c.ClearKey)
-	}
-	if c := changes[2].change; c.Key != "a key with spaces" || c.ClearKey {
-		t.Fatalf("the update sent clearKey %v and not the key typed", c.ClearKey)
-	}
-	if text := fmt.Sprintf("%v %+v %#v %s", changes[0].change, changes[0].change, changes[0].change, changes[0].change); strings.Contains(text, key) {
-		t.Fatal("a change formats with its key")
-	}
-}
-
-// When Lithe keeps the agent's list, the dialog sends the model kept with the provider and a new
-// provider needs its endpoint; the dialog of an agent whose CLI keeps the list sends no model.
-func TestProviderDialogKeepsTheModelWhenLitheKeepsTheList(t *testing.T) {
-	source := newFakeSource()
-	m, _ := startedModel(t, source, PageProviders)
-	d := &m.providers.edit
-
-	m.openProvider(betaKey, "")
-	if !d.keptByLithe {
-		t.Fatal("the dialog of an agent whose list Lithe keeps does not ask for the model")
-	}
-	d.id, d.name, d.model = "mirror", "Mirror", "test-model-mini"
-	m.saveProvider()
-	if d.problem != "desktop.aiWindow.providers.problem.baseUrlRequired" {
-		t.Fatalf("a new provider without an endpoint gave %q", d.problem)
-	}
-	d.baseURL = "https://mirror.example.test/v1"
-	m.saveProvider()
-	settle(t, m)
-
-	m.openProvider(betaKey, "backup-gateway")
-	if d.model != "test-model-mini" || d.keySet {
-		t.Fatalf("the edit opened on model %q, keySet %v", d.model, d.keySet)
-	}
-	d.open = false
-
-	m.openProvider(alphaKey, "")
-	if d.keptByLithe {
-		t.Fatal("the dialog of an agent whose CLI keeps the list asks for the model")
-	}
-	d.id, d.name, d.model = "gateway", "Gateway", "ignored"
-	m.saveProvider()
-	settle(t, m)
-
-	source.mu.Lock()
-	changes := slices.Clone(source.providerChanges)
-	source.mu.Unlock()
-	if len(changes) != 2 || changes[0].change.Provider.Model != "test-model-mini" ||
-		changes[0].change.Provider.BaseURL != "https://mirror.example.test/v1" || changes[1].change.Provider.Model != "" {
-		t.Fatalf("changes = %+v", changes)
-	}
-}
-
-// The key typed reaches neither the host's log nor the painted window, while it is typed and after
-// Core refused it; the dialog forgets it once it is sent.
-func TestProviderKeyNeverShows(t *testing.T) {
-	const key = "test-key-not-real"
-	w, driver, log := paintedWindow(t, PageProviders)
-	m := w.model
-	m.openProvider(alphaKey, "relay")
-	m.providers.edit.key = key
-	paint(t, driver)
-	shown := func(when string) {
-		t.Helper()
-		snapshot := driver.Snapshot()
-		for _, text := range snapshot.Texts {
-			if strings.Contains(text.Value, key) {
-				t.Fatalf("%s: the window paints the key", when)
-			}
-		}
-		for _, hit := range snapshot.Hits {
-			if strings.Contains(hit.Label+hit.Value+hit.Hint, key) {
-				t.Fatalf("%s: a control names the key", when)
-			}
-		}
-	}
-	shown("typed")
-	source := m.opts.Source.(*fakeSource)
-	source.fail["ApplyProviders"] = refusal("agentProviders.invalidKey")
-	m.saveProvider()
-	settle(t, m)
-	paint(t, driver)
-	shown("refused")
-	log.mu.Lock()
-	reported := fmt.Sprint(log.failures, log.actions, log.copied, log.resumes)
-	log.mu.Unlock()
-	if strings.Contains(reported, key) {
-		t.Fatal("the host log holds the key")
-	}
-	if m.providers.notice != "agentProviders.invalidKey" || m.providers.edit.key != "" {
-		t.Fatalf("a refused key left notice %q, or the key in the dialog", m.providers.notice)
-	}
-}
-
-// The list says whether a provider has a key, never what it is.
-func TestKeyStateSaysWhetherAKeyIsSet(t *testing.T) {
-	w, _ := openScenario(t, i18n.English, false, PageProviders)
-	for _, test := range []struct {
-		provider agents.ModelProvider
-		want     string
-	}{
-		{agents.ModelProvider{KeySet: true}, "Key: set"},
-		{agents.ModelProvider{KeyVariable: "KEY"}, "Key: environment variable KEY"},
-		{agents.ModelProvider{KeySet: true, KeyVariable: "KEY"}, "Key: set · Key: environment variable KEY"},
-		{agents.ModelProvider{}, "Key: not set"},
-	} {
-		if got := w.keyState(test.provider); got != test.want {
-			t.Errorf("%+v reads %q, want %q", test.provider, got, test.want)
-		}
-	}
 }
