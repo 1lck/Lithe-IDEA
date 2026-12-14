@@ -65,27 +65,41 @@ func (w *window) modelPickerField(agent Agent, spec agentFieldSpec, label string
 	if clicked && !wasOpen {
 		ui.After(func() {
 			u.picking, f.problem = key, ""
-			u.picker = modelPicker{}
+			u.picker = modelPicker{onlySelectedGlobal: true}
 		})
 	}
 }
 
-// modelPicker is the body of the picker: a search field, the models grouped by provider, and a foot
-// with how many models are shown and the entry to the dialog that shows or hides them. The search
-// narrows what was read; it asks nothing of Core.
+// modelPicker is the body of the picker: a search field, an optional "only show selected models"
+// filter for compatible global providers, the models grouped by provider, and a foot with model
+// counts and the entry to manage the agent's built-in models.
 func (w *window) modelPicker(agent Agent, owner agents.ProvidersAgent, spec agentFieldSpec, f *agentField) {
 	m := w.model
 	p := &w.pal
 	u := &m.agentsUI
 	picker := &u.picker
-	rows := modelRows(owner, picker.query, true)
-	picked := ""
+	hasGlobal := hasCompatibleGlobalModels(owner, m.globalProviders.providers)
+	globalRows := globalModelRows(owner, m.globalProviders.providers, picker.query, picker.onlySelectedGlobal)
+	nativeRows := modelRows(owner, picker.query, true)
+	rows := make([]modelRow, 0, len(globalRows)+len(nativeRows))
+	rows = append(rows, globalRows...)
+	rows = append(rows, nativeRows...)
+	var pickedRow *modelRow
 	ui.Column().Width(modelPickerWidth - 2*modelPickerInset).Height(modelPickerHeight).Children(func() {
 		ui.Part("searchBar")
 		ui.Row().FillWidth().Height(modelPickerSearchHeight).Shrink(0).PadX(10).Items(ui.Center).Children(func() {
 			ui.Part("search")
 			w.modelSearch(&picker.query, true)
 		})
+		if hasGlobal {
+			ui.Part("onlySelected")
+			ui.Row().FillWidth().Height(30).Shrink(0).PadSides(0, 12, 4, 12).Items(ui.Center).Children(func() {
+				only := picker.onlySelectedGlobal
+				if ui.Checkbox(&only, i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.onlySelectedModels")).Changed() {
+					picker.onlySelectedGlobal = only
+				}
+			})
+		}
 		ui.Part("above")
 		w.rule()
 		if len(rows) == 0 {
@@ -115,34 +129,43 @@ func (w *window) modelPicker(agent Agent, owner agents.ProvidersAgent, spec agen
 				}
 				w.modelPickRow(r, row, focused)
 				if r.Element.Clicked() {
-					picked = row.model.ID
+					cp := row
+					pickedRow = &cp
 				}
 			}).Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).PadSides(4, 4, 4, 4).Label(i18n.Shared(w.lang, "desktop.aiWindow.providers.model"))
 			if i, ok := picker.list.Submitted(); ok && i >= 0 && i < len(rows) && !rows[i].isHead {
-				picked = rows[i].model.ID
+				cp := rows[i]
+				pickedRow = &cp
 			}
 		}
-		ui.Part("below")
-		w.rule()
-		ui.Part("foot")
-		ui.Row().FillWidth().Height(modelPickerFootHeight).Shrink(0).PadSides(0, 6, 0, 12).Gap(8).Items(ui.Center).Children(func() {
-			shown, total := shownModels(owner)
-			ui.Text(i18n.SharedFormat(w.lang, "desktop.aiWindow.models.shownCount", map[string]string{
-				"shown": strconv.Itoa(shown), "total": strconv.Itoa(total),
-			})).FontSize(11.5).Color(p.faint).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
-			ui.Part("manage")
-			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.models.manage"), icons.Settings, buttonGhost, false) {
-				key := agent.Key
-				ui.After(func() { m.openModels(key) })
-			}
-		})
+		if modelListed(owner) {
+			ui.Part("below")
+			w.rule()
+			ui.Part("foot")
+			ui.Row().FillWidth().Height(modelPickerFootHeight).Shrink(0).PadSides(0, 6, 0, 12).Gap(8).Items(ui.Center).Children(func() {
+				shown, total := shownModels(owner)
+				ui.Text(i18n.SharedFormat(w.lang, "desktop.aiWindow.models.shownCount", map[string]string{
+					"shown": strconv.Itoa(shown), "total": strconv.Itoa(total),
+				})).FontSize(11.5).Color(p.faint).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+				ui.Part("manage")
+				if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.models.manage"), icons.Settings, buttonGhost, false) {
+					key := agent.Key
+					ui.After(func() { m.openModels(key) })
+				}
+			})
+		}
 	})
-	if picked != "" {
-		id, agentKey, op, chosen := picked, agent.Key, spec.op, spec.chosen
+	if pickedRow != nil {
+		chosenRow := *pickedRow
+		agentKey, op, chosen := agent.Key, spec.op, spec.chosen
 		ui.After(func() {
 			u.picking = ""
-			if id != chosen {
-				f.problem = m.setAgentValue(agentKey, op, id)
+			if chosenRow.globalProviderID != "" {
+				m.applyGlobalModel(agentKey, chosenRow.globalProviderID, chosenRow.model.ID)
+				return
+			}
+			if chosenRow.model.ID != chosen {
+				f.problem = m.setAgentValue(agentKey, op, chosenRow.model.ID)
 			}
 		})
 	}
@@ -163,8 +186,12 @@ func (w *window) modelHeading(r ui.ListRow, row modelRow) {
 	if row.unnamed {
 		name = i18n.Shared(w.lang, "desktop.aiWindow.models.noProvider")
 	}
-	r.Element.Height(modelHeadingHeight).PadSides(0, 10, 0, 10).Background(p.card).Items(ui.Center).Children(func() {
+	r.Element.Height(modelHeadingHeight).PadSides(0, 10, 0, 10).Gap(6).Background(p.card).Items(ui.Center).Children(func() {
 		ui.Text(name).FontSize(11).Weight(gfx.WeightMedium).Color(p.muted).Ellipsis().Shrink(1).MinWidth(0)
+		if row.isGlobalHead {
+			ui.Part("global")
+			w.tag(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.globalTag"), tagPlain)
+		}
 	})
 }
 
@@ -205,6 +232,9 @@ func (w *window) modelPickRow(r ui.ListRow, row modelRow, listFocused bool) {
 				if model.ContextWindow > 0 {
 					ui.Text(i18n.SharedFormat(w.lang, "desktop.aiWindow.models.context", map[string]string{"size": compact(uint64(model.ContextWindow))})).
 						FontSize(11).Color(p.faint).Shrink(0)
+				}
+				if row.globalWire != "" {
+					ui.Text(w.wireProtocolShortLabel(row.globalWire)).FontSize(10.5).Color(p.muted).Shrink(0)
 				}
 			})
 			if model.Description != "" {

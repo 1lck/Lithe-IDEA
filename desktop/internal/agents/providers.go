@@ -19,6 +19,7 @@ const (
 	ProviderOpSetEffort    = "setEffort"
 	ProviderOpSetSpeed     = "setSpeed"
 	ProviderOpSetModelMenu = "setModelMenu"
+	ProviderOpSetSetting   = "setSetting"
 )
 
 // Who keeps an agent's list of providers.
@@ -72,6 +73,7 @@ type ProvidersAgent struct {
 	// Presets are the providers the plugin knows its CLI can reach, offered when the user adds
 	// one; empty when the plugin lists none, and then the host has none of its own.
 	Presets          []ProviderPreset  `json:"presets,omitempty"`
+	Settings         []AgentSetting    `json:"settings,omitempty"`
 	Profiles         []ProviderProfile `json:"profiles,omitempty"`
 	Profile          *CurrentProfile   `json:"profile,omitempty"`
 	Account          *ProviderAccount  `json:"account,omitempty"`
@@ -247,11 +249,37 @@ type ProviderPreset struct {
 	Kind        string   `json:"kind,omitempty"`
 	BaseURL     string   `json:"baseUrl,omitempty"`
 	Protocol    string   `json:"protocol,omitempty"`
+	Wire        string   `json:"wire,omitempty"`
 	Model       string   `json:"model,omitempty"`
 	KeyVariable string   `json:"keyVariable,omitempty"`
 	KeyOptional bool     `json:"keyOptional,omitempty"`
 	HeaderNames []string `json:"headerNames,omitempty"`
 	KeysURL     string   `json:"keysUrl,omitempty"`
+}
+
+// AgentSettingKind identifies the control kind of a plugin-declared agent-specific setting.
+const (
+	AgentSettingToggle = "toggle"
+	AgentSettingSelect = "select"
+	AgentSettingText   = "text"
+)
+
+// AgentSetting is one agent-specific setting declared by an agent's plugin in litheAgentProviders.
+// Never carries secrets.
+type AgentSetting struct {
+	ID          string        `json:"id"`
+	Label       string        `json:"label"`
+	Description string        `json:"description,omitempty"`
+	Kind        string        `json:"kind"`
+	Value       string        `json:"value,omitempty"`
+	Options     []ModelOption `json:"options,omitempty"`
+	Source      *ValueSource  `json:"source,omitempty"`
+	Editable    *bool         `json:"editable,omitempty"`
+}
+
+// IsEditable reports whether the setting accepts edits (default true when omitted).
+func (s AgentSetting) IsEditable() bool {
+	return s.Editable == nil || *s.Editable
 }
 
 // ProviderProfile is a profile of the CLI: a named model and provider.
@@ -277,6 +305,7 @@ type ProviderTargets struct {
 	// ModelMenu is the file the CLI's own model menu is in, for an agent whose plugin lists
 	// setModelMenu.
 	ModelMenu string `json:"modelMenu,omitempty"`
+	Settings  string `json:"settings,omitempty"`
 }
 
 // ProviderChange is one change of agentProviders.apply, by Op: Provider for addProvider and
@@ -305,6 +334,7 @@ type ProviderChange struct {
 	Name     string         `json:"name,omitempty"`
 	Effort   string         `json:"effort,omitempty"`
 	Speed    string         `json:"speed,omitempty"`
+	Value    string         `json:"value,omitempty"`
 }
 
 // String names the change without its key, so that a key never reaches a log through %v.

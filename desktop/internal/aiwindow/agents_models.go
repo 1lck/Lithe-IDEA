@@ -60,13 +60,184 @@ func providerTitle(owner agents.ProvidersAgent, id string) string {
 type modelRow struct {
 	// isHead says the row heads a provider's models: heading is the provider's name, or unnamed says
 	// the models name no provider, for the caller to give its own words.
-	isHead  bool
-	heading string
-	unnamed bool
+	isHead       bool
+	isGlobalHead bool
+	heading      string
+	unnamed      bool
 
 	model agents.ListedModel
+	// globalProviderID and globalWire are set when the row comes from Lithe's global custom
+	// provider list rather than the agent plugin's built-in catalog.
+	globalProviderID string
+	globalWire       string
 	// current says the CLI uses the model now.
 	current bool
+}
+
+// agentPresetWires collects the Lithe base wire protocols declared by owner's presets.
+// An agent that declares no preset wire protocols or cannot addProvider never matches global
+// providers: the host never guesses by agent ID.
+func agentPresetWires(owner agents.ProvidersAgent) map[string]bool {
+	if !owner.MayConfigure || owner.ReadError != "" || !owner.Supports(agents.ProviderOpAdd) {
+		return nil
+	}
+	wires := map[string]bool{}
+	for _, preset := range owner.Presets {
+		if preset.Wire != "" {
+			wires[preset.Wire] = true
+		}
+	}
+	if len(wires) == 0 {
+		return nil
+	}
+	return wires
+}
+
+// matchedGlobalWire returns the first compatible base wire protocol for (provider, modelID) on
+// owner, or empty string when owner declares no compatible preset wire.
+func matchedGlobalWire(owner agents.ProvidersAgent, provider agents.GlobalProvider, modelID string) string {
+	wires := agentPresetWires(owner)
+	if len(wires) == 0 || !provider.IsEnabled() {
+		return ""
+	}
+	var candidates []string
+	for _, mod := range provider.Models {
+		if mod.ID == modelID && mod.Protocol != "" {
+			candidates = []string{mod.Protocol}
+			break
+		}
+	}
+	if len(candidates) == 0 {
+		candidates = append(candidates, provider.Protocol)
+		for _, ep := range provider.Endpoints {
+			if ep.Protocol != "" && !slices.Contains(candidates, ep.Protocol) {
+				candidates = append(candidates, ep.Protocol)
+			}
+		}
+	}
+	for _, w := range candidates {
+		if wires[w] && provider.EndpointFor(w) != "" {
+			return w
+		}
+	}
+	return ""
+}
+
+// hasCompatibleGlobalModels reports whether at least one enabled global provider has a model
+// compatible with owner's declared preset wire protocols.
+func hasCompatibleGlobalModels(owner agents.ProvidersAgent, globals []agents.GlobalProvider) bool {
+	for _, gp := range globals {
+		if !gp.IsEnabled() {
+			continue
+		}
+		for _, mod := range gp.Models {
+			if matchedGlobalWire(owner, gp, mod.ID) != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// globalModelRows returns picker rows for compatible enabled global providers grouped by provider.
+// onlySelected narrows to models ticked on the Global Providers page (while keeping the currently
+// active model visible when it matches).
+func globalModelRows(owner agents.ProvidersAgent, globals []agents.GlobalProvider, query string, onlySelected bool) []modelRow {
+	words := strings.Fields(strings.ToLower(query))
+	currentProvider := ""
+	if owner.Provider != nil {
+		currentProvider = owner.Provider.ID
+	}
+	currentModel := currentModelID(owner)
+	var rows []modelRow
+	for _, gp := range globals {
+		if !gp.IsEnabled() {
+			continue
+		}
+		var group []modelRow
+		for _, mod := range gp.Models {
+			wire := matchedGlobalWire(owner, gp, mod.ID)
+			if wire == "" {
+				continue
+			}
+			isCurrent := currentProvider == gp.ID && currentModel == mod.ID
+			if onlySelected && !mod.Selected && !isCurrent {
+				continue
+			}
+			if len(words) > 0 {
+				hay := strings.ToLower(strings.Join([]string{mod.ID, mod.Name, gp.Name, gp.ID, wire}, "\n"))
+				matched := true
+				for _, w := range words {
+					if !strings.Contains(hay, w) {
+						matched = false
+						break
+					}
+				}
+				if !matched {
+					continue
+				}
+			}
+			group = append(group, modelRow{
+				model: agents.ListedModel{
+					ID:            mod.ID,
+					Name:          mod.Name,
+					Provider:      gp.ID,
+					ContextWindow: int64(mod.ContextWindow),
+					Shown:         true,
+				},
+				globalProviderID: gp.ID,
+				globalWire:       wire,
+				current:          isCurrent,
+			})
+		}
+		if len(group) == 0 {
+			continue
+		}
+		name := gp.Name
+		if name == "" {
+			name = gp.ID
+		}
+		rows = append(rows, modelRow{isHead: true, isGlobalHead: true, heading: name})
+		rows = append(rows, group...)
+	}
+	return rows
+}
+
+// globalProviderDrift reports when owner's active CLI provider ID matches a global provider in
+// globals, but the CLI's configured BaseURL no longer matches any endpoint on that global provider.
+func globalProviderDrift(owner agents.ProvidersAgent, globals []agents.GlobalProvider) (agents.GlobalProvider, bool) {
+	if owner.Provider == nil || owner.Provider.ID == "" {
+		return agents.GlobalProvider{}, false
+	}
+	var gp *agents.GlobalProvider
+	for i := range globals {
+		if globals[i].ID == owner.Provider.ID {
+			gp = &globals[i]
+			break
+		}
+	}
+	if gp == nil || !gp.IsEnabled() {
+		return agents.GlobalProvider{}, false
+	}
+	cliURL := ""
+	for _, p := range owner.Providers {
+		if p.ID == owner.Provider.ID {
+			cliURL = strings.TrimRight(strings.TrimSpace(p.BaseURL), "/")
+			break
+		}
+	}
+	if cliURL == "" {
+		return agents.GlobalProvider{}, false
+	}
+	if strings.TrimRight(strings.TrimSpace(gp.BaseURL), "/") == cliURL {
+		return agents.GlobalProvider{}, false
+	}
+	for _, ep := range gp.Endpoints {
+		if strings.TrimRight(strings.TrimSpace(ep.BaseURL), "/") == cliURL {
+			return agents.GlobalProvider{}, false
+		}
+	}
+	return *gp, true
 }
 
 // modelRows are the rows of a list of models grouped by provider, the groups in the order the plugin
@@ -195,11 +366,12 @@ type modelsDialog struct {
 	list  ui.ListState
 }
 
-// modelPicker is the open model picker's own state: what is typed in its search field and the list's
-// scroll and choice. It is made new each time the picker opens.
+// modelPicker is the open model picker's own state: what is typed in its search field, whether
+// global provider models are filtered to ticked ones, and the list's scroll and choice.
 type modelPicker struct {
-	query string
-	list  ui.ListState
+	query              string
+	onlySelectedGlobal bool
+	list               ui.ListState
 }
 
 // modelItem names the switch of one model of agent among the changes still running.

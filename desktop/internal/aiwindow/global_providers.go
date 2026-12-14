@@ -32,6 +32,7 @@ type GlobalProviderSource interface {
 	RemoveGlobalProvider(ctx context.Context, id string) ([]agents.GlobalProvider, error)
 	ReorderGlobalProviders(ctx context.Context, ids []string) ([]agents.GlobalProvider, error)
 	SetGlobalProviderIcon(ctx context.Context, id string, data []byte) ([]agents.GlobalProvider, error)
+	UseGlobalModel(ctx context.Context, agent, providerID, modelID, key string) (agents.GlobalModelApplied, error)
 }
 
 const (
@@ -1410,4 +1411,83 @@ func formatContextTokens(tokens uint64) string {
 		return strconv.FormatUint(tokens/1_000, 10) + "K"
 	}
 	return strconv.FormatUint(tokens, 10)
+}
+
+// applyGlobalModel writes a model from Lithe's global provider list into an agent's CLI
+// configuration via Core (agentProviders.useGlobalModel). The active API key is read from
+// ProviderKeyStore on the background goroutine and passed directly to Core without logging.
+func (m *Model) applyGlobalModel(agent, providerID, modelID string) {
+	src := m.opts.GlobalProviders
+	if src == nil || agent == "" || providerID == "" || modelID == "" {
+		return
+	}
+	var provider *agents.GlobalProvider
+	for i := range m.globalProviders.providers {
+		if m.globalProviders.providers[i].ID == providerID {
+			cp := m.globalProviders.providers[i]
+			provider = &cp
+			break
+		}
+	}
+	if provider == nil {
+		return
+	}
+	wire := ""
+	if owner, ok := m.providers.providersAgent(agent); ok {
+		wire = matchedGlobalWire(owner, *provider, modelID)
+	}
+	accountID := activeGlobalAccountForWire(*provider, wire)
+	keyStore := m.opts.ProviderKeys
+	item := fieldKey(agent, agents.ProviderOpSetModel)
+	p := &m.providers
+	var applied agents.GlobalModelApplied
+	p.run(m, item, "agentProviders.useGlobalModel", func(ctx context.Context, _ Source) error {
+		var secret string
+		if keyStore != nil && accountID != "" {
+			if s, ok, err := keyStore.Get(ctx, providerID, accountID); err == nil && ok {
+				secret = s
+			}
+		}
+		var err error
+		applied, err = src.UseGlobalModel(ctx, agent, providerID, modelID, secret)
+		return err
+	}, func() {
+		m.record("aiWindow.providers.useGlobalModel")
+		m.showReplaced(agent, applied.Replaced)
+		title := i18n.SharedFormat(m.lang(), "desktop.aiWindow.toast.written", map[string]string{"agents": m.agentName(agent)})
+		if m.hasBackup(agent) {
+			m.written(title)
+			return
+		}
+		if p.toasts == nil {
+			p.toasts = map[string]string{}
+		}
+		p.toasts[agent] = title
+	})
+}
+
+func activeGlobalAccountForWire(p agents.GlobalProvider, wire string) string {
+	if len(p.Accounts) == 0 {
+		return ""
+	}
+	if p.ActiveAccount != "" {
+		for _, a := range p.Accounts {
+			if a.ID == p.ActiveAccount && (a.Protocol == "" || wire == "" || a.Protocol == wire) {
+				return a.ID
+			}
+		}
+	}
+	if wire != "" {
+		for _, a := range p.Accounts {
+			if a.Protocol == wire {
+				return a.ID
+			}
+		}
+	}
+	for _, a := range p.Accounts {
+		if a.Protocol == "" {
+			return a.ID
+		}
+	}
+	return p.Accounts[0].ID
 }

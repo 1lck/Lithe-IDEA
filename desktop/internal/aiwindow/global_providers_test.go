@@ -16,8 +16,14 @@ import (
 )
 
 type fakeGlobalProviders struct {
-	mu        sync.Mutex
-	providers []agents.GlobalProvider
+	mu          sync.Mutex
+	providers   []agents.GlobalProvider
+	usedModels  []usedGlobalModelCall
+	useModelErr error
+}
+
+type usedGlobalModelCall struct {
+	agent, providerID, modelID, key string
 }
 
 func (f *fakeGlobalProviders) ListGlobalProviders(ctx context.Context) ([]agents.GlobalProvider, error) {
@@ -99,6 +105,16 @@ func (f *fakeGlobalProviders) SetGlobalProviderIcon(ctx context.Context, id stri
 	out := make([]agents.GlobalProvider, len(f.providers))
 	copy(out, f.providers)
 	return out, nil
+}
+
+func (f *fakeGlobalProviders) UseGlobalModel(ctx context.Context, agent, providerID, modelID, key string) (agents.GlobalModelApplied, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.usedModels = append(f.usedModels, usedGlobalModelCall{agent: agent, providerID: providerID, modelID: modelID, key: key})
+	if f.useModelErr != nil {
+		return agents.GlobalModelApplied{}, f.useModelErr
+	}
+	return agents.GlobalModelApplied{Changed: true, ProviderID: providerID, ModelID: modelID, Wire: agents.WireProtocolResponses}, nil
 }
 
 func boolPtr(v bool) *bool { return &v }

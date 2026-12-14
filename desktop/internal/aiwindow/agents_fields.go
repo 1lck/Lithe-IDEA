@@ -57,13 +57,17 @@ type agentFieldSpec struct {
 // and cannot be set leaves its field out. An agent whose configuration is not granted or could not be
 // read has none.
 func agentFieldSpecs(owner agents.ProvidersAgent) []agentFieldSpec {
+	return agentFieldSpecsWithGlobals(owner, nil)
+}
+
+func agentFieldSpecsWithGlobals(owner agents.ProvidersAgent, globals []agents.GlobalProvider) []agentFieldSpec {
 	if !owner.MayConfigure || owner.ReadError != "" {
 		return nil
 	}
 	var specs []agentFieldSpec
 
 	model := agentFieldSpec{op: agents.ProviderOpSetModel, kind: fieldText}
-	if modelListed(owner) {
+	if modelListed(owner) || hasCompatibleGlobalModels(owner, globals) {
 		model.kind = fieldPicker
 	}
 	if owner.Model != nil {
@@ -219,7 +223,7 @@ func (m *Model) agentColumns(list []Agent) agentColumns {
 		if !ok {
 			continue
 		}
-		for _, spec := range agentFieldSpecs(owner) {
+		for _, spec := range agentFieldSpecsWithGlobals(owner, m.globalProviders.providers) {
 			if !slices.Contains(cols.fields, spec.op) {
 				cols.fields = append(cols.fields, spec.op)
 			}

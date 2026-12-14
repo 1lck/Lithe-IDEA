@@ -182,3 +182,33 @@ func (c *Client) SetGlobalProviderIcon(ctx context.Context, id string, data []by
 	err := c.core.Execute(ctx, "aiProviders.setIcon", params, &out)
 	return out.Providers, err
 }
+
+// GlobalModelApplied is agentProviders.useGlobalModel's answer: whether the agent's configuration
+// changed, the matched wire/CLI protocol and endpoint URL, and any effort or speed Core replaced
+// with the new model's default.
+type GlobalModelApplied struct {
+	Changed    bool               `json:"changed"`
+	ProviderID string             `json:"providerId"`
+	ModelID    string             `json:"modelId"`
+	Wire       string             `json:"wire"`
+	Protocol   string             `json:"protocol,omitempty"`
+	BaseURL    string             `json:"baseUrl"`
+	Replaced   *ProvidersReplaced `json:"replaced,omitempty"`
+}
+
+// UseGlobalModel applies a model from Lithe's global custom provider list to an agent through Core
+// (agentProviders.useGlobalModel). Key is passed through only to the plugin's edit step and never
+// stored in Core files or logs. Requires a user-origin context.
+func (c *Client) UseGlobalModel(ctx context.Context, agent, providerID, modelID, key string) (GlobalModelApplied, error) {
+	params := map[string]any{
+		"agent":      agent,
+		"providerId": providerID,
+		"modelId":    modelID,
+	}
+	if key != "" {
+		params["key"] = key
+	}
+	var out GlobalModelApplied
+	err := c.core.Execute(ctx, "agentProviders.useGlobalModel", params, &out)
+	return out, err
+}

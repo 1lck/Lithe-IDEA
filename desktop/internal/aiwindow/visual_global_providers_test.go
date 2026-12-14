@@ -92,3 +92,66 @@ func TestVisualGlobalProviders(t *testing.T) {
 		}
 	}
 }
+
+// TestVisualAgentGlobalModelsAndSettings renders the Agents page with the unified Global Model
+// Picker open and with the Agent detail panel expanded showing CLI drift warning and
+// plugin-declared agent-specific settings in light/dark and zh-CN/en-US.
+func TestVisualAgentGlobalModelsAndSettings(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR to capture Agent global model & settings screenshots")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	scenarios := []struct {
+		id    string
+		setup func(m *Model)
+	}{
+		{
+			id: "agents-global-model-picker",
+			setup: func(m *Model) {
+				m.agentsUI.picking = fieldKey(alphaKey, agents.ProviderOpSetModel)
+				m.agentsUI.picker = modelPicker{onlySelectedGlobal: true}
+			},
+		},
+		{
+			id: "agents-drift-and-plugin-settings",
+			setup: func(m *Model) {
+				m.toggleAgentDetail(alphaKey)
+			},
+		},
+	}
+
+	for _, lang := range []i18n.Language{i18n.Chinese, i18n.English} {
+		for _, theme := range []string{"light", "dark"} {
+			for _, sc := range scenarios {
+				t.Run(sc.id+"-"+theme+"-"+lang.Code(), func(t *testing.T) {
+					w, _, _, _ := newAgentsStage3Window(t, lang, theme == "dark")
+					session, err := headless.Open(w.config(), nil, headless.Options{})
+					if err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(session.Close)
+					if err := session.Resize(windowWidth, 960); err != nil {
+						t.Fatal(err)
+					}
+					if sc.setup != nil {
+						sc.setup(w.model)
+						settle(t, w.model)
+					}
+					if err := session.Frame(); err != nil {
+						t.Fatal(err)
+					}
+					if err := session.Rest(); err != nil {
+						t.Fatal(err)
+					}
+					name := sc.id + "-" + theme + "-" + lang.Code() + ".png"
+					if err := session.Screenshot(filepath.Join(out, name)); err != nil {
+						t.Fatal(err)
+					}
+				})
+			}
+		}
+	}
+}
