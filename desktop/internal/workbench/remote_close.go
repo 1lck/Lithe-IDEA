@@ -189,6 +189,7 @@ func (a *App) keepRemoteAndClose(p *project, count int, proceed func()) {
 	r.stopRemoteTimer()
 	a.stopRemoteWatch(p)
 	a.closeGitObservation(p)
+	a.stopAutoFetch(p)
 	// Core stops the session's forwards with the connection.
 	r.ports.reset()
 	closeLog := a.prepareLogClose(p, remoteLogCloseTimeout)
