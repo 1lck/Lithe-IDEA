@@ -951,45 +951,78 @@ func (f *fakeSource) RestoreConfiguration(ctx context.Context, agent string, opt
 // model its Shown. A model the agent does not list is refused as agentProviders.unknownModel, an ID in
 // both lists or a call with neither as agentProviders.invalidChange.
 func (f *fakeSource) ShowModels(ctx context.Context, agent string, show, hide []string) (bool, error) {
+	return f.ChangeModelVisibility(ctx, agent, agents.ShowModelsChange{Show: show, Hide: hide})
+}
+
+func (f *fakeSource) ChangeModelVisibility(ctx context.Context, agent string, change agents.ShowModelsChange) (bool, error) {
 	if err := userOnly(ctx); err != nil {
 		return false, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.modelShows = append(f.modelShows, modelSwitch{agent, slices.Clone(show), slices.Clone(hide)})
+	if len(change.Show) > 0 || len(change.Hide) > 0 {
+		f.modelShows = append(f.modelShows, modelSwitch{agent, slices.Clone(change.Show), slices.Clone(change.Hide)})
+	}
 	if err := f.failure("ShowModels"); err != nil {
 		return false, err
 	}
-	if len(show)+len(hide) == 0 {
+	hasBuiltin := len(change.Show)+len(change.Hide) > 0
+	hasGlobal := len(change.ShowGlobal)+len(change.HideGlobal) > 0 || change.HideBuiltin != nil
+	if !hasBuiltin && !hasGlobal {
 		return false, refusal("agentProviders.invalidChange")
 	}
 	for i := range f.providers.Agents {
 		if f.providers.Agents[i].Agent != agent {
 			continue
 		}
-		listed := slices.Clone(f.providers.Agents[i].Models)
 		changed := false
-		set := func(ids []string, shown bool) error {
-			for _, id := range ids {
-				at := slices.IndexFunc(listed, func(m agents.ListedModel) bool { return m.ID == id })
-				if at < 0 {
-					return refusal("agentProviders.unknownModel")
+		if hasBuiltin {
+			listed := slices.Clone(f.providers.Agents[i].Models)
+			set := func(ids []string, shown bool) error {
+				for _, id := range ids {
+					at := slices.IndexFunc(listed, func(m agents.ListedModel) bool { return m.ID == id })
+					if at < 0 {
+						return refusal("agentProviders.unknownModel")
+					}
+					if slices.Contains(change.Show, id) && slices.Contains(change.Hide, id) {
+						return refusal("agentProviders.invalidChange")
+					}
+					changed = changed || listed[at].Shown != shown
+					listed[at].Shown = shown
 				}
-				if slices.Contains(show, id) && slices.Contains(hide, id) {
-					return refusal("agentProviders.invalidChange")
-				}
-				changed = changed || listed[at].Shown != shown
-				listed[at].Shown = shown
+				return nil
 			}
-			return nil
+			if err := set(change.Show, true); err != nil {
+				return false, err
+			}
+			if err := set(change.Hide, false); err != nil {
+				return false, err
+			}
+			f.providers.Agents[i].Models = listed
 		}
-		if err := set(show, true); err != nil {
-			return false, err
+		if hasGlobal {
+			hidden := slices.Clone(f.providers.Agents[i].HiddenGlobalModels)
+			for _, id := range change.ShowGlobal {
+				if slices.Contains(change.HideGlobal, id) {
+					return false, refusal("agentProviders.invalidChange")
+				}
+				if idx := slices.Index(hidden, id); idx >= 0 {
+					hidden = slices.Delete(hidden, idx, idx+1)
+					changed = true
+				}
+			}
+			for _, id := range change.HideGlobal {
+				if !slices.Contains(hidden, id) {
+					hidden = append(hidden, id)
+					changed = true
+				}
+			}
+			f.providers.Agents[i].HiddenGlobalModels = hidden
+			if change.HideBuiltin != nil && f.providers.Agents[i].HideBuiltinModels != *change.HideBuiltin {
+				f.providers.Agents[i].HideBuiltinModels = *change.HideBuiltin
+				changed = true
+			}
 		}
-		if err := set(hide, false); err != nil {
-			return false, err
-		}
-		f.providers.Agents[i].Models = listed
 		return changed, nil
 	}
 	return false, refusal("agentLibrary.unknownAgent")

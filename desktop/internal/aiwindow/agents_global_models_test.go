@@ -3,6 +3,7 @@ package aiwindow
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,6 +13,52 @@ import (
 	"github.com/vivaui/viva/app"
 )
 
+func multiProviderSampleGlobals() []agents.GlobalProvider {
+	base := sampleGlobalProviders()
+	// Enrich Team Gateway with multiple models and add a third compatible provider (Moonshot Relay)
+	// plus an incompatible Gemini-only provider so multi-provider filtering and two-pane navigation
+	// are exercised thoroughly.
+	for i := range base {
+		if base[i].ID == "lithe-relay" {
+			base[i].Models = append(base[i].Models, agents.GlobalModel{
+				ID: "o3-mini", Name: "o3-mini", ContextWindow: 200000, Protocol: agents.WireProtocolResponses, Selected: false,
+			})
+		}
+		if base[i].ID == "multi-key-relay" {
+			base[i].Models = []agents.GlobalModel{
+				{ID: "deepseek-v4.1-flash", Name: "DeepSeek V4.1 Flash", ContextWindow: 1000000, Protocol: agents.WireProtocolChatCompletions, Selected: true},
+				{ID: "deepseek-r1", Name: "DeepSeek R1", ContextWindow: 200000, Protocol: agents.WireProtocolChatCompletions, Selected: true},
+				{ID: "qwen3-coder", Name: "Qwen3 Coder", ContextWindow: 256000, Protocol: agents.WireProtocolChatCompletions, Selected: true},
+			}
+		}
+	}
+	base = append(base,
+		agents.GlobalProvider{
+			ID:            "moonshot-relay",
+			Name:          "Moonshot",
+			BaseURL:       "https://moonshot.example.com/v1",
+			Protocol:      agents.WireProtocolResponses,
+			Icon:          &agents.GlobalIcon{Kind: "builtin", Name: "sparkles"},
+			Accounts:      []agents.GlobalAccount{{ID: "primary", Label: "Main"}},
+			ActiveAccount: "primary",
+			Models: []agents.GlobalModel{
+				{ID: "kimi-k2", Name: "Kimi K2", ContextWindow: 256000, Protocol: agents.WireProtocolResponses, Selected: true},
+				{ID: "kimi-k2-thinking", Name: "Kimi K2 Thinking", ContextWindow: 256000, Protocol: agents.WireProtocolResponses, Selected: false},
+			},
+		},
+		agents.GlobalProvider{
+			ID:       "gemini-direct",
+			Name:     "Gemini Direct",
+			BaseURL:  "https://gemini.example.com/v1beta",
+			Protocol: agents.WireProtocolGeminiGenerateContent,
+			Models: []agents.GlobalModel{
+				{ID: "gemini-2.5-pro", Name: "Gemini 2.5 Pro", ContextWindow: 1000000, Protocol: agents.WireProtocolGeminiGenerateContent, Selected: true},
+			},
+		},
+	)
+	return base
+}
+
 func newAgentsStage3Window(t *testing.T, lang i18n.Language, dark bool) (*window, *fakeSource, *fakeGlobalProviders, *credentials.ProviderKeyStore) {
 	t.Helper()
 	source := newFakeSource()
@@ -20,9 +67,16 @@ func newAgentsStage3Window(t *testing.T, lang i18n.Language, dark bool) (*window
 	alpha.Operations = append(alpha.Operations, agents.ProviderOpSetSetting)
 	alpha.Presets = []agents.ProviderPreset{
 		{ID: "preset-responses", Name: "Responses", Protocol: "openai-responses", Wire: agents.WireProtocolResponses, KeyVariable: "RELAY_KEY"},
+		{ID: "preset-chat", Name: "Chat", Protocol: "openai-chat", Wire: agents.WireProtocolChatCompletions, KeyVariable: "GATEWAY_KEY"},
 	}
+	alpha.Models = []agents.ListedModel{
+		{ID: "alpha-builtin-pro", Name: "Alpha Built-in Pro", Provider: "builtin", ContextWindow: 400000, Shown: true},
+		{ID: "alpha-builtin-fast", Name: "Alpha Built-in Fast", Provider: "builtin", ContextWindow: 128000, Shown: true},
+	}
+	alpha.HiddenGlobalModels = []string{"multi-key-relay/qwen3-coder"}
 	// Simulate CLI currently pointing at lithe-relay with a drifted endpoint URL so the drift
 	// banner shows in Agent details.
+	alpha.Model = &agents.CurrentModel{ID: "gpt-5", Source: &agents.ValueSource{Layer: agents.LayerUser}}
 	alpha.Provider = &agents.CurrentProvider{ID: "lithe-relay", Name: "Lithe Relay", Source: &agents.ValueSource{Layer: agents.LayerUser}}
 	alpha.Providers = append(alpha.Providers, agents.ModelProvider{
 		ID: "lithe-relay", Name: "Lithe Relay", BaseURL: "https://old-drifted.example.com/v1", Protocol: "openai-responses",
@@ -57,7 +111,7 @@ func newAgentsStage3Window(t *testing.T, lang i18n.Language, dark bool) (*window
 	}
 	source.mu.Unlock()
 
-	gp := &fakeGlobalProviders{providers: sampleGlobalProviders()}
+	gp := &fakeGlobalProviders{providers: multiProviderSampleGlobals()}
 	keyStore := credentials.NewProviderKeyStore(filepath.Join(t.TempDir(), "ai-provider-keys.json"), nil, credentials.ProviderKeyStorageFile)
 	_ = keyStore.Set(context.Background(), "lithe-relay", "primary", "sk-stage3-secret-9999")
 
@@ -92,14 +146,20 @@ func TestAgentGlobalModelPickerDriftAndPluginSettings(t *testing.T) {
 		t.Fatal("alpha agent missing")
 	}
 
-	// Only compatible global models appear: lithe-relay's Responses models match alpha's preset wire;
-	// Team Gateway (chatCompletions) and Claude Sonnet 4.5 (anthropicMessages) are filtered out.
-	onlySelected := globalModelRows(alpha, m.globalProviders.providers, "", true)
-	if len(onlySelected) != 3 { // 1 heading + GPT-5 + GPT-4.1
-		t.Fatalf("onlySelected global rows = %d, want 3 (%+v)", len(onlySelected), onlySelected)
+	// Only compatible enabled global providers appear (Lithe Relay, Team Gateway, Moonshot);
+	// Gemini Direct (incompatible wire) and Claude Sonnet 4.5 (anthropicMessages) are filtered out.
+	// Hidden global model team-gateway/qwen3-coder is also excluded from picker rows.
+	groups, shownAll, totalAll := agentProviderGroups(alpha, m.globalProviders.providers, modelBrowserFilter{
+		onlyShown:                true,
+		includeCurrentWhenHidden: true,
+		onlyTickedGlobal:         true,
+		includeBuiltin:           false,
+	})
+	if len(groups) != 3 {
+		t.Fatalf("compatible global provider groups = %d, want 3 (%+v)", len(groups), groups)
 	}
-	if !onlySelected[0].isGlobalHead || onlySelected[0].heading != "Lithe Relay" {
-		t.Fatalf("first row = %+v, want Lithe Relay global heading", onlySelected[0])
+	if shownAll != 5 || totalAll != 6 {
+		t.Fatalf("shownAll/totalAll = %d/%d, want 5/6 (qwen3-coder hidden)", shownAll, totalAll)
 	}
 
 	// Beta declares no preset wire protocols -> zero global models offered (never guessed by ID).
@@ -123,7 +183,7 @@ func TestAgentGlobalModelPickerDriftAndPluginSettings(t *testing.T) {
 	}
 
 	// Drift detection flags CLI endpoint differing from global list; expanding detail paints
-	// both the drift warning and plugin-declared agent-specific settings.
+	// provider summary chips, hidden count, drift warning and plugin-declared agent-specific settings.
 	if _, drifted := globalProviderDrift(alpha, m.globalProviders.providers); !drifted {
 		t.Fatal("expected CLI endpoint drift to be detected")
 	}
@@ -134,6 +194,9 @@ func TestAgentGlobalModelPickerDriftAndPluginSettings(t *testing.T) {
 	}
 	if !paints(driver, "Sandbox mode") || !paints(driver, "Auto approve") {
 		t.Fatal("plugin-declared agent settings did not paint in agent detail")
+	}
+	if !paints(driver, "Lithe Relay") || !paints(driver, "Hidden: 1") {
+		t.Fatal("model list provider chips and hidden count did not paint in agent detail")
 	}
 
 	// Editing a plugin-declared agent setting sends setSetting via ApplyProviders.
@@ -147,11 +210,98 @@ func TestAgentGlobalModelPickerDriftAndPluginSettings(t *testing.T) {
 		t.Fatalf("setSetting change = %+v", changes)
 	}
 
-	// Open the unified model picker popover and confirm it paints cleanly in dev mode.
+	// Open the two-pane model picker popover and confirm left provider nav + right table paint cleanly.
 	m.agentsUI.picking = fieldKey(alphaKey, agents.ProviderOpSetModel)
 	m.agentsUI.picker = modelPicker{onlySelectedGlobal: true}
 	paint(t, driver)
-	if !paints(driver, i18n.Shared(i18n.English, "desktop.aiWindow.globalProviders.onlySelectedModels")) || !paints(driver, "GPT-5") {
-		t.Fatal("global model picker did not paint onlySelectedModels toggle and global model")
+	for _, want := range []string{"All providers", "Lithe Relay", "Team Gateway", "Moonshot", "GPT-5", "DeepSeek V4.1 Flash", "Kimi K2"} {
+		if !paints(driver, want) {
+			t.Fatalf("two-pane model picker did not paint %q", want)
+		}
+	}
+	if paints(driver, "Gemini Direct") || paints(driver, "Qwen3 Coder") {
+		t.Fatal("two-pane model picker painted an incompatible or per-agent hidden model")
+	}
+
+	// Clicking Moonshot in the left provider nav narrows the right table to ONLY Moonshot models.
+	m.agentsUI.picker.selectedGroup = groupKeyForGlobal("moonshot-relay")
+	paint(t, driver)
+	if !paints(driver, "Kimi K2") {
+		t.Fatal("Moonshot filter did not keep Kimi K2 visible")
+	}
+	if paints(driver, "DeepSeek V4.1 Flash") {
+		t.Fatal("Moonshot filter still painted Team Gateway models in the right table")
+	}
+}
+
+func TestTwoPaneModelCuratorPerAgentIsolationAndBulkSwitches(t *testing.T) {
+	w, _, _, _ := newAgentsStage3Window(t, i18n.English, false)
+	m := w.model
+	driver, err := app.NewDriver(w.config(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(driver.Close)
+	if err := driver.Resize(windowWidth, 960); err != nil {
+		t.Fatal(err)
+	}
+
+	// Open the two-pane curator for Alpha.
+	m.openModels(alphaKey)
+	paint(t, driver)
+	showBuiltinLabel := i18n.SharedFormat(i18n.English, "desktop.aiWindow.models.showBuiltin", map[string]string{"agent": m.agentName(alphaKey)})
+	for _, want := range []string{"All providers", "Lithe Relay", "Team Gateway", "Moonshot", showBuiltinLabel, "Hide all", "Show all"} {
+		if !paints(driver, want) {
+			t.Fatalf("two-pane model curator did not paint %q", want)
+		}
+	}
+
+	// Hide an entire provider (Team Gateway) for Alpha via its provider group toggle; Beta stays untouched.
+	alpha, _ := m.providers.providersAgent(alphaKey)
+	groups, _, _ := agentProviderGroups(alpha, m.globalProviders.providers, modelBrowserFilter{includeBuiltin: true})
+	var teamGroup providerGroup
+	for _, g := range groups {
+		if g.id == "multi-key-relay" {
+			teamGroup = g
+			break
+		}
+	}
+	if teamGroup.total != 3 {
+		t.Fatalf("multi-key-relay group total = %d, want 3", teamGroup.total)
+	}
+	m.setGroupModelsShown(alphaKey, teamGroup, false)
+	settle(t, m)
+
+	alphaAfter, _ := m.providers.providersAgent(alphaKey)
+	for _, id := range []string{"multi-key-relay/deepseek-v4.1-flash", "multi-key-relay/deepseek-r1", "multi-key-relay/qwen3-coder"} {
+		if !slices.Contains(alphaAfter.HiddenGlobalModels, id) {
+			t.Fatalf("expected %s in Alpha HiddenGlobalModels, got %v", id, alphaAfter.HiddenGlobalModels)
+		}
+	}
+	betaAfter, _ := m.providers.providersAgent(betaKey)
+	if len(betaAfter.HiddenGlobalModels) != 0 {
+		t.Fatalf("hiding models on Alpha leaked to Beta: %v", betaAfter.HiddenGlobalModels)
+	}
+
+	// Toggle built-in models off for Alpha.
+	m.setHideBuiltinModels(alphaKey, true)
+	settle(t, m)
+	alphaAfter, _ = m.providers.providersAgent(alphaKey)
+	if !alphaAfter.HideBuiltinModels {
+		t.Fatal("expected HideBuiltinModels=true on Alpha")
+	}
+	betaAfter, _ = m.providers.providersAgent(betaKey)
+	if betaAfter.HideBuiltinModels {
+		t.Fatal("HideBuiltinModels leaked to Beta")
+	}
+
+	// Filter curator to Moonshot and toggle a single model off, then verify "Shown" filter hides it.
+	m.showGlobalModel(alphaKey, "moonshot-relay", "kimi-k2", false)
+	settle(t, m)
+	m.agentsUI.models.selectedGroup = groupKeyForGlobal("moonshot-relay")
+	m.agentsUI.models.filterShown = true
+	paint(t, driver)
+	if paints(driver, "Kimi K2 Thinking") == false {
+		t.Fatal("expected visible Kimi K2 Thinking to remain painted under Shown filter")
 	}
 }

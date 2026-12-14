@@ -68,7 +68,7 @@ func (w *window) agentDetail(agent Agent, owner agents.ProvidersAgent, reported 
 			ui.Part("agentSettings")
 			w.detailAgentSettings(agent, owner)
 		}
-		if ok && modelListed(owner) {
+		if ok && (modelListed(owner) || hasCompatibleGlobalModels(owner, m.globalProviders.providers)) {
 			ui.Part("models")
 			w.detailModels(agent, owner)
 		}

@@ -83,12 +83,14 @@ type ProvidersAgent struct {
 	// empty when the plugin lists none, and then the host has no list of its own to offer.
 	// Efforts and Speeds are the reasoning efforts and speeds the CLI offers, Effort and Speed the
 	// ones in use, ModelMenu the models in the CLI's own menu when the plugin reports one.
-	Models    []ListedModel  `json:"models,omitempty"`
-	Efforts   []ModelOption  `json:"efforts,omitempty"`
-	Speeds    []ModelOption  `json:"speeds,omitempty"`
-	Effort    *CurrentOption `json:"effort,omitempty"`
-	Speed     *CurrentOption `json:"speed,omitempty"`
-	ModelMenu []string       `json:"modelMenu,omitempty"`
+	Models             []ListedModel  `json:"models,omitempty"`
+	HiddenGlobalModels []string       `json:"hiddenGlobalModels,omitempty"`
+	HideBuiltinModels  bool           `json:"hideBuiltinModels,omitempty"`
+	Efforts            []ModelOption  `json:"efforts,omitempty"`
+	Speeds             []ModelOption  `json:"speeds,omitempty"`
+	Effort             *CurrentOption `json:"effort,omitempty"`
+	Speed              *CurrentOption `json:"speed,omitempty"`
+	ModelMenu          []string       `json:"modelMenu,omitempty"`
 	// Backup is set when Lithe changed any file of the agent's configuration, through the providers
 	// or the library, and Core keeps them as they were; it is the one agentLibrary.read gives the
 	// same agent.
@@ -533,17 +535,44 @@ func (c *Client) probeProvider(ctx context.Context, command, agent string, probe
 	return out, err
 }
 
+// ShowModelsChange describes a per-agent model-visibility update sent to agentProviders.showModels.
+// Show/Hide operate on the agent's built-in listed models; ShowGlobal/HideGlobal operate on global
+// provider models encoded as "<providerId>/<modelId>"; HideBuiltin toggles visibility of all
+// built-in models for this agent in Lithe's pickers.
+type ShowModelsChange struct {
+	Show        []string
+	Hide        []string
+	ShowGlobal  []string
+	HideGlobal  []string
+	HideBuiltin *bool
+}
+
 // ShowModels shows the listed models show names and hides the ones hide names in Lithe's pickers,
 // and reports whether any was not so already. Core keeps the switches, and has the CLI's own menu
 // follow them when the agent's plugin can. Core refuses a model the plugin does not list, an ID in
 // both lists and a call with neither.
 func (c *Client) ShowModels(ctx context.Context, agent string, show, hide []string) (bool, error) {
+	return c.ChangeModelVisibility(ctx, agent, ShowModelsChange{Show: show, Hide: hide})
+}
+
+// ChangeModelVisibility updates an agent's built-in and global-provider model visibility switches
+// in Core's models.json, independently from other agents.
+func (c *Client) ChangeModelVisibility(ctx context.Context, agent string, change ShowModelsChange) (bool, error) {
 	params := map[string]any{"agent": agent}
-	if len(show) > 0 {
-		params["show"] = show
+	if len(change.Show) > 0 {
+		params["show"] = change.Show
 	}
-	if len(hide) > 0 {
-		params["hide"] = hide
+	if len(change.Hide) > 0 {
+		params["hide"] = change.Hide
+	}
+	if len(change.ShowGlobal) > 0 {
+		params["showGlobal"] = change.ShowGlobal
+	}
+	if len(change.HideGlobal) > 0 {
+		params["hideGlobal"] = change.HideGlobal
+	}
+	if change.HideBuiltin != nil {
+		params["hideBuiltin"] = *change.HideBuiltin
 	}
 	var out struct {
 		Changed bool `json:"changed"`

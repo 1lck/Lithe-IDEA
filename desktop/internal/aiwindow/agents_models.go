@@ -62,17 +62,66 @@ type modelRow struct {
 	// the models name no provider, for the caller to give its own words.
 	isHead       bool
 	isGlobalHead bool
+	groupKey     string
 	heading      string
 	unnamed      bool
+	shownCount   int
+	totalCount   int
+	providerIcon *agents.GlobalIcon
+	iconPath     string
 
 	model agents.ListedModel
 	// globalProviderID and globalWire are set when the row comes from Lithe's global custom
 	// provider list rather than the agent plugin's built-in catalog.
 	globalProviderID string
 	globalWire       string
+	providerName     string
 	// current says the CLI uses the model now.
 	current bool
 }
+
+// providerGroup is one selectable provider bucket in the two-pane model picker and curator:
+// either a compatible Global Provider from aiProviders.* or one provider group from the agent
+// plugin's built-in model catalog.
+type providerGroup struct {
+	key      string
+	isGlobal bool
+	id       string
+	name     string
+	unnamed  bool
+	icon     *agents.GlobalIcon
+	iconPath string
+	shown    int
+	total    int
+	allRows  []modelRow
+	rows     []modelRow
+}
+
+// modelBrowserFilter configures how agentProviderGroups builds provider buckets and model rows.
+type modelBrowserFilter struct {
+	query                    string
+	onlyShown                bool
+	includeCurrentWhenHidden bool
+	onlyTickedGlobal         bool
+	includeBuiltin           bool
+}
+
+// globalModelKey encodes one global provider model as "<providerId>/<modelId>", matching Core's
+// models.json hiddenGlobal format.
+func globalModelKey(providerID, modelID string) string {
+	return providerID + "/" + modelID
+}
+
+// isGlobalModelShown reports whether (providerID, modelID) is not hidden for owner in models.json.
+func isGlobalModelShown(owner agents.ProvidersAgent, providerID, modelID string) bool {
+	return !slices.Contains(owner.HiddenGlobalModels, globalModelKey(providerID, modelID))
+}
+
+// groupKeyForGlobal returns the stable providerGroup key for one global provider ID.
+func groupKeyForGlobal(providerID string) string { return "global:" + providerID }
+
+// groupKeyForBuiltin returns the stable providerGroup key for one built-in provider ID.
+func groupKeyForBuiltin(providerID string) string { return "builtin:" + providerID }
 
 // agentPresetWires collects the Lithe base wire protocols declared by owner's presets.
 // An agent that declares no preset wire protocols or cannot addProvider never matches global
@@ -141,31 +190,98 @@ func hasCompatibleGlobalModels(owner agents.ProvidersAgent, globals []agents.Glo
 
 // globalModelRows returns picker rows for compatible enabled global providers grouped by provider.
 // onlySelected narrows to models ticked on the Global Providers page (while keeping the currently
-// active model visible when it matches).
+// active model visible when it matches). Per-agent hidden global models are excluded unless active.
 func globalModelRows(owner agents.ProvidersAgent, globals []agents.GlobalProvider, query string, onlySelected bool) []modelRow {
-	words := strings.Fields(strings.ToLower(query))
+	groups, _, _ := agentProviderGroups(owner, globals, modelBrowserFilter{
+		query:                    query,
+		onlyShown:                true,
+		includeCurrentWhenHidden: true,
+		onlyTickedGlobal:         onlySelected,
+		includeBuiltin:           false,
+	})
+	var rows []modelRow
+	for _, g := range groups {
+		if len(g.rows) == 0 {
+			continue
+		}
+		rows = append(rows, modelRow{
+			isHead:       true,
+			isGlobalHead: true,
+			groupKey:     g.key,
+			heading:      g.name,
+			shownCount:   g.shown,
+			totalCount:   g.total,
+			providerIcon: g.icon,
+			iconPath:     g.iconPath,
+		})
+		rows = append(rows, g.rows...)
+	}
+	return rows
+}
+
+// agentProviderGroups partitions all compatible global-provider models and (optionally) built-in
+// plugin models into per-provider groups with per-group and overall shown/total counts.
+func agentProviderGroups(owner agents.ProvidersAgent, globals []agents.GlobalProvider, filter modelBrowserFilter) (groups []providerGroup, shownAll, totalAll int) {
+	words := strings.Fields(strings.ToLower(filter.query))
 	currentProvider := ""
 	if owner.Provider != nil {
 		currentProvider = owner.Provider.ID
 	}
 	currentModel := currentModelID(owner)
-	var rows []modelRow
+	foundCurrentGlobal := false
+
 	for _, gp := range globals {
 		if !gp.IsEnabled() {
 			continue
 		}
-		var group []modelRow
+		name := gp.Name
+		if name == "" {
+			name = gp.ID
+		}
+		g := providerGroup{
+			key:      groupKeyForGlobal(gp.ID),
+			isGlobal: true,
+			id:       gp.ID,
+			name:     name,
+			icon:     gp.Icon,
+			iconPath: gp.IconPath,
+		}
 		for _, mod := range gp.Models {
 			wire := matchedGlobalWire(owner, gp, mod.ID)
 			if wire == "" {
 				continue
 			}
 			isCurrent := currentProvider == gp.ID && currentModel == mod.ID
-			if onlySelected && !mod.Selected && !isCurrent {
+			if isCurrent {
+				foundCurrentGlobal = true
+			}
+			if filter.onlyTickedGlobal && !mod.Selected && !(filter.includeCurrentWhenHidden && isCurrent) {
+				continue
+			}
+			shown := isGlobalModelShown(owner, gp.ID, mod.ID)
+			row := modelRow{
+				model: agents.ListedModel{
+					ID:            mod.ID,
+					Name:          mod.Name,
+					Provider:      gp.ID,
+					ContextWindow: int64(mod.ContextWindow),
+					Shown:         shown,
+				},
+				globalProviderID: gp.ID,
+				globalWire:       wire,
+				providerName:     name,
+				current:          isCurrent,
+			}
+			g.total++
+			if shown {
+				g.shown++
+			}
+			g.allRows = append(g.allRows, row)
+			if filter.onlyShown && !shown && !(filter.includeCurrentWhenHidden && isCurrent) {
 				continue
 			}
 			if len(words) > 0 {
-				hay := strings.ToLower(strings.Join([]string{mod.ID, mod.Name, gp.Name, gp.ID, wire}, "\n"))
+				hay := strings.ToLower(strings.Join([]string{mod.ID, mod.Name, name, gp.ID, wire}, "\n"))
 				matched := true
 				for _, w := range words {
 					if !strings.Contains(hay, w) {
@@ -177,28 +293,107 @@ func globalModelRows(owner agents.ProvidersAgent, globals []agents.GlobalProvide
 					continue
 				}
 			}
-			group = append(group, modelRow{
-				model: agents.ListedModel{
-					ID:            mod.ID,
-					Name:          mod.Name,
-					Provider:      gp.ID,
-					ContextWindow: int64(mod.ContextWindow),
-					Shown:         true,
-				},
-				globalProviderID: gp.ID,
-				globalWire:       wire,
-				current:          isCurrent,
-			})
+			g.rows = append(g.rows, row)
 		}
-		if len(group) == 0 {
+		if g.total == 0 {
 			continue
 		}
-		name := gp.Name
-		if name == "" {
-			name = gp.ID
+		shownAll += g.shown
+		totalAll += g.total
+		groups = append(groups, g)
+	}
+
+	if filter.includeBuiltin && modelListed(owner) {
+		models := owner.Models
+		if _, listed := listedModel(owner, currentModel); filter.onlyShown && filter.includeCurrentWhenHidden && currentModel != "" && !listed && !foundCurrentGlobal {
+			models = append(slices.Clone(models), agents.ListedModel{ID: currentModel, Shown: true})
 		}
-		rows = append(rows, modelRow{isHead: true, isGlobalHead: true, heading: name})
-		rows = append(rows, group...)
+		var builtinGroups []*providerGroup
+		for _, model := range models {
+			isCurrent := model.ID == currentModel && (currentProvider == "" || currentProvider == model.Provider)
+			if currentProvider == "" && model.ID == currentModel {
+				isCurrent = true
+			}
+			key := groupKeyForBuiltin(model.Provider)
+			var into *providerGroup
+			for _, bg := range builtinGroups {
+				if bg.key == key {
+					into = bg
+					break
+				}
+			}
+			if into == nil {
+				into = &providerGroup{
+					key:     key,
+					id:      model.Provider,
+					name:    providerTitle(owner, model.Provider),
+					unnamed: model.Provider == "",
+				}
+				builtinGroups = append(builtinGroups, into)
+			}
+			row := modelRow{
+				model:        model,
+				providerName: into.name,
+				current:      isCurrent,
+			}
+			into.total++
+			if model.Shown {
+				into.shown++
+			}
+			into.allRows = append(into.allRows, row)
+			if filter.onlyShown && !model.Shown && !(filter.includeCurrentWhenHidden && isCurrent) {
+				continue
+			}
+			if !modelMatches(owner, model, words) {
+				continue
+			}
+			into.rows = append(into.rows, row)
+		}
+		for _, bg := range builtinGroups {
+			shownAll += bg.shown
+			totalAll += bg.total
+			groups = append(groups, *bg)
+		}
+	}
+	return groups, shownAll, totalAll
+}
+
+// flattenProviderGroups turns provider groups into right-pane table rows: when selectedGroup is
+// empty ("All providers"), each non-empty group emits a collapsible header row followed by its
+// models (unless collapsed); when selectedGroup names a specific group, only that group's models
+// are emitted as a flat table.
+func flattenProviderGroups(groups []providerGroup, selectedGroup string, collapsed map[string]bool) []modelRow {
+	var rows []modelRow
+	if selectedGroup != "" {
+		for _, g := range groups {
+			if g.key == selectedGroup {
+				return append(rows, g.rows...)
+			}
+		}
+		return nil
+	}
+	showHeads := len(groups) > 1 || (len(groups) == 1 && (groups[0].isGlobal || !groups[0].unnamed))
+	for _, g := range groups {
+		if len(g.rows) == 0 {
+			continue
+		}
+		if showHeads {
+			rows = append(rows, modelRow{
+				isHead:       true,
+				isGlobalHead: g.isGlobal,
+				groupKey:     g.key,
+				heading:      g.name,
+				unnamed:      g.unnamed,
+				shownCount:   g.shown,
+				totalCount:   g.total,
+				providerIcon: g.icon,
+				iconPath:     g.iconPath,
+			})
+			if collapsed[g.key] {
+				continue
+			}
+		}
+		rows = append(rows, g.rows...)
 	}
 	return rows
 }
@@ -357,31 +552,45 @@ func optionSpec(owner agents.ProvidersAgent, op string) agentFieldSpec {
 	return spec
 }
 
-// modelsDialog is the dialog that shows or hides the models of one agent in Lithe's pickers.
+// modelsDialog is the two-pane curator dialog that shows or hides built-in and global-provider
+// models of one agent independently from other agents.
 type modelsDialog struct {
-	open  bool
-	agent string
-	// query narrows the models it lists.
-	query string
-	list  ui.ListState
-}
-
-// modelPicker is the open model picker's own state: what is typed in its search field, whether
-// global provider models are filtered to ticked ones, and the list's scroll and choice.
-type modelPicker struct {
+	open               bool
+	agent              string
 	query              string
+	filterShown        bool
 	onlySelectedGlobal bool
+	selectedGroup      string
+	collapsed          map[string]bool
+	leftList           ui.ListState
 	list               ui.ListState
 }
 
-// modelItem names the switch of one model of agent among the changes still running.
+// modelPicker is the open model picker's own state: search query, global filter, selected
+// provider in the left navigation pane, collapsed right-pane groups, and list scroll state.
+type modelPicker struct {
+	query              string
+	onlySelectedGlobal bool
+	selectedGroup      string
+	collapsed          map[string]bool
+	leftList           ui.ListState
+	list               ui.ListState
+}
+
+// modelItem names the switch of one built-in model of agent among the changes still running.
 func modelItem(agent, id string) string { return agent + "\x00model\x00" + id }
+
+// globalModelItem names the switch of one global provider model of agent among the changes running.
+func globalModelItem(agent, key string) string { return agent + "\x00globalModel\x00" + key }
+
+// hideBuiltinItem names the switch that hides or shows an agent's built-in models.
+func hideBuiltinItem(agent string) string { return agent + "\x00hideBuiltin" }
 
 // showModelsItem names the change that shows or hides models of agent in a batch among the changes
 // still running.
 func showModelsItem(agent string) string { return agent + "\x00models" }
 
-// openModels opens the dialog of agent's models, closing the model picker it may be opened from.
+// openModels opens the two-pane model curator dialog of agent, closing any open model picker.
 func (m *Model) openModels(agent string) {
 	u := &m.agentsUI
 	u.picking = ""
@@ -389,8 +598,9 @@ func (m *Model) openModels(agent string) {
 	u.models = modelsDialog{open: true, agent: agent}
 }
 
-// showModel shows or hides one listed model in the pickers, through Core, which keeps the switch. The
-// switch shows what it asks for until the change ends, and the read after it shows what Core kept.
+// showModel shows or hides one listed built-in model in the pickers, through Core, which keeps the
+// switch. The switch shows what it asks for until the change ends, and the read after it shows what
+// Core kept.
 func (m *Model) showModel(agent, id string, on bool) {
 	p := &m.providers
 	item := modelItem(agent, id)
@@ -411,6 +621,79 @@ func (m *Model) showModel(agent, id string, on bool) {
 	m.changeModels(agent, item, show, hide, action)
 }
 
+// showGlobalModel shows or hides one global-provider model for agent only, persisted in Core's
+// models.json without affecting any other agent.
+func (m *Model) showGlobalModel(agent, providerID, modelID string, on bool) {
+	p := &m.providers
+	key := globalModelKey(providerID, modelID)
+	item := globalModelItem(agent, key)
+	if p.wanted == nil {
+		p.wanted = map[string]bool{}
+	}
+	p.wanted[item] = on
+	change := agents.ShowModelsChange{}
+	action := "aiWindow.models.hide"
+	if on {
+		change.ShowGlobal = []string{key}
+		action = "aiWindow.models.show"
+	} else {
+		change.HideGlobal = []string{key}
+	}
+	m.changeModelVisibility(agent, item, change, action)
+}
+
+// setHideBuiltinModels hides or shows all built-in models of agent in Lithe's pickers.
+func (m *Model) setHideBuiltinModels(agent string, hide bool) {
+	p := &m.providers
+	item := hideBuiltinItem(agent)
+	if p.wanted == nil {
+		p.wanted = map[string]bool{}
+	}
+	p.wanted[item] = !hide
+	h := hide
+	action := "aiWindow.models.showBuiltin"
+	if hide {
+		action = "aiWindow.models.hideBuiltin"
+	}
+	m.changeModelVisibility(agent, item, agents.ShowModelsChange{HideBuiltin: &h}, action)
+}
+
+// setGroupModelsShown shows or hides every model in group for agent in a single Core change.
+func (m *Model) setGroupModelsShown(agent string, group providerGroup, on bool) {
+	m.setGroupsModelsShown(agent, []providerGroup{group}, on)
+}
+
+// setGroupsModelsShown shows or hides every model across groups for agent in a single Core change.
+func (m *Model) setGroupsModelsShown(agent string, groups []providerGroup, on bool) {
+	var change agents.ShowModelsChange
+	for _, g := range groups {
+		for _, row := range g.allRows {
+			if row.globalProviderID != "" {
+				key := globalModelKey(row.globalProviderID, row.model.ID)
+				if on && !row.model.Shown {
+					change.ShowGlobal = append(change.ShowGlobal, key)
+				} else if !on && row.model.Shown {
+					change.HideGlobal = append(change.HideGlobal, key)
+				}
+				continue
+			}
+			if on && !row.model.Shown {
+				change.Show = append(change.Show, row.model.ID)
+			} else if !on && row.model.Shown {
+				change.Hide = append(change.Hide, row.model.ID)
+			}
+		}
+	}
+	if len(change.Show)+len(change.Hide)+len(change.ShowGlobal)+len(change.HideGlobal) == 0 {
+		return
+	}
+	action := "aiWindow.models.hideAll"
+	if on {
+		action = "aiWindow.models.showAll"
+	}
+	m.changeModelVisibility(agent, showModelsItem(agent), change, action)
+}
+
 // showAllModels shows every listed model of agent that is hidden, in one change.
 func (m *Model) showAllModels(agent string) {
 	owner, ok := m.providers.providersAgent(agent)
@@ -429,13 +712,21 @@ func (m *Model) showAllModels(agent string) {
 	m.changeModels(agent, showModelsItem(agent), show, nil, "aiWindow.models.showAll")
 }
 
-// changeModels sends the switches to Core in the background with item marked busy, then reads the
-// providers again like any other change. Success says nothing more than the switches do; a refusal is
-// shown over the page by its code, as every refusal of a change is.
+// changeModels sends built-in model switches to Core in the background with item marked busy.
 func (m *Model) changeModels(agent, item string, show, hide []string, action string) {
 	p := &m.providers
 	p.run(m, item, "agentProviders.showModels", func(ctx context.Context, source Source) error {
 		_, err := source.ShowModels(ctx, agent, show, hide)
+		return err
+	}, func() { m.record(action) })
+}
+
+// changeModelVisibility sends built-in and/or global-provider visibility switches to Core in the
+// background with item marked busy, then reads providers again like any other change.
+func (m *Model) changeModelVisibility(agent, item string, change agents.ShowModelsChange, action string) {
+	p := &m.providers
+	p.run(m, item, "agentProviders.showModels", func(ctx context.Context, source Source) error {
+		_, err := source.ChangeModelVisibility(ctx, agent, change)
 		return err
 	}, func() { m.record(action) })
 }

@@ -116,6 +116,13 @@ func TestVisualAgentGlobalModelsAndSettings(t *testing.T) {
 			},
 		},
 		{
+			id: "agents-model-list-curator",
+			setup: func(m *Model) {
+				m.toggleAgentDetail(alphaKey)
+				m.openModels(alphaKey)
+			},
+		},
+		{
 			id: "agents-drift-and-plugin-settings",
 			setup: func(m *Model) {
 				m.toggleAgentDetail(alphaKey)
