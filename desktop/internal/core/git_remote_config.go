@@ -17,11 +17,6 @@ func (c *Client) GitRenameRemote(ctx context.Context, root, from, name string) e
 	return c.gitWrite(ctx, gitWriteRequest{Root: root, Operation: "renameRemote", Remote: from, Name: name})
 }
 
-// GitSetRemoteURL changes the fetch URL of the remote name.
-func (c *Client) GitSetRemoteURL(ctx context.Context, root, name, url string) error {
-	return c.gitWrite(ctx, gitWriteRequest{Root: root, Operation: "setRemoteUrl", Remote: name, URL: url})
-}
-
 // GitRemoveRemote removes the remote name and its remote-tracking branches.
 func (c *Client) GitRemoveRemote(ctx context.Context, root, name string) error {
 	return c.gitWrite(ctx, gitWriteRequest{Root: root, Operation: "removeRemote", Remote: name})
