@@ -286,6 +286,17 @@ test('packaging refuses two channels and build information a Go string would nee
   });
 });
 
+test('sandbox packaging refuses a version that is not MAJOR.MINOR.PATCH and options it chooses itself', { timeout: 30000 }, async () => {
+  await withFixture({ goos: 'linux', goarch: 'amd64', rustHost: 'x86_64-unknown-linux-gnu' }, async ({ refused }) => {
+    for (const version of ['', '0.8', '0.8.33-beta', 'v0.8.33']) {
+      assert.match(await refused('bash', ['scripts/desktop/package-desktop.sh', '--sandbox-version', version]), /MAJOR\.MINOR\.PATCH/);
+    }
+    for (const option of [['--stable'], ['--autobuild'], ['--no-sign'], ['--format', 'zip'], ['--out', 'elsewhere']]) {
+      assert.match(await refused('bash', ['scripts/desktop/package-desktop.sh', '--sandbox-version', '0.8.33', ...option]), /Sandbox packaging chooses its own/);
+    }
+  });
+});
+
 // generatedFiles lists what packaging left in the directories it generates build input in.
 async function generatedFiles(root) {
   const left = [];

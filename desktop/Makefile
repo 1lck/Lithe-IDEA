@@ -5,6 +5,10 @@
 #
 #   make build                  dev-tagged development build; the Dock icon shows Dev
 #   make run | dev              dev-tagged development build, then start (Dock badge: Dev)
+#   make sandbox version=0.8.33 run a local package with its own user data (default: viva.toml)
+#     scenario=new-user|marketplace runs a scripted check instead; net=offline|slow|timeout|flaky
+#     starts on that network; every start is a new user's unless keep=1; trust=1 starts new-user with the
+#     project trusted instead of asking the person at the window; make sandbox-net mode=... switches it
 #   make test                   all tests
 #   make check                  gofmt, vet and tests, as Desktop CI runs them
 #   make package                untagged release build and host formats in dist/desktop/<os>-<arch>/
@@ -39,10 +43,13 @@ VERSION := $(shell sed -n 's/^version = "\([0-9.]*\)"$$/\1/p' viva.toml)
 PACKAGE_FLAGS = --arch $(ARCH) $(if $(FORMAT),--format $(FORMAT)) $(if $(NO_SIGN),--no-sign)
 
 .DEFAULT_GOAL := help
-.PHONY: help core build run dev test vet fmt fmt-check check version package release clean
+.PHONY: help core build run dev sandbox sandbox-net test vet fmt fmt-check check version package release clean
 
 help:
 	@echo "make run | dev     dev-tagged development build and start (Dock badge: Dev)"
+	@echo "make sandbox       package and start an isolated preview (version=0.8.33 or VERSION=..., default: viva.toml)"
+	@echo "                   scenario=new-user|marketplace, net=normal|offline|slow|timeout|flaky, keep=1, trust=1, open=PATH"
+	@echo "make sandbox-net   show or switch the running sandbox's network (mode=offline ...)"
 	@echo "make build         dev-tagged development build (Dock badge: Dev)"
 	@echo "make core          build and stage the debug Lithe-core-rust library only"
 	@echo "make test | vet    go test or go vet of every package"
@@ -60,6 +67,21 @@ core:
 
 build:
 	$(SCRIPTS)/desktop-go.sh build -tags dev -o $(BIN) ./cmd/lithe
+
+# Export the value as data, not as part of the shell command. An explicit empty version is invalid.
+sandbox: export LITHE_SANDBOX_VERSION := $(if $(filter undefined,$(origin version)),$(value VERSION),$(value version))
+sandbox: export LITHE_SANDBOX_SCENARIO := $(value scenario)
+sandbox: export LITHE_SANDBOX_NET := $(value net)
+sandbox: export LITHE_SANDBOX_KEEP := $(value keep)
+sandbox: export LITHE_SANDBOX_TRUST := $(value trust)
+sandbox: export LITHE_SANDBOX_OPEN := $(value open)
+sandbox:
+	$(SCRIPTS)/package-desktop.sh --sandbox-version "$$LITHE_SANDBOX_VERSION"
+	node $(SCRIPTS)/sandbox.mjs run
+
+sandbox-net: export LITHE_SANDBOX_NET := $(value mode)
+sandbox-net:
+	node $(SCRIPTS)/sandbox.mjs net
 
 run: build
 	$(BIN)

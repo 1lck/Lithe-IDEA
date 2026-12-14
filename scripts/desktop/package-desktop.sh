@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Packages the Viva desktop client for the host OS:
 #
-# Usage: scripts/desktop/package-desktop.sh [--arch arm64|amd64] [--format LIST] [--out DIR] [--no-sign|--ad-hoc-sign] [--stable|--autobuild]
+# Usage: scripts/desktop/package-desktop.sh [--arch arm64|amd64] [--format LIST] [--out DIR] [--no-sign|--ad-hoc-sign] [--stable|--autobuild|--sandbox-version X.Y.Z]
+# --sandbox-version packages a local preview of that exact version, with a private manifest and build
+# inputs, and records the program in sandbox.json; scripts/desktop/sandbox.mjs starts it.
 #
 # --stable packages the stable release, which shows the plain version and updates from the stable
 # channel; without it the client shows the version as a preview. Only the Desktop Release passes it
@@ -40,6 +42,7 @@ OUT_DIR=""
 SIGN_ARGS=()
 STABLE=0
 CHANNEL=""
+SANDBOX_VERSION=""
 SKIP_FILE_ASSOCIATIONS_CHECK="${LITHE_SKIP_FILE_ASSOCIATIONS_CHECK:-0}"
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -69,11 +72,19 @@ while [[ $# -gt 0 ]]; do
             ;;
         --no-sign) SIGN_ARGS=(--no-sign); shift ;;
         --ad-hoc-sign) SIGN_ARGS=(--sign-identity -); shift ;;
+        --sandbox-version)
+            if [[ ! "${2:-}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+                echo 'Sandbox version must be MAJOR.MINOR.PATCH, e.g. make sandbox version=0.8.33' >&2
+                exit 2
+            fi
+            SANDBOX_VERSION="$2"
+            shift 2
+            ;;
         --stable) STABLE=1; shift ;;
         --autobuild) CHANNEL=autobuild; shift ;;
         --skip-file-associations-check) SKIP_FILE_ASSOCIATIONS_CHECK=1; shift ;;
         *)
-            printf '%s\n' "Usage: $0 [--arch arm64|amd64] [--format LIST] [--out DIR] [--no-sign|--ad-hoc-sign] [--stable|--autobuild] [--skip-file-associations-check]" >&2
+            printf '%s\n' "Usage: $0 [--arch arm64|amd64] [--format LIST] [--out DIR] [--no-sign|--ad-hoc-sign] [--stable|--autobuild|--sandbox-version X.Y.Z] [--skip-file-associations-check]" >&2
             exit 2
             ;;
     esac
@@ -85,6 +96,22 @@ if [[ "$STABLE" == 1 ]]; then
         exit 2
     fi
     CHANNEL=stable
+fi
+
+if [[ -n "$SANDBOX_VERSION" ]]; then
+    if [[ -n "$CHANNEL" || -n "$OUT_DIR" || ${#SIGN_ARGS[@]} -ne 0 || -n "$FORMATS" ]]; then
+        echo 'Sandbox packaging chooses its own output, format and signing and cannot use a release channel.' >&2
+        exit 2
+    fi
+    OUT_DIR="$ROOT_DIR/.artifacts/desktop/sandbox/$SANDBOX_VERSION/$GOOS-$ARCH"
+    case "$GOOS" in
+        darwin) FORMATS=app; SIGN_ARGS=(--sign-identity -) ;;
+        windows) FORMATS=zip ;;
+        linux) FORMATS=tar.gz ;;
+        *) echo "Unsupported sandbox host: $GOOS" >&2; exit 2 ;;
+    esac
+    unset LITHE_UPDATE_PUBLIC_KEYS
+    SKIP_FILE_ASSOCIATIONS_CHECK=0
 fi
 
 BUILD_TIME="${LITHE_BUILD_TIME:-$(date -u '+%Y-%m-%dT%H:%M:%SZ')}"
@@ -150,7 +177,10 @@ mkdir -p "$OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd -P)"
 
 VERSION_ARGS=()
-if [[ "$CHANNEL" == autobuild ]]; then
+if [[ -n "$SANDBOX_VERSION" ]]; then
+    VERSION="$SANDBOX_VERSION"
+    VERSION_ARGS=(--app-version "$VERSION")
+elif [[ "$CHANNEL" == autobuild ]]; then
     case "${LITHE_AUTOBUILD_VERSION:-}" in
         "$VERSION"-autobuild.*) VERSION="$LITHE_AUTOBUILD_VERSION" ;;
         *) echo 'AutoBuild needs a full prerelease version matching desktop/viva.toml.' >&2; exit 2 ;;
@@ -204,16 +234,36 @@ fi
 node "$ROOT_DIR/scripts/desktop/verify/verify-remote-server-artifacts.mjs" --stage "$SERVER_STAGE" \
     "${SERVER_PINNED[@]+"${SERVER_PINNED[@]}"}"
 
-EMBED_FILE="$ROOT_DIR/desktop/internal/idehelp/lithe-mcp.bin"
-PACKAGE_INFO_FILE="$ROOT_DIR/desktop/internal/buildinfo/package_info.go"
-SERVER_EMBED_DIR="$ROOT_DIR/desktop/internal/remoteserver"
+DESKTOP="$ROOT_DIR/desktop"
+if [[ -n "$SANDBOX_VERSION" ]]; then
+    # Viva reads the manifest from its Go module. Stage both together so the signed app has a
+    # separate identity, claims no files or lithe:// links, and never shares generated inputs.
+    DESKTOP="$(mktemp -d "$OUT_DIR/source.XXXXXXXX")"
+    trap 'rm -rf -- "$DESKTOP"' EXIT
+    cp -R "$ROOT_DIR/desktop/"{go.mod,go.sum,*.go,assets,cmd,internal} "$DESKTOP/"
+    awk -v version="$VERSION" '
+        /^\[app\]$/ { app = 1 }
+        /^\[\[app.file_types\]\]$/ { types = 1; app = 0 }
+        /^\[[a-z]+\]$/ { types = 0 }
+        types || (app && /^url_schemes =/) { next }
+        app && /^id =/ { print "id = \"app.lithe.viva.sandbox\""; id = 1; next }
+        app && /^version =/ { print "version = \"" version "\""; next }
+        { print }
+        END { if (!id) exit 1 }
+    ' "$MANIFEST" > "$DESKTOP/viva.toml"
+fi
+EMBED_FILE="$DESKTOP/internal/idehelp/lithe-mcp.bin"
+PACKAGE_INFO_FILE="$DESKTOP/internal/buildinfo/package_info.go"
+SERVER_EMBED_DIR="$DESKTOP/internal/remoteserver"
 # Every generated file is removed when packaging ends, also after a failed copy; *.bin of the server
 # directory is only ever generated here, so a build an interrupted run left is never embedded.
 remove_generated() {
     rm -f -- "$EMBED_FILE" "$PACKAGE_INFO_FILE" "$SERVER_EMBED_DIR/remote-server-manifest.json" \
         "$SERVER_EMBED_DIR"/*.bin
 }
-trap remove_generated EXIT
+if [[ -z "$SANDBOX_VERSION" ]]; then
+    trap remove_generated EXIT
+fi
 remove_generated
 mkdir -p "$(dirname "$EMBED_FILE")" "$SERVER_EMBED_DIR"
 cp -- "$HELPER_SOURCE" "$EMBED_FILE"
@@ -271,8 +321,36 @@ fi
 GOARCH="$ARCH" LITHE_DESKTOP_CORE_PROFILE=release \
     "$ROOT_DIR/scripts/desktop/desktop-go.sh" --exec "$VIVA_BIN" package \
     --target "$GOOS" --arch "$ARCH" --format "$FORMATS" -o "$VIVA_OUT" \
+    -C "$DESKTOP" \
     "${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"}" \
     --cgo \
     -tags "$BUILD_TAGS" \
     "${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}"
 printf '%s\n' "$OUT_DIR"
+
+if [[ -n "$SANDBOX_VERSION" ]]; then
+    rm -rf -- "$DESKTOP"
+    trap - EXIT
+    stem="lithe-$VERSION-$GOOS-$ARCH"
+    case "$GOOS" in
+        darwin)
+            codesign --verify --deep --strict "$VIVA_OUT"
+            program="$VIVA_OUT/Contents/MacOS/lithe"
+            ;;
+        windows)
+            unzip -oq "$OUT_DIR/$stem.zip" -d "$OUT_DIR/app"
+            program="$OUT_DIR/app/lithe.exe"
+            ;;
+        linux)
+            tar -xzf "$OUT_DIR/$stem.tar.gz" -C "$OUT_DIR"
+            program="$OUT_DIR/$stem/lithe"
+            ;;
+    esac
+
+    # scripts/desktop/sandbox.mjs starts the program with its own user data and network.
+    if [[ "$GOOS" == windows ]]; then
+        program="$(cygpath -m "$program")"
+    fi
+    node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({ version: process.argv[2], program: process.argv[3] }, null, 2) + "\n")' \
+        "$OUT_DIR/sandbox.json" "$VERSION" "$program"
+fi

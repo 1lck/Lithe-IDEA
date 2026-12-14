@@ -252,6 +252,8 @@ make run
 | 命令 | 作用 |
 | --- | --- |
 | `make run` / `make dev` | 编译开发版（`dev` 标签）并启动 |
+| `make sandbox version=0.8.33` | 打包一份指定版本号的预览版，用独立的用户数据和可控网络启动，见[预览沙盒](#预览沙盒) |
+| `make sandbox-net mode=offline` | 查看或切换正在运行的预览沙盒的网络 |
 | `make build` | 只编译开发版，输出到 `.artifacts/desktop/bin/lithe[.exe]` |
 | `make core` | 只编译并暂存 debug 版 Rust 内核 |
 | `make test` | 全包按默认标签测试，再对 Makefile 列出的包追加 `dev` 测试 |
@@ -291,10 +293,31 @@ LITHE_CORE_RUST_DIR=$HOME/Dev/Lithe-core-rust make -C desktop run
 - 在 Apple 芯片的 Mac 上打 Intel 包：先在仓库目录里运行 `rustup target add x86_64-apple-darwin`，再 `make package ARCH=amd64 NO_SIGN=1`。
 - Windows 生成 NSIS 安装包需要 NSIS（`choco install nsis -y`）。
 
+### 预览沙盒
+
+开发版带 `dev` 标签，更新渠道、版本判断等功能和正式包不同，而且和已安装的 Lithe 共用数据目录。要在本地按正式包的样子试这些功能，用预览沙盒：
+
+```bash
+make sandbox version=0.8.33                          # 打包 0.8.33，以全新用户启动，关闭窗口即结束
+make sandbox version=0.8.33 net=slow keep=1          # 沿用上次沙盒的数据，在慢网络下启动
+make sandbox-net mode=offline                        # 另开终端：把正在运行的沙盒切到断网
+make sandbox version=0.8.33 scenario=new-user trust=1
+make sandbox version=0.8.33 scenario=marketplace net=timeout
+```
+
+- 版本号必须是 `MAJOR.MINOR.PATCH`，写成 `version=0.8.33`。`make sandbox --version=0.8.33` 会被 make 当成它自己的选项而报错。不写时取 `desktop/viva.toml` 的版本。
+- 包只编一次，不带 `dev` 标签，用临时清单改写版本号和包标识（`app.lithe.viva.sandbox`），不登记文件类型和 URL 协议，macOS 上用临时签名，不注入更新公钥。产物、数据和日志都在 `.artifacts/desktop/sandbox/<版本>/<os>-<arch>/`，其中 `home/` 是沙盒程序的用户目录，不会读写上表的正式数据目录。
+- 每次启动都是全新用户：`home/` 先清空，没有设置、插件、登录、最近项目和 Git、Shell 配置。程序只拿到从访达、资源管理器或桌面启动时也有的环境变量，终端里的 `JAVA_HOME`、`GOPATH`、`LITHE_*` 等不会带进去（Windows 保留 `PATH`）。macOS 上沙盒有自己的空钥匙串 `home/Library/Keychains/login.keychain-db`，读不到也不会改动你的钥匙串。要复现“用了一阵之后”的问题，加 `keep=1` 沿用上次沙盒的数据；场景总是从空数据开始。
+- 网络：[sandbox.mjs](../../scripts/desktop/sandbox.mjs) 把沙盒程序的 `HTTP(S)_PROXY` 指向本机的[故障代理](../../scripts/desktop/sandbox-network.mjs)。`net=` 和 `make sandbox-net mode=` 可选 `normal`、`offline`（拒绝连接，切换时切断已有连接）、`slow`（先延迟再限速）、`timeout`（连接挂住不应答）、`flaky`（随机拒绝约三成）。本机原本配置了 `http://` 代理时，`normal` 经它出网。每个请求的去向和结果都记在 `network.log`。只有遵守代理环境变量的流量受控：Lithe 自己的 HTTP 请求、插件后端和 Git 等子进程通常遵守；直接建 TCP 连接或忽略代理变量的程序不受控。
+- 场景：`scenario=` 只通过命令行、二次启动转交和 `lithe://` 链接驱动程序，从程序写的文件、会话日志和 `network.log` 判断结果，不抢键盘鼠标，也不需要辅助功能权限。每步打印 PASS 或 FAIL，报告写到 `scenario-<名字>.json`，失败时以非零码退出。
+  - `new-user`：清空数据，打开一个测试项目，确认项目成为最近项目和恢复项目，强制退出后不带参数重启，确认项目仍在、日志报告上次会话未正常结束、正式数据目录没有被写入。新用户打开项目时 Lithe 会问是否信任，这一步需要在窗口里点“信任”，脚本等 3 分钟；加 `trust=1` 则按“以前信任过此项目”的用户启动，无人值守也能跑完。
+  - `marketplace`：用 `net=` 的网络（默认 `offline`）打开一个虚构插件的市场链接，确认 Lithe 加载成功或报告失败且不退出；网络不是 `normal` 时再切回 `normal`，重启后确认市场能加载。已打开的市场显示失败后，再点链接只会把窗口提到前面，要点刷新才会重试，所以恢复步骤用重启验证。
+- 窗口里的点击和输入不自动化。Viva 自绘界面，没有可用的辅助功能树；需要时由人在窗口里操作，场景在日志里等待结果。
+
 退出开发版后，确认没有残留进程：
 
 ```bash
-pgrep -fl '.artifacts/desktop/bin/lithe'      # macOS / Linux
+pgrep -fl '.artifacts/desktop/(bin|sandbox)/'  # macOS / Linux
 tasklist //FI "IMAGENAME eq lithe.exe"        # Windows（Git Bash）
 ```
 
