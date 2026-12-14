@@ -18,9 +18,10 @@ import (
 	"errors"
 )
 
-// AgentRelay is a proposal only. The host owns the grant, the document
+// AgentRelay is a proposal only. The host owns the grant, the optional document
 // binding, both fresh sessions and all turn limits.
 type AgentRelay struct {
+	Scope      string `json:"scope,omitempty"`
 	Run        string `json:"run"`
 	Step       int    `json:"step"`
 	DocumentID string `json:"documentID"`

@@ -101,6 +101,16 @@
       }
     },
     {
+      "id": "desktop.agents.relay.workspaceScope",
+      "description": "Workspace relay grant without a document snapshot, including limits and existing permissions",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "project": "string"
+      }
+    },
+    {
       "id": "desktop.agents.relay.implement",
       "description": "First participant selector",
       "platforms": [
@@ -289,6 +299,7 @@
       "desktop.agents.handoff.tooLong": "This reply is too long to share. Send a shorter summary instead.",
       "desktop.agents.relay.title": "Start automatic collaboration with {plugin}?",
       "desktop.agents.relay.scope": "File · {file}\nTwo new sessions will alternate for up to 3 rounds or 15 minutes. This plugin can submit subsequent prompts and receive final replies. Agents can use their existing workspace permissions and incur costs. Closing the panel stops the run. Acceptance remains yours.",
+      "desktop.agents.relay.workspaceScope": "Free collaboration · {project}\nNo file is attached. Agents may read and edit project files under existing permissions. Two new sessions share final replies with this plugin, which can send follow-up prompts for up to 3 rounds or 15 minutes. Costs may apply. Close the panel to stop.",
       "desktop.agents.relay.implement": "Implementation",
       "desktop.agents.relay.review": "Review",
       "desktop.agents.relay.start": "Authorize this run",
@@ -324,6 +335,7 @@
       "desktop.agents.handoff.tooLong": "回复过长，请改为分享较短的摘要。",
       "desktop.agents.relay.title": "允许 {plugin} 自动协作？",
       "desktop.agents.relay.scope": "关联文件 · {file}\n新开两条会话交替执行，最多 3 轮或 15 分钟。此插件可继续发送提示并接收每轮最终回复。Agent 沿用原有工作区权限，可能产生费用。关闭侧栏即停止，最终由你验收。",
+      "desktop.agents.relay.workspaceScope": "自由协作 · {project}\n不附加文件。两位 Agent 可按已有权限读写项目文件。插件可向两个新会话继续发送提示并接收最终回复，最多 3 轮或 15 分钟，可能产生费用。关闭侧栏即停止。",
       "desktop.agents.relay.implement": "实现方",
       "desktop.agents.relay.review": "审查方",
       "desktop.agents.relay.start": "仅授权本次协作",

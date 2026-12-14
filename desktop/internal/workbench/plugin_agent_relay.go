@@ -136,9 +136,25 @@ func relayDocumentOK(d *document) bool {
 	return d != nil && !d.virtual && !d.conflicted && !d.dirty() && !d.view.ReadOnly() && !d.saving && !d.view.IsComposing() && !d.checkFailed
 }
 
+// A workspace grant has no document. Never widen an invalid or stale
+// document grant to cover the workspace.
+func (v *pluginViewState) allowsRelay(step pluginview.AgentRelay) bool {
+	if !v.relayCapable.Load() {
+		return false
+	}
+	switch step.Scope {
+	case "workspace":
+		return v.workspaceRelayCapable.Load() && step.DocumentID == "" && step.Version == 0
+	case "":
+		return step.DocumentID != ""
+	default:
+		return false
+	}
+}
+
 func (a *App) offerPluginRelay(p *project, v *pluginViewState, node string, proposal pluginview.AgentRelay) {
 	owner := pluginHandoff{key: pluginViewKey(&v.window), instance: v.session.Instance(), trustRevision: p.trust.revision}
-	if proposal.Step != 1 || !v.relayCapable.Load() || owner.view(a, p) != v || v.session.Busy() || v.session.Err() != nil {
+	if proposal.Step != 1 || !v.allowsRelay(proposal) || owner.view(a, p) != v || v.session.Busy() || v.session.Err() != nil {
 		return
 	}
 	if p.hasAgentRelay() {
@@ -146,21 +162,27 @@ func (a *App) offerPluginRelay(p *project, v *pluginViewState, node string, prop
 		a.notify(i18n.Shared(a.language(), "desktop.agents.relay.busy"))
 		return
 	}
-	d := p.publicDocument(proposal.DocumentID)
-	if !relayDocumentOK(d) || d.view.Revision() != proposal.Version {
-		a.operationRejected(pluginViewOperation, "relay_document_changed")
-		a.notifyError(i18n.Shared(a.language(), "desktop.agents.relay.changed"))
-		return
-	}
-	summary := summarize(p, d)
-	if summary.Path == nil {
-		return
-	}
 	lang := a.language()
-	proposalPath := d.path
+	var d *document
+	var proposalPath string
+	scope := i18n.SharedFormat(lang, "desktop.agents.relay.workspaceScope", map[string]string{"project": p.root})
+	if proposal.Scope != "workspace" {
+		d = p.publicDocument(proposal.DocumentID)
+		if !relayDocumentOK(d) || d.view.Revision() != proposal.Version {
+			a.operationRejected(pluginViewOperation, "relay_document_changed")
+			a.notifyError(i18n.Shared(lang, "desktop.agents.relay.changed"))
+			return
+		}
+		summary := summarize(p, d)
+		if summary.Path == nil {
+			return
+		}
+		proposalPath = d.path
+		scope = i18n.SharedFormat(lang, "desktop.agents.relay.scope", map[string]string{"file": *summary.Path})
+	}
 	dialog := &pluginPrompt{
 		title:   i18n.SharedFormat(lang, "desktop.agents.relay.title", map[string]string{"plugin": v.window.PluginID}),
-		subject: i18n.SharedFormat(lang, "desktop.agents.relay.scope", map[string]string{"file": *summary.Path}),
+		subject: scope,
 		text:    proposal.Text, mono: true, pair: true,
 		actions: []string{i18n.Shared(lang, "desktop.files.cancel"), i18n.Shared(lang, "desktop.agents.relay.start")},
 	}
@@ -199,7 +221,7 @@ func (a *App) offerPluginRelay(p *project, v *pluginViewState, node string, prop
 			return
 		}
 		id, now := relayButton(v.session.View())
-		if owner.view(a, p) != v || p.hasAgentRelay() || !v.relayCapable.Load() || v.session.Busy() || v.session.Err() != nil || id != node || now != proposal ||
+		if owner.view(a, p) != v || p.hasAgentRelay() || !v.allowsRelay(proposal) || v.session.Busy() || v.session.Err() != nil || id != node || now != proposal ||
 			dialog.destination < 0 || dialog.peer < 0 || dialog.destination >= len(options) || dialog.peer >= len(options) {
 			a.rejectPluginDraft()
 			return
@@ -208,7 +230,7 @@ func (a *App) offerPluginRelay(p *project, v *pluginViewState, node string, prop
 			a.rejectPluginDraft()
 			return
 		}
-		if p.publicDocument(proposal.DocumentID) != d || d.path != proposalPath || !relayDocumentOK(d) || d.view.Revision() != proposal.Version {
+		if d != nil && (p.publicDocument(proposal.DocumentID) != d || d.path != proposalPath || !relayDocumentOK(d) || d.view.Revision() != proposal.Version) {
 			a.operationRejected(pluginViewOperation, "relay_document_changed")
 			a.notifyError(i18n.Shared(lang, "desktop.agents.relay.changed"))
 			return
@@ -222,7 +244,7 @@ func (a *App) offerPluginRelay(p *project, v *pluginViewState, node string, prop
 		}
 		a.performed("agents.relay.authorize", surfaceButton)
 		ctx, cancel := context.WithTimeout(p.ctx, relayLimit)
-		run := &agentRelayRun{app: a, project: p, view: v, instance: owner.instance, document: d, path: d.path, providers: chosen, node: node, step: proposal, ctx: ctx, cancel: cancel}
+		run := &agentRelayRun{app: a, project: p, view: v, instance: owner.instance, document: d, path: proposalPath, providers: chosen, node: node, step: proposal, ctx: ctx, cancel: cancel}
 		v.relay = run
 		a.agentsView.activeRelay = run
 		run.disarm = context.AfterFunc(ctx, func() {
@@ -239,7 +261,7 @@ func (r *agentRelayRun) slot() int { return (r.step.Step - 1) % 2 }
 
 func (r *agentRelayRun) valid() bool {
 	if r == nil || r.view.relay != r || r.ctx.Err() != nil || r.app.project != r.project || r.project.remote != nil || r.project.safeMode() ||
-		!r.view.relayCapable.Load() || !r.view.session.Opened() || r.view.session.Instance() != r.instance ||
+		!r.view.allowsRelay(r.step) || !r.view.session.Opened() || r.view.session.Instance() != r.instance ||
 		r.project.pluginViews[pluginViewKey(&r.view.window)] != r.view {
 		return false
 	}
@@ -300,7 +322,7 @@ func (r *agentRelayRun) applied(event pluginview.Event, err error) {
 
 func (r *agentRelayRun) acceptsNext(node string, next pluginview.AgentRelay) bool {
 	return node != "" && node != r.node && !slices.Contains(r.usedNodes[:], node) && next.Run == r.step.Run && next.Step == r.step.Step+1 && next.Step <= relayMaxSteps &&
-		next.DocumentID == r.step.DocumentID && next.Version >= r.step.Version && next.Text != ""
+		next.Scope == r.step.Scope && next.DocumentID == r.step.DocumentID && next.Version >= r.step.Version && (next.Scope != "workspace" || next.Version == 0) && next.Text != ""
 }
 
 func (r *agentRelayRun) attach(c *agentConversation) {
@@ -391,8 +413,8 @@ func (r *agentRelayRun) advance() {
 		return
 	}
 	a, p, v := r.app, r.project, r.view
-	d := p.publicDocument(r.step.DocumentID)
-	if d != r.document || !relayDocumentOK(d) || d.path != r.path {
+	d := r.document
+	if d != nil && (p.publicDocument(r.step.DocumentID) != d || !relayDocumentOK(d) || d.path != r.path) {
 		r.finish(true, "changed")
 		return
 	}
@@ -410,7 +432,7 @@ func (r *agentRelayRun) advance() {
 			return
 		}
 	}
-	if r.phase == relayInitialCheck {
+	if r.phase == relayInitialCheck && d != nil {
 		// A watcher can arrive after the final model delta. Queue a fresh check
 		// without using close/save waiters, which could save a user's pending edit.
 		r.phase = relayChecking
@@ -418,14 +440,14 @@ func (r *agentRelayRun) advance() {
 		a.scheduleDocumentChecks(p)
 		return
 	}
-	if d.checkPending || d.checking {
+	if d != nil && (d.checkPending || d.checking) {
 		return
 	}
-	if d.view.Revision() != r.step.Version && (r.slot() != 0 || r.phase != relayAnswer && r.phase != relayDeliver) {
+	if d != nil && d.view.Revision() != r.step.Version && (r.slot() != 0 || r.phase != relayAnswer && r.phase != relayDeliver) {
 		r.finish(true, "changed")
 		return
 	}
-	if r.phase == relayChecking {
+	if r.phase == relayChecking || r.phase == relayInitialCheck {
 		r.phase = relayLaunch
 	}
 	c := r.sessions[r.slot()]
@@ -478,8 +500,12 @@ func (r *agentRelayRun) advance() {
 		}
 		r.answer = answer
 		r.phase = relayDeliver
-		d.checkPending = true
-		a.scheduleDocumentChecks(p)
+		if d != nil {
+			d.checkPending = true
+			a.scheduleDocumentChecks(p)
+			return
+		}
+		fallthrough
 	case relayDeliver:
 		r.request(relayReply, r.answer)
 		r.answer = ""
@@ -528,7 +554,7 @@ func (r *agentRelayRun) finish(revoke bool, reason string) {
 			})
 		}
 	}
-	if owned && reason != "failed" && a.project == p && p.docs.find(r.document.id) == r.document {
+	if owned && r.document != nil && reason != "failed" && a.project == p && p.docs.find(r.document.id) == r.document {
 		a.selectDocument(p, r.document.id)
 	}
 	lang := a.language()

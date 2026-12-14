@@ -49,6 +49,8 @@ type ViewCall struct {
 	AgentPicker bool
 	// AgentRelays is separate from offering manual drafts.
 	AgentRelays bool
+	// AgentWorkspaceRelays is granted only alongside AgentRelays.
+	AgentWorkspaceRelays bool
 	// View is the whole view the host drew last; nil before the first result.
 	View json.RawMessage
 	// Lifetime is shared by the events of a single showing, only when Core
@@ -181,12 +183,16 @@ func (s *Service) viewEvent(ctx context.Context, call ViewCall) (json.RawMessage
 	delete(params, "agentPicker")
 	delete(params, "agentDrafts")
 	delete(params, "agentRelays")
+	delete(params, "agentWorkspaceRelays")
 	// Stop is the last notification of an existing grant. It can be queued
 	// after trust was withdrawn. SDKs require its original protocol flag even
 	// then. A subsequent refresh and every new proposal use current trust.
 	stop := string(params["event"]) == `"agentRelayStop"`
 	if (call.AgentRelays || stop) && call.Surface.ToolWindowID != "" {
 		params["agentRelays"] = json.RawMessage("true")
+		if call.AgentRelays && call.AgentWorkspaceRelays {
+			params["agentWorkspaceRelays"] = json.RawMessage("true")
+		}
 	}
 	if call.AgentDrafts && call.Surface.ToolWindowID != "" {
 		params["agentDrafts"] = json.RawMessage("true")

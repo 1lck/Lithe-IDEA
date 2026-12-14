@@ -15,10 +15,11 @@ type PluginViewSurface struct {
 // PluginViewFeatures are the permissions Core derives for one checked surface.
 // Older cores omit the fields, keeping optional paths off.
 type PluginViewFeatures struct {
-	AgentDrafts    bool `json:"agentDrafts"`
-	AgentPicker    bool `json:"agentPicker"`
-	AgentRelays    bool `json:"agentRelays"`
-	ReleaseOnClose bool `json:"releaseOnClose"`
+	AgentDrafts          bool `json:"agentDrafts"`
+	AgentPicker          bool `json:"agentPicker"`
+	AgentRelays          bool `json:"agentRelays"`
+	AgentWorkspaceRelays bool `json:"agentWorkspaceRelays"`
+	ReleaseOnClose       bool `json:"releaseOnClose"`
 }
 
 // CheckPluginView queries a declared view before the backend returns its first controls.

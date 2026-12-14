@@ -56,6 +56,7 @@ func TestPluginViewTrustRefreshesOpenHandoffs(t *testing.T) {
 		if (params["agentDrafts"] == true) != (trusted && support.AgentDrafts) ||
 			(params["agentPicker"] == true) != (trusted && support.AgentPicker) ||
 			(params["agentRelays"] == true) != (trusted && support.AgentRelays) ||
+			(params["agentWorkspaceRelays"] == true) != (trusted && support.AgentWorkspaceRelays && support.AgentRelays) ||
 			h.shows("Handoffs on") != (trusted && support.AgentDrafts && support.AgentRelays) {
 			t.Fatalf("stale capabilities after trust changed to %t: %v", trusted, params)
 		}
@@ -131,6 +132,40 @@ func TestRelayFinalRequiresExactUserAndFinalAssistantRows(t *testing.T) {
 	}
 }
 
+func TestRelayWorkspaceScopeIsExplicitAndImmutable(t *testing.T) {
+	v := &pluginViewState{}
+	v.relayCapable.Store(true)
+	free := pluginview.AgentRelay{Scope: "workspace", Run: "r1", Text: "Do this", Step: 1}
+	if v.allowsRelay(free) {
+		t.Fatal("legacy host granted an unadvertised scope")
+	}
+	v.workspaceRelayCapable.Store(true)
+	if !v.allowsRelay(free) || v.allowsRelay(pluginview.AgentRelay{}) {
+		t.Fatal("missing document was treated as explicit consent")
+	}
+	next := free
+	next.Step++
+	run := &agentRelayRun{step: free, node: "one"}
+	if !run.acceptsNext("two", next) {
+		t.Fatal("rejected workspace review")
+	}
+	next.DocumentID = "d1"
+	if v.allowsRelay(next) || run.acceptsNext("two", next) {
+		t.Fatal("added a document during workspace run")
+	}
+	next.Scope = ""
+	if run.acceptsNext("two", next) {
+		t.Fatal("changed scope")
+	}
+	run.step.DocumentID = "d1"
+	run.step.Scope = ""
+	next.DocumentID = ""
+	next.Scope = "workspace"
+	if run.acceptsNext("two", next) {
+		t.Fatal("widened a file grant")
+	}
+}
+
 func TestRelayBindsRunStepDocumentAndTurn(t *testing.T) {
 	s := pluginview.AgentRelay{Run: "grant", Step: 5, DocumentID: "d7", Version: 4, Text: "ask"}
 	r := &agentRelayRun{view: &pluginViewState{}, node: "n5", step: s, phase: relayAnswer}
@@ -186,7 +221,7 @@ func TestRelayBindsRunStepDocumentAndTurn(t *testing.T) {
 // The fixture responds only to native relay events. No artificial UI interaction
 // is allowed between approval and the first actual prompt request.
 func TestPluginRelayGrantAndRevocation(t *testing.T) {
-	for _, scenario := range []string{"stop", "close", "failed", "expiry", "finish", "wrongRun", "dirty", "untrust"} {
+	for _, scenario := range []string{"stop", "close", "failed", "expiry", "finish", "wrongRun", "dirty", "untrust", "workspace"} {
 		t.Run(scenario, func(t *testing.T) {
 			k := newWorkbenchPluginViewKernel()
 			f := &agentCore{answers: map[string]string{"agents.start": "{\"session\":\"fresh1\"}", "agents.prompt": "{\"turn\":4}"}}
@@ -196,7 +231,7 @@ func TestPluginRelayGrantAndRevocation(t *testing.T) {
 				var result any
 				switch event {
 				case "open", relayStart:
-					if call.params["agentRelays"] != true {
+					if call.params["agentRelays"] != true || (scenario == "workspace" && call.params["agentWorkspaceRelays"] != true) {
 						result = map[string]any{"view": []any{map[string]any{"type": "label", "text": "No paired sessions"}}}
 					} else {
 						result = relayTestButton("n1", first, event == "open")
@@ -220,8 +255,14 @@ func TestPluginRelayGrantAndRevocation(t *testing.T) {
 			}
 			h, _ := installDeclarativeViewWithAgent(t, k, agents.NewClient(f), newHarnessWithOptions, "documents.read")
 			a := h.app
-			d := openAgentContextFile(t, h, "module.txt", "sample")
-			first = pluginview.AgentRelay{Run: "grant", Step: 1, DocumentID: documentPublicID(d), Version: d.view.Revision(), Text: "Check this diagnostic."}
+			var d *document
+			first = pluginview.AgentRelay{Run: "grant", Step: 1, Text: "Check this diagnostic."}
+			if scenario == "workspace" {
+				first.Scope = "workspace"
+			} else {
+				d = openAgentContextFile(t, h, "module.txt", "sample")
+				first.DocumentID, first.Version = documentPublicID(d), d.view.Revision()
+			}
 			agent := sampleAgentConversation().agent
 			agent.PluginID, agent.Tool, agent.Modes = declarativeUIPluginID, "fixture", []string{"native"}
 			a.agentsView.catalog = []agents.CatalogAgent{agent}
@@ -299,7 +340,7 @@ func TestPluginRelayGrantAndRevocation(t *testing.T) {
 			}
 			h.await("paired run ended", func() bool { return a.agentsView.activeRelay == nil })
 			h.settle()
-			if scenario != "finish" && scenario != "close" {
+			if scenario != "finish" && scenario != "close" && scenario != "workspace" {
 				h.await("revocation delivered", func() bool { return len(k.eventsOf(relayStop)) == 1 })
 				stop := k.eventsOf(relayStop)[0].params
 				if stop["agentRelays"] != true || stop["node"] != first.Run || stop["value"] != nil {
@@ -321,7 +362,7 @@ func TestPluginRelayGrantAndRevocation(t *testing.T) {
 			run.advance()
 			run.sent(c, 4, nil)
 			replies := k.eventsOf(relayReply)
-			if scenario == "finish" || scenario == "wrongRun" {
+			if scenario == "finish" || scenario == "wrongRun" || scenario == "workspace" {
 				if len(replies) != 1 || replies[0].params["value"] != "only the final answer" || replies[0].params["node"] != "n1" {
 					t.Fatal("wrong reply envelope")
 				}
@@ -333,5 +374,9 @@ func TestPluginRelayGrantAndRevocation(t *testing.T) {
 }
 
 func relayTestButton(id string, p pluginview.AgentRelay, enabled bool) any {
-	return map[string]any{"view": []any{map[string]any{"type": "button", "id": id, "text": "Pair agents", "enabled": enabled, "agentRelay": p}}}
+	var proposal any = p
+	if p.Scope == "workspace" {
+		proposal = map[string]any{"scope": p.Scope, "run": p.Run, "step": p.Step, "text": p.Text}
+	}
+	return map[string]any{"view": []any{map[string]any{"type": "button", "id": id, "text": "Pair agents", "enabled": enabled, "agentRelay": proposal}}}
 }

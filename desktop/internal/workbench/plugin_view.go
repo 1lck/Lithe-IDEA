@@ -36,12 +36,13 @@ type pluginViewState struct {
 	shown bool
 	// Lazily allocated. A second click cannot launch another provider for
 	// the same thread while a destination is still starting.
-	starting      map[string]bool
-	agentSurface  bool
-	relayCapable  atomic.Bool
-	pickerCapable atomic.Bool
-	pair          *pluginAgentPair
-	relay         *agentRelayRun
+	starting              map[string]bool
+	agentSurface          bool
+	relayCapable          atomic.Bool
+	workspaceRelayCapable atomic.Bool
+	pickerCapable         atomic.Bool
+	pair                  *pluginAgentPair
+	relay                 *agentRelayRun
 	// Created after a selection, preview or explicit share. Revocation must
 	// also abandon any action queued behind an unrelated call to this view.
 	replyGrant    context.Context
@@ -134,6 +135,8 @@ func (a *App) pluginView(p *project, window *pluginservice.ToolWindow) *pluginVi
 				v.pickerCapable.Store(call.AgentPicker)
 				call.AgentRelays = allowed && supported.AgentRelays
 				v.relayCapable.Store(call.AgentRelays)
+				call.AgentWorkspaceRelays = call.AgentRelays && supported.AgentWorkspaceRelays
+				v.workspaceRelayCapable.Store(call.AgentWorkspaceRelays)
 				if supported.ReleaseOnClose {
 					call.Lifetime = &lifetime
 				}
