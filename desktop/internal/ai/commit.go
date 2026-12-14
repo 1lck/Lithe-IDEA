@@ -177,12 +177,12 @@ func (c *Client) DecodeCommitMessage(ctx context.Context, protocol string, respo
 var ErrStale = errors.New("staged changes changed")
 
 // GenerateCommitMessage generates a message for the staged files of repositories with the
-// first usable provider of sources: it captures the evidence, plans and sends the request,
+// selected provider: it captures the evidence, plans and sends the request,
 // decodes the answer and checks that the staged changes did not move meanwhile. It returns the
 // message and the evidence token the caller checks again before the message replaces typed
 // text.
-func GenerateCommitMessage(ctx context.Context, k Kernel, repositories []ContextRepository, options CommitOptions, sources []string) (message, token string, err error) {
-	provider, err := Choose(ctx, k, sources)
+func GenerateCommitMessage(ctx context.Context, k Kernel, repositories []ContextRepository, options CommitOptions, source CommitSource) (message, token string, err error) {
+	provider, err := source.choose(ctx, k)
 	if err != nil {
 		return "", "", err
 	}

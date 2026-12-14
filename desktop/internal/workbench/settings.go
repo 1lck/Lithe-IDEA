@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/cli"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -385,8 +386,12 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 			a.post(func(a *App) { a.setAIGenerationSettings(value) })
 		},
 		AIProviders: a.aiProviderStatuses,
-		IDEAPI:      a.ideAPISettingsLoader(),
-		Agents:      a.agentSessionsLoader(),
+		CommitAPI:   func() ai.CommitAPI { return a.settings.CommitAPI },
+		SaveCommitAPI: func(previous, next ai.CommitAPI, key string, done func(error)) {
+			a.post(func(a *App) { a.saveCommitAPI(previous, next, key, done) })
+		},
+		IDEAPI: a.ideAPISettingsLoader(),
+		Agents: a.agentSessionsLoader(),
 	}
 }
 

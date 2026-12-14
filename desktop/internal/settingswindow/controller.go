@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/cli"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/commandinstall"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -645,6 +646,10 @@ type Options struct {
 	// saves them; they are Lithe's own preferences (ai_generation.go).
 	AIGeneration    func() AIGenerationSettings
 	SetAIGeneration func(AIGenerationSettings)
+	// CommitAPI is independent of the shared CLI selector. SaveCommitAPI
+	// completes on the window thread, without returning any stored secret.
+	CommitAPI     func() ai.CommitAPI
+	SaveCommitAPI func(previous, next ai.CommitAPI, key string, done func(error))
 	// AIProviders reads the Codex and Claude providers generation would use, off the window
 	// thread; nil leaves the source lines out.
 	AIProviders func(context.Context) []AIProviderStatus

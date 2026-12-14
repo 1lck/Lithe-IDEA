@@ -1,0 +1,173 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.commitAPI.title",
+      "description": "Commit generation API settings: Custom API for commit messages",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitAPI.help",
+      "description": "Commit generation API settings: Save to use this API for commit messages across projects. Generating sends staged changes and instructions to this address. Inline edits and PRs keep using the provider above. Enter the key again when changing settings. Lithe stores it in the system credential store.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitAPI.endpoint",
+      "description": "Commit generation API settings: Base URL",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitAPI.endpointHelp",
+      "description": "Commit generation API settings: Enter an HTTPS URL including any version prefix, without credentials, query or fragment. HTTP is allowed for loopback IPs only.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitAPI.model",
+      "description": "Commit generation API settings: Model ID",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitAPI.protocol",
+      "description": "Commit generation API settings: API protocol",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitAPI.protocolHelp",
+      "description": "Commit generation API settings: Select the API supported by the endpoint. OpenAI uses Bearer authentication and Anthropic uses x-api-key. Lithe appends the protocol path.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitAPI.chat",
+      "description": "Commit generation API settings: OpenAI Chat Completions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitAPI.responses",
+      "description": "Commit generation API settings: OpenAI Responses",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitAPI.anthropic",
+      "description": "Commit generation API settings: Anthropic Messages",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitAPI.key",
+      "description": "Commit generation API settings: API key",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitAPI.use",
+      "description": "Commit generation API settings: Save and use API",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitAPI.remove",
+      "description": "Commit generation API settings: Delete key and use local provider",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitAPI.active",
+      "description": "Commit generation API settings: Custom API active",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitAPI.invalid",
+      "description": "Commit generation API settings: Check the URL, protocol, model and key. Use HTTPS or a loopback IP for HTTP.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitAPI.failed",
+      "description": "Commit generation API settings: Could not update the key. Unlock the system credential store and try again.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitAPI.unavailable",
+      "description": "Commit generation API settings: Check the custom API and save the key again in Settings → AI → Generation.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitAPI.conflict",
+      "description": "Commit generation API settings: Settings changed. Reopen this page and try again.",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.commitAPI.title": "Custom API for commit messages",
+      "desktop.commitAPI.help": "Save to use this API for commit messages across projects. Generating sends staged changes and instructions to this address. Inline edits and PRs keep using the provider above. Enter the key again when changing settings. Lithe stores it in the system credential store.",
+      "desktop.commitAPI.endpoint": "Base URL",
+      "desktop.commitAPI.endpointHelp": "Enter an HTTPS URL including any version prefix, without credentials, query or fragment. HTTP is allowed for loopback IPs only.",
+      "desktop.commitAPI.model": "Model ID",
+      "desktop.commitAPI.protocol": "API protocol",
+      "desktop.commitAPI.protocolHelp": "Select the API supported by the endpoint. OpenAI uses Bearer authentication and Anthropic uses x-api-key. Lithe appends the protocol path.",
+      "desktop.commitAPI.chat": "OpenAI Chat Completions",
+      "desktop.commitAPI.responses": "OpenAI Responses",
+      "desktop.commitAPI.anthropic": "Anthropic Messages",
+      "desktop.commitAPI.key": "API key",
+      "desktop.commitAPI.use": "Save and use API",
+      "desktop.commitAPI.remove": "Delete key and use local provider",
+      "desktop.commitAPI.active": "Custom API active",
+      "desktop.commitAPI.invalid": "Check the URL, protocol, model and key. Use HTTPS or a loopback IP for HTTP.",
+      "desktop.commitAPI.failed": "Could not update the key. Unlock the system credential store and try again.",
+      "desktop.commitAPI.unavailable": "Check the custom API and save the key again in Settings → AI → Generation.",
+      "desktop.commitAPI.conflict": "Settings changed. Reopen this page and try again."
+    },
+    "zh-CN": {
+      "desktop.commitAPI.title": "提交消息自定义 API",
+      "desktop.commitAPI.help": "保存后，所有项目的提交消息都使用此 API。生成时会将暂存改动和附加指令发送到该地址。行内编辑和 PR 仍使用上方的供应商。修改配置时请重新输入密钥，密钥只保存在系统凭据库中。",
+      "desktop.commitAPI.endpoint": "API 基础地址",
+      "desktop.commitAPI.endpointHelp": "请输入含版本前缀的 HTTPS 地址，不要包含凭据、查询参数或片段。只有回环 IP 地址可使用 HTTP。",
+      "desktop.commitAPI.model": "模型 ID",
+      "desktop.commitAPI.protocol": "API 协议",
+      "desktop.commitAPI.protocolHelp": "按服务支持的接口选择协议。OpenAI 使用 Bearer 认证，Anthropic 使用 x-api-key。Lithe 会自动补齐协议路径。",
+      "desktop.commitAPI.chat": "OpenAI Chat Completions",
+      "desktop.commitAPI.responses": "OpenAI Responses",
+      "desktop.commitAPI.anthropic": "Anthropic Messages",
+      "desktop.commitAPI.key": "API 密钥",
+      "desktop.commitAPI.use": "保存并使用 API",
+      "desktop.commitAPI.remove": "删除密钥并恢复本机来源",
+      "desktop.commitAPI.active": "正在使用自定义 API",
+      "desktop.commitAPI.invalid": "请检查地址、协议、模型和密钥。请使用 HTTPS，HTTP 只允许回环 IP。",
+      "desktop.commitAPI.failed": "密钥更新失败，请解锁系统凭据库后重试。",
+      "desktop.commitAPI.unavailable": "请在设置 → AI → 生成中检查自定义 API 并重新保存密钥。",
+      "desktop.commitAPI.conflict": "设置已变化，请重新打开设置后重试。"
+    }
+  }
+}

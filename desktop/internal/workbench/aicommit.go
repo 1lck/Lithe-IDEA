@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
@@ -76,10 +77,13 @@ func (a *App) generateCommitMessage(p *project) {
 	c.ai.running, c.ai.cancel = true, cancel
 	kernel, repositories := a.aiKernel, p.stagedCommitRepositories()
 	options := a.aiCommitOptions()
-	sources := a.aiGenerationSources()
+	source := ai.CommitSource{CLI: a.aiGenerationSources(), API: a.settings.CommitAPI}
+	if source.API != (ai.CommitAPI{}) {
+		source.Store = a.commitSecrets()
+	}
 	a.background(p, 0, func(context.Context) func(*App) {
 		defer cancel()
-		message, token, err := ai.GenerateCommitMessage(ctx, kernel, repositories, options, sources)
+		message, token, err := ai.GenerateCommitMessage(ctx, kernel, repositories, options, source)
 		return func(a *App) {
 			c.ai.running, c.ai.cancel = false, nil
 			a.finishCommitGeneration(p, message, token, repositories, err)
@@ -112,6 +116,8 @@ func (a *App) aiCommitFailure(err error) string {
 	t := a.text.AI.Commit
 	var status *ai.HTTPError
 	switch {
+	case errors.Is(err, ai.ErrCommitKey), errors.Is(err, ai.ErrCommitAPI):
+		return i18n.Shared(a.language(), "desktop.commitAPI.unavailable")
 	case errors.Is(err, ai.ErrNoProvider):
 		return t.NoProvider
 	case errors.Is(err, ai.ErrStale):
@@ -173,4 +179,36 @@ func (c *commitState) setMessage(value string) {
 	c.editor = text.NewEditor(value)
 	c.messageField = ui.Field{}
 	c.messageField.Bind(c.editor)
+}
+
+func (a *App) commitSecrets() *credentials.Store {
+	if a.commitCredentials == nil {
+		a.commitCredentials = credentials.Default()
+	}
+	return a.commitCredentials
+}
+
+// Activate the profile only after the native credential operation succeeds.
+func (a *App) saveCommitAPI(previous, next ai.CommitAPI, key string, done func(error)) {
+	a.performed("settings.commitAPI.save", surfaceButton)
+	if a.savingCommitAPI || previous != a.settings.CommitAPI {
+		a.operationRejected("commit_api_save", "stale")
+		done(ai.ErrStale)
+		return
+	}
+	a.savingCommitAPI = true
+	store := a.commitSecrets()
+	a.background(nil, ai.RequestTimeout, func(ctx context.Context) func(*App) {
+		err := next.SaveKey(ctx, store, key)
+		return func(a *App) {
+			a.savingCommitAPI = false
+			if err != nil {
+				a.operationFailed("commit_api_save", err)
+			} else {
+				a.settings.CommitAPI = next
+				a.saveSettings()
+			}
+			done(err)
+		}
+	})
 }

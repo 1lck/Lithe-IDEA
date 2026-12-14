@@ -69,6 +69,7 @@ type aiGeneration struct {
 	// draft is the text of the instructions field. Only the settings window thread touches
 	// it, in a paint, so mu does not guard it.
 	draft generationInstructions
+	api   commitAPIDraft
 }
 
 func newAIGeneration(o Options, wake func()) *aiGeneration {

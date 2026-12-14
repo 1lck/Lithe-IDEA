@@ -9,7 +9,12 @@ import (
 // generation and inline edits, the instructions handed to a commit message generation, and the
 // provider each source reads from its configuration.
 func (w *window) generationPage() {
-	w.pageScroll(pageAIGeneration, func() { w.generationCard() })
+	w.pageScroll(pageAIGeneration, func() {
+		w.generationCard()
+		if w.ctrl.opts.CommitAPI != nil && w.ctrl.opts.SaveCommitAPI != nil {
+			w.commitAPICard()
+		}
+	})
 }
 
 // generationCard is the Generation page's one card.

@@ -6,8 +6,8 @@
 // locator, makes the HTTP call and runs each generation from the first call to the last.
 //
 // Windows keep their own state, words and painting and call in here; nothing in this package
-// draws, notifies or knows about a project. A key stays in memory: it is never logged,
-// persisted or sent to Core.
+// draws, notifies or knows about a project. Manual keys live in the system credential store.
+// No key is logged or sent to Core.
 package ai
 
 import (

@@ -38,8 +38,8 @@ var (
 // ErrNoProvider reports that no configured provider can be used.
 var ErrNoProvider = errors.New("no AI provider")
 
-// Provider is one provider discovered from the user's local Codex or Claude configuration.
-// APIKey is memory-only and must never be logged or persisted.
+// Provider is a resolved CLI or manually configured provider.
+// APIKey must never be logged or included in settings or Core requests.
 type Provider struct {
 	Source   string
 	Name     string
@@ -59,9 +59,7 @@ func (p Provider) Usable() bool {
 }
 
 // plan is the credential-free description Core plans a commit or pull request request for.
-// The endpoint comes from the user's own Codex or Claude configuration, so plain HTTP endpoints
-// (such as local or intranet gateways) are permitted while Core still rejects non-HTTP schemes
-// and embedded URL credentials.
+// CLI configurations may use HTTP gateways. Manual profiles only allow HTTP on loopback.
 func (p Provider) plan() PlanProvider {
 	return PlanProvider{
 		ID: p.Source, Name: p.Name, Endpoint: p.Endpoint, Model: p.Model,

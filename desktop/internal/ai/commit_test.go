@@ -9,3 +9,12 @@ func TestStagedChangeKindUsesTheIndexSide(t *testing.T) {
 		}
 	}
 }
+
+func TestCommitAPIDoesNotPersistUnsafeAddresses(t *testing.T) {
+	for _, endpoint := range []string{"", "file:///config", "http://example.test/v1", "https://user@example.test", "https://example.test?key=value", "https://example.test/#fragment"} {
+		api := CommitAPI{Endpoint: endpoint, Model: "m", Protocol: "responses"}
+		if err := api.SaveKey(t.Context(), nil, "test-only"); err != ErrCommitAPI {
+			t.Fatal("unsafe address accepted")
+		}
+	}
+}
