@@ -95,13 +95,6 @@ func (a *App) globalToolchainRoot() string {
 	return a.store.Dir()
 }
 
-func (a *App) managedToolchainOptions(ctx context.Context, manifests []json.RawMessage) (map[string][]string, map[string]string, []toolchain.ManagedDependency) {
-	if a.plugins == nil {
-		return nil, nil, nil
-	}
-	return a.plugins.ManagedToolchainFacts(ctx, manifests)
-}
-
 func (a *App) defaultToolchainSelection(ctx context.Context, root, directory, tool, minimumVersion string) (core.ToolchainSelection, error) {
 	manifests, _, err := a.usableToolchainManifests(ctx, "toolchain_selection_discovery")
 	if err != nil {
@@ -124,9 +117,14 @@ func (a *App) resolveToolchainSelectionFrom(ctx context.Context, root, directory
 }
 
 func (a *App) toolchainOptions(ctx context.Context, root string, manifests []json.RawMessage) toolchain.Options {
-	homes, tools, dependencies := a.managedToolchainOptions(ctx, manifests)
+	return a.toolchainOptionsWithDownloads(ctx, root, manifests, nil)
+}
+
+func (a *App) toolchainOptionsWithDownloads(ctx context.Context, root string, manifests []json.RawMessage, downloads map[string][]toolchain.Download) toolchain.Options {
+	homes, tools, dependencies := a.plugins.ManagedToolchainFacts(ctx, manifests, downloads)
 	return a.plugins.ToolchainOptions(root, toolchain.Options{
-		Global: root == "", GlobalRoot: a.globalToolchainRoot(), Platform: buildPlatform(),
+		Downloads: downloads,
+		Global:    root == "", GlobalRoot: a.globalToolchainRoot(), Platform: buildPlatform(),
 		ManagedHomes: homes, ManagedTools: tools, ManagedDependencies: dependencies,
 		Probe: a.toolchainProbe,
 	})

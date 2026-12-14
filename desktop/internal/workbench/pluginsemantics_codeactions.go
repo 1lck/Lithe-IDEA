@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"sync/atomic"
 	"unicode/utf8"
@@ -40,6 +41,8 @@ type workspaceApplyEditKernel interface {
 
 // codeActionsState holds the open Code Actions popup and its virtualized list state.
 type codeActionsState struct {
+	checking   *semanticPending
+	server     *pluginServer
 	open       bool
 	resolving  bool
 	actions    []core.PluginSemanticCodeAction
@@ -298,6 +301,64 @@ func (a *App) applySemanticCodeActions(pending *semanticPending, event core.Back
 		a.notifyError(i18n.Shared(a.language(), "desktop.semantics.operationFailed"))
 		return
 	}
+	// Some servers encode file creation as a text edit against a missing
+	// target. Our edit executor can only update existing files. Check closed
+	// targets off the window thread, without reading file contents.
+	opens := make(map[string]bool, len(p.docs.list))
+	for _, doc := range p.docs.list {
+		opens[doc.path] = !doc.view.ReadOnly() && !doc.caretView().IsComposing()
+	}
+	for _, action := range actions {
+		if action.Edit == nil {
+			continue
+		}
+		for path := range action.Edit.Changes {
+			if opens[path] {
+				continue
+			}
+			a.semantics.codeActions = codeActionsState{checking: pending}
+			a.background(p, semanticApplyTimeout, func(ctx context.Context) func(*App) {
+				available := actions[:0]
+				for _, candidate := range actions {
+					if candidate.Edit != nil && !codeActionTargetsAvailable(ctx, candidate.Edit, opens) {
+						continue
+					}
+					available = append(available, candidate)
+				}
+				return func(a *App) {
+					if a.semantics.codeActions.checking == pending {
+						a.presentCodeActions(pending, available)
+					}
+				}
+			})
+			return
+		}
+	}
+	a.presentCodeActions(pending, actions)
+}
+
+func codeActionTargetsAvailable(ctx context.Context, edit *core.PluginSemanticWorkspaceEdit, available map[string]bool) bool {
+	for path := range edit.Changes {
+		if ctx.Err() != nil {
+			return false
+		}
+		if _, checked := available[path]; !checked {
+			info, err := os.Stat(path)
+			available[path] = err == nil && info.Mode().IsRegular()
+		}
+		if !available[path] {
+			return false
+		}
+	}
+	return true
+}
+
+func (a *App) presentCodeActions(pending *semanticPending, actions []core.PluginSemanticCodeAction) {
+	p, d := a.currentSemanticDocument(pending.documentID)
+	if p != pending.project || d == nil || d.view.Revision() != pending.revision || d.caretView().IsComposing() || d.view.ReadOnly() || !a.isCurrentPluginServer(pending.server.session.PluginID, pending.server) {
+		a.closeSemanticCodeActions()
+		return
+	}
 	if len(actions) == 0 {
 		a.closeSemanticCodeActions()
 		a.notifyInfo(i18n.Shared(a.language(), "desktop.semantics.noCodeActions"))
@@ -309,6 +370,7 @@ func (a *App) applySemanticCodeActions(pending *semanticPending, event core.Back
 	}
 	state := &a.semantics.codeActions
 	*state = codeActionsState{
+		server:     pending.server,
 		open:       true,
 		actions:    actions,
 		selected:   0,
@@ -382,7 +444,7 @@ func (a *App) choosePluginCodeAction(index int) {
 	action := state.actions[index]
 	revision := state.revision
 	server, ok := a.semanticServer(d)
-	if !ok || !server.isReady() {
+	if !ok || !server.isReady() || server != state.server {
 		a.closeSemanticCodeActions()
 		a.notify(i18n.Shared(a.language(), "desktop.semantics.noServer"))
 		return
@@ -426,6 +488,11 @@ func (a *App) applySemanticResolveCodeAction(pending *semanticPending, event cor
 
 func (a *App) executeResolvedCodeAction(p *project, d *document, server *pluginServer, revision int, action core.PluginSemanticCodeAction) {
 	if p != a.project || d == nil || d.view.Revision() != revision || d.caretView().IsComposing() || d.view.ReadOnly() {
+		return
+	}
+	if (action.Command != nil && !server.features[featureExecuteCommand]) || (action.Command == nil && action.Edit == nil) {
+		a.operationRejected("plugin_code_action", "unsupported_action")
+		a.notifyError(i18n.Shared(a.language(), "desktop.semantics.codeActionFailed"))
 		return
 	}
 	a.performed("editor.codeAction.apply", surfaceButton)

@@ -512,6 +512,11 @@ type settings struct {
 	// DefaultGitLogMergedLimit (gitlog_limits.go).
 	GitLogLimit       int `json:"gitLogLimit,omitempty"`
 	GitLogMergedLimit int `json:"gitLogMergedLimit,omitempty"`
+	// GitAutoFetch fetches every repository of an open project in the background, on the
+	// schedule Core plans (git_auto_fetch.go). Off by default, since it goes on the network.
+	// GitAutoFetchInterval is its interval in seconds; zero is Core's default.
+	GitAutoFetch         bool `json:"gitAutoFetch,omitempty"`
+	GitAutoFetchInterval int  `json:"gitAutoFetchInterval,omitempty"`
 	// GitConsole says which internal Git queries the Git console records and how it draws its
 	// records; the zero value is IntelliJ IDEA's console (gitconsole_settings.go).
 	GitConsole core.GitConsolePreferences `json:"gitConsole,omitzero"`
@@ -717,6 +722,8 @@ type project struct {
 	blame gitBlameSubjects
 	// observe is the watch of the repository's Git metadata (see git_observation.go).
 	observe gitObservation
+	// autoFetch is the background fetch of the project's repositories (git_auto_fetch.go).
+	autoFetch autoFetchState
 	// ideAPI is the project's IDE API connection for plugins and MCP clients (ide_api.go).
 	ideAPI ideAPIState
 	// tasks is the status-bar popover listing active background tasks (background_tasks.go).
@@ -745,6 +752,8 @@ type project struct {
 	remotes gitRemotesState
 	// tracking is the Branch Tracking & Push Targets dialog (git_tracking.go).
 	tracking gitTrackingState
+	// reflog is the Reflog dialog (git_reflog.go).
+	reflog gitReflogState
 	// gitHistory is the history actions of the log's commit menu and the merge, cherry-pick or
 	// revert Git holds active (git_history.go).
 	gitHistory           historyState
@@ -826,6 +835,9 @@ type App struct {
 	// windowInactive is set while another window holds the keyboard, which greys the
 	// selection of every list (theme.go applySelectionFocus).
 	windowInactive bool
+	// autoFetchChoices is Core's last plan of a background fetch, for the intervals and the
+	// default the Git settings page offers (git_auto_fetch.go).
+	autoFetchChoices core.GitAutoFetchPlan
 	// memory is the memory monitor's last reading (memory_monitor.go).
 	memory memoryState
 	// backdrop is the window's background image, shared by its project tabs, and backdropOpen
@@ -1420,6 +1432,7 @@ func (a *App) Run() error {
 		a.attachLaunches()
 		a.openStartupLink()
 		a.startUpdates()
+		a.loadAutoFetchChoices()
 		a.startPluginInventory()
 		if !a.documentOnly {
 			a.loadGitHubAccount()
@@ -2011,6 +2024,7 @@ func (a *App) openProjectWithTrust(root string, trusted bool) {
 		a.loadGit(p)
 		a.ensurePullRequests(p)
 		a.startGitObservation(p)
+		a.armAutoFetch(p)
 		a.loadLog(p)
 		a.activatePluginWorkspace(p)
 		// The title bar lists the runs the build plugins declare as soon as the project opens,
@@ -2147,6 +2161,7 @@ func (a *App) disposeProject(p *project) {
 	a.closePreviewPages()
 	a.closeTree(p)
 	a.closeGitObservation(p)
+	a.stopAutoFetch(p)
 	p.comparePicker.close()
 	a.releaseProjectSearch(p)
 	a.closeDocuments(p)

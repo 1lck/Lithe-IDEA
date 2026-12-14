@@ -120,6 +120,14 @@ type Values struct {
 	// and of several at once, within MinGitLogLimit and MaxGitLogLimit.
 	GitLogLimit       int
 	GitLogMergedLimit int
+	// GitAutoFetch fetches the repositories of open projects in the background; it is off by
+	// default. GitAutoFetchInterval is its interval in seconds, 0 for Core's default, which is
+	// GitAutoFetchDefault; GitAutoFetchChoices are the intervals Core offers. Both are empty
+	// until Core answered.
+	GitAutoFetch         bool
+	GitAutoFetchInterval int
+	GitAutoFetchDefault  int
+	GitAutoFetchChoices  []int
 	// GitConsole says which internal Git queries the Git console records and how it draws its
 	// records; the zero value is IntelliJ IDEA's console.
 	GitConsole core.GitConsolePreferences
@@ -283,10 +291,10 @@ type TrustedLocationsLoader interface {
 	SaveTrustedLocations(context.Context, toolchain.TrustedLocations, []toolchain.LocationChange) (toolchain.TrustedLocations, error)
 }
 
-// ToolchainRuntimePreparer downloads or repairs a plugin's managed runtimes
-// from the Toolchains settings page, then reloads its snapshot.
+// ToolchainRuntimePreparer prepares a single confirmed version, or a plugin's
+// server dependencies when no download is selected, then reloads the scope.
 type ToolchainRuntimePreparer interface {
-	PrepareRuntime(context.Context, string, toolchain.Snapshot, toolchain.Tool, func(pluginruntime.Progress)) (toolchain.Snapshot, error)
+	PrepareRuntime(context.Context, string, toolchain.Snapshot, toolchain.Tool, *toolchain.Download, func(pluginruntime.Progress)) (toolchain.Snapshot, error)
 }
 
 // PluginSettingsLoader reads and publishes captured native sources off the UI thread.
@@ -530,6 +538,9 @@ type Options struct {
 	// SetGitLogLimits hands a change of Values.GitLogLimit or Values.GitLogMergedLimit to the
 	// settings owner, like SetHideGitGutter.
 	SetGitLogLimits func(single, merged int)
+	// SetGitAutoFetch hands a change of Values.GitAutoFetch or Values.GitAutoFetchInterval to the
+	// settings owner, like SetHideGitGutter.
+	SetGitAutoFetch func(on bool, interval int)
 	// SetGitConsole hands a change of Values.GitConsole to the settings owner, like
 	// SetHideGitGutter.
 	SetGitConsole func(core.GitConsolePreferences)

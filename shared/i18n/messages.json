@@ -57056,6 +57056,7 @@
       "id": "native.enterAValue",
       "description": "Native UI: Enter a value.",
       "platforms": [
+        "desktop",
         "macos"
       ],
       "macos": {
@@ -82132,6 +82133,13 @@
         "key": "Set Value…",
         "arguments": []
       }
+    },
+    {
+      "id": "native.setValueAsExpression",
+      "description": "Debug variable menu item that writes the typed text as source code through the indexed assignment Core suggests",
+      "platforms": [
+        "desktop"
+      ]
     },
     {
       "id": "native.setVariableValue",

@@ -1,6 +1,9 @@
 package workbench
 
 import (
+	"strconv"
+	"strings"
+
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/gfx"
@@ -15,6 +18,8 @@ const (
 	gitRemotesListHeight  = 220
 	gitRemoteRowHeight    = 30
 	gitRemoteNameWidth    = 140
+	// gitRemoteMaxURLs is the most URLs one list may hold, as Core allows.
+	gitRemoteMaxURLs = 32
 )
 
 // drawGitRemotesDialog declares the list of remotes, or the form open over it.
@@ -118,7 +123,8 @@ func (a *App) drawGitRemotesList(p *project) {
 }
 
 // drawGitRemoteForm declares the form open over the list: the name and URL of a remote being
-// added or edited, or the confirmation that removes one.
+// added, the name, fetch URLs and push URLs of one being edited, or the confirmation that
+// removes one.
 func (a *App) drawGitRemoteForm(p *project) {
 	s, lang := &p.remotes, a.language()
 	cancel := i18n.Shared(lang, "desktop.git.cancel")
@@ -145,7 +151,7 @@ func (a *App) drawGitRemoteForm(p *project) {
 			title = i18n.Shared(lang, "desktop.gitRemotes.editTitle")
 		}
 		body = func() {
-			name, url := i18n.Shared(lang, "desktop.gitRemotes.name"), i18n.Shared(lang, "desktop.gitRemotes.url")
+			name := i18n.Shared(lang, "desktop.gitRemotes.name")
 			a.gitRemoteFieldLabel(name)
 			nameField := ui.TextField(&s.name, name, name).FillWidth().Disabled(s.running)
 			if s.form == gitRemoteEditForm {
@@ -154,13 +160,26 @@ func (a *App) drawGitRemoteForm(p *project) {
 			if nameField.Submitted() {
 				submitted = true
 			}
-			a.gitRemoteFieldLabel(url)
-			urlField := ui.TextField(&s.url, url, i18n.Shared(lang, "desktop.gitRemotes.urlPlaceholder")).FillWidth().Disabled(s.running)
 			if s.form == gitRemoteAddForm {
-				urlField = urlField.AutoFocus()
+				a.gitRemoteFieldLabel(i18n.Shared(lang, "desktop.gitRemotes.url"))
+				if a.drawGitRemoteURLs(p, false) {
+					submitted = true
+				}
+				return
 			}
-			if urlField.Submitted() {
+			a.gitRemoteSectionLabel(i18n.Shared(lang, "desktop.gitRemotes.fetchUrls"), i18n.Shared(lang, "desktop.gitRemotes.fetchUrlsHelp"))
+			if a.drawGitRemoteURLs(p, false) {
 				submitted = true
+			}
+			a.gitRemoteSectionLabel(i18n.Shared(lang, "desktop.gitRemotes.pushUrls"), i18n.Shared(lang, "desktop.gitRemotes.pushUrlsHelp"))
+			if len(s.pushURLs) == 0 {
+				ui.Text(i18n.Shared(lang, "desktop.gitRemotes.pushUrlsEmpty")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+			}
+			if a.drawGitRemoteURLs(p, true) {
+				submitted = true
+			}
+			if !s.urlsEditable() {
+				ui.Paragraph(i18n.Shared(lang, "desktop.gitRemotes.urlsOutside"), 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Warning)
 			}
 		}
 	}
@@ -192,6 +211,108 @@ func (a *App) drawGitRemoteForm(p *project) {
 	if closed {
 		ui.After(func() { a.closeGitRemoteForm(p) })
 	}
+}
+
+// drawGitRemoteURLs declares the fetch URL rows of the remote form, or its push URL rows when
+// push is set: each a field with the button that tests its connection and, in the edit form,
+// the buttons that move and remove it, then the button that adds a row. It reports whether
+// Return was pressed in one of the fields.
+func (a *App) drawGitRemoteURLs(p *project, push bool) (submitted bool) {
+	s, lang := &p.remotes, a.language()
+	rows, editing := s.urls, s.form == gitRemoteEditForm
+	if push {
+		rows = s.pushURLs
+	}
+	locked := s.running || !s.urlsEditable()
+	url := i18n.Shared(lang, "desktop.gitRemotes.url")
+	for index, row := range rows {
+		ui.Key("url-" + strconv.Itoa(row.id))
+		ui.Column().FillWidth().Gap(2).Children(func() {
+			ui.Row().FillWidth().Items(ui.Center).Gap(2).Children(func() {
+				field := ui.TextField(&row.field, url, i18n.Shared(lang, "desktop.gitRemotes.urlPlaceholder")).Grow(1).Shrink(1).MinWidth(0).Disabled(locked)
+				if s.form == gitRemoteAddForm {
+					field = field.AutoFocus()
+				}
+				if field.Submitted() {
+					submitted = true
+				}
+				empty := strings.TrimSpace(row.field.Text()) == ""
+				if a.gitIconButton(i18n.Shared(lang, "desktop.gitRemotes.test"), icons.Zap, false, empty || row.testing) {
+					ui.After(func() { a.testGitRemoteURL(p, row) })
+				}
+				if !editing {
+					return
+				}
+				if a.gitIconButton(i18n.Shared(lang, "desktop.gitRemotes.moveUp"), icons.ArrowUp, false, locked || index == 0) {
+					ui.After(func() { s.moveGitRemoteURL(push, index, -1) })
+				}
+				if a.gitIconButton(i18n.Shared(lang, "desktop.gitRemotes.moveDown"), icons.ArrowDown, false, locked || index == len(rows)-1) {
+					ui.After(func() { s.moveGitRemoteURL(push, index, 1) })
+				}
+				// A remote keeps at least one fetch URL; its push URLs can all go.
+				if a.gitIconButton(i18n.Shared(lang, "desktop.gitRemotes.removeUrl"), icons.Minus, false, locked || (!push && len(rows) == 1)) {
+					ui.After(func() { s.moveGitRemoteURL(push, index, 0) })
+				}
+			})
+			a.drawGitRemoteTest(row)
+		})
+	}
+	if editing {
+		label := i18n.Shared(lang, "desktop.gitRemotes.addUrl")
+		if push {
+			label = i18n.Shared(lang, "desktop.gitRemotes.addPushUrl")
+		}
+		if ui.Button(label).Icon(icons.Plus).Ghost().Small().Disabled(locked || len(rows) >= gitRemoteMaxURLs).Clicked() {
+			ui.After(func() { s.addGitRemoteURL(push) })
+		}
+	}
+	return submitted
+}
+
+// drawGitRemoteTest declares the last connection test of row under its field, while the field
+// still holds the URL tested.
+func (a *App) drawGitRemoteTest(row *gitRemoteURL) {
+	lang := a.language()
+	text, color := "", a.colors.Subtle
+	switch {
+	case row.testing:
+		text = i18n.Shared(lang, "desktop.gitRemotes.testing")
+	case !row.testShown():
+		return
+	case row.testErr != "":
+		text, color = i18n.SharedFormat(lang, "desktop.gitRemotes.testFailed", map[string]string{"reason": row.testErr}), a.theme.Danger
+	case row.result.Reachable:
+		branches := 0
+		if row.result.Branches != nil {
+			branches = *row.result.Branches
+		}
+		if branches == 1 {
+			text = i18n.Shared(lang, "desktop.gitRemotes.testReachableOne")
+		} else {
+			text = i18n.SharedFormat(lang, "desktop.gitRemotes.testReachable", map[string]string{"count": strconv.Itoa(branches)})
+		}
+		color = a.colors.Success
+	default:
+		reason := ""
+		if row.result.Message != nil {
+			reason = *row.result.Message
+		}
+		text, color = i18n.SharedFormat(lang, "desktop.gitRemotes.testUnreachable", map[string]string{"reason": reason}), a.theme.Danger
+		if row.result.AuthenticationFailed {
+			text = i18n.SharedFormat(lang, "desktop.gitRemotes.testAuthenticationFailed", map[string]string{"reason": reason})
+		}
+	}
+	ui.Paragraph(text, 3).FontSize(a.theme.Metrics.FontSizeS).Color(color)
+}
+
+// gitRemoteSectionLabel declares the label over a URL list of the edit form, with an ⓘ whose
+// hint says how Git uses the list.
+func (a *App) gitRemoteSectionLabel(label, help string) {
+	ui.Row().FillWidth().Items(ui.Center).Gap(4).Children(func() {
+		ui.Text(label).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
+		ui.Button(i18n.Shared(a.language(), "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
+			Tooltip(help).TooltipOn(ui.TooltipRight)
+	})
 }
 
 // gitRemoteFieldLabel declares the visible label over a field of the remote form, which keeps

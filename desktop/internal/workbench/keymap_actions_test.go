@@ -128,7 +128,7 @@ func TestImportedDebugShortcutsExecuteAndRespectSessionState(t *testing.T) {
 		}
 		want := "stepped statement: " + []string{"stepIn", "next", "stepOut"}[index]
 		awaitDocumentState(t, h, func() bool {
-			return strings.Contains(strings.Join(p.debug.output, ""), want) && p.debug.state == "paused"
+			return strings.Contains(debugConsoleText(p), want) && p.debug.state == "paused"
 		})
 	}
 	if err := h.driver.Key(gfx.KeyF8, 0); err != nil {

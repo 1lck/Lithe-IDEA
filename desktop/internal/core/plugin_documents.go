@@ -104,6 +104,7 @@ type PluginSemanticRequest struct {
 	Diagnostics          []PluginDiagnostic
 	CodeActionContext    json.RawMessage
 	CompletionContext    json.RawMessage
+	CompletionItem       json.RawMessage
 	SignatureHelpContext json.RawMessage
 	CodeAction           json.RawMessage
 	InlayHint            json.RawMessage
@@ -164,6 +165,7 @@ type pluginSemanticBody struct {
 	Diagnostics          []PluginDiagnostic      `json:"diagnostics,omitempty"`
 	CodeActionContext    json.RawMessage         `json:"codeActionContext,omitempty"`
 	CompletionContext    json.RawMessage         `json:"completionContext,omitempty"`
+	CompletionItem       json.RawMessage         `json:"completionItem,omitempty"`
 	SignatureHelpContext json.RawMessage         `json:"signatureHelpContext,omitempty"`
 	CodeAction           json.RawMessage         `json:"codeAction,omitempty"`
 	InlayHint            json.RawMessage         `json:"inlayHint,omitempty"`
@@ -183,6 +185,7 @@ func (c *Client) RequestPluginSemantics(ctx context.Context, request PluginSeman
 		SessionID: request.SessionID, Operation: request.Operation, URI: request.URI,
 		Position: request.Position, Diagnostics: request.Diagnostics,
 		CodeActionContext: request.CodeActionContext, CompletionContext: request.CompletionContext,
+		CompletionItem:       request.CompletionItem,
 		SignatureHelpContext: request.SignatureHelpContext, CodeAction: request.CodeAction,
 		InlayHint: request.InlayHint, NewName: request.NewName,
 		Range: request.Range, FormattingOptions: request.FormattingOptions,

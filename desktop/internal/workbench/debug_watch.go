@@ -126,12 +126,16 @@ func (a *App) evaluateDebugInput(p *project, surface actionSurface) {
 	a.performed("debug.evaluate", surface)
 	w.rememberExpression(expression)
 	entry := &debugWatchEntry{expression: expression}
+	frame := d.vars.frame
 	w.evaluated = entry
 	a.evaluateDebugExpression(p, expression, "repl", func(value, typeName, failure string) {
 		if w.evaluated != entry {
 			return
 		}
 		entry.value, entry.typeName, entry.failure = value, typeName, failure
+		if failure == "" && d.state == "paused" && d.vars.frame == frame {
+			a.refreshDebugLocals(p)
+		}
 	})
 }
 

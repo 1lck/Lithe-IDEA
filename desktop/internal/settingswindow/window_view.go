@@ -38,6 +38,7 @@ func (w *window) view() {
 	w.pluginInstallModal()
 	w.pluginUpdateAllModal()
 	w.commandInstallModal()
+	w.toolDownloadModal()
 	w.declareWork()
 	w.endRegion()
 }
@@ -788,6 +789,7 @@ func (w *window) footer() {
 			w.setGitConsole(core.GitConsolePreferences{}, true)
 			w.setGitLogLimits(DefaultGitLogLimit, DefaultGitLogMergedLimit)
 			w.setAutoUpdateRejectedPush(false)
+			w.setGitAutoFetch(false, 0)
 		}
 		ui.Part("message")
 		w.footerMessage(language, applying, count, targets)

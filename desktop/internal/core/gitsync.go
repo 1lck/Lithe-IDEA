@@ -262,7 +262,15 @@ func (c *Client) GitPullFrom(ctx context.Context, root string, source GitReferen
 // GitRemote is one fetch remote of a repository.
 type GitRemote struct {
 	Name string `json:"name"`
-	URL  string `json:"url"`
+	// URL is where fetches go, after Git's insteadOf rewriting.
+	URL string `json:"url"`
+	// URLs and PushURLs are the remote's configured fetch and push URLs, in order and as
+	// written; no push URL means pushes go to URLs.
+	URLs     []string `json:"urls"`
+	PushURLs []string `json:"pushUrls"`
+	// Editable reports whether GitSetRemoteURLs can replace them: every URL is in the
+	// repository's own configuration file.
+	Editable bool `json:"editable"`
 }
 
 // GitRemotes lists the fetch remotes of the repository at root, as Git configures them.

@@ -245,12 +245,12 @@ func TestDebugAnnouncedAdapterBreakpointPauseContinueStop(t *testing.T) {
 		if p.debug.failure != "" {
 			t.Fatalf("debug start failed: %s", p.debug.failure)
 		}
-		output := strings.Join(p.debug.output, "\n")
+		output := debugConsoleText(p)
 		return p.debug.state == "paused" && len(p.debug.frames) == 2 &&
 			strings.Contains(output, "stdout before the announcement") && strings.Contains(output, "stderr before the announcement")
 	})
 	// The announcement is the host's reading, not the adapter's console output.
-	if output := strings.Join(p.debug.output, "\n"); strings.Contains(output, "DAP server listening at") {
+	if output := debugConsoleText(p); strings.Contains(output, "DAP server listening at") {
 		t.Fatalf("the console shows the announcement: %q", output)
 	}
 
@@ -351,6 +351,8 @@ func TestDebugAnnouncedAdapterThatNeverAnnouncesTimesOut(t *testing.T) {
 type announcementRecorder struct {
 	lines   []string
 	console []string
+	// streams is the stream each console text came from, in the same order.
+	streams []buildprocess.Stream
 }
 
 var errBrokenReading = errors.New("broken reading")
@@ -370,7 +372,10 @@ func (r *announcementRecorder) reader() *debugAnnouncementReader {
 			}
 		}
 		return core.DebugAnnouncement{Status: "none"}, nil
-	}, func(text string) { r.console = append(r.console, text) }, errors.New("refused endpoint"))
+	}, func(stream buildprocess.Stream, text string) {
+		r.console = append(r.console, text)
+		r.streams = append(r.streams, stream)
+	}, errors.New("refused endpoint"))
 }
 
 // decided returns the endpoint the observed output decided. observe decides
@@ -426,6 +431,10 @@ func TestDebugAnnouncementReaderKeepsEachStreamsLineApart(t *testing.T) {
 	if got := strings.Join(recorder.console, ""); got != "warning: slow disk\nannounce 1\n" {
 		t.Fatalf("console = %q", got)
 	}
+	// The console is told which stream wrote it, so it decodes each stream on its own.
+	if len(recorder.streams) != 1 || recorder.streams[0] != buildprocess.Stderr {
+		t.Fatalf("console streams = %q, want stderr", recorder.streams)
+	}
 }
 
 func TestDebugAnnouncementReaderShowsUnfinishedOutputOnceDecided(t *testing.T) {
@@ -436,6 +445,9 @@ func TestDebugAnnouncementReaderShowsUnfinishedOutputOnceDecided(t *testing.T) {
 	decided(t, reader)
 	if got := strings.Join(recorder.console, ""); got != "progress 50%" {
 		t.Fatalf("console = %q, want the other stream's unfinished line", got)
+	}
+	if len(recorder.streams) != 1 || recorder.streams[0] != buildprocess.Stderr {
+		t.Fatalf("console streams = %q, want the unfinished line's stderr", recorder.streams)
 	}
 }
 

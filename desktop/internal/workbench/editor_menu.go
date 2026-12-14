@@ -298,10 +298,31 @@ func (a *App) editorFoldingMenu(d *document, menu *ui.MenuItems) {
 	}).Icon(a.actionIcon(actionicons.CollapseAll))
 }
 
-// editorCodeMenu declares the Code submenu: the line edits and the parameter hints.
+// editorCodeMenu declares the Code submenu: server actions, line edits and parameter hints.
 func (a *App) editorCodeMenu(p *project, d *document, menu *ui.MenuItems, readOnly bool, primary gfx.Modifiers) {
 	language := a.language()
 	menu.Sub(i18n.Shared(language, "desktop.contextMenu.code"), func(sub *ui.MenuItems) {
+		if !p.standalone && !readOnly && !d.caretView().IsComposing() {
+			if server, offered := a.editorServer(d, featureCodeActions); offered {
+				shown := false
+				item := func(kind, label string) {
+					if !server.features["codeAction."+kind] {
+						return
+					}
+					shown = true
+					if sub.Item(label).Clicked() {
+						ui.After(func() { a.startPluginCodeActions(p, d, []string{kind}, surfaceContextMenu) })
+					}
+				}
+				item("quickfix", i18n.Shared(language, "desktop.intentions.quickFix"))
+				item("refactor", i18n.Shared(language, "desktop.intentions.refactor"))
+				item("source", i18n.Shared(language, "desktop.intentions.source"))
+				item("source.organizeImports", i18n.Shared(language, "desktop.intentions.organizeImports"))
+				if shown {
+					sub.Separator()
+				}
+			}
+		}
 		if sub.Item(i18n.Shared(language, "desktop.editorMenu.toggleComment")).Keys(primary, "/").Disabled(readOnly).Clicked() {
 			ui.After(func() { a.runLineOperation(p, d, core.ToggleLineComment) })
 		}
