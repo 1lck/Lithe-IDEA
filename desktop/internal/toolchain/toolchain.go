@@ -176,6 +176,9 @@ type Download struct {
 	core.ToolDownload
 	PluginID      string
 	InstalledHome string
+	// Target is the absolute directory the user chose to install into; empty installs it
+	// with the plugin, under the plugin's state.
+	Target string
 }
 
 // ManagedDependency is a plugin-declared managedRuntimes dependency that does

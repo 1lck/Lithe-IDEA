@@ -39,14 +39,26 @@ type ManagedRuntimeDependency struct {
 type ToolDownload struct {
 	ManagedRuntimeDependency
 	Approval string `json:"approval"`
+	// Vendor and Release label the choice; Core fills them with the ID and version.
+	Vendor  string `json:"vendor"`
+	Release string `json:"release"`
+}
+
+// ToolDownloadRelease is Core's grouping of one tool's downloads under a release
+// line, newest line first, downloads by vendor.
+type ToolDownloadRelease struct {
+	Tool      string   `json:"tool"`
+	Release   string   `json:"release"`
+	Downloads []string `json:"downloads"`
 }
 
 // ManagedRuntimePlan describes downloads and the plugin-owned compatibility check.
 type ManagedRuntimePlan struct {
-	ToolDownloads []ToolDownload             `json:"toolDownloads,omitempty"`
-	Download      *ToolDownload              `json:"download,omitempty"`
-	Resolve       *ManagedRuntimeResolver    `json:"resolve,omitempty"`
-	Dependencies  []ManagedRuntimeDependency `json:"dependencies"`
+	ToolDownloads        []ToolDownload             `json:"toolDownloads,omitempty"`
+	ToolDownloadReleases []ToolDownloadRelease      `json:"toolDownloadReleases,omitempty"`
+	Download             *ToolDownload              `json:"download,omitempty"`
+	Resolve              *ManagedRuntimeResolver    `json:"resolve,omitempty"`
+	Dependencies         []ManagedRuntimeDependency `json:"dependencies"`
 }
 
 // ManagedRuntimeInstallation is a validated read-only home, managed or external.

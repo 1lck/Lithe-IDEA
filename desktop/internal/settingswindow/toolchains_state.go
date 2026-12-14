@@ -376,16 +376,19 @@ type toolchainState struct {
 	trustWanted   bool
 	trusting      bool
 
-	runtimeEffect    *ui.EffectState[toolchain.Snapshot, int]
-	runtimeKey       int
-	runtimeScope     string
-	runtimeSnapshot  toolchain.Snapshot
-	runtimeTool      toolchain.Tool
-	runtimeChoice    *toolchain.Download
-	review           *toolDownloadReview
-	preparingRuntime bool
-	runtimeProgress  atomic.Pointer[pluginruntime.Progress]
-	invalidate       func()
+	runtimeEffect   *ui.EffectState[toolchain.Snapshot, int]
+	runtimeKey      int
+	runtimeScope    string
+	runtimeSnapshot toolchain.Snapshot
+	runtimeTool     toolchain.Tool
+	runtimeChoice   *toolchain.Download
+	review          *toolDownloadReview
+	// inspectAfterDownload is the home of a finished download into a chosen directory,
+	// checked once nothing else runs.
+	inspectAfterDownload string
+	preparingRuntime     bool
+	runtimeProgress      atomic.Pointer[pluginruntime.Progress]
+	invalidate           func()
 
 	// failed is the last write, check or trust request's error; a read's error is its scope's.
 	failed error
@@ -680,6 +683,11 @@ func (t *toolchainState) take() (saveFailed error) {
 				if scope := t.scopes[t.runtimeScope]; scope != nil {
 					scope.apply(snapshot, false)
 				}
+				// A download into a chosen directory is listed like an added directory: checked,
+				// then chosen in the draft, so Apply keeps it.
+				if choice := t.runtimeChoice; choice != nil && choice.Target != "" {
+					t.inspectAfterDownload = filepath.Join(choice.Target, filepath.FromSlash(choice.Home))
+				}
 				other := scopeProject
 				if t.runtimeScope == scopeProject {
 					other = scopeGlobal
@@ -701,6 +709,12 @@ func (t *toolchainState) take() (saveFailed error) {
 	}
 	t.view.take()
 	t.search.take()
+	if home := t.inspectAfterDownload; home != "" && !t.busy() {
+		t.inspectAfterDownload = ""
+		if scope := t.scopes[t.runtimeScope]; scope != nil && scope == t.current() {
+			t.beginInspect(t.runtimeTool.ID, home)
+		}
+	}
 	return saveFailed
 }
 

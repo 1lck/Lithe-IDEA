@@ -345,7 +345,7 @@ func (s regionSettings) toolPicker(row ui.Box, language i18n.Language, scope *to
 			}
 		})
 		ui.Part("add")
-		w.toolchainAddRow(language, scope, tool)
+		w.toolchainAddRow(language, scope, tool, func() { *open = false })
 		ui.Row().FillWidth().PadX(8).PadY(4).Items(ui.Center).Children(func() {
 			ui.Part("toolchains")
 			if w.button(buttonLinkSmall, i18n.Shared(language, "desktop.pluginView.toolPickerToolchains"), false) {

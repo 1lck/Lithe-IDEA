@@ -511,8 +511,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Exact remote identities, multiple URLs and staged TODO locations (#343).
 # Three-pane merge layout, conflict index versions, tracking overview and push remotes (#344).
 # Core main #346: inherited pipe handles no longer cause false Git cleanup timeouts on Windows (#3067).
-# Core main #352: diff3 mid-file EOF newline, local ./ upstream prefix, and push remote lease claims.
-PINNED_CORE_REVISION="b301accb5e5af0673584753af1661065fc2a7817"
+# Core PR #353 (branch, includes main #352): toolDownloads vendor/release labels and release-line grouping.
+PINNED_CORE_REVISION="ac2f5855739fe5e8521041d2a74d72ae96819495"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -809,5 +810,25 @@ func TestEnsureRuntimesUsesSingleLocaleSnapshotAcrossPreparationAndResolve(t *te
 	}
 	if got := service.Backend.Locale(); got != "en" {
 		t.Fatalf("updated runner Locale = %q, want en", got)
+	}
+}
+
+func TestOrderedToolDownloadsFollowCoreReleaseLines(t *testing.T) {
+	offer := func(id string) core.ToolDownload {
+		return core.ToolDownload{ManagedRuntimeDependency: core.ManagedRuntimeDependency{ID: id}}
+	}
+	plan := core.ManagedRuntimePlan{
+		ToolDownloads: []core.ToolDownload{offer("alpha-2"), offer("alpha-3"), offer("beta-3"), offer("loose")},
+		ToolDownloadReleases: []core.ToolDownloadRelease{
+			{Tool: "compiler", Release: "3", Downloads: []string{"alpha-3", "beta-3"}},
+			{Tool: "compiler", Release: "2", Downloads: []string{"alpha-2", "missing"}},
+		},
+	}
+	var got []string
+	for _, download := range orderedToolDownloads(plan) {
+		got = append(got, download.ID)
+	}
+	if want := []string{"alpha-3", "beta-3", "alpha-2", "loose"}; !slices.Equal(got, want) {
+		t.Fatalf("order = %v, want %v", got, want)
 	}
 }
