@@ -45,6 +45,9 @@ func (a *App) drawGitReviewMenu(p *project) {
 		if a.canManageGitTracking(p) && menu.Item(i18n.Shared(a.language(), "desktop.git.branchTracking")).Clicked() {
 			ui.After(func() { a.openGitTracking(p, surfaceMenu, "") })
 		}
+		if a.canOpenGitReflog(p) && menu.Item(i18n.Shared(a.language(), "desktop.git.reflog")).Clicked() {
+			ui.After(func() { a.openGitReflog(p, surfaceMenu) })
+		}
 	})
 }
 
