@@ -1,0 +1,137 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.git.reflog",
+      "description": "Git action: open the Reflog dialog to recover commits",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitReflog.title",
+      "description": "Reflog dialog: title",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitReflog.description",
+      "description": "Reflog dialog: what it lists and how to recover a commit",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitReflog.lostOnly",
+      "description": "Reflog dialog: checkbox that shows only commits no reference reaches, with their number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.gitReflog.lostHelp",
+      "description": "Reflog dialog: hint of the commits no reference reaches",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitReflog.lost",
+      "description": "Reflog dialog: mark of a commit no reference reaches",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitReflog.refresh",
+      "description": "Reflog dialog: button that reads the reflog again",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitReflog.truncated",
+      "description": "Reflog dialog: only the newest entries are shown",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.gitReflog.loadFailed",
+      "description": "Reflog dialog: the reflog could not be read",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.gitReflog.empty",
+      "description": "Reflog dialog: the repository has no reflog",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitReflog.loading",
+      "description": "Reflog dialog: the reflog is being read",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitReflog.noneLost",
+      "description": "Reflog dialog: no entry is left once reachable commits are hidden",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitReflog.close",
+      "description": "Reflog dialog: button that closes it",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.git.reflog": "Recover Commits (Reflog)…",
+      "desktop.gitReflog.title": "Reflog",
+      "desktop.gitReflog.description": "Every move of HEAD in this repository, newest first. A commit lost to a reset, an amend, a rebase or a deleted branch stays here until Git expires it; create a branch on it to keep it.",
+      "desktop.gitReflog.lostOnly": "Only commits not on any branch ({count})",
+      "desktop.gitReflog.lostHelp": "A commit that no branch, tag or remote-tracking branch reaches is kept only by the reflog. Git deletes it once its entries expire: by default after 30 days for such commits.",
+      "desktop.gitReflog.lost": "Not on a branch",
+      "desktop.gitReflog.refresh": "Refresh",
+      "desktop.gitReflog.truncated": "Showing the newest {count} entries.",
+      "desktop.gitReflog.loadFailed": "Could not read the reflog: {reason}",
+      "desktop.gitReflog.empty": "This repository has no reflog yet.",
+      "desktop.gitReflog.loading": "Reading the reflog…",
+      "desktop.gitReflog.noneLost": "Every commit here is on a branch, tag or remote-tracking branch.",
+      "desktop.gitReflog.close": "Close"
+    },
+    "zh-CN": {
+      "desktop.git.reflog": "找回提交（Reflog）…",
+      "desktop.gitReflog.title": "Reflog",
+      "desktop.gitReflog.description": "此仓库 HEAD 的每次移动，按时间倒序。因重置、修订、变基或删除分支而丢失的提交，在 Git 清理之前都还在这里；在它上面新建分支即可找回。",
+      "desktop.gitReflog.lostOnly": "只显示不在任何分支上的提交（{count}）",
+      "desktop.gitReflog.lostHelp": "不在任何分支、标签或远程跟踪分支上的提交只由 reflog 保留。条目过期后 Git 会删除它：这类提交默认保留 30 天。",
+      "desktop.gitReflog.lost": "不在分支上",
+      "desktop.gitReflog.refresh": "刷新",
+      "desktop.gitReflog.truncated": "仅显示最新的 {count} 条。",
+      "desktop.gitReflog.loadFailed": "无法读取 reflog：{reason}",
+      "desktop.gitReflog.empty": "此仓库还没有 reflog。",
+      "desktop.gitReflog.loading": "正在读取 reflog…",
+      "desktop.gitReflog.noneLost": "这里的提交都在分支、标签或远程跟踪分支上。",
+      "desktop.gitReflog.close": "关闭"
+    }
+  }
+}

@@ -305,6 +305,7 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		"desktop.git.settings.autoFetchMinutes":              true, // git_auto_fetch_view.go: 60 -> autoFetchMinute
 		"desktop.git.settings.autoFetchSeconds":              true, // Core git.autoFetchPlan keeps the interval at 60 seconds or more
 		"desktop.gitRemotes.testReachable":                   true, // git_remotes_view.go: branches == 1 -> testReachableOne
+		"desktop.gitReflog.truncated":                        true, // git_reflog_view.go: count is gitReflogLimit (500)
 		"desktop.history.filesCount":                         true, // history_messages.go: count == 1 -> filesCountOne
 		"desktop.memory.processCount":                        true, // line.processes > 1
 		"desktop.nested.discoveryTruncated":                  true, // nested_repos_view.go: Core workspace.repositories uses DEFAULT_REPOSITORY_SCAN_MAX_DIRECTORIES (4096)
