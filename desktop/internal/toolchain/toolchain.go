@@ -64,8 +64,9 @@ type Tool struct {
 	PluginNames []string `json:"pluginNames,omitempty"`
 	// Category and Audience are the definition's display group (toolDefinitions
 	// 1); empty means other and user.
-	Category string `json:"category,omitempty"`
-	Audience string `json:"audience,omitempty"`
+	Category  string     `json:"category,omitempty"`
+	Audience  string     `json:"audience,omitempty"`
+	Downloads []Download `json:"-"`
 	// ManagedRuntime reports that the declaring plugin manages this tool through
 	// managedRuntimes, so the settings page can prepare or repair it on demand.
 	ManagedRuntime bool `json:"managedRuntime,omitempty"`
@@ -161,12 +162,20 @@ type Options struct {
 	// MinimumVersion is a consumer requirement for one operation; settings
 	// loads leave it empty.
 	MinimumVersion string
+	Downloads      map[string][]Download
 	// ManagedHomes are ready managed-runtime home directories keyed by bound tool ID.
 	ManagedHomes map[string][]string
 	// ManagedTools maps a bound tool ID to the plugin ID that declares it in managedRuntimes.
 	ManagedTools map[string]string
 	// ManagedDependencies lists declared managedRuntimes dependencies that do not bind a tool.
 	ManagedDependencies []ManagedDependency
+}
+
+// Download is a Core-reviewed choice with the host's current cache observation.
+type Download struct {
+	core.ToolDownload
+	PluginID      string
+	InstalledHome string
 }
 
 // ManagedDependency is a plugin-declared managedRuntimes dependency that does

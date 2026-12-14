@@ -102,6 +102,8 @@ func (a *App) applyEditorEvent(pending *semanticPending, event core.BackendEvent
 		if !failed {
 			a.applySemanticSignatureHelp(pending, event)
 		}
+	case pluginSemanticResolveCompletion:
+		a.applyResolvedCompletion(pending, event, failed)
 	case pluginSemanticCodeActions:
 		if failed {
 			a.closeSemanticCodeActions()

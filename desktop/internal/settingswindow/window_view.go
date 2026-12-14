@@ -38,6 +38,7 @@ func (w *window) view() {
 	w.pluginInstallModal()
 	w.pluginUpdateAllModal()
 	w.commandInstallModal()
+	w.toolDownloadModal()
 	w.declareWork()
 	w.endRegion()
 }

@@ -568,12 +568,14 @@ type runtimePrepareLoader struct {
 	fakeToolchainLoader
 	ready    toolchain.Snapshot
 	prepared atomic.Bool
+	choice   atomic.Pointer[toolchain.Download]
 }
 
-func (l *runtimePrepareLoader) PrepareRuntime(_ context.Context, _ string, _ toolchain.Snapshot, _ toolchain.Tool, progress func(pluginruntime.Progress)) (toolchain.Snapshot, error) {
+func (l *runtimePrepareLoader) PrepareRuntime(_ context.Context, _ string, _ toolchain.Snapshot, _ toolchain.Tool, choice *toolchain.Download, progress func(pluginruntime.Progress)) (toolchain.Snapshot, error) {
 	if progress != nil {
 		progress(pluginruntime.Progress{ID: "runtime", Phase: "ready"})
 	}
+	l.choice.Store(choice)
 	l.prepared.Store(true)
 	return l.ready, nil
 }

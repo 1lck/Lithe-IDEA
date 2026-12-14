@@ -185,7 +185,7 @@ func (s settingsToolchains) LoadScope(ctx context.Context, scope string) (snapsh
 	if err != nil {
 		return snapshot, err
 	}
-	snapshot, err = toolchain.Load(ctx, s.app.kernel, "", ".", manifests, s.app.toolchainOptions(ctx, "", manifests))
+	snapshot, err = toolchain.Load(ctx, s.app.kernel, "", ".", manifests, s.app.toolchainOptionsWithDownloads(ctx, "", manifests, make(map[string][]toolchain.Download)))
 	snapshot.DiscoveryIncomplete = incomplete
 	return snapshot, err
 }
@@ -195,7 +195,7 @@ func (s settingsToolchains) loadAt(ctx context.Context, root string) (toolchain.
 	if err != nil {
 		return toolchain.Snapshot{}, err
 	}
-	snapshot, err := toolchain.Load(ctx, s.app.kernel, root, ".", manifests, s.app.toolchainOptions(ctx, root, manifests))
+	snapshot, err := toolchain.Load(ctx, s.app.kernel, root, ".", manifests, s.app.toolchainOptionsWithDownloads(ctx, root, manifests, make(map[string][]toolchain.Download)))
 	snapshot.DiscoveryIncomplete = incomplete
 	return snapshot, err
 }
@@ -242,22 +242,28 @@ func (s settingsToolchains) SettingsView(ctx context.Context, request core.Toolc
 	return s.app.kernel.ToolchainSettingsViewOf(ctx, request)
 }
 
-// PrepareRuntime downloads or repairs the declared managed runtimes for tool's plugin,
-// retries failed language servers, and reloads the requested scope's toolchain snapshot.
-func (s settingsToolchains) PrepareRuntime(ctx context.Context, scope string, snapshot toolchain.Snapshot, tool toolchain.Tool, progress func(pluginruntime.Progress)) (updated toolchain.Snapshot, err error) {
+// PrepareRuntime reloads the original scope after one confirmed tool download
+// or a server dependency repair. Only the latter retries language servers.
+func (s settingsToolchains) PrepareRuntime(ctx context.Context, scope string, snapshot toolchain.Snapshot, tool toolchain.Tool, choice *toolchain.Download, progress func(pluginruntime.Progress)) (updated toolchain.Snapshot, err error) {
 	ctx = s.app.performedIn(ctx, "toolchain.prepareRuntime", surfaceButton)
 	defer func() { s.recordFailure(ctx, "toolchain_prepare_runtime", err) }()
 	if s.app.plugins == nil {
 		return snapshot, errors.New("the plugin host is not available")
 	}
-	pluginID := tool.ManagedRuntimePluginID
-	if pluginID == "" {
-		pluginID = tool.PluginID
+	if choice != nil {
+		if err := s.app.plugins.PrepareToolDownload(ctx, *choice, progress); err != nil {
+			return snapshot, err
+		}
+	} else {
+		pluginID := tool.ManagedRuntimePluginID
+		if pluginID == "" {
+			pluginID = tool.PluginID
+		}
+		if err := s.app.plugins.PreparePluginRuntimes(ctx, pluginID, progress); err != nil {
+			return snapshot, err
+		}
+		s.app.post(func(a *App) { a.retryFailedPluginServers() })
 	}
-	if err := s.app.plugins.PreparePluginRuntimes(ctx, pluginID, progress); err != nil {
-		return snapshot, err
-	}
-	s.app.post(func(a *App) { a.retryFailedPluginServers() })
 	if scope == "global" {
 		return s.LoadScope(ctx, "global")
 	}
