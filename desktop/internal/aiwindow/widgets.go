@@ -479,6 +479,10 @@ func failureTextIn(lang i18n.Language, code string) string {
 		return i18n.Shared(lang, "desktop.aiWindow.error.providers.invalidProbeAnswer")
 	case "agentProviders.noTarget":
 		return i18n.Shared(lang, "desktop.aiWindow.error.noTarget")
+	case "agentProviders.incompatibleProtocol":
+		return i18n.Shared(lang, "desktop.aiWindow.globalProviders.error.incompatibleProtocol")
+	case "agentProviders.unknownSetting":
+		return i18n.Shared(lang, "desktop.aiWindow.globalProviders.error.unknownSetting")
 	case "agentProviders.editNotApplied":
 		return i18n.Shared(lang, "desktop.aiWindow.error.editNotApplied")
 	case "agentLibrary.invalidFilter":

@@ -614,6 +614,110 @@
       "id": "desktop.aiWindow.globalProviders.probe.tlsFailed",
       "description": "Short probe failure label when TLS certificate validation failed",
       "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.onlySelectedModels",
+      "description": "Checkbox label in the Agent model picker to show only models ticked on global providers",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.globalTag",
+      "description": "Tag shown beside a global custom provider heading in the Agent model picker",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.driftWarning",
+      "description": "Warning shown on the Agent detail panel when the CLI's configured endpoint differs from Lithe's global provider list",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.syncFromLibrary",
+      "description": "Button to re-sync the agent's CLI provider configuration from Lithe's global provider list",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.agentSettingsTitle",
+      "description": "Section label in Agent details for plugin-declared agent-specific settings",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.error.incompatibleProtocol",
+      "description": "Error when an agent declares no preset compatible with the selected global provider's wire protocol",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.error.unknownSetting",
+      "description": "Error when an edited agent-specific setting ID is no longer reported by the plugin",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.allProviders",
+      "description": "Left navigation entry showing models across all compatible providers",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.filterAll",
+      "description": "Segmented filter option showing both shown and hidden models",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.filterShown",
+      "description": "Segmented filter option showing only visible models",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.hideAll",
+      "description": "Action hiding all models in the current provider scope for this agent",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.showBuiltin",
+      "description": "Toggle controlling whether this agent's built-in models appear in its model list",
+      "platforms": ["desktop"],
+      "parameters": { "agent": "string" }
+    },
+    {
+      "id": "desktop.aiWindow.models.curate",
+      "description": "Compact button in agent details opening the two-pane model list curator",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.hiddenCount",
+      "description": "Compact count of models hidden for this agent",
+      "platforms": ["desktop"],
+      "parameters": { "count": "integer" }
+    },
+    {
+      "id": "desktop.aiWindow.models.toggleProvider",
+      "description": "Accessible checkbox label toggling every model of one provider for this agent",
+      "platforms": ["desktop"],
+      "parameters": { "provider": "string" }
+    },
+    {
+      "id": "desktop.aiWindow.models.toggleAllProviders",
+      "description": "Accessible checkbox label toggling every model across all providers for this agent",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.perAgentScopeHint",
+      "description": "Subtitle explaining that hiding models only affects this agent and not others",
+      "platforms": ["desktop"],
+      "parameters": { "agent": "string" }
+    },
+    {
+      "id": "desktop.aiWindow.models.tableModel",
+      "description": "Table column header for the model name",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.tableProvider",
+      "description": "Table column header for the provider name",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.tableContext",
+      "description": "Table column header for the model context window",
+      "platforms": ["desktop"]
     }
   ],
   "locales": {
@@ -738,7 +842,27 @@
       "desktop.aiWindow.globalProviders.probe.timeout": "Timed out",
       "desktop.aiWindow.globalProviders.probe.dnsFailed": "DNS failed",
       "desktop.aiWindow.globalProviders.probe.connectFailed": "Connection failed",
-      "desktop.aiWindow.globalProviders.probe.tlsFailed": "TLS certificate error"
+      "desktop.aiWindow.globalProviders.probe.tlsFailed": "TLS certificate error",
+      "desktop.aiWindow.globalProviders.onlySelectedModels": "Only show my selected models",
+      "desktop.aiWindow.globalProviders.globalTag": "Global",
+      "desktop.aiWindow.globalProviders.driftWarning": "CLI endpoint differs from Lithe's global provider list",
+      "desktop.aiWindow.globalProviders.syncFromLibrary": "Sync from library",
+      "desktop.aiWindow.globalProviders.agentSettingsTitle": "Agent settings",
+      "desktop.aiWindow.globalProviders.error.incompatibleProtocol": "This agent does not support the provider's wire protocol.",
+      "desktop.aiWindow.globalProviders.error.unknownSetting": "That agent setting is no longer available.",
+      "desktop.aiWindow.models.allProviders": "All providers",
+      "desktop.aiWindow.models.filterAll": "All",
+      "desktop.aiWindow.models.filterShown": "Shown",
+      "desktop.aiWindow.models.hideAll": "Hide all",
+      "desktop.aiWindow.models.showBuiltin": "Show {agent}'s built-in models",
+      "desktop.aiWindow.models.curate": "Select",
+      "desktop.aiWindow.models.hiddenCount": "Hidden: {count}",
+      "desktop.aiWindow.models.toggleProvider": "Show all models of {provider}",
+      "desktop.aiWindow.models.toggleAllProviders": "Show all models of every provider",
+      "desktop.aiWindow.models.perAgentScopeHint": "Hidden models will not appear in {agent}'s model list; other agents are unaffected.",
+      "desktop.aiWindow.models.tableModel": "Model",
+      "desktop.aiWindow.models.tableProvider": "Provider",
+      "desktop.aiWindow.models.tableContext": "Context"
     },
     "zh-CN": {
       "desktop.agents.settings.providerKeyStorageTitle": "AI 供应商密钥存储",
@@ -861,7 +985,27 @@
       "desktop.aiWindow.globalProviders.probe.timeout": "请求超时",
       "desktop.aiWindow.globalProviders.probe.dnsFailed": "域名解析失败",
       "desktop.aiWindow.globalProviders.probe.connectFailed": "连接失败",
-      "desktop.aiWindow.globalProviders.probe.tlsFailed": "TLS 证书错误"
+      "desktop.aiWindow.globalProviders.probe.tlsFailed": "TLS 证书错误",
+      "desktop.aiWindow.globalProviders.onlySelectedModels": "只显示我勾选的模型",
+      "desktop.aiWindow.globalProviders.globalTag": "全局",
+      "desktop.aiWindow.globalProviders.driftWarning": "CLI 配置的端点与 Lithe 全局供应商清单不一致",
+      "desktop.aiWindow.globalProviders.syncFromLibrary": "同步全局配置",
+      "desktop.aiWindow.globalProviders.agentSettingsTitle": "专属设置",
+      "desktop.aiWindow.globalProviders.error.incompatibleProtocol": "该 Agent 未声明与所选供应商兼容的协议。",
+      "desktop.aiWindow.globalProviders.error.unknownSetting": "该 Agent 设置项已不存在。",
+      "desktop.aiWindow.models.allProviders": "全部供应商",
+      "desktop.aiWindow.models.filterAll": "全部",
+      "desktop.aiWindow.models.filterShown": "已显示",
+      "desktop.aiWindow.models.hideAll": "全部隐藏",
+      "desktop.aiWindow.models.showBuiltin": "显示 {agent} 自带的模型",
+      "desktop.aiWindow.models.curate": "挑选",
+      "desktop.aiWindow.models.hiddenCount": "已隐藏 {count} 个",
+      "desktop.aiWindow.models.toggleProvider": "切换 {provider} 的全部模型",
+      "desktop.aiWindow.models.toggleAllProviders": "切换全部供应商的模型",
+      "desktop.aiWindow.models.perAgentScopeHint": "关掉的模型不会出现在 {agent} 的模型列表里，别的 Agent 照常能用。",
+      "desktop.aiWindow.models.tableModel": "模型",
+      "desktop.aiWindow.models.tableProvider": "供应商",
+      "desktop.aiWindow.models.tableContext": "上下文"
     }
   }
 }

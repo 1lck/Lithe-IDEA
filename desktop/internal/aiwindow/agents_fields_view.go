@@ -61,7 +61,7 @@ func (w *window) agentFields(agent Agent, owner agents.ProvidersAgent, reported 
 	}
 	specs := map[string]agentFieldSpec{}
 	if reported {
-		for _, spec := range agentFieldSpecs(owner) {
+		for _, spec := range agentFieldSpecsWithGlobals(owner, w.model.globalProviders.providers) {
 			specs[spec.op] = spec
 		}
 	}

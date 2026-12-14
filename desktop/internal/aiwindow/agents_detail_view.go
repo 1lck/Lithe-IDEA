@@ -59,8 +59,16 @@ func (w *window) agentDetail(agent Agent, owner agents.ProvidersAgent, reported 
 		if ok {
 			ui.Part("values")
 			w.detailValues(agent, owner, folded)
+			if gp, drifted := globalProviderDrift(owner, m.globalProviders.providers); drifted {
+				ui.Part("globalDrift")
+				w.detailGlobalDrift(agent, owner, gp)
+			}
 		}
-		if ok && modelListed(owner) {
+		if ok && len(owner.Settings) > 0 {
+			ui.Part("agentSettings")
+			w.detailAgentSettings(agent, owner)
+		}
+		if ok && (modelListed(owner) || hasCompatibleGlobalModels(owner, m.globalProviders.providers)) {
 			ui.Part("models")
 			w.detailModels(agent, owner)
 		}
@@ -130,7 +138,7 @@ func (w *window) detailText(value string) {
 // takes it from the row, not from the user.
 func (w *window) detailValues(agent Agent, owner agents.ProvidersAgent, folded []string) {
 	p := &w.pal
-	for _, spec := range agentFieldSpecs(owner) {
+	for _, spec := range agentFieldSpecsWithGlobals(owner, w.model.globalProviders.providers) {
 		control := spec.kind == fieldMenu && slices.Contains(folded, spec.op)
 		if spec.value == "" && !control {
 			continue

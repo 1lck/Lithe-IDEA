@@ -58,6 +58,9 @@ type Source interface {
 	// ShowModels shows the listed models show names and hides the ones hide names in Lithe's
 	// pickers; Core keeps the switches and answers whether any changed.
 	ShowModels(ctx context.Context, agent string, show, hide []string) (bool, error)
+	// ChangeModelVisibility updates per-agent built-in and global-provider model visibility
+	// switches through agentProviders.showModels.
+	ChangeModelVisibility(ctx context.Context, agent string, change agents.ShowModelsChange) (bool, error)
 	// CLIVersions compares each queried agent's installed CLI version with the newest one its plugin
 	// reported; check says whether Core asks the plugins (agents.CheckCached, CheckIfStale or
 	// CheckNow). Only a context carrying the origin of a user action may send CheckNow.
