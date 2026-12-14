@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
@@ -233,6 +234,9 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		},
 		SetGitLogLimits: func(single, merged int) {
 			a.post(func(a *App) { a.setGitLogLimits(single, merged) })
+		},
+		SetGitAutoFetch: func(on bool, interval int) {
+			a.post(func(a *App) { a.setGitAutoFetch(on, interval) })
 		},
 		SetGitConsole: func(value core.GitConsolePreferences) {
 			a.post(func(a *App) { a.setGitConsolePreferences(value) })
@@ -601,6 +605,9 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 			HideGitGutter: a.settings.HideGitGutter, InlineGitBlame: a.settings.InlineGitBlame,
 			HideChangeLists: a.settings.HideChangeLists, HideParentReferences: a.settings.HideParentReferences,
 			GitLogLimit: a.gitLogLimit(), GitLogMergedLimit: a.gitLogMergedLimit(),
+			GitAutoFetch: a.settings.GitAutoFetch, GitAutoFetchInterval: a.settings.GitAutoFetchInterval,
+			GitAutoFetchDefault:      a.autoFetchChoices.DefaultIntervalSeconds,
+			GitAutoFetchChoices:      slices.Clone(a.autoFetchChoices.Choices),
 			AutoUpdateRejectedPush:   a.settings.AutoUpdateRejectedPush,
 			GitConsole:               a.settings.GitConsole,
 			GitExecutable:            a.settings.GitExecutable,

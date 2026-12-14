@@ -301,6 +301,9 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		"desktop.files.batchDeletePrompt":                    true, // len(r.paths) > 1
 		"desktop.git.console.queryOutput":                    true, // console_messages.go: n == 1 -> queryOutputOne
 		"desktop.git.repo.several":                           true, // walksSeveral() -> len > 1
+		"desktop.git.settings.autoFetchHours":                true, // git_auto_fetch_view.go: 3600 -> autoFetchHour
+		"desktop.git.settings.autoFetchMinutes":              true, // git_auto_fetch_view.go: 60 -> autoFetchMinute
+		"desktop.git.settings.autoFetchSeconds":              true, // Core git.autoFetchPlan keeps the interval at 60 seconds or more
 		"desktop.gitRemotes.testReachable":                   true, // git_remotes_view.go: branches == 1 -> testReachableOne
 		"desktop.history.filesCount":                         true, // history_messages.go: count == 1 -> filesCountOne
 		"desktop.memory.processCount":                        true, // line.processes > 1

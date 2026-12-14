@@ -2,10 +2,10 @@
   "id": "git-branches-remotes",
   "area": "版本控制",
   "group": "Git",
-  "capability": "在标题栏查看当前分支，调整分支列表宽度，浏览和操作分支、标签及远程引用，管理远程与多上游拉取/推送目标，并比较文件和同步仓库",
+  "capability": "在标题栏查看当前分支，调整分支列表宽度，浏览和操作分支、标签及远程引用，管理远程与多上游拉取/推送目标，比较文件和同步仓库，并可按间隔在后台获取远程更新",
   "owner": "Git",
-  "verification": "以含长分支名的仓库验证宽窗标题栏显示全名，窄窗省略且悬停显示全名。分别从分支列表右边框及其两侧的邻近区域拖动，确认实时调整宽度且仍可搜索。弹层贴近视口右边时向左拖，确认右边缘跟随指针。用 Tab 聚焦分隔条，检查左右键、Home 和 End 可调整宽度。点击远离边框的位置可关闭列表。在分支面板新建、检出、重命名及删除分支，创建删除标签；检查未合并分支的强制删除确认、远程分支删除与上游设置。对嵌套仓库文件比较分支，确认仅比较该文件；检查拉取和推送预览。两个远端均有 main 时，切换跟踪分支后验证推送和拉取目标一致。手动切换拉取远端后需明确选择分支，单次拉取不修改跟踪设置。在仅含两个嵌套仓库的目录中切换仓库，删除其一的远端并核对另一仓库未变。从“Git: 管理远程…”打开远程对话框，新增、改名并改指 URL、删除远程；编辑时添加第二个获取 URL 和推送 URL、上下移动和移除行，保存后核对 git config 的顺序，清空推送 URL 后回到推送获取 URL；对本地裸仓库和不存在的路径点“测试连接”，分别显示分支数和 Git 的原因；URL 来自 include 等仓库外配置时只能改名；名称已存在或 URL 非法时表单保留并显示原因，删除前确认会一并删除远程跟踪分支。从“Git: 分支跟踪与推送目标…”打开跟踪总览，验证仓库 remote.pushDefault、单分支 pushRemote 优先级与自动回退显示，检测已删除/远端缺失的失效上游并一键改指候选远端或取消跟踪。",
-  "notes": "引用操作、同步、远程管理（新增、改名、多个获取 URL 与推送 URL 的增删排序、连接测试、删除）及多上游分支跟踪总览（remote.pushDefault、branch.<name>.pushRemote、失效上游检测与修复）已接入；远程校验与跟踪解析均由 Core 完成。",
+  "verification": "以含长分支名的仓库验证宽窗标题栏显示全名，窄窗省略且悬停显示全名。分别从分支列表右边框及其两侧的邻近区域拖动，确认实时调整宽度且仍可搜索。弹层贴近视口右边时向左拖，确认右边缘跟随指针。用 Tab 聚焦分隔条，检查左右键、Home 和 End 可调整宽度。点击远离边框的位置可关闭列表。在分支面板新建、检出、重命名及删除分支，创建删除标签；检查未合并分支的强制删除确认、远程分支删除与上游设置。对嵌套仓库文件比较分支，确认仅比较该文件；检查拉取和推送预览。两个远端均有 main 时，切换跟踪分支后验证推送和拉取目标一致。手动切换拉取远端后需明确选择分支，单次拉取不修改跟踪设置。在仅含两个嵌套仓库的目录中切换仓库，删除其一的远端并核对另一仓库未变。从“Git: 管理远程…”打开远程对话框，新增、改名并改指 URL、删除远程；编辑时添加第二个获取 URL 和推送 URL、上下移动和移除行，保存后核对 git config 的顺序，清空推送 URL 后回到推送获取 URL；对本地裸仓库和不存在的路径点“测试连接”，分别显示分支数和 Git 的原因；URL 来自 include 等仓库外配置时只能改名；名称已存在或 URL 非法时表单保留并显示原因，删除前确认会一并删除远程跟踪分支。从“Git: 分支跟踪与推送目标…”打开跟踪总览，验证仓库 remote.pushDefault、单分支 pushRemote 优先级与自动回退显示，检测已删除/远端缺失的失效上游并一键改指候选远端或取消跟踪。在 Git 设置页打开“后台定期获取”，确认立即静默获取已打开项目的全部仓库（无状态栏进度和通知）并按所选间隔再次获取；窗口失焦期间到期的获取在重新激活后补跑；远程需要认证时只提示一次并暂停，手动获取成功后恢复；安全模式项目不获取。",
+  "notes": "引用操作、同步、远程管理（新增、改名、多个获取 URL 与推送 URL 的增删排序、连接测试、删除）及多上游分支跟踪总览（remote.pushDefault、branch.<name>.pushRemote、失效上游检测与修复）已接入；远程校验与跟踪解析均由 Core 完成。后台获取的间隔、失败退避与认证暂停规则由 Core git.autoFetchPlan 给出，桌面端只负责计时与非交互获取。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -30,7 +30,11 @@
       "desktop/internal/workbench/git_tracking.go",
       "desktop/internal/workbench/git_tracking_view.go",
       "desktop/internal/workbench/git_tracking_test.go",
-      "desktop/internal/workbench/git_tracking_visual_test.go"
+      "desktop/internal/workbench/git_tracking_visual_test.go",
+      "desktop/internal/core/git_auto_fetch.go",
+      "desktop/internal/workbench/git_auto_fetch.go",
+      "desktop/internal/workbench/git_auto_fetch_test.go",
+      "desktop/internal/settingswindow/git_auto_fetch_view.go"
     ]
   },
   "windows": {
@@ -57,7 +61,11 @@
       "desktop/internal/workbench/git_tracking.go",
       "desktop/internal/workbench/git_tracking_view.go",
       "desktop/internal/workbench/git_tracking_test.go",
-      "desktop/internal/workbench/git_tracking_visual_test.go"
+      "desktop/internal/workbench/git_tracking_visual_test.go",
+      "desktop/internal/core/git_auto_fetch.go",
+      "desktop/internal/workbench/git_auto_fetch.go",
+      "desktop/internal/workbench/git_auto_fetch_test.go",
+      "desktop/internal/settingswindow/git_auto_fetch_view.go"
     ]
   },
   "linux": {

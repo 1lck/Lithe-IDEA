@@ -159,6 +159,7 @@ func (a *App) runSyncAt(p *project, root, operation, label string, failed func(r
 	relay := &syncProgressRelay{}
 	s.busy, s.label, s.cancel = true, label, cancel
 	s.relay, s.progress, s.hasProgress = relay, core.GitProgress{}, false
+	a.autoFetchSyncStarted(p)
 	kernel := a.kernel
 	a.backgroundHostWrite(p, syncTimeout, func(ctx context.Context) func(*App) {
 		ctx, stop := context.WithCancel(ctx)
@@ -185,6 +186,7 @@ func (a *App) runSyncAt(p *project, root, operation, label string, failed func(r
 				s.done = nil
 				hook(a, err)
 			}
+			a.autoFetchSyncEnded(p, err)
 			switch {
 			case err == nil:
 				if done != nil {
