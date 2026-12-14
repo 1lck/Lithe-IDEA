@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -15,6 +16,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 type pagingProjectionGate struct {
@@ -106,6 +108,85 @@ func (k logFooterPagingKernel) GitHistoryPage(ctx context.Context, _, _, _ strin
 		return core.GitHistoryPage{}, nil
 	case <-ctx.Done():
 		return core.GitHistoryPage{}, ctx.Err()
+	}
+}
+
+func TestLogViewportScrollsBeforePaging(t *testing.T) {
+	kernel := logFooterPagingKernel{reads: make(chan core.Origin, 2)}
+	p := &project{ctx: t.Context(), git: gitState{loaded: true, status: core.GitStatus{RepositoryRoot: "repo"}}}
+	l := &p.log
+	l.started, l.hasMore, l.cursor = true, true, "next"
+	// Include another row that would reuse the first row's painter if the whole list were laid out.
+	const firstPage = logRowSlots + 1
+	rows := make([]core.GraphRow, firstPage+logPageSize)
+	for i := range rows {
+		key := fmt.Sprintf("commit-%03d", i)
+		l.commits = append(l.commits, core.GitCommit{Hash: key, Subject: key})
+		rows[i].CommitHash = key
+	}
+	l.byHash = indexCommits(l.commits)
+	l.setGraph(core.Graph{Rows: rows[:firstPage]})
+	theme, colors := lightLook()
+	a := &App{kernel: kernel, project: p, text: i18n.For(i18n.English), theme: theme, colors: colors}
+	t.Cleanup(func() { waitForLogCursorLifecycle(t, a) })
+	page := ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func() {
+		ui.Column().Fill().Children(func() { a.drawLogList(p) })
+	}})
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 640, Height: 200}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(driver.Close)
+	h := &harness{t: t, app: a, driver: driver}
+	checkTop := func(want int) {
+		t.Helper()
+		painted := a.logView.graphHover.rows
+		at := slices.IndexFunc(painted, func(row logGraphRowBounds) bool { return row.rect.Y == 0 })
+		if at < 0 {
+			t.Fatalf("no commit painted at the top of the viewport (%d painted)", len(painted))
+		}
+		if got := painted[at].index; got != want {
+			t.Errorf("painted row %d at the top, want %d", got, want)
+		}
+		waitForLogCursorLifecycle(t, a)
+		if got := len(kernel.reads); got != 0 {
+			t.Errorf("requested %d continuation pages with row %d at the top", got, want)
+		}
+	}
+	// Repaint without input so the list sees its measured content height and scroll state.
+	repaint := func() {
+		t.Helper()
+		if err := driver.Paint(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repaint()
+	repaint()
+	checkTop(0)
+	scroll := func(delta float32) {
+		t.Helper()
+		if err := driver.Scroll(gfx.ScrollEvent{X: 100, Y: 100, DeltaY: delta}); err != nil {
+			t.Fatal(err)
+		}
+		h.frames()
+		repaint()
+	}
+	scroll(2 * logRowHeight)
+	checkTop(2)
+	// Publish a page while the viewport is at the old end. The new end is now far away.
+	l.loadingMore = true
+	scroll(float32(firstPage) * logRowHeight)
+	l.setGraph(core.Graph{Rows: rows})
+	l.loadingMore = false
+	repaint()
+	waitForLogCursorLifecycle(t, a)
+	if got := len(kernel.reads); got != 0 {
+		t.Fatalf("requested %d extra pages immediately after appending a page", got)
+	}
+	scroll(float32(len(rows)) * logRowHeight)
+	waitForLogCursorLifecycle(t, a)
+	if got := len(kernel.reads); got != 1 {
+		t.Fatalf("requested %d continuation pages at the bottom, want one", got)
 	}
 }
 
