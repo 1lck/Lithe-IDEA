@@ -251,8 +251,14 @@ func (a *App) documentGitMergeConflicts(s *gitConflictSelection) {
 // without finding a conflict marker, so no marker is staged by mistake.
 func (a *App) gitConflictResolvable(p *project, d *document) bool {
 	r := &p.gitHistory.conflicts
-	if d == nil || r.selection == nil || r.resolving || r.root != p.historyOperationRoot() || d.dirty() || d.saving {
+	if d == nil || r.selection == nil || r.resolving || r.root != p.historyOperationRoot() || d.dirty() || d.saving || d.conflicted {
 		return false
+	}
+	if r.selection.merge.cleanActive() {
+		r.selection.merge.syncGitMergeCleanState()
+		if r.selection.merge.cleanDirty {
+			return false
+		}
 	}
 	paths := p.gitHistory.operation.ConflictedPaths
 	if r.staged {

@@ -102,8 +102,8 @@ type gitMergeState struct {
 	left, right diffLayout
 	// oursFrags and theirsFrags are the live fragments drawn in the two gaps.
 	oursFrags, theirsFrags []core.MergeFragment
-	// resultX, resultY are the centre's scroll at the last sync, so the sync sees which pane moved.
-	resultX, resultY float32
+	// resultY is the centre's vertical scroll at the last sync, so the sync sees which pane moved.
+	resultY float32
 	// highlighted tracks the last painted revision of the centre buffer (or raw layout).
 	highlighted    *core.MergeLayout
 	highlightedRev int

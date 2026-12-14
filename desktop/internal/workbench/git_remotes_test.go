@@ -292,4 +292,53 @@ func TestManageRemotesScrollingAndCancellation(t *testing.T) {
 			t.Fatalf("closing remote dialog left in-flight GitTestRemote context uncancelled (ctx.Err=%v)", errAfterClose)
 		}
 	})
+
+	t.Run("SubmittingFormCancelsInFlightRemoteTest", func(t *testing.T) {
+		dir := newTestRepository(t)
+		gate := make(chan struct{})
+		gateClosed := false
+		releaseGate := func() {
+			if !gateClosed {
+				gateClosed = true
+				close(gate)
+			}
+		}
+		t.Cleanup(releaseGate)
+		started := make(chan struct{})
+		k := &gatedRemoteTestKernel{
+			testKernel: conflictTestKernel(dir),
+			started:    started,
+			gate:       gate,
+		}
+		h := newHarnessWithLanguages(t, k, []string{"en-US"})
+		p := h.openCommit(dir)
+		h.app.openGitRemotes(p, surfacePalette)
+		h.await("remotes loaded", func() bool { return !p.remotes.loading })
+		h.app.openGitRemoteForm(p, gitRemoteAddForm)
+		p.remotes.name.SetText("upstream")
+		row := p.remotes.urls[0]
+		row.field.SetText("https://example.invalid/repo.git")
+		h.app.testGitRemoteURL(p, row)
+
+		startCtx, startCancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer startCancel()
+		select {
+		case <-started:
+		case <-startCtx.Done():
+			t.Fatal("timed out waiting for GitTestRemote start")
+		}
+
+		h.app.submitGitRemoteForm(p)
+		h.await("form submitted", func() bool { return !p.remotes.running && p.remotes.form == gitRemoteNoForm })
+
+		k.mu.Lock()
+		ctx := k.capturedCx
+		k.mu.Unlock()
+		errAfterSubmit := ctx.Err()
+		releaseGate()
+		h.settle()
+		if errAfterSubmit == nil {
+			t.Fatalf("submitting remote form left in-flight GitTestRemote context uncancelled (ctx.Err=%v)", errAfterSubmit)
+		}
+	})
 }

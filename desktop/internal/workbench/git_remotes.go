@@ -142,6 +142,7 @@ func (a *App) openGitRemotes(p *project, surface actionSurface) {
 	}
 	a.performed("git.manageRemotes", surface)
 	s := &p.remotes
+	s.cancelTests()
 	gen := s.gen + 1
 	repos := p.workspaceRepositories()
 	if len(repos) == 0 {
@@ -401,6 +402,7 @@ func (a *App) submitGitRemoteForm(p *project) {
 					s.target.Name, pick = name, name
 				}
 			} else {
+				s.cancelTests()
 				s.form = gitRemoteNoForm
 			}
 			// A rename that succeeded before a refused URL changed the list too.

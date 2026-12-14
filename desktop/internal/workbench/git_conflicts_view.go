@@ -200,24 +200,27 @@ func (a *App) drawGitConflictDialog(p *project) {
 		if ui.Button(i18n.Shared(lang, "desktop.gitConflicts.openEditor")).Outline().Disabled(d == nil).Clicked() {
 			sel := r.selection
 			doc := d
-			if sel != nil && sel.merge.cleanActive() {
-				sel.merge.syncGitMergeCleanState()
-				if sel.merge.cleanDirty && doc.conflicted {
-					ui.After(func() { a.operationRejected("git_conflict_open_editor", "document_conflicted") })
-				} else {
-					r.open = false
-					ui.After(func() {
-						if sel.merge.cleanDirty {
-							a.applyGitMergeToDocument(doc, sel)
+			ui.After(func() {
+				if sel != nil && sel.merge.cleanActive() {
+					sel.merge.syncGitMergeCleanState()
+					if sel.merge.cleanDirty {
+						if doc.conflicted {
+							a.operationRejected("git_conflict_open_editor", "document_conflicted")
+							a.invalidator.Invalidate()
+							return
 						}
-						a.performed("git.conflict.openEditor", surfaceButton)
-						a.selectDocument(p, doc.id)
-					})
+						if !a.applyGitMergeToDocument(doc, sel) {
+							a.invalidator.Invalidate()
+							return
+						}
+					}
 				}
-			} else {
 				r.open = false
-				ui.After(func() { a.performed("git.conflict.openEditor", surfaceButton); a.selectDocument(p, doc.id) })
-			}
+				p.gitHistory.conflicts.reset(p)
+				a.performed("git.conflict.openEditor", surfaceButton)
+				a.selectDocument(p, doc.id)
+				a.invalidator.Invalidate()
+			})
 		}
 		saveDisabled := d == nil || d.saving || d.conflicted || d.view.IsComposing()
 		if r.selection != nil && r.selection.merge.cleanActive() {

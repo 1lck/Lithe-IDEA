@@ -68,7 +68,7 @@ func TestCommitChecksMultiRepoIncludesNestedRepos(t *testing.T) {
 		return len(p.nested.repos) == 2 && p.nested.groups.StagedCount > 0
 	})
 
-	diagSet := h.app.pluginDiagnosticSet("test.diagnostic.set")
+	diagSet := h.app.pluginDiagnosticSet("dev.lithe.test.diag")
 	if err := diagSet.Replace(nestedFile, []plugindiag.Diagnostic{{
 		FileKey:  nestedFile,
 		Line:     0,

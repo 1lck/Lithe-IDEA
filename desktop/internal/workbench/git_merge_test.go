@@ -312,6 +312,60 @@ func TestGitMergeManualEditAndOpenInEditor(t *testing.T) {
 		}
 	})
 
+	t.Run("OpenInEditorKeepsDialogAndCleanEditsWhenBlocked", func(t *testing.T) {
+		h, p, d, s := openThreePaneCleanMerge(t, t.TempDir(), "merge.txt", raw, base, ours, theirs)
+		h.settleChain()
+		h.clickNamed("Conflict 1 " + h.shared("desktop.gitMerge.acceptOurs"))
+		h.await("accepted ours", func() bool { return s.merge.unresolvedCount() == 0 && !s.applying })
+		d.conflicted = true
+		beforeDoc := d.view.TextSnapshot().String()
+		h.settleChain()
+
+		h.clickNamed(h.shared("desktop.gitConflicts.openEditor"))
+		h.settleChain()
+		if !p.gitHistory.conflicts.open || p.gitHistory.conflicts.selection != s {
+			t.Fatalf("expected conflict dialog and selection to stay open when clean apply is blocked")
+		}
+		if got := s.merge.clean.view.TextSnapshot().String(); got != ours {
+			t.Fatalf("clean merge edits lost when Open in Editor was blocked: got=%q want=%q", got, ours)
+		}
+		if got := d.view.TextSnapshot().String(); got != beforeDoc {
+			t.Fatalf("d.view mutated despite d.conflicted=true: got=%q want=%q", got, beforeDoc)
+		}
+	})
+
+	t.Run("MarkResolvedBlockedWhileCleanDirtyOrConflicted", func(t *testing.T) {
+		h, p, d, s := openThreePaneCleanMerge(t, t.TempDir(), "merge.txt", raw, base, ours, theirs)
+		d.gitConflicts.debounce = -1
+		h.settleChain()
+		h.clickNamed("Conflict 1 " + h.shared("desktop.gitMerge.acceptOurs"))
+		h.await("accepted ours", func() bool { return s.merge.unresolvedCount() == 0 && !s.applying })
+		h.settleChain()
+		h.clickNamed(h.shared("ui.save"))
+		h.await("saved and rescanned", func() bool {
+			return !d.dirty() && !s.merge.cleanDirty && d.gitConflicts.computed && !d.gitConflicts.pending && d.gitConflicts.version == d.view.Revision()
+		})
+		if !h.app.gitConflictResolvable(p, d) {
+			t.Fatal("expected Mark as Resolved to be enabled right after clean Save")
+		}
+
+		cv := s.merge.clean.view
+		if err := cv.ApplyEdits([]editorview.TextEdit{{
+			Range: editorview.Range{Start: 0, End: cv.TextSnapshot().Len()},
+			Text:  "heading\nedited after save\nend\n",
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		h.app.invalidator.Invalidate()
+		h.settle()
+		if !s.merge.cleanDirty || h.app.gitConflictResolvable(p, d) {
+			t.Fatalf("expected Mark as Resolved to be disabled when cleanDirty=%v", s.merge.cleanDirty)
+		}
+		if markHit := h.pageHit(h.shared("desktop.gitConflicts.markResolved")); !markHit.Disabled {
+			t.Fatal("Mark as Resolved UI button must be disabled while clean buffer has unsaved edits")
+		}
+	})
+
 	t.Run("ApplyAndSaveRespectsDocumentConflicted", func(t *testing.T) {
 		h, p, d, s := openThreePaneCleanMerge(t, t.TempDir(), "merge.txt", raw, base, ours, theirs)
 		h.settleChain()
