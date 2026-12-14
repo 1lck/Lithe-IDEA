@@ -691,8 +691,8 @@ func (a *App) runConsole(p *project, run *runEntry) {
 }
 
 // runConsoleActions declares the column of a Run window console's actions on its right, which
-// an execution's console and a plugin's output channel share: find, soft-wrap, scroll to the end
-// and clear, off while the console is empty.
+// an execution's console, a plugin's output channel and the Debug window's console share: find,
+// soft-wrap, scroll to the end and clear, off while the console is empty.
 func (a *App) runConsoleActions(empty bool, find *outputFind, view *textview.View, scrollToEnd, clear func()) {
 	lang := a.language()
 	ui.Column().FillHeight().Shrink(0).Gap(2).Pad(4).Children(func() {
