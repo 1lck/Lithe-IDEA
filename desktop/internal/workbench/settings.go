@@ -592,6 +592,9 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 			return
 		}
 		// A failed resolution is logged and leaves the zero values, as editor preferences do.
+		if len(a.autoFetchChoices.Choices) == 0 {
+			a.loadAutoFetchChoices()
+		}
 		tabLimit, _ := a.resolveTabLimit(a.storedTabLimit())
 		current := settingswindow.Values{
 			Language: a.settings.Language, Theme: string(a.settings.Theme), MarketplaceWidth: a.settings.MarketplaceWidth,

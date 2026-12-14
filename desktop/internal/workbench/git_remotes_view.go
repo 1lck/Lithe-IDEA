@@ -14,10 +14,11 @@ import (
 // edit and remove one, and the form of each. The state and the actions are in git_remotes.go.
 
 const (
-	gitRemotesDialogWidth = 560
-	gitRemotesListHeight  = 220
-	gitRemoteRowHeight    = 30
-	gitRemoteNameWidth    = 140
+	gitRemotesDialogWidth  = 560
+	gitRemotesListHeight   = 220
+	gitRemoteRowHeight     = 30
+	gitRemoteNameWidth     = 140
+	gitRemoteFormMaxHeight = 420
 	// gitRemoteMaxURLs is the most URLs one list may hold, as Core allows.
 	gitRemoteMaxURLs = 32
 )
@@ -38,6 +39,7 @@ func (a *App) drawGitRemotesDialog(p *project) {
 				previous := s.repo
 				ui.Select(&s.repo, pullChoices(len(s.repos)), func(i int) string { return s.repos[i].name }).Label(a.text.Sync.Pull.Repository).FillWidth()
 				if s.repo != previous {
+					s.cancelTests()
 					s.gen++
 					s.root = s.repos[s.repo].root
 					s.remotes, s.selected, s.loadErr, s.list = nil, 0, "", ui.ListState{}
@@ -185,7 +187,13 @@ func (a *App) drawGitRemoteForm(p *project) {
 	}
 	closed := ui.Modal(&open, title, spec, func() {
 		ui.Column().FillWidth().Gap(8).Children(func() {
-			body()
+			if s.form == gitRemoteRemoveForm {
+				body()
+			} else {
+				ui.Scroll().Scrollbars().FillWidth().MaxHeight(gitRemoteFormMaxHeight).Children(func() {
+					ui.Column().FillWidth().Gap(8).Children(body)
+				})
+			}
 			if s.formErr != "" {
 				ui.Paragraph(s.formErr, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 			}

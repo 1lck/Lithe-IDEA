@@ -37,9 +37,9 @@ type gitMergePane struct {
 	hit   gfx.ID
 	input ui.Handlers
 	draw  func(*ui.DrawContext)
-	// x and y are the scroll the merge last saw the pane at: a scroll that differs is the
+	// y is the vertical scroll the merge last saw the pane at: a scroll that differs is the
 	// user's, and the rest follows it.
-	x, y float32
+	y float32
 	// decorated and palette are what the tints were last set from.
 	decorated *core.MergeLayout
 	palette   diffPalette
@@ -438,17 +438,18 @@ func (a *App) syncGitMergeScroll(d *document, s *gitConflictSelection, height fl
 		other  *gitMergePane
 		map2   *diffLayout
 	}{{m.ours, &m.left, m.theirs, &m.right}, {m.theirs, &m.right, m.ours, &m.left}} {
-		x, y := side.pane.view.ScrollOffset()
-		if x == side.pane.x && y == side.pane.y {
+		_, y := side.pane.view.ScrollOffset()
+		if y == side.pane.y {
 			continue
 		}
 		result := side.layout.mapLine(middle(side.pane.view), true)
 		place(centre, cx, result)
-		place(side.other.view, x, side.map2.mapLine(result, false))
+		ox, _ := side.other.view.ScrollOffset()
+		place(side.other.view, ox, side.map2.mapLine(result, false))
 		moved = true
 		break
 	}
-	if !moved && (cx != m.resultX || cy != m.resultY) {
+	if !moved && cy != m.resultY {
 		result := middle(centre)
 		ox, _ := m.ours.view.ScrollOffset()
 		tx, _ := m.theirs.view.ScrollOffset()
@@ -459,9 +460,9 @@ func (a *App) syncGitMergeScroll(d *document, s *gitConflictSelection, height fl
 	if moved {
 		a.invalidator.Invalidate()
 	}
-	m.resultX, m.resultY = centre.ScrollOffset()
-	m.ours.x, m.ours.y = m.ours.view.ScrollOffset()
-	m.theirs.x, m.theirs.y = m.theirs.view.ScrollOffset()
+	_, m.resultY = centre.ScrollOffset()
+	_, m.ours.y = m.ours.view.ScrollOffset()
+	_, m.theirs.y = m.theirs.view.ScrollOffset()
 }
 
 // gitMergeControl is one control of a conflict in a gap.

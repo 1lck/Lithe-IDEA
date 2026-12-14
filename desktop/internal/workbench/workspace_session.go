@@ -251,6 +251,7 @@ func (s *windowSessions) restoreProjects(projects []string, active string) {
 	for i := 1; i < len(projects); i++ {
 		tab := New(s.options)
 		s.list = append(s.list, tab)
+		s.initAutoFetchChoices(tab)
 		tab.reloadPluginLanguages()
 		tabs[i] = tab
 	}

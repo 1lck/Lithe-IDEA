@@ -198,12 +198,34 @@ func (a *App) drawGitConflictDialog(p *project) {
 			d = p.docs.find(r.selection.document)
 		}
 		if ui.Button(i18n.Shared(lang, "desktop.gitConflicts.openEditor")).Outline().Disabled(d == nil).Clicked() {
-			r.open = false
-			ui.After(func() { a.performed("git.conflict.openEditor", surfaceButton); a.selectDocument(p, d.id) })
+			sel := r.selection
+			doc := d
+			ui.After(func() {
+				if sel != nil && sel.merge.cleanActive() {
+					sel.merge.syncGitMergeCleanState()
+					if sel.merge.cleanDirty {
+						if doc.conflicted {
+							a.operationRejected("git_conflict_open_editor", "document_conflicted")
+							a.invalidator.Invalidate()
+							return
+						}
+						if !a.applyGitMergeToDocument(doc, sel) {
+							a.invalidator.Invalidate()
+							return
+						}
+					}
+				}
+				r.open = false
+				p.gitHistory.conflicts.reset(p)
+				a.performed("git.conflict.openEditor", surfaceButton)
+				a.selectDocument(p, doc.id)
+				a.invalidator.Invalidate()
+			})
 		}
-		saveDisabled := d == nil || d.saving || d.view.IsComposing()
+		saveDisabled := d == nil || d.saving || d.conflicted || d.view.IsComposing()
 		if r.selection != nil && r.selection.merge.cleanActive() {
-			saveDisabled = d == nil || d.saving || r.selection.merge.clean.view.IsComposing() || r.selection.merge.unresolvedCount() > 0 || (!r.selection.merge.cleanDirty && !d.dirty())
+			r.selection.merge.syncGitMergeCleanState()
+			saveDisabled = d == nil || d.saving || d.conflicted || r.selection.merge.clean.view.IsComposing() || (!r.selection.merge.cleanDirty && !d.dirty())
 		} else if d != nil {
 			saveDisabled = saveDisabled || !d.dirty()
 		}

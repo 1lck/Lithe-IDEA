@@ -40,12 +40,14 @@ func (a *App) commitChecksKernel() (commitChecksKernel, bool) {
 // commitCheckReport is what the checks of a commit found, with the commit they hold back: the
 // plan request and whether the plan is shown for review.
 type commitCheckReport struct {
-	message   []core.GitCommitFinding
-	todos     []core.GitCommitFinding
-	truncated bool
-	problems  []commitProblemFile
-	request   core.WorkspaceCommitRequest
-	review    bool
+	message    []core.GitCommitFinding
+	todos      []core.GitCommitFinding
+	todoRoots  []string
+	todoLabels []string
+	truncated  bool
+	problems   []commitProblemFile
+	request    core.WorkspaceCommitRequest
+	review     bool
 }
 
 // commitProblemFile is a staged file with language server problems: its path, how it is named
@@ -66,14 +68,21 @@ func (r *commitCheckReport) empty() bool {
 
 // add sorts what git.commitChecks found into the report.
 func (r *commitCheckReport) add(result core.GitCommitChecksResult) {
+	r.addFor("", "", result)
+}
+
+// addFor sorts what git.commitChecks found in root (named label in multi-repo reports) into r.
+func (r *commitCheckReport) addFor(root, label string, result core.GitCommitChecksResult) {
 	for _, finding := range result.Findings {
 		if finding.Kind == core.CommitFindingTODO {
 			r.todos = append(r.todos, finding)
+			r.todoRoots = append(r.todoRoots, root)
+			r.todoLabels = append(r.todoLabels, label)
 			continue
 		}
 		r.message = append(r.message, finding)
 	}
-	r.truncated = result.Truncated
+	r.truncated = r.truncated || result.Truncated
 }
 
 // commitHistory is the commit message history of a commit area: open while its popover is,
@@ -105,6 +114,74 @@ func (p *project) commitCheckPaths(t commitTarget) (paths []string, all bool) {
 	return paths, !p.lists.inUse()
 }
 
+type commitCheckRepo struct {
+	root  string
+	label string
+	paths []string
+	all   bool
+}
+
+// commitCheckRepos lists the repository checkouts whose staged changes belong to t's commit,
+// preserving relative staged paths for language-server analysis and optional ChangeList scopes.
+func (p *project) commitCheckRepos(t commitTarget) []commitCheckRepo {
+	if t.state != &p.commit {
+		return []commitCheckRepo{{root: t.root, all: true}}
+	}
+	if p.lists.inUse() {
+		paths, all := p.commitCheckPaths(t)
+		return []commitCheckRepo{{root: t.root, paths: paths, all: all}}
+	}
+	stagedPaths := func(changes []core.GitChange) []string {
+		var out []string
+		for _, ch := range changes {
+			if ch.Staged {
+				out = append(out, ch.Path)
+			}
+		}
+		return out
+	}
+	multi := len(p.nested.repos) > 0
+	var repos []commitCheckRepo
+	if p.git.isRepository() {
+		paths := stagedPaths(p.activeChanges())
+		if !multi || len(paths) > 0 {
+			label := ""
+			if multi {
+				label = p.repositoryName("")
+			}
+			repos = append(repos, commitCheckRepo{
+				root:  p.git.repositoryRoot(p.root),
+				label: label,
+				paths: paths,
+				all:   true,
+			})
+		}
+	}
+	for _, repo := range p.nested.repos {
+		paths := stagedPaths(repo.changes)
+		if len(paths) > 0 {
+			repos = append(repos, commitCheckRepo{
+				root:  repo.root,
+				label: p.repositoryName(repo.id),
+				paths: paths,
+				all:   true,
+			})
+		}
+	}
+	if len(repos) == 0 {
+		if p.git.isRepository() {
+			repos = append(repos, commitCheckRepo{root: t.root, all: true})
+		} else if len(p.nested.repos) > 0 {
+			repos = append(repos, commitCheckRepo{
+				root:  p.nested.repos[0].root,
+				label: p.repositoryName(p.nested.repos[0].id),
+				all:   true,
+			})
+		}
+	}
+	return repos
+}
+
 // checkCommit runs the checks the settings turn on before request is planned in the checkout of
 // t, and reports whether they hold the commit back: the commit goes on to prepareCommit when
 // they find nothing, and the dialog opens when they find something. Checks that cannot run do
@@ -114,20 +191,34 @@ func (a *App) checkCommit(p *project, t commitTarget, request core.WorkspaceComm
 	kernel, ok := a.commitChecksKernel()
 	// The language servers report the files of the project, so only its own checkout is analyzed.
 	analyze := s.CommitAnalyzeCode && t.state == &p.commit
-	var paths []string
-	all := true
-	if analyze || (ok && s.CommitCheckTODO && p.lists.inUse()) {
-		paths, all = p.commitCheckPaths(t)
+	repos := p.commitCheckRepos(t)
+	hasTODO := false
+	for _, repo := range repos {
+		if repo.all || len(repo.paths) > 0 {
+			hasTODO = true
+			break
+		}
 	}
 	// Core interprets an empty path list as the entire index.
-	todo := s.CommitCheckTODO && (all || len(paths) > 0)
-	ask := ok && (!s.SkipCommitMessageChecks || todo)
+	todo := s.CommitCheckTODO && hasTODO
+	skipMsg := s.SkipCommitMessageChecks
+	ask := ok && len(repos) > 0 && (!skipMsg || todo)
 	if !ask && !analyze {
 		return false
 	}
 	report := &commitCheckReport{request: request, review: review}
 	if analyze {
-		report.problems = commitProblems(a.pluginDiagnosticSets(), t.root, paths)
+		sets := a.pluginDiagnosticSets()
+		for _, repo := range repos {
+			problems := commitProblems(sets, repo.root, repo.paths)
+			if repo.label != "" {
+				for i := range problems {
+					problems[i].name = repo.label + "/" + problems[i].name
+				}
+			}
+			report.problems = append(report.problems, problems...)
+		}
+		sort.Slice(report.problems, func(i, j int) bool { return report.problems[i].name < report.problems[j].name })
 	}
 	if !ask {
 		if report.empty() {
@@ -136,25 +227,44 @@ func (a *App) checkCommit(p *project, t commitTarget, request core.WorkspaceComm
 		t.state.checks = report
 		return true
 	}
-	check := core.GitCommitChecksRequest{Root: t.root, TODO: todo}
-	if todo && !all {
-		check.Paths = paths
-	}
-	if !s.SkipCommitMessageChecks {
-		message, rules := request.Message, commitMessageRules
-		check.Message, check.Rules = &message, &rules
-	}
 	c := t.state
 	c.busy, c.checking = true, true
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
-		result, err := kernel.GitCommitChecks(ctx, check)
+		type repoCheckResult struct {
+			repo   commitCheckRepo
+			result core.GitCommitChecksResult
+		}
+		var results []repoCheckResult
+		var checkErrs []error
+		for i, repo := range repos {
+			repoTODO := todo && (repo.all || len(repo.paths) > 0)
+			attachMsg := i == 0 && !skipMsg
+			if !attachMsg && !repoTODO {
+				continue
+			}
+			check := core.GitCommitChecksRequest{Root: repo.root, TODO: repoTODO}
+			if repoTODO && !repo.all {
+				check.Paths = repo.paths
+			}
+			if attachMsg {
+				message, rules := request.Message, commitMessageRules
+				check.Message, check.Rules = &message, &rules
+			}
+			res, err := kernel.GitCommitChecks(ctx, check)
+			if err != nil {
+				checkErrs = append(checkErrs, err)
+				continue
+			}
+			results = append(results, repoCheckResult{repo: repo, result: res})
+		}
 		return func(a *App) {
 			c.busy, c.checking = false, false
-			if err != nil {
+			for _, err := range checkErrs {
 				a.notify(i18n.SharedFormat(a.language(), "desktop.commitChecks.failed", map[string]string{"reason": err.Error()}))
 				a.backgroundFailed("git_commit_checks", p.logError(err))
-			} else {
-				report.add(result)
+			}
+			for _, item := range results {
+				report.addFor(item.repo.root, item.repo.label, item.result)
 			}
 			if report.empty() {
 				a.prepareCommit(p, t, request, review)
@@ -173,14 +283,26 @@ func commitProblems(sets []*plugindiag.Set, root string, paths []string) []commi
 	if len(sets) == 0 || len(paths) == 0 {
 		return nil
 	}
+	entries := make([]*commitProblemFile, 0, len(paths))
 	byPath := make(map[string]*commitProblemFile, len(paths))
 	for _, name := range paths {
-		path := filepath.Join(root, filepath.FromSlash(name))
-		byPath[path] = &commitProblemFile{path: path, name: name}
+		path := filepath.Clean(filepath.Join(root, filepath.FromSlash(name)))
+		entry := &commitProblemFile{path: path, name: name}
+		entries = append(entries, entry)
+		byPath[path] = entry
+		if resolved, err := filepath.EvalSymlinks(path); err == nil && resolved != path {
+			byPath[resolved] = entry
+		}
 	}
 	for _, set := range sets {
 		for _, d := range set.All() {
-			file := byPath[filepath.Clean(d.FileKey)]
+			cleanKey := filepath.Clean(d.FileKey)
+			file := byPath[cleanKey]
+			if file == nil {
+				if resolved, err := filepath.EvalSymlinks(cleanKey); err == nil {
+					file = byPath[resolved]
+				}
+			}
 			if file == nil {
 				continue
 			}
@@ -199,7 +321,7 @@ func commitProblems(sets []*plugindiag.Set, root string, paths []string) []commi
 		}
 	}
 	var files []commitProblemFile
-	for _, file := range byPath {
+	for _, file := range entries {
 		if file.errors > 0 || file.warnings > 0 {
 			files = append(files, *file)
 		}

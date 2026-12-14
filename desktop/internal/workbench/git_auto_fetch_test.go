@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -138,4 +139,114 @@ func TestAutoFetchPausesOnAuthenticationFailureUntilAUserSyncWorks(t *testing.T)
 	if p.autoFetch.paused || p.autoFetch.failures != 0 || kernel.fetches.Load() != 1 {
 		t.Fatalf("state = %+v, fetches = %d", p.autoFetch, kernel.fetches.Load())
 	}
+}
+
+type gatedAutoFetchKernel struct {
+	gitKernel
+	mu          sync.Mutex
+	fetchGates  []chan struct{}
+	fetchCount  atomic.Int32
+	statusCount atomic.Int32
+	fetchErr    error
+}
+
+func (k *gatedAutoFetchKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
+	k.statusCount.Add(1)
+	return k.gitKernel.GitStatus(ctx, root)
+}
+
+func (k *gatedAutoFetchKernel) GitFetch(ctx context.Context, _ string, _ *core.GitFetchOptions) error {
+	k.fetchCount.Add(1)
+	k.mu.Lock()
+	var gate chan struct{}
+	if len(k.fetchGates) > 0 {
+		gate = k.fetchGates[0]
+		k.fetchGates = k.fetchGates[1:]
+	}
+	err := k.fetchErr
+	k.mu.Unlock()
+	if gate != nil {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-gate:
+		}
+	}
+	return err
+}
+
+func TestAutoFetchTabsSyncCancelAndAuthFailureReload(t *testing.T) {
+	t.Run("SecondTabInheritsAutoFetchChoices", func(t *testing.T) {
+		h, alpha, beta := newTabsHarness(t)
+		h.open(alpha)
+		h.app.loadAutoFetchChoices()
+		h.await("first tab autoFetchChoices", func() bool { return len(h.app.autoFetchChoices.Choices) > 0 })
+
+		h.app.openProject(beta)
+		h.settleTabs()
+		tab2 := h.app.sessions.active
+		if tab2 == h.app {
+			t.Fatal("expected second tab to be active")
+		}
+		if len(tab2.autoFetchChoices.Choices) == 0 {
+			t.Fatalf("second tab has empty autoFetchChoices (Choices=%v, Default=%d)",
+				tab2.autoFetchChoices.Choices, tab2.autoFetchChoices.DefaultIntervalSeconds)
+		}
+	})
+
+	t.Run("ManualSyncCancelDoesNotImmediatelyRefireAutoFetch", func(t *testing.T) {
+		parent := newWorkspaceFolder(t, "alpha")
+		gate := make(chan struct{})
+		defer func() {
+			select {
+			case <-gate:
+			default:
+				close(gate)
+			}
+		}()
+		k := &gatedAutoFetchKernel{
+			gitKernel:  gitKernel{Client: core.NewClient()},
+			fetchGates: []chan struct{}{gate},
+		}
+		h := newHarness(t, k)
+		p := h.openWorkspaceFolder(parent)
+		h.settle()
+		h.app.loadAutoFetchChoices()
+		h.await("first tab autoFetchChoices", func() bool { return len(h.app.autoFetchChoices.Choices) > 0 })
+
+		h.app.setGitAutoFetch(true, 0)
+		h.await("auto fetch started", func() bool { return k.fetchCount.Load() == 1 })
+
+		h.app.autoFetchSyncStarted(p)
+		p.autoFetch.paused = false
+		h.app.autoFetchSyncEnded(p, nil)
+		h.await("cancelled auto fetch cleaned up", func() bool { return p.autoFetch.cancel == nil })
+		h.settle()
+
+		if got := k.fetchCount.Load(); got > 1 {
+			t.Fatalf("cancelling auto-fetch for manual sync caused immediate re-fetch (fetchCount=%d)", got)
+		}
+	})
+
+	t.Run("AuthFailureOnFirstRepoSkipsStatusReload", func(t *testing.T) {
+		parent := newWorkspaceFolder(t, "alpha", "beta")
+		k := &gatedAutoFetchKernel{
+			gitKernel: gitKernel{Client: core.NewClient()},
+			fetchErr:  &core.Error{Code: core.CodeGitAuthenticationFailed, Message: "auth failed"},
+		}
+		h := newHarness(t, k)
+		p := h.openWorkspaceFolder(parent)
+		h.settle()
+		beforeStatus := k.statusCount.Load()
+
+		h.app.setGitAutoFetch(true, 0)
+		h.awaitWithin(syncTimeout, "paused on auth failure", func() bool { return p.autoFetch.paused })
+		h.settle()
+
+		afterStatus := k.statusCount.Load()
+		if afterStatus > beforeStatus {
+			t.Fatalf("auth failure on first repo triggered status reload (statusCount %d -> %d)",
+				beforeStatus, afterStatus)
+		}
+	})
 }

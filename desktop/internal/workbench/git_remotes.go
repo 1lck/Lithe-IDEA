@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -37,10 +38,11 @@ type gitRemoteURL struct {
 	field ui.Field
 	// testing is set while a test runs; tested is the text the result is for, and a result
 	// stops showing once the field no longer holds it.
-	testing bool
-	tested  string
-	result  core.GitRemoteTest
-	testErr string
+	testing    bool
+	testCancel context.CancelFunc
+	tested     string
+	result     core.GitRemoteTest
+	testErr    string
 }
 
 // testShown reports whether the row's last test result is for what the field holds.
@@ -140,6 +142,7 @@ func (a *App) openGitRemotes(p *project, surface actionSurface) {
 	}
 	a.performed("git.manageRemotes", surface)
 	s := &p.remotes
+	s.cancelTests()
 	gen := s.gen + 1
 	repos := p.workspaceRepositories()
 	if len(repos) == 0 {
@@ -156,10 +159,24 @@ func (a *App) openGitRemotes(p *project, surface actionSurface) {
 	a.loadGitRemotes(p, "")
 }
 
+// cancelTests cancels every in-flight URL connection test in the dialog.
+func (s *gitRemotesState) cancelTests() {
+	for _, list := range [][]*gitRemoteURL{s.urls, s.pushURLs} {
+		for _, row := range list {
+			if row.testCancel != nil {
+				row.testCancel()
+				row.testCancel = nil
+			}
+			row.testing = false
+		}
+	}
+}
+
 // closeGitRemotes closes the dialog. A change already running still finishes; its answer is
 // dropped.
 func (a *App) closeGitRemotes(p *project) {
 	s := &p.remotes
+	s.cancelTests()
 	s.open, s.form, s.running = false, gitRemoteNoForm, false
 	s.gen++
 }
@@ -200,6 +217,7 @@ func (a *App) loadGitRemotes(p *project, pick string) {
 // openGitRemoteForm opens form over the list, for the selected remote unless it adds one.
 func (a *App) openGitRemoteForm(p *project, form gitRemoteForm) {
 	s := &p.remotes
+	s.cancelTests()
 	s.form, s.formErr, s.target = form, "", core.GitRemote{}
 	s.name.SetText("")
 	s.urls, s.pushURLs = nil, nil
@@ -245,6 +263,12 @@ func (s *gitRemotesState) moveGitRemoteURL(push bool, index, step int) {
 		return
 	}
 	if step == 0 {
+		row := (*rows)[index]
+		if row.testCancel != nil {
+			row.testCancel()
+			row.testCancel = nil
+		}
+		row.testing = false
 		*rows = slices.Delete(*rows, index, index+1)
 		return
 	}
@@ -262,15 +286,24 @@ func (a *App) testGitRemoteURL(p *project, row *gitRemoteURL) {
 		return
 	}
 	a.performed("git.remote.test", surfaceButton)
+	if row.testCancel != nil {
+		row.testCancel()
+	}
 	row.testing, row.tested, row.testErr = true, url, ""
 	gen, root := p.remotes.gen, p.remotes.root
-	a.background(p, gitRemoteTestTimeout, func(ctx context.Context) func(*App) {
+	row.testCancel = a.background(p, gitRemoteTestTimeout, func(ctx context.Context) func(*App) {
 		result, err := kernel.GitTestRemote(a.gitAuthentication(ctx), root, url)
 		return func(a *App) {
 			if p.remotes.gen != gen {
 				return
 			}
-			row.testing, row.result = false, result
+			row.testing = false
+			row.testCancel = nil
+			if errors.Is(err, context.Canceled) {
+				// log-exempt: 用户取消：关闭表单、关闭弹窗、删除条目或切换仓库。
+				return
+			}
+			row.result = result
 			if err != nil {
 				row.testErr = reviewReason(err)
 				a.operationFailed("git_remote_test", p.logError(err))
@@ -283,6 +316,7 @@ func (a *App) testGitRemoteURL(p *project, row *gitRemoteURL) {
 func (a *App) closeGitRemoteForm(p *project) {
 	s := &p.remotes
 	if !s.running {
+		s.cancelTests()
 		s.form, s.formErr = gitRemoteNoForm, ""
 	}
 }
@@ -368,6 +402,7 @@ func (a *App) submitGitRemoteForm(p *project) {
 					s.target.Name, pick = name, name
 				}
 			} else {
+				s.cancelTests()
 				s.form = gitRemoteNoForm
 			}
 			// A rename that succeeded before a refused URL changed the list too.

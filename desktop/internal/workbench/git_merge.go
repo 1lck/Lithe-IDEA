@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
@@ -63,7 +64,7 @@ type gitMergeSnapshot struct {
 	blocks            []gitMergeCleanBlock
 	nonConflictOurs   []core.MergeFragment
 	nonConflictTheirs []core.MergeFragment
-	text              string
+	dirty             bool
 }
 
 // gitMergeState is the merge of one selected conflict file.
@@ -75,15 +76,16 @@ type gitMergeState struct {
 	// ours and theirs are the read-only editors of the two sides, made when the versions arrive.
 	ours, theirs *gitMergePane
 	// clean is the editable, marker-free centre pane seeded from base + non-conflicting lines.
-	clean      *gitMergePane
-	cleanRev   int
-	cleanText  string
-	cleanDirty bool
+	clean        *gitMergePane
+	cleanRev     int
+	cleanStateID uint64
+	cleanRope    rope.Rope
+	cleanDirty   bool
 	// blocks and nonConflict* are in clean-buffer coordinates.
 	blocks            []gitMergeCleanBlock
 	nonConflictOurs   []core.MergeFragment
 	nonConflictTheirs []core.MergeFragment
-	snapshots         map[string]gitMergeSnapshot
+	snapshots         map[uint64]gitMergeSnapshot
 	// layout is Core's layout of the raw working document at revision version with
 	// ignoreWhitespace as laidOutWhitespace; nil before the first one arrived.
 	layout            *core.MergeLayout
@@ -100,8 +102,8 @@ type gitMergeState struct {
 	left, right diffLayout
 	// oursFrags and theirsFrags are the live fragments drawn in the two gaps.
 	oursFrags, theirsFrags []core.MergeFragment
-	// resultX, resultY are the centre's scroll at the last sync, so the sync sees which pane moved.
-	resultX, resultY float32
+	// resultY is the centre's vertical scroll at the last sync, so the sync sees which pane moved.
+	resultY float32
 	// highlighted tracks the last painted revision of the centre buffer (or raw layout).
 	highlighted    *core.MergeLayout
 	highlightedRev int
@@ -122,6 +124,7 @@ func (m *gitMergeState) dispose() {
 		}
 	}
 	m.ours, m.theirs, m.clean = nil, nil, nil
+	m.cleanRope = rope.Rope{}
 	m.blocks, m.nonConflictOurs, m.nonConflictTheirs = nil, nil, nil
 	m.oursFrags, m.theirsFrags = nil, nil
 	m.snapshots = nil
@@ -252,7 +255,7 @@ func (m *gitMergeState) takeSnapshot() gitMergeSnapshot {
 		blocks:            slices.Clone(m.blocks),
 		nonConflictOurs:   slices.Clone(m.nonConflictOurs),
 		nonConflictTheirs: slices.Clone(m.nonConflictTheirs),
-		text:              m.cleanText,
+		dirty:             m.cleanDirty,
 	}
 }
 
@@ -348,13 +351,14 @@ func (a *App) initCleanFromLayout(s *gitConflictSelection, rawText string, layou
 		m.clean.view.Close()
 	}
 	m.clean = a.gitMergeCleanPane(s, cleanText)
-	m.cleanText = cleanText
+	m.cleanRope = m.clean.view.TextSnapshot()
 	m.cleanRev = m.clean.view.Revision()
+	m.cleanStateID = m.clean.view.StateID()
 	m.cleanDirty = false
 	m.blocks = blocks
 	m.nonConflictOurs = remapNonConflict(layout.Ours.Fragments)
 	m.nonConflictTheirs = remapNonConflict(layout.Theirs.Fragments)
-	m.snapshots = map[string]gitMergeSnapshot{cleanText: m.takeSnapshot()}
+	m.snapshots = map[uint64]gitMergeSnapshot{m.cleanStateID: m.takeSnapshot()}
 	m.highlightedRev = -1
 	m.rebuildCleanFragments()
 }
@@ -363,18 +367,24 @@ const gitMergeMaxSnapshots = 1024
 
 func (m *gitMergeState) saveSnapshot() {
 	if m.snapshots == nil {
-		m.snapshots = make(map[string]gitMergeSnapshot)
+		m.snapshots = make(map[uint64]gitMergeSnapshot)
 	}
-	if len(m.snapshots) >= gitMergeMaxSnapshots {
-		// Evict one arbitrary non-current entry rather than clearing all history.
+	if _, exists := m.snapshots[m.cleanStateID]; !exists && len(m.snapshots) >= gitMergeMaxSnapshots {
+		// Evict the oldest non-initial, non-current entry so initial clean state remains restorable.
+		var victim uint64
 		for k := range m.snapshots {
-			if k != m.cleanText {
-				delete(m.snapshots, k)
-				break
+			if k == m.cleanStateID {
+				continue
+			}
+			if victim == 0 || (victim == 1 && k != 1) || (k != 1 && k < victim) {
+				victim = k
 			}
 		}
+		if victim != 0 {
+			delete(m.snapshots, victim)
+		}
 	}
-	m.snapshots[m.cleanText] = m.takeSnapshot()
+	m.snapshots[m.cleanStateID] = m.takeSnapshot()
 }
 
 // syncGitMergeCleanState reconciles m.blocks when the user undoes, redoes, or manually edits
@@ -384,55 +394,82 @@ func (m *gitMergeState) syncGitMergeCleanState() {
 		return
 	}
 	rev := m.clean.view.Revision()
-	if rev == m.cleanRev {
+	stateID := m.clean.view.StateID()
+	if rev == m.cleanRev && stateID == m.cleanStateID {
 		return
 	}
-	newText := m.clean.view.TextSnapshot().String()
-	if snap, ok := m.snapshots[newText]; ok {
-		m.blocks = slices.Clone(snap.blocks)
-		// Always apply the active whitespace policy's resolutions to reopened blocks so Undo
-		// never revives a whitespace-only resolution after the toggle was turned off.
-		if m.layout != nil && len(m.layout.Blocks) == len(m.blocks) {
-			for i := range m.blocks {
-				if !m.blocks[i].resolved {
-					m.blocks[i].resolution = m.layout.Blocks[i].Resolution
+	newRope := m.clean.view.TextSnapshot()
+	if stateID != m.cleanStateID {
+		if snap, ok := m.snapshots[stateID]; ok {
+			m.blocks = slices.Clone(snap.blocks)
+			// Always apply the active whitespace policy's resolutions to reopened blocks so Undo
+			// never revives a whitespace-only resolution after the toggle was turned off.
+			if m.layout != nil && len(m.layout.Blocks) == len(m.blocks) {
+				for i := range m.blocks {
+					if !m.blocks[i].resolved {
+						m.blocks[i].resolution = m.layout.Blocks[i].Resolution
+					}
 				}
 			}
+			m.nonConflictOurs = slices.Clone(snap.nonConflictOurs)
+			m.nonConflictTheirs = slices.Clone(snap.nonConflictTheirs)
+			m.cleanRope = newRope
+			m.cleanRev = rev
+			m.cleanStateID = stateID
+			m.cleanDirty = snap.dirty
+			m.highlightedRev = -1
+			m.rebuildCleanFragments()
+			return
 		}
-		m.nonConflictOurs = slices.Clone(snap.nonConflictOurs)
-		m.nonConflictTheirs = slices.Clone(snap.nonConflictTheirs)
-		m.cleanText = snap.text
-		m.cleanRev = rev
-		m.cleanDirty = m.unresolvedCount() != len(m.blocks)
-		m.highlightedRev = -1
-		m.rebuildCleanFragments()
-		return
 	}
-	// Manual edit: adjust block and fragment ranges after the edited span using common prefix/suffix.
-	oldText := m.cleanText
-	prefix := 0
-	for prefix < len(oldText) && prefix < len(newText) && oldText[prefix] == newText[prefix] {
-		prefix++
-	}
-	oldEnd, newEnd := len(oldText), len(newText)
-	for oldEnd > prefix && newEnd > prefix && oldText[oldEnd-1] == newText[newEnd-1] {
-		oldEnd--
-		newEnd--
-	}
+	// Manual edit: adjust block and fragment ranges around [prefix, oldEnd) -> [prefix, newEnd)
+	// via rope.Diff without duplicating full-document strings.
+	prefix, oldEnd, newEnd := rope.Diff(m.cleanRope, newRope)
 	byteDelta := (newEnd - prefix) - (oldEnd - prefix)
-	lineDelta := strings.Count(newText[prefix:newEnd], "\n") - strings.Count(oldText[prefix:oldEnd], "\n")
-	editLine := strings.Count(oldText[:prefix], "\n")
+	oldSub, _ := m.cleanRope.Substring(prefix, oldEnd)
+	newSub, _ := newRope.Substring(prefix, newEnd)
+	lineDelta := strings.Count(newSub, "\n") - strings.Count(oldSub, "\n")
+	editLine := m.cleanRope.LineOf(prefix)
 	for i := range m.blocks {
 		b := &m.blocks[i]
-		if oldEnd <= b.resultBytes[0] {
-			b.resultBytes[0] += byteDelta
-			b.resultBytes[1] += byteDelta
-			b.resultLines[0] += lineDelta
-			b.resultLines[1] += lineDelta
-		} else if prefix < b.resultBytes[1] {
-			b.resultBytes[1] = max(b.resultBytes[0], b.resultBytes[1]+byteDelta)
-			b.resultLines[1] = max(b.resultLines[0], b.resultLines[1]+lineDelta)
+		s, e := b.resultBytes[0], b.resultBytes[1]
+		emptyInsert := s == e && prefix == oldEnd && prefix == s
+		var ns, ne int
+		switch {
+		case s < prefix:
+			ns = s
+		case s == prefix:
+			if oldEnd > prefix || s == e {
+				ns = s
+			} else {
+				ns = newEnd
+			}
+		case s <= oldEnd:
+			ns = newEnd
+		default:
+			ns = s + byteDelta
 		}
+		switch {
+		case emptyInsert:
+			ne = newEnd
+		case e <= prefix:
+			ne = e
+		case e <= oldEnd:
+			ne = newEnd
+		default:
+			ne = e + byteDelta
+		}
+		if ne < ns {
+			ne = ns
+		}
+		b.resultBytes = [2]int{ns, ne}
+		startLine := newRope.LineOf(ns)
+		bLines := 0
+		if ne > ns {
+			sub, _ := newRope.Substring(ns, ne)
+			bLines = cleanBlockLineCount(sub)
+		}
+		b.resultLines = [2]int{startLine, startLine + bLines}
 	}
 	shiftFrags := func(frags []core.MergeFragment) {
 		for i := range frags {
@@ -446,8 +483,9 @@ func (m *gitMergeState) syncGitMergeCleanState() {
 	}
 	shiftFrags(m.nonConflictOurs)
 	shiftFrags(m.nonConflictTheirs)
-	m.cleanText = newText
+	m.cleanRope = newRope
 	m.cleanRev = rev
+	m.cleanStateID = stateID
 	m.cleanDirty = true
 	m.saveSnapshot()
 	m.highlightedRev = -1
@@ -678,11 +716,17 @@ func (a *App) acceptGitMerge(p *project, d *document, selection *gitConflictSele
 				a.backgroundFailed("git_merge_edit", err)
 				return
 			}
+			prevRev := v.Revision()
 			if !v.ApplyPreparedEdit(prepared) {
 				a.notifyInfo(i18n.Shared(a.language(), "desktop.editorFind.stale"))
 				return
 			}
-			m.saveSnapshot()
+			if v.Revision() == prevRev {
+				v.RecordUndoCheckpoint()
+			}
+			if _, exists := m.snapshots[m.cleanStateID]; !exists {
+				m.saveSnapshot()
+			}
 			// Update block and non-conflict fragment coordinates in ascending order.
 			byteShift := 0
 			lineShift := 0
@@ -722,8 +766,9 @@ func (a *App) acceptGitMerge(p *project, d *document, selection *gitConflictSele
 			}
 			shiftNonConflict(m.nonConflictOurs)
 			shiftNonConflict(m.nonConflictTheirs)
-			m.cleanText = v.TextSnapshot().String()
+			m.cleanRope = v.TextSnapshot()
 			m.cleanRev = v.Revision()
+			m.cleanStateID = v.StateID()
 			m.cleanDirty = true
 			m.saveSnapshot()
 			m.highlightedRev = -1
@@ -789,11 +834,11 @@ func (a *App) acceptGitMergeRaw(p *project, d *document, selection *gitConflictS
 	})
 }
 
-// applyAndSaveGitMerge writes the clean marker-free centre buffer into the working document d
-// as one undoable edit and saves d to disk.
-func (a *App) applyAndSaveGitMerge(p *project, d *document, s *gitConflictSelection) {
-	if s == nil || d == nil || !s.merge.cleanActive() || d.saving || s.merge.clean.view.IsComposing() {
-		return
+// applyGitMergeToDocument writes the clean marker-free centre buffer into the working document d
+// as one undoable edit when d can safely accept it, clearing cleanDirty on success.
+func (a *App) applyGitMergeToDocument(d *document, s *gitConflictSelection) bool {
+	if s == nil || d == nil || !s.merge.cleanActive() || d.saving || d.conflicted || d.view.ReadOnly() || d.view.IsComposing() || s.merge.clean.view.IsComposing() {
+		return false
 	}
 	m := &s.merge
 	m.syncGitMergeCleanState()
@@ -801,9 +846,18 @@ func (a *App) applyAndSaveGitMerge(p *project, d *document, s *gitConflictSelect
 	rawLen := d.view.TextSnapshot().Len()
 	if err := d.view.ApplyEdits([]editorview.TextEdit{{Range: editorview.Range{Start: 0, End: rawLen}, Text: cleanText}}); err != nil {
 		a.backgroundFailed("git_merge_apply", err)
-		return
+		return false
 	}
 	m.cleanDirty = false
+	return true
+}
+
+// applyAndSaveGitMerge writes the clean marker-free centre buffer into the working document d
+// as one undoable edit and saves d to disk.
+func (a *App) applyAndSaveGitMerge(p *project, d *document, s *gitConflictSelection) {
+	if !a.applyGitMergeToDocument(d, s) {
+		return
+	}
 	a.performed("git.conflict.save", surfaceButton)
 	a.saveDocument(p, d.id)
 }
