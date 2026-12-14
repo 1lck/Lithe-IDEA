@@ -136,6 +136,33 @@ func main() {
 	h.app.editorPreferences.InlayHints = false
 	h.app.semantics.project = p
 
+	// Compare the same Code menu before and after advertised action kinds.
+	for _, scene := range []string{"intentions-before", "intentions-ready"} {
+		if scene == "intentions-ready" {
+			for _, kind := range []string{"quickfix", "refactor", "source", "source.organizeImports"} {
+				server.features["codeAction."+kind] = true
+			}
+		}
+		paint()
+		cell, ok := d.view.CaretRect()
+		if !ok {
+			t.Fatal("missing editor caret")
+		}
+		h.rightClickAt(cell)
+		h.popupClick(h.shared("desktop.contextMenu.code"))
+		for _, key := range []string{"quickFix", "refactor", "source", "organizeImports"} {
+			if h.hasPopupMenuItem(h.shared("desktop.intentions."+key)) != (scene == "intentions-ready") {
+				t.Fatalf("%s: unexpected menu state for %s", scene, key)
+			}
+		}
+		picture(scene, h.shared("desktop.editorMenu.toggleComment"))
+		for range 2 {
+			if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	d.view.SetSelection(countAt, countAt)
 	h.app.storeRawPluginDiagnostics(pluginID, path, []core.PluginDiagnostic{{
 		Message: "Choose an intention for this call",
 		Range: core.PluginDiagnosticRange{

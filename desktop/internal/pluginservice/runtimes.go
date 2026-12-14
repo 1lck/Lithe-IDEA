@@ -413,7 +413,7 @@ func (s *Service) runtimeStopFailure(ctx context.Context, disposed bool, err err
 // starting any backend process. It returns ready home directories keyed by bound tool
 // ID, maps each bound tool ID to its declaring plugin ID, and lists unbound managed
 // dependencies so Toolchains settings can surface them read-only under Plugin Runtimes.
-func (s *Service) ManagedToolchainFacts(ctx context.Context, manifests []json.RawMessage) (homes map[string][]string, declarers map[string]string, dependencies []toolchain.ManagedDependency) {
+func (s *Service) ManagedToolchainFacts(ctx context.Context, manifests []json.RawMessage, downloads map[string][]toolchain.Download) (homes map[string][]string, declarers map[string]string, dependencies []toolchain.ManagedDependency) {
 	if s == nil || s.Root == "" {
 		return nil, nil, nil
 	}
@@ -435,9 +435,26 @@ func (s *Service) ManagedToolchainFacts(ctx context.Context, manifests []json.Ra
 		}
 		plan, err := kernel.PlanManagedRuntimes(ctx, manifest, platform)
 		if err != nil {
+			if downloads != nil && s.RuntimeIssue != nil && !errors.Is(err, context.Canceled) {
+				s.RuntimeIssue(ctx, err)
+			}
 			continue
 		}
 		manager := pluginruntime.Manager{Root: filepath.Join(pluginpkg.StateRoot(s.Root, identity.ID), "runtimes")}
+		for _, offer := range plan.ToolDownloads {
+			if downloads == nil {
+				break // Only the settings catalog needs optional installations.
+			}
+			choice := toolchain.Download{ToolDownload: offer, PluginID: identity.ID}
+			installation, found, err := manager.Find(ctx, runtimeArtifact(offer.ManagedRuntimeDependency))
+			if err != nil && !errors.Is(err, context.Canceled) && s.RuntimeIssue != nil {
+				s.RuntimeIssue(ctx, err)
+			}
+			if err == nil && found {
+				choice.InstalledHome = installation.Home
+			}
+			downloads[offer.Tool] = append(downloads[offer.Tool], choice)
+		}
 		for _, dependency := range plan.Dependencies {
 			installation, found, err := manager.Find(ctx, runtimeArtifact(dependency))
 			ready := err == nil && found && installation.Home != ""
@@ -471,12 +488,67 @@ func (s *Service) ManagedToolchainFacts(ctx context.Context, manifests []json.Ra
 	return homes, declarers, dependencies
 }
 
+// Never use URLs or layouts from view state. Rebind approval to the current
+// enabled manifest, then validate the exact staged executable before publication.
+func (s *Service) installToolDownload(ctx context.Context, manifest json.RawMessage, choice toolchain.Download, progress func(pluginruntime.Progress)) error {
+	kernel, ok := s.kernel.(interface {
+		ConfirmToolDownload(context.Context, json.RawMessage, core.ManagedRuntimePlatform, string, *string) (core.ManagedRuntimeDependency, error)
+	})
+	if !ok {
+		return ErrAssembly
+	}
+	platform := ArchivePlatform()
+	dependency, err := kernel.ConfirmToolDownload(ctx, manifest, platform, choice.Approval, nil)
+	if err != nil {
+		return err
+	}
+	manager := pluginruntime.Manager{Root: filepath.Join(pluginpkg.StateRoot(s.Root, choice.PluginID), "runtimes"), Downloader: s.RuntimeDownloader}
+	_, err = manager.Prepare(ctx, runtimeArtifact(dependency), func(ctx context.Context, staged pluginruntime.Installation) error {
+		info, err := os.Stat(staged.Executable)
+		if err != nil {
+			return err
+		}
+		installation := core.ManagedRuntimeInstallation{ID: dependency.ID, Home: staged.Home}
+		selection, err := s.validateRuntimeTool(ctx, manifest, dependency, installation, info, s.Contexts.workspaceRoots())
+		if err != nil {
+			return err
+		}
+		_, err = kernel.ConfirmToolDownload(ctx, manifest, platform, choice.Approval, &selection.Version)
+		return err
+	}, func(value pluginruntime.Progress) {
+		if value.Cause != nil && s.RuntimeIssue != nil {
+			s.RuntimeIssue(ctx, value.Cause)
+		}
+		if progress != nil {
+			progress(value)
+		}
+	})
+	return err
+}
+
 // PreparePluginRuntimes prepares or repairs all declared managed runtimes for an
 // enabled plugin ID using full installation verification, without starting any
 // plugin installation commit.
 func (s *Service) PreparePluginRuntimes(ctx context.Context, pluginID string, progress func(pluginruntime.Progress)) error {
+	return s.prepareInstalled(ctx, pluginID, nil, progress)
+}
+
+// PrepareToolDownload prepares exactly one reviewed archive, without invoking the server resolver.
+func (s *Service) PrepareToolDownload(ctx context.Context, choice toolchain.Download, progress func(pluginruntime.Progress)) error {
+	return s.prepareInstalled(ctx, choice.PluginID, &choice, progress)
+}
+
+func (s *Service) prepareInstalled(ctx context.Context, pluginID string, choice *toolchain.Download, progress func(pluginruntime.Progress)) error {
 	if s == nil || s.Manager == nil {
 		return ErrAssembly
+	}
+	if choice != nil {
+		work, preparation, err := s.beginRuntimePreparation(ctx, pluginID)
+		if err != nil {
+			return err
+		}
+		defer preparation.finish(nil)
+		ctx = work
 	}
 	entries, err := s.Manager.Installed()
 	if err != nil {
@@ -490,6 +562,9 @@ func (s *Service) PreparePluginRuntimes(ctx context.Context, pluginID string, pr
 		manifest, readErr := readBounded(filepath.Join(entry.Installed.Path, pluginpkg.ManifestFile), MaxManifestBytes)
 		if readErr != nil {
 			return readErr
+		}
+		if choice != nil {
+			return s.installToolDownload(ctx, manifest, *choice, progress)
 		}
 		_, err = s.EnsureRuntimes(ctx, manifest, entry.Installed.Path, entry.Installed.ID, entry.Installed.Version, true, progress)
 		return err

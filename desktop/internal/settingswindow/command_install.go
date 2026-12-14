@@ -381,34 +381,39 @@ func (w *window) commandInstallProgress(language i18n.Language, output *commandi
 	ui.Progress(0).Indeterminate().FillWidth()
 }
 
+// downloadReview shows the archive identity and network disclosure before confirmation.
+func (w *window) downloadReview(language i18n.Language, name string, download *CommandInstallDownload) {
+	ui.Wrap(i18n.SharedFormat(language, "desktop.plugins.commandInstallDownloadPrompt", map[string]string{
+		"commands": name, "version": download.Version,
+	}))
+	ui.Wrap(i18n.Shared(language, "desktop.plugins.commandInstallDownloadNetwork")).FontSize(12).Color(w.pal.warning)
+	ui.Text(i18n.Shared(language, "desktop.plugins.commandInstallSource")).FontSize(13).Bold().PadTop(4)
+	// Labels are in the text font, so a translated label keeps its own spacing; the address
+	// and the digest are monospaced.
+	labelled := func(label, value string) {
+		ui.Row().FillWidth().Gap(6).Children(func() {
+			ui.Text(label).FontSize(11).Color(w.pal.muted).Shrink(0)
+			ui.Wrap(value).Mono().FontSize(11).Color(w.pal.muted).Grow(1).Shrink(1).MinWidth(0)
+		})
+	}
+	ui.Column().FillWidth().Gap(2).Pad(8).Radius(6).Background(w.pal.card).Stroke(1, w.pal.line).Children(func() {
+		ui.Wrap(download.URL).Mono().FontSize(11).Color(w.pal.text)
+		for index, mirror := range download.Mirrors {
+			ui.KeyInt(index)
+			labelled(i18n.Shared(language, "desktop.plugins.commandInstallMirror"), mirror)
+		}
+		ui.KeyInt(len(download.Mirrors))
+		labelled(i18n.Shared(language, "desktop.plugins.commandInstallDigest"), download.SHA256)
+	})
+}
+
 // commandInstallOffer is the confirmation: what runs, whether it downloads, and where the
 // commands may go. A download names the archive's addresses and digest instead of a tool and
 // its command line.
 func (w *window) commandInstallOffer(language i18n.Language, dialog *commandInstallDialog) {
 	offer := dialog.offer
 	if download := offer.Download; download != nil {
-		ui.Wrap(i18n.SharedFormat(language, "desktop.plugins.commandInstallDownloadPrompt", map[string]string{
-			"commands": commandinstall.List(offer.Commands), "version": download.Version,
-		}))
-		ui.Wrap(i18n.Shared(language, "desktop.plugins.commandInstallDownloadNetwork")).FontSize(12).Color(w.pal.warning)
-		ui.Text(i18n.Shared(language, "desktop.plugins.commandInstallSource")).FontSize(13).Bold().PadTop(4)
-		// Labels are in the text font, so a translated label keeps its own spacing; the address
-		// and the digest are monospaced.
-		labelled := func(label, value string) {
-			ui.Row().FillWidth().Gap(6).Children(func() {
-				ui.Text(label).FontSize(11).Color(w.pal.muted).Shrink(0)
-				ui.Wrap(value).Mono().FontSize(11).Color(w.pal.muted).Grow(1).Shrink(1).MinWidth(0)
-			})
-		}
-		ui.Column().FillWidth().Gap(2).Pad(8).Radius(6).Background(w.pal.card).Stroke(1, w.pal.line).Children(func() {
-			ui.Wrap(download.URL).Mono().FontSize(11).Color(w.pal.text)
-			for index, mirror := range download.Mirrors {
-				ui.KeyInt(index)
-				labelled(i18n.Shared(language, "desktop.plugins.commandInstallMirror"), mirror)
-			}
-			ui.KeyInt(len(download.Mirrors))
-			labelled(i18n.Shared(language, "desktop.plugins.commandInstallDigest"), download.SHA256)
-		})
+		w.downloadReview(language, commandinstall.List(offer.Commands), download)
 	} else {
 		ui.Wrap(i18n.SharedFormat(language, "desktop.plugins.commandInstallPrompt", map[string]string{
 			"tool": offer.Tool, "commands": commandinstall.List(offer.Commands),
