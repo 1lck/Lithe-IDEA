@@ -255,7 +255,7 @@ func (a *App) refreshLog(p *project) {
 		a.loadGit(p)
 		return
 	}
-	if p.git.err != nil {
+	if p.git.err != nil && !p.logHasRepository() {
 		a.refreshChanges(p)
 		return
 	}

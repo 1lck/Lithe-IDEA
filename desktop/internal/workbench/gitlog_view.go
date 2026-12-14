@@ -869,7 +869,7 @@ func (a *App) drawLogList(p *project) {
 	case !p.git.loaded || l.loading && len(l.commits) == 0:
 		a.gitEmpty(g.Loading)
 		return
-	case p.git.err != nil:
+	case p.git.err != nil && !p.logHasRepository():
 		ui.Column().Fill().Center().Gap(8).PadX(shellContentPad).Children(func() {
 			ui.Paragraph(g.Failed(p.git.err.Error()), 3).FillWidth().TextCenter().Color(a.colors.Subtle)
 			if ui.Button(g.Retry).Ghost().Clicked() {

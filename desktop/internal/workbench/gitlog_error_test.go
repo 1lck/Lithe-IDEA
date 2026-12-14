@@ -8,28 +8,36 @@ import (
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
 
 type toggleGitStatusKernel struct {
 	gitKernel
-	mu  sync.Mutex
-	err error
+	mu       sync.Mutex
+	err      error
+	failRoot string
 }
 
 func (k *toggleGitStatusKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
 	k.mu.Lock()
 	err := k.err
+	failRoot := k.failRoot
 	k.mu.Unlock()
-	if err != nil {
+	if err != nil && (failRoot == "" || filepath.Clean(failRoot) == filepath.Clean(root)) {
 		return core.GitStatus{}, err
 	}
 	return k.gitKernel.GitStatus(ctx, root)
 }
 
-func (k *toggleGitStatusKernel) setError(err error) {
+func (k *toggleGitStatusKernel) setFailure(err error, failRoot string) {
 	k.mu.Lock()
 	k.err = err
+	k.failRoot = failRoot
 	k.mu.Unlock()
+}
+
+func (k *toggleGitStatusKernel) setError(err error) {
+	k.setFailure(err, "")
 }
 
 func openFailedGitLogHarness(t *testing.T, statusErr error) (*harness, *toggleGitStatusKernel, string) {
@@ -112,5 +120,60 @@ func TestGitLogToolbarRefreshRetriesFailedStatus(t *testing.T) {
 	})
 	if !h.shows("initial log commit") {
 		t.Fatal("expected Git Log to show initial commit after toolbar Refresh")
+	}
+}
+
+func TestGitLogKeepsNestedRepositoryWhenFolderRootStatusFails(t *testing.T) {
+	parent := newWorkspaceFolder(t, "alpha", "beta")
+	kernel := &toggleGitStatusKernel{
+		gitKernel: gitKernel{Client: core.NewClient()},
+	}
+	h := newHarness(t, kernel)
+	p := h.openWorkspaceFolder(parent)
+	alphaID := repositoryID(t, p, "alpha")
+	h.app.layout.gitTab = gitTabLog
+	if !h.app.chrome.isOpen(catalogIndex[itemGit]) {
+		h.click(center(h.button(itemGit)))
+	}
+	h.settleUntil("alpha's history", func() bool {
+		return p.logRepoID() == alphaID && !p.log.loading && len(p.log.graph.Rows) == 1
+	})
+	if !h.shows("initial alpha") {
+		t.Fatal("expected initial alpha commit in Git Log")
+	}
+
+	// Add a new commit in alpha, then fail only the non-repository folder root's GitStatus.
+	alphaDir := filepath.Join(parent, "alpha")
+	if err := os.WriteFile(filepath.Join(alphaDir, "alpha.txt"), []byte("third\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, alphaDir, "add", "alpha.txt")
+	gitRun(t, alphaDir, "commit", "-m", "second alpha")
+
+	kernel.setFailure(&core.Error{
+		Command: "git.status",
+		Code:    core.CodeProcessStartFailed,
+		Message: "Could not inspect Git executable",
+	}, parent)
+	h.app.reloadGit(p)
+	h.await("folder root status failure", func() bool { return p.git.err != nil })
+	h.settle()
+
+	if !h.shows("initial alpha") {
+		t.Fatal("folder root GitStatus failure must not hide active nested repository history")
+	}
+	if h.shows(h.app.text.Git.Retry) {
+		t.Fatalf("Git Log must not show Retry button %q while a nested repository is active", h.app.text.Git.Retry)
+	}
+
+	if _, ok := h.findPageHit(h.app.text.Git.RefreshLog); !ok {
+		h.clickNamed(i18n.Shared(h.app.language(), "git.log.toolbar.moreActions"))
+	}
+	h.clickNamed(h.app.text.Git.RefreshLog)
+	h.settleUntil("reloaded nested repository history", func() bool {
+		return !p.log.loading && len(p.log.graph.Rows) == 2
+	})
+	if !h.shows("second alpha") {
+		t.Fatal("expected toolbar Refresh to reload nested repository history even when folder root status failed")
 	}
 }
