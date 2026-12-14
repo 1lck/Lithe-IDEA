@@ -158,7 +158,7 @@ func TestLogReferenceTrackingMenuGroupsRemoteBranchesIntoFolders(t *testing.T) {
 
 	h.logRefMenu("main")
 	h.click(center(h.popupHit(h.shared("native.trackingBranch"))))
-	// The remotes, then the entry that opens the tracking overview.
+	// The remotes come first, then the way to the tracking overview.
 	if got, want := h.topMenuItems(), []string{"contributor", "origin", h.shared("desktop.git.branchTracking")}; !slices.Equal(got, want) {
 		t.Fatalf("the tracking branch menu shows %q, want the remotes and the overview %q", got, want)
 	}

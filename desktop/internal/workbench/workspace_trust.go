@@ -290,6 +290,7 @@ func (a *App) applyProjectTrust(p *project, trusted bool) {
 	}
 	a.loadGit(p)
 	a.startGitObservation(p)
+	a.armAutoFetch(p)
 	a.loadNestedRepos(p)
 	if p.remote != nil {
 		// A remote workspace's Git runs on its host; its build tools and language servers do not

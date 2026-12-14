@@ -13,8 +13,9 @@ import (
 	"github.com/vivaui/viva/headless"
 )
 
-// TestVisualGitRemotes captures the Manage Remotes dialog: the list of remotes, the edit form,
-// a refused add with Git's reason, and the removal confirmation.
+// TestVisualGitRemotes captures the Manage Remotes dialog: the list of remotes, the edit form
+// with two fetch URLs, a push URL and a failed connection test, a refused add with Git's
+// reason, and the removal confirmation.
 func TestVisualGitRemotes(t *testing.T) {
 	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
 	if out == "" {
@@ -54,11 +55,16 @@ func TestVisualGitRemotes(t *testing.T) {
 				switch scene {
 				case "edit":
 					h.app.openGitRemoteForm(p, gitRemoteEditForm)
-					s.url.SetText("https://github.com/example/lithe-demo.git")
+					s.addGitRemoteURL(false)
+					s.urls[1].field.SetText("https://gitee.com/example/lithe-demo.git")
+					s.addGitRemoteURL(true)
+					s.pushURLs[0].field.SetText(filepath.Join(t.TempDir(), "missing.git"))
+					h.app.testGitRemoteURL(p, s.pushURLs[0])
+					h.await("the connection test", func() bool { return !s.pushURLs[0].testing })
 				case "refused":
 					h.app.openGitRemoteForm(p, gitRemoteAddForm)
 					s.name.SetText("upstream")
-					s.url.SetText("https://example.com/mirror.git")
+					s.urls[0].field.SetText("https://example.com/mirror.git")
 					h.app.submitGitRemoteForm(p)
 					settled()
 				case "remove":
