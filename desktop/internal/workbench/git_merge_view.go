@@ -438,17 +438,18 @@ func (a *App) syncGitMergeScroll(d *document, s *gitConflictSelection, height fl
 		other  *gitMergePane
 		map2   *diffLayout
 	}{{m.ours, &m.left, m.theirs, &m.right}, {m.theirs, &m.right, m.ours, &m.left}} {
-		x, y := side.pane.view.ScrollOffset()
-		if x == side.pane.x && y == side.pane.y {
+		_, y := side.pane.view.ScrollOffset()
+		if y == side.pane.y {
 			continue
 		}
 		result := side.layout.mapLine(middle(side.pane.view), true)
 		place(centre, cx, result)
-		place(side.other.view, x, side.map2.mapLine(result, false))
+		ox, _ := side.other.view.ScrollOffset()
+		place(side.other.view, ox, side.map2.mapLine(result, false))
 		moved = true
 		break
 	}
-	if !moved && (cx != m.resultX || cy != m.resultY) {
+	if !moved && cy != m.resultY {
 		result := middle(centre)
 		ox, _ := m.ours.view.ScrollOffset()
 		tx, _ := m.theirs.view.ScrollOffset()

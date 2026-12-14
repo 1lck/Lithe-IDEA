@@ -52,7 +52,7 @@ func (a *App) drawGitTrackingDialog(p *project) {
 		dirty := s.hasDraftChanges()
 		ui.Part("refresh")
 		if ui.Button(i18n.Shared(lang, "desktop.gitTracking.refresh")).Outline().Disabled(s.loading || s.running).Clicked() {
-			ui.After(func() { a.loadGitTracking(p, "") })
+			ui.After(func() { a.loadGitTracking(p, "", false) })
 		}
 		ui.Part("apply")
 		if ui.Button(i18n.Shared(lang, "desktop.gitTracking.apply")).Primary().Disabled(s.loading || s.running || !dirty).Clicked() {
@@ -88,7 +88,7 @@ func (a *App) drawGitTrackingHeader(p *project) {
 			s.gen++
 			s.root = s.repos[s.repo].root
 			s.overview, s.remoteRefs, s.selected, s.loadErr, s.writeErr, s.list = core.GitTrackingOverview{}, nil, 0, "", "", ui.ListState{}
-			a.loadGitTracking(p, "")
+			a.loadGitTracking(p, "", false)
 		}
 	}
 	ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(8).Children(func() {
@@ -96,27 +96,35 @@ func (a *App) drawGitTrackingHeader(p *project) {
 		ui.Button(i18n.Shared(lang, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).Shrink(0).
 			Tooltip(i18n.Shared(lang, "desktop.gitTracking.defaultPushHint"))
 		remotes := s.overview.Remotes
+		autoLabel := i18n.SharedFormat(lang, "desktop.gitTracking.defaultPushAuto", map[string]string{
+			"effective": i18n.Shared(lang, "desktop.gitTracking.defaultPushAutoUpstream"),
+		})
+		options := make([]string, 0, len(remotes)+2)
+		options = append(options, autoLabel)
+		options = append(options, remotes...)
+		missingPushDefault := ""
 		selected := 0
 		if s.draftPushDefault != "" {
 			if idx := slices.Index(remotes, s.draftPushDefault); idx >= 0 {
 				selected = idx + 1
+			} else {
+				missingPushDefault = s.draftPushDefault
+				options = append(options, missingPushDefault+" ("+i18n.Shared(lang, "desktop.gitTracking.state.remoteMissing")+")")
+				selected = len(options) - 1
 			}
 		}
 		previous := selected
-		autoLabel := i18n.SharedFormat(lang, "desktop.gitTracking.defaultPushAuto", map[string]string{
-			"effective": i18n.Shared(lang, "desktop.gitTracking.defaultPushAutoUpstream"),
-		})
 		ui.Part("pushDefault")
-		ui.Select(&selected, pullChoices(len(remotes)+1), func(i int) string {
-			if i == 0 {
-				return autoLabel
-			}
-			return remotes[i-1]
-		}).Label(i18n.Shared(lang, "desktop.gitTracking.defaultPush")).Disabled(busy || len(remotes) == 0).Width(240)
+		ui.Select(&selected, pullChoices(len(options)), func(i int) string {
+			return options[i]
+		}).Label(i18n.Shared(lang, "desktop.gitTracking.defaultPush")).Disabled(busy || (len(remotes) == 0 && missingPushDefault == "")).Width(240)
 		if selected != previous {
 			target := ""
-			if selected > 0 && selected-1 < len(remotes) {
+			switch {
+			case selected > 0 && selected-1 < len(remotes):
 				target = remotes[selected-1]
+			case missingPushDefault != "" && selected == len(options)-1:
+				target = missingPushDefault
 			}
 			s.draftPushDefault = target
 			s.writeErr = ""
@@ -207,7 +215,11 @@ func (a *App) drawGitTrackingList(p *project) {
 					if b.EffectivePushRemote == "" {
 						ui.Text(i18n.Shared(lang, "desktop.gitTracking.none")).Color(a.colors.Subtle).Ellipsis().Grow(1).MinWidth(0)
 					} else {
-						ui.Text(b.EffectivePushRemote).Color(a.colors.Text).Ellipsis().Grow(1).MinWidth(0)
+						tint := a.colors.Text
+						if !slices.Contains(s.overview.Remotes, b.EffectivePushRemote) {
+							tint = a.colors.Warning
+						}
+						ui.Text(b.EffectivePushRemote).Color(tint).Ellipsis().Grow(1).MinWidth(0)
 						if b.PushSource != "" {
 							tint := a.colors.Subtle
 							if b.PushSource == "branch" || b.PushSource == "default" {
@@ -323,25 +335,33 @@ func (a *App) drawGitTrackingInspector(p *project) {
 			})
 			remotes := s.overview.Remotes
 			draftRemote := s.draftPushRemote(b.Name)
+			autoLabel := a.gitTrackingPushAutoLabel(lang, s.overview, s.draftPushDefault, b)
+			options := make([]string, 0, len(remotes)+2)
+			options = append(options, autoLabel)
+			options = append(options, remotes...)
+			missingBranchPush := ""
 			selected := 0
 			if draftRemote != "" {
 				if idx := slices.Index(remotes, draftRemote); idx >= 0 {
 					selected = idx + 1
+				} else {
+					missingBranchPush = draftRemote
+					options = append(options, missingBranchPush+" ("+i18n.Shared(lang, "desktop.gitTracking.state.remoteMissing")+")")
+					selected = len(options) - 1
 				}
 			}
 			previous := selected
-			autoLabel := a.gitTrackingPushAutoLabel(lang, s.overview, s.draftPushDefault, b)
 			ui.Part("branchPushRemote")
-			ui.Select(&selected, pullChoices(len(remotes)+1), func(i int) string {
-				if i == 0 {
-					return autoLabel
-				}
-				return remotes[i-1]
-			}).Label(i18n.Shared(lang, "desktop.gitTracking.pushSection")).Disabled(busy || len(remotes) == 0).Grow(1)
+			ui.Select(&selected, pullChoices(len(options)), func(i int) string {
+				return options[i]
+			}).Label(i18n.Shared(lang, "desktop.gitTracking.pushSection")).Disabled(busy || (len(remotes) == 0 && missingBranchPush == "")).Grow(1)
 			if selected != previous {
 				target := ""
-				if selected > 0 && selected-1 < len(remotes) {
+				switch {
+				case selected > 0 && selected-1 < len(remotes):
 					target = remotes[selected-1]
+				case missingBranchPush != "" && selected == len(options)-1:
+					target = missingBranchPush
 				}
 				if s.draftPushRemotes == nil {
 					s.draftPushRemotes = make(map[string]string)

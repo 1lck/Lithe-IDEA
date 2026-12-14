@@ -124,3 +124,29 @@ func TestPreparedBulkEditRejectsChangedSavedBaselineAndKeepsNoOpOutOfUndo(t *tes
 		t.Fatal("identical replacement added undo or changed dirty state")
 	}
 }
+
+func TestViewStateIDAndRecordUndoCheckpoint(t *testing.T) {
+	v := newTestView(t, "keep\n")
+	initialID := v.StateID()
+	if initialID == 0 {
+		t.Fatal("expected non-zero initial StateID")
+	}
+
+	v.RecordUndoCheckpoint()
+	afterCheckpointID := v.StateID()
+	if afterCheckpointID == initialID {
+		t.Fatalf("RecordUndoCheckpoint did not advance StateID (%d)", afterCheckpointID)
+	}
+	if !v.Undo() {
+		t.Fatal("Undo() returned false after RecordUndoCheckpoint")
+	}
+	if got := v.StateID(); got != initialID {
+		t.Fatalf("after Undo StateID = %d, want %d", got, initialID)
+	}
+	if !v.Redo() {
+		t.Fatal("Redo() returned false after Undo")
+	}
+	if got := v.StateID(); got != afterCheckpointID {
+		t.Fatalf("after Redo StateID = %d, want %d", got, afterCheckpointID)
+	}
+}

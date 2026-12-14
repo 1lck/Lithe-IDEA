@@ -52,5 +52,6 @@ func (s *windowSessions) openDocumentTab(path string) {
 	a.startupFile = ""
 	s.list = append(s.list, a)
 	s.activate(a)
+	s.initAutoFetchChoices(a)
 	a.openStandaloneFile(path)
 }

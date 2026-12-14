@@ -243,3 +243,216 @@ func TestGitMergeStagedMarkersFallbackAndFailedRelayout(t *testing.T) {
 	h.clickNamed(h.shared("desktop.gitMerge.acceptAllTheirs"))
 	h.await("staged marker accepted", func() bool { return !s.applying && d.view.TextSnapshot().String() == "top\nright\nbottom\n" })
 }
+
+func openThreePaneCleanMerge(t *testing.T, root, name, raw, base, ours, theirs string) (*harness, *project, *document, *gitConflictSelection) {
+	t.Helper()
+	path := filepath.Join(root, name)
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	k := &operationConflictKernel{
+		testKernel: conflictTestKernel(root),
+		operation:  core.GitOperation{Kind: "merge", ConflictedPaths: []string{name}},
+		versions: map[string]core.GitConflictVersions{
+			name: {Base: strPtr(base), Ours: strPtr(ours), Theirs: strPtr(theirs)},
+		},
+	}
+	h := newHarnessWithLanguages(t, k, []string{"en-US"})
+	h.app.settings.DisableAutoSave = true
+	p := h.openCommit(root)
+	h.await("conflicted file", func() bool { return len(p.gitHistory.operation.ConflictedPaths) == 1 })
+	h.settleChain()
+	h.clickNamed(h.shared("desktop.gitConflicts.resolve"))
+	h.clickNamed(name)
+	h.await("three-pane clean layout", func() bool {
+		s := p.gitHistory.conflicts.selection
+		d := p.docs.byPath(path)
+		return s != nil && d != nil && s.merge.cleanActive() && s.merge.fresh(d)
+	})
+	d := p.docs.byPath(path)
+	s := p.gitHistory.conflicts.selection
+	return h, p, d, s
+}
+
+func TestGitMergeManualEditAndOpenInEditor(t *testing.T) {
+	base := "heading\norig\nend\n"
+	ours := "heading\nleft\nend\n"
+	theirs := "heading\nright\nend\n"
+	raw := "heading\n<<<<<<< ours\nleft\n=======\nright\n>>>>>>> theirs\nend\n"
+
+	t.Run("ManualEditEnablesSave", func(t *testing.T) {
+		h, _, _, s := openThreePaneCleanMerge(t, t.TempDir(), "merge.txt", raw, base, ours, theirs)
+		cv := s.merge.clean.view
+		if err := cv.ApplyEdits([]editorview.TextEdit{{
+			Range: editorview.Range{Start: 0, End: cv.TextSnapshot().Len()},
+			Text:  "heading\nmanual resolution\nend\n",
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		h.app.invalidator.Invalidate()
+		h.settle()
+		saveHit := h.pageHit(h.shared("ui.save"))
+		if saveHit.Disabled {
+			t.Fatalf("Save button disabled after manual edit in clean pane (unresolvedCount=%d, cleanDirty=%v)",
+				s.merge.unresolvedCount(), s.merge.cleanDirty)
+		}
+	})
+
+	t.Run("OpenInEditorAppliesUnsavedCleanEdits", func(t *testing.T) {
+		h, _, d, s := openThreePaneCleanMerge(t, t.TempDir(), "merge.txt", raw, base, ours, theirs)
+		h.settleChain()
+		h.clickNamed("Conflict 1 " + h.shared("desktop.gitMerge.acceptOurs"))
+		h.await("accepted ours", func() bool { return s.merge.unresolvedCount() == 0 && !s.applying })
+		h.settleChain()
+
+		h.clickNamed(h.shared("desktop.gitConflicts.openEditor"))
+		h.settleChain()
+		if got := d.view.TextSnapshot().String(); got != ours || strings.Contains(got, "<<<<<<<") {
+			t.Fatalf("Open in Editor did not apply clean merge edits: got=%q want=%q", got, ours)
+		}
+	})
+
+	t.Run("ApplyAndSaveRespectsDocumentConflicted", func(t *testing.T) {
+		h, p, d, s := openThreePaneCleanMerge(t, t.TempDir(), "merge.txt", raw, base, ours, theirs)
+		h.settleChain()
+		h.clickNamed("Conflict 1 " + h.shared("desktop.gitMerge.acceptOurs"))
+		h.await("accepted ours", func() bool { return s.merge.unresolvedCount() == 0 && !s.applying })
+		d.conflicted = true
+		before := d.view.TextSnapshot().String()
+		h.app.applyAndSaveGitMerge(p, d, s)
+		h.settle()
+		if got := d.view.TextSnapshot().String(); got != before {
+			t.Fatalf("applyAndSaveGitMerge overwrote d.view despite d.conflicted=true (got %q)", got)
+		}
+	})
+}
+
+func TestGitMergeManualEditAcrossBlockBoundary(t *testing.T) {
+	t.Run("EditSpanningBlockStart", func(t *testing.T) {
+		base := "head-line\norig0\nmid\norig1\nend\n"
+		ours := "head-line\nleft0\nmid\nleft1\nend\n"
+		theirs := "head-line\nright0\nmid\nright1\nend\n"
+		raw := "head-line\n<<<<<<< ours\nleft0\n=======\nright0\n>>>>>>> theirs\nmid\n<<<<<<< ours\nleft1\n=======\nright1\n>>>>>>> theirs\nend\n"
+
+		_, _, _, s := openThreePaneCleanMerge(t, t.TempDir(), "boundary.txt", raw, base, ours, theirs)
+		cv := s.merge.clean.view
+		b0Before := s.merge.blocks[0].resultBytes
+		delStart := strings.Index(cv.TextSnapshot().String(), "line\nor")
+		delEnd := delStart + len("line\nor")
+		if err := cv.ApplyEdits([]editorview.TextEdit{{
+			Range: editorview.Range{Start: delStart, End: delEnd},
+			Text:  "",
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		s.merge.syncGitMergeCleanState()
+		b0After := s.merge.blocks[0].resultBytes
+		if b0After[0] != delStart || b0After[1] != delStart+len("ig0\n") {
+			t.Fatalf("block[0].resultBytes after cross-boundary edit: before=%v after=%v",
+				b0Before, b0After)
+		}
+	})
+
+	t.Run("InsertAtEmptyBaseBlock", func(t *testing.T) {
+		base := "head\nend\n"
+		ours := "head\nleft\nend\n"
+		theirs := "head\nright\nend\n"
+		raw := "head\n<<<<<<< ours\nleft\n=======\nright\n>>>>>>> theirs\nend\n"
+
+		h, p, d, s := openThreePaneCleanMerge(t, t.TempDir(), "emptybase.txt", raw, base, ours, theirs)
+		cv := s.merge.clean.view
+		if s.merge.blocks[0].resultBytes != [2]int{5, 5} {
+			t.Fatalf("expected empty base block at [5, 5], got %v", s.merge.blocks[0].resultBytes)
+		}
+		if err := cv.ApplyEdits([]editorview.TextEdit{{
+			Range: editorview.Range{Start: 5, End: 5},
+			Text:  "typed\n",
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		s.merge.syncGitMergeCleanState()
+		h.app.acceptGitMerge(p, d, s, []int{0}, gitMergeOurs)
+		h.await("accept after typing at empty block", func() bool { return !s.applying })
+		got := cv.TextSnapshot().String()
+		if got != ours {
+			t.Fatalf("accepting ours after typing at empty block left typed text: got=%q want=%q", got, ours)
+		}
+	})
+}
+
+func TestGitMergeSnapshotUndoAndHorizontalScroll(t *testing.T) {
+	t.Run("UndoRestoresUnresolvedWhenAcceptedTextEqualsBaseText", func(t *testing.T) {
+		base := "keep\n"
+		ours := "keep\n"
+		theirs := "change\n"
+		raw := "<<<<<<< ours\nkeep\n=======\nchange\n>>>>>>> theirs\n"
+
+		h, p, d, s := openThreePaneCleanMerge(t, t.TempDir(), "samebase.txt", raw, base, ours, theirs)
+		cv := s.merge.clean.view
+		h.app.acceptGitMerge(p, d, s, []int{0}, gitMergeOurs)
+		h.await("accept identical to base", func() bool { return s.merge.unresolvedCount() == 0 && !s.applying })
+
+		if !cv.Undo() {
+			t.Fatalf("cv.Undo() returned false when accepted text equaled baseText")
+		}
+		s.merge.syncGitMergeCleanState()
+		if s.merge.unresolvedCount() != 1 {
+			t.Fatalf("after Undo, unresolvedCount = %d, want 1", s.merge.unresolvedCount())
+		}
+		if !cv.Redo() {
+			t.Fatalf("cv.Redo() returned false")
+		}
+		s.merge.syncGitMergeCleanState()
+		if s.merge.unresolvedCount() != 0 {
+			t.Fatalf("after Redo, unresolvedCount = %d, want 0", s.merge.unresolvedCount())
+		}
+	})
+
+	t.Run("SnapshotsKeyedByStateIDWithoutFullTextCopy", func(t *testing.T) {
+		base := "heading\n" + strings.Repeat("line\n", 100) + "orig\nend\n"
+		ours := "heading\n" + strings.Repeat("line\n", 100) + "left\nend\n"
+		theirs := "heading\n" + strings.Repeat("line\n", 100) + "right\nend\n"
+		raw := "heading\n" + strings.Repeat("line\n", 100) + "<<<<<<< ours\nleft\n=======\nright\n>>>>>>> theirs\nend\n"
+
+		_, _, _, s := openThreePaneCleanMerge(t, t.TempDir(), "mem.txt", raw, base, ours, theirs)
+		cv := s.merge.clean.view
+		for i := range 5 {
+			if err := cv.ApplyEdits([]editorview.TextEdit{{
+				Range: editorview.Range{Start: 0, End: 0},
+				Text:  string(rune('a' + i)),
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			s.merge.syncGitMergeCleanState()
+		}
+		if len(s.merge.snapshots) < 6 {
+			t.Fatalf("expected >= 6 snapshots recorded, got %d", len(s.merge.snapshots))
+		}
+		var _ map[uint64]gitMergeSnapshot = s.merge.snapshots
+	})
+
+	t.Run("HorizontalScrollDoesNotCrossBetweenSides", func(t *testing.T) {
+		longLeft := strings.Repeat("L", 300)
+		longRight := strings.Repeat("R", 300)
+		longBase := strings.Repeat("B", 300)
+		base := longBase + "\nend\n"
+		ours := longLeft + "\nend\n"
+		theirs := longRight + "\nend\n"
+		raw := "<<<<<<< ours\n" + longLeft + "\n=======\n" + longRight + "\n>>>>>>> theirs\nend\n"
+
+		h, _, d, s := openThreePaneCleanMerge(t, t.TempDir(), "hscroll.txt", raw, base, ours, theirs)
+		if err := h.driver.Resize(1000, 700); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+
+		m := &s.merge
+		m.ours.view.SetScrollOffset(120, 0)
+		h.app.syncGitMergeScroll(d, s, 400)
+		tx, _ := m.theirs.view.ScrollOffset()
+		cx, _ := m.clean.view.ScrollOffset()
+		if tx != 0 || cx != 0 {
+			t.Fatalf("scrolling ours horizontally affected other panes: theirs=%.1f clean=%.1f", tx, cx)
+		}
+	})
+}

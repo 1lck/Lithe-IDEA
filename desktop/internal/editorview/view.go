@@ -119,7 +119,8 @@ type snapshot struct {
 	scrollX, scroll float32
 	// widest is the view's widest at the time, no less than the widest line of text, so undo
 	// restores the scroll range without measuring the document again.
-	widest int
+	widest  int
+	stateID uint64
 }
 
 // editKind says how an edit merges with the one before it into one undo step.
@@ -142,7 +143,9 @@ type View struct {
 	dirty bool
 	// revision counts the changes to the text since the file was read, undo and redo
 	// included.
-	revision int
+	revision    int
+	stateID     uint64
+	nextStateID uint64
 	// readOnly makes every change a no-op; see SetReadOnly.
 	readOnly bool
 	// extra are the selections of the carets beyond the primary one (multicaret.go), in no
@@ -333,7 +336,7 @@ func New(cfg Config) *View {
 	// alive once edits have replaced it.
 	cfg.Content = Content{}
 	text := content.text
-	v := &View{cfg: cfg, text: text, saved: text, goal: -1, indentUnit: content.indent, widest: content.widest, font: DefaultFont()}
+	v := &View{cfg: cfg, text: text, saved: text, stateID: 1, nextStateID: 1, goal: -1, indentUnit: content.indent, widest: content.widest, font: DefaultFont()}
 	v.blame.clearHover()
 	content.rows.take(v)
 	if v.indentUnit == "" {
@@ -466,6 +469,34 @@ func (v *View) compare() {
 // Revision counts the changes made to the text since the file was read, undo and redo
 // included, so a failed save can be told apart from a later one.
 func (v *View) Revision() int { return v.revision }
+
+// StateID returns the monotonic identity of the view's current undo state.
+func (v *View) StateID() uint64 { return v.stateID }
+
+// RecordUndoCheckpoint pushes the current view state as an undoable step without altering text,
+// so host metadata transitions (such as resolving a conflict block whose chosen text matches the
+// current buffer text) can still be undone and redone.
+func (v *View) RecordUndoCheckpoint() {
+	if v.readOnly || v.preedit.Composing {
+		return
+	}
+	v.pushUndo(v.snapshot())
+	v.revision++
+	v.lastKind = editOther
+	if v.cfg.Notify != nil {
+		v.cfg.Notify()
+	}
+}
+
+func (v *View) pushUndo(s snapshot) {
+	v.undo = append(v.undo, s)
+	if len(v.undo) > undoLimit {
+		v.undo = v.undo[len(v.undo)-undoLimit:]
+	}
+	v.redo = v.redo[:0]
+	v.nextStateID++
+	v.stateID = v.nextStateID
+}
 
 // Text is the document's current content, and the rope it was taken from for MarkSaved.
 func (v *View) Text() ([]byte, rope.Rope) { return v.text.Bytes(), v.text }
@@ -613,13 +644,11 @@ func (v *View) replaceContent(content Content, fromDisk bool) bool {
 		change, changed = v.diskEdit(content)
 	}
 	if fromDisk {
-		v.undo = append(v.undo, v.snapshot())
-		if len(v.undo) > undoLimit {
-			v.undo = v.undo[len(v.undo)-undoLimit:]
-		}
-		v.redo = v.redo[:0]
+		v.pushUndo(v.snapshot())
 	} else {
 		v.undo, v.redo = nil, nil
+		v.nextStateID++
+		v.stateID = v.nextStateID
 	}
 	v.ClearInlayHints()
 	v.text = content.text
@@ -981,20 +1010,14 @@ func (v *View) edit(start, end int, text string, kind editKind) {
 		// unless a Vim command already opened its undo step (v.vim.grouped).
 		if !v.multiUndo && !v.vim.grouped && !v.remoteNoUndo {
 			v.multiUndo = true
-			v.undo = append(v.undo, v.multiBefore)
-			if len(v.undo) > undoLimit {
-				v.undo = v.undo[len(v.undo)-undoLimit:]
-			}
+			v.pushUndo(v.multiBefore)
 		}
 		merge = true
 	} else {
 		v.extra = nil
 	}
 	if !merge && !v.vim.grouped && !v.remoteNoUndo {
-		v.undo = append(v.undo, v.snapshot())
-		if len(v.undo) > undoLimit {
-			v.undo = v.undo[len(v.undo)-undoLimit:]
-		}
+		v.pushUndo(v.snapshot())
 	}
 	if v.vim.on {
 		v.vim.grouped = true
@@ -1099,7 +1122,7 @@ func (v *View) reportEdit(edit Edit) {
 
 // snapshot is the text and selection as they are now.
 func (v *View) snapshot() snapshot {
-	return snapshot{text: v.text, anchor: v.anchor, caret: v.caret, extra: slices.Clone(v.extra), scroll: v.scroll, scrollX: v.scrollX, widest: v.widest}
+	return snapshot{text: v.text, anchor: v.anchor, caret: v.caret, extra: slices.Clone(v.extra), scroll: v.scroll, scrollX: v.scrollX, widest: v.widest, stateID: v.stateID}
 }
 
 // restore makes s the view's text and selection. The texts of an undo step are versions of one
@@ -1119,6 +1142,7 @@ func (v *View) restore(s snapshot) {
 	firstLine, oldLast, oldCount := v.text.LineOf(start), v.text.LineOf(oldEnd), v.text.LineCount()
 	before := v.text
 	v.text = s.text
+	v.stateID = s.stateID
 	v.revision++
 	v.clearCursorHistory()
 	newLast := v.text.LineOf(newEnd)

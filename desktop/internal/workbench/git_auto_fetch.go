@@ -92,7 +92,9 @@ func (a *App) armAutoFetch(p *project) {
 				a.backgroundFailed("git_auto_fetch_plan", err)
 				return
 			}
-			a.autoFetchChoices = plan
+			for _, tab := range a.everyTab() {
+				tab.autoFetchChoices = plan
+			}
 			if plan.Paused {
 				return
 			}
@@ -195,6 +197,7 @@ func (a *App) runAutoFetch(p *project, repos []workspaceRepository) {
 			failed     []workspaceSyncFailure
 			authFailed error
 			cancelled  bool
+			succeeded  int
 		)
 		for _, repo := range repos {
 			repoCtx, repoCancel := context.WithTimeout(ctx, syncTimeout)
@@ -202,6 +205,7 @@ func (a *App) runAutoFetch(p *project, repos []workspaceRepository) {
 			repoCancel()
 			switch {
 			case err == nil:
+				succeeded++
 			case errors.Is(err, context.Canceled):
 				cancelled = true
 			case core.IsAuthenticationFailure(err):
@@ -236,7 +240,7 @@ func (a *App) runAutoFetch(p *project, repos []workspaceRepository) {
 			default:
 				f.failures = 0
 			}
-			if len(failed) < len(repos) {
+			if succeeded > 0 {
 				// Some references may have moved: the status and the open log follow them.
 				a.commonWritten(p)
 			}
@@ -248,20 +252,27 @@ func (a *App) runAutoFetch(p *project, repos []workspaceRepository) {
 // autoFetchSyncStarted cancels the background fetch in flight, for a sync the user started.
 func (a *App) autoFetchSyncStarted(p *project) {
 	if cancel := p.autoFetch.cancel; cancel != nil {
+		p.autoFetch.ended = time.Now()
 		cancel()
 	}
 }
 
-// autoFetchSyncEnded lifts the pause of the background fetch after a sync the user started
-// worked, since its credentials work again, and arms the next fetch.
+// autoFetchSyncEnded resets the background fetch clock after a sync the user started worked,
+// lifting any authentication pause, and arms the next fetch.
 func (a *App) autoFetchSyncEnded(p *project, err error) {
 	f := &p.autoFetch
-	if err != nil || !f.paused {
+	if err != nil {
 		return
 	}
-	f.paused, f.failures = false, 0
 	f.ended = time.Now()
-	a.armAutoFetch(p)
+	if f.paused {
+		f.paused, f.failures = false, 0
+		a.armAutoFetch(p)
+		return
+	}
+	if f.cancel == nil {
+		a.armAutoFetch(p)
+	}
 }
 
 // setGitAutoFetch stores the background fetch switch and its interval, in seconds with 0 for
@@ -298,7 +309,9 @@ func (a *App) loadAutoFetchChoices() {
 				a.backgroundFailed("git_auto_fetch_plan", err)
 				return
 			}
-			a.autoFetchChoices = plan
+			for _, tab := range a.everyTab() {
+				tab.autoFetchChoices = plan
+			}
 		}
 	})
 }

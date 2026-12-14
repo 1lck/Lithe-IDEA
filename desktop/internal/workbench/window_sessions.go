@@ -315,6 +315,18 @@ func (s *windowSessions) activate(a *App) {
 // openTab opens path in a new workbench of the window, in a tab after the others, and shows it.
 func (s *windowSessions) openTab(path string) { s.openTabWith(path, nil) }
 
+// initAutoFetchChoices seeds a newly created tab's auto-fetch interval choices from another tab
+// in the window, or loads them from Core if none have been loaded yet.
+func (s *windowSessions) initAutoFetchChoices(a *App) {
+	for _, tab := range s.list {
+		if len(tab.autoFetchChoices.Choices) > 0 {
+			a.autoFetchChoices = tab.autoFetchChoices
+			return
+		}
+	}
+	a.loadAutoFetchChoices()
+}
+
 // openTabWith opens path in a new tab as openTab does; prepare, when not nil, runs on the new
 // workbench before its project opens, so what it sets is there when the project is.
 func (s *windowSessions) openTabWith(path string, prepare func(*App)) {
@@ -323,6 +335,7 @@ func (s *windowSessions) openTabWith(path string, prepare func(*App)) {
 	s.list = append(s.list, a)
 	s.mu.Unlock()
 	s.activate(a)
+	s.initAutoFetchChoices(a)
 	a.reloadPluginLanguages()
 	if prepare != nil {
 		prepare(a)
@@ -342,6 +355,7 @@ func (s *windowSessions) openRemoteTab(from *App, target remoteTarget) {
 	s.list = append(s.list, a)
 	s.mu.Unlock()
 	s.activate(a)
+	s.initAutoFetchChoices(a)
 	a.reloadPluginLanguages()
 	a.openRemoteProject(target)
 }

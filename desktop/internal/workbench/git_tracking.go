@@ -144,7 +144,7 @@ func (a *App) openGitTrackingAt(p *project, repoRoot string, surface actionSurfa
 		}
 	}
 	*s = gitTrackingState{open: true, gen: gen, root: repos[selected].root, repos: repos, repo: selected}
-	a.loadGitTracking(p, pickBranch)
+	a.loadGitTracking(p, pickBranch, false)
 }
 
 // closeGitTracking closes the dialog, discarding any unapplied draft changes and invalidating
@@ -156,8 +156,9 @@ func (a *App) closeGitTracking(p *project) {
 	s.gen++
 }
 
-// loadGitTracking reads the repository's tracking overview and remote-tracking branches.
-func (a *App) loadGitTracking(p *project, pickBranch string) {
+// loadGitTracking reads the repository's tracking overview and remote-tracking branches. When
+// preserveDrafts is set, modified push drafts are kept across the reload.
+func (a *App) loadGitTracking(p *project, pickBranch string, preserveDrafts bool) {
 	kernel, ok := a.kernel.(gitTrackingKernel)
 	if !ok {
 		return
@@ -199,8 +200,32 @@ func (a *App) loadGitTracking(p *project, pickBranch string) {
 			if b, ok := s.selectedBranch(); ok {
 				prevName = b.Name
 			}
+			oldPushDefault := s.overview.PushDefault
+			hadDraftDefault := s.draftPushDefault != oldPushDefault
+			oldDraftDefault := s.draftPushDefault
+			oldBaseRemotes := make(map[string]string, len(s.overview.Branches))
+			for _, b := range s.overview.Branches {
+				oldBaseRemotes[b.Name] = b.PushRemote
+			}
+			oldDraftRemotes := s.draftPushRemotes
 			s.loadErr, s.overview, s.remoteRefs = "", overview, remoteRefs
-			s.resetDrafts()
+			if preserveDrafts {
+				if hadDraftDefault {
+					s.draftPushDefault = oldDraftDefault
+				} else {
+					s.draftPushDefault = overview.PushDefault
+				}
+				s.draftPushRemotes = make(map[string]string, len(overview.Branches))
+				for _, b := range overview.Branches {
+					draft := b.PushRemote
+					if oldDraft, ok := oldDraftRemotes[b.Name]; ok && oldDraft != oldBaseRemotes[b.Name] {
+						draft = oldDraft
+					}
+					s.draftPushRemotes[b.Name] = draft
+				}
+			} else {
+				s.resetDrafts()
+			}
 			target := pickBranch
 			if target == "" {
 				target = prevName
@@ -265,15 +290,23 @@ func (a *App) applyGitTrackingDrafts(p *project) {
 				}
 			}
 		}
+		pushDefaultWritten := false
+		writtenBranches := make(map[string]string)
 		if err == nil && !conflict {
 			if pushDefaultChanged {
 				err = kernel.GitSetPushDefault(ctx, root, wantPushDefault)
+				if err == nil {
+					pushDefaultWritten = true
+				}
 			}
 			for _, ch := range branchChanges {
 				if err != nil {
 					break
 				}
 				err = kernel.GitSetPushRemote(ctx, root, ch.name, ch.want)
+				if err == nil {
+					writtenBranches[ch.name] = ch.want
+				}
 			}
 		}
 		return func(a *App) {
@@ -288,16 +321,30 @@ func (a *App) applyGitTrackingDrafts(p *project) {
 			if conflict {
 				s.writeErr = i18n.Shared(a.language(), "desktop.gitTracking.conflict")
 				a.operationRejected("git_tracking_apply", "config_conflict")
-				a.loadGitTracking(p, "")
+				a.loadGitTracking(p, "", false)
 				return
 			}
 			if err != nil {
+				if pushDefaultWritten {
+					s.overview.PushDefault = wantPushDefault
+				}
+				for i := range s.overview.Branches {
+					if v, written := writtenBranches[s.overview.Branches[i].Name]; written {
+						s.overview.Branches[i].PushRemote = v
+					}
+				}
+				if pushDefaultWritten || len(writtenBranches) > 0 {
+					a.reloadGit(p)
+					if p.log.started {
+						a.loadLog(p)
+					}
+				}
 				// Preserve the user's draft on write failure so they can retry or adjust.
 				s.writeErr = reviewReason(err)
 				a.operationFailed("git_tracking_apply", p.logError(err))
 				return
 			}
-			a.loadGitTracking(p, "")
+			a.loadGitTracking(p, "", false)
 			a.reloadGit(p)
 			if p.log.started {
 				a.loadLog(p)
@@ -332,7 +379,7 @@ func (a *App) runGitTrackingWrite(p *project, action, op, pickBranch string, fn 
 				s.writeErr = reviewReason(err)
 				a.operationFailed(op, p.logError(err))
 			}
-			a.loadGitTracking(p, pickBranch)
+			a.loadGitTracking(p, pickBranch, true)
 			a.reloadGit(p)
 			if p.log.started {
 				a.loadLog(p)

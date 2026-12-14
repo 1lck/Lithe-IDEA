@@ -125,11 +125,7 @@ func (v *View) ApplyPreparedEdit(prepared PreparedEdit) bool {
 	if v.text.Same(prepared.after) {
 		return true
 	}
-	v.undo = append(v.undo, v.snapshot())
-	if len(v.undo) > undoLimit {
-		v.undo = v.undo[len(v.undo)-undoLimit:]
-	}
-	v.redo = v.redo[:0]
+	v.pushUndo(v.snapshot())
 	v.extra = nil
 	if !prepared.incremental {
 		v.ClearInlayHints()

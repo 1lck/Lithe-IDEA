@@ -139,7 +139,15 @@ func (a *App) drawCommitChecks(p *project, target commitTarget) {
 				a.commitOptionHeading(i18n.Shared(lang, "desktop.commitChecks.todoSection"))
 				a.commitFindingList("todos", len(r.todos), func(i int) {
 					f := r.todos[i]
-					location(f.Path, filepath.Join(target.root, filepath.FromSlash(f.Path)), f.Line, strings.TrimSpace(f.Text))
+					root := target.root
+					if i < len(r.todoRoots) && r.todoRoots[i] != "" {
+						root = r.todoRoots[i]
+					}
+					name := f.Path
+					if i < len(r.todoLabels) && r.todoLabels[i] != "" {
+						name = r.todoLabels[i] + "/" + name
+					}
+					location(name, filepath.Join(root, filepath.FromSlash(f.Path)), f.Line, strings.TrimSpace(f.Text))
 				})
 				if r.truncated {
 					ui.Text(i18n.Shared(lang, "desktop.commitChecks.todoTruncated")).Color(a.colors.Warning)

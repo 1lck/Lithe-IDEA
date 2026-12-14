@@ -1,9 +1,12 @@
 package workbench
 
 import (
+	"context"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -165,4 +168,173 @@ func TestGitTrackingNestedRepositoriesAndRemotesHandoff(t *testing.T) {
 	if !slices.Equal(s.overview.Remotes, []string{"origin"}) {
 		t.Fatalf("alpha remotes = %v", s.overview.Remotes)
 	}
+}
+
+type trackingMemoryKernel struct {
+	*testKernel
+	mu               sync.Mutex
+	remotes          []string
+	pushDefault      string
+	branchPushRemote map[string]string
+	upstream         map[string]string
+	failNextSetPush  bool
+}
+
+func (k *trackingMemoryKernel) GitTrackingOverview(context.Context, string) (core.GitTrackingOverview, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	up := k.upstream["main"]
+	pushRemote := k.branchPushRemote["main"]
+	effective := pushRemote
+	source := "branch"
+	if effective == "" && k.pushDefault != "" {
+		effective = k.pushDefault
+		source = "default"
+	}
+	if effective == "" {
+		effective = "origin"
+		source = "upstream"
+	}
+	return core.GitTrackingOverview{
+		Remotes:     slices.Clone(k.remotes),
+		PushDefault: k.pushDefault,
+		Branches: []core.GitTrackedBranch{{
+			Name:                "main",
+			Current:             true,
+			State:               "tracking",
+			UpstreamRemote:      "origin",
+			UpstreamBranch:      "main",
+			Upstream:            up,
+			PushRemote:          pushRemote,
+			EffectivePushRemote: effective,
+			PushSource:          source,
+		}},
+	}, nil
+}
+
+func (k *trackingMemoryKernel) GitReferences(context.Context, string) (core.GitReferences, error) {
+	return core.GitReferences{
+		References: []core.GitReference{
+			{Kind: "remote", ShortName: "origin/main", FullName: "refs/remotes/origin/main"},
+			{Kind: "remote", ShortName: "upstream/main", FullName: "refs/remotes/upstream/main"},
+		},
+	}, nil
+}
+
+func (k *trackingMemoryKernel) GitSetPushDefault(_ context.Context, _, remote string) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.pushDefault = remote
+	return nil
+}
+
+func (k *trackingMemoryKernel) GitSetPushRemote(_ context.Context, _, branch, remote string) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.failNextSetPush {
+		k.failNextSetPush = false
+		return errors.New("simulated git config lock failure")
+	}
+	if k.branchPushRemote == nil {
+		k.branchPushRemote = map[string]string{}
+	}
+	k.branchPushRemote[branch] = remote
+	return nil
+}
+
+func (k *trackingMemoryKernel) GitSetUpstream(_ context.Context, _ string, branch, upstream core.GitReference) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.upstream == nil {
+		k.upstream = map[string]string{}
+	}
+	k.upstream[branch.ShortName] = upstream.ShortName
+	return nil
+}
+
+func (k *trackingMemoryKernel) GitUnsetUpstream(_ context.Context, _ string, branch core.GitReference) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	delete(k.upstream, branch.ShortName)
+	return nil
+}
+
+func TestGitTrackingDraftPreservationPartialRetryAndMissingRemotes(t *testing.T) {
+	t.Run("PartialApplyFailureRetrySucceedsWithoutFalseConflict", func(t *testing.T) {
+		root := t.TempDir()
+		k := &trackingMemoryKernel{
+			testKernel:      conflictTestKernel(root),
+			remotes:         []string{"origin", "upstream"},
+			upstream:        map[string]string{"main": "origin/main"},
+			failNextSetPush: true,
+		}
+		h := newHarnessWithLanguages(t, k, []string{"en-US"})
+		p := h.openCommit(root)
+		s := &p.tracking
+		h.app.openGitTracking(p, surfacePalette, "")
+		h.await("tracking loaded", func() bool { return !s.loading })
+
+		s.draftPushDefault = "upstream"
+		s.draftPushRemotes["main"] = "origin"
+		h.app.applyGitTrackingDrafts(p)
+		h.await("first apply failed partway", func() bool { return !s.running })
+		if s.writeErr == "" {
+			t.Fatal("expected partial failure on first apply")
+		}
+
+		h.app.applyGitTrackingDrafts(p)
+		h.await("retry apply finished", func() bool { return !s.running && !s.loading })
+		if s.writeErr != "" {
+			t.Fatalf("retrying Apply after partial write failure failed with %q", s.writeErr)
+		}
+	})
+
+	t.Run("UpstreamWritePreservesUnappliedPushDrafts", func(t *testing.T) {
+		root := t.TempDir()
+		k := &trackingMemoryKernel{
+			testKernel: conflictTestKernel(root),
+			remotes:    []string{"origin", "upstream"},
+			upstream:   map[string]string{"main": "origin/main"},
+		}
+		h := newHarnessWithLanguages(t, k, []string{"en-US"})
+		p := h.openCommit(root)
+		s := &p.tracking
+		h.app.openGitTracking(p, surfacePalette, "")
+		h.await("tracking loaded", func() bool { return !s.loading })
+
+		s.draftPushDefault = "upstream"
+		s.draftPushRemotes["main"] = "upstream"
+		ref := core.GitReference{Kind: "remote", ShortName: "upstream/main", FullName: "refs/remotes/upstream/main"}
+		h.app.setGitTrackingUpstream(p, "main", &ref)
+		h.await("upstream updated", func() bool { return !s.running && !s.loading })
+
+		if s.draftPushDefault != "upstream" || s.draftPushRemotes["main"] != "upstream" {
+			t.Fatalf("changing upstream wiped unapplied push drafts: default=%q branch=%q",
+				s.draftPushDefault, s.draftPushRemotes["main"])
+		}
+	})
+
+	t.Run("DeletedPushRemoteShownInSelects", func(t *testing.T) {
+		root := t.TempDir()
+		k := &trackingMemoryKernel{
+			testKernel:       conflictTestKernel(root),
+			remotes:          []string{"origin"},
+			pushDefault:      "deleted-remote",
+			branchPushRemote: map[string]string{"main": "deleted-remote"},
+			upstream:         map[string]string{"main": "origin/main"},
+		}
+		h := newHarnessWithLanguages(t, k, []string{"en-US"})
+		p := h.openCommit(root)
+		s := &p.tracking
+		h.app.openGitTracking(p, surfacePalette, "")
+		h.await("tracking loaded", func() bool { return !s.loading })
+		h.settle()
+
+		pushDefaultHit := h.pageHit(h.shared("desktop.gitTracking.defaultPush"))
+		branchPushHit := h.pageHit(h.shared("desktop.gitTracking.pushSection"))
+		if !strings.Contains(pushDefaultHit.Value, "deleted-remote") || !strings.Contains(branchPushHit.Value, "deleted-remote") {
+			t.Fatalf("deleted push remote not shown in selects: pushDefault=%q, branchPush=%q",
+				pushDefaultHit.Value, branchPushHit.Value)
+		}
+	})
 }
