@@ -44,7 +44,7 @@
     },
     {
       "id": "desktop.toolDownloads.locationManaged",
-      "description": "Where a managed download is installed",
+      "description": "The location choice that installs into the plugin data folder",
       "platforms": [
         "desktop"
       ]
@@ -83,6 +83,34 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.toolDownloads.locationPlaceholder",
+      "description": "Placeholder of the required installation location",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolDownloads.locationOptions",
+      "description": "Accessible name of the button listing location choices",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolDownloads.locationHelp",
+      "description": "Explains the two kinds of installation location",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolDownloads.locationInvalid",
+      "description": "The entered location is not an absolute path",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -92,12 +120,16 @@
       "desktop.toolDownloads.version": "Version",
       "desktop.toolDownloads.vendor": "Vendor",
       "desktop.toolDownloads.location": "Location",
-      "desktop.toolDownloads.locationManaged": "Managed by Lithe, in the plugin's data folder",
+      "desktop.toolDownloads.locationManaged": "Managed with the plugin",
       "desktop.toolDownloads.download": "Download",
       "desktop.toolDownloads.help": "Lithe installs each version separately on this machine and runs its version check. To switch, select the installation and click Apply.",
       "desktop.toolDownloads.changed": "The available versions changed. Refresh and review the download again.",
       "desktop.toolDownloads.mismatch": "The tool reported a different version. The installation was not published.",
-      "desktop.toolDownloads.failed": "Download or archive verification failed. Check the source and try again."
+      "desktop.toolDownloads.failed": "Download or archive verification failed. Check the source and try again.",
+      "desktop.toolDownloads.locationPlaceholder": "Choose or enter an installation folder",
+      "desktop.toolDownloads.locationOptions": "Location choices",
+      "desktop.toolDownloads.locationHelp": "Required. Managed with the plugin installs into the plugin's data folder and is removed with the plugin. A folder you enter must be new or empty; after the download it is added to the choices and selected, and Apply keeps it.",
+      "desktop.toolDownloads.locationInvalid": "Enter an absolute path, or choose Managed with the plugin."
     },
     "zh-CN": {
       "desktop.toolDownloads.open": "下载 {tool}…",
@@ -105,12 +137,16 @@
       "desktop.toolDownloads.version": "版本",
       "desktop.toolDownloads.vendor": "供应商",
       "desktop.toolDownloads.location": "位置",
-      "desktop.toolDownloads.locationManaged": "由 Lithe 管理，位于插件数据目录",
+      "desktop.toolDownloads.locationManaged": "随插件管理",
       "desktop.toolDownloads.download": "下载",
       "desktop.toolDownloads.help": "Lithe 会在本机独立安装每个版本并运行版本检查。需要切换时，请选择安装目录并点击“应用”。",
       "desktop.toolDownloads.changed": "可用版本已更改，请刷新并重新确认下载。",
       "desktop.toolDownloads.mismatch": "工具报告的版本与所选版本不符，未安装。",
-      "desktop.toolDownloads.failed": "下载或归档校验失败，请检查来源后重试。"
+      "desktop.toolDownloads.failed": "下载或归档校验失败，请检查来源后重试。",
+      "desktop.toolDownloads.locationPlaceholder": "选择或输入安装目录",
+      "desktop.toolDownloads.locationOptions": "位置选项",
+      "desktop.toolDownloads.locationHelp": "必填。“随插件管理”安装在插件数据目录，卸载插件时一并删除。自己填写的目录须不存在或为空，下载完成后加入候选并选中，点击“应用”后保存。",
+      "desktop.toolDownloads.locationInvalid": "请填写绝对路径，或选择“随插件管理”。"
     }
   }
 }

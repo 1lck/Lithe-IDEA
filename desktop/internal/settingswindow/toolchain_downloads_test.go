@@ -2,6 +2,8 @@ package settingswindow
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -93,9 +95,18 @@ func TestToolchainDownloadDialogChoosesReleaseAndVendor(t *testing.T) {
 	d.until("the second vendor's archive and checksum", func() bool {
 		return d.wrapped(offers[1].URL) && d.wrapped(strings.Repeat("a1", 32))
 	})
+	// The location is required: nothing downloads until one is chosen.
+	d.click(download)
+	d.pump()
+	if loader.prepared.Load() || w.toolchains.preparingRuntime {
+		t.Fatal("downloaded without a location")
+	}
+	d.click(en("desktop.toolDownloads.locationOptions"))
+	d.click(en("desktop.toolDownloads.locationManaged"))
+	d.until("managed location chosen", func() bool { return w.toolchains.review != nil && w.toolchains.review.managed })
 	d.click(download)
 	d.until("installed version listed", func() bool { return !w.toolchains.preparingRuntime && d.has("/managed/compiler-3") })
-	if choice := loader.choice.Load(); choice == nil || choice.Approval != "review-beta-3" || w.toolchains.current().wanted(fixtureTool) != "/fixture/compiler" {
+	if choice := loader.choice.Load(); choice == nil || choice.Approval != "review-beta-3" || choice.Target != "" || w.toolchains.current().wanted(fixtureTool) != "/fixture/compiler" {
 		t.Fatalf("download did not preserve the current selection: %+v", choice)
 	}
 	d.chooseToolchain("/managed/compiler-3")
@@ -110,5 +121,55 @@ func TestToolchainDownloadDialogChoosesReleaseAndVendor(t *testing.T) {
 		}
 	default:
 		t.Fatal("no applied pin")
+	}
+}
+
+func TestToolchainDownloadIntoChosenFolderAddsAndChoosesIt(t *testing.T) {
+	loader := downloadLoader()
+	w, d := toolchainWindow(t, loader)
+	open := i18n.SharedFormat(i18n.English, "desktop.toolDownloads.open", map[string]string{"tool": toolchainName(&loader.snapshot.Tools[0])})
+	download := en("desktop.toolDownloads.download")
+	d.click(open)
+	d.until("dialog", func() bool { return d.has(download) })
+	d.click(en("desktop.toolDownloads.location"))
+	d.typeText("relative/folder")
+	d.until("relative folder refused", func() bool { return d.wrapped(en("desktop.toolDownloads.locationInvalid")) })
+	d.click(download)
+	d.pump()
+	if loader.prepared.Load() {
+		t.Fatal("downloaded into a relative folder")
+	}
+	w.toolchains.review.location = ""
+	d.pump()
+	d.click(en("desktop.toolDownloads.location"))
+	d.typeText("/opt/tools/alpha")
+	d.until("absolute folder accepted", func() bool {
+		return w.toolchains.review.location == "/opt/tools/alpha" && !d.wrapped(en("desktop.toolDownloads.locationInvalid"))
+	})
+	d.pump()
+	d.click(download)
+	d.pump()
+	d.until("the folder is checked and chosen", func() bool {
+		return !w.toolchains.busy() && w.toolchains.current().wanted(fixtureTool) == "/opt/tools/alpha"
+	})
+	if choice := loader.choice.Load(); choice == nil || choice.Target != "/opt/tools/alpha" || choice.Approval != "review-alpha-3" {
+		t.Fatalf("choice = %+v", choice)
+	}
+}
+
+func TestToolDownloadTargetAndFolder(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip(err)
+	}
+	for input, want := range map[string]string{"": "", "relative": "", " /opt/jdk/ ": "/opt/jdk", "~/jdks/a": filepath.Join(home, "jdks", "a")} {
+		got, ok := toolDownloadTarget(input)
+		if got != want || ok != (want != "") {
+			t.Errorf("target(%q) = %q, %v", input, got, ok)
+		}
+	}
+	choice := toolchain.Download{ToolDownload: core.ToolDownload{Vendor: "Microsoft Build of OpenJDK", ManagedRuntimeDependency: core.ManagedRuntimeDependency{Version: "21.0.13.1"}}}
+	if got := toolDownloadFolder(&choice); got != "microsoft-build-of-openjdk-21.0.13.1" {
+		t.Errorf("folder = %q", got)
 	}
 }

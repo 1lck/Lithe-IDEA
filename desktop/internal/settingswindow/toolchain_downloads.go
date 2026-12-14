@@ -2,11 +2,15 @@ package settingswindow
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -39,6 +43,49 @@ type toolDownloadReview struct {
 	releases []toolDownloadLine
 	release  int
 	vendor   int
+	// location is the required field: empty until the user enters a folder or picks
+	// Managed with the plugin, which managed marks while the field still shows its words.
+	location string
+	managed  bool
+	menu     bool
+	// parent is the folder the user browsed to; the field then follows the chosen build's
+	// folder name in it until the user edits the field.
+	parent, suggested string
+}
+
+// toolDownloadFolder names a build's folder inside a browsed parent, like
+// eclipse-temurin-21.0.13.1.
+func toolDownloadFolder(choice *toolchain.Download) string {
+	vendor := choice.Vendor
+	if vendor == "" {
+		vendor = choice.ID
+	}
+	var name strings.Builder
+	for _, r := range strings.ToLower(vendor + "-" + choice.Version) {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == '_' {
+			name.WriteRune(r)
+		} else if !strings.HasSuffix(name.String(), "-") {
+			name.WriteRune('-')
+		}
+	}
+	return strings.Trim(name.String(), "-")
+}
+
+// toolDownloadTarget is the absolute folder the field names, with a leading ~ for the home
+// folder; ok is false for an empty or relative entry.
+func toolDownloadTarget(location string) (string, bool) {
+	location = strings.TrimSpace(location)
+	if location == "~" || strings.HasPrefix(location, "~/") || strings.HasPrefix(location, "~"+string(filepath.Separator)) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", false
+		}
+		location = filepath.Join(home, location[1:])
+	}
+	if location == "" || !filepath.IsAbs(location) {
+		return "", false
+	}
+	return filepath.Clean(location), true
 }
 
 // toolDownloadLine is one release line: the indexes into the tool's downloads that share it.
@@ -109,6 +156,12 @@ func (w *window) toolDownloadModal() {
 	line := &r.releases[r.release]
 	r.vendor = min(max(r.vendor, 0), len(line.downloads)-1)
 	choice := r.tool.Downloads[line.downloads[r.vendor]]
+	if r.parent != "" && r.location == r.suggested {
+		r.location = filepath.Join(r.parent, toolDownloadFolder(&choice))
+		r.suggested = r.location
+	}
+	managedWords := i18n.Shared(language, "desktop.toolDownloads.locationManaged")
+	var target string
 	var cancelled, confirmed bool
 	title := i18n.SharedFormat(language, "desktop.toolDownloads.title", map[string]string{"tool": toolchainName(&r.tool)})
 	closed := ui.Modal(&r.open, title, ui.ModalSpec{Width: 520, Description: choice.PluginID}, func() {
@@ -144,12 +197,13 @@ func (w *window) toolDownloadModal() {
 				}).FillWidth().Label(vendorLabel)
 			})
 			field(i18n.Shared(language, "desktop.toolDownloads.location"), func() {
-				location := i18n.Shared(language, "desktop.toolDownloads.locationManaged")
-				if choice.InstalledHome != "" {
-					location = choice.InstalledHome
-				}
-				ui.Text(location).FontSize(13).Color(w.pal.text).Shrink(1).Ellipsis()
+				w.toolDownloadLocation(language, r, &choice)
 			})
+			if !r.managed && strings.TrimSpace(r.location) != "" {
+				if _, ok := toolDownloadTarget(r.location); !ok {
+					ui.Wrap(i18n.Shared(language, "desktop.toolDownloads.locationInvalid")).FontSize(12).Color(w.pal.warning)
+				}
+			}
 			ui.Wrap(i18n.Shared(language, "desktop.plugins.commandInstallDownloadNetwork") + " " + i18n.Shared(language, "desktop.toolDownloads.help")).FontSize(12).Color(w.pal.muted)
 			ui.Column().FillWidth().Gap(2).Pad(8).Radius(6).Background(w.pal.card).Stroke(1, w.pal.line).Children(func() {
 				ui.Wrap(choice.URL).Mono().FontSize(11).Color(w.pal.text)
@@ -165,14 +219,79 @@ func (w *window) toolDownloadModal() {
 		if choice.InstalledHome != "" {
 			label = i18n.Shared(language, "desktop.toolchains.verifyRuntime")
 		}
-		confirmed = ui.Button(label).Primary().Disabled(t.busy()).Clicked()
+		// The footer is declared after the field, so it sees this frame's edit.
+		if r.managed && r.location != managedWords {
+			r.managed = false
+		}
+		located := false
+		target, located = toolDownloadTarget(r.location)
+		ready := r.managed || located
+		confirmed = ui.Button(label).Primary().Disabled(t.busy() || !ready).Clicked() && ready
 	})
 	if closed || cancelled || confirmed {
 		ui.After(func() {
 			t.review = nil
 			if confirmed && r.scope == t.current() && r.scope.revision == r.revision {
+				if !r.managed {
+					choice.Target = target
+				}
 				t.beginPrepareRuntime(r.tool, &choice)
 			}
 		})
+	}
+}
+
+// toolDownloadLocation is the required location field: a folder the user types or browses
+// to, or, from the field's menu, Managed with the plugin.
+func (w *window) toolDownloadLocation(language i18n.Language, r *toolDownloadReview, choice *toolchain.Download) {
+	b := &w.bp
+	managed := i18n.Shared(language, "desktop.toolDownloads.locationManaged")
+	label := i18n.Shared(language, "desktop.toolDownloads.location")
+	ui.Row().FillWidth().MinWidth(0).Gap(6).Items(ui.Center).Children(func() {
+		var anchor ui.Box
+		anchor = ui.Row().Grow(1).Shrink(1).MinWidth(0).Height(28).PadSides(0, 2, 0, 8).Gap(4).Items(ui.Center).Radius(6).Border(1, b.line).Background(b.surface).Children(func() {
+			ui.Part("field")
+			ui.TextFieldBase(&r.location, label, i18n.Shared(language, "desktop.toolDownloads.locationPlaceholder")).Grow(1).Shrink(1).MinWidth(0).FillHeight().FontSize(13).Color(b.text)
+			ui.Part("options")
+			options := i18n.Shared(language, "desktop.toolDownloads.locationOptions")
+			button := ui.ButtonBase(options).Size(24, 24).Shrink(0).Radius(5).Center().Hover(ui.Look{}.Background(b.hover)).Tooltip(options)
+			if button.Clicked() {
+				r.menu = !r.menu
+			}
+			button.Children(func() { ui.Icon(icons.ChevronDown).Size(12, 12).Color(b.sub) })
+		})
+		ui.Menu(anchor, &r.menu, func(menu *ui.MenuItems) {
+			if menu.Item(managed).Checked(r.managed).Clicked() {
+				r.location, r.managed, r.parent, r.suggested = managed, true, "", ""
+			}
+		})
+		ui.Part("browse")
+		if w.button(buttonSmall, i18n.Shared(language, "desktop.pluginSettings.browse"), false) {
+			folder := toolDownloadFolder(choice)
+			// The native picker runs a modal message loop on Windows, so it must run after paint.
+			ui.After(func() { w.pickToolDownloadParent(r, folder, label) })
+		}
+		ui.Part("help")
+		w.infoButton(i18n.Shared(language, "desktop.toolDownloads.locationHelp"))
+	})
+}
+
+// pickToolDownloadParent fills the field with the chosen build's folder inside the folder
+// the user picks.
+func (w *window) pickToolDownloadParent(r *toolDownloadReview, folder, title string) {
+	defer w.inv.Invalidate()
+	path, err := app.OpenDirectory(app.OpenDirectoryOptions{Title: title})
+	// log-exempt: 用户取消：关闭目录选择器不修改下载位置。
+	if errors.Is(err, app.ErrCanceled) {
+		return
+	}
+	if err != nil {
+		w.toolchains.failed = err
+		return
+	}
+	if path != "" && w.toolchains.review == r {
+		r.parent, r.managed = path, false
+		r.location = filepath.Join(path, folder)
+		r.suggested = r.location
 	}
 }

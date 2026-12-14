@@ -528,7 +528,15 @@ func (s *Service) installToolDownload(ctx context.Context, manifest json.RawMess
 		return err
 	}
 	manager := pluginruntime.Manager{Root: filepath.Join(pluginpkg.StateRoot(s.Root, choice.PluginID), "runtimes"), Downloader: s.RuntimeDownloader}
-	_, err = manager.Prepare(ctx, runtimeArtifact(dependency), func(ctx context.Context, staged pluginruntime.Installation) error {
+	install := manager.Prepare
+	if choice.Target != "" {
+		// A chosen directory is the user's: the archive is still verified and cached with the
+		// plugin, but the installation lands where they asked and is not recorded as managed.
+		install = func(ctx context.Context, artifact pluginruntime.Artifact, validate func(context.Context, pluginruntime.Installation) error, progress func(pluginruntime.Progress)) (pluginruntime.Installation, error) {
+			return manager.InstallTo(ctx, artifact, choice.Target, validate, progress)
+		}
+	}
+	_, err = install(ctx, runtimeArtifact(dependency), func(ctx context.Context, staged pluginruntime.Installation) error {
 		info, err := os.Stat(staged.Executable)
 		if err != nil {
 			return err
