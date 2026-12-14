@@ -945,8 +945,8 @@ func (a *App) drawLogList(p *project) {
 		v.columns.listDraw = func(d *ui.DrawContext) { v.columns.listX = d.Rect.X }
 	}
 	var area ui.Box
-	// The edges of the columns lie over the list, in a stack with it.
-	ui.Stack().Grow(1).FillWidth().MinHeight(0).Draw(v.columns.listDraw).Children(func() {
+	// Size the stack to the remaining viewport, not the full height of the commit history.
+	ui.Stack().Fill().MinHeight(0).Draw(v.columns.listDraw).Children(func() {
 		ui.Part("commits")
 		area = ui.List(&v.commits, total, func(row ui.ListRow) {
 			if row.Index == focusRow {
@@ -961,7 +961,9 @@ func (a *App) drawLogList(p *project) {
 			a.selectCommit(p, rows[i].CommitHash)
 		}
 	}
-	if s := area.ScrollState(); l.hasMore && s.Content > 0 && s.Offset+s.Viewport >= s.Content-logLoadMoreMargin {
+	// ScrollState.Content still describes the previous layout when a page arrives.
+	// Use the current list's end so the old footer cannot trigger another read.
+	if s := area.ScrollState(); l.hasMore && s.Viewport > 0 && s.Offset+s.Viewport >= v.commits.RowOffset(total)-logLoadMoreMargin {
 		// Viva repaints after delivering the click. Let the footer's click handler
 		// start a page with its user operation before automatic paging runs again.
 		if _, clicking := ui.Canvas().ClickTarget(); !clicking {
