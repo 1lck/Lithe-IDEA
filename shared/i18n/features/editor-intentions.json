@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {"id": "desktop.intentions.quickFix", "description": "Request fixes for diagnostics at the caret or selection", "platforms": ["desktop"]},
+    {"id": "desktop.intentions.refactor", "description": "Request refactorings for the selection or caret", "platforms": ["desktop"]},
+    {"id": "desktop.intentions.source", "description": "Request available source actions, including code generation", "platforms": ["desktop"]},
+    {"id": "desktop.intentions.organizeImports", "description": "Choose an organize-imports edit from the language server", "platforms": ["desktop"]}
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.intentions.quickFix": "Quick Fix…",
+      "desktop.intentions.refactor": "Refactor…",
+      "desktop.intentions.source": "Source Actions & Generation…",
+      "desktop.intentions.organizeImports": "Organize Imports…"
+    },
+    "zh-CN": {
+      "desktop.intentions.quickFix": "快速修复…",
+      "desktop.intentions.refactor": "重构…",
+      "desktop.intentions.source": "源码操作与生成…",
+      "desktop.intentions.organizeImports": "整理导入…"
+    }
+  }
+}

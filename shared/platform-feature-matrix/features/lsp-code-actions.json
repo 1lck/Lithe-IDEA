@@ -4,12 +4,14 @@
   "group": "语言服务",
   "capability": "展示语言服务提供的代码操作和快速修复，并应用所选修改",
   "owner": "Editor / Language Tooling",
-  "verification": "用合成语言服务返回快速修复、延迟解析和命令操作，选择后检查文本编辑、磁盘变更和命令执行顺序；编辑或关闭文档后迟到结果不得生效，失败应提示。",
+  "verification": "用合成语言服务返回快速修复、延迟解析和命令操作，选择后检查文本编辑、磁盘变更和命令执行顺序；编辑或关闭文档后迟到结果不得生效，失败应提示。右键代码子菜单仅按声明展示快速修复、重构、源码操作与生成、整理导入，检查选区和 only 参数，过滤缺失目标后按 Enter 应用。",
   "notes": "可用操作取决于语言服务声明；宿主负责选择界面、编辑保护和生命周期。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/workbench/editor_menu.go",
+      "desktop/internal/workbench/editor_intentions_test.go",
       "desktop/internal/workbench/pluginsemantics_codeactions.go",
       "desktop/internal/workbench/lsp_actions_test.go",
       "desktop/internal/core/plugin_semantics.go"
@@ -19,6 +21,8 @@
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/workbench/editor_menu.go",
+      "desktop/internal/workbench/editor_intentions_test.go",
       "desktop/internal/workbench/pluginsemantics_codeactions.go",
       "desktop/internal/workbench/lsp_actions_test.go",
       "desktop/internal/core/plugin_semantics.go"
@@ -28,6 +32,8 @@
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/workbench/editor_menu.go",
+      "desktop/internal/workbench/editor_intentions_test.go",
       "desktop/internal/workbench/pluginsemantics_codeactions.go",
       "desktop/internal/workbench/lsp_actions_test.go",
       "desktop/internal/core/plugin_semantics.go"

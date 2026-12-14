@@ -381,6 +381,8 @@ type toolchainState struct {
 	runtimeScope     string
 	runtimeSnapshot  toolchain.Snapshot
 	runtimeTool      toolchain.Tool
+	runtimeChoice    *toolchain.Download
+	review           *toolDownloadReview
 	preparingRuntime bool
 	runtimeProgress  atomic.Pointer[pluginruntime.Progress]
 	invalidate       func()
@@ -453,7 +455,7 @@ func newToolchainState(loader ToolchainLoader) *toolchainState {
 	}
 	if preparer, ok := loader.(ToolchainRuntimePreparer); ok {
 		t.runtimeEffect = ui.NewEffect[toolchain.Snapshot, int](func(ctx context.Context) (toolchain.Snapshot, error) {
-			return preparer.PrepareRuntime(ctx, t.runtimeScope, t.runtimeSnapshot, t.runtimeTool, func(progress pluginruntime.Progress) {
+			return preparer.PrepareRuntime(ctx, t.runtimeScope, t.runtimeSnapshot, t.runtimeTool, t.runtimeChoice, func(progress pluginruntime.Progress) {
 				t.runtimeProgress.Store(&progress)
 				if t.invalidate != nil {
 					t.invalidate()
@@ -584,11 +586,12 @@ func (t *toolchainState) beginTrust(trusted bool) {
 	t.trusting, t.failed = true, nil
 }
 
-func (t *toolchainState) beginPrepareRuntime(tool toolchain.Tool) {
+func (t *toolchainState) beginPrepareRuntime(tool toolchain.Tool, choice *toolchain.Download) {
 	scope := t.current()
-	if t.runtimeEffect == nil || t.busy() || scope == nil || !scope.loaded || !tool.ManagedRuntime {
+	if t.runtimeEffect == nil || t.busy() || scope == nil || !scope.loaded || (choice == nil && !tool.ManagedRuntime) {
 		return
 	}
+	t.runtimeChoice = choice
 	t.runtimeScope, t.runtimeSnapshot, t.runtimeTool = scope.name, scope.snapshot, tool
 	t.runtimeProgress.Store(nil)
 	t.runtimeKey++
@@ -669,6 +672,9 @@ func (t *toolchainState) take() (saveFailed error) {
 			t.preparingRuntime = false
 			t.runtimeProgress.Store(nil)
 			if err != nil {
+				if t.runtimeChoice != nil {
+					err = &toolDownloadError{err}
+				}
 				t.failed = err
 			} else {
 				if scope := t.scopes[t.runtimeScope]; scope != nil {
@@ -931,6 +937,10 @@ func toolchainTerms(scope *toolchainScope, tool toolchain.Tool) []string {
 		add(pin.Version)
 		add(pin.Home)
 	}
+	for _, choice := range tool.Downloads {
+		add(choice.Version)
+		add(choice.ID)
+	}
 	for _, installation := range tool.Installations {
 		add(installation.Version)
 		add(installation.Home)
@@ -1078,6 +1088,11 @@ func (t *toolchainState) options(language i18n.Language, scope *toolchainScope, 
 }
 
 func toolchainInstallationSource(language i18n.Language, tool *toolchain.Tool, home, provider string) string {
+	for _, choice := range tool.Downloads {
+		if home != "" && choice.InstalledHome == home {
+			return choice.ID
+		}
+	}
 	if provider == "host:managed" || slices.Contains(tool.ManagedRuntimeHomes, home) {
 		return toolchainSourceLabel(language, "host:managed")
 	}
@@ -1115,6 +1130,10 @@ func toolchainFailureMessage(language i18n.Language, err error) string {
 	}
 	if errors.Is(err, toolchain.ErrPinConflict) {
 		return i18n.Shared(language, "desktop.toolchains.sourceChanged")
+	}
+	var download *toolDownloadError
+	if errors.As(err, &download) {
+		return download.message(language)
 	}
 	var rejection *core.MarketplaceRejection
 	if errors.As(err, &rejection) && rejection.Code == "plugin.toolchain.rootLocation" {
