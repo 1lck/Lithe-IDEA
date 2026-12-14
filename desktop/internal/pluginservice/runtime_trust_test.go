@@ -343,10 +343,8 @@ func TestManagedRuntimeBoundToolDoesNotRetainWorkspaceSymlink(t *testing.T) {
 	}
 }
 
-func TestManagedToolchainFactsFeedToolchainResolutionWithoutStartingBackend(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	manifest, packageRoot := runtimeToolFixture(t)
+func runtimeProbeArchive(t *testing.T, packageRoot string) []byte {
+	t.Helper()
 	resolverBytes, err := os.ReadFile(filepath.Join(packageRoot, "bin", "resolver"))
 	if err != nil {
 		t.Fatal(err)
@@ -374,7 +372,79 @@ func TestManagedToolchainFactsFeedToolchainResolutionWithoutStartingBackend(t *t
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	archiveBytes := archiveBuf.Bytes()
+	return archiveBuf.Bytes()
+}
+
+func TestToolDownloadOfflineRetryAndReuse(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancel()
+	raw, root := runtimeToolFixture(t)
+	archive := runtimeProbeArchive(t, root)
+	var value map[string]any
+	if err := json.Unmarshal(raw, &value); err != nil {
+		t.Fatal(err)
+	}
+	value["toolDefinitions"].([]any)[0].(map[string]any)["version"].(map[string]any)["arguments"] = []string{"--version-readonly"}
+	managed := value["managedRuntimes"].(map[string]any)
+	server := managed["dependencies"].([]any)[0].(map[string]any)
+	delete(server, "tool")
+	delete(server["artifacts"].([]any)[0].(map[string]any), "executable")
+	artifact := map[string]any{"os": toolchain.PlatformName(runtime.GOOS), "arch": core.PluginArchitecture(), "archive": "zip", "url": "https://runtimes.example.test/optional.zip", "sha256": fmt.Sprintf("%x", sha256.Sum256(archive)), "executable": "bin/" + runtimeFixtureCommand()}
+	managed["toolDownloads"] = []any{map[string]any{"id": "optional", "version": "1.0", "tool": runtimeFixtureTool, "artifacts": []any{artifact}}}
+	manifest, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, kernel, _ := runtimeTrustService(t, "")
+	if _, err := kernel.PlanManagedRuntimes(ctx, manifest, ArchivePlatform()); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	service.RuntimeDownloader = marketplace.NewArchiveDownloader(&http.Client{Transport: runtimeTransport(func(request *http.Request) (*http.Response, error) {
+		calls++
+		if calls != 2 || request.URL.Path != "/optional.zip" {
+			return nil, errors.New("offline")
+		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(archive)), ContentLength: int64(len(archive)), Request: request}, nil
+	})})
+	inspect := func() toolchain.Download {
+		t.Helper()
+		offers := make(map[string][]toolchain.Download)
+		homes, _, _ := service.ManagedToolchainFacts(ctx, []json.RawMessage{manifest}, offers)
+		if len(homes) != 0 || len(offers[runtimeFixtureTool]) != 1 {
+			t.Fatalf("unexpected automatic homes or offers: %v, %v", homes, offers)
+		}
+		return offers[runtimeFixtureTool][0]
+	}
+	choice := inspect()
+	choice.URL = "https://example.invalid/unreviewed.zip"
+	changed := bytes.Replace(manifest, []byte("optional.zip"), []byte("changed.zip"), 1)
+	if err := service.installToolDownload(ctx, changed, choice, nil); err == nil || calls != 0 {
+		t.Fatalf("stale review: calls=%d err=%v", calls, err)
+	}
+	if err := service.installToolDownload(ctx, manifest, choice, nil); err == nil || inspect().InstalledHome != "" {
+		t.Fatalf("offline preparation: %v", err)
+	}
+	if err := service.installToolDownload(ctx, manifest, choice, nil); err != nil {
+		t.Fatal(err)
+	}
+	ready := inspect()
+	if ready.InstalledHome == "" {
+		t.Fatal("missing manual candidate")
+	}
+	if err := service.installToolDownload(ctx, manifest, ready, nil); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 || inspect().InstalledHome != ready.InstalledHome || kernel.starts.Load() != 0 {
+		t.Fatalf("cache reuse: calls=%d starts=%d", calls, kernel.starts.Load())
+	}
+}
+
+func TestManagedToolchainFactsFeedToolchainResolutionWithoutStartingBackend(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	manifest, packageRoot := runtimeToolFixture(t)
+	archiveBytes := runtimeProbeArchive(t, packageRoot)
 	digest := sha256.Sum256(archiveBytes)
 
 	var betaBuf bytes.Buffer
@@ -432,7 +502,7 @@ func TestManagedToolchainFactsFeedToolchainResolutionWithoutStartingBackend(t *t
 	// Before preparation: unbound dependency beta is already surfaced read-only as notFound,
 	// without starting any backend process.
 	beforeStarts := kernel.starts.Load()
-	beforeHomes, beforeDeclarers, beforeDeps := service.ManagedToolchainFacts(ctx, []json.RawMessage{manifest})
+	beforeHomes, beforeDeclarers, beforeDeps := service.ManagedToolchainFacts(ctx, []json.RawMessage{manifest}, nil)
 	if kernel.starts.Load() != beforeStarts {
 		t.Fatalf("ManagedToolchainFacts started backend before preparation (%d -> %d)", beforeStarts, kernel.starts.Load())
 	}
@@ -463,7 +533,7 @@ func TestManagedToolchainFactsFeedToolchainResolutionWithoutStartingBackend(t *t
 	}
 
 	starts := kernel.starts.Load()
-	homes, declarers, deps := service.ManagedToolchainFacts(ctx, []json.RawMessage{manifest})
+	homes, declarers, deps := service.ManagedToolchainFacts(ctx, []json.RawMessage{manifest}, nil)
 	if kernel.starts.Load() != starts {
 		t.Fatalf("ManagedToolchainFacts started backend unexpectedly (%d -> %d)", starts, kernel.starts.Load())
 	}

@@ -4,12 +4,14 @@
   "group": "语言服务",
   "capability": "显示自动或手动补全和悬停文档，并接受补全插入文本",
   "owner": "Language Tooling",
-  "verification": "用合成语言服务声明触发字符并返回不完整补全，继续输入应续查；手动补全检查与合成补全提供者合并、键盘接受及片段插入；检查悬停、切换文档和迟到结果处理。",
+  "verification": "用合成语言服务声明触发字符并返回不完整补全，继续输入应续查；手动补全检查与合成补全提供者合并、键盘接受及片段插入；检查悬停、切换文档和迟到结果处理。接受延迟候选应解析原始载荷，同时应用主编辑与导入并调整光标；移动光标或取消后不生效，解析失败保留原候选。",
   "notes": "手动补全可合并语言服务与插件提供者；自动补全在语言服务可用时使用该服务，不同时合并多个来源。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/workbench/editor_requests.go",
+      "desktop/internal/workbench/editor_intentions_test.go",
       "desktop/internal/workbench/pluginsemantics.go",
       "desktop/internal/workbench/pluginsemantics_hover.go",
       "desktop/internal/workbench/completion_merge.go",
@@ -21,6 +23,8 @@
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/workbench/editor_requests.go",
+      "desktop/internal/workbench/editor_intentions_test.go",
       "desktop/internal/workbench/pluginsemantics.go",
       "desktop/internal/workbench/pluginsemantics_hover.go",
       "desktop/internal/workbench/completion_merge.go",
@@ -32,6 +36,8 @@
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/workbench/editor_requests.go",
+      "desktop/internal/workbench/editor_intentions_test.go",
       "desktop/internal/workbench/pluginsemantics.go",
       "desktop/internal/workbench/pluginsemantics_hover.go",
       "desktop/internal/workbench/completion_merge.go",
@@ -43,6 +49,8 @@
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {
       "evidence": [
+      "desktop/internal/workbench/editor_requests.go",
+      "desktop/internal/workbench/editor_intentions_test.go",
         "macos/Sources/Lithe/Core/Language",
         "rust/crates/lsp-engine/src/requests.rs",
         "shared/fixtures/lsp/java-completion-v1.json",
@@ -57,6 +65,8 @@
     },
     "windows": {
       "evidence": [
+      "desktop/internal/workbench/editor_requests.go",
+      "desktop/internal/workbench/editor_intentions_test.go",
         "windows/tauri/src/features",
         "rust/crates/lsp-engine/src/requests.rs",
         "shared/fixtures/lsp/java-completion-v1.json",

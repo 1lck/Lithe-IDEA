@@ -200,6 +200,11 @@ func load(ctx context.Context, kernel Kernel, root, directory string, manifests 
 			Unmet:                  resolution.Unmet,
 			Conflicts:              resolution.Conflicts,
 		}
+		for _, offer := range options.Downloads[planned.Tool] {
+			if offer.PluginID == planned.PluginID || slices.Contains(planned.PluginIDs, offer.PluginID) {
+				tool.Downloads = append(tool.Downloads, offer)
+			}
+		}
 		if pin != nil {
 			tool.Pin = pin
 			tool.PinSource = source
@@ -508,6 +513,23 @@ func prepareTool(ctx context.Context, kernel Kernel, workspace *workspace, regis
 	for _, home := range homes {
 		prepared.installations = append(prepared.installations, core.ToolchainSystemInstallation{Tool: planned.Tool, Home: home})
 	}
+	// Downloaded homes are manual candidates only. Keep them out of the
+	// automatic resolver's system installations, including before Apply.
+	candidateHomes := prepared.installations
+	for _, offer := range options.Downloads[planned.Tool] {
+		if offer.InstalledHome == "" || (offer.PluginID != planned.PluginID && !slices.Contains(planned.PluginIDs, offer.PluginID)) {
+			continue
+		}
+		home, err := canonicalPath(offer.InstalledHome)
+		if err != nil || workspace.isWorkspaceCode(home) {
+			continue
+		}
+		prepared.managedHomes = append(prepared.managedHomes, home)
+		if !slices.Contains(homes, home) {
+			homes = append(homes, home)
+			candidateHomes = append(candidateHomes, core.ToolchainSystemInstallation{Tool: planned.Tool, Home: home})
+		}
+	}
 	prepared.environment = declaredEnvironment(planned, workspace.environment)
 	// Every home whose executable Core may select has to be in the evidence set,
 	// including a stored pin and a per-operation fixed choice.
@@ -578,7 +600,7 @@ func prepareTool(ctx context.Context, kernel Kernel, workspace *workspace, regis
 		WorkspaceRoots:        workspace.workspaceRoots,
 		Filesystem:            prepared.facts,
 		MinimumVersion:        options.MinimumVersion,
-		SystemInstallations:   prepared.installations,
+		SystemInstallations:   candidateHomes,
 		ProviderInstallations: providerInstallations,
 		Environment:           prepared.environment,
 		CommandHomes:          prepared.commandHomes,

@@ -26,6 +26,7 @@ type completionMergeJoin struct {
 	line, column int
 	closed       bool
 	finished     bool
+	owner        *pluginServer
 	server       completionMergeSide
 	provider     completionMergeSide
 }
@@ -155,6 +156,7 @@ func (a *App) finishMergedCompletion(join *completionMergeJoin, items []core.Plu
 	a.semantics.completion = completionState{
 		open:       true,
 		items:      items,
+		server:     join.owner,
 		documentID: join.documentID,
 		revision:   join.revision,
 		line:       join.line,
@@ -176,5 +178,6 @@ func (a *App) settleServerCompletion(pending *semanticPending, event core.Backen
 		a.settleMergeSide(pending.join, true, nil, false)
 		return
 	}
+	pending.join.owner = pending.server
 	a.settleMergeSide(pending.join, true, items, incomplete)
 }

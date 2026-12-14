@@ -286,7 +286,12 @@ func (a *App) drawGitRemoteTest(row *gitRemoteURL) {
 		if row.result.Branches != nil {
 			branches = *row.result.Branches
 		}
-		text, color = i18n.SharedFormat(lang, "desktop.gitRemotes.testReachable", map[string]string{"count": strconv.Itoa(branches)}), a.colors.Success
+		if branches == 1 {
+			text = i18n.Shared(lang, "desktop.gitRemotes.testReachableOne")
+		} else {
+			text = i18n.SharedFormat(lang, "desktop.gitRemotes.testReachable", map[string]string{"count": strconv.Itoa(branches)})
+		}
+		color = a.colors.Success
 	default:
 		reason := ""
 		if row.result.Message != nil {

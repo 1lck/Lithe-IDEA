@@ -238,6 +238,13 @@
       }
     },
     {
+      "id": "desktop.gitRemotes.testReachableOne",
+      "description": "Remote form: the URL answered with one branch",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.gitRemotes.testUnreachable",
       "description": "Remote form: the URL did not answer",
       "platforms": [
@@ -309,6 +316,7 @@
       "desktop.gitRemotes.test": "Test Connection",
       "desktop.gitRemotes.testing": "Testing connection…",
       "desktop.gitRemotes.testReachable": "Connected · {count} branches",
+      "desktop.gitRemotes.testReachableOne": "Connected · 1 branch",
       "desktop.gitRemotes.testUnreachable": "Could not connect: {reason}",
       "desktop.gitRemotes.testAuthenticationFailed": "Authentication failed: {reason}",
       "desktop.gitRemotes.testFailed": "Could not test the connection: {reason}",
@@ -347,6 +355,7 @@
       "desktop.gitRemotes.test": "测试连接",
       "desktop.gitRemotes.testing": "正在测试连接…",
       "desktop.gitRemotes.testReachable": "已连接 · {count} 个分支",
+      "desktop.gitRemotes.testReachableOne": "已连接 · 1 个分支",
       "desktop.gitRemotes.testUnreachable": "无法连接：{reason}",
       "desktop.gitRemotes.testAuthenticationFailed": "身份验证失败：{reason}",
       "desktop.gitRemotes.testFailed": "无法测试连接：{reason}",

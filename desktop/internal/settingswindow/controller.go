@@ -283,10 +283,10 @@ type TrustedLocationsLoader interface {
 	SaveTrustedLocations(context.Context, toolchain.TrustedLocations, []toolchain.LocationChange) (toolchain.TrustedLocations, error)
 }
 
-// ToolchainRuntimePreparer downloads or repairs a plugin's managed runtimes
-// from the Toolchains settings page, then reloads its snapshot.
+// ToolchainRuntimePreparer prepares a single confirmed version, or a plugin's
+// server dependencies when no download is selected, then reloads the scope.
 type ToolchainRuntimePreparer interface {
-	PrepareRuntime(context.Context, string, toolchain.Snapshot, toolchain.Tool, func(pluginruntime.Progress)) (toolchain.Snapshot, error)
+	PrepareRuntime(context.Context, string, toolchain.Snapshot, toolchain.Tool, *toolchain.Download, func(pluginruntime.Progress)) (toolchain.Snapshot, error)
 }
 
 // PluginSettingsLoader reads and publishes captured native sources off the UI thread.

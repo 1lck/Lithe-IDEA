@@ -731,7 +731,7 @@ func TestPrepareRuntimeTargetsSecondaryPluginOwnerForSharedTool(t *testing.T) {
 	recKernel.interceptPrep = true
 	recKernel.mu.Unlock()
 
-	_, err = adapter.PrepareRuntime(ctx, "global", snapshot, tool, nil)
+	_, err = adapter.PrepareRuntime(ctx, "global", snapshot, tool, nil, nil)
 	if !errors.Is(err, sentinel) {
 		t.Fatalf("PrepareRuntime err = %v, want %v", err, sentinel)
 	}
