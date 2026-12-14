@@ -23,6 +23,9 @@ type gitWriteRequest struct {
 	Destination string `json:"destination,omitempty"`
 	// URL is the fetch URL addRemote and setRemoteUrl record.
 	URL string `json:"url,omitempty"`
+	// URLs and PushURLs are every fetch and push URL setRemoteUrls records, in order.
+	URLs     []string `json:"urls,omitempty"`
+	PushURLs []string `json:"pushUrls,omitempty"`
 	// Revision is the commit, tag or other revision a detached checkout goes to.
 	Revision string `json:"revision,omitempty"`
 	// Checkout switches to a branch right after creating it.

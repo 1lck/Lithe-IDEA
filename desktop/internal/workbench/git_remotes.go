@@ -2,13 +2,17 @@ package workbench
 
 import (
 	"context"
+	"slices"
+	"strings"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/vivaui/viva/ui"
 )
 
 // This file is the Manage Remotes dialog (IDEA's Git | Manage Remotes): the remotes of the
-// project's repository, and the forms that add one, change one's name or URL, and remove one.
+// project's repository, and the forms that add one, change one's name, fetch URLs and push URLs,
+// test a URL's connection, and remove one.
 // Core validates every name and URL and runs Git; the dialog shows Git's refusal, such as a
 // name already in use, under the form that caused it. The dialog is declared in
 // git_remotes_view.go.
@@ -18,8 +22,30 @@ type gitRemotesKernel interface {
 	GitRemotes(ctx context.Context, root string) ([]core.GitRemote, error)
 	GitAddRemote(ctx context.Context, root, name, url string) error
 	GitRenameRemote(ctx context.Context, root, from, name string) error
-	GitSetRemoteURL(ctx context.Context, root, name, url string) error
+	GitSetRemoteURLs(ctx context.Context, root, name string, urls, pushURLs []string) error
+	GitTestRemote(ctx context.Context, root, url string) (core.GitRemoteTest, error)
 	GitRemoveRemote(ctx context.Context, root, name string) error
+}
+
+// gitRemoteTestTimeout bounds one connection test, which waits on the network.
+const gitRemoteTestTimeout = 2 * time.Minute
+
+// gitRemoteURL is one row of a URL list of the remote form: its field and the last connection
+// test of what it held. id keeps the row's field and focus as rows are added, removed and moved.
+type gitRemoteURL struct {
+	id    int
+	field ui.Field
+	// testing is set while a test runs; tested is the text the result is for, and a result
+	// stops showing once the field no longer holds it.
+	testing bool
+	tested  string
+	result  core.GitRemoteTest
+	testErr string
+}
+
+// testShown reports whether the row's last test result is for what the field holds.
+func (u *gitRemoteURL) testShown() bool {
+	return !u.testing && u.tested != "" && u.tested == strings.TrimSpace(u.field.Text())
 }
 
 // gitRemoteForm is the form open over the list of remotes.
@@ -47,12 +73,50 @@ type gitRemotesState struct {
 	loadErr  string
 	selected int
 	list     ui.ListState
-	// form is the form open; target the remote it edits or removes, name and url its fields,
-	// and formErr why Core or Git refused its change.
-	form      gitRemoteForm
-	target    core.GitRemote
-	name, url ui.Field
-	formErr   string
+	// form is the form open; target the remote it edits or removes, name its name field, urls
+	// and pushURLs its fetch and push URL rows (an add has one fetch row and no push rows), and
+	// formErr why Core or Git refused its change.
+	form           gitRemoteForm
+	target         core.GitRemote
+	name           ui.Field
+	urls, pushURLs []*gitRemoteURL
+	rows           int
+	formErr        string
+}
+
+// newURL returns a row holding text.
+func (s *gitRemotesState) newURL(text string) *gitRemoteURL {
+	s.rows++
+	row := &gitRemoteURL{id: s.rows}
+	row.field.SetText(text)
+	return row
+}
+
+// urlRows returns a row for each of texts.
+func (s *gitRemotesState) urlRows(texts []string) []*gitRemoteURL {
+	rows := make([]*gitRemoteURL, 0, len(texts))
+	for _, text := range texts {
+		rows = append(rows, s.newURL(text))
+	}
+	return rows
+}
+
+// urlTexts is what rows hold, trimmed, without the empty ones: a row left empty is dropped
+// rather than sent, as IDEA drops an empty row of its URL table.
+func urlTexts(rows []*gitRemoteURL) []string {
+	texts := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if text := strings.TrimSpace(row.field.Text()); text != "" {
+			texts = append(texts, text)
+		}
+	}
+	return texts
+}
+
+// urlsEditable reports whether the open form can change URLs: an add always can, an edit when
+// Core reports every URL of the remote in the repository's own configuration file.
+func (s *gitRemotesState) urlsEditable() bool {
+	return s.form == gitRemoteAddForm || s.target.Editable
 }
 
 // selectedRemote is the remote picked in the list.
@@ -138,11 +202,12 @@ func (a *App) openGitRemoteForm(p *project, form gitRemoteForm) {
 	s := &p.remotes
 	s.form, s.formErr, s.target = form, "", core.GitRemote{}
 	s.name.SetText("")
-	s.url.SetText("")
+	s.urls, s.pushURLs = nil, nil
 	if form == gitRemoteAddForm {
 		if len(s.remotes) == 0 {
 			s.name.SetText("origin") // Git's conventional first remote name
 		}
+		s.urls = []*gitRemoteURL{s.newURL("")}
 		return
 	}
 	remote, ok := s.selectedRemote()
@@ -152,7 +217,66 @@ func (a *App) openGitRemoteForm(p *project, form gitRemoteForm) {
 	}
 	s.target = remote
 	s.name.SetText(remote.Name)
-	s.url.SetText(remote.URL)
+	urls := remote.URLs
+	if len(urls) == 0 {
+		// A remote Core reads no raw URL for still shows where it fetches from.
+		urls = []string{remote.URL}
+	}
+	s.urls, s.pushURLs = s.urlRows(urls), s.urlRows(remote.PushURLs)
+}
+
+// addGitRemoteURL adds an empty row to the fetch URLs, or to the push URLs when push is set.
+func (s *gitRemotesState) addGitRemoteURL(push bool) {
+	if push {
+		s.pushURLs = append(s.pushURLs, s.newURL(""))
+	} else {
+		s.urls = append(s.urls, s.newURL(""))
+	}
+}
+
+// moveGitRemoteURL moves the row at index of the fetch or push URLs by step, -1 up or 1 down,
+// and removes it when step is 0.
+func (s *gitRemotesState) moveGitRemoteURL(push bool, index, step int) {
+	rows := &s.urls
+	if push {
+		rows = &s.pushURLs
+	}
+	if index < 0 || index >= len(*rows) {
+		return
+	}
+	if step == 0 {
+		*rows = slices.Delete(*rows, index, index+1)
+		return
+	}
+	if to := index + step; to >= 0 && to < len(*rows) {
+		(*rows)[index], (*rows)[to] = (*rows)[to], (*rows)[index]
+	}
+}
+
+// testGitRemoteURL tests the connection to what row holds, with this window answering the
+// credentials Git asks for, as a fetch the user started would.
+func (a *App) testGitRemoteURL(p *project, row *gitRemoteURL) {
+	kernel, ok := a.kernel.(gitRemotesKernel)
+	url := strings.TrimSpace(row.field.Text())
+	if !ok || url == "" || row.testing {
+		return
+	}
+	a.performed("git.remote.test", surfaceButton)
+	row.testing, row.tested, row.testErr = true, url, ""
+	gen, root := p.remotes.gen, p.remotes.root
+	a.background(p, gitRemoteTestTimeout, func(ctx context.Context) func(*App) {
+		result, err := kernel.GitTestRemote(a.gitAuthentication(ctx), root, url)
+		return func(a *App) {
+			if p.remotes.gen != gen {
+				return
+			}
+			row.testing, row.result = false, result
+			if err != nil {
+				row.testErr = reviewReason(err)
+				a.operationFailed("git_remote_test", p.logError(err))
+			}
+		}
+	})
 }
 
 // closeGitRemoteForm returns to the list.
@@ -169,27 +293,35 @@ func (s *gitRemotesState) gitRemoteFormReady() bool {
 	if s.running {
 		return false
 	}
-	name, url := s.name.Text(), s.url.Text()
+	name, urls := s.name.Text(), urlTexts(s.urls)
 	switch s.form {
 	case gitRemoteAddForm:
-		return name != "" && url != ""
+		return name != "" && len(urls) > 0
 	case gitRemoteEditForm:
-		return name != "" && url != "" && (name != s.target.Name || url != s.target.URL)
+		return name != "" && len(urls) > 0 && (name != s.target.Name || s.urlsChanged())
 	case gitRemoteRemoveForm:
 		return true
 	}
 	return false
 }
 
+// urlsChanged reports whether the edit form's URLs differ from the remote's, which only an
+// editable remote's can.
+func (s *gitRemotesState) urlsChanged() bool {
+	return s.target.Editable && (!slices.Equal(urlTexts(s.urls), s.target.URLs) ||
+		!slices.Equal(urlTexts(s.pushURLs), s.target.PushURLs))
+}
+
 // submitGitRemoteForm makes the open form's change. An edit renames the remote first and then
-// sets its URL, so a URL Git refuses leaves the new name in place and the form shows why.
+// sets its URLs, so URLs Git refuses leave the new name in place and the form shows why.
 func (a *App) submitGitRemoteForm(p *project) {
 	kernel, ok := a.kernel.(gitRemotesKernel)
 	s := &p.remotes
 	if !ok || !s.gitRemoteFormReady() {
 		return
 	}
-	form, target, name, url := s.form, s.target, s.name.Text(), s.url.Text()
+	form, target, name := s.form, s.target, s.name.Text()
+	urls, pushURLs, changed := urlTexts(s.urls), urlTexts(s.pushURLs), s.urlsChanged()
 	action, operation := "git.remote.add", "git_remote_add"
 	switch form {
 	case gitRemoteEditForm:
@@ -205,14 +337,14 @@ func (a *App) submitGitRemoteForm(p *project) {
 		renamed := false
 		switch form {
 		case gitRemoteAddForm:
-			err = kernel.GitAddRemote(ctx, root, name, url)
+			err = kernel.GitAddRemote(ctx, root, name, urls[0])
 		case gitRemoteEditForm:
 			if name != target.Name {
 				err = kernel.GitRenameRemote(ctx, root, target.Name, name)
 				renamed = err == nil
 			}
-			if err == nil && url != target.URL {
-				err = kernel.GitSetRemoteURL(ctx, root, name, url)
+			if err == nil && changed {
+				err = kernel.GitSetRemoteURLs(ctx, root, name, urls, pushURLs)
 			}
 		case gitRemoteRemoveForm:
 			err = kernel.GitRemoveRemote(ctx, root, target.Name)
