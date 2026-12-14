@@ -244,7 +244,8 @@ func (l *gitLogState) findReference(full string) (core.GitReference, bool) {
 	return core.GitReference{}, false
 }
 
-// refreshLog retries discovery when an open log has yet to learn the replacement session's repositories.
+// refreshLog retries discovery when an open log has yet to learn the replacement session's repositories,
+// or retries a failed project status read so the log can determine whether p is a repository.
 func (a *App) refreshLog(p *project) {
 	if p.logReads.retired {
 		return
@@ -252,6 +253,10 @@ func (a *App) refreshLog(p *project) {
 	if p.awaitsRemoteLogRoots() {
 		p.nested.invalidateDiscovery()
 		a.loadGit(p)
+		return
+	}
+	if p.git.err != nil && !p.logHasRepository() {
+		a.refreshChanges(p)
 		return
 	}
 	a.loadLog(p)
