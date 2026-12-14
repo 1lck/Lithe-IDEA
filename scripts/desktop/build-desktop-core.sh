@@ -510,7 +510,7 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Remote management (#341), commit checks and message sources (#342).
 # Exact remote identities, multiple URLs and staged TODO locations (#343).
 # Three-pane merge layout, conflict index versions, tracking overview and push remotes (#344).
-PINNED_CORE_REVISION="916b8afe9524aec650c8262b13e1b8a318a46110"
+PINNED_CORE_REVISION="fed10e5868a5df431a2f0ed5dd46454d4c42f72c"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
