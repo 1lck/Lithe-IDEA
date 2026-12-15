@@ -666,6 +666,52 @@
       "platforms": ["desktop"]
     },
     {
+      "id": "desktop.aiWindow.models.byProvider",
+      "description": "Agent model list: By provider",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.byVendor",
+      "description": "Agent model list: By vendor",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.allVendors",
+      "description": "Agent model list: All vendors",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.unknownVendor",
+      "description": "Agent model list: Unspecified vendor",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.routing",
+      "description": "Agent model list: Routing group",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.sort",
+      "description": "Agent model list: Sort",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.includeSelected",
+      "description": "Agent model list: Include models selected by providers",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.previewHint",
+      "description": "Agent model list: These filters only change this view. Check a row to activate it for this agent. Provider selections are not activated automatically.",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.foldGroup",
+      "description": "Agent model list: Expand or collapse {name}",
+      "platforms": ["desktop"],
+      "parameters": {"name": "string"}
+    },
+    {
       "id": "desktop.aiWindow.models.filterAll",
       "description": "Segmented filter option showing both shown and hidden models",
       "platforms": ["desktop"]
@@ -683,8 +729,7 @@
     {
       "id": "desktop.aiWindow.models.showBuiltin",
       "description": "Toggle controlling whether this agent's built-in models appear in its model list",
-      "platforms": ["desktop"],
-      "parameters": { "agent": "string" }
+      "platforms": ["desktop"]
     },
     {
       "id": "desktop.aiWindow.models.curate",
@@ -863,10 +908,19 @@
       "desktop.aiWindow.globalProviders.error.incompatibleProtocol": "This agent does not support the provider's wire protocol.",
       "desktop.aiWindow.globalProviders.error.unknownSetting": "That agent setting is no longer available.",
       "desktop.aiWindow.models.allProviders": "All providers",
+      "desktop.aiWindow.models.byProvider": "By provider",
+      "desktop.aiWindow.models.byVendor": "By vendor",
+      "desktop.aiWindow.models.allVendors": "All vendors",
+      "desktop.aiWindow.models.unknownVendor": "Unspecified vendor",
+      "desktop.aiWindow.models.routing": "Routing group",
+      "desktop.aiWindow.models.sort": "Sort",
+      "desktop.aiWindow.models.includeSelected": "Include models selected by providers",
+      "desktop.aiWindow.models.previewHint": "These filters only change this view. Check a row to activate it for this agent. Provider selections are not activated automatically.",
+      "desktop.aiWindow.models.foldGroup": "Expand or collapse {name}",
       "desktop.aiWindow.models.filterAll": "All",
       "desktop.aiWindow.models.filterShown": "Shown",
       "desktop.aiWindow.models.hideAll": "Hide all",
-      "desktop.aiWindow.models.showBuiltin": "Show {agent}'s built-in models",
+      "desktop.aiWindow.models.showBuiltin": "Show built-in models",
       "desktop.aiWindow.models.curate": "Select",
       "desktop.aiWindow.models.hiddenCount": "Hidden: {count}",
       "desktop.aiWindow.models.toggleProvider": "Show all models of {provider}",
@@ -1008,10 +1062,19 @@
       "desktop.aiWindow.globalProviders.error.incompatibleProtocol": "该 Agent 未声明与所选供应商兼容的协议。",
       "desktop.aiWindow.globalProviders.error.unknownSetting": "该 Agent 设置项已不存在。",
       "desktop.aiWindow.models.allProviders": "全部供应商",
+      "desktop.aiWindow.models.byProvider": "按供应商",
+      "desktop.aiWindow.models.byVendor": "按厂商",
+      "desktop.aiWindow.models.allVendors": "全部厂商",
+      "desktop.aiWindow.models.unknownVendor": "未标明厂商",
+      "desktop.aiWindow.models.routing": "路由组",
+      "desktop.aiWindow.models.sort": "排序",
+      "desktop.aiWindow.models.includeSelected": "供应商里勾选的模型也加进来",
+      "desktop.aiWindow.models.previewHint": "筛选仅影响此列表。勾选模型才会为此 Agent 激活，供应商的勾选不会自动激活。",
+      "desktop.aiWindow.models.foldGroup": "展开或折叠 {name}",
       "desktop.aiWindow.models.filterAll": "全部",
       "desktop.aiWindow.models.filterShown": "已显示",
       "desktop.aiWindow.models.hideAll": "全部隐藏",
-      "desktop.aiWindow.models.showBuiltin": "显示 {agent} 自带的模型",
+      "desktop.aiWindow.models.showBuiltin": "显示自带模型",
       "desktop.aiWindow.models.curate": "挑选",
       "desktop.aiWindow.models.hiddenCount": "已隐藏 {count} 个",
       "desktop.aiWindow.models.toggleProvider": "切换 {provider} 的全部模型",

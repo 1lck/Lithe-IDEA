@@ -20,6 +20,7 @@ type searchBoxSpec struct {
 	width, minWidth, maxWidth float32
 	// height is the box's height when it is not searchBoxHeight.
 	height float32
+	filled bool
 	// autoFocus takes the keyboard when the box appears, for a list where typing is the first thing
 	// the user does.
 	autoFocus bool
@@ -40,6 +41,11 @@ func (w *window) searchBox(query *string, spec searchBoxSpec) {
 	}
 	ui.Part("field")
 	row := ui.Row().Height(height).PadX(8).Gap(6).Radius(7).Background(p.card).Border(1, p.line).Items(ui.Center)
+	fontSize, iconColor := float32(12), p.faint
+	if spec.filled {
+		row = row.Background(p.pill).Border(0, p.line).Radius(9).PadX(11)
+		fontSize, iconColor = 14, p.ctlFg
+	}
 	if spec.width > 0 {
 		row = row.Width(spec.width).Shrink(1).MinWidth(spec.minWidth)
 	} else {
@@ -49,9 +55,9 @@ func (w *window) searchBox(query *string, spec searchBoxSpec) {
 		}
 	}
 	row.Children(func() {
-		ui.Icon(icons.Search).Size(13, 13).Color(p.faint).Shrink(0)
+		ui.Icon(icons.Search).Size(13, 13).Color(iconColor).Shrink(0)
 		ui.Part("text")
-		field := ui.TextFieldBase(query, spec.label, spec.label).Grow(1).Shrink(1).MinWidth(0).FontSize(12)
+		field := ui.TextFieldBase(query, spec.label, spec.label).Grow(1).Shrink(1).MinWidth(0).FontSize(fontSize)
 		if spec.autoFocus {
 			field = field.AutoFocus()
 		}

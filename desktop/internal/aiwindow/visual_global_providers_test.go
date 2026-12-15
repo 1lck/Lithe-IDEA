@@ -109,10 +109,32 @@ func TestVisualAgentGlobalModelsAndSettings(t *testing.T) {
 		setup func(m *Model)
 	}{
 		{
+			id: "agents-renamed-relay",
+			setup: func(m *Model) {
+				// The agent keeps the pre-rename ID and lists a built-in namesake.
+				for i := range m.providers.view.Agents {
+					agent := &m.providers.view.Agents[i]
+					if agent.Agent != alphaKey {
+						continue
+					}
+					agent.Provider = &agents.CurrentProvider{ID: "old-relay", Name: "Lithe Relay"}
+					agent.GlobalEntries = map[string]string{"lithe-relay": "old-relay"}
+					agent.Models = append(agent.Models, agents.ListedModel{ID: "gpt-5", Name: "GPT-5 Built-in", Provider: "builtin", Shown: true})
+					for j := range agent.Providers {
+						if agent.Providers[j].ID == "lithe-relay" {
+							agent.Providers[j].ID = "old-relay"
+						}
+					}
+				}
+				m.agentsUI.picking = fieldKey(alphaKey, agents.ProviderOpSetModel)
+				m.agentsUI.picker = modelPicker{}
+			},
+		},
+		{
 			id: "agents-global-model-picker",
 			setup: func(m *Model) {
 				m.agentsUI.picking = fieldKey(alphaKey, agents.ProviderOpSetModel)
-				m.agentsUI.picker = modelPicker{onlySelectedGlobal: true}
+				m.agentsUI.picker = modelPicker{}
 			},
 		},
 		{
@@ -120,6 +142,23 @@ func TestVisualAgentGlobalModelsAndSettings(t *testing.T) {
 			setup: func(m *Model) {
 				m.toggleAgentDetail(alphaKey)
 				m.openModels(alphaKey)
+			},
+		},
+		{
+			id: "agents-model-list-vendor",
+			setup: func(m *Model) {
+				agent := &m.providers.view.Agents[0]
+				agent.Presets = append(agent.Presets, curatorPresets()...)
+				m.openModels(alphaKey)
+				m.agentsUI.models.byVendor = true
+			},
+		},
+		{
+			id: "agents-model-list-narrow",
+			setup: func(m *Model) {
+				m.openModels(alphaKey)
+				m.agentsUI.models.filterShown = true
+				m.agentsUI.models.collapsed = map[string]bool{groupKeyForGlobal("lithe-relay"): true}
 			},
 		},
 		{
@@ -140,7 +179,11 @@ func TestVisualAgentGlobalModelsAndSettings(t *testing.T) {
 						t.Fatal(err)
 					}
 					t.Cleanup(session.Close)
-					if err := session.Resize(windowWidth, 960); err != nil {
+					width, height := windowWidth, 960
+					if sc.id == "agents-model-list-narrow" {
+						width, height = windowMinWidth, windowMinHeight
+					}
+					if err := session.Resize(width, height); err != nil {
 						t.Fatal(err)
 					}
 					if sc.setup != nil {

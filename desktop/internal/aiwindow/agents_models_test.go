@@ -655,7 +655,7 @@ func TestManageModelsDialogSwitchesAndShowsAll(t *testing.T) {
 		}
 	}
 	// The hidden model comes with the group the others do not have, and the dialog says 2 of 3.
-	if !paints(driver, "Gateway") || !paints(driver, "2 of 3 shown") {
+	if !paints(driver, "Gateway") || !paints(driver, "2/3") {
 		t.Fatal("the dialog does not group by provider or count the shown models")
 	}
 
@@ -665,7 +665,7 @@ func TestManageModelsDialogSwitchesAndShowsAll(t *testing.T) {
 	if got, want := modelSwitchesOf(source), []modelSwitch{{alphaKey, nil, []string{"model-b"}}}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("Core was sent %+v, want %+v", got, want)
 	}
-	if !paints(driver, "1 of 3 shown") {
+	if !paints(driver, "1/3") {
 		t.Fatal("the dialog does not show what Core kept")
 	}
 	pressed(t, driver, i18n.Shared(i18n.English, "desktop.aiWindow.models.showAll"))
@@ -675,7 +675,7 @@ func TestManageModelsDialogSwitchesAndShowsAll(t *testing.T) {
 	if len(got) != 2 || !slices.Equal(got[1].show, []string{"model-b", "model-c"}) || len(got[1].hide) != 0 {
 		t.Fatalf("Core was sent %+v, want the second call to show Model B and model-c", got)
 	}
-	if !paints(driver, "3 of 3 shown") || !hitNamed(t, driver, i18n.Shared(i18n.English, "desktop.aiWindow.models.showAll")).Disabled {
+	if !paints(driver, "3/3") || !hitNamed(t, driver, i18n.Shared(i18n.English, "desktop.aiWindow.models.showAll")).Disabled {
 		t.Fatal("with every model shown the dialog still offers to show all")
 	}
 }

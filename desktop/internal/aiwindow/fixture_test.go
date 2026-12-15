@@ -967,8 +967,7 @@ func (f *fakeSource) ChangeModelVisibility(ctx context.Context, agent string, ch
 		return false, err
 	}
 	hasBuiltin := len(change.Show)+len(change.Hide) > 0
-	hasGlobal := len(change.ShowGlobal)+len(change.HideGlobal) > 0 || change.HideBuiltin != nil
-	if !hasBuiltin && !hasGlobal {
+	if !hasBuiltin && change.HideBuiltin == nil {
 		return false, refusal("agentProviders.invalidChange")
 	}
 	for i := range f.providers.Agents {
@@ -1000,28 +999,9 @@ func (f *fakeSource) ChangeModelVisibility(ctx context.Context, agent string, ch
 			}
 			f.providers.Agents[i].Models = listed
 		}
-		if hasGlobal {
-			hidden := slices.Clone(f.providers.Agents[i].HiddenGlobalModels)
-			for _, id := range change.ShowGlobal {
-				if slices.Contains(change.HideGlobal, id) {
-					return false, refusal("agentProviders.invalidChange")
-				}
-				if idx := slices.Index(hidden, id); idx >= 0 {
-					hidden = slices.Delete(hidden, idx, idx+1)
-					changed = true
-				}
-			}
-			for _, id := range change.HideGlobal {
-				if !slices.Contains(hidden, id) {
-					hidden = append(hidden, id)
-					changed = true
-				}
-			}
-			f.providers.Agents[i].HiddenGlobalModels = hidden
-			if change.HideBuiltin != nil && f.providers.Agents[i].HideBuiltinModels != *change.HideBuiltin {
-				f.providers.Agents[i].HideBuiltinModels = *change.HideBuiltin
-				changed = true
-			}
+		if change.HideBuiltin != nil && f.providers.Agents[i].HideBuiltinModels != *change.HideBuiltin {
+			f.providers.Agents[i].HideBuiltinModels = *change.HideBuiltin
+			changed = true
 		}
 		return changed, nil
 	}

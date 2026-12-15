@@ -21,19 +21,16 @@ const (
 	modelPickerInset = 1
 	// modelPickerSearchHeight and modelPickerFootHeight are the strips above and below its list.
 	modelPickerSearchHeight, modelPickerFootHeight = 46, 36
-	// modelsDialogWidth is the width of the two-pane curator dialog; modelsPaneHeight is the
-	// height of its split provider-nav + model-table frame; modelsListMax is kept for shared
-	// model list sizing.
-	modelsDialogWidth, modelsPaneHeight, modelsListMax = 720, 340, 300
+	modelsDialogWidth, modelsListMax               = 720, 300
 	// modelSidebarWidth is the width of the left clickable provider navigation pane.
 	modelSidebarWidth = 204
 	// modelHeadingHeight is the height of a provider group heading row.
 	modelHeadingHeight = 28
 )
 
-// modelPickerField is the model of an agent whose plugin lists models or matches global providers:
-// a button showing the active model and opening the picker under it. When compatible global
-// providers exist, the picker opens as a two-pane left-provider-nav + right-model-table browser.
+// modelPickerField is the model of an agent whose plugin lists models: a button showing the active
+// model and opening the picker under it. When compatible global providers exist, the picker opens as
+// a two-pane left-provider-nav + right-model-table browser.
 func (w *window) modelPickerField(agent Agent, spec agentFieldSpec, label string) {
 	m := w.model
 	p := &w.pal
@@ -42,14 +39,14 @@ func (w *window) modelPickerField(agent Agent, spec agentFieldSpec, label string
 	f := u.field(agent.Key, spec.op)
 	busy := m.providers.busy(key)
 	owner, _ := m.providers.providersAgent(agent.Key)
-	hasGlobal := hasCompatibleGlobalModels(owner, m.globalProviders.providers)
 
 	value, ink, mono := spec.value, p.fg, true
-	if model, ok := listedModel(owner, spec.value); ok {
+	globalID := currentGlobalID(owner, m.globalProviders.providers)
+	if model, ok := listedModel(owner, spec.value); ok && globalID == "" {
 		value, mono = modelTitle(model), model.Name == ""
 	} else if owner.Provider != nil && spec.value != "" {
 		for _, gp := range m.globalProviders.providers {
-			if gp.ID != owner.Provider.ID {
+			if gp.ID != globalID {
 				continue
 			}
 			for _, mod := range gp.Models {
@@ -68,29 +65,42 @@ func (w *window) modelPickerField(agent Agent, spec agentFieldSpec, label string
 	clicked := button.Clicked()
 	wasOpen := u.picking == key
 	if wasOpen {
-		open := true
-		width := float32(modelPickerWidth)
-		if hasGlobal {
-			width = twoPanePickerWidth
-		}
-		ui.Part("list")
-		ui.Popover(button, &open, ui.PopoverSpec{Align: ui.Start, Offset: 4, Width: width, Padding: modelPickerInset, ConsumeOutsidePress: true}, func() {
-			ui.Part("picker")
-			if hasGlobal {
-				w.modelPickerTwoPane(agent, owner, spec, f)
-			} else {
-				w.modelPickerSingle(agent, owner, spec, f)
-			}
-		})
-		if !open {
-			u.picking = ""
-		}
+		w.modelPickList(button, agent, owner, spec, f)
 	}
 	if clicked && !wasOpen {
 		ui.After(func() {
 			u.picking, f.problem = key, ""
-			u.picker = modelPicker{onlySelectedGlobal: true}
+			u.picker = modelPicker{}
 		})
+	}
+}
+
+// modelPickList hangs the model picker under anchor while u.picking names the field: the two-pane
+// browser when the agent has compatible global providers, else the compact list of its own models.
+// A pick that ends the picker, or a press outside it, clears u.picking.
+func (w *window) modelPickList(anchor ui.Box, agent Agent, owner agents.ProvidersAgent, spec agentFieldSpec, f *agentField) {
+	m := w.model
+	u := &m.agentsUI
+	if u.picking != fieldKey(agent.Key, spec.op) {
+		return
+	}
+	open := true
+	width := float32(modelPickerWidth)
+	hasGlobal := hasCompatibleGlobalModels(owner, m.globalProviders.providers)
+	if hasGlobal {
+		width = twoPanePickerWidth
+	}
+	ui.Part("list")
+	ui.Popover(anchor, &open, ui.PopoverSpec{Align: ui.Start, Offset: 4, Width: width, Padding: modelPickerInset, ConsumeOutsidePress: true}, func() {
+		ui.Part("picker")
+		if hasGlobal {
+			w.modelPickerTwoPane(agent, owner, spec, f)
+		} else {
+			w.modelPickerSingle(agent, owner, spec, f)
+		}
+	})
+	if !open {
+		u.picking = ""
 	}
 }
 
@@ -173,7 +183,6 @@ func (w *window) modelPickerTwoPane(agent Agent, owner agents.ProvidersAgent, sp
 		query:                    picker.query,
 		onlyShown:                true,
 		includeCurrentWhenHidden: true,
-		onlyTickedGlobal:         picker.onlySelectedGlobal,
 		includeBuiltin:           !owner.HideBuiltinModels,
 	})
 	// Reset selection if the previously selected provider disappeared after a filter toggle.
@@ -185,14 +194,9 @@ func (w *window) modelPickerTwoPane(agent Agent, owner agents.ProvidersAgent, sp
 	var pickedRow *modelRow
 	ui.Column().Width(twoPanePickerWidth - 2*modelPickerInset).Height(twoPanePickerHeight).Children(func() {
 		ui.Part("searchBar")
-		ui.Row().FillWidth().Height(modelPickerSearchHeight).Shrink(0).PadX(10).Gap(10).Items(ui.Center).Children(func() {
+		ui.Row().FillWidth().Height(modelPickerSearchHeight).Shrink(0).PadX(10).Children(func() {
 			ui.Part("search")
 			w.modelSearch(&picker.query, true)
-			ui.Part("onlySelected")
-			only := picker.onlySelectedGlobal
-			if ui.Checkbox(&only, i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.onlySelectedModels")).Changed() {
-				picker.onlySelectedGlobal = only
-			}
 		})
 		ui.Part("above")
 		w.rule()
@@ -222,7 +226,7 @@ func (w *window) modelPickerTwoPane(agent Agent, owner agents.ProvidersAgent, sp
 			ui.Part("right")
 			ui.Column().Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
 				showProviderCol := picker.selectedGroup == ""
-				w.modelTableHeader(showProviderCol, true, false)
+				w.modelTableHeader(showProviderCol)
 				if len(rows) == 0 {
 					w.modelEmptyState(picker.query)
 					return
@@ -277,6 +281,10 @@ func (w *window) modelPickerTwoPane(agent Agent, owner agents.ProvidersAgent, sp
 	w.applyPickedModel(agent.Key, spec, f, pickedRow)
 }
 
+// applyPickedModel takes the row the user picked: a global provider's model through Core's global
+// apply, an agent's own model through the Providers page's change. The row in use is the row of the
+// provider and model the agent uses now: a model of another provider keeps its own ID and is still
+// another choice, so the provider changes with it.
 func (w *window) applyPickedModel(agentKey string, spec agentFieldSpec, f *agentField, pickedRow *modelRow) {
 	if pickedRow == nil {
 		return
@@ -284,16 +292,14 @@ func (w *window) applyPickedModel(agentKey string, spec agentFieldSpec, f *agent
 	m := w.model
 	u := &m.agentsUI
 	chosenRow := *pickedRow
-	op, chosen := spec.op, spec.chosen
+	chosen := spec.chosen
 	ui.After(func() {
 		u.picking = ""
 		if chosenRow.globalProviderID != "" {
 			m.applyGlobalModel(agentKey, chosenRow.globalProviderID, chosenRow.model.ID)
 			return
 		}
-		if chosenRow.model.ID != chosen {
-			f.problem = m.setAgentValue(agentKey, op, chosenRow.model.ID)
-		}
+		f.problem = m.chooseBuiltinModel(agentKey, chosenRow.model, chosen)
 	})
 }
 
@@ -363,15 +369,11 @@ func (w *window) collapsibleGroupHeading(r ui.ListRow, row modelRow, collapsed b
 }
 
 // modelTableHeader draws the subtle column headers above the right-pane model table.
-func (w *window) modelTableHeader(showProvider, showProtocol, showCheckbox bool) {
+func (w *window) modelTableHeader(showProvider bool) {
 	p := &w.pal
-	gutterW := float32(16)
-	if showCheckbox {
-		gutterW = 20
-	}
 	ui.Part("tableHead")
 	ui.Row().FillWidth().Height(26).Shrink(0).PadSides(0, 10, 0, 10).Gap(8).Background(p.card2).Items(ui.Center).Children(func() {
-		ui.Row().Width(gutterW).Shrink(0)
+		ui.Row().Width(16).Shrink(0)
 		ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.models.tableModel")).FontSize(11).Weight(gfx.WeightMedium).Color(p.faint).Grow(1).Shrink(1).MinWidth(0)
 		if showProvider {
 			ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.models.tableProvider")).FontSize(11).Weight(gfx.WeightMedium).Color(p.faint).Width(88).Shrink(0)
@@ -379,9 +381,7 @@ func (w *window) modelTableHeader(showProvider, showProtocol, showCheckbox bool)
 		ui.Row().Width(48).Shrink(0).Justify(ui.End).Items(ui.Center).Children(func() {
 			ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.models.tableContext")).FontSize(11).Weight(gfx.WeightMedium).Color(p.faint)
 		})
-		if showProtocol {
-			ui.Row().Width(66).Shrink(0)
-		}
+		ui.Row().Width(66).Shrink(0)
 	})
 	w.rule()
 }
@@ -514,365 +514,6 @@ func (w *window) pickerProviderNavRow(r ui.ListRow, name string, iconSpec *agent
 		})
 		if btn.Clicked() {
 			ui.After(onSelect)
-		}
-	})
-}
-
-// triStateCheckbox renders a crisp 16x16 checkbox supporting checked, indeterminate (minus), and
-// unchecked states.
-func (w *window) triStateCheckbox(checked, partial bool, label string, disabled bool) bool {
-	p := &w.pal
-	btn := ui.ButtonBase(label).Size(22, 22).Shrink(0).Radius(5).Center().
-		Disabled(disabled).
-		Hover(ui.Look{}.Background(p.pill)).Focus(w.focusRing())
-	btn.Children(func() {
-		box := ui.Row().Size(16, 16).Shrink(0).Radius(4).Center()
-		if checked || partial {
-			box = box.Background(p.accent)
-		} else {
-			box = box.Background(p.card).Border(1, p.line)
-		}
-		box.Children(func() {
-			if checked {
-				ui.Icon(icons.Check).Size(11, 11).Color(p.accentFg)
-			} else if partial {
-				ui.Icon(icons.Minus).Size(11, 11).Color(p.accentFg)
-			}
-		})
-	})
-	return !disabled && btn.Clicked()
-}
-
-// modelsDialog is the two-pane curator dialog that lets the user select which global-provider and
-// built-in models appear in this agent's model list, without affecting any other agent.
-func (w *window) modelsDialog() {
-	m := w.model
-	p := &w.pal
-	d := &m.agentsUI.models
-	pr := &m.providers
-	owner, _ := pr.providersAgent(d.agent)
-	agentName := m.agentName(d.agent)
-	title := i18n.SharedFormat(w.lang, "desktop.aiWindow.models.manageTitle", map[string]string{"agent": agentName})
-
-	hasGlobal := hasCompatibleGlobalModels(owner, m.globalProviders.providers)
-	hasBuiltin := modelListed(owner)
-	showBuiltinOn := pr.switchOn(hideBuiltinItem(d.agent), !owner.HideBuiltinModels)
-	includeBuiltin := hasBuiltin && (!hasGlobal || showBuiltinOn)
-
-	groups, shownAll, totalAll := agentProviderGroups(owner, m.globalProviders.providers, modelBrowserFilter{
-		query:                    d.query,
-		onlyShown:                d.filterShown,
-		includeCurrentWhenHidden: false,
-		onlyTickedGlobal:         d.onlySelectedGlobal,
-		includeBuiltin:           includeBuiltin,
-	})
-	if d.selectedGroup != "" && !hasProviderGroup(groups, d.selectedGroup) {
-		d.selectedGroup = ""
-	}
-	rows := flattenProviderGroups(groups, d.selectedGroup, d.collapsed)
-	scopeGroups := groups
-	if d.selectedGroup != "" {
-		scopeGroups = nil
-		for _, g := range groups {
-			if g.key == d.selectedGroup {
-				scopeGroups = []providerGroup{g}
-				break
-			}
-		}
-	}
-	scopeShown, scopeTotal := 0, 0
-	for _, g := range scopeGroups {
-		scopeShown += g.shown
-		scopeTotal += g.total
-	}
-	scopeHidden := scopeTotal - scopeShown
-	batch := pr.busy(showModelsItem(d.agent))
-
-	ui.Modal(&d.open, title, ui.ModalSpec{Width: modelsDialogWidth}, func() {
-		ui.Column().FillWidth().Gap(10).Children(func() {
-			ui.Part("texts")
-			ui.Column().FillWidth().Gap(2).Children(func() {
-				subtitle := i18n.SharedFormat(w.lang, "desktop.aiWindow.models.perAgentScopeHint", map[string]string{"agent": agentName})
-				ui.Wrap(subtitle).FontSize(12).Color(p.muted).LineHeight(18).FillWidth()
-				if owner.Supports(agents.ProviderOpSetModelMenu) {
-					ui.Wrap(i18n.Shared(w.lang, "desktop.aiWindow.models.menuFollows")).FontSize(12).Color(p.muted).LineHeight(18).FillWidth()
-				}
-			})
-			if hasBuiltin && hasGlobal {
-				ui.Part("builtinToggle")
-				ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
-					show := showBuiltinOn
-					label := i18n.SharedFormat(w.lang, "desktop.aiWindow.models.showBuiltin", map[string]string{"agent": agentName})
-					if w.toggle(&show, label, pr.busy(hideBuiltinItem(d.agent))) {
-						agent := d.agent
-						hide := !show
-						ui.After(func() { m.setHideBuiltinModels(agent, hide) })
-					}
-					ui.Text(label).FontSize(12.5).Color(p.fg2)
-				})
-			}
-			if pr.notice != "" {
-				ui.Part("notice")
-				w.noticeBanner(pr.notice, func() { pr.notice = "" })
-			}
-			// Search + All/Shown segmented filter + count bar.
-			ui.Part("bar")
-			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
-				ui.Part("search")
-				w.modelSearch(&d.query, false)
-				ui.Part("filter")
-				w.modelFilterPills(&d.filterShown)
-				ui.Text(i18n.SharedFormat(w.lang, "desktop.aiWindow.models.shownCount", map[string]string{
-					"shown": strconv.Itoa(shownAll), "total": strconv.Itoa(totalAll),
-				})).FontSize(11.5).Color(p.faint).Shrink(0)
-			})
-			// Two-pane split card: left clickable provider nav + right structured model table.
-			ui.Part("frame")
-			ui.Row().FillWidth().Height(modelsPaneHeight).Shrink(0).Radius(10).Border(1, p.line).Background(p.card).Children(func() {
-				// Left provider sidebar with tri-state checkboxes.
-				ui.Part("left")
-				ui.Column().Width(modelSidebarWidth).FillHeight().Shrink(0).Background(p.card2).Children(func() {
-					ui.List(&d.leftList, len(groups)+1, func(r ui.ListRow) {
-						if r.Index == 0 {
-							allChecked := totalAll > 0 && shownAll == totalAll
-							allPartial := shownAll > 0 && shownAll < totalAll
-							allLabel := i18n.Shared(w.lang, "desktop.aiWindow.models.allProviders")
-							toggleLabel := i18n.Shared(w.lang, "desktop.aiWindow.models.toggleAllProviders")
-							w.curatorProviderNavRow(r, allLabel, nil, "", true, shownAll, totalAll, d.selectedGroup == "", allChecked, allPartial, toggleLabel, batch || totalAll == 0,
-								func() { d.selectedGroup = "" },
-								func() {
-									agent := d.agent
-									target := !allChecked
-									gs := append([]providerGroup(nil), groups...)
-									m.setGroupsModelsShown(agent, gs, target)
-								})
-							return
-						}
-						g := groups[r.Index-1]
-						name := w.groupDisplayName(g)
-						key := g.key
-						checked := g.total > 0 && g.shown == g.total
-						partial := g.shown > 0 && g.shown < g.total
-						toggleLabel := i18n.SharedFormat(w.lang, "desktop.aiWindow.models.toggleProvider", map[string]string{"provider": name})
-						w.curatorProviderNavRow(r, name, g.icon, g.iconPath, false, g.shown, g.total, d.selectedGroup == key, checked, partial, toggleLabel, batch,
-							func() { d.selectedGroup = key },
-							func() {
-								agent := d.agent
-								grp := g
-								m.setGroupModelsShown(agent, grp, !checked)
-							})
-					}).Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).PadSides(4, 4, 4, 4).Label(i18n.Shared(w.lang, "desktop.aiWindow.models.tableProvider"))
-				})
-				ui.Part("divider")
-				ui.Column().Width(1).FillHeight().Shrink(0).Background(p.line)
-				// Right structured model table.
-				ui.Part("right")
-				ui.Column().Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() {
-					showProviderCol := d.selectedGroup == ""
-					w.modelTableHeader(showProviderCol, hasGlobal, true)
-					if len(rows) == 0 {
-						w.modelEmptyState(d.query)
-						return
-					}
-					d.list.Header = func(i int) bool { return i >= 0 && i < len(rows) && rows[i].isHead }
-					d.list.Label = func(i int) string {
-						if i < 0 || i >= len(rows) || rows[i].isHead {
-							return ""
-						}
-						return modelTitle(rows[i].model)
-					}
-					ui.Part("models")
-					ui.List(&d.list, len(rows), func(r ui.ListRow) {
-						row := rows[r.Index]
-						if row.isHead {
-							gkey := row.groupKey
-							w.collapsibleGroupHeading(r, row, d.collapsed[gkey], func() {
-								if d.collapsed == nil {
-									d.collapsed = map[string]bool{}
-								}
-								d.collapsed[gkey] = !d.collapsed[gkey]
-							})
-							return
-						}
-						w.modelCurateTableRow(r, d.agent, row, showProviderCol, hasGlobal)
-					}).Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).PadSides(4, 4, 4, 4).Label(i18n.Shared(w.lang, "desktop.aiWindow.providers.model"))
-				})
-			})
-			// Bottom toggles and bulk Hide all / Show all actions.
-			ui.Part("bottomBar")
-			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
-				if hasGlobal {
-					ui.Part("onlySelected")
-					only := d.onlySelectedGlobal
-					if ui.Checkbox(&only, i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.onlySelectedModels")).Changed() {
-						d.onlySelectedGlobal = only
-					}
-				}
-				ui.Spacer()
-				ui.Part("hideAll")
-				if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.models.hideAll"), icons.EyeOff, buttonGhost, scopeShown == 0 || batch) {
-					agent := d.agent
-					gs := append([]providerGroup(nil), scopeGroups...)
-					ui.After(func() { m.setGroupsModelsShown(agent, gs, false) })
-				}
-				ui.Part("showAll")
-				if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.models.showAll"), icons.Eye, buttonAction, scopeHidden == 0 || batch) {
-					agent := d.agent
-					gs := append([]providerGroup(nil), scopeGroups...)
-					ui.After(func() { m.setGroupsModelsShown(agent, gs, true) })
-				}
-			})
-		})
-	}, func() {
-		ui.Part("done")
-		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.models.done"), gfx.Icon{}, buttonPrimary, false) {
-			ui.After(func() { d.open = false })
-		}
-	})
-}
-
-func (w *window) modelFilterPills(onlyShown *bool) {
-	p := &w.pal
-	ui.Row().Shrink(0).Radius(7).Border(1, p.line).Background(p.card2).Pad(2).Gap(2).Items(ui.Center).Children(func() {
-		pill := func(part, text string, active bool, onClick func()) {
-			ui.Part(part)
-			bg := gfx.Color{}
-			ink := p.muted
-			weight := float32(0)
-			if active {
-				bg = p.card
-				ink = p.fg
-				weight = gfx.WeightMedium
-			}
-			btn := ui.ButtonBase(text).Height(22).PadX(8).Radius(5).Background(bg).Center().
-				Hover(ui.Look{}.Background(p.pill)).Focus(w.focusRing())
-			btn.Children(func() {
-				ui.Text(text).FontSize(11.5).Weight(weight).Color(ink)
-			})
-			if btn.Clicked() {
-				ui.After(onClick)
-			}
-		}
-		pill("all", i18n.Shared(w.lang, "desktop.aiWindow.models.filterAll"), !*onlyShown, func() { *onlyShown = false })
-		pill("shown", i18n.Shared(w.lang, "desktop.aiWindow.models.filterShown"), *onlyShown, func() { *onlyShown = true })
-	})
-}
-
-// curatorProviderNavRow draws one left-sidebar provider item with a clickable selection area and
-// an independent right-side tri-state checkbox.
-func (w *window) curatorProviderNavRow(
-	r ui.ListRow,
-	name string,
-	iconSpec *agents.GlobalIcon,
-	iconPath string,
-	isAll bool,
-	shown, total int,
-	selected, checked, partial bool,
-	toggleLabel string,
-	disabled bool,
-	onSelect, onToggle func(),
-) {
-	p := &w.pal
-	bg := gfx.Color{}
-	weight := float32(0)
-	ink := p.fg2
-	if selected {
-		bg = p.sel
-		weight = gfx.WeightMedium
-		ink = p.fg
-	}
-	count := strconv.Itoa(shown) + "/" + strconv.Itoa(total)
-	r.Element.Height(34).PadSides(2, 4, 2, 4).Gap(4).Radius(6).Background(bg).Items(ui.Center).Children(func() {
-		ui.Part("select")
-		btn := ui.ButtonBase(name).Grow(1).Shrink(1).MinWidth(0).Height(28).PadSides(0, 6, 0, 6).Gap(6).Radius(5).Items(ui.Center).
-			Hover(ui.Look{}.Background(p.pill)).Focus(w.focusRing())
-		btn.Children(func() {
-			if isAll {
-				ui.Icon(icons.Layers).Size(14, 14).Color(p.muted).Shrink(0)
-			} else if iconSpec != nil || iconPath != "" {
-				w.renderProviderIcon(name, iconSpec, iconPath, gfx.Icon{}, 16, false)
-			} else {
-				ui.Icon(icons.Cpu).Size(14, 14).Color(p.muted).Shrink(0)
-			}
-			ui.Text(name).FontSize(12.5).Weight(weight).Color(ink).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
-			ui.Text(count).FontSize(11).Color(p.faint).Shrink(0)
-		})
-		if btn.Clicked() {
-			ui.After(onSelect)
-		}
-		ui.Part("toggle")
-		if w.triStateCheckbox(checked, partial, toggleLabel, disabled) {
-			ui.After(onToggle)
-		}
-	})
-}
-
-// modelCurateTableRow is one model row in the two-pane curator's right-hand table.
-func (w *window) modelCurateTableRow(r ui.ListRow, agent string, row modelRow, showProvider, showProtocol bool) {
-	p := &w.pal
-	pr := &w.model.providers
-	model := row.model
-
-	var item string
-	if row.globalProviderID != "" {
-		item = globalModelItem(agent, globalModelKey(row.globalProviderID, model.ID))
-	} else {
-		item = modelItem(agent, model.ID)
-	}
-	on := pr.switchOn(item, model.Shown)
-	busy := pr.busy(item) || pr.busy(showModelsItem(agent))
-
-	r.Element.Height(38).PadSides(0, 8, 0, 8).Gap(8).Radius(6).Items(ui.Center).Hover(ui.Look{}.Background(p.pill))
-	r.Element.Children(func() {
-		label := i18n.SharedFormat(w.lang, "desktop.aiWindow.models.toggle", map[string]string{"name": modelTitle(model)})
-		ui.Part("on")
-		if w.triStateCheckbox(on, false, label, busy) {
-			next := !on
-			if row.globalProviderID != "" {
-				pid, mid := row.globalProviderID, model.ID
-				ui.After(func() { w.model.showGlobalModel(agent, pid, mid, next) })
-			} else {
-				id := model.ID
-				ui.After(func() { w.model.showModel(agent, id, next) })
-			}
-		}
-		ui.Part("body")
-		ui.Row().Grow(1).Shrink(1).MinWidth(0).Gap(6).Items(ui.Center).Children(func() {
-			weight := float32(0)
-			if row.current {
-				weight = gfx.WeightMedium
-			}
-			text := ui.Text(modelTitle(model)).FontSize(12.5).Weight(weight).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
-			if model.Name == "" {
-				text.Mono().FontSize(12)
-			}
-			if row.current {
-				ui.Icon(icons.Check).Size(12, 12).Color(p.accent).Shrink(0)
-			}
-		})
-		if showProvider {
-			prov := row.providerName
-			if prov == "" {
-				prov = i18n.Shared(w.lang, "desktop.aiWindow.models.noProvider")
-			}
-			ui.Text(prov).FontSize(11.5).Color(p.muted).Ellipsis().Width(88).Shrink(0)
-		}
-		ctxText := ""
-		if model.ContextWindow > 0 {
-			ctxText = compact(uint64(model.ContextWindow))
-		}
-		ui.Row().Width(48).Shrink(0).Justify(ui.End).Items(ui.Center).Children(func() {
-			if ctxText != "" {
-				ui.Text(ctxText).FontSize(11).Color(p.faint)
-			}
-		})
-		if showProtocol {
-			ui.Part("wire")
-			ui.Row().Width(66).Shrink(0).Justify(ui.End).Items(ui.Center).Children(func() {
-				if row.globalWire != "" {
-					w.tag(w.wireProtocolShortLabel(row.globalWire), tagFaint)
-				}
-			})
 		}
 	})
 }
