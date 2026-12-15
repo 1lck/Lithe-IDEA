@@ -225,6 +225,7 @@ func (a *App) documentView(group string, d *document) {
 		a.referenceMenuPainted(d, shown)
 		a.docCommentMenuPainted(d, shown)
 		a.gutterMenuPainted(d, shown)
+		a.refactorMenuPainted(p, d, shown)
 		at := d.actionPanel.menuAt
 		ui.ContextMenuAt(box, &d.actionPanel.menuOpen, gfx.Point{X: at.X, Y: at.Y + at.Height}, a.editorActionLaneMenu(p, d))
 	} else if p := a.project; p != nil && d.virtual {
@@ -433,6 +434,9 @@ func (a *App) documentPointer(p *project, d *document, event gfx.PointerEvent) g
 	result, handled := d.view.Pointer(event)
 	if handled {
 		a.syncSymbolHighlights(p, d)
+	}
+	if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonSecondary && !result.Handled && d.gutterMenu == nil {
+		a.prefetchRefactorMenu(p, d)
 	}
 	result.Repaint = result.Repaint || linkResult.Repaint
 	return result
