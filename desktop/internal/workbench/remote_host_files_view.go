@@ -42,8 +42,15 @@ func (a *App) remoteHostFilesPopup() {
 				ui.Text(i18n.Shared(language, "desktop.remote.hostFile.title")).Bold().Shrink(0)
 				ui.Text(p.remote.remoteLocation()).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 			})
-			ui.TextField(&f.query, i18n.Shared(language, "desktop.remote.hostFile.title"),
+			field := ui.TextField(&f.query, i18n.Shared(language, "desktop.remote.hostFile.title"),
 				i18n.Shared(language, "desktop.remote.hostFile.placeholder"), ui.WithID(remoteHostFilesQueryID)).Icon(icons.FolderOpen)
+			// Claim the arrows before the text editor uses them to move the caret.
+			field.OnKey(func(event gfx.KeyEvent) gfx.EventResult {
+				if event.Key == gfx.KeyUp || event.Key == gfx.KeyDown {
+					return a.remoteHostFilesKey(p, event)
+				}
+				return gfx.EventResult{}
+			})
 			a.remoteHostFilesList(p)
 			if text := remoteSkippedText(language, f.skipped); text != "" {
 				ui.Text(text).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
@@ -93,13 +100,18 @@ func (a *App) remoteHostFilesList(p *project) {
 	chosen := -1
 	ui.Part("remote-host-files-rows")
 	ui.List(&f.list, len(f.rows), func(row ui.ListRow) {
-
 		entry := f.entries[f.rows[row.Index]]
 		icon := icons.File
 		if entry.folder {
 			icon = icons.Folder
 		}
-		row.Element.FillWidth().Height(remoteHostFilesRowHeight).PadX(10).Gap(8).Items(ui.Center).Hover(ui.Look{}.Background(a.colors.Hover)).Children(func() {
+		element := row.Element.FillWidth().Height(remoteHostFilesRowHeight).PadX(10).Gap(8).Items(ui.Center)
+		if row.Index == f.selected {
+			element = element.Background(a.colors.Selection)
+		} else {
+			element = element.Hover(ui.Look{}.Background(a.colors.Hover))
+		}
+		element.Children(func() {
 			ui.Icon(icon).Size(15, 15).Shrink(0).Color(a.colors.Subtle)
 			name := entry.name
 			if entry.folder {
@@ -125,13 +137,30 @@ func (a *App) remoteHostFilesList(p *project) {
 // selected name with Tab while the keyboard is in the popup's field. A plain key typed in a text
 // field is the field's, so the popup cannot declare these as shortcuts.
 func (a *App) remoteHostFilesKey(p *project, event gfx.KeyEvent) gfx.EventResult {
-	if event.Release || event.Target != remoteHostFilesQueryID || event.Modifiers != 0 {
+	if event.Release || event.Target != remoteHostFilesQueryID {
 		return gfx.EventResult{}
 	}
 	if input := a.root.TextInput(app.TextInputContext{ID: remoteHostFilesQueryID}); input != nil && input.Editor != nil {
 		if _, composing := input.Editor.Composition(); composing {
 			return gfx.EventResult{}
 		}
+		// NavigationKeys bypasses native editing even for modified arrows.
+		if event.Modifiers != 0 && (event.Key == gfx.KeyUp || event.Key == gfx.KeyDown) {
+			base := event.Modifiers &^ gfx.ModifierShift
+			primary := primaryModifier()
+			if base != 0 && base != primary && !(primary == gfx.ModifierMeta && base == gfx.ModifierAlt) {
+				return gfx.EventResult{}
+			}
+			target := 0
+			if event.Key == gfx.KeyDown {
+				target = input.Editor.RuneCount()
+			}
+			input.Editor.MoveTo(target, event.Modifiers&gfx.ModifierShift != 0)
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+	}
+	if event.Modifiers != 0 {
+		return gfx.EventResult{}
 	}
 	f := &p.remote.hostFiles
 	switch event.Key {
