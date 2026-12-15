@@ -347,12 +347,14 @@ func (a *App) buildGroupRow(row ui.ListRow, p *project, instance *buildInstance,
 				a.reloadBuildModel(p, index)
 			})
 		}
-		ui.Part("options")
-		if options && a.gitIconButton(i18n.SharedFormat(language, "desktop.build.instanceOptions", map[string]string{"name": buildSystemName(instance)}), icons.Settings, false, false) {
-			ui.After(func() {
-				a.performed("build.options.open", surfaceButton)
-				a.openBuildOptions(p, p.selectedBuildInstance())
-			})
+		if options {
+			ui.Part("options")
+			if a.gitIconButton(i18n.SharedFormat(language, "desktop.build.instanceOptions", map[string]string{"name": buildSystemName(instance)}), icons.Settings, false, false) {
+				ui.After(func() {
+					a.performed("build.options.open", surfaceButton)
+					a.openBuildOptions(p, p.selectedBuildInstance())
+				})
+			}
 		}
 	}
 	fixed, open := spec.fixed, spec.open
@@ -624,13 +626,15 @@ func (a *App) buildItemRow(row ui.ListRow, p *project, instance *buildInstance, 
 		ui.Text(spec.detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Ellipsis().Shrink(buildDetailShrink).MinWidth(0)
 	}
 	ui.Spacer()
-	ui.Part("debug")
-	if spec.selected && debug != nil && a.gitIconButton(i18n.Shared(a.language(), "desktop.build.debugTarget"), icons.Bug, false, busy || p.debug.preparing) {
-		ui.After(func() {
-			a.performed("build.target.debug", surfaceButton)
-			choose()
-			debug()
-		})
+	if spec.selected && debug != nil {
+		ui.Part("debug")
+		if a.gitIconButton(i18n.Shared(a.language(), "desktop.build.debugTarget"), icons.Bug, false, busy || p.debug.preparing) {
+			ui.After(func() {
+				a.performed("build.target.debug", surfaceButton)
+				choose()
+				debug()
+			})
+		}
 	}
 	switch {
 	case element.DoubleClicked():

@@ -506,8 +506,11 @@ func (w *window) sessionRow(session agents.RecordedSession, layout sessionLayout
 		w.sessionFigures(usage.total, hasUsage, layout)
 	}
 	resume := func() {
+		if !resumable {
+			return
+		}
 		ui.Part("resume")
-		if resumable && w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.sessions.resume"), icons.ArrowRight, buttonSoft, false) {
+		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.sessions.resume"), icons.ArrowRight, buttonSoft, false) {
 			ui.After(func() { w.model.resume(session) })
 		}
 	}

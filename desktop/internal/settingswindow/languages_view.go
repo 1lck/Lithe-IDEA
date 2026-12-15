@@ -137,10 +137,12 @@ func (w *window) languagesEmpty(language i18n.Language) {
 	ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Center().Gap(10).Children(func() {
 		ui.Icon(icons.FileCode).Size(28, 28).Color(p.subtle)
 		ui.Wrap(i18n.Shared(language, "desktop.languageSettings.empty")).FontSize(13).Color(p.muted).TextCenter().Width(emptyWidth)
-		ui.Part("marketplace")
-		if w.ctrl.opts.Marketplace != nil && w.button(buttonPlain, i18n.Shared(language, "desktop.languageSettings.browse"), false) {
-			w.pluginTab = pluginTabMarketplace
-			w.selectSettingsPage(pagePlugins, "")
+		if w.ctrl.opts.Marketplace != nil {
+			ui.Part("marketplace")
+			if w.button(buttonPlain, i18n.Shared(language, "desktop.languageSettings.browse"), false) {
+				w.pluginTab = pluginTabMarketplace
+				w.selectSettingsPage(pagePlugins, "")
+			}
 		}
 	})
 }

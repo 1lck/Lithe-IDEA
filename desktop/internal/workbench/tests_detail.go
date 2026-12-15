@@ -169,13 +169,17 @@ func (a *App) testDetailActions(p *project, s *testState, projectName, suite, ca
 	}
 	ui.Part("actions")
 	ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(8).PadX(12).PadY(6).Children(func() {
-		ui.Part("jump")
-		if canJump && ui.Button(i18n.Shared(a.language(), "git.jumpToSource")).Primary().Small().Clicked() {
-			jump()
+		if canJump {
+			ui.Part("jump")
+			if ui.Button(i18n.Shared(a.language(), "git.jumpToSource")).Primary().Small().Clicked() {
+				jump()
+			}
 		}
-		ui.Part("rerun")
-		if canRerun && ui.Button(label).Primary().Small().Disabled(s.running).Clicked() {
-			ui.After(func() { a.rerunTestRow(p, projectName, suite, caseName) })
+		if canRerun {
+			ui.Part("rerun")
+			if ui.Button(label).Primary().Small().Disabled(s.running).Clicked() {
+				ui.After(func() { a.rerunTestRow(p, projectName, suite, caseName) })
+			}
 		}
 	})
 }

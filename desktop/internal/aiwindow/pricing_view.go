@@ -317,9 +317,11 @@ func (w *window) priceRow(agent Agent, model string, s *agents.Summary, price ag
 		if w.iconButton(icons.Pencil, i18n.Shared(w.lang, "desktop.aiWindow.usage.priceEdit"), saving) {
 			ui.After(func() { m.editPrice(model) })
 		}
-		ui.Part("remove")
-		if set && w.iconButton(icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.usage.priceRemove"), saving) {
-			ui.After(func() { m.removePrice(model) })
+		if set {
+			ui.Part("remove")
+			if w.iconButton(icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.usage.priceRemove"), saving) {
+				ui.After(func() { m.removePrice(model) })
+			}
 		}
 	})
 }

@@ -15,7 +15,8 @@
       "desktop/internal/workbench/tests_view.go",
       "desktop/internal/workbench/tests_detail.go",
       "desktop/internal/workbench/tests_model_test.go",
-      "desktop/internal/workbench/tests_provider_test.go"
+      "desktop/internal/workbench/tests_provider_test.go",
+      "desktop/internal/workbench/optional_part_identity_test.go"
     ]
   },
   "windows": {
@@ -27,7 +28,8 @@
       "desktop/internal/workbench/tests_view.go",
       "desktop/internal/workbench/tests_detail.go",
       "desktop/internal/workbench/tests_model_test.go",
-      "desktop/internal/workbench/tests_provider_test.go"
+      "desktop/internal/workbench/tests_provider_test.go",
+      "desktop/internal/workbench/optional_part_identity_test.go"
     ]
   },
   "linux": {
@@ -39,7 +41,8 @@
       "desktop/internal/workbench/tests_view.go",
       "desktop/internal/workbench/tests_detail.go",
       "desktop/internal/workbench/tests_model_test.go",
-      "desktop/internal/workbench/tests_provider_test.go"
+      "desktop/internal/workbench/tests_provider_test.go",
+      "desktop/internal/workbench/optional_part_identity_test.go"
     ]
   }
 }

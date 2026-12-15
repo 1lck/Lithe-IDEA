@@ -288,9 +288,11 @@ func (a *App) previewReloadMessage(message string, reload func()) {
 	language := a.language()
 	ui.Column().Fill().Center().Gap(10).PadX(shellContentPad).Children(func() {
 		ui.Paragraph(message, 3).FillWidth().TextCenter().Color(a.colors.Subtle)
-		ui.Part("reload-page")
-		if reload != nil && ui.Button(i18n.Shared(language, "desktop.htmlPreview.reload")).Outline().Clicked() {
-			ui.After(reload)
+		if reload != nil {
+			ui.Part("reload-page")
+			if ui.Button(i18n.Shared(language, "desktop.htmlPreview.reload")).Outline().Clicked() {
+				ui.After(reload)
+			}
 		}
 	})
 }

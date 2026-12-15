@@ -15,7 +15,8 @@
       "desktop/internal/pluginservice/runtimes.go",
       "desktop/internal/pluginservice/runtime_lifecycle.go",
       "desktop/internal/settingswindow/toolchains_view.go",
-      "desktop/internal/workbench/lsp_status.go"
+      "desktop/internal/workbench/lsp_status.go",
+      "desktop/internal/settingswindow/optional_part_identity_test.go"
     ]
   },
   "windows": {
@@ -27,7 +28,8 @@
       "desktop/internal/pluginservice/runtimes.go",
       "desktop/internal/pluginservice/runtime_lifecycle.go",
       "desktop/internal/settingswindow/toolchains_view.go",
-      "desktop/internal/workbench/lsp_status.go"
+      "desktop/internal/workbench/lsp_status.go",
+      "desktop/internal/settingswindow/optional_part_identity_test.go"
     ]
   },
   "linux": {
@@ -40,7 +42,8 @@
       "desktop/internal/pluginservice/runtime_lifecycle.go",
       "desktop/internal/settingswindow/toolchains_view.go",
       "desktop/internal/workbench/lsp_status.go",
-      "desktop/internal/filelock/lock_unix.go"
+      "desktop/internal/filelock/lock_unix.go",
+      "desktop/internal/settingswindow/optional_part_identity_test.go"
     ]
   }
 }

@@ -53,7 +53,8 @@
       "desktop/internal/aiwindow/disabled_inputs_test.go",
       "desktop/internal/aiwindow/disabled_inputs_visual_test.go",
       "desktop/internal/aiwindow/usage_responsive_layout_test.go",
-      "desktop/internal/aiwindow/visual_usage_test.go"
+      "desktop/internal/aiwindow/visual_usage_test.go",
+      "desktop/internal/aiwindow/optional_part_identity_test.go"
     ]
   },
   "windows": {
@@ -103,7 +104,8 @@
       "desktop/internal/aiwindow/disabled_inputs_test.go",
       "desktop/internal/aiwindow/disabled_inputs_visual_test.go",
       "desktop/internal/aiwindow/usage_responsive_layout_test.go",
-      "desktop/internal/aiwindow/visual_usage_test.go"
+      "desktop/internal/aiwindow/visual_usage_test.go",
+      "desktop/internal/aiwindow/optional_part_identity_test.go"
     ]
   },
   "linux": {
@@ -153,7 +155,8 @@
       "desktop/internal/aiwindow/disabled_inputs_test.go",
       "desktop/internal/aiwindow/disabled_inputs_visual_test.go",
       "desktop/internal/aiwindow/usage_responsive_layout_test.go",
-      "desktop/internal/aiwindow/visual_usage_test.go"
+      "desktop/internal/aiwindow/visual_usage_test.go",
+      "desktop/internal/aiwindow/optional_part_identity_test.go"
     ]
   }
 }

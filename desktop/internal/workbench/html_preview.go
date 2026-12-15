@@ -167,9 +167,11 @@ func (a *App) htmlPage(p *project, d *document) {
 func (a *App) htmlActions(p *project, d *document, s *htmlPreviewState, entry *previewPage) {
 	language := a.language()
 	a.siteNavActions(entry, s.too)
-	ui.Part("browser")
-	if browserPreviewable(d) && a.viewerIconButton(i18n.Shared(language, "desktop.editorMenu.openInBrowser"), icons.ExternalLink) {
-		ui.After(func() { a.openInBrowser(p, d, surfaceButton) })
+	if browserPreviewable(d) {
+		ui.Part("browser")
+		if a.viewerIconButton(i18n.Shared(language, "desktop.editorMenu.openInBrowser"), icons.ExternalLink) {
+			ui.After(func() { a.openInBrowser(p, d, surfaceButton) })
+		}
 	}
 }
 

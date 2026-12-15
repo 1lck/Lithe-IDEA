@@ -16,7 +16,8 @@
       "desktop/internal/workbench/debug_state_test.go",
       "desktop/internal/core/run_start.go",
       "desktop/internal/core/debug_state.go",
-      "desktop/internal/settingswindow/stepping_view.go"
+      "desktop/internal/settingswindow/stepping_view.go",
+      "desktop/internal/settingswindow/optional_part_identity_test.go"
     ]
   },
   "windows": {
@@ -29,7 +30,8 @@
       "desktop/internal/workbench/debug_state_test.go",
       "desktop/internal/core/run_start.go",
       "desktop/internal/core/debug_state.go",
-      "desktop/internal/settingswindow/stepping_view.go"
+      "desktop/internal/settingswindow/stepping_view.go",
+      "desktop/internal/settingswindow/optional_part_identity_test.go"
     ]
   },
   "linux": {
@@ -42,7 +44,8 @@
       "desktop/internal/workbench/debug_state_test.go",
       "desktop/internal/core/run_start.go",
       "desktop/internal/core/debug_state.go",
-      "desktop/internal/settingswindow/stepping_view.go"
+      "desktop/internal/settingswindow/stepping_view.go",
+      "desktop/internal/settingswindow/optional_part_identity_test.go"
     ]
   },
   "legacy": {

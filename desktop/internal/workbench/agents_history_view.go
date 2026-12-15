@@ -58,9 +58,11 @@ func (a agentHistoryView) agentsHistoryPanel(p *project) {
 				message = i18n.Shared(lang, "desktop.agents.history.noConsent")
 			}
 			ui.Paragraph(message, 4).FillWidth().TextCenter().Color(a.colors.Subtle)
-			ui.Key("settings")
-			if v.sessionReadingOffered() && ui.Button(i18n.Shared(lang, "desktop.agents.history.openSettings")).Outline().Clicked() {
-				ui.After(func() { a.openSettingsPage(surfaceButton, settingsAgents) })
+			if v.sessionReadingOffered() {
+				ui.Key("settings")
+				if ui.Button(i18n.Shared(lang, "desktop.agents.history.openSettings")).Outline().Clicked() {
+					ui.After(func() { a.openSettingsPage(surfaceButton, settingsAgents) })
+				}
 			}
 		})
 		return

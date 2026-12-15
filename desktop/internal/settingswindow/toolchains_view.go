@@ -278,9 +278,11 @@ func (w *window) toolchainsNotices(language i18n.Language, scope *toolchainScope
 				boxText(text, words)
 				ui.Part("banner-help")
 				w.infoButton(i18n.Shared(language, "desktop.toolchains.trustProjectHelp"))
-				ui.Part("banner-trust")
-				if t.trustEffect != nil && w.button(buttonSmall, i18n.Shared(language, "desktop.buildSettings.trustProject"), t.busy()) {
-					t.beginTrust(true)
+				if t.trustEffect != nil {
+					ui.Part("banner-trust")
+					if w.button(buttonSmall, i18n.Shared(language, "desktop.buildSettings.trustProject"), t.busy()) {
+						t.beginTrust(true)
+					}
 				}
 			})
 		}
@@ -846,13 +848,17 @@ func (w *window) toolchainProblem(language i18n.Language, scope *toolchainScope,
 	w.box(kind, func(words gfx.Color) {
 		boxIcon(icon, words)
 		boxText(text, words)
-		ui.Part("trust")
-		if trust && w.button(buttonSmall, i18n.Shared(language, "desktop.buildSettings.trustProject"), t.busy()) {
-			t.beginTrust(true)
+		if trust {
+			ui.Part("trust")
+			if w.button(buttonSmall, i18n.Shared(language, "desktop.buildSettings.trustProject"), t.busy()) {
+				t.beginTrust(true)
+			}
 		}
-		ui.Part("prepare-runtime")
-		if prepareRuntime && w.button(buttonSmall, i18n.Shared(language, "desktop.toolchains.prepareRuntime"), t.busy()) {
-			t.beginPrepareRuntime(entry.tool, nil)
+		if prepareRuntime {
+			ui.Part("prepare-runtime")
+			if w.button(buttonSmall, i18n.Shared(language, "desktop.toolchains.prepareRuntime"), t.busy()) {
+				t.beginPrepareRuntime(entry.tool, nil)
+			}
 		}
 	})
 	return true
