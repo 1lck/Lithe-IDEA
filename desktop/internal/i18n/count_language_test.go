@@ -42,6 +42,8 @@ func TestCountNoticesUseNumberNeutralEnglish(t *testing.T) {
 		// Git, Console, Diff, History, Rebase, Worktrees & VCS
 		{"commit checks single", "desktop.commitChecks.problemCounts", map[string]string{"errors": "1", "warnings": "1"}, "Errors: 1 · Warnings: 1"},
 		{"commit checks multiple", "desktop.commitChecks.problemCounts", map[string]string{"errors": "2", "warnings": "3"}, "Errors: 2 · Warnings: 3"},
+		{"branch tracking one commit", "desktop.branch.tracking", map[string]string{"incoming": "1", "outgoing": "1"}, "Incoming commits: 1, outgoing commits: 1"},
+		{"branch tracking many commits", "desktop.branch.tracking", map[string]string{"incoming": "7", "outgoing": "0"}, "Incoming commits: 7, outgoing commits: 0"},
 		{"git log limit one commit", "desktop.git.log.limitReached", map[string]string{"count": "1"}, "Commits read: 1; older commits are beyond the read limit"},
 		{"git log limit many commits", "desktop.git.log.limitReached", map[string]string{"count": "200"}, "Commits read: 200; older commits are beyond the read limit"},
 		{"git console one temporary setting", "desktop.git.console.expandConfiguration", map[string]string{"count": "1"}, "Show temporary settings (1)"},

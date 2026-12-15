@@ -38,8 +38,10 @@ type nestedRepo struct {
 	id, name string
 	root     string
 	branch   string
-	changes  []core.GitChange
-	err      error
+	// ahead and behind count the commits the branch and its upstream have that the other lacks.
+	ahead, behind int
+	changes       []core.GitChange
+	err           error
 }
 
 // nestedRepoActivationInterval bounds window-activation fallback repository re-discovery so
@@ -155,7 +157,7 @@ func (a *App) loadNestedRepos(p *project) {
 				}
 				path := filepath.FromSlash(repo.Path)
 				status, serr := kernel.GitStatus(core.AutomaticRefresh(ctx), path)
-				repos = append(repos, nestedRepo{id: repo.ID, name: repo.Name, root: path, branch: status.Branch, changes: status.Changes, err: serr})
+				repos = append(repos, nestedRepo{id: repo.ID, name: repo.Name, root: path, branch: status.Branch, ahead: status.Ahead, behind: status.Behind, changes: status.Changes, err: serr})
 			}
 			slots, showColors = assignRepositoryColors(ctx, kernel, ids)
 		}
@@ -251,7 +253,7 @@ func (a *App) refreshNestedRepoStatuses(p *project) {
 		for _, repo := range nestedEntries {
 			path := filepath.FromSlash(repo.Path)
 			status, serr := kernel.GitStatus(core.AutomaticRefresh(ctx), path)
-			repos = append(repos, nestedRepo{id: repo.ID, name: repo.Name, root: path, branch: status.Branch, changes: status.Changes, err: serr})
+			repos = append(repos, nestedRepo{id: repo.ID, name: repo.Name, root: path, branch: status.Branch, ahead: status.Ahead, behind: status.Behind, changes: status.Changes, err: serr})
 		}
 		return func(a *App) {
 			if p.nested.gen != discoveryGen || p.nested.statusGen != statusGen {
@@ -572,6 +574,32 @@ func (p *project) branchOf(id string) string {
 		return repo.branch
 	}
 	return ""
+}
+
+// trackingOf counts the commits the branch of the repository with ID id and its upstream have that
+// the other lacks, zero before its status arrived or when the branch tracks nothing.
+func (p *project) trackingOf(id string) (ahead, behind int) {
+	if p.isOwnID(id) {
+		if !p.git.isRepository() {
+			return 0, 0
+		}
+		return p.git.status.Ahead, p.git.status.Behind
+	}
+	if repo, ok := p.nested.repo(id); ok && repo.err == nil {
+		return repo.ahead, repo.behind
+	}
+	return 0, 0
+}
+
+// titleTracking counts the outgoing and incoming commits of the branch titleBranch names.
+func (p *project) titleTracking() (ahead, behind int) {
+	if p.git.branch() != "" {
+		return p.trackingOf(p.ownID())
+	}
+	if repo := p.logRepo(); repo != nil && repo.err == nil {
+		return repo.ahead, repo.behind
+	}
+	return 0, 0
 }
 
 // titleBranch is the branch the title bar shows: the project's own, or the one of the nested

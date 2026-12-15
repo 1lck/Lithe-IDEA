@@ -6623,6 +6623,17 @@
       }
     },
     {
+      "id": "desktop.branch.tracking",
+      "description": "Tip of the title-bar branch button whose arrows mark commits to pull and to push",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "incoming": "string",
+        "outgoing": "string"
+      }
+    },
+    {
       "id": "desktop.branch.repositorySeparator",
       "description": "Separator between the repository names a branch message lists",
       "platforms": [
