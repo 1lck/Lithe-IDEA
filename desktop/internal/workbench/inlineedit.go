@@ -101,10 +101,10 @@ func (a *App) runInlineEdit(p *project) {
 	}
 	ctx, cancel := context.WithCancel(p.ctx)
 	s.running, s.cancel, s.failure, s.hasResult = true, cancel, "", false
-	sources := a.inlineEditSources()
+	selection := a.inlineEditSelection()
 	a.background(p, 0, func(context.Context) func(*App) {
 		defer cancel()
-		edited, err := ai.EditInline(ctx, kernel, edit, sources)
+		edited, err := ai.EditInline(ctx, kernel, edit, selection)
 		return func(a *App) {
 			s := &a.inline
 			s.running, s.cancel = false, nil
@@ -121,13 +121,13 @@ func (a *App) runInlineEdit(p *project) {
 	})
 }
 
-// inlineEditSources is the provider order of one edit: the picker's choice when there is one,
-// otherwise the same order the commit message generation uses.
-func (a *App) inlineEditSources() []string {
+// inlineEditSelection is the provider of an inline edit: the AI CLI picked in the edit, else the
+// provider the generation settings name.
+func (a *App) inlineEditSelection() ai.Selection {
 	if source := a.inline.source; source != "" {
-		return []string{source}
+		return ai.Selection{Sources: []string{source}}
 	}
-	return a.aiGenerationSources()
+	return a.aiGenerationSelection()
 }
 
 // inlineEditFailure is the notice for a failed request: a stable code or a status, never a
@@ -135,9 +135,12 @@ func (a *App) inlineEditSources() []string {
 func (a *App) inlineEditFailure(err error) string {
 	t, c := a.text.AI.InlineEdit, a.text.AI.Commit
 	var status *ai.HTTPError
+	var unavailable *ai.UnavailableError
 	switch {
 	case errors.Is(err, ai.ErrNoProvider):
 		return c.NoProvider
+	case errors.As(err, &unavailable):
+		return c.Unavailable(unavailable.Reason)
 	case errors.Is(err, ai.ErrResponseTooLarge):
 		return t.Failed(c.ResponseTooLarge)
 	case errors.Is(err, ai.ErrTimeout):

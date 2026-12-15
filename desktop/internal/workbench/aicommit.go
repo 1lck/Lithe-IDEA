@@ -76,10 +76,10 @@ func (a *App) generateCommitMessage(p *project) {
 	c.ai.running, c.ai.cancel = true, cancel
 	kernel, repositories := a.aiKernel, p.stagedCommitRepositories()
 	options := a.aiCommitOptions()
-	sources := a.aiGenerationSources()
+	selection := a.aiGenerationSelection()
 	a.background(p, 0, func(context.Context) func(*App) {
 		defer cancel()
-		message, token, err := ai.GenerateCommitMessage(ctx, kernel, repositories, options, sources)
+		message, token, err := ai.GenerateCommitMessage(ctx, kernel, repositories, options, selection)
 		return func(a *App) {
 			c.ai.running, c.ai.cancel = false, nil
 			a.finishCommitGeneration(p, message, token, repositories, err)
@@ -111,9 +111,12 @@ func (a *App) finishCommitGeneration(p *project, message, token string, reposito
 func (a *App) aiCommitFailure(err error) string {
 	t := a.text.AI.Commit
 	var status *ai.HTTPError
+	var unavailable *ai.UnavailableError
 	switch {
 	case errors.Is(err, ai.ErrNoProvider):
 		return t.NoProvider
+	case errors.As(err, &unavailable):
+		return t.Unavailable(unavailable.Reason)
 	case errors.Is(err, ai.ErrStale):
 		return t.Stale
 	case errors.Is(err, ai.ErrResponseTooLarge):

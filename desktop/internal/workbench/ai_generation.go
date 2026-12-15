@@ -61,9 +61,9 @@ func (a *App) storeInstructionsDraft() {
 }
 
 // aiGenerationSources are the AI CLI sources the choice allows, in the order generation tries
-// them. It is read on the window thread and the list is handed to the background work.
+// them; a choice of a global provider is resolved by aiGenerationSelection instead.
 func (a *App) aiGenerationSources() []string {
-	if provider := a.aiGenerationSettings().Provider; provider != "" {
+	if provider := a.aiGenerationSettings().Provider; provider == "codex" || provider == "claude" {
 		return []string{provider}
 	}
 	return ai.Sources()

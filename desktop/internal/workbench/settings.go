@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/cli"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -403,9 +404,13 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		SetAIGeneration: func(value settingswindow.AIGenerationSettings) {
 			a.post(func(a *App) { a.setAIGenerationSettings(value) })
 		},
-		AIProviders: a.aiProviderStatuses,
-		IDEAPI:      a.ideAPISettingsLoader(),
-		Agents:      a.agentSessionsLoader(),
+		AIProviders:       a.aiProviderStatuses,
+		AIGlobalProviders: a.aiGlobalGenerationOffers(),
+		OpenAIProviders: func() {
+			a.post(func(a *App) { a.openAIWindow(aiwindow.PageProviders) })
+		},
+		IDEAPI: a.ideAPISettingsLoader(),
+		Agents: a.agentSessionsLoader(),
 	}
 }
 

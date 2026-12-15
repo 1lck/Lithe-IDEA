@@ -51,6 +51,8 @@ type Provider struct {
 	APIKey         string
 	Issue          string
 	MissingKey     bool
+	// SkipTLSVerify is a global provider's explicit opt-in to an untrusted certificate.
+	SkipTLSVerify bool
 }
 
 // Usable reports that the provider has no issue and holds a credential.

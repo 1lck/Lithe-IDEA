@@ -97,10 +97,10 @@ func InlineContext(text []byte, start, end int) (before, after string) {
 	return string(text[from:start]), string(text[end:to])
 }
 
-// EditInline plans, sends and decodes one inline edit with the first usable provider of sources
-// and returns the replacement of the selected text.
-func EditInline(ctx context.Context, k Kernel, edit InlineEdit, sources []string) (string, error) {
-	provider, err := Choose(ctx, k, sources)
+// EditInline plans, sends and decodes one inline edit with the provider selection names and
+// returns the replacement of the selected text.
+func EditInline(ctx context.Context, k Kernel, edit InlineEdit, selection Selection) (string, error) {
+	provider, err := selection.Provider(ctx, k)
 	if err != nil {
 		return "", err
 	}
@@ -120,7 +120,7 @@ func EditInline(ctx context.Context, k Kernel, edit InlineEdit, sources []string
 		}
 		out[plan.Credential.Header] = value
 	}
-	answer, err := post(ctx, plan.URL, out, plan.Body)
+	answer, err := post(ctx, provider, plan.URL, out, plan.Body)
 	if err != nil {
 		return "", err
 	}

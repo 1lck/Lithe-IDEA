@@ -93,24 +93,24 @@ func TestActiveGlobalAccountForWireDoesNotCrossProtocols(t *testing.T) {
 		{"", ""},
 	}
 	for _, c := range cases {
-		if got := activeGlobalAccountForWire(p, c.wire); got != c.want {
-			t.Errorf("activeGlobalAccountForWire(%q) = %q, want %q", c.wire, got, c.want)
+		if got := p.AccountForWire(c.wire); got != c.want {
+			t.Errorf("AccountForWire(%q) = %q, want %q", c.wire, got, c.want)
 		}
 	}
 
 	// An account scoped to no protocol fits every endpoint, but the account in use still wins.
 	shared := p
 	shared.Accounts = append(append([]agents.GlobalAccount(nil), p.Accounts...), agents.GlobalAccount{ID: "shared"})
-	if got := activeGlobalAccountForWire(shared, agents.WireProtocolChatCompletions); got != "shared" {
-		t.Errorf("activeGlobalAccountForWire over a shared account = %q, want shared", got)
+	if got := shared.AccountForWire(agents.WireProtocolChatCompletions); got != "shared" {
+		t.Errorf("AccountForWire over a shared account = %q, want shared", got)
 	}
-	if got := activeGlobalAccountForWire(shared, agents.WireProtocolResponses); got != "openai" {
-		t.Errorf("activeGlobalAccountForWire over the account in use = %q, want openai", got)
+	if got := shared.AccountForWire(agents.WireProtocolResponses); got != "openai" {
+		t.Errorf("AccountForWire over the account in use = %q, want openai", got)
 	}
 
 	// An empty account list has no key for any endpoint.
-	if got := activeGlobalAccountForWire(agents.GlobalProvider{ID: "empty"}, agents.WireProtocolResponses); got != "" {
-		t.Errorf("activeGlobalAccountForWire with no accounts = %q, want no key", got)
+	if got := (agents.GlobalProvider{ID: "empty"}).AccountForWire(agents.WireProtocolResponses); got != "" {
+		t.Errorf("AccountForWire with no accounts = %q, want no key", got)
 	}
 }
 

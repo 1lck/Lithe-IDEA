@@ -56,8 +56,8 @@ func headers(protocol, authentication, key string) map[string]string {
 	return out
 }
 
-// post sends body to url and returns the answer, bounded to 2 MiB.
-func post(ctx context.Context, url string, headers map[string]string, body []byte) ([]byte, error) {
+// post sends body to url for provider and returns the answer, bounded to 2 MiB.
+func post(ctx context.Context, provider Provider, url string, headers map[string]string, body []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, RequestTimeout)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
@@ -67,7 +67,7 @@ func post(ctx context.Context, url string, headers map[string]string, body []byt
 	for name, value := range headers {
 		request.Header.Set(name, value)
 	}
-	response, err := httpClient.Do(request)
+	response, err := providerHTTPClient(provider.SkipTLSVerify).Do(request)
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return nil, ErrTimeout
