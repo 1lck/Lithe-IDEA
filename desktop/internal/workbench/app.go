@@ -576,7 +576,6 @@ type settings struct {
 	// AIGeneration is the provider and output choice of commit message generation and inline
 	// edits (ai_generation.go). It is Lithe's own preference, not the Codex or Claude configuration.
 	AIGeneration settingswindow.AIGenerationSettings `json:"aiGeneration,omitempty"`
-	CommitAPI    ai.CommitAPI                        `json:"commitAPI,omitzero"`
 	// Fonts are the fonts of the editor, the terminal and the run output (fonts.go); none
 	// is fontprefs.Default.
 	Fonts []fontprefs.Font `json:"fonts,omitempty"`
@@ -966,9 +965,7 @@ type App struct {
 	// may attach to a shared session from a background model load.
 	pluginServerMu sync.Mutex
 	// aiKernel runs AI generation (ai_generation.go), nil when the window was built without one.
-	aiKernel          ai.Kernel
-	commitCredentials *credentials.Store
-	savingCommitAPI   bool
+	aiKernel ai.Kernel
 	// agentKernel runs agent sessions and records (agents.go), nil when the window was built
 	// without one; agentsView is the Agent tool window's state.
 	agentKernel *agents.Client

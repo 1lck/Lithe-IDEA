@@ -111,6 +111,35 @@ func (p GlobalProvider) EndpointForProtocol(protocol string) string {
 	return ""
 }
 
+// AccountForWire returns the account whose key goes with the endpoint of wire: the account in
+// use when it fits that protocol, else one scoped to wire, else one scoped to no protocol. An
+// account the user scoped to another protocol never goes to this endpoint, and without a wire or
+// an account that fits, it returns "" so no key is sent rather than one that belongs elsewhere.
+func (p GlobalProvider) AccountForWire(wire string) string {
+	if len(p.Accounts) == 0 || wire == "" {
+		return ""
+	}
+	fits := func(a GlobalAccount) bool { return a.Protocol == "" || a.Protocol == wire }
+	if p.ActiveAccount != "" {
+		for _, a := range p.Accounts {
+			if a.ID == p.ActiveAccount && fits(a) {
+				return a.ID
+			}
+		}
+	}
+	for _, a := range p.Accounts {
+		if a.Protocol == wire {
+			return a.ID
+		}
+	}
+	for _, a := range p.Accounts {
+		if a.Protocol == "" {
+			return a.ID
+		}
+	}
+	return ""
+}
+
 // wireGlobalProvider strips read-only fields (such as iconPath) before sending to aiProviders.save,
 // which uses deny_unknown_fields.
 type wireGlobalProvider struct {

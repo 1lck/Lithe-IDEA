@@ -240,13 +240,13 @@ func (a *App) generatePullRequestDescription(p *project) {
 	cr.generating, cr.err = true, ""
 	a.performed("ai.pullRequestDescription", surfaceButton)
 	options := ai.PullRequestOptionsFor(a.aiCommitOptions())
-	sources := a.aiGenerationSources()
+	selection := a.aiGenerationSelection()
 	a.background(p, aiRequestTimeoutPR, func(ctx context.Context) func(*App) {
 		finish := func(title, description string, err error) func(*App) {
 			a.githubOperationFailedIn(ctx, "ai_pull_request_description", err)
 			return a.finishPullRequestDraft(gen, title, description, err)
 		}
-		provider, err := ai.Choose(ctx, kernel, sources)
+		provider, err := selection.Provider(ctx, kernel)
 		if err != nil {
 			return finish("", "", err)
 		}
@@ -309,6 +309,10 @@ func (a *App) finishPullRequestDraft(gen int, title, description string, err err
 func aiPullRequestFailure(language i18n.Language, err error) string {
 	if errors.Is(err, ai.ErrNoProvider) {
 		return i18n.Shared(language, "desktop.github.draftNoProvider")
+	}
+	var unavailable *ai.UnavailableError
+	if errors.As(err, &unavailable) {
+		return i18n.AIProviderUnavailable(language, unavailable.Reason)
 	}
 	return i18n.SharedFormat(language, "desktop.github.draftFailed", map[string]string{"reason": err.Error()})
 }

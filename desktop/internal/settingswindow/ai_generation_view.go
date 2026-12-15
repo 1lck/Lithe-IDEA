@@ -9,12 +9,7 @@ import (
 // generation and inline edits, the instructions handed to a commit message generation, and the
 // provider each source reads from its configuration.
 func (w *window) generationPage() {
-	w.pageScroll(pageAIGeneration, func() {
-		w.generationCard()
-		if w.ctrl.opts.CommitAPI != nil && w.ctrl.opts.SaveCommitAPI != nil {
-			w.commitAPICard()
-		}
-	})
+	w.pageScroll(pageAIGeneration, func() { w.generationCard() })
 }
 
 // generationCard is the Generation page's one card.
@@ -37,13 +32,30 @@ func (w *window) generationCard() {
 			for _, source := range []string{"codex", "claude"} {
 				ui.Wrap(w.generationSourceLine(w.marketLanguage(), source, st.providers, st.loaded)).FontSize(12).Color(w.pal.muted)
 			}
-			provider := generationIndex(generationProviderChoices[:], current.Provider)
-			providers := []int{0, 1, 2}
+			choices := generationProviderOptions(current.Provider, st.global)
+			provider := current.Provider
+			if !generationHasChoice(choices, provider) {
+				provider = ""
+			}
 			// A bound control writes the user's choice into its value only when it is asked
 			// (Changed) or when the page ends, so each is asked before the values are read.
 			ui.Key("genProvider")
-			providerChanged := ui.Select(&provider, providers, func(i int) string { return w.generationProviderLabel(i) }).
+			providerChanged := ui.Select(&provider, choices, func(choice string) string { return w.generationProviderLabel(choice, st.global) }).
 				Label(i18n.Shared(w.marketLanguage(), "desktop.settings.aiGeneration.provider")).Height(28).Changed()
+			// A new provider starts on its default model; an unavailable one keeps the stored
+			// model, so it is back when the provider is.
+			model := current.Model
+			if providerChanged {
+				model = ""
+			}
+			modelChanged := false
+			if g, ok := generationGlobalProvider(provider, st.global); ok {
+				models := generationModelOptions(model, g)
+				ui.Key("genModel")
+				modelChanged = ui.Select(&model, models, func(id string) string { return w.generationModelLabel(id, g) }).
+					Label(i18n.Shared(w.marketLanguage(), "desktop.settings.aiGeneration.model")).Height(28).Changed()
+			}
+			w.generationGlobalManage(st)
 			language := generationIndex(generationLanguageChoices[:], current.Language)
 			languages := []int{0, 1, 2}
 			ui.Key("genLanguage")
@@ -55,13 +67,14 @@ func (w *window) generationCard() {
 			// The text area is declared in every paint, before anything decides to save, so
 			// it is drawn whether or not a choice changed.
 			instructionsChanged := w.generationInstructionsField(draft)
-			if !providerChanged && !languageChanged && !bodyChanged && !instructionsChanged {
+			if !providerChanged && !modelChanged && !languageChanged && !bodyChanged && !instructionsChanged {
 				return
 			}
 			// One value carries every choice, the instructions as typed included, so a
 			// choice and an edit delivered in the same paint do not undo each other.
 			next := current
-			next.Provider = generationProviderChoices[provider]
+			next.Provider = provider
+			next.Model = model
 			next.Language = generationLanguageChoices[language]
 			next.IncludeBody = body
 			next.CustomInstructions = draft.text
@@ -117,14 +130,128 @@ func (w *window) generationSourceLine(language i18n.Language, source string, pro
 	return i18n.SharedFormat(language, "desktop.settings.aiGeneration.sourceUnavailable", map[string]string{"source": name})
 }
 
-func (w *window) generationProviderLabel(index int) string {
-	switch generationProviderChoices[index] {
-	case "codex":
-		return i18n.Shared(w.marketLanguage(), "desktop.settings.aiGeneration.providerCodex")
-	case "claude":
-		return i18n.Shared(w.marketLanguage(), "desktop.settings.aiGeneration.providerClaude")
+// generationProviderOptions are the provider choices: automatic, Codex, Claude, then each usable
+// provider of the global list. A stored global provider that is gone or no longer usable stays
+// in the list, labelled unavailable, so the page shows what generation will report instead of
+// silently switching to another provider.
+func generationProviderOptions(stored string, global []AIGlobalProvider) []string {
+	out := append([]string(nil), generationProviderChoices[:]...)
+	for _, g := range global {
+		if g.Usable {
+			out = append(out, GlobalProviderPrefix+g.ID)
+		}
 	}
-	return i18n.Shared(w.marketLanguage(), "desktop.settings.aiGeneration.providerAuto")
+	if _, ok := GlobalProviderID(stored); ok && !generationHasChoice(out, stored) {
+		out = append(out, stored)
+	}
+	return out
+}
+
+func generationHasChoice(choices []string, value string) bool {
+	for _, choice := range choices {
+		if choice == value {
+			return true
+		}
+	}
+	return false
+}
+
+// generationGlobalProvider is the usable global provider a choice names.
+func generationGlobalProvider(choice string, global []AIGlobalProvider) (AIGlobalProvider, bool) {
+	id, ok := GlobalProviderID(choice)
+	if !ok {
+		return AIGlobalProvider{}, false
+	}
+	for _, g := range global {
+		if g.ID == id && g.Usable {
+			return g, true
+		}
+	}
+	return AIGlobalProvider{}, false
+}
+
+// generationModelOptions are the model choices of a global provider: its default, then its
+// models; a stored model the provider no longer lists stays so the choice is not lost silently.
+func generationModelOptions(stored string, g AIGlobalProvider) []string {
+	out := []string{""}
+	for _, m := range g.Models {
+		out = append(out, m.ID)
+	}
+	if stored != "" && !generationHasChoice(out, stored) {
+		out = append(out, stored)
+	}
+	return out
+}
+
+func (w *window) generationModelLabel(id string, g AIGlobalProvider) string {
+	language := w.marketLanguage()
+	if id == "" {
+		if g.DefaultModel == "" {
+			return i18n.Shared(language, "desktop.settings.aiGeneration.modelAuto")
+		}
+		return i18n.SharedFormat(language, "desktop.settings.aiGeneration.modelAutoValue", map[string]string{"model": g.DefaultModel})
+	}
+	for _, m := range g.Models {
+		if m.ID == id && m.Name != "" && m.Name != id {
+			return m.Name + " (" + id + ")"
+		}
+	}
+	return id
+}
+
+// generationGlobalManage is the line that leads to AI management: a note when the global list
+// offers nothing yet or could not be read, and the button that opens its providers page.
+func (w *window) generationGlobalManage(st generationState) {
+	language := w.marketLanguage()
+	if st.loaded {
+		usable := false
+		for _, g := range st.global {
+			usable = usable || g.Usable
+		}
+		switch {
+		case st.globalErr != nil:
+			ui.Wrap(i18n.Shared(language, "desktop.settings.aiGeneration.globalUnreadable")).FontSize(12).Color(w.pal.muted)
+		case !usable:
+			ui.Wrap(i18n.Shared(language, "desktop.settings.aiGeneration.globalNone")).FontSize(12).Color(w.pal.muted)
+		}
+	}
+	if w.generation.manage == nil {
+		return
+	}
+	ui.Key("genManageProviders")
+	ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+		if ui.Button(i18n.Shared(language, "desktop.settings.aiGeneration.manageProviders")).Outline().Shrink(0).Clicked() {
+			w.generation.manage()
+		}
+		w.infoButton(i18n.Shared(language, "desktop.settings.aiGeneration.manageProvidersHelp"))
+	})
+}
+
+func (w *window) generationProviderLabel(choice string, global []AIGlobalProvider) string {
+	language := w.marketLanguage()
+	if id, ok := GlobalProviderID(choice); ok {
+		for _, g := range global {
+			if g.ID != id {
+				continue
+			}
+			name := g.Name
+			if name == "" {
+				name = g.ID
+			}
+			if g.Usable {
+				return name
+			}
+			return i18n.SharedFormat(language, "desktop.settings.aiGeneration.providerUnavailable", map[string]string{"name": name})
+		}
+		return i18n.SharedFormat(language, "desktop.settings.aiGeneration.providerUnavailable", map[string]string{"name": id})
+	}
+	switch choice {
+	case "codex":
+		return i18n.Shared(language, "desktop.settings.aiGeneration.providerCodex")
+	case "claude":
+		return i18n.Shared(language, "desktop.settings.aiGeneration.providerClaude")
+	}
+	return i18n.Shared(language, "desktop.settings.aiGeneration.providerAuto")
 }
 
 func (w *window) generationLanguageLabel(index int) string {

@@ -78,7 +78,7 @@ func DraftPullRequest(ctx context.Context, k Kernel, provider Provider, options 
 	if err != nil {
 		return "", "", err
 	}
-	answer, err := post(ctx, plan.URL, headers(provider.Protocol, provider.Authentication, provider.APIKey), plan.Body)
+	answer, err := post(ctx, provider, plan.URL, headers(provider.Protocol, provider.Authentication, provider.APIKey), plan.Body)
 	if err != nil {
 		return "", "", err
 	}

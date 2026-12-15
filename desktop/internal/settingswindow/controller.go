@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/cli"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/commandinstall"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -651,13 +650,15 @@ type Options struct {
 	// saves them; they are Lithe's own preferences (ai_generation.go).
 	AIGeneration    func() AIGenerationSettings
 	SetAIGeneration func(AIGenerationSettings)
-	// CommitAPI is independent of the shared CLI selector. SaveCommitAPI
-	// completes on the window thread, without returning any stored secret.
-	CommitAPI     func() ai.CommitAPI
-	SaveCommitAPI func(previous, next ai.CommitAPI, key string, done func(error))
 	// AIProviders reads the Codex and Claude providers generation would use, off the window
 	// thread; nil leaves the source lines out.
 	AIProviders func(context.Context) []AIProviderStatus
+	// AIGlobalProviders reads the providers of AI management's global list generation can be
+	// pointed at, off the window thread; nil offers none. It never returns a key.
+	AIGlobalProviders func(context.Context) ([]AIGlobalProvider, error)
+	// OpenAIProviders opens the providers page of the AI management window, where the global
+	// providers are added and their keys stored.
+	OpenAIProviders func()
 	// IDEAPI is the IDE Connection page's loader. Nil leaves the page unavailable.
 	IDEAPI IDEAPILoader
 	// Agents is the Agents page's loader. Nil leaves the page unavailable.

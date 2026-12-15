@@ -44,22 +44,22 @@ func TestPostBoundsTheAnswer(t *testing.T) {
 	defer server.Close()
 	ctx := testContext(t)
 	auth := map[string]string{"Authorization": "Bearer k"}
-	if data, err := post(ctx, server.URL+"/ok", auth, []byte(`{}`)); err != nil || string(data) != `{"ok":true}` {
+	if data, err := post(ctx, Provider{}, server.URL+"/ok", auth, []byte(`{}`)); err != nil || string(data) != `{"ok":true}` {
 		t.Fatalf("ok = %q %v", data, err)
 	}
-	if _, err := post(ctx, server.URL+"/big", auth, nil); !errors.Is(err, ErrResponseTooLarge) {
+	if _, err := post(ctx, Provider{}, server.URL+"/big", auth, nil); !errors.Is(err, ErrResponseTooLarge) {
 		t.Fatalf("big = %v", err)
 	}
 	var status *HTTPError
-	if _, err := post(ctx, server.URL+"/redirect", auth, nil); !errors.As(err, &status) || status.Status != http.StatusFound {
+	if _, err := post(ctx, Provider{}, server.URL+"/redirect", auth, nil); !errors.As(err, &status) || status.Status != http.StatusFound {
 		t.Fatalf("redirect was followed or hidden: %v", err)
 	}
-	if _, err := post(ctx, server.URL+"/error", auth, nil); !errors.As(err, &status) || strings.Contains(err.Error(), "secret") {
+	if _, err := post(ctx, Provider{}, server.URL+"/error", auth, nil); !errors.As(err, &status) || strings.Contains(err.Error(), "secret") {
 		t.Fatalf("error = %v", err)
 	}
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := post(cancelled, server.URL+"/ok", auth, nil); !errors.Is(err, context.Canceled) {
+	if _, err := post(cancelled, Provider{}, server.URL+"/ok", auth, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled = %v", err)
 	}
 }
@@ -88,7 +88,7 @@ func TestCommitRoundTripThroughCore(t *testing.T) {
 	if strings.Contains(string(plan.Body), "Bearer") {
 		t.Fatal("the plan carries a credential")
 	}
-	answer, err := post(ctx, plan.URL, headers("chatCompletions", "bearer", "k"), plan.Body)
+	answer, err := post(ctx, Provider{}, plan.URL, headers("chatCompletions", "bearer", "k"), plan.Body)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestDiscoveredHTTPProviderWorksForGeneration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PlanCommit with discovered http provider failed: %v", err)
 	}
-	answer, err := post(ctx, plan.URL, headers(provider.Protocol, provider.Authentication, provider.APIKey), plan.Body)
+	answer, err := post(ctx, Provider{}, plan.URL, headers(provider.Protocol, provider.Authentication, provider.APIKey), plan.Body)
 	if err != nil {
 		t.Fatalf("post commit request failed: %v", err)
 	}
@@ -182,7 +182,7 @@ func TestDiscoveredHTTPProviderWorksForGeneration(t *testing.T) {
 		t.Fatalf("PlanInlineEdit with discovered http provider failed: %v", err)
 	}
 	inlineHeaders := map[string]string{"Content-Type": "application/json", "Authorization": "Bearer " + provider.APIKey}
-	inlineAnswer, err := post(ctx, inlinePlan.URL, inlineHeaders, inlinePlan.Body)
+	inlineAnswer, err := post(ctx, Provider{}, inlinePlan.URL, inlineHeaders, inlinePlan.Body)
 	if err != nil {
 		t.Fatalf("post inline edit request failed: %v", err)
 	}

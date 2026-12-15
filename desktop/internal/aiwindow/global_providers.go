@@ -1610,7 +1610,7 @@ func (m *Model) applyGlobalModel(agent, providerID, modelID string) {
 	if owner, ok := m.providers.providersAgent(agent); ok {
 		wire = matchedGlobalWire(owner, provider, modelID)
 	}
-	accountID := activeGlobalAccountForWire(provider, wire)
+	accountID := provider.AccountForWire(wire)
 	keyStore := m.opts.ProviderKeys
 	item := fieldKey(agent, agents.ProviderOpSetModel)
 	p := &m.providers
@@ -1717,7 +1717,7 @@ func (m *Model) newGlobalActivation(agent, providerID string) globalActivation {
 	if owner, ok := m.providers.providersAgent(agent); ok {
 		wire = globalEntryWire(owner, provider)
 	}
-	a.accountID = activeGlobalAccountForWire(provider, wire)
+	a.accountID = provider.AccountForWire(wire)
 	return a
 }
 
@@ -1759,33 +1759,4 @@ func (m *Model) activateGlobalModels(agent string, items []string, changes []glo
 		}
 		return nil
 	}, func() { m.record(action) })
-}
-
-// activeGlobalAccountForWire returns the account whose key goes with the endpoint of wire: the
-// account in use when it fits that protocol, else one scoped to wire, else one scoped to no
-// protocol. An account the user scoped to another protocol never goes to this endpoint, and without
-// a wire or an account that fits, no key is sent at all rather than one that belongs elsewhere.
-func activeGlobalAccountForWire(p agents.GlobalProvider, wire string) string {
-	if len(p.Accounts) == 0 || wire == "" {
-		return ""
-	}
-	fits := func(a agents.GlobalAccount) bool { return a.Protocol == "" || a.Protocol == wire }
-	if p.ActiveAccount != "" {
-		for _, a := range p.Accounts {
-			if a.ID == p.ActiveAccount && fits(a) {
-				return a.ID
-			}
-		}
-	}
-	for _, a := range p.Accounts {
-		if a.Protocol == wire {
-			return a.ID
-		}
-	}
-	for _, a := range p.Accounts {
-		if a.Protocol == "" {
-			return a.ID
-		}
-	}
-	return ""
 }

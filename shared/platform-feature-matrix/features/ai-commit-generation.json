@@ -2,10 +2,10 @@
   "id": "ai-commit-generation",
   "area": "AI",
   "group": "AI 提交信息",
-  "capability": "根据暂存改动生成提交消息，支持本机来源或单独配置 API 地址、协议、模型和密钥，以及输出语言、正文和附加指令。",
+  "capability": "根据暂存改动生成提交消息，可用本机 Codex / Claude，或在设置 → AI → 生成中选择 AI 管理里配置的供应商和模型，并设置输出语言、正文和附加指令。",
   "owner": "Git / AI",
-  "verification": "在设置 → AI → 生成中保存自定义 API，分别用三种协议生成暂存改动的提交消息。确认不会自动提交、已有输入须确认替换、过期结果被拒绝。核对普通设置无密钥、地址变更不能复用密钥、删除密钥后恢复本机来源。",
-  "notes": "自定义 API 仅影响提交消息，支持 OpenAI Chat Completions、Responses 和 Anthropic Messages。使用 HTTPS 或回环 IP 的 HTTP 地址，依赖系统凭据库。未设置时沿用本机 Codex / Claude 配置。",
+  "verification": "在 AI 管理 → 供应商添加三种协议的供应商，回到设置 → AI → 生成选择供应商和模型，分别生成暂存改动的提交消息。确认设置文件只存供应商编号和模型、不存密钥和地址；供应商停用或删除后给出提示、不回退本机来源；“在 AI 管理中管理供应商”按钮打开 AI 管理；不会自动提交、已有输入须确认替换、过期结果被拒绝。",
+  "notes": "AI 管理的供应商用于提交消息、行内编辑和 PR 描述，支持 OpenAI Chat Completions、Responses 和 Anthropic Messages；只用 Gemini 协议的供应商不可选。密钥沿用 AI 管理的存储。未选择时沿用本机 Codex / Claude 配置。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -13,13 +13,14 @@
       "desktop/internal/workbench/aicommit.go",
       "desktop/internal/workbench/aicommit_view.go",
       "desktop/internal/workbench/ai_generation.go",
+      "desktop/internal/workbench/ai_global_providers.go",
+      "desktop/internal/workbench/ai_global_providers_test.go",
       "desktop/internal/settingswindow/ai_generation_view.go",
+      "desktop/internal/settingswindow/ai_generation_test.go",
       "desktop/internal/ai/commit.go",
+      "desktop/internal/ai/selection.go",
       "desktop/internal/ai/provider.go",
-      "desktop/internal/ai/http_test.go",
-      "desktop/internal/ai/commit_api.go",
-      "desktop/internal/settingswindow/commit_api.go",
-      "desktop/internal/workbench/commit_api_test.go"
+      "desktop/internal/ai/http_test.go"
     ]
   },
   "windows": {
@@ -29,13 +30,14 @@
       "desktop/internal/workbench/aicommit.go",
       "desktop/internal/workbench/aicommit_view.go",
       "desktop/internal/workbench/ai_generation.go",
+      "desktop/internal/workbench/ai_global_providers.go",
+      "desktop/internal/workbench/ai_global_providers_test.go",
       "desktop/internal/settingswindow/ai_generation_view.go",
+      "desktop/internal/settingswindow/ai_generation_test.go",
       "desktop/internal/ai/commit.go",
+      "desktop/internal/ai/selection.go",
       "desktop/internal/ai/provider.go",
-      "desktop/internal/ai/http_test.go",
-      "desktop/internal/ai/commit_api.go",
-      "desktop/internal/settingswindow/commit_api.go",
-      "desktop/internal/workbench/commit_api_test.go"
+      "desktop/internal/ai/http_test.go"
     ]
   },
   "linux": {
@@ -45,13 +47,14 @@
       "desktop/internal/workbench/aicommit.go",
       "desktop/internal/workbench/aicommit_view.go",
       "desktop/internal/workbench/ai_generation.go",
+      "desktop/internal/workbench/ai_global_providers.go",
+      "desktop/internal/workbench/ai_global_providers_test.go",
       "desktop/internal/settingswindow/ai_generation_view.go",
+      "desktop/internal/settingswindow/ai_generation_test.go",
       "desktop/internal/ai/commit.go",
+      "desktop/internal/ai/selection.go",
       "desktop/internal/ai/provider.go",
-      "desktop/internal/ai/http_test.go",
-      "desktop/internal/ai/commit_api.go",
-      "desktop/internal/settingswindow/commit_api.go",
-      "desktop/internal/workbench/commit_api_test.go"
+      "desktop/internal/ai/http_test.go"
     ]
   },
   "legacy": {

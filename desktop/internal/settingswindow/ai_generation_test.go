@@ -1,6 +1,8 @@
 package settingswindow
 
 import (
+	"context"
+	"slices"
 	"testing"
 	"unicode/utf8"
 
@@ -196,5 +198,92 @@ func TestGenerationInstructionsSurviveTheStoreLagging(t *testing.T) {
 	d.until("the change made elsewhere in the field", func() bool { return d.hit(label).Value == "from the commit panel" })
 	if len(saves) != 2 {
 		t.Fatalf("taking in a change made elsewhere saved %+v", saves[2:])
+	}
+}
+
+// TestGenerationOffersAIManagementProviders opens the page with providers of AI management's
+// global list and checks what it offers: the usable providers after the AI CLIs, a model picker
+// only for a global provider, its default model shown as "Automatic (model)", and the button
+// that leads to AI management.
+func TestGenerationOffersAIManagementProviders(t *testing.T) {
+	stored := AIGenerationSettings{Provider: "codex"}
+	var saves []AIGenerationSettings
+	opened := 0
+	global := []AIGlobalProvider{
+		{ID: "relay", Name: "Relay", Usable: true, DefaultModel: "fast", Models: []AIGlobalModel{{ID: "fast"}, {ID: "smart", Name: "Smart"}}},
+		{ID: "gemini", Name: "Gemini Only"},
+	}
+	w := newWindow(NewController(Options{
+		AIGeneration:    func() AIGenerationSettings { return stored },
+		SetAIGeneration: func(value AIGenerationSettings) { saves = append(saves, value) },
+		AIProviders:     func(context.Context) []AIProviderStatus { return nil },
+		AIGlobalProviders: func(context.Context) ([]AIGlobalProvider, error) {
+			return global, nil
+		},
+		OpenAIProviders: func() { opened++ },
+	}), Values{})
+	w.sess.page = pageAIGeneration
+	d := openWindow(t, w, func(config *app.Config) { config.Height = 1100 })
+	provider, model := en("desktop.settings.aiGeneration.provider"), en("desktop.settings.aiGeneration.model")
+	d.until("the providers read", func() bool {
+		return d.has(provider) && d.hit(provider).Value == en("desktop.settings.aiGeneration.providerCodex")
+	})
+	if d.has(model) {
+		t.Fatal("an AI CLI choice shows a model picker")
+	}
+	if got, want := generationProviderOptions(stored.Provider, global), []string{"", "codex", "claude", "global:relay"}; !slices.Equal(got, want) {
+		t.Fatalf("choices = %v, want %v", got, want)
+	}
+
+	stored = AIGenerationSettings{Provider: "global:relay"}
+	d.until("the global provider and its default model", func() bool {
+		return d.hit(provider).Value == "Relay" && d.has(model) && d.hit(model).Value == "Automatic (fast)"
+	})
+	stored.Model = "smart"
+	d.until("the chosen model", func() bool { return d.hit(model).Value == "Smart (smart)" })
+
+	d.click(en("desktop.settings.aiGeneration.manageProviders"))
+	d.pump()
+	if opened != 1 {
+		t.Fatalf("AI management opened %d times, want once", opened)
+	}
+	if len(saves) != 0 {
+		t.Fatalf("reading the page saved %+v", saves)
+	}
+
+	if got := generationModelOptions("", global[0]); !slices.Equal(got, []string{"", "fast", "smart"}) {
+		t.Fatalf("models = %v", got)
+	}
+	if got := generationModelOptions("retired", global[0]); got[len(got)-1] != "retired" {
+		t.Fatalf("models = %v, want the stored model kept", got)
+	}
+}
+
+// TestGenerationGlobalNotes checks the note under the picker when AI management offers nothing.
+func TestGenerationGlobalNotes(t *testing.T) {
+	w := newWindow(NewController(Options{
+		AIProviders:       func(context.Context) []AIProviderStatus { return nil },
+		AIGlobalProviders: func(context.Context) ([]AIGlobalProvider, error) { return nil, nil },
+	}), Values{})
+	w.sess.page = pageAIGeneration
+	d := openWindow(t, w, func(config *app.Config) { config.Height = 1100 })
+	d.until("the note that AI management has no provider", func() bool { return d.wrapped(en("desktop.settings.aiGeneration.globalNone")) })
+}
+
+func TestGenerationKeepsAnUnavailableStoredProvider(t *testing.T) {
+	global := []AIGlobalProvider{{ID: "relay", Name: "Relay"}}
+	choices := generationProviderOptions("global:relay", global)
+	if choices[len(choices)-1] != "global:relay" {
+		t.Fatalf("choices = %v, want the stored provider kept", choices)
+	}
+	w := newWindow(NewController(Options{}), Values{})
+	if got := w.generationProviderLabel("global:relay", global); got != "Relay (unavailable)" {
+		t.Fatalf("label = %q", got)
+	}
+	if got := w.generationProviderLabel("global:gone", nil); got != "gone (unavailable)" {
+		t.Fatalf("label = %q", got)
+	}
+	if _, ok := generationGlobalProvider("global:relay", global); ok {
+		t.Fatal("an unusable provider offers a model picker")
 	}
 }

@@ -2,19 +2,25 @@ package settingswindow
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 )
 
-// The generation choices are Lithe's own preferences: the commit message generator and the
-// inline edit pick their provider and output from them. They are stored in the application's
-// settings, never in the Codex or Claude configuration, so the page says so. The provider
-// lines show what the platform read from those configurations; the page never shows a key.
+// The generation choices are Lithe's own preferences: the commit message generator, the pull
+// request description and the inline edit pick their provider and output from them. They are
+// stored in the application's settings, never in the Codex or Claude configuration, so the page
+// says so. The provider lines show what the platform read from those configurations; the page
+// never shows a key. A provider of AI management's global list is picked here by its id only:
+// its address, models and key stay in AI management, where the user configures them.
 
 // AIGenerationSettings are the choices of commit message generation and inline edits.
 type AIGenerationSettings struct {
-	// Provider is "" for the first usable provider (Codex, then Claude), or "codex" or "claude".
+	// Provider is "" for the first usable provider (Codex, then Claude), "codex" or "claude",
+	// or GlobalProviderPrefix and the id of a provider of AI management's global list.
 	Provider string `json:"provider,omitempty"`
+	// Model is the model of a global provider; "" uses the provider's default model.
+	Model string `json:"model,omitempty"`
 	// Language is "" to follow the interface, or "english" or "simplifiedChinese".
 	Language string `json:"language,omitempty"`
 	// IncludeBody asks a commit message generation for a body after the subject.
@@ -35,7 +41,35 @@ type AIProviderStatus struct {
 	Usable bool
 }
 
-// generationProviderChoices are the provider options in the order they are shown.
+// AIGlobalProvider is one provider of AI management's global list as the Generation page offers
+// it. Usable says generation can call it: it is enabled and reachable over a protocol commit
+// messages, pull request descriptions and inline edits are planned for.
+type AIGlobalProvider struct {
+	ID     string
+	Name   string
+	Usable bool
+	Models []AIGlobalModel
+	// DefaultModel is the model generation uses when the choice names none.
+	DefaultModel string
+}
+
+// AIGlobalModel is one model a global provider offers generation.
+type AIGlobalModel struct {
+	ID   string
+	Name string
+}
+
+// GlobalProviderPrefix marks a Provider choice that names a provider of the global list.
+const GlobalProviderPrefix = "global:"
+
+// GlobalProviderID returns the global provider a Provider choice names, if it names one.
+func GlobalProviderID(choice string) (string, bool) {
+	id, ok := strings.CutPrefix(choice, GlobalProviderPrefix)
+	return id, ok && id != ""
+}
+
+// generationProviderChoices are the AI CLI provider options in the order they are shown; the
+// usable global providers follow them.
 var generationProviderChoices = [...]string{"", "codex", "claude"}
 
 // generationLanguageChoices are the output options in the order they are shown.
@@ -62,6 +96,8 @@ type aiGeneration struct {
 	get       func() AIGenerationSettings
 	set       func(AIGenerationSettings)
 	providers func(context.Context) []AIProviderStatus
+	global    func(context.Context) ([]AIGlobalProvider, error)
+	manage    func()
 	wake      func()
 
 	mu   sync.Mutex
@@ -69,11 +105,13 @@ type aiGeneration struct {
 	// draft is the text of the instructions field. Only the settings window thread touches
 	// it, in a paint, so mu does not guard it.
 	draft generationInstructions
-	api   commitAPIDraft
 }
 
 func newAIGeneration(o Options, wake func()) *aiGeneration {
-	return &aiGeneration{get: o.AIGeneration, set: o.SetAIGeneration, providers: o.AIProviders, wake: wake}
+	return &aiGeneration{
+		get: o.AIGeneration, set: o.SetAIGeneration, providers: o.AIProviders,
+		global: o.AIGlobalProviders, manage: o.OpenAIProviders, wake: wake,
+	}
 }
 
 // generationState is the provider read the generation card shows. Background work writes it
@@ -81,7 +119,9 @@ func newAIGeneration(o Options, wake func()) *aiGeneration {
 type generationState struct {
 	loaded, loading bool
 	providers       []AIProviderStatus
-	err             error
+	global          []AIGlobalProvider
+	// globalErr says the global list could not be read; the CLI lines still show.
+	globalErr error
 }
 
 // generationInstructions is the text of the instructions field of the generation card. A text
@@ -152,18 +192,27 @@ func (s *aiGeneration) saveGeneration(value AIGenerationSettings) {
 func (s *aiGeneration) beginProviders(force bool) {
 	s.mu.Lock()
 	st := &s.read
-	if s.providers == nil || st.loading || (st.loaded && !force) {
+	if (s.providers == nil && s.global == nil) || st.loading || (st.loaded && !force) {
 		s.mu.Unlock()
 		return
 	}
-	st.loading, st.err = true, nil
+	st.loading = true
 	s.mu.Unlock()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), generationTimeout)
 		defer cancel()
-		providers := s.providers(ctx)
+		var providers []AIProviderStatus
+		if s.providers != nil {
+			providers = s.providers(ctx)
+		}
+		var global []AIGlobalProvider
+		var globalErr error
+		if s.global != nil {
+			global, globalErr = s.global(ctx)
+		}
 		s.mu.Lock()
 		st.loading, st.loaded, st.providers = false, true, providers
+		st.global, st.globalErr = global, globalErr
 		s.mu.Unlock()
 		if s.wake != nil {
 			s.wake()

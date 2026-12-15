@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.settings.aiGeneration.model",
+      "description": "Settings › AI › Generation: label of the model picker shown for a provider of AI management",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.aiGeneration.modelAuto",
+      "description": "Model picker choice: use the provider's default model, when the default is not known",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.aiGeneration.modelAutoValue",
+      "description": "Model picker choice: use the provider's default model; {model} is the model it resolves to",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "model": "string"
+      }
+    },
+    {
+      "id": "desktop.settings.aiGeneration.providerUnavailable",
+      "description": "Provider picker entry for a stored AI management provider that was removed, disabled or cannot be used; {name} is its name",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.settings.aiGeneration.manageProviders",
+      "description": "Settings › AI › Generation: button that opens the providers page of the AI management window",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.aiGeneration.manageProvidersHelp",
+      "description": "Info tooltip of the button that opens AI management's providers",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.aiGeneration.globalNone",
+      "description": "Settings › AI › Generation: note when AI management has no provider generation can use",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.aiGeneration.globalUnreadable",
+      "description": "Settings › AI › Generation: note when AI management's provider list could not be read",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiGeneration.globalUnavailable.missing",
+      "description": "Generation failure: the AI management provider picked in Settings was removed or disabled",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiGeneration.globalUnavailable.protocol",
+      "description": "Generation failure: the AI management provider picked in Settings only speaks a protocol generation does not support (such as Gemini)",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiGeneration.globalUnavailable.model",
+      "description": "Generation failure: the AI management provider picked in Settings has no model",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiGeneration.globalUnavailable.key",
+      "description": "Generation failure: the AI management provider picked in Settings has no stored key for its protocol",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.settings.aiGeneration.model": "Model",
+      "desktop.settings.aiGeneration.modelAuto": "Automatic",
+      "desktop.settings.aiGeneration.modelAutoValue": "Automatic ({model})",
+      "desktop.settings.aiGeneration.providerUnavailable": "{name} (unavailable)",
+      "desktop.settings.aiGeneration.manageProviders": "Manage Providers in AI Management",
+      "desktop.settings.aiGeneration.manageProvidersHelp": "Add a provider, its address and its key in AI Management › Providers, then pick it here. Commit messages, pull request descriptions and inline edits can use providers that speak Chat Completions, Responses or Anthropic Messages. The key stays in AI Management and is not copied into these settings.",
+      "desktop.settings.aiGeneration.globalNone": "AI Management has no provider with Chat Completions, Responses or Anthropic Messages yet.",
+      "desktop.settings.aiGeneration.globalUnreadable": "Could not read the providers of AI Management.",
+      "desktop.aiGeneration.globalUnavailable.missing": "The provider chosen in Settings › AI › Generation was removed or disabled in AI Management.",
+      "desktop.aiGeneration.globalUnavailable.protocol": "The provider chosen in Settings › AI › Generation has no Chat Completions, Responses or Anthropic Messages endpoint. Check it in AI Management.",
+      "desktop.aiGeneration.globalUnavailable.model": "The provider chosen in Settings › AI › Generation has no model. Add one in AI Management.",
+      "desktop.aiGeneration.globalUnavailable.key": "The provider chosen in Settings › AI › Generation has no key. Add one in AI Management."
+    },
+    "zh-CN": {
+      "desktop.settings.aiGeneration.model": "模型",
+      "desktop.settings.aiGeneration.modelAuto": "自动",
+      "desktop.settings.aiGeneration.modelAutoValue": "自动（{model}）",
+      "desktop.settings.aiGeneration.providerUnavailable": "{name}（不可用）",
+      "desktop.settings.aiGeneration.manageProviders": "在 AI 管理中管理供应商",
+      "desktop.settings.aiGeneration.manageProvidersHelp": "先在“AI 管理 › 供应商”中添加供应商、地址和密钥，再回到这里选择。提交信息、PR 描述和行内编辑可以使用 Chat Completions、Responses 或 Anthropic Messages 协议的供应商。密钥只保存在 AI 管理中，不会复制到这里的设置。",
+      "desktop.settings.aiGeneration.globalNone": "AI 管理中还没有使用 Chat Completions、Responses 或 Anthropic Messages 协议的供应商。",
+      "desktop.settings.aiGeneration.globalUnreadable": "无法读取 AI 管理中的供应商。",
+      "desktop.aiGeneration.globalUnavailable.missing": "“设置 › AI › 生成”中选择的供应商已在 AI 管理中删除或停用。",
+      "desktop.aiGeneration.globalUnavailable.protocol": "“设置 › AI › 生成”中选择的供应商没有 Chat Completions、Responses 或 Anthropic Messages 地址，请在 AI 管理中检查。",
+      "desktop.aiGeneration.globalUnavailable.model": "“设置 › AI › 生成”中选择的供应商没有模型，请在 AI 管理中添加。",
+      "desktop.aiGeneration.globalUnavailable.key": "“设置 › AI › 生成”中选择的供应商没有密钥，请在 AI 管理中添加。"
+    }
+  }
+}
