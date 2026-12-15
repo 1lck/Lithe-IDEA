@@ -2,8 +2,10 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sync"
 	"testing"
@@ -13,6 +15,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/installedpackagetest"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/vivaui/viva/ui"
 )
 
 func createProjectFiles(t *testing.T, root string, files map[string]string) {
@@ -674,4 +677,222 @@ func TestWorkspaceSessionRestoredBackgroundUntrustedTabSurfacesPromptAndReturnsF
 	if got := reopened.app.sessions.active; got != reopened.app.sessions.list[1] {
 		t.Fatalf("active tab after trust prompt = %q, want beta (%q)", got.project.root, beta)
 	}
+}
+
+func TestEditorSessionSkipsMissingSymlinksAndTraversalWithoutErrorToast(t *testing.T) {
+	outside := t.TempDir()
+	secretPath := filepath.Join(outside, "secret.txt")
+	if err := os.WriteFile(secretPath, []byte("outside secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	makeSymlink := func(t *testing.T, target, link string) bool {
+		t.Helper()
+		if err := os.Symlink(target, link); err != nil {
+			if runtime.GOOS == "windows" && errors.Is(err, os.ErrPermission) {
+				return false
+			}
+			t.Fatal(err)
+		}
+		return true
+	}
+
+	t.Run("MixedValidAndInvalidEntries", func(t *testing.T) {
+		prefsDir := t.TempDir()
+		alpha := filepath.Join(t.TempDir(), "alpha")
+		createProjectFiles(t, alpha, map[string]string{
+			"keep.txt":       "keep\n",
+			"subdir/sub.txt": "sub\n",
+		})
+		if err := os.WriteFile(filepath.Join(filepath.Dir(alpha), "outside.txt"), []byte("traversal\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		files := []savedEditorFile{
+			{Path: "../outside.txt"},
+			{Path: "missing.txt"},
+			{Path: "subdir"},
+		}
+		selected := "missing.txt"
+		var forbidden []string
+		forbidden = append(forbidden,
+			filepath.Clean(filepath.Join(alpha, "..", "outside.txt")),
+			filepath.Join(alpha, "missing.txt"),
+			filepath.Join(alpha, "subdir"),
+		)
+		if makeSymlink(t, secretPath, filepath.Join(alpha, "sym_file.txt")) {
+			files = append(files, savedEditorFile{Path: "sym_file.txt"})
+			forbidden = append(forbidden, filepath.Join(alpha, "sym_file.txt"))
+			selected = "sym_file.txt"
+		}
+		if makeSymlink(t, filepath.Join(alpha, "keep.txt"), filepath.Join(alpha, "sym_inner.txt")) {
+			files = append(files, savedEditorFile{Path: "sym_inner.txt"})
+			forbidden = append(forbidden, filepath.Join(alpha, "sym_inner.txt"))
+		}
+		if makeSymlink(t, outside, filepath.Join(alpha, "sym_dir")) {
+			files = append(files, savedEditorFile{Path: "sym_dir/secret.txt"})
+			forbidden = append(forbidden, filepath.Join(alpha, "sym_dir", "secret.txt"), secretPath)
+		}
+		files = append(files, savedEditorFile{Path: "keep.txt"})
+
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, saveErr := writeEditorSession(ctx, store.At(prefsDir), alpha, savedEditorSession{
+			Groups: []savedEditorGroup{{
+				ID:       "group-1",
+				Selected: selected,
+				Files:    files,
+			}},
+		}, true, time.Unix(2000, 0), nextEditorSessionSeq()); saveErr != nil {
+			t.Fatalf("writeEditorSession: %v", saveErr)
+		}
+
+		h := newSessionHarness(t, prefsDir, nil)
+		log := &faultLog{}
+		h.app.logSink = log
+		h.open(alpha)
+		h.await("keep.txt restored while invalid session entries skipped", func() bool {
+			p := h.app.project
+			return p != nil && p.docs.restore == nil && p.docs.byPath(filepath.Join(alpha, "keep.txt")) != nil
+		})
+		h.settleTabs()
+
+		p := h.app.project
+		for _, path := range forbidden {
+			if p.docs.byPath(path) != nil {
+				t.Fatalf("forbidden session entry %q was opened", path)
+			}
+		}
+		if sel := p.selectedDocument(p.docs.group); sel == nil || sel.name != "keep.txt" {
+			t.Fatalf("selected document = %v, want keep.txt", sel)
+		}
+		for _, notice := range h.app.notifications.list {
+			if notice.kind == ui.ToastError || notice.kind == ui.ToastWarning {
+				t.Fatalf("unexpected error/warning toast during session restore: %+v", notice)
+			}
+		}
+		log.mu.Lock()
+		events := slices.Clone(log.events)
+		log.mu.Unlock()
+		for _, ev := range events {
+			if ev.event == documentEventOpenFailed {
+				t.Fatalf("unexpected open_failed log event during session restore: %+v", ev)
+			}
+		}
+	})
+
+	t.Run("AllEntriesInvalidLeavesNoTabsOrEmptyGroups", func(t *testing.T) {
+		prefsDir := t.TempDir()
+		beta := filepath.Join(t.TempDir(), "beta")
+		if err := os.MkdirAll(beta, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(filepath.Dir(beta), "outside.txt"), []byte("traversal\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		files := []savedEditorFile{
+			{Path: "../outside.txt"},
+			{Path: "missing.txt"},
+		}
+		if makeSymlink(t, secretPath, filepath.Join(beta, "sym_file.txt")) {
+			files = append(files, savedEditorFile{Path: "sym_file.txt"})
+		}
+		if makeSymlink(t, outside, filepath.Join(beta, "sym_dir")) {
+			files = append(files, savedEditorFile{Path: "sym_dir/secret.txt"})
+		}
+
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, saveErr := writeEditorSession(ctx, store.At(prefsDir), beta, savedEditorSession{
+			Groups: []savedEditorGroup{{
+				ID:       "group-1",
+				Selected: "missing.txt",
+				Files:    files,
+			}},
+		}, true, time.Unix(2000, 0), nextEditorSessionSeq()); saveErr != nil {
+			t.Fatalf("writeEditorSession: %v", saveErr)
+		}
+
+		h := newSessionHarness(t, prefsDir, nil)
+		log := &faultLog{}
+		h.app.logSink = log
+		h.open(beta)
+		h.settleTabs()
+
+		p := h.app.project
+		if p.docs.restore != nil || len(p.docs.list) != 0 || p.terms.layout != nil {
+			t.Fatalf("expected clean empty editor when all session entries invalid: restore=%+v docs=%d layout=%v", p.docs.restore, len(p.docs.list), p.terms.layout)
+		}
+		for _, notice := range h.app.notifications.list {
+			if notice.kind == ui.ToastError || notice.kind == ui.ToastWarning {
+				t.Fatalf("unexpected error/warning toast when all session entries invalid: %+v", notice)
+			}
+		}
+		log.mu.Lock()
+		events := slices.Clone(log.events)
+		log.mu.Unlock()
+		for _, ev := range events {
+			if ev.event == documentEventOpenFailed {
+				t.Fatalf("unexpected open_failed log event when all session entries invalid: %+v", ev)
+			}
+		}
+	})
+
+	t.Run("StepEditorRestoreGuardsUnverifiedItems", func(t *testing.T) {
+		prefsDir := t.TempDir()
+		gamma := filepath.Join(t.TempDir(), "gamma")
+		createProjectFiles(t, gamma, map[string]string{"keep.txt": "keep\n"})
+		if err := os.WriteFile(filepath.Join(filepath.Dir(gamma), "outside.txt"), []byte("traversal\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		symOK := makeSymlink(t, secretPath, filepath.Join(gamma, "sym_file.txt"))
+		dirOK := makeSymlink(t, outside, filepath.Join(gamma, "sym_dir"))
+
+		h := newSessionHarness(t, prefsDir, nil)
+		log := &faultLog{}
+		h.app.logSink = log
+		h.open(gamma)
+		h.settleTabs()
+
+		p := h.app.project
+		p.terms.nextGroup++
+		groupID := editorGroupID(p.terms.nextGroup)
+		p.terms.layout = newLeaf(groupID)
+		p.terms.bench = core.EditorWorkbench{Groups: []core.EditorGroup{{ID: groupID}}}
+		var items []editorRestoreItem
+		items = append(items,
+			editorRestoreItem{path: filepath.Join(gamma, "missing.txt"), group: groupID, verified: false},
+			editorRestoreItem{path: filepath.Join(filepath.Dir(gamma), "outside.txt"), group: groupID, verified: false},
+		)
+		if symOK {
+			items = append(items, editorRestoreItem{path: filepath.Join(gamma, "sym_file.txt"), group: groupID, verified: false})
+		}
+		if dirOK {
+			items = append(items, editorRestoreItem{path: filepath.Join(gamma, "sym_dir", "secret.txt"), group: groupID, verified: false})
+		}
+		items = append(items, editorRestoreItem{path: filepath.Join(gamma, "keep.txt"), group: groupID, verified: false})
+		p.docs.restore = &editorRestore{items: items, selectGroups: []string{groupID}}
+		h.app.stepEditorRestore(p)
+		h.await("stepEditorRestore opens only keep.txt", func() bool {
+			return p.docs.restore == nil && p.docs.byPath(filepath.Join(gamma, "keep.txt")) != nil
+		})
+		h.settleTabs()
+
+		if len(p.docs.list) != 1 || p.docs.list[0].name != "keep.txt" {
+			t.Fatalf("unexpected open documents after unverified stepEditorRestore: %+v", p.docs.list)
+		}
+		for _, notice := range h.app.notifications.list {
+			if notice.kind == ui.ToastError || notice.kind == ui.ToastWarning {
+				t.Fatalf("unexpected error/warning toast in unverified stepEditorRestore: %+v", notice)
+			}
+		}
+		log.mu.Lock()
+		events := slices.Clone(log.events)
+		log.mu.Unlock()
+		for _, ev := range events {
+			if ev.event == documentEventOpenFailed {
+				t.Fatalf("unexpected open_failed log event in unverified stepEditorRestore: %+v", ev)
+			}
+		}
+	})
 }

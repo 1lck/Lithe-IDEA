@@ -401,7 +401,7 @@ func (a *App) restoreEditorSession(p *project) {
 
 // applyEditorSession opens session's files into p, rebuilding the split layout when empty or
 // mapping saved groups into existing groups when tabs remain open. verified marks sessions whose
-// file presence was already checked off the window thread.
+// project-contained regular files were already filtered off the window thread.
 func (a *App) applyEditorSession(p *project, session savedEditorSession, verified bool) {
 	if p == nil || len(session.Groups) == 0 {
 		return
@@ -413,6 +413,14 @@ func (a *App) applyEditorSession(p *project, session savedEditorSession, verifie
 			}
 		}
 		p.docs.restore = nil
+	}
+	if !verified {
+		var ok bool
+		session, ok = filterProjectSessionFiles(context.Background(), p.root, session)
+		if !ok {
+			return
+		}
+		verified = true
 	}
 	set := &p.terms
 	r := &editorRestore{selected: map[string]string{}}
@@ -495,8 +503,13 @@ func (a *App) applyEditorSession(p *project, session savedEditorSession, verifie
 	}
 	for _, g := range session.Groups {
 		group := ids[g.ID]
+		selected := ""
 		for _, f := range g.Files {
-			path := filepath.Join(p.root, filepath.FromSlash(f.Path))
+			rel := filepath.FromSlash(f.Path)
+			if !filepath.IsLocal(rel) {
+				continue
+			}
+			path := filepath.Join(p.root, rel)
 			if _, inside := projectRelative(p.root, path); !inside {
 				continue
 			}
@@ -514,14 +527,99 @@ func (a *App) applyEditorSession(p *project, session savedEditorSession, verifie
 			if f.Pinned {
 				r.pinned = append(r.pinned, path)
 			}
+			if f.Path == g.Selected {
+				selected = path
+			}
 		}
-		if g.Selected != "" && group != "" {
-			r.selected[group] = filepath.Join(p.root, filepath.FromSlash(g.Selected))
+		if selected != "" && group != "" {
+			r.selected[group] = selected
 		}
+	}
+	if len(r.items) == 0 {
+		if len(r.createdGroups) > 0 {
+			a.reduceTerminals(p, p.terms.bench, core.RemoveEmptyEditorGroups(r.createdGroups))
+		}
+		return
 	}
 	r.focused = ids[session.Focused]
 	p.docs.restore = r
 	a.stepEditorRestore(p)
+}
+
+// filterProjectSessionFiles clones session keeping only project-relative regular files inside
+// projectRoot without following symbolic links, drops empty groups, and repairs selected paths
+// when a group's previously selected file was skipped.
+func filterProjectSessionFiles(ctx context.Context, projectRoot string, session savedEditorSession) (savedEditorSession, bool) {
+	if projectRoot == "" || len(session.Groups) == 0 {
+		return savedEditorSession{}, false
+	}
+	root, err := os.OpenRoot(projectRoot)
+	if err != nil {
+		return savedEditorSession{}, false
+	}
+	defer root.Close()
+	cloned := cloneSavedEditorSession(session)
+	var keptGroups []savedEditorGroup
+	for _, g := range cloned.Groups {
+		if ctx != nil && ctx.Err() != nil {
+			return savedEditorSession{}, false
+		}
+		var files []savedEditorFile
+		selectedPresent := false
+		for _, f := range g.Files {
+			if !isOpenedRootRegularFile(root, projectRoot, f.Path) {
+				continue
+			}
+			files = append(files, f)
+			if f.Path == g.Selected {
+				selectedPresent = true
+			}
+		}
+		if len(files) == 0 {
+			continue
+		}
+		g.Files = files
+		if !selectedPresent {
+			g.Selected = files[0].Path
+		}
+		keptGroups = append(keptGroups, g)
+	}
+	if len(keptGroups) == 0 {
+		return savedEditorSession{}, false
+	}
+	cloned.Groups = keptGroups
+	return cloned, true
+}
+
+func isOpenedRootRegularFile(root *os.Root, projectRoot, slashRel string) bool {
+	if root == nil || projectRoot == "" || slashRel == "" {
+		return false
+	}
+	rel := filepath.FromSlash(slashRel)
+	if !filepath.IsLocal(rel) {
+		return false
+	}
+	abs := filepath.Join(projectRoot, rel)
+	if _, inside := projectRelative(projectRoot, abs); !inside {
+		return false
+	}
+	// root.Lstat rejects intermediate symlink escapes, file symlinks, directories, and
+	// non-regular files so openFile never reads outside the project or throws OpenFailed/ErrSymbolicLink toasts.
+	info, err := root.Lstat(rel)
+	return err == nil && info.Mode().IsRegular()
+}
+
+func isProjectRegularFile(projectRoot, fullPath string) bool {
+	rel, inside := projectRelative(projectRoot, fullPath)
+	if !inside {
+		return false
+	}
+	root, err := os.OpenRoot(projectRoot)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	return isOpenedRootRegularFile(root, projectRoot, rel)
 }
 
 // splitLeafRight replaces the leaf showing group in set.layout with a side-by-side split
@@ -581,7 +679,8 @@ func restoredSplit(set *terminalSet, s *savedEditorSplit, ids map[string]string)
 }
 
 // stepEditorRestore opens the next file of the session; a file being read continues the
-// session when it arrives (openFinished). A file that is gone is skipped without a message.
+// session when it arrives (openFinished). A file that is gone or not a project-contained
+// regular file is skipped without a message.
 func (a *App) stepEditorRestore(p *project) {
 	r := p.docs.restore
 	for r != nil && len(r.items) > 0 {
@@ -590,10 +689,8 @@ func (a *App) stepEditorRestore(p *project) {
 		if p.docs.byPath(item.path) != nil {
 			continue
 		}
-		if !item.verified {
-			if info, err := os.Stat(item.path); err != nil || info.IsDir() {
-				continue
-			}
+		if !item.verified && !isProjectRegularFile(p.root, item.path) {
+			continue
 		}
 		if p.docs.locations == nil {
 			p.docs.locations = make(map[string]documentLocation)
