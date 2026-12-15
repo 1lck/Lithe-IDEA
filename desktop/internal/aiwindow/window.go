@@ -406,13 +406,26 @@ func (w *window) closed() {
 	layout := w.model.keptLayout(w.placement)
 	w.side.keep(&layout)
 	w.model.saveLayout(layout)
+	now := w.model.now()
 	w.model.close()
 	c := w.ctrl
+	c.usage.evictStale(now)
 	c.mu.Lock()
 	if c.current == w {
 		c.current = nil
 	}
 	c.mu.Unlock()
+	go func(model *Model) {
+		model.running.Wait()
+		c.mu.Lock()
+		for i, existing := range c.models {
+			if existing == model {
+				c.models = append(c.models[:i], c.models[i+1:]...)
+				break
+			}
+		}
+		c.mu.Unlock()
+	}(w.model)
 	if c.opts.OnClosed != nil {
 		c.opts.OnClosed()
 	}

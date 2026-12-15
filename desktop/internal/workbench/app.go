@@ -1425,10 +1425,34 @@ func (a *App) openPlugins(options Options) {
 	}
 	service.OnSearchProvidersChanged = a.everywhereRefreshPluginTabs
 	service.SetRuntimeLanguage(a.language().Code())
+	if service.Host != nil {
+		service.Host.SetIdlePolicy(pluginservice.DefaultBackendIdleTimeout, a.canIdleStopPluginBackend)
+	}
 	if err := service.AttachWorkbench(pluginWorkbench{app: a}); err != nil {
 		a.operationFailed("plugin_host_services", err)
 	}
 	a.wirePluginRuns()
+}
+
+// canIdleStopPluginBackend reports whether pluginID has no live agent sessions preventing its
+// idle backend process from being stopped and restarted on demand later.
+func (a *App) canIdleStopPluginBackend(pluginID string) bool {
+	if a.agentKernel == nil {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	sessions, err := a.agentKernel.Sessions(ctx)
+	if err != nil {
+		// log-exempt: best-effort idle probe; keep the backend alive when live sessions cannot be checked
+		return false
+	}
+	for _, session := range sessions {
+		if session.PluginID == pluginID {
+			return false
+		}
+	}
+	return true
 }
 
 // Run shows the window and returns when it is closed.

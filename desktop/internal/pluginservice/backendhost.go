@@ -32,6 +32,10 @@ const (
 	backendStopTimeout = 30 * time.Second
 	// backendFunctionTimeout is a call's deadline when the caller gives none.
 	backendFunctionTimeout = 60 * time.Second
+	// DefaultBackendIdleTimeout is how long an idle backend with no active calls,
+	// host resources, or live sessions stays alive before being stopped to return
+	// memory to the OS.
+	DefaultBackendIdleTimeout = 5 * time.Minute
 )
 
 // Errors a backend call reports.
@@ -78,7 +82,11 @@ type BackendHost struct {
 	sessions map[string]*BackendSession
 	// starting makes concurrent EnsureBackend calls for one plugin share a start.
 	starting map[string]*backendStart
-	nextOp   atomic.Uint64
+	// idleTimeout, when positive, stops idle backends that have no active calls,
+	// host resources, or external holds reported by canIdleStop.
+	idleTimeout time.Duration
+	canIdleStop func(pluginID string) bool
+	nextOp      atomic.Uint64
 }
 
 type backendStart struct {
@@ -121,6 +129,26 @@ type BackendSession struct {
 	progress map[string]func(json.RawMessage)
 	// changed is closed and replaced whenever ready, functions or ended change.
 	changed chan struct{}
+	// lastActive and idleTimer track idle lifetime for optional idle reclamation.
+	lastActive time.Time
+	idleTimer  *time.Timer
+}
+
+// SetIdlePolicy configures automatic shutdown of idle plugin backends after
+// timeout. When canStop is non-nil, a backend is only stopped if canStop(pluginID)
+// returns true. Passing timeout <= 0 disables idle reclamation.
+func (h *BackendHost) SetIdlePolicy(timeout time.Duration, canStop func(pluginID string) bool) {
+	h.mu.Lock()
+	h.idleTimeout = timeout
+	h.canIdleStop = canStop
+	running := make([]*BackendSession, 0, len(h.sessions))
+	for _, session := range h.sessions {
+		running = append(running, session)
+	}
+	h.mu.Unlock()
+	for _, session := range running {
+		session.touch()
+	}
 }
 
 // Running returns the running backend of a plugin, or nil.
@@ -352,8 +380,10 @@ func (h *BackendHost) start(ctx context.Context, pluginID, version string, previ
 		host: h, manifest: manifest, PluginID: pluginID, Version: entry.Installed.Version, Session: started,
 		cancel: cancel, done: make(chan struct{}),
 		functions: make(map[string]bool), waiters: make(map[string]chan core.BackendEvent), progress: make(map[string]func(json.RawMessage)),
-		changed: make(chan struct{}),
+		changed:    make(chan struct{}),
+		lastActive: time.Now(),
 	}
+	session.touch()
 	go session.serve(serveCtx)
 	return session, nil
 }
@@ -521,12 +551,14 @@ func (b *BackendSession) call(ctx context.Context, function string, params, work
 	if progress != nil {
 		b.progress[operation] = progress
 	}
+	b.lastActive = time.Now()
 	b.mu.Unlock()
 	defer func() {
 		b.mu.Lock()
 		delete(b.waiters, operation)
 		delete(b.progress, operation)
 		b.mu.Unlock()
+		b.touch()
 	}()
 	if _, err := b.host.service.kernel.InvokePluginFunctionInContext(ctx, b.Session.ID, operation, b.PluginID, function, params, workspaceContext, int(timeout/time.Millisecond)); err != nil {
 		return nil, err
@@ -658,6 +690,7 @@ func (b *BackendSession) granted(grant string) bool {
 // serve runs the session's event loop until it ends.
 func (b *BackendSession) serve(ctx context.Context) {
 	defer close(b.done)
+	defer b.stopIdleTimer()
 	err := b.host.service.Backend.Serve(ctx, b.Session, b.observe)
 	b.mu.Lock()
 	b.ended = true
@@ -688,6 +721,91 @@ func (h *BackendHost) forget(session *BackendSession) {
 		delete(h.sessions, session.PluginID)
 	}
 	h.mu.Unlock()
+}
+
+func (h *BackendHost) detachIfSame(session *BackendSession) func() {
+	h.mu.Lock()
+	if h.sessions[session.PluginID] != session {
+		h.mu.Unlock()
+		return func() {}
+	}
+	delete(h.sessions, session.PluginID)
+	h.mu.Unlock()
+	session.markDetached()
+	return session.stop
+}
+
+func (h *BackendHost) idlePolicy() (time.Duration, func(string) bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.idleTimeout, h.canIdleStop
+}
+
+func (b *BackendSession) touch() {
+	timeout, _ := b.host.idlePolicy()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.lastActive = time.Now()
+	if timeout <= 0 || b.ended || b.detached {
+		if b.idleTimer != nil {
+			b.idleTimer.Stop()
+			b.idleTimer = nil
+		}
+		return
+	}
+	if b.idleTimer == nil {
+		b.idleTimer = time.AfterFunc(timeout, b.checkIdle)
+		return
+	}
+	b.idleTimer.Reset(timeout)
+}
+
+func (b *BackendSession) stopIdleTimer() {
+	b.mu.Lock()
+	timer := b.idleTimer
+	b.idleTimer = nil
+	b.mu.Unlock()
+	if timer != nil {
+		timer.Stop()
+	}
+}
+
+func (b *BackendSession) checkIdle() {
+	timeout, canStop := b.host.idlePolicy()
+	if timeout <= 0 {
+		return
+	}
+	b.mu.Lock()
+	if b.ended || b.detached {
+		b.mu.Unlock()
+		return
+	}
+	if len(b.waiters) > 0 {
+		b.mu.Unlock()
+		return
+	}
+	remaining := timeout - time.Since(b.lastActive)
+	if remaining > 0 {
+		if b.idleTimer != nil {
+			b.idleTimer.Reset(remaining)
+		}
+		b.mu.Unlock()
+		return
+	}
+	b.mu.Unlock()
+
+	busy := b.host.service.resources.hasSession(b.Session.ID) ||
+		(b.host.service.Runs != nil && len(b.host.service.Runs.Active()) > 0) ||
+		(canStop != nil && !canStop(b.PluginID))
+	if busy {
+		b.mu.Lock()
+		if !b.ended && !b.detached && b.idleTimer != nil {
+			b.idleTimer.Reset(timeout)
+		}
+		b.mu.Unlock()
+		return
+	}
+	b.host.detachIfSame(b)()
 }
 
 // observe records the lifecycle facts calls depend on and routes completions.

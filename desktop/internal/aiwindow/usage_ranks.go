@@ -15,10 +15,12 @@ const maxRankRows = 5
 // over the requests the page shows, its figures per session of the same requests, and the sessions
 // the list records over the stretch, for the titles and folders of the sessions the sums name.
 type ranksAnswer struct {
-	projects   []agents.Summary
-	sessions   []agents.Summary
-	perSession *agents.SessionFigures
-	list       agents.SessionList
+	projects      []agents.Summary
+	projectsTotal int
+	sessions      []agents.Summary
+	sessionsTotal int
+	perSession    *agents.SessionFigures
+	list          agents.SessionList
 }
 
 // tokensOf is the tokens a summary counts as the page counts them: with the cache's, or without.
@@ -67,20 +69,27 @@ func rankSessions(rows []agents.Summary, excludeCache bool) []agents.Summary {
 	return out
 }
 
-// loadRanks reads the folders and the sessions that used the most over the requests the filter keeps
-// in the stretch of the overview shown, and the figures per session of the same requests, which come
-// with the folders' sums. Core sums them with every grouping but returns every group, so the cards
-// rank what comes back and show the first few. It is a read of its own, after the overview's, and is
-// dropped when the overview shown is not the one it follows.
+// loadRanks reads the top folders and sessions over the requests the filter keeps in the stretch
+// of the overview shown, and the figures per session of the same requests. Core orders and slices
+// to maxRankRows so the window never pulls every group or bulk session titles.
 func (m *Model) loadRanks(version uint32, from, until int64, now time.Time, filter usageFilter, plain bool, period usagePeriod) {
 	o := &m.usage.overview
 	offset := usageOffset(until, now)
-	projects := agents.StatsQuery{GroupBy: "cwd", SinceMs: from, UntilMs: until, UTCOffsetSeconds: offset,
-		Sessions: &agents.SessionsQuery{}}
-	sessions := agents.StatsQuery{GroupBy: "session", SinceMs: from, UntilMs: until, UTCOffsetSeconds: offset}
+	projectOrder, sessionOrder := "tokens", "cost"
+	if m.usage.excludeCache {
+		projectOrder, sessionOrder = "uncachedTokens", "costUncached"
+	}
+	projects := agents.StatsQuery{
+		GroupBy: "cwd", SinceMs: from, UntilMs: until, UTCOffsetSeconds: offset,
+		OrderBy: projectOrder, Limit: maxRankRows,
+		Sessions: &agents.SessionsQuery{},
+	}
+	sessions := agents.StatsQuery{
+		GroupBy: "session", SinceMs: from, UntilMs: until, UTCOffsetSeconds: offset,
+		OrderBy: sessionOrder, Limit: maxRankRows,
+	}
 	filter.applyStats(&projects)
 	filter.applyStats(&sessions)
-	list := agents.ListQuery{ActiveSinceMs: from, Titles: true, Limit: maxListPage}
 	source := m.opts.Source
 	load(m, &o.ranksSeq, "agentSessions.stats", func(ctx context.Context) (ranksAnswer, error) {
 		var answer ranksAnswer
@@ -88,12 +97,18 @@ func (m *Model) loadRanks(version uint32, from, until int64, now time.Time, filt
 		if err != nil {
 			return answer, err
 		}
-		answer.projects, answer.perSession = stats.Summaries, stats.Sessions
+		answer.projects, answer.projectsTotal, answer.perSession = stats.Summaries, stats.TotalSummaries, stats.Sessions
 		if stats, err = source.Stats(ctx, sessions); err != nil {
 			return answer, err
 		}
-		answer.sessions = stats.Summaries
-		answer.list, err = source.ListPage(ctx, list)
+		answer.sessions, answer.sessionsTotal = stats.Summaries, stats.TotalSummaries
+		if ids := uniqueSummarySessionIDs(answer.sessions); len(ids) > 0 {
+			answer.list, err = source.ListPage(ctx, agents.ListQuery{
+				SessionIDs: ids,
+				Titles:     true,
+				Limit:      len(ids),
+			})
+		}
 		return answer, err
 	}, func(answer ranksAnswer, err error) {
 		if err != nil || o.version != version {
@@ -101,7 +116,9 @@ func (m *Model) loadRanks(version uint32, from, until int64, now time.Time, filt
 		}
 		excludeCache := m.usage.excludeCache
 		o.projects = rankProjects(answer.projects, excludeCache)
+		o.projectsTotal = max(answer.projectsTotal, len(o.projects))
 		o.sessionRanks = rankSessions(answer.sessions, excludeCache)
+		o.sessionRanksTotal = max(answer.sessionsTotal, len(o.sessionRanks))
 		o.perSession = answer.perSession
 		o.titles = make(map[sessionRef]agents.RecordedSession, len(answer.list.Sessions))
 		for _, session := range answer.list.Sessions {
@@ -112,6 +129,27 @@ func (m *Model) loadRanks(version uint32, from, until int64, now time.Time, filt
 			m.cache.overview.put(period, o.at, o.overviewContent)
 		}
 	})
+}
+
+// uniqueSummarySessionIDs returns the deduplicated non-empty session IDs of summaries in order.
+func uniqueSummarySessionIDs(summaries []agents.Summary) []string {
+	if len(summaries) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(summaries))
+	ids := make([]string, 0, len(summaries))
+	for _, s := range summaries {
+		id := s.Key.SessionID
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	return ids
 }
 
 // toggleProject narrows the page to the requests that ran in a folder, or takes the narrowing off

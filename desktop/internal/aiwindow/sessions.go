@@ -13,7 +13,7 @@ import (
 const (
 	// sessionsListed is how many of the latest sessions the Sessions page reads at first; a
 	// folder that holds more reads its own pages when it opens.
-	sessionsListed = 200
+	sessionsListed = 100
 	// folderPage is how many sessions an open folder reads at a time, and so how many more its
 	// button shows.
 	folderPage = 100
@@ -64,11 +64,12 @@ type sessionsModel struct {
 	countsSeq int
 
 	// usage is the tokens and cost of each session over all time, with what each of its models
-	// used, from one sum by session and model of the shown agent. A session that made no request
-	// has none, and so does every session until the sum comes; the rows and details show their
-	// figures when it is there.
-	usage    map[sessionRef]sessionUsage
-	usageSeq int
+	// used, loaded on demand for the sessions shown on the page. usageRequested tracks which
+	// sessions already have a read in flight or completed for the current reload so opening a
+	// folder does not duplicate or cancel the initial list's usage read.
+	usage          map[sessionRef]sessionUsage
+	usageRequested map[sessionRef]bool
+	usageSeq       int
 
 	// query is the search field's text; typed is the text the delay last started for, and
 	// searched the text the shown results are for, "" when no search is shown.
@@ -141,7 +142,9 @@ func (m *Model) reloadSessions() {
 			return
 		}
 		s.list = list
+		s.usageRequested = nil
 		s.setFolders(folders(list))
+		m.loadSessionUsageFor(list.Sessions, true)
 		if first {
 			m.openLatestFolder()
 		}
@@ -152,26 +155,66 @@ func (m *Model) reloadSessions() {
 		}
 	})
 	m.loadCounts()
-	m.loadSessionUsage()
 	if s.searched != "" {
 		m.searchSessions(s.searched)
 	}
 }
 
-// loadSessionUsage reads the shown agent's sums by session and model over all time, for the
-// figures of a session's row and details. A failed read leaves the figures out and the list as it
-// is: they are an addition to it, and the failure goes to the host's log by its code.
-func (m *Model) loadSessionUsage() {
+// loadSessionUsageFor reads sums by session and model only for the listed sessions not yet
+// requested in the current reload, avoiding an unbounded all-history stats query. When replace is
+// true, a successful read replaces s.usage; a failed read leaves any previous sums intact.
+func (m *Model) loadSessionUsageFor(sessions []agents.RecordedSession, replace bool) {
 	s := &m.sessions
-	query := agents.StatsQuery{Agents: s.sessionAgents(), GroupBy: "session", SplitBy: "model", UTCOffsetSeconds: utcOffset(m.now())}
+	if s.usageRequested == nil {
+		s.usageRequested = make(map[sessionRef]bool, len(sessions))
+	}
+	seen := make(map[string]struct{}, len(sessions))
+	var ids []string
+	var refs []sessionRef
+	for _, session := range sessions {
+		if session.SessionID == "" {
+			continue
+		}
+		ref := sessionRef{session.Agent, session.SessionID}
+		if s.usageRequested[ref] {
+			continue
+		}
+		refs = append(refs, ref)
+		if _, dup := seen[session.SessionID]; dup {
+			continue
+		}
+		seen[session.SessionID] = struct{}{}
+		ids = append(ids, session.SessionID)
+		if len(ids) == maxListPage {
+			break
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	for _, ref := range refs {
+		s.usageRequested[ref] = true
+	}
+	query := agents.StatsQuery{
+		Agents: s.sessionAgents(), SessionIDs: ids,
+		GroupBy: "session", SplitBy: "model", UTCOffsetSeconds: utcOffset(m.now()),
+	}
 	source := m.opts.Source
+	agentFilter := s.agent
 	load(m, &s.usageSeq, "agentSessions.stats", func(ctx context.Context) (agents.Stats, error) {
 		return source.Stats(ctx, query)
 	}, func(stats agents.Stats, err error) {
-		if err != nil {
+		if err != nil || s.agent != agentFilter {
 			return
 		}
-		s.usage = sessionUsages(stats.Summaries)
+		fetched := sessionUsages(stats.Summaries)
+		if replace || s.usage == nil {
+			s.usage = fetched
+			return
+		}
+		for ref, one := range fetched {
+			s.usage[ref] = one
+		}
 	})
 }
 
@@ -373,6 +416,7 @@ func (m *Model) loadFolder(cwd string, more bool) {
 			folder.sessions = list.Sessions
 		}
 		folder.total = list.Total
+		m.loadSessionUsageFor(list.Sessions, false)
 	})
 }
 
@@ -475,6 +519,7 @@ func (m *Model) searchSessions(query string) {
 			s.found = append(s.found, one.Session)
 			s.hits[sessionRef{one.Session.Agent, one.Session.SessionID}] = one.Hit
 		}
+		m.loadSessionUsageFor(s.found, false)
 		m.searchElsewhere(query, mine)
 	})
 }

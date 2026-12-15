@@ -47,7 +47,7 @@ func TestUsageSessionsTabFollowsTheFiltersOfThePage(t *testing.T) {
 		t.Fatal("the unfiltered Sessions tab has no rows")
 	}
 	// With no filter the query carries none: the period's sums by session and nothing else.
-	plain := agents.StatsQuery{SinceMs: from, GroupBy: "session", UTCOffsetSeconds: utcOffset(testNow)}
+	plain := agents.StatsQuery{SinceMs: from, GroupBy: "session", OrderBy: "lastStartedAt", Limit: usageSessionsShown, UTCOffsetSeconds: utcOffset(testNow)}
 	if stats := source.statsQueries[len(source.statsQueries)-1]; !reflect.DeepEqual(stats, plain) {
 		t.Fatalf("unfiltered stats query = %+v, want %+v", stats, plain)
 	}
@@ -67,7 +67,7 @@ func TestUsageSessionsTabFollowsTheFiltersOfThePage(t *testing.T) {
 		m.setFilter(filter)
 		settle(t, m)
 		stats := source.statsQueries[len(source.statsQueries)-1]
-		want := agents.StatsQuery{SinceMs: from, GroupBy: "session", UTCOffsetSeconds: utcOffset(testNow)}
+		want := agents.StatsQuery{SinceMs: from, GroupBy: "session", OrderBy: "lastStartedAt", Limit: usageSessionsShown, UTCOffsetSeconds: utcOffset(testNow)}
 		filter.applyStats(&want)
 		if !reflect.DeepEqual(stats, want) {
 			t.Fatalf("%s: stats query = %+v, want %+v", name, stats, want)
