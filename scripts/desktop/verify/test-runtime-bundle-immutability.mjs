@@ -1,35 +1,34 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import test from "node:test";
 
-// The workflows the script requires to keep an installed-package test.
-const installedPackageWorkflows = [
-  ["desktop/internal/workbench/layout_memory_installed_package_test.go", "TestLayoutMemoryLeavesInstalledPackageUnchanged"],
-  ["desktop/internal/workbench/remote_devcontainer_form_test.go", "TestRemoteDevcontainerConfigurationLeavesInstalledPackageUnchanged"],
-  ["desktop/internal/remoteserver/remoteserver_test.go", "TestResolveLeavesTheInstalledPackageUnchanged"],
-  ["desktop/internal/remoteplaceholder/remoteplaceholder_test.go", "TestEnsureLeavesTheInstalledPackageUnchanged"],
-  ["desktop/internal/idehelp/idehelp_test.go", "TestInstallLeavesTheInstalledPackageUnchanged"],
-  ["desktop/internal/localshell/conpty/conpty_test.go", "TestInstallLeavesTheInstalledPackageUnchanged"],
-  ["desktop/internal/pluginpkg/install_test.go", "TestInstallLeavesTheInstalledPackageUnchanged"],
-  ["desktop/internal/marketplace/delta_test.go", "TestMarketplaceDeltaLeavesInstalledPackageUnchanged"],
-  ["desktop/internal/marketplace/icon_cache_test.go", "TestIconCacheLeavesInstalledPackageUnchanged"],
-  ["desktop/internal/plugininstall/pending_test.go", "TestStageUpdateLeavesInstalledPackageUnchanged"],
-  ["desktop/internal/pluginservice/package_lifecycle_test.go", "TestUninstallWaitsForPackagePublicationInAnotherProcess"],
-  ["desktop/internal/workbench/editor_preferences_publication_test.go", "TestEditorPreferencesLeavesInstalledPackageUnchanged"],
-  ["desktop/internal/workbench/file_type_mappings_test.go", "TestFileTypeMappingsStayOutsideInstalledPackage"],
-  ["desktop/internal/workbench/welcome_recent_test.go", "TestRecentProjectsLeaveInstalledPackageUnchanged"],
-  ["desktop/internal/workbench/workspace_session_test.go", "TestWorkspaceSessionLeavesInstalledPackageUnchanged"],
-  [
-    "desktop/internal/workbench/ai_window_test.go",
-    "TestAgentLibraryLeavesInstalledPackageUnchanged",
-    "TestAgentUsageDataLeavesInstalledPackageUnchanged",
-  ],
-  ["desktop/internal/workbench/agents_history_actions_test.go", "TestAgentArchiveLeavesInstalledPackageUnchanged"],
-  ["desktop/internal/workbench/git_patch_test.go", "TestGitPatchNativePickersPreserveBytesAndFilters"],
-];
+const verifyScriptPath = resolve(import.meta.dirname, "verify-runtime-bundle-immutability.sh");
+
+// Derive the workflow list directly from verify-runtime-bundle-immutability.sh so
+// adding or renaming an installed-package test never drifts from its test fixture.
+function parseInstalledPackageWorkflows(scriptSource) {
+  const matches = [...scriptSource.matchAll(/^installed_package_workflows=\([ \t]*\r?\n([\s\S]*?)(?:^|\r?\n)[ \t]*\)[ \t]*$/gm)];
+  assert.equal(matches.length, 1, "expected exactly one installed_package_workflows block in verify-runtime-bundle-immutability.sh");
+  const entries = matches[0][1].trim().split(/\s+/).filter(Boolean);
+  assert.ok(entries.length > 0, "installed_package_workflows must not be empty");
+  const seen = new Set();
+  const byFile = new Map();
+  for (const entry of entries) {
+    const match = /^(desktop\/[A-Za-z0-9_./-]+_test\.go):(Test[A-Za-z0-9_]+)$/.exec(entry);
+    assert.ok(match, `unexpected installed_package_workflows entry: ${entry}`);
+    assert.ok(!seen.has(entry), `duplicate installed_package_workflows entry: ${entry}`);
+    seen.add(entry);
+    const [, file, name] = match;
+    if (!byFile.has(file)) byFile.set(file, []);
+    byFile.get(file).push(name);
+  }
+  return Array.from(byFile.entries(), ([file, names]) => [file, ...names]);
+}
+
+const installedPackageWorkflows = parseInstalledPackageWorkflows(readFileSync(verifyScriptPath, "utf8"));
 
 function workflowFile(names, body = "\tif !installedpackagetest.Run(t) {\n\t\treturn\n\t}\n") {
   const functions = names.map((name) => `func ${name}(t *testing.T) {\n${body}}\n`);
@@ -41,7 +40,7 @@ function fixture(t) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const script = "scripts/desktop/verify/verify-runtime-bundle-immutability.sh";
   mkdirSync(resolve(root, "scripts/desktop/verify"), { recursive: true });
-  cpSync(resolve(import.meta.dirname, "verify-runtime-bundle-immutability.sh"), resolve(root, script));
+  cpSync(verifyScriptPath, resolve(root, script));
   for (const dir of ["desktop/internal", "desktop/cmd"]) mkdirSync(resolve(root, dir), { recursive: true });
   writeFileSync(resolve(root, "desktop/cmd/main.go"), "package main\n");
   mkdirSync(resolve(root, "desktop/internal/installedpackage"), { recursive: true });
@@ -55,7 +54,12 @@ function fixture(t) {
     writeFileSync(file, content);
   };
   for (const [file, ...names] of installedPackageWorkflows) write(file, workflowFile(names));
-  const run = () => spawnSync("zsh", [script], { cwd: root, encoding: "utf8", timeout: 5000 });
+  const run = () => {
+    const result = spawnSync("zsh", [script], { cwd: root, encoding: "utf8", timeout: 5000 });
+    assert.ifError(result.error);
+    assert.equal(result.signal, null, result.stderr);
+    return result;
+  };
   return { root, write, run };
 }
 
@@ -87,9 +91,11 @@ test("ignores test-only executable lookups but rejects missing desktop sources",
   assert.notEqual(f.run().status, 0);
 });
 
-test("requires each listed workflow to keep its installed-package test", { timeout: 15000 }, (t) => {
+test("requires each listed workflow to keep its installed-package test", { timeout: 30000 }, (t) => {
   const f = fixture(t);
-  const [file, name] = installedPackageWorkflows[0];
+  const singleWorkflows = installedPackageWorkflows.filter(([, ...names]) => names.length === 1);
+  assert.ok(singleWorkflows.length > 0, "expected at least one single-test workflow");
+  const [file, name] = singleWorkflows[0];
   // The call sits in another function, so the listed test no longer runs through the copy.
   f.write(file, `${workflowFile([name], "")}\nfunc other(t *testing.T) { installedpackagetest.Run(t) }\n`);
   let result = f.run();
@@ -103,15 +109,66 @@ test("requires each listed workflow to keep its installed-package test", { timeo
   assert.match(result.stderr, new RegExp(`must keep ${name}`));
   f.write(file, workflowFile([name]));
   assert.equal(f.run().status, 0);
+
+  for (const [otherFile, otherName] of singleWorkflows.slice(1)) {
+    f.write(otherFile, workflowFile([`${otherName}Renamed`]));
+    const otherResult = f.run();
+    assert.notEqual(otherResult.status, 0);
+    assert.match(otherResult.stderr, new RegExp(`must keep ${otherName}`));
+    f.write(otherFile, workflowFile([otherName]));
+  }
+  assert.equal(f.run().status, 0);
 });
 
 test("reports the missing workflow when two tests share a file", { timeout: 15000 }, (t) => {
   const f = fixture(t);
-  const [file, ...names] = installedPackageWorkflows.find(([path]) => path === "desktop/internal/workbench/ai_window_test.go");
-  for (const missing of names) {
-    f.write(file, workflowFile(names.filter((name) => name !== missing)));
-    const result = f.run();
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, new RegExp(`must keep ${missing}`));
+  const multiWorkflows = installedPackageWorkflows.filter(([, ...names]) => names.length > 1);
+  assert.ok(multiWorkflows.length > 0, "expected at least one file with multiple workflow tests");
+  for (const [file, ...names] of multiWorkflows) {
+    for (const missing of names) {
+      f.write(file, workflowFile(names.filter((name) => name !== missing)));
+      const result = f.run();
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, new RegExp(`must keep ${missing}`));
+    }
+    f.write(file, workflowFile(names));
   }
+  assert.equal(f.run().status, 0);
+});
+
+test("parses installed_package_workflows and rejects malformed declarations", { timeout: 5000 }, () => {
+  const grouped = parseInstalledPackageWorkflows([
+    "# comment",
+    "installed_package_workflows=(",
+    "    desktop/internal/a_test.go:TestAlpha",
+    "    desktop/internal/b_test.go:TestBetaOne",
+    "    desktop/internal/b_test.go:TestBetaTwo",
+    ")",
+    "",
+  ].join("\n"));
+  assert.deepEqual(grouped, [
+    ["desktop/internal/a_test.go", "TestAlpha"],
+    ["desktop/internal/b_test.go", "TestBetaOne", "TestBetaTwo"],
+  ]);
+
+  assert.throws(
+    () => parseInstalledPackageWorkflows("echo ok\n"),
+    /expected exactly one installed_package_workflows block/,
+  );
+  assert.throws(
+    () => parseInstalledPackageWorkflows("installed_package_workflows=(\n)\n"),
+    /installed_package_workflows must not be empty/,
+  );
+  assert.throws(
+    () => parseInstalledPackageWorkflows("installed_package_workflows=(\n  desktop/internal/a_test.go\n)\n"),
+    /unexpected installed_package_workflows entry/,
+  );
+  assert.throws(
+    () => parseInstalledPackageWorkflows("installed_package_workflows=(\n  # desktop/internal/a_test.go:TestAlpha\n)\n"),
+    /unexpected installed_package_workflows entry/,
+  );
+  assert.throws(
+    () => parseInstalledPackageWorkflows("installed_package_workflows=(\n  desktop/internal/a_test.go:TestAlpha\n  desktop/internal/a_test.go:TestAlpha\n)\n"),
+    /duplicate installed_package_workflows entry/,
+  );
 });
