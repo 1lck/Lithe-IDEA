@@ -2,8 +2,10 @@ package workbench
 
 import (
 	"context"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +13,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/draftstore"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
 )
@@ -237,6 +240,100 @@ func TestEditorEssentialsRecentFilesKeepEditOrderAndCaret(t *testing.T) {
 		t.Fatal("filter retained unmatched files")
 	}
 	h.app.recentFiles.open = false
+}
+
+func TestEditorEssentialsRecentFilesHoverPreservesSelection(t *testing.T) {
+	assertRecentRowColor := func(t *testing.T, snap app.Snapshot, bounds gfx.Rect, want, forbid gfx.Color) {
+		t.Helper()
+		approx := func(a, b float32) bool { return math.Abs(float64(a-b)) <= 0.5 }
+		var seen []gfx.Color
+		for _, prim := range snap.Primitives {
+			if prim.Kind != app.RectanglePrimitive {
+				continue
+			}
+			if approx(prim.Bounds.X, bounds.X) && approx(prim.Bounds.Y, bounds.Y) &&
+				approx(prim.Bounds.Width, bounds.Width) && approx(prim.Bounds.Height, bounds.Height) {
+				seen = append(seen, prim.Color)
+			}
+		}
+		if slices.Contains(seen, forbid) {
+			t.Fatalf("recent row at %v painted forbidden color %v (seen=%v, want=%v)", bounds, forbid, seen, want)
+		}
+		if !slices.Contains(seen, want) {
+			t.Fatalf("recent row at %v missing expected color %v (seen=%v)", bounds, want, seen)
+		}
+	}
+
+	for _, look := range []struct {
+		name  string
+		theme themeChoice
+	}{
+		{"dark", themeDark},
+		{"light", themeLight},
+	} {
+		t.Run(look.name, func(t *testing.T) {
+			h, p, _ := essentialsDocument(t, "first\nsecond")
+			h.app.setTheme(look.theme)
+			other := filepath.Join(p.root, "other.txt")
+			if err := os.WriteFile(other, []byte("other"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			h.app.openFile(p, other)
+			h.settleChain()
+			h.app.openRecentFiles(false)
+			h.settleChain()
+			if len(h.app.recentFiles.list) != 2 {
+				t.Fatalf("recent files count = %d, want 2", len(h.app.recentFiles.list))
+			}
+
+			// Select the first row (via the list state, as keyboard navigation in the list does).
+			h.app.post(func(a *App) { a.recentFiles.listState.Select(0) })
+			h.redraw()
+			h.settleChain()
+
+			var selectedHit, unselectedHit gfx.Hit
+			for _, hit := range h.driver.Snapshot().Hits {
+				if hit.Role != gfx.RoleOption {
+					continue
+				}
+				if hit.Selected {
+					selectedHit = hit
+				} else if unselectedHit.ID.IsZero() {
+					unselectedHit = hit
+				}
+			}
+			if selectedHit.ID.IsZero() || unselectedHit.ID.IsZero() {
+				t.Fatalf("missing recent file hits: selected=%+v unselected=%+v", selectedHit, unselectedHit)
+			}
+
+			// Hovering the selected row must preserve Selection rather than overwriting with Hover.
+			selCenter := center(selectedHit.Bounds)
+			if err := h.driver.Move(selCenter.X, selCenter.Y); err != nil {
+				t.Fatal(err)
+			}
+			h.settle()
+			snap := h.driver.Snapshot()
+			if snap.Hovered != selectedHit.ID {
+				t.Fatalf("hovered = %v, want selected hit %v", snap.Hovered, selectedHit.ID)
+			}
+			assertRecentRowColor(t, snap, selectedHit.Bounds, h.app.colors.Selection, h.app.colors.Hover)
+
+			// Hovering the unselected row applies Hover while the selected row keeps Selection.
+			unselCenter := center(unselectedHit.Bounds)
+			if err := h.driver.Move(unselCenter.X, unselCenter.Y); err != nil {
+				t.Fatal(err)
+			}
+			h.settle()
+			snap = h.driver.Snapshot()
+			if snap.Hovered != unselectedHit.ID {
+				t.Fatalf("hovered = %v, want unselected hit %v", snap.Hovered, unselectedHit.ID)
+			}
+			assertRecentRowColor(t, snap, unselectedHit.Bounds, h.app.colors.Hover, h.app.colors.Selection)
+			assertRecentRowColor(t, snap, selectedHit.Bounds, h.app.colors.Selection, h.app.colors.Hover)
+
+			h.app.recentFiles.open = false
+		})
+	}
 }
 
 func TestEditorEssentialsAutomaticRecoveryRequiresExplicitDecision(t *testing.T) {

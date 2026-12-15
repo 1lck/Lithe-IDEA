@@ -9,7 +9,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -178,14 +177,18 @@ func agentModelListHeight(options []agents.ConfigValue) float32 {
 }
 
 // agentModelPickerKey is the model search field's key handler: Up and Down move the list's keys,
-// wrapping at either end, and Enter picks the model they are on. Keys with a modifier and keys an
-// input method is composing with stay the field's.
+// wrapping at either end, and Enter picks the model they are on. Keys during IME composition stay
+// with the input method, and modified Up/Down restore caret and selection movement inside the
+// field while NavigationKeys is active.
 func (a *App) agentModelPickerKey(p *project, conversation *agentConversation, event gfx.KeyEvent) gfx.EventResult {
-	st := &conversation.models
-	if event.Release || event.Modifiers != 0 || len(st.indices) == 0 || st.loading {
+	if conversation == nil {
 		return gfx.EventResult{}
 	}
-	if input := a.root.TextInput(app.TextInputContext{ID: st.fieldID}); input != nil && input.Editor != nil && input.Editor.CompositionActive() {
+	st := &conversation.models
+	if res, stop := a.pickerFieldModifierKey(st.fieldID, event); stop {
+		return res
+	}
+	if len(st.indices) == 0 || st.loading {
 		return gfx.EventResult{}
 	}
 	switch event.Key {

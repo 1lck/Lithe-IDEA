@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -640,5 +642,244 @@ func TestCompareBranchPickerTrustRevocationClosesPicker(t *testing.T) {
 	h.app.confirmCompareBranchPicker(p)
 	if p.comparePicker.open || len(p.diffs.list) != 0 {
 		t.Fatalf("confirmCompareBranchPicker ran after trust dropped: open=%v diffs=%d", p.comparePicker.open, len(p.diffs.list))
+	}
+}
+
+func assertRowBackgroundColor(t *testing.T, snapshot app.Snapshot, bounds gfx.Rect, want, forbid gfx.Color) {
+	t.Helper()
+	approx := func(a, b float32) bool { return math.Abs(float64(a-b)) <= 0.5 }
+	var seen []gfx.Color
+	for _, prim := range snapshot.Primitives {
+		if prim.Kind != app.RectanglePrimitive {
+			continue
+		}
+		if approx(prim.Bounds.X, bounds.X) && approx(prim.Bounds.Y, bounds.Y) &&
+			approx(prim.Bounds.Width, bounds.Width) && approx(prim.Bounds.Height, bounds.Height) {
+			seen = append(seen, prim.Color)
+		}
+	}
+	if slices.Contains(seen, forbid) {
+		t.Fatalf("row at %v painted forbidden background %v (seen=%v, want=%v)", bounds, forbid, seen, want)
+	}
+	if !slices.Contains(seen, want) {
+		t.Fatalf("row at %v missing expected background %v (seen=%v)", bounds, want, seen)
+	}
+}
+
+func TestCompareBranchPickerQueryModifiedArrowsAndComposition(t *testing.T) {
+	dir := newManyBranchesRepository(t, 35)
+	kernel := newBlockingCompareRankKernel()
+	h := newHarness(t, kernel)
+	p := h.openTree(t, dir)
+	h.settleUntil("all local branches loaded", func() bool {
+		return p.git.isRepository() && !p.log.loading && len(localCompareBranches(p.log.refs.References)) == 36
+	})
+
+	openCompareBranchPickerFromTreeFile(t, h, p, "target.txt")
+	cp := &p.comparePicker
+
+	h.typeText("branch")
+	h.await("branch search results", func() bool {
+		return !cp.loading && len(cp.indices) > 2
+	})
+	if err := h.driver.Key(gfx.KeyDown, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if cp.selected != 1 {
+		t.Fatalf("selected after KeyDown = %d, want 1", cp.selected)
+	}
+
+	input := h.app.root.TextInput(app.TextInputContext{ID: cp.fieldID})
+	if input == nil || input.Editor == nil {
+		t.Fatal("missing TextInput editor for compareBranchPicker fieldID")
+	}
+	editor := input.Editor
+	end := editor.RuneCount()
+	primary := primaryModifier()
+	moves := []gfx.Modifiers{primary, gfx.ModifierShift, primary | gfx.ModifierShift}
+	if primary == gfx.ModifierMeta {
+		moves = append(moves, gfx.ModifierAlt, gfx.ModifierAlt|gfx.ModifierShift)
+	}
+	for _, mods := range moves {
+		for _, key := range []gfx.Key{gfx.KeyUp, gfx.KeyDown} {
+			editor.MoveTo(2, false)
+			if err := h.driver.Key(key, mods); err != nil {
+				t.Fatal(err)
+			}
+			caret := 0
+			if key == gfx.KeyDown {
+				caret = end
+			}
+			anchor := caret
+			if mods&gfx.ModifierShift != 0 {
+				anchor = 2
+			}
+			if got := editor.Selection(); got.Start != min(anchor, caret) || got.End != max(anchor, caret) || editor.Caret() != caret {
+				t.Fatalf("mods %v key %v: selection %v caret %d, want anchor %d caret %d", mods, key, got, editor.Caret(), anchor, caret)
+			}
+			if cp.selected != 1 || h.driver.Snapshot().Focused != cp.fieldID || cp.query != "branch" {
+				t.Fatalf("modified arrow changed selection (%d), focus (%v), or query (%q)", cp.selected, h.driver.Snapshot().Focused, cp.query)
+			}
+		}
+	}
+
+	unsupported := gfx.ModifierControl
+	if primary != gfx.ModifierMeta {
+		unsupported = gfx.ModifierAlt
+	}
+	for _, key := range []gfx.Key{gfx.KeyUp, gfx.KeyDown} {
+		editor.MoveTo(2, false)
+		if err := h.driver.Key(key, unsupported); err != nil {
+			t.Fatal(err)
+		}
+		if got := editor.Selection(); got.Start != 2 || got.End != 2 || editor.Caret() != 2 {
+			t.Fatalf("unsupported mods %v key %v moved caret: selection %v caret %d", unsupported, key, got, editor.Caret())
+		}
+		if cp.selected != 1 {
+			t.Fatalf("unsupported mods %v key %v changed selected to %d", unsupported, key, cp.selected)
+		}
+	}
+
+	// Modified arrows remain usable when search produces no matching branches.
+	h.clickNamed(h.shared("native.clearSearch"))
+	h.settle()
+	h.typeText("no-such-branch-xyz")
+	h.await("empty search result", func() bool {
+		return !cp.loading && cp.searched == "no-such-branch-xyz" && len(cp.indices) == 0
+	})
+	emptyEnd := editor.RuneCount()
+	editor.MoveTo(3, false)
+	if err := h.driver.Key(gfx.KeyUp, gfx.ModifierShift); err != nil {
+		t.Fatal(err)
+	}
+	if got := editor.Selection(); got.Start != 0 || got.End != 3 || editor.Caret() != 0 {
+		t.Fatalf("empty results Shift+Up: selection %v caret %d, want [0,3] caret 0", got, editor.Caret())
+	}
+	if err := h.driver.Key(gfx.KeyDown, primary); err != nil {
+		t.Fatal(err)
+	}
+	if got := editor.Selection(); got.Start != emptyEnd || got.End != emptyEnd || editor.Caret() != emptyEnd {
+		t.Fatalf("empty results Primary+Down: selection %v caret %d, want [%d,%d]", got, editor.Caret(), emptyEnd, emptyEnd)
+	}
+
+	// Modified arrows remain usable while a search is still loading.
+	h.clickNamed(h.shared("native.clearSearch"))
+	h.settle()
+	loadingStarted, _, loadingRelease := kernel.arm("branch-1")
+	defer close(loadingRelease)
+	h.typeText("branch-1")
+	awaitCompareSignal(t, loadingStarted, "loading search started")
+	if !cp.loading {
+		t.Fatal("expected cp.loading to be true while RankNames is blocked")
+	}
+	loadingEnd := editor.RuneCount()
+	editor.MoveTo(2, false)
+	if err := h.driver.Key(gfx.KeyUp, gfx.ModifierShift); err != nil {
+		t.Fatal(err)
+	}
+	if got := editor.Selection(); got.Start != 0 || got.End != 2 || editor.Caret() != 0 {
+		t.Fatalf("loading Shift+Up: selection %v caret %d, want [0,2] caret 0", got, editor.Caret())
+	}
+	if err := h.driver.Key(gfx.KeyDown, primary); err != nil {
+		t.Fatal(err)
+	}
+	if got := editor.Selection(); got.Start != loadingEnd || got.End != loadingEnd || editor.Caret() != loadingEnd {
+		t.Fatalf("loading Primary+Down: selection %v caret %d, want [%d,%d]", got, editor.Caret(), loadingEnd, loadingEnd)
+	}
+	// Release blocked search and confirm IME composition keys are not intercepted even with matches present.
+	h.clickNamed(h.shared("native.clearSearch"))
+	h.settle()
+	if err := h.driver.Compose("branch"); err != nil {
+		t.Fatal(err)
+	}
+	h.await("composing query matched branches", func() bool {
+		return !cp.loading && len(cp.indices) > 1
+	})
+	if err := h.driver.Key(gfx.KeyDown, 0); err != nil {
+		t.Fatal(err)
+	}
+	if !editor.CompositionActive() || cp.selected != 0 {
+		t.Fatalf("composition Down broke composition=%v or moved selected=%d", editor.CompositionActive(), cp.selected)
+	}
+	for _, key := range []gfx.Key{gfx.KeyUp, gfx.KeyDown, gfx.KeyEnter} {
+		result := h.app.compareBranchPickerKey(p, gfx.KeyEvent{Target: cp.fieldID, Key: key})
+		if result.Handled || !cp.open || cp.selected != 0 {
+			t.Fatalf("composition key %v intercepted: result=%+v open=%v selected=%d", key, result, cp.open, cp.selected)
+		}
+	}
+	modResult := h.app.compareBranchPickerKey(p, gfx.KeyEvent{Target: cp.fieldID, Key: gfx.KeyUp, Modifiers: gfx.ModifierShift})
+	if modResult.Handled || !editor.CompositionActive() {
+		t.Fatalf("composition Shift+Up intercepted: %+v active=%v", modResult, editor.CompositionActive())
+	}
+	if editor.CompositionActive() {
+		editor.CancelComposition()
+	}
+}
+
+func TestCompareBranchPickerHoverPreservesSelectedRowHighlight(t *testing.T) {
+	for _, look := range []struct {
+		name  string
+		theme themeChoice
+	}{
+		{"dark", themeDark},
+		{"light", themeLight},
+	} {
+		t.Run(look.name, func(t *testing.T) {
+			dir := newManyBranchesRepository(t, 35)
+			h := newHarness(t, &gitKernel{Client: core.NewClient()})
+			h.app.setTheme(look.theme)
+			p := h.openTree(t, dir)
+			h.settleUntil("all local branches loaded", func() bool {
+				return p.git.isRepository() && !p.log.loading && len(localCompareBranches(p.log.refs.References)) == 36
+			})
+
+			openCompareBranchPickerFromTreeFile(t, h, p, "target.txt")
+			if err := h.driver.Key(gfx.KeyDown, 0); err != nil {
+				t.Fatal(err)
+			}
+			h.settle()
+
+			var unselectedHit, selectedHit gfx.Hit
+			for _, hit := range h.driver.Snapshot().Hits {
+				if hit.Role != gfx.RoleOption {
+					continue
+				}
+				if hit.Selected {
+					selectedHit = hit
+				} else if hit.PosInSet == 3 {
+					// Pick the row below the selected row so neither lies in the panel's top Radius(6) corner clip.
+					unselectedHit = hit
+				}
+			}
+			if unselectedHit.ID.IsZero() || selectedHit.ID.IsZero() {
+				t.Fatalf("missing branch hits: unselected=%+v selected=%+v", unselectedHit, selectedHit)
+			}
+
+			// Hovering the selected row must keep Selection rather than overwriting it with Hover.
+			selCenter := center(selectedHit.Bounds)
+			if err := h.driver.Move(selCenter.X, selCenter.Y); err != nil {
+				t.Fatal(err)
+			}
+			h.settle()
+			snap := h.driver.Snapshot()
+			if snap.Hovered != selectedHit.ID {
+				t.Fatalf("hovered = %v, want selected hit %v", snap.Hovered, selectedHit.ID)
+			}
+			assertRowBackgroundColor(t, snap, selectedHit.Bounds, h.app.colors.Selection, h.app.colors.Hover)
+
+			// Hovering an unselected row shows Hover while the selected row keeps Selection.
+			unselCenter := center(unselectedHit.Bounds)
+			if err := h.driver.Move(unselCenter.X, unselCenter.Y); err != nil {
+				t.Fatal(err)
+			}
+			h.settle()
+			snap = h.driver.Snapshot()
+			if snap.Hovered != unselectedHit.ID {
+				t.Fatalf("hovered = %v, want unselected hit %v", snap.Hovered, unselectedHit.ID)
+			}
+			assertRowBackgroundColor(t, snap, unselectedHit.Bounds, h.app.colors.Hover, h.app.colors.Selection)
+			assertRowBackgroundColor(t, snap, selectedHit.Bounds, h.app.colors.Selection, h.app.colors.Hover)
+		})
 	}
 }

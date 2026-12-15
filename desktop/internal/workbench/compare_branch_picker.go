@@ -8,7 +8,6 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -206,12 +205,12 @@ func (a *App) confirmCompareBranchPicker(p *project) {
 }
 
 func (a *App) compareBranchPickerKey(p *project, event gfx.KeyEvent) gfx.EventResult {
-	cp := &p.comparePicker
-	if event.Release || event.Modifiers != 0 {
+	if p == nil {
 		return gfx.EventResult{}
 	}
-	if input := a.root.TextInput(app.TextInputContext{ID: cp.fieldID}); input != nil && input.Editor != nil && input.Editor.CompositionActive() {
-		return gfx.EventResult{}
+	cp := &p.comparePicker
+	if res, stop := a.pickerFieldModifierKey(cp.fieldID, event); stop {
+		return res
 	}
 	if cp.loading || len(cp.indices) == 0 {
 		return gfx.EventResult{}
