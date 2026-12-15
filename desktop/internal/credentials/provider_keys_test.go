@@ -143,19 +143,17 @@ func TestProviderKeyStoreMigrationFinishesAnInterruptedCleanup(t *testing.T) {
 	if err := store.Migrate(ctx, ProviderKeyStorageFile); err == nil {
 		t.Fatal("expected the interrupted keychain cleanup to report its error")
 	}
-	if store.Mode() != ProviderKeyStorageKeychain {
-		t.Fatalf("mode = %q after an interrupted cleanup, want the previous store", store.Mode())
+	if store.Mode() != ProviderKeyStorageFile {
+		t.Fatalf("mode after cleanup failure = %q, want file", store.Mode())
 	}
-	left := 0
-	for acct := range want {
-		if _, ok, err := store.Get(ctx, "relay", acct); err != nil {
-			t.Fatal(err)
-		} else if ok {
-			left++
+	for acct, secret := range want {
+		if got, ok, err := store.Get(ctx, "relay", acct); err != nil || !ok || got != secret {
+			t.Fatalf("incomplete active copy for %s: %v", acct, err)
 		}
 	}
-	if left != 1 {
-		t.Fatalf("keychain holds %d of %d keys after an interrupted cleanup, want 1", left, len(want))
+	want["primary"] = "edited-after-cleanup-failure"
+	if err := store.Set(ctx, "relay", "primary", want["primary"]); err != nil {
+		t.Fatal(err)
 	}
 
 	backend.deleteFail = nil
@@ -187,14 +185,38 @@ func TestProviderKeyStoreStagedSwitchKeepsTheSourceUntilCompleted(t *testing.T) 
 	if err := store.Set(ctx, "relay", "primary", "sk-test-primary-1234"); err != nil {
 		t.Fatal(err)
 	}
+	release, err := store.BeginEdit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Stage(ctx, ProviderKeyStorageKeychain); !errors.Is(err, errProviderKeysBusy) {
+		t.Fatalf("migration interrupted an edit: %v", err)
+	}
+	release()
 	if err := store.Stage(ctx, ProviderKeyStorageKeychain); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := store.BeginEdit(); !errors.Is(err, errProviderKeysStaged) {
+		t.Fatalf("edit started during migration: %v", err)
 	}
 	if store.Mode() != ProviderKeyStorageFile {
 		t.Fatalf("mode = %q after staging, want the store the mode still points at", store.Mode())
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("source file removed by Stage: %v", err)
+	}
+	if err := store.Resume(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for name, err := range map[string]error{
+		"set":             store.Set(ctx, "relay", "primary", "pending-edit"),
+		"delete":          store.Delete(ctx, "relay", "primary"),
+		"delete provider": store.DeleteProvider(ctx, "relay"),
+		"rename":          store.RenameProvider(ctx, "relay", "other"),
+	} {
+		if !errors.Is(err, errProviderKeysStaged) {
+			t.Fatalf("%s during migration: %v", name, err)
+		}
 	}
 	if err := store.Discard(); err != nil {
 		t.Fatal(err)

@@ -40,6 +40,34 @@ func providerKeyStorageDir(t *testing.T, mode string) string {
 	return dir
 }
 
+func TestProviderKeyStorageLateSaveWinsAfterWaiterCancellation(t *testing.T) {
+	const source, target = credentials.ProviderKeyStorageFile, credentials.ProviderKeyStorageKeychain
+	dir := providerKeyStorageDir(t, source)
+	h, keys := providerKeyStorageWindow(t, dir, &memoryCredentialBackend{items: map[string]string{}}, filepath.Join(dir, "keys.json"))
+	if err := keys.Set(t.Context(), "relay", "primary", "synthetic"); err != nil {
+		t.Fatal(err)
+	}
+	if err := keys.Stage(t.Context(), target); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	batch := h.app.enqueueSettingsWithKeyMode(false, nil, target)
+	h.app.saveSettings() // A stale snapshot must not undo the committed mode.
+	mode, err := batch.finishKeySwitch(ctx, keys, source, target)
+	h.settle()
+	if err != nil || mode != target || keys.Mode() != target {
+		t.Fatalf("late save: mode=%q active=%q err=%v", mode, keys.Mode(), err)
+	}
+	var saved settings
+	if found, err := h.store.Load(settingsFile, &saved); err != nil || !found || saved.ProviderKeyStorage != target {
+		t.Fatalf("late disk mode=%q err=%v", saved.ProviderKeyStorage, err)
+	}
+	if got, ok, err := keys.Get(t.Context(), "relay", "primary"); err != nil || !ok || got != "synthetic" {
+		t.Fatalf("late save lost the staged key: %v", err)
+	}
+}
+
 // Switching the key storage copies the keys and empties the previous store only after the mode
 // is saved. A settings write that fails leaves the saved mode on the store that still holds
 // every key, so a restart finds them all.

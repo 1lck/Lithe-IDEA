@@ -23,6 +23,7 @@ type editorPreferencesPublication struct {
 	recentRevision          atomic.Uint64
 	reading                 bool
 	readAgain               bool
+	providerKeySwitch       atomic.Bool
 	pendingSave             *settingsSaveBatch
 	activeSave              *settingsSaveBatch
 	saveSerial, savedSerial uint64

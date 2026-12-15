@@ -120,6 +120,72 @@ func (f *fakeGlobalProviders) UseGlobalModel(ctx context.Context, agent, provide
 	return agents.GlobalModelApplied{Changed: true, ProviderID: providerID, ModelID: modelID, Wire: agents.WireProtocolResponses}, nil
 }
 
+type failingIconSource struct {
+	*fakeGlobalProviders
+	cancel           context.CancelFunc
+	iconBeforeCommit *agents.GlobalIcon
+	rollbackLive     bool
+}
+
+func (s *failingIconSource) SetGlobalProviderIcon(ctx context.Context, id string, data []byte) ([]agents.GlobalProvider, error) {
+	s.iconBeforeCommit = s.providers[0].Icon
+	s.cancel()
+	return nil, ctx.Err()
+}
+
+func (s *failingIconSource) SaveGlobalProvider(ctx context.Context, p agents.GlobalProvider, previousID string) ([]agents.GlobalProvider, error) {
+	if s.iconBeforeCommit != nil {
+		_, bounded := ctx.Deadline()
+		s.rollbackLive = bounded && ctx.Err() == nil
+	}
+	return s.fakeGlobalProviders.SaveGlobalProvider(ctx, p, previousID)
+}
+
+func TestGlobalProviderSaveIconFailureRestoresWithFreshContext(t *testing.T) {
+	for _, clear := range []bool{false, true} {
+		t.Run(fmt.Sprintf("clear=%t", clear), func(t *testing.T) {
+			w, gp, keys, _ := newGlobalProvidersWindow(t, i18n.English, false, sampleGlobalProviders())
+			m := w.model
+			m.openEditGlobalProvider("lithe-relay")
+			settle(t, m)
+			before, ok, err := keys.Get(t.Context(), "lithe-relay", "primary")
+			if err != nil || !ok {
+				t.Fatalf("missing fixture: %v", err)
+			}
+			ctx, cancel := context.WithCancel(m.ctx)
+			defer cancel()
+			m.ctx = ctx
+			src := &failingIconSource{fakeGlobalProviders: gp, cancel: cancel}
+			m.opts.GlobalProviders = src
+			d := &m.globalProviders.edit
+			d.name = "Changed"
+			d.accounts[0].dirty, d.accounts[0].secret = true, "synthetic-edit"
+			d.clearIcon = clear
+			if !clear {
+				d.pendingIconBytes = []byte("synthetic-icon")
+				d.icon = &agents.GlobalIcon{Kind: "file", Format: "png"}
+			}
+			m.saveGlobalProviderDialog()
+			settle(t, m)
+			if src.iconBeforeCommit == nil || src.iconBeforeCommit.Name != "sparkles" || !src.rollbackLive || gp.providers[0].Name != "Lithe Relay" {
+				t.Fatalf("premature icon commit or failed rollback: icon=%v live=%v", src.iconBeforeCommit, src.rollbackLive)
+			}
+			if got, ok, err := keys.Get(t.Context(), "lithe-relay", "primary"); err != nil || !ok || got != before {
+				t.Fatalf("key not restored: %v", err)
+			}
+		})
+	}
+}
+
+func TestGlobalProviderProbeSnapshotOwnsEndpoints(t *testing.T) {
+	d := globalProviderDialog{protocol: agents.WireProtocolResponses, baseURLs: map[string]string{agents.WireProtocolResponses: "https://fixture.invalid"}}
+	snap := d.probeSnapshot()
+	d.baseURLs[agents.WireProtocolAnthropicMessages] = "https://later.invalid"
+	if globalModelEndpoint(snap.baseURLs, snap.protocol, agents.WireProtocolAnthropicMessages) != "" {
+		t.Fatal("a later edit changed the protocol detection snapshot")
+	}
+}
+
 func boolPtr(v bool) *bool { return &v }
 
 func sampleGlobalProviders() []agents.GlobalProvider {

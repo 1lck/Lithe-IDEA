@@ -73,7 +73,11 @@ type ProviderKeyStore struct {
 	filePath string
 	backend  Backend
 	mode     string
+	staged   bool // Freeze edits until the settings writer settles this copy.
+	editing  bool // A provider operation spans multiple key writes and possible rollback.
 }
+
+var errProviderKeysStaged = errors.New("provider key storage is switching; retry the edit when it finishes")
 
 // NewProviderKeyStore creates a store backed by filePath (owner-only JSON) and backend (platform
 // keychain; nil defaults to platformBackend()).
@@ -86,6 +90,27 @@ func NewProviderKeyStore(filePath string, backend Backend, mode string) *Provide
 		backend:  backend,
 		mode:     NormalizeProviderKeyStorage(mode),
 	}
+}
+
+var errProviderKeysBusy = errors.New("provider keys are being edited; retry when the edit finishes")
+
+// BeginEdit excludes migration from a multi-step provider save or removal without
+// holding the store mutex across Core calls. Defer the returned release function.
+func (s *ProviderKeyStore) BeginEdit() (func(), error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.staged {
+		return nil, errProviderKeysStaged
+	}
+	if s.editing {
+		return nil, errProviderKeysBusy
+	}
+	s.editing = true
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.editing = false
+	}, nil
 }
 
 // Mode returns the currently active storage mode (ProviderKeyStorageFile or ProviderKeyStorageKeychain).
@@ -141,6 +166,9 @@ func (s *ProviderKeyStore) Set(ctx context.Context, providerID, accountID, secre
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.staged {
+		return errProviderKeysStaged
+	}
 	if s.mode == ProviderKeyStorageKeychain {
 		if err := s.setKeychain(ctx, key, secret); err != nil {
 			return err
@@ -163,6 +191,9 @@ func (s *ProviderKeyStore) Delete(ctx context.Context, providerID, accountID str
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.staged {
+		return errProviderKeysStaged
+	}
 	if s.mode == ProviderKeyStorageKeychain {
 		if err := s.deleteKeychain(ctx, key); err != nil {
 			return err
@@ -188,6 +219,9 @@ func (s *ProviderKeyStore) DeleteProvider(ctx context.Context, providerID string
 	prefix := providerID + "/"
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.staged {
+		return errProviderKeysStaged
+	}
 	if s.mode == ProviderKeyStorageKeychain {
 		keys, err := s.readKeychainIndex(ctx)
 		if err != nil {
@@ -237,6 +271,9 @@ func (s *ProviderKeyStore) RenameProvider(ctx context.Context, oldID, newID stri
 	newPrefix := newID + "/"
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.staged {
+		return errProviderKeysStaged
+	}
 	if s.mode == ProviderKeyStorageKeychain {
 		keys, err := s.readKeychainIndex(ctx)
 		if err != nil {
@@ -331,13 +368,18 @@ func (s *ProviderKeyStore) Stage(ctx context.Context, targetMode string) error {
 	if s.mode == target {
 		return nil
 	}
-	mark, pending, err := s.readMigration()
-	if err != nil {
-		return err
-	}
-	if pending && mark.Source == s.mode && mark.Target == target {
+	if s.staged {
 		return nil
 	}
+	if s.editing {
+		return errProviderKeysBusy
+	}
+	// A record from another process lifetime may predate edits to the source.
+	// Settle it before taking a fresh snapshot.
+	if err := s.resume(ctx); err != nil {
+		return err
+	}
+	var err error
 	if target == ProviderKeyStorageKeychain {
 		err = s.copyFileToKeychain(ctx)
 	} else {
@@ -346,7 +388,11 @@ func (s *ProviderKeyStore) Stage(ctx context.Context, targetMode string) error {
 	if err != nil {
 		return err
 	}
-	return s.writeMigration(providerKeysMigration{Source: s.mode, Target: target})
+	if err := s.writeMigration(providerKeysMigration{Source: s.mode, Target: target}); err != nil {
+		return err
+	}
+	s.staged = true
+	return nil
 }
 
 // Complete finishes a switch to targetMode whose keys Stage already copied: it removes what the
@@ -360,14 +406,10 @@ func (s *ProviderKeyStore) Complete(ctx context.Context, targetMode string) erro
 		// The mode is already the target: only a cleanup an interruption left is still owed.
 		return s.resume(ctx)
 	}
-	mark, pending, err := s.readMigration()
-	if err != nil {
-		return err
-	}
-	if !pending || mark.Source != s.mode || mark.Target != target {
+	if !s.staged {
 		return fmt.Errorf("%w: no complete copy of the provider keys in %s", ErrInvalid, target)
 	}
-	return s.finishSwitch(ctx, mark)
+	return s.finishSwitch(ctx, providerKeysMigration{Source: s.mode, Target: target})
 }
 
 // Discard drops the record of a copy whose mode never reached the settings file. The active
@@ -376,6 +418,10 @@ func (s *ProviderKeyStore) Complete(ctx context.Context, targetMode string) erro
 func (s *ProviderKeyStore) Discard() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !s.staged {
+		return nil
+	}
+	s.staged = false
 	return s.clearMigration()
 }
 
@@ -389,6 +435,9 @@ func (s *ProviderKeyStore) Resume(ctx context.Context) error {
 }
 
 func (s *ProviderKeyStore) resume(ctx context.Context) error {
+	if s.staged {
+		return nil
+	}
 	mark, pending, err := s.readMigration()
 	if err != nil {
 		return err
@@ -402,9 +451,11 @@ func (s *ProviderKeyStore) resume(ctx context.Context) error {
 	return s.finishSwitch(ctx, mark)
 }
 
-// finishSwitch removes the keys the previous store still holds and then activates the mode the
-// recorded copy was made for.
+// Settings already name the complete copy. Cleanup failure must never redirect
+// reads or edits to a partially emptied source.
 func (s *ProviderKeyStore) finishSwitch(ctx context.Context, mark providerKeysMigration) error {
+	s.mode = mark.Target
+	s.staged = false
 	if mark.Source == ProviderKeyStorageKeychain {
 		if err := s.clearKeychain(ctx); err != nil {
 			return err
@@ -412,7 +463,6 @@ func (s *ProviderKeyStore) finishSwitch(ctx context.Context, mark providerKeysMi
 	} else if err := os.Remove(s.filePath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	s.mode = mark.Target
 	return s.clearMigration()
 }
 

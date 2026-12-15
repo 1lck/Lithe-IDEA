@@ -9,6 +9,7 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"maps"
 	"net/url"
 	"os"
 	"slices"
@@ -564,12 +565,31 @@ func (m *Model) saveGlobalProviderDialog() {
 	}
 	pendingIcon := slices.Clone(d.pendingIconBytes)
 	clearIcon := d.clearIcon
+	if len(pendingIcon) > 0 || clearIcon {
+		// Only setIcon may publish the file reference or remove the old file.
+		// Keep the committed icon until the key writes have succeeded.
+		provider.Icon = nil
+		if previous != nil {
+			provider.Icon = previous.Icon
+		}
+	}
 	keyStore := m.opts.ProviderKeys
 	m.record("aiWindow.globalProviders.save")
 
 	m.spawn(func() {
 		ctx, cancel := context.WithTimeout(userAction(m.ctx, "globalProviders.save"), callTimeout)
 		defer cancel()
+		if keyStore != nil {
+			release, err := keyStore.BeginEdit()
+			if err != nil {
+				m.post(func() {
+					g.edit.saving = false
+					g.edit.problem = m.recordGlobalFailure("aiProviders.save", err)
+				})
+				return
+			}
+			defer release()
+		}
 		list, err := src.SaveGlobalProvider(ctx, provider, previousID)
 		providerSaved := err == nil
 		var undoKeys func(context.Context) error
@@ -587,6 +607,9 @@ func (m *Model) saveGlobalProviderDialog() {
 			// A save that reports failure leaves the provider and every key as they were: the
 			// keys go back to the values they had, and the provider list to the entry the
 			// dialog opened.
+			// Preserve the user origin, not the failed operation's deadline.
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), callTimeout)
+			defer cancel()
 			if undoKeys != nil {
 				if uerr := undoKeys(ctx); uerr != nil {
 					err = errors.Join(err, uerr)
@@ -766,6 +789,17 @@ func (m *Model) confirmRemoveGlobalProvider() {
 	m.spawn(func() {
 		ctx, cancel := context.WithTimeout(userAction(m.ctx, "globalProviders.remove"), callTimeout)
 		defer cancel()
+		if keyStore != nil {
+			release, err := keyStore.BeginEdit()
+			if err != nil {
+				m.post(func() {
+					g.pending[id]--
+					g.notice = m.recordGlobalFailure("aiProviders.remove", err)
+				})
+				return
+			}
+			defer release()
+		}
 		list, err := src.RemoveGlobalProvider(ctx, id)
 		if err == nil && keyStore != nil {
 			if derr := keyStore.DeleteProvider(ctx, id); derr != nil {
@@ -1001,6 +1035,12 @@ func (m *Model) resolveDialogKeys(ctx context.Context, d globalProviderDialog) m
 	return out
 }
 
+func (d globalProviderDialog) probeSnapshot() globalProviderDialog {
+	d.accounts = slices.Clone(d.accounts)
+	d.baseURLs = maps.Clone(d.baseURLs)
+	return d
+}
+
 // detectGlobalProviderProtocols probes all four base protocols from the edit modal.
 func (m *Model) detectGlobalProviderProtocols() {
 	d := &m.globalProviders.edit
@@ -1033,8 +1073,7 @@ func (m *Model) detectGlobalProviderProtocols() {
 	d.probeSeq++
 	seq := d.probeSeq
 	d.detecting, d.detectErr, d.problem = true, "", ""
-	snap := *d
-	snap.accounts = slices.Clone(d.accounts)
+	snap := d.probeSnapshot()
 	kernel := m.opts.ProbeKernel
 	m.record("aiWindow.globalProviders.detect")
 
@@ -1102,8 +1141,7 @@ func (m *Model) fetchGlobalProviderModels() {
 	d.probeSeq++
 	seq := d.probeSeq
 	d.fetchingModels, d.problem = true, ""
-	snap := *d
-	snap.accounts = slices.Clone(d.accounts)
+	snap := d.probeSnapshot()
 	kernel := m.opts.ProbeKernel
 	m.record("aiWindow.globalProviders.fetchModels")
 
@@ -1208,12 +1246,7 @@ func (m *Model) testGlobalProviderModels(selectedOnly bool) {
 	if d.modelResults == nil {
 		d.modelResults = map[string]ai.ProbeOutcome{}
 	}
-	snap := *d
-	snap.accounts = slices.Clone(d.accounts)
-	snap.baseURLs = map[string]string{}
-	for k, v := range d.baseURLs {
-		snap.baseURLs[k] = v
-	}
+	snap := d.probeSnapshot()
 	kernel := m.opts.ProbeKernel
 	m.record("aiWindow.globalProviders.testModels")
 
