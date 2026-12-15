@@ -65,10 +65,11 @@ type ProviderKeyStore struct {
 }
 
 // NewProviderKeyStore creates a store backed by filePath (owner-only JSON) and backend (platform
-// keychain; nil defaults to platformBackend()).
+// keychain; nil defaults to the platform store, which in a sandbox preview is the profile's own
+// store, so a preview switched to keychain mode still touches no keychain of the machine).
 func NewProviderKeyStore(filePath string, backend Backend, mode string) *ProviderKeyStore {
 	if backend == nil {
-		backend = platformBackend()
+		backend = platformStore()
 	}
 	return &ProviderKeyStore{
 		filePath: filePath,

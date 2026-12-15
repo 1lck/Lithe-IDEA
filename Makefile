@@ -5,6 +5,11 @@
 
 FIRST_GOAL := $(firstword $(MAKECMDGOALS))
 
+# A relative path on the command line names the directory make was started in: make sandbox
+# open=. must open this repository, not desktop/ that the forwarding target changes to, so the
+# directory travels with the goal as data and desktop/Makefile hands it to the sandbox launcher.
+export LITHE_SANDBOX_OPEN_BASE := $(CURDIR)
+
 .DEFAULT_GOAL := forward-to-desktop
 .PHONY: forward-to-desktop $(MAKECMDGOALS)
 

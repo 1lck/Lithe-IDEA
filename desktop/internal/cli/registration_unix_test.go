@@ -14,11 +14,14 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/configfile"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/sandboxprofile"
 )
 
 func TestCLIRegistrationReadsWithoutWritingAndPublishesGuardedEdits(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	// The installed application, which is not a preview profile (preview_test.go).
+	t.Setenv(sandboxprofile.EnvironmentVariable, "")
 	root := t.TempDir()
 	source := filepath.Join(root, ".zshrc")
 	original := "# keep personal settings\nexport EDITOR=vi\n"
