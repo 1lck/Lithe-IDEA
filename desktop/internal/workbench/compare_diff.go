@@ -87,13 +87,13 @@ func (a *App) treeFileCompareMenuItems(p *project, menu *ui.MenuItems, full stri
 		return
 	}
 	lang := a.language()
+	if menu.Item(i18n.Shared(lang, "desktop.contextMenu.compareWithClipboard")).Icon(a.actionIcon(actionicons.Diff)).Clicked() {
+		ui.After(func() { a.comparePathWithClipboard(p, full, surfaceContextMenu) })
+	}
 	if p.remote == nil {
 		if menu.Item(i18n.Shared(lang, "desktop.contextMenu.compareWith")).Icon(a.actionIcon(actionicons.Diff)).Clicked() {
 			ui.After(func() { a.comparePathWithChosenFile(p, full, surfaceContextMenu) })
 		}
-	}
-	if menu.Item(i18n.Shared(lang, "desktop.contextMenu.compareWithClipboard")).Icon(a.actionIcon(actionicons.Diff)).Clicked() {
-		ui.After(func() { a.comparePathWithClipboard(p, full, surfaceContextMenu) })
 	}
 }
 
@@ -129,29 +129,24 @@ func compareDisplayPath(p *project, full string) string {
 	return full
 }
 
-func (a *App) compareSourceForDocument(d *document) compareTextSource {
-	name := compareDisplayName(d.name, d.path)
-	start, end := d.view.Selection()
-	if start != end {
-		return compareTextSource{
-			name:    name,
-			path:    d.path,
-			hasText: true,
-			text:    d.view.SelectedText(),
-		}
+func compareDocumentFileTarget(d *document) string {
+	if d == nil || d.virtual || d.scratch {
+		return ""
 	}
-	return compareTextSource{
-		name:     name,
-		path:     d.path,
-		hasSnap:  true,
-		snapshot: d.view.TextSnapshot(),
+	return d.path
+}
+
+func compareDocumentSpecPath(d *document) string {
+	if d == nil || d.scratch {
+		return ""
 	}
+	return d.path
 }
 
 func (a *App) compareSourceForWholeDocument(d *document) compareTextSource {
 	return compareTextSource{
-		name:     compareDisplayName(d.name, d.path),
-		path:     d.path,
+		name:     compareDisplayName(d.name, compareDocumentSpecPath(d)),
+		path:     compareDocumentSpecPath(d),
 		hasSnap:  true,
 		snapshot: d.view.TextSnapshot(),
 	}
@@ -159,7 +154,7 @@ func (a *App) compareSourceForWholeDocument(d *document) compareTextSource {
 
 func (a *App) compareSourceForPath(p *project, full string) compareTextSource {
 	clean := filepath.Clean(full)
-	if d := p.docs.byPath(clean); d != nil && !d.virtual && d.view != nil {
+	if d := p.docs.byPath(clean); d != nil && !d.virtual && !d.scratch && d.view != nil {
 		return a.compareSourceForWholeDocument(d)
 	}
 	return compareTextSource{
@@ -180,8 +175,14 @@ func (a *App) compareDocumentWithClipboard(p *project, d *document, surface acti
 		return
 	}
 	lang := a.language()
-	name := compareDisplayName(d.name, d.path)
-	diffPath := compareGrammarPath(d.name, d.path)
+	specPath := compareDocumentSpecPath(d)
+	name := compareDisplayName(d.name, specPath)
+	diffPath := compareGrammarPath(d.name, specPath)
+	targetFile := compareDocumentFileTarget(d)
+	keyPath := diffPath
+	if d.path != "" {
+		keyPath = d.path
+	}
 	var right compareTextSource
 	var spec compareSpec
 
@@ -193,41 +194,33 @@ func (a *App) compareDocumentWithClipboard(p *project, d *document, surface acti
 		}
 		right = compareTextSource{
 			name:    name,
-			path:    d.path,
+			path:    specPath,
 			hasText: true,
 			text:    d.view.SelectedText(),
 		}
 		spec = compareSpec{
-			commitKey:   "compare:clipboard:selection:" + diffPath,
+			commitKey:   "compare:clipboard:selection:" + keyPath,
 			diffPath:    diffPath,
 			title:       i18n.SharedFormat(lang, "desktop.contextMenu.compareSelectionWithClipboardTitle", map[string]string{"name": name}),
 			kind:        diffSourceClipboard,
 			beforeLabel: i18n.Shared(lang, "desktop.contextMenu.compareSideClipboard"),
 			afterLabel:  i18n.Shared(lang, "desktop.contextMenu.compareSideSelection"),
-			afterPath:   compareDisplayPath(p, d.path),
-			rightFile:   d.path,
+			afterPath:   compareDisplayPath(p, targetFile),
+			rightFile:   targetFile,
 			lineOffset:  startLine,
 			colOffset:   startCol,
-		}
-		if d.virtual {
-			spec.rightFile = ""
-			spec.afterPath = ""
 		}
 	} else {
 		right = a.compareSourceForWholeDocument(d)
 		spec = compareSpec{
-			commitKey:   "compare:clipboard:" + diffPath,
+			commitKey:   "compare:clipboard:" + keyPath,
 			diffPath:    diffPath,
 			title:       i18n.SharedFormat(lang, "desktop.contextMenu.compareWithClipboardTitle", map[string]string{"name": name}),
 			kind:        diffSourceClipboard,
 			beforeLabel: i18n.Shared(lang, "desktop.contextMenu.compareSideClipboard"),
 			afterLabel:  i18n.Shared(lang, "desktop.contextMenu.compareSideEditor"),
-			afterPath:   compareDisplayPath(p, d.path),
-			rightFile:   d.path,
-		}
-		if d.virtual {
-			spec.rightFile = ""
-			spec.afterPath = ""
+			afterPath:   compareDisplayPath(p, targetFile),
+			rightFile:   targetFile,
 		}
 	}
 
@@ -283,11 +276,11 @@ func (a *App) compareDocumentWithFile(p *project, d *document, surface actionSur
 	}
 	a.performed("diff.compareWithFile", surface)
 	left := a.compareSourceForWholeDocument(d)
-	leftFile := d.path
-	if d.virtual {
-		leftFile = ""
+	leftKeyPath := d.path
+	if leftKeyPath == "" {
+		leftKeyPath = compareGrammarPath(d.name, "")
 	}
-	a.pickFileAndCompare(p, left, leftFile)
+	a.pickFileAndCompare(p, left, leftKeyPath, compareDocumentFileTarget(d))
 }
 
 func (a *App) comparePathWithChosenFile(p *project, full string, surface actionSurface) {
@@ -297,10 +290,10 @@ func (a *App) comparePathWithChosenFile(p *project, full string, surface actionS
 	a.performed("diff.compareWithFile", surface)
 	clean := filepath.Clean(full)
 	left := a.compareSourceForPath(p, clean)
-	a.pickFileAndCompare(p, left, clean)
+	a.pickFileAndCompare(p, left, clean, clean)
 }
 
-func (a *App) pickFileAndCompare(p *project, left compareTextSource, leftFile string) {
+func (a *App) pickFileAndCompare(p *project, left compareTextSource, leftKeyPath, leftFile string) {
 	title := i18n.Shared(a.language(), "desktop.contextMenu.compareWithDialogTitle")
 	a.background(p, 0, func(context.Context) func(*App) {
 		paths, err := app.OpenFiles(app.OpenFileOptions{Title: title})
@@ -319,7 +312,7 @@ func (a *App) pickFileAndCompare(p *project, left compareTextSource, leftFile st
 			}
 			rightPath := filepath.Clean(paths[0])
 			right := a.compareSourceForPath(p, rightPath)
-			spec := a.buildTwoFileCompareSpec(p, left.name, left.path, leftFile, right.name, rightPath, rightPath)
+			spec := a.buildTwoFileCompareSpec(p, left.name, leftKeyPath, leftFile, right.name, rightPath, rightPath)
 			a.runTextComparison(p, left, right, spec)
 		}
 	})
@@ -338,24 +331,24 @@ func (a *App) compareTwoPaths(p *project, leftPath, rightPath string, surface ac
 	a.runTextComparison(p, left, right, spec)
 }
 
-func (a *App) buildTwoFileCompareSpec(p *project, leftName, leftPath, leftFile, rightName, rightPath, rightFile string) compareSpec {
+func (a *App) buildTwoFileCompareSpec(p *project, leftName, leftKeyPath, leftFile, rightName, rightPath, rightFile string) compareSpec {
 	lang := a.language()
-	leftLabel := compareDisplayName(leftName, leftPath)
+	leftLabel := compareDisplayName(leftName, leftFile)
 	rightLabel := compareDisplayName(rightName, rightPath)
-	beforeRel := compareDisplayPath(p, leftPath)
+	beforeRel := compareDisplayPath(p, leftFile)
 	if beforeRel == leftLabel {
 		beforeRel = ""
 	}
-	afterRel := compareDisplayPath(p, rightPath)
+	afterRel := compareDisplayPath(p, rightFile)
 	if afterRel == rightLabel {
 		afterRel = ""
 	}
-	diffPath := compareGrammarPath(rightName, rightPath)
+	diffPath := compareGrammarPath(rightName, rightFile)
 	if diffPath == "inline.txt" {
-		diffPath = compareGrammarPath(leftName, leftPath)
+		diffPath = compareGrammarPath(leftName, leftFile)
 	}
 	return compareSpec{
-		commitKey:   "compare:files:" + leftPath + "\x00" + rightPath,
+		commitKey:   "compare:files:" + leftKeyPath + "\x00" + rightPath,
 		diffPath:    diffPath,
 		title:       i18n.SharedFormat(lang, "desktop.contextMenu.compareFilesTitle", map[string]string{"left": leftLabel, "right": rightLabel}),
 		kind:        diffSourceFiles,

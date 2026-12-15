@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -283,9 +284,37 @@ func TestEditorContextMenuCompareWithFileOpensTwoFileDiffAndHandlesCancel(t *tes
 		t.Fatalf("diff missing expected lines:\n%s", joined)
 	}
 
-	// Right pane Jump to Source opens external.go.
+	// Expand diff to whole files so both left-pane removed/matched rows and right-pane jump work cleanly.
 	h.app.setDiffMode(p, tab, true, true)
 	h.redraw()
+	h.settle()
+
+	// Left pane Jump to Source uses beforeLocationForJump and opens main.go at removed/context line + col.
+	tab.before.view.GoToNavigation(1, 2, false)
+	tab.lastFocused = tab.before
+	h.settle()
+	rightClickDiffPane(t, h, tab.before)
+	if hit := popupMenuItemHit(t, h, h.shared("git.jumpToSource")); hit.Disabled {
+		t.Fatal("left pane Jump to Source should be enabled for two-file diff")
+	}
+	h.click(center(h.popupHit(h.shared("git.jumpToSource"))))
+	h.await("main.go opened from left pane Jump to Source", func() bool {
+		doc := p.docs.byPath(mainPath)
+		if doc == nil || p.selectedDocument(p.docs.group) != doc {
+			return false
+		}
+		line, col := doc.view.CaretUTF16()
+		return line == 1 && col == 2
+	})
+
+	// Also verify beforeLocationForJump on a deleted-in-left / added-in-right alignment when collapsed.
+	tab.before.view.GoToNavigation(0, 4, false)
+	if line, col := tab.layout.beforeLocationForJump(0, 4); line != 0 || col != 4 {
+		t.Fatalf("beforeLocationForJump(0, 4) = (%d, %d), want (0, 4)", line, col)
+	}
+
+	// Switch back to diff tab and test right pane Jump to Source opens external.go.
+	h.app.selectDiff(p, tab.id)
 	h.settle()
 	tab.after.view.GoToNavigation(1, 0, false)
 	tab.lastFocused = tab.after
@@ -293,7 +322,7 @@ func TestEditorContextMenuCompareWithFileOpensTwoFileDiffAndHandlesCancel(t *tes
 	rightClickDiffPane(t, h, tab.after)
 	h.click(center(h.popupHit(h.shared("git.jumpToSource"))))
 	h.await("external.go opened from right pane Jump to Source", func() bool {
-		return p.docs.byPath(otherPath) != nil
+		return p.selectedDocument(p.docs.group) == p.docs.byPath(otherPath)
 	})
 }
 
@@ -496,9 +525,21 @@ func TestRemoteWorkspaceCompareMenuAvailability(t *testing.T) {
 	if h.hasPopupMenuItem(h.shared("desktop.contextMenu.compareWith")) {
 		t.Fatal("remote single file menu should omit local Compare With… picker")
 	}
-	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
-		t.Fatal(err)
+	h.driver.SetClipboard("package main\nvar clip = 9\n")
+	h.click(center(h.popupHit(h.shared("desktop.contextMenu.compareWithClipboard"))))
+	var singleTab *diffTab
+	h.await("remote single file compare with clipboard diff tab", func() bool {
+		if len(p.diffs.list) == 1 && !p.diffs.list[0].loading && p.diffs.list[0].file != nil {
+			singleTab = p.diffs.list[0]
+			return true
+		}
+		return false
+	})
+	singleJoined := strings.Join(diffLinesContent(singleTab), "\n")
+	if !strings.Contains(singleJoined, "var clip = 9") || !strings.Contains(singleJoined, "var a = 1") {
+		t.Fatalf("remote single-file clipboard diff missing expected lines:\n%s", singleJoined)
 	}
+	h.app.closeDiffTab(p, singleTab.id)
 	h.settle()
 
 	// Two remote files offer Compare Files and compare remote bytes.
@@ -527,6 +568,224 @@ func TestRemoteWorkspaceCompareMenuAvailability(t *testing.T) {
 	joined := strings.Join(diffLinesContent(tab), "\n")
 	if !strings.Contains(joined, "var a = 1") || !strings.Contains(joined, "var b = 2") {
 		t.Fatalf("remote 2-file diff missing expected host file lines:\n%s", joined)
+	}
+}
+
+type compareFailingKernel struct {
+	*testKernel
+	err error
+}
+
+func (k *compareFailingKernel) CompareTexts(context.Context, string, string) (core.GitDiffFile, error) {
+	return core.GitDiffFile{}, k.err
+}
+
+func TestCompareSelectionUTF16OffsetAndVirtualScratchIsolation(t *testing.T) {
+	root := t.TempDir()
+	utfPath := filepath.Join(root, "utf16.txt")
+	rightPath := filepath.Join(t.TempDir(), "right.txt")
+	if err := os.WriteFile(utfPath, []byte("prefix 😀 你好\nsecond line\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rightPath, []byte("different right\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+	p := h.openTree(t, root)
+	h.app.openFile(p, utfPath)
+	h.await("open utf16.txt", func() bool { return p.docs.byPath(utfPath) != nil })
+	d := p.docs.byPath(utfPath)
+	h.settleChain()
+
+	// Select from "你好" (row 0, UTF-16 col 10 due to "prefix " (7) + surrogate pair 😀 (2) + " " (1)) to row 1 col 11.
+	startOff, err := d.view.OffsetOf(0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endOff, err := d.view.OffsetOf(1, 11)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.view.SetSelection(startOff, endOff)
+	h.redraw()
+	h.driver.SetClipboard("different\nsecond other\n")
+	rightClickEditorDocument(t, h, d)
+	h.click(center(h.popupHit(h.shared("desktop.contextMenu.compareWithClipboard"))))
+	var selTab *diffTab
+	h.await("utf16 selection diff", func() bool {
+		if len(p.diffs.list) == 1 && !p.diffs.list[0].loading && p.diffs.list[0].file != nil {
+			selTab = p.diffs.list[0]
+			return true
+		}
+		return false
+	})
+	h.app.setDiffMode(p, selTab, true, true)
+	h.redraw()
+	h.settle()
+	if selTab.saved.rightStartColumn != 10 || selTab.saved.rightLineOffset != 0 {
+		t.Fatalf("selection offsets = (line=%d, col=%d), want (0, 10)", selTab.saved.rightLineOffset, selTab.saved.rightStartColumn)
+	}
+
+	// Row 0 in selection diff adds rightStartColumn (10 + col 1 = 11).
+	selTab.after.view.GoToNavigation(0, 1, false)
+	h.app.jumpToDiffSideSource(p, selTab, selTab.after, false, surfaceContextMenu)
+	h.settle()
+	if line, col := d.view.CaretUTF16(); p.selectedDocument(p.docs.group) != d || line != 0 || col != 11 {
+		t.Fatalf("utf16 line 0 jump got selected=%v caret=(%d,%d), want (true, 0, 11)", p.selectedDocument(p.docs.group) == d, line, col)
+	}
+
+	// Row 1 in selection diff must NOT add rightStartColumn (stays col 3).
+	h.app.selectDiff(p, selTab.id)
+	h.settle()
+	selTab.after.view.GoToNavigation(1, 3, false)
+	h.app.jumpToDiffSideSource(p, selTab, selTab.after, false, surfaceContextMenu)
+	h.settle()
+	if line, col := d.view.CaretUTF16(); p.selectedDocument(p.docs.group) != d || line != 1 || col != 3 {
+		t.Fatalf("utf16 line 1 jump got selected=%v caret=(%d,%d), want (true, 1, 3)", p.selectedDocument(p.docs.group) == d, line, col)
+	}
+	h.app.closeDiffTab(p, selTab.id)
+	h.settle()
+
+	// Virtual document Compare With… must clear leftFile/beforePath and disable left-pane Jump to Source.
+	virtURI := "lithe://decompiled/Sample.java"
+	h.app.placeDocumentAs(p, virtURI, "Sample.java", editorview.Prepare([]byte("class Sample { int left = 1; }\n")), nil, "", false)
+	virtDoc := p.docs.byPath(virtURI)
+	if virtDoc == nil {
+		t.Fatal("missing virtual doc")
+	}
+	virtDoc.virtual = true
+	h.settle()
+	if err := h.driver.QueueOpenFiles([]string{rightPath}, nil); err != nil {
+		t.Fatal(err)
+	}
+	h.app.compareDocumentWithFile(p, virtDoc, surfaceContextMenu)
+	var virtTab *diffTab
+	h.await("virtual doc compare with file tab", func() bool {
+		if len(p.diffs.list) == 1 && !p.diffs.list[0].loading && p.diffs.list[0].file != nil {
+			virtTab = p.diffs.list[0]
+			return true
+		}
+		return false
+	})
+	h.settle()
+	if virtTab.saved.leftFile != "" || virtTab.saved.beforePath != "" || virtTab.saved.rightFile != rightPath {
+		t.Fatalf("virtual compare saved = %+v", virtTab.saved)
+	}
+	if virtTab.canJumpToSide(p, true) {
+		t.Fatal("left pane of virtual Compare With… must disallow Jump to Source")
+	}
+	if !virtTab.canJumpToSide(p, false) {
+		t.Fatal("right pane of virtual Compare With… must allow Jump to Source")
+	}
+	rightClickDiffPane(t, h, virtTab.before)
+	if hit := popupMenuItemHit(t, h, h.shared("git.jumpToSource")); !hit.Disabled {
+		t.Fatal("virtual left pane context menu Jump to Source should be disabled")
+	}
+	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	// Attempted jump on left virtual pane must not cross-jump to rightPath.
+	h.app.jumpToDiffSideSource(p, virtTab, virtTab.before, true, surfaceContextMenu)
+	h.settle()
+	if p.docs.byPath(rightPath) != nil {
+		t.Fatal("left pane jump on virtual doc cross-jumped into rightPath")
+	}
+	// Right pane opens rightPath as expected.
+	h.app.jumpToDiffSideSource(p, virtTab, virtTab.after, false, surfaceContextMenu)
+	h.await("right pane opened rightPath", func() bool {
+		return p.docs.byPath(rightPath) != nil
+	})
+	h.app.closeDiffTab(p, virtTab.id)
+	h.settle()
+
+	// Scratch document Compare with Clipboard hides internal scratch:* key and disallows jump.
+	h.app.newScratch(p)
+	var scratchDoc *document
+	for _, cand := range p.docs.list {
+		if cand.scratch {
+			scratchDoc = cand
+			break
+		}
+	}
+	if scratchDoc == nil {
+		t.Fatal("expected scratch document")
+	}
+	if err := scratchDoc.view.ApplyEdits([]editorview.TextEdit{{Range: editorview.Range{Start: 0, End: 0}, Text: "scratch text\n"}}); err != nil {
+		t.Fatal(err)
+	}
+	h.driver.SetClipboard("clipboard vs scratch\n")
+	h.app.compareDocumentWithClipboard(p, scratchDoc, surfaceContextMenu)
+	var scratchTab *diffTab
+	h.await("scratch compare with clipboard tab", func() bool {
+		if len(p.diffs.list) == 1 && !p.diffs.list[0].loading && p.diffs.list[0].file != nil {
+			scratchTab = p.diffs.list[0]
+			return true
+		}
+		return false
+	})
+	if scratchTab.saved.afterPath != "" || scratchTab.saved.rightFile != "" || strings.Contains(scratchTab.name(), "scratch:") {
+		t.Fatalf("scratch compare leaked internal key or file target: name=%q saved=%+v", scratchTab.name(), scratchTab.saved)
+	}
+	if scratchTab.canJumpToSide(p, false) {
+		t.Fatal("scratch clipboard diff should not expose filesystem jump target")
+	}
+}
+
+func TestCompareErrorAndCancelPaths(t *testing.T) {
+	// 1. Clipboard read failure logs operation_failed and notices without opening tab.
+	root := t.TempDir()
+	mainPath := filepath.Join(root, "main.go")
+	if err := os.WriteFile(mainPath, []byte("package main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+	log := &treeRecordingLog{}
+	h.app.logSink = log
+	t.Cleanup(func() { h.app.logSink = nil })
+	h.app.compareClipboardText = func() (string, error) {
+		return "", errors.New("clipboard locked")
+	}
+	p := h.openTree(t, root)
+	h.app.comparePathWithClipboard(p, mainPath, surfaceContextMenu)
+	if h.app.notice == "" || countOperationFailed(log) != 1 || len(p.diffs.list) != 0 {
+		t.Fatalf("clipboard failure: notice=%q failed=%d diffs=%d", h.app.notice, countOperationFailed(log), len(p.diffs.list))
+	}
+
+	// 2. CompareTexts RPC error logs compare_texts and opens no diff tab.
+	hErr := newHarnessWithLanguages(t, &compareFailingKernel{
+		testKernel: &testKernel{Client: core.NewClient()},
+		err:        errors.New("diff engine unavailable"),
+	}, []string{"en-US"})
+	errLog := &treeRecordingLog{}
+	hErr.app.logSink = errLog
+	t.Cleanup(func() { hErr.app.logSink = nil })
+	hErr.app.compareClipboardText = func() (string, error) { return "clip\n", nil }
+	pErr := hErr.openTree(t, root)
+	hErr.app.comparePathWithClipboard(pErr, mainPath, surfaceContextMenu)
+	hErr.await("compare_texts failure logged and noticed", func() bool {
+		return hErr.app.notice != "" && countOperationFailed(errLog) == 1
+	})
+	if len(pErr.diffs.list) != 0 {
+		t.Fatalf("RPC error should not open diff tab, got %d", len(pErr.diffs.list))
+	}
+
+	// 3. Remote read failure logs compare_read and notices without leaking remote tab.
+	hRem, kRem, _, _ := remoteWorkspaceHarness(t)
+	kRem.initRemoteFS(map[string]string{"a.go": "ok\n"})
+	remLog := &treeRecordingLog{}
+	hRem.app.logSink = remLog
+	t.Cleanup(func() { hRem.app.logSink = nil })
+	hRem.app.compareClipboardText = func() (string, error) { return "clip\n", nil }
+	pRem := hRem.openRemoteTestProject(t)
+	hRem.await("remote tree ready", func() bool { return pRem.tree.find("a.go") != nil })
+	hRem.app.comparePathWithClipboard(pRem, "/remote/missing.go", surfaceContextMenu)
+	hRem.await("remote compare read failure logged", func() bool {
+		return hRem.app.notice != "" && countOperationFailed(remLog) == 1
+	})
+	if len(pRem.diffs.list) != 0 {
+		t.Fatalf("remote read failure should not open diff tab, got %d", len(pRem.diffs.list))
 	}
 }
 

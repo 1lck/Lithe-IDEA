@@ -78,7 +78,7 @@ func (a *App) diffToolbar(p *project, t *diffTab) {
 		if a.gitIconButton(i18n.Shared(lang, "git.diff.nextDifference"), icons.ArrowDown, false, n == 0 || t.current >= n-1) {
 			ui.After(func() { t.step(1) })
 		}
-		if a.gitIconButton(i18n.Shared(lang, "git.openFile"), icons.Pencil, false, strings.Contains(t.change.Status, "D") || (t.saved != nil && t.saved.title != "" && !t.saved.hasJumpTarget())) {
+		if a.gitIconButton(i18n.Shared(lang, "git.openFile"), icons.Pencil, false, strings.Contains(t.change.Status, "D") || (t.saved != nil && t.saved.title != "" && !t.canJumpToSource(p))) {
 			ui.After(func() { a.openDiffFile(p, t) })
 		}
 		if len(t.files) > 1 {

@@ -265,21 +265,17 @@ type savedSource struct {
 	rightStartColumn int
 }
 
-func (s *savedSource) hasJumpTarget() bool {
-	return s != nil && (s.leftFile != "" || s.rightFile != "")
-}
-
 func (s *savedSource) jumpTarget(before bool) string {
 	if s == nil {
 		return ""
 	}
-	if s.kind == diffSourceFiles && before && s.leftFile != "" {
-		return s.leftFile
-	}
-	if s.rightFile != "" {
+	if s.kind == diffSourceFiles {
+		if before {
+			return s.leftFile
+		}
 		return s.rightFile
 	}
-	return s.leftFile
+	return s.rightFile
 }
 
 // diffComparison is the comparison a Diff tab shows a file of: base against target, or against
@@ -1352,9 +1348,6 @@ func (a *App) openDiffWorkingFile(p *project, t *diffTab, line, column int, jump
 		a.openFile(p, path)
 	}
 	if t.saved != nil && t.saved.title != "" {
-		if !t.saved.hasJumpTarget() {
-			return
-		}
 		_, before := t.activeSide()
 		if path := t.saved.jumpTarget(before); path != "" {
 			openAt(path)
