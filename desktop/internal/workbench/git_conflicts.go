@@ -57,7 +57,7 @@ func (s *gitDocumentConflicts) dispose() {
 const gitConflictQuery = `(?s:^<<<<<<< [^\n]*\n.*?^>>>>>>> [^\n]*(?:\n|$))|^(?:<<<<<<<|>>>>>>>|\|\|\|\|\|\|\|) `
 
 func (a *App) scheduleGitDocumentConflicts(p *project, d *document, immediate bool) {
-	if p == nil || d == nil || d.virtual || d.large || d.scratch || p.remote != nil || !p.git.isRepository() || p.docs.find(d.id) != d {
+	if p == nil || d == nil || d.virtual || d.large || d.scratch || !p.hasConflictNavigationVcs() || p.docs.find(d.id) != d {
 		return
 	}
 	if _, ok := a.kernel.(editorFindKernel); !ok {
@@ -132,16 +132,23 @@ func (a *App) runGitDocumentConflicts(p *project, d *document, gen uint64) {
 	})
 }
 
-func (a *App) openGitConflict(p *project, root, relative string, selection *gitConflictSelection) {
+func (a *App) openGitConflict(p *project, root, relative string, selection *gitConflictSelection, recordPerformed bool) {
 	if a.project != p {
 		return
 	}
-	a.performed("git.conflict.open", surfaceButton)
+	isGit := p.gitHistory.conflicts.isGit()
+	if recordPerformed {
+		if isGit {
+			a.performed("git.conflict.open", surfaceButton)
+		} else {
+			a.performed("vcs.conflict.open", surfaceButton)
+		}
+	}
 	path := filepath.Join(root, filepath.FromSlash(relative))
 	_, viewer := viewerKindOf(path)
 	ready := func(d *document, err error) {
 		r := &p.gitHistory.conflicts
-		if !r.open || r.root != root || r.selection != selection {
+		if !r.active(p) || r.root != root || r.selection != selection {
 			return
 		}
 		selection.loading = false
@@ -150,7 +157,11 @@ func (a *App) openGitConflict(p *project, root, relative string, selection *gitC
 		if err != nil || d == nil || a.project != p || p.docs.find(d.id) != d {
 			selection.failed = true
 			if errors.Is(err, errNotText) || viewer && !p.standalone {
-				a.operationRejected("git_conflict_open", "non_text_file")
+				if r.isGit() {
+					a.operationRejected("git_conflict_open", "non_text_file")
+				} else {
+					a.operationRejected("vcs_conflict_open", "non_text_file")
+				}
 			}
 			return
 		}
@@ -252,12 +263,12 @@ func (a *App) documentGitMergeConflicts(s *gitConflictSelection) {
 	})
 }
 
-// gitConflictResolvable reports that the conflict dialog may stage the selected file d as
+// gitConflictResolvable reports that the conflict dialog may mark the selected file d as
 // resolved: the file is still listed, d is saved, and Core's scan of the saved revision finished
-// without finding a conflict marker, so no marker is staged by mistake.
+// without finding a conflict marker, so no marker is marked resolved by mistake.
 func (a *App) gitConflictResolvable(p *project, d *document) bool {
 	r := &p.gitHistory.conflicts
-	if d == nil || r.selection == nil || r.resolving || r.root != p.historyOperationRoot() || d.dirty() || d.saving || d.conflicted {
+	if d == nil || r.selection == nil || r.isBusy() || !r.active(p) || d.dirty() || d.saving || d.conflicted {
 		return false
 	}
 	if r.selection.merge.cleanActive() {
@@ -266,21 +277,25 @@ func (a *App) gitConflictResolvable(p *project, d *document) bool {
 			return false
 		}
 	}
-	paths := p.gitHistory.operation.ConflictedPaths
-	if r.staged {
-		paths = p.gitHistory.markerPaths
-	}
+	paths := r.conflictPaths(p)
 	s := &d.gitConflicts
 	return slices.Contains(paths, r.selection.path) && s.computed && !s.pending && !s.failed &&
 		s.version == d.view.Revision() && len(s.lines) == 0
 }
 
-// markGitConflictResolved stages the selected file of the conflict dialog, which tells Git its
-// conflict is resolved, then reads the operation again so the file leaves the list.
+// markGitConflictResolved stages the selected file of a Git conflict dialog or delegates to the
+// active plugin VCS provider so its conflict is marked resolved, then reloads status.
 func (a *App) markGitConflictResolved(p *project) {
-	kernel, ok := a.reviewKernel()
 	r := &p.gitHistory.conflicts
-	if !ok || !r.open || r.selection == nil || !a.gitConflictResolvable(p, p.docs.find(r.selection.document)) {
+	if !r.active(p) || r.selection == nil || !a.gitConflictResolvable(p, p.docs.find(r.selection.document)) {
+		return
+	}
+	if !r.isGit() {
+		a.markVcsConflictResolved(p, *r.vcs, r.selection.path)
+		return
+	}
+	kernel, ok := a.reviewKernel()
+	if !ok {
 		return
 	}
 	root, relative := r.root, r.selection.path
@@ -289,7 +304,7 @@ func (a *App) markGitConflictResolved(p *project) {
 	a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
 		err := kernel.GitStage(ctx, root, []string{relative})
 		return func(a *App) {
-			if r := &p.gitHistory.conflicts; r.root == root {
+			if r := &p.gitHistory.conflicts; r.isGit() && r.root == root {
 				r.resolving = false
 			}
 			if err != nil {

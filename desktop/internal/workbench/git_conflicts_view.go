@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"path"
+	"strconv"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -11,16 +12,18 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
-// gitConflictDialog presents the two Core lists without merging index markers
-// with unmerged entries. Its editor borrows the real document, never a text copy.
+// gitConflictDialog presents conflicted files of either Git (unmerged entries and staged
+// markers without merging them) or a plugin VCS provider. Its editor borrows the real
+// document, never a text copy.
 type gitConflictDialog struct {
 	open      bool
 	root      string
 	staged    bool
+	vcs       *vcsTarget
 	lists     [2]ui.ListState
 	rowIDs    map[string]int
 	selection *gitConflictSelection
-	// resolving is set while the selected file is being staged as resolved.
+	// resolving is set while the selected file is being staged or marked resolved.
 	resolving bool
 }
 
@@ -82,13 +85,17 @@ func (a *App) showGitConflicts(p *project) {
 }
 
 func (a *App) selectGitConflict(p *project, relative string) {
+	a.selectConflictFile(p, relative, true)
+}
+
+func (a *App) selectConflictFile(p *project, relative string, recordPerformed bool) {
 	r := &p.gitHistory.conflicts
-	if a.project != p || !r.open || r.root != p.historyOperationRoot() {
+	if a.project != p || !r.active(p) {
 		return
 	}
 	r.release(p)
 	r.selection = &gitConflictSelection{path: relative, loading: true}
-	a.openGitConflict(p, r.root, relative, r.selection)
+	a.openGitConflict(p, r.root, relative, r.selection, recordPerformed)
 }
 
 // The underlying editor skips this document while the modal paints it: one View
@@ -100,24 +107,41 @@ func (p *project) gitConflictDialogShows(d *document) bool {
 
 func (a *App) drawGitConflictDialog(p *project) {
 	r := &p.gitHistory.conflicts
+	if !r.active(p) {
+		ui.After(func() { p.gitHistory.conflicts.reset(p) })
+		return
+	}
 	lang := a.language()
+	isGit := r.isGit()
 	closed := ui.Modal(&r.open, i18n.Shared(lang, "desktop.gitConflicts.title"), ui.ModalSpec{Width: 1260, Height: 640}, func() {
 		ui.Column().Fill().Gap(8).Children(func() {
-			paths := p.gitHistory.operation.ConflictedPaths
+			paths := r.conflictPaths(p)
 			list := &r.lists[0]
-			description := i18n.Shared(lang, "desktop.gitConflicts.description")
-			if r.staged {
-				paths, description = p.gitHistory.markerPaths, i18n.Shared(lang, "desktop.gitConflicts.stagedDescription")
-				list = &r.lists[1]
+			description := i18n.Shared(lang, "desktop.vcsConflicts.description")
+			if isGit {
+				description = i18n.Shared(lang, "desktop.gitConflicts.description")
+				if r.staged {
+					description = i18n.Shared(lang, "desktop.gitConflicts.stagedDescription")
+					list = &r.lists[1]
+				}
 			}
 			ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(8).Children(func() {
-				ui.Part("source")
-				ui.Tabs(&r.staged, []bool{false, true}, func(staged bool) string {
-					if staged {
-						return i18n.Shared(lang, "desktop.gitConflicts.stagedTab")
-					}
-					return i18n.Shared(lang, "desktop.gitConflicts.unmergedTab")
-				}).Grow(1).MinWidth(0)
+				if isGit {
+					ui.Part("source")
+					ui.Tabs(&r.staged, []bool{false, true}, func(staged bool) string {
+						if staged {
+							return i18n.Shared(lang, "desktop.gitConflicts.stagedTab")
+						}
+						return i18n.Shared(lang, "desktop.gitConflicts.unmergedTab")
+					}).Grow(1).MinWidth(0)
+				} else {
+					ui.Icon(icons.GitCompare).Size(16, 16).Color(a.colors.Warning).Shrink(0)
+					ui.Text(r.vcs.window.DisplayName).Weight(gfx.WeightMedium).Shrink(0)
+					ui.Text(a.vcsRootLabel(r.vcs.root.ID)).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().MinWidth(0).Shrink(1)
+					ui.Text(i18n.SharedFormat(lang, "desktop.gitConflicts.files", map[string]string{"count": strconv.Itoa(len(paths))})).
+						FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
+					ui.Spacer()
+				}
 				ui.Part("help")
 				ui.Button(i18n.Shared(lang, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
 					Tooltip(description).TooltipOn(ui.TooltipRight)
@@ -204,7 +228,11 @@ func (a *App) drawGitConflictDialog(p *project) {
 					sel.merge.syncGitMergeCleanState()
 					if sel.merge.cleanDirty {
 						if doc.conflicted {
-							a.operationRejected("git_conflict_open_editor", "document_conflicted")
+							if isGit {
+								a.operationRejected("git_conflict_open_editor", "document_conflicted")
+							} else {
+								a.operationRejected("vcs_conflict_open_editor", "document_conflicted")
+							}
 							a.invalidator.Invalidate()
 							return
 						}
@@ -216,7 +244,11 @@ func (a *App) drawGitConflictDialog(p *project) {
 				}
 				r.open = false
 				p.gitHistory.conflicts.reset(p)
-				a.performed("git.conflict.openEditor", surfaceButton)
+				if isGit {
+					a.performed("git.conflict.openEditor", surfaceButton)
+				} else {
+					a.performed("vcs.conflict.openEditor", surfaceButton)
+				}
 				a.selectDocument(p, doc.id)
 				a.invalidator.Invalidate()
 			})
@@ -235,12 +267,20 @@ func (a *App) drawGitConflictDialog(p *project) {
 					a.applyAndSaveGitMerge(p, d, sel)
 					return
 				}
-				a.performed("git.conflict.save", surfaceButton)
+				if isGit {
+					a.performed("git.conflict.save", surfaceButton)
+				} else {
+					a.performed("vcs.conflict.save", surfaceButton)
+				}
 				a.saveDocument(p, d.id)
 			})
 		}
+		markHint := i18n.Shared(lang, "desktop.gitConflicts.markResolvedHint")
+		if !isGit {
+			markHint = i18n.SharedFormat(lang, "desktop.vcsConflicts.markResolvedHint", map[string]string{"provider": r.vcs.window.DisplayName})
+		}
 		if ui.Button(i18n.Shared(lang, "desktop.gitConflicts.markResolved")).Primary().Disabled(!a.gitConflictResolvable(p, d)).
-			Tooltip(i18n.Shared(lang, "desktop.gitConflicts.markResolvedHint")).Clicked() {
+			Tooltip(markHint).Clicked() {
 			ui.After(func() { a.markGitConflictResolved(p) })
 		}
 	})

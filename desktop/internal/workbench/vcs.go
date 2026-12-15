@@ -595,6 +595,9 @@ func (a *App) invalidateVcs(p *project) {
 	if a.fileVcsLookup != nil && a.fileVcsLookup.request.project == p {
 		a.clearFileVcsMenu()
 	}
+	if p.gitHistory.conflicts.vcs != nil {
+		p.gitHistory.conflicts.reset(p)
+	}
 	a.closeVcsAnnotates(p)
 	if p.vcs.sessions != nil {
 		a.closeVcsSessions(p.vcs.sessions.detach(true))
@@ -664,6 +667,14 @@ func (a *App) detectVcsRoots(p *project) {
 			}
 			if len(detection.UnusedMappings) > 0 {
 				a.dropVcsMappings(root, detection.UnusedMappings)
+			}
+			if p.gitHistory.conflicts.vcs != nil && !p.gitHistory.conflicts.active(p) {
+				p.gitHistory.conflicts.reset(p)
+			}
+			if len(detection.Roots) > 0 {
+				for _, d := range p.docs.list {
+					a.scheduleGitDocumentConflicts(p, d, false)
+				}
 			}
 			a.refreshFileVcsMenu(p)
 		}
@@ -922,6 +933,7 @@ func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
 				}
 			}
 			t.state.collectRows()
+			a.syncVcsConflictDialog(p, t)
 			a.reloadVcsDiffs(p, t)
 			a.refreshVcsAnnotates(p, t.window.Vcs, t.root.ID)
 			a.invalidator.Invalidate()
@@ -1145,6 +1157,10 @@ func (a *App) runVcsChange(p *project, t vcsTarget, action, operation string, ar
 }
 
 func (a *App) runVcsOperation(p *project, t vcsTarget, operation string, arguments any, done func(a *App, decoded json.RawMessage) string) {
+	a.runVcsOperationWith(p, t, operation, arguments, done, nil)
+}
+
+func (a *App) runVcsOperationWith(p *project, t vcsTarget, operation string, arguments any, done func(a *App, decoded json.RawMessage) string, after func(a *App, err error)) {
 	if t.view.isBusy() {
 		a.notify(i18n.Shared(a.language(), "native.waitForTheRunningVersionControlActionToFinish"))
 		return
@@ -1165,8 +1181,11 @@ func (a *App) runVcsOperation(p *project, t vcsTarget, operation string, argumen
 			if err != nil {
 				t.view.failure = a.vcsFailureText(err)
 				a.operationFailed("vcs_"+operation, documentLogError(err))
-			} else {
+			} else if done != nil {
 				t.view.notice = done(a, decoded)
+			}
+			if after != nil {
+				after(a, err)
 			}
 			if p.stillShows(t) {
 				a.refreshVcsStatus(p, t)

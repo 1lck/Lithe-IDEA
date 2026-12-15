@@ -318,7 +318,7 @@ func (a *App) drawVcsChangeList(p *project, t vcsTarget) ui.Box {
 			ui.Scroll().Scrollbars().Grow(1).FillWidth().PadY(4).Children(func() {
 				for _, row := range state.rows {
 					if row.change < 0 {
-						a.drawVcsSection(state, row.section)
+						a.drawVcsSection(p, t, row.section)
 						continue
 					}
 					a.drawVcsChangeRow(p, t, &state.status.Changes[row.change])
@@ -328,8 +328,9 @@ func (a *App) drawVcsChangeList(p *project, t vcsTarget) ui.Box {
 	})
 }
 
-// drawVcsSection declares the title of a section of the changes, with how many it holds.
-func (a *App) drawVcsSection(state *vcsRootView, section int) {
+// drawVcsSection declares the title of a section of the changes, with how many it holds
+// and, for Conflicts when supported, the entry to open the conflict resolution dialog.
+func (a *App) drawVcsSection(p *project, t vcsTarget, section int) {
 	lang := a.language()
 	title := i18n.Shared(lang, "native.changes")
 	switch section {
@@ -338,10 +339,18 @@ func (a *App) drawVcsSection(state *vcsRootView, section int) {
 	case vcsSectionUnversioned:
 		title = i18n.Shared(lang, "native.unversionedFiles")
 	}
+	count := t.state.sectionCount(section)
 	ui.Key("section:" + strconv.Itoa(section))
-	ui.Row().Height(logItemHeight).FillWidth().Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
+	ui.Row().MinHeight(logItemHeight).FillWidth().Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
 		ui.Text(title).Weight(gfx.WeightMedium).Ellipsis().Shrink(1)
-		ui.Text(strconv.Itoa(state.sectionCount(section))).Muted().Shrink(0)
+		ui.Text(strconv.Itoa(count)).Muted().Shrink(0)
+		if section == vcsSectionConflicts && t.view.can(core.VcsCapabilityConflicts) && count > 0 {
+			ui.Spacer()
+			ui.Part("resolveConflicts")
+			if ui.Button(i18n.Shared(lang, "desktop.gitConflicts.resolve")).Small().Outline().Shrink(0).Disabled(t.view.isBusy()).Clicked() {
+				ui.After(func() { a.showVcsConflicts(p, t, "", surfaceButton) })
+			}
+		}
 	})
 }
 
@@ -380,6 +389,9 @@ func (a *App) drawVcsChangeRow(p *project, t vcsTarget, change *core.VcsChange) 
 			}
 		}
 		if section == vcsSectionConflicts && view.can(core.VcsCapabilityConflicts) {
+			if menu.Item(i18n.Shared(lang, "desktop.gitConflicts.resolve")).Icon(a.actionIcon(actionicons.Diff)).Disabled(busy).Clicked() {
+				ui.After(func() { a.showVcsConflicts(p, t, current.Path, surfaceContextMenu) })
+			}
 			if menu.Item(i18n.Shared(lang, "native.markAsResolved")).Disabled(busy).Clicked() {
 				ui.After(func() { a.resolveVcs(p, t, []string{current.Path}) })
 			}

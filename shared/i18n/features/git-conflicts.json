@@ -3,7 +3,7 @@
   "messages": [
     {
       "id": "desktop.gitConflicts.count",
-      "description": "Editor notice counting unresolved Git conflicts",
+      "description": "Editor notice counting unresolved conflicts",
       "platforms": [
         "desktop"
       ],
@@ -23,14 +23,14 @@
     },
     {
       "id": "desktop.gitConflicts.previous",
-      "description": "Navigate to the previous Git conflict",
+      "description": "Navigate to the previous conflict",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.gitConflicts.next",
-      "description": "Navigate to the next Git conflict",
+      "description": "Navigate to the next conflict",
       "platforms": [
         "desktop"
       ]
@@ -145,12 +145,29 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.vcsConflicts.description",
+      "description": "Conflict resolution instructions for a plugin version control provider",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.vcsConflicts.markResolvedHint",
+      "description": "Tooltip for Mark as Resolved in a plugin version control provider conflict dialog",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "provider": "string"
+      }
     }
   ],
   "locales": {
     "en-US": {
-      "desktop.gitConflicts.count": "Git conflicts: {count}",
-      "desktop.gitConflicts.countAtLeast": "Git conflicts: {count} or more",
+      "desktop.gitConflicts.count": "Conflicts: {count}",
+      "desktop.gitConflicts.countAtLeast": "Conflicts: {count} or more",
       "desktop.gitConflicts.previous": "Previous",
       "desktop.gitConflicts.next": "Next",
       "desktop.vcsOwner.locate": "Locate Current File’s Working Copy",
@@ -167,11 +184,13 @@
       "desktop.gitConflicts.empty": "No files in this list.",
       "desktop.gitConflicts.selectFile": "Select a file to resolve its conflicts.",
       "desktop.gitConflicts.openFailed": "This file could not be opened as text.",
-      "desktop.gitConflicts.openEditor": "Open in Editor"
+      "desktop.gitConflicts.openEditor": "Open in Editor",
+      "desktop.vcsConflicts.description": "Select a conflicted file to review and merge changes, save the result, then mark the file as resolved.",
+      "desktop.vcsConflicts.markResolvedHint": "Marks the selected file as resolved in {provider}. Available once the file is saved without conflict markers."
     },
     "zh-CN": {
-      "desktop.gitConflicts.count": "Git 冲突：{count} 处",
-      "desktop.gitConflicts.countAtLeast": "Git 冲突：至少 {count} 处",
+      "desktop.gitConflicts.count": "冲突：{count} 处",
+      "desktop.gitConflicts.countAtLeast": "冲突：至少 {count} 处",
       "desktop.gitConflicts.previous": "上一处",
       "desktop.gitConflicts.next": "下一处",
       "desktop.vcsOwner.locate": "定位当前文件所属工作副本",
@@ -188,7 +207,9 @@
       "desktop.gitConflicts.empty": "此列表没有文件。",
       "desktop.gitConflicts.selectFile": "选择文件以解决冲突。",
       "desktop.gitConflicts.openFailed": "无法以文本方式打开此文件。",
-      "desktop.gitConflicts.openEditor": "在编辑器中打开"
+      "desktop.gitConflicts.openEditor": "在编辑器中打开",
+      "desktop.vcsConflicts.description": "选择冲突文件查看并合并改动，保存结果后将其标记为已解决。",
+      "desktop.vcsConflicts.markResolvedHint": "在 {provider} 中将所选文件标记为已解决。文件保存且不含冲突标记后可用。"
     }
   }
 }

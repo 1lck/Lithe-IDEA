@@ -323,16 +323,29 @@ func (a *App) fileVcsMenu(p *project, menu *ui.MenuItems, full string, d *docume
 		change = &copied
 	}
 	hasDiff := change != nil && vcsVersioned(change)
+	hasConflict := change != nil && vcsSection(change) == vcsSectionConflicts && view.can(core.VcsCapabilityConflicts)
 	unversioned := change != nil && !vcsVersioned(change)
 	canAnnotate := view.can(core.VcsCapabilityAnnotate) && (!unversioned || (d != nil && d.annotate.active))
 	canHistory := view.can(core.VcsCapabilityFileHistory) && !unversioned
-	if !hasDiff && !canAnnotate && !canHistory {
+	if !hasDiff && !hasConflict && !canAnnotate && !canHistory {
 		return true
 	}
 	lang := a.language()
 	rel := lookup.rel
 	menu.Sub(window.DisplayName, func(sub *ui.MenuItems) {
 		sub.WidthRange(220, 300)
+		if hasConflict {
+			if sub.Item(i18n.Shared(lang, "desktop.gitConflicts.resolve")).Icon(a.actionIcon(actionicons.Diff)).Disabled(view.isBusy()).Clicked() {
+				ui.After(func() {
+					if id, w, r, ok := p.vcs.windowForVcs(a.vcsWindowsShown(), root.Vcs, root.ID); ok {
+						a.showVcsConflicts(p, p.vcsTargetOfRoot(id, w, r), rel, surfaceContextMenu)
+					}
+				})
+			}
+			if hasDiff || canAnnotate || canHistory {
+				sub.Separator()
+			}
+		}
 		if hasDiff {
 			selected := *change
 			if sub.Item(i18n.Shared(lang, "desktop.files.showDiff")).Icon(a.actionIcon(actionicons.Diff)).Clicked() {
