@@ -58,15 +58,16 @@ func TestUsageCountsMessagesOnlyWhileTheFilterNarrowsByAgent(t *testing.T) {
 	}
 }
 
-// The Messages card shows with the counts and goes with them; a day's tooltip adds its messages.
-func TestOverviewShowsTheMessagesCardAndTheDaysMessages(t *testing.T) {
+// The requests card shows the messages line with the counts and it goes with them; a day's tooltip
+// adds its messages.
+func TestOverviewShowsTheMessagesLineAndTheDaysMessages(t *testing.T) {
 	w, driver, _ := paintedWindow(t, PageUsage)
 	paint(t, driver)
 	lang := i18n.English
-	title := strings.ToUpper(i18n.Shared(lang, "desktop.aiWindow.usage.messages"))
 	o := &w.model.usage.overview
-	if countTexts(driver, title) != 1 || !paintsText(driver, count(o.messages)) {
-		t.Fatalf("no card of the %d messages", o.messages)
+	line := i18n.SharedFormat(lang, "desktop.aiWindow.usage.cardMessagesLine", map[string]string{"count": count(o.messages)})
+	if !paintsText(driver, line) {
+		t.Fatalf("no line of the %d messages", o.messages)
 	}
 
 	cell := heatCell{key: "2026-11-28", day: heatDay{calls: 3, messages: 6}}
@@ -85,16 +86,19 @@ func TestOverviewShowsTheMessagesCardAndTheDaysMessages(t *testing.T) {
 	w.model.setFilter(usageFilter{models: []string{"test-model-small"}})
 	settle(t, w.model)
 	paint(t, driver)
-	if countTexts(driver, title) != 0 {
-		t.Fatal("the Messages card stays under a filter of requests")
+	if paintsText(driver, line) {
+		t.Fatal("the messages line stays under a filter of requests")
 	}
 }
 
-// The cards spread evenly over as few rows of four as they need.
-func TestStatColumnsSpreadTheCardsEvenly(t *testing.T) {
-	for cards, want := range map[int]int{3: 4, 4: 4, 6: 3, 7: 4, 8: 4, 9: 3, 10: 4, 12: 4} {
-		if got := statColumns(cards); got != want {
-			t.Errorf("statColumns(%d) = %d, want %d", cards, got, want)
+// The totals fit five equal cards in a row and wrap only when a card would be narrower than the
+// least width.
+func TestStatCardColumnsFitFiveAndWrapWhenNarrow(t *testing.T) {
+	for room, want := range map[float32]int{
+		1200: 5, 923: 5, 832: 5, 831: 4, 643: 3, 500: 3, 400: 2, 160: 1, 100: 1,
+	} {
+		if got := statCardColumnsFor(room); got != want {
+			t.Errorf("statCardColumnsFor(%v) = %d, want %d", room, got, want)
 		}
 	}
 }

@@ -2,10 +2,12 @@ package aiwindow
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/gfx"
 )
 
 func TestUsageScaleTopIsTheTallestStackOrTheHighestPoint(t *testing.T) {
@@ -127,4 +129,115 @@ func equalNames(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+// The Overview's totals are one row of five equal cards: tokens, cache hit, cost, output speed and
+// requests. The first-token time sits under the output speed, and reasoning, tool calls and messages
+// sit under the requests.
+func TestUsageTotalsCardsFitFiveEqualCardsInARow(t *testing.T) {
+	w, driver, _ := paintedWindow(t, PageUsage)
+	richUsage(w.model)
+	settle(t, w.model)
+	paint(t, driver)
+	paint(t, driver)
+
+	lang := i18n.English
+	o := &w.model.usage.overview
+	labels := []string{
+		i18n.Shared(lang, "desktop.aiWindow.usage.tokens"),
+		i18n.Shared(lang, "desktop.aiWindow.usage.cardCacheHit"),
+		i18n.Shared(lang, "desktop.aiWindow.usage.cost"),
+		i18n.Shared(lang, "desktop.aiWindow.usage.metricSpeed"),
+		i18n.Shared(lang, "desktop.aiWindow.usage.requests"),
+	}
+	titleBoxes := func() []gfx.Rect {
+		t.Helper()
+		var boxes []gfx.Rect
+		for _, label := range labels {
+			title := strings.ToUpper(label)
+			var found []gfx.Rect
+			for _, text := range driver.Snapshot().Texts {
+				if text.Value == title {
+					found = append(found, text.Bounds)
+				}
+			}
+			if len(found) != 1 {
+				t.Fatalf("found %d texts %q, want one card title", len(found), title)
+			}
+			boxes = append(boxes, found[0])
+		}
+		return boxes
+	}
+	boxes := titleBoxes()
+	for i, box := range boxes {
+		if math.Abs(float64(box.Y-boxes[0].Y)) > 1 {
+			t.Fatalf("card %d title at y=%v, want the same row as y=%v", i, box.Y, boxes[0].Y)
+		}
+		if i > 0 && box.X <= boxes[i-1].X {
+			t.Fatalf("card %d title at x=%v, want it right of %v", i, box.X, boxes[i-1].X)
+		}
+	}
+	spacing := boxes[1].X - boxes[0].X
+	for i := 2; i < len(boxes); i++ {
+		if math.Abs(float64((boxes[i].X-boxes[i-1].X)-spacing)) > 1 {
+			t.Fatalf("card titles are not equally spaced: %v", boxes)
+		}
+	}
+
+	// Narrowing the window wraps the cards into a row of three and a row of two, still equal in width.
+	if err := driver.Resize(windowMinWidth, 1600); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	paint(t, driver)
+	narrow := titleBoxes()
+	if math.Abs(float64(narrow[0].Y-narrow[2].Y)) > 1 || narrow[3].Y <= narrow[0].Y+10 || math.Abs(float64(narrow[3].Y-narrow[4].Y)) > 1 {
+		t.Fatalf("narrow card titles should lay out 3+2: %v", narrow)
+	}
+	if math.Abs(float64(narrow[3].X-narrow[0].X)) > 1 || math.Abs(float64(narrow[4].X-narrow[1].X)) > 1 {
+		t.Fatalf("narrow wrapped cards should keep the same column positions: %v", narrow)
+	}
+
+	hasLine := func(card statCard, text string) bool {
+		if card.sub == text {
+			return true
+		}
+		for _, line := range card.lines {
+			if line.text == text {
+				return true
+			}
+		}
+		return false
+	}
+	speed := w.speedStatCard(o)
+	f := o.total.FirstToken
+	if f == nil || f.Calls == 0 {
+		t.Fatal("no first-token data in the fixture")
+	}
+	firstLine := i18n.SharedFormat(lang, "desktop.aiWindow.usage.cardFirstTokenLine", map[string]string{
+		"time":    w.duration(uint64(max(f.AverageMs, 0))),
+		"samples": w.samples(f.Calls),
+	})
+	if !hasLine(speed, firstLine) {
+		t.Fatalf("speed card lines %+v, want first-token line %q", speed.lines, firstLine)
+	}
+	requests := w.requestsStatCard(o)
+	reasoning := i18n.Shared(lang, "desktop.aiWindow.usage.reasoning") + " " + compact(o.totals.reasoning)
+	reasoningFound := false
+	for _, line := range requests.lines {
+		if strings.HasPrefix(line.text, reasoning) {
+			reasoningFound = true
+		}
+	}
+	if !reasoningFound {
+		t.Fatalf("requests card lines %+v, want a reasoning line", requests.lines)
+	}
+	for _, want := range []string{
+		i18n.SharedFormat(lang, "desktop.aiWindow.usage.cardToolUsesLine", map[string]string{"count": count(o.total.ToolUses)}),
+		i18n.SharedFormat(lang, "desktop.aiWindow.usage.cardMessagesLine", map[string]string{"count": count(o.messages)}),
+	} {
+		if !hasLine(requests, want) {
+			t.Fatalf("requests card lines %+v, want %q", requests.lines, want)
+		}
+	}
 }

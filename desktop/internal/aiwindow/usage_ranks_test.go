@@ -327,8 +327,8 @@ func TestOverviewShowsCancelledToolCallsFolderAndPerSession(t *testing.T) {
 	if !paintsText(driver, "1 cancelled") {
 		t.Fatal("the requests card does not count the cancelled request")
 	}
-	if countTexts(driver, strings.ToUpper(i18n.Shared(lang, "desktop.aiWindow.usage.toolUses"))) != 1 || !paintsText(driver, count(o.total.ToolUses)) {
-		t.Fatal("no card of the tool calls")
+	if line := i18n.SharedFormat(lang, "desktop.aiWindow.usage.cardToolUsesLine", map[string]string{"count": count(o.total.ToolUses)}); !paintsText(driver, line) {
+		t.Fatalf("no line of the %d tool calls", o.total.ToolUses)
 	}
 
 	cwd := testHome + "/work/atlas"
