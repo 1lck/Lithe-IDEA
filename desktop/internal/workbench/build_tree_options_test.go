@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
@@ -172,11 +173,11 @@ func showTreeOptionsProject(t *testing.T, h *harness, root string) *project {
 
 func storedProfileTokens(t *testing.T, h *harness, p *project) ([]string, bool) {
 	t.Helper()
-	docs, err := h.app.readBuildOptionDocuments(context.Background(), p.root)
+	docs, err := buildprefs.Read(context.Background(), h.app.buildPrefsStore(), p.root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	storage, err := core.NewClient().ResolveStoredBuildOptions(context.Background(), docs.team, docs.local)
+	storage, err := core.NewClient().ResolveStoredBuildOptions(context.Background(), docs.Team, docs.Local)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -575,12 +576,12 @@ func TestBuildToolbarTogglesABooleanOption(t *testing.T) {
 		if !h.shows(toggle(on)) && h.hitLabeled(toggle(on)).Width == 0 {
 			t.Fatalf("the toggle is not shown as %v", on)
 		}
-		docs, err := h.app.readBuildOptionDocuments(context.Background(), p.root)
+		docs, err := buildprefs.Read(context.Background(), h.app.buildPrefsStore(), p.root)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if stored := strings.Contains(strings.Join(strings.Fields(string(docs.local)), ""), `"offline":true`); stored != on {
-			t.Fatalf("local options %s, want offline stored as %v", docs.local, on)
+		if stored := strings.Contains(strings.Join(strings.Fields(string(docs.Local)), ""), `"offline":true`); stored != on {
+			t.Fatalf("local options %s, want offline stored as %v", docs.Local, on)
 		}
 	}
 }
@@ -622,11 +623,11 @@ func TestPathOptionShowsTheToolValueUntilOverridden(t *testing.T) {
 		return settingsField()
 	}
 	storedSettings := func() string {
-		docs, err := h.app.readBuildOptionDocuments(context.Background(), p.root)
+		docs, err := buildprefs.Read(context.Background(), h.app.buildPrefsStore(), p.root)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return strings.Join(strings.Fields(string(docs.local)), "")
+		return strings.Join(strings.Fields(string(docs.Local)), "")
 	}
 	save := func(what string) {
 		h.clickShared("ui.save")

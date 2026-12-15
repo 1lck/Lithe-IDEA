@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
@@ -139,11 +140,11 @@ func buildRoots(p *project) []string {
 func (h *harness) storedIgnoredPaths(p *project) core.BuildIgnoredPaths {
 	h.t.Helper()
 	ctx := context.Background()
-	docs, err := h.app.readBuildOptionDocuments(ctx, p.root)
+	docs, err := buildprefs.Read(ctx, h.app.buildPrefsStore(), p.root)
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	storage, err := core.NewClient().ResolveStoredBuildOptions(ctx, docs.team, docs.local)
+	storage, err := core.NewClient().ResolveStoredBuildOptions(ctx, docs.Team, docs.Local)
 	if err != nil {
 		h.t.Fatal(err)
 	}

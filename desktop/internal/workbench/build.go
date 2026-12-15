@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprocess"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprovider"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/configfile"
@@ -881,13 +882,13 @@ func (a *App) loadBuildSystems(p *project) {
 	p.build.failed = ""
 	p.build.generation++
 	generation := p.build.generation
-	kernel := a.kernel
-	// The team and local option documents are read here, on the window thread, and resolved and detected
-	// with the instances below; a document that cannot be read fails the detection instead of emptying it.
-	docs, docsErr := a.readBuildOptionDocuments(a.operationContext(context.Background()), p.root)
+	kernel, prefs := a.kernel, a.buildPrefsStore()
 	language := a.language().Code()
 	workspaceRoot, canonicalRoot := p.root, p.build.canonicalRoot
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
+		// The team and local option documents are read off the window thread and resolved and detected
+		// with the instances below; a document that cannot be read fails detection instead of emptying it.
+		docs, docsErr := buildprefs.Read(ctx, prefs, workspaceRoot)
 		if docsErr != nil {
 			return func(a *App) {
 				a.finishBuildDetectionWith(p, generation, nil, nil, nil, nil, nil, canonicalRoot, nil, nil, docsErr)

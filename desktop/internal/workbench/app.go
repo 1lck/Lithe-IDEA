@@ -31,6 +31,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/documentio"
@@ -921,6 +922,7 @@ type App struct {
 	settingsSubscription *settingsSubscription
 	settingsPublication  *editorPreferencesPublication
 	settingsDiskWriter   func(*store.Store, settings) (string, error)
+	buildPrefs           buildprefs.LocalStore
 	// plugins is the plugin stack, nil when the window was built without a plugin
 	// kernel or without a writable plugin root.
 	plugins *pluginservice.Service

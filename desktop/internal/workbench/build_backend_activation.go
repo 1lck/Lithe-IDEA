@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/vivaui/viva/app"
@@ -117,7 +118,7 @@ func (id buildInstanceIdentity) matchesOwner(inst buildInstance) bool {
 		inst.BuildSystemID == id.buildSystemID
 }
 
-func (a *App) detectProjectBuildSystems(ctx context.Context, kernel Kernel, language, workspaceRoot, canonicalRoot string, docs buildOptionDocuments) (buildDetectionSnapshot, error) {
+func (a *App) detectProjectBuildSystems(ctx context.Context, kernel Kernel, language, workspaceRoot, canonicalRoot string, docs buildprefs.Documents) (buildDetectionSnapshot, error) {
 	snapshot := buildDetectionSnapshot{canonicalRoot: canonicalRoot}
 	entries, err := a.plugins.Manager.Installed()
 	if err != nil {
@@ -1061,11 +1062,11 @@ func (a *App) refreshBuildMarkers(p *project) {
 	reloadAll := p.build.markerRefreshReloadAll
 	p.build.markerRefreshPaths = nil
 	p.build.markerRefreshReloadAll = false
-	kernel := a.kernel
-	docs, docsErr := a.readBuildOptionDocuments(a.operationContext(context.Background()), p.root)
+	kernel, prefs := a.kernel, a.buildPrefsStore()
 	language := a.language().Code()
 	workspaceRoot, canonicalRoot := p.root, p.build.canonicalRoot
 	p.build.markerRefreshCancel = a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
+		docs, docsErr := buildprefs.Read(ctx, prefs, workspaceRoot)
 		if docsErr != nil {
 			return func(a *App) {
 				a.finishBuildMarkerRefresh(p, generation, seq, changedPaths, nil, reloadAll, buildDetectionSnapshot{canonicalRoot: canonicalRoot}, docsErr)

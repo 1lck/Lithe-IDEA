@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/vivaui/viva/app"
@@ -123,7 +124,7 @@ func TestVisualBuildOptionsRuntimeAndDroppedOptions(t *testing.T) {
 			}
 			p := showTreeOptionsProject(t, h, root)
 			local := json.RawMessage(`{"version":1,"document":{"version":1,"systems":{"fixture-profiles":{"options":{"legacyHome":"/opt/fixture-runtime-17"}}}}}`)
-			if err := h.app.storeBuildLocalOptions(p.root, local); err != nil {
+			if err := buildprefs.WriteLocal(context.Background(), h.app.buildPrefsStore(), p.root, local); err != nil {
 				t.Fatal(err)
 			}
 			h.app.requestBuildReload(p)
