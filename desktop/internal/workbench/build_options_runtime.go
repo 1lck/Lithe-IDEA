@@ -70,10 +70,16 @@ func (a *App) readBuildInstanceDetails(p *project, instance buildInstance, dropp
 		}
 		runtimes, planErr := a.resolveBuildRuntimes(ctx, p, instance, tool, messages)
 		if readErr != nil {
-			a.backgroundFailedIn(ctx, "build_options_dropped", readErr)
+			if safeErr := buildLogError(readErr); safeErr != nil {
+				a.backgroundFailedIn(ctx, "build_options_dropped", safeErr)
+			}
+			// log-exempt: 用户取消：取消或关闭项目后放弃读取已弃用构建选项，不记为后台故障。
 		}
 		if planErr != nil {
-			a.backgroundFailedIn(ctx, "build_options_runtime", planErr)
+			if safeErr := buildLogError(planErr); safeErr != nil {
+				a.backgroundFailedIn(ctx, "build_options_runtime", safeErr)
+			}
+			// log-exempt: 用户取消：取消或关闭项目后放弃解析构建运行时，不记为后台故障。
 		}
 		return func(a *App) {
 			e := &p.build.options
@@ -215,6 +221,12 @@ func (a *App) clearDroppedBuildOptions(p *project) {
 	session, prefs, root, target := e.session, a.buildPrefsStore(), p.root, *instance
 	a.saveBuildOptionChanges(p, instance, changes, nil, func(_ json.RawMessage, err error) {
 		a.finishBuildLocalWrite(p)
+		if err != nil {
+			if safeErr := buildLogError(err); safeErr != nil {
+				a.operationFailed("build_options_clear_dropped", safeErr)
+			}
+			// log-exempt: 用户取消：取消清除已弃用构建选项不记为操作失败。
+		}
 		e := &p.build.options
 		if !e.open || e.session != session {
 			return
@@ -227,7 +239,10 @@ func (a *App) clearDroppedBuildOptions(p *project) {
 		a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
 			values, err := readDroppedBuildOptions(ctx, prefs, root, target, ids)
 			if err != nil {
-				a.backgroundFailedIn(ctx, "build_options_dropped", err)
+				if safeErr := buildLogError(err); safeErr != nil {
+					a.backgroundFailedIn(ctx, "build_options_dropped", safeErr)
+				}
+				// log-exempt: 用户取消：取消或关闭项目后放弃重新读取已弃用构建选项，不记为后台故障。
 			}
 			return func(a *App) {
 				if e := &p.build.options; e.open && e.session == session && err == nil {

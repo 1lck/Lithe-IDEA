@@ -296,6 +296,16 @@ func filterBuildMarkerRefreshError(err error) error {
 	})
 }
 
+// buildLogError drops pure context.Canceled causes while retaining timeouts
+// and removing local filesystem path wrappers before logging.
+func buildLogError(err error) error {
+	remaining := filterBuildMarkerRefreshError(err)
+	if remaining == nil {
+		return nil
+	}
+	return documentLogError(remaining)
+}
+
 func filterErrorTree(err error, isBenignLeaf func(error) bool) error {
 	if err == nil {
 		return nil
@@ -1101,16 +1111,16 @@ func (a *App) finishBuildMarkerRefresh(p *project, generation, seq uint64, chang
 		defer a.runBuildMarkerDirProbe(p)
 	}
 	if snapshot.diagErr != nil {
-		if remaining := filterBuildMarkerRefreshError(snapshot.diagErr); remaining != nil {
+		if remaining := buildLogError(snapshot.diagErr); remaining != nil {
 			a.backgroundFailed("build_marker_refresh", remaining)
 		}
 		// log-exempt: 用户取消：仅包含 context.Canceled 的辅助探测错误不记为后台故障。
 	}
 	if err != nil {
-		if remaining := filterBuildMarkerRefreshError(err); remaining != nil {
+		if remaining := buildLogError(err); remaining != nil {
 			a.backgroundFailed("build_marker_refresh", remaining)
 		}
-		// log-exempt: 用户取消：当 err 仅包含 context.Canceled 时 filterBuildMarkerRefreshError 返回 nil，不作为后台故障上报。
+		// log-exempt: 用户取消：当 err 仅包含 context.Canceled 时 buildLogError 返回 nil，不作为后台故障上报。
 		if len(snapshot.instances) == 0 && len(snapshot.systems) == 0 {
 			return
 		}
