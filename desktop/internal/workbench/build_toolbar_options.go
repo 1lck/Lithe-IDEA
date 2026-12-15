@@ -184,8 +184,11 @@ func (a *App) toggleBuildToolbarOption(p *project, instanceID, optionID string) 
 	a.saveBuildOptionChanges(p, instance, []buildOptionChange{change}, nil, func(_ json.RawMessage, err error) {
 		a.finishBuildLocalWrite(p)
 		if err != nil {
-			a.operationFailed("build_toolbar_option", err)
-			a.notifyError(a.launchFailureText(err))
+			if safeErr := buildLogError(err); safeErr != nil {
+				a.operationFailed("build_toolbar_option", safeErr)
+				a.notifyError(a.launchFailureText(err))
+			}
+			// log-exempt: 用户取消：取消工具栏构建选项切换不记为操作失败。
 		}
 	})
 }

@@ -43,17 +43,17 @@ const (
 	memoryDetailInterval = 2 * time.Second
 	memorySampleTimeout  = 5 * time.Second
 
-	memoryPanelWidth = 540
-	memoryListHeight = 220
-	memoryBarHeight  = 6
-	memoryBarGap     = 2
+	memoryPanelWidth  = 540
+	memoryListHeight  = 220
+	memoryBarHeight   = 6
+	memoryBarGap      = 2
 	memoryDotSize     = 8
 	memoryRowHeight   = 22
 	memoryChevronSlot = 14
 	memoryChevronSize = 11
 	memoryChildIndent = 22
 	memoryHeaderGap   = 6
-	memorySectionGap = 10
+	memorySectionGap  = 10
 	// memoryPercentWidth and memorySizeWidth are the widths of the figure columns, which line
 	// the legend and the list up under their headings; with them the panel leaves a part's name
 	// and process count, as "Language servers 2 processes", room to show in full.

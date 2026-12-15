@@ -561,7 +561,11 @@ func (a *App) toggleBuildTreeOptionChoice(p *project, index int, optionID, choic
 		if err != nil {
 			return func(a *App) {
 				a.finishBuildLocalWrite(p)
-				a.notifyError(a.launchFailureText(err))
+				if safeErr := buildLogError(err); safeErr != nil {
+					a.operationFailed("build_tree_option", safeErr)
+					a.notifyError(a.launchFailureText(err))
+				}
+				// log-exempt: 用户取消：取消或关闭项目后放弃修改构建树选项，不记为操作失败。
 			}
 		}
 		var next []string
@@ -618,7 +622,11 @@ func (a *App) toggleBuildTreeOptionChoice(p *project, index int, optionID, choic
 		if err != nil {
 			return func(a *App) {
 				a.finishBuildLocalWrite(p)
-				a.notifyError(a.launchFailureText(err))
+				if safeErr := buildLogError(err); safeErr != nil {
+					a.operationFailed("build_tree_option", safeErr)
+					a.notifyError(a.launchFailureText(err))
+				}
+				// log-exempt: 用户取消：取消或关闭项目后放弃修改构建树选项，不记为操作失败。
 			}
 		}
 		return func(a *App) {

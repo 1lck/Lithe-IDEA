@@ -8993,13 +8993,6 @@
       ]
     },
     {
-      "id": "desktop.document.closeConflict",
-      "description": "A conflicting external file change prevents the document from closing.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.document.externalReadFailed",
       "description": "A check for changes to an open document failed.",
       "platforms": [
@@ -18415,43 +18408,8 @@
       ]
     },
     {
-      "id": "desktop.settings.stepping.adapter",
-      "description": "Label of the select that picks which installed debugger's stepping filters are shown",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.settings.stepping.apply",
-      "description": "Button that checks and stores the edited stepping filters",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.settings.stepping.classFilters",
-      "description": "Label of the text area listing class patterns the debugger does not step into",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.settings.stepping.classFiltersHelp",
-      "description": "Help under the class pattern text area",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.settings.stepping.customized",
       "description": "Status: the user set this debugger's stepping filters",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.settings.stepping.description",
-      "description": "What the stepping card controls and when a change applies",
       "platforms": [
         "desktop"
       ]
@@ -18505,13 +18463,6 @@
       }
     },
     {
-      "id": "desktop.settings.stepping.saving",
-      "description": "Status while the stepping filters are checked and stored",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.settings.stepping.skipConstructors",
       "description": "Switch: step over constructors",
       "platforms": [
@@ -18528,13 +18479,6 @@
     {
       "id": "desktop.settings.stepping.skipSynthetics",
       "description": "Switch: step over compiler-generated methods",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.settings.stepping.title",
-      "description": "Title of the Build page card for the debugger's stepping filters",
       "platforms": [
         "desktop"
       ]
@@ -109354,13 +109298,6 @@
     {
       "id": "desktop.editorMenu.codeActions",
       "description": "Editor context menu: open code actions popup",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.editorMenu.parameterInfo",
-      "description": "Editor context menu: invoke parameter signature help",
       "platforms": [
         "desktop"
       ]

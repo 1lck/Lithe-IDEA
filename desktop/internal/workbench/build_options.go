@@ -208,7 +208,10 @@ func (a *App) readBuildIgnoredPaths(p *project, inherit bool) {
 		if captured != nil {
 			resolved, err := resolveInstanceOptionFields(ctx, kernel, *captured, nil)
 			if err != nil {
-				a.backgroundFailedIn(ctx, "build_options_resolve", err)
+				if safeErr := buildLogError(err); safeErr != nil {
+					a.backgroundFailedIn(ctx, "build_options_resolve", safeErr)
+				}
+				// log-exempt: 用户取消：取消或关闭项目后放弃解析构建选项，不记为后台故障。
 			} else {
 				resolvedFields = resolved
 			}
@@ -242,6 +245,10 @@ func (a *App) readBuildIgnoredPaths(p *project, inherit bool) {
 				e.fields = resolvedFields
 			}
 			if err != nil {
+				if safeErr := buildLogError(err); safeErr != nil {
+					a.operationFailed("build_options_read", safeErr)
+				}
+				// log-exempt: 用户取消：取消读取构建选项不记为操作失败。
 				e.failure = err.Error()
 				return
 			}
@@ -294,6 +301,12 @@ func (a *App) saveBuildOptions(p *project) {
 	session := e.session
 	a.saveBuildOptionChanges(p, instance, changes, ignored, func(_ json.RawMessage, err error) {
 		a.finishBuildLocalWrite(p)
+		if err != nil {
+			if safeErr := buildLogError(err); safeErr != nil {
+				a.operationFailed("build_options_save", safeErr)
+			}
+			// log-exempt: 用户取消：取消保存构建选项不记为操作失败。
+		}
 		if e := &p.build.options; e.open && e.session == session {
 			e.saving = false
 			if err != nil {
