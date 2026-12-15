@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -381,24 +382,29 @@ func TestEditorRefactorMenuCloseCancelsAndDropsStaleResponses(t *testing.T) {
 		f, rk, _ := newRefactorMenuFixture(t, map[string]bool{featureCodeActions: true, "codeAction.refactor": true})
 		f.d.view.GoToNavigation(0, 1, false)
 		f.h.settle()
-		cell, ok := f.d.view.CaretRect()
-		if !ok {
-			t.Fatal("missing caret geometry")
-		}
-		f.h.rightClickAt(cell)
+		// Simulate a pending prefetch whose caret/selection moves before the frame paints.
+		f.h.app.post(func(a *App) {
+			a.prefetchRefactorMenu(f.p, f.d)
+		})
 		f.waitForRequests(t, 1)
-		// Move caret via keyboard navigation (Shift+Right changes selection / target) while menu was open/dismissed.
-		dismissOpenContextMenu(t, f.h)
+		f.h.app.post(func(a *App) {
+			f.d.view.SetSelection(0, 2)
+			a.pluginSemanticsCaretSync()
+		})
+		f.h.await("op-1 cancelled on selection move", func() bool {
+			return slices.Contains(rk.cancelledOps(), "op-1")
+		})
+		if got := f.h.app.semantics.refactorMenu.status; got != refactorMenuIdle {
+			t.Fatalf("status after caret/selection move = %v, want idle", got)
+		}
 
-		// Also verify Shift+F10 keyboard invocation prefetches and clears on edit.
+		// Verify Shift+F10 keyboard invocation prefetches and clears on edit/dismiss.
 		f.h.app.focusDocument(f.d.id)
 		f.h.settle()
 		if err := f.h.driver.Key(gfx.KeyF10, gfx.ModifierShift); err != nil {
 			t.Fatal(err)
 		}
 		f.waitForRequests(t, 2)
-		// Editing the document cancels the in-flight op-2 prefetch (after dismissing so the
-		// frame does not immediately re-prefetch for the new revision while the menu stays open).
 		dismissOpenContextMenu(t, f.h)
 		f.h.await("op-2 cancelled on dismiss", func() bool {
 			return slices.Contains(rk.cancelledOps(), "op-2")
@@ -429,6 +435,48 @@ func TestEditorRefactorMenuCloseCancelsAndDropsStaleResponses(t *testing.T) {
 			t.Fatalf("stale reply for op-3 appeared in menu")
 		}
 		dismissOpenContextMenu(t, f.h)
+	})
+
+	t.Run("caret-sync-clears-unsynced-first-document-refactor-menu", func(t *testing.T) {
+		f, _, _ := newRefactorMenuFixture(t, map[string]bool{featureCodeActions: true, "codeAction.refactor": true})
+		release := make(chan struct{})
+		releaseOnce := sync.OnceFunc(func() { close(release) })
+		defer releaseOnce()
+		syncKernel := &refactorGatedSyncKernel{
+			closeRecordKernel: &closeRecordKernel{},
+			started:           make(chan core.PluginDocumentSyncRequest, 2),
+			release:           release,
+		}
+		f.server.session.Documents = pluginlsp.New(syncKernel, "fake")
+		f.d.sync.reset()
+		f.d.view.GoToNavigation(0, 1, false)
+		f.h.settle()
+		if f.h.app.semantics.project != nil {
+			t.Fatalf("expected nil semantics.project before first synced request, got %p", f.h.app.semantics.project)
+		}
+		f.h.app.post(func(a *App) {
+			a.prefetchRefactorMenu(f.p, f.d)
+		})
+		f.h.await("document sync started on unsynced first document", func() bool {
+			select {
+			case <-syncKernel.started:
+				return true
+			default:
+				return false
+			}
+		})
+		if got := f.h.app.semantics.refactorMenu.status; got != refactorMenuLoading {
+			t.Fatalf("status while waiting on unsynced first document = %v, want loading", got)
+		}
+		f.h.app.post(func(a *App) {
+			f.d.view.SetSelection(0, 2)
+			a.pluginSemanticsCaretSync()
+		})
+		f.h.await("unsynced refactorMenu cleared on caret move", func() bool {
+			return f.h.app.semantics.refactorMenu.status == refactorMenuIdle && f.h.app.semantics.refactorMenu.wait == nil
+		})
+		releaseOnce()
+		f.h.settle()
 	})
 }
 
@@ -625,6 +673,190 @@ func TestEditorRefactorMenuFiltersMissingClosedFileTargets(t *testing.T) {
 		t.Fatal("unavailable missing-file refactor leaked into submenu")
 	}
 	dismissOpenContextMenu(t, f.h)
+}
+
+func TestEditorRefactorMenuIgnoresNonContentPartsAndLifecycleEdgeCases(t *testing.T) {
+	t.Run("right-click-non-content-part", func(t *testing.T) {
+		sem := &semanticTestKernel{testKernel: &testKernel{Client: core.NewClient()}}
+		rk := &refactorMenuKernel{semanticTestKernel: sem}
+		h := newHarnessWithLanguages(t, rk, []string{"en-US"})
+		// Open a tall document so the vertical scrollbar track is rendered along the right edge.
+		f := openSemanticFixtureText(t, h, sem, strings.Repeat("line\n", 120))
+		service, err := pluginservice.Open(rk, h.store, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.app.plugins = service
+		f.server.features = map[string]bool{featureCodeActions: true, "codeAction.refactor": true}
+		f.d.view.GoToNavigation(0, 1, false)
+		f.h.settle()
+		// Right-click on the vertical scrollbar track (a non-content control part) and also
+		// exercise documentPointer with an explicit non-d.hit target.
+		edge := gfx.Rect{X: f.d.lastArea.X + f.d.lastArea.Width - 4, Y: f.d.lastArea.Y + 40, Width: 2, Height: 2}
+		f.h.rightClickAt(edge)
+		if f.h.hasPopupMenuItem(f.h.shared("desktop.contextMenu.refactor")) {
+			t.Fatal("unexpected editor context menu opened on vertical scrollbar track")
+		}
+		f.h.app.post(func(a *App) {
+			nonContent := gfx.Item(99)
+			if nonContent == f.d.hit {
+				t.Fatal("expected distinct non-content target ID")
+			}
+			a.documentPointer(f.p, f.d, gfx.PointerEvent{
+				Kind:   gfx.PointerDown,
+				Button: gfx.PointerButtonSecondary,
+				Target: nonContent,
+				X:      f.d.lastArea.X + 4,
+				Y:      f.d.lastArea.Y + 4,
+			})
+		})
+		f.h.settle()
+		if got := f.kernel.requestCount(); got != 0 {
+			t.Fatalf("unexpected prefetch request count = %d", got)
+		}
+		if got := f.h.app.semantics.refactorMenu.status; got != refactorMenuIdle {
+			t.Fatalf("refactorMenu status after non-content click = %v, want idle", got)
+		}
+	})
+
+	t.Run("document-close-cancels-and-clears", func(t *testing.T) {
+		f, rk, _ := newRefactorMenuFixture(t, map[string]bool{featureCodeActions: true, "codeAction.refactor": true})
+		openEditorRefactorSubmenu(t, f)
+		f.waitForRequests(t, 1)
+		f.h.app.post(func(a *App) {
+			a.closeDocument(f.p, f.d.id)
+		})
+		f.h.await("op-1 cancelled on document close", func() bool {
+			return slices.Contains(rk.cancelledOps(), "op-1")
+		})
+		if got := f.h.app.semantics.refactorMenu.status; got != refactorMenuIdle {
+			t.Fatalf("refactorMenu status after document close = %v, want idle", got)
+		}
+	})
+
+	t.Run("features-changed-removes-refactor-capability", func(t *testing.T) {
+		f, _, _ := newRefactorMenuFixture(t, map[string]bool{featureCodeActions: true, "codeAction.refactor": true})
+		openEditorRefactorSubmenu(t, f)
+		f.waitForRequests(t, 1)
+		response, err := json.Marshal(map[string]any{"actions": []core.PluginSemanticCodeAction{
+			{Title: "Extract method", Group: "refactor"},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.deliver(t, "op-1", pluginMethodCodeActions, response)
+		f.h.await("refactor item visible", func() bool {
+			return f.h.hasPopupMenuItem("Extract method")
+		})
+		f.h.app.post(func(a *App) {
+			a.applyServerFeatures(f.server, core.BackendEvent{
+				Type:         pluginFeaturesChanged,
+				Capabilities: []string{featureCodeActions, "codeAction.quickfix"},
+			})
+		})
+		f.h.settle()
+		if got := f.h.app.semantics.refactorMenu.status; got != refactorMenuIdle {
+			t.Fatalf("refactorMenu status after capability removal = %v, want idle", got)
+		}
+		if hit := popupMenuItemHit(t, f.h, f.h.shared("desktop.contextMenu.refactor")); !hit.Disabled {
+			t.Fatal("Refactor submenu should be disabled after codeAction.refactor removal")
+		}
+		dismissOpenContextMenu(t, f.h)
+	})
+}
+
+func TestEditorRefactorMenuAndCodeActionsEscapeCancelsResolve(t *testing.T) {
+	t.Run("code-actions-popup-escape-cancels-resolve", func(t *testing.T) {
+		f, rk, _ := newRefactorMenuFixture(t, map[string]bool{
+			featureCodeActions:       true,
+			featureCodeActionResolve: true,
+		})
+		f.d.view.GoToNavigation(0, 1, false)
+		f.h.settle()
+		f.h.app.post(func(a *App) {
+			a.startPluginCodeActions(f.p, f.d, nil, surfaceButton)
+		})
+		f.waitForRequests(t, 1)
+		listResp := json.RawMessage(`{"actions":[{"title":"Lazy popup action","group":"refactor","data":{"id":7}}]}`)
+		f.deliver(t, "op-1", pluginMethodCodeActions, listResp)
+		f.h.await("code actions popup open", func() bool {
+			return f.h.app.semantics.codeActions.open && len(f.h.app.semantics.codeActions.actions) == 1
+		})
+
+		if err := f.h.driver.Key(gfx.KeyEnter, 0); err != nil {
+			t.Fatal(err)
+		}
+		f.waitForRequests(t, 2)
+		if !f.h.app.semantics.codeActions.open || !f.h.app.semantics.codeActions.resolving {
+			t.Fatalf("expected popup to stay open in resolving state, open=%v resolving=%v",
+				f.h.app.semantics.codeActions.open, f.h.app.semantics.codeActions.resolving)
+		}
+		// Non-Escape input while resolving must be swallowed rather than editing the buffer.
+		if err := f.h.driver.Key(gfx.KeyBackspace, 0); err != nil {
+			t.Fatal(err)
+		}
+		f.h.settle()
+		if got := f.d.view.TextSnapshot().String(); got != "one\n" {
+			t.Fatalf("text mutated while resolving popup action: %q", got)
+		}
+
+		if err := f.h.driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+		f.h.await("popup resolve cancelled by Escape", func() bool {
+			return slices.Contains(rk.cancelledOps(), "op-2") && !f.h.app.semantics.codeActions.open
+		})
+		resolved, err := json.Marshal(map[string]any{"action": core.PluginSemanticCodeAction{
+			Title: "Lazy popup action",
+			Group: "refactor",
+			Edit:  &core.PluginSemanticWorkspaceEdit{Changes: map[string][]core.PluginTextEdit{f.d.path: wordEdit(0, 0, 3, "edited")}},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.deliver(t, "op-2", pluginMethodResolveCodeAction, resolved)
+		f.h.settle()
+		if got := f.d.view.TextSnapshot().String(); got != "one\n" {
+			t.Fatalf("late resolve edited document after Escape: %q", got)
+		}
+	})
+
+	t.Run("refactor-submenu-escape-cancels-resolve", func(t *testing.T) {
+		f, rk, _ := newRefactorMenuFixture(t, map[string]bool{
+			featureCodeActions:       true,
+			"codeAction.refactor":    true,
+			featureCodeActionResolve: true,
+		})
+		openEditorRefactorSubmenu(t, f)
+		f.waitForRequests(t, 1)
+		f.deliver(t, "op-1", pluginMethodCodeActions, json.RawMessage(`{"actions":[{"title":"Lazy refactor","group":"refactor","data":{"id":99}}]}`))
+		f.h.await("lazy refactor item", func() bool { return f.h.hasPopupMenuItem("Lazy refactor") })
+
+		f.h.sendClick(center(popupMenuItemHit(t, f.h, "Lazy refactor").Bounds))
+		f.waitForRequests(t, 2)
+		if err := f.h.driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+		f.h.await("submenu resolve cancelled by Escape", func() bool {
+			return slices.Contains(rk.cancelledOps(), "op-2")
+		})
+		if _, sCol, _, eCol, selOK := f.d.caretView().SelectionUTF16(); !selOK || sCol != 0 || eCol != 3 {
+			t.Fatalf("Escape during resolve cleared editor selection: selOK=%v (%d..%d)", selOK, sCol, eCol)
+		}
+		resolved, err := json.Marshal(map[string]any{"action": core.PluginSemanticCodeAction{
+			Title: "Lazy refactor",
+			Group: "refactor",
+			Edit:  &core.PluginSemanticWorkspaceEdit{Changes: map[string][]core.PluginTextEdit{f.d.path: wordEdit(0, 0, 3, "edited")}},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.deliver(t, "op-2", pluginMethodResolveCodeAction, resolved)
+		f.h.settle()
+		if got := f.d.view.TextSnapshot().String(); got != "one\n" {
+			t.Fatalf("late submenu resolve edited document after Escape: %q", got)
+		}
+	})
 }
 
 // Compile-time check that *refactorMenuKernel satisfies pluginbackend.Kernel.

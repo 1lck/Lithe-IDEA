@@ -372,8 +372,11 @@ func (a *App) pluginSemanticsKey(event gfx.KeyEvent) gfx.EventResult {
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 		for _, pending := range a.semantics.pending {
-			if pending.kind == pluginSemanticResolveCompletion {
+			if pending.kind == pluginSemanticResolveCompletion || pending.kind == pluginSemanticResolveCodeAction {
 				a.cancelSemantic(pending)
+				if a.semantics.codeActions.open {
+					a.closeSemanticCodeActions()
+				}
 				return gfx.EventResult{Handled: true, Repaint: true}
 			}
 		}
@@ -2131,6 +2134,19 @@ func (a *App) pluginSemanticsCaretSync() {
 		a.cancelContentOpen()
 	}
 	state := &a.semantics
+	if state.refactorMenu.status != refactorMenuIdle {
+		p := state.refactorMenu.project
+		var d *document
+		if p != nil && p == a.project {
+			d = p.docs.find(state.refactorMenu.documentID)
+		}
+		if p == nil || p != a.project || d == nil ||
+			d.view.Revision() != state.refactorMenu.revision ||
+			editorCodeActionRange(d) != state.refactorMenu.target ||
+			d.caretView().IsComposing() || d.view.ReadOnly() {
+			a.clearRefactorMenu()
+		}
+	}
 	if state.project == nil || a.project != state.project {
 		return
 	}
@@ -2140,15 +2156,6 @@ func (a *App) pluginSemanticsCaretSync() {
 		if d == nil || p != a.project || d.view.Revision() != state.codeActions.revision || d.caretView().IsComposing() {
 			a.closeSemanticCodeActions()
 			a.cancelSemanticKind(pluginSemanticResolveCodeAction)
-		}
-	}
-	if state.refactorMenu.status != refactorMenuIdle {
-		p, d := a.currentSemanticDocument(state.refactorMenu.documentID)
-		if d == nil || p != a.project || p != state.refactorMenu.project ||
-			d.view.Revision() != state.refactorMenu.revision ||
-			editorCodeActionRange(d) != state.refactorMenu.target ||
-			d.caretView().IsComposing() || d.view.ReadOnly() {
-			a.clearRefactorMenu()
 		}
 	}
 	if state.completion.open {

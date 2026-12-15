@@ -435,18 +435,21 @@ func (a *App) choosePluginCodeAction(index int) {
 	action := state.actions[index]
 	revision := state.revision
 	server := state.server
+	if a.invokePluginCodeAction(p, d, server, revision, action, surfaceButton) {
+		state.resolving = true
+		return
+	}
 	a.closeSemanticCodeActions()
-	a.invokePluginCodeAction(p, d, server, revision, action, surfaceButton)
 }
 
-func (a *App) invokePluginCodeAction(p *project, d *document, expectedServer *pluginServer, revision int, action core.PluginSemanticCodeAction, surface actionSurface) {
+func (a *App) invokePluginCodeAction(p *project, d *document, expectedServer *pluginServer, revision int, action core.PluginSemanticCodeAction, surface actionSurface) bool {
 	if p == nil || p != a.project || d == nil || p.docs.find(d.id) != d || d.view.Revision() != revision || d.caretView().IsComposing() || d.view.ReadOnly() {
-		return
+		return false
 	}
 	server, ok := a.semanticServer(d)
 	if !ok || !server.isReady() || server != expectedServer {
 		a.notify(i18n.Shared(a.language(), "desktop.semantics.noServer"))
-		return
+		return false
 	}
 	if action.Edit == nil && action.Command == nil && len(action.Raw) > 0 && server.features[featureCodeActionResolve] {
 		a.cancelSemanticKind(pluginSemanticResolveCodeAction)
@@ -463,9 +466,10 @@ func (a *App) invokePluginCodeAction(p *project, d *document, expectedServer *pl
 			ctxErr := ctx.Err()
 			return func(a *App) { a.semanticRequestStarted(pending, operation, err, ctxErr) }
 		})
-		return
+		return true
 	}
 	a.executeResolvedCodeAction(p, d, server, revision, action, surface)
+	return false
 }
 
 func (a *App) applySemanticResolveCodeAction(pending *semanticPending, event core.BackendEvent) {

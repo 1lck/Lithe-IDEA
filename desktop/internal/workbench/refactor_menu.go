@@ -43,6 +43,7 @@ type refactorMenuState struct {
 	menuShown   bool
 	wait        *time.Timer
 	waitTimeout time.Duration
+	deadline    time.Time
 }
 
 func (s *refactorMenuState) stopWait() {
@@ -128,6 +129,10 @@ func (a *App) prefetchRefactorMenu(p *project, d *document) {
 		return
 	}
 	wasShown := state.documentID == d.id && state.menuShown
+	timeout := state.waitTimeout
+	if timeout <= 0 {
+		timeout = refactorMenuTimeout
+	}
 	a.clearRefactorMenu()
 	*state = refactorMenuState{
 		project:     p,
@@ -138,6 +143,7 @@ func (a *App) prefetchRefactorMenu(p *project, d *document) {
 		status:      refactorMenuLoading,
 		menuShown:   wasShown,
 		waitTimeout: state.waitTimeout,
+		deadline:    time.Now().Add(timeout),
 	}
 	if !a.semanticDocumentReady(d) {
 		a.armRefactorMenuWait(p, d.id, rev, target, server, nil)
@@ -152,7 +158,7 @@ func (a *App) submitRefactorMenuRequest(p *project, d *document, server *pluginS
 	if len(diags) == 0 && target.Start == target.End {
 		diags = a.diagnosticsOnLine(server.session.PluginID, d.path, target.Start.Line)
 	}
-	rawCtx, _ := json.Marshal(map[string]any{"triggerKind": 1, "only": []string{"refactor"}})
+	rawCtx := json.RawMessage(`{"triggerKind":1,"only":["refactor"]}`)
 	pending := a.submitEditorRequest(pluginSemanticRefactorMenu, p, d, server, core.PluginSemanticRequest{
 		Range:             &target,
 		Diagnostics:       diags,
@@ -164,34 +170,44 @@ func (a *App) submitRefactorMenuRequest(p *project, d *document, server *pluginS
 	a.armRefactorMenuWait(p, d.id, pending.revision, target, server, pending)
 }
 
+func (a *App) expireRefactorMenu(p *project, documentID, revision int, target core.PluginDocumentRange, server *pluginServer, pending *semanticPending) {
+	s := &a.semantics.refactorMenu
+	if s.status != refactorMenuLoading ||
+		s.checking != nil ||
+		s.project != p ||
+		s.documentID != documentID ||
+		s.revision != revision ||
+		s.target != target ||
+		s.server != server ||
+		s.pending != pending {
+		return
+	}
+	if !s.menuShown {
+		a.clearRefactorMenu()
+		return
+	}
+	s.wait = nil
+	s.status = refactorMenuFailed
+	s.actions = nil
+	a.backgroundFailed("editor_refactor_menu", context.DeadlineExceeded)
+	if pending != nil {
+		s.pending = nil
+		a.cancelSemantic(pending)
+	}
+	a.invalidator.Invalidate()
+}
+
 func (a *App) armRefactorMenuWait(p *project, documentID, revision int, target core.PluginDocumentRange, server *pluginServer, pending *semanticPending) {
 	state := &a.semantics.refactorMenu
 	state.stopWait()
-	wait := state.waitTimeout
+	wait := time.Until(state.deadline)
 	if wait <= 0 {
-		wait = refactorMenuTimeout
+		a.expireRefactorMenu(p, documentID, revision, target, server, pending)
+		return
 	}
 	state.wait = time.AfterFunc(wait, func() {
 		a.post(func(a *App) {
-			s := &a.semantics.refactorMenu
-			if s.status != refactorMenuLoading ||
-				s.project != p ||
-				s.documentID != documentID ||
-				s.revision != revision ||
-				s.target != target ||
-				s.server != server ||
-				s.pending != pending {
-				return
-			}
-			s.wait = nil
-			s.status = refactorMenuFailed
-			s.actions = nil
-			a.backgroundFailed("editor_refactor_menu", context.DeadlineExceeded)
-			if pending != nil {
-				s.pending = nil
-				a.cancelSemantic(pending)
-			}
-			a.invalidator.Invalidate()
+			a.expireRefactorMenu(p, documentID, revision, target, server, pending)
 		})
 	})
 }
@@ -215,6 +231,10 @@ func (a *App) resumeRefactorMenuPrefetch() {
 		return
 	}
 	state.stopWait()
+	if time.Until(state.deadline) <= 0 {
+		a.expireRefactorMenu(p, d.id, state.revision, state.target, server, nil)
+		return
+	}
 	a.submitRefactorMenuRequest(p, d, server, state.target)
 }
 

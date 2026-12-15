@@ -435,7 +435,8 @@ func (a *App) documentPointer(p *project, d *document, event gfx.PointerEvent) g
 	if handled {
 		a.syncSymbolHighlights(p, d)
 	}
-	if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonSecondary && !result.Handled && d.gutterMenu == nil {
+	if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonSecondary &&
+		event.Target == d.hit && !result.Handled && d.gutterMenu == nil {
 		a.prefetchRefactorMenu(p, d)
 	}
 	result.Repaint = result.Repaint || linkResult.Repaint
