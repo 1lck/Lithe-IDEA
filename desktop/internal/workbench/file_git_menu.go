@@ -204,10 +204,10 @@ func (a *App) compareBranchSubmenu(p *project, sub *ui.MenuItems, root, rel, ses
 			if branchMenu.Item(ref.ShortName).Clicked() {
 				ui.After(func() {
 					if rel != "" {
-						a.compareReferencesAt(p, root, ref, nil, rel)
+						a.compareReferencesAtWithSurface(p, root, ref, nil, surfaceContextMenu, rel)
 						return
 					}
-					a.compareReferencesAt(p, root, ref, nil)
+					a.compareReferencesAtWithSurface(p, root, ref, nil, surfaceContextMenu)
 				})
 			}
 		}

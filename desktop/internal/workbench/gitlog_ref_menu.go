@@ -88,10 +88,10 @@ func (a *App) drawLogRefMenuItems(menu *ui.MenuItems, p *project, r core.GitRefe
 		})
 	}
 	if menu.Item(g.CompareWorkingTree).Disabled(l.comparing).Clicked() {
-		ui.After(func() { a.compareReferencesAt(p, root, r, nil) })
+		ui.After(func() { a.compareReferencesAtWithSurface(p, root, r, nil, surfaceContextMenu) })
 	}
 	if !current && onBranch && menu.Item(g.CompareWithCurrent).Disabled(l.comparing).Clicked() {
-		ui.After(func() { a.compareReferencesAt(p, root, head, &r) })
+		ui.After(func() { a.compareReferencesAtWithSurface(p, root, head, &r, surfaceContextMenu) })
 	}
 	if source := v.compareSource; source != nil && v.compareRoot == root && source.FullName != r.FullName {
 		label := i18n.SharedFormat(lang, "native.compareWith", map[string]string{"arg1": source.ShortName, "arg2": r.ShortName})
@@ -99,7 +99,7 @@ func (a *App) drawLogRefMenuItems(menu *ui.MenuItems, p *project, r core.GitRefe
 			base := *source
 			ui.After(func() {
 				v.compareSource = nil
-				a.compareReferencesAt(p, root, base, &r)
+				a.compareReferencesAtWithSurface(p, root, base, &r, surfaceContextMenu)
 			})
 		}
 	} else if menu.Item(i18n.Shared(lang, "native.selectForCompare")).Clicked() {

@@ -749,6 +749,167 @@ func TestDiffTabLoadDiffGrammarErrorLogsSafelyUnderRace(t *testing.T) {
 	})
 }
 
+func TestDiffTabComparisonDeletedFileJumpToSource(t *testing.T) {
+	dir := newTestRepository(t)
+	keepPath := filepath.Join(dir, "Keep.java")
+	delPath := filepath.Join(dir, "DeleteLocal.java")
+	if err := os.WriteFile(keepPath, []byte("class Keep { int v = 1; }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(delPath, []byte("class DeleteLocal {\n  int field = 1;\n}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "add", "Keep.java", "DeleteLocal.java")
+	gitRun(t, dir, "commit", "-m", "base commit")
+	baseHash := strings.TrimSpace(gitRun(t, dir, "rev-parse", "HEAD"))
+
+	gitRun(t, dir, "checkout", "-b", "topic")
+	if err := os.WriteFile(keepPath, []byte("class Keep { int v = 2; }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "rm", "DeleteLocal.java")
+	gitRun(t, dir, "commit", "-am", "topic deletes DeleteLocal")
+	gitRun(t, dir, "checkout", "main")
+
+	// Modify Keep.java and delete DeleteLocal.java in the local working tree.
+	if err := os.WriteFile(keepPath, []byte("class Keep { int v = 3; }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(delPath); err != nil {
+		t.Fatal(err)
+	}
+
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openLog(t, dir)
+
+	stepToFile := func(d *diffTab, targetPath string) {
+		t.Helper()
+		targetIdx := slices.IndexFunc(d.files, func(c core.GitChange) bool { return c.Path == targetPath })
+		if targetIdx < 0 {
+			t.Fatalf("%q missing from comparison files %+v", targetPath, d.files)
+		}
+		for d.change.Path != targetPath {
+			cur := d.fileIndex()
+			if cur < 0 {
+				t.Fatalf("current file %q missing from %+v", d.change.Path, d.files)
+			}
+			delta := 1
+			if targetIdx < cur {
+				delta = -1
+			}
+			h.app.stepFile(p, d, delta)
+		}
+		h.await(targetPath+" comparison diff", func() bool { return !d.loading && d.file != nil })
+	}
+
+	// 1. Compare commit against local working tree (target == nil, t.commit != "").
+	h.app.compareCommitWithLocal(p, dir, baseHash)
+	h.await("commit vs worktree comparison", func() bool { return !p.log.comparing })
+	h.settleChain()
+	workDiff := comparisonTabAt(p, p.git.repositoryRoot(p.root), baseHash, "", p.diffs.list[0].change.Path)
+	if workDiff == nil {
+		t.Fatal("missing comparison diff tab against working tree")
+	}
+	stepToFile(workDiff, "DeleteLocal.java")
+	h.app.setDiffMode(p, workDiff, true, false)
+	h.redraw()
+	h.settle()
+	if !strings.Contains(workDiff.change.Status, "D") {
+		t.Fatalf("worktree comparison DeleteLocal.java status = %q, want D", workDiff.change.Status)
+	}
+	if workDiff.canJumpToSource(p) {
+		t.Fatal("deleted file in worktree comparison unexpectedly allowed canJumpToSource")
+	}
+	if workDiff.canJumpToSide(p, true) || workDiff.canJumpToSide(p, false) {
+		t.Fatalf("deleted file in worktree comparison allowed canJumpToSide (before=%v, after=%v)",
+			workDiff.canJumpToSide(p, true), workDiff.canJumpToSide(p, false))
+	}
+	if workDiff.canNavigateWorkingFile(p) {
+		t.Fatal("deleted file in worktree comparison unexpectedly allowed canNavigateWorkingFile")
+	}
+	if hit, ok := h.findPageHit(h.shared("git.openFile")); !ok || !hit.Disabled {
+		t.Fatalf("git.openFile button = (%+v, ok=%v), want disabled", hit, ok)
+	}
+	for _, cmd := range h.app.commands() {
+		if cmd.id == "diff.jumpToSource" && cmd.runnable() {
+			t.Fatal("diff.jumpToSource command unexpectedly enabled for deleted file in worktree comparison")
+		}
+	}
+	for _, side := range []struct {
+		name string
+		ed   *diffEditor
+	}{{"before", workDiff.before}, {"after", workDiff.after}} {
+		if side.ed == nil {
+			t.Fatalf("missing %s diff editor in split mode", side.name)
+		}
+		pt := center(h.hit(side.ed.hit))
+		if err := h.driver.ClickButton(pt.X, pt.Y, gfx.PointerButtonSecondary); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+		if hit := popupMenuItemHit(t, h, h.shared("git.jumpToSource")); !hit.Disabled {
+			t.Fatalf("%s pane Jump to Source menu item unexpectedly enabled on deleted worktree comparison", side.name)
+		}
+		if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+	}
+	if err := h.driver.Key(gfx.KeyF4, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	if p.docs.byPath(delPath) != nil {
+		t.Fatal("F4 opened non-existent deleted file from worktree comparison")
+	}
+
+	// Modified file in the same worktree comparison allows Jump to Source (while keeping semantic navigation off).
+	stepToFile(workDiff, "Keep.java")
+	h.settle()
+	if !workDiff.canJumpToSource(p) || !workDiff.canJumpToSide(p, true) || !workDiff.canJumpToSide(p, false) {
+		t.Fatal("modified file in worktree comparison disallowed Jump to Source")
+	}
+	if workDiff.canNavigateWorkingFile(p) {
+		t.Fatal("read-only worktree comparison unexpectedly allowed canNavigateWorkingFile")
+	}
+	if hit, ok := h.findPageHit(h.shared("git.openFile")); !ok || hit.Disabled {
+		t.Fatalf("git.openFile button on modified file = (%+v, ok=%v), want enabled", hit, ok)
+	}
+	h.app.closeDiffTab(p, workDiff.id)
+	h.settle()
+
+	// 2. Compare reference against reference (main vs topic): deleted file aligns with Open File disabled, modified file allows Jump to Source.
+	mainRef := core.GitReference{FullName: "refs/heads/main", ShortName: "main", Kind: "local", IsCurrent: true}
+	topicRef := core.GitReference{FullName: "refs/heads/topic", ShortName: "topic", Kind: "local"}
+	h.app.compareReferencesAt(p, p.logRepositoryRoot(), mainRef, &topicRef)
+	h.await("ref vs ref comparison", func() bool { return !p.log.comparing })
+	h.settleChain()
+	refDiff := comparisonTab(p, "refs/heads/main", "refs/heads/topic", p.diffs.list[0].change.Path)
+	if refDiff == nil {
+		t.Fatal("missing ref vs ref comparison diff tab")
+	}
+	stepToFile(refDiff, "DeleteLocal.java")
+	h.settle()
+	if !strings.Contains(refDiff.change.Status, "D") {
+		t.Fatalf("ref comparison DeleteLocal.java status = %q, want D", refDiff.change.Status)
+	}
+	if refDiff.canJumpToSource(p) || refDiff.canJumpToSide(p, true) || refDiff.canJumpToSide(p, false) {
+		t.Fatal("deleted file in ref comparison unexpectedly allowed Jump to Source while git.openFile is disabled")
+	}
+	if hit, ok := h.findPageHit(h.shared("git.openFile")); !ok || !hit.Disabled {
+		t.Fatalf("git.openFile button on ref comparison deleted file = (%+v, ok=%v), want disabled", hit, ok)
+	}
+
+	stepToFile(refDiff, "Keep.java")
+	h.settle()
+	if !refDiff.canJumpToSource(p) || !refDiff.canJumpToSide(p, true) || !refDiff.canJumpToSide(p, false) {
+		t.Fatal("modified file in ref comparison disallowed Jump to Source")
+	}
+	if refDiff.canNavigateWorkingFile(p) {
+		t.Fatal("ref comparison unexpectedly allowed canNavigateWorkingFile")
+	}
+}
+
 func findDiffPaneLine(t *testing.T, e *diffEditor, substring string) int {
 	t.Helper()
 	for i, line := range strings.Split(e.view.TextSnapshot().String(), "\n") {
