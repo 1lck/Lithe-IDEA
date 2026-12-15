@@ -691,6 +691,7 @@ func (a *App) moveOpenDocuments(p *project, oldPath, newPath string) {
 		a.scheduleColorDecorations(p, d, 0)
 		a.refreshGitGutter(p, d)
 		a.refreshInlineBlame(p, d)
+		a.moveVcsDocumentAnnotate(p, d)
 	}
 	a.refreshMovedDocumentLanguages(p, moved)
 }

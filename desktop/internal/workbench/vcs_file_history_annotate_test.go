@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -280,10 +281,10 @@ func TestVcsFileHistoryOnlyWithoutRepoHistory(t *testing.T) {
 	h.await("fileHistory-only page 2", func() bool {
 		return !state.historyLoading && len(state.history) == 2 && state.cursor == nil
 	})
-	if !h.shows("Add base implementation") || !h.shows(h.shared("desktop.gitReview.close")) {
-		t.Fatal("expected Close scope button and page 2 entry for fileHistory-only provider")
+	if !h.shows("Add base implementation") || !h.shows(h.shared("desktop.vcs.closeFileHistory")) {
+		t.Fatal("expected Close File History button and page 2 entry for fileHistory-only provider")
 	}
-	h.clickNamed(h.shared("desktop.gitReview.close"))
+	h.clickNamed(h.shared("desktop.vcs.closeFileHistory"))
 	h.settle()
 	if view.history || state.historyPath != "" {
 		t.Fatalf("expected Close to exit History tab, got history=%v path=%q", view.history, state.historyPath)
@@ -624,6 +625,21 @@ func TestVcsNestedFileMenuOwnershipAndSafeMode(t *testing.T) {
 	}
 	h.settle()
 
+	// Even when detection was truncated in a large repo, outer Git file still gets Git submenu.
+	p.vcs.detection.Truncated = true
+	h.app.clearFileVcsMenu()
+	h.app.clearFileGitMenu()
+	h.driver.ClickButton(cellOuter.X+20, cellOuter.Y+cellOuter.Height/2, gfx.PointerButtonSecondary)
+	h.settleChain()
+	if !h.hasPopupMenuItem(h.shared("desktop.files.gitSubmenu")) {
+		t.Fatalf("truncated repo outer Git file missing Git submenu: %v", h.topMenuItems())
+	}
+	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	p.vcs.detection.Truncated = false
+
 	// Safe mode closes active provider annotation gutter and disables provider/Git submenus.
 	h.app.selectDocument(p, d.id)
 	h.redraw()
@@ -658,4 +674,139 @@ func TestVcsNestedFileMenuOwnershipAndSafeMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.settle()
+}
+
+type failingVcsOwnerKernel struct {
+	*testKernel
+}
+
+func (k *failingVcsOwnerKernel) VcsOwnerOf(context.Context, []string, []string, []string) ([]core.VcsFileOwner, error) {
+	return nil, errors.New("owner lookup injected failure")
+}
+
+func TestVcsAnnotateEdgeCasesAndRaceSafety(t *testing.T) {
+	caps := map[string]int{
+		"status": 0, "baseContent": 0, "checkin": 0, "rollback": 0, "history": 0, "fileHistory": 0, "annotate": 0,
+	}
+	h, root, p, view, _ := setupVcsFixtureWorkspace(t, caps)
+	target, ok := p.vcsTarget(vcsFixtureID, h.app.vcsWindowsShown()[0])
+	if !ok {
+		t.Fatal("missing fixture target")
+	}
+
+	// 1. Revision ID "0" with date: null in modal must not become Uncommitted or "1970-01-01".
+	revZeroReply := map[string]any{
+		"revisions": []any{
+			map[string]any{
+				"revision": map[string]any{"id": "0", "display": "r0", "kind": "number"},
+				"author":   "carol",
+				"date":     nil,
+				"message":  "Initial rev zero",
+			},
+		},
+		"lines": []any{"0", "0", "0"},
+	}
+	rawZero, _ := json.Marshal(revZeroReply)
+	if err := os.WriteFile(filepath.Join(root, ".fakevcs", "annotate_reply.json"), rawZero, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.app.openVcsBlame(p, target, "src/main.txt", surfaceContextMenu)
+	h.await("rev 0 modal loaded", func() bool { return p.review.blame.open && !p.review.blame.loading })
+	if p.review.blame.err != "" || !h.shows("r0") || !h.shows("carol") {
+		t.Fatalf("expected rev r0 modal entry, got err=%q lines=%+v", p.review.blame.err, p.review.blame.lines)
+	}
+	if h.shows(h.shared("git.blame.uncommitted")) || h.shows("1970-01-01") || h.shows("1969-12-31") {
+		t.Fatalf("rev 0 / null date misformatted in modal (uncommitted=%v 1970=%v)",
+			h.shows(h.shared("git.blame.uncommitted")), h.shows("1970-01-01"))
+	}
+	h.clickNamed(h.shared("desktop.gitReview.close"))
+	h.settle()
+
+	// 2. Empty annotate reply shows desktop.vcs.annotate.empty in modal and closes blank editor gutter.
+	emptyReply := []byte(`{"revisions":[],"lines":[]}`)
+	if err := os.WriteFile(filepath.Join(root, ".fakevcs", "annotate_reply.json"), emptyReply, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.app.openVcsBlame(p, target, "src/main.txt", surfaceContextMenu)
+	h.await("empty modal loaded", func() bool { return p.review.blame.open && !p.review.blame.loading })
+	if !h.shows(h.shared("desktop.vcs.annotate.empty")) {
+		t.Fatal("empty annotate modal did not render desktop.vcs.annotate.empty")
+	}
+	h.clickNamed(h.shared("desktop.gitReview.close"))
+	h.settle()
+
+	mainPath := filepath.Join(root, "src", "main.txt")
+	h.app.openFile(p, mainPath)
+	h.settleChain()
+	d := p.docs.byPath(mainPath)
+	if d == nil {
+		t.Fatal("expected src/main.txt to open")
+	}
+	h.app.toggleVcsAnnotate(p, d, target, "src/main.txt", surfaceContextMenu)
+	h.await("empty editor annotate closed", func() bool { return !d.annotate.loading && !d.annotate.active })
+	if err := os.Remove(filepath.Join(root, ".fakevcs", "annotate_reply.json")); err != nil {
+		t.Fatal(err)
+	}
+
+	// 3. Automatic refreshVcsAnnotate must not overwrite view.root; file rename updates providerRel.
+	h.app.toggleVcsAnnotate(p, d, target, "src/main.txt", surfaceContextMenu)
+	h.await("default annotate loaded", func() bool { return d.annotate.active && !d.annotate.loading && len(d.annotate.blocks) == 3 })
+	otherRoot := core.VcsRoot{ID: "other", Vcs: "fakevcs", Path: filepath.Join(root, "other")}
+	p.vcs.detection.Roots = append(p.vcs.detection.Roots, otherRoot)
+	view.root = "other"
+	h.app.refreshVcsAnnotate(p, d, true)
+	h.settleChain()
+	if view.root != "other" {
+		t.Fatalf("automatic refreshVcsAnnotate mutated view.root to %q, want other", view.root)
+	}
+	p.vcs.detection.Roots = p.vcs.detection.Roots[:len(p.vcs.detection.Roots)-1]
+	view.root = ""
+
+	renamedPath := filepath.Join(root, "src", "renamed.txt")
+	if err := os.Rename(mainPath, renamedPath); err != nil {
+		t.Fatal(err)
+	}
+	h.app.moveOpenDocuments(p, mainPath, renamedPath)
+	h.settleChain()
+	if d.annotate.providerRel != "src/renamed.txt" {
+		t.Fatalf("moveOpenDocuments left providerRel=%q, want src/renamed.txt", d.annotate.providerRel)
+	}
+
+	// 4. Unversioned file (notes.txt) must not expose Show History or Annotate in provider menu.
+	notesPath := filepath.Join(root, "notes.txt")
+	h.app.openFile(p, notesPath)
+	h.settleChain()
+	dNotes := p.docs.byPath(notesPath)
+	h.app.selectDocument(p, dNotes.id)
+	h.app.focusDocument(dNotes.id)
+	h.redraw()
+	cellNotes, ok := dNotes.view.CaretRect()
+	if !ok {
+		t.Fatal("notes.txt caret unavailable")
+	}
+	h.driver.ClickButton(cellNotes.X+20, cellNotes.Y+cellNotes.Height/2, gfx.PointerButtonSecondary)
+	h.settleChain()
+	if h.hasPopupMenuItem("Fake VCS") {
+		t.Fatalf("unversioned file unexpectedly exposed Fake VCS submenu: %v", h.topMenuItems())
+	}
+	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+
+	// 5. Concurrent VcsOwnerOf failure logs via backgroundFailedIn(ctx, ...) without racing a.op.id.
+	origKernel := h.app.kernel
+	h.app.kernel = &failingVcsOwnerKernel{testKernel: origKernel.(*testKernel)}
+	h.app.clearFileVcsMenu()
+	h.driver.ClickButton(cellNotes.X+20, cellNotes.Y+cellNotes.Height/2, gfx.PointerButtonSecondary)
+	h.app.performed("vcs.refresh", surfaceButton)
+	h.settleChain()
+	if h.app.fileVcsLookup == nil || h.app.fileVcsLookup.outcome != fileVcsOutcomeNone {
+		t.Fatalf("expected fileVcsOutcomeNone on VcsOwnerOf error, got %+v", h.app.fileVcsLookup)
+	}
+	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	h.app.kernel = origKernel
 }

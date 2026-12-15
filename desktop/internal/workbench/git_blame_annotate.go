@@ -187,7 +187,7 @@ func toEditorBlameBlocks(blocks []blameAnnotateBlock, lang i18n.Language) []edit
 		}
 		date := formatBlameDate(b.authorTime)
 		if date == "" {
-			date = b.dateText
+			date = truncateBlameAuthor(b.dateText, 11)
 		}
 		author := truncateBlameAuthor(b.authorName, blameAnnotateMaxAuthorRunes)
 		if author == "" {

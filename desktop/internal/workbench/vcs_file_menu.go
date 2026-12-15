@@ -122,10 +122,6 @@ func (a *App) startFileVcsMenuLookup(lookup *fileVcsMenuLookup) {
 		a.finishFileVcsFallback(p, lookup, fileVcsOutcomeGit)
 		return
 	}
-	if p.vcs.detection.Truncated {
-		a.finishFileVcsFallback(p, lookup, fileVcsOutcomeNone)
-		return
-	}
 	kernel, ok := a.kernel.(vcsOwnerKernel)
 	if !ok {
 		a.finishFileVcsFallback(p, lookup, fileVcsOutcomeNone)
@@ -152,8 +148,8 @@ func (a *App) startFileVcsMenuLookup(lookup *fileVcsMenuLookup) {
 		wsPath, canonicalDoc, inside, err := vcsWorkspaceRelativePath(workspaceRoot, documentPath)
 		if err != nil {
 			// log-exempt: 用户取消：关闭菜单或切换文件会取消这次归属查询。
-			if !errors.Is(err, context.Canceled) {
-				a.backgroundFailed("vcs_owner_of", documentLogError(err))
+			if ctx.Err() == nil {
+				a.backgroundFailedIn(ctx, "vcs_owner_of", documentLogError(err))
 			}
 			return func(a *App) {
 				if a.fileVcsLookup == lookup && lookup.generation == gen {
@@ -171,8 +167,8 @@ func (a *App) startFileVcsMenuLookup(lookup *fileVcsMenuLookup) {
 		owners, err := kernel.VcsOwnerOf(ctx, roots, ambiguous, []string{wsPath})
 		if err != nil {
 			// log-exempt: 用户取消：关闭菜单或切换文件会取消这次归属查询。
-			if !errors.Is(err, context.Canceled) {
-				a.backgroundFailed("vcs_owner_of", documentLogError(err))
+			if !errors.Is(err, context.Canceled) && ctx.Err() == nil {
+				a.backgroundFailedIn(ctx, "vcs_owner_of", documentLogError(err))
 			}
 			return func(a *App) {
 				if a.fileVcsLookup == lookup && lookup.generation == gen {
@@ -181,9 +177,25 @@ func (a *App) startFileVcsMenuLookup(lookup *fileVcsMenuLookup) {
 			}
 		}
 		if len(owners) != 1 || owners[0].Root == nil {
+			// If ambiguous directories exist, suppress Git only when the file actually lies under one;
+			// paths outside all detected roots and ambiguous directories (e.g. deep nested Git checkouts)
+			// still fall back to Git.
+			outcome := fileVcsOutcomeGit
+			if len(ambiguous) > 0 {
+				ambigOwners, ambigErr := kernel.VcsOwnerOf(ctx, ambiguous, nil, []string{wsPath})
+				if ambigErr != nil {
+					// log-exempt: 用户取消：关闭菜单或切换文件会取消这次归属查询。
+					if !errors.Is(ambigErr, context.Canceled) && ctx.Err() == nil {
+						a.backgroundFailedIn(ctx, "vcs_owner_of", documentLogError(ambigErr))
+					}
+					outcome = fileVcsOutcomeNone
+				} else if len(ambigOwners) != 1 || ambigOwners[0].Root != nil {
+					outcome = fileVcsOutcomeNone
+				}
+			}
 			return func(a *App) {
 				if a.fileVcsLookup == lookup && lookup.generation == gen {
-					a.finishFileVcsFallback(p, lookup, fileVcsOutcomeNone)
+					a.finishFileVcsFallback(p, lookup, outcome)
 				}
 			}
 		}
@@ -208,8 +220,8 @@ func (a *App) startFileVcsMenuLookup(lookup *fileVcsMenuLookup) {
 		relative, ok, err := vcsRootRelativePath(root.Path, documentPath, canonicalDoc)
 		if err != nil {
 			// log-exempt: 用户取消或读取路径别名失败：转由未归属处理。
-			if !errors.Is(err, context.Canceled) {
-				a.backgroundFailed("vcs_owner_of", documentLogError(err))
+			if ctx.Err() == nil {
+				a.backgroundFailedIn(ctx, "vcs_owner_of", documentLogError(err))
 			}
 			return func(a *App) {
 				if a.fileVcsLookup == lookup && lookup.generation == gen {
@@ -238,13 +250,7 @@ func (a *App) startFileVcsMenuLookup(lookup *fileVcsMenuLookup) {
 			lookup.root = root
 			lookup.rel = relative
 			if a.currentFileVcsMenu(lookup.request) {
-				t := vcsTarget{
-					id:     windowID,
-					window: window,
-					view:   p.vcs.view(windowID),
-					root:   root,
-					state:  p.vcs.view(windowID).rootView(root.ID),
-				}
+				t := p.vcsTargetOfRoot(windowID, window, root)
 				if t.view.capabilities == nil && !t.state.loading && t.state.failure == "" {
 					a.refreshVcsStatus(p, t)
 				}
@@ -317,8 +323,9 @@ func (a *App) fileVcsMenu(p *project, menu *ui.MenuItems, full string, d *docume
 		change = &copied
 	}
 	hasDiff := change != nil && vcsVersioned(change)
-	canAnnotate := view.can(core.VcsCapabilityAnnotate)
-	canHistory := view.can(core.VcsCapabilityFileHistory)
+	unversioned := change != nil && !vcsVersioned(change)
+	canAnnotate := view.can(core.VcsCapabilityAnnotate) && (!unversioned || (d != nil && d.annotate.active))
+	canHistory := view.can(core.VcsCapabilityFileHistory) && !unversioned
 	if !hasDiff && !canAnnotate && !canHistory {
 		return true
 	}
@@ -331,7 +338,7 @@ func (a *App) fileVcsMenu(p *project, menu *ui.MenuItems, full string, d *docume
 			if sub.Item(i18n.Shared(lang, "desktop.files.showDiff")).Icon(a.actionIcon(actionicons.Diff)).Clicked() {
 				ui.After(func() {
 					if id, w, r, ok := p.vcs.windowForVcs(a.vcsWindowsShown(), root.Vcs, root.ID); ok {
-						a.showVcsDiff(p, p.vcsTargetForRoot(id, w, r), selected)
+						a.showVcsDiff(p, p.vcsTargetOfRoot(id, w, r), selected)
 					}
 				})
 			}
@@ -348,14 +355,14 @@ func (a *App) fileVcsMenu(p *project, menu *ui.MenuItems, full string, d *docume
 				if sub.Item(label).Clicked() {
 					ui.After(func() {
 						if id, w, r, ok := p.vcs.windowForVcs(a.vcsWindowsShown(), root.Vcs, root.ID); ok {
-							a.toggleVcsAnnotate(p, d, p.vcsTargetForRoot(id, w, r), rel, surfaceContextMenu)
+							a.toggleVcsAnnotate(p, d, p.vcsTargetOfRoot(id, w, r), rel, surfaceContextMenu)
 						}
 					})
 				}
 			} else if sub.Item(i18n.Shared(lang, "git.blame.annotate")).Clicked() {
 				ui.After(func() {
 					if id, w, r, ok := p.vcs.windowForVcs(a.vcsWindowsShown(), root.Vcs, root.ID); ok {
-						a.openVcsBlame(p, p.vcsTargetForRoot(id, w, r), rel, surfaceContextMenu)
+						a.openVcsBlame(p, p.vcsTargetOfRoot(id, w, r), rel, surfaceContextMenu)
 					}
 				})
 			}

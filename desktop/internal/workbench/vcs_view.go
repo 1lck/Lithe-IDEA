@@ -527,7 +527,7 @@ func (a *App) drawVcsHistory(p *project, t vcsTarget) {
 		a.loadVcsHistory(p, t, false)
 	}
 	if state.historyPath != "" {
-		clearLabel := i18n.Shared(lang, "desktop.gitReview.close")
+		clearLabel := i18n.Shared(lang, "desktop.vcs.closeFileHistory")
 		if view.can(core.VcsCapabilityHistory) {
 			clearLabel = i18n.Shared(lang, "desktop.vcs.showAllHistory")
 		}

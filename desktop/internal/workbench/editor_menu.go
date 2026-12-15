@@ -485,7 +485,7 @@ func (a *App) gutterMenuItems(p *project, d *document, menu *ui.MenuItems, line 
 					if menu.Item(blameLabel).Clicked() {
 						ui.After(func() {
 							if id, w, r, ok := p.vcs.windowForVcs(a.vcsWindowsShown(), root.Vcs, root.ID); ok {
-								a.toggleVcsAnnotate(p, d, p.vcsTargetForRoot(id, w, r), rel, surfaceContextMenu)
+								a.toggleVcsAnnotate(p, d, p.vcsTargetOfRoot(id, w, r), rel, surfaceContextMenu)
 							}
 						})
 					}

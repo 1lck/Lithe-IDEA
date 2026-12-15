@@ -96,6 +96,7 @@ func (a *App) reviewFailed(operation string, err error) {
 type blameState struct {
 	open        bool
 	loading     bool
+	isProvider  bool
 	gen         int
 	path        string
 	err         string
@@ -204,6 +205,9 @@ func blameTextLines(data []byte) []string {
 
 // blameDate is the date a blame line was authored on, in the viewer's time zone.
 func blameDate(line core.GitBlameLine) string {
+	if line.AuthorTime <= 0 {
+		return ""
+	}
 	return time.Unix(line.AuthorTime, 0).Format("2006-01-02")
 }
 

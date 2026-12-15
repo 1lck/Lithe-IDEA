@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
 
 // parseVcsRevisionTime parses an RFC 3339 timestamp when possible; arbitrary non-RFC 3339 provider
@@ -102,7 +103,7 @@ func (a *App) openVcsBlame(p *project, t vcsTarget, relPath string, surface acti
 		return
 	}
 	b := &p.review.blame
-	*b = blameState{open: true, loading: true, gen: b.gen + 1, path: relPath, list: b.list}
+	*b = blameState{open: true, loading: true, isProvider: true, gen: b.gen + 1, path: relPath, list: b.list}
 	gen := b.gen
 	disk := filepath.Join(t.root.Path, filepath.FromSlash(relPath))
 	call := p.vcs.call(t.window, t.root, core.VcsAnnotate, map[string]any{"path": relPath}, vcsReadTimeout)
@@ -203,7 +204,7 @@ func (a *App) refreshVcsAnnotate(p *project, d *document, automatic bool) {
 		}
 		return
 	}
-	t := p.vcsTargetForRoot(id, window, root)
+	t := p.vcsTargetOfRoot(id, window, root)
 	s := &d.annotate
 	s.stale = false
 	s.gen++
@@ -245,6 +246,13 @@ func (a *App) refreshVcsAnnotate(p *project, d *document, automatic bool) {
 			s.hoverOpen = false
 			s.hoverBlock = -1
 			s.hoverLine = -1
+			if len(s.blocks) == 0 {
+				if !automatic {
+					a.notifyInfo(i18n.Shared(a.language(), "desktop.vcs.annotate.empty"))
+				}
+				a.closeBlameAnnotate(d)
+				return
+			}
 			a.applyBlameAnnotate(d)
 			a.invalidator.Invalidate()
 		}
@@ -281,7 +289,31 @@ func (a *App) closeVcsAnnotates(p *project) {
 	}
 }
 
-func (a *App) providerTargetForDocument(p *project, d *document) (vcsTarget, bool) {
+// moveVcsDocumentAnnotate updates providerRel or closes annotations when a document is renamed or moved.
+func (a *App) moveVcsDocumentAnnotate(p *project, d *document) {
+	if p == nil || d == nil || !d.annotate.active || d.annotate.providerVcs == "" {
+		return
+	}
+	_, _, root, ok := p.vcs.windowForVcs(a.vcsWindowsShown(), d.annotate.providerVcs, d.annotate.providerRootID)
+	if !ok {
+		a.closeBlameAnnotate(d)
+		return
+	}
+	canonicalDoc, _ := resolveExistingDirSymlinks(d.path)
+	rel, inside, err := vcsRootRelativePath(root.Path, d.path, canonicalDoc)
+	if err != nil || !inside || rel == "" {
+		a.closeBlameAnnotate(d)
+		return
+	}
+	d.annotate.providerRel = rel
+	if p.isDocumentVisible(d) {
+		a.refreshVcsAnnotate(p, d, true)
+	} else {
+		d.annotate.stale = true
+	}
+}
+
+func (a *App) providerTargetForDocument(p *project, d *document, selectRoot bool) (vcsTarget, bool) {
 	if p == nil || d == nil || d.annotate.providerVcs == "" {
 		return vcsTarget{}, false
 	}
@@ -289,11 +321,17 @@ func (a *App) providerTargetForDocument(p *project, d *document) (vcsTarget, boo
 	if !ok {
 		return vcsTarget{}, false
 	}
-	return p.vcsTargetForRoot(id, window, root), true
+	if selectRoot {
+		return p.vcsTargetForRoot(id, window, root), true
+	}
+	return p.vcsTargetOfRoot(id, window, root), true
 }
 
 func (a *App) canJumpVcsAnnotate(p *project, s *blameAnnotateState) bool {
 	if p == nil || s == nil || s.providerVcs == "" || s.providerItemID == "" {
+		return false
+	}
+	if _, _, _, ok := p.vcs.windowForVcs(a.vcsWindowsShown(), s.providerVcs, s.providerRootID); !ok {
 		return false
 	}
 	if view := p.vcs.views[s.providerItemID]; view != nil {
@@ -305,7 +343,8 @@ func (a *App) canJumpVcsAnnotate(p *project, s *blameAnnotateState) bool {
 // jumpToVcsAnnotate opens the provider History tab and focuses blk's revision (scoped to
 // fileHistory when supported), or opens the working-copy diff for uncommitted lines.
 func (a *App) jumpToVcsAnnotate(p *project, d *document, blk blameAnnotateBlock, line int, surface actionSurface) {
-	t, ok := a.providerTargetForDocument(p, d)
+	selectRoot := !blk.uncommitted && blk.hash != ""
+	t, ok := a.providerTargetForDocument(p, d, selectRoot)
 	if !ok {
 		return
 	}
@@ -328,7 +367,7 @@ func (a *App) showVcsAnnotateDiff(p *project, d *document, blk blameAnnotateBloc
 	if !blk.uncommitted && blk.hash != "" {
 		return
 	}
-	t, ok := a.providerTargetForDocument(p, d)
+	t, ok := a.providerTargetForDocument(p, d, false)
 	if !ok {
 		return
 	}

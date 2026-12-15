@@ -384,11 +384,17 @@ func (s *vcsState) windowForVcs(windows []*vcsWindow, vcs, rootID string) (strin
 	return "", nil, core.VcsRoot{}, false
 }
 
+// vcsTargetOfRoot returns a target for root in id's view without altering the view's active root.
+func (p *project) vcsTargetOfRoot(id string, window *vcsWindow, root core.VcsRoot) vcsTarget {
+	view := p.vcs.view(id)
+	return vcsTarget{id: id, window: window, view: view, root: root, state: view.rootView(root.ID)}
+}
+
 // vcsTargetForRoot selects root in id's view and returns its target.
 func (p *project) vcsTargetForRoot(id string, window *vcsWindow, root core.VcsRoot) vcsTarget {
-	view := p.vcs.view(id)
-	view.root = root.ID
-	return vcsTarget{id: id, window: window, view: view, root: root, state: view.rootView(root.ID)}
+	t := p.vcsTargetOfRoot(id, window, root)
+	t.view.root = root.ID
+	return t
 }
 
 // rejection is Core's reason for refusing the manifest of plugin, "" when it accepted it.

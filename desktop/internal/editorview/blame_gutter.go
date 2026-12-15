@@ -351,14 +351,18 @@ func (v *View) paintBlameGutter(canvas *gfx.Canvas, area gfx.Rect, look Look, ca
 					authorColor = look.Foreground
 				}
 				if blk.Date != "" {
+					canvas.Clip(gfx.Rect{X: innerX, Y: labelY, Width: dateW, Height: v.lineH})
 					canvas.Label(blk.Date, gfx.Rect{
 						X: innerX, Y: labelY, Width: dateW, Height: v.lineH,
 					}, gfx.TextStyle{Size: fontSize, Color: dateColor})
+					canvas.Unclip()
 				}
 				if blk.Author != "" {
+					canvas.Clip(gfx.Rect{X: authorX, Y: labelY, Width: authorW, Height: v.lineH})
 					canvas.Label(blk.Author, gfx.Rect{
 						X: authorX, Y: labelY, Width: authorW, Height: v.lineH,
 					}, gfx.TextStyle{Size: fontSize, Color: authorColor})
+					canvas.Unclip()
 				}
 			}
 			lastPaintedBlock = blkIdx

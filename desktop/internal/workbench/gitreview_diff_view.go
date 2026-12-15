@@ -85,6 +85,8 @@ func (a *App) drawBlameDialog(p *project) {
 			a.gitEmpty(i18n.Shared(a.language(), "git.loadingDiff"))
 		case b.err != "":
 			ui.Paragraph(b.err, 4).Color(a.theme.Danger)
+		case len(b.lines) == 0:
+			a.gitEmpty(i18n.Shared(a.language(), "desktop.vcs.annotate.empty"))
 		default:
 			size := a.theme.Metrics.FontSizeS
 			hashWidth, whenWidth := float32(64), float32(84)
@@ -100,9 +102,13 @@ func (a *App) drawBlameDialog(p *project) {
 				if line.Line-1 < len(b.text) && line.Line >= 1 {
 					text = b.text[line.Line-1]
 				}
-				hash, who, when := line.Hash, line.AuthorName, blameDate(line)
-				if line.Uncommitted() {
-					hash, who, when = "", i18n.Shared(a.language(), "git.blame.uncommitted"), ""
+				uncommitted := line.Uncommitted()
+				if b.isProvider {
+					uncommitted = line.Hash == ""
+				}
+				hash, who, when := line.Hash, line.AuthorName, ""
+				if uncommitted {
+					hash, who = "", i18n.Shared(a.language(), "git.blame.uncommitted")
 				} else {
 					if row.Index < len(b.displayRevs) && b.displayRevs[row.Index] != "" {
 						hash = b.displayRevs[row.Index]
@@ -111,6 +117,8 @@ func (a *App) drawBlameDialog(p *project) {
 					}
 					if row.Index < len(b.dateTexts) && b.dateTexts[row.Index] != "" {
 						when = b.dateTexts[row.Index]
+					} else {
+						when = blameDate(line)
 					}
 				}
 				row.Element.FillWidth().Height(reviewRowHeight).Items(ui.Center).Gap(8).PadX(8).Children(func() {
