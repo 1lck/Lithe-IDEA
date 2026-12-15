@@ -187,7 +187,7 @@ func TestHiddenBuiltinModelsStayOutOfTheCompactPicker(t *testing.T) {
 	}
 
 	pressed(t, driver, i18n.Shared(i18n.English, "desktop.aiWindow.models.manage"))
-	label := i18n.SharedFormat(i18n.English, "desktop.aiWindow.models.showBuiltin", map[string]string{"agent": m.agentName(alphaKey)})
+	label := i18n.Shared(i18n.English, "desktop.aiWindow.models.showBuiltin")
 	if !hasHit(driver, label) {
 		t.Fatal("the curator offered no switch back for built-in models without a compatible global provider")
 	}

@@ -73,6 +73,7 @@ type modelRow struct {
 	model agents.ListedModel
 	// globalProviderID and globalWire are set when the row comes from Lithe's global custom
 	// provider list rather than the agent plugin's built-in catalog.
+	providerSelected bool
 	globalProviderID string
 	globalWire       string
 	providerName     string
@@ -332,7 +333,10 @@ func agentProviderGroups(owner agents.ProvidersAgent, globals []agents.GlobalPro
 					ContextWindow: int64(mod.ContextWindow),
 					Shown:         shown,
 				},
+				providerIcon:     gp.Icon,
+				iconPath:         gp.IconPath,
 				globalProviderID: gp.ID,
+				providerSelected: mod.Selected,
 				globalWire:       wire,
 				providerName:     name,
 				current:          isCurrent,
@@ -624,15 +628,18 @@ func optionSpec(owner agents.ProvidersAgent, op string) agentFieldSpec {
 // modelsDialog is the two-pane curator dialog that activates global-provider models for one agent
 // and shows or hides its built-in ones, independently from other agents.
 type modelsDialog struct {
-	open               bool
-	agent              string
-	query              string
-	filterShown        bool
-	onlySelectedGlobal bool
-	selectedGroup      string
-	collapsed          map[string]bool
-	leftList           ui.ListState
-	list               ui.ListState
+	open            bool
+	agent           string
+	query           string
+	filterShown     bool
+	includeSelected bool
+	byVendor        bool
+	sortNames       bool
+	catalog         *curatorCatalog
+	selectedGroup   string
+	collapsed       map[string]bool
+	leftList        ui.ListState
+	list            ui.ListState
 }
 
 // modelPicker is the open model picker's own state: search query, selected provider in the left

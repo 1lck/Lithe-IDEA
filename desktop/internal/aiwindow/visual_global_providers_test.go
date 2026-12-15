@@ -145,6 +145,23 @@ func TestVisualAgentGlobalModelsAndSettings(t *testing.T) {
 			},
 		},
 		{
+			id: "agents-model-list-vendor",
+			setup: func(m *Model) {
+				agent := &m.providers.view.Agents[0]
+				agent.Presets = append(agent.Presets, curatorPresets()...)
+				m.openModels(alphaKey)
+				m.agentsUI.models.byVendor = true
+			},
+		},
+		{
+			id: "agents-model-list-narrow",
+			setup: func(m *Model) {
+				m.openModels(alphaKey)
+				m.agentsUI.models.filterShown = true
+				m.agentsUI.models.collapsed = map[string]bool{groupKeyForGlobal("lithe-relay"): true}
+			},
+		},
+		{
 			id: "agents-drift-and-plugin-settings",
 			setup: func(m *Model) {
 				m.toggleAgentDetail(alphaKey)
@@ -162,7 +179,11 @@ func TestVisualAgentGlobalModelsAndSettings(t *testing.T) {
 						t.Fatal(err)
 					}
 					t.Cleanup(session.Close)
-					if err := session.Resize(windowWidth, 960); err != nil {
+					width, height := windowWidth, 960
+					if sc.id == "agents-model-list-narrow" {
+						width, height = windowMinWidth, windowMinHeight
+					}
+					if err := session.Resize(width, height); err != nil {
 						t.Fatal(err)
 					}
 					if sc.setup != nil {

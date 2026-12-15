@@ -263,7 +263,7 @@ func TestTwoPaneModelCuratorPerAgentIsolationAndBulkSwitches(t *testing.T) {
 	// Open the two-pane curator for Alpha.
 	m.openModels(alphaKey)
 	paint(t, driver)
-	showBuiltinLabel := i18n.SharedFormat(i18n.English, "desktop.aiWindow.models.showBuiltin", map[string]string{"agent": m.agentName(alphaKey)})
+	showBuiltinLabel := i18n.Shared(i18n.English, "desktop.aiWindow.models.showBuiltin")
 	for _, want := range []string{"All providers", "Lithe Relay", "Team Gateway", "Moonshot", showBuiltinLabel, "Hide all", "Show all"} {
 		if !paints(driver, want) {
 			t.Fatalf("two-pane model curator did not paint %q", want)
