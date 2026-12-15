@@ -33,9 +33,10 @@ func historyRewriteMenuText(lang i18n.Language, operation string) string {
 
 // logCommitMenu declares the commit menu of log row, in the repository of the row's commit
 // (logMenuTarget): a Copy submenu with the hashes of the commits it acts on and the message of
-// one; checking out one commit, a branch or a tag at it; a cherry-pick, a revert or a reset at
-// it; and the Edit History submenu of the reviewed rewrites and Rebase from Here. Core's hints
-// only grey out what cannot fit the selection; the dialogs decide.
+// one; comparing one commit with the local working tree or exporting it as a patch; checking out
+// one commit, a branch or a tag at it; a cherry-pick, a revert or a reset at it; and the Edit
+// History submenu of the reviewed rewrites and Rebase from Here. Core's hints only grey out what
+// cannot fit the selection; the dialogs decide.
 func (a *App) logCommitMenu(p *project, row int) func(*ui.MenuItems) {
 	return func(menu *ui.MenuItems) {
 		root, keys, revisions := a.logMenuTarget(p, row)
@@ -64,6 +65,10 @@ func (a *App) logCommitMenu(p *project, row int) func(*ui.MenuItems) {
 			}
 		}).Icon(a.actionIcon(actionicons.Copy))
 		menu.Separator()
+		_, canCompare := a.reviewKernel()
+		if menu.Item(i18n.Shared(lang, "desktop.contextMenu.compareWithLocal")).Icon(a.actionIcon(actionicons.Diff)).Disabled(!single || !canCompare || !p.hasRepository() || p.log.comparing).Clicked() {
+			ui.After(func() { a.compareCommitWithLocal(p, root, revision) })
+		}
 		if menu.Item(i18n.Shared(lang, "desktop.gitPatch.exportCommit")).Disabled(!single || !a.gitPatchAvailable(p)).Clicked() {
 			a.exportCommitGitPatch(p, root, commit)
 		}
