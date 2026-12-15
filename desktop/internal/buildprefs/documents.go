@@ -143,6 +143,10 @@ func lockLocal(ctx context.Context, preferences LocalStore) (func() error, error
 		releaseInProcess(false)
 		return nil, ctx.Err()
 	}
+	if err := ctx.Err(); err != nil {
+		releaseInProcess(true)
+		return nil, err
+	}
 
 	if dir := preferences.Dir(); dir != "" {
 		if err := os.MkdirAll(dir, 0o700); err != nil {

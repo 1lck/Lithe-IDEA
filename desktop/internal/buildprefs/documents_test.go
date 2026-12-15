@@ -334,21 +334,158 @@ func TestUpdateLocalDoesNotSaveOnCancelledContextOrSaveFalse(t *testing.T) {
 	}
 }
 
+type gatedLocalStore struct {
+	inner  *store.Store
+	onLoad func()
+	onSave func()
+}
+
+func (g *gatedLocalStore) Dir() string             { return g.inner.Dir() }
+func (g *gatedLocalStore) Path(name string) string { return g.inner.Path(name) }
+func (g *gatedLocalStore) Load(name string, value any) (bool, error) {
+	if g.onLoad != nil {
+		g.onLoad()
+	}
+	return g.inner.Load(name, value)
+}
+func (g *gatedLocalStore) Save(name string, value any) error {
+	if g.onSave != nil {
+		g.onSave()
+	}
+	return g.inner.Save(name, value)
+}
+
 func TestWriteLocalSerializesAndPreservesCorruptFile(t *testing.T) {
-	storeDir := t.TempDir()
-	localPath := filepath.Join(storeDir, LocalFile)
-	const corrupt = `{bad`
-	if err := os.WriteFile(localPath, []byte(corrupt), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := WriteLocal(context.Background(), store.At(storeDir), t.TempDir(), json.RawMessage(`{"version":1}`)); err == nil {
-		t.Fatal("expected WriteLocal error on corrupt local file")
-	}
-	got, err := os.ReadFile(localPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != corrupt {
-		t.Fatalf("corrupt local file was overwritten: got %q, want %q", string(got), corrupt)
-	}
+	t.Run("preserves corrupt local file", func(t *testing.T) {
+		for _, corrupt := range []string{`{bad`, `[]`, `null`} {
+			storeDir := t.TempDir()
+			localPath := filepath.Join(storeDir, LocalFile)
+			if err := os.WriteFile(localPath, []byte(corrupt), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := WriteLocal(context.Background(), store.At(storeDir), t.TempDir(), json.RawMessage(`{"version":1}`)); err == nil {
+				t.Fatalf("expected WriteLocal error on corrupt local file %q", corrupt)
+			}
+			got, err := os.ReadFile(localPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != corrupt {
+				t.Fatalf("corrupt local file %q was overwritten: got %q", corrupt, string(got))
+			}
+		}
+	})
+
+	t.Run("serializes concurrently with UpdateLocal", func(t *testing.T) {
+		storeDir := t.TempDir()
+		prefs := store.At(storeDir)
+		rootA := filepath.Join(t.TempDir(), "proj-a")
+		rootB := filepath.Join(t.TempDir(), "proj-b")
+		docA := json.RawMessage(`{"version":1,"document":{"version":1,"systems":{"alpha":{"options":{"opt":"a"}}}}}`)
+		docB := json.RawMessage(`{"version":1,"document":{"version":1,"systems":{"beta":{"options":{"opt":"b"}}}}}`)
+
+		var orderMu sync.Mutex
+		var order []string
+		record := func(step string) {
+			orderMu.Lock()
+			order = append(order, step)
+			orderMu.Unlock()
+		}
+
+		writeEntered := make(chan struct{})
+		writeGate := make(chan struct{})
+		releaseWrite := sync.OnceFunc(func() { close(writeGate) })
+		defer releaseWrite()
+
+		gated := &gatedLocalStore{
+			inner: prefs,
+			onLoad: func() {
+				record("write:load")
+				close(writeEntered)
+				<-writeGate
+			},
+			onSave: func() {
+				record("write:save")
+			},
+		}
+
+		writeDone := make(chan error, 1)
+		go func() {
+			writeDone <- WriteLocal(context.Background(), gated, rootA, docA)
+		}()
+
+		deadline := time.NewTimer(5 * time.Second)
+		defer deadline.Stop()
+		select {
+		case <-writeEntered:
+		case <-deadline.C:
+			t.Fatal("WriteLocal did not acquire lock")
+		}
+
+		updateEntered := make(chan struct{})
+		updateDone := make(chan error, 1)
+		go func() {
+			updateDone <- UpdateLocal(context.Background(), prefs, rootB, func(context.Context, Documents) (json.RawMessage, bool, error) {
+				record("update:enter")
+				close(updateEntered)
+				record("update:exit")
+				return docB, true, nil
+			})
+		}()
+
+		select {
+		case <-updateEntered:
+			t.Fatal("UpdateLocal entered edit while WriteLocal still held the lock")
+		default:
+		}
+
+		releaseWrite()
+
+		waitDeadline := time.NewTimer(5 * time.Second)
+		defer waitDeadline.Stop()
+		for i := 0; i < 2; i++ {
+			select {
+			case err := <-writeDone:
+				if err != nil {
+					t.Fatalf("WriteLocal failed: %v", err)
+				}
+			case err := <-updateDone:
+				if err != nil {
+					t.Fatalf("UpdateLocal failed: %v", err)
+				}
+			case <-waitDeadline.C:
+				t.Fatal("timed out waiting for WriteLocal and UpdateLocal")
+			}
+		}
+
+		orderMu.Lock()
+		gotOrder := slices.Clone(order)
+		orderMu.Unlock()
+		wantOrder := []string{"write:load", "write:save", "update:enter", "update:exit"}
+		if !slices.Equal(gotOrder, wantOrder) {
+			t.Fatalf("order = %v, want %v", gotOrder, wantOrder)
+		}
+
+		gotA, err := Read(context.Background(), store.At(storeDir), rootA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gotB, err := Read(context.Background(), store.At(storeDir), rootB)
+		if err != nil {
+			t.Fatal(err)
+		}
+		compact := func(raw json.RawMessage) string {
+			var buf bytes.Buffer
+			if err := json.Compact(&buf, raw); err != nil {
+				t.Fatalf("compact %s: %v", raw, err)
+			}
+			return buf.String()
+		}
+		if compact(gotA.Local) != compact(docA) {
+			t.Fatalf("project A local = %s, want %s", gotA.Local, docA)
+		}
+		if compact(gotB.Local) != compact(docB) {
+			t.Fatalf("project B local = %s, want %s", gotB.Local, docB)
+		}
+	})
 }

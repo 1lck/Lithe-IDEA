@@ -132,8 +132,14 @@ func openAsyncTreeHarness(t *testing.T, storeDir string, kernel Kernel, root str
 	}
 	h.app.reduceChrome(core.ToggleChrome(itemBuild))
 	h.awaitBuildDetection(p)
-	h.settleUntil("tree layout ready", func() bool {
-		return !p.runConfigs.loading && len(p.build.instances) > 0 && p.build.instances[0].trees.whole != nil && !p.build.instances[0].trees.wholeOut
+	h.settleUntil("tree layout and watch markers ready", func() bool {
+		return !p.runConfigs.loading &&
+			len(p.build.instances) > 0 &&
+			p.build.instances[0].trees.whole != nil &&
+			!p.build.instances[0].trees.wholeOut &&
+			p.build.watchReady &&
+			!p.build.markerRefreshing &&
+			!p.build.markerRefreshPending
 	})
 	h.settle()
 	return h, p, bs
@@ -820,13 +826,41 @@ func TestCorruptBuildOptionDocumentsAbortDetectionAndFailSaveWithoutOverwriting(
 			t.Fatalf("expected corrupt team document to fail detection without instances, got failed=%q instances=%d", p.build.failed, len(p.build.instances))
 		}
 
-		// Opening Build Options dialog and clicking Save must show error without overwriting anything.
+		// Opening Build Options dialog must surface an error, and a save attempt against
+		// the corrupt team document must fail without overwriting TeamFile or writing LocalFile.
 		h.app.openBuildOptions(p, nil)
 		h.settleUntil("dialog read finished with error", func() bool {
 			return p.build.options.open && !p.build.options.loading
 		})
 		if p.build.options.failure == "" {
 			t.Fatal("expected dialog failure message for corrupt team document")
+		}
+
+		var saveErr error
+		done := make(chan struct{})
+		target := &buildInstance{
+			BuildInstance: core.BuildInstance{BuildSystemID: "fixture-profiles", Root: "."},
+			PluginID:      "dev.lithe.test.tree-options",
+			Manifest:      json.RawMessage(treeOptionsStaticManifest),
+		}
+		h.app.saveBuildOptionChanges(p, target, []buildOptionChange{{
+			optionID:           "profiles",
+			selectedChoices:    []string{"local"},
+			hasSelectedChoices: true,
+		}}, nil, func(_ json.RawMessage, err error) {
+			saveErr = err
+			close(done)
+		})
+		awaitStateWithin(t, h, 8*time.Second, "corrupt team save callback", func() bool {
+			select {
+			case <-done:
+				return true
+			default:
+				return false
+			}
+		})
+		if saveErr == nil {
+			t.Fatal("expected error saving against corrupt team document")
 		}
 		teamPath := filepath.Join(root, filepath.FromSlash(buildprefs.TeamFile))
 		gotTeam, err := os.ReadFile(teamPath)
