@@ -505,9 +505,24 @@ type settings struct {
 	// (commit_checks.go); the check runs by default. CommitCheckTODO looks for the TODO comments
 	// the staged changes add, and CommitAnalyzeCode counts the problems language servers
 	// reported in the staged files; both are off by default, as in IDEA.
-	SkipCommitMessageChecks bool `json:"skipCommitMessageChecks,omitempty"`
-	CommitCheckTODO         bool `json:"commitCheckTodo,omitempty"`
-	CommitAnalyzeCode       bool `json:"commitAnalyzeCode,omitempty"`
+	// CommitReformatCode, CommitOptimizeImports, CommitCleanupCode, and CommitRunTests configure
+	// automated pre-commit actions and run-configuration checks, while CommitBlock* enforce
+	// per-check blocking instead of warning.
+	SkipCommitMessageChecks    bool   `json:"skipCommitMessageChecks,omitempty"`
+	CommitCheckTODO            bool   `json:"commitCheckTodo,omitempty"`
+	CommitAnalyzeCode          bool   `json:"commitAnalyzeCode,omitempty"`
+	CommitReformatCode         bool   `json:"commitReformatCode,omitempty"`
+	CommitOptimizeImports      bool   `json:"commitOptimizeImports,omitempty"`
+	CommitCleanupCode          bool   `json:"commitCleanupCode,omitempty"`
+	CommitRunTests             bool   `json:"commitRunTests,omitempty"`
+	CommitRunConfigID          string `json:"commitRunConfigId,omitempty"`
+	CommitBlockMessage         bool   `json:"commitBlockMessage,omitempty"`
+	CommitBlockTODO            bool   `json:"commitBlockTodo,omitempty"`
+	CommitBlockAnalyze         bool   `json:"commitBlockAnalyze,omitempty"`
+	CommitBlockReformat        bool   `json:"commitBlockReformat,omitempty"`
+	CommitBlockOptimizeImports bool   `json:"commitBlockOptimizeImports,omitempty"`
+	CommitBlockCleanup         bool   `json:"commitBlockCleanup,omitempty"`
+	CommitBlockRunTests        bool   `json:"commitBlockRunTests,omitempty"`
 	// AutoUpdateRejectedPush updates a branch whose push the remote refused for lacking its new
 	// commits, and pushes it again, without asking first (gitpush_update.go). Off by default.
 	AutoUpdateRejectedPush bool `json:"autoUpdateRejectedPush,omitempty"`
@@ -1024,9 +1039,11 @@ type App struct {
 	pluginDiagnostics    map[string]*plugindiag.Set
 	rawPluginDiagnostics map[string]map[string][]core.PluginDiagnostic
 	// semantics is the editor's pending and presented language answers.
-	semantics   pluginSemantics
-	linkHover   linkHoverState
-	contentOpen *contentOpenRequest
+	semantics            pluginSemantics
+	preCommitAutomation  *preCommitAutomationRun
+	preCommitStepTimeout time.Duration
+	linkHover            linkHoverState
+	contentOpen          *contentOpenRequest
 	// editor holds the state of the editor features that are not part of the language
 	// semantics: back/forward history, the outline, references and so on (editor_features.go).
 	editor editorFeatures
@@ -2234,6 +2251,7 @@ func (a *App) disposeProject(p *project) {
 	a.closeDocuments(p)
 	p.closeDiffs()
 	a.closeTerminals(p)
+	a.resetProjectCommitChecks(p)
 	// A test run owns a process or provider request, so it is stopped before
 	// the build providers it borrowed close.
 	a.stopTestsForProject(p)

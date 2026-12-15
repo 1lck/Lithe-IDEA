@@ -100,8 +100,15 @@ func visualVcsCommitChecks(t *testing.T, out, theme, language string) {
 		}
 	}
 
+	h.app.settings.CommitBlockMessage = true
+	h.app.settings.CommitReformatCode = true
+	h.app.settings.CommitRunTests = true
+	h.app.settings.CommitBlockRunTests = true
+	h.app.settings.CommitRunConfigID = "user:tests"
+	p.runConfigs.list = []core.RunConfiguration{{ID: "user:tests", Name: "Unit Tests"}}
+	h.app.invalidator.Invalidate()
 	h.clickNamed(h.app.text.Commit.Options)
-	h.pageHit(h.shared("desktop.commitChecks.analyzeCode"))
+	h.pageHit(h.shared("desktop.commitChecks.runTests"))
 	shot("options")
 
 	h.clickNamed(h.app.text.Commit.Options)
@@ -116,4 +123,33 @@ func visualVcsCommitChecks(t *testing.T, out, theme, language string) {
 		return ok
 	})
 	shot("report")
+
+	exitCode := 1
+	p.build.runs = []*runEntry{{id: "run-1", label: "Unit Tests"}}
+	view.checks = &commitCheckReport{
+		defaultRoot:     root,
+		message:         []core.GitCommitFinding{{Kind: core.CommitFindingMissingBlank}},
+		messageBlocking: true,
+		actions: []commitActionFailure{{
+			kind:       commitActionReformat,
+			name:       "src/main.txt",
+			path:       mainFile,
+			reasonKind: actionReasonTimedOut,
+			blocking:   true,
+		}},
+		run: &commitRunFailure{
+			configID:   "user:tests",
+			configName: "Unit Tests",
+			state:      "failed",
+			exitCode:   &exitCode,
+			sessionID:  "run-1",
+			blocking:   true,
+		},
+	}
+	h.app.invalidator.Invalidate()
+	h.settleUntil("vcs blocked report layout", func() bool {
+		_, ok := h.findPageHit(h.shared("desktop.commitChecks.openRunWindow"))
+		return ok
+	})
+	shot("blocked")
 }

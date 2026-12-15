@@ -165,6 +165,272 @@
       ]
     },
     {
+      "id": "desktop.commitChecks.blockedTitle",
+      "description": "Title of the commit checks dialog when at least one blocking check or action failed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.blockedDescription",
+      "description": "Description of the commit checks dialog when blocking issues prevent committing",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.blockedCommitTooltip",
+      "description": "Tooltip on the disabled Commit Anyway button when a blocking check failed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.modeWarn",
+      "description": "Compact toggle label indicating a pre-commit check warns without blocking",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.modeBlock",
+      "description": "Compact toggle label indicating a pre-commit check blocks the commit on failure",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.blockToggleHelp",
+      "description": "Tooltip explaining the per-check Warn or Block toggle",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.blockingBadge",
+      "description": "Badge next to a section heading in the commit checks dialog when that section blocks committing",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.reformatCode",
+      "description": "Commit option: reformat staged open files before committing",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.reformatCodeHelp",
+      "description": "Help for the reformat code commit option",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.optimizeImports",
+      "description": "Commit option: organize imports in staged open files before committing",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.optimizeImportsHelp",
+      "description": "Help for the optimize imports commit option",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.cleanupCode",
+      "description": "Commit option: run source cleanup fixes in staged open files before committing",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.cleanupCodeHelp",
+      "description": "Help for the code cleanup commit option",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.runTests",
+      "description": "Commit option: execute a selected run configuration before committing",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.runTestsHelp",
+      "description": "Help for the run configuration commit option",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.runConfigSelect",
+      "description": "Accessible label of the selector choosing which run configuration to run before committing",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.runConfigNoneSelected",
+      "description": "Placeholder item when no run configuration is selected for pre-commit execution",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.noRunConfigs",
+      "description": "Hint shown when Run tests is enabled but the project has no run configurations",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.actionsSection",
+      "description": "Section heading: pre-commit formatting, import optimization, and cleanup failures",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.actionReformat",
+      "description": "Pre-commit action name: reformat code",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.actionOptimizeImports",
+      "description": "Pre-commit action name: optimize imports",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.actionCleanup",
+      "description": "Pre-commit action name: code cleanup",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.actionSave",
+      "description": "Pre-commit action name: saving and re-staging modified files",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.actionLine",
+      "description": "Detail line for a failed pre-commit automation action",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "action": "string",
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.commitChecks.runSection",
+      "description": "Section heading: pre-commit run configuration execution result",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.runConfigMissing",
+      "description": "Finding when Run tests before commit is enabled without a selected configuration",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.runConfigUnavailable",
+      "description": "Finding when the selected pre-commit run configuration cannot be found or run",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.commitChecks.runExited",
+      "description": "Finding when the pre-commit run configuration exited with a non-zero code",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string",
+        "code": "integer"
+      }
+    },
+    {
+      "id": "desktop.commitChecks.runCancelled",
+      "description": "Finding when the pre-commit run configuration was cancelled before completing",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.commitChecks.runFailed",
+      "description": "Finding when the pre-commit run configuration failed with an error summary",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string",
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.commitChecks.openRunWindow",
+      "description": "Button to focus the failed pre-commit execution in the Run tool window",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.checkFailed",
+      "description": "Finding line when a blocking commit check itself failed to execute",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.commitChecks.actionTimedOut",
+      "description": "Reason text when a pre-commit language server action timed out",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.actionStale",
+      "description": "Reason text when a document changed or closed while a pre-commit action ran",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitChecks.actionCancelled",
+      "description": "Reason text when the language server stopped while a pre-commit action ran",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.commitHistory.button",
       "description": "Tooltip and name of the button that opens the commit message history",
       "platforms": [
@@ -233,6 +499,41 @@
       "desktop.commitChecks.problemCounts": "Errors: {errors} · Warnings: {warnings}",
       "desktop.commitChecks.failed": "Could not run the commit checks: {reason}",
       "desktop.commitChecks.checking": "Checking…",
+      "desktop.commitChecks.blockedTitle": "Commit Blocked",
+      "desktop.commitChecks.blockedDescription": "Resolve the blocking issues below before committing.",
+      "desktop.commitChecks.blockedCommitTooltip": "Resolve blocking issues before committing.",
+      "desktop.commitChecks.modeWarn": "Warn",
+      "desktop.commitChecks.modeBlock": "Block",
+      "desktop.commitChecks.blockToggleHelp": "Switch between warning (allows Commit Anyway) and blocking (requires resolving before committing).",
+      "desktop.commitChecks.blockingBadge": "Blocking",
+      "desktop.commitChecks.reformatCode": "Reformat code",
+      "desktop.commitChecks.reformatCodeHelp": "Before committing, reformat open, cleanly staged files using their active language server, save them, and re-stage them.",
+      "desktop.commitChecks.optimizeImports": "Optimize imports",
+      "desktop.commitChecks.optimizeImportsHelp": "Before committing, organize imports in open, cleanly staged files using their active language server, save them, and re-stage them.",
+      "desktop.commitChecks.cleanupCode": "Cleanup",
+      "desktop.commitChecks.cleanupCodeHelp": "Before committing, apply source cleanup fixes in open, cleanly staged files using their active language server, save them, and re-stage them.",
+      "desktop.commitChecks.runTests": "Run tests",
+      "desktop.commitChecks.runTestsHelp": "Before committing, execute the selected run configuration and report or block if it fails.",
+      "desktop.commitChecks.runConfigSelect": "Run configuration",
+      "desktop.commitChecks.runConfigNoneSelected": "Select a run configuration…",
+      "desktop.commitChecks.noRunConfigs": "No run configurations available in this project.",
+      "desktop.commitChecks.actionsSection": "Pre-commit actions",
+      "desktop.commitChecks.actionReformat": "Reformat code",
+      "desktop.commitChecks.actionOptimizeImports": "Optimize imports",
+      "desktop.commitChecks.actionCleanup": "Cleanup",
+      "desktop.commitChecks.actionSave": "Save and re-stage",
+      "desktop.commitChecks.actionLine": "{action}: {reason}",
+      "desktop.commitChecks.runSection": "Run configuration",
+      "desktop.commitChecks.runConfigMissing": "No run configuration is selected in commit options.",
+      "desktop.commitChecks.runConfigUnavailable": "{name}: configuration is missing or unavailable.",
+      "desktop.commitChecks.runExited": "{name} exited with code: {code}",
+      "desktop.commitChecks.runCancelled": "{name} was cancelled before completion.",
+      "desktop.commitChecks.runFailed": "{name}: {reason}",
+      "desktop.commitChecks.openRunWindow": "Show in Run",
+      "desktop.commitChecks.checkFailed": "Could not complete check: {reason}",
+      "desktop.commitChecks.actionTimedOut": "timed out",
+      "desktop.commitChecks.actionStale": "document changed or closed while running",
+      "desktop.commitChecks.actionCancelled": "language server session stopped",
       "desktop.commitHistory.button": "Commit Message History",
       "desktop.commitHistory.empty": "No earlier commit messages.",
       "desktop.commitHistory.loading": "Reading commit messages…",
@@ -262,6 +563,41 @@
       "desktop.commitChecks.problemCounts": "错误 {errors} · 警告 {warnings}",
       "desktop.commitChecks.failed": "无法运行提交检查：{reason}",
       "desktop.commitChecks.checking": "正在检查…",
+      "desktop.commitChecks.blockedTitle": "提交已阻止",
+      "desktop.commitChecks.blockedDescription": "提交前请先处理以下阻断项。",
+      "desktop.commitChecks.blockedCommitTooltip": "请先处理阻断项后再提交。",
+      "desktop.commitChecks.modeWarn": "提醒",
+      "desktop.commitChecks.modeBlock": "阻断",
+      "desktop.commitChecks.blockToggleHelp": "切换该项的行为：提醒（可选择「仍然提交」）或阻断（必须先处理问题才能提交）。",
+      "desktop.commitChecks.blockingBadge": "阻断",
+      "desktop.commitChecks.reformatCode": "重新格式化代码",
+      "desktop.commitChecks.reformatCodeHelp": "提交前对已打开且已完整暂存的文件调用当前语言服务器格式化、保存并重新暂存。",
+      "desktop.commitChecks.optimizeImports": "优化导入",
+      "desktop.commitChecks.optimizeImportsHelp": "提交前对已打开且已完整暂存的文件调用当前语言服务器整理导入、保存并重新暂存。",
+      "desktop.commitChecks.cleanupCode": "清理代码",
+      "desktop.commitChecks.cleanupCodeHelp": "提交前对已打开且已完整暂存的文件调用当前语言服务器执行清理修复、保存并重新暂存。",
+      "desktop.commitChecks.runTests": "运行测试或配置",
+      "desktop.commitChecks.runTestsHelp": "提交前执行所选运行配置，失败时提醒或阻断提交。",
+      "desktop.commitChecks.runConfigSelect": "选择运行配置",
+      "desktop.commitChecks.runConfigNoneSelected": "选择运行配置…",
+      "desktop.commitChecks.noRunConfigs": "当前项目暂无可用运行配置。",
+      "desktop.commitChecks.actionsSection": "提交前自动化",
+      "desktop.commitChecks.actionReformat": "重新格式化",
+      "desktop.commitChecks.actionOptimizeImports": "优化导入",
+      "desktop.commitChecks.actionCleanup": "清理代码",
+      "desktop.commitChecks.actionSave": "保存并重新暂存",
+      "desktop.commitChecks.actionLine": "{action}：{reason}",
+      "desktop.commitChecks.runSection": "运行检查",
+      "desktop.commitChecks.runConfigMissing": "提交前选项中尚未选择要执行的运行配置。",
+      "desktop.commitChecks.runConfigUnavailable": "{name}：运行配置不存在或当前不可用。",
+      "desktop.commitChecks.runExited": "{name} 退出码：{code}",
+      "desktop.commitChecks.runCancelled": "{name} 在完成前被取消。",
+      "desktop.commitChecks.runFailed": "{name}：{reason}",
+      "desktop.commitChecks.openRunWindow": "在运行窗口查看",
+      "desktop.commitChecks.checkFailed": "无法完成检查：{reason}",
+      "desktop.commitChecks.actionTimedOut": "超时",
+      "desktop.commitChecks.actionStale": "执行期间文档已变更或关闭",
+      "desktop.commitChecks.actionCancelled": "语言服务器会话已停止",
       "desktop.commitHistory.button": "提交信息历史",
       "desktop.commitHistory.empty": "没有以前的提交信息。",
       "desktop.commitHistory.loading": "正在读取提交信息…",

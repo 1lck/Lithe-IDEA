@@ -739,28 +739,22 @@ func (a *App) stopAllPluginServers() {
 	a.pluginSettingsRestart.Clear()
 	a.pluginServerFailed = nil
 	a.pluginServerNotifiedErrors = nil
-	if len(a.pluginServers) == 0 {
-		a.releaseAllPluginDocuments()
-		a.pluginServers = nil
-		a.pluginServerLanguages = nil
-		a.pluginServerStarting = nil
-		a.pluginServerMu.Unlock()
-		for _, preparation := range stoppedPreparations {
-			a.dismissRuntimePreparationNotice(preparation)
-		}
-		return
-	}
 	servers := make([]*pluginServer, 0, len(a.pluginServers))
 	for _, server := range a.pluginServers {
 		servers = append(servers, server)
 	}
-	a.releaseAllPluginDocuments()
 	a.pluginServers = nil
 	a.pluginServerLanguages = nil
 	a.pluginServerStarting = nil
 	a.pluginServerMu.Unlock()
+	// Release document synchronization state after dropping pluginServerMu because pre-commit
+	// release hooks re-enter documentSyncServer.
+	a.releaseAllPluginDocuments()
 	for _, preparation := range stoppedPreparations {
 		a.dismissRuntimePreparationNotice(preparation)
+	}
+	if len(servers) == 0 {
+		return
 	}
 	for _, server := range servers {
 		server.cancel()

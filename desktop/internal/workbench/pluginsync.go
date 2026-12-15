@@ -209,6 +209,7 @@ func (a *App) finishDocumentOpen(p *project, d *document, server *pluginServer, 
 		a.reportDocumentSyncFailure("plugin_document_open", ctxErr, err)
 		s.reset()
 		a.failRefactorMenuSync(d)
+		a.failPreCommitSync(d)
 		return
 	}
 	s.opened, s.uri, s.pluginID = true, uri, pluginID
@@ -220,6 +221,9 @@ func (a *App) finishDocumentOpen(p *project, d *document, server *pluginServer, 
 		a.startDocumentSync(p, d)
 	}
 	a.resumeDeferredSemantics()
+	if a.semanticDocumentReady(d) {
+		a.resumePreCommitSync(d)
+	}
 }
 
 // closeLateDocument closes a document whose Open finished after the editor or
@@ -255,12 +259,16 @@ func (a *App) finishDocumentChange(p *project, d *document, generation uint64, r
 		a.reportDocumentSyncFailure("plugin_document_change", ctxErr, err)
 		s.reset()
 		a.failRefactorMenuSync(d)
+		a.failPreCommitSync(d)
 		return
 	}
 	if d.view.Revision() != revision || s.full || len(s.pending) > 0 {
 		a.startDocumentSync(p, d)
 	}
 	a.resumeDeferredSemantics()
+	if a.semanticDocumentReady(d) {
+		a.resumePreCommitSync(d)
+	}
 }
 
 // reportDocumentSyncFailure logs a failed synchronization, unless the project
@@ -339,6 +347,7 @@ func (a *App) releasePluginDocuments(pluginID string) {
 		return
 	}
 	a.releaseSymbolHighlights(pluginID)
+	a.preCommitServerReleased(pluginID)
 	a.pluginSemanticsReset()
 	a.semanticTokensReleased(pluginID)
 	for _, d := range a.project.docs.list {
@@ -356,6 +365,7 @@ func (a *App) releaseAllPluginDocuments() {
 		return
 	}
 	a.clearSymbolHighlights()
+	a.preCommitServerReleased("")
 	a.pluginSemanticsReset()
 	a.semanticTokensReleased("")
 	for _, d := range a.project.docs.list {

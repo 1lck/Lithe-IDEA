@@ -62,8 +62,12 @@ func (a *App) submitEditorRequest(kind semanticKind, p *project, d *document, se
 	switch kind {
 	case pluginSemanticCopyReference, pluginSemanticDefaultFoldSymbols:
 		request.Operation = pluginSemanticDocumentSymbols
-	case pluginSemanticRefactorMenu:
+	case pluginSemanticRefactorMenu, pluginSemanticPreCommitCodeActions:
 		request.Operation = string(pluginSemanticCodeActions)
+	case pluginSemanticPreCommitFormat:
+		request.Operation = pluginSemanticFormatting
+	case pluginSemanticPreCommitResolveAction:
+		request.Operation = string(pluginSemanticResolveCodeAction)
 	}
 	a.background(p, semanticStartTimeout, func(ctx context.Context) func(*App) {
 		operation, err := a.plugins.RequestLanguageSession(ctx, server.session, request)
@@ -117,6 +121,10 @@ func (a *App) applyEditorEvent(pending *semanticPending, event core.BackendEvent
 		}
 	case pluginSemanticRefactorMenu:
 		a.applyRefactorMenuCodeActions(pending, event, failed)
+	case pluginSemanticPreCommitFormat, pluginSemanticPreCommitCodeActions, pluginSemanticPreCommitResolveAction:
+		if pending.onPreCommit != nil {
+			pending.onPreCommit(event, failed)
+		}
 	case pluginSemanticResolveCodeAction:
 		if failed {
 			a.closeSemanticCodeActions()

@@ -146,6 +146,9 @@ func newHarnessWithDriver(t testing.TB, options Options, open func(app.Config) (
 			}
 		}
 	dispose:
+		if p := h.app.project; p != nil {
+			h.app.resetProjectCommitChecks(p)
+		}
 		// A test that fails while a real language server is running still owns
 		// the serve loops; cancel them before waiting for every task.
 		h.app.stopAllPluginServers()
