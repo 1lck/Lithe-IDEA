@@ -174,8 +174,9 @@ func TestOptionalPartIdentityInDevMode(t *testing.T) {
 			t.Fatalf("trailing clicks = %d, want 1", *clicks)
 		}
 
-		// Re-open menu with Reveal enabled: Copy Path must retain its own identity instead of
-		// having stolen Part("reveal") while Reveal was nil.
+		// Re-open menu with Reveal enabled: Copy Path precedes Reveal and keeps a stable
+		// non-Reveal identity across toggles (while openOptionalPartHarness catches any
+		// leaked Part("reveal") exiting the Popover when opts.Reveal is nil).
 		w.model.sessions.menu, w.model.sessions.menuOpen = cwd, true
 		w.model.opts.Reveal = func(string) error { revealed++; return nil }
 		paint(t, driver)

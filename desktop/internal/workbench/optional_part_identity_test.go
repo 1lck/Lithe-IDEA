@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -229,11 +230,19 @@ func TestOptionalPartIdentityInDevMode(t *testing.T) {
 				t.Fatal("LibTarget 00 label bounds missing")
 			}
 			debugLabel := i18n.Shared(h.app.language(), "desktop.build.debugTarget")
+			lastLibLabel := "LibTarget 00"
+			lastLibRect := libRect
+			for _, txt := range h.driver.Snapshot().Texts {
+				if strings.HasPrefix(txt.Value, "LibTarget ") && txt.Bounds.Y > lastLibRect.Y {
+					lastLibLabel = txt.Value
+					lastLibRect = txt.Bounds
+				}
+			}
 			findRowDebug := func() (gfx.Hit, bool) {
 				for _, hit := range h.driver.Snapshot().Hits {
 					cy := hit.Bounds.Y + hit.Bounds.Height/2
 					if hit.Label == debugLabel && !hit.IsLabel && !hit.Backdrop && !hit.ID.IsZero() &&
-						hit.Bounds.X >= appRect.X && cy >= appRect.Y && cy <= libRect.Bottom() {
+						hit.Bounds.X >= appRect.X && cy >= appRect.Y && cy <= lastLibRect.Bottom() {
 						return hit, true
 					}
 				}
@@ -251,6 +260,13 @@ func TestOptionalPartIdentityInDevMode(t *testing.T) {
 			h.settle()
 			if hit, ok := findRowDebug(); ok {
 				t.Fatalf("Debug button should hide when non-debuggable target is selected (project=%q target=%q hit=%+v)", p.build.projectID, p.build.targetID, hit)
+			}
+			if lastLibLabel != "LibTarget 00" {
+				h.click(center(lastLibRect))
+				h.settle()
+				if hit, ok := findRowDebug(); ok {
+					t.Fatalf("Debug button should stay hidden when bottom visible target %q is selected (hit=%+v)", lastLibLabel, hit)
+				}
 			}
 		})
 
@@ -478,13 +494,17 @@ func TestOptionalPartIdentityInDevMode(t *testing.T) {
 				}
 				attachBefore := h.pageHit("@pic.png")
 
-				// Toggle Plan on -> plan cap renders; toggle Plan off -> prompt & attach stay functional and keep identity.
+				// Toggle Plan on -> plan cap renders while attachments keep identity; toggle Plan off -> prompt & attach stay functional and keep identity.
 				h.app.post(func(*App) {
 					conversation.transcript.Plan = []agents.PlanEntry{{Content: "Step one", Status: "inProgress"}}
 				})
 				h.settle()
 				if !h.shows(planTitle) {
 					t.Fatal("expected plan cap when Plan is non-empty")
+				}
+				attachDuringPlan := h.pageHit("@pic.png")
+				if attachDuringPlan.ID != attachBefore.ID {
+					t.Fatalf("attachment identity shifted while Plan shown: before=%+v during=%+v (Part(\"plan\") leaked into attachments container)", attachBefore.ID, attachDuringPlan.ID)
 				}
 				h.app.post(func(*App) {
 					conversation.transcript.Plan = nil
