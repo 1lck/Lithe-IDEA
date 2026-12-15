@@ -19,7 +19,8 @@
       "desktop/internal/workbench/remote_answers.go",
       "desktop/internal/workbench/remote_detail_view.go",
       "desktop/internal/workbench/remote_answers_test.go",
-      "desktop/internal/credentials/backend_darwin.go"
+      "desktop/internal/credentials/backend_darwin.go",
+      "desktop/internal/workbench/optional_part_identity_test.go"
     ]
   },
   "windows": {
@@ -35,7 +36,8 @@
       "desktop/internal/workbench/remote_answers.go",
       "desktop/internal/workbench/remote_detail_view.go",
       "desktop/internal/workbench/remote_answers_test.go",
-      "desktop/internal/credentials/backend_other.go"
+      "desktop/internal/credentials/backend_other.go",
+      "desktop/internal/workbench/optional_part_identity_test.go"
     ]
   },
   "linux": {
@@ -51,7 +53,8 @@
       "desktop/internal/workbench/remote_answers.go",
       "desktop/internal/workbench/remote_detail_view.go",
       "desktop/internal/workbench/remote_answers_test.go",
-      "desktop/internal/credentials/backend_other.go"
+      "desktop/internal/credentials/backend_other.go",
+      "desktop/internal/workbench/optional_part_identity_test.go"
     ]
   }
 }

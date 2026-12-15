@@ -26,44 +26,46 @@ const (
 func (a *App) remotePortRules(p *project, rules []core.RemoteForward, idle []core.RemotePortRule) {
 	language := a.language()
 	ui.Part("rules")
-	ui.Part("heading")
-	ui.Row().FillWidth().Height(remotePortsRowHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(shellContentPad).Children(func() {
-		ui.Text(i18n.Shared(language, "desktop.remote.ports.rulesHeading")).Color(a.colors.Text).Ellipsis()
-		ui.Part("help")
-		ui.Button(i18n.Shared(language, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(16, 16).
-			Tooltip(i18n.Shared(language, "desktop.remote.ports.rulesHelp"))
-	})
-	ui.Part("header")
-	ui.Row().FillWidth().Height(remotePortsRowHeight).Shrink(0).Items(ui.Center).PadX(shellContentPad).Children(func() {
-		column := func(key, text string, width float32) {
-			ui.Part(key)
-			cell := ui.Row().Shrink(0).Items(ui.Center)
-			if width > 0 {
-				cell = cell.Width(width)
-			} else {
-				cell = cell.Grow(1).Shrink(1).MinWidth(0)
+	ui.Column().FillWidth().Shrink(0).Children(func() {
+		ui.Part("heading")
+		ui.Row().FillWidth().Height(remotePortsRowHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(shellContentPad).Children(func() {
+			ui.Text(i18n.Shared(language, "desktop.remote.ports.rulesHeading")).Color(a.colors.Text).Ellipsis()
+			ui.Part("help")
+			ui.Button(i18n.Shared(language, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(16, 16).
+				Tooltip(i18n.Shared(language, "desktop.remote.ports.rulesHelp"))
+		})
+		ui.Part("header")
+		ui.Row().FillWidth().Height(remotePortsRowHeight).Shrink(0).Items(ui.Center).PadX(shellContentPad).Children(func() {
+			column := func(key, text string, width float32) {
+				ui.Part(key)
+				cell := ui.Row().Shrink(0).Items(ui.Center)
+				if width > 0 {
+					cell = cell.Width(width)
+				} else {
+					cell = cell.Grow(1).Shrink(1).MinWidth(0)
+				}
+				cell.Children(func() {
+					ui.Text(text).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
+				})
 			}
-			cell.Children(func() {
-				ui.Text(text).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
-			})
+			column("listen", i18n.Shared(language, "desktop.remote.ports.ruleColumnListen"), remotePortRulesListenWidth)
+			column("label", i18n.Shared(language, "desktop.remote.ports.columnLabel"), remotePortsLabelWidth)
+			column("target", i18n.Shared(language, "desktop.remote.ports.ruleColumnTarget"), 0)
+			column("connections", i18n.Shared(language, "desktop.remote.ports.ruleColumnConnections"), remotePortRulesConnectionsWidth)
+			column("status", i18n.Shared(language, "desktop.remote.ports.columnStatus"), remotePortsStatusWidth)
+			ui.Part("actions")
+			ui.Row().Width(remotePortsActionWidth).Shrink(0)
+		})
+		ui.Divider()
+		for _, rule := range rules {
+			ui.Key("rule:" + strconv.FormatUint(rule.ID, 10))
+			a.remotePortRuleRow(p, rule)
 		}
-		column("listen", i18n.Shared(language, "desktop.remote.ports.ruleColumnListen"), remotePortRulesListenWidth)
-		column("label", i18n.Shared(language, "desktop.remote.ports.columnLabel"), remotePortsLabelWidth)
-		column("target", i18n.Shared(language, "desktop.remote.ports.ruleColumnTarget"), 0)
-		column("connections", i18n.Shared(language, "desktop.remote.ports.ruleColumnConnections"), remotePortRulesConnectionsWidth)
-		column("status", i18n.Shared(language, "desktop.remote.ports.columnStatus"), remotePortsStatusWidth)
-		ui.Part("actions")
-		ui.Row().Width(remotePortsActionWidth).Shrink(0)
+		for _, rule := range idle {
+			ui.Key("idle:" + remotePortIdleKey(rule))
+			a.remotePortIdleRuleRow(p, rule)
+		}
 	})
-	ui.Divider()
-	for _, rule := range rules {
-		ui.Key("rule:" + strconv.FormatUint(rule.ID, 10))
-		a.remotePortRuleRow(p, rule)
-	}
-	for _, rule := range idle {
-		ui.Key("idle:" + remotePortIdleKey(rule))
-		a.remotePortIdleRuleRow(p, rule)
-	}
 }
 
 // remotePortIdleKey names a remembered rule among the list's rows.

@@ -15,7 +15,8 @@
       "desktop/internal/settingswindow/remote_trust_state.go",
       "desktop/internal/remoteconn/trust.go",
       "desktop/internal/toolchain/catalog.go",
-      "desktop/internal/settingswindow/trusted_locations_view_test.go"
+      "desktop/internal/settingswindow/trusted_locations_view_test.go",
+      "desktop/internal/settingswindow/optional_part_identity_test.go"
     ]
   },
   "windows": {
@@ -27,7 +28,8 @@
       "desktop/internal/settingswindow/remote_trust_state.go",
       "desktop/internal/remoteconn/trust.go",
       "desktop/internal/toolchain/catalog.go",
-      "desktop/internal/settingswindow/trusted_locations_view_test.go"
+      "desktop/internal/settingswindow/trusted_locations_view_test.go",
+      "desktop/internal/settingswindow/optional_part_identity_test.go"
     ]
   },
   "linux": {
@@ -39,7 +41,8 @@
       "desktop/internal/settingswindow/remote_trust_state.go",
       "desktop/internal/remoteconn/trust.go",
       "desktop/internal/toolchain/catalog.go",
-      "desktop/internal/settingswindow/trusted_locations_view_test.go"
+      "desktop/internal/settingswindow/trusted_locations_view_test.go",
+      "desktop/internal/settingswindow/optional_part_identity_test.go"
     ]
   }
 }

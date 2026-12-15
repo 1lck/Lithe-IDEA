@@ -2,6 +2,8 @@ package settingswindow
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -312,5 +314,102 @@ func TestOptionalPartIdentityInDevMode(t *testing.T) {
 				t.Fatalf("trailing clicks after hide = %d, want 3", *clicks)
 			}
 		})
+	})
+
+	t.Run("remote_trust_shared_path_and_unloaded_error", func(t *testing.T) {
+		t.Run("duplicate_path_across_targets", func(t *testing.T) {
+			loader := &fakeRemoteTrustLoader{}
+			loader.set(
+				core.RemoteWorkspaceTrustTarget{
+					Target:            json.RawMessage(devboxTarget),
+					Label:             "Dev box",
+					TrustedWorkspaces: []string{"/srv/app"},
+				},
+				core.RemoteWorkspaceTrustTarget{
+					Target:            json.RawMessage(labTarget),
+					Label:             "Lab box",
+					TrustedWorkspaces: []string{"/srv/app"},
+				},
+			)
+			_, d, _ := remoteTrustWindow(t, loader)
+			if !d.text("Dev box") || !d.text("Lab box") {
+				t.Fatal("expected both remote target groups to render")
+			}
+			d.removeRemoteRecords(1)
+			if got := revokedEntries(d.w.toolchains.remote); len(got) != 1 {
+				t.Fatalf("revoked = %v, want 1 entry on second target", got)
+			}
+		})
+
+		t.Run("unloaded_failure_and_groups_toggle", func(t *testing.T) {
+			loader := &fakeRemoteTrustLoader{}
+			loader.set(devboxRecords(), labRecords())
+			w, d, clicks := openOptionalPartPage(t, Options{Toolchains: loader}, func(w *window) {
+				r := w.toolchains.remote
+				r.loaded = false
+				r.readFailed = errors.New("boom")
+			}, func(w *window) {
+				w.trustedLocationsPage()
+			})
+			d.click("Trailing")
+			if *clicks != 1 {
+				t.Fatalf("trailing clicks = %d, want 1", *clicks)
+			}
+
+			r := w.toolchains.remote
+			r.readFailed = nil
+			r.loaded = true
+			r.source.State.Document.Targets = []core.RemoteWorkspaceTrustTarget{devboxRecords(), labRecords()}
+			w.inv.Invalidate()
+			d.pump()
+			if !d.text("Dev box") || !d.text("lab → docker:web") {
+				t.Fatal("expected remote trust groups after load")
+			}
+
+			r.loaded = false
+			r.readFailed = errors.New("boom")
+			w.inv.Invalidate()
+			d.pump()
+			d.click("Trailing")
+			if *clicks != 2 {
+				t.Fatalf("trailing clicks after hide = %d, want 2", *clicks)
+			}
+
+			// Direct remoteTrustList check with !loaded && readFailed != nil must emit no leaked Part.
+			_, listDriver, listClicks := openOptionalPartPage(t, Options{Toolchains: loader}, func(w *window) {
+				w.toolchains.remote.loaded = false
+				w.toolchains.remote.readFailed = errors.New("boom")
+			}, func(w *window) {
+				w.remoteTrustList(i18n.English, w.toolchains.remote)
+			})
+			listDriver.click("Trailing")
+			if *listClicks != 1 {
+				t.Fatalf("direct remoteTrustList trailing clicks = %d, want 1", *listClicks)
+			}
+		})
+	})
+
+	t.Run("remote_workspace_idle_timeout_row", func(t *testing.T) {
+		loader := newCorePreferencesLoader(t)
+		w, d, clicks := openOptionalPartPage(t, Options{Toolchains: loader}, func(w *window) {
+			w.toolchains.prefs.source.Saved.State.Closing.IdleTimeoutSeconds = 300
+		}, func(w *window) {
+			w.remoteIdleTimeoutRow(i18n.English, w.toolchains.prefs)
+		})
+		if !d.text(remoteDuration(i18n.English, 300)) {
+			t.Fatal("expected idle timeout duration to render")
+		}
+		d.click("Trailing")
+		if *clicks != 1 {
+			t.Fatalf("trailing clicks = %d, want 1", *clicks)
+		}
+
+		w.toolchains.prefs.source.Saved.State.Closing.IdleTimeoutSeconds = 0
+		w.inv.Invalidate()
+		d.pump()
+		d.click("Trailing")
+		if *clicks != 2 {
+			t.Fatalf("trailing clicks when idle timeout hidden = %d, want 2", *clicks)
+		}
 	})
 }

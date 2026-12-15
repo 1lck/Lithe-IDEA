@@ -24,7 +24,6 @@ func (w *window) trustedLocationsPage() {
 	w.pageScroll(pageTrustedLocations, func() {
 		if l.available() {
 			w.card(i18n.Shared(language, "desktop.trustedLocations.folders"), i18n.Shared(language, "desktop.trustedLocations.foldersHelp"), func() {
-				ui.Part("list")
 				w.trustedLocationsList(language, l)
 			})
 			w.trustedLocationsNotices(language, l)
@@ -32,7 +31,6 @@ func (w *window) trustedLocationsPage() {
 		if remote.available() {
 			ui.Part("remote")
 			w.card(i18n.Shared(language, "desktop.trustedLocations.remote"), i18n.Shared(language, "desktop.trustedLocations.remoteHelp"), func() {
-				ui.Part("remote-list")
 				w.remoteTrustList(language, remote)
 			})
 			w.remoteTrustNotices(language, remote)
@@ -44,85 +42,91 @@ func (w *window) trustedLocationsPage() {
 // kept in safe mode and trusted as locations, each with the button that removes it, marked when a
 // draft removes it. Nothing here adds a record: a remote folder is decided on when it opens.
 func (w *window) remoteTrustList(language i18n.Language, r *remoteTrustState) {
+	if !r.loaded && r.readFailed != nil {
+		return
+	}
 	p := &w.pal
-	if !r.loaded {
-		if r.readFailed == nil {
+	ui.Part("remote-list")
+	ui.Column().FillWidth().Children(func() {
+		if !r.loaded {
 			ui.Row().FillWidth().Height(28).Items(ui.Center).Children(func() {
 				ui.Text(i18n.Shared(language, "desktop.toolchains.loading")).FontSize(12).Color(p.muted)
 			})
+			return
 		}
-		return
-	}
-	busy := r.busy()
-	groups := r.groups()
-	if len(groups) == 0 {
-		ui.Row().FillWidth().MinHeight(28).PadY(4).Items(ui.Center).Children(func() {
-			ui.Wrap(i18n.Shared(language, "desktop.trustedLocations.remoteEmpty")).FontSize(12).Color(p.muted).Grow(1).Shrink(1).MinWidth(0)
-		})
-		return
-	}
-	for index, group := range groups {
-		ui.Key(string(group.target.Target))
-		if index > 0 {
-			ui.Part("gap")
-			ui.Row().FillWidth().Height(1).Shrink(0).Background(p.line)
+		busy := r.busy()
+		groups := r.groups()
+		if len(groups) == 0 {
+			ui.Row().FillWidth().MinHeight(28).PadY(4).Items(ui.Center).Children(func() {
+				ui.Wrap(i18n.Shared(language, "desktop.trustedLocations.remoteEmpty")).FontSize(12).Color(p.muted).Grow(1).Shrink(1).MinWidth(0)
+			})
+			return
 		}
-		place := group.target.Place()
-		name := group.target.Label
-		if name == "" {
-			name, place = place, ""
-		}
-		if name == "" {
-			name = i18n.Shared(language, "desktop.trustedLocations.remoteUnnamed")
-		}
-		ui.Part("head")
-		ui.Row().FillWidth().MinWidth(0).Height(28).Gap(8).Items(ui.Center).Children(func() {
-			ui.Icon(icons.Server).Size(14, 14).Color(p.muted).Shrink(0)
-			ui.Text(name).FontSize(12).Weight(gfx.WeightSemibold).Color(p.text).Shrink(1).MinWidth(0).Ellipsis()
-			if place != "" {
-				ui.Text(place).FontSize(12).Mono().Color(p.muted).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
-			}
-		})
-		for _, entry := range group.entries {
-			ui.Key(entry.list + "\x00" + entry.path)
-			ui.Row().FillWidth().MinWidth(0).Height(28).PadLeft(22).Gap(8).Items(ui.Center).Children(func() {
-				words := p.text
-				if entry.revoked {
-					words = p.subtle
+		for index, group := range groups {
+			ui.Key(string(group.target.Target))
+			ui.Column().FillWidth().Children(func() {
+				if index > 0 {
+					ui.Part("gap")
+					ui.Row().FillWidth().Height(1).Shrink(0).Background(p.line)
 				}
-				switch entry.list {
-				case core.RemoteTrustDistrustedWorkspaces:
-					ui.Part("kind")
-					w.tag(tagWarn, i18n.Shared(language, "desktop.trustedLocations.remoteDistrusted"))
-				case core.RemoteTrustTrustedLocations:
-					ui.Part("kind")
-					w.tag(tagBlue, i18n.Shared(language, "desktop.trustedLocations.remoteLocation"))
-				default:
-					ui.Part("kind")
-					w.tag(tagGreen, i18n.Shared(language, "desktop.trustedLocations.remoteTrusted"))
+				place := group.target.Place()
+				name := group.target.Label
+				if name == "" {
+					name, place = place, ""
 				}
-				// The tooltip shows a path the row's width cuts; it needs an element with an identity.
-				ui.Part("path")
-				ui.Row().Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).
-					HitWith(ui.ID(), entry.path, gfx.HitOptions{Role: gfx.RoleGroup}).Tooltip(entry.path).Children(func() {
-					ui.Text(entry.path).FontSize(12).Mono().Color(words).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
-				})
-				if entry.revoked {
-					ui.Part("mark")
-					w.tag(tagErr, i18n.Shared(language, "desktop.trustedLocations.pendingRemove"))
-					ui.Part("undo")
-					if w.button(buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.undoChange"), busy) {
-						r.toggle(group.target, entry.list, entry.path)
+				if name == "" {
+					name = i18n.Shared(language, "desktop.trustedLocations.remoteUnnamed")
+				}
+				ui.Part("head")
+				ui.Row().FillWidth().MinWidth(0).Height(28).Gap(8).Items(ui.Center).Children(func() {
+					ui.Icon(icons.Server).Size(14, 14).Color(p.muted).Shrink(0)
+					ui.Text(name).FontSize(12).Weight(gfx.WeightSemibold).Color(p.text).Shrink(1).MinWidth(0).Ellipsis()
+					if place != "" {
+						ui.Text(place).FontSize(12).Mono().Color(p.muted).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
 					}
-					return
-				}
-				ui.Part("remove")
-				if w.iconButton(icons.X, i18n.Shared(language, "desktop.trustedLocations.remoteRemove"), busy) {
-					r.toggle(group.target, entry.list, entry.path)
+				})
+				for _, entry := range group.entries {
+					ui.Key(entry.list + "\x00" + entry.path)
+					ui.Row().FillWidth().MinWidth(0).Height(28).PadLeft(22).Gap(8).Items(ui.Center).Children(func() {
+						words := p.text
+						if entry.revoked {
+							words = p.subtle
+						}
+						switch entry.list {
+						case core.RemoteTrustDistrustedWorkspaces:
+							ui.Part("kind")
+							w.tag(tagWarn, i18n.Shared(language, "desktop.trustedLocations.remoteDistrusted"))
+						case core.RemoteTrustTrustedLocations:
+							ui.Part("kind")
+							w.tag(tagBlue, i18n.Shared(language, "desktop.trustedLocations.remoteLocation"))
+						default:
+							ui.Part("kind")
+							w.tag(tagGreen, i18n.Shared(language, "desktop.trustedLocations.remoteTrusted"))
+						}
+						// The tooltip shows a path the row's width cuts; it needs an element with an identity.
+						ui.Part("path")
+						ui.Row().Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).
+							HitWith(ui.ID(), entry.path, gfx.HitOptions{Role: gfx.RoleGroup}).Tooltip(entry.path).Children(func() {
+							ui.Text(entry.path).FontSize(12).Mono().Color(words).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
+						})
+						if entry.revoked {
+							ui.Part("mark")
+							w.tag(tagErr, i18n.Shared(language, "desktop.trustedLocations.pendingRemove"))
+							ui.Part("undo")
+							if w.button(buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.undoChange"), busy) {
+								r.toggle(group.target, entry.list, entry.path)
+							}
+							return
+						}
+						ui.Part("remove")
+						if w.iconButton(icons.X, i18n.Shared(language, "desktop.trustedLocations.remoteRemove"), busy) {
+							r.toggle(group.target, entry.list, entry.path)
+						}
+					})
 				}
 			})
 		}
-	}
+	})
 }
 
 // remoteTrustNotices are the read's and the write's failures, and the write that is out.
@@ -165,67 +169,71 @@ func (w *window) remoteTrustNotices(language i18n.Language, r *remoteTrustState)
 // trustedLocationsList is one row per folder, marked when a draft adds or removes it, then
 // the button that adds one.
 func (w *window) trustedLocationsList(language i18n.Language, l *trustedLocationsState) {
+	if !l.loaded && l.readFailed != nil {
+		return
+	}
 	p := &w.pal
-	if !l.loaded {
-		if l.readFailed == nil {
+	ui.Part("list")
+	ui.Column().FillWidth().Children(func() {
+		if !l.loaded {
 			ui.Row().FillWidth().Height(28).Items(ui.Center).Children(func() {
 				ui.Text(i18n.Shared(language, "desktop.toolchains.loading")).FontSize(12).Color(p.muted)
 			})
+			return
 		}
-		return
-	}
-	busy := w.toolchains.busy()
-	rows := l.rows()
-	if len(rows) == 0 {
-		ui.Row().FillWidth().MinHeight(28).PadY(4).Items(ui.Center).Children(func() {
-			ui.Wrap(i18n.Shared(language, "desktop.trustedLocations.empty")).FontSize(12).Color(p.muted).Grow(1).Shrink(1).MinWidth(0)
-		})
-	}
-	for _, row := range rows {
-		ui.Key(row.folder)
-		shown := filepath.FromSlash(row.folder)
-		ui.Row().FillWidth().MinWidth(0).Height(28).Gap(8).Items(ui.Center).Children(func() {
-			words := p.text
-			if row.mark == locationRemoved {
-				words = p.subtle
-			}
-			ui.Icon(icons.Folder).Size(14, 14).Color(p.muted).Shrink(0)
-			// The tooltip shows a path the row's width cuts; it needs an element with an identity.
-			ui.Part("path")
-			ui.Row().Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).
-				HitWith(ui.ID(), shown, gfx.HitOptions{Role: gfx.RoleGroup}).Tooltip(shown).Children(func() {
-				ui.Text(shown).FontSize(12).Mono().Color(words).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
+		busy := w.toolchains.busy()
+		rows := l.rows()
+		if len(rows) == 0 {
+			ui.Row().FillWidth().MinHeight(28).PadY(4).Items(ui.Center).Children(func() {
+				ui.Wrap(i18n.Shared(language, "desktop.trustedLocations.empty")).FontSize(12).Color(p.muted).Grow(1).Shrink(1).MinWidth(0)
 			})
-			switch row.mark {
-			case locationAdded:
-				ui.Part("mark")
-				w.tag(tagGreen, i18n.Shared(language, "desktop.trustedLocations.pendingAdd"))
-				ui.Part("undo")
-				if w.button(buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.undoChange"), busy) {
-					l.undo(row.folder)
+		}
+		for _, row := range rows {
+			ui.Key(row.folder)
+			shown := filepath.FromSlash(row.folder)
+			ui.Row().FillWidth().MinWidth(0).Height(28).Gap(8).Items(ui.Center).Children(func() {
+				words := p.text
+				if row.mark == locationRemoved {
+					words = p.subtle
 				}
-			case locationRemoved:
-				ui.Part("mark")
-				w.tag(tagErr, i18n.Shared(language, "desktop.trustedLocations.pendingRemove"))
-				ui.Part("undo")
-				if w.button(buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.undoChange"), busy) {
-					l.undo(row.folder)
+				ui.Icon(icons.Folder).Size(14, 14).Color(p.muted).Shrink(0)
+				// The tooltip shows a path the row's width cuts; it needs an element with an identity.
+				ui.Part("path")
+				ui.Row().Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).
+					HitWith(ui.ID(), shown, gfx.HitOptions{Role: gfx.RoleGroup}).Tooltip(shown).Children(func() {
+					ui.Text(shown).FontSize(12).Mono().Color(words).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
+				})
+				switch row.mark {
+				case locationAdded:
+					ui.Part("mark")
+					w.tag(tagGreen, i18n.Shared(language, "desktop.trustedLocations.pendingAdd"))
+					ui.Part("undo")
+					if w.button(buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.undoChange"), busy) {
+						l.undo(row.folder)
+					}
+				case locationRemoved:
+					ui.Part("mark")
+					w.tag(tagErr, i18n.Shared(language, "desktop.trustedLocations.pendingRemove"))
+					ui.Part("undo")
+					if w.button(buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.undoChange"), busy) {
+						l.undo(row.folder)
+					}
+				default:
+					ui.Part("remove")
+					if w.iconButton(icons.X, i18n.Shared(language, "desktop.trustedLocations.remove"), busy) {
+						l.change(row.folder, false)
+					}
 				}
-			default:
-				ui.Part("remove")
-				if w.iconButton(icons.X, i18n.Shared(language, "desktop.trustedLocations.remove"), busy) {
-					l.change(row.folder, false)
-				}
+			})
+		}
+		ui.Row().FillWidth().Height(1).Shrink(0).Background(p.line)
+		ui.Row().FillWidth().PadTop(6).PadBottom(2).Items(ui.Center).Children(func() {
+			ui.Part("add")
+			if w.button(buttonSmall, i18n.Shared(language, "desktop.trustedLocations.add"), busy) {
+				// The native picker runs a modal message loop on Windows, so it must run after paint.
+				ui.After(func() { w.pickTrustedLocation(language) })
 			}
 		})
-	}
-	ui.Row().FillWidth().Height(1).Shrink(0).Background(p.line)
-	ui.Row().FillWidth().PadTop(6).PadBottom(2).Items(ui.Center).Children(func() {
-		ui.Part("add")
-		if w.button(buttonSmall, i18n.Shared(language, "desktop.trustedLocations.add"), busy) {
-			// The native picker runs a modal message loop on Windows, so it must run after paint.
-			ui.After(func() { w.pickTrustedLocation(language) })
-		}
 	})
 }
 

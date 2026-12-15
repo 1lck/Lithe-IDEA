@@ -566,4 +566,320 @@ func TestOptionalPartIdentityInDevMode(t *testing.T) {
 			t.Fatalf("trailing clicks after hide = %d, want 2", *clicks)
 		}
 	})
+
+	t.Run("plugin_workflow_status_closed_menu", func(t *testing.T) {
+		h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+		h.open(t.TempDir())
+		p := h.app.project
+		tasksLabel := i18n.Shared(i18n.English, "desktop.pluginHost.backgroundTasks")
+		p.workflow.progress = []pluginservice.ProgressUpdate{{ID: "prog-1", Title: "Indexing"}}
+		p.workflow.menu = false
+
+		driver, clicks := openWorkbenchOptionalPartDriver(t, h, func(a *App, proj *project) {
+			a.pluginWorkflowStatus()
+		})
+		if !hasPageHitLabel(driver, tasksLabel) {
+			t.Fatal("background tasks trigger should render when workflow progress exists")
+		}
+		clickPageHitLabel(t, driver, "Trailing")
+		if *clicks != 1 {
+			t.Fatalf("trailing clicks = %d, want 1", *clicks)
+		}
+
+		// Open menu -> clear progress -> Trailing stays clickable.
+		p.workflow.menu = true
+		if err := driver.Paint(); err != nil {
+			t.Fatal(err)
+		}
+		p.workflow.menu = false
+		p.workflow.progress = nil
+		if err := driver.Paint(); err != nil {
+			t.Fatal(err)
+		}
+		clickPageHitLabel(t, driver, "Trailing")
+		if *clicks != 2 {
+			t.Fatalf("trailing clicks after clearing progress = %d, want 2", *clicks)
+		}
+
+		// Verify real workbench statusBar zone items keep identical Hit IDs when workflow progress toggles.
+		hitAtRect := func(r gfx.Rect) gfx.Hit {
+			for _, hit := range h.driver.Snapshot().Hits {
+				if hit.Bounds == r && !hit.ID.IsZero() {
+					return hit
+				}
+			}
+			return gfx.Hit{}
+		}
+		lockBefore := hitAtRect(h.button(itemLock))
+		if lockBefore.ID.IsZero() {
+			t.Fatal("status bar lock hit missing")
+		}
+		h.app.post(func(a *App) {
+			a.project.workflow.progress = []pluginservice.ProgressUpdate{{ID: "prog-2", Title: "Sync"}}
+		})
+		h.settle()
+		lockDuring := hitAtRect(h.button(itemLock))
+		h.app.post(func(a *App) {
+			a.project.workflow.progress = nil
+		})
+		h.settle()
+		lockAfter := hitAtRect(h.button(itemLock))
+		if lockDuring.ID.IsZero() || lockAfter.ID.IsZero() || lockDuring.ID != lockBefore.ID || lockAfter.ID != lockBefore.ID {
+			t.Fatalf("status zone lock identity shifted across workflow progress toggle: before=%+v during=%+v after=%+v", lockBefore.ID, lockDuring.ID, lockAfter.ID)
+		}
+	})
+
+	t.Run("editor_view_optional_git_conflicts_and_build_link_preserve_editor_identity", func(t *testing.T) {
+		root := t.TempDir()
+		notePath := filepath.Join(root, "note.txt")
+		if err := os.WriteFile(notePath, []byte("hello world\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+		h.open(root)
+		p := h.app.project
+		h.app.openFile(p, notePath)
+		h.settleChain()
+		d := p.docs.byPath(notePath)
+		if d == nil {
+			t.Fatal("document did not open")
+		}
+		hitBefore := d.hit
+		if hitBefore.IsZero() {
+			t.Fatal("document hit ID missing")
+		}
+		h.app.post(func(a *App) {
+			a.openEditorFind(false, surfaceShortcut)
+		})
+		h.settle()
+		hitWithFind := d.hit
+		if hitWithFind != hitBefore {
+			t.Fatalf("editor body identity shifted when find bar opened: before=%+v withFind=%+v (leaked optional banner Part)", hitBefore, hitWithFind)
+		}
+		h.app.post(func(a *App) {
+			d.find.open = false
+		})
+		h.settle()
+		if d.hit != hitBefore {
+			t.Fatalf("editor body identity shifted after closing find bar: before=%+v after=%+v", hitBefore, d.hit)
+		}
+
+		// Also verify documentGitConflicts and buildLinkBanner directly emit no leaked Part on early return.
+		driver, clicks := openWorkbenchOptionalPartDriver(t, h, func(a *App, proj *project) {
+			a.documentGitConflicts(proj, d)
+			a.buildLinkBanner(proj, d)
+		})
+		clickPageHitLabel(t, driver, "Trailing")
+		if *clicks != 1 {
+			t.Fatalf("trailing clicks = %d, want 1", *clicks)
+		}
+	})
+
+	t.Run("git_conflicts_view_resolved_keeps_merge_view_identity", func(t *testing.T) {
+		root := t.TempDir()
+		path := filepath.Join(root, "merge.txt")
+		original := "heading\n<<<<<<< ours\nleft\n=======\nright\n>>>>>>> theirs\n"
+		if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		oursFull := "heading\nleft\n"
+		theirsFull := "heading\nright\n"
+		baseFull := "heading\norig\n"
+		k := &operationConflictKernel{
+			testKernel: conflictTestKernel(root),
+			operation:  core.GitOperation{Kind: "merge", ConflictedPaths: []string{"merge.txt"}},
+			versions: map[string]core.GitConflictVersions{
+				"merge.txt": {Base: strPtr(baseFull), Ours: strPtr(oursFull), Theirs: strPtr(theirsFull)},
+			},
+		}
+		h := newHarnessWithLanguages(t, k, []string{"en-US"})
+		h.app.settings.DisableAutoSave = true
+		p := h.openCommit(root)
+		h.await("conflicted file", func() bool { return len(p.gitHistory.operation.ConflictedPaths) == 1 })
+		h.settleChain()
+		h.clickNamed(h.shared("desktop.gitConflicts.resolve"))
+		h.clickNamed("merge.txt")
+		h.await("three-pane clean layout", func() bool {
+			s := p.gitHistory.conflicts.selection
+			d := p.docs.byPath(path)
+			return s != nil && d != nil && s.merge.cleanActive() && s.merge.fresh(d) && s.merge.unresolvedCount() == 1
+		})
+		s := p.gitHistory.conflicts.selection
+		d := p.docs.byPath(path)
+		cleanHitBefore := s.merge.clean.hit
+		if cleanHitBefore.IsZero() {
+			t.Fatal("clean merge pane hit ID missing")
+		}
+		h.app.acceptGitMerge(p, d, s, []int{0}, gitMergeOurs)
+		h.await("conflict accepted", func() bool {
+			return s.merge.unresolvedCount() == 0 && !s.applying
+		})
+		h.settleChain()
+		if s.merge.clean.hit != cleanHitBefore {
+			t.Fatalf("merge view identity shifted when conflict count hit 0: before=%+v after=%+v (leaked Part(\"gitConflicts\"))", cleanHitBefore, s.merge.clean.hit)
+		}
+	})
+
+	t.Run("remote_port_rules_container_identity", func(t *testing.T) {
+		h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+		h.open(t.TempDir())
+		h.app.project.remote = &remoteProject{}
+		t.Cleanup(func() { h.app.project.remote = nil })
+		showRules := true
+		rules := []core.RemoteForward{{ID: 1, Kind: core.RemoteForwardHost, HostListenHost: "127.0.0.1", HostListenPort: 8080, TargetHost: "localhost", TargetPort: 8080}}
+		idle := []core.RemotePortRule{{Kind: core.RemoteForwardHost, ListenPort: 9090, TargetHost: "127.0.0.1", TargetPort: 9090}}
+
+		driver, clicks := openWorkbenchOptionalPartDriver(t, h, func(a *App, proj *project) {
+			if showRules {
+				a.remotePortRules(proj, rules, idle)
+			}
+			_ = ui.Button("SiblingAfter")
+		})
+		if !hasPageHitLabel(driver, i18n.Shared(i18n.English, "desktop.remote.ports.stop")) {
+			t.Fatal("expected running rule Stop button")
+		}
+		if !hasPageHitLabel(driver, i18n.Shared(i18n.English, "desktop.remote.ports.ruleStart")) {
+			t.Fatal("expected idle rule Start button")
+		}
+		clickPageHitLabel(t, driver, "Trailing")
+		if *clicks != 1 {
+			t.Fatalf("trailing clicks = %d, want 1", *clicks)
+		}
+
+		showRules = false
+		if err := driver.Paint(); err != nil {
+			t.Fatal(err)
+		}
+		if !hasPageHitLabel(driver, "SiblingAfter") {
+			t.Fatal("missing SiblingAfter hit")
+		}
+		clickPageHitLabel(t, driver, "Trailing")
+		if *clicks != 2 {
+			t.Fatalf("trailing clicks without rules = %d, want 2", *clicks)
+		}
+	})
+
+	t.Run("remote_form_footer_probe_toggle", func(t *testing.T) {
+		h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+		h.open(t.TempDir())
+		testLabel := i18n.Shared(i18n.English, "desktop.remote.test")
+		stopLabel := i18n.Shared(i18n.English, "desktop.remote.stop")
+		h.app.remote.form.host.SetText("example.com")
+
+		driver, clicks := openWorkbenchOptionalPartDriver(t, h, func(a *App, _ *project) {
+			ui.Row().FillWidth().Children(func() {
+				a.remoteFormFooter(i18n.English, nil)
+			})
+		})
+		if !hasPageHitLabel(driver, testLabel) || hasPageHitLabel(driver, stopLabel) {
+			t.Fatal("expected Test button and no Stop button when probe is nil")
+		}
+		var testIDBefore gfx.ID
+		for _, hit := range driver.Snapshot().Hits {
+			if hit.Label == testLabel && !hit.IsLabel && !hit.ID.IsZero() {
+				testIDBefore = hit.ID
+			}
+		}
+
+		h.app.remote.probe = &remoteProbe{}
+		if err := driver.Paint(); err != nil {
+			t.Fatal(err)
+		}
+		if hasPageHitLabel(driver, testLabel) || !hasPageHitLabel(driver, stopLabel) {
+			t.Fatal("expected Stop button when probe is non-nil")
+		}
+
+		h.app.remote.probe = nil
+		if err := driver.Paint(); err != nil {
+			t.Fatal(err)
+		}
+		var testIDAfter gfx.ID
+		for _, hit := range driver.Snapshot().Hits {
+			if hit.Label == testLabel && !hit.IsLabel && !hit.ID.IsZero() {
+				testIDAfter = hit.ID
+			}
+		}
+		if testIDAfter != testIDBefore {
+			t.Fatalf("Test button identity changed across probe toggle: before=%+v after=%+v", testIDBefore, testIDAfter)
+		}
+		clickPageHitLabel(t, driver, "Trailing")
+		if *clicks != 1 {
+			t.Fatalf("trailing clicks = %d, want 1", *clicks)
+		}
+	})
+
+	t.Run("debug_toolbar_session_toggle", func(t *testing.T) {
+		h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+		h.open(t.TempDir())
+		p := h.app.project
+		p.debug.current = -1
+		startLabel := h.app.text.Debug.Start
+		stopLabel := h.app.text.Debug.Stop
+
+		driver, clicks := openWorkbenchOptionalPartDriver(t, h, func(a *App, proj *project) {
+			a.debugToolbar(proj)
+		})
+		if !hasPageHitLabel(driver, startLabel) || hasPageHitLabel(driver, stopLabel) {
+			t.Fatal("expected Start button when no session is active")
+		}
+
+		p.debug.sessions = []*debugSession{{id: "dbg-1", project: p}}
+		p.debug.current = 0
+		if err := driver.Paint(); err != nil {
+			t.Fatal(err)
+		}
+		if hasPageHitLabel(driver, startLabel) || !hasPageHitLabel(driver, stopLabel) {
+			t.Fatal("expected Stop button when session is active")
+		}
+
+		p.debug.sessions = nil
+		p.debug.current = -1
+		if err := driver.Paint(); err != nil {
+			t.Fatal(err)
+		}
+		if !hasPageHitLabel(driver, startLabel) {
+			t.Fatal("expected Start button after session stops")
+		}
+		clickPageHitLabel(t, driver, "Trailing")
+		if *clicks != 1 {
+			t.Fatalf("trailing clicks = %d, want 1", *clicks)
+		}
+	})
+
+	t.Run("safe_mode_notice_trusted_remote_without_link", func(t *testing.T) {
+		h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+		h.open(t.TempDir())
+		p := h.app.project
+		trustLink := i18n.Shared(i18n.English, "desktop.trust.bannerLink")
+		p.remote = &remoteProject{}
+		t.Cleanup(func() { p.remote = nil })
+		p.trust.codeAllowed.Store(true)
+
+		driver, clicks := openWorkbenchOptionalPartDriver(t, h, func(a *App, proj *project) {
+			a.safeModeNotice(proj)
+		})
+		if hasPageHitLabel(driver, trustLink) {
+			t.Fatal("trust link should be hidden on trusted remote workspace")
+		}
+		clickPageHitLabel(t, driver, "Trailing")
+		if *clicks != 1 {
+			t.Fatalf("trailing clicks = %d, want 1", *clicks)
+		}
+
+		p.trust.codeAllowed.Store(false)
+		if err := driver.Paint(); err != nil {
+			t.Fatal(err)
+		}
+		if !hasPageHitLabel(driver, trustLink) {
+			t.Fatal("trust link should appear on safe-mode remote workspace")
+		}
+		p.trust.codeAllowed.Store(true)
+		if err := driver.Paint(); err != nil {
+			t.Fatal(err)
+		}
+		clickPageHitLabel(t, driver, "Trailing")
+		if *clicks != 2 {
+			t.Fatalf("trailing clicks after hide = %d, want 2", *clicks)
+		}
+	})
 }

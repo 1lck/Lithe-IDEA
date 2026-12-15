@@ -17,7 +17,8 @@
       "desktop/internal/workbench/debug_menus.go",
       "desktop/internal/workbench/debug_disassembly.go",
       "desktop/internal/workbench/debug_memory.go",
-      "desktop/internal/workbench/debug_toolbar_test.go"
+      "desktop/internal/workbench/debug_toolbar_test.go",
+      "desktop/internal/workbench/optional_part_identity_test.go"
     ]
   },
   "windows": {
@@ -31,7 +32,8 @@
       "desktop/internal/workbench/debug_menus.go",
       "desktop/internal/workbench/debug_disassembly.go",
       "desktop/internal/workbench/debug_memory.go",
-      "desktop/internal/workbench/debug_toolbar_test.go"
+      "desktop/internal/workbench/debug_toolbar_test.go",
+      "desktop/internal/workbench/optional_part_identity_test.go"
     ]
   },
   "linux": {
@@ -45,7 +47,8 @@
       "desktop/internal/workbench/debug_menus.go",
       "desktop/internal/workbench/debug_disassembly.go",
       "desktop/internal/workbench/debug_memory.go",
-      "desktop/internal/workbench/debug_toolbar_test.go"
+      "desktop/internal/workbench/debug_toolbar_test.go",
+      "desktop/internal/workbench/optional_part_identity_test.go"
     ]
   }
 }

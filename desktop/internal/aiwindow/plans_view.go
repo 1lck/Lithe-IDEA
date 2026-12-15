@@ -39,6 +39,7 @@ func (w *window) plansSection() {
 		return
 	}
 	pal := &w.pal
+	ui.Part("plans")
 	ui.Column().FillWidth().Gap(8).PadTop(10).Children(func() {
 		ui.Part("head")
 		ui.Row().FillWidth().Gap(6).Items(ui.Center).PadX(2).Children(func() {
@@ -68,7 +69,7 @@ func (w *window) plansSection() {
 			w.planNameField()
 		}
 		ui.Part("plans")
-		w.card().Children(func() {
+		w.cardBox(ui.Column()).Children(func() {
 			if len(ps.list) == 0 {
 				ui.Wrap(i18n.Shared(w.lang, "desktop.aiWindow.plans.empty")).FontSize(12).Color(pal.muted).LineHeight(18).
 					FillWidth().PadSides(12, 14, 12, 14)
@@ -587,7 +588,7 @@ func (w *window) previewGroup(icon gfx.Icon, name, state string, changes []agent
 			}
 			for i, item := range skipped {
 				ui.Key("skipped-" + strconv.Itoa(i))
-				w.previewLine(w.itemName(item.Item, item.Key), func() {
+				w.previewLineRow(ui.Row(), w.itemName(item.Item, item.Key), func() {
 					ui.Wrap(i18n.SharedFormat(w.lang, "desktop.aiWindow.plans.leftAlone", map[string]string{"reason": w.failureText(item.Reason)})).
 						FontSize(12).Color(pal.faint).LineHeight(17).Grow(1).Shrink(1).MinWidth(0)
 				})
@@ -599,7 +600,11 @@ func (w *window) previewGroup(icon gfx.Icon, name, state string, changes []agent
 // previewLine is one line of a preview: what changes, wrapped in a column wide enough for a server's
 // or a model's name, and the value beside it.
 func (w *window) previewLine(label string, value func()) {
-	ui.Row().FillWidth().Gap(12).Items(ui.Start).Children(func() {
+	w.previewLineRow(ui.Row(), label, value)
+}
+
+func (w *window) previewLineRow(row ui.Box, label string, value func()) {
+	row.FillWidth().Gap(12).Items(ui.Start).Children(func() {
 		ui.Wrap(label).FontSize(11.5).Color(w.pal.muted).LineHeight(16).Width(planChangeLabelWidth).Shrink(0).PadTop(1)
 		value()
 	})

@@ -767,7 +767,6 @@ func (w *window) breakdownCard(o *overviewModel) {
 			ui.Key(keys.Next(row.rowName()))
 			w.breakdownRow(row, o.split, grand, o.priced)
 		}
-		ui.Part("more")
 		w.breakdownMore(o)
 	})
 }
@@ -825,18 +824,21 @@ func (w *window) breakdownMore(o *overviewModel) {
 	if len(o.groups) <= maxGroupColors {
 		return
 	}
-	ui.Part("rule")
-	w.rule()
-	label := i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.showAll", map[string]string{"count": strconv.Itoa(len(o.groups))})
-	if v.expanded {
-		label = i18n.Shared(w.lang, "desktop.aiWindow.usage.showLess")
-	}
-	ui.Part("row")
-	ui.Row().FillWidth().Height(34).Items(ui.Center).Justify(ui.Center).Children(func() {
-		ui.Part("toggle")
-		if w.textButton(label, gfx.Icon{}, buttonGhost, false) {
-			ui.After(func() { v.expanded = !v.expanded })
+	ui.Part("more")
+	ui.Column().FillWidth().Children(func() {
+		ui.Part("rule")
+		w.rule()
+		label := i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.showAll", map[string]string{"count": strconv.Itoa(len(o.groups))})
+		if v.expanded {
+			label = i18n.Shared(w.lang, "desktop.aiWindow.usage.showLess")
 		}
+		ui.Part("row")
+		ui.Row().FillWidth().Height(34).Items(ui.Center).Justify(ui.Center).Children(func() {
+			ui.Part("toggle")
+			if w.textButton(label, gfx.Icon{}, buttonGhost, false) {
+				ui.After(func() { v.expanded = !v.expanded })
+			}
+		})
 	})
 }
 

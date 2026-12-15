@@ -542,7 +542,11 @@ func (w *window) card(title, help string, body func()) {
 
 // settingsRow keeps compact forms on the same label/control columns in every page.
 func (w *window) settingsRow(title, help string, body func()) {
-	ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(12).Children(func() {
+	w.settingsRowBox(ui.Row(), title, help, body)
+}
+
+func (w *window) settingsRowBox(row ui.Box, title, help string, body func()) {
+	row.FillWidth().Height(28).Items(ui.Center).Gap(12).Children(func() {
 		ui.Row().WidthPercent(40).Shrink(1).MinWidth(0).Items(ui.Center).Gap(6).Children(func() {
 			ui.Text(title).FontSize(12).Color(w.pal.text).Ellipsis().Shrink(1)
 			if help != "" {

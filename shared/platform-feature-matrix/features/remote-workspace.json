@@ -32,7 +32,9 @@
       "desktop/internal/workbench/remote_host_files.go",
       "desktop/internal/workbench/remote_host_files_view.go",
       "desktop/internal/workbench/remote_host_files_test.go",
-      "desktop/internal/workbench/remote_host_files_visual_test.go"
+      "desktop/internal/workbench/remote_host_files_visual_test.go",
+      "desktop/internal/workbench/optional_part_identity_test.go",
+      "desktop/internal/settingswindow/optional_part_identity_test.go"
     ]
   },
   "windows": {
@@ -61,7 +63,9 @@
       "desktop/internal/workbench/remote_host_files.go",
       "desktop/internal/workbench/remote_host_files_view.go",
       "desktop/internal/workbench/remote_host_files_test.go",
-      "desktop/internal/workbench/remote_host_files_visual_test.go"
+      "desktop/internal/workbench/remote_host_files_visual_test.go",
+      "desktop/internal/workbench/optional_part_identity_test.go",
+      "desktop/internal/settingswindow/optional_part_identity_test.go"
     ]
   },
   "linux": {
@@ -90,7 +94,9 @@
       "desktop/internal/workbench/remote_host_files.go",
       "desktop/internal/workbench/remote_host_files_view.go",
       "desktop/internal/workbench/remote_host_files_test.go",
-      "desktop/internal/workbench/remote_host_files_visual_test.go"
+      "desktop/internal/workbench/remote_host_files_visual_test.go",
+      "desktop/internal/workbench/optional_part_identity_test.go",
+      "desktop/internal/settingswindow/optional_part_identity_test.go"
     ]
   },
   "legacy": {

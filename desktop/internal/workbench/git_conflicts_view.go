@@ -175,7 +175,6 @@ func (a *App) drawGitConflictDialog(p *project) {
 						if d.conflicted {
 							a.documentConflict(d)
 						}
-						ui.Part("gitConflicts")
 						if s.merge.cleanActive() {
 							a.documentGitMergeConflicts(s)
 						} else {

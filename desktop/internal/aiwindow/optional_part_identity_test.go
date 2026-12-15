@@ -2,8 +2,11 @@ package aiwindow
 
 import (
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/commandinstall"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/uistyle"
 	"github.com/vivaui/viva/app"
@@ -307,6 +310,210 @@ func TestOptionalPartIdentityInDevMode(t *testing.T) {
 		clickDriverLabel(t, driver, "Trailing")
 		if *clicks != 2 {
 			t.Fatalf("trailing clicks after hide = %d, want 2", *clicks)
+		}
+	})
+
+	t.Run("agent_detail_without_backup", func(t *testing.T) {
+		alpha := testAgents()[0]
+		restoreLabel := i18n.Shared(i18n.English, "desktop.aiWindow.providers.restore")
+		clearBackups := func(w *window) {
+			for i := range w.model.library.view.Agents {
+				w.model.library.view.Agents[i].Backup = nil
+			}
+			for i := range w.model.providers.view.Agents {
+				w.model.providers.view.Agents[i].Backup = nil
+			}
+		}
+		w, driver, _, clicks := openOptionalPartHarness(t, PageAgents, clearBackups, func(w *window) {
+			w.agentDetail(alpha, agents.ProvidersAgent{}, false, agentActions{}, agents.Summary{}, false, nil)
+		})
+		if hasDriverLabel(driver, restoreLabel) {
+			t.Fatal("Restore button should be hidden when agent has no backup")
+		}
+		clickDriverLabel(t, driver, "Trailing")
+		if *clicks != 1 {
+			t.Fatalf("trailing clicks = %d, want 1", *clicks)
+		}
+
+		// Provide a backup -> Restore button renders, then remove backup -> hides without leaking Part("backup").
+		backup := &agents.ConfigBackup{SavedAtMs: testNow.Add(-time.Hour).UnixMilli()}
+		for i := range w.model.library.view.Agents {
+			if w.model.library.view.Agents[i].Agent == alpha.Key {
+				w.model.library.view.Agents[i].Backup = backup
+			}
+		}
+		for i := range w.model.providers.view.Agents {
+			if w.model.providers.view.Agents[i].Agent == alpha.Key {
+				w.model.providers.view.Agents[i].Backup = backup
+			}
+		}
+		paint(t, driver)
+		if !hasDriverLabel(driver, restoreLabel) {
+			t.Fatal("Restore button should appear when backup exists")
+		}
+		clearBackups(w)
+		paint(t, driver)
+		if hasDriverLabel(driver, restoreLabel) {
+			t.Fatal("Restore button should hide after backup cleared")
+		}
+		clickDriverLabel(t, driver, "Trailing")
+		if *clicks != 2 {
+			t.Fatalf("trailing clicks after hide = %d, want 2", *clicks)
+		}
+	})
+
+	t.Run("agents_page_early_returns_hidden_and_plans", func(t *testing.T) {
+		plansTitle := i18n.Shared(i18n.English, "desktop.aiWindow.plans.title")
+		w, driver, _, clicks := openOptionalPartHarness(t, PageAgents, func(w *window) {
+			w.model.plans.loaded = false
+			w.model.plans.err = ""
+			w.model.agentsUI.unrolled = false
+		}, func(w *window) {
+			w.agentsPage()
+		})
+		if paints(driver, plansTitle) {
+			t.Fatal("Plans section should be hidden before plans finish loading")
+		}
+		clickDriverLabel(t, driver, "Trailing")
+		if *clicks != 1 {
+			t.Fatalf("trailing clicks = %d, want 1", *clicks)
+		}
+
+		// Mark plans loaded and unroll hidden agents -> renders cleanly, then revert -> no Part leak.
+		w.model.plans.loaded = true
+		w.model.agentsUI.unrolled = true
+		paint(t, driver)
+		if !paints(driver, plansTitle) {
+			t.Fatal("Plans section should render once loaded")
+		}
+		w.model.plans.loaded = false
+		w.model.agentsUI.unrolled = false
+		paint(t, driver)
+		clickDriverLabel(t, driver, "Trailing")
+		if *clicks != 2 {
+			t.Fatalf("trailing clicks after hide = %d, want 2", *clicks)
+		}
+
+		// Also verify hiddenAgents directly when empty/folded vs unrolled in dev mode.
+		var hidden []Agent
+		_, hiddenDriver, _, hiddenClicks := openOptionalPartHarness(t, PageAgents, nil, func(w *window) {
+			w.hiddenAgents(hidden, false)
+		})
+		clickDriverLabel(t, hiddenDriver, "Trailing")
+		if *hiddenClicks != 1 {
+			t.Fatalf("hiddenAgents empty trailing clicks = %d, want 1", *hiddenClicks)
+		}
+		hidden = testAgents()[:1]
+		paint(t, hiddenDriver)
+		clickDriverLabel(t, hiddenDriver, "Trailing")
+		if *hiddenClicks != 2 {
+			t.Fatalf("hiddenAgents collapsed trailing clicks = %d, want 2", *hiddenClicks)
+		}
+	})
+
+	t.Run("named_leaf_vet_views_paint_in_dev_mode", func(t *testing.T) {
+		var groups []groupRow
+		for i := 0; i <= maxGroupColors; i++ {
+			id := alphaKey + "-" + string(rune('a'+i))
+			groups = append(groups, groupRow{
+				id:      id,
+				key:     agents.GroupKey{Agent: id},
+				summary: agents.Summary{Calls: 1, Tokens: agents.Tokens{Input: 10, Output: 5}},
+			})
+		}
+		stage := 0
+		w, driver, _, clicks := openOptionalPartHarness(t, PageAgents, func(w *window) {
+			if w.model.cli.versions == nil {
+				w.model.cli.versions = map[string]agents.CLIVersion{}
+			}
+			w.model.cli.versions[alphaKey] = agents.CLIVersion{
+				Agent:       alphaKey,
+				CheckFailed: &agents.CheckFailure{Code: "agents.latestVersionFailed"},
+			}
+			w.model.plans.loaded = true
+			w.model.plans.list = nil
+			w.model.library.check = serverCheck{
+				open: true,
+				result: &agents.ServerCheck{
+					Result:          agents.ServerCheckOK,
+					ProtocolVersion: "2025-03-26",
+					Step:            "toolsList",
+					ServerInfo:      &agents.ServerInfo{Name: "docs", Version: "1.2.3"},
+					Tools:           []agents.ServerTool{{Name: "search", Description: "Search documentation"}},
+				},
+			}
+		}, func(w *window) {
+			alpha := testAgents()[0]
+			switch stage {
+			case 0:
+				w.cliDetails(alpha)
+			case 1:
+				w.installOffer(&installDialog{
+					open:   true,
+					phase:  installConfirm,
+					agent:  alpha,
+					target: core.CommandInstallManaged,
+					offer: &commandinstall.Offer{
+						Installer: "brew",
+						Commands:  []string{"alpha"},
+						Tool:      "brew",
+						Download: &commandinstall.Download{
+							Version: "1.0.0",
+							URL:     "https://example.invalid/alpha.tar.gz",
+							Mirrors: []string{"https://mirror.invalid/alpha.tar.gz"},
+							SHA256:  "deadbeef",
+						},
+						Targets: []commandinstall.Target{{
+							Target:      core.CommandInstallManaged,
+							CommandLine: "alpha --install",
+							Environment: []string{"FOO=bar"},
+							Directory:   testHome + "/.local/bin",
+						}},
+					},
+				})
+			case 2:
+				w.plansSection()
+				w.previewGroup(gfx.Icon{}, "Alpha Agent", "", nil, []agents.PlanItem{{Item: agents.PlanItemModel, Reason: "agentProviders.readFailed"}})
+			case 3:
+				w.checkResult(w.model.library.check.result)
+			case 4:
+				w.breakdownTable(&overviewModel{
+					overviewContent: overviewContent{
+						split:  splitAgent,
+						priced: true,
+						totals: tokenSums{input: 100, output: 50},
+						groups: groups,
+					},
+				}, false)
+			case 5:
+				w.breakdownTable(&overviewModel{
+					overviewContent: overviewContent{
+						split:  splitAgent,
+						priced: true,
+						totals: tokenSums{input: 100, output: 50},
+						groups: groups[:1],
+					},
+				}, false)
+			}
+		})
+		_ = w
+		for s := 0; s <= 5; s++ {
+			stage = s
+			paint(t, driver)
+			switch s {
+			case 2:
+				if !paints(driver, i18n.Shared(i18n.English, "desktop.aiWindow.plans.empty")) {
+					t.Fatal("expected empty plans message to paint")
+				}
+			case 3:
+				if !paints(driver, "2025-03-26") {
+					t.Fatal("expected server check protocol version to paint")
+				}
+			}
+			clickDriverLabel(t, driver, "Trailing")
+			if *clicks != s+1 {
+				t.Fatalf("stage %d: trailing clicks = %d, want %d", s, *clicks, s+1)
+			}
 		}
 	})
 }
