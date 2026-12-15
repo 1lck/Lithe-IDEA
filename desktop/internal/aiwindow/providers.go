@@ -163,6 +163,12 @@ func (p *providersModel) switchOn(item string, on bool) bool {
 // of a configuration Core did not back up yet waits for the read, so that its toast can say the
 // configuration before is kept. A failure shows its code over the page.
 func (m *Model) applyProvider(agent, item string, change agents.ProviderChange) {
+	m.applyProviderDone(agent, item, change, nil)
+}
+
+// applyProviderDone is applyProvider, running written once Core took the change and before the
+// providers are read again, so that what the change made stale stays until Core took it.
+func (m *Model) applyProviderDone(agent, item string, change agents.ProviderChange, written func()) {
 	p := &m.providers
 	var applied agents.ProvidersApplied
 	p.run(m, item, "agentProviders.apply", func(ctx context.Context, source Source) error {
@@ -170,18 +176,67 @@ func (m *Model) applyProvider(agent, item string, change agents.ProviderChange) 
 		applied, err = source.ApplyProviders(ctx, agent, change)
 		return err
 	}, func() {
-		m.record("aiWindow.providers." + change.Op)
-		m.showReplaced(agent, applied.Replaced)
-		title := i18n.SharedFormat(m.lang(), "desktop.aiWindow.toast.written", map[string]string{"agents": m.agentName(agent)})
-		if m.hasBackup(agent) {
-			m.written(title)
-			return
+		m.providerWritten(agent, change.Op, applied)
+		if written != nil {
+			written()
 		}
-		if p.toasts == nil {
-			p.toasts = map[string]string{}
-		}
-		p.toasts[agent] = title
 	})
+}
+
+// providerWritten says in a toast that Core took a change of the agent's providers, and which
+// effort or speed changed with it.
+func (m *Model) providerWritten(agent, op string, applied agents.ProvidersApplied) {
+	m.record("aiWindow.providers." + op)
+	m.providerToasted(agent, applied)
+}
+
+// providerToasted says in a toast that Core took a change of agent's providers, and which effort or
+// speed changed with it.
+func (m *Model) providerToasted(agent string, applied agents.ProvidersApplied) {
+	p := &m.providers
+	m.showReplaced(agent, applied.Replaced)
+	title := i18n.SharedFormat(m.lang(), "desktop.aiWindow.toast.written", map[string]string{"agents": m.agentName(agent)})
+	if m.hasBackup(agent) {
+		m.written(title)
+		return
+	}
+	if p.toasts == nil {
+		p.toasts = map[string]string{}
+	}
+	p.toasts[agent] = title
+}
+
+// Ask Core to check both operations and stage them together. Older builds
+// reject the extra field without committing a provider-only change.
+func (m *Model) setAgentProviderModel(agent, providerID, modelID string) string {
+	if !isProviderID(providerID) {
+		return "desktop.aiWindow.providers.problem.choose"
+	}
+	model := strings.TrimSpace(modelID)
+	if !isValueName(model) {
+		return "desktop.aiWindow.providers.problem.model"
+	}
+	m.applyProvider(agent, fieldKey(agent, agents.ProviderOpSetModel), agents.ProviderChange{
+		Op: agents.ProviderOpSetModel, ProviderID: providerID, Model: model,
+	})
+	return ""
+}
+
+// chooseBuiltinModel takes the model of agent's own catalog that the user picked in the model
+// picker, chosen being the model the agent uses now. The row in use is the row of the provider and
+// the model the agent uses together: a built-in model of a provider the agent is not on is another
+// choice even when it has the id of the model in use, and taking it leaves the provider the agent
+// was on (a global relay, for one). It returns the i18n key of why a value was refused, empty when
+// the change went out or was not needed.
+func (m *Model) chooseBuiltinModel(agent string, row agents.ListedModel, chosen string) string {
+	owner, ok := m.providers.providersAgent(agent)
+	if ok && owner.Provider != nil && row.Provider != "" && owner.Provider.ID != row.Provider && currentGlobalID(owner, m.globalProviders.providers) != "" {
+		return m.setAgentProviderModel(agent, row.Provider, row.ID)
+	}
+	if row.ID != chosen {
+		return m.setAgentValue(agent, agents.ProviderOpSetModel, row.ID)
+	}
+	return ""
 }
 
 // showReplaced says in a toast the effort or the speed, or both in one, that Core changed along with
@@ -270,13 +325,13 @@ func (m *Model) restoreConfiguration(agent string, discardLaterChanges bool) {
 // the library when it was read: its agents carry the same backup, and a restore changes what they
 // hold. A failure shows its code over the page; done runs on success, on the window thread.
 func (p *providersModel) run(m *Model, item, operation string, change func(context.Context, Source) error, done func()) {
-	p.runMany(m, []string{item}, operation, change, done)
+	p.runMany(m, []string{item}, 1, operation, change, done)
 }
 
 // runMany is run for one change made of several, which mark each of items busy until it ends. change
 // makes them one after the other and stops at the first that fails, so the read that follows shows
 // where it stopped.
-func (p *providersModel) runMany(m *Model, items []string, operation string, change func(context.Context, Source) error, done func()) {
+func (p *providersModel) runMany(m *Model, items []string, calls int, operation string, change func(context.Context, Source) error, done func()) {
 	if p.pending == nil {
 		p.pending = map[string]int{}
 	}
@@ -286,7 +341,7 @@ func (p *providersModel) runMany(m *Model, items []string, operation string, cha
 	p.notice = ""
 	parent, source := userAction(m.ctx, operation), m.opts.Source
 	// Each change of the batch has the time one call has.
-	timeout := callTimeout * time.Duration(max(len(items), 1))
+	timeout := callTimeout * time.Duration(max(calls, 1))
 	m.spawn(func() {
 		ctx, cancel := context.WithTimeout(parent, timeout)
 		err := change(ctx, source)

@@ -586,3 +586,75 @@ func TestManagedToolchainFactsFeedToolchainResolutionWithoutStartingBackend(t *t
 		t.Fatalf("beta home=%q, want %q", *depTool.Effective.Home, wantBetaHome)
 	}
 }
+
+// A destination inside an open project is refused before the archive is downloaded: Core never
+// selects an installation that is workspace code, so the download could only fail its version
+// check once the archive was extracted (Devin review on #3089). A link into the project must not
+// get past the refusal either, and the same download into a folder outside it still installs.
+func TestToolDownloadRefusesDestinationInsideOpenProject(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	raw, root := runtimeToolFixture(t)
+	archive := runtimeProbeArchive(t, root)
+	var value map[string]any
+	if err := json.Unmarshal(raw, &value); err != nil {
+		t.Fatal(err)
+	}
+	value["toolDefinitions"].([]any)[0].(map[string]any)["version"].(map[string]any)["arguments"] = []string{"--version-readonly"}
+	managed := value["managedRuntimes"].(map[string]any)
+	server := managed["dependencies"].([]any)[0].(map[string]any)
+	delete(server, "tool")
+	delete(server["artifacts"].([]any)[0].(map[string]any), "executable")
+	artifact := map[string]any{"os": toolchain.PlatformName(runtime.GOOS), "arch": core.PluginArchitecture(), "archive": "zip", "url": "https://runtimes.example.test/optional.zip", "sha256": fmt.Sprintf("%x", sha256.Sum256(archive)), "executable": "bin/" + runtimeFixtureCommand()}
+	managed["toolDownloads"] = []any{map[string]any{"id": "optional", "version": "1.0", "tool": runtimeFixtureTool, "artifacts": []any{artifact}}}
+	manifest, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, kernel, _ := runtimeTrustService(t, "")
+	calls := 0
+	service.RuntimeDownloader = marketplace.NewArchiveDownloader(&http.Client{Transport: runtimeTransport(func(request *http.Request) (*http.Response, error) {
+		calls++
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(archive)), ContentLength: int64(len(archive)), Request: request}, nil
+	})})
+	offers := make(map[string][]toolchain.Download)
+	if homes, _, _ := service.ManagedToolchainFacts(ctx, []json.RawMessage{manifest}, offers); len(homes) != 0 || len(offers[runtimeFixtureTool]) != 1 {
+		t.Fatalf("unexpected automatic homes or offers: %v, %v", homes, offers)
+	}
+	choice := offers[runtimeFixtureTool][0]
+	project := t.TempDir()
+	service.Contexts.Open(project)
+	alias := filepath.Join(t.TempDir(), "project-alias")
+	if err := os.Symlink(project, alias); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		t.Fatal(err)
+	}
+	for _, target := range []string{filepath.Join(project, ".jdk"), filepath.Join(alias, ".jdk")} {
+		refused := choice
+		refused.Target = target
+		if err := service.installToolDownload(ctx, manifest, refused, nil); !errors.Is(err, ErrTargetInWorkspace) {
+			t.Fatalf("download into the open project at %s = %v, want ErrTargetInWorkspace", target, err)
+		}
+	}
+	if calls != 0 {
+		t.Fatalf("a refused destination downloaded the archive %d times", calls)
+	}
+	if entries, err := os.ReadDir(project); err != nil || len(entries) != 0 {
+		t.Fatalf("a refused destination wrote into the project: %v, %v", entries, err)
+	}
+	// A folder outside every open project is still installed, and only there.
+	chosen := filepath.Join(t.TempDir(), "jdk")
+	installed := choice
+	installed.Target = chosen
+	if err := service.installToolDownload(ctx, manifest, installed, nil); err != nil {
+		t.Fatalf("download outside the project = %v", err)
+	}
+	if calls != 1 || kernel.starts.Load() != 0 {
+		t.Fatalf("download outside the project: calls=%d starts=%d", calls, kernel.starts.Load())
+	}
+	if _, err := os.Stat(filepath.Join(chosen, "bin", runtimeFixtureCommand())); err != nil {
+		t.Fatalf("published installation: %v", err)
+	}
+}

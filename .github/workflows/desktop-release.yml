@@ -180,6 +180,10 @@ jobs:
       LITHE_BUILD_TIME: ${{ needs.prepare.outputs.timestamp }}
       LITHE_BUILD_COMMIT: ${{ github.sha }}
       LITHE_UPDATE_PUBLIC_KEYS: ${{ vars.LITHE_UPDATE_PUBLIC_KEYS }}
+      # The Core revision the remote server workflow resolved and built the server from. This job
+      # builds its Core from the same commit and package-desktop.sh checks the embedded server
+      # against it, so the server and the client it ships in carry one Core revision.
+      LITHE_CORE_REVISION: ${{ needs.remote-server.outputs.revision }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}

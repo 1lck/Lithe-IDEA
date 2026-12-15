@@ -9,7 +9,9 @@
 // desktop/Makefile passes the same values as LITHE_SANDBOX_VERSION, LITHE_SANDBOX_SCENARIO,
 // LITHE_SANDBOX_NET, LITHE_SANDBOX_KEEP, LITHE_SANDBOX_TRUST and LITHE_SANDBOX_OPEN
 // (make sandbox version=0.8.33 scenario=new-user net=offline trust=1), and
-// `make sandbox-net mode=offline` runs `net`.
+// `make sandbox-net mode=offline` runs `net`. LITHE_SANDBOX_OPEN_BASE is the directory a
+// relative --open is resolved against: make sandbox changes into desktop/ before it runs this,
+// so both Makefiles export the directory make was started in.
 //
 // Without a scenario the program runs until it is closed, and `net` changes the network of the
 // running sandbox. A scenario drives the program only through what a user's system does on its
@@ -25,7 +27,9 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CONTROL_PATH, NETWORK_MODES, isNetworkMode, startFaultProxy } from './sandbox-network.mjs';
+import { NETWORK_MODES, isNetworkMode, startFaultProxy } from './sandbox-network.mjs';
+
+import { writePrivateState } from './sandbox-state.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const base = path.join(root, '.artifacts/desktop/sandbox');
@@ -39,6 +43,10 @@ const PERSON_DEADLINE_MS = 180_000;
 const NETWORK_DEADLINE_MS = 90_000;
 const EXIT_DEADLINE_MS = 10_000;
 const POLL_MS = 250;
+// The Marketplace's own operation in the program's log. The icon and mirror operations are
+// different operations under names that start the same way, so the word boundary is what tells
+// them apart.
+const MARKETPLACE_OPERATION = /\boperation=plugin_marketplace\b/;
 
 // The marketplace link of a plugin that does not exist: following it fetches the store index
 // like any listing, without this script depending on a real plugin.
@@ -150,6 +158,11 @@ function sandboxEnvironment(home, proxyURL) {
         TEMP: path.join(home, 'tmp'),
         NO_PROXY: 'localhost,127.0.0.1,::1',
         no_proxy: 'localhost,127.0.0.1,::1',
+        // The program keeps its secrets in this profile of its own instead of the platform
+        // credential store, which belongs to the machine account and holds the installed
+        // application's sign-ins too: signing out in a preview would delete the installed
+        // application's token (desktop/internal/credentials/profile.go).
+        LITHE_SANDBOX_PROFILE: home,
     });
     for (const name of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy']) {
         env[name] = proxyURL;
@@ -157,32 +170,13 @@ function sandboxEnvironment(home, proxyURL) {
     return env;
 }
 
-// sandboxKeychain gives the program on macOS a keychain of its own in home. The Keychain is the
-// user's, not the home directory's, so without this the program would find no default keychain
-// and fail to save a sign-in; with it, what it saves stays in home and the user's own keychains,
-// their search list and the default one are left as they are. A new keychain is unlocked and is
-// told never to lock. One that locked anyway, after a restart of the Mac, is made again: the
-// security tool cannot unlock a keychain under another home, and a locked one would make the
-// program ask for its password.
-function sandboxKeychain(env) {
-    if (process.platform !== 'darwin') return;
-    const keychain = path.join(env.HOME, 'Library/Keychains/login.keychain-db');
-    const security = (...args) => spawnSync('/usr/bin/security', args, { env: { HOME: env.HOME, CFFIXED_USER_HOME: env.HOME, PATH: SYSTEM_PATH.darwin }, encoding: 'utf8' });
-    const must = (...args) => {
-        const result = security(...args);
-        if (result.status !== 0) throw new Error(`security ${args[0]}: ${(result.stderr || '').trim()}`);
-    };
-    if (fs.existsSync(keychain) && security('show-keychain-info', keychain).status !== 0) {
-        security('delete-keychain', keychain);
-        fs.rmSync(keychain, { force: true });
-    }
-    if (!fs.existsSync(keychain)) {
-        fs.mkdirSync(path.dirname(keychain), { recursive: true });
-        must('create-keychain', '-p', 'lithe-sandbox', keychain);
-        must('set-keychain-settings', keychain);
-    }
-    must('list-keychains', '-d', 'user', '-s', keychain);
-    must('default-keychain', '-d', 'user', '-s', keychain);
+// openDirectory is the project a user named with --open (make sandbox open=PATH). make sandbox
+// changes into desktop/ before it starts this script, so both Makefiles pass the directory they
+// were started in as LITHE_SANDBOX_OPEN_BASE: `make sandbox open=.` from the repository root then
+// opens the repository and not the desktop module. A direct call has no such variable and
+// resolves against the directory it is run from; an absolute path is its own answer.
+function openDirectory(open, base = process.env.LITHE_SANDBOX_OPEN_BASE || process.cwd()) {
+    return path.resolve(base, open);
 }
 
 // upstreamProxy is the proxy this machine already reaches the network through, so the sandbox's
@@ -229,7 +223,6 @@ class Sandbox {
     constructor({ dir, info, home, proxy, logFile, trust }) {
         Object.assign(this, { dir, info, home, proxy, logFile, trust });
         this.env = sandboxEnvironment(home, proxy.url);
-        sandboxKeychain(this.env);
         this.child = null;
         this.sessionsBefore = new Set();
     }
@@ -329,6 +322,29 @@ function mentions(file, project) {
     return JSON.stringify(readJSON(file) ?? '').includes(JSON.stringify(project).slice(1, -1));
 }
 
+// sameProject compares two project roots the way a file system does: an absolute path, and on
+// Windows one case.
+function sameProject(a, b) {
+    if (typeof a !== 'string' || typeof b !== 'string' || a === '' || b === '') return false;
+    const normalize = (value) => {
+        const resolved = path.resolve(String(value));
+        return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+    };
+    return normalize(a) === normalize(b);
+}
+
+// openedAt is the time the recent-project list records for the last open of project, in
+// milliseconds, or 0 when it does not name the project. The program writes it when it opens the
+// project, so a value from after a start shows that start opened the project: the list and the
+// workspace session naming the project only say what an earlier session saved, and a start that
+// restores nothing leaves both files as they were.
+function openedAt(file, project) {
+    const entries = readJSON(file);
+    if (!Array.isArray(entries)) return 0;
+    const entry = entries.find((item) => item && sameProject(item.path, project));
+    return entry && Number.isFinite(entry.lastOpenedAt) ? entry.lastOpenedAt : 0;
+}
+
 function problems(log) {
     return log.split('\n').filter((line) => / (WARN|ERROR) /.test(line) && !line.includes('event=log.dropped'));
 }
@@ -364,8 +380,14 @@ async function newUser(sandbox, report) {
     });
     await report.step('after a forced quit, a start without arguments reopens the project', async () => {
         await sandbox.stop();
+        const startedAt = Date.now();
         sandbox.start();
         await waitFor('a second session log', OPEN_DEADLINE_MS, () => sandbox.appLog());
+        // The recent list and the workspace session still naming the project says only what the
+        // first session saved. What the second start writes there itself, the open time of the
+        // project, is what shows it opened the project again rather than stopping at the welcome
+        // screen with both files untouched.
+        await waitFor('the second start to record opening the project', OPEN_DEADLINE_MS, () => openedAt(recent, project) >= startedAt);
         await sleep(3_000);
         if (!sandbox.alive()) throw new Error(`the program exited: ${JSON.stringify(await sandbox.exited)}`);
         if (!mentions(recent, project) || !mentions(session, project)) throw new Error('the project is no longer recent or restored');
@@ -374,7 +396,8 @@ async function newUser(sandbox, report) {
         if (!log.includes('event=app.session.close_missing')) throw new Error('the start did not notice the unfinished previous session');
         const found = problems(log).filter((line) => !line.includes('event=app.session.close_missing'));
         if (found.length > 0) throw new Error(found.join('\n'));
-        return 'the project is kept, and the unfinished session is reported as app.session.close_missing';
+        return `the project is kept and opened again (recent since ${new Date(openedAt(recent, project)).toISOString()}), `
+            + 'and the unfinished session is reported as app.session.close_missing';
     });
     await report.step('nothing was written to the real user data', async () => {
         const real = path.join(dataDirectory(os.homedir()), 'recent-projects-v2.json');
@@ -383,24 +406,36 @@ async function newUser(sandbox, report) {
     });
 }
 
+// Connections are diagnostic only: one mirror may fail while another supplies the index.
+function marketplaceOutcome({ log, entries }) {
+    const failed = log.split('\n').find((line) => MARKETPLACE_OPERATION.test(line) && line.includes('event=app.notification.operation_failed'));
+    if (failed) return { failed };
+    return /(?:^|\s)event=plugin\.marketplace\.ready(?:\s|$)/.test(log) ? { loaded: entries } : null;
+}
+
 async function marketplace(sandbox, report, mode) {
     sandbox.start();
     await waitFor('the session log', OPEN_DEADLINE_MS, () => sandbox.appLog());
     const before = sandbox.requests().length;
-    // Lithe's own log tells whether the Marketplace loaded or why not; the proxy's log shows what
-    // the network did to each request on the way.
-    const outcome = () => {
-        const failed = sandbox.appLog().split('\n').find((line) => line.includes('operation=plugin_marketplace') && line.includes('event=app.notification.operation_failed'));
-        if (failed) return { failed };
-        return sandbox.requests().slice(before).some((entry) => entry.outcome === 'ok') ? { loaded: true } : null;
+    const view = (from) => ({ log: sandbox.appLog(), entries: sandbox.requests().slice(from) });
+    // A broken request that the program never reports must not pass as a load either.
+    const waitForOutcome = async (from, what) => {
+        try {
+            return await waitFor(what, NETWORK_DEADLINE_MS, () => marketplaceOutcome(view(from)));
+        } catch (error) {
+            const { entries } = view(from);
+            const broken = entries.filter((entry) => entry.outcome !== 'ok');
+            if (broken.length > 0) throw new Error(`the network broke ${broken.length} request(s) and Lithe reported no Marketplace failure:\n${summarize(entries)}`);
+            throw error;
+        }
     };
     let result;
     await report.step(`opening the Marketplace with net=${mode}, Lithe loads it or reports why not`, async () => {
         sandbox.handOff([MARKETPLACE_LINK]);
-        result = await waitFor('the Marketplace to load or fail', NETWORK_DEADLINE_MS, outcome);
+        result = await waitForOutcome(before, 'the Marketplace to load or fail');
         if (mode === 'normal' && !result.loaded) throw new Error(result.failed);
         const message = result.failed ? result.failed.replace(/^\S+ /, '').slice(0, 400) : 'loaded';
-        return `${message}\n${summarize(sandbox.requests().slice(before)) || 'requests still open'}`;
+        return `${message}\n${summarize(sandbox.requests().slice(before)) || 'no request answered'}`;
     });
     await report.step(`Lithe keeps running with net=${mode}`, async () => {
         await sleep(3_000);
@@ -417,15 +452,13 @@ async function marketplace(sandbox, report, mode) {
         sandbox.start();
         await waitFor('the session log', OPEN_DEADLINE_MS, () => sandbox.appLog());
         sandbox.handOff([MARKETPLACE_LINK]);
-        const requests = await waitFor('a successful request', NETWORK_DEADLINE_MS, () => {
-            const seen = sandbox.requests().slice(mark).filter((entry) => entry.outcome === 'ok');
-            return seen.length > 0 ? seen : null;
-        });
+        const loaded = await waitForOutcome(mark, 'the Marketplace to load');
+        if (!loaded.loaded) throw new Error(loaded.failed);
         await sleep(3_000);
         if (!sandbox.alive()) throw new Error(`the program exited: ${JSON.stringify(await sandbox.exited)}`);
-        const failed = problems(sandbox.appLog()).filter((line) => line.includes('operation=plugin_marketplace '));
+        const failed = problems(sandbox.appLog()).filter((line) => MARKETPLACE_OPERATION.test(line));
         if (failed.length > 0) throw new Error(failed.join('\n'));
-        return summarize(requests);
+        return summarize(loaded.loaded);
     });
 }
 
@@ -486,7 +519,16 @@ async function run(options) {
         log: (entry) => fs.appendFileSync(logFile, `${JSON.stringify(entry)}\n`),
     });
     fs.mkdirSync(base, { recursive: true });
-    fs.writeFileSync(running, `${JSON.stringify({ pid: process.pid, version: options.version, dir, control: `${proxy.url}${CONTROL_PATH}` }, null, 2)}\n`);
+    // The control address, with the token it needs, goes only into this owner-only file: any
+    // local process that reaches the port has no way to change the sandbox's network without it.
+    try {
+        writePrivateState(running, `${JSON.stringify({
+            pid: process.pid, version: options.version, dir, proxy: proxy.address, control: proxy.controlURL,
+        }, null, 2)}\n`);
+    } catch (error) {
+        await proxy.close();
+        throw error;
+    }
     const sandbox = new Sandbox({ dir, info, home, proxy, logFile, trust: options.trust });
 
     let failed = false;
@@ -502,11 +544,11 @@ async function run(options) {
     console.log(`Lithe sandbox ${options.version}
   program  ${info.program}
   home     ${home}${keep ? ' (kept from the last start)' : ' (empty: no settings, plugins, sign-ins or history)'}
-  network  ${mode}, proxy ${proxy.url}, requests logged to ${logFile}`);
+  network  ${mode}, proxy ${proxy.address}, requests logged to ${logFile}`);
     try {
         if (!scenario) {
             console.log('  switch   make sandbox-net mode=offline   (normal, offline, slow, timeout, flaky)\n');
-            const args = options.open ? [path.resolve(options.open)] : [];
+            const args = options.open ? [openDirectory(options.open)] : [];
             sandbox.start(args, 'inherit');
             const { code, signal } = await sandbox.exited;
             failed = code !== 0 && signal !== 'SIGTERM';
@@ -543,7 +585,8 @@ async function net(options) {
     if (!state || !isProcessAlive(state.pid)) usage('No sandbox is running; start one with make sandbox.');
     const mode = options.positional[0] || options.net;
     if (mode && !isNetworkMode(mode)) usage(`Unknown network mode ${mode}.`);
-    const url = mode ? `${state.control}?mode=${encodeURIComponent(mode)}` : state.control;
+    // state.control carries the token this start needs, so a mode is one more query parameter.
+    const url = mode ? `${state.control}&mode=${encodeURIComponent(mode)}` : state.control;
     const answer = await new Promise((resolve, reject) => {
         http.get(url, (response) => {
             let text = '';
@@ -554,7 +597,21 @@ async function net(options) {
     console.log(`Lithe sandbox ${state.version}: network ${answer.mode}`);
 }
 
-const { command, options } = parse(process.argv.slice(2));
-if (command === 'run') await run(options);
-else if (command === 'net') await net(options);
-else usage();
+// Everything a scenario decides is a function of what the program wrote and what the network
+// did, so sandbox.test.mjs runs the same code against fixtures instead of a packaged preview.
+export { marketplaceOutcome, mentions, openDirectory, openedAt, parse, problems, sameProject };
+
+// A run of the script itself, not an import of it: the command line, then the sandbox it starts.
+const invokedDirectly = (() => {
+    try {
+        return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+    } catch {
+        return false;
+    }
+})();
+if (invokedDirectly) {
+    const { command, options } = parse(process.argv.slice(2));
+    if (command === 'run') await run(options);
+    else if (command === 'net') await net(options);
+    else usage();
+}

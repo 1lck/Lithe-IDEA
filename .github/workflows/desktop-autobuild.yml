@@ -226,6 +226,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    env:
+      # The Core revision the remote server workflow resolved and built the server from. This job
+      # builds its Core from the same commit and package-desktop.sh checks the embedded server
+      # against it, so the server and the client it ships in carry one Core revision.
+      LITHE_CORE_REVISION: ${{ needs.remote-server.outputs.revision }}
 
     steps:
       - name: Check out the pinned source
@@ -233,8 +238,8 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.sha }}
 
-      # package-desktop.sh checks the builds remote-server tested against the pinned core and
-      # embeds them, instead of building the server again on this runner.
+      # package-desktop.sh checks the builds remote-server tested against the core this package
+      # links and embeds them, instead of building the server again on this runner.
       - name: Download the remote server builds
         uses: actions/download-artifact@v8
         with:

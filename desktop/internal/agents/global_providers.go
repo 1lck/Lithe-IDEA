@@ -93,6 +93,24 @@ func (p GlobalProvider) EndpointFor(protocol string) string {
 	return p.BaseURL
 }
 
+// EndpointForProtocol returns the base URL the provider has for protocol itself, empty when it has
+// none: unlike EndpointFor it never falls back to BaseURL. Core reaches a provider over one wire
+// protocol only when that protocol has an endpoint of its own, so a compatibility check uses this.
+func (p GlobalProvider) EndpointForProtocol(protocol string) string {
+	if protocol == "" {
+		return ""
+	}
+	if protocol == p.Protocol {
+		return p.BaseURL
+	}
+	for _, ep := range p.Endpoints {
+		if ep.Protocol == protocol && ep.BaseURL != "" {
+			return ep.BaseURL
+		}
+	}
+	return ""
+}
+
 // wireGlobalProvider strips read-only fields (such as iconPath) before sending to aiProviders.save,
 // which uses deny_unknown_fields.
 type wireGlobalProvider struct {
@@ -211,4 +229,30 @@ func (c *Client) UseGlobalModel(ctx context.Context, agent, providerID, modelID,
 	var out GlobalModelApplied
 	err := c.core.Execute(ctx, "agentProviders.useGlobalModel", params, &out)
 	return out, err
+}
+
+// ActivateGlobalModels activates and deactivates models of one provider from Lithe's global list
+// for one agent through Core (agentProviders.activateGlobalModels): only activated models join the
+// agent's model list, and where the CLI keeps its own list of providers Core also writes them into
+// the CLI's entry of the provider. Key is passed through only to the plugin's edit step and never
+// stored in Core files or logs. Requires a user-origin context; reports whether anything changed.
+func (c *Client) ActivateGlobalModels(ctx context.Context, agent, providerID string, activate, deactivate []string, key string) (bool, error) {
+	params := map[string]any{
+		"agent":      agent,
+		"providerId": providerID,
+	}
+	if len(activate) > 0 {
+		params["activate"] = activate
+	}
+	if len(deactivate) > 0 {
+		params["deactivate"] = deactivate
+	}
+	if key != "" {
+		params["key"] = key
+	}
+	var out struct {
+		Changed bool `json:"changed"`
+	}
+	err := c.core.Execute(ctx, "agentProviders.activateGlobalModels", params, &out)
+	return out.Changed, err
 }

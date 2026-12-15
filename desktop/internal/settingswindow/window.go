@@ -659,12 +659,19 @@ func (w *window) reportMarket(ended bool, kept error) {
 		return
 	}
 	switch {
-	case kept != nil && w.ctrl.opts.MarketplaceError != nil:
-		w.ctrl.opts.MarketplaceError(kept)
+	case kept != nil:
+		if w.ctrl.opts.MarketplaceError != nil {
+			w.ctrl.opts.MarketplaceError(kept)
+		}
 	case w.market.status == marketFailed && w.ctrl.opts.MarketplaceError != nil:
 		w.ctrl.opts.MarketplaceError(w.market.err)
-	case w.market.status == marketReady && len(w.market.snapshot.Index.Rejected) > 0 && w.ctrl.opts.MarketplaceRejected != nil:
-		w.ctrl.opts.MarketplaceRejected(len(w.market.snapshot.Index.Rejected))
+	case w.market.status == marketReady:
+		if n := len(w.market.snapshot.Index.Rejected); n > 0 && w.ctrl.opts.MarketplaceRejected != nil {
+			w.ctrl.opts.MarketplaceRejected(n)
+		}
+		if w.ctrl.opts.MarketplaceReady != nil {
+			w.ctrl.opts.MarketplaceReady()
+		}
 	}
 }
 

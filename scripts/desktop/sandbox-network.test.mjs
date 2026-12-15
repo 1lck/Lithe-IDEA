@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
 import test from 'node:test';
-import { CONTROL_PATH, startFaultProxy } from './sandbox-network.mjs';
+import { CONTROL_PATH, PROXY_USER, startFaultProxy } from './sandbox-network.mjs';
 
 // Every wait in this file ends by this deadline, well before the node:test timeout.
 const DEADLINE_MS = 5_000;
@@ -50,23 +50,36 @@ async function proxy(t, settings) {
     return { proxy: started, entries, logged };
 }
 
+// basic is the credential header this start's address names: the proxy user and the token it
+// generated, which is what the address handed to HTTP_PROXY carries.
+function basic(started, secret = started.token) {
+    return `Basic ${Buffer.from(`${PROXY_USER}:${secret}`).toString('base64')}`;
+}
+
 // throughTunnel asks the proxy for a CONNECT tunnel to the origin and sends one GET through it.
-// It resolves with what happened: the response body, or how the connection ended.
-function throughTunnel(proxyPort, originPort, { onTunnel } = {}) {
+// It resolves with what happened: the response body, or how the connection ended. credential
+// overrides the header, so a test can call as an unauthenticated process of another user would.
+function throughTunnel(started, originPort, { onTunnel, credential = basic(started) } = {}) {
     return new Promise((resolve) => {
-        const socket = net.connect(proxyPort, '127.0.0.1');
+        const socket = net.connect(started.port, '127.0.0.1');
         let received = '';
         let tunneled = false;
-        socket.on('connect', () => socket.write(`CONNECT 127.0.0.1:${originPort} HTTP/1.1\r\nHost: 127.0.0.1:${originPort}\r\n\r\n`));
+        let answered = false;
+        socket.on('connect', () => socket.write(`CONNECT 127.0.0.1:${originPort} HTTP/1.1\r\nHost: 127.0.0.1:${originPort}\r\n`
+            + `${credential ? `Proxy-Authorization: ${credential}\r\n` : ''}\r\n`));
         socket.on('data', (chunk) => {
             received += chunk.toString('latin1');
-            if (!tunneled && received.includes('\r\n\r\n')) {
-                tunneled = true;
-                assert.match(received, /^HTTP\/1\.1 200/);
-                received = '';
-                onTunnel?.(socket);
-                socket.write('GET / HTTP/1.1\r\nHost: origin\r\nConnection: close\r\n\r\n');
+            if (answered || !received.includes('\r\n\r\n')) return;
+            answered = true;
+            const status = /^HTTP\/1\.[01] (\d{3})/.exec(received);
+            if (!status || status[1] !== '200') {
+                resolve({ tunneled: false, status: Number(status?.[1] ?? 0) });
+                return;
             }
+            tunneled = true;
+            received = '';
+            onTunnel?.(socket);
+            socket.write('GET / HTTP/1.1\r\nHost: origin\r\nConnection: close\r\n\r\n');
         });
         socket.on('error', (error) => resolve({ tunneled, error: error.code }));
         socket.on('close', () => {
@@ -76,9 +89,9 @@ function throughTunnel(proxyPort, originPort, { onTunnel } = {}) {
     });
 }
 
-function control(port, query = '') {
+function control(started, query = '') {
     return new Promise((resolve, reject) => {
-        http.get(`http://127.0.0.1:${port}${CONTROL_PATH}${query}`, (response) => {
+        http.get(`${started.controlURL}${query}`, (response) => {
             let text = '';
             response.on('data', (chunk) => { text += chunk; });
             response.on('end', () => resolve({ status: response.statusCode, body: JSON.parse(text) }));
@@ -89,7 +102,7 @@ function control(port, query = '') {
 test('normal mode carries an HTTPS-style tunnel and logs it', { timeout: 10_000 }, async (t) => {
     const originPort = await origin(t);
     const { proxy: started, entries, logged } = await proxy(t);
-    const result = await within(throughTunnel(started.port, originPort), 'tunnel');
+    const result = await within(throughTunnel(started, originPort), 'tunnel');
     assert.equal(result.body, 'hello from origin');
     await logged(1);
     assert.equal(entries.at(-1).outcome, 'ok');
@@ -100,7 +113,7 @@ test('normal mode carries an HTTPS-style tunnel and logs it', { timeout: 10_000 
 test('offline mode resets new connections without a tunnel', { timeout: 10_000 }, async (t) => {
     const originPort = await origin(t);
     const { proxy: started, entries, logged } = await proxy(t, { mode: 'offline' });
-    const result = await within(throughTunnel(started.port, originPort), 'reset');
+    const result = await within(throughTunnel(started, originPort), 'reset');
     await logged(1);
     assert.equal(result.tunneled, false);
     assert.equal(result.body, undefined);
@@ -110,7 +123,7 @@ test('offline mode resets new connections without a tunnel', { timeout: 10_000 }
 test('timeout mode holds a connection unanswered until its hold ends', { timeout: 10_000 }, async (t) => {
     const originPort = await origin(t);
     const { proxy: started, entries, logged } = await proxy(t, { mode: 'timeout', options: { holdMs: 200 } });
-    const result = await within(throughTunnel(started.port, originPort), 'hold');
+    const result = await within(throughTunnel(started, originPort), 'hold');
     await logged(1);
     assert.equal(result.tunneled, false);
     assert.equal(entries.at(-1).outcome, 'held');
@@ -124,7 +137,8 @@ test('timeout mode logs a held connection as soon as the client gives up', { tim
     const socket = net.connect(started.port, '127.0.0.1');
     t.after(() => socket.destroy());
     socket.on('connect', () => {
-        socket.write(`CONNECT 127.0.0.1:${originPort} HTTP/1.1\r\nHost: 127.0.0.1:${originPort}\r\n\r\n`);
+        socket.write(`CONNECT 127.0.0.1:${originPort} HTTP/1.1\r\nHost: 127.0.0.1:${originPort}\r\n`
+            + `Proxy-Authorization: ${basic(started)}\r\n\r\n`);
         socket.end();
     });
     await logged(1);
@@ -136,7 +150,7 @@ test('slow mode waits before connecting and limits the rate', { timeout: 10_000 
     const body = 'x'.repeat(4_000);
     const originPort = await origin(t, body);
     const { proxy: started, entries, logged } = await proxy(t, { mode: 'slow', options: { latencyMs: 150, bytesPerSecond: 20_000 } });
-    const result = await within(throughTunnel(started.port, originPort), 'slow tunnel');
+    const result = await within(throughTunnel(started, originPort), 'slow tunnel');
     await logged(1);
     assert.equal(result.body, body);
     // 150 ms latency, then about 4 KiB of answer at 20 kB/s: never faster than the latency
@@ -149,8 +163,8 @@ test('flaky mode resets the connections its random draw picks', { timeout: 10_00
     const originPort = await origin(t);
     const draws = [0.1, 0.9];
     const { proxy: started, entries, logged } = await proxy(t, { mode: 'flaky', random: () => draws.shift() });
-    const first = await within(throughTunnel(started.port, originPort), 'first');
-    const second = await within(throughTunnel(started.port, originPort), 'second');
+    const first = await within(throughTunnel(started, originPort), 'first');
+    const second = await within(throughTunnel(started, originPort), 'second');
     await logged(2);
     assert.equal(first.tunneled, false);
     assert.equal(second.body, 'hello from origin');
@@ -166,7 +180,7 @@ test('switching to offline cuts an open tunnel; switching back lets new ones thr
     const { proxy: started, entries, logged } = await proxy(t);
     let opened;
     const tunneled = new Promise((resolve) => { opened = resolve; });
-    const cut = throughTunnel(started.port, silent.address().port, { onTunnel: opened });
+    const cut = throughTunnel(started, silent.address().port, { onTunnel: opened });
     await within(tunneled, 'open tunnel');
     started.setMode('offline');
     const result = await within(cut, 'cut');
@@ -174,7 +188,7 @@ test('switching to offline cuts an open tunnel; switching back lets new ones thr
     await logged(1);
     assert.ok(entries.some((entry) => entry.outcome === 'cut'));
     started.setMode('normal');
-    const after = await within(throughTunnel(started.port, originPort), 'after recovery');
+    const after = await within(throughTunnel(started, originPort), 'after recovery');
     assert.equal(after.body, 'hello from origin');
     await logged(2);
     assert.deepEqual(entries.filter((entry) => entry.event === 'mode').map((entry) => entry.mode), ['offline', 'normal']);
@@ -182,10 +196,10 @@ test('switching to offline cuts an open tunnel; switching back lets new ones thr
 
 test('the control address reports and changes the mode and rejects unknown ones', { timeout: 10_000 }, async (t) => {
     const { proxy: started } = await proxy(t);
-    assert.deepEqual(await within(control(started.port), 'read'), { status: 200, body: { mode: 'normal' } });
-    assert.deepEqual(await within(control(started.port, '?mode=offline'), 'set'), { status: 200, body: { mode: 'offline' } });
+    assert.deepEqual(await within(control(started), 'read'), { status: 200, body: { mode: 'normal' } });
+    assert.deepEqual(await within(control(started, '&mode=offline'), 'set'), { status: 200, body: { mode: 'offline' } });
     assert.equal(started.mode(), 'offline');
-    const rejected = await within(control(started.port, '?mode=nowhere'), 'reject');
+    const rejected = await within(control(started, '&mode=nowhere'), 'reject');
     assert.equal(rejected.status, 400);
     assert.equal(started.mode(), 'offline');
 });
@@ -194,7 +208,7 @@ test('connections go on through an upstream proxy', { timeout: 10_000 }, async (
     const originPort = await origin(t);
     const { proxy: upstream, entries: upstreamEntries, logged } = await proxy(t);
     const { proxy: started } = await proxy(t, { upstream: upstream.url });
-    const result = await within(throughTunnel(started.port, originPort), 'chained tunnel');
+    const result = await within(throughTunnel(started, originPort), 'chained tunnel');
     assert.equal(result.body, 'hello from origin');
     await logged(1);
     assert.equal(upstreamEntries.at(-1).method, 'CONNECT');
@@ -205,7 +219,10 @@ test('plain http requests are forwarded and refused by mode', { timeout: 10_000 
     const originPort = await origin(t);
     const { proxy: started, entries, logged } = await proxy(t);
     const get = () => new Promise((resolve) => {
-        const request = http.request({ host: '127.0.0.1', port: started.port, path: `http://127.0.0.1:${originPort}/x`, agent: false });
+        const request = http.request({
+            host: '127.0.0.1', port: started.port, path: `http://127.0.0.1:${originPort}/x`, agent: false,
+            headers: { 'proxy-authorization': basic(started) },
+        });
         request.on('response', (response) => {
             let text = '';
             response.on('data', (chunk) => { text += chunk; });
@@ -224,4 +241,67 @@ test('plain http requests are forwarded and refused by mode', { timeout: 10_000 
 
 test('an unknown starting mode is rejected', async () => {
     await assert.rejects(startFaultProxy({ mode: 'nowhere' }), /unknown network mode/);
+});
+
+// A process of another local user reaches the port but does not know the token of this start: it
+// gets no tunnel and therefore no connection through the developer's upstream proxy.
+test('a caller without the proxy credential is refused and reaches no upstream', { timeout: 10_000 }, async (t) => {
+    const originPort = await origin(t);
+    const { proxy: upstream, entries: upstreamEntries } = await proxy(t);
+    const { proxy: started, entries, logged } = await proxy(t, { upstream: upstream.url });
+    for (const credential of [null, 'Basic ' + Buffer.from('sandbox:another-start').toString('base64')]) {
+        const result = await within(throughTunnel(started, originPort, { credential }), 'refused caller');
+        assert.equal(result.tunneled, false);
+        assert.equal(result.status, 407);
+        assert.equal(result.body, undefined);
+        await logged(1);
+        assert.equal(entries.at(-1).outcome, 'unauthorized');
+    }
+    // The upstream proxy was never asked for a connection, so the developer's own credentials
+    // were never spent on behalf of that caller.
+    assert.deepEqual(upstreamEntries.filter((entry) => entry.outcome), []);
+});
+
+// The catalog and its downloads go through the proxy with the credential the environment names,
+// and every request a client makes without one is answered and logged as unauthorized.
+test('plain http requests need the credential too', { timeout: 10_000 }, async (t) => {
+    const originPort = await origin(t);
+    const { proxy: started, entries, logged } = await proxy(t);
+    const get = (headers) => new Promise((resolve) => {
+        const request = http.request({
+            host: '127.0.0.1', port: started.port, path: `http://127.0.0.1:${originPort}/x`, agent: false, headers,
+        });
+        request.on('response', (response) => {
+            response.resume();
+            response.on('end', () => resolve({ status: response.statusCode }));
+        });
+        request.on('error', (error) => resolve({ error: error.code }));
+        request.end();
+    });
+    assert.deepEqual(await within(get({}), 'anonymous'), { status: 407 });
+    assert.deepEqual(await within(get({ 'proxy-authorization': basic(started) }), 'authenticated'), { status: 200 });
+    await logged(2);
+    assert.deepEqual(entries.filter((entry) => entry.outcome).map((entry) => entry.outcome), ['unauthorized', 'ok']);
+});
+
+// The control address is reachable only with the token of this start; a local process that finds
+// the port cannot take the preview offline.
+test('the control address needs the token of this start', { timeout: 10_000 }, async (t) => {
+    const { proxy: started } = await proxy(t);
+    const ask = (url) => new Promise((resolve, reject) => {
+        http.get(url, (response) => {
+            let text = '';
+            response.on('data', (chunk) => { text += chunk; });
+            response.on('end', () => resolve({ status: response.statusCode, body: JSON.parse(text) }));
+        }).on('error', reject);
+    });
+    const anonymous = await within(ask(`${started.control}?mode=offline`), 'anonymous');
+    assert.equal(anonymous.status, 403);
+    const wrong = await within(ask(`${started.control}?token=another-start`), 'wrong token');
+    assert.equal(wrong.status, 403);
+    assert.equal(started.mode(), 'normal');
+    // The address the launcher wrote down is the one that works.
+    assert.equal(started.controlURL, `${started.control}?token=${started.controlToken}`);
+    assert.deepEqual(await within(control(started, '&mode=offline'), 'authenticated'), { status: 200, body: { mode: 'offline' } });
+    assert.equal(started.mode(), 'offline');
 });

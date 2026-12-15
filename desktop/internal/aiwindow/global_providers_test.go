@@ -2,7 +2,11 @@ package aiwindow
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +24,62 @@ type fakeGlobalProviders struct {
 	providers   []agents.GlobalProvider
 	usedModels  []usedGlobalModelCall
 	useModelErr error
+	activated   []activatedGlobalModelCall
+	// agents is the Core the window reads an agent's activated models from: ActivateGlobalModels
+	// writes into it as Core writes into models.json, so a test reads a tick back from the window.
+	agents *fakeSource
+}
+
+// activatedGlobalModelCall is one activation of global provider models for an agent, as the
+// window asked Core for it.
+type activatedGlobalModelCall struct {
+	agent, providerID      string
+	activated, deactivated []string
+	key                    string
+}
+
+// ActivateGlobalModels records the activation and, as Core keeps it in models.json, puts the
+// models of providerID the agent just activated into its list and takes the deactivated ones out,
+// sorted and without duplicates.
+func (f *fakeGlobalProviders) ActivateGlobalModels(ctx context.Context, agent, providerID string, activate, deactivate []string, key string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.activated = append(f.activated, activatedGlobalModelCall{
+		agent: agent, providerID: providerID,
+		activated: slices.Clone(activate), deactivated: slices.Clone(deactivate), key: key,
+	})
+	if f.agents == nil {
+		return true, nil
+	}
+	f.agents.mu.Lock()
+	defer f.agents.mu.Unlock()
+	for i := range f.agents.providers.Agents {
+		a := &f.agents.providers.Agents[i]
+		if a.Agent != agent {
+			continue
+		}
+		active := slices.Clone(a.ActiveGlobalModels)
+		for _, id := range activate {
+			active = append(active, globalModelKey(providerID, id))
+		}
+		for _, id := range deactivate {
+			gone := globalModelKey(providerID, id)
+			active = slices.DeleteFunc(active, func(k string) bool { return k == gone })
+		}
+		slices.Sort(active)
+		active = slices.Compact(active)
+		changed := !slices.Equal(active, a.ActiveGlobalModels)
+		a.ActiveGlobalModels = active
+		return changed, nil
+	}
+	return false, nil
+}
+
+// activations returns the activations asked for so far.
+func (f *fakeGlobalProviders) activations() []activatedGlobalModelCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.activated)
 }
 
 type usedGlobalModelCall struct {
@@ -117,6 +177,72 @@ func (f *fakeGlobalProviders) UseGlobalModel(ctx context.Context, agent, provide
 	return agents.GlobalModelApplied{Changed: true, ProviderID: providerID, ModelID: modelID, Wire: agents.WireProtocolResponses}, nil
 }
 
+type failingIconSource struct {
+	*fakeGlobalProviders
+	cancel           context.CancelFunc
+	iconBeforeCommit *agents.GlobalIcon
+	rollbackLive     bool
+}
+
+func (s *failingIconSource) SetGlobalProviderIcon(ctx context.Context, id string, data []byte) ([]agents.GlobalProvider, error) {
+	s.iconBeforeCommit = s.providers[0].Icon
+	s.cancel()
+	return nil, ctx.Err()
+}
+
+func (s *failingIconSource) SaveGlobalProvider(ctx context.Context, p agents.GlobalProvider, previousID string) ([]agents.GlobalProvider, error) {
+	if s.iconBeforeCommit != nil {
+		_, bounded := ctx.Deadline()
+		s.rollbackLive = bounded && ctx.Err() == nil
+	}
+	return s.fakeGlobalProviders.SaveGlobalProvider(ctx, p, previousID)
+}
+
+func TestGlobalProviderSaveIconFailureRestoresWithFreshContext(t *testing.T) {
+	for _, clear := range []bool{false, true} {
+		t.Run(fmt.Sprintf("clear=%t", clear), func(t *testing.T) {
+			w, gp, keys, _ := newGlobalProvidersWindow(t, i18n.English, false, sampleGlobalProviders())
+			m := w.model
+			m.openEditGlobalProvider("lithe-relay")
+			settle(t, m)
+			before, ok, err := keys.Get(t.Context(), "lithe-relay", "primary")
+			if err != nil || !ok {
+				t.Fatalf("missing fixture: %v", err)
+			}
+			ctx, cancel := context.WithCancel(m.ctx)
+			defer cancel()
+			m.ctx = ctx
+			src := &failingIconSource{fakeGlobalProviders: gp, cancel: cancel}
+			m.opts.GlobalProviders = src
+			d := &m.globalProviders.edit
+			d.name = "Changed"
+			d.accounts[0].dirty, d.accounts[0].secret = true, "synthetic-edit"
+			d.clearIcon = clear
+			if !clear {
+				d.pendingIconBytes = []byte("synthetic-icon")
+				d.icon = &agents.GlobalIcon{Kind: "file", Format: "png"}
+			}
+			m.saveGlobalProviderDialog()
+			settle(t, m)
+			if src.iconBeforeCommit == nil || src.iconBeforeCommit.Name != "sparkles" || !src.rollbackLive || gp.providers[0].Name != "Lithe Relay" {
+				t.Fatalf("premature icon commit or failed rollback: icon=%v live=%v", src.iconBeforeCommit, src.rollbackLive)
+			}
+			if got, ok, err := keys.Get(t.Context(), "lithe-relay", "primary"); err != nil || !ok || got != before {
+				t.Fatalf("key not restored: %v", err)
+			}
+		})
+	}
+}
+
+func TestGlobalProviderProbeSnapshotOwnsEndpoints(t *testing.T) {
+	d := globalProviderDialog{protocol: agents.WireProtocolResponses, baseURLs: map[string]string{agents.WireProtocolResponses: "https://fixture.invalid"}}
+	snap := d.probeSnapshot()
+	d.baseURLs[agents.WireProtocolAnthropicMessages] = "https://later.invalid"
+	if globalModelEndpoint(snap.baseURLs, snap.protocol, agents.WireProtocolAnthropicMessages) != "" {
+		t.Fatal("a later edit changed the protocol detection snapshot")
+	}
+}
+
 func boolPtr(v bool) *bool { return &v }
 
 func sampleGlobalProviders() []agents.GlobalProvider {
@@ -167,7 +293,7 @@ func sampleGlobalProviders() []agents.GlobalProvider {
 func newGlobalProvidersWindow(t *testing.T, lang i18n.Language, dark bool, list []agents.GlobalProvider) (*window, *fakeGlobalProviders, *credentials.ProviderKeyStore, *string) {
 	t.Helper()
 	source := newFakeSource()
-	gp := &fakeGlobalProviders{providers: list}
+	gp := &fakeGlobalProviders{providers: list, agents: source}
 	keyStore := credentials.NewProviderKeyStore(filepath.Join(t.TempDir(), "ai-provider-keys.json"), nil, credentials.ProviderKeyStorageFile)
 	_ = keyStore.Set(context.Background(), "lithe-relay", "primary", "sk-user-demo-secret-aszY")
 	_ = keyStore.Set(context.Background(), "multi-key-relay", "a1", "sk-team-one-1111")
@@ -341,5 +467,117 @@ func TestGlobalProvidersSearchModelFiltersAndDuplicate(t *testing.T) {
 	settle(t, m)
 	if len(gp.providers) != 4 {
 		t.Fatalf("providers after duplicate save = %d, want 4", len(gp.providers))
+	}
+}
+
+// A key the secret store refuses changes nothing: the provider list keeps the entry it had and
+// every stored key keeps its value, for a new provider and for a rename alike.
+func TestGlobalProviderSaveRefusesAnUnstorableKeyBeforeAnyWrite(t *testing.T) {
+	ctx := context.Background()
+	w, gp, keyStore, _ := newGlobalProvidersWindow(t, i18n.English, false, sampleGlobalProviders())
+	m := w.model
+	tooLong := strings.Repeat("k", credentials.MaxSecretBytes+1)
+
+	// Adding a provider with a key the store cannot hold leaves the list alone.
+	m.openNewGlobalProvider()
+	m.globalProviders.edit.name = "Huge Key Relay"
+	m.globalProviders.edit.setCurrentURL("https://relay.example.dev/v1")
+	m.globalProviders.edit.newKey = tooLong
+	m.saveGlobalProviderDialog()
+	settle(t, m)
+	if got := m.globalProviders.edit.problem; got != "desktop.aiWindow.globalProviders.problem.keyTooLarge" {
+		t.Fatalf("problem = %q, want the refused key", got)
+	}
+	if len(gp.providers) != 3 {
+		t.Fatalf("providers after the refused create = %d, want 3", len(gp.providers))
+	}
+	if _, ok, err := keyStore.Get(ctx, "huge-key-relay", "primary"); err != nil || ok {
+		t.Fatalf("key of the refused provider = (ok=%v, err=%v), want none", ok, err)
+	}
+
+	// Renaming a provider while typing a key the store cannot hold keeps both its ID and key.
+	before, ok, err := keyStore.Get(ctx, "lithe-relay", "primary")
+	if err != nil || !ok {
+		t.Fatalf("stored key before the rename = (%v, %v)", ok, err)
+	}
+	m.closeGlobalProviderDialog()
+	m.openEditGlobalProvider("lithe-relay")
+	settle(t, m)
+	m.globalProviders.edit.name = "Renamed Relay"
+	m.globalProviders.edit.id = "renamed-relay"
+	m.globalProviders.edit.accounts[0].secret = tooLong
+	m.globalProviders.edit.accounts[0].dirty = true
+	m.saveGlobalProviderDialog()
+	settle(t, m)
+	if got := m.globalProviders.edit.problem; got != "desktop.aiWindow.globalProviders.problem.keyTooLarge" {
+		t.Fatalf("problem after the refused rename = %q, want the refused key", got)
+	}
+	for _, p := range gp.providers {
+		if p.ID == "renamed-relay" {
+			t.Fatalf("the refused rename saved the provider under %q", p.ID)
+		}
+	}
+	if after, ok, err := keyStore.Get(ctx, "lithe-relay", "primary"); err != nil || !ok || after != before {
+		t.Fatalf("key after the refused rename = (%v, %v, equal=%v), want the value it had", ok, err, after == before)
+	}
+}
+
+// Testing a model whose protocol endpoint the user cleared sends nothing: the active tab's
+// endpoint may belong to another operator, and this protocol's key must not reach it.
+func TestGlobalProviderModelTestRefusesAModelWithoutItsEndpoint(t *testing.T) {
+	var mu sync.Mutex
+	var sent []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		sent = append(sent, r.URL.Path+"|"+r.Header.Get("Authorization")+"|"+r.Header.Get("x-api-key"))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"output":[{"type":"message","content":[{"type":"output_text","text":"OK"}]}]}`)
+	}))
+	defer srv.Close()
+
+	providers := []agents.GlobalProvider{{
+		ID:       "two-operators",
+		Name:     "Two Operators",
+		BaseURL:  srv.URL + "/v1",
+		Protocol: agents.WireProtocolChatCompletions,
+		Enabled:  boolPtr(true),
+		Endpoints: []agents.GlobalEndpoint{
+			{Protocol: agents.WireProtocolAnthropicMessages, BaseURL: srv.URL + "/anthropic"},
+		},
+		Accounts: []agents.GlobalAccount{
+			{ID: "openai", Protocol: agents.WireProtocolChatCompletions},
+			{ID: "anthropic", Protocol: agents.WireProtocolAnthropicMessages},
+		},
+		ActiveAccount: "openai",
+		Models: []agents.GlobalModel{
+			{ID: "claude-sonnet-4-5", Protocol: agents.WireProtocolAnthropicMessages, Selected: true},
+		},
+	}}
+	w, _, keyStore, _ := newGlobalProvidersWindow(t, i18n.English, false, providers)
+	ctx := context.Background()
+	if err := keyStore.Set(ctx, "two-operators", "openai", "sk-chat-primary-1111"); err != nil {
+		t.Fatal(err)
+	}
+	if err := keyStore.Set(ctx, "two-operators", "anthropic", "sk-anthropic-only-2222"); err != nil {
+		t.Fatal(err)
+	}
+	m := w.model
+	m.openEditGlobalProvider("two-operators")
+	settle(t, m)
+
+	// The user clears the endpoint of the model's protocol.
+	m.globalProviders.edit.baseURLs[agents.WireProtocolAnthropicMessages] = ""
+	m.testGlobalProviderModels(true)
+	settle(t, m)
+
+	if got := m.globalProviders.edit.problem; got != "desktop.aiWindow.globalProviders.problem.endpointRequired" {
+		t.Fatalf("problem = %q, want the missing protocol endpoint", got)
+	}
+	mu.Lock()
+	requests := append([]string(nil), sent...)
+	mu.Unlock()
+	if len(requests) != 0 {
+		t.Fatalf("the test sent %v, want no request at the primary endpoint", requests)
 	}
 }

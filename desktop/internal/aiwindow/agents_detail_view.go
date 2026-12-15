@@ -138,7 +138,7 @@ func (w *window) detailText(value string) {
 // takes it from the row, not from the user.
 func (w *window) detailValues(agent Agent, owner agents.ProvidersAgent, folded []string) {
 	p := &w.pal
-	for _, spec := range agentFieldSpecsWithGlobals(owner, w.model.globalProviders.providers) {
+	for _, spec := range agentFieldSpecs(owner) {
 		control := spec.kind == fieldMenu && slices.Contains(folded, spec.op)
 		if spec.value == "" && !control {
 			continue

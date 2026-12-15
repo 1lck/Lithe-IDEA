@@ -13,13 +13,14 @@ import (
 func settingItem(agent, id string) string { return agent + "\x00setting\x00" + id }
 
 // applyAgentSetting sends a plugin-declared agent-specific setting change through Core
-// (agentProviders.apply {op: "setSetting"}).
-func (m *Model) applyAgentSetting(agent, settingID, value string) {
-	m.applyProvider(agent, settingItem(agent, settingID), agents.ProviderChange{
+// (agentProviders.apply {op: "setSetting"}) and runs written once Core took it. Value is a pointer
+// so that a setting the user empties still sends "value":"".
+func (m *Model) applyAgentSetting(agent, settingID, value string, written func()) {
+	m.applyProviderDone(agent, settingItem(agent, settingID), agents.ProviderChange{
 		Op:    agents.ProviderOpSetSetting,
 		ID:    settingID,
-		Value: value,
-	})
+		Value: &value,
+	}, written)
 }
 
 // detailGlobalDrift warns when the CLI's active provider endpoint differs from Lithe's global
@@ -81,7 +82,7 @@ func (w *window) detailAgentSettings(agent Agent, owner agents.ProvidersAgent) {
 								next = "true"
 							}
 							key, id := agent.Key, s.ID
-							ui.After(func() { m.applyAgentSetting(key, id, next) })
+							ui.After(func() { m.applyAgentSetting(key, id, next, nil) })
 						}
 					case agents.AgentSettingSelect:
 						val := s.Value
@@ -103,7 +104,7 @@ func (w *window) detailAgentSettings(agent Agent, owner agents.ProvidersAgent) {
 						ui.Part("select")
 						if ui.Select(&val, ids, labelOf).Width(180).Shrink(1).Disabled(!editable || busy).Changed() {
 							key, id, next := agent.Key, s.ID, val
-							ui.After(func() { m.applyAgentSetting(key, id, next) })
+							ui.After(func() { m.applyAgentSetting(key, id, next, nil) })
 						}
 					default:
 						if m.agentsUI.settingTexts == nil {
@@ -121,10 +122,13 @@ func (w *window) detailAgentSettings(agent Agent, owner agents.ProvidersAgent) {
 						if editable && strings.TrimSpace(draft) != s.Value {
 							ui.Part("save")
 							if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.save"), gfx.Icon{}, buttonAction, busy) {
-								key, id, next := agent.Key, s.ID, draft
+								key, id, next, saved := agent.Key, s.ID, draft, item
 								ui.After(func() {
-									delete(m.agentsUI.settingTexts, item)
-									m.applyAgentSetting(key, id, next)
+									// The draft stays editable until Core takes it, so a refused
+									// value can be shortened rather than lost.
+									m.applyAgentSetting(key, id, next, func() {
+										delete(m.agentsUI.settingTexts, saved)
+									})
 								})
 							}
 						}

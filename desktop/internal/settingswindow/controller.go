@@ -435,6 +435,7 @@ type Options struct {
 	// after the window has discarded its result.
 	MarketplaceError    func(error)
 	MarketplaceRejected func(int)
+	MarketplaceReady    func()
 	// MarketplaceResized persists a completed splitter gesture or keyboard step.
 	MarketplaceResized func(float32)
 	// WindowLeft keeps how the user left the window, for Values.Window of the next one. It
