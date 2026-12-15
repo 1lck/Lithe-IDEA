@@ -377,16 +377,16 @@ func (a *App) runCommon(p *project, w commonWrite, mode core.CheckoutMode) {
 			if candidateRoot, rootErr := w.rootOf(w.plan.Steps[0].Repository); rootErr == nil {
 				smartRoot = candidateRoot
 				beforeStashOID, beforeStashKnown, preStashErr = readTopStashOID(ctx, kernel, smartRoot)
-			}
+			} // log-exempt: reported：同次操作已在 runCommonSteps 中校验并上报仓库路径解析失败。
 		}
 		w := runCommonSteps(ctx, kernel, snapshot, w, mode)
 		var targetSession savedEditorSession
 		var hasTarget bool
 		var targetErr error
-		if w.failed == "" && switchesBranch && transition.track && projectRepoRoot != "" {
+		if w.failed == "" && w.operation == core.WorkspaceBranchCheckout && transition.track && projectRepoRoot != "" {
 			if st, stErr := kernel.GitStatus(core.WithQueryCategory(core.AutomaticRefresh(ctx), core.GitQueryReload), projectRepoRoot); stErr == nil {
 				targetSession, hasTarget, targetErr = transition.loadTarget(ctx, st.Branch)
-			}
+			} // log-exempt: reported：commonWritten 随后触发状态重载并在那里上报 GitStatus 故障。
 		}
 		var smartFailure *smartCheckoutOutcome
 		if w.failed != "" && len(w.done) == 0 && mode == core.CheckoutSmart {
@@ -399,12 +399,12 @@ func (a *App) runCommon(p *project, w commonWrite, mode core.CheckoutMode) {
 					from = fromBranch
 				} else if st, stErr := kernel.GitStatus(core.AutomaticRefresh(ctx), failedRoot); stErr == nil {
 					from = st.Branch
-				}
+				} // log-exempt: reported：inspectSmartCheckoutFailure 会再次查询并报告 GitStatus 失败。
 				outcome := inspectSmartCheckoutFailure(ctx, kernel, p, failedRoot, w.reference, from, beforeStashOID, beforeStashKnown, w.err, remoteWorkspace, failedRoot == projectRepoRoot, transition)
 				if outcome.recoverable {
 					smartFailure = &outcome
 				}
-			}
+			} // log-exempt: reported：w.err 已通过 operationFailed 和错误通知上报。
 		}
 		return func(a *App) {
 			a.logBranchContextErrors(ctxLoadErr, ctxSaveErr, targetErr)

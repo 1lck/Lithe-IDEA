@@ -587,3 +587,199 @@ func TestSmartCheckoutRestoreConflictDialogEndToEnd(t *testing.T) {
 		})
 	})
 }
+
+func TestBranchContextSkipsSymlinksAndTraversalWithoutErrorToast(t *testing.T) {
+	outside := t.TempDir()
+	secretPath := filepath.Join(outside, "secret.txt")
+	if err := os.WriteFile(secretPath, []byte("outside secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	prefsDir := t.TempDir()
+	dir := newTestRepository(t)
+	gitRun(t, dir, "checkout", "-b", "feature")
+	if err := os.WriteFile(filepath.Join(dir, "keep.txt"), []byte("keep\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secretPath, filepath.Join(dir, "sym_file.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "sym_dir")); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "add", "keep.txt", "sym_file.txt", "sym_dir")
+	gitRun(t, dir, "commit", "-m", "feature files with symlinks")
+	gitRun(t, dir, "checkout", "main")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	prefs := store.At(prefsDir)
+	_, saveErr := writeBranchContext(ctx, prefs, dir, "feature", savedEditorSession{
+		Groups: []savedEditorGroup{{
+			ID:       "group-1",
+			Selected: "sym_file.txt",
+			Files: []savedEditorFile{
+				{Path: "sym_file.txt"},
+				{Path: "sym_dir/secret.txt"},
+				{Path: "../outside.txt"},
+				{Path: "missing.txt"},
+				{Path: "keep.txt"},
+			},
+		}},
+	}, true, time.Unix(2000, 0), nextBranchContextSeq())
+	if saveErr != nil {
+		t.Fatalf("writeBranchContext: %v", saveErr)
+	}
+
+	h := newSessionHarness(t, prefsDir, func(o *Options) { o.Kernel = &gitKernel{Client: core.NewClient()} })
+	h.open(dir)
+	h.settle()
+	p := h.app.project
+
+	h.click(center(h.hitLabeled(h.app.text.Title.BranchMenu)))
+	h.await("branch popup loaded", func() bool {
+		return h.app.branch.open && h.app.branch.loaded && !h.app.branch.loading
+	})
+	h.settle()
+	h.click(center(h.branchRow("feature")))
+	h.click(center(h.popupHit(h.app.text.Branch.Checkout)))
+	h.await("switched to feature and opened keep.txt", func() bool {
+		return p.git.branch() == "feature" && p.docs.byPath(filepath.Join(dir, "keep.txt")) != nil
+	})
+	h.settleTabs()
+
+	for _, forbidden := range []string{
+		filepath.Join(dir, "sym_file.txt"),
+		filepath.Join(dir, "sym_dir", "secret.txt"),
+		secretPath,
+		filepath.Clean(filepath.Join(dir, "..", "outside.txt")),
+	} {
+		if p.docs.byPath(forbidden) != nil {
+			t.Fatalf("forbidden symlink/traversal path %q was opened", forbidden)
+		}
+	}
+	for _, notice := range h.app.notifications.list {
+		if notice.kind == ui.ToastError || notice.kind == ui.ToastWarning {
+			t.Fatalf("unexpected error/warning toast when filtering symlinks: %+v", notice)
+		}
+	}
+}
+
+func TestStandaloneStagedMarkersShowBannerAndResolveWhenOperationKindEmpty(t *testing.T) {
+	dir := makeConflictingSmartCheckoutRepo(t, "other")
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openBranches(dir)
+
+	h.click(center(h.branchRow("other")))
+	h.clickNamed(h.app.text.Branch.Checkout)
+	h.clickNamed(h.app.text.Branch.SmartCheckout)
+	h.await("restore failure dialog opened", func() bool {
+		return p.git.branch() == "other" && h.app.branch.dialog == branchDialogRestoreFailure
+	})
+	h.clickNamed(h.shared("desktop.branch.restoreFailure.openCommit"))
+	h.await("standalone conflict banner shown", func() bool {
+		return h.app.branch.dialog == branchDialogNone && p.historyOperationShown()
+	})
+
+	// Externally stage the file while it still contains conflict markers (leaves operation.Kind == "" and ConflictedPaths empty, only markerPaths non-empty).
+	gitRun(t, dir, "add", "changed.txt")
+	h.app.reloadGit(p)
+	h.await("staged markerPaths retained without operation kind", func() bool {
+		return p.gitHistory.operation.Kind == "" &&
+			len(p.gitHistory.operation.ConflictedPaths) == 0 &&
+			slices.Equal(p.gitHistory.markerPaths, []string{"changed.txt"})
+	})
+	h.settle()
+	if !p.historyOperationShown() {
+		t.Fatal("expected Commit banner to remain visible when only staged conflict markers exist")
+	}
+	if !h.shows(h.shared("desktop.gitConflicts.unresolvedTitle")) {
+		t.Fatal("expected standalone unresolved conflicts title when only markerPaths exist")
+	}
+
+	h.clickNamed(h.shared("desktop.gitConflicts.resolve"))
+	h.await("conflict dialog opened on staged markers tab", func() bool {
+		return p.gitHistory.conflicts.open && p.gitHistory.conflicts.staged
+	})
+	if !h.shows("changed.txt") {
+		t.Fatal("expected changed.txt listed in staged markers tab")
+	}
+}
+
+func TestCheckoutAndRebaseSavesAndRestoresBranchContext(t *testing.T) {
+	prefsDir := t.TempDir()
+	dir := newTestRepository(t)
+	gitRun(t, dir, "checkout", "--", "changed.txt")
+	if err := os.WriteFile(filepath.Join(dir, "main_ctx.txt"), []byte("main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "add", "main_ctx.txt")
+	gitRun(t, dir, "commit", "-m", "main commit")
+
+	gitRun(t, dir, "checkout", "-b", "topic")
+	if err := os.WriteFile(filepath.Join(dir, "topic_ctx.txt"), []byte("topic\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "add", "topic_ctx.txt")
+	gitRun(t, dir, "commit", "-m", "topic commit")
+	gitRun(t, dir, "checkout", "main")
+
+	h := newSessionHarness(t, prefsDir, func(o *Options) { o.Kernel = &gitKernel{Client: core.NewClient()} })
+	h.open(dir)
+	h.settle()
+	p := h.app.project
+
+	_ = openEditorFileWithCaretAndScroll(t, h, p, "main_ctx.txt", 0, 3, 0)
+	h.click(center(h.hitLabeled(h.app.text.Title.BranchMenu)))
+	h.await("branch popup loaded", func() bool {
+		return h.app.branch.open && h.app.branch.loaded && !h.app.branch.loading
+	})
+	h.settle()
+	h.click(center(h.branchRow("topic")))
+	h.click(center(h.popupHit(h.app.text.Branch.Checkout)))
+	h.await("switched to topic", func() bool { return p.git.branch() == "topic" })
+	h.settleTabs()
+
+	for _, doc := range slices.Clone(p.docs.list) {
+		h.app.removeDocument(p, doc)
+	}
+	_ = openEditorFileWithCaretAndScroll(t, h, p, "topic_ctx.txt", 0, 1, 0)
+
+	h.click(center(h.hitLabeled(h.app.text.Title.BranchMenu)))
+	h.await("branch popup loaded", func() bool {
+		return h.app.branch.open && h.app.branch.loaded && !h.app.branch.loading
+	})
+	h.settle()
+	h.click(center(h.branchRow("main")))
+	h.click(center(h.popupHit(h.app.text.Branch.Checkout)))
+	h.await("switched back to main", func() bool {
+		return p.git.branch() == "main" &&
+			p.docs.byPath(filepath.Join(dir, "main_ctx.txt")) != nil &&
+			p.docs.byPath(filepath.Join(dir, "topic_ctx.txt")) == nil
+	})
+	h.settleTabs()
+
+	// Checkout and Rebase "topic" onto current branch "main" via Git Log ref menu:
+	// should save "main" context and restore "topic" context cleanly.
+	h.app.layout.gitTab = gitTabLog
+	if !h.app.chrome.isOpen(catalogIndex[itemGit]) {
+		h.click(center(h.button(itemGit)))
+	}
+	h.await("git log references loaded", func() bool {
+		return p.log.started && slices.ContainsFunc(h.app.logView.refItems, func(r logRefRow) bool { return r.kind == logRefReference && r.short == "topic" })
+	})
+	h.settle()
+	h.logRefMenu("topic")
+	h.click(center(h.popupHit(h.shared("native.checkoutAndRebaseOntoCurrentBranch"))))
+	h.settle()
+	h.click(center(h.popupHit(h.shared("native.checkoutAndRebase"))))
+	h.await("checked out and rebased topic restoring topic_ctx.txt", func() bool {
+		return p.git.branch() == "topic" &&
+			p.docs.byPath(filepath.Join(dir, "topic_ctx.txt")) != nil &&
+			p.docs.byPath(filepath.Join(dir, "main_ctx.txt")) == nil
+	})
+	var stored map[string]map[string]savedEditorSession
+	if found, err := store.At(prefsDir).Load(branchContextFile, &stored); err != nil || !found || len(stored[dir]["main"].Groups) == 0 {
+		t.Fatalf("expected departing main branch context persisted on checkoutAndRebase, got %+v (err=%v)", stored, err)
+	}
+}

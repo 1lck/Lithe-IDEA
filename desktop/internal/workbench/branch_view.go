@@ -963,13 +963,13 @@ func (a *App) drawBranchRestoreFailureDialog(p *project) {
 			if ui.Button(i18n.Shared(lang, "desktop.branch.restoreFailure.openCommit")).Outline().Clicked() {
 				ui.After(func() { a.openRestoreFailureCommit(p) })
 			}
-			if rf.stashRef != "" || rf.stashOID != "" {
+			if (rf.stashRef != "" || rf.stashOID != "") && rf.root == p.git.repositoryRoot(p.root) {
 				if ui.Button(i18n.Shared(lang, "desktop.branch.restoreFailure.viewStashes")).Outline().Clicked() {
 					ui.After(func() { a.openRestoreFailureStashes(p) })
 				}
 			}
 		}
-		if len(rf.conflictedPaths) > 0 && p.remote == nil {
+		if (len(rf.conflictedPaths) > 0 || len(rf.markerPaths) > 0) && p.remote == nil {
 			if ui.Button(i18n.Shared(lang, "desktop.gitConflicts.resolve")).Primary().Clicked() {
 				ui.After(func() { a.openRestoreFailureConflicts(p) })
 			}
@@ -1013,8 +1013,11 @@ func (a *App) openRestoreFailureConflicts(p *project) {
 		p.gitHistory.markerPaths = slices.Clone(rf.markerPaths)
 	}
 	a.showGitConflicts(p)
-	if len(rf.conflictedPaths) > 0 {
+	if paths := p.gitHistory.operation.ConflictedPaths; len(paths) > 0 {
 		p.gitHistory.conflicts.lists[0].Select(0)
-		a.selectGitConflict(p, rf.conflictedPaths[0])
+		a.selectGitConflict(p, paths[0])
+	} else if markers := p.gitHistory.markerPaths; len(markers) > 0 {
+		p.gitHistory.conflicts.lists[1].Select(0)
+		a.selectGitConflict(p, markers[0])
 	}
 }

@@ -262,15 +262,17 @@ func (a *App) checkoutRevisionAt(p *project, root, revision string) {
 	transition := a.beginBranchContextTransition(p, root)
 	var ctxLoadErr, ctxSaveErr error
 	snapshot := a.prepareHistorySnapshot(p)
-	a.runBranchWrite(p, "git_checkout_revision", a.text.Branch.CheckoutFailed,
+	a.runBranchWriteWithFinally(p, branchOperationTimeout, "git_checkout_revision", a.text.Branch.CheckoutFailed,
 		func(ctx context.Context, kernel Kernel, root string) error {
 			ctxLoadErr, ctxSaveErr = transition.saveDeparting(ctx)
 			snapshot.take(ctx, "beforeVcsCheckout", nil, checkoutSnapshot(root, revision, core.CheckoutPlain))
 			return kernel.GitCheckoutRevision(ctx, root, revision)
 		},
 		func(a *App, status core.GitStatus) {
-			a.logBranchContextErrors(ctxLoadErr, ctxSaveErr, nil)
 			a.noticeCheckedOut(shortHash(revision), status)
+		},
+		func(a *App) {
+			a.logBranchContextErrors(ctxLoadErr, ctxSaveErr, nil)
 		})
 }
 
@@ -579,12 +581,13 @@ func (a *App) loadGitOperation(p *project) {
 	h.operationGen++
 	gen, root := h.operationGen, p.historyOperationRoot()
 	local := p.remote == nil
+	hadConflictSources := len(h.operation.ConflictedPaths) > 0 || len(h.markerPaths) > 0
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
 		// The state is read on every repository change, too often for the console.
 		state, err := kernel.GitOperationState(core.AutomaticRefresh(ctx), root)
 		var markers []string
 		var markerErr error
-		if markerKernel, ok := a.kernel.(gitConflictKernel); ok && err == nil && (state.Kind != "" || len(state.ConflictedPaths) > 0) && local {
+		if markerKernel, ok := a.kernel.(gitConflictKernel); ok && err == nil && (state.Kind != "" || len(state.ConflictedPaths) > 0 || hadConflictSources) && local {
 			markers, markerErr = markerKernel.GitConflictMarkers(core.AutomaticRefresh(ctx), root)
 		}
 		return func(a *App) {
@@ -624,7 +627,7 @@ func (a *App) loadGitOperation(p *project) {
 func (p *project) historyOperationShown() bool {
 	op := p.gitHistory.operation
 	if op.Kind == "" {
-		return len(op.ConflictedPaths) > 0
+		return len(op.ConflictedPaths) > 0 || len(p.gitHistory.markerPaths) > 0
 	}
 	if op.Kind == gitOperationRebase {
 		s := p.rebase.session

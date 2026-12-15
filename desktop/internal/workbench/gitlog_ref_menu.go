@@ -310,7 +310,7 @@ func (a *App) runRefIntegration(p *project) {
 				if err == nil && transition.track {
 					if st, stErr := a.kernel.GitStatus(core.AutomaticRefresh(ctx), in.root); stErr == nil {
 						targetSession, hasTarget, targetErr = transition.loadTarget(ctx, st.Branch)
-					}
+					} // log-exempt: reported：afterHistoryWrite 随后重读状态并报告 GitStatus 故障。
 				}
 			}
 		}

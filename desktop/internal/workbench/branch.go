@@ -266,6 +266,11 @@ func (a *App) runBranchWrite(p *project, operation string, failed func(reason st
 // a write that talks to a remote.
 func (a *App) runBranchWriteWithin(p *project, timeout time.Duration, operation string, failed func(reason string) string,
 	write func(ctx context.Context, kernel Kernel, root string) error, done func(a *App, status core.GitStatus)) {
+	a.runBranchWriteWithFinally(p, timeout, operation, failed, write, done, nil)
+}
+
+func (a *App) runBranchWriteWithFinally(p *project, timeout time.Duration, operation string, failed func(reason string) string,
+	write func(ctx context.Context, kernel Kernel, root string) error, done func(a *App, status core.GitStatus), always func(*App)) {
 	b := &a.branch
 	b.busy = true
 	if b.fromPopup {
@@ -285,6 +290,9 @@ func (a *App) runBranchWriteWithin(p *project, timeout time.Duration, operation 
 			status, err = kernel.GitStatus(core.WithQueryCategory(core.AutomaticRefresh(ctx), core.GitQueryReload), root)
 		}
 		return func(a *App) {
+			if always != nil {
+				always(a)
+			}
 			b := &a.branch
 			b.busy = false
 			if err != nil {
@@ -367,7 +375,7 @@ func (a *App) checkoutWith(p *project, r core.GitReference, mode core.CheckoutMo
 			if !updatesProject && fromBranch == "" {
 				if st, stErr := kernel.GitStatus(core.AutomaticRefresh(ctx), root); stErr == nil {
 					fromBranch = st.Branch
-				}
+				} // log-exempt: reported：同次操作已在下游 inspectSmartCheckoutFailure 中重新读取并报告 GitStatus。
 			}
 			beforeStashOID, beforeStashKnown, preStashErr = readTopStashOID(ctx, kernel, root)
 		}
@@ -590,7 +598,7 @@ func (a *App) submitCreate(p *project) {
 		transition = a.beginBranchContextTransition(p, a.branchRoot(p))
 	}
 	var ctxLoadErr, ctxSaveErr error
-	a.runBranchWrite(p, "git_branch_create", a.text.Branch.CreateFailed,
+	a.runBranchWriteWithFinally(p, branchOperationTimeout, "git_branch_create", a.text.Branch.CreateFailed,
 		func(ctx context.Context, kernel Kernel, root string) error {
 			if checkout {
 				ctxLoadErr, ctxSaveErr = transition.saveDeparting(ctx)
@@ -599,8 +607,10 @@ func (a *App) submitCreate(p *project) {
 			return kernel.GitCreateBranch(ctx, root, name, from, checkout)
 		},
 		func(a *App, status core.GitStatus) {
-			a.logBranchContextErrors(ctxLoadErr, ctxSaveErr, nil)
 			a.notifySuccess(a.text.Branch.Created(name))
+		},
+		func(a *App) {
+			a.logBranchContextErrors(ctxLoadErr, ctxSaveErr, nil)
 		})
 }
 
@@ -620,7 +630,7 @@ func (a *App) submitRename(p *project) {
 	prefs, projectRoot, now := a.store, p.root, a.now()
 	var renameLoadErr, renameSaveErr error
 	a.performed("git.branch.rename", surfaceButton)
-	a.runBranchWrite(p, "git_branch_rename", a.text.Branch.RenameFailed,
+	a.runBranchWriteWithFinally(p, branchOperationTimeout, "git_branch_rename", a.text.Branch.RenameFailed,
 		func(ctx context.Context, kernel Kernel, root string) error {
 			if err := kernel.GitRenameBranch(ctx, root, branch, name); err != nil {
 				return err
@@ -631,9 +641,11 @@ func (a *App) submitRename(p *project) {
 			return nil
 		},
 		func(a *App, status core.GitStatus) {
-			a.logBranchContextErrors(renameLoadErr, renameSaveErr, nil)
 			a.renameLogReference(p, root, branch.FullName, "refs/heads/"+name, name)
 			a.notifySuccess(a.text.Branch.Renamed(name))
+		},
+		func(a *App) {
+			a.logBranchContextErrors(renameLoadErr, renameSaveErr, nil)
 		})
 }
 
@@ -648,15 +660,17 @@ func (a *App) submitRevision(p *project) {
 	transition := a.beginBranchContextTransition(p, a.branchRoot(p))
 	var ctxLoadErr, ctxSaveErr error
 	snapshot := a.prepareHistorySnapshot(p)
-	a.runBranchWrite(p, "git_checkout_revision", a.text.Branch.CheckoutFailed,
+	a.runBranchWriteWithFinally(p, branchOperationTimeout, "git_checkout_revision", a.text.Branch.CheckoutFailed,
 		func(ctx context.Context, kernel Kernel, root string) error {
 			ctxLoadErr, ctxSaveErr = transition.saveDeparting(ctx)
 			snapshot.take(ctx, "beforeVcsCheckout", nil, checkoutSnapshot(root, revision, core.CheckoutPlain))
 			return kernel.GitCheckoutRevision(ctx, root, revision)
 		},
 		func(a *App, status core.GitStatus) {
-			a.logBranchContextErrors(ctxLoadErr, ctxSaveErr, nil)
 			a.noticeCheckedOut(revision, status)
+		},
+		func(a *App) {
+			a.logBranchContextErrors(ctxLoadErr, ctxSaveErr, nil)
 		})
 }
 

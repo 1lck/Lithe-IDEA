@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -126,8 +127,12 @@ func writeBranchContext(ctx context.Context, prefs *store.Store, projectRoot, br
 		return nil, err
 	}
 	defer func() {
-		if releaseErr := release(); releaseErr != nil && saveErr == nil {
-			saveErr = releaseErr
+		if releaseErr := release(); releaseErr != nil {
+			if saveErr != nil {
+				saveErr = errors.Join(saveErr, releaseErr)
+			} else {
+				saveErr = releaseErr
+			}
 		}
 	}()
 	if seq < branchContextWritten[key] {
@@ -192,6 +197,11 @@ func loadBranchContext(ctx context.Context, prefs *store.Store, projectRoot, bra
 }
 
 func filterExistingBranchContextFiles(ctx context.Context, projectRoot string, session savedEditorSession) (savedEditorSession, bool) {
+	root, err := os.OpenRoot(projectRoot)
+	if err != nil {
+		return savedEditorSession{}, false
+	}
+	defer root.Close()
 	cloned := cloneSavedEditorSession(session)
 	var keptGroups []savedEditorGroup
 	for _, g := range cloned.Groups {
@@ -201,12 +211,15 @@ func filterExistingBranchContextFiles(ctx context.Context, projectRoot string, s
 		var files []savedEditorFile
 		selectedPresent := false
 		for _, f := range g.Files {
-			abs := filepath.Join(projectRoot, filepath.FromSlash(f.Path))
+			rel := filepath.FromSlash(f.Path)
+			abs := filepath.Join(projectRoot, rel)
 			if _, inside := projectRelative(projectRoot, abs); !inside {
 				continue
 			}
-			info, err := os.Stat(abs)
-			if err != nil || info.IsDir() {
+			// root.Lstat rejects intermediate symlink escapes, file symlinks, directories, and
+			// non-regular files so openFile never throws OpenFailed/ErrSymbolicLink toasts on switch.
+			info, err := root.Lstat(rel)
+			if err != nil || !info.Mode().IsRegular() {
 				continue
 			}
 			files = append(files, f)
@@ -234,6 +247,7 @@ func renameBranchContext(ctx context.Context, prefs *store.Store, projectRoot, o
 	if prefs == nil || projectRoot == "" || oldBranch == "" || newBranch == "" || oldBranch == newBranch {
 		return nil, nil
 	}
+	seq := nextBranchContextSeq()
 	return mutateBranchContexts(ctx, prefs, func(all map[string]map[string]savedEditorSession) bool {
 		branches := all[projectRoot]
 		if branches == nil {
@@ -246,6 +260,9 @@ func renameBranchContext(ctx context.Context, prefs *store.Store, projectRoot, o
 		delete(branches, oldBranch)
 		session.SavedAt = now
 		branches[newBranch] = session
+		dir := prefs.Dir()
+		branchContextWritten[branchContextKey{dir: dir, root: projectRoot, branch: oldBranch}] = seq
+		branchContextWritten[branchContextKey{dir: dir, root: projectRoot, branch: newBranch}] = seq
 		return true
 	})
 }
@@ -254,15 +271,18 @@ func deleteBranchContexts(ctx context.Context, prefs *store.Store, projectRoot s
 	if prefs == nil || projectRoot == "" || len(deletedBranches) == 0 {
 		return nil, nil
 	}
+	seq := nextBranchContextSeq()
 	return mutateBranchContexts(ctx, prefs, func(all map[string]map[string]savedEditorSession) bool {
 		branches := all[projectRoot]
 		if branches == nil {
 			return false
 		}
 		changed := false
+		dir := prefs.Dir()
 		for _, branch := range deletedBranches {
 			if _, ok := branches[branch]; ok {
 				delete(branches, branch)
+				branchContextWritten[branchContextKey{dir: dir, root: projectRoot, branch: branch}] = seq
 				changed = true
 			}
 		}
@@ -284,8 +304,12 @@ func mutateBranchContexts(ctx context.Context, prefs *store.Store, update func(m
 		return nil, err
 	}
 	defer func() {
-		if releaseErr := release(); releaseErr != nil && saveErr == nil {
-			saveErr = releaseErr
+		if releaseErr := release(); releaseErr != nil {
+			if saveErr != nil {
+				saveErr = errors.Join(saveErr, releaseErr)
+			} else {
+				saveErr = releaseErr
+			}
 		}
 	}()
 	all := map[string]map[string]savedEditorSession{}
