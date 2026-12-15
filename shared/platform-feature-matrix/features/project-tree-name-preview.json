@@ -1,0 +1,23 @@
+{
+  "id": "project-tree-name-preview",
+  "area": "工作台",
+  "group": "项目侧边栏",
+  "capability": "项目树溢出名称边缘渐隐，悬停时在原行向右平滑展开并保留选中色。预览默认最多 50 个字符，可在通用设置中调整为 1–255 个字符。悬停展开默认减速播放 220 ms，可设为 0–1000 ms，数值越小越快，0 即时展开。两项偏好对所有项目生效并持久保存。",
+  "owner": "Workbench",
+  "verification": "在明暗主题快速扫过中英文长短名称，检查只有溢出行延展且不移动编辑器；滚动、移出收起，选中、拖动和右键正常。旧偏好未设时长时应为 220 ms。调整预览长度和时长，比较 0、短时长与 1000 ms 的首帧和中间帧，重启后核实 0 和扩展名，恢复默认 50 字符、220 ms。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": ["desktop/internal/treelist/overflow_name.go", "desktop/internal/workbench/filetree_names_test.go", "desktop/internal/settingswindow/tree_name_view_test.go", "desktop/internal/settingswindow/tree_name_visual_test.go"]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": ["desktop/internal/treelist/overflow_name.go", "desktop/internal/workbench/filetree_names_test.go", "desktop/internal/settingswindow/tree_name_view_test.go", "desktop/internal/settingswindow/tree_name_visual_test.go"]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": ["desktop/internal/treelist/overflow_name.go", "desktop/internal/workbench/filetree_names_test.go", "desktop/internal/settingswindow/tree_name_view_test.go", "desktop/internal/settingswindow/tree_name_visual_test.go"]
+  }
+}

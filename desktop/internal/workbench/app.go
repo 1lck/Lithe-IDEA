@@ -483,6 +483,9 @@ type settings struct {
 	// HideProjectColors leaves the open project's color out of the window's chrome; it
 	// shows by default (project_gradient.go).
 	HideProjectColors bool `json:"hideProjectColors,omitempty"`
+	TreeNameLimit     int  `json:"treeNameLimit,omitempty"`
+	// An absent key uses the default animation; an explicit zero reveals instantly.
+	TreeNameDurationMS *int `json:"treeNameDurationMS,omitempty"`
 	// InlineGitBlame shows the blame of the caret line after its text; off by default.
 	InlineGitBlame bool `json:"inlineGitBlame,omitempty"`
 	// HideChangeLists lists the Commit window's changes flat, without the local ChangeLists; the

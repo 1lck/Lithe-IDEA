@@ -652,6 +652,8 @@ func (w *window) generalPage() {
 				}
 				w.infoButton(i18n.Shared(language, "desktop.settings.projectColorsHelp"))
 			})
+			w.treeNameLimitRow()
+			w.treeNameDurationRow()
 			ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(12).Children(func() {
 				label := i18n.Shared(language, "desktop.settings.projectOpen")
 				ui.Row().WidthPercent(34).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
@@ -767,6 +769,8 @@ func (w *window) footer() {
 			// system default. Forward it so the owner's real setting is cleared.
 			w.setLanguage("", true)
 			w.setTheme("", true)
+			w.setTreeNameLimit(defaultTreeNameLimit)
+			w.setTreeNameDurationMS(defaultTreeNameDurationMS)
 			w.setTabRows("", true)
 			w.setTabOverflow("", true)
 			w.resetTabLimit()

@@ -307,6 +307,22 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		ResetLayout: func() {
 			a.post(func(a *App) { a.resetLayout() })
 		},
+		SetTreeNameLimit: func(limit int) {
+			a.post(func(a *App) {
+				if a.settings.TreeNameLimit != limit {
+					a.settings.TreeNameLimit = limit
+					a.saveSettings()
+				}
+			})
+		},
+		SetTreeNameDurationMS: func(ms int) {
+			a.post(func(a *App) {
+				if settingswindow.TreeNameDurationMS(a.settings.TreeNameDurationMS) != ms {
+					a.settings.TreeNameDurationMS = &ms
+					a.saveSettings()
+				}
+			})
+		},
 		SetHideProjectColors: func(hide bool) {
 			a.post(func(a *App) {
 				if a.settings.HideProjectColors != hide {
@@ -603,8 +619,10 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 			EditorTabLimit: tabLimit.Limit, EditorTabPolicy: tabLimit.Policy,
 			TerminalShell: a.settings.TerminalShell, TerminalScrollback: a.terminalScrollback(),
 			TerminalCursorShape: settingswindow.NormalCursorShape(a.settings.TerminalCursorShape), TerminalCursorThickness: settingswindow.NormalCursorThickness(a.settings.TerminalCursorThickness),
-			TerminalBehavior:  a.settings.TerminalBehavior,
-			HideProjectColors: a.settings.HideProjectColors, ProjectOpenDestination: a.settings.ProjectOpenDestination,
+			TerminalBehavior:   a.settings.TerminalBehavior,
+			TreeNameLimit:      a.settings.TreeNameLimit,
+			TreeNameDurationMS: a.settings.TreeNameDurationMS,
+			HideProjectColors:  a.settings.HideProjectColors, ProjectOpenDestination: a.settings.ProjectOpenDestination,
 			HideGitGutter: a.settings.HideGitGutter, InlineGitBlame: a.settings.InlineGitBlame,
 			HideChangeLists: a.settings.HideChangeLists, HideParentReferences: a.settings.HideParentReferences,
 			GitLogLimit: a.gitLogLimit(), GitLogMergedLimit: a.gitLogMergedLimit(),

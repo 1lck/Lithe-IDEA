@@ -2,11 +2,13 @@ package workbench
 
 import (
 	"path/filepath"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/treelist"
 	"github.com/vivaui/viva/components"
@@ -112,7 +114,7 @@ func (a *App) projectTree(p *project) {
 		return gfx.Color{}
 	}
 	tree := ui.Tree(&t.view, len(t.rows), t.label, func(i int) {
-		a.drawTreeContent(p, t.view.RowID(i), t.rows[i])
+		a.drawTreeContent(p, i)
 	}).Scrollbars().Grow(1).FillWidth().PadY(treelist.PadY)
 	if a.elementShortcut(tree, shortcuts.OpenSelected) {
 		ui.After(func() { a.openSelectedTreeFile(p) })
@@ -249,7 +251,9 @@ func (a *App) measureTree(canvas *gfx.Canvas, t *fileTree) float32 {
 // starts a row without a chevron (a file, an empty folder) where the chevron of a folder at its
 // depth is, so such a row keeps the chevron's room empty, and its icon lines up with the icons
 // of the folders beside it.
-func (a *App) drawTreeContent(p *project, row gfx.ID, n *treeNode) {
+func (a *App) drawTreeContent(p *project, i int) {
+	t := &p.tree
+	row, n := t.view.RowID(i), t.rows[i]
 	entry, hasMeta := p.indexing.presentation[n.path]
 	content := func() {
 		var icon gfx.Icon
@@ -284,7 +288,14 @@ func (a *App) drawTreeContent(p *project, row gfx.ID, n *treeNode) {
 				}
 			}
 		}
-		name := ui.Text(n.rowLabel()).FontSize(treeFontSize).Weight(p.tree.rowWeight(n)).Color(textColor).Shrink(0)
+		name := treelist.OverflowName{
+			Row: row, Height: treelist.RowHeight, File: !n.dir,
+			Style:    gfx.TextStyle{Size: treeFontSize, Weight: t.rowWeight(n), Color: textColor},
+			Selected: t.describe(i).Selected, Tint: t.view.RowBackground(i),
+			Limit:          settingswindow.TreeNameLimit(a.settings.TreeNameLimit),
+			RevealDuration: time.Duration(settingswindow.TreeNameDurationMS(a.settings.TreeNameDurationMS)) * time.Millisecond,
+			Suppress:       t.nameScrolled || a.dnd.tree.Dragging(),
+		}.Label(n.rowLabel())
 		if n.dir && !p.indexing.hideTags && hasMeta && entry.Tag != "" {
 			tagFg := a.colors.Subtle
 			tagBg := a.colors.Hover
