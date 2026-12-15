@@ -630,7 +630,7 @@ func (a *App) chromeBranch() {
 	button.Children(func() {
 		ui.Icon(icons.GitBranch).Size(chromeIconSize, chromeIconSize).Shrink(0).Color(a.colors.Subtle)
 		ui.Text(name).Color(a.colors.Subtle).LineHeight(chromeLineHeight).MinWidth(0).Ellipsis().EllipsisTooltip(true)
-		a.drawBranchTracking(ahead, behind, false)
+		a.drawBranchTracking(ahead, behind)
 		ui.Icon(icons.ChevronDown).Size(chromeMarkSize, chromeMarkSize).Shrink(0).Color(a.colors.Subtle)
 	})
 	clicked := button.Clicked()

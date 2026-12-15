@@ -395,7 +395,7 @@ func (a *App) drawWorkspaceBranchRepo(p *project, t i18n.BranchMessages, repo wo
 	row.Children(func() {
 		a.drawRepositorySwatch(p, repo.id)
 		ui.Text(repo.name).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().Shrink(1)
-		a.drawBranchTracking(ahead, behind, true)
+		a.drawBranchTracking(ahead, behind)
 		ui.Spacer()
 		if branch != "" {
 			ui.Text(branch).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).LineHeight(chromeLineHeight).
@@ -630,23 +630,18 @@ func (a *App) drawBranchFolder(key, name string, depth int, open bool) bool {
 	return row.Clicked()
 }
 
-// drawBranchTracking declares how far a branch and its upstream are apart as IDEA's branch popup
-// marks it: an incoming arrow for the behind commits to pull, then an outgoing arrow for the ahead
-// commits to push, each only when there are any. counts adds the number after each arrow; the title
-// bar leaves them out and names them in its tip.
-func (a *App) drawBranchTracking(ahead, behind int, counts bool) {
-	a.drawTrackingMark(icons.ArrowDownLeft, a.colors.Accent, behind, counts)
-	a.drawTrackingMark(icons.ArrowUpRight, a.colors.Success, ahead, counts)
+// drawBranchTracking declares how far a branch and its upstream are apart: an incoming arrow and
+// count for the behind commits to pull, then an outgoing arrow and count for the ahead commits to
+// push, each only when there are any. Both the title bar and the branch popup use the same marks.
+func (a *App) drawBranchTracking(ahead, behind int) {
+	a.drawTrackingMark(icons.ArrowDownLeft, a.colors.Accent, behind)
+	a.drawTrackingMark(icons.ArrowUpRight, a.colors.Success, ahead)
 }
 
-// drawTrackingMark declares one arrow of drawBranchTracking in color, followed by n when counts is
-// set, and nothing when n is zero.
-func (a *App) drawTrackingMark(icon gfx.Icon, color gfx.Color, n int, counts bool) {
+// drawTrackingMark declares one arrow of drawBranchTracking in color followed by n, and nothing
+// when n is zero.
+func (a *App) drawTrackingMark(icon gfx.Icon, color gfx.Color, n int) {
 	if n <= 0 {
-		return
-	}
-	if !counts {
-		ui.Icon(icon).Size(chromeMarkSize, chromeMarkSize).Shrink(0).Color(color)
 		return
 	}
 	// The number keeps close to its arrow, closer than the row spaces its parts.
@@ -687,7 +682,7 @@ func (a *App) drawBranchRow(p *project, section string, r core.GitReference, lab
 	row.Children(func() {
 		ui.Icon(icon).Size(chromeIconSize, chromeIconSize).Shrink(0).Color(referenceColor(kind, a.colors.Dark))
 		ui.Text(label).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().Shrink(1)
-		a.drawBranchTracking(r.Ahead, r.Behind, true)
+		a.drawBranchTracking(r.Ahead, r.Behind)
 		ui.Spacer()
 		if r.UpstreamShortName != "" {
 			ui.Text(r.UpstreamShortName).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).LineHeight(chromeLineHeight).
