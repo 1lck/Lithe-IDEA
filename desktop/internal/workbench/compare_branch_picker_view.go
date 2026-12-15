@@ -106,10 +106,11 @@ func (a *App) drawCompareBranchPicker(p *project) {
 					ui.List(&cp.list, len(cp.indices), func(row ui.ListRow) {
 						ref := cp.branches[cp.indices[row.Index]]
 						selected := row.Index == cp.selected
-						element := row.Element.FillWidth().Height(compareBranchRowHeight).Items(ui.Center).Gap(8).PadX(10).
-							Hover(ui.Look{}.Background(a.colors.Hover))
+						element := row.Element.FillWidth().Height(compareBranchRowHeight).Items(ui.Center).Gap(8).PadX(10)
 						if selected {
 							element = element.Background(a.colors.Selection)
+						} else {
+							element = element.Hover(ui.Look{}.Background(a.colors.Hover))
 						}
 						element.Children(func() {
 							iconTint := a.colors.Subtle

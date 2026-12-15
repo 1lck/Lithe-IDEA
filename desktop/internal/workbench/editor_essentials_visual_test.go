@@ -7,6 +7,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/draftstore"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 	"os"
 	"path/filepath"
@@ -23,7 +24,7 @@ func TestVisualEditorEssentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, look := range []struct{ theme, language string }{{"dark", "zh-Hans"}, {"light", "en"}} {
-		for _, scene := range []string{"find-replace", "recovery-conflict", "recent-edits", "scratch-editor", "scratch-list"} {
+		for _, scene := range []string{"find-replace", "recovery-conflict", "recent-edits", "recent-edits-hovered-selection", "scratch-editor", "scratch-list"} {
 			t.Run(scene+"-"+look.theme, func(t *testing.T) {
 				prefs := store.At(t.TempDir())
 				if err := prefs.Save(settingsFile, settings{Theme: themeChoice(look.theme), Language: look.language, DisableAutoSave: true}); err != nil {
@@ -74,7 +75,7 @@ func TestVisualEditorEssentials(t *testing.T) {
 					if !d.conflicted || !d.dirty() {
 						t.Fatal("recovery must preserve a dirty conflict")
 					}
-				case "recent-edits":
+				case "recent-edits", "recent-edits-hovered-selection":
 					h.app.insertForTest(d, "\n// Work in progress\n")
 					other := filepath.Join(root, "tasks.txt")
 					if err := os.WriteFile(other, []byte("Review editor settings\nKeep recovery copy\n"), 0600); err != nil {
@@ -87,6 +88,25 @@ func TestVisualEditorEssentials(t *testing.T) {
 					h.settleChain()
 					if len(h.app.recentFiles.list) != 2 {
 						t.Fatal("edit history missing")
+					}
+					if scene == "recent-edits-hovered-selection" {
+						h.app.post(func(a *App) { a.recentFiles.listState.Select(0) })
+						h.redraw()
+						h.settleChain()
+						var target gfx.Rect
+						for _, hit := range h.driver.Snapshot().Hits {
+							if hit.Role == gfx.RoleOption && hit.Selected {
+								target = hit.Bounds
+								break
+							}
+						}
+						if target == (gfx.Rect{}) {
+							t.Fatal("missing selected recent-files row hit")
+						}
+						pt := center(target)
+						if err := h.driver.Move(pt.X, pt.Y); err != nil {
+							t.Fatal(err)
+						}
 					}
 				case "scratch-editor", "scratch-list":
 					h.app.newScratch(p)

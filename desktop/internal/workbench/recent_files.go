@@ -176,9 +176,11 @@ func (a *App) recentFilesPopup() {
 		ui.List(&v.listState, len(v.list), func(item ui.ListRow) {
 			index := item.Index
 			entry := v.list[index]
-			box := item.Element.FillWidth().Height(42).PadX(8).Radius(4).Hover(ui.Look{}.Background(a.colors.Hover))
+			box := item.Element.FillWidth().Height(42).PadX(8).Radius(4)
 			if item.Selected() {
 				box = box.Background(a.colors.Selection)
+			} else {
+				box = box.Hover(ui.Look{}.Background(a.colors.Hover))
 			}
 			if box.Children(func() {
 				ui.Column().FillWidth().Children(func() {
