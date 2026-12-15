@@ -274,6 +274,13 @@ func (a *App) treeBatchMenu(p *project, menu *ui.MenuItems, nodes []*treeNode) {
 			a.openFindInFilesInScope(p, paths, false)
 		})
 	}
+	if a.canCompareTexts() && len(nodes) == 2 && !nodes[0].dir && !nodes[1].dir {
+		leftPath := filepath.Join(p.root, filepath.FromSlash(nodes[0].path))
+		rightPath := filepath.Join(p.root, filepath.FromSlash(nodes[1].path))
+		if menu.Item(i18n.Shared(lang, "desktop.contextMenu.compareFiles")).Icon(a.actionIcon(actionicons.Diff)).Clicked() {
+			ui.After(func() { a.compareTwoPaths(p, leftPath, rightPath, surfaceContextMenu) })
+		}
+	}
 	menu.Separator()
 	if menu.Item(i18n.SharedFormat(lang, "desktop.files.batchDelete", map[string]string{"count": count})).Icon(a.actionIcon(actionicons.Delete)).Clicked() {
 		ui.After(func() { a.openTreeRemoval(p, paths) })

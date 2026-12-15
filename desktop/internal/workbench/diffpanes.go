@@ -617,3 +617,26 @@ func (l *diffLayout) sourceLocationForJump(before bool, paneLine, col int) (line
 	}
 	return 0, 0
 }
+
+// beforeLocationForJump maps a zero-based pane line and column on the left (before) pane to
+// the best zero-based line and column in the left source file.
+func (l *diffLayout) beforeLocationForJump(paneLine, col int) (line, column int) {
+	if l == nil || len(l.before.sources) == 0 {
+		return 0, 0
+	}
+	if src := l.pane(true).sourceAt(paneLine); src.oldLine > 0 {
+		return src.oldLine - 1, max(0, col)
+	}
+	anchor := max(0, min(len(l.before.sources)-1, paneLine))
+	for i := anchor; i < len(l.before.sources); i++ {
+		if src := l.before.sourceAt(i); src.oldLine > 0 {
+			return src.oldLine - 1, 0
+		}
+	}
+	for i := anchor - 1; i >= 0; i-- {
+		if src := l.before.sourceAt(i); src.oldLine > 0 {
+			return src.oldLine - 1, 0
+		}
+	}
+	return 0, 0
+}

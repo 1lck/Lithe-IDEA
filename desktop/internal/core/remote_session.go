@@ -738,10 +738,12 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // sent, and workspace.replaceText replaces in the text it is sent, which Replace All read from
 // the host. editor.find searches the text of the editor or the diff side it is sent, and
 // github.parseRemote reads the GitHub repository out of the remote URL the host's Git answered.
+// diff.compareTexts compares two texts the host already read or holds on the clipboard.
 //
 // Add a command here only after reading its Core handler; a command that touches the workspace
 // sent without the binding would read the empty placeholder instead of the host.
 var payloadOnlyCommands = map[string]bool{
+	"diff.compareTexts":                 true,
 	"document.lifecycle":                true,
 	"document.planSaveBatch":            true,
 	"document.reduceSaveBatch":          true,

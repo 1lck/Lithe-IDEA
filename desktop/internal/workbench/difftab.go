@@ -56,6 +56,17 @@ type diffSet struct {
 	// edit a document is taking, so the document's mirror passes over the view it came from.
 	mirroring int
 	origin    *editorview.View
+	// compareGen tracks the latest async comparison generation per comparison tab commit key
+	// so out-of-order background comparisons do not overwrite a newer result.
+	compareGen map[string]uint64
+}
+
+func (s *diffSet) nextCompareGen(key string) uint64 {
+	if s.compareGen == nil {
+		s.compareGen = make(map[string]uint64)
+	}
+	s.compareGen[key]++
+	return s.compareGen[key]
 }
 
 // find is the tab with id, nil when there is none.
@@ -234,14 +245,41 @@ type diffEditor struct {
 	x, y float32
 }
 
-// savedSource is the stash or the layer of a shelf a Diff tab shows a saved file of: the names
-// its sides are labelled with, and the files Core read for it, which the tab shows and steps
-// through without asking Git again.
+// savedSource is the stash, shelf layer, inline plugin diff, clipboard comparison, or
+// two-file comparison a Diff tab shows: the names its sides are labelled with, optional side
+// display paths and source file targets, and the files Core read for it.
 type savedSource struct {
 	before, after string
 	files         []core.GitDiffFile
-	// title identifies inline text, which has no working-tree file to open.
+	// title identifies inline text, clipboard comparison, or two-file comparison.
 	title string
+	kind  diffSourceKind
+	// customPaths controls whether diffSides uses beforePath / afterPath instead of t.change.
+	customPaths bool
+	beforePath  string
+	afterPath   string
+	// leftFile and rightFile identify working-tree or external files for Jump to Source / Open File.
+	leftFile, rightFile string
+	// rightLineOffset and rightStartColumn map a selection diff line/column back into rightFile.
+	rightLineOffset  int
+	rightStartColumn int
+}
+
+func (s *savedSource) hasJumpTarget() bool {
+	return s != nil && (s.leftFile != "" || s.rightFile != "")
+}
+
+func (s *savedSource) jumpTarget(before bool) string {
+	if s == nil {
+		return ""
+	}
+	if s.kind == diffSourceFiles && before && s.leftFile != "" {
+		return s.leftFile
+	}
+	if s.rightFile != "" {
+		return s.rightFile
+	}
+	return s.leftFile
 }
 
 // diffComparison is the comparison a Diff tab shows a file of: base against target, or against
@@ -408,8 +446,13 @@ func diffFileChanges(changes []core.GitChange) []core.GitChange {
 // new one in the group a file opens in. It is nil when the window's kernel has no review
 // commands, for a summarized directory, and when the kernel refuses the new tab.
 func (a *App) showDiff(p *project, root, commit string, change core.GitChange, files []core.GitChange, origin diffOrigin) *diffTab {
-	if _, ok := a.reviewKernel(); !ok || change.Path == "" || strings.HasSuffix(change.Path, "/") {
+	if change.Path == "" || strings.HasSuffix(change.Path, "/") {
 		return nil
+	}
+	if origin.saved == nil {
+		if _, ok := a.reviewKernel(); !ok {
+			return nil
+		}
 	}
 	s := &p.diffs
 	t := s.showing(root, commit, change.Path)
@@ -594,12 +637,8 @@ func (a *App) loadDiff(p *project, t *diffTab) {
 // loadDiffAs is loadDiff with the console query category its reads are recorded under, one of
 // core's GitQuery categories, or empty for the diff reads Core recognizes by their commands.
 func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory, cleanAfterRollback bool) {
-	kernel, ok := a.reviewKernel()
-	if !ok {
-		return
-	}
-	a.loadDiffGrammar(p, t)
 	if t.saved != nil {
+		a.loadDiffGrammar(p, t)
 		t.loading, t.gen = false, t.gen+1
 		i := slices.IndexFunc(t.saved.files, func(f core.GitDiffFile) bool { return f.Path == t.change.Path })
 		if i < 0 {
@@ -610,6 +649,11 @@ func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory,
 		a.readDiff(t, &file, nil)
 		return
 	}
+	kernel, ok := a.reviewKernel()
+	if !ok {
+		return
+	}
+	a.loadDiffGrammar(p, t)
 	t.loading, t.gen = true, t.gen+1
 	gen, change, target, commit, untracked, compare := t.gen, t.change, t.target(), t.commit, t.untracked(), t.compare
 	// The block plan of a working-tree change is read without whitespace rules, so a diff that
@@ -1297,7 +1341,7 @@ func (a *App) openDiffFile(p *project, t *diffTab) {
 }
 
 func (a *App) openDiffWorkingFile(p *project, t *diffTab, line, column int, jumpToCursor bool) {
-	if t.saved != nil && t.saved.title != "" || t.fileMenu != nil && !t.fileMenu.current(p, t.root) {
+	if t.fileMenu != nil && !t.fileMenu.current(p, t.root) {
 		return
 	}
 	openAt := func(path string) {
@@ -1306,6 +1350,16 @@ func (a *App) openDiffWorkingFile(p *project, t *diffTab, line, column int, jump
 			return
 		}
 		a.openFile(p, path)
+	}
+	if t.saved != nil && t.saved.title != "" {
+		if !t.saved.hasJumpTarget() {
+			return
+		}
+		_, before := t.activeSide()
+		if path := t.saved.jumpTarget(before); path != "" {
+			openAt(path)
+		}
+		return
 	}
 	path := t.documentPath(p)
 	if doc := p.docs.byPath(path); doc != nil && (!doc.tabless || doc.dirty()) {

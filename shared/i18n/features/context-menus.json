@@ -270,6 +270,114 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.contextMenu.compareWithClipboard",
+      "description": "Editor and project tree single-file context menus: compare the file or selection with the clipboard text",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.compareWith",
+      "description": "Editor and project tree single-file context menus: choose another file from the system file picker to compare with",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.compareFiles",
+      "description": "Project tree batch context menu when 2 files are selected: compare the two selected files",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.compareWithDialogTitle",
+      "description": "System file picker dialog title when choosing a file to compare with",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.compareSideClipboard",
+      "description": "Diff tab side header label for clipboard text",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.compareSideEditor",
+      "description": "Diff tab side header label for the active editor buffer",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.compareSideSelection",
+      "description": "Diff tab side header label for the editor selection",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.compareSideFile",
+      "description": "Diff tab side header label for a file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.compareWithClipboardTitle",
+      "description": "Diff tab title when comparing a file with the clipboard. {name} is the file name.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.contextMenu.compareSelectionWithClipboardTitle",
+      "description": "Diff tab title when comparing an editor selection with the clipboard. {name} is the file name.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.contextMenu.compareFilesTitle",
+      "description": "Diff tab title when comparing two files. {left} is the left file name and {right} is the right file name.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "left": "string",
+        "right": "string"
+      }
+    },
+    {
+      "id": "desktop.contextMenu.compareFailed",
+      "description": "Error notification when comparing texts or reading the clipboard fails. {reason} is the error message.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.contextMenu.compareReadFailed",
+      "description": "Error notification when a file cannot be read for comparison. {name} is the file name and {reason} is the failure reason.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string",
+        "reason": "string"
+      }
     }
   ],
   "locales": {
@@ -309,7 +417,20 @@
       "desktop.contextMenu.searchBranches": "Search branches",
       "desktop.contextMenu.compareBranchAction": "Compare",
       "desktop.contextMenu.branchSearchFailed": "Failed to search branches: {reason}",
-      "desktop.contextMenu.excludeFromResults": "Exclude from Results"
+      "desktop.contextMenu.excludeFromResults": "Exclude from Results",
+      "desktop.contextMenu.compareWithClipboard": "Compare with Clipboard",
+      "desktop.contextMenu.compareWith": "Compare With…",
+      "desktop.contextMenu.compareFiles": "Compare Files",
+      "desktop.contextMenu.compareWithDialogTitle": "Select File to Compare With",
+      "desktop.contextMenu.compareSideClipboard": "Clipboard",
+      "desktop.contextMenu.compareSideEditor": "Editor",
+      "desktop.contextMenu.compareSideSelection": "Selection",
+      "desktop.contextMenu.compareSideFile": "File",
+      "desktop.contextMenu.compareWithClipboardTitle": "{name} ↔ Clipboard",
+      "desktop.contextMenu.compareSelectionWithClipboardTitle": "{name} (Selection) ↔ Clipboard",
+      "desktop.contextMenu.compareFilesTitle": "{left} ↔ {right}",
+      "desktop.contextMenu.compareFailed": "Could not compare: {reason}",
+      "desktop.contextMenu.compareReadFailed": "Could not read {name} for comparison: {reason}"
     },
     "zh-CN": {
       "desktop.contextMenu.docComments": "文档注释",
@@ -347,7 +468,20 @@
       "desktop.contextMenu.searchBranches": "搜索分支",
       "desktop.contextMenu.compareBranchAction": "比较",
       "desktop.contextMenu.branchSearchFailed": "搜索分支失败：{reason}",
-      "desktop.contextMenu.excludeFromResults": "从结果中排除"
+      "desktop.contextMenu.excludeFromResults": "从结果中排除",
+      "desktop.contextMenu.compareWithClipboard": "与剪贴板比较",
+      "desktop.contextMenu.compareWith": "比较对象…",
+      "desktop.contextMenu.compareFiles": "互相比较",
+      "desktop.contextMenu.compareWithDialogTitle": "选择要比较的文件",
+      "desktop.contextMenu.compareSideClipboard": "剪贴板",
+      "desktop.contextMenu.compareSideEditor": "编辑器",
+      "desktop.contextMenu.compareSideSelection": "选区",
+      "desktop.contextMenu.compareSideFile": "文件",
+      "desktop.contextMenu.compareWithClipboardTitle": "{name} ↔ 剪贴板",
+      "desktop.contextMenu.compareSelectionWithClipboardTitle": "{name}（选区） ↔ 剪贴板",
+      "desktop.contextMenu.compareFilesTitle": "{left} ↔ {right}",
+      "desktop.contextMenu.compareFailed": "无法比较：{reason}",
+      "desktop.contextMenu.compareReadFailed": "无法读取用于比较的 {name}：{reason}"
     }
   }
 }

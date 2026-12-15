@@ -31,7 +31,10 @@ func (t *diffTab) canJumpToSource(p *project) bool {
 	if t == nil || t.file == nil {
 		return false
 	}
-	if t.saved != nil && t.saved.title != "" || t.fileMenu != nil && !t.fileMenu.current(p, t.root) {
+	if t.saved != nil && t.saved.title != "" {
+		return t.saved.hasJumpTarget()
+	}
+	if t.fileMenu != nil && !t.fileMenu.current(p, t.root) {
 		return false
 	}
 	if t.commit == "" && strings.Contains(t.change.Status, "D") {
@@ -351,6 +354,31 @@ func (a *App) jumpToDiffSource(p *project, t *diffTab, surface actionSurface) {
 	}
 	a.performed("diff.jumpToSource", surface)
 	e, before := t.activeSide()
+	if t.saved != nil && t.saved.title != "" {
+		var paneLine, paneCol int
+		if e != nil && e.view != nil {
+			paneLine, paneCol = e.view.CaretUTF16()
+		}
+		if t.saved.kind == diffSourceFiles && before && t.saved.leftFile != "" {
+			line, column := 0, 0
+			if t.layout != nil {
+				line, column = t.layout.beforeLocationForJump(paneLine, paneCol)
+			}
+			a.openFileAtPosition(p, t.saved.leftFile, line, column)
+			return
+		}
+		if t.saved.rightFile != "" {
+			line, column := a.diffCursorSourceLocation(t, e, before)
+			if line == 0 {
+				column += t.saved.rightStartColumn
+			}
+			line += t.saved.rightLineOffset
+			a.openFileAtPosition(p, t.saved.rightFile, line, column)
+			return
+		}
+		a.openFileAtPosition(p, t.saved.leftFile, 0, 0)
+		return
+	}
 	line, column := a.diffCursorSourceLocation(t, e, before)
 	a.openDiffWorkingFile(p, t, line, column, true)
 }
