@@ -406,6 +406,7 @@ func (w *window) closed() {
 	layout := w.model.keptLayout(w.placement)
 	w.side.keep(&layout)
 	w.model.saveLayout(layout)
+	w.model.saveUsageSnapshotAsync()
 	now := w.model.now()
 	w.model.close()
 	c := w.ctrl

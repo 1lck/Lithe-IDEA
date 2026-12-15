@@ -202,13 +202,17 @@ type requestsModel struct {
 // requestsContent is the page of requests shown and the totals of the filters it was read with,
 // as Core sums them, and the requests of each hour or day for the strip over the table.
 type requestsContent struct {
-	list     agents.CallList
-	totals   tokenSums
-	calls    uint64
-	failed   uint64
-	cost     float64
-	priced   bool
-	unpriced uint64
+	since, until   int64
+	coveredUntilMs int64
+	fromSnapshot   bool
+	list           agents.CallList
+	totalSummary   agents.Summary
+	totals         tokenSums
+	calls          uint64
+	failed         uint64
+	cost           float64
+	priced         bool
+	unpriced       uint64
 	// hit is Core's cache hit rate of the requests that report their cache counts, nil when none do.
 	hit    *float64
 	slots  []slot
@@ -559,16 +563,23 @@ func (m *Model) loadRequests() {
 	hourly := m.hourly(now)
 	keep := m.plainRequests()
 	filter, split, session := u.filter, u.split, r.session
+	incremental := keep && r.fromSnapshot && until == 0 && r.coveredUntilMs > 0 && sameDay(r.at, now) &&
+		r.since == from && r.until == until && r.hourly == hourly
+	base := r.requestsContent
+	querySince := from
+	if incremental {
+		querySince = r.coveredUntilMs + 1
+	}
 	// The page the table shows carries the start of each request's prompt; Core reads it through the
 	// agent's plugin and keeps no copy, and the cache below keeps it only in memory.
-	calls := agents.CallsQuery{SinceMs: from, UntilMs: until, Offset: r.offset, Limit: requestsPage, Previews: true}
+	calls := agents.CallsQuery{SinceMs: querySince, UntilMs: until, Offset: r.offset, Limit: requestsPage, Previews: true}
 	filter.applyCalls(&calls)
 	var whole *agents.CallsQuery
 	if session != nil {
 		calls.Agents, calls.SessionID = []string{session.agent}, session.id
 		whole = &agents.CallsQuery{Agents: calls.Agents, SessionID: session.id, Limit: agents.MaxCallsPage}
 	}
-	stats := overviewQuery(from, until, now, hourly, filter, split, session)
+	stats := overviewQuery(querySince, until, now, hourly, filter, split, session)
 	source := m.opts.Source
 	r.begin()
 	load(m, &r.seq, "agentSessions.calls", func(ctx context.Context) (requestsAnswer, error) {
@@ -588,10 +599,18 @@ func (m *Model) loadRequests() {
 		if err != nil {
 			return
 		}
+		if incremental {
+			merged, _ := mergeRequestsDelta(base, answer.list, answer.stats, from, until, hourly, split, now, offset, u.excludeCache)
+			r.requestsContent = merged
+			r.version++
+			m.cache.requests.put(period, now, r.requestsContent)
+			return
+		}
 		content := buildOverview(answer.stats, from, until, hourly, split, now, offset, u.excludeCache)
 		r.list = answer.list
 		r.curve = buildContextCurve(answer.session)
 		r.setStats(content)
+		r.coveredUntilMs = callsWatermark(answer.list, answer.stats)
 		r.version++
 		if keep {
 			m.cache.requests.put(period, now, r.requestsContent)
@@ -601,6 +620,8 @@ func (m *Model) loadRequests() {
 
 // setStats takes the totals and the bars of an overview snapshot of the requests the tab shows.
 func (r *requestsContent) setStats(o overviewContent) {
+	r.since, r.until, r.coveredUntilMs = o.since, o.until, o.coveredUntilMs
+	r.totalSummary = o.total
 	r.totals, r.calls, r.failed, r.cost, r.priced, r.unpriced = o.totals, o.calls, o.failed, o.cost, o.priced, o.unpriced
 	r.hit = o.total.CacheHitRate
 	r.slots, r.hourly = o.slots, o.hourly
