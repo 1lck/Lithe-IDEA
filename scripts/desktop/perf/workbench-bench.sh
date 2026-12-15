@@ -10,7 +10,7 @@
 #   scripts/desktop/perf/workbench-bench.sh record --machine LABEL --kind physical|vm|software-gpu
 #                                                  [--large-bytes SIZE] [--force]
 #   scripts/desktop/perf/workbench-bench.sh compare BASE CANDIDATE
-#   scripts/desktop/perf/workbench-bench.sh report FILE [--base FILE]
+#   scripts/desktop/perf/workbench-bench.sh report FILE [--base FILE] [--count N]
 #
 # run     Runs the benchmarks, saves the raw output and a Markdown report under
 #         .artifacts/workbench-perf.
@@ -25,8 +25,9 @@
 # builds the pinned Core first when it is missing. They drive the window without a screen: process
 # start, the native window, the GPU and Git are not part of what they measure.
 #
-# Results are reports. A result over its budget never fails this script; only a benchmark that does
-# not compile, panics or cannot be read does. The baseline is not part of required CI: run it
+# Results are reports. A result over its budget never fails this script; a benchmark that fails
+# (including when Go exits 0 after a -count > 1 subbenchmark fails), misses samples, does not
+# compile, panics or cannot be read does. The baseline is not part of required CI: run it
 # locally when you change what it measures. Record only on an idle machine, with nothing else
 # running, and use the same machine and kind for every entry of one history file.
 #
