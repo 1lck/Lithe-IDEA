@@ -109,6 +109,28 @@ func TestVisualAgentGlobalModelsAndSettings(t *testing.T) {
 		setup func(m *Model)
 	}{
 		{
+			id: "agents-renamed-relay",
+			setup: func(m *Model) {
+				// The agent keeps the pre-rename ID and lists a built-in namesake.
+				for i := range m.providers.view.Agents {
+					agent := &m.providers.view.Agents[i]
+					if agent.Agent != alphaKey {
+						continue
+					}
+					agent.Provider = &agents.CurrentProvider{ID: "old-relay", Name: "Lithe Relay"}
+					agent.GlobalEntries = map[string]string{"lithe-relay": "old-relay"}
+					agent.Models = append(agent.Models, agents.ListedModel{ID: "gpt-5", Name: "GPT-5 Built-in", Provider: "builtin", Shown: true})
+					for j := range agent.Providers {
+						if agent.Providers[j].ID == "lithe-relay" {
+							agent.Providers[j].ID = "old-relay"
+						}
+					}
+				}
+				m.agentsUI.picking = fieldKey(alphaKey, agents.ProviderOpSetModel)
+				m.agentsUI.picker = modelPicker{}
+			},
+		},
+		{
 			id: "agents-global-model-picker",
 			setup: func(m *Model) {
 				m.agentsUI.picking = fieldKey(alphaKey, agents.ProviderOpSetModel)

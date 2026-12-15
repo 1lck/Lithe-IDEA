@@ -149,6 +149,7 @@ func TestModelChangesAndSwitchesCarryWhatCoreTakes(t *testing.T) {
 		{ProviderChange{Op: ProviderOpSetSpeed, Speed: "fast"}, `{"op":"setSpeed","speed":"fast"}`},
 		{ProviderChange{Op: ProviderOpSetModel, Model: "model-b", Effort: "low", Speed: "standard"}, `{"op":"setModel","model":"model-b","effort":"low","speed":"standard"}`},
 		{ProviderChange{Op: ProviderOpSetModel, Model: "model-b"}, `{"op":"setModel","model":"model-b"}`},
+		{ProviderChange{Op: ProviderOpSetModel, Model: "model-b", ProviderID: "builtin"}, `{"op":"setModel","model":"model-b","providerId":"builtin"}`},
 	}
 	for i, tc := range changes {
 		if _, err := client.ApplyProviders(ctx, agent, tc.change); err != nil {

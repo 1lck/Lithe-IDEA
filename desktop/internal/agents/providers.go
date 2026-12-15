@@ -16,10 +16,11 @@ const (
 	// uses; a plugin lists them only when its agent has them. ProviderOpSetModelMenu is the change
 	// Core makes to have the CLI's own model menu follow the shown models: a host never sends it,
 	// and its being listed says the agent's menu follows the switches of ShowModels.
-	ProviderOpSetEffort    = "setEffort"
-	ProviderOpSetSpeed     = "setSpeed"
-	ProviderOpSetModelMenu = "setModelMenu"
-	ProviderOpSetSetting   = "setSetting"
+	ProviderOpSetEffort         = "setEffort"
+	ProviderOpSetSpeed          = "setSpeed"
+	ProviderOpSetModelMenu      = "setModelMenu"
+	ProviderOpSetProviderModels = "setProviderModels"
+	ProviderOpSetSetting        = "setSetting"
 )
 
 // Who keeps an agent's list of providers.
@@ -85,14 +86,16 @@ type ProvidersAgent struct {
 	// ones in use, ModelMenu the models in the CLI's own menu when the plugin reports one.
 	// ActiveGlobalModels are the models of Lithe's global provider list activated for this agent,
 	// as "<providerId>/<modelId>" in activation order; only these join the agent's model list.
-	Models             []ListedModel  `json:"models,omitempty"`
-	ActiveGlobalModels []string       `json:"activeGlobalModels,omitempty"`
-	HideBuiltinModels  bool           `json:"hideBuiltinModels,omitempty"`
-	Efforts            []ModelOption  `json:"efforts,omitempty"`
-	Speeds             []ModelOption  `json:"speeds,omitempty"`
-	Effort             *CurrentOption `json:"effort,omitempty"`
-	Speed              *CurrentOption `json:"speed,omitempty"`
-	ModelMenu          []string       `json:"modelMenu,omitempty"`
+	Models             []ListedModel `json:"models,omitempty"`
+	ActiveGlobalModels []string      `json:"activeGlobalModels,omitempty"`
+	// GlobalEntries maps renamed global IDs to the IDs retained by this agent.
+	GlobalEntries     map[string]string `json:"globalEntries,omitempty"`
+	HideBuiltinModels bool              `json:"hideBuiltinModels,omitempty"`
+	Efforts           []ModelOption     `json:"efforts,omitempty"`
+	Speeds            []ModelOption     `json:"speeds,omitempty"`
+	Effort            *CurrentOption    `json:"effort,omitempty"`
+	Speed             *CurrentOption    `json:"speed,omitempty"`
+	ModelMenu         []string          `json:"modelMenu,omitempty"`
 	// Backup is set when Lithe changed any file of the agent's configuration, through the providers
 	// or the library, and Core keeps them as they were; it is the one agentLibrary.read gives the
 	// same agent.
@@ -339,10 +342,12 @@ type ProviderChange struct {
 	ID       string         `json:"id,omitempty"`
 	Enabled  *bool          `json:"enabled,omitempty"`
 	Model    string         `json:"model,omitempty"`
-	Name     string         `json:"name,omitempty"`
-	Effort   string         `json:"effort,omitempty"`
-	Speed    string         `json:"speed,omitempty"`
-	Value    *string        `json:"value,omitempty"`
+	// ProviderID on setModel asks Core to stage both changes together.
+	ProviderID string  `json:"providerId,omitempty"`
+	Name       string  `json:"name,omitempty"`
+	Effort     string  `json:"effort,omitempty"`
+	Speed      string  `json:"speed,omitempty"`
+	Value      *string `json:"value,omitempty"`
 }
 
 // String names the change without its key, so that a key never reaches a log through %v.

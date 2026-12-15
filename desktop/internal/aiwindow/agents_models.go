@@ -175,6 +175,31 @@ func matchedGlobalWire(owner agents.ProvidersAgent, provider agents.GlobalProvid
 	return ""
 }
 
+// Core records an explicit rename; matching endpoints alone cannot distinguish accounts.
+func globalEntryID(owner agents.ProvidersAgent, id string) string {
+	if entry := owner.GlobalEntries[id]; entry != "" {
+		return entry
+	}
+	return id
+}
+
+func currentGlobalID(owner agents.ProvidersAgent, globals []agents.GlobalProvider) string {
+	if owner.Provider == nil || owner.Provider.ID == "" {
+		return ""
+	}
+	for id, entry := range owner.GlobalEntries {
+		if entry == owner.Provider.ID {
+			return id
+		}
+	}
+	for _, gp := range globals {
+		if globalEntryID(owner, gp.ID) == owner.Provider.ID {
+			return gp.ID
+		}
+	}
+	return ""
+}
+
 // globalEntryWire is the wire Core reaches owner's CLI entry of provider over, or empty string when
 // owner declares no compatible preset wire: the wire of the protocol the entry already has when the
 // provider still serves it, else the first wire the provider serves that owner has a preset for. It
@@ -189,7 +214,7 @@ func globalEntryWire(owner agents.ProvidersAgent, provider agents.GlobalProvider
 		return wire != "" && wires[wire] && provider.EndpointForProtocol(wire) != ""
 	}
 	for _, entry := range owner.Providers {
-		if entry.ID != provider.ID || entry.Protocol == "" {
+		if entry.ID != globalEntryID(owner, provider.ID) || entry.Protocol == "" {
 			continue
 		}
 		for _, preset := range owner.Presets {
@@ -267,6 +292,7 @@ func agentProviderGroups(owner agents.ProvidersAgent, globals []agents.GlobalPro
 		currentProvider = owner.Provider.ID
 	}
 	currentModel := currentModelID(owner)
+	currentGlobal := currentGlobalID(owner, globals)
 	foundCurrentGlobal := false
 
 	for _, gp := range globals {
@@ -290,7 +316,7 @@ func agentProviderGroups(owner agents.ProvidersAgent, globals []agents.GlobalPro
 			if wire == "" {
 				continue
 			}
-			isCurrent := currentProvider == gp.ID && currentModel == mod.ID
+			isCurrent := currentGlobal == gp.ID && currentModel == mod.ID
 			if isCurrent {
 				foundCurrentGlobal = true
 			}
@@ -444,8 +470,9 @@ func globalProviderDrift(owner agents.ProvidersAgent, globals []agents.GlobalPro
 		return agents.GlobalProvider{}, false
 	}
 	var gp *agents.GlobalProvider
+	id := currentGlobalID(owner, globals)
 	for i := range globals {
-		if globals[i].ID == owner.Provider.ID {
+		if globals[i].ID == id {
 			gp = &globals[i]
 			break
 		}
@@ -699,14 +726,13 @@ func (m *Model) setHideBuiltinModels(agent string, hide bool) {
 	m.changeModelVisibility(agent, item, agents.ShowModelsChange{HideBuiltin: &h}, action)
 }
 
-// setGroupModelsShown shows or hides every model in group for agent in a single Core change.
+// setGroupModelsShown shows or hides every model in group for agent.
 func (m *Model) setGroupModelsShown(agent string, group providerGroup, on bool) {
 	m.setGroupsModelsShown(agent, []providerGroup{group}, on)
 }
 
 // setGroupsModelsShown activates or deactivates every global-provider model and shows or hides
-// every built-in model across groups for agent: one Core change for the built-in models and one per
-// global provider, made one after the other.
+// every built-in model across groups for agent. Check the entire batch before sending its first part.
 func (m *Model) setGroupsModelsShown(agent string, groups []providerGroup, on bool) {
 	var change agents.ShowModelsChange
 	var globals []globalActivation
@@ -737,6 +763,11 @@ func (m *Model) setGroupsModelsShown(agent string, groups []providerGroup, on bo
 	}
 	item := showModelsItem(agent)
 	if len(globals) > 0 {
+		owner, ok := m.providers.providersAgent(agent)
+		if !ok || (on && !m.activationBatchFits(owner, globals)) {
+			m.providers.notice = "agentProviders.invalidChange"
+			return
+		}
 		action := "aiWindow.models.deactivateAll"
 		if on {
 			action = "aiWindow.models.activateAll"

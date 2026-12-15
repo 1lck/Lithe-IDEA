@@ -592,6 +592,9 @@ func (m *Model) saveGlobalProviderDialog() {
 			}
 			g.providers = list
 			g.edit = globalProviderDialog{}
+			if previousID != "" && previousID != id {
+				m.rereadProviders()
+			}
 			m.loadGlobalProviders()
 		})
 	})
@@ -1470,11 +1473,50 @@ func (m *Model) globalProviderByID(id string) (agents.GlobalProvider, bool) {
 	return agents.GlobalProvider{}, false
 }
 
-// isGlobalProvider reports whether id names a provider of Lithe's global list, one Lithe wrote into
-// an agent's CLI configuration.
-func (m *Model) isGlobalProvider(id string) bool {
-	_, ok := m.globalProviderByID(id)
-	return ok
+// The command accepts 512 IDs per array; an agent can activate up to 1024.
+const (
+	globalActivationPage  = 512
+	maxActiveGlobalModels = 1024
+)
+
+// Avoid starting a multi-request activation that cannot fit. Core remains
+// authoritative for the current snapshot and the CLI's retained model.
+func (m *Model) activationBatchFits(owner agents.ProvidersAgent, changes []globalActivation) bool {
+	total := len(owner.ActiveGlobalModels)
+	for _, change := range changes {
+		total += len(change.activate)
+		if total > maxActiveGlobalModels {
+			return false
+		}
+		if owner.ListKeptBy != agents.ListKeptByCLI || !owner.Supports(agents.ProviderOpSetProviderModels) {
+			continue
+		}
+		// A model without a protocol pin occupies a slot on every wire.
+		provider, _ := m.globalProviderByID(change.providerID)
+		pins := make(map[string]string, len(provider.Models))
+		for _, model := range provider.Models {
+			pins[model.ID] = model.Protocol
+		}
+		counts := make(map[string]int)
+		for _, key := range owner.ActiveGlobalModels {
+			id, model, _ := strings.Cut(key, "/")
+			if wire, listed := pins[model]; id == change.providerID && listed {
+				counts[wire]++
+			}
+		}
+		for _, model := range change.activate {
+			counts[pins[model]]++
+		}
+		for wire, count := range counts {
+			if wire != "" {
+				count += counts[""]
+			}
+			if count > globalActivationPage {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // globalActivation is one provider's part of an activation change: the models of providerID to
@@ -1512,8 +1554,22 @@ func (m *Model) activateGlobalModels(agent string, items []string, changes []glo
 		return
 	}
 	keyStore := m.opts.ProviderKeys
-	m.providers.runMany(m, items, "agentProviders.activateGlobalModels", func(ctx context.Context, _ Source) error {
-		for _, change := range changes {
+	var pages []globalActivation
+	for _, change := range changes {
+		for len(change.activate)+len(change.deactivate) > 0 {
+			page := change
+			page.activate = change.activate[:min(len(change.activate), globalActivationPage)]
+			page.deactivate = change.deactivate[:min(len(change.deactivate), globalActivationPage)]
+			pages = append(pages, page)
+			change.activate = change.activate[len(page.activate):]
+			change.deactivate = change.deactivate[len(page.deactivate):]
+		}
+	}
+	m.providers.runMany(m, items, len(pages), "agentProviders.activateGlobalModels", func(ctx context.Context, _ Source) error {
+		for _, change := range pages {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			var secret string
 			if keyStore != nil && change.accountID != "" {
 				if s, ok, err := keyStore.Get(ctx, change.providerID, change.accountID); err == nil && ok {

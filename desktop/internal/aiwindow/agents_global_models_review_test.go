@@ -2,6 +2,7 @@ package aiwindow
 
 import (
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -134,17 +135,14 @@ func TestPickingABuiltInRowSwitchesBackFromTheGlobalProvider(t *testing.T) {
 	}
 	settle(t, m)
 	want := []appliedProviderChange{
-		{alphaKey, agents.ProviderChange{Op: agents.ProviderOpSetCurrent, ID: "builtin"}},
-		{alphaKey, agents.ProviderChange{Op: agents.ProviderOpSetModel, Model: "gpt-5"}},
+		{alphaKey, agents.ProviderChange{Op: agents.ProviderOpSetModel, ProviderID: "builtin", Model: "gpt-5"}},
 	}
 	if got := providerChangesOf(source); !reflect.DeepEqual(got, want) {
-		t.Fatalf("Core was sent %+v, want the provider and then the model %+v", got, want)
+		t.Fatalf("Core was sent %+v, want one combined selection %+v", got, want)
 	}
 
 	// A built-in model of the provider the agent is already on sends the model alone, and the
 	// model in use sends nothing.
-	alphaNow, _ := m.providers.providersAgent(alphaKey)
-	alphaNow.Provider = &agents.CurrentProvider{ID: "builtin"}
 	source.mu.Lock()
 	source.providers.Agents[0].Provider = &agents.CurrentProvider{ID: "builtin"}
 	source.mu.Unlock()
@@ -250,5 +248,83 @@ func TestRejectedTextSettingKeepsTheDraft(t *testing.T) {
 	settle(t, m)
 	if got, ok := m.agentsUI.settingTexts[item]; ok {
 		t.Fatalf("the draft stayed %q after Core took it", got)
+	}
+}
+
+func TestRenamedGlobalEntryKeepsItsWireAndLeavesForSameNamedBuiltin(t *testing.T) {
+	w, source, _, _ := newAgentsStage3Window(t, i18n.English, false)
+	m := w.model
+	source.mu.Lock()
+	alpha := &source.providers.Agents[0]
+	alpha.Provider.ID = "old-relay"
+	alpha.GlobalEntries = map[string]string{"lithe-relay": "old-relay"}
+	alpha.Providers = append(alpha.Providers, agents.ModelProvider{ID: "old-relay", Protocol: "openai-chat"})
+	source.mu.Unlock()
+	m.rereadProviders()
+	settle(t, m)
+	owner := mustAgent(t, m, alphaKey)
+	gp, _ := m.globalProviderByID("lithe-relay")
+	gp.Endpoints = []agents.GlobalEndpoint{{Protocol: agents.WireProtocolChatCompletions, BaseURL: "https://chat.example.test"}}
+	if got := globalEntryWire(owner, gp); got != agents.WireProtocolChatCompletions {
+		t.Fatalf("retained wire = %q", got)
+	}
+	groups, _, _ := agentProviderGroups(owner, []agents.GlobalProvider{gp}, modelBrowserFilter{})
+	if len(groups) != 1 || !groups[0].allRows[0].current {
+		t.Fatal("renamed provider lost the current row")
+	}
+	if problem := m.chooseBuiltinModel(alphaKey, agents.ListedModel{ID: "gpt-5", Provider: "builtin"}, "gpt-5"); problem != "" {
+		t.Fatal(problem)
+	}
+	settle(t, m)
+	want := []appliedProviderChange{{alphaKey, agents.ProviderChange{Op: agents.ProviderOpSetModel, Model: "gpt-5", ProviderID: "builtin"}}}
+	if got := providerChangesOf(source); !reflect.DeepEqual(got, want) {
+		t.Fatalf("selection = %+v", got)
+	}
+}
+
+func TestGlobalActivationBatchesRespectCoreLimits(t *testing.T) {
+	for _, tc := range []struct {
+		count   int
+		cli, on bool
+		calls   int
+	}{
+		{513, false, true, 2}, {513, true, true, 0}, {1025, false, true, 0}, {513, false, false, 2},
+	} {
+		w, source, globals, _ := newAgentsStage3Window(t, i18n.English, false)
+		m := w.model
+		source.mu.Lock()
+		if tc.cli {
+			source.providers.Agents[0].Operations = append(source.providers.Agents[0].Operations, agents.ProviderOpSetProviderModels)
+		}
+		source.mu.Unlock()
+		m.rereadProviders()
+		settle(t, m)
+		var group providerGroup
+		for i := 0; i < tc.count; i++ {
+			group.allRows = append(group.allRows, modelRow{globalProviderID: "lithe-relay", globalWire: agents.WireProtocolResponses, model: agents.ListedModel{ID: "model-" + strconv.Itoa(i), Shown: !tc.on}})
+		}
+		m.setGroupModelsShown(alphaKey, group, tc.on)
+		settle(t, m)
+		calls := globals.activations()
+		if len(calls) != tc.calls {
+			t.Fatalf("%+v: got %d calls", tc, len(calls))
+		}
+		if tc.calls == 0 && m.providers.notice == "" {
+			t.Fatal("capacity refusal was silent")
+		}
+		var ids []string
+		for _, call := range calls {
+			if len(call.activated) > 512 || len(call.deactivated) > 512 {
+				t.Fatal("oversized activation request")
+			}
+			if tc.on {
+				ids = append(ids, call.activated...)
+			} else {
+				ids = append(ids, call.deactivated...)
+			}
+		}
+		if tc.calls != 0 && (len(ids) != tc.count || ids[512] != "model-512") {
+			t.Fatal("batch lost or reordered IDs")
+		}
 	}
 }

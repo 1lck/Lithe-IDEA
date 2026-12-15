@@ -206,37 +206,8 @@ func (m *Model) providerToasted(agent string, applied agents.ProvidersApplied) {
 	p.toasts[agent] = title
 }
 
-// applyProviderChain sends several changes of one choice to Core in one background change, one
-// after the other and stopping at the first Core refuses, with item marked busy until the last
-// ends: a choice that sets the provider and the model at once would otherwise leave the model set
-// on the provider the agent is leaving.
-func (m *Model) applyProviderChain(agent, item string, changes []agents.ProviderChange, written func()) {
-	p := &m.providers
-	var applied agents.ProvidersApplied
-	p.runMany(m, []string{item}, "agentProviders.apply", func(ctx context.Context, source Source) error {
-		for _, change := range changes {
-			var err error
-			applied, err = source.ApplyProviders(ctx, agent, change)
-			if err != nil {
-				return err
-			}
-		}
-		return nil
-	}, func() {
-		for _, change := range changes {
-			m.record("aiWindow.providers." + change.Op)
-		}
-		m.providerToasted(agent, applied)
-		if written != nil {
-			written()
-		}
-	})
-}
-
-// setAgentProviderModel makes agent use the model picker's row of providerID and modelID: the
-// provider goes first and the model after, in the one change Core takes as one action, so that the
-// model is set on the provider it belongs to. It makes the same checks of both values the value
-// dialog makes and returns the i18n key of why one was refused, empty when the change went out.
+// Ask Core to check both operations and stage them together. Older builds
+// reject the extra field without committing a provider-only change.
 func (m *Model) setAgentProviderModel(agent, providerID, modelID string) string {
 	if !isProviderID(providerID) {
 		return "desktop.aiWindow.providers.problem.choose"
@@ -245,10 +216,9 @@ func (m *Model) setAgentProviderModel(agent, providerID, modelID string) string 
 	if !isValueName(model) {
 		return "desktop.aiWindow.providers.problem.model"
 	}
-	m.applyProviderChain(agent, fieldKey(agent, agents.ProviderOpSetModel), []agents.ProviderChange{
-		{Op: agents.ProviderOpSetCurrent, ID: providerID},
-		{Op: agents.ProviderOpSetModel, Model: model},
-	}, nil)
+	m.applyProvider(agent, fieldKey(agent, agents.ProviderOpSetModel), agents.ProviderChange{
+		Op: agents.ProviderOpSetModel, ProviderID: providerID, Model: model,
+	})
 	return ""
 }
 
@@ -259,15 +229,8 @@ func (m *Model) setAgentProviderModel(agent, providerID, modelID string) string 
 // was on (a global relay, for one). It returns the i18n key of why a value was refused, empty when
 // the change went out or was not needed.
 func (m *Model) chooseBuiltinModel(agent string, row agents.ListedModel, chosen string) string {
-	from := ""
-	if owner, ok := m.providers.providersAgent(agent); ok && owner.Provider != nil {
-		from = owner.Provider.ID
-	}
-	// A provider of Lithe's global list is one Lithe wrote into the CLI's configuration: taking a
-	// model of the agent's own catalog leaves it for the row's provider, even when the model keeps
-	// the id of the one in use. The CLI's own providers are the plugin's to map, so there the model
-	// is what changes.
-	if row.Provider != "" && from != "" && row.Provider != from && m.isGlobalProvider(from) {
+	owner, ok := m.providers.providersAgent(agent)
+	if ok && owner.Provider != nil && row.Provider != "" && owner.Provider.ID != row.Provider && currentGlobalID(owner, m.globalProviders.providers) != "" {
 		return m.setAgentProviderModel(agent, row.Provider, row.ID)
 	}
 	if row.ID != chosen {
@@ -362,13 +325,13 @@ func (m *Model) restoreConfiguration(agent string, discardLaterChanges bool) {
 // the library when it was read: its agents carry the same backup, and a restore changes what they
 // hold. A failure shows its code over the page; done runs on success, on the window thread.
 func (p *providersModel) run(m *Model, item, operation string, change func(context.Context, Source) error, done func()) {
-	p.runMany(m, []string{item}, operation, change, done)
+	p.runMany(m, []string{item}, 1, operation, change, done)
 }
 
 // runMany is run for one change made of several, which mark each of items busy until it ends. change
 // makes them one after the other and stops at the first that fails, so the read that follows shows
 // where it stopped.
-func (p *providersModel) runMany(m *Model, items []string, operation string, change func(context.Context, Source) error, done func()) {
+func (p *providersModel) runMany(m *Model, items []string, calls int, operation string, change func(context.Context, Source) error, done func()) {
 	if p.pending == nil {
 		p.pending = map[string]int{}
 	}
@@ -378,7 +341,7 @@ func (p *providersModel) runMany(m *Model, items []string, operation string, cha
 	p.notice = ""
 	parent, source := userAction(m.ctx, operation), m.opts.Source
 	// Each change of the batch has the time one call has.
-	timeout := callTimeout * time.Duration(max(len(items), 1))
+	timeout := callTimeout * time.Duration(max(calls, 1))
 	m.spawn(func() {
 		ctx, cancel := context.WithTimeout(parent, timeout)
 		err := change(ctx, source)

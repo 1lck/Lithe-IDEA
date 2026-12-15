@@ -44,11 +44,12 @@ func (w *window) modelPickerField(agent Agent, spec agentFieldSpec, label string
 	owner, _ := m.providers.providersAgent(agent.Key)
 
 	value, ink, mono := spec.value, p.fg, true
-	if model, ok := listedModel(owner, spec.value); ok {
+	globalID := currentGlobalID(owner, m.globalProviders.providers)
+	if model, ok := listedModel(owner, spec.value); ok && globalID == "" {
 		value, mono = modelTitle(model), model.Name == ""
 	} else if owner.Provider != nil && spec.value != "" {
 		for _, gp := range m.globalProviders.providers {
-			if gp.ID != owner.Provider.ID {
+			if gp.ID != globalID {
 				continue
 			}
 			for _, mod := range gp.Models {
