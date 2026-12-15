@@ -43,18 +43,18 @@ var (
 )
 
 // perfHarness is an English window over the real Core.
-func perfHarness(b *testing.B) *harness {
-	b.Helper()
-	return newHarnessWithLanguages(b, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+func perfHarness(t testing.TB) *harness {
+	t.Helper()
+	return newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
 }
 
 // perfPaint paints one frame, as the window does after a change no input caused. The driver's
 // input methods handle an event and repaint as a window does, so a benchmark that only sends
 // input does not call it.
-func perfPaint(b *testing.B, h *harness) {
-	b.Helper()
+func perfPaint(t testing.TB, h *harness) {
+	t.Helper()
 	if err := h.driver.Paint(); err != nil {
-		b.Fatal(err)
+		t.Fatal(err)
 	}
 }
 
@@ -93,20 +93,20 @@ func perfSourceProject(b *testing.B, files int) string {
 
 // perfFlatProject writes a project with a folder "big" of rows empty files and a folder "pkg" of
 // a hundred, so the tree can hold rows loaded nodes while a small folder opens and closes.
-func perfFlatProject(b *testing.B, rows int) string {
-	b.Helper()
-	root := b.TempDir()
+func perfFlatProject(t testing.TB, rows int) string {
+	t.Helper()
+	root := t.TempDir()
 	for _, folder := range []struct {
 		name  string
 		files int
 	}{{"big", rows}, {"pkg", 100}} {
 		dir := filepath.Join(root, folder.name)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
-			b.Fatal(err)
+			t.Fatal(err)
 		}
 		for i := range folder.files {
 			if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("file%05d.txt", i)), nil, 0o600); err != nil {
-				b.Fatal(err)
+				t.Fatal(err)
 			}
 		}
 	}
@@ -121,9 +121,9 @@ func perfTreeReady(p *project) bool {
 }
 
 // perfOpenTree opens the flat project with "big" expanded and returns its "pkg" folder.
-func perfOpenTree(b *testing.B, h *harness, rows int) (*project, *treeNode) {
-	b.Helper()
-	h.open(perfFlatProject(b, rows))
+func perfOpenTree(t testing.TB, h *harness, rows int) (*project, *treeNode) {
+	t.Helper()
+	h.open(perfFlatProject(t, rows))
 	p := h.app.project
 	h.await("root listing", func() bool { return perfTreeReady(p) })
 	find := func(name string) *treeNode {
@@ -132,17 +132,17 @@ func perfOpenTree(b *testing.B, h *harness, rows int) (*project, *treeNode) {
 				return child
 			}
 		}
-		b.Fatalf("the tree has no %q", name)
+		t.Fatalf("the tree has no %q", name)
 		return nil
 	}
 	big := find("big")
 	h.app.toggleFolder(p, big)
 	h.await("big listing", func() bool {
-		perfPaint(b, h)
+		perfPaint(t, h)
 		return big.listed && perfTreeReady(p)
 	})
 	if got := len(p.tree.rows); got < rows {
-		b.Fatalf("the tree shows %d rows, want at least %d", got, rows)
+		t.Fatalf("the tree shows %d rows, want at least %d", got, rows)
 	}
 	return p, find("pkg")
 }
@@ -251,27 +251,110 @@ func BenchmarkWorkbenchTreeSelect(b *testing.B) {
 	}
 }
 
+// perfTreeScrollDelta cycles down 100 steps and back up 100 steps so the view keeps moving
+// without resting against either end.
+func perfTreeScrollDelta(step int) float32 {
+	if step%200 >= 100 {
+		return -66
+	}
+	return 66
+}
+
+// perfTreeRowY returns the current top Y coordinate of the named tree row, if visible.
+func perfTreeRowY(h *harness, name string) (float32, bool) {
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Label == name && !hit.IsLabel && hit.Bounds.Width > 100 && h.treeRowOwned(hit.ID) {
+			return hit.Bounds.Y, true
+		}
+	}
+	return 0, false
+}
+
+// perfTreeScrolled verifies that wheel scrolling actually moved the tree. Because Viva's
+// ListState subtracts listOverscan (2 rows) from rowAt(offset), a net scroll of one 66px step
+// (at step%200 == 1 or 199) leaves Visible()'s first index at 0 even though rows moved up;
+// checking the maximum first row seen across steps (and the row's Y delta for a single step)
+// distinguishes round-trip scrolling from a wheel that never scrolled at all.
+func perfTreeScrolled(p *project, h *harness, steps, maxFirst int, startY float32) bool {
+	if steps <= 0 {
+		return true
+	}
+	if maxFirst > 0 {
+		return true
+	}
+	if steps == 1 {
+		first, last := p.tree.view.Visible()
+		endY, ok := perfTreeRowY(h, "file00003.txt")
+		return last >= first && (!ok || endY < startY)
+	}
+	return false
+}
+
 // BenchmarkWorkbenchTreeScroll is one wheel step over the tree and its frame.
 func BenchmarkWorkbenchTreeScroll(b *testing.B) {
 	for _, scale := range perfTreeScales {
 		b.Run("wheel/"+scale.name, func(b *testing.B) {
 			h := perfHarness(b)
 			p, _ := perfOpenTree(b, h, scale.count)
-			at := center(h.treeRowHit("file00003.txt").Bounds)
+			row := h.treeRowHit("file00003.txt").Bounds
+			at := center(row)
 			b.ReportAllocs()
 			i := 0
+			maxFirst := 0
 			for ; b.Loop(); i++ {
-				// Down for a while and back, so the view never rests against an end.
-				delta := float32(66)
-				if i%200 >= 100 {
-					delta = -delta
-				}
-				if err := h.driver.Scroll(gfx.ScrollEvent{X: at.X, Y: at.Y, DeltaY: delta, Precise: true}); err != nil {
+				if err := h.driver.Scroll(gfx.ScrollEvent{X: at.X, Y: at.Y, DeltaY: perfTreeScrollDelta(i), Precise: true}); err != nil {
 					b.Fatal(err)
 				}
+				if first, _ := p.tree.view.Visible(); first > maxFirst {
+					maxFirst = first
+				}
 			}
-			if first, _ := p.tree.view.Visible(); i >= 100 && first == 0 && i%200 != 0 {
+			if !perfTreeScrolled(p, h, i, maxFirst, row.Y) {
 				b.Fatal("the wheel did not scroll the tree")
+			}
+		})
+	}
+}
+
+// TestWorkbenchTreeScrollVerification verifies that perfTreeScrolled accepts round-trip wheel
+// runs ending at net offset 0 or 66px (where overscan keeps Visible() at 0) and rejects runs
+// whose wheel events never scrolled the tree.
+func TestWorkbenchTreeScrollVerification(t *testing.T) {
+	runWheel := func(t *testing.T, h *harness, p *project, at gfx.Point, steps int) (int, float32) {
+		t.Helper()
+		maxFirst := 0
+		for i := range steps {
+			if err := h.driver.Scroll(gfx.ScrollEvent{X: at.X, Y: at.Y, DeltaY: perfTreeScrollDelta(i), Precise: true}); err != nil {
+				t.Fatal(err)
+			}
+			if first, _ := p.tree.view.Visible(); first > maxFirst {
+				maxFirst = first
+			}
+		}
+		first, _ := p.tree.view.Visible()
+		return maxFirst, float32(first)
+	}
+
+	for _, steps := range []int{1, 2, 199, 200, 201} {
+		t.Run(fmt.Sprintf("scrolled/%d", steps), func(t *testing.T) {
+			h := perfHarness(t)
+			p, _ := perfOpenTree(t, h, 400)
+			row := h.treeRowHit("file00003.txt").Bounds
+			maxFirst, endFirst := runWheel(t, h, p, center(row), steps)
+			if steps >= 199 && endFirst != 0 {
+				t.Fatalf("steps=%d ended at first=%v, want 0 due to overscan/round-trip", steps, endFirst)
+			}
+			if !perfTreeScrolled(p, h, steps, maxFirst, row.Y) {
+				t.Fatalf("steps=%d: perfTreeScrolled = false (maxFirst=%d), want true", steps, maxFirst)
+			}
+		})
+		t.Run(fmt.Sprintf("not_scrolled/%d", steps), func(t *testing.T) {
+			h := perfHarness(t)
+			p, _ := perfOpenTree(t, h, 400)
+			row := h.treeRowHit("file00003.txt").Bounds
+			maxFirst, _ := runWheel(t, h, p, gfx.Point{X: 0, Y: 0}, steps)
+			if perfTreeScrolled(p, h, steps, maxFirst, row.Y) {
+				t.Fatalf("steps=%d: perfTreeScrolled = true (maxFirst=%d), want false when tree did not scroll", steps, maxFirst)
 			}
 		})
 	}

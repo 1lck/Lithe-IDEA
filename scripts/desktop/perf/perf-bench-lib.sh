@@ -14,8 +14,9 @@
 #   PERF_BUDGETS        budget file the report judges against
 #   PERF_HISTORY_DIR    directory of the recorded history, one LABEL.jsonl per machine
 #
-# Results are reports. A result over its budget never fails a script; only a benchmark that does
-# not compile, panics or cannot be read does.
+# Results are reports. A result over its budget never fails a script; a benchmark that fails
+# (including when Go exits 0 after a -count > 1 subbenchmark fails), misses samples, does not
+# compile, panics or cannot be read does.
 
 : "${PERF_NAME:?}" "${PERF_TITLE:?}" "${PERF_DEFAULT_BENCH:?}" "${PERF_PACKAGES:?}" "${PERF_LINKS_CORE:?}"
 : "${PERF_OUT_DIR:?}" "${PERF_BUDGETS:?}" "${PERF_HISTORY_DIR:?}"
@@ -43,10 +44,10 @@ Usage:
   ${PERF_NAME}.sh record --machine LABEL --kind physical|vm|software-gpu
                          [--large-bytes SIZE] [--force]
   ${PERF_NAME}.sh compare BASE CANDIDATE
-  ${PERF_NAME}.sh report FILE [--base FILE]
+  ${PERF_NAME}.sh report FILE [--base FILE] [--count N]
 
 Defaults for run: --bench '${PERF_DEFAULT_BENCH}' --count 1 --benchtime 200ms.
-Results are reports: a budget overrun never fails the script.
+Results are reports: a budget overrun never fails the script, while benchmark failures or missing samples do.
 record must run on an idle machine; --force skips the load check.
 EOF
 }
@@ -121,8 +122,18 @@ require_idle_machine() {
     fi
 }
 
+verify_bench_output() {
+    local file="$1" count="${2:-}"
+    local args=(--check)
+    if [[ -n "$count" ]]; then
+        args+=(--count "$count")
+    fi
+    node "$PERF_LIB_DIR/editor-perf-report.mjs" "${args[@]}" "$file"
+}
+
 # Runs the benchmarks and saves the raw output. A benchmark that fails to build or panics makes
-# go test fail, and pipefail turns that into a failure of this script.
+# go test fail, and pipefail turns that into a failure of this script; verify_bench_output also
+# catches subbenchmark failures or missing samples where go test still exits 0.
 run_benchmarks() {
     local bench="$1" count="$2" benchtime="$3" large_bytes="$4" out="$5"
     mkdir -p "$(dirname "$out")"
@@ -134,22 +145,35 @@ run_benchmarks() {
         -benchtime "$benchtime" -timeout 60m "${PERF_PACKAGES[@]}" | tee "$out"; then
         die "go test failed; the output so far is in $out"
     fi
+    if ! verify_bench_output "$out" "$count"; then
+        die "benchmark output failed validation; the raw output is in $out"
+    fi
 }
 
 render_report() {
-    local candidate="$1" base="${2:-}"
+    local candidate="$1" base="${2:-}" count="${3:-}"
     local args=(--budgets "$PERF_BUDGETS" --title "$PERF_TITLE")
     if [[ -n "$base" ]]; then
         args+=(--base "$base")
     fi
+    if [[ -n "$count" ]]; then
+        args+=(--count "$count")
+    fi
     node "$PERF_LIB_DIR/editor-perf-report.mjs" "${args[@]}" "$candidate"
 }
 
-# Prints the report and saves it next to the raw output.
+# Prints the report and saves it next to the raw output atomically once generation succeeds.
 write_report() {
-    local out="$1" base="${2:-}"
+    local out="$1" base="${2:-}" count="${3:-}"
     local report="${out%.txt}.md"
-    render_report "$out" "$base" | tee "$report"
+    local tmp
+    tmp="$(mktemp "${report}.XXXXXX")"
+    if ! render_report "$out" "$base" "$count" > "$tmp"; then
+        rm -f "$tmp"
+        die "failed to generate report for $out"
+    fi
+    mv -f "$tmp" "$report"
+    cat "$report"
     printf 'Report written to %s\n' "$report" >&2
 }
 
@@ -177,12 +201,15 @@ cmd_run() {
     require_tool node 'Install Node.js; the report generator needs it.'
     if [[ -n "$base" ]]; then
         require_file "$base" 'Base file'
+        if ! verify_bench_output "$base"; then
+            die "base benchmark output is invalid: $base"
+        fi
     fi
     if [[ -z "$out" ]]; then
         out="$PERF_OUT_DIR/run-$(timestamp).txt"
     fi
     run_benchmarks "$bench" "$count" "$benchtime" "$large_bytes" "$out"
-    write_report "$out" "$base"
+    write_report "$out" "$base" "$count"
 }
 
 cmd_record() {
@@ -217,7 +244,7 @@ cmd_record() {
     go -C "$ROOT_DIR/desktop" run github.com/vivaui/viva/tools/perfhistory record \
         -machine "$machine" -kind "$kind" -dir "$PERF_HISTORY_DIR" < "$out"
     printf 'Appended the run to %s/%s.jsonl\n' "$PERF_HISTORY_DIR" "$machine" >&2
-    write_report "$out" ''
+    write_report "$out" '' 6
 }
 
 cmd_compare() {
@@ -229,6 +256,12 @@ cmd_compare() {
     require_tool node 'Install Node.js; the report generator needs it.'
     require_file "$base" 'Base file'
     require_file "$candidate" 'Candidate file'
+    if ! verify_bench_output "$base"; then
+        die "base benchmark output is invalid: $base"
+    fi
+    if ! verify_bench_output "$candidate"; then
+        die "candidate benchmark output is invalid: $candidate"
+    fi
 
     # The tool runs in desktop/, so a relative base path must be made absolute first.
     local base_path status=0
@@ -244,10 +277,11 @@ cmd_compare() {
 }
 
 cmd_report() {
-    local file='' base=''
+    local file='' base='' count=''
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --base) require_value "$@"; base="$2"; shift 2 ;;
+            --count) require_value "$@"; count="$2"; shift 2 ;;
             -*) usage_error "Unknown option for report: $1" ;;
             *)
                 if [[ -n "$file" ]]; then
@@ -261,12 +295,15 @@ cmd_report() {
     if [[ -z "$file" ]]; then
         usage_error 'report needs FILE'
     fi
+    if [[ -n "$count" && ! "$count" =~ ^[1-9][0-9]*$ ]]; then
+        usage_error "--count must be a positive integer, not $count"
+    fi
     require_tool node 'Install Node.js; the report generator needs it.'
     require_file "$file" 'Benchmark output'
     if [[ -n "$base" ]]; then
         require_file "$base" 'Base file'
     fi
-    render_report "$file" "$base"
+    render_report "$file" "$base" "$count"
 }
 
 perf_bench_main() {

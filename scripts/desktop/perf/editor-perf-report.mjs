@@ -48,15 +48,40 @@ function parsePairs(fields) {
   return pairs.length > 0 ? pairs : null;
 }
 
+function normalizeFailureName(text) {
+  return text
+    .trim()
+    .replace(/\s+\(\d+(?:\.\d+)?s\)$/, '')
+    .replace(GOMAXPROCS_SUFFIX, '');
+}
+
+function parseFailureLine(line) {
+  const inline = /^(Benchmark\S+)\s+--- FAIL(?::\s*(.*))?$/.exec(line);
+  if (inline) {
+    const detail = inline[2]?.trim();
+    return normalizeFailureName(detail || inline[1]);
+  }
+  const standalone = /^\s*--- FAIL:\s*(.+?)\s*$/.exec(line);
+  if (standalone) return normalizeFailureName(standalone[1]);
+  if (/^FAIL(?:\t|\s|$)/.test(line) || /^panic:/.test(line)) return line.trim();
+  return null;
+}
+
 // Parses `go test -bench` output. Repeated lines of one benchmark (-count N) collapse into the
 // median of each value, because a single slow sample must not decide a budget verdict.
 export function parseBenchOutput(text) {
   const machine = { goos: null, goarch: null, cpu: null };
   const collected = new Map();
+  const failures = new Set();
   for (const line of text.split(/\r?\n/)) {
     const header = /^(goos|goarch|cpu): (.*)$/.exec(line);
     if (header) {
       if (machine[header[1]] === null) machine[header[1]] = header[2].trim();
+      continue;
+    }
+    const failure = parseFailureLine(line);
+    if (failure !== null) {
+      failures.add(failure);
       continue;
     }
     if (!line.startsWith('Benchmark')) continue;
@@ -80,6 +105,7 @@ export function parseBenchOutput(text) {
 
   const results = new Map();
   for (const [name, entry] of collected) {
+    const nsSamples = entry.units.get('ns/op')?.length ?? 0;
     const medians = new Map([...entry.units].map(([unit, values]) => [unit, median(values)]));
     const take = (unit) => {
       const value = medians.get(unit);
@@ -91,13 +117,68 @@ export function parseBenchOutput(text) {
     const allocsPerOp = take('allocs/op');
     results.set(name, {
       samples: entry.samples,
+      nsSamples,
       nsPerOp,
       bytesPerOp,
       allocsPerOp,
       metrics: Object.fromEntries(medians),
     });
   }
-  return { machine, results };
+  return { machine, results, failures: [...failures] };
+}
+
+// Validates that parsed `go test -bench` output completed without failures, missing ns/op
+// metrics, or incomplete/inconsistent sample counts across benchmarks.
+export function validateBenchOutput(parsed, { what = 'benchmark output', path = '', expectedCount = null } = {}) {
+  const label = path ? `${what} ${path}` : what;
+  const failures = parsed.failures ?? [];
+  if (parsed.results.size === 0) {
+    const suffix = failures.length > 0 ? ` (failures: ${failures.join(', ')})` : '';
+    throw new Error(`${label} contains no benchmark results${suffix}`);
+  }
+  if (failures.length > 0) {
+    throw new Error(`${label} contains benchmark failures: ${failures.join(', ')}`);
+  }
+  const countOf = (result) => result.nsSamples ?? (result.nsPerOp !== null ? result.samples : 0);
+  const missingNs = [];
+  for (const [name, result] of parsed.results) {
+    if (countOf(result) === 0) missingNs.push(name);
+  }
+  if (missingNs.length > 0) {
+    throw new Error(`${label} is missing ns/op samples: ${missingNs.join(', ')}`);
+  }
+  if (expectedCount !== null && expectedCount !== undefined) {
+    const mismatched = [];
+    for (const [name, result] of parsed.results) {
+      const nsCount = countOf(result);
+      if (nsCount !== expectedCount || result.samples !== expectedCount) {
+        mismatched.push(`${name} (${nsCount}/${expectedCount})`);
+      }
+    }
+    if (mismatched.length > 0) {
+      throw new Error(
+        `${label} has incomplete sample counts (expected ${expectedCount} per benchmark): ${mismatched.join(', ')}`,
+      );
+    }
+    return;
+  }
+  let minSamples = Infinity;
+  let maxSamples = 0;
+  for (const result of parsed.results.values()) {
+    const nsCount = countOf(result);
+    if (nsCount < minSamples) minSamples = nsCount;
+    if (nsCount > maxSamples) maxSamples = nsCount;
+  }
+  if (minSamples !== maxSamples) {
+    const missing = [];
+    for (const [name, result] of parsed.results) {
+      const nsCount = countOf(result);
+      if (nsCount < maxSamples) missing.push(`${name} (${nsCount}/${maxSamples})`);
+    }
+    throw new Error(
+      `${label} has inconsistent sample counts (expected ${maxSamples} per benchmark): ${missing.join(', ')}`,
+    );
+  }
 }
 
 // Returns the size in bytes named by the last path segment of a benchmark name, or null.
@@ -449,6 +530,16 @@ export function renderMarkdown(rows, context = {}) {
   lines.push(`- Reference machine: ${describeReference(reference)}`);
   lines.push(`- Time budgets: ${timeJudged ? 'judged (the CPU matches the reference machine)' : NOT_JUDGED_CPU}`);
   lines.push(`- Large size: ${sizes.length > 0 ? formatSize(Math.max(...sizes)) : 'none seen'}`);
+  const sampleCounts = rows
+    .map((row) => row.result?.nsSamples ?? row.result?.samples)
+    .filter((value) => Number.isInteger(value) && value > 0);
+  if (sampleCounts.length > 0) {
+    const minSamples = Math.min(...sampleCounts);
+    const maxSamples = Math.max(...sampleCounts);
+    lines.push(
+      `- Samples: ${minSamples === maxSamples ? `${minSamples} per benchmark` : `${minSamples}–${maxSamples} per benchmark`}`,
+    );
+  }
   if (context.baseMachine) {
     const comparable = context.baseMachine.cpu === context.machine?.cpu;
     lines.push(
@@ -490,28 +581,38 @@ export function renderMarkdown(rows, context = {}) {
 
 function usage() {
   return [
-    'Usage: editor-perf-report.mjs --budgets FILE [--base FILE] [--title TEXT] CANDIDATE',
+    'Usage: editor-perf-report.mjs --budgets FILE [--base FILE] [--title TEXT] [--count N] CANDIDATE',
+    '       editor-perf-report.mjs --check [--base FILE] [--count N] [--budgets FILE] CANDIDATE',
     '',
     '  --budgets FILE  budget file (desktop/benchmarks/editor-budgets.json or workbench-budgets.json)',
     '  --base FILE     earlier `go test -bench` output to show changes against',
     `  --title TEXT    heading of the report (default: ${DEFAULT_TITLE})`,
+    '  --count N       require each candidate benchmark to have exactly N ns/op samples',
+    '  --check         validate inputs without printing a Markdown report',
     '  CANDIDATE       `go test -bench` output to report',
     '',
     'Prints a Markdown report. Budget overruns are findings and never change the exit code.',
-    'Exit codes: 0 report printed, 1 unreadable or malformed input, 2 usage error.',
+    'Exit codes: 0 report printed (or --check passed), 1 unreadable/malformed/failed/incomplete input, 2 usage error.',
   ].join('\n');
 }
 
 function parseArgs(argv) {
-  const args = { budgets: null, base: null, title: null, candidate: null, help: false };
+  const args = { budgets: null, base: null, title: null, count: null, check: false, candidate: null, help: false };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--help' || arg === '-h') {
       args.help = true;
-    } else if (arg === '--budgets' || arg === '--base' || arg === '--title') {
+    } else if (arg === '--check') {
+      args.check = true;
+    } else if (arg === '--budgets' || arg === '--base' || arg === '--title' || arg === '--count') {
       const value = argv[index + 1];
       if (value === undefined) throw new UsageError(`${arg} requires a value`);
-      args[arg.slice(2)] = value;
+      if (arg === '--count') {
+        if (!/^[1-9]\d*$/.test(value)) throw new UsageError(`--count must be a positive integer, not ${value}`);
+        args.count = Number(value);
+      } else {
+        args[arg.slice(2)] = value;
+      }
       index += 1;
     } else if (arg.startsWith('-')) {
       throw new UsageError(`unknown option ${arg}`);
@@ -522,7 +623,7 @@ function parseArgs(argv) {
     }
   }
   if (!args.help) {
-    if (args.budgets === null) throw new UsageError('--budgets FILE is required');
+    if (!args.check && args.budgets === null) throw new UsageError('--budgets FILE is required');
     if (args.candidate === null) throw new UsageError('a CANDIDATE benchmark output file is required');
   }
   return args;
@@ -536,9 +637,9 @@ function readInput(path, what) {
   }
 }
 
-function readBenchFile(path, what) {
+function readBenchFile(path, what, expectedCount = null) {
   const parsed = parseBenchOutput(readInput(path, what));
-  if (parsed.results.size === 0) throw new Error(`${what} ${path} contains no benchmark results`);
+  validateBenchOutput(parsed, { what, path, expectedCount });
   return parsed;
 }
 
@@ -563,17 +664,22 @@ export function main(argv, streams = {}) {
   let base = null;
   let budgets;
   try {
-    const budgetText = readInput(args.budgets, 'budget file');
-    try {
-      budgets = parseBudgets(budgetText);
-    } catch (error) {
-      throw new Error(`invalid budget file ${args.budgets}: ${error.message}`);
+    if (args.budgets !== null) {
+      const budgetText = readInput(args.budgets, 'budget file');
+      try {
+        budgets = parseBudgets(budgetText);
+      } catch (error) {
+        throw new Error(`invalid budget file ${args.budgets}: ${error.message}`);
+      }
     }
-    candidate = readBenchFile(args.candidate, 'benchmark output');
+    candidate = readBenchFile(args.candidate, 'benchmark output', args.count);
     if (args.base !== null) base = readBenchFile(args.base, 'base benchmark output');
   } catch (error) {
     stderr.write(`editor-perf-report: ${error.message}\n`);
     return 1;
+  }
+  if (args.check) {
+    return 0;
   }
 
   const rows = evaluate(candidate, budgets, base);
