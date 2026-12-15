@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -39,28 +40,34 @@ func (a *App) commitChecksKernel() (commitChecksKernel, bool) {
 
 // preCommitCheckScope describes one repository or working copy checked before a commit: root is
 // its filesystem path, label names it when multiple roots are checked, paths are root-relative
-// slash paths included in the commit, and all asks Git TODO checks to scan every staged change
-// when paths is empty.
+// slash paths included in the commit, actionPaths are cleanly staged non-deleted files eligible
+// for automated formatting/imports/cleanup, reStageGit triggers GitStage after saving modified
+// files, and all asks Git TODO checks to scan every staged change when paths is empty.
 type preCommitCheckScope struct {
-	root  string
-	label string
-	paths []string
-	all   bool
+	root        string
+	label       string
+	paths       []string
+	actionPaths []string
+	reStageGit  bool
+	all         bool
 }
 
 // preCommitCheckCapabilities controls which built-in and VCS-specific options are shown and run.
 type preCommitCheckCapabilities struct {
-	allowTODO    bool
-	allowAnalyze bool
+	allowTODO        bool
+	allowAnalyze     bool
+	allowCodeActions bool
+	allowRunConfig   bool
 }
 
 // preCommitCheckState holds the options popover, async checking state, and open findings modal
 // for a single commit surface (Git Commit / Worktrees Changes or a plugin VCS provider window).
 type preCommitCheckState struct {
-	checking    bool
-	checkGen    uint64
-	checks      *commitCheckReport
-	optionsOpen bool
+	checking     bool
+	checkGen     uint64
+	checks       *commitCheckReport
+	optionsOpen  bool
+	cancelActive func()
 }
 
 // reset clears any open pre-commit check modal and invalidates in-flight check completions.
@@ -68,6 +75,10 @@ func (s *preCommitCheckState) reset() {
 	s.checkGen++
 	s.checking = false
 	s.checks = nil
+	if cancel := s.cancelActive; cancel != nil {
+		s.cancelActive = nil
+		cancel()
+	}
 }
 
 // preCommitCheckContext carries immutable inputs captured on the window thread for one run of
@@ -77,26 +88,41 @@ type preCommitCheckContext struct {
 	scopes         []preCommitCheckScope
 	capabilities   preCommitCheckCapabilities
 	checkMessage   bool
+	blockMessage   bool
 	checkTODO      bool
+	blockTODO      bool
 	analyzeCode    bool
+	blockAnalyze   bool
 	diagnosticSets []*plugindiag.Set
 	kernel         commitChecksKernel
 }
 
 // preCommitCheckContribution holds findings returned by a single preCommitChecker.
 type preCommitCheckContribution struct {
-	message    []core.GitCommitFinding
-	todos      []core.GitCommitFinding
-	todoRoots  []string
-	todoLabels []string
-	truncated  bool
-	problems   []commitProblemFile
+	message          []core.GitCommitFinding
+	messageErr       string
+	messageBlocking  bool
+	todos            []core.GitCommitFinding
+	todoRoots        []string
+	todoLabels       []string
+	truncated        bool
+	todoErr          string
+	todoBlocking     bool
+	problems         []commitProblemFile
+	problemsErr      string
+	problemsBlocking bool
 }
 
 // preCommitChecker is a host-provided or VCS-supplied check executed by runPreCommitChecks.
 type preCommitChecker interface {
 	enabled(preCommitCheckContext) bool
 	run(context.Context, preCommitCheckContext) (preCommitCheckContribution, error)
+}
+
+type blockingPreCommitChecker interface {
+	preCommitChecker
+	isBlocking(preCommitCheckContext) bool
+	recordError(*preCommitCheckContribution, string)
 }
 
 // preCommitCheckRequest configures a single execution of the host pre-commit check pipeline.
@@ -114,18 +140,68 @@ type preCommitCheckRequest struct {
 	onCancel      func(*App)
 }
 
+type commitActionKind string
+
+const (
+	commitActionOptimizeImports commitActionKind = "optimizeImports"
+	commitActionCleanup         commitActionKind = "cleanup"
+	commitActionReformat        commitActionKind = "reformat"
+	commitActionSave            commitActionKind = "save"
+)
+
+type commitActionReason uint8
+
+const (
+	actionReasonNone commitActionReason = iota
+	actionReasonStale
+	actionReasonCancelled
+	actionReasonTimedOut
+	actionReasonFailed
+	actionReasonCodeActionFailed
+)
+
+// commitActionFailure records a failed automated code action, save, or re-stage step.
+type commitActionFailure struct {
+	kind       commitActionKind
+	path       string
+	name       string
+	reasonKind commitActionReason
+	reason     string
+	blocking   bool
+}
+
+// commitRunFailure records a pre-commit run configuration execution that failed, was cancelled,
+// or could not be started.
+type commitRunFailure struct {
+	configID   string
+	configName string
+	state      string // "missing", "unavailable", "failed", "cancelled"
+	exitCode   *int
+	reason     string
+	sessionID  string
+	blocking   bool
+}
+
 // commitCheckReport holds the combined pre-commit findings together with the continuation and
 // cancellation callbacks supplied by the triggering VCS.
 type commitCheckReport struct {
-	message     []core.GitCommitFinding
-	todos       []core.GitCommitFinding
-	todoRoots   []string
-	todoLabels  []string
-	truncated   bool
-	problems    []commitProblemFile
-	defaultRoot string
-	proceed     func(*App)
-	onCancel    func(*App)
+	message          []core.GitCommitFinding
+	messageErr       string
+	messageBlocking  bool
+	todos            []core.GitCommitFinding
+	todoRoots        []string
+	todoLabels       []string
+	truncated        bool
+	todoErr          string
+	todoBlocking     bool
+	problems         []commitProblemFile
+	problemsErr      string
+	problemsBlocking bool
+	actions          []commitActionFailure
+	run              *commitRunFailure
+	defaultRoot      string
+	proceed          func(*App)
+	onCancel         func(*App)
 }
 
 // commitProblemFile is a file being committed with language server problems: its path, how it is
@@ -141,17 +217,50 @@ type commitProblemFile struct {
 
 // empty reports that the checks found nothing.
 func (r *commitCheckReport) empty() bool {
-	return len(r.message) == 0 && len(r.todos) == 0 && len(r.problems) == 0
+	return len(r.message) == 0 && r.messageErr == "" &&
+		len(r.todos) == 0 && r.todoErr == "" &&
+		len(r.problems) == 0 && r.problemsErr == "" &&
+		len(r.actions) == 0 && r.run == nil
+}
+
+func (r *commitCheckReport) actionsBlocking() bool {
+	for _, action := range r.actions {
+		if action.blocking {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *commitCheckReport) runBlocking() bool {
+	return r.run != nil && r.run.blocking
+}
+
+// blocked reports whether any blocking pre-commit check or automation step failed.
+func (r *commitCheckReport) blocked() bool {
+	return r.messageBlocking || r.todoBlocking || r.problemsBlocking || r.actionsBlocking() || r.runBlocking()
 }
 
 // merge appends one checker's findings into the report.
 func (r *commitCheckReport) merge(c preCommitCheckContribution) {
 	r.message = append(r.message, c.message...)
+	if c.messageErr != "" {
+		r.messageErr = c.messageErr
+	}
+	r.messageBlocking = r.messageBlocking || c.messageBlocking
 	r.todos = append(r.todos, c.todos...)
 	r.todoRoots = append(r.todoRoots, c.todoRoots...)
 	r.todoLabels = append(r.todoLabels, c.todoLabels...)
 	r.truncated = r.truncated || c.truncated
+	if c.todoErr != "" {
+		r.todoErr = c.todoErr
+	}
+	r.todoBlocking = r.todoBlocking || c.todoBlocking
 	r.problems = append(r.problems, c.problems...)
+	if c.problemsErr != "" {
+		r.problemsErr = c.problemsErr
+	}
+	r.problemsBlocking = r.problemsBlocking || c.problemsBlocking
 }
 
 // commitHistory is the commit message history of a commit area: open while its popover is,
@@ -168,19 +277,37 @@ type commitHistory struct {
 	prefilled bool
 }
 
-// commitCheckPaths are the paths, relative to the repository, of the staged files the commit of
-// t takes when it is held to a ChangeList, and all is whether it takes every staged file. The
-// commit of a linked worktree takes every staged file of the worktree.
-func (p *project) commitCheckPaths(t commitTarget) (paths []string, all bool) {
-	if t.state != &p.commit {
-		return nil, true
-	}
-	for _, change := range p.activeChanges() {
-		if change.Staged {
-			paths = append(paths, change.Path)
+// gitChangePreCommitActionEligible reports whether change is fully staged without unstaged
+// working-tree edits, conflicts, or deletion, so automated pre-commit edits and re-staging never
+// pull in unrelated unstaged changes.
+func gitChangePreCommitActionEligible(ch core.GitChange) bool {
+	return ch.Staged && !ch.Worktree && !ch.Conflicted && ch.UntrackedFileCount == 0 &&
+		!strings.HasSuffix(ch.Path, "/") && !strings.Contains(ch.Status, "D")
+}
+
+func stagedPreCommitPaths(changes []core.GitChange) (paths, actionPaths []string) {
+	for _, change := range changes {
+		if !change.Staged {
+			continue
+		}
+		paths = append(paths, change.Path)
+		if gitChangePreCommitActionEligible(change) {
+			actionPaths = append(actionPaths, change.Path)
 		}
 	}
-	return paths, !p.lists.inUse()
+	return paths, actionPaths
+}
+
+// commitCheckPaths are the paths, relative to the repository, of the staged files the commit of
+// t takes when it is held to a ChangeList, actionPaths are the subset safe for automated edits,
+// and all is whether it takes every staged file. The commit of a linked worktree takes every
+// staged file of the worktree.
+func (p *project) commitCheckPaths(t commitTarget) (paths, actionPaths []string, all bool) {
+	if t.state != &p.commit {
+		return nil, nil, true
+	}
+	paths, actionPaths = stagedPreCommitPaths(p.activeChanges())
+	return paths, actionPaths, !p.lists.inUse()
 }
 
 // gitPreCommitScopes lists the repository checkouts whose staged changes belong to t's commit,
@@ -190,54 +317,56 @@ func (p *project) gitPreCommitScopes(t commitTarget) []preCommitCheckScope {
 		return []preCommitCheckScope{{root: t.root, all: true}}
 	}
 	if p.lists.inUse() {
-		paths, all := p.commitCheckPaths(t)
-		return []preCommitCheckScope{{root: t.root, paths: paths, all: all}}
-	}
-	stagedPaths := func(changes []core.GitChange) []string {
-		var out []string
-		for _, ch := range changes {
-			if ch.Staged {
-				out = append(out, ch.Path)
-			}
-		}
-		return out
+		paths, actionPaths, all := p.commitCheckPaths(t)
+		return []preCommitCheckScope{{
+			root:        t.root,
+			paths:       paths,
+			actionPaths: actionPaths,
+			reStageGit:  true,
+			all:         all,
+		}}
 	}
 	multi := len(p.nested.repos) > 0
 	var scopes []preCommitCheckScope
 	if p.git.isRepository() {
-		paths := stagedPaths(p.activeChanges())
+		paths, actionPaths := stagedPreCommitPaths(p.activeChanges())
 		if !multi || len(paths) > 0 {
 			label := ""
 			if multi {
 				label = p.repositoryName("")
 			}
 			scopes = append(scopes, preCommitCheckScope{
-				root:  p.git.repositoryRoot(p.root),
-				label: label,
-				paths: paths,
-				all:   true,
+				root:        p.git.repositoryRoot(p.root),
+				label:       label,
+				paths:       paths,
+				actionPaths: actionPaths,
+				reStageGit:  true,
+				all:         true,
 			})
 		}
 	}
 	for _, repo := range p.nested.repos {
-		paths := stagedPaths(repo.changes)
+		paths, actionPaths := stagedPreCommitPaths(repo.changes)
 		if len(paths) > 0 {
 			scopes = append(scopes, preCommitCheckScope{
-				root:  repo.root,
-				label: p.repositoryName(repo.id),
-				paths: paths,
-				all:   true,
+				root:        repo.root,
+				label:       p.repositoryName(repo.id),
+				paths:       paths,
+				actionPaths: actionPaths,
+				reStageGit:  true,
+				all:         true,
 			})
 		}
 	}
 	if len(scopes) == 0 {
 		if p.git.isRepository() {
-			scopes = append(scopes, preCommitCheckScope{root: t.root, all: true})
+			scopes = append(scopes, preCommitCheckScope{root: t.root, reStageGit: true, all: true})
 		} else if len(p.nested.repos) > 0 {
 			scopes = append(scopes, preCommitCheckScope{
-				root:  p.nested.repos[0].root,
-				label: p.repositoryName(p.nested.repos[0].id),
-				all:   true,
+				root:       p.nested.repos[0].root,
+				label:      p.repositoryName(p.nested.repos[0].id),
+				reStageGit: true,
+				all:        true,
 			})
 		}
 	}
@@ -248,6 +377,13 @@ type commitMessageChecker struct{}
 
 func (commitMessageChecker) enabled(c preCommitCheckContext) bool {
 	return c.checkMessage && c.kernel != nil && len(c.scopes) > 0 && c.scopes[0].root != ""
+}
+
+func (commitMessageChecker) isBlocking(c preCommitCheckContext) bool { return c.blockMessage }
+
+func (commitMessageChecker) recordError(out *preCommitCheckContribution, reason string) {
+	out.messageErr = reason
+	out.messageBlocking = true
 }
 
 func (commitMessageChecker) run(ctx context.Context, c preCommitCheckContext) (preCommitCheckContribution, error) {
@@ -266,6 +402,7 @@ func (commitMessageChecker) run(ctx context.Context, c preCommitCheckContext) (p
 			out.message = append(out.message, finding)
 		}
 	}
+	out.messageBlocking = c.blockMessage && len(out.message) > 0
 	return out, nil
 }
 
@@ -283,6 +420,13 @@ func (codeAnalysisCommitChecker) enabled(c preCommitCheckContext) bool {
 	return false
 }
 
+func (codeAnalysisCommitChecker) isBlocking(c preCommitCheckContext) bool { return c.blockAnalyze }
+
+func (codeAnalysisCommitChecker) recordError(out *preCommitCheckContribution, reason string) {
+	out.problemsErr = reason
+	out.problemsBlocking = true
+}
+
 func (codeAnalysisCommitChecker) run(_ context.Context, c preCommitCheckContext) (preCommitCheckContribution, error) {
 	var out preCommitCheckContribution
 	for _, scope := range c.scopes {
@@ -295,6 +439,7 @@ func (codeAnalysisCommitChecker) run(_ context.Context, c preCommitCheckContext)
 		out.problems = append(out.problems, problems...)
 	}
 	sort.Slice(out.problems, func(i, j int) bool { return out.problems[i].name < out.problems[j].name })
+	out.problemsBlocking = c.blockAnalyze && len(out.problems) > 0
 	return out, nil
 }
 
@@ -310,6 +455,13 @@ func (gitStagedTodoChecker) enabled(c preCommitCheckContext) bool {
 		}
 	}
 	return false
+}
+
+func (gitStagedTodoChecker) isBlocking(c preCommitCheckContext) bool { return c.blockTODO }
+
+func (gitStagedTodoChecker) recordError(out *preCommitCheckContribution, reason string) {
+	out.todoErr = reason
+	out.todoBlocking = true
 }
 
 func (gitStagedTodoChecker) run(ctx context.Context, c preCommitCheckContext) (preCommitCheckContribution, error) {
@@ -337,6 +489,7 @@ func (gitStagedTodoChecker) run(ctx context.Context, c preCommitCheckContext) (p
 		}
 		out.truncated = out.truncated || res.Truncated
 	}
+	out.todoBlocking = c.blockTODO && len(out.todos) > 0
 	return out, errors.Join(errs...)
 }
 
@@ -360,8 +513,11 @@ func (a *App) runPreCommitChecks(p *project, state *preCommitCheckState, req pre
 		scopes:         req.scopes,
 		capabilities:   req.capabilities,
 		checkMessage:   !a.settings.SkipCommitMessageChecks,
+		blockMessage:   a.settings.CommitBlockMessage,
 		checkTODO:      a.settings.CommitCheckTODO,
+		blockTODO:      a.settings.CommitBlockTODO,
 		analyzeCode:    a.settings.CommitAnalyzeCode,
+		blockAnalyze:   a.settings.CommitBlockAnalyze,
 		diagnosticSets: diagnosticSets,
 		kernel:         kernel,
 	}
@@ -374,14 +530,42 @@ func (a *App) runPreCommitChecks(p *project, state *preCommitCheckState, req pre
 			enabled = append(enabled, checker)
 		}
 	}
-	if len(enabled) == 0 {
+	actionTargets := a.collectPreCommitActionTargets(p, req.scopes, req.capabilities)
+	runTestsEnabled := req.capabilities.allowRunConfig && a.settings.CommitRunTests
+	if len(actionTargets) == 0 && !runTestsEnabled && len(enabled) == 0 {
 		return false
 	}
-	state.checkGen++
+	state.reset()
 	gen := state.checkGen
 	state.checking = true
 	if req.onStart != nil {
 		req.onStart(a)
+	}
+	a.startPreCommitAutomation(p, state, gen, req, checkCtx, enabled, actionTargets, runTestsEnabled)
+	return true
+}
+
+func (a *App) runBackgroundPreCommitCheckers(
+	p *project,
+	state *preCommitCheckState,
+	gen uint64,
+	req preCommitCheckRequest,
+	checkCtx preCommitCheckContext,
+	enabled []preCommitChecker,
+	actions []commitActionFailure,
+	run *commitRunFailure,
+) {
+	if len(enabled) == 0 {
+		a.finishPreCommitPipeline(p, state, gen, req, actions, run, nil, nil)
+		return
+	}
+	state.cancelActive = func() {
+		if req.onFinish != nil {
+			req.onFinish(a)
+		}
+		if req.onCancel != nil {
+			req.onCancel(a)
+		}
 	}
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
 		contributions := make([]preCommitCheckContribution, 0, len(enabled))
@@ -389,6 +573,9 @@ func (a *App) runPreCommitChecks(p *project, state *preCommitCheckState, req pre
 		for _, checker := range enabled {
 			contribution, err := checker.run(ctx, checkCtx)
 			if err != nil {
+				if bc, ok := checker.(blockingPreCommitChecker); ok && bc.isBlocking(checkCtx) {
+					bc.recordError(&contribution, err.Error())
+				}
 				if joined, ok := err.(interface{ Unwrap() []error }); ok {
 					errs = append(errs, joined.Unwrap()...)
 				} else {
@@ -398,45 +585,61 @@ func (a *App) runPreCommitChecks(p *project, state *preCommitCheckState, req pre
 			contributions = append(contributions, contribution)
 		}
 		return func(a *App) {
-			if state.checkGen != gen {
-				return
-			}
-			state.checking = false
-			if req.onFinish != nil {
-				req.onFinish(a)
-			}
-			if req.valid != nil && !req.valid() {
-				return
-			}
-			for _, err := range errs {
-				a.notify(i18n.SharedFormat(a.language(), "desktop.commitChecks.failed", map[string]string{"reason": err.Error()}))
-				a.backgroundFailed(req.logOperation, p.logError(err))
-			}
-			report := &commitCheckReport{
-				defaultRoot: req.defaultRoot,
-				proceed:     req.onProceed,
-				onCancel:    req.onCancel,
-			}
-			for _, c := range contributions {
-				report.merge(c)
-			}
-			sort.Slice(report.problems, func(i, j int) bool { return report.problems[i].name < report.problems[j].name })
-			if report.empty() {
-				if req.onProceed != nil {
-					req.onProceed(a)
-				}
-				return
-			}
-			state.checks = report
+			a.finishPreCommitPipeline(p, state, gen, req, actions, run, contributions, errs)
 		}
 	})
-	return true
+}
+
+func (a *App) finishPreCommitPipeline(
+	p *project,
+	state *preCommitCheckState,
+	gen uint64,
+	req preCommitCheckRequest,
+	actions []commitActionFailure,
+	run *commitRunFailure,
+	contributions []preCommitCheckContribution,
+	errs []error,
+) {
+	if state.checkGen != gen {
+		return
+	}
+	state.cancelActive = nil
+	state.checking = false
+	if req.onFinish != nil {
+		req.onFinish(a)
+	}
+	if req.valid != nil && !req.valid() {
+		return
+	}
+	for _, err := range errs {
+		a.notify(i18n.SharedFormat(a.language(), "desktop.commitChecks.failed", map[string]string{"reason": err.Error()}))
+		a.backgroundFailed(req.logOperation, p.logError(err))
+	}
+	report := &commitCheckReport{
+		defaultRoot: req.defaultRoot,
+		actions:     actions,
+		run:         run,
+		proceed:     req.onProceed,
+		onCancel:    req.onCancel,
+	}
+	for _, c := range contributions {
+		report.merge(c)
+	}
+	sort.Slice(report.problems, func(i, j int) bool { return report.problems[i].name < report.problems[j].name })
+	if report.empty() {
+		if req.onProceed != nil {
+			req.onProceed(a)
+		}
+		return
+	}
+	state.checks = report
+	a.invalidator.Invalidate()
 }
 
 // proceedPreCommitChecks clears the open report and runs its continuation callback.
 func (a *App) proceedPreCommitChecks(state *preCommitCheckState, busy bool, onProceed func()) bool {
 	report := state.checks
-	if report == nil || busy {
+	if report == nil || busy || report.blocked() {
 		return false
 	}
 	onProceed()
@@ -449,12 +652,29 @@ func (a *App) proceedPreCommitChecks(state *preCommitCheckState, busy bool, onPr
 
 // cancelPreCommitChecks dismisses any open findings modal and invalidates any in-flight run.
 func (a *App) cancelPreCommitChecks(state *preCommitCheckState) {
-	state.checkGen++
-	state.checking = false
 	report := state.checks
-	state.checks = nil
+	state.reset()
 	if report != nil && report.onCancel != nil {
 		report.onCancel(a)
+	}
+}
+
+// resetProjectCommitChecks cancels any active pre-commit checks across Git, linked worktrees, and
+// VCS provider views when a project closes.
+func (a *App) resetProjectCommitChecks(p *project) {
+	if p == nil {
+		return
+	}
+	p.commit.reset()
+	for _, cs := range p.worktrees.commits {
+		if cs != nil {
+			cs.reset()
+		}
+	}
+	for _, view := range p.vcs.views {
+		if view != nil {
+			view.reset()
+		}
 	}
 }
 
@@ -462,12 +682,18 @@ func (a *App) cancelPreCommitChecks(state *preCommitCheckState) {
 // of t, and reports whether they hold the commit back.
 func (a *App) checkCommit(p *project, t commitTarget, request core.WorkspaceCommitRequest, review bool) bool {
 	c := t.state
+	projectCommit := t.state == &p.commit
 	return a.runPreCommitChecks(p, &c.preCommitCheckState, preCommitCheckRequest{
-		logOperation:  "git_commit_checks",
-		message:       request.Message,
-		defaultRoot:   t.root,
-		scopes:        p.gitPreCommitScopes(t),
-		capabilities:  preCommitCheckCapabilities{allowTODO: true, allowAnalyze: t.state == &p.commit},
+		logOperation: "git_commit_checks",
+		message:      request.Message,
+		defaultRoot:  t.root,
+		scopes:       p.gitPreCommitScopes(t),
+		capabilities: preCommitCheckCapabilities{
+			allowTODO:        true,
+			allowAnalyze:     projectCommit,
+			allowCodeActions: projectCommit,
+			allowRunConfig:   projectCommit,
+		},
 		extraCheckers: []preCommitChecker{gitStagedTodoChecker{}},
 		onStart:       func(*App) { c.busy = true },
 		onFinish:      func(*App) { c.busy = false },

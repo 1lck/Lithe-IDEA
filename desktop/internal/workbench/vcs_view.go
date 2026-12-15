@@ -537,21 +537,30 @@ func (a *App) drawVcsCommitArea(p *project, t vcsTarget) ui.Box {
 			}
 			ui.Text(i18n.SharedFormat(lang, "native.arg1FilesSelected", map[string]string{"arg1": strconv.Itoa(count)})).
 				FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
-			a.drawVcsCommitOptions(view)
+			a.drawVcsCommitOptions(p, view)
 		})
 	})
 }
 
-func (a *App) drawVcsCommitOptions(view *vcsView) {
+func (a *App) drawVcsCommitOptions(p *project, view *vcsView) {
 	t := a.text.Commit
 	button, clicked := a.gitToolButton(t.Options, icons.Settings, view.optionsOpen, false)
 	if clicked {
 		view.optionsOpen = !view.optionsOpen
+		if view.optionsOpen && p != nil && len(p.runConfigs.list) == 0 && !p.runConfigs.loading {
+			ui.After(func() { a.refreshRunConfigurations(p) })
+		}
 	}
-	spec := ui.PopoverSpec{Side: components.PopoverRight, Align: ui.End, Width: 320}
+	spec := ui.PopoverSpec{Side: components.PopoverRight, Align: ui.End, Width: 360}
 	ui.Popover(button, &view.optionsOpen, spec, func() {
-		ui.Column().FillWidth().Gap(8).Children(func() {
-			a.drawCommitCheckOptions(view.isBusy(), preCommitCheckCapabilities{allowAnalyze: true})
+		ui.Scroll().Scrollbars().FillWidth().MaxHeight(520).Children(func() {
+			ui.Column().FillWidth().Gap(8).Children(func() {
+				a.drawCommitCheckOptions(p, view.isBusy(), preCommitCheckCapabilities{
+					allowAnalyze:     true,
+					allowCodeActions: true,
+					allowRunConfig:   true,
+				})
+			})
 		})
 	})
 }

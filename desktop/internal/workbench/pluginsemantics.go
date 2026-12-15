@@ -37,15 +37,18 @@ const (
 	// features and, with completion, its completionOptions.
 	pluginFeaturesChanged = "featuresChanged"
 	// The semantic operations the editor asks for.
-	pluginSemanticDefinition        = "definition"
-	pluginSemanticImplementation    = "implementation"
-	pluginSemanticHover             = "hover"
-	pluginSemanticCompletion        = "completion"
-	pluginSemanticResolveCompletion = "resolveCompletion"
-	pluginSemanticReferences        = "references"
-	pluginSemanticFormatting        = "formatting"
-	pluginSemanticRangeFormatting   = "rangeFormatting"
-	pluginSemanticRename            = "rename"
+	pluginSemanticDefinition             = "definition"
+	pluginSemanticImplementation         = "implementation"
+	pluginSemanticHover                  = "hover"
+	pluginSemanticCompletion             = "completion"
+	pluginSemanticResolveCompletion      = "resolveCompletion"
+	pluginSemanticReferences             = "references"
+	pluginSemanticFormatting             = "formatting"
+	pluginSemanticRangeFormatting        = "rangeFormatting"
+	pluginSemanticRename                 = "rename"
+	pluginSemanticPreCommitFormat        = "preCommitFormatting"
+	pluginSemanticPreCommitCodeActions   = "preCommitCodeActions"
+	pluginSemanticPreCommitResolveAction = "preCommitResolveCodeAction"
 	// The LSP methods Core reports on a completed event. They are matched only
 	// against the host's own pending operation, never used to derive a rule.
 	pluginMethodDefinition      = "textDocument/definition"
@@ -103,9 +106,9 @@ func (k semanticKind) method() string {
 	switch k {
 	case pluginSemanticResolveCompletion:
 		return "completionItem/resolve"
-	case pluginSemanticCodeActions, pluginSemanticRefactorMenu:
+	case pluginSemanticCodeActions, pluginSemanticRefactorMenu, pluginSemanticPreCommitCodeActions:
 		return pluginMethodCodeActions
-	case pluginSemanticResolveCodeAction:
+	case pluginSemanticResolveCodeAction, pluginSemanticPreCommitResolveAction:
 		return pluginMethodResolveCodeAction
 	case pluginSemanticExecuteCommand:
 		return pluginMethodExecuteCommand
@@ -125,7 +128,7 @@ func (k semanticKind) method() string {
 		return pluginMethodHover
 	case pluginSemanticReferences:
 		return pluginMethodReferences
-	case pluginSemanticFormatting:
+	case pluginSemanticFormatting, pluginSemanticPreCommitFormat:
 		return pluginMethodFormatting
 	case pluginSemanticRangeFormatting:
 		return pluginMethodRangeFormatting
@@ -190,6 +193,7 @@ type semanticPending struct {
 	// exposing d.lens to unrelated editor shortcuts.
 	diffOrigin    *diffSemanticOrigin
 	actionSurface actionSurface
+	onPreCommit   func(core.BackendEvent, bool)
 }
 
 type diffSemanticOrigin struct {
@@ -1204,6 +1208,10 @@ func (a *App) semanticRequestStarted(pending *semanticPending, operation string,
 			a.applyDefaultFoldSymbols(pending, core.BackendEvent{}, true)
 		case pluginSemanticRefactorMenu:
 			a.applyRefactorMenuCodeActions(pending, core.BackendEvent{}, true)
+		case pluginSemanticPreCommitFormat, pluginSemanticPreCommitCodeActions, pluginSemanticPreCommitResolveAction:
+			if pending.onPreCommit != nil {
+				pending.onPreCommit(core.BackendEvent{}, true)
+			}
 		}
 		if errors.Is(err, context.Canceled) || errors.Is(ctxErr, context.Canceled) {
 			return
@@ -2219,6 +2227,9 @@ func (a *App) pluginSemanticsEdited(d *document) {
 	if d != nil && a.semantics.refactorMenu.documentID == d.id {
 		a.clearRefactorMenu()
 	}
+	if d != nil {
+		a.preCommitDocumentClosed(d)
+	}
 	if d == nil || a.semantics.documentID != d.id {
 		return
 	}
@@ -2236,6 +2247,9 @@ func (a *App) pluginSemanticsDocumentClosed(d *document) {
 	}
 	if d != nil && a.semantics.refactorMenu.documentID == d.id {
 		a.clearRefactorMenu()
+	}
+	if d != nil {
+		a.preCommitDocumentClosed(d)
 	}
 	if d == nil || a.semantics.documentID != d.id {
 		return

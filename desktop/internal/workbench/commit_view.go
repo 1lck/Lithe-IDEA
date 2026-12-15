@@ -477,7 +477,7 @@ func (a *App) drawCommitAreaOf(p *project, area commitArea) ui.Box {
 				a.drawGenerateCommitButton(p)
 			}
 			ui.Spacer()
-			a.drawCommitOptions(cs, area.lists)
+			a.drawCommitOptions(p, cs, area.lists)
 		})
 	})
 }
@@ -488,63 +488,73 @@ func (a *App) drawCommitAreaOf(p *project, area commitArea) ui.Box {
 // the message can be generated, AI (the instructions handed to the generation, and the way to
 // the AI settings). The gear is highlighted while the sign-off or the author is set, so a
 // commit under another name is never a surprise.
-func (a *App) drawCommitOptions(cs *commitState, generates bool) {
+func (a *App) drawCommitOptions(p *project, cs *commitState, generates bool) {
 	t, lang := a.text.Commit, a.language()
 	button, clicked := a.gitToolButton(t.Options, icons.Settings, cs.signOff || cs.authorText() != "", false)
 	if clicked {
 		cs.optionsOpen = !cs.optionsOpen
+		if cs.optionsOpen && generates && p != nil && len(p.runConfigs.list) == 0 && !p.runConfigs.loading {
+			ui.After(func() { a.refreshRunConfigurations(p) })
+		}
 	}
 	// The options open beside the commit panel, over the editor, rather than over the message
 	// they belong to; they line up with the gear at the bottom and grow upwards, and open on
 	// the left when the panel is docked at the window's right edge.
-	spec := ui.PopoverSpec{Side: components.PopoverRight, Align: ui.End, Width: 320}
+	spec := ui.PopoverSpec{Side: components.PopoverRight, Align: ui.End, Width: 360}
 	ui.Popover(button, &cs.optionsOpen, spec, func() {
-		ui.Column().FillWidth().Gap(8).Children(func() {
-			a.commitOptionHeading(i18n.Shared(lang, "desktop.commit.optionsGit"))
-			ui.Row().FillWidth().Items(ui.Center).Gap(4).Children(func() {
-				ui.Text(t.Author).Shrink(0)
-				a.commitOptionHelp(t.AuthorHelp)
-			})
-			ui.TextField(&cs.author, t.Author, t.AuthorPlaceholder).FillWidth().Disabled(cs.busy)
-			ui.Row().FillWidth().Items(ui.Center).Gap(4).Children(func() {
-				// The checkbox writes a click into signOff only when it is asked, after Disabled.
-				if ui.Checkbox(&cs.signOff, t.SignOff).Disabled(cs.busy).Changed() {
-					a.performed("git.commit.signOff", surfaceButton)
-				}
-				a.commitOptionHelp(t.SignOffHelp)
-			})
-			// The Version Control setting can hide the option; the commit then updates the parent
-			// references all the same (commitRequest in commit.go).
-			if !a.settings.HideParentReferences {
+		ui.Scroll().Scrollbars().FillWidth().MaxHeight(520).Children(func() {
+			ui.Column().FillWidth().Gap(8).Children(func() {
+				a.commitOptionHeading(i18n.Shared(lang, "desktop.commit.optionsGit"))
 				ui.Row().FillWidth().Items(ui.Center).Gap(4).Children(func() {
-					ui.Checkbox(&cs.parents, i18n.Shared(lang, "git.workspaceCommit.parents")).Disabled(cs.busy)
-					a.commitOptionHelp(i18n.Shared(lang, "desktop.commit.parentsHelp"))
+					ui.Text(t.Author).Shrink(0)
+					a.commitOptionHelp(t.AuthorHelp)
 				})
-			}
-			a.drawCommitCheckOptions(cs.busy, preCommitCheckCapabilities{allowTODO: true, allowAnalyze: generates})
-			if !generates {
-				return
-			}
-			a.commitOptionHeading(i18n.Shared(lang, "desktop.commit.optionsAI"))
-			ui.Row().FillWidth().Items(ui.Center).Gap(4).Children(func() {
-				label := i18n.Shared(lang, "desktop.commit.instructions")
-				ui.Text(label).Shrink(0)
-				a.commitOptionHelp(i18n.Shared(lang, "desktop.commit.instructionsHelp"))
-				ui.Spacer()
-				if ui.Button(i18n.Shared(lang, "desktop.commit.openSettings")).Ghost().Shrink(0).Clicked() {
-					ui.After(func() {
-						cs.optionsOpen = false
-						a.openSettingsPage(surfaceButton, settingsAI)
+				ui.TextField(&cs.author, t.Author, t.AuthorPlaceholder).FillWidth().Disabled(cs.busy)
+				ui.Row().FillWidth().Items(ui.Center).Gap(4).Children(func() {
+					// The checkbox writes a click into signOff only when it is asked, after Disabled.
+					if ui.Checkbox(&cs.signOff, t.SignOff).Disabled(cs.busy).Changed() {
+						a.performed("git.commit.signOff", surfaceButton)
+					}
+					a.commitOptionHelp(t.SignOffHelp)
+				})
+				// The Version Control setting can hide the option; the commit then updates the parent
+				// references all the same (commitRequest in commit.go).
+				if !a.settings.HideParentReferences {
+					ui.Row().FillWidth().Items(ui.Center).Gap(4).Children(func() {
+						ui.Checkbox(&cs.parents, i18n.Shared(lang, "git.workspaceCommit.parents")).Disabled(cs.busy)
+						a.commitOptionHelp(i18n.Shared(lang, "desktop.commit.parentsHelp"))
 					})
 				}
+				a.drawCommitCheckOptions(p, cs.busy, preCommitCheckCapabilities{
+					allowTODO:        true,
+					allowAnalyze:     generates,
+					allowCodeActions: generates,
+					allowRunConfig:   generates,
+				})
+				if !generates {
+					return
+				}
+				a.commitOptionHeading(i18n.Shared(lang, "desktop.commit.optionsAI"))
+				ui.Row().FillWidth().Items(ui.Center).Gap(4).Children(func() {
+					label := i18n.Shared(lang, "desktop.commit.instructions")
+					ui.Text(label).Shrink(0)
+					a.commitOptionHelp(i18n.Shared(lang, "desktop.commit.instructionsHelp"))
+					ui.Spacer()
+					if ui.Button(i18n.Shared(lang, "desktop.commit.openSettings")).Ghost().Shrink(0).Clicked() {
+						ui.After(func() {
+							cs.optionsOpen = false
+							a.openSettingsPage(surfaceButton, settingsAI)
+						})
+					}
+				})
+				field := ui.TextArea(a.instructionsDraft(), i18n.Shared(lang, "desktop.commit.instructions"), i18n.Shared(lang, "desktop.commit.instructionsPlaceholder")).
+					FillWidth().Height(88)
+				// Typing delivers no click, and After runs only after a paint that does, so the
+				// edit is stored in this paint.
+				if field.Changed() {
+					a.storeInstructionsDraft()
+				}
 			})
-			field := ui.TextArea(a.instructionsDraft(), i18n.Shared(lang, "desktop.commit.instructions"), i18n.Shared(lang, "desktop.commit.instructionsPlaceholder")).
-				FillWidth().Height(88)
-			// Typing delivers no click, and After runs only after a paint that does, so the
-			// edit is stored in this paint.
-			if field.Changed() {
-				a.storeInstructionsDraft()
-			}
 		})
 	})
 }

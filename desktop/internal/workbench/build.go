@@ -188,11 +188,13 @@ type buildOperation struct {
 	// status is the operation's last line: preparing, running, stopping or how it ended.
 	status string
 	// then starts the run that replaces this one once it ended (startRun).
-	then      func(*App, *project)
-	provider  *buildprovider.Client
-	request   *buildprovider.Operation
-	process   runProcess
-	cancelled bool
+	// onComplete notifies an internal observer (such as pre-commit checks) when the run settles.
+	then       func(*App, *project)
+	onComplete func(*App, *project, string, *int, string)
+	provider   *buildprovider.Client
+	request    *buildprovider.Operation
+	process    runProcess
+	cancelled  bool
 	// stopped is closed by stop.
 	stopped chan struct{}
 	// ide is the execution's IDE API identity and state (ide_api_dispatch.go).
@@ -2463,6 +2465,10 @@ func (a *App) endBuildOperation(p *project, op *buildOperation, state string, ex
 	a.setOperationStatus(p, op, status)
 	a.endBuildSession(op, state, status)
 	op.ide.settle(state, exitCode, op.session.output.sequence, failure)
+	if done := op.onComplete; done != nil {
+		op.onComplete = nil
+		done(a, p, state, exitCode, status)
+	}
 	if then := op.then; then != nil {
 		op.then = nil
 		then(a, p)
@@ -2613,6 +2619,10 @@ func (a *App) stopBuildSessions(p *project, closing bool) {
 		operation.stop()
 		a.endBuildSession(operation, "cancelled", a.text.Build.Cancelled)
 		operation.ide.settle("cancelled", nil, operation.session.output.sequence, "")
+		if done := operation.onComplete; done != nil {
+			operation.onComplete = nil
+			done(a, p, "cancelled", nil, a.text.Build.Cancelled)
+		}
 	}
 	for _, client := range p.buildSessions.detach(closing) {
 		a.closingBuildProviders.add(p.ctx, client)

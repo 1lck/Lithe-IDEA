@@ -150,6 +150,7 @@ func newHarnessWithDriver(t testing.TB, options Options, open func(app.Config) (
 		// the serve loops; cancel them before waiting for every task.
 		h.app.stopAllPluginServers()
 		if p := h.app.project; p != nil {
+			h.app.resetProjectCommitChecks(p)
 			// A running test, debug session or run makes closeProject ask for the
 			// exit confirmation, so finishCloseProject never stopped them. Release
 			// them the same way here: their cleanup tasks wait for each process to

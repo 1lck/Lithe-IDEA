@@ -599,6 +599,11 @@ func (a *App) invalidateVcs(p *project) {
 		p.gitHistory.conflicts.reset(p)
 	}
 	a.closeVcsAnnotates(p)
+	for _, view := range p.vcs.views {
+		if view != nil {
+			view.reset()
+		}
+	}
 	if p.vcs.sessions != nil {
 		a.closeVcsSessions(p.vcs.sessions.detach(true))
 	}
@@ -1209,15 +1214,21 @@ func (a *App) commitVcs(p *project, t vcsTarget, surface actionSurface) {
 		return
 	}
 	a.performed("vcs.commit", surface)
+	checkPaths := t.state.checkPaths()
 	started := a.runPreCommitChecks(p, &t.view.preCommitCheckState, preCommitCheckRequest{
 		logOperation: "vcs_commit_checks",
 		message:      message,
 		defaultRoot:  t.root.Path,
 		scopes: []preCommitCheckScope{{
-			root:  t.root.Path,
-			paths: t.state.checkPaths(),
+			root:        t.root.Path,
+			paths:       checkPaths,
+			actionPaths: checkPaths,
 		}},
-		capabilities: preCommitCheckCapabilities{allowAnalyze: true},
+		capabilities: preCommitCheckCapabilities{
+			allowAnalyze:     true,
+			allowCodeActions: true,
+			allowRunConfig:   true,
+		},
 		valid: func() bool {
 			return p.vcs.views[t.id] == t.view && t.view.root == t.root.ID && p.stillShows(t)
 		},
