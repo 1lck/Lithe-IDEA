@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -244,38 +245,35 @@ func TestPluginHotInstallEnableDisableUninstallReloadsBuildsAcrossTabs(t *testin
 		}
 	})
 
+	state := func() settingswindow.PluginState {
+		states := h.app.pluginState.Load()
+		if states == nil {
+			return settingswindow.PluginState{}
+		}
+		return (*states)[hotBuildPluginID]
+	}
 	awaitBuilds := func(what string, check func() bool) {
 		t.Helper()
-		deadline := time.Now().Add(5 * time.Second)
-		for time.Now().Before(deadline) {
-			h.settleTabs()
-			if check() {
-				return
-			}
-			// Drain driver wakes for any posted tab completions.
-			select {
-			case <-h.driver.Wakes():
-				_ = h.driver.Pump()
-			default:
-			}
-		}
-		t.Fatalf("%s did not happen\nfirst: loaded=%v failed=%q instances=%+v runs=%+v\nsecond: loaded=%v failed=%q instances=%+v runs=%+v\nnotice=%q logFailed=%q",
-			what,
-			first.project.build.loaded, first.project.build.failed, first.project.build.instances, first.project.runConfigs.list,
-			second.project.build.loaded, second.project.build.failed, second.project.build.instances, second.project.runConfigs.list,
-			first.notice, lastNotice(h))
+		awaitStateWithinDiag(t, h, 5*time.Second, what, check, func() string {
+			return fmt.Sprintf("first: loaded=%v failed=%q instances=%+v runs=%+v; second: loaded=%v failed=%q instances=%+v runs=%+v; state=%+v; notice=%q; logFailed=%q",
+				first.project.build.loaded, first.project.build.failed, first.project.build.instances, first.project.runConfigs.list,
+				second.project.build.loaded, second.project.build.failed, second.project.build.instances, second.project.runConfigs.list,
+				state(), first.notice, lastNotice(h))
+		})
 	}
 	awaitBuilds("both tabs to detect build configs after hot install", func() bool {
 		a := first.project.titleConfiguration()
 		b := second.project.titleConfiguration()
-		return a != nil && b != nil && a.Name != b.Name &&
+		return state().Installed && state().Enabled &&
+			a != nil && b != nil && a.Name != b.Name &&
 			len(first.project.build.instances) == 1 && len(second.project.build.instances) == 1
 	})
 
 	// Disabling clears detected instances and title run configurations on every open tab.
 	h.app.post(func(a *App) { a.setPluginEnabled(hotBuildPluginID, false) })
 	awaitBuilds("both tabs to clear builds after disable", func() bool {
-		return first.project.build.loaded && len(first.project.build.instances) == 0 && first.project.titleConfiguration() == nil &&
+		return state().Installed && !state().Enabled &&
+			first.project.build.loaded && len(first.project.build.instances) == 0 && first.project.titleConfiguration() == nil &&
 			second.project.build.loaded && len(second.project.build.instances) == 0 && second.project.titleConfiguration() == nil
 	})
 
@@ -284,19 +282,13 @@ func TestPluginHotInstallEnableDisableUninstallReloadsBuildsAcrossTabs(t *testin
 	awaitBuilds("both tabs to reload builds after enable", func() bool {
 		a := first.project.titleConfiguration()
 		b := second.project.titleConfiguration()
-		return a != nil && b != nil && a.Name != b.Name &&
+		return state().Installed && state().Enabled &&
+			a != nil && b != nil && a.Name != b.Name &&
 			len(first.project.build.instances) == 1 && len(second.project.build.instances) == 1
 	})
 
 	// Uninstalling removes detected instances and title run configurations on every open tab.
 	h.app.post(func(a *App) { a.uninstallPlugin(hotBuildPluginID) })
-	state := func() settingswindow.PluginState {
-		states := h.app.pluginState.Load()
-		if states == nil {
-			return settingswindow.PluginState{}
-		}
-		return (*states)[hotBuildPluginID]
-	}
 	awaitBuilds("both tabs to clear builds after uninstall", func() bool {
 		return !state().Installed &&
 			first.project.build.loaded && len(first.project.build.instances) == 0 && first.project.titleConfiguration() == nil &&
