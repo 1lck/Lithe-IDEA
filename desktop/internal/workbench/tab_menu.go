@@ -108,7 +108,9 @@ func (a *App) tabMenuItems(group string, t shownTab, tabs []shownTab) func(*ui.M
 		if !p.standalone && inside {
 			a.localHistoryMenu(p, menu, path, false)
 		}
-		a.fileGitMenu(p, menu, path, nil)
+		if !a.fileVcsMenu(p, menu, path, nil) {
+			a.fileGitMenu(p, menu, path, nil)
+		}
 	}
 }
 

@@ -133,7 +133,8 @@ func (a *App) setPluginTools(windows []pluginservice.ToolWindow, vcs []vcsWindow
 	if slices.EqualFunc(current, next, func(x, y item) bool { return samePluginItem(&x, &y) }) {
 		return
 	}
-	if !slices.EqualFunc(vcsItems(current), vcsItems(next), sameVcsWindow) {
+	vcsChanged := !slices.EqualFunc(vcsItems(current), vcsItems(next), sameVcsWindow)
+	if vcsChanged {
 		a.invalidateVcs(a.project)
 	}
 	restated := a.chrome.restated()
@@ -151,6 +152,9 @@ func (a *App) setPluginTools(windows []pluginservice.ToolWindow, vcs []vcsWindow
 		layout = a.chrome.layout
 	}
 	a.chrome.apply(layout)
+	if vcsChanged && a.project != nil && !a.project.standalone && !a.project.safeMode() && a.project.remote == nil && hasDetectableVcsWindows(a.vcsWindowsShown()) {
+		a.detectVcsRoots(a.project)
+	}
 }
 
 // pluginTextBody declares the literal text of a plugin text window.

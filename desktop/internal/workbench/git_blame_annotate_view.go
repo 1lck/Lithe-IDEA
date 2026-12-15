@@ -5,6 +5,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/gfx"
@@ -64,7 +65,11 @@ func (a *App) gitBlameHoverOverlay(p *project) {
 	// Estimate card height conservatively so it flips upward near the bottom of the window.
 	estHeight := float32(128)
 	if !blk.uncommitted {
-		if detail, ok := p.blame.details[blk.hash]; ok && strings.TrimSpace(detail.Body) != "" {
+		if s.providerVcs != "" {
+			if strings.Contains(strings.TrimSpace(blk.message), "\n") {
+				estHeight = 168
+			}
+		} else if detail, ok := p.blame.details[blk.hash]; ok && strings.TrimSpace(detail.Body) != "" {
 			estHeight = 184
 		}
 	} else {
@@ -93,7 +98,7 @@ func (a *App) gitBlameHoverOverlay(p *project) {
 				a.drawUncommittedBlameCard(lang, sizeS, sizeM)
 				return
 			}
-			a.drawCommittedBlameCard(p, blk, lang, sizeS, sizeM)
+			a.drawCommittedBlameCard(p, s, blk, lang, sizeS, sizeM)
 		})
 	})
 }
@@ -112,24 +117,49 @@ func (a *App) drawUncommittedBlameCard(lang i18n.Language, sizeS, sizeM float32)
 	ui.Paragraph(i18n.Shared(lang, "desktop.git.blame.uncommittedHint"), 2).FontSize(sizeS).Color(a.colors.Subtle)
 }
 
-func (a *App) drawCommittedBlameCard(p *project, blk blameAnnotateBlock, lang i18n.Language, sizeS, sizeM float32) {
-	detail, hasDetail := a.blameCommitDetail(p, blk.hash)
-	// Header row: short commit hash pill + relative & formatted timestamp.
+func (a *App) drawCommittedBlameCard(p *project, s *blameAnnotateState, blk blameAnnotateBlock, lang i18n.Language, sizeS, sizeM float32) {
+	isProvider := s.providerVcs != ""
+	var detail core.GitCommitDetail
+	var hasDetail bool
+	if !isProvider {
+		detail, hasDetail = a.blameCommitDetail(p, blk.hash)
+	}
+	revLabel := shortHash(blk.hash)
+	revIcon := icons.GitCommitHorizontal
+	if isProvider {
+		revIcon = icons.History
+		revLabel = blk.displayRev
+		if revLabel == "" {
+			revLabel = blk.hash
+		}
+	}
+	// Header row: short commit hash or provider revision pill + relative & formatted timestamp.
 	ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
 		ui.Row().Background(a.colors.Accent.WithAlpha(0.13)).Radius(4).PadX(6).PadY(2).Items(ui.Center).Gap(4).Shrink(0).Children(func() {
-			ui.Icon(icons.GitCommitHorizontal).Size(12, 12).Color(a.colors.Accent)
-			ui.Text(shortHash(blk.hash)).Mono().FontSize(sizeS).Weight(600).Color(a.colors.Accent)
+			ui.Icon(revIcon).Size(12, 12).Color(a.colors.Accent)
+			ui.Text(revLabel).Mono().FontSize(sizeS).Weight(600).Color(a.colors.Accent)
 		})
 		ui.Spacer()
 		if blk.authorTime > 0 {
 			rel := relativeGitTime(lang, time.Now(), time.Unix(blk.authorTime, 0))
 			exact := formatBlameDateTime(blk.authorTime)
 			ui.Text(rel + " · " + exact).FontSize(sizeS).Color(a.colors.Subtle).Shrink(0)
+		} else if blk.dateText != "" {
+			ui.Text(blk.dateText).FontSize(sizeS).Color(a.colors.Subtle).Shrink(0)
 		}
 	})
 
 	// Commit subject and optional body.
-	if hasDetail {
+	switch {
+	case isProvider:
+		subject, body, _ := strings.Cut(strings.TrimSpace(blk.message), "\n")
+		if subject != "" {
+			ui.Paragraph(subject, 2).FontSize(sizeM).Weight(600).Color(a.colors.Text)
+		}
+		if body = strings.TrimSpace(body); body != "" {
+			ui.Paragraph(body, 4).FontSize(sizeS).Color(a.colors.Subtle)
+		}
+	case hasDetail:
 		subject := strings.TrimSpace(detail.Commit.Subject)
 		if subject != "" {
 			ui.Paragraph(subject, 2).FontSize(sizeM).Weight(600).Color(a.colors.Text)
@@ -137,7 +167,7 @@ func (a *App) drawCommittedBlameCard(p *project, blk blameAnnotateBlock, lang i1
 		if body := strings.TrimSpace(detail.Body); body != "" {
 			ui.Paragraph(body, 4).FontSize(sizeS).Color(a.colors.Subtle)
 		}
-	} else {
+	default:
 		ui.Text(i18n.Shared(lang, "desktop.git.blame.loadingCommit")).FontSize(sizeS).Color(a.colors.Subtle)
 	}
 
@@ -146,7 +176,7 @@ func (a *App) drawCommittedBlameCard(p *project, blk blameAnnotateBlock, lang i1
 	// Footer row: author avatar + name + click-to-view hint.
 	ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
 		authorName := blk.authorName
-		if hasDetail && strings.TrimSpace(detail.Commit.AuthorName) != "" {
+		if !isProvider && hasDetail && strings.TrimSpace(detail.Commit.AuthorName) != "" {
 			authorName = strings.TrimSpace(detail.Commit.AuthorName)
 		}
 		ui.Row().Size(18, 18).Radius(9).Center().Background(a.colors.Accent.WithAlpha(0.16)).Shrink(0).Children(func() {
@@ -154,6 +184,8 @@ func (a *App) drawCommittedBlameCard(p *project, blk blameAnnotateBlock, lang i1
 		})
 		ui.Text(authorName).FontSize(sizeS).Weight(500).Color(a.colors.Text).Ellipsis().Shrink(1)
 		ui.Spacer()
-		ui.Text(i18n.Shared(lang, "desktop.git.blame.clickToView")).FontSize(max(sizeS-1, 10)).Color(a.colors.Subtle).Shrink(0)
+		if !isProvider || a.canJumpVcsAnnotate(p, s) {
+			ui.Text(i18n.Shared(lang, "desktop.git.blame.clickToView")).FontSize(max(sizeS-1, 10)).Color(a.colors.Subtle).Shrink(0)
+		}
 	})
 }

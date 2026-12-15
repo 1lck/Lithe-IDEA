@@ -865,6 +865,7 @@ type App struct {
 	recommendationFetcher  func(ctx context.Context, sources []PluginRecommendationSource) ([]core.MarketplaceRecommendationCatalog, error)
 	tasks                  taskQueue
 	fileGitLookup          *fileGitMenuLookup
+	fileVcsLookup          *fileVcsMenuLookup
 	// languages are the languages the editor knows, made when the first file is opened.
 	languages              *syntax.Registry
 	globalFileTypeMappings atomic.Pointer[[]core.FileTypeMapping]
@@ -2088,6 +2089,9 @@ func (a *App) openProjectWithTrust(root string, trusted bool) {
 		a.armAutoFetch(p)
 		a.loadLog(p)
 		a.activatePluginWorkspace(p)
+		if !p.standalone && !p.safeMode() && p.remote == nil && hasDetectableVcsWindows(a.vcsWindowsShown()) {
+			a.detectVcsRoots(p)
+		}
 		// The title bar lists the runs the build plugins declare as soon as the project opens,
 		// so its application is found without a press on Run or on the run menu first. Loading
 		// a model runs the plugin's model command, such as mvn, which runs the project's build
@@ -2185,6 +2189,7 @@ func (a *App) disposeProject(p *project) {
 	a.closePullRequests()
 	a.closeCreatePullRequest()
 	a.clearFileGitMenu()
+	a.clearFileVcsMenu()
 	// A tab click can be the last event before close, with no following paint.
 	a.syncShellLayout()
 	a.saveProjectLayout(p)

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -71,7 +72,7 @@ func (a *App) vcsView(p *project, it item) {
 		ui.Divider()
 		a.drawVcsToolbar(p, t)
 		ui.Divider()
-		if t.view.history && t.view.can(core.VcsCapabilityHistory) {
+		if t.view.history && (t.view.can(core.VcsCapabilityHistory) || (t.state.historyPath != "" && (len(t.view.capabilities) == 0 || t.view.can(core.VcsCapabilityFileHistory) || t.state.historyFailure != ""))) {
 			a.drawVcsHistory(p, t)
 		} else {
 			a.drawVcsChanges(p, t)
@@ -174,7 +175,7 @@ func (a *App) drawVcsHeader(p *project, t vcsTarget) {
 			ui.Text(head).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 		}
 		ui.Spacer()
-		if t.view.can(core.VcsCapabilityHistory) {
+		if t.view.can(core.VcsCapabilityHistory) || (t.view.can(core.VcsCapabilityFileHistory) && t.state.historyPath != "") {
 			tab := "changes"
 			if t.view.history {
 				tab = "history"
@@ -239,6 +240,14 @@ func (a *App) drawVcsToolbar(p *project, t vcsTarget) {
 		if a.gitIconButton(i18n.Shared(lang, "native.rollBack.variant2"), icons.Undo2, false, busy || change == nil || !vcsVersioned(change)) {
 			paths := vcsPaths(change)
 			ui.After(func() { view.rollback = paths })
+		}
+		if view.can(core.VcsCapabilityFileHistory) && a.gitIconButton(i18n.Shared(lang, "desktop.files.showHistory"), icons.History, false, change == nil || !vcsVersioned(change)) {
+			selected := *change
+			ui.After(func() { a.showVcsFileHistory(p, t, selected.Path, surfaceButton) })
+		}
+		if view.can(core.VcsCapabilityAnnotate) && a.gitIconButton(i18n.Shared(lang, "git.blame.annotate"), icons.FileText, false, change == nil || !vcsVersioned(change)) {
+			selected := *change
+			ui.After(func() { a.openVcsBlame(p, t, selected.Path, surfaceButton) })
 		}
 		if view.can(core.VcsCapabilityConflicts) && a.gitIconButton(i18n.Shared(lang, "native.markAsResolved"), icons.CircleCheck, false,
 			busy || change == nil || vcsSection(change) != vcsSectionConflicts) {
@@ -349,6 +358,18 @@ func (a *App) drawVcsChangeRow(p *project, t vcsTarget, change *core.VcsChange) 
 		menu.WidthRange(180, 260)
 		if menu.Item(i18n.Shared(lang, "git.showDiff")).Clicked() {
 			ui.After(func() { a.showVcsDiff(p, t, current) })
+		}
+		if vcsVersioned(&current) {
+			if view.can(core.VcsCapabilityAnnotate) {
+				if menu.Item(i18n.Shared(lang, "git.blame.annotate")).Clicked() {
+					ui.After(func() { a.openVcsBlame(p, t, current.Path, surfaceContextMenu) })
+				}
+			}
+			if view.can(core.VcsCapabilityFileHistory) {
+				if menu.Item(i18n.Shared(lang, "desktop.files.showHistory")).Icon(a.actionIcon(actionicons.History)).Clicked() {
+					ui.After(func() { a.showVcsFileHistory(p, t, current.Path, surfaceContextMenu) })
+				}
+			}
 		}
 		if section == vcsSectionConflicts && view.can(core.VcsCapabilityConflicts) {
 			if menu.Item(i18n.Shared(lang, "native.markAsResolved")).Disabled(busy).Clicked() {
@@ -504,6 +525,22 @@ func (a *App) drawVcsHistory(p *project, t vcsTarget) {
 	lang, view, state := a.language(), t.view, t.state
 	if !state.historyLoaded && !state.historyLoading && state.historyFailure == "" {
 		a.loadVcsHistory(p, t, false)
+	}
+	if state.historyPath != "" {
+		clearLabel := i18n.Shared(lang, "desktop.gitReview.close")
+		if view.can(core.VcsCapabilityHistory) {
+			clearLabel = i18n.Shared(lang, "desktop.vcs.showAllHistory")
+		}
+		ui.Part("vcs-file-history-bar")
+		ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(6).PadX(8).PadY(4).Background(a.colors.Hover).Children(func() {
+			ui.Icon(icons.History).Size(14, 14).Color(a.colors.Subtle).Shrink(0)
+			ui.Text(i18n.SharedFormat(lang, "desktop.vcs.fileHistoryScope", map[string]string{"path": state.historyPath})).
+				FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Text).Ellipsis().Grow(1).MinWidth(0)
+			if ui.Button(clearLabel).Outline().Small().Clicked() {
+				ui.After(func() { a.clearVcsFileHistory(p, t) })
+			}
+		})
+		ui.Divider()
 	}
 	switch {
 	case state.historyFailure != "" && len(state.history) == 0:
