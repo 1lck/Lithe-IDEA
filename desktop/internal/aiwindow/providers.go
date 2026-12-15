@@ -163,6 +163,12 @@ func (p *providersModel) switchOn(item string, on bool) bool {
 // of a configuration Core did not back up yet waits for the read, so that its toast can say the
 // configuration before is kept. A failure shows its code over the page.
 func (m *Model) applyProvider(agent, item string, change agents.ProviderChange) {
+	m.applyProviderDone(agent, item, change, nil)
+}
+
+// applyProviderDone is applyProvider, running written once Core took the change and before the
+// providers are read again, so that what the change made stale stays until Core took it.
+func (m *Model) applyProviderDone(agent, item string, change agents.ProviderChange, written func()) {
 	p := &m.providers
 	var applied agents.ProvidersApplied
 	p.run(m, item, "agentProviders.apply", func(ctx context.Context, source Source) error {
@@ -170,18 +176,104 @@ func (m *Model) applyProvider(agent, item string, change agents.ProviderChange) 
 		applied, err = source.ApplyProviders(ctx, agent, change)
 		return err
 	}, func() {
-		m.record("aiWindow.providers." + change.Op)
-		m.showReplaced(agent, applied.Replaced)
-		title := i18n.SharedFormat(m.lang(), "desktop.aiWindow.toast.written", map[string]string{"agents": m.agentName(agent)})
-		if m.hasBackup(agent) {
-			m.written(title)
-			return
+		m.providerWritten(agent, change.Op, applied)
+		if written != nil {
+			written()
 		}
-		if p.toasts == nil {
-			p.toasts = map[string]string{}
-		}
-		p.toasts[agent] = title
 	})
+}
+
+// providerWritten says in a toast that Core took a change of the agent's providers, and which
+// effort or speed changed with it.
+func (m *Model) providerWritten(agent, op string, applied agents.ProvidersApplied) {
+	m.record("aiWindow.providers." + op)
+	m.providerToasted(agent, applied)
+}
+
+// providerToasted says in a toast that Core took a change of agent's providers, and which effort or
+// speed changed with it.
+func (m *Model) providerToasted(agent string, applied agents.ProvidersApplied) {
+	p := &m.providers
+	m.showReplaced(agent, applied.Replaced)
+	title := i18n.SharedFormat(m.lang(), "desktop.aiWindow.toast.written", map[string]string{"agents": m.agentName(agent)})
+	if m.hasBackup(agent) {
+		m.written(title)
+		return
+	}
+	if p.toasts == nil {
+		p.toasts = map[string]string{}
+	}
+	p.toasts[agent] = title
+}
+
+// applyProviderChain sends several changes of one choice to Core in one background change, one
+// after the other and stopping at the first Core refuses, with item marked busy until the last
+// ends: a choice that sets the provider and the model at once would otherwise leave the model set
+// on the provider the agent is leaving.
+func (m *Model) applyProviderChain(agent, item string, changes []agents.ProviderChange, written func()) {
+	p := &m.providers
+	var applied agents.ProvidersApplied
+	p.runMany(m, []string{item}, "agentProviders.apply", func(ctx context.Context, source Source) error {
+		for _, change := range changes {
+			var err error
+			applied, err = source.ApplyProviders(ctx, agent, change)
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	}, func() {
+		for _, change := range changes {
+			m.record("aiWindow.providers." + change.Op)
+		}
+		m.providerToasted(agent, applied)
+		if written != nil {
+			written()
+		}
+	})
+}
+
+// setAgentProviderModel makes agent use the model picker's row of providerID and modelID: the
+// provider goes first and the model after, in the one change Core takes as one action, so that the
+// model is set on the provider it belongs to. It makes the same checks of both values the value
+// dialog makes and returns the i18n key of why one was refused, empty when the change went out.
+func (m *Model) setAgentProviderModel(agent, providerID, modelID string) string {
+	if !isProviderID(providerID) {
+		return "desktop.aiWindow.providers.problem.choose"
+	}
+	model := strings.TrimSpace(modelID)
+	if !isValueName(model) {
+		return "desktop.aiWindow.providers.problem.model"
+	}
+	m.applyProviderChain(agent, fieldKey(agent, agents.ProviderOpSetModel), []agents.ProviderChange{
+		{Op: agents.ProviderOpSetCurrent, ID: providerID},
+		{Op: agents.ProviderOpSetModel, Model: model},
+	}, nil)
+	return ""
+}
+
+// chooseBuiltinModel takes the model of agent's own catalog that the user picked in the model
+// picker, chosen being the model the agent uses now. The row in use is the row of the provider and
+// the model the agent uses together: a built-in model of a provider the agent is not on is another
+// choice even when it has the id of the model in use, and taking it leaves the provider the agent
+// was on (a global relay, for one). It returns the i18n key of why a value was refused, empty when
+// the change went out or was not needed.
+func (m *Model) chooseBuiltinModel(agent string, row agents.ListedModel, chosen string) string {
+	from := ""
+	if owner, ok := m.providers.providersAgent(agent); ok && owner.Provider != nil {
+		from = owner.Provider.ID
+	}
+	// A provider of Lithe's global list is one Lithe wrote into the CLI's configuration: taking a
+	// model of the agent's own catalog leaves it for the row's provider, even when the model keeps
+	// the id of the one in use. The CLI's own providers are the plugin's to map, so there the model
+	// is what changes.
+	if row.Provider != "" && from != "" && row.Provider != from && m.isGlobalProvider(from) {
+		return m.setAgentProviderModel(agent, row.Provider, row.ID)
+	}
+	if row.ID != chosen {
+		return m.setAgentValue(agent, agents.ProviderOpSetModel, row.ID)
+	}
+	return ""
 }
 
 // showReplaced says in a toast the effort or the speed, or both in one, that Core changed along with

@@ -83,8 +83,10 @@ type ProvidersAgent struct {
 	// empty when the plugin lists none, and then the host has no list of its own to offer.
 	// Efforts and Speeds are the reasoning efforts and speeds the CLI offers, Effort and Speed the
 	// ones in use, ModelMenu the models in the CLI's own menu when the plugin reports one.
+	// ActiveGlobalModels are the models of Lithe's global provider list activated for this agent,
+	// as "<providerId>/<modelId>" in activation order; only these join the agent's model list.
 	Models             []ListedModel  `json:"models,omitempty"`
-	HiddenGlobalModels []string       `json:"hiddenGlobalModels,omitempty"`
+	ActiveGlobalModels []string       `json:"activeGlobalModels,omitempty"`
 	HideBuiltinModels  bool           `json:"hideBuiltinModels,omitempty"`
 	Efforts            []ModelOption  `json:"efforts,omitempty"`
 	Speeds             []ModelOption  `json:"speeds,omitempty"`
@@ -324,6 +326,10 @@ type ProviderTargets struct {
 // Headers, for addProvider and updateProvider of an agent whose plugin saves headers, is the
 // provider's whole list of request headers after the change: nil keeps them all, an empty list
 // removes them all. Like the key, a header's value is never read back.
+//
+// Value, for setSetting, is the setting's new text. It is a pointer so that an emptied text setting
+// still sends "value":"" — Core takes the field as required for that change and refuses a change
+// without it — while the changes that set no text leave it out.
 type ProviderChange struct {
 	Op       string         `json:"op"`
 	Provider *ProviderInput `json:"provider,omitempty"`
@@ -336,7 +342,7 @@ type ProviderChange struct {
 	Name     string         `json:"name,omitempty"`
 	Effort   string         `json:"effort,omitempty"`
 	Speed    string         `json:"speed,omitempty"`
-	Value    string         `json:"value,omitempty"`
+	Value    *string        `json:"value,omitempty"`
 }
 
 // String names the change without its key, so that a key never reaches a log through %v.
@@ -536,14 +542,12 @@ func (c *Client) probeProvider(ctx context.Context, command, agent string, probe
 }
 
 // ShowModelsChange describes a per-agent model-visibility update sent to agentProviders.showModels.
-// Show/Hide operate on the agent's built-in listed models; ShowGlobal/HideGlobal operate on global
-// provider models encoded as "<providerId>/<modelId>"; HideBuiltin toggles visibility of all
-// built-in models for this agent in Lithe's pickers.
+// Show/Hide operate on the agent's built-in listed models; HideBuiltin toggles visibility of all
+// built-in models for this agent in Lithe's pickers. Global provider models are activated with
+// ActivateGlobalModels instead.
 type ShowModelsChange struct {
 	Show        []string
 	Hide        []string
-	ShowGlobal  []string
-	HideGlobal  []string
 	HideBuiltin *bool
 }
 
@@ -555,8 +559,8 @@ func (c *Client) ShowModels(ctx context.Context, agent string, show, hide []stri
 	return c.ChangeModelVisibility(ctx, agent, ShowModelsChange{Show: show, Hide: hide})
 }
 
-// ChangeModelVisibility updates an agent's built-in and global-provider model visibility switches
-// in Core's models.json, independently from other agents.
+// ChangeModelVisibility updates an agent's built-in model visibility switches in Core's
+// models.json, independently from other agents.
 func (c *Client) ChangeModelVisibility(ctx context.Context, agent string, change ShowModelsChange) (bool, error) {
 	params := map[string]any{"agent": agent}
 	if len(change.Show) > 0 {
@@ -564,12 +568,6 @@ func (c *Client) ChangeModelVisibility(ctx context.Context, agent string, change
 	}
 	if len(change.Hide) > 0 {
 		params["hide"] = change.Hide
-	}
-	if len(change.ShowGlobal) > 0 {
-		params["showGlobal"] = change.ShowGlobal
-	}
-	if len(change.HideGlobal) > 0 {
-		params["hideGlobal"] = change.HideGlobal
 	}
 	if change.HideBuiltin != nil {
 		params["hideBuiltin"] = *change.HideBuiltin

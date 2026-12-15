@@ -31,9 +31,9 @@ const (
 	modelHeadingHeight = 28
 )
 
-// modelPickerField is the model of an agent whose plugin lists models or matches global providers:
-// a button showing the active model and opening the picker under it. When compatible global
-// providers exist, the picker opens as a two-pane left-provider-nav + right-model-table browser.
+// modelPickerField is the model of an agent whose plugin lists models: a button showing the active
+// model and opening the picker under it. When compatible global providers exist, the picker opens as
+// a two-pane left-provider-nav + right-model-table browser.
 func (w *window) modelPickerField(agent Agent, spec agentFieldSpec, label string) {
 	m := w.model
 	p := &w.pal
@@ -42,7 +42,6 @@ func (w *window) modelPickerField(agent Agent, spec agentFieldSpec, label string
 	f := u.field(agent.Key, spec.op)
 	busy := m.providers.busy(key)
 	owner, _ := m.providers.providersAgent(agent.Key)
-	hasGlobal := hasCompatibleGlobalModels(owner, m.globalProviders.providers)
 
 	value, ink, mono := spec.value, p.fg, true
 	if model, ok := listedModel(owner, spec.value); ok {
@@ -68,29 +67,42 @@ func (w *window) modelPickerField(agent Agent, spec agentFieldSpec, label string
 	clicked := button.Clicked()
 	wasOpen := u.picking == key
 	if wasOpen {
-		open := true
-		width := float32(modelPickerWidth)
-		if hasGlobal {
-			width = twoPanePickerWidth
-		}
-		ui.Part("list")
-		ui.Popover(button, &open, ui.PopoverSpec{Align: ui.Start, Offset: 4, Width: width, Padding: modelPickerInset, ConsumeOutsidePress: true}, func() {
-			ui.Part("picker")
-			if hasGlobal {
-				w.modelPickerTwoPane(agent, owner, spec, f)
-			} else {
-				w.modelPickerSingle(agent, owner, spec, f)
-			}
-		})
-		if !open {
-			u.picking = ""
-		}
+		w.modelPickList(button, agent, owner, spec, f)
 	}
 	if clicked && !wasOpen {
 		ui.After(func() {
 			u.picking, f.problem = key, ""
-			u.picker = modelPicker{onlySelectedGlobal: true}
+			u.picker = modelPicker{}
 		})
+	}
+}
+
+// modelPickList hangs the model picker under anchor while u.picking names the field: the two-pane
+// browser when the agent has compatible global providers, else the compact list of its own models.
+// A pick that ends the picker, or a press outside it, clears u.picking.
+func (w *window) modelPickList(anchor ui.Box, agent Agent, owner agents.ProvidersAgent, spec agentFieldSpec, f *agentField) {
+	m := w.model
+	u := &m.agentsUI
+	if u.picking != fieldKey(agent.Key, spec.op) {
+		return
+	}
+	open := true
+	width := float32(modelPickerWidth)
+	hasGlobal := hasCompatibleGlobalModels(owner, m.globalProviders.providers)
+	if hasGlobal {
+		width = twoPanePickerWidth
+	}
+	ui.Part("list")
+	ui.Popover(anchor, &open, ui.PopoverSpec{Align: ui.Start, Offset: 4, Width: width, Padding: modelPickerInset, ConsumeOutsidePress: true}, func() {
+		ui.Part("picker")
+		if hasGlobal {
+			w.modelPickerTwoPane(agent, owner, spec, f)
+		} else {
+			w.modelPickerSingle(agent, owner, spec, f)
+		}
+	})
+	if !open {
+		u.picking = ""
 	}
 }
 
@@ -173,7 +185,6 @@ func (w *window) modelPickerTwoPane(agent Agent, owner agents.ProvidersAgent, sp
 		query:                    picker.query,
 		onlyShown:                true,
 		includeCurrentWhenHidden: true,
-		onlyTickedGlobal:         picker.onlySelectedGlobal,
 		includeBuiltin:           !owner.HideBuiltinModels,
 	})
 	// Reset selection if the previously selected provider disappeared after a filter toggle.
@@ -185,14 +196,9 @@ func (w *window) modelPickerTwoPane(agent Agent, owner agents.ProvidersAgent, sp
 	var pickedRow *modelRow
 	ui.Column().Width(twoPanePickerWidth - 2*modelPickerInset).Height(twoPanePickerHeight).Children(func() {
 		ui.Part("searchBar")
-		ui.Row().FillWidth().Height(modelPickerSearchHeight).Shrink(0).PadX(10).Gap(10).Items(ui.Center).Children(func() {
+		ui.Row().FillWidth().Height(modelPickerSearchHeight).Shrink(0).PadX(10).Children(func() {
 			ui.Part("search")
 			w.modelSearch(&picker.query, true)
-			ui.Part("onlySelected")
-			only := picker.onlySelectedGlobal
-			if ui.Checkbox(&only, i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.onlySelectedModels")).Changed() {
-				picker.onlySelectedGlobal = only
-			}
 		})
 		ui.Part("above")
 		w.rule()
@@ -277,6 +283,10 @@ func (w *window) modelPickerTwoPane(agent Agent, owner agents.ProvidersAgent, sp
 	w.applyPickedModel(agent.Key, spec, f, pickedRow)
 }
 
+// applyPickedModel takes the row the user picked: a global provider's model through Core's global
+// apply, an agent's own model through the Providers page's change. The row in use is the row of the
+// provider and model the agent uses now: a model of another provider keeps its own ID and is still
+// another choice, so the provider changes with it.
 func (w *window) applyPickedModel(agentKey string, spec agentFieldSpec, f *agentField, pickedRow *modelRow) {
 	if pickedRow == nil {
 		return
@@ -284,16 +294,14 @@ func (w *window) applyPickedModel(agentKey string, spec agentFieldSpec, f *agent
 	m := w.model
 	u := &m.agentsUI
 	chosenRow := *pickedRow
-	op, chosen := spec.op, spec.chosen
+	chosen := spec.chosen
 	ui.After(func() {
 		u.picking = ""
 		if chosenRow.globalProviderID != "" {
 			m.applyGlobalModel(agentKey, chosenRow.globalProviderID, chosenRow.model.ID)
 			return
 		}
-		if chosenRow.model.ID != chosen {
-			f.problem = m.setAgentValue(agentKey, op, chosenRow.model.ID)
-		}
+		f.problem = m.chooseBuiltinModel(agentKey, chosenRow.model, chosen)
 	})
 }
 
@@ -557,7 +565,7 @@ func (w *window) modelsDialog() {
 	hasGlobal := hasCompatibleGlobalModels(owner, m.globalProviders.providers)
 	hasBuiltin := modelListed(owner)
 	showBuiltinOn := pr.switchOn(hideBuiltinItem(d.agent), !owner.HideBuiltinModels)
-	includeBuiltin := hasBuiltin && (!hasGlobal || showBuiltinOn)
+	includeBuiltin := hasBuiltin && showBuiltinOn
 
 	groups, shownAll, totalAll := agentProviderGroups(owner, m.globalProviders.providers, modelBrowserFilter{
 		query:                    d.query,
@@ -598,7 +606,7 @@ func (w *window) modelsDialog() {
 					ui.Wrap(i18n.Shared(w.lang, "desktop.aiWindow.models.menuFollows")).FontSize(12).Color(p.muted).LineHeight(18).FillWidth()
 				}
 			})
-			if hasBuiltin && hasGlobal {
+			if hasBuiltin {
 				ui.Part("builtinToggle")
 				ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 					show := showBuiltinOn
@@ -830,7 +838,7 @@ func (w *window) modelCurateTableRow(r ui.ListRow, agent string, row modelRow, s
 			next := !on
 			if row.globalProviderID != "" {
 				pid, mid := row.globalProviderID, model.ID
-				ui.After(func() { w.model.showGlobalModel(agent, pid, mid, next) })
+				ui.After(func() { w.model.activateGlobalModel(agent, pid, mid, next) })
 			} else {
 				id := model.ID
 				ui.After(func() { w.model.showModel(agent, id, next) })

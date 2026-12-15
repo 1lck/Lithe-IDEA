@@ -3,6 +3,7 @@ package aiwindow
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +21,62 @@ type fakeGlobalProviders struct {
 	providers   []agents.GlobalProvider
 	usedModels  []usedGlobalModelCall
 	useModelErr error
+	activated   []activatedGlobalModelCall
+	// agents is the Core the window reads an agent's activated models from: ActivateGlobalModels
+	// writes into it as Core writes into models.json, so a test reads a tick back from the window.
+	agents *fakeSource
+}
+
+// activatedGlobalModelCall is one activation of global provider models for an agent, as the
+// window asked Core for it.
+type activatedGlobalModelCall struct {
+	agent, providerID      string
+	activated, deactivated []string
+	key                    string
+}
+
+// ActivateGlobalModels records the activation and, as Core keeps it in models.json, puts the
+// models of providerID the agent just activated into its list and takes the deactivated ones out,
+// sorted and without duplicates.
+func (f *fakeGlobalProviders) ActivateGlobalModels(ctx context.Context, agent, providerID string, activate, deactivate []string, key string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.activated = append(f.activated, activatedGlobalModelCall{
+		agent: agent, providerID: providerID,
+		activated: slices.Clone(activate), deactivated: slices.Clone(deactivate), key: key,
+	})
+	if f.agents == nil {
+		return true, nil
+	}
+	f.agents.mu.Lock()
+	defer f.agents.mu.Unlock()
+	for i := range f.agents.providers.Agents {
+		a := &f.agents.providers.Agents[i]
+		if a.Agent != agent {
+			continue
+		}
+		active := slices.Clone(a.ActiveGlobalModels)
+		for _, id := range activate {
+			active = append(active, globalModelKey(providerID, id))
+		}
+		for _, id := range deactivate {
+			gone := globalModelKey(providerID, id)
+			active = slices.DeleteFunc(active, func(k string) bool { return k == gone })
+		}
+		slices.Sort(active)
+		active = slices.Compact(active)
+		changed := !slices.Equal(active, a.ActiveGlobalModels)
+		a.ActiveGlobalModels = active
+		return changed, nil
+	}
+	return false, nil
+}
+
+// activations returns the activations asked for so far.
+func (f *fakeGlobalProviders) activations() []activatedGlobalModelCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.activated)
 }
 
 type usedGlobalModelCall struct {
@@ -167,7 +224,7 @@ func sampleGlobalProviders() []agents.GlobalProvider {
 func newGlobalProvidersWindow(t *testing.T, lang i18n.Language, dark bool, list []agents.GlobalProvider) (*window, *fakeGlobalProviders, *credentials.ProviderKeyStore, *string) {
 	t.Helper()
 	source := newFakeSource()
-	gp := &fakeGlobalProviders{providers: list}
+	gp := &fakeGlobalProviders{providers: list, agents: source}
 	keyStore := credentials.NewProviderKeyStore(filepath.Join(t.TempDir(), "ai-provider-keys.json"), nil, credentials.ProviderKeyStorageFile)
 	_ = keyStore.Set(context.Background(), "lithe-relay", "primary", "sk-user-demo-secret-aszY")
 	_ = keyStore.Set(context.Background(), "multi-key-relay", "a1", "sk-team-one-1111")

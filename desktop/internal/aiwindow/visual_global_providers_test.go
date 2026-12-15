@@ -112,7 +112,7 @@ func TestVisualAgentGlobalModelsAndSettings(t *testing.T) {
 			id: "agents-global-model-picker",
 			setup: func(m *Model) {
 				m.agentsUI.picking = fieldKey(alphaKey, agents.ProviderOpSetModel)
-				m.agentsUI.picker = modelPicker{onlySelectedGlobal: true}
+				m.agentsUI.picker = modelPicker{}
 			},
 		},
 		{

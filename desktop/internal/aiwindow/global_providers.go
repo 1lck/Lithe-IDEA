@@ -33,6 +33,7 @@ type GlobalProviderSource interface {
 	ReorderGlobalProviders(ctx context.Context, ids []string) ([]agents.GlobalProvider, error)
 	SetGlobalProviderIcon(ctx context.Context, id string, data []byte) ([]agents.GlobalProvider, error)
 	UseGlobalModel(ctx context.Context, agent, providerID, modelID, key string) (agents.GlobalModelApplied, error)
+	ActivateGlobalModels(ctx context.Context, agent, providerID string, activate, deactivate []string, key string) (bool, error)
 }
 
 const (
@@ -1421,22 +1422,15 @@ func (m *Model) applyGlobalModel(agent, providerID, modelID string) {
 	if src == nil || agent == "" || providerID == "" || modelID == "" {
 		return
 	}
-	var provider *agents.GlobalProvider
-	for i := range m.globalProviders.providers {
-		if m.globalProviders.providers[i].ID == providerID {
-			cp := m.globalProviders.providers[i]
-			provider = &cp
-			break
-		}
-	}
-	if provider == nil {
+	provider, ok := m.globalProviderByID(providerID)
+	if !ok {
 		return
 	}
 	wire := ""
 	if owner, ok := m.providers.providersAgent(agent); ok {
-		wire = matchedGlobalWire(owner, *provider, modelID)
+		wire = matchedGlobalWire(owner, provider, modelID)
 	}
-	accountID := activeGlobalAccountForWire(*provider, wire)
+	accountID := activeGlobalAccountForWire(provider, wire)
 	keyStore := m.opts.ProviderKeys
 	item := fieldKey(agent, agents.ProviderOpSetModel)
 	p := &m.providers
@@ -1466,22 +1460,93 @@ func (m *Model) applyGlobalModel(agent, providerID, modelID string) {
 	})
 }
 
+// globalProviderByID returns a copy of the global provider with id from the last read list.
+func (m *Model) globalProviderByID(id string) (agents.GlobalProvider, bool) {
+	for _, gp := range m.globalProviders.providers {
+		if gp.ID == id {
+			return gp, true
+		}
+	}
+	return agents.GlobalProvider{}, false
+}
+
+// isGlobalProvider reports whether id names a provider of Lithe's global list, one Lithe wrote into
+// an agent's CLI configuration.
+func (m *Model) isGlobalProvider(id string) bool {
+	_, ok := m.globalProviderByID(id)
+	return ok
+}
+
+// globalActivation is one provider's part of an activation change: the models of providerID to
+// activate and deactivate for an agent, and the account whose key goes with the CLI's entry.
+type globalActivation struct {
+	providerID string
+	accountID  string
+	activate   []string
+	deactivate []string
+}
+
+// newGlobalActivation starts the activation change of providerID for agent, choosing the account
+// whose key Core hands to the plugin when it writes the CLI's entry of the provider.
+func (m *Model) newGlobalActivation(agent, providerID string) globalActivation {
+	a := globalActivation{providerID: providerID}
+	provider, ok := m.globalProviderByID(providerID)
+	if !ok {
+		return a
+	}
+	wire := ""
+	if owner, ok := m.providers.providersAgent(agent); ok {
+		wire = globalEntryWire(owner, provider)
+	}
+	a.accountID = activeGlobalAccountForWire(provider, wire)
+	return a
+}
+
+// activateGlobalModels sends activation changes of global provider models for agent to Core in the
+// background with items marked busy, one provider after the other, stopping at the first that
+// fails. Each provider's active key is read from ProviderKeyStore on the background goroutine and
+// passed only to Core, never logged.
+func (m *Model) activateGlobalModels(agent string, items []string, changes []globalActivation, action string) {
+	src := m.opts.GlobalProviders
+	if src == nil || agent == "" || len(changes) == 0 {
+		return
+	}
+	keyStore := m.opts.ProviderKeys
+	m.providers.runMany(m, items, "agentProviders.activateGlobalModels", func(ctx context.Context, _ Source) error {
+		for _, change := range changes {
+			var secret string
+			if keyStore != nil && change.accountID != "" {
+				if s, ok, err := keyStore.Get(ctx, change.providerID, change.accountID); err == nil && ok {
+					secret = s
+				}
+			}
+			if _, err := src.ActivateGlobalModels(ctx, agent, change.providerID, change.activate, change.deactivate, secret); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, func() { m.record(action) })
+}
+
+// activeGlobalAccountForWire returns the account whose key goes with the endpoint of wire: the
+// account in use when it fits that protocol, else one scoped to wire, else one scoped to no
+// protocol. An account the user scoped to another protocol never goes to this endpoint, and without
+// a wire or an account that fits, no key is sent at all rather than one that belongs elsewhere.
 func activeGlobalAccountForWire(p agents.GlobalProvider, wire string) string {
-	if len(p.Accounts) == 0 {
+	if len(p.Accounts) == 0 || wire == "" {
 		return ""
 	}
+	fits := func(a agents.GlobalAccount) bool { return a.Protocol == "" || a.Protocol == wire }
 	if p.ActiveAccount != "" {
 		for _, a := range p.Accounts {
-			if a.ID == p.ActiveAccount && (a.Protocol == "" || wire == "" || a.Protocol == wire) {
+			if a.ID == p.ActiveAccount && fits(a) {
 				return a.ID
 			}
 		}
 	}
-	if wire != "" {
-		for _, a := range p.Accounts {
-			if a.Protocol == wire {
-				return a.ID
-			}
+	for _, a := range p.Accounts {
+		if a.Protocol == wire {
+			return a.ID
 		}
 	}
 	for _, a := range p.Accounts {
@@ -1489,5 +1554,5 @@ func activeGlobalAccountForWire(p agents.GlobalProvider, wire string) string {
 			return a.ID
 		}
 	}
-	return p.Accounts[0].ID
+	return ""
 }

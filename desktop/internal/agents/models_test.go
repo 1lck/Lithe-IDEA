@@ -79,8 +79,8 @@ func TestEveryRefusalOfTheContractsFixtureFitsAChange(t *testing.T) {
 		if err := json.Unmarshal(refusal.Change, &want); err != nil {
 			t.Fatal(err)
 		}
-		if want["op"] == ProviderOpSetModelMenu {
-			continue // only Core makes this change; the host sends none, so the type has no field for it
+		if want["op"] == ProviderOpSetModelMenu || want["op"] == "setProviderModels" {
+			continue // only Core makes these changes; the host sends none, so the type has no field for them
 		}
 		var change ProviderChange
 		if err := json.Unmarshal(refusal.Change, &change); err != nil {
@@ -175,5 +175,36 @@ func TestModelChangesAndSwitchesCarryWhatCoreTakes(t *testing.T) {
 		if core.commands[len(changes)+i] != "agentProviders.showModels" || core.payloads[len(changes)+i] != tc.want {
 			t.Fatalf("showModels sent %s %s, want %s", core.commands[len(changes)+i], core.payloads[len(changes)+i], tc.want)
 		}
+	}
+}
+
+// A text setting the user emptied still sends its value, while the changes that set no text leave
+// the field out: Core takes value as required for setSetting, so a missing field is refused rather
+// than read as an empty string, and the other changes have no such field at all.
+func TestSetSettingSendsItsValueWhenEmptied(t *testing.T) {
+	empty := ""
+	encoded, err := json.Marshal(ProviderChange{Op: ProviderOpSetSetting, ID: "notes", Value: &empty})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), `"value":""`) {
+		t.Fatalf("an emptied setting encoded as %s, want it to carry \"value\":\"\"", encoded)
+	}
+
+	value := "kept"
+	filled, err := json.Marshal(ProviderChange{Op: ProviderOpSetSetting, ID: "notes", Value: &value})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(filled), `"value":"kept"`) {
+		t.Fatalf("a setting with text encoded as %s", filled)
+	}
+
+	other, err := json.Marshal(ProviderChange{Op: ProviderOpSetModel, Model: "gpt-5"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(other), `"value"`) {
+		t.Fatalf("a change that sets no text encoded as %s, want no value field", other)
 	}
 }

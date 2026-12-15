@@ -59,6 +59,10 @@ func multiProviderSampleGlobals() []agents.GlobalProvider {
 	return base
 }
 
+// stage3TeamKey is the key the stage-3 fixture keeps for Team Gateway's account in use, so that a
+// test can tell which account's key an activation carried to Core.
+const stage3TeamKey = "sk-stage3-team-one"
+
 func newAgentsStage3Window(t *testing.T, lang i18n.Language, dark bool) (*window, *fakeSource, *fakeGlobalProviders, *credentials.ProviderKeyStore) {
 	t.Helper()
 	source := newFakeSource()
@@ -73,7 +77,7 @@ func newAgentsStage3Window(t *testing.T, lang i18n.Language, dark bool) (*window
 		{ID: "alpha-builtin-pro", Name: "Alpha Built-in Pro", Provider: "builtin", ContextWindow: 400000, Shown: true},
 		{ID: "alpha-builtin-fast", Name: "Alpha Built-in Fast", Provider: "builtin", ContextWindow: 128000, Shown: true},
 	}
-	alpha.HiddenGlobalModels = []string{"multi-key-relay/qwen3-coder"}
+	alpha.ActiveGlobalModels = []string{"lithe-relay/gpt-5", "multi-key-relay/deepseek-v4.1-flash", "moonshot-relay/kimi-k2"}
 	// Simulate CLI currently pointing at lithe-relay with a drifted endpoint URL so the drift
 	// banner shows in Agent details.
 	alpha.Model = &agents.CurrentModel{ID: "gpt-5", Source: &agents.ValueSource{Layer: agents.LayerUser}}
@@ -108,12 +112,21 @@ func newAgentsStage3Window(t *testing.T, lang i18n.Language, dark bool) (*window
 			Value:  "strict",
 			Source: &agents.ValueSource{Layer: agents.LayerEnvironment, Variable: "ALPHA_LOCKED"},
 		},
+		{
+			ID:     "notes",
+			Label:  "Notes",
+			Kind:   agents.AgentSettingText,
+			Value:  "",
+			Source: &agents.ValueSource{Layer: agents.LayerUser},
+		},
 	}
 	source.mu.Unlock()
 
-	gp := &fakeGlobalProviders{providers: multiProviderSampleGlobals()}
+	gp := &fakeGlobalProviders{providers: multiProviderSampleGlobals(), agents: source}
 	keyStore := credentials.NewProviderKeyStore(filepath.Join(t.TempDir(), "ai-provider-keys.json"), nil, credentials.ProviderKeyStorageFile)
 	_ = keyStore.Set(context.Background(), "lithe-relay", "primary", "sk-stage3-secret-9999")
+	_ = keyStore.Set(context.Background(), "multi-key-relay", "a1", stage3TeamKey)
+	_ = keyStore.Set(context.Background(), "multi-key-relay", "a2", "sk-stage3-team-two")
 
 	w := &window{ctrl: NewController(WindowOptions{
 		Source:          source,
@@ -158,8 +171,8 @@ func TestAgentGlobalModelPickerDriftAndPluginSettings(t *testing.T) {
 	if len(groups) != 3 {
 		t.Fatalf("compatible global provider groups = %d, want 3 (%+v)", len(groups), groups)
 	}
-	if shownAll != 5 || totalAll != 6 {
-		t.Fatalf("shownAll/totalAll = %d/%d, want 5/6 (qwen3-coder hidden)", shownAll, totalAll)
+	if shownAll != 3 || totalAll != 6 {
+		t.Fatalf("shownAll/totalAll = %d/%d, want 3/6 (qwen3-coder hidden)", shownAll, totalAll)
 	}
 
 	// Beta declares no preset wire protocols -> zero global models offered (never guessed by ID).
@@ -195,24 +208,25 @@ func TestAgentGlobalModelPickerDriftAndPluginSettings(t *testing.T) {
 	if !paints(driver, "Sandbox mode") || !paints(driver, "Auto approve") {
 		t.Fatal("plugin-declared agent settings did not paint in agent detail")
 	}
-	if !paints(driver, "Lithe Relay") || !paints(driver, "Hidden: 1") {
+	if !paints(driver, "Lithe Relay") || !paints(driver, "Hidden: 5") {
 		t.Fatal("model list provider chips and hidden count did not paint in agent detail")
 	}
 
 	// Editing a plugin-declared agent setting sends setSetting via ApplyProviders.
-	m.applyAgentSetting(alphaKey, "autoApprove", "true")
+	m.applyAgentSetting(alphaKey, "autoApprove", "true", nil)
 	settle(t, m)
 	source.mu.Lock()
 	changes := append([]appliedProviderChange(nil), source.providerChanges...)
 	source.mu.Unlock()
 	if len(changes) == 0 || changes[len(changes)-1].change.Op != agents.ProviderOpSetSetting ||
-		changes[len(changes)-1].change.ID != "autoApprove" || changes[len(changes)-1].change.Value != "true" {
+		changes[len(changes)-1].change.ID != "autoApprove" || changes[len(changes)-1].change.Value == nil ||
+		*changes[len(changes)-1].change.Value != "true" {
 		t.Fatalf("setSetting change = %+v", changes)
 	}
 
 	// Open the two-pane model picker popover and confirm left provider nav + right table paint cleanly.
 	m.agentsUI.picking = fieldKey(alphaKey, agents.ProviderOpSetModel)
-	m.agentsUI.picker = modelPicker{onlySelectedGlobal: true}
+	m.agentsUI.picker = modelPicker{}
 	paint(t, driver)
 	for _, want := range []string{"All providers", "Lithe Relay", "Team Gateway", "Moonshot", "GPT-5", "DeepSeek V4.1 Flash", "Kimi K2"} {
 		if !paints(driver, want) {
@@ -235,7 +249,7 @@ func TestAgentGlobalModelPickerDriftAndPluginSettings(t *testing.T) {
 }
 
 func TestTwoPaneModelCuratorPerAgentIsolationAndBulkSwitches(t *testing.T) {
-	w, _, _, _ := newAgentsStage3Window(t, i18n.English, false)
+	w, _, globals, _ := newAgentsStage3Window(t, i18n.English, false)
 	m := w.model
 	driver, err := app.NewDriver(w.config(), nil)
 	if err != nil {
@@ -272,36 +286,59 @@ func TestTwoPaneModelCuratorPerAgentIsolationAndBulkSwitches(t *testing.T) {
 	m.setGroupModelsShown(alphaKey, teamGroup, false)
 	settle(t, m)
 
-	alphaAfter, _ := m.providers.providersAgent(alphaKey)
-	for _, id := range []string{"multi-key-relay/deepseek-v4.1-flash", "multi-key-relay/deepseek-r1", "multi-key-relay/qwen3-coder"} {
-		if !slices.Contains(alphaAfter.HiddenGlobalModels, id) {
-			t.Fatalf("expected %s in Alpha HiddenGlobalModels, got %v", id, alphaAfter.HiddenGlobalModels)
+	calls := globals.activations()
+	if len(calls) == 0 {
+		t.Fatal("turning the multi-key-relay group off asked Core for nothing")
+	}
+	off := calls[len(calls)-1]
+	if off.agent != alphaKey || off.providerID != "multi-key-relay" || len(off.activated) != 0 ||
+		!slices.Contains(off.deactivated, "deepseek-v4.1-flash") {
+		t.Fatalf("turning the group off on Alpha asked Core for %+v", off)
+	}
+	if off.key != stage3TeamKey {
+		t.Fatalf("turning the group off on Alpha sent the key %q, want the key of the account in use", off.key)
+	}
+	for _, c := range calls {
+		if c.agent != alphaKey {
+			t.Fatalf("turning models off on Alpha leaked to %s: %+v", c.agent, c)
 		}
 	}
-	betaAfter, _ := m.providers.providersAgent(betaKey)
-	if len(betaAfter.HiddenGlobalModels) != 0 {
-		t.Fatalf("hiding models on Alpha leaked to Beta: %v", betaAfter.HiddenGlobalModels)
+	// What Core kept is what the page reads back: Team Gateway is gone from Alpha's activated
+	// models, the models of the other providers stay, and Beta is untouched.
+	alphaOff, _ := m.providers.providersAgent(alphaKey)
+	if want := []string{"lithe-relay/gpt-5", "moonshot-relay/kimi-k2"}; !slices.Equal(alphaOff.ActiveGlobalModels, want) {
+		t.Fatalf("Alpha active models after turning Team Gateway off = %v, want %v", alphaOff.ActiveGlobalModels, want)
+	}
+	if betaOff, _ := m.providers.providersAgent(betaKey); len(betaOff.ActiveGlobalModels) != 0 {
+		t.Fatalf("deactivating Team Gateway models on Alpha leaked to Beta: %v", betaOff.ActiveGlobalModels)
 	}
 
 	// Toggle built-in models off for Alpha.
 	m.setHideBuiltinModels(alphaKey, true)
 	settle(t, m)
-	alphaAfter, _ = m.providers.providersAgent(alphaKey)
+	alphaAfter, _ := m.providers.providersAgent(alphaKey)
 	if !alphaAfter.HideBuiltinModels {
 		t.Fatal("expected HideBuiltinModels=true on Alpha")
 	}
-	betaAfter, _ = m.providers.providersAgent(betaKey)
+	betaAfter, _ := m.providers.providersAgent(betaKey)
 	if betaAfter.HideBuiltinModels {
 		t.Fatal("HideBuiltinModels leaked to Beta")
 	}
 
 	// Filter curator to Moonshot and toggle a single model off, then verify "Shown" filter hides it.
-	m.showGlobalModel(alphaKey, "moonshot-relay", "kimi-k2", false)
+	m.activateGlobalModel(alphaKey, "moonshot-relay", "kimi-k2", false)
 	settle(t, m)
+	alphaKimi, _ := m.providers.providersAgent(alphaKey)
+	if slices.Contains(alphaKimi.ActiveGlobalModels, "moonshot-relay/kimi-k2") {
+		t.Fatalf("Alpha kept moonshot-relay/kimi-k2 activated: %v", alphaKimi.ActiveGlobalModels)
+	}
+	if !slices.Contains(alphaKimi.ActiveGlobalModels, "lithe-relay/gpt-5") {
+		t.Fatalf("deactivating one Moonshot model dropped Lithe Relay models: %v", alphaKimi.ActiveGlobalModels)
+	}
 	m.agentsUI.models.selectedGroup = groupKeyForGlobal("moonshot-relay")
 	m.agentsUI.models.filterShown = true
 	paint(t, driver)
-	if paints(driver, "Kimi K2 Thinking") == false {
-		t.Fatal("expected visible Kimi K2 Thinking to remain painted under Shown filter")
+	if paints(driver, "Kimi K2") {
+		t.Fatal("a model deactivated for Alpha was painted under the Shown filter")
 	}
 }
