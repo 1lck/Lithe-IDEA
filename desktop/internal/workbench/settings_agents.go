@@ -190,10 +190,14 @@ func (s agentSessionSettings) SetProviderKeyStorage(mode string) {
 }
 
 // setProviderKeyStorage migrates stored global AI provider API keys between Lithe's owner-only
-// file and the platform keychain, then persists the chosen storage mode across every tab.
+// file and the platform keychain, then persists the chosen storage mode across every tab. The
+// keys are copied first and the previous store is emptied only once the chosen mode reached the
+// settings file: a setting that fails to save, or a switch cut short, leaves every key in the
+// store the saved mode still points at.
 func (a *App) setProviderKeyStorage(mode string) {
 	normalized := settingswindow.NormalizeProviderKeyStorage(mode)
-	if settingswindow.NormalizeProviderKeyStorage(a.settings.ProviderKeyStorage) == normalized {
+	previous := settingswindow.NormalizeProviderKeyStorage(a.settings.ProviderKeyStorage)
+	if previous == normalized {
 		return
 	}
 	a.performed("agents.providerKeys.setStorage", surfaceButton)
@@ -208,21 +212,44 @@ func (a *App) setProviderKeyStorage(mode string) {
 		return
 	}
 	a.background(nil, pluginStateTimeout, func(ctx context.Context) func(*App) {
-		err := store.Migrate(ctx, normalized)
+		// The copy leaves the current store as it was, so the saved mode still finds every key.
+		stageErr := store.Stage(ctx, normalized)
 		return func(a *App) {
-			if err != nil {
-				a.operationFailed("provider_key_storage_migrate", err)
-				a.recordAgentSettingsFailure(err)
-				a.publishAgentSettings()
+			if stageErr != nil {
+				a.failProviderKeyStorage(previous, stageErr)
 				return
 			}
 			for _, tab := range a.everyTab() {
 				tab.settings.ProviderKeyStorage = normalized
 			}
-			a.saveSettings()
+			saved := a.queueSettingsSave()
 			a.publishAgentSettings()
+			a.background(nil, pluginStateTimeout, func(ctx context.Context) func(*App) {
+				if err := saved.wait(ctx); err != nil {
+					// The saved mode never changed, so Lithe still opens the store that holds
+					// every key; the copy made for the new mode is dropped.
+					discardErr := store.Discard()
+					return func(a *App) { a.failProviderKeyStorage(previous, errors.Join(err, discardErr)) }
+				}
+				// The chosen mode is on disk: emptying the previous store loses nothing.
+				if err := store.Complete(ctx, normalized); err != nil {
+					return func(a *App) { a.failProviderKeyStorage(normalized, err) }
+				}
+				return func(a *App) { a.publishAgentSettings() }
+			})
 		}
 	})
+}
+
+// failProviderKeyStorage shows why the switch failed and leaves every tab's settings on the mode
+// the settings file holds.
+func (a *App) failProviderKeyStorage(mode string, err error) {
+	for _, tab := range a.everyTab() {
+		tab.settings.ProviderKeyStorage = mode
+	}
+	a.operationFailed("provider_key_storage_migrate", err)
+	a.recordAgentSettingsFailure(err)
+	a.publishAgentSettings()
 }
 
 // setAgentVersionCheck saves whether the AI management window's Agents page asks the agents'

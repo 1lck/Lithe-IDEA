@@ -2,6 +2,9 @@ package aiwindow
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -341,5 +344,117 @@ func TestGlobalProvidersSearchModelFiltersAndDuplicate(t *testing.T) {
 	settle(t, m)
 	if len(gp.providers) != 4 {
 		t.Fatalf("providers after duplicate save = %d, want 4", len(gp.providers))
+	}
+}
+
+// A key the secret store refuses changes nothing: the provider list keeps the entry it had and
+// every stored key keeps its value, for a new provider and for a rename alike.
+func TestGlobalProviderSaveRefusesAnUnstorableKeyBeforeAnyWrite(t *testing.T) {
+	ctx := context.Background()
+	w, gp, keyStore, _ := newGlobalProvidersWindow(t, i18n.English, false, sampleGlobalProviders())
+	m := w.model
+	tooLong := strings.Repeat("k", credentials.MaxSecretBytes+1)
+
+	// Adding a provider with a key the store cannot hold leaves the list alone.
+	m.openNewGlobalProvider()
+	m.globalProviders.edit.name = "Huge Key Relay"
+	m.globalProviders.edit.setCurrentURL("https://relay.example.dev/v1")
+	m.globalProviders.edit.newKey = tooLong
+	m.saveGlobalProviderDialog()
+	settle(t, m)
+	if got := m.globalProviders.edit.problem; got != "desktop.aiWindow.globalProviders.problem.keyTooLarge" {
+		t.Fatalf("problem = %q, want the refused key", got)
+	}
+	if len(gp.providers) != 3 {
+		t.Fatalf("providers after the refused create = %d, want 3", len(gp.providers))
+	}
+	if _, ok, err := keyStore.Get(ctx, "huge-key-relay", "primary"); err != nil || ok {
+		t.Fatalf("key of the refused provider = (ok=%v, err=%v), want none", ok, err)
+	}
+
+	// Renaming a provider while typing a key the store cannot hold keeps both its ID and key.
+	before, ok, err := keyStore.Get(ctx, "lithe-relay", "primary")
+	if err != nil || !ok {
+		t.Fatalf("stored key before the rename = (%v, %v)", ok, err)
+	}
+	m.closeGlobalProviderDialog()
+	m.openEditGlobalProvider("lithe-relay")
+	settle(t, m)
+	m.globalProviders.edit.name = "Renamed Relay"
+	m.globalProviders.edit.id = "renamed-relay"
+	m.globalProviders.edit.accounts[0].secret = tooLong
+	m.globalProviders.edit.accounts[0].dirty = true
+	m.saveGlobalProviderDialog()
+	settle(t, m)
+	if got := m.globalProviders.edit.problem; got != "desktop.aiWindow.globalProviders.problem.keyTooLarge" {
+		t.Fatalf("problem after the refused rename = %q, want the refused key", got)
+	}
+	for _, p := range gp.providers {
+		if p.ID == "renamed-relay" {
+			t.Fatalf("the refused rename saved the provider under %q", p.ID)
+		}
+	}
+	if after, ok, err := keyStore.Get(ctx, "lithe-relay", "primary"); err != nil || !ok || after != before {
+		t.Fatalf("key after the refused rename = (%v, %v, equal=%v), want the value it had", ok, err, after == before)
+	}
+}
+
+// Testing a model whose protocol endpoint the user cleared sends nothing: the active tab's
+// endpoint may belong to another operator, and this protocol's key must not reach it.
+func TestGlobalProviderModelTestRefusesAModelWithoutItsEndpoint(t *testing.T) {
+	var mu sync.Mutex
+	var sent []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		sent = append(sent, r.URL.Path+"|"+r.Header.Get("Authorization")+"|"+r.Header.Get("x-api-key"))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"output":[{"type":"message","content":[{"type":"output_text","text":"OK"}]}]}`)
+	}))
+	defer srv.Close()
+
+	providers := []agents.GlobalProvider{{
+		ID:       "two-operators",
+		Name:     "Two Operators",
+		BaseURL:  srv.URL + "/v1",
+		Protocol: agents.WireProtocolChatCompletions,
+		Enabled:  boolPtr(true),
+		Endpoints: []agents.GlobalEndpoint{
+			{Protocol: agents.WireProtocolAnthropicMessages, BaseURL: srv.URL + "/anthropic"},
+		},
+		Accounts: []agents.GlobalAccount{
+			{ID: "openai", Protocol: agents.WireProtocolChatCompletions},
+			{ID: "anthropic", Protocol: agents.WireProtocolAnthropicMessages},
+		},
+		ActiveAccount: "openai",
+		Models: []agents.GlobalModel{
+			{ID: "claude-sonnet-4-5", Protocol: agents.WireProtocolAnthropicMessages, Selected: true},
+		},
+	}}
+	w, _, keyStore, _ := newGlobalProvidersWindow(t, i18n.English, false, providers)
+	ctx := context.Background()
+	if err := keyStore.Set(ctx, "two-operators", "openai", "sk-chat-primary-1111"); err != nil {
+		t.Fatal(err)
+	}
+	if err := keyStore.Set(ctx, "two-operators", "anthropic", "sk-anthropic-only-2222"); err != nil {
+		t.Fatal(err)
+	}
+	m := w.model
+	m.openEditGlobalProvider("two-operators")
+	settle(t, m)
+
+	// The user clears the endpoint of the model's protocol.
+	m.globalProviders.edit.baseURLs[agents.WireProtocolAnthropicMessages] = ""
+	m.testGlobalProviderModels(true)
+	settle(t, m)
+
+	if got := m.globalProviders.edit.problem; got != "desktop.aiWindow.globalProviders.problem.endpointRequired" {
+		t.Fatalf("problem = %q, want the missing protocol endpoint", got)
+	}
+	mu.Lock()
+	requests := append([]string(nil), sent...)
+	mu.Unlock()
+	if len(requests) != 0 {
+		t.Fatalf("the test sent %v, want no request at the primary endpoint", requests)
 	}
 }

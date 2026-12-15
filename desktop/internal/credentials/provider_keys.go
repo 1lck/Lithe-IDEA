@@ -38,6 +38,17 @@ func NormalizeProviderKeyStorage(mode string) string {
 	}
 }
 
+// ValidateProviderKeySecret reports whether secret can be kept as a provider API key. The
+// platform secret stores cap what they hold, so the provider dialog checks every key the user
+// typed before it writes anything: a key the store refuses would leave the provider saved
+// without it.
+func ValidateProviderKeySecret(secret string) error {
+	if len(secret) == 0 || len(secret) > MaxSecretBytes {
+		return fmt.Errorf("%w: secret", ErrInvalid)
+	}
+	return nil
+}
+
 // MaskKey masks an API key for display (for example "sk-u…aszY") without revealing the middle.
 func MaskKey(secret string) string {
 	runes := []rune(strings.TrimSpace(secret))
@@ -125,8 +136,8 @@ func (s *ProviderKeyStore) Set(ctx context.Context, providerID, accountID, secre
 	if err != nil {
 		return err
 	}
-	if len(secret) == 0 || len(secret) > MaxSecretBytes {
-		return fmt.Errorf("%w: secret", ErrInvalid)
+	if err := ValidateProviderKeySecret(secret); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -289,54 +300,125 @@ func (s *ProviderKeyStore) RenameProvider(ctx context.Context, oldID, newID stri
 	return s.writeFile(items)
 }
 
-// Migrate moves every stored key from the current storage mode to targetMode, writing all items
-// to the destination first and removing them from the previous store only after every destination
-// write succeeds.
+// providerKeysMigration is the durable record of a completed copy between the two storage
+// modes: Target holds every key Source had, and Source may already be partly cleaned up. While
+// it is there a retry finishes that cleanup instead of copying a source the cleanup emptied.
+type providerKeysMigration struct {
+	Source string `json:"source"`
+	Target string `json:"target"`
+}
+
+// Migrate moves every stored key from the current storage mode to targetMode: it copies them
+// all first and removes them from the previous store only once the whole copy is written. An
+// interrupted cleanup is finished by the next call, which reuses the completed copy instead of
+// overwriting it with what is left of the previous store.
 func (s *ProviderKeyStore) Migrate(ctx context.Context, targetMode string) error {
+	if err := s.Stage(ctx, targetMode); err != nil {
+		return err
+	}
+	return s.Complete(ctx, targetMode)
+}
+
+// Stage copies every stored key to targetMode and records that the copy is complete, leaving
+// the current store exactly as it was. A caller that keeps the chosen mode outside this store
+// (Lithe's settings file) commits it first and then calls Complete, so an interruption before
+// or during that commit leaves every key where the uncommitted mode still looks for it. Staging
+// is idempotent: a retry of a switch whose copy completed reuses it.
+func (s *ProviderKeyStore) Stage(ctx context.Context, targetMode string) error {
 	target := NormalizeProviderKeyStorage(targetMode)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.mode == target {
 		return nil
 	}
-	if target == ProviderKeyStorageKeychain {
-		items, err := s.readFile()
-		if err != nil {
-			return err
-		}
-		keys := make([]string, 0, len(items))
-		for k := range items {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		var written []string
-		for _, k := range keys {
-			if err := s.setKeychain(ctx, k, items[k]); err != nil {
-				for _, prev := range written {
-					// log-exempt: 同一次失败已经记录过：迁移回滚时的清理错误不掩盖原始写入失败。
-					_ = s.deleteKeychain(ctx, prev)
-				}
-				return err
-			}
-			written = append(written, k)
-		}
-		if len(keys) > 0 {
-			if err := s.writeKeychainIndex(ctx, keys); err != nil {
-				for _, prev := range written {
-					// log-exempt: 同一次失败已经记录过：索引写入失败回滚已写项。
-					_ = s.deleteKeychain(ctx, prev)
-				}
-				return err
-			}
-		}
-		if err := os.Remove(s.filePath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		s.mode = ProviderKeyStorageKeychain
+	mark, pending, err := s.readMigration()
+	if err != nil {
+		return err
+	}
+	if pending && mark.Source == s.mode && mark.Target == target {
 		return nil
 	}
+	if target == ProviderKeyStorageKeychain {
+		err = s.copyFileToKeychain(ctx)
+	} else {
+		err = s.copyKeychainToFile(ctx)
+	}
+	if err != nil {
+		return err
+	}
+	return s.writeMigration(providerKeysMigration{Source: s.mode, Target: target})
+}
 
-	// Migrating from keychain to Lithe's owner-only file.
+// Complete finishes a switch to targetMode whose keys Stage already copied: it removes what the
+// previous store still holds and activates the new mode. Cleanup is resumable, so a call that
+// stopped part way is continued by the next one.
+func (s *ProviderKeyStore) Complete(ctx context.Context, targetMode string) error {
+	target := NormalizeProviderKeyStorage(targetMode)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.mode == target {
+		// The mode is already the target: only a cleanup an interruption left is still owed.
+		return s.resume(ctx)
+	}
+	mark, pending, err := s.readMigration()
+	if err != nil {
+		return err
+	}
+	if !pending || mark.Source != s.mode || mark.Target != target {
+		return fmt.Errorf("%w: no complete copy of the provider keys in %s", ErrInvalid, target)
+	}
+	return s.finishSwitch(ctx, mark)
+}
+
+// Discard drops the record of a copy whose mode never reached the settings file. The active
+// store stayed authoritative, so the next Stage copies it again; the abandoned copy in the
+// other store is invisible until a later Stage overwrites it.
+func (s *ProviderKeyStore) Discard() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.clearMigration()
+}
+
+// Resume settles a switch an interruption left behind, once the active mode is known again: a
+// copy made for that mode has its cleanup finished, and one made for the other mode is dropped
+// because the active store, which cleanup never touched, is the only source of truth.
+func (s *ProviderKeyStore) Resume(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.resume(ctx)
+}
+
+func (s *ProviderKeyStore) resume(ctx context.Context) error {
+	mark, pending, err := s.readMigration()
+	if err != nil {
+		return err
+	}
+	if !pending {
+		return nil
+	}
+	if mark.Target != s.mode {
+		return s.clearMigration()
+	}
+	return s.finishSwitch(ctx, mark)
+}
+
+// finishSwitch removes the keys the previous store still holds and then activates the mode the
+// recorded copy was made for.
+func (s *ProviderKeyStore) finishSwitch(ctx context.Context, mark providerKeysMigration) error {
+	if mark.Source == ProviderKeyStorageKeychain {
+		if err := s.clearKeychain(ctx); err != nil {
+			return err
+		}
+	} else if err := os.Remove(s.filePath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	s.mode = mark.Target
+	return s.clearMigration()
+}
+
+// copyKeychainToFile writes every key the keychain holds into Lithe's owner-only file. The file
+// is replaced whole, so it holds exactly the keychain's keys and nothing an earlier store left.
+func (s *ProviderKeyStore) copyKeychainToFile(ctx context.Context) error {
 	keys, err := s.readKeychainIndex(ctx)
 	if err != nil {
 		return err
@@ -354,21 +436,58 @@ func (s *ProviderKeyStore) Migrate(ctx context.Context, targetMode string) error
 		}
 		items[k] = secret
 	}
-	if len(items) > 0 {
-		if err := s.writeFile(items); err != nil {
+	return s.writeFile(items)
+}
+
+// copyFileToKeychain writes every key the owner-only file holds into the keychain and leaves the
+// keychain holding exactly those keys, so entries an earlier store left cannot come back with
+// the next switch.
+func (s *ProviderKeyStore) copyFileToKeychain(ctx context.Context) error {
+	items, err := s.readFile()
+	if err != nil {
+		return err
+	}
+	keys := make([]string, 0, len(items))
+	for k := range items {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	stale, err := s.readKeychainIndex(ctx)
+	if err != nil {
+		return err
+	}
+	for _, k := range keys {
+		if err := s.setKeychain(ctx, k, items[k]); err != nil {
 			return err
 		}
+	}
+	if err := s.writeKeychainIndex(ctx, keys); err != nil {
+		return err
+	}
+	for _, k := range stale {
+		if _, ok := items[k]; ok {
+			continue
+		}
+		if err := s.deleteKeychain(ctx, k); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// clearKeychain removes every key the keychain holds. A key the interrupted cleanup already
+// removed is skipped, so the call continues where the previous one stopped.
+func (s *ProviderKeyStore) clearKeychain(ctx context.Context) error {
+	keys, err := s.readKeychainIndex(ctx)
+	if err != nil {
+		return err
 	}
 	for _, k := range keys {
 		if err := s.deleteKeychain(ctx, k); err != nil {
 			return err
 		}
 	}
-	if err := s.deleteKeychain(ctx, providerKeysIndexAccount); err != nil {
-		return err
-	}
-	s.mode = ProviderKeyStorageFile
-	return nil
+	return s.deleteKeychain(ctx, providerKeysIndexAccount)
 }
 
 func (s *ProviderKeyStore) setKeychain(ctx context.Context, account, secret string) error {
@@ -477,13 +596,60 @@ func (s *ProviderKeyStore) readFile() (map[string]string, error) {
 }
 
 func (s *ProviderKeyStore) writeFile(items map[string]string) error {
-	dir := filepath.Dir(s.filePath)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
 	doc := providerKeyFile{Version: 1, Keys: items}
 	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
+		return err
+	}
+	return writeFileAtomic(s.filePath, data)
+}
+
+// migrationPath is the file beside the keys that records a copy this store made for a mode the
+// caller has not committed yet.
+func (s *ProviderKeyStore) migrationPath() string { return s.filePath + ".migration" }
+
+func (s *ProviderKeyStore) readMigration() (providerKeysMigration, bool, error) {
+	data, err := os.ReadFile(s.migrationPath())
+	if errors.Is(err, fs.ErrNotExist) {
+		return providerKeysMigration{}, false, nil
+	}
+	if err != nil {
+		return providerKeysMigration{}, false, err
+	}
+	var mark providerKeysMigration
+	if err := json.Unmarshal(data, &mark); err != nil {
+		return providerKeysMigration{}, false, err
+	}
+	if !isProviderKeyStorage(mark.Source) || !isProviderKeyStorage(mark.Target) || mark.Source == mark.Target {
+		return providerKeysMigration{}, false, fmt.Errorf("%w: provider key migration record", ErrInvalid)
+	}
+	return mark, true, nil
+}
+
+func (s *ProviderKeyStore) writeMigration(mark providerKeysMigration) error {
+	data, err := json.Marshal(mark)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(s.migrationPath(), data)
+}
+
+func (s *ProviderKeyStore) clearMigration() error {
+	if err := os.Remove(s.migrationPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func isProviderKeyStorage(mode string) bool {
+	return mode == ProviderKeyStorageFile || mode == ProviderKeyStorageKeychain
+}
+
+// writeFileAtomic replaces path with data through an owner-only temporary file in the same
+// directory, so a reader never sees a half-written file.
+func writeFileAtomic(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(dir, ".ai-provider-keys-*.tmp")
@@ -511,7 +677,7 @@ func (s *ProviderKeyStore) writeFile(items map[string]string) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmpName, s.filePath); err != nil {
+	if err := os.Rename(tmpName, path); err != nil {
 		return err
 	}
 	cleanup = false
