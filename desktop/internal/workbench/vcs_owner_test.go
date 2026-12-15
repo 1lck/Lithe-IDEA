@@ -246,11 +246,7 @@ func TestVcsOwnerOfReportsFailureOnSymlinkLoopOutsideWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EvalSymlinks(TempDir): %v", err)
 	}
-	ws := filepath.Join(sandbox, "ws")
 	loopDir := filepath.Join(sandbox, "loop-dir")
-	if err := os.MkdirAll(ws, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	if err := os.MkdirAll(loopDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
