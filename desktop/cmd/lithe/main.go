@@ -83,7 +83,11 @@ func main() {
 		inbox := workbench.NewLaunchInbox()
 		var primary bool
 		claim, primary, claimErr = singleinstance.SingleInstance(
-			cli.InstanceID(preferences.Dir(), build), cli.HandOffArgs(path, launch.Link), inbox.Receive)
+			cli.InstanceID(preferences.Dir(), build), cli.HandOffArgs(path, launch.Link), func(l singleinstance.Launch) {
+				// Lithe opens only the handed path or link; it runs nothing on the requester's
+				// behalf that depends on the elevation reported in l.Elevated.
+				inbox.Receive(l.Args)
+			})
 		if claimErr == nil && !primary {
 			return
 		}
