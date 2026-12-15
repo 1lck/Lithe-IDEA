@@ -14,7 +14,6 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 )
 
@@ -398,19 +397,21 @@ func TestBuildOptionUserFailuresLogOnceWithoutLocalPaths(t *testing.T) {
 	assertLoggedWithoutPath(t, log, backgroundFailedEvent, backgroundFailedLevel, "build_detection", secretSegment, "", 1)
 
 	// 8. loadBuildSystems diagnostic error containing *os.PathError logs build_marker_refresh without leaking paths.
-	// Create a regular file where a model project path expects a directory so existingModuleRoots gets ENOTDIR.
+	// A NUL byte in a module project path causes os.Stat to return *os.PathError{Err: syscall.EINVAL}
+	// uniformly on macOS, Linux, and Windows (never matching fs.ErrNotExist).
 	const diagSecret = "secret-diag-blocker"
-	blockerFile := filepath.Join(p.root, diagSecret)
-	if err := os.WriteFile(blockerFile, []byte("not-a-dir"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	prefs.setErrors(nil, nil)
-	kernel.setDetect(nil, diagSecret+"/sub")
+	kernel.setDetect(nil, diagSecret+"\x00/sub")
 	runPosted(t, h, func(a *App) { a.loadBuildSystems(p) })
 	h.awaitBuildDetection(p)
 	kernel.setDetect(nil, "")
 	assertLoggedWithoutPath(t, log, backgroundFailedEvent, backgroundFailedLevel, "build_marker_refresh", diagSecret, "", 1)
-	_ = i18n.English
+
+	// 9. refreshBuildMarkers failure via finishBuildMarkerRefresh also strips local path wrappers.
+	prefs.setErrors(pathErr, nil)
+	runPosted(t, h, func(a *App) { a.refreshBuildMarkers(p) })
+	h.settleChain()
+	assertLoggedWithoutPath(t, log, backgroundFailedEvent, backgroundFailedLevel, "build_marker_refresh", secretSegment, "", 2)
 }
 
 func TestBuildOptionClearDroppedFollowUpReadAndCancellations(t *testing.T) {
@@ -445,10 +446,14 @@ func TestBuildOptionClearDroppedFollowUpReadAndCancellations(t *testing.T) {
 		a.clearDroppedBuildOptions(p)
 	})
 	h.settleChain()
-	assertLoggedWithoutPath(t, log, backgroundFailedEvent, backgroundFailedLevel, "build_options_dropped", secretSegment, "", 1)
+	clearOp := log.lastPerformedOp("build.options.clearDropped")
+	assertLoggedWithoutPath(t, log, backgroundFailedEvent, backgroundFailedLevel, "build_options_dropped", secretSegment, clearOp, 1)
 
 	// Reset and verify pure context.Canceled never logs failures or shows user error toasts, while DeadlineExceeded logs.
 	prefs.setErrors(nil, nil)
+	if err := buildprefs.WriteLocal(context.Background(), prefs, p.root, localWithDropped); err != nil {
+		t.Fatal(err)
+	}
 	runPosted(t, h, func(a *App) {
 		a.buildPrefs = prefs
 		p.build.options = buildOptionsEditor{}
@@ -456,6 +461,9 @@ func TestBuildOptionClearDroppedFollowUpReadAndCancellations(t *testing.T) {
 	})
 	h.awaitBuildDetection(p)
 	h.settle()
+	if inst := p.selectedBuildInstance(); inst == nil || len(inst.DroppedOptions) == 0 {
+		t.Fatalf("expected dropped options preserved before canceled dialog read, got %+v", inst)
+	}
 	runPosted(t, h, func(a *App) { a.notifications.list = nil })
 
 	beforeOpFails := len(log.matching(operationFailedEvent, ""))
