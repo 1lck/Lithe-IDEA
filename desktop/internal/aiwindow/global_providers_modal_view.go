@@ -875,6 +875,10 @@ func (w *window) globalProviderProblemText(code string) string {
 		return i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.problem.duplicateId")
 	case "desktop.aiWindow.globalProviders.problem.modelRequired":
 		return i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.problem.modelRequired")
+	case "desktop.aiWindow.globalProviders.problem.keyTooLarge":
+		return i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.problem.keyTooLarge")
+	case "desktop.aiWindow.globalProviders.problem.endpointRequired":
+		return i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.problem.endpointRequired")
 	case "desktop.aiWindow.globalProviders.iconFetchFailed":
 		return i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.iconFetchFailed")
 	case "desktop.aiWindow.globalProviders.iconInvalidFile":

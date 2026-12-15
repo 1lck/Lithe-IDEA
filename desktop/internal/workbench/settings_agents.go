@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 )
 
@@ -190,39 +191,82 @@ func (s agentSessionSettings) SetProviderKeyStorage(mode string) {
 }
 
 // setProviderKeyStorage migrates stored global AI provider API keys between Lithe's owner-only
-// file and the platform keychain, then persists the chosen storage mode across every tab.
+// file and the platform keychain, then persists the chosen storage mode across every tab. The
+// keys are copied first and the previous store is emptied only once the chosen mode reached the
+// settings file: a setting that fails to save, or a switch cut short, leaves every key in the
+// store the saved mode still points at.
 func (a *App) setProviderKeyStorage(mode string) {
 	normalized := settingswindow.NormalizeProviderKeyStorage(mode)
-	if settingswindow.NormalizeProviderKeyStorage(a.settings.ProviderKeyStorage) == normalized {
+	previous := settingswindow.NormalizeProviderKeyStorage(a.settings.ProviderKeyStorage)
+	if previous == normalized {
+		return
+	}
+	busy := &a.settingsSaveState().providerKeySwitch
+	if !busy.CompareAndSwap(false, true) {
 		return
 	}
 	a.performed("agents.providerKeys.setStorage", surfaceButton)
 	a.recordAgentSettingsFailure(nil)
 	store := a.providerKeys
-	if store == nil {
-		for _, tab := range a.everyTab() {
-			tab.settings.ProviderKeyStorage = normalized
-		}
-		a.saveSettings()
-		a.publishAgentSettings()
-		return
-	}
 	a.background(nil, pluginStateTimeout, func(ctx context.Context) func(*App) {
-		err := store.Migrate(ctx, normalized)
+		var stageErr error
+		if store != nil {
+			stageErr = store.Stage(ctx, normalized)
+		}
 		return func(a *App) {
-			if err != nil {
-				a.operationFailed("provider_key_storage_migrate", err)
-				a.recordAgentSettingsFailure(err)
-				a.publishAgentSettings()
+			if stageErr != nil {
+				busy.Store(false)
+				a.failProviderKeyStorage(previous, stageErr)
 				return
 			}
-			for _, tab := range a.everyTab() {
-				tab.settings.ProviderKeyStorage = normalized
-			}
-			a.saveSettings()
-			a.publishAgentSettings()
+			a.settings.WorkbenchBackground = a.savedBackgroundState()
+			a.updates.store(&a.settings)
+			saved := a.enqueueSettingsWithKeyMode(false, nil, normalized)
+			a.background(nil, 0, func(ctx context.Context) func(*App) {
+				mode, err := saved.finishKeySwitch(ctx, store, previous, normalized)
+				return func(a *App) {
+					busy.Store(false)
+					if err != nil {
+						a.failProviderKeyStorage(mode, err)
+						return
+					}
+					for _, tab := range a.everyTab() {
+						tab.settings.ProviderKeyStorage = mode
+					}
+					a.publishAgentSettings()
+				}
+			})
 		}
 	})
+}
+
+// A waiter timing out cannot cancel a disk write. Only its final result decides
+// the mode; cleanup gets its own time budget.
+func (b *settingsSaveBatch) finishKeySwitch(ctx context.Context, keys *credentials.ProviderKeyStore, previous, target string) (string, error) {
+	ctx = context.WithoutCancel(ctx)
+	if err := b.wait(ctx); err != nil {
+		if keys != nil {
+			err = errors.Join(err, keys.Discard())
+		}
+		return previous, err
+	}
+	if keys == nil {
+		return target, nil
+	}
+	cleanup, cancel := context.WithTimeout(ctx, pluginStateTimeout)
+	defer cancel()
+	return target, keys.Complete(cleanup, target)
+}
+
+// failProviderKeyStorage shows why the switch failed and leaves every tab's settings on the mode
+// the settings file holds.
+func (a *App) failProviderKeyStorage(mode string, err error) {
+	for _, tab := range a.everyTab() {
+		tab.settings.ProviderKeyStorage = mode
+	}
+	a.operationFailed("provider_key_storage_migrate", err)
+	a.recordAgentSettingsFailure(err)
+	a.publishAgentSettings()
 }
 
 // setAgentVersionCheck saves whether the AI management window's Agents page asks the agents'
