@@ -28,13 +28,11 @@ type preCommitSemanticKernel struct {
 	mu       sync.Mutex
 	requests []core.PluginSemanticRequest
 	next     int
-	reqCh    chan core.PluginSemanticRequest
 }
 
 func newPreCommitSemanticKernel() *preCommitSemanticKernel {
 	return &preCommitSemanticKernel{
 		Client: core.NewClient(),
-		reqCh:  make(chan core.PluginSemanticRequest, 16),
 	}
 }
 
@@ -44,7 +42,6 @@ func (k *preCommitSemanticKernel) RequestPluginSemantics(_ context.Context, requ
 	opID := fmt.Sprintf("precommit-op-%d", k.next)
 	k.requests = append(k.requests, request)
 	k.mu.Unlock()
-	k.reqCh <- request
 	return opID, nil
 }
 
@@ -84,14 +81,11 @@ func (k *blockingErrorCommitKernel) GitCommitChecks(ctx context.Context, req cor
 
 type preCommitBlockingRunKernel struct {
 	*core.Client
-	planning chan struct{}
+	planning atomic.Bool
 }
 
 func (k *preCommitBlockingRunKernel) CreateRunLaunchPlan(ctx context.Context, _, _, _ string) (core.RunLaunchPlan, error) {
-	select {
-	case k.planning <- struct{}{}:
-	default:
-	}
+	k.planning.Store(true)
 	<-ctx.Done()
 	return core.RunLaunchPlan{}, ctx.Err()
 }
@@ -633,6 +627,7 @@ func TestPreCommitRunConfigurationPassFailAndCancel(t *testing.T) {
 	h.awaitWithin(gitTimeout, "warn run commit finished", func() bool {
 		return p.commit.checks == nil && !p.commit.busy && gitRun(t, dir, "log", "-1", "--format=%s") == "feat: warn on run failure"
 	})
+	h.settle()
 
 	// 2. Failing config in Block mode disables Commit Anyway.
 	if err := os.WriteFile(filepath.Join(dir, "tracked.txt"), []byte("v2\n"), 0o600); err != nil {
@@ -640,6 +635,7 @@ func TestPreCommitRunConfigurationPassFailAndCancel(t *testing.T) {
 	}
 	gitRun(t, dir, "add", "tracked.txt")
 	h.app.post(func(a *App) { a.reloadGit(p) })
+	h.settle()
 	h.await("tracked.txt staged", func() bool { return p.activeStagedCount() > 0 })
 	h.app.settings.CommitBlockRunTests = true
 	h.app.post(func(*App) { p.commit.messageField.SetText("feat: blocked run failure") })
@@ -668,8 +664,7 @@ func TestPreCommitRunConfigurationPassFailAndCancel(t *testing.T) {
 	// 4. Cancelling an in-flight run stops the operation and resets checking state cleanly.
 	blockingDir := newTestRepository(t)
 	blockingKernel := &preCommitBlockingRunKernel{
-		Client:   core.NewClient(),
-		planning: make(chan struct{}, 2),
+		Client: core.NewClient(),
 	}
 	hCancel := newHarness(t, blockingKernel)
 	pCancel := hCancel.openCommit(blockingDir)
@@ -683,13 +678,9 @@ func TestPreCommitRunConfigurationPassFailAndCancel(t *testing.T) {
 	hCancel.settle()
 	hCancel.sendNamed(hCancel.app.text.Commit.Commit)
 
-	ctxWait, cancelWait := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancelWait()
-	select {
-	case <-blockingKernel.planning:
-	case <-ctxWait.Done():
-		t.Fatal("timed out waiting for pre-commit run preparation to start")
-	}
+	hCancel.awaitWithin(10*time.Second, "pre-commit run preparation to start", func() bool {
+		return blockingKernel.planning.Load()
+	})
 	hCancel.app.post(func(a *App) {
 		a.cancelPreCommitChecks(&pCancel.commit.preCommitCheckState)
 	})
@@ -769,4 +760,203 @@ func TestPreCommitVcsProviderBlockingAndAutomation(t *testing.T) {
 	if got.Message != "fix: short message" || !slices.Equal(got.Paths, []string{"src/gone.txt", "src/main.txt"}) {
 		t.Fatalf("checkin = %+v", got)
 	}
+}
+
+type preCommitSaveBatchFailKernel struct {
+	*core.Client
+	saveErr error
+}
+
+func (k *preCommitSaveBatchFailKernel) PlanDocumentSaveBatch(_ context.Context, _ []core.SaveBatchDocument) (core.SaveBatchPlan, error) {
+	return core.SaveBatchPlan{}, k.saveErr
+}
+
+type preCommitStageFailKernel struct {
+	*preCommitSemanticKernel
+	stageErr error
+}
+
+func (k *preCommitStageFailKernel) GitStage(context.Context, string, []string) error {
+	return k.stageErr
+}
+
+// TestPreCommitStopAllPluginServersDoesNotDeadlock verifies stopping all plugin servers while
+// multi-step automation is waiting on semantic answers does not re-enter pluginServerMu or
+// hang on remaining targets.
+func TestPreCommitStopAllPluginServersDoesNotDeadlock(t *testing.T) {
+	dir := newTestRepository(t)
+	fileA := filepath.Join(dir, "A.java")
+	fileB := filepath.Join(dir, "B.java")
+	for _, path := range []string{fileA, fileB} {
+		if err := os.WriteFile(path, []byte("code\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitRun(t, dir, "add", "A.java", "B.java")
+
+	kernel := newPreCommitSemanticKernel()
+	h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
+	p := h.openCommit(dir)
+	h.app.openFile(p, fileA)
+	h.app.openFile(p, fileB)
+	h.await("both files open", func() bool {
+		return p.docs.byPath(fileA) != nil && p.docs.byPath(fileB) != nil
+	})
+	docA := p.docs.byPath(fileA)
+	docB := p.docs.byPath(fileB)
+	_ = attachPreCommitLanguageServer(t, h, kernel, p, []*document{docA, docB}, map[string]bool{
+		featureFormatting: true,
+	})
+
+	h.app.settings.SkipCommitMessageChecks = true
+	h.app.settings.CommitReformatCode = true
+	h.app.settings.CommitBlockReformat = true
+	h.app.post(func(*App) { p.commit.messageField.SetText("feat: stop all servers") })
+	h.settle()
+	h.sendNamed(h.app.text.Commit.Commit)
+	_ = kernel.awaitRequest(t, h, 0)
+
+	var stopped atomic.Bool
+	h.app.post(func(a *App) {
+		a.stopAllPluginServers()
+		stopped.Store(true)
+	})
+	h.await("stopAllPluginServers completed without deadlock", func() bool {
+		return stopped.Load() && !p.commit.checking && !p.commit.busy && p.commit.checks != nil
+	})
+	if len(p.commit.checks.actions) != 1 || p.commit.checks.actions[0].reasonKind != actionReasonCancelled {
+		t.Fatalf("actions after stopAllPluginServers = %+v, want 1 cancelled failure", p.commit.checks.actions)
+	}
+	h.clickNamed(h.shared("desktop.commitChecks.cancel"))
+}
+
+// TestPreCommitConcurrentSurfacePreemptionResetsPreviousState verifies starting pre-commit
+// checks on a second surface cleanly resets the preempted surface's checking/busy/push state.
+func TestPreCommitConcurrentSurfacePreemptionResetsPreviousState(t *testing.T) {
+	dir := newTestRepository(t)
+	filePath := filepath.Join(dir, "App.java")
+	if err := os.WriteFile(filePath, []byte("code\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "add", "App.java")
+
+	kernel := newPreCommitSemanticKernel()
+	h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
+	p := h.openCommit(dir)
+	h.app.openFile(p, filePath)
+	h.await("App.java open", func() bool { return p.docs.byPath(filePath) != nil })
+	doc := p.docs.byPath(filePath)
+	_ = attachPreCommitLanguageServer(t, h, kernel, p, []*document{doc}, map[string]bool{
+		featureFormatting: true,
+	})
+
+	h.app.settings.SkipCommitMessageChecks = true
+	h.app.settings.CommitReformatCode = true
+	h.app.post(func(*App) { p.commit.messageField.SetText("feat: surface 1") })
+	h.settle()
+	h.sendNamed(h.app.text.Commit.CommitAndPush)
+	_ = kernel.awaitRequest(t, h, 0)
+	if !p.commit.checking || !p.commit.busy {
+		t.Fatalf("surface 1 should be active: checking=%v busy=%v", p.commit.checking, p.commit.busy)
+	}
+
+	var surface2 preCommitCheckState
+	var proceeded atomic.Bool
+	h.app.post(func(a *App) {
+		a.settings.SkipCommitMessageChecks = false
+		a.runPreCommitChecks(p, &surface2, preCommitCheckRequest{
+			logOperation: "test_surface2_preempt",
+			message:      "subject\nmissing blank line",
+			defaultRoot:  dir,
+			scopes:       []preCommitCheckScope{{root: dir}},
+			onProceed:    func(*App) { proceeded.Store(true) },
+		})
+	})
+	h.await("preempted surface 1 reset and surface 2 settled", func() bool {
+		return !p.commit.checking && !p.commit.busy && !p.commit.pushAfter && !surface2.checking && surface2.checks != nil
+	})
+	if proceeded.Load() {
+		t.Fatal("surface 2 unexpectedly proceeded despite message finding")
+	}
+}
+
+// TestPreCommitRunConfigurationSynchronousSaveErrorDoesNotHang verifies synchronous failure of
+// startRunConfiguration before op.onComplete is attached does not wedge the pre-commit pipeline,
+// and non-clickable GitStage failures omit path and populate fallback run text.
+func TestPreCommitRunConfigurationSynchronousSaveErrorDoesNotHang(t *testing.T) {
+	dir := newTestRepository(t)
+	kernel := &preCommitSaveBatchFailKernel{
+		Client:  core.NewClient(),
+		saveErr: errors.New("save batch unavailable"),
+	}
+	h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
+	p := h.openCommit(dir)
+	cfg := createPreCommitShellRunConfig(t, h, p, "SyncFailCheck", "#!/bin/sh\nexit 0\n")
+
+	if err := os.WriteFile(filepath.Join(dir, "tracked.txt"), []byte("v2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "add", "tracked.txt")
+	h.app.post(func(a *App) { a.reloadGit(p) })
+	h.await("tracked.txt staged", func() bool { return p.activeStagedCount() > 0 })
+
+	h.app.settings.SkipCommitMessageChecks = true
+	h.app.settings.CommitRunTests = true
+	h.app.settings.CommitRunConfigID = cfg.ID
+	h.app.settings.CommitBlockRunTests = true
+	h.app.post(func(*App) { p.commit.messageField.SetText("feat: sync save error") })
+	h.settle()
+	h.sendNamed(h.app.text.Commit.Commit)
+
+	h.await("synchronous run save failure settled", func() bool {
+		return !p.commit.checking && !p.commit.busy && p.commit.checks != nil
+	})
+	if p.commit.checks.run == nil || !p.commit.checks.blocked() {
+		t.Fatalf("expected blocking run failure, got %+v", p.commit.checks)
+	}
+	runText := h.app.commitRunFailureText(h.app.language(), p.commit.checks.run)
+	if strings.HasSuffix(runText, ": ") || !strings.Contains(runText, cfg.Name) {
+		t.Fatalf("commitRunFailureText = %q, want non-empty reason suffix", runText)
+	}
+	h.clickNamed(h.shared("desktop.commitChecks.cancel"))
+
+	// Also verify GitStage failures keep path empty so directory roots are not rendered as clickable files.
+	stageKernel := &preCommitStageFailKernel{
+		preCommitSemanticKernel: newPreCommitSemanticKernel(),
+		stageErr:                errors.New("index locked"),
+	}
+	hStage := newHarnessWithLanguages(t, stageKernel, []string{"en-US"})
+	dir2 := newTestRepository(t)
+	javaFile := filepath.Join(dir2, "StageErr.java")
+	if err := os.WriteFile(javaFile, []byte("old\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir2, "add", "StageErr.java")
+	p2 := hStage.openCommit(dir2)
+	hStage.app.openFile(p2, javaFile)
+	hStage.await("StageErr.java open", func() bool { return p2.docs.byPath(javaFile) != nil })
+	doc2 := p2.docs.byPath(javaFile)
+	server2 := attachPreCommitLanguageServer(t, hStage, stageKernel, p2, []*document{doc2}, map[string]bool{
+		featureFormatting: true,
+	})
+	hStage.app.settings.SkipCommitMessageChecks = true
+	hStage.app.settings.CommitReformatCode = true
+	hStage.app.post(func(*App) { p2.commit.messageField.SetText("feat: stage err") })
+	hStage.settle()
+	hStage.sendNamed(hStage.app.text.Commit.Commit)
+	_ = stageKernel.awaitRequest(t, hStage, 0)
+	formatted, _ := json.Marshal(map[string]any{
+		"edits": []core.PluginTextEdit{{
+			Range:   core.PluginDocumentRange{Start: core.PluginDocumentPosition{Line: 0, UTF16Column: 0}, End: core.PluginDocumentPosition{Line: 0, UTF16Column: 3}},
+			NewText: "new",
+		}},
+	})
+	deliverPreCommitSemanticEvent(hStage, server2, "precommit-op-1", pluginMethodFormatting, formatted, nil)
+	hStage.await("stage error modal settled", func() bool {
+		return !p2.commit.checking && !p2.commit.busy && p2.commit.checks != nil
+	})
+	if len(p2.commit.checks.actions) != 1 || p2.commit.checks.actions[0].path != "" {
+		t.Fatalf("GitStage failure action = %+v, want empty path so directory is non-clickable", p2.commit.checks.actions)
+	}
+	hStage.clickNamed(hStage.shared("desktop.commitChecks.cancel"))
 }

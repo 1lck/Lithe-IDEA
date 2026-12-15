@@ -609,6 +609,9 @@ func (a *App) finishPreCommitPipeline(
 		req.onFinish(a)
 	}
 	if req.valid != nil && !req.valid() {
+		if req.onCancel != nil {
+			req.onCancel(a)
+		}
 		return
 	}
 	for _, err := range errs {

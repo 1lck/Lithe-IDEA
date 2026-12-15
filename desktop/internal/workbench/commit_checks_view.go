@@ -243,8 +243,12 @@ func (a *App) commitRunFailureText(lang i18n.Language, f *commitRunFailure) stri
 				"name": name, "code": strconv.Itoa(*f.exitCode),
 			})
 		}
+		reason := f.reason
+		if reason == "" {
+			reason = i18n.Shared(lang, "desktop.semantics.operationFailed")
+		}
 		return i18n.SharedFormat(lang, "desktop.commitChecks.runFailed", map[string]string{
-			"name": name, "reason": f.reason,
+			"name": name, "reason": reason,
 		})
 	}
 }
@@ -343,7 +347,11 @@ func (a *App) drawCommitChecksModal(p *project, r *commitCheckReport, fallbackRo
 						"reason": a.commitActionReason(lang, f),
 					})
 					if f.path == "" {
-						ui.Text(detail).Color(a.colors.Subtle).Grow(1).MinWidth(0).Ellipsis()
+						label := detail
+						if f.name != "" {
+							label = f.name + "  " + detail
+						}
+						ui.Text(label).Color(a.colors.Subtle).Grow(1).MinWidth(0).Ellipsis()
 						return
 					}
 					location(f.name, f.path, 0, detail)

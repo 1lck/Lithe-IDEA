@@ -33,28 +33,28 @@ type preCommitActionTarget struct {
 //  2. Selected run configuration execution
 //  3. Background commit checkers (message, TODO, code analysis)
 type preCommitAutomationRun struct {
-	app              *App
-	project          *project
-	state            *preCommitCheckState
-	gen              uint64
-	req              preCommitCheckRequest
-	checkCtx         preCommitCheckContext
-	enabledCheckers  []preCommitChecker
-	targets          []preCommitActionTarget
-	runTestsEnabled  bool
-	targetIndex      int
-	stepIndex        int
-	waitingSyncDocID int
-	activePending    *semanticPending
-	stepTimer        *time.Timer
-	activeRun        *buildOperation
-	actions          []commitActionFailure
-	run              *commitRunFailure
-	modifiedDocIDs   map[int]bool
-	modifiedDocs     []*document
-	restageByRoot    map[string][]string
-	modifiedBlocking bool
-	done             bool
+	app                *App
+	project            *project
+	state              *preCommitCheckState
+	gen                uint64
+	req                preCommitCheckRequest
+	checkCtx           preCommitCheckContext
+	enabledCheckers    []preCommitChecker
+	targets            []preCommitActionTarget
+	runTestsEnabled    bool
+	targetIndex        int
+	stepIndex          int
+	waitingSyncDocID   int
+	activePending      *semanticPending
+	stepTimer          *time.Timer
+	activeRun          *buildOperation
+	actions            []commitActionFailure
+	run                *commitRunFailure
+	modifiedDocIDs     map[int]bool
+	modifiedDocs       []*document
+	modifiedDocTargets map[int]preCommitActionTarget
+	modifiedBlocking   bool
+	done               bool
 }
 
 func serverOffersPreCommitCodeAction(server *pluginServer, kind string) bool {
@@ -158,8 +158,11 @@ func (a *App) startPreCommitAutomation(
 		targets:         targets,
 		runTestsEnabled: runTestsEnabled,
 	}
-	if a.preCommitAutomation != nil {
-		a.preCommitAutomation.cancel(false)
+	if prev := a.preCommitAutomation; prev != nil {
+		if prev.state != nil && prev.state != state {
+			prev.state.reset()
+		}
+		prev.cancel(true)
 	}
 	a.preCommitAutomation = run
 	state.cancelActive = func() {
@@ -176,6 +179,11 @@ func (r *preCommitAutomationRun) isActive() bool {
 		return false
 	}
 	if r.req.valid != nil && !r.req.valid() {
+		if r.state != nil && r.state.checkGen == r.gen {
+			r.state.reset()
+		} else {
+			r.cancel(true)
+		}
 		return false
 	}
 	return true
@@ -312,6 +320,7 @@ func (r *preCommitAutomationRun) advanceActionStep() {
 					return
 				}
 				r.waitingSyncDocID = 0
+				r.app.backgroundFailed(r.req.logOperation, r.project.logError(context.DeadlineExceeded))
 				r.recordActionFailure(target, step, actionReasonTimedOut, "")
 				r.stepIndex++
 				r.advanceActionStep()
@@ -466,6 +475,7 @@ func (r *preCommitAutomationRun) submitActionStep(target preCommitActionTarget, 
 		r.activePending = nil
 		pending.onPreCommit = nil
 		r.app.cancelSemantic(pending)
+		r.app.backgroundFailed(r.req.logOperation, r.project.logError(context.DeadlineExceeded))
 		r.recordActionFailure(target, step, actionReasonTimedOut, "")
 		r.stepIndex++
 		r.advanceActionStep()
@@ -501,6 +511,7 @@ func (r *preCommitAutomationRun) handleActionReply(
 	if lspKind == "" {
 		edits, err := core.PluginSemanticTextEdits(event)
 		if err != nil {
+			r.app.backgroundFailed(r.req.logOperation, r.project.logError(err))
 			r.recordActionFailure(target, step, actionReasonNone, err.Error())
 			r.stepIndex++
 			r.advanceActionStep()
@@ -511,6 +522,7 @@ func (r *preCommitAutomationRun) handleActionReply(
 	}
 	actions, err := core.PluginSemanticCodeActions(event)
 	if err != nil {
+		r.app.backgroundFailed(r.req.logOperation, r.project.logError(err))
 		r.recordActionFailure(target, step, actionReasonNone, err.Error())
 		r.stepIndex++
 		r.advanceActionStep()
@@ -570,6 +582,7 @@ func (r *preCommitAutomationRun) resolvePreCommitAction(
 			reason := ""
 			reasonKind := actionReasonCodeActionFailed
 			if err != nil {
+				r.app.backgroundFailed(r.req.logOperation, r.project.logError(err))
 				reason = err.Error()
 				reasonKind = actionReasonNone
 			}
@@ -588,6 +601,7 @@ func (r *preCommitAutomationRun) resolvePreCommitAction(
 		r.activePending = nil
 		pending.onPreCommit = nil
 		r.app.cancelSemantic(pending)
+		r.app.backgroundFailed(r.req.logOperation, r.project.logError(context.DeadlineExceeded))
 		r.recordActionFailure(target, step, actionReasonTimedOut, "")
 		r.stepIndex++
 		r.advanceActionStep()
@@ -662,20 +676,10 @@ func (r *preCommitAutomationRun) markModified(target preCommitActionTarget, step
 		r.modifiedDocs = append(r.modifiedDocs, doc)
 	}
 	if target.reStageGit {
-		if r.restageByRoot == nil {
-			r.restageByRoot = map[string][]string{}
+		if r.modifiedDocTargets == nil {
+			r.modifiedDocTargets = map[int]preCommitActionTarget{}
 		}
-		paths := r.restageByRoot[target.root]
-		seen := false
-		for _, p := range paths {
-			if p == target.relPath {
-				seen = true
-				break
-			}
-		}
-		if !seen {
-			r.restageByRoot[target.root] = append(paths, target.relPath)
-		}
+		r.modifiedDocTargets[doc.id] = target
 	}
 	if r.stepBlocking(step) {
 		r.modifiedBlocking = true
@@ -695,7 +699,7 @@ func (r *preCommitAutomationRun) finishActionsPhase() {
 		if !r.isActive() {
 			return
 		}
-		r.restageSavedFiles()
+		r.restageSavedFiles(false)
 	}, func() {
 		if !r.isActive() {
 			return
@@ -721,20 +725,45 @@ func (r *preCommitAutomationRun) finishActionsPhase() {
 			reasonKind: actionReasonStale,
 			blocking:   r.modifiedBlocking,
 		})
-		r.startRunPhase()
+		r.restageSavedFiles(true)
 	})
 }
 
-func (r *preCommitAutomationRun) restageSavedFiles() {
-	if len(r.restageByRoot) == 0 {
+func (r *preCommitAutomationRun) restageSavedFiles(onlyCleanDocs bool) {
+	if len(r.modifiedDocTargets) == 0 {
 		r.startRunPhase()
 		return
 	}
-	roots := make([]string, 0, len(r.restageByRoot))
-	restage := make(map[string][]string, len(r.restageByRoot))
-	for root, paths := range r.restageByRoot {
+	restage := map[string][]string{}
+	seenByRoot := map[string]map[string]bool{}
+	for _, doc := range r.modifiedDocs {
+		target, ok := r.modifiedDocTargets[doc.id]
+		if !ok {
+			continue
+		}
+		if onlyCleanDocs {
+			cur := r.project.docs.find(doc.id)
+			if cur != doc || cur.dirty() || cur.saving || cur.conflicted || cur.recoveredConflict {
+				continue
+			}
+		}
+		seen := seenByRoot[target.root]
+		if seen == nil {
+			seen = map[string]bool{}
+			seenByRoot[target.root] = seen
+		}
+		if !seen[target.relPath] {
+			seen[target.relPath] = true
+			restage[target.root] = append(restage[target.root], target.relPath)
+		}
+	}
+	if len(restage) == 0 {
+		r.startRunPhase()
+		return
+	}
+	roots := make([]string, 0, len(restage))
+	for root := range restage {
 		roots = append(roots, root)
-		restage[root] = append([]string(nil), paths...)
 	}
 	sort.Strings(roots)
 	kernel := r.app.kernel
@@ -761,7 +790,6 @@ func (r *preCommitAutomationRun) restageSavedFiles() {
 				a.backgroundFailed(r.req.logOperation, r.project.logError(failedErr))
 				r.actions = append(r.actions, commitActionFailure{
 					kind:     commitActionSave,
-					path:     failedRoot,
 					name:     filepath.Base(failedRoot),
 					reason:   failedErr.Error(),
 					blocking: r.modifiedBlocking,
@@ -806,26 +834,16 @@ func (r *preCommitAutomationRun) startRunPhase() {
 	}
 	cfgCopy := *cfg
 	op, err := r.app.startRunConfiguration(r.project, cfgCopy.ID)
-	if err != nil {
-		r.run = &commitRunFailure{
-			configID:   cfgCopy.ID,
-			configName: cfgCopy.Name,
-			state:      "failed",
-			reason:     err.Error(),
-			blocking:   r.app.settings.CommitBlockRunTests,
+	if !r.isActive() {
+		if err == nil && op != nil && r.project.build.owns(op) {
+			r.app.stopOperation(r.project, op)
 		}
-		r.startCheckersPhase()
 		return
 	}
-	r.activeRun = op
-	op.onComplete = func(a *App, p *project, state string, exitCode *int, summary string) {
-		if !r.isActive() || r.activeRun != op {
-			return
-		}
-		r.activeRun = nil
+	recordRunOutcome := func(state string, exitCode *int, summary string) {
 		if state != "completed" {
 			sessionID := ""
-			if op.session != nil {
+			if op != nil && op.session != nil {
 				sessionID = op.session.id
 			}
 			r.run = &commitRunFailure{
@@ -839,6 +857,40 @@ func (r *preCommitAutomationRun) startRunPhase() {
 			}
 		}
 		r.startCheckersPhase()
+	}
+	if err != nil {
+		recordRunOutcome("failed", nil, err.Error())
+		return
+	}
+	if !r.project.build.owns(op) || (op.session != nil && !op.session.running) {
+		state := "failed"
+		var exitCode *int
+		var summary string
+		if op.ide != nil && op.ide.State != "" {
+			state = op.ide.State
+			exitCode = op.ide.ExitCode
+			summary = op.ide.failure
+		} else if op.session != nil {
+			switch op.session.outcome {
+			case runSucceeded:
+				state = "completed"
+			case runStopped:
+				state = "cancelled"
+			}
+		}
+		if op.session != nil && op.session.summary != "" {
+			summary = op.session.summary
+		}
+		recordRunOutcome(state, exitCode, summary)
+		return
+	}
+	r.activeRun = op
+	op.onComplete = func(a *App, p *project, state string, exitCode *int, summary string) {
+		if !r.isActive() || r.activeRun != op {
+			return
+		}
+		r.activeRun = nil
+		recordRunOutcome(state, exitCode, summary)
 	}
 }
 
@@ -897,14 +949,34 @@ func (a *App) preCommitServerReleased(pluginID string) {
 	if !r.isActive() {
 		return
 	}
+	if pluginID == "" {
+		if r.waitingSyncDocID != 0 || r.activePending != nil {
+			r.stopStepTimer()
+			r.waitingSyncDocID = 0
+			if r.activePending != nil {
+				pending := r.activePending
+				r.activePending = nil
+				pending.onPreCommit = nil
+				a.cancelSemantic(pending)
+			}
+			if r.targetIndex < len(r.targets) && r.stepIndex < len(r.targets[r.targetIndex].steps) {
+				target := r.targets[r.targetIndex]
+				r.recordActionFailure(target, target.steps[r.stepIndex], actionReasonCancelled, "")
+			}
+			r.targetIndex = len(r.targets)
+			r.stepIndex = 0
+			r.finishActionsPhase()
+		}
+		return
+	}
 	if r.waitingSyncDocID != 0 {
 		d := r.project.docs.find(r.waitingSyncDocID)
-		if d != nil && (pluginID == "" || d.sync.pluginID == pluginID) {
+		if d != nil && d.sync.pluginID == pluginID {
 			r.abortCurrentActionStep(actionReasonCancelled)
 			return
 		}
 	}
-	if r.activePending != nil && (pluginID == "" || (r.activePending.server != nil && r.activePending.server.session != nil && r.activePending.server.session.PluginID == pluginID)) {
+	if r.activePending != nil && r.activePending.server != nil && r.activePending.server.session != nil && r.activePending.server.session.PluginID == pluginID {
 		r.abortCurrentActionStep(actionReasonCancelled)
 	}
 }
