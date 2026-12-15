@@ -2230,6 +2230,7 @@ func (a *App) disposeProject(p *project) {
 	a.stopAutoFetch(p)
 	p.comparePicker.close()
 	a.releaseProjectSearch(p)
+	p.gitHistory.conflicts.reset(p)
 	a.closeDocuments(p)
 	p.closeDiffs()
 	a.closeTerminals(p)

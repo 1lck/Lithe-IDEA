@@ -136,9 +136,14 @@ func gitMergeCentreView(d *document, m *gitMergeState) *editorview.View {
 // working document is shown alone.
 func (a *App) gitMergeView(p *project, d *document, s *gitConflictSelection) {
 	m := &s.merge
-	root := p.gitHistory.conflicts.root
+	r := &p.gitHistory.conflicts
+	root := r.root
 	if !m.requested {
-		a.requestGitMergeVersions(p, root, s)
+		if r.vcs != nil {
+			a.requestVcsMergeVersions(p, d, s, *r.vcs)
+		} else {
+			a.requestGitMergeVersions(p, root, s)
+		}
 	} else if (m.loaded || m.failed) && !m.pending && (m.laidOutWhitespace != m.ignoreWhitespace || (m.layout == nil && !m.layoutFailed) || (!m.cleanActive() && m.version != d.view.Revision())) {
 		a.scheduleGitMergeLayout(p, d, s)
 	}

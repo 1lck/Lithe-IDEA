@@ -133,6 +133,9 @@ func TestVcsProviderFixture(t *testing.T) {
 	reply := func(id json.RawMessage, result any) {
 		write(map[string]any{"jsonrpc": "2.0", "id": id, "result": result})
 	}
+	replyError := func(id json.RawMessage, code int, message string) {
+		write(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": code, "message": message}})
+	}
 	record := func(root, name string, params json.RawMessage) {
 		if err := os.WriteFile(filepath.Join(fakeDirFor(root), name), params, 0o600); err != nil {
 			os.Exit(8)
@@ -206,6 +209,20 @@ func TestVcsProviderFixture(t *testing.T) {
 				"truncated": false,
 			})
 		case "lithe/vcs/baseContent":
+			if raw, err := os.ReadFile(filepath.Join(fakeDirFor(params.Root.Path), "base_contents.json")); err == nil {
+				var custom map[string]map[string]any
+				if err := json.Unmarshal(raw, &custom); err != nil {
+					os.Exit(12)
+				}
+				if entry, ok := custom[params.Path]; ok {
+					if msg, hasErr := entry["error"].(string); hasErr && msg != "" {
+						replyError(request.ID, -32603, msg)
+						break
+					}
+					reply(request.ID, entry)
+					break
+				}
+			}
 			reply(request.ID, map[string]any{"content": "base line\n", "binary": false})
 		case "lithe/vcs/checkin":
 			record(params.Root.Path, "checkin.json", request.Params)
@@ -216,6 +233,11 @@ func TestVcsProviderFixture(t *testing.T) {
 			drop(params.Paths)
 			reply(request.ID, map[string]any{})
 		case "lithe/vcs/resolve":
+			record(params.Root.Path, "resolve.json", request.Params)
+			if msg := mode(params.Root.Path, "resolve_error.txt"); msg != "" {
+				replyError(request.ID, -32603, msg)
+				break
+			}
 			drop(params.Paths)
 			reply(request.ID, map[string]any{})
 		case "lithe/vcs/history":

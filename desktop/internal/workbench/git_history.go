@@ -603,7 +603,7 @@ func (a *App) loadGitOperation(p *project) {
 				a.backgroundFailed("git_conflict_markers", markerErr)
 			}
 			hasActive := state.Kind != "" || len(state.ConflictedPaths) > 0 || len(markers) > 0
-			if !hasActive || state.Kind != h.operation.Kind || h.conflicts.root != root {
+			if h.conflicts.isGit() && (!hasActive || state.Kind != h.operation.Kind || h.conflicts.root != root) {
 				h.conflicts.reset(p)
 			}
 			h.operation, h.markerPaths = state, markers
