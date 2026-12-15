@@ -38,7 +38,7 @@
     },
     {
       "id": "desktop.commitChecks.analyzeCode",
-      "description": "Commit option: report language server problems in staged files",
+      "description": "Commit option: report language server problems in files being committed",
       "platforms": [
         "desktop"
       ]
@@ -94,7 +94,7 @@
     },
     {
       "id": "desktop.commitChecks.problemsSection",
-      "description": "Section heading: language server problems in staged files",
+      "description": "Section heading: language server problems in files being committed",
       "platforms": [
         "desktop"
       ]
@@ -218,7 +218,7 @@
       "desktop.commitChecks.checkTodo": "Check TODO",
       "desktop.commitChecks.checkTodoHelp": "Before committing, warn about TODO and FIXME comments the staged changes add.",
       "desktop.commitChecks.analyzeCode": "Analyze code",
-      "desktop.commitChecks.analyzeCodeHelp": "Before committing, warn about the errors and warnings language servers reported in the staged files. Only files a language server has already checked are counted.",
+      "desktop.commitChecks.analyzeCodeHelp": "Before committing, warn about the errors and warnings language servers reported in the files being committed. Only files a language server has already checked are counted.",
       "desktop.commitChecks.title": "Commit Checks Found Problems",
       "desktop.commitChecks.description": "Review them before committing, or commit anyway.",
       "desktop.commitChecks.commitAnyway": "Commit Anyway",
@@ -247,7 +247,7 @@
       "desktop.commitChecks.checkTodo": "检查 TODO",
       "desktop.commitChecks.checkTodoHelp": "提交前提醒暂存改动里新增的 TODO 和 FIXME 注释。",
       "desktop.commitChecks.analyzeCode": "分析代码",
-      "desktop.commitChecks.analyzeCodeHelp": "提交前提醒语言服务器在暂存文件里报告的错误和警告。只统计语言服务器已经检查过的文件。",
+      "desktop.commitChecks.analyzeCodeHelp": "提交前提醒语言服务器在待提交文件里报告的错误和警告。只统计语言服务器已经检查过的文件。",
       "desktop.commitChecks.title": "提交检查发现问题",
       "desktop.commitChecks.description": "可以先处理这些问题，也可以仍然提交。",
       "desktop.commitChecks.commitAnyway": "仍然提交",

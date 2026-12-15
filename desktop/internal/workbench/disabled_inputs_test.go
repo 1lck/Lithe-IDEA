@@ -812,6 +812,9 @@ func TestVcsCommitAreaDisabledMessageRejectsInputWhileBusy(t *testing.T) {
 	if err := h.driver.Key(gfx.KeyEnter, primaryModifier()); err != nil {
 		t.Fatalf("submitting vcs commit from focused message field: %v", err)
 	}
+	// Pump the UI callback that hands the completed pre-commit checks to checkin
+	// before blocking on the worker gate, which does not wake the window itself.
+	h.await("vcs commit checks before checkin", func() bool { return view.busy == core.VcsCheckin && !view.checking })
 	gate.AwaitStarted(t, "VcsDecodeReply checkin")
 	pumpBusyFrame(t, h)
 	if view.busy != core.VcsCheckin {

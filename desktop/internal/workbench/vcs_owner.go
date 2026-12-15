@@ -73,10 +73,10 @@ func (a *App) locateVcsOwner(p *project, t vcsTarget) {
 			return a.finishVcsOwnerMissing(p, t, d, documentPath, generation, previousRoot)
 		}
 		return func(a *App) {
-			if !vcsOwnerAnswerCurrent(p, t, d, documentPath, generation, previousRoot) {
+			if !vcsOwnerAnswerCurrent(p, t, d, documentPath, generation, previousRoot) || t.view.isBusy() || t.view.checks != nil {
 				return
 			}
-			t.view.root = root.ID
+			t.view.selectRoot(root.ID)
 			t.view.rootView(root.ID).selected = relative
 		}
 	})

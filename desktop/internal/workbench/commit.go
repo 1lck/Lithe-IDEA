@@ -43,8 +43,6 @@ type commitState struct {
 	author ui.Field
 	// signOff adds a Signed-off-by trailer to the commits; it stays on until turned off.
 	signOff bool
-	// optionsOpen is whether the commit options popover is open.
-	optionsOpen bool
 	// parents also records, in a parent repository, the new commits of the submodules
 	// committed with it; it starts on, as on macOS.
 	parents bool
@@ -66,10 +64,8 @@ type commitState struct {
 	pushAfter bool
 	// ai is the AI message generation of the commit area (aicommit.go).
 	ai aiCommitState
-	// checking is set, with busy, while the checks before a commit run; checks is what they
-	// found while their dialog is open (commit_checks.go).
-	checking bool
-	checks   *commitCheckReport
+	// preCommitCheckState tracks the commit options popover, async checking and findings dialog.
+	preCommitCheckState
 	// history is the commit message history of the commit area (commit_checks.go).
 	history commitHistory
 }
