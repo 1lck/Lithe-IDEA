@@ -32,6 +32,8 @@ type agentsUI struct {
 	// selected holds the keys it ticked.
 	managing bool
 	selected map[string]bool
+	// settingTexts holds unsaved drafts for plugin-declared text agent settings, by settingItem key.
+	settingTexts map[string]string
 }
 
 // agentField is a field of a row that is typed in: the model. text is what the field holds, seen

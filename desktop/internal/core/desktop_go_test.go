@@ -123,7 +123,7 @@ func TestBuildDesktopCoreChecksOutFreshPinnedRevision(t *testing.T) {
 	if err := os.Mkdir(source, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	runGit(t, source, "init", "-q")
+	runGit(t, source, "init", "-q", "-b", "main")
 	write(filepath.Join(source, "rust/Cargo.toml"), "fixture manifest\n", 0o600)
 	write(filepath.Join(source, "rust/crates/core/include/lithe_core.h"), "fixture header\n", 0o600)
 	runGit(t, source, "add", ".")
@@ -177,16 +177,23 @@ printf helper > "$out/$helper"
 for arg in "$@"; do case "$arg" in native-static-libs=*) printf '%s\n' "$libs" > "${arg#native-static-libs=}";; esac; done
 `, 0o700)
 	target := "x86_64-unknown-linux-gnu"
-	runBuild := func() ([]byte, error) {
+	runBuild := func(extraEnv ...string) ([]byte, error) {
 		t.Helper()
 		cmd := exec.CommandContext(testContext(t), bash, script)
 		for _, entry := range os.Environ() {
 			upper := strings.ToUpper(entry)
-			if !strings.HasPrefix(upper, "PATH=") && !strings.HasPrefix(upper, "LITHE_CORE_RUST_DIR=") && !strings.HasPrefix(upper, "LITHE_CORE_TARGET=") && !strings.HasPrefix(upper, "WINAPI_NO_BUNDLED_LIBRARIES=") {
+			if !strings.HasPrefix(upper, "PATH=") &&
+				!strings.HasPrefix(upper, "LITHE_CORE_RUST_DIR=") &&
+				!strings.HasPrefix(upper, "LITHE_CORE_TARGET=") &&
+				!strings.HasPrefix(upper, "LITHE_CORE_PIN=") &&
+				!strings.HasPrefix(upper, "LITHE_CORE_REVISION=") &&
+				!strings.HasPrefix(upper, "LITHE_CORE_BRANCH=") &&
+				!strings.HasPrefix(upper, "WINAPI_NO_BUNDLED_LIBRARIES=") {
 				cmd.Env = append(cmd.Env, entry)
 			}
 		}
 		cmd.Env = append(cmd.Env, "PATH="+filepath.Join(fixture, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"), "LITHE_CORE_TARGET="+target)
+		cmd.Env = append(cmd.Env, extraEnv...)
 		return cmd.CombinedOutput()
 	}
 	// A no-index directory may still contain untracked user files. Recovery
@@ -236,5 +243,97 @@ for arg in "$@"; do case "$arg" in native-static-libs=*) printf '%s\n' "$libs" >
 	}
 	if _, err := os.Stat(manifest); !os.IsNotExist(err) {
 		t.Fatalf("the existing worktree's deletion was overwritten: %v", err)
+	}
+
+	// Restore manifest and advance origin/main to a newer commit to verify:
+	// 1. Default mode automatically follows latest origin/main without editing PINNED_CORE_REVISION.
+	// 2. LITHE_CORE_PIN=1 locks back to PINNED_CORE_REVISION.
+	// 3. LITHE_CORE_REVISION=<sha> locks to the requested commit.
+	runGit(t, checkout, "checkout", "--", "rust/Cargo.toml")
+	write(filepath.Join(source, "rust/Cargo.toml"), "[workspace]\n# newer commit\n", 0o600)
+	runGit(t, source, "add", "rust/Cargo.toml")
+	runGit(t, source, "commit", "-m", "advance main")
+	newer := strings.TrimSpace(runGit(t, source, "rev-parse", "HEAD"))
+	if newer == revision {
+		t.Fatal("failed to create a newer commit on origin/main")
+	}
+
+	output, err = runBuild()
+	if err != nil {
+		t.Fatalf("default auto-follow latest main failed: %v\n%s", err, output)
+	}
+	if got := strings.TrimSpace(runGit(t, checkout, "rev-parse", "HEAD")); got != newer {
+		t.Fatalf("default mode checked out %q, want latest main %q", got, newer)
+	}
+
+	output, err = runBuild("LITHE_CORE_PIN=1")
+	if err != nil {
+		t.Fatalf("LITHE_CORE_PIN=1 failed: %v\n%s", err, output)
+	}
+	if got := strings.TrimSpace(runGit(t, checkout, "rev-parse", "HEAD")); got != revision {
+		t.Fatalf("LITHE_CORE_PIN=1 checked out %q, want pinned %q", got, revision)
+	}
+
+	output, err = runBuild("LITHE_CORE_REVISION=" + newer)
+	if err != nil {
+		t.Fatalf("LITHE_CORE_REVISION override failed: %v\n%s", err, output)
+	}
+	if got := strings.TrimSpace(runGit(t, checkout, "rev-parse", "HEAD")); got != newer {
+		t.Fatalf("LITHE_CORE_REVISION checked out %q, want %q", got, newer)
+	}
+
+	// A routine build now switches commits whenever upstream main advances, so the managed
+	// checkout is a developer's working copy of Core as well: an update that would discard local
+	// work must stop the build instead of forcing the switch. Advance main again, then hold a
+	// tracked edit and afterwards an untracked file the new commit tracks.
+	write(filepath.Join(source, "rust/Cargo.toml"), "[workspace]\n# third commit\n", 0o600)
+	write(filepath.Join(source, "rust/local-only.txt"), "tracked by the newer revision\n", 0o600)
+	runGit(t, source, "add", "rust/Cargo.toml", "rust/local-only.txt")
+	runGit(t, source, "commit", "-m", "third")
+	third := strings.TrimSpace(runGit(t, source, "rev-parse", "HEAD"))
+	if third == newer {
+		t.Fatal("failed to create a third commit on origin/main")
+	}
+	write(filepath.Join(checkout, "rust/Cargo.toml"), "uncommitted edit\n", 0o600)
+	output, err = runBuild()
+	if err == nil {
+		t.Fatalf("an uncommitted edit was discarded by an automatic update: %s", output)
+	}
+	if !strings.Contains(string(output), "has local changes") {
+		t.Fatalf("the update did not explain why it stopped: %s", output)
+	}
+	if content, err := os.ReadFile(filepath.Join(checkout, "rust/Cargo.toml")); err != nil || string(content) != "uncommitted edit\n" {
+		t.Fatalf("the tracked edit did not survive the refused update: %q, %v", content, err)
+	}
+	if got := strings.TrimSpace(runGit(t, checkout, "rev-parse", "HEAD")); got != newer {
+		t.Fatalf("the refused update moved HEAD to %q, want %q", got, newer)
+	}
+	runGit(t, checkout, "checkout", "--", "rust/Cargo.toml")
+
+	localOnly := filepath.Join(checkout, "rust/local-only.txt")
+	write(localOnly, "keep this untracked file\n", 0o600)
+	output, err = runBuild()
+	if err == nil {
+		t.Fatalf("an untracked file was overwritten by an automatic update: %s", output)
+	}
+	if !strings.Contains(string(output), "has local changes") {
+		t.Fatalf("the update did not explain why it stopped: %s", output)
+	}
+	if content, err := os.ReadFile(localOnly); err != nil || string(content) != "keep this untracked file\n" {
+		t.Fatalf("the untracked file did not survive the refused update: %q, %v", content, err)
+	}
+	if got := strings.TrimSpace(runGit(t, checkout, "rev-parse", "HEAD")); got != newer {
+		t.Fatalf("the refused update moved HEAD to %q, want %q", got, newer)
+	}
+	// Removing the file lets the update onto the third commit.
+	if err := os.Remove(localOnly); err != nil {
+		t.Fatal(err)
+	}
+	output, err = runBuild()
+	if err != nil {
+		t.Fatalf("building after removing the untracked file: %v\n%s", err, output)
+	}
+	if got := strings.TrimSpace(runGit(t, checkout, "rev-parse", "HEAD")); got != third {
+		t.Fatalf("the update checked out %q, want the latest %q", got, third)
 	}
 }

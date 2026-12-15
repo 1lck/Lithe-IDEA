@@ -33,6 +33,11 @@ endif
 endif
 
 SCRIPTS := ../scripts/desktop
+# The directory a relative open= path names. make sandbox runs this file from desktop/, so a user
+# who ran make from the repository root would otherwise have open=. mean the desktop module; the
+# root Makefile exports its own directory when it forwards here, and ?= keeps that value.
+LITHE_SANDBOX_OPEN_BASE ?= $(CURDIR)
+sandbox: export LITHE_SANDBOX_OPEN_BASE := $(LITHE_SANDBOX_OPEN_BASE)
 # go build -o writes the exact name it is given, so the Windows build needs the .exe suffix that
 # go env GOEXE reports; it is empty on macOS and Linux.
 BIN := ../.artifacts/desktop/bin/lithe$(shell go env GOEXE)

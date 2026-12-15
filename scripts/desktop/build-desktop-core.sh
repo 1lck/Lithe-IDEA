@@ -10,9 +10,13 @@
 #   native-static-libs.txt   the system libraries and frameworks rustc says the archive needs
 #   identity.txt             core revision, dirty flag, rustc, target, profile, debug info, and platform libc/target metadata of the build
 #
-# LITHE_CORE_RUST_DIR points the build at a local core checkout. LITHE_CORE_TARGET selects a Rust
-# target; Windows uses x86_64-pc-windows-gnu because cgo cannot link an MSVC .lib archive. The
-# staging directory is build state of this worktree and is never written into an app bundle.
+# LITHE_CORE_RUST_DIR points the build at a local core checkout. Otherwise the script follows the
+# latest commit on origin/${LITHE_CORE_BRANCH:-main} (falling back to the cached checkout or
+# PINNED_CORE_REVISION when offline). Set LITHE_CORE_PIN=1 to lock to PINNED_CORE_REVISION, or
+# LITHE_CORE_REVISION=<40-char sha> (or "pinned") to lock to a specific commit (e.g. in CI).
+# LITHE_CORE_TARGET selects a Rust target; Windows uses x86_64-pc-windows-gnu because cgo cannot
+# link an MSVC .lib archive. The staging directory is build state of this worktree and is never
+# written into an app bundle.
 #
 # --checkout-only prepares the same core checkout, builds nothing and prints the checkout instead.
 # scripts/desktop/build-remote-server.sh uses it, so the pin and the clone live only here.
@@ -512,7 +516,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Three-pane merge layout, conflict index versions, tracking overview and push remotes (#344).
 # Core main #346: inherited pipe handles no longer cause false Git cleanup timeouts on Windows (#3067).
 # Core PR #353 (branch, includes main #352): toolDownloads vendor/release labels and release-line grouping.
-PINNED_CORE_REVISION="ac2f5855739fe5e8521041d2a74d72ae96819495"
+# Core main #354: global AI provider library persistence (aiProviders.*) and four-protocol probes (ai.providerProbe.*).
+PINNED_CORE_REVISION="e056693c8ae0eb00629719c9acde3a586e1970a7"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
@@ -605,14 +610,71 @@ format_identity() {
     fi
 }
 
-# Fast-path for pinned builds: when the staged archive, header, native-static-libs and lithe-mcp
-# helper already match this exact revision, rustc, target and profile, skip git and cargo.
-# Local LITHE_CORE_RUST_DIR overrides and --checkout-only never take this path. If a pinned
+# Resolve which Lithe-core-rust commit to build when LITHE_CORE_RUST_DIR is unset:
+# 1. LITHE_CORE_REVISION=<40-hex-sha> (or "pinned" for PINNED_CORE_REVISION)
+# 2. LITHE_CORE_PIN=1|true|yes|on -> PINNED_CORE_REVISION
+# 3. Default -> latest refs/heads/${LITHE_CORE_BRANCH:-main} from origin (falling back to local
+#    cached HEAD or PINNED_CORE_REVISION when offline).
+resolve_target_core_revision() {
+    local source_dir="$1"
+    local branch="${LITHE_CORE_BRANCH:-main}"
+    local requested="${LITHE_CORE_REVISION:-}"
+    if [[ -n "$requested" ]]; then
+        if [[ "$requested" == "pinned" ]]; then
+            printf '%s\n' "$PINNED_CORE_REVISION"
+            return 0
+        fi
+        if [[ ! "$requested" =~ ^[0-9a-f]{40}$ ]]; then
+            printf '%s\n' "Invalid LITHE_CORE_REVISION (expected 40-char lowercase hex SHA or 'pinned'): $requested" >&2
+            exit 2
+        fi
+        printf '%s\n' "$requested"
+        return 0
+    fi
+    case "${LITHE_CORE_PIN:-}" in
+        1|true|TRUE|yes|YES|on|ON)
+            printf '%s\n' "$PINNED_CORE_REVISION"
+            return 0
+            ;;
+    esac
+    local remote_line=""
+    if [[ -d "$source_dir/.git" ]]; then
+        remote_line="$(git -C "$source_dir" ls-remote origin "refs/heads/$branch" 2>/dev/null || true)"
+    else
+        remote_line="$(git ls-remote "$PINNED_CORE_REPOSITORY" "refs/heads/$branch" 2>/dev/null || true)"
+    fi
+    local resolved=""
+    resolved="$(printf '%s\n' "$remote_line" | awk 'NR == 1 { print $1 }')"
+    if [[ "$resolved" =~ ^[0-9a-f]{40}$ ]]; then
+        printf '%s\n' "$resolved"
+        return 0
+    fi
+    if [[ -d "$source_dir/.git" ]]; then
+        local cached=""
+        cached="$(git -C "$source_dir" rev-parse --verify HEAD 2>/dev/null || true)"
+        if [[ "$cached" =~ ^[0-9a-f]{40}$ ]]; then
+            printf 'Warning: could not resolve latest Lithe-core-rust %s; using cached checkout %s.\n' "$branch" "$cached" >&2
+            printf '%s\n' "$cached"
+            return 0
+        fi
+    fi
+    printf 'Warning: could not resolve latest Lithe-core-rust %s; falling back to pinned %s.\n' "$branch" "$PINNED_CORE_REVISION" >&2
+    printf '%s\n' "$PINNED_CORE_REVISION"
+}
+
+TARGET_CORE_REVISION=""
+if [[ -z "${LITHE_CORE_RUST_DIR:-}" ]]; then
+    PINNED_SOURCE_DIR="$ARTIFACTS_DIR/lithe-core-rust/source"
+    TARGET_CORE_REVISION="$(resolve_target_core_revision "$PINNED_SOURCE_DIR")"
+fi
+
+# Fast-path for remote/pinned builds: when the staged archive, header, native-static-libs and
+# lithe-mcp helper already match this exact revision, rustc, target and profile, skip git fetch and
+# cargo. Local LITHE_CORE_RUST_DIR overrides and --checkout-only never take this path. If a
 # checkout already exists, require its rust/Cargo.toml to still be intact so a deleted worktree
 # manifest still fails closed.
 if [[ "$CHECKOUT_ONLY" == "no" && -z "${LITHE_CORE_RUST_DIR:-}" ]]; then
-    PINNED_SOURCE_DIR="$ARTIFACTS_DIR/lithe-core-rust/source"
-    EXPECTED_IDENTITY="$(format_identity "$PINNED_CORE_REVISION" "clean" "pinned")"
+    EXPECTED_IDENTITY="$(format_identity "$TARGET_CORE_REVISION" "clean" "pinned")"
     if [[ ( ! -d "$PINNED_SOURCE_DIR/.git" || -f "$PINNED_SOURCE_DIR/rust/Cargo.toml" ) \
         && -f "$STAGE_DIR/identity.txt" \
         && "$(cat "$STAGE_DIR/identity.txt")" == "$EXPECTED_IDENTITY" \
@@ -635,14 +697,36 @@ else
         mkdir -p "$(dirname "$CORE_DIR")"
         git clone --filter=blob:none --no-checkout "$PINNED_CORE_REPOSITORY" "$CORE_DIR" >&2
     fi
-    if [[ "$(git -C "$CORE_DIR" rev-parse HEAD 2>/dev/null || true)" != "$PINNED_CORE_REVISION" ]]; then
-        git -C "$CORE_DIR" fetch --filter=blob:none origin "$PINNED_CORE_REVISION" >&2
-        git -C "$CORE_DIR" checkout --detach --force "$PINNED_CORE_REVISION" >&2
-    elif [[ ! -e "$CORE_DIR/.git/index" ]]; then
-        # A fresh --no-checkout clone can already point at the pin without
-        # having any worktree files. Do not force: untracked user files must
-        # prevent checkout rather than being overwritten.
-        git -C "$CORE_DIR" checkout --detach "$PINNED_CORE_REVISION" >&2
+    CURRENT_CORE_REVISION="$(git -C "$CORE_DIR" rev-parse HEAD 2>/dev/null || true)"
+    # A fresh --no-checkout clone has no index, so a status there would report every tracked file
+    # as deleted: only a checkout with an index can hold the developer's local work.
+    CORE_HAS_INDEX="no"
+    if [[ -e "$CORE_DIR/.git/index" ]]; then
+        CORE_HAS_INDEX="yes"
+    fi
+    if [[ "$CURRENT_CORE_REVISION" != "$TARGET_CORE_REVISION" ]]; then
+        # The checkout is a working copy of Core as well: a plain build now follows upstream main,
+        # so it switches commits whenever main advances, and a forced checkout would throw away
+        # uncommitted edits and the untracked files that block the switch. Never force it; stop
+        # instead and let the developer decide what to keep.
+        if [[ "$CORE_HAS_INDEX" == "yes" ]]; then
+            if [[ -n "$(git -C "$CORE_DIR" status --porcelain --untracked-files=normal 2>/dev/null || true)" ]]; then
+                printf 'The managed Lithe-core-rust checkout at %s has local changes.\n' "$CORE_DIR" >&2
+                printf 'Switching it from %s to %s would discard them, so this build stops instead.\n' \
+                    "$CURRENT_CORE_REVISION" "$TARGET_CORE_REVISION" >&2
+                printf 'Commit or stash them (git -C %s stash --include-untracked), or remove them, then run the build again.\n' \
+                    "$CORE_DIR" >&2
+                printf 'To build from a Core checkout of your own without touching this one, set LITHE_CORE_RUST_DIR to it.\n' >&2
+                exit 1
+            fi
+        fi
+        git -C "$CORE_DIR" fetch --filter=blob:none origin "$TARGET_CORE_REVISION" >&2
+    fi
+    if [[ "$CURRENT_CORE_REVISION" != "$TARGET_CORE_REVISION" || "$CORE_HAS_INDEX" == "no" ]]; then
+        # A fresh --no-checkout clone can already point at the target without having any worktree
+        # files. Do not force: untracked user files must prevent checkout rather than being
+        # overwritten.
+        git -C "$CORE_DIR" checkout --detach "$TARGET_CORE_REVISION" >&2
     fi
 fi
 

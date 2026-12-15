@@ -278,11 +278,12 @@ func (w *window) toggle(value *bool, label string, disabled bool) bool {
 		track = p.accent
 	}
 	knob := gfx.RGB24(0xffffff)
-	box := ui.SwitchBase(value, label).Size(32, 19).Shrink(0).Pad(2).Radius(10).Background(track).
-		Items(ui.Center).Focus(w.focusRing()).Disabled(disabled)
+	align := ui.Start
 	if on {
-		box = box.Justify(ui.End)
+		align = ui.End
 	}
+	box := ui.SwitchBase(value, label).Size(32, 19).Shrink(0).Pad(2).Radius(10).Background(track).
+		Items(ui.Center).Justify(align).Focus(w.focusRing()).Disabled(disabled)
 	if disabled {
 		box = box.Opacity(0.4)
 	}
@@ -479,6 +480,10 @@ func failureTextIn(lang i18n.Language, code string) string {
 		return i18n.Shared(lang, "desktop.aiWindow.error.providers.invalidProbeAnswer")
 	case "agentProviders.noTarget":
 		return i18n.Shared(lang, "desktop.aiWindow.error.noTarget")
+	case "agentProviders.incompatibleProtocol":
+		return i18n.Shared(lang, "desktop.aiWindow.globalProviders.error.incompatibleProtocol")
+	case "agentProviders.unknownSetting":
+		return i18n.Shared(lang, "desktop.aiWindow.globalProviders.error.unknownSetting")
 	case "agentProviders.editNotApplied":
 		return i18n.Shared(lang, "desktop.aiWindow.error.editNotApplied")
 	case "agentLibrary.invalidFilter":

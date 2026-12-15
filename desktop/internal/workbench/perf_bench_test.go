@@ -43,18 +43,18 @@ var (
 )
 
 // perfHarness is an English window over the real Core.
-func perfHarness(b *testing.B) *harness {
-	b.Helper()
-	return newHarnessWithLanguages(b, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+func perfHarness(t testing.TB) *harness {
+	t.Helper()
+	return newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
 }
 
 // perfPaint paints one frame, as the window does after a change no input caused. The driver's
 // input methods handle an event and repaint as a window does, so a benchmark that only sends
 // input does not call it.
-func perfPaint(b *testing.B, h *harness) {
-	b.Helper()
+func perfPaint(t testing.TB, h *harness) {
+	t.Helper()
 	if err := h.driver.Paint(); err != nil {
-		b.Fatal(err)
+		t.Fatal(err)
 	}
 }
 
@@ -93,20 +93,20 @@ func perfSourceProject(b *testing.B, files int) string {
 
 // perfFlatProject writes a project with a folder "big" of rows empty files and a folder "pkg" of
 // a hundred, so the tree can hold rows loaded nodes while a small folder opens and closes.
-func perfFlatProject(b *testing.B, rows int) string {
-	b.Helper()
-	root := b.TempDir()
+func perfFlatProject(t testing.TB, rows int) string {
+	t.Helper()
+	root := t.TempDir()
 	for _, folder := range []struct {
 		name  string
 		files int
 	}{{"big", rows}, {"pkg", 100}} {
 		dir := filepath.Join(root, folder.name)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
-			b.Fatal(err)
+			t.Fatal(err)
 		}
 		for i := range folder.files {
 			if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("file%05d.txt", i)), nil, 0o600); err != nil {
-				b.Fatal(err)
+				t.Fatal(err)
 			}
 		}
 	}
@@ -121,9 +121,9 @@ func perfTreeReady(p *project) bool {
 }
 
 // perfOpenTree opens the flat project with "big" expanded and returns its "pkg" folder.
-func perfOpenTree(b *testing.B, h *harness, rows int) (*project, *treeNode) {
-	b.Helper()
-	h.open(perfFlatProject(b, rows))
+func perfOpenTree(t testing.TB, h *harness, rows int) (*project, *treeNode) {
+	t.Helper()
+	h.open(perfFlatProject(t, rows))
 	p := h.app.project
 	h.await("root listing", func() bool { return perfTreeReady(p) })
 	find := func(name string) *treeNode {
@@ -132,17 +132,17 @@ func perfOpenTree(b *testing.B, h *harness, rows int) (*project, *treeNode) {
 				return child
 			}
 		}
-		b.Fatalf("the tree has no %q", name)
+		t.Fatalf("the tree has no %q", name)
 		return nil
 	}
 	big := find("big")
 	h.app.toggleFolder(p, big)
 	h.await("big listing", func() bool {
-		perfPaint(b, h)
+		perfPaint(t, h)
 		return big.listed && perfTreeReady(p)
 	})
 	if got := len(p.tree.rows); got < rows {
-		b.Fatalf("the tree shows %d rows, want at least %d", got, rows)
+		t.Fatalf("the tree shows %d rows, want at least %d", got, rows)
 	}
 	return p, find("pkg")
 }
@@ -251,27 +251,110 @@ func BenchmarkWorkbenchTreeSelect(b *testing.B) {
 	}
 }
 
+// perfTreeScrollDelta cycles down 100 steps and back up 100 steps so the view keeps moving
+// without resting against either end.
+func perfTreeScrollDelta(step int) float32 {
+	if step%200 >= 100 {
+		return -66
+	}
+	return 66
+}
+
+// perfTreeRowY returns the current top Y coordinate of the named tree row, if visible.
+func perfTreeRowY(h *harness, name string) (float32, bool) {
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Label == name && !hit.IsLabel && hit.Bounds.Width > 100 && h.treeRowOwned(hit.ID) {
+			return hit.Bounds.Y, true
+		}
+	}
+	return 0, false
+}
+
+// perfTreeScrolled verifies that wheel scrolling actually moved the tree. Because Viva's
+// ListState subtracts listOverscan (2 rows) from rowAt(offset), a net scroll of one 66px step
+// (at step%200 == 1 or 199) leaves Visible()'s first index at 0 even though rows moved up;
+// checking the maximum first row seen across steps (and the row's Y delta for a single step)
+// distinguishes round-trip scrolling from a wheel that never scrolled at all.
+func perfTreeScrolled(p *project, h *harness, steps, maxFirst int, startY float32) bool {
+	if steps <= 0 {
+		return true
+	}
+	if maxFirst > 0 {
+		return true
+	}
+	if steps == 1 {
+		first, last := p.tree.view.Visible()
+		endY, ok := perfTreeRowY(h, "file00003.txt")
+		return last >= first && (!ok || endY < startY)
+	}
+	return false
+}
+
 // BenchmarkWorkbenchTreeScroll is one wheel step over the tree and its frame.
 func BenchmarkWorkbenchTreeScroll(b *testing.B) {
 	for _, scale := range perfTreeScales {
 		b.Run("wheel/"+scale.name, func(b *testing.B) {
 			h := perfHarness(b)
 			p, _ := perfOpenTree(b, h, scale.count)
-			at := center(h.treeRowHit("file00003.txt").Bounds)
+			row := h.treeRowHit("file00003.txt").Bounds
+			at := center(row)
 			b.ReportAllocs()
 			i := 0
+			maxFirst := 0
 			for ; b.Loop(); i++ {
-				// Down for a while and back, so the view never rests against an end.
-				delta := float32(66)
-				if i%200 >= 100 {
-					delta = -delta
-				}
-				if err := h.driver.Scroll(gfx.ScrollEvent{X: at.X, Y: at.Y, DeltaY: delta, Precise: true}); err != nil {
+				if err := h.driver.Scroll(gfx.ScrollEvent{X: at.X, Y: at.Y, DeltaY: perfTreeScrollDelta(i), Precise: true}); err != nil {
 					b.Fatal(err)
 				}
+				if first, _ := p.tree.view.Visible(); first > maxFirst {
+					maxFirst = first
+				}
 			}
-			if first, _ := p.tree.view.Visible(); i >= 100 && first == 0 && i%200 != 0 {
+			if !perfTreeScrolled(p, h, i, maxFirst, row.Y) {
 				b.Fatal("the wheel did not scroll the tree")
+			}
+		})
+	}
+}
+
+// TestWorkbenchTreeScrollVerification verifies that perfTreeScrolled accepts round-trip wheel
+// runs ending at net offset 0 or 66px (where overscan keeps Visible() at 0) and rejects runs
+// whose wheel events never scrolled the tree.
+func TestWorkbenchTreeScrollVerification(t *testing.T) {
+	runWheel := func(t *testing.T, h *harness, p *project, at gfx.Point, steps int) (int, float32) {
+		t.Helper()
+		maxFirst := 0
+		for i := range steps {
+			if err := h.driver.Scroll(gfx.ScrollEvent{X: at.X, Y: at.Y, DeltaY: perfTreeScrollDelta(i), Precise: true}); err != nil {
+				t.Fatal(err)
+			}
+			if first, _ := p.tree.view.Visible(); first > maxFirst {
+				maxFirst = first
+			}
+		}
+		first, _ := p.tree.view.Visible()
+		return maxFirst, float32(first)
+	}
+
+	for _, steps := range []int{1, 2, 199, 200, 201} {
+		t.Run(fmt.Sprintf("scrolled/%d", steps), func(t *testing.T) {
+			h := perfHarness(t)
+			p, _ := perfOpenTree(t, h, 400)
+			row := h.treeRowHit("file00003.txt").Bounds
+			maxFirst, endFirst := runWheel(t, h, p, center(row), steps)
+			if steps >= 199 && endFirst != 0 {
+				t.Fatalf("steps=%d ended at first=%v, want 0 due to overscan/round-trip", steps, endFirst)
+			}
+			if !perfTreeScrolled(p, h, steps, maxFirst, row.Y) {
+				t.Fatalf("steps=%d: perfTreeScrolled = false (maxFirst=%d), want true", steps, maxFirst)
+			}
+		})
+		t.Run(fmt.Sprintf("not_scrolled/%d", steps), func(t *testing.T) {
+			h := perfHarness(t)
+			p, _ := perfOpenTree(t, h, 400)
+			row := h.treeRowHit("file00003.txt").Bounds
+			maxFirst, _ := runWheel(t, h, p, gfx.Point{X: 0, Y: 0}, steps)
+			if perfTreeScrolled(p, h, steps, maxFirst, row.Y) {
+				t.Fatalf("steps=%d: perfTreeScrolled = true (maxFirst=%d), want false when tree did not scroll", steps, maxFirst)
 			}
 		})
 	}
@@ -328,17 +411,17 @@ func perfLogText(n int) string {
 }
 
 // perfRunConsole shows a run in the Run window whose console already holds lines lines.
-func perfRunConsole(b *testing.B, lines int) (*harness, *runEntry, *outputDecoder) {
-	b.Helper()
-	h := perfHarness(b)
-	h.open(b.TempDir())
+func perfRunConsole(t testing.TB, lines int) (*harness, *runEntry, *outputDecoder) {
+	t.Helper()
+	h := perfHarness(t)
+	h.open(t.TempDir())
 	p := h.app.project
 	run := &runEntry{id: "run-1", label: "Serve", running: true, processRunning: true, output: newOutputBuffer(runOutputMaxLines, runOutputBytes)}
 	decoder := newOutputDecoder(h.app.kernel, h.app.outputEncodingPolicy())
 	for run.output.count() < lines {
 		chunk, err := decoder.decode(perfLogText(64 << 10))
 		if err != nil {
-			b.Fatal(err)
+			t.Fatal(err)
 		}
 		run.output.apply(chunk)
 	}
@@ -348,7 +431,7 @@ func perfRunConsole(b *testing.B, lines int) (*harness, *runEntry, *outputDecode
 		h.app.reduceChrome(core.SetChromeOpen(itemRun, true))
 	}
 	h.settle()
-	perfPaint(b, h)
+	perfPaint(t, h)
 	return h, run, decoder
 }
 
@@ -382,25 +465,132 @@ func BenchmarkWorkbenchOutputAppend(b *testing.B) {
 	}
 }
 
+// perfOutputScrollDelta cycles up 100 steps and back down 100 steps so the console keeps moving
+// without resting against either end.
+func perfOutputScrollDelta(step int) float32 {
+	if step%200 >= 100 {
+		return 66
+	}
+	return -66
+}
+
+// perfOutputScrolled verifies that wheel scrolling actually moved the console. A 200-step
+// round trip returns Visible() to startFirst at the end, so tracking the minimum first line
+// seen across steps (and targetLine's Y delta for a single step) distinguishes round-trip
+// scrolling from a wheel that never scrolled at all.
+func perfOutputScrolled(run *runEntry, steps, startFirst, minFirst, targetLine int, startY float32) bool {
+	if steps <= 0 {
+		return true
+	}
+	if minFirst < startFirst {
+		return true
+	}
+	if steps == 1 {
+		first, last := run.console.Visible()
+		endAt, ok := run.console.PointOf(textview.Point{Line: targetLine})
+		return last > first && (!ok || endAt.Y > startY)
+	}
+	return false
+}
+
 // BenchmarkWorkbenchOutputScroll is one wheel step over a console at its line limit and its frame.
 func BenchmarkWorkbenchOutputScroll(b *testing.B) {
 	scale := fmt.Sprintf("%dlines", runOutputMaxLines)
 	b.Run("wheel/"+scale, func(b *testing.B) {
 		h, run, _ := perfRunConsole(b, runOutputMaxLines)
-		at, ok := run.console.PointOf(textview.Point{Line: run.output.start + run.output.count() - 2})
+		targetLine := run.output.start + run.output.count() - 2
+		at, ok := run.console.PointOf(textview.Point{Line: targetLine})
 		if !ok {
 			b.Fatal("the end of the console is not on screen")
 		}
+		startFirst, _ := run.console.Visible()
+		minFirst := startFirst
 		b.ReportAllocs()
 		i := 0
 		for ; b.Loop(); i++ {
-			delta := float32(-66)
-			if i%200 >= 100 {
-				delta = -delta
-			}
-			if err := h.driver.Scroll(gfx.ScrollEvent{X: at.X, Y: at.Y, DeltaY: delta, Precise: true}); err != nil {
+			if err := h.driver.Scroll(gfx.ScrollEvent{X: at.X, Y: at.Y, DeltaY: perfOutputScrollDelta(i), Precise: true}); err != nil {
 				b.Fatal(err)
 			}
+			if first, _ := run.console.Visible(); first < minFirst {
+				minFirst = first
+			}
+		}
+		if !perfOutputScrolled(run, i, startFirst, minFirst, targetLine, at.Y) {
+			b.Fatal("the wheel did not scroll the console")
+		}
+	})
+}
+
+// TestWorkbenchOutputScrollVerification verifies that perfOutputScrolled accepts round-trip
+// wheel runs (including 200 steps that return Visible() to startFirst) and 1-step sub-line
+// scrolls, and rejects runs whose wheel events never scrolled the console.
+func TestWorkbenchOutputScrollVerification(t *testing.T) {
+	runWheel := func(t *testing.T, h *harness, run *runEntry, at gfx.Point, steps int) (int, int, int) {
+		t.Helper()
+		startFirst, _ := run.console.Visible()
+		minFirst := startFirst
+		for i := range steps {
+			if err := h.driver.Scroll(gfx.ScrollEvent{X: at.X, Y: at.Y, DeltaY: perfOutputScrollDelta(i), Precise: true}); err != nil {
+				t.Fatal(err)
+			}
+			if first, _ := run.console.Visible(); first < minFirst {
+				minFirst = first
+			}
+		}
+		endFirst, _ := run.console.Visible()
+		return startFirst, minFirst, endFirst
+	}
+
+	for _, steps := range []int{1, 2, 199, 200, 201} {
+		t.Run(fmt.Sprintf("scrolled/%d", steps), func(t *testing.T) {
+			h, run, _ := perfRunConsole(t, runOutputMaxLines)
+			targetLine := run.output.start + run.output.count() - 2
+			at, ok := run.console.PointOf(textview.Point{Line: targetLine})
+			if !ok {
+				t.Fatal("the end of the console is not on screen")
+			}
+			startFirst, minFirst, endFirst := runWheel(t, h, run, at, steps)
+			if steps == 200 && endFirst != startFirst {
+				t.Fatalf("steps=%d ended at first=%d, want %d after round-trip", steps, endFirst, startFirst)
+			}
+			if steps != 200 && endFirst >= startFirst {
+				t.Fatalf("steps=%d ended at first=%d, want < %d", steps, endFirst, startFirst)
+			}
+			if !perfOutputScrolled(run, steps, startFirst, minFirst, targetLine, at.Y) {
+				t.Fatalf("steps=%d: perfOutputScrolled = false (startFirst=%d minFirst=%d), want true", steps, startFirst, minFirst)
+			}
+		})
+		t.Run(fmt.Sprintf("not_scrolled/%d", steps), func(t *testing.T) {
+			h, run, _ := perfRunConsole(t, runOutputMaxLines)
+			targetLine := run.output.start + run.output.count() - 2
+			at, ok := run.console.PointOf(textview.Point{Line: targetLine})
+			if !ok {
+				t.Fatal("the end of the console is not on screen")
+			}
+			startFirst, minFirst, endFirst := runWheel(t, h, run, gfx.Point{X: 0, Y: 0}, steps)
+			if endFirst != startFirst || minFirst != startFirst {
+				t.Fatalf("steps=%d unexpectedly scrolled console: startFirst=%d minFirst=%d endFirst=%d", steps, startFirst, minFirst, endFirst)
+			}
+			if perfOutputScrolled(run, steps, startFirst, minFirst, targetLine, at.Y) {
+				t.Fatalf("steps=%d: perfOutputScrolled = true (startFirst=%d minFirst=%d), want false when console did not scroll", steps, startFirst, minFirst)
+			}
+		})
+	}
+
+	t.Run("subline/1", func(t *testing.T) {
+		h, run, _ := perfRunConsole(t, runOutputMaxLines)
+		targetLine := run.output.start + run.output.count() - 2
+		at, ok := run.console.PointOf(textview.Point{Line: targetLine})
+		if !ok {
+			t.Fatal("the end of the console is not on screen")
+		}
+		startFirst, _ := run.console.Visible()
+		if err := h.driver.Scroll(gfx.ScrollEvent{X: at.X, Y: at.Y, DeltaY: -1, Precise: true}); err != nil {
+			t.Fatal(err)
+		}
+		endFirst, _ := run.console.Visible()
+		if !perfOutputScrolled(run, 1, startFirst, min(startFirst, endFirst), targetLine, at.Y) {
+			t.Fatalf("1px scroll did not satisfy perfOutputScrolled (startFirst=%d endFirst=%d)", startFirst, endFirst)
 		}
 	})
 }
@@ -430,11 +620,73 @@ func perfAgentConversation(turns int) (*agentConversation, int) {
 	return conversation, len(t.Entries) - 1
 }
 
+const (
+	perfAgentStreamPiece      = "and the tests cover it. "
+	perfAgentStreamResetBytes = 4096
+)
+
+// perfAgentAppendBatch builds the projection delta used to append piece to reply entry at.
+func perfAgentAppendBatch(t testing.TB, at int, piece string) agents.ProjectionBatch {
+	t.Helper()
+	var batch agents.ProjectionBatch
+	template := fmt.Sprintf(`{"Pages":[{"Room":true,"Edits":[{"At":%d,"Append":%q}]}]}`, at, piece)
+	if err := json.Unmarshal([]byte(template), &batch); err != nil {
+		t.Fatal(err)
+	}
+	return batch
+}
+
+// perfAgentStreamTracker verifies every step of BenchmarkWorkbenchAgentStream so periodic
+// resets back to base cannot cause false failures when the iteration count lands on a reset
+// boundary, while still failing if any step drops an append or corrupts the reply prefix.
+type perfAgentStreamTracker struct {
+	base    string
+	prevLen int
+	steps   int
+	resets  int
+	broken  bool
+}
+
+func newPerfAgentStreamTracker(base string) perfAgentStreamTracker {
+	return perfAgentStreamTracker{base: base, prevLen: len(base)}
+}
+
+// step checks that text preserved base and grew since the previous step, and reports whether
+// it crossed the benchmark reset threshold.
+func (s *perfAgentStreamTracker) step(text string) bool {
+	s.steps++
+	if len(text) <= s.prevLen || !strings.HasPrefix(text, s.base) {
+		s.broken = true
+		return false
+	}
+	s.prevLen = len(text)
+	return len(text) > len(s.base)+perfAgentStreamResetBytes
+}
+
+// reset records that the caller restored the reply to base and verifies the reset text.
+func (s *perfAgentStreamTracker) reset(text string) {
+	s.resets++
+	if text != s.base {
+		s.broken = true
+	}
+	s.prevLen = len(text)
+}
+
+// ok reports whether every observed step appended to base without corrupting its prefix.
+func (s *perfAgentStreamTracker) ok(text string) bool {
+	if s.steps <= 0 {
+		return true
+	}
+	if s.broken || !strings.HasPrefix(text, s.base) {
+		return false
+	}
+	return s.resets > 0 || len(text) > len(s.base)
+}
+
 // BenchmarkWorkbenchAgentStream is one piece of a reply arriving and its frame, in a conversation
 // that follows its end: what repeats many times a second while an agent answers. The scale is
 // the number of earlier turns the conversation holds.
 func BenchmarkWorkbenchAgentStream(b *testing.B) {
-	const piece = "and the tests cover it. "
 	for _, scale := range []perfScale{{10, "10turns"}, {400, "400turns"}} {
 		b.Run("delta/"+scale.name, func(b *testing.B) {
 			conversation, last := perfAgentConversation(scale.count)
@@ -442,30 +694,176 @@ func BenchmarkWorkbenchAgentStream(b *testing.B) {
 			v := &h.app.agentsView
 			t := conversation.transcript
 			base := t.Entries[last].Text
-			var batch agents.ProjectionBatch
-			template := fmt.Sprintf(`{"Pages":[{"Room":true,"Edits":[{"At":%d,"Append":%q}]}]}`, last, piece)
-			if err := json.Unmarshal([]byte(template), &batch); err != nil {
-				b.Fatal(err)
-			}
+			batch := perfAgentAppendBatch(b, last, perfAgentStreamPiece)
 			perfPaint(b, h)
 			b.ReportAllocs()
+			tracker := newPerfAgentStreamTracker(base)
 			for b.Loop() {
 				batch.Base = t.Revision
 				batch.Pages[0].Revision = t.Revision + 1
 				applyAgentBatch(v, agents.EventBatch{Projections: map[string]agents.ProjectionBatch{t.Session: batch}}, h.app.now())
 				perfPaint(b, h)
-				if len(t.Entries[last].Text) > len(base)+4096 {
+				if tracker.step(t.Entries[last].Text) {
 					// A reply that grew for the whole run would measure a different text every time.
 					b.StopTimer()
 					t.Entries[last].Text = base
+					tracker.reset(t.Entries[last].Text)
 					b.StartTimer()
 				}
 			}
-			if !strings.HasPrefix(t.Entries[last].Text, base) || len(t.Entries[last].Text) == len(base) && b.N > 1 {
+			if !tracker.ok(t.Entries[last].Text) {
 				b.Fatal("the pieces did not reach the reply")
 			}
 		})
 	}
+}
+
+// TestWorkbenchAgentStreamVerification verifies that perfAgentStreamTracker accepts runs
+// across reset boundaries (1, 170, 171, 172 steps) while rejecting dropped appends and
+// corrupted prefixes before, at, or after a reset.
+func TestWorkbenchAgentStreamVerification(t *testing.T) {
+	setup := func(t *testing.T) (*harness, *agentsState, *agents.Transcript, int, string, agents.ProjectionBatch) {
+		t.Helper()
+		conversation, last := perfAgentConversation(10)
+		h := showAgentConversation(t, conversation)
+		v := &h.app.agentsView
+		tr := conversation.transcript
+		base := tr.Entries[last].Text
+		batch := perfAgentAppendBatch(t, last, perfAgentStreamPiece)
+		perfPaint(t, h)
+		return h, v, tr, last, base, batch
+	}
+	applyStep := func(h *harness, v *agentsState, tr *agents.Transcript, last int, base string, batch agents.ProjectionBatch, tracker *perfAgentStreamTracker) {
+		batch.Base = tr.Revision
+		batch.Pages[0].Revision = tr.Revision + 1
+		applyAgentBatch(v, agents.EventBatch{Projections: map[string]agents.ProjectionBatch{tr.Session: batch}}, h.app.now())
+		perfPaint(h.t, h)
+		if tracker.step(tr.Entries[last].Text) {
+			tr.Entries[last].Text = base
+			tracker.reset(tr.Entries[last].Text)
+		}
+	}
+
+	for _, tc := range []struct {
+		steps      int
+		wantResets int
+		wantTail   int
+	}{
+		{steps: 1, wantResets: 0, wantTail: len(perfAgentStreamPiece)},
+		{steps: 170, wantResets: 0, wantTail: 170 * len(perfAgentStreamPiece)},
+		{steps: 171, wantResets: 1, wantTail: 0},
+		{steps: 172, wantResets: 1, wantTail: len(perfAgentStreamPiece)},
+	} {
+		t.Run(fmt.Sprintf("stream/%d", tc.steps), func(t *testing.T) {
+			h, v, tr, last, base, batch := setup(t)
+			tracker := newPerfAgentStreamTracker(base)
+			for range tc.steps {
+				applyStep(h, v, tr, last, base, batch, &tracker)
+			}
+			if tracker.resets != tc.wantResets {
+				t.Fatalf("steps=%d: resets=%d, want %d", tc.steps, tracker.resets, tc.wantResets)
+			}
+			if got := len(tr.Entries[last].Text) - len(base); got != tc.wantTail {
+				t.Fatalf("steps=%d: tail len=%d, want %d", tc.steps, got, tc.wantTail)
+			}
+			if !tracker.ok(tr.Entries[last].Text) {
+				t.Fatalf("steps=%d: tracker.ok = false, want true", tc.steps)
+			}
+		})
+	}
+
+	t.Run("no_append/1", func(t *testing.T) {
+		h, v, tr, last, base, batch := setup(t)
+		tracker := newPerfAgentStreamTracker(base)
+		batch.Base = tr.Revision + 99
+		batch.Pages[0].Revision = batch.Base + 1
+		applyAgentBatch(v, agents.EventBatch{Projections: map[string]agents.ProjectionBatch{tr.Session: batch}}, h.app.now())
+		perfPaint(t, h)
+		if tracker.step(tr.Entries[last].Text) {
+			t.Fatal("stale batch should not trigger reset")
+		}
+		if tracker.ok(tr.Entries[last].Text) {
+			t.Fatal("tracker.ok = true, want false when no piece was appended")
+		}
+	})
+
+	t.Run("no_append_before_reset/171", func(t *testing.T) {
+		h, v, tr, last, base, batch := setup(t)
+		tracker := newPerfAgentStreamTracker(base)
+		for range 170 {
+			applyStep(h, v, tr, last, base, batch, &tracker)
+		}
+		batch.Base = tr.Revision + 99
+		batch.Pages[0].Revision = batch.Base + 1
+		applyAgentBatch(v, agents.EventBatch{Projections: map[string]agents.ProjectionBatch{tr.Session: batch}}, h.app.now())
+		perfPaint(t, h)
+		if tracker.step(tr.Entries[last].Text) {
+			t.Fatal("stale step 171 should not trigger reset")
+		}
+		if tracker.ok(tr.Entries[last].Text) {
+			t.Fatal("tracker.ok = true, want false when step 171 did not append")
+		}
+	})
+
+	t.Run("no_append_after_reset/172", func(t *testing.T) {
+		h, v, tr, last, base, batch := setup(t)
+		tracker := newPerfAgentStreamTracker(base)
+		for range 171 {
+			applyStep(h, v, tr, last, base, batch, &tracker)
+		}
+		batch.Base = tr.Revision + 99
+		batch.Pages[0].Revision = batch.Base + 1
+		applyAgentBatch(v, agents.EventBatch{Projections: map[string]agents.ProjectionBatch{tr.Session: batch}}, h.app.now())
+		perfPaint(t, h)
+		if tracker.step(tr.Entries[last].Text) {
+			t.Fatal("stale step 172 should not trigger reset")
+		}
+		if tracker.ok(tr.Entries[last].Text) {
+			t.Fatal("tracker.ok = true, want false when post-reset step did not append")
+		}
+	})
+
+	t.Run("prefix_corrupted", func(t *testing.T) {
+		base := "reply-base"
+		// Corrupted before reset threshold even while length grows.
+		tracker := newPerfAgentStreamTracker(base)
+		if tracker.step("corrupted-" + perfAgentStreamPiece) {
+			t.Fatal("corrupted prefix should not trigger reset")
+		}
+		if tracker.ok("corrupted-" + perfAgentStreamPiece) {
+			t.Fatal("tracker.ok = true, want false when prefix was corrupted")
+		}
+
+		// Corrupted right at the reset threshold.
+		tracker = newPerfAgentStreamTracker(base)
+		bigCorrupt := "corrupted-" + strings.Repeat("x", perfAgentStreamResetBytes+100)
+		if tracker.step(bigCorrupt) {
+			t.Fatal("corrupted oversize text should not trigger reset")
+		}
+		if tracker.ok(base) {
+			t.Fatal("tracker.ok = true, want false when an earlier step had a corrupted prefix")
+		}
+
+		// Corrupted after reset (caller restored wrong text).
+		tracker = newPerfAgentStreamTracker(base)
+		oversize := base + strings.Repeat("x", perfAgentStreamResetBytes+1)
+		if !tracker.step(oversize) {
+			t.Fatal("valid oversize step should trigger reset")
+		}
+		tracker.reset("wrong-reset")
+		if tracker.ok(base) {
+			t.Fatal("tracker.ok = true, want false when reset did not restore base")
+		}
+
+		// Corrupted after loop exits even if steps passed.
+		tracker = newPerfAgentStreamTracker(base)
+		if tracker.step(base + perfAgentStreamPiece) {
+			t.Fatal("single piece should not trigger reset")
+		}
+		if tracker.ok("wrong-final") {
+			t.Fatal("tracker.ok = true, want false when final text lacks base prefix")
+		}
+	})
 }
 
 // perfTypeLine is the one-based line BenchmarkWorkbenchType types on.

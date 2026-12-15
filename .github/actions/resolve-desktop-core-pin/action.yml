@@ -1,9 +1,12 @@
 name: Resolve the pinned desktop Core
 description: >-
-  Reads the Lithe-core-rust revision that scripts/desktop/build-desktop-core.sh builds and names the
-  C library of a Linux build environment. Desktop CI, Desktop Core cache, Desktop AutoBuild,
-  Desktop Release and the remote server workflow build their Core cache keys from these outputs, so
-  the keys of one workflow match the keys of another.
+  Reads the Lithe-core-rust revision that scripts/desktop/build-desktop-core.sh builds — the
+  latest commit of the followed branch, PINNED_CORE_REVISION, or the LITHE_CORE_REVISION a run
+  locks to — and names the C library of a Linux build environment. Desktop CI, Desktop Core cache,
+  Desktop AutoBuild, Desktop Release and the remote server workflow build their Core cache keys
+  from these outputs, so the keys of one workflow match the keys of another. The step writes the
+  resolved revision to LITHE_CORE_REVISION, so build-desktop-core.sh and every later step of the
+  job build the commit these outputs name.
 
 inputs:
   linux-glibc:
@@ -15,7 +18,10 @@ inputs:
 
 outputs:
   revision:
-    description: The PINNED_CORE_REVISION commit of scripts/desktop/build-desktop-core.sh.
+    description: >-
+      The Core revision this job builds and names its caches by: LITHE_CORE_REVISION when the
+      run sets one ("pinned" for PINNED_CORE_REVISION), else the latest commit of the followed
+      branch, else PINNED_CORE_REVISION of scripts/desktop/build-desktop-core.sh.
     value: ${{ steps.resolve.outputs.revision }}
   libc:
     description: >-
@@ -29,16 +35,51 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Resolve pinned Core revision
+    - name: Resolve desktop Core revision
       id: resolve
       shell: bash
       env:
         INPUT_LINUX_GLIBC: ${{ inputs.linux-glibc }}
       run: |
-        rev="$(sed -n 's/^PINNED_CORE_REVISION="\([0-9a-f]\{40\}\)"$/\1/p' scripts/desktop/build-desktop-core.sh)"
-        if [[ -z "$rev" ]]; then
+        # Every read below can fail on the command side, and GitHub runs this shell with errexit
+        # and pipefail: an unchecked failure would end the step with no message instead of the
+        # check or the fallback that follows it.
+        pin_rev="$(sed -n 's/^PINNED_CORE_REVISION="\([0-9a-f]\{40\}\)"$/\1/p' scripts/desktop/build-desktop-core.sh 2>/dev/null || true)"
+        if [[ -z "$pin_rev" ]]; then
           printf '%s\n' 'Could not read PINNED_CORE_REVISION from scripts/desktop/build-desktop-core.sh.' >&2
           exit 1
+        fi
+        repo_url="$(sed -n 's/^PINNED_CORE_REPOSITORY="\([^"]*\)"$/\1/p' scripts/desktop/build-desktop-core.sh 2>/dev/null || true)"
+        branch="${LITHE_CORE_BRANCH:-main}"
+        rev=""
+        if [[ -n "${LITHE_CORE_REVISION:-}" ]]; then
+          if [[ "$LITHE_CORE_REVISION" == "pinned" ]]; then
+            rev="$pin_rev"
+          elif [[ "$LITHE_CORE_REVISION" =~ ^[0-9a-f]{40}$ ]]; then
+            rev="$LITHE_CORE_REVISION"
+          else
+            printf 'Invalid LITHE_CORE_REVISION: %s\n' "$LITHE_CORE_REVISION" >&2
+            exit 1
+          fi
+        else
+          case "${LITHE_CORE_PIN:-}" in
+            1|true|TRUE|yes|YES|on|ON)
+              rev="$pin_rev"
+              ;;
+            *)
+              if [[ -n "$repo_url" ]]; then
+                # A failed git ls-remote must fall back to the pin below instead of ending the
+                # step, so the assignment is checked rather than trusted.
+                if ! rev="$(git ls-remote "$repo_url" "refs/heads/$branch" 2>/dev/null | awk 'NR == 1 { print $1 }')"; then
+                  rev=""
+                fi
+              fi
+              if [[ ! "$rev" =~ ^[0-9a-f]{40}$ ]]; then
+                printf 'Warning: could not resolve latest %s from %s; falling back to pinned %s.\n' "$branch" "$repo_url" "$pin_rev" >&2
+                rev="$pin_rev"
+              fi
+              ;;
+          esac
         fi
         libc=''
         if [[ "$RUNNER_OS" == 'Linux' ]]; then
@@ -50,7 +91,7 @@ runs:
             libc="glibc${INPUT_LINUX_GLIBC}-"
           else
             # getconf prints "glibc 2.35".
-            libc="$(getconf GNU_LIBC_VERSION | tr -d ' ')"
+            libc="$(getconf GNU_LIBC_VERSION 2>/dev/null | tr -d ' ' || true)"
             if [[ ! "$libc" =~ ^glibc[0-9]+\.[0-9]+$ ]]; then
               printf 'Could not read the glibc version of this runner: %s\n' "$libc" >&2
               exit 1
@@ -60,3 +101,5 @@ runs:
         fi
         printf 'revision=%s\n' "$rev" >> "$GITHUB_OUTPUT"
         printf 'libc=%s\n' "$libc" >> "$GITHUB_OUTPUT"
+        # Lock subsequent build steps in this job to the exact resolved SHA so cache keys and builds never drift.
+        printf 'LITHE_CORE_REVISION=%s\n' "$rev" >> "$GITHUB_ENV"

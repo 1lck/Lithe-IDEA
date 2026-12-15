@@ -16,9 +16,11 @@ const (
 	// uses; a plugin lists them only when its agent has them. ProviderOpSetModelMenu is the change
 	// Core makes to have the CLI's own model menu follow the shown models: a host never sends it,
 	// and its being listed says the agent's menu follows the switches of ShowModels.
-	ProviderOpSetEffort    = "setEffort"
-	ProviderOpSetSpeed     = "setSpeed"
-	ProviderOpSetModelMenu = "setModelMenu"
+	ProviderOpSetEffort         = "setEffort"
+	ProviderOpSetSpeed          = "setSpeed"
+	ProviderOpSetModelMenu      = "setModelMenu"
+	ProviderOpSetProviderModels = "setProviderModels"
+	ProviderOpSetSetting        = "setSetting"
 )
 
 // Who keeps an agent's list of providers.
@@ -72,6 +74,7 @@ type ProvidersAgent struct {
 	// Presets are the providers the plugin knows its CLI can reach, offered when the user adds
 	// one; empty when the plugin lists none, and then the host has none of its own.
 	Presets          []ProviderPreset  `json:"presets,omitempty"`
+	Settings         []AgentSetting    `json:"settings,omitempty"`
 	Profiles         []ProviderProfile `json:"profiles,omitempty"`
 	Profile          *CurrentProfile   `json:"profile,omitempty"`
 	Account          *ProviderAccount  `json:"account,omitempty"`
@@ -81,12 +84,18 @@ type ProvidersAgent struct {
 	// empty when the plugin lists none, and then the host has no list of its own to offer.
 	// Efforts and Speeds are the reasoning efforts and speeds the CLI offers, Effort and Speed the
 	// ones in use, ModelMenu the models in the CLI's own menu when the plugin reports one.
-	Models    []ListedModel  `json:"models,omitempty"`
-	Efforts   []ModelOption  `json:"efforts,omitempty"`
-	Speeds    []ModelOption  `json:"speeds,omitempty"`
-	Effort    *CurrentOption `json:"effort,omitempty"`
-	Speed     *CurrentOption `json:"speed,omitempty"`
-	ModelMenu []string       `json:"modelMenu,omitempty"`
+	// ActiveGlobalModels are the models of Lithe's global provider list activated for this agent,
+	// as "<providerId>/<modelId>" in activation order; only these join the agent's model list.
+	Models             []ListedModel `json:"models,omitempty"`
+	ActiveGlobalModels []string      `json:"activeGlobalModels,omitempty"`
+	// GlobalEntries maps renamed global IDs to the IDs retained by this agent.
+	GlobalEntries     map[string]string `json:"globalEntries,omitempty"`
+	HideBuiltinModels bool              `json:"hideBuiltinModels,omitempty"`
+	Efforts           []ModelOption     `json:"efforts,omitempty"`
+	Speeds            []ModelOption     `json:"speeds,omitempty"`
+	Effort            *CurrentOption    `json:"effort,omitempty"`
+	Speed             *CurrentOption    `json:"speed,omitempty"`
+	ModelMenu         []string          `json:"modelMenu,omitempty"`
 	// Backup is set when Lithe changed any file of the agent's configuration, through the providers
 	// or the library, and Core keeps them as they were; it is the one agentLibrary.read gives the
 	// same agent.
@@ -247,11 +256,37 @@ type ProviderPreset struct {
 	Kind        string   `json:"kind,omitempty"`
 	BaseURL     string   `json:"baseUrl,omitempty"`
 	Protocol    string   `json:"protocol,omitempty"`
+	Wire        string   `json:"wire,omitempty"`
 	Model       string   `json:"model,omitempty"`
 	KeyVariable string   `json:"keyVariable,omitempty"`
 	KeyOptional bool     `json:"keyOptional,omitempty"`
 	HeaderNames []string `json:"headerNames,omitempty"`
 	KeysURL     string   `json:"keysUrl,omitempty"`
+}
+
+// AgentSettingKind identifies the control kind of a plugin-declared agent-specific setting.
+const (
+	AgentSettingToggle = "toggle"
+	AgentSettingSelect = "select"
+	AgentSettingText   = "text"
+)
+
+// AgentSetting is one agent-specific setting declared by an agent's plugin in litheAgentProviders.
+// Never carries secrets.
+type AgentSetting struct {
+	ID          string        `json:"id"`
+	Label       string        `json:"label"`
+	Description string        `json:"description,omitempty"`
+	Kind        string        `json:"kind"`
+	Value       string        `json:"value,omitempty"`
+	Options     []ModelOption `json:"options,omitempty"`
+	Source      *ValueSource  `json:"source,omitempty"`
+	Editable    *bool         `json:"editable,omitempty"`
+}
+
+// IsEditable reports whether the setting accepts edits (default true when omitted).
+func (s AgentSetting) IsEditable() bool {
+	return s.Editable == nil || *s.Editable
 }
 
 // ProviderProfile is a profile of the CLI: a named model and provider.
@@ -277,6 +312,7 @@ type ProviderTargets struct {
 	// ModelMenu is the file the CLI's own model menu is in, for an agent whose plugin lists
 	// setModelMenu.
 	ModelMenu string `json:"modelMenu,omitempty"`
+	Settings  string `json:"settings,omitempty"`
 }
 
 // ProviderChange is one change of agentProviders.apply, by Op: Provider for addProvider and
@@ -293,6 +329,10 @@ type ProviderTargets struct {
 // Headers, for addProvider and updateProvider of an agent whose plugin saves headers, is the
 // provider's whole list of request headers after the change: nil keeps them all, an empty list
 // removes them all. Like the key, a header's value is never read back.
+//
+// Value, for setSetting, is the setting's new text. It is a pointer so that an emptied text setting
+// still sends "value":"" — Core takes the field as required for that change and refuses a change
+// without it — while the changes that set no text leave it out.
 type ProviderChange struct {
 	Op       string         `json:"op"`
 	Provider *ProviderInput `json:"provider,omitempty"`
@@ -302,9 +342,12 @@ type ProviderChange struct {
 	ID       string         `json:"id,omitempty"`
 	Enabled  *bool          `json:"enabled,omitempty"`
 	Model    string         `json:"model,omitempty"`
-	Name     string         `json:"name,omitempty"`
-	Effort   string         `json:"effort,omitempty"`
-	Speed    string         `json:"speed,omitempty"`
+	// ProviderID on setModel asks Core to stage both changes together.
+	ProviderID string  `json:"providerId,omitempty"`
+	Name       string  `json:"name,omitempty"`
+	Effort     string  `json:"effort,omitempty"`
+	Speed      string  `json:"speed,omitempty"`
+	Value      *string `json:"value,omitempty"`
 }
 
 // String names the change without its key, so that a key never reaches a log through %v.
@@ -503,17 +546,36 @@ func (c *Client) probeProvider(ctx context.Context, command, agent string, probe
 	return out, err
 }
 
+// ShowModelsChange describes a per-agent model-visibility update sent to agentProviders.showModels.
+// Show/Hide operate on the agent's built-in listed models; HideBuiltin toggles visibility of all
+// built-in models for this agent in Lithe's pickers. Global provider models are activated with
+// ActivateGlobalModels instead.
+type ShowModelsChange struct {
+	Show        []string
+	Hide        []string
+	HideBuiltin *bool
+}
+
 // ShowModels shows the listed models show names and hides the ones hide names in Lithe's pickers,
 // and reports whether any was not so already. Core keeps the switches, and has the CLI's own menu
 // follow them when the agent's plugin can. Core refuses a model the plugin does not list, an ID in
 // both lists and a call with neither.
 func (c *Client) ShowModels(ctx context.Context, agent string, show, hide []string) (bool, error) {
+	return c.ChangeModelVisibility(ctx, agent, ShowModelsChange{Show: show, Hide: hide})
+}
+
+// ChangeModelVisibility updates an agent's built-in model visibility switches in Core's
+// models.json, independently from other agents.
+func (c *Client) ChangeModelVisibility(ctx context.Context, agent string, change ShowModelsChange) (bool, error) {
 	params := map[string]any{"agent": agent}
-	if len(show) > 0 {
-		params["show"] = show
+	if len(change.Show) > 0 {
+		params["show"] = change.Show
 	}
-	if len(hide) > 0 {
-		params["hide"] = hide
+	if len(change.Hide) > 0 {
+		params["hide"] = change.Hide
+	}
+	if change.HideBuiltin != nil {
+		params["hideBuiltin"] = *change.HideBuiltin
 	}
 	var out struct {
 		Changed bool `json:"changed"`

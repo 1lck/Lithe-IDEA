@@ -226,7 +226,9 @@ func (a *App) drawSavedFileRow(f *savedFiles, row ui.ListRow) {
 			dir := layer.folders[r.folder].dir
 			a.drawSavedFolderArrow(f, r, dir)
 			ui.Icon(fileicons.ForDirectory(path.Base(dir), a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
-			ui.Text(dir).FontSize(treeFontSize).Color(treelist.Text(a.colors.Dark)).Ellipsis()
+			name := a.sidebarName(row.ID, row.Index == f.selected)
+			name.Style.Color = treelist.Text(a.colors.Dark)
+			sidebarNameSlot().Children(func() { name.Label(dir) })
 		default:
 			file := layer.files[r.file]
 			color := a.fileStatusColor(file.Status)
@@ -234,7 +236,9 @@ func (a *App) drawSavedFileRow(f *savedFiles, row ui.ListRow) {
 			ui.Row().Size(treelist.Disclosure, treelist.Icon).Shrink(0)
 			ui.Text(statusLetter(file.Status)).Mono().FontSize(a.theme.Metrics.FontSizeS).Color(color).Width(logFileStatus).Shrink(0)
 			ui.Icon(fileicons.ForFile(path.Base(file.Path), a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
-			ui.Text(path.Base(file.Path)).FontSize(treeFontSize).Color(color).Ellipsis()
+			name := a.sidebarName(row.ID, row.Index == f.selected)
+			name.Style.Color, name.File = color, true
+			sidebarNameSlot().Children(func() { name.Label(path.Base(file.Path)) })
 		}
 	})
 }

@@ -132,13 +132,19 @@ func (w *window) agentField(agent Agent, spec agentFieldSpec) {
 
 // modelField is the model, typed. Enter, or the check that shows once the text differs from the
 // model the CLI uses, sets it through the Providers page's change; Core's checks of the name are
-// the page's, and a name it refuses marks the field.
+// the page's, and a name it refuses marks the field. An agent whose plugin lists no models keeps
+// this typed field also when compatible global providers exist: the button beside it opens the
+// model picker, so a global model is chosen there while Core still takes any model ID typed here.
 func (w *window) modelField(agent Agent, spec agentFieldSpec, label string) {
 	m := w.model
 	p := &w.pal
-	f := m.agentsUI.field(agent.Key, spec.op)
+	u := &m.agentsUI
+	key := fieldKey(agent.Key, spec.op)
+	f := u.field(agent.Key, spec.op)
+	owner, _ := m.providers.providersAgent(agent.Key)
+	picks := hasCompatibleGlobalModels(owner, m.globalProviders.providers)
 	text := f.showing(spec.value)
-	busy := m.providers.busy(fieldKey(agent.Key, spec.op))
+	busy := m.providers.busy(key)
 	typed := strings.TrimSpace(*text)
 	dirty := typed != spec.value
 	border := p.line
@@ -150,6 +156,7 @@ func (w *window) modelField(agent Agent, spec agentFieldSpec, label string) {
 	if busy {
 		row = row.Opacity(0.6)
 	}
+	var browse ui.Box
 	row.Children(func() {
 		ui.Part("text")
 		field := ui.TextFieldBase(text, label, i18n.Shared(w.lang, "desktop.aiWindow.agents.field.unset")).
@@ -174,7 +181,20 @@ func (w *window) modelField(agent Agent, spec agentFieldSpec, label string) {
 			agentKey, op := agent.Key, spec.op
 			ui.After(func() { f.problem = m.setAgentValue(agentKey, op, typed) })
 		}
+		if picks {
+			tip := i18n.Shared(w.lang, "desktop.aiWindow.models.manage")
+			ui.Part("browse")
+			browse = ui.ButtonBase(tip).Size(19, 19).Shrink(0).Radius(5).Center().Disabled(busy).Tooltip(tip).
+				Hover(ui.Look{}.Background(p.pill)).Focus(w.focusRing())
+			browse.Children(func() { ui.Icon(icons.ChevronDown).Size(12, 12).Color(p.faint) })
+		}
 	})
+	if picks {
+		if browse.Clicked() && u.picking != key {
+			ui.After(func() { u.picking, f.problem = key, "" })
+		}
+		w.modelPickList(browse, agent, owner, spec, f)
+	}
 }
 
 // menuField is the effort, the speed, the provider or the profile, chosen among those the plugin

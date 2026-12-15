@@ -59,8 +59,16 @@ func (w *window) agentDetail(agent Agent, owner agents.ProvidersAgent, reported 
 		if ok {
 			ui.Part("values")
 			w.detailValues(agent, owner, folded)
+			if gp, drifted := globalProviderDrift(owner, m.globalProviders.providers); drifted {
+				ui.Part("globalDrift")
+				w.detailGlobalDrift(agent, owner, gp)
+			}
 		}
-		if ok && modelListed(owner) {
+		if ok && len(owner.Settings) > 0 {
+			ui.Part("agentSettings")
+			w.detailAgentSettings(agent, owner)
+		}
+		if ok && (modelListed(owner) || hasCompatibleGlobalModels(owner, m.globalProviders.providers)) {
 			ui.Part("models")
 			w.detailModels(agent, owner)
 		}
@@ -90,6 +98,12 @@ func (w *window) agentDetail(agent Agent, owner agents.ProvidersAgent, reported 
 					}
 				})
 			})
+		}
+		if owner.Model != nil {
+			if recovery, ok := m.modelCLIRecovery(agent.Key, owner.Model.ID); ok {
+				ui.Part("cli-update")
+				w.modelCLIUpdateRow(recovery)
+			}
 		}
 		// The line that says Lithe changed the agent's files and restores the original, as it is on
 		// the Providers page. Core keeps a backup for any agent whose files Lithe changed, with or

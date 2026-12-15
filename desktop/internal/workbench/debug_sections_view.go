@@ -211,7 +211,10 @@ func (a *App) debugVariableRow(p *project, row gfx.ID, node *debugVarNode) {
 		icon = icons.Braces
 	}
 	ui.Icon(icon).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
-	name := ui.Text(node.name).Shrink(0).FontSize(12.5).Color(treelist.Text(a.colors.Dark)).Weight(gfx.WeightMedium).LabelFor(row)
+	preview := a.sidebarName(row, node == p.debug.vars.selected)
+	preview.Height = debugRowHeight
+	preview.Style = gfx.TextStyle{Size: 12.5, Weight: gfx.WeightMedium, Color: treelist.Text(a.colors.Dark)}
+	name := preview.Label(node.name).LabelFor(row)
 	a.debugVariableMenu(name, p, node)
 	if p.debug.vars.edit.node == node && canEditDebugVariable(&p.debug, node) {
 		a.debugVariableEdit(p)

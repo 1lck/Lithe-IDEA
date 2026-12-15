@@ -123,11 +123,16 @@ func (a *App) sessionConfig() app.Config {
 		if event.Kind == gfx.PointerUp || event.Kind == gfx.PointerMove {
 			a.clearGitGutterDismissed()
 		}
+		resumeName := false
+		if event.Kind == gfx.PointerMove && a.sidebarPreview.scrolled {
+			a.sidebarPreview.scrolled = false
+			resumeName = true
+		}
 		a.hoverTrackPointer(event)
 		a.trackEditorActionHover(event)
 		cleared := a.trackLinkHoverPointer(event)
 		result := pointer(event)
-		result.Repaint = result.Repaint || cleared
+		result.Repaint = result.Repaint || cleared || resumeName
 		return result
 	}
 	wheel := config.OnScroll
@@ -135,7 +140,12 @@ func (a *App) sessionConfig() app.Config {
 		if a.focusedDocument(event.Target) == nil && a.focusedTerminal(event.Target) == nil {
 			verticalWheel(&event)
 		}
-		return wheel(event)
+		result := wheel(event)
+		if !a.sidebarPreview.scrolled && pointInRect(a.sidebarPreview.active, event.X, event.Y) {
+			a.sidebarPreview.scrolled = true
+			result.Repaint = true
+		}
+		return result
 	}
 	paint := config.Paint
 	config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {

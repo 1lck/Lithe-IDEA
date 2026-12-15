@@ -483,6 +483,9 @@ type settings struct {
 	// HideProjectColors leaves the open project's color out of the window's chrome; it
 	// shows by default (project_gradient.go).
 	HideProjectColors bool `json:"hideProjectColors,omitempty"`
+	TreeNameLimit     int  `json:"treeNameLimit,omitempty"`
+	// An absent key uses the default animation; an explicit zero reveals instantly.
+	TreeNameDurationMS *int `json:"treeNameDurationMS,omitempty"`
 	// InlineGitBlame shows the blame of the caret line after its text; off by default.
 	InlineGitBlame bool `json:"inlineGitBlame,omitempty"`
 	// HideChangeLists lists the Commit window's changes flat, without the local ChangeLists; the
@@ -631,6 +634,9 @@ type settings struct {
 	// means the check is on, so installing a plugin that knows its CLI's newest version needs
 	// no setting.
 	AgentVersionCheckOff bool `json:"agentVersionCheckOff,omitempty"`
+	// ProviderKeyStorage selects where Lithe keeps global AI provider API keys: "file" (default,
+	// owner-only file in application data) or "keychain" (system keychain).
+	ProviderKeyStorage string `json:"providerKeyStorage,omitempty"`
 }
 
 const (
@@ -909,6 +915,9 @@ type App struct {
 	// own thread, which asks on opening the Agents page. Every tab shares the first workbench's,
 	// since they share the window, so a choice made in any tab reaches it.
 	agentVersionCheckOff *atomic.Bool
+	// providerKeys stores global AI provider API keys in either Lithe's owner-only local file or
+	// the platform keychain; every tab shares the first workbench's store with the AI window.
+	providerKeys *credentials.ProviderKeyStore
 
 	settingsSubscription *settingsSubscription
 	settingsPublication  *editorPreferencesPublication
@@ -1072,6 +1081,8 @@ type App struct {
 	drag                 dragState
 	title                titleState
 	layout               layoutState
+	// One pointer can reveal at most one sidebar row in this window.
+	sidebarPreview sidebarPreviewState
 	// layoutMemory keeps the sizes, tabs and tree states the user arranged (layout_memory.go).
 	layoutMemory layoutMemory
 	logView      logView
@@ -1230,9 +1241,17 @@ func New(options Options) *App {
 	a.gitExecutable.Store(&gitExecutable)
 	if options.first != nil {
 		a.agentVersionCheckOff = options.first.agentVersionCheckOff
+		a.providerKeys = options.first.providerKeys
 	} else {
 		a.agentVersionCheckOff = new(atomic.Bool)
 		a.agentVersionCheckOff.Store(a.settings.AgentVersionCheckOff)
+		if dir, err := a.agentDataDirectory("agent-library"); err == nil {
+			a.providerKeys = credentials.NewProviderKeyStore(
+				filepath.Join(dir, "ai-provider-keys.json"),
+				nil,
+				a.settings.ProviderKeyStorage,
+			)
+		}
 	}
 	// A value of a shape this version cannot take leaves only its own setting on the default;
 	// the rest loaded. It is logged below with the failures, and the notice tells it is kept.
@@ -1332,6 +1351,16 @@ func New(options Options) *App {
 		} else {
 			a.noticeUnreadableSettings()
 		}
+	}
+	if a.providerKeys != nil {
+		// The saved mode is known now: finish a key storage switch an interruption left behind.
+		store := a.providerKeys
+		a.background(nil, pluginStateTimeout, func(ctx context.Context) func(*App) {
+			if err := store.Resume(ctx); err != nil {
+				return func(a *App) { a.backgroundFailed("provider_key_storage_resume", err) }
+			}
+			return nil
+		})
 	}
 	return a
 }

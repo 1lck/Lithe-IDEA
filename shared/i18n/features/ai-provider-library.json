@@ -1,0 +1,1088 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.agents.settings.providerKeyStorageTitle",
+      "description": "Settings card title for where Lithe stores AI provider API keys",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.settings.providerKeyStorageHelp",
+      "description": "Info tooltip explaining Lithe local file vs system keychain storage and automatic key migration",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.settings.providerKeyStorageLabel",
+      "description": "Row label for the provider key storage mode selector",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.settings.providerKeyStorageFile",
+      "description": "Option label for storing AI provider keys in Lithe's owner-only local file",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.settings.providerKeyStorageKeychain",
+      "description": "Option label for storing AI provider keys in the operating system keychain",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.intro",
+      "description": "Introductory note on the global AI providers page",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.empty",
+      "description": "Empty state heading when no global AI providers are configured",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.emptyText",
+      "description": "Empty state explanation inviting the user to add a custom provider or import from agents",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.search",
+      "description": "Placeholder for the global providers search box",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.addCustom",
+      "description": "Button that opens the dialog to add a custom global provider",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.importAction",
+      "description": "Button that opens the dialog to import providers from installed agents",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.modelsCount",
+      "description": "Number of models on a global provider row",
+      "platforms": ["desktop"],
+      "parameters": { "count": "integer" }
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.keysCount",
+      "description": "Number of keys shown on a global provider row with multiple accounts",
+      "platforms": ["desktop"],
+      "parameters": { "count": "integer" }
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.noKey",
+      "description": "Status label when a global provider has no saved API key",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.disabledBadge",
+      "description": "Badge shown on a disabled global provider row",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.subscriptionBadge",
+      "description": "Badge shown on a read-only agent login/subscription row",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.subscriptionSubtitle",
+      "description": "Subtitle on a read-only agent login row showing the logged-in account and agent name",
+      "platforms": ["desktop"],
+      "parameters": { "account": "string", "agent": "string" }
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.disabledFold",
+      "description": "Collapsible heading for disabled global providers",
+      "platforms": ["desktop"],
+      "parameters": { "count": "integer" }
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.editProvider",
+      "description": "Tooltip for opening a global provider's edit modal",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.addAction",
+      "description": "Primary confirm button label when adding a new custom global provider",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.addTitle",
+      "description": "Dialog title when adding a new custom global provider",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.editTitle",
+      "description": "Dialog title when editing an existing global provider",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.field.name",
+      "description": "Field label for the provider display name",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.field.namePlaceholder",
+      "description": "Placeholder example for the provider display name",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.field.id",
+      "description": "Field label for the provider identifier",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.field.idPlaceholder",
+      "description": "Placeholder for the provider identifier",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.field.idHelp",
+      "description": "Info tooltip explaining how the provider identifier is used",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.field.baseUrl",
+      "description": "Field label for the provider base URL and protocol selector",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.field.baseUrlPlaceholder",
+      "description": "Placeholder for the provider base URL input",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.protocol.chat",
+      "description": "Segmented button label for OpenAI Chat Completions protocol",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.protocol.responses",
+      "description": "Segmented button label for OpenAI Responses protocol",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.protocol.anthropic",
+      "description": "Segmented button label for Anthropic Messages protocol",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.protocol.gemini",
+      "description": "Segmented button label for Google Gemini generateContent protocol",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.protocol.shortChat",
+      "description": "Short protocol label in detection rows and model chips for Chat Completions",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.protocol.shortResponses",
+      "description": "Short protocol label in detection rows and model chips for Responses",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.protocol.shortAnthropic",
+      "description": "Short protocol label in detection rows and model chips for Anthropic",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.protocol.shortGemini",
+      "description": "Short protocol label in detection rows and model chips for Gemini",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.protocol.all",
+      "description": "Account protocol selector option meaning the key applies to every protocol",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.detectProtocol",
+      "description": "Button that probes all four wire protocols against the entered base URL",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.detectProtocolHelp",
+      "description": "Info tooltip explaining that protocol detection sends network requests to the entered URL",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.detecting",
+      "description": "Label while protocol detection is running",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.trialModel",
+      "description": "Accessible label for the trial model input",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.trialModelPlaceholder",
+      "description": "Placeholder for the trial model input used by protocol detection and tests",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.testSelectedModels",
+      "description": "Button that tests each selected model on the provider one by one",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.useDetected",
+      "description": "Button that adopts the working protocol and endpoints from detection results",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.needsModel",
+      "description": "Detection status when a protocol requires a trial model ID to test",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.noActiveKey",
+      "description": "Detection status when no active API key is configured for that protocol",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.okDuration",
+      "description": "Successful probe status with latency text",
+      "platforms": ["desktop"],
+      "parameters": { "duration": "string" }
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.accounts",
+      "description": "Field label for the accounts/keys section in edit mode",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.apiKey",
+      "description": "Field label for the API key input when adding a new provider",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.apiKeyPlaceholder",
+      "description": "Placeholder for pasting an API key",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.showKey",
+      "description": "Toggle button to reveal a key in plain text",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.hideKey",
+      "description": "Toggle button to mask a revealed key",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.copyKey",
+      "description": "Button that copies an API key to the clipboard",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.copied",
+      "description": "Short confirmation label after copying a key",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.activeBadge",
+      "description": "Badge marking the currently active account on a provider",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.useAccount",
+      "description": "Action to make an account the active one",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.addAccount",
+      "description": "Button that adds another API key account to the provider",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.accountLabelPlaceholder",
+      "description": "Placeholder for an optional account label",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.editKey",
+      "description": "Tooltip for editing an account's API key",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.removeAccount",
+      "description": "Tooltip for removing an account from the provider",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.icon",
+      "description": "Field label for the provider icon selector",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.chooseImage",
+      "description": "Button to choose a local image file as the provider icon",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.fetchIcon",
+      "description": "Button to fetch the provider's site icon over the network",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.fetchIconHelp",
+      "description": "Info tooltip explaining that fetching an icon sends an HTTP request to the provider's website",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.fetchingIcon",
+      "description": "Button label while fetching an icon over the network",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.builtinIcon",
+      "description": "Button to pick one of Lithe's built-in generic icons",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.defaultIcon",
+      "description": "Button to reset the provider icon to default",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.iconFetchFailed",
+      "description": "Error shown when no supported raster icon could be fetched from the provider site",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.iconInvalidFile",
+      "description": "Error shown when a selected local image file is unsupported or larger than 256 KiB",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.models",
+      "description": "Field label for the models section",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.modelsPlaceholder",
+      "description": "Placeholder for comma-separated model IDs when adding a new provider",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.filterAll",
+      "description": "Model filter segment showing all models on the provider",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.filterSelected",
+      "description": "Model filter segment showing only selected models",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.filterLatest",
+      "description": "Model filter segment showing the newest model of each family",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.selectAll",
+      "description": "Bulk action to select all visible models",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.selectNone",
+      "description": "Bulk action to deselect all visible models",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.selectAvailable",
+      "description": "Bulk action to select only models whose latest test succeeded",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.addModelPlaceholder",
+      "description": "Placeholder for adding one model ID to the provider",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.addModel",
+      "description": "Button to append the typed model ID",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.fetchModels",
+      "description": "Button to fetch the model list from the provider",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.refetchModels",
+      "description": "Button to re-fetch the model list from the provider",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.testModels",
+      "description": "Button to test the selected or trial models",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.clearModels",
+      "description": "Button to clear the provider's model list",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.showRemaining",
+      "description": "Button expanding the remaining model chips",
+      "platforms": ["desktop"],
+      "parameters": { "count": "integer" }
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.hideRemaining",
+      "description": "Button collapsing extra model chips",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.testingModels",
+      "description": "Status while models are being tested",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.modelsSummary",
+      "description": "Summary banner after testing multiple models",
+      "platforms": ["desktop"],
+      "parameters": { "working": "integer", "total": "integer" }
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.allModelsAvailable",
+      "description": "Summary banner when every tested model succeeded",
+      "platforms": ["desktop"],
+      "parameters": { "count": "integer" }
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.advanced",
+      "description": "Fold toggle heading for advanced settings (ID, certificate, fetch toggle)",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.moreEndpoints",
+      "description": "Fold toggle heading for per-protocol endpoint overrides",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.certificate",
+      "description": "Field label for the TLS verification setting",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.skipTlsVerify",
+      "description": "Checkbox label to skip TLS certificate verification for this provider",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.skipTlsVerifyHelp",
+      "description": "Info tooltip warning to only disable TLS verification on trusted networks",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.fetchModelsToggle",
+      "description": "Checkbox label controlling whether fetching replaces the model list",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.fetchModelsToggleHelp",
+      "description": "Info tooltip explaining the fetch model list checkbox",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.remove",
+      "description": "Footer button to remove the edited global provider",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.duplicate",
+      "description": "Footer button to duplicate the edited global provider",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.confirmRemoveTitle",
+      "description": "Confirmation dialog title before deleting a global provider",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.confirmRemoveText",
+      "description": "Confirmation dialog body before deleting a global provider and its keys",
+      "platforms": ["desktop"],
+      "parameters": { "name": "string" }
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.importTitle",
+      "description": "Modal title for importing existing CLI providers from installed agents",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.importNone",
+      "description": "Empty state in the import modal when no custom agent providers are found",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.importButton",
+      "description": "Row button to import one provider from an agent into Lithe's global list",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.importedBadge",
+      "description": "Badge shown on an agent provider that is already imported into the global list",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.problem.nameRequired",
+      "description": "Validation error when the provider name is empty",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.problem.urlInvalid",
+      "description": "Validation error when the provider base URL is missing or invalid",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.problem.idInvalid",
+      "description": "Validation error when the provider ID contains disallowed characters",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.problem.duplicateId",
+      "description": "Validation error when another provider already uses the ID",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.problem.modelRequired",
+      "description": "Validation error when testing models with no model selected or entered",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.problem.keyTooLarge",
+      "description": "Validation error when the pasted API key is larger than the secret store can hold",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.problem.endpointRequired",
+      "description": "Validation error when testing a model whose protocol has no endpoint of its own",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.probe.unauthorized",
+      "description": "Short probe failure label for HTTP 401/403",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.probe.notFound",
+      "description": "Short probe failure label for HTTP 404",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.probe.rateLimited",
+      "description": "Short probe failure label for HTTP 429",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.probe.requestRejected",
+      "description": "Short probe failure label for other HTTP 4xx responses",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.probe.serverError",
+      "description": "Short probe failure label for HTTP 5xx responses",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.probe.redirected",
+      "description": "Short probe failure label for HTTP 3xx redirects",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.probe.invalidResponse",
+      "description": "Short probe failure label when a 2xx response does not match the protocol",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.probe.responseTooLarge",
+      "description": "Short probe failure label when the response exceeded Core's byte cap",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.probe.timeout",
+      "description": "Short probe failure label when the request timed out",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.probe.dnsFailed",
+      "description": "Short probe failure label when host DNS resolution failed",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.probe.connectFailed",
+      "description": "Short probe failure label when TCP connection failed",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.probe.tlsFailed",
+      "description": "Short probe failure label when TLS certificate validation failed",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.onlySelectedModels",
+      "description": "Checkbox label in the Agent model picker to show only models ticked on global providers",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.globalTag",
+      "description": "Tag shown beside a global custom provider heading in the Agent model picker",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.driftWarning",
+      "description": "Warning shown on the Agent detail panel when the CLI's configured endpoint differs from Lithe's global provider list",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.syncFromLibrary",
+      "description": "Button to re-sync the agent's CLI provider configuration from Lithe's global provider list",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.agentSettingsTitle",
+      "description": "Section label in Agent details for plugin-declared agent-specific settings",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.error.incompatibleProtocol",
+      "description": "Error when an agent declares no preset compatible with the selected global provider's wire protocol",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.error.unknownSetting",
+      "description": "Error when an edited agent-specific setting ID is no longer reported by the plugin",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.allProviders",
+      "description": "Left navigation entry showing models across all compatible providers",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.byProvider",
+      "description": "Agent model list: By provider",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.byVendor",
+      "description": "Agent model list: By vendor",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.allVendors",
+      "description": "Agent model list: All vendors",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.unknownVendor",
+      "description": "Agent model list: Unspecified vendor",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.routing",
+      "description": "Agent model list: Routing group",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.sort",
+      "description": "Agent model list: Sort",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.includeSelected",
+      "description": "Agent model list: Include models selected by providers",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.previewHint",
+      "description": "Agent model list: These filters only change this view. Check a row to activate it for this agent. Provider selections are not activated automatically.",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.foldGroup",
+      "description": "Agent model list: Expand or collapse {name}",
+      "platforms": ["desktop"],
+      "parameters": {"name": "string"}
+    },
+    {
+      "id": "desktop.aiWindow.models.filterAll",
+      "description": "Segmented filter option showing both shown and hidden models",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.filterShown",
+      "description": "Segmented filter option showing only visible models",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.hideAll",
+      "description": "Action hiding all models in the current provider scope for this agent",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.showBuiltin",
+      "description": "Toggle controlling whether this agent's built-in models appear in its model list",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.curate",
+      "description": "Compact button in agent details opening the two-pane model list curator",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.hiddenCount",
+      "description": "Compact count of models hidden for this agent",
+      "platforms": ["desktop"],
+      "parameters": { "count": "integer" }
+    },
+    {
+      "id": "desktop.aiWindow.models.toggleProvider",
+      "description": "Accessible checkbox label toggling every model of one provider for this agent",
+      "platforms": ["desktop"],
+      "parameters": { "provider": "string" }
+    },
+    {
+      "id": "desktop.aiWindow.models.toggleAllProviders",
+      "description": "Accessible checkbox label toggling every model across all providers for this agent",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.perAgentScopeHint",
+      "description": "Subtitle explaining that hiding models only affects this agent and not others",
+      "platforms": ["desktop"],
+      "parameters": { "agent": "string" }
+    },
+    {
+      "id": "desktop.aiWindow.models.tableModel",
+      "description": "Table column header for the model name",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.tableProvider",
+      "description": "Table column header for the provider name",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.models.tableContext",
+      "description": "Table column header for the model context window",
+      "platforms": ["desktop"]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.agents.settings.providerKeyStorageTitle": "AI provider key storage",
+      "desktop.agents.settings.providerKeyStorageHelp": "Choose where Lithe stores API keys for global AI providers. The local file is owner-only in Lithe's application data directory; System keychain uses macOS Keychain, Windows Credential Manager or Linux Secret Service. Switching automatically moves existing keys before removing the old copies.",
+      "desktop.agents.settings.providerKeyStorageLabel": "Storage location",
+      "desktop.agents.settings.providerKeyStorageFile": "Lithe local file (owner-only)",
+      "desktop.agents.settings.providerKeyStorageKeychain": "System keychain",
+      "desktop.aiWindow.globalProviders.intro": "Configure reusable custom AI providers once with endpoints, keys and models. Which model an agent uses is chosen separately on the Agents page.",
+      "desktop.aiWindow.globalProviders.empty": "No custom providers yet",
+      "desktop.aiWindow.globalProviders.emptyText": "Add a custom provider with your endpoint and API key, or import existing providers from installed agents.",
+      "desktop.aiWindow.globalProviders.search": "Search providers",
+      "desktop.aiWindow.globalProviders.addCustom": "Custom provider",
+      "desktop.aiWindow.globalProviders.importAction": "Import…",
+      "desktop.aiWindow.globalProviders.modelsCount": "Models: {count}",
+      "desktop.aiWindow.globalProviders.keysCount": "Keys: {count}",
+      "desktop.aiWindow.globalProviders.noKey": "No key",
+      "desktop.aiWindow.globalProviders.disabledBadge": "Disabled",
+      "desktop.aiWindow.globalProviders.subscriptionBadge": "Subscription",
+      "desktop.aiWindow.globalProviders.subscriptionSubtitle": "Signed in as {account} · {agent}",
+      "desktop.aiWindow.globalProviders.disabledFold": "Disabled providers ({count})",
+      "desktop.aiWindow.globalProviders.editProvider": "Edit provider",
+      "desktop.aiWindow.globalProviders.addAction": "Add",
+      "desktop.aiWindow.globalProviders.addTitle": "Custom provider",
+      "desktop.aiWindow.globalProviders.editTitle": "Edit provider",
+      "desktop.aiWindow.globalProviders.field.name": "Name",
+      "desktop.aiWindow.globalProviders.field.namePlaceholder": "e.g. My Relay",
+      "desktop.aiWindow.globalProviders.field.id": "ID",
+      "desktop.aiWindow.globalProviders.field.idPlaceholder": "my-relay",
+      "desktop.aiWindow.globalProviders.field.idHelp": "Unique identifier (ASCII letters, digits, -, _ and .). Leave blank when adding to derive from the name.",
+      "desktop.aiWindow.globalProviders.field.baseUrl": "Base URL",
+      "desktop.aiWindow.globalProviders.field.baseUrlPlaceholder": "https://…/v1",
+      "desktop.aiWindow.globalProviders.protocol.chat": "OpenAI Compatible",
+      "desktop.aiWindow.globalProviders.protocol.responses": "OpenAI Responses",
+      "desktop.aiWindow.globalProviders.protocol.anthropic": "Anthropic Compatible",
+      "desktop.aiWindow.globalProviders.protocol.gemini": "Gemini Compatible",
+      "desktop.aiWindow.globalProviders.protocol.shortChat": "OpenAI",
+      "desktop.aiWindow.globalProviders.protocol.shortResponses": "Responses",
+      "desktop.aiWindow.globalProviders.protocol.shortAnthropic": "Anthropic",
+      "desktop.aiWindow.globalProviders.protocol.shortGemini": "Gemini",
+      "desktop.aiWindow.globalProviders.protocol.all": "All protocols",
+      "desktop.aiWindow.globalProviders.detectProtocol": "Detect protocol",
+      "desktop.aiWindow.globalProviders.detectProtocolHelp": "Sends probe requests over the network to test which of the four base protocols this address supports.",
+      "desktop.aiWindow.globalProviders.detecting": "Detecting…",
+      "desktop.aiWindow.globalProviders.trialModel": "Trial model",
+      "desktop.aiWindow.globalProviders.trialModelPlaceholder": "Trial model; leave blank to pick from the model list",
+      "desktop.aiWindow.globalProviders.testSelectedModels": "Test selected models",
+      "desktop.aiWindow.globalProviders.useDetected": "Use detected result",
+      "desktop.aiWindow.globalProviders.needsModel": "Enter a trial model to test",
+      "desktop.aiWindow.globalProviders.noActiveKey": "No active key for this address",
+      "desktop.aiWindow.globalProviders.okDuration": "OK · {duration}",
+      "desktop.aiWindow.globalProviders.accounts": "Accounts",
+      "desktop.aiWindow.globalProviders.apiKey": "API Key",
+      "desktop.aiWindow.globalProviders.apiKeyPlaceholder": "Paste API key",
+      "desktop.aiWindow.globalProviders.showKey": "Show",
+      "desktop.aiWindow.globalProviders.hideKey": "Hide",
+      "desktop.aiWindow.globalProviders.copyKey": "Copy",
+      "desktop.aiWindow.globalProviders.copied": "Copied",
+      "desktop.aiWindow.globalProviders.activeBadge": "Active",
+      "desktop.aiWindow.globalProviders.useAccount": "Use",
+      "desktop.aiWindow.globalProviders.addAccount": "Add another key",
+      "desktop.aiWindow.globalProviders.accountLabelPlaceholder": "Label (optional)",
+      "desktop.aiWindow.globalProviders.editKey": "Edit key",
+      "desktop.aiWindow.globalProviders.removeAccount": "Remove key",
+      "desktop.aiWindow.globalProviders.icon": "Icon",
+      "desktop.aiWindow.globalProviders.chooseImage": "Choose image…",
+      "desktop.aiWindow.globalProviders.fetchIcon": "Fetch icon",
+      "desktop.aiWindow.globalProviders.fetchIconHelp": "Sends an HTTP request to the provider's site to download its favicon or touch icon.",
+      "desktop.aiWindow.globalProviders.fetchingIcon": "Fetching…",
+      "desktop.aiWindow.globalProviders.builtinIcon": "Built-in icon",
+      "desktop.aiWindow.globalProviders.defaultIcon": "Default",
+      "desktop.aiWindow.globalProviders.iconFetchFailed": "Could not fetch a supported icon from this site.",
+      "desktop.aiWindow.globalProviders.iconInvalidFile": "Choose a PNG, JPEG, ICO, WebP or GIF image up to 256 KiB.",
+      "desktop.aiWindow.globalProviders.models": "Models",
+      "desktop.aiWindow.globalProviders.modelsPlaceholder": "Model IDs, comma-separated, e.g. gpt-5, claude-sonnet-4-5",
+      "desktop.aiWindow.globalProviders.filterAll": "Provider list",
+      "desktop.aiWindow.globalProviders.filterSelected": "Selected only",
+      "desktop.aiWindow.globalProviders.filterLatest": "Latest per family",
+      "desktop.aiWindow.globalProviders.selectAll": "Select all",
+      "desktop.aiWindow.globalProviders.selectNone": "Select none",
+      "desktop.aiWindow.globalProviders.selectAvailable": "Select working",
+      "desktop.aiWindow.globalProviders.addModelPlaceholder": "Add model ID…",
+      "desktop.aiWindow.globalProviders.addModel": "Add model",
+      "desktop.aiWindow.globalProviders.fetchModels": "Fetch models",
+      "desktop.aiWindow.globalProviders.refetchModels": "Refetch models",
+      "desktop.aiWindow.globalProviders.testModels": "Test models",
+      "desktop.aiWindow.globalProviders.clearModels": "Clear",
+      "desktop.aiWindow.globalProviders.showRemaining": "Show remaining ({count})",
+      "desktop.aiWindow.globalProviders.hideRemaining": "Collapse",
+      "desktop.aiWindow.globalProviders.testingModels": "Testing models…",
+      "desktop.aiWindow.globalProviders.modelsSummary": "Working models: {working}/{total}",
+      "desktop.aiWindow.globalProviders.allModelsAvailable": "All working · Models: {count}",
+      "desktop.aiWindow.globalProviders.advanced": "Advanced",
+      "desktop.aiWindow.globalProviders.moreEndpoints": "More endpoints",
+      "desktop.aiWindow.globalProviders.certificate": "Certificate",
+      "desktop.aiWindow.globalProviders.skipTlsVerify": "Do not verify certificate",
+      "desktop.aiWindow.globalProviders.skipTlsVerifyHelp": "Skips TLS certificate verification for requests to this provider. Enable only on trusted networks.",
+      "desktop.aiWindow.globalProviders.fetchModelsToggle": "Fetch model list",
+      "desktop.aiWindow.globalProviders.fetchModelsToggleHelp": "When enabled, refreshing models replaces the list with what the provider reports.",
+      "desktop.aiWindow.globalProviders.remove": "Remove",
+      "desktop.aiWindow.globalProviders.duplicate": "Duplicate",
+      "desktop.aiWindow.globalProviders.confirmRemoveTitle": "Remove provider",
+      "desktop.aiWindow.globalProviders.confirmRemoveText": "Remove \"{name}\" and its saved keys from Lithe?",
+      "desktop.aiWindow.globalProviders.importTitle": "Import from agents",
+      "desktop.aiWindow.globalProviders.importNone": "No custom providers were found in installed agents.",
+      "desktop.aiWindow.globalProviders.importButton": "Import",
+      "desktop.aiWindow.globalProviders.importedBadge": "Imported",
+      "desktop.aiWindow.globalProviders.problem.nameRequired": "Enter a provider name.",
+      "desktop.aiWindow.globalProviders.problem.urlInvalid": "Enter a valid http:// or https:// base URL without credentials, query or fragment.",
+      "desktop.aiWindow.globalProviders.problem.idInvalid": "ID must use 1–128 ASCII letters, digits, -, _ or .",
+      "desktop.aiWindow.globalProviders.problem.duplicateId": "Another provider already uses that ID.",
+      "desktop.aiWindow.globalProviders.problem.modelRequired": "Select at least one model or enter a trial model first.",
+      "desktop.aiWindow.globalProviders.problem.keyTooLarge": "The API key is longer than Lithe can store. Paste the key the provider issued.",
+      "desktop.aiWindow.globalProviders.problem.endpointRequired": "Enter the endpoint for this model's protocol before testing it.",
+      "desktop.aiWindow.globalProviders.probe.unauthorized": "Unauthorized",
+      "desktop.aiWindow.globalProviders.probe.notFound": "Not found",
+      "desktop.aiWindow.globalProviders.probe.rateLimited": "Rate limited",
+      "desktop.aiWindow.globalProviders.probe.requestRejected": "Request rejected",
+      "desktop.aiWindow.globalProviders.probe.serverError": "Server error",
+      "desktop.aiWindow.globalProviders.probe.redirected": "Redirected",
+      "desktop.aiWindow.globalProviders.probe.invalidResponse": "Invalid response",
+      "desktop.aiWindow.globalProviders.probe.responseTooLarge": "Response too large",
+      "desktop.aiWindow.globalProviders.probe.timeout": "Timed out",
+      "desktop.aiWindow.globalProviders.probe.dnsFailed": "DNS failed",
+      "desktop.aiWindow.globalProviders.probe.connectFailed": "Connection failed",
+      "desktop.aiWindow.globalProviders.probe.tlsFailed": "TLS certificate error",
+      "desktop.aiWindow.globalProviders.onlySelectedModels": "Only show my selected models",
+      "desktop.aiWindow.globalProviders.globalTag": "Global",
+      "desktop.aiWindow.globalProviders.driftWarning": "CLI endpoint differs from Lithe's global provider list",
+      "desktop.aiWindow.globalProviders.syncFromLibrary": "Sync from library",
+      "desktop.aiWindow.globalProviders.agentSettingsTitle": "Agent settings",
+      "desktop.aiWindow.globalProviders.error.incompatibleProtocol": "This agent does not support the provider's wire protocol.",
+      "desktop.aiWindow.globalProviders.error.unknownSetting": "That agent setting is no longer available.",
+      "desktop.aiWindow.models.allProviders": "All providers",
+      "desktop.aiWindow.models.byProvider": "By provider",
+      "desktop.aiWindow.models.byVendor": "By vendor",
+      "desktop.aiWindow.models.allVendors": "All vendors",
+      "desktop.aiWindow.models.unknownVendor": "Unspecified vendor",
+      "desktop.aiWindow.models.routing": "Routing group",
+      "desktop.aiWindow.models.sort": "Sort",
+      "desktop.aiWindow.models.includeSelected": "Include models selected by providers",
+      "desktop.aiWindow.models.previewHint": "These filters only change this view. Check a row to activate it for this agent. Provider selections are not activated automatically.",
+      "desktop.aiWindow.models.foldGroup": "Expand or collapse {name}",
+      "desktop.aiWindow.models.filterAll": "All",
+      "desktop.aiWindow.models.filterShown": "Shown",
+      "desktop.aiWindow.models.hideAll": "Hide all",
+      "desktop.aiWindow.models.showBuiltin": "Show built-in models",
+      "desktop.aiWindow.models.curate": "Select",
+      "desktop.aiWindow.models.hiddenCount": "Hidden: {count}",
+      "desktop.aiWindow.models.toggleProvider": "Show all models of {provider}",
+      "desktop.aiWindow.models.toggleAllProviders": "Show all models of every provider",
+      "desktop.aiWindow.models.perAgentScopeHint": "Hidden models will not appear in {agent}'s model list; other agents are unaffected.",
+      "desktop.aiWindow.models.tableModel": "Model",
+      "desktop.aiWindow.models.tableProvider": "Provider",
+      "desktop.aiWindow.models.tableContext": "Context"
+    },
+    "zh-CN": {
+      "desktop.agents.settings.providerKeyStorageTitle": "AI 供应商密钥存储",
+      "desktop.agents.settings.providerKeyStorageHelp": "选择 Lithe 保存全局 AI 供应商 API 密钥的位置。本地保存将密钥写入应用数据目录的仅所有者可读文件；系统钥匙串使用 macOS 钥匙串、Windows 凭据管理器或 Linux Secret Service。切换时会自动将已有密钥迁移到新位置后再删除旧副本。",
+      "desktop.agents.settings.providerKeyStorageLabel": "存储位置",
+      "desktop.agents.settings.providerKeyStorageFile": "Lithe 本地保存（仅所有者可读）",
+      "desktop.agents.settings.providerKeyStorageKeychain": "系统钥匙串",
+      "desktop.aiWindow.globalProviders.intro": "在此统一维护可复用的自定义 AI 供应商、端点、密钥与模型。各 Agent 使用哪个模型可在 Agent 页单独选择。",
+      "desktop.aiWindow.globalProviders.empty": "还没有自定义供应商",
+      "desktop.aiWindow.globalProviders.emptyText": "点击下方添加自定义供应商，或从已安装的 Agent 配置中导入已有供应商。",
+      "desktop.aiWindow.globalProviders.search": "查找供应商",
+      "desktop.aiWindow.globalProviders.addCustom": "自定义供应商",
+      "desktop.aiWindow.globalProviders.importAction": "导入…",
+      "desktop.aiWindow.globalProviders.modelsCount": "{count} 个模型",
+      "desktop.aiWindow.globalProviders.keysCount": "{count} 个密钥",
+      "desktop.aiWindow.globalProviders.noKey": "未配置密钥",
+      "desktop.aiWindow.globalProviders.disabledBadge": "已关闭",
+      "desktop.aiWindow.globalProviders.subscriptionBadge": "套餐",
+      "desktop.aiWindow.globalProviders.subscriptionSubtitle": "已登录 {account} · {agent}",
+      "desktop.aiWindow.globalProviders.disabledFold": "已关闭的供应商（{count}）",
+      "desktop.aiWindow.globalProviders.editProvider": "编辑供应商",
+      "desktop.aiWindow.globalProviders.addAction": "添加",
+      "desktop.aiWindow.globalProviders.addTitle": "自定义供应商",
+      "desktop.aiWindow.globalProviders.editTitle": "编辑供应商",
+      "desktop.aiWindow.globalProviders.field.name": "名称",
+      "desktop.aiWindow.globalProviders.field.namePlaceholder": "例如 My Relay",
+      "desktop.aiWindow.globalProviders.field.id": "ID",
+      "desktop.aiWindow.globalProviders.field.idPlaceholder": "my-relay",
+      "desktop.aiWindow.globalProviders.field.idHelp": "唯一标识符（ASCII 字母、数字、-、_ 和 .）。新建时留空将根据名称自动生成。",
+      "desktop.aiWindow.globalProviders.field.baseUrl": "Base URL",
+      "desktop.aiWindow.globalProviders.field.baseUrlPlaceholder": "https://…/v1",
+      "desktop.aiWindow.globalProviders.protocol.chat": "OpenAI 兼容",
+      "desktop.aiWindow.globalProviders.protocol.responses": "OpenAI Responses",
+      "desktop.aiWindow.globalProviders.protocol.anthropic": "Anthropic 兼容",
+      "desktop.aiWindow.globalProviders.protocol.gemini": "Gemini 兼容",
+      "desktop.aiWindow.globalProviders.protocol.shortChat": "OpenAI",
+      "desktop.aiWindow.globalProviders.protocol.shortResponses": "Responses",
+      "desktop.aiWindow.globalProviders.protocol.shortAnthropic": "Anthropic",
+      "desktop.aiWindow.globalProviders.protocol.shortGemini": "Gemini",
+      "desktop.aiWindow.globalProviders.protocol.all": "全部协议",
+      "desktop.aiWindow.globalProviders.detectProtocol": "检测协议",
+      "desktop.aiWindow.globalProviders.detectProtocolHelp": "联网向当前地址发送探测请求，检测其支持四种基础协议中的哪几种。",
+      "desktop.aiWindow.globalProviders.detecting": "检测中…",
+      "desktop.aiWindow.globalProviders.trialModel": "试用模型",
+      "desktop.aiWindow.globalProviders.trialModelPlaceholder": "试用的模型，留空则从供应商的模型列表中挑选",
+      "desktop.aiWindow.globalProviders.testSelectedModels": "逐个检测已选模型",
+      "desktop.aiWindow.globalProviders.useDetected": "使用检测结果",
+      "desktop.aiWindow.globalProviders.needsModel": "请填写试用模型以检测",
+      "desktop.aiWindow.globalProviders.noActiveKey": "这个地址没有启用的密钥",
+      "desktop.aiWindow.globalProviders.okDuration": "可用 · {duration}",
+      "desktop.aiWindow.globalProviders.accounts": "账号",
+      "desktop.aiWindow.globalProviders.apiKey": "API 密钥",
+      "desktop.aiWindow.globalProviders.apiKeyPlaceholder": "粘贴 API 密钥",
+      "desktop.aiWindow.globalProviders.showKey": "显示",
+      "desktop.aiWindow.globalProviders.hideKey": "隐藏",
+      "desktop.aiWindow.globalProviders.copyKey": "复制",
+      "desktop.aiWindow.globalProviders.copied": "已复制",
+      "desktop.aiWindow.globalProviders.activeBadge": "使用中",
+      "desktop.aiWindow.globalProviders.useAccount": "使用",
+      "desktop.aiWindow.globalProviders.addAccount": "添加另一个密钥",
+      "desktop.aiWindow.globalProviders.accountLabelPlaceholder": "备注（可选）",
+      "desktop.aiWindow.globalProviders.editKey": "编辑密钥",
+      "desktop.aiWindow.globalProviders.removeAccount": "移除密钥",
+      "desktop.aiWindow.globalProviders.icon": "图标",
+      "desktop.aiWindow.globalProviders.chooseImage": "选择图片…",
+      "desktop.aiWindow.globalProviders.fetchIcon": "获取图标",
+      "desktop.aiWindow.globalProviders.fetchIconHelp": "联网访问供应商站点以获取其 favicon 或站点图标。",
+      "desktop.aiWindow.globalProviders.fetchingIcon": "获取中…",
+      "desktop.aiWindow.globalProviders.builtinIcon": "内置图标",
+      "desktop.aiWindow.globalProviders.defaultIcon": "默认",
+      "desktop.aiWindow.globalProviders.iconFetchFailed": "未能从该站点获取到受支持的图标。",
+      "desktop.aiWindow.globalProviders.iconInvalidFile": "请选择不超过 256 KiB 的 PNG、JPEG、ICO、WebP 或 GIF 图片。",
+      "desktop.aiWindow.globalProviders.models": "模型",
+      "desktop.aiWindow.globalProviders.modelsPlaceholder": "模型 ID，逗号分隔，例如 gpt-5, claude-sonnet-4-5",
+      "desktop.aiWindow.globalProviders.filterAll": "供应商列表",
+      "desktop.aiWindow.globalProviders.filterSelected": "仅所选",
+      "desktop.aiWindow.globalProviders.filterLatest": "每系最新",
+      "desktop.aiWindow.globalProviders.selectAll": "全选",
+      "desktop.aiWindow.globalProviders.selectNone": "全不选",
+      "desktop.aiWindow.globalProviders.selectAvailable": "只选可用",
+      "desktop.aiWindow.globalProviders.addModelPlaceholder": "添加模型 ID…",
+      "desktop.aiWindow.globalProviders.addModel": "添加模型",
+      "desktop.aiWindow.globalProviders.fetchModels": "获取模型",
+      "desktop.aiWindow.globalProviders.refetchModels": "重新获取模型",
+      "desktop.aiWindow.globalProviders.testModels": "测试模型",
+      "desktop.aiWindow.globalProviders.clearModels": "清除",
+      "desktop.aiWindow.globalProviders.showRemaining": "显示其余 {count} 个",
+      "desktop.aiWindow.globalProviders.hideRemaining": "收起",
+      "desktop.aiWindow.globalProviders.testingModels": "正在测试模型…",
+      "desktop.aiWindow.globalProviders.modelsSummary": "{working}/{total} 个模型可用",
+      "desktop.aiWindow.globalProviders.allModelsAvailable": "{count} 个模型全部可用",
+      "desktop.aiWindow.globalProviders.advanced": "高级",
+      "desktop.aiWindow.globalProviders.moreEndpoints": "更多端点",
+      "desktop.aiWindow.globalProviders.certificate": "证书",
+      "desktop.aiWindow.globalProviders.skipTlsVerify": "不校验它的证书",
+      "desktop.aiWindow.globalProviders.skipTlsVerifyHelp": "跳过该供应商请求的 TLS 证书校验，仅在信任的网络中开启。",
+      "desktop.aiWindow.globalProviders.fetchModelsToggle": "拉取模型列表",
+      "desktop.aiWindow.globalProviders.fetchModelsToggleHelp": "勾选后，重新获取模型将使用供应商返回的模型列表更新当前列表。",
+      "desktop.aiWindow.globalProviders.remove": "移除",
+      "desktop.aiWindow.globalProviders.duplicate": "复制",
+      "desktop.aiWindow.globalProviders.confirmRemoveTitle": "移除供应商",
+      "desktop.aiWindow.globalProviders.confirmRemoveText": "确认从 Lithe 中移除「{name}」及其保存的密钥吗？",
+      "desktop.aiWindow.globalProviders.importTitle": "从 Agent 导入供应商",
+      "desktop.aiWindow.globalProviders.importNone": "未在已安装的 Agent 配置中发现可导入的自定义供应商。",
+      "desktop.aiWindow.globalProviders.importButton": "导入",
+      "desktop.aiWindow.globalProviders.importedBadge": "已导入",
+      "desktop.aiWindow.globalProviders.problem.nameRequired": "请填写供应商名称。",
+      "desktop.aiWindow.globalProviders.problem.urlInvalid": "请填写有效的 http:// 或 https:// 地址，且不含凭据、查询参数或片段。",
+      "desktop.aiWindow.globalProviders.problem.idInvalid": "ID 须为 1–128 字节的 ASCII 字母、数字、-、_ 或 .。",
+      "desktop.aiWindow.globalProviders.problem.duplicateId": "已有其他供应商使用此 ID。",
+      "desktop.aiWindow.globalProviders.problem.modelRequired": "请先勾选至少一个模型或填写试用模型。",
+      "desktop.aiWindow.globalProviders.problem.keyTooLarge": "API 密钥过长，无法保存。请粘贴供应商提供的密钥。",
+      "desktop.aiWindow.globalProviders.problem.endpointRequired": "请先填写该模型所用协议的接口地址，再测试。",
+      "desktop.aiWindow.globalProviders.probe.unauthorized": "认证失败",
+      "desktop.aiWindow.globalProviders.probe.notFound": "未找到接口",
+      "desktop.aiWindow.globalProviders.probe.rateLimited": "请求限流",
+      "desktop.aiWindow.globalProviders.probe.requestRejected": "请求被拒绝",
+      "desktop.aiWindow.globalProviders.probe.serverError": "服务端错误",
+      "desktop.aiWindow.globalProviders.probe.redirected": "发生重定向",
+      "desktop.aiWindow.globalProviders.probe.invalidResponse": "响应格式不符",
+      "desktop.aiWindow.globalProviders.probe.responseTooLarge": "响应体过大",
+      "desktop.aiWindow.globalProviders.probe.timeout": "请求超时",
+      "desktop.aiWindow.globalProviders.probe.dnsFailed": "域名解析失败",
+      "desktop.aiWindow.globalProviders.probe.connectFailed": "连接失败",
+      "desktop.aiWindow.globalProviders.probe.tlsFailed": "TLS 证书错误",
+      "desktop.aiWindow.globalProviders.onlySelectedModels": "只显示我勾选的模型",
+      "desktop.aiWindow.globalProviders.globalTag": "全局",
+      "desktop.aiWindow.globalProviders.driftWarning": "CLI 配置的端点与 Lithe 全局供应商清单不一致",
+      "desktop.aiWindow.globalProviders.syncFromLibrary": "同步全局配置",
+      "desktop.aiWindow.globalProviders.agentSettingsTitle": "专属设置",
+      "desktop.aiWindow.globalProviders.error.incompatibleProtocol": "该 Agent 未声明与所选供应商兼容的协议。",
+      "desktop.aiWindow.globalProviders.error.unknownSetting": "该 Agent 设置项已不存在。",
+      "desktop.aiWindow.models.allProviders": "全部供应商",
+      "desktop.aiWindow.models.byProvider": "按供应商",
+      "desktop.aiWindow.models.byVendor": "按厂商",
+      "desktop.aiWindow.models.allVendors": "全部厂商",
+      "desktop.aiWindow.models.unknownVendor": "未标明厂商",
+      "desktop.aiWindow.models.routing": "路由组",
+      "desktop.aiWindow.models.sort": "排序",
+      "desktop.aiWindow.models.includeSelected": "供应商里勾选的模型也加进来",
+      "desktop.aiWindow.models.previewHint": "筛选仅影响此列表。勾选模型才会为此 Agent 激活，供应商的勾选不会自动激活。",
+      "desktop.aiWindow.models.foldGroup": "展开或折叠 {name}",
+      "desktop.aiWindow.models.filterAll": "全部",
+      "desktop.aiWindow.models.filterShown": "已显示",
+      "desktop.aiWindow.models.hideAll": "全部隐藏",
+      "desktop.aiWindow.models.showBuiltin": "显示自带模型",
+      "desktop.aiWindow.models.curate": "挑选",
+      "desktop.aiWindow.models.hiddenCount": "已隐藏 {count} 个",
+      "desktop.aiWindow.models.toggleProvider": "切换 {provider} 的全部模型",
+      "desktop.aiWindow.models.toggleAllProviders": "切换全部供应商的模型",
+      "desktop.aiWindow.models.perAgentScopeHint": "关掉的模型不会出现在 {agent} 的模型列表里，别的 Agent 照常能用。",
+      "desktop.aiWindow.models.tableModel": "模型",
+      "desktop.aiWindow.models.tableProvider": "供应商",
+      "desktop.aiWindow.models.tableContext": "上下文"
+    }
+  }
+}

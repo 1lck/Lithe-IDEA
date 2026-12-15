@@ -43,7 +43,7 @@ func TestChangesAreTheUsersOwnActions(t *testing.T) {
 
 	m.apply(alphaKey, "server:issue-tracker", agents.LibraryChange{Category: "mcpServers", Op: "put", Name: "issue-tracker"})
 	settle(t, m)
-	m.setProviderEnabled(alphaKey, "relay", true)
+	m.setAgentValue(alphaKey, agents.ProviderOpSetModel, "test-model-small")
 	settle(t, m)
 
 	if m.library.notice != "" || m.providers.notice != "" {

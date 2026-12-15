@@ -10,6 +10,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/remoteplaceholder"
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -157,5 +158,201 @@ func TestRemoteOpenFileOnHost(t *testing.T) {
 	}
 	if event := loggedAny(t, logger, remoteTestHost, remoteTestHome, "notes", "README"); event != "" {
 		t.Fatalf("logged the host or its paths: %s", event)
+	}
+}
+
+func TestRemoteHostFilesQueryArrowsSelectAndOpen(t *testing.T) {
+	h, k, _, _ := remoteWorkspaceHarness(t)
+	k.put(remoteTestReadme, "# Project\n")
+	k.put(remoteTestHome+"/notes.txt", "host notes\n")
+	p := h.openRemoteTestProject(t)
+
+	f := h.openHostFilesFromMenu(t, p)
+	if got := f.query.Text(); got != "~/" {
+		t.Fatalf("field starts with %q, want ~/", got)
+	}
+	if got, want := remoteHostRowNames(f), []string{"linked/", "project/", "notes.txt"}; !slices.Equal(got, want) {
+		t.Fatalf("rows %q, want %q", got, want)
+	}
+	if f.selected != 0 {
+		t.Fatalf("initial selected %d, want 0", f.selected)
+	}
+	if got := h.driver.Snapshot().Focused; got != remoteHostFilesQueryID {
+		t.Fatalf("initial focus %v, want %v", got, remoteHostFilesQueryID)
+	}
+
+	assertOptionSelected := func(wantRow int) {
+		t.Helper()
+		wantLabel := f.entries[f.rows[wantRow]].name
+		options := 0
+		matched := false
+		for _, hit := range h.driver.Snapshot().Hits {
+			if hit.Role != gfx.RoleOption {
+				continue
+			}
+			options++
+			want := hit.Label == wantLabel
+			if want {
+				matched = true
+			}
+			if hit.Selected != want {
+				t.Fatalf("option %q Selected = %v, want %v (row %d)", hit.Label, hit.Selected, want, wantRow)
+			}
+		}
+		if options != len(f.rows) || !matched {
+			t.Fatalf("option hits %d (matched=%v), want %d matching %q", options, matched, len(f.rows), wantLabel)
+		}
+	}
+
+	// Send keys through the focused path field to exercise Viva's input routing.
+	for _, step := range []struct {
+		key  gfx.Key
+		want int
+	}{
+		{gfx.KeyUp, 0},
+		{gfx.KeyDown, 1},
+		{gfx.KeyDown, 2},
+		{gfx.KeyDown, 2},
+		{gfx.KeyUp, 1},
+	} {
+		if err := h.driver.Key(step.key, 0); err != nil {
+			t.Fatal(err)
+		}
+		if f.selected != step.want {
+			t.Fatalf("after %v selected %d, want %d", step.key, f.selected, step.want)
+		}
+		if got := f.list.Selected(); got != step.want {
+			t.Fatalf("after %v list.Selected() = %d, want %d", step.key, got, step.want)
+		}
+		assertOptionSelected(step.want)
+		if got := h.driver.Snapshot().Focused; got != remoteHostFilesQueryID || f.query.Text() != "~/" {
+			t.Fatalf("arrow changed focus (%v) or query (%q)", got, f.query.Text())
+		}
+	}
+
+	// Modified arrows move the caret or selection in the field without changing the selected row.
+	input := h.app.root.TextInput(app.TextInputContext{ID: remoteHostFilesQueryID})
+	if input == nil || input.Editor == nil {
+		t.Fatal("missing TextInput editor for remoteHostFilesQueryID")
+	}
+	editor := input.Editor
+	end := editor.RuneCount()
+	primary := primaryModifier()
+	moves := []gfx.Modifiers{primary, gfx.ModifierShift, primary | gfx.ModifierShift}
+	if primary == gfx.ModifierMeta {
+		moves = append(moves, gfx.ModifierAlt, gfx.ModifierAlt|gfx.ModifierShift)
+	}
+	for _, mods := range moves {
+		for _, key := range []gfx.Key{gfx.KeyUp, gfx.KeyDown} {
+			editor.MoveTo(1, false)
+			if err := h.driver.Key(key, mods); err != nil {
+				t.Fatal(err)
+			}
+			caret := 0
+			if key == gfx.KeyDown {
+				caret = end
+			}
+			anchor := caret
+			if mods&gfx.ModifierShift != 0 {
+				anchor = 1
+			}
+			if got := editor.Selection(); got.Start != min(anchor, caret) || got.End != max(anchor, caret) || editor.Caret() != caret {
+				t.Fatalf("mods %v key %v: selection %v caret %d, want anchor %d caret %d", mods, key, got, editor.Caret(), anchor, caret)
+			}
+			if f.selected != 1 || h.driver.Snapshot().Focused != remoteHostFilesQueryID || f.query.Text() != "~/" {
+				t.Fatal("modified arrow changed row selection, focus, or query")
+			}
+		}
+	}
+
+	unsupported := gfx.ModifierControl
+	if primary != gfx.ModifierMeta {
+		unsupported = gfx.ModifierAlt
+	}
+	for _, key := range []gfx.Key{gfx.KeyUp, gfx.KeyDown} {
+		editor.MoveTo(1, false)
+		if err := h.driver.Key(key, unsupported); err != nil {
+			t.Fatal(err)
+		}
+		if got := editor.Selection(); got.Start != 1 || got.End != 1 || editor.Caret() != 1 {
+			t.Fatalf("unsupported mods %v key %v moved caret: selection %v caret %d", unsupported, key, got, editor.Caret())
+		}
+		if f.selected != 1 {
+			t.Fatalf("unsupported mods %v key %v changed selected to %d", unsupported, key, f.selected)
+		}
+	}
+
+	// Enter enters the newly selected folder ("project/") and resets selection inside it.
+	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.awaitHostListing(t, f)
+	if got := f.query.Text(); got != "~/project/" || f.dir != remoteTestHome+"/project" {
+		t.Fatalf("after Enter on project/: query %q dir %q", got, f.dir)
+	}
+	if f.selected != 0 {
+		t.Fatalf("after entering folder selected %d, want 0", f.selected)
+	}
+	if got, want := remoteHostRowNames(f), []string{"src/", "README.md"}; !slices.Equal(got, want) {
+		t.Fatalf("project rows %q, want %q", got, want)
+	}
+	if got := h.driver.Snapshot().Focused; got != remoteHostFilesQueryID {
+		t.Fatalf("after entering folder focus %v, want %v", got, remoteHostFilesQueryID)
+	}
+
+	// Move down to README.md and open it with Enter.
+	if err := h.driver.Key(gfx.KeyDown, 0); err != nil {
+		t.Fatal(err)
+	}
+	if f.selected != 1 {
+		t.Fatalf("after Down in project/: selected %d, want 1", f.selected)
+	}
+	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	inside := filepath.Join(p.root, "README.md")
+	awaitDocumentState(t, h, func() bool { return p.docs.byPath(inside) != nil })
+	h.settle()
+	if f.open {
+		t.Fatal("opening README.md did not close the popup")
+	}
+
+	// Arrows with no matching rows do not move selection negative or panic.
+	f = h.openHostFilesFromMenu(t, p)
+	h.typeText("zzz")
+	if len(f.rows) != 0 {
+		t.Fatalf("rows %d for zzz, want 0", len(f.rows))
+	}
+	for _, key := range []gfx.Key{gfx.KeyDown, gfx.KeyUp} {
+		if err := h.driver.Key(key, 0); err != nil {
+			t.Fatal(err)
+		}
+		if f.selected != 0 || !f.open {
+			t.Fatalf("key %v with empty rows: selected=%d open=%v", key, f.selected, f.open)
+		}
+	}
+}
+
+func TestRemoteHostFilesLeavesCompositionKeysToInputMethod(t *testing.T) {
+	h, k, _, _ := remoteWorkspaceHarness(t)
+	k.put(remoteTestReadme, "# Project\n")
+	k.put(remoteTestHome+"/notes.txt", "host notes\n")
+	p := h.openRemoteTestProject(t)
+
+	f := h.openHostFilesFromMenu(t, p)
+	if err := h.driver.Compose("候选"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Key(gfx.KeyDown, 0); err != nil {
+		t.Fatal(err)
+	}
+	if f.selected != 0 || !f.open {
+		t.Fatalf("composition Down moved selection to %d (open=%v)", f.selected, f.open)
+	}
+	for _, key := range []gfx.Key{gfx.KeyUp, gfx.KeyDown, gfx.KeyTab, gfx.KeyEnter, gfx.KeyEscape} {
+		result := h.app.remoteHostFilesKey(p, gfx.KeyEvent{Target: remoteHostFilesQueryID, Key: key})
+		if result.Handled || !f.open {
+			t.Fatalf("composition key %v was intercepted", key)
+		}
 	}
 }

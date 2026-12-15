@@ -72,9 +72,9 @@ func TestProvidersViewDecodesPresetsHeadersAndProbes(t *testing.T) {
 	}
 	wantPresets := []ProviderPreset{
 		{ID: "vendor", Name: "Vendor", Description: "The models' own maker.", Kind: PresetVendor, BaseURL: "https://api.vendor.example.com/v1",
-			Protocol: "responses", Model: "vendor-large", KeyVariable: "VENDOR_API_KEY", HeaderNames: []string{"X-Vendor-Project"},
+			Protocol: "responses", Wire: WireProtocolResponses, Model: "vendor-large", KeyVariable: "VENDOR_API_KEY", HeaderNames: []string{"X-Vendor-Project"},
 			KeysURL: "https://vendor.example.com/keys"},
-		{ID: "relay", Name: "Relay", Kind: PresetRelay, BaseURL: "https://relay.example.com/v1", Protocol: "chat", KeyVariable: "RELAY_API_KEY"},
+		{ID: "relay", Name: "Relay", Kind: PresetRelay, BaseURL: "https://relay.example.com/v1", Protocol: "chat", Wire: WireProtocolChatCompletions, KeyVariable: "RELAY_API_KEY"},
 		{ID: "on-device", Name: "On-device server", Kind: PresetLocal, BaseURL: "http://127.0.0.1:11434/v1", Protocol: "chat", KeyOptional: true},
 		{ID: "own", Name: "Your own endpoint", Protocol: "chat"},
 	}
