@@ -4,17 +4,20 @@
   "group": "统一 VCS",
   "capability": "通过通用版本控制提供者浏览工作副本、变更、差异和历史并提交或回滚",
   "owner": "Git",
-  "verification": "用合成版本控制提供者声明根标记及能力，打开工作区检查根识别、归属定位、状态、只读差异、提交、回滚、更新与分页历史；未协商的操作不得显示为可用，关闭项目应停止会话。",
-  "notes": "尚无提供者的注解、单文件历史、编辑器边栏、项目树状态、元数据监听、认证提示及历史条目差异接入。宿主不承诺任何具体版本控制工具的实现。",
+  "verification": "用合成版本控制提供者声明根标记及能力，打开工作区检查嵌套工作副本、歧义目录、上层根与符号链接边界（符号链接工作区/子目录/循环/标记与工作副本内符号链接文件）下的根识别、映射与归属定位、状态、只读差异、提交、回滚、更新与分页历史；未协商的操作不得显示为可用，关闭项目应停止会话。",
+  "notes": "已补齐 vcs.detectRoots 与 vcs.ownerOf 的嵌套、歧义映射、上层根及符号链接边界无头回归测试，并修复符号链接工作区与上层根下计算工作副本相对路径失配的缺陷（macOS 与 Windows/Linux 共用同一套 Go 桥接与路径逻辑，Windows 与 Linux 原生实机未在本机运行）。尚无提供者的注解、单文件历史、编辑器边栏、项目树状态、元数据监听、认证提示及历史条目差异接入。宿主不承诺任何具体版本控制工具的实现。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/core/vcs.go",
+      "desktop/internal/core/vcs_detect_roots_test.go",
+      "desktop/internal/core/vcs_owner_test.go",
       "desktop/internal/pluginservice/vcs.go",
       "desktop/internal/workbench/vcs.go",
       "desktop/internal/workbench/vcs_view.go",
       "desktop/internal/workbench/vcs_owner.go",
+      "desktop/internal/workbench/vcs_owner_test.go",
       "desktop/internal/workbench/vcs_test.go",
       "desktop/internal/workbench/disabled_inputs_test.go",
       "desktop/internal/workbench/disabled_inputs_visual_test.go"
@@ -25,10 +28,13 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/core/vcs.go",
+      "desktop/internal/core/vcs_detect_roots_test.go",
+      "desktop/internal/core/vcs_owner_test.go",
       "desktop/internal/pluginservice/vcs.go",
       "desktop/internal/workbench/vcs.go",
       "desktop/internal/workbench/vcs_view.go",
       "desktop/internal/workbench/vcs_owner.go",
+      "desktop/internal/workbench/vcs_owner_test.go",
       "desktop/internal/workbench/vcs_test.go",
       "desktop/internal/workbench/disabled_inputs_test.go",
       "desktop/internal/workbench/disabled_inputs_visual_test.go"
@@ -39,10 +45,13 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/core/vcs.go",
+      "desktop/internal/core/vcs_detect_roots_test.go",
+      "desktop/internal/core/vcs_owner_test.go",
       "desktop/internal/pluginservice/vcs.go",
       "desktop/internal/workbench/vcs.go",
       "desktop/internal/workbench/vcs_view.go",
       "desktop/internal/workbench/vcs_owner.go",
+      "desktop/internal/workbench/vcs_owner_test.go",
       "desktop/internal/workbench/vcs_test.go",
       "desktop/internal/workbench/disabled_inputs_test.go",
       "desktop/internal/workbench/disabled_inputs_visual_test.go"

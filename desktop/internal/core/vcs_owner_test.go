@@ -10,7 +10,11 @@ func TestVcsOwnerOfNestedAmbiguousAndEnclosingRoots(t *testing.T) {
 		want             []*string
 	}{
 		{"nested", []string{"", "services/legacy"}, []string{"mixed"}, []string{"README.md", "services/legacy/a", "mixed/a", "services/legacy-other/a"}, []*string{ownerRoot(""), ownerRoot("services/legacy"), nil, ownerRoot("")}},
+		{"multiLevelAndSiblingPrefixes", []string{"", "a", "a/b", "a/b/c"}, nil, []string{"root.txt", "a/b", "a/bc", "a/b/file.txt", "a/b2/x", "a/b/c/deep.txt"}, []*string{ownerRoot(""), ownerRoot("a/b"), ownerRoot("a"), ownerRoot("a/b"), ownerRoot("a"), ownerRoot("a/b/c")}},
 		{"enclosing", []string{"../..", ".."}, nil, []string{"", "src/a"}, []*string{ownerRoot(".."), ownerRoot("..")}},
+		{"ambiguousEnclosingWithWorkspaceRoot", []string{""}, []string{".."}, []string{"src/a"}, []*string{ownerRoot("")}},
+		{"ambiguousEnclosingWithoutWorkspaceRoot", nil, []string{".."}, []string{"src/a"}, []*string{nil}},
+		{"dotDotNamedChildVsEnclosing", []string{"..", "..repo"}, nil, []string{"README.md", "..repo/a.txt"}, []*string{ownerRoot(".."), ownerRoot("..repo")}},
 		{"nestedInAmbiguous", []string{"", "mixed/known"}, []string{"mixed"}, []string{"mixed/a", "mixed/known/a"}, []*string{nil, ownerRoot("mixed/known")}},
 		{"none", nil, nil, []string{"a"}, []*string{nil}},
 		{"empty", nil, nil, nil, nil},
