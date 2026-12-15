@@ -247,9 +247,11 @@ type localHistoryState struct {
 	// path is the file's or folder's absolute path, rel its project-relative path ("" for root).
 	path, rel string
 	// Single-file mode fields.
-	entries  []core.HistoryEntry
-	list     ui.ListState
-	selected int
+	entries          []core.HistoryEntry
+	list             ui.ListState
+	selected         int
+	selection        localHistorySelection
+	selectionRestore selectionRestorePlan
 	// Directory mode fields.
 	deletedOnly   bool
 	events        []core.HistoryDirectoryEvent
@@ -324,6 +326,10 @@ func (a *App) openLocalHistory(p *project, path string) {
 // want selected, or the newest when want is empty or not among them. Opened again on the same
 // file, after a rename or a delete, the window keeps its Diff page and its banner choice.
 func (a *App) openLocalHistoryAt(p *project, path, want string) {
+	a.openLocalHistoryWithSelection(p, path, want, localHistorySelection{})
+}
+
+func (a *App) openLocalHistoryWithSelection(p *project, path, want string, sel localHistorySelection) {
 	kernel, ok := a.kernel.(localHistoryKernel)
 	// A remote workspace keeps no local history yet (localHistoryJob), so there is none to show.
 	if !ok || p == nil || p.standalone || a.refuseRemote(p, "local_history") {
@@ -343,11 +349,25 @@ func (a *App) openLocalHistoryAt(p *project, path, want string) {
 	gen := h.gen + 1
 	create := h.create
 	diff, hidden := h.diff, h.identicalHidden
-	if !h.open || h.directory || h.path != path {
+	if !h.open || h.directory || h.path != path || h.selection != sel {
 		a.releaseLocalHistoryDiff(p)
 		diff, hidden = nil, false
 	}
-	*h = localHistoryState{open: true, loading: true, gen: gen, path: path, rel: rel, selected: -1, selectedEvent: -1, selectedFile: -1, want: want, diff: diff, identicalHidden: hidden, create: create}
+	*h = localHistoryState{
+		open:            true,
+		loading:         true,
+		gen:             gen,
+		path:            path,
+		rel:             rel,
+		selected:        -1,
+		selection:       sel,
+		selectedEvent:   -1,
+		selectedFile:    -1,
+		want:            want,
+		diff:            diff,
+		identicalHidden: hidden,
+		create:          create,
+	}
 	a.background(p, 10*time.Second, func(ctx context.Context) func(*App) {
 		entries, err := kernel.HistoryEntries(ctx, root, storage, rel)
 		return func(a *App) {
@@ -536,6 +556,7 @@ func (a *App) selectLocalHistory(p *project, index int) {
 		return
 	}
 	h.text, h.textID, h.comparePath, h.ready = "", entry.ID, h.path, false
+	h.selectionRestore = selectionRestorePlan{}
 	a.compareLocalHistoryEntry(p, h.path, entry)
 }
 
@@ -576,6 +597,10 @@ func (a *App) compareLocalHistoryEntry(p *project, filePath string, entry core.H
 		rel = h.rel
 	}
 	gen := h.gen
+	sel := h.selection
+	if h.directory {
+		sel = localHistorySelection{}
+	}
 	decoder, _ := a.kernel.(editorKernel)
 	t := a.localHistoryDiff(p)
 	t.show(core.GitChange{Path: rel, Status: "M", Worktree: true})
@@ -585,15 +610,23 @@ func (a *App) compareLocalHistoryEntry(p *project, filePath string, entry core.H
 	h.failure = ""
 	a.background(p, 10*time.Second, func(ctx context.Context) func(*App) {
 		before, err := kernel.HistoryContent(ctx, storage, entry.ContentPath)
-		var file *core.GitDiffFile
-		var missing bool
-		var sideErr error
+		var (
+			file        *core.GitDiffFile
+			missing     bool
+			sideErr     error
+			restorePlan selectionRestorePlan
+		)
 		if err == nil {
 			file, missing, sideErr = compareLocalHistoryTexts(ctx, comparer, decoder, rel, before, current, read, filePath)
+			if file != nil && sel.active() {
+				filtered := filterLocalHistoryDiffForSelection(*file, sel)
+				*file = filtered.file
+				restorePlan = filtered.restore
+			}
 		}
 		return func(a *App) {
 			// The user may have selected another snapshot or closed the window meanwhile.
-			if !h.open || h.gen != gen || h.textID != entry.ID || h.comparePath != filePath {
+			if !h.open || h.gen != gen || h.textID != entry.ID || h.comparePath != filePath || h.selection != sel {
 				return
 			}
 			if err != nil {
@@ -604,10 +637,13 @@ func (a *App) compareLocalHistoryEntry(p *project, filePath string, entry core.H
 				}
 				return
 			}
-			h.text, h.ready, h.missing = before, true, missing
+			h.text, h.ready, h.missing, h.selectionRestore = before, true, missing, restorePlan
 			if sideErr != nil {
 				a.operationFailed("local_history_compare", documentLogError(sideErr))
 				h.failure = a.text.History.Failed(a.documentReason(sideErr))
+			} else if sel.active() && !restorePlan.valid && file != nil {
+				a.operationRejected("local_history_selection", "range_out_of_bounds")
+				h.failure = a.text.History.SelectionOutOfRange
 			}
 			if !p.live(t, diffGen) {
 				return
@@ -723,6 +759,10 @@ func (a *App) restoreLocalHistory(p *project) {
 			return
 		}
 		a.restoreHistoryText(p, filePath, h.text, done)
+		return
+	}
+	if h.selection.active() {
+		a.restoreLocalHistorySelection(p)
 		return
 	}
 	if h.selected < 0 || h.selected >= len(h.entries) || h.textID != h.entries[h.selected].ID {
@@ -844,7 +884,7 @@ func (a *App) changeLocalHistory(p *project, change func(context.Context, localH
 				return
 			}
 			if h.open && h.path == path {
-				a.openLocalHistoryAt(p, path, entry.ID)
+				a.openLocalHistoryWithSelection(p, path, entry.ID, h.selection)
 			}
 		}
 	})
@@ -1051,7 +1091,7 @@ func (a *App) submitCreateLocalHistoryEntry(p *project) {
 
 func (a *App) refreshOpenLocalHistoryAfterCreate(p *project, path, rel, entryID string) {
 	if p.history.open && !p.history.directory && p.history.path == path {
-		a.openLocalHistoryAt(p, path, entryID)
+		a.openLocalHistoryWithSelection(p, path, entryID, p.history.selection)
 	} else if p.history.open && p.history.directory && (p.history.rel == "" || treePathWithin(p.history.rel, rel)) {
 		a.openDirectoryLocalHistoryAt(p, p.history.path, p.history.deletedOnly, entryID, rel)
 	}

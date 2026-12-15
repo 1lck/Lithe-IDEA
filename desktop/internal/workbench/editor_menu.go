@@ -105,7 +105,7 @@ func (a *App) editorMenuItems(p *project, d *document) func(*ui.MenuItems) {
 		_, inside := projectRelative(p.root, d.path)
 		a.openInMenu(p, menu, d.path, false)
 		if !p.standalone && inside && !d.virtual {
-			a.localHistoryMenu(p, menu, d.path, false)
+			a.editorLocalHistoryMenu(p, menu, d)
 		}
 		a.fileGitMenu(p, menu, d.path, d)
 		a.editorCompareMenuItems(p, d, menu)

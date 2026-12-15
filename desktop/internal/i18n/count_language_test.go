@@ -540,4 +540,16 @@ func TestSingularBranchedCatalogHelpersKeepSingularForOne(t *testing.T) {
 			t.Fatalf("Chinese History.FilesCount(%d) = %q, want %q", count, got, want)
 		}
 	}
+	if got := en.History.SelectionLines("main.go", 5, 5); got != "main.go · Line 5" {
+		t.Fatalf("English History.SelectionLines single = %q, want %q", got, "main.go · Line 5")
+	}
+	if got := en.History.SelectionLines("main.go", 3, 5); got != "main.go · Lines 3–5" {
+		t.Fatalf("English History.SelectionLines range = %q, want %q", got, "main.go · Lines 3–5")
+	}
+	if got := zh.History.SelectionLines("main.go", 5, 5); got != "main.go · 第 5 行" {
+		t.Fatalf("Chinese History.SelectionLines single = %q, want %q", got, "main.go · 第 5 行")
+	}
+	if got := zh.History.SelectionLines("main.go", 3, 5); got != "main.go · 第 3–5 行" {
+		t.Fatalf("Chinese History.SelectionLines range = %q, want %q", got, "main.go · 第 3–5 行")
+	}
 }
