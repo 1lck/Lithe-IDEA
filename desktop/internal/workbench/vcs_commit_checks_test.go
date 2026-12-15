@@ -16,12 +16,10 @@ import (
 )
 
 type stubPreCommitChecker struct {
-	checkerID string
-	on        bool
-	runFunc   func(context.Context, preCommitCheckContext) (preCommitCheckContribution, error)
+	on      bool
+	runFunc func(context.Context, preCommitCheckContext) (preCommitCheckContribution, error)
 }
 
-func (s stubPreCommitChecker) id() string                         { return s.checkerID }
 func (s stubPreCommitChecker) enabled(preCommitCheckContext) bool { return s.on }
 func (s stubPreCommitChecker) run(ctx context.Context, c preCommitCheckContext) (preCommitCheckContribution, error) {
 	return s.runFunc(ctx, c)
@@ -56,8 +54,7 @@ func TestPreCommitPipelineComposesHostAndExtraCheckers(t *testing.T) {
 		scopes:       []preCommitCheckScope{{root: root, paths: []string{"main.go"}}},
 		capabilities: preCommitCheckCapabilities{allowAnalyze: true},
 		extraCheckers: []preCommitChecker{stubPreCommitChecker{
-			checkerID: "custom_extra",
-			on:        true,
+			on: true,
 			runFunc: func(context.Context, preCommitCheckContext) (preCommitCheckContribution, error) {
 				extraCalled = true
 				return preCommitCheckContribution{
@@ -97,8 +94,7 @@ func TestPreCommitPipelineAdvisoryErrorKeepsFindingsAndProceedsWhenClean(t *test
 		defaultRoot:  root,
 		scopes:       []preCommitCheckScope{{root: root}},
 		extraCheckers: []preCommitChecker{stubPreCommitChecker{
-			checkerID: "failing_only",
-			on:        true,
+			on: true,
 			runFunc: func(context.Context, preCommitCheckContext) (preCommitCheckContribution, error) {
 				return preCommitCheckContribution{}, errors.New("checker failed")
 			},
@@ -123,8 +119,7 @@ func TestPreCommitPipelineAdvisoryErrorKeepsFindingsAndProceedsWhenClean(t *test
 		defaultRoot:  root,
 		scopes:       []preCommitCheckScope{{root: root}},
 		extraCheckers: []preCommitChecker{stubPreCommitChecker{
-			checkerID: "failing_extra",
-			on:        true,
+			on: true,
 			runFunc: func(context.Context, preCommitCheckContext) (preCommitCheckContribution, error) {
 				return preCommitCheckContribution{}, errors.New("extra checker failed")
 			},
@@ -156,8 +151,7 @@ func TestPreCommitPipelineStaleGenerationGuardDropsLateResult(t *testing.T) {
 		defaultRoot:  root,
 		scopes:       []preCommitCheckScope{{root: root}},
 		extraCheckers: []preCommitChecker{stubPreCommitChecker{
-			checkerID: "blocking_extra",
-			on:        true,
+			on: true,
 			runFunc: func(ctx context.Context, _ preCommitCheckContext) (preCommitCheckContribution, error) {
 				if err := gate.SignalAndWait(ctx); err != nil {
 					return preCommitCheckContribution{}, err
@@ -220,7 +214,10 @@ func TestVcsCommitChecksOptionsCancelAndCommitAnyway(t *testing.T) {
 	h.click(center(optsHit.Bounds))
 
 	draft := strings.Repeat("x", 73)
-	h.app.post(func(*App) { view.message.SetText(draft) })
+	h.sendClick(center(h.pageHit(h.app.text.Commit.MessageLabel).Bounds))
+	if err := h.driver.Type(draft); err != nil {
+		t.Fatal(err)
+	}
 	h.settle()
 	h.click(center(h.vcsCommitButton("notes.txt")))
 	h.await("pre-commit checks modal", func() bool {
@@ -352,6 +349,24 @@ func TestVcsCommitChecksRootSwitchCancelsModalAndStaleCheck(t *testing.T) {
 	p.vcsTargetForRoot(id, &window, p.vcs.detection.Roots[1])
 	if view.root != "repo-b" || view.checks != nil || view.checking || view.optionsOpen || view.checkGen == priorGen {
 		t.Fatalf("root switch did not clear stale check state: root=%q checks=%+v checking=%v optionsOpen=%v gen=%d->%d",
+			view.root, view.checks, view.checking, view.optionsOpen, priorGen, view.checkGen)
+	}
+
+	// Verify the header root picker UI callback clears check state when switching back to repo-a.
+	view.rootView("repo-a").status = &core.VcsStatusReply{}
+	view.rootView("repo-b").status = &core.VcsStatusReply{}
+	h.chromeAction(core.SetChromeOpen(id, true))
+	h.settleUntil("vcs-root selector", func() bool {
+		_, ok := h.findPageHit(h.shared("native.workingCopy"))
+		return ok
+	})
+	view.optionsOpen = true
+	view.checking = true
+	priorGen = view.checkGen
+	h.clickNamed(h.shared("native.workingCopy"))
+	h.clickNamed("repo-a")
+	if view.root != "repo-a" || view.checks != nil || view.checking || view.optionsOpen || view.checkGen == priorGen {
+		t.Fatalf("UI root picker did not clear stale check state: root=%q checks=%+v checking=%v optionsOpen=%v gen=%d->%d",
 			view.root, view.checks, view.checking, view.optionsOpen, priorGen, view.checkGen)
 	}
 }

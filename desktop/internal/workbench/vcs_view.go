@@ -165,9 +165,7 @@ func (a *App) drawVcsHeader(p *project, t vcsTarget) {
 				Label(i18n.Shared(lang, "native.workingCopy")).Shrink(1).MinWidth(0).MaxWidth(240)
 			if selected != t.view.root {
 				ui.After(func() {
-					a.cancelVcsCommitChecks(t.view)
-					t.view.optionsOpen = false
-					t.view.root = selected
+					t.view.selectRoot(selected)
 				})
 			}
 		} else {
@@ -175,7 +173,7 @@ func (a *App) drawVcsHeader(p *project, t vcsTarget) {
 		}
 		if _, ok := a.kernel.(vcsOwnerKernel); ok {
 			d := p.selectedDocument(p.docs.group)
-			disabled := t.view.locating || d == nil || d.virtual || d.scratch || p.vcs.detecting
+			disabled := t.view.locating || t.view.isBusy() || t.view.checks != nil || d == nil || d.virtual || d.scratch || p.vcs.detecting
 			ui.Part("locateOwner")
 			if a.gitIconButton(i18n.Shared(lang, "desktop.vcsOwner.locate"), icons.Locate, false, disabled) {
 				ui.After(func() { a.locateVcsOwner(p, t) })

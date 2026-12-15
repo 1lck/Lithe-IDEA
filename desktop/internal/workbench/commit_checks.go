@@ -95,7 +95,6 @@ type preCommitCheckContribution struct {
 
 // preCommitChecker is a host-provided or VCS-supplied check executed by runPreCommitChecks.
 type preCommitChecker interface {
-	id() string
 	enabled(preCommitCheckContext) bool
 	run(context.Context, preCommitCheckContext) (preCommitCheckContribution, error)
 }
@@ -247,8 +246,6 @@ func (p *project) gitPreCommitScopes(t commitTarget) []preCommitCheckScope {
 
 type commitMessageChecker struct{}
 
-func (commitMessageChecker) id() string { return "commit_message" }
-
 func (commitMessageChecker) enabled(c preCommitCheckContext) bool {
 	return c.checkMessage && c.kernel != nil && len(c.scopes) > 0 && c.scopes[0].root != ""
 }
@@ -273,8 +270,6 @@ func (commitMessageChecker) run(ctx context.Context, c preCommitCheckContext) (p
 }
 
 type codeAnalysisCommitChecker struct{}
-
-func (codeAnalysisCommitChecker) id() string { return "code_analysis" }
 
 func (codeAnalysisCommitChecker) enabled(c preCommitCheckContext) bool {
 	if !c.analyzeCode || !c.capabilities.allowAnalyze || len(c.diagnosticSets) == 0 {
@@ -304,8 +299,6 @@ func (codeAnalysisCommitChecker) run(_ context.Context, c preCommitCheckContext)
 }
 
 type gitStagedTodoChecker struct{}
-
-func (gitStagedTodoChecker) id() string { return "git_staged_todo" }
 
 func (gitStagedTodoChecker) enabled(c preCommitCheckContext) bool {
 	if !c.checkTODO || !c.capabilities.allowTODO || c.kernel == nil {

@@ -161,6 +161,17 @@ func (v *vcsView) isBusy() bool {
 	return v.busy != "" || v.checking
 }
 
+// selectRoot switches the view to rootID and clears any pre-commit check modal or options
+// popover belonging to the previous root.
+func (v *vcsView) selectRoot(rootID string) {
+	if v.root == rootID {
+		return
+	}
+	v.reset()
+	v.optionsOpen = false
+	v.root = rootID
+}
+
 // can reports whether the provider negotiated capability.
 func (v *vcsView) can(capability string) bool {
 	_, ok := v.capabilities[capability]
@@ -418,11 +429,7 @@ func (p *project) vcsTargetOfRoot(id string, window *vcsWindow, root core.VcsRoo
 // vcsTargetForRoot selects root in id's view and returns its target.
 func (p *project) vcsTargetForRoot(id string, window *vcsWindow, root core.VcsRoot) vcsTarget {
 	t := p.vcsTargetOfRoot(id, window, root)
-	if t.view.root != root.ID {
-		t.view.reset()
-		t.view.optionsOpen = false
-		t.view.root = root.ID
-	}
+	t.view.selectRoot(root.ID)
 	return t
 }
 
@@ -865,7 +872,8 @@ func (p *project) vcsTarget(id string, window *vcsWindow) (vcsTarget, bool) {
 		if len(roots) == 0 {
 			return vcsTarget{}, false
 		}
-		index, view.root = 0, roots[0].ID
+		index = 0
+		view.selectRoot(roots[0].ID)
 	}
 	return vcsTarget{id: id, window: window, view: view, root: roots[index], state: view.rootView(roots[index].ID)}, true
 }
