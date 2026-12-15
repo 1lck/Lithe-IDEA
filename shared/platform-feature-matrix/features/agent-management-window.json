@@ -4,7 +4,7 @@
   "group": "Agent",
   "capability": "在独立 AI 管理窗口查看和管理插件声明的代理、会话、用量、资源以及 Lithe 全局自定义 AI 供应商清单。",
   "owner": "AI / 插件平台",
-  "verification": "使用合成代理声明打开 AI 管理窗口，核对会话搜索、详情与导出、用量筛选、资源编辑、全局自定义供应商管理（列表、增删改查、四协议检测、模型获取与测试、多密钥显示与复制、本地文件与系统钥匙串切换迁移、图标设置与从 Agent 导入）以及 Agent 页通用全局模型选择器（按供应商分组、搜索、只显示我勾选的模型、CLI 端点漂移提示与同步）、模型列表（按供应商或厂商分组、三态批量勾选、已显示筛选、排序、纳入供应商勾选项及窄窗口滚动）和插件注入的专属设置渲染；切换项目后再次打开，确认复用窗口且未保存草稿保留；2026-12-15 落地 Stage 3 Agent 页全局模型选择器与插件专属设置（#3090）：补齐 desktop/internal/aiwindow/agents_settings_view.go、agents_global_models_test.go、agents_models*.go 与 agents/global_providers.go 的 UseGlobalModel 接线，通过 -race / -tags dev 测试、i18n 与明暗/中英文无头截图核验；2026-12-15 落地 #3095 review 修复：Agent 模型选择器改为逐供应商「激活」全局模型（agentProviders.activateGlobalModels，需 Core #356），内置模型行跨来源时连同供应商一起切回，兼容性判断只在供应商确有该协议端点时成立，只能绑定与其协议匹配的账号密钥，被 Core 拒绝的文本设置保留草稿；依赖 Core #356 才能整体生效（桌面端暂不更新 pin）；验证改名后旧 CLI 条目仍定位到当前行，同名内置模型连同供应商一次提交，激活按 512 项分批并预检每个 Agent 的 1024 项上限；其余历史验证记录见 Git 历史。；2026-12-15 落地 AI 管理窗口内存上限：用量排行只向 Core 取前 5 行并批量取标题、会话用量表按 50 条分页、会话列表只取已加载会话的用量、用量缓存 2 分钟淘汰且关窗释放模型、空闲插件后端 5 分钟回收（需 Core #361），通过 aiwindow / pluginservice -race 测试，本机打包应用实测总内存 1.04 GB → 551 MB",
+  "verification": "使用合成代理声明打开 AI 管理窗口，核对会话搜索、详情与导出、用量筛选、资源编辑、全局自定义供应商管理（列表、增删改查、四协议检测、模型获取与测试、多密钥显示与复制、本地文件与系统钥匙串切换迁移、图标设置与从 Agent 导入）以及 Agent 页通用全局模型选择器（按供应商分组、搜索、只显示我勾选的模型、CLI 端点漂移提示与同步）、模型列表（按供应商或厂商分组、三态批量勾选、已显示筛选、排序、纳入供应商勾选项及窄窗口滚动）和插件注入的专属设置渲染；切换项目后再次打开，确认复用窗口且未保存草稿保留；2026-12-15 落地 Stage 3 Agent 页全局模型选择器与插件专属设置（#3090）：补齐 desktop/internal/aiwindow/agents_settings_view.go、agents_global_models_test.go、agents_models*.go 与 agents/global_providers.go 的 UseGlobalModel 接线，通过 -race / -tags dev 测试、i18n 与明暗/中英文无头截图核验；2026-12-15 落地 #3095 review 修复：Agent 模型选择器改为逐供应商「激活」全局模型（agentProviders.activateGlobalModels，需 Core #356），内置模型行跨来源时连同供应商一起切回，兼容性判断只在供应商确有该协议端点时成立，只能绑定与其协议匹配的账号密钥，被 Core 拒绝的文本设置保留草稿；依赖 Core #356 才能整体生效（桌面端暂不更新 pin）；验证改名后旧 CLI 条目仍定位到当前行，同名内置模型连同供应商一次提交，激活按 512 项分批并预检每个 Agent 的 1024 项上限；其余历史验证记录见 Git 历史。；2026-12-15 落地 AI 管理窗口内存上限：用量排行只向 Core 取前 5 行并批量取标题、会话用量表按 50 条分页、会话列表只取已加载会话的用量、用量缓存 2 分钟淘汰且关窗释放模型、空闲插件后端 5 分钟回收（需 Core #361），通过 aiwindow / pluginservice -race 测试，本机打包应用实测总内存 1.04 GB → 551 MB；2026-12-16 接入内置 models.dev 模型价格表快照与 24h 后台原子刷新（agentSessions.configure 传入 PricesFile，搭配 Core 原厂优先与模型名归一化匹配），通过 agents / workbench 价格与只读包测试",
   "notes": "可用配置、恢复命令、用量和资源操作由插件声明及返回数据决定；缺少数据时不能显示完整统计。侧栏快捷键在 macOS 为控制键加命令键加 S，Windows、Linux 为控制键加上档键加 S。当前模型有已确认的 CLI 版本问题时，模型行提供更新入口。确认后对诊断对应的项目重新解析 CLI，更新后用新版 CLI 检查模型设置。",
   "macos": {
     "implementationStatus": "implemented",
@@ -58,7 +58,10 @@
       "desktop/internal/aiwindow/usage_ranks.go",
       "desktop/internal/aiwindow/usage_cache.go",
       "desktop/internal/pluginservice/backendhost.go",
-      "desktop/internal/pluginservice/backendhost_idle_test.go"
+      "desktop/internal/pluginservice/backendhost_idle_test.go",
+      "desktop/internal/agents/prices.go",
+      "desktop/internal/agents/prices_test.go",
+      "desktop/internal/workbench/agents.go"
     ]
   },
   "windows": {
@@ -113,7 +116,10 @@
       "desktop/internal/aiwindow/usage_ranks.go",
       "desktop/internal/aiwindow/usage_cache.go",
       "desktop/internal/pluginservice/backendhost.go",
-      "desktop/internal/pluginservice/backendhost_idle_test.go"
+      "desktop/internal/pluginservice/backendhost_idle_test.go",
+      "desktop/internal/agents/prices.go",
+      "desktop/internal/agents/prices_test.go",
+      "desktop/internal/workbench/agents.go"
     ]
   },
   "linux": {
@@ -168,7 +174,10 @@
       "desktop/internal/aiwindow/usage_ranks.go",
       "desktop/internal/aiwindow/usage_cache.go",
       "desktop/internal/pluginservice/backendhost.go",
-      "desktop/internal/pluginservice/backendhost_idle_test.go"
+      "desktop/internal/pluginservice/backendhost_idle_test.go",
+      "desktop/internal/agents/prices.go",
+      "desktop/internal/agents/prices_test.go",
+      "desktop/internal/workbench/agents.go"
     ]
   }
 }

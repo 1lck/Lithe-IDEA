@@ -89,10 +89,11 @@ func TestEditorIntentionsMenu(t *testing.T) {
 			if tc.label != "organizeImports" && f.h.hasPopupMenuItem(f.h.shared("desktop.intentions.organizeImports")) {
 				t.Fatal("unadvertised imports action visible")
 			}
+			before := f.kernel.requestCount()
 			f.h.popupClick(f.h.shared("desktop.intentions." + tc.label))
 			f.h.await("filtered code action request", func() bool {
 				n := f.kernel.requestCount()
-				return n > 0 && f.kernel.request(n-1).Operation == "codeActions"
+				return n > before && f.kernel.request(n-1).Operation == "codeActions"
 			})
 			req := f.kernel.request(f.kernel.requestCount() - 1)
 			var filter struct{ Only []string }

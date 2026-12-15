@@ -103,7 +103,7 @@ func (k semanticKind) method() string {
 	switch k {
 	case pluginSemanticResolveCompletion:
 		return "completionItem/resolve"
-	case pluginSemanticCodeActions:
+	case pluginSemanticCodeActions, pluginSemanticRefactorMenu:
 		return pluginMethodCodeActions
 	case pluginSemanticResolveCodeAction:
 		return pluginMethodResolveCodeAction
@@ -188,7 +188,8 @@ type semanticPending struct {
 	// diffOrigin identifies the Diff editor that originated a definition or implementation
 	// request so caret staleness and chooser popups stay anchored to the Diff pane without
 	// exposing d.lens to unrelated editor shortcuts.
-	diffOrigin *diffSemanticOrigin
+	diffOrigin    *diffSemanticOrigin
+	actionSurface actionSurface
 }
 
 type diffSemanticOrigin struct {
@@ -307,6 +308,7 @@ type pluginSemantics struct {
 	definition    definitionState
 	hover         hoverState
 	codeActions   codeActionsState
+	refactorMenu  refactorMenuState
 	signatureHelp signatureHelpState
 	sigCancel     context.CancelFunc
 	sigDelay      time.Duration
@@ -370,8 +372,11 @@ func (a *App) pluginSemanticsKey(event gfx.KeyEvent) gfx.EventResult {
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 		for _, pending := range a.semantics.pending {
-			if pending.kind == pluginSemanticResolveCompletion {
+			if pending.kind == pluginSemanticResolveCompletion || pending.kind == pluginSemanticResolveCodeAction {
 				a.cancelSemantic(pending)
+				if a.semantics.codeActions.open {
+					a.closeSemanticCodeActions()
+				}
 				return gfx.EventResult{Handled: true, Repaint: true}
 			}
 		}
@@ -1040,6 +1045,9 @@ func (a *App) applyServerFeatures(server *pluginServer, event core.BackendEvent)
 	// The features arrive after the documents opened: ask for the colors now.
 	a.semanticTokensResume()
 	a.resumeSymbolHighlights()
+	if a.semantics.refactorMenu.server == server && !serverOffersRefactor(server) {
+		a.clearRefactorMenu()
+	}
 	if server.features[featureWorkspaceSymbols] {
 		a.resumeEverywhereSymbols(server.project)
 	}
@@ -1193,6 +1201,8 @@ func (a *App) semanticRequestStarted(pending *semanticPending, operation string,
 			a.applyReferenceSymbols(pending, core.BackendEvent{}, true)
 		case pluginSemanticDefaultFoldSymbols:
 			a.applyDefaultFoldSymbols(pending, core.BackendEvent{}, true)
+		case pluginSemanticRefactorMenu:
+			a.applyRefactorMenuCodeActions(pending, core.BackendEvent{}, true)
 		}
 		if errors.Is(err, context.Canceled) || errors.Is(ctxErr, context.Canceled) {
 			return
@@ -2044,6 +2054,7 @@ func (a *App) resumeDeferredSemantics() {
 	a.invalidator.Invalidate()
 	a.semanticTokensResume()
 	a.resumeSymbolHighlights()
+	a.resumeRefactorMenuPrefetch()
 	if waiting := a.semantics.startingHover; waiting != nil {
 		if p, d := a.currentSemanticDocument(waiting.documentID); p == waiting.project && d != nil && a.semanticDocumentReady(d) {
 			a.resumeStartingHover(p, d.languageID)
@@ -2123,6 +2134,19 @@ func (a *App) pluginSemanticsCaretSync() {
 		a.cancelContentOpen()
 	}
 	state := &a.semantics
+	if state.refactorMenu.status != refactorMenuIdle {
+		p := state.refactorMenu.project
+		var d *document
+		if p != nil && p == a.project {
+			d = p.docs.find(state.refactorMenu.documentID)
+		}
+		if p == nil || p != a.project || d == nil ||
+			d.view.Revision() != state.refactorMenu.revision ||
+			editorCodeActionRange(d) != state.refactorMenu.target ||
+			d.caretView().IsComposing() || d.view.ReadOnly() {
+			a.clearRefactorMenu()
+		}
+	}
 	if state.project == nil || a.project != state.project {
 		return
 	}
@@ -2191,6 +2215,9 @@ func (a *App) pluginSemanticsEdited(d *document) {
 		a.semanticTokensEdited(p, d)
 		a.dropInlayHintWork(d)
 	}
+	if d != nil && a.semantics.refactorMenu.documentID == d.id {
+		a.clearRefactorMenu()
+	}
 	if d == nil || a.semantics.documentID != d.id {
 		return
 	}
@@ -2205,6 +2232,9 @@ func (a *App) pluginSemanticsDocumentClosed(d *document) {
 	}
 	if a.contentOpen != nil && a.contentOpen.source == d {
 		a.cancelContentOpen()
+	}
+	if d != nil && a.semantics.refactorMenu.documentID == d.id {
+		a.clearRefactorMenu()
 	}
 	if d == nil || a.semantics.documentID != d.id {
 		return
@@ -2241,6 +2271,7 @@ func (a *App) closePluginSemantics() {
 
 func (a *App) closePositionSemantics() {
 	a.closeSemanticCodeActions()
+	a.clearRefactorMenu()
 	a.semantics.inlayHover = inlayHintHoverState{}
 	a.cancelSemanticKind(pluginSemanticCodeActions)
 	a.cancelSemanticKind(pluginSemanticResolveCodeAction)

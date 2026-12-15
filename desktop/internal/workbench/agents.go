@@ -571,9 +571,12 @@ func (a *App) configureAgents(ctx context.Context, snapshot pluginservice.Instal
 	configured, err := kernel.Configure(ctx, agentConfiguration(plugins, ticket.consent))
 	result := agentCatalogResult{configured: configured, plugins: plugins, err: errors.Join(readErr, err)}
 	if err == nil && slices.ContainsFunc(configured.Agents, func(agent agents.CatalogAgent) bool { return agent.ReadsSessions }) {
-		config, configErr := a.agentRecordsConfig(configured.Agents)
+		config, pricesStale, configErr := a.agentRecordsConfigWithStatus(ctx, configured.Agents)
 		if configErr == nil {
 			_, configErr = kernel.ConfigureRecords(ctx, config)
+			if configErr == nil && pricesStale {
+				a.maybeRefreshAgentPrices(config)
+			}
 		}
 		result.err = errors.Join(result.err, configErr)
 	}
@@ -636,25 +639,77 @@ func agentConfiguration(plugins []pluginservice.AgentPlugin, consent agents.Cons
 
 // agentRecordsConfig is the session record cache's configuration: a directory under the user's
 // cache directory, which Core owns, the user's home, the values of the environment variables the
-// agents' session directories name, from the login shell first, and the usage data directory.
+// agents' session directories name, from the login shell first, the cached models.dev price table,
+// and the usage data directory.
 func (a *App) agentRecordsConfig(catalog []agents.CatalogAgent) (agents.RecordsConfig, error) {
+	config, _, err := a.agentRecordsConfigWithStatus(context.Background(), catalog)
+	return config, err
+}
+
+func (a *App) agentRecordsConfigWithStatus(ctx context.Context, catalog []agents.CatalogAgent) (agents.RecordsConfig, bool, error) {
 	base, err := agentCacheBase()
 	if err != nil {
-		return agents.RecordsConfig{}, err
+		return agents.RecordsConfig{}, false, err
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return agents.RecordsConfig{}, err
+		return agents.RecordsConfig{}, false, err
 	}
 	directory := filepath.Join(base, "Lithe", "agent-sessions")
 	if err := os.MkdirAll(directory, 0o700); err != nil {
-		return agents.RecordsConfig{}, err
+		return agents.RecordsConfig{}, false, err
 	}
 	data, err := a.agentDataDirectory("agent-usage")
 	if err != nil {
-		return agents.RecordsConfig{}, err
+		return agents.RecordsConfig{}, false, err
 	}
-	return agents.RecordsConfig{CacheDirectory: directory, UserHome: home, Environment: agentPathEnvironment(catalog), DataDirectory: data}, nil
+	pricesFile, stale, pricesErr := agents.EnsurePricesFile(directory, time.Now())
+	if pricesErr != nil {
+		a.backgroundFailedIn(ctx, "agent_prices", pricesErr)
+	}
+	return agents.RecordsConfig{
+		CacheDirectory: directory,
+		UserHome:       home,
+		Environment:    agentPathEnvironment(catalog),
+		PricesFile:     pricesFile,
+		DataDirectory:  data,
+	}, stale, nil
+}
+
+// maybeRefreshAgentPrices refreshes the cached models.dev price table in the background at most
+// once per day per process, then asks Core to reload it when a newer table was fetched.
+func (a *App) maybeRefreshAgentPrices(config agents.RecordsConfig) {
+	kernel := a.agentKernel
+	if kernel == nil || config.CacheDirectory == "" {
+		return
+	}
+	now := time.Now()
+	a.agentPricesMu.Lock()
+	if !a.agentPricesAttempted.IsZero() && now.Sub(a.agentPricesAttempted) < 24*time.Hour {
+		a.agentPricesMu.Unlock()
+		return
+	}
+	a.agentPricesAttempted = now
+	a.agentPricesMu.Unlock()
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		pricesFile, updated, err := agents.RefreshPricesFile(ctx, config.CacheDirectory, nil, time.Now())
+		if err != nil {
+			a.backgroundFailedIn(ctx, "agent_prices", err)
+			return
+		}
+		if !updated {
+			return
+		}
+		config.PricesFile = pricesFile
+		a.agentConfigureMu.Lock()
+		defer a.agentConfigureMu.Unlock()
+		if _, err := kernel.ConfigureRecords(ctx, config); err != nil {
+			a.backgroundFailedIn(ctx, "agent_prices", err)
+		}
+	}()
 }
 
 // agentDataDirectory is a directory of Core's beside the preferences, in the platform's application

@@ -90,6 +90,7 @@ func (a *App) editorMenuItems(p *project, d *document) func(*ui.MenuItems) {
 			if a.withCommandKeys(menu.Item(i18n.Shared(language, "desktop.editorMenu.rename")), shortcuts.Rename).Disabled(readOnly).Clicked() {
 				ui.After(func() { a.openPluginRename(p, d) })
 			}
+			a.editorRefactorMenu(p, d, menu, readOnly)
 			if menu.Item(i18n.Shared(language, "desktop.editorMenu.reformat")).Icon(a.actionIcon(actionicons.ReformatCode)).Disabled(readOnly).Clicked() {
 				ui.After(func() { a.startPluginFormattingAtSelection(p, d) })
 			}
