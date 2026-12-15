@@ -201,7 +201,11 @@ func (a *App) stepGitConflict(p *project, d *document, backwards bool) {
 		}
 		index %= len(s.lines)
 	}
-	a.performed("git.conflict.navigate", surfaceButton)
+	if !p.gitHistory.conflicts.isGit() || (!p.gitHistory.conflicts.open && !p.git.isRepository() && len(p.vcs.detection.Roots) > 0) {
+		a.performed("vcs.conflict.navigate", surfaceButton)
+	} else {
+		a.performed("git.conflict.navigate", surfaceButton)
+	}
 	a.jumpGitConflict(p, d, s.lines[index])
 }
 

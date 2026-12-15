@@ -124,6 +124,15 @@ func buildConflictSidesFromBlocks(rawText string, blocks []core.MergeBlock) (our
 		return "", "", false
 	}
 	n := len(rawText)
+	validSide := func(r, whole [2]int) bool {
+		if r[0] < 0 || r[1] < r[0] || r[1] > n {
+			return false
+		}
+		if r[0] < r[1] && (r[0] < whole[0] || r[1] > whole[1]) {
+			return false
+		}
+		return true
+	}
 	var oursBuf, theirsBuf strings.Builder
 	oursBuf.Grow(n)
 	theirsBuf.Grow(n)
@@ -132,10 +141,7 @@ func buildConflictSidesFromBlocks(rawText string, blocks []core.MergeBlock) (our
 		if b.Whole.Bytes[0] < pos || b.Whole.Bytes[1] < b.Whole.Bytes[0] || b.Whole.Bytes[1] > n {
 			return "", "", false
 		}
-		if b.Ours.Bytes[0] < 0 || b.Ours.Bytes[1] < b.Ours.Bytes[0] || b.Ours.Bytes[1] > n {
-			return "", "", false
-		}
-		if b.Theirs.Bytes[0] < 0 || b.Theirs.Bytes[1] < b.Theirs.Bytes[0] || b.Theirs.Bytes[1] > n {
+		if !validSide(b.Ours.Bytes, b.Whole.Bytes) || !validSide(b.Theirs.Bytes, b.Whole.Bytes) {
 			return "", "", false
 		}
 		prefix := rawText[pos:b.Whole.Bytes[0]]
@@ -206,7 +212,14 @@ func (a *App) requestVcsMergeVersions(p *project, d *document, s *gitConflictSel
 				a.invalidator.Invalidate()
 			}
 		}
-		decoded, capabilities, baseErr := a.runVcs(core.AutomaticRefresh(ctx), p, sessions, call)
+		var (
+			decoded      json.RawMessage
+			capabilities map[string]int
+			baseErr      = ctx.Err()
+		)
+		if baseErr == nil {
+			decoded, capabilities, baseErr = a.runVcs(core.AutomaticRefresh(ctx), p, sessions, call)
+		}
 		var versions core.GitConflictVersions
 		var baseReply core.VcsBaseContentReply
 		if baseErr == nil {
@@ -218,12 +231,12 @@ func (a *App) requestVcsMergeVersions(p *project, d *document, s *gitConflictSel
 		versions.Ours = &ours
 		versions.Theirs = &theirs
 		return func(a *App) {
-			if capabilities != nil && p.stillShows(t) {
-				t.view.capabilities = capabilities
-			}
 			r := &p.gitHistory.conflicts
 			if a.project != p || !r.active(p) || r.selection != s || r.root != root || m.generation != gen {
 				return
+			}
+			if capabilities != nil && p.stillShows(t) {
+				t.view.capabilities = capabilities
 			}
 			m.cancel = nil
 			if p.docs.find(d.id) != d || !d.view.TextSnapshot().Same(before) {
