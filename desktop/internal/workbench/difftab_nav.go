@@ -27,11 +27,25 @@ type diffPendingSemantic struct {
 	paneColumn   int
 }
 
+func (t *diffTab) canJumpToSide(p *project, before bool) bool {
+	if t == nil || t.file == nil {
+		return false
+	}
+	if t.saved != nil && t.saved.title != "" {
+		return t.saved.jumpTarget(before) != ""
+	}
+	return t.canJumpToSource(p)
+}
+
 func (t *diffTab) canJumpToSource(p *project) bool {
 	if t == nil || t.file == nil {
 		return false
 	}
-	if t.saved != nil && t.saved.title != "" || t.fileMenu != nil && !t.fileMenu.current(p, t.root) {
+	if t.saved != nil && t.saved.title != "" {
+		_, before := t.activeSide()
+		return t.saved.jumpTarget(before) != ""
+	}
+	if t.fileMenu != nil && !t.fileMenu.current(p, t.root) {
 		return false
 	}
 	if t.commit == "" && strings.Contains(t.change.Status, "D") {
@@ -346,11 +360,45 @@ func containsChord(chords []keymap.Chord, target keymap.Chord) bool {
 // jumpToDiffSource opens the working-tree file of t in a regular editor tab at the diff
 // editor's active line and column.
 func (a *App) jumpToDiffSource(p *project, t *diffTab, surface actionSurface) {
-	if !t.canJumpToSource(p) {
+	e, before := t.activeSide()
+	a.jumpToDiffSideSource(p, t, e, before, surface)
+}
+
+func (a *App) jumpToDiffSideSource(p *project, t *diffTab, e *diffEditor, before bool, surface actionSurface) {
+	if !t.canJumpToSide(p, before) {
 		return
 	}
 	a.performed("diff.jumpToSource", surface)
-	e, before := t.activeSide()
+	if t.saved != nil && t.saved.title != "" {
+		target := t.saved.jumpTarget(before)
+		if target == "" {
+			return
+		}
+		var paneLine, paneCol int
+		if e != nil && e.view != nil {
+			paneLine, paneCol = e.view.CaretUTF16()
+		}
+		if t.saved.kind == diffSourceFiles {
+			if before {
+				line, column := 0, 0
+				if t.layout != nil {
+					line, column = t.layout.beforeLocationForJump(paneLine, paneCol)
+				}
+				a.openFileAtPosition(p, target, line, column)
+				return
+			}
+			line, column := a.diffCursorSourceLocation(t, e, before)
+			a.openFileAtPosition(p, target, line, column)
+			return
+		}
+		line, column := a.diffCursorSourceLocation(t, e, before)
+		if line == 0 {
+			column += t.saved.rightStartColumn
+		}
+		line += t.saved.rightLineOffset
+		a.openFileAtPosition(p, target, line, column)
+		return
+	}
 	line, column := a.diffCursorSourceLocation(t, e, before)
 	a.openDiffWorkingFile(p, t, line, column, true)
 }
@@ -394,9 +442,9 @@ func (a *App) diffEditorMenuItems(p *project, t *diffTab, e *diffEditor, before 
 			})
 		}
 		menu.Separator()
-		canJump := t.canJumpToSource(p)
+		canJump := t.canJumpToSide(p, before)
 		if a.withCommandKeys(menu.Item(i18n.Shared(language, "git.jumpToSource")), shortcuts.OpenSelected).Disabled(!canJump).Clicked() {
-			ui.After(func() { a.jumpToDiffSource(p, t, surfaceContextMenu) })
+			ui.After(func() { a.jumpToDiffSideSource(p, t, e, before, surfaceContextMenu) })
 		}
 		if p != nil && !p.standalone && t.canNavigateWorkingFile(p) {
 			menu.Separator()

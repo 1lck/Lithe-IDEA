@@ -155,6 +155,7 @@ func (a *App) projectTreeMenu(p *project, row gfx.ID, n *treeNode, target ui.Box
 			a.treeFolderGitMenu(p, menu, full)
 		} else {
 			a.fileGitMenu(p, menu, full, nil)
+			a.treeFileCompareMenuItems(p, menu, full)
 		}
 		if menu.Item(i18n.Shared(language, "native.reloadFromDisk")).Icon(a.actionIcon(actionicons.Refresh)).Clicked() {
 			ui.After(func() {

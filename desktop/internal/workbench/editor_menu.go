@@ -108,6 +108,7 @@ func (a *App) editorMenuItems(p *project, d *document) func(*ui.MenuItems) {
 			a.localHistoryMenu(p, menu, d.path, false)
 		}
 		a.fileGitMenu(p, menu, d.path, d)
+		a.editorCompareMenuItems(p, d, menu)
 		if !p.standalone {
 			menu.Separator()
 			item := a.withCommandKeys(menu.Item(a.text.Keymap.InlineEdit), shortcuts.InlineEdit)

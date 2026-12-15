@@ -78,7 +78,7 @@ func (a *App) diffToolbar(p *project, t *diffTab) {
 		if a.gitIconButton(i18n.Shared(lang, "git.diff.nextDifference"), icons.ArrowDown, false, n == 0 || t.current >= n-1) {
 			ui.After(func() { t.step(1) })
 		}
-		if a.gitIconButton(i18n.Shared(lang, "git.openFile"), icons.Pencil, false, strings.Contains(t.change.Status, "D") || t.saved != nil && t.saved.title != "") {
+		if a.gitIconButton(i18n.Shared(lang, "git.openFile"), icons.Pencil, false, strings.Contains(t.change.Status, "D") || (t.saved != nil && t.saved.title != "" && !t.canJumpToSource(p))) {
 			ui.After(func() { a.openDiffFile(p, t) })
 		}
 		if len(t.files) > 1 {
@@ -212,17 +212,22 @@ func (a *App) diffSides(t *diffTab) {
 	if t.change.OriginalPath != "" {
 		original = t.change.OriginalPath
 	}
+	afterPath := t.change.Path
+	if t.saved != nil && t.saved.customPaths {
+		original = t.saved.beforePath
+		afterPath = t.saved.afterPath
+	}
 	ui.Row().Height(diffSidesHeight).FillWidth().Shrink(0).Items(ui.Center).Background(a.colors.Panel).Children(func() {
 		if t.split {
 			ui.Row().Grow(1).Basis(0).Items(ui.Center).Gap(6).PadX(8).Clip().Children(func() { a.diffSide(left, original, true) })
 			ui.Row().Width(a.diffGapWidth(t)).Shrink(0)
-			ui.Row().Grow(1).Basis(0).Items(ui.Center).Gap(6).PadX(8).Clip().Children(func() { a.diffSide(right, t.change.Path, t.readOnly()) })
+			ui.Row().Grow(1).Basis(0).Items(ui.Center).Gap(6).PadX(8).Clip().Children(func() { a.diffSide(right, afterPath, t.readOnly()) })
 			ui.Row().Width(diffRulerWidth).Shrink(0)
 			return
 		}
 		ui.Row().Grow(1).Items(ui.Center).Gap(6).PadX(8).Clip().Children(func() {
 			a.diffSide(left, "", true)
-			a.diffSide(right, t.change.Path, t.readOnly())
+			a.diffSide(right, afterPath, t.readOnly())
 		})
 	})
 }
