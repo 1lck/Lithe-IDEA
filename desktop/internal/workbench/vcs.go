@@ -152,6 +152,13 @@ type vcsView struct {
 	notice, failure string
 	// rollback are the paths the rollback dialog asks about, nil while it is closed.
 	rollback []string
+	// preCommitCheckState tracks the commit options popover, async checking and findings dialog.
+	preCommitCheckState
+}
+
+// isBusy reports whether a provider write operation or pre-commit check is running.
+func (v *vcsView) isBusy() bool {
+	return v.busy != "" || v.checking
 }
 
 // can reports whether the provider negotiated capability.
@@ -307,6 +314,24 @@ func (r *vcsRootView) commitPaths() []string {
 	return slices.Compact(paths)
 }
 
+// checkPaths are the included working-copy paths that exist on disk for host pre-commit
+// analyzers such as language server diagnostics.
+func (r *vcsRootView) checkPaths() []string {
+	var paths []string
+	if r.status == nil {
+		return nil
+	}
+	for index := range r.status.Changes {
+		change := &r.status.Changes[index]
+		if !r.included(change) || change.Status == "deleted" || change.Status == "missing" {
+			continue
+		}
+		paths = append(paths, change.Path)
+	}
+	slices.Sort(paths)
+	return slices.Compact(paths)
+}
+
 // view is the state of the window id, made on first use.
 func (s *vcsState) view(id string) *vcsView {
 	if s.views == nil {
@@ -393,7 +418,11 @@ func (p *project) vcsTargetOfRoot(id string, window *vcsWindow, root core.VcsRoo
 // vcsTargetForRoot selects root in id's view and returns its target.
 func (p *project) vcsTargetForRoot(id string, window *vcsWindow, root core.VcsRoot) vcsTarget {
 	t := p.vcsTargetOfRoot(id, window, root)
-	t.view.root = root.ID
+	if t.view.root != root.ID {
+		t.view.reset()
+		t.view.optionsOpen = false
+		t.view.root = root.ID
+	}
 	return t
 }
 
@@ -1099,11 +1128,19 @@ func (a *App) clearVcsFileHistory(p *project, t vcsTarget) {
 // per window; done says what it did once it succeeded. The status is read again either way, as
 // a failed operation may have done part of its work.
 func (a *App) runVcsChange(p *project, t vcsTarget, action, operation string, arguments any, done func(a *App, decoded json.RawMessage) string) {
-	if t.view.busy != "" {
+	if t.view.isBusy() {
 		a.notify(i18n.Shared(a.language(), "native.waitForTheRunningVersionControlActionToFinish"))
 		return
 	}
 	a.performed(action, surfaceButton)
+	a.runVcsOperation(p, t, operation, arguments, done)
+}
+
+func (a *App) runVcsOperation(p *project, t vcsTarget, operation string, arguments any, done func(a *App, decoded json.RawMessage) string) {
+	if t.view.isBusy() {
+		a.notify(i18n.Shared(a.language(), "native.waitForTheRunningVersionControlActionToFinish"))
+		return
+	}
 	t.view.busy, t.view.notice, t.view.failure = operation, "", ""
 	call := p.vcs.call(t.window, t.root, operation, arguments, vcsWriteTimeout)
 	sessions := p.vcs.runtime()
@@ -1133,14 +1170,42 @@ func (a *App) runVcsChange(p *project, t vcsTarget, action, operation string, ar
 	})
 }
 
-// commitVcs commits the included changes with the message in the window.
-func (a *App) commitVcs(p *project, t vcsTarget) {
+// commitVcs runs host and optional pre-commit checks, then commits the included changes with the
+// message in the window.
+func (a *App) commitVcs(p *project, t vcsTarget, surface actionSurface) {
+	if t.view.isBusy() || t.view.checks != nil {
+		return
+	}
 	message := strings.TrimSpace(t.view.message.Text())
 	paths := t.state.commitPaths()
 	if message == "" || len(paths) == 0 {
 		return
 	}
-	a.runVcsChange(p, t, "vcs.commit", core.VcsCheckin, map[string]any{"paths": paths, "message": message}, func(a *App, decoded json.RawMessage) string {
+	a.performed("vcs.commit", surface)
+	started := a.runPreCommitChecks(p, &t.view.preCommitCheckState, preCommitCheckRequest{
+		logOperation: "vcs_commit_checks",
+		message:      message,
+		defaultRoot:  t.root.Path,
+		scopes: []preCommitCheckScope{{
+			root:  t.root.Path,
+			paths: t.state.checkPaths(),
+		}},
+		capabilities: preCommitCheckCapabilities{allowAnalyze: true},
+		valid: func() bool {
+			return p.vcs.views[t.id] == t.view && t.view.root == t.root.ID && p.stillShows(t)
+		},
+		onProceed: func(a *App) {
+			a.executeVcsCommit(p, t, paths, message)
+		},
+	})
+	if started {
+		return
+	}
+	a.executeVcsCommit(p, t, paths, message)
+}
+
+func (a *App) executeVcsCommit(p *project, t vcsTarget, paths []string, message string) {
+	a.runVcsOperation(p, t, core.VcsCheckin, map[string]any{"paths": paths, "message": message}, func(a *App, decoded json.RawMessage) string {
 		var reply core.VcsCheckinReply
 		_ = json.Unmarshal(decoded, &reply)
 		t.view.message.SetText("")
@@ -1150,6 +1215,18 @@ func (a *App) commitVcs(p *project, t vcsTarget) {
 		}
 		return i18n.Shared(a.language(), "native.committed2")
 	})
+}
+
+// commitVcsAnyway sends the provider check-in held back by pre-commit checks.
+func (a *App) commitVcsAnyway(p *project, t vcsTarget) {
+	a.proceedPreCommitChecks(&t.view.preCommitCheckState, t.view.isBusy(), func() {
+		a.performed("vcs.commitChecks.commitAnyway", surfaceButton)
+	})
+}
+
+// cancelVcsCommitChecks closes the provider pre-commit checks dialog without committing.
+func (a *App) cancelVcsCommitChecks(v *vcsView) {
+	a.cancelPreCommitChecks(&v.preCommitCheckState)
 }
 
 // rollbackVcs discards the local edits of paths, which the user confirmed.

@@ -12,13 +12,13 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
-func (a *App) drawCommitCheckOptions(cs *commitState, projectCheckout bool) {
+func (a *App) drawCommitCheckOptions(busy bool, caps preCommitCheckCapabilities) {
 	lang := a.language()
 	a.commitOptionHeading(i18n.Shared(lang, "desktop.commitChecks.optionsHeading"))
 	option := func(value *bool, label, help string) bool {
 		changed := false
 		ui.Row().FillWidth().Items(ui.Center).Gap(4).Children(func() {
-			changed = ui.Checkbox(value, label).Disabled(cs.busy).Changed()
+			changed = ui.Checkbox(value, label).Disabled(busy).Changed()
 			a.commitOptionHelp(help)
 		})
 		return changed
@@ -29,10 +29,10 @@ func (a *App) drawCommitCheckOptions(cs *commitState, projectCheckout bool) {
 		s.SkipCommitMessageChecks = !check
 		a.saveSettings()
 	}
-	if option(&s.CommitCheckTODO, i18n.Shared(lang, "desktop.commitChecks.checkTodo"), i18n.Shared(lang, "desktop.commitChecks.checkTodoHelp")) {
+	if caps.allowTODO && option(&s.CommitCheckTODO, i18n.Shared(lang, "desktop.commitChecks.checkTodo"), i18n.Shared(lang, "desktop.commitChecks.checkTodoHelp")) {
 		a.saveSettings()
 	}
-	if projectCheckout && option(&s.CommitAnalyzeCode, i18n.Shared(lang, "desktop.commitChecks.analyzeCode"), i18n.Shared(lang, "desktop.commitChecks.analyzeCodeHelp")) {
+	if caps.allowAnalyze && option(&s.CommitAnalyzeCode, i18n.Shared(lang, "desktop.commitChecks.analyzeCode"), i18n.Shared(lang, "desktop.commitChecks.analyzeCodeHelp")) {
 		a.saveSettings()
 	}
 }
@@ -118,10 +118,16 @@ func (a *App) commitFindingText(f core.GitCommitFinding) string {
 }
 
 func (a *App) drawCommitChecks(p *project, target commitTarget) {
-	cs, lang := target.state, a.language()
-	r := cs.checks
+	cs := target.state
+	a.drawCommitChecksModal(p, cs.checks, target.root, cs.busy,
+		func() { a.cancelCommitChecks(cs) },
+		func() { a.commitAnyway(p, target) },
+	)
+}
+
+func (a *App) drawCommitChecksModal(p *project, r *commitCheckReport, fallbackRoot string, busy bool, cancel, anyway func()) {
+	lang := a.language()
 	open := true
-	cancel := func() { a.cancelCommitChecks(cs) }
 	closed := ui.Modal(&open, i18n.Shared(lang, "desktop.commitChecks.title"), ui.ModalSpec{Description: i18n.Shared(lang, "desktop.commitChecks.description"), Width: 560}, func() {
 		ui.Column().FillWidth().Gap(6).Children(func() {
 			if len(r.message) > 0 {
@@ -139,7 +145,10 @@ func (a *App) drawCommitChecks(p *project, target commitTarget) {
 				a.commitOptionHeading(i18n.Shared(lang, "desktop.commitChecks.todoSection"))
 				a.commitFindingList("todos", len(r.todos), func(i int) {
 					f := r.todos[i]
-					root := target.root
+					root := r.defaultRoot
+					if root == "" {
+						root = fallbackRoot
+					}
 					if i < len(r.todoRoots) && r.todoRoots[i] != "" {
 						root = r.todoRoots[i]
 					}
@@ -165,8 +174,8 @@ func (a *App) drawCommitChecks(p *project, target commitTarget) {
 		if ui.Button(i18n.Shared(lang, "desktop.commitChecks.cancel")).Outline().Clicked() {
 			ui.After(cancel)
 		}
-		if ui.Button(i18n.Shared(lang, "desktop.commitChecks.commitAnyway")).Primary().Disabled(cs.busy).Clicked() {
-			ui.After(func() { a.commitAnyway(p, target) })
+		if ui.Button(i18n.Shared(lang, "desktop.commitChecks.commitAnyway")).Primary().Disabled(busy).Clicked() {
+			ui.After(anyway)
 		}
 	})
 	if closed {

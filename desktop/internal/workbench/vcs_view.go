@@ -11,6 +11,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -78,8 +79,13 @@ func (a *App) vcsView(p *project, it item) {
 			a.drawVcsChanges(p, t)
 		}
 	})
-	if t, ok := p.vcsTarget(it.id, window); ok && t.view.rollback != nil {
-		a.drawVcsRollbackDialog(p, t)
+	if t, ok := p.vcsTarget(it.id, window); ok {
+		switch {
+		case t.view.checks != nil:
+			a.drawVcsCommitChecks(p, t)
+		case t.view.rollback != nil:
+			a.drawVcsRollbackDialog(p, t)
+		}
 	}
 }
 
@@ -158,7 +164,11 @@ func (a *App) drawVcsHeader(p *project, t vcsTarget) {
 			ui.Select(&selected, ids, a.vcsRootLabel).
 				Label(i18n.Shared(lang, "native.workingCopy")).Shrink(1).MinWidth(0).MaxWidth(240)
 			if selected != t.view.root {
-				ui.After(func() { t.view.root = selected })
+				ui.After(func() {
+					a.cancelVcsCommitChecks(t.view)
+					t.view.optionsOpen = false
+					t.view.root = selected
+				})
 			}
 		} else {
 			ui.Text(a.vcsRootLabel(t.root.ID)).Weight(gfx.WeightMedium).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
@@ -218,7 +228,7 @@ func vcsHeadLine(status *core.VcsStatusReply) string {
 // again. An action shows only when the provider negotiated it.
 func (a *App) drawVcsToolbar(p *project, t vcsTarget) {
 	lang, view, state := a.language(), t.view, t.state
-	busy := view.busy != ""
+	busy := view.isBusy()
 	change := state.change(state.selected)
 	ui.Row().Height(logToolbarHeight).FillWidth().Shrink(0).Items(ui.Center).Gap(4).PadX(6).Children(func() {
 		if a.gitIconButton(i18n.Shared(lang, "desktop.gitReview.refresh"), icons.RefreshCw, false, state.loading) {
@@ -342,7 +352,7 @@ func (a *App) drawVcsSection(state *vcsRootView, section int) {
 // selects it, a double click opens its diff, and its context menu has the actions on it.
 func (a *App) drawVcsChangeRow(p *project, t vcsTarget, change *core.VcsChange) {
 	lang, view, state := a.language(), t.view, t.state
-	busy := view.busy != ""
+	busy := view.isBusy()
 	selected := change.Path == state.selected
 	section := vcsSection(change)
 	dir, name := path.Split(change.Path)
@@ -485,24 +495,26 @@ func (a *App) vcsChangeDetail(change *core.VcsChange) string {
 // repository right away.
 func (a *App) drawVcsCommitArea(p *project, t vcsTarget) ui.Box {
 	view, state, text, lang := t.view, t.state, a.text.Commit, a.language()
-	busy := view.busy != ""
+	busy := view.isBusy()
 	paths := state.commitPaths()
-	ready := !busy && len(paths) > 0 && strings.TrimSpace(view.message.Text()) != ""
+	ready := !busy && view.checks == nil && len(paths) > 0 && strings.TrimSpace(view.message.Text()) != ""
 	return ui.Column().FillWidth().Clip().Pad(8).Gap(6).Children(func() {
 		message := ui.TextArea(&view.message, text.MessageLabel, text.MessagePlaceholder).FillWidth().Grow(1).Disabled(busy)
 		if message.Shortcut(ui.Primary, "enter") && ready {
-			ui.After(func() { a.commitVcs(p, t) })
+			ui.After(func() { a.commitVcs(p, t, surfaceShortcut) })
 		}
 		if !view.can(core.VcsCapabilityPush) {
 			ui.Paragraph(i18n.Shared(lang, "desktop.vcs.commitDirectly"), 2).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 		}
 		ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(6).Children(func() {
 			label := text.Commit
-			if view.busy == core.VcsCheckin {
+			if view.checking {
+				label = i18n.Shared(lang, "desktop.commitChecks.checking")
+			} else if view.busy == core.VcsCheckin {
 				label = text.Committing
 			}
 			if ui.Button(label).Primary().Disabled(!ready).Clicked() {
-				ui.After(func() { a.commitVcs(p, t) })
+				ui.After(func() { a.commitVcs(p, t, surfaceButton) })
 			}
 			ui.Spacer()
 			count := 0
@@ -515,8 +527,31 @@ func (a *App) drawVcsCommitArea(p *project, t vcsTarget) ui.Box {
 			}
 			ui.Text(i18n.SharedFormat(lang, "native.arg1FilesSelected", map[string]string{"arg1": strconv.Itoa(count)})).
 				FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
+			a.drawVcsCommitOptions(view)
 		})
 	})
+}
+
+func (a *App) drawVcsCommitOptions(view *vcsView) {
+	t := a.text.Commit
+	button, clicked := a.gitToolButton(t.Options, icons.Settings, view.optionsOpen, false)
+	if clicked {
+		view.optionsOpen = !view.optionsOpen
+	}
+	spec := ui.PopoverSpec{Side: components.PopoverRight, Align: ui.End, Width: 320}
+	ui.Popover(button, &view.optionsOpen, spec, func() {
+		ui.Column().FillWidth().Gap(8).Children(func() {
+			a.drawCommitCheckOptions(view.isBusy(), preCommitCheckCapabilities{allowAnalyze: true})
+		})
+	})
+}
+
+func (a *App) drawVcsCommitChecks(p *project, t vcsTarget) {
+	view := t.view
+	a.drawCommitChecksModal(p, view.checks, t.root.Path, view.isBusy(),
+		func() { a.cancelVcsCommitChecks(view) },
+		func() { a.commitVcsAnyway(p, t) },
+	)
 }
 
 // drawVcsHistory declares the revisions of the working copy, newest first, over the selected
@@ -661,12 +696,12 @@ func (a *App) drawVcsRollbackDialog(p *project, t vcsTarget) {
 		if ui.Button(i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked() {
 			open = false
 		}
-		if ui.Button(i18n.Shared(lang, "native.rollBack")).Danger().Disabled(view.busy != "").Clicked() {
+		if ui.Button(i18n.Shared(lang, "native.rollBack")).Danger().Disabled(view.isBusy()).Clicked() {
 			confirmed = true
 		}
 	})
 	switch {
-	case confirmed && view.busy == "":
+	case confirmed && !view.isBusy():
 		ui.After(func() {
 			view.rollback = nil
 			a.rollbackVcs(p, t, paths)

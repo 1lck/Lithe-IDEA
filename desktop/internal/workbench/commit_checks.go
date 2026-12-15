@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"sort"
 
@@ -10,13 +11,12 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugindiag"
 )
 
-// This file keeps the checks a commit runs before the kernel plans it, as IDEA's Before Commit
-// options do, and the commit message history. Core checks the message against the usual Git
-// rules and looks for the TODO comments the staged changes add (git.commitChecks); the window
-// adds the problems language servers already reported in the staged files. What the checks
-// found opens a dialog that commits anyway or goes back to the message. The history lists the
-// configured commit.template and the user's recent messages (git.commitMessageSources).
-// What the window shows is declared in commit_checks_view.go.
+// This file keeps the host pre-commit check framework (commit message inspection, language server
+// code analysis, and VCS-supplied optional checkers such as Git's staged TODO scan), as IDEA's
+// Before Commit options do, along with Git's commit message history. Any VCS commit flow
+// triggers runPreCommitChecks with its scopes and optional extra checkers; findings open a
+// shared modal that commits anyway or returns to the message. What the UI shows is declared in
+// commit_checks_view.go.
 
 // commitMessageRules are the limits the message check holds a message to, IDEA's defaults.
 var commitMessageRules = core.GitCommitMessageRules{SubjectLimit: 72, BodyLimit: 72, BlankLine: true}
@@ -37,22 +37,101 @@ func (a *App) commitChecksKernel() (commitChecksKernel, bool) {
 	return kernel, ok
 }
 
-// commitCheckReport is what the checks of a commit found, with the commit they hold back: the
-// plan request and whether the plan is shown for review.
-type commitCheckReport struct {
+// preCommitCheckScope describes one repository or working copy checked before a commit: root is
+// its filesystem path, label names it when multiple roots are checked, paths are root-relative
+// slash paths included in the commit, and all asks Git TODO checks to scan every staged change
+// when paths is empty.
+type preCommitCheckScope struct {
+	root  string
+	label string
+	paths []string
+	all   bool
+}
+
+// preCommitCheckCapabilities controls which built-in and VCS-specific options are shown and run.
+type preCommitCheckCapabilities struct {
+	allowTODO    bool
+	allowAnalyze bool
+}
+
+// preCommitCheckState holds the options popover, async checking state, and open findings modal
+// for a single commit surface (Git Commit / Worktrees Changes or a plugin VCS provider window).
+type preCommitCheckState struct {
+	checking    bool
+	checkGen    uint64
+	checks      *commitCheckReport
+	optionsOpen bool
+}
+
+// reset clears any open pre-commit check modal and invalidates in-flight check completions.
+func (s *preCommitCheckState) reset() {
+	s.checkGen++
+	s.checking = false
+	s.checks = nil
+}
+
+// preCommitCheckContext carries immutable inputs captured on the window thread for one run of
+// pre-commit checkers.
+type preCommitCheckContext struct {
+	message        string
+	scopes         []preCommitCheckScope
+	capabilities   preCommitCheckCapabilities
+	checkMessage   bool
+	checkTODO      bool
+	analyzeCode    bool
+	diagnosticSets []*plugindiag.Set
+	kernel         commitChecksKernel
+}
+
+// preCommitCheckContribution holds findings returned by a single preCommitChecker.
+type preCommitCheckContribution struct {
 	message    []core.GitCommitFinding
 	todos      []core.GitCommitFinding
 	todoRoots  []string
 	todoLabels []string
 	truncated  bool
 	problems   []commitProblemFile
-	request    core.WorkspaceCommitRequest
-	review     bool
 }
 
-// commitProblemFile is a staged file with language server problems: its path, how it is named
-// relative to the repository, how many errors and warnings it has, and the first line (from 1)
-// of the worst of them.
+// preCommitChecker is a host-provided or VCS-supplied check executed by runPreCommitChecks.
+type preCommitChecker interface {
+	id() string
+	enabled(preCommitCheckContext) bool
+	run(context.Context, preCommitCheckContext) (preCommitCheckContribution, error)
+}
+
+// preCommitCheckRequest configures a single execution of the host pre-commit check pipeline.
+type preCommitCheckRequest struct {
+	logOperation  string
+	message       string
+	defaultRoot   string
+	scopes        []preCommitCheckScope
+	capabilities  preCommitCheckCapabilities
+	extraCheckers []preCommitChecker
+	valid         func() bool
+	onStart       func(*App)
+	onFinish      func(*App)
+	onProceed     func(*App)
+	onCancel      func(*App)
+}
+
+// commitCheckReport holds the combined pre-commit findings together with the continuation and
+// cancellation callbacks supplied by the triggering VCS.
+type commitCheckReport struct {
+	message     []core.GitCommitFinding
+	todos       []core.GitCommitFinding
+	todoRoots   []string
+	todoLabels  []string
+	truncated   bool
+	problems    []commitProblemFile
+	defaultRoot string
+	proceed     func(*App)
+	onCancel    func(*App)
+}
+
+// commitProblemFile is a file being committed with language server problems: its path, how it is
+// named relative to the repository or working copy, how many errors and warnings it has, and the
+// first line (from 1) of the worst of them.
 type commitProblemFile struct {
 	path     string
 	name     string
@@ -66,23 +145,14 @@ func (r *commitCheckReport) empty() bool {
 	return len(r.message) == 0 && len(r.todos) == 0 && len(r.problems) == 0
 }
 
-// add sorts what git.commitChecks found into the report.
-func (r *commitCheckReport) add(result core.GitCommitChecksResult) {
-	r.addFor("", "", result)
-}
-
-// addFor sorts what git.commitChecks found in root (named label in multi-repo reports) into r.
-func (r *commitCheckReport) addFor(root, label string, result core.GitCommitChecksResult) {
-	for _, finding := range result.Findings {
-		if finding.Kind == core.CommitFindingTODO {
-			r.todos = append(r.todos, finding)
-			r.todoRoots = append(r.todoRoots, root)
-			r.todoLabels = append(r.todoLabels, label)
-			continue
-		}
-		r.message = append(r.message, finding)
-	}
-	r.truncated = r.truncated || result.Truncated
+// merge appends one checker's findings into the report.
+func (r *commitCheckReport) merge(c preCommitCheckContribution) {
+	r.message = append(r.message, c.message...)
+	r.todos = append(r.todos, c.todos...)
+	r.todoRoots = append(r.todoRoots, c.todoRoots...)
+	r.todoLabels = append(r.todoLabels, c.todoLabels...)
+	r.truncated = r.truncated || c.truncated
+	r.problems = append(r.problems, c.problems...)
 }
 
 // commitHistory is the commit message history of a commit area: open while its popover is,
@@ -114,22 +184,15 @@ func (p *project) commitCheckPaths(t commitTarget) (paths []string, all bool) {
 	return paths, !p.lists.inUse()
 }
 
-type commitCheckRepo struct {
-	root  string
-	label string
-	paths []string
-	all   bool
-}
-
-// commitCheckRepos lists the repository checkouts whose staged changes belong to t's commit,
+// gitPreCommitScopes lists the repository checkouts whose staged changes belong to t's commit,
 // preserving relative staged paths for language-server analysis and optional ChangeList scopes.
-func (p *project) commitCheckRepos(t commitTarget) []commitCheckRepo {
+func (p *project) gitPreCommitScopes(t commitTarget) []preCommitCheckScope {
 	if t.state != &p.commit {
-		return []commitCheckRepo{{root: t.root, all: true}}
+		return []preCommitCheckScope{{root: t.root, all: true}}
 	}
 	if p.lists.inUse() {
 		paths, all := p.commitCheckPaths(t)
-		return []commitCheckRepo{{root: t.root, paths: paths, all: all}}
+		return []preCommitCheckScope{{root: t.root, paths: paths, all: all}}
 	}
 	stagedPaths := func(changes []core.GitChange) []string {
 		var out []string
@@ -141,7 +204,7 @@ func (p *project) commitCheckRepos(t commitTarget) []commitCheckRepo {
 		return out
 	}
 	multi := len(p.nested.repos) > 0
-	var repos []commitCheckRepo
+	var scopes []preCommitCheckScope
 	if p.git.isRepository() {
 		paths := stagedPaths(p.activeChanges())
 		if !multi || len(paths) > 0 {
@@ -149,7 +212,7 @@ func (p *project) commitCheckRepos(t commitTarget) []commitCheckRepo {
 			if multi {
 				label = p.repositoryName("")
 			}
-			repos = append(repos, commitCheckRepo{
+			scopes = append(scopes, preCommitCheckScope{
 				root:  p.git.repositoryRoot(p.root),
 				label: label,
 				paths: paths,
@@ -160,7 +223,7 @@ func (p *project) commitCheckRepos(t commitTarget) []commitCheckRepo {
 	for _, repo := range p.nested.repos {
 		paths := stagedPaths(repo.changes)
 		if len(paths) > 0 {
-			repos = append(repos, commitCheckRepo{
+			scopes = append(scopes, preCommitCheckScope{
 				root:  repo.root,
 				label: p.repositoryName(repo.id),
 				paths: paths,
@@ -168,112 +231,256 @@ func (p *project) commitCheckRepos(t commitTarget) []commitCheckRepo {
 			})
 		}
 	}
-	if len(repos) == 0 {
+	if len(scopes) == 0 {
 		if p.git.isRepository() {
-			repos = append(repos, commitCheckRepo{root: t.root, all: true})
+			scopes = append(scopes, preCommitCheckScope{root: t.root, all: true})
 		} else if len(p.nested.repos) > 0 {
-			repos = append(repos, commitCheckRepo{
+			scopes = append(scopes, preCommitCheckScope{
 				root:  p.nested.repos[0].root,
 				label: p.repositoryName(p.nested.repos[0].id),
 				all:   true,
 			})
 		}
 	}
-	return repos
+	return scopes
 }
 
-// checkCommit runs the checks the settings turn on before request is planned in the checkout of
-// t, and reports whether they hold the commit back: the commit goes on to prepareCommit when
-// they find nothing, and the dialog opens when they find something. Checks that cannot run do
-// not stop the commit: they are advisory, as IDEA's are.
-func (a *App) checkCommit(p *project, t commitTarget, request core.WorkspaceCommitRequest, review bool) bool {
-	s := &a.settings
-	kernel, ok := a.commitChecksKernel()
-	// The language servers report the files of the project, so only its own checkout is analyzed.
-	analyze := s.CommitAnalyzeCode && t.state == &p.commit
-	repos := p.commitCheckRepos(t)
-	hasTODO := false
-	for _, repo := range repos {
-		if repo.all || len(repo.paths) > 0 {
-			hasTODO = true
-			break
+type commitMessageChecker struct{}
+
+func (commitMessageChecker) id() string { return "commit_message" }
+
+func (commitMessageChecker) enabled(c preCommitCheckContext) bool {
+	return c.checkMessage && c.kernel != nil && len(c.scopes) > 0 && c.scopes[0].root != ""
+}
+
+func (commitMessageChecker) run(ctx context.Context, c preCommitCheckContext) (preCommitCheckContribution, error) {
+	msg, rules := c.message, commitMessageRules
+	res, err := c.kernel.GitCommitChecks(ctx, core.GitCommitChecksRequest{
+		Root:    c.scopes[0].root,
+		Message: &msg,
+		Rules:   &rules,
+	})
+	if err != nil {
+		return preCommitCheckContribution{}, err
+	}
+	var out preCommitCheckContribution
+	for _, finding := range res.Findings {
+		if finding.Kind != core.CommitFindingTODO {
+			out.message = append(out.message, finding)
 		}
 	}
-	// Core interprets an empty path list as the entire index.
-	todo := s.CommitCheckTODO && hasTODO
-	skipMsg := s.SkipCommitMessageChecks
-	ask := ok && len(repos) > 0 && (!skipMsg || todo)
-	if !ask && !analyze {
+	return out, nil
+}
+
+type codeAnalysisCommitChecker struct{}
+
+func (codeAnalysisCommitChecker) id() string { return "code_analysis" }
+
+func (codeAnalysisCommitChecker) enabled(c preCommitCheckContext) bool {
+	if !c.analyzeCode || !c.capabilities.allowAnalyze || len(c.diagnosticSets) == 0 {
 		return false
 	}
-	report := &commitCheckReport{request: request, review: review}
-	if analyze {
-		sets := a.pluginDiagnosticSets()
-		for _, repo := range repos {
-			problems := commitProblems(sets, repo.root, repo.paths)
-			if repo.label != "" {
-				for i := range problems {
-					problems[i].name = repo.label + "/" + problems[i].name
+	for _, scope := range c.scopes {
+		if len(scope.paths) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (codeAnalysisCommitChecker) run(_ context.Context, c preCommitCheckContext) (preCommitCheckContribution, error) {
+	var out preCommitCheckContribution
+	for _, scope := range c.scopes {
+		problems := commitProblems(c.diagnosticSets, scope.root, scope.paths)
+		if scope.label != "" {
+			for i := range problems {
+				problems[i].name = scope.label + "/" + problems[i].name
+			}
+		}
+		out.problems = append(out.problems, problems...)
+	}
+	sort.Slice(out.problems, func(i, j int) bool { return out.problems[i].name < out.problems[j].name })
+	return out, nil
+}
+
+type gitStagedTodoChecker struct{}
+
+func (gitStagedTodoChecker) id() string { return "git_staged_todo" }
+
+func (gitStagedTodoChecker) enabled(c preCommitCheckContext) bool {
+	if !c.checkTODO || !c.capabilities.allowTODO || c.kernel == nil {
+		return false
+	}
+	for _, scope := range c.scopes {
+		if scope.all || len(scope.paths) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (gitStagedTodoChecker) run(ctx context.Context, c preCommitCheckContext) (preCommitCheckContribution, error) {
+	var out preCommitCheckContribution
+	var errs []error
+	for _, scope := range c.scopes {
+		if !scope.all && len(scope.paths) == 0 {
+			continue
+		}
+		req := core.GitCommitChecksRequest{Root: scope.root, TODO: true}
+		if !scope.all {
+			req.Paths = scope.paths
+		}
+		res, err := c.kernel.GitCommitChecks(ctx, req)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		for _, finding := range res.Findings {
+			if finding.Kind == core.CommitFindingTODO {
+				out.todos = append(out.todos, finding)
+				out.todoRoots = append(out.todoRoots, scope.root)
+				out.todoLabels = append(out.todoLabels, scope.label)
+			}
+		}
+		out.truncated = out.truncated || res.Truncated
+	}
+	return out, errors.Join(errs...)
+}
+
+// hostPreCommitCheckers returns the host-provided checkers available to every VCS commit flow.
+func (a *App) hostPreCommitCheckers() []preCommitChecker {
+	return []preCommitChecker{commitMessageChecker{}, codeAnalysisCommitChecker{}}
+}
+
+// runPreCommitChecks executes all enabled host and VCS-supplied checkers asynchronously before a
+// commit proceeds. It returns true when async checks were started and the caller must wait for
+// onProceed or the findings modal; false means no checkers were enabled so the caller can
+// proceed immediately. Checks that fail are advisory: they warn and continue, as IDEA's do.
+func (a *App) runPreCommitChecks(p *project, state *preCommitCheckState, req preCommitCheckRequest) bool {
+	kernel, _ := a.commitChecksKernel()
+	var diagnosticSets []*plugindiag.Set
+	if req.capabilities.allowAnalyze && a.settings.CommitAnalyzeCode {
+		diagnosticSets = a.pluginDiagnosticSets()
+	}
+	checkCtx := preCommitCheckContext{
+		message:        req.message,
+		scopes:         req.scopes,
+		capabilities:   req.capabilities,
+		checkMessage:   !a.settings.SkipCommitMessageChecks,
+		checkTODO:      a.settings.CommitCheckTODO,
+		analyzeCode:    a.settings.CommitAnalyzeCode,
+		diagnosticSets: diagnosticSets,
+		kernel:         kernel,
+	}
+	all := make([]preCommitChecker, 0, 2+len(req.extraCheckers))
+	all = append(all, a.hostPreCommitCheckers()...)
+	all = append(all, req.extraCheckers...)
+	var enabled []preCommitChecker
+	for _, checker := range all {
+		if checker != nil && checker.enabled(checkCtx) {
+			enabled = append(enabled, checker)
+		}
+	}
+	if len(enabled) == 0 {
+		return false
+	}
+	state.checkGen++
+	gen := state.checkGen
+	state.checking = true
+	if req.onStart != nil {
+		req.onStart(a)
+	}
+	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
+		contributions := make([]preCommitCheckContribution, 0, len(enabled))
+		var errs []error
+		for _, checker := range enabled {
+			contribution, err := checker.run(ctx, checkCtx)
+			if err != nil {
+				if joined, ok := err.(interface{ Unwrap() []error }); ok {
+					errs = append(errs, joined.Unwrap()...)
+				} else {
+					errs = append(errs, err)
 				}
 			}
-			report.problems = append(report.problems, problems...)
-		}
-		sort.Slice(report.problems, func(i, j int) bool { return report.problems[i].name < report.problems[j].name })
-	}
-	if !ask {
-		if report.empty() {
-			return false
-		}
-		t.state.checks = report
-		return true
-	}
-	c := t.state
-	c.busy, c.checking = true, true
-	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
-		type repoCheckResult struct {
-			repo   commitCheckRepo
-			result core.GitCommitChecksResult
-		}
-		var results []repoCheckResult
-		var checkErrs []error
-		for i, repo := range repos {
-			repoTODO := todo && (repo.all || len(repo.paths) > 0)
-			attachMsg := i == 0 && !skipMsg
-			if !attachMsg && !repoTODO {
-				continue
-			}
-			check := core.GitCommitChecksRequest{Root: repo.root, TODO: repoTODO}
-			if repoTODO && !repo.all {
-				check.Paths = repo.paths
-			}
-			if attachMsg {
-				message, rules := request.Message, commitMessageRules
-				check.Message, check.Rules = &message, &rules
-			}
-			res, err := kernel.GitCommitChecks(ctx, check)
-			if err != nil {
-				checkErrs = append(checkErrs, err)
-				continue
-			}
-			results = append(results, repoCheckResult{repo: repo, result: res})
+			contributions = append(contributions, contribution)
 		}
 		return func(a *App) {
-			c.busy, c.checking = false, false
-			for _, err := range checkErrs {
-				a.notify(i18n.SharedFormat(a.language(), "desktop.commitChecks.failed", map[string]string{"reason": err.Error()}))
-				a.backgroundFailed("git_commit_checks", p.logError(err))
-			}
-			for _, item := range results {
-				report.addFor(item.repo.root, item.repo.label, item.result)
-			}
-			if report.empty() {
-				a.prepareCommit(p, t, request, review)
+			if state.checkGen != gen {
 				return
 			}
-			c.checks = report
+			state.checking = false
+			if req.onFinish != nil {
+				req.onFinish(a)
+			}
+			if req.valid != nil && !req.valid() {
+				return
+			}
+			for _, err := range errs {
+				a.notify(i18n.SharedFormat(a.language(), "desktop.commitChecks.failed", map[string]string{"reason": err.Error()}))
+				a.backgroundFailed(req.logOperation, p.logError(err))
+			}
+			report := &commitCheckReport{
+				defaultRoot: req.defaultRoot,
+				proceed:     req.onProceed,
+				onCancel:    req.onCancel,
+			}
+			for _, c := range contributions {
+				report.merge(c)
+			}
+			sort.Slice(report.problems, func(i, j int) bool { return report.problems[i].name < report.problems[j].name })
+			if report.empty() {
+				if req.onProceed != nil {
+					req.onProceed(a)
+				}
+				return
+			}
+			state.checks = report
 		}
 	})
 	return true
+}
+
+// proceedPreCommitChecks clears the open report and runs its continuation callback.
+func (a *App) proceedPreCommitChecks(state *preCommitCheckState, busy bool, onProceed func()) bool {
+	report := state.checks
+	if report == nil || busy {
+		return false
+	}
+	onProceed()
+	state.checks = nil
+	if report.proceed != nil {
+		report.proceed(a)
+	}
+	return true
+}
+
+// cancelPreCommitChecks dismisses any open findings modal and invalidates any in-flight run.
+func (a *App) cancelPreCommitChecks(state *preCommitCheckState) {
+	state.checkGen++
+	state.checking = false
+	report := state.checks
+	state.checks = nil
+	if report != nil && report.onCancel != nil {
+		report.onCancel(a)
+	}
+}
+
+// checkCommit runs the host and Git pre-commit checks before request is planned in the checkout
+// of t, and reports whether they hold the commit back.
+func (a *App) checkCommit(p *project, t commitTarget, request core.WorkspaceCommitRequest, review bool) bool {
+	c := t.state
+	return a.runPreCommitChecks(p, &c.preCommitCheckState, preCommitCheckRequest{
+		logOperation:  "git_commit_checks",
+		message:       request.Message,
+		defaultRoot:   t.root,
+		scopes:        p.gitPreCommitScopes(t),
+		capabilities:  preCommitCheckCapabilities{allowTODO: true, allowAnalyze: t.state == &p.commit},
+		extraCheckers: []preCommitChecker{gitStagedTodoChecker{}},
+		onStart:       func(*App) { c.busy = true },
+		onFinish:      func(*App) { c.busy = false },
+		onProceed:     func(a *App) { a.prepareCommit(p, t, request, review) },
+		onCancel:      func(*App) { c.pushAfter = false },
+	})
 }
 
 // commitProblems are the staged files, of the repository at root, that language servers
@@ -333,17 +540,15 @@ func commitProblems(sets []*plugindiag.Set, root string, paths []string) []commi
 // commitAnyway plans the commit the checks held back in the checkout of t.
 func (a *App) commitAnyway(p *project, t commitTarget) {
 	c := t.state
-	report := c.checks
-	if report == nil || c.busy {
-		return
-	}
-	a.performed("git.commitChecks.commitAnyway", surfaceButton)
-	c.checks = nil
-	a.prepareCommit(p, t, report.request, report.review)
+	a.proceedPreCommitChecks(&c.preCommitCheckState, c.busy, func() {
+		a.performed("git.commitChecks.commitAnyway", surfaceButton)
+	})
 }
 
 // cancelCommitChecks closes the dialog of the checks of c without committing.
-func (a *App) cancelCommitChecks(c *commitState) { c.checks, c.pushAfter = nil, false }
+func (a *App) cancelCommitChecks(c *commitState) {
+	a.cancelPreCommitChecks(&c.preCommitCheckState)
+}
 
 // loadCommitHistory reads the commit template and the user's recent messages of the checkout
 // of t again. When the message is empty the first time the template is read, the template is

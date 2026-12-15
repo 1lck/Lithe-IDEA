@@ -283,6 +283,7 @@ func TestVisualRemainingWorkbenchBusyDisabledInputs(t *testing.T) {
 			if err := h.driver.Key(gfx.KeyEnter, primaryModifier()); err != nil {
 				t.Fatal(err)
 			}
+			h.await("vcs commit checks before checkin", func() bool { return view.busy == core.VcsCheckin && !view.checking })
 			gate.AwaitStarted(t, "VcsDecodeReply checkin")
 			pumpBusyFrame(t, h)
 			if view.busy != core.VcsCheckin {
