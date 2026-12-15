@@ -288,7 +288,7 @@ func (w *window) remoteIdleTimeoutRow(language i18n.Language, r *remotePreferenc
 		return
 	}
 	ui.Part("idle-timeout")
-	w.settingsRow(i18n.Shared(language, "desktop.remoteSettings.idleTimeout"), i18n.Shared(language, "desktop.remoteSettings.idleTimeoutHelp"), func() {
+	w.settingsRowBox(ui.Row(), i18n.Shared(language, "desktop.remoteSettings.idleTimeout"), i18n.Shared(language, "desktop.remoteSettings.idleTimeoutHelp"), func() {
 		ui.Text(remoteDuration(language, int(seconds))).FontSize(12).Color(w.pal.text)
 	})
 }

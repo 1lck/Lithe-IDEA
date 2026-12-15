@@ -18,7 +18,8 @@
       "desktop/internal/workbench/git_merge.go",
       "desktop/internal/workbench/git_merge_view.go",
       "desktop/internal/workbench/git_merge_test.go",
-      "desktop/internal/workbench/git_conflicts_visual_test.go"
+      "desktop/internal/workbench/git_conflicts_visual_test.go",
+      "desktop/internal/workbench/optional_part_identity_test.go"
     ]
   },
   "windows": {
@@ -33,7 +34,8 @@
       "desktop/internal/workbench/git_merge.go",
       "desktop/internal/workbench/git_merge_view.go",
       "desktop/internal/workbench/git_merge_test.go",
-      "desktop/internal/workbench/git_conflicts_visual_test.go"
+      "desktop/internal/workbench/git_conflicts_visual_test.go",
+      "desktop/internal/workbench/optional_part_identity_test.go"
     ]
   },
   "linux": {
@@ -48,7 +50,8 @@
       "desktop/internal/workbench/git_merge.go",
       "desktop/internal/workbench/git_merge_view.go",
       "desktop/internal/workbench/git_merge_test.go",
-      "desktop/internal/workbench/git_conflicts_visual_test.go"
+      "desktop/internal/workbench/git_conflicts_visual_test.go",
+      "desktop/internal/workbench/optional_part_identity_test.go"
     ]
   }
 }

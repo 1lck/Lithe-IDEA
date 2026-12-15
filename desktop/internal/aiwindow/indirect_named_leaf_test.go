@@ -146,7 +146,6 @@ func TestPlansAsidesPaintWithoutLeakingLeafNamesInDevMode(t *testing.T) {
 				w.model.plans.unread = []agents.PlanItem{{Agent: alphaKey, Reason: "agentProviders.readFailed"}}
 			},
 			body: func(w *window) {
-				ui.Part("plans")
 				w.plansSection()
 			},
 		},

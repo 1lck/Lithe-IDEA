@@ -662,14 +662,16 @@ func (a *App) remoteFooter(language i18n.Language) {
 // one.
 func (a *App) remoteFormFooter(language i18n.Language, entry *core.SavedRemoteConnection) {
 	r := &a.remote
-	ui.Part("test")
 	if r.probe != nil {
 		ui.Part("stop")
 		if ui.Button(i18n.Shared(language, "desktop.remote.stop")).Outline().Clicked() {
 			ui.After(a.stopRemoteTest)
 		}
-	} else if ui.Button(i18n.Shared(language, "desktop.remote.test")).Outline().Disabled(r.saving || strings.TrimSpace(r.form.host.Text()) == "").Clicked() {
-		ui.After(a.testRemote)
+	} else {
+		ui.Part("test")
+		if ui.Button(i18n.Shared(language, "desktop.remote.test")).Outline().Disabled(r.saving || strings.TrimSpace(r.form.host.Text()) == "").Clicked() {
+			ui.After(a.testRemote)
+		}
 	}
 	dirty := r.dirty()
 	if dirty && entry != nil {

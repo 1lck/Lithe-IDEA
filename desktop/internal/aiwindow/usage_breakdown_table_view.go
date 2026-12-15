@@ -147,7 +147,7 @@ func (w *window) breakdownTable(o *overviewModel, beside bool) {
 			})
 			for _, column := range columns {
 				ui.KeyInt(int(column))
-				w.groupCell(column, false, func() {
+				w.groupCellBox(ui.Row(), column, false, func() {
 					ui.Text(strings.ToUpper(w.groupColumnName(column))).FontSize(10.5).Weight(gfx.WeightSemibold).Color(p.muted).Ellipsis().Shrink(1).MinWidth(0)
 				})
 			}
@@ -158,7 +158,6 @@ func (w *window) breakdownTable(o *overviewModel, beside bool) {
 			ui.Key(keys.Next(row.rowName()))
 			w.groupRow(row, o, columns, grand)
 		}
-		ui.Part("more")
 		w.breakdownMore(o)
 	})
 }
@@ -168,7 +167,11 @@ func (w *window) breakdownTable(o *overviewModel, beside bool) {
 // that is a button does not scope the names of what is in it, so a key there would meet the keys of the
 // rows, and the cells of a row are the same ones in the same order in every paint.
 func (w *window) groupCell(column groupColumn, name bool, content func()) {
-	box := ui.Row().PadX(9).Gap(6).Items(ui.Center).MinWidth(0)
+	w.groupCellBox(ui.Row(), column, name, content)
+}
+
+func (w *window) groupCellBox(row ui.Box, column groupColumn, name bool, content func()) {
+	box := row.PadX(9).Gap(6).Items(ui.Center).MinWidth(0)
 	if name {
 		box.Grow(1).Shrink(1).Basis(groupNameWidth).Children(content)
 		return

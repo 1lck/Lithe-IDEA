@@ -360,9 +360,11 @@ func (a *App) safeModeNotice(p *project) {
 				text, link = i18n.Shared(language, "desktop.remote.workspace.banner"), false
 			}
 			ui.Paragraph(text, conflictMaxRows).FontSize(13).Color(foreground).Grow(1).Shrink(1)
-			ui.Key("trust")
-			if link && ui.Button(i18n.Shared(language, "desktop.trust.bannerLink")).Link().Disabled(p.trust.asking).Clicked() {
-				ui.After(func() { a.askToTrustProject(p, nil) })
+			if link {
+				ui.Key("trust")
+				if ui.Button(i18n.Shared(language, "desktop.trust.bannerLink")).Link().Disabled(p.trust.asking).Clicked() {
+					ui.After(func() { a.askToTrustProject(p, nil) })
+				}
 			}
 		})
 		ui.Part("bottom")

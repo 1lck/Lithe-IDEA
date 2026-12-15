@@ -78,7 +78,6 @@ func (a *App) debugToolbar(p *project) {
 		if _, clicked := a.toolIconButton(i18n.Shared(lang, "native.rerun"), icons.RotateCcw, false, d.rerun == nil || d.preparing); clicked {
 			ui.After(func() { a.rerunDebug(p) })
 		}
-		ui.Part("stop")
 		if session == nil {
 			ui.Part("start")
 			if _, clicked := a.toolIconButtonWithShortcut(t.Start, "debug.start", icons.Bug, false, len(d.adapters) == 0 || d.preparing); clicked {
@@ -87,8 +86,11 @@ func (a *App) debugToolbar(p *project) {
 					a.startDebug(p)
 				})
 			}
-		} else if _, clicked := a.toolIconButtonWithShortcut(t.Stop, shortcuts.Stop, icons.Square, false, false); clicked {
-			ui.After(func() { a.stopDebugByUser(p) })
+		} else {
+			ui.Part("stop")
+			if _, clicked := a.toolIconButtonWithShortcut(t.Stop, shortcuts.Stop, icons.Square, false, false); clicked {
+				ui.After(func() { a.stopDebugByUser(p) })
+			}
 		}
 		a.debugToolbarDivider()
 		paused := session != nil && d.state == "paused"

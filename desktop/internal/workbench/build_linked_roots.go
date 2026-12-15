@@ -818,6 +818,7 @@ func (a *App) buildLinkBanner(p *project, d *document) {
 			"name": addable[0].displayName,
 		})
 	}
+	ui.Part("buildLink")
 	ui.Column().FillWidth().Shrink(0).Background(background).Children(func() {
 		ui.Part("top")
 		ui.Row().FillWidth().Height(1).Shrink(0).Background(border)

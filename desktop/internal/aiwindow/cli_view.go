@@ -281,9 +281,7 @@ func (w *window) cliDetails(agent Agent) {
 	if ok && version.CheckFailed != nil {
 		text := w.failureText(version.CheckFailed.Code)
 		ui.Part("checkFailed")
-		w.detailLine(i18n.Shared(w.lang, "desktop.aiWindow.agents.detail.checkFailed"), func() {
-			ui.Wrap(text).FontSize(12).Color(p.amber).LineHeight(17).Grow(1).Shrink(1).MinWidth(0)
-		})
+		w.detailLine(i18n.Shared(w.lang, "desktop.aiWindow.agents.detail.checkFailed"), func() { w.detailColoredText(text, p.amber) })
 	}
 	if m.cliMissing(agent.Key) {
 		ui.Part("install")
@@ -619,8 +617,8 @@ func (w *window) installProgress(output *commandinstall.Output) {
 func (w *window) installOffer(d *installDialog) {
 	p := &w.pal
 	offer := d.offer
-	box := func() ui.Box {
-		return ui.Column().FillWidth().Gap(2).Pad(8).Radius(8).Background(p.card2).Border(1, p.line)
+	box := func(col ui.Box) ui.Box {
+		return col.FillWidth().Gap(2).Pad(8).Radius(8).Background(p.card2).Border(1, p.line)
 	}
 	heading := func(text string) {
 		ui.Text(text).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg).PadTop(4)
@@ -632,7 +630,7 @@ func (w *window) installOffer(d *installDialog) {
 		ui.Wrap(i18n.Shared(w.lang, "desktop.plugins.commandInstallDownloadNetwork")).FontSize(11.5).Color(p.amber).LineHeight(17).FillWidth()
 		heading(i18n.Shared(w.lang, "desktop.plugins.commandInstallSource"))
 		ui.Part("source")
-		box().Children(func() {
+		box(ui.Column()).Children(func() {
 			ui.Wrap(download.URL).Mono().FontSize(11).Color(p.fg).FillWidth()
 			for i, mirror := range download.Mirrors {
 				ui.KeyInt(i)
@@ -679,7 +677,7 @@ func (w *window) installOffer(d *installDialog) {
 	}
 	heading(i18n.Shared(w.lang, "desktop.plugins.commandInstallCommand"))
 	ui.Part("command")
-	box().Children(func() {
+	box(ui.Column()).Children(func() {
 		for _, variable := range chosen.Environment {
 			ui.Wrap(variable).Mono().FontSize(11).Color(p.muted).FillWidth()
 		}

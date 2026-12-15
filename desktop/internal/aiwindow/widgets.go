@@ -203,7 +203,12 @@ func (w *window) segmentedDisabled(options []segment, chosen int, disabled bool)
 // card is a white box with a hairline border and rounded corners that the page's lists and
 // figures sit in.
 func (w *window) card() ui.Box {
-	return ui.Column().FillWidth().Background(w.pal.card).Border(1, w.pal.line).Radius(12).Clip()
+	return w.cardBox(ui.Column())
+}
+
+// cardBox applies card styling to a caller-supplied container box so viva vet sees the container.
+func (w *window) cardBox(box ui.Box) ui.Box {
+	return box.FillWidth().Background(w.pal.card).Border(1, w.pal.line).Radius(12).Clip()
 }
 
 // rule is the hairline between two rows of a card.

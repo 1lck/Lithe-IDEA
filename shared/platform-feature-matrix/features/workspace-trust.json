@@ -14,7 +14,8 @@
       "desktop/internal/workbench/workspace_trust_test.go",
       "desktop/internal/toolchain/catalog.go",
       "desktop/internal/workbench/vcs.go",
-      "desktop/internal/workbench/lsp_status.go"
+      "desktop/internal/workbench/lsp_status.go",
+      "desktop/internal/workbench/optional_part_identity_test.go"
     ]
   },
   "windows": {
@@ -25,7 +26,8 @@
       "desktop/internal/workbench/workspace_trust_test.go",
       "desktop/internal/toolchain/catalog.go",
       "desktop/internal/workbench/vcs.go",
-      "desktop/internal/workbench/lsp_status.go"
+      "desktop/internal/workbench/lsp_status.go",
+      "desktop/internal/workbench/optional_part_identity_test.go"
     ]
   },
   "linux": {
@@ -36,7 +38,8 @@
       "desktop/internal/workbench/workspace_trust_test.go",
       "desktop/internal/toolchain/catalog.go",
       "desktop/internal/workbench/vcs.go",
-      "desktop/internal/workbench/lsp_status.go"
+      "desktop/internal/workbench/lsp_status.go",
+      "desktop/internal/workbench/optional_part_identity_test.go"
     ]
   }
 }

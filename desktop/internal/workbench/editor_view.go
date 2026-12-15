@@ -106,11 +106,9 @@ func (a *App) editorGroup(id string) ui.Box {
 			a.documentConflict(doc)
 		}
 		if doc != nil {
-			ui.Part("gitConflicts")
 			a.documentGitConflicts(p, doc)
 		}
 		if doc != nil && p.remote == nil && !p.safeMode() {
-			ui.Part("buildLink")
 			a.buildLinkBanner(p, doc)
 		}
 		if doc != nil {

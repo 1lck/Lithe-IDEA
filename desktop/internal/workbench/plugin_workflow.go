@@ -696,7 +696,6 @@ func (a *App) pluginWorkflowStatus() {
 	if anchor.Clicked() {
 		state.menu = true
 	}
-	ui.Part("workflowMenu")
 	ui.Menu(anchor, &state.menu, func(menu *ui.MenuItems) {
 		menu.Above()
 		for _, progress := range state.progress {

@@ -109,7 +109,6 @@ func (w *window) agentDetail(agent Agent, owner agents.ProvidersAgent, reported 
 		// the Providers page. Core keeps a backup for any agent whose files Lithe changed, with or
 		// without providers, and whether or not its files read now: a restore is what puts a broken
 		// file back.
-		ui.Part("backup")
 		w.backupLine(agent.Key, m.backupOf(agent.Key), 0)
 	})
 }
@@ -129,7 +128,11 @@ func (w *window) detailMono(value string) {
 
 // detailText is a value in words.
 func (w *window) detailText(value string) {
-	ui.Wrap(value).FontSize(12).Color(w.pal.fg).LineHeight(17).Grow(1).Shrink(1).MinWidth(0)
+	w.detailColoredText(value, w.pal.fg)
+}
+
+func (w *window) detailColoredText(value string, color gfx.Color) {
+	ui.Wrap(value).FontSize(12).Color(color).LineHeight(17).Grow(1).Shrink(1).MinWidth(0)
 }
 
 // detailValues are the model, its effort and speed, the provider and the profile the CLI uses, each
@@ -303,6 +306,7 @@ func (w *window) hiddenAgents(hidden []Agent, only bool) {
 	if len(hidden) == 0 || !(only || w.model.agentsUI.unrolled) {
 		return
 	}
+	ui.Part("hidden")
 	ui.Column().FillWidth().Children(func() {
 		for i, agent := range hidden {
 			if i > 0 || !only {

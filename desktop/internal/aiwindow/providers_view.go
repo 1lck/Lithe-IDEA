@@ -38,6 +38,7 @@ func (w *window) backupLine(key string, backup *agents.ConfigBackup, padX float3
 	}
 	p := &w.pal
 	busy := w.model.providers.busy(restoreItem(key))
+	ui.Part("backup")
 	ui.Row().FillWidth().MinHeight(30).PadX(padX).Gap(8).Items(ui.Center).Children(func() {
 		ui.Icon(icons.History).Size(14, 14).Color(p.muted).Shrink(0)
 		text := i18n.Shared(w.lang, "desktop.aiWindow.providers.backup")

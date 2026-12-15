@@ -101,7 +101,6 @@ func (w *window) agentsPage() {
 			w.agentRow(agent, cols, summary, used)
 		}
 		if !u.managing {
-			ui.Part("hidden")
 			w.hiddenAgents(hidden, only)
 		}
 		ui.Part("footer-rule")
@@ -110,7 +109,6 @@ func (w *window) agentsPage() {
 		w.agentsFooter(list, hidden, only)
 	})
 	if !u.managing {
-		ui.Part("plans")
 		w.plansSection()
 	}
 }

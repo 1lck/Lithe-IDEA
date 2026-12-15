@@ -110,19 +110,19 @@ func (w *window) checkResult(result *agents.ServerCheck) {
 	ui.Column().FillWidth().Gap(6).Children(func() {
 		if info := result.ServerInfo; info != nil && (info.Name != "" || info.Version != "") {
 			ui.Part("server")
-			w.previewLine(i18n.Shared(w.lang, "desktop.aiWindow.library.check.serverInfo"), func() {
+			w.previewLineRow(ui.Row(), i18n.Shared(w.lang, "desktop.aiWindow.library.check.serverInfo"), func() {
 				ui.Wrap(strings.TrimSpace(info.Name + " " + info.Version)).FontSize(12).Color(p.fg).Grow(1).Shrink(1).MinWidth(0)
 			})
 		}
 		if result.ProtocolVersion != "" {
 			ui.Part("protocol")
-			w.previewLine(i18n.Shared(w.lang, "desktop.aiWindow.library.check.protocol"), func() {
+			w.previewLineRow(ui.Row(), i18n.Shared(w.lang, "desktop.aiWindow.library.check.protocol"), func() {
 				ui.Text(result.ProtocolVersion).Mono().FontSize(12).Color(p.fg)
 			})
 		}
 		if result.Step != "" {
 			ui.Part("step")
-			w.previewLine(i18n.Shared(w.lang, "desktop.aiWindow.library.check.step"), func() {
+			w.previewLineRow(ui.Row(), i18n.Shared(w.lang, "desktop.aiWindow.library.check.step"), func() {
 				ui.Text(w.checkStep(result.Step)).FontSize(12).Color(p.fg)
 			})
 		}
@@ -277,7 +277,6 @@ func (w *window) checkToolRow(tool agents.ServerTool) {
 		}
 		ui.Text(tool.Name).Mono().FontSize(12).Color(ink).Shrink(0).MaxWidth(240).Ellipsis()
 		if tool.Description != "" {
-			ui.Part("description")
 			ui.Text(tool.Description).FontSize(11.5).Color(p.muted).Ellipsis().Grow(1).Shrink(1).MinWidth(0).
 				Hit(ui.ID(), tool.Description).Tooltip(tool.Description)
 		}
