@@ -656,6 +656,8 @@ func (f *fakeSource) ListPage(_ context.Context, query agents.ListQuery) (agents
 	var kept []agents.RecordedSession
 	for _, session := range f.sessions {
 		if (len(query.Agents) > 0 && !contains(query.Agents, session.Agent)) || (query.Cwd != "" && session.Cwd != query.Cwd) ||
+			(query.SessionID != "" && session.SessionID != query.SessionID) ||
+			(len(query.SessionIDs) > 0 && !contains(query.SessionIDs, session.SessionID)) ||
 			session.UpdatedAtMs < query.ActiveSinceMs {
 			continue
 		}

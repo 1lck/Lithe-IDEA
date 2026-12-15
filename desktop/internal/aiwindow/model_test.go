@@ -628,7 +628,7 @@ func TestUsageSessionsSumEachSessionWithItsTitle(t *testing.T) {
 		t.Fatalf("stats query = %+v", stats)
 	}
 	list := source.listQueries[len(source.listQueries)-1]
-	if list.ActiveSinceMs != from || !list.Titles || list.Limit != maxListPage {
+	if !list.Titles || len(list.SessionIDs) != 5 || list.Limit != 5 {
 		t.Fatalf("list query = %+v", list)
 	}
 	s := m.usage.sessions
@@ -1198,7 +1198,7 @@ func TestModelReadsEachPageTheFirstTimeItShows(t *testing.T) {
 	}
 	sessionLists := 0
 	for _, query := range source.listQueries {
-		if query.Limit == sessionsListed {
+		if query.Cwd == "" && query.Limit == sessionsListed {
 			sessionLists++
 		}
 	}

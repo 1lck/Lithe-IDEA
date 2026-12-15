@@ -1056,11 +1056,11 @@ func (w *window) usageSessionsTab() {
 			}
 		}
 	})
-	if shown < len(s.rows) {
+	if shown < len(s.rows) || len(s.rows) < s.total {
 		ui.Row().FillWidth().Justify(ui.Center).Children(func() {
 			ui.Part("more")
-			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.showMore"), gfx.Icon{}, buttonAction, false) {
-				ui.After(func() { s.shown += usageSessionsShown })
+			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.showMore"), gfx.Icon{}, buttonAction, s.loading) {
+				ui.After(w.model.loadMoreUsageSessions)
 			}
 		})
 	}

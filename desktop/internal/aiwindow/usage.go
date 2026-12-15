@@ -239,6 +239,7 @@ type usageSessionsModel struct {
 // usageSessionsContent is the Sessions tab's answer.
 type usageSessionsContent struct {
 	rows     []agents.Summary
+	total    int
 	sessions map[sessionRef]agents.RecordedSession
 	priced   bool
 }
@@ -694,17 +695,43 @@ func (m *Model) plainSessions() bool {
 	return u.period.cached() && u.focus == nil && u.filter.none()
 }
 
-// loadUsageSessions reads the sums by session of the requests the page shows, over the period or the
-// stretch a bar narrowed it to, under the filters of the page, and the recorded sessions they name.
-func (m *Model) loadUsageSessions() {
+// loadUsageSessions reads the first page of sums by session of the requests the page shows, over
+// the period or the stretch a bar narrowed it to, under the filters of the page, and resolves
+// titles only for the sessions on that page.
+func (m *Model) loadUsageSessions() { m.loadUsageSessionsPage(false) }
+
+// loadMoreUsageSessions appends the next page of sums by session when Core reported more rows.
+func (m *Model) loadMoreUsageSessions() {
+	s := &m.usage.sessions
+	if s.loading {
+		return
+	}
+	if s.shown < len(s.rows) {
+		s.shown += usageSessionsShown
+		return
+	}
+	if len(s.rows) >= s.total {
+		return
+	}
+	m.loadUsageSessionsPage(true)
+}
+
+func (m *Model) loadUsageSessionsPage(more bool) {
 	s := &m.usage.sessions
 	now := m.now()
 	period := m.usage.period
 	plain := m.plainSessions()
 	from, until := m.bounds(now)
-	stats := agents.StatsQuery{SinceMs: from, UntilMs: until, GroupBy: "session", UTCOffsetSeconds: utcOffset(now)}
+	offset := 0
+	if more {
+		offset = len(s.rows)
+	}
+	stats := agents.StatsQuery{
+		SinceMs: from, UntilMs: until, GroupBy: "session",
+		OrderBy: "lastStartedAt", Offset: offset, Limit: usageSessionsShown,
+		UTCOffsetSeconds: utcOffset(now),
+	}
 	m.usage.filter.applyStats(&stats)
-	list := agents.ListQuery{ActiveSinceMs: from, Titles: true, Limit: maxListPage}
 	source := m.opts.Source
 	s.begin()
 	load(m, &s.seq, "agentSessions.stats", func(ctx context.Context) (usageSessionsAnswer, error) {
@@ -713,7 +740,13 @@ func (m *Model) loadUsageSessions() {
 		if answer.stats, err = source.Stats(ctx, stats); err != nil {
 			return answer, err
 		}
-		answer.list, err = source.ListPage(ctx, list)
+		if ids := uniqueSummarySessionIDs(answer.stats.Summaries); len(ids) > 0 {
+			answer.list, err = source.ListPage(ctx, agents.ListQuery{
+				SessionIDs: ids,
+				Titles:     true,
+				Limit:      len(ids),
+			})
+		}
 		return answer, err
 	}, func(answer usageSessionsAnswer, err error) {
 		s.finish(err)
@@ -723,12 +756,28 @@ func (m *Model) loadUsageSessions() {
 		}
 		rows := append([]agents.Summary(nil), answer.stats.Summaries...)
 		sort.SliceStable(rows, func(i, j int) bool { return rows[i].LastStartedAt > rows[j].LastStartedAt })
+		_, _, _, _, pagePriced := sumUp(rows)
+		if more {
+			s.rows = append(s.rows, rows...)
+			if s.sessions == nil {
+				s.sessions = make(map[sessionRef]agents.RecordedSession, len(answer.list.Sessions))
+			}
+			for _, session := range answer.list.Sessions {
+				s.sessions[sessionRef{session.Agent, session.SessionID}] = session
+			}
+			s.total = max(answer.stats.TotalSummaries, len(s.rows))
+			s.shown = len(s.rows)
+			s.priced = s.priced || pagePriced
+			return
+		}
 		s.rows = rows
+		s.total = max(answer.stats.TotalSummaries, len(rows))
+		s.shown = max(usageSessionsShown, len(rows))
 		s.sessions = make(map[sessionRef]agents.RecordedSession, len(answer.list.Sessions))
 		for _, session := range answer.list.Sessions {
 			s.sessions[sessionRef{session.Agent, session.SessionID}] = session
 		}
-		_, _, _, _, s.priced = sumUp(rows)
+		s.priced = pagePriced
 		if plain {
 			m.cache.sessions.put(period, now, s.usageSessionsContent)
 		}

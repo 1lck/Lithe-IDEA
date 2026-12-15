@@ -237,3 +237,22 @@ func TestWindowHasResetOnlyWhenItsResetTimePassed(t *testing.T) {
 		}
 	}
 }
+
+func TestUsageCacheEvictsStaleEntries(t *testing.T) {
+	cache := &usageCache{}
+	cache.overview.put(period7d, testNow, overviewContent{calls: 10})
+	cache.overview.put(period30d, testNow.Add(-usageCacheRetention-time.Second), overviewContent{calls: 20})
+	cache.sessions.put(period7d, testNow.Add(-usageCacheRetention-time.Second), usageSessionsContent{total: 5})
+
+	cache.evictStale(testNow)
+
+	if entry, ok := cache.overview.get(period7d, testNow); !ok || entry.content.calls != 10 {
+		t.Fatalf("fresh overview entry was evicted: %+v, %v", entry, ok)
+	}
+	if _, ok := cache.overview.get(period30d, testNow); ok {
+		t.Fatal("stale overview entry was not evicted")
+	}
+	if _, ok := cache.sessions.get(period7d, testNow); ok {
+		t.Fatal("stale sessions entry was not evicted")
+	}
+}

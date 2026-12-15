@@ -106,6 +106,21 @@ func (r *hostResources) releaseWhere(match func(*hostResource) bool) {
 	}
 }
 
+// hasSession reports whether the backend session currently owns any registered host resources.
+func (r *hostResources) hasSession(sessionID string) bool {
+	if r == nil || sessionID == "" {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, resource := range r.byID {
+		if resource.sessionID == sessionID {
+			return true
+		}
+	}
+	return false
+}
+
 // releaseSession releases everything a backend session created.
 func (r *hostResources) releaseSession(sessionID string) {
 	r.releaseWhere(func(resource *hostResource) bool { return resource.sessionID == sessionID })

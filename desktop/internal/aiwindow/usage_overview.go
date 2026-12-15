@@ -178,12 +178,15 @@ type overviewContent struct {
 	speedsOK bool
 	// projects and sessionRanks are the folders the requests ran in and the sessions they belong to,
 	// ranked: the folders by tokens and the sessions by cost, as the cards under the chart rank them;
+	// projectsTotal and sessionRanksTotal are the full counts before Core's top-N limit;
 	// titles are the sessions the list records, for the names of the sessions ranked; ranksOK says
 	// Core answered them.
-	projects     []agents.Summary
-	sessionRanks []agents.Summary
-	titles       map[sessionRef]agents.RecordedSession
-	ranksOK      bool
+	projects          []agents.Summary
+	projectsTotal     int
+	sessionRanks      []agents.Summary
+	sessionRanksTotal int
+	titles            map[sessionRef]agents.RecordedSession
+	ranksOK           bool
 	// messages is how many messages the sessions hold over the stretch, which Core counts with the
 	// snapshot when the filter narrows by agent alone; messagesOK says it did.
 	messages   uint64
@@ -520,8 +523,8 @@ func (m *Model) setSplit(split usageSplit) {
 	m.queryChanged()
 }
 
-// setExcludeCache counts the tokens without the cache's, or with them again. Nothing is read: the
-// answers hold both, and the groups are ranked again by the new count.
+// setExcludeCache counts the tokens without the cache's, or with them again. When Core only sent
+// the top few ranked folders or sessions, those cards are read again for the new ranking basis.
 func (m *Model) setExcludeCache(exclude bool) {
 	u := &m.usage
 	if u.excludeCache == exclude {
@@ -531,6 +534,12 @@ func (m *Model) setExcludeCache(exclude bool) {
 	u.overview.overviewContent = m.withBasis(u.overview.overviewContent)
 	u.overview.version++
 	u.requests.version++
+	o := &u.overview
+	if o.ranksOK && (o.projectsTotal > len(o.projects) || o.sessionRanksTotal > len(o.sessionRanks)) {
+		now := m.now()
+		from, until := m.bounds(now)
+		m.loadRanks(o.version, from, until, now, u.filter, m.plainOverview(), u.period)
+	}
 }
 
 // queryChanged drops the answers of the three tabs, which are for another query, and reads the shown

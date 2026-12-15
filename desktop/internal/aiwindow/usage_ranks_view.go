@@ -86,7 +86,7 @@ func (w *window) projectsCard(o *overviewModel, wide bool) {
 	u := &w.model.usage
 	grand := u.tokens(o.totals)
 	w.rankFrame(wide, i18n.Shared(w.lang, "desktop.aiWindow.usage.projectsTitle"),
-		i18n.Shared(w.lang, "desktop.aiWindow.usage.projectsTip"), len(o.projects), func() {
+		i18n.Shared(w.lang, "desktop.aiWindow.usage.projectsTip"), max(o.projectsTotal, len(o.projects)), func() {
 			// A row is named by its folder, which the answer is not trusted to list once: a repeated
 			// folder is a second row, not a second row of the same name.
 			var keys rowkey.Keys
@@ -175,7 +175,7 @@ func (w *window) projectRow(rank int, s agents.Summary, grand uint64, priced boo
 // (Model.showSession).
 func (w *window) sessionsRankCard(o *overviewModel, wide bool) {
 	w.rankFrame(wide, i18n.Shared(w.lang, "desktop.aiWindow.usage.topSessionsTitle"),
-		i18n.Shared(w.lang, "desktop.aiWindow.usage.topSessionsTip"), len(o.sessionRanks), func() {
+		i18n.Shared(w.lang, "desktop.aiWindow.usage.topSessionsTip"), max(o.sessionRanksTotal, len(o.sessionRanks)), func() {
 			// A row is named by its agent and session, which two rows of one answer may share.
 			var keys rowkey.Keys
 			for i, row := range o.sessionRanks[:min(len(o.sessionRanks), maxRankRows)] {
