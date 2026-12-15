@@ -399,6 +399,13 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.contextMenu.compareWithLocal",
+      "description": "Git log commit context menu: compare the selected commit with the local working tree",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -454,7 +461,8 @@
       "desktop.contextMenu.compareReadFailed": "Could not read {name} for comparison: {reason}",
       "desktop.contextMenu.refactor": "Refactor",
       "desktop.contextMenu.refactorFetching": "Fetching…",
-      "desktop.contextMenu.refactorEmpty": "No refactorings available"
+      "desktop.contextMenu.refactorEmpty": "No refactorings available",
+      "desktop.contextMenu.compareWithLocal": "Compare with Local"
     },
     "zh-CN": {
       "desktop.contextMenu.docComments": "文档注释",
@@ -508,7 +516,8 @@
       "desktop.contextMenu.compareReadFailed": "无法读取用于比较的 {name}：{reason}",
       "desktop.contextMenu.refactor": "重构",
       "desktop.contextMenu.refactorFetching": "正在获取…",
-      "desktop.contextMenu.refactorEmpty": "暂无可用重构"
+      "desktop.contextMenu.refactorEmpty": "暂无可用重构",
+      "desktop.contextMenu.compareWithLocal": "与本地比较"
     }
   }
 }
