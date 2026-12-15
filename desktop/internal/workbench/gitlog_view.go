@@ -209,7 +209,7 @@ func (a *App) drawLogReferences(p *project) ui.Box {
 		// its parent's name, as in IDEA's branch tree.
 		v.refs.Indent = logRefRowIcon + ui.PageTheme().Metrics.GapItem
 		ui.Tree(&v.refs, len(v.refItems), v.refLabel, func(i int) {
-			a.drawLogRefContent(p, v.refs.RowID(i), v.refItems[i])
+			a.drawLogRefContent(p, v.refs.RowID(i), v.refItems[i], v.refNode(i).Selected)
 		}).Scrollbars().Grow(1).PadY(4)
 		if i, ok := v.refs.Toggled(); ok {
 			ui.After(func() { a.toggleLogRef(p, v.refItems[i], query) })
@@ -426,63 +426,55 @@ const logRefRowIcon = 14
 // starts a row without an arrow (HEAD, a reference) where the arrow of a row with one is, so such
 // a row keeps the arrow's room empty, and its icon lines up with the name of a section or the
 // icon of a folder beside it.
-func (a *App) drawLogRefContent(p *project, row gfx.ID, r logRefRow) {
+func (a *App) drawLogRefContent(p *project, row gfx.ID, r logRefRow, selected bool) {
+	name := a.sidebarName(row, selected)
+	name.Style.Size = a.theme.Metrics.FontSizeM
 	switch r.kind {
 	case logRefHead, logRefReference, logRefForeign:
-		ui.Row().Grow(1).Shrink(1).Items(ui.Center).Gap(ui.PageTheme().Metrics.GapItem).PadLeft(treeChevron).Children(func() {
-			a.drawLogRefLeaf(p, row, r)
+		ui.Row().Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).Gap(ui.PageTheme().Metrics.GapItem).PadLeft(treeChevron).Children(func() {
+			trailing := ""
+			if r.kind == logRefHead {
+				ui.Icon(icons.Tag).Size(logRefRowIcon, logRefRowIcon).Color(referenceColor("head", a.colors.Dark))
+			} else {
+				ref := r.ref
+				kind := map[string]string{"local": "branch", "remote": "remote", "tag": "tag"}[ref.Kind]
+				icon := icons.GitBranch
+				switch {
+				case ref.Kind == "tag":
+					icon = icons.Tag
+				case ref.IsCurrent:
+					kind, icon = "head", icons.Tag
+				}
+				if ref.Ahead > 0 {
+					trailing = "↑" + strconv.Itoa(ref.Ahead)
+				}
+				if ref.Behind > 0 {
+					trailing = strings.TrimSpace(trailing + " ↓" + strconv.Itoa(ref.Behind))
+				}
+				ui.Icon(icon).Size(logRefRowIcon, logRefRowIcon).Color(referenceColor(kind, a.colors.Dark))
+			}
+			sidebarNameSlot().Grow(1).Children(func() {
+				label := name.Label(r.label)
+				if r.kind == logRefReference {
+					a.drawLogRefMenu(label.LabelFor(row), p, *r.ref)
+				}
+			})
+			if trailing != "" {
+				ui.Text(trailing).Muted().FontSize(a.theme.Metrics.FontSizeS).Shrink(0)
+			}
 		})
 		return
-	}
-	switch r.kind {
 	case logRefSection:
-		ui.Text(r.label).Weight(gfx.WeightMedium).Ellipsis().Grow(1)
+		name.Style.Weight = gfx.WeightMedium
 	case logRefRepository:
 		ui.Icon(icons.Folder).Size(logRefRowIcon, logRefRowIcon).Color(r.tint)
-		ui.Text(r.label).Weight(gfx.WeightMedium).Color(r.tint).Ellipsis().Grow(1)
-		if p.logChosen(r.repo) {
-			// The repositories the log walks are checked, as the roots list checks them.
-			ui.Icon(icons.Check).Size(12, 12).Shrink(0).Color(a.colors.Subtle)
-		}
+		name.Style.Weight, name.Style.Color = gfx.WeightMedium, r.tint
 	case logRefFolder:
 		ui.Icon(icons.Folder).Size(logRefRowIcon, logRefRowIcon).Color(a.colors.Subtle)
-		ui.Text(r.label).Ellipsis().Grow(1)
 	}
-}
-
-// drawLogRefLeaf declares the icon, name and distance from its upstream of HEAD or a reference
-// in the reference pane. The name of a reference of the repository the log walks labels the row
-// and carries the reference's menu.
-func (a *App) drawLogRefLeaf(p *project, row gfx.ID, r logRefRow) {
-	switch r.kind {
-	case logRefHead:
-		ui.Icon(icons.Tag).Size(logRefRowIcon, logRefRowIcon).Color(referenceColor("head", a.colors.Dark))
-		ui.Text(r.label).Ellipsis().Grow(1)
-	case logRefReference, logRefForeign:
-		ref := r.ref
-		kind := map[string]string{"local": "branch", "remote": "remote", "tag": "tag"}[ref.Kind]
-		icon := icons.GitBranch
-		switch {
-		case ref.Kind == "tag":
-			icon = icons.Tag
-		case ref.IsCurrent:
-			kind, icon = "head", icons.Tag
-		}
-		trailing := ""
-		if ref.Ahead > 0 {
-			trailing = "↑" + strconv.Itoa(ref.Ahead)
-		}
-		if ref.Behind > 0 {
-			trailing = strings.TrimSpace(trailing + " ↓" + strconv.Itoa(ref.Behind))
-		}
-		ui.Icon(icon).Size(logRefRowIcon, logRefRowIcon).Color(referenceColor(kind, a.colors.Dark))
-		name := ui.Text(r.label).Ellipsis().Grow(1)
-		if r.kind == logRefReference {
-			a.drawLogRefMenu(name.LabelFor(row), p, *ref)
-		}
-		if trailing != "" {
-			ui.Text(trailing).Muted().FontSize(a.theme.Metrics.FontSizeS).Shrink(0)
-		}
+	sidebarNameSlot().Grow(1).Children(func() { name.Label(r.label) })
+	if r.kind == logRefRepository && p.logChosen(r.repo) {
+		ui.Icon(icons.Check).Size(12, 12).Shrink(0).Color(a.colors.Subtle)
 	}
 }
 

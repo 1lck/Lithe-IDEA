@@ -3,7 +3,9 @@ package workbench
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -27,6 +29,43 @@ func symbolAt(name string, kind, startLine, endLine int, children ...core.Docume
 		End:   core.PluginDocumentPosition{Line: endLine, UTF16Column: 1},
 	}
 	return core.DocumentSymbol{Name: name, Kind: kind, Range: rng, SelectionRange: rng, Children: children}
+}
+
+func TestOutlineNameHoverPreview(t *testing.T) {
+	f := newSemanticFixture(t)
+	f.server.features = map[string]bool{featureDocumentSymbols: true}
+	f.h.app.reduceChrome(core.SetChromeOpen(itemStructure, true))
+	f.h.settle()
+	f.waitForRequests(t, 1)
+	name := strings.Repeat("宽", 45)
+	f.deliver(t, "op-1", pluginMethodDocumentSymbols, symbolsResult(t, symbolAt(name, 5, 0, 9)))
+	s := &f.h.app.editor.outline
+	row := f.h.hit(s.view.RowID(0))
+	selected := s.selected
+	edge := func() float32 {
+		for _, label := range f.h.driver.Snapshot().Texts {
+			if label.Layer == uint16(ui.LayerPaneChrome) && label.Value == name {
+				return label.ClipOf.Right()
+			}
+		}
+		return 0
+	}
+	if err := f.h.driver.Move(row.X+85, row.Y+row.Height/2); err != nil {
+		t.Fatal(err)
+	}
+	start := edge()
+	if err := f.h.driver.Advance(time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if end := edge(); start == 0 || end <= start || end <= row.Right() {
+		t.Fatalf("outline preview clip %v -> %v, row right %v", start, end, row.Right())
+	}
+	if err := f.h.driver.Move(row.Right()+8, row.Y); err != nil {
+		t.Fatal(err)
+	}
+	if edge() != 0 || s.selected != selected {
+		t.Fatalf("after leaving: preview edge %v, selection %d (was %d)", edge(), s.selected, selected)
+	}
 }
 
 func TestOutlineAsksOnceAndFollowsCaret(t *testing.T) {

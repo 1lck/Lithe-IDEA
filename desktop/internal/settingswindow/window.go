@@ -14,6 +14,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/desktop"
+	"github.com/vivaui/viva/ui/inputnumber"
 )
 
 // The metrics of the window, after the macOS client's settings window and the log window.
@@ -223,6 +224,8 @@ type window struct {
 	listingWanted   *string
 	// The values the controls of the pages write into, set from the session's values in
 	// each paint: a change the control makes is what the window then applies.
+	treeNameField, treeDurationField                                                                          *inputnumber.InputNumber
+	treeNameValue, treeDurationValue                                                                          float64
 	themePick, languagePick, tabRowsPick, tabOverflowPick, shellPick, projectOpenPick, backgroundStrengthPick string
 	marketSourcePick                                                                                          int
 	// marketSourceDraft is the index URL being typed; marketSourceNotice the last refusal.

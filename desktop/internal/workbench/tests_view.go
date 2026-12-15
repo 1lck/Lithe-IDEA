@@ -426,7 +426,7 @@ func (a *App) testRow(row ui.ListRow, p *project, s *testState) {
 	}
 	small := a.theme.Metrics.FontSizeS
 	if spec.header() {
-		a.testSuiteRow(p, s, spec, element, small)
+		a.testSuiteRow(p, s, row, element, small)
 		return
 	}
 	test := s.results.Tests[spec.index]
@@ -437,13 +437,13 @@ func (a *App) testRow(row ui.ListRow, p *project, s *testState) {
 	} else if canOpenTestCase(test) {
 		element.Tooltip(i18n.Shared(a.language(), "git.jumpToSource"))
 	}
-	name := ui.Text(test.Case).Grow(1).Shrink(1).MinWidth(0).FontSize(12.5).Ellipsis()
-	ui.Icon(icon).Size(testRowIcon, testRowIcon).Shrink(0).Color(tint)
+	name := a.sidebarName(row.ID, row.Index == s.selectedRow)
+	name.Height, name.Style.Size = testRowHeight, 12.5
 	if _, _, skipped := testStatusClass(test.Status); skipped {
-		name.Color(a.colors.Subtle)
-	} else {
-		name.Color(a.colors.Text)
+		name.Style.Color = a.colors.Subtle
 	}
+	sidebarNameSlot().Grow(1).Children(func() { name.Label(test.Case) })
+	ui.Icon(icon).Size(testRowIcon, testRowIcon).Shrink(0).Color(tint)
 	if test.DurationMillis != nil {
 		ui.Text(formatTestDuration(int(*test.DurationMillis))).Shrink(0).FontSize(small).Color(a.colors.Subtle)
 	}
@@ -454,7 +454,8 @@ func (a *App) testRow(row ui.ListRow, p *project, s *testState) {
 
 // testSuiteRow declares a suite's row: its fold, its mark, its name and the failures or skips it
 // holds. The fold is a button of its own, so a click on it does not move the selection.
-func (a *App) testSuiteRow(p *project, s *testState, spec testRow, element ui.Box, small float32) {
+func (a *App) testSuiteRow(p *project, s *testState, row ui.ListRow, element ui.Box, small float32) {
+	spec := s.rows[row.Index]
 	group := &s.groups[spec.group]
 	key := testGroupKey(group.project, group.suite)
 	collapsed := s.collapsed[key]
@@ -479,7 +480,9 @@ func (a *App) testSuiteRow(p *project, s *testState, spec testRow, element ui.Bo
 	}
 	icon, tint := a.testGroupMark(group)
 	ui.Icon(icon).Size(testRowIcon, testRowIcon).Shrink(0).Color(tint)
-	ui.Text(title).Grow(1).Shrink(1).MinWidth(0).FontSize(12.5).Weight(gfx.WeightSemibold).Color(a.colors.Text).Ellipsis()
+	name := a.sidebarName(row.ID, row.Index == s.selectedRow)
+	name.Height, name.Style.Size, name.Style.Weight = testRowHeight, 12.5, gfx.WeightSemibold
+	sidebarNameSlot().Grow(1).Children(func() { name.Label(title) })
 	switch {
 	case group.failed > 0:
 		ui.Text(a.text.Tests.CountFailed(group.failed)).Shrink(0).FontSize(small).Color(a.theme.Danger)

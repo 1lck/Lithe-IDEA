@@ -360,7 +360,9 @@ func kindTitle(language i18n.Language, kind string) string {
 func pageKeywords(language i18n.Language, id pageID) string {
 	switch id {
 	case pageGeneral:
-		return i18n.Shared(language, "desktop.cli.title")
+		return i18n.Shared(language, "desktop.cli.title") + " " +
+			i18n.Shared(language, "desktop.settings.treeNameLimit") + " " +
+			i18n.Shared(language, "desktop.settings.treeNameDuration")
 	case pageEditor:
 		return i18n.Shared(language, "desktop.editorPrefs.autoCompletion") + " " +
 			i18n.Shared(language, "desktop.editorPrefs.rainbowBrackets") + " " +

@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    { "id": "desktop.settings.treeNameLimit", "description": "Character limit for sidebar tree hover previews", "platforms": ["desktop"] },
+    { "id": "desktop.settings.treeNameHelp", "description": "Explains the scope and shortening of sidebar tree previews", "platforms": ["desktop"] },
+    { "id": "desktop.settings.treeNameLess", "description": "Decrease the tree name preview length", "platforms": ["desktop"] },
+    { "id": "desktop.settings.treeNameMore", "description": "Increase the tree name preview length", "platforms": ["desktop"] },
+    { "id": "desktop.settings.treeNameDuration", "description": "Duration of the sidebar tree name reveal in milliseconds", "platforms": ["desktop"] },
+    { "id": "desktop.settings.treeNameDurationHelp", "description": "How hover duration affects clipped names in all projects", "platforms": ["desktop"] },
+    { "id": "desktop.settings.treeNameFaster", "description": "Decrease the reveal duration", "platforms": ["desktop"] },
+    { "id": "desktop.settings.treeNameSlower", "description": "Increase the reveal duration", "platforms": ["desktop"] }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.settings.treeNameLimit": "Sidebar preview length",
+      "desktop.settings.treeNameHelp": "Hover over a clipped name to reveal it to the right. Applies to sidebar tree items such as project files and Git branches. The limit is 1–255 characters (default: 50), including the ellipsis and file extension when it fits. File names are not changed.",
+      "desktop.settings.treeNameLess": "Decrease preview length",
+      "desktop.settings.treeNameMore": "Increase preview length",
+      "desktop.settings.treeNameDuration": "Sidebar reveal duration (ms)",
+      "desktop.settings.treeNameDurationHelp": "Controls how quickly clipped names expand on hover in all projects. Lower values are faster. Set 0 for instant expansion. Range: 0–1000 ms. Default: 220 ms.",
+      "desktop.settings.treeNameFaster": "Shorten expansion time",
+      "desktop.settings.treeNameSlower": "Lengthen expansion time"
+    },
+    "zh-CN": {
+      "desktop.settings.treeNameLimit": "侧栏悬停预览长度",
+      "desktop.settings.treeNameHelp": "悬停时展开被裁切的名称，适用于项目文件、Git 分支等侧栏树节点。上限为 1–255 个字符（默认 50），包含省略号，并尽量保留文件扩展名。不会更改文件名。",
+      "desktop.settings.treeNameLess": "缩短预览长度",
+      "desktop.settings.treeNameMore": "增加预览长度",
+      "desktop.settings.treeNameDuration": "侧栏悬停展开时长 (ms)",
+      "desktop.settings.treeNameDurationHelp": "设置所有项目中被裁切的名称在悬停时向右展开的时长。数值越小，展开越快；设为 0 即时展开。范围为 0–1000 毫秒，默认 220 毫秒。",
+      "desktop.settings.treeNameFaster": "缩短展开时长",
+      "desktop.settings.treeNameSlower": "延长展开时长"
+    }
+  }
+}

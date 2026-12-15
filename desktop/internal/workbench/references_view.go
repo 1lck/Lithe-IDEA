@@ -218,7 +218,9 @@ func (a *App) drawReferenceRow(p *project, row gfx.ID, i int, lang i18n.Language
 	s := &a.editor.refs
 	switch r := s.rows[i]; r.Kind {
 	case core.ReferenceRowRoot:
-		rootLabel := ui.Text(i18n.Shared(lang, "desktop.references.usages")).FontSize(treeFontSize).Bold().Color(a.colors.Text).Shrink(0)
+		preview := a.sidebarName(row, i == s.selectedRow)
+		preview.Style.Weight = gfx.WeightSemibold
+		rootLabel := sidebarNameSlot().Children(func() { preview.Label(i18n.Shared(lang, "desktop.references.usages")) })
 		a.referenceRowMenu(p, rootLabel.LabelFor(row), referenceRowMenuSpec{
 			rowKey:        r.Key,
 			copyText:      a.referenceRowLabel(i),
@@ -228,7 +230,9 @@ func (a *App) drawReferenceRow(p *project, row gfx.ID, i int, lang i18n.Language
 	case core.ReferenceRowFile:
 		g := s.groups[referenceRowGroup(r)]
 		ui.Icon(fileicons.ForFile(g.Name, a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
-		name := ui.Text(g.Name).FontSize(treeFontSize).Color(a.colors.Text).Shrink(0)
+		preview := a.sidebarName(row, i == s.selectedRow)
+		preview.File = true
+		name := sidebarNameSlot().Children(func() { preview.Label(g.Name) })
 		var loc core.PluginSemanticLocation
 		hasLocation := r.Shows >= 0 && r.Shows < len(s.targets)
 		if hasLocation {

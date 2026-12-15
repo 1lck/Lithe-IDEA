@@ -166,7 +166,11 @@ func (a *App) searchResults(p *project, language i18n.Language) {
 						count = complete
 					}
 				}
-				ui.Text(i18n.SharedFormat(language, "desktop.search.group", map[string]string{"path": name, "count": strconv.Itoa(count)})).FontSize(13).Shrink(1).MinWidth(0).Ellipsis()
+				preview := a.sidebarName(row.ID, row.Selected())
+				preview.Height, preview.Style.Size, preview.File = searchResultHeight, 13, true
+				sidebarNameSlot().Children(func() { preview.Label(name) })
+				countLabel := i18n.SharedFormat(language, "desktop.search.group", map[string]string{"path": "", "count": strconv.Itoa(count)})
+				ui.Text(strings.TrimSpace(countLabel)).FontSize(13).Shrink(0)
 				if folder != "." {
 					ui.Text(filepath.ToSlash(folder)).FontSize(11).Color(a.colors.Subtle).Shrink(1).MinWidth(0).Ellipsis()
 				}

@@ -11,7 +11,7 @@ import (
 )
 
 // drawRepositoryHeader draws the workspace change group's fold, staging checkbox and identity.
-func (a *App) drawRepositoryHeader(p *project, group core.WorkspaceChangeGroup) {
+func (a *App) drawRepositoryHeader(p *project, group core.WorkspaceChangeGroup, row gfx.ID) {
 	t := a.text.Commit
 	lang := a.language()
 	id := group.ID
@@ -39,7 +39,9 @@ func (a *App) drawRepositoryHeader(p *project, group core.WorkspaceChangeGroup) 
 				ui.After(func() { a.applyStaging(p, id, plan) })
 			}
 			a.drawRepositorySwatch(p, id)
-			ui.Text(group.Name).Color(color).Weight(gfx.WeightMedium).Ellipsis().Shrink(1)
+			name := a.sidebarName(row, false)
+			name.Style = gfx.TextStyle{Size: a.theme.Metrics.FontSizeM, Color: color, Weight: gfx.WeightMedium}
+			sidebarNameSlot().Children(func() { name.Label(group.Name) })
 			ui.Text(t.Files(group.FileCount)).Muted().Shrink(0)
 			a.drawRepositoryBranch(p, id)
 		})
