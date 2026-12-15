@@ -16,8 +16,9 @@ type groupColumn uint8
 const (
 	groupTokens groupColumn = iota
 	groupInput
-	groupOutput
+	groupCacheWrite
 	groupCacheRead
+	groupOutput
 	groupRequests
 	groupFailed
 	groupCost
@@ -34,20 +35,21 @@ type groupSpec struct {
 }
 
 var groupSpecs = [...]groupSpec{
-	groupTokens:    {width: 72},
-	groupInput:     {width: 72, drop: 3},
-	groupOutput:    {width: 72, drop: 3},
-	groupCacheRead: {width: 96, drop: 4},
-	groupRequests:  {width: 84, drop: 1},
-	groupFailed:    {width: 66, drop: 2},
-	groupCost:      {width: 68},
-	groupSpeed:     {width: 96, drop: 2},
-	groupHitRate:   {width: 84, drop: 4},
-	groupShare:     {width: 136, drop: 1},
+	groupTokens:     {width: 66},
+	groupInput:      {width: 84, drop: 2},
+	groupCacheWrite: {width: 86, drop: 2},
+	groupCacheRead:  {width: 88, drop: 2},
+	groupOutput:     {width: 58, drop: 2},
+	groupRequests:   {width: 72, drop: 3},
+	groupFailed:     {width: 60, drop: 4},
+	groupCost:       {width: 64},
+	groupSpeed:      {width: 88, drop: 4},
+	groupHitRate:    {width: 72, drop: 3},
+	groupShare:      {width: 120, drop: 3},
 }
 
 // groupNameWidth is the least width the column that names the groups keeps.
-const groupNameWidth = 150
+const groupNameWidth = 124
 
 // pageWidth is the width of the content of a page: the window less the sidebar and the page's
 // padding, and no more than the design's widest.
@@ -94,11 +96,13 @@ func groupColumns(room float32, priced bool) []groupColumn {
 func (w *window) groupColumnName(column groupColumn) string {
 	switch column {
 	case groupInput:
-		return i18n.Shared(w.lang, "desktop.aiWindow.usage.columnInput")
-	case groupOutput:
-		return i18n.Shared(w.lang, "desktop.aiWindow.usage.columnOutput")
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.columnUncachedInput")
+	case groupCacheWrite:
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.columnCacheWrite")
 	case groupCacheRead:
 		return i18n.Shared(w.lang, "desktop.aiWindow.usage.cacheRead")
+	case groupOutput:
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.columnOutput")
 	case groupRequests:
 		return i18n.Shared(w.lang, "desktop.aiWindow.usage.requests")
 	case groupFailed:
@@ -116,9 +120,10 @@ func (w *window) groupColumnName(column groupColumn) string {
 }
 
 // breakdownTable is the groups the usage is divided into as a table: what each used, split into
-// input, output and cache reads, its requests and the failed ones, its cost, speed and cache hits,
-// and its share, each group in the color of its bars. A click on a row narrows the page to the group,
-// as one on the list's card does. beside says the speeds of the models stand beside the table.
+// uncached input, cache writes, cache reads and output, its requests and the failed ones, its
+// cost, speed and cache hits, and its share, each group in the color of its bars. A click on a row
+// narrows the page to the group, as one on the list's card does. beside says the speeds of the
+// models stand beside the table.
 func (w *window) breakdownTable(o *overviewModel, beside bool) {
 	p := &w.pal
 	u := &w.model.usage
@@ -129,6 +134,42 @@ func (w *window) breakdownTable(o *overviewModel, beside bool) {
 	columns := groupColumns(room, o.priced)
 	rows := w.breakdownRows(o)
 	grand := u.tokens(o.totals)
+	nameWidth := w.breakdownNameWidth()
+	totalWidth := nameWidth
+	for _, column := range columns {
+		totalWidth += w.breakdownColumnWidth(column)
+	}
+	nameFixed := totalWidth > room ||
+		w.model.usage.breakdownColWidths[breakdownNameColKey] > 0 ||
+		(w.colDrag.active && w.colDrag.kind == usageTableBreakdown && w.colDrag.key == breakdownNameColKey)
+
+	body := func() {
+		ui.Part("columns")
+		ui.Row().FillWidth().Shrink(0).Height(28).Items(ui.Center).Children(func() {
+			nameTitle := w.splitName(o.split)
+			ui.Part("name")
+			w.groupCellBoxSized(ui.Row(), 0, nameWidth, true, !nameFixed, func() {
+				ui.Text(strings.ToUpper(nameTitle)).FontSize(10.5).Weight(gfx.WeightSemibold).Color(p.muted).Ellipsis().Shrink(1).MinWidth(0)
+				w.columnResizeHandle(usageTableBreakdown, breakdownNameColKey, nameTitle, nameWidth, groupNameWidth)
+			})
+			for _, column := range columns {
+				ui.KeyInt(int(column))
+				width := w.breakdownColumnWidth(column)
+				title := w.groupColumnName(column)
+				w.groupCellBoxSized(ui.Row(), column, width, false, false, func() {
+					ui.Text(strings.ToUpper(title)).FontSize(10.5).Weight(gfx.WeightSemibold).Color(p.muted).Ellipsis().Shrink(1).MinWidth(0)
+					w.columnResizeHandle(usageTableBreakdown, breakdownColumnKeys[column], title, width, groupSpecs[column].width)
+				})
+			}
+		})
+		var keys rowkey.Keys
+		for _, row := range rows {
+			w.rule()
+			ui.Key(keys.Next(row.rowName()))
+			w.groupRow(row, o, columns, grand, nameWidth, !nameFixed)
+		}
+	}
+
 	card := ui.Column().Background(p.card).Border(1, p.line).Radius(12).Clip()
 	if beside {
 		card = card.Grow(1).Basis(0).MinWidth(0)
@@ -140,58 +181,51 @@ func (w *window) breakdownTable(o *overviewModel, beside bool) {
 		w.breakdownHead(o)
 		ui.Part("headRule")
 		w.rule()
-		ui.Part("columns")
-		ui.Row().FillWidth().Shrink(0).PadSides(7, 0, 6, 0).Items(ui.Center).Children(func() {
-			w.groupCell(0, true, func() {
-				ui.Text(strings.ToUpper(w.splitName(o.split))).FontSize(10.5).Weight(gfx.WeightSemibold).Color(p.muted).Ellipsis().Shrink(1).MinWidth(0)
-			})
-			for _, column := range columns {
-				ui.KeyInt(int(column))
-				w.groupCellBox(ui.Row(), column, false, func() {
-					ui.Text(strings.ToUpper(w.groupColumnName(column))).FontSize(10.5).Weight(gfx.WeightSemibold).Color(p.muted).Ellipsis().Shrink(1).MinWidth(0)
-				})
-			}
-		})
-		var keys rowkey.Keys
-		for _, row := range rows {
-			w.rule()
-			ui.Key(keys.Next(row.rowName()))
-			w.groupRow(row, o, columns, grand)
+		bodyHeight := float32(28) + float32(len(rows))*33
+		if totalWidth > room {
+			bodyHeight += 10
 		}
+		ui.Part("scroll")
+		ui.Scroll().FillWidth().Height(bodyHeight).Scrollbars().Children(func() {
+			ui.Column().Width(max(totalWidth, room)).Shrink(0).Children(body)
+		})
 		w.breakdownMore(o)
 	})
 }
 
-// groupCell is a cell of the table of groups: the one that names the group takes the room that is
-// left, the others have the width of their column and align to the end. The cells have no key: a row
-// that is a button does not scope the names of what is in it, so a key there would meet the keys of the
-// rows, and the cells of a row are the same ones in the same order in every paint.
-func (w *window) groupCell(column groupColumn, name bool, content func()) {
-	w.groupCellBox(ui.Row(), column, name, content)
+// groupCellSized is a cell of the table of groups: the one that names the group takes the room
+// that is left unless resized or horizontally scrolled, and the others have the width of their
+// column and align to the end.
+func (w *window) groupCellSized(column groupColumn, width float32, name, grows bool, content func()) {
+	w.groupCellBoxSized(ui.Row(), column, width, name, grows, content)
 }
 
-func (w *window) groupCellBox(row ui.Box, column groupColumn, name bool, content func()) {
-	box := row.PadX(9).Gap(6).Items(ui.Center).MinWidth(0)
+func (w *window) groupCellBoxSized(row ui.Box, column groupColumn, width float32, name, grows bool, content func()) {
+	box := row.PadX(9).Gap(6).Items(ui.Center).MinWidth(0).FillHeight()
 	if name {
-		box.Grow(1).Shrink(1).Basis(groupNameWidth).Children(content)
+		if grows {
+			box.Grow(1).Shrink(1).Basis(width).Children(content)
+		} else {
+			box.Width(width).Shrink(0).Children(content)
+		}
 		return
 	}
-	box.Width(groupSpecs[column].width).Shrink(0).Justify(ui.End).Children(content)
+	box.Width(width).Shrink(0).Justify(ui.End).Children(content)
 }
 
 // groupRow is a group of the table. A row of one group narrows the page to it when clicked and shows
 // every group again when clicked once more; the row that folds several groups is not clickable.
-func (w *window) groupRow(row listRow, o *overviewModel, columns []groupColumn, grand uint64) {
+func (w *window) groupRow(row listRow, o *overviewModel, columns []groupColumn, grand uint64, nameWidth float32, nameGrows bool) {
 	p := &w.pal
 	u := &w.model.usage
 	body := func() {
-		w.groupCell(0, true, func() {
+		w.groupCellSized(0, nameWidth, true, nameGrows, func() {
 			ui.Part("dot")
 			ui.Row().Size(8, 8).Shrink(0).Radius(2).Background(row.color)
 			ui.Text(row.name).FontSize(12.5).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
 		})
 		for _, column := range columns {
-			w.groupCell(column, false, func() { w.groupFigure(column, row.summary, row.color, grand) })
+			w.groupCellSized(column, w.breakdownColumnWidth(column), false, false, func() { w.groupFigure(column, row.summary, row.color, grand) })
 		}
 	}
 	if !row.single {
@@ -222,15 +256,13 @@ func (w *window) groupFigure(column groupColumn, s agents.Summary, color gfx.Col
 	case groupTokens:
 		ui.Text(compact(u.tokens(t))).FontSize(12).Weight(gfx.WeightSemibold).Color(p.fg).Shrink(0)
 	case groupInput:
-		if u.excludeCache {
-			plain(compact(t.input))
-		} else {
-			plain(compact(t.prompt()))
-		}
-	case groupOutput:
-		plain(compact(t.output))
+		plain(compact(t.input))
+	case groupCacheWrite:
+		plain(compact(t.cacheWrite))
 	case groupCacheRead:
 		plain(compact(t.cacheRead))
+	case groupOutput:
+		plain(compact(t.output))
 	case groupRequests:
 		plain(count(s.Calls))
 	case groupFailed:

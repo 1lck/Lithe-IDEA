@@ -295,6 +295,8 @@ type window struct {
 	placement windowplace.Placement
 	// side is how wide the sidebar is and whether it shows.
 	side sidebarState
+	// colDrag tracks an in-progress Usage table column divider drag locally on the window.
+	colDrag usageColumnDrag
 }
 
 // sidebarState is the sidebar's width and whether it is folded away. It is the window's own
@@ -401,11 +403,16 @@ func (w *window) look() {
 	w.background = w.pal.bg
 }
 
-// closed stops the model once the native window is gone.
-func (w *window) closed() {
+// persistLayout writes the current window layout to layoutFile.
+func (w *window) persistLayout() {
 	layout := w.model.keptLayout(w.placement)
 	w.side.keep(&layout)
 	w.model.saveLayout(layout)
+}
+
+// closed stops the model once the native window is gone.
+func (w *window) closed() {
+	w.persistLayout()
 	w.model.saveUsageSnapshotAsync()
 	now := w.model.now()
 	w.model.close()

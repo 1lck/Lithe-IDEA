@@ -145,11 +145,14 @@ type usageModel struct {
 	// the timer that does it.
 	refreshEvery time.Duration
 	stopRefresh  context.CancelFunc
-	options      filterOptions
-	export       exportModel
-	overview     overviewModel
-	requests     requestsModel
-	sessions     usageSessionsModel
+	// requestColWidths and breakdownColWidths hold user-resized widths keyed by stable column IDs.
+	requestColWidths   map[string]float32
+	breakdownColWidths map[string]float32
+	options            filterOptions
+	export             exportModel
+	overview           overviewModel
+	requests           requestsModel
+	sessions           usageSessionsModel
 	// heat is the activity calendar under the Overview's chart.
 	heat heatModel
 	// quota is how the allowance cards are arranged and breakdown how the list of groups is shown;

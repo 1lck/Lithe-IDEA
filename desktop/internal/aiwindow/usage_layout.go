@@ -23,6 +23,10 @@ type usageLayout struct {
 	QuotaGroup    string `json:"usageQuotaGroup,omitempty"`
 	QuotaSort     string `json:"usageQuotaSort,omitempty"`
 	BreakdownView string `json:"usageBreakdownView,omitempty"`
+	// RequestColumnWidths and BreakdownColumnWidths remember user-resized column widths for the
+	// Requests table and the Overview breakdown table.
+	RequestColumnWidths   map[string]float32 `json:"usageRequestColumnWidths,omitempty"`
+	BreakdownColumnWidths map[string]float32 `json:"usageBreakdownColumnWidths,omitempty"`
 }
 
 // The names layoutFile writes the allowance cards' arrangement and the breakdown's view with, so a
@@ -59,6 +63,8 @@ func (m *Model) restoreUsageLayout(layout usageLayout) {
 	if mode, ok := named(breakdownModeNames, layout.BreakdownView); ok {
 		u.breakdown = mode
 	}
+	u.requestColWidths = sanitizeColumnWidths(layout.RequestColumnWidths, requestColumnKeys[:])
+	u.breakdownColWidths = sanitizeColumnWidths(layout.BreakdownColumnWidths, allowedBreakdownColumnKeys())
 	every := time.Duration(layout.RefreshSeconds) * time.Second
 	for _, choice := range refreshIntervals {
 		if choice > 0 && choice == every {
@@ -73,7 +79,9 @@ func (m *Model) keptUsageLayout() usageLayout {
 	layout := usageLayout{
 		ExcludeCache: u.excludeCache, RefreshSeconds: int(u.refreshEvery / time.Second),
 		QuotaGroup: quotaGroupNames[u.quota.group], QuotaSort: quotaSortNames[u.quota.sort],
-		BreakdownView: breakdownModeNames[u.breakdown],
+		BreakdownView:         breakdownModeNames[u.breakdown],
+		RequestColumnWidths:   cloneColumnWidths(u.requestColWidths),
+		BreakdownColumnWidths: cloneColumnWidths(u.breakdownColWidths),
 	}
 	if u.hours != defaultHours {
 		layout.Hours = u.hours

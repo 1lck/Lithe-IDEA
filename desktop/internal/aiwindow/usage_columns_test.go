@@ -51,16 +51,16 @@ func TestRequestColumnsDropTheLeastNeededFirst(t *testing.T) {
 		want []requestColumn
 	}{
 		{2000, all},
-		{1646, all},
-		{1645, without(colProvider, colFirstToken)},
-		{1467, without(colProvider, colFirstToken, colRequested, colEffort, colHitRate)},
-		{1201, without(colProvider, colFirstToken, colRequested, colEffort, colHitRate, colCacheWrite, colCacheRead)},
-		{993, without(colProvider, colFirstToken, colRequested, colEffort, colHitRate, colCacheWrite, colCacheRead, colSpeed)},
-		// The prompt goes after the speed, and the cost last.
-		{897, without(colProvider, colFirstToken, colRequested, colEffort, colHitRate, colCacheWrite, colCacheRead, colSpeed, colPrompt)},
-		{737, without(colProvider, colFirstToken, colRequested, colEffort, colHitRate, colCacheWrite, colCacheRead, colSpeed, colPrompt, colCost)},
+		{1466, all},
+		{1465, without(colProvider, colFirstToken)},
+		{1297, without(colProvider, colFirstToken, colRequested, colEffort)},
+		{1121, without(colProvider, colFirstToken, colRequested, colEffort, colHitRate)},
+		{1053, without(colProvider, colFirstToken, colRequested, colEffort, colHitRate, colDuration, colSpeed)},
+		// The prompt drops before the billing columns (cache write, cache read, cost).
+		{893, without(colProvider, colFirstToken, colRequested, colEffort, colHitRate, colDuration, colSpeed, colPrompt)},
+		{749, without(colProvider, colFirstToken, colRequested, colEffort, colHitRate, colDuration, colSpeed, colPrompt, colCacheWrite, colCacheRead, colCost)},
 		// What never goes stays however narrow the room is.
-		{0, without(colProvider, colFirstToken, colRequested, colEffort, colHitRate, colCacheWrite, colCacheRead, colSpeed, colPrompt, colCost)},
+		{0, without(colProvider, colFirstToken, colRequested, colEffort, colHitRate, colDuration, colSpeed, colPrompt, colCacheWrite, colCacheRead, colCost)},
 	} {
 		if got := requestColumnsFor(fullRequests(), test.room); !reflect.DeepEqual(got, test.want) {
 			t.Errorf("requestColumnsFor(room %v) = %v, want %v", test.room, got, test.want)
@@ -69,7 +69,7 @@ func TestRequestColumnsDropTheLeastNeededFirst(t *testing.T) {
 
 	// A column nothing has a value in is left out, and a narrow room does not bring it back.
 	bare := []agents.CallRow{{Agent: alphaKey, Call: agents.CallRecord{Model: "served", Tokens: agents.CallTokens{Input: tokens(1), Output: tokens(1)}}}}
-	want := []requestColumn{colTime, colAgent, colServed, colInput, colOutput, colDuration, colStatus}
+	want := []requestColumn{colTime, colAgent, colServed, colInput, colOutput, colStatus}
 	for _, room := range []float32{2000, 600, 0} {
 		if got := requestColumnsFor(bare, room); !reflect.DeepEqual(got, want) {
 			t.Errorf("requestColumnsFor(bare rows, room %v) = %v, want %v", room, got, want)
@@ -105,24 +105,24 @@ func TestRequestsTableColumnsFollowTheSidebar(t *testing.T) {
 	paint(t, driver)
 
 	// A window of 1180 opens its sidebar 212 wide: the page has 921 for the table, which keeps the
-	// prompt and the cost but not the speed.
-	opens := []requestColumn{colTime, colAgent, colPrompt, colServed, colInput, colOutput, colCost, colDuration, colStatus}
+	// prompt and all billing columns (uncached input, cache write, cache read, output, cost).
+	opens := []requestColumn{colTime, colAgent, colPrompt, colServed, colInput, colCacheWrite, colCacheRead, colOutput, colCost, colStatus}
 	if got := paintedColumns(w, driver); !reflect.DeepEqual(got, opens) {
 		t.Fatalf("with the sidebar as it opens the table shows %v, want %v", got, opens)
 	}
 
-	// Dragged wider the page has 821: the prompt goes, the cost stays.
+	// Dragged wider the page has 821: the prompt goes while cache write, cache read and cost stay.
 	dragDivider(t, driver, 100)
 	if w.side.split.Pos <= sidebarWidth {
 		t.Fatalf("the divider did not widen the sidebar: %v", w.side.split.Pos)
 	}
 	paint(t, driver)
-	wider := []requestColumn{colTime, colAgent, colServed, colInput, colOutput, colCost, colDuration, colStatus}
+	wider := []requestColumn{colTime, colAgent, colServed, colInput, colCacheWrite, colCacheRead, colOutput, colCost, colStatus}
 	if got := paintedColumns(w, driver); !reflect.DeepEqual(got, wider) {
 		t.Fatalf("with the sidebar dragged to %v the table shows %v, want %v", w.side.split.Pos, got, wider)
 	}
 
-	// Folded away the page has 1134: the prompt comes back with the speed.
+	// Folded away the page has 1134: the prompt comes back with hit rate, duration and speed.
 	barButton := mustHit(t, driver, hideLabel())
 	if err := driver.Click(barButton.Bounds.X+barButton.Bounds.Width/2, barButton.Bounds.Y+barButton.Bounds.Height/2); err != nil {
 		t.Fatal(err)
@@ -132,31 +132,16 @@ func TestRequestsTableColumnsFollowTheSidebar(t *testing.T) {
 	if !w.side.hidden {
 		t.Fatal("the button did not fold the sidebar away")
 	}
-	folded := []requestColumn{colTime, colAgent, colPrompt, colServed, colInput, colOutput, colCost, colDuration, colSpeed, colStatus}
+	folded := []requestColumn{colTime, colAgent, colPrompt, colServed, colInput, colCacheWrite, colCacheRead, colOutput, colHitRate, colCost, colDuration, colSpeed, colStatus}
 	if got := paintedColumns(w, driver); !reflect.DeepEqual(got, folded) {
 		t.Fatalf("with the sidebar folded away the table shows %v, want %v", got, folded)
 	}
 
-	// Without prompts, as from a plugin that reports none, the cache columns take their room.
-	source := w.model.opts.Source.(*fakeSource)
-	source.mu.Lock()
-	for i := range source.calls {
-		source.calls[i].PromptPreview = ""
-	}
-	source.mu.Unlock()
-	w.model.loadRequests()
-	settle(t, w.model)
-	paint(t, driver)
-	paint(t, driver)
-	bare := []requestColumn{colTime, colAgent, colServed, colInput, colOutput, colCacheWrite, colCacheRead, colCost, colDuration, colSpeed, colStatus}
-	if got := paintedColumns(w, driver); !reflect.DeepEqual(got, bare) {
-		t.Fatalf("without prompts the table shows %v, want %v", got, bare)
-	}
-	// The cache columns are wide enough for their English headings, which are the longest.
+	// The billing columns are wide enough for their English headings, which are the longest.
 	if w.lang.Code() != "en" {
 		t.Fatalf("the window paints in %q, want English", w.lang.Code())
 	}
-	for _, column := range []requestColumn{colCacheWrite, colCacheRead} {
+	for _, column := range []requestColumn{colInput, colCacheWrite, colCacheRead} {
 		heading := strings.ToUpper(w.columnName(column))
 		whole := false
 		for _, text := range driver.Snapshot().Texts {
