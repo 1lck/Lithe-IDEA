@@ -351,6 +351,21 @@ type VcsHistoryReply struct {
 	NextCursor *string           `json:"nextCursor"`
 }
 
+// VcsAnnotationRevision is one revision referenced by an annotate reply.
+type VcsAnnotationRevision struct {
+	Revision VcsRevision `json:"revision"`
+	Author   *string     `json:"author"`
+	Date     *string     `json:"date"`
+	Message  string      `json:"message"`
+}
+
+// VcsAnnotateReply is the validated line-by-line revision attribution of one file.
+// Each entry in Lines names a Revision.ID from Revisions, or nil when the line has no revision.
+type VcsAnnotateReply struct {
+	Revisions []VcsAnnotationRevision `json:"revisions"`
+	Lines     []*string               `json:"lines"`
+}
+
 // VcsCheckinReply is the revision a check-in made, nil when the VCS reports none.
 type VcsCheckinReply struct {
 	Revision *VcsRevision `json:"revision"`

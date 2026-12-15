@@ -54,6 +54,8 @@ const (
 	// holding the metadata of several, by project root. It is the client's own state, never
 	// written into the project.
 	vcsRootMappingsFile = "vcs-root-mappings.json"
+	// vcsHistoryFocusPageLimit bounds auto-paging when jumping from an annotation line to history.
+	vcsHistoryFocusPageLimit = 20
 )
 
 // vcsWindow is one plugin VCS provider as its window knows it.
@@ -178,6 +180,11 @@ type vcsRootView struct {
 	historyFailure string
 	// revision is the index of the selected revision, -1 for none.
 	revision int
+	// historyPath scopes history to one file via fileHistory, "" for working copy history.
+	historyPath          string
+	historyGen           uint64
+	historyFocusRevision string
+	historyFocusPages    int
 }
 
 // clearFailures forgets why each working copy's changes and history failed, so the window reads
@@ -346,6 +353,50 @@ func (s *vcsState) ambiguous(vcs string) []core.VcsAmbiguous {
 	return directories
 }
 
+// hasPluginOwnershipScope reports whether Core found any plugin working copy or ambiguous directory.
+func (s *vcsState) hasPluginOwnershipScope() bool {
+	return len(s.detection.Roots) > 0 || len(s.detection.Ambiguous) > 0
+}
+
+// hasDetectableVcsWindows reports whether any window carries a plugin manifest for Core detection.
+func hasDetectableVcsWindows(windows []*vcsWindow) bool {
+	for _, window := range windows {
+		if window != nil && len(window.Manifest) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// windowForVcs locates the detected root rootID and its window in the catalog.
+func (s *vcsState) windowForVcs(windows []*vcsWindow, vcs, rootID string) (string, *vcsWindow, core.VcsRoot, bool) {
+	index := slices.IndexFunc(s.detection.Roots, func(root core.VcsRoot) bool {
+		return root.ID == rootID && root.Vcs == vcs
+	})
+	if index < 0 {
+		return "", nil, core.VcsRoot{}, false
+	}
+	for _, window := range windows {
+		if window != nil && window.Vcs == vcs {
+			return vcsItemID(window), window, s.detection.Roots[index], true
+		}
+	}
+	return "", nil, core.VcsRoot{}, false
+}
+
+// vcsTargetOfRoot returns a target for root in id's view without altering the view's active root.
+func (p *project) vcsTargetOfRoot(id string, window *vcsWindow, root core.VcsRoot) vcsTarget {
+	view := p.vcs.view(id)
+	return vcsTarget{id: id, window: window, view: view, root: root, state: view.rootView(root.ID)}
+}
+
+// vcsTargetForRoot selects root in id's view and returns its target.
+func (p *project) vcsTargetForRoot(id string, window *vcsWindow, root core.VcsRoot) vcsTarget {
+	t := p.vcsTargetOfRoot(id, window, root)
+	t.view.root = root.ID
+	return t
+}
+
 // rejection is Core's reason for refusing the manifest of plugin, "" when it accepted it.
 func (s *vcsState) rejection(plugin string) string {
 	for _, rejected := range s.detection.Rejected {
@@ -505,6 +556,10 @@ func (a *App) invalidateVcs(p *project) {
 	if p == nil {
 		return
 	}
+	if a.fileVcsLookup != nil && a.fileVcsLookup.request.project == p {
+		a.clearFileVcsMenu()
+	}
+	a.closeVcsAnnotates(p)
 	if p.vcs.sessions != nil {
 		a.closeVcsSessions(p.vcs.sessions.detach(true))
 	}
@@ -564,6 +619,7 @@ func (a *App) detectVcsRoots(p *project) {
 			if err != nil {
 				s.failure = a.vcsFailureText(err)
 				a.operationFailed("vcs_detect_roots", documentLogError(err))
+				a.refreshFileVcsMenu(p)
 				return
 			}
 			s.detection, s.manifests = detection, plugins
@@ -573,6 +629,7 @@ func (a *App) detectVcsRoots(p *project) {
 			if len(detection.UnusedMappings) > 0 {
 				a.dropVcsMappings(root, detection.UnusedMappings)
 			}
+			a.refreshFileVcsMenu(p)
 		}
 	})
 }
@@ -829,6 +886,8 @@ func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
 			}
 			t.state.collectRows()
 			a.reloadVcsDiffs(p, t)
+			a.refreshVcsAnnotates(p, t.window.Vcs, t.root.ID)
+			a.invalidator.Invalidate()
 		}
 	})
 }
@@ -880,20 +939,30 @@ func (a *App) reloadVcsDiffs(p *project, t vcsTarget) {
 // from the tabs of Git and of other providers.
 func vcsDiffKey(window *vcsWindow) string { return "vcs:" + window.Vcs }
 
-// loadVcsHistory reads the next page of the working copy's revisions, the first when none is
-// loaded.
+// loadVcsHistory reads the next page of revisions (working copy or scoped single-file), the
+// first when none is loaded.
 func (a *App) loadVcsHistory(p *project, t vcsTarget, more bool) {
 	if t.state.historyLoading {
 		return
 	}
+	operation := core.VcsHistory
 	arguments := map[string]any{"limit": vcsHistoryLimit}
+	if t.state.historyPath != "" {
+		operation = core.VcsFileHistory
+		arguments["path"] = t.state.historyPath
+	}
+	sentCursor := ""
 	if more && t.state.cursor != nil {
-		arguments["cursor"] = *t.state.cursor
+		sentCursor = *t.state.cursor
+		arguments["cursor"] = sentCursor
 	} else {
 		more = false
+		t.state.historyFocusPages = 0
 	}
+	t.state.historyGen++
+	gen := t.state.historyGen
 	t.state.historyLoading, t.state.historyFailure = true, ""
-	call := p.vcs.call(t.window, t.root, core.VcsHistory, arguments, vcsReadTimeout)
+	call := p.vcs.call(t.window, t.root, operation, arguments, vcsReadTimeout)
 	sessions := p.vcs.runtime()
 	a.background(p, vcsReadTimeout, func(ctx context.Context) func(*App) {
 		decoded, capabilities, err := a.runVcs(ctx, p, sessions, call)
@@ -902,7 +971,7 @@ func (a *App) loadVcsHistory(p *project, t vcsTarget, more bool) {
 			err = json.Unmarshal(decoded, &page)
 		}
 		return func(a *App) {
-			if !p.stillShows(t) {
+			if !p.stillShows(t) || t.state.historyGen != gen {
 				return
 			}
 			t.state.historyLoading = false
@@ -911,16 +980,119 @@ func (a *App) loadVcsHistory(p *project, t vcsTarget, more bool) {
 			}
 			if err != nil {
 				t.state.historyFailure = a.vcsFailureText(err)
-				a.operationFailed("vcs_history", documentLogError(err))
+				t.state.historyFocusRevision = ""
+				if operation == core.VcsFileHistory {
+					a.operationFailed("vcs_file_history", documentLogError(err))
+				} else {
+					a.operationFailed("vcs_history", documentLogError(err))
+				}
 				return
 			}
 			if !more {
 				t.state.history, t.state.revision = nil, -1
 			}
 			t.state.history = append(t.state.history, page.Entries...)
-			t.state.cursor, t.state.historyLoaded = page.NextCursor, true
+			nextCursor := page.NextCursor
+			if nextCursor != nil && (*nextCursor == "" || (more && *nextCursor == sentCursor)) {
+				nextCursor = nil
+			}
+			t.state.cursor, t.state.historyLoaded = nextCursor, true
+			if focus := t.state.historyFocusRevision; focus != "" {
+				if idx := slices.IndexFunc(t.state.history, func(e core.VcsHistoryEntry) bool { return e.Revision.ID == focus }); idx >= 0 {
+					t.state.revision = idx
+					t.view.revisions.Select(idx)
+					t.view.revisions.ScrollIntoView(idx)
+					t.state.historyFocusRevision = ""
+					t.state.historyFocusPages = 0
+					a.invalidator.Invalidate()
+					return
+				}
+				if t.state.cursor != nil && t.state.historyFocusPages < vcsHistoryFocusPageLimit {
+					t.state.historyFocusPages++
+					a.loadVcsHistory(p, t, true)
+					return
+				}
+				t.state.historyFocusRevision = ""
+				t.state.historyFocusPages = 0
+			}
 		}
 	})
+}
+
+// openVcsHistoryTarget opens the provider's History tab for t, optionally scoped to filePath and
+// focusing focusRevision (paging forward up to vcsHistoryFocusPageLimit if needed). Callers log
+// their own user action before calling this helper.
+func (a *App) openVcsHistoryTarget(p *project, t vcsTarget, filePath, focusRevision string) {
+	if index, ok := a.chrome.index[t.id]; ok && !a.chrome.isOpen(index) {
+		a.reduceChrome(core.SetChromeOpen(t.id, true))
+	}
+	t.view.history = true
+	t.view.root = t.root.ID
+	sameScope := t.state.historyPath == filePath
+	if sameScope && t.state.historyLoaded && !t.state.historyLoading {
+		if focusRevision == "" {
+			t.state.historyFocusRevision = ""
+			a.invalidator.Invalidate()
+			return
+		}
+		if idx := slices.IndexFunc(t.state.history, func(e core.VcsHistoryEntry) bool { return e.Revision.ID == focusRevision }); idx >= 0 {
+			t.state.revision = idx
+			t.view.revisions.Select(idx)
+			t.view.revisions.ScrollIntoView(idx)
+			t.state.historyFocusRevision = ""
+			t.state.historyFocusPages = 0
+			a.invalidator.Invalidate()
+			return
+		}
+		if t.state.cursor != nil {
+			t.state.historyFocusRevision = focusRevision
+			t.state.historyFocusPages = 0
+			a.loadVcsHistory(p, t, true)
+			return
+		}
+	}
+	t.state.historyPath = filePath
+	t.state.historyGen++
+	t.state.historyLoading = false
+	t.state.historyLoaded = false
+	t.state.historyFailure = ""
+	t.state.history = nil
+	t.state.cursor = nil
+	t.state.revision = -1
+	t.state.historyFocusRevision = focusRevision
+	t.state.historyFocusPages = 0
+	a.loadVcsHistory(p, t, false)
+}
+
+// showVcsFileHistory opens single-file history for relPath in the provider's History tab.
+func (a *App) showVcsFileHistory(p *project, t vcsTarget, relPath string, surface actionSurface) {
+	if relPath == "" {
+		return
+	}
+	a.performed("vcs.fileHistory.open", surface)
+	a.openVcsHistoryTarget(p, t, relPath, "")
+}
+
+// clearVcsFileHistory leaves single-file scope, returning to working-copy history when supported or
+// returning to the Changes view when only fileHistory is supported.
+func (a *App) clearVcsFileHistory(p *project, t vcsTarget) {
+	a.performed("vcs.fileHistory.clear", surfaceButton)
+	t.state.historyPath = ""
+	t.state.historyGen++
+	t.state.historyLoading = false
+	t.state.historyLoaded = false
+	t.state.historyFailure = ""
+	t.state.history = nil
+	t.state.cursor = nil
+	t.state.revision = -1
+	t.state.historyFocusRevision = ""
+	t.state.historyFocusPages = 0
+	if t.view.can(core.VcsCapabilityHistory) {
+		a.loadVcsHistory(p, t, false)
+	} else {
+		t.view.history = false
+	}
+	a.invalidator.Invalidate()
 }
 
 // runVcsChange runs an operation that changes the working copy or the repository, one at a time
@@ -1048,11 +1220,26 @@ func vcsStatusLetter(status string) string {
 // showVcsDiff opens a Diff tab of change: its base revision, which the provider reads, against
 // the file in the working copy. Core compares the two; the tab is read-only.
 func (a *App) showVcsDiff(p *project, t vcsTarget, change core.VcsChange) {
+	a.performed("vcs.showDiff", surfaceButton)
+	a.openVcsDiffTab(p, t, change, 0)
+}
+
+// openVcsWorkingDiff opens the base-vs-working-copy diff for relPath and optionally scrolls to
+// one-based revealLine.
+func (a *App) openVcsWorkingDiff(p *project, t vcsTarget, relPath string, revealLine int, surface actionSurface) {
+	change := core.VcsChange{Path: relPath, Status: "modified"}
+	if existing := t.state.change(relPath); existing != nil {
+		change = *existing
+	}
+	a.performed("vcs.annotate.showDiff", surface)
+	a.openVcsDiffTab(p, t, change, revealLine)
+}
+
+func (a *App) openVcsDiffTab(p *project, t vcsTarget, change core.VcsChange, revealLine int) {
 	kernel, ok := a.vcsKernel()
 	if !ok {
 		return
 	}
-	a.performed("vcs.showDiff", surfaceButton)
 	call := p.vcs.call(t.window, t.root, core.VcsBaseContent, map[string]any{"path": change.Path}, vcsReadTimeout)
 	sessions := p.vcs.runtime()
 	a.background(p, vcsReadTimeout, func(ctx context.Context) func(*App) {
@@ -1076,7 +1263,10 @@ func (a *App) showVcsDiff(p *project, t vcsTarget, change core.VcsChange) {
 				after:  i18n.Shared(language, "native.workingCopy"),
 				files:  []core.GitDiffFile{file},
 			}
-			a.showDiff(p, t.root.Path, vcsDiffKey(t.window), diff, []core.GitChange{diff}, diffOrigin{saved: saved})
+			tab := a.showDiff(p, t.root.Path, vcsDiffKey(t.window), diff, []core.GitChange{diff}, diffOrigin{saved: saved})
+			if revealLine > 0 {
+				a.revealDiffLine(tab, revealLine)
+			}
 		}
 	})
 }

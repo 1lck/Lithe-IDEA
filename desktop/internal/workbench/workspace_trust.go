@@ -282,6 +282,8 @@ func (a *App) applyProjectTrust(p *project, trusted bool) {
 	if !trusted {
 		a.cancelBuildBackendActivation(p)
 		a.clearFileGitMenu()
+		a.clearFileVcsMenu()
+		a.closeVcsAnnotates(p)
 		p.comparePicker.close()
 		a.closeGitObservation(p)
 		p.nested.invalidateDiscovery()
@@ -298,6 +300,9 @@ func (a *App) applyProjectTrust(p *project, trusted bool) {
 		return
 	}
 	p.vcs.clearFailures()
+	if !p.vcs.detected && !p.vcs.detecting && hasDetectableVcsWindows(a.vcsWindowsShown()) {
+		a.detectVcsRoots(p)
+	}
 	for index := range p.build.instances {
 		instance := &p.build.instances[index]
 		if instance.modelUntrusted {

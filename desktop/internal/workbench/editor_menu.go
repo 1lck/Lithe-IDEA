@@ -108,7 +108,9 @@ func (a *App) editorMenuItems(p *project, d *document) func(*ui.MenuItems) {
 		if !p.standalone && inside && !d.virtual {
 			a.localHistoryMenu(p, menu, d.path, false)
 		}
-		a.fileGitMenu(p, menu, d.path, d)
+		if !a.fileVcsMenu(p, menu, d.path, d) {
+			a.fileGitMenu(p, menu, d.path, d)
+		}
 		a.editorCompareMenuItems(p, d, menu)
 		if !p.standalone {
 			menu.Separator()
@@ -464,8 +466,34 @@ func (a *App) gutterMenuItems(p *project, d *document, menu *ui.MenuItems, line 
 		}
 		hasAbove = true
 	}
+	lookup, suppressGit := a.resolveFileVcsMenu(p, menu, path)
 	inGitRepo := false
-	if p.git.isRepository() {
+	if suppressGit {
+		if lookup != nil && lookup.outcome == fileVcsOutcomePlugin {
+			if _, view, state, root, ok := a.lookupVcsTarget(p, lookup); ok && !(state.loading && view.capabilities == nil) {
+				ch := state.change(lookup.rel)
+				unversioned := ch != nil && !vcsVersioned(ch)
+				if view.can(core.VcsCapabilityAnnotate) && (!unversioned || d.annotate.active) {
+					if hasAbove {
+						menu.Separator()
+					}
+					blameLabel := i18n.Shared(language, "git.blame.annotate")
+					if d.annotate.active {
+						blameLabel = i18n.Shared(language, "git.blame.hide")
+					}
+					rel := lookup.rel
+					if menu.Item(blameLabel).Clicked() {
+						ui.After(func() {
+							if id, w, r, ok := p.vcs.windowForVcs(a.vcsWindowsShown(), root.Vcs, root.ID); ok {
+								a.toggleVcsAnnotate(p, d, p.vcsTargetOfRoot(id, w, r), rel, surfaceContextMenu)
+							}
+						})
+					}
+					hasAbove = true
+				}
+			}
+		}
+	} else if p.git.isRepository() {
 		if rel, ok := gitRelativePath(p.git.repositoryRoot(p.root), path); ok {
 			inGitRepo = true
 			if hasAbove {
@@ -511,9 +539,14 @@ func (a *App) gutterMenuItems(p *project, d *document, menu *ui.MenuItems, line 
 // and Copy Revision Number.
 func (a *App) blameGutterMenuItems(p *project, d *document, menu *ui.MenuItems, line int) {
 	language := a.language()
+	isProvider := d.annotate.providerVcs != ""
 	if menu.Item(i18n.Shared(language, "git.blame.hide")).Clicked() {
 		ui.After(func() {
-			a.performed("git.blame.hide", surfaceContextMenu)
+			if isProvider {
+				a.performed("vcs.annotate.hide", surfaceContextMenu)
+			} else {
+				a.performed("git.blame.hide", surfaceContextMenu)
+			}
 			a.closeBlameAnnotate(d)
 		})
 	}
@@ -523,20 +556,32 @@ func (a *App) blameGutterMenuItems(p *project, d *document, menu *ui.MenuItems, 
 	}
 	menu.Separator()
 	if !blk.uncommitted && blk.hash != "" {
-		if menu.Item(i18n.Shared(language, "desktop.git.blame.showInLog")).Icon(a.actionIcon(actionicons.History)).Clicked() {
-			ui.After(func() { a.jumpToBlameCommit(p, d, blk, line, surfaceContextMenu) })
+		if !isProvider || a.canJumpVcsAnnotate(p, &d.annotate) {
+			if menu.Item(i18n.Shared(language, "desktop.git.blame.showInLog")).Icon(a.actionIcon(actionicons.History)).Clicked() {
+				ui.After(func() { a.jumpToBlameCommit(p, d, blk, line, surfaceContextMenu) })
+			}
 		}
 	}
-	if menu.Item(i18n.Shared(language, "git.blame.showDiff")).Icon(a.actionIcon(actionicons.Diff)).Clicked() {
-		ui.After(func() { a.showBlameCommitDiff(p, d, blk, line, surfaceContextMenu) })
+	if !isProvider || blk.uncommitted {
+		if menu.Item(i18n.Shared(language, "git.blame.showDiff")).Icon(a.actionIcon(actionicons.Diff)).Clicked() {
+			ui.After(func() { a.showBlameCommitDiff(p, d, blk, line, surfaceContextMenu) })
+		}
 	}
-	if menu.Item(i18n.Shared(language, "desktop.editorMenu.lineHistory")).Clicked() {
-		ui.After(func() { a.startLineHistory(p, d, surfaceContextMenu) })
+	if !isProvider {
+		if menu.Item(i18n.Shared(language, "desktop.editorMenu.lineHistory")).Clicked() {
+			ui.After(func() { a.startLineHistory(p, d, surfaceContextMenu) })
+		}
 	}
 	if !blk.uncommitted && blk.hash != "" {
 		menu.Separator()
 		if menu.Item(i18n.Shared(language, "git.blame.copyRevision")).Icon(a.actionIcon(actionicons.Copy)).Clicked() {
-			ui.After(func() { a.copyBlameRevision(blk, surfaceContextMenu) })
+			ui.After(func() {
+				if isProvider {
+					a.copyVcsRevision(blk, surfaceContextMenu)
+				} else {
+					a.copyBlameRevision(blk, surfaceContextMenu)
+				}
+			})
 		}
 	}
 }

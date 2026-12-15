@@ -32,20 +32,28 @@ type blameAnnotateBlock struct {
 	startLine   int // zero-based inclusive
 	endLine     int // zero-based inclusive
 	hash        string
+	displayRev  string
 	authorName  string
 	authorTime  int64
+	dateText    string
+	message     string
 	uncommitted bool
 	ageBucket   uint8
 }
 
 // blameAnnotateState is one open document's annotation gutter state.
 type blameAnnotateState struct {
-	active  bool
-	loading bool
-	stale   bool
-	gen     int
-	blocks  []blameAnnotateBlock
-	lang    i18n.Language
+	active         bool
+	loading        bool
+	stale          bool
+	gen            int
+	blocks         []blameAnnotateBlock
+	lang           i18n.Language
+	providerVcs    string
+	providerName   string
+	providerItemID string
+	providerRootID string
+	providerRel    string
 
 	hoverOpen   bool
 	hoverLine   int
@@ -92,35 +100,42 @@ func buildBlameAnnotateBlocks(lines []core.GitBlameLine) []blameAnnotateBlock {
 			uncommitted: uncommitted,
 		})
 	}
-	if len(times) > 0 {
-		// Sort descending so index 0 is the newest commit.
-		slices.SortFunc(times, func(a, b int64) int {
-			switch {
-			case a > b:
-				return -1
-			case a < b:
-				return 1
-			default:
-				return 0
-			}
-		})
-		rankOf := make(map[int64]uint8, len(times))
-		if len(times) == 1 {
-			rankOf[times[0]] = 2
-		} else {
-			maxRank := len(times) - 1
-			for i, ts := range times {
-				bucket := (i * (blameAnnotateAgeBuckets - 1)) / maxRank
-				rankOf[ts] = uint8(bucket)
-			}
+	assignBlameAgeBuckets(blocks, times)
+	return blocks
+}
+
+// assignBlameAgeBuckets ranks committed blocks' timestamps descending and assigns 0 (newest) ..
+// 7 (oldest) buckets across blocks.
+func assignBlameAgeBuckets(blocks []blameAnnotateBlock, times []int64) {
+	if len(times) == 0 {
+		return
+	}
+	// Sort descending so index 0 is the newest commit.
+	slices.SortFunc(times, func(a, b int64) int {
+		switch {
+		case a > b:
+			return -1
+		case a < b:
+			return 1
+		default:
+			return 0
 		}
-		for i := range blocks {
-			if !blocks[i].uncommitted {
-				blocks[i].ageBucket = rankOf[blocks[i].authorTime]
-			}
+	})
+	rankOf := make(map[int64]uint8, len(times))
+	if len(times) == 1 {
+		rankOf[times[0]] = 2
+	} else {
+		maxRank := len(times) - 1
+		for i, ts := range times {
+			bucket := (i * (blameAnnotateAgeBuckets - 1)) / maxRank
+			rankOf[ts] = uint8(bucket)
 		}
 	}
-	return blocks
+	for i := range blocks {
+		if !blocks[i].uncommitted && blocks[i].authorTime > 0 {
+			blocks[i].ageBucket = rankOf[blocks[i].authorTime]
+		}
+	}
 }
 
 // formatBlameDate formats a Unix timestamp as a compact IDEA-style date (e.g. "2026/6/23").
@@ -170,12 +185,20 @@ func toEditorBlameBlocks(blocks []blameAnnotateBlock, lang i18n.Language) []edit
 			}
 			continue
 		}
+		date := formatBlameDate(b.authorTime)
+		if date == "" {
+			date = truncateBlameAuthor(b.dateText, 11)
+		}
+		author := truncateBlameAuthor(b.authorName, blameAnnotateMaxAuthorRunes)
+		if author == "" {
+			author = truncateBlameAuthor(b.displayRev, blameAnnotateMaxAuthorRunes)
+		}
 		out[i] = editorview.BlameBlock{
 			StartLine: b.startLine,
 			EndLine:   b.endLine,
 			GroupKey:  b.hash,
-			Date:      formatBlameDate(b.authorTime),
-			Author:    truncateBlameAuthor(b.authorName, blameAnnotateMaxAuthorRunes),
+			Date:      date,
+			Author:    author,
 			AgeBucket: b.ageBucket,
 		}
 	}
@@ -221,6 +244,11 @@ func (a *App) closeBlameAnnotate(d *document) {
 	s.loading = false
 	s.gen++
 	s.blocks = nil
+	s.providerVcs = ""
+	s.providerName = ""
+	s.providerItemID = ""
+	s.providerRootID = ""
+	s.providerRel = ""
 	s.hoverOpen = false
 	s.hoverBlock = -1
 	s.hoverLine = -1
@@ -251,6 +279,10 @@ func (a *App) toggleBlameAnnotate(p *project, d *document, surface actionSurface
 // it does not clutter the Git console, and failures keep any previous blocks.
 func (a *App) refreshBlameAnnotate(p *project, d *document, automatic bool) {
 	if p == nil || d == nil || !d.annotate.active || d.virtual || d.large || p.docs.find(d.id) != d {
+		return
+	}
+	if d.annotate.providerVcs != "" {
+		a.refreshVcsAnnotate(p, d, automatic)
 		return
 	}
 	kernel, ok := a.reviewKernel()
@@ -390,7 +422,7 @@ func (a *App) blameGutterHovered(p *project, d *document, ev editorview.BlameGut
 		Height: max(d.view.LineHeight(), 16),
 	}
 	blk := s.blocks[ev.BlockIndex]
-	if !blk.uncommitted && blk.hash != "" {
+	if s.providerVcs == "" && !blk.uncommitted && blk.hash != "" {
 		// Pre-warm the commit detail cache in the background for the hover card.
 		a.blameCommitDetail(p, blk.hash)
 	}
@@ -411,6 +443,10 @@ func (a *App) blameGutterClicked(p *project, d *document, ev editorview.BlameGut
 // For uncommitted lines it opens the file's working-tree diff.
 func (a *App) jumpToBlameCommit(p *project, d *document, blk blameAnnotateBlock, line int, surface actionSurface) {
 	if p == nil || d == nil {
+		return
+	}
+	if d.annotate.providerVcs != "" {
+		a.jumpToVcsAnnotate(p, d, blk, line, surface)
 		return
 	}
 	root := p.git.repositoryRoot(p.root)
@@ -476,6 +512,10 @@ func (a *App) showBlameCommitDiff(p *project, d *document, blk blameAnnotateBloc
 	if p == nil || d == nil {
 		return
 	}
+	if d.annotate.providerVcs != "" {
+		a.showVcsAnnotateDiff(p, d, blk, line, surface)
+		return
+	}
 	root := p.git.repositoryRoot(p.root)
 	rel, ok := gitRelativePath(root, d.path)
 	if !ok {
@@ -492,16 +532,21 @@ func (a *App) showBlameCommitDiff(p *project, d *document, blk blameAnnotateBloc
 	a.revealDiffLine(t, line+1)
 }
 
+// copyRevisionToClipboard writes revision to the system clipboard and shows the shared copied toast.
+func (a *App) copyRevisionToClipboard(revision string) {
+	if err := app.SetClipboardText(revision); err != nil {
+		// log-exempt: 剪贴板写入失败属于系统环境不可控错误，已通过界面通知反馈给用户。
+		a.notifyError(err.Error())
+		return
+	}
+	a.notify(i18n.Shared(a.language(), "git.blame.revisionCopied"))
+}
+
 // copyBlameRevision copies the commit hash of blk to the clipboard and notifies the user.
 func (a *App) copyBlameRevision(blk blameAnnotateBlock, surface actionSurface) {
 	if blk.uncommitted || blk.hash == "" {
 		return
 	}
 	a.performed("git.blame.copyRevision", surface)
-	if err := app.SetClipboardText(blk.hash); err != nil {
-		// log-exempt: 剪贴板写入失败属于系统环境不可控错误，已通过界面通知反馈给用户。
-		a.notifyError(err.Error())
-		return
-	}
-	a.notify(i18n.Shared(a.language(), "git.blame.revisionCopied"))
+	a.copyRevisionToClipboard(blk.hash)
 }

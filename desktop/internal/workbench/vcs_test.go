@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -50,14 +51,69 @@ const vcsFixtureID = vcsItemPrefix + "dev.lithe.test.provider-tests/fakevcs"
 // copy's changes in memory: check-in, rollback and resolve drop the paths they name, and the first
 // two record their request under .fakevcs for the parent test to read.
 func TestVcsProviderFixture(t *testing.T) {
-	if info, err := os.Stat(".fakevcs"); err != nil || !info.IsDir() {
-		t.Skip("not the version control fixture workspace")
+	defaultFakeDir := ".fakevcs"
+	if info, err := os.Stat(defaultFakeDir); err != nil || !info.IsDir() {
+		var candidates []string
+		_ = filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
+			if err != nil || !d.IsDir() {
+				return nil
+			}
+			if d.Name() == ".git" || d.Name() == ".artifacts" {
+				return filepath.SkipDir
+			}
+			if d.Name() == ".fakevcs" {
+				candidates = append(candidates, path)
+				return filepath.SkipDir
+			}
+			if strings.Count(filepath.ToSlash(path), "/") >= 4 {
+				return filepath.SkipDir
+			}
+			return nil
+		})
+		if len(candidates) == 0 {
+			t.Skip("not the version control fixture workspace")
+		}
+		defaultFakeDir = candidates[0]
+		for _, cand := range candidates {
+			if _, err := os.Stat(filepath.Join(cand, "capabilities.json")); err == nil {
+				defaultFakeDir = cand
+				break
+			}
+		}
+	}
+	fakeDirFor := func(root string) string {
+		if root != "" {
+			if candidate := filepath.Join(root, ".fakevcs"); func() bool {
+				info, err := os.Stat(candidate)
+				return err == nil && info.IsDir()
+			}() {
+				return candidate
+			}
+		}
+		return defaultFakeDir
 	}
 	changes := []map[string]any{
 		{"path": "conflict.txt", "oldPath": nil, "status": "conflicted", "flags": []string{}},
 		{"path": "notes.txt", "oldPath": nil, "status": "unversioned", "flags": []string{}},
 		{"path": "src/gone.txt", "oldPath": nil, "status": "missing", "flags": []string{}},
 		{"path": "src/main.txt", "oldPath": nil, "status": "modified", "flags": []string{}},
+	}
+	if raw, err := os.ReadFile(filepath.Join(defaultFakeDir, "changes.json")); err == nil {
+		var custom []map[string]any
+		if err := json.Unmarshal(raw, &custom); err != nil {
+			os.Exit(9)
+		}
+		changes = custom
+	}
+	capabilities := map[string]any{
+		"status": 0, "baseContent": 0, "checkin": 0, "rollback": 0, "history": 0, "conflicts": 0,
+	}
+	if raw, err := os.ReadFile(filepath.Join(defaultFakeDir, "capabilities.json")); err == nil {
+		var custom map[string]any
+		if err := json.Unmarshal(raw, &custom); err != nil {
+			os.Exit(10)
+		}
+		capabilities = custom
 	}
 	drop := func(paths []string) {
 		changes = slices.DeleteFunc(changes, func(change map[string]any) bool {
@@ -77,14 +133,22 @@ func TestVcsProviderFixture(t *testing.T) {
 	reply := func(id json.RawMessage, result any) {
 		write(map[string]any{"jsonrpc": "2.0", "id": id, "result": result})
 	}
-	record := func(name string, params json.RawMessage) {
-		if err := os.WriteFile(filepath.Join(".fakevcs", name), params, 0o600); err != nil {
+	record := func(root, name string, params json.RawMessage) {
+		if err := os.WriteFile(filepath.Join(fakeDirFor(root), name), params, 0o600); err != nil {
 			os.Exit(8)
 		}
+	}
+	mode := func(root, name string) string {
+		data, err := os.ReadFile(filepath.Join(fakeDirFor(root), name))
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(string(data))
 	}
 	revision := func(id string) map[string]any {
 		return map[string]any{"id": id, "display": "r" + id, "kind": "number"}
 	}
+	annotateCalls := 0
 	for {
 		length := -1
 		for {
@@ -122,15 +186,18 @@ func TestVcsProviderFixture(t *testing.T) {
 			continue
 		}
 		var params struct {
-			Paths []string `json:"paths"`
+			Root struct {
+				Path string `json:"path"`
+			} `json:"root"`
+			Path   string   `json:"path"`
+			Cursor string   `json:"cursor"`
+			Paths  []string `json:"paths"`
 		}
 		_ = json.Unmarshal(request.Params, &params)
 		switch request.Method {
 		case "initialize":
 			reply(request.ID, map[string]any{"capabilities": map[string]any{"experimental": map[string]any{
-				"litheVcs": map[string]any{"version": 0, "vcs": "fakevcs", "capabilities": map[string]any{
-					"status": 0, "baseContent": 0, "checkin": 0, "rollback": 0, "history": 0, "conflicts": 0,
-				}},
+				"litheVcs": map[string]any{"version": 0, "vcs": "fakevcs", "capabilities": capabilities},
 			}}})
 		case "lithe/vcs/status":
 			reply(request.ID, map[string]any{
@@ -141,26 +208,119 @@ func TestVcsProviderFixture(t *testing.T) {
 		case "lithe/vcs/baseContent":
 			reply(request.ID, map[string]any{"content": "base line\n", "binary": false})
 		case "lithe/vcs/checkin":
-			record("checkin.json", request.Params)
+			record(params.Root.Path, "checkin.json", request.Params)
 			drop(params.Paths)
 			reply(request.ID, map[string]any{"revision": revision("8")})
 		case "lithe/vcs/rollback":
-			record("rollback.json", request.Params)
+			record(params.Root.Path, "rollback.json", request.Params)
 			drop(params.Paths)
 			reply(request.ID, map[string]any{})
 		case "lithe/vcs/resolve":
 			drop(params.Paths)
 			reply(request.ID, map[string]any{})
 		case "lithe/vcs/history":
-			reply(request.ID, map[string]any{
-				"entries": []any{map[string]any{
-					"revision": revision("7"), "author": "alice", "date": "2026-11-01T10:00:00Z",
-					"message":          "Initial import\nmore",
-					"changes":          []any{map[string]any{"path": "src/main.txt", "oldPath": nil, "status": "added", "flags": []string{}}},
-					"changesTruncated": false,
-				}},
-				"nextCursor": nil,
-			})
+			record(params.Root.Path, "history.json", request.Params)
+			switch mode(params.Root.Path, "history_mode.txt") {
+			case "paged":
+				if params.Cursor == "" {
+					reply(request.ID, map[string]any{
+						"entries": []any{map[string]any{
+							"revision": revision("7"), "author": "bob", "date": "2026-11-01T10:00:00Z",
+							"message":          "Root revision 7",
+							"changes":          []any{map[string]any{"path": "src/main.txt", "oldPath": nil, "status": "modified", "flags": []string{}}},
+							"changesTruncated": false,
+						}},
+						"nextCursor": "hpage2",
+					})
+				} else {
+					reply(request.ID, map[string]any{
+						"entries": []any{map[string]any{
+							"revision": revision("6"), "author": "alice", "date": "2026-10-15T09:00:00Z",
+							"message":          "Root revision 6",
+							"changes":          []any{map[string]any{"path": "src/main.txt", "oldPath": nil, "status": "added", "flags": []string{}}},
+							"changesTruncated": false,
+						}},
+						"nextCursor": nil,
+					})
+				}
+			default:
+				reply(request.ID, map[string]any{
+					"entries": []any{map[string]any{
+						"revision": revision("7"), "author": "alice", "date": "2026-11-01T10:00:00Z",
+						"message":          "Initial import\nmore",
+						"changes":          []any{map[string]any{"path": "src/main.txt", "oldPath": nil, "status": "added", "flags": []string{}}},
+						"changesTruncated": false,
+					}},
+					"nextCursor": nil,
+				})
+			}
+		case "lithe/vcs/fileHistory":
+			record(params.Root.Path, "fileHistory.json", request.Params)
+			switch mode(params.Root.Path, "fileHistory_mode.txt") {
+			case "cyclic":
+				reply(request.ID, map[string]any{
+					"entries": []any{map[string]any{
+						"revision": revision("7"), "author": "bob", "date": "2026-11-01T10:00:00Z",
+						"message":          "Cyclic page entry",
+						"changes":          []any{map[string]any{"path": params.Path, "oldPath": nil, "status": "modified", "flags": []string{}}},
+						"changesTruncated": false,
+					}},
+					"nextCursor": "loop-cursor",
+				})
+			case "empty":
+				reply(request.ID, map[string]any{"entries": []any{}, "nextCursor": nil})
+			default:
+				if params.Cursor == "" {
+					reply(request.ID, map[string]any{
+						"entries": []any{map[string]any{
+							"revision": revision("7"), "author": "bob", "date": "2026-11-01T10:00:00Z",
+							"message":          "Update output line",
+							"changes":          []any{map[string]any{"path": params.Path, "oldPath": nil, "status": "modified", "flags": []string{}}},
+							"changesTruncated": false,
+						}},
+						"nextCursor": "page2",
+					})
+				} else {
+					reply(request.ID, map[string]any{
+						"entries": []any{map[string]any{
+							"revision": revision("6"), "author": "alice", "date": "2026-10-15T09:00:00Z",
+							"message":          "Add base implementation",
+							"changes":          []any{map[string]any{"path": params.Path, "oldPath": nil, "status": "added", "flags": []string{}}},
+							"changesTruncated": false,
+						}},
+						"nextCursor": nil,
+					})
+				}
+			}
+		case "lithe/vcs/annotate":
+			annotateCalls++
+			record(params.Root.Path, "annotate.json", request.Params)
+			record(params.Root.Path, "annotate_count.txt", []byte(strconv.Itoa(annotateCalls)))
+			if raw, err := os.ReadFile(filepath.Join(fakeDirFor(params.Root.Path), "annotate_reply.json")); err == nil {
+				var custom any
+				if err := json.Unmarshal(raw, &custom); err != nil {
+					os.Exit(11)
+				}
+				reply(request.ID, custom)
+			} else {
+				reply(request.ID, map[string]any{
+					"revisions": []any{
+						map[string]any{
+							"revision": revision("6"),
+							"author":   "alice",
+							"date":     "2026-10-15T09:00:00Z",
+							"message":  "Add base implementation\nInitial setup for main module.",
+						},
+						map[string]any{
+							"revision": revision("7"),
+							"author":   "bob",
+							"date":     "2026-11-01 10:00:00",
+							"message":  "Update output line",
+						},
+					},
+					"lines": []any{"6", "7", nil},
+				})
+			}
 		case "shutdown":
 			reply(request.ID, nil)
 		case "exit":

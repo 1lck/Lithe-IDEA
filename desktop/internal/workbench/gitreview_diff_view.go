@@ -85,24 +85,46 @@ func (a *App) drawBlameDialog(p *project) {
 			a.gitEmpty(i18n.Shared(a.language(), "git.loadingDiff"))
 		case b.err != "":
 			ui.Paragraph(b.err, 4).Color(a.theme.Danger)
+		case len(b.lines) == 0:
+			a.gitEmpty(i18n.Shared(a.language(), "desktop.vcs.annotate.empty"))
 		default:
 			size := a.theme.Metrics.FontSizeS
+			hashWidth, whenWidth := float32(64), float32(84)
+			if len(b.displayRevs) > 0 {
+				hashWidth = 72
+			}
+			if len(b.dateTexts) > 0 {
+				whenWidth = 132
+			}
 			ui.List(&b.list, len(b.lines), func(row ui.ListRow) {
 				line := b.lines[row.Index]
 				text := ""
 				if line.Line-1 < len(b.text) && line.Line >= 1 {
 					text = b.text[line.Line-1]
 				}
-				hash, who, when := line.Hash, line.AuthorName, blameDate(line)
-				if line.Uncommitted() {
-					hash, who, when = "", i18n.Shared(a.language(), "git.blame.uncommitted"), ""
+				uncommitted := line.Uncommitted()
+				if b.isProvider {
+					uncommitted = line.Hash == ""
+				}
+				hash, who, when := line.Hash, line.AuthorName, ""
+				if uncommitted {
+					hash, who = "", i18n.Shared(a.language(), "git.blame.uncommitted")
 				} else {
-					hash = shortHash(hash)
+					if row.Index < len(b.displayRevs) && b.displayRevs[row.Index] != "" {
+						hash = b.displayRevs[row.Index]
+					} else {
+						hash = shortHash(hash)
+					}
+					if row.Index < len(b.dateTexts) && b.dateTexts[row.Index] != "" {
+						when = b.dateTexts[row.Index]
+					} else {
+						when = blameDate(line)
+					}
 				}
 				row.Element.FillWidth().Height(reviewRowHeight).Items(ui.Center).Gap(8).PadX(8).Children(func() {
-					ui.Text(hash).Mono().FontSize(size).Color(a.colors.Accent).Width(64).Shrink(0)
+					ui.Text(hash).Mono().FontSize(size).Color(a.colors.Accent).Ellipsis().Width(hashWidth).Shrink(0)
 					ui.Text(who).FontSize(size).Color(a.colors.Subtle).Ellipsis().Width(140).Shrink(0)
-					ui.Text(when).FontSize(size).Color(a.colors.Subtle).Width(84).Shrink(0)
+					ui.Text(when).FontSize(size).Color(a.colors.Subtle).Ellipsis().Width(whenWidth).Shrink(0)
 					ui.Text(strconv.Itoa(line.Line)).Mono().FontSize(size).Color(a.colors.Subtle).Width(40).Shrink(0).TextEnd()
 					ui.Text(text).Mono().FontSize(size).Ellipsis().Grow(1)
 				})
