@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { runProcess } from '../../.agents/skills/write-stable-tests/scripts/test-timing-lib.mjs';
+import { writePrivateState } from './sandbox-state.mjs';
 import { marketplaceOutcome, mentions, openDirectory, openedAt, problems, sameProject } from './sandbox.mjs';
 
 const scripts = path.dirname(fileURLToPath(import.meta.url));
@@ -52,28 +53,38 @@ test('a project path is compared the way the file system does', () => {
     assert.equal(sameProject('', ''), false);
 });
 
-// The Marketplace: a finished tunnel is TCP and nothing more, so a load needs the program to be
-// quiet about failures, every request it made to have finished ok, and the request log to be
-// quiet for the settle window.
+test('control state replaces a stale file with a private file', async (t) => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'sandbox-state-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const file = path.join(dir, 'running.json');
+    await writeFile(file, 'stale', { mode: 0o644 });
+    writePrivateState(file, 'synthetic');
+    assert.equal(await readFile(file, 'utf8'), 'synthetic');
+    if (process.platform !== 'win32') assert.equal((await stat(file)).mode & 0o777, 0o600);
+});
+
 test('a marketplace load is decided by the program, not by a finished tunnel', () => {
     const log = 'start app=0.8.33\ninfo something else\n';
     const entries = [entry('ok', now())];
-    assert.equal(marketplaceOutcome({ log, entries, idleMs: 500 }), null, 'a request just finished: still loading');
-    assert.deepEqual(marketplaceOutcome({ log, entries, idleMs: 60_000 }), { loaded: entries });
+    assert.equal(marketplaceOutcome({ log, entries }), null);
+    const ready = log + 'INFO event=plugin.marketplace.ready\n';
+    const fallback = [entry('refused', now()), ...entries];
+    assert.deepEqual(marketplaceOutcome({ log: ready, entries: fallback }), { loaded: fallback });
+    assert.deepEqual(marketplaceOutcome({ log: ready, entries: [] }), { loaded: [] });
 
     // An index that times out after its connection came up: the network broke a request and the
     // program has not answered yet, so the load is undecided and must not pass.
     const timedOut = [entry('ok', now()), entry('held', now())];
-    assert.equal(marketplaceOutcome({ log, entries: timedOut, idleMs: 60_000 }), null);
+    assert.equal(marketplaceOutcome({ log, entries: timedOut }), null);
     // Even when the program never says why, the broken request does not turn into a load.
-    assert.equal(marketplaceOutcome({ log, entries: [entry('refused', now())], idleMs: 60_000 }), null);
+    assert.equal(marketplaceOutcome({ log, entries: [entry('refused', now())] }), null);
 
     // The program's own failure is the answer, whatever the network did.
     const failed = `${log}2026-12-15T09:00:00.000Z ERROR event=app.notification.operation_failed operation=plugin_marketplace error=marketplace_unreachable\n`;
-    assert.deepEqual(marketplaceOutcome({ log: failed, entries, idleMs: 60_000 }), { failed: failed.trim().split('\n').at(-1) });
+    assert.deepEqual(marketplaceOutcome({ log: failed, entries }), { failed: failed.trim().split('\n').at(-1) });
     // Its failure for something else leaves the Marketplace undecided.
     const other = `${log}2026-12-15T09:00:00.000Z ERROR event=app.notification.operation_failed operation=plugin_marketplace_icon error=timeout\n`;
-    assert.equal(marketplaceOutcome({ log: other, entries: [entry('held', now())], idleMs: 60_000 }), null);
+    assert.equal(marketplaceOutcome({ log: other, entries: [entry('held', now())] }), null);
 });
 
 // Relative paths: make sandbox runs the launcher from desktop/, so the directory make was started

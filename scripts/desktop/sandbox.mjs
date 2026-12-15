@@ -29,6 +29,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NETWORK_MODES, isNetworkMode, startFaultProxy } from './sandbox-network.mjs';
 
+import { writePrivateState } from './sandbox-state.mjs';
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const base = path.join(root, '.artifacts/desktop/sandbox');
 const running = path.join(base, 'running.json');
@@ -41,10 +43,6 @@ const PERSON_DEADLINE_MS = 180_000;
 const NETWORK_DEADLINE_MS = 90_000;
 const EXIT_DEADLINE_MS = 10_000;
 const POLL_MS = 250;
-// How long the request log has to stay quiet, with no failure reported, before a Marketplace that
-// reached the network counts as loaded: the catalog is read after the connections that carry it,
-// and a load is not done while Lithe is still asking for something (marketplaceOutcome).
-const MARKETPLACE_SETTLE_MS = 8_000;
 // The Marketplace's own operation in the program's log. The icon and mirror operations are
 // different operations under names that start the same way, so the word boundary is what tells
 // them apart.
@@ -408,34 +406,18 @@ async function newUser(sandbox, report) {
     });
 }
 
-// marketplaceOutcome reads what a Marketplace load did from the two things a scenario can see:
-// the program's own log, which is the only place that says whether the catalog loaded or why not,
-// and the proxy's request log, which says what the network did on the way. A finished tunnel
-// proves nothing on its own — the proxy marks a connection ok as soon as TCP is up, before TLS or
-// an HTTP answer — so a load counts only when the program reports no failure, every request it
-// made finished with ok, and the log has been quiet for settleMs. A request the network broke
-// leaves the outcome undecided: only the program can say that the load failed, and until it does
-// the step waits for it instead of passing.
-function marketplaceOutcome({ log, entries, idleMs, settleMs = MARKETPLACE_SETTLE_MS }) {
+// Connections are diagnostic only: one mirror may fail while another supplies the index.
+function marketplaceOutcome({ log, entries }) {
     const failed = log.split('\n').find((line) => MARKETPLACE_OPERATION.test(line) && line.includes('event=app.notification.operation_failed'));
     if (failed) return { failed };
-    if (entries.length === 0) return null;
-    if (entries.some((entry) => entry.outcome !== 'ok')) return null;
-    if (idleMs < settleMs) return null;
-    return { loaded: entries };
+    return /(?:^|\s)event=plugin\.marketplace\.ready(?:\s|$)/.test(log) ? { loaded: entries } : null;
 }
 
 async function marketplace(sandbox, report, mode) {
     sandbox.start();
     await waitFor('the session log', OPEN_DEADLINE_MS, () => sandbox.appLog());
     const before = sandbox.requests().length;
-    // The proxy's entries of this start, and how long ago the last of them finished: a request
-    // still open is in neither, which is why the outcome needs the program's own word as well.
-    const view = (from) => {
-        const entries = sandbox.requests().slice(from);
-        const last = Math.max(0, ...entries.map((entry) => Date.parse(entry.time) || 0));
-        return { log: sandbox.appLog(), entries, idleMs: last === 0 ? 0 : Date.now() - last };
-    };
+    const view = (from) => ({ log: sandbox.appLog(), entries: sandbox.requests().slice(from) });
     // A broken request that the program never reports must not pass as a load either.
     const waitForOutcome = async (from, what) => {
         try {
@@ -539,10 +521,14 @@ async function run(options) {
     fs.mkdirSync(base, { recursive: true });
     // The control address, with the token it needs, goes only into this owner-only file: any
     // local process that reaches the port has no way to change the sandbox's network without it.
-    fs.writeFileSync(running, `${JSON.stringify({
-        pid: process.pid, version: options.version, dir, proxy: proxy.address, control: proxy.controlURL,
-    }, null, 2)}\n`, { mode: 0o600 });
-    fs.chmodSync(running, 0o600);
+    try {
+        writePrivateState(running, `${JSON.stringify({
+            pid: process.pid, version: options.version, dir, proxy: proxy.address, control: proxy.controlURL,
+        }, null, 2)}\n`);
+    } catch (error) {
+        await proxy.close();
+        throw error;
+    }
     const sandbox = new Sandbox({ dir, info, home, proxy, logFile, trust: options.trust });
 
     let failed = false;

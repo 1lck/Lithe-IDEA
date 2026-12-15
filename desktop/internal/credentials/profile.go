@@ -70,12 +70,12 @@ func (b profileBackend) Set(service, account, secret string) error {
 	}
 	// The file is written whole and renamed into place, so a preview that is killed while
 	// signing in leaves either the old secret or the new one, never half of one.
-	temp, err := os.CreateTemp(filepath.Dir(file), ".credential-*")
+	temp, err := createProfileFile(filepath.Dir(file))
 	if err != nil {
 		return err
 	}
 	name := temp.Name()
-	if err := temp.Chmod(0o600); err != nil {
+	if err := secureProfileFile(temp); err != nil {
 		_ = temp.Close()
 		_ = os.Remove(name)
 		return err

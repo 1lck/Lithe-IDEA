@@ -214,6 +214,21 @@ func TestMarketplaceSelectionSurvivesRefresh(t *testing.T) {
 	}
 }
 
+func TestMarketplaceReadyOnlyForAcceptedSnapshot(t *testing.T) {
+	ready := 0
+	w := newWindow(NewController(Options{MarketplaceReady: func() { ready++ }}), Values{})
+	w.market.status = marketReady
+	w.reportMarket(false, nil)
+	w.reportMarket(true, context.Canceled)
+	if ready != 0 {
+		t.Fatal("unfinished or failed refresh reported ready")
+	}
+	w.reportMarket(true, nil)
+	if ready != 1 {
+		t.Fatal("accepted snapshot not reported")
+	}
+}
+
 func TestMarketplaceReportsRejectedEntries(t *testing.T) {
 	var count atomic.Int32
 	w := newWindow(NewController(Options{
