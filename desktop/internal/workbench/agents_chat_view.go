@@ -650,10 +650,12 @@ func (a *App) agentUserRow(p *project, conversation *agentConversation, entry ag
 		foot := ui.Row().Height(22).Gap(8).PadSides(0, 2, 0, 0).Items(ui.Center).Shrink(0).
 			Opacity(0).StateFrom(row).Hover(shown).Pressed(shown).Focus(shown)
 		foot.Children(func() {
-			ui.Part("copy")
-			if entry.Text != "" && a.agentCopyButton(i18n.Shared(lang, "desktop.agents.copyPrompt")) {
-				text := entry.Text
-				ui.After(func() { a.copyAgentText(text) })
+			if entry.Text != "" {
+				ui.Part("copy")
+				if a.agentCopyButton(i18n.Shared(lang, "desktop.agents.copyPrompt")) {
+					text := entry.Text
+					ui.After(func() { a.copyAgentText(text) })
+				}
 			}
 			if started := conversation.turnTimes[entry.Turn].started; !started.IsZero() {
 				ui.Text(agentClockTime(a.now(), started)).FontSize(10.5).LineHeight(15.75).Color(tokens.textMuted).Shrink(0)
@@ -1521,9 +1523,12 @@ func (a *App) agentPromptCard(p *project, conversation *agentConversation, layou
 		shell.Children(func() {
 			// An empty plan declares nothing, so it takes no name: the name would go to the next
 			// element declared.
-			ui.Part("plan")
-			if len(t.Plan) > 0 && !planDocked && a.agentPlanCap(conversation) {
-				ui.Divider().Background(tones.line)
+			if len(t.Plan) > 0 && !planDocked {
+				ui.Part("plan")
+				shown := a.agentPlanCap(conversation)
+				if shown {
+					ui.Divider().Background(tones.line)
+				}
 			}
 			if a.agentHasImages(conversation.attachments) {
 				ui.Column().FillWidth().PadSides(8, 10, 2, 10).Children(func() {
@@ -1608,9 +1613,12 @@ func (a *App) agentDormantPromptCard(p *project, conversation *agentConversation
 		}
 		var field ui.Box
 		shell.Children(func() {
-			ui.Part("plan")
-			if len(t.Plan) > 0 && !planDocked && a.agentPlanCap(conversation) {
-				ui.Divider().Background(tones.line)
+			if len(t.Plan) > 0 && !planDocked {
+				ui.Part("plan")
+				shown := a.agentPlanCap(conversation)
+				if shown {
+					ui.Divider().Background(tones.line)
+				}
 			}
 			if a.agentHasImages(conversation.attachments) {
 				ui.Column().FillWidth().PadSides(8, 10, 2, 10).Children(func() {

@@ -30,6 +30,7 @@
       "desktop/internal/core/html_preview_test.go",
       "desktop/internal/workbench/browser_preview.go",
       "desktop/internal/workbench/browser_preview_test.go",
+      "desktop/internal/workbench/optional_part_identity_test.go",
       "scripts/desktop/package-desktop.sh",
       "desktop/go.mod"
     ]
@@ -58,6 +59,7 @@
       "desktop/internal/core/html_preview_test.go",
       "desktop/internal/workbench/browser_preview.go",
       "desktop/internal/workbench/browser_preview_test.go",
+      "desktop/internal/workbench/optional_part_identity_test.go",
       "scripts/desktop/package-desktop.sh",
       "desktop/go.mod"
     ]
@@ -86,6 +88,7 @@
       "desktop/internal/core/html_preview_test.go",
       "desktop/internal/workbench/browser_preview.go",
       "desktop/internal/workbench/browser_preview_test.go",
+      "desktop/internal/workbench/optional_part_identity_test.go",
       "scripts/desktop/package-desktop.sh",
       "desktop/go.mod"
     ]

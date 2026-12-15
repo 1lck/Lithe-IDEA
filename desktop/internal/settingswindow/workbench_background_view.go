@@ -105,9 +105,11 @@ func (w *window) workbenchBackgroundRows(narrow bool) {
 				if ui.Button(i18n.Shared(language, "native.chooseImage")).Outline().Clicked() && opts.ChooseWorkbenchBackground != nil {
 					opts.ChooseWorkbenchBackground()
 				}
-				ui.Part("background-remove")
-				if background.Set && ui.Button(i18n.Shared(language, "desktop.workbenchBackground.remove")).Outline().Clicked() && opts.RemoveWorkbenchBackground != nil {
-					opts.RemoveWorkbenchBackground()
+				if background.Set {
+					ui.Part("background-remove")
+					if ui.Button(i18n.Shared(language, "desktop.workbenchBackground.remove")).Outline().Clicked() && opts.RemoveWorkbenchBackground != nil {
+						opts.RemoveWorkbenchBackground()
+					}
 				}
 			})
 		})

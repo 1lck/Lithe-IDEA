@@ -315,9 +315,11 @@ func (w *window) errorBanner(code string, retry func()) {
 	ui.Row().FillWidth().PadSides(8, 8, 8, 12).Gap(8).Radius(10).Background(p.redSoft).Items(ui.Center).Children(func() {
 		ui.Icon(icons.CircleAlert).Size(14, 14).Color(p.red).Shrink(0)
 		ui.Wrap(w.failureText(code)).FontSize(12).Color(p.fg).Grow(1).Shrink(1).MinWidth(0)
-		ui.Part("retry")
-		if retry != nil && w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.retry"), gfx.Icon{}, buttonGhost, false) {
-			ui.After(retry)
+		if retry != nil {
+			ui.Part("retry")
+			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.retry"), gfx.Icon{}, buttonGhost, false) {
+				ui.After(retry)
+			}
 		}
 	})
 }

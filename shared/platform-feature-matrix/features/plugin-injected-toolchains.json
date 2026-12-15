@@ -17,7 +17,8 @@
       "desktop/internal/settingswindow/toolchain_downloads.go",
       "desktop/internal/settingswindow/toolchain_downloads_test.go",
       "desktop/internal/workbench/settings_toolchains.go",
-      "desktop/internal/workbench/toolchains.go"
+      "desktop/internal/workbench/toolchains.go",
+      "desktop/internal/settingswindow/optional_part_identity_test.go"
     ]
   },
   "windows": {
@@ -31,7 +32,8 @@
       "desktop/internal/settingswindow/toolchain_downloads.go",
       "desktop/internal/settingswindow/toolchain_downloads_test.go",
       "desktop/internal/workbench/settings_toolchains.go",
-      "desktop/internal/workbench/toolchains.go"
+      "desktop/internal/workbench/toolchains.go",
+      "desktop/internal/settingswindow/optional_part_identity_test.go"
     ]
   },
   "linux": {
@@ -46,7 +48,8 @@
       "desktop/internal/settingswindow/toolchain_downloads_test.go",
       "desktop/internal/workbench/settings_toolchains.go",
       "desktop/internal/workbench/toolchains.go",
-      "desktop/internal/toolchain/native_path_other.go"
+      "desktop/internal/toolchain/native_path_other.go",
+      "desktop/internal/settingswindow/optional_part_identity_test.go"
     ]
   },
   "legacy": {

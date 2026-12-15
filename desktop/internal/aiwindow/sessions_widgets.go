@@ -94,12 +94,14 @@ func (w *window) folderMenu(row ui.Box, cwd string) {
 						w.model.copy(cwd)
 					})
 				}
-				ui.Part("reveal")
-				if w.model.opts.Reveal != nil && w.menuRow(w.revealLabel(), false, lead(icons.FolderOpen), "") {
-					ui.After(func() {
-						s.menuOpen = false
-						w.model.revealSession(cwd)
-					})
+				if w.model.opts.Reveal != nil {
+					ui.Part("reveal")
+					if w.menuRow(w.revealLabel(), false, lead(icons.FolderOpen), "") {
+						ui.After(func() {
+							s.menuOpen = false
+							w.model.revealSession(cwd)
+						})
+					}
 				}
 			})
 		})
@@ -128,10 +130,11 @@ func (w *window) consentCard(waiting []Agent, more bool) {
 				ui.Text(title).FontSize(13).Weight(gfx.WeightSemibold).Color(p.fg)
 				ui.Wrap(i18n.Shared(w.lang, "desktop.agents.history.noConsent")).FontSize(12).Color(p.muted).LineHeight(18).FillWidth()
 			})
-			ui.Part("settings")
-			if w.model.opts.OpenSessionSettings != nil &&
-				w.textButton(i18n.Shared(w.lang, "desktop.agents.history.openSettings"), icons.Settings, buttonAction, false) {
-				ui.After(w.model.openSessionSettings)
+			if w.model.opts.OpenSessionSettings != nil {
+				ui.Part("settings")
+				if w.textButton(i18n.Shared(w.lang, "desktop.agents.history.openSettings"), icons.Settings, buttonAction, false) {
+					ui.After(w.model.openSessionSettings)
+				}
 			}
 		})
 		ui.Flow().FillWidth().Gap(6).LineGap(6).Children(func() {

@@ -458,10 +458,12 @@ func (w *window) debuggerDetail(language i18n.Language, adapter SteppingAdapter)
 					}
 				})
 			})
-			ui.Part("restore")
-			if customized && w.button(buttonSmall, i18n.Shared(language, "desktop.settings.stepping.restoreDefaults"), s.saving) {
-				*draft = draftOf(adapter.Defaults)
-				s.saveErr = nil
+			if customized {
+				ui.Part("restore")
+				if w.button(buttonSmall, i18n.Shared(language, "desktop.settings.stepping.restoreDefaults"), s.saving) {
+					*draft = draftOf(adapter.Defaults)
+					s.saveErr = nil
+				}
 			}
 		})
 		ui.Row().Height(14).Shrink(0)

@@ -46,7 +46,8 @@
       "desktop/internal/workbench/agents_record_test.go",
       "desktop/internal/workbench/agents_composer_visual_test.go",
       "desktop/internal/workbench/disabled_inputs_test.go",
-      "desktop/internal/workbench/disabled_inputs_visual_test.go"
+      "desktop/internal/workbench/disabled_inputs_visual_test.go",
+      "desktop/internal/workbench/optional_part_identity_test.go"
     ]
   },
   "windows": {
@@ -89,7 +90,8 @@
       "desktop/internal/workbench/agents_record_test.go",
       "desktop/internal/workbench/agents_composer_visual_test.go",
       "desktop/internal/workbench/disabled_inputs_test.go",
-      "desktop/internal/workbench/disabled_inputs_visual_test.go"
+      "desktop/internal/workbench/disabled_inputs_visual_test.go",
+      "desktop/internal/workbench/optional_part_identity_test.go"
     ]
   },
   "linux": {
@@ -133,7 +135,8 @@
       "desktop/internal/workbench/agents_composer_visual_test.go",
       "desktop/internal/localshell/backend_unix.go",
       "desktop/internal/workbench/disabled_inputs_test.go",
-      "desktop/internal/workbench/disabled_inputs_visual_test.go"
+      "desktop/internal/workbench/disabled_inputs_visual_test.go",
+      "desktop/internal/workbench/optional_part_identity_test.go"
     ]
   }
 }

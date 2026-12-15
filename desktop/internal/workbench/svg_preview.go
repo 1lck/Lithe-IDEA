@@ -151,9 +151,11 @@ func (a *App) svgActions(p *project, d *document, s *svgPreviewState, entry *pre
 			a.invalidator.Invalidate()
 		})
 	}
-	ui.Part("browser")
-	if browserPreviewable(d) && a.viewerIconButton(i18n.Shared(language, "desktop.editorMenu.openInBrowser"), icons.ExternalLink) {
-		ui.After(func() { a.openInBrowser(p, d, surfaceButton) })
+	if browserPreviewable(d) {
+		ui.Part("browser")
+		if a.viewerIconButton(i18n.Shared(language, "desktop.editorMenu.openInBrowser"), icons.ExternalLink) {
+			ui.After(func() { a.openInBrowser(p, d, surfaceButton) })
+		}
 	}
 }
 
