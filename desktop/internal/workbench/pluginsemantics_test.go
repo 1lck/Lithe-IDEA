@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
@@ -1525,5 +1526,204 @@ func TestImplementationFallbackToGutterAndSuperShortcutAndContextMenu(t *testing
 			}
 		}
 		return false
+	})
+}
+
+type semanticStartErrorKernel struct {
+	*semanticTestKernel
+	mu      sync.Mutex
+	reqErr  error
+	started chan core.PluginSemanticRequest
+	unblock chan struct{}
+	waitCtx bool
+}
+
+func (k *semanticStartErrorKernel) RequestPluginSemantics(ctx context.Context, request core.PluginSemanticRequest) (string, error) {
+	k.mu.Lock()
+	started := k.started
+	waitCtx := k.waitCtx
+	unblock := k.unblock
+	reqErr := k.reqErr
+	k.mu.Unlock()
+	if started != nil {
+		select {
+		case started <- request:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	if waitCtx {
+		select {
+		case <-ctx.Done():
+		case <-unblock:
+		}
+	}
+	if reqErr != nil {
+		return "", reqErr
+	}
+	return k.semanticTestKernel.RequestPluginSemantics(ctx, request)
+}
+
+func newSemanticStartErrorFixture(t *testing.T, waitCtx bool, reqErr error) (*semanticFixture, *semanticStartErrorKernel, *treeRecordingLog) {
+	t.Helper()
+	sem := &semanticTestKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	sk := &semanticStartErrorKernel{
+		semanticTestKernel: sem,
+		reqErr:             reqErr,
+		started:            make(chan core.PluginSemanticRequest, 4),
+		unblock:            make(chan struct{}),
+		waitCtx:            waitCtx,
+	}
+	h := newHarnessWithLanguages(t, sk, []string{"en-US"})
+	t.Cleanup(func() { close(sk.unblock) })
+	logger := &treeRecordingLog{}
+	h.app.logSink = logger
+	t.Cleanup(func() { h.app.logSink = nil })
+	service, err := pluginservice.Open(sk, h.store, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.app.plugins = service
+	f := openSemanticFixtureText(t, h, sem, "one\n")
+	f.server.features = map[string]bool{
+		featureSignatureHelp:  true,
+		featureImplementation: true,
+	}
+	return f, sk, logger
+}
+
+func TestSubmitSemanticAndSignatureHelpStartFailures(t *testing.T) {
+	assertHasOp := func(t *testing.T, events []core.LogEvent, wantOp string) {
+		t.Helper()
+		for _, event := range events {
+			if event.Fields["operation"] == wantOp {
+				return
+			}
+		}
+		t.Fatalf("events = %+v, want operation %q", events, wantOp)
+	}
+	assertNoOp := func(t *testing.T, events []core.LogEvent, unexpectedOp string) {
+		t.Helper()
+		for _, event := range events {
+			if event.Fields["operation"] == unexpectedOp {
+				t.Fatalf("unexpected event for %s: %+v", unexpectedOp, event)
+			}
+		}
+	}
+
+	t.Run("told-to-user-error", func(t *testing.T) {
+		f, sk, logger := newSemanticStartErrorFixture(t, false, errors.New("session down"))
+		f.d.view.GoToNavigation(0, 1, false)
+		if !f.h.app.pluginEditShortcut(formatShortcut(f)).Handled {
+			t.Fatal("format shortcut was not handled")
+		}
+		awaitValueWithin(t, f.h, 3*time.Second, sk.started, "formatting start")
+		f.h.settle()
+		if len(f.h.app.semantics.pending) != 0 {
+			t.Fatalf("failed format left pending entries: %+v", f.h.app.semantics.pending)
+		}
+		assertHasOp(t, loggedEvents(logger, operationFailedEvent), "plugin_semantics")
+		assertNoOp(t, loggedEvents(logger, backgroundFailedEvent), "plugin_semantics")
+		if !f.h.shows(f.h.shared("desktop.semantics.operationFailed")) {
+			t.Fatalf("expected semantic operationFailed toast, labels=%v", f.h.driver.Snapshot().Labels)
+		}
+	})
+
+	t.Run("background-error", func(t *testing.T) {
+		f, sk, logger := newSemanticStartErrorFixture(t, false, errors.New("session down"))
+		f.d.view.GoToNavigation(0, 1, false)
+		if err := f.h.driver.Key(gfx.KeyF12, 0); err != nil {
+			t.Fatal(err)
+		}
+		awaitValueWithin(t, f.h, 3*time.Second, sk.started, "definition start")
+		f.h.settle()
+		if len(f.h.app.semantics.pending) != 0 {
+			t.Fatalf("failed definition left pending entries: %+v", f.h.app.semantics.pending)
+		}
+		assertHasOp(t, loggedEvents(logger, backgroundFailedEvent), "plugin_semantics")
+		assertNoOp(t, loggedEvents(logger, operationFailedEvent), "plugin_semantics")
+		if f.h.app.notice != "" {
+			t.Fatalf("unexpected notice = %q", f.h.app.notice)
+		}
+	})
+
+	t.Run("implementation-fallback-error", func(t *testing.T) {
+		f, sk, logger := newSemanticStartErrorFixture(t, false, nil)
+		f.d.view.GoToNavigation(0, 1, false)
+		handled, err := f.h.driver.ShortcutChord(primaryModifier()|gfx.ModifierAlt, 'b')
+		if err != nil || !handled {
+			t.Fatalf("implementation shortcut handled=%v err=%v", handled, err)
+		}
+		awaitValueWithin(t, f.h, 3*time.Second, sk.started, "implementation start")
+		f.waitForRequests(t, 1)
+		sk.mu.Lock()
+		sk.reqErr = errors.New("fallback session down")
+		sk.mu.Unlock()
+		f.deliver(t, "op-1", pluginMethodImplementation, locationsResult(t))
+		awaitValueWithin(t, f.h, 3*time.Second, sk.started, "fallback definition start")
+		f.h.settle()
+		assertHasOp(t, loggedEvents(logger, backgroundFailedEvent), "plugin_semantics")
+		if !f.h.shows(f.h.shared("desktop.semantics.noImplementations")) {
+			t.Fatalf("expected implementation answer fallback notice, labels=%v", f.h.driver.Snapshot().Labels)
+		}
+		if f.h.shows(f.h.shared("desktop.semantics.operationFailed")) {
+			t.Fatal("fallback definition failure surfaced as user operation failure")
+		}
+	})
+
+	t.Run("signature-help-error", func(t *testing.T) {
+		f, sk, logger := newSemanticStartErrorFixture(t, false, errors.New("signature start failed"))
+		key := gfx.KeyEvent{Text: "p", Modifiers: primaryModifier(), Target: f.d.hit}
+		if !f.h.app.pluginSemanticsShortcut(key).Handled {
+			t.Fatal("signature help shortcut was not handled")
+		}
+		awaitValueWithin(t, f.h, 3*time.Second, sk.started, "signature help start")
+		f.h.settle()
+		if len(f.h.app.semantics.pending) != 0 {
+			t.Fatalf("failed signature help left pending entries: %+v", f.h.app.semantics.pending)
+		}
+		assertHasOp(t, loggedEvents(logger, backgroundFailedEvent), "plugin_semantics")
+		assertNoOp(t, loggedEvents(logger, operationFailedEvent), "plugin_semantics")
+		if f.h.app.notice != "" {
+			t.Fatalf("unexpected notice = %q", f.h.app.notice)
+		}
+	})
+
+	t.Run("submit-semantic-real-cancel-suppresses-error", func(t *testing.T) {
+		f, sk, logger := newSemanticStartErrorFixture(t, true, errors.New("aborted after cancel"))
+		f.d.view.GoToNavigation(0, 1, false)
+		if !f.h.app.pluginEditShortcut(formatShortcut(f)).Handled {
+			t.Fatal("format shortcut was not handled")
+		}
+		awaitValueWithin(t, f.h, 3*time.Second, sk.started, "formatting start")
+		f.p.cancel()
+		f.h.settle()
+		if len(f.h.app.semantics.pending) != 0 {
+			t.Fatalf("canceled format left pending entries: %+v", f.h.app.semantics.pending)
+		}
+		assertNoOp(t, loggedEvents(logger, operationFailedEvent), "plugin_semantics")
+		assertNoOp(t, loggedEvents(logger, backgroundFailedEvent), "plugin_semantics")
+		if f.h.app.notice != "" {
+			t.Fatalf("real cancellation showed notice = %q", f.h.app.notice)
+		}
+	})
+
+	t.Run("signature-help-real-cancel-suppresses-error", func(t *testing.T) {
+		f, sk, logger := newSemanticStartErrorFixture(t, true, errors.New("aborted after cancel"))
+		key := gfx.KeyEvent{Text: "p", Modifiers: primaryModifier(), Target: f.d.hit}
+		if !f.h.app.pluginSemanticsShortcut(key).Handled {
+			t.Fatal("signature help shortcut was not handled")
+		}
+		awaitValueWithin(t, f.h, 3*time.Second, sk.started, "signature help start")
+		f.p.cancel()
+		f.h.settle()
+		if len(f.h.app.semantics.pending) != 0 {
+			t.Fatalf("canceled signature help left pending entries: %+v", f.h.app.semantics.pending)
+		}
+		assertNoOp(t, loggedEvents(logger, operationFailedEvent), "plugin_semantics")
+		assertNoOp(t, loggedEvents(logger, backgroundFailedEvent), "plugin_semantics")
+		if f.h.app.notice != "" {
+			t.Fatalf("real cancellation showed notice = %q", f.h.app.notice)
+		}
 	})
 }
