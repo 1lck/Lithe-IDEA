@@ -137,6 +137,7 @@ func (m *Model) start() {
 		return
 	}
 	m.started = true
+	m.restoreUsageSnapshot()
 	m.restoreUsage(false)
 	m.loadPricing()
 	m.show(m.page)
@@ -202,6 +203,7 @@ func (m *Model) written(title string) {
 // so its answer is dropped too. The shown page reads again from what is left.
 func (m *Model) recordsForgotten() {
 	m.cache.clear()
+	m.clearUsageSnapshotAsync()
 	u := &m.usage
 	u.overview.overviewContent, u.sessions.usageSessionsContent, u.requests.requestsContent =
 		overviewContent{}, usageSessionsContent{}, requestsContent{}

@@ -484,6 +484,7 @@ func withPrice(list []agents.AgentUsageSettings, pluginID, agentID, model string
 // then; the shown page reads at once.
 func (m *Model) costsChanged() {
 	m.cache.clear()
+	m.clearUsageSnapshotAsync()
 	u := &m.usage
 	u.overview.stale()
 	u.requests.stale()
