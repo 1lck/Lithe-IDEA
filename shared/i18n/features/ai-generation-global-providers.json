@@ -2,6 +2,41 @@
   "schemaVersion": 1,
   "messages": [
     {
+      "id": "desktop.settings.aiGeneration.source",
+      "description": "Settings › AI › Generation: label of the source switcher between local CLI and AI Management providers",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.aiGeneration.sourceHelp",
+      "description": "Settings › AI › Generation: info tooltip explaining the two provider sources",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.aiGeneration.sourceCLI",
+      "description": "Settings › AI › Generation: source option for local Codex / Claude Code CLI configuration",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.aiGeneration.sourceGlobal",
+      "description": "Settings › AI › Generation: source option for providers configured in AI Management",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.aiGeneration.globalProviderPlaceholder",
+      "description": "Settings › AI › Generation: placeholder when AI Management source is selected before a provider is chosen",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.settings.aiGeneration.model",
       "description": "Settings › AI › Generation: label of the model picker shown for a provider of AI management",
       "platforms": [
@@ -94,6 +129,11 @@
   ],
   "locales": {
     "en-US": {
+      "desktop.settings.aiGeneration.source": "Source",
+      "desktop.settings.aiGeneration.sourceHelp": "Choose whether generation reads local Codex or Claude Code configuration, or uses a provider configured in AI Management without needing Codex or Claude Code.",
+      "desktop.settings.aiGeneration.sourceCLI": "Local CLI",
+      "desktop.settings.aiGeneration.sourceGlobal": "AI Management",
+      "desktop.settings.aiGeneration.globalProviderPlaceholder": "Choose a provider",
       "desktop.settings.aiGeneration.model": "Model",
       "desktop.settings.aiGeneration.modelAuto": "Automatic",
       "desktop.settings.aiGeneration.modelAutoValue": "Automatic ({model})",
@@ -108,6 +148,11 @@
       "desktop.aiGeneration.globalUnavailable.key": "The provider chosen in Settings › AI › Generation has no key. Add one in AI Management."
     },
     "zh-CN": {
+      "desktop.settings.aiGeneration.source": "来源",
+      "desktop.settings.aiGeneration.sourceHelp": "选择生成时读取本机 Codex / Claude Code 配置，或直接使用“AI 管理”中配置的供应商（无需安装或配置 Codex、Claude Code）。",
+      "desktop.settings.aiGeneration.sourceCLI": "本机 CLI",
+      "desktop.settings.aiGeneration.sourceGlobal": "AI 管理供应商",
+      "desktop.settings.aiGeneration.globalProviderPlaceholder": "选择供应商",
       "desktop.settings.aiGeneration.model": "模型",
       "desktop.settings.aiGeneration.modelAuto": "自动",
       "desktop.settings.aiGeneration.modelAutoValue": "自动（{model}）",

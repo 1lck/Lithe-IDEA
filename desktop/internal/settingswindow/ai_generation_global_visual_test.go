@@ -62,9 +62,29 @@ func TestVisualGenerationGlobalProviders(t *testing.T) {
 				}
 				t.Cleanup(session.Close)
 				d := &windowDriver{t: t, w: w, driver: session.Driver()}
-				d.until("the providers read", func() bool {
-					return d.has(i18n.Shared(look.lang, "desktop.settings.aiGeneration.manageProviders"))
-				})
+				switch mode {
+				case "cli":
+					d.until("the CLI providers read", func() bool {
+						w.generation.mu.Lock()
+						loaded := w.generation.read.loaded
+						w.generation.mu.Unlock()
+						return loaded && d.has(i18n.Shared(look.lang, "desktop.settings.aiGeneration.sourceCLI"))
+					})
+				case "global":
+					d.until("the global provider and model picker", func() bool {
+						return d.has(i18n.Shared(look.lang, "desktop.settings.aiGeneration.model")) &&
+							d.has(i18n.Shared(look.lang, "desktop.settings.aiGeneration.manageProviders"))
+					})
+				case "none":
+					d.until("the source switcher", func() bool {
+						return d.has(i18n.Shared(look.lang, "desktop.settings.aiGeneration.sourceGlobal"))
+					})
+					d.click(i18n.Shared(look.lang, "desktop.settings.aiGeneration.sourceGlobal"))
+					d.until("the empty AI Management note", func() bool {
+						return d.wrapped(i18n.Shared(look.lang, "desktop.settings.aiGeneration.globalNone")) &&
+							d.has(i18n.Shared(look.lang, "desktop.settings.aiGeneration.manageProviders"))
+					})
+				}
 				if err := session.Screenshot(filepath.Join(out, look.theme+"-"+mode+".png")); err != nil {
 					t.Fatal(err)
 				}

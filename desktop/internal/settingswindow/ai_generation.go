@@ -68,8 +68,23 @@ func GlobalProviderID(choice string) (string, bool) {
 	return id, ok && id != ""
 }
 
-// generationProviderChoices are the AI CLI provider options in the order they are shown; the
-// usable global providers follow them.
+const (
+	generationSourceCLI    = "cli"
+	generationSourceGlobal = "global"
+)
+
+// generationSourceChoices are the provider source tabs shown at the top of the Generation card.
+var generationSourceChoices = [...]string{generationSourceCLI, generationSourceGlobal}
+
+// generationSourceForProvider reports which source tab a stored Provider choice belongs to.
+func generationSourceForProvider(provider string) string {
+	if _, ok := GlobalProviderID(provider); ok {
+		return generationSourceGlobal
+	}
+	return generationSourceCLI
+}
+
+// generationProviderChoices are the AI CLI provider options in the order they are shown.
 var generationProviderChoices = [...]string{"", "codex", "claude"}
 
 // generationLanguageChoices are the output options in the order they are shown.
@@ -105,6 +120,23 @@ type aiGeneration struct {
 	// draft is the text of the instructions field. Only the settings window thread touches
 	// it, in a paint, so mu does not guard it.
 	draft generationInstructions
+	// source is the active provider source tab ("cli" or "global"). Only the settings window
+	// thread touches it, in a paint, so mu does not guard it.
+	source       string
+	sourceSeen   string
+	sourceSynced bool
+}
+
+// syncSource returns the active source tab, updating it whenever the stored Provider changes
+// externally. Keeping the tab in window state lets the user switch to AI Management and see its
+// empty state and manage button even before any usable provider exists to save.
+func (s *aiGeneration) syncSource(storedProvider string) string {
+	if !s.sourceSynced || storedProvider != s.sourceSeen {
+		s.source = generationSourceForProvider(storedProvider)
+		s.sourceSeen = storedProvider
+		s.sourceSynced = true
+	}
+	return s.source
 }
 
 func newAIGeneration(o Options, wake func()) *aiGeneration {
