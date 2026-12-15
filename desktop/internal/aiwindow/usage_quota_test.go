@@ -216,11 +216,10 @@ func TestGroupColumnsDropTheLeastNeededFirst(t *testing.T) {
 		priced bool
 		want   []groupColumn
 	}{
-		{2000, true, []groupColumn{groupTokens, groupInput, groupOutput, groupCacheRead, groupRequests, groupFailed, groupCost, groupSpeed, groupHitRate, groupShare}},
-		{2000, false, []groupColumn{groupTokens, groupInput, groupOutput, groupCacheRead, groupRequests, groupFailed, groupSpeed, groupHitRate, groupShare}},
-		{900, true, []groupColumn{groupTokens, groupInput, groupOutput, groupRequests, groupFailed, groupCost, groupSpeed, groupShare}},
-		{700, true, []groupColumn{groupTokens, groupRequests, groupFailed, groupCost, groupSpeed, groupShare}},
-		{600, true, []groupColumn{groupTokens, groupRequests, groupCost, groupShare}},
+		{2000, true, []groupColumn{groupTokens, groupInput, groupCacheWrite, groupCacheRead, groupOutput, groupRequests, groupFailed, groupCost, groupSpeed, groupHitRate, groupShare}},
+		{2000, false, []groupColumn{groupTokens, groupInput, groupCacheWrite, groupCacheRead, groupOutput, groupRequests, groupFailed, groupSpeed, groupHitRate, groupShare}},
+		{900, true, []groupColumn{groupTokens, groupInput, groupCacheWrite, groupCacheRead, groupOutput, groupRequests, groupCost, groupHitRate, groupShare}},
+		{600, true, []groupColumn{groupTokens, groupInput, groupCacheWrite, groupCacheRead, groupOutput, groupCost}},
 		{400, true, []groupColumn{groupTokens, groupCost}},
 		{0, true, []groupColumn{groupTokens, groupCost}},
 	} {

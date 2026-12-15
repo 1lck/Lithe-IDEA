@@ -1223,6 +1223,37 @@
       "parameters": {
         "count": "string"
       }
+    },
+    {
+      "id": "desktop.aiWindow.usage.columnUncachedInput",
+      "description": "Column heading for uncached input tokens in AI usage tables and call details",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.columnCacheWrite5m",
+      "description": "Detail label for five-minute prompt cache write tokens in AI usage call details",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.columnCacheWrite1h",
+      "description": "Detail label for one-hour prompt cache write tokens in AI usage call details",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.resizeColumn",
+      "description": "Accessible label for dragging a column divider in AI usage tables",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "column": "string"
+      }
     }
   ],
   "locales": {
@@ -1385,7 +1416,11 @@
       "desktop.aiWindow.usage.messages": "Messages",
       "desktop.aiWindow.usage.messagesSub": "Your prompts and the agents' replies",
       "desktop.aiWindow.usage.messagesOne": "1 message",
-      "desktop.aiWindow.usage.messagesCount": "{count} messages"
+      "desktop.aiWindow.usage.messagesCount": "{count} messages",
+      "desktop.aiWindow.usage.columnUncachedInput": "Uncached In",
+      "desktop.aiWindow.usage.columnCacheWrite5m": "Cache Write (5m)",
+      "desktop.aiWindow.usage.columnCacheWrite1h": "Cache Write (1h)",
+      "desktop.aiWindow.usage.resizeColumn": "Resize {column} column"
     },
     "zh-CN": {
       "desktop.aiWindow.error.usage.backendUnavailable": "智能体插件的后端没有运行。",
@@ -1546,7 +1581,11 @@
       "desktop.aiWindow.usage.messages": "消息",
       "desktop.aiWindow.usage.messagesSub": "你的提示和 Agent 的回复",
       "desktop.aiWindow.usage.messagesOne": "1 条消息",
-      "desktop.aiWindow.usage.messagesCount": "{count} 条消息"
+      "desktop.aiWindow.usage.messagesCount": "{count} 条消息",
+      "desktop.aiWindow.usage.columnUncachedInput": "未缓存输入",
+      "desktop.aiWindow.usage.columnCacheWrite5m": "缓存写入 (5m)",
+      "desktop.aiWindow.usage.columnCacheWrite1h": "缓存写入 (1h)",
+      "desktop.aiWindow.usage.resizeColumn": "调整{column}列宽"
     }
   }
 }
