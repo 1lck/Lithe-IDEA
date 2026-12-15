@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   evaluate,
@@ -14,10 +14,12 @@ import {
   parseScale,
   parseSizeBytes,
   renderMarkdown,
+  validateBenchOutput,
   validateBudgets,
 } from './editor-perf-report.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./editor-perf-report.mjs', import.meta.url));
+const PERF_LIB = fileURLToPath(new URL('./perf-bench-lib.sh', import.meta.url));
 const SHIPPED_BUDGETS = new URL('../../../desktop/benchmarks/editor-budgets.json', import.meta.url);
 const SHIPPED_WORKBENCH_BUDGETS = new URL('../../../desktop/benchmarks/workbench-budgets.json', import.meta.url);
 const REFERENCE_CPU = 'Apple M4';
@@ -346,6 +348,7 @@ test('renderMarkdown summarizes the run and explains the verdict of each row', (
   assert.match(markdown, /Reference machine: m4-mbp \(physical\), Apple M4/);
   assert.match(markdown, /Large size: 10MiB/);
   assert.match(markdown, /Summary: 3 results, 1 within budget, 1 over budget, 1 without budget/);
+  assert.match(markdown, /Samples: 1 per benchmark/);
   assert.match(markdown, /\| Benchmark \| ns\/op \| B\/op \| allocs\/op \| extra metrics \| vs base \| Budget \|/);
   const rows = new Map(
     markdown
@@ -533,6 +536,9 @@ test('the command line exits 2 for usage errors', (t) => {
     [candidate],
     ['--budgets', budgets],
     ['--budgets', budgets, '--bogus', candidate],
+    ['--budgets', budgets, '--count', '0', candidate],
+    ['--budgets', budgets, '--count', 'abc', candidate],
+    ['--budgets', budgets, '--count'],
     ['--budgets', budgets, candidate, candidate],
     ['--budgets'],
   ]) {
@@ -541,3 +547,231 @@ test('the command line exits 2 for usage errors', (t) => {
     assert.match(run.stderr, /Usage: editor-perf-report\.mjs/);
   }
 });
+
+test('parseBenchOutput records nsSamples and deduplicated failures', () => {
+  const text = [
+    benchHeader(REFERENCE_CPU).trimEnd(),
+    `${SMALL}-10 \t 100 \t 10 ns/op`,
+    `${SMALL}-10 \t--- FAIL: ${SMALL}`,
+    `    perf_bench_test.go:274: the wheel did not scroll the tree`,
+    `--- FAIL: ${SMALL}-10`,
+    `    perf_bench_test.go:274: the wheel did not scroll the tree`,
+    `    --- FAIL: ${LARGE}/sub (0.12s)`,
+    `FAIL\texample.com/workbench\t1.23s`,
+    `panic: boom`,
+  ].join('\n');
+
+  const parsed = parseBenchOutput(text);
+
+  assert.equal(parsed.results.get(SMALL).nsSamples, 1);
+  assert.deepEqual(parsed.failures, [SMALL, `${LARGE}/sub`, 'FAIL\texample.com/workbench\t1.23s', 'panic: boom']);
+});
+
+test('issue #3059 regression: CLI rejects output with subbenchmark failures or missing samples even when PASS is printed', (t) => {
+  const dir = tempDir(t);
+  const budgets = join(dir, 'budgets.json');
+  const scroll = 'BenchmarkWorkbenchTreeScroll/wheel/1000rows';
+  const select = 'BenchmarkWorkbenchTreeSelect/click/1000rows';
+  writeFileSync(
+    budgets,
+    JSON.stringify(
+      budgetsOf(
+        { pattern: '^BenchmarkWorkbenchTreeScroll/', nsMax: 1_000_000 },
+        { pattern: '^BenchmarkWorkbenchTreeSelect/', nsMax: 2_000_000 },
+      ),
+    ),
+  );
+
+  const failedWithPass = join(dir, 'failed-with-pass.txt');
+  writeFileSync(
+    failedWithPass,
+    [
+      benchHeader(REFERENCE_CPU).trimEnd(),
+      ...Array.from({ length: 3 }, () => benchLine(scroll, 600_000, 4096, 30).trimEnd()),
+      `--- FAIL: ${scroll}`,
+      `    perf_bench_test.go:274: the wheel did not scroll the tree`,
+      `--- FAIL: ${scroll}-10`,
+      `    perf_bench_test.go:274: the wheel did not scroll the tree`,
+      ...Array.from({ length: 2 }, () => benchLine(scroll, 620_000, 4096, 30).trimEnd()),
+      ...Array.from({ length: 6 }, () => benchLine(select, 100_000, 1024, 10).trimEnd()),
+      'PASS',
+      'ok  \tgithub.com/1lck/Lithe-IDEA/desktop/internal/workbench\t121.655s',
+    ].join('\n'),
+  );
+  const failedRun = runCli(['--budgets', budgets, failedWithPass]);
+  assert.equal(failedRun.status, 1);
+  assert.equal(failedRun.stdout, '');
+  assert.match(failedRun.stderr, /contains benchmark failures: BenchmarkWorkbenchTreeScroll\/wheel\/1000rows/);
+
+  const unevenWithoutFail = join(dir, 'uneven.txt');
+  writeFileSync(
+    unevenWithoutFail,
+    [
+      benchHeader(REFERENCE_CPU).trimEnd(),
+      ...Array.from({ length: 5 }, () => benchLine(scroll, 600_000, 4096, 30).trimEnd()),
+      ...Array.from({ length: 6 }, () => benchLine(select, 100_000, 1024, 10).trimEnd()),
+      'PASS',
+    ].join('\n'),
+  );
+  const unevenRun = runCli(['--budgets', budgets, unevenWithoutFail]);
+  assert.equal(unevenRun.status, 1);
+  assert.equal(unevenRun.stdout, '');
+  assert.match(unevenRun.stderr, /inconsistent sample counts.*1000rows \(5\/6\)/);
+
+  const shortSingle = join(dir, 'short-single.txt');
+  writeFileSync(
+    shortSingle,
+    benchHeader(REFERENCE_CPU) + Array.from({ length: 5 }, () => benchLine(scroll, 600_000, 4096, 30)).join(''),
+  );
+  const shortRun = runCli(['--budgets', budgets, '--count', '6', shortSingle]);
+  assert.equal(shortRun.status, 1);
+  assert.equal(shortRun.stdout, '');
+  assert.match(shortRun.stderr, /incomplete sample counts \(expected 6 per benchmark\): .*1000rows \(5\/6\)/);
+
+  const exactRun = runCli(['--budgets', budgets, '--count', '5', shortSingle]);
+  assert.equal(exactRun.status, 0, exactRun.stderr);
+  assert.match(exactRun.stdout, /- Samples: 5 per benchmark/);
+});
+
+test('validateBenchOutput rejects missing ns/op metrics and CLI checks --base and --check modes', (t) => {
+  assert.throws(
+    () =>
+      validateBenchOutput(
+        parseBenchOutput(benchHeader(REFERENCE_CPU) + `${SMALL}-10 \t 100 \t 0 B/op\n`),
+      ),
+    /missing ns\/op samples/,
+  );
+
+  const dir = tempDir(t);
+  const budgets = join(dir, 'budgets.json');
+  const candidate = join(dir, 'candidate.txt');
+  const validBase = join(dir, 'valid-base.txt');
+  const brokenBase = join(dir, 'broken-base.txt');
+  writeFileSync(budgets, JSON.stringify(budgetsOf({ pattern: '^BenchmarkEditorViewPaint/', nsMax: 100 })));
+  writeFileSync(
+    candidate,
+    benchHeader(REFERENCE_CPU) + Array.from({ length: 3 }, () => benchLine(SMALL, 500, 0, 0)).join(''),
+  );
+  writeFileSync(
+    validBase,
+    benchHeader(REFERENCE_CPU) + Array.from({ length: 2 }, () => benchLine(SMALL, 250, 0, 0)).join(''),
+  );
+  writeFileSync(
+    brokenBase,
+    benchHeader(REFERENCE_CPU) + benchLine(SMALL, 250, 0, 0) + `--- FAIL: ${SMALL}\nPASS\n`,
+  );
+
+  const checkOk = runCli(['--check', '--count', '3', candidate]);
+  assert.equal(checkOk.status, 0, checkOk.stderr);
+  assert.equal(checkOk.stdout, '');
+
+  const checkFail = runCli(['--check', '--count', '4', candidate]);
+  assert.equal(checkFail.status, 1);
+  assert.match(checkFail.stderr, /incomplete sample counts/);
+
+  const overBudgetValid = runCli(['--budgets', budgets, '--count', '3', '--base', validBase, candidate]);
+  assert.equal(overBudgetValid.status, 0, overBudgetValid.stderr);
+  assert.match(overBudgetValid.stdout, /1 over budget/);
+  assert.match(overBudgetValid.stdout, /- Samples: 3 per benchmark/);
+
+  const badBaseRun = runCli(['--budgets', budgets, '--base', brokenBase, candidate]);
+  assert.equal(badBaseRun.status, 1);
+  assert.equal(badBaseRun.stdout, '');
+  assert.match(badBaseRun.stderr, /base benchmark output .*contains benchmark failures/);
+});
+
+test(
+  'perf-bench-lib.sh rejects failed or short runs before writing reports or history',
+  { skip: process.platform === 'win32' },
+  (t) => {
+    const dir = tempDir(t);
+    const binDir = join(dir, 'bin');
+    const outDir = join(dir, 'out');
+    const historyDir = join(dir, 'history');
+    const stubGoCalls = join(dir, 'go-calls.log');
+    const stubBenchOut = join(dir, 'stub-bench.txt');
+    const budgets = join(dir, 'budgets.json');
+    const validSix = join(dir, 'valid-six.txt');
+    const shortFive = join(dir, 'short-five.txt');
+
+    writeFileSync(budgets, JSON.stringify(budgetsOf({ pattern: '^BenchmarkEditorViewPaint/', nsMax: 100 })));
+    writeFileSync(
+      validSix,
+      benchHeader(REFERENCE_CPU) + Array.from({ length: 6 }, () => benchLine(SMALL, 500, 0, 0)).join('') + 'PASS\n',
+    );
+    writeFileSync(
+      shortFive,
+      benchHeader(REFERENCE_CPU) +
+        Array.from({ length: 5 }, () => benchLine(SMALL, 500, 0, 0)).join('') +
+        `--- FAIL: ${SMALL}\nPASS\n`,
+    );
+
+    const runPerfLib = (subcmdArgs, { goOutText = '' } = {}) => {
+      writeFileSync(stubBenchOut, goOutText);
+      const script = [
+        'set -euo pipefail',
+        `PERF_NAME=test-bench`,
+        `PERF_TITLE='Test performance report'`,
+        `PERF_DEFAULT_BENCH='^BenchmarkEditor'`,
+        `PERF_PACKAGES=(./internal/editor/rope)`,
+        `PERF_LINKS_CORE=false`,
+        `PERF_OUT_DIR=${JSON.stringify(outDir)}`,
+        `PERF_BUDGETS=${JSON.stringify(budgets)}`,
+        `PERF_HISTORY_DIR=${JSON.stringify(historyDir)}`,
+        `source ${JSON.stringify(PERF_LIB)}`,
+        `run_go_test() { cat ${JSON.stringify(stubBenchOut)}; }`,
+        `perf_bench_main "$@"`,
+      ].join('\n');
+
+      const fakeGo = `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> ${JSON.stringify(stubGoCalls)}\nexit 0\n`;
+      const pathEnv = `${binDir}:${dirname(process.execPath)}:${process.env.PATH ?? ''}`;
+      spawnSync('mkdir', ['-p', binDir], { encoding: 'utf8' });
+      writeFileSync(join(binDir, 'go'), fakeGo, { mode: 0o755 });
+      return spawnSync('bash', ['-c', script, 'perf-lib-test', ...subcmdArgs], {
+        encoding: 'utf8',
+        timeout: 15_000,
+        env: { ...process.env, PATH: pathEnv },
+      });
+    };
+
+    const failOut = join(outDir, 'fail-run.txt');
+    const failRun = runPerfLib(['run', '--count', '6', '--out', failOut], {
+      goOutText: readFileSync(shortFive, 'utf8'),
+    });
+    assert.notEqual(failRun.status, 0);
+    assert.match(failRun.stderr, /failed validation/);
+    assert.equal(existsSync(failOut), true, 'raw output should be kept for diagnosis');
+    assert.equal(existsSync(join(outDir, 'fail-run.md')), false, 'broken run must not write a Markdown report');
+
+    const passOut = join(outDir, 'pass-run.txt');
+    const twoOver =
+      benchHeader(REFERENCE_CPU) +
+      benchLine(SMALL, 500, 0, 0) +
+      benchLine(SMALL, 600, 0, 0) +
+      'PASS\n';
+    const passRun = runPerfLib(['run', '--count', '2', '--out', passOut], { goOutText: twoOver });
+    assert.equal(passRun.status, 0, passRun.stderr);
+    const md = readFileSync(join(outDir, 'pass-run.md'), 'utf8');
+    assert.match(md, /1 over budget/);
+    assert.match(md, /- Samples: 2 per benchmark/);
+
+    const badRecord = runPerfLib(['record', '--machine', 'testbox', '--kind', 'physical', '--force'], {
+      goOutText: readFileSync(shortFive, 'utf8'),
+    });
+    assert.notEqual(badRecord.status, 0);
+    assert.equal(existsSync(stubGoCalls), false, 'failed record must not invoke perfhistory record');
+    assert.equal(existsSync(join(historyDir, 'testbox.jsonl')), false);
+
+    const badCompare = runPerfLib(['compare', shortFive, validSix]);
+    assert.notEqual(badCompare.status, 0);
+    assert.match(badCompare.stderr, /base benchmark output is invalid/);
+    assert.equal(existsSync(stubGoCalls), false, 'invalid compare input must not invoke perfhistory compare');
+
+    const badReport = runPerfLib(['report', shortFive, '--count', '6']);
+    assert.notEqual(badReport.status, 0);
+
+    const goodReport = runPerfLib(['report', validSix, '--count', '6']);
+    assert.equal(goodReport.status, 0, goodReport.stderr);
+    assert.match(goodReport.stdout, /- Samples: 6 per benchmark/);
+  },
+);
