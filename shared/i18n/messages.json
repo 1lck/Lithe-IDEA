@@ -9303,22 +9303,8 @@
       ]
     },
     {
-      "id": "desktop.editorMenu.goToDefinition",
-      "description": "Editor context menu: go to definition",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.editorMenu.goToImplementation",
       "description": "Editor context menu: go to implementation",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.editorMenu.goToLine",
-      "description": "Editor context menu: go to a line and column",
       "platforms": [
         "desktop"
       ]
@@ -9518,13 +9504,6 @@
     {
       "id": "desktop.everywhere.files",
       "description": "Files tab in global search.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.everywhere.limit",
-      "description": "Global search result limit has been reached.",
       "platforms": [
         "desktop"
       ]
@@ -9995,13 +9974,6 @@
       }
     },
     {
-      "id": "desktop.files.refresh",
-      "description": "Read the project tree from disk again.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.files.rename",
       "description": "Rename menu item; opens a name dialog.",
       "platforms": [
@@ -10439,13 +10411,6 @@
     {
       "id": "desktop.git.findInLog",
       "description": "Desktop Git: FindInLog",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.git.gutter.before",
-      "description": "Heading of the earlier text shown for a changed line.",
       "platforms": [
         "desktop"
       ]
@@ -11394,13 +11359,6 @@
       ]
     },
     {
-      "id": "desktop.gitReview.confirm",
-      "description": "Git review dialogs: Confirm button.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.gitReview.diffTab",
       "description": "Diff dialog view mode label.",
       "platforms": [
@@ -11422,20 +11380,6 @@
       ]
     },
     {
-      "id": "desktop.gitReview.noRemote",
-      "description": "Push dialog: no remote is configured.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.gitReview.notRepository",
-      "description": "Shown in the Git tools when the project is not a repository.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.gitReview.operationFailed",
       "description": "A Git review operation failed. {reason} is the diagnostic.",
       "platforms": [
@@ -11451,16 +11395,6 @@
       "platforms": [
         "desktop"
       ]
-    },
-    {
-      "id": "desktop.gitReview.rollbackFailed",
-      "description": "Rollback failed. {reason} is the diagnostic.",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "reason": "string"
-      }
     },
     {
       "id": "desktop.gitReview.stashPush",
@@ -11598,16 +11532,6 @@
       ]
     },
     {
-      "id": "desktop.github.connectedAs",
-      "description": "GitHub account card: the connected login",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "login": "string"
-      }
-    },
-    {
       "id": "desktop.github.createDetached",
       "description": "Create pull request dialog: HEAD is detached",
       "platforms": [
@@ -11698,13 +11622,6 @@
       ]
     },
     {
-      "id": "desktop.github.filter.mine",
-      "description": "Pull-request panel filter: the signed-in account's pull requests",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.github.filter.open",
       "description": "Pull-request panel filter: open pull requests",
       "platforms": [
@@ -11786,19 +11703,6 @@
       "parameters": {
         "head": "string",
         "base": "string"
-      }
-    },
-    {
-      "id": "desktop.github.prMeta",
-      "description": "Pull-request detail: state, head and base branches and author",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "state": "string",
-        "head": "string",
-        "base": "string",
-        "author": "string"
       }
     },
     {
@@ -14440,13 +14344,6 @@
       "parameters": {
         "uri": "string"
       }
-    },
-    {
-      "id": "desktop.pluginHost.messageDismiss",
-      "description": "Accessibility label of the backdrop that dismisses a plugin message.",
-      "platforms": [
-        "desktop"
-      ]
     },
     {
       "id": "desktop.pluginHost.messageFrom",
@@ -20357,13 +20254,6 @@
       }
     },
     {
-      "id": "desktop.title.cloneLater",
-      "description": "Desktop title bar: CloneLater",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.title.configurationNotStartable",
       "description": "Desktop title bar: Run or Debug pressed on a run configuration that does not start through a build provider, so nothing can start it",
       "platforms": [
@@ -20400,13 +20290,6 @@
     {
       "id": "desktop.title.logsUnavailable",
       "description": "Desktop title bar: LogsUnavailable",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.title.newProjectLater",
-      "description": "Desktop title bar: NewProjectLater",
       "platforms": [
         "desktop"
       ]
@@ -20450,13 +20333,6 @@
       ]
     },
     {
-      "id": "desktop.title.runBusy",
-      "description": "Desktop title bar: Run pressed while the Run window is still running another operation",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.toolchains.automatic",
       "description": "Automatic choice row. {value} is the selected installation or a missing-state sentence.",
       "platforms": [
@@ -20467,72 +20343,11 @@
       }
     },
     {
-      "id": "desktop.toolchains.chooseHelp",
-      "description": "Explains how the draft selection and Save behave.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.toolchains.conflict",
-      "description": "A tool ID two plugins define. {tool} is the ID and {plugins} the plugin IDs.",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "tool": "string",
-        "plugins": "string"
-      }
-    },
-    {
-      "id": "desktop.toolchains.custom",
-      "description": "Entry of a tool's directory list that shows a field for a directory discovery did not find.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.toolchains.description",
-      "description": "Explains what the toolchain page shows and that Core decides the effective source.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.toolchains.directory",
       "description": "Desktop toolchain directory selection and validation.",
       "platforms": [
         "desktop"
       ]
-    },
-    {
-      "id": "desktop.toolchains.directoryHelp",
-      "description": "Desktop toolchain directory selection and validation.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.toolchains.effective",
-      "description": "The value and layer the shared resolver selected. {value} is the formatted selection.",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "value": "string"
-      }
-    },
-    {
-      "id": "desktop.toolchains.installation",
-      "description": "One discovered installation row. {home}, {version} and {provider} describe it.",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "home": "string",
-        "version": "string",
-        "provider": "string"
-      }
     },
     {
       "id": "desktop.toolchains.invalidDirectory",
@@ -20559,32 +20374,8 @@
       ]
     },
     {
-      "id": "desktop.toolchains.noInstallations",
-      "description": "Shown when a declared tool has no installation.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.toolchains.noProject",
       "description": "Shown when no project is open.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.toolchains.pinSource",
-      "description": "A saved directory pin. {directory} is the workspace-relative directory.",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "directory": "string"
-      }
-    },
-    {
-      "id": "desktop.toolchains.providerUnsupported",
-      "description": "Provider query support is missing, so only declared scans and shell homes are shown.",
       "platforms": [
         "desktop"
       ]
@@ -20599,37 +20390,6 @@
     {
       "id": "desktop.toolchains.reloadAfterSave",
       "description": "Toolchain save completed but readback or cleanup failed; old draft baseline must not be reused",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.toolchains.reset",
-      "description": "Button that clears the draft selections back to automatic.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.toolchains.save",
-      "description": "Button that writes the selected directory pins.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.toolchains.saveFailed",
-      "description": "Saving directory pins failed. {reason} is the diagnostic.",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "reason": "string"
-      }
-    },
-    {
-      "id": "desktop.toolchains.saved",
-      "description": "Shown after directory pins were saved and re-read.",
       "platforms": [
         "desktop"
       ]
@@ -20658,23 +20418,6 @@
     {
       "id": "desktop.toolchains.title",
       "description": "Toolchain settings page title.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.toolchains.unavailable",
-      "description": "The shared resolver found no usable installation. {reason} is the stable reason code.",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "reason": "string"
-      }
-    },
-    {
-      "id": "desktop.toolchains.useDirectory",
-      "description": "Desktop toolchain directory selection and validation.",
       "platforms": [
         "desktop"
       ]
@@ -21444,8 +21187,7 @@
       "id": "diagnostics.goToProblem",
       "description": "Problems tool window: go to a diagnostic's position.",
       "platforms": [
-        "windows",
-        "desktop"
+        "windows"
       ]
     },
     {
@@ -23365,8 +23107,7 @@
       "id": "editor.externalDeleted",
       "description": "Windows UI: editor.externalDeleted",
       "platforms": [
-        "windows",
-        "desktop"
+        "windows"
       ]
     },
     {
@@ -27054,8 +26795,7 @@
       "id": "git.createStash",
       "description": "Windows UI: git.createStash",
       "platforms": [
-        "windows",
-        "desktop"
+        "windows"
       ]
     },
     {
@@ -27791,8 +27531,7 @@
       "id": "git.diff.stagedChanges",
       "description": "Windows UI: git.diff.stagedChanges",
       "platforms": [
-        "windows",
-        "desktop"
+        "windows"
       ]
     },
     {
@@ -27872,8 +27611,7 @@
       "id": "git.diff.unstagedChanges",
       "description": "Windows UI: git.diff.unstagedChanges",
       "platforms": [
-        "windows",
-        "desktop"
+        "windows"
       ]
     },
     {
@@ -30261,8 +29999,7 @@
       "id": "git.log.repository",
       "description": "Windows UI: git.log.repository",
       "platforms": [
-        "windows",
-        "desktop"
+        "windows"
       ]
     },
     {
@@ -31375,8 +31112,7 @@
       "description": "Branch Update and Pull stop reason shown by macOS and Windows",
       "platforms": [
         "macos",
-        "windows",
-        "desktop"
+        "windows"
       ],
       "macos": {
         "key": "Commit or stash local changes before pulling.",
@@ -31693,8 +31429,7 @@
       "id": "git.pushDialog.newUpstream",
       "description": "Windows UI: git.pushDialog.newUpstream",
       "platforms": [
-        "windows",
-        "desktop"
+        "windows"
       ]
     },
     {
@@ -31803,8 +31538,7 @@
       "id": "git.pushFailed",
       "description": "Windows UI: git.pushFailed",
       "platforms": [
-        "windows",
-        "desktop"
+        "windows"
       ]
     },
     {
@@ -32511,8 +32245,7 @@
       "id": "git.rollback.stale",
       "description": "macOS reviewed Git rollback dialog and operation feedback.",
       "platforms": [
-        "macos",
-        "desktop"
+        "macos"
       ],
       "macos": {
         "key": "The selected changes changed. Reopen the rollback dialog and review them again.",
@@ -32523,8 +32256,7 @@
       "id": "git.rollback.success",
       "description": "macOS reviewed Git rollback dialog and operation feedback.",
       "platforms": [
-        "macos",
-        "desktop"
+        "macos"
       ],
       "parameters": {
         "arg1": "string"
@@ -32575,8 +32307,7 @@
       "id": "git.rollbackSelectionChanged",
       "description": "Windows UI: selected Git changes changed before rollback",
       "platforms": [
-        "windows",
-        "desktop"
+        "windows"
       ]
     },
     {
@@ -33269,8 +33000,7 @@
       "id": "git.stashFailed",
       "description": "Windows UI: git.stashFailed",
       "platforms": [
-        "windows",
-        "desktop"
+        "windows"
       ]
     },
     {
@@ -33812,8 +33542,7 @@
       "id": "git.worktreeDialog.branchInUse",
       "description": "Windows UI: git.worktreeDialog.branchInUse",
       "platforms": [
-        "windows",
-        "desktop"
+        "windows"
       ]
     },
     {
@@ -43413,8 +43142,7 @@
       "id": "native.actions",
       "description": "Native UI: Actions",
       "platforms": [
-        "macos",
-        "desktop"
+        "macos"
       ],
       "macos": {
         "key": "Actions",
@@ -49806,8 +49534,7 @@
       "id": "native.commaSeparatedGlobPatternsEGJavaKt",
       "description": "Native UI: Comma-separated glob patterns, e.g. *.java, *.kt",
       "platforms": [
-        "macos",
-        "desktop"
+        "macos"
       ],
       "macos": {
         "key": "Comma-separated glob patterns, e.g. *.java, *.kt",
@@ -55311,8 +55038,7 @@
       "id": "native.downloadingAndVerifyingPlugin",
       "description": "Plugin marketplace installation preparation progress",
       "platforms": [
-        "macos",
-        "desktop"
+        "macos"
       ],
       "macos": {
         "key": "Downloading and verifying plugin…",
@@ -68353,8 +68079,7 @@
       "id": "native.moreActions2",
       "description": "Native UI: More Actions",
       "platforms": [
-        "macos",
-        "desktop"
+        "macos"
       ],
       "macos": {
         "key": "More Actions",
@@ -72258,8 +71983,7 @@
       "id": "native.openAICommitSettings",
       "description": "Native UI: Open AI & Commit settings",
       "platforms": [
-        "macos",
-        "desktop"
+        "macos"
       ],
       "macos": {
         "key": "Open AI & Commit settings",
@@ -109366,20 +109090,6 @@
       ]
     },
     {
-      "id": "desktop.semantics.codeActionPartial",
-      "description": "Error shown when open documents changed before a code action finished applying",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.semantics.quickFixButton",
-      "description": "Diagnostic hover quick fix button label",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.semantics.signatureHelp",
       "description": "Signature help floating card accessibility label",
       "platforms": [
@@ -110311,13 +110021,6 @@
       ]
     },
     {
-      "id": "desktop.toolchains.globalHelp",
-      "description": "Explains global SDK registrations, project overrides and process restart requirements.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.toolchains.project",
       "description": "Current-project toolchain scope selector.",
       "platforms": [
@@ -110455,30 +110158,6 @@
       "platforms": [
         "desktop"
       ]
-    },
-    {
-      "id": "desktop.toolchains.trustStatusUntrusted",
-      "description": "Compact status label showing that project tool environments are not trusted for the open workspace.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.toolchains.projectTrustRequiredNotice",
-      "description": "Actionable notice shown when one or more declared tools have project environments or wrappers blocked until the project is trusted.",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.toolchains.projectCandidateBlocked",
-      "description": "Row under a tool card naming a detected project-local environment or wrapper that will not be probed until the project is trusted. {path} is its native home or executable path.",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "path": "string"
-      }
     },
     {
       "id": "desktop.toolchains.updatingTrust",
@@ -110716,13 +110395,6 @@
       ]
     },
     {
-      "id": "desktop.directoryMarks.clearColor",
-      "description": "Clear custom folder color",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.directoryMarks.color.blue",
       "description": "Preset color blue",
       "platforms": [
@@ -110833,13 +110505,6 @@
     {
       "id": "desktop.directoryMarks.settings.sharedPathHelp",
       "description": "Help tooltip for project shared config path",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.directoryMarks.settings.enableShared",
-      "description": "Checkbox to enable project shared config",
       "platforms": [
         "desktop"
       ]
