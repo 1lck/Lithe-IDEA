@@ -981,6 +981,10 @@ type App struct {
 	agentConfigureIssued uint64
 	agentConfigureMu     sync.Mutex
 	agentConfigureDone   uint64
+	// agentPricesMu guards agentPricesAttempted so background models.dev price table refreshes
+	// happen at most once per refresh interval even when agent configuration runs repeatedly.
+	agentPricesMu        sync.Mutex
+	agentPricesAttempted time.Time
 	// inline is the editor's AI inline edit dialog (inlineedit.go).
 	inline inlineEditState
 	// ideAPIBridgeState lets the IDE Connection settings page reach the open project (settings_ide_api.go).

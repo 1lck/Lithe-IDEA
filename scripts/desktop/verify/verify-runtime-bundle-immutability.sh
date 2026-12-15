@@ -89,6 +89,7 @@ installed_package_workflows=(
     desktop/internal/workbench/layout_memory_installed_package_test.go:TestLayoutMemoryLeavesInstalledPackageUnchanged
     desktop/internal/workbench/ai_window_test.go:TestAgentLibraryLeavesInstalledPackageUnchanged
     desktop/internal/workbench/ai_window_test.go:TestAgentUsageDataLeavesInstalledPackageUnchanged
+    desktop/internal/agents/prices_test.go:TestPricesCacheLeavesInstalledPackageUnchanged
     desktop/internal/workbench/agents_history_actions_test.go:TestAgentArchiveLeavesInstalledPackageUnchanged
     desktop/internal/workbench/git_patch_test.go:TestGitPatchNativePickersPreserveBytesAndFilters
 )

@@ -382,14 +382,22 @@ func TestAgentUsageDataLeavesInstalledPackageUnchanged(t *testing.T) {
 	}
 	installedpackagetest.Outside(t, config.CacheDirectory)
 	installedpackagetest.Outside(t, config.DataDirectory)
+	if config.PricesFile == "" {
+		t.Fatalf("expected agentRecordsConfig to populate PricesFile")
+	}
+	installedpackagetest.Outside(t, config.PricesFile)
 	if filepath.Dir(config.DataDirectory) != preferences.Dir() {
 		t.Fatalf("usage data directory %q, want one beside the preferences in %q", config.DataDirectory, preferences.Dir())
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	client := core.NewClient()
-	if _, err := agents.NewClient(client).ConfigureRecords(ctx, config); err != nil {
+	configured, err := agents.NewClient(client).ConfigureRecords(ctx, config)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if configured.PricedModels == 0 {
+		t.Fatalf("expected Core to load bundled models.dev prices, got PricedModels=0 (pricesError=%q)", configured.PricesError)
 	}
 	// Core saves a usage setting only for the user's own action; US dollars need no rate.
 	ctx = core.WithOrigin(ctx, core.Origin{Operation: core.NewOperation(), Trigger: "aiWindow.agentUsage.setCurrency"})
