@@ -163,8 +163,9 @@ func (a *App) startDocumentSync(p *project, d *document) {
 					uri = identity
 				}
 			}
+			ctxErr := ctx.Err()
 			return func(a *App) {
-				a.finishDocumentOpen(p, d, server, pluginID, generation, revision, uri, err, ctx.Err())
+				a.finishDocumentOpen(p, d, server, pluginID, generation, revision, uri, err, ctxErr)
 			}
 		})
 		return
@@ -183,8 +184,9 @@ func (a *App) startDocumentSync(p *project, d *document) {
 	s.running = true
 	a.background(p, documentSyncTimeout, func(ctx context.Context) func(*App) {
 		err := server.session.Documents.Change(ctx, uri, changes)
+		ctxErr := ctx.Err()
 		return func(a *App) {
-			a.finishDocumentChange(p, d, generation, revision, err, ctx.Err())
+			a.finishDocumentChange(p, d, generation, revision, err, ctxErr)
 		}
 	})
 }
@@ -229,9 +231,10 @@ func (a *App) closeLateDocument(server *pluginServer, uri string) {
 	}
 	a.background(nil, documentSyncTimeout, func(ctx context.Context) func(*App) {
 		err := server.session.Documents.Close(ctx, uri)
+		ctxErr := ctx.Err()
 		return func(a *App) {
 			if err != nil {
-				a.reportDocumentSyncFailure("plugin_document_close_late", ctx.Err(), err)
+				a.reportDocumentSyncFailure("plugin_document_close_late", ctxErr, err)
 			}
 		}
 	})
@@ -295,9 +298,10 @@ func (a *App) syncDocumentSaved(p *project, d *document, text []byte) {
 	uri, saved := s.uri, string(text)
 	a.background(p, documentSyncTimeout, func(ctx context.Context) func(*App) {
 		_, err := server.session.Documents.Save(ctx, uri, saved)
+		ctxErr := ctx.Err()
 		return func(a *App) {
 			if err != nil {
-				a.reportDocumentSyncFailure("plugin_document_save", ctx.Err(), err)
+				a.reportDocumentSyncFailure("plugin_document_save", ctxErr, err)
 			}
 		}
 	})
@@ -319,9 +323,10 @@ func (a *App) closeDocumentInSession(p *project, d *document) {
 	a.clearPluginFileDiagnostics(pluginID, d.path)
 	a.background(p, documentSyncTimeout, func(ctx context.Context) func(*App) {
 		err := server.session.Documents.Close(ctx, uri)
+		ctxErr := ctx.Err()
 		return func(a *App) {
 			if err != nil {
-				a.reportDocumentSyncFailure("plugin_document_close", ctx.Err(), err)
+				a.reportDocumentSyncFailure("plugin_document_close", ctxErr, err)
 			}
 		}
 	})
