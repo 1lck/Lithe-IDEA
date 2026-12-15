@@ -581,10 +581,57 @@ func TestSmartCheckoutRestoreConflictDialogEndToEnd(t *testing.T) {
 		})
 		h.settle()
 
+		logger := &treeRecordingLog{}
+		h.app.logSink = logger
+		t.Cleanup(func() { h.app.logSink = nil })
+
 		h.clickNamed(h.shared("desktop.gitConflicts.resolve"))
 		h.await("conflict dialog opened with changed.txt auto-selected", func() bool {
 			return p.gitHistory.conflicts.open && p.docs.byPath(filepath.Join(dir, "changed.txt")) != nil
 		})
+		actions := recordedPerformedActions(logger)
+		want := [][2]string{{"git.conflict.show", string(surfaceButton)}}
+		if !slices.Equal(actions, want) {
+			t.Fatalf("performed actions = %v, want %v", actions, want)
+		}
+	})
+
+	t.Run("ResolveMarkerPathsPreselectsFirstFile", func(t *testing.T) {
+		dir := makeConflictingSmartCheckoutRepo(t, "other")
+		h := newHarness(t, &gitKernel{Client: core.NewClient()})
+		p := h.openBranches(dir)
+
+		h.click(center(h.branchRow("other")))
+		h.clickNamed(h.app.text.Branch.Checkout)
+		h.clickNamed(h.app.text.Branch.SmartCheckout)
+		h.await("restore failure dialog opened", func() bool {
+			return h.app.branch.dialog == branchDialogRestoreFailure
+		})
+		gitRun(t, dir, "add", "changed.txt")
+		h.app.reloadGit(p)
+		h.await("staged markerPaths ready without unmerged paths", func() bool {
+			return len(p.gitHistory.operation.ConflictedPaths) == 0 &&
+				slices.Equal(p.gitHistory.markerPaths, []string{"changed.txt"})
+		})
+		h.app.branch.restoreFailure.conflictedPaths = nil
+		h.app.branch.restoreFailure.markerPaths = []string{"changed.txt"}
+		h.settle()
+
+		logger := &treeRecordingLog{}
+		h.app.logSink = logger
+		t.Cleanup(func() { h.app.logSink = nil })
+
+		h.clickNamed(h.shared("desktop.gitConflicts.resolve"))
+		h.await("conflict dialog opened on staged tab with changed.txt auto-selected", func() bool {
+			return p.gitHistory.conflicts.open && p.gitHistory.conflicts.staged &&
+				p.gitHistory.conflicts.selection != nil && p.gitHistory.conflicts.selection.path == "changed.txt" &&
+				p.docs.byPath(filepath.Join(dir, "changed.txt")) != nil
+		})
+		actions := recordedPerformedActions(logger)
+		want := [][2]string{{"git.conflict.show", string(surfaceButton)}}
+		if !slices.Equal(actions, want) {
+			t.Fatalf("performed actions = %v, want %v", actions, want)
+		}
 	})
 }
 

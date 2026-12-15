@@ -1015,9 +1015,9 @@ func (a *App) openRestoreFailureConflicts(p *project) {
 	a.showGitConflicts(p)
 	if paths := p.gitHistory.operation.ConflictedPaths; len(paths) > 0 {
 		p.gitHistory.conflicts.lists[0].Select(0)
-		a.selectGitConflict(p, paths[0])
+		a.selectConflictFile(p, paths[0], false)
 	} else if markers := p.gitHistory.markerPaths; len(markers) > 0 {
 		p.gitHistory.conflicts.lists[1].Select(0)
-		a.selectGitConflict(p, markers[0])
+		a.selectConflictFile(p, markers[0], false)
 	}
 }
