@@ -5,14 +5,22 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/filelock"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/installedpackage"
 )
 
 // ErrTarget means a chosen installation directory is not absolute, or already holds files.
 var ErrTarget = errors.New("installation directory must be an absolute path to a new or empty directory")
+
+// ErrTargetPackage reports a chosen installation directory inside the running client's
+// installed package. That package is the release baseline: its bytes carry the code signature
+// and each release builds its update patch against them, so nothing is created there.
+var ErrTargetPackage = errors.New("installation directory cannot be inside the installed package")
 
 // InstallTo installs the artifact into a directory the user chose instead of Root's
 // generations. The verified archive is still cached under Root, so a later install of the
@@ -33,6 +41,13 @@ func (m *Manager) InstallTo(ctx context.Context, artifact Artifact, target strin
 	parent := filepath.Dir(target)
 	if parent == target {
 		return result, ErrTarget
+	}
+	// The installed package is never written: refuse its folder, and any path a link into it
+	// reaches, before the archive is downloaded and before a single directory is made.
+	if packageRoot, packageErr := installedpackage.Root(); packageErr != nil {
+		return result, packageErr
+	} else if InsideDir(packageRoot, target) {
+		return result, ErrTargetPackage
 	}
 	if err := emptyTarget(target); err != nil {
 		return result, err
@@ -111,6 +126,39 @@ func (m *Manager) InstallTo(ctx context.Context, artifact Artifact, target strin
 		report("ready")
 	}
 	return result, err
+}
+
+// InsideDir reports whether path is dir or lies below it, comparing both where their longest
+// existing prefixes resolve to: a destination that does not exist yet still compares by where
+// it would land, so a link into dir cannot redirect a write across the boundary.
+func InsideDir(dir, path string) bool {
+	if dir == "" || path == "" {
+		return false
+	}
+	relative, err := filepath.Rel(resolvedPrefix(dir), resolvedPrefix(path))
+	if err != nil {
+		return false
+	}
+	return relative == "." || (relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) && !filepath.IsAbs(relative))
+}
+
+// resolvedPrefix is path with the links of its longest existing prefix resolved, so the parts
+// that do not exist yet keep the place they would be created in.
+func resolvedPrefix(path string) string {
+	path = filepath.Clean(path)
+	var pending []string
+	for {
+		resolved, err := filepath.EvalSymlinks(path)
+		if err == nil {
+			return filepath.Join(append([]string{resolved}, pending...)...)
+		}
+		parent := filepath.Dir(path)
+		if !errors.Is(err, fs.ErrNotExist) || parent == path {
+			return filepath.Join(append([]string{path}, pending...)...)
+		}
+		pending = append([]string{filepath.Base(path)}, pending...)
+		path = parent
+	}
 }
 
 // emptyTarget accepts a missing directory or an empty one, never a file or a link.

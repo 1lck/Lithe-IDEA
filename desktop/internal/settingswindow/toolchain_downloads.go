@@ -9,6 +9,8 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginruntime"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
@@ -20,6 +22,15 @@ type toolDownloadError struct{ error }
 func (e *toolDownloadError) Unwrap() error { return e.error }
 
 func (e *toolDownloadError) message(language i18n.Language) string {
+	// The two destinations the host refuses before downloading: a folder inside an open
+	// project becomes workspace code, and the client's own installation is the release
+	// baseline. Both name where the installation may go instead.
+	if errors.Is(e.error, pluginservice.ErrTargetInWorkspace) {
+		return i18n.Shared(language, "desktop.toolDownloads.locationProject")
+	}
+	if errors.Is(e.error, pluginruntime.ErrTargetPackage) {
+		return i18n.Shared(language, "desktop.toolDownloads.locationInstalledPackage")
+	}
 	var rejection *core.MarketplaceRejection
 	if errors.As(e.error, &rejection) {
 		switch rejection.Code {
