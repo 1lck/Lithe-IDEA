@@ -206,6 +206,7 @@ func (a *App) finishDocumentOpen(p *project, d *document, server *pluginServer, 
 	if err != nil {
 		a.reportDocumentSyncFailure("plugin_document_open", ctxErr, err)
 		s.reset()
+		a.failRefactorMenuSync(d)
 		return
 	}
 	s.opened, s.uri, s.pluginID = true, uri, pluginID
@@ -250,6 +251,7 @@ func (a *App) finishDocumentChange(p *project, d *document, generation uint64, r
 	if err != nil {
 		a.reportDocumentSyncFailure("plugin_document_change", ctxErr, err)
 		s.reset()
+		a.failRefactorMenuSync(d)
 		return
 	}
 	if d.view.Revision() != revision || s.full || len(s.pending) > 0 {
