@@ -12,6 +12,7 @@
     "evidence": [
       "desktop/internal/core/history.go",
       "desktop/internal/core/history_test.go",
+      "desktop/internal/shortcuts/shortcuts.go",
       "desktop/internal/workbench/commands.go",
       "desktop/internal/workbench/local_history.go",
       "desktop/internal/workbench/local_history_selection.go",
@@ -37,6 +38,7 @@
     "evidence": [
       "desktop/internal/core/history.go",
       "desktop/internal/core/history_test.go",
+      "desktop/internal/shortcuts/shortcuts.go",
       "desktop/internal/workbench/commands.go",
       "desktop/internal/workbench/local_history.go",
       "desktop/internal/workbench/local_history_selection.go",
@@ -62,6 +64,7 @@
     "evidence": [
       "desktop/internal/core/history.go",
       "desktop/internal/core/history_test.go",
+      "desktop/internal/shortcuts/shortcuts.go",
       "desktop/internal/workbench/commands.go",
       "desktop/internal/workbench/local_history.go",
       "desktop/internal/workbench/local_history_selection.go",

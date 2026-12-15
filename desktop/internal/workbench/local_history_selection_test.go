@@ -150,6 +150,10 @@ func TestLocalHistorySelectionUnitDiffFilterAndEditPlan(t *testing.T) {
 		if out.restore.valid || len(out.file.Lines) != 0 {
 			t.Fatalf("out-of-range result = %+v, want invalid empty", out)
 		}
+		partialOut := filterLocalHistoryDiffForSelection(compared, localHistorySelection{start: 1, end: 2})
+		if partialOut.restore.valid || len(partialOut.file.Lines) != 0 {
+			t.Fatalf("partial out-of-range result = %+v, want invalid empty", partialOut)
+		}
 	})
 
 	t.Run("edit-plan-replacements-deletions-crlf-and-stale", func(t *testing.T) {
@@ -616,7 +620,24 @@ func TestLocalHistorySelectionRenameDeleteAndStaleDocument(t *testing.T) {
 		t.Fatalf("expected operation_rejected for stale_selection, got events: %+v", events)
 	}
 
-	// 4. Shrinking file so selection is out of range surfaces SelectionOutOfRange and disables restore.
+	// 4. Shrinking file so selection is partially or fully out of range surfaces
+	// SelectionOutOfRange, disables restore, and never shows the identical banner.
+	cur, _ = d.view.Text()
+	if err := d.view.ApplyEdits([]editorview.TextEdit{{Range: editorview.Range{Start: 0, End: len(cur)}, Text: "only line 1\nonly line 2\n"}}); err != nil {
+		t.Fatal(err)
+	}
+	h.app.openLocalHistorySelection(p, path, localHistorySelection{start: 2, end: 4})
+	h.await("partial out-of-range check settled", func() bool {
+		return p.history.open && !p.history.loading && p.history.ready && p.history.failure == words.SelectionOutOfRange
+	})
+	h.settle()
+	if !h.pageHit(words.RestoreSelection).Disabled {
+		t.Fatal("Restore Selection must be disabled when selected range is partially out of bounds")
+	}
+	if h.shows(words.SelectionIdentical) {
+		t.Fatal("SelectionIdentical banner must not show on partial out-of-range failure")
+	}
+
 	cur, _ = d.view.Text()
 	if err := d.view.ApplyEdits([]editorview.TextEdit{{Range: editorview.Range{Start: 0, End: len(cur)}, Text: "only one line\n"}}); err != nil {
 		t.Fatal(err)
@@ -628,6 +649,9 @@ func TestLocalHistorySelectionRenameDeleteAndStaleDocument(t *testing.T) {
 	h.settle()
 	if !h.pageHit(words.RestoreSelection).Disabled {
 		t.Fatal("Restore Selection must be disabled when selected range is out of bounds")
+	}
+	if h.shows(words.SelectionIdentical) {
+		t.Fatal("SelectionIdentical banner must not show on out-of-range failure")
 	}
 	h.app.closeLocalHistory(p)
 }

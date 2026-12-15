@@ -72,12 +72,12 @@ func filterLocalHistoryDiffForSelection(compared core.GitDiffFile, sel localHist
 			totalNew = *line.NewLine
 		}
 	}
-	if totalNew == 0 || sel.start > totalNew {
+	if totalNew == 0 || sel.start > totalNew || sel.end > totalNew {
 		return empty
 	}
 
 	effStart := sel.start
-	effEnd := min(sel.end, totalNew)
+	effEnd := sel.end
 
 	var (
 		keptLines            []core.GitDiffLine
@@ -291,7 +291,7 @@ func selectionLineReplaceEdit(currentBytes []byte, plan selectionRestorePlan) (e
 	}
 	for i, want := range plan.expectedCurrentLines {
 		sp := spans[plan.startLine-1+i]
-		got := strings.TrimSuffix(string(currentBytes[sp.contentStart:sp.contentEnd]), "\r")
+		got := string(currentBytes[sp.contentStart:sp.contentEnd])
 		if got != want {
 			return editorview.TextEdit{}, false
 		}
@@ -333,14 +333,7 @@ func (a *App) openLocalHistorySelection(p *project, path string, sel localHistor
 	if !sel.active() {
 		return
 	}
-	a.openLocalHistorySelectionAt(p, path, "", sel)
-}
-
-func (a *App) openLocalHistorySelectionAt(p *project, path, want string, sel localHistorySelection) {
-	if !sel.active() {
-		return
-	}
-	a.openLocalHistoryWithSelection(p, path, want, sel)
+	a.openLocalHistoryWithSelection(p, path, "", sel)
 }
 
 // restoreLocalHistorySelection applies only the filtered snapshot lines back onto the open
@@ -360,11 +353,11 @@ func (a *App) restoreLocalHistorySelection(p *project) {
 	plan := h.selectionRestore
 	entry := h.entries[h.selected]
 	gen := h.gen
-	a.performed("localHistory.restoreSelection", surfaceButton)
 	apply := func(d *document) {
 		if d == nil || d.view.IsComposing() {
 			return
 		}
+		a.performed("localHistory.restoreSelection", surfaceButton)
 		data, _ := d.view.Text()
 		edit, ok := selectionLineReplaceEdit(data, plan)
 		if !ok {

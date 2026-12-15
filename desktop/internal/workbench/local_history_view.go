@@ -380,7 +380,7 @@ func (a *App) localHistoryCompare(p *project) {
 		}
 		a.localHistoryToolbar(d)
 		ui.Divider()
-		if d.file != nil && !d.file.IsBinary && d.differences() == 0 && !h.identicalHidden {
+		if h.failure == "" && d.file != nil && !d.file.IsBinary && d.differences() == 0 && !h.identicalHidden && (!h.selection.active() || h.selectionRestore.valid) {
 			a.localHistoryIdentical(p)
 		}
 		a.diffSides(d)
