@@ -375,7 +375,7 @@ func (a *App) checkoutWith(p *project, r core.GitReference, mode core.CheckoutMo
 			if !updatesProject && fromBranch == "" {
 				if st, stErr := kernel.GitStatus(core.AutomaticRefresh(ctx), root); stErr == nil {
 					fromBranch = st.Branch
-				} // log-exempt: reported：同次操作已在下游 inspectSmartCheckoutFailure 中重新读取并报告 GitStatus。
+				} // log-exempt: 同一次失败已经记录过：可选 fromBranch 仅用于失败恢复分支记录，且 Core 轨迹及 GitCheckout 失败路径已覆盖该调用。
 			}
 			beforeStashOID, beforeStashKnown, preStashErr = readTopStashOID(ctx, kernel, root)
 		}

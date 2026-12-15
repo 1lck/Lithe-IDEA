@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
 	"slices"
 	"sync"
 	"time"
@@ -189,58 +188,11 @@ func loadBranchContext(ctx context.Context, prefs *store.Store, projectRoot, bra
 	if !ok || len(session.Groups) == 0 {
 		return savedEditorSession{}, false, unread
 	}
-	filtered, ok := filterExistingBranchContextFiles(ctx, projectRoot, session)
+	filtered, ok := filterProjectSessionFiles(ctx, projectRoot, session)
 	if !ok {
 		return savedEditorSession{}, false, unread
 	}
 	return filtered, true, unread
-}
-
-func filterExistingBranchContextFiles(ctx context.Context, projectRoot string, session savedEditorSession) (savedEditorSession, bool) {
-	root, err := os.OpenRoot(projectRoot)
-	if err != nil {
-		return savedEditorSession{}, false
-	}
-	defer root.Close()
-	cloned := cloneSavedEditorSession(session)
-	var keptGroups []savedEditorGroup
-	for _, g := range cloned.Groups {
-		if ctx.Err() != nil {
-			return savedEditorSession{}, false
-		}
-		var files []savedEditorFile
-		selectedPresent := false
-		for _, f := range g.Files {
-			rel := filepath.FromSlash(f.Path)
-			abs := filepath.Join(projectRoot, rel)
-			if _, inside := projectRelative(projectRoot, abs); !inside {
-				continue
-			}
-			// root.Lstat rejects intermediate symlink escapes, file symlinks, directories, and
-			// non-regular files so openFile never throws OpenFailed/ErrSymbolicLink toasts on switch.
-			info, err := root.Lstat(rel)
-			if err != nil || !info.Mode().IsRegular() {
-				continue
-			}
-			files = append(files, f)
-			if f.Path == g.Selected {
-				selectedPresent = true
-			}
-		}
-		if len(files) == 0 {
-			continue
-		}
-		g.Files = files
-		if !selectedPresent {
-			g.Selected = files[0].Path
-		}
-		keptGroups = append(keptGroups, g)
-	}
-	if len(keptGroups) == 0 {
-		return savedEditorSession{}, false
-	}
-	cloned.Groups = keptGroups
-	return cloned, true
 }
 
 func renameBranchContext(ctx context.Context, prefs *store.Store, projectRoot, oldBranch, newBranch string, now time.Time) (loadErr, saveErr error) {
