@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/filelock"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/installedpackage"
@@ -135,11 +134,26 @@ func InsideDir(dir, path string) bool {
 	if dir == "" || path == "" {
 		return false
 	}
-	relative, err := filepath.Rel(resolvedPrefix(dir), resolvedPrefix(path))
+	dir, path = resolvedPrefix(dir), resolvedPrefix(path)
+	relative, err := filepath.Rel(dir, path)
+	if err == nil && filepath.IsLocal(relative) {
+		return true
+	}
+	// On case-insensitive volumes, different spellings can name the same directory.
+	root, err := os.Stat(dir)
 	if err != nil {
 		return false
 	}
-	return relative == "." || (relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) && !filepath.IsAbs(relative))
+	for {
+		if info, err := os.Stat(path); err == nil && os.SameFile(root, info) {
+			return true
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			return false
+		}
+		path = parent
+	}
 }
 
 // resolvedPrefix is path with the links of its longest existing prefix resolved, so the parts

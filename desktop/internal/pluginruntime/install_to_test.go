@@ -10,6 +10,22 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/installedpackage"
 )
 
+func TestInsideDirUsesDirectoryIdentity(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "Project")
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	alternate := filepath.Join(base, "project")
+	_, err := os.Stat(alternate)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	if got := InsideDir(root, filepath.Join(alternate, "missing", "tool")); got != (err == nil) {
+		t.Fatalf("alternate spelling: inside=%v, stat error=%v", got, err)
+	}
+}
+
 func TestInstallToChosenDirectoryReusesArchiveAndRefusesNonEmpty(t *testing.T) {
 	body := tarArchive(t, member{name: "distribution/bin/worker", body: "version one", mode: 0o755})
 	artifact := selected(body, "tar.gz", "1")
