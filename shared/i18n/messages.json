@@ -13644,17 +13644,6 @@
       ]
     },
     {
-      "id": "desktop.memory.languageServer",
-      "description": "Memory monitor in the status bar.",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "plugin": "string",
-        "language": "string"
-      }
-    },
-    {
       "id": "desktop.memory.languageServers",
       "description": "Memory monitor in the status bar.",
       "platforms": [
@@ -13718,6 +13707,44 @@
     },
     {
       "id": "desktop.memory.reading",
+      "description": "Memory monitor in the status bar.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.memory.roleBuildService",
+      "description": "Memory monitor in the status bar.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.memory.roleLanguageServer",
+      "description": "Memory monitor in the status bar.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "language": "string"
+      }
+    },
+    {
+      "id": "desktop.memory.roleLanguageServerGeneric",
+      "description": "Memory monitor in the status bar.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.memory.rolePluginService",
+      "description": "Memory monitor in the status bar.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.memory.roleVcsService",
       "description": "Memory monitor in the status bar.",
       "platforms": [
         "desktop"

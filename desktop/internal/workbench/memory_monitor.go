@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/rowkey"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/sysinfo"
 	"github.com/vivaui/viva/components"
@@ -45,9 +47,12 @@ const (
 	memoryListHeight = 220
 	memoryBarHeight  = 6
 	memoryBarGap     = 2
-	memoryDotSize    = 8
-	memoryRowHeight  = 22
-	memoryHeaderGap  = 6
+	memoryDotSize     = 8
+	memoryRowHeight   = 22
+	memoryChevronSlot = 14
+	memoryChevronSize = 11
+	memoryChildIndent = 22
+	memoryHeaderGap   = 6
 	memorySectionGap = 10
 	// memoryPercentWidth and memorySizeWidth are the widths of the figure columns, which line
 	// the legend and the list up under their headings; with them the panel leaves a part's name
@@ -79,6 +84,8 @@ type memoryState struct {
 	// names are the display names of the installed plugins, read as the details open; nil
 	// until then, which names a process by its plugin ID.
 	names *memoryNames
+	// expanded records which grouped entries (by GroupID) are unfolded in the process list.
+	expanded map[string]bool
 }
 
 // memoryNames are the display names the details give the processes started for plugins.
@@ -111,21 +118,31 @@ func (n *memoryNames) plugin(id string) string {
 	return id
 }
 
-// languageServer names the language server a plugin started for a language: the plugin, then
-// the language unless the plugin's name already is the language's.
-func (n *memoryNames) languageServer(language i18n.Language, pluginID, languageID string) string {
-	name := n.plugin(pluginID)
+// languageServerRole names a language server inside its plugin's group: the language when
+// known and distinct from the plugin name, else a concise generic role label.
+func (n *memoryNames) languageServerRole(language i18n.Language, pluginID, languageID string) string {
 	if languageID == "" {
-		return name
+		return i18n.Shared(language, "desktop.memory.roleLanguageServerGeneric")
 	}
 	title := languageID
 	if n != nil && n.languages[[2]string{pluginID, languageID}] != "" {
 		title = n.languages[[2]string{pluginID, languageID}]
 	}
-	if strings.EqualFold(title, name) {
-		return name
+	if strings.EqualFold(title, n.plugin(pluginID)) {
+		return i18n.Shared(language, "desktop.memory.roleLanguageServerGeneric")
 	}
-	return i18n.SharedFormat(language, "desktop.memory.languageServer", map[string]string{"plugin": name, "language": title})
+	return i18n.SharedFormat(language, "desktop.memory.roleLanguageServer", map[string]string{"language": title})
+}
+
+// toggleMemoryGroup folds or unfolds a grouped entry in the memory details list.
+func (a *App) toggleMemoryGroup(groupID string) {
+	if groupID == "" {
+		return
+	}
+	if a.memory.expanded == nil {
+		a.memory.expanded = map[string]bool{}
+	}
+	a.memory.expanded[groupID] = !a.memory.expanded[groupID]
 }
 
 // toggleMemoryDetails opens or shuts the details. Opening them reads at once and reads the
@@ -272,30 +289,93 @@ func memoryProcesses(table []sysinfo.Process) []core.MemoryProcess {
 	return processes
 }
 
-// memoryRoles names the processes this window started: each language server and each plugin
-// service that runs with a process ID.
+// memoryTabs returns every open workbench tab in this window so plugin processes started by
+// another tab are attributed to their plugins rather than falling back to raw process names.
+func (a *App) memoryTabs() []*App {
+	if a.sessions != nil && len(a.sessions.list) > 0 {
+		return a.sessions.list
+	}
+	return []*App{a}
+}
+
+// memoryRoles names every plugin process the window started: language servers, shared plugin
+// host services, standalone build provider backends and VCS provider backends, each tagged with
+// its plugin's group ID and display name so Core folds them under one plugin row.
 func (a *App) memoryRoles() []core.MemoryRole {
 	language := a.language()
 	names := a.memory.names
 	var roles []core.MemoryRole
-	for _, server := range a.lspServers() {
-		if pid := server.session.Session.ProcessID; pid > 0 {
-			roles = append(roles, core.MemoryRole{
-				ProcessID: int64(pid),
-				Kind:      core.MemoryRoleLanguageServer,
-				Name:      names.languageServer(language, server.session.PluginID, server.session.LanguageID),
-			})
+	seenPID := map[int]bool{}
+	add := func(pid int, kind, pluginID, roleName string) {
+		if pid <= 0 || seenPID[pid] {
+			return
+		}
+		seenPID[pid] = true
+		roles = append(roles, core.MemoryRole{
+			ProcessID: int64(pid),
+			Kind:      kind,
+			Name:      roleName,
+			GroupID:   pluginID,
+			GroupName: names.plugin(pluginID),
+		})
+	}
+	tabs := a.memoryTabs()
+	for _, tab := range tabs {
+		for _, server := range tab.lspServers() {
+			add(server.session.Session.ProcessID, core.MemoryRoleLanguageServer, server.session.PluginID,
+				names.languageServerRole(language, server.session.PluginID, server.session.LanguageID))
 		}
 	}
-	if a.plugins != nil && a.plugins.Host != nil {
-		for _, id := range a.plugins.Host.RunningPlugins() {
-			if session := a.plugins.Host.Running(id); session != nil && session.Session.ProcessID > 0 {
-				roles = append(roles, core.MemoryRole{
-					ProcessID: int64(session.Session.ProcessID),
-					Kind:      core.MemoryRolePluginService,
-					Name:      names.plugin(id),
-				})
+	pluginServiceLabel := i18n.Shared(language, "desktop.memory.rolePluginService")
+	for _, tab := range tabs {
+		if tab.plugins == nil || tab.plugins.Host == nil {
+			continue
+		}
+		for _, id := range tab.plugins.Host.RunningPlugins() {
+			if session := tab.plugins.Host.Running(id); session != nil {
+				add(session.Session.ProcessID, core.MemoryRolePluginService, id, pluginServiceLabel)
 			}
+		}
+	}
+	buildServiceLabel := i18n.Shared(language, "desktop.memory.roleBuildService")
+	vcsServiceLabel := i18n.Shared(language, "desktop.memory.roleVcsService")
+	for _, tab := range tabs {
+		p := tab.project
+		if p == nil {
+			continue
+		}
+		p.buildSessions.mu.Lock()
+		buildKeys := make([]string, 0, len(p.buildSessions.providers))
+		for key := range p.buildSessions.providers {
+			buildKeys = append(buildKeys, key)
+		}
+		sort.Strings(buildKeys)
+		for _, key := range buildKeys {
+			client := p.buildSessions.providers[key]
+			if client == nil || client.Closed() {
+				continue
+			}
+			pluginID, _, _ := strings.Cut(key, "\x00")
+			add(client.Session().ProcessID, core.MemoryRolePluginService, pluginID, buildServiceLabel)
+		}
+		p.buildSessions.mu.Unlock()
+
+		if p.vcs.sessions != nil {
+			p.vcs.sessions.mu.Lock()
+			vcsKeys := make([]string, 0, len(p.vcs.sessions.clients))
+			for key := range p.vcs.sessions.clients {
+				vcsKeys = append(vcsKeys, key)
+			}
+			sort.Strings(vcsKeys)
+			for _, key := range vcsKeys {
+				client := p.vcs.sessions.clients[key]
+				if client == nil || client.Closed() {
+					continue
+				}
+				pluginID, _, _ := strings.Cut(key, "\x00")
+				add(client.Session().ProcessID, core.MemoryRolePluginService, pluginID, vcsServiceLabel)
+			}
+			p.vcs.sessions.mu.Unlock()
 		}
 	}
 	return roles
@@ -588,11 +668,28 @@ func (a *App) memoryEntries(language i18n.Language, columns memoryColumns) {
 			return
 		}
 		ui.Part("list")
+		hasGroups := false
+		for _, entry := range summary.Entries {
+			if entry.GroupID != "" {
+				hasGroups = true
+				break
+			}
+		}
 		ui.Scroll().Scrollbars().FillWidth().MaxHeight(memoryListHeight).Children(func() {
-			for i, entry := range summary.Entries {
-				ui.KeyInt(i)
+			var keys rowkey.Keys
+			for _, entry := range summary.Entries {
+				key := entry.GroupID
+				if key == "" {
+					key = strconv.FormatInt(entry.ProcessID, 10)
+				}
+				ui.Key(keys.Next(key))
+				if entry.GroupID != "" {
+					a.memoryGroupEntry(language, entry, columns)
+					continue
+				}
 				a.memoryRow(language, memoryLine{
 					kind: entry.Kind, name: entry.Name, processes: entry.ProcessCount, bytes: entry.Bytes, usage: entry.MemoryUsage,
+					leadingSpace: hasGroups,
 				}, columns)
 			}
 		})
@@ -606,41 +703,99 @@ func (a *App) memoryEntries(language i18n.Language, columns memoryColumns) {
 
 // memoryLine is what a row of the legend or the list shows.
 type memoryLine struct {
-	kind, name string
-	processes  int
-	bytes      uint64
-	usage      core.MemoryUsage
+	kind, name   string
+	processes    int
+	bytes        uint64
+	usage        core.MemoryUsage
+	leadingSpace bool
+	indent       float32
+}
+
+// memoryGroupEntry declares one collapsible plugin group row and, when unfolded, its child
+// role rows beneath it.
+func (a *App) memoryGroupEntry(language i18n.Language, entry core.MemoryEntry, columns memoryColumns) {
+	open := a.memory.expanded[entry.GroupID]
+	action, chevron := i18n.Shared(language, "native.expandSection"), icons.ChevronRight
+	if open {
+		action, chevron = i18n.Shared(language, "native.collapseSection"), icons.ChevronDown
+	}
+	ui.Column().FillWidth().Children(func() {
+		ui.Part("header")
+		row := ui.Row().FillWidth().Height(memoryRowHeight).Shrink(0).Radius(4).Items(ui.Center).Gap(memoryColumnGap).
+			HitWith(ui.ID(), action+" "+entry.Name, gfx.HitOptions{
+				Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, Expandable: true, Expanded: open, SkipFocus: true,
+			}).
+			Hover(ui.Look{}.Background(a.colors.Hover)).Pressed(ui.Look{}.Background(a.colors.Active))
+		row.Children(func() {
+			a.memoryRowCells(language, memoryLine{
+				kind: entry.Kind, name: entry.Name, processes: entry.ProcessCount, bytes: entry.Bytes, usage: entry.MemoryUsage,
+			}, columns, &chevron)
+		})
+		if row.Clicked() {
+			groupID := entry.GroupID
+			ui.After(func() { a.toggleMemoryGroup(groupID) })
+		}
+		if open && len(entry.Children) > 0 {
+			ui.Part("children")
+			ui.Column().FillWidth().Children(func() {
+				var childKeys rowkey.Keys
+				for _, child := range entry.Children {
+					ui.Key(childKeys.Next(strconv.FormatInt(child.ProcessID, 10)))
+					a.memoryRow(language, memoryLine{
+						kind: child.Kind, name: child.Name, processes: child.ProcessCount, bytes: child.Bytes, usage: child.MemoryUsage,
+						indent: memoryChildIndent,
+					}, columns)
+				}
+			})
+		}
+	})
 }
 
 // memoryRow declares a row of the legend or the list: the part's dot, the name, how many
 // processes it sums when more than one, then the figures of the columns, right-aligned.
 func (a *App) memoryRow(language i18n.Language, line memoryLine, columns memoryColumns) {
+	ui.Row().FillWidth().Height(memoryRowHeight).Shrink(0).Items(ui.Center).Gap(memoryColumnGap).Children(func() {
+		a.memoryRowCells(language, line, columns, nil)
+	})
+}
+
+// memoryRowCells declares the cells inside one memory row: optional disclosure chevron or
+// indent, the colored dot, label, process count and right-aligned figure columns.
+func (a *App) memoryRowCells(language i18n.Language, line memoryLine, columns memoryColumns, chevron *gfx.Icon) {
 	small := a.theme.Metrics.FontSizeS
 	figure := func(text string, width float32) {
 		ui.Text(text).FontSize(small).Width(width).Shrink(0).TextEnd()
 	}
-	ui.Row().FillWidth().Height(memoryRowHeight).Shrink(0).Items(ui.Center).Gap(memoryColumnGap).Children(func() {
-		ui.Row().Grow(1).MinWidth(0).Items(ui.Center).Gap(8).Children(func() {
-			ui.Row().Size(memoryDotSize, memoryDotSize).Shrink(0).Radius(memoryDotSize / 2).Background(a.memoryColor(line.kind))
-			ui.Text(line.name).FontSize(small).Shrink(1).MinWidth(0).Ellipsis()
-			if line.processes > 1 {
-				ui.Text(i18n.SharedFormat(language, "desktop.memory.processCount", map[string]string{"count": strconv.Itoa(line.processes)})).
-					FontSize(small).Color(a.colors.Subtle).Shrink(0)
-			}
-		})
-		if columns.cpu {
-			figure(memoryPercent(language, line.usage.CPUPercent), memoryPercentWidth)
+	ui.Row().Grow(1).MinWidth(0).Items(ui.Center).Gap(6).Children(func() {
+		if line.indent > 0 {
+			ui.Row().Width(line.indent).Shrink(0)
 		}
-		if columns.gpu {
-			figure(memoryPercent(language, line.usage.GPUPercent), memoryPercentWidth)
+		if chevron != nil {
+			ui.Row().Size(memoryChevronSlot, memoryChevronSlot).Shrink(0).Center().Children(func() {
+				ui.Icon(*chevron).Size(memoryChevronSize, memoryChevronSize).Color(a.colors.Subtle)
+			})
+		} else if line.leadingSpace {
+			ui.Row().Size(memoryChevronSlot, memoryChevronSlot).Shrink(0)
 		}
-		figure(memorySize(language, line.bytes), memorySizeWidth)
-		if columns.compressed {
-			compressed := ""
-			if line.usage.CompressedBytes != nil {
-				compressed = memorySize(language, *line.usage.CompressedBytes)
-			}
-			figure(compressed, memorySizeWidth)
+		ui.Row().Size(memoryDotSize, memoryDotSize).Shrink(0).Radius(memoryDotSize / 2).Background(a.memoryColor(line.kind))
+		ui.Text(line.name).FontSize(small).Shrink(1).MinWidth(0).Ellipsis()
+		if line.processes > 1 {
+			ui.Text(i18n.SharedFormat(language, "desktop.memory.processCount", map[string]string{"count": strconv.Itoa(line.processes)})).
+				FontSize(small).Color(a.colors.Subtle).Shrink(0)
 		}
 	})
+	if columns.cpu {
+		figure(memoryPercent(language, line.usage.CPUPercent), memoryPercentWidth)
+	}
+	if columns.gpu {
+		figure(memoryPercent(language, line.usage.GPUPercent), memoryPercentWidth)
+	}
+	figure(memorySize(language, line.bytes), memorySizeWidth)
+	if columns.compressed {
+		compressed := ""
+		if line.usage.CompressedBytes != nil {
+			compressed = memorySize(language, *line.usage.CompressedBytes)
+		}
+		figure(compressed, memorySizeWidth)
+	}
 }
