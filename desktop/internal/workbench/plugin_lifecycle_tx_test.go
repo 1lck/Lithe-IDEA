@@ -350,7 +350,6 @@ func TestWorkbenchPluginLifecycleEnableThenUninstallSuppressesLateCallback(t *te
 	}
 	var releaseOnce sync.Once
 	unlock := func() { releaseOnce.Do(func() { close(kernel.release) }) }
-	t.Cleanup(unlock)
 
 	h := newHarnessWithOptions(t, Options{
 		Kernel:       kernel,
@@ -359,6 +358,7 @@ func TestWorkbenchPluginLifecycleEnableThenUninstallSuppressesLateCallback(t *te
 		Store:        prefs,
 		Languages:    []string{"zh-Hans"},
 	})
+	t.Cleanup(unlock)
 	h.app.refreshPluginState()
 	h.settle()
 
@@ -392,7 +392,6 @@ func TestWorkbenchPluginLifecycleInstallAndUninstallOverlap(t *testing.T) {
 		}
 		var releaseOnce sync.Once
 		unlock := func() { releaseOnce.Do(func() { close(kernel.release) }) }
-		t.Cleanup(unlock)
 
 		h := newHarnessWithOptions(t, Options{
 			Kernel: kernel, PluginKernel: kernel, PluginRoot: pluginRoot, Store: prefs, Languages: []string{"zh-Hans"},
@@ -400,6 +399,7 @@ func TestWorkbenchPluginLifecycleInstallAndUninstallOverlap(t *testing.T) {
 		tab2 := newHarnessWithOptions(t, Options{
 			Kernel: kernel, PluginKernel: kernel, PluginRoot: pluginRoot, Store: prefs, Languages: []string{"zh-Hans"},
 		})
+		t.Cleanup(unlock)
 		h.app.sessions = &windowSessions{list: []*App{h.app, tab2.app}, active: h.app}
 		tab2.app.sessions = h.app.sessions
 		h.app.refreshPluginState()
@@ -488,7 +488,6 @@ func TestWorkbenchPluginLifecycleDuplicateUninstallAndRetryAfterFailure(t *testi
 	}
 	var releaseOnce sync.Once
 	unlock := func() { releaseOnce.Do(func() { close(kernel.release) }) }
-	t.Cleanup(unlock)
 
 	logger := &treeRecordingLog{}
 	h := newHarnessWithOptions(t, Options{
@@ -496,6 +495,7 @@ func TestWorkbenchPluginLifecycleDuplicateUninstallAndRetryAfterFailure(t *testi
 		Logs: logger, LogKernel: kernel, Languages: []string{"zh-Hans"},
 		PluginInitializeTimeout: 60 * time.Second,
 	})
+	t.Cleanup(unlock)
 	proj := t.TempDir()
 	if err := os.WriteFile(filepath.Join(proj, "fixture.marker"), nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -585,12 +585,12 @@ func TestWorkbenchPluginLifecycleDifferentPluginsRunInParallelAcrossTabs(t *test
 	}
 	var releaseOnce sync.Once
 	unlock := func() { releaseOnce.Do(func() { close(kernel.release) }) }
-	t.Cleanup(unlock)
 
 	h := newHarnessWithOptions(t, Options{
 		Kernel: kernel, PluginKernel: kernel, PluginRoot: pluginRoot, Store: prefs,
 		Languages: []string{"zh-Hans"}, PluginInitializeTimeout: 60 * time.Second,
 	})
+	t.Cleanup(unlock)
 	proj := t.TempDir()
 	if err := os.WriteFile(filepath.Join(proj, "fixture.marker"), nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -647,11 +647,11 @@ func TestWorkbenchPluginLifecycleDisplacementCrossTabIsolation(t *testing.T) {
 	}
 	var releaseOnce sync.Once
 	unlock := func() { releaseOnce.Do(func() { close(kernel.release) }) }
-	t.Cleanup(unlock)
 
 	h := newHarnessWithOptions(t, Options{
 		Kernel: kernel, PluginKernel: kernel, PluginRoot: pluginRoot, Store: prefs, Languages: []string{"zh-Hans"},
 	})
+	t.Cleanup(unlock)
 	h.app.refreshPluginState()
 	h.settle()
 
@@ -956,11 +956,11 @@ func TestWorkbenchPluginLifecycleRapidDisplacementReenableStartsServer(t *testin
 	}
 	var releaseOnce sync.Once
 	unlock := func() { releaseOnce.Do(func() { close(kernel.release) }) }
-	t.Cleanup(unlock)
 
 	h := newHarnessWithOptions(t, Options{
 		Kernel: kernel, PluginKernel: kernel, PluginRoot: pluginRoot, Store: prefs, Languages: []string{"zh-Hans"},
 	})
+	t.Cleanup(unlock)
 	proj := t.TempDir()
 	docPath := filepath.Join(proj, "main.txlang")
 	if err := os.WriteFile(docPath, []byte("tx\n"), 0o600); err != nil {
