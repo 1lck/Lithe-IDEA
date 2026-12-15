@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 	"slices"
+	"strconv"
 )
 
 // This file declares the window's chrome as components of the workbench page: the title bar
@@ -602,6 +603,7 @@ func (a *App) chromeBranch() {
 		return
 	}
 	open := a.branch.open
+	ahead, behind := a.project.titleTracking()
 	ui.Part("branch")
 	// Leave enough room for both icons when the text gives up its space.
 	const minWidth = chromeIconSize + chromeMarkSize + 2*(chromeGap+chromeEdge)
@@ -615,6 +617,11 @@ func (a *App) chromeBranch() {
 			Expanded:   open,
 		}).
 		Pressed(ui.Look{}.Background(a.colors.Active))
+	if ahead > 0 || behind > 0 {
+		button = button.Tooltip(i18n.SharedFormat(a.language(), "desktop.branch.tracking", map[string]string{
+			"incoming": strconv.Itoa(behind), "outgoing": strconv.Itoa(ahead),
+		}))
+	}
 	if open {
 		button = button.Background(a.colors.Active)
 	} else {
@@ -623,6 +630,7 @@ func (a *App) chromeBranch() {
 	button.Children(func() {
 		ui.Icon(icons.GitBranch).Size(chromeIconSize, chromeIconSize).Shrink(0).Color(a.colors.Subtle)
 		ui.Text(name).Color(a.colors.Subtle).LineHeight(chromeLineHeight).MinWidth(0).Ellipsis().EllipsisTooltip(true)
+		a.drawBranchTracking(ahead, behind, false)
 		ui.Icon(icons.ChevronDown).Size(chromeMarkSize, chromeMarkSize).Shrink(0).Color(a.colors.Subtle)
 	})
 	clicked := button.Clicked()

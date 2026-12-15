@@ -795,6 +795,7 @@
     "desktop.branch.renameTitle": "重命名分支",
     "desktop.branch.renamed": "分支已重命名为“{name}”",
     "desktop.branch.repositoryPanel": "{repository}，位于 {branch}",
+    "desktop.branch.tracking": "传入提交：{incoming}，传出提交：{outgoing}",
     "desktop.branch.repositorySeparator": "、",
     "desktop.branch.revision": "标签或修订版本",
     "desktop.branch.revisionPrompt": "输入标签名、分支名、提交 Hash 或其他 Git 修订版本。",

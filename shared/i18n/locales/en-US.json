@@ -795,6 +795,7 @@
     "desktop.branch.renameTitle": "Rename Branch",
     "desktop.branch.renamed": "Renamed the branch to '{name}'",
     "desktop.branch.repositoryPanel": "{repository} on {branch}",
+    "desktop.branch.tracking": "Incoming commits: {incoming}, outgoing commits: {outgoing}",
     "desktop.branch.repositorySeparator": ", ",
     "desktop.branch.revision": "Tag or revision",
     "desktop.branch.revisionPrompt": "Enter a tag name, branch name, commit hash, or other Git revision.",

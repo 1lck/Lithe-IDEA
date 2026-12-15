@@ -379,6 +379,7 @@ func (a *App) drawWorkspaceBranchRepo(p *project, t i18n.BranchMessages, repo wo
 	b := &a.branch
 	open := b.repoOpen && a.branchRoot(p) == repo.root
 	branch := p.branchOf(repo.id)
+	ahead, behind := p.trackingOf(repo.id)
 	label := repo.name
 	if branch != "" {
 		label = i18n.SharedFormat(a.language(), "desktop.branch.repositoryPanel", map[string]string{"repository": repo.name, "branch": branch})
@@ -394,6 +395,7 @@ func (a *App) drawWorkspaceBranchRepo(p *project, t i18n.BranchMessages, repo wo
 	row.Children(func() {
 		a.drawRepositorySwatch(p, repo.id)
 		ui.Text(repo.name).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().Shrink(1)
+		a.drawBranchTracking(ahead, behind, true)
 		ui.Spacer()
 		if branch != "" {
 			ui.Text(branch).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).LineHeight(chromeLineHeight).
@@ -628,17 +630,30 @@ func (a *App) drawBranchFolder(key, name string, depth int, open bool) bool {
 	return row.Clicked()
 }
 
-// branchTracking words how far the local branch r and its upstream are apart, as the log's
-// reference pane does: "↑ahead ↓behind", empty when they are level or r tracks nothing.
-func branchTracking(r core.GitReference) string {
-	tracking := ""
-	if r.Ahead > 0 {
-		tracking = "↑" + strconv.Itoa(r.Ahead)
+// drawBranchTracking declares how far a branch and its upstream are apart as IDEA's branch popup
+// marks it: an incoming arrow for the behind commits to pull, then an outgoing arrow for the ahead
+// commits to push, each only when there are any. counts adds the number after each arrow; the title
+// bar leaves them out and names them in its tip.
+func (a *App) drawBranchTracking(ahead, behind int, counts bool) {
+	a.drawTrackingMark(icons.ArrowDownLeft, a.colors.Accent, behind, counts)
+	a.drawTrackingMark(icons.ArrowUpRight, a.colors.Success, ahead, counts)
+}
+
+// drawTrackingMark declares one arrow of drawBranchTracking in color, followed by n when counts is
+// set, and nothing when n is zero.
+func (a *App) drawTrackingMark(icon gfx.Icon, color gfx.Color, n int, counts bool) {
+	if n <= 0 {
+		return
 	}
-	if r.Behind > 0 {
-		tracking = strings.TrimSpace(tracking + " ↓" + strconv.Itoa(r.Behind))
+	if !counts {
+		ui.Icon(icon).Size(chromeMarkSize, chromeMarkSize).Shrink(0).Color(color)
+		return
 	}
-	return tracking
+	// The number keeps close to its arrow, closer than the row spaces its parts.
+	ui.Row().Items(ui.Center).Shrink(0).Children(func() {
+		ui.Icon(icon).Size(chromeMarkSize, chromeMarkSize).Shrink(0).Color(color)
+		ui.Text(strconv.Itoa(n)).FontSize(a.theme.Metrics.FontSizeS).Color(color).LineHeight(chromeLineHeight).Shrink(0)
+	})
 }
 
 // drawBranchRow declares the row of reference r in section key at depth, named label: its
@@ -672,9 +687,7 @@ func (a *App) drawBranchRow(p *project, section string, r core.GitReference, lab
 	row.Children(func() {
 		ui.Icon(icon).Size(chromeIconSize, chromeIconSize).Shrink(0).Color(referenceColor(kind, a.colors.Dark))
 		ui.Text(label).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().Shrink(1)
-		if tracking := branchTracking(r); tracking != "" {
-			ui.Text(tracking).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).LineHeight(chromeLineHeight).Shrink(0)
-		}
+		a.drawBranchTracking(r.Ahead, r.Behind, true)
 		ui.Spacer()
 		if r.UpstreamShortName != "" {
 			ui.Text(r.UpstreamShortName).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).LineHeight(chromeLineHeight).
