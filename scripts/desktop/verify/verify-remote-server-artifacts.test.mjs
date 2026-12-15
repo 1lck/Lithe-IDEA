@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
+  DEFAULT_STAGE_DIR,
   MANIFEST_FILE,
   PREAMBLE,
   SERVER_BINARY,
@@ -16,6 +17,7 @@ import {
   formatSummaryMarkdown,
   inspectElf,
   manifestProblems,
+  parseArguments,
   readPinnedCoreRevision,
   stdioHello,
   verifyArtifacts,
@@ -243,7 +245,7 @@ test("the protocol reader skips noise before the preamble and reassembles split 
 
 test("staged artifacts pass and a changed executable fails the hash check", { timeout: TEST_TIMEOUT_MS }, async () => {
   await withStage(staticTargets(), async ({ root, runner }) => {
-    const passed = await verifyArtifacts({ stageDir: root, smoke: [X86_64, AARCH64], pinnedRevision: "a".repeat(40), runnerFor: runner("good") });
+    const passed = await verifyArtifacts({ stageDir: root, smoke: [X86_64, AARCH64], expectedRevision: "a".repeat(40), runnerFor: runner("good") });
     assert.deepEqual(passed.problems, []);
     assert.deepEqual(passed.results.map((result) => result.smoke), ["passed (fixture good, protocol 1)", "passed (fixture good, protocol 1)"]);
     assert.match(formatSummaryMarkdown(passed), /\| `aarch64-unknown-linux-musl` \| \d[\d,]* B \(0\.00 MiB\) \|/);
@@ -269,7 +271,7 @@ test("a missing smoke runner fails only when the smoke test is required", { time
 test("no smoke test runs when none is asked for, and the files are still checked", { timeout: TEST_TIMEOUT_MS }, async () => {
   await withStage(staticTargets(), async ({ root, runner }) => {
     const runnerFor = () => assert.fail("no target should be run");
-    const none = await verifyArtifacts({ stageDir: root, runnerFor, smoke: [], pinnedRevision: "a".repeat(40) });
+    const none = await verifyArtifacts({ stageDir: root, runnerFor, smoke: [], expectedRevision: "a".repeat(40) });
     assert.deepEqual(none.problems, []);
     assert.deepEqual(none.results.map((result) => result.smoke), ["not run here", "not run here"]);
 
@@ -298,16 +300,63 @@ test("only the named targets must pass the smoke test, and another architecture 
   });
 });
 
-test("artifacts from a core override fail when the pin is required", { timeout: TEST_TIMEOUT_MS }, async () => {
+test("artifacts from a core override fail when a revision is required", { timeout: TEST_TIMEOUT_MS }, async () => {
   await withStage(staticTargets(), async ({ root }) => {
     const runnerFor = () => ({ skipped: "not needed" });
-    const pinned = await verifyArtifacts({ stageDir: root, runnerFor, pinnedRevision: "b".repeat(40) });
-    assert.match(pinned.problems.join("\n"), /not a clean checkout of the pinned b{40}/);
+    const pinned = await verifyArtifacts({ stageDir: root, runnerFor, expectedRevision: "b".repeat(40) });
+    assert.match(pinned.problems.join("\n"), /come from a LITHE_CORE_RUST_DIR override of a{40}, not the managed Core checkout/);
   }, { coreSource: "override" });
+});
+
+test("artifacts from another core revision fail when a revision is required", { timeout: TEST_TIMEOUT_MS }, async () => {
+  await withStage(staticTargets(), async ({ root }) => {
+    const runnerFor = () => ({ skipped: "not needed" });
+    // The manifest is from a clean checkout of aaaaaa…, as a run that followed the latest Core main
+    // records it, while the caller resolved bbbbbb….
+    const other = await verifyArtifacts({ stageDir: root, runnerFor, expectedRevision: "b".repeat(40) });
+    assert.match(other.problems.join("\n"), /come from a clean checkout of a{40}, but a clean checkout of b{40} is required/);
+    const dirty = await verifyArtifacts({ stageDir: root, runnerFor, expectedRevision: "a".repeat(40) });
+    assert.deepEqual(dirty.problems, []);
+  });
+});
+
+test("artifacts from a dirty managed checkout fail when a revision is required", { timeout: TEST_TIMEOUT_MS }, async () => {
+  await withStage(staticTargets(), async ({ root }) => {
+    const runnerFor = () => ({ skipped: "not needed" });
+    const dirty = await verifyArtifacts({ stageDir: root, runnerFor, expectedRevision: "a".repeat(40) });
+    assert.match(dirty.problems.join("\n"), /come from a dirty checkout of a{40}, but a clean checkout of a{40} is required/);
+  }, { coreWorktree: "dirty" });
 });
 
 test("the pinned core revision is read from build-desktop-core.sh", async () => {
   assert.match(await readPinnedCoreRevision(), /^[0-9a-f]{40}$/);
+});
+
+test("--require-revision names the returned core revision instead of the pin", async () => {
+  const revision = "b".repeat(40);
+  assert.deepEqual(parseArguments(["--require-revision", revision, "--smoke", "all"]), {
+    stageDir: DEFAULT_STAGE_DIR,
+    smoke: [X86_64, AARCH64],
+    requireRevision: revision,
+  });
+  // A workflow that followed the latest Core main passes the commit it built, not the pin.
+  assert.notEqual(parseArguments(["--require-revision", revision]).requireRevision, await readPinnedCoreRevision());
+  assert.deepEqual(parseArguments(["--require-pinned"]).requireRevision, true);
+  assert.deepEqual(parseArguments(["--smoke", "none"]), { stageDir: DEFAULT_STAGE_DIR, smoke: [], requireRevision: null });
+});
+
+test("a command line with an unusable revision or two of them is refused", () => {
+  for (const argv of [
+    ["--require-revision", "main"],
+    ["--require-revision", "A".repeat(40)],
+    ["--require-revision"],
+    ["--require-revision", "b".repeat(40), "--require-pinned"],
+    ["--require-pinned", "--require-revision", "b".repeat(40)],
+    ["--unknown"],
+  ]) {
+    const parsed = parseArguments(argv);
+    assert.equal(typeof parsed.error, "string", `${argv.join(" ")} should be refused`);
+  }
 });
 
 test("a server that is not installed fails the handshake with its exit and output", { timeout: TEST_TIMEOUT_MS }, async () => {

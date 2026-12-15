@@ -281,4 +281,59 @@ for arg in "$@"; do case "$arg" in native-static-libs=*) printf '%s\n' "$libs" >
 	if got := strings.TrimSpace(runGit(t, checkout, "rev-parse", "HEAD")); got != newer {
 		t.Fatalf("LITHE_CORE_REVISION checked out %q, want %q", got, newer)
 	}
+
+	// A routine build now switches commits whenever upstream main advances, so the managed
+	// checkout is a developer's working copy of Core as well: an update that would discard local
+	// work must stop the build instead of forcing the switch. Advance main again, then hold a
+	// tracked edit and afterwards an untracked file the new commit tracks.
+	write(filepath.Join(source, "rust/Cargo.toml"), "[workspace]\n# third commit\n", 0o600)
+	write(filepath.Join(source, "rust/local-only.txt"), "tracked by the newer revision\n", 0o600)
+	runGit(t, source, "add", "rust/Cargo.toml", "rust/local-only.txt")
+	runGit(t, source, "commit", "-m", "third")
+	third := strings.TrimSpace(runGit(t, source, "rev-parse", "HEAD"))
+	if third == newer {
+		t.Fatal("failed to create a third commit on origin/main")
+	}
+	write(filepath.Join(checkout, "rust/Cargo.toml"), "uncommitted edit\n", 0o600)
+	output, err = runBuild()
+	if err == nil {
+		t.Fatalf("an uncommitted edit was discarded by an automatic update: %s", output)
+	}
+	if !strings.Contains(string(output), "has local changes") {
+		t.Fatalf("the update did not explain why it stopped: %s", output)
+	}
+	if content, err := os.ReadFile(filepath.Join(checkout, "rust/Cargo.toml")); err != nil || string(content) != "uncommitted edit\n" {
+		t.Fatalf("the tracked edit did not survive the refused update: %q, %v", content, err)
+	}
+	if got := strings.TrimSpace(runGit(t, checkout, "rev-parse", "HEAD")); got != newer {
+		t.Fatalf("the refused update moved HEAD to %q, want %q", got, newer)
+	}
+	runGit(t, checkout, "checkout", "--", "rust/Cargo.toml")
+
+	localOnly := filepath.Join(checkout, "rust/local-only.txt")
+	write(localOnly, "keep this untracked file\n", 0o600)
+	output, err = runBuild()
+	if err == nil {
+		t.Fatalf("an untracked file was overwritten by an automatic update: %s", output)
+	}
+	if !strings.Contains(string(output), "has local changes") {
+		t.Fatalf("the update did not explain why it stopped: %s", output)
+	}
+	if content, err := os.ReadFile(localOnly); err != nil || string(content) != "keep this untracked file\n" {
+		t.Fatalf("the untracked file did not survive the refused update: %q, %v", content, err)
+	}
+	if got := strings.TrimSpace(runGit(t, checkout, "rev-parse", "HEAD")); got != newer {
+		t.Fatalf("the refused update moved HEAD to %q, want %q", got, newer)
+	}
+	// Removing the file lets the update onto the third commit.
+	if err := os.Remove(localOnly); err != nil {
+		t.Fatal(err)
+	}
+	output, err = runBuild()
+	if err != nil {
+		t.Fatalf("building after removing the untracked file: %v\n%s", err, output)
+	}
+	if got := strings.TrimSpace(runGit(t, checkout, "rev-parse", "HEAD")); got != third {
+		t.Fatalf("the update checked out %q, want the latest %q", got, third)
+	}
 }

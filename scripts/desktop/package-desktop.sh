@@ -222,17 +222,27 @@ fi
 # The remote workspace server is embedded under the lithe_bundled_remote_server build tag: the
 # manifest of build-remote-server.sh, and each build it lists as <target>.bin. The client checks
 # every build against that manifest before Core uploads it to a host (#2231, S17), so both must be
-# part of the signed executable. A stage that CI passes must come from a clean checkout of the
-# pinned core; a local one is built here from the core this package links.
+# part of the signed executable. A stage that CI passes must come from a clean checkout of the core
+# this package links, so the server and the client it is embedded in carry one Core revision; a
+# local one is built here from that same core, so nothing is required of it.
+SERVER_REVISION_ARGS=()
 if [[ -n "${LITHE_REMOTE_SERVER_STAGE:-}" ]]; then
     SERVER_STAGE="$(cd "$LITHE_REMOTE_SERVER_STAGE" && pwd -P)"
-    SERVER_PINNED=(--require-pinned)
+    # The stage the helper comes from records the revision this package links, which follows the
+    # latest Core main unless the run pins one (build-desktop-core.sh). Requiring the pin here would
+    # reject the server builds of a run that followed it.
+    SERVER_CORE_REVISION="$(sed -n 's/^core-revision=\([0-9a-f]\{40\}\)$/\1/p' "$HELPER_STAGE/identity.txt" 2>/dev/null || true)"
+    if [[ -n "$SERVER_CORE_REVISION" ]]; then
+        SERVER_REVISION_ARGS=(--require-revision "$SERVER_CORE_REVISION")
+    else
+        # A stage with no identity to read, such as one an interrupted run left, must prove the pin.
+        SERVER_REVISION_ARGS=(--require-pinned)
+    fi
 else
     SERVER_STAGE="$("$ROOT_DIR/scripts/desktop/build-remote-server.sh")"
-    SERVER_PINNED=()
 fi
 node "$ROOT_DIR/scripts/desktop/verify/verify-remote-server-artifacts.mjs" --stage "$SERVER_STAGE" \
-    "${SERVER_PINNED[@]+"${SERVER_PINNED[@]}"}"
+    "${SERVER_REVISION_ARGS[@]+"${SERVER_REVISION_ARGS[@]}"}"
 
 DESKTOP="$ROOT_DIR/desktop"
 if [[ -n "$SANDBOX_VERSION" ]]; then

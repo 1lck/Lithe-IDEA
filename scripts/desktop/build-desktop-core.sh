@@ -697,13 +697,35 @@ else
         mkdir -p "$(dirname "$CORE_DIR")"
         git clone --filter=blob:none --no-checkout "$PINNED_CORE_REPOSITORY" "$CORE_DIR" >&2
     fi
-    if [[ "$(git -C "$CORE_DIR" rev-parse HEAD 2>/dev/null || true)" != "$TARGET_CORE_REVISION" ]]; then
+    CURRENT_CORE_REVISION="$(git -C "$CORE_DIR" rev-parse HEAD 2>/dev/null || true)"
+    # A fresh --no-checkout clone has no index, so a status there would report every tracked file
+    # as deleted: only a checkout with an index can hold the developer's local work.
+    CORE_HAS_INDEX="no"
+    if [[ -e "$CORE_DIR/.git/index" ]]; then
+        CORE_HAS_INDEX="yes"
+    fi
+    if [[ "$CURRENT_CORE_REVISION" != "$TARGET_CORE_REVISION" ]]; then
+        # The checkout is a working copy of Core as well: a plain build now follows upstream main,
+        # so it switches commits whenever main advances, and a forced checkout would throw away
+        # uncommitted edits and the untracked files that block the switch. Never force it; stop
+        # instead and let the developer decide what to keep.
+        if [[ "$CORE_HAS_INDEX" == "yes" ]]; then
+            if [[ -n "$(git -C "$CORE_DIR" status --porcelain --untracked-files=normal 2>/dev/null || true)" ]]; then
+                printf 'The managed Lithe-core-rust checkout at %s has local changes.\n' "$CORE_DIR" >&2
+                printf 'Switching it from %s to %s would discard them, so this build stops instead.\n' \
+                    "$CURRENT_CORE_REVISION" "$TARGET_CORE_REVISION" >&2
+                printf 'Commit or stash them (git -C %s stash --include-untracked), or remove them, then run the build again.\n' \
+                    "$CORE_DIR" >&2
+                printf 'To build from a Core checkout of your own without touching this one, set LITHE_CORE_RUST_DIR to it.\n' >&2
+                exit 1
+            fi
+        fi
         git -C "$CORE_DIR" fetch --filter=blob:none origin "$TARGET_CORE_REVISION" >&2
-        git -C "$CORE_DIR" checkout --detach --force "$TARGET_CORE_REVISION" >&2
-    elif [[ ! -e "$CORE_DIR/.git/index" ]]; then
-        # A fresh --no-checkout clone can already point at the target without
-        # having any worktree files. Do not force: untracked user files must
-        # prevent checkout rather than being overwritten.
+    fi
+    if [[ "$CURRENT_CORE_REVISION" != "$TARGET_CORE_REVISION" || "$CORE_HAS_INDEX" == "no" ]]; then
+        # A fresh --no-checkout clone can already point at the target without having any worktree
+        # files. Do not force: untracked user files must prevent checkout rather than being
+        # overwritten.
         git -C "$CORE_DIR" checkout --detach "$TARGET_CORE_REVISION" >&2
     fi
 fi
