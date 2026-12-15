@@ -111,6 +111,20 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.toolDownloads.locationProject",
+      "description": "Tool installation: A folder inside an open project cannot hold a tool installation. Choose a folder outside the project, or Managed with the plugin.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolDownloads.locationInstalledPackage",
+      "description": "Tool installation: Lithe's own installation folder cannot hold a tool installation. Choose a folder outside it, or Managed with the plugin.",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -129,7 +143,9 @@
       "desktop.toolDownloads.locationPlaceholder": "Choose or enter an installation folder",
       "desktop.toolDownloads.locationOptions": "Location choices",
       "desktop.toolDownloads.locationHelp": "Required. Managed with the plugin installs into the plugin's data folder and is removed with the plugin. A folder you enter must be new or empty; after the download it is added to the choices and selected, and Apply keeps it.",
-      "desktop.toolDownloads.locationInvalid": "Enter an absolute path, or choose Managed with the plugin."
+      "desktop.toolDownloads.locationInvalid": "Enter an absolute path, or choose Managed with the plugin.",
+      "desktop.toolDownloads.locationProject": "A folder inside an open project cannot hold a tool installation. Choose a folder outside the project, or Managed with the plugin.",
+      "desktop.toolDownloads.locationInstalledPackage": "Lithe's own installation folder cannot hold a tool installation. Choose a folder outside it, or Managed with the plugin."
     },
     "zh-CN": {
       "desktop.toolDownloads.open": "下载 {tool}…",
@@ -146,7 +162,9 @@
       "desktop.toolDownloads.locationPlaceholder": "选择或输入安装目录",
       "desktop.toolDownloads.locationOptions": "位置选项",
       "desktop.toolDownloads.locationHelp": "必填。“随插件管理”安装在插件数据目录，卸载插件时一并删除。自己填写的目录须不存在或为空，下载完成后加入候选并选中，点击“应用”后保存。",
-      "desktop.toolDownloads.locationInvalid": "请填写绝对路径，或选择“随插件管理”。"
+      "desktop.toolDownloads.locationInvalid": "请填写绝对路径，或选择“随插件管理”。",
+      "desktop.toolDownloads.locationProject": "打开的项目的目录不能存放工具安装，请选择项目以外的目录，或选择“随插件管理”。",
+      "desktop.toolDownloads.locationInstalledPackage": "Lithe 自身的安装目录不能存放工具安装，请选择该目录以外的位置，或选择“随插件管理”。"
     }
   }
 }

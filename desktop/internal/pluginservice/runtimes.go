@@ -513,6 +513,12 @@ func orderedToolDownloads(plan core.ManagedRuntimePlan) []core.ToolDownload {
 	return ordered
 }
 
+// ErrTargetInWorkspace reports a download destination inside a workspace open in any workbench
+// sharing this plugin state. Core never selects an installation that is workspace code, so such
+// a destination would download and extract the archive only to fail its version check; it is
+// refused before the download starts instead.
+var ErrTargetInWorkspace = errors.New("installation directory cannot be inside an open project")
+
 // Never use URLs or layouts from view state. Rebind approval to the current
 // enabled manifest, then validate the exact staged executable before publication.
 func (s *Service) installToolDownload(ctx context.Context, manifest json.RawMessage, choice toolchain.Download, progress func(pluginruntime.Progress)) error {
@@ -521,6 +527,16 @@ func (s *Service) installToolDownload(ctx context.Context, manifest json.RawMess
 	})
 	if !ok {
 		return ErrAssembly
+	}
+	// A folder the user chose inside an open project holds project code once published, which
+	// Core refuses as an installation whatever the project's trust. Refuse it here, where the
+	// open workspaces are known, so nothing is downloaded or written into the project.
+	if choice.Target != "" {
+		for _, root := range s.Contexts.workspaceRoots() {
+			if pluginruntime.InsideDir(root, choice.Target) {
+				return ErrTargetInWorkspace
+			}
+		}
 	}
 	platform := ArchivePlatform()
 	dependency, err := kernel.ConfirmToolDownload(ctx, manifest, platform, choice.Approval, nil)
