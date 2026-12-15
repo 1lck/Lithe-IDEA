@@ -13,6 +13,12 @@ import (
 type memoryBackend struct {
 	items   map[string]string
 	setFail error
+	// deleteFail is returned by Delete from the deleteAt-th call on, as a secret store that
+	// starts refusing part way through a cleanup; deleteAt 0 refuses the first one. The calls
+	// before it stayed deleted.
+	deleteFail error
+	deleteAt   int
+	deletes    int
 }
 
 func (m *memoryBackend) Get(service, account string) (string, error) {
@@ -31,6 +37,12 @@ func (m *memoryBackend) Set(service, account, secret string) error {
 }
 
 func (m *memoryBackend) Delete(service, account string) error {
+	if m.deleteFail != nil {
+		m.deletes++
+		if m.deleteAt <= 1 || m.deletes >= m.deleteAt {
+			return m.deleteFail
+		}
+	}
 	if _, ok := m.items[service+"|"+account]; !ok {
 		return ErrNotFound
 	}

@@ -76,6 +76,9 @@ mkdir -p "$stage/include" "$stage/lib" "$stage/bin"
 : > "$stage/native-static-libs.txt"
 printf 'lithe-mcp for %s\\n' "$target" > "$stage/bin/$helper"
 chmod +x "$stage/bin/$helper"
+if [[ -n "\${FIXTURE_CORE_REVISION:-}" ]]; then
+    printf 'core-revision=%s\\n' "\$FIXTURE_CORE_REVISION" > "$stage/identity.txt"
+fi
 printf '%s\\n' "$stage"
 `;
 
@@ -149,8 +152,11 @@ async function withFixture(host, body) {
       FIXTURE_GOOS: host.goos,
       FIXTURE_GOARCH: host.goarch,
       FIXTURE_RUST_HOST: host.rustHost,
+      // What the staged Core records, and what writeServerStage's manifest names as coreRevision.
+      FIXTURE_CORE_REVISION: '0123456789abcdef0123456789abcdef01234567',
     };
     for (const name of ['GOOS', 'GOARCH', 'LITHE_CORE_TARGET', 'LITHE_CORE_RUST_DIR', 'LITHE_DESKTOP_CORE_PROFILE',
+      'LITHE_CORE_REVISION', 'LITHE_CORE_PIN', 'LITHE_CORE_BRANCH',
       'CGO_CFLAGS', 'CGO_LDFLAGS', 'MACOSX_DEPLOYMENT_TARGET', 'MAKEFLAGS', 'MFLAGS', 'MAKELEVEL',
       'LITHE_BUILD_TIME', 'LITHE_BUILD_COMMIT', 'LITHE_UPDATE_PUBLIC_KEYS', 'LITHE_REMOTE_SERVER_STAGE']) {
       delete env[name];
@@ -333,15 +339,29 @@ test('a local package builds the remote server and embeds every build of its man
   });
 });
 
-test('a release package embeds the stage CI built, checked against the pinned core', { timeout: 90000 }, async () => {
+test('a release package embeds the stage CI built, checked against the core it links', { timeout: 90000 }, async () => {
   await withFixture({ goos: 'darwin', goarch: 'arm64', rustHost: 'aarch64-apple-darwin' }, async ({ root, run }) => {
     const stage = path.join(root, 'remote-stage/downloaded by CI');
     await writeServerStage(stage, 'CI');
     await run('bash', ['scripts/desktop/package-desktop.sh', '--stable', '--no-sign'], { LITHE_REMOTE_SERVER_STAGE: stage });
     await assert.rejects(readFile(path.join(root, 'remote-server-builds.txt')), { code: 'ENOENT' });
-    assert.deepEqual(await verifyRuns(root), [['--stage', stage, '--require-pinned']]);
+    // The revision the staged Core records, which is the commit the run resolved and built the
+    // server from, not necessarily the pin of build-desktop-core.sh.
+    assert.deepEqual(await verifyRuns(root), [['--stage', stage, '--require-revision', '0123456789abcdef0123456789abcdef01234567']]);
     await assertEmbedsStage(root, stage);
     assert.deepEqual(await generatedFiles(root), []);
+  });
+});
+
+test('a stage with no core identity is checked against the pin', { timeout: 90000 }, async () => {
+  await withFixture({ goos: 'linux', goarch: 'amd64', rustHost: 'x86_64-unknown-linux-gnu' }, async ({ root, run }) => {
+    const stage = path.join(root, 'remote-stage/downloaded by CI');
+    await writeServerStage(stage, 'CI');
+    await run('bash', ['scripts/desktop/package-desktop.sh', '--stable', '--no-sign'], {
+      LITHE_REMOTE_SERVER_STAGE: stage,
+      FIXTURE_CORE_REVISION: '',
+    });
+    assert.deepEqual(await verifyRuns(root), [['--stage', stage, '--require-pinned']]);
   });
 });
 

@@ -128,6 +128,9 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		MarketplaceError: func(err error) {
 			a.operationFailedIn(context.Background(), "plugin_marketplace", err)
 		},
+		MarketplaceReady: func() {
+			a.emitIn(context.Background(), core.LevelInfo, "plugin.marketplace.ready", nil)
+		},
 		MarketplaceRejected: func(_ int) {
 			a.operationRejectedIn(context.Background(), "plugin_marketplace", "invalid_index_entries")
 		},

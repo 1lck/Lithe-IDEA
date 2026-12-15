@@ -556,6 +556,16 @@
       "platforms": ["desktop"]
     },
     {
+      "id": "desktop.aiWindow.globalProviders.problem.keyTooLarge",
+      "description": "Validation error when the pasted API key is larger than the secret store can hold",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.problem.endpointRequired",
+      "description": "Validation error when testing a model whose protocol has no endpoint of its own",
+      "platforms": ["desktop"]
+    },
+    {
       "id": "desktop.aiWindow.globalProviders.probe.unauthorized",
       "description": "Short probe failure label for HTTP 401/403",
       "platforms": ["desktop"]
@@ -876,6 +886,8 @@
       "desktop.aiWindow.globalProviders.problem.idInvalid": "ID must use 1–128 ASCII letters, digits, -, _ or .",
       "desktop.aiWindow.globalProviders.problem.duplicateId": "Another provider already uses that ID.",
       "desktop.aiWindow.globalProviders.problem.modelRequired": "Select at least one model or enter a trial model first.",
+      "desktop.aiWindow.globalProviders.problem.keyTooLarge": "The API key is longer than Lithe can store. Paste the key the provider issued.",
+      "desktop.aiWindow.globalProviders.problem.endpointRequired": "Enter the endpoint for this model's protocol before testing it.",
       "desktop.aiWindow.globalProviders.probe.unauthorized": "Unauthorized",
       "desktop.aiWindow.globalProviders.probe.notFound": "Not found",
       "desktop.aiWindow.globalProviders.probe.rateLimited": "Rate limited",
@@ -1028,6 +1040,8 @@
       "desktop.aiWindow.globalProviders.problem.idInvalid": "ID 须为 1–128 字节的 ASCII 字母、数字、-、_ 或 .。",
       "desktop.aiWindow.globalProviders.problem.duplicateId": "已有其他供应商使用此 ID。",
       "desktop.aiWindow.globalProviders.problem.modelRequired": "请先勾选至少一个模型或填写试用模型。",
+      "desktop.aiWindow.globalProviders.problem.keyTooLarge": "API 密钥过长，无法保存。请粘贴供应商提供的密钥。",
+      "desktop.aiWindow.globalProviders.problem.endpointRequired": "请先填写该模型所用协议的接口地址，再测试。",
       "desktop.aiWindow.globalProviders.probe.unauthorized": "认证失败",
       "desktop.aiWindow.globalProviders.probe.notFound": "未找到接口",
       "desktop.aiWindow.globalProviders.probe.rateLimited": "请求限流",

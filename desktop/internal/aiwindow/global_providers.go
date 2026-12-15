@@ -9,6 +9,7 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"maps"
 	"net/url"
 	"os"
 	"slices"
@@ -472,8 +473,7 @@ func (m *Model) saveGlobalProviderDialog() {
 	}
 
 	// Build accounts list and key updates.
-	type keyWrite struct{ accountID, secret string }
-	var keyWrites []keyWrite
+	var keyWrites []globalProviderKeyWrite
 	var keyDeletes []string
 	var accounts []agents.GlobalAccount
 	activeAccount := d.activeAccount
@@ -482,7 +482,7 @@ func (m *Model) saveGlobalProviderDialog() {
 		if key := strings.TrimSpace(d.newKey); key != "" {
 			accounts = append(accounts, agents.GlobalAccount{ID: "primary"})
 			activeAccount = "primary"
-			keyWrites = append(keyWrites, keyWrite{accountID: "primary", secret: key})
+			keyWrites = append(keyWrites, globalProviderKeyWrite{accountID: "primary", secret: key})
 		}
 	} else {
 		for _, acct := range d.accounts {
@@ -499,7 +499,7 @@ func (m *Model) saveGlobalProviderDialog() {
 			})
 			if acct.dirty {
 				if s := strings.TrimSpace(acct.secret); s != "" {
-					keyWrites = append(keyWrites, keyWrite{accountID: acct.id, secret: s})
+					keyWrites = append(keyWrites, globalProviderKeyWrite{accountID: acct.id, secret: s})
 				}
 			}
 		}
@@ -542,46 +542,90 @@ func (m *Model) saveGlobalProviderDialog() {
 		Models:        models,
 	}
 
+	// The store refuses a key it cannot hold, and the provider is saved in Core before the keys
+	// are written: checking every pending key first means a refused one changes nothing at all.
+	for _, kw := range keyWrites {
+		if verr := credentials.ValidateProviderKeySecret(kw.secret); verr != nil {
+			d.problem = "desktop.aiWindow.globalProviders.problem.keyTooLarge"
+			return
+		}
+	}
+
 	d.problem = ""
 	d.saving = true
 	previousID := d.editingID
+	var previous *agents.GlobalProvider
+	if previousID != "" {
+		for i := range g.providers {
+			if g.providers[i].ID == previousID {
+				cp := g.providers[i]
+				previous = &cp
+				break
+			}
+		}
+	}
 	pendingIcon := slices.Clone(d.pendingIconBytes)
 	clearIcon := d.clearIcon
+	if len(pendingIcon) > 0 || clearIcon {
+		// Only setIcon may publish the file reference or remove the old file.
+		// Keep the committed icon until the key writes have succeeded.
+		provider.Icon = nil
+		if previous != nil {
+			provider.Icon = previous.Icon
+		}
+	}
 	keyStore := m.opts.ProviderKeys
 	m.record("aiWindow.globalProviders.save")
 
 	m.spawn(func() {
 		ctx, cancel := context.WithTimeout(userAction(m.ctx, "globalProviders.save"), callTimeout)
 		defer cancel()
+		if keyStore != nil {
+			release, err := keyStore.BeginEdit()
+			if err != nil {
+				m.post(func() {
+					g.edit.saving = false
+					g.edit.problem = m.recordGlobalFailure("aiProviders.save", err)
+				})
+				return
+			}
+			defer release()
+		}
 		list, err := src.SaveGlobalProvider(ctx, provider, previousID)
+		providerSaved := err == nil
+		var undoKeys func(context.Context) error
 		if err == nil && keyStore != nil {
-			if previousID != "" && previousID != id {
-				if rerr := keyStore.RenameProvider(ctx, previousID, id); rerr != nil {
-					err = rerr
-				}
-			}
-			if err == nil {
-				for _, delID := range keyDeletes {
-					if derr := keyStore.Delete(ctx, id, delID); derr != nil {
-						err = derr
-						break
-					}
-				}
-			}
-			if err == nil {
-				for _, kw := range keyWrites {
-					if werr := keyStore.Set(ctx, id, kw.accountID, kw.secret); werr != nil {
-						err = werr
-						break
-					}
-				}
-			}
+			undoKeys, err = saveGlobalProviderKeys(ctx, keyStore, id, previousID, keyWrites, keyDeletes)
 		}
 		if err == nil && (len(pendingIcon) > 0 || clearIcon) {
 			if updated, ierr := src.SetGlobalProviderIcon(ctx, id, pendingIcon); ierr != nil {
 				err = ierr
 			} else {
 				list = updated
+			}
+		}
+		if err != nil {
+			// A save that reports failure leaves the provider and every key as they were: the
+			// keys go back to the values they had, and the provider list to the entry the
+			// dialog opened.
+			// Preserve the user origin, not the failed operation's deadline.
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), callTimeout)
+			defer cancel()
+			if undoKeys != nil {
+				if uerr := undoKeys(ctx); uerr != nil {
+					err = errors.Join(err, uerr)
+				}
+			}
+			if providerSaved {
+				var rerr error
+				if previous != nil {
+					_, rerr = src.SaveGlobalProvider(ctx, *previous, id)
+				} else {
+					_, rerr = src.RemoveGlobalProvider(ctx, id)
+				}
+				if rerr != nil {
+					err = errors.Join(err, rerr)
+				}
 			}
 		}
 		m.post(func() {
@@ -598,6 +642,93 @@ func (m *Model) saveGlobalProviderDialog() {
 			m.loadGlobalProviders()
 		})
 	})
+}
+
+// globalProviderKeyWrite is one account secret the dialog's save writes to the key store.
+type globalProviderKeyWrite struct {
+	accountID string
+	secret    string
+}
+
+// saveGlobalProviderKeys writes the dialog's key changes — the provider's keys follow a renamed
+// ID, the accounts the user removed lose their secrets, and the accounts they typed get theirs —
+// and returns the function that puts the store back. Every value the save is about to change is
+// read first, so a write that fails part way through can restore each one.
+func saveGlobalProviderKeys(
+	ctx context.Context,
+	store *credentials.ProviderKeyStore,
+	id, previousID string,
+	writes []globalProviderKeyWrite,
+	deletes []string,
+) (func(context.Context) error, error) {
+	oldID := previousID
+	if oldID == "" {
+		oldID = id
+	}
+	moved := oldID != id
+	if !moved && len(writes) == 0 && len(deletes) == 0 {
+		return nil, nil
+	}
+
+	type savedSecret struct {
+		accountID string
+		secret    string
+		had       bool
+	}
+	accounts := make([]string, 0, len(writes)+len(deletes))
+	for _, kw := range writes {
+		accounts = append(accounts, kw.accountID)
+	}
+	for _, accountID := range deletes {
+		if !slices.Contains(accounts, accountID) {
+			accounts = append(accounts, accountID)
+		}
+	}
+	saved := make([]savedSecret, 0, len(accounts))
+	for _, accountID := range accounts {
+		secret, ok, err := store.Get(ctx, oldID, accountID)
+		if err != nil {
+			return nil, err
+		}
+		saved = append(saved, savedSecret{accountID: accountID, secret: secret, had: ok})
+	}
+	undo := func(ctx context.Context) error {
+		var failures []error
+		for _, entry := range saved {
+			var uerr error
+			if entry.had {
+				uerr = store.Set(ctx, id, entry.accountID, entry.secret)
+			} else {
+				uerr = store.Delete(ctx, id, entry.accountID)
+			}
+			if uerr != nil {
+				failures = append(failures, uerr)
+			}
+		}
+		if moved {
+			if rerr := store.RenameProvider(ctx, id, oldID); rerr != nil {
+				failures = append(failures, rerr)
+			}
+		}
+		return errors.Join(failures...)
+	}
+
+	if moved {
+		if rerr := store.RenameProvider(ctx, oldID, id); rerr != nil {
+			return undo, rerr
+		}
+	}
+	for _, kw := range writes {
+		if werr := store.Set(ctx, id, kw.accountID, kw.secret); werr != nil {
+			return undo, werr
+		}
+	}
+	for _, accountID := range deletes {
+		if derr := store.Delete(ctx, id, accountID); derr != nil {
+			return undo, derr
+		}
+	}
+	return undo, nil
 }
 
 func (m *Model) toggleGlobalProviderEnabled(id string, on bool) {
@@ -662,6 +793,17 @@ func (m *Model) confirmRemoveGlobalProvider() {
 	m.spawn(func() {
 		ctx, cancel := context.WithTimeout(userAction(m.ctx, "globalProviders.remove"), callTimeout)
 		defer cancel()
+		if keyStore != nil {
+			release, err := keyStore.BeginEdit()
+			if err != nil {
+				m.post(func() {
+					g.pending[id]--
+					g.notice = m.recordGlobalFailure("aiProviders.remove", err)
+				})
+				return
+			}
+			defer release()
+		}
 		list, err := src.RemoveGlobalProvider(ctx, id)
 		if err == nil && keyStore != nil {
 			if derr := keyStore.DeleteProvider(ctx, id); derr != nil {
@@ -897,6 +1039,12 @@ func (m *Model) resolveDialogKeys(ctx context.Context, d globalProviderDialog) m
 	return out
 }
 
+func (d globalProviderDialog) probeSnapshot() globalProviderDialog {
+	d.accounts = slices.Clone(d.accounts)
+	d.baseURLs = maps.Clone(d.baseURLs)
+	return d
+}
+
 // detectGlobalProviderProtocols probes all four base protocols from the edit modal.
 func (m *Model) detectGlobalProviderProtocols() {
 	d := &m.globalProviders.edit
@@ -929,8 +1077,7 @@ func (m *Model) detectGlobalProviderProtocols() {
 	d.probeSeq++
 	seq := d.probeSeq
 	d.detecting, d.detectErr, d.problem = true, "", ""
-	snap := *d
-	snap.accounts = slices.Clone(d.accounts)
+	snap := d.probeSnapshot()
 	kernel := m.opts.ProbeKernel
 	m.record("aiWindow.globalProviders.detect")
 
@@ -939,6 +1086,11 @@ func (m *Model) detectGlobalProviderProtocols() {
 		defer cancel()
 		keys := m.resolveDialogKeys(ctx, snap)
 		rows, err := ai.DetectProtocols(ctx, kernel, baseURL, endpoints, trial, func(proto string) string {
+			// A protocol without an endpoint of its own is probed against the active tab's
+			// endpoint, which may belong to another operator: its key stays out of that probe.
+			if globalModelEndpoint(snap.baseURLs, snap.protocol, proto) == "" {
+				return ""
+			}
 			return keys[proto]
 		}, snap.skipTLSVerify)
 		m.post(func() {
@@ -993,8 +1145,7 @@ func (m *Model) fetchGlobalProviderModels() {
 	d.probeSeq++
 	seq := d.probeSeq
 	d.fetchingModels, d.problem = true, ""
-	snap := *d
-	snap.accounts = slices.Clone(d.accounts)
+	snap := d.probeSnapshot()
 	kernel := m.opts.ProbeKernel
 	m.record("aiWindow.globalProviders.fetchModels")
 
@@ -1039,6 +1190,25 @@ func (m *Model) fetchGlobalProviderModels() {
 	})
 }
 
+// globalModelEndpoint is the endpoint a model of modelProtocol is probed against: its own
+// protocol's endpoint, or the active tab's when it speaks that tab's protocol. It is empty when
+// the model speaks another protocol whose endpoint the user cleared; such a model must not fall
+// back to the active tab's endpoint, since that host may be another operator's and would receive
+// a key that was typed for this protocol's service.
+func globalModelEndpoint(baseURLs map[string]string, activeProtocol, modelProtocol string) string {
+	proto := modelProtocol
+	if proto == "" {
+		proto = activeProtocol
+	}
+	if ep := strings.TrimSpace(baseURLs[proto]); ep != "" {
+		return ep
+	}
+	if proto == activeProtocol {
+		return strings.TrimSpace(baseURLs[activeProtocol])
+	}
+	return ""
+}
+
 // testGlobalProviderModels tests each selected model (or the trial model) one by one.
 func (m *Model) testGlobalProviderModels(selectedOnly bool) {
 	d := &m.globalProviders.edit
@@ -1065,18 +1235,22 @@ func (m *Model) testGlobalProviderModels(selectedOnly bool) {
 		d.problem = "desktop.aiWindow.globalProviders.problem.modelRequired"
 		return
 	}
+	// Every model is tested against its own protocol's endpoint: one of another protocol than
+	// the active tab whose endpoint the user cleared is refused here, before any key leaves,
+	// rather than sent to the active tab's endpoint and whatever operator runs it.
+	for _, mod := range targets {
+		if globalModelEndpoint(d.baseURLs, d.protocol, mod.Protocol) == "" {
+			d.problem = "desktop.aiWindow.globalProviders.problem.endpointRequired"
+			return
+		}
+	}
 	d.probeSeq++
 	seq := d.probeSeq
 	d.testingModels, d.problem, d.modelsSummary = true, "", ""
 	if d.modelResults == nil {
 		d.modelResults = map[string]ai.ProbeOutcome{}
 	}
-	snap := *d
-	snap.accounts = slices.Clone(d.accounts)
-	snap.baseURLs = map[string]string{}
-	for k, v := range d.baseURLs {
-		snap.baseURLs[k] = v
-	}
+	snap := d.probeSnapshot()
 	kernel := m.opts.ProbeKernel
 	m.record("aiWindow.globalProviders.testModels")
 
@@ -1094,9 +1268,12 @@ func (m *Model) testGlobalProviderModels(selectedOnly bool) {
 			if proto == "" {
 				proto = snap.protocol
 			}
-			ep := strings.TrimSpace(snap.baseURLs[proto])
+			ep := globalModelEndpoint(snap.baseURLs, snap.protocol, mod.Protocol)
 			if ep == "" {
-				ep = baseURL
+				// The check before the probe only let models with an endpoint of their own
+				// through, so this model cannot be tested.
+				results[mod.ID] = ai.ProbeOutcome{Category: "noEndpoint"}
+				continue
 			}
 			outcome, err := ai.TestProviderModel(ctx, kernel, proto, ep, mod.ID, keys[proto], snap.skipTLSVerify)
 			if err != nil {

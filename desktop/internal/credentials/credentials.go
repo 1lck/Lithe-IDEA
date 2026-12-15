@@ -1,8 +1,10 @@
 // Package credentials keeps plugin secrets in the platform secret store.
 //
 // Core owns the rules of the plugin contract (key alphabet, size limits,
-// permissions); this package only does the I/O. It never logs a key or a secret
-// and never writes either to a plain file.
+// permissions); this package only does the I/O. It never logs a key or a secret,
+// and of the installation it writes none to a file: a sandbox preview is the one
+// run that keeps secrets on disk, inside the profile directory that is itself
+// deleted at the next fresh start (profile.go).
 //
 // Each plugin gets a secret-store service of its own, so one query removes
 // everything a plugin stored and no key a plugin chooses can reach another
@@ -17,6 +19,8 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/sandboxprofile"
 )
 
 // ServicePrefix is the secret-store service of the Viva client. The plugin ID is
@@ -86,8 +90,13 @@ func New(backend Backend, legacy Legacy) *Store {
 	return &Store{backend: backend, legacy: legacy}
 }
 
-// Default returns the store of the running platform.
+// Default returns the store of the running platform. In a sandbox preview it is the profile's
+// own store and there is no older client to import from: the preview neither reads nor deletes
+// what the installed application keeps (profile.go).
 func Default() *Store {
+	if sandboxprofile.Active() {
+		return New(profileBackend{}, nil)
+	}
 	return New(platformBackend(), platformLegacy())
 }
 

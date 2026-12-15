@@ -1344,6 +1344,16 @@ func New(options Options) *App {
 			a.noticeUnreadableSettings()
 		}
 	}
+	if a.providerKeys != nil {
+		// The saved mode is known now: finish a key storage switch an interruption left behind.
+		store := a.providerKeys
+		a.background(nil, pluginStateTimeout, func(ctx context.Context) func(*App) {
+			if err := store.Resume(ctx); err != nil {
+				return func(a *App) { a.backgroundFailed("provider_key_storage_resume", err) }
+			}
+			return nil
+		})
+	}
 	return a
 }
 

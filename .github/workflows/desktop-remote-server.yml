@@ -16,6 +16,14 @@ on:
         required: false
         type: string
         default: ""
+    outputs:
+      revision:
+        description: >-
+          The Core revision the server was built from: the latest commit of the followed Core
+          branch unless the run pins one with LITHE_CORE_REVISION or LITHE_CORE_PIN. A caller that
+          embeds these bytes builds its own Core from the same commit and checks the manifest
+          against it.
+        value: ${{ jobs.build.outputs.revision }}
 
 permissions:
   contents: read
@@ -25,6 +33,8 @@ jobs:
     name: Build for linux amd64 and arm64
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      revision: ${{ steps.core-pin.outputs.revision }}
 
     steps:
       - name: Check out source
@@ -58,9 +68,20 @@ jobs:
         run: ./scripts/desktop/build-remote-server.sh
 
       # The manifest, hashes, ELF machine and static linking of every executable. The test jobs
-      # run them. Sizes go to the job summary and never fail the lane (#2231, D9).
+      # run them. Sizes go to the job summary and never fail the lane (#2231, D9). The check names
+      # the revision this job really built — resolve-desktop-core-pin follows the latest Core main
+      # unless the run pins one — instead of the pin in scripts/desktop/build-desktop-core.sh.
       - name: Check the remote server executables
-        run: node scripts/desktop/verify/verify-remote-server-artifacts.mjs --smoke none --require-pinned
+        env:
+          CORE_REVISION: ${{ steps.core-pin.outputs.revision }}
+          TARGET: none
+        # AutoBuild checks out the selected source, whose verifier may predate --require-revision.
+        run: &verify-server |
+          args=(--require-revision "$CORE_REVISION")
+          if [[ "$CORE_REVISION" =~ ^[0-9a-f]{40}$ ]] && grep -Fxq "PINNED_CORE_REVISION=\"$CORE_REVISION\"" scripts/desktop/build-desktop-core.sh; then
+            args=(--require-pinned)
+          fi
+          node scripts/desktop/verify/verify-remote-server-artifacts.mjs --smoke "$TARGET" "${args[@]}"
 
       - name: Upload the remote server builds
         uses: actions/upload-artifact@v7
@@ -109,6 +130,8 @@ jobs:
         run: chmod 0755 .artifacts/desktop/remote-server/*/lithe-remote-server
 
       - name: Smoke test the ${{ matrix.target }} server natively
-        run: node scripts/desktop/verify/verify-remote-server-artifacts.mjs --smoke "$TARGET" --require-pinned
         env:
           TARGET: ${{ matrix.target }}
+          # The revision the build job resolved and built from, not the source pin.
+          CORE_REVISION: ${{ needs.build.outputs.revision }}
+        run: *verify-server
