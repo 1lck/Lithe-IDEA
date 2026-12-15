@@ -80,6 +80,23 @@ func (k *gatedDisplacementDescribeKernel) SelectInstalledPluginVersions(ctx cont
 	return k.testKernel.SelectInstalledPluginVersions(ctx, entries, includeDisabled)
 }
 
+type gatedRefreshPluginStateKernel struct {
+	*controllableStopBackendKernel
+	gateRefresh atomic.Bool
+	release     chan struct{}
+}
+
+func (k *gatedRefreshPluginStateKernel) SelectInstalledPluginVersions(ctx context.Context, entries []core.InstalledPluginFact, includeDisabled bool) (core.InstalledPluginSelection, error) {
+	if includeDisabled && len(entries) > 0 && k.gateRefresh.Load() {
+		select {
+		case <-k.release:
+		case <-ctx.Done():
+			return core.InstalledPluginSelection{}, ctx.Err()
+		}
+	}
+	return k.controllableStopBackendKernel.SelectInstalledPluginVersions(ctx, entries, includeDisabled)
+}
+
 type controllableStopBackendKernel struct {
 	*testKernel
 	mu        sync.Mutex
@@ -1029,13 +1046,25 @@ func TestWorkbenchPluginLifecycleOverlappingSameVersionInstallPreservesActivatio
 	const id = "io.github.example.overlap-same-version"
 	prefs := newPluginSnapshotStore(t)
 	pluginRoot := t.TempDir()
-	kernel := &controllableStopBackendKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	kernel := &gatedRefreshPluginStateKernel{
+		controllableStopBackendKernel: &controllableStopBackendKernel{testKernel: &testKernel{Client: core.NewClient()}},
+		release:                       make(chan struct{}),
+	}
+	kernel.gateRefresh.Store(true)
+	var releaseRefreshOnce sync.Once
+	unlockRefresh := func() {
+		releaseRefreshOnce.Do(func() {
+			kernel.gateRefresh.Store(false)
+			close(kernel.release)
+		})
+	}
 
 	h := newHarnessWithOptions(t, Options{
 		Kernel: kernel, PluginKernel: kernel, PluginRoot: pluginRoot, Store: prefs, Languages: []string{"zh-Hans"},
 	})
 	h.app.settings.ProjectOpenDestination = settingswindow.ProjectOpenThisWindow
 	t.Cleanup(func() { h.disposeTabs() })
+	t.Cleanup(unlockRefresh)
 
 	proj := t.TempDir()
 	proj2 := t.TempDir()
@@ -1043,6 +1072,24 @@ func TestWorkbenchPluginLifecycleOverlappingSameVersionInstallPreservesActivatio
 	if err := os.WriteFile(docPath, []byte("tx\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	diag := func() string {
+		h.app.pluginServerMu.Lock()
+		suppressed := h.app.pluginServerSuppressed[id]
+		serverRunning := h.app.pluginServers[id] != nil
+		langOwner := h.app.pluginServerLanguages["txlang"]
+		h.app.pluginServerMu.Unlock()
+		states := h.app.pluginState.Load()
+		hasSnapshot := states != nil
+		var state settingswindow.PluginState
+		if hasSnapshot {
+			state = (*states)[id]
+		}
+		_, hasLang := h.app.syntaxRegistry().PluginForPath(docPath)
+		activeLifecycle := h.app.plugins != nil && h.app.plugins.HasActiveLifecycle(id)
+		return fmt.Sprintf("snapshot=%v installed=%v enabled=%v activeLifecycle=%v suppressed=%v server=%v langOwner=%q hasLang=%v",
+			hasSnapshot, state.Installed, state.Enabled, activeLifecycle, suppressed, serverRunning, langOwner, hasLang)
+	}
+
 	h.open(proj)
 	h.app.openProject(proj2)
 	h.settleTabs()
@@ -1066,7 +1113,7 @@ func TestWorkbenchPluginLifecycleOverlappingSameVersionInstallPreservesActivatio
 	initFeedback := approvingPluginInstall(t)
 	initFeedback.Finish = func(failed bool) { initDone <- failed }
 	h.app.installPluginFromFile(archive0, initFeedback)
-	awaitStateWithin(t, h, 10*time.Second, "initial plugin install finishes", func() bool {
+	awaitStateWithinDiag(t, h, 10*time.Second, "initial plugin install finishes", func() bool {
 		select {
 		case failed := <-initDone:
 			if failed {
@@ -1076,20 +1123,29 @@ func TestWorkbenchPluginLifecycleOverlappingSameVersionInstallPreservesActivatio
 		default:
 			return false
 		}
-	})
-	awaitStateWithin(t, h, 10*time.Second, "initial language registration", func() bool {
+	}, diag)
+	awaitStateWithinDiag(t, h, 10*time.Second, "initial language registration", func() bool {
 		lang, ok := h.app.syntaxRegistry().PluginForPath(docPath)
 		return ok && lang.ID == "txlang"
-	})
+	}, diag)
 	h.app.openFile(h.app.project, docPath)
-	awaitStateWithin(t, h, 10*time.Second, "initial language server started", func() bool {
+	awaitStateWithinDiag(t, h, 10*time.Second, "initial language server started", func() bool {
 		h.app.pluginServerMu.Lock()
 		defer h.app.pluginServerMu.Unlock()
 		return h.app.pluginServers[id] != nil
-	})
+	}, diag)
+	if current := h.app.pluginState.Load(); current != nil && (*current)[id].Installed {
+		t.Fatalf("initial plugin state became visible while refreshPluginState was gated (%s)", diag())
+	}
+
+	unlockRefresh()
+	awaitStateWithinDiag(t, h, 10*time.Second, "initial plugin state installed", func() bool {
+		current := h.app.pluginState.Load()
+		return current != nil && (*current)[id].Installed
+	}, diag)
 
 	h.app.uninstallPlugin(id)
-	awaitStateWithin(t, h, 10*time.Second, "initial plugin uninstalled and suppressed", func() bool {
+	awaitStateWithinDiag(t, h, 10*time.Second, "initial plugin uninstalled and suppressed", func() bool {
 		h.app.pluginServerMu.Lock()
 		suppressed := h.app.pluginServerSuppressed[id]
 		server := h.app.pluginServers[id]
@@ -1097,7 +1153,7 @@ func TestWorkbenchPluginLifecycleOverlappingSameVersionInstallPreservesActivatio
 		states := h.app.pluginState.Load()
 		_, hasLang := h.app.syntaxRegistry().PluginForPath(docPath)
 		return suppressed && server == nil && !hasLang && states != nil && !(*states)[id].Installed
-	})
+	}, diag)
 
 	tab1Feedback := approvingPluginInstall(t)
 	tab1Done := make(chan bool, 1)
@@ -1121,7 +1177,7 @@ func TestWorkbenchPluginLifecycleOverlappingSameVersionInstallPreservesActivatio
 
 	// Step 3: Drain both UI callbacks; activation, language reload, and language
 	// server launch for the already-open .txlang document must still run.
-	awaitStateWithin(t, h, 10*time.Second, "tab1 install callback finishes", func() bool {
+	awaitStateWithinDiag(t, h, 10*time.Second, "tab1 install callback finishes", func() bool {
 		select {
 		case failed := <-tab1Done:
 			if failed {
@@ -1131,8 +1187,8 @@ func TestWorkbenchPluginLifecycleOverlappingSameVersionInstallPreservesActivatio
 		default:
 			return false
 		}
-	})
-	awaitStateWithin(t, h, 10*time.Second, "tab2 duplicate install callback finishes", func() bool {
+	}, diag)
+	awaitStateWithinDiag(t, h, 10*time.Second, "tab2 duplicate install callback finishes", func() bool {
 		select {
 		case failed := <-tab2Done:
 			if !failed {
@@ -1142,12 +1198,12 @@ func TestWorkbenchPluginLifecycleOverlappingSameVersionInstallPreservesActivatio
 		default:
 			return false
 		}
-	})
+	}, diag)
 	if !errors.Is(tab2Err, pluginpkg.ErrPackageExists) {
 		t.Fatalf("tab2 error = %v, want ErrPackageExists", tab2Err)
 	}
 
-	awaitStateWithin(t, h, 10*time.Second, "plugin enabled, languages reloaded, and language server started", func() bool {
+	awaitStateWithinDiag(t, h, 10*time.Second, "plugin enabled, languages reloaded, and language server started", func() bool {
 		h.app.pluginServerMu.Lock()
 		suppressed := h.app.pluginServerSuppressed[id]
 		server := h.app.pluginServers[id]
@@ -1162,5 +1218,5 @@ func TestWorkbenchPluginLifecycleOverlappingSameVersionInstallPreservesActivatio
 			states != nil &&
 			(*states)[id].Installed &&
 			(*states)[id].Enabled
-	})
+	}, diag)
 }
