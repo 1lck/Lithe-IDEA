@@ -14,14 +14,28 @@
 //
 // The mode can change while Lithe runs (setMode, or the control address below), so one run can
 // go online, offline and back.
+//
+// Both ways in are closed to anything but this start's own processes. The proxy asks every caller
+// for a credential it generates per start, because on a machine with more than one account the
+// loopback interface is not a boundary: any process of any local user can reach the port, and
+// when the machine reaches the network through an authenticated upstream proxy (upstream), such a
+// caller would otherwise borrow the developer's own proxy credentials. The control address asks
+// for a second per-start token, so a local process that finds the port cannot cut the preview's
+// connections by switching it offline.
+import crypto from 'node:crypto';
 import http from 'node:http';
 import net from 'node:net';
 
 export const NETWORK_MODES = Object.freeze(['normal', 'offline', 'slow', 'timeout', 'flaky']);
 
-// CONTROL_PATH answers GET with the mode and sets it from ?mode=. It is reached directly, not as
-// a proxied request, so only something that knows the port on this machine can change it.
+// CONTROL_PATH answers GET with the mode and sets it from ?mode=&token=. It is reached directly,
+// not as a proxied request: the caller has to name the port and the token that start wrote down.
 export const CONTROL_PATH = '/__sandbox/network';
+
+// PROXY_USER is the user name of the proxy credential. The password is the token of the start,
+// so the address handed to HTTP_PROXY (http://sandbox:<token>@127.0.0.1:<port>) is the one the
+// clients of the preview authenticate with without being configured separately.
+export const PROXY_USER = 'sandbox';
 
 const DEFAULTS = Object.freeze({
     // A slow mobile link: about a quarter second before anything moves, then 32 KiB/s.
@@ -36,6 +50,16 @@ const DEFAULTS = Object.freeze({
 
 // Bytes are released in TICK_MS steps, so a slow connection moves smoothly, not in bursts.
 const TICK_MS = 50;
+
+// A start's secrets: two independent 128-bit tokens, one for the proxy and one for the control
+// address, so knowing one says nothing about the other.
+const token = () => crypto.randomBytes(16).toString('hex');
+
+// sameSecret compares two secrets without telling an observer how far they agree.
+function sameSecret(given, expected) {
+    const digest = (value) => crypto.createHash('sha256').update(String(value), 'utf8').digest();
+    return crypto.timingSafeEqual(digest(given), digest(expected));
+}
 
 export function isNetworkMode(value) {
     return NETWORK_MODES.includes(value);
@@ -59,6 +83,16 @@ export async function startFaultProxy({
     }
     let current = mode;
     const open = new Set();
+    const proxyToken = token();
+    const controlToken = token();
+
+    // authenticated reports whether a request carries this start's proxy credential, the one the
+    // address handed to HTTP_PROXY names.
+    function authenticated(header) {
+        const match = typeof header === 'string' ? /^Basic\s+(\S+)$/i.exec(header.trim()) : null;
+        if (!match) return false;
+        return sameSecret(Buffer.from(match[1], 'base64').toString('utf8'), `${PROXY_USER}:${proxyToken}`);
+    }
 
     const effective = () => (current === 'flaky' ? (random() < settings.flakyFailRate ? 'offline' : 'normal') : current);
 
@@ -98,6 +132,18 @@ export async function startFaultProxy({
         const [client] = connection.sockets;
         if (typeof client.resetAndDestroy === 'function') client.resetAndDestroy();
         finish(connection, 'refused');
+    }
+
+    // deny answers a caller that did not authenticate and lets it close the connection: nothing
+    // is connected for it, so a local caller without the token reaches no upstream proxy.
+    function deny(connection) {
+        connection.outcome = 'unauthorized';
+        const [client] = connection.sockets;
+        connection.holdTimer = setTimeout(() => finish(connection, 'unauthorized'), settings.holdMs);
+        connection.holdTimer.unref?.();
+        client.end('HTTP/1.1 407 Proxy Authentication Required\r\n'
+            + `Proxy-Authenticate: Basic realm="${PROXY_USER}"\r\n`
+            + 'Connection: close\r\nContent-Length: 0\r\n\r\n');
     }
 
     function hold(connection) {
@@ -243,7 +289,13 @@ export async function startFaultProxy({
 
     const server = http.createServer((request, response) => {
         if (request.url.startsWith(CONTROL_PATH)) {
-            const requested = new URL(request.url, 'http://control').searchParams.get('mode');
+            const query = new URL(request.url, 'http://control').searchParams;
+            if (!sameSecret(query.get('token') ?? '', controlToken)) {
+                response.writeHead(403, { 'content-type': 'application/json' });
+                response.end(JSON.stringify({ error: 'the control address needs the token of this start' }));
+                return;
+            }
+            const requested = query.get('mode');
             if (requested !== null) {
                 if (!isNetworkMode(requested)) {
                     response.writeHead(400, { 'content-type': 'application/json' });
@@ -271,6 +323,16 @@ export async function startFaultProxy({
         };
         open.add(connection);
         response.on('close', () => finish(connection, connection.outcome || 'closed'));
+        if (!authenticated(request.headers['proxy-authorization'])) {
+            connection.outcome = 'unauthorized';
+            response.writeHead(407, {
+                'proxy-authenticate': `Basic realm="${PROXY_USER}"`,
+                'content-type': 'application/json',
+                connection: 'close',
+            });
+            response.end(JSON.stringify({ error: 'the proxy needs the credential of this start' }));
+            return;
+        }
         if (connection.mode === 'offline') return refuse(connection);
         if (connection.mode === 'timeout') return hold(connection);
         const send = () => {
@@ -301,6 +363,7 @@ export async function startFaultProxy({
             return;
         }
         const connection = track('CONNECT', match[1], Number(match[2]), client);
+        if (!authenticated(request.headers['proxy-authorization'])) return deny(connection);
         tunnel(connection, client, head, 'HTTP/1.1 200 Connection Established\r\n\r\n');
     });
 
@@ -309,9 +372,19 @@ export async function startFaultProxy({
         server.listen(0, '127.0.0.1', resolve);
     });
 
+    const port = server.address().port;
     const proxy = {
-        port: server.address().port,
-        url: `http://127.0.0.1:${server.address().port}`,
+        port,
+        // address names the proxy on this machine; url is the address to hand a client, which
+        // authenticates with the token of this start.
+        address: `http://127.0.0.1:${port}`,
+        url: `http://${PROXY_USER}:${proxyToken}@127.0.0.1:${port}`,
+        token: proxyToken,
+        // control is where the network mode is read and changed, and the URL to ask is
+        // controlURL: the token travels in the query, so the address alone changes nothing.
+        control: `http://127.0.0.1:${port}${CONTROL_PATH}`,
+        controlToken,
+        controlURL: `http://127.0.0.1:${port}${CONTROL_PATH}?token=${controlToken}`,
         mode: () => current,
         setMode(next) {
             if (!isNetworkMode(next)) throw new Error(`unknown network mode: ${next}`);

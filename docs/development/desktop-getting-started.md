@@ -306,12 +306,12 @@ make sandbox version=0.8.33 scenario=marketplace net=timeout
 ```
 
 - 版本号必须是 `MAJOR.MINOR.PATCH`，写成 `version=0.8.33`。`make sandbox --version=0.8.33` 会被 make 当成它自己的选项而报错。不写时取 `desktop/viva.toml` 的版本。
-- 包只编一次，不带 `dev` 标签，用临时清单改写版本号和包标识（`app.lithe.viva.sandbox`），不登记文件类型和 URL 协议，macOS 上用临时签名，不注入更新公钥。产物、数据和日志都在 `.artifacts/desktop/sandbox/<版本>/<os>-<arch>/`，其中 `home/` 是沙盒程序的用户目录，不会读写上表的正式数据目录。
-- 每次启动都是全新用户：`home/` 先清空，没有设置、插件、登录、最近项目和 Git、Shell 配置。程序只拿到从访达、资源管理器或桌面启动时也有的环境变量，终端里的 `JAVA_HOME`、`GOPATH`、`LITHE_*` 等不会带进去（Windows 保留 `PATH`）。macOS 上沙盒有自己的空钥匙串 `home/Library/Keychains/login.keychain-db`，读不到也不会改动你的钥匙串。要复现“用了一阵之后”的问题，加 `keep=1` 沿用上次沙盒的数据；场景总是从空数据开始。
-- 网络：[sandbox.mjs](../../scripts/desktop/sandbox.mjs) 把沙盒程序的 `HTTP(S)_PROXY` 指向本机的[故障代理](../../scripts/desktop/sandbox-network.mjs)。`net=` 和 `make sandbox-net mode=` 可选 `normal`、`offline`（拒绝连接，切换时切断已有连接）、`slow`（先延迟再限速）、`timeout`（连接挂住不应答）、`flaky`（随机拒绝约三成）。本机原本配置了 `http://` 代理时，`normal` 经它出网。每个请求的去向和结果都记在 `network.log`。只有遵守代理环境变量的流量受控：Lithe 自己的 HTTP 请求、插件后端和 Git 等子进程通常遵守；直接建 TCP 连接或忽略代理变量的程序不受控。
+- 包只编一次，不带 `dev` 标签，用临时清单改写版本号和包标识（`app.lithe.viva.sandbox`），不登记文件类型和 URL 协议，macOS 上用临时签名，不注入更新公钥。产物、数据和日志都在 `.artifacts/desktop/sandbox/<版本>/<os>-<arch>/`，其中 `home/` 是沙盒程序的用户目录，不会读写上表的正式数据目录。 `open=PATH` 打开指定项目，相对路径按敲 make 时所在的目录算（`make sandbox open=.` 在仓库根目录执行时打开的就是仓库，不是 `desktop/`）。
+- 每次启动都是全新用户：`home/` 先清空，没有设置、插件、登录、最近项目和 Git、Shell 配置。程序只拿到从访达、资源管理器或桌面启动时也有的环境变量，终端里的 `JAVA_HOME`、`GOPATH`、`LITHE_*` 等不会带进去（Windows 保留 `PATH`）。沙盒以 `LITHE_SANDBOX_PROFILE` 指出这份 `home/`：登录令牌、插件凭据都存在 `home/credentials/` 里，不读写系统钥匙串、Windows 凭据管理器或 Linux Secret Service，所以在沙盒里登录、退出都不会动正式安装的那一份；沙盒里也注册 CLI（正式安装的 shell 配置和 Windows 的 `PATH` 不会被写），需要时用 `make run`。要复现“用了一阵之后”的问题，加 `keep=1` 沿用上次沙盒的数据；场景总是从空数据开始。
+- 网络：[sandbox.mjs](../../scripts/desktop/sandbox.mjs) 把沙盒程序的 `HTTP(S)_PROXY` 指向本机的[故障代理](../../scripts/desktop/sandbox-network.mjs)。`net=` 和 `make sandbox-net mode=` 可选 `normal`、`offline`（拒绝连接，切换时切断已有连接）、`slow`（先延迟再限速）、`timeout`（连接挂住不应答）、`flaky`（随机拒绝约三成）。本机原本配置了 `http://` 代理时，`normal` 经它出网。每个请求的去向和结果都记在 `network.log`。只有遵守代理环境变量的流量受控：Lithe 自己的 HTTP 请求、插件后端和 Git 等子进程通常遵守；直接建 TCP 连接或忽略代理变量的程序不受控。代理每次启动生成一个令牌，只有拿到它（`HTTP(S)_PROXY` 的地址里就有）的进程能建立连接，本机其他用户的进程用不了开发者的上游代理凭据；切换网络的地址另带一个令牌，只写进仅本人可读的 `.artifacts/desktop/sandbox/running.json`，所以本机别的进程即使找到端口也改不了沙盒的网络。
 - 场景：`scenario=` 只通过命令行、二次启动转交和 `lithe://` 链接驱动程序，从程序写的文件、会话日志和 `network.log` 判断结果，不抢键盘鼠标，也不需要辅助功能权限。每步打印 PASS 或 FAIL，报告写到 `scenario-<名字>.json`，失败时以非零码退出。
-  - `new-user`：清空数据，打开一个测试项目，确认项目成为最近项目和恢复项目，强制退出后不带参数重启，确认项目仍在、日志报告上次会话未正常结束、正式数据目录没有被写入。新用户打开项目时 Lithe 会问是否信任，这一步需要在窗口里点“信任”，脚本等 3 分钟；加 `trust=1` 则按“以前信任过此项目”的用户启动，无人值守也能跑完。
-  - `marketplace`：用 `net=` 的网络（默认 `offline`）打开一个虚构插件的市场链接，确认 Lithe 加载成功或报告失败且不退出；网络不是 `normal` 时再切回 `normal`，重启后确认市场能加载。已打开的市场显示失败后，再点链接只会把窗口提到前面，要点刷新才会重试，所以恢复步骤用重启验证。
+  - `new-user`：清空数据，打开一个测试项目，确认项目成为最近项目和恢复项目，强制退出后不带参数重启，确认项目仍在且本次启动重新打开了它（`recent-projects-v2.json` 里该项目的打开时间晚于这次启动，光有旧文件不算）、日志报告上次会话未正常结束、正式数据目录没有被写入。新用户打开项目时 Lithe 会问是否信任，这一步需要在窗口里点“信任”，脚本等 3 分钟；加 `trust=1` 则按“以前信任过此项目”的用户启动，无人值守也能跑完。
+  - `marketplace`：用 `net=` 的网络（默认 `offline`）打开一个虚构插件的市场链接，确认 Lithe 加载成功或报告失败且不退出；网络不是 `normal` 时再切回 `normal`，重启后确认市场能加载。加载与否以程序自己为准：代理只说明网络做了什么，一条连上的隧道并不等于目录已加载——确实要看程序没有报市场失败、它发出的请求都以 `ok` 结束，并且请求日志静了 8 秒；被网络打断的请求不会算作加载。已打开的市场显示失败后，再点链接只会把窗口提到前面，要点刷新才会重试，所以恢复步骤用重启验证。
 - 窗口里的点击和输入不自动化。Viva 自绘界面，没有可用的辅助功能树；需要时由人在窗口里操作，场景在日志里等待结果。
 
 退出开发版后，确认没有残留进程：
