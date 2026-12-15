@@ -1395,6 +1395,15 @@ func (a *App) agentActionsRow(p *project, lang i18n.Language, conversation *agen
 				if a.agentFootAction(i18n.Shared(lang, "desktop.agents.copyReply"), "", reply == "") {
 					ui.After(func() { a.copyAgentText(reply) })
 				}
+				if route := conversation.handoff; route != nil && route.canShare(a, p, conversation, row.turn, reply) &&
+					!slices.ContainsFunc(t.Entries[row.entry+1:], func(next agents.Entry) bool {
+						return next.Turn == row.turn && next.Kind == agents.EntryAssistant
+					}) {
+					ui.Part("share-reply")
+					if a.agentFootAction(i18n.Shared(lang, "desktop.agents.handoff.share"), "", false) {
+						ui.After(func() { a.confirmPluginReply(p, conversation, route, row.turn, reply) })
+					}
+				}
 				if prompt := conversation.lastPrompt(); prompt >= 0 && t.Entries[prompt].Turn == row.turn {
 					ui.Part("regenerate")
 					if a.agentFootAction(i18n.Shared(lang, "desktop.agents.stream2.regenerateAction"),

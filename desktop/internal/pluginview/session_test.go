@@ -652,3 +652,67 @@ func TestSessionClosedBeforeItsFirstPaintSendsNothing(t *testing.T) {
 		t.Fatalf("events = %v after reopening", got)
 	}
 }
+
+// The grant belongs to the user's single click. It is never sent to the
+// backend and cannot carry over to a retry, a later refresh or a revoked view.
+func TestSessionPreviewRequiresFreshClickResponse(t *testing.T) {
+	for _, scenario := range []string{"click", "unchanged", "queued", "revoked", "retry", "refresh", "missingGrant"} {
+		t.Run(scenario, func(t *testing.T) {
+			b := newBackend(t)
+			var previews []string
+			s := b.session(func(o *Options) {
+				o.Applied = func(event Event, err error) {
+					if err == nil && event.Preview != "" {
+						previews = append(previews, event.Preview)
+					}
+				}
+			})
+			show(s)
+			b.answered(s)
+			ctx, revoke := context.WithCancel(t.Context())
+			defer revoke()
+			click := Event{Name: "click", Node: "prepare", Preview: "draft", Grant: ctx}
+			switch scenario {
+			case "unchanged":
+				b.answer = func(map[string]any) (json.RawMessage, bool, error) { return labelView("open"), false, nil }
+			case "retry":
+				b.answer = func(map[string]any) (json.RawMessage, bool, error) { return nil, false, errors.New("test failure") }
+			case "refresh":
+				click.Name = "refresh"
+			case "missingGrant":
+				click.Grant = nil
+			}
+			s.Send(click)
+			b.run()
+			if scenario == "queued" {
+				s.Refresh()
+			}
+			if scenario == "revoked" {
+				revoke()
+			}
+			s.Take()
+			if scenario == "retry" {
+				b.answer = nil
+				s.Retry()
+			}
+			if scenario == "queued" || scenario == "retry" {
+				b.answered(s)
+				if b.last()["event"] != "refresh" {
+					t.Fatal("a refresh repeated a grant")
+				}
+			}
+			for _, call := range b.calls {
+				if call.params["preview"] != nil || call.params["grant"] != nil {
+					t.Fatal("leaked local authorization")
+				}
+			}
+			if scenario == "click" {
+				if !slices.Equal(previews, []string{"draft"}) {
+					t.Fatalf("previews = %v", previews)
+				}
+			} else if len(previews) != 0 {
+				t.Fatalf("stale preview = %v", previews)
+			}
+		})
+	}
+}

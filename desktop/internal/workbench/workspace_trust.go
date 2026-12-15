@@ -113,6 +113,10 @@ func (a *App) askToOpenUntrusted(trust toolchain.WorkspaceTrust) {
 	prompt.onAnswer = func(choice *int) {
 		if choice == nil || *choice == 0 {
 			a.openingRoot = ""
+			if resume := a.pendingResume.resume; resume.SessionID != "" {
+				a.pendingResume = pendingAgentResume{}
+				a.releaseResumeViewer(resume.PluginID, resume.AgentID, resume.SessionID)
+			}
 			// A project tab made to open the folder has nothing to show without it.
 			if a.project == nil {
 				a.sessions.leave(a)
@@ -277,6 +281,9 @@ func (a *App) applyProjectTrust(p *project, trusted bool) {
 		return
 	}
 	p.trust.revision++
+	for _, v := range p.pluginViews {
+		a.setPluginViewTrust(p, v)
+	}
 	p.build.savedMarkerStamps = nil
 	p.build.watchMarkerStamps = nil
 	if !trusted {

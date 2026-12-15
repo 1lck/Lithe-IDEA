@@ -65,11 +65,11 @@ func TestAgentHistoryNavigationNewConversation(t *testing.T) {
 	v := &a.agentsView
 	v.pumping = true
 	v.tab = agentsTabHistory
-	a.finishConversationStart(p, c.agent, "editor", 0, false, true, nil)
+	a.finishConversationStart(p, c.agent, "editor", 0, false, true, nil, nil)
 	if opened := a.selectedAgentTab(p.docs.group); opened == nil || opened.transcript.Session != "editor" || v.tab != agentsTabHistory {
 		t.Fatal("starting an editor conversation should leave sidebar History open")
 	}
-	a.finishConversationStart(p, c.agent, "sidebar", 0, false, false, nil)
+	a.finishConversationStart(p, c.agent, "sidebar", 0, false, false, nil, nil)
 	if shown := a.sidebarConversation(); shown == nil || shown.transcript.Session != "sidebar" || v.tab != agentsTabChat {
 		t.Fatal("starting a sidebar conversation should show its chat")
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -27,6 +28,14 @@ type Host struct {
 	Info func(text string)
 	// Settings is the settings page of a region; nil in a tool window.
 	Settings SettingsHost
+	// OfferDraft is invoked only for an explicit user click, after paint.
+	OfferDraft func(node string, draft AgentDraft)
+	OfferRelay func(node string, relay AgentRelay)
+	// Both controls belong to the native tool window. The backend never
+	// receives a list of installed agents or labels.
+	// Participants requests focus only in response to a channel activation.
+	Participants   func(NodeKey, *Node, string) bool
+	RequestPreview func(node, kind string)
 }
 
 // SettingsHost is the settings page a region is drawn on. Its rows, tools, drafts and
@@ -121,9 +130,23 @@ func Draw(s *Session, host *Host, fill bool) {
 		}
 		nodes := s.View()
 		if fill && !hasTree(nodes) {
-			ui.Scroll().FillWidth().Grow(1).Children(func() {
+			nodes, footer := splitFooter(nodes)
+			ui.Scroll().Scrollbars().FillWidth().Grow(1).MinHeight(0).Children(func() {
 				ui.Column().FillWidth().Gap(10).PadX(bodyPadding).PadY(bodyPadding).Children(func() { r.nodes(nodes) })
 			})
+			if footer != nil {
+				if r.channel != "" {
+					r.composer, r.preview = footerControls(footer.Children)
+				}
+				// Keep the primary input reachable independently of history.
+				// A long quote or a very short panel can scroll the footer too.
+				ui.Part("footer")
+				ui.Scroll().Scrollbars().FillWidth().MinHeight(0).MaxHeight(220).Children(func() {
+					ui.Column().FillWidth().PadX(bodyPadding).PadY(8).Background(host.Palette.Sidebar).Children(func() {
+						r.node(footer, NodeKey{id: footer.ID, index: len(nodes)})
+					})
+				})
+			}
 			return
 		}
 		body := ui.Column().FillWidth().Gap(10)
@@ -158,12 +181,73 @@ func hasTree(nodes []Node) bool {
 
 // renderer declares the nodes of one view in one paint.
 type renderer struct {
-	s    *Session
-	host *Host
+	s             *Session
+	host          *Host
+	channel       string
+	focusComposer bool
+	composer      *Node
+	preview       *Node
 	// fillTree says a tree declared now is a top-level node of a view that fills its
 	// window, so it takes the height the other nodes leave; a tree in a row or a section
 	// sits in the scrolling body and takes the height of its rows.
 	fillTree bool
+}
+
+func splitFooter(nodes []Node) ([]Node, *Node) {
+	if last := len(nodes) - 1; last >= 0 && nodes[last].Type == "section" && nodes[last].Style == "footer" {
+		return nodes[:last], &nodes[last]
+	}
+	return nodes, nil
+}
+
+// ChangeParticipant runs before the footer is drawn. A native activation may
+// select another channel in the very paint that reports blur. Commit the old
+// field first, while its node still belongs to the outgoing participant.
+func (s *Session) ChangeParticipant(node, value string, grant context.Context) {
+	if !s.Opened() || grant == nil || grant.Err() != nil {
+		return
+	}
+	if _, footer := splitFooter(s.nodes); footer != nil {
+		if field, _ := footerControls(footer.Children); field != nil {
+			if state := s.fields[field.ID]; state != nil && state.started && state.text != state.sent {
+				state.sent = state.text
+				s.Send(Event{Name: "change", Node: field.ID, Value: state.text, Grant: grant})
+			}
+		}
+	}
+	s.Send(Event{Name: "change", Node: node, Value: value, Grant: grant})
+}
+
+// A keyboard shortcut requires an unambiguous composer. Never infer a
+// default action from button order, a generic primary button or a relay.
+func footerControls(nodes []Node) (field, draft *Node) {
+	fields, previews := 0, 0
+	var walk func([]Node)
+	walk = func(items []Node) {
+		for i := range items {
+			n := &items[i]
+			switch n.Type {
+			case "row", "section":
+				walk(n.Children)
+			case "textField":
+				fields++
+				field = n
+			case "button":
+				if n.Tone == "primary" && n.AgentPreview == "draft" && n.enabled() {
+					previews++
+					draft = n
+				}
+			}
+		}
+	}
+	walk(nodes)
+	if fields != 1 || field.Setting != "" || !field.enabled() {
+		return nil, nil
+	}
+	if previews != 1 {
+		return field, nil
+	}
+	return field, draft
 }
 
 // treeRows is the most rows a tree in the scrolling body shows before it scrolls itself.
@@ -248,7 +332,11 @@ func (r *renderer) node(n *Node, key NodeKey) {
 		ui.Flow().FillWidth().Items(ui.Center).Gap(8).LineGap(6).Children(func() { r.nodes(n.Children) })
 	case "section":
 		key.Apply()
-		ui.Column().FillWidth().Gap(6).Children(func() {
+		section := ui.Column().FillWidth().Gap(6)
+		if n.Style == "card" {
+			section = section.Pad(10).Radius(8).Background(p.Surface).Border(1, p.Line)
+		}
+		section.Children(func() {
 			if n.Title != "" {
 				ui.Row().FillWidth().MinHeight(28).Items(ui.Center).Gap(8).Children(func() {
 					ui.Text(n.Title).FontSize(13).Weight(gfx.WeightSemibold).Color(p.Text).Shrink(1).MinWidth(0).Ellipsis()
@@ -268,6 +356,13 @@ func (r *renderer) node(n *Node, key NodeKey) {
 	case "button":
 		key.Apply()
 		r.button(n, false)
+	case "agentPair", "agentTarget":
+		if r.host.Participants != nil {
+			focus := r.host.Participants(key, n, n.stringValue())
+			if n.Type == "agentTarget" && n.Text != "" && n.enabled() {
+				r.channel, r.focusComposer = n.stringValue(), focus
+			}
+		}
 	case "keyValue":
 		key.Apply()
 		r.keyValue(n)
@@ -426,6 +521,12 @@ func (r *renderer) textField(n *Node, key NodeKey) {
 			return
 		}
 		field := ui.TextField(text, label, n.Placeholder).Height(30).MinWidth(0)
+		if n == r.composer {
+			field = field.Height(38)
+			if r.focusComposer {
+				field.RequestFocus()
+			}
+		}
 		if n.Mono {
 			field = field.Mono()
 		}
@@ -438,9 +539,17 @@ func (r *renderer) textField(n *Node, key NodeKey) {
 			binding.Edited()
 		}
 		focused := field.State().Focused
-		if (field.Submitted() || (state.focused && !focused)) && *text != state.sent {
+		submitted := field.Submitted()
+		if (submitted || (state.focused && !focused)) && *text != state.sent {
 			state.sent = *text
 			r.changed(n, binding, bound, *text)
+		}
+		// Return activates the same private preview button as a click, after
+		// the input change in the session's queue. It never opens a session
+		// or sends a message. Blur and IME composition only edit the input.
+		if submitted && n == r.composer && r.channel != "room" && r.preview != nil &&
+			r.host.RequestPreview != nil && r.host.OfferDraft != nil && strings.TrimSpace(*text) != "" {
+			r.host.RequestPreview(r.preview.ID, "draft")
 		}
 		state.focused = focused
 	})
@@ -586,7 +695,20 @@ func (r *renderer) button(n *Node, small bool) {
 	if n.Action != "" {
 		enabled = enabled && r.host.Settings != nil && r.host.Settings.ActionEnabled(n.Action)
 	}
+	if n.AgentDraft != nil {
+		enabled = enabled && r.host.OfferDraft != nil
+	}
+	if n.AgentRelay != nil {
+		enabled = enabled && n.AgentRelay.Step == 1 && r.host.OfferRelay != nil
+	}
 	button := ui.Button(n.Text)
+	if _, fill := n.characters(); fill {
+		button = button.FillWidth().Height(34)
+	}
+	if n.AgentPreview != "" {
+		enabled = enabled && r.host.RequestPreview != nil &&
+			((n.AgentPreview == "draft" && r.host.OfferDraft != nil) || (n.AgentPreview == "relay" && r.host.OfferRelay != nil))
+	}
 	if small {
 		button = button.Small()
 	}
@@ -604,6 +726,24 @@ func (r *renderer) button(n *Node, small bool) {
 	if n.Action != "" {
 		action, settings := n.Action, r.host.Settings
 		ui.After(func() { settings.Action(action) })
+		return
+	}
+	if n.AgentRelay != nil {
+		if offer := r.host.OfferRelay; offer != nil && n.AgentRelay.Step == 1 {
+			id, proposal := n.ID, *n.AgentRelay
+			ui.After(func() { offer(id, proposal) })
+		}
+		return
+	}
+	if n.AgentDraft != nil {
+		if offer := r.host.OfferDraft; offer != nil {
+			id, draft := n.ID, *n.AgentDraft
+			ui.After(func() { offer(id, draft) })
+		}
+		return
+	}
+	if n.AgentPreview != "" {
+		r.host.RequestPreview(n.ID, n.AgentPreview)
 		return
 	}
 	r.s.Send(Event{Name: "click", Node: n.ID})

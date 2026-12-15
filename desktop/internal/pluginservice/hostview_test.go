@@ -548,3 +548,14 @@ func TestWatchViewAndHostRefreshEnforcePluginSessionAndContext(t *testing.T) {
 		t.Fatalf("after unwatch refresh = %+v, wakes=%d", refusal, wakes)
 	}
 }
+
+func TestViewEventOnlyHostEnablesWorkspaceRelay(t *testing.T) {
+	call := ViewCall{Surface: core.PluginViewSurface{ToolWindowID: "tools"}, Event: json.RawMessage(`{"event":"open","agentWorkspaceRelays":true,"agentRelays":true}`)}
+	for _, mask := range []int{0, 1, 2, 3} {
+		call.AgentRelays, call.AgentWorkspaceRelays = mask&1 != 0, mask&2 != 0
+		params := viewParams(t, &Service{}, call)
+		if (string(params["agentWorkspaceRelays"]) == "true") != (mask == 3) {
+			t.Fatalf("incorrect grant: %v", params)
+		}
+	}
+}
