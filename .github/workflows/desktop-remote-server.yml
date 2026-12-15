@@ -74,7 +74,14 @@ jobs:
       - name: Check the remote server executables
         env:
           CORE_REVISION: ${{ steps.core-pin.outputs.revision }}
-        run: node scripts/desktop/verify/verify-remote-server-artifacts.mjs --smoke none --require-revision "$CORE_REVISION"
+          TARGET: none
+        # AutoBuild checks out the selected source, whose verifier may predate --require-revision.
+        run: &verify-server |
+          args=(--require-revision "$CORE_REVISION")
+          if [[ "$CORE_REVISION" =~ ^[0-9a-f]{40}$ ]] && grep -Fxq "PINNED_CORE_REVISION=\"$CORE_REVISION\"" scripts/desktop/build-desktop-core.sh; then
+            args=(--require-pinned)
+          fi
+          node scripts/desktop/verify/verify-remote-server-artifacts.mjs --smoke "$TARGET" "${args[@]}"
 
       - name: Upload the remote server builds
         uses: actions/upload-artifact@v7
@@ -127,4 +134,4 @@ jobs:
           TARGET: ${{ matrix.target }}
           # The revision the build job resolved and built from, not the source pin.
           CORE_REVISION: ${{ needs.build.outputs.revision }}
-        run: node scripts/desktop/verify/verify-remote-server-artifacts.mjs --smoke "$TARGET" --require-revision "$CORE_REVISION"
+        run: *verify-server

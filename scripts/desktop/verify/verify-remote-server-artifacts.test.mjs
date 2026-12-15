@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -330,6 +331,25 @@ test("artifacts from a dirty managed checkout fail when a revision is required",
 
 test("the pinned core revision is read from build-desktop-core.sh", async () => {
   assert.match(await readPinnedCoreRevision(), /^[0-9a-f]{40}$/);
+});
+
+test("remote server jobs use the legacy CLI only for the selected source pin", { skip: process.platform === "win32" }, async () => {
+  const root = new URL("../../../", import.meta.url);
+  const workflow = await readFile(new URL(".github/workflows/desktop-remote-server.yml", root), "utf8");
+  const body = workflow.match(/run: &verify-server \|\n((?:          .+\n)+)/)?.[1];
+  assert.ok(body);
+  assert.match(workflow, /run: \*verify-server/);
+  const pin = await readPinnedCoreRevision();
+  const latest = "a".repeat(40);
+  for (const [revision, expected] of [[pin, "--require-pinned"], [latest, `--require-revision ${latest}`]]) {
+    for (const target of ["none", X86_64, AARCH64]) {
+      const args = execFileSync("bash", ["-ec", 'node() { printf "%s" "$*"; }\n' + body], {
+        cwd: root, encoding: "utf8", timeout: TEST_TIMEOUT_MS,
+        env: { ...process.env, CORE_REVISION: revision, TARGET: target },
+      });
+      assert.equal(args, `scripts/desktop/verify/verify-remote-server-artifacts.mjs --smoke ${target} ${expected}`);
+    }
+  }
 });
 
 test("--require-revision names the returned core revision instead of the pin", async () => {
