@@ -258,18 +258,23 @@ func TestNestedRepoDiscoverySkipsGitStatusPublishedAndOrdinaryEdits(t *testing.T
 
 	// 1. gitStatusPublished and reloadGit must reuse cached discovery while still refreshing
 	//    nested repository statuses.
+	nestedStatusRev := p.nested.statusRevision
 	h.app.gitStatusPublished(p)
 	h.settle()
 	awaitNestedDiscoveryStage(t, h, p, "gitStatusPublished quiescent", func() bool {
-		return nestedDiscoverySettled(p)
+		return p.nested.statusRevision > nestedStatusRev && len(p.changesOf("sub")) == 1 && nestedDiscoverySettled(p)
 	})
 	if got := kernel.discoverCalls.Load(); got != 0 {
 		t.Fatalf("gitStatusPublished called workspace.repositories %d times, want 0", got)
 	}
+	gitRev := p.git.revision
+	nestedStatusRev = p.nested.statusRevision
 	h.app.reloadGit(p)
 	awaitNestedDiscoveryStage(t, h, p, "nested repo dirty status refreshed via cached discovery", func() bool {
-		return len(p.changesOf("sub")) == 1 && nestedDiscoverySettled(p)
+		return p.git.revision > gitRev && p.gitRead.generation == 0 && !p.gitRead.pending &&
+			p.nested.statusRevision > nestedStatusRev && len(p.changesOf("sub")) == 1 && nestedDiscoverySettled(p)
 	})
+	h.settle()
 	if got := kernel.discoverCalls.Load(); got != 0 {
 		t.Fatalf("reloadGit called workspace.repositories %d times, want 0", got)
 	}
@@ -278,10 +283,13 @@ func TestNestedRepoDiscoverySkipsGitStatusPublishedAndOrdinaryEdits(t *testing.T
 	if err := os.WriteFile(filepath.Join(parent, "parent.txt"), []byte("edited parent\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	gitRev = p.git.revision
 	reportWorktreeChanges(h, p, "parent.txt", "sub/sub.txt")
 	awaitNestedDiscoveryStage(t, h, p, "edited parent.txt reflected in Git status", func() bool {
-		return listsChange(p, "parent.txt") && nestedDiscoverySettled(p)
+		return p.git.revision > gitRev && p.gitRead.generation == 0 && !p.gitRead.pending &&
+			listsChange(p, "parent.txt") && nestedDiscoverySettled(p)
 	})
+	h.settle()
 	if got := kernel.discoverCalls.Load(); got != 0 {
 		t.Fatalf("ordinary file edits called workspace.repositories %d times, want 0", got)
 	}
@@ -289,8 +297,10 @@ func TestNestedRepoDiscoverySkipsGitStatusPublishedAndOrdinaryEdits(t *testing.T
 	// 3. Staging (.git/index write) must not trigger workspace.repositories.
 	gitRun(t, parent, "add", "parent.txt")
 	awaitNestedDiscoveryStage(t, h, p, "staged parent.txt reflected in Git status", func() bool {
-		return p.git.stagedCount() == 1 && !p.observe.running && nestedDiscoverySettled(p)
+		return p.git.stagedCount() == 1 && p.gitRead.generation == 0 && !p.gitRead.pending &&
+			!p.observe.running && nestedDiscoverySettled(p)
 	})
+	h.settle()
 	if got := kernel.discoverCalls.Load(); got != 0 {
 		t.Fatalf(".git/index write called workspace.repositories %d times, want 0", got)
 	}
