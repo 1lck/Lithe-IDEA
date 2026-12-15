@@ -2,13 +2,11 @@ package workbench
 
 import (
 	"path/filepath"
-	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/treelist"
 	"github.com/vivaui/viva/components"
@@ -288,14 +286,10 @@ func (a *App) drawTreeContent(p *project, i int) {
 				}
 			}
 		}
-		name := treelist.OverflowName{
-			Row: row, Height: treelist.RowHeight, File: !n.dir,
-			Style:    gfx.TextStyle{Size: treeFontSize, Weight: t.rowWeight(n), Color: textColor},
-			Selected: t.describe(i).Selected, Tint: t.view.RowBackground(i),
-			Limit:          settingswindow.TreeNameLimit(a.settings.TreeNameLimit),
-			RevealDuration: time.Duration(settingswindow.TreeNameDurationMS(a.settings.TreeNameDurationMS)) * time.Millisecond,
-			Suppress:       t.nameScrolled || a.dnd.tree.Dragging(),
-		}.Label(n.rowLabel())
+		preview := a.sidebarName(row, t.describe(i).Selected)
+		preview.File, preview.Tint = !n.dir, t.view.RowBackground(i)
+		preview.Style = gfx.TextStyle{Size: treeFontSize, Weight: t.rowWeight(n), Color: textColor}
+		name := preview.Label(n.rowLabel())
 		if n.dir && !p.indexing.hideTags && hasMeta && entry.Tag != "" {
 			tagFg := a.colors.Subtle
 			tagBg := a.colors.Hover

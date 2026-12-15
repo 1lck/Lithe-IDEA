@@ -23,6 +23,7 @@ type OverflowName struct {
 	File           bool
 	Limit          int
 	Suppress       bool
+	Active         *gfx.Rect     // Optional wheel-dismissal region for the currently revealed row.
 	RevealDuration time.Duration // Zero (the default) shows the preview immediately.
 }
 
@@ -75,6 +76,10 @@ func (n OverflowName) Label(value string) ui.Box {
 			fade := gfx.Rect{X: left, Y: r.Y, Width: clip.Right() - left, Height: r.Height}
 			c.FillGradient(fade, 0, 90, []gfx.GradientStop{gfx.Stop(0, gfx.Color{}), gfx.Stop(1, d.Fade(bg))})
 			return
+		}
+
+		if n.Active != nil {
+			*n.Active = gfx.Rect{X: clip.X, Y: r.Y + (r.Height-n.Height)/2, Width: clip.Width, Height: n.Height}
 		}
 
 		// Keep the original label origin, even when scrolled horizontally.

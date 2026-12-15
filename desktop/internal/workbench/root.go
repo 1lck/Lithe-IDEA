@@ -124,9 +124,9 @@ func (a *App) sessionConfig() app.Config {
 			a.clearGitGutterDismissed()
 		}
 		resumeName := false
-		if p := a.project; p != nil && event.Kind == gfx.PointerMove && p.tree.nameScrolled {
-			p.tree.nameScrolled = false
-			resumeName = pointInRect(p.tree.area, event.X, event.Y)
+		if event.Kind == gfx.PointerMove && a.sidebarPreview.scrolled {
+			a.sidebarPreview.scrolled = false
+			resumeName = true
 		}
 		a.hoverTrackPointer(event)
 		a.trackEditorActionHover(event)
@@ -141,8 +141,8 @@ func (a *App) sessionConfig() app.Config {
 			verticalWheel(&event)
 		}
 		result := wheel(event)
-		if p := a.project; p != nil && !p.tree.nameScrolled && pointInRect(p.tree.area, event.X, event.Y) {
-			p.tree.nameScrolled = true
+		if !a.sidebarPreview.scrolled && pointInRect(a.sidebarPreview.active, event.X, event.Y) {
+			a.sidebarPreview.scrolled = true
 			result.Repaint = true
 		}
 		return result

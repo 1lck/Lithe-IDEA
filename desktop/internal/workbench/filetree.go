@@ -90,8 +90,6 @@ type fileTree struct {
 	// area is where the tree was laid out in the last paint, read by its draw hook.
 	area     gfx.Rect
 	areaDraw func(*ui.DrawContext)
-	// Keep previews closed while the wheel moves rows under a stationary pointer.
-	nameScrolled bool
 	// focusNode is the node whose row takes the keyboard once it is declared.
 	focusNode *treeNode
 	// wake asks for a paint.

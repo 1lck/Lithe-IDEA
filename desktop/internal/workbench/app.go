@@ -1078,6 +1078,8 @@ type App struct {
 	drag                 dragState
 	title                titleState
 	layout               layoutState
+	// One pointer can reveal at most one sidebar row in this window.
+	sidebarPreview sidebarPreviewState
 	// layoutMemory keeps the sizes, tabs and tree states the user arranged (layout_memory.go).
 	layoutMemory layoutMemory
 	logView      logView

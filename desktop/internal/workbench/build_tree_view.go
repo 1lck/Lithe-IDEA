@@ -244,6 +244,12 @@ func (a *App) buildTreeRow(row ui.ListRow, p *project, spec buildRow) {
 	}
 }
 
+func (a *App) buildNodeName(row gfx.ID, spec buildRow) {
+	name := a.sidebarName(row, spec.selected)
+	name.Style.Color = treelist.Text(a.colors.Dark)
+	sidebarNameSlot().Children(func() { name.Label(spec.label) })
+}
+
 // buildTreeRowElement styles a row of the build tree as the other trees of the workbench are:
 // its height, its indentation by level, and the selection or the hover behind it.
 func (a *App) buildTreeRowElement(row ui.ListRow, spec buildRow) ui.Box {
@@ -326,7 +332,9 @@ func (a *App) buildGroupRow(row ui.ListRow, p *project, instance *buildInstance,
 	toggled := a.buildArrow(label, !spec.fixed, spec.open)
 	ui.Part("badge")
 	a.buildSystemBadge(instance)
-	ui.Text(label).FontSize(treeFontSize).Weight(gfx.WeightSemibold).Color(treelist.Text(a.colors.Dark)).Ellipsis().Shrink(0)
+	name := a.sidebarName(row.ID, look.selected)
+	name.Style.Weight, name.Style.Color = gfx.WeightSemibold, treelist.Text(a.colors.Dark)
+	sidebarNameSlot().Children(func() { name.Label(label) })
 	if spec.detail != "" {
 		ui.Text(spec.detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 	}
@@ -433,7 +441,7 @@ func (a *App) buildFolderRow(row ui.ListRow, p *project, instance *buildInstance
 	if icon, ok := buildFolderIcons[node.Kind]; ok {
 		ui.Icon(fileicons.ForBuildNode(icon, a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0)
 	}
-	ui.Text(spec.label).FontSize(treeFontSize).Color(treelist.Text(a.colors.Dark)).Ellipsis().Shrink(1).MinWidth(0)
+	a.buildNodeName(row.ID, spec)
 	if spec.detail != "" {
 		ui.Text(spec.detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Ellipsis().Shrink(buildDetailShrink).MinWidth(0)
 	}
@@ -619,7 +627,7 @@ func (a *App) buildItemRow(row ui.ListRow, p *project, instance *buildInstance, 
 	} else if icon, ok := buildItemIcons[spec.kind]; ok {
 		ui.Icon(fileicons.ForBuildNode(icon, a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0)
 	}
-	ui.Text(spec.label).FontSize(treeFontSize).Color(treelist.Text(a.colors.Dark)).Ellipsis().Shrink(1).MinWidth(0)
+	a.buildNodeName(row.ID, spec)
 	if spec.detail != "" {
 		ui.Text(spec.detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Ellipsis().Shrink(buildDetailShrink).MinWidth(0)
 	}
@@ -685,7 +693,7 @@ func (a *App) buildOptionChoiceRow(row ui.ListRow, p *project, instance *buildIn
 	ui.Row().Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).Gap(changeTreeGap).Children(func() {
 		ui.Part("check")
 		boxClicked = a.treeCheckbox(&checked, toggleLabel).Disabled(busy).Clicked()
-		ui.Text(spec.label).FontSize(treeFontSize).Color(treelist.Text(a.colors.Dark)).Ellipsis().Shrink(1).MinWidth(0)
+		a.buildNodeName(row.ID, spec)
 		if spec.detail != "" {
 			ui.Text(spec.detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Ellipsis().Shrink(buildDetailShrink).MinWidth(0)
 		}

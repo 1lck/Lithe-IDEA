@@ -10,6 +10,28 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
 
+func TestVisualSidebarBranchNames(t *testing.T) {
+	const branch = "feature-sidebar-hover-preview-long-branch-name"
+	dir := newTestRepository(t)
+	gitRun(t, dir, "branch", branch)
+	for _, look := range ellipsisLooks {
+		t.Run(look.theme+"-"+look.language, func(t *testing.T) {
+			h, _, shot := ellipsisVisual(t, gitKernel{core.NewClient()}, look.theme, look.language, "branch-name")
+			h.openLog(t, dir)
+			v := &h.app.logView
+			for i, ref := range v.refItems {
+				if ref.short == branch {
+					shot("idle")
+					checkGitNamePreview(t, h, h.topHit(v.refs.RowID(i)), branch)
+					shot("hover")
+					return
+				}
+			}
+			t.Fatal("missing branch in Git reference tree")
+		})
+	}
+}
+
 func TestVisualProjectTreeNames(t *testing.T) {
 	for _, look := range ellipsisLooks {
 		t.Run(look.theme+"-"+look.language, func(t *testing.T) {

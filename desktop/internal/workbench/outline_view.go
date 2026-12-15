@@ -178,7 +178,7 @@ func (a *App) outlinePanel(p *project) {
 		}
 		ui.Tree(&s.view, len(s.rows),
 			func(i int) string { return s.rows[i].symbol.Name },
-			func(i int) { a.outlineRowContent(s.rows[i]) },
+			func(i int) { a.outlineRowContent(s.view.RowID(i), s.rows[i], i == s.selected) },
 		).Scrollbars().Label(a.text.Tools.Structure).Grow(1).FillWidth().PadY(treelist.PadY)
 	})
 	if i, ok := s.view.Toggled(); ok && i < len(s.rows) {
@@ -323,14 +323,16 @@ func (a *App) outlineGo(p *project, d *document, symbol *core.DocumentSymbol) {
 // the server's detail. A leaf keeps the chevron's room empty, so its badge lines up with the
 // badges of the branches beside it. A deprecated symbol, and a row the filter keeps only for a
 // match below it, is drawn muted.
-func (a *App) outlineRowContent(row outlineRow) {
+func (a *App) outlineRowContent(id gfx.ID, row outlineRow, selected bool) {
 	content := func() {
 		symbol := row.symbol
 		a.symbolBadge(symbol.Kind)
-		name := ui.Text(symbol.Name).FontSize(treeFontSize).Color(treelist.Text(a.colors.Dark)).Shrink(0)
+		name := a.sidebarName(id, selected)
+		name.Style.Color = treelist.Text(a.colors.Dark)
 		if symbol.Deprecated || !row.match {
-			name.Color(a.colors.Subtle)
+			name.Style.Color = a.colors.Subtle
 		}
+		name.Label(symbol.Name)
 		if symbol.Detail != nil && *symbol.Detail != "" {
 			ui.Text(*symbol.Detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Shrink(1).Ellipsis()
 		}

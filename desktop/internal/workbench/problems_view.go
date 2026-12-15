@@ -277,7 +277,9 @@ func (a *App) drawProblemsRow(p *project, row gfx.ID, i int, lang i18n.Language)
 		count := a.text.Status.Problems(len(g.Indices))
 		if g.Kind == core.ProblemsGroupByFile {
 			ui.Icon(fileicons.ForFile(g.Name, a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
-			name := ui.Text(g.Name).FontSize(treeFontSize).Color(a.colors.Text).Shrink(0)
+			preview := a.sidebarName(row, i == v.selectedRow)
+			preview.File = true
+			name := sidebarNameSlot().Children(func() { preview.Label(g.Name) })
 			a.problemsRowMenu(p, name.LabelFor(row), problemsRowMenuSpec{
 				rowKey:   r.Key,
 				fileKey:  g.FileKey,
@@ -289,7 +291,9 @@ func (a *App) drawProblemsRow(p *project, row gfx.ID, i int, lang i18n.Language)
 		} else {
 			icon, tint := a.problemSeverityMark(g.Severity)
 			ui.Icon(icon).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(tint)
-			sevLabel := ui.Text(problemsSeverityText(lang, g.Severity)).FontSize(treeFontSize).Color(a.colors.Text).Shrink(0)
+			sevLabel := sidebarNameSlot().Children(func() {
+				a.sidebarName(row, i == v.selectedRow).Label(problemsSeverityText(lang, g.Severity))
+			})
 			a.problemsRowMenu(p, sevLabel.LabelFor(row), problemsRowMenuSpec{
 				rowKey:   r.Key,
 				copyText: problemsSeverityText(lang, g.Severity),

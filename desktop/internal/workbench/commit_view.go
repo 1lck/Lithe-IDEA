@@ -249,7 +249,7 @@ func (a *App) drawCommitChange(p *project, change core.GitChange, indent float32
 // unstages them all, with the list's title and size, over a row per change.
 func (a *App) drawChangeRows(title, size string, changes []core.GitChange, busy bool, toggleAll func(), row func(core.GitChange)) {
 	ui.Scroll().Scrollbars().Grow(1).FillWidth().PadY(4).Children(func() {
-		a.drawChangeListHeader(title, size, allStaged(changes), hasToggleable(changes), busy, nil, toggleAll)
+		a.drawChangeListHeader(gfx.ID{}, title, size, allStaged(changes), hasToggleable(changes), busy, nil, toggleAll)
 		for _, change := range changes {
 			row(change)
 		}
@@ -259,7 +259,7 @@ func (a *App) drawChangeRows(title, size string, changes []core.GitChange, busy 
 // drawChangeListHeader declares the line over a change list: the checkbox that stages or unstages
 // all of its changes, checked when all is set and enabled when toggleable is, with the list's title
 // and size. With folded, the line starts with the fold of the list, which flips it.
-func (a *App) drawChangeListHeader(title, size string, all, toggleable, busy bool, folded *bool, toggleAll func()) {
+func (a *App) drawChangeListHeader(row gfx.ID, title, size string, all, toggleable, busy bool, folded *bool, toggleAll func()) {
 	ui.Row().Height(logItemHeight).FillWidth().Shrink(0).Items(ui.Center).PadX(8).Children(func() {
 		if folded != nil {
 			lang := a.language()
@@ -274,7 +274,13 @@ func (a *App) drawChangeListHeader(title, size string, all, toggleable, busy boo
 			if a.treeCheckbox(&all, title).Disabled(busy || !toggleable).Clicked() {
 				ui.After(toggleAll)
 			}
-			ui.Text(title).Weight(gfx.WeightMedium).Ellipsis().Shrink(1)
+			if row.IsZero() {
+				ui.Text(title).Weight(gfx.WeightMedium).Ellipsis().Shrink(1)
+			} else {
+				name := a.sidebarName(row, false)
+				name.Style.Size, name.Style.Weight = a.theme.Metrics.FontSizeM, gfx.WeightMedium
+				sidebarNameSlot().Children(func() { name.Label(title) })
+			}
 			ui.Text(size).Muted().Shrink(0)
 		})
 	})
@@ -308,9 +314,10 @@ func (a *App) drawChangeRow(change core.GitChange, busy, selected bool, indent f
 		name = path.Base(change.OriginalPath) + " → " + name
 	}
 	ui.Key(change.Path)
+	rowID := ui.ID()
 	row := ui.Row().Height(logItemHeight).FillWidth().Shrink(0).Items(ui.Center).Gap(changeTreeGap).
 		PadSides(0, 8, 0, indent).Hover(ui.Look{}.Background(a.colors.Hover)).
-		HitWith(ui.ID(), change.Path, gfx.HitOptions{Cursor: gfx.PointerCursorHand})
+		HitWith(rowID, change.Path, gfx.HitOptions{Cursor: gfx.PointerCursorHand})
 	if selected {
 		row = row.Background(a.colors.Selection)
 	}
@@ -323,7 +330,9 @@ func (a *App) drawChangeRow(change core.GitChange, busy, selected bool, indent f
 			icon = fileicons.ForDirectory(path.Base(strings.TrimSuffix(change.Path, "/")), a.colors.Dark)
 		}
 		ui.Icon(icon).Size(14, 14).Color(a.colors.Subtle)
-		ui.Text(name).Color(tint).Ellipsis().Shrink(0).MaxWidth(320)
+		label := a.sidebarName(rowID, selected)
+		label.Style.Size, label.Style.Color, label.File = a.theme.Metrics.FontSizeM, tint, !folder
+		sidebarNameSlot().MaxWidth(320).Children(func() { label.Label(name) })
 		if showPath {
 			ui.Text(strings.TrimSuffix(dir, "/")).Muted().Ellipsis().Grow(1)
 		} else {

@@ -126,7 +126,9 @@ func (a *App) drawShelfRow(p *project, row ui.ListRow, selected bool) {
 	})
 	box.Children(func() {
 		ui.Icon(icons.Archive).Size(14, 14).Shrink(0).Color(a.colors.Subtle)
-		ui.Text(shelf.Message).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
+		name := a.sidebarName(row.ID, selected)
+		name.Style.Size = a.theme.Metrics.FontSizeM
+		sidebarNameSlot().Children(func() { name.Label(shelf.Message) })
 		ui.Spacer()
 		ui.Text(a.shelfSummary(shelf)).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
 	})

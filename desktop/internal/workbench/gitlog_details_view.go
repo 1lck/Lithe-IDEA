@@ -181,14 +181,18 @@ func (a *App) drawLogFileRow(p *project, row ui.ListRow) {
 		if r.file < 0 {
 			dir := l.folders[r.folder].dir
 			ui.Icon(fileicons.ForDirectory(path.Base(dir), a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
-			ui.Text(dir).FontSize(treeFontSize).Color(treelist.Text(a.colors.Dark)).Shrink(0)
+			name := a.sidebarName(row.ID, row.Index == v.fileSelected)
+			name.Style.Color = treelist.Text(a.colors.Dark)
+			name.Label(dir)
 			return
 		}
 		file := l.files[r.file]
 		color := a.fileStatusColor(file.Status)
 		ui.Text(statusLetter(file.Status)).Mono().FontSize(a.theme.Metrics.FontSizeS).Color(color).Width(logFileStatus).Shrink(0)
 		ui.Icon(fileicons.ForFile(path.Base(file.Path), a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
-		ui.Text(path.Base(file.Path)).FontSize(treeFontSize).Color(color).Shrink(0)
+		name := a.sidebarName(row.ID, row.Index == v.fileSelected)
+		name.Style.Color, name.File = color, true
+		name.Label(path.Base(file.Path))
 	})
 }
 

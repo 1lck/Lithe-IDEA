@@ -30,7 +30,7 @@ func (a *App) drawCommitFiles(p *project) {
 			row.Element.Height(logItemHeight)
 		}
 		row.Element.Children(func() {
-			if a.drawCommitFileRow(p, rowIndex) {
+			if a.drawCommitFileRow(p, rowIndex, row.ID) {
 				clickedRow = row.Index
 			}
 		})
@@ -77,7 +77,7 @@ func (a *App) drawCommitFiles(p *project) {
 	}
 }
 
-func (a *App) drawCommitFileRow(p *project, rowIndex int) bool {
+func (a *App) drawCommitFileRow(p *project, rowIndex int, listRow gfx.ID) bool {
 	f := &p.commit.files
 	r := f.data.rows[rowIndex]
 	section := &f.data.sections[r.section]
@@ -112,7 +112,7 @@ func (a *App) drawCommitFileRow(p *project, rowIndex int) bool {
 	switch r.kind {
 	case commitWorkspaceHeader:
 		g := p.nested.groups
-		a.drawChangeListHeader(t.ChangeList, t.Files(g.FileCount), g.AllStaged, g.StageAll != nil, p.commit.busy, &p.nested.listFolded, func() {
+		a.drawChangeListHeader(listRow, t.ChangeList, t.Files(g.FileCount), g.AllStaged, g.StageAll != nil, p.commit.busy, &p.nested.listFolded, func() {
 			if g.StageAll != nil {
 				a.stageWorkspace(p, *g.StageAll)
 			}
@@ -120,7 +120,7 @@ func (a *App) drawCommitFileRow(p *project, rowIndex int) bool {
 	case commitSectionHeader:
 		if section.repo != nil {
 			ui.Key(section.key)
-			a.drawRepositoryHeader(p, *section.repo)
+			a.drawRepositoryHeader(p, *section.repo, listRow)
 			return false
 		}
 		title, busy := t.ChangeList, p.commit.busy
@@ -134,7 +134,7 @@ func (a *App) drawCommitFileRow(p *project, rowIndex int) bool {
 			busy = busy || !p.listsReady()
 			toggle = func() { a.stageChanges(p, changes, surfaceButton) }
 		}
-		a.drawChangeListHeader(title, t.Files(fileCount(changes)), allStaged(changes), hasToggleable(changes), busy, nil, toggle)
+		a.drawChangeListHeader(listRow, title, t.Files(fileCount(changes)), allStaged(changes), hasToggleable(changes), busy, nil, toggle)
 	case commitReferenceNote:
 		ui.Paragraph(i18n.Shared(lang, "desktop.nested.refUnchanged"), 2).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).
 			PadSides(0, 8, 0, leafIndent)
@@ -162,16 +162,19 @@ func (a *App) drawCommitFileRow(p *project, rowIndex int) bool {
 			f.visible = nil
 		}
 		ui.Key(r.dir)
+		rowID := ui.ID()
 		row := ui.Row().Height(logItemHeight).FillWidth().Items(ui.Center).PadSides(0, 8, 0, indent).
 			Hover(ui.Look{}.Background(a.colors.Hover)).
-			HitWith(ui.ID(), r.dir, gfx.HitOptions{Cursor: gfx.PointerCursorHand})
+			HitWith(rowID, r.dir, gfx.HitOptions{Cursor: gfx.PointerCursorHand})
 		var foldClicked, checkClicked bool
 		row.Children(func() {
 			foldClicked = a.drawChangeTreeFold(f.closed[key], collapse, expand)
-			ui.Row().Grow(1).FillHeight().Items(ui.Center).Gap(changeTreeGap).Children(func() {
+			ui.Row().Grow(1).Shrink(1).MinWidth(0).FillHeight().Items(ui.Center).Gap(changeTreeGap).Children(func() {
 				checkClicked = a.treeCheckbox(&all, checkLabel).Disabled(busy || !toggleable).Clicked()
 				ui.Icon(fileicons.ForDirectory(name, a.colors.Dark)).Size(14, 14).Color(a.colors.Subtle)
-				ui.Text(label).Ellipsis().Shrink(1)
+				dir := a.sidebarName(rowID, false)
+				dir.Style.Size = a.theme.Metrics.FontSizeM
+				sidebarNameSlot().Children(func() { dir.Label(label) })
 			})
 		})
 		if checkClicked {
