@@ -415,19 +415,21 @@ func (a *App) drawGitOperationBanner(p *project) {
 				}
 			})
 		}
-		ui.Row().FillWidth().Gap(6).Children(func() {
-			if ui.Button(resume).Primary().Disabled(busy || conflicts > 0).Clicked() {
-				ui.After(func() { a.controlGitOperation(p, core.GitOperationContinue) })
-			}
-			if op.Kind == gitOperationRebase {
-				if ui.Button(i18n.Shared(lang, "git.skipCommit")).Outline().Disabled(busy).Clicked() {
-					ui.After(func() { a.controlGitOperation(p, core.GitOperationSkip) })
+		if op.Kind != "" {
+			ui.Row().FillWidth().Gap(6).Children(func() {
+				if ui.Button(resume).Primary().Disabled(busy || conflicts > 0).Clicked() {
+					ui.After(func() { a.controlGitOperation(p, core.GitOperationContinue) })
 				}
-			}
-			if ui.Button(i18n.Shared(lang, "git.abort")).Danger().Outline().Disabled(busy).Clicked() {
-				ui.After(func() { a.controlGitOperation(p, core.GitOperationAbort) })
-			}
-		})
+				if op.Kind == gitOperationRebase {
+					if ui.Button(i18n.Shared(lang, "git.skipCommit")).Outline().Disabled(busy).Clicked() {
+						ui.After(func() { a.controlGitOperation(p, core.GitOperationSkip) })
+					}
+				}
+				if ui.Button(i18n.Shared(lang, "git.abort")).Danger().Outline().Disabled(busy).Clicked() {
+					ui.After(func() { a.controlGitOperation(p, core.GitOperationAbort) })
+				}
+			})
+		}
 	})
 	ui.Divider()
 }
@@ -435,6 +437,8 @@ func (a *App) drawGitOperationBanner(p *project) {
 // historyOperationTexts are the banner title and the continue button of the active operation kind.
 func historyOperationTexts(lang i18n.Language, kind string) (title, resume string) {
 	switch kind {
+	case "":
+		return i18n.Shared(lang, "desktop.gitConflicts.unresolvedTitle"), ""
 	case gitOperationMerge:
 		return i18n.Shared(lang, "git.mergeInProgress"), i18n.Shared(lang, "git.continueMerge")
 	case gitOperationCherryPick:

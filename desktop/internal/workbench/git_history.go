@@ -70,6 +70,12 @@ type historyState struct {
 	busy bool
 }
 
+// hasConflictSource reports whether Git holds an active sequential operation, standalone
+// unmerged paths (such as after a conflicting stash restore), or staged conflict markers.
+func (h *historyState) hasConflictSource() bool {
+	return h.operation.Kind != "" || len(h.operation.ConflictedPaths) > 0 || len(h.markerPaths) > 0
+}
+
 // historyRewriteState is the dialog of one reviewed history rewrite.
 type historyRewriteState struct {
 	open bool
@@ -253,13 +259,19 @@ func (a *App) checkoutRevisionAt(p *project, root, revision string) {
 	}
 	a.adoptLogRepositoryAt(p, root)
 	a.performed("git.checkoutRevision", surfaceContextMenu)
+	transition := a.beginBranchContextTransition(p, root)
+	var ctxLoadErr, ctxSaveErr error
 	snapshot := a.prepareHistorySnapshot(p)
 	a.runBranchWrite(p, "git_checkout_revision", a.text.Branch.CheckoutFailed,
 		func(ctx context.Context, kernel Kernel, root string) error {
+			ctxLoadErr, ctxSaveErr = transition.saveDeparting(ctx)
 			snapshot.take(ctx, "beforeVcsCheckout", nil, checkoutSnapshot(root, revision, core.CheckoutPlain))
 			return kernel.GitCheckoutRevision(ctx, root, revision)
 		},
-		func(a *App, status core.GitStatus) { a.noticeCheckedOut(shortHash(revision), status) })
+		func(a *App, status core.GitStatus) {
+			a.logBranchContextErrors(ctxLoadErr, ctxSaveErr, nil)
+			a.noticeCheckedOut(shortHash(revision), status)
+		})
 }
 
 // copyCommitMessage copies the message of commit: its subject, and the body after it when the
@@ -572,7 +584,7 @@ func (a *App) loadGitOperation(p *project) {
 		state, err := kernel.GitOperationState(core.AutomaticRefresh(ctx), root)
 		var markers []string
 		var markerErr error
-		if markerKernel, ok := a.kernel.(gitConflictKernel); ok && err == nil && state.Kind != "" && local {
+		if markerKernel, ok := a.kernel.(gitConflictKernel); ok && err == nil && (state.Kind != "" || len(state.ConflictedPaths) > 0) && local {
 			markers, markerErr = markerKernel.GitConflictMarkers(core.AutomaticRefresh(ctx), root)
 		}
 		return func(a *App) {
@@ -587,7 +599,8 @@ func (a *App) loadGitOperation(p *project) {
 			if markerErr != nil {
 				a.backgroundFailed("git_conflict_markers", markerErr)
 			}
-			if state.Kind != h.operation.Kind || state.Kind == "" || h.conflicts.root != root {
+			hasActive := state.Kind != "" || len(state.ConflictedPaths) > 0 || len(markers) > 0
+			if !hasActive || state.Kind != h.operation.Kind || h.conflicts.root != root {
 				h.conflicts.reset(p)
 			}
 			h.operation, h.markerPaths = state, markers
@@ -597,7 +610,7 @@ func (a *App) loadGitOperation(p *project) {
 				p.log.sync.pushUpdate.waiting = nil
 			}
 			// With nothing active in another repository, the window shows the project's own again.
-			if state.Kind == "" && h.operationRoot != "" {
+			if !hasActive && h.operationRoot != "" {
 				h.operationRoot = ""
 				a.loadGitOperation(p)
 			}
@@ -606,13 +619,14 @@ func (a *App) loadGitOperation(p *project) {
 }
 
 // historyOperationShown reports that the Commit tool window shows the banner of the operation Git
-// holds active: a rebase Lithe runs has its own banner (git_rebase_view.go).
+// holds active, or standalone unmerged conflicts (e.g. after a conflicting stash restore): a
+// rebase Lithe runs has its own banner (git_rebase_view.go).
 func (p *project) historyOperationShown() bool {
-	kind := p.gitHistory.operation.Kind
-	if kind == "" {
-		return false
+	op := p.gitHistory.operation
+	if op.Kind == "" {
+		return len(op.ConflictedPaths) > 0
 	}
-	if kind == gitOperationRebase {
+	if op.Kind == gitOperationRebase {
 		s := p.rebase.session
 		if s != nil && !rebaseDone(s.Status) && p.rebaseRoot() == p.historyOperationRoot() {
 			return false

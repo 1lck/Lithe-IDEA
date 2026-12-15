@@ -324,3 +324,22 @@ func TestShowContentDoesNotReportEditOrMirrorBack(t *testing.T) {
 		t.Fatalf("ShowContent recorded undo/redo: %d/%d", len(side.undo), len(side.redo))
 	}
 }
+
+func TestSetScrollOffsetPreservesScrollOverPendingRevealOnFirstPaint(t *testing.T) {
+	v := gutterView(t, 300)
+	v.GoToNavigation(5, 0, false)
+	targetY := float32(1200)
+	v.SetScrollOffset(0, targetY)
+
+	canvas := new(gfx.Canvas)
+	v.Paint(canvas, gfx.Rect{Width: 600, Height: 300}, Look{})
+	_, gotY := v.ScrollOffset()
+	if gotY != targetY {
+		t.Fatalf("scrollY after first paint = %v, want %v (pending reveal overwrote restored scroll)", gotY, targetY)
+	}
+
+	v.SetScrollOffset(-25, -40)
+	if x, y := v.ScrollOffset(); x != 0 || y != 0 {
+		t.Fatalf("negative SetScrollOffset = (%v, %v), want (0, 0)", x, y)
+	}
+}

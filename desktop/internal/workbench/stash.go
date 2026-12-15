@@ -55,6 +55,9 @@ type stashState struct {
 	untracked bool
 	// dropping is the stash waiting for the user to confirm dropping it, nil for none.
 	dropping *core.GitStash
+	// pendingSelectOID asks loadStashes to select the matching stash entry once the next
+	// refresh completes (used by Smart Checkout recovery to jump straight to its kept stash).
+	pendingSelectOID string
 
 	stashes ui.ListState
 	split   ui.SplitterState
@@ -79,6 +82,10 @@ func (s *stashState) clearSelection() {
 // showStashes shows the Commit tool window on its Stash tab and reads the stashes again.
 func (a *App) showStashes() {
 	a.performed("git.stashes.show", surfaceMenu)
+	a.showStashesView()
+}
+
+func (a *App) showStashesView() {
 	a.layout.commitTab = commitTabStash
 	if !a.chrome.isOpen(catalogIndex[itemCommit]) {
 		a.reduceChrome(core.SetChromeOpen(itemCommit, true))
@@ -112,6 +119,14 @@ func (a *App) loadStashes(p *project) {
 				return
 			}
 			s.err, s.list = "", list
+			if s.pendingSelectOID != "" {
+				oid := s.pendingSelectOID
+				s.pendingSelectOID = ""
+				if slices.ContainsFunc(s.list, func(stash core.GitStash) bool { return stash.OID == oid }) {
+					a.selectStash(p, oid)
+					return
+				}
+			}
 			if _, ok := s.selectedStash(); !ok && s.selected != "" {
 				s.clearSelection()
 			}

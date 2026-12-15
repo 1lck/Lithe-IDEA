@@ -209,6 +209,9 @@ type documentLocation struct {
 	line      int
 	column    int
 	columnSet bool
+	scrollX   float32
+	scrollY   float32
+	scrollSet bool
 	// group is the editor group the file opens in when it is still there; "" opens it
 	// where files open (placeEditorMember). A restored session sets it (editor_session.go).
 	group string
@@ -478,6 +481,9 @@ func (a *App) applyDocumentLocation(d *document, location documentLocation) {
 		d.view.GoToNavigation(location.line-1, location.column, false)
 	} else if location.line > 0 {
 		d.view.GoToLine(location.line)
+	}
+	if location.scrollSet {
+		d.view.SetScrollOffset(location.scrollX, location.scrollY)
 	}
 }
 

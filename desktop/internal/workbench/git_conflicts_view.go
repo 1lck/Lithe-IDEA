@@ -73,7 +73,7 @@ func (r *gitConflictDialog) reset(p *project) {
 }
 
 func (a *App) showGitConflicts(p *project) {
-	if a.project != p || p.remote != nil || p.gitHistory.operation.Kind == "" {
+	if a.project != p || p.remote != nil || !p.gitHistory.hasConflictSource() {
 		return
 	}
 	a.performed("git.conflict.show", surfaceButton)

@@ -356,9 +356,61 @@ func (a *App) runCommon(p *project, w commonWrite, mode core.CheckoutMode) {
 		a.showGitConsole("")
 	}
 	kernel, snapshot := a.kernel, a.prepareHistorySnapshot(p)
+	switchesBranch := w.operation == core.WorkspaceBranchCheckout || (w.operation == core.WorkspaceBranchCreate && w.checkout)
+	projectRepoRoot := p.git.repositoryRoot(p.root)
+	var transition branchContextTransition
+	if switchesBranch && projectRepoRoot != "" {
+		transition = a.beginBranchContextTransition(p, projectRepoRoot)
+	}
+	fromBranch := p.git.branch()
+	remoteWorkspace := p.remote != nil
 	a.backgroundHostWrite(p, 0, func(ctx context.Context) func(*App) {
+		var ctxLoadErr, ctxSaveErr error
+		if switchesBranch {
+			ctxLoadErr, ctxSaveErr = transition.saveDeparting(ctx)
+		}
+		var beforeStashOID string
+		var beforeStashKnown bool
+		var preStashErr error
+		var smartRoot string
+		if mode == core.CheckoutSmart && len(w.plan.Steps) > 0 {
+			if candidateRoot, rootErr := w.rootOf(w.plan.Steps[0].Repository); rootErr == nil {
+				smartRoot = candidateRoot
+				beforeStashOID, beforeStashKnown, preStashErr = readTopStashOID(ctx, kernel, smartRoot)
+			}
+		}
 		w := runCommonSteps(ctx, kernel, snapshot, w, mode)
+		var targetSession savedEditorSession
+		var hasTarget bool
+		var targetErr error
+		if w.failed == "" && switchesBranch && transition.track && projectRepoRoot != "" {
+			if st, stErr := kernel.GitStatus(core.WithQueryCategory(core.AutomaticRefresh(ctx), core.GitQueryReload), projectRepoRoot); stErr == nil {
+				targetSession, hasTarget, targetErr = transition.loadTarget(ctx, st.Branch)
+			}
+		}
+		var smartFailure *smartCheckoutOutcome
+		if w.failed != "" && len(w.done) == 0 && mode == core.CheckoutSmart {
+			if failedRoot, rootErr := w.rootOf(w.failed); rootErr == nil {
+				if failedRoot != smartRoot {
+					beforeStashOID, beforeStashKnown = "", false
+				}
+				from := ""
+				if failedRoot == projectRepoRoot {
+					from = fromBranch
+				} else if st, stErr := kernel.GitStatus(core.AutomaticRefresh(ctx), failedRoot); stErr == nil {
+					from = st.Branch
+				}
+				outcome := inspectSmartCheckoutFailure(ctx, kernel, p, failedRoot, w.reference, from, beforeStashOID, beforeStashKnown, w.err, remoteWorkspace, failedRoot == projectRepoRoot, transition)
+				if outcome.recoverable {
+					smartFailure = &outcome
+				}
+			}
+		}
 		return func(a *App) {
+			a.logBranchContextErrors(ctxLoadErr, ctxSaveErr, targetErr)
+			if preStashErr != nil {
+				a.backgroundFailed("git_stash_list", preStashErr)
+			}
 			b := &a.branch
 			b.busy = false
 			a.commonWritten(p)
@@ -366,7 +418,13 @@ func (a *App) runCommon(p *project, w commonWrite, mode core.CheckoutMode) {
 			switch {
 			case w.failed == "":
 				b.dialog, b.across = branchDialogNone, false
+				if hasTarget {
+					a.applyBranchContext(p, targetSession, hasTarget)
+				}
 				a.notifySuccess(w.succeeded(lang))
+			case len(w.done) == 0 && smartFailure != nil:
+				a.operationFailed(w.operationName(), w.err)
+				a.applySmartCheckoutOutcome(p, *smartFailure)
 			case len(w.done) == 0:
 				a.notifyError(w.failedIn(lang))
 				a.operationFailed(w.operationName(), w.err)

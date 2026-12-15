@@ -1,6 +1,7 @@
 package editorview
 
 import (
+	"math"
 	"sort"
 
 	"github.com/vivaui/viva/gfx"
@@ -186,9 +187,18 @@ func (v *View) gutterDigits(lines int) int {
 func (v *View) ScrollOffset() (x, y float32) { return v.scrollX, v.scroll }
 
 // SetScrollOffset scrolls the text to x and y, in pixels. Once the view was painted the offsets
-// are kept in range at once; before, the first paint keeps them in range.
+// are kept in range at once; before, the first paint keeps them in range. Calling it cancels any
+// pending caret reveal or line centering so restored scroll offsets survive the first paint.
 func (v *View) SetScrollOffset(x, y float32) {
+	if math.IsNaN(float64(x)) || math.IsInf(float64(x), 0) || x < 0 {
+		x = 0
+	}
+	if math.IsNaN(float64(y)) || math.IsInf(float64(y), 0) || y < 0 {
+		y = 0
+	}
 	v.scrollX, v.scroll = x, y
+	v.reveal = false
+	v.decor.center = 0
 	if v.painted {
 		v.clampScroll()
 	}

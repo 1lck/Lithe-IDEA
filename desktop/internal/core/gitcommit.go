@@ -76,9 +76,10 @@ func (c *Client) GitClone(ctx context.Context, root, source, destination string)
 // gitWriteResponse is the part of git.write's answer the client reads: whether the operation
 // failed, and what Git printed when it did.
 type gitWriteResponse struct {
-	Output   string `json:"output"`
-	Stderr   string `json:"stderr"`
-	ExitCode int    `json:"exitCode"`
+	Output      string                 `json:"output"`
+	Stderr      string                 `json:"stderr"`
+	ExitCode    int                    `json:"exitCode"`
+	Invocations []gitCommandInvocation `json:"invocations"`
 	// OperationError is a failure the kernel found after it had already started Git.
 	OperationError *wireError `json:"operationError"`
 	// BranchDeletion records the branch a deleteBranch removed, so it can be restored.
@@ -91,32 +92,104 @@ type gitWriteResponse struct {
 	StashRestore *gitStashRestore `json:"stashRestore"`
 }
 
+type gitCommandInvocation struct {
+	Stdout   string `json:"stdout"`
+	Stderr   string `json:"stderr"`
+	ExitCode int    `json:"exitCode"`
+}
+
 // gitStashRestore is the stash entry Git kept after its changes conflicted on restore.
 type gitStashRestore struct {
-	StashReference string `json:"stashReference"`
+	StashReference  string   `json:"stashReference"`
+	ConflictedPaths []string `json:"conflictedPaths,omitempty"`
+}
+
+// GitStashRestoreError wraps a git.write failure whose auto-stash entry was kept in place for
+// user recovery, preserving Core's stash reference and conflicted paths across the error boundary.
+type GitStashRestoreError struct {
+	Err             error
+	StashReference  string
+	ConflictedPaths []string
+}
+
+// Error returns the underlying failure message.
+func (e *GitStashRestoreError) Error() string { return e.Err.Error() }
+
+// Unwrap exposes the wrapped Core or process error for errors.As and CodeOf.
+func (e *GitStashRestoreError) Unwrap() error { return e.Err }
+
+// StashRestoreReferenceOf returns the kept stash reference when err wraps GitStashRestoreError.
+func StashRestoreReferenceOf(err error) string {
+	var restoreErr *GitStashRestoreError
+	if errors.As(err, &restoreErr) {
+		return restoreErr.StashReference
+	}
+	return ""
+}
+
+// StashRestoreConflictsOf returns the conflicted paths Core reported alongside a kept stash.
+func StashRestoreConflictsOf(err error) []string {
+	var restoreErr *GitStashRestoreError
+	if errors.As(err, &restoreErr) {
+		return restoreErr.ConflictedPaths
+	}
+	return nil
 }
 
 // failure is the error the answer reports, nil when the operation succeeded. A Git process
 // that exited with a status other than 0 is CodeProcessFailed, and its message is the first
 // line Git printed, which is what a user needs to see.
 func (r gitWriteResponse) failure() error {
+	var err error
 	if r.OperationError != nil {
 		failed := &Error{Command: "git.write", Code: r.OperationError.Code, Message: r.OperationError.Message, Details: r.OperationError.Details}
 		if r.PushRejection != nil {
-			return &GitPushRejectedError{Kernel: failed, Rejection: *r.PushRejection}
+			err = &GitPushRejectedError{Kernel: failed, Rejection: *r.PushRejection}
+		} else {
+			err = failed
 		}
-		return failed
+	} else if r.ExitCode != 0 && r.PushUpdate == nil {
+		// A pushUpdate that stopped on conflicts exits nonzero but did not fail: its outcome tells
+		// the caller to resolve them.
+		message := firstLine(r.Stderr)
+		if message == "" {
+			message = firstLine(r.Output)
+		}
+		err = &Error{Command: "git.write", Code: CodeProcessFailed, Message: message, Details: r.Output}
+	} else if r.PushUpdate == nil && r.StashRestore != nil && r.StashRestore.StashReference != "" {
+		// Core populates StashRestore only when a stash restore kept its entry because restoring
+		// conflicted; post-restore probes can leave ExitCode == 0 on the final invocation summary.
+		message, details := r.failedInvocationMessage()
+		err = &Error{Command: "git.write", Code: CodeProcessFailed, Message: message, Details: details}
 	}
-	// A pushUpdate that stopped on conflicts exits nonzero but did not fail: its outcome tells
-	// the caller to resolve them.
-	if r.ExitCode == 0 || r.PushUpdate != nil {
-		return nil
+	if err != nil && r.StashRestore != nil && r.StashRestore.StashReference != "" {
+		return &GitStashRestoreError{
+			Err:             err,
+			StashReference:  r.StashRestore.StashReference,
+			ConflictedPaths: nonNil(r.StashRestore.ConflictedPaths),
+		}
 	}
-	message := firstLine(r.Stderr)
-	if message == "" {
-		message = firstLine(r.Output)
+	return err
+}
+
+func (r gitWriteResponse) failedInvocationMessage() (string, string) {
+	for _, inv := range r.Invocations {
+		if inv.ExitCode == 0 {
+			continue
+		}
+		message := firstLine(inv.Stderr)
+		if message == "" {
+			message = firstLine(inv.Stdout)
+		}
+		details := inv.Stderr
+		if details == "" {
+			details = inv.Stdout
+		}
+		if message != "" {
+			return message, details
+		}
 	}
-	return &Error{Command: "git.write", Code: CodeProcessFailed, Message: message, Details: r.Output}
+	return "Restoring stashed changes left conflicts to resolve", r.Output
 }
 
 // firstLine is the first line of s that is not blank, trimmed.
