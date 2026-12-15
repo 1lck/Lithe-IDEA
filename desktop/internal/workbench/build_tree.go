@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
@@ -539,11 +540,6 @@ func (a *App) toggleBuildTreeOptionChoice(p *project, index int, optionID, choic
 	if !instance.modelLoaded || instance.modelLoading || optionID == "" || choiceValue == "" {
 		return
 	}
-	docs, err := a.readBuildOptionDocuments(context.Background(), p.root)
-	if err != nil {
-		a.notifyError(a.launchFailureText(err))
-		return
-	}
 	b.optionSaving = true
 	captured := *instance
 	var roots []buildInstance
@@ -559,7 +555,7 @@ func (a *App) toggleBuildTreeOptionChoice(p *project, index int, optionID, choic
 		}
 	}
 	generation := b.generation
-	kernel, root := a.kernel, p.root
+	kernel, prefs, root := a.kernel, a.buildPrefsStore(), p.root
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
 		fields, err := resolveInstanceOptionFields(ctx, kernel, captured, nil)
 		if err != nil {
@@ -592,29 +588,33 @@ func (a *App) toggleBuildTreeOptionChoice(p *project, index int, optionID, choic
 		if next == nil {
 			next = []string{}
 		}
-		edit, err := kernel.EditStoredBuildOption(ctx, captured.Manifest, captured.BuildSystemID, core.BuildOptionEditRequest{
-			Document:             docs.team,
-			Local:                docs.local,
-			Root:                 captured.Root,
-			OptionID:             optionID,
-			SelectedChoices:      next,
-			HasSelectedChoices:   true,
-			ModelValues:          captured.Model.OptionValues,
-			ModelDefaults:        captured.Model.OptionDefaults,
-			ModelExcludePrefixes: captured.Model.OptionExcludePrefixes,
-			ModelSelection:       captured.Model.OptionSelection,
-		})
-		states := make(map[string]core.BuildInstanceOptionState, len(roots))
-		if err == nil {
+		var states map[string]core.BuildInstanceOptionState
+		err = buildprefs.UpdateLocal(ctx, prefs, root, func(ctx context.Context, docs buildprefs.Documents) (json.RawMessage, bool, error) {
+			edit, err := kernel.EditStoredBuildOption(ctx, captured.Manifest, captured.BuildSystemID, core.BuildOptionEditRequest{
+				Document:             docs.Team,
+				Local:                docs.Local,
+				Root:                 captured.Root,
+				OptionID:             optionID,
+				SelectedChoices:      next,
+				HasSelectedChoices:   true,
+				ModelValues:          captured.Model.OptionValues,
+				ModelDefaults:        captured.Model.OptionDefaults,
+				ModelExcludePrefixes: captured.Model.OptionExcludePrefixes,
+				ModelSelection:       captured.Model.OptionSelection,
+			})
+			if err != nil {
+				return nil, false, err
+			}
+			states = make(map[string]core.BuildInstanceOptionState, len(roots))
 			for _, other := range roots {
-				var state core.BuildInstanceOptionState
-				state, err = kernel.ReadBuildInstanceOptionState(ctx, other.Manifest, other.BuildSystemID, other.Root, docs.team, edit.Local)
+				state, err := kernel.ReadBuildInstanceOptionState(ctx, other.Manifest, other.BuildSystemID, other.Root, docs.Team, edit.Local)
 				if err != nil {
-					break
+					return nil, false, err
 				}
 				states[other.ID] = state
 			}
-		}
+			return edit.Local, true, nil
+		})
 		if err != nil {
 			return func(a *App) {
 				a.finishBuildLocalWrite(p)
@@ -624,11 +624,6 @@ func (a *App) toggleBuildTreeOptionChoice(p *project, index int, optionID, choic
 		return func(a *App) {
 			if a.project != p {
 				a.finishBuildLocalWrite(p)
-				return
-			}
-			if err := a.storeBuildLocalOptions(root, edit.Local); err != nil {
-				a.finishBuildLocalWrite(p)
-				a.notifyError(a.launchFailureText(err))
 				return
 			}
 			a.finishBuildLocalWrite(p)

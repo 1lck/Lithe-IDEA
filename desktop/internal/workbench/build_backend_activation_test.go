@@ -939,7 +939,7 @@ func TestBuildMarkerRefreshPreservesPersistedPendingOptions(t *testing.T) {
 		ActiveChoices: map[string][]string{"profiles": {"dev"}},
 	}
 
-	// Persist a real option toggle through toggleBuildTreeOptionChoice -> storeBuildLocalOptions.
+	// Persist a real option toggle through toggleBuildTreeOptionChoice -> buildprefs.UpdateLocal.
 	h.app.toggleBuildTreeOptionChoice(p, 0, "profiles", "prod")
 	awaitStateWithin(t, h, 8*time.Second, "optionSaving finishes", func() bool {
 		return !p.build.optionSaving

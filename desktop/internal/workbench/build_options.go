@@ -27,21 +27,21 @@ import (
 // and replaces or removes the local list (build.editIgnoredPaths).
 
 const buildTeamOptionsFile = buildprefs.TeamFile
-const buildLocalOptionsFile = buildprefs.LocalFile
 
-type buildOptionDocuments struct {
-	team, local json.RawMessage
-}
-
-func (a *App) readBuildOptionDocuments(ctx context.Context, root string) (buildOptionDocuments, error) {
-	docs, err := buildprefs.Read(ctx, a.store, root)
-	return buildOptionDocuments{team: docs.Team, local: docs.Local}, err
+func (a *App) buildPrefsStore() buildprefs.LocalStore {
+	if a.buildPrefs != nil {
+		return a.buildPrefs
+	}
+	if a.store == nil {
+		return nil
+	}
+	return a.store
 }
 
 // detectBuildSystemsWithStoredOptions resolves the stored documents and detects the instances with the merged
 // values. Only Core merges documents; this function maps the merged document onto the detection inputs.
-func detectBuildSystemsWithStoredOptions(ctx context.Context, kernel Kernel, root string, manifests []json.RawMessage, docs buildOptionDocuments) (core.BuildDetection, map[string][]string, map[string][]string, map[string][]string, error) {
-	storage, err := kernel.ResolveStoredBuildOptions(ctx, docs.team, docs.local)
+func detectBuildSystemsWithStoredOptions(ctx context.Context, kernel Kernel, root string, manifests []json.RawMessage, docs buildprefs.Documents) (core.BuildDetection, map[string][]string, map[string][]string, map[string][]string, error) {
+	storage, err := kernel.ResolveStoredBuildOptions(ctx, docs.Team, docs.Local)
 	if err != nil {
 		return core.BuildDetection{}, nil, nil, nil, err
 	}
@@ -195,7 +195,7 @@ func (a *App) openBuildOptions(p *project, instance *buildInstance) {
 func (a *App) readBuildIgnoredPaths(p *project, inherit bool) {
 	e := &p.build.options
 	e.ignored.restoring = inherit
-	kernel, root, session := a.kernel, p.root, e.session
+	kernel, prefs, root, session := a.kernel, a.buildPrefsStore(), p.root, e.session
 	var captured *buildInstance
 	if !inherit && e.instance != "" {
 		if instance := p.buildInstanceByID(e.instance); instance != nil {
@@ -215,15 +215,15 @@ func (a *App) readBuildIgnoredPaths(p *project, inherit bool) {
 		}
 		var linkedRoots, localLinkedRoots, teamLinkedRoots map[string][]string
 		ignored, err := func() (core.BuildIgnoredPaths, error) {
-			docs, err := a.readBuildOptionDocuments(ctx, root)
+			docs, err := buildprefs.Read(ctx, prefs, root)
 			if err != nil {
 				return core.BuildIgnoredPaths{}, err
 			}
 			if inherit {
-				edit, err := kernel.EditBuildIgnoredPaths(ctx, core.BuildIgnoredPathsEditRequest{Document: docs.team, Local: docs.local, Inherit: true})
+				edit, err := kernel.EditBuildIgnoredPaths(ctx, core.BuildIgnoredPathsEditRequest{Document: docs.Team, Local: docs.Local, Inherit: true})
 				return edit.IgnoredPaths, err
 			}
-			storage, err := kernel.ResolveStoredBuildOptions(ctx, docs.team, docs.local)
+			storage, err := kernel.ResolveStoredBuildOptions(ctx, docs.Team, docs.Local)
 			if err == nil {
 				linkedRoots = storage.LinkedRoots
 				localLinkedRoots = storage.LocalLinkedRoots
@@ -335,52 +335,63 @@ type buildOptionChange struct {
 // the instances again. done receives the outcome on the window thread: the option states Core read back from
 // the edited documents, or why an edit was refused or could not be stored.
 func (a *App) saveBuildOptionChanges(p *project, instance *buildInstance, changes []buildOptionChange, ignored *buildIgnoredPathsChange, done func(options json.RawMessage, err error)) {
-	docs, err := a.readBuildOptionDocuments(context.Background(), p.root)
-	if err != nil {
-		done(nil, err)
-		return
-	}
-	kernel, root := a.kernel, p.root
+	kernel, prefs, root := a.kernel, a.buildPrefsStore(), p.root
 	var target buildInstance
 	if instance != nil {
 		target = *instance
 	}
+	copiedChanges := make([]buildOptionChange, len(changes))
+	for i, change := range changes {
+		change.selectedChoices = slices.Clone(change.selectedChoices)
+		copiedChanges[i] = change
+	}
+	var copiedIgnored *buildIgnoredPathsChange
+	if ignored != nil {
+		copiedIgnored = &buildIgnoredPathsChange{
+			patterns: slices.Clone(ignored.patterns),
+			lines:    slices.Clone(ignored.lines),
+			inherit:  ignored.inherit,
+		}
+	}
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
-		local := docs.local
 		var options json.RawMessage
-		for _, change := range changes {
-			req := core.BuildOptionEditRequest{
-				Document:           docs.team,
-				Local:              local,
-				Root:               target.Root,
-				OptionID:           change.optionID,
-				Value:              change.value,
-				SelectedChoices:    change.selectedChoices,
-				HasSelectedChoices: change.hasSelectedChoices,
+		err := buildprefs.UpdateLocal(ctx, prefs, root, func(ctx context.Context, docs buildprefs.Documents) (json.RawMessage, bool, error) {
+			local := docs.Local
+			for _, change := range copiedChanges {
+				req := core.BuildOptionEditRequest{
+					Document:           docs.Team,
+					Local:              local,
+					Root:               target.Root,
+					OptionID:           change.optionID,
+					Value:              change.value,
+					SelectedChoices:    change.selectedChoices,
+					HasSelectedChoices: change.hasSelectedChoices,
+				}
+				if target.modelLoaded {
+					req.ModelValues = target.Model.OptionValues
+					req.ModelDefaults = target.Model.OptionDefaults
+					req.ModelExcludePrefixes = target.Model.OptionExcludePrefixes
+					req.ModelSelection = target.Model.OptionSelection
+				}
+				edit, err := kernel.EditStoredBuildOption(ctx, target.Manifest, target.BuildSystemID, req)
+				if err != nil {
+					return nil, false, err
+				}
+				local, options = edit.Local, edit.Options
 			}
-			if target.modelLoaded {
-				req.ModelValues = target.Model.OptionValues
-				req.ModelDefaults = target.Model.OptionDefaults
-				req.ModelExcludePrefixes = target.Model.OptionExcludePrefixes
-				req.ModelSelection = target.Model.OptionSelection
+			if copiedIgnored != nil {
+				edit, err := kernel.EditBuildIgnoredPaths(ctx, core.BuildIgnoredPathsEditRequest{
+					Document: docs.Team, Local: local, Patterns: copiedIgnored.patterns, Inherit: copiedIgnored.inherit,
+				})
+				if err != nil {
+					return nil, false, err
+				}
+				local = edit.Local
 			}
-			edit, err := kernel.EditStoredBuildOption(ctx, target.Manifest, target.BuildSystemID, req)
-			if err != nil {
-				return func(a *App) { done(nil, err) }
-			}
-			local, options = edit.Local, edit.Options
-		}
-		if ignored != nil {
-			edit, err := kernel.EditBuildIgnoredPaths(ctx, core.BuildIgnoredPathsEditRequest{
-				Document: docs.team, Local: local, Patterns: ignored.patterns, Inherit: ignored.inherit,
-			})
-			if err != nil {
-				return func(a *App) { done(nil, err) }
-			}
-			local = edit.Local
-		}
+			return local, true, nil
+		})
 		return func(a *App) {
-			if err := a.storeBuildLocalOptions(root, local); err != nil {
+			if err != nil {
 				done(nil, err)
 				return
 			}
@@ -399,20 +410,6 @@ func (a *App) requestBuildReload(p *project) {
 		return
 	}
 	a.loadBuildSystems(p)
-}
-
-// storeBuildLocalOptions writes the local document of a project into the data store.
-func (a *App) storeBuildLocalOptions(root string, local json.RawMessage) error {
-	all := map[string]json.RawMessage{}
-	if _, err := a.store.Load(buildLocalOptionsFile, &all); err != nil {
-		return err
-	}
-	if slices.Equal(local, buildprefs.EmptyLocal) {
-		delete(all, root)
-	} else {
-		all[root] = local
-	}
-	return a.store.Save(buildLocalOptionsFile, all)
 }
 
 // buildInstanceByID finds a detected instance of the project by ID.

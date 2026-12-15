@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -375,38 +377,35 @@ func (a *App) applyBuildLinkedRootEdits(p *project, edits []buildLinkEdit, onDon
 		})
 	}
 	p.build.optionSaving = true
-	kernel, workspaceRoot := a.kernel, p.root
+	kernel, prefs, workspaceRoot := a.kernel, a.buildPrefsStore(), p.root
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
-		docs, err := a.readBuildOptionDocuments(ctx, workspaceRoot)
-		local := docs.local
 		var merged, localRoots, teamRoots map[string][]string
 		failedName, failedAction := normalized[0].displayName, normalized[0].action
-		if err == nil {
+		err := buildprefs.UpdateLocal(ctx, prefs, workspaceRoot, func(ctx context.Context, docs buildprefs.Documents) (json.RawMessage, bool, error) {
+			local := docs.Local
 			for _, edit := range normalized {
 				res, callErr := kernel.EditBuildLinkedRoots(ctx, core.BuildLinkedRootsEditRequest{
-					Document:      docs.team,
+					Document:      docs.Team,
 					Local:         local,
 					BuildSystemID: edit.systemID,
 					Root:          edit.root,
 					Action:        edit.action,
 				})
 				if callErr != nil {
-					failedName, failedAction, err = edit.displayName, edit.action, callErr
-					break
+					failedName, failedAction = edit.displayName, edit.action
+					return nil, false, callErr
 				}
 				local = res.Local
 				merged = res.LinkedRoots
 				localRoots = res.LocalLinkedRoots
 				teamRoots = res.TeamLinkedRoots
 			}
-		}
+			return local, true, nil
+		})
 		return func(a *App) {
 			if a.project != p {
 				a.finishBuildLocalWrite(p)
 				return
-			}
-			if err == nil {
-				err = a.storeBuildLocalOptions(workspaceRoot, local)
 			}
 			if err != nil {
 				a.finishBuildLocalWrite(p)
@@ -494,23 +493,21 @@ func (a *App) relocateBuildLinkedRootsBatch(p *project, moves []buildRootMove) {
 		return
 	}
 	p.build.optionSaving = true
-	kernel, workspaceRoot := a.kernel, p.root
+	kernel, prefs, workspaceRoot := a.kernel, a.buildPrefsStore(), p.root
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
-		docs, relocateErr := a.readBuildOptionDocuments(ctx, workspaceRoot)
-		local := docs.local
 		changed := false
 		var merged, localRoots, teamRoots map[string][]string
-		if relocateErr == nil {
+		relocateErr := buildprefs.UpdateLocal(ctx, prefs, workspaceRoot, func(ctx context.Context, docs buildprefs.Documents) (json.RawMessage, bool, error) {
+			local := docs.Local
 			for _, move := range applicable {
 				res, err := kernel.RelocateBuildLinkedRoots(ctx, core.BuildLinkedRootsRelocateRequest{
-					Document: docs.team,
+					Document: docs.Team,
 					Local:    local,
 					From:     move.from,
 					To:       move.to,
 				})
 				if err != nil {
-					relocateErr = err
-					break
+					return nil, false, err
 				}
 				if res.Changed {
 					changed = true
@@ -520,14 +517,12 @@ func (a *App) relocateBuildLinkedRootsBatch(p *project, moves []buildRootMove) {
 					teamRoots = res.TeamLinkedRoots
 				}
 			}
-		}
+			return local, changed, nil
+		})
 		return func(a *App) {
 			if a.project != p {
 				a.finishBuildLocalWrite(p)
 				return
-			}
-			if relocateErr == nil && changed {
-				relocateErr = a.storeBuildLocalOptions(workspaceRoot, local)
 			}
 			if relocateErr != nil {
 				a.finishBuildLocalWrite(p)

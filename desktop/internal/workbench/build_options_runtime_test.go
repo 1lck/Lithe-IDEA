@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
@@ -41,7 +42,7 @@ func TestBuildOptionsShowTheRuntimeAndDroppedOptions(t *testing.T) {
 
 	// The plugin no longer declares legacyHome; its value is still saved on this machine.
 	local := json.RawMessage(`{"version":1,"document":{"version":1,"systems":{"fixture-profiles":{"options":{"legacyHome":"/opt/fixture-17"}}}}}`)
-	if err := h.app.storeBuildLocalOptions(p.root, local); err != nil {
+	if err := buildprefs.WriteLocal(context.Background(), h.app.buildPrefsStore(), p.root, local); err != nil {
 		t.Fatal(err)
 	}
 	h.app.requestBuildReload(p)
@@ -93,12 +94,12 @@ func TestBuildOptionsShowTheRuntimeAndDroppedOptions(t *testing.T) {
 		e := &p.build.options
 		return e.open && !e.saving && len(e.dropped) == 0
 	})
-	docs, err := h.app.readBuildOptionDocuments(context.Background(), p.root)
+	docs, err := buildprefs.Read(context.Background(), h.app.buildPrefsStore(), p.root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(docs.local), "legacyHome") {
-		t.Fatalf("local options %s still hold the dropped option", docs.local)
+	if strings.Contains(string(docs.Local), "legacyHome") {
+		t.Fatalf("local options %s still hold the dropped option", docs.Local)
 	}
 	awaitStateWithin(t, h, 10*time.Second, "detection without the dropped option", func() bool {
 		instance := p.selectedBuildInstance()
