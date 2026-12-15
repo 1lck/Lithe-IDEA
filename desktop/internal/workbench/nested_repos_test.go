@@ -147,19 +147,20 @@ func silenceWorkspaceFolderWatches(t *testing.T, h *harness, p *project) {
 	treeSlot.finish(&controlledDirectoryWatch{}, nil)
 	treeSlot.state()
 	p.tree.watches = map[string]*documentWatch{"": treeSlot}
-	t.Cleanup(treeSlot.close)
 
-	reportWorktreeChanges(h, p)
-	if p.search.watch != nil {
-		t.Cleanup(p.search.watch.close)
-	}
+	searchSlot := &documentWatch{}
+	searchSlot.finish(&controlledDirectoryWatch{}, nil)
+	searchSlot.state()
+	replaceSearchWatchForTest(p, searchSlot)
+	p.search.watchReady, p.search.watchAvailable = true, true
+
 	h.settle()
 	awaitNestedDiscoveryStage(t, h, p, "workspace folder watches silenced", func() bool {
 		return nestedDiscoverySettled(p)
 	})
 }
 
-func reportTreeWatchChangesForTest(t *testing.T, h *harness, p *project, dir string, names ...string) *controlledDirectoryWatch {
+func reportTreeWatchChangesForTest(t *testing.T, h *harness, p *project, dir string, names ...string) {
 	t.Helper()
 	watch := &controlledDirectoryWatch{names: append([]string(nil), names...)}
 	slot := &documentWatch{}
@@ -174,7 +175,6 @@ func reportTreeWatchChangesForTest(t *testing.T, h *harness, p *project, dir str
 	p.tree.watches[dir] = slot
 	t.Cleanup(slot.close)
 	h.app.drainTreeWatch(p, dir, slot)
-	return watch
 }
 
 func addNestedRepoAndSettle(t *testing.T, kernel *countingDiscoveryKernel, h *harness, p *project, parent string) string {
@@ -224,11 +224,14 @@ func openNestedObservationWorkspace(t *testing.T, kernel *countingDiscoveryKerne
 	p := h.app.project
 	awaitNestedDiscoveryStage(t, h, p, "initial nested repository discovery and metadata observation", func() bool {
 		return p.git.isRepository() && p.indexing.loaded && nestedDiscoverySettled(p) &&
-			p.observe.metadata != nil && !p.observe.running
+			slices.Equal(nestedRepoIDs(p), []string{"sub"}) &&
+			p.observe.metadata != nil && !p.observe.running && len(p.observe.watches) > 0
 	})
 	h.settleChain()
 	awaitNestedDiscoveryStage(t, h, p, "initial nested repository discovery quiescent", func() bool {
-		return nestedDiscoverySettled(p)
+		return p.git.isRepository() && p.indexing.loaded && nestedDiscoverySettled(p) &&
+			slices.Equal(nestedRepoIDs(p), []string{"sub"}) &&
+			p.observe.metadata != nil && !p.observe.running && len(p.observe.watches) > 0
 	})
 	return h, p, parent
 }
@@ -238,6 +241,14 @@ func openNestedObservationWorkspace(t *testing.T, kernel *countingDiscoveryKerne
 func TestNestedRepoDiscoverySkipsGitStatusPublishedAndOrdinaryEdits(t *testing.T) {
 	kernel := &countingDiscoveryKernel{gitKernel: gitKernel{Client: core.NewClient()}}
 	h, p, parent := openNestedObservationWorkspace(t, kernel)
+	// Silence workspace folder watches without touching p.observe.watches so git add still exercises
+	// live .git metadata observation while OS folder events cannot race with injected batches.
+	silenceWorkspaceFolderWatches(t, h, p)
+	if !slices.Equal(nestedRepoIDs(p), []string{"sub"}) || !nestedDiscoverySettled(p) ||
+		p.observe.metadata == nil || p.observe.running || len(p.observe.watches) == 0 {
+		t.Fatalf("unexpected initial discovery/observation state: %s observeRunning=%v observeWatches=%d",
+			nestedDiscoveryState(p), p.observe.running, len(p.observe.watches))
+	}
 
 	// Stage a change in the nested repo first so we also verify status refreshes keep working.
 	if err := os.WriteFile(filepath.Join(parent, "sub", "sub.txt"), []byte("dirty sub\n"), 0o600); err != nil {
@@ -249,12 +260,15 @@ func TestNestedRepoDiscoverySkipsGitStatusPublishedAndOrdinaryEdits(t *testing.T
 	//    nested repository statuses.
 	h.app.gitStatusPublished(p)
 	h.settle()
+	awaitNestedDiscoveryStage(t, h, p, "gitStatusPublished quiescent", func() bool {
+		return nestedDiscoverySettled(p)
+	})
 	if got := kernel.discoverCalls.Load(); got != 0 {
 		t.Fatalf("gitStatusPublished called workspace.repositories %d times, want 0", got)
 	}
 	h.app.reloadGit(p)
-	h.settleUntil("nested repo dirty status refreshed via cached discovery", func() bool {
-		return len(p.changesOf("sub")) == 1
+	awaitNestedDiscoveryStage(t, h, p, "nested repo dirty status refreshed via cached discovery", func() bool {
+		return len(p.changesOf("sub")) == 1 && nestedDiscoverySettled(p)
 	})
 	if got := kernel.discoverCalls.Load(); got != 0 {
 		t.Fatalf("reloadGit called workspace.repositories %d times, want 0", got)
@@ -265,8 +279,8 @@ func TestNestedRepoDiscoverySkipsGitStatusPublishedAndOrdinaryEdits(t *testing.T
 		t.Fatal(err)
 	}
 	reportWorktreeChanges(h, p, "parent.txt", "sub/sub.txt")
-	h.settleUntil("edited parent.txt reflected in Git status", func() bool {
-		return listsChange(p, "parent.txt")
+	awaitNestedDiscoveryStage(t, h, p, "edited parent.txt reflected in Git status", func() bool {
+		return listsChange(p, "parent.txt") && nestedDiscoverySettled(p)
 	})
 	if got := kernel.discoverCalls.Load(); got != 0 {
 		t.Fatalf("ordinary file edits called workspace.repositories %d times, want 0", got)
@@ -274,8 +288,8 @@ func TestNestedRepoDiscoverySkipsGitStatusPublishedAndOrdinaryEdits(t *testing.T
 
 	// 3. Staging (.git/index write) must not trigger workspace.repositories.
 	gitRun(t, parent, "add", "parent.txt")
-	h.settleUntil("staged parent.txt reflected in Git status", func() bool {
-		return p.git.stagedCount() == 1
+	awaitNestedDiscoveryStage(t, h, p, "staged parent.txt reflected in Git status", func() bool {
+		return p.git.stagedCount() == 1 && !p.observe.running && nestedDiscoverySettled(p)
 	})
 	if got := kernel.discoverCalls.Load(); got != 0 {
 		t.Fatalf(".git/index write called workspace.repositories %d times, want 0", got)
@@ -595,11 +609,11 @@ func TestNestedRepoDiscoveryLogsAndSurfacesTruncation(t *testing.T) {
 
 	logger := &treeRecordingLog{}
 	kernel := &countingDiscoveryKernel{gitKernel: gitKernel{Client: core.NewClient()}}
-	kernel.override = func(ctx context.Context, root string) (core.WorkspaceRepositoriesResult, error) {
+	kernel.setOverride(func(ctx context.Context, root string) (core.WorkspaceRepositoriesResult, error) {
 		res, err := kernel.gitKernel.DiscoverWorkspaceRepositories(ctx, root)
 		res.Truncated = true
 		return res, err
-	}
+	})
 
 	h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
 	h.app.logSink = logger
@@ -649,22 +663,21 @@ func TestNestedRepoDiscoveryLogsAndSurfacesTruncation(t *testing.T) {
 }
 
 func TestNestedRepoInvalidateWhileDiscoveringSchedulesRerun(t *testing.T) {
-	requireTestGit(t)
-	parent := t.TempDir()
-	initNestedTestRepo(t, parent, "parent.txt", "initial parent")
-	initNestedTestRepo(t, filepath.Join(parent, "sub"), "sub.txt", "initial sub")
+	kernel := &countingDiscoveryKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+	h, p, parent := openNestedObservationWorkspace(t, kernel)
+	silenceWorkspaceFolderWatches(t, h, p)
 
 	inFlight := make(chan struct{})
 	release := make(chan struct{})
-	var releaseOnce sync.Once
+	var inFlightOnce, releaseOnce sync.Once
 	unlock := func() { releaseOnce.Do(func() { close(release) }) }
 	t.Cleanup(unlock)
 
-	var callCount atomic.Int64
-	kernel := &countingDiscoveryKernel{gitKernel: gitKernel{Client: core.NewClient()}}
-	kernel.override = func(ctx context.Context, root string) (core.WorkspaceRepositoriesResult, error) {
-		if n := callCount.Add(1); n == 2 {
-			close(inFlight)
+	var gated atomic.Bool
+	kernel.discoverCalls.Store(0)
+	kernel.setOverride(func(ctx context.Context, root string) (core.WorkspaceRepositoriesResult, error) {
+		if gated.CompareAndSwap(false, true) {
+			inFlightOnce.Do(func() { close(inFlight) })
 			select {
 			case <-release:
 			case <-ctx.Done():
@@ -672,23 +685,11 @@ func TestNestedRepoInvalidateWhileDiscoveringSchedulesRerun(t *testing.T) {
 			}
 		}
 		return kernel.gitKernel.DiscoverWorkspaceRepositories(ctx, root)
-	}
-
-	h := newHarness(t, kernel)
-	h.app.delays = logDelays{}
-	h.open(parent)
-	p := h.app.project
-	h.settleUntil("initial discovery ready", func() bool {
-		return p.nested.discoveredOnce && p.nested.grouped && !p.nested.discovering
 	})
 
 	// Trigger an in-flight discovery and add a nested repo before invalidating mid-flight.
 	h.app.loadNestedRepos(p)
-	select {
-	case <-inFlight:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for in-flight discovery")
-	}
+	awaitNestedChannelOrWake(t, h, p, "in-flight discovery started", inFlight)
 
 	initNestedTestRepo(t, filepath.Join(parent, "late"), "late.txt", "initial late")
 	p.nested.invalidateDiscovery()
@@ -697,22 +698,25 @@ func TestNestedRepoInvalidateWhileDiscoveringSchedulesRerun(t *testing.T) {
 	}
 
 	unlock()
-	h.settleUntil("pending re-discovery picked up late nested repo", func() bool {
-		return !p.nested.discovering && kernel.discoverCalls.Load() >= 3 &&
-			slices.Equal(nestedRepoIDs(p), []string{"late", "sub"})
+	awaitNestedDiscoveryStage(t, h, p, "pending re-discovery picked up late nested repo", func() bool {
+		return nestedDiscoverySettled(p) && slices.Equal(nestedRepoIDs(p), []string{"late", "sub"})
 	})
+	if got := kernel.discoverCalls.Load(); got != 2 {
+		t.Fatalf("pending re-discovery discoverCalls = %d, want 2", got)
+	}
 
 	// Entering safe mode mid-flight must clear discoveryPending without re-running discovery.
 	blocked := make(chan struct{})
 	releaseSafe := make(chan struct{})
-	var releaseSafeOnce sync.Once
+	var blockedOnce, releaseSafeOnce sync.Once
 	unlockSafe := func() { releaseSafeOnce.Do(func() { close(releaseSafe) }) }
 	t.Cleanup(unlockSafe)
 
+	var safeGated atomic.Bool
 	kernel.discoverCalls.Store(0)
-	kernel.override = func(ctx context.Context, root string) (core.WorkspaceRepositoriesResult, error) {
-		if kernel.discoverCalls.Load() == 1 {
-			close(blocked)
+	kernel.setOverride(func(ctx context.Context, root string) (core.WorkspaceRepositoriesResult, error) {
+		if safeGated.CompareAndSwap(false, true) {
+			blockedOnce.Do(func() { close(blocked) })
 			select {
 			case <-releaseSafe:
 			case <-ctx.Done():
@@ -720,13 +724,9 @@ func TestNestedRepoInvalidateWhileDiscoveringSchedulesRerun(t *testing.T) {
 			}
 		}
 		return kernel.gitKernel.DiscoverWorkspaceRepositories(ctx, root)
-	}
+	})
 	h.app.loadNestedRepos(p)
-	select {
-	case <-blocked:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for safe-mode test discovery")
-	}
+	awaitNestedChannelOrWake(t, h, p, "safe-mode test discovery started", blocked)
 
 	h.app.applyProjectTrust(p, false)
 	if !p.nested.discoveryPending {
@@ -734,8 +734,8 @@ func TestNestedRepoInvalidateWhileDiscoveringSchedulesRerun(t *testing.T) {
 	}
 	unlockSafe()
 	h.settle()
-	if p.nested.discoveryPending {
-		t.Fatal("safe mode completion did not clear discoveryPending")
+	if p.nested.discovering || p.nested.discoveryPending {
+		t.Fatalf("safe mode completion did not clear discovery state: %s", nestedDiscoveryState(p))
 	}
 	if got := kernel.discoverCalls.Load(); got != 1 {
 		t.Fatalf("safe mode re-ran discovery: discoverCalls = %d, want 1", got)
