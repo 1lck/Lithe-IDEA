@@ -140,6 +140,8 @@ func (a *App) confirmDelete(p *project) {
 	}
 	kernel := a.kernel
 	updatesProject := root == p.git.repositoryRoot(p.root)
+	trackDelete := a.store != nil && !p.standalone && p.remote == nil && updatesProject
+	prefs, projectRoot := a.store, p.root
 	results := make([]branchDeletion, len(branches))
 	a.background(p, timeout, func(ctx context.Context) func(*App) {
 		if remote {
@@ -154,6 +156,16 @@ func (a *App) confirmDelete(p *project) {
 				results[i] = deleteOneBranch(ctx, kernel, root, r)
 			}
 		}
+		var deletedLocal []string
+		for _, res := range results {
+			if res.err == nil && res.branch.Kind == "local" && res.branch.ShortName != "" {
+				deletedLocal = append(deletedLocal, res.branch.ShortName)
+			}
+		}
+		var delLoadErr, delSaveErr error
+		if trackDelete && len(deletedLocal) > 0 {
+			delLoadErr, delSaveErr = deleteBranchContexts(ctx, prefs, projectRoot, deletedLocal)
+		}
 		var status core.GitStatus
 		var refreshErr error
 		var generation uint64
@@ -163,6 +175,7 @@ func (a *App) confirmDelete(p *project) {
 			status, refreshErr = kernel.GitStatus(core.WithQueryCategory(core.AutomaticRefresh(ctx), core.GitQueryReload), root)
 		}
 		return func(a *App) {
+			a.logBranchContextErrors(delLoadErr, delSaveErr, nil)
 			for _, d := range results {
 				if d.err != nil {
 					a.operationFailed("git_branch_delete", d.err)

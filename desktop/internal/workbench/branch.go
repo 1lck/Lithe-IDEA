@@ -50,7 +50,27 @@ const (
 	// branchDialogRollback offers to undo a branch action on a common branch that failed after
 	// it succeeded in some repositories (branch_common.go).
 	branchDialogRollback
+	// branchDialogRestoreFailure presents Smart Checkout recovery details and actions when
+	// restoring the auto-stashed local changes conflicted or failed.
+	branchDialogRestoreFailure
 )
+
+// branchRestoreFailure records the repository state captured after a Smart Checkout failed to
+// restore stashed local changes cleanly, so the user can jump directly to conflicts, stashes,
+// or Commit.
+type branchRestoreFailure struct {
+	root            string
+	fromBranch      string
+	targetBranch    string
+	currentBranch   string
+	switched        bool
+	reason          string
+	conflictedPaths []string
+	markerPaths     []string
+	stashRef        string
+	stashOID        string
+	stashMessage    string
+}
 
 // branchSession is the state of the branch popup while it is open and of the dialog it
 // opened. It is reset when the project closes.
@@ -117,8 +137,9 @@ type branchSession struct {
 	common commonBranches
 	// across says the open dialog acts on a common branch in every repository: the new branch
 	// dialog, the conflict dialog and the rollback dialog. write is that action.
-	across bool
-	write  commonWrite
+	across         bool
+	write          commonWrite
+	restoreFailure branchRestoreFailure
 }
 
 // branchOperationTimeout bounds one branch write and the status read after it.
@@ -245,6 +266,11 @@ func (a *App) runBranchWrite(p *project, operation string, failed func(reason st
 // a write that talks to a remote.
 func (a *App) runBranchWriteWithin(p *project, timeout time.Duration, operation string, failed func(reason string) string,
 	write func(ctx context.Context, kernel Kernel, root string) error, done func(a *App, status core.GitStatus)) {
+	a.runBranchWriteWithFinally(p, timeout, operation, failed, write, done, nil)
+}
+
+func (a *App) runBranchWriteWithFinally(p *project, timeout time.Duration, operation string, failed func(reason string) string,
+	write func(ctx context.Context, kernel Kernel, root string) error, done func(a *App, status core.GitStatus), always func(*App)) {
 	b := &a.branch
 	b.busy = true
 	if b.fromPopup {
@@ -264,6 +290,9 @@ func (a *App) runBranchWriteWithin(p *project, timeout time.Duration, operation 
 			status, err = kernel.GitStatus(core.WithQueryCategory(core.AutomaticRefresh(ctx), core.GitQueryReload), root)
 		}
 		return func(a *App) {
+			if always != nil {
+				always(a)
+			}
 			b := &a.branch
 			b.busy = false
 			if err != nil {
@@ -320,15 +349,90 @@ func (a *App) checkoutBranch(p *project, r core.GitReference, surface actionSurf
 	})
 }
 
-// checkoutWith checks out r in mode and reports the branch the repository is on after it.
+// checkoutWith checks out r in mode, saving and restoring branch editor context and surfacing
+// recovery actions if Smart Checkout fails to restore stashed changes cleanly.
 func (a *App) checkoutWith(p *project, r core.GitReference, mode core.CheckoutMode) {
+	b := &a.branch
+	b.busy = true
+	if b.fromPopup {
+		a.showGitConsole("")
+	}
+	kernel, root := a.kernel, a.branchRoot(p)
+	updatesProject := root == p.git.repositoryRoot(p.root)
+	remoteWorkspace := p.remote != nil
+	transition := a.beginBranchContextTransition(p, root)
+	fromBranch := ""
+	if updatesProject {
+		fromBranch = p.git.branch()
+	}
 	snapshot := a.prepareHistorySnapshot(p)
-	a.runBranchWrite(p, "git_checkout", a.text.Branch.CheckoutFailed,
-		func(ctx context.Context, kernel Kernel, root string) error {
-			snapshot.take(ctx, "beforeVcsCheckout", nil, checkoutSnapshot(root, r.FullName, mode))
-			return kernel.GitCheckout(ctx, root, r, mode)
-		},
-		func(a *App, status core.GitStatus) { a.noticeCheckedOut(r.ShortName, status) })
+	a.backgroundHostWrite(p, branchOperationTimeout, func(ctx context.Context) func(*App) {
+		ctxLoadErr, ctxSaveErr := transition.saveDeparting(ctx)
+		var beforeStashOID string
+		var beforeStashKnown bool
+		var preStashErr error
+		if mode == core.CheckoutSmart {
+			if !updatesProject && fromBranch == "" {
+				if st, stErr := kernel.GitStatus(core.AutomaticRefresh(ctx), root); stErr == nil {
+					fromBranch = st.Branch
+				} // log-exempt: reported：同次操作已在下游 inspectSmartCheckoutFailure 中重新读取并报告 GitStatus。
+			}
+			beforeStashOID, beforeStashKnown, preStashErr = readTopStashOID(ctx, kernel, root)
+		}
+		snapshot.take(ctx, "beforeVcsCheckout", nil, checkoutSnapshot(root, r.FullName, mode))
+		err := kernel.GitCheckout(ctx, root, r, mode)
+		if err != nil && mode == core.CheckoutSmart {
+			outcome := inspectSmartCheckoutFailure(ctx, kernel, p, root, r, fromBranch, beforeStashOID, beforeStashKnown, err, remoteWorkspace, updatesProject, transition)
+			return func(a *App) {
+				a.logBranchContextErrors(ctxLoadErr, ctxSaveErr, nil)
+				if preStashErr != nil {
+					a.backgroundFailed("git_stash_list", preStashErr)
+				}
+				a.branch.busy = false
+				a.operationFailed("git_checkout", err)
+				a.applySmartCheckoutOutcome(p, outcome)
+			}
+		}
+		var status core.GitStatus
+		var generation uint64
+		var targetSession savedEditorSession
+		var hasTarget bool
+		var targetErr error
+		if err == nil {
+			if updatesProject {
+				generation = p.gitStatusGeneration.Add(1)
+			}
+			status, err = kernel.GitStatus(core.WithQueryCategory(core.AutomaticRefresh(ctx), core.GitQueryReload), root)
+			if err == nil {
+				targetSession, hasTarget, targetErr = transition.loadTarget(ctx, status.Branch)
+			}
+		}
+		return func(a *App) {
+			a.logBranchContextErrors(ctxLoadErr, ctxSaveErr, targetErr)
+			b := &a.branch
+			b.busy = false
+			if err != nil {
+				a.notifyError(a.text.Branch.CheckoutFailed(err.Error()))
+				a.operationFailed("git_checkout", err)
+				return
+			}
+			if p.git.isRepository() && root == p.git.repositoryRoot(p.root) {
+				if a.setGit(p, gitState{loaded: true, status: status}, generation) {
+					a.gitStatusPublished(p)
+				}
+			} else {
+				a.refreshNestedRepoStatuses(p)
+			}
+			b.dialog = branchDialogNone
+			if hasTarget {
+				a.applyBranchContext(p, targetSession, hasTarget)
+			}
+			a.noticeCheckedOut(r.ShortName, status)
+			if p.log.started {
+				a.loadLog(p)
+			}
+		}
+	})
 }
 
 // noticeCheckedOut says what the checkout reached: the branch, or a detached HEAD at name.
@@ -379,6 +483,9 @@ func (a *App) cancelBranchDialog() {
 	if a.branch.dialog == branchDialogDelete || a.branch.dialog == branchDialogDeleteUnmerged || a.branch.dialog == branchDialogForceDelete || a.branch.dialog == branchDialogDeleteResult {
 		a.branch.deleteReport = nil
 		a.branch.deleteError = ""
+	}
+	if a.branch.dialog == branchDialogRestoreFailure {
+		a.branch.restoreFailure = branchRestoreFailure{}
 	}
 	a.branch.dialog, a.branch.across = branchDialogNone, false
 }
@@ -486,12 +593,25 @@ func (a *App) submitCreate(p *project) {
 		return
 	}
 	snapshot := a.prepareHistorySnapshot(p)
-	a.runBranchWrite(p, "git_branch_create", a.text.Branch.CreateFailed,
+	var transition branchContextTransition
+	if checkout {
+		transition = a.beginBranchContextTransition(p, a.branchRoot(p))
+	}
+	var ctxLoadErr, ctxSaveErr error
+	a.runBranchWriteWithFinally(p, branchOperationTimeout, "git_branch_create", a.text.Branch.CreateFailed,
 		func(ctx context.Context, kernel Kernel, root string) error {
+			if checkout {
+				ctxLoadErr, ctxSaveErr = transition.saveDeparting(ctx)
+			}
 			snapshot.take(ctx, "beforeVcsCheckout", nil, createBranchSnapshot(root, from, checkout))
 			return kernel.GitCreateBranch(ctx, root, name, from, checkout)
 		},
-		func(a *App, status core.GitStatus) { a.notifySuccess(a.text.Branch.Created(name)) })
+		func(a *App, status core.GitStatus) {
+			a.notifySuccess(a.text.Branch.Created(name))
+		},
+		func(a *App) {
+			a.logBranchContextErrors(ctxLoadErr, ctxSaveErr, nil)
+		})
 }
 
 // submitRename renames the branch the rename dialog is about.
@@ -506,14 +626,26 @@ func (a *App) submitRename(p *project) {
 	}
 	branch := b.target
 	root := a.branchRoot(p)
+	trackRename := a.store != nil && !p.standalone && p.remote == nil && p.git.isRepository() && root == p.git.repositoryRoot(p.root)
+	prefs, projectRoot, now := a.store, p.root, a.now()
+	var renameLoadErr, renameSaveErr error
 	a.performed("git.branch.rename", surfaceButton)
-	a.runBranchWrite(p, "git_branch_rename", a.text.Branch.RenameFailed,
+	a.runBranchWriteWithFinally(p, branchOperationTimeout, "git_branch_rename", a.text.Branch.RenameFailed,
 		func(ctx context.Context, kernel Kernel, root string) error {
-			return kernel.GitRenameBranch(ctx, root, branch, name)
+			if err := kernel.GitRenameBranch(ctx, root, branch, name); err != nil {
+				return err
+			}
+			if trackRename {
+				renameLoadErr, renameSaveErr = renameBranchContext(ctx, prefs, projectRoot, branch.ShortName, name, now)
+			}
+			return nil
 		},
 		func(a *App, status core.GitStatus) {
 			a.renameLogReference(p, root, branch.FullName, "refs/heads/"+name, name)
 			a.notifySuccess(a.text.Branch.Renamed(name))
+		},
+		func(a *App) {
+			a.logBranchContextErrors(renameLoadErr, renameSaveErr, nil)
 		})
 }
 
@@ -525,13 +657,21 @@ func (a *App) submitRevision(p *project) {
 		return
 	}
 	a.performed("git.checkoutRevision", surfaceButton)
+	transition := a.beginBranchContextTransition(p, a.branchRoot(p))
+	var ctxLoadErr, ctxSaveErr error
 	snapshot := a.prepareHistorySnapshot(p)
-	a.runBranchWrite(p, "git_checkout_revision", a.text.Branch.CheckoutFailed,
+	a.runBranchWriteWithFinally(p, branchOperationTimeout, "git_checkout_revision", a.text.Branch.CheckoutFailed,
 		func(ctx context.Context, kernel Kernel, root string) error {
+			ctxLoadErr, ctxSaveErr = transition.saveDeparting(ctx)
 			snapshot.take(ctx, "beforeVcsCheckout", nil, checkoutSnapshot(root, revision, core.CheckoutPlain))
 			return kernel.GitCheckoutRevision(ctx, root, revision)
 		},
-		func(a *App, status core.GitStatus) { a.noticeCheckedOut(revision, status) })
+		func(a *App, status core.GitStatus) {
+			a.noticeCheckedOut(revision, status)
+		},
+		func(a *App) {
+			a.logBranchContextErrors(ctxLoadErr, ctxSaveErr, nil)
+		})
 }
 
 // resolveConflict checks out the blocked target in mode, as the conflict dialog chose: in every

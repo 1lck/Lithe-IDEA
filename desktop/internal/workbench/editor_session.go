@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -44,12 +45,15 @@ var (
 )
 
 // savedEditorFile is an open file: its path relative to the root with "/" separators, its
-// caret as a zero-based line and UTF-16 column, and whether its tab was pinned.
+// caret as a zero-based line and UTF-16 column, its scroll offsets, and whether its tab was pinned.
 type savedEditorFile struct {
-	Path   string `json:"path"`
-	Line   int    `json:"line"`
-	Column int    `json:"column"`
-	Pinned bool   `json:"pinned,omitempty"`
+	Path      string  `json:"path"`
+	Line      int     `json:"line"`
+	Column    int     `json:"column"`
+	ScrollX   float32 `json:"scrollX,omitempty"`
+	ScrollY   float32 `json:"scrollY,omitempty"`
+	HasScroll bool    `json:"hasScroll,omitempty"`
+	Pinned    bool    `json:"pinned,omitempty"`
 }
 
 // savedEditorGroup is one tab group: its files in tab order and the one it showed.
@@ -78,21 +82,36 @@ type savedEditorSession struct {
 }
 
 // editorRestore is a session being reopened, one file after another so each group lists its
-// files in the saved order. groups are the groups made for it, selected the file each shows,
-// pinned the files to pin and focused the group that takes the keyboard.
+// files in the saved order. createdGroups are empty groups made by this restore that should be
+// pruned if no file lands in them; selectGroups are every target group whose selected tab should
+// be activated once files finish opening.
 type editorRestore struct {
-	items    []editorRestoreItem
-	waiting  string
-	groups   []string
-	selected map[string]string
-	pinned   []string
-	focused  string
+	items         []editorRestoreItem
+	waiting       string
+	createdGroups []string
+	selectGroups  []string
+	selected      map[string]string
+	pinned        []string
+	focused       string
 }
 
-// editorRestoreItem is one file to reopen into group, with its caret.
+// editorRestoreItem is one file to reopen into group, with its caret and optional scroll offset.
 type editorRestoreItem struct {
-	path, group  string
-	line, column int
+	path, group      string
+	line, column     int
+	scrollX, scrollY float32
+	hasScroll        bool
+	verified         bool
+}
+
+func sanitizeScrollOffset(x, y float32) (float32, float32) {
+	if math.IsNaN(float64(x)) || math.IsInf(float64(x), 0) || x < 0 {
+		x = 0
+	}
+	if math.IsNaN(float64(y)) || math.IsInf(float64(y), 0) || y < 0 {
+		y = 0
+	}
+	return x, y
 }
 
 func nextEditorSessionSeq() uint64 {
@@ -208,15 +227,28 @@ func (a *App) saveEditorSession(p *project) {
 	} else {
 		p.lastEditorSession = nil
 	}
+	now := a.now()
 	seq := nextEditorSessionSeq()
 	ctx, cancel := context.WithTimeout(context.Background(), editorSessionSaveTimeout)
-	loadErr, saveErr := writeEditorSession(ctx, a.store, p.root, session, ok, a.now(), seq)
+	loadErr, saveErr := writeEditorSession(ctx, a.store, p.root, session, ok, now, seq)
+	var branchLoadErr, branchSaveErr error
+	if p.git.isRepository() {
+		if branch := p.git.branch(); branch != "" && branch != "detached" {
+			branchLoadErr, branchSaveErr = writeBranchContext(ctx, a.store, p.root, branch, session, ok, now, nextBranchContextSeq())
+		}
+	}
 	cancel()
 	if loadErr != nil {
 		a.backgroundFailed("editor_session_load", documentLogError(loadErr))
 	}
 	if saveErr != nil {
 		a.backgroundFailed("editor_session_save", documentLogError(saveErr))
+	}
+	if branchLoadErr != nil {
+		a.backgroundFailed("branch_context_load", documentLogError(branchLoadErr))
+	}
+	if branchSaveErr != nil {
+		a.backgroundFailed("branch_context_save", documentLogError(branchSaveErr))
 	}
 }
 
@@ -327,7 +359,16 @@ func captureEditorGroup(p *project, id string) (savedEditorGroup, bool) {
 			continue
 		}
 		line, column := d.view.CaretUTF16()
-		saved.Files = append(saved.Files, savedEditorFile{Path: rel, Line: line, Column: column, Pinned: g.IsPinned(member)})
+		scrollX, scrollY := sanitizeScrollOffset(d.view.ScrollOffset())
+		saved.Files = append(saved.Files, savedEditorFile{
+			Path:      rel,
+			Line:      line,
+			Column:    column,
+			ScrollX:   scrollX,
+			ScrollY:   scrollY,
+			HasScroll: true,
+			Pinned:    g.IsPinned(member),
+		})
 		if member == g.Selected {
 			saved.Selected = rel
 		}
@@ -355,6 +396,24 @@ func (a *App) restoreEditorSession(p *project) {
 	if !ok || len(session.Groups) == 0 {
 		return
 	}
+	a.applyEditorSession(p, session, false)
+}
+
+// applyEditorSession opens session's files into p, rebuilding the split layout when empty or
+// mapping saved groups into existing groups when tabs remain open. verified marks sessions whose
+// file presence was already checked off the window thread.
+func (a *App) applyEditorSession(p *project, session savedEditorSession, verified bool) {
+	if p == nil || len(session.Groups) == 0 {
+		return
+	}
+	if prev := p.docs.restore; prev != nil {
+		for _, item := range prev.items {
+			if !p.docs.opening[item.path] {
+				delete(p.docs.locations, item.path)
+			}
+		}
+		p.docs.restore = nil
+	}
 	set := &p.terms
 	r := &editorRestore{selected: map[string]string{}}
 	ids := map[string]string{}
@@ -371,6 +430,9 @@ func (a *App) restoreEditorSession(p *project) {
 			made = append(made, id)
 		}
 		layout := restoredSplit(set, session.Layout, ids)
+		if layout == nil && len(made) > 0 {
+			layout = newLeaf(made[0])
+		}
 		if layout == nil {
 			return
 		}
@@ -379,7 +441,8 @@ func (a *App) restoreEditorSession(p *project) {
 		state.Groups = slices.Clone(state.Groups)
 		for _, id := range made {
 			if layout.contains(id) {
-				r.groups = append(r.groups, id)
+				r.createdGroups = append(r.createdGroups, id)
+				r.selectGroups = append(r.selectGroups, id)
 				state.Groups = append(state.Groups, core.EditorGroup{ID: id})
 			}
 		}
@@ -390,6 +453,45 @@ func (a *App) restoreEditorSession(p *project) {
 		}
 		set.bench = state
 		set.layout = layout
+	} else {
+		fallback := activeEditorGroup(p)
+		if fallback == "" || !set.layout.contains(fallback) {
+			fallback = firstEditorGroup(set.layout)
+		}
+		var prev string
+		state := set.bench
+		groupsChanged := false
+		for i, g := range session.Groups {
+			if _, exists := ids[g.ID]; exists {
+				continue
+			}
+			target := fallback
+			if i > 0 && prev != "" {
+				if right := rightEditorGroup(set.layout, prev); right != "" {
+					target = right
+				} else if session.Layout != nil {
+					set.nextGroup++
+					id := editorGroupID(set.nextGroup)
+					if splitLeafRight(set, prev, id) {
+						if !groupsChanged {
+							state.Groups = slices.Clone(state.Groups)
+							groupsChanged = true
+						}
+						target = id
+						r.createdGroups = append(r.createdGroups, id)
+						state.Groups = append(state.Groups, core.EditorGroup{ID: id})
+					}
+				}
+			}
+			ids[g.ID] = target
+			if !slices.Contains(r.selectGroups, target) {
+				r.selectGroups = append(r.selectGroups, target)
+			}
+			prev = target
+		}
+		if groupsChanged {
+			set.bench = state
+		}
 	}
 	for _, g := range session.Groups {
 		group := ids[g.ID]
@@ -398,7 +500,17 @@ func (a *App) restoreEditorSession(p *project) {
 			if _, inside := projectRelative(p.root, path); !inside {
 				continue
 			}
-			r.items = append(r.items, editorRestoreItem{path: path, group: group, line: f.Line, column: f.Column})
+			scrollX, scrollY := sanitizeScrollOffset(f.ScrollX, f.ScrollY)
+			r.items = append(r.items, editorRestoreItem{
+				path:      path,
+				group:     group,
+				line:      f.Line,
+				column:    f.Column,
+				scrollX:   scrollX,
+				scrollY:   scrollY,
+				hasScroll: f.HasScroll,
+				verified:  verified,
+			})
 			if f.Pinned {
 				r.pinned = append(r.pinned, path)
 			}
@@ -410,6 +522,34 @@ func (a *App) restoreEditorSession(p *project) {
 	r.focused = ids[session.Focused]
 	p.docs.restore = r
 	a.stepEditorRestore(p)
+}
+
+// splitLeafRight replaces the leaf showing group in set.layout with a side-by-side split
+// placing newGroup on the right, so multi-group sessions keep their split layout even when
+// dirty or virtual tabs hold the existing group open.
+func splitLeafRight(set *terminalSet, group, newGroup string) bool {
+	var replace func(n **splitNode) bool
+	replace = func(n **splitNode) bool {
+		if *n == nil {
+			return false
+		}
+		if (*n).leaf() {
+			if (*n).group != group {
+				return false
+			}
+			set.nextNode++
+			*n = &splitNode{
+				id:     set.nextNode,
+				row:    true,
+				first:  *n,
+				second: newLeaf(newGroup),
+				state:  ui.SplitterState{Ratio: 0.5},
+			}
+			return true
+		}
+		return replace(&(*n).first) || replace(&(*n).second)
+	}
+	return replace(&set.layout)
 }
 
 // restoredSplit makes the layout of a saved split for the groups made for it; a leaf whose
@@ -447,13 +587,26 @@ func (a *App) stepEditorRestore(p *project) {
 	for r != nil && len(r.items) > 0 {
 		item := r.items[0]
 		r.items = r.items[1:]
-		if info, err := os.Stat(item.path); err != nil || info.IsDir() || p.docs.byPath(item.path) != nil {
+		if p.docs.byPath(item.path) != nil {
 			continue
+		}
+		if !item.verified {
+			if info, err := os.Stat(item.path); err != nil || info.IsDir() {
+				continue
+			}
 		}
 		if p.docs.locations == nil {
 			p.docs.locations = make(map[string]documentLocation)
 		}
-		p.docs.locations[item.path] = documentLocation{line: item.line + 1, column: item.column, columnSet: true, group: item.group}
+		p.docs.locations[item.path] = documentLocation{
+			line:      item.line + 1,
+			column:    item.column,
+			columnSet: true,
+			scrollX:   item.scrollX,
+			scrollY:   item.scrollY,
+			scrollSet: item.hasScroll,
+			group:     item.group,
+		}
 		a.openFile(p, item.path)
 		if p.docs.opening[item.path] {
 			r.waiting = item.path
@@ -489,7 +642,7 @@ func (a *App) finishEditorRestore(p *project, r *editorRestore) {
 			}
 		}
 	}
-	for _, id := range r.groups {
+	for _, id := range r.selectGroups {
 		g := p.terms.bench.Group(id)
 		if g == nil || len(g.Members) == 0 {
 			continue
@@ -498,9 +651,9 @@ func (a *App) finishEditorRestore(p *project, r *editorRestore) {
 			a.reduceTerminals(p, p.terms.bench, core.ActivateEditor(id, documentMember(d.id)))
 		}
 	}
-	if len(r.groups) > 0 {
+	if len(r.createdGroups) > 0 {
 		// The kernel removes the groups no file reached, with their leaves.
-		a.reduceTerminals(p, p.terms.bench, core.RemoveEmptyEditorGroups(r.groups))
+		a.reduceTerminals(p, p.terms.bench, core.RemoveEmptyEditorGroups(r.createdGroups))
 	}
 	focused := r.focused
 	if p.terms.bench.Group(focused) == nil {

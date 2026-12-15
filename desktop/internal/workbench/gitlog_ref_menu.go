@@ -282,12 +282,21 @@ func (a *App) runRefIntegration(p *project) {
 	}
 	h.busy = true
 	a.showGitConsole(in.root)
+	var transition branchContextTransition
+	if in.operation == refCheckoutAndRebase {
+		transition = a.beginBranchContextTransition(p, in.root)
+	}
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
+		var ctxLoadErr, ctxSaveErr, targetErr error
+		var targetSession savedEditorSession
+		var hasTarget bool
 		var preflight core.IntegrationPreflight
 		var err error
 		if in.operation != refCheckoutAndRebase {
 			// Core checks the working tree of a checkout and rebase itself.
 			preflight, err = rk.GitIntegrationPreflight(ctx, in.root, in.operation, in.reference.FullName)
+		} else {
+			ctxLoadErr, ctxSaveErr = transition.saveDeparting(ctx)
 		}
 		blocked := err == nil && len(preflight.BlockingPaths) > 0
 		if err == nil && !blocked {
@@ -298,9 +307,15 @@ func (a *App) runRefIntegration(p *project) {
 				err = rk.GitRebaseOnto(ctx, in.root, in.reference)
 			default:
 				err = rk.GitCheckoutAndRebase(ctx, in.root, in.reference)
+				if err == nil && transition.track {
+					if st, stErr := a.kernel.GitStatus(core.AutomaticRefresh(ctx), in.root); stErr == nil {
+						targetSession, hasTarget, targetErr = transition.loadTarget(ctx, st.Branch)
+					} // log-exempt: reported：afterHistoryWrite 随后重读状态并报告 GitStatus 故障。
+				}
 			}
 		}
 		return func(a *App) {
+			a.logBranchContextErrors(ctxLoadErr, ctxSaveErr, targetErr)
 			p.gitHistory.busy = false
 			lang := a.language()
 			name := in.reference.ShortName
@@ -316,6 +331,9 @@ func (a *App) runRefIntegration(p *project) {
 			case in.operation == refRebase:
 				a.notifySuccess(i18n.SharedFormat(lang, "desktop.refs.rebased", map[string]string{"branch": name}))
 			default:
+				if hasTarget {
+					a.applyBranchContext(p, targetSession, hasTarget)
+				}
 				a.notifySuccess(i18n.SharedFormat(lang, "desktop.refs.checkedOutAndRebased", map[string]string{"branch": name}))
 			}
 			a.afterHistoryWrite(p, in.root)

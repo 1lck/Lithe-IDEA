@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -798,6 +799,8 @@ func (a *App) drawBranchDialog(p *project) {
 		a.drawTagDeleteDialog(p)
 	case branchDialogRollback:
 		a.drawBranchRollbackDialog(p)
+	case branchDialogRestoreFailure:
+		a.drawBranchRestoreFailureDialog(p)
 	}
 }
 
@@ -908,4 +911,113 @@ func (a *App) drawBranchConflictDialog(p *project) {
 			ui.After(func() { a.resolveConflict(p, core.CheckoutSmart) })
 		}
 	})
+}
+
+const branchRestoreFailureWidth = 540
+
+// drawBranchRestoreFailureDialog presents Smart Checkout failure recovery details: conflicted
+// paths, kept auto-stash metadata, and direct jumps to Commit, Stashes, or Conflict Resolution.
+func (a *App) drawBranchRestoreFailureDialog(p *project) {
+	rf := &a.branch.restoreFailure
+	lang := a.language()
+	title := i18n.Shared(lang, "desktop.branch.restoreFailure.title")
+	branchName := rf.targetBranch
+	if rf.switched && rf.currentBranch != "" {
+		branchName = rf.currentBranch
+	}
+	description := i18n.SharedFormat(lang, "desktop.branch.restoreFailure.prompt", map[string]string{"branch": branchName})
+	if rf.switched {
+		description = i18n.SharedFormat(lang, "desktop.branch.restoreFailure.switchedPrompt", map[string]string{"branch": branchName})
+	}
+	open := true
+	if ui.Modal(&open, title, ui.ModalSpec{Description: description, Width: branchRestoreFailureWidth}, func() {
+		ui.Column().FillWidth().Gap(8).Children(func() {
+			if rf.reason != "" {
+				ui.Paragraph(rf.reason, 4).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
+			}
+			if len(rf.conflictedPaths) > 0 {
+				ui.Text(i18n.SharedFormat(lang, "desktop.gitConflicts.files", map[string]string{"count": strconv.Itoa(len(rf.conflictedPaths))})).
+					FontSize(a.theme.Metrics.FontSizeS).Weight(gfx.WeightMedium).Color(a.colors.Text)
+				ui.Scroll().Scrollbars().FillWidth().MaxHeight(branchBlockingHeight).Children(func() {
+					ui.Column().FillWidth().Gap(2).Children(func() {
+						for _, path := range rf.conflictedPaths {
+							ui.Text(path).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Text).Ellipsis()
+						}
+					})
+				})
+			}
+			if rf.stashRef != "" {
+				stashText := i18n.SharedFormat(lang, "desktop.branch.restoreFailure.keptStash", map[string]string{"reference": rf.stashRef})
+				if rf.stashMessage != "" {
+					stashText = i18n.SharedFormat(lang, "desktop.branch.restoreFailure.keptStashMessage", map[string]string{"reference": rf.stashRef, "message": rf.stashMessage})
+				}
+				ui.Paragraph(stashText, 2).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Text)
+			}
+			ui.Paragraph(i18n.Shared(lang, "desktop.branch.restoreFailure.hint"), 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+		})
+	}, func() {
+		if ui.Button(i18n.Shared(lang, "desktop.gitReview.close")).Outline().Clicked() {
+			ui.After(a.cancelBranchDialog)
+		}
+		if p.git.isRepository() {
+			if ui.Button(i18n.Shared(lang, "desktop.branch.restoreFailure.openCommit")).Outline().Clicked() {
+				ui.After(func() { a.openRestoreFailureCommit(p) })
+			}
+			if (rf.stashRef != "" || rf.stashOID != "") && rf.root == p.git.repositoryRoot(p.root) {
+				if ui.Button(i18n.Shared(lang, "desktop.branch.restoreFailure.viewStashes")).Outline().Clicked() {
+					ui.After(func() { a.openRestoreFailureStashes(p) })
+				}
+			}
+		}
+		if (len(rf.conflictedPaths) > 0 || len(rf.markerPaths) > 0) && p.remote == nil {
+			if ui.Button(i18n.Shared(lang, "desktop.gitConflicts.resolve")).Primary().Clicked() {
+				ui.After(func() { a.openRestoreFailureConflicts(p) })
+			}
+		}
+	}) {
+		ui.After(a.cancelBranchDialog)
+	}
+}
+
+func (a *App) openRestoreFailureCommit(p *project) {
+	a.performed("git.checkout.restoreOpenCommit", surfaceButton)
+	a.cancelBranchDialog()
+	a.showChanges()
+}
+
+func (a *App) openRestoreFailureStashes(p *project) {
+	a.performed("git.checkout.restoreOpenStashes", surfaceButton)
+	oid := a.branch.restoreFailure.stashOID
+	a.cancelBranchDialog()
+	if p != nil && oid != "" {
+		p.stash.pendingSelectOID = oid
+	}
+	a.showStashesView()
+}
+
+func (a *App) openRestoreFailureConflicts(p *project) {
+	rf := a.branch.restoreFailure
+	a.cancelBranchDialog()
+	if p == nil {
+		return
+	}
+	if rf.root != "" && rf.root != p.git.repositoryRoot(p.root) {
+		p.gitHistory.operationRoot = rf.root
+	} else {
+		p.gitHistory.operationRoot = ""
+	}
+	if len(p.gitHistory.operation.ConflictedPaths) == 0 && len(rf.conflictedPaths) > 0 {
+		p.gitHistory.operation.ConflictedPaths = slices.Clone(rf.conflictedPaths)
+	}
+	if len(p.gitHistory.markerPaths) == 0 && len(rf.markerPaths) > 0 {
+		p.gitHistory.markerPaths = slices.Clone(rf.markerPaths)
+	}
+	a.showGitConflicts(p)
+	if paths := p.gitHistory.operation.ConflictedPaths; len(paths) > 0 {
+		p.gitHistory.conflicts.lists[0].Select(0)
+		a.selectGitConflict(p, paths[0])
+	} else if markers := p.gitHistory.markerPaths; len(markers) > 0 {
+		p.gitHistory.conflicts.lists[1].Select(0)
+		a.selectGitConflict(p, markers[0])
+	}
 }

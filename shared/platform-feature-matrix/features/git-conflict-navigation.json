@@ -4,8 +4,8 @@
   "group": "Git",
   "capability": "从冲突文件列表定位冲突，在完整三栏合并视图中同步滚动对照、查看差异连接带与词级高亮，并逐块或批量接受/自动解决冲突",
   "owner": "Git",
-  "verification": "打开含普通冲突和 diff3 冲突的 CRLF 文件，验证左右完整版本与中栏工作区文档纵向同步滚动（横向各自独立）、连接带和差异高亮。测试单块接受我方/对方/两侧、一键解决简单冲突、忽略空白切换、全部接受、同文本接受的逐步撤销与重做、跨块边界手动编辑保存、Open in Editor 写回未保存解决内容以及外部冲突保护（d.conflicted 与 cleanDirty 阻止误写或误标已解决）。检查残缺标记回退，保存并标记解决后核对未解决文件与暂存标记列表。",
-  "notes": "Core 的 git.conflictVersions 读取索引三方版本、diff.mergeLayout 计算全文片段映射、祖先差异、词级高亮、洁净共同祖先文本与四类可自动解决块（非 EOF 的 diff3 块保留原始行尾）；桌面端三栏视图中栏从无冲突标记的共同祖先起步，以撤销状态编号索引快照、支持跨块边界编辑追踪、手动编辑启用保存、Open in Editor 与 Mark as Resolved 的冲突状态防护及保存写回工作区文件。",
+  "verification": "打开含普通冲突和 diff3 冲突的 CRLF 文件，验证左右完整版本与中栏工作区文档纵向同步滚动（横向各自独立）、连接带和差异高亮。测试单块接受我方/对方/两侧、一键解决简单冲突、忽略空白切换、全部接受、同文本接受的逐步撤销与重做、跨块边界手动编辑保存、Open in Editor 写回未保存解决内容以及外部冲突保护（d.conflicted 与 cleanDirty 阻止误写或误标已解决）。检查残缺标记回退，保存并标记解决后核对未解决文件与暂存标记列表。验证无连续操作类型（operation.Kind 为空，如智能检出暂存恢复冲突后）存在未解决冲突或暂存冲突标记时，提交面板同样显示未解决冲突提示条与解决入口且隐藏连续操作的继续/跳过/中止按钮，并支持从智能检出失败恢复对话框直接预选首个冲突文件并完成合并与标记解决。",
+  "notes": "Core 的 git.conflictVersions 读取索引三方版本、diff.mergeLayout 计算全文片段映射、祖先差异、词级高亮、洁净共同祖先文本与四类可自动解决块（非 EOF 的 diff3 块保留原始行尾）；桌面端三栏视图中栏从无冲突标记的共同祖先起步，以撤销状态编号索引快照、支持跨块边界编辑追踪、手动编辑启用保存、Open in Editor 与 Mark as Resolved 的冲突状态防护及保存写回工作区文件；同时支持无 merge/rebase/cherry-pick/revert 上下文时的独立未解决冲突提示条与智能检出失败对话框一键跳转解决。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -19,7 +19,11 @@
       "desktop/internal/workbench/git_merge_view.go",
       "desktop/internal/workbench/git_merge_test.go",
       "desktop/internal/workbench/git_conflicts_visual_test.go",
-      "desktop/internal/workbench/optional_part_identity_test.go"
+      "desktop/internal/workbench/optional_part_identity_test.go",
+      "desktop/internal/workbench/git_history.go",
+      "desktop/internal/workbench/git_history_view.go",
+      "desktop/internal/workbench/branch_smart_checkout_context_test.go",
+      "desktop/internal/workbench/branch_smart_checkout_context_visual_test.go"
     ]
   },
   "windows": {
@@ -35,7 +39,11 @@
       "desktop/internal/workbench/git_merge_view.go",
       "desktop/internal/workbench/git_merge_test.go",
       "desktop/internal/workbench/git_conflicts_visual_test.go",
-      "desktop/internal/workbench/optional_part_identity_test.go"
+      "desktop/internal/workbench/optional_part_identity_test.go",
+      "desktop/internal/workbench/git_history.go",
+      "desktop/internal/workbench/git_history_view.go",
+      "desktop/internal/workbench/branch_smart_checkout_context_test.go",
+      "desktop/internal/workbench/branch_smart_checkout_context_visual_test.go"
     ]
   },
   "linux": {
@@ -51,7 +59,11 @@
       "desktop/internal/workbench/git_merge_view.go",
       "desktop/internal/workbench/git_merge_test.go",
       "desktop/internal/workbench/git_conflicts_visual_test.go",
-      "desktop/internal/workbench/optional_part_identity_test.go"
+      "desktop/internal/workbench/optional_part_identity_test.go",
+      "desktop/internal/workbench/git_history.go",
+      "desktop/internal/workbench/git_history_view.go",
+      "desktop/internal/workbench/branch_smart_checkout_context_test.go",
+      "desktop/internal/workbench/branch_smart_checkout_context_visual_test.go"
     ]
   }
 }
