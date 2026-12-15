@@ -461,8 +461,8 @@ type ByteRange struct {
 
 // ListQuery is agentSessions.list's payload.
 type ListQuery struct {
-	Archived  string   `json:"archived,omitempty"` // hide, only, or include (default)
-	Agents    []string `json:"agents,omitempty"`
+	Archived   string   `json:"archived,omitempty"` // hide, only, or include (default)
+	Agents     []string `json:"agents,omitempty"`
 	Cwd        string   `json:"cwd,omitempty"`
 	SessionID  string   `json:"sessionID,omitempty"`
 	SessionIDs []string `json:"sessionIDs,omitempty"`

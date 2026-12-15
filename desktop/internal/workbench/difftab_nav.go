@@ -48,7 +48,7 @@ func (t *diffTab) canJumpToSource(p *project) bool {
 	if t.fileMenu != nil && !t.fileMenu.current(p, t.root) {
 		return false
 	}
-	if t.commit == "" && strings.Contains(t.change.Status, "D") {
+	if strings.Contains(t.change.Status, "D") {
 		return false
 	}
 	return t.documentPath(p) != ""
