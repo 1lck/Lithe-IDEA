@@ -27,12 +27,6 @@ func TestFileVcsMenuLogsDeadlineExceededAndIgnoresCancel(t *testing.T) {
 	if err := os.WriteFile(docPath, []byte("hello\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	loopDir := filepath.Join(sandbox, "loop-dir")
-	if err := os.MkdirAll(loopDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	loopLink := filepath.Join(loopDir, "self")
-	createWorkbenchSymlinkOrSkip(t, loopLink, loopLink)
 
 	kernel := &vcsGutterControlledKernel{testKernel: &testKernel{Client: core.NewClient()}}
 	h := newHarness(t, kernel)
@@ -105,6 +99,7 @@ func TestFileVcsMenuLogsDeadlineExceededAndIgnoresCancel(t *testing.T) {
 	// 1. Primary VcsOwnerOf call timing out (ctx.Err() == DeadlineExceeded) must log vcs_owner_of.
 	resetLogger()
 	p.ctx = expiredCtx
+	t.Cleanup(func() { p.ctx = origCtx })
 	p.vcs.detected = true
 	p.vcs.detecting = false
 	p.vcs.detection = core.VcsDetection{
@@ -119,7 +114,7 @@ func TestFileVcsMenuLogsDeadlineExceededAndIgnoresCancel(t *testing.T) {
 		t.Fatalf("expected fileVcsOutcomeNone on primary timeout, got %v", lookup.outcome)
 	}
 	if !hasLoggedEvent(logger, backgroundFailedEvent, "vcs_owner_of", "") {
-		t.Fatalf("primary VcsOwnerOf DeadlineExceeded was swallowed: %+v", logger.events)
+		t.Fatalf("primary VcsOwnerOf DeadlineExceeded was swallowed: %+v", loggedEvents(logger, backgroundFailedEvent))
 	}
 
 	// 2. Ambiguous VcsOwnerOf call timing out (ctx.Err() == DeadlineExceeded) must log vcs_owner_of.
@@ -141,42 +136,10 @@ func TestFileVcsMenuLogsDeadlineExceededAndIgnoresCancel(t *testing.T) {
 		t.Fatalf("expected fileVcsOutcomeNone on ambiguous timeout, got %v", lookup.outcome)
 	}
 	if !hasLoggedEvent(logger, backgroundFailedEvent, "vcs_owner_of", "") {
-		t.Fatalf("ambiguous VcsOwnerOf DeadlineExceeded was swallowed: %+v", logger.events)
+		t.Fatalf("ambiguous VcsOwnerOf DeadlineExceeded was swallowed: %+v", loggedEvents(logger, backgroundFailedEvent))
 	}
 
-	// 3. vcsWorkspaceRelativePath error when ctx.Err() == DeadlineExceeded must log vcs_owner_of.
-	resetLogger()
-	p.root = loopLink
-	kernel.mu.Lock()
-	kernel.vcsOwnerOfFn = nil
-	kernel.mu.Unlock()
-	if lookup := runLookup("vcsWorkspaceRelativePath error with DeadlineExceeded"); lookup.outcome != fileVcsOutcomeNone {
-		t.Fatalf("expected fileVcsOutcomeNone on workspace path error, got %v", lookup.outcome)
-	}
-	if !hasLoggedEvent(logger, backgroundFailedEvent, "vcs_owner_of", "") {
-		t.Fatalf("vcsWorkspaceRelativePath error under DeadlineExceeded was swallowed: %+v", logger.events)
-	}
-
-	// 4. vcsRootRelativePath error when ctx.Err() == DeadlineExceeded must log vcs_owner_of.
-	resetLogger()
-	p.root = root
-	p.vcs.detection = core.VcsDetection{
-		Roots: []core.VcsRoot{{ID: "loop", Vcs: "fakevcs", Path: loopLink}},
-	}
-	kernel.mu.Lock()
-	kernel.vcsOwnerOfFn = func(context.Context, []string, []string, []string) ([]core.VcsFileOwner, error) {
-		rootID := "loop"
-		return []core.VcsFileOwner{{Root: &rootID}}, nil
-	}
-	kernel.mu.Unlock()
-	if lookup := runLookup("vcsRootRelativePath error with DeadlineExceeded"); lookup.outcome != fileVcsOutcomeNone {
-		t.Fatalf("expected fileVcsOutcomeNone on root path error, got %v", lookup.outcome)
-	}
-	if !hasLoggedEvent(logger, backgroundFailedEvent, "vcs_owner_of", "") {
-		t.Fatalf("vcsRootRelativePath error under DeadlineExceeded was swallowed: %+v", logger.events)
-	}
-
-	// 5. Cancellation (context.Canceled) must be ignored without logging vcs_owner_of failure.
+	// 3. Cancellation (context.Canceled) must be ignored without logging vcs_owner_of failure.
 	resetLogger()
 	p.ctx = origCtx
 	p.vcs.detection = core.VcsDetection{
@@ -210,6 +173,50 @@ func TestFileVcsMenuLogsDeadlineExceededAndIgnoresCancel(t *testing.T) {
 	releaseOnce.Do(func() { close(release) })
 	h.settleChain()
 	if hasLoggedEvent(logger, backgroundFailedEvent, "vcs_owner_of", "") {
-		t.Fatalf("cancelled VcsOwnerOf must not log failure: %+v", logger.events)
+		t.Fatalf("cancelled VcsOwnerOf must not log failure: %+v", loggedEvents(logger, backgroundFailedEvent))
 	}
+
+	// 4 & 5. Symlink-loop path errors under DeadlineExceeded must log vcs_owner_of.
+	t.Run("symlink_loop_deadline_exceeded", func(t *testing.T) {
+		loopDir := filepath.Join(sandbox, "loop-dir")
+		if err := os.MkdirAll(loopDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		loopLink := filepath.Join(loopDir, "self")
+		createWorkbenchSymlinkOrSkip(t, loopLink, loopLink)
+		t.Cleanup(func() { p.root = root })
+
+		// 4. vcsWorkspaceRelativePath error when ctx.Err() == DeadlineExceeded.
+		resetLogger()
+		p.ctx = expiredCtx
+		p.root = loopLink
+		kernel.mu.Lock()
+		kernel.vcsOwnerOfFn = nil
+		kernel.mu.Unlock()
+		if lookup := runLookup("vcsWorkspaceRelativePath error with DeadlineExceeded"); lookup.outcome != fileVcsOutcomeNone {
+			t.Fatalf("expected fileVcsOutcomeNone on workspace path error, got %v", lookup.outcome)
+		}
+		if !hasLoggedEvent(logger, backgroundFailedEvent, "vcs_owner_of", "") {
+			t.Fatalf("vcsWorkspaceRelativePath error under DeadlineExceeded was swallowed: %+v", loggedEvents(logger, backgroundFailedEvent))
+		}
+
+		// 5. vcsRootRelativePath error when ctx.Err() == DeadlineExceeded.
+		resetLogger()
+		p.root = root
+		p.vcs.detection = core.VcsDetection{
+			Roots: []core.VcsRoot{{ID: "loop", Vcs: "fakevcs", Path: loopLink}},
+		}
+		kernel.mu.Lock()
+		kernel.vcsOwnerOfFn = func(context.Context, []string, []string, []string) ([]core.VcsFileOwner, error) {
+			rootID := "loop"
+			return []core.VcsFileOwner{{Root: &rootID}}, nil
+		}
+		kernel.mu.Unlock()
+		if lookup := runLookup("vcsRootRelativePath error with DeadlineExceeded"); lookup.outcome != fileVcsOutcomeNone {
+			t.Fatalf("expected fileVcsOutcomeNone on root path error, got %v", lookup.outcome)
+		}
+		if !hasLoggedEvent(logger, backgroundFailedEvent, "vcs_owner_of", "") {
+			t.Fatalf("vcsRootRelativePath error under DeadlineExceeded was swallowed: %+v", loggedEvents(logger, backgroundFailedEvent))
+		}
+	})
 }

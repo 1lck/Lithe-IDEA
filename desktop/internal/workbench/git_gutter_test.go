@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -468,38 +469,45 @@ func TestGitGutterAndTreeStatusWorkOnSymlinkedWorkspace(t *testing.T) {
 func TestProjectGitRelativePathAndTreeStatusUseCachedAliasesWithoutFS(t *testing.T) {
 	// Purely non-existent synthetic paths prove gitRelativePath and treeStatusPrefixWithAliases
 	// rely only on cached project/repository aliases and never touch the filesystem.
+	virtualBase := "/virtual"
+	if runtime.GOOS == "windows" {
+		virtualBase = `Z:\virtual`
+	}
+	linkWS := filepath.Join(virtualBase, "links", "ws")
+	realRepo := filepath.Join(virtualBase, "real", "repo")
+	realSub := filepath.Join(realRepo, "sub")
 	aliases := gitPathAliases{
-		projectRoot:      "/virtual/links/ws",
-		canonicalProject: "/virtual/real/repo/sub",
-		repoRoot:         "/virtual/real/repo",
-		canonicalRepo:    "/virtual/real/repo",
+		projectRoot:      linkWS,
+		canonicalProject: realSub,
+		repoRoot:         realRepo,
+		canonicalRepo:    realRepo,
 	}
 	status := core.GitStatus{
-		RepositoryRoot: "/virtual/real/repo",
+		RepositoryRoot: realRepo,
 		Changes: []core.GitChange{
 			{Path: "sub/changed.txt", Status: " M"},
 			{Path: "sub/..env/secret.txt", Status: "A "},
 		},
 	}
 	p := &project{
-		root: "/virtual/links/ws",
+		root: linkWS,
 		git: gitState{
 			loaded:  true,
 			status:  status,
 			aliases: aliases,
-			tree:    newTreeStatusWithAliases("/virtual/links/ws", aliases, status),
+			tree:    newTreeStatusWithAliases(linkWS, aliases, status),
 		},
 	}
 	if p.git.tree["changed.txt"] != "M" || p.git.tree["..env/secret.txt"] != "A" || p.git.tree["..env"] != "A" {
 		t.Fatalf("unexpected cached-alias tree index: %+v", p.git.tree)
 	}
-	if got, ok := p.gitRelativePath("/virtual/links/ws/..env/secret.txt"); !ok || got != "sub/..env/secret.txt" {
+	if got, ok := p.gitRelativePath(filepath.Join(linkWS, "..env", "secret.txt")); !ok || got != "sub/..env/secret.txt" {
 		t.Fatalf("p.gitRelativePath(alias) = %q, %v; want sub/..env/secret.txt, true", got, ok)
 	}
-	if got, ok := p.gitRelativePath("/virtual/links/ws"); !ok || got != "sub" {
+	if got, ok := p.gitRelativePath(linkWS); !ok || got != "sub" {
 		t.Fatalf("p.gitRelativePath(projectRoot) = %q, %v; want sub, true", got, ok)
 	}
-	if got, ok := p.gitRelativePath("/virtual/links/outside.txt"); ok || got != "" {
+	if got, ok := p.gitRelativePath(filepath.Join(virtualBase, "links", "outside.txt")); ok || got != "" {
 		t.Fatalf("p.gitRelativePath(outside) = %q, %v; want empty, false", got, ok)
 	}
 }
