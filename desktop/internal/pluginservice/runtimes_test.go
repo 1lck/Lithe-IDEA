@@ -275,12 +275,38 @@ func TestRuntimePreparationReusesExternalAndManagedHomesAcrossUpdates(t *testing
 	}
 }
 
-func TestOldPluginDoesNotStartRuntimePreparation(t *testing.T) {
-	service := &Service{kernel: &fakeKernel{}}
+type runtimePlanSpy struct {
+	*core.Client
+	plans int
+}
+
+func (k *runtimePlanSpy) PlanManagedRuntimes(context.Context, json.RawMessage, core.ManagedRuntimePlatform) (core.ManagedRuntimePlan, error) {
+	k.plans++
+	return core.ManagedRuntimePlan{}, errors.New("unexpected runtime preparation")
+}
+
+func TestLegacyAndUnmanagedManifestsDoNotStartRuntimePreparation(t *testing.T) {
 	const id = "dev.lithe.test.legacy"
-	manifest := encodeManifest(t, fixtureDeclaration(t, "manifest/hello-lithe.plugin.json", id))
-	if _, err := service.EnsureRuntimes(t.Context(), json.RawMessage(manifest), "", id, "1.0.0", true, nil); err != nil {
-		t.Fatal(err)
+	valid := encodeManifest(t, fixtureDeclaration(t, "manifest/hello-lithe.plugin.json", id))
+	for _, tc := range []struct {
+		name     string
+		manifest json.RawMessage
+		wantErr  error
+	}{
+		{"legacy rejected by Core", json.RawMessage(`{"id":"dev.lithe.test.legacy"}`), ErrPackageRead},
+		{"valid without managed runtimes", json.RawMessage(valid), nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			kernel := &runtimePlanSpy{Client: core.NewClient()}
+			service := &Service{kernel: kernel, Root: t.TempDir()}
+			environment, err := service.EnsureRuntimes(t.Context(), tc.manifest, "", id, "1.0.0", true, nil)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("EnsureRuntimes error = %v, want %v", err, tc.wantErr)
+			}
+			if kernel.plans != 0 || len(environment.Runtimes) != 0 || len(environment.Tools) != 0 || len(environment.Facts) != 0 {
+				t.Fatalf("unexpected runtime preparation: plans=%d, environment=%+v", kernel.plans, environment)
+			}
+		})
 	}
 }
 

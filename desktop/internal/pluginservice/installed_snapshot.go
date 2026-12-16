@@ -87,7 +87,11 @@ func (s *Service) InstalledSummaries(ctx context.Context, entries []pluginmanage
 	if len(entries) == 0 {
 		return nil, nil
 	}
-	catalog, err := pluginmanager.Project(ctx, s.kernel, entries)
+	var catalog core.InstalledContributions
+	err := ErrAssembly
+	if s != nil && s.kernel != nil {
+		catalog, err = pluginmanager.Project(ctx, s.kernel, entries)
+	}
 	rows := make([]InstalledSummary, 0, len(entries))
 	if len(catalog.Summaries) != len(entries) {
 		for _, entry := range entries {

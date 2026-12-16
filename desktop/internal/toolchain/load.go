@@ -57,6 +57,15 @@ func (options *Options) useRegistry(ctx context.Context, manifests []json.RawMes
 		}
 	}
 	if options.ManagedFacts != nil {
+		// ManagedFacts appends offers. Keep each attempt independent of
+		// discarded provider generations and of the caller's inputs.
+		if options.Downloads != nil {
+			downloads := make(map[string][]Download, len(options.Downloads))
+			for toolID, offers := range options.Downloads {
+				downloads[toolID] = slices.Clone(offers)
+			}
+			options.Downloads = downloads
+		}
 		options.ManagedHomes, options.ManagedTools, options.ManagedDependencies = options.ManagedFacts(ctx, manifests, registry.Identities, options.Downloads)
 	}
 }
