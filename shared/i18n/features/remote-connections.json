@@ -194,13 +194,6 @@
       ]
     },
     {
-      "id": "desktop.remote.proxyJumpPlaceholder",
-      "description": "Remote Development window: placeholder of the proxy jump field",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.remote.proxyJumpHelp",
       "description": "Remote Development window: tip of the ⓘ beside the proxy jump field",
       "platforms": [
@@ -703,13 +696,6 @@
     {
       "id": "desktop.remote.connect",
       "description": "Remote Development window: button that connects to the saved connection and lists the host's folders",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.remote.connecting",
-      "description": "Remote Development window: notice while connecting to open a folder of the host",
       "platforms": [
         "desktop"
       ]
@@ -1540,13 +1526,6 @@
     {
       "id": "desktop.remote.edit",
       "description": "Remote Development window: button that turns the selected connection's overview into its form",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.remote.settings",
-      "description": "Remote Development window: heading of a saved connection's settings in its overview",
       "platforms": [
         "desktop"
       ]
@@ -3359,7 +3338,6 @@
       "desktop.remote.choose": "Choose File…",
       "desktop.remote.advanced": "Advanced",
       "desktop.remote.proxyJump": "Proxy Jump",
-      "desktop.remote.proxyJumpPlaceholder": "None (or SSH config)",
       "desktop.remote.proxyJumpHelp": "Hosts to connect through first, as OpenSSH ProxyJump: [user@]host[:port], several separated by commas.",
       "desktop.remote.timeout": "Connect Timeout (s)",
       "desktop.remote.timeoutPlaceholder": "Auto (15)",
@@ -3426,7 +3404,6 @@
       "desktop.remoteAuth.rememberedRefused": "The host refused the remembered answer. Type it again.",
       "desktop.remoteAuth.rememberFailed": "Cannot update the remembered passwords: {reason}",
       "desktop.remote.edit": "Edit",
-      "desktop.remote.settings": "Connection Settings",
       "desktop.remote.hostSection": "Host",
       "desktop.remote.untested": "Test the connection to see the host's system, CPUs, memory and disk.",
       "desktop.remote.via": "via {jump}",
@@ -3448,7 +3425,6 @@
       "desktop.remote.error.groupTooLong": "Too long: at most 64 characters.",
       "desktop.remote.error.groupInvalid": "A group name cannot contain line breaks, tabs or other control characters.",
       "desktop.remote.connect": "Connect",
-      "desktop.remote.connecting": "Connecting… OpenSSH may ask for a password or to confirm the host key.",
       "desktop.remote.connect.notBundled": "This build of Lithe has no remote server for the host, so it cannot open a folder there.",
       "desktop.remote.connect.serverInvalid": "The remote server failed its integrity check and was not started. Reinstall Lithe and try again.",
       "desktop.remote.browse.connected": "Connected",
@@ -3793,7 +3769,6 @@
       "desktop.remote.choose": "选择文件…",
       "desktop.remote.advanced": "高级",
       "desktop.remote.proxyJump": "跳板机",
-      "desktop.remote.proxyJumpPlaceholder": "无（或按 SSH 配置）",
       "desktop.remote.proxyJumpHelp": "先经过这些主机再连接，等同 OpenSSH 的 ProxyJump：[用户@]主机[:端口]，多个用逗号分隔。",
       "desktop.remote.timeout": "连接超时（秒）",
       "desktop.remote.timeoutPlaceholder": "自动（15）",
@@ -3860,7 +3835,6 @@
       "desktop.remoteAuth.rememberedRefused": "主机没有接受记住的回答，请重新输入。",
       "desktop.remoteAuth.rememberFailed": "无法更新记住的密码：{reason}",
       "desktop.remote.edit": "编辑",
-      "desktop.remote.settings": "连接设置",
       "desktop.remote.hostSection": "主机信息",
       "desktop.remote.untested": "测试连接后，这里会显示主机的系统、CPU、内存和磁盘。",
       "desktop.remote.via": "经 {jump}",
@@ -3882,7 +3856,6 @@
       "desktop.remote.error.groupTooLong": "太长：最多 64 个字符。",
       "desktop.remote.error.groupInvalid": "分组名不能包含换行、制表符等控制字符。",
       "desktop.remote.connect": "连接",
-      "desktop.remote.connecting": "正在连接…OpenSSH 可能会询问密码或请你确认主机密钥。",
       "desktop.remote.connect.notBundled": "此版本的 Lithe 未包含适用于该主机的远端服务，无法打开主机上的文件夹。",
       "desktop.remote.connect.serverInvalid": "远端服务未通过完整性校验，没有启动。请重新安装 Lithe 后再试。",
       "desktop.remote.browse.connected": "已连接",
