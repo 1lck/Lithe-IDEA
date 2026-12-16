@@ -44,6 +44,7 @@ func openObservedVcsProject(t *testing.T, h *harness, dir string) *project {
 func installVcsStubWatches(t *testing.T, h *harness, p *project, now func() time.Time, debounce, cooldown *time.Duration) (func() []vcsStubWatchRecord, func(string) *stubGitDirWatch) {
 	t.Helper()
 	awaitStateWithin(t, h, 20*time.Second, "initial vcs detection settled", func() bool { return !p.vcs.detecting && p.vcs.detected })
+	h.settle()
 	h.app.closeVcsObservation(p)
 	var mu sync.Mutex
 	var records []vcsStubWatchRecord
@@ -76,7 +77,7 @@ func installVcsStubWatches(t *testing.T, h *harness, p *project, now func() time
 	return list, forDir
 }
 
-func awaitVcsWatchesInstalled(t *testing.T, h *harness, p *project, wantCount int) {
+func awaitVcsWatchSlotsReady(t *testing.T, h *harness, p *project, wantCount int) {
 	t.Helper()
 	h.await("vcs metadata watches installed", func() bool {
 		if len(p.vcs.observe.watches) != wantCount {
@@ -92,7 +93,21 @@ func awaitVcsWatchesInstalled(t *testing.T, h *harness, p *project, wantCount in
 		}
 		return !p.vcs.observe.running
 	})
+}
+
+func awaitVcsWatchesInstalled(t *testing.T, h *harness, p *project, wantCount int) {
+	t.Helper()
+	awaitVcsWatchSlotsReady(t, h, p, wantCount)
 	h.settleChain()
+}
+
+func openVcsWindowAndAwaitInitialStatus(t *testing.T, h *harness, p *project) {
+	t.Helper()
+	h.chromeAction(core.SetChromeOpen(vcsFixtureID, true))
+	awaitStateWithin(t, h, 30*time.Second, "initial status loaded", func() bool {
+		view := p.vcs.views[vcsFixtureID]
+		return view != nil && view.roots[""] != nil && !view.roots[""].loading && view.roots[""].status != nil
+	})
 }
 
 type gatedVcsStatusKernel struct {
@@ -153,38 +168,63 @@ func TestVcsWatchMatcherAndMarkerCandidates(t *testing.T) {
 
 	fileMatcher := vcsWatchMatcher{key: vcsRootKey{vcs: "fakevcs"}, entries: []string{"wc.db", "entries"}}
 	for _, match := range []string{"wc.db", "wc.db-wal", "wc.db-journal", "wc.db-shm", "entries"} {
-		if !fileMatcher.matches(match, false) {
-			t.Fatalf("expected file matcher to match %q", match)
+		if dirty, resync := fileMatcher.match(match, false); !dirty || resync {
+			t.Fatalf("expected file matcher to mark dirty without resync for %q, got (%v, %v)", match, dirty, resync)
 		}
 	}
 	for _, miss := range []string{"wc.db.bak", "status_count.txt", "entries-wal.tmp", "."} {
-		if fileMatcher.matches(miss, false) {
-			t.Fatalf("did not expect file matcher to match %q", miss)
+		if dirty, resync := fileMatcher.match(miss, false); dirty || resync {
+			t.Fatalf("did not expect file matcher to match %q, got (%v, %v)", miss, dirty, resync)
 		}
 	}
-	if !fileMatcher.matches("WC.DB-WAL", true) || fileMatcher.matches("WC.DB-WAL", false) {
-		t.Fatal("unexpected case-sensitivity behavior on file matcher")
+	if dirty, _ := fileMatcher.match("WC.DB-WAL", true); !dirty {
+		t.Fatal("expected case-insensitive match for WC.DB-WAL")
+	}
+	if dirty, _ := fileMatcher.match("WC.DB-WAL", false); dirty {
+		t.Fatal("did not expect case-sensitive match for WC.DB-WAL")
 	}
 
-	parentMatcher := vcsWatchMatcher{key: vcsRootKey{vcs: "fakevcs"}, entries: []string{"nested"}, triggerResync: true}
-	if !parentMatcher.matches("nested", false) || parentMatcher.matches("nested-wal", false) {
-		t.Fatal("triggerResync matcher must match exact directory segment only, not SQLite companions")
+	// Merged matcher combining existing file entries + missing subdir resync entries keeps
+	// SQLite companion matching on wc.db while preventing companion suffixes on nested.
+	mixed := map[string][]vcsWatchMatcher{}
+	key := vcsRootKey{vcs: "fakevcs"}
+	addDesiredVcsMatcher(mixed, "/repo/.fakevcs", vcsWatchMatcher{key: key, entries: []string{"wc.db"}})
+	addDesiredVcsMatcher(mixed, "/repo/.fakevcs", vcsWatchMatcher{key: key, resyncEntries: []string{"nested"}})
+	m := mixed[filepath.Clean("/repo/.fakevcs")][0]
+	if dirty, resync := m.match("wc.db-wal", false); !dirty || resync {
+		t.Fatalf("wc.db-wal = (%v, %v), want (true, false)", dirty, resync)
+	}
+	if dirty, resync := m.match("nested", false); !dirty || !resync {
+		t.Fatalf("nested = (%v, %v), want (true, true)", dirty, resync)
+	}
+	if dirty, resync := m.match("nested-wal", false); dirty || resync {
+		t.Fatalf("nested-wal = (%v, %v), want (false, false)", dirty, resync)
 	}
 
-	allMatcher := vcsWatchMatcher{key: vcsRootKey{vcs: "fakevcs"}, matchAll: true}
-	if !allMatcher.matches("anything", false) || allMatcher.matches("", false) {
-		t.Fatal("unexpected matchAll behavior")
+	// Merged matcher combining matchAll directory + missing subdir keeps resyncEntries intact.
+	mixedAll := map[string][]vcsWatchMatcher{}
+	addDesiredVcsMatcher(mixedAll, "/repo/.fakevcs", vcsWatchMatcher{key: key, matchAll: true})
+	addDesiredVcsMatcher(mixedAll, "/repo/.fakevcs", vcsWatchMatcher{key: key, resyncEntries: []string{"nested"}})
+	allMatcher := mixedAll[filepath.Clean("/repo/.fakevcs")][0]
+	if dirty, resync := allMatcher.match("anything", false); !dirty || resync {
+		t.Fatalf("matchAll unrelated = (%v, %v), want (true, false)", dirty, resync)
+	}
+	if dirty, resync := allMatcher.match("nested", false); !dirty || !resync {
+		t.Fatalf("matchAll nested = (%v, %v), want (true, true)", dirty, resync)
+	}
+	if dirty, resync := allMatcher.match("", false); dirty || resync {
+		t.Fatalf("matchAll empty = (%v, %v), want (false, false)", dirty, resync)
 	}
 
-	rootID, markerRel, exact, ok := vcsWorkspaceMarkerCandidate(".fakevcs", []string{".fakevcs"}, false)
-	if !ok || rootID != "" || markerRel != ".fakevcs" || !exact {
-		t.Fatalf("workspace marker = (%q, %q, %v, %v)", rootID, markerRel, exact, ok)
+	rootID, markerName, markerRel, exact, ok := vcsWorkspaceMarkerCandidate(".fakevcs", []string{".fakevcs"}, false)
+	if !ok || rootID != "" || markerName != ".fakevcs" || markerRel != ".fakevcs" || !exact {
+		t.Fatalf("workspace marker = (%q, %q, %q, %v, %v)", rootID, markerName, markerRel, exact, ok)
 	}
-	rootID, markerRel, exact, ok = vcsWorkspaceMarkerCandidate("sub/.fakevcs/wc.db", []string{".fakevcs"}, false)
-	if !ok || rootID != "sub" || markerRel != "sub/.fakevcs" || exact {
-		t.Fatalf("nested child = (%q, %q, %v, %v)", rootID, markerRel, exact, ok)
+	rootID, markerName, markerRel, exact, ok = vcsWorkspaceMarkerCandidate("sub/.fakevcs/wc.db", []string{".fakevcs"}, false)
+	if !ok || rootID != "sub" || markerName != ".fakevcs" || markerRel != "sub/.fakevcs" || exact {
+		t.Fatalf("nested child = (%q, %q, %q, %v, %v)", rootID, markerName, markerRel, exact, ok)
 	}
-	if _, _, _, ok := vcsWorkspaceMarkerCandidate("src/main.go", []string{".fakevcs"}, false); ok {
+	if _, _, _, _, ok := vcsWorkspaceMarkerCandidate("src/main.go", []string{".fakevcs"}, false); ok {
 		t.Fatal("unrelated path matched marker")
 	}
 }
@@ -247,15 +287,7 @@ func TestVcsMetadataWatchRefreshesOnlyMatchingActiveRoot(t *testing.T) {
 	}
 
 	// Open the VCS window: root "" loads once while "sub" stays inactive.
-	h.chromeAction(core.SetChromeOpen(vcsFixtureID, true))
-	h.await("root status loaded", func() bool {
-		view := p.vcs.views[vcsFixtureID]
-		if view == nil {
-			return false
-		}
-		st := view.roots[""]
-		return st != nil && !st.loading && st.status != nil
-	})
+	openVcsWindowAndAwaitInitialStatus(t, h, p)
 	if got := readStatusCount(t, rootFake); got != "1" {
 		t.Fatalf("initial root status count = %q, want 1", got)
 	}
@@ -346,11 +378,7 @@ func TestVcsMetadataWatchSuppressesHostWriteSelfTriggerAndCooldown(t *testing.T)
 	h.app.syncVcsObservation(p)
 	awaitVcsWatchesInstalled(t, h, p, 1)
 
-	h.chromeAction(core.SetChromeOpen(vcsFixtureID, true))
-	h.await("initial status loaded", func() bool {
-		view := p.vcs.views[vcsFixtureID]
-		return view != nil && view.roots[""] != nil && !view.roots[""].loading && view.roots[""].status != nil
-	})
+	openVcsWindowAndAwaitInitialStatus(t, h, p)
 	if got := readStatusCount(t, fakeDir); got != "1" {
 		t.Fatalf("initial status count = %q, want 1", got)
 	}
@@ -423,11 +451,7 @@ func TestVcsMetadataWatchCoalescesWhileStatusLoading(t *testing.T) {
 	h.app.syncVcsObservation(p)
 	awaitVcsWatchesInstalled(t, h, p, 1)
 
-	h.chromeAction(core.SetChromeOpen(vcsFixtureID, true))
-	h.await("initial status loaded", func() bool {
-		view := p.vcs.views[vcsFixtureID]
-		return view != nil && view.roots[""] != nil && !view.roots[""].loading && view.roots[""].status != nil
-	})
+	openVcsWindowAndAwaitInitialStatus(t, h, p)
 
 	gate := newBlockingGate(t)
 	kernel.gate.Store(gate)
@@ -585,11 +609,7 @@ func TestVcsMetadataWatchHandlesResyncAndMissingIntermediateDir(t *testing.T) {
 	}
 
 	// Open the VCS window so active root refreshes on Resync.
-	h.chromeAction(core.SetChromeOpen(vcsFixtureID, true))
-	h.await("initial status loaded", func() bool {
-		view := p.vcs.views[vcsFixtureID]
-		return view != nil && view.roots[""] != nil && !view.roots[""].loading && view.roots[""].status != nil
-	})
+	openVcsWindowAndAwaitInitialStatus(t, h, p)
 
 	// Create intermediate directory and notify parent watch -> promotes to direct watch on nested/.
 	nestedDir := filepath.Join(fakeDir, "nested")
@@ -733,6 +753,9 @@ func TestVcsMetadataWatchEndToEndRefreshesLiveProviderStatus(t *testing.T) {
 	if state.status.Head.Revision.ID != "7" {
 		t.Fatalf("unrelated file refreshed status to %q", state.status.Head.Revision.ID)
 	}
+	if got := readStatusCount(t, fakeDir); got != "1" {
+		t.Fatalf("unrelated file incremented status count to %q, want 1", got)
+	}
 
 	// Update live status and touch the watched metadata file (.fakevcs/db).
 	writeFakeVcsLiveStatus(t, fakeDir, "9", []map[string]any{
@@ -745,7 +768,484 @@ func TestVcsMetadataWatchEndToEndRefreshesLiveProviderStatus(t *testing.T) {
 	awaitStateWithin(t, h, 15*time.Second, "refreshed provider status r9 after metadata write", func() bool {
 		return state.status != nil && state.status.Head.Revision != nil && state.status.Head.Revision.ID == "9" && state.change("src/updated.txt") != nil
 	})
+	if got := readStatusCount(t, fakeDir); got == "" || got == "1" {
+		t.Fatalf("expected status count to advance past 1 after metadata write, got %q", got)
+	}
 	if !h.shows("r9") || !h.shows(i18n.Shared(h.app.language(), "native.added")) {
 		t.Fatalf("expected refreshed r9 and Added row in UI, got revision=%v change=%+v", state.status.Head.Revision, state.change("src/updated.txt"))
 	}
+}
+
+func TestVcsMetadataWatchSurvivesRedetectAndSyncDuringDebounce(t *testing.T) {
+	dir := t.TempDir()
+	fakeDir := filepath.Join(dir, ".fakevcs")
+	if err := os.MkdirAll(fakeDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fakeDir, "db"), []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fakeDir, "count_status.txt"), []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h := newVcsDisabledHarness(t, &testKernel{Client: core.NewClient()}, nil, nil)
+	p := openObservedVcsProject(t, h, dir)
+
+	zero := time.Duration(0)
+	_, watchForDir := installVcsStubWatches(t, h, p, nil, &zero, &zero)
+	gate := newBlockingGate(t)
+	var gateActive atomic.Bool
+	gateActive.Store(true)
+	p.vcs.observe.debounceWait = func(ctx context.Context, delay time.Duration) bool {
+		if !gateActive.Load() {
+			return ctx.Err() == nil
+		}
+		return gate.SignalAndWait(ctx) == nil
+	}
+	h.app.syncVcsObservation(p)
+	awaitVcsWatchesInstalled(t, h, p, 1)
+
+	openVcsWindowAndAwaitInitialStatus(t, h, p)
+
+	w := watchForDir(fakeDir)
+	w.push(app.DirectoryChanges{Names: []string{"db"}})
+	h.await("debounce scheduled", func() bool { return p.vcs.observe.running })
+	gate.AwaitStarted(t, "in-flight debounce wait")
+	if !p.vcs.observe.running {
+		t.Fatal("expected observe.running=true while debounce is in flight")
+	}
+
+	// Trigger both detectVcsRoots (p.vcs.generation++) and syncVcsObservation (o.gen++) during debounce.
+	beforeDetectGen := p.vcs.generation
+	beforeObserveGen := p.vcs.observe.gen
+	h.app.detectVcsRoots(p)
+	h.await("redetect and watch sync finished during debounce", func() bool {
+		return p.vcs.generation > beforeDetectGen && !p.vcs.detecting && p.vcs.observe.gen > beforeObserveGen
+	})
+	if !p.vcs.observe.running {
+		t.Fatal("expected observe.running to remain true until blocked debounce completes")
+	}
+
+	// Releasing debounce must clear o.running and refresh status rather than wedging observation.
+	gateActive.Store(false)
+	gate.Release()
+	h.await("debounce flushed and refreshed after redetect", func() bool {
+		return !p.vcs.observe.running && readStatusCount(t, fakeDir) == "2" && !p.vcs.views[vcsFixtureID].roots[""].loading
+	})
+
+	// Subsequent metadata writes must still schedule and refresh cleanly.
+	watchForDir(fakeDir).push(app.DirectoryChanges{Names: []string{"db"}})
+	h.await("subsequent metadata write refreshed cleanly", func() bool {
+		return readStatusCount(t, fakeDir) == "3" && !p.vcs.views[vcsFixtureID].roots[""].loading
+	})
+}
+
+func TestVcsMetadataWatchSuppressionSurvivesRedetectAndSafeModeCycle(t *testing.T) {
+	dir := t.TempDir()
+	fakeDir := filepath.Join(dir, ".fakevcs")
+	if err := os.MkdirAll(fakeDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fakeDir, "db"), []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fakeDir, "count_status.txt"), []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "src"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "src", "main.txt"), []byte("base\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	kernel := &blockingVcsKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	h := newVcsDisabledHarness(t, kernel, nil, nil)
+	p := openObservedVcsProject(t, h, dir)
+	if err := h.driver.Resize(1280, 1400); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+
+	var clockMu sync.Mutex
+	clock := time.Unix(1_700_000_000, 0)
+	now := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return clock
+	}
+	advance := func(d time.Duration) {
+		clockMu.Lock()
+		clock = clock.Add(d)
+		clockMu.Unlock()
+	}
+	zero := time.Duration(0)
+	cooldown := 500 * time.Millisecond
+	_, watchForDir := installVcsStubWatches(t, h, p, now, &zero, &cooldown)
+	h.app.syncVcsObservation(p)
+	awaitVcsWatchesInstalled(t, h, p, 1)
+
+	openVcsWindowAndAwaitInitialStatus(t, h, p)
+
+	key := vcsRootKey{vcs: "fakevcs", rootID: ""}
+	view := p.vcs.views[vcsFixtureID]
+
+	// Part 1: detectVcsRoots during write must NOT strand writeInFlight > 0.
+	gate1 := newBlockingGate(t)
+	kernel.gate.Store(gate1)
+	h.app.post(func(*App) { view.message.SetText("First write") })
+	h.settle()
+	h.sendClick(center(h.vcsCommitButton("notes.txt")))
+	h.await("first checkin busy", func() bool { return view.busy == core.VcsCheckin && !view.checking })
+	gate1.AwaitStarted(t, "first checkin")
+
+	beforeGen := p.vcs.generation
+	h.app.detectVcsRoots(p)
+	h.await("redetect during write settled", func() bool { return p.vcs.generation > beforeGen && !p.vcs.detecting })
+	kernel.gate.Store(nil)
+	gate1.Release()
+	h.await("first checkin and post-write refresh settled", func() bool {
+		return view.busy == "" && !view.roots[""].loading && readStatusCount(t, fakeDir) == "2"
+	})
+	if p.vcs.observe.writeInFlight[key] != 0 {
+		t.Fatalf("writeInFlight leaked after redetect during write: %d", p.vcs.observe.writeInFlight[key])
+	}
+	advance(600 * time.Millisecond)
+	watchForDir(fakeDir).push(app.DirectoryChanges{Names: []string{"db"}})
+	h.await("external metadata write works after redetect+write", func() bool {
+		return readStatusCount(t, fakeDir) == "3" && !view.roots[""].loading
+	})
+
+	// Part 2: Safe mode cycle (trust off -> on) during an older write must NOT let the stale
+	// write inject cooldown into the new trusted session.
+	gate2 := newBlockingGate(t)
+	kernel.gate.Store(gate2)
+	target, ok := p.vcsTarget(vcsFixtureID, h.app.vcsWindowsShown()[0])
+	if !ok {
+		t.Fatal("missing vcs target")
+	}
+	h.app.runVcsOperation(p, target, core.VcsCheckin, map[string]any{"paths": []string{"src/main.txt"}, "message": "stale"}, nil)
+	h.await("second checkin busy", func() bool { return view.busy == core.VcsCheckin })
+	gate2.AwaitStarted(t, "second checkin")
+
+	h.app.applyProjectTrust(p, false)
+	h.app.applyProjectTrust(p, true)
+	awaitVcsWatchSlotsReady(t, h, p, 1)
+
+	kernel.gate.Store(nil)
+	gate2.Release()
+	h.await("stale checkin completion drained", func() bool {
+		return view.busy == "" && !view.roots[""].loading
+	})
+	if !p.vcs.observe.suppressUntil[key].IsZero() {
+		t.Fatalf("stale pre-safe-mode write injected cooldown into new session: %v", p.vcs.observe.suppressUntil[key])
+	}
+	countBefore := readStatusCount(t, fakeDir)
+	watchForDir(fakeDir).push(app.DirectoryChanges{Names: []string{"db"}})
+	h.await("new session refreshes without advancing cooldown", func() bool {
+		got := readStatusCount(t, fakeDir)
+		return got != countBefore && !view.roots[""].loading
+	})
+}
+
+type blockingVcsBaseAndStatusKernel struct {
+	*testKernel
+	statusGate      atomic.Pointer[blockingGate]
+	baseCalls       atomic.Int32
+	failBaseContent bool
+}
+
+func (k *blockingVcsBaseAndStatusKernel) VcsDecodeReply(ctx context.Context, operation string, capabilities map[string]int, request, reply json.RawMessage) (json.RawMessage, error) {
+	switch operation {
+	case core.VcsStatus:
+		if gate := k.statusGate.Load(); gate != nil {
+			if err := gate.SignalAndWait(ctx); err != nil {
+				return nil, err
+			}
+		}
+	case core.VcsBaseContent:
+		k.baseCalls.Add(1)
+		if k.failBaseContent {
+			return nil, errors.New("base content failed")
+		}
+	}
+	return k.testKernel.VcsDecodeReply(ctx, operation, capabilities, request, reply)
+}
+
+func TestVcsMetadataWatchPendingRefreshSurvivesRedetectAndAutoDiffLogsBackgroundFailure(t *testing.T) {
+	dir := t.TempDir()
+	fakeDir := filepath.Join(dir, ".fakevcs")
+	if err := os.MkdirAll(fakeDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fakeDir, "db"), []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fakeDir, "count_status.txt"), []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "src"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "src", "main.txt"), []byte("base\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	kernel := &blockingVcsBaseAndStatusKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	h := newVcsDisabledHarness(t, kernel, nil, nil)
+	p := openObservedVcsProject(t, h, dir)
+
+	zero := time.Duration(0)
+	_, watchForDir := installVcsStubWatches(t, h, p, nil, &zero, &zero)
+	h.app.syncVcsObservation(p)
+	awaitVcsWatchesInstalled(t, h, p, 1)
+
+	openVcsWindowAndAwaitInitialStatus(t, h, p)
+
+	// Start status load gated, queue pendingRefresh via watch, and trigger detectVcsRoots before status returns.
+	target, ok := p.vcsTarget(vcsFixtureID, h.app.vcsWindowsShown()[0])
+	if !ok {
+		t.Fatal("missing vcs target")
+	}
+	gate := newBlockingGate(t)
+	kernel.statusGate.Store(gate)
+	h.app.refreshVcsStatus(p, target)
+	gate.AwaitStarted(t, "status decode")
+
+	key := vcsRootKey{vcs: "fakevcs", rootID: ""}
+	watchForDir(fakeDir).push(app.DirectoryChanges{Names: []string{"db"}})
+	h.await("pendingRefresh recorded", func() bool { return p.vcs.observe.pendingRefresh[key] })
+
+	beforeGen := p.vcs.generation
+	h.app.detectVcsRoots(p)
+	h.await("redetect during loading finished", func() bool { return p.vcs.generation > beforeGen && !p.vcs.detecting })
+
+	kernel.statusGate.Store(nil)
+	gate.Release()
+	h.await("follow-up automatic refresh consumed pendingRefresh", func() bool {
+		return !target.state.loading && !p.vcs.observe.pendingRefresh[key] && readStatusCount(t, fakeDir) == "3"
+	})
+	h.settleChain()
+	if len(p.vcs.observe.pendingRefresh) != 0 {
+		t.Fatalf("expected pendingRefresh drained, got %+v", p.vcs.observe.pendingRefresh)
+	}
+
+	// Open a plugin VCS diff tab and make VcsBaseContent fail so auto-refresh logs vcs_diff via backgroundFailed.
+	diffTab := &diffTab{
+		root:   target.root.Path,
+		commit: vcsDiffKey(target.window),
+		change: core.GitChange{Path: "notes.txt", Status: "M"},
+		saved:  &savedSource{},
+	}
+	p.diffs.list = append(p.diffs.list, diffTab)
+	kernel.failBaseContent = true
+	logger := &treeRecordingLog{}
+	h.app.logSink = logger
+	t.Cleanup(func() { h.app.logSink = nil })
+
+	watchForDir(fakeDir).push(app.DirectoryChanges{Names: []string{"db"}})
+	h.await("automatic refresh attempted diff reload", func() bool {
+		return kernel.baseCalls.Load() > 0 && diffTab.err != "" && !target.state.loading
+	})
+	h.settleChain()
+	if errs := loggedEvents(logger, operationFailedEvent); len(errs) != 0 {
+		t.Fatalf("automatic diff reload must not log ERROR operation_failed: %+v", errs)
+	}
+	bgFails := loggedEvents(logger, backgroundFailedEvent)
+	if !slices.ContainsFunc(bgFails, func(e core.LogEvent) bool { return e.Fields["operation"] == "vcs_diff" }) {
+		t.Fatalf("expected vcs_diff background_operation_failed, got %+v", bgFails)
+	}
+}
+
+func TestVcsMetadataWatchPromotesMissingDirAndMixedMatchers(t *testing.T) {
+	mixedManifest := strings.Replace(vcsFixtureManifest,
+		`"metadataPaths": [".fakevcs/db"]`,
+		`"metadataPaths": [".fakevcs", ".fakevcs/locks", ".fakevcs/nested/aux.db"]`,
+		1,
+	)
+	dir := t.TempDir()
+	fakeDir := filepath.Join(dir, ".fakevcs")
+	if err := os.MkdirAll(fakeDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fakeDir, "count_status.txt"), []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h := newVcsDisabledHarness(t, &testKernel{Client: core.NewClient()}, nil, nil)
+	installedManifest := filepath.Join(h.app.plugins.Root, "dev.lithe.test.provider-tests", "1.0.0", "plugin.json")
+	if err := os.WriteFile(installedManifest, []byte(mixedManifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.app.reloadPluginLanguages()
+	h.settle()
+	h.open(dir)
+	p := h.app.project
+
+	zero := time.Duration(0)
+	_, watchForDir := installVcsStubWatches(t, h, p, nil, &zero, &zero)
+	h.app.syncVcsObservation(p)
+	awaitVcsWatchesInstalled(t, h, p, 1)
+
+	openVcsWindowAndAwaitInitialStatus(t, h, p)
+
+	// .fakevcs watch combines matchAll + resyncEntries=["locks", "nested"].
+	// Ordinary writes inside .fakevcs refresh status without triggering resync.
+	fakeWatch := watchForDir(fakeDir)
+	fakeWatch.push(app.DirectoryChanges{Names: []string{"regular.tmp"}})
+	h.await("matchAll refreshed status", func() bool {
+		return readStatusCount(t, fakeDir) == "2" && !p.vcs.views[vcsFixtureID].roots[""].loading
+	})
+	if len(p.vcs.observe.watches) != 1 || fakeWatch.isClosed() {
+		t.Fatal("unrelated write should not have replaced single .fakevcs watch")
+	}
+
+	// Delayed creation of both .fakevcs/locks directory and .fakevcs/nested/aux.db promotes
+	// dedicated directory watches even though .fakevcs already had matchAll.
+	locksDir := filepath.Join(fakeDir, "locks")
+	nestedDir := filepath.Join(fakeDir, "nested")
+	if err := os.MkdirAll(locksDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(nestedDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nestedDir, "aux.db"), []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fakeWatch.push(app.DirectoryChanges{Names: []string{"locks", "nested"}})
+	awaitVcsWatchesInstalled(t, h, p, 3)
+
+	locksWatch := watchForDir(locksDir)
+	nestedWatch := watchForDir(nestedDir)
+	if locksWatch == nil || nestedWatch == nil {
+		t.Fatalf("missing promoted watches: locks=%v nested=%v", locksWatch, nestedWatch)
+	}
+
+	countBeforeLocks := readStatusCount(t, fakeDir)
+	locksWatch.push(app.DirectoryChanges{Names: []string{"write.lock"}})
+	h.await("promoted missing dir watch triggered refresh", func() bool {
+		return readStatusCount(t, fakeDir) != countBeforeLocks && !p.vcs.views[vcsFixtureID].roots[""].loading
+	})
+
+	countBeforeWal := readStatusCount(t, fakeDir)
+	nestedWatch.push(app.DirectoryChanges{Names: []string{"aux.db-wal"}})
+	h.await("promoted aux.db SQLite companion triggered refresh", func() bool {
+		return readStatusCount(t, fakeDir) != countBeforeWal && !p.vcs.views[vcsFixtureID].roots[""].loading
+	})
+}
+
+func TestVcsWorkspaceMarkerWatchDetectsParentRemovalAndSecondMarker(t *testing.T) {
+	dualManifest := `{
+  "schemaVersion": 0,
+  "id": "dev.lithe.test.provider-tests",
+  "displayName": "VCS Fixture",
+  "version": "1.0.0",
+  "pluginAPIVersion": 0,
+  "requires": {"vcsProviders": 0},
+  "vendor": {"id": "dev.lithe.test", "displayName": "Test", "signatureRequirement": "publisherPackage"},
+  "permissions": ["languageServer.launch", "process.vcs"],
+  "activationEvents": ["onVcsRoot:fakevcs", "onVcsRoot:othervcs"],
+  "languages": [],
+  "vcsProviders": [
+    {
+      "id": "fakevcs",
+      "displayName": "Fake VCS",
+      "detection": {"markers": [{"name": ".fakevcs", "type": "directory"}]},
+      "metadataPaths": [".fakevcs/db"],
+      "launch": {"kind": "packaged", "path": "provider"},
+      "arguments": ["-test.run=^TestVcsProviderFixture$"],
+      "mayUseNetwork": false
+    },
+    {
+      "id": "othervcs",
+      "displayName": "Other VCS",
+      "detection": {"markers": [{"name": ".othervcs", "type": "directory"}]},
+      "metadataPaths": [],
+      "launch": {"kind": "packaged", "path": "provider"},
+      "arguments": ["-test.run=^TestVcsProviderFixture$"],
+      "mayUseNetwork": false
+    }
+  ]
+}`
+	dir := t.TempDir()
+	for _, rel := range []string{"parent/a/.fakevcs", "parent/b/.fakevcs"} {
+		if err := os.MkdirAll(filepath.Join(dir, rel), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	h := newVcsDisabledHarness(t, &testKernel{Client: core.NewClient()}, nil, nil)
+	installedManifest := filepath.Join(h.app.plugins.Root, "dev.lithe.test.provider-tests", "1.0.0", "plugin.json")
+	if err := os.WriteFile(installedManifest, []byte(dualManifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.app.reloadPluginLanguages()
+	h.settle()
+	h.open(dir)
+	p := h.app.project
+	awaitStateWithin(t, h, 20*time.Second, "initial nested roots parent/a and parent/b detected", func() bool {
+		return !p.vcs.detecting && p.vcs.detected && len(p.vcs.roots("fakevcs")) == 2
+	})
+
+	// Adding a second plugin VCS marker inside parent/a turns it ambiguous; writes inside
+	// .othervcs while ambiguous do not redetect.
+	secondMarker := filepath.Join(dir, "parent", "a", ".othervcs")
+	if err := os.MkdirAll(secondMarker, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.app.observeVcsWorkspaceChanges(p, []string{"parent/a/.othervcs"}, false)
+	h.await("second marker turned parent/a ambiguous", func() bool {
+		return !p.vcs.detecting && len(p.vcs.roots("fakevcs")) == 1 && len(p.vcs.detection.Ambiguous) == 1 && p.vcs.detection.Ambiguous[0].ID == "parent/a"
+	})
+	ambigGen := p.vcs.generation
+	h.app.observeVcsWorkspaceChanges(p, []string{"parent/a/.othervcs/db"}, false)
+	h.settleChain()
+	if p.vcs.generation != ambigGen {
+		t.Fatalf("spurious redetection inside ambiguous marker: gen=%d, want %d", p.vcs.generation, ambigGen)
+	}
+
+	// Adding .git inside unmapped parent/b moves it to ambiguous; .git/HEAD writes then stay
+	// quiet until .git itself is removed.
+	gitDir := filepath.Join(dir, "parent", "b", ".git")
+	if err := os.MkdirAll(gitDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.app.observeVcsWorkspaceChanges(p, []string{"parent/b/.git"}, false)
+	h.await("adding .git moved parent/b to ambiguous", func() bool {
+		return !p.vcs.detecting && len(p.vcs.roots("fakevcs")) == 0 && len(p.vcs.detection.Ambiguous) == 2
+	})
+	gitAmbigGen := p.vcs.generation
+	h.app.observeVcsWorkspaceChanges(p, []string{"parent/b/.git/HEAD"}, false)
+	h.settleChain()
+	if p.vcs.generation != gitAmbigGen {
+		t.Fatalf("spurious redetect on ambiguous .git/HEAD: gen=%d, want %d", p.vcs.generation, gitAmbigGen)
+	}
+
+	// Removing .othervcs and .git restores both fakevcs roots cleanly.
+	if err := os.RemoveAll(secondMarker); err != nil {
+		t.Fatal(err)
+	}
+	h.app.observeVcsWorkspaceChanges(p, []string{"parent/a/.othervcs"}, false)
+	h.await("removing second marker restored parent/a", func() bool {
+		return !p.vcs.detecting && len(p.vcs.roots("fakevcs")) == 1 && len(p.vcs.detection.Ambiguous) == 1
+	})
+	if err := os.RemoveAll(gitDir); err != nil {
+		t.Fatal(err)
+	}
+	h.app.observeVcsWorkspaceChanges(p, []string{"parent/b/.git"}, false)
+	h.await("removing .git restored parent/b", func() bool {
+		return !p.vcs.detecting && len(p.vcs.roots("fakevcs")) == 2 && len(p.vcs.detection.Ambiguous) == 0
+	})
+
+	// Removing ancestor directory "parent" when OS reports only "parent" triggers redetect and
+	// clears both descendant roots.
+	if err := os.RemoveAll(filepath.Join(dir, "parent")); err != nil {
+		t.Fatal(err)
+	}
+	h.app.observeVcsWorkspaceChanges(p, []string{"parent"}, false)
+	h.await("ancestor deletion cleared nested roots", func() bool {
+		return !p.vcs.detecting && len(p.vcs.roots("fakevcs")) == 0 && len(p.vcs.observe.watches) == 0
+	})
 }

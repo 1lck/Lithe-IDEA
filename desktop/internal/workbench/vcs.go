@@ -614,7 +614,15 @@ func (a *App) invalidateVcs(p *project) {
 	if p.vcs.sessions != nil {
 		a.closeVcsSessions(p.vcs.sessions.detach(true))
 	}
-	p.vcs = vcsState{generation: p.vcs.generation + 1, launches: p.vcs.launches}
+	p.vcs = vcsState{
+		generation: p.vcs.generation + 1,
+		launches:   p.vcs.launches,
+		observe: vcsObservation{
+			gen:        p.vcs.observe.gen + 1,
+			flushGen:   p.vcs.observe.flushGen + 1,
+			sessionGen: p.vcs.observe.sessionGen + 1,
+		},
+	}
 }
 
 // closeVcsSessions closes clients on a background task with a bounded wait.
@@ -673,7 +681,7 @@ func (a *App) detectVcsRoots(p *project) {
 				a.refreshFileVcsMenu(p)
 				if s.redetectPending {
 					s.redetectPending = false
-					a.detectVcsRoots(p)
+					a.scheduleVcsRedetect(p)
 				}
 				return
 			}
@@ -695,8 +703,10 @@ func (a *App) detectVcsRoots(p *project) {
 			a.refreshFileVcsMenu(p)
 			if s.redetectPending {
 				s.redetectPending = false
-				a.detectVcsRoots(p)
-				return
+				a.scheduleVcsRedetect(p)
+				if s.detecting {
+					return
+				}
 			}
 			a.syncVcsObservation(p)
 		}
@@ -935,7 +945,7 @@ func (a *App) refreshVcsStatusWith(p *project, t vcsTarget, automatic bool) {
 	}
 	t.state.loading, t.state.failure = true, ""
 	key := vcsRootKey{vcs: t.window.Vcs, rootID: t.root.ID}
-	detectGen := p.vcs.generation
+	sessionGen := p.vcs.observe.sessionGen
 	call := p.vcs.call(t.window, t.root, core.VcsStatus, struct{}{}, vcsReadTimeout)
 	sessions := p.vcs.runtime()
 	a.background(p, vcsReadTimeout, func(ctx context.Context) func(*App) {
@@ -949,8 +959,8 @@ func (a *App) refreshVcsStatusWith(p *project, t vcsTarget, automatic bool) {
 			err = json.Unmarshal(decoded, &status)
 		}
 		return func(a *App) {
-			pending := p.vcs.generation == detectGen && p.vcs.observe.pendingRefresh[key]
-			if p.vcs.generation == detectGen {
+			pending := p.vcs.observe.sessionGen == sessionGen && p.vcs.observe.pendingRefresh[key]
+			if p.vcs.observe.sessionGen == sessionGen {
 				delete(p.vcs.observe.pendingRefresh, key)
 			}
 			if !p.stillShows(t) {
@@ -980,7 +990,7 @@ func (a *App) refreshVcsStatusWith(p *project, t vcsTarget, automatic bool) {
 			}
 			t.state.collectRows()
 			a.syncVcsConflictDialog(p, t)
-			a.reloadVcsDiffs(p, t)
+			a.reloadVcsDiffs(p, t, automatic)
 			a.refreshVcsAnnotates(p, t.window.Vcs, t.root.ID)
 			a.invalidator.Invalidate()
 			if pending && !vcsRootSuppressed(&p.vcs.observe, key) && a.vcsRootActiveForRefresh(p, t.id, t.window, t.root) {
@@ -994,7 +1004,7 @@ func (a *App) refreshVcsStatusWith(p *project, t vcsTarget, automatic bool) {
 // as a commit, an update, a rollback or an edit elsewhere may have changed either side: a file
 // that is still a change is compared anew, and one without local changes any more shows that
 // it has no differences.
-func (a *App) reloadVcsDiffs(p *project, t vcsTarget) {
+func (a *App) reloadVcsDiffs(p *project, t vcsTarget, automatic bool) {
 	kernel, ok := a.vcsKernel()
 	if !ok {
 		return
@@ -1015,13 +1025,21 @@ func (a *App) reloadVcsDiffs(p *project, t vcsTarget) {
 		call := p.vcs.call(t.window, t.root, core.VcsBaseContent, map[string]any{"path": change.Path}, vcsReadTimeout)
 		sessions := p.vcs.runtime()
 		a.background(p, vcsReadTimeout, func(ctx context.Context) func(*App) {
-			file, _, err := a.readVcsDiff(ctx, p, sessions, kernel, call, change)
+			diffCtx := ctx
+			if automatic {
+				diffCtx = core.AutomaticRefresh(ctx)
+			}
+			file, _, err := a.readVcsDiff(diffCtx, p, sessions, kernel, call, change)
 			return func(a *App) {
 				if !p.live(tab, gen) {
 					return
 				}
 				if err != nil {
-					a.operationFailed("vcs_diff", documentLogError(err))
+					if automatic {
+						a.backgroundFailed("vcs_diff", documentLogError(err))
+					} else {
+						a.operationFailed("vcs_diff", documentLogError(err))
+					}
 					tab.err = a.vcsFailureText(err)
 					return
 				}
@@ -1234,14 +1252,14 @@ func (a *App) runVcsOperationWith(p *project, t vcsTarget, operation string, arg
 	}
 	t.view.busy, t.view.notice, t.view.failure = operation, "", ""
 	key := vcsRootKey{vcs: t.window.Vcs, rootID: t.root.ID}
-	detectGen := p.vcs.generation
+	sessionGen := p.vcs.observe.sessionGen
 	a.beginVcsWriteSuppression(p, key)
 	call := p.vcs.call(t.window, t.root, operation, arguments, vcsWriteTimeout)
 	sessions := p.vcs.runtime()
 	a.background(p, vcsWriteTimeout, func(ctx context.Context) func(*App) {
 		decoded, capabilities, err := a.runVcs(ctx, p, sessions, call)
 		return func(a *App) {
-			if p.vcs.generation == detectGen {
+			if p.vcs.observe.sessionGen == sessionGen {
 				a.endVcsWriteSuppression(p, key)
 			}
 			if p.vcs.views[t.id] != t.view {

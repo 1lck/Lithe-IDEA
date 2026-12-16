@@ -255,11 +255,6 @@ func TestVcsProviderFixture(t *testing.T) {
 			reply(request.ID, map[string]any{"content": "base line\n", "binary": false})
 		case "lithe/vcs/checkin":
 			record(params.Root.Path, "checkin.json", request.Params)
-			if _, err := os.Stat(filepath.Join(fakeDirFor(params.Root.Path), "touch_db_on_write.txt")); err == nil {
-				if err := os.WriteFile(filepath.Join(fakeDirFor(params.Root.Path), "db"), []byte("checkin-db-write"), 0o600); err != nil {
-					os.Exit(14)
-				}
-			}
 			drop(params.Paths)
 			reply(request.ID, map[string]any{"revision": revision("8")})
 		case "lithe/vcs/rollback":

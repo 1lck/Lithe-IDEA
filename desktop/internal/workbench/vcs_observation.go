@@ -43,7 +43,7 @@ type vcsWatchMatcher struct {
 	key           vcsRootKey
 	matchAll      bool
 	entries       []string
-	triggerResync bool
+	resyncEntries []string
 }
 
 type vcsWatchSlot struct {
@@ -54,6 +54,8 @@ type vcsWatchSlot struct {
 
 type vcsObservation struct {
 	gen            uint64
+	flushGen       uint64
+	sessionGen     uint64
 	watches        map[string]*vcsWatchSlot
 	dirty          map[vcsRootKey]bool
 	pendingRefresh map[vcsRootKey]bool
@@ -64,10 +66,11 @@ type vcsObservation struct {
 	running        bool
 
 	// Test hooks; nil in production.
-	openWatch func(dir string, wake func()) (documentDirectoryWatch, error)
-	now       func() time.Time
-	debounce  *time.Duration
-	cooldown  *time.Duration
+	openWatch    func(dir string, wake func()) (documentDirectoryWatch, error)
+	now          func() time.Time
+	debounce     *time.Duration
+	debounceWait func(ctx context.Context, delay time.Duration) bool
+	cooldown     *time.Duration
 }
 
 func (o *vcsObservation) currentTime() time.Time {
@@ -112,27 +115,35 @@ func vcsWatchTopSegment(name string) string {
 	return cleaned
 }
 
-func (m vcsWatchMatcher) matches(rawName string, ignoreCase bool) bool {
+func (m vcsWatchMatcher) match(rawName string, ignoreCase bool) (dirty, resync bool) {
 	seg := vcsWatchTopSegment(rawName)
 	if seg == "" {
-		return false
+		return false, false
+	}
+	for _, entry := range m.resyncEntries {
+		if pathSegmentEquals(seg, entry, ignoreCase) {
+			dirty = true
+			resync = true
+			break
+		}
 	}
 	if m.matchAll {
-		return true
+		return true, resync
+	}
+	if dirty {
+		return true, resync
 	}
 	for _, entry := range m.entries {
 		if pathSegmentEquals(seg, entry, ignoreCase) {
-			return true
+			return true, false
 		}
-		if !m.triggerResync {
-			for _, suffix := range []string{"-wal", "-journal", "-shm"} {
-				if pathSegmentEquals(seg, entry+suffix, ignoreCase) {
-					return true
-				}
+		for _, suffix := range []string{"-wal", "-journal", "-shm"} {
+			if pathSegmentEquals(seg, entry+suffix, ignoreCase) {
+				return true, false
 			}
 		}
 	}
-	return false
+	return false, false
 }
 
 func vcsRootSuppressed(o *vcsObservation, key vcsRootKey) bool {
@@ -204,6 +215,16 @@ func isValidVcsMetadataRelPath(rel string) bool {
 	return filepath.VolumeName(rel) == ""
 }
 
+func mergeSortedUnique(dst, src []string) []string {
+	for _, s := range src {
+		if !slices.Contains(dst, s) {
+			dst = append(dst, s)
+		}
+	}
+	slices.Sort(dst)
+	return dst
+}
+
 func addDesiredVcsMatcher(desired map[string][]vcsWatchMatcher, dir string, incoming vcsWatchMatcher) {
 	dir = filepath.Clean(dir)
 	list := desired[dir]
@@ -214,23 +235,18 @@ func addDesiredVcsMatcher(desired map[string][]vcsWatchMatcher, dir string, inco
 		if list[i].matchAll || incoming.matchAll {
 			list[i].matchAll = true
 			list[i].entries = nil
-			list[i].triggerResync = false
-			return
+		} else {
+			list[i].entries = mergeSortedUnique(list[i].entries, incoming.entries)
 		}
-		list[i].triggerResync = list[i].triggerResync || incoming.triggerResync
-		for _, entry := range incoming.entries {
-			if !slices.Contains(list[i].entries, entry) {
-				list[i].entries = append(list[i].entries, entry)
-			}
-		}
-		slices.Sort(list[i].entries)
+		list[i].resyncEntries = mergeSortedUnique(list[i].resyncEntries, incoming.resyncEntries)
 		return
 	}
-	if !incoming.matchAll {
-		incoming.entries = slices.Clone(incoming.entries)
-		slices.Sort(incoming.entries)
-		incoming.entries = slices.Compact(incoming.entries)
+	if incoming.matchAll {
+		incoming.entries = nil
+	} else {
+		incoming.entries = mergeSortedUnique(nil, incoming.entries)
 	}
+	incoming.resyncEntries = mergeSortedUnique(nil, incoming.resyncEntries)
 	desired[dir] = append(list, incoming)
 }
 
@@ -250,27 +266,32 @@ func resolveVcsWatchTargets(ctx context.Context, roots []core.VcsRoot, providerM
 			}
 			full := filepath.Join(rootClean, filepath.FromSlash(rel))
 			info, err := os.Stat(full)
-			if err == nil && info.IsDir() {
-				addDesiredVcsMatcher(desired, full, vcsWatchMatcher{key: key, matchAll: true})
+			if err == nil {
+				if info.IsDir() {
+					addDesiredVcsMatcher(desired, full, vcsWatchMatcher{key: key, matchAll: true})
+				} else {
+					addDesiredVcsMatcher(desired, filepath.Dir(full), vcsWatchMatcher{
+						key:     key,
+						entries: []string{filepath.Base(full)},
+					})
+				}
 				continue
 			}
-			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			if !errors.Is(err, fs.ErrNotExist) {
 				statErr = errors.Join(statErr, err)
 				continue
 			}
-			// Either a regular file metadata entry (for example a provider database file) or a not-yet-created
-			// metadata path: walk up inside rootClean to the nearest existing ancestor directory.
+			// Not-yet-created metadata path (file or directory): walk up inside rootClean to the
+			// nearest existing ancestor directory and watch the missing entry for resync/promotion.
 			parent := filepath.Dir(full)
 			entry := filepath.Base(full)
-			immediateParent := filepath.Clean(parent)
 			for {
 				parentClean := filepath.Clean(parent)
 				pinfo, perr := os.Stat(parentClean)
 				if perr == nil && pinfo.IsDir() {
 					addDesiredVcsMatcher(desired, parentClean, vcsWatchMatcher{
 						key:           key,
-						entries:       []string{entry},
-						triggerResync: parentClean != immediateParent,
+						resyncEntries: []string{entry},
 					})
 					break
 				}
@@ -424,7 +445,7 @@ func (a *App) drainVcsWatch(p *project, dir string, slot *documentWatch) {
 			delete(o.watches, dir)
 			a.startVcsWatch(p, dir, entry.matchers)
 			for _, matcher := range entry.matchers {
-				if matcher.triggerResync {
+				if len(matcher.resyncEntries) > 0 {
 					o.resyncPending = true
 				}
 				a.markVcsRootDirty(p, matcher.key)
@@ -433,10 +454,11 @@ func (a *App) drainVcsWatch(p *project, dir string, slot *documentWatch) {
 			ignoreCase := runtime.GOOS == "windows"
 			for _, name := range changes.Names {
 				for _, matcher := range entry.matchers {
-					if matcher.matches(name, ignoreCase) {
-						if matcher.triggerResync {
-							o.resyncPending = true
-						}
+					dirty, resync := matcher.match(name, ignoreCase)
+					if resync {
+						o.resyncPending = true
+					}
+					if dirty {
 						a.markVcsRootDirty(p, matcher.key)
 					}
 				}
@@ -455,36 +477,40 @@ func (a *App) scheduleVcsObservation(p *project) {
 		return
 	}
 	o.running = true
-	gen, detectGen := o.gen, p.vcs.generation
+	o.flushGen++
+	flushGen := o.flushGen
 	delay := o.debounceDuration()
+	wait := o.debounceWait
 	a.background(p, vcsReadTimeout, func(ctx context.Context) func(*App) {
-		if delay > 0 {
+		var ok bool
+		if wait != nil {
+			ok = wait(ctx, delay)
+		} else if delay > 0 {
 			timer := time.NewTimer(delay)
 			select {
 			case <-ctx.Done():
 				timer.Stop()
-				return func(a *App) {
-					if p.vcs.generation == detectGen && p.vcs.observe.gen == gen {
-						p.vcs.observe.running = false
-					}
-				}
 			case <-timer.C:
+				ok = true
 			}
-		} else if ctx.Err() != nil {
+		} else {
+			ok = ctx.Err() == nil
+		}
+		if !ok {
 			return func(a *App) {
-				if p.vcs.generation == detectGen && p.vcs.observe.gen == gen {
+				if a.project == p && p.vcs.observe.flushGen == flushGen {
 					p.vcs.observe.running = false
 				}
 			}
 		}
 		return func(a *App) {
-			a.flushVcsObservation(p, detectGen, gen)
+			a.flushVcsObservation(p, flushGen)
 		}
 	})
 }
 
-func (a *App) flushVcsObservation(p *project, detectGen, gen uint64) {
-	if p == nil || a.project != p || p.vcs.generation != detectGen || p.vcs.observe.gen != gen {
+func (a *App) flushVcsObservation(p *project, flushGen uint64) {
+	if p == nil || a.project != p || p.vcs.observe.flushGen != flushGen {
 		return
 	}
 	o := &p.vcs.observe
@@ -553,7 +579,7 @@ func (a *App) vcsRootActiveForRefresh(p *project, id string, window *vcsWindow, 
 		}
 	}
 	if view := p.vcs.views[id]; view != nil {
-		if state := view.roots[root.ID]; state != nil && (state.status != nil || state.historyLoaded || state.failure != "") {
+		if state := view.roots[root.ID]; state != nil && (state.loading || state.status != nil || state.historyLoaded || state.failure != "") {
 			return true
 		}
 	}
@@ -588,6 +614,8 @@ func (a *App) closeVcsObservation(p *project) {
 		entry.slot.close()
 	}
 	o.gen++
+	o.flushGen++
+	o.sessionGen++
 	o.watches = nil
 	o.dirty = nil
 	o.pendingRefresh = nil
@@ -611,9 +639,9 @@ func (a *App) scheduleVcsRedetect(p *project) {
 	a.detectVcsRoots(p)
 }
 
-func vcsWorkspaceMarkerCandidate(cleaned string, markers []string, ignoreCase bool) (rootID, markerRel string, exactMarker, ok bool) {
+func vcsWorkspaceMarkerCandidate(cleaned string, markers []string, ignoreCase bool) (rootID, markerName, markerRel string, exactMarker, ok bool) {
 	if cleaned == "" || cleaned == "." || len(markers) == 0 {
-		return "", "", false, false
+		return "", "", "", false, false
 	}
 	parts := strings.Split(cleaned, "/")
 	for i, seg := range parts {
@@ -623,11 +651,11 @@ func vcsWorkspaceMarkerCandidate(cleaned string, markers []string, ignoreCase bo
 					rootID = strings.Join(parts[:i], "/")
 				}
 				markerRel = strings.Join(parts[:i+1], "/")
-				return rootID, markerRel, i == len(parts)-1, true
+				return rootID, marker, markerRel, i == len(parts)-1, true
 			}
 		}
 	}
-	return "", "", false, false
+	return "", "", "", false, false
 }
 
 func vcsPathSetContains(set map[string]bool, target string, ignoreCase bool) bool {
@@ -636,6 +664,31 @@ func vcsPathSetContains(set map[string]bool, target string, ignoreCase bool) boo
 	}
 	for candidate := range set {
 		if strings.EqualFold(candidate, target) {
+			return true
+		}
+	}
+	return false
+}
+
+func vcsKnownKeyContains(set map[vcsRootKey]bool, vcs, rootID string, ignoreCase bool) bool {
+	if !ignoreCase {
+		return set[vcsRootKey{vcs: vcs, rootID: rootID}]
+	}
+	for candidate := range set {
+		if candidate.vcs == vcs && strings.EqualFold(candidate.rootID, rootID) {
+			return true
+		}
+	}
+	return false
+}
+
+func vcsLocalDirOrAncestor(knownLocalDirs map[string]bool, cleaned string, ignoreCase bool) bool {
+	prefix := cleaned + "/"
+	for id := range knownLocalDirs {
+		if pathSegmentEquals(cleaned, id, ignoreCase) {
+			return true
+		}
+		if len(id) > len(prefix) && pathSegmentEquals(id[:len(prefix)], prefix, ignoreCase) {
 			return true
 		}
 	}
@@ -661,33 +714,54 @@ func (a *App) observeVcsWorkspaceChanges(p *project, relPaths []string, resync b
 	}
 	var pluginMarkers []string
 	pluginVcs := make(map[string]bool)
+	markerVcs := make(map[string][]string)
+	hasBuiltInGit := false
 	for _, provider := range p.vcs.detection.Providers {
 		if provider.Origin.Kind == "builtIn" {
+			if provider.Vcs == "git" {
+				hasBuiltInGit = true
+			}
 			continue
 		}
 		pluginVcs[provider.Vcs] = true
 		for _, marker := range provider.Markers {
-			if marker.Name != "" && !slices.Contains(pluginMarkers, marker.Name) {
+			if marker.Name == "" {
+				continue
+			}
+			if !slices.Contains(pluginMarkers, marker.Name) {
 				pluginMarkers = append(pluginMarkers, marker.Name)
+			}
+			if !slices.Contains(markerVcs[marker.Name], provider.Vcs) {
+				markerVcs[marker.Name] = append(markerVcs[marker.Name], provider.Vcs)
 			}
 		}
 	}
 	if len(pluginMarkers) == 0 {
 		return
 	}
-	knownRoots := make(map[string]bool)
+	knownKeys := make(map[vcsRootKey]bool)
+	knownPluginDirs := make(map[string]bool)
+	ambiguousDirs := make(map[string]bool)
+	mappedDirs := make(map[string]bool)
 	knownLocalDirs := make(map[string]bool)
 	for _, root := range p.vcs.detection.Roots {
+		if root.Mapped {
+			mappedDirs[root.ID] = true
+		}
 		if !pluginVcs[root.Vcs] {
 			continue
 		}
-		knownRoots[root.ID] = true
+		knownKeys[vcsRootKey{vcs: root.Vcs, rootID: root.ID}] = true
+		knownPluginDirs[root.ID] = true
 		if root.ID != "" && !strings.HasPrefix(root.ID, "..") {
 			knownLocalDirs[root.ID] = true
 		}
 	}
 	for _, dir := range p.vcs.detection.Ambiguous {
-		knownRoots[dir.ID] = true
+		ambiguousDirs[dir.ID] = true
+		for _, vcs := range dir.Vcs {
+			knownKeys[vcsRootKey{vcs: vcs, rootID: dir.ID}] = true
+		}
 		if dir.ID != "" && !strings.HasPrefix(dir.ID, "..") {
 			knownLocalDirs[dir.ID] = true
 		}
@@ -699,20 +773,34 @@ func (a *App) observeVcsWorkspaceChanges(p *project, relPaths []string, resync b
 		if cleaned == "" || cleaned == "." || strings.HasPrefix(cleaned, "../") || cleaned == ".." {
 			continue
 		}
-		if insideGit, _ := classifyWorkspaceGitPath(cleaned, ignoreCase); insideGit {
+		if insideGit, structural := classifyWorkspaceGitPath(cleaned, ignoreCase); insideGit {
+			if gitRootID, _, gitMarkerRel, exactGitMarker, ok := vcsWorkspaceMarkerCandidate(cleaned, []string{".git"}, ignoreCase); ok {
+				if vcsPathSetContains(ambiguousDirs, gitRootID, ignoreCase) {
+					if exactGitMarker {
+						checkMissing[gitMarkerRel] = true
+					}
+				} else if hasBuiltInGit && structural && vcsPathSetContains(knownPluginDirs, gitRootID, ignoreCase) && !vcsPathSetContains(mappedDirs, gitRootID, ignoreCase) {
+					a.scheduleVcsRedetect(p)
+					return
+				}
+			}
 			continue
 		}
-		if rootID, markerRel, exactMarker, ok := vcsWorkspaceMarkerCandidate(cleaned, pluginMarkers, ignoreCase); ok {
-			if !vcsPathSetContains(knownRoots, rootID, ignoreCase) {
-				a.scheduleVcsRedetect(p)
-				return
+		if rootID, markerName, markerRel, exactMarker, ok := vcsWorkspaceMarkerCandidate(cleaned, pluginMarkers, ignoreCase); ok {
+			if !vcsPathSetContains(mappedDirs, rootID, ignoreCase) {
+				for _, owner := range markerVcs[markerName] {
+					if !vcsKnownKeyContains(knownKeys, owner, rootID, ignoreCase) {
+						a.scheduleVcsRedetect(p)
+						return
+					}
+				}
 			}
 			if exactMarker {
 				checkMissing[markerRel] = true
 			}
 			continue
 		}
-		if vcsPathSetContains(knownLocalDirs, cleaned, ignoreCase) {
+		if vcsLocalDirOrAncestor(knownLocalDirs, cleaned, ignoreCase) {
 			checkMissing[cleaned] = true
 		}
 	}
