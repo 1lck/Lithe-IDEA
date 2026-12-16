@@ -5,12 +5,13 @@
   "capability": "浏览和搜索插件市场、管理仓库来源，审查权限后安装或批量更新，并查看下载进度和结果。",
   "owner": "Extensions",
   "verification": "使用本地市场索引搜索并切换来源，下载合成包并审查权限后安装；核对断点续传、校验失败、取消、重试和批量更新结果，某一来源失败时其他来源仍可浏览。",
-  "notes": "市场索引与包均需通过宿主校验，来源和权限变化可能需要重新批准；本地包始终审查确认。网络读取失败可保留已加载列表，图标缓存放在用户缓存目录。",
+  "notes": "市场索引与包均需通过宿主校验，来源和权限变化可能需要重新批准；本地包始终审查确认。网络读取失败可保留已加载列表，图标缓存放在用户缓存目录。列表与详情分隔条直接复用 Viva Page 键盘路由并约束最大宽度（#1821 第 5 项）。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/settingswindow/marketplace_view.go",
+      "desktop/internal/settingswindow/marketplace_view_test.go",
       "desktop/internal/settingswindow/marketplace_sources.go",
       "desktop/internal/settingswindow/plugin_install.go",
       "desktop/internal/settingswindow/plugin_update_all.go",
@@ -23,6 +24,7 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/settingswindow/marketplace_view.go",
+      "desktop/internal/settingswindow/marketplace_view_test.go",
       "desktop/internal/settingswindow/marketplace_sources.go",
       "desktop/internal/settingswindow/plugin_install.go",
       "desktop/internal/settingswindow/plugin_update_all.go",
@@ -35,6 +37,7 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/settingswindow/marketplace_view.go",
+      "desktop/internal/settingswindow/marketplace_view_test.go",
       "desktop/internal/settingswindow/marketplace_sources.go",
       "desktop/internal/settingswindow/plugin_install.go",
       "desktop/internal/settingswindow/plugin_update_all.go",

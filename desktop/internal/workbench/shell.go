@@ -313,19 +313,6 @@ func (l *layoutState) capture() {
 	}
 }
 
-// key gives a key press to the splitters; only the one that has the keyboard focus acts
-// on it, and its answer is the answer. An arrow key moves a splitter by a step the
-// frame has not been drawn with yet, so the new position is remembered at once.
-func (l *layoutState) key(event gfx.KeyEvent) gfx.EventResult {
-	for which := range l.split {
-		if result := l.split[which].Key(event); result.Handled {
-			l.adopt(shellSplit(which))
-			return result
-		}
-	}
-	return gfx.EventResult{}
-}
-
 // adopt remembers the position of a splitter as the size it stands for, measured against
 // the sizes the last frame was declared with. A panel after its splitter gets what the
 // pane before it leaves of their sum.

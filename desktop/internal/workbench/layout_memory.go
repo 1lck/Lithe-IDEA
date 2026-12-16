@@ -12,6 +12,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/filelock"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -88,11 +89,9 @@ type savedProjectLayout struct {
 type layoutMemory struct {
 	saved savedLayoutMemory
 	// splits are the splitters a paint declared, with whether each was being dragged then, so the
-	// paint after a drag remembers where it ended. keyed says a key moved a splitter since the last
-	// paint began, and keyedFrame that one did before this paint.
-	splits            map[string]splitMemo
-	keyed, keyedFrame bool
-	writer            layoutWriter
+	// paint after a drag remembers where it ended and Page-routed keyboard moves can be saved.
+	splits map[string]splitMemo
+	writer layoutWriter
 	// chosen are the sizes views keep themselves (chosenSize).
 	chosen map[string]chosenMemo
 	// shell is what the window last knew of the workbench's chosen sizes and tabs.
@@ -170,16 +169,29 @@ func (a *App) split(key string, s *ui.SplitterState, def float32) {
 	}
 	dragging := s.Dragging()
 	memo, seen := m.splits[key]
-	if seen && !dragging && (memo.dragging || m.keyedFrame && v != memo.last) {
+	if seen && !dragging && memo.dragging {
 		a.rememberSize(key, v)
 	}
-	m.splits[key] = splitMemo{dragging: dragging, last: v}
+	m.splits[key] = splitMemo{state: s, dragging: dragging, last: v}
 }
 
 // splitMemo is what the last paint declared a splitter with.
 type splitMemo struct {
+	state    *ui.SplitterState
 	dragging bool
 	last     float32
+}
+
+// clearProjectLayoutSplitRefs drops splitter state pointers held in splits when a project
+// closes so disposed project structs are never retained via layout memory.
+func (a *App) clearProjectLayoutSplitRefs() {
+	for key, memo := range a.layoutMemory.splits {
+		if memo.state != nil || memo.dragging {
+			memo.state = nil
+			memo.dragging = false
+			a.layoutMemory.splits[key] = memo
+		}
+	}
 }
 
 // splitRatio restores the share s of a splitter that divides by a ratio, as split does.
@@ -497,7 +509,6 @@ func (l *layoutState) chosen() [6]*float32 {
 // is remembered in the paint after the drag that chose it ends.
 func (a *App) syncShellLayout() {
 	l, m := &a.layout, &a.layoutMemory
-	m.keyedFrame, m.keyed = m.keyed, false
 	chosen := l.chosen()
 	if !m.shell.restored {
 		m.shell.restored = true
@@ -562,4 +573,123 @@ func (a *App) chosenSize(key string, v *float32, dragging bool) {
 	}
 	m.chosen[key] = chosenMemo{at: v, last: *v}
 	a.rememberSize(key, *v)
+}
+
+func (a *App) rememberChosen(key string, v *float32) {
+	m := &a.layoutMemory
+	if m.chosen == nil {
+		m.chosen = map[string]chosenMemo{}
+	}
+	m.chosen[key] = chosenMemo{at: v, last: *v}
+	a.rememberSize(key, *v)
+}
+
+type splitterKeyKind uint8
+
+const (
+	splitterKeyShell splitterKeyKind = iota
+	splitterKeyCommit
+	splitterKeyLogDetail
+	splitterKeyAgentInspector
+	splitterKeyMemory
+)
+
+type splitterKeyWatch struct {
+	kind       splitterKeyKind
+	shellSplit shellSplit
+	commit     *commitView
+	inspector  *agentInspector
+	memoryKey  string
+	state      *ui.SplitterState
+	pos        float32
+}
+
+func isSplitterMoveKey(key gfx.Key) bool {
+	switch key {
+	case gfx.KeyLeft, gfx.KeyRight, gfx.KeyUp, gfx.KeyDown, gfx.KeyHome, gfx.KeyEnd:
+		return true
+	}
+	return false
+}
+
+func (a *App) commitSplitters() []*commitView {
+	views := make([]*commitView, 0, 4)
+	views = append(views, &a.commitView, &a.worktreeView.commit)
+	if a.project != nil {
+		for _, view := range a.project.vcs.views {
+			views = append(views, &view.commit)
+		}
+	}
+	return views
+}
+
+// splitterBeforeKey snapshots whichever tracked splitter holds event.Target before Viva's Page
+// routes a splitter movement key, so splitterAfterKey can adopt and persist genuine moves.
+func (a *App) splitterBeforeKey(event gfx.KeyEvent) (splitterKeyWatch, bool) {
+	if event.Release || event.Target.IsZero() || !isSplitterMoveKey(event.Key) {
+		return splitterKeyWatch{}, false
+	}
+	if a.layout.drawn {
+		for which := range a.layout.split {
+			if s := &a.layout.split[which]; s.ID == event.Target {
+				return splitterKeyWatch{kind: splitterKeyShell, shellSplit: shellSplit(which), state: s, pos: s.Pos}, true
+			}
+		}
+	}
+	for _, v := range a.commitSplitters() {
+		if v.hasBody && v.bodyHeight > 0 && v.split.ID == event.Target {
+			return splitterKeyWatch{kind: splitterKeyCommit, commit: v, state: &v.split, pos: v.split.Pos}, true
+		}
+	}
+	if a.logView.hasBody && a.logView.details && a.logView.bodyWidth > 0 && a.logView.detailSplit.ID == event.Target {
+		s := &a.logView.detailSplit
+		return splitterKeyWatch{kind: splitterKeyLogDetail, state: s, pos: s.Pos}, true
+	}
+	if in := &a.agentsView.inspector; in.bodyWidth > 0 && in.split.ID == event.Target {
+		return splitterKeyWatch{kind: splitterKeyAgentInspector, inspector: in, state: &in.split, pos: in.split.Pos}, true
+	}
+	for _, conv := range a.agentsView.conversations {
+		if in := &conv.inspector; in.bodyWidth > 0 && in.split.ID == event.Target {
+			return splitterKeyWatch{kind: splitterKeyAgentInspector, inspector: in, state: &in.split, pos: in.split.Pos}, true
+		}
+	}
+	for key, memo := range a.layoutMemory.splits {
+		if memo.state != nil && memo.state.ID == event.Target {
+			return splitterKeyWatch{kind: splitterKeyMemory, memoryKey: key, state: memo.state, pos: memo.state.Pos}, true
+		}
+	}
+	return splitterKeyWatch{}, false
+}
+
+// splitterAfterKey adopts and persists a Page-routed splitter move only when not dragging and Pos
+// actually changed, avoiding clobbering preferred sizes or clamped splitRatio entries at narrow edges.
+func (a *App) splitterAfterKey(w splitterKeyWatch) {
+	if w.state.Dragging() || w.state.Pos == w.pos {
+		return
+	}
+	switch w.kind {
+	case splitterKeyShell:
+		a.layout.adopt(w.shellSplit)
+	case splitterKeyCommit:
+		w.commit.adoptArea()
+		if w.commit.key != "" {
+			a.rememberChosen(w.commit.key, &w.commit.areaHeight)
+		}
+	case splitterKeyLogDetail:
+		a.logView.adoptDetails()
+		a.rememberChosen(layoutGitLogDetails, &a.logView.detailWidth)
+	case splitterKeyAgentInspector:
+		w.inspector.adopt()
+		a.rememberChosen("agents.inspector", &w.inspector.width)
+	case splitterKeyMemory:
+		v := w.state.Pos
+		if w.state.Ratio > 0 {
+			v = w.state.Ratio
+		}
+		if memo, ok := a.layoutMemory.splits[w.memoryKey]; ok {
+			memo.last = v
+			a.layoutMemory.splits[w.memoryKey] = memo
+		}
+		a.rememberSize(w.memoryKey, v)
+	}
 }
