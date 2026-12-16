@@ -227,14 +227,7 @@ func (w *window) pluginColumns(language i18n.Language, list, detail func()) {
 	w.syncMarketSplit()
 	ui.Row().FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
 		ui.Column().Width(w.marketApplied).FillHeight().Shrink(0).Children(list)
-		split := ui.Splitter(&w.marketSplit).Mins(marketMinWidth, marketMinDetail).Label(i18n.Shared(language, "settings.resizePlugins"))
-		// The Page does not route a splitter's keys: the divider's own shortcuts move it
-		// while it has the focus, by a step or to either end.
-		for _, move := range marketSplitKeys {
-			if split.Shortcut(0, move.key) {
-				w.marketSplit.Pos = w.marketSplitMove(move.step, move.edge)
-			}
-		}
+		ui.Splitter(&w.marketSplit).Mins(marketMinWidth, marketMinDetail).Maxs(marketMaxWidth, 0).Label(i18n.Shared(language, "settings.resizePlugins"))
 		ui.Column().Grow(1).Shrink(1).FillHeight().MinWidth(0).Children(detail)
 	})
 }
@@ -260,26 +253,6 @@ func (w *window) syncMarketSplit() {
 	if !w.marketMoved || !w.marketSplit.Dragging() {
 		w.marketSplit.Pos = w.marketApplied
 	}
-}
-
-// marketSplitKeys are the keys that move the focused divider: a step in pixels, or an edge
-// (-1 the narrowest list, 1 the widest) for Home and End.
-var marketSplitKeys = [...]struct {
-	key  string
-	step float32
-	edge int
-}{{"left", -16, 0}, {"up", -16, 0}, {"right", 16, 0}, {"down", 16, 0}, {"home", 0, -1}, {"end", 0, 1}}
-
-// marketSplitMove is the divider's position after a key: step from where it is, or an edge.
-func (w *window) marketSplitMove(step float32, edge int) float32 {
-	hi := min(marketMaxWidth, w.extent-marketSplitterWidth-marketMinDetail)
-	switch edge {
-	case -1:
-		return min(marketMinWidth, hi)
-	case 1:
-		return hi
-	}
-	return min(max(w.marketApplied+step, min(marketMinWidth, hi)), hi)
 }
 
 // marketNotice is a sentence in the middle of a list's column.

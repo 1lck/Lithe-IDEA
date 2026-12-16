@@ -150,7 +150,7 @@ func (in *agentInspector) capture() {
 	if in.width == 0 {
 		in.width = agentInspectorWidth
 	}
-	if in.split.Pos != in.derived && in.bodyWidth > 0 {
+	if in.split.Dragging() && in.split.Pos != in.derived && in.bodyWidth > 0 {
 		in.adopt()
 	}
 }
@@ -160,29 +160,6 @@ func (in *agentInspector) adopt() {
 	room := in.bodyWidth - shellSplitter
 	maxWidth := min(agentInspectorMaxWidth, max(room-agentCenterMinWidth, agentInspectorMinWidth))
 	in.width = min(max(room-in.split.Pos, agentInspectorMinWidth), maxWidth)
-}
-
-// splitKey moves the docked splitter by the arrow keys while it has focus.
-func (in *agentInspector) splitKey(event gfx.KeyEvent) gfx.EventResult {
-	r := in.split.Key(event)
-	if r.Handled && in.bodyWidth > 0 {
-		in.adopt()
-	}
-	return r
-}
-
-// agentTabSplitKey forwards keyboard arrow adjustments to the focused inspector splitter, of the
-// tool window or of an editor tab.
-func (v *agentsState) agentTabSplitKey(event gfx.KeyEvent) gfx.EventResult {
-	if r := v.inspector.splitKey(event); r.Handled {
-		return r
-	}
-	for _, conversation := range v.conversations {
-		if r := conversation.inspector.splitKey(event); r.Handled {
-			return r
-		}
-	}
-	return gfx.EventResult{}
 }
 
 // agentTabLayout declares a conversation in an editor tab with its header and body.

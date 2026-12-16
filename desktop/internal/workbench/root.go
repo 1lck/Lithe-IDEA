@@ -55,9 +55,8 @@ func (a *App) sessionConfig() app.Config {
 		OnClosed:       a.closed,
 		// A fullscreen window has no system buttons to keep clear of.
 		OnFullscreen: func(fullscreen bool) { a.fullscreen = fullscreen },
-		// A Page routes the keys and the chords of the controls it declares, but not the arrow
-		// keys of a splitter, nor the chords a terminal or an editor takes (Control-C, copy,
-		// paste): those two are the window's to give them.
+		// A Page routes control and splitter keys and declared shortcuts, while the window handles
+		// dialog navigation and the chords a terminal or an editor takes (Control-C, copy, paste).
 		OnKey:      a.onKey,
 		OnShortcut: a.onShortcut,
 		// Shift pressed twice opens Search Everywhere (search_everywhere_gesture.go).
@@ -101,7 +100,11 @@ func (a *App) sessionConfig() app.Config {
 		if result := a.agentComposerKey(event); result.Handled {
 			return result
 		}
+		watch, tracked := a.splitterBeforeKey(event)
 		result := pageKey(event)
+		if result.Handled && tracked {
+			a.splitterAfterKey(watch)
+		}
 		// Viva stops Control key dispatch at the Control handler even when it returns Handled: false;
 		// allow an unhandled Escape from a console textview (with no selection) to close its find bar.
 		if !result.Handled && !event.Release && event.Key == gfx.KeyEscape && event.Modifiers == 0 {

@@ -241,22 +241,6 @@ func (v *logView) adoptDetails() {
 	v.detailWidth = min(max(room-v.detailSplit.Pos, logDetailsMin), max(room-logCommitsMin, logDetailsMin))
 }
 
-// splitKey gives a key to the splitter of the log tab that has the keyboard: a Page does not
-// route a splitter's arrows, so the window forwards them.
-func (v *logView) splitKey(event gfx.KeyEvent) gfx.EventResult {
-	if r := v.refSplit.Key(event); r.Handled {
-		return r
-	}
-	if r := v.filesSplit.Key(event); r.Handled {
-		return r
-	}
-	if r := v.detailSplit.Key(event); r.Handled {
-		v.adoptDetails()
-		return r
-	}
-	return gfx.EventResult{}
-}
-
 // logCommitLabel is the accessible name and type-ahead text of row i of the commit list: the
 // subject of its commit.
 func (a *App) logCommitLabel(i int) string {
