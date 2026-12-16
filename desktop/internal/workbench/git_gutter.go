@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"math"
 	"path/filepath"
 	"strings"
@@ -46,6 +47,7 @@ type gitGutterState struct {
 }
 
 func (g *gitGutterState) cancelPending() {
+	g.gen++
 	if g.cancel != nil {
 		g.cancel()
 		g.cancel = nil
@@ -232,7 +234,6 @@ func (a *App) clearDocumentGutter(d *document) {
 		return
 	}
 	d.gutter.cancelPending()
-	d.gutter.gen++
 	d.gutter.stale = false
 	d.gutter.provider = nil
 	hadState := len(d.gutter.hunks) > 0 || d.gutter.peekOpen || d.gutter.peek != nil || d.gutter.justDismissed != nil
@@ -323,11 +324,16 @@ func (a *App) refreshGitRepositoryGutter(p *project, d *document, trustCachedSta
 			hunks = hunksOf(files[0])
 		}
 		return func(a *App) {
-			if d.gutter.gen != gen || p.docs.find(d.id) != d || !a.gitGutterEnabled() {
+			if d.gutter.gen != gen || p.docs.find(d.id) != d || !a.gitGutterEnabled() ||
+				p.safeMode() || (p.remote == nil && p.vcs.detecting) {
 				return
 			}
 			d.gutter.cancel = nil
 			if err != nil {
+				// log-exempt: 用户取消：新的边栏刷新、关闭文档或工作副本检测取消了 Git 行差异读取。
+				if errors.Is(err, context.Canceled) {
+					return
+				}
 				a.backgroundFailed("git_gutter", err)
 				return
 			}

@@ -3,12 +3,14 @@
 package workbench
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -69,7 +71,7 @@ func Serve(ctx context.Context, w http.ResponseWriter, r *http.Request) {
 	if err := prefs.Save(settingsFile, settings{Theme: themeChoice(theme), Language: language, DisableAutoSave: true}); err != nil {
 		t.Fatal(err)
 	}
-	pluginRoot := installFakeVcsPlugin(t, prefs, vcsFixtureManifest)
+	pluginRoot := installVisualFakeVcsPlugin(t, prefs, vcsFixtureManifest)
 
 	root := filepath.Join(t.TempDir(), "VcsGutterPeekSample")
 	if err := os.MkdirAll(filepath.Join(root, ".fakevcs"), 0o700); err != nil {
@@ -146,4 +148,39 @@ func Serve(ctx context.Context, w http.ResponseWriter, r *http.Request) {
 	if err := session.Screenshot(filepath.Join(out, "vcs-gutter-peek-"+theme+"-"+language+".png")); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func installVisualFakeVcsPlugin(t *testing.T, preferences *store.Store, manifest string) string {
+	t.Helper()
+	pluginRoot := t.TempDir()
+	installed := filepath.Join(pluginRoot, "dev.lithe.test.provider-tests", "1.0.0")
+	if err := os.MkdirAll(installed, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(installed, "plugin.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := os.Open(executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := os.OpenFile(filepath.Join(installed, "provider"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	if err != nil {
+		source.Close()
+		t.Fatal(err)
+	}
+	_, copyErr := io.Copy(target, source)
+	closeTargetErr := target.Close()
+	closeSourceErr := source.Close()
+	if copyErr != nil || closeTargetErr != nil || closeSourceErr != nil {
+		t.Fatalf("copy provider: %v, close: %v, %v", copyErr, closeTargetErr, closeSourceErr)
+	}
+	if err := pluginstate.New(preferences).SetEnabled("dev.lithe.test.provider-tests", true); err != nil {
+		t.Fatal(err)
+	}
+	return pluginRoot
 }

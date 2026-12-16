@@ -1,54 +1,19 @@
 package workbench
 
 import (
-	"io"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/gfx"
 )
-
-func installFakeVcsPlugin(t *testing.T, preferences *store.Store, manifest string) string {
-	t.Helper()
-	pluginRoot := t.TempDir()
-	installed := filepath.Join(pluginRoot, "dev.lithe.test.provider-tests", "1.0.0")
-	if err := os.MkdirAll(installed, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(installed, "plugin.json"), []byte(manifest), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	source, err := os.Open(executable)
-	if err != nil {
-		t.Fatal(err)
-	}
-	target, err := os.OpenFile(filepath.Join(installed, "provider"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
-	if err != nil {
-		source.Close()
-		t.Fatal(err)
-	}
-	_, copyErr := io.Copy(target, source)
-	closeTargetErr := target.Close()
-	closeSourceErr := source.Close()
-	if copyErr != nil || closeTargetErr != nil || closeSourceErr != nil {
-		t.Fatalf("copy provider: %v, close: %v, %v", copyErr, closeTargetErr, closeSourceErr)
-	}
-	if err := pluginstate.New(preferences).SetEnabled("dev.lithe.test.provider-tests", true); err != nil {
-		t.Fatal(err)
-	}
-	return pluginRoot
-}
 
 func setupVcsGutterWorkspace(t *testing.T, openVcsWindow bool, extra ...func(root string)) (*harness, string, *project) {
 	t.Helper()
@@ -185,7 +150,11 @@ func TestVcsGutterShowsMarkersOnStatusAndSaveWithoutPreStartingProvider(t *testi
 	ignoredPath := filepath.Join(root, "ignored.txt")
 	h.app.openFile(p, ignoredPath)
 	h.settleChain()
-	dIgnored := p.docs.byPath(ignoredPath)
+	var dIgnored *document
+	h.await("ignored file owned by provider with 0 hunks", func() bool {
+		dIgnored = p.docs.byPath(ignoredPath)
+		return dIgnored != nil && dIgnored.gutter.cancel == nil && dIgnored.gutter.provider != nil
+	})
 	if len(dIgnored.gutter.hunks) != 0 {
 		t.Fatalf("ignored file must have 0 gutter hunks, got %+v", dIgnored.gutter.hunks)
 	}
@@ -193,7 +162,11 @@ func TestVcsGutterShowsMarkersOnStatusAndSaveWithoutPreStartingProvider(t *testi
 	blobPath := filepath.Join(root, "blob.bin")
 	h.app.openFile(p, blobPath)
 	h.settleChain()
-	dBlob := p.docs.byPath(blobPath)
+	var dBlob *document
+	h.await("binary baseContent file owned by provider with 0 hunks", func() bool {
+		dBlob = p.docs.byPath(blobPath)
+		return dBlob != nil && dBlob.gutter.cancel == nil && dBlob.gutter.provider != nil
+	})
 	if len(dBlob.gutter.hunks) != 0 {
 		t.Fatalf("binary baseContent file must have 0 gutter hunks, got %+v", dBlob.gutter.hunks)
 	}
@@ -312,7 +285,7 @@ func TestVcsGutterPeekAndMenuNavigateAndOpenProviderDiffWithoutStage(t *testing.
 	}
 	h.settle()
 
-	// Toggle Show Change Markers off clears markers immediately; toggling back on restores them.
+	// Toggle Show Change Markers off clears markers immediately; toggling back on via menu restores them.
 	h.driver.ClickButton(cell.X-24, h.viewLineCenterY(d, 2), gfx.PointerButtonSecondary)
 	h.settleChain()
 	h.popupClick(h.shared("desktop.contextMenu.showChangeMarkers"))
@@ -320,7 +293,9 @@ func TestVcsGutterPeekAndMenuNavigateAndOpenProviderDiffWithoutStage(t *testing.
 	if len(d.gutter.hunks) != 0 || d.gutter.provider != nil {
 		t.Fatalf("toggling Show Change Markers off did not clear gutter: hunks=%+v provider=%+v", d.gutter.hunks, d.gutter.provider)
 	}
-	h.app.setHideGitGutter(false)
+	h.driver.ClickButton(cell.X-24, h.viewLineCenterY(d, 2), gfx.PointerButtonSecondary)
+	h.settleChain()
+	h.popupClick(h.shared("desktop.contextMenu.showChangeMarkers"))
 	h.await("re-enabling change markers restores provider hunks", func() bool {
 		return d.gutter.provider != nil && len(d.gutter.hunks) == 2
 	})
@@ -414,6 +389,17 @@ func TestVcsGutterRespectsCoreOwnershipInNestedAndAmbiguousRepos(t *testing.T) {
 	if len(dAmbig.gutter.hunks) != 0 || dAmbig.gutter.provider != nil {
 		t.Fatalf("unmapped ambiguous file must not receive enclosing Git gutter markers: provider=%+v hunks=%+v", dAmbig.gutter.provider, dAmbig.gutter.hunks)
 	}
+
+	// Disabling the last VCS plugin while root detection is in flight reconciles stale visible Git markers.
+	h.app.selectDocument(p, dOuter.id)
+	h.settle()
+	dOuter.gutter.hunks = nil
+	dOuter.gutter.stale = true
+	p.vcs.detecting = true
+	h.app.setPluginTools(nil, nil)
+	h.await("disabling last VCS plugin refreshes stale Git gutter", func() bool {
+		return !dOuter.gutter.stale && len(dOuter.gutter.hunks) == 1
+	})
 }
 
 func TestVcsGutterLazyBackgroundTabSafeModeErrorAndCleanSync(t *testing.T) {
@@ -450,13 +436,17 @@ func TestVcsGutterLazyBackgroundTabSafeModeErrorAndCleanSync(t *testing.T) {
 		return !dMain.gutter.stale && dMain.gutter.provider != nil && len(dMain.gutter.hunks) > 0
 	})
 
-	// Error reading baseContent preserves prior markers.
+	// Error reading baseContent preserves prior markers and logs background failure.
 	priorCount := len(dMain.gutter.hunks)
+	logger := &treeRecordingLog{}
+	h.app.logSink = logger
 	writeFakeVcsJSON(t, root, "base_contents.json", map[string]any{
 		"src/main.txt": map[string]any{"error": "injected baseContent failure"},
 	})
 	h.app.refreshGitGutter(p, dMain)
-	h.settleChain()
+	h.await("baseContent failure logged and gutter request settled", func() bool {
+		return dMain.gutter.cancel == nil && hasLoggedEvent(logger, backgroundFailedEvent, "vcs_gutter", "")
+	})
 	if len(dMain.gutter.hunks) != priorCount {
 		t.Fatalf("baseContent failure dropped prior markers: got %d, want %d", len(dMain.gutter.hunks), priorCount)
 	}
@@ -509,5 +499,238 @@ func TestVcsGutterLazyBackgroundTabSafeModeErrorAndCleanSync(t *testing.T) {
 	if len(dNotes.gutter.hunks) != 0 || dNotes.gutter.provider != nil || dNotes.gutter.peekOpen {
 		t.Fatalf("invalidateVcs must clear provider gutter markers: hunks=%d provider=%+v peekOpen=%v",
 			len(dNotes.gutter.hunks), dNotes.gutter.provider, dNotes.gutter.peekOpen)
+	}
+}
+
+type vcsGutterControlledKernel struct {
+	*testKernel
+	mu             sync.Mutex
+	gitDiffFn      func(context.Context, core.GitDiffRequest) ([]core.GitDiffFile, error)
+	vcsOwnerOfFn   func(context.Context, []string, []string, []string) ([]core.VcsFileOwner, error)
+	compareTextsFn func(context.Context, string, string) (core.GitDiffFile, error)
+}
+
+func (k *vcsGutterControlledKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
+	return k.testKernel.Client.GitStatus(ctx, root)
+}
+
+func (k *vcsGutterControlledKernel) GitDiff(ctx context.Context, req core.GitDiffRequest) ([]core.GitDiffFile, error) {
+	k.mu.Lock()
+	fn := k.gitDiffFn
+	k.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, req)
+	}
+	return k.testKernel.GitDiff(ctx, req)
+}
+
+func (k *vcsGutterControlledKernel) VcsOwnerOf(ctx context.Context, roots, ambiguous, paths []string) ([]core.VcsFileOwner, error) {
+	k.mu.Lock()
+	fn := k.vcsOwnerOfFn
+	k.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, roots, ambiguous, paths)
+	}
+	return k.testKernel.VcsOwnerOf(ctx, roots, ambiguous, paths)
+}
+
+func (k *vcsGutterControlledKernel) CompareTexts(ctx context.Context, oldText, newText string) (core.GitDiffFile, error) {
+	k.mu.Lock()
+	fn := k.compareTextsFn
+	k.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, oldText, newText)
+	}
+	return k.testKernel.CompareTexts(ctx, oldText, newText)
+}
+
+func TestVcsGutterCancelsInFlightGitDiffWithoutMarkersOrErrorLog(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(newTestRepository(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "changed.txt")
+	logger := &treeRecordingLog{}
+	kernel := &vcsGutterControlledKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	h := newHarness(t, kernel)
+	h.app.logSink = logger
+	h.open(dir)
+	p := h.app.project
+	h.awaitWithin(10*time.Second, "git repository loaded", func() bool {
+		return p.git.loaded && p.git.isRepository()
+	})
+	h.app.openFile(p, file)
+	h.settleChain()
+	d := p.docs.byPath(file)
+	if d == nil {
+		t.Fatal("missing opened document")
+	}
+
+	// Reset markers, start a gated GitDiff that returns stale hunks after cancel, and verify
+	// starting VCS root detection cancels and drops it via gen++ without writing markers.
+	h.app.clearDocumentGutter(d)
+	var entered atomic.Bool
+	var cancelled atomic.Bool
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
+	kernel.mu.Lock()
+	kernel.gitDiffFn = func(ctx context.Context, _ core.GitDiffRequest) ([]core.GitDiffFile, error) {
+		entered.Store(true)
+		h.app.invalidator.Invalidate()
+		<-ctx.Done()
+		cancelled.Store(true)
+		h.app.invalidator.Invalidate()
+		<-release
+		lineOne := 1
+		return []core.GitDiffFile{{
+			Path: "changed.txt",
+			Lines: []core.GitDiffLine{{
+				LineType: "added",
+				Content:  "added",
+				NewLine:  &lineOne,
+			}},
+		}}, nil
+	}
+	kernel.mu.Unlock()
+
+	h.app.refreshGitGutter(p, d)
+	h.await("in-flight GitDiff entered", entered.Load)
+	p.vcs.detecting = true
+	h.app.refreshGitGutterWithStatusShortcut(p, d, false)
+	if !d.gutter.stale {
+		t.Fatal("expected d.gutter.stale during p.vcs.detecting")
+	}
+	h.await("GitDiff context cancelled during detecting", cancelled.Load)
+	releaseOnce.Do(func() { close(release) })
+	h.settleChain()
+	if len(d.gutter.hunks) != 0 {
+		t.Fatalf("cancelled GitDiff must not write markers while detecting: %+v", d.gutter.hunks)
+	}
+	if hasLoggedEvent(logger, backgroundFailedEvent, "git_gutter", "") {
+		t.Fatalf("cancelled GitDiff during detecting must not log git_gutter failure: %+v", logger.events)
+	}
+
+	// Repeat with safe-mode trust revocation cancelling an in-flight GitDiff that returns context.Canceled.
+	p.vcs.detecting = false
+	d.gutter.stale = false
+	var entered2 atomic.Bool
+	var cancelled2 atomic.Bool
+	release2 := make(chan struct{})
+	var release2Once sync.Once
+	t.Cleanup(func() { release2Once.Do(func() { close(release2) }) })
+	kernel.mu.Lock()
+	kernel.gitDiffFn = func(ctx context.Context, _ core.GitDiffRequest) ([]core.GitDiffFile, error) {
+		entered2.Store(true)
+		h.app.invalidator.Invalidate()
+		<-ctx.Done()
+		cancelled2.Store(true)
+		h.app.invalidator.Invalidate()
+		<-release2
+		return nil, ctx.Err()
+	}
+	kernel.mu.Unlock()
+
+	h.app.refreshGitGutter(p, d)
+	h.await("second in-flight GitDiff entered", entered2.Load)
+	h.app.applyProjectTrust(p, false)
+	h.await("GitDiff context cancelled on trust revocation", cancelled2.Load)
+	release2Once.Do(func() { close(release2) })
+	h.settleChain()
+	if len(d.gutter.hunks) != 0 {
+		t.Fatalf("safe-mode cancelled GitDiff must keep 0 markers: %+v", d.gutter.hunks)
+	}
+	if hasLoggedEvent(logger, backgroundFailedEvent, "git_gutter", "") {
+		t.Fatalf("cancelled GitDiff under safe mode must not log git_gutter failure: %+v", logger.events)
+	}
+}
+
+func TestVcsGutterLogsDeadlineExceededAndIgnoresCancel(t *testing.T) {
+	h, root, p := setupVcsGutterWorkspace(t, true)
+	notesPath := filepath.Join(root, "notes.txt")
+	h.app.openFile(p, notesPath)
+	h.settleChain()
+	var dNotes *document
+	h.await("notes gutter loaded", func() bool {
+		dNotes = p.docs.byPath(notesPath)
+		return dNotes != nil && dNotes.gutter.provider != nil && len(dNotes.gutter.hunks) == 1
+	})
+
+	logger := &treeRecordingLog{}
+	h.app.logSink = logger
+	kernel := &vcsGutterControlledKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	h.app.kernel = kernel
+
+	// 1. VcsOwnerOf timeout (context.DeadlineExceeded) must be logged as vcs_owner_of failure.
+	kernel.mu.Lock()
+	kernel.vcsOwnerOfFn = func(context.Context, []string, []string, []string) ([]core.VcsFileOwner, error) {
+		return nil, context.DeadlineExceeded
+	}
+	kernel.mu.Unlock()
+	h.app.refreshGitGutter(p, dNotes)
+	h.await("vcs_owner_of DeadlineExceeded logged", func() bool {
+		return dNotes.gutter.cancel == nil && hasLoggedEvent(logger, backgroundFailedEvent, "vcs_owner_of", "")
+	})
+
+	// 2. VcsOwnerOf cancellation (context.Canceled) must be ignored cleanly without logging.
+	logger.mu.Lock()
+	logger.events = nil
+	logger.mu.Unlock()
+	var ownerEntered atomic.Bool
+	var ownerDone atomic.Bool
+	kernel.mu.Lock()
+	kernel.vcsOwnerOfFn = func(ctx context.Context, _, _, _ []string) ([]core.VcsFileOwner, error) {
+		ownerEntered.Store(true)
+		h.app.invalidator.Invalidate()
+		<-ctx.Done()
+		ownerDone.Store(true)
+		h.app.invalidator.Invalidate()
+		return nil, ctx.Err()
+	}
+	kernel.mu.Unlock()
+	h.app.refreshGitGutter(p, dNotes)
+	h.await("VcsOwnerOf entered", ownerEntered.Load)
+	dNotes.gutter.cancelPending()
+	h.await("VcsOwnerOf cancelled", ownerDone.Load)
+	h.settleChain()
+	if hasLoggedEvent(logger, backgroundFailedEvent, "vcs_owner_of", "") {
+		t.Fatalf("cancelled VcsOwnerOf must not log failure: %+v", logger.events)
+	}
+
+	// 3. CompareTexts timeout (context.DeadlineExceeded) in refreshVcsDocumentGutter must log vcs_gutter.
+	kernel.mu.Lock()
+	kernel.vcsOwnerOfFn = nil
+	kernel.compareTextsFn = func(context.Context, string, string) (core.GitDiffFile, error) {
+		return core.GitDiffFile{}, context.DeadlineExceeded
+	}
+	kernel.mu.Unlock()
+	h.app.refreshGitGutter(p, dNotes)
+	h.await("vcs_gutter DeadlineExceeded logged", func() bool {
+		return dNotes.gutter.cancel == nil && hasLoggedEvent(logger, backgroundFailedEvent, "vcs_gutter", "")
+	})
+
+	// 4. CompareTexts cancellation (context.Canceled) in refreshVcsDocumentGutter must not log vcs_gutter.
+	logger.mu.Lock()
+	logger.events = nil
+	logger.mu.Unlock()
+	var cmpEntered atomic.Bool
+	var cmpDone atomic.Bool
+	kernel.mu.Lock()
+	kernel.compareTextsFn = func(ctx context.Context, _, _ string) (core.GitDiffFile, error) {
+		cmpEntered.Store(true)
+		h.app.invalidator.Invalidate()
+		<-ctx.Done()
+		cmpDone.Store(true)
+		h.app.invalidator.Invalidate()
+		return core.GitDiffFile{}, ctx.Err()
+	}
+	kernel.mu.Unlock()
+	h.app.refreshGitGutter(p, dNotes)
+	h.await("CompareTexts entered", cmpEntered.Load)
+	dNotes.gutter.cancelPending()
+	h.await("CompareTexts cancelled", cmpDone.Load)
+	h.settleChain()
+	if hasLoggedEvent(logger, backgroundFailedEvent, "vcs_gutter", "") {
+		t.Fatalf("cancelled CompareTexts must not log vcs_gutter failure: %+v", logger.events)
 	}
 }

@@ -51,7 +51,6 @@ func (a *App) refreshVcsRoutedGutter(p *project, d *document, trustCachedStatus 
 		return
 	}
 
-	d.gutter.gen++
 	gen := d.gutter.gen
 	vcsGen := p.vcs.generation
 	workspaceRoot := p.root
@@ -79,7 +78,7 @@ func (a *App) refreshVcsRoutedGutter(p *project, d *document, trustCachedStatus 
 		wsPath, canonicalDoc, inside, err := vcsWorkspaceRelativePath(workspaceRoot, documentPath)
 		if err != nil {
 			// log-exempt: 用户取消：新的边栏刷新、关闭文档或离开工作区取消了归属查询。
-			if ctx.Err() == nil {
+			if !errors.Is(ctx.Err(), context.Canceled) {
 				a.backgroundFailedIn(ctx, "vcs_owner_of", documentLogError(err))
 			}
 			return func(a *App) {
@@ -101,7 +100,7 @@ func (a *App) refreshVcsRoutedGutter(p *project, d *document, trustCachedStatus 
 		owners, err := ownerKernel.VcsOwnerOf(ctx, roots, ambiguous, []string{wsPath})
 		if err != nil {
 			// log-exempt: 用户取消：新的边栏刷新或关闭文档取消了归属查询。
-			if !errors.Is(err, context.Canceled) && ctx.Err() == nil {
+			if !errors.Is(err, context.Canceled) && !errors.Is(ctx.Err(), context.Canceled) {
 				a.backgroundFailedIn(ctx, "vcs_owner_of", documentLogError(err))
 			}
 			return func(a *App) {
@@ -116,7 +115,7 @@ func (a *App) refreshVcsRoutedGutter(p *project, d *document, trustCachedStatus 
 				ambigOwners, ambigErr := ownerKernel.VcsOwnerOf(ctx, ambiguous, nil, []string{wsPath})
 				if ambigErr != nil {
 					// log-exempt: 用户取消：新的边栏刷新或关闭文档取消了歧义目录查询。
-					if !errors.Is(ambigErr, context.Canceled) && ctx.Err() == nil {
+					if !errors.Is(ambigErr, context.Canceled) && !errors.Is(ctx.Err(), context.Canceled) {
 						a.backgroundFailedIn(ctx, "vcs_owner_of", documentLogError(ambigErr))
 					}
 					return func(a *App) {
@@ -166,7 +165,7 @@ func (a *App) refreshVcsRoutedGutter(p *project, d *document, trustCachedStatus 
 		rel, relOK, err := vcsRootRelativePath(root.Path, documentPath, canonicalDoc)
 		if err != nil {
 			// log-exempt: 用户取消：新的边栏刷新或关闭文档取消了工作副本路径解析。
-			if ctx.Err() == nil {
+			if !errors.Is(ctx.Err(), context.Canceled) {
 				a.backgroundFailedIn(ctx, "vcs_owner_of", documentLogError(err))
 			}
 			return func(a *App) {
@@ -228,7 +227,6 @@ func (a *App) refreshVcsDocumentGutter(p *project, d *document, root core.VcsRoo
 
 	unversioned := ch != nil && ch.Status == "unversioned"
 	d.gutter.cancelPending()
-	d.gutter.gen++
 	gen := d.gutter.gen
 	call := p.vcs.call(window, detectedRoot, core.VcsBaseContent, map[string]any{"path": rel}, vcsReadTimeout)
 	sessions := p.vcs.runtime()
@@ -271,7 +269,7 @@ func (a *App) refreshVcsDocumentGutter(p *project, d *document, root core.VcsRoo
 				}
 			}
 		}
-		cancelled := ctx.Err() != nil
+		cancelled := errors.Is(ctx.Err(), context.Canceled)
 		return func(a *App) {
 			if capabilities != nil && p.vcs.generation == vcsGen && p.vcs.views[windowID] == t.view {
 				t.view.capabilities = capabilities
