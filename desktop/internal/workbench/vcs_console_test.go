@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprovider"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -574,5 +576,75 @@ func TestVcsConsoleEscapeDismissesFindAndDurationTrailWidth(t *testing.T) {
 	h.settleChain()
 	if view.console.find.open {
 		t.Fatal("pressing Escape on non-textfield find bar control did not close VCS Console find bar")
+	}
+}
+
+func TestVcsConsoleFindClosesOnEscapeWhileRunShowsOutput(t *testing.T) {
+	h, root, p := setupVcsGutterWorkspace(t, false, func(root string) {
+		writeFakeVcsJSON(t, root, "executions.json", map[string]any{
+			"lithe/vcs/status": []map[string]any{
+				{
+					"command":              []string{"svn", "status"},
+					"exitCode":             0,
+					"durationMilliseconds": 18,
+					"stderr":               "",
+				},
+			},
+		})
+	})
+
+	h.chromeAction(core.SetChromeOpen(vcsFixtureID, true))
+	h.awaitWithin(60*time.Second, "provider status loaded", func() bool {
+		view := p.vcs.views[vcsFixtureID]
+		return view != nil && p.vcs.consoleJournal(h.app.vcsWindowsShown()[0]) != nil
+	})
+	h.settle()
+	h.clickNamed(h.shared("git.console.title"))
+	h.settleChain()
+
+	// Open Run in bottom-right showing workflow output while VCS Console remains open in left-top.
+	h.moveChromeTo(itemRun, zoneBottomRight)
+	w := pluginWorkbench{app: h.app}
+	for _, update := range []pluginservice.OutputUpdate{
+		{ID: "out", Name: "Results", Action: "create"},
+		{ID: "out", Action: "append", Lines: []string{"workflow output"}, MaxLines: 4000, MaxBytes: 512 * 1024},
+		{ID: "out", Action: "show"},
+	} {
+		if err := callOnWindowErr(h, "output", func(ctx context.Context) error { return w.UpdateOutput(ctx, root, update) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.settleChain()
+	if !h.app.chrome.isOpen(catalogIndex[itemRun]) || !p.runShowsOutput() {
+		t.Fatalf("expected Run open and showing workflow output, runOpen=%v runShowsOutput=%v",
+			h.app.chrome.isOpen(catalogIndex[itemRun]), p.runShowsOutput())
+	}
+
+	view := p.vcs.views[vcsFixtureID]
+	if view == nil {
+		t.Fatal("missing VCS view")
+	}
+	view.console.find.debounce = -1
+	h.click(center(h.hitLabeled(h.shared("desktop.editorFind.find"))))
+	h.settleChain()
+	if !view.console.find.open {
+		t.Fatal("expected VCS Console find bar to open")
+	}
+	for i := 0; i < 6 && !slices.Contains(view.console.find.controls, h.driver.Snapshot().Focused); i++ {
+		if err := h.driver.Key(gfx.KeyTab, 0); err != nil {
+			t.Fatal(err)
+		}
+		h.settleChain()
+	}
+	if !slices.Contains(view.console.find.controls, h.driver.Snapshot().Focused) {
+		t.Fatalf("expected Tab to focus a non-textfield VCS find bar control, focused=%v controls=%v",
+			h.driver.Snapshot().Focused, view.console.find.controls)
+	}
+	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	if view.console.find.open {
+		t.Fatal("pressing Escape on VCS Console find bar control did not close find bar while Run showed workflow output")
 	}
 }
