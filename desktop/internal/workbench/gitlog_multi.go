@@ -191,6 +191,11 @@ func (a *App) loadLogRepos(p *project, gen int) {
 		return
 	}
 	kernel, active, expanded, limit := a.kernel, p.logRoot(), l.expanded, a.gitLogMergedLimit()
+	orgRoot := p.logRepositoryRoot()
+	if orgRoot == "" {
+		orgRoot = active
+	}
+	orgPlan := a.prepareBranchOrgRead(p, orgRoot)
 	walks := make([]logWalk, 0, len(p.nested.chosen))
 	for _, id := range p.nested.chosen {
 		if root := p.rootOf(id); root != "" {
@@ -200,7 +205,8 @@ func (a *App) loadLogRepos(p *project, gen int) {
 	owner := p.ctx
 	l.readCancel = a.backgroundLogRead(p, func(ctx context.Context) logReadResult {
 		closeCursor := a.logCursorCloser(ctx, kernel)
-		refs, sections, current, err := readReferences(ctx, kernel, active)
+		org, orgErr := orgPlan.loadFavorites()
+		refs, sections, current, err := readReferencesWithFavorites(ctx, kernel, active, org.favorites)
 		for i := range walks {
 			if err != nil {
 				break
@@ -238,11 +244,15 @@ func (a *App) loadLogRepos(p *project, gen int) {
 			l.stopGitLogRead()
 			l.loading = false
 			if err != nil {
+				if orgErr != nil {
+					a.backgroundFailed("branch_organization_load", documentLogError(orgErr))
+				}
 				l.err = err
 				l.refs, l.sections, l.current = core.GitReferences{}, [3]logSection{}, ""
 				return false
 			}
 			l.refs, l.sections, l.current = refs, sections, current
+			a.applyLoadedBranchOrganization(p, orgRoot, org, orgErr, orgPlan.seenMutationGen)
 			l.walks = walks
 			l.setMerged(commits, origins, pending)
 			l.setGraph(graph)

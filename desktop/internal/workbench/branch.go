@@ -99,6 +99,10 @@ type branchSession struct {
 	// expanded holds the folders of the reference trees the user opened, by "f", the
 	// section's kind, "/" and the folder's path; a folder starts closed.
 	expanded map[string]bool
+	// favCollapsed tracks folders manually folded while Show Only Favorites auto-expands matches.
+	favCollapsed map[string]bool
+	// favoritesOnly restricts the popup's branch list to pinned favorites.
+	favoritesOnly bool
 	// menu is the key of the row whose menu is open (branchRowKey), empty for none.
 	menu string
 
@@ -162,6 +166,8 @@ func (a *App) openBranches() {
 	b := &a.branch
 	b.open, b.menu, b.dialog = true, "", branchDialogNone
 	b.repo, b.repoOpen = p.logBranchRepo(), false
+	b.favoritesOnly = false
+	b.favCollapsed = map[string]bool{}
 	b.search.SetText("")
 	if b.collapsed == nil {
 		b.collapsed, b.expanded = map[string]bool{}, map[string]bool{}
@@ -191,8 +197,10 @@ func (a *App) loadBranches(p *project) {
 	gen := b.gen
 	b.loading = true
 	kernel, root := a.kernel, a.branchRoot(p)
+	orgPlan := a.prepareBranchOrgRead(p, root)
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
-		refs, sections, _, err := readReferences(ctx, kernel, root)
+		org, orgErr := orgPlan.loadFavorites()
+		refs, sections, _, err := readReferencesWithFavorites(ctx, kernel, root, org.favorites)
 		return func(a *App) {
 			b := &a.branch
 			if b.gen != gen {
@@ -200,6 +208,7 @@ func (a *App) loadBranches(p *project) {
 			}
 			b.loading, b.loaded = false, true
 			b.refs, b.sections, b.err = refs, sections, err
+			a.applyLoadedBranchOrganization(p, root, org, orgErr, orgPlan.seenMutationGen)
 		}
 	})
 }
@@ -628,7 +637,8 @@ func (a *App) submitRename(p *project) {
 	root := a.branchRoot(p)
 	trackRename := a.store != nil && !p.standalone && p.remote == nil && p.git.isRepository() && root == p.git.repositoryRoot(p.root)
 	prefs, projectRoot, now := a.store, p.root, a.now()
-	var renameLoadErr, renameSaveErr error
+	orgKey := branchOrgRepoKey(p, root)
+	var renameLoadErr, renameSaveErr, orgLoadErr, orgSaveErr error
 	a.performed("git.branch.rename", surfaceButton)
 	a.runBranchWriteWithFinally(p, branchOperationTimeout, "git_branch_rename", a.text.Branch.RenameFailed,
 		func(ctx context.Context, kernel Kernel, root string) error {
@@ -638,14 +648,19 @@ func (a *App) submitRename(p *project) {
 			if trackRename {
 				renameLoadErr, renameSaveErr = renameBranchContext(ctx, prefs, projectRoot, branch.ShortName, name, now)
 			}
+			if prefs != nil && orgKey != "" {
+				orgLoadErr, orgSaveErr = renameBranchOrganizationFavorite(ctx, prefs, orgKey, branch.FullName, "refs/heads/"+name, now)
+			}
 			return nil
 		},
 		func(a *App, status core.GitStatus) {
+			a.applyBranchFavoriteRename(p, root, branch.FullName, "refs/heads/"+name)
 			a.renameLogReference(p, root, branch.FullName, "refs/heads/"+name, name)
 			a.notifySuccess(a.text.Branch.Renamed(name))
 		},
 		func(a *App) {
 			a.logBranchContextErrors(renameLoadErr, renameSaveErr, nil)
+			a.logBranchOrgErrors(orgLoadErr, orgSaveErr)
 		})
 }
 

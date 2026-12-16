@@ -503,6 +503,8 @@ func TestWorkspaceSessionLeavesInstalledPackageUnchanged(t *testing.T) {
 	installedpackagetest.Outside(t, prefs.Path(editorSessionLockFile))
 	installedpackagetest.Outside(t, prefs.Path(branchContextFile))
 	installedpackagetest.Outside(t, prefs.Path(branchContextLockFile))
+	installedpackagetest.Outside(t, prefs.Path(branchOrgFile))
+	installedpackagetest.Outside(t, prefs.Path(branchOrgLockFile))
 
 	alpha := filepath.Join(t.TempDir(), "alpha")
 	createProjectFiles(t, alpha, map[string]string{"a.txt": "a\n"})
@@ -528,6 +530,13 @@ func TestWorkspaceSessionLeavesInstalledPackageUnchanged(t *testing.T) {
 	if branchErr != nil {
 		t.Fatalf("writeBranchContext: %v", branchErr)
 	}
+	_, orgSaveErr := saveBranchOrganization(ctx, prefs, branchOrgRepoKey(nil, alpha), branchOrgPrefs{
+		favorites:     map[string]bool{"refs/heads/main": true},
+		groupByPrefix: false,
+	}, time.Unix(1, 0), nextBranchOrgSeq())
+	if orgSaveErr != nil {
+		t.Fatalf("saveBranchOrganization: %v", orgSaveErr)
+	}
 	if _, err := os.Stat(prefs.Path(workspaceSessionFile)); err != nil {
 		t.Fatal(err)
 	}
@@ -535,6 +544,9 @@ func TestWorkspaceSessionLeavesInstalledPackageUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(prefs.Path(branchContextFile)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(prefs.Path(branchOrgFile)); err != nil {
 		t.Fatal(err)
 	}
 }

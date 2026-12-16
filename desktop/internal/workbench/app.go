@@ -1110,7 +1110,10 @@ type App struct {
 	layoutMemory layoutMemory
 	logView      logView
 	// branch is the title bar's branch popup and the dialogs it opens.
-	branch branchState
+	branch               branchState
+	branchOrg            map[string]branchOrgPrefs
+	branchOrgMutationGen map[string]uint64
+	branchOrgProjectGen  map[string]uint64
 	// commitView is the Commit tool window's splitter and message input.
 	commitView commitView
 	// reviewMenu is the state of the Git tools menu in the Git tool window.
@@ -2285,4 +2288,7 @@ func (a *App) disposeProject(p *project) {
 	a.drag, a.term.drag, a.dnd.runDrag = dragState{}, tabDrag{}, runDragState{}
 	a.title = titleState{}
 	a.branch.branchSession = branchSession{}
+	a.branchOrg = nil
+	a.branchOrgMutationGen = nil
+	a.branchOrgProjectGen = nil
 }
