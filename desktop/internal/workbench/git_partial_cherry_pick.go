@@ -2,6 +2,8 @@ package workbench
 
 import (
 	"context"
+	"errors"
+	"path/filepath"
 	"slices"
 	"strconv"
 
@@ -9,6 +11,8 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/ui"
 )
+
+var errPartialCherryPickUnsavedDocs = errors.New("partial cherry-pick unsaved documents")
 
 // partialCherryPickState holds the modal state for file-level partial cherry-picking of one
 // commit without committing. Core owns commit diff export, forward-check validation, and
@@ -83,7 +87,7 @@ func applyPartialCherryPickPreselect(files []core.GitPatchFile, preselect []stri
 		}
 	}
 	for _, file := range files {
-		if wanted[file.Path] || (file.OriginalPath != nil && wanted[*file.OriginalPath]) {
+		if wanted[file.Path] {
 			selected[partialCherryPickFileKey(file)] = true
 		}
 	}
@@ -227,13 +231,7 @@ func (a *App) closePartialCherryPick(p *project) {
 		s.cancel()
 		s.cancel = nil
 	}
-	s.open, s.loading, s.checking, s.applying = false, false, false, false
-	s.generation++
-	s.files = nil
-	s.selected = nil
-	s.patch = ""
-	s.preview = core.GitPatchPreviewResponse{}
-	s.err = ""
+	*s = partialCherryPickState{generation: s.generation + 1}
 }
 
 func (a *App) setPartialCherryPickFile(p *project, key string, checked bool) {
@@ -351,13 +349,73 @@ func (a *App) checkPartialCherryPick(p *project) {
 	})
 }
 
+// unsavedInPartialCherryPickRepo performs a synchronous in-memory check before launching background
+// apply: lexical projectRelative plus nested repository alias matching without UI-thread disk I/O.
+func (p *project) unsavedInPartialCherryPickRepo(root string) bool {
+	if p.unsavedInRepository(root) {
+		return true
+	}
+	for _, d := range p.docs.list {
+		if d.virtual || !d.dirty() {
+			continue
+		}
+		if owner, _ := p.nestedOwner(d.path); owner != nil && owner.root == root {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *project) dirtyDocumentPaths() []string {
+	var paths []string
+	for _, d := range p.docs.list {
+		if !d.virtual && d.dirty() {
+			paths = append(paths, d.path)
+		}
+	}
+	return paths
+}
+
+func hasUnsavedInCanonicalRoot(root string, dirtyPaths []string) bool {
+	if root == "" || len(dirtyPaths) == 0 {
+		return false
+	}
+	canonicalRoot := canonicalEvalPath(root)
+	for _, path := range dirtyPaths {
+		if _, inside := projectRelative(canonicalRoot, canonicalEvalPath(path)); inside {
+			return true
+		}
+	}
+	return false
+}
+
+func canonicalEvalPath(path string) string {
+	cur := filepath.Clean(path)
+	var suffix []string
+	for {
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+			for i := len(suffix) - 1; i >= 0; i-- {
+				resolved = filepath.Join(resolved, suffix[i])
+			}
+			return resolved
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return filepath.Clean(path)
+		}
+		suffix = append(suffix, filepath.Base(cur))
+		cur = parent
+	}
+}
+
 func (a *App) applyPartialCherryPick(p *project) {
 	s := &p.gitHistory.partialCherryPick
 	kernel, ok := a.kernel.(gitPatchKernel)
 	if !ok || !s.open || s.loading || s.checking || s.applying || !a.gitPatchAvailable(p) || s.selectedCount() == 0 || !s.previewReady() {
 		return
 	}
-	if p.unsavedInRepository(s.root) {
+	a.performed("git.partialCherryPick.apply", surfaceButton)
+	if p.unsavedInPartialCherryPickRepo(s.root) {
 		s.err = i18n.Shared(a.language(), "desktop.gitPatch.unsaved")
 		s.preview.ExpectedState = nil
 		a.operationRejected("git_partial_cherry_pick_apply", "unsaved_documents")
@@ -374,6 +432,7 @@ func (a *App) applyPartialCherryPick(p *project) {
 		Reverse:       false,
 		ExpectedState: *s.preview.ExpectedState,
 	}
+	dirtyPaths := p.dirtyDocumentPaths()
 	revision := s.revision
 	appliedCount := len(s.preview.Files)
 	if appliedCount == 0 {
@@ -381,15 +440,25 @@ func (a *App) applyPartialCherryPick(p *project) {
 	}
 	s.applying, s.err = true, ""
 	s.preview.ExpectedState = nil
-	a.performed("git.partialCherryPick.apply", surfaceButton)
 	a.backgroundHostWrite(p, gitTimeout, func(ctx context.Context) func(*App) {
-		_, err := kernel.GitPatchApply(ctx, request)
-		a.logGitPatchFailure(ctx, "git_partial_cherry_pick_apply", err)
+		var err error
+		if hasUnsavedInCanonicalRoot(request.Root, dirtyPaths) {
+			err = errPartialCherryPickUnsavedDocs
+		} else {
+			_, err = kernel.GitPatchApply(ctx, request)
+			a.logGitPatchFailure(ctx, "git_partial_cherry_pick_apply", err)
+		}
 		return func(a *App) {
 			s := &p.gitHistory.partialCherryPick
 			s.applying = false
+			if errors.Is(err, errPartialCherryPickUnsavedDocs) {
+				s.err = i18n.Shared(a.language(), "desktop.gitPatch.unsaved")
+				a.operationRejected("git_partial_cherry_pick_apply", "unsaved_documents")
+				return
+			}
 			// A failed or cancelled native write can still have modified worktree files.
 			a.afterHistoryWrite(p, request.Root)
+			a.reloadDiffs(p, request.Root)
 			for _, d := range p.docs.list {
 				if !d.virtual && !d.scratch {
 					d.checkPending = true

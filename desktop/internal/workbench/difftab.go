@@ -380,6 +380,10 @@ func (a *App) openWorkingDiff(p *project, root string, change core.GitChange, fi
 // openCommitDiff opens the Diff tab of what commit changed in file, against the commit's first
 // parent, in the repository at root. The tab steps through the commit's other files.
 func (a *App) openCommitDiff(p *project, root, commit string, file core.GitCommitFile) *diffTab {
+	return a.openCommitDiffSurface(p, root, commit, file, surfaceButton)
+}
+
+func (a *App) openCommitDiffSurface(p *project, root, commit string, file core.GitCommitFile, surface actionSurface) *diffTab {
 	if commit == "" || file.Path == "" {
 		return nil
 	}
@@ -391,7 +395,7 @@ func (a *App) openCommitDiff(p *project, root, commit string, file core.GitCommi
 	}
 	t := a.showDiff(p, root, commit, core.GitChange{Path: file.Path, Status: file.Status}, files, diffOrigin{})
 	if t != nil {
-		a.performed("git.diff.openCommit", surfaceButton)
+		a.performed("git.diff.openCommit", surface)
 	}
 	return t
 }

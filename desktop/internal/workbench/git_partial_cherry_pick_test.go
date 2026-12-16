@@ -433,6 +433,9 @@ func TestPartialCherryPickDiscardsStaleCheckAndCancelsOnClose(t *testing.T) {
 		t.Fatalf("stale preview overwrote ExpectedState: %v", token)
 	}
 	h.app.closePartialCherryPick(p)
+	if closed := &p.gitHistory.partialCherryPick; closed.root != "" || closed.revision != "" || closed.stage {
+		t.Fatalf("closePartialCherryPick left stale fields: %+v", *closed)
+	}
 
 	blockMetadata.Store(true)
 	h.app.beginPartialCherryPick(p, dir, commit, nil, surfaceContextMenu)
@@ -442,6 +445,9 @@ func TestPartialCherryPickDiscardsStaleCheckAndCancelsOnClose(t *testing.T) {
 		t.Fatal("metadata load did not start")
 	}
 	h.app.closePartialCherryPick(p)
+	if closed := &p.gitHistory.partialCherryPick; closed.root != "" || closed.revision != "" || closed.stage {
+		t.Fatalf("closePartialCherryPick left stale fields: %+v", *closed)
+	}
 	select {
 	case <-closedLoadCancelled:
 	case <-time.After(5 * time.Second):
@@ -501,8 +507,8 @@ func TestPartialCherryPickRejectsRootCommitAndUnsavedDocuments(t *testing.T) {
 	if !s.open || s.preview.ExpectedState != nil || s.err != h.shared("desktop.gitPatch.unsaved") {
 		t.Fatalf("unsaved document did not block apply cleanly: open=%v token=%v err=%q", s.open, s.preview.ExpectedState, s.err)
 	}
-	if !hasLoggedEvent(logger, "app.notification.operation_rejected", "git_partial_cherry_pick_apply", "unsaved_documents") {
-		t.Fatalf("missing unsaved_documents rejection in %+v", logger.events)
+	if !hasLoggedEventWithOp(logger, "app.notification.operation_rejected", "git_partial_cherry_pick_apply", "unsaved_documents") {
+		t.Fatalf("missing unsaved_documents rejection with op in %+v", logger.events)
 	}
 }
 
@@ -605,6 +611,214 @@ func TestPartialCherryPickMultiRepoTargetsCommitRepository(t *testing.T) {
 		t.Fatalf("beta-only.txt = %q, want topic", got)
 	}
 	mustNotExist(t, alphaDir, "beta-only.txt")
+}
+
+func TestPartialCherryPickPreselectExactTargetAndExportErrorUI(t *testing.T) {
+	orig := "a.txt"
+	files := []core.GitPatchFile{
+		{Path: "a.txt"},
+		{Path: "c.txt", OriginalPath: &orig},
+	}
+	got := applyPartialCherryPickPreselect(files, []string{"a.txt"})
+	if len(got) != 1 || !got["a.txt"] || got[partialCherryPickFileKey(files[1])] {
+		t.Fatalf("preselected = %+v, want only target a.txt", got)
+	}
+
+	dir, featureHash := newPartialCherryPickRepository(t)
+	real := &gitKernel{core.NewClient()}
+	kernel := &partialCherryPickTestKernel{
+		gitKernel: real,
+		exportFn: func(ctx context.Context, req core.GitPatchExportRequest) (core.GitPatchExportResponse, error) {
+			if req.MetadataOnly {
+				return core.GitPatchExportResponse{}, &core.Error{Command: "git.patchExport", Code: core.CodeProcessFailed, Message: "export failed"}
+			}
+			return real.GitPatchExport(ctx, req)
+		},
+	}
+	h := newHarness(t, kernel)
+	p := h.openLog(t, dir)
+	commit, ok := p.log.commit(featureHash)
+	if !ok {
+		t.Fatalf("missing commit %s", featureHash)
+	}
+	h.app.beginPartialCherryPick(p, dir, commit, nil, surfaceContextMenu)
+	h.await("export failure rendered", func() bool {
+		s := &p.gitHistory.partialCherryPick
+		return s.open && !s.loading && s.err != ""
+	})
+	h.settle()
+	if _, emptyShown := h.popupHitEntry(h.shared("desktop.gitHistory.partialCherryPickEmptyCommit")); emptyShown {
+		t.Fatal("dialog showed empty commit placeholder despite export error")
+	}
+}
+
+func TestPartialCherryPickBlocksSymlinkAndMultiRepoUnsavedDocuments(t *testing.T) {
+	// Case 1: Single repository accessed via a symlinked directory where Core canonicalizes
+	// s.root while the editor opened d.path via the symlink spelling.
+	dir, featureHash := newPartialCherryPickRepository(t)
+	realDir := canonicalEvalPath(dir)
+	linkParent := t.TempDir()
+	linkDir := filepath.Join(linkParent, "repo-link")
+	if err := os.Symlink(realDir, linkDir); err != nil {
+		t.Skipf("symlinks unsupported on this platform: %v", err)
+	}
+
+	logger := &treeRecordingLog{}
+	var applyCalled atomic.Bool
+	real := &gitKernel{core.NewClient()}
+	kernel := &partialCherryPickTestKernel{
+		gitKernel: real,
+		applyFn: func(ctx context.Context, req core.GitPatchApplyRequest) (core.GitPatchApplyResponse, error) {
+			applyCalled.Store(true)
+			return real.GitPatchApply(ctx, req)
+		},
+	}
+	h := newHarness(t, kernel)
+	h.app.logSink = logger
+	h.app.settings.DisableAutoSave = true
+	p := h.openLog(t, linkDir)
+
+	keepLink := filepath.Join(linkDir, "keep.txt")
+	h.app.openFile(p, keepLink)
+	h.await("symlink keep.txt opened", func() bool { return p.docs.byPath(keepLink) != nil })
+	h.settle()
+	d := p.docs.byPath(keepLink)
+	t.Cleanup(func() {
+		for d.view.Dirty() && d.view.Undo() {
+		}
+	})
+	input := d.view.TextInput(app.TextInputContext{ID: d.hit})
+	if _, err := input.OnEvent(app.TextEvent{Kind: app.TextInsert, Text: "dirty"}); err != nil {
+		t.Fatal(err)
+	}
+
+	commit, ok := p.log.commit(featureHash)
+	if !ok {
+		t.Fatalf("missing commit %s", featureHash)
+	}
+	h.app.beginPartialCherryPick(p, realDir, commit, []string{"keep.txt"}, surfaceContextMenu)
+	h.await("symlink preview ready", func() bool {
+		s := &p.gitHistory.partialCherryPick
+		return s.open && !s.loading && !s.checking && s.previewReady()
+	})
+	h.app.applyPartialCherryPick(p)
+	h.await("symlink unsaved block", func() bool {
+		s := &p.gitHistory.partialCherryPick
+		return !s.applying && s.err != ""
+	})
+	if applyCalled.Load() {
+		t.Fatal("GitPatchApply was called despite unsaved document via symlinked path")
+	}
+	if s := &p.gitHistory.partialCherryPick; s.err != h.shared("desktop.gitPatch.unsaved") || s.preview.ExpectedState != nil {
+		t.Fatalf("unexpected symlink unsaved state: err=%q token=%v", s.err, s.preview.ExpectedState)
+	}
+	if got := readRepoText(t, realDir, "keep.txt"); got != "base keep\n" {
+		t.Fatalf("disk keep.txt = %q, want base keep", got)
+	}
+	if !hasLoggedEventWithOp(logger, "app.notification.operation_rejected", "git_partial_cherry_pick_apply", "unsaved_documents") {
+		t.Fatalf("missing symlink unsaved_documents rejection with op in %+v", logger.events)
+	}
+
+	// Case 2: Multi-repo nested alias (/var vs /private/var canonical root) catches unsaved file
+	// in nested repository before GitPatchApply.
+	realParent := canonicalEvalPath(newWorkspaceFolder(t, "alpha", "beta"))
+	betaReal := filepath.Join(realParent, "beta")
+	if err := os.WriteFile(filepath.Join(betaReal, "beta-only.txt"), []byte("base\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, betaReal, "add", "beta-only.txt")
+	gitRun(t, betaReal, "commit", "-m", "beta base")
+	gitRun(t, betaReal, "checkout", "-b", "beta-topic")
+	if err := os.WriteFile(filepath.Join(betaReal, "beta-only.txt"), []byte("topic\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, betaReal, "add", "beta-only.txt")
+	gitRun(t, betaReal, "commit", "-m", "beta topic")
+	gitRun(t, betaReal, "checkout", "main")
+
+	wsLinkParent := t.TempDir()
+	wsLink := filepath.Join(wsLinkParent, "ws-link")
+	if err := os.Symlink(realParent, wsLink); err != nil {
+		t.Skipf("symlinks unsupported: %v", err)
+	}
+	hMulti := newHarness(t, kernel)
+	hMulti.app.settings.DisableAutoSave = true
+	pMulti := hMulti.openWorkspaceFolder(wsLink)
+	betaDoc := filepath.Join(wsLink, "beta", "beta-only.txt")
+	hMulti.app.openFile(pMulti, betaDoc)
+	hMulti.await("nested beta doc opened", func() bool { return pMulti.docs.byPath(betaDoc) != nil })
+	hMulti.settle()
+	dMulti := pMulti.docs.byPath(betaDoc)
+	t.Cleanup(func() {
+		for dMulti.view.Dirty() && dMulti.view.Undo() {
+		}
+	})
+	if _, err := dMulti.view.TextInput(app.TextInputContext{ID: dMulti.hit}).OnEvent(app.TextEvent{Kind: app.TextInsert, Text: "dirty"}); err != nil {
+		t.Fatal(err)
+	}
+	topicHash := gitRun(t, betaReal, "rev-parse", "beta-topic")
+	baseHash := gitRun(t, betaReal, "rev-parse", "main")
+	hMulti.app.beginPartialCherryPick(pMulti, betaReal, core.GitCommit{Hash: topicHash, ParentHashes: []string{baseHash}, Subject: "beta topic"}, []string{"beta-only.txt"}, surfaceContextMenu)
+	hMulti.await("nested preview ready", func() bool {
+		s := &pMulti.gitHistory.partialCherryPick
+		return s.open && !s.loading && !s.checking && s.previewReady()
+	})
+	applyCalled.Store(false)
+	hMulti.app.applyPartialCherryPick(pMulti)
+	hMulti.await("nested unsaved block", func() bool {
+		s := &pMulti.gitHistory.partialCherryPick
+		return !s.applying && s.err != ""
+	})
+	if applyCalled.Load() {
+		t.Fatal("GitPatchApply was called for nested repo despite unsaved document under alias path")
+	}
+	if pMulti.gitHistory.partialCherryPick.err != hMulti.shared("desktop.gitPatch.unsaved") {
+		t.Fatalf("nested unsaved err = %q, want %q", pMulti.gitHistory.partialCherryPick.err, hMulti.shared("desktop.gitPatch.unsaved"))
+	}
+}
+
+func TestPartialCherryPickReloadsWorkingTreeDiffTabsOnApply(t *testing.T) {
+	dir, featureHash := newPartialCherryPickRepository(t)
+	h := newHarness(t, &gitKernel{core.NewClient()})
+	p := h.openLog(t, dir)
+
+	tab := h.app.showDiff(p, dir, "", core.GitChange{Path: "keep.txt", Status: "M"}, nil, diffOrigin{})
+	if tab == nil {
+		t.Fatal("showDiff returned nil")
+	}
+	h.await("initial empty diff loaded", func() bool { return !tab.loading })
+	genBefore := tab.gen
+	commit, ok := p.log.commit(featureHash)
+	if !ok {
+		t.Fatalf("missing commit %s", featureHash)
+	}
+	h.app.beginPartialCherryPick(p, dir, commit, []string{"keep.txt"}, surfaceContextMenu)
+	h.await("ready", func() bool {
+		s := &p.gitHistory.partialCherryPick
+		return s.open && !s.loading && !s.checking && s.previewReady()
+	})
+	h.app.applyPartialCherryPick(p)
+	h.await("applied and diff reloaded", func() bool {
+		return !p.gitHistory.partialCherryPick.open && tab.gen > genBefore && !tab.loading && tab.file != nil && len(tab.file.Lines) > 0 && tab.file.Additions > 0
+	})
+}
+
+func hasLoggedEventWithOp(logger *treeRecordingLog, event, operation, reason string) bool {
+	logger.mu.Lock()
+	defer logger.mu.Unlock()
+	for _, ev := range logger.events {
+		if ev.Event != event || ev.Fields["op"] == "" {
+			continue
+		}
+		if operation != "" && ev.Fields["operation"] != operation {
+			continue
+		}
+		if reason != "" && ev.Fields["reason"] != reason {
+			continue
+		}
+		return true
+	}
+	return false
 }
 
 func hasLoggedEvent(logger *treeRecordingLog, event, operation, reason string) bool {

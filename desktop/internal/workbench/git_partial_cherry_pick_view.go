@@ -67,10 +67,12 @@ func (a *App) drawPartialCherryPickDialog(p *project) {
 					ui.Column().Fill().Center().Radius(6).Background(a.colors.Panel).Stroke(1, a.colors.Line).Children(func() {
 						a.gitEmpty(i18n.Shared(lang, "desktop.gitHistory.partialCherryPickLoading"))
 					})
-				case len(s.files) == 0:
+				case len(s.files) == 0 && s.err == "":
 					ui.Column().Fill().Center().Radius(6).Background(a.colors.Panel).Stroke(1, a.colors.Line).Children(func() {
 						a.gitEmpty(i18n.Shared(lang, "desktop.gitHistory.partialCherryPickEmptyCommit"))
 					})
+				case len(s.files) == 0:
+					ui.Spacer()
 				case s.applying:
 					ui.Column().Fill().Center().Radius(6).Background(a.colors.Panel).Stroke(1, a.colors.Line).Children(func() {
 						a.gitEmpty(i18n.Shared(lang, "desktop.gitHistory.partialCherryPickApplying"))

@@ -228,16 +228,17 @@ func (a *App) logFileRowMenu(p *project, r logFileRow) func(*ui.MenuItems) {
 			return
 		}
 		file := l.files[r.file]
-		if menu.Item(g.CompareChanges).Icon(a.actionIcon(actionicons.Diff)).Clicked() {
+		_, canCompare := a.reviewKernel()
+		if menu.Item(g.CompareChanges).Icon(a.actionIcon(actionicons.Diff)).Disabled(!canCompare).Clicked() {
 			ui.After(func() {
 				a.selectLogFileRow(p, rowIndex)
-				a.compareLogFile(p, file.Path)
+				a.compareLogFileOnSurface(p, file.Path, surfaceContextMenu)
 			})
 		}
 		if menu.Item(g.FileHistory).Icon(a.actionIcon(actionicons.History)).Clicked() {
 			ui.After(func() {
 				a.selectLogFileRow(p, rowIndex)
-				a.showLogFileHistory(p, file.Path)
+				a.showLogFileHistoryOnSurface(p, file.Path, surfaceContextMenu)
 			})
 		}
 		menu.Separator()
@@ -319,22 +320,30 @@ func (a *App) measureLogFiles(canvas *gfx.Canvas, p *project) float32 {
 
 // compareLogFile opens the diff of what the selected commit changed in file.
 func (a *App) compareLogFile(p *project, file string) {
+	a.compareLogFileOnSurface(p, file, surfaceButton)
+}
+
+func (a *App) compareLogFileOnSurface(p *project, file string, surface actionSurface) {
 	l := &p.log
 	i := slices.IndexFunc(l.files, func(f core.GitCommitFile) bool { return f.Path == file })
 	if l.selected == "" || i < 0 {
 		return
 	}
 	root, hash := p.logCommitAt(l.selected)
-	a.openCommitDiff(p, root, hash, l.files[i])
+	a.openCommitDiffSurface(p, root, hash, l.files[i], surface)
 }
 
 // showLogFileHistory applies the selected display path within the current log scope.
 func (a *App) showLogFileHistory(p *project, file string) {
+	a.showLogFileHistoryOnSurface(p, file, surfaceButton)
+}
+
+func (a *App) showLogFileHistoryOnSurface(p *project, file string, surface actionSurface) {
 	l, v := &p.log, &a.logView
 	if file == "" {
 		return
 	}
-	a.performed("git.log.fileHistory", surfaceButton)
+	a.performed("git.log.fileHistory", surface)
 	l.path, l.fileHistoryRoot = file, ""
 	v.pathField.SetText(file)
 	if !l.loading {
