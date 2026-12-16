@@ -263,6 +263,16 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.usage.firstTokenInline",
+      "description": "Line of a group row with its average first-token time; {time} is the duration",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "time": "string"
+      }
+    },
+    {
       "id": "desktop.aiWindow.usage.cardMessagesLine",
       "description": "Line under the requests card with the number of messages; {count} is how many",
       "platforms": [
@@ -1310,6 +1320,7 @@
       "desktop.aiWindow.usage.cardCostBasis": "At API prices",
       "desktop.aiWindow.usage.cardFirstTokenLine": "First token {time} · {samples}",
       "desktop.aiWindow.usage.cardFirstTokenNone": "First token —",
+      "desktop.aiWindow.usage.firstTokenInline": "First token {time}",
       "desktop.aiWindow.usage.cardMessagesLine": "Messages: {count}",
       "desktop.aiWindow.usage.cardReasoningSub": "{rate} of output",
       "desktop.aiWindow.usage.cardRequestsSubCancelled": "{failed} failed · {cancelled} cancelled · {rate} OK",
@@ -1476,6 +1487,7 @@
       "desktop.aiWindow.usage.cardCostBasis": "按 API 价格估算",
       "desktop.aiWindow.usage.cardFirstTokenLine": "首字 {time} · {samples}",
       "desktop.aiWindow.usage.cardFirstTokenNone": "首字耗时 —",
+      "desktop.aiWindow.usage.firstTokenInline": "首字 {time}",
       "desktop.aiWindow.usage.cardMessagesLine": "消息 {count}",
       "desktop.aiWindow.usage.cardReasoningSub": "占输出的 {rate}",
       "desktop.aiWindow.usage.cardRequestsSubCancelled": "失败 {failed} · 取消 {cancelled} · 成功率 {rate}",

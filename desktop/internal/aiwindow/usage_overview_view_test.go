@@ -1,6 +1,8 @@
 package aiwindow
 
 import (
+	"context"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -238,6 +240,94 @@ func TestUsageTotalsCardsFitFiveEqualCardsInARow(t *testing.T) {
 	} {
 		if !hasLine(requests, want) {
 			t.Fatalf("requests card lines %+v, want %q", requests.lines, want)
+		}
+	}
+}
+
+// manyGroupsSource adds extra low-usage models so the list beside the chart has more rows than fit
+// without scrolling.
+type manyGroupsSource struct{ *fakeSource }
+
+func (s manyGroupsSource) Stats(ctx context.Context, query agents.StatsQuery) (agents.Stats, error) {
+	stats, err := s.fakeSource.Stats(ctx, query)
+	if err != nil || query.Overview == nil || query.SplitBy != "model" {
+		return stats, err
+	}
+	for i := range 28 {
+		model := fmt.Sprintf("extra-model-%02d", i)
+		key := agents.GroupKey{Kind: "model", Model: model}
+		rate := 0.8
+		stats.Groups = append(stats.Groups, agents.Summary{
+			Key:          key,
+			Calls:        1,
+			Tokens:       agents.Tokens{Input: 1000, Output: 100, CacheRead: 2000},
+			Cost:         &agents.CostTotal{USD: 0.01, PricedCalls: 1},
+			Speed:        &agents.SpeedSummary{Calls: 1, MedianTokensPerSecond: 42},
+			FirstToken:   &agents.FirstTokenSummary{Calls: 1, AverageMs: 800},
+			CacheHitRate: &rate,
+		})
+	}
+	return stats, nil
+}
+
+// The list of groups beside the chart is a virtual list inside the chart's height: it paints only
+// the rows on screen and scrolls to the rest, while the speed card stays below the row.
+func TestUsageBreakdownListIsVirtualizedInsideTheChartHeight(t *testing.T) {
+	w, driver, log := usageWindowOver(t, manyGroupsSource{newFakeSource()})
+	if len(w.model.usage.overview.groups) < 20 {
+		t.Fatalf("only %d groups", len(w.model.usage.overview.groups))
+	}
+	lang := i18n.English
+	chartLabel := i18n.Shared(lang, "desktop.aiWindow.usage.tokens") + " · " + i18n.Shared(lang, "desktop.aiWindow.usage.granularityDay")
+	chartHit := firstHitByLabel(t, driver, chartLabel)
+	speedTitle := textBoundsByValue(t, driver, i18n.Shared(lang, "desktop.aiWindow.usage.speedRankTitle"))
+	if speedTitle.Y > chartHit.Bounds.Y+chartHit.Bounds.Height+120 {
+		t.Fatalf("the group list grew past the chart instead of scrolling inside it: chart=%+v speed=%+v", chartHit.Bounds, speedTitle)
+	}
+	if !paintsText(driver, "extra-model-00") || paintsText(driver, "extra-model-27") {
+		t.Fatal("offscreen group rows were painted")
+	}
+	point := textBoundsByValue(t, driver, "test-model-small")
+	if err := driver.Scroll(gfx.ScrollEvent{X: point.X + point.Width/2, Y: point.Y + point.Height/2, DeltaY: 6000, Precise: true}); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	if !paintsText(driver, "extra-model-27") {
+		t.Fatal("wheel did not reach the last group")
+	}
+	if len(log.failures) != 0 {
+		t.Fatalf("calls failed: %v", log.failures)
+	}
+}
+
+// The group rows show the speed samples and first-token time as well as the cache hit rate.
+func TestUsageBreakdownNotesIncludeSamplesAndFirstToken(t *testing.T) {
+	w := &window{lang: i18n.English}
+	rate := 0.9
+	notes := w.breakdownNotes(agents.Summary{
+		Speed:        &agents.SpeedSummary{Calls: 7, MedianTokensPerSecond: 42},
+		FirstToken:   &agents.FirstTokenSummary{Calls: 3, AverageMs: 800},
+		CacheHitRate: &rate,
+	})
+	want := []string{"42 tok/s · 7 samples", "First token 800 ms", "90% hit"}
+	if !equalNames(notes, want) {
+		t.Fatalf("notes = %q, want %q", notes, want)
+	}
+}
+
+// A zero at a point is a gap for the chart's tooltip, so it lists only the groups with data in the
+// hovered slot.
+func TestUsageChartValuesSkipZeroRowsForTheTooltip(t *testing.T) {
+	w, driver, _ := paintedWindow(t, PageUsage)
+	paint(t, driver)
+	if len(w.overview.values) == 0 {
+		t.Fatal("no chart series")
+	}
+	for i, series := range w.overview.values {
+		for j, value := range series {
+			if value == 0 {
+				t.Fatalf("series %d slot %d is zero; want a gap", i, j)
+			}
 		}
 	}
 }
