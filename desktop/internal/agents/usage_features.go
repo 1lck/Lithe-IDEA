@@ -46,12 +46,15 @@ func (c *Client) RateLimitHistory(ctx context.Context, pluginID, agentID string,
 }
 
 // UsageSettings is what the user set for usage, as agentUsage.read answers it: the currency costs
-// are shown in (empty for US dollars), every exchange rate a plugin reported, and the prices and
-// alerts of each installed agent with any.
+// are shown in (empty for US dollars), every exchange rate a plugin reported, the providers marked
+// as gateways, and the prices and alerts of each installed agent with any.
 type UsageSettings struct {
-	Currency      string               `json:"currency,omitempty"`
-	ExchangeRates []ExchangeRate       `json:"exchangeRates"`
-	Agents        []AgentUsageSettings `json:"agents"`
+	Currency      string         `json:"currency,omitempty"`
+	ExchangeRates []ExchangeRate `json:"exchangeRates"`
+	// Gateways are the providers, as calls record them, whose calls count under the provider the
+	// model ID names before its first "/", in order.
+	Gateways []string             `json:"gateways"`
+	Agents   []AgentUsageSettings `json:"agents"`
 }
 
 // ExchangeRate is the last rate of a currency a plugin reported: units of it per US dollar, when
@@ -120,6 +123,13 @@ func (c *Client) SetCurrency(ctx context.Context, currency string) error {
 		code = currency
 	}
 	return c.core.Execute(ctx, "agentUsage.setCurrency", map[string]any{"currency": code}, nil)
+}
+
+// SetGateway marks provider as a gateway, or unmarks it. Calls through a gateway count under the
+// provider the model ID names before its first "/", with the rest as the model; every statistic
+// changes at once. Core takes it only from a user action.
+func (c *Client) SetGateway(ctx context.Context, provider string, gateway bool) error {
+	return c.core.Execute(ctx, "agentUsage.setGateway", map[string]any{"provider": provider, "gateway": gateway}, nil)
 }
 
 // RefreshExchangeRates asks the agent's plugin for the rates of currencies, 1 to 32 ISO 4217 codes

@@ -83,12 +83,13 @@ type Source interface {
 	RefreshRateLimits(ctx context.Context, pluginID, agentID string) (agents.RateSnapshot, error)
 	SetRateAlert(ctx context.Context, pluginID, agentID, window string, thresholds []uint8) error
 	RateLimitHistory(ctx context.Context, pluginID, agentID string, sinceMs, untilMs int64) ([]agents.RateHistory, error)
-	// ReadUsage reads what the user set for usage: the currency, the exchange rates and the prices.
-	// SetPrice and SetCurrency change them, and RefreshExchangeRates asks an agent's plugin for
-	// rates; Core takes all three only for the user's action.
+	// ReadUsage reads what the user set for usage: the currency, the exchange rates, the gateways
+	// and the prices. SetPrice, SetCurrency and SetGateway change them, and RefreshExchangeRates
+	// asks an agent's plugin for rates; Core takes all four only for the user's action.
 	ReadUsage(ctx context.Context) (agents.UsageSettings, error)
 	SetPrice(ctx context.Context, pluginID, agentID, model string, price *agents.Price) error
 	SetCurrency(ctx context.Context, currency string) error
+	SetGateway(ctx context.Context, provider string, gateway bool) error
 	RefreshExchangeRates(ctx context.Context, pluginID, agentID string, currencies []string) ([]agents.ExchangeRate, error)
 }
 

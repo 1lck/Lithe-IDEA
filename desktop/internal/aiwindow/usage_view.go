@@ -233,13 +233,14 @@ func windowHasReset(window agents.RateWindow, now time.Time) bool {
 	return window.ResetsAtMs > 0 && window.ResetsAtMs <= now.UnixMilli()
 }
 
-// limitWindow is one window of an allowance: its name, the share used as a bar, the reset and the
-// alerts set on it.
-func (w *window) limitWindow(window agents.RateWindow, now time.Time) {
+// windowShare is how much of its allowance a window has used, 0 to 100, the color that share is
+// shown in, and whether the window has reset since the agent reported it: a reset window has none
+// used and is shown muted.
+func (w *window) windowShare(window agents.RateWindow, now time.Time) (used float64, tone gfx.Color, reset bool) {
 	p := &w.pal
-	reset := windowHasReset(window, now)
-	used := min(max(window.UsedPercent, 0), 100)
-	tone := p.green
+	reset = windowHasReset(window, now)
+	used = min(max(window.UsedPercent, 0), 100)
+	tone = p.green
 	switch {
 	case reset:
 		used, tone = 0, p.muted
@@ -248,6 +249,14 @@ func (w *window) limitWindow(window agents.RateWindow, now time.Time) {
 	case used >= 70:
 		tone = p.amber
 	}
+	return used, tone, reset
+}
+
+// limitWindow is one window of an allowance: its name, the share used as a bar, the reset and the
+// alerts set on it.
+func (w *window) limitWindow(window agents.RateWindow, now time.Time) {
+	p := &w.pal
+	used, tone, reset := w.windowShare(window, now)
 	value := i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.used", map[string]string{"percent": percent(used / 100)})
 	if reset {
 		value = i18n.Shared(w.lang, "desktop.aiWindow.usage.windowReset")
