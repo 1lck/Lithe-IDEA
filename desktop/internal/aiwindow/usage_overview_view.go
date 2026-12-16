@@ -938,8 +938,7 @@ func (w *window) breakdownListRow(r ui.ListRow, row listRow, split usageSplit, g
 	notes := w.breakdownNotes(s)
 	r.Element.FillWidth().Shrink(0)
 	if row.single {
-		r.Element = r.Element.Hover(ui.Look{}.Background(p.card2)).Pressed(ui.Look{}.Background(p.pill)).Focus(w.focusRing()).
-			Tooltip(i18n.Shared(w.lang, "desktop.aiWindow.usage.pickHint"))
+		r.Element = r.Element.Hover(ui.Look{}.Background(p.card2)).Pressed(ui.Look{}.Background(p.pill)).Focus(w.focusRing())
 		if u.filter.holds(row.key, split) {
 			r.Element = r.Element.Background(p.accentSoft)
 		}

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
@@ -310,6 +311,7 @@ func newGlobalProvidersWindow(t *testing.T, lang i18n.Language, dark bool, list 
 		Agents:          func() []Agent { return testAgents() },
 		Clipboard:       func(text string) error { copied = text; return nil },
 		ChooseImageFile: func(string) (string, error) { return "", nil },
+		Now:             func() time.Time { return testNow },
 	})}
 	w.model = newModel(w.ctrl.opts, PageProviders, func() { w.inv.Invalidate() })
 	w.model.start()
@@ -579,5 +581,27 @@ func TestGlobalProviderModelTestRefusesAModelWithoutItsEndpoint(t *testing.T) {
 	mu.Unlock()
 	if len(requests) != 0 {
 		t.Fatalf("the test sent %v, want no request at the primary endpoint", requests)
+	}
+}
+
+// TestGlobalProvidersSubscriptionRowShowsAllowance checks that a subscription row shows each window
+// of the agent's latest allowance with the share used, and that an agent without an allowance shows
+// none.
+func TestGlobalProvidersSubscriptionRowShowsAllowance(t *testing.T) {
+	_, session, _, _, _ := openGlobalProvidersWindow(t, i18n.Chinese, false, sampleGlobalProviders())
+	for _, text := range []string{"5 小时窗口", "42%", "7 天窗口", "18%"} {
+		if !paints(session, text) {
+			t.Fatalf("subscription row does not paint %q", text)
+		}
+	}
+
+	older := agents.RateSnapshot{AtMs: testNow.Add(-2 * time.Hour).UnixMilli(), PluginID: testPlugin, AgentID: "alpha",
+		Windows: []agents.RateWindow{{ID: "primary", UsedPercent: 99, WindowMinutes: 300}}}
+	limits := append([]agents.RateSnapshot{older}, testLimits()...)
+	if got := latestWindows(limits, alphaKey); len(got) != 2 || got[0].UsedPercent != 42 {
+		t.Fatalf("latestWindows = %+v, want the newest snapshot's two windows", got)
+	}
+	if got := latestWindows(limits, betaKey); got != nil {
+		t.Fatalf("latestWindows of an agent without allowance = %+v, want nil", got)
 	}
 }

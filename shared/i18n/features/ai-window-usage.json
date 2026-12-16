@@ -722,13 +722,6 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.usage.pickHint",
-      "description": "Tooltip of a row of a usage list: a click narrows the page to it",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.aiWindow.usage.priceAdd",
       "description": "Button that prices a model the agent's requests have not used",
       "platforms": [
@@ -1378,7 +1371,6 @@
       "desktop.aiWindow.usage.perSessionTip": "How the sessions of the requests shown compare: the mean, median, 90th and 99th percentiles and the largest of each session's requests, tokens, cost and duration. A session counts only its requests in the period, and its duration runs from the start of its first request to the end of its last. Cost covers only the sessions with a priced request.",
       "desktop.aiWindow.usage.perSessionTitle": "Per session",
       "desktop.aiWindow.usage.periodHours": "Last N Hours",
-      "desktop.aiWindow.usage.pickHint": "Click to narrow to this one. Click again to cancel.",
       "desktop.aiWindow.usage.priceAdd": "Price another model",
       "desktop.aiWindow.usage.priceCacheHint": "Empty: input price",
       "desktop.aiWindow.usage.priceCacheRead": "Cache read",
@@ -1545,7 +1537,6 @@
       "desktop.aiWindow.usage.perSessionTip": "比较当前请求所属的各个会话：每个会话的请求数、Token、费用和时长的平均值、中位数、90 和 99 百分位数以及最大值。会话只计入它在这段时间内的请求，时长从第一个请求开始算到最后一个请求结束。费用只统计有价格请求的会话。",
       "desktop.aiWindow.usage.perSessionTitle": "单个会话",
       "desktop.aiWindow.usage.periodHours": "近 N 小时",
-      "desktop.aiWindow.usage.pickHint": "点击只看这一项，再点一次取消。",
       "desktop.aiWindow.usage.priceAdd": "给其他模型设价格",
       "desktop.aiWindow.usage.priceCacheHint": "留空按输入价",
       "desktop.aiWindow.usage.priceCacheRead": "缓存读取",

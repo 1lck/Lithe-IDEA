@@ -77,7 +77,7 @@ func (a *App) drawLogMenu(p *project, button ui.Box) {
 		if menu.Item(g.FetchOptions).Disabled(l.sync.busy).Clicked() {
 			ui.After(func() { a.openFetchOptions(p) })
 		}
-		if menu.Item(g.UpdateBranch).Disabled(l.current == "" || l.sync.busy).Clicked() {
+		if menu.Item(g.UpdateBranch).Disabled(currentUpdateBranchName(p) == "" || l.sync.busy).Clicked() {
 			ui.After(func() { a.updateCurrentBranch(p, surfaceMenu) })
 		}
 		if menu.Item(a.text.Sync.Pull.MenuItem).Disabled(l.sync.busy).Clicked() {

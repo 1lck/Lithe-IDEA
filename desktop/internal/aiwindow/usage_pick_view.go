@@ -267,8 +267,7 @@ func (w *window) speedRow(rank agents.SpeedRank, fastest float64, active bool, i
 		share = rank.MedianTokensPerSecond / fastest
 	}
 	row := ui.ButtonBase(name).FillWidth().Shrink(0).PadSides(8, 14, 8, 14).Items(ui.Center).
-		Hover(ui.Look{}.Background(p.card2)).Pressed(ui.Look{}.Background(p.pill)).Focus(w.focusRing()).
-		Tooltip(i18n.Shared(w.lang, "desktop.aiWindow.usage.pickHint"))
+		Hover(ui.Look{}.Background(p.card2)).Pressed(ui.Look{}.Background(p.pill)).Focus(w.focusRing())
 	if active {
 		row = row.Background(p.accentSoft)
 	}

@@ -355,7 +355,7 @@ func (a *App) runRefIntegration(p *project) {
 // rebase or a merge, and reads the operation Git holds active afterwards.
 func (a *App) runRefPull(p *project, in historyIntegrateState) {
 	pk, ok := a.kernel.(pullKernel)
-	if !ok {
+	if !ok || p.log.sync.busy {
 		return
 	}
 	strategy := core.GitPullMerge
@@ -373,11 +373,7 @@ func (a *App) runRefPull(p *project, in historyIntegrateState) {
 	a.runSyncAt(p, in.root, "git_pull", t.Updating(in.reference.ShortName), t.UpdateFailed,
 		func(ctx context.Context, kernel Kernel, root string) (func(*App), error) {
 			remoteName := remoteNameForReference(ctx, pk, root, in.reference)
-			if err := kernel.GitFetch(ctx, root, pullFetchOptions(remoteName)); err != nil {
-				return nil, err
-			}
-			snapshot.take(ctx, "beforeVcsUpdate", nil, pullSnapshot(root, in.reference.FullName))
-			return func(a *App) { a.notifySuccess(t.Updated(in.reference.ShortName)) }, pk.GitPullFrom(ctx, root, in.reference, strategy)
+			return a.executeExplicitPull(ctx, kernel, pk, root, remoteName, in.reference, strategy, snapshot)
 		})
 }
 

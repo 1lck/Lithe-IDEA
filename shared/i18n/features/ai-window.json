@@ -4342,6 +4342,27 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.usage.gatewayFailed",
+      "description": "Toast title when marking or unmarking a gateway failed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.gateways",
+      "description": "Heading of the providers menu's section that marks providers as gateways",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.gatewaysHelp",
+      "description": "Help of the gateways section: what marking a provider as a gateway does",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.usage.granularityDay",
       "description": "Says each bar of the usage chart is one day",
       "platforms": [
@@ -8968,6 +8989,9 @@
       "desktop.aiWindow.usage.filterModel": "Model",
       "desktop.aiWindow.usage.filterProvider": "Provider",
       "desktop.aiWindow.usage.filterSucceeded": "Succeeded",
+      "desktop.aiWindow.usage.gatewayFailed": "Couldn't change the gateway",
+      "desktop.aiWindow.usage.gateways": "Gateways",
+      "desktop.aiWindow.usage.gatewaysHelp": "Mark the providers that forward requests for other providers. A call through a gateway counts under the provider the model ID names before its first \"/\", and the rest is the model: \"deepseek/deepseek-v4\" counts as the model \"deepseek-v4\" of \"deepseek\".",
       "desktop.aiWindow.usage.granularityDay": "Per day",
       "desktop.aiWindow.usage.granularityHour": "Per hour",
       "desktop.aiWindow.usage.granularityWeek": "Per week",
@@ -10065,6 +10089,9 @@
       "desktop.aiWindow.usage.filterModel": "模型",
       "desktop.aiWindow.usage.filterProvider": "供应商",
       "desktop.aiWindow.usage.filterSucceeded": "成功",
+      "desktop.aiWindow.usage.gatewayFailed": "无法修改网关标记",
+      "desktop.aiWindow.usage.gateways": "网关",
+      "desktop.aiWindow.usage.gatewaysHelp": "标记替其他供应商转发请求的供应商。经过网关的调用，按模型 ID 第一个“/”前的部分计入对应供应商，其余部分作为模型名：例如“deepseek/deepseek-v4”计为“deepseek”的模型“deepseek-v4”。",
       "desktop.aiWindow.usage.granularityDay": "按天",
       "desktop.aiWindow.usage.granularityHour": "按小时",
       "desktop.aiWindow.usage.granularityWeek": "按周",

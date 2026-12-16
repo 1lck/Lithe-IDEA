@@ -3,6 +3,7 @@ package aiwindow
 import (
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
@@ -308,10 +309,33 @@ func (w *window) globalProviderRowKeyStatus(provider agents.GlobalProvider, dimm
 	})
 }
 
+// subscriptionRow is an agent logged in to a subscription: its key, name and account, and the
+// windows of its latest allowance, the 5-hour and weekly ones of most plans, as Core read them with
+// the Providers page's requests.
 type subscriptionRow struct {
 	agentKey  string
 	agentName string
 	account   string
+	windows   []agents.RateWindow
+}
+
+// latestWindows are the windows of the newest allowance an agent reported among limits, nil when
+// it reported none.
+func latestWindows(limits []agents.RateSnapshot, agentKey string) []agents.RateWindow {
+	var latest *agents.RateSnapshot
+	for i := range limits {
+		snapshot := &limits[i]
+		if snapshot.PluginID+"/"+snapshot.AgentID != agentKey {
+			continue
+		}
+		if latest == nil || snapshot.AtMs > latest.AtMs {
+			latest = snapshot
+		}
+	}
+	if latest == nil {
+		return nil
+	}
+	return latest.Windows
 }
 
 func (m *Model) subscriptionRows(query string) []subscriptionRow {
@@ -338,6 +362,7 @@ func (m *Model) subscriptionRows(query string) []subscriptionRow {
 			agentKey:  agent.Agent,
 			agentName: name,
 			account:   label,
+			windows:   latestWindows(m.providers.byProvider.limits, agent.Agent),
 		})
 	}
 	return out
@@ -358,7 +383,48 @@ func (w *window) subscriptionProviderRow(sub subscriptionRow) {
 			})
 			ui.Text(subtitle).FontSize(11.5).Color(pal.muted).Ellipsis()
 		})
+		if len(sub.windows) > 0 {
+			ui.Part("allowance")
+			w.subscriptionAllowance(sub.windows)
+		}
 		ui.Row().Size(6, 6).Radius(3).Background(pal.green).Shrink(0)
+	})
+}
+
+// subscriptionAllowanceBar is the width of the bar of one allowance window on a subscription row.
+const subscriptionAllowanceBar = 44
+
+// subscriptionAllowance is a subscription's allowance on its row, one compact item per window as
+// the agent reports them: the window's name, a bar and the share used, colored as the Usage page's
+// allowance cards are. The tooltip says when the window resets.
+func (w *window) subscriptionAllowance(windows []agents.RateWindow) {
+	pal := &w.pal
+	now := w.model.now()
+	ui.Row().Gap(14).Items(ui.Center).Shrink(0).Children(func() {
+		for i, window := range windows {
+			used, tone, reset := w.windowShare(window, now)
+			value := percent(used / 100)
+			tip := ""
+			switch {
+			case reset:
+				value = i18n.Shared(w.lang, "desktop.aiWindow.usage.windowReset")
+				tip = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.resetAgo", map[string]string{"time": w.relativeTime(window.ResetsAtMs)})
+			case window.ResetsAtMs > now.UnixMilli():
+				tip = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.resetsIn", map[string]string{"time": w.span(time.UnixMilli(window.ResetsAtMs).Sub(now))})
+			}
+			ui.KeyInt(i)
+			item := ui.Row().Gap(6).Items(ui.Center).Shrink(0)
+			if tip != "" {
+				item = item.Hit(ui.ID(), window.ID).Tooltip(tip)
+			}
+			item.Children(func() {
+				ui.Text(w.windowName(window)).FontSize(11.5).Color(pal.muted).Shrink(0)
+				ui.Row().Width(subscriptionAllowanceBar).Shrink(0).Children(func() {
+					w.shareBar(used/100, tone, 4)
+				})
+				ui.Text(value).FontSize(11.5).Weight(gfx.WeightSemibold).Color(tone).Shrink(0)
+			})
+		}
 	})
 }
 

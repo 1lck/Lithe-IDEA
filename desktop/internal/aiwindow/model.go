@@ -198,7 +198,8 @@ func (m *Model) written(title string) {
 }
 
 // recordsForgotten drops everything the window holds of the recorded sessions, after Core forgot
-// the records of an agent whose consent the user took back: the cached and shown answers of the
+// the records of an agent whose consent the user took back, or counts them anew for a gateway the
+// user marked or unmarked: the cached and shown answers of the
 // Usage page, and the lists of the Sessions page. A read still running read them before they went,
 // so its answer is dropped too. The shown page reads again from what is left.
 func (m *Model) recordsForgotten() {
