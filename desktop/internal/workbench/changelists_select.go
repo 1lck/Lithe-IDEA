@@ -2,10 +2,8 @@ package workbench
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -200,14 +198,8 @@ func (p *project) selectableCommitPaths() []string {
 // changeListBatchMenu declares the batch items of a selected change's menu: how many changes the
 // move takes, then the lists to move them to.
 func (a *App) changeListBatchMenu(p *project, changes []core.GitChange, menu *ui.MenuItems) {
-	lang := a.language()
-	menu.Sub(i18n.SharedFormat(lang, "desktop.changelists.moveSelected", map[string]string{"count": strconv.Itoa(len(changes))}), func(sub *ui.MenuItems) {
-		for _, list := range p.lists.state.Lists {
-			id := list.ID
-			if sub.Item(a.changeListName(list)).Clicked() {
-				ui.After(func() { a.moveToChangeList(p, changes, id) })
-			}
-		}
+	a.changeListBatchMenuFor(&p.lists, len(changes), menu, false, func(id string) {
+		a.moveToChangeList(p, changes, id)
 	})
 }
 

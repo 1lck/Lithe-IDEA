@@ -167,6 +167,9 @@ func (v *vcsView) selectRoot(rootID string) {
 	if v.root == rootID {
 		return
 	}
+	if old := v.roots[v.root]; old != nil {
+		old.lists.closeDialog()
+	}
 	v.reset()
 	v.optionsOpen = false
 	v.root = rootID
@@ -188,6 +191,8 @@ type vcsRootView struct {
 	include map[string]bool
 	// selected is the path of the selected change.
 	selected string
+	// lists tracks local ChangeLists for this working copy.
+	lists changeListState
 	// rows are the list of changes as it shows, collected when the status arrives.
 	rows []vcsRow
 	// history is the loaded revisions, newest first, and cursor the next page's, nil at the end.
@@ -220,6 +225,7 @@ func (s *vcsState) clearFailures() {
 // the status at its index.
 type vcsRow struct {
 	section, change int
+	listID          string
 }
 
 // Sections of the list of changes, in their order.
@@ -227,6 +233,7 @@ const (
 	vcsSectionConflicts = iota
 	vcsSectionChanges
 	vcsSectionUnversioned
+	vcsSectionChangeList
 )
 
 // vcsSection is the section a change shows in.
@@ -259,10 +266,40 @@ func (r *vcsRootView) included(change *core.VcsChange) bool {
 	return vcsIncludedByDefault(change)
 }
 
-// collectRows lists the changes under their sections, each section that has any.
+// collectRows lists the changes under their sections, each section that has any, or grouped
+// by local ChangeLists when ChangeLists other than the default exist.
 func (r *vcsRootView) collectRows() {
 	r.rows = r.rows[:0]
 	if r.status == nil {
+		return
+	}
+	if r.lists.inUse() {
+		header := false
+		for index := range r.status.Changes {
+			if vcsSection(&r.status.Changes[index]) != vcsSectionConflicts {
+				continue
+			}
+			if !header {
+				r.rows = append(r.rows, vcsRow{section: vcsSectionConflicts, change: -1})
+				header = true
+			}
+			r.rows = append(r.rows, vcsRow{section: vcsSectionConflicts, change: index})
+		}
+		byID := make(map[string][]int, len(r.lists.state.Lists))
+		for index := range r.status.Changes {
+			change := &r.status.Changes[index]
+			if vcsSection(change) == vcsSectionConflicts {
+				continue
+			}
+			id := r.changeListOf(change)
+			byID[id] = append(byID[id], index)
+		}
+		for _, list := range r.lists.state.Lists {
+			r.rows = append(r.rows, vcsRow{section: vcsSectionChangeList, change: -1, listID: list.ID})
+			for _, index := range byID[list.ID] {
+				r.rows = append(r.rows, vcsRow{section: vcsSectionChangeList, change: index, listID: list.ID})
+			}
+		}
 		return
 	}
 	for _, section := range []int{vcsSectionConflicts, vcsSectionChanges, vcsSectionUnversioned} {
@@ -304,8 +341,8 @@ func (r *vcsRootView) change(path string) *core.VcsChange {
 	return nil
 }
 
-// commitPaths are the paths a commit of the included changes names: each change's path, and the
-// old path of a move, which the commit also records.
+// commitPaths are the paths a commit of the included changes in the active ChangeList names:
+// each change's path, and the old path of a move, which the commit also records.
 func (r *vcsRootView) commitPaths() []string {
 	var paths []string
 	if r.status == nil {
@@ -313,7 +350,7 @@ func (r *vcsRootView) commitPaths() []string {
 	}
 	for index := range r.status.Changes {
 		change := &r.status.Changes[index]
-		if !r.included(change) {
+		if vcsSection(change) == vcsSectionConflicts || !r.inActiveChangeList(change) || !r.included(change) {
 			continue
 		}
 		paths = append(paths, change.Path)
@@ -325,8 +362,8 @@ func (r *vcsRootView) commitPaths() []string {
 	return slices.Compact(paths)
 }
 
-// checkPaths are the included working-copy paths that exist on disk for host pre-commit
-// analyzers such as language server diagnostics.
+// checkPaths are the included active-ChangeList working-copy paths that exist on disk for host
+// pre-commit analyzers such as language server diagnostics.
 func (r *vcsRootView) checkPaths() []string {
 	var paths []string
 	if r.status == nil {
@@ -334,7 +371,7 @@ func (r *vcsRootView) checkPaths() []string {
 	}
 	for index := range r.status.Changes {
 		change := &r.status.Changes[index]
-		if !r.included(change) || change.Status == "deleted" || change.Status == "missing" {
+		if vcsSection(change) == vcsSectionConflicts || !r.inActiveChangeList(change) || !r.included(change) || change.Status == "deleted" || change.Status == "missing" {
 			continue
 		}
 		paths = append(paths, change.Path)
@@ -932,12 +969,20 @@ func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
 			if t.state.change(t.state.selected) == nil {
 				t.state.selected = ""
 			}
+			present := make(map[string]bool, len(status.Changes))
+			for i := range status.Changes {
+				present[status.Changes[i].Path] = true
+			}
+			t.state.lists.prunePaths(present)
 			for path := range t.state.include {
-				if t.state.change(path) == nil {
+				if !present[path] {
 					delete(t.state.include, path)
 				}
 			}
+			t.state.lists.hidden = a.settings.HideChangeLists
+			t.state.lists.statusGen++
 			t.state.collectRows()
+			a.queueVcsChangeLists(p, t, changeListJob{})
 			a.syncVcsConflictDialog(p, t)
 			a.reloadVcsDiffs(p, t)
 			a.refreshVcsAnnotates(p, t.window.Vcs, t.root.ID)
@@ -1205,7 +1250,7 @@ func (a *App) runVcsOperationWith(p *project, t vcsTarget, operation string, arg
 // commitVcs runs host and optional pre-commit checks, then commits the included changes with the
 // message in the window.
 func (a *App) commitVcs(p *project, t vcsTarget, surface actionSurface) {
-	if t.view.isBusy() || t.view.checks != nil {
+	if t.view.isBusy() || t.view.checks != nil || !a.vcsListsReady(t.state) {
 		return
 	}
 	message := strings.TrimSpace(t.view.message.Text())
@@ -1213,6 +1258,8 @@ func (a *App) commitVcs(p *project, t vcsTarget, surface actionSurface) {
 	if message == "" || len(paths) == 0 {
 		return
 	}
+	activeListID := t.state.lists.activeID()
+	listInUse := t.state.lists.inUse()
 	a.performed("vcs.commit", surface)
 	checkPaths := t.state.checkPaths()
 	started := a.runPreCommitChecks(p, &t.view.preCommitCheckState, preCommitCheckRequest{
@@ -1230,7 +1277,9 @@ func (a *App) commitVcs(p *project, t vcsTarget, surface actionSurface) {
 			allowRunConfig:   true,
 		},
 		valid: func() bool {
-			return p.vcs.views[t.id] == t.view && t.view.root == t.root.ID && p.stillShows(t)
+			return p.vcs.views[t.id] == t.view && t.view.root == t.root.ID && p.stillShows(t) &&
+				a.vcsListsReady(t.state) && t.state.lists.inUse() == listInUse &&
+				(!listInUse || (t.state.lists.activeID() == activeListID && slices.Equal(t.state.commitPaths(), paths)))
 		},
 		onProceed: func(a *App) {
 			a.executeVcsCommit(p, t, paths, message)
@@ -1247,7 +1296,16 @@ func (a *App) executeVcsCommit(p *project, t vcsTarget, paths []string, message 
 		var reply core.VcsCheckinReply
 		_ = json.Unmarshal(decoded, &reply)
 		t.view.message.SetText("")
-		t.state.include = nil
+		if !t.state.lists.inUse() {
+			t.state.include = nil
+		} else {
+			for _, committed := range paths {
+				delete(t.state.include, committed)
+			}
+			if len(t.state.include) == 0 {
+				t.state.include = nil
+			}
+		}
 		if reply.Revision != nil {
 			return i18n.SharedFormat(a.language(), "native.committedRevisionArg1", map[string]string{"arg1": reply.Revision.Label()})
 		}
