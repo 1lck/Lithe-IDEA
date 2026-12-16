@@ -286,6 +286,7 @@ func (a *App) applyProjectTrust(p *project, trusted bool) {
 		a.closeVcsAnnotates(p)
 		p.comparePicker.close()
 		a.closeGitObservation(p)
+		a.closeVcsObservation(p)
 		p.nested.invalidateDiscovery()
 		a.loadGit(p)
 		return
@@ -302,6 +303,8 @@ func (a *App) applyProjectTrust(p *project, trusted bool) {
 	p.vcs.clearFailures()
 	if !p.vcs.detected && !p.vcs.detecting && hasDetectableVcsWindows(a.vcsWindowsShown()) {
 		a.detectVcsRoots(p)
+	} else if p.vcs.detected {
+		a.syncVcsObservation(p)
 	}
 	for index := range p.build.instances {
 		instance := &p.build.instances[index]

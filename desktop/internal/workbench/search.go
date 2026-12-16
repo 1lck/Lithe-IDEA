@@ -242,11 +242,13 @@ func (a *App) drainProjectSearchWatch(p *project, slot *documentWatch) {
 			// A lost change of the working tree may have changed the Git status too.
 			a.observeWorktreeChange(p)
 			a.observeWorkspaceStructureChanges(p, nil, true)
+			a.observeVcsWorkspaceChanges(p, nil, true)
 			changed = true
 		} else if len(events.Names) > 0 {
 			a.queueSearchChanges(&s.pending, &s.fullResync, events.Names)
 			a.refreshIndexingForChangedFiles(p, events.Names)
 			a.observeWorkspaceStructureChanges(p, events.Names, false)
+			a.observeVcsWorkspaceChanges(p, events.Names, false)
 			changed = true
 		}
 	}
