@@ -32,13 +32,16 @@ jobs:
           set -euo pipefail
           # Reused jobs may belong to older heads. Closed PRs disappear from
           # run.pull_requests, so match the source and bound it by closure time.
+          # This run is itself a pull_request run of the same source created at
+          # the closure, so it skips its own ID.
           for status in queued in_progress waiting pending requested; do
             gh api --paginate --method GET "repos/$GITHUB_REPOSITORY/actions/runs" \
               -f branch="$HEAD_REF" -f status="$status" -f per_page=100 |
               jq --arg repository "$HEAD_REPOSITORY" --arg branch "$HEAD_REF" \
-                --arg closed "$CLOSED_AT" --argjson number "$PR_NUMBER" '
+                --arg closed "$CLOSED_AT" --argjson number "$PR_NUMBER" --argjson self "$GITHUB_RUN_ID" '
                 .workflow_runs[]
                 | select(.event == "pull_request")
+                | select(.id != $self)
                 | select(.head_repository.full_name == $repository and .head_branch == $branch)
                 | select(.created_at <= $closed)
                 | select(all(.pull_requests[]?; .number == $number))

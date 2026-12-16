@@ -24,7 +24,8 @@ Viva 桌面端要在 macOS、Windows 和 Linux 上构建，Rust Core 和 Go 桌�
 - macOS 两种芯片（`darwin/arm64` 与 `darwin/amd64`）在 Desktop Release 与 AutoBuild 中拆成两个独立矩阵任务并行打包，不再在同一台 macOS runner 上串行循环；每个任务只编单个目标，Cargo 构建目录缓存键直接用单目标 `matrix.rust-target`（`aarch64-apple-darwin` 或 `x86_64-apple-darwin`），与 Desktop CI 和 Desktop Core cache 的键保持一致。
 - 读取固定修订和 glibc 版本的逻辑只在 `.github/actions/resolve-desktop-core-pin` 一处，所有工作流都调用它，不要在工作流里再复制一份 sed。桌面 Core 的键不含构建脚本的哈希，判断旧缓存能否使用靠 `identity.txt` 记录的修订、rustc、目标、配置、`linux-glibc` 与 macOS 部署版本。如果修改构建脚本会改变 Core 的字节，却不改变这些字段（例如新增 Cargo 特性或链接参数），就必须同时把新参数写进 `identity.txt`，否则会继续恢复旧 Core。远程服务器的缓存键另含 `build-remote-server.sh` 的哈希。
 - 只缓存 Cargo 构建目录和暂存 Core，不缓存最终安装包或桌面可执行文件。Go 桌面端和安装包每次都从当前源码重新构建和打包。
-- 关闭或合并 PR 时，清理工作流按来源仓库、来源分支和关闭时间查找所有历史运行，不能只查最后一次提交。清理使用 GitHub 的强制取消接口，避免旧运行继续占用托管 runner。取消失败只有在运行已经结束时才视为正常竞争；权限或 API 故障必须使清理检查失败，不能伪装成清理成功。保留关闭后创建的运行、其他来源仓库和非 PR 事件。
+- 关闭或合并 PR 时，清理工作流按来源仓库、来源分支和关闭时间查找所有历史运行，不能只查最后一次提交。清理使用 GitHub 的强制取消接口，避免旧运行继续占用托管 runner。取消失败只有在运行已经结束时才视为正常竞争；权限或 API 故障必须使清理检查失败，不能伪装成清理成功。保留关闭后创建的运行、其他来源仓库、非 PR 事件和清理运行自身。
+- 清理工作流由 `pull_request` 的 `closed` 事件触发，只处理同仓库分支的 PR。GitHub 默认禁止公开仓库运行 `pull_request_target`，除非在 Actions Policies 中放行；2026-12-03 起每次关闭 PR 都因此启动失败。`pull_request` 只给同仓库 PR 可写 token，所以 fork PR 和有合并冲突的 PR（GitHub 不为它们运行 `pull_request` 工作流）不再主动清理，它们的运行会自己跑完。只有确实需要清理 fork PR 时，才为这一个工作流文件放行 `pull_request_target`。
 - Desktop CI 按 PR 编号或分支对运行分组。后续推送会取消同一个 PR 或 `main` 的旧运行，防止连续合入挤占原生 runner。手动运行单独分组。确认主线结果时必须找到覆盖该提交的成功运行。
 - 取消不算验证通过。当前工作流未被取消时，即使测试失败，汇总检查也必须执行并失败；不能在 shell 中把取消结果转换为成功。
 - Windows 的 Core 克隆使用 `--no-checkout`。即使克隆的 HEAD 已经等于固定修订，也必须在没有 Git 索引时检出工作树；否则 Cargo 清单不存在。这个恢复不使用 `--force`，冲突的未跟踪文件会阻止检出。已有索引的工作树如果缺少清单则报错，不静默恢复用户删除的文件。
