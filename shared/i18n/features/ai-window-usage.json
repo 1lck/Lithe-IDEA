@@ -245,6 +245,34 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.usage.cardFirstTokenLine",
+      "description": "Line under the output speed card with the average first-token time and its sample count; {time} is the duration and {samples} the sample count",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "time": "string",
+        "samples": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.cardFirstTokenNone",
+      "description": "Line under the output speed card when no request reports a first-token time",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.cardMessagesLine",
+      "description": "Line under the requests card with the number of messages; {count} is how many",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
       "id": "desktop.aiWindow.usage.cardReasoningSub",
       "description": "Line under the reasoning tokens card; {rate} is their share of the output",
       "platforms": [
@@ -264,6 +292,16 @@
         "failed": "string",
         "cancelled": "string",
         "rate": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.cardToolUsesLine",
+      "description": "Line under the requests card with the number of tool calls; {count} is how many",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
       }
     },
     {
@@ -1094,13 +1132,6 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.usage.toolUsesSub",
-      "description": "Line under the tool calls card: what it counts",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.aiWindow.usage.topSessionsRowTip",
       "description": "Tooltip of a row of the card of sessions",
       "platforms": [
@@ -1194,20 +1225,6 @@
       }
     },
     {
-      "id": "desktop.aiWindow.usage.messages",
-      "description": "Overview card: how many messages the sessions hold over the period",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.aiWindow.usage.messagesSub",
-      "description": "Second line of the messages card: what counts as a message",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.aiWindow.usage.messagesOne",
       "description": "A day's message count in the activity calendar's tooltip, when it is one",
       "platforms": [
@@ -1291,8 +1308,12 @@
       "desktop.aiWindow.usage.breakdownTable": "Table",
       "desktop.aiWindow.usage.cancelled": "Cancelled",
       "desktop.aiWindow.usage.cardCostBasis": "At API prices",
+      "desktop.aiWindow.usage.cardFirstTokenLine": "First token {time} · {samples}",
+      "desktop.aiWindow.usage.cardFirstTokenNone": "First token —",
+      "desktop.aiWindow.usage.cardMessagesLine": "Messages: {count}",
       "desktop.aiWindow.usage.cardReasoningSub": "{rate} of output",
       "desktop.aiWindow.usage.cardRequestsSubCancelled": "{failed} failed · {cancelled} cancelled · {rate} OK",
+      "desktop.aiWindow.usage.cardToolUsesLine": "Tool calls: {count}",
       "desktop.aiWindow.usage.cardUnpriced": "{count} requests have no price",
       "desktop.aiWindow.usage.cardUnpricedOne": "1 request has no price",
       "desktop.aiWindow.usage.columnShare": "Share",
@@ -1401,7 +1422,6 @@
       "desktop.aiWindow.usage.tokensCount": "{count} tokens",
       "desktop.aiWindow.usage.tokensCountOne": "1 token",
       "desktop.aiWindow.usage.toolUses": "Tool calls",
-      "desktop.aiWindow.usage.toolUsesSub": "Asked for by the responses",
       "desktop.aiWindow.usage.topSessionsRowTip": "Show it on the Sessions page",
       "desktop.aiWindow.usage.topSessionsTip": "Sessions ranked by cost; the ones with no price follow, ranked by tokens. Click one to show it on the Sessions page.",
       "desktop.aiWindow.usage.topSessionsTitle": "Costliest sessions",
@@ -1413,8 +1433,6 @@
       "desktop.aiWindow.usage.contextLatest": "Latest {count} requests",
       "desktop.aiWindow.usage.detailContext": "Context",
       "desktop.aiWindow.usage.contextOfWindow": "{tokens} of {window} ({share})",
-      "desktop.aiWindow.usage.messages": "Messages",
-      "desktop.aiWindow.usage.messagesSub": "Your prompts and the agents' replies",
       "desktop.aiWindow.usage.messagesOne": "1 message",
       "desktop.aiWindow.usage.messagesCount": "{count} messages",
       "desktop.aiWindow.usage.columnUncachedInput": "Uncached In",
@@ -1456,8 +1474,12 @@
       "desktop.aiWindow.usage.breakdownTable": "表格",
       "desktop.aiWindow.usage.cancelled": "已取消",
       "desktop.aiWindow.usage.cardCostBasis": "按 API 价格估算",
+      "desktop.aiWindow.usage.cardFirstTokenLine": "首字 {time} · {samples}",
+      "desktop.aiWindow.usage.cardFirstTokenNone": "首字耗时 —",
+      "desktop.aiWindow.usage.cardMessagesLine": "消息 {count}",
       "desktop.aiWindow.usage.cardReasoningSub": "占输出的 {rate}",
       "desktop.aiWindow.usage.cardRequestsSubCancelled": "失败 {failed} · 取消 {cancelled} · 成功率 {rate}",
+      "desktop.aiWindow.usage.cardToolUsesLine": "工具调用 {count}",
       "desktop.aiWindow.usage.cardUnpriced": "{count} 个请求没有价格",
       "desktop.aiWindow.usage.cardUnpricedOne": "1 个请求没有价格",
       "desktop.aiWindow.usage.columnShare": "占比",
@@ -1566,7 +1588,6 @@
       "desktop.aiWindow.usage.tokensCount": "{count} Token",
       "desktop.aiWindow.usage.tokensCountOne": "1 Token",
       "desktop.aiWindow.usage.toolUses": "工具调用",
-      "desktop.aiWindow.usage.toolUsesSub": "模型回复中发起的工具调用",
       "desktop.aiWindow.usage.topSessionsRowTip": "在会话页中显示",
       "desktop.aiWindow.usage.topSessionsTip": "会话按费用从高到低排名，没有价格的会话排在后面，按 Token 排名。点击后在会话页中显示该会话。",
       "desktop.aiWindow.usage.topSessionsTitle": "花费最多的会话",
@@ -1578,8 +1599,6 @@
       "desktop.aiWindow.usage.contextLatest": "最近 {count} 次请求",
       "desktop.aiWindow.usage.detailContext": "上下文占用",
       "desktop.aiWindow.usage.contextOfWindow": "{tokens} / {window}（{share}）",
-      "desktop.aiWindow.usage.messages": "消息",
-      "desktop.aiWindow.usage.messagesSub": "你的提示和 Agent 的回复",
       "desktop.aiWindow.usage.messagesOne": "1 条消息",
       "desktop.aiWindow.usage.messagesCount": "{count} 条消息",
       "desktop.aiWindow.usage.columnUncachedInput": "未缓存输入",
