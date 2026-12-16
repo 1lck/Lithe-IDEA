@@ -233,8 +233,7 @@ func (w *window) groupRow(row listRow, o *overviewModel, columns []groupColumn, 
 		return
 	}
 	button := ui.ButtonBase(row.name).FillWidth().Height(32).Shrink(0).Items(ui.Center).
-		Hover(ui.Look{}.Background(p.card2)).Pressed(ui.Look{}.Background(p.pill)).Focus(w.focusRing()).
-		Tooltip(i18n.Shared(w.lang, "desktop.aiWindow.usage.pickHint"))
+		Hover(ui.Look{}.Background(p.card2)).Pressed(ui.Look{}.Background(p.pill)).Focus(w.focusRing())
 	if u.filter.holds(row.key, o.split) {
 		button = button.Background(p.accentSoft)
 	}
