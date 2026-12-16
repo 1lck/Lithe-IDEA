@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -455,62 +456,85 @@ func TestBranchOrganizationRenameAndDeleteCleanup(t *testing.T) {
 	}
 }
 
+func seedBranchOrgForTest(t *testing.T, prefs *store.Store, root string, favs []string, groupByPrefix bool, now time.Time) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, full := range favs {
+		if loadErr, saveErr := saveBranchOrganizationFavorite(ctx, prefs, root, full, true, now, nextBranchOrgSeq()); loadErr != nil || saveErr != nil {
+			t.Fatalf("seed favorite %q: loadErr=%v saveErr=%v", full, loadErr, saveErr)
+		}
+	}
+	if !groupByPrefix {
+		if loadErr, saveErr := saveBranchOrganizationGroupByPrefix(ctx, prefs, root, false, now, nextBranchOrgSeq()); loadErr != nil || saveErr != nil {
+			t.Fatalf("seed groupByPrefix: loadErr=%v saveErr=%v", loadErr, saveErr)
+		}
+	}
+}
+
 func TestBranchOrganizationPersistenceBoundsAndRecovery(t *testing.T) {
 	prefs, _ := newBranchOrgTestStore(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	// 1. Sequence guard drops out-of-order older save.
+	// 1. Sequence guards drop out-of-order older favorite and groupByPrefix writes.
 	root := filepath.Join(t.TempDir(), "repo")
-	newerSeq := nextBranchOrgSeq()
-	olderSeq := newerSeq - 1
+	olderFavSeq := nextBranchOrgSeq()
+	newerFavSeq := nextBranchOrgSeq()
+	olderGroupSeq := nextBranchOrgSeq()
+	newerGroupSeq := nextBranchOrgSeq()
 	now := time.Unix(2000, 0)
-	if _, saveErr := saveBranchOrganization(ctx, prefs, root, branchOrgPrefs{
-		favorites:     map[string]bool{"refs/heads/newer": true},
-		groupByPrefix: true,
-	}, now, newerSeq); saveErr != nil {
-		t.Fatalf("newer saveBranchOrganization: %v", saveErr)
+	if _, saveErr := saveBranchOrganizationFavorite(ctx, prefs, root, "refs/heads/newer", true, now, newerFavSeq); saveErr != nil {
+		t.Fatalf("newer favorite save: %v", saveErr)
 	}
-	if _, saveErr := saveBranchOrganization(ctx, prefs, root, branchOrgPrefs{
-		favorites:     map[string]bool{"refs/heads/stale": true},
-		groupByPrefix: false,
-	}, now.Add(-time.Second), olderSeq); saveErr != nil {
-		t.Fatalf("older saveBranchOrganization: %v", saveErr)
+	if _, saveErr := saveBranchOrganizationFavorite(ctx, prefs, root, "refs/heads/newer", false, now.Add(-time.Second), olderFavSeq); saveErr != nil {
+		t.Fatalf("older favorite save: %v", saveErr)
+	}
+	if _, saveErr := saveBranchOrganizationGroupByPrefix(ctx, prefs, root, false, now, newerGroupSeq); saveErr != nil {
+		t.Fatalf("newer groupByPrefix save: %v", saveErr)
+	}
+	if _, saveErr := saveBranchOrganizationGroupByPrefix(ctx, prefs, root, true, now.Add(-time.Second), olderGroupSeq); saveErr != nil {
+		t.Fatalf("older groupByPrefix save: %v", saveErr)
 	}
 	loaded, err := loadBranchOrganization(prefs, root)
 	if err != nil {
 		t.Fatalf("loadBranchOrganization: %v", err)
 	}
-	if !loaded.favorites["refs/heads/newer"] || loaded.favorites["refs/heads/stale"] || !loaded.groupByPrefix {
+	if !loaded.favorites["refs/heads/newer"] || loaded.groupByPrefix {
 		t.Fatalf("stale sequence overwrote newer state: %+v", loaded)
 	}
 
-	// 2. Per-repository favorite limit and repository count cap prune deterministically.
-	manyFavs := make(map[string]bool, branchOrgMaxFavoritesPerRepo+5)
-	for i := 0; i < branchOrgMaxFavoritesPerRepo+5; i++ {
-		manyFavs["refs/heads/branch-"+strconv.Itoa(i)] = true
+	// 2. Per-repository favorite limit rejects exceeding entries and repository count cap prunes oldest entries.
+	atLimit := make([]string, branchOrgMaxFavoritesPerRepo)
+	for i := 0; i < branchOrgMaxFavoritesPerRepo; i++ {
+		atLimit[i] = "refs/heads/branch-" + strconv.Itoa(i)
 	}
-	if _, saveErr := saveBranchOrganization(ctx, prefs, root, branchOrgPrefs{
-		favorites:     manyFavs,
-		groupByPrefix: true,
-	}, now.Add(time.Second), nextBranchOrgSeq()); saveErr != nil {
-		t.Fatalf("save manyFavs: %v", saveErr)
+	seedAll := map[string]savedBranchOrganization{
+		root: {Favorites: atLimit, UpdatedAt: now.Add(time.Second)},
+	}
+	for i := 0; i < branchOrgMaxRepos-1; i++ {
+		repo := filepath.Join(t.TempDir(), "repo-"+strconv.Itoa(i))
+		grouped := false
+		seedAll[repo] = savedBranchOrganization{GroupByPrefix: &grouped, UpdatedAt: now.Add(time.Duration(i+10) * time.Second)}
+	}
+	if err := prefs.Save(branchOrgFile, seedAll); err != nil {
+		t.Fatalf("seed bounds file: %v", err)
+	}
+	if _, saveErr := saveBranchOrganizationFavorite(ctx, prefs, root, "refs/heads/branch-overflow", true, now.Add(2*time.Second), nextBranchOrgSeq()); saveErr != nil {
+		t.Fatalf("overflow saveBranchOrganizationFavorite: %v", saveErr)
 	}
 	capped, err := loadBranchOrganization(prefs, root)
 	if err != nil {
 		t.Fatalf("load capped favorites: %v", err)
 	}
-	if len(capped.favorites) != branchOrgMaxFavoritesPerRepo {
-		t.Fatalf("favorites len = %d, want %d", len(capped.favorites), branchOrgMaxFavoritesPerRepo)
+	if len(capped.favorites) != branchOrgMaxFavoritesPerRepo || capped.favorites["refs/heads/branch-overflow"] {
+		t.Fatalf("favorites len = %d overflow=%v, want %d without overflow", len(capped.favorites), capped.favorites["refs/heads/branch-overflow"], branchOrgMaxFavoritesPerRepo)
 	}
 
-	for i := 0; i < branchOrgMaxRepos+4; i++ {
-		repo := filepath.Join(t.TempDir(), "repo-"+strconv.Itoa(i))
-		if _, saveErr := saveBranchOrganization(ctx, prefs, repo, branchOrgPrefs{
-			favorites:     map[string]bool{"refs/heads/main": true},
-			groupByPrefix: true,
-		}, now.Add(time.Duration(i+10)*time.Second), nextBranchOrgSeq()); saveErr != nil {
-			t.Fatalf("save repo %d: %v", i, saveErr)
+	for i := 0; i < 4; i++ {
+		repo := filepath.Join(t.TempDir(), "extra-repo-"+strconv.Itoa(i))
+		if _, saveErr := saveBranchOrganizationGroupByPrefix(ctx, prefs, repo, false, now.Add(time.Duration(branchOrgMaxRepos+i+20)*time.Second), nextBranchOrgSeq()); saveErr != nil {
+			t.Fatalf("save extra repo %d: %v", i, saveErr)
 		}
 	}
 	var stored map[string]savedBranchOrganization
@@ -568,20 +592,52 @@ func (k failingGitRefsKernel) GitReferences(ctx context.Context, root string) (c
 	return core.GitReferences{}, errors.New("simulated git references failure")
 }
 
+type gatedGitRefsKernel struct {
+	Kernel
+	mu      sync.Mutex
+	started chan struct{}
+	release chan struct{}
+	failErr error
+}
+
+func (k *gatedGitRefsKernel) arm(started, release chan struct{}, failErr error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.started = started
+	k.release = release
+	k.failErr = failErr
+}
+
+func (k *gatedGitRefsKernel) GitReferences(ctx context.Context, root string) (core.GitReferences, error) {
+	k.mu.Lock()
+	started, release, failErr := k.started, k.release, k.failErr
+	k.mu.Unlock()
+	if started != nil {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+	}
+	if release != nil {
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return core.GitReferences{}, ctx.Err()
+		}
+	}
+	if failErr != nil {
+		return core.GitReferences{}, failErr
+	}
+	return k.Kernel.GitReferences(ctx, root)
+}
+
 func TestBranchOrganizationPreservesDiskFavoritesAcrossEarlyToggleAndGitFailure(t *testing.T) {
 	dir := branchOrganizationTestRepo(t)
 	prefs, _ := newBranchOrgTestStore(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 	now := time.Unix(3000, 0)
 
 	// Pre-seed disk favorites before opening the project.
-	if _, saveErr := saveBranchOrganization(ctx, prefs, dir, branchOrgPrefs{
-		favorites:     map[string]bool{"refs/heads/gamma": true},
-		groupByPrefix: true,
-	}, now, nextBranchOrgSeq()); saveErr != nil {
-		t.Fatalf("seed saveBranchOrganization: %v", saveErr)
-	}
+	seedBranchOrgForTest(t, prefs, dir, []string{"refs/heads/gamma"}, true, now)
 
 	// Part A: When GitReferences fails on initial log load, disk branch-organization prefs still populate
 	// and toggling Group by Prefix preserves disk favorites instead of wiping them with defaultBranchOrgPrefs.
@@ -610,12 +666,7 @@ func TestBranchOrganizationPreservesDiskFavoritesAcrossEarlyToggleAndGitFailure(
 	// Part B: Toggling Group by Prefix before initial background load completes neither wipes disk
 	// favorites nor prevents the landing load from populating favorites into memory.
 	prefs2, _ := newBranchOrgTestStore(t)
-	if _, saveErr := saveBranchOrganization(ctx, prefs2, dir, branchOrgPrefs{
-		favorites:     map[string]bool{"refs/heads/gamma": true},
-		groupByPrefix: true,
-	}, now, nextBranchOrgSeq()); saveErr != nil {
-		t.Fatalf("seed prefs2: %v", saveErr)
-	}
+	seedBranchOrgForTest(t, prefs2, dir, []string{"refs/heads/gamma"}, true, now)
 	h2 := newHarnessWithOptions(t, Options{
 		Kernel:    gitKernel{core.NewClient()},
 		Store:     prefs2,
@@ -641,6 +692,72 @@ func TestBranchOrganizationPreservesDiskFavoritesAcrossEarlyToggleAndGitFailure(
 	reloaded, err := loadBranchOrganization(prefs2, dir)
 	if err != nil || !reloaded.favorites["refs/heads/gamma"] || reloaded.groupByPrefix {
 		t.Fatalf("early toggle overwrote disk prefs: err=%v reloaded=%+v", err, reloaded)
+	}
+
+	// Part C: Concurrent favorite change while loadLogWithReferenceFailure is in-flight reprojects the
+	// newly landed refs (instead of stale/empty refs before load) and failed loads never resurrect stale sections.
+	prefs3, _ := newBranchOrgTestStore(t)
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	})
+	gated := &gatedGitRefsKernel{Kernel: gitKernel{core.NewClient()}}
+	h3 := newHarnessWithOptions(t, Options{
+		Kernel:    gated,
+		Store:     prefs3,
+		Languages: []string{"en-US"},
+	})
+	h3.open(dir)
+	p3 := h3.app.project
+	gated.arm(started, release, nil)
+	h3.app.layout.gitTab = gitTabLog
+	h3.app.loadLog(p3)
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for in-flight GitReferences")
+	}
+	h3.app.toggleBranchFavorite(p3, dir, core.GitReference{FullName: "refs/heads/zebra/task-2", ShortName: "zebra/task-2", Kind: "local"}, surfaceContextMenu)
+	close(release)
+	h3.await("in-flight log load finishes with newly landed refs reprojected", func() bool {
+		if p3.log.loading || p3.log.err != nil {
+			return false
+		}
+		nodes := p3.log.sections[0].nodes
+		zIdx, gIdx := nodeIndex(nodes, "zebra"), nodeIndex(nodes, "gamma")
+		return zIdx >= 0 && gIdx >= 0 && zIdx < gIdx
+	})
+
+	// Failed subsequent reload after in-flight favorite change leaves sections cleared, not resurrected.
+	failStarted := make(chan struct{}, 1)
+	failRelease := make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-failRelease:
+		default:
+			close(failRelease)
+		}
+	})
+	gated.arm(failStarted, failRelease, errors.New("reload failed"))
+	h3.app.loadLog(p3)
+	select {
+	case <-failStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for gated reload GitReferences")
+	}
+	h3.app.toggleBranchFavorite(p3, dir, core.GitReference{FullName: "refs/heads/gamma", ShortName: "gamma", Kind: "local"}, surfaceContextMenu)
+	close(failRelease)
+	h3.await("failed reload settles without stale sections", func() bool {
+		return !p3.log.loading && p3.log.err != nil
+	})
+	h3.settle()
+	if len(p3.log.sections[0].refs) != 0 || len(p3.log.sections[0].nodes) != 0 {
+		t.Fatalf("failed reload resurrected stale sections: %+v", p3.log.sections[0])
 	}
 }
 

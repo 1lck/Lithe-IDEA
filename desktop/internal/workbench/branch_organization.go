@@ -81,7 +81,6 @@ type branchOrgRefKey struct {
 var (
 	branchOrgMu           sync.Mutex
 	branchOrgSeq          uint64
-	branchOrgWritten      = map[branchOrgKey]uint64{}
 	branchOrgGroupWritten = map[branchOrgKey]uint64{}
 	branchOrgRefWritten   = map[branchOrgRefKey]uint64{}
 )
@@ -384,14 +383,14 @@ func (a *App) reprojectBranchOrganization(p *project, root string) {
 				a.backgroundFailed("branch_organization_project", err)
 				return
 			}
-			if hasBranch && a.branch.loaded && a.branch.gen == branchGen && branchOrgRepoKey(p, a.branchRoot(p)) == orgKey {
+			if hasBranch && a.branch.loaded && a.branch.err == nil && a.branch.gen == branchGen && branchOrgRepoKey(p, a.branchRoot(p)) == orgKey {
 				a.branch.sections = branchSections
 			}
-			if hasLog && p.log.started && !p.log.loading && p.log.gen == logGen && branchOrgRepoKey(p, p.logRepositoryRoot()) == orgKey {
+			if hasLog && p.log.started && !p.log.loading && p.log.err == nil && p.log.gen == logGen && branchOrgRepoKey(p, p.logRepositoryRoot()) == orgKey {
 				p.log.sections = logSections
 			}
 			if nestedID != "" && p.nested.refGen == nestedRefGen {
-				if nr, ok := p.nested.references[nestedID]; ok {
+				if nr, ok := p.nested.references[nestedID]; ok && nr.err == nil {
 					nr.sections = nestedSections
 					p.nested.references[nestedID] = nr
 				}
@@ -476,57 +475,19 @@ func loadBranchOrganization(prefs *store.Store, orgKey string) (branchOrgPrefs, 
 	return out, unread
 }
 
-func saveBranchOrganization(ctx context.Context, prefs *store.Store, orgKey string, state branchOrgPrefs, now time.Time, seq uint64) (loadErr, saveErr error) {
-	if prefs == nil || orgKey == "" {
-		return nil, nil
-	}
-	key := branchOrgKey{dir: prefs.Dir(), root: orgKey}
-	branchOrgMu.Lock()
-	stale := seq < branchOrgWritten[key]
-	branchOrgMu.Unlock()
-	if stale {
-		return nil, nil
-	}
-	return updateBranchOrganizationFile(ctx, prefs, true, func(all map[string]savedBranchOrganization, _ bool) bool {
-		if seq < branchOrgWritten[key] {
-			return false
-		}
-		favs := sortedFavoriteSlice(state.favorites)
-		if len(favs) == 0 && state.groupByPrefix {
-			delete(all, orgKey)
-		} else {
-			entry := savedBranchOrganization{
-				Favorites: favs,
-				UpdatedAt: now,
-			}
-			if !state.groupByPrefix {
-				grouped := false
-				entry.GroupByPrefix = &grouped
-			}
-			all[orgKey] = entry
-		}
-		branchOrgWritten[key] = seq
-		if seq > branchOrgGroupWritten[key] {
-			branchOrgGroupWritten[key] = seq
-		}
-		return true
-	})
-}
-
 func saveBranchOrganizationFavorite(ctx context.Context, prefs *store.Store, orgKey, fullName string, favorite bool, now time.Time, seq uint64) (loadErr, saveErr error) {
 	if prefs == nil || orgKey == "" || fullName == "" {
 		return nil, nil
 	}
-	repoKey := branchOrgKey{dir: prefs.Dir(), root: orgKey}
 	refKey := branchOrgRefKey{dir: prefs.Dir(), root: orgKey, fullName: fullName}
 	branchOrgMu.Lock()
-	stale := seq < branchOrgRefWritten[refKey] || seq < branchOrgWritten[repoKey]
+	stale := seq < branchOrgRefWritten[refKey]
 	branchOrgMu.Unlock()
 	if stale {
 		return nil, nil
 	}
 	return updateBranchOrganizationFile(ctx, prefs, true, func(all map[string]savedBranchOrganization, _ bool) bool {
-		if seq < branchOrgRefWritten[refKey] || seq < branchOrgWritten[repoKey] {
+		if seq < branchOrgRefWritten[refKey] {
 			return false
 		}
 		entry := all[orgKey]
@@ -564,13 +525,13 @@ func saveBranchOrganizationGroupByPrefix(ctx context.Context, prefs *store.Store
 	}
 	key := branchOrgKey{dir: prefs.Dir(), root: orgKey}
 	branchOrgMu.Lock()
-	stale := seq < branchOrgGroupWritten[key] || seq < branchOrgWritten[key]
+	stale := seq < branchOrgGroupWritten[key]
 	branchOrgMu.Unlock()
 	if stale {
 		return nil, nil
 	}
 	return updateBranchOrganizationFile(ctx, prefs, true, func(all map[string]savedBranchOrganization, _ bool) bool {
-		if seq < branchOrgGroupWritten[key] || seq < branchOrgWritten[key] {
+		if seq < branchOrgGroupWritten[key] {
 			return false
 		}
 		entry := all[orgKey]

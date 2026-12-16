@@ -3,7 +3,6 @@
 package workbench
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -17,17 +16,10 @@ func TestVisualBranchOrganization(t *testing.T) {
 		t.Run(look.theme+"-"+look.language, func(t *testing.T) {
 			h, session, shot := ellipsisVisual(t, gitKernel{core.NewClient()}, look.theme, look.language, "branch-organization")
 			dir := branchOrganizationTestRepo(t)
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			if loadErr, saveErr := saveBranchOrganization(ctx, h.app.store, dir, branchOrgPrefs{
-				favorites: map[string]bool{
-					"refs/heads/zebra/task-2": true,
-					"refs/tags/release/v2.0":  true,
-				},
-				groupByPrefix: true,
-			}, h.app.now(), nextBranchOrgSeq()); loadErr != nil || saveErr != nil {
-				t.Fatalf("saveBranchOrganization: loadErr=%v saveErr=%v", loadErr, saveErr)
-			}
+			seedBranchOrgForTest(t, h.app.store, dir, []string{
+				"refs/heads/zebra/task-2",
+				"refs/tags/release/v2.0",
+			}, true, h.app.now())
 
 			if err := h.driver.Resize(1280, 900); err != nil {
 				t.Fatal(err)

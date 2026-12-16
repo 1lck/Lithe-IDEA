@@ -346,14 +346,15 @@ func (a *App) loadLogWithReferenceFailure(p *project, referenceFailure core.Erro
 			}
 			l.stopGitLogRead()
 			l.loading = false
-			a.applyLoadedBranchOrganization(p, orgRoot, org, orgErr, orgPlan)
 			if err != nil {
 				// Once the walked repository cannot be read, the references shown before are not its own.
 				l.err = err
 				l.refs, l.sections, l.current = core.GitReferences{}, [3]logSection{}, ""
+				a.applyLoadedBranchOrganization(p, orgRoot, org, orgErr, orgPlan)
 				return false
 			}
 			l.refs, l.sections, l.current = refs, sections, current
+			a.applyLoadedBranchOrganization(p, orgRoot, org, orgErr, orgPlan)
 			if reference == "" && l.reference != "" {
 				l.reference, l.referenceLabel = "", ""
 				const message = "The selected Git reference no longer exists. Reloaded all references."

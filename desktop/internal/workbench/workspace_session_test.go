@@ -530,13 +530,7 @@ func TestWorkspaceSessionLeavesInstalledPackageUnchanged(t *testing.T) {
 	if branchErr != nil {
 		t.Fatalf("writeBranchContext: %v", branchErr)
 	}
-	_, orgSaveErr := saveBranchOrganization(ctx, prefs, branchOrgRepoKey(nil, alpha), branchOrgPrefs{
-		favorites:     map[string]bool{"refs/heads/main": true},
-		groupByPrefix: false,
-	}, time.Unix(1, 0), nextBranchOrgSeq())
-	if orgSaveErr != nil {
-		t.Fatalf("saveBranchOrganization: %v", orgSaveErr)
-	}
+	seedBranchOrgForTest(t, prefs, branchOrgRepoKey(nil, alpha), []string{"refs/heads/main"}, false, time.Unix(1, 0))
 	if _, err := os.Stat(prefs.Path(workspaceSessionFile)); err != nil {
 		t.Fatal(err)
 	}
