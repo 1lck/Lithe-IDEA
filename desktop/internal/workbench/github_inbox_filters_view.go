@@ -111,6 +111,12 @@ func (a *App) drawInboxFilters(s *githubInboxState, lang i18n.Language, count in
 			}
 		}
 		ui.Spacer()
+		if !s.open && (count > 0 || s.filter.kind != "") {
+			ui.Part("clear")
+			if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.inbox.clear"), icons.X, false, false); hit {
+				s.setFilter(githubInboxFilter{})
+			}
+		}
 		ui.Part("search")
 		if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.inbox.search"), icons.Search, false, false); hit {
 			s.searching, s.focusSearch = true, true
@@ -150,8 +156,10 @@ func drawInboxPopover(s *githubInboxState, lang i18n.Language) {
 		ui.Part("author")
 		ui.Combobox(&f.author, s.authors, func(name string) string { return "@" + name }, i18n.Shared(lang, "desktop.github.inbox.author")).
 			Placeholder(i18n.Shared(lang, "desktop.github.inbox.authorList")).Empty(i18n.Shared(lang, "desktop.github.inbox.noAuthor")).Clearable().FillWidth()
-		ui.Part("repository")
-		ui.Combobox(&f.repo, s.repositories, nil, i18n.Shared(lang, "desktop.github.inbox.repositories")).Clearable().FillWidth()
+		if s.open {
+			ui.Part("repository")
+			ui.Combobox(&f.repo, s.repositories, nil, i18n.Shared(lang, "desktop.github.inbox.repositories")).Clearable().FillWidth()
+		}
 		ui.Part("review")
 		ui.Select(&f.review, githubInboxReviews, func(value string) string {
 			if value == "" {

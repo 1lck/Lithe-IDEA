@@ -215,7 +215,9 @@ func (a *App) refreshGitHubAccountPanels() {
 		tab.closeIssueTabs()
 		tab.resetGitHubInbox()
 		tab.refreshGitHubInbox(tab.project)
-		if pr.open && pr.repo != nil && tab.project != nil && pr.owner == tab.project {
+		if pr.repo != nil && tab.project != nil && pr.owner == tab.project {
+			pr.resetList()
+			pr.err = ""
 			tab.loadPullRequests(tab.project)
 		}
 	}
@@ -360,10 +362,7 @@ func (a *App) signOutGitHub() {
 	g.issueSession++
 	g.token, g.login, g.connected, g.err = "", "", false, ""
 	g.mu.Unlock()
-	for _, tab := range a.sessions.list {
-		tab.closeIssueTabs()
-		tab.resetGitHubInbox()
-	}
+	a.refreshGitHubAccountPanels()
 	a.background(nil, githubAccountTimeout, func(ctx context.Context) func(*App) {
 		err := secrets.Delete(ctx, githubCredentialPlugin, githubCredentialKey)
 		return func(a *App) {

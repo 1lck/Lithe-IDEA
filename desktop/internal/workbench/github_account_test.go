@@ -305,9 +305,15 @@ func TestGitHubRestoreRefreshesOpenPullRequests(t *testing.T) {
 	a.openPullRequests(a.project)
 	h.await("signed-out PR panel", func() bool { return a.pullRequests.loaded && a.pullRequests.err != "" })
 	a.loadGitHubAccount()
-	h.await("restored PR list", func() bool { return len(a.pullRequests.items) != 0 })
-	if a.pullRequests.err != "" || len(client.requests("listPullRequests")) != 1 {
+	h.await("restored repository list", func() bool { return len(a.pullRequests.repositoryList.rows) != 0 })
+	if a.pullRequests.err != "" || len(client.requests("listRepositoryInbox")) != 1 || len(client.requests("listPullRequests")) != 0 {
 		t.Fatal("expected one successful PR list request after account restoration")
+	}
+	a.signOutGitHub()
+	h.settleChain()
+	if len(a.pullRequests.repositoryList.rows) != 0 || h.shows("Restore editor tabs") ||
+		!h.showsWrapped(i18n.Shared(a.language(), "desktop.github.signInFirst")) {
+		t.Fatal("sign out retained the private repository list or lost the login prompt")
 	}
 }
 

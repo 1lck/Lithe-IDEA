@@ -38,6 +38,7 @@ type pullRequestState struct {
 	repo                 *core.GitHubRepo
 	repositories         githubRepositories
 	inbox                githubInboxState
+	repositoryList       githubInboxState
 	restoring            bool
 	repositoryWrite      <-chan struct{}
 	repositoryForm       *githubRepositoryForm
@@ -131,9 +132,8 @@ func (a *App) submitPullRequestReview(p *project, pr *pullRequestTab, event stri
 		_, err := client.Do(ctx, core.GitHubRequest{Operation: "createPullRequestReview", Repository: &repo, PullNumber: number, Event: event, Body: &body}, token)
 		a.githubOperationFailedIn(ctx, "github_pull_request_review", err)
 		return func(a *App) {
-			if err == nil && a.githubInboxVisible(p) {
-				a.pullRequests.inbox.stop()
-				a.refreshGitHubInbox(p)
+			if err == nil && token == a.githubToken() && (a.pullRequests.filter == "open" || a.pullRequests.inbox.open) {
+				a.refreshGitHubAfterChange(p, repo)
 			}
 			if !pr.open || pr.detailGen != gen {
 				return
@@ -239,6 +239,7 @@ func (a *App) resolvePullRequestRepository(p *project) {
 			if !pr.open || pr.gen != gen {
 				return
 			}
+			pr.listCancel = nil
 			defer a.refreshGitHubInbox(p)
 			if err != nil {
 				pr.err = i18n.Shared(a.language(), "desktop.github.repository.noOrigin")
@@ -265,17 +266,23 @@ func (a *App) closePullRequests() {
 	pr.resetList()
 }
 
-// Hiding keeps the selected number and create draft. A repository change
-// also clears the selection, but never disposes editor tabs.
-func (pr *pullRequestState) resetList() {
+func (pr *pullRequestState) cancelList() {
 	pr.gen++
 	if pr.listCancel != nil {
 		pr.listCancel()
+		pr.listCancel = nil
 	}
+}
+
+// Hiding keeps the selected number and create draft. A repository change
+// also clears the selection, but never disposes editor tabs.
+func (pr *pullRequestState) resetList() {
+	pr.cancelList()
+	pr.repositoryList = githubInboxState{}
 	pr.listSelectionPending = false
 	pr.items, pr.listIDs, pr.rowIDs, pr.listIndices = nil, nil, nil, nil
 	pr.listNextID, pr.list = 0, ui.ListState{}
-	pr.loaded, pr.listCancel = false, nil
+	pr.loaded = false
 }
 
 func (a *App) refreshPullRequests(p *project) {
@@ -285,7 +292,8 @@ func (a *App) refreshPullRequests(p *project) {
 		return
 	}
 	for _, tab := range p.pullRequestTabs.list {
-		if tab.issue != nil && tab.open && tab.root == pr.root {
+		if tab.issue != nil && tab.open && tab.root == pr.root && tab.repo != nil &&
+			(pr.inbox.open || (pr.repo != nil && sameGitHubRepository(*tab.repo, *pr.repo))) {
 			a.loadIssuePage(p, tab, 1)
 		}
 	}
@@ -301,39 +309,64 @@ func (a *App) refreshPullRequests(p *project) {
 	}
 }
 
+func (a *App) refreshGitHubAfterChange(p *project, repo core.GitHubRepo) {
+	pr := &a.pullRequests
+	if a.githubInboxVisible(p) {
+		if pr.repo != nil && sameGitHubRepository(*pr.repo, repo) {
+			// Reload the repository only on return from the bell.
+			pr.loaded = false
+		}
+		pr.inbox.stop()
+		a.refreshGitHubInbox(p)
+	} else if pr.repo != nil && sameGitHubRepository(*pr.repo, repo) {
+		a.loadPullRequests(p)
+	}
+}
+
 // setPullRequestFilter changes the list shown and reads it again.
 func (a *App) setPullRequestFilter(p *project, filter string) {
 	pr := &a.pullRequests
 	if pr.filter == filter {
 		return
 	}
+	pr.resetList()
 	pr.filter = filter
-	pr.list = ui.ListState{}
 	a.loadPullRequests(p)
 }
 
-// loadPullRequests sends the selected state filter directly to Core.
+// The repository and PR history share one request owner. Only the bell polls.
 func (a *App) loadPullRequests(p *project) {
 	pr := &a.pullRequests
-	if !pr.open || pr.owner != p || pr.repo == nil {
+	if !pr.open || pr.owner != p || pr.repo == nil || pr.inbox.open {
 		return
-	}
-	pr.gen++
-	gen := pr.gen
-	if pr.listCancel != nil {
-		pr.listCancel()
-		pr.listCancel = nil
 	}
 	client := a.githubAPI()
 	token := a.githubToken()
 	if client == nil || token == "" {
 		pr.err = i18n.Shared(a.language(), "desktop.github.signInFirst")
-		pr.loaded, pr.items = true, nil
+		pr.resetList()
+		pr.loaded = true
 		a.operationRejected("github_pull_requests", "not_signed_in")
 		return
 	}
+	pr.cancelList()
+	gen := pr.gen
 	pr.err, pr.loaded = "", false
 	repo, filter := *pr.repo, pr.filter
+	if filter == "open" {
+		pr.listCancel = a.background(p, githubReadTimeout, func(ctx context.Context) func(*App) {
+			result := readGitHubRepositoryInbox(ctx, client, token, repo)
+			a.githubOperationFailedIn(ctx, "github_inbox", result.err)
+			return func(a *App) {
+				if pr.gen != gen || !pr.open || token != a.githubToken() {
+					return
+				}
+				pr.loaded, pr.listCancel = true, nil
+				pr.repositoryList.apply([]githubInboxResult{result})
+			}
+		})
+		return
+	}
 	previousIDs, nextID := pr.listIDs, pr.listNextID
 	pr.listCancel = a.background(p, githubReadTimeout, func(ctx context.Context) func(*App) {
 		raw, err := client.Do(ctx, core.GitHubRequest{Operation: "listPullRequests", Repository: &repo, State: filter}, token)
@@ -348,10 +381,10 @@ func (a *App) loadPullRequests(p *project) {
 		}
 		a.githubOperationFailedIn(ctx, "github_pull_requests", err)
 		return func(a *App) {
-			if pr.gen != gen || !pr.open {
+			if pr.gen != gen || !pr.open || token != a.githubToken() {
 				return
 			}
-			pr.loaded = true
+			pr.loaded, pr.listCancel = true, nil
 			if err != nil {
 				pr.err = i18n.Shared(a.language(), "desktop.github.repository.listFailed")
 				pr.items = nil
@@ -598,9 +631,8 @@ func (a *App) mergePullRequest(p *project, pr *pullRequestTab) {
 				return
 			}
 			a.notifySuccess(i18n.SharedFormat(a.language(), "desktop.github.merge.success", map[string]string{"number": strconv.FormatUint(number, 10)}))
-			sidebar := &a.pullRequests
-			if sidebar.open && sidebar.owner == p && sidebar.root == pr.root && sidebar.repo != nil && sameGitHubRepository(*sidebar.repo, repo) {
-				a.loadPullRequests(p)
+			if a.pullRequests.root == pr.root && token == a.githubToken() {
+				a.refreshGitHubAfterChange(p, repo)
 			}
 			if pr.open {
 				a.loadPullRequestDetail(p, pr)

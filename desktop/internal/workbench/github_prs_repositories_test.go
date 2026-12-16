@@ -37,7 +37,7 @@ func TestGitHubSignedOutDoesNotShowEmptyPullRequests(t *testing.T) {
 	a.loadPullRequests(a.project)
 	a.invalidator.Invalidate()
 	h.settleChain()
-	empty := i18n.Shared(a.language(), "desktop.github.noPullRequests")
+	empty := i18n.Shared(a.language(), "desktop.github.inbox.empty")
 	if !h.showsWrapped(i18n.Shared(a.language(), "desktop.github.signInFirst")) || h.showsWrapped(empty) {
 		t.Fatal("signed-out sidebar must show the login prompt without the empty result message")
 	}
