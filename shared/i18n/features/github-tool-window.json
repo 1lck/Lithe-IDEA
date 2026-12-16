@@ -182,6 +182,7 @@
       ],
       "parameters": {
         "number": "string",
+        "repository": "string",
         "title": "string"
       }
     },
@@ -295,7 +296,7 @@
       "desktop.github.merge.confirm": "Confirm Merge",
       "desktop.github.merge.success": "Pull request #{number} merged.",
       "desktop.github.state.merged": "Merged",
-      "desktop.github.editorTab.title": "PR #{number} · {title}",
+      "desktop.github.editorTab.title": "PR #{number} · {repository} · {title}",
       "desktop.github.create.title": "New Pull Request",
       "desktop.github.create.base": "Base branch",
       "desktop.github.status.ready": "No conflicts with the base branch",
@@ -333,7 +334,7 @@
       "desktop.github.merge.confirm": "确认合并",
       "desktop.github.merge.success": "Pull Request #{number} 已合并。",
       "desktop.github.state.merged": "已合并",
-      "desktop.github.editorTab.title": "PR #{number} · {title}",
+      "desktop.github.editorTab.title": "PR #{number} · {repository} · {title}",
       "desktop.github.create.title": "新建 Pull Request",
       "desktop.github.create.base": "目标分支",
       "desktop.github.status.ready": "与目标分支没有冲突",

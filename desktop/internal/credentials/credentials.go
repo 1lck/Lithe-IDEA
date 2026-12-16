@@ -146,12 +146,27 @@ func run[T any](ctx context.Context, call func() (T, error)) (T, error) {
 // Get returns a plugin's secret. It reads only the Viva client's store: what an older
 // client stored arrives only through ImportLegacy.
 func (s *Store) Get(ctx context.Context, pluginID, key string) (string, bool, error) {
+	return s.get(ctx, pluginID, key, s.backend.Get)
+}
+
+// GetNoUI restores a saved credential without requesting Keychain authorization.
+// Never retry a failed silent read with an interactive one.
+func (s *Store) GetNoUI(ctx context.Context, pluginID, key string) (string, bool, error) {
+	if b, ok := s.backend.(interface {
+		GetNoUI(service, account string) (string, error)
+	}); ok {
+		return s.get(ctx, pluginID, key, b.GetNoUI)
+	}
+	return s.Get(ctx, pluginID, key)
+}
+
+func (s *Store) get(ctx context.Context, pluginID, key string, read func(string, string) (string, error)) (string, bool, error) {
 	if err := validate(pluginID, key); err != nil {
 		return "", false, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	secret, err := run(ctx, func() (string, error) { return s.backend.Get(Service(pluginID), key) })
+	secret, err := run(ctx, func() (string, error) { return read(Service(pluginID), key) })
 	switch {
 	case err == nil:
 		return secret, true, nil

@@ -203,6 +203,13 @@
       ]
     },
     {
+      "id": "desktop.contextMenu.showChangeMarkers",
+      "description": "Editor gutter context menu: toggle whether version control change markers are shown in plugin VCS working copies",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.contextMenu.findInSelectedScope",
       "description": "Project tree batch context menu: open Find in Files scoped to the selected files and directories",
       "platforms": [
@@ -437,6 +444,7 @@
       "desktop.contextMenu.checkoutRevision": "Checkout Revision",
       "desktop.contextMenu.editHistory": "Edit History",
       "desktop.contextMenu.showLineNumbers": "Show Line Numbers",
+      "desktop.contextMenu.showChangeMarkers": "Show Change Markers",
       "desktop.contextMenu.findInSelectedScope": "Find in Selected Scope…",
       "desktop.contextMenu.commitFile": "Commit 1 File…",
       "desktop.contextMenu.commitFiles": "Commit {count} Files…",
@@ -492,6 +500,7 @@
       "desktop.contextMenu.checkoutRevision": "检出修订",
       "desktop.contextMenu.editHistory": "编辑历史",
       "desktop.contextMenu.showLineNumbers": "显示行号",
+      "desktop.contextMenu.showChangeMarkers": "显示变更标记",
       "desktop.contextMenu.findInSelectedScope": "在所选范围中查找…",
       "desktop.contextMenu.commitFile": "提交 1 个文件…",
       "desktop.contextMenu.commitFiles": "提交 {count} 个文件…",

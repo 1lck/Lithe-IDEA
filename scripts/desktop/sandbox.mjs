@@ -250,15 +250,26 @@ class Sandbox {
         }
     }
 
-    // appLog is the log of the session started by the last start(), or '' before it exists.
-    appLog() {
+    // sessionLog reads file from the session started by the last start(), or '' before it exists.
+    sessionLog(file = 'app.log') {
         const session = this.sessions().filter((name) => !this.sessionsBefore.has(name)).at(-1);
         if (!session) return '';
         try {
-            return fs.readFileSync(path.join(this.sessionsDir(), session, 'app.log'), 'utf8');
+            return fs.readFileSync(path.join(this.sessionsDir(), session, file), 'utf8');
         } catch {
             return '';
         }
+    }
+
+    // appLog is the app channel log of the session started by the last start(), or '' before it exists.
+    appLog() {
+        return this.sessionLog('app.log');
+    }
+
+    // marketplaceLogs combines the app and plugins channel logs, because failures are recorded on
+    // app.log while plugins.marketplace.load.finished is written on plugins.log.
+    marketplaceLogs() {
+        return [this.appLog(), this.sessionLog('plugins.log')].filter(Boolean).join('\n');
     }
 
     requests() {
@@ -417,7 +428,7 @@ async function marketplace(sandbox, report, mode) {
     sandbox.start();
     await waitFor('the session log', OPEN_DEADLINE_MS, () => sandbox.appLog());
     const before = sandbox.requests().length;
-    const view = (from) => ({ log: sandbox.appLog(), entries: sandbox.requests().slice(from) });
+    const view = (from) => ({ log: sandbox.marketplaceLogs(), entries: sandbox.requests().slice(from) });
     // A broken request that the program never reports must not pass as a load either.
     const waitForOutcome = async (from, what) => {
         try {
@@ -456,7 +467,7 @@ async function marketplace(sandbox, report, mode) {
         if (!loaded.loaded) throw new Error(loaded.failed);
         await sleep(3_000);
         if (!sandbox.alive()) throw new Error(`the program exited: ${JSON.stringify(await sandbox.exited)}`);
-        const failed = problems(sandbox.appLog()).filter((line) => MARKETPLACE_OPERATION.test(line));
+        const failed = problems(sandbox.marketplaceLogs()).filter((line) => MARKETPLACE_OPERATION.test(line));
         if (failed.length > 0) throw new Error(failed.join('\n'));
         return summarize(loaded.loaded);
     });
@@ -599,7 +610,7 @@ async function net(options) {
 
 // Everything a scenario decides is a function of what the program wrote and what the network
 // did, so sandbox.test.mjs runs the same code against fixtures instead of a packaged preview.
-export { marketplaceOutcome, mentions, openDirectory, openedAt, parse, problems, sameProject };
+export { Sandbox, marketplaceOutcome, mentions, openDirectory, openedAt, parse, problems, sameProject };
 
 // A run of the script itself, not an import of it: the command line, then the sandbox it starts.
 const invokedDirectly = (() => {

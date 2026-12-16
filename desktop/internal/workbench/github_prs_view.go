@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/githubapi"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -24,12 +25,13 @@ const (
 func (a *App) githubToolActions(p *project) {
 	pr, lang := &a.pullRequests, a.language()
 	ui.Row().Shrink(0).Items(ui.Center).Gap(2).Children(func() {
+		a.githubInboxAction(p)
 		ui.Part("new")
-		if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.newPullRequest"), icons.Plus, a.prCreate.open, pr.repo == nil || a.prCreate.open); hit {
+		if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.newPullRequest"), icons.Plus, a.prCreate.open, pr.inbox.open || !pr.localRepository(p, pr.repo) || a.prCreate.open || pr.repositoryForm != nil || a.githubToken() == ""); hit {
 			ui.After(func() { a.openCreatePullRequest(p) })
 		}
 		ui.Part("refresh")
-		if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.refresh"), icons.RefreshCw, false, pr.repo == nil || a.prCreate.open); hit {
+		if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.refresh"), icons.RefreshCw, false, !pr.open || pr.restoring || a.prCreate.open); hit {
 			ui.After(func() { a.performed("github.pullRequests.refresh", surfaceButton); a.refreshPullRequests(p) })
 		}
 	})
@@ -39,22 +41,14 @@ func (a *App) githubToolActions(p *project) {
 // and dock lifecycle callbacks initialize its data before painting.
 func (a *App) githubPanel(p *project) {
 	pr := &a.pullRequests
-	lang := a.language()
 	ui.Part("github-workspace")
 	ui.Column().Fill().MinHeight(0).Gap(0).Children(func() {
+		if pr.inbox.open && !a.prCreate.open {
+			a.drawGitHubInbox(p)
+			return
+		}
 		if !a.prCreate.open {
-			ui.Part("toolbar")
-			ui.Row().FillWidth().Shrink(0).Height(panelHeaderHeight).PadSides(0, 8, 0, 12).Gap(8).Items(ui.Center).Children(func() {
-				if pr.repo != nil {
-					ui.Text(pr.repo.Owner + "/" + pr.repo.Name).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
-				}
-				ui.Spacer()
-				filter := pr.filter
-				if ui.Select(&filter, pullRequestFilters, func(value string) string { return pullRequestFilterText(lang, value) }).
-					Label(i18n.Shared(lang, "desktop.github.filter.label")).Disabled(pr.repo == nil).Shrink(0).Changed() {
-					ui.After(func() { a.setPullRequestFilter(p, filter) })
-				}
-			})
+			a.drawGitHubRepositoryToolbar(p)
 			ui.Divider()
 		}
 		if pr.err != "" {
@@ -63,11 +57,68 @@ func (a *App) githubPanel(p *project) {
 		if a.prCreate.open {
 			ui.Part("create")
 			a.drawCreatePullRequestForm(p)
-		} else {
+		} else if pr.err == "" {
 			ui.Part("list")
 			a.drawPullRequestList(p)
 		}
 	})
+}
+
+func (a *App) drawGitHubRepositoryToolbar(p *project) {
+	pr, lang := &a.pullRequests, a.language()
+	ui.Part("toolbar")
+	ui.Row().FillWidth().Shrink(0).Height(panelHeaderHeight).PadX(8).Gap(4).Items(ui.Center).Children(func() {
+		if form := pr.repositoryForm; form != nil {
+			label := i18n.Shared(lang, "desktop.github.repository.input")
+			ui.Part("repository-name")
+			enter := ui.TextField(&form.field, label, label).Grow(1).MinWidth(0).AutoFocus().Disabled(form.busy).Submitted()
+			ui.Part("register")
+			_, add := a.toolIconButton(i18n.Shared(lang, "desktop.github.repository.confirm"), icons.Check, false, form.busy || strings.TrimSpace(form.field.Text()) == "")
+			if add || enter {
+				a.addGitHubRepository(p)
+			}
+			ui.Part("cancel")
+			if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.gitReview.cancel"), icons.X, false, false); hit {
+				ui.After(func() { pr.repositoryForm = nil })
+			}
+			return
+		}
+		selected := pr.repositories.Selected
+		choices := append([]core.GitHubRepo{{}}, pr.repositories.Registered...)
+		ui.Part("repository")
+		if ui.Select(&selected, choices, func(repo core.GitHubRepo) string {
+			if repo != (core.GitHubRepo{}) {
+				return githubRepositoryName(repo)
+			}
+			if pr.repositories.followOrigin() && pr.repo != nil {
+				return i18n.SharedFormat(lang, "desktop.github.repository.originName", map[string]string{"repository": githubRepositoryName(*pr.repo)})
+			}
+			return i18n.Shared(lang, "desktop.github.repository.origin")
+		}).Label(i18n.Shared(lang, "desktop.github.repository.label")).Disabled(!pr.open || pr.restoring).Grow(1).Shrink(1).MinWidth(0).Changed() {
+			a.performed("github.repository.select", surfaceButton)
+			a.changeGitHubRepository(p, selected, false)
+		}
+		ui.Part("add-repository")
+		if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.repository.add"), icons.FolderPlus, false, !pr.open || pr.restoring); hit {
+			ui.After(func() { pr.repositoryForm = &githubRepositoryForm{} })
+		}
+		ui.Part("remove-repository")
+		if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.repository.remove"), icons.Minus, false, pr.repositories.followOrigin()); hit {
+			ui.After(func() {
+				a.performed("github.repository.remove", surfaceButton)
+				a.changeGitHubRepository(p, selected, true)
+			})
+		}
+		filter := pr.filter
+		ui.Part("filter")
+		if ui.Select(&filter, pullRequestFilters, func(value string) string { return pullRequestFilterText(lang, value) }).
+			Label(i18n.Shared(lang, "desktop.github.filter.label")).Disabled(pr.repo == nil).Shrink(0).Changed() {
+			a.setPullRequestFilter(p, filter)
+		}
+	})
+	if form := pr.repositoryForm; form != nil && form.err != "" {
+		ui.Paragraph(form.err, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger).PadSides(6, 12, 6, 12).Shrink(0)
+	}
 }
 
 func (a *App) pullRequestStateColor(pr *githubapi.PullRequest) gfx.Color {
@@ -104,7 +155,7 @@ func pullRequestIsOpen(pr *githubapi.PullRequest) bool {
 // draft, closed or merged pull request carries a badge.
 func (a *App) drawPullRequestList(p *project) {
 	pr, lang := &a.pullRequests, a.language()
-	if !pr.loaded && pr.repo != nil && len(pr.items) == 0 {
+	if !pr.loaded && len(pr.items) == 0 {
 		a.gitEmpty(i18n.Shared(lang, "desktop.github.loading"))
 		return
 	}
@@ -167,7 +218,7 @@ func (a *App) drawPullRequestList(p *project) {
 	}
 }
 
-var pullRequestDetailTabs = []string{pullRequestOverview, pullRequestFiles, pullRequestChecks}
+var pullRequestDetailTabs = []string{pullRequestOverview, pullRequestFiles, pullRequestChecks, pullRequestAgentReview}
 
 // drawPullRequestDetail lays a PR editor tab out as IDEA's pull request details:
 // a flat header with the title, number, state and branches and an icon toolbar;
@@ -237,6 +288,9 @@ func (a *App) drawPullRequestDetail(p *project, pr *pullRequestTab) {
 	ui.Part("page")
 	ui.Column().FillWidth().Grow(1).MinHeight(0).Children(func() {
 		switch pr.tab {
+		case pullRequestAgentReview:
+			ui.Part("agent-review")
+			a.drawGitHubAgentReview(p, pr)
 		case pullRequestFiles:
 			ui.Part("files")
 			a.drawPullRequestFiles(p, pr)
@@ -260,7 +314,7 @@ func (a *App) drawPullRequestActions(p *project, pr *pullRequestTab) {
 	ui.Row().Shrink(0).Items(ui.Center).Gap(2).Children(func() {
 		if pr.detail != nil {
 			ui.Part("checkout")
-			if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.reviewCheckout"), icons.GitBranch, pr.preview != nil, pr.busy || pr.mergePending); hit {
+			if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.reviewCheckout"), icons.GitBranch, pr.preview != nil, pr.busy || pr.mergePending || !a.canCheckoutPullRequest(p, pr)); hit {
 				ui.After(func() { a.previewPullRequestCheckout(p, pr) })
 			}
 			ui.Part("browser")
@@ -510,6 +564,9 @@ func (a *App) drawPullRequestMerge(p *project, pr *pullRequestTab) {
 }
 
 func (a *App) drawPullRequestCheckout(p *project, pr *pullRequestTab) {
+	if !a.canCheckoutPullRequest(p, pr) {
+		return
+	}
 	lang := a.language()
 	if pr.preview == nil {
 		if pr.checkoutOK {
@@ -541,6 +598,8 @@ func pullRequestFilterText(lang i18n.Language, filter string) string {
 
 func pullRequestTabText(lang i18n.Language, tab string) string {
 	switch tab {
+	case pullRequestAgentReview:
+		return i18n.Shared(lang, "desktop.github.agentReview.title")
 	case pullRequestFiles:
 		return i18n.Shared(lang, "desktop.github.tab.files")
 	case pullRequestChecks:

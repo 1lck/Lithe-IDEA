@@ -293,7 +293,7 @@ func (a *App) refreshBlameAnnotate(p *project, d *document, automatic bool) {
 		return
 	}
 	root := p.git.repositoryRoot(p.root)
-	rel, ok := gitRelativePath(root, d.path)
+	rel, ok := p.gitRelativePath(d.path)
 	if !ok {
 		if !automatic {
 			a.closeBlameAnnotate(d)
@@ -449,8 +449,7 @@ func (a *App) jumpToBlameCommit(p *project, d *document, blk blameAnnotateBlock,
 		a.jumpToVcsAnnotate(p, d, blk, line, surface)
 		return
 	}
-	root := p.git.repositoryRoot(p.root)
-	rel, ok := gitRelativePath(root, d.path)
+	rel, ok := p.gitRelativePath(d.path)
 	if !ok {
 		return
 	}
@@ -517,7 +516,7 @@ func (a *App) showBlameCommitDiff(p *project, d *document, blk blameAnnotateBloc
 		return
 	}
 	root := p.git.repositoryRoot(p.root)
-	rel, ok := gitRelativePath(root, d.path)
+	rel, ok := p.gitRelativePath(d.path)
 	if !ok {
 		return
 	}

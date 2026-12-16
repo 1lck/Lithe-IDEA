@@ -67,6 +67,25 @@ func TestVisualGitHubToolWindow(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
+				inbox := &a.pullRequests.inbox
+				inbox.open = true
+				inbox.apply([]githubInboxResult{
+					{repo: *pr.repo, items: []githubapi.InboxItem{
+						{Kind: "pullRequest", Number: 7, Title: "Handle cancellation in the editor", ReviewStatus: "reReviewRequested"},
+						{Kind: "pullRequest", Number: 8, Title: "Restore the selected file", ReviewStatus: "waitingForAuthor"},
+					}},
+					{repo: core.GitHubRepo{Owner: "example", Name: "tools"}, items: []githubapi.InboxItem{
+						{Kind: "pullRequest", Number: 7, Title: "Refresh tool settings", ReviewStatus: "updatedSinceReview"},
+						{Kind: "issue", Number: 9, Title: "Tabs disappear on restart"},
+					}},
+				})
+				pr.tab = pullRequestAgentReview
+				pr.history = &githubReviewRead{repo: *pr.repo, number: pr.selected, generation: pr.detailGen, head: reviewHead(pr), rows: []string{"editor.go:42 · @author: Added a cancellation test."}}
+				pr.agentReview = newGitHubAgentReview(a.language())
+				pr.agentReview.followUp = true
+				capture("inbox-review", "desktop.github.agentReview.prompt")
+				pr.resetReviewHistory()
+				inbox.close()
 				pr.tab = pullRequestOverview
 				capture("overview", "desktop.github.tab.overview")
 				h.clickNamed(i18n.Shared(a.language(), "desktop.github.markdown.edit"))

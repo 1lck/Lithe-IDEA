@@ -246,7 +246,21 @@ func (a *App) setGit(p *project, g gitState, generation uint64) bool {
 		}
 		return false
 	}
-	g.tree = newTreeStatus(p.root, g.status)
+	if g.aliases.projectRoot == "" && p.git.aliases.projectRoot == p.root {
+		g.aliases.projectRoot = p.root
+		g.aliases.canonicalProject = p.git.aliases.canonicalProject
+	}
+	if g.aliases.repoRoot == "" && g.status.RepositoryRoot != "" {
+		switch {
+		case g.status.RepositoryRoot == "." && g.aliases.canonicalProject != "":
+			g.aliases.repoRoot = "."
+			g.aliases.canonicalRepo = g.aliases.canonicalProject
+		case p.git.aliases.repoRoot == g.status.RepositoryRoot:
+			g.aliases.repoRoot = g.status.RepositoryRoot
+			g.aliases.canonicalRepo = p.git.aliases.canonicalRepo
+		}
+	}
+	g.tree = newTreeStatusWithAliases(p.root, g.aliases, g.status)
 	g.revision = p.git.revision + 1
 	p.git = g
 	if g.err == nil && p.commit.stagingActive() {
