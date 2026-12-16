@@ -57,6 +57,12 @@ func (a *App) githubPanel(p *project) {
 		if a.prCreate.open {
 			ui.Part("create")
 			a.drawCreatePullRequestForm(p)
+		} else if pr.err == "" && pr.repo != nil && pr.filter == "open" {
+			ui.Part("repository-body")
+			ui.Column().Fill().MinHeight(0).Children(func() {
+				s := &pr.repositoryList
+				a.drawGitHubItems(p, s, !pr.loaded, len(s.filter.summary(a.language())))
+			})
 		} else if pr.err == "" {
 			ui.Part("list")
 			a.drawPullRequestList(p)

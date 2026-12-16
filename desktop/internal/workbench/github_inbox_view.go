@@ -64,8 +64,12 @@ func (a *App) githubInboxAction(p *project) {
 	if _, hit := a.toolIconButton(i18n.Shared(a.language(), "desktop.github.inbox.title"), icons.Bell, s.open, !pr.open || pr.restoring || a.prCreate.open || pr.repositoryForm != nil); hit {
 		ui.After(func() {
 			if s.open {
-				s.close()
+				a.closeGitHubInbox(p)
 				return
+			}
+			// Keep origin resolution alive; only interrupt a pending list read.
+			if pr.repo != nil && pr.listCancel != nil {
+				pr.cancelList()
 			}
 			s.open = true
 			a.refreshGitHubInbox(p)
@@ -81,6 +85,14 @@ func (a *App) githubInboxAction(p *project) {
 	}
 }
 
+func (a *App) closeGitHubInbox(p *project) {
+	pr := &a.pullRequests
+	pr.inbox.close()
+	if !pr.loaded {
+		a.loadPullRequests(p)
+	}
+}
+
 func githubInboxIssueURL(raw string) bool {
 	u, err := url.Parse(raw)
 	return err == nil && u.Scheme == "https" && u.User == nil && strings.EqualFold(u.Host, "github.com")
@@ -88,7 +100,10 @@ func githubInboxIssueURL(raw string) bool {
 
 func (a *App) openGitHubInboxRow(p *project, row githubInboxRow) {
 	pr := &a.pullRequests
-	if !pr.open || pr.owner != p || !pr.inbox.open {
+	if !pr.open || pr.owner != p || a.githubToken() == "" {
+		return
+	}
+	if !pr.inbox.open && (pr.filter != "open" || pr.repo == nil || !sameGitHubRepository(*pr.repo, row.repo)) {
 		return
 	}
 	if row.Kind == "pullRequest" {
@@ -96,7 +111,9 @@ func (a *App) openGitHubInboxRow(p *project, row githubInboxRow) {
 	} else if row.Kind != "issue" || !a.openIssueTab(p, pr.root, row) {
 		return
 	}
-	pr.inbox.markRead(row)
+	if pr.inbox.open {
+		pr.inbox.markRead(row)
+	}
 }
 
 var githubInboxPRIcon = func() gfx.Icon {
@@ -208,7 +225,7 @@ func (a *App) drawGitHubInbox(p *project) {
 		}
 		ui.Part("close-inbox")
 		if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.inbox.back"), icons.X, false, false); hit {
-			ui.After(s.close)
+			ui.After(func() { a.closeGitHubInbox(p) })
 		}
 	})
 	ui.Divider()
@@ -216,7 +233,12 @@ func (a *App) drawGitHubInbox(p *project) {
 		a.gitEmpty(i18n.Shared(lang, "desktop.github.signInFirst"))
 		return
 	}
-	a.drawInboxFilters(s, lang, len(parts))
+	a.drawGitHubItems(p, s, s.loading, len(parts))
+}
+
+func (a *App) drawGitHubItems(p *project, s *githubInboxState, loading bool, filterCount int) {
+	lang := a.language()
+	a.drawInboxFilters(s, lang, filterCount)
 	if len(s.partial) > 0 {
 		ui.Paragraph(i18n.SharedFormat(lang, "desktop.github.inbox.partial", map[string]string{"repositories": strings.Join(s.partial, ", ")}), 3).Color(a.colors.Subtle).PadSides(6, 12, 6, 12).Shrink(0)
 	}
@@ -225,7 +247,9 @@ func (a *App) drawGitHubInbox(p *project) {
 	}
 	indices := s.visible
 	if len(indices) == 0 {
-		if !s.loading && len(s.failed) == 0 {
+		if loading && !s.open {
+			a.gitEmpty(i18n.Shared(lang, "desktop.github.loading"))
+		} else if !loading && len(s.failed) == 0 {
 			a.gitEmpty(i18n.Shared(lang, "desktop.github.inbox.empty"))
 		}
 		return
@@ -248,7 +272,7 @@ func (a *App) drawGitHubInbox(p *project) {
 					ui.Icon(icon).Size(16, 16).Color(a.colors.Subtle).Shrink(0)
 					ui.Column().Grow(1).MinWidth(0).Gap(2).Children(func() {
 						weight := gfx.WeightRegular
-						if s.unread(item) {
+						if s.open && s.unread(item) {
 							weight = gfx.WeightBold
 						}
 						ui.Text(item.Title).Weight(weight).Ellipsis().MinWidth(0)

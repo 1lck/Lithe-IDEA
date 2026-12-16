@@ -31,6 +31,16 @@ func inboxOriginOrZero(repo *core.GitHubRepo) core.GitHubRepo {
 	return *repo
 }
 
+func readGitHubRepositoryInbox(ctx context.Context, client githubClient, token string, repo core.GitHubRepo) githubInboxResult {
+	r := githubInboxResult{repo: repo}
+	raw, err := client.Do(ctx, core.GitHubRequest{Operation: "listRepositoryInbox", Repository: &repo, State: "open"}, token)
+	r.err = err
+	if err == nil {
+		r.items, r.err = githubapi.DecodeRepositoryInbox(raw)
+	}
+	return r
+}
+
 // A slow repository should neither block every other one nor cause unbounded
 // parallel requests. Workers write only to their own result slots.
 func readGitHubInbox(ctx context.Context, client githubClient, token string, repos []core.GitHubRepo) []githubInboxResult {
@@ -42,16 +52,11 @@ func readGitHubInbox(ctx context.Context, client githubClient, token string, rep
 		go func() {
 			defer wg.Done()
 			for i := start; i < len(repos); i += workers {
-				r := &results[i]
-				r.repo = repos[i]
-				if r.err = ctx.Err(); r.err != nil {
+				if err := ctx.Err(); err != nil {
+					results[i] = githubInboxResult{repo: repos[i], err: err}
 					continue
 				}
-				raw, err := client.Do(ctx, core.GitHubRequest{Operation: "listRepositoryInbox", Repository: &r.repo, State: "open"}, token)
-				r.err = err
-				if err == nil {
-					r.items, r.err = githubapi.DecodeRepositoryInbox(raw)
-				}
+				results[i] = readGitHubRepositoryInbox(ctx, client, token, repos[i])
 			}
 		}()
 	}

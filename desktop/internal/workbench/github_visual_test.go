@@ -33,7 +33,7 @@ func TestVisualGitHubToolWindow(t *testing.T) {
 					t.Fatal(err)
 				}
 				var session *headless.Session
-				h := newHarnessWithDriver(t, Options{Kernel: &testKernel{Client: core.NewClient()}, Store: prefs, Languages: []string{language}}, func(config app.Config) (*app.Driver, func(), error) {
+				h := newHarnessWithDriver(t, Options{Kernel: &pullRequestRepositoryKernel{testKernel: &testKernel{Client: core.NewClient()}}, Store: prefs, Languages: []string{language}}, func(config app.Config) (*app.Driver, func(), error) {
 					config.Width, config.Height = 1280, 800
 					var err error
 					session, err = headless.Open(config, nil, headless.Options{Scale: 1})
@@ -43,19 +43,7 @@ func TestVisualGitHubToolWindow(t *testing.T) {
 					return session.Driver(), session.Close, nil
 				})
 				h.open(newTestRepository(t))
-				pr := showFixturePullRequest(h)
 				a := h.app
-				a.github.mu.Lock()
-				a.github.client, a.github.token = &pullRequestClientStub{}, "fixture-token"
-				a.github.mu.Unlock()
-				head := pr.detail.HeadSHA
-				pr.detail = ptrPullRequest(fixtureMergeablePullRequest(7))
-				pr.detail.HeadSHA = head
-				pr.detail.Body = "## Readable pull requests\n\nOpen **multiple pull requests** as editor tabs.\n\n- [x] Keep **local drafts**\n- [ ] Follow [the documentation](https://github.com/example/project/blob/main/docs/a-very-long-document-name-without-spaces.md)\n\n| View | Mode |\n| --- | --- |\n| Description | Preview |\n| Local draft | Edit with pencil |\n\n> Preview first, then edit with the pencil.\n\n```go\nfmt.Println(\"a long code line stays inside a narrow preview without hiding the edit button\")\n```"
-				pr.descriptionText = newPullRequestMarkdown(pr.detail.Body)
-				pr.comments = []githubapi.Comment{{Author: githubapi.User{Login: "reviewer"}, Body: "The **new workspace** is ready for review. See `workspace.go`."}}
-				pr.commentTexts = []*pullRequestMarkdown{newPullRequestMarkdown(pr.comments[0].Body)}
-				a.pullRequests.items = []githubapi.PullRequest{*pr.detail, {Number: 8, Title: "Keep background reads cancellable", Author: githubapi.User{Login: "contributor"}, IsDraft: true}}
 				capture := func(scene, key string) {
 					t.Helper()
 					a.invalidator.Invalidate()
@@ -67,6 +55,44 @@ func TestVisualGitHubToolWindow(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
+				client := openDefaultGitHubRepository(t, h)
+				capture("repository-default", "desktop.github.repository.add")
+				checkDefaultGitHubRepository(t, h, client)
+				firstRow := h.pageHit("fixture/workspace Restore editor tabs").Bounds
+				search := i18n.Shared(a.language(), "desktop.github.inbox.search")
+				bar := h.pageHit(search).Bounds
+				if firstRow.Y-bar.Y-bar.Height/2 != 18.5 {
+					t.Fatalf("expected 35px repository filter bar and divider, search=%+v first=%+v", bar, firstRow)
+				}
+				h.clickNamed(search)
+				h.typeText("is:pr author:maya review-requested:@me")
+				capture("repository-search", "desktop.github.inbox.closeSearch")
+				if h.shows("Editor loses focus") || h.shows("Preview markdown") || firstRow != h.pageHit("fixture/workspace Restore editor tabs").Bounds {
+					t.Fatal("repository search moved the list or returned unexpected matches")
+				}
+				h.clickNamed(i18n.Shared(a.language(), "desktop.github.inbox.closeSearch"))
+				h.clickNamed(i18n.Shared(a.language(), "desktop.github.inbox.clear"))
+				h.clickNamed(i18n.Shared(a.language(), "desktop.github.inbox.filters"))
+				h.clickNamed(i18n.Shared(a.language(), "desktop.github.inbox.author"))
+				h.clickNamed("@alice")
+				capture("repository-filters", "desktop.github.inbox.reset")
+				h.clickNamed(i18n.SharedFormat(a.language(), "desktop.github.inbox.show", map[string]string{"count": "1"}))
+				capture("repository-filtered", "desktop.github.inbox.clear")
+				if firstRow != h.pageHit("fixture/workspace Editor loses focus").Bounds || h.shows("Restore editor tabs") || h.shows("Preview markdown") || a.pullRequests.inbox.open {
+					t.Fatal("expected only Alice's issue in the repository list")
+				}
+				h.clickNamed(i18n.Shared(a.language(), "desktop.github.inbox.clear"))
+				pr := showFixturePullRequest(h)
+				head := pr.detail.HeadSHA
+				pr.detail = ptrPullRequest(fixtureMergeablePullRequest(7))
+				pr.detail.HeadSHA = head
+				pr.detail.Body = "## Readable pull requests\n\nOpen **multiple pull requests** as editor tabs.\n\n- [x] Keep **local drafts**\n- [ ] Follow [the documentation](https://github.com/example/project/blob/main/docs/a-very-long-document-name-without-spaces.md)\n\n| View | Mode |\n| --- | --- |\n| Description | Preview |\n| Local draft | Edit with pencil |\n\n> Preview first, then edit with the pencil.\n\n```go\nfmt.Println(\"a long code line stays inside a narrow preview without hiding the edit button\")\n```"
+				pr.descriptionText = newPullRequestMarkdown(pr.detail.Body)
+				pr.comments = []githubapi.Comment{{Author: githubapi.User{Login: "reviewer"}, Body: "The **new workspace** is ready for review. See `workspace.go`."}}
+				pr.commentTexts = []*pullRequestMarkdown{newPullRequestMarkdown(pr.comments[0].Body)}
+				list := &a.pullRequests.repositoryList
+				a.loadPullRequests(a.project)
+				h.await("repository list alongside PR tabs", func() bool { return a.pullRequests.loaded && len(list.rows) == 3 })
 				inbox := &a.pullRequests.inbox
 				inbox.open = true
 				inbox.apply([]githubInboxResult{
@@ -86,8 +112,7 @@ func TestVisualGitHubToolWindow(t *testing.T) {
 				capture("inbox-review", "desktop.github.agentReview.prompt")
 				first := h.pageHit("fixture/workspace Handle cancellation in the editor").Bounds
 				header := h.pageHit(i18n.Shared(a.language(), "desktop.github.inbox.read")).Bounds
-				search := i18n.Shared(a.language(), "desktop.github.inbox.search")
-				bar := h.pageHit(search).Bounds
+				bar = h.pageHit(search).Bounds
 				if bar.Y-header.Y != 36 || first.Y-bar.Y-bar.Height/2 != 18.5 {
 					t.Fatalf("inbox bars: header=%+v search=%+v first=%+v", header, bar, first)
 				}
