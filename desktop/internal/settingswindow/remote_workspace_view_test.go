@@ -163,6 +163,35 @@ func TestRemoteWorkspaceRefusedProgramKeepsTheDraft(t *testing.T) {
 	}
 }
 
+// A line break may replace a space in the notice or split a long path without a space.
+// Match consecutive visible lines against the complete message, including the path.
+func showsRemoteNotice(labels []app.Label, message string) bool {
+	for i := range labels {
+		rest := message
+		for _, line := range labels[i:] {
+			after, ok := strings.CutPrefix(rest, line.Value)
+			if !ok {
+				break
+			}
+			if after == "" {
+				return true
+			}
+			rest = strings.TrimPrefix(after, " ")
+		}
+	}
+	return false
+}
+
+func TestRemoteWorkspaceNoticeWrapsInsidePath(t *testing.T) {
+	labels := []app.Label{{Value: "Remote Workspace"}, {Value: "user data/remote/"}, {Value: "preferences.json cannot"}, {Value: "be read."}}
+	if !showsRemoteNotice(labels, "user data/remote/preferences.json cannot be read.") {
+		t.Fatal("a line break inserted a space in the path")
+	}
+	if showsRemoteNotice(labels, "userdata/remote/preferences.json cannot be read.") {
+		t.Fatal("a space inside a visible line was lost")
+	}
+}
+
 // A file Core cannot decode is reported with its path and nothing is offered to edit.
 func TestRemoteWorkspaceDamagedFileIsReported(t *testing.T) {
 	loader := newCorePreferencesLoader(t)
@@ -174,7 +203,7 @@ func TestRemoteWorkspaceDamagedFileIsReported(t *testing.T) {
 	}
 	_, d, r := remoteWorkspaceWindow(t, loader)
 	message := i18n.SharedFormat(i18n.English, "desktop.remoteSettings.damaged", map[string]string{"path": loader.file()})
-	if r.loaded || r.readFailed == nil || !d.wrapped(message) {
+	if r.loaded || r.readFailed == nil || !showsRemoteNotice(d.driver.Snapshot().Labels, message) {
 		t.Fatalf("loaded = %v, read failed = %v: the damaged file is not reported with its path", r.loaded, r.readFailed != nil)
 	}
 	if d.has(en("desktop.remoteSettings.sshProgram")) {
