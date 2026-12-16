@@ -15,6 +15,20 @@ type vcsOwnerKernel interface {
 	VcsOwnerOf(context.Context, []string, []string, []string) ([]core.VcsFileOwner, error)
 }
 
+// vcsDetectionIDs extracts root and ambiguous directory ID slices from a VCS detection snapshot
+// for Core vcs.ownerOf calls. Both returned slices are non-nil even on empty inputs.
+func vcsDetectionIDs(detectedRoots []core.VcsRoot, ambiguous []core.VcsAmbiguous) (rootIDs, ambiguousIDs []string) {
+	rootIDs = make([]string, 0, len(detectedRoots))
+	for _, r := range detectedRoots {
+		rootIDs = append(rootIDs, r.ID)
+	}
+	ambiguousIDs = make([]string, 0, len(ambiguous))
+	for _, dir := range ambiguous {
+		ambiguousIDs = append(ambiguousIDs, dir.ID)
+	}
+	return rootIDs, ambiguousIDs
+}
+
 // locateVcsOwner selects the current file's working copy without host-side nesting
 // rules. Every detected VCS and ambiguous directory participates in Core's answer,
 // so a nested provider or an unmapped root cannot be claimed by an enclosing one.
@@ -32,14 +46,7 @@ func (a *App) locateVcsOwner(p *project, t vcsTarget) {
 	workspaceRoot := p.root
 	documentPath := d.path
 	detectedRoots := slices.Clone(p.vcs.detection.Roots)
-	roots := make([]string, 0, len(detectedRoots))
-	for _, root := range detectedRoots {
-		roots = append(roots, root.ID)
-	}
-	ambiguous := make([]string, 0, len(p.vcs.detection.Ambiguous))
-	for _, directory := range p.vcs.detection.Ambiguous {
-		ambiguous = append(ambiguous, directory.ID)
-	}
+	roots, ambiguous := vcsDetectionIDs(detectedRoots, p.vcs.detection.Ambiguous)
 	targetVcs := t.window.Vcs
 	generation, previousRoot := p.vcs.generation, t.view.root
 	t.view.locating = true

@@ -358,3 +358,40 @@ func TestVcsDetectRootsAndMapAmbiguousThroughSymlinkedWorkspace(t *testing.T) {
 		t.Fatalf("after mapping = (%q, %q), want (mixed, a.txt)", view.root, view.rootView("mixed").selected)
 	}
 }
+
+func TestVcsOwnerDetectionIDsPreservesOrderAndNonNilEmptySlices(t *testing.T) {
+	rootIDs, ambiguousIDs := vcsDetectionIDs(nil, nil)
+	if rootIDs == nil || len(rootIDs) != 0 {
+		t.Fatalf("nil roots produced %#v, want non-nil empty slice", rootIDs)
+	}
+	if ambiguousIDs == nil || len(ambiguousIDs) != 0 {
+		t.Fatalf("nil ambiguous produced %#v, want non-nil empty slice", ambiguousIDs)
+	}
+
+	rootIDs, ambiguousIDs = vcsDetectionIDs([]core.VcsRoot{}, []core.VcsAmbiguous{})
+	if rootIDs == nil || len(rootIDs) != 0 {
+		t.Fatalf("empty roots produced %#v, want non-nil empty slice", rootIDs)
+	}
+	if ambiguousIDs == nil || len(ambiguousIDs) != 0 {
+		t.Fatalf("empty ambiguous produced %#v, want non-nil empty slice", ambiguousIDs)
+	}
+
+	roots := []core.VcsRoot{
+		{ID: "..", Vcs: "git", Path: filepath.FromSlash("parent")},
+		{ID: "", Vcs: "fakevcs", Path: filepath.FromSlash("parent/ws")},
+		{ID: "nested/sub", Vcs: "other", Path: filepath.FromSlash("parent/ws/nested/sub")},
+	}
+	ambiguous := []core.VcsAmbiguous{
+		{ID: "mixed", Vcs: []string{"fakevcs", "git"}},
+		{ID: "deep/mixed", Vcs: []string{"other", "git"}},
+	}
+	rootIDs, ambiguousIDs = vcsDetectionIDs(roots, ambiguous)
+	wantRoots := []string{"..", "", "nested/sub"}
+	wantAmbiguous := []string{"mixed", "deep/mixed"}
+	if !slices.Equal(rootIDs, wantRoots) || cap(rootIDs) != len(wantRoots) {
+		t.Fatalf("rootIDs = %#v (cap=%d), want %#v", rootIDs, cap(rootIDs), wantRoots)
+	}
+	if !slices.Equal(ambiguousIDs, wantAmbiguous) || cap(ambiguousIDs) != len(wantAmbiguous) {
+		t.Fatalf("ambiguousIDs = %#v (cap=%d), want %#v", ambiguousIDs, cap(ambiguousIDs), wantAmbiguous)
+	}
+}

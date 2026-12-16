@@ -56,14 +56,7 @@ func (a *App) refreshVcsRoutedGutter(p *project, d *document, trustCachedStatus 
 	workspaceRoot := p.root
 	documentPath := d.path
 	detectedRoots := slices.Clone(p.vcs.detection.Roots)
-	roots := make([]string, 0, len(detectedRoots))
-	for _, root := range detectedRoots {
-		roots = append(roots, root.ID)
-	}
-	ambiguous := make([]string, 0, len(p.vcs.detection.Ambiguous))
-	for _, directory := range p.vcs.detection.Ambiguous {
-		ambiguous = append(ambiguous, directory.ID)
-	}
+	roots, ambiguous := vcsDetectionIDs(detectedRoots, p.vcs.detection.Ambiguous)
 
 	stillCurrent := func(a *App) bool {
 		return d.gutter.gen == gen &&
