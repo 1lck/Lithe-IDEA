@@ -3,6 +3,7 @@ package workbench
 import (
 	"bufio"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -38,7 +39,7 @@ const vcsFixtureManifest = `{
     "detection": {"markers": [{"name": ".fakevcs", "type": "directory"}]},
     "metadataPaths": [".fakevcs/db"],
     "launch": {"kind": "packaged", "path": "provider"},
-    "arguments": ["-test.run=^TestVcsProviderFixture$"],
+    "arguments": ["-test.run=^TestVcsProviderFixture$", "--", "vcs-fixture"],
     "mayUseNetwork": false
   }]
 }`
@@ -46,11 +47,25 @@ const vcsFixtureManifest = `{
 // vcsFixtureID is the catalog item of the fixture's version control window.
 const vcsFixtureID = vcsItemPrefix + "dev.lithe.test.provider-tests/fakevcs"
 
-// TestVcsProviderFixture is the fixture provider process. The .fakevcs directory in its working
-// directory, the opened project, tells it apart from an ordinary suite run. It keeps the working
-// copy's changes in memory: check-in, rollback and resolve drop the paths they name, and the first
-// two record their request under .fakevcs for the parent test to read.
+// TestVcsProviderFixture is the fixture provider process. It keeps the working copy's changes
+// in memory: check-in, rollback and resolve drop the paths they name, and the first two record
+// their request under .fakevcs for the parent test to read.
 func TestVcsProviderFixture(t *testing.T) {
+	if flag.Arg(0) != "vcs-fixture" {
+		t.Skip("only run as the VCS fixture provider")
+	}
+	// Resolve the working directory in the provider subprocess before looking
+	// for nested or enclosing markers. On Windows, ".." can name the parent
+	// of the workspace link instead of the working copy that contains its target.
+	workspace, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	physical, err := filepath.EvalSymlinks(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(physical)
 	defaultFakeDir := ".fakevcs"
 	if info, err := os.Stat(defaultFakeDir); err != nil || !info.IsDir() {
 		var candidates []string
@@ -79,7 +94,7 @@ func TestVcsProviderFixture(t *testing.T) {
 			}
 		}
 		if len(candidates) == 0 {
-			t.Skip("not the version control fixture workspace")
+			t.Fatal("missing .fakevcs marker for the VCS fixture provider")
 		}
 		defaultFakeDir = candidates[0]
 		for _, cand := range candidates {
