@@ -288,7 +288,15 @@ func TestToolchainProviderQueriesThroughSharedBackendAndReobservesSources(t *tes
 		t.Fatal("provider ran outside the shared plugin backend")
 	}
 	load("automatic", 1)
-	write(filepath.Join(workspace, providerFixtureSource), []byte("7.1"), 0o600)
+	source := filepath.Join(workspace, providerFixtureSource)
+	write(source, []byte("7.1"), 0o600)
+	// The new file is stable before rediscovery. On Windows both refresh
+	// attempts can share the write's clock tick, which discovery must
+	// reject as a possible concurrent edit.
+	stamp := time.Now().Add(-time.Minute)
+	if err := os.Chtimes(source, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
 	// The native watcher can deliver the create event during registration of
 	// the refreshed generation. A retry is allowed once, under the same deadline.
 	load("project", 2, 3)

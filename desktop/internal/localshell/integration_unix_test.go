@@ -522,14 +522,19 @@ func awaitProcessEnd(t *testing.T, pid int) {
 	defer cancel()
 	poll := time.NewTicker(50 * time.Millisecond)
 	defer poll.Stop()
+	var lastState string
 	for {
 		state, err := jobState(ctx, pid)
 		if (err == nil && strings.HasPrefix(state, "Z")) || errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
 			return
 		}
 		if err != nil {
+			if ctx.Err() != nil {
+				t.Fatalf("timed out after 5s waiting for the shell's job %d: last state=%q, ps: %v", pid, lastState, err)
+			}
 			t.Fatalf("checking the shell's job %d: %v", pid, err)
 		}
+		lastState = state
 		select {
 		case <-poll.C:
 		case <-ctx.Done():

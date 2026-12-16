@@ -5,9 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -43,7 +43,7 @@ const vcsTreeFixtureManifest = `{
     "detection": {"markers": [{"name": ".fakevcs-tree", "type": "directory"}]},
     "metadataPaths": [".fakevcs-tree/db"],
     "launch": {"kind": "packaged", "path": "provider"},
-    "arguments": ["-test.run=^TestProviderTreeStatusFixture$"],
+    "arguments": ["-test.run=^TestProviderTreeStatusFixture$", "--", "vcs-tree-fixture"],
     "mayUseNetwork": false
   }]
 }`
@@ -51,33 +51,10 @@ const vcsTreeFixtureManifest = `{
 // TestProviderTreeStatusFixture is a per-root synthetic VCS provider process supporting
 // nested and enclosing working copies with independent changes.json files.
 func TestProviderTreeStatusFixture(t *testing.T) {
-	found := false
-	for _, probe := range []string{".fakevcs-tree", filepath.Join("..", ".fakevcs-tree"), filepath.Join("..", "..", ".fakevcs-tree")} {
-		if info, err := os.Stat(probe); err == nil && info.IsDir() {
-			found = true
-			break
-		}
-	}
-	if !found {
-		_ = filepath.WalkDir(".", func(p string, d fs.DirEntry, err error) error {
-			if err != nil || !d.IsDir() {
-				return nil
-			}
-			if d.Name() == ".git" || d.Name() == ".artifacts" {
-				return filepath.SkipDir
-			}
-			if d.Name() == ".fakevcs-tree" {
-				found = true
-				return filepath.SkipAll
-			}
-			if strings.Count(filepath.ToSlash(p), "/") >= 4 {
-				return filepath.SkipDir
-			}
-			return nil
-		})
-	}
-	if !found {
-		t.Skip("not the version control tree status fixture workspace")
+	// A symlinked working directory can have different lexical and physical
+	// parents. Only the manifest launches the provider; requests name the roots.
+	if flag.Arg(0) != "vcs-tree-fixture" {
+		t.Skip("only run as the tree status fixture provider")
 	}
 
 	changesByRoot := map[string][]map[string]any{}
@@ -732,14 +709,22 @@ func TestVcsTreeStatusEnclosingAndSymlinkWorkspaceRoot(t *testing.T) {
 	expandProjectTreeFolders(t, h, p, "pkg", "nested")
 
 	h.chromeAction(core.SetChromeOpen(vcsFixtureID, true))
-	var view *vcsView
-	awaitStateWithin(t, h, 60*time.Second, "enclosing root status", func() bool {
-		view = p.vcs.views[vcsFixtureID]
+	awaitStateWithinDiag(t, h, 60*time.Second, "enclosing root status", func() bool {
+		if p.vcs.failure != "" {
+			t.Fatalf("root detection failed: %s", p.vcs.failure)
+		}
+		view := p.vcs.views[vcsFixtureID]
 		if view == nil {
 			return false
 		}
 		st := view.roots[".."]
+		if st != nil && !st.loading && st.failure != "" {
+			t.Fatalf("enclosing root status failed: %s", st.failure)
+		}
 		return st != nil && !st.loading && st.status != nil
+	}, func() string {
+		ids, ambiguous := vcsDetectionIDs(p.vcs.detection.Roots, p.vcs.detection.Ambiguous)
+		return fmt.Sprintf("detected=%t roots=%q ambiguous=%q", p.vcs.detected, ids, ambiguous)
 	})
 	h.settle()
 

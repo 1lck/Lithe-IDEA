@@ -211,23 +211,35 @@ func (pty hangupTestPTY) Close() error {
 	return nil
 }
 
+// advancePromptClock runs inside synctest.Test and drains work at the new time.
+func advancePromptClock(by time.Duration) {
+	// test-stability: allow(go-real-sleep) reason: advance the synctest virtual clock by an exact part of the close deadline.
+	time.Sleep(by)
+	synctest.Wait()
+}
+
 func TestCloseLetsTheShellHandleHangupBeforeReleasingThePTY(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		exited := make(chan struct{})
 		var calls []string
+		var hungUpAt time.Time
 		shell := resizeTestShell(backend{
 			io: hangupTestPTY{onClose: func() { calls = append(calls, "close PTY") }},
 			wait: func() (int, error) {
 				<-exited
 				return 0, nil
 			},
-			hangup: func() { calls = append(calls, "hangup") },
-			kill:   func() { calls = append(calls, "kill") },
-			busy:   func() bool { return true },
+			hangup: func() {
+				hungUpAt = time.Now()
+				calls = append(calls, "hangup")
+			},
+			kill: func() { calls = append(calls, "kill") },
+			busy: func() bool { return true },
 		})
 		shell.space = sync.NewCond(&shell.mu)
 		shell.readDone = make(chan struct{})
-		shell.prompted, shell.lastMark = true, 'C'
+		shell.sawMark('B')
+		shell.sawMark('C')
 		liveShells.Acquire()
 		go shell.wait()
 
@@ -238,8 +250,12 @@ func TestCloseLetsTheShellHandleHangupBeforeReleasingThePTY(t *testing.T) {
 		if len(calls) != 0 {
 			t.Errorf("while the prompt hook runs: %v, want no backend calls", calls)
 		}
+		prompt := time.Now()
 		shell.sawMark('B')
-		synctest.Wait()
+		advancePromptClock(jobStartupGrace)
+		if got := hungUpAt.Sub(prompt); got != jobStartupGrace {
+			t.Errorf("hangup after prompt = %v, want %v", got, jobStartupGrace)
+		}
 		if !slices.Equal(calls, []string{"hangup"}) {
 			t.Errorf("before the shell handles hangup: %v, want only hangup", calls)
 		}
@@ -256,6 +272,52 @@ func TestCloseLetsTheShellHandleHangupBeforeReleasingThePTY(t *testing.T) {
 			t.Fatalf("shutdown order = %v, want hangup followed by PTY close", calls)
 		}
 	})
+}
+
+func TestHangupUsesLatestPromptWithinOriginalDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		next     time.Duration
+		wantWait time.Duration
+	}{
+		{"already at prompt", 0, 60 * time.Millisecond},
+		{"command in flight", 300 * time.Millisecond, 400 * time.Millisecond},
+		{"late prompt", 980 * time.Millisecond, promptGrace},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				hungUp := make(chan time.Time, 1)
+				shell := resizeTestShell(backend{
+					hangup: func() { hungUp <- time.Now() },
+					kill:   func() { t.Error("unexpected forced exit") },
+				})
+				shell.space = sync.NewCond(&shell.mu)
+				liveShells.Acquire()
+				defer close(shell.done)
+				shell.sawMark('B')
+				shell.sawMark('C')
+				shell.sawMark('B')
+				advancePromptClock(40 * time.Millisecond)
+				start := time.Now()
+				shell.Close()
+				if tc.next > 0 {
+					// A command already in the PTY starts during the first wait.
+					advancePromptClock(20 * time.Millisecond)
+					shell.sawMark('C')
+					advancePromptClock(tc.next - 20*time.Millisecond)
+					shell.sawMark('B')
+				}
+				select {
+				case at := <-hungUp:
+					if got := at.Sub(start); got != tc.wantWait {
+						t.Errorf("hangup after %v, want %v", got, tc.wantWait)
+					}
+				case <-time.After(promptGrace + time.Millisecond):
+					t.Fatal("hangup did not follow the prompt")
+				}
+			})
+		})
+	}
 }
 
 func TestHangupWaitsForTheBashInputModeBeforeForcingExit(t *testing.T) {

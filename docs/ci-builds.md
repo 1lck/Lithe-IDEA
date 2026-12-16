@@ -29,7 +29,8 @@ CI 构建缓存、架构并行、测试产物和 artifact 保留策略见
 
 ### 本地复现与产物
 
-- 三个平台都运行 [check.sh](../scripts/desktop/check.sh)，本地对应 `make check`。先检查 gofmt，带与不带 `dev` 标签各做一次 vet。`DEV_TESTED` 中的 UI 包只在 `dev` 下测试以启用 Viva 属性检查，`buildinfo` 两次都测，其余包按默认标签测。macOS 和 Windows 按顶层测试名将 `workbench` 分为 A–C、D–P 和其余三组，各组独立计时。具体包清单和分组以脚本为准。
+- 三个平台都运行 [check.sh](../scripts/desktop/check.sh)，本地对应 `make check`。先检查 gofmt，带与不带 `dev` 标签各做一次 vet。`DEV_TESTED` 中的 UI 包只在 `dev` 下测试以启用 Viva 属性检查，`buildinfo` 两次都测，其余包按默认标签测。三个平台都按顶层测试名将 `workbench` 分为 A–C、D–G、H–P 和其余四组，每组保留 Go 默认的 10 分钟时限。具体包清单和分组以脚本为准。
+- macOS 的 Desktop CI 任务设置 `GOMEMLIMIT=5600MiB`，只对 `workbench` 包关闭编译器内联，覆盖普通测试和无头测试。软限制对每个 Go 进程单独生效，实际峰值可能更高。任务最长 120 分钟，包含 Core 构建、`dev` 和 `vivahead lithevisual` 两次编译及各组测试。用 [macOS 任务](../.github/workflows/desktop-ci.yml)中的 `GOFLAGS`、`GOMEMLIMIT` 和 `LITHE_DESKTOP_CORE_PROFILE=release` 运行 `/usr/bin/time -l make check` 可在本地对照。检查步骤每分钟记录占用内存最多的进程和交换情况，截图步骤单独记录首次编译与测试的总耗时和峰值。
 - macOS 和 Windows 的作业还用各自的计时入口运行测试夹具，核对 `-tags=dev`、用例筛选、时间上限和退出码。报告名为 `timing-wrapper.junit.xml`，只证明计时工具本身的行为。工作台测试结果仍须查看 `Vet and test` 步骤。
 - 三个平台的 `core-cache-<系统>-<架构>` artifact 来自 `.artifacts/test-stability/`，可包括缓存测试的 JUnit 和已执行场景的计时报告。截图在各场景的独立 artifact 中。先确认实际执行了哪些步骤，再解释缺失报告。
 - Linux 测试作业也运行 `TestVisualLSPActions`，覆盖中英文与明暗主题的代码操作、签名帮助和内联提示失败重试。全量测试失败时仍采集截图。结果作为 `lsp-editor-visual-<系统>-<架构>` artifact 保留 14 天。

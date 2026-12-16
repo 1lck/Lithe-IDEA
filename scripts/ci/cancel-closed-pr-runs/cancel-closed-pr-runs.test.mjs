@@ -52,7 +52,7 @@ if (path === 'repos/owner/repo/actions/runs') {
       command: 'bash', args: ['--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', shell],
       cwd: repository, timeoutMs: 5_000,
       env: {
-        PATH: `${root}${delimiter}${process.env.PATH}`, GITHUB_REPOSITORY: 'owner/repo',
+        PATH: `${root}${delimiter}${process.env.PATH}`, GITHUB_REPOSITORY: 'owner/repo', GITHUB_RUN_ID: '900',
         HEAD_REF: 'feature', HEAD_REPOSITORY: 'owner/repo', PR_NUMBER: '123', CLOSED_AT: closedAt,
         FAKE_RUNS: JSON.stringify(runs), FAKE_CALLS: calls, FAKE_FAILURES: JSON.stringify(failures),
       },
@@ -87,6 +87,22 @@ test('closing a PR cancels paginated historical heads while preserving other wor
     assert.ok(args.includes('branch=feature'));
   }
   assert.doesNotMatch(source, /head_sha=|actions\/checkout/);
+});
+
+test('the trigger runs on public repositories without an Actions policy exception', () => {
+  // GitHub rejects pull_request_target on public repositories at startup by default.
+  assert.doesNotMatch(source, /^\s*pull_request_target:/m);
+  assert.match(source, /^on:\n(?:\s*#.*\n)*  pull_request:\n    types: \[closed\]\n/m);
+  // Fork pull requests get a read-only token, so the job must skip them instead of failing.
+  assert.match(source, /^    if: github\.event\.pull_request\.head\.repo\.full_name == github\.repository\n/m);
+});
+
+test('the cleanup run never cancels itself', options, async (t) => {
+  // The cleanup is a pull_request run of the same source, created at the closure.
+  const result = await cleanup(t, [active(101), active(900, { status: 'in_progress', created_at: closedAt })]);
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(result.calls.filter(args => args.includes('POST')).map(args => args.find(arg => arg.startsWith('repos/'))),
+    ['repos/owner/repo/actions/runs/101/force-cancel']);
 });
 
 test('a cancellation race is accepted only after the run completed', options, async (t) => {

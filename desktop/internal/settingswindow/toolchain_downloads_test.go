@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,16 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
 )
+
+// platformAbsolute joins parts under a filesystem root that filepath.IsAbs accepts on the
+// running platform: a bare separator is not absolute on Windows without a volume.
+func platformAbsolute(parts ...string) string {
+	root := string(filepath.Separator)
+	if runtime.GOOS == "windows" {
+		root = `C:\`
+	}
+	return filepath.Join(append([]string{root}, parts...)...)
+}
 
 // downloadLoader offers three builds in Core's order: release line 3 from two vendors, then
 // line 2. The ready snapshot has Beta's build of line 3 installed.
@@ -142,17 +153,18 @@ func TestToolchainDownloadIntoChosenFolderAddsAndChoosesIt(t *testing.T) {
 	w.toolchains.review.location = ""
 	d.pump()
 	d.click(en("desktop.toolDownloads.location"))
-	d.typeText("/opt/tools/alpha")
+	alpha := platformAbsolute("opt", "tools", "alpha")
+	d.typeText(alpha)
 	d.until("absolute folder accepted", func() bool {
-		return w.toolchains.review.location == "/opt/tools/alpha" && !d.wrapped(en("desktop.toolDownloads.locationInvalid"))
+		return w.toolchains.review.location == alpha && !d.wrapped(en("desktop.toolDownloads.locationInvalid"))
 	})
 	d.pump()
 	d.click(download)
 	d.pump()
 	d.until("the folder is checked and chosen", func() bool {
-		return !w.toolchains.busy() && w.toolchains.current().wanted(fixtureTool) == "/opt/tools/alpha"
+		return !w.toolchains.busy() && w.toolchains.current().wanted(fixtureTool) == alpha
 	})
-	if choice := loader.choice.Load(); choice == nil || choice.Target != "/opt/tools/alpha" || choice.Approval != "review-alpha-3" {
+	if choice := loader.choice.Load(); choice == nil || choice.Target != alpha || choice.Approval != "review-alpha-3" {
 		t.Fatalf("choice = %+v", choice)
 	}
 }
@@ -162,7 +174,8 @@ func TestToolDownloadTargetAndFolder(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
-	for input, want := range map[string]string{"": "", "relative": "", " /opt/jdk/ ": "/opt/jdk", "~/jdks/a": filepath.Join(home, "jdks", "a")} {
+	jdk := platformAbsolute("opt", "jdk")
+	for input, want := range map[string]string{"": "", "relative": "", " " + jdk + string(filepath.Separator) + " ": jdk, "~/jdks/a": filepath.Join(home, "jdks", "a")} {
 		got, ok := toolDownloadTarget(input)
 		if got != want || ok != (want != "") {
 			t.Errorf("target(%q) = %q, %v", input, got, ok)
