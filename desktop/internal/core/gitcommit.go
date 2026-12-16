@@ -40,6 +40,9 @@ type gitWriteRequest struct {
 	FetchOptions *GitFetchOptions `json:"fetchOptions,omitempty"`
 	// Mode is how a pull combines diverged histories: ffOnly, merge or rebase.
 	Mode string `json:"mode,omitempty"`
+	// ExpectedBranch guards a pull under Core's writer lease: HEAD must stay on this complete
+	// local reference (refs/heads/<name>) before and after resolving its upstream commit.
+	ExpectedBranch string `json:"expectedBranch,omitempty"`
 	// WorktreeMode is how createWorktree takes its branch: newBranch, existingBranch or detached.
 	WorktreeMode string `json:"worktreeMode,omitempty"`
 	// Message labels a stash, and Reference names the stash a stash operation acts on.

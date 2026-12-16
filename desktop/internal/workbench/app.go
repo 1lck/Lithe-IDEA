@@ -232,6 +232,9 @@ type Kernel interface {
 	GitPullPreflight(ctx context.Context, root string) (core.GitPullPreflight, error)
 	GitFetchSettingsOf(ctx context.Context, root string) (core.GitFetchSettings, error)
 	GitPull(ctx context.Context, root string, strategy core.GitPullStrategy) error
+	GitPullBranch(ctx context.Context, root string, strategy core.GitPullStrategy, expectedBranch string) error
+	GitUpdatePlanRoute(ctx context.Context, branch core.GitReference, worktrees []core.GitWorktree) (core.GitUpdatePlan, error)
+	GitUpdatePlanInspect(ctx context.Context, request core.GitUpdatePlanInspectRequest) (core.GitUpdatePlan, error)
 	GitDeleteBranch(ctx context.Context, root string, branch core.GitReference) (core.GitBranchDeletion, error)
 	GitForceDeleteBranch(ctx context.Context, root string, branch core.GitReference, expectedTarget string) (core.GitBranchDeletion, error)
 	GitDeleteRemoteBranch(ctx context.Context, root string, reference core.GitReference) error

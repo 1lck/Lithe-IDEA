@@ -3,12 +3,14 @@ package workbench
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -310,14 +312,29 @@ func (a *App) submitFetchOptions(p *project) {
 		})
 }
 
+// currentUpdateBranchName returns the checked-out branch name for updateCurrentBranch and the
+// git.updateBranch command, returning empty when no repository is open or HEAD is detached.
+func currentUpdateBranchName(p *project) string {
+	if p == nil || !p.hasRepository() {
+		return ""
+	}
+	branch := p.git.branch()
+	if repo := p.logRepo(); repo != nil {
+		branch = p.branchOf(repo.id)
+	}
+	if branch == "detached" {
+		return ""
+	}
+	if p.log.current != "" && p.log.current != "detached" {
+		return p.log.current
+	}
+	return branch
+}
+
 // updateCurrentBranch fetches, then brings the branch checked out in the repository the log
 // walks up to its upstream, see updateCurrentBranchAt.
 func (a *App) updateCurrentBranch(p *project, surface actionSurface) {
-	branch := p.log.current
-	if branch == "" {
-		branch = p.git.branch()
-	}
-	a.updateCurrentBranchAt(p, p.logRepositoryRoot(), branch, surface)
+	a.updateCurrentBranchAt(p, p.logRepositoryRoot(), currentUpdateBranchName(p), surface)
 }
 
 // updateCurrentBranchAt fetches, then brings branch, the one checked out in the repository at
@@ -374,32 +391,145 @@ func (a *App) updateBranch(p *project, r core.GitReference, surface actionSurfac
 	a.updateBranchAt(p, p.logRepositoryRoot(), r, surface)
 }
 
-// updateBranchAt brings the local branch r of the repository at root up to its upstream: the
-// checked out one the way updateCurrentBranchAt does, any other by fetching and
-// fast-forwarding it without touching HEAD.
+// updateBranchAt brings the local branch r of the repository at root up to its upstream by
+// asking Core git.updatePlan across registered worktrees: checked-out branches pull inside
+// their own worktree under an expectedBranch guard, and unchecked-out branches fast-forward
+// without touching HEAD.
 func (a *App) updateBranchAt(p *project, root string, r core.GitReference, surface actionSurface) {
 	if r.IsCurrent {
 		a.updateCurrentBranchAt(p, root, r.ShortName, surface)
 		return
 	}
 	updater, ok := a.kernel.(branchUpdateKernel)
-	if !ok {
+	if !ok || p.log.sync.busy {
 		return
 	}
 	branch := r.ShortName
-	if r.UpstreamShortName == "" {
-		a.notifyInfo(a.text.Sync.NoUpstream(branch))
-		return
-	}
 	a.performed("git.updateBranch", surface)
 	t := a.text.Sync
+	snapshot := a.prepareCheckoutHistorySnapshot(p, root)
 	a.runSyncAt(p, root, "git_update_branch", t.Updating(branch), t.UpdateFailed,
 		func(ctx context.Context, kernel Kernel, root string) (func(*App), error) {
-			if err := kernel.GitFetch(ctx, root, nil); err != nil {
+			worktrees, err := kernel.GitWorktrees(ctx, root)
+			if err != nil {
 				return nil, err
 			}
-			return func(a *App) { a.notifySuccess(a.text.Sync.Updated(branch)) }, updater.GitUpdateBranch(ctx, root, r)
+			routePlan, err := kernel.GitUpdatePlanRoute(ctx, r, worktrees)
+			if err != nil {
+				return nil, err
+			}
+			switch routePlan.Step {
+			case core.GitUpdatePlanStepBlocked:
+				return func(a *App) {
+					a.reportUpdatePlanBlocked("git_update_branch", branch, routePlan.Blocker)
+				}, nil
+			case core.GitUpdatePlanStepFastForwardReference:
+				if err := kernel.GitFetch(ctx, root, nil); err != nil {
+					return nil, err
+				}
+				return func(a *App) { a.notifySuccess(a.text.Sync.Updated(branch)) }, updater.GitUpdateBranch(ctx, root, r)
+			case core.GitUpdatePlanStepInspect:
+				targetRoot := routePlan.Checkout
+				if targetRoot == "" {
+					targetRoot = root
+				}
+				if err := kernel.GitFetch(ctx, targetRoot, nil); err != nil {
+					return nil, err
+				}
+				pre, err := kernel.GitPullPreflight(ctx, targetRoot)
+				if err != nil {
+					return nil, err
+				}
+				inspectPlan, err := kernel.GitUpdatePlanInspect(ctx, core.GitUpdatePlanInspectRequest{
+					Preflight:   pre,
+					Interactive: routePlan.Interactive,
+				})
+				if err != nil {
+					return nil, err
+				}
+				switch inspectPlan.Step {
+				case core.GitUpdatePlanStepBlocked:
+					return func(a *App) {
+						a.reportUpdatePlanBlocked("git_update_branch", branch, inspectPlan.Blocker)
+					}, nil
+				case core.GitUpdatePlanStepChooseStrategy:
+					return func(a *App) {
+						s := &p.log.sync
+						s.dialog, s.preflight, s.branch, s.root = syncDialogDiverged, pre, branch, targetRoot
+					}, nil
+				case core.GitUpdatePlanStepPull:
+					upstream := pre.Upstream
+					if upstream == "" {
+						upstream = routePlan.Upstream
+					}
+					snapshot.take(ctx, targetRoot, "beforeVcsUpdate", pullSnapshot(targetRoot, upstream))
+					expected := routePlan.ExpectedBranch
+					if expected == "" {
+						expected = r.FullName
+					}
+					return func(a *App) { a.notifySuccess(a.text.Sync.Updated(branch)) }, kernel.GitPullBranch(ctx, targetRoot, inspectPlan.Strategy, expected)
+				default:
+					return nil, fmt.Errorf("unexpected git update plan inspect step %q", inspectPlan.Step)
+				}
+			default:
+				return nil, fmt.Errorf("unexpected git update plan route step %q", routePlan.Step)
+			}
 		})
+}
+
+// executeExplicitPull fetches remoteName if non-empty, validates preflight through Core
+// git.updatePlan with explicitSource enabled, snapshots pre-update state, and runs GitPullFrom.
+func (a *App) executeExplicitPull(ctx context.Context, kernel Kernel, pk pullKernel, root, remoteName string, source core.GitReference, strategy core.GitPullStrategy, snapshot historySnapshot) (func(*App), error) {
+	if err := kernel.GitFetch(ctx, root, pullFetchOptions(remoteName)); err != nil {
+		return nil, err
+	}
+	pre, err := kernel.GitPullPreflight(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := kernel.GitUpdatePlanInspect(ctx, core.GitUpdatePlanInspectRequest{
+		Preflight:      pre,
+		Interactive:    false,
+		ExplicitSource: true,
+		Strategy:       strategy,
+	})
+	if err != nil {
+		return nil, err
+	}
+	switch plan.Step {
+	case core.GitUpdatePlanStepBlocked:
+		return func(a *App) {
+			a.reportUpdatePlanBlocked("git_pull", source.ShortName, plan.Blocker)
+		}, nil
+	case core.GitUpdatePlanStepPull:
+		snapshot.take(ctx, "beforeVcsUpdate", nil, pullSnapshot(root, source.FullName))
+		return func(a *App) { a.notifySuccess(a.text.Sync.Updated(source.ShortName)) }, pk.GitPullFrom(ctx, root, source, plan.Strategy)
+	default:
+		return nil, fmt.Errorf("unexpected git update plan step %q", plan.Step)
+	}
+}
+
+func (a *App) reportUpdatePlanBlocked(operation, name string, blocker core.GitUpdatePlanBlocker) {
+	lang := a.language()
+	switch blocker {
+	case core.GitUpdatePlanBlockerUpToDate:
+		a.notifyInfo(a.text.Sync.UpToDate(name))
+	case core.GitUpdatePlanBlockerNoUpstream:
+		a.notifyInfo(a.text.Sync.NoUpstream(name))
+		a.operationRejected(operation, "no_upstream")
+	case core.GitUpdatePlanBlockerLocalChanges:
+		a.notify(i18n.SharedFormat(lang, "desktop.sync.localChanges", map[string]string{"name": name}))
+		a.operationRejected(operation, "local_changes")
+	case core.GitUpdatePlanBlockerNotFastForward:
+		a.notify(i18n.SharedFormat(lang, "desktop.sync.notFastForward", map[string]string{"name": name}))
+		a.operationRejected(operation, "not_fast_forward")
+	case core.GitUpdatePlanBlockerStateChanged:
+		a.notify(i18n.SharedFormat(lang, "desktop.sync.stateChanged", map[string]string{"name": name}))
+		a.operationRejected(operation, "state_changed")
+	default:
+		a.notify(i18n.SharedFormat(lang, "desktop.sync.updateBlocked", map[string]string{"name": name}))
+		a.operationRejected(operation, "update_blocked")
+	}
 }
 
 // resolveDiverged combines the diverged branch with its upstream the way the user chose.

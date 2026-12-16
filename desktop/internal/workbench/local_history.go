@@ -49,8 +49,14 @@ func (a *App) localHistoryDirectory(root string) (string, bool) {
 	if a.store == nil {
 		return "", false
 	}
+	return localHistoryDirectoryAt(a.store.Dir(), root), true
+}
+
+// localHistoryDirectoryAt returns the local history storage directory under storeDir for the
+// workspace or checkout rooted at root.
+func localHistoryDirectoryAt(storeDir, root string) string {
 	sum := sha256.Sum256([]byte(filepath.Clean(root)))
-	return filepath.Join(a.store.Dir(), "LocalHistory", hex.EncodeToString(sum[:8])), true
+	return filepath.Join(storeDir, "LocalHistory", hex.EncodeToString(sum[:8]))
 }
 
 // historyTexts is the text an event supplies for each snapshot source. beforeText, afterText
