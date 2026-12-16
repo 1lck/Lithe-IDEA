@@ -2251,6 +2251,7 @@ func (a *App) disposeProject(p *project) {
 	p.comparePicker.close()
 	a.releaseProjectSearch(p)
 	p.gitHistory.conflicts.reset(p)
+	a.closePartialCherryPick(p)
 	a.closeDocuments(p)
 	p.closeDiffs()
 	a.closeTerminals(p)

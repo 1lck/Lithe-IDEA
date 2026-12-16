@@ -86,6 +86,9 @@ func (a *App) logCommitMenu(p *project, row int) func(*ui.MenuItems) {
 		if menu.Item(i18n.Shared(lang, "native.cherryPickCommit")).Disabled(!single || busy || ready && !hints.CanCherryPick).Clicked() {
 			a.beginCherryPick(p, gitOperationCherryPick, root, revision, commit.Subject)
 		}
+		if menu.Item(i18n.Shared(lang, "desktop.gitHistory.partialCherryPickMenu")).Disabled(!single || !a.gitPatchAvailable(p)).Clicked() {
+			ui.After(func() { a.beginPartialCherryPick(p, root, commit, nil, surfaceContextMenu) })
+		}
 		if menu.Item(i18n.Shared(lang, "native.revertCommit")).Icon(a.actionIcon(actionicons.Revert)).Disabled(!single || busy).Clicked() {
 			a.beginCherryPick(p, gitOperationRevert, root, revision, commit.Subject)
 		}
@@ -193,6 +196,9 @@ func (a *App) drawHistoryDialogs(p *project) {
 	}
 	if h.confirm.open {
 		a.drawHistoryConfirmDialog(p)
+	}
+	if h.partialCherryPick.open {
+		a.drawPartialCherryPickDialog(p)
 	}
 	if h.reset.open {
 		a.drawHistoryResetDialog(p)

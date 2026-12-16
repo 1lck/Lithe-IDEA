@@ -1,0 +1,189 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.gitHistory.partialCherryPickMenu",
+      "description": "Git Log commit context menu item for file-level partial cherry-pick",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitHistory.partialCherryPickSelected",
+      "description": "Git Log changed files toolbar button and row menu item for partial cherry-pick of selected files or folders",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitHistory.partialCherryPickTitle",
+      "description": "Title of the partial cherry-pick modal dialog",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitHistory.partialCherryPickDescription",
+      "description": "Subtitle of the partial cherry-pick modal dialog",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "hash": "string",
+        "subject": "string",
+        "root": "string"
+      }
+    },
+    {
+      "id": "desktop.gitHistory.partialCherryPickCount",
+      "description": "Selected file count summary in the partial cherry-pick dialog",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "selected": "string",
+        "total": "string"
+      }
+    },
+    {
+      "id": "desktop.gitHistory.partialCherryPickSelectAll",
+      "description": "Button to select all changed files in the partial cherry-pick dialog",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitHistory.partialCherryPickDeselectAll",
+      "description": "Button to clear file selection in the partial cherry-pick dialog",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitHistory.partialCherryPickInfo",
+      "description": "Help tooltip explaining preview checks, staging option, and no-commit application",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitHistory.partialCherryPickLoading",
+      "description": "Placeholder text while loading commit file changes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitHistory.partialCherryPickChecking",
+      "description": "Status message while previewing the selected changes against the repository",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitHistory.partialCherryPickApplying",
+      "description": "Placeholder text while applying the selected changes without committing",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitHistory.partialCherryPickSelectPrompt",
+      "description": "Status message when no changed files are selected",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitHistory.partialCherryPickEmptyCommit",
+      "description": "Placeholder text when the selected commit contains no file changes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitHistory.partialCherryPickEmptySelection",
+      "description": "Error message when the selected files produce an empty patch",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitHistory.partialCherryPickRootCommit",
+      "description": "Notice when partial cherry-pick is invoked on an initial commit with no parent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitHistory.partialCherryPickApply",
+      "description": "Primary action button to apply selected changes without creating a commit",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitHistory.partialCherryPicked",
+      "description": "Success notification after applying partial cherry-pick changes without committing",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "hash": "string",
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.gitHistory.partialCherryPickFailed",
+      "description": "Error notification when partial cherry-pick application fails",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.gitHistory.partialCherryPickMenu": "Cherry-Pick Selected Changes…",
+      "desktop.gitHistory.partialCherryPickSelected": "Cherry-Pick Selected Changes…",
+      "desktop.gitHistory.partialCherryPickTitle": "Partial Cherry-Pick",
+      "desktop.gitHistory.partialCherryPickDescription": "{hash} · {subject} · {root}",
+      "desktop.gitHistory.partialCherryPickCount": "Selected files: {selected} / {total}",
+      "desktop.gitHistory.partialCherryPickSelectAll": "Select All",
+      "desktop.gitHistory.partialCherryPickDeselectAll": "Deselect All",
+      "desktop.gitHistory.partialCherryPickInfo": "Preview checks do not change files. Applying writes only the selected commit changes to the working tree (and staging area when checked) without creating a commit. Changing the selection or options runs a new check.",
+      "desktop.gitHistory.partialCherryPickLoading": "Loading commit changes…",
+      "desktop.gitHistory.partialCherryPickChecking": "Checking selected changes against the repository…",
+      "desktop.gitHistory.partialCherryPickApplying": "Applying selected changes…",
+      "desktop.gitHistory.partialCherryPickSelectPrompt": "Select at least one file to preview and apply.",
+      "desktop.gitHistory.partialCherryPickEmptyCommit": "This commit has no file changes to cherry-pick.",
+      "desktop.gitHistory.partialCherryPickEmptySelection": "The selected files produced no patch changes.",
+      "desktop.gitHistory.partialCherryPickRootCommit": "Partial cherry-pick is not supported for the repository’s initial commit. Select a later commit.",
+      "desktop.gitHistory.partialCherryPickApply": "Apply without Committing",
+      "desktop.gitHistory.partialCherryPicked": "Applied changes from {hash} without committing (files: {count}).",
+      "desktop.gitHistory.partialCherryPickFailed": "Could not apply selected changes: {reason}"
+    },
+    "zh-CN": {
+      "desktop.gitHistory.partialCherryPickMenu": "部分拣选更改…",
+      "desktop.gitHistory.partialCherryPickSelected": "部分拣选所选更改…",
+      "desktop.gitHistory.partialCherryPickTitle": "部分拣选",
+      "desktop.gitHistory.partialCherryPickDescription": "{hash} · {subject} · {root}",
+      "desktop.gitHistory.partialCherryPickCount": "已选文件：{selected} / {total}",
+      "desktop.gitHistory.partialCherryPickSelectAll": "全选",
+      "desktop.gitHistory.partialCherryPickDeselectAll": "取消全选",
+      "desktop.gitHistory.partialCherryPickInfo": "预览检查不会修改文件。应用时仅将所选提交更改写入工作区（勾选暂存时同步写入暂存区），不会创建提交。更改文件选择或选项后会重新检查。",
+      "desktop.gitHistory.partialCherryPickLoading": "正在读取提交更改…",
+      "desktop.gitHistory.partialCherryPickChecking": "正在根据仓库状态检查所选更改…",
+      "desktop.gitHistory.partialCherryPickApplying": "正在应用所选更改…",
+      "desktop.gitHistory.partialCherryPickSelectPrompt": "请至少选择一个文件以预览并应用。",
+      "desktop.gitHistory.partialCherryPickEmptyCommit": "此提交没有可拣选的文件更改。",
+      "desktop.gitHistory.partialCherryPickEmptySelection": "所选文件没有产生可应用的更改。",
+      "desktop.gitHistory.partialCherryPickRootCommit": "目前不支持对仓库的初始提交执行部分拣选。请选择后续提交。",
+      "desktop.gitHistory.partialCherryPickApply": "不提交应用",
+      "desktop.gitHistory.partialCherryPicked": "已不提交应用 {hash} 的所选更改（文件数：{count}）。",
+      "desktop.gitHistory.partialCherryPickFailed": "无法应用所选更改：{reason}"
+    }
+  }
+}

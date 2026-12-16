@@ -100,6 +100,10 @@ func TestCountNoticesUseNumberNeutralEnglish(t *testing.T) {
 		{"git tracking summary many", "desktop.gitTracking.summary", map[string]string{"total": "5", "stale": "2"}, "Branches: 5 · Stale upstreams: 2"},
 		{"git tracking summary clean one", "desktop.gitTracking.summaryClean", map[string]string{"total": "1"}, "Branches: 1"},
 		{"git tracking summary clean many", "desktop.gitTracking.summaryClean", map[string]string{"total": "4"}, "Branches: 4"},
+		{"partial cherry pick one selected", "desktop.gitHistory.partialCherryPickCount", map[string]string{"selected": "1", "total": "3"}, "Selected files: 1 / 3"},
+		{"partial cherry pick many selected", "desktop.gitHistory.partialCherryPickCount", map[string]string{"selected": "2", "total": "5"}, "Selected files: 2 / 5"},
+		{"partial cherry pick applied one file", "desktop.gitHistory.partialCherryPicked", map[string]string{"hash": "abc1234", "count": "1"}, "Applied changes from abc1234 without committing (files: 1)."},
+		{"partial cherry pick applied many files", "desktop.gitHistory.partialCherryPicked", map[string]string{"hash": "abc1234", "count": "4"}, "Applied changes from abc1234 without committing (files: 4)."},
 
 		// Logs
 		{"logs one new log", "desktop.logs.newLogs", map[string]string{"count": "1"}, "↓ New logs (1), jump to latest"},

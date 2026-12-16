@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -47,6 +48,9 @@ func (a *App) drawLogFiles(p *project) ui.Box {
 			}
 			if a.gitIconButton(g.FileHistory, icons.Clock, false, v.file == "") {
 				ui.After(func() { a.showLogFileHistory(p, v.file) })
+			}
+			if a.gitIconButton(i18n.Shared(a.language(), "desktop.gitHistory.partialCherryPickSelected"), icons.ListChecks, false, !a.canPartialCherryPickLogSelection(p)) {
+				ui.After(func() { a.partialCherryPickLogSelection(p, surfaceButton) })
 			}
 		})
 		ui.Divider()
@@ -194,6 +198,56 @@ func (a *App) drawLogFileRow(p *project, row ui.ListRow) {
 		name.Style.Color, name.File = color, true
 		name.Label(path.Base(file.Path))
 	})
+	ui.ContextMenu(box, a.logFileRowMenu(p, r))
+}
+
+func (a *App) logFileRowMenu(p *project, r logFileRow) func(*ui.MenuItems) {
+	return func(menu *ui.MenuItems) {
+		l, g, lang := &p.log, a.text.Git, a.language()
+		menu.WidthRange(200, 280)
+		root, commit, hasCommit := a.selectedLogCommit(p)
+		rowIndex := a.logFileIndex(r.key)
+		if r.file < 0 {
+			var preselect []string
+			if r.folder >= 0 && r.folder < len(l.folders) {
+				for _, idx := range l.folders[r.folder].files {
+					if idx >= 0 && idx < len(l.files) {
+						preselect = append(preselect, commitFileIdentity(l.files[idx]))
+					}
+				}
+			}
+			if menu.Item(i18n.Shared(lang, "desktop.gitHistory.partialCherryPickSelected")).Disabled(!hasCommit || len(preselect) == 0 || !a.gitPatchAvailable(p)).Clicked() {
+				ui.After(func() {
+					a.selectLogFileRow(p, rowIndex)
+					a.beginPartialCherryPick(p, root, commit, preselect, surfaceContextMenu)
+				})
+			}
+			return
+		}
+		if r.file >= len(l.files) {
+			return
+		}
+		file := l.files[r.file]
+		if menu.Item(g.CompareChanges).Icon(a.actionIcon(actionicons.Diff)).Clicked() {
+			ui.After(func() {
+				a.selectLogFileRow(p, rowIndex)
+				a.compareLogFile(p, file.Path)
+			})
+		}
+		if menu.Item(g.FileHistory).Icon(a.actionIcon(actionicons.History)).Clicked() {
+			ui.After(func() {
+				a.selectLogFileRow(p, rowIndex)
+				a.showLogFileHistory(p, file.Path)
+			})
+		}
+		menu.Separator()
+		if menu.Item(i18n.Shared(lang, "desktop.gitHistory.partialCherryPickSelected")).Disabled(!hasCommit || !a.gitPatchAvailable(p)).Clicked() {
+			ui.After(func() {
+				a.selectLogFileRow(p, rowIndex)
+				a.beginPartialCherryPick(p, root, commit, []string{commitFileIdentity(file)}, surfaceContextMenu)
+			})
+		}
+	}
 }
 
 // drawLogFileArrow declares the arrow that opens or closes a folder, or the room of one before
