@@ -160,6 +160,11 @@ func TestLogEventsMatchCatalog(t *testing.T) {
 		{backgroundFailedLevel, backgroundFailedEvent, operationFailedFields("network_credentials_load", failure)},
 		{operationFailedLevel, operationFailedEvent, operationFailedFields("network_credentials_save", failure)},
 		{backgroundFailedLevel, backgroundFailedEvent, operationFailedFields("network_proxy_policy", failure)},
+		{backgroundFailedLevel, backgroundFailedEvent, operationFailedFields("vcs_gutter", documentLogError(failure))},
+		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.gutter.peek", "surface": surfaceContextMenu}},
+		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.gutter.showDiff", "surface": surfaceButton}},
+		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.gutter.showDiff", "surface": surfaceContextMenu}},
+		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.gutter.toggle", "surface": surfaceContextMenu}},
 	}
 	events := make([]core.LogEvent, len(cases))
 	for i, c := range cases {

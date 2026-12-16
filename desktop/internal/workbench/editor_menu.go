@@ -468,11 +468,14 @@ func (a *App) gutterMenuItems(p *project, d *document, menu *ui.MenuItems, line 
 	}
 	lookup, suppressGit := a.resolveFileVcsMenu(p, menu, path)
 	inGitRepo := false
+	inPluginVcs := false
 	if suppressGit {
 		if lookup != nil && lookup.outcome == fileVcsOutcomePlugin {
 			if _, view, state, root, ok := a.lookupVcsTarget(p, lookup); ok && !(state.loading && view.capabilities == nil) {
+				inPluginVcs = true
 				ch := state.change(lookup.rel)
 				unversioned := ch != nil && !vcsVersioned(ch)
+				addedVcs := false
 				if view.can(core.VcsCapabilityAnnotate) && (!unversioned || d.annotate.active) {
 					if hasAbove {
 						menu.Separator()
@@ -489,6 +492,10 @@ func (a *App) gutterMenuItems(p *project, d *document, menu *ui.MenuItems, line 
 							}
 						})
 					}
+					hasAbove = true
+					addedVcs = true
+				}
+				if a.vcsHunkMenu(p, d, menu, line, hasAbove && !addedVcs) {
 					hasAbove = true
 				}
 			}
@@ -528,6 +535,13 @@ func (a *App) gutterMenuItems(p *project, d *document, menu *ui.MenuItems, line 
 		if on := a.gitGutterEnabled(); menu.Item(i18n.Shared(language, "desktop.git.settings.gutter")).Checked(on).Clicked() {
 			ui.After(func() {
 				a.performed("git.gutter.toggle", surfaceContextMenu)
+				a.setHideGitGutter(on)
+			})
+		}
+	} else if inPluginVcs {
+		if on := a.gitGutterEnabled(); menu.Item(i18n.Shared(language, "desktop.contextMenu.showChangeMarkers")).Checked(on).Clicked() {
+			ui.After(func() {
+				a.performed("vcs.gutter.toggle", surfaceContextMenu)
 				a.setHideGitGutter(on)
 			})
 		}

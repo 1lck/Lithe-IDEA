@@ -31,9 +31,11 @@ type gitGutterKernel interface {
 // gitGutterState is one open file's markers and the one whose popover is open.
 type gitGutterState struct {
 	// gen counts the reads; an answer for an older read is dropped.
-	gen   int
-	stale bool
-	hunks []gitHunk
+	gen      int
+	stale    bool
+	cancel   context.CancelFunc
+	provider *vcsGutterOwner
+	hunks    []gitHunk
 	// peek is the marker a click chose, and peekOpen says its popover is open.
 	peek            *gitHunk
 	peekOpen        bool
@@ -41,6 +43,32 @@ type gitGutterState struct {
 	peekAnchorTop   float32
 	peekAnchorValid bool
 	justDismissed   *gitHunk
+}
+
+func (g *gitGutterState) cancelPending() {
+	if g.cancel != nil {
+		g.cancel()
+		g.cancel = nil
+	}
+}
+
+func (g *gitGutterState) closePeek() {
+	g.peekOpen = false
+	g.peek = nil
+	g.peekAnchorValid = false
+	g.justDismissed = nil
+}
+
+func (g *gitGutterState) syncPeek(hunks []gitHunk) {
+	if !g.peekOpen || g.peek == nil {
+		return
+	}
+	for _, h := range hunks {
+		if sameGitHunk(*g.peek, h) {
+			return
+		}
+	}
+	g.closePeek()
 }
 
 // gitHunk is one change of a file: the change Core's gutter stage takes, and its kind.
@@ -199,23 +227,75 @@ func (a *App) refreshGitGutter(p *project, d *document) {
 	a.refreshGitGutterWithStatusShortcut(p, d, false)
 }
 
+func (a *App) clearDocumentGutter(d *document) {
+	if d == nil {
+		return
+	}
+	d.gutter.cancelPending()
+	d.gutter.gen++
+	d.gutter.stale = false
+	d.gutter.provider = nil
+	hadState := len(d.gutter.hunks) > 0 || d.gutter.peekOpen || d.gutter.peek != nil || d.gutter.justDismissed != nil
+	d.gutter.hunks = nil
+	d.gutter.closePeek()
+	d.view.SetGutterDecorations(nil)
+	if hadState {
+		a.invalidator.Invalidate()
+	}
+}
+
+func (a *App) applyDocumentGutterHunks(d *document, provider *vcsGutterOwner, hunks []gitHunk) {
+	d.gutter.provider = provider
+	d.gutter.hunks = hunks
+	d.gutter.syncPeek(hunks)
+	decorations := make([]editorview.GutterDecoration, 0, len(hunks))
+	for _, h := range hunks {
+		decorations = append(decorations, h.decoration())
+	}
+	d.view.SetGutterDecorations(decorations)
+	a.invalidator.Invalidate()
+}
+
 func (a *App) refreshGitGutterWithStatusShortcut(p *project, d *document, trustCachedStatus bool) {
 	if p == nil || d == nil || d.virtual || d.large || p.docs.find(d.id) != d {
 		return
 	}
 	d.gutter.stale = false
 	if !a.gitGutterEnabled() {
-		d.gutter.hunks = nil
-		d.view.SetGutterDecorations(nil)
+		a.clearDocumentGutter(d)
 		return
 	}
+	if p.remote == nil && !p.safeMode() {
+		if p.vcs.detecting {
+			// Defer while root detection is in flight so an enclosing Git repo cannot briefly
+			// claim a nested plugin VCS file or an unmapped ambiguous directory.
+			d.gutter.cancelPending()
+			d.gutter.stale = true
+			return
+		}
+		if p.vcs.detected && p.vcs.hasNonGitScope() {
+			a.refreshVcsRoutedGutter(p, d, trustCachedStatus)
+			return
+		}
+	}
+	a.refreshGitRepositoryGutter(p, d, trustCachedStatus)
+}
+
+func (a *App) refreshGitRepositoryGutter(p *project, d *document, trustCachedStatus bool) {
+	d.gutter.cancelPending()
 	kernel, ok := a.kernel.(gitGutterKernel)
 	if !ok || !p.git.isRepository() {
+		if d.gutter.provider != nil || p.git.loaded {
+			a.clearDocumentGutter(d)
+		}
 		return
 	}
 	root := p.git.repositoryRoot(p.root)
 	rel, ok := gitRelativePath(root, d.path)
 	if !ok {
+		if d.gutter.provider != nil || p.git.loaded {
+			a.clearDocumentGutter(d)
+		}
 		return
 	}
 	// A file Git does not track yet, or one added to the index, has no earlier version in
@@ -230,16 +310,12 @@ func (a *App) refreshGitGutterWithStatusShortcut(p *project, d *document, trustC
 		// When triggered directly from a freshly published GitStatus, clean files absent
 		// from GitStatus have no working-tree or index diff; clear any stale markers without
 		// spawning a GitDiff subprocess.
-		d.gutter.gen++
-		if len(d.gutter.hunks) > 0 {
-			d.gutter.hunks = nil
-			d.view.SetGutterDecorations(nil)
-		}
+		a.clearDocumentGutter(d)
 		return
 	}
 	d.gutter.gen++
 	gen := d.gutter.gen
-	a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
+	d.gutter.cancel = a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
 		// The markers follow every edit and status, too often for the console.
 		files, err := kernel.GitDiff(core.AutomaticRefresh(ctx), request)
 		var hunks []gitHunk
@@ -250,16 +326,12 @@ func (a *App) refreshGitGutterWithStatusShortcut(p *project, d *document, trustC
 			if d.gutter.gen != gen || p.docs.find(d.id) != d || !a.gitGutterEnabled() {
 				return
 			}
+			d.gutter.cancel = nil
 			if err != nil {
 				a.backgroundFailed("git_gutter", err)
 				return
 			}
-			d.gutter.hunks = hunks
-			decorations := make([]editorview.GutterDecoration, 0, len(hunks))
-			for _, h := range hunks {
-				decorations = append(decorations, h.decoration())
-			}
-			d.view.SetGutterDecorations(decorations)
+			a.applyDocumentGutterHunks(d, nil, hunks)
 		}
 	})
 }
@@ -529,8 +601,12 @@ func (a *App) gitGutterPeekOverlay(p *project) {
 		maxLineWidth = ui.Canvas().TextWidth(i18n.Shared(lang, "desktop.git.gutter.noEarlier"), 12)
 	}
 
+	isProvider := d.gutter.provider != nil
 	stageLabel := i18n.Shared(lang, "desktop.git.gutter.stage")
-	toolbarWidth := 3*shellHideSize + 3*4 + 8 + ui.Canvas().TextWidth(stageLabel, a.theme.Metrics.FontSizeS) + 28
+	toolbarWidth := float32(3*shellHideSize + 2*4 + 8)
+	if !isProvider {
+		toolbarWidth += 4 + ui.Canvas().TextWidth(stageLabel, a.theme.Metrics.FontSizeS) + 28
+	}
 	minWidth := max(float32(260), toolbarWidth)
 	availRight := ui.PageBounds().Right() - anchorRect.X - 8
 	maxWidth := min(max(availRight, minWidth), ui.PageBounds().Width-16)
@@ -564,17 +640,24 @@ func (a *App) gitGutterPeekOverlay(p *project) {
 				if a.gitIconButton(i18n.Shared(lang, "desktop.git.gutter.next"), icons.ArrowDown, false, len(d.gutter.hunks) <= 1) {
 					ui.After(func() { a.gitGutterStep(d, 1) })
 				}
-				ui.Key("revert")
-				if a.gitIconButton(i18n.Shared(lang, "desktop.git.gutter.revert"), a.actionIcon(actionicons.Revert), false, false) {
-					ui.After(func() { a.revertGitGutter(p, d, surfaceButton) })
-				}
-				ui.Key("stage")
-				stageBtn := ui.Button(stageLabel).Small().Outline().Disabled(d.dirty())
-				if d.dirty() {
-					stageBtn = stageBtn.Tooltip(i18n.Shared(lang, "desktop.git.gutter.saveFirst"))
-				}
-				if stageBtn.Clicked() {
-					ui.After(func() { a.stageGitGutter(p, d, h) })
+				if isProvider {
+					ui.Key("diff")
+					if a.gitIconButton(i18n.Shared(lang, "desktop.files.showDiff"), a.actionIcon(actionicons.Diff), false, false) {
+						ui.After(func() { a.openVcsGutterDiff(p, d, h, surfaceButton) })
+					}
+				} else {
+					ui.Key("revert")
+					if a.gitIconButton(i18n.Shared(lang, "desktop.git.gutter.revert"), a.actionIcon(actionicons.Revert), false, false) {
+						ui.After(func() { a.revertGitGutter(p, d, surfaceButton) })
+					}
+					ui.Key("stage")
+					stageBtn := ui.Button(stageLabel).Small().Outline().Disabled(d.dirty())
+					if d.dirty() {
+						stageBtn = stageBtn.Tooltip(i18n.Shared(lang, "desktop.git.gutter.saveFirst"))
+					}
+					if stageBtn.Clicked() {
+						ui.After(func() { a.stageGitGutter(p, d, h) })
+					}
 				}
 			})
 			ui.Divider()

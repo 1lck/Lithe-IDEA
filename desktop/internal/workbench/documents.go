@@ -1313,6 +1313,7 @@ func (a *App) removeDocument(p *project, d *document) {
 	if g == nil {
 		// A document without a tab is released with nothing to close, once it is saved.
 		if d.tabless && !d.dirty() {
+			d.gutter.cancelPending()
 			d.folds.release(a)
 			a.semanticTokensDropped(d)
 			a.dropColorDecorations(d)
@@ -1330,6 +1331,7 @@ func (a *App) removeDocument(p *project, d *document) {
 	if !a.reduceTerminals(p, p.terms.bench, core.CloseEditor(group, member, emptyPolicy(group), core.SelectAdjacent)) {
 		return
 	}
+	d.gutter.cancelPending()
 	d.folds.release(a)
 	a.semanticTokensDropped(d)
 	a.dropColorDecorations(d)
@@ -1437,6 +1439,7 @@ func (a *App) closeDocuments(p *project) {
 		watch.close()
 	}
 	for _, d := range p.docs.list {
+		d.gutter.cancelPending()
 		a.flushCheckpoint(p, d, false)
 		d.find.dispose()
 		d.cancelAutoSave()
