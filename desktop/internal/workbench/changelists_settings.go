@@ -28,8 +28,9 @@ func (a *App) setHideParentReferences(hide bool) {
 	a.saveSettings()
 }
 
-// syncChangeListSettings gives p the setting that hides its ChangeLists. A hidden list drops the
-// selection the batch move would act on, since the lists it moves to are not shown.
+// syncChangeListSettings gives p and its plugin VCS views the setting that hides their ChangeLists.
+// A hidden list drops the selection the batch move would act on, since the lists it moves to are
+// not shown.
 func (a *App) syncChangeListSettings(p *project) {
 	hidden := a.settings.HideChangeLists
 	if hidden != p.lists.hidden {
@@ -39,4 +40,22 @@ func (a *App) syncChangeListSettings(p *project) {
 		p.lists.clearSelection()
 	}
 	p.lists.hidden = hidden
+	for _, view := range p.vcs.views {
+		if view == nil {
+			continue
+		}
+		for _, state := range view.roots {
+			if state == nil || state.lists.hidden == hidden {
+				continue
+			}
+			if hidden {
+				state.lists.clearSelection()
+				state.selected = ""
+				state.lists.closeDialog()
+			}
+			state.lists.hidden = hidden
+			state.collectRows()
+			a.invalidator.Invalidate()
+		}
+	}
 }

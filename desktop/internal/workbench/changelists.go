@@ -115,11 +115,19 @@ type changeListAnswer struct {
 	scope   *core.ChangeListScope
 }
 
-// storedChangeLists is the file the lists of one repository root are kept in.
+// storedChangeLists is the file the lists of one working copy are kept in.
 type storedChangeLists struct {
 	Version int                  `json:"version"`
+	Vcs     string               `json:"vcs,omitempty"`
 	Root    string               `json:"root"`
 	State   core.ChangeListState `json:"state"`
+}
+
+// changeListStoreSpec names where the lists of one Git repository or plugin VCS working copy are kept.
+type changeListStoreSpec struct {
+	file string
+	vcs  string
+	root string
 }
 
 // errChangeListsMoved reports that another window stored the lists while a job ran.
@@ -129,6 +137,20 @@ var errChangeListsMoved = errors.New("the changelists were stored by another win
 func changeListsFile(root string) string {
 	sum := sha256.Sum256([]byte(root))
 	return "git-changelists-" + hex.EncodeToString(sum[:8]) + ".json"
+}
+
+// vcsChangeListsFile is the name of the file the lists of a plugin VCS working copy are kept in.
+func vcsChangeListsFile(vcs, root string) string {
+	sum := sha256.Sum256([]byte(vcs + "\x00" + root))
+	return "vcs-changelists-" + hex.EncodeToString(sum[:8]) + ".json"
+}
+
+func gitChangeListStore(root string) changeListStoreSpec {
+	return changeListStoreSpec{file: changeListsFile(root), root: root}
+}
+
+func vcsChangeListStore(vcs, root string) changeListStoreSpec {
+	return changeListStoreSpec{file: vcsChangeListsFile(vcs, root), vcs: vcs, root: root}
 }
 
 // defaultChangeLists are the lists of a repository that has none stored: the default alone.
@@ -142,8 +164,16 @@ func defaultChangeLists() core.ChangeListState {
 
 // loadChangeLists reads the stored lists of root.
 func loadChangeLists(s *store.Store, root string) (core.ChangeListState, error) {
+	return loadChangeListsAt(s, gitChangeListStore(root))
+}
+
+// loadChangeListsAt reads the stored lists identified by spec.
+func loadChangeListsAt(s *store.Store, spec changeListStoreSpec) (core.ChangeListState, error) {
+	if s == nil {
+		return core.ChangeListState{}, errors.New("changelists store is unavailable")
+	}
 	var stored storedChangeLists
-	found, err := s.Load(changeListsFile(root), &stored)
+	found, err := s.Load(spec.file, &stored)
 	switch {
 	case err != nil:
 		return core.ChangeListState{}, err
@@ -151,7 +181,7 @@ func loadChangeLists(s *store.Store, root string) (core.ChangeListState, error) 
 		return defaultChangeLists(), nil
 	case stored.Version != changeListsVersion:
 		return core.ChangeListState{}, fmt.Errorf("changelists file version %d is not supported", stored.Version)
-	case stored.Root != root:
+	case stored.Root != spec.root || stored.Vcs != spec.vcs:
 		return core.ChangeListState{}, errors.New("changelists file belongs to another repository")
 	}
 	return stored.State, nil
@@ -192,14 +222,19 @@ func isCopyStatus(status string) bool {
 // place files when action is nil) and stores the result when it changed, unless another
 // window stored the lists in between. It runs off the window thread.
 func reduceStoredChangeLists(ctx context.Context, s *store.Store, kernel changeListKernel, root string, files []core.ChangeListFile, job changeListJob) (changeListAnswer, error) {
-	stored, err := loadChangeLists(s, root)
+	return reduceStoredChangeListsAt(ctx, s, gitChangeListStore(root), kernel, files, job)
+}
+
+// reduceStoredChangeListsAt reduces and atomically persists the stored lists identified by spec.
+func reduceStoredChangeListsAt(ctx context.Context, s *store.Store, spec changeListStoreSpec, kernel changeListKernel, files []core.ChangeListFile, job changeListJob) (changeListAnswer, error) {
+	stored, err := loadChangeListsAt(s, spec)
 	if err != nil {
 		return changeListAnswer{}, err
 	}
 	if job.action == nil && !changeListsInUse(stored) {
 		return changeListAnswer{state: stored}, nil
 	}
-	repositories := []core.WorkspaceCommitRepository{{ID: commitRepositoryID, Root: root}}
+	repositories := []core.WorkspaceCommitRepository{{ID: commitRepositoryID, Root: spec.root}}
 	reduce := func(state core.ChangeListState, action *core.ChangeListAction) (core.ChangeListResult, error) {
 		if action == nil {
 			// Placing the files also records the renames, so a renamed file keeps its list.
@@ -217,14 +252,14 @@ func reduceStoredChangeLists(ctx context.Context, s *store.Store, kernel changeL
 		return changeListAnswer{}, err
 	}
 	if !sameChangeLists(stored, result.State) {
-		again, err := loadChangeLists(s, root)
+		again, err := loadChangeListsAt(s, spec)
 		if err != nil {
 			return changeListAnswer{}, err
 		}
 		if !sameChangeLists(again, stored) {
 			return changeListAnswer{}, errChangeListsMoved
 		}
-		if err := s.Save(changeListsFile(root), storedChangeLists{Version: changeListsVersion, Root: root, State: result.State}); err != nil {
+		if err := s.Save(spec.file, storedChangeLists{Version: changeListsVersion, Vcs: spec.vcs, Root: spec.root, State: result.State}); err != nil {
 			return changeListAnswer{}, err
 		}
 	}
@@ -362,6 +397,44 @@ func (l *changeListState) activeID() string {
 // inUse reports that lists other than the default exist, so the changes are grouped and a
 // commit takes only the active list.
 func (l *changeListState) inUse() bool { return !l.hidden && changeListsInUse(l.state) }
+
+// closeDialog resets any open create, rename, or delete ChangeList dialog state.
+func (l *changeListState) closeDialog() {
+	l.dialog, l.nameError, l.move = changeListNoDialog, "", nil
+}
+
+// prunePaths removes paths no longer present in the current status from the row selection.
+func (l *changeListState) prunePaths(present map[string]bool) {
+	if l.selected != "" && !present[l.selected] {
+		l.selected = ""
+	}
+	if len(l.marked) > 0 {
+		for at := range l.marked {
+			if !present[at] {
+				delete(l.marked, at)
+			}
+		}
+		if len(l.marked) == 0 {
+			l.marked = nil
+		}
+	}
+	if len(l.batchTargets) > 0 {
+		kept := l.batchTargets[:0]
+		for _, at := range l.batchTargets {
+			if present[at] {
+				kept = append(kept, at)
+			}
+		}
+		if len(kept) == 0 {
+			l.batchTargets = nil
+		} else {
+			l.batchTargets = kept
+		}
+	}
+	if l.anchor != "" && !present[l.anchor] {
+		l.anchor = ""
+	}
+}
 
 // list is the list with id.
 func (l *changeListState) list(id string) (core.ChangeList, bool) {
@@ -512,8 +585,7 @@ func (a *App) openChangeListDialog(p *project, dialog changeListDialog, move []c
 
 // closeChangeListDialog closes the dialog of the lists.
 func (a *App) closeChangeListDialog(p *project) {
-	l := &p.lists
-	l.dialog, l.nameError, l.move = changeListNoDialog, "", nil
+	p.lists.closeDialog()
 }
 
 // submitChangeListName creates or renames a list with the typed name. Core decides whether

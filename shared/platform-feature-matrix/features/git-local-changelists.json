@@ -5,7 +5,7 @@
   "capability": "持久化本地变更列表，移动文件分组并限定暂存和提交范围",
   "owner": "Git",
   "verification": "创建、重命名、切换及删除变更列表，将单项、多选和目录内变更移入列表；暂存当前列表并提交，范围外已有暂存文件时应拒绝。重开项目检查分组，检查设置中的列表显示开关。",
-  "notes": "变更列表按仓库保存在应用数据目录；启用列表范围时提交限定于项目自身仓库，其他仓库的批量提交见多仓库条目。",
+  "notes": "变更列表按仓库保存在应用数据目录（Git 使用 git-changelists-*.json，插件 VCS 提供者按 provider+工作副本使用 vcs-changelists-*.json）；启用列表范围时 Git 提交限定于项目自身仓库（其他仓库见多仓库条目），插件 VCS 提供者工具窗口共用同一宿主归约器与界面原语按活动变更列表限定提交和提交前检查范围。macOS 已通过无头行为、竞态、发行包只读与视觉回归验证，Windows/Linux 共用同一桌面代码与条目（实机验证 pending）。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -13,10 +13,13 @@
       "desktop/internal/workbench/changelists.go",
       "desktop/internal/workbench/changelists_view.go",
       "desktop/internal/workbench/changelists_settings.go",
+      "desktop/internal/workbench/vcs_changelists.go",
       "desktop/internal/workbench/filetree_batch.go",
       "desktop/internal/workbench/commit.go",
       "desktop/internal/core/changelists.go",
       "desktop/internal/workbench/changelists_test.go",
+      "desktop/internal/workbench/vcs_changelists_test.go",
+      "desktop/internal/workbench/vcs_changelists_visual_test.go",
       "desktop/internal/settingswindow/version_control_view.go"
     ]
   },
@@ -27,10 +30,13 @@
       "desktop/internal/workbench/changelists.go",
       "desktop/internal/workbench/changelists_view.go",
       "desktop/internal/workbench/changelists_settings.go",
+      "desktop/internal/workbench/vcs_changelists.go",
       "desktop/internal/workbench/filetree_batch.go",
       "desktop/internal/workbench/commit.go",
       "desktop/internal/core/changelists.go",
       "desktop/internal/workbench/changelists_test.go",
+      "desktop/internal/workbench/vcs_changelists_test.go",
+      "desktop/internal/workbench/vcs_changelists_visual_test.go",
       "desktop/internal/settingswindow/version_control_view.go"
     ]
   },
@@ -41,10 +47,13 @@
       "desktop/internal/workbench/changelists.go",
       "desktop/internal/workbench/changelists_view.go",
       "desktop/internal/workbench/changelists_settings.go",
+      "desktop/internal/workbench/vcs_changelists.go",
       "desktop/internal/workbench/filetree_batch.go",
       "desktop/internal/workbench/commit.go",
       "desktop/internal/core/changelists.go",
       "desktop/internal/workbench/changelists_test.go",
+      "desktop/internal/workbench/vcs_changelists_test.go",
+      "desktop/internal/workbench/vcs_changelists_visual_test.go",
       "desktop/internal/settingswindow/version_control_view.go"
     ]
   },

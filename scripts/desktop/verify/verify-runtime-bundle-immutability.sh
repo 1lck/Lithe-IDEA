@@ -70,6 +70,8 @@ fi
 #   session record cache under the cache directory (agentRecordsConfig).
 # - Patch exchange: native export/import writes the user's selected patch file
 #   through documentio, without creating state or resources in the installed package.
+# - VCS ChangeLists (#3068): per-working-copy plugin VCS ChangeLists persist
+#   under the user store (vcs-changelists-*.json), outside the installed package.
 # Fail closed if a listed test is missing or stops running through the copy.
 installed_package_workflows=(
     desktop/internal/workbench/remote_devcontainer_form_test.go:TestRemoteDevcontainerConfigurationLeavesInstalledPackageUnchanged
@@ -93,6 +95,7 @@ installed_package_workflows=(
     desktop/internal/aiwindow/usage_snapshot_test.go:TestUsageSnapshotLeavesInstalledPackageUnchanged
     desktop/internal/workbench/agents_history_actions_test.go:TestAgentArchiveLeavesInstalledPackageUnchanged
     desktop/internal/workbench/git_patch_test.go:TestGitPatchNativePickersPreserveBytesAndFilters
+    desktop/internal/workbench/vcs_changelists_test.go:TestVcsChangeListsLeaveInstalledPackageUnchanged
 )
 for workflow in $installed_package_workflows; do
     workflow_file=${workflow%%:*}
