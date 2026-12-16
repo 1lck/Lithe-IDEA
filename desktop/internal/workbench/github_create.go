@@ -48,6 +48,11 @@ type prCreateState struct {
 func (a *App) openCreatePullRequest(p *project) {
 	a.openToolWindow(itemGitHub)
 	a.ensurePullRequests(p)
+	pr := &a.pullRequests
+	if !pr.open || !pr.localRepository(p, pr.repo) || pr.repositoryForm != nil {
+		return
+	}
+	expected := *pr.repo
 	cr := &a.prCreate
 	kernel, ok := a.kernel.(interface {
 		GitRemoteURL(ctx context.Context, root, remote string) (*string, error)
@@ -78,6 +83,9 @@ func (a *App) openCreatePullRequest(p *project) {
 		}
 		if err == nil {
 			repo, err = kernel.GitHubParseRemote(ctx, *url)
+			if err == nil && !sameGitHubRepository(repo, expected) {
+				err = errPullRequestOriginChanged
+			}
 		}
 		if err == nil {
 			facts, err = kernel.GitPullRequestContext(ctx, root)
@@ -96,6 +104,10 @@ func (a *App) openCreatePullRequest(p *project) {
 				return
 			}
 			cr.busy = false
+			if errors.Is(err, errPullRequestOriginChanged) || !pr.localRepository(p, &expected) {
+				cr.err = i18n.Shared(a.language(), "desktop.github.repository.originChanged")
+				return
+			}
 			if err != nil {
 				cr.err = githubFailure(a.language(), err)
 				return
@@ -113,6 +125,8 @@ func (a *App) openCreatePullRequest(p *project) {
 		}
 	})
 }
+
+var errPullRequestOriginChanged = errors.New("the GitHub origin changed before creating the pull request")
 
 // defaultBaseBranch is the suggested base when it is a branch the repository has, else main, master
 // or the first branch.
@@ -174,7 +188,7 @@ func (a *App) submitCreatePullRequest(p *project) {
 	client := a.githubAPI()
 	token := a.githubToken()
 	title := strings.TrimSpace(cr.title.Text())
-	if !cr.open || client == nil || token == "" || cr.repo == nil || cr.busy || cr.generating || cr.blocked != "" || title == "" || cr.base == "" || cr.head == "" {
+	if !cr.open || client == nil || token == "" || !a.pullRequests.localRepository(p, cr.repo) || cr.busy || cr.generating || cr.blocked != "" || title == "" || cr.base == "" || cr.head == "" {
 		return
 	}
 	repo, base, head, draft := *cr.repo, cr.base, cr.head, cr.draft
@@ -212,13 +226,12 @@ func (a *App) submitCreatePullRequest(p *project) {
 
 // openCreatedPullRequest shows the pull request just created in the panel.
 func (a *App) openCreatedPullRequest(p *project, number uint64) {
-	a.openToolWindow(itemGitHub)
 	pr := &a.pullRequests
-	pr.open = true
-	pr.owner = p
-	pr.repo = a.prCreate.repo
+	if !pr.localRepository(p, a.prCreate.repo) {
+		return
+	}
+	a.openToolWindow(itemGitHub)
 	pr.filter = "open"
-	pr.root = p.git.repositoryRoot(p.root)
 	a.loadPullRequests(p)
 	a.openPullRequestTab(p, pr.root, *pr.repo, number)
 }
@@ -231,7 +244,7 @@ func (a *App) generatePullRequestDescription(p *project) {
 	client := a.githubAPI()
 	token := a.githubToken()
 	kernel := a.aiKernel
-	if !cr.open || kernel == nil || client == nil || token == "" || cr.repo == nil || cr.busy || cr.generating || cr.blocked != "" || cr.base == "" || cr.head == "" {
+	if !cr.open || kernel == nil || client == nil || token == "" || !a.pullRequests.localRepository(p, cr.repo) || cr.busy || cr.generating || cr.blocked != "" || cr.base == "" || cr.head == "" {
 		return
 	}
 	repo, base, head := *cr.repo, cr.base, cr.head
@@ -328,7 +341,7 @@ func (a *App) publishCreateBranch(p *project) {
 		GitPush(ctx context.Context, root string, preview core.GitPushPreview, tags core.GitPushTags, target core.PushTargetChoice, force bool) error
 		GitPullRequestContext(ctx context.Context, root string) (core.PullRequestContext, error)
 	})
-	if !ok || !cr.open || cr.busy || cr.generating || cr.blocked == "" {
+	if !ok || !cr.open || !a.pullRequests.localRepository(p, cr.repo) || cr.busy || cr.generating || cr.blocked == "" {
 		return
 	}
 	root := p.git.repositoryRoot(p.root)

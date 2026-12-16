@@ -14,7 +14,7 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
-// The independent GitHub tool window reads the repository from origin through Core.
+// The GitHub tool window follows origin or a registered repository.
 // Core plans and normalizes every request; this file owns the window's asynchronous I/O
 // and presentation state, including the explicit confirmation of a merge.
 // Note: 生命周期与固定 Core 限制见 .agents/notes/implemented/feature/2026-12-07-github-tool-window-and-merge.md。
@@ -36,6 +36,11 @@ type pullRequestState struct {
 	gen                  int
 	root                 string
 	repo                 *core.GitHubRepo
+	repositories         githubRepositories
+	inbox                githubInboxState
+	restoring            bool
+	repositoryWrite      <-chan struct{}
+	repositoryForm       *githubRepositoryForm
 	err                  string
 	filter               string
 	loaded               bool
@@ -53,6 +58,8 @@ type pullRequestState struct {
 // pullRequestTab owns one repository/number's editor view and cancellable reads.
 // Each tab keeps independent section navigation, comments, files and merge state.
 type pullRequestTab struct {
+	agentReview      *githubAgentReviewDraft
+	history          *githubReviewRead
 	id               int
 	open             bool
 	root             string
@@ -122,6 +129,10 @@ func (a *App) submitPullRequestReview(p *project, pr *pullRequestTab, event stri
 		_, err := client.Do(ctx, core.GitHubRequest{Operation: "createPullRequestReview", Repository: &repo, PullNumber: number, Event: event, Body: &body}, token)
 		a.githubOperationFailedIn(ctx, "github_pull_request_review", err)
 		return func(a *App) {
+			if err == nil && a.githubInboxVisible(p) {
+				a.pullRequests.inbox.stop()
+				a.refreshGitHubInbox(p)
+			}
 			if !pr.open || pr.detailGen != gen {
 				return
 			}
@@ -159,8 +170,7 @@ func (a *App) githubToken() string {
 	return g.token
 }
 
-// openPullRequests opens the panel for the project's repository and reads the repository identity
-// from origin.
+// openPullRequests opens the project's GitHub sidebar.
 func (a *App) openPullRequests(p *project) {
 	a.performed("github.pullRequests.open", surfaceMenu)
 	a.openToolWindow(itemGitHub)
@@ -178,15 +188,19 @@ func (a *App) ensurePullRequests(p *project) {
 	if pr.owner == p && pr.root == root {
 		if !pr.open {
 			pr.open = true
-			a.refreshPullRequests(p)
+			if pr.restoring {
+				a.restoreGitHubRepositories(p)
+			} else {
+				a.refreshPullRequests(p)
+			}
 		}
 		return
 	}
 	a.closePullRequests()
 	a.closeCreatePullRequest()
 	gen := pr.gen + 1
-	*pr = pullRequestState{open: true, owner: p, gen: gen, root: root, filter: "open"}
-	a.resolvePullRequestRepository(p)
+	*pr = pullRequestState{open: true, owner: p, gen: gen, root: root, filter: "open", repositoryWrite: pr.repositoryWrite}
+	a.restoreGitHubRepositories(p)
 }
 
 func (a *App) resolvePullRequestRepository(p *project) {
@@ -223,8 +237,9 @@ func (a *App) resolvePullRequestRepository(p *project) {
 			if !pr.open || pr.gen != gen {
 				return
 			}
+			defer a.refreshGitHubInbox(p)
 			if err != nil {
-				pr.err = githubFailure(a.language(), err)
+				pr.err = i18n.Shared(a.language(), "desktop.github.repository.noOrigin")
 				return
 			}
 			pr.repo = &repo
@@ -243,25 +258,37 @@ func (a *App) closePullRequests() {
 		return
 	}
 	pr.open = false
+	pr.repositoryForm = nil
+	pr.inbox.stop()
+	pr.resetList()
+}
+
+// Hiding keeps the selected number and create draft. A repository change
+// also clears the selection, but never disposes editor tabs.
+func (pr *pullRequestState) resetList() {
 	pr.gen++
 	if pr.listCancel != nil {
 		pr.listCancel()
 	}
-	// Retain the selected number and unsubmitted form; release only sidebar data.
+	pr.listSelectionPending = false
 	pr.items, pr.listIDs, pr.rowIDs, pr.listIndices = nil, nil, nil, nil
 	pr.listNextID, pr.list = 0, ui.ListState{}
 	pr.loaded, pr.listCancel = false, nil
 }
 
 func (a *App) refreshPullRequests(p *project) {
+	a.refreshGitHubInbox(p)
 	pr := &a.pullRequests
+	if !pr.open || pr.owner != p || pr.restoring {
+		return
+	}
 	if pr.repo == nil {
 		a.resolvePullRequestRepository(p)
 		return
 	}
 	a.loadPullRequests(p)
 	for _, tab := range p.pullRequestTabs.list {
-		if tab.open && !tab.mergePending && !tab.busy && !tab.replyPending && tab.root == pr.root && tab.repo != nil && *tab.repo == *pr.repo {
+		if tab.open && !tab.mergePending && !tab.busy && !tab.replyPending && tab.root == pr.root && tab.repo != nil && sameGitHubRepository(*tab.repo, *pr.repo) {
 			a.loadPullRequestDetail(p, tab)
 		}
 	}
@@ -281,8 +308,14 @@ func (a *App) setPullRequestFilter(p *project, filter string) {
 // loadPullRequests sends the selected state filter directly to Core.
 func (a *App) loadPullRequests(p *project) {
 	pr := &a.pullRequests
-	if pr.repo == nil {
+	if !pr.open || pr.owner != p || pr.repo == nil {
 		return
+	}
+	pr.gen++
+	gen := pr.gen
+	if pr.listCancel != nil {
+		pr.listCancel()
+		pr.listCancel = nil
 	}
 	client := a.githubAPI()
 	token := a.githubToken()
@@ -292,14 +325,9 @@ func (a *App) loadPullRequests(p *project) {
 		a.operationRejected("github_pull_requests", "not_signed_in")
 		return
 	}
-	pr.gen++
-	gen := pr.gen
 	pr.err, pr.loaded = "", false
 	repo, filter := *pr.repo, pr.filter
 	previousIDs, nextID := pr.listIDs, pr.listNextID
-	if pr.listCancel != nil {
-		pr.listCancel()
-	}
 	pr.listCancel = a.background(p, githubReadTimeout, func(ctx context.Context) func(*App) {
 		raw, err := client.Do(ctx, core.GitHubRequest{Operation: "listPullRequests", Repository: &repo, State: filter}, token)
 		var items []githubapi.PullRequest
@@ -318,7 +346,7 @@ func (a *App) loadPullRequests(p *project) {
 			}
 			pr.loaded = true
 			if err != nil {
-				pr.err = githubFailure(a.language(), err)
+				pr.err = i18n.Shared(a.language(), "desktop.github.repository.listFailed")
 				pr.items = nil
 				return
 			}
@@ -368,6 +396,7 @@ func (a *App) selectPullRequest(p *project, number uint64) {
 }
 
 func (a *App) loadPullRequestDetail(p *project, pr *pullRequestTab) {
+	pr.resetReviewHistory()
 	number := pr.selected
 	client := a.githubAPI()
 	token := a.githubToken()
@@ -445,7 +474,7 @@ func (a *App) loadPullRequestDetail(p *project, pr *pullRequestTab) {
 				pr.threadsErr = githubFailure(a.language(), threadsErr)
 			}
 			a.loadPullRequestChecks(p, pr)
-			if pr.tab == pullRequestFiles {
+			if pr.tab == pullRequestFiles || pr.tab == pullRequestAgentReview {
 				a.loadPullRequestFiles(p, pr)
 			}
 		}
@@ -454,8 +483,14 @@ func (a *App) loadPullRequestDetail(p *project, pr *pullRequestTab) {
 
 // showPullRequestTab keeps navigation local to the detail and reads files only on demand.
 func (a *App) showPullRequestTab(p *project, pr *pullRequestTab, tab string) {
+	if tab != pullRequestAgentReview {
+		pr.resetReviewHistory()
+	}
 	pr.tab = tab
-	if tab == pullRequestFiles && !pr.filesLoaded && pr.filesCancel == nil {
+	if tab == pullRequestAgentReview && pr.history == nil {
+		a.loadReviewHistory(p, pr)
+	}
+	if (tab == pullRequestFiles || tab == pullRequestAgentReview) && !pr.filesLoaded && pr.filesCancel == nil {
 		a.loadPullRequestFiles(p, pr)
 	}
 }
@@ -551,7 +586,7 @@ func (a *App) mergePullRequest(p *project, pr *pullRequestTab) {
 			}
 			a.notifySuccess(i18n.SharedFormat(a.language(), "desktop.github.merge.success", map[string]string{"number": strconv.FormatUint(number, 10)}))
 			sidebar := &a.pullRequests
-			if sidebar.open && sidebar.owner == p && sidebar.root == pr.root && sidebar.repo != nil && *sidebar.repo == repo {
+			if sidebar.open && sidebar.owner == p && sidebar.root == pr.root && sidebar.repo != nil && sameGitHubRepository(*sidebar.repo, repo) {
 				a.loadPullRequests(p)
 			}
 			if pr.open {
@@ -581,7 +616,7 @@ func (a *App) previewPullRequestCheckout(p *project, pr *pullRequestTab) {
 	kernel, ok := a.kernel.(interface {
 		GitPullRequestCheckoutPreview(ctx context.Context, root string, number uint64, headRef string, repo *core.GitHubRepo) (core.PullRequestCheckoutPreview, error)
 	})
-	if !ok || pr.detail == nil || pr.busy || pr.repo == nil {
+	if !ok || pr.detail == nil || pr.busy || !a.canCheckoutPullRequest(p, pr) {
 		return
 	}
 	number, head, repo, root, gen := pr.detail.Number, pr.detail.HeadRef, *pr.repo, pr.root, pr.detailGen
@@ -595,6 +630,10 @@ func (a *App) previewPullRequestCheckout(p *project, pr *pullRequestTab) {
 				return
 			}
 			pr.busy = false
+			if !a.canCheckoutPullRequest(p, pr) {
+				pr.preview = nil
+				return
+			}
 			if err != nil {
 				pr.detailErr = githubFailure(a.language(), err)
 				pr.preview = nil
@@ -611,7 +650,7 @@ func (a *App) checkoutPullRequest(p *project, pr *pullRequestTab) {
 	kernel, ok := a.kernel.(interface {
 		GitPullRequestCheckout(ctx context.Context, root string, number uint64, headRef string, reviewed core.PullRequestCheckoutPreview, repo *core.GitHubRepo) error
 	})
-	if !ok || pr.preview == nil || pr.detail == nil || pr.busy || pr.repo == nil || !pr.preview.Plan.Allowed {
+	if !ok || pr.preview == nil || pr.detail == nil || pr.busy || !a.canCheckoutPullRequest(p, pr) || !pr.preview.Plan.Allowed {
 		return
 	}
 	number, head, repo, root, gen := pr.detail.Number, pr.detail.HeadRef, *pr.repo, pr.root, pr.detailGen

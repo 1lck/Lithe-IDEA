@@ -148,7 +148,13 @@ func (a *App) loadGitHubAccount() {
 	secrets := a.githubSecrets()
 	g := a.github
 	g.mu.Lock()
-	g.cancelLoadLocked()
+	// Only a fresh window may restore. Reserve the attempt before starting I/O;
+	// sign-in, sign-out and close also advance loadGen and supersede restoration.
+	if g.loadGen != 0 {
+		g.mu.Unlock()
+		return
+	}
+	g.loadGen++
 	gen := g.loadGen
 	loadCtx, loadCancel := context.WithTimeout(a.operationContext(context.Background()), githubAccountTimeout)
 	g.loadCancel = loadCancel
@@ -162,7 +168,7 @@ func (a *App) loadGitHubAccount() {
 			}
 			g.mu.Unlock()
 		}()
-		token, found, err := secrets.Get(loadCtx, githubCredentialPlugin, githubCredentialKey)
+		token, found, err := secrets.GetNoUI(loadCtx, githubCredentialPlugin, githubCredentialKey)
 		if err != nil {
 			if !errors.Is(err, context.Canceled) && !errors.Is(loadCtx.Err(), context.Canceled) {
 				a.backgroundFailedIn(loadCtx, "github_account_credentials_load", err)
@@ -181,16 +187,33 @@ func (a *App) loadGitHubAccount() {
 		return func(a *App) {
 			g := a.github
 			g.mu.Lock()
-			defer g.mu.Unlock()
 			if g.loadGen != gen {
+				g.mu.Unlock()
 				return
 			}
 			g.token = token
 			if verr == nil {
 				g.login, g.connected = login, true
 			}
+			g.mu.Unlock()
+			if verr == nil {
+				a.refreshGitHubAccountPanels()
+			}
 		}
 	})
+}
+
+// A panel that resolved its repository before login stopped at “sign in first”.
+// Pending repository lookups will load the list themselves when they finish.
+func (a *App) refreshGitHubAccountPanels() {
+	for _, tab := range a.sessions.list {
+		pr := &tab.pullRequests
+		tab.resetGitHubInbox()
+		tab.refreshGitHubInbox(tab.project)
+		if pr.open && pr.repo != nil && tab.project != nil && pr.owner == tab.project {
+			tab.loadPullRequests(tab.project)
+		}
+	}
 }
 
 // validateGitHubToken asks GitHub who the token belongs to.
@@ -278,16 +301,19 @@ func (a *App) finishGitHubSignIn(gen int, token, login string, err error) func(*
 	return func(a *App) {
 		g := a.github
 		g.mu.Lock()
-		defer g.mu.Unlock()
 		if g.gen != gen {
+			g.mu.Unlock()
 			return
 		}
 		g.cancel, g.phase, g.code = nil, githubIdle, githubapi.DeviceCode{}
 		if err != nil {
 			g.err = githubFailure(a.language(), err)
+			g.mu.Unlock()
 			return
 		}
 		g.token, g.login, g.connected = token, login, true
+		g.mu.Unlock()
+		a.refreshGitHubAccountPanels()
 	}
 }
 
@@ -327,6 +353,9 @@ func (a *App) signOutGitHub() {
 	g.mu.Lock()
 	g.token, g.login, g.connected, g.err = "", "", false, ""
 	g.mu.Unlock()
+	for _, tab := range a.sessions.list {
+		tab.resetGitHubInbox()
+	}
 	a.background(nil, githubAccountTimeout, func(ctx context.Context) func(*App) {
 		err := secrets.Delete(ctx, githubCredentialPlugin, githubCredentialKey)
 		return func(a *App) {
