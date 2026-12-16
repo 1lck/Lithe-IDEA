@@ -71,14 +71,13 @@ func (a *App) vcsView(p *project, it item) {
 		}
 		a.drawVcsHeader(p, t)
 		ui.Divider()
-		showHistory := t.view.can(core.VcsCapabilityHistory) || (t.state.historyPath != "" && (len(t.view.capabilities) == 0 || t.view.can(core.VcsCapabilityFileHistory) || t.state.historyFailure != ""))
 		if t.view.tab == vcsTabConsole {
 			a.drawVcsConsole(p, t)
 			return
 		}
 		a.drawVcsToolbar(p, t)
 		ui.Divider()
-		if t.view.tab == vcsTabHistory && showHistory {
+		if t.view.tab == vcsTabHistory && t.showsHistory() {
 			a.drawVcsHistory(p, t)
 		} else {
 			a.drawVcsChanges(p, t)
@@ -153,6 +152,17 @@ func (a *App) drawVcsAmbiguous(p *project, window *vcsWindow) {
 	}
 }
 
+// showsHistory reports whether the History tab and pane are shown for t: either repository
+// history is negotiated, or single-file history is active (awaiting capability negotiation,
+// supported by fileHistory, or holding a failure to show and dismiss).
+func (t vcsTarget) showsHistory() bool {
+	if t.view == nil || t.state == nil {
+		return false
+	}
+	return t.view.can(core.VcsCapabilityHistory) ||
+		(t.state.historyPath != "" && (len(t.view.capabilities) == 0 || t.view.can(core.VcsCapabilityFileHistory) || t.state.historyFailure != ""))
+}
+
 // drawVcsHeader declares the working copy the window shows, a picker when Core found several,
 // where it is in the repository, and the tabs of the changes and the revisions.
 func (a *App) drawVcsHeader(p *project, t vcsTarget) {
@@ -188,7 +198,7 @@ func (a *App) drawVcsHeader(p *project, t vcsTarget) {
 			ui.Text(head).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 		}
 		ui.Spacer()
-		showHistory := t.view.can(core.VcsCapabilityHistory) || (t.view.can(core.VcsCapabilityFileHistory) && t.state.historyPath != "")
+		showHistory := t.showsHistory()
 		tabs := []vcsTab{vcsTabChanges}
 		if showHistory {
 			tabs = append(tabs, vcsTabHistory)

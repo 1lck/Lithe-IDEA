@@ -101,7 +101,15 @@ func (a *App) sessionConfig() app.Config {
 		if result := a.agentComposerKey(event); result.Handled {
 			return result
 		}
-		return pageKey(event)
+		result := pageKey(event)
+		// Viva stops Control key dispatch at the Control handler even when it returns Handled: false;
+		// allow an unhandled Escape from a console textview (with no selection) to close its find bar.
+		if !result.Handled && !event.Release && event.Key == gfx.KeyEscape && event.Modifiers == 0 {
+			if a.closeOutputFindOnEscape(event.Target) {
+				result.Handled, result.Repaint = true, true
+			}
+		}
+		return result
 	}
 	config.OnShortcut = func(event gfx.KeyEvent) gfx.EventResult {
 		if result := a.agentComposerKey(event); result.Handled {
