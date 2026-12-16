@@ -318,15 +318,15 @@ func currentUpdateBranchName(p *project) string {
 	if p == nil || !p.hasRepository() {
 		return ""
 	}
-	if p.log.current != "" && p.log.current != "detached" {
-		return p.log.current
-	}
 	branch := p.git.branch()
 	if repo := p.logRepo(); repo != nil {
 		branch = p.branchOf(repo.id)
 	}
 	if branch == "detached" {
 		return ""
+	}
+	if p.log.current != "" && p.log.current != "detached" {
+		return p.log.current
 	}
 	return branch
 }

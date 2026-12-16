@@ -77,7 +77,9 @@ func (a *App) prepareCheckoutHistorySnapshot(p *project, repoRoot string) checko
 		if checkoutRoot != "" && !sameCanonicalPath(projectRoot, checkoutRoot) {
 			inProjectRepo := repoRoot != "" && sameCanonicalPath(repoRoot, checkoutRoot)
 			if inProjectRepo {
-				if _, inside := workspaceRelativeFile(projectRoot, repoRoot); !inside {
+				_, repoInsideProject := workspaceRelativeFile(projectRoot, repoRoot)
+				_, projectInsideRepo := workspaceRelativeFile(repoRoot, projectRoot)
+				if !repoInsideProject && !projectInsideRepo {
 					inProjectRepo = false
 				}
 			}

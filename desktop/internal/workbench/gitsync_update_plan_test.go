@@ -16,8 +16,17 @@ import (
 
 type updatePlanTestKernel struct {
 	gitKernel
-	fetchCalls atomic.Int32
-	pullCalls  atomic.Int32
+	fetchCalls      atomic.Int32
+	pullCalls       atomic.Int32
+	snapshotMu      sync.Mutex
+	snapshotStorage []string
+}
+
+func (k *updatePlanTestKernel) SnapshotHistoryBatch(ctx context.Context, workspaceRoot, storageRoot, reason string, paths []string, vcs *core.HistorySnapshotVcs, actor *core.HistoryActor, policy core.HistoryPolicy) (core.HistorySnapshotBatch, error) {
+	k.snapshotMu.Lock()
+	k.snapshotStorage = append(k.snapshotStorage, storageRoot)
+	k.snapshotMu.Unlock()
+	return k.gitKernel.SnapshotHistoryBatch(ctx, workspaceRoot, storageRoot, reason, paths, vcs, actor, policy)
 }
 
 func (k *updatePlanTestKernel) GitFetch(ctx context.Context, root string, options *core.GitFetchOptions) error {
@@ -480,5 +489,51 @@ func TestUpdateBranchCommandDisabledOnDetachedHead(t *testing.T) {
 	h.app.updateCurrentBranch(p, surfacePalette)
 	if p.log.sync.busy {
 		t.Fatal("updateCurrentBranch started sync on detached HEAD")
+	}
+
+	// Simulate an external detach detected by repository status before the log view reloads.
+	p.log.current = "main"
+	if got := currentUpdateBranchName(p); got != "" {
+		t.Fatalf("currentUpdateBranchName with stale log.current on detached HEAD = %q, want empty", got)
+	}
+}
+
+func TestPrepareCheckoutHistorySnapshotKeepsProjectRootForSubdirectoryProject(t *testing.T) {
+	repoDir := newTestRepository(t)
+	subdir := filepath.Join(repoDir, "nested", "app")
+	if err := os.MkdirAll(subdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(subdir, "tracked.txt")
+	if err := os.WriteFile(file, []byte("v1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, repoDir, "add", "nested/app/tracked.txt")
+	gitRun(t, repoDir, "commit", "-m", "initial subdir file")
+	if err := os.WriteFile(file, []byte("v2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	kernel := &updatePlanTestKernel{gitKernel: gitKernel{core.NewClient()}}
+	h := newHarness(t, kernel)
+	h.app.openProject(subdir)
+	p := h.app.project
+	h.await("git repository loaded", func() bool { return p.git.loaded })
+
+	snapshot := h.app.prepareCheckoutHistorySnapshot(p, repoDir)
+	if snapshot == nil {
+		t.Fatal("prepareCheckoutHistorySnapshot returned nil")
+	}
+	snapshot.take(t.Context(), repoDir, "beforeVcsUpdate", &core.HistorySnapshotVcs{RepositoryRoot: repoDir, WorkingChanges: true})
+
+	kernel.snapshotMu.Lock()
+	gotStorage := slices.Clone(kernel.snapshotStorage)
+	kernel.snapshotMu.Unlock()
+	if len(gotStorage) != 1 {
+		t.Fatalf("SnapshotHistoryBatch calls = %d (%+v), want 1", len(gotStorage), gotStorage)
+	}
+	wantStorage := localHistoryDirectoryAt(h.app.store.Dir(), p.root)
+	if gotStorage[0] != wantStorage {
+		t.Fatalf("snapshot storage = %q, want %q for project subdirectory under repoRoot", gotStorage[0], wantStorage)
 	}
 }
