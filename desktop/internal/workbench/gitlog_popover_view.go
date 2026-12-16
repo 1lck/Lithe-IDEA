@@ -116,8 +116,19 @@ func (a *App) drawBranchSettingsMenu(p *project, button ui.Box) {
 	if l.popover != logPopoverBranchSettings {
 		return
 	}
+	lang := a.language()
+	root := p.logRepositoryRoot()
+	grouped := a.branchGroupByPrefix(p, root)
+	groupDisabled := a.branch.busy || l.loading || l.sync.busy || p.historyBusy()
 	open := true
 	ui.Menu(button, &open, func(menu *ui.MenuItems) {
+		if menu.Item(i18n.Shared(lang, "desktop.branch.groupByPrefix")).Checked(grouped).Disabled(groupDisabled).Clicked() {
+			ui.After(func() { a.toggleBranchGroupByPrefix(p, root, surfaceMenu) })
+		}
+		if menu.Item(i18n.Shared(lang, "desktop.branch.favoritesOnly")).Checked(l.favoritesOnly).Clicked() {
+			ui.After(func() { a.toggleLogFavoritesOnly(p, surfaceMenu) })
+		}
+		menu.Separator()
 		if menu.Item(g.FetchOptions).Disabled(l.sync.busy).Clicked() {
 			ui.After(func() { a.openFetchOptions(p) })
 		}

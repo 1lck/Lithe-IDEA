@@ -182,6 +182,7 @@ type gitLogState struct {
 	decorations    bool
 	expanded       bool
 	branchesHidden bool
+	favoritesOnly  bool
 	// rootNames widens the color strip at the left of the commit list into the column that names
 	// each commit's repository (gitlog_root_column.go).
 	rootNames bool
@@ -314,10 +315,16 @@ func (a *App) loadLogWithReferenceFailure(p *project, referenceFailure core.Erro
 		return
 	}
 	kernel, root, reference := a.kernel, p.logRoot(), l.reference
+	orgRoot := p.logRepositoryRoot()
+	if orgRoot == "" {
+		orgRoot = root
+	}
+	orgPlan := a.prepareBranchOrgRead(p, orgRoot)
 	expanded, limit := l.expanded, a.gitLogLimit()
 	owner := p.ctx
 	l.readCancel = a.backgroundLogRead(p, func(ctx context.Context) logReadResult {
-		refs, sections, current, err := readReferences(ctx, kernel, root)
+		org, orgErr := orgPlan.loadFavorites()
+		refs, sections, current, err := readReferencesWithFavorites(ctx, kernel, root, org.favorites)
 		if err == nil && reference != "" && reference != headReference.FullName && !hasReference(refs.References, reference) {
 			reference = ""
 		}
@@ -343,9 +350,11 @@ func (a *App) loadLogWithReferenceFailure(p *project, referenceFailure core.Erro
 				// Once the walked repository cannot be read, the references shown before are not its own.
 				l.err = err
 				l.refs, l.sections, l.current = core.GitReferences{}, [3]logSection{}, ""
+				a.applyLoadedBranchOrganization(p, orgRoot, org, orgErr, orgPlan)
 				return false
 			}
 			l.refs, l.sections, l.current = refs, sections, current
+			a.applyLoadedBranchOrganization(p, orgRoot, org, orgErr, orgPlan)
 			if reference == "" && l.reference != "" {
 				l.reference, l.referenceLabel = "", ""
 				const message = "The selected Git reference no longer exists. Reloaded all references."
@@ -392,15 +401,28 @@ func (a *App) loadLogWithReferenceFailure(p *project, referenceFailure core.Erro
 
 // readReferences asks for the references of root and the folder trees of each section.
 func readReferences(ctx context.Context, kernel Kernel, root string) (core.GitReferences, [3]logSection, string, error) {
+	return readReferencesWithFavorites(ctx, kernel, root, nil)
+}
+
+func readReferencesWithFavorites(ctx context.Context, kernel Kernel, root string, favorites map[string]bool) (core.GitReferences, [3]logSection, string, error) {
 	var sections [3]logSection
 	refs, err := kernel.GitReferences(ctx, root)
 	if err != nil {
 		return refs, sections, "", err
 	}
+	sections, current, err := buildReferenceSections(ctx, kernel, refs, favorites)
+	return refs, sections, current, err
+}
+
+func buildReferenceSections(ctx context.Context, kernel Kernel, refs core.GitReferences, favorites map[string]bool) ([3]logSection, string, error) {
+	var sections [3]logSection
 	current := ""
-	prioritized := map[string]bool{}
+	var prioritized [3]map[string]bool
+	for i := range prioritized {
+		prioritized[i] = map[string]bool{}
+	}
 	for _, r := range refs.RecentReferences {
-		prioritized[r.ShortName] = true
+		prioritized[0][r.ShortName] = true
 	}
 	for i, kind := range [3]string{"local", "remote", "tag"} {
 		sections[i].kind = kind
@@ -411,7 +433,10 @@ func readReferences(ctx context.Context, kernel Kernel, root string) (core.GitRe
 			sections[i].refs = append(sections[i].refs, r)
 			if r.IsCurrent && kind == "local" {
 				current = r.ShortName
-				prioritized[r.ShortName] = true
+				prioritized[i][r.ShortName] = true
+			}
+			if favorites[r.FullName] {
+				prioritized[i][r.ShortName] = true
 			}
 		}
 	}
@@ -423,13 +448,13 @@ func readReferences(ctx context.Context, kernel Kernel, root string) (core.GitRe
 		if len(names) == 0 {
 			continue
 		}
-		nodes, err := kernel.GitReferenceTree(ctx, names, prioritized)
+		nodes, err := kernel.GitReferenceTree(ctx, names, prioritized[i])
 		if err != nil {
-			return refs, sections, current, err
+			return sections, current, err
 		}
 		sections[i].nodes = nodes
 	}
-	return refs, sections, current, nil
+	return sections, current, nil
 }
 
 // loadLogWindow reads the wider history window, no wider than the log reads, and lays the

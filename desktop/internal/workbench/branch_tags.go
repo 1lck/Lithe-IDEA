@@ -115,15 +115,29 @@ func (a *App) confirmDeleteTag(p *project) {
 	tag := b.target
 	name := tag.ShortName
 	root := a.branchRoot(p)
+	prefs, now := a.store, a.now()
+	orgKey := branchOrgRepoKey(p, root)
+	orgSeq := nextBranchOrgSeq()
+	var orgLoadErr, orgSaveErr error
 	a.performed("git.tag.delete", surfaceButton)
-	a.runBranchWrite(p, "git_tag_delete", func(reason string) string {
+	a.runBranchWriteWithFinally(p, branchOperationTimeout, "git_tag_delete", func(reason string) string {
 		return i18n.SharedFormat(a.language(), "desktop.tags.deleteFailed", map[string]string{"reason": reason})
 	},
 		func(ctx context.Context, kernel Kernel, root string) error {
-			return kernel.GitDeleteTag(ctx, root, name)
+			if err := kernel.GitDeleteTag(ctx, root, name); err != nil {
+				return err
+			}
+			if prefs != nil && orgKey != "" && tag.FullName != "" {
+				orgLoadErr, orgSaveErr = pruneBranchOrganizationFavorites(ctx, prefs, orgKey, []string{tag.FullName}, now, orgSeq)
+			}
+			return nil
 		},
 		func(a *App, status core.GitStatus) {
+			a.applyBranchFavoritesPruned(p, root, []string{tag.FullName})
 			a.dropLogReference(p, root, tag.FullName)
 			a.notifySuccess(i18n.SharedFormat(a.language(), "desktop.tags.deleted", map[string]string{"name": name}))
+		},
+		func(a *App) {
+			a.logBranchOrgErrors(orgLoadErr, orgSaveErr)
 		})
 }

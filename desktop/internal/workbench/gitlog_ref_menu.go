@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
@@ -81,6 +82,15 @@ func (a *App) drawLogRefMenuItems(menu *ui.MenuItems, p *project, r core.GitRefe
 	head := l.currentReference()
 	onBranch := head.Kind == "local" && head.IsCurrent
 	current := r.Kind == "local" && r.IsCurrent
+	fav := a.branchFavorite(p, root, r.FullName)
+	favLabel := i18n.Shared(lang, "desktop.branch.addToFavorites")
+	if fav {
+		favLabel = i18n.Shared(lang, "desktop.branch.removeFromFavorites")
+	}
+	if menu.Item(favLabel).Icon(a.actionIcon(actionicons.Pin)).Disabled(busy).Clicked() {
+		ui.After(func() { a.toggleBranchFavorite(p, root, r, surfaceContextMenu) })
+	}
+	menu.Separator()
 	if menu.Item(t.NewBranchFrom(r.ShortName)).Disabled(busy).Clicked() {
 		ui.After(func() {
 			a.adoptLogBranches(p)

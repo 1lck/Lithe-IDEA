@@ -58,7 +58,7 @@ func (a *App) drawCommonBranches(p *project, t i18n.BranchMessages, query string
 			}
 		default:
 			s := &cb.sections[i]
-			a.drawBranchNodes(p, s, key, s.nodes, 1, current)
+			a.drawBranchNodes(p, s, key, s.nodes, 1, current, nil, false)
 		}
 	}
 }
