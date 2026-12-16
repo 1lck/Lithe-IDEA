@@ -599,6 +599,7 @@ func (a *App) invalidateVcs(p *project) {
 		p.gitHistory.conflicts.reset(p)
 	}
 	a.closeVcsAnnotates(p)
+	a.clearVcsGutters(p)
 	for _, view := range p.vcs.views {
 		if view != nil {
 			view.reset()
@@ -664,6 +665,7 @@ func (a *App) detectVcsRoots(p *project) {
 				s.failure = a.vcsFailureText(err)
 				a.operationFailed("vcs_detect_roots", documentLogError(err))
 				a.refreshFileVcsMenu(p)
+				a.refreshGitGutters(p)
 				return
 			}
 			s.detection, s.manifests = detection, plugins
@@ -682,6 +684,7 @@ func (a *App) detectVcsRoots(p *project) {
 				}
 			}
 			a.refreshFileVcsMenu(p)
+			a.refreshGitGutters(p)
 		}
 	})
 }
@@ -941,6 +944,7 @@ func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
 			a.syncVcsConflictDialog(p, t)
 			a.reloadVcsDiffs(p, t)
 			a.refreshVcsAnnotates(p, t.window.Vcs, t.root.ID)
+			a.refreshVcsGutters(p, t.window.Vcs, t.root.ID)
 			a.invalidator.Invalidate()
 		}
 	})

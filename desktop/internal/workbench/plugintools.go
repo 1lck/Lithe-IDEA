@@ -152,8 +152,13 @@ func (a *App) setPluginTools(windows []pluginservice.ToolWindow, vcs []vcsWindow
 		layout = a.chrome.layout
 	}
 	a.chrome.apply(layout)
-	if vcsChanged && a.project != nil && !a.project.standalone && !a.project.safeMode() && a.project.remote == nil && hasDetectableVcsWindows(a.vcsWindowsShown()) {
-		a.detectVcsRoots(a.project)
+	if vcsChanged && a.project != nil && !a.project.standalone && !a.project.safeMode() && a.project.remote == nil {
+		if hasDetectableVcsWindows(a.vcsWindowsShown()) {
+			a.detectVcsRoots(a.project)
+		} else {
+			// Reconcile any Git gutter tabs marked stale while detection was in flight.
+			a.refreshGitGutters(a.project)
+		}
 	}
 }
 

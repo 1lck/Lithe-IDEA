@@ -167,6 +167,11 @@ func TestLogEventsMatchCatalog(t *testing.T) {
 		{operationRejectedLevel, operationRejectedEvent, operationRejectedFields("git_update_branch", "update_blocked")},
 		{operationRejectedLevel, operationRejectedEvent, operationRejectedFields("git_pull", "local_changes")},
 		{operationRejectedLevel, operationRejectedEvent, operationRejectedFields("git_pull", "not_fast_forward")},
+		{backgroundFailedLevel, backgroundFailedEvent, operationFailedFields("vcs_gutter", documentLogError(failure))},
+		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.gutter.peek", "surface": surfaceContextMenu}},
+		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.gutter.showDiff", "surface": surfaceButton}},
+		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.gutter.showDiff", "surface": surfaceContextMenu}},
+		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.gutter.toggle", "surface": surfaceContextMenu}},
 	}
 	events := make([]core.LogEvent, len(cases))
 	for i, c := range cases {
