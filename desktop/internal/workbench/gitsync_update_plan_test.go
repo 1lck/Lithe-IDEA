@@ -12,6 +12,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/logwindow"
+	"github.com/vivaui/viva/gfx"
 )
 
 type updatePlanTestKernel struct {
@@ -496,6 +497,172 @@ func TestUpdateBranchCommandDisabledOnDetachedHead(t *testing.T) {
 	if got := currentUpdateBranchName(p); got != "" {
 		t.Fatalf("currentUpdateBranchName with stale log.current on detached HEAD = %q, want empty", got)
 	}
+}
+
+type gatedRefsUpdatePlanKernel struct {
+	gitKernel
+	gate chan struct{}
+	once sync.Once
+}
+
+func (k *gatedRefsUpdatePlanKernel) release() {
+	k.once.Do(func() { close(k.gate) })
+}
+
+func (k *gatedRefsUpdatePlanKernel) GitReferences(ctx context.Context, root string) (core.GitReferences, error) {
+	select {
+	case <-k.gate:
+		return k.gitKernel.GitReferences(ctx, root)
+	case <-ctx.Done():
+		return core.GitReferences{}, ctx.Err()
+	}
+}
+
+func TestLogMenuUpdateBranchMatchesCurrentBranchState(t *testing.T) {
+	openMenuItem := func(t *testing.T, h *harness, p *project) gfx.Hit {
+		t.Helper()
+		h.clickNamed(h.app.text.Git.Actions)
+		if p.log.popover != logPopoverMenu {
+			t.Fatalf("popover = %v after clicking %q, want logPopoverMenu", p.log.popover, h.app.text.Git.Actions)
+		}
+		hit, ok := h.popupHitEntry(h.app.text.Git.UpdateBranch)
+		if !ok {
+			t.Fatalf("missing menu item %q", h.app.text.Git.UpdateBranch)
+		}
+		return hit
+	}
+	closeMenu := func(t *testing.T, h *harness, p *project) {
+		t.Helper()
+		if p.log.popover != logPopoverMenu {
+			return
+		}
+		if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatal(err)
+		}
+		h.settle()
+		if p.log.popover != logPopoverNone {
+			t.Fatalf("popover = %v after Escape, want logPopoverNone", p.log.popover)
+		}
+	}
+
+	t.Run("enabled_before_log_loads_when_repository_has_branch", func(t *testing.T) {
+		dir := newTestRepository(t)
+		gitRun(t, dir, "commit", "-am", "second")
+		bare := filepath.Join(t.TempDir(), "origin.git")
+		gitRun(t, dir, "clone", "--bare", dir, bare)
+		gitRun(t, dir, "remote", "add", "origin", bare)
+		gitRun(t, dir, "fetch", "origin")
+		gitRun(t, dir, "branch", "-u", "origin/main", "main")
+		other := filepath.Join(t.TempDir(), "other")
+		gitRun(t, dir, "clone", bare, other)
+		publishCommit(t, other, "before-log-update.txt")
+
+		kernel := &gatedRefsUpdatePlanKernel{
+			gitKernel: gitKernel{core.NewClient()},
+			gate:      make(chan struct{}),
+		}
+
+		h := newHarness(t, kernel)
+		defer kernel.release()
+		h.app.delays = logDelays{}
+		h.app.openProject(dir)
+		p := h.app.project
+		h.app.layout.gitTab = gitTabLog
+		h.await("repository status", func() bool { return p.git.loaded })
+		if !h.app.chrome.isOpen(catalogIndex[itemGit]) {
+			h.sendClick(center(h.button(itemGit)))
+		}
+		h.await("git actions button shown", func() bool {
+			_, ok := h.findPageHit(h.app.text.Git.Actions)
+			return ok
+		})
+		if p.log.current != "" || p.git.branch() != "main" {
+			t.Fatalf("precondition failed: log.current=%q git.branch=%q", p.log.current, p.git.branch())
+		}
+
+		h.sendNamed(h.app.text.Git.Actions)
+		h.await("log menu opened", func() bool {
+			if p.log.popover != logPopoverMenu {
+				return false
+			}
+			_, ok := h.popupHitEntry(h.app.text.Git.UpdateBranch)
+			return ok
+		})
+		hit, ok := h.popupHitEntry(h.app.text.Git.UpdateBranch)
+		if !ok {
+			t.Fatalf("missing menu item %q", h.app.text.Git.UpdateBranch)
+		}
+		if hit.Disabled {
+			t.Fatalf("Update Current Branch disabled while log.current=%q and git.branch=%q", p.log.current, p.git.branch())
+		}
+		h.sendClick(center(hit.Bounds))
+		h.await("updateCurrentBranch from Git menu finishes", func() bool {
+			return !p.log.sync.busy && h.app.notice == h.app.text.Sync.Updated("main")
+		})
+		kernel.release()
+		h.awaitLogReady(p)
+		if got, want := gitRun(t, dir, "rev-parse", "HEAD"), gitRun(t, other, "rev-parse", "HEAD"); got != want {
+			t.Fatalf("HEAD = %s, want %s after menu update", got, want)
+		}
+	})
+
+	t.Run("disabled_on_detached_head_and_busy_while_enabled_on_branch", func(t *testing.T) {
+		dir := newTestRepository(t)
+		h, p, _ := openGitLogHarnessWithKernel(t, gitKernel{core.NewClient()}, dir)
+		if p.log.current != "main" || p.git.branch() != "main" {
+			t.Fatalf("initial branch state: log.current=%q git.branch=%q", p.log.current, p.git.branch())
+		}
+
+		// Enabled on a checked-out branch when idle.
+		if hit := openMenuItem(t, h, p); hit.Disabled {
+			t.Fatalf("Update Current Branch unexpectedly disabled on %q", p.log.current)
+		}
+		closeMenu(t, h, p)
+
+		// Disabled while a sync operation is busy.
+		p.log.sync.busy = true
+		h.settle()
+		if hit := openMenuItem(t, h, p); !hit.Disabled {
+			t.Fatal("Update Current Branch unexpectedly enabled while sync is busy")
+		}
+		closeMenu(t, h, p)
+		p.log.sync.busy = false
+		h.settle()
+
+		// External detach with stale log.current == "main" before log reloads.
+		gitRun(t, dir, "checkout", "--detach", "HEAD")
+		h.app.reloadGit(p)
+		h.await("detached git status", func() bool { return p.git.branch() == "detached" })
+		p.log.current = "main"
+		h.settle()
+		hit := openMenuItem(t, h, p)
+		if !hit.Disabled {
+			t.Fatalf("Update Current Branch enabled on detached HEAD with stale log.current=%q", p.log.current)
+		}
+		h.click(center(hit.Bounds))
+		h.settleChain()
+		if p.log.sync.busy {
+			t.Fatal("clicking disabled Update Current Branch started sync on detached HEAD")
+		}
+		closeMenu(t, h, p)
+
+		// Literal "detached" in log.current must also keep the item disabled.
+		p.log.current = "detached"
+		h.settle()
+		if hit := openMenuItem(t, h, p); !hit.Disabled {
+			t.Fatalf("Update Current Branch enabled when log.current=%q", p.log.current)
+		}
+		closeMenu(t, h, p)
+
+		// Reloaded log on detached HEAD (log.current == "") also keeps the item disabled.
+		h.app.loadLog(p)
+		h.await("reloaded log on detached HEAD", func() bool { return !p.log.loading && p.log.current == "" })
+		h.settle()
+		if hit := openMenuItem(t, h, p); !hit.Disabled {
+			t.Fatalf("Update Current Branch enabled on reloaded detached HEAD (log.current=%q)", p.log.current)
+		}
+		closeMenu(t, h, p)
+	})
 }
 
 func TestPrepareCheckoutHistorySnapshotKeepsProjectRootForSubdirectoryProject(t *testing.T) {
