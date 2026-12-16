@@ -18,8 +18,6 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
-var ()
-
 // emptyProjectKey names the host's own entry in the generator list.
 const emptyProjectKey = "empty"
 
