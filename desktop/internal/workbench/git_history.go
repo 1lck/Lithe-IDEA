@@ -46,9 +46,10 @@ const (
 // historyState is the history actions of a project: the dialogs of a rewrite, a reset and a
 // cherry-pick or revert, the hints of the commit menu, and the operation Git holds active.
 type historyState struct {
-	rewrite historyRewriteState
-	reset   historyResetState
-	confirm historyConfirmState
+	rewrite           historyRewriteState
+	reset             historyResetState
+	confirm           historyConfirmState
+	partialCherryPick partialCherryPickState
 	// integrate is the confirmation of a merge, rebase or pull the reference menu asked for.
 	integrate historyIntegrateState
 	// hintsKey names the repository, the history load and the commits hints are for; hintsGen
@@ -130,7 +131,7 @@ func (p *project) historyOperationRoot() string {
 
 // historyBusy reports that a history action or a rebase is running, so no other may start.
 func (p *project) historyBusy() bool {
-	return p.gitHistory.busy || p.gitHistory.rewrite.busy || p.rebase.busy
+	return p.gitHistory.busy || p.gitHistory.rewrite.busy || p.rebase.busy || p.gitHistory.partialCherryPick.applying
 }
 
 // logMenuRevisions are the commits the commit menu of row acts on: the commits chosen in the

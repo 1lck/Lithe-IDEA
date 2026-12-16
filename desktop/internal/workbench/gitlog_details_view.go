@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -47,6 +48,9 @@ func (a *App) drawLogFiles(p *project) ui.Box {
 			}
 			if a.gitIconButton(g.FileHistory, icons.Clock, false, v.file == "") {
 				ui.After(func() { a.showLogFileHistory(p, v.file) })
+			}
+			if a.gitIconButton(i18n.Shared(a.language(), "desktop.gitHistory.partialCherryPickSelected"), icons.ListChecks, false, !a.canPartialCherryPickLogSelection(p)) {
+				ui.After(func() { a.partialCherryPickLogSelection(p, surfaceButton) })
 			}
 		})
 		ui.Divider()
@@ -194,6 +198,57 @@ func (a *App) drawLogFileRow(p *project, row ui.ListRow) {
 		name.Style.Color, name.File = color, true
 		name.Label(path.Base(file.Path))
 	})
+	ui.ContextMenu(box, a.logFileRowMenu(p, r))
+}
+
+func (a *App) logFileRowMenu(p *project, r logFileRow) func(*ui.MenuItems) {
+	return func(menu *ui.MenuItems) {
+		l, g, lang := &p.log, a.text.Git, a.language()
+		menu.WidthRange(200, 280)
+		root, commit, hasCommit := a.selectedLogCommit(p)
+		rowIndex := a.logFileIndex(r.key)
+		if r.file < 0 {
+			var preselect []string
+			if r.folder >= 0 && r.folder < len(l.folders) {
+				for _, idx := range l.folders[r.folder].files {
+					if idx >= 0 && idx < len(l.files) {
+						preselect = append(preselect, commitFileIdentity(l.files[idx]))
+					}
+				}
+			}
+			if menu.Item(i18n.Shared(lang, "desktop.gitHistory.partialCherryPickSelected")).Disabled(!hasCommit || len(preselect) == 0 || !a.gitPatchAvailable(p)).Clicked() {
+				ui.After(func() {
+					a.selectLogFileRow(p, rowIndex)
+					a.beginPartialCherryPick(p, root, commit, preselect, surfaceContextMenu)
+				})
+			}
+			return
+		}
+		if r.file >= len(l.files) {
+			return
+		}
+		file := l.files[r.file]
+		_, canCompare := a.reviewKernel()
+		if menu.Item(g.CompareChanges).Icon(a.actionIcon(actionicons.Diff)).Disabled(!canCompare).Clicked() {
+			ui.After(func() {
+				a.selectLogFileRow(p, rowIndex)
+				a.compareLogFileOnSurface(p, file.Path, surfaceContextMenu)
+			})
+		}
+		if menu.Item(g.FileHistory).Icon(a.actionIcon(actionicons.History)).Clicked() {
+			ui.After(func() {
+				a.selectLogFileRow(p, rowIndex)
+				a.showLogFileHistoryOnSurface(p, file.Path, surfaceContextMenu)
+			})
+		}
+		menu.Separator()
+		if menu.Item(i18n.Shared(lang, "desktop.gitHistory.partialCherryPickSelected")).Disabled(!hasCommit || !a.gitPatchAvailable(p)).Clicked() {
+			ui.After(func() {
+				a.selectLogFileRow(p, rowIndex)
+				a.beginPartialCherryPick(p, root, commit, []string{commitFileIdentity(file)}, surfaceContextMenu)
+			})
+		}
+	}
 }
 
 // drawLogFileArrow declares the arrow that opens or closes a folder, or the room of one before
@@ -265,22 +320,30 @@ func (a *App) measureLogFiles(canvas *gfx.Canvas, p *project) float32 {
 
 // compareLogFile opens the diff of what the selected commit changed in file.
 func (a *App) compareLogFile(p *project, file string) {
+	a.compareLogFileOnSurface(p, file, surfaceButton)
+}
+
+func (a *App) compareLogFileOnSurface(p *project, file string, surface actionSurface) {
 	l := &p.log
 	i := slices.IndexFunc(l.files, func(f core.GitCommitFile) bool { return f.Path == file })
 	if l.selected == "" || i < 0 {
 		return
 	}
 	root, hash := p.logCommitAt(l.selected)
-	a.openCommitDiff(p, root, hash, l.files[i])
+	a.openCommitDiffSurface(p, root, hash, l.files[i], surface)
 }
 
 // showLogFileHistory applies the selected display path within the current log scope.
 func (a *App) showLogFileHistory(p *project, file string) {
+	a.showLogFileHistoryOnSurface(p, file, surfaceButton)
+}
+
+func (a *App) showLogFileHistoryOnSurface(p *project, file string, surface actionSurface) {
 	l, v := &p.log, &a.logView
 	if file == "" {
 		return
 	}
-	a.performed("git.log.fileHistory", surfaceButton)
+	a.performed("git.log.fileHistory", surface)
 	l.path, l.fileHistoryRoot = file, ""
 	v.pathField.SetText(file)
 	if !l.loading {
