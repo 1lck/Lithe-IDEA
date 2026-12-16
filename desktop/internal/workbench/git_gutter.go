@@ -185,11 +185,93 @@ func gitHunkAtLine(hunks []gitHunk, line int) (gitHunk, bool) {
 // gitRelativePath is the path of file below the repository root, with "/" separators, or false
 // when the file is outside it.
 func gitRelativePath(root, file string) (string, bool) {
+	if root == "" || file == "" {
+		return "", false
+	}
 	rel, err := filepath.Rel(root, file)
-	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return "", false
 	}
 	return filepath.ToSlash(rel), true
+}
+
+func gitRelativePathThroughAliases(root, canonicalRepo, fromRoot, toRoot, file string) (string, bool) {
+	if sub, ok := gitRelativePath(fromRoot, file); ok {
+		mapped := filepath.Join(toRoot, filepath.FromSlash(sub))
+		if rel, ok := gitRelativePath(root, mapped); ok {
+			return rel, true
+		}
+		if canonicalRepo != "" && canonicalRepo != root {
+			return gitRelativePath(canonicalRepo, mapped)
+		}
+		return "", false
+	}
+	if filepath.Clean(file) == filepath.Clean(fromRoot) {
+		if rel, ok := gitRelativePath(root, toRoot); ok {
+			return rel, true
+		}
+		if canonicalRepo != "" && canonicalRepo != root {
+			return gitRelativePath(canonicalRepo, toRoot)
+		}
+	}
+	return "", false
+}
+
+// gitRelativePath maps file into p's Git repository using the repository root and any cached
+// project/repository symlink aliases (without touching the filesystem).
+func (p *project) gitRelativePath(file string) (string, bool) {
+	if p == nil || file == "" {
+		return "", false
+	}
+	root := p.git.repositoryRoot(p.root)
+	if rel, ok := gitRelativePath(root, file); ok {
+		return rel, true
+	}
+	aliases := p.git.aliases
+	canonicalRepo := ""
+	if aliases.repoRoot == p.git.status.RepositoryRoot {
+		canonicalRepo = aliases.canonicalRepo
+	}
+	if canonicalRepo != "" && canonicalRepo != root {
+		if rel, ok := gitRelativePath(canonicalRepo, file); ok {
+			return rel, true
+		}
+	}
+	if aliases.projectRoot == p.root && aliases.canonicalProject != "" && aliases.canonicalProject != p.root {
+		if rel, ok := gitRelativePathThroughAliases(root, canonicalRepo, p.root, aliases.canonicalProject, file); ok {
+			return rel, true
+		}
+		if rel, ok := gitRelativePathThroughAliases(root, canonicalRepo, aliases.canonicalProject, p.root, file); ok {
+			return rel, true
+		}
+	}
+	return "", false
+}
+
+// isRepositoryRootPath reports whether file names the project's Git repository root directly or
+// through its cached symlink alias.
+func (p *project) isRepositoryRootPath(file string) bool {
+	if p == nil || file == "" {
+		return false
+	}
+	cleanFile := filepath.Clean(file)
+	repo := filepath.Clean(p.git.repositoryRoot(p.root))
+	if cleanFile == repo {
+		return true
+	}
+	aliases := p.git.aliases
+	canonicalRepo := ""
+	if aliases.repoRoot == p.git.status.RepositoryRoot {
+		canonicalRepo = aliases.canonicalRepo
+	}
+	if canonicalRepo != "" && cleanFile == filepath.Clean(canonicalRepo) {
+		return true
+	}
+	if aliases.projectRoot == p.root && aliases.canonicalProject != "" && cleanFile == filepath.Clean(p.root) {
+		cleanCanonical := filepath.Clean(aliases.canonicalProject)
+		return cleanCanonical == repo || (canonicalRepo != "" && cleanCanonical == filepath.Clean(canonicalRepo))
+	}
+	return false
 }
 
 // changeAt is the status change of one repository-relative path.
@@ -292,7 +374,7 @@ func (a *App) refreshGitRepositoryGutter(p *project, d *document, trustCachedSta
 		return
 	}
 	root := p.git.repositoryRoot(p.root)
-	rel, ok := gitRelativePath(root, d.path)
+	rel, ok := p.gitRelativePath(d.path)
 	if !ok {
 		if d.gutter.provider != nil || p.git.loaded {
 			a.clearDocumentGutter(d)
@@ -445,7 +527,7 @@ func (a *App) stageGitGutter(p *project, d *document, h gitHunk) {
 		return
 	}
 	root := p.git.repositoryRoot(p.root)
-	rel, ok := gitRelativePath(root, d.path)
+	rel, ok := p.gitRelativePath(d.path)
 	if !ok {
 		return
 	}
@@ -467,8 +549,7 @@ func (a *App) stageGitGutter(p *project, d *document, h gitHunk) {
 // existing confirmation. The marker does not roll back on its own: a rollback discards work.
 // surface is where the user asked.
 func (a *App) revertGitGutter(p *project, d *document, surface actionSurface) {
-	root := p.git.repositoryRoot(p.root)
-	rel, ok := gitRelativePath(root, d.path)
+	rel, ok := p.gitRelativePath(d.path)
 	if !ok {
 		return
 	}

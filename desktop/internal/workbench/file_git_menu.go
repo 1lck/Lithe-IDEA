@@ -46,7 +46,7 @@ func (a *App) fileGitMenu(p *project, menu *ui.MenuItems, full string, d *docume
 	var editorRoot, statusRoot string
 	if p.isOwnID(repoID) {
 		statusRoot = p.git.repositoryRoot(p.root)
-		legacyPath, inside := gitRelativePath(statusRoot, full)
+		legacyPath, inside := p.gitRelativePath(full)
 		projectFile = inside && legacyPath == rel
 		if projectFile && statusRoot != root {
 			editorRoot = statusRoot

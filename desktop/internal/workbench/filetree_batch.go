@@ -397,14 +397,13 @@ func (a *App) copyTreePaths(p *project, paths []string, relative bool) {
 // changesUnderNodes are the changes of the project's repository at or below the nodes. The
 // changes are named by their path below the repository root, which holds the project or is it.
 func changesUnderNodes(p *project, nodes []*treeNode) []core.GitChange {
-	repository := p.git.repositoryRoot(p.root)
 	var below []string
 	everything := false
 	for _, n := range nodes {
 		full := filepath.Join(p.root, filepath.FromSlash(n.path))
-		if rel, ok := gitRelativePath(repository, full); ok {
+		if rel, ok := p.gitRelativePath(full); ok {
 			below = append(below, rel)
-		} else if filepath.Clean(full) == filepath.Clean(repository) {
+		} else if p.isRepositoryRootPath(full) {
 			everything = true
 		}
 	}

@@ -501,7 +501,7 @@ func (a *App) gutterMenuItems(p *project, d *document, menu *ui.MenuItems, line 
 			}
 		}
 	} else if p.git.isRepository() {
-		if rel, ok := gitRelativePath(p.git.repositoryRoot(p.root), path); ok {
+		if rel, ok := p.gitRelativePath(path); ok {
 			inGitRepo = true
 			if hasAbove {
 				menu.Separator()

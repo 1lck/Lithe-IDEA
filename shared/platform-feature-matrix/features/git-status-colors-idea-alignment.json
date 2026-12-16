@@ -5,7 +5,7 @@
   "capability": "在项目树、变更列表和编辑器边栏用颜色区分版本控制状态",
   "owner": "Git",
   "verification": "准备修改、新增、重命名、删除、未跟踪和冲突文件，在明暗主题检查项目树、提交列表、日志文件列表及编辑器边栏；检查暂存修改与未暂存修改的颜色。",
-  "notes": "提交列表删除文件名使用灰色，差异删除内容和删除计数保留红色；忽略文件的半透明呈现尚未接入。",
+  "notes": "提交列表删除文件名使用灰色，差异删除内容和删除计数保留红色；忽略文件的半透明呈现尚未接入。项目树状态前缀与 Git 相对路径支持 `..` 开头文件名及后台缓存的符号链接工作区/仓库别名。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
@@ -14,7 +14,9 @@
       "desktop/internal/workbench/commit_view.go",
       "desktop/internal/workbench/gitlog_details_view.go",
       "desktop/internal/workbench/filetree_status.go",
-      "desktop/internal/workbench/git_gutter.go"
+      "desktop/internal/workbench/filetree_status_test.go",
+      "desktop/internal/workbench/git_gutter.go",
+      "desktop/internal/workbench/git_gutter_test.go"
     ]
   },
   "windows": {
@@ -25,7 +27,9 @@
       "desktop/internal/workbench/commit_view.go",
       "desktop/internal/workbench/gitlog_details_view.go",
       "desktop/internal/workbench/filetree_status.go",
-      "desktop/internal/workbench/git_gutter.go"
+      "desktop/internal/workbench/filetree_status_test.go",
+      "desktop/internal/workbench/git_gutter.go",
+      "desktop/internal/workbench/git_gutter_test.go"
     ]
   },
   "linux": {
@@ -36,7 +40,9 @@
       "desktop/internal/workbench/commit_view.go",
       "desktop/internal/workbench/gitlog_details_view.go",
       "desktop/internal/workbench/filetree_status.go",
-      "desktop/internal/workbench/git_gutter.go"
+      "desktop/internal/workbench/filetree_status_test.go",
+      "desktop/internal/workbench/git_gutter.go",
+      "desktop/internal/workbench/git_gutter_test.go"
     ]
   },
   "legacy": {

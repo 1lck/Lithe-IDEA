@@ -20,7 +20,11 @@ type treeStatus map[string]string
 // that is not inside a repository, or one where the repository root cannot be reached from
 // the project root, leaves the tree uncolored.
 func newTreeStatus(projectRoot string, status core.GitStatus) treeStatus {
-	prefix, ok := treeStatusPrefix(projectRoot, status.RepositoryRoot)
+	return newTreeStatusWithAliases(projectRoot, gitPathAliases{}, status)
+}
+
+func newTreeStatusWithAliases(projectRoot string, aliases gitPathAliases, status core.GitStatus) treeStatus {
+	prefix, ok := treeStatusPrefixWithAliases(projectRoot, aliases, status.RepositoryRoot)
 	if !ok {
 		return nil
 	}
@@ -44,6 +48,39 @@ func newTreeStatus(projectRoot string, status core.GitStatus) treeStatus {
 		return nil
 	}
 	return index
+}
+
+func treeStatusPrefixWithAliases(projectRoot string, aliases gitPathAliases, repositoryRoot string) (string, bool) {
+	if prefix, ok := treeStatusPrefix(projectRoot, repositoryRoot); ok {
+		return prefix, true
+	}
+	if repositoryRoot == "" || !filepath.IsAbs(repositoryRoot) {
+		return "", false
+	}
+	canonicalProject := ""
+	if aliases.projectRoot == projectRoot {
+		canonicalProject = aliases.canonicalProject
+	}
+	if canonicalProject != "" && canonicalProject != projectRoot {
+		if prefix, ok := treeStatusPrefix(canonicalProject, repositoryRoot); ok {
+			return prefix, true
+		}
+	}
+	canonicalRepo := ""
+	if aliases.repoRoot == repositoryRoot {
+		canonicalRepo = aliases.canonicalRepo
+	}
+	if canonicalRepo != "" && canonicalRepo != repositoryRoot {
+		if prefix, ok := treeStatusPrefix(projectRoot, canonicalRepo); ok {
+			return prefix, true
+		}
+		if canonicalProject != "" && canonicalProject != projectRoot {
+			if prefix, ok := treeStatusPrefix(canonicalProject, canonicalRepo); ok {
+				return prefix, true
+			}
+		}
+	}
+	return "", false
 }
 
 // treeStatusPrefix is the prefix that rebases a repository-relative change path onto the

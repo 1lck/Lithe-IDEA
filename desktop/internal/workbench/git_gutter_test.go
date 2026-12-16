@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,7 +102,11 @@ func TestGitRelativePathRejectsOutsideTheRepository(t *testing.T) {
 	}{
 		{"/work/repo/a/b.go", "a/b.go", true},
 		{"/work/repo/a.go", "a.go", true},
+		{"/work/repo/..foo", "..foo", true},
+		{"/work/repo/..env/bar.go", "..env/bar.go", true},
 		{"/work/repo", "", false},
+		{"/work/repo/..", "", false},
+		{"/work/repo/../other/a.go", "", false},
 		{"/work/other/a.go", "", false},
 	} {
 		got, ok := gitRelativePath(root, tc.file)
@@ -345,5 +350,156 @@ func TestGitGutterPeekSwitchesTogglesAndFollowsStep(t *testing.T) {
 	h.settle()
 	if !d.gutter.peekOpen {
 		t.Fatal("clicking marker 1 after dismissing via editor text should reopen peek")
+	}
+}
+
+func TestGitGutterAndTreeStatusWorkOnSymlinkedWorkspace(t *testing.T) {
+	requireTestGit(t)
+	sandbox, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("EvalSymlinks(TempDir): %v", err)
+	}
+	realRepo := filepath.Join(sandbox, "real-repo")
+	realSub := filepath.Join(realRepo, "sub")
+	realNestedVcs := filepath.Join(realSub, "nested", ".fakevcs")
+	realDoubleDotDir := filepath.Join(realSub, "..env")
+	for _, dir := range []string{realNestedVcs, realDoubleDotDir} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitRun(t, realRepo, "init")
+	gitRun(t, realRepo, "symbolic-ref", "HEAD", "refs/heads/main")
+	writeFile := func(path, content string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	changedReal := filepath.Join(realSub, "changed.txt")
+	doubleDotReal := filepath.Join(realDoubleDotDir, "secret.txt")
+	writeFile(changedReal, "base\n")
+	writeFile(doubleDotReal, "old-secret\n")
+	gitRun(t, realRepo, "add", "sub/changed.txt", "sub/..env/secret.txt")
+	gitRun(t, realRepo, "commit", "-m", "initial")
+	writeFile(changedReal, "modified\n")
+	writeFile(doubleDotReal, "new-secret\n")
+
+	linkSub := filepath.Join(sandbox, "links", "ws")
+	createWorkbenchSymlinkOrSkip(t, realSub, linkSub)
+
+	// 1. Symlinked subdirectory inside a Git repository, including a ..env directory and
+	// a nested plugin VCS root so refreshGitGutter routes via refreshVcsRoutedGutter ->
+	// refreshGitRepositoryGutter.
+	h := newHarness(t, gitKernel{Client: core.NewClient()})
+	h.app.setPluginTools(nil, []vcsWindow{{
+		PluginID:    "dev.lithe.test.vcs",
+		Vcs:         "fakevcs",
+		DisplayName: "Fake VCS",
+		Manifest:    json.RawMessage(vcsFixtureManifest),
+	}})
+	h.open(linkSub)
+	p := h.app.project
+	h.awaitWithin(20*time.Second, "git status and vcs detection loaded on symlinked workspace", func() bool {
+		return p.git.isRepository() && p.vcs.detected && !p.vcs.detecting
+	})
+
+	if got := p.git.tree["changed.txt"]; got != "M" {
+		t.Fatalf("p.git.tree[changed.txt] = %q, want M (tree=%+v, repoRoot=%q)", got, p.git.tree, p.git.status.RepositoryRoot)
+	}
+	if got := p.git.tree["..env/secret.txt"]; got != "M" {
+		t.Fatalf("p.git.tree[..env/secret.txt] = %q, want M (tree=%+v)", got, p.git.tree)
+	}
+	if got := p.git.tree["..env"]; got != "M" {
+		t.Fatalf("p.git.tree[..env] = %q, want M (tree=%+v)", got, p.git.tree)
+	}
+
+	underRoot := changesUnderNodes(p, []*treeNode{{path: "", dir: true}})
+	if len(underRoot) != 2 {
+		t.Fatalf("changesUnderNodes(root) = %+v, want 2 changes", underRoot)
+	}
+	underDoubleDot := changesUnderNodes(p, []*treeNode{{path: "..env", dir: true}})
+	if len(underDoubleDot) != 1 || underDoubleDot[0].Path != "sub/..env/secret.txt" {
+		t.Fatalf("changesUnderNodes(..env) = %+v, want [sub/..env/secret.txt]", underDoubleDot)
+	}
+
+	changedLink := filepath.Join(linkSub, "changed.txt")
+	h.app.openFile(p, changedLink)
+	h.settleChain()
+	dChanged := p.docs.byPath(changedLink)
+	h.await("symlinked changed.txt gutter loaded via refreshVcsRoutedGutter", func() bool {
+		return dChanged != nil && dChanged.gutter.provider == nil && len(dChanged.gutter.hunks) == 1
+	})
+
+	doubleDotLink := filepath.Join(linkSub, "..env", "secret.txt")
+	h.app.openFile(p, doubleDotLink)
+	h.settleChain()
+	dSecret := p.docs.byPath(doubleDotLink)
+	h.await("symlinked ..env/secret.txt gutter loaded", func() bool {
+		return dSecret != nil && dSecret.gutter.provider == nil && len(dSecret.gutter.hunks) == 1
+	})
+
+	h.app.selectDocument(p, dChanged.id)
+	h.settleChain()
+	h.app.stageGitGutter(p, dChanged, dChanged.gutter.hunks[0])
+	h.await("staged hunk from symlinked workspace clears gutter markers", func() bool {
+		change, ok := p.git.changeAt("sub/changed.txt")
+		return ok && change.Staged && !change.Worktree && len(dChanged.gutter.hunks) == 0
+	})
+
+	// 2. Symlinked repository root (Status.RepositoryRoot == ".") with a document opened via
+	// its canonical repository path still resolves gutter markers.
+	linkRepo := filepath.Join(sandbox, "links", "repo-link")
+	createWorkbenchSymlinkOrSkip(t, realRepo, linkRepo)
+	hRepo := newHarness(t, gitKernel{Client: core.NewClient()})
+	hRepo.open(linkRepo)
+	pRepo := hRepo.app.project
+	hRepo.awaitWithin(20*time.Second, "git status loaded on symlinked repo root", func() bool {
+		return pRepo.git.isRepository()
+	})
+	hRepo.app.openFile(pRepo, doubleDotReal)
+	hRepo.settleChain()
+	dCanonical := pRepo.docs.byPath(doubleDotReal)
+	hRepo.await("canonical ..env/secret.txt gutter loaded under symlinked repo root", func() bool {
+		return dCanonical != nil && len(dCanonical.gutter.hunks) == 1
+	})
+}
+
+func TestProjectGitRelativePathAndTreeStatusUseCachedAliasesWithoutFS(t *testing.T) {
+	// Purely non-existent synthetic paths prove gitRelativePath and treeStatusPrefixWithAliases
+	// rely only on cached project/repository aliases and never touch the filesystem.
+	aliases := gitPathAliases{
+		projectRoot:      "/virtual/links/ws",
+		canonicalProject: "/virtual/real/repo/sub",
+		repoRoot:         "/virtual/real/repo",
+		canonicalRepo:    "/virtual/real/repo",
+	}
+	status := core.GitStatus{
+		RepositoryRoot: "/virtual/real/repo",
+		Changes: []core.GitChange{
+			{Path: "sub/changed.txt", Status: " M"},
+			{Path: "sub/..env/secret.txt", Status: "A "},
+		},
+	}
+	p := &project{
+		root: "/virtual/links/ws",
+		git: gitState{
+			loaded:  true,
+			status:  status,
+			aliases: aliases,
+			tree:    newTreeStatusWithAliases("/virtual/links/ws", aliases, status),
+		},
+	}
+	if p.git.tree["changed.txt"] != "M" || p.git.tree["..env/secret.txt"] != "A" || p.git.tree["..env"] != "A" {
+		t.Fatalf("unexpected cached-alias tree index: %+v", p.git.tree)
+	}
+	if got, ok := p.gitRelativePath("/virtual/links/ws/..env/secret.txt"); !ok || got != "sub/..env/secret.txt" {
+		t.Fatalf("p.gitRelativePath(alias) = %q, %v; want sub/..env/secret.txt, true", got, ok)
+	}
+	if got, ok := p.gitRelativePath("/virtual/links/ws"); !ok || got != "sub" {
+		t.Fatalf("p.gitRelativePath(projectRoot) = %q, %v; want sub, true", got, ok)
+	}
+	if got, ok := p.gitRelativePath("/virtual/links/outside.txt"); ok || got != "" {
+		t.Fatalf("p.gitRelativePath(outside) = %q, %v; want empty, false", got, ok)
 	}
 }

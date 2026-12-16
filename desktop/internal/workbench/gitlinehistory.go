@@ -57,7 +57,7 @@ func lineHistoryRange(d *document) (start, end int) {
 // project and opens the dialog with the answer.
 func (a *App) startLineHistory(p *project, d *document, surface actionSurface) {
 	root := p.git.repositoryRoot(p.root)
-	rel, inside := gitRelativePath(root, d.path)
+	rel, inside := p.gitRelativePath(d.path)
 	if !inside {
 		a.notify(i18n.Shared(a.language(), "desktop.lineHistory.outsideRepository"))
 		return
