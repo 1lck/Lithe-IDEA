@@ -50,6 +50,9 @@ func TestTreeStatusPrefixRebasesOntoTheProjectRoot(t *testing.T) {
 	if prefix, ok := treeStatusPrefix(inside, root); !ok || prefix != "module/" {
 		t.Fatalf("prefix = %q, %v; want module/", prefix, ok)
 	}
+	if prefix, ok := treeStatusPrefix(root+"/..env", root); !ok || prefix != "..env/" {
+		t.Fatalf("..env prefix = %q, %v; want ..env/", prefix, ok)
+	}
 	if prefix, ok := treeStatusPrefix(root, "."); !ok || prefix != "" {
 		t.Fatalf("same-directory prefix = %q, %v; want empty", prefix, ok)
 	}
