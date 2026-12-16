@@ -528,13 +528,14 @@ jobs:
     needs: [prepare, wait-for-release]
     if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.prepare.outputs.release_only != 'true'
     runs-on: macos-26
-    # A cold build of the pinned core takes most of this.
-    timeout-minutes: 45
-    # Keep desktop-go.sh's no-DWARF defaults when setting GOFLAGS. Disable
-    # inlining only for workbench in this job, including its headless build.
-    # The soft heap limit alone still stalled the first group for 40 minutes.
+    # Allow for a cold Core and two large workbench compilations (dev and
+    # vivahead). The dev compile alone took 29 minutes on the 7 GB runner.
+    # Each test group still has its own Go deadline.
+    timeout-minutes: 120
+    # Keep desktop-go.sh's no-DWARF defaults. Limit inlining changes to
+    # workbench and leave some space above the compiler's live heap for GC.
     env:
-      GOMEMLIMIT: 4GiB
+      GOMEMLIMIT: 5600MiB
       GOFLAGS: >-
         -ldflags=-w -gcflags=all=-dwarf=false
         "-gcflags=github.com/1lck/Lithe-IDEA/desktop/internal/workbench=-dwarf=false -l"
@@ -624,7 +625,7 @@ jobs:
       - name: Vet and test
         run: |
           # Report the largest processes and swap activity even if the job times out.
-          top -l 45 -s 60 -n 5 -o mem -stats pid,command,cpu,time,mem &
+          top -l 120 -s 60 -n 5 -o mem -stats pid,command,cpu,time,mem &
           monitor=$!
           trap 'kill "$monitor" 2>/dev/null || true; wait "$monitor" 2>/dev/null || true' EXIT
           /usr/bin/time -l ./scripts/desktop/check.sh
@@ -634,7 +635,7 @@ jobs:
         env:
           LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/native-settings-visual
         run: |
-          ./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' ./internal/settingswindow ./internal/workbench -run '^(TestVisualNativeSettingsForm|TestVisualDiagnosticUnderline|TestVisualUpdatesPage|TestVisualUpdateDialog)$' -count=1 -timeout=120s
+          /usr/bin/time -l ./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' ./internal/settingswindow ./internal/workbench -run '^(TestVisualNativeSettingsForm|TestVisualDiagnosticUnderline|TestVisualUpdatesPage|TestVisualUpdateDialog)$' -count=1 -timeout=120s
           test_bash="$BASH"
           if command -v cygpath >/dev/null 2>&1; then
             test_bash="$(cygpath -w "$BASH")"
