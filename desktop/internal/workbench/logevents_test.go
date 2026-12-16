@@ -186,6 +186,17 @@ func TestLogEventsMatchCatalog(t *testing.T) {
 		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.console.copyCommand", "surface": surfaceContextMenu}},
 		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.console.copyOutput", "surface": surfaceContextMenu}},
 		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.console.selectAll", "surface": surfaceContextMenu}},
+		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.fileOperation.add", "surface": surfaceContextMenu}},
+		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.fileOperation.delete", "surface": surfaceButton}},
+		{operationFailedLevel, operationFailedEvent, operationFailedFields("vcs_file_operation", failure)},
+		{operationRejectedLevel, operationRejectedEvent, operationRejectedFields("vcs_file_operation", "not_unversioned")},
+		{operationRejectedLevel, operationRejectedEvent, operationRejectedFields("vcs_file_operation", "ownership_changed")},
+		{operationFailedLevel, operationFailedEvent, operationFailedFields("vcs_delete", failure)},
+		{operationRejectedLevel, operationRejectedEvent, operationRejectedFields("vcs_delete", "dirty_document")},
+		{operationRejectedLevel, operationRejectedEvent, operationRejectedFields("vcs_delete", "unsupported_capability")},
+		{operationRejectedLevel, operationRejectedEvent, operationRejectedFields("vcs_delete", "ownership_changed")},
+		{operationRejectedLevel, operationRejectedEvent, operationRejectedFields("project_tree_remove", "nested_vcs_root")},
+		{operationRejectedLevel, operationRejectedEvent, operationRejectedFields("project_tree_remove", "vcs_busy")},
 	}
 	events := make([]core.LogEvent, len(cases))
 	for i, c := range cases {

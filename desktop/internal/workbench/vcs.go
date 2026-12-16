@@ -128,6 +128,10 @@ type vcsState struct {
 	views map[string]*vcsView
 	// tree caches ownership-filtered project-tree status maps for loaded provider sessions.
 	tree vcsTreeStatusState
+	// canonicalRoot and enclosingPrefixes are populated off the window thread during root
+	// detection so UI dialogs can resolve enclosing working-copy prefixes without disk I/O.
+	canonicalRoot     string
+	enclosingPrefixes map[string]string
 }
 
 // vcsTab selects which pane a plugin VCS provider tool window displays.
@@ -165,6 +169,8 @@ type vcsView struct {
 	notice, failure string
 	// rollback are the paths the rollback dialog asks about, nil while it is closed.
 	rollback []string
+	// deleteModal is the active Delete confirmation dialog, nil while it is closed.
+	deleteModal *vcsDeleteModal
 	// preCommitCheckState tracks the commit options popover, async checking and findings dialog.
 	preCommitCheckState
 }
@@ -181,6 +187,7 @@ func (v *vcsView) selectRoot(rootID string) {
 		return
 	}
 	v.reset()
+	v.deleteModal = nil
 	v.optionsOpen = false
 	v.root = rootID
 }
@@ -217,6 +224,7 @@ type vcsRootView struct {
 	historyFocusRevision string
 	historyFocusPages    int
 	statusVersion        uint64
+	refreshQueued        bool
 }
 
 // clearFailures forgets why each working copy's changes and history failed, so the window reads
@@ -731,13 +739,38 @@ func (a *App) detectVcsRoots(p *project) {
 	s.detecting, s.failure = true, ""
 	a.background(p, vcsReadTimeout, func(ctx context.Context) func(*App) {
 		detection, err := kernel.VcsDetectRoots(ctx, root, manifests, mappings)
+		var canonRoot string
+		var enclosingPrefixes map[string]string
+		var pfxErr error
+		if err == nil {
+			canonRoot = canonicalEvalPath(root)
+			for _, detectedRoot := range detection.Roots {
+				if !vcsIsEnclosingRootID(detectedRoot.ID) {
+					continue
+				}
+				pfx, ok, resolveErr := vcsEnclosingWorkspacePrefix(root, detectedRoot.Path)
+				if resolveErr != nil && pfxErr == nil {
+					pfxErr = resolveErr
+				}
+				if ok {
+					if enclosingPrefixes == nil {
+						enclosingPrefixes = make(map[string]string)
+					}
+					enclosingPrefixes[detectedRoot.ID] = pfx
+				}
+			}
+		}
 		return func(a *App) {
 			if s.generation != generation {
 				return
 			}
 			s.detecting, s.detected = false, true
+			if pfxErr != nil {
+				a.backgroundFailed("vcs_detect_roots", documentLogError(pfxErr))
+			}
 			if err != nil {
 				s.failure = a.vcsFailureText(err)
+				s.canonicalRoot, s.enclosingPrefixes = "", nil
 				s.tree.clearAll()
 				a.operationFailed("vcs_detect_roots", documentLogError(err))
 				a.refreshFileVcsMenu(p)
@@ -745,6 +778,7 @@ func (a *App) detectVcsRoots(p *project) {
 				a.invalidator.Invalidate()
 				return
 			}
+			s.canonicalRoot, s.enclosingPrefixes = canonRoot, enclosingPrefixes
 			s.detection, s.manifests = detection, plugins
 			for _, conflict := range detection.Conflicts {
 				a.emit(core.LevelWarn, "vcs.provider.skipped", map[string]any{"plugin": conflict.PluginID, "vcs": conflict.Vcs, "selected": conflict.By})
@@ -840,11 +874,29 @@ type vcsCall struct {
 
 // call is an operation of window on the working copy root of the detection.
 func (s *vcsState) call(window *vcsWindow, root core.VcsRoot, operation string, arguments any, timeout time.Duration) vcsCall {
-	call := vcsCall{window: *window, operation: operation, root: root.Path, arguments: arguments, timeout: timeout}
-	if descriptor := s.detection.Provider(window.Vcs); descriptor != nil && descriptor.Tool != nil {
-		call.tool = slices.Clone(descriptor.Tool.Commands)
+	return vcsBuildCall(s.toolCommands(window.Vcs), window, root, operation, arguments, timeout)
+}
+
+func (s *vcsState) toolCommands(vcs string) []string {
+	return vcsDetectionToolCommands(s.detection, vcs)
+}
+
+func vcsDetectionToolCommands(detection core.VcsDetection, vcs string) []string {
+	if descriptor := detection.Provider(vcs); descriptor != nil && descriptor.Tool != nil {
+		return slices.Clone(descriptor.Tool.Commands)
 	}
-	return call
+	return nil
+}
+
+func vcsBuildCall(tool []string, window *vcsWindow, root core.VcsRoot, operation string, arguments any, timeout time.Duration) vcsCall {
+	return vcsCall{
+		window:    *window,
+		operation: operation,
+		root:      root.Path,
+		arguments: arguments,
+		timeout:   timeout,
+		tool:      slices.Clone(tool),
+	}
 }
 
 // runVcs runs call away from the window thread: it starts the provider's session when none
@@ -958,6 +1010,8 @@ func (a *App) vcsFailureText(err error) string {
 	switch {
 	case errors.Is(err, errVcsSafeMode), core.IsLaunchUntrustedWorkspace(err):
 		return i18n.Shared(language, "desktop.trust.vcsSafeMode")
+	case errors.Is(err, errVcsStatusTruncated):
+		return i18n.Shared(language, "desktop.vcs.fileOps.statusTruncated")
 	case errors.Is(err, errVcsToolMissing):
 		return i18n.Shared(language, "native.theVersionControlClientCouldNotBeRunCheckThatItIsInstalled")
 	case errors.Is(err, errVcsNotNegotiated):
@@ -1002,9 +1056,10 @@ func (p *project) stillShows(t vcsTarget) bool {
 // refreshVcsStatus reads the status of the target's working copy again.
 func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
 	if t.state.loading {
+		t.state.refreshQueued = true
 		return
 	}
-	t.state.loading, t.state.failure = true, ""
+	t.state.loading, t.state.refreshQueued, t.state.failure = true, false, ""
 	call := p.vcs.call(t.window, t.root, core.VcsStatus, struct{}{}, vcsReadTimeout)
 	sessions := p.vcs.runtime()
 	vcsGen := p.vcs.generation
@@ -1030,13 +1085,17 @@ func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
 			if !p.stillShows(t) {
 				return
 			}
-			t.state.loading = false
+			queued := t.state.refreshQueued
+			t.state.loading, t.state.refreshQueued = false, false
 			if capabilities != nil {
 				t.view.capabilities = capabilities
 			}
 			if err != nil {
 				t.state.failure = a.vcsFailureText(err)
 				a.operationFailed("vcs_status", documentLogError(err))
+				if queued && !p.safeMode() {
+					a.refreshVcsStatus(p, t)
+				}
 				return
 			}
 			t.state.status = &status
@@ -1072,6 +1131,9 @@ func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
 			a.refreshVcsAnnotates(p, t.window.Vcs, t.root.ID)
 			a.refreshVcsGutters(p, t.window.Vcs, t.root.ID)
 			a.invalidator.Invalidate()
+			if queued && !p.safeMode() {
+				a.refreshVcsStatus(p, t)
+			}
 		}
 	})
 }

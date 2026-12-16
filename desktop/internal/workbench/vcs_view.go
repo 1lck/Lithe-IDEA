@@ -89,6 +89,8 @@ func (a *App) vcsView(p *project, it item) {
 			a.drawVcsCommitChecks(p, t)
 		case t.view.rollback != nil:
 			a.drawVcsRollbackDialog(p, t)
+		case t.view.deleteModal != nil:
+			a.drawVcsDeleteDialog(p, t)
 		}
 	}
 }
@@ -413,6 +415,12 @@ func (a *App) drawVcsChangeRow(p *project, t vcsTarget, change *core.VcsChange) 
 				}
 			}
 		}
+		if current.Status == "unversioned" && view.can(core.VcsCapabilityFileOperations) {
+			menu.Separator()
+			if menu.Item(i18n.Shared(lang, "vcs.commitFiles.addToVcs")).Icon(a.actionIcon(actionicons.Add)).Disabled(busy).Clicked() {
+				ui.After(func() { a.addVcsPaths(p, t, []string{current.Path}, surfaceContextMenu) })
+			}
+		}
 		if section == vcsSectionConflicts && view.can(core.VcsCapabilityConflicts) {
 			if menu.Item(i18n.Shared(lang, "desktop.gitConflicts.resolve")).Icon(a.actionIcon(actionicons.Diff)).Disabled(busy).Clicked() {
 				ui.After(func() { a.showVcsConflicts(p, t, current.Path, surfaceContextMenu) })
@@ -425,6 +433,16 @@ func (a *App) drawVcsChangeRow(p *project, t vcsTarget, change *core.VcsChange) 
 			menu.Separator()
 			if menu.Item(i18n.Shared(lang, "native.rollBack.variant2")).Destructive().Disabled(busy).Clicked() {
 				ui.After(func() { view.rollback = vcsPaths(&current) })
+			}
+			if current.Status != "deleted" && current.Status != "missing" && view.can(core.VcsCapabilityFileOperations) {
+				if menu.Item(i18n.Shared(lang, "vcs.commitFiles.deleteAction")).Icon(a.actionIcon(actionicons.Delete)).Destructive().Disabled(busy).Clicked() {
+					ui.After(func() { a.openVcsDeleteDialog(p, t, []string{current.Path}, true) })
+				}
+			}
+		} else if current.Status != "deleted" && current.Status != "missing" {
+			menu.Separator()
+			if menu.Item(i18n.Shared(lang, "vcs.commitFiles.deleteAction")).Icon(a.actionIcon(actionicons.Delete)).Destructive().Disabled(busy).Clicked() {
+				ui.After(func() { a.openVcsDeleteDialog(p, t, []string{current.Path}, false) })
 			}
 		}
 	})

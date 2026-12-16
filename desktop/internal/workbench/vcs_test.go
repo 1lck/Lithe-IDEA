@@ -71,6 +71,14 @@ func TestVcsProviderFixture(t *testing.T) {
 			return nil
 		})
 		if len(candidates) == 0 {
+			for _, anc := range []string{"../.fakevcs", "../../.fakevcs"} {
+				if info, err := os.Stat(anc); err == nil && info.IsDir() {
+					candidates = append(candidates, anc)
+					break
+				}
+			}
+		}
+		if len(candidates) == 0 {
 			t.Skip("not the version control fixture workspace")
 		}
 		defaultFakeDir = candidates[0]
@@ -136,8 +144,21 @@ func TestVcsProviderFixture(t *testing.T) {
 	replyError := func(id json.RawMessage, code int, message string) {
 		write(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": code, "message": message}})
 	}
+	replyErrorWithData := func(id json.RawMessage, code int, message string, data any) {
+		write(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": code, "message": message, "data": data}})
+	}
 	record := func(root, name string, params json.RawMessage) {
 		if err := os.WriteFile(filepath.Join(fakeDirFor(root), name), params, 0o600); err != nil {
+			os.Exit(8)
+		}
+	}
+	appendRecord := func(root, name string, params json.RawMessage) {
+		f, err := os.OpenFile(filepath.Join(fakeDirFor(root), name), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		if err != nil {
+			os.Exit(8)
+		}
+		defer f.Close()
+		if _, err := f.Write(append(slices.Clone(params), '\n')); err != nil {
 			os.Exit(8)
 		}
 	}
@@ -195,6 +216,9 @@ func TestVcsProviderFixture(t *testing.T) {
 			Path   string   `json:"path"`
 			Cursor string   `json:"cursor"`
 			Paths  []string `json:"paths"`
+			Kind   string   `json:"kind"`
+			From   string   `json:"from"`
+			To     string   `json:"to"`
 		}
 		_ = json.Unmarshal(request.Params, &params)
 		if request.Method != "initialize" && request.Method != "shutdown" && request.Method != "exit" {
@@ -218,10 +242,20 @@ func TestVcsProviderFixture(t *testing.T) {
 				"litheVcs": map[string]any{"version": 0, "vcs": "fakevcs", "capabilities": capabilities},
 			}}})
 		case "lithe/vcs/status":
+			if mode(params.Root.Path, "reload_changes_on_status.txt") == "1" {
+				if raw, err := os.ReadFile(filepath.Join(fakeDirFor(params.Root.Path), "changes.json")); err == nil {
+					var custom []map[string]any
+					if err := json.Unmarshal(raw, &custom); err != nil {
+						os.Exit(9)
+					}
+					changes = custom
+				}
+			}
+			truncated := mode(params.Root.Path, "status_truncated.txt") == "1"
 			reply(request.ID, map[string]any{
 				"head":      map[string]any{"revision": revision("7"), "branch": nil, "location": "https://vcs.example.invalid/trunk"},
 				"changes":   changes,
-				"truncated": false,
+				"truncated": truncated,
 			})
 		case "lithe/vcs/baseContent":
 			if raw, err := os.ReadFile(filepath.Join(fakeDirFor(params.Root.Path), "base_contents.json")); err == nil {
@@ -254,6 +288,78 @@ func TestVcsProviderFixture(t *testing.T) {
 				break
 			}
 			drop(params.Paths)
+			reply(request.ID, map[string]any{})
+		case "lithe/vcs/fileOperation":
+			record(params.Root.Path, "fileOperation.json", request.Params)
+			appendRecord(params.Root.Path, "fileOperation_log.jsonl", request.Params)
+			if msg := mode(params.Root.Path, "fileOperation_error.txt"); msg != "" {
+				if code, detail, ok := strings.Cut(msg, "|"); ok {
+					replyErrorWithData(request.ID, -32603, detail, map[string]any{"code": code})
+				} else {
+					replyError(request.ID, -32603, msg)
+				}
+				break
+			}
+			switch params.Kind {
+			case "add":
+				drop(params.Paths)
+				for _, p := range params.Paths {
+					changes = append(changes, map[string]any{"path": p, "oldPath": nil, "status": "added", "flags": []string{}})
+				}
+			case "move":
+				src := filepath.Join(params.Root.Path, filepath.FromSlash(params.From))
+				dst := filepath.Join(params.Root.Path, filepath.FromSlash(params.To))
+				if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+					replyError(request.ID, -32603, err.Error())
+					break
+				}
+				if err := os.Rename(src, dst); err != nil {
+					replyError(request.ID, -32603, err.Error())
+					break
+				}
+				var updated []map[string]any
+				matched := false
+				for _, change := range changes {
+					p, _ := change["path"].(string)
+					if p == params.From {
+						matched = true
+						updated = append(updated, map[string]any{"path": params.To, "oldPath": params.From, "status": "renamed", "flags": []string{}})
+						continue
+					}
+					if strings.HasPrefix(p, params.From+"/") {
+						matched = true
+						next := params.To + strings.TrimPrefix(p, params.From)
+						updated = append(updated, map[string]any{"path": next, "oldPath": p, "status": "renamed", "flags": []string{}})
+						continue
+					}
+					updated = append(updated, change)
+				}
+				if !matched {
+					updated = append(updated, map[string]any{"path": params.To, "oldPath": params.From, "status": "renamed", "flags": []string{}})
+				}
+				changes = updated
+			case "delete":
+				failed := false
+				for _, p := range params.Paths {
+					if err := os.RemoveAll(filepath.Join(params.Root.Path, filepath.FromSlash(p))); err != nil {
+						replyError(request.ID, -32603, err.Error())
+						failed = true
+						break
+					}
+				}
+				if failed {
+					break
+				}
+				changes = slices.DeleteFunc(changes, func(change map[string]any) bool {
+					cp, _ := change["path"].(string)
+					return slices.ContainsFunc(params.Paths, func(target string) bool {
+						return cp == target || strings.HasPrefix(cp, target+"/")
+					})
+				})
+				for _, p := range params.Paths {
+					changes = append(changes, map[string]any{"path": p, "oldPath": nil, "status": "deleted", "flags": []string{}})
+				}
+			}
 			reply(request.ID, map[string]any{})
 		case "lithe/vcs/history":
 			record(params.Root.Path, "history.json", request.Params)

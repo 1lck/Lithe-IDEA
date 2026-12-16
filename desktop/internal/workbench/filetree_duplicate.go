@@ -56,6 +56,7 @@ func (a *App) duplicateTreeItem(p *project, n *treeNode) {
 			}
 			a.listTree(p, treeDir(p, entry.FullPath))
 			a.loadGit(p)
+			a.refreshActiveVcsStatuses(p)
 		}
 	})
 }

@@ -461,6 +461,10 @@ func (a *App) removeTreeItems(p *project, paths []string, permanent bool) {
 	if a.rejectTreeWrite(p, "project_tree_remove", true, paths...) {
 		return
 	}
+	if a.shouldRouteTreeFileOps(p) {
+		a.removeVcsAwareTreeItems(p, paths, permanent)
+		return
+	}
 	full, docs := a.removalPaths(p, paths)
 	parents := treeParents(paths)
 	remove, performed, failure := treeMoveToTrash, "workspace.file.trash", trashFailedText
@@ -513,7 +517,7 @@ func (a *App) removeTreeItems(p *project, paths []string, permanent bool) {
 // closeOpenDocuments closes the tabs of docs that are still open in the project.
 func (a *App) closeOpenDocuments(p *project, docs []*document) {
 	for _, d := range docs {
-		if a.project == p && p.docs.find(d.id) == d {
+		if a.project == p && p.docs.find(d.id) == d && !d.dirty() && !d.saving && (d.view == nil || !d.view.IsComposing()) {
 			a.removeDocument(p, d)
 		}
 	}
@@ -570,7 +574,15 @@ func (a *App) treeRemovalDialog(p *project) {
 		})
 		open = false
 	}
-	closed := ui.Modal(&open, title, ui.ModalSpec{Description: description, Width: 440}, nil, func() {
+	var body func()
+	if a.treeRemovalUsesVcsProvider(p, r.paths) {
+		body = func() {
+			ui.Column().FillWidth().Children(func() {
+				ui.Paragraph(i18n.Shared(lang, "vcs.commitFiles.vcsDeleteWarning"), 3).FillWidth().FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Warning)
+			})
+		}
+	}
+	closed := ui.Modal(&open, title, ui.ModalSpec{Description: description, Width: 440}, body, func() {
 		if ui.Button(i18n.Shared(lang, "desktop.files.cancel")).Outline().Clicked() {
 			open = false
 		}
