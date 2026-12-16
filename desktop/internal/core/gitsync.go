@@ -92,6 +92,20 @@ func (c *Client) GitPull(ctx context.Context, root string, strategy GitPullStrat
 	return c.gitWrite(ctx, gitWriteRequest{Root: root, Operation: "pull", Mode: string(strategy)})
 }
 
+// GitPullBranch integrates the fetched upstream of expectedBranch (a complete local
+// reference such as "refs/heads/main") into the checked-out branch at root using strategy,
+// refusing under Core's writer lease if HEAD moved off expectedBranch.
+//
+// GitPullBranch starts git and may take long; call it from a background goroutine.
+func (c *Client) GitPullBranch(ctx context.Context, root string, strategy GitPullStrategy, expectedBranch string) error {
+	return c.gitWrite(ctx, gitWriteRequest{
+		Root:           root,
+		Operation:      "pull",
+		Mode:           string(strategy),
+		ExpectedBranch: expectedBranch,
+	})
+}
+
 // GitUpdateBranch fast-forwards the local branch, which must not be the current one, from
 // its upstream without touching HEAD.
 func (c *Client) GitUpdateBranch(ctx context.Context, root string, branch GitReference) error {
@@ -294,4 +308,130 @@ func (c *Client) GitDefaultPullStrategy(ctx context.Context, preflight GitPullPr
 		FastForwardPossible bool          `json:"fastForwardPossible"`
 	}{"defaultStrategy", planPreflightOf(preflight), fastForwardPossible}, &out)
 	return out.Strategy, err
+}
+
+// GitUpdatePlanStep is the action Core's git.updatePlan directs the host to run next.
+type GitUpdatePlanStep string
+
+const (
+	GitUpdatePlanStepBlocked              GitUpdatePlanStep = "blocked"
+	GitUpdatePlanStepFastForwardReference GitUpdatePlanStep = "fastForwardReference"
+	GitUpdatePlanStepInspect              GitUpdatePlanStep = "inspect"
+	GitUpdatePlanStepChooseStrategy       GitUpdatePlanStep = "chooseStrategy"
+	GitUpdatePlanStepPull                 GitUpdatePlanStep = "pull"
+)
+
+// GitUpdatePlanBlocker is the stable reason git.updatePlan blocks a branch update or pull.
+type GitUpdatePlanBlocker string
+
+const (
+	GitUpdatePlanBlockerNoUpstream     GitUpdatePlanBlocker = "noUpstream"
+	GitUpdatePlanBlockerLocalChanges   GitUpdatePlanBlocker = "localChanges"
+	GitUpdatePlanBlockerUpToDate       GitUpdatePlanBlocker = "upToDate"
+	GitUpdatePlanBlockerNotFastForward GitUpdatePlanBlocker = "notFastForward"
+	GitUpdatePlanBlockerStateChanged   GitUpdatePlanBlocker = "stateChanged"
+)
+
+// GitUpdatePlan is Core's decision for a git.updatePlan route or inspect step.
+type GitUpdatePlan struct {
+	Step           GitUpdatePlanStep    `json:"step"`
+	Blocker        GitUpdatePlanBlocker `json:"blocker"`
+	Checkout       string               `json:"checkout"`
+	ExpectedBranch string               `json:"expectedBranch"`
+	Upstream       string               `json:"upstream"`
+	Interactive    bool                 `json:"interactive"`
+	Strategy       GitPullStrategy      `json:"strategy"`
+}
+
+// GitUpdatePlanConfirmation carries the user's strategy choice and the preflight snapshot
+// they reviewed when confirming a diverged branch update.
+type GitUpdatePlanConfirmation struct {
+	Strategy  GitPullStrategy
+	Preflight GitPullPreflight
+}
+
+// GitUpdatePlanInspectRequest asks Core git.updatePlan to gate and select a strategy for a
+// pull inside one checkout after Fetch and git.pullPreflight.
+type GitUpdatePlanInspectRequest struct {
+	Preflight      GitPullPreflight
+	Interactive    bool
+	ExplicitSource bool
+	Strategy       GitPullStrategy
+	Confirmation   *GitUpdatePlanConfirmation
+}
+
+type updatePlanBranch struct {
+	FullName  string  `json:"fullName"`
+	Upstream  *string `json:"upstream"`
+	IsCurrent bool    `json:"isCurrent"`
+}
+
+type updatePlanWorktree struct {
+	Path      string  `json:"path"`
+	Branch    *string `json:"branch"`
+	IsCurrent bool    `json:"isCurrent"`
+}
+
+type updatePlanConfirmation struct {
+	Strategy  GitPullStrategy `json:"strategy"`
+	Preflight planPreflight   `json:"preflight"`
+}
+
+// GitUpdatePlanRoute asks Core git.updatePlan where and how to update branch across worktrees.
+func (c *Client) GitUpdatePlanRoute(ctx context.Context, branch GitReference, worktrees []GitWorktree) (GitUpdatePlan, error) {
+	reqBranch := updatePlanBranch{FullName: branch.FullName, IsCurrent: branch.IsCurrent}
+	if branch.UpstreamShortName != "" {
+		upstream := branch.UpstreamShortName
+		reqBranch.Upstream = &upstream
+	}
+	reqWorktrees := make([]updatePlanWorktree, 0, len(worktrees))
+	for _, w := range worktrees {
+		row := updatePlanWorktree{Path: w.Path, IsCurrent: w.IsCurrent}
+		if w.Branch != "" {
+			checkedOut := w.Branch
+			row.Branch = &checkedOut
+		}
+		reqWorktrees = append(reqWorktrees, row)
+	}
+	var out GitUpdatePlan
+	err := c.Execute(ctx, "git.updatePlan", struct {
+		Stage     string               `json:"stage"`
+		Branch    updatePlanBranch     `json:"branch"`
+		Worktrees []updatePlanWorktree `json:"worktrees"`
+	}{Stage: "route", Branch: reqBranch, Worktrees: reqWorktrees}, &out)
+	return out, err
+}
+
+// GitUpdatePlanInspect asks Core git.updatePlan to validate preflight conditions and resolve
+// the pull step for a checkout.
+func (c *Client) GitUpdatePlanInspect(ctx context.Context, request GitUpdatePlanInspectRequest) (GitUpdatePlan, error) {
+	var strategy *GitPullStrategy
+	if request.Strategy != "" {
+		chosen := request.Strategy
+		strategy = &chosen
+	}
+	var confirmation *updatePlanConfirmation
+	if request.Confirmation != nil {
+		confirmation = &updatePlanConfirmation{
+			Strategy:  request.Confirmation.Strategy,
+			Preflight: planPreflightOf(request.Confirmation.Preflight),
+		}
+	}
+	var out GitUpdatePlan
+	err := c.Execute(ctx, "git.updatePlan", struct {
+		Stage          string                  `json:"stage"`
+		Preflight      planPreflight           `json:"preflight"`
+		Interactive    bool                    `json:"interactive"`
+		ExplicitSource bool                    `json:"explicitSource,omitempty"`
+		Strategy       *GitPullStrategy        `json:"strategy,omitempty"`
+		Confirmation   *updatePlanConfirmation `json:"confirmation,omitempty"`
+	}{
+		Stage:          "inspect",
+		Preflight:      planPreflightOf(request.Preflight),
+		Interactive:    request.Interactive,
+		ExplicitSource: request.ExplicitSource,
+		Strategy:       strategy,
+		Confirmation:   confirmation,
+	}, &out)
+	return out, err
 }

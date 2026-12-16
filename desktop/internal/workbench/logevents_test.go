@@ -160,6 +160,13 @@ func TestLogEventsMatchCatalog(t *testing.T) {
 		{backgroundFailedLevel, backgroundFailedEvent, operationFailedFields("network_credentials_load", failure)},
 		{operationFailedLevel, operationFailedEvent, operationFailedFields("network_credentials_save", failure)},
 		{backgroundFailedLevel, backgroundFailedEvent, operationFailedFields("network_proxy_policy", failure)},
+		{operationRejectedLevel, operationRejectedEvent, operationRejectedFields("git_update_branch", "no_upstream")},
+		{operationRejectedLevel, operationRejectedEvent, operationRejectedFields("git_update_branch", "local_changes")},
+		{operationRejectedLevel, operationRejectedEvent, operationRejectedFields("git_update_branch", "not_fast_forward")},
+		{operationRejectedLevel, operationRejectedEvent, operationRejectedFields("git_update_branch", "state_changed")},
+		{operationRejectedLevel, operationRejectedEvent, operationRejectedFields("git_update_branch", "update_blocked")},
+		{operationRejectedLevel, operationRejectedEvent, operationRejectedFields("git_pull", "local_changes")},
+		{operationRejectedLevel, operationRejectedEvent, operationRejectedFields("git_pull", "not_fast_forward")},
 	}
 	events := make([]core.LogEvent, len(cases))
 	for i, c := range cases {
