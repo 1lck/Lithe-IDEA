@@ -87,6 +87,14 @@ type debugState struct {
 	// the window can repeat.
 	muted bool
 	rerun func()
+	// revealSeq orders automatic debugger frame reveals so a slow disk read from an older stop
+	// cannot hijack the editor after stepping onward, resuming, or switching sessions.
+	revealSeq uint64
+	// canonicalRoot caches filepath.EvalSymlinks(p.root) off the UI thread so adapter paths
+	// reported via symlink aliases map back to open documents without main-thread I/O.
+	canonicalRoot        string
+	canonicalRootPending bool
+	canonicalRootDone    bool
 	// debugSessionView is what the window shows for the current session.
 	debugSessionView
 }
@@ -421,6 +429,7 @@ func (a *App) loadDebugAdapters(p *project) {
 	if p == nil || p.debug.loading || p.debug.loaded {
 		return
 	}
+	a.ensureDebugCanonicalRoot(p)
 	if a.plugins == nil || a.plugins.Backend == nil {
 		p.debug.loaded = true
 		p.debug.failure = a.text.Debug.PluginsUnavailable
@@ -577,6 +586,8 @@ func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.De
 	if a.project != p || !p.debug.hasSession(session) || p.debug.generation != session.generation {
 		return
 	}
+	a.ensureDebugCanonicalRoot(p)
+	shown := p.debug.activeSession() == session
 	defer p.debug.bindSession(session)()
 	p.debug.state = update.State
 	for _, event := range update.Events {
@@ -589,6 +600,9 @@ func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.De
 		case "stateChanged":
 			p.debug.state = event.State
 		case "stopped":
+			if shown {
+				p.debug.revealSeq++
+			}
 			p.debug.vars.reset()
 			p.debug.disassembly.reset()
 			p.debug.memory.reset()
@@ -605,8 +619,14 @@ func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.De
 			// Core keeps the session paused when the adapter resumed one thread alone
 			// (allThreadsContinued false), so only that thread's stop is gone.
 			if p.debug.state == "paused" && event.ThreadID != nil {
+				if shown && *event.ThreadID == p.debug.selectedThread {
+					p.debug.revealSeq++
+				}
 				a.debugThreadResumed(p, *event.ThreadID)
 				continue
+			}
+			if shown {
+				p.debug.revealSeq++
 			}
 			p.debug.vars.reset()
 			p.debug.disassembly.reset()
@@ -619,6 +639,9 @@ func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.De
 			p.debug.exception = nil
 			p.debug.status = a.text.Debug.Running
 		case "terminated":
+			if shown {
+				p.debug.revealSeq++
+			}
 			if event.ExitCode != nil {
 				code := int(*event.ExitCode)
 				session.exitCode.Store(&code)
@@ -669,6 +692,13 @@ func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.De
 				p.debug.frames = frames
 				p.debug.framesExpanded = false
 				a.selectDebugFrame(p, 0)
+				if shown {
+					if len(frames) > 0 {
+						a.revealDebugFrame(p, session, frames[0])
+					} else {
+						p.debug.revealSeq++
+					}
+				}
 				// Watches belong to the stop: the first frame of the new stack evaluates
 				// them again without the user pressing anything.
 				a.refreshDebugWatches(p)
@@ -842,6 +872,7 @@ func (a *App) stopDebug(p *project) {
 	if p == nil || p.debug.activeSession() == nil {
 		return
 	}
+	p.debug.revealSeq++
 	session := p.debug.activeSession()
 	p.debug.removeSession(session)
 	a.releaseDebugSession(p, session)

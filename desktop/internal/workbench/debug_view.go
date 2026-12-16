@@ -456,16 +456,16 @@ func (a *App) debugFrames(p *project) {
 			// The selected frame decides which scopes and variables are shown.
 			ui.After(func() { a.selectDebugFrame(p, index) })
 		}
-		if frame.SourcePath == "" {
+		path, line, col, navigable := debugFrameLocation(p, frame)
+		if !navigable {
 			return
 		}
 		element.Tooltip(t.OpenFrame)
 		if element.Clicked() {
-			line := int(frame.Line)
-			if line > 0 {
-				line--
-			}
-			ui.After(func() { a.openFileAtPosition(p, frame.SourcePath, line, 0) })
+			ui.After(func() {
+				p.debug.revealSeq++
+				a.openFileAtPosition(p, path, line, col)
+			})
 		}
 	}).Scrollbars().Label(t.Frames).Fill()
 }

@@ -396,6 +396,7 @@ func (a *App) beginDebug(p *project, start debugStart) {
 	if p == nil || (start.parent == nil && p.debug.activeSession() != nil) {
 		return
 	}
+	a.ensureDebugCanonicalRoot(p)
 	adapter := start.adapter
 	a.pluginServerMu.Lock()
 	suppressed := a.pluginServerSuppressed[adapter.PluginID]

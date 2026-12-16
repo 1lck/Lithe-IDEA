@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/winpath"
 )
 
 // The debugger in the editor's gutter, as the earlier client's editor showed it: a file's line
@@ -56,7 +57,7 @@ func (a *App) applyDebugGutter(p *project, d *document) {
 		g.shown, g.next = g.next, g.shown
 		d.view.SetBreakpoints(g.shown)
 	}
-	execution := debugExecutionLine(&p.debug, d.path)
+	execution := debugExecutionLine(p, d.path)
 	if g.executionSet && execution == g.execution {
 		return
 	}
@@ -72,7 +73,11 @@ func (a *App) applyDebugGutter(p *project, d *document) {
 
 // debugExecutionLine is the zero-based line of path the debuggee is paused at in the selected
 // frame, or -1.
-func debugExecutionLine(d *debugState, path string) int {
+func debugExecutionLine(p *project, path string) int {
+	if p == nil {
+		return -1
+	}
+	d := &p.debug
 	if d.state != "paused" || len(d.frames) == 0 {
 		return -1
 	}
@@ -80,9 +85,12 @@ func debugExecutionLine(d *debugState, path string) int {
 	if index < 0 || index >= len(d.frames) {
 		index = 0
 	}
-	frame := d.frames[index]
-	if frame.SourcePath != path || frame.Line < 1 {
+	framePath, line, _, ok := debugFrameLocation(p, d.frames[index])
+	if !ok {
 		return -1
 	}
-	return int(frame.Line - 1)
+	if framePath != path && !winpath.Equal(framePath, path) {
+		return -1
+	}
+	return line
 }

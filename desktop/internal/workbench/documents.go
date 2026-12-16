@@ -234,6 +234,10 @@ type documentSet struct {
 	// openingTreeFocus marks previews that must not move keyboard focus when their read
 	// completes. An explicit open replaces this intent even while the read is in flight.
 	openingTreeFocus map[string]gfx.ID
+	// openingOptions holds per-path overrides for an automatic background open (such as quiet
+	// missing-file handling and stale-open cancellation when stepping in the debugger). An
+	// explicit open clears the entry so user clicks always complete.
+	openingOptions map[string]documentOpenOptions
 	// openWaiters are the callers that wait for a file being read to become a tab, or to fail.
 	openWaiters map[string][]func(*document, error)
 	// locations hold the latest requested position while a document opens.
@@ -312,9 +316,20 @@ func (a *App) openFile(p *project, path string) {
 	a.openFileWithTreeFocus(p, path, gfx.ID{})
 }
 
+// documentOpenOptions customizes an internal background file open. The zero value is a normal
+// user-initiated open.
+type documentOpenOptions struct {
+	quietMissing bool
+	stale        func() bool
+}
+
 // A single tree click previews a file while the row keeps Copy/Delete and arrow
 // keys. Enter, double-click and other open actions still give the editor focus.
 func (a *App) openFileWithTreeFocus(p *project, path string, treeFocus gfx.ID) {
+	a.openFileWithOptions(p, path, treeFocus, documentOpenOptions{})
+}
+
+func (a *App) openFileWithOptions(p *project, path string, treeFocus gfx.ID, opts documentOpenOptions) {
 	if path == "" {
 		return
 	}
@@ -366,7 +381,14 @@ func (a *App) openFileWithTreeFocus(p *project, path string, treeFocus gfx.ID) {
 		}
 		p.docs.openingTreeFocus[path] = treeFocus
 	}
+	hasOpts := opts.quietMissing || opts.stale != nil
 	if p.docs.opening[path] {
+		if !hasOpts {
+			// An explicit user open upgrades any in-flight automatic open of the same file.
+			delete(p.docs.openingOptions, path)
+		} else if _, automated := p.docs.openingOptions[path]; automated {
+			p.docs.openingOptions[path] = opts
+		}
 		if p.docs.openingWantsTab == nil {
 			p.docs.openingWantsTab = map[string]bool{}
 		}
@@ -377,6 +399,14 @@ func (a *App) openFileWithTreeFocus(p *project, path string, treeFocus gfx.ID) {
 		p.docs.opening = map[string]bool{}
 	}
 	p.docs.opening[path] = true
+	if hasOpts {
+		if p.docs.openingOptions == nil {
+			p.docs.openingOptions = make(map[string]documentOpenOptions)
+		}
+		p.docs.openingOptions[path] = opts
+	} else {
+		delete(p.docs.openingOptions, path)
+	}
 	registry := a.syntaxRegistry()
 	name := filepath.Base(path)
 	kernel, _ := a.kernel.(editorKernel)
@@ -429,8 +459,14 @@ func (a *App) openFileWithTreeFocus(p *project, path string, treeFocus gfx.ID) {
 			delete(p.docs.openingWantsTab, path)
 			preview := !p.docs.openingTreeFocus[path].IsZero()
 			delete(p.docs.openingTreeFocus, path)
+			opts := p.docs.openingOptions[path]
+			delete(p.docs.openingOptions, path)
 			location := p.docs.locations[path]
 			delete(p.docs.locations, path)
+			if opts.stale != nil && opts.stale() {
+				a.openFinished(p, path, context.Canceled)
+				return
+			}
 			defer a.openFinished(p, path, err)
 			if errors.Is(err, errNotText) && !p.standalone && !remote {
 				// A binary file opens in the hex viewer rather than not at all. The viewer reads
@@ -439,6 +475,10 @@ func (a *App) openFileWithTreeFocus(p *project, path string, treeFocus gfx.ID) {
 				return
 			}
 			if err != nil {
+				// log-exempt: 预期的缺失：调试器自动跟随的栈帧源文件在本地不存在（如标准库、内置模块或外部构建路径）。
+				if opts.quietMissing && errors.Is(err, fs.ErrNotExist) {
+					return
+				}
 				a.emit(documentFailedLevel, documentEventOpenFailed, documentOpenFields(err))
 				a.notifyError(a.text.Editor.OpenFailed(name, a.documentReason(err)))
 				return

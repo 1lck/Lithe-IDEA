@@ -89,6 +89,7 @@ func (a *App) selectDebugThread(p *project, threadID int64) {
 	}
 	d.selectedThread = threadID
 	d.pausedThread = &threadID
+	d.revealSeq++
 	d.vars.reset()
 	d.frames = nil
 	d.memory.reset()
