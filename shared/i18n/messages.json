@@ -107219,7 +107219,8 @@
       "id": "vcs.commitFiles.deleteAction",
       "description": "macOS Commit file context actions, confirmations and validation.",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "Delete…",
@@ -107230,7 +107231,8 @@
       "id": "vcs.commitFiles.deleteTitle",
       "description": "macOS Commit file context actions, confirmations and validation.",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "Delete Files",
@@ -107263,7 +107265,8 @@
       "id": "vcs.commitFiles.ownershipChanged",
       "description": "macOS Commit file context actions, confirmations and validation.",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "Some selected files belong to another version control root. Refresh and select them again.",
@@ -107297,7 +107300,8 @@
       "id": "vcs.commitFiles.vcsDeleteWarning",
       "description": "macOS Commit file context actions, confirmations and validation.",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "The version control provider will delete these files and record their removal. They may not be moved to Trash.",

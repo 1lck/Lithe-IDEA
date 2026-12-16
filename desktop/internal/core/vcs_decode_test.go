@@ -104,3 +104,28 @@ func TestVcsDecodeAnnotateNormalizesAndRejectsUnknownRevisions(t *testing.T) {
 		t.Fatalf("unknown annotate line revision err = %v, want MarketplaceRejection plugin.vcs.invalidOutput", err)
 	}
 }
+
+func TestVcsDecodeFileOperationAcceptsObjectAndRejectsInvalidReply(t *testing.T) {
+	client := NewClient()
+	ctx := testContext(t)
+	caps := map[string]int{VcsCapabilityFileOperations: 0}
+
+	for _, request := range []json.RawMessage{
+		json.RawMessage(`{"kind":"add","paths":["src/new.txt"]}`),
+		json.RawMessage(`{"kind":"delete","paths":["src/old.txt"]}`),
+		json.RawMessage(`{"kind":"move","from":"src/a.txt","to":"src/b.txt"}`),
+	} {
+		decoded, err := client.VcsDecodeReply(ctx, VcsFileOperation, caps, request, json.RawMessage(`{"extra":true}`))
+		if err != nil {
+			t.Fatalf("VcsDecodeReply(fileOperation %s) failed: %v", request, err)
+		}
+		if len(decoded) == 0 {
+			t.Fatalf("VcsDecodeReply(fileOperation %s) returned empty result", request)
+		}
+		_, err = client.VcsDecodeReply(ctx, VcsFileOperation, caps, request, json.RawMessage(`[]`))
+		var rej *MarketplaceRejection
+		if !errors.As(err, &rej) || rej.Code != "plugin.vcs.invalidOutput" {
+			t.Fatalf("malformed fileOperation reply err = %v, want MarketplaceRejection plugin.vcs.invalidOutput", err)
+		}
+	}
+}

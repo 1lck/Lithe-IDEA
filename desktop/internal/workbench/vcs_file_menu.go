@@ -318,9 +318,10 @@ func (a *App) fileVcsMenu(p *project, menu *ui.MenuItems, full string, d *docume
 	hasDiff := change != nil && vcsVersioned(change)
 	hasConflict := change != nil && vcsSection(change) == vcsSectionConflicts && view.can(core.VcsCapabilityConflicts)
 	unversioned := change != nil && !vcsVersioned(change)
+	canAdd := change != nil && change.Status == "unversioned" && view.can(core.VcsCapabilityFileOperations)
 	canAnnotate := view.can(core.VcsCapabilityAnnotate) && (!unversioned || (d != nil && d.annotate.active))
 	canHistory := view.can(core.VcsCapabilityFileHistory) && !unversioned
-	if !hasDiff && !hasConflict && !canAnnotate && !canHistory {
+	if !hasDiff && !hasConflict && !canAdd && !canAnnotate && !canHistory {
 		return true
 	}
 	lang := a.language()
@@ -335,7 +336,7 @@ func (a *App) fileVcsMenu(p *project, menu *ui.MenuItems, full string, d *docume
 					}
 				})
 			}
-			if hasDiff || canAnnotate || canHistory {
+			if hasDiff || canAdd || canAnnotate || canHistory {
 				sub.Separator()
 			}
 		}
@@ -345,6 +346,18 @@ func (a *App) fileVcsMenu(p *project, menu *ui.MenuItems, full string, d *docume
 				ui.After(func() {
 					if id, w, r, ok := p.vcs.windowForVcs(a.vcsWindowsShown(), root.Vcs, root.ID); ok {
 						a.showVcsDiff(p, p.vcsTargetOfRoot(id, w, r), selected)
+					}
+				})
+			}
+			if canAnnotate || canHistory || canAdd {
+				sub.Separator()
+			}
+		}
+		if canAdd {
+			if sub.Item(i18n.Shared(lang, "vcs.commitFiles.addToVcs")).Icon(a.actionIcon(actionicons.Add)).Disabled(view.isBusy()).Clicked() {
+				ui.After(func() {
+					if id, w, r, ok := p.vcs.windowForVcs(a.vcsWindowsShown(), root.Vcs, root.ID); ok {
+						a.addVcsPaths(p, p.vcsTargetOfRoot(id, w, r), []string{rel}, surfaceContextMenu)
 					}
 				})
 			}
