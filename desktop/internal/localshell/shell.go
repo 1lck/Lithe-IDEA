@@ -134,11 +134,11 @@ type Shell struct {
 	// marks follows the prompt marks of an integrated shell; nil without
 	// integration. Only the reader uses it.
 	marks *promptMarks
-	// lastMark is the letter of the latest prompt mark, zero before the first, and
-	// prompted says the shell has shown a prompt. promptShown, made by a Close that
-	// waits for the prompt, is closed when the shell shows it. All are guarded by mu.
+	// lastMark is the latest prompt mark. lastPrompt records when the Unix
+	// shell finished drawing its last primary prompt. promptShown wakes a
+	// close waiting for the next one. All are guarded by mu.
 	lastMark    byte
-	prompted    bool
+	lastPrompt  time.Time
 	promptShown chan struct{}
 
 	// promptCount counts finished primary prompts. closeThroughInput waits for
@@ -426,32 +426,43 @@ func (shell *Shell) Close() {
 	if shell.resizeWake != nil {
 		close(shell.resizeWake)
 	}
-	var shown chan struct{}
-	if shell.prompted && shell.lastMark != 'B' && !shell.finished {
-		shown = make(chan struct{})
-		shell.promptShown = shown
-	}
+	waitForPrompt := !shell.lastPrompt.IsZero() && !shell.finished
 	shell.finished = true
 	shell.mu.Unlock()
 	// A reader waiting for room drops what it holds and reads on.
 	shell.space.Broadcast()
-	if shown != nil {
-		go shell.hangUpAtPrompt(shown)
+	if waitForPrompt {
+		go shell.hangUpAtPrompt(time.Now().Add(promptGrace))
 	} else {
 		shell.hangUp()
 	}
 }
 
-// hangUpAtPrompt hangs up a closed shell once it shows its prompt, ends, or has had
-// promptGrace to get there.
-func (shell *Shell) hangUpAtPrompt(shown <-chan struct{}) {
-	timer := time.NewTimer(promptGrace)
-	defer timer.Stop()
-	select {
-	case <-shown:
-	case <-shell.done:
-		return
-	case <-timer.C:
+// A newly forked job can still have the shell's signal handler when the
+// prompt appears. Give it a chance to exec before the shell forwards SIGHUP.
+// Input already in the PTY can start another command during this interval,
+// so recheck the latest mark without extending the original close deadline.
+func (shell *Shell) hangUpAtPrompt(deadline time.Time) {
+	for {
+		shell.mu.Lock()
+		delay := time.Until(deadline)
+		var shown chan struct{}
+		if shell.lastMark == 'B' {
+			delay = min(delay, jobStartupGrace-time.Since(shell.lastPrompt))
+		} else if delay > 0 {
+			shown = make(chan struct{})
+			shell.promptShown = shown
+		}
+		shell.mu.Unlock()
+		if delay <= 0 {
+			break
+		}
+		select {
+		case <-shell.done:
+			return
+		case <-shown:
+		case <-time.After(delay):
+		}
 	}
 	shell.hangUp()
 }
@@ -579,7 +590,7 @@ func (shell *Shell) sawMark(kind byte) {
 		return
 	}
 	shell.promptCount++
-	shell.prompted = true
+	shell.lastPrompt = time.Now()
 	if shell.promptShown != nil {
 		close(shell.promptShown)
 		shell.promptShown = nil
@@ -596,6 +607,10 @@ const controlledCloseFallbackDelay = 100 * time.Millisecond
 
 // killGrace is how long a shell gets to leave after a hangup before it is killed.
 const killGrace = 500 * time.Millisecond
+
+// jobStartupGrace is counted from the prompt, within promptGrace. Idle
+// terminals that have already spent this time at a prompt close immediately.
+const jobStartupGrace = 100 * time.Millisecond
 
 // promptGrace is how long a closed shell between a command and its next prompt may
 // take to show the prompt before it is hung up.
