@@ -43,10 +43,12 @@ fi
 "$GO" test -tags dev ./internal/buildinfo "${DEV_TOGETHER[@]}"
 
 # A full workbench run can exhaust Go's ten-minute package deadline on any platform.
-# The complement also covers new tests whose names fall outside the two ranges.
+# The complement also covers new tests whose names fall outside the three ranges.
 echo 'workbench: A-C'
 "$GO" test -tags dev -run '^Test[A-C]' ./internal/workbench
-echo 'workbench: D-P'
-"$GO" test -tags dev -run '^Test[D-P]' ./internal/workbench
+echo 'workbench: D-G'
+"$GO" test -tags dev -run '^Test[D-G]' ./internal/workbench
+echo 'workbench: H-P'
+"$GO" test -tags dev -run '^Test[H-P]' ./internal/workbench
 echo 'workbench: remaining tests'
 "$GO" test -tags dev -skip '^Test[A-P]' ./internal/workbench

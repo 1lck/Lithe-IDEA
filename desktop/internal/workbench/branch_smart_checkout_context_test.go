@@ -648,15 +648,18 @@ func TestBranchContextSkipsSymlinksAndTraversalWithoutErrorToast(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "keep.txt"), []byte("keep\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	gitRun(t, dir, "add", "keep.txt")
+	gitRun(t, dir, "commit", "-m", "feature file")
+	gitRun(t, dir, "checkout", "main")
+
+	// Keep the links untracked. With core.symlinks=false, Git would check
+	// them out as ordinary files containing the link targets on Windows.
 	if err := os.Symlink(secretPath, filepath.Join(dir, "sym_file.txt")); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(outside, filepath.Join(dir, "sym_dir")); err != nil {
 		t.Fatal(err)
 	}
-	gitRun(t, dir, "add", "keep.txt", "sym_file.txt", "sym_dir")
-	gitRun(t, dir, "commit", "-m", "feature files with symlinks")
-	gitRun(t, dir, "checkout", "main")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -695,6 +698,11 @@ func TestBranchContextSkipsSymlinksAndTraversalWithoutErrorToast(t *testing.T) {
 	})
 	h.settleTabs()
 
+	for _, name := range []string{"sym_file.txt", "sym_dir"} {
+		if _, err := os.Readlink(filepath.Join(dir, name)); err != nil {
+			t.Fatalf("expected %s to remain a symlink after checkout: %v", name, err)
+		}
+	}
 	for _, forbidden := range []string{
 		filepath.Join(dir, "sym_file.txt"),
 		filepath.Join(dir, "sym_dir", "secret.txt"),

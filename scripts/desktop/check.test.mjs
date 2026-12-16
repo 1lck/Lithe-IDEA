@@ -25,7 +25,7 @@ case "$1" in
     fi ;;
   test)
     echo "$*"
-    if [[ "$FAIL_GROUP" == yes && "$*" == *'^Test[D-P]'* ]]; then exit 17; fi ;;
+    if [[ "$FAIL_GROUP" == yes && "$*" == *'^Test[H-P]'* ]]; then exit 17; fi ;;
   vet) ;;
   *) exit 2 ;;
 esac
@@ -44,7 +44,8 @@ esac
   const tests = pass.stdout.split('\n').filter(line => line.startsWith('test '));
   assert.deepEqual(tests.filter(line => line.split(' ').includes('./internal/workbench')), [
     'test -tags dev -run ^Test[A-C] ./internal/workbench',
-    'test -tags dev -run ^Test[D-P] ./internal/workbench',
+    'test -tags dev -run ^Test[D-G] ./internal/workbench',
+    'test -tags dev -run ^Test[H-P] ./internal/workbench',
     'test -tags dev -skip ^Test[A-P] ./internal/workbench',
   ]);
   assert.equal(tests.filter(line => line.includes('./internal/workbench/terminalui')).length, 1);
