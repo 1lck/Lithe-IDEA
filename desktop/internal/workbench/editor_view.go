@@ -611,9 +611,8 @@ func (a *App) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	return gfx.EventResult{}
 }
 
-// onKey is the window's base handler of keys: what a Page leaves to it. That is the arrow keys
-// of a splitter that has the keyboard, which a Page does not route to the splitter, and the
-// keys of the dialogs that move a selection of their own while a field has the keyboard.
+// onKey is the window's base handler of keys: what a Page leaves to it, such as dialog
+// navigation that moves a selection while a field has focus.
 func (a *App) onKey(event gfx.KeyEvent) gfx.EventResult {
 	a.clearGitGutterDismissed()
 	// A language popup closes on Escape and takes the arrows whatever has the keyboard, and a
@@ -647,75 +646,7 @@ func (a *App) onKey(event gfx.KeyEvent) gfx.EventResult {
 	if p := a.project; p != nil && p.build.options.open && !event.Target.IsZero() && event.Target == p.build.options.scrollID && event.Modifiers == 0 {
 		return a.root.View.ScrollState(event.Target).Key(event, 0)
 	}
-	if r := a.splitterKey(event); r.Handled {
-		return r
-	}
 	return gfx.EventResult{}
-}
-
-// splitterKey gives a key press to the splitters of the workbench that the last paint
-// declared; only the one that has the keyboard focus acts on it, and the size it chose is
-// remembered at once.
-func (a *App) splitterKey(event gfx.KeyEvent) gfx.EventResult {
-	r := a.routeSplitterKey(event)
-	if r.Handled {
-		a.layoutMemory.keyed = true
-	}
-	return r
-}
-
-func (a *App) routeSplitterKey(event gfx.KeyEvent) gfx.EventResult {
-	if r := a.layout.key(event); r.Handled {
-		return r
-	}
-	if r := a.commitView.splitKey(event); r.Handled {
-		return r
-	}
-	if r := a.worktreeView.commit.splitKey(event); r.Handled {
-		return r
-	}
-	if r := a.logView.splitKey(event); r.Handled {
-		return r
-	}
-	if r := a.agentsView.agentTabSplitKey(event); r.Handled {
-		return r
-	}
-	if p := a.project; p != nil {
-		for _, view := range p.vcs.views {
-			if r := view.commit.splitKey(event); r.Handled {
-				return r
-			}
-		}
-	}
-	if p := a.project; p != nil && p.terms.layout != nil {
-		if r := p.terms.layout.key(event); r.Handled {
-			return r
-		}
-	}
-	if p := a.project; p != nil {
-		if r := p.panels.debugSplit.Key(event); r.Handled {
-			return r
-		}
-		if r := p.panels.runSplit.Key(event); r.Handled {
-			return r
-		}
-	}
-	return gfx.EventResult{}
-}
-
-// key gives a key press to the splitters of a split tree; only the one that has the
-// keyboard focus acts on it.
-func (n *splitNode) key(event gfx.KeyEvent) gfx.EventResult {
-	if n == nil || n.leaf() {
-		return gfx.EventResult{}
-	}
-	if r := n.state.Key(event); r.Handled {
-		return r
-	}
-	if r := n.first.key(event); r.Handled {
-		return r
-	}
-	return n.second.key(event)
 }
 
 // onScroll is the window's base handler of the wheel: any turn over a strip of tabs that does

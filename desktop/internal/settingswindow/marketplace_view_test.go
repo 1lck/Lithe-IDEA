@@ -422,6 +422,12 @@ func TestMarketplaceDividerDragResizeAndRestore(t *testing.T) {
 				if len(saved) != 1 {
 					t.Fatalf("a drag against the narrow-window boundary erased the preference: %v", saved)
 				}
+				// Keyboard moves at the narrow-window boundary must not erase the wider preference.
+				d.key(gfx.KeyRight)
+				d.pump()
+				if w.marketApplied != 357 || w.marketPreferred != 420 || len(saved) != 1 {
+					t.Fatalf("narrow-boundary KeyRight clobbered preference: applied=%v preferred=%v saved=%v", w.marketApplied, w.marketPreferred, saved)
+				}
 				if err := d.driver.Resize(960, 680); err != nil {
 					t.Fatal(err)
 				}
@@ -438,6 +444,30 @@ func TestMarketplaceDividerDragResizeAndRestore(t *testing.T) {
 				}
 				if len(saved) != 2 || saved[1] != 520 {
 					t.Fatalf("keyboard resize saved %v", saved)
+				}
+				d.key(gfx.KeyLeft)
+				d.pump()
+				if w.marketApplied != 504 {
+					t.Fatalf("Left key width = %v, want 504", w.marketApplied)
+				}
+				if len(saved) != 3 || saved[2] != 504 {
+					t.Fatalf("Left key resize saved %v", saved)
+				}
+				d.key(gfx.KeyRight)
+				d.pump()
+				if w.marketApplied != 520 {
+					t.Fatalf("Right key width = %v, want 520", w.marketApplied)
+				}
+				if len(saved) != 4 || saved[3] != 520 {
+					t.Fatalf("Right key resize saved %v", saved)
+				}
+				d.key(gfx.KeyHome)
+				d.pump()
+				if w.marketApplied != marketMinWidth {
+					t.Fatalf("Home key width = %v, want %v", w.marketApplied, marketMinWidth)
+				}
+				if len(saved) != 5 || saved[4] != marketMinWidth {
+					t.Fatalf("Home key resize saved %v", saved)
 				}
 			})
 		}

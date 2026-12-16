@@ -2215,6 +2215,7 @@ func (a *App) disposeProject(p *project) {
 	a.clearFileVcsMenu()
 	// A tab click can be the last event before close, with no following paint.
 	a.syncShellLayout()
+	a.clearProjectLayoutSplitRefs()
 	a.saveProjectLayout(p)
 	a.saveEditorSession(p)
 	a.closePluginViews(p)
