@@ -16,7 +16,8 @@ GO="$ROOT_DIR/scripts/desktop/desktop-go.sh"
 # minutes on macOS and Windows) and check nothing more. buildinfo has tests for both values of
 # the flag, so it runs both times. Every package that imports viva/ui belongs here: only a dev build
 # runs the attribute checks, and an attribute an element does not support panics in `make run`.
-DEV_TESTED=(./internal/aiwindow ./internal/logwindow ./internal/pluginview ./internal/settingswindow ./internal/treelist ./internal/uistyle ./internal/workbench ./internal/workbench/terminalui)
+DEV_TOGETHER=(./internal/aiwindow ./internal/logwindow ./internal/pluginview ./internal/settingswindow ./internal/treelist ./internal/uistyle ./internal/workbench/terminalui)
+DEV_TESTED=("${DEV_TOGETHER[@]}" ./internal/workbench)
 
 unformatted="$(cd "$DESKTOP" && gofmt -l .)"
 if [[ -n "$unformatted" ]]; then
@@ -39,15 +40,13 @@ if (( ${#untagged[@]} != $(wc -l <<<"$all_packages") - ${#DEV_TESTED[@]} )); the
 fi
 
 "$GO" test "${untagged[@]}"
-goos="$(go env GOOS)"
-if [[ "$goos" == windows || "$goos" == darwin ]]; then
-    # A full Windows workbench run measured 588 seconds against Go's 10-minute package
-    # deadline, and macOS runs reached that deadline in every run from 3f5416026 on. Split its
-    # top-level tests into disjoint groups, each under the default deadline.
-    "$GO" test -tags dev ./internal/buildinfo ./internal/aiwindow ./internal/logwindow ./internal/pluginview ./internal/settingswindow ./internal/treelist ./internal/uistyle ./internal/workbench/terminalui
-    "$GO" test -tags dev -run '^Test[A-C]' ./internal/workbench
-    "$GO" test -tags dev -run '^Test[D-P]' ./internal/workbench
-    "$GO" test -tags dev -skip '^Test[A-P]' ./internal/workbench
-else
-    "$GO" test -tags dev ./internal/buildinfo "${DEV_TESTED[@]}"
-fi
+"$GO" test -tags dev ./internal/buildinfo "${DEV_TOGETHER[@]}"
+
+# A full workbench run can exhaust Go's ten-minute package deadline on any platform.
+# The complement also covers new tests whose names fall outside the two ranges.
+echo 'workbench: A-C'
+"$GO" test -tags dev -run '^Test[A-C]' ./internal/workbench
+echo 'workbench: D-P'
+"$GO" test -tags dev -run '^Test[D-P]' ./internal/workbench
+echo 'workbench: remaining tests'
+"$GO" test -tags dev -skip '^Test[A-P]' ./internal/workbench

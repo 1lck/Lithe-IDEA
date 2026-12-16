@@ -117,13 +117,12 @@ func (s *controllableBuildPrefsStore) setErrors(loadErr, saveErr error) {
 
 type buildOptionErrorKernel struct {
 	*testKernel
-	mu                sync.Mutex
-	resolveErr        error
-	editErr           error
-	editIgnoredErr    error
-	planErr           error
-	detectErr         error
-	injectProjectPath string
+	mu              sync.Mutex
+	resolveErr      error
+	editErr         error
+	editIgnoredErr  error
+	planErr         error
+	nextProjectPath string
 }
 
 func (k *buildOptionErrorKernel) ResolveBuildOptions(ctx context.Context, manifest json.RawMessage, buildSystemID string, req core.BuildResolveOptionsRequest) (core.BuildResolvedOptions, error) {
@@ -168,12 +167,9 @@ func (k *buildOptionErrorKernel) PlanBuildInvocation(ctx context.Context, manife
 
 func (k *buildOptionErrorKernel) DetectBuildSystemsWithOptions(ctx context.Context, root string, manifests []json.RawMessage, options core.BuildDetectOptions) (core.BuildDetection, error) {
 	k.mu.Lock()
-	err := k.detectErr
-	injectPath := k.injectProjectPath
+	injectPath := k.nextProjectPath
+	k.nextProjectPath = ""
 	k.mu.Unlock()
-	if err != nil {
-		return core.BuildDetection{}, err
-	}
 	detection, derr := k.testKernel.DetectBuildSystemsWithOptions(ctx, root, manifests, options)
 	if derr != nil || injectPath == "" {
 		return detection, derr
@@ -203,10 +199,9 @@ func (k *buildOptionErrorKernel) setErrors(resolveErr, editErr, editIgnoredErr, 
 	k.mu.Unlock()
 }
 
-func (k *buildOptionErrorKernel) setDetect(detectErr error, injectPath string) {
+func (k *buildOptionErrorKernel) injectProjectPathOnce(path string) {
 	k.mu.Lock()
-	k.detectErr = detectErr
-	k.injectProjectPath = injectPath
+	k.nextProjectPath = path
 	k.mu.Unlock()
 }
 
@@ -401,10 +396,12 @@ func TestBuildOptionUserFailuresLogOnceWithoutLocalPaths(t *testing.T) {
 	// uniformly on macOS, Linux, and Windows (never matching fs.ErrNotExist).
 	const diagSecret = "secret-diag-blocker"
 	prefs.setErrors(nil, nil)
-	kernel.setDetect(nil, diagSecret+"\x00/sub")
+	// Recovering from step 7 can re-register the watch. Its catch-up detection
+	// must not inherit the bad path or the read failure from the next step.
+	kernel.injectProjectPathOnce(diagSecret + "\x00/sub")
 	runPosted(t, h, func(a *App) { a.loadBuildSystems(p) })
 	h.awaitBuildDetection(p)
-	kernel.setDetect(nil, "")
+	h.awaitBuildWatchIdle(p)
 	assertLoggedWithoutPath(t, log, backgroundFailedEvent, backgroundFailedLevel, "build_marker_refresh", diagSecret, "", 1)
 
 	// 9. refreshBuildMarkers failure via finishBuildMarkerRefresh also strips local path wrappers.

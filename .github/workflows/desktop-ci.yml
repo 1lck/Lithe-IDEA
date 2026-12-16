@@ -191,6 +191,7 @@ jobs:
         run: |
           node --test --test-timeout=60000 \
             scripts/ci/desktop-ci/verify-guides.test.mjs \
+            scripts/desktop/check.test.mjs \
             .agents/skills/write-stable-tests/scripts/test-stability-source-classification.mjs \
             .agents/skills/lithe-code-review/scripts/check-merge.test.mjs
           node --test \
@@ -529,6 +530,10 @@ jobs:
     runs-on: macos-26
     # A cold build of the pinned core takes most of this.
     timeout-minutes: 45
+    # Compiling workbench with either set of test tags can exceed this runner's
+    # 7 GB of RAM. Go's limit is soft and applies separately to each process.
+    env:
+      GOMEMLIMIT: 4GiB
 
     steps:
       - name: Check out source
@@ -613,7 +618,9 @@ jobs:
             .agents/skills/write-stable-tests/scripts/test-go-timing.mjs
 
       - name: Vet and test
-        run: ./scripts/desktop/check.sh
+        run: |
+          vm_stat
+          /usr/bin/time -l ./scripts/desktop/check.sh
 
       - name: Capture native settings and diagnostic screenshots
         id: native-settings-visual
