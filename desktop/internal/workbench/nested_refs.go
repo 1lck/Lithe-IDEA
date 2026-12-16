@@ -61,22 +61,22 @@ func (a *App) loadNestedReferences(p *project) {
 		// these reads only when it shows background branch reads.
 		ctx = core.WithQueryCategory(ctx, core.GitQueryReferences)
 		type readOutcome struct {
-			root            string
-			refs            nestedReferences
-			org             branchOrgPrefs
-			orgErr          error
-			seenMutationGen uint64
+			root    string
+			refs    nestedReferences
+			org     branchOrgPrefs
+			orgErr  error
+			orgPlan branchOrgReadPlan
 		}
 		out := make(map[string]readOutcome, len(reads))
 		for _, r := range reads {
 			org, orgErr := r.orgPlan.loadFavorites()
 			refs, sections, _, err := readReferencesWithFavorites(ctx, kernel, r.root, org.favorites)
 			out[r.id] = readOutcome{
-				root:            r.root,
-				refs:            nestedReferences{refs: refs, sections: sections, err: err},
-				org:             org,
-				orgErr:          orgErr,
-				seenMutationGen: r.orgPlan.seenMutationGen,
+				root:    r.root,
+				refs:    nestedReferences{refs: refs, sections: sections, err: err},
+				org:     org,
+				orgErr:  orgErr,
+				orgPlan: r.orgPlan,
 			}
 		}
 		return func(a *App) {
@@ -87,7 +87,7 @@ func (a *App) loadNestedReferences(p *project) {
 				}
 				p.nested.references = loaded
 				for _, item := range out {
-					a.applyLoadedBranchOrganization(p, item.root, item.org, item.orgErr, item.seenMutationGen)
+					a.applyLoadedBranchOrganization(p, item.root, item.org, item.orgErr, item.orgPlan)
 				}
 			}
 		}

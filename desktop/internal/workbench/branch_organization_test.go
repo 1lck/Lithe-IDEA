@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -340,6 +341,11 @@ func TestBranchOrganizationSyncsBetweenPopupLogAndMultiRepo(t *testing.T) {
 
 func TestBranchOrganizationRenameAndDeleteCleanup(t *testing.T) {
 	dir := branchOrganizationTestRepo(t)
+	remoteDir := t.TempDir()
+	gitRun(t, remoteDir, "init", "--bare")
+	gitRun(t, dir, "remote", "set-url", "origin", remoteDir)
+	gitRun(t, dir, "push", "origin", "HEAD:refs/heads/remote-fav")
+	gitRun(t, dir, "fetch", "origin")
 	// Switch to gamma so renaming exercises the active-branch Core path before switching back to delete it.
 	gitRun(t, dir, "switch", "gamma")
 	prefs, prefsDir := newBranchOrgTestStore(t)
@@ -354,14 +360,24 @@ func TestBranchOrganizationRenameAndDeleteCleanup(t *testing.T) {
 	}
 	h.settle()
 
-	// Favorite local branch "gamma" and tag "v1.0".
+	// Favorite local branch "gamma", tag "v1.0", and remote branch "origin/remote-fav".
 	h.logRefMenu("gamma")
 	h.click(center(h.popupHit(requireSharedText(t, h, "desktop.branch.addToFavorites"))))
 	h.logRefMenu("v1.0")
 	h.click(center(h.popupHit(requireSharedText(t, h, "desktop.branch.addToFavorites"))))
+	h.click(center(h.hitLabeled(h.app.text.Title.BranchMenu)))
+	h.await("branch popup loaded for remote favorite", func() bool { return h.app.branch.open && h.app.branch.loaded && !h.app.branch.loading })
+	h.click(center(h.popupHit(h.app.text.Branch.Recent)))
+	h.click(center(h.popupHit(h.app.text.Branch.Local)))
+	h.click(center(h.popupHit("origin")))
+	h.click(center(h.branchRow("origin/remote-fav")))
+	h.click(center(h.popupHit(requireSharedText(t, h, "desktop.branch.addToFavorites"))))
+	h.click(center(h.popupHit(h.app.text.Branch.Recent)))
+	h.click(center(h.popupHit(h.app.text.Branch.Local)))
+	h.key(gfx.KeyEscape)
 	h.await("favorites persisted before rename/delete", func() bool {
-		_, err := os.Stat(filepath.Join(prefsDir, "branch-organization.json"))
-		return err == nil
+		loaded, loadErr := loadBranchOrganization(prefs, dir)
+		return loadErr == nil && loaded.favorites["refs/heads/gamma"] && loaded.favorites["refs/tags/v1.0"] && loaded.favorites["refs/remotes/origin/remote-fav"]
 	})
 	h.settle()
 
@@ -410,7 +426,27 @@ func TestBranchOrganizationRenameAndDeleteCleanup(t *testing.T) {
 		return !h.app.branch.busy && !p.log.loading && gitRun(t, dir, "tag", "--list", "v1.0") == ""
 	})
 
-	// Turn Show Only Favorites ON in Git Log -> both deleted favorites were pruned, so empty message appears.
+	// Delete remote branch "origin/remote-fav" via Branch Popup and confirm favorite pruned.
+	h.click(center(h.hitLabeled(h.app.text.Title.BranchMenu)))
+	h.await("branch popup loaded for remote delete", func() bool { return h.app.branch.open && h.app.branch.loaded && !h.app.branch.loading })
+	h.click(center(h.branchRow("origin/remote-fav")))
+	h.click(center(h.popupHit(h.app.text.Branch.Delete)))
+	h.click(center(h.popupHit(h.app.text.Branch.DeleteButton)))
+	h.await("remote branch deleted and favorite pruned", func() bool {
+		loaded, loadErr := loadBranchOrganization(prefs, dir)
+		return !h.app.branch.busy && !h.app.branch.loading && loadErr == nil &&
+			gitRun(t, dir, "branch", "-r", "--list", "origin/remote-fav") == "" &&
+			!loaded.favorites["refs/remotes/origin/remote-fav"]
+	})
+	if h.app.branch.open {
+		h.key(gfx.KeyEscape)
+	}
+	h.app.layout.gitTab = gitTabLog
+	h.app.invalidator.Invalidate()
+	h.settle()
+
+	// Turn Show Only Favorites ON in Git Log -> all deleted favorites were pruned, so empty message appears.
+	_ = prefsDir
 	h.click(center(h.hitLabeled(h.app.text.Git.BranchSettings)))
 	h.click(center(h.popupHit(requireSharedText(t, h, "desktop.branch.favoritesOnly"))))
 	h.settle()
@@ -521,5 +557,192 @@ func TestBranchOrganizationPersistenceBoundsAndRecovery(t *testing.T) {
 	h.settle()
 	if actions := recordedPerformedActions(logger); !slices.Contains(actions, [2]string{"git.branch.favorite", string(surfaceContextMenu)}) {
 		t.Fatalf("performed actions = %v, want git.branch.favorite on context_menu", actions)
+	}
+}
+
+type failingGitRefsKernel struct {
+	Kernel
+}
+
+func (k failingGitRefsKernel) GitReferences(ctx context.Context, root string) (core.GitReferences, error) {
+	return core.GitReferences{}, errors.New("simulated git references failure")
+}
+
+func TestBranchOrganizationPreservesDiskFavoritesAcrossEarlyToggleAndGitFailure(t *testing.T) {
+	dir := branchOrganizationTestRepo(t)
+	prefs, _ := newBranchOrgTestStore(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	now := time.Unix(3000, 0)
+
+	// Pre-seed disk favorites before opening the project.
+	if _, saveErr := saveBranchOrganization(ctx, prefs, dir, branchOrgPrefs{
+		favorites:     map[string]bool{"refs/heads/gamma": true},
+		groupByPrefix: true,
+	}, now, nextBranchOrgSeq()); saveErr != nil {
+		t.Fatalf("seed saveBranchOrganization: %v", saveErr)
+	}
+
+	// Part A: When GitReferences fails on initial log load, disk branch-organization prefs still populate
+	// and toggling Group by Prefix preserves disk favorites instead of wiping them with defaultBranchOrgPrefs.
+	h := newHarnessWithOptions(t, Options{
+		Kernel:    failingGitRefsKernel{gitKernel{core.NewClient()}},
+		Store:     prefs,
+		Languages: []string{"en-US"},
+	})
+	p := h.openLog(t, dir)
+	h.settle()
+	if !h.app.branchFavorite(p, dir, "refs/heads/gamma") {
+		t.Fatal("disk favorite missing after failed initial GitReferences read")
+	}
+	h.click(center(h.hitLabeled(h.app.text.Git.BranchSettings)))
+	h.click(center(h.popupHit(requireSharedText(t, h, "desktop.branch.groupByPrefix"))))
+	h.settle()
+
+	afterFailureToggle, err := loadBranchOrganization(prefs, dir)
+	if err != nil {
+		t.Fatalf("load after git failure toggle: %v", err)
+	}
+	if !afterFailureToggle.favorites["refs/heads/gamma"] || afterFailureToggle.groupByPrefix {
+		t.Fatalf("disk prefs corrupted after toggle following Git failure: %+v", afterFailureToggle)
+	}
+
+	// Part B: Toggling Group by Prefix before initial background load completes neither wipes disk
+	// favorites nor prevents the landing load from populating favorites into memory.
+	prefs2, _ := newBranchOrgTestStore(t)
+	if _, saveErr := saveBranchOrganization(ctx, prefs2, dir, branchOrgPrefs{
+		favorites:     map[string]bool{"refs/heads/gamma": true},
+		groupByPrefix: true,
+	}, now, nextBranchOrgSeq()); saveErr != nil {
+		t.Fatalf("seed prefs2: %v", saveErr)
+	}
+	h2 := newHarnessWithOptions(t, Options{
+		Kernel:    gitKernel{core.NewClient()},
+		Store:     prefs2,
+		Languages: []string{"en-US"},
+	})
+	p2 := h2.openLog(t, dir)
+	h2.settle()
+	h2.app.branchOrg = nil
+	h2.app.branchOrgGen = nil
+	h2.app.branchOrgProjectGen = nil
+	plan := h2.app.prepareBranchOrgRead(p2, dir)
+	diskLoaded, loadErr := plan.loadFavorites()
+	if loadErr != nil {
+		t.Fatalf("plan.loadFavorites: %v", loadErr)
+	}
+	// Simulate early Group by Prefix toggle before plan lands.
+	h2.app.toggleBranchGroupByPrefix(p2, dir, surfaceButton)
+	h2.settle()
+	h2.app.applyLoadedBranchOrganization(p2, dir, diskLoaded, loadErr, plan)
+	if !h2.app.branchFavorite(p2, dir, "refs/heads/gamma") || h2.app.branchGroupByPrefix(p2, dir) {
+		t.Fatalf("early toggle + late load merged wrongly: fav=%v group=%v", h2.app.branchFavorite(p2, dir, "refs/heads/gamma"), h2.app.branchGroupByPrefix(p2, dir))
+	}
+	reloaded, err := loadBranchOrganization(prefs2, dir)
+	if err != nil || !reloaded.favorites["refs/heads/gamma"] || reloaded.groupByPrefix {
+		t.Fatalf("early toggle overwrote disk prefs: err=%v reloaded=%+v", err, reloaded)
+	}
+}
+
+func TestBranchOrganizationBusyGatingAndConcurrencyOrdering(t *testing.T) {
+	dir := branchOrganizationTestRepo(t)
+	prefs, _ := newBranchOrgTestStore(t)
+	h := newHarnessWithOptions(t, Options{
+		Kernel:    gitKernel{core.NewClient()},
+		Store:     prefs,
+		Languages: []string{"en-US"},
+	})
+	p := h.openLog(t, dir)
+	if err := h.driver.Resize(1280, 1400); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+
+	findTopHit := func(role gfx.Role, label string) gfx.Hit {
+		var found gfx.Hit
+		for _, hit := range h.driver.Snapshot().Hits {
+			if hit.Role == role && hit.Label == label && (found.Label == "" || hit.Layer > found.Layer) {
+				found = hit
+			}
+		}
+		if found.Label == "" {
+			t.Fatalf("missing hit (%v, %q)", role, label)
+		}
+		return found
+	}
+
+	// 1. Busy state disables Git Log ref-menu Favorite action & Branch Settings Group by Prefix,
+	// as well as Branch Popup toolbar Group by Prefix & row-menu Favorite action.
+	h.app.branch.busy = true
+	t.Cleanup(func() {
+		h.app.branch.busy = false
+		p.log.sync.busy = false
+	})
+	h.logRefMenu("gamma")
+	if hit := findTopHit(gfx.RoleMenuItem, requireSharedText(t, h, "desktop.branch.addToFavorites")); !hit.Disabled {
+		t.Fatal("Git Log ref menu favorite item should be disabled while branch.busy is true")
+	}
+	h.key(gfx.KeyEscape)
+	h.click(center(h.hitLabeled(h.app.text.Git.BranchSettings)))
+	if hit := findTopHit(gfx.RoleMenuItem, requireSharedText(t, h, "desktop.branch.groupByPrefix")); !hit.Disabled {
+		t.Fatal("Branch Settings Group by Prefix should be disabled while branch.busy is true")
+	}
+	h.key(gfx.KeyEscape)
+
+	h.app.branch.busy = false
+	h.click(center(h.hitLabeled(h.app.text.Title.BranchMenu)))
+	h.await("branch popup loaded for busy check", func() bool { return h.app.branch.open && h.app.branch.loaded && !h.app.branch.loading })
+	p.log.sync.busy = true
+	h.app.invalidator.Invalidate()
+	h.settle()
+	if hit := findTopHit(gfx.RoleButton, requireSharedText(t, h, "desktop.branch.groupByPrefix")); !hit.Disabled {
+		t.Fatal("Branch Popup Group by Prefix toggle should be disabled while sync.busy is true")
+	}
+	h.click(center(h.branchRow("alpha")))
+	if hit := findTopHit(gfx.RoleMenuItem, requireSharedText(t, h, "desktop.branch.addToFavorites")); !hit.Disabled {
+		t.Fatal("Branch Popup row favorite item should be disabled while sync.busy is true")
+	}
+	p.log.sync.busy = false
+	h.key(gfx.KeyEscape)
+
+	// 2. Atomic delta writers + pre-assigned op sequences avoid clobbering across concurrent operations:
+	// - delete/prune starting before a later favorite add on a different branch must not drop the added branch;
+	// - stale favorite add on a branch starting before rename/delete must not resurrect old name on disk.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	pDir, _ := newBranchOrgTestStore(t)
+	now := time.Unix(4000, 0)
+	repo := filepath.Join(t.TempDir(), "concurrent-repo")
+
+	seedSeq := nextBranchOrgSeq()
+	if _, saveErr := saveBranchOrganizationFavorite(ctx, pDir, repo, "refs/heads/keep", true, now, seedSeq); saveErr != nil {
+		t.Fatalf("seed keep: %v", saveErr)
+	}
+	staleAddOldSeq := nextBranchOrgSeq()
+	pruneSeq := nextBranchOrgSeq()
+	addOtherSeq := nextBranchOrgSeq()
+	renameSeq := nextBranchOrgSeq()
+
+	// Later add on "added" lands BEFORE earlier prune of "keep": prune must keep "added" intact.
+	if _, saveErr := saveBranchOrganizationFavorite(ctx, pDir, repo, "refs/heads/added", true, now.Add(time.Second), addOtherSeq); saveErr != nil {
+		t.Fatalf("save added: %v", saveErr)
+	}
+	if _, saveErr := pruneBranchOrganizationFavorites(ctx, pDir, repo, []string{"refs/heads/keep"}, now.Add(2*time.Second), pruneSeq); saveErr != nil {
+		t.Fatalf("prune keep: %v", saveErr)
+	}
+	// Rename old -> renamed (with ensureNew=true), then deliver staleAddOldSeq afterward: old must not resurrect.
+	if _, saveErr := renameBranchOrganizationFavorite(ctx, pDir, repo, "refs/heads/old", "refs/heads/renamed", now.Add(3*time.Second), renameSeq, true); saveErr != nil {
+		t.Fatalf("rename old -> renamed: %v", saveErr)
+	}
+	if _, saveErr := saveBranchOrganizationFavorite(ctx, pDir, repo, "refs/heads/old", true, now, staleAddOldSeq); saveErr != nil {
+		t.Fatalf("stale add old: %v", saveErr)
+	}
+
+	got, loadErr := loadBranchOrganization(pDir, repo)
+	if loadErr != nil {
+		t.Fatalf("load concurrent repo: %v", loadErr)
+	}
+	if got.favorites["refs/heads/keep"] || !got.favorites["refs/heads/added"] || got.favorites["refs/heads/old"] || !got.favorites["refs/heads/renamed"] {
+		t.Fatalf("concurrent delta/sequence state incorrect: %+v", got.favorites)
 	}
 }

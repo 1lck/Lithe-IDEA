@@ -25,7 +25,7 @@ func TestVisualBranchOrganization(t *testing.T) {
 					"refs/tags/release/v2.0":  true,
 				},
 				groupByPrefix: true,
-			}, time.Now(), nextBranchOrgSeq()); loadErr != nil || saveErr != nil {
+			}, h.app.now(), nextBranchOrgSeq()); loadErr != nil || saveErr != nil {
 				t.Fatalf("saveBranchOrganization: loadErr=%v saveErr=%v", loadErr, saveErr)
 			}
 

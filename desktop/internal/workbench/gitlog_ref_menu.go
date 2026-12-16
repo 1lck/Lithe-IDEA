@@ -87,7 +87,7 @@ func (a *App) drawLogRefMenuItems(menu *ui.MenuItems, p *project, r core.GitRefe
 	if fav {
 		favLabel = i18n.Shared(lang, "desktop.branch.removeFromFavorites")
 	}
-	if menu.Item(favLabel).Icon(a.actionIcon(actionicons.Pin)).Clicked() {
+	if menu.Item(favLabel).Icon(a.actionIcon(actionicons.Pin)).Disabled(busy).Clicked() {
 		ui.After(func() { a.toggleBranchFavorite(p, root, r, surfaceContextMenu) })
 	}
 	menu.Separator()

@@ -228,7 +228,9 @@ func (a *App) drawBranchPanel(p *project, t i18n.BranchMessages) {
 	if a.drawBranchActions(p, current, query, true) {
 		ui.Divider()
 	}
+	ui.Part("view-toggles")
 	a.drawBranchViewToggles(p, root)
+	ui.Part("references")
 	ui.Scroll().Scrollbars().FillWidth().MaxHeight(branchPopupMaxHeight).Children(func() {
 		a.drawBranchReferences(p, t, query, i18n.Shared(a.language(), "desktop.branch.favorites"), [4]string{t.Recent, t.Local, t.Remote, t.Tags})
 	})
@@ -237,21 +239,22 @@ func (a *App) drawBranchPanel(p *project, t i18n.BranchMessages) {
 func (a *App) drawBranchViewToggles(p *project, root string) {
 	lang := a.language()
 	grouped := a.branchGroupByPrefix(p, root)
+	groupDisabled := a.branch.busy || a.branch.loading || !a.branch.loaded || p.log.sync.busy
 	ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(4).PadX(chromeEdge).Children(func() {
 		ui.Spacer()
 		ui.Part("favorites-only")
-		if a.branchToolbarToggle(i18n.Shared(lang, "desktop.branch.favoritesOnly"), icons.Pin, a.branch.favoritesOnly) {
+		if a.branchToolbarToggle(i18n.Shared(lang, "desktop.branch.favoritesOnly"), icons.Pin, a.branch.favoritesOnly, false) {
 			ui.After(func() { a.toggleBranchPopupFavoritesOnly(p) })
 		}
 		ui.Part("group-by-prefix")
-		if a.branchToolbarToggle(i18n.Shared(lang, "desktop.branch.groupByPrefix"), icons.ListTree, grouped) {
+		if a.branchToolbarToggle(i18n.Shared(lang, "desktop.branch.groupByPrefix"), icons.ListTree, grouped, groupDisabled) {
 			ui.After(func() { a.toggleBranchGroupByPrefix(p, root, surfaceButton) })
 		}
 	})
 }
 
-func (a *App) branchToolbarToggle(label string, icon gfx.Icon, on bool) bool {
-	button := ui.Button(label).Icon(icon).IconOnly().Ghost().Size(shellHideSize, shellHideSize).Shrink(0).Tooltip(label)
+func (a *App) branchToolbarToggle(label string, icon gfx.Icon, on, disabled bool) bool {
+	button := ui.Button(label).Icon(icon).IconOnly().Ghost().Size(shellHideSize, shellHideSize).Shrink(0).Tooltip(label).Disabled(disabled)
 	if on {
 		button = button.Background(a.colors.Active)
 	}
@@ -473,7 +476,9 @@ func (a *App) drawWorkspaceBranchRepo(p *project, t i18n.BranchMessages, repo wo
 			if a.drawBranchActions(p, b.currentReference(), query, false) {
 				ui.Divider()
 			}
+			ui.Part("view-toggles")
 			a.drawBranchViewToggles(p, repo.root)
+			ui.Part("references")
 			ui.Scroll().Scrollbars().FillWidth().MaxHeight(branchPopupMaxHeight).Children(func() {
 				lang := a.language()
 				a.drawBranchReferences(p, t, query,
@@ -810,7 +815,7 @@ func (a *App) drawBranchRowMenu(menu *ui.MenuItems, p *project, r core.GitRefere
 	if fav {
 		favLabel = i18n.Shared(lang, "desktop.branch.removeFromFavorites")
 	}
-	if menu.Item(favLabel).Icon(a.actionIcon(actionicons.Pin)).Clicked() {
+	if menu.Item(favLabel).Icon(a.actionIcon(actionicons.Pin)).Disabled(busy).Clicked() {
 		ui.After(func() {
 			a.branch.menu = ""
 			a.toggleBranchFavorite(p, root, r, surfaceMenu)

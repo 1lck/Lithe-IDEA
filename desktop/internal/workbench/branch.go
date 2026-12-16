@@ -208,7 +208,7 @@ func (a *App) loadBranches(p *project) {
 			}
 			b.loading, b.loaded = false, true
 			b.refs, b.sections, b.err = refs, sections, err
-			a.applyLoadedBranchOrganization(p, root, org, orgErr, orgPlan.seenMutationGen)
+			a.applyLoadedBranchOrganization(p, root, org, orgErr, orgPlan)
 		}
 	})
 }
@@ -638,6 +638,8 @@ func (a *App) submitRename(p *project) {
 	trackRename := a.store != nil && !p.standalone && p.remote == nil && p.git.isRepository() && root == p.git.repositoryRoot(p.root)
 	prefs, projectRoot, now := a.store, p.root, a.now()
 	orgKey := branchOrgRepoKey(p, root)
+	orgSeq := nextBranchOrgSeq()
+	ensureNewFav := a.branchFavorite(p, root, branch.FullName)
 	var renameLoadErr, renameSaveErr, orgLoadErr, orgSaveErr error
 	a.performed("git.branch.rename", surfaceButton)
 	a.runBranchWriteWithFinally(p, branchOperationTimeout, "git_branch_rename", a.text.Branch.RenameFailed,
@@ -649,7 +651,7 @@ func (a *App) submitRename(p *project) {
 				renameLoadErr, renameSaveErr = renameBranchContext(ctx, prefs, projectRoot, branch.ShortName, name, now)
 			}
 			if prefs != nil && orgKey != "" {
-				orgLoadErr, orgSaveErr = renameBranchOrganizationFavorite(ctx, prefs, orgKey, branch.FullName, "refs/heads/"+name, now)
+				orgLoadErr, orgSaveErr = renameBranchOrganizationFavorite(ctx, prefs, orgKey, branch.FullName, "refs/heads/"+name, now, orgSeq, ensureNewFav)
 			}
 			return nil
 		},

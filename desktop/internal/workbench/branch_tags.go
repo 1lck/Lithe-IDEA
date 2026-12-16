@@ -117,6 +117,7 @@ func (a *App) confirmDeleteTag(p *project) {
 	root := a.branchRoot(p)
 	prefs, now := a.store, a.now()
 	orgKey := branchOrgRepoKey(p, root)
+	orgSeq := nextBranchOrgSeq()
 	var orgLoadErr, orgSaveErr error
 	a.performed("git.tag.delete", surfaceButton)
 	a.runBranchWriteWithFinally(p, branchOperationTimeout, "git_tag_delete", func(reason string) string {
@@ -127,7 +128,7 @@ func (a *App) confirmDeleteTag(p *project) {
 				return err
 			}
 			if prefs != nil && orgKey != "" && tag.FullName != "" {
-				orgLoadErr, orgSaveErr = pruneBranchOrganizationFavorites(ctx, prefs, orgKey, []string{tag.FullName}, now)
+				orgLoadErr, orgSaveErr = pruneBranchOrganizationFavorites(ctx, prefs, orgKey, []string{tag.FullName}, now, orgSeq)
 			}
 			return nil
 		},

@@ -143,6 +143,7 @@ func (a *App) confirmDelete(p *project) {
 	trackDelete := a.store != nil && !p.standalone && p.remote == nil && updatesProject
 	prefs, projectRoot, now := a.store, p.root, a.now()
 	orgKey := branchOrgRepoKey(p, root)
+	orgSeq := nextBranchOrgSeq()
 	results := make([]branchDeletion, len(branches))
 	a.background(p, timeout, func(ctx context.Context) func(*App) {
 		if remote {
@@ -173,7 +174,7 @@ func (a *App) confirmDelete(p *project) {
 			delLoadErr, delSaveErr = deleteBranchContexts(ctx, prefs, projectRoot, deletedLocal)
 		}
 		if prefs != nil && orgKey != "" && len(deletedFullNames) > 0 {
-			orgLoadErr, orgSaveErr = pruneBranchOrganizationFavorites(ctx, prefs, orgKey, deletedFullNames, now)
+			orgLoadErr, orgSaveErr = pruneBranchOrganizationFavorites(ctx, prefs, orgKey, deletedFullNames, now, orgSeq)
 		}
 		var status core.GitStatus
 		var refreshErr error

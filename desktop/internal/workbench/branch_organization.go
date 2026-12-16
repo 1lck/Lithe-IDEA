@@ -62,15 +62,28 @@ func cloneBoolMap(src map[string]bool) map[string]bool {
 	return out
 }
 
+type branchOrgGen struct {
+	fav   uint64
+	group uint64
+}
+
 type branchOrgKey struct {
 	dir  string
 	root string
 }
 
+type branchOrgRefKey struct {
+	dir      string
+	root     string
+	fullName string
+}
+
 var (
-	branchOrgMu      sync.Mutex
-	branchOrgSeq     uint64
-	branchOrgWritten = map[branchOrgKey]uint64{}
+	branchOrgMu           sync.Mutex
+	branchOrgSeq          uint64
+	branchOrgWritten      = map[branchOrgKey]uint64{}
+	branchOrgGroupWritten = map[branchOrgKey]uint64{}
+	branchOrgRefWritten   = map[branchOrgRefKey]uint64{}
 )
 
 func nextBranchOrgSeq() uint64 {
@@ -118,38 +131,45 @@ func (a *App) branchGroupByPrefix(p *project, root string) bool {
 }
 
 type branchOrgReadPlan struct {
-	prefs           *store.Store
-	orgKey          string
-	seenMutationGen uint64
-	cachedFavs      map[string]bool
+	prefs               *store.Store
+	orgKey              string
+	seenFavGen          uint64
+	seenGroupGen        uint64
+	cachedFavs          map[string]bool
+	cachedGroupByPrefix bool
 }
 
 func (a *App) prepareBranchOrgRead(p *project, root string) branchOrgReadPlan {
 	orgKey := branchOrgRepoKey(p, root)
-	var seen uint64
+	var seen branchOrgGen
 	var cachedFavs map[string]bool
+	cachedGrouped := true
 	if orgKey != "" {
-		seen = a.branchOrgMutationGen[orgKey]
-		if seen > 0 {
-			cachedFavs = cloneBoolMap(a.branchOrganization(p, root).favorites)
+		seen = a.branchOrgGen[orgKey]
+		current := a.branchOrganization(p, root)
+		cachedGrouped = current.groupByPrefix
+		if seen.fav > 0 {
+			cachedFavs = cloneBoolMap(current.favorites)
 		}
 	}
 	return branchOrgReadPlan{
-		prefs:           a.store,
-		orgKey:          orgKey,
-		seenMutationGen: seen,
-		cachedFavs:      cachedFavs,
+		prefs:               a.store,
+		orgKey:              orgKey,
+		seenFavGen:          seen.fav,
+		seenGroupGen:        seen.group,
+		cachedFavs:          cachedFavs,
+		cachedGroupByPrefix: cachedGrouped,
 	}
 }
 
 func (plan branchOrgReadPlan) loadFavorites() (branchOrgPrefs, error) {
-	if plan.seenMutationGen > 0 {
-		return branchOrgPrefs{favorites: plan.cachedFavs, groupByPrefix: true}, nil
+	if plan.seenFavGen > 0 {
+		return branchOrgPrefs{favorites: plan.cachedFavs, groupByPrefix: plan.cachedGroupByPrefix}, nil
 	}
 	return loadBranchOrganization(plan.prefs, plan.orgKey)
 }
 
-func (a *App) applyLoadedBranchOrganization(p *project, root string, loaded branchOrgPrefs, loadErr error, seenMutationGen uint64) {
+func (a *App) applyLoadedBranchOrganization(p *project, root string, loaded branchOrgPrefs, loadErr error, plan branchOrgReadPlan) {
 	if loadErr != nil {
 		a.backgroundFailed("branch_organization_load", documentLogError(loadErr))
 	}
@@ -157,18 +177,34 @@ func (a *App) applyLoadedBranchOrganization(p *project, root string, loaded bran
 	if orgKey == "" {
 		return
 	}
-	if a.branchOrgMutationGen[orgKey] == seenMutationGen {
-		if seenMutationGen == 0 {
+	curGen := a.branchOrgGen[orgKey]
+	if loadErr == nil {
+		merged := a.branchOrganization(p, root).clone()
+		changed := a.branchOrg == nil
+		if !changed {
+			_, had := a.branchOrg[orgKey]
+			changed = !had
+		}
+		if plan.seenFavGen == 0 && curGen.fav == 0 {
+			merged.favorites = cloneBoolMap(loaded.favorites)
+			changed = true
+		}
+		if plan.seenGroupGen == 0 && curGen.group == 0 {
+			merged.groupByPrefix = loaded.groupByPrefix
+			changed = true
+		}
+		if changed {
 			if a.branchOrg == nil {
 				a.branchOrg = map[string]branchOrgPrefs{}
 			}
-			a.branchOrg[orgKey] = loaded
+			a.branchOrg[orgKey] = merged
 		}
-		return
 	}
-	// User toggled favorites or grouping while this read was in flight; keep newer state and
-	// re-project the newly landed references against it.
-	a.reprojectBranchOrganization(p, root)
+	if curGen.fav != plan.seenFavGen {
+		// User modified favorites while this read was in flight; re-project newly landed
+		// references against the newer favorites without discarding in-memory preferences.
+		a.reprojectBranchOrganization(p, root)
+	}
 }
 
 func (a *App) logBranchOrgErrors(loadErr, saveErr error) {
@@ -190,16 +226,31 @@ func (a *App) toggleBranchFavorite(p *project, root string, r core.GitReference,
 	}
 	a.performed("git.branch.favorite", surface)
 	org := a.branchOrganization(p, root).clone()
-	if org.favorites[r.FullName] {
-		delete(org.favorites, r.FullName)
-	} else {
+	wanted := !org.favorites[r.FullName]
+	if wanted {
 		if len(org.favorites) >= branchOrgMaxFavoritesPerRepo {
 			a.operationRejected("git_branch_favorite", "favorite_limit")
 			return
 		}
 		org.favorites[r.FullName] = true
+	} else {
+		delete(org.favorites, r.FullName)
 	}
-	a.commitBranchOrgChange(p, root, orgKey, org, true)
+	a.storeBranchOrg(orgKey, org, true, false)
+	if prefs := a.store; prefs != nil {
+		seq := nextBranchOrgSeq()
+		now := a.now()
+		fullName := r.FullName
+		a.background(p, branchOrgSaveTimeout, func(ctx context.Context) func(*App) {
+			saveCtx, cancel := context.WithTimeout(ctx, branchOrgSaveTimeout)
+			defer cancel()
+			loadErr, saveErr := saveBranchOrganizationFavorite(saveCtx, prefs, orgKey, fullName, wanted, now, seq)
+			return func(a *App) {
+				a.logBranchOrgErrors(loadErr, saveErr)
+			}
+		})
+	}
+	a.reprojectBranchOrganization(p, root)
 }
 
 func (a *App) toggleBranchGroupByPrefix(p *project, root string, surface actionSurface) {
@@ -212,8 +263,21 @@ func (a *App) toggleBranchGroupByPrefix(p *project, root string, surface actionS
 	}
 	a.performed("git.branch.groupByPrefix", surface)
 	org := a.branchOrganization(p, root).clone()
-	org.groupByPrefix = !org.groupByPrefix
-	a.commitBranchOrgChange(p, root, orgKey, org, false)
+	wanted := !org.groupByPrefix
+	org.groupByPrefix = wanted
+	a.storeBranchOrg(orgKey, org, false, true)
+	if prefs := a.store; prefs != nil {
+		seq := nextBranchOrgSeq()
+		now := a.now()
+		a.background(p, branchOrgSaveTimeout, func(ctx context.Context) func(*App) {
+			saveCtx, cancel := context.WithTimeout(ctx, branchOrgSaveTimeout)
+			defer cancel()
+			loadErr, saveErr := saveBranchOrganizationGroupByPrefix(saveCtx, prefs, orgKey, wanted, now, seq)
+			return func(a *App) {
+				a.logBranchOrgErrors(loadErr, saveErr)
+			}
+		})
+	}
 }
 
 func (a *App) toggleBranchPopupFavoritesOnly(p *project) {
@@ -232,31 +296,22 @@ func (a *App) toggleLogFavoritesOnly(p *project, surface actionSurface) {
 	p.log.favoritesOnly = !p.log.favoritesOnly
 }
 
-func (a *App) commitBranchOrgChange(p *project, root, orgKey string, org branchOrgPrefs, reproject bool) {
+func (a *App) storeBranchOrg(orgKey string, org branchOrgPrefs, favChanged, groupChanged bool) {
 	if a.branchOrg == nil {
 		a.branchOrg = map[string]branchOrgPrefs{}
 	}
-	if a.branchOrgMutationGen == nil {
-		a.branchOrgMutationGen = map[string]uint64{}
+	if a.branchOrgGen == nil {
+		a.branchOrgGen = map[string]branchOrgGen{}
 	}
 	a.branchOrg[orgKey] = org
-	a.branchOrgMutationGen[orgKey]++
-	if prefs := a.store; prefs != nil {
-		seq := nextBranchOrgSeq()
-		snapshot := org.clone()
-		now := a.now()
-		a.background(p, branchOrgSaveTimeout, func(ctx context.Context) func(*App) {
-			saveCtx, cancel := context.WithTimeout(ctx, branchOrgSaveTimeout)
-			defer cancel()
-			loadErr, saveErr := saveBranchOrganization(saveCtx, prefs, orgKey, snapshot, now, seq)
-			return func(a *App) {
-				a.logBranchOrgErrors(loadErr, saveErr)
-			}
-		})
+	gen := a.branchOrgGen[orgKey]
+	if favChanged {
+		gen.fav++
 	}
-	if reproject {
-		a.reprojectBranchOrganization(p, root)
+	if groupChanged {
+		gen.group++
 	}
+	a.branchOrgGen[orgKey] = gen
 }
 
 func (a *App) reprojectBranchOrganization(p *project, root string) {
@@ -359,14 +414,7 @@ func (a *App) applyBranchFavoriteRename(p *project, root, oldFullName, newFullNa
 	}
 	delete(org.favorites, oldFullName)
 	org.favorites[newFullName] = true
-	if a.branchOrg == nil {
-		a.branchOrg = map[string]branchOrgPrefs{}
-	}
-	if a.branchOrgMutationGen == nil {
-		a.branchOrgMutationGen = map[string]uint64{}
-	}
-	a.branchOrg[orgKey] = org
-	a.branchOrgMutationGen[orgKey]++
+	a.storeBranchOrg(orgKey, org, true, false)
 	a.reprojectBranchOrganization(p, root)
 }
 
@@ -389,14 +437,7 @@ func (a *App) applyBranchFavoritesPruned(p *project, root string, removed []stri
 	if !changed {
 		return
 	}
-	if a.branchOrg == nil {
-		a.branchOrg = map[string]branchOrgPrefs{}
-	}
-	if a.branchOrgMutationGen == nil {
-		a.branchOrgMutationGen = map[string]uint64{}
-	}
-	a.branchOrg[orgKey] = org
-	a.branchOrgMutationGen[orgKey]++
+	a.storeBranchOrg(orgKey, org, true, false)
 	a.reprojectBranchOrganization(p, root)
 }
 
@@ -439,87 +480,160 @@ func saveBranchOrganization(ctx context.Context, prefs *store.Store, orgKey stri
 	if prefs == nil || orgKey == "" {
 		return nil, nil
 	}
-	branchOrgMu.Lock()
-	defer branchOrgMu.Unlock()
 	key := branchOrgKey{dir: prefs.Dir(), root: orgKey}
-	if seq < branchOrgWritten[key] {
+	branchOrgMu.Lock()
+	stale := seq < branchOrgWritten[key]
+	branchOrgMu.Unlock()
+	if stale {
 		return nil, nil
 	}
-	if err := os.MkdirAll(prefs.Dir(), 0o700); err != nil {
-		return nil, err
-	}
-	release, err := filelock.Acquire(ctx, prefs.Path(branchOrgLockFile))
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if releaseErr := release(); releaseErr != nil {
-			if saveErr != nil {
-				saveErr = errors.Join(saveErr, releaseErr)
-			} else {
-				saveErr = releaseErr
-			}
-		}
-	}()
-	if seq < branchOrgWritten[key] {
-		return nil, nil
-	}
-	all := map[string]savedBranchOrganization{}
-	if _, err := prefs.Load(branchOrgFile, &all); err != nil {
-		loadErr = err
-		all = map[string]savedBranchOrganization{}
-	} else if unread := prefs.Unread(branchOrgFile); unread != nil {
-		loadErr = unread
-	}
-	favs := sortedFavoriteSlice(state.favorites)
-	if len(favs) == 0 && state.groupByPrefix {
-		delete(all, orgKey)
-	} else {
-		entry := savedBranchOrganization{
-			Favorites: favs,
-			UpdatedAt: now,
-		}
-		if !state.groupByPrefix {
-			grouped := false
-			entry.GroupByPrefix = &grouped
-		}
-		all[orgKey] = entry
-	}
-	pruneBranchOrganizations(all)
-	if err := prefs.Save(branchOrgFile, all); err != nil {
-		return loadErr, err
-	}
-	branchOrgWritten[key] = seq
-	return loadErr, nil
-}
-
-func renameBranchOrganizationFavorite(ctx context.Context, prefs *store.Store, orgKey, oldFullName, newFullName string, now time.Time) (loadErr, saveErr error) {
-	if prefs == nil || orgKey == "" || oldFullName == "" || newFullName == "" || oldFullName == newFullName {
-		return nil, nil
-	}
-	seq := nextBranchOrgSeq()
-	return mutateBranchOrganization(ctx, prefs, func(all map[string]savedBranchOrganization) bool {
-		entry, ok := all[orgKey]
-		if !ok || len(entry.Favorites) == 0 {
+	return updateBranchOrganizationFile(ctx, prefs, true, func(all map[string]savedBranchOrganization, _ bool) bool {
+		if seq < branchOrgWritten[key] {
 			return false
 		}
-		idx := slices.Index(entry.Favorites, oldFullName)
-		if idx < 0 {
-			return false
-		}
-		if slices.Contains(entry.Favorites, newFullName) {
-			entry.Favorites = slices.Delete(entry.Favorites, idx, idx+1)
+		favs := sortedFavoriteSlice(state.favorites)
+		if len(favs) == 0 && state.groupByPrefix {
+			delete(all, orgKey)
 		} else {
-			entry.Favorites[idx] = newFullName
+			entry := savedBranchOrganization{
+				Favorites: favs,
+				UpdatedAt: now,
+			}
+			if !state.groupByPrefix {
+				grouped := false
+				entry.GroupByPrefix = &grouped
+			}
+			all[orgKey] = entry
 		}
-		entry.UpdatedAt = now
-		all[orgKey] = entry
-		branchOrgWritten[branchOrgKey{dir: prefs.Dir(), root: orgKey}] = seq
+		branchOrgWritten[key] = seq
+		if seq > branchOrgGroupWritten[key] {
+			branchOrgGroupWritten[key] = seq
+		}
 		return true
 	})
 }
 
-func pruneBranchOrganizationFavorites(ctx context.Context, prefs *store.Store, orgKey string, removed []string, now time.Time) (loadErr, saveErr error) {
+func saveBranchOrganizationFavorite(ctx context.Context, prefs *store.Store, orgKey, fullName string, favorite bool, now time.Time, seq uint64) (loadErr, saveErr error) {
+	if prefs == nil || orgKey == "" || fullName == "" {
+		return nil, nil
+	}
+	repoKey := branchOrgKey{dir: prefs.Dir(), root: orgKey}
+	refKey := branchOrgRefKey{dir: prefs.Dir(), root: orgKey, fullName: fullName}
+	branchOrgMu.Lock()
+	stale := seq < branchOrgRefWritten[refKey] || seq < branchOrgWritten[repoKey]
+	branchOrgMu.Unlock()
+	if stale {
+		return nil, nil
+	}
+	return updateBranchOrganizationFile(ctx, prefs, true, func(all map[string]savedBranchOrganization, _ bool) bool {
+		if seq < branchOrgRefWritten[refKey] || seq < branchOrgWritten[repoKey] {
+			return false
+		}
+		entry := all[orgKey]
+		favs := make(map[string]bool, len(entry.Favorites)+1)
+		for _, f := range entry.Favorites {
+			if f != "" {
+				favs[f] = true
+			}
+		}
+		if favorite {
+			if !favs[fullName] && len(favs) >= branchOrgMaxFavoritesPerRepo {
+				branchOrgRefWritten[refKey] = seq
+				return false
+			}
+			favs[fullName] = true
+		} else {
+			delete(favs, fullName)
+		}
+		entry.Favorites = sortedFavoriteSlice(favs)
+		grouped := entry.GroupByPrefix == nil || *entry.GroupByPrefix
+		if len(entry.Favorites) == 0 && grouped {
+			delete(all, orgKey)
+		} else {
+			entry.UpdatedAt = now
+			all[orgKey] = entry
+		}
+		branchOrgRefWritten[refKey] = seq
+		return true
+	})
+}
+
+func saveBranchOrganizationGroupByPrefix(ctx context.Context, prefs *store.Store, orgKey string, groupByPrefix bool, now time.Time, seq uint64) (loadErr, saveErr error) {
+	if prefs == nil || orgKey == "" {
+		return nil, nil
+	}
+	key := branchOrgKey{dir: prefs.Dir(), root: orgKey}
+	branchOrgMu.Lock()
+	stale := seq < branchOrgGroupWritten[key] || seq < branchOrgWritten[key]
+	branchOrgMu.Unlock()
+	if stale {
+		return nil, nil
+	}
+	return updateBranchOrganizationFile(ctx, prefs, true, func(all map[string]savedBranchOrganization, _ bool) bool {
+		if seq < branchOrgGroupWritten[key] || seq < branchOrgWritten[key] {
+			return false
+		}
+		entry := all[orgKey]
+		if groupByPrefix {
+			entry.GroupByPrefix = nil
+		} else {
+			grouped := false
+			entry.GroupByPrefix = &grouped
+		}
+		if len(entry.Favorites) == 0 && groupByPrefix {
+			delete(all, orgKey)
+		} else {
+			entry.UpdatedAt = now
+			all[orgKey] = entry
+		}
+		branchOrgGroupWritten[key] = seq
+		return true
+	})
+}
+
+func renameBranchOrganizationFavorite(ctx context.Context, prefs *store.Store, orgKey, oldFullName, newFullName string, now time.Time, seq uint64, ensureNew bool) (loadErr, saveErr error) {
+	if prefs == nil || orgKey == "" || oldFullName == "" || newFullName == "" || oldFullName == newFullName {
+		return nil, nil
+	}
+	oldRef := branchOrgRefKey{dir: prefs.Dir(), root: orgKey, fullName: oldFullName}
+	newRef := branchOrgRefKey{dir: prefs.Dir(), root: orgKey, fullName: newFullName}
+	return updateBranchOrganizationFile(ctx, prefs, false, func(all map[string]savedBranchOrganization, found bool) bool {
+		if seq > branchOrgRefWritten[oldRef] {
+			branchOrgRefWritten[oldRef] = seq
+		}
+		if seq > branchOrgRefWritten[newRef] {
+			branchOrgRefWritten[newRef] = seq
+		}
+		if !found && !ensureNew {
+			return false
+		}
+		entry, ok := all[orgKey]
+		if !ok && !ensureNew {
+			return false
+		}
+		idx := slices.Index(entry.Favorites, oldFullName)
+		if idx < 0 && !ensureNew {
+			return false
+		}
+		favs := make(map[string]bool, len(entry.Favorites)+1)
+		for _, f := range entry.Favorites {
+			if f != "" && f != oldFullName {
+				favs[f] = true
+			}
+		}
+		if idx >= 0 || ensureNew {
+			if !favs[newFullName] && len(favs) < branchOrgMaxFavoritesPerRepo {
+				favs[newFullName] = true
+			}
+		}
+		entry.Favorites = sortedFavoriteSlice(favs)
+		entry.UpdatedAt = now
+		all[orgKey] = entry
+		return true
+	})
+}
+
+func pruneBranchOrganizationFavorites(ctx context.Context, prefs *store.Store, orgKey string, removed []string, now time.Time, seq uint64) (loadErr, saveErr error) {
 	if prefs == nil || orgKey == "" || len(removed) == 0 {
 		return nil, nil
 	}
@@ -532,8 +646,17 @@ func pruneBranchOrganizationFavorites(ctx context.Context, prefs *store.Store, o
 	if len(drop) == 0 {
 		return nil, nil
 	}
-	seq := nextBranchOrgSeq()
-	return mutateBranchOrganization(ctx, prefs, func(all map[string]savedBranchOrganization) bool {
+	dir := prefs.Dir()
+	return updateBranchOrganizationFile(ctx, prefs, false, func(all map[string]savedBranchOrganization, found bool) bool {
+		for full := range drop {
+			refKey := branchOrgRefKey{dir: dir, root: orgKey, fullName: full}
+			if seq > branchOrgRefWritten[refKey] {
+				branchOrgRefWritten[refKey] = seq
+			}
+		}
+		if !found {
+			return false
+		}
 		entry, ok := all[orgKey]
 		if !ok || len(entry.Favorites) == 0 {
 			return false
@@ -551,12 +674,11 @@ func pruneBranchOrganizationFavorites(ctx context.Context, prefs *store.Store, o
 			entry.UpdatedAt = now
 			all[orgKey] = entry
 		}
-		branchOrgWritten[branchOrgKey{dir: prefs.Dir(), root: orgKey}] = seq
 		return true
 	})
 }
 
-func mutateBranchOrganization(ctx context.Context, prefs *store.Store, update func(map[string]savedBranchOrganization) bool) (loadErr, saveErr error) {
+func updateBranchOrganizationFile(ctx context.Context, prefs *store.Store, resetCorrupt bool, update func(all map[string]savedBranchOrganization, found bool) bool) (loadErr, saveErr error) {
 	branchOrgMu.Lock()
 	defer branchOrgMu.Unlock()
 	if err := os.MkdirAll(prefs.Dir(), 0o700); err != nil {
@@ -578,15 +700,16 @@ func mutateBranchOrganization(ctx context.Context, prefs *store.Store, update fu
 	all := map[string]savedBranchOrganization{}
 	found, err := prefs.Load(branchOrgFile, &all)
 	if err != nil {
-		return err, nil
-	}
-	if unread := prefs.Unread(branchOrgFile); unread != nil {
+		if !resetCorrupt {
+			return err, nil
+		}
+		loadErr = err
+		all = map[string]savedBranchOrganization{}
+		found = false
+	} else if unread := prefs.Unread(branchOrgFile); unread != nil {
 		loadErr = unread
 	}
-	if !found {
-		return loadErr, nil
-	}
-	if !update(all) {
+	if !update(all, found) {
 		return loadErr, nil
 	}
 	pruneBranchOrganizations(all)
