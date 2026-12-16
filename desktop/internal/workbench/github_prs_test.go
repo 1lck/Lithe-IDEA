@@ -39,18 +39,24 @@ func TestPullRequestFileOpensRemoteReadOnlyDiff(t *testing.T) {
 	status, head := gitRun(t, pr.root, "status", "--porcelain"), gitRun(t, pr.root, "rev-parse", "HEAD")
 	patch := "@@ -40,2 +40,2 @@\n package example\n-func Value() int { return 1 }\n+func Value() int { return 2 }"
 	pr.files, pr.filesLoaded, pr.tab = []githubapi.PullRequestFile{{Path: "remote.go", Patch: &patch, Status: "modified", Additions: 1, Deletions: 1}}, true, pullRequestFiles
-	p.diffs.split = true
+	p.diffs.split = false
+	openDiff := i18n.Shared(a.language(), "desktop.github.diff.open")
 	a.invalidator.Invalidate()
 	h.settleChain()
-	if !h.showsControl("remote.go") {
-		t.Fatalf("PR files did not expose its diff action: tab=%q files=%+v snapshot=%+v", pr.tab, pr.files, h.driver.Snapshot().Hits)
+	h.await("expanded remote patch", func() bool { return h.shows("return 2") && h.shows("return 1") })
+	if len(p.diffs.list) != 0 || h.shows("local working copy") || !h.shows("40 40") {
+		t.Fatal("expected only the numbered remote patch inline")
 	}
 	h.clickNamed("remote.go")
+	if h.shows("return 2") || len(p.diffs.list) != 0 {
+		t.Fatal("file name should collapse the patch without opening an editor")
+	}
+	h.clickNamed(openDiff)
 	h.await("remote PR diff editor and grammar", func() bool {
 		return len(p.diffs.list) == 1 && p.diffs.list[0].grammar != nil && p.diffs.list[0].after != nil
 	})
 	diff := p.diffs.list[0]
-	if diff.file == nil || !diff.readOnly() || diff.plan != nil || diff.saved == nil || diff.before == nil ||
+	if !diff.split || p.diffs.split || diff.file == nil || !diff.readOnly() || diff.plan != nil || diff.saved == nil || diff.before == nil ||
 		!diff.after.view.ReadOnly() || !diff.before.view.ReadOnly() || !strings.Contains(diff.after.view.TextSnapshot().String(), "return 2") ||
 		strings.Contains(diff.after.view.TextSnapshot().String(), "local working copy") {
 		t.Fatal("GitHub file did not open as the remote snapshot in the existing read-only diff editor")
@@ -65,8 +71,8 @@ func TestPullRequestFileOpensRemoteReadOnlyDiff(t *testing.T) {
 	a.selectPullRequestEditorTab(p, pr.id)
 	a.invalidator.Invalidate()
 	h.settleChain()
-	h.clickNamed("remote.go")
-	if len(p.diffs.list) != 1 {
+	h.clickNamed(openDiff)
+	if len(p.diffs.list) != 1 || p.selectedPullRequestTab(p.docs.group) != nil {
 		t.Fatal("opening the same PR file duplicated its diff tab")
 	}
 	if got, err := os.ReadFile(path); err != nil || string(got) != "local working copy\n" ||

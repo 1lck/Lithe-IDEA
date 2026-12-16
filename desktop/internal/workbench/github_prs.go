@@ -58,6 +58,7 @@ type pullRequestState struct {
 // pullRequestTab owns one repository/number's editor view and cancellable reads.
 // Each tab keeps independent section navigation, comments, files and merge state.
 type pullRequestTab struct {
+	issue            *githubIssueTab
 	agentReview      *githubAgentReviewDraft
 	history          *githubReviewRead
 	id               int
@@ -92,6 +93,7 @@ type pullRequestTab struct {
 	conversationList ui.ListState
 	reviewsList      ui.ListState
 	filesList        ui.ListState
+	inlineDiffs      []*pullRequestInlineDiff
 	detailCancel     context.CancelFunc
 	checkCancel      context.CancelFunc
 	refreshCancel    context.CancelFunc
@@ -282,13 +284,18 @@ func (a *App) refreshPullRequests(p *project) {
 	if !pr.open || pr.owner != p || pr.restoring {
 		return
 	}
+	for _, tab := range p.pullRequestTabs.list {
+		if tab.issue != nil && tab.open && tab.root == pr.root {
+			a.loadIssuePage(p, tab, 1)
+		}
+	}
 	if pr.repo == nil {
 		a.resolvePullRequestRepository(p)
 		return
 	}
 	a.loadPullRequests(p)
 	for _, tab := range p.pullRequestTabs.list {
-		if tab.open && !tab.mergePending && !tab.busy && !tab.replyPending && tab.root == pr.root && tab.repo != nil && sameGitHubRepository(*tab.repo, *pr.repo) {
+		if tab.issue == nil && tab.open && !tab.mergePending && !tab.busy && !tab.replyPending && tab.root == pr.root && tab.repo != nil && sameGitHubRepository(*tab.repo, *pr.repo) {
 			a.loadPullRequestDetail(p, tab)
 		}
 	}
@@ -396,6 +403,10 @@ func (a *App) selectPullRequest(p *project, number uint64) {
 }
 
 func (a *App) loadPullRequestDetail(p *project, pr *pullRequestTab) {
+	if pr.issue != nil {
+		a.loadIssuePage(p, pr, 1)
+		return
+	}
 	pr.resetReviewHistory()
 	number := pr.selected
 	client := a.githubAPI()
@@ -412,6 +423,7 @@ func (a *App) loadPullRequestDetail(p *project, pr *pullRequestTab) {
 	pr.descriptionText, pr.commentTexts = nil, nil
 	pr.diffErr = ""
 	pr.checks, pr.checksErr, pr.checksLoaded, pr.threads, pr.threadsErr = nil, "", false, nil, ""
+	pr.resetInlineDiffs()
 	pr.files, pr.filesErr, pr.filesLoaded, pr.filesList = nil, "", false, ui.ListState{}
 	pr.conversationList, pr.reviewsList = ui.ListState{}, ui.ListState{}
 	pr.reviewRows = nil
@@ -518,6 +530,7 @@ func (a *App) loadPullRequestFiles(p *project, pr *pullRequestTab) {
 				pr.filesErr = githubFailure(a.language(), err)
 				return
 			}
+			pr.resetInlineDiffs()
 			pr.files = files
 		}
 	})
