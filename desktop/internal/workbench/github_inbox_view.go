@@ -7,7 +7,6 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -94,26 +93,111 @@ func (a *App) openGitHubInboxRow(p *project, row githubInboxRow) {
 	}
 	if row.Kind == "pullRequest" {
 		a.openPullRequestTab(p, pr.root, row.repo, row.Number)
-	} else {
-		if !githubInboxIssueURL(row.URL) {
-			a.notifyError(i18n.Shared(a.language(), "desktop.github.inbox.invalidURL"))
-			return
-		}
-		if err := app.OpenURL(row.URL); err != nil {
-			a.operationFailed("open_url", err)
-			a.notifyError(i18n.SharedFormat(a.language(), "desktop.github.openFailed", map[string]string{"reason": err.Error()}))
-			return
-		}
+	} else if row.Kind != "issue" || !a.openIssueTab(p, pr.root, row) {
+		return
 	}
 	pr.inbox.markRead(row)
 }
 
+var githubInboxPRIcon = func() gfx.Icon {
+	icon := gfx.Icon{ViewBox: 20, Stroke: 1.6, Cap: gfx.CapRound, Join: gfx.JoinRound}
+	for _, p := range [][2]float32{{5, 4}, {5, 16}, {15, 16}} {
+		x, y := p[0], p[1]
+		icon.Commands = append(icon.Commands, gfx.MoveTo(x+2, y),
+			gfx.CubicTo(x+2, y+1.1, x+1.1, y+2, x, y+2), gfx.CubicTo(x-1.1, y+2, x-2, y+1.1, x-2, y),
+			gfx.CubicTo(x-2, y-1.1, x-1.1, y-2, x, y-2), gfx.CubicTo(x+1.1, y-2, x+2, y-1.1, x+2, y), gfx.ClosePath())
+	}
+	icon.Commands = append(icon.Commands, gfx.MoveTo(5, 6), gfx.LineTo(5, 14), gfx.MoveTo(15, 14), gfx.LineTo(15, 8),
+		gfx.QuadTo(15, 4, 10, 4), gfx.MoveTo(12, 2), gfx.LineTo(10, 4), gfx.LineTo(12, 6))
+	return icon
+}()
+
+func (a *App) inboxMetadata(s *githubInboxState, item githubInboxRow, lang i18n.Language) bool {
+	f := s.filter
+	size := a.theme.Metrics.FontSizeS
+	ui.Row().FillWidth().Height(20).Gap(4).Items(ui.Center).Clip().Children(func() {
+		ui.Text("#" + strconv.FormatUint(item.Number, 10)).FontSize(size).Color(a.colors.Subtle).Shrink(0)
+		link := func(field *string, value, label, status string) {
+			id := ui.ID()
+			ui.Text("·").FontSize(size).Color(a.colors.Subtle).Shrink(0)
+			on := strings.EqualFold(*field, value)
+			tip, text := label, label
+			if field == &f.repo {
+				tip = value
+			}
+			switch status {
+			case "reviewRequested":
+				text = i18n.Shared(lang, "desktop.github.inbox.shortReview")
+			case "reReviewRequested":
+				text = i18n.Shared(lang, "desktop.github.inbox.shortReReview")
+			}
+			button := ui.Row().Height(20).Items(ui.Center).Gap(4).Shrink(1).MinWidth(0).
+				HitWith(id, label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, Selected: on}).Tooltip(tip)
+			button.Children(func() {
+				githubInboxDot(status)
+				color := a.colors.Subtle
+				if on {
+					color = a.colors.Accent
+				}
+				ui.Text(text).FontSize(size).Color(color).Ellipsis().MinWidth(0).Shrink(1).StateFrom(button).Hover(ui.Look{}.Color(a.colors.Accent))
+			})
+			if button.Clicked() {
+				*field = value
+				if on {
+					*field = ""
+				}
+			}
+		}
+		if login := item.Author.Login; login != "" {
+			ui.Part("author")
+			link(&f.author, login, "@"+login, "")
+		}
+		ui.Part("repo")
+		link(&f.repo, githubRepositoryName(item.repo), item.repo.Name, "")
+		if status := item.reviewStatus(); status != "" {
+			ui.Part("review")
+			link(&f.review, status, githubInboxLabel(lang, status), status)
+		}
+		for i, label := range item.Labels {
+			ui.KeyInt(i)
+			link(&f.label, label, label, "")
+		}
+	})
+	if f == s.filter {
+		return false
+	}
+	// Don't replace the list state while Viva is enumerating the old rows.
+	ui.After(func() { s.setFilter(f) })
+	return true
+}
+
 func (a *App) drawGitHubInbox(p *project) {
 	s, lang := &a.pullRequests.inbox, a.language()
+	parts := s.filter.summary(lang)
 	ui.Part("inbox-body")
-	ui.Row().FillWidth().Shrink(0).Height(panelHeaderHeight).PadX(8).Gap(4).Items(ui.Center).Children(func() {
-		ui.Text(i18n.Shared(lang, "desktop.github.inbox.title")).Weight(gfx.WeightMedium).Ellipsis().Shrink(1)
-		ui.Spacer()
+	ui.Row().FillWidth().Shrink(0).Height(35).PadX(8).Gap(4).Items(ui.Center).Children(func() {
+		ui.Text(i18n.Shared(lang, "desktop.github.inbox.title")).Weight(gfx.WeightMedium).Shrink(0)
+		if len(parts) > 0 {
+			ui.Part("summary")
+			summary := strings.Join(parts, " · ")
+			ui.Text(summary).HitWith(ui.ID(), summary, gfx.HitOptions{SkipFocus: true}).Tooltip(summary).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Grow(1).MinWidth(0)
+		} else {
+			ui.Spacer()
+		}
+		if len(parts) > 0 || s.filter.kind != "" {
+			ui.Part("clear")
+			clear := i18n.Shared(lang, "desktop.github.inbox.clear")
+			button := ui.Row().Height(24).PadX(6).Gap(3).Items(ui.Center).Radius(4).Shrink(0).Hover(ui.Look{}.Background(a.colors.Hover)).
+				HitWith(ui.ID(), clear, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand})
+			button.Children(func() {
+				ui.Text(clear).FontSize(a.theme.Metrics.FontSizeS)
+				ui.Icon(icons.X).Size(12, 12)
+			})
+			if button.Clicked() {
+				s.setFilter(githubInboxFilter{})
+				s.searching = false
+			}
+		}
 		if s.loading {
 			ui.Text(i18n.Shared(lang, "desktop.github.inbox.loading")).Color(a.colors.Subtle).Ellipsis().Shrink(1)
 		}
@@ -132,23 +216,14 @@ func (a *App) drawGitHubInbox(p *project) {
 		a.gitEmpty(i18n.Shared(lang, "desktop.github.signInFirst"))
 		return
 	}
-	filter := s.filter
-	if filter == "" {
-		filter = "all"
-	}
-	ui.Part("inbox-filter")
-	if ui.Select(&filter, githubInboxFilters, func(value string) string {
-		return githubInboxLabel(lang, value) + " (" + strconv.Itoa(len(s.indices[value])) + ")"
-	}).Label(i18n.Shared(lang, "desktop.github.filter.label")).FillWidth().Shrink(0).Changed() {
-		s.filter, s.list = filter, ui.ListState{}
-	}
+	a.drawInboxFilters(s, lang, len(parts))
 	if len(s.partial) > 0 {
 		ui.Paragraph(i18n.SharedFormat(lang, "desktop.github.inbox.partial", map[string]string{"repositories": strings.Join(s.partial, ", ")}), 3).Color(a.colors.Subtle).PadSides(6, 12, 6, 12).Shrink(0)
 	}
 	if len(s.failed) > 0 {
 		ui.Paragraph(i18n.SharedFormat(lang, "desktop.github.inbox.failed", map[string]string{"repositories": strings.Join(s.failed, ", ")}), 3).Color(a.theme.Danger).PadSides(6, 12, 6, 12).Shrink(0)
 	}
-	indices := s.indices[filter]
+	indices := s.visible
 	if len(indices) == 0 {
 		if !s.loading && len(s.failed) == 0 {
 			a.gitEmpty(i18n.Shared(lang, "desktop.github.inbox.empty"))
@@ -162,31 +237,28 @@ func (a *App) drawGitHubInbox(p *project) {
 	ui.Part("inbox-list")
 	ui.List(&s.list, len(indices), func(row ui.ListRow) {
 		item := s.rows[indices[row.Index]]
-		pull := item.Kind == "pullRequest"
-		kind := i18n.Shared(lang, "desktop.github.inbox.issue")
-		if pull {
-			kind = i18n.Shared(lang, "desktop.github.inbox.pull")
-		}
-		row.Element.FillWidth().Height(pullRequestRowHeight).PadSides(5, 10, 5, 12).Items(ui.Center).Gap(6).Hover(ui.Look{}.Background(a.colors.Hover)).Children(func() {
-			status := item.reviewStatus()
-			githubInboxDot(status)
-			ui.Column().Grow(1).MinWidth(0).Gap(3).Children(func() {
-				weight := gfx.WeightRegular
-				if s.unread(item) {
-					weight = gfx.WeightBold
-				}
-				ui.Text(item.Title).Weight(weight).Ellipsis().MinWidth(0)
-				meta := kind + " #" + strconv.FormatUint(item.Number, 10) + " · " + githubRepositoryName(item.repo)
-				if status != "" {
-					meta = githubInboxLabel(lang, status) + " · " + meta
-				}
-				if item.Author.Login != "" {
-					meta += " · " + item.Author.Login
-				}
-				ui.Text(meta).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().MinWidth(0)
+		filtered := false
+		row.Element.FillWidth().Height(54).Hover(ui.Look{}.Background(a.colors.Hover)).Children(func() {
+			ui.Column().Fill().Children(func() {
+				ui.Row().FillWidth().Grow(1).PadX(12).Gap(8).Items(ui.Center).Children(func() {
+					icon := icons.CircleDot
+					if item.Kind == "pullRequest" {
+						icon = githubInboxPRIcon
+					}
+					ui.Icon(icon).Size(16, 16).Color(a.colors.Subtle).Shrink(0)
+					ui.Column().Grow(1).MinWidth(0).Gap(2).Children(func() {
+						weight := gfx.WeightRegular
+						if s.unread(item) {
+							weight = gfx.WeightBold
+						}
+						ui.Text(item.Title).Weight(weight).Ellipsis().MinWidth(0)
+						filtered = a.inboxMetadata(s, item, lang)
+					})
+				})
+				ui.Divider()
 			})
 		})
-		if row.Element.Clicked() {
+		if !filtered && row.Element.Clicked() {
 			ui.After(func() { a.openGitHubInboxRow(p, item) })
 		}
 	}).Scrollbars().FillWidth().Grow(1).MinHeight(0)

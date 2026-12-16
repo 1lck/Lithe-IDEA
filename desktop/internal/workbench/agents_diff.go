@@ -448,6 +448,11 @@ func (a *App) agentDiffUnifiedLine(line core.GitDiffLine, numberWidth, signWidth
 		})
 		return
 	}
+	a.drawUnifiedDiffLine(line, agentDiffNumber(line), numberWidth, signWidth)
+}
+
+func (a *App) drawUnifiedDiffLine(line core.GitDiffLine, label string, numberWidth, signWidth float32) {
+	t := a.agentTokens()
 	mark, fill, numFill, ink := " ", gfx.Color{}, gfx.Color{}, t.editorGutterText
 	switch line.LineType {
 	case "added":
@@ -457,12 +462,12 @@ func (a *App) agentDiffUnifiedLine(line core.GitDiffLine, numberWidth, signWidth
 	}
 	text := agentDiffCode(line.Content)
 	ui.Row().FillWidth().Height(agentDiffLineHeight).Background(fill).Items(ui.Stretch).Children(func() {
-		a.agentDiffNumberCell(agentDiffNumber(line), numberWidth, 6, numFill, ink, false)
+		a.agentDiffNumberCell(label, numberWidth, 6, numFill, ink, false)
 		ui.Row().Width(signWidth).Shrink(0).PadX(2).Justify(ui.Center).Items(ui.Start).Children(func() {
 			ui.Text(mark).FontSize(agentDiffLineSize).LineHeight(agentDiffLineHeight).Mono().Color(ink).Shrink(0)
 		})
 		width := ui.Canvas().TextWidthStyle(text, gfx.TextStyle{Size: agentDiffLineSize, Mono: true})
-		ui.Text(text).Width(width).PadX(8).FontSize(agentDiffLineSize).LineHeight(agentDiffLineHeight).Mono().Color(t.textPrimary).Shrink(0)
+		ui.Text(text).Width(width + 16).PadX(8).FontSize(agentDiffLineSize).LineHeight(agentDiffLineHeight).Mono().Color(t.textPrimary).Shrink(0)
 	})
 }
 

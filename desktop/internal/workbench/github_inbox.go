@@ -39,27 +39,38 @@ func (r githubInboxRow) reviewStatus() string {
 	}
 }
 
-var githubInboxFilters = []string{"reviewRequested", "reReviewRequested", "waitingForAuthor", "pullRequest", "issue", "all"}
+var githubInboxReviews = []string{"", "reviewRequested", "reReviewRequested", "waitingForAuthor", "updatedSinceReview", "reviewed", "draft", "unknown"}
+
+type githubInboxFilter struct {
+	kind, review, author, keyword   string
+	repo, label, assignee, reviewer string
+	mine                            bool
+}
 
 type githubInboxState struct {
-	pending       []core.GitHubRepo
-	filter        string
-	indices       map[string][]int
-	unreadCount   int
-	partial       []string
-	open, loading bool
-	cancel        context.CancelFunc
-	timer         *time.Timer
-	generation    int
-	rows          []githubInboxRow
-	failed        []string
-	seen          map[string]string
-	nextID        int
-	list          ui.ListState
+	pending                                             []core.GitHubRepo
+	filter                                              githubInboxFilter
+	keywordField                                        ui.Field
+	authors, repositories, labels, assignees, reviewers []string
+	filterOpen, searching, focusSearch                  bool
+	issues, pulls                                       int
+	visible                                             []int
+	indices                                             map[string][]int
+	unreadCount                                         int
+	partial                                             []string
+	open, loading                                       bool
+	cancel                                              context.CancelFunc
+	timer                                               *time.Timer
+	generation                                          int
+	rows                                                []githubInboxRow
+	failed                                              []string
+	seen                                                map[string]string
+	nextID                                              int
+	list                                                ui.ListState
 }
 
 func (s *githubInboxState) close() {
-	s.open = false
+	s.open, s.filterOpen, s.searching, s.focusSearch = false, false, false, false
 	s.stop()
 }
 
@@ -128,13 +139,16 @@ func (s *githubInboxState) apply(results []githubInboxResult) {
 		return strings.Compare(b.UpdatedAt, a.UpdatedAt)
 	})
 	// Build all filter views once per snapshot. Rendering only touches visible rows.
-	if s.filter == "" {
-		s.filter = "all"
-	}
+	var authors, repos, labels, assignees, reviewers inboxChoices
 	s.indices = make(map[string][]int)
 	s.unreadCount, s.partial = 0, nil
 	partial := make(map[string]bool)
 	for i, row := range s.rows {
+		authors.add(row.Author.Login)
+		repos.add(githubRepositoryName(row.repo))
+		labels.add(row.Labels...)
+		assignees.add(row.Assignees...)
+		reviewers.add(row.RequestedReviewers...)
 		s.indices["all"] = append(s.indices["all"], i)
 		s.indices[row.Kind] = append(s.indices[row.Kind], i)
 		if status := row.reviewStatus(); status != "" {
@@ -149,6 +163,40 @@ func (s *githubInboxState) apply(results []githubInboxResult) {
 				partial[name] = true
 				s.partial = append(s.partial, name)
 			}
+		}
+	}
+	s.authors, s.repositories, s.labels = authors.sorted(), repos.sorted(), labels.sorted()
+	s.assignees, s.reviewers = assignees.sorted(), reviewers.sorted()
+	s.rebuildFilters()
+}
+
+func (s *githubInboxState) setFilter(f githubInboxFilter) {
+	if f == s.filter {
+		return
+	}
+	if s.keywordField.Text() != f.keyword {
+		s.keywordField.SetText(f.keyword)
+	}
+	s.filter, s.list = f, ui.ListState{}
+	s.rebuildFilters()
+}
+
+// Tab counts reflect the other filters, while notification dots use the full snapshot.
+func (s *githubInboxState) rebuildFilters() {
+	f := s.filter
+	terms := inboxSearchTerms(f.keyword)
+	s.visible, s.issues, s.pulls = s.visible[:0], 0, 0
+	for i, row := range s.rows {
+		if !row.matches(f, terms) {
+			continue
+		}
+		if row.Kind == "issue" {
+			s.issues++
+		} else {
+			s.pulls++
+		}
+		if f.kind == "" || row.Kind == f.kind {
+			s.visible = append(s.visible, i)
 		}
 	}
 }

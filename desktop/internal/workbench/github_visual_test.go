@@ -71,12 +71,12 @@ func TestVisualGitHubToolWindow(t *testing.T) {
 				inbox.open = true
 				inbox.apply([]githubInboxResult{
 					{repo: *pr.repo, items: []githubapi.InboxItem{
-						{Kind: "pullRequest", Number: 7, Title: "Handle cancellation in the editor", ReviewStatus: "reReviewRequested"},
-						{Kind: "pullRequest", Number: 8, Title: "Restore the selected file", ReviewStatus: "waitingForAuthor"},
+						{Kind: "pullRequest", Number: 7, Author: githubapi.User{Login: "maya"}, Title: "Handle cancellation in the editor", ReviewStatus: "reReviewRequested", Viewer: "dev", RequestedReviewers: []string{"dev"}, Labels: []string{"fix"}},
+						{Kind: "pullRequest", Number: 8, Author: githubapi.User{Login: "alex"}, Title: "Restore the selected file", ReviewStatus: "waitingForAuthor"},
 					}},
 					{repo: core.GitHubRepo{Owner: "example", Name: "tools"}, items: []githubapi.InboxItem{
-						{Kind: "pullRequest", Number: 7, Title: "Refresh tool settings", ReviewStatus: "updatedSinceReview"},
-						{Kind: "issue", Number: 9, Title: "Tabs disappear on restart"},
+						{Kind: "pullRequest", Number: 7, Author: githubapi.User{Login: "sam"}, Title: "Refresh tool settings", ReviewStatus: "updatedSinceReview"},
+						{Kind: "issue", Number: 9, Author: githubapi.User{Login: "maya"}, Title: "Tabs disappear on restart", Labels: []string{"bug"}, Assignees: []string{"dev"}, Viewer: "dev"},
 					}},
 				})
 				pr.tab = pullRequestAgentReview
@@ -84,7 +84,43 @@ func TestVisualGitHubToolWindow(t *testing.T) {
 				pr.agentReview = newGitHubAgentReview(a.language())
 				pr.agentReview.followUp = true
 				capture("inbox-review", "desktop.github.agentReview.prompt")
+				first := h.pageHit("fixture/workspace Handle cancellation in the editor").Bounds
+				header := h.pageHit(i18n.Shared(a.language(), "desktop.github.inbox.read")).Bounds
+				search := i18n.Shared(a.language(), "desktop.github.inbox.search")
+				bar := h.pageHit(search).Bounds
+				if bar.Y-header.Y != 36 || first.Y-bar.Y-bar.Height/2 != 18.5 {
+					t.Fatalf("inbox bars: header=%+v search=%+v first=%+v", header, bar, first)
+				}
+				h.clickNamed(search)
+				h.typeText("is:pr author:maya review-requested:@me")
+				capture("inbox-search", "desktop.github.inbox.closeSearch")
+				if len(inbox.visible) != 1 || first != h.pageHit("fixture/workspace Handle cancellation in the editor").Bounds {
+					t.Fatalf("inline search moved rows or returned unexpected matches: %v", inbox.visible)
+				}
+				h.clickNamed(i18n.Shared(a.language(), "desktop.github.inbox.clear"))
+				h.clickNamed(i18n.Shared(a.language(), "desktop.github.inbox.filters"))
+				capture("inbox-popover", "desktop.github.inbox.reset")
+				h.clickNamed(i18n.Shared(a.language(), "desktop.github.inbox.author"))
+				capture("inbox-authors", "desktop.github.inbox.reset")
+				h.clickNamed("@maya")
+				h.clickNamed(i18n.SharedFormat(a.language(), "desktop.github.inbox.show", map[string]string{"count": "2"}))
+				h.clickNamed("Issues 1")
+				capture("inbox-filtered", "desktop.github.inbox.clear")
+				filtered := h.pageHit("example/tools Tabs disappear on restart").Bounds
+				t.Logf("first=%+v filtered=%+v", first, filtered)
+				if filtered.Y != first.Y || first.Width != 352 || filtered.Width != first.Width {
+					t.Fatal("inbox geometry changed")
+				}
+				if inbox.filter.author != "maya" || !h.shows("Tabs disappear on restart") || h.shows("Refresh tool settings") {
+					t.Fatal("filtered screenshot must show only Maya's issue")
+				}
+				h.clickNamed(i18n.Shared(a.language(), "desktop.github.inbox.clear"))
 				pr.resetReviewHistory()
+				issue := showFixtureIssue(h, pr)
+				issue.replyField.SetText("Thanks! I can reproduce this on **macOS**.")
+				capture("issue", "desktop.github.issue.send")
+				a.closePullRequestTab(a.project, issue)
+				a.selectPullRequestEditorTab(a.project, pr.id)
 				inbox.close()
 				pr.tab = pullRequestOverview
 				capture("overview", "desktop.github.tab.overview")
@@ -100,9 +136,13 @@ func TestVisualGitHubToolWindow(t *testing.T) {
 				patch := "@@ -40,4 +40,4 @@\n package workspace\n \n-func Value() int { return 1 }\n+func Value() int { return 2 }\n // A remote snapshot, independent of local files."
 				pr.files = []githubapi.PullRequestFile{{Path: "src/workspace.go", Status: "modified", Additions: 1, Deletions: 1, Patch: &patch}}
 				pr.filesLoaded = true
+				h.redraw()
+				h.await("expanded patch with line endings", func() bool { return h.shows("return 2 }") && h.shows("return 1 }") })
 				capture("files", "desktop.github.tab.files")
 				a.project.diffs.split = true
 				h.clickNamed("src/workspace.go")
+				capture("files-folded", "desktop.github.tab.files")
+				h.clickNamed(i18n.Shared(a.language(), "desktop.github.diff.open"))
 				h.await("remote diff and syntax grammar", func() bool {
 					return len(a.project.diffs.list) == 1 && a.project.diffs.list[0].after != nil && a.project.diffs.list[0].grammar != nil
 				})

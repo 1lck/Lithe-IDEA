@@ -4,12 +4,46 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/githubapi"
 )
+
+func TestGitHubInboxFilterFieldsRoundTrip(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	const body = `{"data":{"viewer":{"login":"me"},"repository":{
+		"pullRequests":{"nodes":[{"number":7,"title":"Editor","url":"p","updatedAt":"2026-12-02T00:00:00Z",
+			"headRefOid":"aaa","reviews":{"nodes":[]},
+			"labels":{"nodes":[{"name":"needs work"},{"name":"UI"}],"pageInfo":{"hasNextPage":true}},
+			"assignees":{"nodes":[{"login":"alice"}]},
+			"reviewRequests":{"nodes":[{"requestedReviewer":{"login":"ME"}},{"requestedReviewer":{}},{"requestedReviewer":{"login":"bob"}}]}}]},
+		"issues":{"nodes":[{"number":8,"title":"Crash","url":"i","updatedAt":"2026-12-01T00:00:00Z",
+			"labels":{"nodes":[{"name":"bug"}]},"assignees":{"nodes":[{"login":"me"},{"login":"sam"}]}}]}
+	}}}`
+	raw, err := core.NewClient().GitHubNormalizeResponse(ctx, "listRepositoryInbox", nil, 200, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := githubapi.DecodeRepositoryInbox(raw)
+	if err != nil || len(items) != 2 {
+		t.Fatalf("inbox: %v %s", err, raw)
+	}
+	pr, issue := items[0], items[1]
+	if pr.Kind != "pullRequest" || pr.Viewer != "me" || !pr.Partial || pr.ReviewStatus != "reviewRequested" ||
+		!slices.Equal(pr.Labels, []string{"needs work", "UI"}) || !slices.Equal(pr.Assignees, []string{"alice"}) ||
+		!slices.Equal(pr.RequestedReviewers, []string{"ME", "bob"}) {
+		t.Fatalf("PR filters: %+v", pr)
+	}
+	if issue.Kind != "issue" || issue.Viewer != "me" || issue.Partial ||
+		!slices.Equal(issue.Labels, []string{"bug"}) || !slices.Equal(issue.Assignees, []string{"me", "sam"}) ||
+		issue.RequestedReviewers == nil || len(issue.RequestedReviewers) != 0 {
+		t.Fatalf("issue filters: %+v", issue)
+	}
+}
 
 // Exercise the linked Rust planner and normalizer, not a mock of either side.
 func TestGitHubInboxReviewRoundTrip(t *testing.T) {
