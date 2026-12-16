@@ -71,9 +71,14 @@ func (a *App) vcsView(p *project, it item) {
 		}
 		a.drawVcsHeader(p, t)
 		ui.Divider()
+		showHistory := t.view.can(core.VcsCapabilityHistory) || (t.state.historyPath != "" && (len(t.view.capabilities) == 0 || t.view.can(core.VcsCapabilityFileHistory) || t.state.historyFailure != ""))
+		if t.view.tab == vcsTabConsole {
+			a.drawVcsConsole(p, t)
+			return
+		}
 		a.drawVcsToolbar(p, t)
 		ui.Divider()
-		if t.view.history && (t.view.can(core.VcsCapabilityHistory) || (t.state.historyPath != "" && (len(t.view.capabilities) == 0 || t.view.can(core.VcsCapabilityFileHistory) || t.state.historyFailure != ""))) {
+		if t.view.tab == vcsTabHistory && showHistory {
 			a.drawVcsHistory(p, t)
 		} else {
 			a.drawVcsChanges(p, t)
@@ -183,21 +188,31 @@ func (a *App) drawVcsHeader(p *project, t vcsTarget) {
 			ui.Text(head).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 		}
 		ui.Spacer()
-		if t.view.can(core.VcsCapabilityHistory) || (t.view.can(core.VcsCapabilityFileHistory) && t.state.historyPath != "") {
-			tab := "changes"
-			if t.view.history {
-				tab = "history"
-			}
-			ui.Part("vcs-tabs")
-			ui.Tabs(&tab, []string{"changes", "history"}, func(id string) string {
-				if id == "history" {
-					return i18n.Shared(lang, "native.history")
-				}
+		showHistory := t.view.can(core.VcsCapabilityHistory) || (t.view.can(core.VcsCapabilityFileHistory) && t.state.historyPath != "")
+		tabs := []vcsTab{vcsTabChanges}
+		if showHistory {
+			tabs = append(tabs, vcsTabHistory)
+		}
+		tabs = append(tabs, vcsTabConsole)
+		activeTab := t.view.tab
+		if activeTab == vcsTabHistory && !showHistory {
+			activeTab = vcsTabChanges
+		}
+		previousTab := activeTab
+		ui.Part("vcs-tabs")
+		ui.Tabs(&activeTab, tabs, func(tab vcsTab) string {
+			switch tab {
+			case vcsTabHistory:
+				return i18n.Shared(lang, "native.history")
+			case vcsTabConsole:
+				return i18n.Shared(lang, "git.console.title")
+			default:
 				return i18n.Shared(lang, "native.changes")
-			}).Shrink(0)
-			if history := tab == "history"; history != t.view.history {
-				ui.After(func() { t.view.history = history })
 			}
+		}).Shrink(0)
+		if activeTab != previousTab {
+			t.view.tab = activeTab
+			a.invalidator.Invalidate()
 		}
 	})
 }

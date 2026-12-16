@@ -175,7 +175,7 @@ type Capabilities map[string][]int
 //     without native mode cannot start (agents.noNativeMode).
 //   - VCS provider annotation, file history, file operations, metadata
 //     watching, authentication, history entry diffs, status in the project tree
-//     and the editor gutter, and lithe/vcs/execution console output.
+//     and the editor gutter.
 //
 // buildModelInputs, executionProviders, keymapImportProviders and packageTrust
 // are not declared: nothing here serves them, so plugins requiring them are

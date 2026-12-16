@@ -221,7 +221,7 @@ func TestVcsFileHistoryLoadsPaginatesAndClears(t *testing.T) {
 	}
 	h.popupClick(h.shared("desktop.files.showHistory"))
 	h.await("file history page 1", func() bool {
-		return view.history && state.historyLoaded && !state.historyLoading && len(state.history) == 1
+		return view.tab == vcsTabHistory && state.historyLoaded && !state.historyLoading && len(state.history) == 1
 	})
 	req := readVcsRawRequest(t, root, "fileHistory.json")
 	if req["path"] != "src/main.txt" {
@@ -275,7 +275,7 @@ func TestVcsFileHistoryOnlyWithoutRepoHistory(t *testing.T) {
 	h.rightClickNamed("src/main.txt")
 	h.popupClick(h.shared("desktop.files.showHistory"))
 	h.await("fileHistory-only page 1", func() bool {
-		return view.history && state.historyLoaded && !state.historyLoading && len(state.history) == 1
+		return view.tab == vcsTabHistory && state.historyLoaded && !state.historyLoading && len(state.history) == 1
 	})
 	h.clickNamed(h.shared("native.loadMore"))
 	h.await("fileHistory-only page 2", func() bool {
@@ -286,8 +286,8 @@ func TestVcsFileHistoryOnlyWithoutRepoHistory(t *testing.T) {
 	}
 	h.clickNamed(h.shared("desktop.vcs.closeFileHistory"))
 	h.settle()
-	if view.history || state.historyPath != "" {
-		t.Fatalf("expected Close to exit History tab, got history=%v path=%q", view.history, state.historyPath)
+	if view.tab == vcsTabHistory || state.historyPath != "" {
+		t.Fatalf("expected Close to exit History tab, got tab=%d path=%q", view.tab, state.historyPath)
 	}
 }
 
@@ -368,7 +368,7 @@ func TestVcsEditorAnnotateHoverJumpMenuAndModal(t *testing.T) {
 	// Primary click on line 0 (rev 6) opens provider History tab on page 2 and selects r6.
 	h.click(gfx.Point{X: blameX, Y: line0Y})
 	h.await("history jumped to r6", func() bool {
-		return view.history && !state.historyLoading && state.revision >= 0 && state.revision < len(state.history) && state.history[state.revision].Revision.ID == "6"
+		return view.tab == vcsTabHistory && !state.historyLoading && state.revision >= 0 && state.revision < len(state.history) && state.history[state.revision].Revision.ID == "6"
 	})
 
 	// Primary click on line 2 (uncommitted null) opens read-only VCS diff against baseContent.

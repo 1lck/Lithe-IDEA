@@ -173,6 +173,19 @@ func TestLogEventsMatchCatalog(t *testing.T) {
 		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.gutter.showDiff", "surface": surfaceButton}},
 		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.gutter.showDiff", "surface": surfaceContextMenu}},
 		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.gutter.toggle", "surface": surfaceContextMenu}},
+		{backgroundFailedLevel, backgroundFailedEvent, operationFailedFields("vcs_execution_decode", failure)},
+		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.console.wrap", "surface": surfaceButton}},
+		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.console.wrap", "surface": surfaceContextMenu}},
+		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.console.scrollToEnd", "surface": surfaceButton}},
+		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.console.clear", "surface": surfaceButton}},
+		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.console.clear", "surface": surfaceContextMenu}},
+		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.console.copyAll", "surface": surfaceButton}},
+		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.console.copySelection", "surface": surfaceShortcut}},
+		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.console.copySelection", "surface": surfaceContextMenu}},
+		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.console.copyLine", "surface": surfaceContextMenu}},
+		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.console.copyCommand", "surface": surfaceContextMenu}},
+		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.console.copyOutput", "surface": surfaceContextMenu}},
+		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.console.selectAll", "surface": surfaceContextMenu}},
 	}
 	events := make([]core.LogEvent, len(cases))
 	for i, c := range cases {
