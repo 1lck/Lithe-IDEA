@@ -67,7 +67,7 @@ test('a marketplace load is decided by the program, not by a finished tunnel', (
     const log = 'start app=0.8.33\ninfo something else\n';
     const entries = [entry('ok', now())];
     assert.equal(marketplaceOutcome({ log, entries }), null);
-    const ready = log + 'INFO event=plugin.marketplace.ready\n';
+    const ready = log + 'INFO event=plugins.marketplace.load.finished\n';
     const fallback = [entry('refused', now()), ...entries];
     assert.deepEqual(marketplaceOutcome({ log: ready, entries: fallback }), { loaded: fallback });
     assert.deepEqual(marketplaceOutcome({ log: ready, entries: [] }), { loaded: [] });

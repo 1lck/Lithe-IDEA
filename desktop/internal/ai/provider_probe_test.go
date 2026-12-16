@@ -17,9 +17,9 @@ func TestProviderProbeFetchModelsAndDetect(t *testing.T) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/models" && r.Header.Get("x-api-key") == "ant-key":
 			if r.URL.Query().Get("after_id") == "" {
-				fmt.Fprint(w, `{"data":[{"id":"claude-sonnet-4-5","display_name":"Claude Sonnet 4.5"}],"has_more":true,"last_id":"claude-sonnet-4-5"}`)
+				fmt.Fprint(w, `{"data":[{"type":"model","id":"claude-sonnet-4-5","display_name":"Claude Sonnet 4.5"}],"has_more":true,"last_id":"claude-sonnet-4-5"}`)
 			} else {
-				fmt.Fprint(w, `{"data":[{"id":"claude-opus-4-1","display_name":"Claude Opus 4.1"}],"has_more":false}`)
+				fmt.Fprint(w, `{"data":[{"type":"model","id":"claude-opus-4-1","display_name":"Claude Opus 4.1"}],"has_more":false}`)
 			}
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/responses":
 			if r.Header.Get("Authorization") != "Bearer resp-key" {
@@ -40,7 +40,8 @@ func TestProviderProbeFetchModelsAndDetect(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	// Paginated Anthropic model fetch joins both pages.
+	// Paginated Anthropic model fetch joins both pages. Core reads Anthropic's list only
+	// when its entries carry Anthropic's "type":"model", as the real API answers.
 	listed, err := FetchProviderModels(ctx, client, "anthropicMessages", srv.URL, "ant-key", false)
 	if err != nil {
 		t.Fatal(err)

@@ -5,9 +5,11 @@
 name: Cancel CI of closed pull requests
 
 on:
-  # pull_request_target receives a write token for fork pull requests as well.
-  # This workflow checks out no code and uses only pull request metadata.
-  pull_request_target:
+  # GitHub blocks pull_request_target on public repositories unless an Actions
+  # policy allows it, which turned every closure into a startup failure. A
+  # pull_request token can write only for branches of this repository, so fork
+  # pull requests are skipped rather than failing; their runs end on their own.
+  pull_request:
     types: [closed]
 
 permissions:
@@ -15,6 +17,7 @@ permissions:
 
 jobs:
   cancel:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:

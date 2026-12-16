@@ -89,6 +89,14 @@ test('closing a PR cancels paginated historical heads while preserving other wor
   assert.doesNotMatch(source, /head_sha=|actions\/checkout/);
 });
 
+test('the trigger runs on public repositories without an Actions policy exception', () => {
+  // GitHub rejects pull_request_target on public repositories at startup by default.
+  assert.doesNotMatch(source, /^\s*pull_request_target:/m);
+  assert.match(source, /^on:\n(?:\s*#.*\n)*  pull_request:\n    types: \[closed\]\n/m);
+  // Fork pull requests get a read-only token, so the job must skip them instead of failing.
+  assert.match(source, /^    if: github\.event\.pull_request\.head\.repo\.full_name == github\.repository\n/m);
+});
+
 test('a cancellation race is accepted only after the run completed', options, async (t) => {
   const result = await cleanup(t, [active(101)], { cancel: true, status: 'completed' });
   assert.equal(result.code, 0, result.stderr);

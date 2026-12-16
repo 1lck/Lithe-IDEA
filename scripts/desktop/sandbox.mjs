@@ -410,7 +410,7 @@ async function newUser(sandbox, report) {
 function marketplaceOutcome({ log, entries }) {
     const failed = log.split('\n').find((line) => MARKETPLACE_OPERATION.test(line) && line.includes('event=app.notification.operation_failed'));
     if (failed) return { failed };
-    return /(?:^|\s)event=plugin\.marketplace\.ready(?:\s|$)/.test(log) ? { loaded: entries } : null;
+    return /(?:^|\s)event=plugins\.marketplace\.load\.finished(?:\s|$)/.test(log) ? { loaded: entries } : null;
 }
 
 async function marketplace(sandbox, report, mode) {
