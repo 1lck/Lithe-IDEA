@@ -117,6 +117,12 @@ func pullRequestFixtureResponse(request core.GitHubRequest) (json.RawMessage, er
 	switch request.Operation {
 	case "getPullRequest":
 		return json.Marshal(fixtureMergeablePullRequest(request.PullNumber))
+	case "listRepositoryInbox":
+		return json.Marshal([]githubapi.InboxItem{
+			{Kind: "pullRequest", Number: 7, Title: "Restore editor tabs", Author: githubapi.User{Login: "maya"}, Viewer: "dev", RequestedReviewers: []string{"dev"}, ReviewStatus: "reviewRequested", Labels: []string{"fix"}},
+			{Kind: "issue", Number: 9, Title: "Editor loses focus", Author: githubapi.User{Login: "alice"}, Labels: []string{"bug"}},
+			{Kind: "pullRequest", Number: 8, Title: "Preview markdown", Author: githubapi.User{Login: "sam"}, ReviewStatus: "draft"},
+		})
 	case "listPullRequests":
 		return json.Marshal([]githubapi.PullRequest{fixtureMergeablePullRequest(7), fixtureMergeablePullRequest(8)})
 	case "mergePullRequest":
@@ -328,13 +334,13 @@ func TestGitHubToolWindowRestoredBeforeProjectStartsLoadingWithoutInput(t *testi
 	a.reduceChrome(core.SetChromeOpen(itemGitHub, true))
 	a.chrome.apply(defaultLayout())
 	a.loadChrome()
-	if !a.chrome.isOpen(catalogIndex[itemGitHub]) || a.pullRequests.open || len(client.requests("listPullRequests")) != 0 {
+	if !a.chrome.isOpen(catalogIndex[itemGitHub]) || a.pullRequests.open || len(client.requests("listRepositoryInbox")) != 0 {
 		t.Fatal("restoring a sidebar without a project started a repository read")
 	}
 	root := t.TempDir()
 	h.open(root)
 	h.await("restored GitHub sidebar repository and list", func() bool { return a.pullRequests.loaded })
-	if !a.pullRequests.open || a.pullRequests.repo == nil || a.pullRequests.repo.Owner != "fixture" || len(client.requests("listPullRequests")) != 1 {
+	if !a.pullRequests.open || a.pullRequests.repo == nil || a.pullRequests.repo.Owner != "fixture" || len(client.requests("listRepositoryInbox")) != 1 {
 		t.Fatal("restored sidebar waited for pointer input or did not use its project repository")
 	}
 	kernel.mu.Lock()
@@ -678,7 +684,7 @@ func TestPullRequestMergeMethodsBusyAndRefresh(t *testing.T) {
 			}
 			unblock()
 			h.await("post-merge list and detail", func() bool {
-				return !p.pullRequestTabs.list[0].mergePending && a.pullRequests.loaded && p.pullRequestTabs.list[0].detail != nil && len(client.requests("getPullRequest")) == 1 && len(client.requests("listPullRequests")) == 1
+				return !p.pullRequestTabs.list[0].mergePending && a.pullRequests.loaded && p.pullRequestTabs.list[0].detail != nil && len(client.requests("getPullRequest")) == 1 && len(client.requests("listRepositoryInbox")) == 1
 			})
 			h.settleChain()
 			calls := client.requests("mergePullRequest")
@@ -726,7 +732,7 @@ func TestPullRequestMergeFailureLogsAndKeepsDetail(t *testing.T) {
 			if pr.detail == nil || pr.detail.Number != 7 || pr.detailErr == "" || len(logger.ops(operationFailedEvent)) != 1 {
 				t.Fatalf("failed merge detail=%+v, error=%q, logs=%v", pr.detail, pr.detailErr, logger.ops(operationFailedEvent))
 			}
-			if len(client.requests("listPullRequests")) != 0 {
+			if len(client.requests("listRepositoryInbox")) != 0 {
 				t.Fatal("failed merge presented a completed refresh")
 			}
 		})
@@ -760,7 +766,7 @@ func TestPullRequestMergeCompletionPreservesOtherEditorTab(t *testing.T) {
 	h.await("second tab detail", func() bool { return second.detail != nil })
 	unblock()
 	h.await("merge completion", func() bool {
-		return !first.mergePending && first.detail != nil && len(client.requests("listPullRequests")) == 1
+		return !first.mergePending && first.detail != nil && len(client.requests("listRepositoryInbox")) == 1
 	})
 	h.settleChain()
 	if p.selectedPullRequestTab(p.docs.group) != second || second.detail.Number != 8 || len(client.requests("getPullRequest")) != 2 {
@@ -784,8 +790,12 @@ func TestPullRequestFilesLoadOnlyWhenRequestedAndFiltersReachCore(t *testing.T) 
 	for _, filter := range []string{"closed", "all", "open"} {
 		a.setPullRequestFilter(p, filter)
 		h.await("filtered list", func() bool { return a.pullRequests.loaded })
-		calls := client.requests("listPullRequests")
-		if calls[len(calls)-1].State != filter {
+		operation := "listPullRequests"
+		if filter == "open" {
+			operation = "listRepositoryInbox"
+		}
+		calls := client.requests(operation)
+		if len(calls) == 0 || calls[len(calls)-1].State != filter {
 			t.Fatalf("filter %q was not sent unchanged to Core", filter)
 		}
 	}
@@ -799,7 +809,7 @@ func TestGitHubToolWindowHideCancelsOnlySidebarReads(t *testing.T) {
 	var firstList sync.Once
 	client.respond = func(ctx context.Context, request core.GitHubRequest) (json.RawMessage, error) {
 		block := false
-		if request.Operation == "listPullRequests" {
+		if request.Operation == "listRepositoryInbox" {
 			firstList.Do(func() { block = true })
 		}
 		if block {
@@ -820,7 +830,7 @@ func TestGitHubToolWindowHideCancelsOnlySidebarReads(t *testing.T) {
 	waitPullRequestSignal(t, started, "list request start")
 	a.reduceChrome(core.SetChromeOpen(itemGitHub, false))
 	waitPullRequestSignal(t, canceled, "hidden list cancellation")
-	if a.pullRequests.open || a.pullRequests.items != nil || pr.detail == nil || pr.mergeConfirm == nil {
+	if a.pullRequests.open || a.pullRequests.items != nil || a.pullRequests.repositoryList.rows != nil || pr.detail == nil || pr.mergeConfirm == nil {
 		t.Fatal("hiding the sidebar discarded an independent PR tab or retained list data")
 	}
 	if !a.prCreate.open || a.prCreate.title.Text() != "Unsubmitted title" {
@@ -833,7 +843,7 @@ func TestGitHubToolWindowHideCancelsOnlySidebarReads(t *testing.T) {
 	a.openPullRequests(p)
 	h.await("reopened list", func() bool { return a.pullRequests.loaded })
 	h.settleChain()
-	if len(p.pullRequestTabs.list) != 1 || len(client.requests("listPullRequests")) != 2 || len(logger.ops(operationFailedEvent)) != 0 {
+	if len(p.pullRequestTabs.list) != 1 || len(client.requests("listRepositoryInbox")) != 2 || len(logger.ops(operationFailedEvent)) != 0 {
 		t.Fatal("reopening did not replace canceled sidebar data without duplicating a tab")
 	}
 }
@@ -848,7 +858,7 @@ func TestPullRequestListRendersDuplicateExternalNumbers(t *testing.T) {
 		}
 		return pullRequestFixtureResponse(request)
 	}
-	h.app.loadPullRequests(h.app.project)
+	h.app.setPullRequestFilter(h.app.project, "all")
 	h.await("duplicate-number PR list", func() bool { return h.app.pullRequests.loaded })
 	h.settleChain() // A dev-tag render panics if external values reuse a Viva row key.
 	h.pageHit("First external row")

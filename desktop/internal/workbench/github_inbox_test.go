@@ -14,6 +14,159 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
+func openDefaultGitHubRepository(t *testing.T, h *harness) *pullRequestClientStub {
+	t.Helper()
+	a := h.app
+	client := &pullRequestClientStub{respond: func(_ context.Context, req core.GitHubRequest) (json.RawMessage, error) {
+		return issueFixtureResponse(req)
+	}}
+	a.github.mu.Lock()
+	a.github.client, a.github.token = client, "fixture-token"
+	a.github.mu.Unlock()
+	h.clickNamed(a.text.Tools.GitHub)
+	h.await("default GitHub repository", func() bool { return a.pullRequests.loaded })
+	h.settleChain()
+	return client
+}
+
+func checkDefaultGitHubRepository(t *testing.T, h *harness, client *pullRequestClientStub) {
+	t.Helper()
+	a := h.app
+	if a.pullRequests.inbox.open || !h.showsControl(i18n.Shared(a.language(), "desktop.github.inbox.search")) ||
+		!h.showsControl(i18n.Shared(a.language(), "desktop.github.inbox.filters")) ||
+		!h.shows("Editor loses focus") || !h.shows("Restore editor tabs") {
+		t.Fatalf("default sidebar must show search, funnel, issue and PR without the bell; repository reads=%d, PR reads=%d", len(client.requests("listRepositoryInbox")), len(client.requests("listPullRequests")))
+	}
+}
+
+func TestGitHubDefaultRepositoryFilters(t *testing.T) {
+	h := newHarness(t, &pullRequestRepositoryKernel{testKernel: &testKernel{Client: core.NewClient()}})
+	h.open(t.TempDir())
+	client := openDefaultGitHubRepository(t, h)
+	checkDefaultGitHubRepository(t, h, client)
+	a := h.app
+	label := func(key string) string { return i18n.Shared(a.language(), "desktop.github.inbox."+key) }
+	h.pageHit(i18n.Shared(a.language(), "desktop.github.repository.add"))
+	h.pageHit(i18n.Shared(a.language(), "desktop.github.filter.label"))
+	h.clickNamed("Issues 1")
+	if !h.shows("Editor loses focus") || h.shows("Restore editor tabs") {
+		t.Fatal("Issues tab did not filter the default list")
+	}
+	h.clickNamed("PR 2")
+	h.clickNamed("@maya")
+	if h.shows("Preview markdown") || len(a.project.pullRequestTabs.list) != 0 {
+		t.Fatal("quick filter opened a detail or left another author visible")
+	}
+	h.clickNamed(label("clear"))
+	h.clickNamed(label("search"))
+	h.typeText("is:pr author:maya review-requested:@me")
+	h.settleChain()
+	if !h.shows("Restore editor tabs") || h.shows("Editor loses focus") || h.shows("Preview markdown") {
+		t.Fatal("structured search did not isolate the requested PR")
+	}
+	h.clickNamed("fixture/workspace Restore editor tabs")
+	h.await("repository PR detail", func() bool { return h.shows("Fixture change") })
+	h.clickNamed(label("closeSearch"))
+	h.clickNamed(label("filters"))
+	h.clickNamed(label("reset"))
+	h.clickNamed(label("author"))
+	h.clickNamed("@alice")
+	h.clickNamed(i18n.SharedFormat(a.language(), "desktop.github.inbox.show", map[string]string{"count": "1"}))
+	if h.shows("Restore editor tabs") || h.shows("Preview markdown") {
+		t.Fatal("advanced author filter did not isolate the issue")
+	}
+	h.clickNamed("fixture/workspace Editor loses focus")
+	h.await("repository issue detail", func() bool { return h.showsControl(i18n.Shared(a.language(), "desktop.github.issue.send")) })
+	reads := client.requests("listRepositoryInbox")
+	if len(reads) != 1 || reads[0].State != "open" || reads[0].Repository == nil || githubRepositoryName(*reads[0].Repository) != "fixture/workspace" ||
+		len(client.requests("listPullRequests")) != 0 || a.pullRequests.inbox.open || a.pullRequests.inbox.timer != nil {
+		t.Fatalf("unexpected repository reads or polling: %+v", reads)
+	}
+}
+
+func TestGitHubDefaultRepositoryAndBellAreIndependent(t *testing.T) {
+	h := newHarness(t, &pullRequestRepositoryKernel{testKernel: &testKernel{Client: core.NewClient()}})
+	h.open(t.TempDir())
+	client := openDefaultGitHubRepository(t, h)
+	a := h.app
+	pr := &a.pullRequests
+	defer pr.inbox.stop()
+	lang := a.language()
+	refresh := center(h.pageHit(i18n.Shared(lang, "desktop.github.refresh")).Bounds)
+	h.clickNamed("fixture/workspace Editor loses focus")
+	h.await("origin issue detail", func() bool { return len(client.requests("getIssue")) == 1 })
+	h.clickNamed("@maya")
+	h.clickNamed(i18n.Shared(lang, "desktop.github.repository.add"))
+	h.typeText("other/tools, team/library")
+	h.clickNamed(i18n.Shared(lang, "desktop.github.repository.confirm"))
+	h.await("newly registered repository", func() bool { return pr.repositoryForm == nil && pr.loaded })
+	h.settleChain()
+	reads := client.requests("listRepositoryInbox")
+	if len(reads) != 2 || githubRepositoryName(*reads[1].Repository) != "other/tools" || !h.showsControl("other/tools Editor loses focus") ||
+		!h.pageHit(i18n.Shared(lang, "desktop.github.newPullRequest")).Disabled {
+		t.Fatalf("registration must reset filters and read only the selected remote: %+v", reads)
+	}
+	h.clickNamed("Issues 1")
+	h.clickNamed("other/tools Editor loses focus")
+	h.await("remote issue detail", func() bool { return len(client.requests("getIssue")) == 2 })
+	h.click(refresh)
+	h.await("refresh selected repository", func() bool { return pr.loaded && len(client.requests("listRepositoryInbox")) == 3 })
+	if details := client.requests("getIssue"); len(details) != 3 || githubRepositoryName(*details[2].Repository) != "other/tools" {
+		t.Fatal("repository refresh should only reload the selected repository's issue")
+	}
+	h.clickNamed(i18n.Shared(lang, "desktop.github.inbox.title"))
+	h.await("cross-repository snapshot", func() bool { return pr.inbox.timer != nil })
+	h.settleChain()
+	h.pageHit("PR 4")
+	h.pageHit("team/library Restore editor tabs")
+	h.clickNamed("PR 4")
+	h.clickNamed(i18n.Shared(lang, "desktop.github.inbox.back"))
+	h.settleChain()
+	if pr.inbox.timer != nil || pr.inbox.open || !h.showsControl("other/tools Editor loses focus") || h.shows("Restore editor tabs") ||
+		h.showsControl("team/library Editor loses focus") || len(client.requests("listRepositoryInbox")) != 5 || len(client.requests("listPullRequests")) != 0 {
+		t.Fatal("returning from the bell changed the repository filter, leaked rows or triggered an extra read")
+	}
+}
+
+func TestGitHubRepositoryRefreshFailureAndLateResponse(t *testing.T) {
+	h := newHarness(t, &pullRequestRepositoryKernel{testKernel: &testKernel{Client: core.NewClient()}})
+	h.open(t.TempDir())
+	client := openDefaultGitHubRepository(t, h)
+	a, pr := h.app, &h.app.pullRequests
+	client.respond = func(context.Context, core.GitHubRequest) (json.RawMessage, error) {
+		return nil, errors.New("offline")
+	}
+	refresh := i18n.Shared(a.language(), "desktop.github.refresh")
+	h.clickNamed(refresh)
+	h.await("failed refresh", func() bool { return pr.loaded && len(pr.repositoryList.failed) == 1 })
+	h.settleChain()
+	if !h.shows("Editor loses focus") || !h.showsWrapped(i18n.SharedFormat(a.language(), "desktop.github.inbox.failed", map[string]string{"repositories": "fixture/workspace"})) {
+		t.Fatal("refresh failure must show the warning and retain the last good snapshot")
+	}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	defer close(release)
+	client.respond = func(ctx context.Context, req core.GitHubRequest) (json.RawMessage, error) {
+		if req.Repository.Owner == "fixture" {
+			close(started)
+			select {
+			case <-ctx.Done():
+			case <-release:
+			}
+			return json.RawMessage(`[{"kind":"issue","number":99,"title":"Late response"}]`), nil
+		}
+		return json.RawMessage(`[]`), nil
+	}
+	h.sendNamed(refresh)
+	waitPullRequestSignal(t, started, "pending refresh")
+	a.changeGitHubRepository(a.project, core.GitHubRepo{Owner: "other", Name: "empty"}, false)
+	h.await("empty repository snapshot", func() bool { return pr.loaded })
+	h.settleChain()
+	if h.shows("Late response") || h.shows("Editor loses focus") || len(pr.repositoryList.failed) != 0 || !h.showsWrapped(i18n.Shared(a.language(), "desktop.github.inbox.empty")) {
+		t.Fatal("old refresh or stale failure replaced the selected repository")
+	}
+}
+
 func TestGitHubInboxFilterClicks(t *testing.T) {
 	h, client := newPullRequestHarness(t)
 	a := h.app
