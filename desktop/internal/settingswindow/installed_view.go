@@ -374,7 +374,7 @@ func (w *window) installedSidebar(language i18n.Language, facts []PluginFacts) {
 		ui.Text(summary).FontSize(12).Weight(gfx.WeightMedium).Color(w.pal.muted).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
 		if len(updates) > 0 && w.ctrl.opts.InstallPlugin != nil {
 			label := i18n.SharedFormat(language, "desktop.marketplace.updateAll", map[string]string{"count": strconv.Itoa(len(updates))})
-			if ui.Button(label).Tooltip(i18n.Shared(language, "desktop.marketplace.updateAllHelp")).Outline().XSmall().Shrink(0).Clicked() {
+			if ui.Button(label).Tooltip(i18n.Shared(language, "desktop.marketplace.updateAllHelp")).Outline().XSmall().Shrink(0).Disabled(w.install != nil).Clicked() {
 				w.startMarketplaceUpdateAll(updates)
 			}
 		}
@@ -644,8 +644,8 @@ func (w *window) installedActions(language i18n.Language, fact PluginFacts) {
 	if opts.InstallPlugin != nil {
 		if entry, available := w.installedUpdate(fact); available {
 			label := i18n.SharedFormat(language, "native.updateTo.variant2", map[string]string{"arg1": offeredVersion(entry)})
-			if ui.Button(label).Primary().Small().Clicked() {
-				w.startMarketplaceInstall(entry)
+			if ui.Button(label).Primary().Small().Disabled(w.install != nil).Clicked() {
+				w.startMarketplaceUpdate(entry)
 			}
 		}
 	}

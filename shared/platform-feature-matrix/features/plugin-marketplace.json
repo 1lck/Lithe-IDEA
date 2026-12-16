@@ -4,8 +4,8 @@
   "group": "插件与主题",
   "capability": "浏览和搜索插件市场、管理仓库来源，审查权限后安装或批量更新，并查看下载进度和结果。",
   "owner": "Extensions",
-  "verification": "使用本地市场索引搜索并切换来源，下载合成包并审查权限后安装；核对断点续传、校验失败、取消、重试和批量更新结果，某一来源失败时其他来源仍可浏览。",
-  "notes": "市场索引与包均需通过宿主校验，来源和权限变化可能需要重新批准；本地包始终审查确认。网络读取失败可保留已加载列表，图标缓存放在用户缓存目录。列表与详情分隔条直接复用 Viva Page 键盘路由并约束最大宽度（#1821 第 5 项）。",
+  "verification": "使用本地市场索引搜索并切换来源，下载合成包并审查权限后安装；核对断点续传、校验失败、取消、重试和批量更新结果，某一来源失败时其他来源仍可浏览。从市场列表、详情或已安装页点击更新后，与已安装批准来源、权限和程序声明一致的新版在后台静默下载、校验并安装，不弹出下载确认、审查或进度窗口，切换其他设置页不取消更新；新增权限或程序声明变化时暂停并展示审查窗口等待授权，失败时显示错误并可重试。",
+  "notes": "市场索引与包均需通过宿主校验，来源和权限变化可能需要重新批准；本地包始终审查确认。网络读取失败可保留已加载列表，图标缓存放在用户缓存目录。同市场来源且权限与完整程序声明未变化的更新在后台静默安装，不阻塞其他设置页；新增权限或程序声明变化时仍须用户授权。列表与详情分隔条直接复用 Viva Page 键盘路由并约束最大宽度（#1821 第 5 项）。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -14,6 +14,7 @@
       "desktop/internal/settingswindow/marketplace_view_test.go",
       "desktop/internal/settingswindow/marketplace_sources.go",
       "desktop/internal/settingswindow/plugin_install.go",
+      "desktop/internal/settingswindow/plugin_update_background_test.go",
       "desktop/internal/settingswindow/plugin_update_all.go",
       "desktop/internal/marketplace/service.go",
       "desktop/internal/marketplace/archive_session.go"
@@ -27,6 +28,7 @@
       "desktop/internal/settingswindow/marketplace_view_test.go",
       "desktop/internal/settingswindow/marketplace_sources.go",
       "desktop/internal/settingswindow/plugin_install.go",
+      "desktop/internal/settingswindow/plugin_update_background_test.go",
       "desktop/internal/settingswindow/plugin_update_all.go",
       "desktop/internal/marketplace/service.go",
       "desktop/internal/marketplace/archive_session.go"
@@ -40,6 +42,7 @@
       "desktop/internal/settingswindow/marketplace_view_test.go",
       "desktop/internal/settingswindow/marketplace_sources.go",
       "desktop/internal/settingswindow/plugin_install.go",
+      "desktop/internal/settingswindow/plugin_update_background_test.go",
       "desktop/internal/settingswindow/plugin_update_all.go",
       "desktop/internal/marketplace/service.go",
       "desktop/internal/marketplace/archive_session.go"

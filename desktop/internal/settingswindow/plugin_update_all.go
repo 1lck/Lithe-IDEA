@@ -112,6 +112,7 @@ func (w *window) startNextUpdateAll() {
 	feedback := PluginInstallFeedback{
 		Context:                ctx,
 		ReuseInstalledApproval: true,
+		Batch:                  true,
 		Progress: func(progress marketplace.ArchiveProgress) {
 			step.progress.Store(&pluginInstallProgress{ArchiveProgress: progress})
 			w.inv.Invalidate()
