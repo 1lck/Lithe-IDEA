@@ -960,3 +960,161 @@ func TestPreCommitRunConfigurationSynchronousSaveErrorDoesNotHang(t *testing.T) 
 	}
 	hStage.clickNamed(hStage.shared("desktop.commitChecks.cancel"))
 }
+
+type preCommitPartialStageKernel struct {
+	*preCommitSemanticKernel
+	mu     sync.Mutex
+	staged [][]string
+}
+
+func (k *preCommitPartialStageKernel) GitStage(ctx context.Context, root string, paths []string) error {
+	k.mu.Lock()
+	k.staged = append(k.staged, append([]string(nil), paths...))
+	k.mu.Unlock()
+	return k.preCommitSemanticKernel.GitStage(ctx, root, paths)
+}
+
+func (k *preCommitPartialStageKernel) stageCalls() [][]string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	out := make([][]string, len(k.staged))
+	for i, call := range k.staged {
+		out[i] = append([]string(nil), call...)
+	}
+	return out
+}
+
+// TestPreCommitAutomationPartialSaveFailureRestagesCleanSavedFile verifies that when one modified
+// file saves cleanly and a subsequent file fails to save, the failed file is reported as
+// actionReasonStale (commitActionSave) while the already-saved file is still re-staged via GitStage
+// and lands in the index and subsequent commit.
+func TestPreCommitAutomationPartialSaveFailureRestagesCleanSavedFile(t *testing.T) {
+	dir := newTestRepository(t)
+	firstPath := filepath.Join(dir, "First.java")
+	secondPath := filepath.Join(dir, "Second.java")
+	if err := os.WriteFile(firstPath, []byte("first-old\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(secondPath, []byte("second-old\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "add", "First.java", "Second.java")
+
+	kernel := &preCommitPartialStageKernel{
+		preCommitSemanticKernel: newPreCommitSemanticKernel(),
+	}
+	h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
+	// Drive saves strictly through finishActionsPhase while documentWriter is overridden.
+	h.app.settings.DisableAutoSave = true
+	p := h.openCommit(dir)
+
+	h.app.openFile(p, firstPath)
+	h.app.openFile(p, secondPath)
+	h.await("both files open", func() bool {
+		return p.docs.byPath(firstPath) != nil && p.docs.byPath(secondPath) != nil
+	})
+	docFirst := p.docs.byPath(firstPath)
+	docSecond := p.docs.byPath(secondPath)
+	server := attachPreCommitLanguageServer(t, h, kernel, p, []*document{docFirst, docSecond}, map[string]bool{
+		featureFormatting: true,
+	})
+
+	secondDocPath := filepath.Clean(docSecond.path)
+	var realWriter func(string, []byte, []byte) error
+	h.app.post(func(a *App) {
+		realWriter = a.documentWriter
+		a.documentWriter = func(path string, data, expected []byte) error {
+			if filepath.Clean(path) == secondDocPath {
+				return os.ErrPermission
+			}
+			return realWriter(path, data, expected)
+		}
+		a.settings.SkipCommitMessageChecks = true
+		a.settings.CommitReformatCode = true
+		a.settings.CommitBlockReformat = false
+		p.commit.messageField.SetText("feat: partial save restages clean file")
+	})
+	h.settle()
+
+	h.sendNamed(h.app.text.Commit.Commit)
+
+	req0 := kernel.awaitRequest(t, h, 0)
+	if req0.Operation != pluginSemanticFormatting || req0.URI != docFirst.sync.uri {
+		t.Fatalf("step 0 request = %+v, want formatting on First.java (%s)", req0, docFirst.sync.uri)
+	}
+	firstEdits, _ := json.Marshal(map[string]any{
+		"edits": []core.PluginTextEdit{{
+			Range:   core.PluginDocumentRange{Start: core.PluginDocumentPosition{Line: 0, UTF16Column: 0}, End: core.PluginDocumentPosition{Line: 0, UTF16Column: 9}},
+			NewText: "first-formatted",
+		}},
+	})
+	deliverPreCommitSemanticEvent(h, server, "precommit-op-1", pluginMethodFormatting, firstEdits, nil)
+
+	req1 := kernel.awaitRequest(t, h, 1)
+	if req1.Operation != pluginSemanticFormatting || req1.URI != docSecond.sync.uri {
+		t.Fatalf("step 1 request = %+v, want formatting on Second.java (%s)", req1, docSecond.sync.uri)
+	}
+	secondEdits, _ := json.Marshal(map[string]any{
+		"edits": []core.PluginTextEdit{{
+			Range:   core.PluginDocumentRange{Start: core.PluginDocumentPosition{Line: 0, UTF16Column: 0}, End: core.PluginDocumentPosition{Line: 0, UTF16Column: 10}},
+			NewText: "second-formatted",
+		}},
+	})
+	deliverPreCommitSemanticEvent(h, server, "precommit-op-2", pluginMethodFormatting, secondEdits, nil)
+
+	h.awaitWithin(gitTimeout, "partial save modal settled", func() bool {
+		return !p.commit.checking && !p.commit.busy && p.commit.checks != nil
+	})
+	h.app.post(func(a *App) {
+		if realWriter != nil {
+			a.documentWriter = realWriter
+		}
+	})
+	h.settle()
+
+	if len(p.commit.checks.actions) != 1 {
+		t.Fatalf("checks.actions = %+v, want 1 save failure", p.commit.checks.actions)
+	}
+	gotAction := p.commit.checks.actions[0]
+	if gotAction.kind != commitActionSave || gotAction.path != docSecond.path || gotAction.name != "Second.java" || gotAction.reasonKind != actionReasonStale || gotAction.blocking {
+		t.Fatalf("save failure action = %+v, want commitActionSave/actionReasonStale non-blocking for Second.java (%s)", gotAction, docSecond.path)
+	}
+	if p.commit.checks.blocked() || h.pageHit(h.shared("desktop.commitChecks.commitAnyway")).Disabled {
+		t.Fatal("non-blocking save failure unexpectedly blocked Commit Anyway")
+	}
+	if _, ok := h.findPageHit("Second.java"); !ok {
+		t.Fatal("modal did not show clickable Second.java failure entry")
+	}
+	if !h.shows(h.shared("desktop.commitChecks.actionSave")) {
+		t.Fatalf("modal did not show %q; labels=%v", h.shared("desktop.commitChecks.actionSave"), h.driver.Snapshot().Labels)
+	}
+
+	staged := kernel.stageCalls()
+	if len(staged) != 1 || !slices.Equal(staged[0], []string{"First.java"}) {
+		t.Fatalf("GitStage calls = %+v, want [[First.java]]", staged)
+	}
+	if docFirst.dirty() {
+		t.Fatal("First.java remained dirty after saving")
+	}
+	if !docSecond.dirty() {
+		t.Fatal("Second.java lost dirty state after save failure")
+	}
+	if got := gitRun(t, dir, "show", ":First.java"); got != "first-formatted" {
+		t.Fatalf("index First.java = %q, want %q", got, "first-formatted")
+	}
+	if got := gitRun(t, dir, "show", ":Second.java"); got != "second-old" {
+		t.Fatalf("index Second.java = %q, want %q", got, "second-old")
+	}
+
+	h.sendNamed(h.shared("desktop.commitChecks.commitAnyway"))
+	h.awaitWithin(gitTimeout, "commit anyway finished after partial save failure", func() bool {
+		return p.commit.checks == nil && !p.commit.checking && !p.commit.busy &&
+			gitRun(t, dir, "log", "-1", "--format=%s") == "feat: partial save restages clean file"
+	})
+	if got := gitRun(t, dir, "show", "HEAD:First.java"); got != "first-formatted" {
+		t.Fatalf("committed HEAD:First.java = %q, want %q", got, "first-formatted")
+	}
+	if got := gitRun(t, dir, "show", "HEAD:Second.java"); got != "second-old" {
+		t.Fatalf("committed HEAD:Second.java = %q, want %q", got, "second-old")
+	}
+}
