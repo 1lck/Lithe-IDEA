@@ -168,6 +168,11 @@ func platformBackend() Backend { return keychainBackend{} }
 
 func platformLegacy() Legacy { return keychainLegacy{} }
 
+func (b keychainBackend) GetNoUI(service, account string) (string, error) {
+	b.noUI = true
+	return b.Get(service, account)
+}
+
 func (b keychainBackend) Get(service, account string) (string, error) {
 	cs, ca := C.CString(service), C.CString(account)
 	defer C.free(unsafe.Pointer(cs))

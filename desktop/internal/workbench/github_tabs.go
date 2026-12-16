@@ -12,7 +12,7 @@ import (
 )
 
 // PR tabs are ordinary Core editor members. Their response and view state lives
-// for this project session; only the independent sidebar's dock layout persists.
+// for this project session, independent of the sidebar's repository selection.
 const pullRequestMemberPrefix = "github-pr:"
 
 type pullRequestTabSet struct {
@@ -56,7 +56,7 @@ func (p *project) selectedPullRequestTab(group string) *pullRequestTab {
 func (a *App) openPullRequestTab(p *project, root string, repo core.GitHubRepo, number uint64) {
 	set := &p.pullRequestTabs
 	for _, tab := range set.list {
-		if tab.root == root && tab.repo != nil && *tab.repo == repo && tab.selected == number {
+		if tab.root == root && tab.repo != nil && sameGitHubRepository(*tab.repo, repo) && tab.selected == number {
 			if !tab.open {
 				// A submitted merge outlives closing its tab. Reopening that PR reuses
 				// the busy state, so closing cannot enable a duplicate submission.
@@ -93,7 +93,7 @@ func (a *App) selectPullRequestEditorTab(p *project, id int) {
 	a.updatePullRequestVisibility(p)
 	if tab := p.pullRequestTabs.find(id); tab != nil {
 		sidebar := &a.pullRequests
-		if sidebar.owner == p && sidebar.root == tab.root && sidebar.repo != nil && *sidebar.repo == *tab.repo {
+		if sidebar.owner == p && sidebar.root == tab.root && sidebar.repo != nil && sameGitHubRepository(*sidebar.repo, *tab.repo) {
 			sidebar.selected, sidebar.listSelectionPending = tab.selected, true
 		}
 	}
@@ -116,6 +116,7 @@ func (a *App) closePullRequestTab(p *project, tab *pullRequestTab) {
 // dispose releases all tab-owned responses, text layouts and reads. An already
 // submitted write still belongs to the project's bounded background context.
 func (pr *pullRequestTab) dispose() {
+	pr.resetReviewHistory()
 	pr.closeMarkdown()
 	pr.replyMarkdown.preview.close()
 	for _, cancel := range []context.CancelFunc{pr.detailCancel, pr.checkCancel, pr.refreshCancel, pr.filesCancel, pr.diffCancel} {
@@ -149,6 +150,7 @@ func (a *App) updatePullRequestVisibility(p *project) {
 			}
 			continue
 		}
+		tab.resetReviewHistory()
 		tab.mergeConfirm = nil
 		if tab.checkCancel != nil {
 			tab.checkCancel()
@@ -174,5 +176,5 @@ func (a *App) pullRequestEditorTitle(tab *pullRequestTab) string {
 	if tab.detail != nil {
 		title = tab.detail.Title
 	}
-	return i18n.SharedFormat(a.language(), "desktop.github.editorTab.title", map[string]string{"number": strconv.FormatUint(tab.selected, 10), "title": title})
+	return i18n.SharedFormat(a.language(), "desktop.github.editorTab.title", map[string]string{"number": strconv.FormatUint(tab.selected, 10), "repository": githubRepositoryName(*tab.repo), "title": title})
 }

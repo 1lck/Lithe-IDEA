@@ -247,6 +247,70 @@ func TestSecondTabSharesGitHubAccountWithoutReloadingCredentials(t *testing.T) {
 	}
 }
 
+type lockedGitHubBackend struct {
+	memoryCredentialBackend
+	silentReads, interactiveReads int
+}
+
+func (b *lockedGitHubBackend) GetNoUI(string, string) (string, error) {
+	b.silentReads++
+	return "", errors.New("interaction required")
+}
+
+func (b *lockedGitHubBackend) Get(service, account string) (string, error) {
+	b.interactiveReads++
+	return b.memoryCredentialBackend.Get(service, account)
+}
+
+func TestGitHubRestoreOncePerWindow(t *testing.T) {
+	backend := &lockedGitHubBackend{}
+	h, _, _ := newGitHubCredentialHarness(t, &testKernel{Client: core.NewClient()}, backend)
+	h.app.loadGitHubAccount()
+	h.app.loadGitHubAccount()
+	h.settle()
+	settings := h.app.githubSettings()
+	if settings.Snapshot().Connected || h.app.githubToken() != "" {
+		t.Fatal("locked credential connected the account")
+	}
+	settings.Snapshot()
+	h.app.loadGitHubAccount()
+	h.settle()
+	h.app.signOutGitHub()
+	h.settle()
+	h.app.loadGitHubAccount()
+	h.settle()
+	if backend.silentReads != 1 || backend.interactiveReads != 0 {
+		t.Fatalf("silent reads = %d, interactive reads = %d; want 1, 0", backend.silentReads, backend.interactiveReads)
+	}
+}
+
+func TestGitHubRestoreRefreshesOpenPullRequests(t *testing.T) {
+	backend := &memoryCredentialBackend{}
+	if err := backend.Set(credentials.Service(githubCredentialPlugin), githubCredentialKey, "fixture-token"); err != nil {
+		t.Fatal(err)
+	}
+	kernel := &pullRequestRepositoryKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	h, root, _ := newGitHubCredentialHarness(t, kernel, backend)
+	a := h.app
+	client := &pullRequestClientStub{respond: func(_ context.Context, req core.GitHubRequest) (json.RawMessage, error) {
+		if req.Operation == "currentUser" {
+			return json.RawMessage(`{"login":"octocat"}`), nil
+		}
+		return pullRequestFixtureResponse(req)
+	}}
+	a.github.mu.Lock()
+	a.github.client = client
+	a.github.mu.Unlock()
+	h.open(root)
+	a.openPullRequests(a.project)
+	h.await("signed-out PR panel", func() bool { return a.pullRequests.loaded && a.pullRequests.err != "" })
+	a.loadGitHubAccount()
+	h.await("restored PR list", func() bool { return len(a.pullRequests.items) != 0 })
+	if a.pullRequests.err != "" || len(client.requests("listPullRequests")) != 1 {
+		t.Fatal("expected one successful PR list request after account restoration")
+	}
+}
+
 type countingCredentialBackend struct {
 	credentials.Backend
 	mu       sync.Mutex
@@ -583,8 +647,12 @@ func TestGitHubDeviceSignInLifecycleStoresTokenValidatesAndRestores(t *testing.T
 		},
 	}
 
-	backend := &memoryCredentialBackend{}
-	h, _, _ := newGitHubCredentialHarness(t, &testKernel{Client: core.NewClient()}, backend)
+	// A denied silent startup read must not prevent a user-initiated save.
+	locked := &lockedGitHubBackend{}
+	backend := &locked.memoryCredentialBackend
+	h, _, _ := newGitHubCredentialHarness(t, &testKernel{Client: core.NewClient()}, locked)
+	h.app.loadGitHubAccount()
+	h.settle()
 	t.Cleanup(func() {
 		for _, ch := range []chan struct{}{startRelease, awaitRelease, doRelease} {
 			select {
