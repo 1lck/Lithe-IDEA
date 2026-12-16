@@ -465,7 +465,7 @@ func (w *window) body() {
 			EllipsisTooltipOn(ui.TooltipRight).Children(func() {
 			w.sidebarPanel()
 		})
-		ui.Splitter(&w.sideSplit).Mins(sidebarMin, tableMinWidth)
+		ui.Splitter(&w.sideSplit).Mins(sidebarMin, tableMinWidth).Label(w.text.Panel.Resize)
 		ui.Column().Grow(1).Shrink(1).FillHeight().MinWidth(0).Children(func() {
 			ui.Stack().FillWidth().Height(w.split.Pos).Shrink(0).Clip().Children(func() {
 				w.tablePanel()
@@ -482,7 +482,7 @@ func (w *window) body() {
 					w.newLogs()
 				}
 			})
-			ui.Splitter(&w.split).Mins(tableMin, detailsMin)
+			ui.Splitter(&w.split).Mins(tableMin, detailsMin).Label(w.text.Panel.Resize)
 			ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Background(w.pal.bg2).Clip().Children(func() {
 				w.detailsPanel()
 			})

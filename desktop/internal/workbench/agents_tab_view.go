@@ -399,7 +399,7 @@ func (a *App) agentShellDockedInspector(p *project, conversation *agentConversat
 		ui.Part("main")
 		ui.Container().Grow(1).Shrink(1).MinWidth(agentCenterMinWidth).FillHeight().Children(main)
 		ui.Part("inspector-split")
-		ui.Splitter(&in.split).Mins(agentCenterMinWidth, agentInspectorMinWidth).Label(a.text.Panel.Resize)
+		ui.Splitter(&in.split).Mins(agentCenterMinWidth, agentInspectorMinWidth).Maxs(0, agentInspectorMaxWidth).Label(a.text.Panel.Resize)
 		ui.Part("inspector")
 		a.agentShellInspectorPanel(p, conversation, width, true)
 	})
