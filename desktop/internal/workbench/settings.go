@@ -288,6 +288,10 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		SetFonts: func(fonts []fontprefs.Font) {
 			a.post(func(a *App) { a.setFonts(fonts) })
 		},
+		SetInterfaceWeight: func(weight fontprefs.Weight) {
+			a.post(func(a *App) { a.setInterfaceWeight(weight) })
+		},
+		InterfaceWeightSupported: interfaceWeightSupported,
 		// The Fonts page lists the installed fixed-pitch families; reading them is slow, so
 		// the page asks for them off its window thread.
 		MonospaceFamilies: app.MonospaceFamilies,
@@ -649,6 +653,7 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 			ConsoleEncoding:          a.settings.ConsoleEncoding,
 			SteppingFilters:          maps.Clone(a.settings.DebugSteppingFilters),
 			Fonts:                    fontprefs.Normalize(a.settings.Fonts),
+			InterfaceWeight:          fontprefs.ClampWeight(a.settings.InterfaceWeight),
 			Keymap:                   maps.Clone(a.settings.Keymap),
 			EditorPreferences:        a.editorPreferences, EditorStoredPreferences: a.settings.EditorPreferences, KeymapSchemes: a.settings.KeymapSchemes,
 			Network:           a.settings.Network,

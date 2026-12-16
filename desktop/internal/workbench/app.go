@@ -598,6 +598,9 @@ type settings struct {
 	// Fonts are the fonts of the editor, the terminal and the run output (fonts.go); none
 	// is fontprefs.Default.
 	Fonts []fontprefs.Font `json:"fonts,omitempty"`
+	// InterfaceWeight is the weight of interface text where the platform lets the engine
+	// choose one; empty is regular.
+	InterfaceWeight fontprefs.Weight `json:"interfaceWeight,omitempty"`
 	// Keymap is the user's changes to the keys of the shortcut catalog (shortcuts.Catalog),
 	// by action ID; none keeps every default.
 	Keymap shortcuts.Overrides `json:"keymap,omitempty"`
@@ -1289,7 +1292,7 @@ func New(options Options) *App {
 	a.gitConsole.RecordQueries(a.settings.GitConsole.QueryCategories())
 	a.loadEditorEssentials()
 	a.initRecovery()
-	bundledInterfaceFamily()
+	applyInterfaceFont(a.settings.InterfaceWeight)
 	a.applyFonts()
 	a.searchView.delay = -1
 	a.everywhereView.delay = -1

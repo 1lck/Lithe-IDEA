@@ -247,3 +247,78 @@ func TestFontsRevertDropsTheUnsavedLook(t *testing.T) {
 		t.Fatalf("with no place checked the page handed %+v to the owner", changed)
 	}
 }
+
+func TestFontWeightDraftSavesFixedPitchAndInterface(t *testing.T) {
+	var savedFonts [][]fontprefs.Font
+	var savedWeights []fontprefs.Weight
+	w := newWindow(NewController(Options{
+		SetFonts:           func(fonts []fontprefs.Font) { savedFonts = append(savedFonts, fonts) },
+		SetInterfaceWeight: func(weight fontprefs.Weight) { savedWeights = append(savedWeights, weight) },
+		MonospaceFamilies:  nil,
+	}), Values{InterfaceWeight: fontprefs.WeightRegular})
+	w.sess.page = pageFonts
+	d := openWindow(t, w, func(config *app.Config) { config.Height = fontsTall })
+	words := w.fontWords()
+	weightLabel := i18n.Shared(words.language, "desktop.settings.fontsWeight")
+	interfaceLabel := i18n.Shared(words.language, "desktop.settings.fontsInterfaceWeight")
+	regular, semibold, bold := words.weight(fontprefs.WeightRegular), words.weight(fontprefs.WeightSemibold), words.weight(fontprefs.WeightBold)
+	if hit := d.hit(weightLabel); hit.Role != gfx.RoleCombobox || hit.Value != regular {
+		t.Fatalf("fixed-pitch weight control = %+v, want a combobox showing %q", hit, regular)
+	}
+	if hit := d.hit(interfaceLabel); hit.Role != gfx.RoleCombobox || hit.Value != regular {
+		t.Fatalf("interface weight control = %+v, want a combobox showing %q", hit, regular)
+	}
+	if len(savedFonts)+len(savedWeights) != 0 {
+		t.Fatal("opening the page wrote a font weight")
+	}
+
+	d.click(weightLabel)
+	d.click(semibold)
+	d.click(interfaceLabel)
+	d.click(bold)
+	if len(savedFonts)+len(savedWeights) != 0 {
+		t.Fatal("choosing weights wrote before Save")
+	}
+	if !d.text(words.weightEffective(fontprefs.WeightRegular)) {
+		t.Fatal("the unsaved interface weight was shown as applied")
+	}
+	d.click(i18n.Shared(words.language, "ui.save"))
+	if len(savedFonts) != 1 || len(savedWeights) != 1 {
+		t.Fatalf("Save wrote %d font lists and %d interface weights, want one of each", len(savedFonts), len(savedWeights))
+	}
+	if got := savedFonts[0][0].Weight; got != fontprefs.WeightSemibold {
+		t.Fatalf("saved fixed-pitch weight = %q, want semibold", got)
+	}
+	if got := savedWeights[0]; got != fontprefs.WeightBold {
+		t.Fatalf("saved interface weight = %q, want bold", got)
+	}
+	fontsRepaint(d)
+	if !d.text(words.weightEffective(fontprefs.WeightBold)) {
+		t.Fatal("the saved interface weight was not shown")
+	}
+	d.click(w.text.Settings.RestoreDefaults)
+	if len(savedWeights) != 2 || savedWeights[1] != fontprefs.WeightRegular {
+		t.Fatalf("interface weights after restoring defaults = %v, want bold then regular", savedWeights)
+	}
+}
+
+func TestFontWeightInterfaceUnavailableStatesSystemWeight(t *testing.T) {
+	var saved []fontprefs.Weight
+	w := newWindow(NewController(Options{
+		SetInterfaceWeight:       func(weight fontprefs.Weight) { saved = append(saved, weight) },
+		InterfaceWeightSupported: func() bool { return false },
+	}), Values{InterfaceWeight: fontprefs.WeightBold})
+	w.sess.page = pageFonts
+	d := openWindow(t, w, func(config *app.Config) { config.Height = fontsTall })
+	words := w.fontWords()
+	interfaceLabel := i18n.Shared(words.language, "desktop.settings.fontsInterfaceWeight")
+	if hit := d.hit(interfaceLabel); hit.Role != gfx.RoleCombobox || !hit.Disabled || hit.Value != words.weight(fontprefs.WeightRegular) {
+		t.Fatalf("unsupported interface weight control = %+v, want a disabled combobox showing regular", hit)
+	}
+	if !d.text(words.weightSystem(fontprefs.WeightRegular)) {
+		t.Fatal("the unsupported row does not state the system weight")
+	}
+	if len(saved) != 0 {
+		t.Fatalf("opening unsupported interface weight wrote %v", saved)
+	}
+}

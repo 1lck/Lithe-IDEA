@@ -479,3 +479,21 @@ func TestLigaturesFollowTheFont(t *testing.T) {
 		t.Errorf("turning ligatures on prepared %d rows again, want all %d", got, want)
 	}
 }
+
+func TestFontWeightReachesTheTerminalText(t *testing.T) {
+	rig := newFontRig(t)
+	rig.print("weight")
+	for _, weight := range []float32{gfx.WeightSemibold, gfx.WeightRegular} {
+		rig.view.SetFont(Font{Size: 13, LineSpacing: 1, Ligatures: true, Weight: weight})
+		rig.paint()
+		label := labelOf(t, rig.canvas, "weight")
+		runs := rig.canvas.TextRuns(label)
+		if label.Style.Weight != weight || len(runs) == 0 || runs[0].Weight != weight {
+			t.Fatalf("terminal style weight %v, runs %+v, want weight %v", label.Style.Weight, runs, weight)
+		}
+	}
+	rig.view.SetFont(Font{Weight: float32(math.NaN())})
+	if got := rig.view.font.Weight; got != gfx.WeightRegular {
+		t.Fatalf("font weight after NaN = %v, want regular", got)
+	}
+}

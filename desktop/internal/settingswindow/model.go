@@ -513,6 +513,7 @@ func sanitize(v Values) Values {
 		v.EditorTabOverflow = ""
 	}
 	v.Fonts = fontprefs.Normalize(v.Fonts)
+	v.InterfaceWeight = fontprefs.ClampWeight(v.InterfaceWeight)
 	return v
 }
 

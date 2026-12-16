@@ -36,6 +36,22 @@ const (
 // sorted in.
 var Scopes = []Scope{Editor, Terminal, Output}
 
+// Weight is the stroke weight of a font: one of the faces a family ships, or the regular
+// face when a font names none.
+type Weight string
+
+// The weights a font can choose. WeightRegular is the zero value, so a font stored before
+// weights existed keeps drawing in the regular face.
+const (
+	WeightRegular  Weight = ""
+	WeightMedium   Weight = "medium"
+	WeightSemibold Weight = "semibold"
+	WeightBold     Weight = "bold"
+)
+
+// Weights lists the weights the settings window offers, lightest first.
+var Weights = []Weight{WeightRegular, WeightMedium, WeightSemibold, WeightBold}
+
 // The ranges of a font's size and line spacing.
 const (
 	// DefaultSize is the size, in points, of a font that names none.
@@ -51,11 +67,13 @@ const (
 )
 
 // Font is one font of the list and the scopes it applies to. A zero field is the default:
-// an empty Family is the system's fixed-pitch font, a zero Size is DefaultSize and a zero
-// LineSpacing is automatic, which is AutoLineSpacing of each scope.
+// an empty Family is the system's fixed-pitch font, a zero Size is DefaultSize, a zero
+// LineSpacing is automatic, which is AutoLineSpacing of each scope, and a zero Weight is
+// WeightRegular.
 type Font struct {
 	Family      string  `json:"family,omitempty"`
 	Size        float32 `json:"size,omitempty"`
+	Weight      Weight  `json:"weight,omitempty"`
 	LineSpacing float32 `json:"lineSpacing,omitempty"`
 	Ligatures   bool    `json:"ligatures,omitempty"`
 	Scopes      []Scope `json:"scopes"`
@@ -67,6 +85,8 @@ type Resolved struct {
 	Family string
 	// Size is the size in points.
 	Size float32
+	// Weight is the face of the family the text is drawn in.
+	Weight Weight
 	// LineSpacing is the height of a line as a multiple of the height of a character cell,
 	// and Auto says it is the scope's automatic spacing rather than one the user set.
 	LineSpacing float32
@@ -114,6 +134,29 @@ func ClampSize(size float32) float32 {
 	return min(max(float32(math.Round(float64(size))), MinSize), MaxSize)
 }
 
+// ClampWeight returns weight when it is one of Weights and WeightRegular for anything else.
+func ClampWeight(weight Weight) Weight {
+	if slices.Contains(Weights, weight) {
+		return weight
+	}
+	return WeightRegular
+}
+
+// Value is the Viva gfx.TextStyle.Weight of weight: regular 0, medium 0.15, semibold 0.23
+// and bold 0.40, the weights Viva maps to a family's faces on every platform.
+func (weight Weight) Value() float32 {
+	switch weight {
+	case WeightMedium:
+		return 0.15
+	case WeightSemibold:
+		return 0.23
+	case WeightBold:
+		return 0.40
+	default:
+		return 0
+	}
+}
+
 // ClampLineSpacing keeps a line spacing that is not automatic within MinLineSpacing and
 // MaxLineSpacing, rounded to a step. Zero or less, or not a number, is automatic and stays
 // zero.
@@ -149,6 +192,7 @@ func Normalize(fonts []Font) []Font {
 		out = append(out, Font{
 			Family:      strings.TrimSpace(font.Family),
 			Size:        ClampSize(font.Size),
+			Weight:      ClampWeight(font.Weight),
 			LineSpacing: ClampLineSpacing(font.LineSpacing),
 			Ligatures:   font.Ligatures,
 			Scopes:      scopes,
@@ -176,7 +220,7 @@ func For(fonts []Font, scope Scope) Resolved {
 			break
 		}
 	}
-	resolved := Resolved{Family: font.Family, Size: font.Size, LineSpacing: font.LineSpacing, Ligatures: font.Ligatures}
+	resolved := Resolved{Family: font.Family, Size: font.Size, Weight: font.Weight, LineSpacing: font.LineSpacing, Ligatures: font.Ligatures}
 	if resolved.LineSpacing == 0 {
 		resolved.LineSpacing, resolved.Auto = AutoLineSpacing(scope), true
 	}
@@ -219,7 +263,7 @@ func Assign(fonts []Font, scopes []Scope, font Font) []Font {
 // line spacing is the same automatic spacing in both, even though it resolves differently in
 // each scope.
 func SameLook(a, b Font) bool {
-	return a.Family == b.Family && a.Size == b.Size && a.LineSpacing == b.LineSpacing && a.Ligatures == b.Ligatures
+	return a.Family == b.Family && a.Size == b.Size && a.Weight == b.Weight && a.LineSpacing == b.LineSpacing && a.Ligatures == b.Ligatures
 }
 
 // Equal says whether a and b mean the same list.

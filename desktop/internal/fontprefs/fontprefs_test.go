@@ -120,3 +120,43 @@ func TestFontsRoundTripThroughJSON(t *testing.T) {
 		t.Fatalf("round trip = %+v, want %+v (json %s)", back, fonts, data)
 	}
 }
+
+// TestFontWeightIsClampedResolvedAndPartOfTheLook covers the font weight: an unknown weight
+// is the regular face, every known weight survives normalization and For, and two fonts
+// whose weights differ are different looks that do not join.
+func TestFontWeightIsClampedResolvedAndPartOfTheLook(t *testing.T) {
+	if got := ClampWeight(Weight("black")); got != WeightRegular {
+		t.Fatalf("ClampWeight(black) = %q, want regular", got)
+	}
+	for weight, value := range map[Weight]float32{
+		WeightRegular:  0,
+		WeightMedium:   0.15,
+		WeightSemibold: 0.23,
+		WeightBold:     0.40,
+	} {
+		if got := ClampWeight(weight); got != weight {
+			t.Errorf("ClampWeight(%q) = %q", weight, got)
+		}
+		if got := weight.Value(); got != value {
+			t.Errorf("%q.Value() = %v, want %v", weight, got, value)
+		}
+	}
+	fonts := Normalize([]Font{
+		{Family: "Menlo", Weight: "black", Scopes: []Scope{Editor}},
+		{Family: "Menlo", Weight: WeightSemibold, Scopes: []Scope{Terminal}},
+		{Family: "Menlo", Weight: WeightSemibold, Scopes: []Scope{Output}},
+	})
+	if len(fonts) != 3 || fonts[0].Weight != WeightRegular || fonts[1].Weight != WeightSemibold || fonts[2].Weight != WeightSemibold {
+		t.Fatalf("normalized weights = %+v, want regular and then semibold", fonts)
+	}
+	if got := For([]Font{{Weight: WeightBold, Scopes: Scopes}}, Editor).Weight; got != WeightBold {
+		t.Fatalf("For(editor).Weight = %q, want bold", got)
+	}
+	if SameLook(Font{Weight: WeightBold}, Font{}) {
+		t.Fatal("regular and bold compare as the same look")
+	}
+	joined := Assign([]Font{{Weight: WeightBold, Scopes: Scopes}}, []Scope{Terminal}, Font{Weight: WeightMedium})
+	if len(joined) != 2 {
+		t.Fatalf("Assign with another weight joined the fonts: %+v", joined)
+	}
+}

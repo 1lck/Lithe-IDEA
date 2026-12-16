@@ -18,6 +18,9 @@ type Font struct {
 	Face gfx.MonoFace
 	// Size is the size in points; zero or less is 13.
 	Size float32
+	// Weight is the Viva TextStyle weight the text is drawn in; zero or less, or not a number,
+	// is regular.
+	Weight float32
 	// LineSpacing is the height of a line as a multiple of the character cell's height; zero or
 	// less is 1.4.
 	LineSpacing float32
@@ -36,6 +39,9 @@ func DefaultFont() Font {
 func (f Font) normalized() Font {
 	if !(f.Size > 0) {
 		f.Size = defaultFontSize
+	}
+	if !(f.Weight > 0) || f.Weight > gfx.WeightBold {
+		f.Weight = gfx.WeightRegular
 	}
 	if !(f.LineSpacing > 0) {
 		f.LineSpacing = defaultLineSpacing

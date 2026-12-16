@@ -105,6 +105,9 @@ type Values struct {
 	// fontprefs.Normalize returns them. Nil is fontprefs.Default, the system's fixed-pitch
 	// font for every place.
 	Fonts []fontprefs.Font
+	// InterfaceWeight is the weight of interface text; empty is regular. Platforms whose
+	// engine cannot choose interface weights state that they keep their system weight.
+	InterfaceWeight fontprefs.Weight
 	// HideGitGutter hides the Git change markers of the editor gutter, which show by default.
 	// InlineGitBlame shows the blame of the caret line after its text, and is off by default.
 	HideGitGutter  bool
@@ -523,6 +526,12 @@ type Options struct {
 	// SetFonts hands a change of Values.Fonts to the settings owner, like SetTabRows. The
 	// list it receives is normalized.
 	SetFonts func([]fontprefs.Font)
+	// SetInterfaceWeight hands a change of Values.InterfaceWeight to the settings owner,
+	// like SetTabRows.
+	SetInterfaceWeight func(fontprefs.Weight)
+	// InterfaceWeightSupported reports whether the platform's interface font engine can
+	// choose an installed weight. Nil means it can.
+	InterfaceWeightSupported func() bool
 	// MonospaceFamilies lists the installed fixed-pitch font families for the Fonts page,
 	// sorted as the page should show them. It runs off the window thread. Nil shows only
 	// the system's default font and the families already stored.

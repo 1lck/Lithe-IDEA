@@ -838,6 +838,17 @@ func (w *window) setFonts(fonts []fontprefs.Font, force bool) {
 	}
 }
 
+func (w *window) setInterfaceWeight(weight fontprefs.Weight, force bool) {
+	weight = fontprefs.ClampWeight(weight)
+	if w.sess.finished.Load() || (!force && w.sess.values.InterfaceWeight == weight) {
+		return
+	}
+	w.sess.values.InterfaceWeight = weight
+	if w.ctrl.opts.SetInterfaceWeight != nil {
+		w.ctrl.opts.SetInterfaceWeight(weight)
+	}
+}
+
 // setHideGitGutter and setInlineGitBlame store a change of a Version Control switch and hand it
 // to the settings owner at once, as setTabRows does.
 func (w *window) setHideGitGutter(value bool, force bool) {

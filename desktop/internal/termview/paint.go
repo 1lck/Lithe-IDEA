@@ -77,7 +77,7 @@ func (v *View) paintGrid(canvas *gfx.Canvas, layout geometry) {
 	if composing && cursor.Y < rows {
 		covered = cellSpan{from: cursor.X, to: cursor.X + displayCells(v.preedit.Value)}
 	}
-	style := gfx.TextStyle{Size: font.Size, Color: pal.termFG, Mono: true, MonoFace: font.Face}
+	style := gfx.TextStyle{Size: font.Size, Weight: font.Weight, Color: pal.termFG, Mono: true, MonoFace: font.Face}
 	labelWidth := float32(math.Ceil(float64(float32(cols)*cellWidth))) + 1
 
 	// The edge scroll of a selection drag steps on a clock, not on pointer events, so the
@@ -94,7 +94,7 @@ func (v *View) paintGrid(canvas *gfx.Canvas, layout geometry) {
 		if block && row == cursor.Y {
 			column = cursor.X
 		}
-		entry := v.cache.row(v.screen.Row(row), cols, column, coveredOn(covered, row == cursor.Y), pal, font.Ligatures)
+		entry := v.cache.row(v.screen.Row(row), cols, column, coveredOn(covered, row == cursor.Y), pal, font.Ligatures, font.Weight)
 		y := layout.top + float32(row)*rowHeight
 		for _, span := range entry.spans {
 			from := snap(layout.left + float32(span.from)*cellWidth)
@@ -110,7 +110,7 @@ func (v *View) paintGrid(canvas *gfx.Canvas, layout geometry) {
 			column = cursor.X
 		}
 		line := v.screen.Row(row)
-		entry := v.cache.row(line, cols, column, coveredOn(covered, row == cursor.Y), pal, font.Ligatures)
+		entry := v.cache.row(line, cols, column, coveredOn(covered, row == cursor.Y), pal, font.Ligatures, font.Weight)
 		y := layout.top + float32(row)*rowHeight
 		if from, to, selected := v.selection.span(v.screen.LineNumber(row), line, cols); selected {
 			left := snap(layout.left + float32(from)*cellWidth)

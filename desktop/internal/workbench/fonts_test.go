@@ -1,6 +1,11 @@
 package workbench
 
-import "testing"
+import (
+	"slices"
+	"testing"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
+)
 
 func TestTerminalFamilyPrefersAnInstalledNerdFontThenTheBundledOne(t *testing.T) {
 	const bundledNerd = "JetBrainsMono Nerd Font Mono"
@@ -17,6 +22,44 @@ func TestTerminalFamilyPrefersAnInstalledNerdFontThenTheBundledOne(t *testing.T)
 	} {
 		if got := firstAvailableFamily(terminalNerdFonts, test.installed, test.bundled); got != test.want {
 			t.Errorf("%s: got %q, want %q", test.name, got, test.want)
+		}
+	}
+}
+
+func TestFontWeightReachesEditorTerminalAndOutput(t *testing.T) {
+	fonts := []fontprefs.Font{{Family: "Menlo", Size: 15, Weight: fontprefs.WeightSemibold, Scopes: slices.Clone(fontprefs.Scopes)}}
+	a := new(App)
+	a.fonts = appFonts{
+		editor:           resolveScopeFont(fonts, fontprefs.Editor),
+		terminal:         resolveScopeFont(fonts, fontprefs.Terminal),
+		terminalResolved: true,
+		output:           resolveScopeFont(fonts, fontprefs.Output),
+	}
+	want := fontprefs.WeightSemibold.Value()
+	if got := a.editorFont().Weight; got != want {
+		t.Errorf("editor font weight = %v, want %v", got, want)
+	}
+	if got := a.terminalFont().Weight; got != want {
+		t.Errorf("terminal font weight = %v, want %v", got, want)
+	}
+	if got := a.outputFont().Weight; got != fontprefs.WeightSemibold {
+		t.Errorf("output font weight = %q, want semibold", got)
+	}
+	if got := a.outputFont().textStyle().Weight; got != want {
+		t.Errorf("output text style weight = %v, want %v", got, want)
+	}
+}
+
+func TestFontWeightInterfaceUsesDirectWriteBands(t *testing.T) {
+	for weight, want := range map[fontprefs.Weight][2]int{
+		fontprefs.WeightRegular:  {0, 0},
+		fontprefs.WeightMedium:   {500, 700},
+		fontprefs.WeightSemibold: {600, 700},
+		fontprefs.WeightBold:     {700, 700},
+	} {
+		main, bold := interfaceWeights(weight)
+		if main != want[0] || bold != want[1] {
+			t.Errorf("interfaceWeights(%q) = %d, %d; want %v", weight, main, bold, want)
 		}
 	}
 }
