@@ -56,15 +56,6 @@ func ArchivePlatform() core.ManagedRuntimePlatform {
 	return core.ManagedRuntimePlatform{OS: toolchain.PlatformName(runtime.GOOS), Arch: core.PluginArchitecture()}
 }
 
-// HasManagedRuntimes is a dispatch check, not manifest validation. Core validates the declaration
-// before any process or I/O; old plugins keep their existing path without a new service call.
-func HasManagedRuntimes(manifest json.RawMessage) bool {
-	var value struct {
-		Runtimes json.RawMessage `json:"managedRuntimes"`
-	}
-	return json.Unmarshal(manifest, &value) == nil && len(value.Runtimes) > 0 && string(value.Runtimes) != "null"
-}
-
 // EnsureRuntimes prepares an approved package's environment before publication, or repairs it
 // before a language-server launch. Installation verifies every recorded file; launches use the
 // inventory's cheap metadata check plus the plugin's bounded compatibility check. Download and
@@ -73,19 +64,16 @@ func HasManagedRuntimes(manifest json.RawMessage) bool {
 // packageDirectory may be the approved installation staging tree. Neither this method nor the
 // runtime manager writes there. A failed update leaves the previously installed package usable.
 func (s *Service) EnsureRuntimes(ctx context.Context, manifest json.RawMessage, packageDirectory, pluginID, version string, installing bool, progress func(pluginruntime.Progress)) (RuntimeEnvironment, error) {
+	declared, err := s.declaration(ctx, pluginID, manifest)
+	if err != nil || !declared.HasManagedRuntimes {
+		return RuntimeEnvironment{}, err
+	}
 	return s.ensureRuntimes(ctx, manifest, packageDirectory, pluginID, version, installing, nil, progress)
 }
 
-// EnsureRuntimesWithSettings uses the same effective settings snapshot as the following
-// language-server start. Installation uses EnsureRuntimes and the global preference layer.
-func (s *Service) EnsureRuntimesWithSettings(ctx context.Context, manifest json.RawMessage, packageDirectory, pluginID, version string, installing bool, settings core.PluginSettingsState, progress func(pluginruntime.Progress)) (RuntimeEnvironment, error) {
-	return s.ensureRuntimes(ctx, manifest, packageDirectory, pluginID, version, installing, &settings, progress)
-}
-
+// ensureRuntimes runs only for a projected managed declaration. A language
+// server passes the settings and manifest captured for that same launch.
 func (s *Service) ensureRuntimes(ctx context.Context, manifest json.RawMessage, packageDirectory, pluginID, version string, installing bool, effectiveSettings *core.PluginSettingsState, progress func(pluginruntime.Progress)) (_ RuntimeEnvironment, resultErr error) {
-	if !HasManagedRuntimes(manifest) {
-		return RuntimeEnvironment{}, nil
-	}
 	ctx, preparation, err := s.beginRuntimePreparation(ctx, pluginID)
 	if err != nil {
 		return RuntimeEnvironment{}, err
@@ -413,7 +401,7 @@ func (s *Service) runtimeStopFailure(ctx context.Context, disposed bool, err err
 // starting any backend process. It returns ready home directories keyed by bound tool
 // ID, maps each bound tool ID to its declaring plugin ID, and lists unbound managed
 // dependencies so Toolchains settings can surface them read-only under Plugin Runtimes.
-func (s *Service) ManagedToolchainFacts(ctx context.Context, manifests []json.RawMessage, downloads map[string][]toolchain.Download) (homes map[string][]string, declarers map[string]string, dependencies []toolchain.ManagedDependency) {
+func (s *Service) ManagedToolchainFacts(ctx context.Context, manifests []json.RawMessage, identities []core.ToolchainIdentity, downloads map[string][]toolchain.Download) (homes map[string][]string, declarers map[string]string, dependencies []toolchain.ManagedDependency) {
 	if s == nil || s.Root == "" {
 		return nil, nil, nil
 	}
@@ -422,17 +410,11 @@ func (s *Service) ManagedToolchainFacts(ctx context.Context, manifests []json.Ra
 		return nil, nil, nil
 	}
 	platform := ArchivePlatform()
-	for _, manifest := range manifests {
-		if !HasManagedRuntimes(manifest) {
+	for i, identity := range identities {
+		if !identity.HasManagedRuntimes || i >= len(manifests) {
 			continue
 		}
-		var identity struct {
-			ID          string `json:"id"`
-			DisplayName string `json:"displayName"`
-		}
-		if json.Unmarshal(manifest, &identity) != nil || identity.ID == "" {
-			continue
-		}
+		manifest := manifests[i]
 		plan, err := kernel.PlanManagedRuntimes(ctx, manifest, platform)
 		if err != nil {
 			if downloads != nil && s.RuntimeIssue != nil && !errors.Is(err, context.Canceled) {
@@ -608,7 +590,7 @@ func (s *Service) prepareInstalled(ctx context.Context, pluginID string, choice 
 		if entry.Installed.ID != pluginID {
 			continue
 		}
-		manifest, readErr := readBounded(filepath.Join(entry.Installed.Path, pluginpkg.ManifestFile), MaxManifestBytes)
+		manifest, readErr := entry.Manifest()
 		if readErr != nil {
 			return readErr
 		}

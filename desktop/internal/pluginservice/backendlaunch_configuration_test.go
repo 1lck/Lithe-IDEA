@@ -156,7 +156,11 @@ func TestImmediateSettingAsksTheBackendForTheConfigurationItsLaunchAnswered(t *t
 				ProjectSettings:    snapshot.State.ProjectSettings,
 				ProjectCodeAllowed: true,
 			}
-			resolved, err := service.resolveBackendLaunch(ctx, pluginID, "0.1.0", manifest, "scala", workspaceContext, start, RuntimeEnvironment{})
+			declared, err := service.declaration(ctx, pluginID, manifest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resolved, err := service.resolveBackendLaunch(ctx, pluginID, "0.1.0", manifest, "scala", workspaceContext, start, RuntimeEnvironment{}, declared.RequiresTools)
 			if err != nil {
 				t.Fatal(err)
 			}

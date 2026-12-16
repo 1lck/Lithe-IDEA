@@ -46,8 +46,16 @@ type ToolchainConflict struct {
 	PluginIDs []string `json:"pluginIDs"`
 }
 
+// ToolchainIdentity describes the manifest at the same index in the registry request.
+type ToolchainIdentity struct {
+	PluginIdentity
+	HasManagedRuntimes bool `json:"hasManagedRuntimes"`
+}
+
 // ToolchainRegistry is Core's validated view of the enabled plugin definitions.
 type ToolchainRegistry struct {
+	Identities []ToolchainIdentity `json:"identities"`
+
 	Definitions []ToolchainDefinitionEntry `json:"definitions"`
 	Providers   []ToolchainProviderEntry   `json:"providers"`
 	Conflicts   []ToolchainConflict        `json:"conflicts"`
@@ -441,6 +449,9 @@ func (c *Client) ToolchainRegistryOf(ctx context.Context, manifests []json.RawMe
 	}
 	if result.Registry == nil {
 		return ToolchainRegistry{}, newParseError(command, "toolchains.registry returned no registry", "")
+	}
+	if len(result.Registry.Identities) != len(manifests) {
+		return ToolchainRegistry{}, newParseError(command, "plugin identity count does not match the request", "")
 	}
 	return *result.Registry, nil
 }

@@ -276,8 +276,10 @@ func TestRuntimePreparationReusesExternalAndManagedHomesAcrossUpdates(t *testing
 }
 
 func TestOldPluginDoesNotStartRuntimePreparation(t *testing.T) {
-	service := &Service{}
-	if _, err := service.EnsureRuntimes(context.Background(), json.RawMessage(`{"id":"dev.lithe.test.legacy"}`), "", "", "", true, nil); err != nil {
+	service := &Service{kernel: &fakeKernel{}}
+	const id = "dev.lithe.test.legacy"
+	manifest := encodeManifest(t, fixtureDeclaration(t, "manifest/hello-lithe.plugin.json", id))
+	if _, err := service.EnsureRuntimes(t.Context(), json.RawMessage(manifest), "", id, "1.0.0", true, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -403,7 +405,7 @@ func TestRuntimePreparationUsesEffectiveWorkspaceSettingsSnapshot(t *testing.T) 
 	if err != nil || saved.Readback == nil {
 		t.Fatalf("workspace settings save: %+v, %v", saved, err)
 	}
-	environment, err := service.EnsureRuntimesWithSettings(ctx, manifest, packageRoot, "dev.lithe.test.managed-environment", "1.0.0", false, saved.Readback.State, nil)
+	environment, err := service.ensureRuntimes(ctx, manifest, packageRoot, "dev.lithe.test.managed-environment", "1.0.0", false, &saved.Readback.State, nil)
 	if err != nil || environment.Runtimes["alpha"].Home != projectHome || environment.Runtimes["beta"].Home != projectHome {
 		t.Fatalf("workspace preparation=%+v, error=%v", environment, err)
 	}

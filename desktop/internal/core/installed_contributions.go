@@ -28,6 +28,15 @@ type InstalledContributions struct {
 // PluginContributions is what one plugin's validated manifest contributes. Every section is empty
 // for a rejected or unreadable manifest.
 type PluginContributions struct {
+	Identity             PluginIdentity              `json:"identity"`
+	HasBackend           bool                        `json:"hasBackend"`
+	HasManagedRuntimes   bool                        `json:"hasManagedRuntimes"`
+	ActivationEvents     []string                    `json:"activationEvents"`
+	LanguageServers      []ContributedLanguageServer `json:"languageServers"`
+	RequiresTools        []string                    `json:"requiresTools"`
+	ToolchainProviderIDs []string                    `json:"toolchainProviderIDs"`
+	AgentTools           map[string]string           `json:"agentTools"`
+
 	PluginID           string                    `json:"pluginID"`
 	Languages          []ContributedLanguage     `json:"languages"`
 	SearchLanguages    []SearchLanguageSource    `json:"searchLanguages"`
@@ -36,6 +45,19 @@ type PluginContributions struct {
 	VcsProviders       []ContributedVcsProvider  `json:"vcsProviders"`
 	OutputLinkMatchers []OutputLinkMatcher       `json:"outputLinkMatchers"`
 	Functions          *ContributedFunctions     `json:"functions"`
+}
+
+// PluginIdentity comes from the validated manifest, not its installation path.
+type PluginIdentity struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName"`
+	Version     string `json:"version"`
+}
+
+// ContributedLanguageServer is the dispatch decision for a validated server.
+type ContributedLanguageServer struct {
+	LanguageID    string `json:"languageID"`
+	BackendLaunch bool   `json:"backendLaunch"`
 }
 
 // ContributedLanguage is one declared language and the package file the host reads for it.
@@ -69,6 +91,10 @@ type LanguageGrammarFile struct {
 
 // ContributedBuildSystem is the Build window's catalog part of one build system.
 type ContributedBuildSystem struct {
+	Options          []ContributedBuildOption `json:"options"`
+	Markers          []string                 `json:"markers"`
+	PackagedProvider bool                     `json:"packagedProvider"`
+
 	ID             string                   `json:"id"`
 	DisplayName    string                   `json:"displayName"`
 	Outermost      bool                     `json:"outermost"`
@@ -78,6 +104,22 @@ type ContributedBuildSystem struct {
 	EntrypointRuns []ContributedBuildRun    `json:"entrypointRuns"`
 	Test           *ContributedBuildTest    `json:"test"`
 	Dependencies   *ContributedDependencies `json:"dependencies"`
+}
+
+// ContributedBuildOption is an editor field and, for toolbar toggles, its package icon.
+type ContributedBuildOption struct {
+	ID          string                   `json:"id"`
+	DisplayName string                   `json:"displayName"`
+	Description string                   `json:"description"`
+	Kind        string                   `json:"kind"`
+	Choices     []ContributedBuildChoice `json:"choices"`
+	ToolbarIcon *ContributedIcon         `json:"toolbarIcon"`
+}
+
+// ContributedBuildChoice carries Core's effective title.
+type ContributedBuildChoice struct {
+	Value string `json:"value"`
+	Title string `json:"title"`
 }
 
 // ContributedBuildTask is one declared task; Source is empty for a command task.

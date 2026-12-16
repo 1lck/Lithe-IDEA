@@ -517,7 +517,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #346: inherited pipe handles no longer cause false Git cleanup timeouts on Windows (#3067).
 # Core PR #353 (branch, includes main #352): toolDownloads vendor/release labels and release-line grouping.
 # Core main #354: global AI provider library persistence (aiProviders.*) and four-protocol probes (ai.providerProbe.*).
-PINNED_CORE_REVISION="8641c8a4493efcc4d89de6d52e2991671a681487"
+# Installed plugin runtime facts, build options and registry identities (#2924, Core PR #366).
+PINNED_CORE_REVISION="9e6017d9202fc8bd4d558937f65a1b14ee4bc0df"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

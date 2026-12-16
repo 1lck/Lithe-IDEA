@@ -20,7 +20,7 @@ func (s settingsToolchains) Inspect(ctx context.Context, snapshot toolchain.Snap
 		if readErr != nil {
 			return selection, readErr
 		}
-		return toolchain.Resolve(ctx, s.app.kernel, "", ".", tool, "", &toolchain.Fixed{Home: home}, manifests, s.app.toolchainOptions(ctx, "", manifests))
+		return toolchain.Resolve(ctx, s.app.kernel, "", ".", tool, "", &toolchain.Fixed{Home: home}, manifests, s.app.toolchainOptions(""))
 	}
 	root := s.app.toolchainRoot.Load()
 	if root == nil || snapshot.Root == "" {
@@ -33,7 +33,7 @@ func (s settingsToolchains) Inspect(ctx context.Context, snapshot toolchain.Snap
 	if err != nil {
 		return selection, err
 	}
-	selection, err = toolchain.Resolve(ctx, s.app.kernel, snapshot.Root, snapshot.Directory, tool, "", &toolchain.Fixed{Home: home}, manifests, s.app.toolchainOptions(ctx, snapshot.Root, manifests))
+	selection, err = toolchain.Resolve(ctx, s.app.kernel, snapshot.Root, snapshot.Directory, tool, "", &toolchain.Fixed{Home: home}, manifests, s.app.toolchainOptions(snapshot.Root))
 	if err != nil {
 		return selection, err
 	}
@@ -185,7 +185,7 @@ func (s settingsToolchains) LoadScope(ctx context.Context, scope string) (snapsh
 	if err != nil {
 		return snapshot, err
 	}
-	snapshot, err = toolchain.Load(ctx, s.app.kernel, "", ".", manifests, s.app.toolchainOptionsWithDownloads(ctx, "", manifests, make(map[string][]toolchain.Download)))
+	snapshot, err = toolchain.Load(ctx, s.app.kernel, "", ".", manifests, s.app.toolchainOptionsWithDownloads("", make(map[string][]toolchain.Download)))
 	snapshot.DiscoveryIncomplete = incomplete
 	return snapshot, err
 }
@@ -195,7 +195,7 @@ func (s settingsToolchains) loadAt(ctx context.Context, root string) (toolchain.
 	if err != nil {
 		return toolchain.Snapshot{}, err
 	}
-	snapshot, err := toolchain.Load(ctx, s.app.kernel, root, ".", manifests, s.app.toolchainOptionsWithDownloads(ctx, root, manifests, make(map[string][]toolchain.Download)))
+	snapshot, err := toolchain.Load(ctx, s.app.kernel, root, ".", manifests, s.app.toolchainOptionsWithDownloads(root, make(map[string][]toolchain.Download)))
 	snapshot.DiscoveryIncomplete = incomplete
 	return snapshot, err
 }

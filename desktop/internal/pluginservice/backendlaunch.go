@@ -29,12 +29,13 @@ type backendLaunch struct {
 // directories stay the server's until it ends, and what the host resolved
 // for that start.
 type launchConfiguration struct {
-	pluginID   string
-	manifest   json.RawMessage
-	languageID string
-	workspace  WorkspaceContext
-	request    core.PluginBackendDirectories
-	runtimes   RuntimeEnvironment
+	pluginID      string
+	manifest      json.RawMessage
+	languageID    string
+	workspace     WorkspaceContext
+	request       core.PluginBackendDirectories
+	runtimes      RuntimeEnvironment
+	requiresTools []string
 }
 
 // resolveBackendLaunch runs the two steps of a backend-resolved language-server
@@ -47,7 +48,7 @@ type launchConfiguration struct {
 // system temporary directory. Nothing is derived from the installed
 // package or the application bundle, which stay read-only so the next
 // differential update still matches what the user installed.
-func (s *Service) resolveBackendLaunch(ctx context.Context, pluginID, version string, manifest json.RawMessage, languageID string, workspace WorkspaceContext, start pluginbackend.StartRequest, runtimes RuntimeEnvironment) (backendLaunch, error) {
+func (s *Service) resolveBackendLaunch(ctx context.Context, pluginID, version string, manifest json.RawMessage, languageID string, workspace WorkspaceContext, start pluginbackend.StartRequest, runtimes RuntimeEnvironment, requiresTools []string) (backendLaunch, error) {
 	if workspace.ContextID == "" {
 		return backendLaunch{}, fmt.Errorf("%w: a backend-resolved server needs an open workspace", pluginbackend.ErrRequest)
 	}
@@ -84,7 +85,7 @@ func (s *Service) resolveBackendLaunch(ctx context.Context, pluginID, version st
 		ProjectSettings:         start.ProjectSettings,
 		ProjectCodeAllowed:      start.ProjectCodeAllowed,
 	}
-	launch := launchConfiguration{pluginID: pluginID, manifest: manifest, languageID: languageID, workspace: workspace, request: request, runtimes: runtimes}
+	launch := launchConfiguration{pluginID: pluginID, manifest: manifest, languageID: languageID, workspace: workspace, request: request, runtimes: runtimes, requiresTools: requiresTools}
 	decoded, carried, err := s.answerBackendLaunch(ctx, launch)
 	if err != nil {
 		return fail(err)
@@ -118,7 +119,7 @@ func (s *Service) answerBackendLaunch(ctx context.Context, launch launchConfigur
 	}
 	// The function's params are the plan's resolveParams themselves, as the
 	// contract says: serverID, platform, the four directories and the settings.
-	params, err := s.languageLaunchParamsWithRuntimes(ctx, launch.workspace.Path, launch.manifest, plan.ResolveParams, launch.runtimes)
+	params, err := s.languageLaunchParamsWithRuntimes(ctx, launch.workspace.Path, launch.requiresTools, plan.ResolveParams, launch.runtimes)
 	if err != nil {
 		return core.PluginBackendPlan{}, false, err
 	}
@@ -175,19 +176,13 @@ func (s *Service) launchWorkspaceConfiguration(ctx context.Context, launch launc
 // languageLaunchParams supplies native installation facts, without interpreting
 // any tool's version or configuration. Core already validated requiresTools;
 // the resolver uses the same user choices and discovery as Build and Run.
-func (s *Service) languageLaunchParams(ctx context.Context, root string, manifest, params json.RawMessage) (json.RawMessage, error) {
-	return s.languageLaunchParamsWithRuntimes(ctx, root, manifest, params, RuntimeEnvironment{})
+func (s *Service) languageLaunchParams(ctx context.Context, root string, requiresTools []string, params json.RawMessage) (json.RawMessage, error) {
+	return s.languageLaunchParamsWithRuntimes(ctx, root, requiresTools, params, RuntimeEnvironment{})
 }
 
-func (s *Service) languageLaunchParamsWithRuntimes(ctx context.Context, root string, manifest, params json.RawMessage, runtimes RuntimeEnvironment) (json.RawMessage, error) {
+func (s *Service) languageLaunchParamsWithRuntimes(ctx context.Context, root string, requiresTools []string, params json.RawMessage, runtimes RuntimeEnvironment) (json.RawMessage, error) {
 	if s.LanguageTool == nil && len(runtimes.Runtimes) == 0 {
 		return params, nil
-	}
-	var declaration struct {
-		RequiresTools []string `json:"requiresTools"`
-	}
-	if err := json.Unmarshal(manifest, &declaration); err != nil {
-		return nil, err
 	}
 	type installation struct {
 		Executable string  `json:"executable"`
@@ -195,7 +190,7 @@ func (s *Service) languageLaunchParamsWithRuntimes(ctx context.Context, root str
 		Version    string  `json:"version,omitempty"`
 	}
 	tools := make(map[string]installation)
-	for _, tool := range declaration.RequiresTools {
+	for _, tool := range requiresTools {
 		if managed, found := runtimes.Facts[tool]; found {
 			home := managed.Home
 			tools[tool] = installation{managed.Executable, &home, managed.Version}

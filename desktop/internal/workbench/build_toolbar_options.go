@@ -18,98 +18,9 @@ import (
 // other value through the same Core edit as the Build options dialog, which then detects the
 // instances again so the next run uses it. The toggles are the selected instance's.
 
-// buildToolbarOption is one toolbar toggle a build system declares.
-type buildToolbarOption struct {
-	id, title string
-	icon      pluginicons.Declaration
-}
-
-// sameRawJSON reports whether two json.RawMessage slices refer to identical underlying bytes.
-func sameRawJSON(a, b json.RawMessage) bool {
-	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
-}
-
-// ensureManifestCache parses the instance's manifest once per Manifest/BuildSystemID to cache
-// whether options exist and which boolean options appear on the Build toolbar.
-func (instance *buildInstance) ensureManifestCache() {
-	if instance == nil {
-		return
-	}
-	if instance.manifestCached && instance.manifestCachedFor == instance.BuildSystemID && sameRawJSON(instance.manifestCachedBytes, instance.Manifest) {
-		return
-	}
-	hasOptions, toolbar := parseBuildManifestOptions(instance.Manifest, instance.BuildSystemID)
-	instance.manifestCached = true
-	instance.manifestCachedFor = instance.BuildSystemID
-	instance.manifestCachedBytes = instance.Manifest
-	instance.manifestHasOptions = hasOptions
-	instance.manifestToolbarOptions = toolbar
-}
-
-// hasDeclaredOptions reports whether the instance's build system declares any options in its manifest.
+// hasDeclaredOptions uses the immutable presentation Core supplied with this instance.
 func (instance *buildInstance) hasDeclaredOptions() bool {
-	if instance == nil {
-		return false
-	}
-	instance.ensureManifestCache()
-	return instance.manifestHasOptions
-}
-
-// toolbarOptions returns the cached toolbar toggles declared for the instance's build system.
-func (instance *buildInstance) toolbarOptions() []buildToolbarOption {
-	if instance == nil {
-		return nil
-	}
-	instance.ensureManifestCache()
-	return instance.manifestToolbarOptions
-}
-
-// parseBuildManifestOptions parses whether buildSystemID declares any options in manifest and
-// collects its boolean toolbar toggles in declaration order. Only a boolean option with an icon
-// can be a toolbar toggle.
-func parseBuildManifestOptions(manifest json.RawMessage, buildSystemID string) (bool, []buildToolbarOption) {
-	var declared struct {
-		BuildSystems []struct {
-			ID      string `json:"id"`
-			Options []struct {
-				ID           string `json:"id"`
-				DisplayName  string `json:"displayName"`
-				Kind         string `json:"kind"`
-				Presentation string `json:"presentation"`
-				Icon         *struct {
-					Path     string `json:"path"`
-					DarkPath string `json:"darkPath"`
-					Mode     string `json:"mode"`
-				} `json:"icon"`
-			} `json:"options"`
-		} `json:"buildSystems"`
-	}
-	if json.Unmarshal(manifest, &declared) != nil {
-		return false, nil
-	}
-	hasOptions := false
-	var options []buildToolbarOption
-	for _, system := range declared.BuildSystems {
-		if system.ID != buildSystemID {
-			continue
-		}
-		if len(system.Options) > 0 {
-			hasOptions = true
-		}
-		for _, option := range system.Options {
-			if option.Presentation != "toolbar" || option.Kind != "boolean" || option.Icon == nil || option.Icon.Path == "" {
-				continue
-			}
-			title := option.DisplayName
-			if title == "" {
-				title = option.ID
-			}
-			options = append(options, buildToolbarOption{id: option.ID, title: title, icon: pluginicons.Declaration{
-				Path: option.Icon.Path, DarkPath: option.Icon.DarkPath, Mode: option.Icon.Mode,
-			}})
-		}
-	}
-	return hasOptions, options
+	return instance != nil && len(instance.System.Options) > 0
 }
 
 // optionOn reports whether the boolean option id of instance is on in its stored options.
@@ -127,22 +38,26 @@ func (a *App) buildToolbarToggles(p *project) {
 	}
 	b := &p.build
 	busy := b.optionSaving || b.loading || b.operation != nil
-	for _, option := range instance.toolbarOptions() {
+	for _, option := range instance.System.Options {
+		if option.ToolbarIcon == nil {
+			continue
+		}
+		asset := pluginicons.Declaration{Path: option.ToolbarIcon.Path, DarkPath: option.ToolbarIcon.DarkPath, Mode: option.ToolbarIcon.Mode}
 		icon := icons.Settings
-		if found, ok := a.pluginIcons.Lookup(instance.PluginID, option.icon); ok {
+		if found, ok := a.pluginIcons.Lookup(instance.PluginID, asset); ok {
 			icon = found.For(a.colors.Dark)
 		} else {
-			a.readBuildToolbarIcon(p, instance.PluginID, instance.PackageDirectory, option.icon)
+			a.readBuildToolbarIcon(p, instance.PluginID, instance.PackageDirectory, asset)
 		}
-		on := instance.optionOn(option.id)
+		on := instance.optionOn(option.ID)
 		state := i18n.Shared(a.language(), "desktop.build.toggleOff")
 		if on {
 			state = i18n.Shared(a.language(), "desktop.build.toggleOn")
 		}
-		label := i18n.SharedFormat(a.language(), "desktop.build.toggleOption", map[string]string{"option": option.title, "state": state})
-		ui.Key("toggle:" + option.id)
+		label := i18n.SharedFormat(a.language(), "desktop.build.toggleOption", map[string]string{"option": option.DisplayName, "state": state})
+		ui.Key("toggle:" + option.ID)
 		if _, hit := a.toolIconButton(label, icon, on, busy); hit {
-			instanceID, optionID := instance.ID, option.id
+			instanceID, optionID := instance.ID, option.ID
 			ui.After(func() {
 				a.performed("build.toolbarOption.toggle", surfaceButton)
 				a.toggleBuildToolbarOption(p, instanceID, optionID)

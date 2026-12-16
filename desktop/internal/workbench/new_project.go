@@ -329,7 +329,7 @@ func (a *App) loadProjectTools(ctx context.Context, tools []string) (map[string]
 	if err != nil {
 		return nil, err
 	}
-	options := a.toolchainOptions(ctx, "", manifests)
+	options := a.toolchainOptions("")
 	options.DiscoveryTools = tools
 	snapshot, loadErr := toolchain.Load(ctx, a.kernel, "", ".", manifests, options)
 	if loadErr != nil {

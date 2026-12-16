@@ -15,10 +15,10 @@ import (
 )
 
 // MaxManifestBytes bounds the manifest read from an installed package.
-const MaxManifestBytes = 8 << 20
+const MaxManifestBytes = pluginmanager.MaxManifestBytes
 
 // ErrPackageRead reports an installed package this service cannot read.
-var ErrPackageRead = errors.New("plugin package cannot be read")
+var ErrPackageRead = pluginmanager.ErrPackageRead
 
 // LoadLanguages reads the static language declarations of every enabled plugin.
 //

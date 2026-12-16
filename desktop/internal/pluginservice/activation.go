@@ -95,9 +95,9 @@ func (s *Service) activateWorkspace(ctx context.Context, snapshot InstalledSnaps
 	if _, err := s.checkedWorkspaceContext(ctx, workspace); err != nil {
 		return errors.Join(append(failures, err)...)
 	}
-	for _, installed := range snapshot.manifests {
-		entry, manifest := installed.entry, installed.manifest
-		if !declaresBackend(manifest) || !declaredActivation(manifest, EventWorkspaceOpen) {
+	for i, installed := range snapshot.manifests {
+		entry := installed.entry
+		if !activates(snapshot.contributions(i), EventWorkspaceOpen) {
 			continue
 		}
 		if _, err := s.checkedWorkspaceContext(ctx, workspace); err != nil {
@@ -107,7 +107,7 @@ func (s *Service) activateWorkspace(ctx context.Context, snapshot InstalledSnaps
 			failures = append(failures, fmt.Errorf("%s: %w", entry.Installed.ID, err))
 		}
 	}
-	return errors.Join(failures...)
+	return errors.Join(append(failures, snapshot.catalogErr)...)
 }
 
 // ActivateBuildBackends starts the backends Core build detection projected for

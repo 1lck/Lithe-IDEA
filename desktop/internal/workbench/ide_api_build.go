@@ -27,7 +27,7 @@ func (a *App) ideAPIBuildConfigure(p *project, instanceID, optionID string, raw 
 	if p.build.options.open || p.build.options.saving {
 		return nil, ideAPIFailure("BUSY", "The Build options dialog is open")
 	}
-	declared := declaredOptionFields(instance.Manifest, instance.BuildSystemID, nil)
+	declared := declaredOptionFields(instance.System.Options, nil)
 	if !slices.ContainsFunc(declared, func(field runOptionField) bool { return field.id == optionID }) {
 		return nil, ideAPIFailure("NOT_FOUND", "Unknown build option")
 	}

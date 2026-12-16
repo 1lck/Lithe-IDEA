@@ -23,8 +23,11 @@ type BuildPlugin struct {
 // BuildSystemDeclaration is the presentation part of one validated build
 // system. The fields are generic; no host decision depends on an ID.
 type BuildSystemDeclaration struct {
-	ID          string
-	DisplayName string
+	Options          []core.ContributedBuildOption
+	Markers          []string
+	PackagedProvider bool
+	ID               string
+	DisplayName      string
 	// Provider is true when this system declares a plugin process. Each request still names
 	// its own source: a provider system may read its model or dependencies with a command, so
 	// the model's source (BuildInstance.ModelSource) and Dependencies.Source decide how a
@@ -167,9 +170,52 @@ func (snapshot InstalledSnapshot) BuildPlugins() ([]BuildPlugin, error) {
 	return plugins, snapshot.catalogErr
 }
 
+// LocalizeBuildPresentation updates only this detection's copy of the option
+// lists. Project the manifests Core actually translated in one batch, without
+// rereading packages, decoding plugin JSON here or mutating the inventory.
+func (s *Service) LocalizeBuildPresentation(ctx context.Context, plugins []BuildPlugin, texts core.BuildOptionTexts) error {
+	var request []core.InstalledPluginManifest
+	var targets []BuildPlugin
+	for _, report := range texts.Localizations {
+		if report.Applied == nil {
+			continue
+		}
+		for i, plugin := range plugins {
+			if plugin.PluginID == report.PluginID {
+				request = append(request, core.InstalledPluginManifest{PluginID: plugin.PluginID, Manifest: texts.Manifests[i]})
+				targets = append(targets, plugin)
+				break
+			}
+		}
+	}
+	if len(request) == 0 {
+		return nil
+	}
+	catalog, err := s.kernel.InstalledContributionsOf(ctx, request)
+	if err != nil {
+		return err
+	}
+	if len(catalog.Rejected) > 0 {
+		rejected := catalog.Rejected[0]
+		return rejected.Err(request[rejected.Index].PluginID)
+	}
+	for i, declared := range catalog.Plugins {
+		systems := targets[i].Systems
+		for _, localized := range declared.BuildSystems {
+			system, ok := systems[localized.ID]
+			if ok {
+				system.Options = localized.Options
+				systems[localized.ID] = system
+			}
+		}
+	}
+	return nil
+}
+
 // buildSystemDeclaration copies Core's catalog entry of one build system.
 func buildSystemDeclaration(system core.ContributedBuildSystem) BuildSystemDeclaration {
 	declaration := BuildSystemDeclaration{
+		Options: system.Options, Markers: system.Markers, PackagedProvider: system.PackagedProvider,
 		ID:             system.ID,
 		DisplayName:    system.DisplayName,
 		Outermost:      system.Outermost,
