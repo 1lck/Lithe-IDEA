@@ -285,6 +285,7 @@ func (a *App) applyProjectTrust(p *project, trusted bool) {
 		a.clearFileVcsMenu()
 		a.closeVcsAnnotates(p)
 		a.clearVcsGutters(p)
+		a.closeVcsConsoleFind(p)
 		p.comparePicker.close()
 		a.closeGitObservation(p)
 		p.nested.invalidateDiscovery()

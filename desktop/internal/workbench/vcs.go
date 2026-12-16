@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -129,14 +130,24 @@ type vcsState struct {
 	tree vcsTreeStatusState
 }
 
+// vcsTab selects which pane a plugin VCS provider tool window displays.
+type vcsTab uint8
+
+const (
+	vcsTabChanges vcsTab = iota
+	vcsTabHistory
+	vcsTabConsole
+)
+
 // vcsView is the state of one provider's window.
 type vcsView struct {
 	// root is the ID of the working copy the window shows.
 	root string
 	// locating owns the one current-file ownership request started from the header.
 	locating bool
-	// history says the window shows the History tab rather than the changes.
-	history bool
+	// tab selects the Changes, History, or Console view of the tool window.
+	tab     vcsTab
+	console vcsConsoleView
 	roots   map[string]*vcsRootView
 	message ui.Field
 	// revisions is the list of the History tab, and split the line under the changes or the
@@ -446,12 +457,67 @@ func (s *vcsState) rejection(plugin string) string {
 	return ""
 }
 
-// vcsRuntime holds the provider sessions of one project, one per provider.
+// vcsRuntime holds the provider sessions and execution journals of one project, one per provider.
 type vcsRuntime struct {
 	launches *pluginLaunches
 	mu       sync.Mutex
 	clients  map[string]*buildprovider.Client
+	consoles map[string]*vcsExecutionJournal
 	closed   bool
+}
+
+func vcsSessionKey(window vcsWindow) string {
+	return window.PluginID + "\x00" + window.Vcs
+}
+
+func (r *vcsRuntime) console(key string) *vcsExecutionJournal {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return nil
+	}
+	if r.consoles == nil {
+		r.consoles = map[string]*vcsExecutionJournal{}
+	}
+	journal := r.consoles[key]
+	if journal == nil {
+		journal = &vcsExecutionJournal{}
+		r.consoles[key] = journal
+	}
+	return journal
+}
+
+func (r *vcsRuntime) existingConsole(key string) *vcsExecutionJournal {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return nil
+	}
+	return r.consoles[key]
+}
+
+func (r *vcsRuntime) isClosed() bool {
+	if r == nil {
+		return true
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.closed
+}
+
+// consoleJournal returns the execution journal for window when a session runtime has already
+// created one, without starting a provider session on demand.
+func (s *vcsState) consoleJournal(window *vcsWindow) *vcsExecutionJournal {
+	if s.sessions == nil || window == nil {
+		return nil
+	}
+	return s.sessions.existingConsole(vcsSessionKey(*window))
 }
 
 // errVcsNotNegotiated is a session that started without negotiating the provider it was started
@@ -482,13 +548,13 @@ func (r *vcsRuntime) live(key string) *buildprovider.Client {
 // outside the lock, so detaching on the window thread never waits for a start; a start that lost
 // to another one or to detaching is stopped again. logDirectory gives the process's ${logDir}, and
 // is asked only when a process starts.
-func (r *vcsRuntime) session(ctx context.Context, runner *pluginbackend.Runner, pluginRoot, root, rootURI string, window vcsWindow, settings core.PluginSettingsState, projectCodeAllowed bool, logDirectory func(context.Context, string) string) (client *buildprovider.Client, err error) {
+func (r *vcsRuntime) session(ctx context.Context, runner *pluginbackend.Runner, pluginRoot, root, rootURI string, window vcsWindow, settings core.PluginSettingsState, projectCodeAllowed bool, logDirectory func(context.Context, string) string, onExecution func(buildprovider.VcsExecution, error)) (client *buildprovider.Client, err error) {
 	ctx, finish, err := r.launches.begin(ctx, window.PluginID)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { finish(err) }()
-	key := window.PluginID + "\x00" + window.Vcs
+	key := vcsSessionKey(window)
 	r.mu.Lock()
 	closed, client := r.closed, r.clients[key]
 	r.mu.Unlock()
@@ -523,7 +589,7 @@ func (r *vcsRuntime) session(ctx context.Context, runner *pluginbackend.Runner, 
 		RootURI:                 rootURI,
 		WorkingDirectory:        root,
 		ProjectCodeAllowed:      projectCodeAllowed,
-	})
+	}, buildprovider.WithVcsExecution(onExecution))
 	if err != nil {
 		return nil, err
 	}
@@ -564,6 +630,7 @@ func (r *vcsRuntime) detach(closing bool) []*buildprovider.Client {
 	}
 	r.clients = nil
 	if closing {
+		r.consoles = nil
 		r.closed = true
 	}
 	return clients
@@ -581,9 +648,13 @@ func (s *vcsState) runtime() *vcsRuntime {
 }
 
 // stopVcs stops every provider session of a project that closes, on a background task with a
-// bounded wait.
+// bounded wait, and disposes any console find timers.
 func (a *App) stopVcs(p *project) {
-	if p == nil || p.vcs.sessions == nil {
+	if p == nil {
+		return
+	}
+	a.closeVcsConsoleFind(p)
+	if p.vcs.sessions == nil {
 		return
 	}
 	a.closeVcsSessions(p.vcs.sessions.detach(true))
@@ -606,6 +677,7 @@ func (a *App) invalidateVcs(p *project) {
 	for _, view := range p.vcs.views {
 		if view != nil {
 			view.reset()
+			view.console.dispose()
 		}
 	}
 	if p.vcs.sessions != nil {
@@ -786,7 +858,8 @@ func (a *App) runVcs(ctx context.Context, p *project, sessions *vcsRuntime, call
 	if !p.trust.allowed() {
 		return nil, nil, errVcsSafeMode
 	}
-	client := sessions.live(call.window.PluginID + "\x00" + call.window.Vcs)
+	key := vcsSessionKey(call.window)
+	client := sessions.live(key)
 	if client == nil {
 		settings, err := a.loadPluginPreferenceSources(ctx, call.window.Manifest, p.root)
 		if err != nil {
@@ -796,7 +869,23 @@ func (a *App) runVcs(ctx context.Context, p *project, sessions *vcsRuntime, call
 		if err != nil {
 			return nil, nil, err
 		}
-		if client, err = sessions.session(ctx, a.plugins.Backend, a.plugins.Root, p.root, rootURI, call.window, settings.State, p.trust.allowed(), a.pluginLogDirectory); err != nil {
+		var decodeWarnings atomic.Int32
+		onExecution := func(exec buildprovider.VcsExecution, decodeErr error) {
+			if sessions.isClosed() || p.ctx.Err() != nil || !p.trust.allowed() {
+				return
+			}
+			if decodeErr != nil {
+				if decodeWarnings.Add(1) <= vcsConsoleMaxDecodeWarnings {
+					a.backgroundFailedIn(p.ctx, "vcs_execution_decode", decodeErr)
+				}
+				return
+			}
+			if journal := sessions.console(key); journal != nil {
+				journal.append(a.now(), exec)
+				a.invalidator.Invalidate()
+			}
+		}
+		if client, err = sessions.session(ctx, a.plugins.Backend, a.plugins.Root, p.root, rootURI, call.window, settings.State, p.trust.allowed(), a.pluginLogDirectory, onExecution); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -1121,7 +1210,7 @@ func (a *App) openVcsHistoryTarget(p *project, t vcsTarget, filePath, focusRevis
 	if index, ok := a.chrome.index[t.id]; ok && !a.chrome.isOpen(index) {
 		a.reduceChrome(core.SetChromeOpen(t.id, true))
 	}
-	t.view.history = true
+	t.view.tab = vcsTabHistory
 	t.view.root = t.root.ID
 	sameScope := t.state.historyPath == filePath
 	if sameScope && t.state.historyLoaded && !t.state.historyLoading {
@@ -1185,7 +1274,7 @@ func (a *App) clearVcsFileHistory(p *project, t vcsTarget) {
 	if t.view.can(core.VcsCapabilityHistory) {
 		a.loadVcsHistory(p, t, false)
 	} else {
-		t.view.history = false
+		t.view.tab = vcsTabChanges
 	}
 	a.invalidator.Invalidate()
 }
