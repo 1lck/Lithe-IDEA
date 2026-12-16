@@ -110,10 +110,12 @@ func (a *App) vcsKernel() (vcsKernel, bool) {
 // reads or writes it; the sessions synchronize themselves.
 type vcsState struct {
 	// generation rejects a detection a newer one replaced.
-	generation uint64
-	detecting  bool
-	detected   bool
-	detection  core.VcsDetection
+	generation      uint64
+	detecting       bool
+	detected        bool
+	redetectPending bool
+	detection       core.VcsDetection
+	observe         vcsObservation
 	// manifests are the plugins whose manifests the detection was asked about, in its order,
 	// so a rejected index names its plugin.
 	manifests []string
@@ -577,10 +579,14 @@ func (s *vcsState) runtime() *vcsRuntime {
 	return s.sessions
 }
 
-// stopVcs stops every provider session of a project that closes, on a background task with a
-// bounded wait.
+// stopVcs stops every provider session and metadata watch of a project that closes, on a
+// background task with a bounded wait.
 func (a *App) stopVcs(p *project) {
-	if p == nil || p.vcs.sessions == nil {
+	if p == nil {
+		return
+	}
+	a.closeVcsObservation(p)
+	if p.vcs.sessions == nil {
 		return
 	}
 	a.closeVcsSessions(p.vcs.sessions.detach(true))
@@ -599,6 +605,7 @@ func (a *App) invalidateVcs(p *project) {
 		p.gitHistory.conflicts.reset(p)
 	}
 	a.closeVcsAnnotates(p)
+	a.closeVcsObservation(p)
 	for _, view := range p.vcs.views {
 		if view != nil {
 			view.reset()
@@ -664,6 +671,10 @@ func (a *App) detectVcsRoots(p *project) {
 				s.failure = a.vcsFailureText(err)
 				a.operationFailed("vcs_detect_roots", documentLogError(err))
 				a.refreshFileVcsMenu(p)
+				if s.redetectPending {
+					s.redetectPending = false
+					a.detectVcsRoots(p)
+				}
 				return
 			}
 			s.detection, s.manifests = detection, plugins
@@ -682,6 +693,12 @@ func (a *App) detectVcsRoots(p *project) {
 				}
 			}
 			a.refreshFileVcsMenu(p)
+			if s.redetectPending {
+				s.redetectPending = false
+				a.detectVcsRoots(p)
+				return
+			}
+			a.syncVcsObservation(p)
 		}
 	})
 }
@@ -903,19 +920,39 @@ func (p *project) stillShows(t vcsTarget) bool {
 
 // refreshVcsStatus reads the status of the target's working copy again.
 func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
+	a.refreshVcsStatusWith(p, t, false)
+}
+
+// refreshVcsStatusAuto reads the status as background observation work without charging it
+// as a user operation in logs or Core request traces.
+func (a *App) refreshVcsStatusAuto(p *project, t vcsTarget) {
+	a.refreshVcsStatusWith(p, t, true)
+}
+
+func (a *App) refreshVcsStatusWith(p *project, t vcsTarget, automatic bool) {
 	if t.state.loading {
 		return
 	}
 	t.state.loading, t.state.failure = true, ""
+	key := vcsRootKey{vcs: t.window.Vcs, rootID: t.root.ID}
+	detectGen := p.vcs.generation
 	call := p.vcs.call(t.window, t.root, core.VcsStatus, struct{}{}, vcsReadTimeout)
 	sessions := p.vcs.runtime()
 	a.background(p, vcsReadTimeout, func(ctx context.Context) func(*App) {
-		decoded, capabilities, err := a.runVcs(ctx, p, sessions, call)
+		readCtx := ctx
+		if automatic {
+			readCtx = core.AutomaticRefresh(ctx)
+		}
+		decoded, capabilities, err := a.runVcs(readCtx, p, sessions, call)
 		var status core.VcsStatusReply
 		if err == nil {
 			err = json.Unmarshal(decoded, &status)
 		}
 		return func(a *App) {
+			pending := p.vcs.generation == detectGen && p.vcs.observe.pendingRefresh[key]
+			if p.vcs.generation == detectGen {
+				delete(p.vcs.observe.pendingRefresh, key)
+			}
 			if !p.stillShows(t) {
 				return
 			}
@@ -925,7 +962,11 @@ func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
 			}
 			if err != nil {
 				t.state.failure = a.vcsFailureText(err)
-				a.operationFailed("vcs_status", documentLogError(err))
+				if automatic {
+					a.backgroundFailed("vcs_status", documentLogError(err))
+				} else {
+					a.operationFailed("vcs_status", documentLogError(err))
+				}
 				return
 			}
 			t.state.status = &status
@@ -942,6 +983,9 @@ func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
 			a.reloadVcsDiffs(p, t)
 			a.refreshVcsAnnotates(p, t.window.Vcs, t.root.ID)
 			a.invalidator.Invalidate()
+			if pending && !vcsRootSuppressed(&p.vcs.observe, key) && a.vcsRootActiveForRefresh(p, t.id, t.window, t.root) {
+				a.refreshVcsStatusAuto(p, t)
+			}
 		}
 	})
 }
@@ -996,6 +1040,14 @@ func vcsDiffKey(window *vcsWindow) string { return "vcs:" + window.Vcs }
 // loadVcsHistory reads the next page of revisions (working copy or scoped single-file), the
 // first when none is loaded.
 func (a *App) loadVcsHistory(p *project, t vcsTarget, more bool) {
+	a.loadVcsHistoryWith(p, t, more, false)
+}
+
+func (a *App) loadVcsHistoryAuto(p *project, t vcsTarget) {
+	a.loadVcsHistoryWith(p, t, false, true)
+}
+
+func (a *App) loadVcsHistoryWith(p *project, t vcsTarget, more, automatic bool) {
 	if t.state.historyLoading {
 		return
 	}
@@ -1019,7 +1071,11 @@ func (a *App) loadVcsHistory(p *project, t vcsTarget, more bool) {
 	call := p.vcs.call(t.window, t.root, operation, arguments, vcsReadTimeout)
 	sessions := p.vcs.runtime()
 	a.background(p, vcsReadTimeout, func(ctx context.Context) func(*App) {
-		decoded, capabilities, err := a.runVcs(ctx, p, sessions, call)
+		readCtx := ctx
+		if automatic {
+			readCtx = core.AutomaticRefresh(ctx)
+		}
+		decoded, capabilities, err := a.runVcs(readCtx, p, sessions, call)
 		var page core.VcsHistoryReply
 		if err == nil {
 			err = json.Unmarshal(decoded, &page)
@@ -1035,7 +1091,13 @@ func (a *App) loadVcsHistory(p *project, t vcsTarget, more bool) {
 			if err != nil {
 				t.state.historyFailure = a.vcsFailureText(err)
 				t.state.historyFocusRevision = ""
-				if operation == core.VcsFileHistory {
+				if automatic {
+					if operation == core.VcsFileHistory {
+						a.backgroundFailed("vcs_file_history", documentLogError(err))
+					} else {
+						a.backgroundFailed("vcs_history", documentLogError(err))
+					}
+				} else if operation == core.VcsFileHistory {
 					a.operationFailed("vcs_file_history", documentLogError(err))
 				} else {
 					a.operationFailed("vcs_history", documentLogError(err))
@@ -1171,11 +1233,17 @@ func (a *App) runVcsOperationWith(p *project, t vcsTarget, operation string, arg
 		return
 	}
 	t.view.busy, t.view.notice, t.view.failure = operation, "", ""
+	key := vcsRootKey{vcs: t.window.Vcs, rootID: t.root.ID}
+	detectGen := p.vcs.generation
+	a.beginVcsWriteSuppression(p, key)
 	call := p.vcs.call(t.window, t.root, operation, arguments, vcsWriteTimeout)
 	sessions := p.vcs.runtime()
 	a.background(p, vcsWriteTimeout, func(ctx context.Context) func(*App) {
 		decoded, capabilities, err := a.runVcs(ctx, p, sessions, call)
 		return func(a *App) {
+			if p.vcs.generation == detectGen {
+				a.endVcsWriteSuppression(p, key)
+			}
 			if p.vcs.views[t.id] != t.view {
 				return
 			}

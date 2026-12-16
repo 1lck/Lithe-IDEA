@@ -173,9 +173,9 @@ type Capabilities map[string][]int
 //   - ui commands that belong to no tool window.
 //   - agents in ACP mode: Core does not run an ACP client yet, so an agent
 //     without native mode cannot start (agents.noNativeMode).
-//   - VCS provider annotation, file history, file operations, metadata
-//     watching, authentication, history entry diffs, status in the project tree
-//     and the editor gutter, and lithe/vcs/execution console output.
+//   - VCS provider annotation, file history, file operations, authentication,
+//     history entry diffs, status in the project tree and the editor gutter,
+//     and lithe/vcs/execution console output.
 //
 // buildModelInputs, executionProviders, keymapImportProviders and packageTrust
 // are not declared: nothing here serves them, so plugins requiring them are

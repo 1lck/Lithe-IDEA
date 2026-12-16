@@ -152,6 +152,7 @@ func TestVcsProviderFixture(t *testing.T) {
 		return map[string]any{"id": id, "display": "r" + id, "kind": "number"}
 	}
 	annotateCalls := 0
+	statusCalls := map[string]int{}
 	for {
 		length := -1
 		for {
@@ -203,6 +204,34 @@ func TestVcsProviderFixture(t *testing.T) {
 				"litheVcs": map[string]any{"version": 0, "vcs": "fakevcs", "capabilities": capabilities},
 			}}})
 		case "lithe/vcs/status":
+			fakeDir := fakeDirFor(params.Root.Path)
+			if _, err := os.Stat(filepath.Join(fakeDir, "count_status.txt")); err == nil {
+				statusCalls[fakeDir]++
+				record(params.Root.Path, "status_count.txt", []byte(strconv.Itoa(statusCalls[fakeDir])))
+			}
+			if raw, err := os.ReadFile(filepath.Join(fakeDir, "live_status.json")); err == nil {
+				var live struct {
+					Revision string           `json:"revision"`
+					Changes  []map[string]any `json:"changes"`
+				}
+				if err := json.Unmarshal(raw, &live); err != nil {
+					os.Exit(13)
+				}
+				rev := live.Revision
+				if rev == "" {
+					rev = "7"
+				}
+				replyChanges := live.Changes
+				if replyChanges == nil {
+					replyChanges = []map[string]any{}
+				}
+				reply(request.ID, map[string]any{
+					"head":      map[string]any{"revision": revision(rev), "branch": nil, "location": "https://vcs.example.invalid/trunk"},
+					"changes":   replyChanges,
+					"truncated": false,
+				})
+				break
+			}
 			reply(request.ID, map[string]any{
 				"head":      map[string]any{"revision": revision("7"), "branch": nil, "location": "https://vcs.example.invalid/trunk"},
 				"changes":   changes,
@@ -226,6 +255,11 @@ func TestVcsProviderFixture(t *testing.T) {
 			reply(request.ID, map[string]any{"content": "base line\n", "binary": false})
 		case "lithe/vcs/checkin":
 			record(params.Root.Path, "checkin.json", request.Params)
+			if _, err := os.Stat(filepath.Join(fakeDirFor(params.Root.Path), "touch_db_on_write.txt")); err == nil {
+				if err := os.WriteFile(filepath.Join(fakeDirFor(params.Root.Path), "db"), []byte("checkin-db-write"), 0o600); err != nil {
+					os.Exit(14)
+				}
+			}
 			drop(params.Paths)
 			reply(request.ID, map[string]any{"revision": revision("8")})
 		case "lithe/vcs/rollback":
