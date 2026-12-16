@@ -530,10 +530,14 @@ jobs:
     runs-on: macos-26
     # A cold build of the pinned core takes most of this.
     timeout-minutes: 45
-    # Compiling workbench with either set of test tags can exceed this runner's
-    # 7 GB of RAM. Go's limit is soft and applies separately to each process.
+    # Keep desktop-go.sh's no-DWARF defaults when setting GOFLAGS. Disable
+    # inlining only for workbench in this job, including its headless build.
+    # The soft heap limit alone still stalled the first group for 40 minutes.
     env:
       GOMEMLIMIT: 4GiB
+      GOFLAGS: >-
+        -ldflags=-w -gcflags=all=-dwarf=false
+        "-gcflags=github.com/1lck/Lithe-IDEA/desktop/internal/workbench=-dwarf=false -l"
 
     steps:
       - name: Check out source
@@ -619,7 +623,10 @@ jobs:
 
       - name: Vet and test
         run: |
-          vm_stat
+          # Report the largest processes and swap activity even if the job times out.
+          top -l 45 -s 60 -n 5 -o mem -stats pid,command,cpu,time,mem &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true; wait "$monitor" 2>/dev/null || true' EXIT
           /usr/bin/time -l ./scripts/desktop/check.sh
 
       - name: Capture native settings and diagnostic screenshots
