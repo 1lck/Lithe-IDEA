@@ -70,3 +70,42 @@ func TestVisualGitUpdatePlanBlocked(t *testing.T) {
 		})
 	}
 }
+
+// TestVisualLogMenuUpdateBranchState captures the Git actions menu in dark (zh-Hans) and
+// light (en) themes while checked out on a branch (Update Current Branch enabled) and on
+// detached HEAD with stale log.current (Update Current Branch disabled).
+func TestVisualLogMenuUpdateBranchState(t *testing.T) {
+	for _, look := range []struct{ theme, language string }{{"dark", "zh-Hans"}, {"light", "en"}} {
+		t.Run(look.theme+"-"+look.language, func(t *testing.T) {
+			dir := newTestRepository(t)
+			h, _, shot := ellipsisVisual(t, gitKernel{core.NewClient()}, look.theme, look.language, "log-menu-update")
+			p := h.openLog(t, dir)
+			h.awaitLogReady(p)
+
+			h.clickNamed(h.app.text.Git.Actions)
+			if hit, ok := h.popupHitEntry(h.app.text.Git.UpdateBranch); !ok || hit.Disabled {
+				t.Fatalf("branch menu hit = (%v, %+v), want enabled", ok, hit)
+			}
+			h.redraw()
+			h.settle()
+			shot("branch")
+
+			h.app.post(func(a *App) { p.log.popover = logPopoverNone })
+			h.settle()
+
+			gitRun(t, dir, "checkout", "--detach", "HEAD")
+			h.app.reloadGit(p)
+			h.await("detached git status", func() bool { return p.git.branch() == "detached" })
+			p.log.current = "main"
+			h.settle()
+
+			h.clickNamed(h.app.text.Git.Actions)
+			if hit, ok := h.popupHitEntry(h.app.text.Git.UpdateBranch); !ok || !hit.Disabled {
+				t.Fatalf("detached menu hit = (%v, %+v), want disabled", ok, hit)
+			}
+			h.redraw()
+			h.settle()
+			shot("detached")
+		})
+	}
+}
