@@ -225,6 +225,10 @@ var pullRequestDetailTabs = []string{pullRequestOverview, pullRequestFiles, pull
 // the shared tool tabs for Conversation, Files and Checks; the selected page; and
 // a status panel pinned to the bottom with mergeability, checks and the merge action.
 func (a *App) drawPullRequestDetail(p *project, pr *pullRequestTab) {
+	if pr.issue != nil {
+		a.drawIssueDetail(p, pr)
+		return
+	}
 	lang := a.language()
 	if pr.detail == nil {
 		ui.Part("toolbar")
@@ -410,36 +414,7 @@ func (a *App) drawPullRequestFiles(p *project, pr *pullRequestTab) {
 	if pr.diffErr != "" {
 		ui.Paragraph(pr.diffErr, 3).Color(a.theme.Danger).Pad(12).Shrink(0)
 	}
-	statSize := a.theme.Metrics.FontSizeS - 1
-	ui.List(&pr.filesList, len(pr.files), func(row ui.ListRow) {
-		file := pr.files[row.Index]
-		hasPatch := pullRequestHasPatch(file)
-		disabled := pr.diffCancel != nil || !hasPatch
-		top := float32(4)
-		if row.Index == 0 {
-			top = 12
-		}
-		row.Element.FillWidth().PadSides(top, pullRequestEditorPad, 4, pullRequestEditorPad).Children(func() {
-			ui.Key(file.Path)
-			ui.Column().FillWidth().Radius(6).Background(a.colors.Panel).Stroke(1, a.colors.Line).Children(func() {
-				ui.Row().FillWidth().Height(32).Items(ui.Center).Gap(6).PadX(8).Children(func() {
-					ui.Icon(icons.File).Size(14, 14).Color(a.colors.Subtle).Shrink(0)
-					if ui.Button(file.Path).Ghost().Shrink(1).MinWidth(0).Disabled(disabled).Clicked() {
-						ui.After(func() { a.openPullRequestDiff(p, pr, file) })
-					}
-					ui.Spacer()
-					ui.Text(i18n.SharedFormat(lang, "desktop.github.fileStats", map[string]string{"additions": strconv.FormatUint(file.Additions, 10), "deletions": strconv.FormatUint(file.Deletions, 10)})).Mono().FontSize(statSize).Color(a.colors.Subtle).Shrink(0)
-					ui.Part("diff")
-					if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.diff.open"), icons.Columns2, false, disabled); hit {
-						ui.After(func() { a.openPullRequestDiff(p, pr, file) })
-					}
-				})
-				if !hasPatch {
-					ui.Paragraph(i18n.Shared(lang, "desktop.github.diff.unavailable"), 4).FontSize(statSize).Color(a.colors.Subtle).PadSides(0, 8, 8, 8)
-				}
-			})
-		})
-	}).Scrollbars().FillWidth().Grow(1).MinHeight(0)
+	a.drawPullRequestInlineDiffs(p, pr)
 }
 
 // pullRequestStatusLine is one line of the status panel: an icon in the state's

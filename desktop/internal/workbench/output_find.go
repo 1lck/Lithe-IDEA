@@ -565,8 +565,9 @@ func (a *App) stepOutputFind(f *outputFind, view *textview.View, by int) {
 	a.invalidator.Invalidate()
 }
 
-// closeOutputFindOnEscape closes the active Run, workflow output, or plugin VCS console find bar
-// when Escape is pressed on one of its non-text controls (or its console when no text is selected).
+// closeOutputFindOnEscape closes the active Run, workflow output, Debug, or plugin VCS console
+// find bar when Escape is pressed on one of its non-text controls (or its console when no text is
+// selected).
 func (a *App) closeOutputFindOnEscape(target gfx.ID) bool {
 	p := a.project
 	if p == nil || target.IsZero() {
@@ -585,16 +586,19 @@ func (a *App) closeOutputFindOnEscape(target gfx.ID) bool {
 	if a.chrome.isOpen(catalogIndex[itemRun]) {
 		if p.runShowsOutput() {
 			for _, output := range p.workflow.outputs {
-				if output.id == p.workflow.selected {
-					return tryClose(&output.find, &output.view)
+				if output.id == p.workflow.selected && tryClose(&output.find, &output.view) {
+					return true
 				}
 			}
-			return false
-		}
-		if _, run, ok := p.activeRunTab(); ok && run != nil {
+		} else if _, run, ok := p.activeRunTab(); ok && run != nil {
 			if tryClose(&run.find, &run.console) {
 				return true
 			}
+		}
+	}
+	if a.chrome.isOpen(catalogIndex[itemDebug]) && (len(p.debug.adapters) > 0 || p.debug.loading) && p.debug.section == debugSectionConsole && p.debug.console != nil {
+		if tryClose(&p.debug.console.find, &p.debug.console.view) {
+			return true
 		}
 	}
 	for id, view := range p.vcs.views {

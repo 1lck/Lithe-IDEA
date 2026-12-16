@@ -8,14 +8,18 @@ import (
 // InboxItem is one normalized listRepositoryInbox entry. The repository is
 // supplied by the request, not inferred from the entry's browser URL.
 type InboxItem struct {
-	Kind         string `json:"kind"`
-	Number       uint64 `json:"number"`
-	Title        string `json:"title"`
-	URL          string `json:"url"`
-	Author       User   `json:"author"`
-	UpdatedAt    string `json:"updatedAt"`
-	ReviewStatus string `json:"reviewStatus"`
-	Partial      bool   `json:"partial"`
+	Kind               string   `json:"kind"`
+	Number             uint64   `json:"number"`
+	Title              string   `json:"title"`
+	URL                string   `json:"url"`
+	Author             User     `json:"author"`
+	Assignees          []string `json:"assignees"`
+	RequestedReviewers []string `json:"requestedReviewers"`
+	Labels             []string `json:"labels"`
+	Viewer             string   `json:"viewer"`
+	UpdatedAt          string   `json:"updatedAt"`
+	ReviewStatus       string   `json:"reviewStatus"`
+	Partial            bool     `json:"partial"`
 }
 
 func DecodeRepositoryInbox(raw json.RawMessage) ([]InboxItem, error) {

@@ -71,14 +71,13 @@ func (a *App) vcsView(p *project, it item) {
 		}
 		a.drawVcsHeader(p, t)
 		ui.Divider()
-		showHistory := t.view.can(core.VcsCapabilityHistory) || (t.state.historyPath != "" && (len(t.view.capabilities) == 0 || t.view.can(core.VcsCapabilityFileHistory) || t.state.historyFailure != ""))
 		if t.view.tab == vcsTabConsole {
 			a.drawVcsConsole(p, t)
 			return
 		}
 		a.drawVcsToolbar(p, t)
 		ui.Divider()
-		if t.view.tab == vcsTabHistory && showHistory {
+		if t.view.tab == vcsTabHistory && t.showsHistory() {
 			a.drawVcsHistory(p, t)
 		} else {
 			a.drawVcsChanges(p, t)
@@ -90,6 +89,8 @@ func (a *App) vcsView(p *project, it item) {
 			a.drawVcsCommitChecks(p, t)
 		case t.view.rollback != nil:
 			a.drawVcsRollbackDialog(p, t)
+		case t.view.deleteModal != nil:
+			a.drawVcsDeleteDialog(p, t)
 		}
 	}
 }
@@ -153,6 +154,17 @@ func (a *App) drawVcsAmbiguous(p *project, window *vcsWindow) {
 	}
 }
 
+// showsHistory reports whether the History tab and pane are shown for t: either repository
+// history is negotiated, or single-file history is active (awaiting capability negotiation,
+// supported by fileHistory, or holding a failure to show and dismiss).
+func (t vcsTarget) showsHistory() bool {
+	if t.view == nil || t.state == nil {
+		return false
+	}
+	return t.view.can(core.VcsCapabilityHistory) ||
+		(t.state.historyPath != "" && (len(t.view.capabilities) == 0 || t.view.can(core.VcsCapabilityFileHistory) || t.state.historyFailure != ""))
+}
+
 // drawVcsHeader declares the working copy the window shows, a picker when Core found several,
 // where it is in the repository, and the tabs of the changes and the revisions.
 func (a *App) drawVcsHeader(p *project, t vcsTarget) {
@@ -188,7 +200,7 @@ func (a *App) drawVcsHeader(p *project, t vcsTarget) {
 			ui.Text(head).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 		}
 		ui.Spacer()
-		showHistory := t.view.can(core.VcsCapabilityHistory) || (t.view.can(core.VcsCapabilityFileHistory) && t.state.historyPath != "")
+		showHistory := t.showsHistory()
 		tabs := []vcsTab{vcsTabChanges}
 		if showHistory {
 			tabs = append(tabs, vcsTabHistory)
@@ -403,6 +415,12 @@ func (a *App) drawVcsChangeRow(p *project, t vcsTarget, change *core.VcsChange) 
 				}
 			}
 		}
+		if current.Status == "unversioned" && view.can(core.VcsCapabilityFileOperations) {
+			menu.Separator()
+			if menu.Item(i18n.Shared(lang, "vcs.commitFiles.addToVcs")).Icon(a.actionIcon(actionicons.Add)).Disabled(busy).Clicked() {
+				ui.After(func() { a.addVcsPaths(p, t, []string{current.Path}, surfaceContextMenu) })
+			}
+		}
 		if section == vcsSectionConflicts && view.can(core.VcsCapabilityConflicts) {
 			if menu.Item(i18n.Shared(lang, "desktop.gitConflicts.resolve")).Icon(a.actionIcon(actionicons.Diff)).Disabled(busy).Clicked() {
 				ui.After(func() { a.showVcsConflicts(p, t, current.Path, surfaceContextMenu) })
@@ -415,6 +433,16 @@ func (a *App) drawVcsChangeRow(p *project, t vcsTarget, change *core.VcsChange) 
 			menu.Separator()
 			if menu.Item(i18n.Shared(lang, "native.rollBack.variant2")).Destructive().Disabled(busy).Clicked() {
 				ui.After(func() { view.rollback = vcsPaths(&current) })
+			}
+			if current.Status != "deleted" && current.Status != "missing" && view.can(core.VcsCapabilityFileOperations) {
+				if menu.Item(i18n.Shared(lang, "vcs.commitFiles.deleteAction")).Icon(a.actionIcon(actionicons.Delete)).Destructive().Disabled(busy).Clicked() {
+					ui.After(func() { a.openVcsDeleteDialog(p, t, []string{current.Path}, true) })
+				}
+			}
+		} else if current.Status != "deleted" && current.Status != "missing" {
+			menu.Separator()
+			if menu.Item(i18n.Shared(lang, "vcs.commitFiles.deleteAction")).Icon(a.actionIcon(actionicons.Delete)).Destructive().Disabled(busy).Clicked() {
+				ui.After(func() { a.openVcsDeleteDialog(p, t, []string{current.Path}, false) })
 			}
 		}
 	})

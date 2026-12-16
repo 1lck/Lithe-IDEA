@@ -101,7 +101,15 @@ func (a *App) sessionConfig() app.Config {
 		if result := a.agentComposerKey(event); result.Handled {
 			return result
 		}
-		return pageKey(event)
+		result := pageKey(event)
+		// Viva stops Control key dispatch at the Control handler even when it returns Handled: false;
+		// allow an unhandled Escape from a console textview (with no selection) to close its find bar.
+		if !result.Handled && !event.Release && event.Key == gfx.KeyEscape && event.Modifiers == 0 {
+			if a.closeOutputFindOnEscape(event.Target) {
+				result.Handled, result.Repaint = true, true
+			}
+		}
+		return result
 	}
 	config.OnShortcut = func(event gfx.KeyEvent) gfx.EventResult {
 		if result := a.agentComposerKey(event); result.Handled {
@@ -258,7 +266,14 @@ func (a *App) workbench() {
 	// The strip of project tabs, when the window has several projects, takes its height from
 	// the main column.
 	a.layout.insetH = titleBarHeight + statusBarHeight + a.sessions.stripHeight()
-	plan := a.layout.arrange(ui.PageBounds(), open)
+	// Use the inbox's compact default without changing the shared splitter preference.
+	left := a.layout.left
+	github := catalogIndex[itemGitHub]
+	if _, saved := a.layoutMemory.size(layoutShellLeft); !saved && left == shellLeftDefault && a.pullRequests.inbox.open &&
+		(open[slotLeftTop] == github || open[slotLeftBottom] == github) {
+		left = 352
+	}
+	plan := a.layout.arrangeWithLeft(ui.PageBounds(), open, left)
 	// The hide button is only noted while the paint is declared and acted on at its end, so
 	// the stripes and the status bar are declared with the same state as the panels.
 	hidden := slotCount

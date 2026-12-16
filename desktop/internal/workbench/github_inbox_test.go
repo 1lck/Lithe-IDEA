@@ -10,8 +10,198 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/githubapi"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
 )
+
+func TestGitHubInboxFilterClicks(t *testing.T) {
+	h, client := newPullRequestHarness(t)
+	a := h.app
+	s := &a.pullRequests.inbox
+	s.open = true
+	s.apply([]githubInboxResult{{repo: *a.pullRequests.repo, items: []githubapi.InboxItem{
+		{Kind: "issue", Number: 12, Title: "First ticket", Author: githubapi.User{Login: "Alex"}},
+		{Kind: "issue", Number: 13, Title: "Second ticket", Author: githubapi.User{Login: "alexander"}},
+		{Kind: "pullRequest", Number: 14, Title: "Editor change", Author: githubapi.User{Login: "ALEX"}, ReviewStatus: "reviewRequested"},
+		{Kind: "pullRequest", Number: 15, Title: "Other change", Author: githubapi.User{Login: "bob"}},
+	}}})
+	a.invalidator.Invalidate()
+	h.settleChain()
+	h.clickNamed("Issues 2")
+	if !h.shows("First ticket") || h.shows("Editor change") {
+		t.Fatal("issue filter did not change the rendered rows")
+	}
+	h.clickNamed(i18n.Shared(a.language(), "desktop.github.inbox.filters"))
+	h.clickNamed(i18n.Shared(a.language(), "desktop.github.inbox.author"))
+	h.typeText("@aLe")
+	h.settleChain()
+	if !slices.Equal(s.authors, []string{"Alex", "alexander", "bob"}) || !h.shows("@Alex") || !h.shows("@alexander") || h.shows("@bob") {
+		t.Fatalf("author suggestions: %v", s.authors)
+	}
+	h.clickNamed("@Alex")
+	h.clickNamed(i18n.SharedFormat(a.language(), "desktop.github.inbox.show", map[string]string{"count": "1"}))
+	if !h.shows("First ticket") || h.shows("Second ticket") {
+		t.Fatal("selected author must match exactly")
+	}
+	h.clickNamed("PR 1")
+	h.clickNamed(i18n.Shared(a.language(), "desktop.github.inbox.search"))
+	h.clickNamed(i18n.Shared(a.language(), "desktop.github.inbox.keyword"))
+	h.typeText("#14")
+	h.settleChain()
+	if !h.shows("Editor change") || h.shows("Other change") {
+		t.Fatalf("combined filters: %+v", s.filter)
+	}
+	h.key(gfx.KeyEscape)
+	h.clickNamed("Issues 0")
+	if !h.shows(i18n.Shared(a.language(), "desktop.github.inbox.empty")) {
+		t.Fatal("missing empty result hint")
+	}
+	h.clickNamed(i18n.Shared(a.language(), "desktop.github.inbox.clear"))
+	h.settleChain()
+	if len(s.visible) != 4 || !h.shows("Second ticket") || s.filter != (githubInboxFilter{}) {
+		t.Fatal("clear did not restore the full snapshot")
+	}
+	for _, keyword := range []string{"EDITOR", "Fixture/Work", "14", "#14"} {
+		s.setFilter(githubInboxFilter{kind: "pullRequest", review: "reviewRequested", author: "alex", keyword: keyword})
+		if !slices.Equal(s.visible, []int{2}) {
+			t.Fatalf("combined search %q: %v", keyword, s.visible)
+		}
+	}
+	a.invalidator.Invalidate()
+	h.settleChain()
+	h.clickNamed("Issues 0")
+	if s.filter.review != "" || s.filter.kind != "issue" {
+		t.Fatalf("issue selection retained a PR review filter: %+v", s.filter)
+	}
+	a.resetGitHubInbox()
+	if s.filter != (githubInboxFilter{}) || len(s.authors)+len(s.repositories)+len(s.visible) != 0 || s.keywordField.Text() != "" {
+		t.Fatal("account reset retained private filters or options")
+	}
+	client.mu.Lock()
+	defer client.mu.Unlock()
+	if len(client.calls) != 0 {
+		t.Fatalf("unexpected requests: %v", client.calls)
+	}
+}
+
+func TestGitHubInboxSearchTerms(t *testing.T) {
+	var s githubInboxState
+	s.apply([]githubInboxResult{
+		{repo: core.GitHubRepo{Owner: "Team", Name: "Core"}, items: []githubapi.InboxItem{
+			{Kind: "pullRequest", Number: 14, Title: "Restore editor focus", Author: githubapi.User{Login: "Alex"}, Viewer: "Pat", RequestedReviewers: []string{"pat", "sam"}, Assignees: []string{"Sue"}, Labels: []string{"bug", "good first issue"}},
+			{Kind: "issue", Number: 140, Title: "Restore tabs", Author: githubapi.User{Login: "alexander"}, Viewer: "Pat", Assignees: []string{"PAT"}, Labels: []string{"Bug"}},
+		}},
+		{repo: core.GitHubRepo{Owner: "Org", Name: "UI"}, items: []githubapi.InboxItem{
+			{Kind: "issue", Number: 14, Title: "Panel", Author: githubapi.User{Login: "PAT"}, Viewer: "Pat"},
+			{Kind: "issue", Number: 15, Title: "Unknown viewer"},
+		}},
+	})
+	for query, want := range map[string][]int{
+		`is:pr author:alex review-requested:@me repo:TEAM/core label:"good first issue"`: {0},
+		`is:issue assignee:@me label:bug`:                                                {1},
+		`author:@me`:                                                                     {2}, `@me`: {0, 1, 2}, `author:@alex`: {0}, `assignee:@sue review-requested:sam`: {0},
+		`repo:core Restore`: {0, 1}, `#14`: {0, 2}, `"EDITOR focus"`: {0}, `repo:org/ui #14`: {2},
+		`is:issue author:alex`: {}, `label:bu`: {}, `review-requested:pa`: {}, `is:pr assignee:@me`: {},
+	} {
+		s.setFilter(githubInboxFilter{keyword: query})
+		if !slices.Equal(s.visible, want) {
+			t.Errorf("%q: got %v, want %v", query, s.visible, want)
+		}
+	}
+}
+
+func TestGitHubInboxQuickFiltersAndDismissal(t *testing.T) {
+	h, client := newPullRequestHarness(t)
+	a := h.app
+	s := &a.pullRequests.inbox
+	s.open = true
+	s.apply([]githubInboxResult{
+		{repo: *a.pullRequests.repo, items: []githubapi.InboxItem{
+			{Kind: "pullRequest", Number: 18, Title: "Fix editor", Author: githubapi.User{Login: "maya"}, Labels: []string{"bug"}, ReviewStatus: "reviewRequested", Viewer: "dev", Assignees: []string{"bob"}, RequestedReviewers: []string{"dev"}},
+		}},
+		{repo: core.GitHubRepo{Owner: "other", Name: "tools"}, items: []githubapi.InboxItem{
+			{Kind: "issue", Number: 22, Title: "Another ticket", Author: githubapi.User{Login: "mayank"}, Viewer: "dev"},
+		}},
+	})
+	a.invalidator.Invalidate()
+	h.settleChain()
+	filters := i18n.Shared(a.language(), "desktop.github.inbox.filters")
+	keyword := i18n.Shared(a.language(), "desktop.github.inbox.keyword")
+	if h.showsControl(keyword) {
+		t.Fatal("form visible before opening popover")
+	}
+	row := h.pageHit("fixture/workspace Fix editor").Bounds
+	h.clickNamed(filters)
+	if !s.filterOpen || !h.showsControl(keyword) || row != h.pageHit("fixture/workspace Fix editor").Bounds {
+		t.Fatal("popover changed list bounds")
+	}
+	h.key(gfx.KeyEscape)
+	h.settleChain()
+	if s.filterOpen || h.showsControl(keyword) {
+		t.Fatal("Escape did not dismiss filters")
+	}
+	h.clickNamed(filters)
+	h.click(gfx.Point{X: row.X + 20, Y: row.Y + 10})
+	if s.filterOpen || h.showsControl(keyword) {
+		t.Fatal("outside press did not dismiss filters")
+	}
+	for _, label := range []string{"@maya", "workspace", "bug", githubInboxLabel(a.language(), "reviewRequested")} {
+		for _, want := range []int{1, 2} {
+			b := h.pageHit(label).Bounds
+			pt := center(b)
+			if label == githubInboxLabel(a.language(), "reviewRequested") {
+				pt.X = b.X + 3
+			}
+			h.click(pt)
+			if len(s.visible) != want || h.shows("Another ticket") != (want == 2) {
+				t.Fatalf("click %s: %+v, visible %v", label, s.filter, s.visible)
+			}
+			if len(a.project.pullRequestTabs.list) != 1 || s.unreadCount != 2 {
+				t.Fatalf("click %s also opened detail", label)
+			}
+		}
+	}
+	h.clickNamed(filters)
+	for _, choice := range []struct{ key, value string }{
+		{"desktop.github.inbox.repositories", "fixture/workspace"},
+		{"desktop.github.inbox.labels", "bug"},
+		{"desktop.github.inbox.assignees", "bob"},
+		{"desktop.github.inbox.reviewers", "dev"},
+		{"desktop.github.inbox.reviews", githubInboxLabel(a.language(), "reviewRequested")},
+	} {
+		h.clickNamed(i18n.Shared(a.language(), choice.key))
+		h.clickNamed(choice.value)
+	}
+	h.clickNamed(i18n.Shared(a.language(), "desktop.github.inbox.mine"))
+	h.clickNamed(keyword)
+	h.typeText("#18")
+	h.settleChain()
+	if !s.filterOpen || len(s.filter.summary(a.language())) != 7 || len(s.visible) != 1 || !h.showsControl(i18n.SharedFormat(a.language(), "desktop.github.inbox.show", map[string]string{"count": "1"})) {
+		t.Fatalf("combined popover: %+v", s.filter)
+	}
+	h.clickNamed(i18n.Shared(a.language(), "desktop.github.inbox.reset"))
+	if s.filter != (githubInboxFilter{}) || len(s.visible) != 2 || s.keywordField.Text() != "" {
+		t.Fatal("reset did not clear controls and rows")
+	}
+	h.key(gfx.KeyEscape)
+	h.settleChain()
+	h.clickNamed(i18n.Shared(a.language(), "desktop.github.inbox.search"))
+	h.typeText("is:pr author:maya review-requested:@me")
+	h.settleChain()
+	if len(s.visible) != 1 || row != h.pageHit("fixture/workspace Fix editor").Bounds {
+		t.Fatalf("inline search: %+v", s.filter)
+	}
+	h.key(gfx.KeyEnter)
+	h.settleChain()
+	if s.searching || !h.showsControl("PR 1") || h.showsControl(keyword) {
+		t.Fatal("Enter did not return to tabs")
+	}
+	client.mu.Lock()
+	defer client.mu.Unlock()
+	if len(client.calls) != 0 {
+		t.Fatalf("filtering triggered network: %v", client.calls)
+	}
+}
 
 func TestGitHubInboxAcrossRepositories(t *testing.T) {
 	origin := core.GitHubRepo{Owner: "Team", Name: "one"}

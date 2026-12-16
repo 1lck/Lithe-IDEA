@@ -49,6 +49,9 @@ const (
 // authorization in progress. Background tasks write it through a.post; the settings page reads
 // a snapshot, so the mutex guards it.
 type githubAccount struct {
+	// issueSession invalidates private issue views without retaining credentials in tabs.
+	issueSession int
+
 	mu        sync.Mutex
 	login     string
 	connected bool
@@ -191,6 +194,7 @@ func (a *App) loadGitHubAccount() {
 				g.mu.Unlock()
 				return
 			}
+			g.issueSession++
 			g.token = token
 			if verr == nil {
 				g.login, g.connected = login, true
@@ -208,6 +212,7 @@ func (a *App) loadGitHubAccount() {
 func (a *App) refreshGitHubAccountPanels() {
 	for _, tab := range a.sessions.list {
 		pr := &tab.pullRequests
+		tab.closeIssueTabs()
 		tab.resetGitHubInbox()
 		tab.refreshGitHubInbox(tab.project)
 		if pr.open && pr.repo != nil && tab.project != nil && pr.owner == tab.project {
@@ -311,6 +316,7 @@ func (a *App) finishGitHubSignIn(gen int, token, login string, err error) func(*
 			g.mu.Unlock()
 			return
 		}
+		g.issueSession++
 		g.token, g.login, g.connected = token, login, true
 		g.mu.Unlock()
 		a.refreshGitHubAccountPanels()
@@ -351,9 +357,11 @@ func (a *App) signOutGitHub() {
 	secrets := a.githubSecrets()
 	g := a.github
 	g.mu.Lock()
+	g.issueSession++
 	g.token, g.login, g.connected, g.err = "", "", false, ""
 	g.mu.Unlock()
 	for _, tab := range a.sessions.list {
+		tab.closeIssueTabs()
 		tab.resetGitHubInbox()
 	}
 	a.background(nil, githubAccountTimeout, func(ctx context.Context) func(*App) {

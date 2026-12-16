@@ -21,6 +21,8 @@ type GitHubRequest struct {
 	Operation   string      `json:"operation"`
 	Repository  *GitHubRepo `json:"repository,omitempty"`
 	PullNumber  uint64      `json:"pullNumber,omitempty"`
+	Page        int         `json:"page,omitempty"`
+	PerPage     int         `json:"perPage,omitempty"`
 	ClientID    string      `json:"clientId,omitempty"`
 	DeviceCode  string      `json:"deviceCode,omitempty"`
 	Title       *string     `json:"title,omitempty"`

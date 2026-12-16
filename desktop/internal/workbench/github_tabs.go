@@ -56,7 +56,7 @@ func (p *project) selectedPullRequestTab(group string) *pullRequestTab {
 func (a *App) openPullRequestTab(p *project, root string, repo core.GitHubRepo, number uint64) {
 	set := &p.pullRequestTabs
 	for _, tab := range set.list {
-		if tab.root == root && tab.repo != nil && sameGitHubRepository(*tab.repo, repo) && tab.selected == number {
+		if tab.issue == nil && tab.root == root && tab.repo != nil && sameGitHubRepository(*tab.repo, repo) && tab.selected == number {
 			if !tab.open {
 				// A submitted merge outlives closing its tab. Reopening that PR reuses
 				// the busy state, so closing cannot enable a duplicate submission.
@@ -91,7 +91,7 @@ func (a *App) selectPullRequestEditorTab(p *project, id int) {
 	}
 	p.docs.group, a.focus = g.ID, focusTarget{}
 	a.updatePullRequestVisibility(p)
-	if tab := p.pullRequestTabs.find(id); tab != nil {
+	if tab := p.pullRequestTabs.find(id); tab != nil && tab.issue == nil {
 		sidebar := &a.pullRequests
 		if sidebar.owner == p && sidebar.root == tab.root && sidebar.repo != nil && sameGitHubRepository(*sidebar.repo, *tab.repo) {
 			sidebar.selected, sidebar.listSelectionPending = tab.selected, true
@@ -107,6 +107,13 @@ func (a *App) closePullRequestTab(p *project, tab *pullRequestTab) {
 		}
 		a.focusSelected(p, group)
 	}
+	if tab.issue != nil && tab.replyPending {
+		// Keep the submission guard until the cancelled write actually returns.
+		tab.open = false
+		tab.detailGen++
+		tab.issue.cancelWrite()
+		return
+	}
 	tab.dispose()
 	if !tab.mergePending {
 		p.pullRequestTabs.remove(tab)
@@ -116,6 +123,9 @@ func (a *App) closePullRequestTab(p *project, tab *pullRequestTab) {
 // dispose releases all tab-owned responses, text layouts and reads. An already
 // submitted write still belongs to the project's bounded background context.
 func (pr *pullRequestTab) dispose() {
+	if pr.issue != nil && pr.issue.cancelWrite != nil {
+		pr.issue.cancelWrite()
+	}
 	pr.resetReviewHistory()
 	pr.closeMarkdown()
 	pr.replyMarkdown.preview.close()
@@ -172,6 +182,9 @@ func (a *App) drawPullRequestEditor(p *project, tab *pullRequestTab) {
 }
 
 func (a *App) pullRequestEditorTitle(tab *pullRequestTab) string {
+	if tab.issue != nil {
+		return a.issueEditorTitle(tab)
+	}
 	title := ""
 	if tab.detail != nil {
 		title = tab.detail.Title
