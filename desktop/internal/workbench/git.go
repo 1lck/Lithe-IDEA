@@ -330,6 +330,9 @@ func (a *App) gitStatusPublished(p *project) {
 	}
 	a.loadRebaseSession(p)
 	a.loadGitOperation(p)
+	if p.vcs.detected && p.vcs.hasNonGitScope() {
+		a.refreshGitTreeOwnership(p)
+	}
 }
 
 // isRepository reports that the kernel answered and found a repository around the project.

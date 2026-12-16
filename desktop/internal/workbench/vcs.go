@@ -125,6 +125,8 @@ type vcsState struct {
 	launches *pluginLaunches
 	// views are the view of each window, by its chrome identifier.
 	views map[string]*vcsView
+	// tree caches ownership-filtered project-tree status maps for loaded provider sessions.
+	tree vcsTreeStatusState
 }
 
 // vcsView is the state of one provider's window.
@@ -203,6 +205,7 @@ type vcsRootView struct {
 	historyGen           uint64
 	historyFocusRevision string
 	historyFocusPages    int
+	statusVersion        uint64
 }
 
 // clearFailures forgets why each working copy's changes and history failed, so the window reads
@@ -663,9 +666,11 @@ func (a *App) detectVcsRoots(p *project) {
 			s.detecting, s.detected = false, true
 			if err != nil {
 				s.failure = a.vcsFailureText(err)
+				s.tree.clearAll()
 				a.operationFailed("vcs_detect_roots", documentLogError(err))
 				a.refreshFileVcsMenu(p)
 				a.refreshGitGutters(p)
+				a.invalidator.Invalidate()
 				return
 			}
 			s.detection, s.manifests = detection, plugins
@@ -685,6 +690,7 @@ func (a *App) detectVcsRoots(p *project) {
 			}
 			a.refreshFileVcsMenu(p)
 			a.refreshGitGutters(p)
+			a.reconcileVcsTreeStatus(p)
 		}
 	})
 }
@@ -912,11 +918,24 @@ func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
 	t.state.loading, t.state.failure = true, ""
 	call := p.vcs.call(t.window, t.root, core.VcsStatus, struct{}{}, vcsReadTimeout)
 	sessions := p.vcs.runtime()
+	vcsGen := p.vcs.generation
+	trustRev := p.trust.revision
+	workspaceRoot := p.root
+	detectedRoots := slices.Clone(p.vcs.detection.Roots)
+	ambiguous := slices.Clone(p.vcs.detection.Ambiguous)
+	ownerKernel, _ := a.kernel.(vcsOwnerKernel)
 	a.background(p, vcsReadTimeout, func(ctx context.Context) func(*App) {
 		decoded, capabilities, err := a.runVcs(ctx, p, sessions, call)
 		var status core.VcsStatusReply
 		if err == nil {
 			err = json.Unmarshal(decoded, &status)
+		}
+		var treeEntries []vcsTreeEntry
+		var treeOwnerErr error
+		var treeOwnerCanceled bool
+		if err == nil {
+			treeEntries, treeOwnerErr = buildVcsRootTreeEntries(ctx, ownerKernel, workspaceRoot, t.root, detectedRoots, ambiguous, status.Changes)
+			treeOwnerCanceled = errors.Is(treeOwnerErr, context.Canceled) || errors.Is(ctx.Err(), context.Canceled)
 		}
 		return func(a *App) {
 			if !p.stillShows(t) {
@@ -932,6 +951,7 @@ func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
 				return
 			}
 			t.state.status = &status
+			t.state.statusVersion++
 			if t.state.change(t.state.selected) == nil {
 				t.state.selected = ""
 			}
@@ -941,6 +961,23 @@ func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
 				}
 			}
 			t.state.collectRows()
+			if !p.safeMode() && p.trust.revision == trustRev {
+				if p.vcs.generation != vcsGen {
+					// If root detection raced ahead and completed while this status request was
+					// in flight, re-reconcile using the newly stored status rather than dropping it.
+					if p.vcs.detected && !p.vcs.detecting && p.vcs.failure == "" {
+						a.reconcileVcsTreeStatus(p)
+					}
+				} else if treeOwnerErr != nil {
+					// log-exempt: 用户取消：被新状态刷新、信任变化或项目关闭取消的归属查询不是失败。
+					if !treeOwnerCanceled {
+						a.backgroundFailed("vcs_tree_status_owner", documentLogError(treeOwnerErr))
+					}
+					p.vcs.tree.setRoot(vcsGen, trustRev, vcsTreeStatusKey{vcs: t.window.Vcs, rootID: t.root.ID}, nil, p.vcs.detection.Ambiguous)
+				} else {
+					p.vcs.tree.setRoot(vcsGen, trustRev, vcsTreeStatusKey{vcs: t.window.Vcs, rootID: t.root.ID}, treeEntries, p.vcs.detection.Ambiguous)
+				}
+			}
 			a.syncVcsConflictDialog(p, t)
 			a.reloadVcsDiffs(p, t)
 			a.refreshVcsAnnotates(p, t.window.Vcs, t.root.ID)

@@ -249,9 +249,10 @@ func (p palette) gitStatusColor(side byte, staged bool) gfx.Color {
 	return p.Text
 }
 
-// treeStatusColor is the color of a project-tree row whose Git letter is letter. A
-// conflict keeps the warning color the change list uses and an untracked path the warm
-// red of IDEA; every other letter is a change and shares the change-list colors.
+// treeStatusColor is the color of a project-tree row whose VCS letter is letter. A
+// conflict keeps the warning color the change list uses, an untracked path keeps the warm
+// red of IDEA, an ignored path keeps the subtle color, and every other letter shares the
+// change-list colors.
 func (p palette) treeStatusColor(letter string) gfx.Color {
 	switch letter {
 	case "":
@@ -260,6 +261,8 @@ func (p palette) treeStatusColor(letter string) gfx.Color {
 		return p.GitUntracked
 	case "!":
 		return p.Warning
+	case "I":
+		return p.Subtle
 	}
 	return p.gitStatusColor(letter[0], false)
 }

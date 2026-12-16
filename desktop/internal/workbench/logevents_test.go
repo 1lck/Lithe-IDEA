@@ -168,6 +168,7 @@ func TestLogEventsMatchCatalog(t *testing.T) {
 		{operationRejectedLevel, operationRejectedEvent, operationRejectedFields("git_pull", "local_changes")},
 		{operationRejectedLevel, operationRejectedEvent, operationRejectedFields("git_pull", "not_fast_forward")},
 		{backgroundFailedLevel, backgroundFailedEvent, operationFailedFields("vcs_gutter", documentLogError(failure))},
+		{backgroundFailedLevel, backgroundFailedEvent, operationFailedFields("vcs_tree_status_owner", documentLogError(failure))},
 		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.gutter.peek", "surface": surfaceContextMenu}},
 		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.gutter.showDiff", "surface": surfaceButton}},
 		{core.LevelInfo, "app.action.performed", map[string]any{"action": "vcs.gutter.showDiff", "surface": surfaceContextMenu}},

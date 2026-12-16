@@ -130,11 +130,28 @@ func treeStatusLetter(change core.GitChange) string {
 	return ""
 }
 
-// treeTextColor is the color of a tree row's name: the Git state of the path when the
-// repository reports one, the ordinary tree text otherwise.
-func (a *App) treeTextColor(p *project, n *treeNode) gfx.Color {
-	if letter, ok := p.git.tree[n.path]; ok {
-		return a.colors.treeStatusColor(letter)
+// treeTextColor is the color of a tree row's name and whether it comes from a Git or loaded
+// plugin VCS state rather than the ordinary tree text.
+func (a *App) treeTextColor(p *project, n *treeNode) (gfx.Color, bool) {
+	if letter, ok := p.treeNodeVcsStatus(n); ok {
+		return a.colors.treeStatusColor(letter), true
 	}
-	return treelist.Text(a.colors.Dark)
+	return treelist.Text(a.colors.Dark), false
+}
+
+// treeDisplayTextColor resolves the rendered row text color after applying directory metadata
+// rules: Excluded always uses Subtle, whereas Color+TintText only applies when no VCS status wins.
+func (a *App) treeDisplayTextColor(p *project, n *treeNode, entry core.ResolvedDirectoryEntry, hasMeta bool) gfx.Color {
+	textColor, hasVcs := a.treeTextColor(p, n)
+	if hasMeta {
+		if entry.Excluded {
+			return a.colors.Subtle
+		}
+		if !hasVcs && entry.Color != "" && (n.dir || entry.TintText) {
+			if tinted, ok := readableTreeTint(entry.Color, a.colors.Dark); ok {
+				return tinted
+			}
+		}
+	}
+	return textColor
 }

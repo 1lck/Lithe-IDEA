@@ -274,18 +274,7 @@ func (a *App) drawTreeContent(p *project, i int) {
 			icon = fileicons.ForFile(n.name, a.colors.Dark)
 		}
 		ui.Icon(icon).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(iconTint)
-		textColor := a.treeTextColor(p, n)
-		if hasMeta {
-			if entry.Excluded {
-				textColor = a.colors.Subtle
-			} else if entry.Color != "" && (n.dir || entry.TintText) {
-				if _, hasGit := p.git.tree[n.path]; !hasGit {
-					if tinted, ok := readableTreeTint(entry.Color, a.colors.Dark); ok {
-						textColor = tinted
-					}
-				}
-			}
-		}
+		textColor := a.treeDisplayTextColor(p, n, entry, hasMeta)
 		preview := a.sidebarName(row, t.describe(i).Selected)
 		preview.File, preview.Tint = !n.dir, t.view.RowBackground(i)
 		preview.Style = gfx.TextStyle{Size: treeFontSize, Weight: t.rowWeight(n), Color: textColor}
