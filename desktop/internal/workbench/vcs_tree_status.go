@@ -353,18 +353,6 @@ func queryVcsOwnersChunked(ctx context.Context, kernel vcsOwnerKernel, rootIDs, 
 	return owners, nil
 }
 
-func vcsDetectionIDs(detectedRoots []core.VcsRoot, ambiguous []core.VcsAmbiguous) (rootIDs, ambiguousIDs []string) {
-	rootIDs = make([]string, 0, len(detectedRoots))
-	for _, r := range detectedRoots {
-		rootIDs = append(rootIDs, r.ID)
-	}
-	ambiguousIDs = make([]string, 0, len(ambiguous))
-	for _, dir := range ambiguous {
-		ambiguousIDs = append(ambiguousIDs, dir.ID)
-	}
-	return rootIDs, ambiguousIDs
-}
-
 // buildVcsRootTreeEntries maps a provider's status changes into workspace-relative tree entries
 // and retains only paths Core vcs.ownerOf attributes to root.
 func buildVcsRootTreeEntries(ctx context.Context, kernel vcsOwnerKernel, workspaceRoot string, root core.VcsRoot, detectedRoots []core.VcsRoot, ambiguous []core.VcsAmbiguous, changes []core.VcsChange) ([]vcsTreeEntry, error) {

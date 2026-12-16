@@ -197,6 +197,21 @@ func TestVcsProviderFixture(t *testing.T) {
 			Paths  []string `json:"paths"`
 		}
 		_ = json.Unmarshal(request.Params, &params)
+		if request.Method != "initialize" && request.Method != "shutdown" && request.Method != "exit" {
+			if raw, err := os.ReadFile(filepath.Join(fakeDirFor(params.Root.Path), "executions.json")); err == nil {
+				var byMethod map[string][]json.RawMessage
+				if err := json.Unmarshal(raw, &byMethod); err != nil {
+					os.Exit(13)
+				}
+				for _, execParams := range byMethod[request.Method] {
+					write(map[string]any{
+						"jsonrpc": "2.0",
+						"method":  "lithe/vcs/execution",
+						"params":  execParams,
+					})
+				}
+			}
+		}
 		switch request.Method {
 		case "initialize":
 			reply(request.ID, map[string]any{"capabilities": map[string]any{"experimental": map[string]any{
