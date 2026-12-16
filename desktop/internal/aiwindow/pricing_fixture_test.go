@@ -18,7 +18,13 @@ type pricingFake struct {
 	usageReads    int
 	priceSets     []priceSetCall
 	currencySets  []string
+	gatewaySets   []gatewaySetCall
 	rateRefreshes []rateRefreshCall
+}
+
+type gatewaySetCall struct {
+	provider string
+	gateway  bool
 }
 
 type priceSetCall struct {
@@ -44,6 +50,7 @@ func (f *fakeSource) ReadUsage(ctx context.Context) (agents.UsageSettings, error
 	}
 	settings := f.pricingFake.settings
 	settings.ExchangeRates = slices.Clone(settings.ExchangeRates)
+	settings.Gateways = slices.Clone(settings.Gateways)
 	settings.Agents = slices.Clone(settings.Agents)
 	return settings, nil
 }
@@ -81,6 +88,29 @@ func (f *fakeSource) SetCurrency(ctx context.Context, currency string) error {
 		return err
 	}
 	f.pricingFake.settings.Currency = currency
+	return nil
+}
+
+// SetGateway marks or unmarks the provider as a gateway, as Core does.
+func (f *fakeSource) SetGateway(ctx context.Context, provider string, gateway bool) error {
+	if err := userOnly(ctx); err != nil {
+		return err
+	}
+	if err := f.held(ctx, "SetGateway"); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pricingFake.gatewaySets = append(f.pricingFake.gatewaySets, gatewaySetCall{provider, gateway})
+	if err := f.failure("SetGateway"); err != nil {
+		return err
+	}
+	gateways := slices.DeleteFunc(slices.Clone(f.pricingFake.settings.Gateways), func(name string) bool { return name == provider })
+	if gateway {
+		gateways = append(gateways, provider)
+		slices.Sort(gateways)
+	}
+	f.pricingFake.settings.Gateways = gateways
 	return nil
 }
 

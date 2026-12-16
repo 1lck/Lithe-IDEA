@@ -324,3 +324,47 @@ func TestPricesThePluginRefusesAreNotSent(t *testing.T) {
 		t.Fatalf("failures %v, want %v", log.failures, want)
 	}
 }
+
+// Marking a gateway sends it as the user and, once Core keeps the mark, drops the filters of
+// models and providers, whose names changed, and reads the usage again.
+func TestMarkingAGatewayReadsTheUsageAgain(t *testing.T) {
+	source := newFakeSource()
+	m, _ := startedModel(t, source, PageUsage)
+	m.usage.filter.models, m.usage.filter.providers = []string{"openrouter-model"}, []string{"openrouter"}
+	version := m.usage.overview.version
+	m.markGateway("openrouter", true)
+	m.markGateway("openrouter", false)
+	settle(t, m)
+	if !slices.Equal(m.pricing.settings.Gateways, []string{"openrouter"}) {
+		t.Fatalf("gateways %q", m.pricing.settings.Gateways)
+	}
+	if m.usage.filter.models != nil || m.usage.filter.providers != nil {
+		t.Fatalf("filters kept: %q %q", m.usage.filter.models, m.usage.filter.providers)
+	}
+	if m.usage.overview.version == version {
+		t.Fatal("the usage was not read again")
+	}
+	m.markGateway("openrouter", false)
+	settle(t, m)
+	if len(m.pricing.settings.Gateways) != 0 {
+		t.Fatalf("gateways %q after unmarking", m.pricing.settings.Gateways)
+	}
+	pricingOf(source, func(p *pricingFake) {
+		want := []gatewaySetCall{{"openrouter", true}, {"openrouter", false}}
+		if !slices.Equal(p.gatewaySets, want) {
+			t.Fatalf("marks sent %+v, want %+v", p.gatewaySets, want)
+		}
+	})
+}
+
+// A mark Core refuses changes nothing and says so in a toast.
+func TestARefusedGatewayMarkIsToasted(t *testing.T) {
+	source := newFakeSource()
+	source.fail["SetGateway"] = refusal("agentUsage.invalidGateway")
+	m, _ := startedModel(t, source, PageUsage)
+	m.markGateway("a/b", true)
+	settle(t, m)
+	if len(m.pricing.settings.Gateways) != 0 || m.toaster.Len() != 1 {
+		t.Fatalf("gateways %q, toasts %d", m.pricing.settings.Gateways, m.toaster.Len())
+	}
+}

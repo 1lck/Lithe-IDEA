@@ -133,6 +133,22 @@ func TestPriceAndCurrencyPayloads(t *testing.T) {
 	}
 }
 
+// Marking a gateway names the provider and says whether it is one.
+func TestSetGatewayPayload(t *testing.T) {
+	core := &fakeCore{answers: map[string]string{"agentUsage.setGateway": `{}`}}
+	client := NewClient(core)
+	if err := client.SetGateway(context.Background(), "openrouter", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.SetGateway(context.Background(), "openrouter", false); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{`{"gateway":true,"provider":"openrouter"}`, `{"gateway":false,"provider":"openrouter"}`}
+	if !slices.Equal(core.payloads, want) {
+		t.Fatalf("payloads = %v\nwant       %v", core.payloads, want)
+	}
+}
+
 // Asking for rates names the currencies and answers every rate Core keeps.
 func TestRefreshExchangeRatesAnswersTheKeptRates(t *testing.T) {
 	core := &fakeCore{answers: map[string]string{"agentUsage.refreshExchangeRates": `{"exchangeRates": [
