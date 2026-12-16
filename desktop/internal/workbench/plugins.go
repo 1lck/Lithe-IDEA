@@ -79,7 +79,7 @@ func (a *App) installPlugin(plugin core.MarketplacePlugin, feedback settingswind
 		a.pluginDownloads = marketplace.NewArchiveSession(nil)
 	}
 	downloads := a.pluginDownloads
-	if feedback.ReuseInstalledApproval {
+	if feedback.Batch {
 		a.performed("plugin.update.all", surfaceButton)
 	} else {
 		a.performed("plugin.install.marketplace", surfaceButton)
@@ -122,7 +122,10 @@ func (a *App) installPlugin(plugin core.MarketplacePlugin, feedback settingswind
 		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			a.recordPluginInstallCleanup(ctx, downloads.Forget(archive))
 		}
-		if err == nil && feedback.ReuseInstalledApproval && !plan.Decision.Reuse {
+		if err == nil && feedback.ReuseInstalledApproval {
+			// An approval for a previously installed target version cannot grant
+			// permissions absent from the currently installed version.
+			plan.Decision = plugintrust.Decision{Reason: "the installed approval does not cover this update"}
 			currentPrev, currentFound, prevErr := a.installedMarketplaceApproval(ctx, plugin.ID)
 			if prevErr != nil && ctx.Err() == nil {
 				a.backgroundFailedIn(ctx, "plugin_update_approval", prevErr)

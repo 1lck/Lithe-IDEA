@@ -188,7 +188,7 @@ func (w *window) pluginMenu(language i18n.Language) {
 		}
 		if w.ctrl.opts.InstallPluginFromFile != nil {
 			menu.Separator()
-			if menu.Item(i18n.Shared(language, "native.installPluginFromDisk.variant2")).Clicked() {
+			if menu.Item(i18n.Shared(language, "native.installPluginFromDisk.variant2")).Disabled(w.install != nil).Clicked() {
 				ui.After(w.pickPluginPackage)
 			}
 		}
@@ -444,12 +444,12 @@ func newerOffered(plugin core.MarketplacePlugin, installed string) bool {
 func (w *window) marketRowAction(language i18n.Language, plugin core.MarketplacePlugin) {
 	switch w.marketOfferFor(plugin) {
 	case offerInstall:
-		if w.ctrl.opts.InstallPlugin != nil && ui.Button(i18n.Shared(language, "desktop.marketplace.install")).Tooltip(i18n.Shared(language, "desktop.marketplace.installHelp")).Outline().XSmall().Clicked() {
+		if w.ctrl.opts.InstallPlugin != nil && ui.Button(i18n.Shared(language, "desktop.marketplace.install")).Tooltip(i18n.Shared(language, "desktop.marketplace.installHelp")).Outline().XSmall().Disabled(w.install != nil).Clicked() {
 			w.startMarketplaceInstall(plugin)
 		}
 	case offerUpdate:
-		if w.ctrl.opts.InstallPlugin != nil && ui.Button(i18n.Shared(language, "native.update")).Outline().XSmall().Clicked() {
-			w.startMarketplaceInstall(plugin)
+		if w.ctrl.opts.InstallPlugin != nil && ui.Button(i18n.Shared(language, "native.update")).Outline().XSmall().Disabled(w.install != nil).Clicked() {
+			w.startMarketplaceUpdate(plugin)
 		}
 	case offerInstalled:
 		ui.Text(i18n.Shared(language, "native.installed")).FontSize(11).Color(w.pal.muted).Shrink(0)
@@ -542,13 +542,13 @@ func (w *window) marketDetailAction(language i18n.Language, plugin core.Marketpl
 	install := w.ctrl.opts.InstallPlugin
 	switch w.marketOfferFor(plugin) {
 	case offerInstall:
-		if ui.Button(i18n.Shared(language, "desktop.marketplace.install")).Primary().Tooltip(i18n.Shared(language, "desktop.marketplace.installHelp")).Small().Disabled(install == nil).Clicked() && install != nil {
+		if ui.Button(i18n.Shared(language, "desktop.marketplace.install")).Primary().Tooltip(i18n.Shared(language, "desktop.marketplace.installHelp")).Small().Disabled(install == nil || w.install != nil).Clicked() && install != nil {
 			w.startMarketplaceInstall(plugin)
 		}
 	case offerUpdate:
 		label := i18n.SharedFormat(language, "native.updateTo.variant2", map[string]string{"arg1": offeredVersion(plugin)})
-		if ui.Button(label).Primary().Small().Disabled(install == nil).Clicked() && install != nil {
-			w.startMarketplaceInstall(plugin)
+		if ui.Button(label).Primary().Small().Disabled(install == nil || w.install != nil).Clicked() && install != nil {
+			w.startMarketplaceUpdate(plugin)
 		}
 	case offerInstalled:
 		ui.Button(i18n.Shared(language, "native.installed")).Small().Secondary().Disabled(true)
