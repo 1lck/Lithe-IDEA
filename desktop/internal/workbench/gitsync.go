@@ -174,11 +174,12 @@ func (a *App) runSyncAt(p *project, root, operation, label string, failed func(r
 		defer readCancel()
 		generation := p.gitStatusGeneration.Add(1)
 		status, statusErr := kernel.GitStatus(core.WithQueryCategory(core.AutomaticRefresh(readCtx), core.GitQueryReload), p.root)
+		nextState := a.newGitState(readCtx, p.root, p.remote != nil, status, statusErr)
 		return func(a *App) {
 			s := &p.log.sync
 			s.busy, s.cancel, s.relay, s.hasProgress = false, nil, nil, false
 			cancel()
-			if statusErr == nil && a.setGit(p, gitState{loaded: true, status: status}, generation) {
+			if statusErr == nil && a.setGit(p, nextState, generation) {
 				a.gitStatusPublished(p)
 			}
 			if p.log.started {

@@ -5,7 +5,7 @@
   "capability": "显示文件行变更标记，点击预览原文并导航到前后变更",
   "owner": "Editor / Git",
   "verification": "修改并保存受版本控制文件，点击新增、修改和删除标记检查预览；再次点击收起，切换标记及执行前后变更命令，检查滚动跟随和首尾循环。",
-  "notes": "标记在打开、保存和版本控制状态刷新后更新，不按每次按键重读；读取失败时保留旧标记。Git 与插件 VCS 提供者（经 Core vcs.ownerOf 归属与 baseContent + diff.compareTexts 按需计算，不预启插件会话且预览弹层仅提供前后导航与打开对比）共用编辑器边栏绘制与右键开关。",
+  "notes": "标记在打开、保存和版本控制状态刷新后更新，不按每次按键重读；读取失败时保留旧标记。Git 与插件 VCS 提供者（经 Core vcs.ownerOf 归属与 baseContent + diff.compareTexts 按需计算，不预启插件会话且预览弹层仅提供前后导航与打开对比）共用编辑器边栏绘制与右键开关；已修复 `..foo` 路径前缀误判及符号链接工作区下后台缓存别名的零 I/O 映射。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
