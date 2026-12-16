@@ -8,7 +8,6 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/rowkey"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -23,6 +22,9 @@ const (
 	breakdownWideWidth = 860
 	// breakdownListWidth is the width of the list beside the chart.
 	breakdownListWidth = 272
+	// breakdownCardHeight is the height of the list of groups when it stands alone under the chart:
+	// the chart card's padding, controls and gaps around chartHeight.
+	breakdownCardHeight = chartHeight + 96
 	// denseDots is the most points of a line that are marked with a dot.
 	denseDots = 40
 )
@@ -52,6 +54,8 @@ type overviewView struct {
 	context contextView
 	// heat is the activity calendar's squares laid out for the answer shown.
 	heat heatView
+	// breakdownList is the virtual list state of the groups beside the chart.
+	breakdownList ui.ListState
 }
 
 // chartKey is what the chart's series depend on. line is in it because the top of the scale, which
@@ -148,23 +152,25 @@ func (w *window) breakdownSection(o *overviewModel) {
 				w.speedCard(o)
 			})
 		case wide:
-			ui.Row().FillWidth().Gap(10).Items(ui.Start).Children(func() {
-				ui.Part("trend")
-				w.trendCard(o, true)
-				ui.Part("side")
-				ui.Column().Width(breakdownListWidth).Shrink(0).Gap(10).Children(func() {
-					ui.Part("list")
-					w.breakdownCard(o)
-					ui.Part("speeds")
-					w.speedCard(o)
+			ui.Column().FillWidth().Gap(10).Children(func() {
+				ui.Row().FillWidth().Gap(10).Children(func() {
+					ui.Part("trend")
+					w.trendCard(o, true)
+					ui.Part("side")
+					ui.Column().Width(breakdownListWidth).Shrink(0).Children(func() {
+						ui.Part("list")
+						w.breakdownCard(o, true)
+					})
 				})
+				ui.Part("speeds")
+				w.speedCard(o)
 			})
 		default:
 			ui.Column().FillWidth().Gap(10).Children(func() {
 				ui.Part("trend")
 				w.trendCard(o, false)
 				ui.Part("list")
-				w.breakdownCard(o)
+				w.breakdownCard(o, false)
 				ui.Part("speeds")
 				w.speedCard(o)
 			})
@@ -536,6 +542,11 @@ func (v *overviewView) build(w *window, o *overviewModel, metric usageMetric, li
 		if metric == metricCost {
 			value = float32(v.key.money.of(float64(value)))
 		}
+		if value == 0 {
+			// A gap keeps the chart the same and leaves the series out of the hover tooltip, which
+			// only lists the groups with a non-zero value for the hovered slot.
+			return float32(math.NaN())
+		}
 		return value
 	}
 	for _, s := range o.slots {
@@ -774,25 +785,52 @@ func (r listRow) rowName() string {
 	return "group\x00" + groupID(r.key)
 }
 
-// breakdownCard is the list of the groups the usage is divided into, each in the color of its
-// bars: what it used, its share, its requests, its cost, its speed and its cache hits. The groups
-// past the first few fold into one row until the list is opened.
-func (w *window) breakdownCard(o *overviewModel) {
+// breakdownCard is the virtual list of the groups the usage is divided into, each in the color of
+// its bars: what it used, its share, its requests, its cost, its speed, its first-token time and its
+// cache hits. It scrolls inside the height of the chart card beside it, or its own height under it.
+func (w *window) breakdownCard(o *overviewModel, fill bool) {
 	p := &w.pal
 	u := &w.model.usage
-	rows := w.breakdownRows(o)
+	v := &w.overview
+	rows := w.breakdownListRows(o)
 	grand := u.tokens(o.totals)
-	ui.Column().FillWidth().Background(p.card).Border(1, p.line).Radius(12).Clip().Children(func() {
+	card := ui.Column().FillWidth().Background(p.card).Border(1, p.line).Radius(12).Clip()
+	if fill {
+		card = card.FillHeight()
+	} else {
+		card = card.Height(breakdownCardHeight)
+	}
+	card.Children(func() {
 		ui.Part("head")
 		w.breakdownHead(o)
-		var keys rowkey.Keys
-		for _, row := range rows {
-			w.rule()
-			ui.Key(keys.Next(row.rowName()))
-			w.breakdownRow(row, o.split, grand, o.priced)
+		if len(rows) == 0 {
+			return
 		}
-		w.breakdownMore(o)
+		v.breakdownList.Label = func(i int) string {
+			if i < 0 || i >= len(rows) {
+				return ""
+			}
+			return rows[i].name
+		}
+		ui.Part("list")
+		ui.List(&v.breakdownList, len(rows), func(r ui.ListRow) {
+			w.breakdownListRow(r, rows[r.Index], o.split, grand, o.priced)
+		}).Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).Label(w.splitName(o.split))
 	})
+}
+
+// breakdownListRows are every non-empty group of the list beside the chart, in rank order, each in
+// the color of its bars.
+func (w *window) breakdownListRows(o *overviewModel) []listRow {
+	rows := make([]listRow, 0, len(o.groups))
+	for i, group := range o.groups {
+		t := sums(group.summary.Tokens)
+		if group.summary.Calls == 0 && t.total() == 0 {
+			continue
+		}
+		rows = append(rows, listRow{name: w.groupName(group.key, o.split), color: w.groupColor(i), summary: group.summary, key: group.key, single: true})
+	}
+	return rows
 }
 
 // breakdownRows are the rows of the list of groups: the first groups, each in the color of its bars,
@@ -871,7 +909,12 @@ func (w *window) breakdownMore(o *overviewModel) {
 func (w *window) breakdownNotes(s agents.Summary) []string {
 	var notes []string
 	if s.Speed != nil && s.Speed.Calls > 0 {
-		notes = append(notes, w.speed(s.Speed.MedianTokensPerSecond, s.Speed.LowerBound))
+		notes = append(notes, w.speed(s.Speed.MedianTokensPerSecond, s.Speed.LowerBound)+" · "+w.samples(s.Speed.Calls))
+	}
+	if s.FirstToken != nil && s.FirstToken.Calls > 0 {
+		notes = append(notes, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.firstTokenInline", map[string]string{
+			"time": w.duration(uint64(max(s.FirstToken.AverageMs, 0))),
+		}))
 	}
 	if s.CacheHitRate != nil {
 		notes = append(notes, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.hitRateInline", map[string]string{"rate": percent(*s.CacheHitRate)}))
@@ -879,11 +922,11 @@ func (w *window) breakdownNotes(s agents.Summary) []string {
 	return notes
 }
 
-// breakdownRow is one row of the list: the color of the group's bars and its name, the tokens, the
-// cost and the share, a bar of the share, and a line of its requests, speed and cache hits. A row
-// of one group narrows the page to it when clicked, and shows every group again when clicked
-// once more.
-func (w *window) breakdownRow(row listRow, split usageSplit, grand uint64, priced bool) {
+// breakdownListRow is one virtualized row of the list beside the chart: the color of the group's
+// bars and its name, the tokens, the cost and the share, a bar of the share, and the requests,
+// failures, speed, timing samples, first-token time and cache hits under them. A click narrows the
+// page to the group, and a second click shows every group again.
+func (w *window) breakdownListRow(r ui.ListRow, row listRow, split usageSplit, grand uint64, priced bool) {
 	p := &w.pal
 	u := &w.model.usage
 	s := row.summary
@@ -893,48 +936,47 @@ func (w *window) breakdownRow(row listRow, split usageSplit, grand uint64, price
 		share = float64(used) / float64(grand)
 	}
 	notes := w.breakdownNotes(s)
-	body := func() {
+	r.Element.FillWidth().Shrink(0)
+	if row.single {
+		r.Element = r.Element.Hover(ui.Look{}.Background(p.card2)).Pressed(ui.Look{}.Background(p.pill)).Focus(w.focusRing()).
+			Tooltip(i18n.Shared(w.lang, "desktop.aiWindow.usage.pickHint"))
+		if u.filter.holds(row.key, split) {
+			r.Element = r.Element.Background(p.accentSoft)
+		}
+	}
+	r.Element.Children(func() {
 		ui.Part("body")
-		ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(5).Children(func() {
-			ui.Part("line")
-			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
-				ui.Part("dot")
-				ui.Row().Size(8, 8).Shrink(0).Radius(2).Background(row.color)
-				ui.Text(row.name).FontSize(12.5).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
-				ui.Text(compact(used)).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg).Shrink(0)
-				if priced {
-					cost := "—"
-					if s.Cost != nil && s.Cost.PricedCalls > 0 {
-						cost = w.money(s.Cost.USD)
+		ui.Column().FillWidth().Shrink(0).Children(func() {
+			w.rule()
+			ui.Column().FillWidth().PadSides(9, 14, 9, 14).Gap(5).Children(func() {
+				ui.Part("line")
+				ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
+					ui.Part("dot")
+					ui.Row().Size(8, 8).Shrink(0).Radius(2).Background(row.color)
+					ui.Text(row.name).FontSize(12.5).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+					ui.Text(compact(used)).FontSize(12.5).Weight(gfx.WeightSemibold).Color(p.fg).Shrink(0)
+					if priced {
+						cost := "—"
+						if s.Cost != nil && s.Cost.PricedCalls > 0 {
+							cost = w.money(s.Cost.USD)
+						}
+						ui.Text(cost).Width(50).Shrink(0).FontSize(12).Weight(gfx.WeightMedium).Color(p.green).TextEnd()
 					}
-					ui.Text(cost).Width(50).Shrink(0).FontSize(12).Weight(gfx.WeightMedium).Color(p.green).TextEnd()
-				}
-			})
-			ui.Part("shareLine")
-			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
-				ui.Part("bar")
-				ui.Row().Grow(1).Basis(0).MinWidth(0).Children(func() {
-					ui.Part("share")
-					w.shareBar(share, row.color, 4)
 				})
-				ui.Text(percent(share)).Width(34).Shrink(0).FontSize(11.5).Color(p.muted).TextEnd()
+				ui.Part("shareLine")
+				ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
+					ui.Part("bar")
+					ui.Row().Grow(1).Basis(0).MinWidth(0).Children(func() {
+						ui.Part("share")
+						w.shareBar(share, row.color, 4)
+					})
+					ui.Text(percent(share)).Width(34).Shrink(0).FontSize(11.5).Color(p.muted).TextEnd()
+				})
+				ui.Wrap(w.callsLine(s.Calls, s.FailedCalls, strings.Join(notes, " · "))).FontSize(10.5).Color(p.muted).LineHeight(15).FillWidth()
 			})
-			ui.Text(w.callsLine(s.Calls, s.FailedCalls, strings.Join(notes, " · "))).FontSize(10.5).Color(p.muted).Ellipsis()
 		})
-	}
-	if !row.single {
-		ui.Row().FillWidth().PadSides(9, 14, 9, 14).Children(body)
-		return
-	}
-	active := u.filter.holds(row.key, split)
-	button := ui.ButtonBase(row.name).FillWidth().PadSides(9, 14, 9, 14).Items(ui.Center).
-		Hover(ui.Look{}.Background(p.card2)).Pressed(ui.Look{}.Background(p.pill)).Focus(w.focusRing()).
-		Tooltip(i18n.Shared(w.lang, "desktop.aiWindow.usage.pickHint"))
-	if active {
-		button = button.Background(p.accentSoft)
-	}
-	button.Children(body)
-	if button.Clicked() {
+	})
+	if row.single && r.Element.Clicked() {
 		key := row.key
 		ui.After(func() { w.model.toggleGroup(key, split) })
 	}
