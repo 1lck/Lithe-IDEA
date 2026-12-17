@@ -231,6 +231,23 @@ func decodeResponse(ctx context.Context, command string, response []byte, result
 	if len(response) == 0 {
 		return newParseError(command, "core returned no response", "")
 	}
+	// A graph can span several megabytes. Decode its successful reply in one
+	// pass instead of copying data into RawMessage and scanning it again.
+	// Keep the common decoder authoritative for errors, cancellation, missing
+	// data and malformed payloads. Never publish a partially decoded graph.
+	if out, ok := result.(*graphResult); ok {
+		var reply struct {
+			OK    bool       `json:"ok"`
+			Data  *Graph     `json:"data"`
+			Error *wireError `json:"error"`
+		}
+		if err := json.Unmarshal(response, &reply); err == nil && reply.OK && reply.Data != nil {
+			*out = graphResult(*reply.Data)
+			return nil
+		}
+		// Preserve Graph's type name in JSON diagnostics on the fallback path.
+		result = (*Graph)(out)
+	}
 	var envelope responseEnvelope
 	if err := json.Unmarshal(response, &envelope); err != nil {
 		return newParseError(command, "core response is not a valid envelope", err.Error())
