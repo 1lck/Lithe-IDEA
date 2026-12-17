@@ -1,12 +1,15 @@
 package workbench
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 )
 
@@ -79,6 +82,42 @@ func TestAgentRecordsSyncAgainWhenConfiguredWhileOneRuns(t *testing.T) {
 	}
 	if s := h.app.agentsView.recordSync; s.running || s.again {
 		t.Fatalf("after the syncs the state is running %v again %v, want neither", s.running, s.again)
+	}
+}
+
+func TestAgentRecordsSyncIncludesConsentedGatewayWithItsPackageIcons(t *testing.T) {
+	h, fake := recordSyncHarness(t)
+	const plugin = "dev.lithe.test.history"
+	gateway := agents.CatalogAgent{PluginID: plugin, AgentID: "bridge", ReadsSessions: true, MayReadSessions: true}
+	v := &h.app.agentsView
+	v.catalog = append(v.catalog, gateway)
+	declaration := pluginicons.Declaration{Path: "light.svg", DarkPath: "dark.svg", Mode: pluginicons.ModeOriginal}
+	dir := t.TempDir()
+	for name, fill := range map[string]string{"light.svg": "#0000ff", "dark.svg": "#ff0000"} {
+		icon := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M1 1H15V15H1Z" fill="` + fill + `"/></svg>`
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(icon), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v.plugins = []pluginservice.AgentPlugin{{PluginID: plugin, Package: dir, Icons: map[string]pluginicons.Declaration{"bridge": declaration}}}
+	h.app.readAgentIcons(t.Context(), v.plugins)
+	h.app.publishAIWindowAgents()
+	list := *h.app.aiAgents.Load()
+	entry := list[len(list)-1]
+	if entry.Key != gateway.Key() || entry.MayResume || !entry.MayReadSessions || len(entry.Icon.Layers) == 0 || len(entry.DarkIcon.Layers) == 0 ||
+		entry.Icon.Layers[0].Fill.Blue < 0.9 || entry.DarkIcon.Layers[0].Fill.Red < 0.9 {
+		t.Fatalf("history source %q lost its permissions or theme icons", entry.Key)
+	}
+	v.recordSync.requested = true
+	h.app.syncAgentRecords(true)
+	h.settle()
+	sent := fake.sent("agentSessions.sync")
+	if len(sent) != 2 || v.recordSync.requested {
+		t.Fatalf("expected two consented sources and completed refresh, got %s, pending %v", sent, v.recordSync.requested)
+	}
+	var got struct{ PluginID, AgentID string }
+	if err := json.Unmarshal(sent[1], &got); err != nil || got.PluginID != plugin || got.AgentID != "bridge" {
+		t.Fatalf("gateway sync lost source identity: %s (%v)", sent[1], err)
 	}
 }
 

@@ -2,6 +2,7 @@ package aiwindow
 
 import (
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -20,6 +21,12 @@ const (
 // window, holds at most one answer of each kind for each period, and never holds an answer to a
 // filter: the Requests tab's cached page is the plain first page.
 type usageCache struct {
+	// Only the latest scheduled snapshot write or removal may reach disk. After
+	// invalidation this controller uses its memory cache, even during async removal.
+	snapshotMu  sync.Mutex
+	snapshotSeq atomic.Uint64
+	invalidated atomic.Bool
+
 	overview periodCache[overviewContent]
 	requests periodCache[requestsContent]
 	sessions periodCache[usageSessionsContent]

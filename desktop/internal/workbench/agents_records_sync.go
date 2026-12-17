@@ -5,6 +5,9 @@ import (
 	"errors"
 	"slices"
 	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 )
 
 // The cache of the consented agents' session records serves more than the History tab:
@@ -27,6 +30,8 @@ type agentRecordSync struct {
 	// the agents or the consent changed while it ran.
 	running bool
 	again   bool
+	// requested keeps a manual AI window refresh pending across configuration changes.
+	requested bool
 	// last is when the last sync started.
 	last time.Time
 }
@@ -38,8 +43,12 @@ type agentRecordSync struct {
 func (a *App) syncAgentRecords(configured bool) {
 	v := &a.agentsView
 	s := &v.recordSync
-	keys := v.readableAgents()
-	if a.agentKernel == nil || len(keys) == 0 {
+	catalog := v.readableCatalog()
+	if a.agentKernel == nil || len(catalog) == 0 {
+		if s.requested && a.aiWindow != nil {
+			a.aiWindow.RecordsSynced(true, false, nil)
+		}
+		s.requested = false
 		return
 	}
 	if s.running {
@@ -52,23 +61,8 @@ func (a *App) syncAgentRecords(configured bool) {
 	}
 	s.running, s.again, s.last = true, false, now
 	kernel, service := a.agentKernel, a.plugins
-	catalog := slices.Clone(v.catalog)
 	a.background(nil, agentSyncTimeout, func(ctx context.Context) func(*App) {
-		var failures []error
-		for _, agent := range catalog {
-			if !slices.Contains(keys, agent.Key()) {
-				continue
-			}
-			if service != nil {
-				if err := service.EnsureAgentBackend(ctx, agent.PluginID, agent.AgentID); err != nil {
-					failures = append(failures, err)
-					continue
-				}
-			}
-			if _, err := kernel.Sync(ctx, agent.PluginID, agent.AgentID); err != nil {
-				failures = append(failures, err)
-			}
-		}
+		changed, failures := syncSessionSources(ctx, kernel, service, catalog)
 		failure := errors.Join(failures...)
 		return func(a *App) {
 			s := &a.agentsView.recordSync
@@ -76,11 +70,48 @@ func (a *App) syncAgentRecords(configured bool) {
 			if failure != nil {
 				a.backgroundFailed("agents_records_sync", failure)
 			}
+			requested := s.requested && !s.again
+			if a.aiWindow != nil && (changed || requested) {
+				a.aiWindow.RecordsSynced(requested, changed, failure)
+			}
 			if s.again {
 				a.syncAgentRecords(true)
+			} else {
+				s.requested = false
 			}
 		}
 	})
+}
+
+// readableCatalog snapshots consent on the workbench thread before starting any backend.
+func (v *agentsState) readableCatalog() []agents.CatalogAgent {
+	keys := v.readableAgents()
+	var catalog []agents.CatalogAgent
+	for _, agent := range v.catalog {
+		if slices.Contains(keys, agent.Key()) {
+			catalog = append(catalog, agent)
+		}
+	}
+	return catalog
+}
+
+// syncSessionSources lets Core handle conversion, compressed files and precedence.
+// Keep failures aligned with the catalog for History's per-agent feedback.
+func syncSessionSources(ctx context.Context, kernel *agents.Client, service *pluginservice.Service, catalog []agents.CatalogAgent) (bool, []error) {
+	failures := make([]error, len(catalog))
+	changed := false
+	for i, agent := range catalog {
+		if service != nil {
+			if err := service.EnsureAgentBackend(ctx, agent.PluginID, agent.AgentID); err != nil {
+				failures[i] = err
+				continue
+			}
+		}
+		report, err := kernel.Sync(ctx, agent.PluginID, agent.AgentID)
+		failures[i] = err
+		changed = changed || report.FilesRead > 0 || report.FilesRemoved > 0
+	}
+	return changed, failures
 }
 
 // resumeAgentRecordSync syncs the session records as the window is activated, at most once per
