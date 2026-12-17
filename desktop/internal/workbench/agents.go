@@ -234,6 +234,8 @@ type agentConversation struct {
 	diffs        map[uint64]*agentEntryDiff
 	toolOutputs  map[uint64]*agentToolOutputState
 	expandedDiff map[uint64]bool
+	// permissionCommand keeps the scrollable command viewport of the pending permission card.
+	permissionCommand *agentPermissionCommandState
 	// diffCollapsed holds diff cards the user folded, by entry serial.
 	diffCollapsed map[uint64]bool
 	// diffUnified holds diff cards switched to unified in a wide host, by entry serial.
@@ -425,6 +427,26 @@ func (conversation *agentConversation) pruneSelections() {
 			}
 		}
 	}
+}
+
+// Each request starts at the first row, even when the next command is identical.
+type agentPermissionCommandState struct {
+	permission string
+	source     string
+	lines      textview.Strings
+	view       textview.View
+}
+
+func (conversation *agentConversation) pendingCommand(permission, command string) *agentPermissionCommandState {
+	state := conversation.permissionCommand
+	if command == "" {
+		conversation.permissionCommand = nil
+	} else if state == nil || state.permission != permission || state.source != command {
+		lines := strings.Split(strings.ReplaceAll(command, "\r\n", "\n"), "\n")
+		lines[0] = "$ " + lines[0]
+		conversation.permissionCommand = &agentPermissionCommandState{permission: permission, source: command, lines: lines}
+	}
+	return conversation.permissionCommand
 }
 
 // agentToolOutputState keeps the text viewport's selection and caches its source lines.
