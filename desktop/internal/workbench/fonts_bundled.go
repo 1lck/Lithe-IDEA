@@ -19,16 +19,11 @@ var bundled = sync.OnceValue(func() bundledfont.Set {
 // interfaceWeights are the DirectWrite weights (main text, bold text) of weight for Viva's
 // interface font engine. Regular leaves the platform's own weights.
 func interfaceWeights(weight fontprefs.Weight) (main, bold int) {
-	switch weight {
-	case fontprefs.WeightMedium:
-		return 500, 700
-	case fontprefs.WeightSemibold:
-		return 600, 700
-	case fontprefs.WeightBold:
-		return 700, 700
-	default:
+	if fontprefs.ClampWeight(weight) == fontprefs.WeightRegular {
 		return 0, 0
 	}
+	main = weight.Number()
+	return main, max(main, 700)
 }
 
 // interfaceWeightSupported reports whether the platform's Viva engine chooses interface

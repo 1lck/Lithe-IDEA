@@ -14,6 +14,7 @@
 package fontprefs
 
 import (
+	"encoding/json"
 	"math"
 	"slices"
 	"strings"
@@ -36,21 +37,35 @@ const (
 // sorted in.
 var Scopes = []Scope{Editor, Terminal, Output}
 
-// Weight is the stroke weight of a font: one of the faces a family ships, or the regular
-// face when a font names none.
-type Weight string
+// Weight stores a requested numeric weight. Zero preserves the platform default.
+type Weight int
 
-// The weights a font can choose. WeightRegular is the zero value, so a font stored before
-// weights existed keeps drawing in the regular face.
 const (
-	WeightRegular  Weight = ""
-	WeightMedium   Weight = "medium"
-	WeightSemibold Weight = "semibold"
-	WeightBold     Weight = "bold"
+	MinWeight             = 100
+	DefaultWeight         = 400
+	MaxWeight             = 900
+	WeightRegular  Weight = 0
+	WeightMedium   Weight = 500
+	WeightSemibold Weight = 600
+	WeightBold     Weight = 700
 )
 
-// Weights lists the weights the settings window offers, lightest first.
-var Weights = []Weight{WeightRegular, WeightMedium, WeightSemibold, WeightBold}
+// UnmarshalJSON also accepts the original named settings. An invalid weight
+// must not prevent unrelated settings from loading.
+func (weight *Weight) UnmarshalJSON(data []byte) error {
+	var n int
+	if json.Unmarshal(data, &n) == nil {
+		*weight = ClampWeight(Weight(n))
+		return nil
+	}
+	var name string
+	if err := json.Unmarshal(data, &name); err != nil {
+		*weight = WeightRegular
+		return nil
+	}
+	*weight = map[string]Weight{"medium": WeightMedium, "semibold": WeightSemibold, "bold": WeightBold}[name]
+	return nil
+}
 
 // The ranges of a font's size and line spacing.
 const (
@@ -134,26 +149,35 @@ func ClampSize(size float32) float32 {
 	return min(max(float32(math.Round(float64(size))), MinSize), MaxSize)
 }
 
-// ClampWeight returns weight when it is one of Weights and WeightRegular for anything else.
+// ClampWeight canonicalizes regular so resetting to 400 clears overrides.
 func ClampWeight(weight Weight) Weight {
-	if slices.Contains(Weights, weight) {
-		return weight
+	if weight < MinWeight || weight > MaxWeight || weight == DefaultWeight {
+		return WeightRegular
 	}
-	return WeightRegular
+	return weight
 }
 
-// Value is the Viva gfx.TextStyle.Weight of weight: regular 0, medium 0.15, semibold 0.23
-// and bold 0.40, the weights Viva maps to a family's faces on every platform.
+// Number is the value shown by the numeric field.
+func (weight Weight) Number() int {
+	if w := ClampWeight(weight); w != WeightRegular {
+		return int(w)
+	}
+	return DefaultWeight
+}
+
+// Value interpolates Viva style coordinates, retaining its named anchors.
+// Backends can quantize these coordinates when selecting an available face.
 func (weight Weight) Value() float32 {
-	switch weight {
-	case WeightMedium:
-		return 0.15
-	case WeightSemibold:
-		return 0.23
-	case WeightBold:
-		return 0.40
+	w := weight.Number()
+	switch {
+	case w < 400:
+		return float32(w-400) / 375
+	case w < 500:
+		return float32((w-400)*15) / 10000
+	case w < 600:
+		return float32(1500+(w-500)*8) / 10000
 	default:
-		return 0
+		return float32(2300+(w-600)*17) / 10000
 	}
 }
 

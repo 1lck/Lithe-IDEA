@@ -359,7 +359,7 @@ func TestRepaintWithAFontAllocatesNothing(t *testing.T) {
 
 func TestFontWeightIsKeptAndFallsBackToRegular(t *testing.T) {
 	v := newTestView(t, "weight\n")
-	for _, weight := range []float32{gfx.WeightMedium, gfx.WeightSemibold, gfx.WeightBold} {
+	for _, weight := range []float32{-0.4, 0.075, 0.74, gfx.WeightMedium, gfx.WeightSemibold, gfx.WeightBold} {
 		v.SetFont(Font{Size: 14, Weight: weight})
 		if got := v.Font().Weight; got != weight {
 			t.Fatalf("font weight = %v, want %v", got, weight)

@@ -17788,14 +17788,14 @@
     },
     {
       "id": "desktop.settings.fontsInterfaceWeightHelp",
-      "description": "Settings > Fonts: what the interface weight chooses and where it applies",
+      "description": "Settings > Fonts: Enter 100–900 (default 400). Windows matches an available face. Other platforms use the system weight.",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.settings.fontsInterfaceWeightSystem",
-      "description": "Settings > Fonts: the interface weight the platform keeps where weights cannot be chosen",
+      "description": "Settings > Fonts: System default · saved: {weight}",
       "platforms": [
         "desktop"
       ],
@@ -17965,6 +17965,7 @@
       "parameters": {
         "family": "string",
         "size": "string",
+        "weight": "string",
         "spacing": "string"
       }
     },
@@ -17983,15 +17984,15 @@
       ]
     },
     {
-      "id": "desktop.settings.fontsWeightBold",
-      "description": "Settings > Fonts: the bold font weight",
+      "id": "desktop.settings.fontsWeightDecrease",
+      "description": "Settings > Fonts: Decrease font weight",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.settings.fontsWeightEffective",
-      "description": "Settings > Fonts: the weight interface text is drawn with",
+      "description": "Settings > Fonts: Saved: {weight}",
       "platforms": [
         "desktop"
       ],
@@ -18001,28 +18002,28 @@
     },
     {
       "id": "desktop.settings.fontsWeightHelp",
-      "description": "Settings > Fonts: how a weight is drawn when the font does not ship it",
+      "description": "Settings > Fonts: Enter 100–900 (default 400). The platform and font may group values into the same face. Output may ignore the weight.",
       "platforms": [
         "desktop"
       ]
     },
     {
-      "id": "desktop.settings.fontsWeightMedium",
-      "description": "Settings > Fonts: the medium font weight",
+      "id": "desktop.settings.fontsWeightIncrease",
+      "description": "Settings > Fonts: Increase font weight",
       "platforms": [
         "desktop"
       ]
     },
     {
-      "id": "desktop.settings.fontsWeightRegular",
-      "description": "Settings > Fonts: the regular font weight",
+      "id": "desktop.settings.fontsInterfaceWeightDecrease",
+      "description": "Settings > Fonts: Decrease interface weight",
       "platforms": [
         "desktop"
       ]
     },
     {
-      "id": "desktop.settings.fontsWeightSemibold",
-      "description": "Settings > Fonts: the semibold font weight",
+      "id": "desktop.settings.fontsInterfaceWeightIncrease",
+      "description": "Settings > Fonts: Increase interface weight",
       "platforms": [
         "desktop"
       ]

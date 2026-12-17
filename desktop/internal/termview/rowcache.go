@@ -250,7 +250,11 @@ func (cache *rowCache) build(entry *rowEntry, line term.Row, cols, cursor int, c
 		if x == cursor {
 			ink = cursorStyle
 		}
-		ink.weight = max(ink.weight, weight)
+		if ink.weight == gfx.WeightRegular {
+			ink.weight = weight
+		} else {
+			ink.weight = max(ink.weight, weight)
+		}
 
 		switch {
 		case !ink.hasBG:

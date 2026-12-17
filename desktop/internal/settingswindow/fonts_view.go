@@ -12,6 +12,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/inputnumber"
 )
 
 // fontSample is the line the Fonts page draws in each font. It is code, not interface text,
@@ -192,35 +193,21 @@ func (t fontWords) notInstalled(family string) string {
 	return i18n.SharedFormat(t.language, "desktop.settings.fontsNotInstalled", map[string]string{"family": family})
 }
 
-// weight is the name of a font weight as the page shows it.
-func (t fontWords) weight(weight fontprefs.Weight) string {
-	switch weight {
-	case fontprefs.WeightMedium:
-		return i18n.Shared(t.language, "desktop.settings.fontsWeightMedium")
-	case fontprefs.WeightSemibold:
-		return i18n.Shared(t.language, "desktop.settings.fontsWeightSemibold")
-	case fontprefs.WeightBold:
-		return i18n.Shared(t.language, "desktop.settings.fontsWeightBold")
-	default:
-		return i18n.Shared(t.language, "desktop.settings.fontsWeightRegular")
-	}
-}
-
-// weightEffective names the weight in force for interface text.
+// weightEffective reports the saved request, not a measured face.
 func (t fontWords) weightEffective(weight fontprefs.Weight) string {
-	return i18n.SharedFormat(t.language, "desktop.settings.fontsWeightEffective", map[string]string{"weight": t.weight(weight)})
+	return i18n.SharedFormat(t.language, "desktop.settings.fontsWeightEffective", map[string]string{"weight": strconv.Itoa(weight.Number())})
 }
 
-// weightSystem says that the platform keeps its own interface weight, naming the one it
-// draws with.
+// weightSystem distinguishes the stored request from the system rendering.
 func (t fontWords) weightSystem(weight fontprefs.Weight) string {
-	return i18n.SharedFormat(t.language, "desktop.settings.fontsInterfaceWeightSystem", map[string]string{"weight": t.weight(weight)})
+	return i18n.SharedFormat(t.language, "desktop.settings.fontsInterfaceWeightSystem", map[string]string{"weight": strconv.Itoa(weight.Number())})
 }
 
 // summary says in words what a place is drawn with now.
 func (t fontWords) summary(resolved fontprefs.Resolved) string {
 	return i18n.SharedFormat(t.language, "desktop.settings.fontsSummary", map[string]string{
 		"family":  t.family(resolved.Family),
+		"weight":  strconv.Itoa(resolved.Weight.Number()),
 		"size":    formatSize(resolved.Size),
 		"spacing": formatSpacing(resolved.LineSpacing),
 	})
@@ -292,8 +279,9 @@ type fontEditState struct {
 	// interfaceWeight is the weight being set up for interface text; like draft it is
 	// loaded from the stored value until the user edits it, and reaches the owner only
 	// with Save.
-	interfaceWeight fontprefs.Weight
-	edited          bool
+	interfaceWeight           fontprefs.Weight
+	monoField, interfaceField weightField
+	edited                    bool
 }
 
 // prepare brings the state up to date with fonts, the normalized stored list, and
@@ -534,40 +522,57 @@ func (w *window) fontFamilyRow(words fontWords) {
 	})
 }
 
-// fontWeightRow chooses the weight of the fixed-pitch look. A weight the family does not
-// ship is drawn with its nearest installed weight, as the help says.
+// weightField keeps a stable binding: Viva can step it between paints.
+type weightField struct {
+	input *inputnumber.InputNumber
+	value float64
+	bound fontprefs.Weight
+}
+
+func (f *weightField) view(label, decrease, increase string, weight fontprefs.Weight, supported bool) fontprefs.Weight {
+	if f.input == nil || f.bound != weight {
+		f.input = inputnumber.New().Min(fontprefs.MinWeight).Max(fontprefs.MaxWeight).Step(1).Precision(0)
+		f.value = float64(weight.Number())
+		f.bound = weight
+	}
+	if supported {
+		f.input.Editable()
+	} else {
+		f.input.ReadOnly()
+	}
+	f.input.ButtonLabels(decrease, increase)
+	f.input.View(label, &f.value).Width(150)
+	if supported {
+		f.bound = fontprefs.ClampWeight(fontprefs.Weight(f.value))
+	}
+	return f.bound
+}
+
 func (w *window) fontWeightRow(words fontWords) {
 	e := &w.fontEdit
-	weight := e.draft.Weight
 	label := i18n.Shared(words.language, "desktop.settings.fontsWeight")
+	decrease := i18n.Shared(words.language, "desktop.settings.fontsWeightDecrease")
+	increase := i18n.Shared(words.language, "desktop.settings.fontsWeightIncrease")
 	w.fontRow(label, i18n.Shared(words.language, "desktop.settings.fontsWeightHelp"), func() {
 		ui.Part("weight")
-		ui.Select(&weight, fontprefs.Weights, words.weight).Label(label).Width(fontComboWidth).Shrink(1).MinWidth(0)
-		if weight != e.draft.Weight {
+		if weight := e.monoField.view(label, decrease, increase, e.draft.Weight, true); weight != e.draft.Weight {
 			e.edit(func(f *fontprefs.Font) { f.Weight = weight })
 		}
 	})
 }
 
-// fontInterfaceWeightRow chooses the weight of interface text. Where the platform cannot
-// choose one the field is disabled and the status names the weight the platform keeps.
 func (w *window) fontInterfaceWeightRow(words fontWords) {
 	e := &w.fontEdit
-	weight := e.interfaceWeight
 	supported := w.interfaceWeightSupported()
 	label := i18n.Shared(words.language, "desktop.settings.fontsInterfaceWeight")
-	if !supported {
-		weight = fontprefs.WeightRegular
-	}
+	decrease := i18n.Shared(words.language, "desktop.settings.fontsInterfaceWeightDecrease")
+	increase := i18n.Shared(words.language, "desktop.settings.fontsInterfaceWeightIncrease")
 	w.fontRow(label, i18n.Shared(words.language, "desktop.settings.fontsInterfaceWeightHelp"), func() {
 		ui.Part("interface-weight")
-		ui.Select(&weight, fontprefs.Weights, words.weight).Label(label).Width(fontComboWidth).Shrink(1).MinWidth(0).Disabled(!supported)
-		if supported && weight != e.interfaceWeight {
-			e.editInterfaceWeight(weight)
-		}
+		e.editInterfaceWeight(e.interfaceField.view(label, decrease, increase, e.interfaceWeight, supported))
 		effective := words.weightEffective(w.sess.values.InterfaceWeight)
 		if !supported {
-			effective = words.weightSystem(weight)
+			effective = words.weightSystem(w.sess.values.InterfaceWeight)
 		}
 		ui.Text(effective).FontSize(12).Color(w.pal.muted).Ellipsis()
 	})

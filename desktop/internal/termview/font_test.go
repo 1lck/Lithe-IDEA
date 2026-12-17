@@ -483,7 +483,7 @@ func TestLigaturesFollowTheFont(t *testing.T) {
 func TestFontWeightReachesTheTerminalText(t *testing.T) {
 	rig := newFontRig(t)
 	rig.print("weight")
-	for _, weight := range []float32{gfx.WeightSemibold, gfx.WeightRegular} {
+	for _, weight := range []float32{-0.4, 0.075, 0.0765, 0.74, gfx.WeightSemibold, gfx.WeightRegular} {
 		rig.view.SetFont(Font{Size: 13, LineSpacing: 1, Ligatures: true, Weight: weight})
 		rig.paint()
 		label := labelOf(t, rig.canvas, "weight")
