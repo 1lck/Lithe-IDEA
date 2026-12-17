@@ -66,6 +66,10 @@ type Cell struct {
 	FG   Color
 	BG   Color
 	Attr Attr
+	// The first blank crossed by HT records its width; each following blank
+	// records its negative offset from the first. Copy can verify the whole
+	// tab still exists after cells are edited, scrolled or reflowed.
+	tab int16
 }
 
 // Mark is a combining character attached to the cell at Col.

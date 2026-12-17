@@ -35,6 +35,9 @@ func (t *Terminal) printASCII(run []byte) {
 		if len(l.marks) != 0 {
 			l.dropMarks(x, x+1)
 		}
+		if t.images != nil && t.images.bound > 0 {
+			t.clearCellImages(t.cy, x, x+1)
+		}
 		cell := t.pen.cell()
 		cell.R = rune(b)
 		*c = cell
@@ -168,6 +171,9 @@ func (t *Terminal) canWrite(l *line) bool {
 // and records the line's version and the last character for REP.
 func (t *Terminal) advance(l *line, to int, last rune) {
 	l.version++
+	if t.images != nil && t.images.bound > 0 {
+		t.clearCellImages(t.cy, t.cx, to)
+	}
 	if to >= t.cols {
 		t.cx = t.cols - 1
 		t.pend = t.modes.Autowrap
@@ -233,6 +239,9 @@ func (t *Terminal) print(r rune) {
 	}
 	l.setHyperlinkRange(x, x+w, t.pen.hyperlink)
 	l.version++
+	if t.images != nil && t.images.bound > 0 {
+		t.clearCellImages(t.cy, x, x+w)
+	}
 	if x+w >= t.cols {
 		t.cx = t.cols - 1
 		t.pend = t.modes.Autowrap

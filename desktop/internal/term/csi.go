@@ -88,6 +88,10 @@ func (t *Terminal) csiDispatch(final byte) {
 		switch final {
 		case 'c':
 			t.send(append(t.scratch[:0], "\x1b[>1;10;0c"...))
+		case 'm':
+			t.setModifyOtherKeys()
+		case 'n':
+			t.disableModifyOtherKeys()
 		case 'q':
 			t.send(append(t.scratch[:0], "\x1bP>|motty\x1b\\"...))
 		case 'u':
@@ -120,6 +124,7 @@ func (t *Terminal) csiStandard(final byte) {
 	l := t.scr.lines[t.cy]
 	switch final {
 	case '@':
+		t.pend = false
 		t.insertCells(l, t.cx, n)
 	case 'A', 'B':
 		t.moveVertical(final, n)
@@ -171,6 +176,7 @@ func (t *Terminal) csiStandard(final byte) {
 			t.rotate(t.cy, t.bot, n, true, false)
 		}
 	case 'P':
+		t.pend = false
 		t.deleteCells(l, t.cx, n)
 	case 'S':
 		t.scrollUp(n)
@@ -179,6 +185,7 @@ func (t *Terminal) csiStandard(final byte) {
 			t.scrollDown(n)
 		}
 	case 'X':
+		t.pend = false
 		t.eraseRange(l, t.cx, t.cx+n)
 	case 'b':
 		if t.lastRune != 0 {
@@ -286,6 +293,10 @@ func (t *Terminal) csiPrivate(final byte) {
 		t.eraseDisplay(t.arg(0, 0)) // DECSED: no protected cells here
 	case 'K':
 		t.eraseLine(t.arg(0, 0))
+	case 'm':
+		if t.np > 0 && t.arg(0, -1) == 4 {
+			t.answerModifyOtherKeys()
+		}
 	case 'n':
 		t.deviceStatus(true)
 	case 'u':
@@ -319,6 +330,11 @@ func (t *Terminal) setMargins() {
 }
 
 func (t *Terminal) eraseDisplay(mode int) {
+	// Erasing the screen clears a pending wrap, as xterm does; erasing only the
+	// scrollback (mode 3) leaves the cursor alone.
+	if mode <= 2 {
+		t.pend = false
+	}
 	lines := t.scr.lines
 	switch mode {
 	case 0:
@@ -368,7 +384,12 @@ func (t *Terminal) eraseLine(mode int) {
 		t.eraseRange(l, 0, t.cx+1)
 	case 2:
 		t.eraseLine2(l)
+	default:
+		return
 	}
+	// As in xterm, the next character goes in the cursor's cell, not on the
+	// next row.
+	t.pend = false
 }
 
 // insertCells shifts the cells from x right by n, blanking the gap.
@@ -379,6 +400,11 @@ func (t *Terminal) insertCells(l *line, x, n int) {
 	}
 	if t.images != nil {
 		t.images.insert(l.id, x, n, t.cols)
+		if t.images.bound > 0 {
+			if row, ok := t.screenRow(l.id); ok {
+				t.clearCellImages(row, x, x+n)
+			}
+		}
 	}
 	// The shift carries the row's text to the right, so it can now reach the
 	// last column.
@@ -417,8 +443,19 @@ func (t *Terminal) deleteCells(l *line, x, n int) {
 	}
 	if t.images != nil {
 		t.images.deleteCells(l.id, x, n)
+		if t.images.bound > 0 {
+			// The cells from x on all change.
+			if row, ok := t.screenRow(l.id); ok {
+				t.clearCellImages(row, x, t.cols)
+			}
+		}
 	}
 	copy(l.cells[x:], l.cells[x+n:])
+	// A deletion can join the prefix of one tab to the matching suffix of
+	// another. The first surviving cell no longer continues its original tab.
+	if x+n < t.cols && l.cells[x].tab < 0 {
+		l.cells[x].tab = 0
+	}
 	if l.hyperlinks != nil {
 		links := *l.hyperlinks
 		copy(links[x:], links[x+n:])
@@ -519,6 +556,7 @@ func (t *Terminal) softReset() {
 	t.cursor, t.cursorSteady = t.defaultCursor, false
 	t.cursorStyled = false
 	t.scr.saved = savedCursor{}
+	t.modifyOtherKeys = 0
 }
 
 func (t *Terminal) setCursorStyle(n int) {
@@ -574,6 +612,8 @@ func (t *Terminal) setPrivateMode(mode int, set bool) {
 		if !set {
 			t.pend = false
 		}
+	case 80:
+		m.SixelDisplay = set
 	case 25:
 		m.CursorVisible = set
 	case 2031:
@@ -681,6 +721,8 @@ func (t *Terminal) modeState(mode int, private bool) int {
 			on = m.Origin
 		case 7:
 			on = m.Autowrap
+		case 80:
+			on = m.SixelDisplay
 		case 25:
 			on = m.CursorVisible
 		case 47, 1047, 1049:
@@ -734,7 +776,7 @@ func (t *Terminal) answerModeQuery(mode int, private bool) {
 	t.send(b)
 }
 
-func (t *Terminal) answerDA1() { t.send(append(t.scratch[:0], "\x1b[?62;22c"...)) }
+func (t *Terminal) answerDA1() { t.send(append(t.scratch[:0], "\x1b[?62;4;22c"...)) }
 
 func (t *Terminal) deviceStatus(private bool) {
 	switch t.arg(0, 0) {

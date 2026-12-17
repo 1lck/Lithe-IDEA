@@ -19,14 +19,59 @@ const kittyMaxStack = 32
 // screen: the value the program would get from CSI ? u.
 func (t *Terminal) KeyboardFlags() uint32 { return t.scr.kittyFlags }
 
-// ResetKeyboard drops both screens' kitty keyboard modes and stacks. A screen
-// keeps them across a reconnect, so a new shell must start from the terminal's
-// defaults instead of inheriting a program's negotiation.
+// ModifyOtherKeys returns xterm's terminal-wide modifyOtherKeys level (0, 1 or
+// 2): the value the program would get from CSI ? 4 m.
+func (t *Terminal) ModifyOtherKeys() uint8 { return t.modifyOtherKeys }
+
+// ResetKeyboard drops the terminal's negotiated keyboard protocol modes and
+// stacks. A terminal keeps them across a reconnect, so a new shell must start
+// from the defaults instead of inheriting a program's negotiation.
 func (t *Terminal) ResetKeyboard() {
 	for _, screen := range []*screen{&t.main, &t.alt} {
 		screen.kittyFlags = 0
 		screen.kittyStack = screen.kittyStack[:0]
 	}
+	t.modifyOtherKeys = 0
+}
+
+// setModifyOtherKeys applies xterm's XTMODKEYS (CSI > Pp ; Pv m). Only
+// resource 4 (modifyOtherKeys) is tracked; omitting parameters resets it to 0.
+func (t *Terminal) setModifyOtherKeys() {
+	if t.np == 0 {
+		t.modifyOtherKeys = 0
+		return
+	}
+	if t.arg(0, -1) != 4 {
+		return
+	}
+	if t.np < 2 {
+		t.modifyOtherKeys = 0
+		return
+	}
+	level := t.arg(1, 0)
+	if level < 0 || level > 2 {
+		return
+	}
+	t.modifyOtherKeys = uint8(level)
+}
+
+// disableModifyOtherKeys applies xterm's "Disable key modifier options"
+// (CSI > Pp n, resource value -1). Omitting Pp defaults to resource 2
+// (modifyFunctionKeys), so only an explicit resource 4 disables
+// modifyOtherKeys.
+func (t *Terminal) disableModifyOtherKeys() {
+	for i := 0; i < t.np; i++ {
+		if t.arg(i, 2) == 4 {
+			t.modifyOtherKeys = 0
+		}
+	}
+}
+
+// answerModifyOtherKeys answers XTQMODKEYS (CSI ? 4 m) with CSI > 4 ; level m.
+func (t *Terminal) answerModifyOtherKeys() {
+	b := append(t.scratch[:0], "\x1b[>4;"...)
+	b = strconv.AppendUint(b, uint64(t.modifyOtherKeys), 10)
+	t.send(append(b, 'm'))
 }
 
 // answerKittyFlags answers CSI ? u with the active screen's flags.
@@ -82,10 +127,23 @@ func (t *Terminal) kittyPop(count int) {
 // flags; with no flags it is exactly EncodeKey with backspace for its key.
 // Application shortcut ownership is decided by the caller, not the encoder.
 func EncodeKeyEvent(event gfx.KeyEvent, flags uint32, appCursorKeys bool, backspace byte) []byte {
+	return EncodeKeyEventWithModifyOtherKeys(event, flags, 0, appCursorKeys, backspace)
+}
+
+// EncodeKeyEventWithModifyOtherKeys turns one key event into the bytes a
+// program reading the terminal expects, honoring kitty keyboard enhancement
+// flags first, then xterm modifyOtherKeys (levels 1 and 2), and finally legacy
+// xterm encoding.
+func EncodeKeyEventWithModifyOtherKeys(event gfx.KeyEvent, flags uint32, modifyOtherKeys uint8, appCursorKeys bool, backspace byte) []byte {
 	flags &= kittySupportedFlags
 	if flags == 0 {
 		if event.Release {
 			return nil
+		}
+		if modifyOtherKeys > 0 {
+			if seq := encodeModifyOtherKey(event, modifyOtherKeys, backspace); seq != nil {
+				return seq
+			}
 		}
 		// Raw printable keys carry their shifted text in Typed; legacy text
 		// events do not set it, so this only matters across a mode change.
@@ -355,4 +413,139 @@ func kittyTextCodepoints(text string) string {
 		first = false
 	}
 	return string(b)
+}
+
+// encodeModifyOtherKey encodes modified keys according to xterm's
+// modifyOtherKeys resource (CSI 27 ; mod ; code ~). Level 1 covers chords that
+// have no distinct legacy representation (such as Shift+Enter, Ctrl+Enter and
+// Ctrl+punctuation); level 2 covers all modified special and printable keys
+// except bare Shift on printable text and Shift+Tab (which stays CSI Z).
+func encodeModifyOtherKey(event gfx.KeyEvent, level uint8, backspace byte) []byte {
+	if event.Key.IsModifier() || event.Modifiers&gfx.ModifierMeta != 0 {
+		return nil
+	}
+	shift := event.Modifiers&gfx.ModifierShift != 0
+	alt := event.Modifiers&gfx.ModifierAlt != 0
+	control := event.Modifiers&gfx.ModifierControl != 0
+	if !shift && !alt && !control {
+		return nil
+	}
+	mod := 1
+	if shift {
+		mod += 1
+	}
+	if alt {
+		mod += 2
+	}
+	if control {
+		mod += 4
+	}
+	encode := func(code int) []byte {
+		b := make([]byte, 0, 16)
+		b = append(b, '\x1b', '[', '2', '7', ';')
+		b = strconv.AppendInt(b, int64(mod), 10)
+		b = append(b, ';')
+		b = strconv.AppendInt(b, int64(code), 10)
+		return append(b, '~')
+	}
+
+	// Linux delivers Space as the named KeySpace, while Windows and macOS
+	// deliver Shift+Space on the raw character path as KeyUnknown with " ".
+	// Normalize both event forms so Space chords encode identically everywhere.
+	key := event.Key
+	if key == gfx.KeyUnknown && (event.Text == " " || (event.Text == "" && event.Typed == " ")) {
+		key = gfx.KeySpace
+	}
+
+	switch key {
+	case gfx.KeyEnter:
+		if level >= 2 || shift || control {
+			return encode(13)
+		}
+		return nil
+	case gfx.KeyTab:
+		if shift && !alt && !control {
+			return nil // Shift+Tab keeps legacy CSI Z (backtab)
+		}
+		if level >= 2 || control {
+			return encode(9)
+		}
+		return nil
+	case gfx.KeyEscape:
+		if level >= 2 || shift || control {
+			return encode(27)
+		}
+		return nil
+	case gfx.KeyBackspace:
+		code := int(DeleteByte)
+		if backspace != 0 {
+			code = int(backspace)
+		}
+		if level >= 2 || shift {
+			return encode(code)
+		}
+		return nil
+	case gfx.KeySpace:
+		if level >= 2 || shift {
+			return encode(' ')
+		}
+		return nil
+	case gfx.KeyUnknown:
+		// Bare Shift on printable text produces the shifted character itself.
+		if !control && !alt {
+			return nil
+		}
+		r, ok := modifyOtherKeysRune(event, shift)
+		if !ok {
+			return nil
+		}
+		if level >= 2 {
+			return encode(int(r))
+		}
+		// Level 1: encode Control chords that have no legacy C0 byte, and
+		// Control+Shift on letters (which otherwise collapse to Control+letter).
+		// Standard C0 chords such as Ctrl+a, Ctrl+_ (undo) and Ctrl+^ stay
+		// legacy when the fallback encoder actually produces a C0 byte.
+		if control {
+			if shift && r >= 'A' && r <= 'Z' {
+				return encode(int(r))
+			}
+			if textRune, ok := singlePrintableRune(event.Text); ok {
+				if _, legacy := controlCode(textRune); legacy {
+					return nil
+				}
+			}
+			return encode(int(r))
+		}
+		return nil
+	default:
+		return nil
+	}
+}
+
+func singlePrintableRune(s string) (rune, bool) {
+	if s == "" {
+		return 0, false
+	}
+	r, size := utf8.DecodeRuneInString(s)
+	if size != len(s) || (r == utf8.RuneError && size == 1) || r < 0x20 || r == 0x7f {
+		return 0, false
+	}
+	return r, true
+}
+
+func modifyOtherKeysRune(event gfx.KeyEvent, shift bool) (rune, bool) {
+	if shift && event.Typed != "" {
+		if r, ok := singlePrintableRune(event.Typed); ok {
+			return r, true
+		}
+	}
+	r, ok := singlePrintableRune(event.Text)
+	if !ok {
+		return 0, false
+	}
+	if shift && r >= 'a' && r <= 'z' {
+		r -= 'a' - 'A'
+	}
+	return r, true
 }

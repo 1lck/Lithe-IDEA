@@ -114,6 +114,67 @@ func TestKittyCompressedTransmissionAndQuietReplyPolicy(t *testing.T) {
 	}
 }
 
+func TestKittySourceCropUsesLowercaseXYNotUppercaseXY(t *testing.T) {
+	terminal := New(20, 8, 20)
+	// 4x4 RGB image (4 horizontal 1px bands).
+	raw := make([]byte, 4*4*3)
+	encoded := base64.StdEncoding.EncodeToString(raw)
+	feed(terminal, "\x1b_Ga=t,f=24,s=4,v=4,i=42,q=2;"+encoded+"\x1b\\")
+	for row := 0; row < 4; row++ {
+		feed(terminal, "\x1b_Ga=p,i=42,p="+itoa(10+row)+",x=1,y="+itoa(row)+",w=2,h=1,c=4,r=1,C=1,q=2\x1b\\")
+	}
+	// Uppercase X/Y are cell offsets, not source crop coordinates.
+	feed(terminal, "\x1b_Ga=p,i=42,p=20,X=2,Y=3,w=2,h=1,c=4,r=1,C=1,q=2\x1b\\")
+	terminal.WaitImages()
+	placements := terminal.Images()
+	if len(placements) != 5 {
+		t.Fatalf("placements = %d, want 5", len(placements))
+	}
+	for row := 0; row < 4; row++ {
+		p := placements[row]
+		if p.SourceX != 1 || p.SourceY != row || p.SourceWidth != 2 || p.SourceHeight != 1 {
+			t.Fatalf("row %d placement crop = (%d,%d %dx%d), want (1,%d 2x1)",
+				row, p.SourceX, p.SourceY, p.SourceWidth, p.SourceHeight, row)
+		}
+	}
+	diag := placements[4]
+	if diag.SourceX != 0 || diag.SourceY != 0 || diag.SourceWidth != 2 || diag.SourceHeight != 1 {
+		t.Fatalf("uppercase X/Y placement crop = (%d,%d %dx%d), want (0,0 2x1)",
+			diag.SourceX, diag.SourceY, diag.SourceWidth, diag.SourceHeight)
+	}
+}
+
+func TestKittyQuietHonoredOnContinuationErrors(t *testing.T) {
+	terminal := New(20, 8, 20)
+	var replies bytes.Buffer
+	terminal.SetReply(func(value []byte) { replies.Write(value) })
+	raw := base64.StdEncoding.EncodeToString([]byte{255, 0, 0, 0, 255, 0})
+
+	// q=2 on first chunk must suppress invalid base64 error on continuation chunk.
+	feed(terminal, "\x1b_Ga=t,f=24,s=2,v=1,i=51,q=2,m=1;"+raw[:4]+"\x1b\\")
+	feed(terminal, "\x1b_Gm=0;@@@@\x1b\\")
+	terminal.WaitImages()
+	if replies.Len() != 0 {
+		t.Fatalf("q=2 continuation base64 error replied %q, want none", replies.Bytes())
+	}
+
+	// q=2 on first chunk must suppress invalid control syntax on continuation chunk.
+	feed(terminal, "\x1b_Ga=t,f=24,s=2,v=1,i=52,q=2,m=1;"+raw[:4]+"\x1b\\")
+	feed(terminal, "\x1b_Gbad;"+raw[4:]+"\x1b\\")
+	terminal.WaitImages()
+	if replies.Len() != 0 {
+		t.Fatalf("q=2 continuation control error replied %q, want none", replies.Bytes())
+	}
+
+	// Without q=2, continuation errors should identify the transfer's image/placement IDs.
+	feed(terminal, "\x1b_Ga=t,f=24,s=2,v=1,i=55,p=7,m=1;"+raw[:4]+"\x1b\\")
+	feed(terminal, "\x1b_Gm=0;@@@@\x1b\\")
+	terminal.WaitImages()
+	if !bytes.Contains(replies.Bytes(), []byte("i=55,p=7;EINVAL:invalid base64")) {
+		t.Fatalf("continuation error reply = %q, want i=55,p=7;EINVAL:invalid base64", replies.Bytes())
+	}
+}
+
 func TestItermInlineImageDecodesPNGAndHonorsDimensions(t *testing.T) {
 	terminal := New(10, 4, 10)
 	pngBytes := tinyPNG(t)
@@ -229,6 +290,51 @@ func TestEraseDisplayKeepsAnImageInTheScrollback(t *testing.T) {
 	}
 }
 
+func TestEraseDisplayPushesMultiRowImageFullyIntoScrollback(t *testing.T) {
+	terminal := New(20, 10, 50)
+	raw := base64.StdEncoding.EncodeToString([]byte{255, 0, 0})
+	// Row 0 has text, row 1 anchors a 4-row Kitty image (occupying rows 1..4).
+	feed(terminal, "Step 1\r\n\x1b_Ga=T,f=24,s=1,v=1,i=61,c=8,r=4,q=2;"+raw+"\x1b\\")
+	terminal.WaitImages()
+	line := terminal.Images()[0].LineID
+	feed(terminal, "\x1b[2J\x1b[HStep 2\r\n")
+	row, ok := terminal.ImageRow(line)
+	if !ok {
+		t.Fatal("clearing the screen dropped the image")
+	}
+	if row+4 > 0 {
+		t.Fatalf("after ESC[2J, 4-row image at row %d still overhangs onto the cleared screen", row)
+	}
+	if !terminal.Scroll(4) {
+		t.Fatal("unable to scroll back to the cleared image")
+	}
+	if row, ok := terminal.ImageRow(line); !ok || row != 0 {
+		t.Fatalf("scrolled image row = %d,%v, want 0", row, ok)
+	}
+
+	// An image anchored on the bottom row of the screen must also not overhang after ESC[2J.
+	terminal2 := New(20, 4, 50)
+	feed(terminal2, "\x1b[4;1H\x1b_Ga=T,f=24,s=1,v=1,i=62,c=8,r=4,q=2;"+raw+"\x1b\\")
+	terminal2.WaitImages()
+	bottomLine := terminal2.Images()[0].LineID
+	feed(terminal2, "\x1b[2J\x1b[H")
+	if row, ok := terminal2.ImageRow(bottomLine); !ok || row+4 > 0 {
+		t.Fatalf("bottom-row 4-cell image after ESC[2J = (%d,%v), want row <= -4", row, ok)
+	}
+
+	// Pixel-sized image (HeightCells == 0) with measured cell pixels must also clear fully.
+	terminal3 := New(20, 10, 50)
+	terminal3.SetCellPixels(10, 20)
+	pix := make([]byte, 4*80*3) // 4x80 -> 4 rows at 20px/cell
+	feed(terminal3, "Step 1\r\n\x1b_Ga=T,f=24,s=4,v=80,i=63,q=2;"+base64.StdEncoding.EncodeToString(pix)+"\x1b\\")
+	terminal3.WaitImages()
+	pixLine := terminal3.Images()[0].LineID
+	feed(terminal3, "\x1b[2J\x1b[H")
+	if row, ok := terminal3.ImageRow(pixLine); !ok || row+4 > 0 {
+		t.Fatalf("80px image (4 rows) after ESC[2J = (%d,%v), want row <= -4", row, ok)
+	}
+}
+
 func TestMalformedImagesAndDecompressionBombsAreRejected(t *testing.T) {
 	terminal := New(10, 4, 0)
 	feed(terminal, "\x1b_Ga=T,f=100,i=1;%%%\x1b\\")
@@ -265,7 +371,7 @@ func TestMalformedImagesAndDecompressionBombsAreRejected(t *testing.T) {
 func TestImageStoreCountAndMemoryStayBounded(t *testing.T) {
 	terminal := New(2, 2, 0)
 	for index := 0; index < maxImages+20; index++ {
-		image := terminal.acceptImage([]byte{0, 0, byte(index), 255}, 1, 1, uint32(index+1))
+		image := terminal.acceptImage([]byte{0, 0, byte(index), 255}, 1, 1, uint32(index+1), false)
 		terminal.placeImage(image, 1, 1, 0, 0, 0)
 	}
 	if len(terminal.images.images) != maxImages || len(terminal.images.placements) > maxImagePlacements || terminal.images.bytes > maxImageMemory {
@@ -277,7 +383,7 @@ func TestImageStoreEvictsBeforeTotalPixelMemoryLimit(t *testing.T) {
 	pixels := make([]byte, maxImageBytes)
 	terminal := New(2, 2, 0)
 	for index := 0; index < maxImageMemory/maxImageBytes+1; index++ {
-		if terminal.acceptImage(pixels, 2048, 2048, uint32(index+1)) == nil {
+		if terminal.acceptImage(pixels, 2048, 2048, uint32(index+1), false) == nil {
 			t.Fatalf("image %d was rejected instead of evicting", index)
 		}
 	}
@@ -287,8 +393,8 @@ func TestImageStoreEvictsBeforeTotalPixelMemoryLimit(t *testing.T) {
 }
 
 func TestImageContentIDsAreUniqueAcrossTerminals(t *testing.T) {
-	first := New(2, 2, 0).acceptImage([]byte{0, 0, 0, 255}, 1, 1, 0)
-	second := New(2, 2, 0).acceptImage([]byte{0, 0, 0, 255}, 1, 1, 0)
+	first := New(2, 2, 0).acceptImage([]byte{0, 0, 0, 255}, 1, 1, 0, false)
+	second := New(2, 2, 0).acceptImage([]byte{0, 0, 0, 255}, 1, 1, 0, false)
 	if first.image.ID == 0 || second.image.ID == 0 || first.image.ID == second.image.ID {
 		t.Fatalf("image IDs = %d and %d", first.image.ID, second.image.ID)
 	}

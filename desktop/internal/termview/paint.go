@@ -87,6 +87,13 @@ func (v *View) paintGrid(canvas *gfx.Canvas, layout geometry) {
 	}
 	canvas.Clip(layout.area)
 	v.cache.begin()
+	selectionMatches := v.selectionMatches()
+	highlightMatches := selectionMatches
+	if v.find.query != "" && len(v.find.matches) > 0 {
+		highlightMatches = v.find.matches
+	}
+	matchBackground := withAlpha(pal.termFG, 0.25)
+	firstMatch := 0
 	// The first pass lays down every row's backgrounds, so no row's ground covers the text
 	// of the row above it that reaches into its cells.
 	for row := 0; row < rows; row++ {
@@ -97,9 +104,33 @@ func (v *View) paintGrid(canvas *gfx.Canvas, layout geometry) {
 		entry := v.cache.row(v.screen.Row(row), cols, column, coveredOn(covered, row == cursor.Y), pal, font.Ligatures, font.Weight)
 		y := layout.top + float32(row)*rowHeight
 		for _, span := range entry.spans {
-			from := snap(layout.left + float32(span.from)*cellWidth)
-			to := snap(layout.left + float32(span.to)*cellWidth)
+			// Viva snaps each rectangle to the device pixel grid (Fill), the
+			// same edge the cell glyphs and runs are placed on. Rounding to a
+			// half point here first makes the two disagree at fractional scales.
+			from := layout.left + float32(span.from)*cellWidth
+			to := layout.left + float32(span.to)*cellWidth
 			canvas.Fill(gfx.Rect{X: from, Y: y, Width: to - from, Height: rowHeight}, span.color)
+		}
+		if v.hoverLinkValid {
+			lineNumber := v.screen.ViewLine(row)
+			if from, to, ok := matchSpan(term.SearchMatch{Start: v.hoverLink.Start, End: v.hoverLink.End}, lineNumber, cols); ok {
+				left := layout.left + float32(from)*cellWidth
+				right := layout.left + float32(to)*cellWidth
+				canvas.Fill(gfx.Rect{X: left, Y: y + rowHeight - 1, Width: right - left, Height: 1}, pal.termFG)
+			}
+		}
+		if len(highlightMatches) > 0 {
+			lineNumber := v.screen.ViewLine(row)
+			for firstMatch < len(highlightMatches) && highlightMatches[firstMatch].End.Line < lineNumber {
+				firstMatch++
+			}
+			for index := firstMatch; index < len(highlightMatches) && highlightMatches[index].Start.Line <= lineNumber; index++ {
+				if from, to, ok := matchSpan(highlightMatches[index], lineNumber, cols); ok {
+					left := layout.left + float32(from)*cellWidth
+					right := layout.left + float32(to)*cellWidth
+					canvas.Fill(gfx.Rect{X: left, Y: y, Width: right - left, Height: rowHeight}, matchBackground)
+				}
+			}
 		}
 	}
 	// The second pass paints the selection over the backgrounds and each row's text over
@@ -113,8 +144,8 @@ func (v *View) paintGrid(canvas *gfx.Canvas, layout geometry) {
 		entry := v.cache.row(line, cols, column, coveredOn(covered, row == cursor.Y), pal, font.Ligatures, font.Weight)
 		y := layout.top + float32(row)*rowHeight
 		if from, to, selected := v.selection.span(v.screen.LineNumber(row), line, cols); selected {
-			left := snap(layout.left + float32(from)*cellWidth)
-			right := snap(layout.left + float32(to)*cellWidth)
+			left := layout.left + float32(from)*cellWidth
+			right := layout.left + float32(to)*cellWidth
 			canvas.Fill(gfx.Rect{X: left, Y: y, Width: right - left, Height: rowHeight}, pal.selection)
 		}
 		if len(entry.runs) > 0 {
@@ -169,7 +200,24 @@ func (v *View) paintGrid(canvas *gfx.Canvas, layout geometry) {
 
 	// The hit comes after the grid and before the scrollbar, whose track is declared later
 	// and so wins the pointer over the strip it covers.
-	canvas.HitWithOptions(v.cfg.HitID, layout.area, v.cfg.Messages.Label, gfx.HitOptions{Role: gfx.RoleTerminal})
+	canvas.HitWithOptions(v.cfg.HitID, layout.area, v.cfg.Messages.Label, gfx.HitOptions{Role: gfx.RoleTerminal, Cursor: v.hoverCursor()})
+}
+
+// matchSpan is the part of a displayed row the search match covers.
+func matchSpan(match term.SearchMatch, line, cols int) (from, to int, ok bool) {
+	if line < match.Start.Line || line > match.End.Line || cols <= 0 {
+		return 0, 0, false
+	}
+	from, to = 0, cols
+	if line == match.Start.Line {
+		from = max(match.Start.Column, 0)
+	}
+	if line == match.End.Line {
+		to = min(match.End.Column, cols)
+	}
+	from = min(max(from, 0), cols)
+	to = min(max(to, 0), cols)
+	return from, to, from < to
 }
 
 // coveredOn is covered when it is on the row being prepared, else nothing.

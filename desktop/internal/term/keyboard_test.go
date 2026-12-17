@@ -94,7 +94,7 @@ func TestEncodeKeyEventFollowsKittyProtocol(t *testing.T) {
 		{"control enter is an escape code", gfx.KeyEvent{Key: gfx.KeyEnter, Modifiers: gfx.ModifierControl}, 1, "\x1b[13;5u"},
 		{"shift alt enter is an escape code", gfx.KeyEvent{Key: gfx.KeyEnter, Modifiers: gfx.ModifierShift | gfx.ModifierAlt}, 1, "\x1b[13;4u"},
 		{"control alt enter is an escape code", gfx.KeyEvent{Key: gfx.KeyEnter, Modifiers: gfx.ModifierControl | gfx.ModifierAlt}, 1, "\x1b[13;7u"},
-		{"shift enter without flags sends escape code", gfx.KeyEvent{Key: gfx.KeyEnter, Modifiers: gfx.ModifierShift}, 0, "\x1b[13;2u"},
+		{"shift enter without flags stays carriage return", gfx.KeyEvent{Key: gfx.KeyEnter, Modifiers: gfx.ModifierShift}, 0, "\r"},
 		{"control enter without flags stays carriage return", gfx.KeyEvent{Key: gfx.KeyEnter, Modifiers: gfx.ModifierControl}, 0, "\r"},
 		{"control shift enter without flags stays carriage return", gfx.KeyEvent{Key: gfx.KeyEnter, Modifiers: gfx.ModifierControl | gfx.ModifierShift}, 0, "\r"},
 		{"shift alt enter without flags stays alt return", gfx.KeyEvent{Key: gfx.KeyEnter, Modifiers: gfx.ModifierShift | gfx.ModifierAlt}, 0, "\x1b\r"},
@@ -163,6 +163,164 @@ func TestKittySequencesMayBeSplitAcrossWrites(t *testing.T) {
 	}
 	if term.KeyboardFlags() != 3 || strings.Join(replies, "|") != "\x1b[?3u" {
 		t.Fatalf("flags=%d replies=%q", term.KeyboardFlags(), replies)
+	}
+}
+
+func TestModifyOtherKeysNegotiationAndReset(t *testing.T) {
+	term := newTerm(20, 3)
+	var replies []string
+	term.SetReply(func(b []byte) { replies = append(replies, string(b)) })
+
+	feed(term, "\x1b[?4m")
+	if term.ModifyOtherKeys() != 0 || strings.Join(replies, "|") != "\x1b[>4;0m" {
+		t.Fatalf("initial level=%d replies=%q", term.ModifyOtherKeys(), replies)
+	}
+	replies = nil
+
+	feed(term, "\x1b[>4;1m\x1b[?4m\x1b[>4;2m\x1b[?4m")
+	if term.ModifyOtherKeys() != 2 || strings.Join(replies, "|") != "\x1b[>4;1m|\x1b[>4;2m" {
+		t.Fatalf("after set level=%d replies=%q", term.ModifyOtherKeys(), replies)
+	}
+
+	// Unrelated resources and out-of-range levels leave modifyOtherKeys intact.
+	feed(term, "\x1b[>2;1m\x1b[>4;9m\x1b[>n\x1b[>2n")
+	if term.ModifyOtherKeys() != 2 {
+		t.Fatalf("unrelated sequences changed level to %d, want 2", term.ModifyOtherKeys())
+	}
+
+	// CSI > 4 n ("Disable key modifier options", resource value -1), CSI > 4 m
+	// and CSI > m all disable modifyOtherKeys.
+	replies = nil
+	feed(term, "\x1b[>4n\x1b[?4m")
+	if term.ModifyOtherKeys() != 0 || strings.Join(replies, "|") != "\x1b[>4;0m" {
+		t.Fatalf("CSI > 4 n left level=%d replies=%q", term.ModifyOtherKeys(), replies)
+	}
+	feed(term, "\x1b[>4;1m\x1b[>2;4n")
+	if term.ModifyOtherKeys() != 0 {
+		t.Fatalf("CSI > 2;4 n left level=%d, want 0", term.ModifyOtherKeys())
+	}
+	feed(term, "\x1b[>4;2m\x1b[>4m")
+	if term.ModifyOtherKeys() != 0 {
+		t.Fatalf("CSI > 4 m left level=%d, want 0", term.ModifyOtherKeys())
+	}
+	feed(term, "\x1b[>4;2m\x1b[>m")
+	if term.ModifyOtherKeys() != 0 {
+		t.Fatalf("CSI > m left level=%d, want 0", term.ModifyOtherKeys())
+	}
+
+	// Direction 1: enabling modifyOtherKeys before entering the alternate
+	// screen preserves the negotiated mode inside the alternate screen.
+	replies = nil
+	feed(term, "\x1b[>4;2m\x1b[?1049h\x1b[?4m")
+	if term.ModifyOtherKeys() != 2 || strings.Join(replies, "|") != "\x1b[>4;2m" {
+		t.Fatalf("alt screen lost modifyOtherKeys: level=%d replies=%q", term.ModifyOtherKeys(), replies)
+	}
+	// Direction 2: disabling modifyOtherKeys while on the alternate screen
+	// keeps it disabled after returning to the main screen (no leak to shell).
+	replies = nil
+	feed(term, "\x1b[>4n\x1b[?1049l\x1b[?4m")
+	if term.ModifyOtherKeys() != 0 || strings.Join(replies, "|") != "\x1b[>4;0m" {
+		t.Fatalf("main screen re-enabled modifyOtherKeys after alt disable: level=%d replies=%q", term.ModifyOtherKeys(), replies)
+	}
+
+	// Enabling on the alternate screen also persists across leaving it until
+	// the program disables it (or a reset / prompt reclaim clears it).
+	feed(term, "\x1b[?1049h\x1b[>4;1m\x1b[?1049l")
+	if term.ModifyOtherKeys() != 1 {
+		t.Fatalf("leaving alt screen dropped modifyOtherKeys: level=%d, want 1", term.ModifyOtherKeys())
+	}
+	feed(term, "\x1b[>4m")
+	if term.ModifyOtherKeys() != 0 {
+		t.Fatalf("CSI > 4 m on main screen left level=%d, want 0", term.ModifyOtherKeys())
+	}
+
+	// DECSTR soft reset, ResetKeyboard and RIS full reset all clear modifyOtherKeys.
+	feed(term, "\x1b[>4;1m\x1b[!p")
+	if term.ModifyOtherKeys() != 0 {
+		t.Fatalf("soft reset left level=%d, want 0", term.ModifyOtherKeys())
+	}
+	feed(term, "\x1b[>4;2m\x1b[?1049h")
+	term.ResetKeyboard()
+	if term.ModifyOtherKeys() != 0 {
+		t.Fatalf("ResetKeyboard left alt level=%d, want 0", term.ModifyOtherKeys())
+	}
+	feed(term, "\x1b[?1049l")
+	if term.ModifyOtherKeys() != 0 {
+		t.Fatalf("ResetKeyboard left main level=%d, want 0", term.ModifyOtherKeys())
+	}
+	feed(term, "\x1b[>4;2m\x1bc")
+	if term.ModifyOtherKeys() != 0 {
+		t.Fatalf("full reset left level=%d, want 0", term.ModifyOtherKeys())
+	}
+}
+
+func TestEncodeKeyEventModifyOtherKeys(t *testing.T) {
+	tests := []struct {
+		name  string
+		event gfx.KeyEvent
+		kitty uint32
+		mok   uint8
+		want  string
+	}{
+		// Level 0: legacy encoding (no ;2u / ;5u leak in plain shells).
+		{"legacy shift enter", gfx.KeyEvent{Key: gfx.KeyEnter, Modifiers: gfx.ModifierShift}, 0, 0, "\r"},
+		{"legacy ctrl enter", gfx.KeyEvent{Key: gfx.KeyEnter, Modifiers: gfx.ModifierControl}, 0, 0, "\r"},
+		{"legacy alt enter", gfx.KeyEvent{Key: gfx.KeyEnter, Modifiers: gfx.ModifierAlt}, 0, 0, "\x1b\r"},
+		{"legacy shift space named key", gfx.KeyEvent{Key: gfx.KeySpace, Modifiers: gfx.ModifierShift}, 0, 0, " "},
+		{"legacy shift space text key", gfx.KeyEvent{Modifiers: gfx.ModifierShift, Text: " ", Typed: " "}, 0, 0, " "},
+
+		// Level 1: chords without a distinct legacy encoding.
+		{"mok1 shift enter", gfx.KeyEvent{Key: gfx.KeyEnter, Modifiers: gfx.ModifierShift}, 0, 1, "\x1b[27;2;13~"},
+		{"mok1 ctrl enter", gfx.KeyEvent{Key: gfx.KeyEnter, Modifiers: gfx.ModifierControl}, 0, 1, "\x1b[27;5;13~"},
+		{"mok1 ctrl shift enter", gfx.KeyEvent{Key: gfx.KeyEnter, Modifiers: gfx.ModifierControl | gfx.ModifierShift}, 0, 1, "\x1b[27;6;13~"},
+		{"mok1 alt enter stays legacy", gfx.KeyEvent{Key: gfx.KeyEnter, Modifiers: gfx.ModifierAlt}, 0, 1, "\x1b\r"},
+		{"mok1 plain enter stays carriage return", gfx.KeyEvent{Key: gfx.KeyEnter}, 0, 1, "\r"},
+		{"mok1 shift tab stays backtab", gfx.KeyEvent{Key: gfx.KeyTab, Modifiers: gfx.ModifierShift}, 0, 1, "\x1b[Z"},
+		{"mok1 ctrl tab", gfx.KeyEvent{Key: gfx.KeyTab, Modifiers: gfx.ModifierControl}, 0, 1, "\x1b[27;5;9~"},
+		{"mok1 shift space named key", gfx.KeyEvent{Key: gfx.KeySpace, Modifiers: gfx.ModifierShift}, 0, 1, "\x1b[27;2;32~"},
+		{"mok1 shift space text key", gfx.KeyEvent{Modifiers: gfx.ModifierShift, Text: " ", Typed: " "}, 0, 1, "\x1b[27;2;32~"},
+		{"mok1 ctrl space named key stays legacy", gfx.KeyEvent{Key: gfx.KeySpace, Modifiers: gfx.ModifierControl}, 0, 1, "\x00"},
+		{"mok1 ctrl space text key stays legacy", gfx.KeyEvent{Modifiers: gfx.ModifierControl, Text: " "}, 0, 1, "\x00"},
+		{"mok1 ctrl shift space named key", gfx.KeyEvent{Key: gfx.KeySpace, Modifiers: gfx.ModifierControl | gfx.ModifierShift}, 0, 1, "\x1b[27;6;32~"},
+		{"mok1 ctrl shift space text key", gfx.KeyEvent{Modifiers: gfx.ModifierControl | gfx.ModifierShift, Text: " ", Typed: " "}, 0, 1, "\x1b[27;6;32~"},
+		{"mok1 ctrl shift a", gfx.KeyEvent{Modifiers: gfx.ModifierControl | gfx.ModifierShift, Text: "a", Typed: "A"}, 0, 1, "\x1b[27;6;65~"},
+		{"mok1 ctrl 1", gfx.KeyEvent{Modifiers: gfx.ModifierControl, Text: "1"}, 0, 1, "\x1b[27;5;49~"},
+		{"mok1 ctrl c stays legacy", gfx.KeyEvent{Modifiers: gfx.ModifierControl, Text: "c"}, 0, 1, "\x03"},
+		{"mok1 ctrl underscore stays legacy", gfx.KeyEvent{Modifiers: gfx.ModifierControl | gfx.ModifierShift, Text: "_", Typed: "_"}, 0, 1, "\x1f"},
+		{"mok1 shift a stays text", gfx.KeyEvent{Modifiers: gfx.ModifierShift, Text: "a", Typed: "A"}, 0, 1, "A"},
+
+		// Level 2: all modified special and printable keys except bare Shift text and Shift+Tab.
+		{"mok2 shift enter", gfx.KeyEvent{Key: gfx.KeyEnter, Modifiers: gfx.ModifierShift}, 0, 2, "\x1b[27;2;13~"},
+		{"mok2 alt enter", gfx.KeyEvent{Key: gfx.KeyEnter, Modifiers: gfx.ModifierAlt}, 0, 2, "\x1b[27;3;13~"},
+		{"mok2 ctrl enter", gfx.KeyEvent{Key: gfx.KeyEnter, Modifiers: gfx.ModifierControl}, 0, 2, "\x1b[27;5;13~"},
+		{"mok2 shift tab stays backtab", gfx.KeyEvent{Key: gfx.KeyTab, Modifiers: gfx.ModifierShift}, 0, 2, "\x1b[Z"},
+		{"mok2 alt tab", gfx.KeyEvent{Key: gfx.KeyTab, Modifiers: gfx.ModifierAlt}, 0, 2, "\x1b[27;3;9~"},
+		{"mok2 ctrl backspace", gfx.KeyEvent{Key: gfx.KeyBackspace, Modifiers: gfx.ModifierControl}, 0, 2, "\x1b[27;5;127~"},
+		{"mok2 shift space named key", gfx.KeyEvent{Key: gfx.KeySpace, Modifiers: gfx.ModifierShift}, 0, 2, "\x1b[27;2;32~"},
+		{"mok2 shift space text key", gfx.KeyEvent{Modifiers: gfx.ModifierShift, Text: " ", Typed: " "}, 0, 2, "\x1b[27;2;32~"},
+		{"mok2 shift space typed only", gfx.KeyEvent{Modifiers: gfx.ModifierShift, Typed: " "}, 0, 2, "\x1b[27;2;32~"},
+		{"mok2 ctrl space named key", gfx.KeyEvent{Key: gfx.KeySpace, Modifiers: gfx.ModifierControl}, 0, 2, "\x1b[27;5;32~"},
+		{"mok2 ctrl space text key", gfx.KeyEvent{Modifiers: gfx.ModifierControl, Text: " "}, 0, 2, "\x1b[27;5;32~"},
+		{"mok2 alt space named key", gfx.KeyEvent{Key: gfx.KeySpace, Modifiers: gfx.ModifierAlt}, 0, 2, "\x1b[27;3;32~"},
+		{"mok2 alt space text key", gfx.KeyEvent{Modifiers: gfx.ModifierAlt, Text: " "}, 0, 2, "\x1b[27;3;32~"},
+		{"mok2 plain space text key", gfx.KeyEvent{Text: " ", Typed: " "}, 0, 2, " "},
+		{"mok2 ctrl c", gfx.KeyEvent{Modifiers: gfx.ModifierControl, Text: "c"}, 0, 2, "\x1b[27;5;99~"},
+		{"mok2 ctrl underscore", gfx.KeyEvent{Modifiers: gfx.ModifierControl | gfx.ModifierShift, Text: "_", Typed: "_"}, 0, 2, "\x1b[27;6;95~"},
+		{"mok2 alt x", gfx.KeyEvent{Modifiers: gfx.ModifierAlt, Text: "x"}, 0, 2, "\x1b[27;3;120~"},
+		{"mok2 shift a stays text", gfx.KeyEvent{Modifiers: gfx.ModifierShift, Text: "a", Typed: "A"}, 0, 2, "A"},
+		{"mok2 release ignored", gfx.KeyEvent{Key: gfx.KeyEnter, Modifiers: gfx.ModifierShift, Release: true}, 0, 2, ""},
+		{"mok2 modifier key ignored", gfx.KeyEvent{Key: gfx.KeyShiftLeft, Modifiers: gfx.ModifierShift}, 0, 2, ""},
+
+		// Kitty protocol takes precedence over modifyOtherKeys when both are set.
+		{"kitty overrides mok2 shift enter", gfx.KeyEvent{Key: gfx.KeyEnter, Modifiers: gfx.ModifierShift}, 1, 2, "\x1b[13;2u"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := string(EncodeKeyEventWithModifyOtherKeys(test.event, test.kitty, test.mok, false, DeleteByte))
+			if got != test.want {
+				t.Fatalf("got %q, want %q", got, test.want)
+			}
+		})
 	}
 }
 

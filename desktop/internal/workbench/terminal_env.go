@@ -81,9 +81,10 @@ func (a *App) setTerminalCursor(shape, thickness string) {
 func (a *App) terminalOptions() termview.Options {
 	behavior := a.settings.TerminalBehavior
 	return termview.Options{
-		PlainShell:   behavior.DisableShellIntegration,
-		NoClickMove:  behavior.DisableClickMove,
-		OptionAsMeta: behavior.OptionAsMeta,
+		PlainShell:          behavior.DisableShellIntegration,
+		NoClickMove:         behavior.DisableClickMove,
+		OptionAsMeta:        behavior.OptionAsMeta,
+		CtrlVSendsToProgram: behavior.CtrlVSendsToProgram,
 	}
 }
 

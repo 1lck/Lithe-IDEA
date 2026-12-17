@@ -81,15 +81,10 @@ func EncodeKey(key gfx.Key, modifiers gfx.Modifiers, text string, appCursorKeys 
 
 	switch key {
 	case gfx.KeyEnter:
-		// Only Shift+Enter keeps a CSI-u escape code outside kitty keyboard mode
-		// (so TUIs inside tmux can still distinguish Shift+Enter from Enter).
-		// Other modified Enter chords such as Ctrl+Enter stay legacy carriage
-		// returns: shells without kitty keyboard negotiation do not parse
-		// CSI 13;5u and instead leave ";5u" on the command line when Enter
-		// follows Ctrl+V or Ctrl+L before Ctrl is released.
-		if shift && !alt && !control {
-			return []byte("\x1b[13;2u")
-		}
+		// Without an active keyboard protocol (kitty or xterm modifyOtherKeys),
+		// modified Enter chords stay legacy carriage returns: shells that did
+		// not negotiate extended keys do not parse CSI 13;2u / 13;5u and leave
+		// ";2u" or ";5u" on the command line.
 		return prefix([]byte{'\r'})
 	case gfx.KeyTab:
 		if shift {
@@ -154,9 +149,11 @@ func EncodeKey(key gfx.Key, modifiers gfx.Modifiers, text string, appCursorKeys 
 }
 
 // CommandLineEdit is the letter of the Control chord that Command+Left,
-// Command+Right and Command+Backspace stand for: Ctrl+A and Ctrl+E move to the
-// start and the end of the line, Ctrl+U deletes back to its start. Shells and
-// full-screen programs understand them without any setup, unlike Home and End.
+// Command+Right and Command+Backspace stand for at a shell prompt: Ctrl+A and
+// Ctrl+E move to the start and the end of the line, Ctrl+U deletes back to its
+// start. Readline and zle bind them without any setup, unlike Home and End. A
+// full-screen program does not share that convention (Ctrl+A and Ctrl+E mean
+// something else in vim), so the caller decides where the rewrite applies.
 // Any other chord, one with a further modifier included, is not a line edit.
 func CommandLineEdit(key gfx.Key, modifiers gfx.Modifiers) (string, bool) {
 	if modifiers != gfx.ModifierMeta {

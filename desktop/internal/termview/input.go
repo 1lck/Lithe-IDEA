@@ -39,7 +39,7 @@ const (
 // Shift+Insert and Control+Insert are the classic aliases every terminal honors on every
 // platform. Both Text spellings of the letter are accepted, since a platform may report
 // the shifted one for a chord that holds Shift.
-func clipboardChord(event gfx.KeyEvent) clipboardAction {
+func clipboardChord(event gfx.KeyEvent, options Options) clipboardAction {
 	switch event.Key {
 	case gfx.KeyInsert:
 		switch event.Modifiers {
@@ -56,6 +56,9 @@ func clipboardChord(event gfx.KeyEvent) clipboardAction {
 	}
 	if runtime.GOOS == "windows" && event.Modifiers == gfx.ModifierControl && strings.EqualFold(event.Text, "c") {
 		return clipboardCopyIfSelected
+	}
+	if runtime.GOOS != "darwin" && event.Modifiers == gfx.ModifierControl && strings.EqualFold(event.Text, "v") && !options.CtrlVSendsToProgram {
+		return clipboardPaste
 	}
 	if event.Modifiers != ChordModifiers() {
 		return clipboardNone
@@ -79,7 +82,7 @@ func (v *View) Key(event gfx.KeyEvent) (gfx.EventResult, bool) {
 		return gfx.EventResult{}, false
 	}
 	handled := gfx.EventResult{Handled: true}
-	action := clipboardChord(event)
+	action := clipboardChord(event, v.options)
 	if action == clipboardCopyIfSelected && !v.selection.selected {
 		// Nothing to copy: the key is the program's, as it is on every other press.
 		action = clipboardNone
@@ -107,11 +110,21 @@ func (v *View) Key(event gfx.KeyEvent) (gfx.EventResult, bool) {
 		return handled, true
 	}
 	if event.Modifiers&gfx.ModifierMeta != 0 && !event.Key.IsModifier() {
-		if letter, ok := term.CommandLineEdit(event.Key, event.Modifiers); ok && runtime.GOOS == "darwin" {
-			// Command+Left, Command+Right and Command+Backspace are the Mac's line edits.
-			// They go on as the Control letters that shells and full-screen programs
-			// understand without any setup.
-			event.Key, event.Modifiers, event.Text, event.Typed = gfx.KeyUnknown, gfx.ModifierControl, letter, ""
+		if letter, ok := term.CommandLineEdit(event.Key, event.Modifiers); ok && runtime.GOOS == "darwin" && flags == 0 {
+			// Command+Left, Command+Right and Command+Backspace are line edits before a
+			// program negotiates a keyboard protocol. Shells read the Control letters
+			// directly; full-screen programs (vim, less) have their own meaning for
+			// Ctrl+A/E/U, so they get Home and End instead.
+			switch {
+			case !modes.AltScreen:
+				event.Key, event.Modifiers, event.Text, event.Typed = gfx.KeyUnknown, gfx.ModifierControl, letter, ""
+			case event.Key == gfx.KeyLeft:
+				event.Key, event.Modifiers, event.Text, event.Typed = gfx.KeyHome, 0, "", ""
+			case event.Key == gfx.KeyRight:
+				event.Key, event.Modifiers, event.Text, event.Typed = gfx.KeyEnd, 0, "", ""
+			default:
+				return handled, true
+			}
 		} else if flags == 0 {
 			// A Command chord the window did not claim is still not the program's: it
 			// never asked for a Super key. Once it negotiated kitty keyboard reports it
@@ -166,7 +179,7 @@ func (v *View) Key(event gfx.KeyEvent) (gfx.EventResult, bool) {
 		}
 	}
 	if len(encoded) == 0 {
-		encoded = term.EncodeKeyEvent(event, flags, modes.AppCursorKeys, term.DeleteByte)
+		encoded = term.EncodeKeyEventWithModifyOtherKeys(event, flags, v.screen.ModifyOtherKeys(), modes.AppCursorKeys, term.DeleteByte)
 	}
 	if len(encoded) == 0 {
 		return handled, true
@@ -188,7 +201,7 @@ func (v *View) Shortcut(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	if event.Target != v.cfg.HitID || event.Release {
 		return gfx.EventResult{}, false
 	}
-	switch clipboardChord(event) {
+	switch clipboardChord(event, v.options) {
 	case clipboardCopy:
 		return v.copySelection(), true
 	case clipboardPaste:
@@ -230,8 +243,9 @@ func (v *View) TextInput(ctx app.TextInputContext) *app.TextInput {
 	v.input.AltSendsEscape = v.options.OptionAsMeta
 	// A program that asked for kitty keyboard enhancements needs presses, releases and raw
 	// printable keys, which Viva only delivers when the terminal asks for key releases.
-	// win32-input-mode is the same on Windows.
-	v.input.KeyReleases = v.screen.KeyboardFlags() != 0 || v.screen.Modes().Win32Input
+	// win32-input-mode is the same on Windows; xterm modifyOtherKeys also
+	// wants raw key presses (and releases where they carry meaningful state).
+	v.input.KeyReleases = v.screen.KeyboardFlags() != 0 || v.screen.ModifyOtherKeys() != 0 || v.screen.Modes().Win32Input
 	if v.input.OnEvent == nil {
 		v.input.OnEvent = func(event app.TextEvent) (app.TextState, error) {
 			return v.terminalText(event), nil

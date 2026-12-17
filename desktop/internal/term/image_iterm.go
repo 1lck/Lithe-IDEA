@@ -65,6 +65,9 @@ func (t *Terminal) itermImage(payload []byte) bool {
 		// decode must see the image, as it did when decoding was synchronous.
 		rawCells, rawRows, rawPixels, rawPixelsH := itermSize(width, height)
 		placement, placed = t.reserveImagePlacement(lineID, column, 0, 0, 0, 0, rawCells, rawRows, rawPixels, rawPixelsH, 0, 0)
+		if placed {
+			t.markCellPlacement()
+		}
 	}
 	job := &imageJob{wake: t.imageWake, size: len(encoded), decode: func() imageResult {
 		compressed, err := decodeBase64Image(encoded)
@@ -84,7 +87,7 @@ func (t *Terminal) itermImage(payload []byte) bool {
 			}
 			return
 		}
-		image := t.acceptImage(result.pixels, result.width, result.height, 0)
+		image := t.acceptImage(result.pixels, result.width, result.height, 0, true)
 		if image == nil {
 			if placed {
 				t.dropImagePlacement(placement)

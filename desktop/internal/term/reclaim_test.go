@@ -14,9 +14,9 @@ func TestShellPromptReclaimsTheModesAKilledProgramLeft(t *testing.T) {
 	term.Write([]byte("\x1b]133;A;motty=tok\a$ \x1b]133;B;motty=tok\a"))
 	term.Write([]byte("\x1b]133;C;motty=tok\a"))
 	term.Write([]byte("\x1b[?1049h\x1b[?1003h\x1b[?1006h\x1b[?1004h\x1b[?1h\x1b[?2004h\x1b[?25l"))
-	term.Write([]byte("\x1b[>1u")) // the kitty keyboard protocol, as Bubble Tea asks for it
-	if modes := term.Modes(); modes.Mouse != MouseAny || !modes.AltScreen {
-		t.Fatalf("the program's modes were not taken: %+v", modes)
+	term.Write([]byte("\x1b[>1u\x1b[>4;2m")) // kitty and xterm modifyOtherKeys
+	if modes := term.Modes(); modes.Mouse != MouseAny || !modes.AltScreen || term.ModifyOtherKeys() != 2 {
+		t.Fatalf("the program's modes were not taken: %+v mok=%d", modes, term.ModifyOtherKeys())
 	}
 	// The program is killed; the shell reports the command as finished and
 	// draws its next prompt itself.
@@ -44,10 +44,32 @@ func TestShellPromptReclaimsTheModesAKilledProgramLeft(t *testing.T) {
 	if term.KeyboardFlags() != 0 {
 		t.Errorf("kitty keyboard flags were left at %#x", term.KeyboardFlags())
 	}
-	// Bracketed paste belongs to the line editor that re-arms it for every
-	// prompt, and it never garbles a keystroke, so reclaiming must not fight it.
-	if !modes.BracketedPaste {
-		t.Error("reclaiming dropped the shell's own bracketed paste")
+	if term.ModifyOtherKeys() != 0 {
+		t.Errorf("modifyOtherKeys was left at %d", term.ModifyOtherKeys())
+	}
+	// The killed program armed bracketed paste and no prompt has re-armed it,
+	// so it must not survive into the prompt the user types at: an old bash
+	// behind a jump host would wrap every paste in "ESC [200~" … "ESC [201~"
+	// and read the stray bytes as typed garbage. A shell that wants bracketed
+	// paste turns it back on itself.
+	if modes.BracketedPaste {
+		t.Error("bracketed paste outlived the program that armed it")
+	}
+}
+
+// A shell that does use bracketed paste re-arms it with DECSET 2004 as it draws
+// its prompt, as readline and zle do. Reclaiming the modes the killed program
+// left must not stop that prompt from getting it back.
+func TestAPromptThatReArmsBracketedPasteKeepsIt(t *testing.T) {
+	term := newTerm(40, 10)
+	term.SetPromptToken("tok")
+	term.Write([]byte("\x1b]133;A;motty=tok\a$ \x1b]133;B;motty=tok\a\x1b]133;C;motty=tok\a"))
+	// The command ends and the shell draws its prompt, re-arming bracketed
+	// paste between the prompt-start and prompt-end markers.
+	term.Write([]byte("\x1b]133;D;0;motty=tok\a\x1b]133;A;motty=tok\a\x1b[?2004h$ \x1b]133;B;motty=tok\a"))
+
+	if !term.Modes().BracketedPaste {
+		t.Error("reclaiming the previous prompt dropped the bracketed paste the new prompt armed")
 	}
 }
 

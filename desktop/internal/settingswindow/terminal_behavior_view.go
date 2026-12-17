@@ -24,6 +24,9 @@ type TerminalBehavior struct {
 	// Escape and the key, instead of the character Option types. Open terminals take it at
 	// their next paint; other platforms ignore it, as their Alt already is the Meta key.
 	OptionAsMeta bool `json:"optionAsMeta,omitempty"`
+	// CtrlVSendsToProgram keeps Control+V for the program on Windows and Linux instead of
+	// pasting; Control+Shift+V and Shift+Insert still paste. Open terminals change at once.
+	CtrlVSendsToProgram bool `json:"ctrlVSendsToProgram,omitempty"`
 }
 
 // optionAsMetaOffered is whether the page offers the Option switch: only macOS has an Option
@@ -37,6 +40,7 @@ func (w *window) behaviorCard() {
 	language := w.marketLanguage()
 	behavior := w.sess.values.TerminalBehavior
 	integration, clickMove, optionMeta := !behavior.DisableShellIntegration, !behavior.DisableClickMove, behavior.OptionAsMeta
+	ctrlV := !behavior.CtrlVSendsToProgram
 	w.card(i18n.Shared(language, "desktop.settings.terminal.behavior"), "", func() {
 		w.behaviorSwitch("shell-integration", &integration, i18n.Shared(language, "desktop.settings.terminal.shellIntegration"),
 			i18n.Shared(language, "desktop.settings.terminal.shellIntegrationHelp"), func() {
@@ -50,6 +54,12 @@ func (w *window) behaviorCard() {
 			w.behaviorSwitch("option-meta", &optionMeta, i18n.Shared(language, "desktop.settings.terminal.optionAsMeta"),
 				i18n.Shared(language, "desktop.settings.terminal.optionAsMetaHelp"), func() {
 					behavior.OptionAsMeta = optionMeta
+				})
+		}
+		if runtime.GOOS != "darwin" {
+			w.behaviorSwitch("ctrl-v", &ctrlV, i18n.Shared(language, "desktop.settings.terminal.ctrlVPaste"),
+				i18n.Shared(language, "desktop.settings.terminal.ctrlVPasteHelp"), func() {
+					behavior.CtrlVSendsToProgram = !ctrlV
 				})
 		}
 	})
