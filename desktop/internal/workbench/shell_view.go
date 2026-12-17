@@ -181,6 +181,22 @@ func (a *App) shellPanel(s slot, index int, hidden *slot) ui.Box {
 			if tabbed && p != nil {
 				a.drawGitActions(p)
 			}
+			if tool.id == itemTerminal && p != nil {
+				label := i18n.Shared(a.language(), "desktop.settings.terminal.wordWrap")
+				ui.Part("terminal-word-wrap")
+				wrap := ui.Button(label).Icon(icons.WrapText).IconOnly().Ghost().Size(shellHideSize, shellHideSize).Shrink(0).Tooltip(label)
+				if a.settings.TerminalBehavior.DisableWordWrap {
+					wrap = wrap.Background(a.colors.Active)
+				}
+				if wrap.Clicked() {
+					ui.After(func() {
+						a.toggleTerminalWordWrap()
+						if t := a.project.terms.selected(toolGroup); t != nil {
+							a.focusTerminal(t.id)
+						}
+					})
+				}
+			}
 			hide := ui.Button(a.text.Panel.Hide).Icon(icons.Minus).IconOnly().Ghost().Size(shellHideSize, shellHideSize).Shrink(0).
 				Tooltip(a.text.Panel.Hide)
 			if hide.Clicked() {

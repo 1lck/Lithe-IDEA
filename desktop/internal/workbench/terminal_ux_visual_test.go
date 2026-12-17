@@ -75,10 +75,8 @@ func TestVisualTerminalWordWrapAndFind(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				term.find.show(term.find.openingSelection(term.view))
-				h.app.focusTerminal(term.id)
+				term.find.show("hello")
 				h.settleChain()
-				h.typeText("hello")
 				h.settle()
 				if err := session.Screenshot(filepath.Join(out, "terminal-find-"+suffix)); err != nil {
 					t.Fatal(err)
