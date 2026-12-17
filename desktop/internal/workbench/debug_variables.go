@@ -342,6 +342,7 @@ func (a *App) selectDebugFrame(p *project, index int) {
 	d.disassembly.reset()
 	d.memory.reset()
 	d.vars.frame = index
+	p.cacheDebugExecutionPath()
 	d.vars.loading = true
 	frameID := d.frames[index].ID
 	a.debugOperation(p, "scopes", func(ctx context.Context, session *debugSession, operationID string) (core.DebugUpdate, error) {

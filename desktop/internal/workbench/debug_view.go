@@ -456,16 +456,21 @@ func (a *App) debugFrames(p *project) {
 			// The selected frame decides which scopes and variables are shown.
 			ui.After(func() { a.selectDebugFrame(p, index) })
 		}
-		if frame.SourcePath == "" {
+		if !debugFrameHasSource(frame) {
 			return
 		}
 		element.Tooltip(t.OpenFrame)
 		if element.Clicked() {
-			line := int(frame.Line)
-			if line > 0 {
-				line--
-			}
-			ui.After(func() { a.openFileAtPosition(p, frame.SourcePath, line, 0) })
+			ui.After(func() {
+				// An explicit click can still open a file whose source line is unknown.
+				clicked := frame
+				if clicked.Line < 1 {
+					clicked.Line, clicked.Column = 1, 1
+				}
+				if path, line, col, ok := debugFrameLocation(p, clicked); ok {
+					a.openFileAtPosition(p, path, line, col)
+				}
+			})
 		}
 	}).Scrollbars().Label(t.Frames).Fill()
 }

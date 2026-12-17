@@ -24,7 +24,7 @@ func (a *App) debugSessionRow(p *project) {
 			return a.debugSessionLabel(d.sessions[index])
 		}).Label(label).Grow(1); selected != d.current {
 			index := selected
-			ui.After(func() { p.debug.selectSession(index) })
+			ui.After(func() { a.selectDebugSession(p, index) })
 		}
 	})
 }
