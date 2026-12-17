@@ -248,6 +248,10 @@ func (v *View) shellEnded() {
 	err := v.shell.Err()
 	v.shell.Close()
 	v.shell = nil
+	// A program that asked for mouse reports (tmux, a full-screen interface)
+	// never turns them off when it exits under the terminal. Nothing reads
+	// them now, so a drag selects the text it left on screen again.
+	v.screen.StopMouseReports()
 	v.ended = true
 	// A composition cannot be committed to a shell that is gone.
 	v.preedit = app.TextState{}

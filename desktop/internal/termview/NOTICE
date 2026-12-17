@@ -80,6 +80,23 @@ mosh) and its screen-cleared hooks were left out, as nothing here uses them. The
 always sends DEL for Backspace and has not measured the cell in pixels yet, so the pixel
 reports stay unanswered.
 
+Later Motty fixes taken after that baseline:
+
+- 221c175d  a rewritten wrapped row starts a line of its own
+- 131d9980  repeated refresh clears on the main screen do not add one history copy per frame
+- 2671f777  only Shift+Enter keeps a CSI-u escape outside kitty keyboard mode; Ctrl+Enter stays
+            a carriage return
+- 61a26ada  C1 controls written as UTF-8 code points run as their seven-bit forms
+- 3ba75d21  resizing keeps the main cursor captured when the alternate screen was entered
+- a43de510  the input cursor moves across pasted newlines (the view starts a multiline edit
+            when a bracketed paste contains a line break)
+- 387d5d48  the input cursor moves across recalled multiline history entries
+- 79e30379  ending the shell turns off mouse and focus reports left armed by its program
+- 31e3a275  the platform link shortcut still opens a link while a program tracks the mouse;
+            only this part is taken, as Lithe has no link hover tracking
+- 23f2e55a  default ink that would vanish on a program's background switches to the other
+            ground color
+
 These Motty changes to internal/localshell were taken with it:
 
 - 6a8a6342  Windows 10 PowerShell on the bundled ConPTY keeps its default colors; here

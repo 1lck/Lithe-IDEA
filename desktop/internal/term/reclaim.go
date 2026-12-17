@@ -43,3 +43,18 @@ func (t *Terminal) ReclaimApplicationModes() {
 	t.ResetKeyboard()
 	t.version++
 }
+
+// StopMouseReports turns mouse and focus reports off and leaves everything else
+// as it is. It is for a terminal whose program is gone for good, as when its
+// connection drops: nothing reads the reports any more, and while they stay
+// armed a drag is sent to nobody instead of selecting the text left on screen.
+// The screen, the alternate one included, keeps what the program last drew, so
+// that text can still be read and copied.
+func (t *Terminal) StopMouseReports() {
+	if t.modes.Mouse == MouseOff && !t.modes.FocusReporting {
+		return
+	}
+	t.modes.Mouse, t.modes.MouseEncoding = MouseOff, MouseEncodingX10
+	t.modes.FocusReporting = false
+	t.version++
+}

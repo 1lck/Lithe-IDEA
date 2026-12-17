@@ -171,6 +171,9 @@ func (v *View) Key(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	if len(encoded) == 0 {
 		return handled, true
 	}
+	if len(encoded) == 1 && (encoded[0] == '\r' || encoded[0] == 3) {
+		v.screen.EndMultilineInput()
+	}
 	// Sending returns the view to the live screen and drops the selection; a frame is only
 	// needed when there was something to change.
 	moved := v.screen.ViewOffset() > 0 || v.selection.selected
@@ -250,7 +253,7 @@ func (v *View) terminalText(event app.TextEvent) app.TextState {
 		v.preedit = app.TextState{}
 		redraw = v.sendInput([]byte(event.Text)) && moved
 	case app.TextPaste:
-		redraw = v.sendInput(term.EncodePaste(event.Text, v.screen.Modes().BracketedPaste)) && moved
+		redraw = v.sendPaste(event.Text) && moved
 	case app.TextPasteNoText:
 		if v.pasteImage() {
 			break
@@ -259,7 +262,7 @@ func (v *View) terminalText(event app.TextEvent) app.TextState {
 		// pictures from the clipboard itself waits for a paste with no content to do so, as
 		// it gets from other terminals. Without bracketed paste an empty paste is no event
 		// at all, and nothing is sent.
-		redraw = v.sendInput(term.EncodePaste("", v.screen.Modes().BracketedPaste)) && moved
+		redraw = v.sendPaste("") && moved
 	case app.TextSetMarked:
 		runes := utf8.RuneCountInString(event.Text)
 		v.preedit = app.TextState{
@@ -301,7 +304,7 @@ func (v *View) paste() {
 	}
 	// An empty clipboard sends an empty paste under bracketed paste and nothing otherwise,
 	// for the reason given at TextPasteNoText.
-	v.sendInput(term.EncodePaste(value, v.screen.Modes().BracketedPaste))
+	v.sendPaste(value)
 }
 
 // pasteImage offers a paste that found no text to Config.PasteImage and reports whether

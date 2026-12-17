@@ -81,8 +81,14 @@ func EncodeKey(key gfx.Key, modifiers gfx.Modifiers, text string, appCursorKeys 
 
 	switch key {
 	case gfx.KeyEnter:
-		if parameter > 1 && (!alt || shift || control) {
-			return []byte("\x1b[13;" + strconv.Itoa(parameter) + "u")
+		// Only Shift+Enter keeps a CSI-u escape code outside kitty keyboard mode
+		// (so TUIs inside tmux can still distinguish Shift+Enter from Enter).
+		// Other modified Enter chords such as Ctrl+Enter stay legacy carriage
+		// returns: shells without kitty keyboard negotiation do not parse
+		// CSI 13;5u and instead leave ";5u" on the command line when Enter
+		// follows Ctrl+V or Ctrl+L before Ctrl is released.
+		if shift && !alt && !control {
+			return []byte("\x1b[13;2u")
 		}
 		return prefix([]byte{'\r'})
 	case gfx.KeyTab:

@@ -161,9 +161,10 @@ type Terminal struct {
 	cols, rows     int
 	wordSeparators string
 
-	main, alt screen
-	scr       *screen // the active one
-	onAlt     bool
+	main, alt          screen
+	scr                *screen // the active one
+	onAlt              bool
+	altMainX, altMainY int // main-screen cursor captured when enterAlt switched to alt
 
 	// History is a ring of lines that scrolled off the top of the main
 	// screen, oldest first from histHead. len(hist) is the ring's capacity
@@ -193,15 +194,18 @@ type Terminal struct {
 	clockAt              int64              // clock() for the current Write, see clockNow
 	clockValid           bool
 
-	cx, cy   int
-	pend     bool // a character was written in the last column; wrap on the next
-	pen      pen
-	top, bot int // scroll region, inclusive
-	tabs     []bool
-	charsets [4]charset
-	gl       uint8
-	modes    Modes
-	cursor   CursorStyle
+	cx, cy int
+	pend   bool // a character was written in the last column; wrap on the next
+	// mainScreenCleared prevents repeated CSI 2J redraws from the same
+	// main-screen program from adding one copy of every frame to history.
+	mainScreenCleared bool
+	pen               pen
+	top, bot          int // scroll region, inclusive
+	tabs              []bool
+	charsets          [4]charset
+	gl                uint8
+	modes             Modes
+	cursor            CursorStyle
 	// defaultCursor is the shape the cursor takes until a program asks for its
 	// own with DECSCUSR; SetDefaultCursor sets it from the user's settings.
 	defaultCursor CursorStyle
@@ -234,6 +238,8 @@ type Terminal struct {
 	promptToken              string
 	inputStart               Point // where the shell's editable line begins; see InputMove
 	inputStartSet            bool
+	multilineInputBottom     uint64 // furthest row reached while editing a multiline input, or zero
+	editReset                bool   // the shell left bracketed paste mode for this prompt edit
 
 	// promptLine is the buffer line the shell's prompt began on (OSC 133 A), and
 	// promptActive whether the cursor is still on that prompt; see
@@ -445,6 +451,7 @@ func (t *Terminal) ClearScreen() bool {
 	if t.onAlt {
 		return false
 	}
+	t.mainScreenCleared = false
 	if row := int(t.promptLine) - 1 - int(t.scrolled); t.promptActive && row == t.cy {
 		t.promptLine = t.scrolled + 1
 	} else {
@@ -456,6 +463,7 @@ func (t *Terminal) ClearScreen() bool {
 		t.inputStartSet = false
 	}
 	t.promptStale = false
+	t.EndMultilineInput()
 	t.dropPromptRows()
 	lines := t.main.lines
 	lines[t.cy], lines[0] = lines[0], lines[t.cy]
@@ -517,6 +525,9 @@ func (t *Terminal) SetScrollbackLimit(limit int) {
 	t.histBytes = t.historyBytes()
 	t.view = min(t.view, count)
 	t.trimHistory()
+	if t.main.saved.valid && t.main.saved.y < -t.histCount {
+		t.main.saved.y = -t.histCount
+	}
 	t.version++
 }
 
@@ -634,6 +645,9 @@ func (t *Terminal) dropOldest() {
 	}
 	t.noteDropped(l)
 	t.logicalNumbers.dropOldest()
+	if t.main.saved.valid && t.main.saved.y < -t.histCount {
+		t.main.saved.y = -t.histCount
+	}
 }
 
 // historyBudget is the byte budget of the history: an explicit one if histBudget
@@ -692,6 +706,7 @@ func (t *Terminal) SetCursorFromProgram(fromProgram bool) {
 // Reset restores the power-on state and clears the screen. History stays.
 func (t *Terminal) Reset() {
 	t.parser = parser{}
+	t.mainScreenCleared = false
 	t.kitty = nil
 	t.discardImageJobs()
 	if t.images != nil {
@@ -699,6 +714,7 @@ func (t *Terminal) Reset() {
 	}
 	t.alt.saved, t.main.saved = savedCursor{}, savedCursor{}
 	t.onAlt, t.scr = false, &t.main
+	t.altMainX, t.altMainY = 0, 0
 	t.pen = pen{}
 	for _, s := range []*screen{&t.main, &t.alt} {
 		for i, l := range s.lines {
@@ -845,7 +861,17 @@ func (t *Terminal) pushScreenToHistory() {
 	for y := 0; y <= last; y++ {
 		l := lines[y]
 		t.pushHistory(l)
+		t.shiftSavedHistory()
 		lines[y] = t.recycle(l)
+	}
+}
+
+// shiftSavedHistory keeps a saved cursor whose row already moved into
+// scrollback (negative y) pointing at that same history row after another line
+// is pushed into history by output or a screen clear.
+func (t *Terminal) shiftSavedHistory() {
+	if t.main.saved.valid && t.main.saved.y < 0 {
+		t.main.saved.y = max(t.main.saved.y-1, -t.histCount)
 	}
 }
 
@@ -1007,6 +1033,9 @@ func (t *Terminal) clearHistory() {
 	t.logicalNumbers.valid = false
 	clear(t.hist)
 	t.hist, t.histHead, t.histCount, t.histBytes, t.view = nil, 0, 0, 0, 0
+	if t.main.saved.valid && t.main.saved.y < 0 {
+		t.main.saved.y = 0
+	}
 }
 
 // index moves the cursor down one line, scrolling at the bottom margin.
@@ -1046,6 +1075,7 @@ func (t *Terminal) rotate(top, bottom, n int, up, toHistory bool) {
 			l := lines[top]
 			if toHistory {
 				t.pushHistory(l)
+				t.shiftSavedHistory()
 			}
 			copy(lines[top:bottom], lines[top+1:bottom+1])
 			lines[bottom] = t.recycle(l)
@@ -1073,6 +1103,8 @@ func (t *Terminal) Resize(cols, rows int) {
 	t.cols = cols
 	if cols != oldCols {
 		t.inputStartSet = false // reflow moves the line the shell is editing
+		t.main.saved.pend = false
+		t.alt.saved.pend = false
 	}
 	t.tabs = defaultTabs(cols, t.tabs[:min(oldCols, cols)])
 	if cols != oldCols {
@@ -1081,7 +1113,11 @@ func (t *Terminal) Resize(cols, rows int) {
 
 	cursor := &t.cy
 	if t.onAlt {
-		t.resizeLines(&t.main, rows, nil, true)
+		// While the alternate screen owns the live cursor, anchor main-screen
+		// row resizes to the main cursor captured when enterAlt ran rather than
+		// an unrelated older saved cursor left behind before ?47h / ?1047h
+		// (#2693).
+		t.resizeLines(&t.main, rows, &t.altMainY, true)
 		t.resizeLines(&t.alt, rows, cursor, false)
 	} else {
 		t.resizeLines(&t.main, rows, cursor, true)
@@ -1107,6 +1143,7 @@ func (t *Terminal) resizeLines(s *screen, rows int, cursorY *int, useHistory boo
 	case rows < len(s.lines):
 		drop := 0
 		if cursorY != nil {
+			*cursorY = clampInt(*cursorY, 0, len(s.lines)-1)
 			drop = max(0, *cursorY-(rows-1))
 		}
 		if useHistory {
@@ -1129,6 +1166,14 @@ func (t *Terminal) resizeLines(s *screen, rows int, cursorY *int, useHistory boo
 		if cursorY != nil {
 			*cursorY -= drop
 		}
+		if s.saved.valid && cursorY != &s.saved.y {
+			s.saved.y -= drop
+			if useHistory {
+				s.saved.y = max(s.saved.y, -t.histCount)
+			} else {
+				s.saved.y = max(s.saved.y, 0)
+			}
+		}
 	case rows > len(s.lines):
 		// New rows go below the screen, which is what a shrink that dropped
 		// blank rows below the cursor left to put back. History comes back only
@@ -1137,8 +1182,11 @@ func (t *Terminal) resizeLines(s *screen, rows int, cursorY *int, useHistory boo
 		// would move the live content, such as a screen a shell has cleared,
 		// back under the reader while a side panel toggles.
 		pulled := 0
-		if useHistory && cursorY != nil && *cursorY == len(s.lines)-1 {
-			pulled = min(rows-len(s.lines), t.histCount)
+		if cursorY != nil {
+			*cursorY = clampInt(*cursorY, 0, len(s.lines)-1)
+			if useHistory && *cursorY == len(s.lines)-1 {
+				pulled = min(rows-len(s.lines), t.histCount)
+			}
 		}
 		next := make([]*line, 0, rows)
 		for i := 0; i < pulled; i++ {
@@ -1154,6 +1202,14 @@ func (t *Terminal) resizeLines(s *screen, rows int, cursorY *int, useHistory boo
 		s.lines = next
 		if cursorY != nil {
 			*cursorY += pulled
+		}
+		if s.saved.valid && cursorY != &s.saved.y {
+			s.saved.y += pulled
+			if useHistory {
+				s.saved.y = max(s.saved.y, -t.histCount)
+			} else {
+				s.saved.y = max(s.saved.y, 0)
+			}
 		}
 	}
 }
