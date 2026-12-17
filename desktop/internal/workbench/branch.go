@@ -489,6 +489,9 @@ func (a *App) beginRevision() {
 
 // cancelBranchDialog closes the open dialog without doing what it asked.
 func (a *App) cancelBranchDialog() {
+	if a.branch.busy {
+		return
+	}
 	if a.branch.dialog == branchDialogDelete || a.branch.dialog == branchDialogDeleteUnmerged || a.branch.dialog == branchDialogForceDelete || a.branch.dialog == branchDialogDeleteResult {
 		a.branch.deleteReport = nil
 		a.branch.deleteError = ""

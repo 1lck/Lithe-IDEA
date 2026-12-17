@@ -100,7 +100,7 @@ func (a *App) drawBranchRollbackDialog(p *project) {
 			}
 		})
 	}, func() {
-		if ui.Button(i18n.Shared(lang, "desktop.branch.keepButton")).Outline().Clicked() {
+		if ui.Button(i18n.Shared(lang, "desktop.branch.keepButton")).Outline().Disabled(b.busy).Clicked() {
 			ui.After(a.cancelBranchDialog)
 		}
 		if ui.Button(i18n.Shared(lang, "desktop.branch.rollbackButton")).Primary().Disabled(b.busy || !undoable).Clicked() {

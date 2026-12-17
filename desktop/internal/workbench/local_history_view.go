@@ -46,7 +46,7 @@ func (a *App) drawLocalHistory(p *project) {
 	if h.directory {
 		width = localHistoryDirectoryWidth
 	}
-	spec := ui.ModalSpec{Width: width, Height: localHistoryHeight, Description: description}
+	spec := ui.ModalSpec{Width: width, Height: localHistoryHeight, Description: description, NoClose: h.busy}
 	closed := ui.Modal(&open, title, spec, func() {
 		ui.Part("local-history")
 		ui.Column().Fill().Gap(8).Children(func() {
@@ -78,7 +78,7 @@ func (a *App) drawLocalHistory(p *project) {
 				ui.Text(entry.RelativePath).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 			}
 			ui.Spacer()
-			if ui.Button(t.Close).Outline().Clicked() {
+			if ui.Button(t.Close).Outline().Disabled(h.busy).Clicked() {
 				ui.After(func() { a.closeLocalHistory(p) })
 			}
 			ready := !h.busy && selected && h.ready && h.textID == entry.ID
@@ -92,7 +92,7 @@ func (a *App) drawLocalHistory(p *project) {
 			ui.After(func() { a.deleteLocalHistory(p) })
 		}
 		ui.Spacer()
-		if ui.Button(t.Close).Outline().Clicked() {
+		if ui.Button(t.Close).Outline().Disabled(h.busy).Clicked() {
 			ui.After(func() { a.closeLocalHistory(p) })
 		}
 		if ui.Button(t.Restore).Primary().Icon(icons.RotateCcw).Disabled(!ready || !h.ready).Clicked() {
@@ -298,7 +298,7 @@ func (a *App) localHistorySidebar(p *project) {
 		ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(6).Pad(8).Children(func() {
 			ui.Icon(icons.Tag).Size(14, 14).Color(a.colors.Subtle).Shrink(0)
 			ui.Key("label")
-			ui.TextField(&h.label, t.Rename, t.LabelPlaceholder).Grow(1).MinWidth(0)
+			ui.TextField(&h.label, t.Rename, t.LabelPlaceholder).Grow(1).MinWidth(0).Disabled(h.busy || h.selected < 0)
 			ui.Key("rename")
 			if ui.Button(t.Rename).Small().Outline().Disabled(h.busy || h.selected < 0).Clicked() {
 				ui.After(func() { a.renameLocalHistory(p) })

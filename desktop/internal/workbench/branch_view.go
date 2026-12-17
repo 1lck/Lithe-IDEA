@@ -903,7 +903,7 @@ func (a *App) drawBranchDialog(p *project) {
 // dismisses it.
 func (a *App) branchDialogOf(title, description string, body, footer func()) {
 	open := true
-	if ui.Modal(&open, title, ui.ModalSpec{Description: description, Width: branchDialogWidth}, body, footer) {
+	if ui.Modal(&open, title, ui.ModalSpec{Description: description, Width: branchDialogWidth, NoClose: a.branch.busy}, body, footer) {
 		ui.After(a.cancelBranchDialog)
 	}
 }
@@ -927,7 +927,7 @@ func (a *App) drawBranchNameDialog(p *project) {
 	submitted := false
 	a.branchDialogOf(title, description, func() {
 		ui.Column().FillWidth().Gap(8).Children(func() {
-			submitted = ui.TextField(&b.name, t.BranchName, t.BranchName).FillWidth().Submitted()
+			submitted = ui.TextField(&b.name, t.BranchName, t.BranchName).FillWidth().Disabled(b.busy).Submitted()
 			if problem != "" {
 				ui.Paragraph(problem, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 			}
@@ -936,7 +936,7 @@ func (a *App) drawBranchNameDialog(p *project) {
 			}
 		})
 	}, func() {
-		if ui.Button(t.Cancel).Outline().Clicked() {
+		if ui.Button(t.Cancel).Outline().Disabled(b.busy).Clicked() {
 			ui.After(a.cancelBranchDialog)
 		}
 		if ui.Button(confirm).Primary().Disabled(!ready).Clicked() {
@@ -964,18 +964,18 @@ func (a *App) drawBranchRevisionDialog(p *project) {
 	submitted := false
 	a.branchDialogOf(t.RevisionTitle, t.RevisionPrompt, func() {
 		ui.Column().FillWidth().Gap(8).Children(func() {
-			submitted = ui.TextField(&b.revision, t.Revision, t.Revision).FillWidth().Submitted()
+			submitted = ui.TextField(&b.revision, t.Revision, t.Revision).FillWidth().Disabled(b.busy).Submitted()
 			ui.Paragraph(t.DetachedNote, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 		})
 	}, func() {
-		if ui.Button(t.Cancel).Outline().Clicked() {
+		if ui.Button(t.Cancel).Outline().Disabled(b.busy).Clicked() {
 			ui.After(a.cancelBranchDialog)
 		}
 		if ui.Button(t.Checkout).Primary().Disabled(!ready).Clicked() {
 			ui.After(func() { a.submitRevision(p) })
 		}
 	})
-	if submitted {
+	if submitted && ready {
 		ui.After(func() { a.submitRevision(p) })
 	}
 }
@@ -996,7 +996,7 @@ func (a *App) drawBranchConflictDialog(p *project) {
 			ui.Paragraph(t.ConflictHint, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 		})
 	}, func() {
-		if ui.Button(t.Cancel).Outline().Clicked() {
+		if ui.Button(t.Cancel).Outline().Disabled(b.busy).Clicked() {
 			ui.After(a.cancelBranchDialog)
 		}
 		if ui.Button(t.ForceCheckout).Danger().Disabled(b.busy).Clicked() {
