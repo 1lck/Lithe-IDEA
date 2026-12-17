@@ -515,30 +515,18 @@ func underAny(cwd string, directories []string) bool {
 func (a *App) refreshAgentHistory(p *project) {
 	v := &a.agentsView
 	h := &v.history
-	keys := v.readableAgents()
-	if p == nil || a.agentKernel == nil || p.remote != nil || len(keys) == 0 || h.refreshing {
+	catalog := v.readableCatalog()
+	if p == nil || a.agentKernel == nil || p.remote != nil || len(catalog) == 0 || h.refreshing {
 		return
 	}
 	h.refreshing, h.failure = true, ""
 	kernel, service := a.agentKernel, a.plugins
-	var catalog []agents.CatalogAgent
-	for _, agent := range v.catalog {
-		if slices.Contains(keys, agent.Key()) {
-			catalog = append(catalog, agent)
-		}
-	}
 	a.background(p, agentSyncTimeout, func(ctx context.Context) func(*App) {
-		failures := make([]error, len(catalog))
-		for i, agent := range catalog {
-			if service != nil {
-				if err := service.EnsureAgentBackend(ctx, agent.PluginID, agent.AgentID); err != nil {
-					failures[i] = err
-					continue
-				}
-			}
-			_, failures[i] = kernel.Sync(ctx, agent.PluginID, agent.AgentID)
-		}
+		changed, failures := syncSessionSources(ctx, kernel, service, catalog)
 		return func(a *App) {
+			if changed && a.aiWindow != nil {
+				a.aiWindow.RecordsSynced(false, true, nil)
+			}
 			h := &a.agentsView.history
 			h.refreshing, h.refreshedAt = false, time.Now()
 			h.syncs = h.syncs[:0]

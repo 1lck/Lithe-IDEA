@@ -35,6 +35,8 @@ type Model struct {
 
 	page    Page
 	started bool
+	// syncing coalesces refresh clicks and shortcuts while the host reads session sources.
+	syncing bool
 
 	// cache keeps what the Usage page read; the Controller's outlives the window.
 	cache *usageCache
@@ -173,13 +175,17 @@ func (m *Model) show(page Page) {
 	}
 }
 
-// refresh loads the shown page again.
+// refresh asks the host to sync before reading history. Period changes, automatic
+// refreshes and price edits only query Core; they never launch plugin backends.
 func (m *Model) refresh() {
 	switch m.page {
-	case PageUsage:
-		m.loadUsage()
-	case PageSessions:
-		m.reloadSessions()
+	case PageUsage, PageSessions:
+		if m.opts.SyncRecords == nil {
+			m.rereadHistory()
+		} else if !m.syncing {
+			m.syncing = true
+			m.opts.SyncRecords()
+		}
 	case PageLibrary:
 		m.library.sources.stale = true
 		m.loadLibrary()
@@ -195,6 +201,38 @@ func (m *Model) refresh() {
 // the window thread, where the result of the change is applied.
 func (m *Model) written(title string) {
 	m.toaster.Show(title, "", ui.ToastSuccess)
+}
+
+// rereadHistory refreshes the page without discarding the last successful answer
+// when a sync reported no changes or a read failed. A manual refresh must not
+// skip records older than the saved watermark.
+func (m *Model) rereadHistory() {
+	switch m.page {
+	case PageUsage:
+		m.usage.overview.fromSnapshot, m.usage.requests.fromSnapshot = false, false
+		m.loadUsage()
+	case PageSessions:
+		m.reloadSessions()
+	}
+}
+
+// recordsChanged keeps the current filters, search and visible results during a reread.
+// Imports, native replacements and price edits can all affect calls before a snapshot's
+// watermark, so neither an incremental query nor a fresh period cache is sufficient.
+func (m *Model) recordsChanged() {
+	m.cache.clear()
+	u := &m.usage
+	u.overview.fromSnapshot, u.requests.fromSnapshot = false, false
+	u.overview.stale()
+	u.requests.stale()
+	u.sessions.stale()
+	u.heat.stale()
+	u.options.stale()
+	m.sessions.stale()
+	m.agentsPage.stale()
+	m.providers.byProvider.stale()
+	m.providers.byModel.stale()
+	m.show(m.page)
 }
 
 // recordsForgotten drops everything the window holds of the recorded sessions, after Core forgot

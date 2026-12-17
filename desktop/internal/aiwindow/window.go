@@ -46,6 +46,9 @@ type WindowOptions struct {
 	// Agents are the agents of the catalog now, with their names and icons; nil is none. It is
 	// called on the window thread and must be safe there.
 	Agents func() []Agent
+	// SyncRecords requests a sync of the consented session sources. The host calls
+	// RecordsSynced when it finishes, including when there is nothing to read.
+	SyncRecords func()
 	// Resume asks the main window to resume a recorded session; nil hides the Resume buttons.
 	Resume func(Resume)
 	// View asks the main window to show a recorded session's conversation in an editor tab, at
@@ -220,6 +223,35 @@ func (c *Controller) Invalidate() {
 	if current != nil {
 		current.inv.Invalidate()
 	}
+}
+
+// RecordsSynced invalidates history even if the window closed while a plugin ran.
+// Only a manual refresh's own completion releases its button and reports errors.
+func (c *Controller) RecordsSynced(requested, changed bool, err error) {
+	if changed {
+		c.usage.clear()
+		c.usage.clearSnapshotAsync(c.opts)
+	}
+	c.mu.Lock()
+	current := c.current
+	c.mu.Unlock()
+	if current == nil {
+		return
+	}
+	m := current.model
+	m.post(func() {
+		if requested && m.syncing {
+			m.syncing = false
+			if err != nil {
+				m.toaster.Show(i18n.Shared(m.lang(), "desktop.agents.history.refresh"), failureTextIn(m.lang(), errorCode(err)), ui.ToastError)
+			}
+		}
+		if changed {
+			m.recordsChanged()
+		} else if requested {
+			m.rereadHistory()
+		}
+	})
 }
 
 // ForgetRecords drops what the window holds of the recorded sessions, after the user took back an
@@ -794,7 +826,9 @@ func (w *window) overlays() {
 func (m *Model) busy() bool {
 	switch m.page {
 	case PageUsage:
-		return m.usage.busy()
+		return m.syncing || m.usage.busy()
+	case PageSessions:
+		return m.syncing || m.sessions.loading
 	case PageLibrary:
 		return m.library.loading
 	case PageAgents:

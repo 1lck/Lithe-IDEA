@@ -242,12 +242,19 @@ func (m *Model) saveUsageSnapshotAsync() {
 	if st == nil {
 		return
 	}
-	snap, ok := m.cache.buildSnapshot(m.now())
-	if !ok {
+	c := m.cache
+	seq := c.snapshotSeq.Load()
+	snap, ok := c.buildSnapshot(m.now())
+	if !ok || !c.snapshotSeq.CompareAndSwap(seq, seq+1) {
 		return
 	}
 	failed := m.opts.Failed
 	go func() {
+		c.snapshotMu.Lock()
+		defer c.snapshotMu.Unlock()
+		if c.snapshotSeq.Load() != seq+1 {
+			return
+		}
 		if err := st.Save(usageSnapshotFile, snap); err != nil && failed != nil {
 			failed(opSnapshotSave, errorCode(err))
 		}
@@ -256,14 +263,26 @@ func (m *Model) saveUsageSnapshotAsync() {
 
 // clearUsageSnapshotAsync removes any persisted snapshot when records are forgotten or prices change.
 func (m *Model) clearUsageSnapshotAsync() {
-	st := m.opts.Store
+	m.cache.clearSnapshotAsync(m.opts)
+}
+
+// clearSnapshotAsync also handles imports completed without an open AI window.
+func (c *usageCache) clearSnapshotAsync(opts WindowOptions) {
+	c.invalidated.Store(true)
+	seq := c.snapshotSeq.Add(1)
+	st := opts.Store
 	if st == nil {
 		return
 	}
 	path := filepath.Join(st.Dir(), usageSnapshotFile)
 	go func() {
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) && m.opts.Failed != nil {
-			m.opts.Failed(opSnapshotSave, errorCode(err))
+		c.snapshotMu.Lock()
+		defer c.snapshotMu.Unlock()
+		if c.snapshotSeq.Load() != seq {
+			return
+		}
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) && opts.Failed != nil {
+			opts.Failed(opSnapshotSave, errorCode(err))
 		}
 	}()
 }
@@ -272,7 +291,7 @@ func (m *Model) clearUsageSnapshotAsync() {
 // when it matches the current schema and local calendar day.
 func (m *Model) restoreUsageSnapshot() {
 	st := m.opts.Store
-	if st == nil {
+	if st == nil || m.cache.invalidated.Load() {
 		return
 	}
 	var snap usageSnapshot

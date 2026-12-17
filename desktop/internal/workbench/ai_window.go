@@ -53,6 +53,12 @@ func (a *App) newAIWindow() *aiwindow.Controller {
 			}
 			return nil
 		},
+		SyncRecords: func() {
+			a.post(func(a *App) {
+				a.agentsView.recordSync.requested = true
+				a.syncAgentRecords(true)
+			})
+		},
 		Resume: func(resume aiwindow.Resume) {
 			a.post(func(a *App) { a.resumeFromAIWindow(resume) })
 		},
