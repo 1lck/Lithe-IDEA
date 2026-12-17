@@ -237,6 +237,10 @@ func (a *App) loadLogRepos(p *project, gen int) {
 				CheckedOutHeads: true,
 			})
 		}
+		var index *logRefIndex
+		if err == nil {
+			index = indexLogReferences(refs, &sections)
+		}
 		return logReadResult{logWalkCursors(walks), func(a *App) bool {
 			if a.project != p || l.gen != gen || owner.Err() != nil {
 				return false
@@ -245,11 +249,11 @@ func (a *App) loadLogRepos(p *project, gen int) {
 			l.loading = false
 			if err != nil {
 				l.err = err
-				l.refs, l.sections, l.current = core.GitReferences{}, [3]logSection{}, ""
+				l.refs, l.sections, l.current, l.refIndex = core.GitReferences{}, [3]logSection{}, "", nil
 				a.applyLoadedBranchOrganization(p, orgRoot, org, orgErr, orgPlan)
 				return false
 			}
-			l.refs, l.sections, l.current = refs, sections, current
+			l.refs, l.sections, l.current, l.refIndex = refs, sections, current, index
 			a.applyLoadedBranchOrganization(p, orgRoot, org, orgErr, orgPlan)
 			l.walks = walks
 			l.setMerged(commits, origins, pending)

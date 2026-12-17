@@ -197,6 +197,7 @@ func (a *App) preparePaint() {
 func (a *App) beginDeclaration() {
 	a.logView.arrowTips.beginFrame()
 	a.logView.graphHover.active = false
+	a.logView.refsDrawn = false
 	a.chrome.beginFrame()
 	a.beginTerminalFrame()
 }
@@ -207,6 +208,9 @@ func (a *App) endPaint() {
 	a.finishFileVcsMenuPaint()
 	a.logView.arrowTips.endFrame()
 	a.logView.arrowPainters.endFrame()
+	if !a.logView.refsDrawn && (a.logView.refKey.project != nil || a.logView.refItems != nil) {
+		a.logView.releaseRefRows()
+	}
 	if !a.logView.graphHover.active {
 		a.logView.graphHover.chain = 0
 		a.logView.pressedGraphArrow = logGraphArrowPress{}

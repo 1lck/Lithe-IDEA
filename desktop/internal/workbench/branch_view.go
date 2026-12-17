@@ -282,11 +282,12 @@ func (a *App) drawBranchReferences(p *project, t i18n.BranchMessages, query, fav
 	root := a.branchRoot(p)
 	org := a.branchOrganization(p, root)
 	favOnly := b.favoritesOnly
-	listed := 0
-	if query == "" && !favOnly {
-		if favs := favoriteReferencesOf(&b.sections, org.favorites); len(favs) > 0 {
-			listed += len(favs)
-			collapsed := b.collapsed[branchFavoritesSectionKey]
+	listed := false
+	foldable := query == "" && !favOnly
+	if foldable {
+		collapsed := b.collapsed[branchFavoritesSectionKey]
+		if favs := branchPopupFavorites(&b.sections, org.favorites, collapsed); len(favs) > 0 {
+			listed = true
 			if a.drawBranchSection(branchFavoritesSectionKey, favLabel, collapsed, true) {
 				ui.After(func() { b.collapsed[branchFavoritesSectionKey] = !b.collapsed[branchFavoritesSectionKey] })
 			}
@@ -298,35 +299,28 @@ func (a *App) drawBranchReferences(p *project, t i18n.BranchMessages, query, fav
 		}
 	}
 	for i, key := range branchSectionKeys {
+		collapsed := foldable && b.collapsed[key]
+		grouped := i != 0 && query == "" && org.groupByPrefix
 		var refs []core.GitReference
 		if i == 0 {
-			if query != "" || favOnly {
+			if !foldable {
 				// Recent branches are already in Local; search and favorites-only list each once.
 				continue
 			}
 			refs = b.refs.RecentReferences
 		} else {
-			s := &b.sections[i-1]
-			refs = collectFlatSectionRefs(s)
-			if favOnly {
-				refs = filterFavoriteReferences(refs, org.favorites)
-			}
-			if query != "" {
-				refs = matchingReferences(refs, query)
-			}
+			refs = branchPopupSectionRefs(&b.sections[i-1], collapsed || grouped, query, favOnly, org.favorites)
 		}
 		if len(refs) == 0 {
 			continue
 		}
-		listed += len(refs)
-		foldable := query == "" && !favOnly
-		collapsed := foldable && b.collapsed[key]
+		listed = true
 		if a.drawBranchSection(key, labels[i], collapsed, foldable) {
 			ui.After(func() { b.collapsed[key] = !b.collapsed[key] })
 		}
 		switch {
 		case collapsed:
-		case i == 0 || query != "" || !org.groupByPrefix:
+		case !grouped:
 			for _, r := range refs {
 				a.drawBranchRow(p, key, r, r.ShortName, 1, r.FullName == current.FullName)
 			}
@@ -335,7 +329,7 @@ func (a *App) drawBranchReferences(p *project, t i18n.BranchMessages, query, fav
 			a.drawBranchNodes(p, s, key, s.nodes, 1, current, org.favorites, favOnly)
 		}
 	}
-	if listed == 0 {
+	if !listed {
 		if favOnly && query == "" {
 			a.drawBranchNote(i18n.Shared(a.language(), "desktop.branch.noFavorites"))
 		} else {

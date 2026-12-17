@@ -198,6 +198,7 @@ func (a *App) loadNestedRepos(p *project) {
 			}
 			n.statusRevision++
 			n.slots, n.showColors = slots, showColors
+			a.logView.invalidateRefRows()
 			if _, ok := n.repo(n.focus); !ok {
 				n.focus = ""
 			}

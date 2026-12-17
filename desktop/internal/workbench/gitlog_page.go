@@ -117,9 +117,12 @@ type logView struct {
 
 	// refs is the tree of the reference pane, refItems what its visible rows are and refSel
 	// the reference selected in it, as the paint being drawn has it.
-	refs     ui.TreeState
-	refItems []logRefRow
-	refSel   string
+	refs      ui.TreeState
+	refItems  []logRefRow
+	refKey    logRefRowsKey
+	refShown  int
+	refsDrawn bool
+	refSel    string
 	// refMarks are HEAD and the references a Cmd, Ctrl or Shift click marked in the pane, by key,
 	// which the Delete button and the menu delete together (branch_delete.go); refAnchor is the
 	// row a Shift click extends from. Core's workspace.rowSelection decides both. refScope is
@@ -186,8 +189,7 @@ type logView struct {
 	arrowTips     logGraphArrowTips
 	arrowPainters logGraphArrowPainters
 	upstream      map[string]string
-	upstreamFor   *logSection
-	upstreamRefs  int
+	upstreamFor   logSliceKey[core.GitReference]
 	// dateWidth is the width of the date column, measured for fonts dateFonts.
 	dateWidth float32
 	dateFonts uint32
@@ -211,7 +213,8 @@ func (v *logView) reset() {
 	v.dates = nil
 	v.arrowTips = logGraphArrowTips{}
 	v.pressedGraphArrow = logGraphArrowPress{}
-	v.upstream = nil
+	v.upstream, v.upstreamFor = nil, logSliceKey[core.GitReference]{}
+	v.releaseRefRows()
 	v.commits = ui.ListState{Label: v.commits.Label}
 	v.chosen.Clear()
 	v.keys = nil

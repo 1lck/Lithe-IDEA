@@ -86,6 +86,7 @@ func (a *App) loadNestedReferences(p *project) {
 					loaded[id] = item.refs
 				}
 				p.nested.references = loaded
+				a.logView.invalidateRefRows()
 				for _, item := range out {
 					a.applyLoadedBranchOrganization(p, item.root, item.org, item.orgErr, item.orgPlan)
 				}
