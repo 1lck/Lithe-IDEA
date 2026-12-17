@@ -92618,7 +92618,8 @@
       "id": "native.unavailable",
       "description": "Native UI: Unavailable",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "Unavailable",

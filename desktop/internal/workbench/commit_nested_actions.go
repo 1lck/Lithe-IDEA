@@ -35,11 +35,13 @@ func (a *App) nestedChangeMenuItems(p *project, id string, change core.GitChange
 	return func(menu *ui.MenuItems) {
 		repo, ok := p.nested.repo(id)
 		session, trusted := p.gitSession()
+		lang := a.language()
 		if !ok || repo.err != nil || !trusted || session != p.nested.discoveredSession {
+			// The popup may already be open when the repository becomes unavailable.
+			menu.Item(i18n.Shared(lang, "native.unavailable")).Disabled(true)
 			return
 		}
 		menu.WidthRange(220, 320)
-		lang := a.language()
 		full := filepath.Join(repo.root, filepath.FromSlash(change.Path))
 		if !strings.HasSuffix(change.Path, "/") {
 			if !strings.ContainsRune(change.Status, 'D') && menu.Item(i18n.Shared(lang, "desktop.files.open")).Clicked() {

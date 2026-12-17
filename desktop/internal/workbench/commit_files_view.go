@@ -20,6 +20,7 @@ func (a *App) drawCommitFiles(p *project) {
 		a.gitEmpty(a.text.Git.Loading)
 		return
 	}
+	previous := f.nestedSelection
 	f.collect(p)
 	clickedRow := -1
 	ui.Part("changes")
@@ -58,6 +59,10 @@ func (a *App) drawCommitFiles(p *project) {
 		// Select after List has received the new row count. A refresh may
 		// move this file beyond the previous end of the list.
 		f.list.Select(f.nestedRow)
+	}
+	// The toolbar was drawn before a fold, refresh or key press changed the selection.
+	if previous != f.nestedSelection {
+		a.invalidator.Invalidate()
 	}
 	submitted := -1
 	if idx, ok := f.list.Submitted(); ok {
