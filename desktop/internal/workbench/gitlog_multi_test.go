@@ -13,6 +13,13 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
 
+// setMerged keeps the merged list of the walks and what it waits on, and whether a walk ended at
+// the log's limit.
+func (l *gitLogState) setMerged(commits []core.GitCommit, origins []logOrigin, pending []int) {
+	l.publishMerged(newLogMergedPage(commits, origins))
+	l.setMergedPaging(pending)
+}
+
 // tokenlessLogPager limits open cursors as an older Core does.
 type tokenlessLogPager struct {
 	active []string

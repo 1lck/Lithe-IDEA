@@ -95,7 +95,7 @@ func TestGraphArrowLookupFollowsReorderedProjection(t *testing.T) {
 func TestGraphArrowLookupUsesMergedRepositoryKeys(t *testing.T) {
 	in := logProjection{
 		commits: []core.GitCommit{{Hash: "same"}, {Hash: "same"}},
-		keys:    []string{"same@first", "same@second"},
+		origins: []logOrigin{{key: "same@first"}, {key: "same@second"}},
 	}
 	log := gitLogState{byHash: map[string]int{"same@first": 0, "same@second": 1}}
 	log.setGraph(core.Graph{Rows: []core.GraphRow{{CommitHash: "same@first"}, {CommitHash: "same@second"}}})

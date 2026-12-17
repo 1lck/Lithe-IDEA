@@ -679,7 +679,7 @@ func (a *App) readWorktreeHistory(p *project, cursor string) {
 		if err == nil {
 			commits := graphCommits(append(known, page.Commits...))
 			graph, graphErr = kernel.GitGraph(ctx, core.GraphRequest{
-				Commits: commits, RemoteNames: remotes, RepositoryCommits: commits,
+				Commits: commits, RemoteNames: remotes,
 				Expanded: expanded, CurrentBranch: current,
 			})
 		}

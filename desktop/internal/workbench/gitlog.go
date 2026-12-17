@@ -331,13 +331,17 @@ func (a *App) loadLogWithReferenceFailure(p *project, referenceFailure core.Erro
 		if err == nil {
 			commits := graphCommits(page.Commits)
 			graph, err = kernel.GitGraph(ctx, core.GraphRequest{
-				Commits: commits, RemoteNames: remoteNames(sections), RepositoryCommits: commits,
+				Commits: commits, RemoteNames: remoteNames(sections),
 				Expanded: expanded, CurrentBranch: current,
 			})
 		}
 		var index *logRefIndex
+		var byHash map[string]int
+		var currentRows map[string]bool
 		if err == nil {
 			index = indexLogReferences(refs, &sections)
+			byHash = indexCommits(page.Commits)
+			currentRows = indexCurrentRows(graph)
 		}
 		return logReadResult{logPageCursor(root, page.NextCursor), func(a *App) bool {
 			if a.project != p || l.gen != gen || owner.Err() != nil {
@@ -370,18 +374,22 @@ func (a *App) loadLogWithReferenceFailure(p *project, referenceFailure core.Erro
 				a.logView.compareSource = nil
 			}
 			l.commits = page.Commits
-			l.byHash = indexCommits(page.Commits)
+			l.byHash = byHash
 			l.cursor, l.hasMore, l.limitReached = page.NextCursor, page.HasMore, page.LimitReached
 			l.resumeToken = page.ResumeToken
 			l.cursorRoot = root
 			if l.fileHistoryRoot == "" || l.pendingSelectHash != "" {
-				l.setGraph(graph)
+				l.publishGraph(graph, currentRows, nil)
 			}
 			if l.pendingSelectHash != "" {
 				target := l.pendingSelectHash
 				l.pendingSelectHash = ""
 				if l.filtered() {
+					// The first graph is already unfiltered.
 					a.clearLogFilters(p)
+					if expanded != l.expanded {
+						a.reproject(p, 0)
+					}
 				}
 				a.selectCommit(p, target)
 				if l.visibleRow(target) >= 0 {
@@ -460,6 +468,7 @@ func buildReferenceSections(ctx context.Context, kernel Kernel, refs core.GitRef
 // graph out again against it.
 func (a *App) loadLogWindow(p *project, gen int) {
 	kernel, root, reference := a.kernel, p.logRoot(), p.log.reference
+	loaded := p.log.commits
 	size := min(logWindowSize, a.gitLogLimit())
 	p.log.windowCancel = a.backgroundLogRead(p, func(ctx context.Context) logReadResult {
 		page, err := kernel.GitHistoryPage(ctx, root, reference, "", size, size)
@@ -468,6 +477,9 @@ func (a *App) loadLogWindow(p *project, gen int) {
 			closeCursor(root, page.NextCursor)
 		}
 		window := graphCommits(page.Commits)
+		if sameLogWindow(window, loaded) {
+			window = nil
+		}
 		return logReadResult{publish: func(a *App) bool {
 			if a.project != p || p.log.gen != gen {
 				return false
@@ -476,11 +488,31 @@ func (a *App) loadLogWindow(p *project, gen int) {
 			if err != nil {
 				return false
 			}
+			// Paging may already have overtaken this read. A shorter window
+			// cannot supply layout context; don't cancel an identical projection.
+			if len(window) < len(p.log.commits) || len(window) == 0 {
+				return true
+			}
 			p.log.window = window
 			a.reproject(p, 0)
 			return true
 		}}
 	})
+}
+
+// Equal lengths alone say nothing about repository order, labels or edges.
+func sameLogWindow(window []core.GraphCommit, commits []core.GitCommit) bool {
+	if len(window) != len(commits) {
+		return false
+	}
+	for i, c := range window {
+		loaded := &commits[i]
+		if c.Hash != loaded.Hash || c.Decorations != loaded.Decorations ||
+			(c.ParentHashes == nil) != (loaded.ParentHashes == nil) || !slices.Equal(c.ParentHashes, loaded.ParentHashes) {
+			return false
+		}
+	}
+	return true
 }
 
 // loadMoreLog reads the next page once the current projection has been published.
@@ -519,11 +551,9 @@ func (a *App) loadMoreLog(p *project) {
 				err = errLogHistoryChanged
 			}
 		}
-		var byHash map[string]int
 		if err == nil {
 			// Readers of the old snapshot use only its immutable prefix.
 			loaded = append(loaded, page.Commits...)
-			byHash = indexCommits(loaded)
 		}
 		return logReadResult{logPageCursor(root, page.NextCursor), func(a *App) bool {
 			if a.project != p || l.gen != gen || owner.Err() != nil {
@@ -539,7 +569,19 @@ func (a *App) loadMoreLog(p *project) {
 				l.moreFailed = true
 				return false
 			}
-			l.commits, l.byHash = loaded, byHash
+			// Only the window thread touches this single-repository map. A
+			// cancelled filter can still be indexing the previous snapshot.
+			if l.byHash == nil {
+				l.byHash = indexCommits(loaded)
+			} else {
+				for i := len(l.commits); i < len(loaded); i++ {
+					l.byHash[loaded[i].Hash] = i
+				}
+			}
+			l.commits = loaded
+			if len(l.window) < len(loaded) {
+				l.window = nil
+			}
 			l.cursor, l.hasMore, l.limitReached = page.NextCursor, page.HasMore, page.LimitReached
 			l.resumeToken = page.ResumeToken
 			a.reproject(p, 0)
@@ -671,9 +713,8 @@ func (a *App) renameLogReference(p *project, root, oldFull, newFull, newShort st
 // reads nothing the window thread changes.
 type logProjection struct {
 	commits []core.GitCommit
-	// keys and roots are the merged keys and the repository roots of the commits while the log
-	// walks several repositories, nil while it walks one.
-	keys, roots      []string
+	// Only path filtering needs a root per walk. Origins already carry the row keys.
+	roots            []string
 	origins          []logOrigin
 	window           []core.GraphCommit
 	remotes          []string
@@ -699,18 +740,19 @@ func (a *App) reproject(p *project, delay time.Duration) {
 	}
 	stop := make(chan struct{})
 	l.projStop = stop
-	commits, origins, byHash := l.commits, l.origins, l.byHash
+	commits, origins := l.commits, l.origins
+	var byHash map[string]int
+	if origins != nil {
+		byHash = l.byHash // Merged pages replace their index rather than extending it.
+	}
 	staged := l.stagedMerge
 	if staged != nil {
 		commits, origins, byHash = staged.commits, staged.origins, staged.byHash
 	}
 	in := logProjection{
 		commits:  commits,
-		keys:     logKeys(origins),
-		roots:    logRoots(l.walks, origins),
 		origins:  origins,
 		window:   l.window,
-		remotes:  l.logRemoteNames(),
 		current:  l.current,
 		expanded: l.expanded,
 		text:     strings.ToLower(l.text),
@@ -733,14 +775,20 @@ func (a *App) reproject(p *project, delay time.Duration) {
 	if l.date != logAnyTime {
 		in.after, in.before = logDateBounds(l.date, a.now())
 	}
+	var cachedFiles map[string][]core.GitCommitFile
 	if in.path != "" {
-		in.pathFiles = make(map[string][]core.GitCommitFile, len(l.pathFiles))
-		if root == l.pathFilesRoot {
-			for k, v := range l.pathFiles {
-				in.pathFiles[k] = v
+		if origins != nil {
+			in.roots = make([]string, len(l.walks))
+			for i := range l.walks {
+				in.roots[i] = l.walks[i].root
 			}
 		}
+		if root == l.pathFilesRoot {
+			cachedFiles = l.pathFiles
+		}
 	}
+	// Sections are immutable; copy only walk headers since closing a cursor mutates them.
+	sections, walks := l.sections, slices.Clone(l.walks)
 	dated := l.date != logAnyTime
 	kernel := a.kernel
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
@@ -759,9 +807,22 @@ func (a *App) reproject(p *project, delay time.Duration) {
 		}
 		ctx, cancel := untilStopped(ctx, stop)
 		defer cancel()
+		if in.path != "" {
+			in.pathFiles = make(map[string][]core.GitCommitFile, len(cachedFiles))
+			for k, v := range cachedFiles {
+				in.pathFiles[k] = v
+			}
+		}
+		if walks != nil {
+			in.remotes = walkRemotes(walks)
+		} else {
+			in.remotes = remoteNames(sections)
+		}
 		graph, files, err := in.run(ctx, kernel, root, dated)
 		var projectedRows []int32
+		var currentRows map[string]bool
 		if err == nil {
+			currentRows = indexCurrentRows(graph)
 			projectedRows = in.indexProjectedRows(graph.Rows, byHash)
 		}
 		return func(a *App) {
@@ -788,8 +849,7 @@ func (a *App) reproject(p *project, delay time.Duration) {
 				}
 				l.publishMerged(staged)
 			}
-			l.setGraph(graph)
-			l.projectedRows = projectedRows
+			l.publishGraph(graph, currentRows, projectedRows)
 			if in.exactPath && l.selected != "" && l.visibleRow(l.selected) < 0 {
 				a.selectCommit(p, "")
 			}
@@ -810,7 +870,7 @@ type exactHistoryKernel interface {
 func (in logProjection) run(ctx context.Context, kernel Kernel, root string, dated bool) (core.Graph, map[string][]core.GitCommitFile, error) {
 	rootAt := func(i int) string {
 		if in.roots != nil {
-			return in.roots[i]
+			return in.roots[in.origins[i].walk]
 		}
 		return root
 	}
@@ -890,8 +950,9 @@ func (in logProjection) run(ctx context.Context, kernel Kernel, root string, dat
 	}
 	commits := graphInput(in.commits, in.origins)
 	window := in.window
-	if window == nil {
-		window = commits
+	// Without independent context Core already lays out all commits before filtering.
+	if sameLogWindow(window, in.commits) {
+		window = nil
 	}
 	request := core.GraphRequest{
 		Commits: commits, RemoteNames: in.remotes, RepositoryCommits: window,
@@ -914,12 +975,8 @@ func (in logProjection) keepDates(ctx context.Context, kernel Kernel, keep []boo
 		entries := make([]core.HistoryDateEntry, 0, end-start)
 		for i := start; i < end; i++ {
 			c := in.commits[i]
-			id := c.Hash
-			if in.keys != nil {
-				id = in.keys[i]
-			}
 			entries = append(entries, core.HistoryDateEntry{
-				ID: id, Date: c.Date, UTCOffsetMinutes: c.DateUTCOffsetMinutes, FallbackUnixSeconds: c.DateUnixSeconds,
+				ID: in.keyAt(i), Date: c.Date, UTCOffsetMinutes: c.DateUTCOffsetMinutes, FallbackUnixSeconds: c.DateUnixSeconds,
 			})
 		}
 		ids, err := kernel.GitHistoryDates(ctx, entries, in.after, in.before)
@@ -931,11 +988,7 @@ func (in logProjection) keepDates(ctx context.Context, kernel Kernel, keep []boo
 			match[id] = true
 		}
 		for i := start; i < end; i++ {
-			id := in.commits[i].Hash
-			if in.keys != nil {
-				id = in.keys[i]
-			}
-			keep[i] = keep[i] && match[id]
+			keep[i] = keep[i] && match[in.keyAt(i)]
 		}
 	}
 	return nil
@@ -963,19 +1016,28 @@ func logDateBounds(date logDate, now time.Time) (after, before *int64) {
 	return &f, &t
 }
 
-// setGraph keeps a layout and drops a selection the filters no longer show.
-func (l *gitLogState) setGraph(graph core.Graph) {
-	l.graph = graph
-	l.projectedRows = nil
-	l.currentRows = make(map[string]bool, len(graph.CurrentBranchHashes))
-	for _, h := range graph.CurrentBranchHashes {
-		l.currentRows[h] = true
+func indexCurrentRows(graph core.Graph) map[string]bool {
+	if len(graph.CurrentBranchHashes) == 0 {
+		return nil
 	}
+	rows := make(map[string]bool, len(graph.CurrentBranchHashes))
+	for _, h := range graph.CurrentBranchHashes {
+		rows[h] = true
+	}
+	return rows
+}
+
+func (l *gitLogState) setGraph(graph core.Graph) {
+	l.publishGraph(graph, indexCurrentRows(graph), nil)
+}
+
+func (l *gitLogState) publishGraph(graph core.Graph, currentRows map[string]bool, projectedRows []int32) {
+	l.graph, l.currentRows, l.projectedRows = graph, currentRows, projectedRows
 }
 
 func (in *logProjection) keyAt(i int) string {
-	if in.keys != nil {
-		return in.keys[i]
+	if in.origins != nil {
+		return in.origins[i].key
 	}
 	return in.commits[i].Hash
 }
@@ -985,7 +1047,22 @@ func (in *logProjection) indexProjectedRows(rows []core.GraphRow, byHash map[str
 	for row, entry := range rows {
 		if row >= loaded || entry.CommitHash != in.keyAt(row) {
 			indices := make([]int32, loaded)
+			// A filter normally keeps commit order. Walk that subsequence
+			// without sharing the window's mutable append index. Only a
+			// repository reorder needs a private hash lookup.
+			next := 0
 			for i, entry := range rows {
+				if byHash == nil {
+					for next < loaded && in.keyAt(next) != entry.CommitHash {
+						next++
+					}
+					if next < loaded {
+						indices[next] = int32(i + 1)
+						next++
+						continue
+					}
+					byHash = indexCommits(in.commits)
+				}
 				if index, ok := byHash[entry.CommitHash]; ok && index >= 0 && index < loaded {
 					indices[index] = int32(i + 1)
 				}
