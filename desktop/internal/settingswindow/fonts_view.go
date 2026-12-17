@@ -12,6 +12,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/inputnumber"
 )
 
 // fontSample is the line the Fonts page draws in each font. It is code, not interface text,
@@ -192,10 +193,21 @@ func (t fontWords) notInstalled(family string) string {
 	return i18n.SharedFormat(t.language, "desktop.settings.fontsNotInstalled", map[string]string{"family": family})
 }
 
+// weightEffective reports the saved request, not a measured face.
+func (t fontWords) weightEffective(weight fontprefs.Weight) string {
+	return i18n.SharedFormat(t.language, "desktop.settings.fontsWeightEffective", map[string]string{"weight": strconv.Itoa(weight.Number())})
+}
+
+// weightSystem distinguishes the stored request from the system rendering.
+func (t fontWords) weightSystem(weight fontprefs.Weight) string {
+	return i18n.SharedFormat(t.language, "desktop.settings.fontsInterfaceWeightSystem", map[string]string{"weight": strconv.Itoa(weight.Number())})
+}
+
 // summary says in words what a place is drawn with now.
 func (t fontWords) summary(resolved fontprefs.Resolved) string {
 	return i18n.SharedFormat(t.language, "desktop.settings.fontsSummary", map[string]string{
 		"family":  t.family(resolved.Family),
+		"weight":  strconv.Itoa(resolved.Weight.Number()),
 		"size":    formatSize(resolved.Size),
 		"spacing": formatSpacing(resolved.LineSpacing),
 	})
@@ -263,18 +275,25 @@ type fontEditState struct {
 	// loads it on every paint from the stored font of the first checked place, so it shows
 	// what is in force. Once the user changes it, it stays as they left it while places are
 	// checked or unchecked, until Save or Revert.
-	draft  fontprefs.Font
-	edited bool
+	draft fontprefs.Font
+	// interfaceWeight is the weight being set up for interface text; like draft it is
+	// loaded from the stored value until the user edits it, and reaches the owner only
+	// with Save.
+	interfaceWeight           fontprefs.Weight
+	monoField, interfaceField weightField
+	edited                    bool
 }
 
-// prepare brings the state up to date with fonts, the normalized stored list, for a paint.
-func (e *fontEditState) prepare(fonts []fontprefs.Font) {
+// prepare brings the state up to date with fonts, the normalized stored list, and
+// interfaceWeight, the stored interface weight, for a paint.
+func (e *fontEditState) prepare(fonts []fontprefs.Font, interfaceWeight fontprefs.Weight) {
 	if !e.ready {
 		e.chosen, e.ready = slices.Clone(fonts[0].Scopes), true
 	}
 	if !e.edited {
 		e.draft = fonts[groupIndex(fonts, e.first())]
 		e.draft.Scopes = nil
+		e.interfaceWeight = fontprefs.ClampWeight(interfaceWeight)
 	}
 }
 
@@ -303,7 +322,19 @@ func (e *fontEditState) choose(scope fontprefs.Scope, on bool) {
 func (e *fontEditState) edit(change func(*fontprefs.Font)) {
 	change(&e.draft)
 	e.draft.Size = fontprefs.ClampSize(e.draft.Size)
+	e.draft.Weight = fontprefs.ClampWeight(e.draft.Weight)
 	e.draft.LineSpacing = fontprefs.ClampLineSpacing(e.draft.LineSpacing)
+	e.edited = true
+}
+
+// editInterfaceWeight applies change to the draft interface weight, clamped as the stored
+// value is, and keeps it as the user left it until Save or Revert.
+func (e *fontEditState) editInterfaceWeight(weight fontprefs.Weight) {
+	weight = fontprefs.ClampWeight(weight)
+	if e.interfaceWeight == weight {
+		return
+	}
+	e.interfaceWeight = weight
 	e.edited = true
 }
 
@@ -321,7 +352,7 @@ func (w *window) fontsPage() {
 	w.fonts.begin()
 	words := w.fontWords()
 	fonts := fontprefs.Normalize(w.sess.values.Fonts)
-	w.fontEdit.prepare(fonts)
+	w.fontEdit.prepare(fonts, w.sess.values.InterfaceWeight)
 	w.pageScroll(pageFonts, func() {
 		w.fontsOverviewCard(words, fonts)
 		w.fontEditCard(words, fonts)
@@ -363,7 +394,7 @@ func (w *window) fontsOverviewRow(words fontWords, fonts []fontprefs.Font, scope
 		}
 	}
 	sample := func() ui.Box {
-		return w.fontSampleBox(resolved.Family, resolved.Size, resolved.LineSpacing, resolved.Ligatures && scope != fontprefs.Output)
+		return w.fontSampleBox(resolved.Family, resolved.Size, resolved.Weight, resolved.LineSpacing, resolved.Ligatures && scope != fontprefs.Output)
 	}
 	summary := func() {
 		ui.Text(words.summary(resolved)).FontSize(12).Color(p.muted).Ellipsis()
@@ -400,6 +431,8 @@ func (w *window) fontEditCard(words fontWords, fonts []fontprefs.Font) {
 	w.card(title, help, func() {
 		ui.Column().FillWidth().Gap(6).Children(func() {
 			w.fontFamilyRow(words)
+			w.fontWeightRow(words)
+			w.fontInterfaceWeightRow(words)
 			w.fontPreviewRow(words)
 			w.fontSizeRow(words)
 			w.fontSpacingRow(words)
@@ -409,12 +442,19 @@ func (w *window) fontEditCard(words fontWords, fonts []fontprefs.Font) {
 				ui.Part("revert")
 				if ui.Button(i18n.Shared(words.language, "desktop.settings.network.revert")).Outline().Disabled(!e.edited).Clicked() {
 					e.edited = false
-					e.prepare(fonts)
+					e.prepare(fonts, w.sess.values.InterfaceWeight)
 				}
 				next := fontprefs.Assign(fonts, e.chosen, e.draft)
+				changedFonts := len(e.chosen) > 0 && !fontprefs.Equal(fonts, next)
+				changedWeight := e.interfaceWeight != fontprefs.ClampWeight(w.sess.values.InterfaceWeight)
 				ui.Part("save")
-				if ui.Button(i18n.Shared(words.language, "ui.save")).Primary().Disabled(len(e.chosen) == 0 || fontprefs.Equal(fonts, next)).Clicked() {
-					w.setFonts(next, false)
+				if ui.Button(i18n.Shared(words.language, "ui.save")).Primary().Disabled(!changedFonts && !changedWeight).Clicked() {
+					if changedFonts {
+						w.setFonts(next, false)
+					}
+					if changedWeight {
+						w.setInterfaceWeight(e.interfaceWeight, false)
+					}
 					e.edited = false
 				}
 			})
@@ -482,6 +522,71 @@ func (w *window) fontFamilyRow(words fontWords) {
 	})
 }
 
+// weightField keeps a stable binding: Viva can step it between paints.
+type weightField struct {
+	input *inputnumber.InputNumber
+	value float64
+	bound fontprefs.Weight
+}
+
+func (f *weightField) view(label, decrease, increase string, weight fontprefs.Weight, supported bool) fontprefs.Weight {
+	if f.input == nil || f.bound != weight {
+		f.input = inputnumber.New().Min(fontprefs.MinWeight).Max(fontprefs.MaxWeight).Step(1).Precision(0)
+		f.value = float64(weight.Number())
+		f.bound = weight
+	}
+	if supported {
+		f.input.Editable()
+	} else {
+		f.input.ReadOnly()
+	}
+	f.input.ButtonLabels(decrease, increase)
+	f.input.View(label, &f.value).Width(150)
+	if supported {
+		f.bound = fontprefs.ClampWeight(fontprefs.Weight(f.value))
+	}
+	return f.bound
+}
+
+func (w *window) fontWeightRow(words fontWords) {
+	e := &w.fontEdit
+	label := i18n.Shared(words.language, "desktop.settings.fontsWeight")
+	decrease := i18n.Shared(words.language, "desktop.settings.fontsWeightDecrease")
+	increase := i18n.Shared(words.language, "desktop.settings.fontsWeightIncrease")
+	w.fontRow(label, i18n.Shared(words.language, "desktop.settings.fontsWeightHelp"), func() {
+		ui.Part("weight")
+		if weight := e.monoField.view(label, decrease, increase, e.draft.Weight, true); weight != e.draft.Weight {
+			e.edit(func(f *fontprefs.Font) { f.Weight = weight })
+		}
+	})
+}
+
+func (w *window) fontInterfaceWeightRow(words fontWords) {
+	e := &w.fontEdit
+	supported := w.interfaceWeightSupported()
+	label := i18n.Shared(words.language, "desktop.settings.fontsInterfaceWeight")
+	decrease := i18n.Shared(words.language, "desktop.settings.fontsInterfaceWeightDecrease")
+	increase := i18n.Shared(words.language, "desktop.settings.fontsInterfaceWeightIncrease")
+	w.fontRow(label, i18n.Shared(words.language, "desktop.settings.fontsInterfaceWeightHelp"), func() {
+		ui.Part("interface-weight")
+		e.editInterfaceWeight(e.interfaceField.view(label, decrease, increase, e.interfaceWeight, supported))
+		effective := words.weightEffective(w.sess.values.InterfaceWeight)
+		if !supported {
+			effective = words.weightSystem(w.sess.values.InterfaceWeight)
+		}
+		ui.Text(effective).FontSize(12).Color(w.pal.muted).Ellipsis()
+	})
+}
+
+// interfaceWeightSupported reports whether this platform chooses interface weights. An
+// unfilled option keeps the control available, as tests and other embedders expect.
+func (w *window) interfaceWeightSupported() bool {
+	if w.ctrl.opts.InterfaceWeightSupported == nil {
+		return true
+	}
+	return w.ctrl.opts.InterfaceWeightSupported()
+}
+
 // fontPreviewRow draws the sample in the card's look, with the line spacing of the first
 // checked place when the spacing is automatic, so the look can be judged before it is saved.
 func (w *window) fontPreviewRow(words fontWords) {
@@ -492,7 +597,7 @@ func (w *window) fontPreviewRow(words fontWords) {
 		spacing = fontprefs.AutoLineSpacing(e.first())
 	}
 	w.fontRow(i18n.Shared(words.language, "desktop.settings.fontsPreview"), "", func() {
-		w.fontSampleBox(font.Family, font.Size, spacing, font.Ligatures).Grow(1)
+		w.fontSampleBox(font.Family, font.Size, font.Weight, spacing, font.Ligatures).Grow(1)
 	})
 }
 
@@ -580,7 +685,7 @@ func (w *window) fontStepValue(value string) {
 // the font at the given spacing, so a spacing the user sets is seen as well as the family
 // and the size, with room above and below. The text is clipped to the frame, so a long line
 // in a narrow card shows its beginning. The caller gives the frame its width.
-func (w *window) fontSampleBox(family string, size, spacing float32, ligatures bool) ui.Box {
+func (w *window) fontSampleBox(family string, size float32, weight fontprefs.Weight, spacing float32, ligatures bool) ui.Box {
 	p := &w.pal
 	face := faceOf(family)
 	cellH := float32(0)
@@ -591,14 +696,14 @@ func (w *window) fontSampleBox(family string, size, spacing float32, ligatures b
 	color := p.text
 	return ui.Row().Height(max(fontRowHeight, line+2*fontPreviewPadY)).Shrink(1).MinWidth(0).Radius(4).
 		Background(p.window).Stroke(1, p.line).Clip().
-		Draw(func(d *ui.DrawContext) { paintFontSample(d, color, face, size, ligatures) })
+		Draw(func(d *ui.DrawContext) { paintFontSample(d, color, face, size, weight, ligatures) })
 }
 
 // paintFontSample draws fontSample in the middle of the frame being drawn, as the editor
 // draws a line: on the grid of the face's cell, as one run so that a ligature can join the
 // characters of a pair, and not joined when the font's ligatures are off. A face with no
 // measurable cell draws nothing.
-func paintFontSample(d *ui.DrawContext, color gfx.Color, face gfx.MonoFace, size float32, ligatures bool) {
+func paintFontSample(d *ui.DrawContext, color gfx.Color, face gfx.MonoFace, size float32, weight fontprefs.Weight, ligatures bool) {
 	if d.Canvas == nil {
 		return
 	}
@@ -614,7 +719,7 @@ func paintFontSample(d *ui.DrawContext, color gfx.Color, face gfx.MonoFace, size
 		Width:  float32(cells)*cellW + 1,
 		Height: cellH,
 	}
-	style := gfx.TextStyle{Size: size, Color: color, Mono: true, MonoFace: face}
-	runs := [1]gfx.TextRun{{Bytes: cells, Cells: cells, Color: color, Ligatures: ligatures}}
+	style := gfx.TextStyle{Size: size, Weight: weight.Value(), Color: color, Mono: true, MonoFace: face}
+	runs := [1]gfx.TextRun{{Bytes: cells, Cells: cells, Weight: weight.Value(), Color: color, Ligatures: ligatures}}
 	d.Canvas.LabelRuns(fontSample, bounds, style, cellW, runs[:])
 }

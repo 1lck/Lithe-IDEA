@@ -17780,6 +17780,30 @@
       ]
     },
     {
+      "id": "desktop.settings.fontsInterfaceWeight",
+      "description": "Settings > Fonts: chooses the stroke weight of interface text",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.fontsInterfaceWeightHelp",
+      "description": "Settings > Fonts: Enter 100–900 (default 400). Windows matches an available face. Other platforms use the system weight.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.fontsInterfaceWeightSystem",
+      "description": "Settings > Fonts: System default · saved: {weight}",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "weight": "string"
+      }
+    },
+    {
       "id": "desktop.settings.fontsLigaturesHelp",
       "description": "Settings > Fonts: info popover of font ligatures",
       "platforms": [
@@ -17941,12 +17965,65 @@
       "parameters": {
         "family": "string",
         "size": "string",
+        "weight": "string",
         "spacing": "string"
       }
     },
     {
       "id": "desktop.settings.fontsSystemDefault",
       "description": "Settings > Fonts: the font choice that uses the system's fixed-pitch font",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.fontsWeight",
+      "description": "Settings > Fonts: chooses the stroke weight of fixed-pitch text",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.fontsWeightDecrease",
+      "description": "Settings > Fonts: Decrease font weight",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.fontsWeightEffective",
+      "description": "Settings > Fonts: Saved: {weight}",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "weight": "string"
+      }
+    },
+    {
+      "id": "desktop.settings.fontsWeightHelp",
+      "description": "Settings > Fonts: Enter 100–900 (default 400). The platform and font may group values into the same face. Output may ignore the weight.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.fontsWeightIncrease",
+      "description": "Settings > Fonts: Increase font weight",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.fontsInterfaceWeightDecrease",
+      "description": "Settings > Fonts: Decrease interface weight",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.fontsInterfaceWeightIncrease",
+      "description": "Settings > Fonts: Increase interface weight",
       "platforms": [
         "desktop"
       ]

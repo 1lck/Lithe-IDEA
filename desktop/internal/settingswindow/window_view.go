@@ -789,7 +789,9 @@ func (w *window) footer() {
 			w.setTerminalBehavior(TerminalBehavior{}, true)
 			w.setTerminalScrollback(DefaultScrollback, true)
 			w.setTerminalCursor(CursorShapeBlock, CursorThicknessNormal, true)
+			w.fontEdit = fontEditState{}
 			w.setFonts(fontprefs.Default(), true)
+			w.setInterfaceWeight(fontprefs.WeightRegular, true)
 			w.setHideGitGutter(false, true)
 			w.setInlineGitBlame(false, true)
 			w.setHideChangeLists(false, true)

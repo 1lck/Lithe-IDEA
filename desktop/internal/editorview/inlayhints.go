@@ -615,8 +615,9 @@ func (v *View) paintSingleHint(canvas *gfx.Canvas, h *preparedInlayHint, shift i
 	copy(runs, h.runs)
 	for i := range runs {
 		runs[i].Color = fg
+		runs[i].Weight = v.font.Weight
 	}
-	style := gfx.TextStyle{Size: max(v.font.Size-1, 9), Color: fg, MonoFace: v.font.Face}
+	style := gfx.TextStyle{Size: max(v.font.Size-1, 9), Weight: v.font.Weight, Color: fg, MonoFace: v.font.Face}
 	rect := gfx.Rect{X: textX, Y: y + (v.lineH-v.cellH)/2, Width: float32(math.Ceil(float64(textWidth))) + 1, Height: v.cellH}
 	canvas.LabelRuns(h.label, rect, style, v.cellW, runs)
 }

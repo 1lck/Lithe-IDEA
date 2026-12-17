@@ -36,7 +36,8 @@ type rowEntry struct {
 	cursor    int // the column drawn as the cursor block, or -1
 	covered   cellSpan
 	epoch     uint32
-	ligatures bool // the runs were built to be shaped with ligatures where they can be
+	ligatures bool    // the runs were built to be shaped with ligatures where they can be
+	weight    float32 // the base weight the cells were resolved with
 	cols      int
 	usedCols  int
 	used      uint32 // paint generation that last used the entry
@@ -76,10 +77,10 @@ func (cache *rowCache) end(visible int) {
 // covered is the stretch of cells something else is drawn over, an input
 // method's composition: they are left out, text and background, because a
 // rectangle painted over a cell does not hide the text already in it.
-// ligatures is the font's ligature setting (Font.Ligatures). It is part of what
-// an entry was built for, so a row is built again when the setting changes,
-// though the line did not.
-func (cache *rowCache) row(line term.Row, cols, cursor int, covered cellSpan, pal *palette, ligatures bool) *rowEntry {
+// ligatures and weight are the font's ligature and weight settings (Font.Ligatures,
+// Font.Weight). They are part of what an entry was built for, so a row is built
+// again when either changes, though the line did not.
+func (cache *rowCache) row(line term.Row, cols, cursor int, covered cellSpan, pal *palette, ligatures bool, weight float32) *rowEntry {
 	// The epoch carries the palette's look in its low bit, so a row prepared for the dark
 	// colors is never shown for the light ones even if the epochs were ever to meet.
 	epoch := uint32(pal.epoch) << 1
@@ -102,9 +103,9 @@ func (cache *rowCache) row(line term.Row, cols, cursor int, covered cellSpan, pa
 	}
 	entry.used = cache.generation
 	if entry.version != line.Version || entry.cursor != cursor || entry.covered != covered || entry.epoch != epoch ||
-		entry.ligatures != ligatures {
-		cache.build(entry, line, cols, cursor, covered, pal, ligatures)
-		entry.version, entry.cursor, entry.covered, entry.epoch, entry.ligatures, entry.cols = line.Version, cursor, covered, epoch, ligatures, cols
+		entry.ligatures != ligatures || entry.weight != weight {
+		cache.build(entry, line, cols, cursor, covered, pal, ligatures, weight)
+		entry.version, entry.cursor, entry.covered, entry.epoch, entry.ligatures, entry.weight, entry.cols = line.Version, cursor, covered, epoch, ligatures, weight, cols
 	} else if entry.cols != cols {
 		rebuild := entry.usedCols > min(entry.cols, cols)
 		if !rebuild && cols > entry.cols {
@@ -119,7 +120,7 @@ func (cache *rowCache) row(line term.Row, cols, cursor int, covered cellSpan, pa
 			}
 		}
 		if rebuild {
-			cache.build(entry, line, cols, cursor, covered, pal, ligatures)
+			cache.build(entry, line, cols, cursor, covered, pal, ligatures, weight)
 		}
 		entry.cols = cols
 	}
@@ -183,8 +184,8 @@ func resolveCell(cell term.Cell, pal *palette) cellStyle {
 // costs nothing. Every non-ASCII character is a run of its own, placed at its
 // cell by the renderer, so a wide or fallback-font glyph can never push the
 // text after it off its column. ligatures lets the runs that can take them
-// ask for ligatures (see row).
-func (cache *rowCache) build(entry *rowEntry, line term.Row, cols, cursor int, covered cellSpan, pal *palette, ligatures bool) {
+// ask for ligatures (see row). weight is the lightest weight the cells are drawn in.
+func (cache *rowCache) build(entry *rowEntry, line term.Row, cols, cursor int, covered cellSpan, pal *palette, ligatures bool, weight float32) {
 	cache.builds++
 	entry.runs = entry.runs[:0]
 	entry.spans = entry.spans[:0]
@@ -248,6 +249,11 @@ func (cache *rowCache) build(entry *rowEntry, line term.Row, cols, cursor int, c
 		ink := style
 		if x == cursor {
 			ink = cursorStyle
+		}
+		if ink.weight == gfx.WeightRegular {
+			ink.weight = weight
+		} else {
+			ink.weight = max(ink.weight, weight)
 		}
 
 		switch {
