@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -298,14 +299,20 @@ func TestGitHubInboxQuickFiltersAndDismissal(t *testing.T) {
 	if s.filterOpen || h.showsControl(keyword) {
 		t.Fatal("outside press did not dismiss filters")
 	}
-	for _, label := range []string{"@maya", "workspace", "bug", githubInboxLabel(a.language(), "reviewRequested")} {
+	// The row keeps three capsules: #number, @author and status. Repository names
+	// and GitHub labels no longer appear in the row.
+	if !rowShows(h, row, "#18") || !rowShows(h, row, "@maya") || !rowShows(h, row, i18n.Shared(a.language(), "desktop.github.inbox.shortReview")) {
+		t.Fatal("row must show the number, author and status chips")
+	}
+	for _, hidden := range []string{"workspace", "bug", "·"} {
+		if rowShows(h, row, hidden) {
+			t.Fatalf("row must not show %q", hidden)
+		}
+	}
+	for _, label := range []string{"@maya", githubInboxLabel(a.language(), "reviewRequested")} {
 		for _, want := range []int{1, 2} {
 			b := h.pageHit(label).Bounds
-			pt := center(b)
-			if label == githubInboxLabel(a.language(), "reviewRequested") {
-				pt.X = b.X + 3
-			}
-			h.click(pt)
+			h.click(center(b))
 			if len(s.visible) != want || h.shows("Another ticket") != (want == 2) {
 				t.Fatalf("click %s: %+v, visible %v", label, s.filter, s.visible)
 			}
@@ -461,6 +468,96 @@ func TestGitHubInboxIssueURL(t *testing.T) {
 		if githubInboxIssueURL(raw) {
 			t.Fatalf("unexpected issue URL accepted: %s", raw)
 		}
+	}
+}
+
+// rowShows reports whether a painted text inside row contains value.
+func rowShows(h *harness, row gfx.Rect, value string) bool {
+	for _, label := range h.driver.Snapshot().Labels {
+		if strings.Contains(label.Value, value) && label.Bounds.X >= row.X && label.Bounds.X < row.X+row.Width &&
+			label.Bounds.Y >= row.Y && label.Bounds.Y < row.Y+row.Height {
+			return true
+		}
+	}
+	return false
+}
+
+func TestGitHubInboxRowChips(t *testing.T) {
+	h, _ := newPullRequestHarness(t)
+	a := h.app
+	s := &a.pullRequests.inbox
+	s.open = true
+	longAuthor := "reviewer-with-long-handle"
+	s.apply([]githubInboxResult{{repo: *a.pullRequests.repo, items: []githubapi.InboxItem{
+		{Kind: "pullRequest", Number: 1, Title: "Draft change", Author: githubapi.User{Login: longAuthor}, ReviewStatus: "draft", Labels: []string{"review: high"}},
+		{Kind: "pullRequest", Number: 2, Title: "Reviewed change", Author: githubapi.User{Login: "maya"}, ReviewStatus: "reviewed"},
+		{Kind: "pullRequest", Number: 3, Title: "Ready change", Author: githubapi.User{Login: "sam"}},
+		{Kind: "issue", Number: 4, Title: "Open issue", Author: githubapi.User{Login: "alice"}, Labels: []string{"bug"}},
+	}}})
+	a.invalidator.Invalidate()
+	h.settleChain()
+	lang := a.language()
+	rows := []struct {
+		title, number, author, status string
+		hidden                        []string
+	}{
+		{"fixture/workspace Draft change", "#1", "@" + longAuthor, i18n.Shared(lang, "desktop.github.inbox.draft"), []string{"review: high", "workspace"}},
+		{"fixture/workspace Reviewed change", "#2", "@maya", i18n.Shared(lang, "desktop.github.inbox.reviewed"), []string{"workspace"}},
+		{"fixture/workspace Ready change", "#3", "@sam", i18n.Shared(lang, "desktop.languageStatus.ready"), []string{"workspace"}},
+		{"fixture/workspace Open issue", "#4", "@alice", i18n.Shared(lang, "desktop.github.filter.open"), []string{"bug", "workspace"}},
+	}
+	for _, want := range rows {
+		row := h.pageHit(want.title).Bounds
+		for _, text := range []string{want.number, want.author, want.status} {
+			if !rowShows(h, row, text) {
+				t.Fatalf("%s: missing chip %q", want.title, text)
+			}
+		}
+		for _, hidden := range want.hidden {
+			if rowShows(h, row, hidden) {
+				t.Fatalf("%s: row must not show %q", want.title, hidden)
+			}
+		}
+	}
+	// The author chip shows the complete login, never an ellipsized prefix.
+	row := h.pageHit("fixture/workspace Draft change").Bounds
+	found := false
+	for _, label := range h.driver.Snapshot().Labels {
+		if label.Value == "@"+longAuthor && label.Bounds.X >= row.X && label.Bounds.X < row.X+row.Width && label.Bounds.Y >= row.Y && label.Bounds.Y < row.Y+row.Height {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("author chip must show the complete login")
+	}
+}
+
+func TestGitHubInboxStatusColor(t *testing.T) {
+	h, _ := newPullRequestHarness(t)
+	a := h.app
+	for status, want := range map[string]gfx.Color{
+		"draft":              a.colors.Subtle,
+		"reviewed":           a.colors.Accent,
+		"":                   a.colors.Success,
+		"reviewRequested":    a.colors.Success,
+		"reReviewRequested":  a.colors.Success,
+		"waitingForAuthor":   a.colors.Success,
+		"updatedSinceReview": a.colors.Success,
+		"unknown":            a.colors.Success,
+	} {
+		if got := a.inboxStatusColor(status); got != want {
+			t.Fatalf("status %q: got %v, want %v", status, got, want)
+		}
+	}
+	lang := a.language()
+	if got := githubInboxStatusText(lang, "issue", ""); got != i18n.Shared(lang, "desktop.github.filter.open") {
+		t.Fatalf("issue status text = %q", got)
+	}
+	if got := githubInboxStatusText(lang, "pullRequest", ""); got != i18n.Shared(lang, "desktop.languageStatus.ready") {
+		t.Fatalf("ready status text = %q", got)
+	}
+	if got := githubInboxStatusText(lang, "pullRequest", "reviewRequested"); got != i18n.Shared(lang, "desktop.github.inbox.shortReview") {
+		t.Fatalf("review status text = %q", got)
 	}
 }
 

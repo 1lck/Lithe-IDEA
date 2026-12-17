@@ -878,3 +878,15 @@ func TestPullRequestDraftResultCannotReplaceAnotherCreateForm(t *testing.T) {
 		t.Fatal("stale AI draft replaced another create form")
 	}
 }
+
+func TestPullRequestDetailShowsLabels(t *testing.T) {
+	h, _ := newPullRequestHarness(t)
+	a := h.app
+	pr := a.project.pullRequestTabs.list[0]
+	pr.detail.Labels = []githubapi.Label{{Name: "needs-review"}, {Name: "priority: high"}}
+	a.invalidator.Invalidate()
+	h.settleChain()
+	if !h.shows("needs-review") || !h.shows("priority: high") {
+		t.Fatal("PR detail header must show labels")
+	}
+}

@@ -57,6 +57,51 @@ func githubInboxDot(status string) {
 	ui.Row().Size(7, 7).Radius(4).Shrink(0).Background(color).Children(func() {})
 }
 
+const (
+	githubInboxChipHeight float32 = 18
+	githubInboxChipPad    float32 = 6
+)
+
+// inboxStatusColor is the row's status color: draft is neutral gray, reviewed
+// is the accent blue, and ready or any other review state is green.
+func (a *App) inboxStatusColor(status string) gfx.Color {
+	switch status {
+	case "draft":
+		return a.colors.Subtle
+	case "reviewed":
+		return a.colors.Accent
+	default:
+		return a.colors.Success
+	}
+}
+
+// githubInboxStatusText is the visible status of an inbox row. Issues and ready
+// pull requests have no review state, so they show their GitHub state instead.
+func githubInboxStatusText(lang i18n.Language, kind, status string) string {
+	switch status {
+	case "reviewRequested":
+		return i18n.Shared(lang, "desktop.github.inbox.shortReview")
+	case "reReviewRequested":
+		return i18n.Shared(lang, "desktop.github.inbox.shortReReview")
+	case "":
+		if kind == "issue" {
+			return i18n.Shared(lang, "desktop.github.filter.open")
+		}
+		return i18n.Shared(lang, "desktop.languageStatus.ready")
+	default:
+		return githubInboxLabel(lang, status)
+	}
+}
+
+// githubInboxChip draws one rounded capsule of an inbox row. Its width is its
+// text and padding, so a narrow row clips it instead of squeezing its label.
+func (a *App) githubInboxChip(text string, size float32, color, background gfx.Color) {
+	ui.Row().Height(githubInboxChipHeight).Items(ui.Center).PadX(githubInboxChipPad).Radius(githubInboxChipHeight / 2).
+		Background(background).Shrink(0).Children(func() {
+		ui.Text(text).FontSize(size).Weight(gfx.WeightMedium).Color(color).Shrink(0)
+	})
+}
+
 func (a *App) githubInboxAction(p *project) {
 	pr := &a.pullRequests
 	s := &pr.inbox
@@ -131,32 +176,30 @@ var githubInboxPRIcon = func() gfx.Icon {
 
 func (a *App) inboxMetadata(s *githubInboxState, item githubInboxRow, lang i18n.Language) bool {
 	f := s.filter
-	size := a.theme.Metrics.FontSizeS
-	ui.Row().FillWidth().Height(20).Gap(4).Items(ui.Center).Clip().Children(func() {
-		ui.Text("#" + strconv.FormatUint(item.Number, 10)).FontSize(size).Color(a.colors.Subtle).Shrink(0)
-		link := func(field *string, value, label, status string) {
+	size := a.theme.Metrics.FontSizeS - 1
+	status := item.reviewStatus()
+	ui.Row().FillWidth().Height(20).Gap(6).Items(ui.Center).Clip().Children(func() {
+		ui.Part("number")
+		a.githubInboxChip("#"+strconv.FormatUint(item.Number, 10), size, a.colors.Subtle, a.colors.Hover)
+		// Author and status chips keep the row's filter toggle; a selected chip takes the accent tint.
+		// The author chip shows the complete login and only shortens when the row truly cannot fit it.
+		link := func(field *string, value, label, text string, color, background gfx.Color, flexible bool) {
 			id := ui.ID()
-			ui.Text("·").FontSize(size).Color(a.colors.Subtle).Shrink(0)
 			on := strings.EqualFold(*field, value)
-			tip, text := label, label
-			if field == &f.repo {
-				tip = value
+			if on {
+				color, background = a.colors.Accent, a.colors.Accent.WithAlpha(0.14)
 			}
-			switch status {
-			case "reviewRequested":
-				text = i18n.Shared(lang, "desktop.github.inbox.shortReview")
-			case "reReviewRequested":
-				text = i18n.Shared(lang, "desktop.github.inbox.shortReReview")
+			button := ui.Row().Height(githubInboxChipHeight).Items(ui.Center).PadX(githubInboxChipPad).Radius(githubInboxChipHeight/2).
+				Background(background).Shrink(0).
+				HitWith(id, label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, Selected: on}).Tooltip(text)
+			if flexible {
+				button = button.Shrink(1).MinWidth(0)
 			}
-			button := ui.Row().Height(20).Items(ui.Center).Gap(4).Shrink(1).MinWidth(0).
-				HitWith(id, label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, Selected: on}).Tooltip(tip)
 			button.Children(func() {
-				githubInboxDot(status)
-				color := a.colors.Subtle
-				if on {
-					color = a.colors.Accent
+				labelText := ui.Text(text).FontSize(size).Weight(gfx.WeightMedium).Color(color).Shrink(0)
+				if flexible {
+					labelText.Ellipsis().MinWidth(0).Shrink(1)
 				}
-				ui.Text(text).FontSize(size).Color(color).Ellipsis().MinWidth(0).Shrink(1).StateFrom(button).Hover(ui.Look{}.Color(a.colors.Accent))
 			})
 			if button.Clicked() {
 				*field = value
@@ -167,18 +210,16 @@ func (a *App) inboxMetadata(s *githubInboxState, item githubInboxRow, lang i18n.
 		}
 		if login := item.Author.Login; login != "" {
 			ui.Part("author")
-			link(&f.author, login, "@"+login, "")
+			link(&f.author, login, "@"+login, "@"+login, a.colors.Subtle, a.colors.Hover, true)
 		}
-		ui.Part("repo")
-		link(&f.repo, githubRepositoryName(item.repo), item.repo.Name, "")
-		if status := item.reviewStatus(); status != "" {
-			ui.Part("review")
-			link(&f.review, status, githubInboxLabel(lang, status), status)
+		ui.Part("status")
+		text, color := githubInboxStatusText(lang, item.Kind, status), a.inboxStatusColor(status)
+		if status == "" {
+			// Issues and ready pull requests have no review filter; the status is informational.
+			a.githubInboxChip(text, size, color, color.WithAlpha(0.14))
+			return
 		}
-		for i, label := range item.Labels {
-			ui.KeyInt(i)
-			link(&f.label, label, label, "")
-		}
+		link(&f.review, status, githubInboxLabel(lang, status), text, color, color.WithAlpha(0.14), false)
 	})
 	if f == s.filter {
 		return false
@@ -265,11 +306,11 @@ func (a *App) drawGitHubItems(p *project, s *githubInboxState, loading bool, fil
 		row.Element.FillWidth().Height(54).Hover(ui.Look{}.Background(a.colors.Hover)).Children(func() {
 			ui.Column().Fill().Children(func() {
 				ui.Row().FillWidth().Grow(1).PadX(12).Gap(8).Items(ui.Center).Children(func() {
-					icon := icons.CircleDot
+					icon, iconColor := icons.CircleDot, a.colors.Success
 					if item.Kind == "pullRequest" {
-						icon = githubInboxPRIcon
+						icon, iconColor = githubInboxPRIcon, a.inboxStatusColor(item.reviewStatus())
 					}
-					ui.Icon(icon).Size(16, 16).Color(a.colors.Subtle).Shrink(0)
+					ui.Icon(icon).Size(16, 16).Color(iconColor).Shrink(0)
 					ui.Column().Grow(1).MinWidth(0).Gap(2).Children(func() {
 						weight := gfx.WeightRegular
 						if s.open && s.unread(item) {

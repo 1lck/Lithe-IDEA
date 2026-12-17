@@ -156,6 +156,14 @@ func (a *App) pullRequestStateBadge(pr *githubapi.PullRequest, height float32) {
 	})
 }
 
+// githubLabelChip is one GitHub label in a detail header. A neutral capsule keeps
+// label names legible in both themes.
+func (a *App) githubLabelChip(name string) {
+	ui.Row().Shrink(0).Height(18).Items(ui.Center).PadX(6).Radius(9).Background(a.colors.Hover).Children(func() {
+		ui.Text(name).FontSize(a.theme.Metrics.FontSizeS - 1).Color(a.colors.Subtle)
+	})
+}
+
 func pullRequestIsOpen(pr *githubapi.PullRequest) bool {
 	return pr != nil && !pr.IsMerged && !pr.IsDraft && !strings.EqualFold(pr.State, "closed") && !strings.EqualFold(pr.State, "merged")
 }
@@ -277,6 +285,18 @@ func (a *App) drawPullRequestDetail(p *project, pr *pullRequestTab) {
 			ui.Spacer()
 			ui.Text(pr.repo.Owner + "/" + pr.repo.Name).FontSize(size).Color(a.colors.Subtle).Ellipsis().Shrink(3).MinWidth(0)
 		})
+		if len(d.Labels) > 0 {
+			ui.Part("labels")
+			ui.Flow().FillWidth().Gap(6).LineGap(6).Children(func() {
+				for i, label := range d.Labels {
+					if label.Name == "" {
+						continue
+					}
+					ui.KeyInt(i)
+					a.githubLabelChip(label.Name)
+				}
+			})
+		}
 		if pr.detailErr != "" {
 			ui.Row().FillWidth().PadSides(6, 10, 6, 10).Radius(6).Background(a.theme.Danger.WithAlpha(0.08)).Children(func() {
 				ui.Paragraph(pr.detailErr, 3).FontSize(size).Color(a.theme.Danger).Grow(1)

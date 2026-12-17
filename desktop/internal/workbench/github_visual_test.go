@@ -86,6 +86,7 @@ func TestVisualGitHubToolWindow(t *testing.T) {
 				head := pr.detail.HeadSHA
 				pr.detail = ptrPullRequest(fixtureMergeablePullRequest(7))
 				pr.detail.HeadSHA = head
+				pr.detail.Labels = []githubapi.Label{{Name: "fix"}, {Name: "needs-review"}}
 				pr.detail.Body = "## Readable pull requests\n\nOpen **multiple pull requests** as editor tabs.\n\n- [x] Keep **local drafts**\n- [ ] Follow [the documentation](https://github.com/example/project/blob/main/docs/a-very-long-document-name-without-spaces.md)\n\n| View | Mode |\n| --- | --- |\n| Description | Preview |\n| Local draft | Edit with pencil |\n\n> Preview first, then edit with the pencil.\n\n```go\nfmt.Println(\"a long code line stays inside a narrow preview without hiding the edit button\")\n```"
 				pr.descriptionText = newPullRequestMarkdown(pr.detail.Body)
 				pr.comments = []githubapi.Comment{{Author: githubapi.User{Login: "reviewer"}, Body: "The **new workspace** is ready for review. See `workspace.go`."}}
@@ -99,6 +100,9 @@ func TestVisualGitHubToolWindow(t *testing.T) {
 					{repo: *pr.repo, items: []githubapi.InboxItem{
 						{Kind: "pullRequest", Number: 7, Author: githubapi.User{Login: "maya"}, Title: "Handle cancellation in the editor", ReviewStatus: "reReviewRequested", Viewer: "dev", RequestedReviewers: []string{"dev"}, Labels: []string{"fix"}},
 						{Kind: "pullRequest", Number: 8, Author: githubapi.User{Login: "alex"}, Title: "Restore the selected file", ReviewStatus: "waitingForAuthor"},
+						{Kind: "pullRequest", Number: 10, Author: githubapi.User{Login: "dana"}, Title: "Draft the release notes", ReviewStatus: "draft", Labels: []string{"review: high"}},
+						{Kind: "pullRequest", Number: 11, Author: githubapi.User{Login: "erin"}, Title: "Ship the reviewed change", ReviewStatus: "reviewed"},
+						{Kind: "pullRequest", Number: 12, Author: githubapi.User{Login: "reviewer-with-long-handle"}, Title: "Ready for review"},
 					}},
 					{repo: core.GitHubRepo{Owner: "example", Name: "tools"}, items: []githubapi.InboxItem{
 						{Kind: "pullRequest", Number: 7, Author: githubapi.User{Login: "sam"}, Title: "Refresh tool settings", ReviewStatus: "updatedSinceReview"},
@@ -142,6 +146,7 @@ func TestVisualGitHubToolWindow(t *testing.T) {
 				h.clickNamed(i18n.Shared(a.language(), "desktop.github.inbox.clear"))
 				pr.resetReviewHistory()
 				issue := showFixtureIssue(h, pr)
+				issue.issue.detail.Labels = []string{"bug", "help wanted"}
 				issue.replyField.SetText("Thanks! I can reproduce this on **macOS**.")
 				capture("issue", "desktop.github.issue.send")
 				a.closePullRequestTab(a.project, issue)
