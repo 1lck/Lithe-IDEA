@@ -143,8 +143,9 @@ type Config struct {
 	Scrollback int
 	// Shell is the program to run; empty runs the user's default shell.
 	Shell string
-	// HitID is the grid's hit; keyboard focus rests on it. BarID is the scrollbar's.
-	HitID, BarID gfx.ID
+	// HitID is the grid's hit; keyboard focus rests on it. BarID is the vertical
+	// scrollbar's and HBarID the horizontal scrollbar's when word wrap is off.
+	HitID, BarID, HBarID gfx.ID
 	// Messages are the words the view shows.
 	Messages Messages
 	// Notify asks the window for a wake (its OnWake then calls Pump). It is called from the
@@ -310,6 +311,7 @@ type View struct {
 	unwrapped      unwrappedState
 	blink          cursorBlink
 	bar            barState
+	hbar           barState
 
 	// preedit is the input method's composition, drawn over the cursor's cells.
 	preedit app.TextState
@@ -404,12 +406,12 @@ func (v *View) RetainedText(budget int) string {
 // which takes the keyboard focus, and parts is its Handlers.Parts scope, whose part 0 is the
 // scrollbar. The host calls it from the Control's draw callback, before Paint.
 func (v *View) Bind(hit gfx.ID, parts gfx.Scope) {
-	v.cfg.HitID, v.cfg.BarID = hit, parts.At(0)
+	v.cfg.HitID, v.cfg.BarID, v.cfg.HBarID = hit, parts.At(0), parts.At(1)
 }
 
-// Owns reports whether a hit belongs to the view: its grid or its scrollbar.
+// Owns reports whether a hit belongs to the view: its grid or its scrollbars.
 func (v *View) Owns(id gfx.ID) bool {
-	return !id.IsZero() && (id == v.cfg.HitID || id == v.cfg.BarID)
+	return !id.IsZero() && (id == v.cfg.HitID || id == v.cfg.BarID || id == v.cfg.HBarID)
 }
 
 // SetMessages replaces the words the view shows, for a change of the window's language.

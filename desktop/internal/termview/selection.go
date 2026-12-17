@@ -341,6 +341,9 @@ func (selection terminalSelection) span(lineNumber uint64, line term.Row, cols i
 // The second result is false for an event that is none of the view's, so the
 // caller can hand it on. Every press on the grid takes the keyboard.
 func (v *View) Pointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
+	if event.Target == v.cfg.HBarID || v.hbar.dragging {
+		return v.hbarPointer(event)
+	}
 	if event.Target == v.cfg.BarID || v.bar.dragging {
 		return v.barPointer(event)
 	}

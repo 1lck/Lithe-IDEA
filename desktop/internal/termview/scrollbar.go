@@ -58,16 +58,99 @@ func (v *View) barFade(canvas *gfx.Canvas) float32 {
 	return canvas.Animate(id, 0, target, gfx.DefaultMotion())
 }
 
-// paintScrollbar draws the scrollbar over the right edge of the grid. It is only drawn while
-// the view moves or the pointer is over the terminal, but its track always takes hits while
-// there is history, so moving to the right edge brings it back.
+// horizontalBarArea is the strip along the bottom of the grid for the
+// horizontal scrollbar when unwrapped content extends past the right edge.
+func (v *View) horizontalBarArea() (gfx.Rect, bool) {
+	if !v.unwrapActive() || v.unwrapped.limit <= 0 || v.cellW <= 0 || v.rowH <= 0 {
+		return gfx.Rect{}, false
+	}
+	cols, rows := v.screen.Size()
+	height := float32(10)
+	area := gfx.Rect{
+		X:      v.layout.left,
+		Y:      v.layout.top + float32(rows)*v.rowH - height,
+		Width:  float32(cols) * v.cellW,
+		Height: height,
+	}
+	return area, true
+}
+
+// horizontalScrollArea declares the horizontal scrollbar over the bottom edge.
+func (v *View) horizontalScrollArea(canvas *gfx.Canvas, area gfx.Rect) components.ScrollArea {
+	theme := gfx.Theme{
+		Border:          withAlpha(v.pal.termFG, 0.22),
+		MutedForeground: withAlpha(v.pal.termFG, 0.55),
+	}
+	content := gfx.Size{
+		Width:  float32(v.layout.cols+v.unwrapped.limit) * v.cellW,
+		Height: area.Height,
+	}
+	return components.BeginScrollArea(canvas, theme, area, content).
+		Bars(components.ScrollBarStyle{Size: 11, HoverSize: 5, Inset: 1, MinThumb: 20}).
+		Offset(float32(v.unwrapped.offset)*v.cellW, 0).
+		HorizontalScrollbar(v.cfg.HBarID, v.cfg.Messages.ScrollbarLabel, "")
+}
+
+// paintScrollbar draws the vertical and horizontal scrollbars over the edges of the grid.
+// The vertical bar is only drawn while the view moves or the pointer is over the terminal,
+// but its track always takes hits while there is history, so moving to the right edge brings
+// it back. The horizontal bar appears whenever unwrapped lines extend past the right edge.
 func (v *View) paintScrollbar(canvas *gfx.Canvas) {
+	if area, ok := v.horizontalBarArea(); ok {
+		bar := v.horizontalScrollArea(canvas, area)
+		bar.EndContent()
+	}
 	if !v.scrollbarShown() || v.rowH <= 0 {
 		return
 	}
 	fade := v.barFade(canvas)
 	area := v.scrollArea(canvas, v.layout.area, fade)
 	area.EndContent()
+}
+
+// hbarPointer drags the horizontal thumb and pages when its track is pressed.
+func (v *View) hbarPointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
+	area, ok := v.horizontalBarArea()
+	if !ok || v.cellW <= 0 {
+		v.hbar.dragging = false
+		return gfx.EventResult{}, false
+	}
+	bounds := v.horizontalScrollArea(nil, area).Geometry()
+	switch event.Kind {
+	case gfx.PointerDown:
+		if event.Button != gfx.PointerButtonPrimary && event.Button != gfx.PointerButtonNone {
+			return gfx.EventResult{}, false
+		}
+		thumb := bounds.HorizontalThumb
+		switch {
+		case event.X < thumb.X:
+			v.unwrapped.offset = max(0, v.unwrapped.offset-v.layout.cols/2)
+			return gfx.EventResult{Handled: true, Repaint: true}, true
+		case event.X >= thumb.X+thumb.Width:
+			v.unwrapped.offset = min(v.unwrapped.limit, v.unwrapped.offset+v.layout.cols/2)
+			return gfx.EventResult{Handled: true, Repaint: true}, true
+		}
+		v.hbar.dragging = true
+		v.hbar.grab = event.X - thumb.X
+		return gfx.EventResult{Handled: true, Repaint: true}, true
+	case gfx.PointerMove, gfx.PointerUp:
+		if !v.hbar.dragging {
+			return gfx.EventResult{}, false
+		}
+		offset := bounds.HorizontalOffsetForThumb(event.X - v.hbar.grab)
+		v.unwrapped.offset = max(0, min(v.unwrapped.limit, int(math.Round(float64(offset/v.cellW)))))
+		if event.Kind == gfx.PointerUp {
+			v.hbar.dragging = false
+		}
+		return gfx.EventResult{Handled: true, Repaint: true}, true
+	case gfx.PointerExit:
+		if !v.hbar.dragging {
+			return gfx.EventResult{}, false
+		}
+		v.hbar.dragging = false
+		return gfx.EventResult{Handled: true}, true
+	}
+	return gfx.EventResult{}, false
 }
 
 // barPointer drags the thumb and pages when the track beside it is pressed. It reports false

@@ -98,3 +98,11 @@ func (a *App) setTerminalBehavior(behavior settingswindow.TerminalBehavior) {
 	a.settings.TerminalBehavior = behavior
 	a.saveSettings()
 }
+
+// toggleTerminalWordWrap flips the word-wrap switch from the button in the
+// terminal's top-right corner and persists it like the settings page does.
+func (a *App) toggleTerminalWordWrap() {
+	behavior := a.settings.TerminalBehavior
+	behavior.DisableWordWrap = !behavior.DisableWordWrap
+	a.setTerminalBehavior(behavior)
+}

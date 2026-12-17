@@ -70,6 +70,32 @@ func TestWordWrapOffLaysLongLineSideBySideAndScrollsHorizontally(t *testing.T) {
 	}
 }
 
+func TestHorizontalScrollbarDragChangesOffset(t *testing.T) {
+	rig := newFontRig(t)
+	rig.view.cfg.HBarID = gfx.Item(99)
+	rig.view.SetOptions(Options{WordWrapOff: true})
+	output(rig.view, &rig.shell.fakeShell, strings.Repeat("a", 160))
+	rig.paint()
+	area, ok := rig.view.horizontalBarArea()
+	if !ok {
+		t.Fatal("a wide unwrapped line has no horizontal scrollbar")
+	}
+	rig.view.unwrapped.offset = 0
+	geometry := rig.view.horizontalScrollArea(nil, area).Geometry()
+	thumb := geometry.HorizontalThumb
+	y := thumb.Y + thumb.Height/2
+	x := thumb.X + thumb.Width/2
+	rig.view.Pointer(gfx.PointerEvent{Kind: gfx.PointerDown, Button: gfx.PointerButtonPrimary, Target: rig.view.cfg.HBarID, X: x, Y: y})
+	rig.view.Pointer(gfx.PointerEvent{Kind: gfx.PointerMove, Button: gfx.PointerButtonPrimary, Captured: true, Target: rig.view.cfg.HBarID, X: x + thumb.Width/2, Y: y})
+	if rig.view.unwrapped.offset <= 0 {
+		t.Fatalf("horizontal scrollbar drag left offset %d", rig.view.unwrapped.offset)
+	}
+	rig.view.Pointer(gfx.PointerEvent{Kind: gfx.PointerUp, Button: gfx.PointerButtonPrimary, Captured: true, Target: rig.view.cfg.HBarID, X: x + thumb.Width/2, Y: y})
+	if rig.view.hbar.dragging {
+		t.Fatal("horizontal scrollbar drag did not end")
+	}
+}
+
 func TestLinkHoverMarksAndClears(t *testing.T) {
 	rig := newFontRig(t)
 	var opened string

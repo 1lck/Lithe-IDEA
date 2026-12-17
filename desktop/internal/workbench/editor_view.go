@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -465,23 +466,46 @@ func (a *App) terminalView(t *terminal) {
 // chords take precedence over the window's editor Find and folding bindings.
 func (a *App) terminalGrid(name string, t *terminal) {
 	ui.Part(name)
-	box := ui.Control(a.text.Terminal.Label, &t.input).Fill().Draw(t.draw)
-	if t.refocusGrid {
-		box.RequestFocus()
-		t.refocusGrid = false
-	}
-	// A project tree row dropped on the terminal pastes its path (terminal_drop.go).
-	box.DropTarget(&a.dnd.tree, a.terminalTreeAccept, a.terminalTreeDrop)
-	ui.FocusBind(box, &a.focus, focusTarget{term: t.id})
-	if box.Shortcut(primaryModifier(), "f") {
-		selection := t.find.openingSelection(t.view)
-		ui.After(func() {
-			t.find.show(selection)
-			a.performed("terminal.find.open", surfaceShortcut)
+	ui.Stack().Fill().Children(func() {
+		box := ui.Control(a.text.Terminal.Label, &t.input).Fill().Draw(t.draw)
+		t.hit = box.N().ID
+		if t.refocusGrid {
+			box.RequestFocus()
+			t.refocusGrid = false
+		}
+		// A project tree row dropped on the terminal pastes its path (terminal_drop.go).
+		box.DropTarget(&a.dnd.tree, a.terminalTreeAccept, a.terminalTreeDrop)
+		ui.FocusBind(box, &a.focus, focusTarget{term: t.id})
+		if box.Shortcut(primaryModifier(), "f") {
+			selection := t.find.openingSelection(t.view)
+			ui.After(func() {
+				t.find.show(selection)
+				a.performed("terminal.find.open", surfaceShortcut)
+			})
+		}
+		a.terminalZoomShortcuts(box)
+		a.terminalMenu(box, t)
+
+		wordWrapOff := a.settings.TerminalBehavior.DisableWordWrap
+		label := i18n.Shared(a.language(), "desktop.settings.terminal.wordWrap")
+		background, border, ink := a.colors.Panel, a.colors.Line, a.colors.Subtle
+		if wordWrapOff {
+			background, border, ink = a.colors.Active, a.colors.Accent, a.colors.Text
+		}
+		ui.Part("word-wrap")
+		button := ui.ButtonBase(label).Absolute().Top(8).Right(8).Size(24, 24).Radius(6).
+			Background(background).Border(1, border).Items(ui.Center).Justify(ui.Center).
+			Hover(ui.Look{}.Border(a.colors.Accent)).Tooltip(label)
+		button.Children(func() {
+			ui.Icon(icons.WrapText).Size(14, 14).Color(ink)
 		})
-	}
-	a.terminalZoomShortcuts(box)
-	a.terminalMenu(box, t)
+		if button.Clicked() {
+			ui.After(func() {
+				a.toggleTerminalWordWrap()
+				a.focusTerminal(t.id)
+			})
+		}
+	})
 }
 
 // terminalInput makes the handlers and the painter of terminal t, once, when it is opened.

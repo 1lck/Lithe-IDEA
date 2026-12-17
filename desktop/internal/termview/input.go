@@ -342,7 +342,7 @@ func (v *View) scrollView(lines int) gfx.EventResult {
 // screen, where a pager or editor owns the display and has no history, and otherwise into
 // scrolling of the history. The second result is false for an event of another target.
 func (v *View) Scroll(event gfx.ScrollEvent) (gfx.EventResult, bool) {
-	if event.Target != v.cfg.HitID && event.Target != v.cfg.BarID {
+	if event.Target != v.cfg.HitID && event.Target != v.cfg.BarID && event.Target != v.cfg.HBarID {
 		return gfx.EventResult{}, false
 	}
 	if v.cellW <= 0 || v.rowH <= 0 {

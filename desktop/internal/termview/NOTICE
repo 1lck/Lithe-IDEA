@@ -118,9 +118,9 @@ Later Motty fixes taken after that baseline:
 - 7d737912  Ctrl+V pastes by default on Windows and Linux, with a switch to send it to the
             program instead
 - fa91992a  word wrap can be turned off so a long line lays its wrapped rows side by side and
-            scrolls horizontally (Shift+wheel, horizontal scroll); here through the Terminal
-            settings switch rather than the Motty toolbar, and without a horizontal scrollbar
-            or image repositioning while unwrapped
+            scrolls horizontally (Shift+wheel, horizontal scroll, draggable bottom scrollbar);
+            here toggled from the Terminal settings switch and a top-right terminal button
+            rather than the Motty toolbar, and without image repositioning while unwrapped
 
 These Motty changes to internal/localshell were taken with it:
 
