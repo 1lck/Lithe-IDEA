@@ -535,19 +535,33 @@ func TestGitHubInboxRowChips(t *testing.T) {
 func TestGitHubInboxStatusColor(t *testing.T) {
 	h, _ := newPullRequestHarness(t)
 	a := h.app
+	red, orange, yellow, blue := gfx.RGB24(0xE5484D), gfx.RGB24(0xE8710A), gfx.RGB24(0xC99A00), gfx.RGB24(0x3574F0)
+	green, gray := gfx.RGB24(0x2E9E4F), gfx.RGB24(0x7A7F8A)
 	for status, want := range map[string]gfx.Color{
-		"draft":              a.colors.Subtle,
-		"reviewed":           a.colors.Accent,
-		"":                   a.colors.Success,
-		"reviewRequested":    a.colors.Success,
-		"reReviewRequested":  a.colors.Success,
-		"waitingForAuthor":   a.colors.Success,
-		"updatedSinceReview": a.colors.Success,
-		"unknown":            a.colors.Success,
+		"draft":              gray,
+		"reviewed":           green,
+		"":                   green,
+		"reviewRequested":    red,
+		"reReviewRequested":  orange,
+		"waitingForAuthor":   yellow,
+		"updatedSinceReview": blue,
+		"unknown":            a.colors.Subtle,
 	} {
 		if got := a.inboxStatusColor(status); got != want {
 			t.Fatalf("status %q: got %v, want %v", status, got, want)
 		}
+	}
+	// A color chosen in Settings replaces the default and resetting brings it back.
+	a.setGitHubInboxColor("waitingForAuthor", "#8b5cf6")
+	if got := a.inboxStatusColor("waitingForAuthor"); got != gfx.RGB24(0x8B5CF6) {
+		t.Fatalf("chosen color = %v", got)
+	}
+	if a.settings.GitHubInboxColors["waitingForAuthor"] != "#8b5cf6" {
+		t.Fatalf("stored colors = %v", a.settings.GitHubInboxColors)
+	}
+	a.setGitHubInboxColor("", "")
+	if got := a.inboxStatusColor("waitingForAuthor"); got != yellow {
+		t.Fatalf("reset color = %v", got)
 	}
 	lang := a.language()
 	if got := githubInboxStatusText(lang, "issue", ""); got != i18n.Shared(lang, "desktop.github.filter.open") {
@@ -589,9 +603,11 @@ func TestGitHubInboxReviewColorsIndependentOfReadState(t *testing.T) {
 				t.Fatalf("%s: %v", filter, s.indices[filter])
 			}
 		}
-		red, blue, yellow := gfx.RGB24(0xE5484D), gfx.RGB24(0x3485F6), gfx.RGB24(0xEAB308)
-		for i, want := range []gfx.Color{red, red, blue, yellow, {}, {}, {}, {}, {}} {
-			if got := githubInboxColor(s.rows[i].reviewStatus()); got != want {
+		a := &App{github: &githubAccount{}}
+		red, orange, yellow, blue := gfx.RGB24(0xE5484D), gfx.RGB24(0xE8710A), gfx.RGB24(0xC99A00), gfx.RGB24(0x3574F0)
+		green, gray := gfx.RGB24(0x2E9E4F), gfx.RGB24(0x7A7F8A)
+		for i, want := range []gfx.Color{red, orange, yellow, blue, green, green, gray, green, {}} {
+			if got := a.inboxStatusColor(s.rows[i].reviewStatus()); got != want {
 				t.Fatalf("row %d: got %v, want %v", i, got, want)
 			}
 		}
@@ -614,5 +630,43 @@ func TestGitHubInboxReviewColorsIndependentOfReadState(t *testing.T) {
 	s.apply(results)
 	if len(s.partial) != 0 || len(s.indices["reviewRequested"]) != 0 || s.unreadCount != 0 {
 		t.Fatal("stale snapshot metadata")
+	}
+}
+
+func TestGitHubInboxNumberChipModifierClickOpensBrowser(t *testing.T) {
+	h, _ := newPullRequestHarness(t)
+	a := h.app
+	s := &a.pullRequests.inbox
+	s.open = true
+	link := "https://github.com/fixture/workspace/issues/4"
+	s.apply([]githubInboxResult{{repo: *a.pullRequests.repo, items: []githubapi.InboxItem{
+		{Kind: "issue", Number: 4, Title: "Open issue", URL: link, Author: githubapi.User{Login: "alice"}},
+	}}})
+	a.invalidator.Invalidate()
+	h.settleChain()
+	tabs := len(a.project.pullRequestTabs.list)
+	opened := []string{}
+	previous := openURL
+	openURL = func(url string) error { opened = append(opened, url); return nil }
+	t.Cleanup(func() { openURL = previous })
+	point := center(h.pageHit("#4").Bounds)
+	if err := h.driver.KeyDown(linkModifierTestKey(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Move(point.X, point.Y); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Click(point.X, point.Y); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.KeyUp(linkModifierTestKey(), ""); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	if len(opened) != 1 || opened[0] != link {
+		t.Fatalf("opened = %v, want [%s]", opened, link)
+	}
+	if len(a.project.pullRequestTabs.list) != tabs {
+		t.Fatal("modifier-click must open the browser, not the issue tab")
 	}
 }

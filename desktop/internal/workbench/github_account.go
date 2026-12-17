@@ -65,6 +65,8 @@ type githubAccount struct {
 	// that finishes after a newer load, sign-in, sign-out or close.
 	loadCancel context.CancelFunc
 	loadGen    int
+	// inboxColors are the user's GitHub inbox status colors, by status key; guarded by mu.
+	inboxColors map[string]string
 	// token is kept in memory after it is validated, for the requests the account makes.
 	token  string
 	client githubClient
@@ -421,8 +423,9 @@ func (a *App) githubSettings() *settingswindow.GitHubAccount {
 				Error:           s.err,
 			}
 		},
-		SignIn:  func() { a.post(func(a *App) { a.startGitHubSignIn() }) },
-		Cancel:  func() { a.post(func(a *App) { a.cancelGitHubSignIn() }) },
-		SignOut: func() { a.post(func(a *App) { a.signOutGitHub() }) },
+		SignIn:      func() { a.post(func(a *App) { a.startGitHubSignIn() }) },
+		Cancel:      func() { a.post(func(a *App) { a.cancelGitHubSignIn() }) },
+		SignOut:     func() { a.post(func(a *App) { a.signOutGitHub() }) },
+		InboxColors: a.githubInboxColorSettings(),
 	}
 }

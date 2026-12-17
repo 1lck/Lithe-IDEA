@@ -36,25 +36,38 @@ func githubInboxLabel(lang i18n.Language, status string) string {
 	}
 }
 
-func githubInboxColor(status string) gfx.Color {
-	switch status {
-	case "reviewRequested", "reReviewRequested":
-		return gfx.RGB24(0xE5484D)
-	case "waitingForAuthor":
-		return gfx.RGB24(0x3485F6)
-	case "updatedSinceReview":
-		return gfx.RGB24(0xEAB308)
-	default:
-		return gfx.Color{}
-	}
+// githubInboxStatusKeys are the inbox statuses whose color the user can choose in
+// Settings, in the order the GitHub page lists them. "open" stands for issues and
+// ready pull requests, which have no review state.
+var githubInboxStatusKeys = []string{"reviewRequested", "reReviewRequested", "waitingForAuthor", "updatedSinceReview", "reviewed", "draft", "open"}
+
+// githubInboxDefaultColors are the inbox status colors before the user picks their
+// own in Settings. They read apart at a glance: a review I owe is red, a re-review
+// orange, waiting for the author yellow, an update since my review blue, and a
+// reviewed, open or ready row green; a draft is neutral gray.
+var githubInboxDefaultColors = map[string]string{
+	"reviewRequested":    "#e5484d",
+	"reReviewRequested":  "#e8710a",
+	"waitingForAuthor":   "#c99a00",
+	"updatedSinceReview": "#3574f0",
+	"reviewed":           "#2e9e4f",
+	"draft":              "#7a7f8a",
+	"open":               "#2e9e4f",
 }
 
-func githubInboxDot(status string) {
-	color := githubInboxColor(status)
-	if color.Alpha == 0 {
-		return
+func githubInboxHexColor(value string) (gfx.Color, bool) {
+	if len(value) != 7 || value[0] != '#' {
+		return gfx.Color{}, false
 	}
-	ui.Row().Size(7, 7).Radius(4).Shrink(0).Background(color).Children(func() {})
+	v, err := strconv.ParseUint(value[1:], 16, 32)
+	if err != nil {
+		return gfx.Color{}, false
+	}
+	return gfx.RGB24(uint32(v)), true
+}
+
+func (a *App) githubInboxDot(status string) {
+	ui.Row().Size(7, 7).Radius(4).Shrink(0).Background(a.inboxStatusColor(status)).Children(func() {})
 }
 
 const (
@@ -62,17 +75,26 @@ const (
 	githubInboxChipPad    float32 = 6
 )
 
-// inboxStatusColor is the row's status color: draft is neutral gray, reviewed
-// is the accent blue, and ready or any other review state is green.
+// inboxStatusColor is the row's status color: the color chosen in Settings for the
+// status, or its default. An empty status stands for the open/ready rows.
 func (a *App) inboxStatusColor(status string) gfx.Color {
-	switch status {
-	case "draft":
-		return a.colors.Subtle
-	case "reviewed":
-		return a.colors.Accent
-	default:
-		return a.colors.Success
+	if status == "" {
+		status = "open"
 	}
+	if status == "unknown" {
+		return a.colors.Subtle
+	}
+	chosen := ""
+	if a.github != nil {
+		chosen = a.github.inboxColor(status)
+	}
+	if color, ok := githubInboxHexColor(chosen); ok {
+		return color
+	}
+	if color, ok := githubInboxHexColor(githubInboxDefaultColors[status]); ok {
+		return color
+	}
+	return a.colors.Subtle
 }
 
 // githubInboxStatusText is the visible status of an inbox row. Issues and ready
@@ -121,11 +143,11 @@ func (a *App) githubInboxAction(p *project) {
 		})
 	}
 	if len(s.indices["reviewRequested"])+len(s.indices["reReviewRequested"]) > 0 {
-		githubInboxDot("reviewRequested")
+		a.githubInboxDot("reviewRequested")
 	}
 	for _, status := range []string{"waitingForAuthor", "updatedSinceReview"} {
 		if len(s.indices[status]) > 0 {
-			githubInboxDot(status)
+			a.githubInboxDot(status)
 		}
 	}
 }
@@ -174,13 +196,52 @@ var githubInboxPRIcon = func() gfx.Icon {
 	return icon
 }()
 
-func (a *App) inboxMetadata(s *githubInboxState, item githubInboxRow, lang i18n.Language) bool {
+// openGitHubInboxLink opens the pull request or issue of an inbox row in the browser.
+func (a *App) openGitHubInboxLink(item githubInboxRow) {
+	url := item.URL
+	if !githubInboxIssueURL(url) {
+		return
+	}
+	ui.After(func() {
+		if err := openURL(url); err != nil {
+			a.notifyError(i18n.SharedFormat(a.language(), "desktop.github.openFailed", map[string]string{"reason": err.Error()}))
+		}
+	})
+}
+
+// inboxNumberChip draws the row's "#number" capsule. A Command-click (Control on
+// other platforms) opens the pull request or issue in the browser; a plain click
+// opens the row. It is outlined and monospaced so it reads apart from the filled
+// author and tinted status capsules.
+func (a *App) inboxNumberChip(p *project, item githubInboxRow, size float32) bool {
+	text := "#" + strconv.FormatUint(item.Number, 10)
+	button := ui.Row().Height(githubInboxChipHeight).Items(ui.Center).PadX(githubInboxChipPad).Radius(githubInboxChipHeight/2).
+		Stroke(1, a.colors.Line).Shrink(0).
+		HitWith(ui.ID(), text, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
+		Tooltip(i18n.Shared(a.language(), "desktop.github.openInBrowser"))
+	button.Children(func() {
+		ui.Text(text).FontSize(size).Weight(gfx.WeightMedium).Mono().Color(a.colors.Subtle).Shrink(0)
+	})
+	if !button.Clicked() {
+		return false
+	}
+	info, _ := ui.Canvas().ClickInfo()
+	if linkModifierHeld(info.Modifiers) {
+		a.openGitHubInboxLink(item)
+	} else {
+		ui.After(func() { a.openGitHubInboxRow(p, item) })
+	}
+	return true
+}
+
+func (a *App) inboxMetadata(p *project, s *githubInboxState, item githubInboxRow, lang i18n.Language) bool {
 	f := s.filter
 	size := a.theme.Metrics.FontSizeS - 1
 	status := item.reviewStatus()
+	handled := false
 	ui.Row().FillWidth().Height(20).Gap(6).Items(ui.Center).Clip().Children(func() {
 		ui.Part("number")
-		a.githubInboxChip("#"+strconv.FormatUint(item.Number, 10), size, a.colors.Subtle, a.colors.Hover)
+		handled = a.inboxNumberChip(p, item, size)
 		// Author and status chips keep the row's filter toggle; a selected chip takes the accent tint.
 		// The author chip shows the complete login and only shortens when the row truly cannot fit it.
 		link := func(field *string, value, label, text string, color, background gfx.Color, flexible bool) {
@@ -221,6 +282,9 @@ func (a *App) inboxMetadata(s *githubInboxState, item githubInboxRow, lang i18n.
 		}
 		link(&f.review, status, githubInboxLabel(lang, status), text, color, color.WithAlpha(0.14), false)
 	})
+	if handled {
+		return true
+	}
 	if f == s.filter {
 		return false
 	}
@@ -317,7 +381,7 @@ func (a *App) drawGitHubItems(p *project, s *githubInboxState, loading bool, fil
 							weight = gfx.WeightBold
 						}
 						ui.Text(item.Title).Weight(weight).Ellipsis().MinWidth(0)
-						filtered = a.inboxMetadata(s, item, lang)
+						filtered = a.inboxMetadata(p, s, item, lang)
 					})
 				})
 				ui.Divider()

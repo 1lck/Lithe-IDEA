@@ -658,6 +658,10 @@ type settings struct {
 	// ProviderKeyStorage selects where Lithe keeps global AI provider API keys: "file" (default,
 	// owner-only file in application data) or "keychain" (system keychain).
 	ProviderKeyStorage string `json:"providerKeyStorage,omitempty"`
+	// GitHubInboxColors are the user's status colors of the GitHub inbox rows, by status key
+	// ("open" stands for issues and ready pull requests); a status without one keeps its
+	// default (github_inbox_view.go).
+	GitHubInboxColors map[string]string `json:"githubInboxColors,omitempty"`
 }
 
 const (
@@ -1328,6 +1332,7 @@ func New(options Options) *App {
 		a.aiAgents = new(aiWindowAgents)
 		a.aiWindow = a.newAIWindow()
 	}
+	a.github.setInboxColors(a.settings.GitHubInboxColors)
 	a.disableRecommendations = options.DisablePluginRecommendations
 	a.recommendationFetcher = options.PluginRecommendationFetcher
 	if options.Logs != nil && options.first == nil {
