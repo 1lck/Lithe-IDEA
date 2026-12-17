@@ -57,7 +57,7 @@ func (a *App) projectTree(p *project) {
 	}
 	if t.root == nil {
 		t.root = &treeNode{name: p.name, dir: true, expanded: true}
-		t.rowsDirty = true
+		t.invalidateRows(nil)
 		a.listTree(p, "")
 	}
 	switch {
@@ -192,20 +192,15 @@ func (a *App) syncTreeSelection(canvas *gfx.Canvas, t *fileTree) {
 			}
 		}
 	}
-	selected := -1
-	for i, n := range t.rows {
-		if n == t.selected {
-			selected = i
+	selected := t.rowIndex(t.selected)
+	if i := t.rowIndex(t.show); i >= 0 {
+		first, last := t.view.Visible()
+		if i < first || i > last {
+			t.view.ScrollTo(i, ui.ListCenter)
+			canvas.RequestFrame()
 		}
-		if n == t.show {
-			first, last := t.view.Visible()
-			if i < first || i > last {
-				t.view.ScrollTo(i, ui.ListCenter)
-				canvas.RequestFrame()
-			}
-			t.focusNode = n
-			t.show = nil
-		}
+		t.focusNode = t.show
+		t.show = nil
 	}
 	if t.view.Selected() != selected {
 		t.view.Select(selected)
@@ -235,10 +230,20 @@ func (a *App) measureTree(canvas *gfx.Canvas, t *fileTree) float32 {
 		return t.view.RowWidth
 	}
 	width := float32(0)
-	for _, n := range t.rows {
-		// Every row starts after the room of a chevron, which a row without one keeps empty.
-		row := float32(n.rowDepth()*treelist.Indent) + treeChevron + treelist.Icon + treelist.Gap + canvas.TextWidthWeight(n.rowLabel(), font, t.rowWeight(n)) + treelist.Trailing
-		width = max(width, row)
+	for i := 0; i < len(t.rows); {
+		block := t.rows[i].block
+		if block.widest == 0 || t.measureFont != font {
+			block.widest = 0
+			for _, n := range t.rows[i:block.end] {
+				if n.width == 0 || t.measureFont != font {
+					// Rows without a chevron keep its room empty.
+					n.width = float32(n.rowDepth()*treelist.Indent) + treeChevron + treelist.Icon + treelist.Gap + canvas.TextWidthWeight(n.rowLabel(), font, t.rowWeight(n)) + treelist.Trailing
+				}
+				block.widest = max(block.widest, n.width)
+			}
+		}
+		width = max(width, block.widest)
+		i = block.end
 	}
 	t.measureDirty, t.measureFont = false, font
 	return width + treeScrollPad
@@ -312,10 +317,7 @@ func (a *App) focusTreeRow(canvas *gfx.Canvas, t *fileTree) {
 	if n == nil {
 		return
 	}
-	for i, row := range t.rows {
-		if row != n {
-			continue
-		}
+	if i := t.rowIndex(n); i >= 0 {
 		if first, last := t.view.Visible(); i >= first && i <= last {
 			canvas.RequestFrame()
 			canvas.RequestFocus(t.view.RowID(i))
