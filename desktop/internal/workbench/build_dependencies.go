@@ -284,34 +284,13 @@ func buildFileOf(p *project, instance *buildInstance, projectID string) string {
 	if !filepath.IsAbs(directory) {
 		directory = filepath.Join(p.root, filepath.FromSlash(directory))
 	}
-	for _, marker := range buildMarkers(instance.Manifest, instance.BuildSystemID) {
+	for _, marker := range instance.System.Markers {
 		path := filepath.Join(directory, filepath.FromSlash(marker))
 		if info, err := os.Stat(path); err == nil && !info.IsDir() {
 			return path
 		}
 	}
 	return ""
-}
-
-// buildMarkers reads the detection markers a build system declares in its manifest.
-func buildMarkers(manifest json.RawMessage, buildSystemID string) []string {
-	var declared struct {
-		BuildSystems []struct {
-			ID        string `json:"id"`
-			Detection struct {
-				Markers []string `json:"markers"`
-			} `json:"detection"`
-		} `json:"buildSystems"`
-	}
-	if json.Unmarshal(manifest, &declared) != nil {
-		return nil
-	}
-	for _, system := range declared.BuildSystems {
-		if system.ID == buildSystemID {
-			return system.Detection.Markers
-		}
-	}
-	return nil
 }
 
 // appendBuildDependencyRows appends the rows of a Dependencies section of the build tree at

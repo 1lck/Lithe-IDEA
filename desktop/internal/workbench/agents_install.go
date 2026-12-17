@@ -42,7 +42,7 @@ func (a *App) resolveAgentSelection(ctx context.Context, root, pluginID, tool st
 	if err != nil {
 		return core.ToolchainSelection{}, err
 	}
-	options := a.toolchainOptions(ctx, root, manifests)
+	options := a.toolchainOptions(root)
 	options.Lookup = agentCommandLookup(a.installedCommands(), pluginID)
 	return toolchain.Resolve(ctx, a.kernel, root, ".", tool, "", nil, manifests, options)
 }

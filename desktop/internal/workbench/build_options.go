@@ -180,7 +180,7 @@ func (a *App) openBuildOptions(p *project, instance *buildInstance) {
 	editor := buildOptionsEditor{open: true, session: p.build.optionsSessions, loading: true}
 	if instance != nil {
 		editor.instance, editor.name, editor.root = instance.ID, buildSystemName(instance), buildRootDetail(instance)
-		editor.fields = declaredOptionFields(instance.Manifest, instance.BuildSystemID, instance.optionEditorState().Options)
+		editor.fields = declaredOptionFields(instance.System.Options, instance.optionEditorState().Options)
 	}
 	p.build.options = editor
 	a.readBuildIgnoredPaths(p, false)

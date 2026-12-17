@@ -234,8 +234,8 @@ func TestInstalledSnapshotUsesCoreVersionAndEnablementSelection(t *testing.T) {
 	ctx := context.Background()
 	kernel := &snapshotKernel{fakeKernel: &fakeKernel{}}
 	service := &Service{kernel: kernel}
-	old := snapshotEntry(t, "dev.lithe.test.versioned", "1.0.0", `{"version":"1.0.0"}`)
-	latest := snapshotEntry(t, old.Installed.ID, "2.0.0", `{"version":"2.0.0"}`)
+	old := snapshotEntry(t, "dev.lithe.test.versioned", "1.0.0", snapshotManifest(t, "dev.lithe.test.versioned"))
+	latest := snapshotEntry(t, old.Installed.ID, "2.0.0", snapshotManifest(t, old.Installed.ID))
 	entries := []pluginmanager.Entry{old, latest}
 	snapshot, err := service.ReadInstalled(ctx, entries)
 	if err != nil || len(snapshot.ToolchainPlugins()) != 1 || snapshot.ToolchainPlugins()[0].Version != "2.0.0" {
@@ -369,5 +369,29 @@ func TestInstalledSnapshotIsolatesCorruptManifestsRejectedByCoreJSONParser(t *te
 	}
 	if !foundHealthySummary {
 		t.Fatalf("InstalledSummaries missing healthy plugin: %+v", summaries)
+	}
+}
+
+func TestInstalledSummariesKeepsPackageRowsWithoutCore(t *testing.T) {
+	entries := []pluginmanager.Entry{
+		{Installed: pluginpkg.Installed{ID: "dev.lithe.test.z"}},
+		{Installed: pluginpkg.Installed{ID: "dev.lithe.test.a"}},
+	}
+	for _, tc := range []struct {
+		name    string
+		service *Service
+	}{
+		{"nil receiver", nil},
+		{"missing kernel", &Service{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows, err := tc.service.InstalledSummaries(t.Context(), entries)
+			if !errors.Is(err, ErrAssembly) {
+				t.Fatalf("InstalledSummaries error = %v, want ErrAssembly", err)
+			}
+			if len(rows) != 2 || rows[0].Summary.PluginID != entries[1].Installed.ID || rows[1].Summary.PluginID != entries[0].Installed.ID {
+				t.Fatalf("want fallback rows sorted by ID, got %+v", rows)
+			}
+		})
 	}
 }

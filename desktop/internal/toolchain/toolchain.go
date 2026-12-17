@@ -163,6 +163,8 @@ type Options struct {
 	// loads leave it empty.
 	MinimumVersion string
 	Downloads      map[string][]Download
+	// ManagedFacts inspects only the packages Core identified as managed.
+	ManagedFacts func(context.Context, []json.RawMessage, []core.ToolchainIdentity, map[string][]Download) (map[string][]string, map[string]string, []ManagedDependency)
 	// ManagedHomes are ready managed-runtime home directories keyed by bound tool ID.
 	ManagedHomes map[string][]string
 	// ManagedTools maps a bound tool ID to the plugin ID that declares it in managedRuntimes.

@@ -113,20 +113,19 @@ func (a *App) resolveToolchainSelectionFrom(ctx context.Context, root, directory
 	if directory == "" {
 		directory = "."
 	}
-	return toolchain.Resolve(ctx, a.kernel, root, directory, tool, minimumVersion, nil, manifests, a.toolchainOptions(ctx, root, manifests))
+	return toolchain.Resolve(ctx, a.kernel, root, directory, tool, minimumVersion, nil, manifests, a.toolchainOptions(root))
 }
 
-func (a *App) toolchainOptions(ctx context.Context, root string, manifests []json.RawMessage) toolchain.Options {
-	return a.toolchainOptionsWithDownloads(ctx, root, manifests, nil)
+func (a *App) toolchainOptions(root string) toolchain.Options {
+	return a.toolchainOptionsWithDownloads(root, nil)
 }
 
-func (a *App) toolchainOptionsWithDownloads(ctx context.Context, root string, manifests []json.RawMessage, downloads map[string][]toolchain.Download) toolchain.Options {
-	homes, tools, dependencies := a.plugins.ManagedToolchainFacts(ctx, manifests, downloads)
+func (a *App) toolchainOptionsWithDownloads(root string, downloads map[string][]toolchain.Download) toolchain.Options {
 	return a.plugins.ToolchainOptions(root, toolchain.Options{
 		Downloads: downloads,
 		Global:    root == "", GlobalRoot: a.globalToolchainRoot(), Platform: buildPlatform(),
-		ManagedHomes: homes, ManagedTools: tools, ManagedDependencies: dependencies,
-		Probe: a.toolchainProbe,
+		ManagedFacts: a.plugins.ManagedToolchainFacts,
+		Probe:        a.toolchainProbe,
 	})
 }
 

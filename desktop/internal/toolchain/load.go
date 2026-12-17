@@ -48,21 +48,26 @@ func RegistryInput(manifests []json.RawMessage) (json.RawMessage, error) {
 	}{plugins})
 }
 
-// PluginNames maps each manifest's plugin ID to its display name. Manifests
-// without either field are left out; the caller then shows the plugin ID.
-func PluginNames(manifests []json.RawMessage) map[string]string {
-	names := make(map[string]string, len(manifests))
-	for _, manifest := range manifests {
-		var identity struct {
-			ID          string `json:"id"`
-			DisplayName string `json:"displayName"`
+// useRegistry derives all labels and cache keys from the same validated batch.
+func (options *Options) useRegistry(ctx context.Context, manifests []json.RawMessage, registry core.ToolchainRegistry) {
+	if options.Providers != nil {
+		options.providerVersions = make(map[string]string, len(registry.Identities))
+		for _, identity := range registry.Identities {
+			options.providerVersions[identity.ID] = identity.Version
 		}
-		if json.Unmarshal(manifest, &identity) != nil || identity.ID == "" || identity.DisplayName == "" {
-			continue
-		}
-		names[identity.ID] = identity.DisplayName
 	}
-	return names
+	if options.ManagedFacts != nil {
+		// ManagedFacts appends offers. Keep each attempt independent of
+		// discarded provider generations and of the caller's inputs.
+		if options.Downloads != nil {
+			downloads := make(map[string][]Download, len(options.Downloads))
+			for toolID, offers := range options.Downloads {
+				downloads[toolID] = slices.Clone(offers)
+			}
+			options.Downloads = downloads
+		}
+		options.ManagedHomes, options.ManagedTools, options.ManagedDependencies = options.ManagedFacts(ctx, manifests, registry.Identities, options.Downloads)
+	}
 }
 
 // Load reads one project directory: declared scans, native evidence, bounded
@@ -108,17 +113,15 @@ func load(ctx context.Context, kernel Kernel, root, directory string, manifests 
 	if err != nil {
 		return Snapshot{}, err
 	}
-	if options.Providers != nil {
-		options.providerVersions, err = providerVersions(manifests)
-		if err != nil {
-			return Snapshot{}, err
-		}
-	}
+	options.useRegistry(ctx, manifests, registry)
 	plan, err := kernel.ToolchainDiscoveryPlanOf(ctx, registryRequest, workspace.platform)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	pluginNames := PluginNames(manifests)
+	pluginNames := make(map[string]string, len(registry.Identities))
+	for _, identity := range registry.Identities {
+		pluginNames[identity.ID] = identity.DisplayName
+	}
 	definitions := make(map[string]core.ToolchainToolDefinition, len(registry.Definitions))
 	for _, entry := range registry.Definitions {
 		definitions[entry.Definition.ID] = entry.Definition
@@ -401,12 +404,7 @@ func resolve(ctx context.Context, kernel Kernel, root, directory, tool, minimumV
 	if err != nil {
 		return Selection{}, err
 	}
-	if options.Providers != nil {
-		options.providerVersions, err = providerVersions(manifests)
-		if err != nil {
-			return Selection{}, err
-		}
-	}
+	options.useRegistry(ctx, manifests, registry)
 	plan, err := kernel.ToolchainDiscoveryPlanOf(ctx, registryRequest, workspace.platform)
 	if err != nil {
 		return Selection{}, err

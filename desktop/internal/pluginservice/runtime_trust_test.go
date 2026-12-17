@@ -410,7 +410,7 @@ func TestToolDownloadOfflineRetryAndReuse(t *testing.T) {
 	inspect := func() toolchain.Download {
 		t.Helper()
 		offers := make(map[string][]toolchain.Download)
-		homes, _, _ := service.ManagedToolchainFacts(ctx, []json.RawMessage{manifest}, offers)
+		homes, _, _ := service.ManagedToolchainFacts(ctx, []json.RawMessage{manifest}, managedIdentities(t, manifest), offers)
 		if len(homes) != 0 || len(offers[runtimeFixtureTool]) != 1 {
 			t.Fatalf("unexpected automatic homes or offers: %v, %v", homes, offers)
 		}
@@ -502,7 +502,7 @@ func TestManagedToolchainFactsFeedToolchainResolutionWithoutStartingBackend(t *t
 	// Before preparation: unbound dependency beta is already surfaced read-only as notFound,
 	// without starting any backend process.
 	beforeStarts := kernel.starts.Load()
-	beforeHomes, beforeDeclarers, beforeDeps := service.ManagedToolchainFacts(ctx, []json.RawMessage{manifest}, nil)
+	beforeHomes, beforeDeclarers, beforeDeps := service.ManagedToolchainFacts(ctx, []json.RawMessage{manifest}, managedIdentities(t, manifest), nil)
 	if kernel.starts.Load() != beforeStarts {
 		t.Fatalf("ManagedToolchainFacts started backend before preparation (%d -> %d)", beforeStarts, kernel.starts.Load())
 	}
@@ -533,7 +533,7 @@ func TestManagedToolchainFactsFeedToolchainResolutionWithoutStartingBackend(t *t
 	}
 
 	starts := kernel.starts.Load()
-	homes, declarers, deps := service.ManagedToolchainFacts(ctx, []json.RawMessage{manifest}, nil)
+	homes, declarers, deps := service.ManagedToolchainFacts(ctx, []json.RawMessage{manifest}, managedIdentities(t, manifest), nil)
 	if kernel.starts.Load() != starts {
 		t.Fatalf("ManagedToolchainFacts started backend unexpectedly (%d -> %d)", starts, kernel.starts.Load())
 	}
@@ -618,7 +618,7 @@ func TestToolDownloadRefusesDestinationInsideOpenProject(t *testing.T) {
 		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(archive)), ContentLength: int64(len(archive)), Request: request}, nil
 	})})
 	offers := make(map[string][]toolchain.Download)
-	if homes, _, _ := service.ManagedToolchainFacts(ctx, []json.RawMessage{manifest}, offers); len(homes) != 0 || len(offers[runtimeFixtureTool]) != 1 {
+	if homes, _, _ := service.ManagedToolchainFacts(ctx, []json.RawMessage{manifest}, managedIdentities(t, manifest), offers); len(homes) != 0 || len(offers[runtimeFixtureTool]) != 1 {
 		t.Fatalf("unexpected automatic homes or offers: %v, %v", homes, offers)
 	}
 	choice := offers[runtimeFixtureTool][0]
@@ -657,4 +657,13 @@ func TestToolDownloadRefusesDestinationInsideOpenProject(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(chosen, "bin", runtimeFixtureCommand())); err != nil {
 		t.Fatalf("published installation: %v", err)
 	}
+}
+
+func managedIdentities(t *testing.T, manifest json.RawMessage) []core.ToolchainIdentity {
+	t.Helper()
+	registry, err := core.NewClient().ToolchainRegistryOf(t.Context(), []json.RawMessage{manifest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return registry.Identities
 }

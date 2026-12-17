@@ -80,11 +80,11 @@ func (s *Service) EnsureAgentBackend(ctx context.Context, pluginID, agentID stri
 		return ErrBackendUnavailable
 	}
 	if s.Host.Running(pluginID) == nil {
-		manifest, err := s.installedManifest(ctx, pluginID)
+		_, declared, err := s.selectedManifest(ctx, pluginID, "")
 		if err != nil {
 			return err
 		}
-		if !declaresBackend(manifest) || !declaredActivation(manifest, "onAgent:"+agentID) {
+		if !activates(declared, "onAgent:"+agentID) {
 			return ErrAgentNotActivating
 		}
 	}

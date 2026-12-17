@@ -561,7 +561,7 @@ func TestBuildToolbarTogglesABooleanOption(t *testing.T) {
 	}
 	instance := p.selectedBuildInstance()
 	awaitStateWithin(t, h, 10*time.Second, "the toggle's icon", func() bool {
-		_, ok := h.app.pluginIcons.Lookup(instance.PluginID, pluginicons.Declaration{Path: "icons/offline.svg"})
+		_, ok := h.app.pluginIcons.Lookup(instance.PluginID, pluginicons.Declaration{Path: "icons/offline.svg", Mode: pluginicons.ModeTemplate})
 		return ok
 	})
 	h.settle()

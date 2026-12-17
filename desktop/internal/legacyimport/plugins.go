@@ -96,6 +96,9 @@ func listPlugins(root string, record func([]byte) (id, version string, ok bool))
 		if !ok || id != entry.Name() {
 			continue
 		}
+		// These are foreign, pre-Viva manifests, not installed packages in the
+		// current Core catalog. Use the legacy label only for the migration list;
+		// the marketplace revalidates any package the user chooses to install.
 		name := id
 		if version != "" && filepath.IsLocal(version) {
 			if manifest, err := readBounded(filepath.Join(directory, version, "plugin.json")); err == nil {

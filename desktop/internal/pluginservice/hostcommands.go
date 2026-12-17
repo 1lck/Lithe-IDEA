@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"path/filepath"
+	"slices"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
 
 // notifyCommandDidRun is lithe/host/commands/didRun, which every plugin-owned
@@ -29,11 +29,11 @@ func (s *Service) NotifyCommandRun(ctx context.Context, pluginID, commandID, wor
 	}
 	session := s.Host.Running(pluginID)
 	if session == nil {
-		manifest, err := s.installedManifest(ctx, pluginID)
+		_, declared, err := s.selectedManifest(ctx, pluginID, "")
 		if err != nil {
 			return err
 		}
-		if !declaresBackend(manifest) || !declaredActivation(manifest, "onCommand:"+commandID) {
+		if !activates(declared, "onCommand:"+commandID) {
 			return ErrCommandNotActivating
 		}
 		if session, err = s.Host.EnsureBackend(ctx, pluginID); err != nil {
@@ -55,17 +55,28 @@ func (s *Service) NotifyCommandRun(ctx context.Context, pluginID, commandID, wor
 	return err
 }
 
-// installedManifest reads the manifest of the selected installed version.
-func (s *Service) installedManifest(ctx context.Context, pluginID string) (json.RawMessage, error) {
+func activates(declared core.PluginContributions, event string) bool {
+	return declared.HasBackend && (event == "" || slices.Contains(declared.ActivationEvents, event))
+}
+
+// selectedManifest checks enablement and the expected version again at the
+// process boundary, before retiring a live session or touching writable state.
+func (s *Service) selectedManifest(ctx context.Context, pluginID, version string) (installedManifest, core.PluginContributions, error) {
 	entries, err := s.Manager.Installed()
 	if err != nil {
-		return nil, err
+		return installedManifest{}, core.PluginContributions{}, err
 	}
 	selected, selectionErr := s.selectInstalled(ctx, entries, false)
-	for _, candidate := range selected {
-		if candidate.Installed.ID == pluginID {
-			return readBounded(filepath.Join(candidate.Installed.Path, pluginpkg.ManifestFile), MaxManifestBytes)
+	for _, entry := range selected {
+		if entry.Installed.ID != pluginID || (version != "" && entry.Installed.Version != version) {
+			continue
 		}
+		manifest, err := entry.Manifest()
+		if err != nil {
+			return installedManifest{}, core.PluginContributions{}, err
+		}
+		declared, err := entry.Contributions()
+		return installedManifest{entry: entry, manifest: manifest}, declared, err
 	}
-	return nil, errors.Join(ErrBackendUnavailable, selectionErr)
+	return installedManifest{}, core.PluginContributions{}, errors.Join(ErrBackendSuperseded, selectionErr)
 }

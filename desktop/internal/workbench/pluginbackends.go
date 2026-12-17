@@ -261,8 +261,8 @@ func (a *App) requestPluginServer(languageID string, providersChanged bool) {
 			return func(a *App) { a.finishPluginServerPreparation(preparation, languageID, "", "", nil, err) }
 		}
 		var failedPluginID, failedVersion string
-		if entry, ok, _ := a.plugins.LanguageServerProvider(ctx, entries, languageID); ok {
-			failedPluginID, failedVersion = entry.Installed.ID, entry.Installed.Version
+		request.ProviderSelected = func(id, version string) {
+			failedPluginID, failedVersion = id, version
 			a.pluginServerMu.Lock()
 			preparation.pluginID = failedPluginID
 			if a.pluginServerSuppressed[failedPluginID] || a.pluginServerChanges[failedPluginID] > preparation.revision {

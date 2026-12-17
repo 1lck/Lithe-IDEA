@@ -56,10 +56,13 @@ func (s *Service) CallView(ctx context.Context, call ViewCall) (json.RawMessage,
 		if call.Close {
 			return nil, false, nil
 		}
-		if !declaresBackend(call.Manifest) || (call.Activation != "" && !declaredActivation(call.Manifest, call.Activation)) {
+		declared, err := s.declaration(ctx, call.PluginID, call.Manifest)
+		if err != nil {
+			return nil, false, err
+		}
+		if !activates(declared, call.Activation) {
 			return nil, false, ErrViewNotActivating
 		}
-		var err error
 		if session, err = s.Host.EnsureBackend(ctx, call.PluginID); err != nil {
 			return nil, false, err
 		}

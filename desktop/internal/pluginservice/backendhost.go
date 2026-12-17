@@ -17,7 +17,6 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 )
 
@@ -281,27 +280,12 @@ func (h *BackendHost) ensureBackend(ctx context.Context, pluginID, version strin
 
 func (h *BackendHost) start(ctx context.Context, pluginID, version string, previous *BackendSession) (*BackendSession, error) {
 	s := h.service
-	entries, err := s.Manager.Installed()
+	installed, declared, err := s.selectedManifest(ctx, pluginID, version)
 	if err != nil {
 		return nil, err
 	}
-	selected, selectionErr := s.selectInstalled(ctx, entries, false)
-	var entry pluginmanager.Entry
-	found := false
-	for _, candidate := range selected {
-		if candidate.Installed.ID == pluginID {
-			entry, found = candidate, true
-			break
-		}
-	}
-	if !found || (version != "" && entry.Installed.Version != version) {
-		return nil, errors.Join(ErrBackendSuperseded, selectionErr)
-	}
-	manifest, err := readBounded(filepath.Join(entry.Installed.Path, pluginpkg.ManifestFile), MaxManifestBytes)
-	if err != nil {
-		return nil, err
-	}
-	if !declaresBackend(manifest) {
+	entry, manifest := installed.entry, installed.manifest
+	if !declared.HasBackend {
 		return nil, fmt.Errorf("%w: %s declares no backend", ErrBackendUnavailable, pluginID)
 	}
 	// Validate the current package before ending the old session. A delayed
@@ -334,18 +318,6 @@ func (h *BackendHost) start(ctx context.Context, pluginID, version string, previ
 			return nil, err
 		}
 	}
-	var declaration struct {
-		ToolchainProviders []struct {
-			ID string `json:"id"`
-		} `json:"toolchainProviders"`
-	}
-	if err := json.Unmarshal(manifest, &declaration); err != nil {
-		return nil, err
-	}
-	providerIDs := make([]string, 0, len(declaration.ToolchainProviders))
-	for _, provider := range declaration.ToolchainProviders {
-		providerIDs = append(providerIDs, provider.ID)
-	}
 	settings, err := s.Settings.Load(ctx, manifest, "")
 	if err != nil {
 		return nil, err
@@ -361,7 +333,7 @@ func (h *BackendHost) start(ctx context.Context, pluginID, version string, previ
 		PackageDirectory:   entry.Installed.Path,
 		PluginID:           entry.Installed.ID,
 		ProviderID:         entry.Installed.ID + "/backend",
-		ToolchainProviders: providerIDs,
+		ToolchainProviders: declared.ToolchainProviderIDs,
 		StateDirectory:     directories.state,
 		LogDirectory:       directories.log,
 		Architecture:       core.PluginArchitecture(),
@@ -891,30 +863,6 @@ func (b *BackendSession) stop() {
 	case <-b.done:
 	case <-ctx.Done():
 	}
-}
-
-// declaresBackend reports whether a manifest has a plugin backend.
-func declaresBackend(manifest json.RawMessage) bool {
-	var declaration struct {
-		Backend json.RawMessage `json:"backend"`
-	}
-	return json.Unmarshal(manifest, &declaration) == nil && len(declaration.Backend) > 0 && string(declaration.Backend) != "null"
-}
-
-// declaredActivation reports whether a manifest lists an activation event.
-func declaredActivation(manifest json.RawMessage, event string) bool {
-	var declaration struct {
-		Events []string `json:"activationEvents"`
-	}
-	if json.Unmarshal(manifest, &declaration) != nil {
-		return false
-	}
-	for _, candidate := range declaration.Events {
-		if candidate == event {
-			return true
-		}
-	}
-	return false
 }
 
 // pluginDirectories are the writable locations of one start.

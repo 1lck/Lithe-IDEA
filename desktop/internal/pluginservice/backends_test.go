@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
@@ -16,19 +17,15 @@ import (
 // servers for the given languages.
 func serverPackage(t *testing.T, version string, enabled bool, languages ...string) pluginmanager.Entry {
 	t.Helper()
-	declaration := `{"id":"example","version":"` + version + `","languageServers":[`
-	for i, language := range languages {
-		if i > 0 {
-			declaration += ","
-		}
-		declaration += `{"languageID":"` + language + `"}`
+	declaration, err := contractfixture.ServerManifest("dev.lithe.test.example", version, languages...)
+	if err != nil {
+		t.Fatal(err)
 	}
-	declaration += `]}`
 	directory := filepath.Join(t.TempDir(), "example", version)
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(directory, pluginpkg.ManifestFile), []byte(declaration), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(directory, pluginpkg.ManifestFile), declaration, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return pluginmanager.Entry{
@@ -132,5 +129,84 @@ func TestLanguageServerProviderSelectsNumericNewestVersionIndependentlyOfDirecto
 				t.Fatalf("numeric newest version not selected: version=%q, found=%v, error=%v", selected.Installed.Version, ok, err)
 			}
 		})
+	}
+}
+
+func TestRejectedManifestCannotStartLanguageServerOrBackend(t *testing.T) {
+	const id = "dev.lithe.test.refused"
+	kernel := &fakeKernel{}
+	service, err := Open(kernel, store.At(t.TempDir()), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { service.DetachWorkspaces()() })
+	declaration := fixtureDeclaration(t, "languages/language-server-backend-launch.plugin.json", id)
+	declaration["unexpected"] = true
+	dir := filepath.Join(service.Root, id, "0.1.0")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, pluginpkg.ManifestFile), []byte(encodeManifest(t, declaration)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Manager.SetEnabled(id, true); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := service.Manager.Installed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected := false
+	request := BackendRequest{ProviderSelected: func(string, string) { selected = true }}
+	if session, err := service.StartLanguageServer(t.Context(), entries, "scala", request); session != nil || !errors.Is(err, ErrPackageRead) || selected || len(kernel.languageStarts) != 0 || len(kernel.operations) != 0 {
+		t.Fatalf("rejected server reached launch: session=%v err=%v starts=%d operations=%d", session, err, len(kernel.languageStarts), len(kernel.operations))
+	}
+	if backend, err := service.Host.EnsureBackend(t.Context(), id); backend != nil || !errors.Is(err, ErrPackageRead) || service.Host.Running(id) != nil {
+		t.Fatalf("rejected backend reached launch: backend=%v err=%v", backend, err)
+	}
+}
+
+func TestLanguageProviderSharesLifecycleInventoryUntilReload(t *testing.T) {
+	const id = "dev.lithe.test.shared"
+	service, err := Open(&fakeKernel{}, store.At(t.TempDir()), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { service.DetachWorkspaces()() })
+	dir := filepath.Join(service.Root, id, "1.0.0")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(language string) {
+		t.Helper()
+		data, err := contractfixture.ServerManifest(id, "1.0.0", language)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, pluginpkg.ManifestFile), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("first")
+	if err := service.Manager.SetEnabled(id, true); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := service.Manager.Installed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("second")
+	if _, ok, err := service.LanguageServerProvider(t.Context(), entries, "first"); err != nil || !ok {
+		t.Fatalf("lost captured server: %v, %v", ok, err)
+	}
+	if _, ok, err := service.LanguageServerProvider(t.Context(), entries, "second"); err != nil || ok {
+		t.Fatalf("mixed inventory: %v, %v", ok, err)
+	}
+	next, err := service.Manager.Installed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := service.LanguageServerProvider(t.Context(), next, "second"); err != nil || !ok {
+		t.Fatalf("stale reload: %v, %v", ok, err)
 	}
 }

@@ -873,16 +873,7 @@ func TestBuildTreeTasksRunOnTheScopeTheyDeclare(t *testing.T) {
 	}
 }
 
-func TestBuildInstanceManifestCacheAndOptionOn(t *testing.T) {
-	manifestWithToolbar := json.RawMessage(`{
-		"buildSystems": [{
-			"id": "fixture",
-			"options": [
-				{"id": "offline", "displayName": "Offline", "kind": "boolean", "presentation": "toolbar", "icon": {"path": "icons/offline.svg"}},
-				{"id": "profiles", "displayName": "Profiles", "kind": "multiSelect"}
-			]
-		}]
-	}`)
+func TestBuildInstanceUsesProjectedOptionsAndStoredValues(t *testing.T) {
 	instance := &buildInstance{
 		BuildInstance: core.BuildInstance{
 			BuildSystemID: "fixture",
@@ -893,29 +884,22 @@ func TestBuildInstanceManifestCacheAndOptionOn(t *testing.T) {
 				"invalid": json.RawMessage(`"true"`),
 			},
 		},
-		Manifest: manifestWithToolbar,
+		System: pluginservice.BuildSystemDeclaration{Options: []core.ContributedBuildOption{
+			{ID: "offline", DisplayName: "Offline", Kind: "boolean", ToolbarIcon: &core.ContributedIcon{Path: "icons/offline.svg"}},
+			{ID: "profiles", DisplayName: "Profiles", Kind: "multiSelect"},
+		}},
 	}
 	if !instance.hasDeclaredOptions() {
 		t.Fatal("hasDeclaredOptions = false, want true")
 	}
-	toolbar := instance.toolbarOptions()
-	if len(toolbar) != 1 || toolbar[0].id != "offline" {
-		t.Fatalf("toolbarOptions = %+v, want single offline toggle", toolbar)
+	// Raw bytes cannot override the validated presentation, even across a reload.
+	instance.Manifest = json.RawMessage("{}")
+	if !instance.hasDeclaredOptions() {
+		t.Fatal("lost validated options")
 	}
-	// Mutating cached fields proves subsequent lookups reuse the cache while Manifest and ID match.
-	instance.manifestHasOptions = false
+	instance.System = pluginservice.BuildSystemDeclaration{}
 	if instance.hasDeclaredOptions() {
-		t.Fatal("hasDeclaredOptions reparsed manifest unexpectedly when cache key matched")
-	}
-	// Replacing Manifest invalidates the cache.
-	instance.Manifest = json.RawMessage(`{"buildSystems":[{"id":"fixture","options":[{"id":"other","kind":"boolean"}]}]}`)
-	if !instance.hasDeclaredOptions() || len(instance.toolbarOptions()) != 0 {
-		t.Fatalf("cache did not invalidate on Manifest change: hasOptions=%v toolbar=%+v", instance.hasDeclaredOptions(), instance.toolbarOptions())
-	}
-	// Changing BuildSystemID invalidates the cache.
-	instance.BuildSystemID = "other"
-	if instance.hasDeclaredOptions() || len(instance.toolbarOptions()) != 0 {
-		t.Fatalf("cache did not invalidate on BuildSystemID change: hasOptions=%v toolbar=%+v", instance.hasDeclaredOptions(), instance.toolbarOptions())
+		t.Fatal("retained options from a previous snapshot")
 	}
 	if !instance.optionOn("on") || !instance.optionOn("padded") {
 		t.Fatal("optionOn returned false for true values")

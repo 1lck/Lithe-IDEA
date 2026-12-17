@@ -42,81 +42,46 @@ type runOptionField struct {
 	raw json.RawMessage
 }
 
-// runOptionDeclarations is the part of a plugin manifest the option editors read: the options of each build
-// system, by ID.
-type runOptionDeclarations struct {
-	BuildSystems []struct {
-		ID      string `json:"id"`
-		Options []struct {
-			ID          string `json:"id"`
-			DisplayName string `json:"displayName"`
-			Description string `json:"description"`
-			Kind        string `json:"kind"`
-			Choices     []struct {
-				Value string `json:"value"`
-				Title string `json:"title"`
-			} `json:"choices"`
-		} `json:"options"`
-	} `json:"buildSystems"`
-}
-
-// declaredOptionFields makes the fields of one build system's declared options from its manifest, with the
-// stored values as their values. Options the manifest does not declare are not shown.
-func declaredOptionFields(manifest json.RawMessage, buildSystemID string, values map[string]json.RawMessage) []runOptionField {
-	var declared runOptionDeclarations
-	if json.Unmarshal(manifest, &declared) != nil {
-		return nil
-	}
+// declaredOptionFields binds stored values only to the options in Core's snapshot.
+func declaredOptionFields(options []core.ContributedBuildOption, values map[string]json.RawMessage) []runOptionField {
 	var fields []runOptionField
-	for _, system := range declared.BuildSystems {
-		if system.ID != buildSystemID {
-			continue
+	for _, option := range options {
+		field := runOptionField{id: option.ID, title: option.DisplayName, kind: option.Kind, description: option.Description}
+		for _, choice := range option.Choices {
+			field.choices = append(field.choices, runOptionChoice{value: choice.Value, title: choice.Title})
 		}
-		for _, option := range system.Options {
-			field := runOptionField{id: option.ID, title: option.DisplayName, kind: option.Kind, description: option.Description}
-			if field.title == "" {
-				field.title = option.ID
-			}
-			for _, choice := range option.Choices {
-				title := choice.Title
-				if title == "" {
-					title = choice.Value
-				}
-				field.choices = append(field.choices, runOptionChoice{value: choice.Value, title: title})
-			}
-			raw, stored := values[option.ID]
-			switch {
-			case option.Kind == "boolean" && stored:
-				_ = json.Unmarshal(raw, &field.flag)
-				field.initFlag = field.flag
-			case (option.Kind == "text" || option.Kind == "file" || option.Kind == "directory" || option.Kind == "singleSelect") && stored:
-				_ = json.Unmarshal(raw, &field.text)
-				field.initText = field.text
-			}
-			if option.Kind == "multiSelect" && len(field.choices) > 0 {
-				var selected []string
-				if stored && json.Unmarshal(raw, &selected) == nil {
-					field.picks = make([]bool, len(field.choices))
-					for index, choice := range field.choices {
-						field.picks[index] = slices.Contains(selected, choice.value)
-					}
-				} else {
-					field.picks = make([]bool, len(field.choices))
-				}
-				field.initPick = slices.Clone(field.picks)
-			}
-			if (option.Kind == "singleSelect" && len(field.choices) == 0) || (option.Kind == "multiSelect" && len(field.choices) == 0) {
-				field.kind = "readonly"
-			}
-			if option.Kind == "multiSelect" && len(field.choices) == 0 && stored {
-				field.raw = raw
-			}
-			if !slices.Contains([]string{"boolean", "singleSelect", "text", "file", "directory", "multiSelect"}, option.Kind) {
-				field.kind = "readonly"
-				field.raw = raw
-			}
-			fields = append(fields, field)
+		raw, stored := values[option.ID]
+		switch {
+		case option.Kind == "boolean" && stored:
+			_ = json.Unmarshal(raw, &field.flag)
+			field.initFlag = field.flag
+		case (option.Kind == "text" || option.Kind == "file" || option.Kind == "directory" || option.Kind == "singleSelect") && stored:
+			_ = json.Unmarshal(raw, &field.text)
+			field.initText = field.text
 		}
+		if option.Kind == "multiSelect" && len(field.choices) > 0 {
+			var selected []string
+			if stored && json.Unmarshal(raw, &selected) == nil {
+				field.picks = make([]bool, len(field.choices))
+				for index, choice := range field.choices {
+					field.picks[index] = slices.Contains(selected, choice.value)
+				}
+			} else {
+				field.picks = make([]bool, len(field.choices))
+			}
+			field.initPick = slices.Clone(field.picks)
+		}
+		if (option.Kind == "singleSelect" && len(field.choices) == 0) || (option.Kind == "multiSelect" && len(field.choices) == 0) {
+			field.kind = "readonly"
+		}
+		if option.Kind == "multiSelect" && len(field.choices) == 0 && stored {
+			field.raw = raw
+		}
+		if !slices.Contains([]string{"boolean", "singleSelect", "text", "file", "directory", "multiSelect"}, option.Kind) {
+			field.kind = "readonly"
+			field.raw = raw
+		}
+		fields = append(fields, field)
 	}
 	return fields
 }
@@ -266,7 +231,7 @@ func (p *project) runOptionFields(reference core.RunProviderReference, overrides
 	if index < 0 {
 		return nil
 	}
-	return declaredOptionFields(p.build.instances[index].Manifest, reference.BuildSystemID, overrides)
+	return declaredOptionFields(p.build.instances[index].System.Options, overrides)
 }
 
 // applyRunOptionFields writes the changed fields into the editor's overrides: a changed value replaces the

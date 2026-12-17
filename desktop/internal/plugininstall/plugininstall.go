@@ -389,6 +389,8 @@ type identity struct {
 	Version string `json:"version"`
 }
 
+// The staged package has no installed identity yet. Read only the identity
+// from the normalized result of Core validation, never from the archive bytes.
 func decodeIdentity(manifest json.RawMessage) (identity, error) {
 	var decoded identity
 	if err := json.Unmarshal(manifest, &decoded); err != nil {
