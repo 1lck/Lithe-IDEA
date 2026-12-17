@@ -245,6 +245,8 @@ func FuzzWrite(f *testing.F) {
 		f.Add([]byte(s), uint8(10), uint8(5))
 	}
 	f.Add([]byte("\x1b[?1049h\x1b[38:2::1:2:3m\x1b]0;t\x07世\u0301"), uint8(3), uint8(2))
+	// C1 controls written as UTF-8 code points, which a prompt may carry.
+	f.Add([]byte("\u009b1m\u009d0;t\u009c\u0085\u0084\u008d\u0090q\u009c\u009fG\u009c"), uint8(20), uint8(4))
 	f.Fuzz(func(t *testing.T, data []byte, cols, rows uint8) {
 		term := New(int(cols%40)+1, int(rows%15)+1, 10)
 		term.SetReply(func([]byte) {})

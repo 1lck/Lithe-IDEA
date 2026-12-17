@@ -326,23 +326,27 @@ func (t *Terminal) eraseDisplay(mode int) {
 		for y := t.cy + 1; y < t.rows; y++ {
 			t.eraseLine2(lines[y])
 		}
+		// A line editor can clear the old tail before redrawing a shorter buffer.
+		t.multilineInputBottom = min(t.multilineInputBottom, t.scrolled+uint64(t.cy)+1)
 	case 1:
 		for y := 0; y < t.cy; y++ {
 			t.eraseLine2(lines[y])
 		}
 		t.eraseRange(lines[t.cy], 0, t.cx+1)
 	case 2:
-		// A full-screen program on the main screen clears the screen before it
-		// draws over it (top does this on startup). The desktop terminals users
-		// compare against — Windows Terminal, VTE, Terminal.app and iTerm2 — move
-		// the rows they wipe into the scrollback first, so the content before the
-		// program is still there with the wheel. xterm erases in place; following
-		// it would leave a session that ran top with no scrollback to go back to.
-		if !t.onAlt {
+		t.EndMultilineInput()
+		// Preserve the content before the first clear of a main-screen program,
+		// but keep subsequent clears from treating every dynamic-refresh frame
+		// as new scrollback. OSC 133 C starts a new command and resets the state
+		// so a later clear command or full-screen program gets another history copy.
+		if !t.onAlt && !t.mainScreenCleared {
 			t.pushScreenToHistory()
 		}
 		for _, l := range lines {
 			t.eraseLine2(l)
+		}
+		if !t.onAlt {
+			t.mainScreenCleared = true
 		}
 	case 3:
 		t.clearHistory()
@@ -454,7 +458,7 @@ func (t *Terminal) restoreCursor() {
 		t.charsets, t.gl = [4]charset{}, 0
 		return
 	}
-	t.cx, t.cy = min(s.x, t.cols-1), min(s.y, t.rows-1)
+	t.cx, t.cy = min(s.x, t.cols-1), clampInt(s.y, 0, t.rows-1)
 	t.pend, t.pen, t.modes.Origin = s.pend, s.pen, s.origin
 	t.charsets, t.gl = s.charsets, s.gl
 }
@@ -463,6 +467,8 @@ func (t *Terminal) enterAlt(clearScreen bool) {
 	if t.onAlt {
 		return
 	}
+	t.altMainX, t.altMainY = t.cx, t.cy
+	t.mainScreenCleared = false
 	t.onAlt, t.scr, t.modes.AltScreen = true, &t.alt, true
 	t.inputStartSet = false
 	t.view = 0
@@ -486,6 +492,7 @@ func (t *Terminal) leaveAlt(clearScreen bool) {
 	if !t.onAlt {
 		return
 	}
+	t.mainScreenCleared = false
 	if clearScreen {
 		if t.images != nil {
 			for _, line := range t.alt.lines {
@@ -638,6 +645,10 @@ func (t *Terminal) setPrivateMode(mode int, set bool) {
 		m.AlternateScroll = set
 	case 2004:
 		m.BracketedPaste = set
+		if !set {
+			t.editReset = true
+			t.EndMultilineInput()
+		}
 	case 2026:
 		t.setSync(set)
 	case 9001:

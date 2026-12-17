@@ -145,6 +145,40 @@ func TestEraseDisplayDoesNotKeepTheBlankRowsBelowTheContent(t *testing.T) {
 	}
 }
 
+func TestRepeatedEraseDisplayDoesNotGrowScrollbackWithRefreshFrames(t *testing.T) {
+	term := New(12, 4, 100)
+	feed(term, "before\r\n")
+
+	feed(term, "\x1b[H\x1b[2J")
+	history := term.Scrollback()
+	feed(term, "\x1b[Hframe one")
+	feed(term, "\x1b[H\x1b[2J")
+	feed(term, "\x1b[Hframe two")
+	feed(term, "\x1b[H\x1b[2J")
+
+	if got := term.Scrollback(); got != history {
+		t.Fatalf("scrollback = %d after repeated refresh clears, want %d", got, history)
+	}
+	expectText(t, term, "")
+}
+
+func TestCommandStartAllowsANewMainScreenClearInScrollback(t *testing.T) {
+	term := New(12, 4, 100)
+	term.SetPromptToken("t")
+	feed(term, "before\r\n\x1b]133;C;motty=t\x07")
+
+	feed(term, "\x1b[H\x1b[2Jframe")
+	feed(term, "\x1b[H\x1b[2J")
+	historyAfterRefresh := term.Scrollback()
+
+	feed(term, "\x1b]133;C;motty=t\x07")
+	feed(term, "\x1b[Hnew frame")
+	feed(term, "\x1b[H\x1b[2J")
+	if got := term.Scrollback(); got <= historyAfterRefresh {
+		t.Fatalf("scrollback = %d after a new command clear, want more than %d", got, historyAfterRefresh)
+	}
+}
+
 func TestEraseDisplayOnTheAlternateScreenLeavesTheScrollbackAlone(t *testing.T) {
 	term := New(10, 4, 100)
 	feed(term, "one\r\ntwo\r\nthree\r\nfour\r\nfive")
@@ -726,6 +760,10 @@ func TestUnsupportedStringsAreSkipped(t *testing.T) {
 	expectText(t, term, "abcde")
 }
 
+// TestC1BytesAreNotStringControls keeps issue #36 fixed: an eight-bit C1 value
+// is a UTF-8 continuation byte inside a control string, so it is payload and
+// never a terminator. The code point it stands for is another matter: U+009C
+// written as its own two bytes ends the string (see c1_test.go).
 func TestC1BytesAreNotStringControls(t *testing.T) {
 	for _, b := range []byte{0x90, 0x9C, 0x9D, 0x9F} {
 		screen := newTerm(40, 3)
@@ -735,7 +773,9 @@ func TestC1BytesAreNotStringControls(t *testing.T) {
 			t.Fatalf("bare %x opened a control string", b)
 		}
 
-		for _, payload := range []string{string([]byte{b}), string(rune(b))} {
+		// The byte is payload on its own, and as the middle byte of a
+		// three-byte character such as U+2733, which really does carry 0x9C.
+		for _, payload := range []string{string([]byte{b}), "\xe2" + string([]byte{b}) + "\xb3"} {
 			screen := newTerm(40, 3)
 			feed(screen, "\x1b]0;previous\x07\x1b]0;left"+payload+"right")
 			if screen.Title() != "previous" || screen.Text() != "" || screen.state != stOSC {

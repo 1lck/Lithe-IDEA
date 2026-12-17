@@ -337,11 +337,15 @@ func (v *View) holdsPointer(event gfx.PointerEvent) bool {
 func (v *View) terminalPointer(event gfx.PointerEvent) gfx.EventResult {
 	selection := &v.selection
 	position := v.positionAt(event.X, event.Y)
-	if result, handled := v.terminalMousePointer(event, position); handled {
-		return result
-	}
+	// The platform's link shortcut stays the terminal's even while a program
+	// tracks the mouse, the way Shift stays its selection gesture, so a
+	// multiplexer passes the shortcut through to the link instead of consuming
+	// the click.
 	if v.openLinkAt(event, position) {
 		return gfx.EventResult{Handled: true}
+	}
+	if result, handled := v.terminalMousePointer(event, position); handled {
+		return result
 	}
 	row := v.screen.Row(position.Row)
 	if position.Column < len(row.Cells) && row.Cells[position.Column].Attr&term.WideTail != 0 && position.Column > 0 {

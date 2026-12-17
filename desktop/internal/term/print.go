@@ -14,10 +14,15 @@ func (t *Terminal) printASCII(run []byte) {
 		return
 	}
 	for _, b := range run {
+		wrapped := false
 		if t.pend {
 			t.wrap()
 			l = t.scr.lines[t.cy]
 			t.stamp(l)
+			wrapped = true
+		}
+		if !wrapped && t.cx == 0 {
+			t.startHardLine()
 		}
 		x := t.cx
 		if t.modes.Insert {
@@ -54,6 +59,9 @@ func (t *Terminal) fillASCII(l *line, run []byte) bool {
 	end := t.cx + len(run)
 	if end > t.cols {
 		return false
+	}
+	if t.cx == 0 {
+		t.startHardLine()
 	}
 	cell := t.pen.cell()
 	cells := l.span(t.cx, len(run))
@@ -119,6 +127,9 @@ func (t *Terminal) fillRun(runes []rune) int {
 	if n == 0 {
 		return 0
 	}
+	if t.cx == 0 {
+		t.startHardLine()
+	}
 	to := t.cx + width*n
 	if width == 2 {
 		head, tail := t.pen.cell(), t.pen.cell()
@@ -181,8 +192,10 @@ func (t *Terminal) print(r rune) {
 	if w == 2 && t.cols < 2 {
 		w = 1
 	}
+	wrapped := false
 	if t.pend {
 		t.wrap()
+		wrapped = true
 	}
 	l := t.scr.lines[t.cy]
 	if w == 2 && t.cx == t.cols-1 {
@@ -193,6 +206,10 @@ func (t *Terminal) print(r rune) {
 		t.eraseRange(l, t.cx, t.cx+1)
 		t.wrap()
 		l = t.scr.lines[t.cy]
+		wrapped = true
+	}
+	if t.cx == 0 && !wrapped {
+		t.startHardLine()
 	}
 	t.notePromptWrite()
 	t.stamp(l)
@@ -235,6 +252,55 @@ func (t *Terminal) wrap() {
 	t.cx, t.pend = 0, false
 	t.index()
 	t.scr.lines[t.cy].logical = logical
+}
+
+// startHardLine makes the row the cursor writes from column zero begin a line of
+// its own, when it was a soft wrap from the row above. A program that returns
+// the cursor to column zero writes a line from its start; a resize can leave it
+// on the row a wrap was split into, and keeping that row a continuation of the
+// text above would splice the two together on the next reflow. scp and wget
+// redraw a progress meter that way, and joining the rows repeats and shifts the
+// output they already replaced (#2393). The row below no longer continues the
+// old line either: whatever it holds was written for the line being replaced.
+// Rows a wrap itself produced are never reached here, so ordinary long output
+// keeps its one logical line.
+func (t *Terminal) startHardLine() {
+	if t.cx != 0 || t.cy <= 0 || t.cy >= len(t.scr.lines) {
+		return
+	}
+	// The shell owns the rows of its prompt and of the line being edited: its
+	// line editor redraws them from the rows it last drew, which a resize may
+	// have wrapped, and the redraw continues the text above rather than
+	// replacing it.
+	if t.promptActive && !t.onAlt {
+		if row := t.promptRow(); row >= 0 && row <= t.cy {
+			return
+		}
+	}
+	prev := t.scr.lines[t.cy-1]
+	if !prev.wrapped {
+		return
+	}
+	l := t.scr.lines[t.cy]
+	prev.wrapped = false
+	prev.version++
+	if l.wrapped {
+		l.wrapped = false
+		l.version++
+	}
+	t.nextLogical++
+	l.logical = t.nextLogical
+	t.logicalNumbers.valid = false
+}
+
+// promptRow is the screen row the shell's current prompt starts on, or -1 when
+// the prompt is not on screen.
+func (t *Terminal) promptRow() int {
+	row := int(t.promptLine) - 1 - int(t.scrolled)
+	if row < 0 || row >= len(t.scr.lines) {
+		return -1
+	}
+	return row
 }
 
 // clearWideHalf blanks the other half of the double-width character that has a
