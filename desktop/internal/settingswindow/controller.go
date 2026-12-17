@@ -90,8 +90,7 @@ type Values struct {
 	// automatic, the system's default shell. A path no installed shell has is kept as stored
 	// and shown as not found, not replaced by one that exists.
 	TerminalShell string
-	// TerminalScrollback is the history lines a new terminal keeps, within
-	// MinScrollback and MaxScrollback.
+	// TerminalScrollback is the history lines a new terminal keeps, within Core's bounds.
 	TerminalScrollback int
 	// TerminalCursorShape is the shape the terminal cursor takes until a program asks for
 	// its own (CursorShapeBlock, CursorShapeBar or CursorShapeUnderline), and
@@ -120,7 +119,7 @@ type Values struct {
 	// commits, and pushes it again, without asking first; it is off by default.
 	AutoUpdateRejectedPush bool
 	// GitLogLimit and GitLogMergedLimit are the most commits the Git Log reads of one repository
-	// and of several at once, within MinGitLogLimit and MaxGitLogLimit.
+	// and of several at once, within Core's bounds.
 	GitLogLimit       int
 	GitLogMergedLimit int
 	// GitAutoFetch fetches the repositories of open projects in the background; it is off by

@@ -11,16 +11,6 @@ const (
 	AgentAlertsToast = "toast"
 )
 
-// NormalizeAgentAlertsMode maps empty or unknown persisted values to the default indicators mode.
-func NormalizeAgentAlertsMode(mode string) string {
-	switch mode {
-	case AgentAlertsPanelOnly, AgentAlertsIndicators, AgentAlertsToast:
-		return mode
-	default:
-		return AgentAlertsIndicators
-	}
-}
-
 // AI provider API key storage modes configured under Settings › AI › Agents.
 const (
 	// ProviderKeyStorageFile keeps global AI provider API keys in an owner-only file in Lithe's

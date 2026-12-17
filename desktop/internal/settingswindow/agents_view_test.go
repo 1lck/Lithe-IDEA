@@ -55,9 +55,8 @@ func (f *fakeAgentSessions) SetMCPSearch(allowed bool) {
 func (f *fakeAgentSessions) SetAlertsMode(mode string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	normalized := NormalizeAgentAlertsMode(mode)
-	f.alerts = append(f.alerts, normalized)
-	f.state.AlertsMode = normalized
+	f.alerts = append(f.alerts, mode)
+	f.state.AlertsMode = mode
 }
 
 func (f *fakeAgentSessions) SetVersionCheck(on bool) {
@@ -186,5 +185,10 @@ func TestAgentsAlertsModeSelectorUpdatesChoice(t *testing.T) {
 
 	if got, want := loader.alertChoices(), []string{AgentAlertsToast, AgentAlertsPanelOnly}; !slices.Equal(got, want) {
 		t.Fatalf("alerts mode writes = %v, want %v", got, want)
+	}
+	d.click(w.text.Settings.RestoreDefaults)
+	d.until("reset alerts mode shown", func() bool { return d.text(indicators) })
+	if got := loader.alertChoices(); len(got) != 3 || got[2] != defaultWorkbenchPreferences(t).AgentAlertsMode.Default {
+		t.Fatalf("alerts mode writes after reset = %v", got)
 	}
 }

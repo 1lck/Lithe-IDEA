@@ -45,7 +45,13 @@ func (w *window) agentsPage() {
 			})
 		}
 		w.card(i18n.Shared(lang, "desktop.agents.settings.alertsTitle"), i18n.Shared(lang, "desktop.agents.settings.alertsHelp"), func() {
-			mode := NormalizeAgentAlertsMode(st.AlertsMode)
+			stored := w.storedWorkbenchPreferences()
+			stored.AgentAlertsMode = st.AlertsMode
+			prefs, ok := w.resolveWorkbenchPreferences(stored)
+			if !ok {
+				return
+			}
+			mode := prefs.AgentAlertsMode.Value
 			modes := []string{AgentAlertsPanelOnly, AgentAlertsIndicators, AgentAlertsToast}
 			modeLabel := func(m string) string {
 				switch m {

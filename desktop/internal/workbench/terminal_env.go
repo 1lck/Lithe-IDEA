@@ -31,15 +31,18 @@ func (a *App) terminalEnvironment() []string {
 
 // terminalScrollback is the history a new terminal keeps, from the Terminal settings page.
 func (a *App) terminalScrollback() int {
-	return settingswindow.ClampScrollback(a.settings.TerminalScrollback)
+	return a.workbenchPreferences().TerminalScrollback.Value
 }
 
 // setTerminalScrollback stores the history new terminals keep; open ones keep theirs.
 func (a *App) setTerminalScrollback(lines int) {
-	lines = settingswindow.ClampScrollback(lines)
-	if lines == settingswindow.DefaultScrollback {
-		lines = 0
+	stored := a.storedWorkbenchPreferences()
+	stored.TerminalScrollback = lines
+	resolved, ok := a.resolveWorkbenchPreferences(stored)
+	if !ok {
+		return
 	}
+	lines = storedLimit(resolved.TerminalScrollback)
 	if a.settings.TerminalScrollback == lines {
 		return
 	}
@@ -51,13 +54,14 @@ func (a *App) setTerminalScrollback(lines int) {
 // each paint (matrix id terminal-interaction). A value the page does not offer is the default.
 func (a *App) terminalCursor() termview.Cursor {
 	var cursor termview.Cursor
-	switch settingswindow.NormalCursorShape(a.settings.TerminalCursorShape) {
+	prefs := a.workbenchPreferences()
+	switch prefs.TerminalCursorShape.Value {
 	case settingswindow.CursorShapeBar:
 		cursor.Shape = term.CursorBar
 	case settingswindow.CursorShapeUnderline:
 		cursor.Shape = term.CursorUnderline
 	}
-	switch settingswindow.NormalCursorThickness(a.settings.TerminalCursorThickness) {
+	switch prefs.TerminalCursorThickness.Value {
 	case settingswindow.CursorThicknessThin:
 		cursor.Thickness = termview.CursorThin
 	case settingswindow.CursorThicknessThick:
@@ -68,7 +72,13 @@ func (a *App) terminalCursor() termview.Cursor {
 
 // setTerminalCursor stores the terminal cursor; open terminals take it at their next paint.
 func (a *App) setTerminalCursor(shape, thickness string) {
-	shape, thickness = settingswindow.NormalCursorShape(shape), settingswindow.NormalCursorThickness(thickness)
+	stored := a.storedWorkbenchPreferences()
+	stored.TerminalCursorShape, stored.TerminalCursorThickness = shape, thickness
+	resolved, ok := a.resolveWorkbenchPreferences(stored)
+	if !ok {
+		return
+	}
+	shape, thickness = resolved.TerminalCursorShape.Value, resolved.TerminalCursorThickness.Value
 	if a.settings.TerminalCursorShape == shape && a.settings.TerminalCursorThickness == thickness {
 		return
 	}

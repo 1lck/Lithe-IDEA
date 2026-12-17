@@ -12,6 +12,7 @@ import (
 // choice of the list among them; a choice reaches the settings owner at once, and Restore Defaults
 // brings both defaults back.
 func TestGitLogLimitsCardShowsAppliesAndRestores(t *testing.T) {
+	defaults := defaultWorkbenchPreferences(t)
 	type limits struct{ single, merged int }
 	var changes []limits
 	w := newWindow(NewController(Options{
@@ -23,7 +24,7 @@ func TestGitLogLimitsCardShowsAppliesAndRestores(t *testing.T) {
 	byDefault := func(n int) string {
 		return i18n.SharedFormat(i18n.English, "desktop.git.settings.logLimitDefault", map[string]string{"count": strconv.Itoa(n)})
 	}
-	if !d.text(byDefault(DefaultGitLogLimit)) || !d.text("30000") {
+	if !d.text(byDefault(defaults.GitLogLimit.Default)) || !d.text("30000") {
 		t.Fatal("the card does not show the limits in force")
 	}
 
@@ -38,21 +39,23 @@ func TestGitLogLimitsCardShowsAppliesAndRestores(t *testing.T) {
 	}
 
 	d.click("Restore Defaults")
-	if last := changes[len(changes)-1]; last != (limits{DefaultGitLogLimit, DefaultGitLogMergedLimit}) {
+	if last := changes[len(changes)-1]; last != (limits{defaults.GitLogLimit.Default, defaults.GitLogMergedLimit.Default}) {
 		t.Fatalf("Restore Defaults handed on %+v, want both defaults", last)
 	}
 	d.pump()
-	if !d.text(byDefault(DefaultGitLogLimit)) || !d.text(byDefault(DefaultGitLogMergedLimit)) {
+	if !d.text(byDefault(defaults.GitLogLimit.Default)) || !d.text(byDefault(defaults.GitLogMergedLimit.Default)) {
 		t.Fatal("the card does not show the defaults after Restore Defaults")
 	}
 }
 
-func TestClampGitLogLimitKeepsTheCardsRange(t *testing.T) {
-	for _, tc := range []struct{ limit, want int }{
-		{0, DefaultGitLogLimit}, {1, MinGitLogLimit}, {7000, 7000}, {MaxGitLogLimit + 1, MaxGitLogLimit},
-	} {
-		if got := ClampGitLogLimit(tc.limit, DefaultGitLogLimit); got != tc.want {
-			t.Fatalf("ClampGitLogLimit(%d) = %d, want %d", tc.limit, got, tc.want)
-		}
+func TestGitLogLimitsCardAppliesCoreBounds(t *testing.T) {
+	defaults := defaultWorkbenchPreferences(t)
+	var got [2]int
+	w := newWindow(NewController(Options{
+		SetGitLogLimits: func(single, merged int) { got = [2]int{single, merged} },
+	}), Values{})
+	w.setGitLogLimits(-1, defaults.GitLogMergedLimit.Max+1)
+	if want := [2]int{defaults.GitLogLimit.Min, defaults.GitLogMergedLimit.Max}; got != want {
+		t.Fatalf("limits = %v, want %v", got, want)
 	}
 }
