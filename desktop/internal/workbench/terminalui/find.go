@@ -6,6 +6,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/term"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/termview"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
@@ -19,49 +20,132 @@ type FindBar struct {
 	// select the query.
 	editor         *text.Editor
 	query          string
+	options        term.SearchOptions
+	matchCase      bool
+	wholeWord      bool
+	regexp         bool
+	valid          bool
+	history        []string
+	historyAt      int
 	count, current int
 	focus          bool
+	// refocus asks the next frame to put the keyboard back on the field after the
+	// pointer toggled one of the option boxes, which takes focus for itself.
+	refocus bool
 }
 
 // Show opens the bar with the keyboard on its field. A first open takes a selection of
 // one line as the query; either way the field's text ends up selected, so typing or
 // pasting a new query replaces it.
 func (f *FindBar) Show(query string) {
-	if f.editor == nil {
+	first := f.editor == nil
+	if first {
 		f.editor = text.NewEditor("")
 		f.field.Bind(f.editor)
+	}
+	if first || !f.focus {
 		f.field.SetText(query)
 	}
 	f.editor.SetSelection(text.Range{Start: 0, End: f.editor.RuneCount()})
+	f.historyAt = len(f.history)
 	f.focus = true
+}
+
+// Hide drops the bar's keyboard focus and the search results it shows while keeping
+// its history and options for the next open. The query it remembers is dropped with
+// them, so a next open searches again even when the field comes back with the same
+// text the view no longer holds any match for.
+func (f *FindBar) Hide() {
+	f.focus = false
+	f.query = ""
+	f.options = term.SearchOptions{}
+	f.count, f.current, f.valid = 0, 0, false
+}
+
+func (f *FindBar) remember(query string) {
+	if query == "" {
+		return
+	}
+	for index, old := range f.history {
+		if old == query {
+			f.history = append(f.history[:index], f.history[index+1:]...)
+			break
+		}
+	}
+	f.history = append(f.history, query)
+	if len(f.history) > 20 {
+		f.history = f.history[len(f.history)-20:]
+	}
+	f.historyAt = len(f.history)
+}
+
+func (f *FindBar) historyStep(delta int) {
+	if len(f.history) == 0 {
+		return
+	}
+	f.historyAt = min(max(f.historyAt+delta, 0), len(f.history))
+	query := ""
+	if f.historyAt < len(f.history) {
+		query = f.history[f.historyAt]
+	}
+	f.field.SetText(query)
+	if f.editor != nil {
+		f.editor.SetSelection(text.Range{Start: 0, End: f.editor.RuneCount()})
+	}
 }
 
 // FindStyle contains the workbench colors and caption size for this frame.
 type FindStyle struct {
 	Panel, Subtle gfx.Color
 	FontSize      float32
+	Language      i18n.Language
 }
 
 // Draw declares the visible bar and delegates closing to the owning terminal.
 func (f *FindBar) Draw(terminalID int, view *termview.View, words *i18n.TerminalMessages, style FindStyle, closeFind func()) {
 	ui.Part("term-find" + strconv.Itoa(terminalID))
 	id := ui.ID()
-	if f.focus {
+	if f.focus || f.refocus {
 		ui.Canvas().RequestFocus(id)
-		f.focus = false
+		f.focus, f.refocus = false, false
 	}
-	if query := f.field.Text(); query != f.query {
-		f.query = query
-		f.count, f.current = view.Find(query)
+	options := term.SearchOptions{MatchCase: f.matchCase, WholeWord: f.wholeWord, Regexp: f.regexp}
+	if query := f.field.Text(); query != f.query || options != f.options {
+		f.query, f.options = query, options
+		f.count, f.current, f.valid = view.FindWith(query, options)
 	}
 	ui.Part("term-find-row" + strconv.Itoa(terminalID))
 	ui.Row().FillWidth().PadX(8).PadY(4).Items(ui.Center).Gap(6).Background(style.Panel).Children(func() {
-		field := ui.TextField(&f.field, words.Find, words.Find, ui.WithID(id)).Icon(icons.Search).Grow(1).MinWidth(0)
+		field := ui.TextField(&f.field, words.Find, words.Find, ui.WithID(id)).Icon(icons.Search).Grow(1).MinWidth(0).OnKey(func(event gfx.KeyEvent) gfx.EventResult {
+			if event.Release {
+				return gfx.EventResult{}
+			}
+			switch event.Key {
+			case gfx.KeyEscape:
+				// A field's key handler runs while the page routes the key, outside
+				// its declaration: closing is a state change, as the editor's Find
+				// closes, and the Repaint asks for the frame that shows the bar gone.
+				closeFind()
+				return gfx.EventResult{Handled: true, Repaint: true}
+			case gfx.KeyUp:
+				f.historyStep(-1)
+				return gfx.EventResult{Handled: true}
+			case gfx.KeyDown:
+				f.historyStep(1)
+				return gfx.EventResult{Handled: true}
+			}
+			return gfx.EventResult{}
+		})
 		if field.Submitted() {
-			f.count, f.current = view.FindStep(-1)
+			f.remember(f.query)
+			if f.valid {
+				f.count, f.current = view.FindStep(-1)
+			}
 		}
 		label := words.FindNone
-		if f.count > 0 {
+		if !f.valid && f.query != "" {
+			label = i18n.Shared(style.Language, "desktop.editorFind.invalidPattern")
+		} else if f.count > 0 {
 			label = words.FindCount(strconv.Itoa(f.current+1), strconv.Itoa(f.count))
 		}
 		if f.query != "" {
@@ -80,6 +164,21 @@ func (f *FindBar) Draw(terminalID int, view *termview.View, words *i18n.Terminal
 		ui.Key("close")
 		if ui.Button(words.FindClose).Icon(icons.X).IconOnly().Ghost().Tooltip(words.FindClose).Clicked() {
 			ui.After(closeFind)
+		}
+	})
+	ui.Part("term-find-options" + strconv.Itoa(terminalID))
+	ui.Row().FillWidth().PadX(8).PadY(4).Items(ui.Center).Gap(18).Background(style.Panel).Children(func() {
+		ui.Part("case")
+		if ui.Checkbox(&f.matchCase, i18n.Shared(style.Language, "desktop.editorFind.case")).Changed() {
+			f.refocus = true
+		}
+		ui.Part("word")
+		if ui.Checkbox(&f.wholeWord, i18n.Shared(style.Language, "desktop.editorFind.word")).Changed() {
+			f.refocus = true
+		}
+		ui.Part("regex")
+		if ui.Checkbox(&f.regexp, i18n.Shared(style.Language, "desktop.editorFind.regex")).Changed() {
+			f.refocus = true
 		}
 	})
 }

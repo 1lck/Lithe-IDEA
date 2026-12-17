@@ -263,6 +263,56 @@ func (selection *terminalSelection) selectRange(anchor, focus term.Point) {
 	selection.edge = selectionEdge{}
 }
 
+// selectionMatchKey identifies which selection, buffer and view produced the
+// cached highlight matches.
+type selectionMatchKey struct {
+	anchor, focus term.Point
+	block         bool
+	generation    uint64
+	viewOffset    int
+}
+
+// selectionMatches returns the matches of the completed selection in the
+// visible pane, cached until the selection, buffer or view changes.
+func (v *View) selectionMatches() []term.SearchMatch {
+	selection := v.selection
+	if !selection.selected || selection.dragging || v.find.query != "" {
+		return nil
+	}
+	key := selectionMatchKey{
+		anchor: selection.anchor, focus: selection.focus, block: selection.block,
+		generation: v.screen.BufferGeneration(), viewOffset: v.screen.ViewOffset(),
+	}
+	if key != v.selectionMatch {
+		v.selectedMatch = v.screen.SearchView(v.selectedMatch, selection.matchQuery(v.screen))
+		v.selectionMatch = key
+	}
+	return v.selectedMatch
+}
+
+// selectionMatchRows bounds the rows a selection may cover and still highlight the
+// other places its text appears. A match never crosses a hard line break, so a drag
+// across the screen has nothing to highlight however much text it holds; the bound
+// keeps a frame from reading the whole pane out of the buffer once per scroll step.
+const selectionMatchRows = 8
+
+// matchQuery is the text a selection highlights the other instances of: the one
+// logical line it covers, read as the grid shows it, or "" when it covers more,
+// which no single-line search can find. A block selection is a rectangle of rows,
+// so only one that stays on one row is searched.
+func (selection terminalSelection) matchQuery(screen *term.Terminal) string {
+	if selection.block {
+		if selection.anchor.Line != selection.focus.Line {
+			return ""
+		}
+		return selection.text(screen)
+	}
+	if !screen.SelectionFitsOneLine(selection.anchor, selection.focus, selectionMatchRows) {
+		return ""
+	}
+	return screen.SelectedDisplayRange(selection.anchor, selection.focus)
+}
+
 // text is the selected text, wherever in the retained buffer it lies.
 func (selection terminalSelection) text(screen *term.Terminal) string {
 	if selection.block {
@@ -308,6 +358,9 @@ func (selection terminalSelection) span(lineNumber uint64, line term.Row, cols i
 // The second result is false for an event that is none of the view's, so the
 // caller can hand it on. Every press on the grid takes the keyboard.
 func (v *View) Pointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
+	if event.Target == v.cfg.HBarID || v.hbar.dragging {
+		return v.hbarPointer(event)
+	}
 	if event.Target == v.cfg.BarID || v.bar.dragging {
 		return v.barPointer(event)
 	}
@@ -337,16 +390,24 @@ func (v *View) holdsPointer(event gfx.PointerEvent) bool {
 func (v *View) terminalPointer(event gfx.PointerEvent) gfx.EventResult {
 	selection := &v.selection
 	position := v.positionAt(event.X, event.Y)
+	adjusted := position
+	if row := v.screen.Row(adjusted.Row); adjusted.Column < len(row.Cells) &&
+		row.Cells[adjusted.Column].Attr&term.WideTail != 0 && adjusted.Column > 0 {
+		adjusted.Column--
+	}
+	hoverChanged := v.updateLinkHover(event, adjusted)
 	// The platform's link shortcut stays the terminal's even while a program
 	// tracks the mouse, the way Shift stays its selection gesture, so a
 	// multiplexer passes the shortcut through to the link instead of consuming
 	// the click.
-	if v.openLinkAt(event, position) {
-		return gfx.EventResult{Handled: true}
+	if v.openLinkAt(event, adjusted) {
+		return gfx.EventResult{Handled: true, Repaint: hoverChanged}
 	}
 	if result, handled := v.terminalMousePointer(event, position); handled {
+		result.Repaint = result.Repaint || hoverChanged
 		return result
 	}
+	position = adjusted
 	row := v.screen.Row(position.Row)
 	if position.Column < len(row.Cells) && row.Cells[position.Column].Attr&term.WideTail != 0 && position.Column > 0 {
 		position.Column--
@@ -395,14 +456,16 @@ func (v *View) terminalPointer(event gfx.PointerEvent) gfx.EventResult {
 		return gfx.EventResult{Handled: true, Repaint: selection.begin(v.screen.PointAt(position))}
 	case gfx.PointerMove:
 		if !selection.dragging || !event.Captured {
-			return gfx.EventResult{}
+			return gfx.EventResult{Repaint: hoverChanged}
 		}
 		changed := selection.extendUnit(v.screen, v.screen.PointAt(position))
 		v.armSelectionScroll(event, position.Column)
 		return gfx.EventResult{Handled: true, Repaint: changed}
 	case gfx.PointerUp, gfx.PointerExit:
 		if !selection.dragging {
-			return gfx.EventResult{Handled: event.Captured}
+			// A link under the pointer is marked until it leaves, whether or not a
+			// drag runs: the frame that clears it is this event's to ask for.
+			return gfx.EventResult{Handled: event.Captured, Repaint: hoverChanged}
 		}
 		changed := false
 		if event.Kind == gfx.PointerUp {
@@ -419,7 +482,7 @@ func (v *View) terminalPointer(event gfx.PointerEvent) gfx.EventResult {
 				changed = true
 			}
 		}
-		return gfx.EventResult{Handled: true, Repaint: changed}
+		return gfx.EventResult{Handled: true, Repaint: changed || hoverChanged}
 	}
 	return gfx.EventResult{}
 }
@@ -604,7 +667,7 @@ func terminalMouseModifiers(modifiers gfx.Modifiers) term.MouseModifiers {
 	if modifiers&gfx.ModifierShift != 0 {
 		result |= term.MouseModifierShift
 	}
-	if modifiers&gfx.ModifierMeta != 0 {
+	if modifiers&gfx.ModifierAlt != 0 {
 		result |= term.MouseModifierMeta
 	}
 	if modifiers&gfx.ModifierControl != 0 {
@@ -629,8 +692,10 @@ func (v *View) positionAt(x, y float32) term.Position {
 	if v.rowH > 0 {
 		row = int(math.Floor(float64((y - v.layout.top) / v.rowH)))
 	}
-	return term.Position{
-		Row:    min(max(row, 0), min(v.layout.rows, rows)-1),
-		Column: min(max(column, 0), min(v.layout.cols, cols)-1),
+	column = min(max(column, 0), min(v.layout.cols, cols)-1)
+	row = min(max(row, 0), min(v.layout.rows, rows)-1)
+	if v.unwrapActive() {
+		return v.unwrappedPosition(column, row, cols, rows)
 	}
+	return term.Position{Row: row, Column: column}
 }

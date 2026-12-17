@@ -522,7 +522,7 @@ func (l *line) contentWidth() int {
 	used := len(l.cells)
 	for used > 0 {
 		c := l.cells[used-1]
-		if c.R != 0 || c.Attr != 0 || l.hyperlinkAt(used-1) != 0 {
+		if c.R != 0 || c.Attr != 0 || c.tab != 0 || l.hyperlinkAt(used-1) != 0 {
 			break
 		}
 		used--
@@ -546,7 +546,7 @@ func (l *line) endWidth() int {
 	}
 	for used > minUsed {
 		c := l.cells[used-1]
-		if c.R != 0 && c.R != ' ' || c.Attr&(WideHead|WideTail) != 0 || l.hyperlinkAt(used-1) != 0 {
+		if c.R != 0 && c.R != ' ' || c.Attr&(WideHead|WideTail) != 0 || c.tab != 0 || l.hyperlinkAt(used-1) != 0 {
 			break
 		}
 		used--

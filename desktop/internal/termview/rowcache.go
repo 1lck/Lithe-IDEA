@@ -313,9 +313,11 @@ func (cache *rowCache) build(entry *rowEntry, line term.Row, cols, cursor int, c
 			// blanks must not stretch it.
 			if run >= 0 && runASCII && !entry.runs[run].Underline && !entry.runs[run].Strike &&
 				int(entry.runs[run].Column+entry.runs[run].Cells) == x {
-				entry.runs[run].Bytes++
+				for range width {
+					text = append(text, ' ')
+				}
+				entry.runs[run].Bytes += int32(width)
 				entry.runs[run].Cells += int32(width)
-				text = append(text, ' ')
 			}
 			continue
 		}
@@ -328,7 +330,7 @@ func (cache *rowCache) build(entry *rowEntry, line term.Row, cols, cursor int, c
 		}
 		// A character with combining marks is shaped on its own, like any
 		// non-ASCII one.
-		ascii := character < 0x7f && !(len(marks) > 0 && int(marks[0].Col) == x)
+		ascii := width == 1 && character < 0x7f && !(len(marks) > 0 && int(marks[0].Col) == x)
 		if run >= 0 && ascii && runASCII && int(entry.runs[run].Column+entry.runs[run].Cells) == x &&
 			sameRunInk(entry.runs[run], ink) {
 			entry.runs[run].Bytes++
@@ -337,7 +339,13 @@ func (cache *rowCache) build(entry *rowEntry, line term.Row, cols, cursor int, c
 			continue
 		}
 		before := len(text)
-		text = utf8.AppendRune(text, character)
+		if blank && width > 1 {
+			for range width {
+				text = append(text, ' ')
+			}
+		} else {
+			text = utf8.AppendRune(text, character)
+		}
 		for len(marks) > 0 && int(marks[0].Col) == x {
 			text = utf8.AppendRune(text, marks[0].R)
 			marks = marks[1:]
@@ -390,7 +398,7 @@ func (cache *rowCache) build(entry *rowEntry, line term.Row, cols, cursor int, c
 	for index := range entry.runs {
 		run := &entry.runs[index]
 		end := offset + int(run.Bytes)
-		run.Ligatures = ligatures && run.Cells >= 2 && asciiOnly(entry.text[offset:end])
+		run.Ligatures = ligatures && run.Cells >= 2 && run.Bytes == run.Cells && asciiOnly(entry.text[offset:end])
 		offset = end
 	}
 }

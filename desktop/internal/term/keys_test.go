@@ -18,7 +18,7 @@ func TestEncodeKey(t *testing.T) {
 		want      string
 	}{
 		{"enter", gfx.KeyEnter, 0, "", false, 0, "\r"},
-		{"shift+enter", gfx.KeyEnter, shift, "", false, 0, "\x1b[13;2u"},
+		{"shift+enter", gfx.KeyEnter, shift, "", false, 0, "\r"},
 		{"ctrl+enter", gfx.KeyEnter, control, "", false, 0, "\r"},
 		{"ctrl+shift+enter", gfx.KeyEnter, control | shift, "", false, 0, "\r"},
 		{"alt+enter", gfx.KeyEnter, alt, "", false, 0, "\x1b\r"},

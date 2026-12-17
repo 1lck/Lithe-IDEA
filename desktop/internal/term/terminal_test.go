@@ -64,6 +64,34 @@ func TestAutowrapIsDelayedUntilTheNextCharacter(t *testing.T) {
 	}
 }
 
+// Filling a row leaves the cursor in its last column with the wrap pending.
+// Erasing, inserting or deleting cells there clears the pending wrap, as in
+// xterm, so the next character is written in that column instead of opening
+// a new row.
+func TestEditingTheRowClearsAPendingWrap(t *testing.T) {
+	for _, test := range []struct{ sequence, want string }{
+		{"\x1b[K", "abcdX"},
+		{"\x1b[1K", "    X"},
+		{"\x1b[2K", "    X"},
+		{"\x1b[?K", "abcdX"},
+		{"\x1b[J", "abcdX"},
+		{"\x1b[1J", "    X"},
+		{"\x1b[2J", "    X"},
+		{"\x1b[X", "abcdX"},
+		{"\x1b[@", "abcdX"},
+		{"\x1b[P", "abcdX"},
+	} {
+		term := newTerm(5, 3)
+		feed(term, "abcde"+test.sequence+"X")
+		if got := term.Text(); got != test.want {
+			t.Errorf("%q: screen =\n%s\nwant\n%s", test.sequence, visible(got), visible(test.want))
+		}
+		if c := term.Cursor(); c.X != 4 || c.Y != 0 {
+			t.Errorf("%q: cursor = (%d,%d), want (4,0)", test.sequence, c.X, c.Y)
+		}
+	}
+}
+
 func TestCursorMovement(t *testing.T) {
 	term := newTerm(10, 5)
 	feed(term, "\x1b[3;4H")
@@ -634,7 +662,7 @@ func TestRepliesToQueries(t *testing.T) {
 		"\x1b[0n",
 		"\x1b[3;7R",
 		"\x1b[?3;7R",
-		"\x1b[?62;22c", "\x1b[?62;22c", "\x1b[>1;10;0c", "\x1b[?62;22c",
+		"\x1b[?62;4;22c", "\x1b[?62;4;22c", "\x1b[>1;10;0c", "\x1b[?62;4;22c",
 		"\x1b[?25;1$y", "\x1b[?2004;2$y", "\x1b[?9999;0$y", "\x1b[4;2$y",
 		"\x1b[?1;1$y",
 		"\x1b]10;rgb:aaaa/bbbb/cccc\x1b\\", "\x1b]11;rgb:0101/0202/0303\x1b\\",
@@ -1107,6 +1135,61 @@ func TestTokenAtIsTheRunOfTextUnderACellWithoutWrappingPunctuation(t *testing.T)
 	}
 	if got := screen.TokenAt(Position{Row: 0, Column: 41}); got != "中文路径/a.tgz" {
 		t.Errorf("a token with wide characters = %q", got)
+	}
+}
+
+func TestTokenAtFollowsSoftWrapsThroughTheScrollback(t *testing.T) {
+	// The path wraps at 20 columns and its first row scrolls out of the
+	// two-row view: pointing at either row still names the whole path, as the
+	// right-click menu's copy row does.
+	const path = "/var/log/motty/report-final.txt"
+	screen := New(20, 2, 100)
+	screen.Write([]byte(path + "\r\n"))
+	for _, at := range []Position{{Row: 0, Column: 0}, {Row: 0, Column: 5}, {Row: 0, Column: 10}} {
+		if got := screen.TokenAt(at); got != path {
+			t.Errorf("token at %+v = %q, want %q", at, got, path)
+		}
+	}
+}
+
+func TestTokenAtStopsAtABlankOrALineEnd(t *testing.T) {
+	// Five written spaces fill the row and the wrap puts "bar" on the next:
+	// the wrap alone does not join what a space separates.
+	screen := New(8, 2, 0)
+	screen.Write([]byte("foo     bar"))
+	for _, test := range []struct {
+		at   Position
+		want string
+	}{
+		{Position{Row: 0, Column: 1}, "foo"},
+		{Position{Row: 1, Column: 1}, "bar"},
+	} {
+		if got := screen.TokenAt(test.at); got != test.want {
+			t.Errorf("token at %+v = %q, want %q", test.at, got, test.want)
+		}
+	}
+	// A row that ends in a hard line break is its own line, wrapped or not.
+	line := New(8, 2, 0)
+	line.Write([]byte("abcdefgh\r\nij"))
+	if got := line.TokenAt(Position{Row: 0, Column: 1}); got != "abcdefgh" {
+		t.Errorf("a full row before a line break = %q, want abcdefgh", got)
+	}
+	if got := line.TokenAt(Position{Row: 1, Column: 1}); got != "ij" {
+		t.Errorf("the row after a line break = %q, want ij", got)
+	}
+}
+
+func TestTokenAtFollowsAWideCharacterThatWrappedEarly(t *testing.T) {
+	// 世 needs two columns and only one is left, so the row ends in one
+	// unwritten column and the character starts the next row. That blank is
+	// not a separator.
+	screen := New(6, 2, 0)
+	screen.Write([]byte("abcde世f"))
+	token := "abcde世f"
+	for _, at := range []Position{{Row: 0, Column: 1}, {Row: 1, Column: 0}, {Row: 1, Column: 2}} {
+		if got := screen.TokenAt(at); got != token {
+			t.Errorf("token at %+v = %q, want %q", at, got, token)
+		}
 	}
 }
 

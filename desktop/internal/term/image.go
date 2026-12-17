@@ -53,12 +53,17 @@ type ImagePlacement struct {
 	SourceHeight int
 	ProtocolID   uint32
 	Z            int32
+	// Cells marks a picture that lives in the cells it covers, as Sixel and
+	// iTerm2 pictures do: text written over those cells removes it. A Kitty
+	// placement floats above the text until its delete command arrives.
+	Cells bool
 }
 
 type storedImage struct {
 	image      TerminalImage
 	protocolID uint32
 	kitty      bool
+	cells      bool
 }
 
 type imageStore struct {
@@ -66,6 +71,9 @@ type imageStore struct {
 	placements []ImagePlacement
 	bytes      int
 	nextPlace  uint64
+	// bound counts the images that live in their cells, so the print path can
+	// skip the per-placement check while only Kitty placements exist.
+	bound int
 }
 
 var nextTerminalImageID atomic.Uint64
@@ -108,7 +116,231 @@ func (t *Terminal) ImageRow(lineID uint64) (int, bool) {
 	return 0, false
 }
 
-func (t *Terminal) acceptImage(pixels []byte, width, height int, protocolID uint32) *storedImage {
+// mainLineRow returns the row of lineID relative to the live main screen
+// (0..rows-1 on screen, negative in scrollback), ignoring any active scrollback view.
+func (t *Terminal) mainLineRow(lineID uint64) (int, bool) {
+	if lineID == 0 {
+		return 0, false
+	}
+	for row, line := range t.main.lines {
+		if line.id == lineID {
+			return row, true
+		}
+	}
+	for index := 0; index < t.histCount; index++ {
+		if t.histAt(index).id == lineID {
+			return index - t.histCount, true
+		}
+	}
+	return 0, false
+}
+
+// imageSpanRows returns how many terminal rows a placement covers vertically,
+// starting at its anchor line.
+func (t *Terminal) imageSpanRows(placement ImagePlacement) int {
+	if placement.HeightCells > 0 {
+		return placement.HeightCells
+	}
+	cellW, cellH := t.cellPixelsW, t.cellPixelsH
+	if cellH <= 0 {
+		return 1
+	}
+	sourceW, sourceH := placement.SourceWidth, placement.SourceHeight
+	if placement.Image != nil {
+		if sourceW <= 0 {
+			sourceW = placement.Image.Width
+		}
+		if sourceH <= 0 {
+			sourceH = placement.Image.Height
+		}
+	}
+	var heightPx int
+	switch {
+	case placement.HeightPixels > 0:
+		heightPx = placement.HeightPixels
+	case placement.WidthCells > 0 && sourceW > 0 && sourceH > 0 && cellW > 0:
+		heightPx = (placement.WidthCells*cellW*sourceH + sourceW - 1) / sourceW
+	case placement.WidthPixels > 0 && sourceW > 0 && sourceH > 0:
+		heightPx = (placement.WidthPixels*sourceH + sourceW - 1) / sourceW
+	case sourceH > 0:
+		heightPx = sourceH
+	default:
+		return 1
+	}
+	return max(1, (heightPx+cellH-1)/cellH)
+}
+
+// imageSpanCols returns how many terminal columns a placement covers, the
+// counterpart of imageSpanRows.
+func (t *Terminal) imageSpanCols(placement ImagePlacement) int {
+	if placement.WidthCells > 0 {
+		return placement.WidthCells
+	}
+	cellW := t.cellPixelsW
+	width := placement.WidthPixels
+	if width <= 0 {
+		width = placement.SourceWidth
+	}
+	if width <= 0 && placement.Image != nil {
+		width = placement.Image.Width
+	}
+	if cellW <= 0 || width <= 0 {
+		return 1
+	}
+	return max(1, (width+cellW-1)/cellW)
+}
+
+// imageCells is the rectangle, in cells, that a picture of sourceWidth by
+// sourceHeight pixels takes when a client names columns or rows and leaves
+// the other to the aspect ratio, as the Kitty protocol sizes a placement.
+// ok is false when the cell size is not known and a side has to be derived.
+func (t *Terminal) imageCells(columns, rows, sourceWidth, sourceHeight int) (int, int, bool) {
+	cellW, cellH := t.cellPixelsW, t.cellPixelsH
+	switch {
+	case columns <= 0 && rows <= 0:
+		if cellW <= 0 || cellH <= 0 || sourceWidth <= 0 || sourceHeight <= 0 {
+			return 0, 0, false
+		}
+		columns = ceilDiv(sourceWidth, cellW)
+		rows = ceilDiv(sourceHeight, cellH)
+	case columns <= 0:
+		if cellW <= 0 || cellH <= 0 || sourceWidth <= 0 || sourceHeight <= 0 {
+			return 0, 0, false
+		}
+		columns = ceilDiv(rows*cellH*sourceWidth, sourceHeight*cellW)
+	case rows <= 0:
+		if cellW <= 0 || cellH <= 0 || sourceWidth <= 0 || sourceHeight <= 0 {
+			return 0, 0, false
+		}
+		rows = ceilDiv(columns*cellW*sourceHeight, sourceWidth*cellH)
+	}
+	return columns, rows, true
+}
+
+func ceilDiv(value, by int) int { return max(1, (value-1)/by+1) }
+
+// screenRow is the row of a line in the live screen's coordinates: 0..rows-1
+// on the screen and negative in the history, whatever row the view shows.
+func (t *Terminal) screenRow(lineID uint64) (int, bool) {
+	for row, line := range t.scr.lines {
+		if line.id == lineID {
+			return row, true
+		}
+	}
+	for index := 0; index < t.histCount; index++ {
+		if t.histAt(index).id == lineID {
+			return index - t.histCount, true
+		}
+	}
+	return 0, false
+}
+
+// screenRowLineID is the identity of the line the live screen holds at a row of
+// the screen's coordinates, the rows screenRow answers in: 0..rows-1 on the screen
+// and negative in the history. It reads one line instead of walking the buffer, as
+// the print path asks it for every cell it writes into a picture's row.
+func (t *Terminal) screenRowLineID(row int) (uint64, bool) {
+	if row >= 0 {
+		if row < len(t.scr.lines) {
+			return t.scr.lines[row].id, true
+		}
+		return 0, false
+	}
+	index := row + t.histCount
+	if index >= 0 && index < t.histCount {
+		return t.histAt(index).id, true
+	}
+	return 0, false
+}
+
+// markCellPlacement makes the placement reserved last one that lives in its
+// cells.
+func (t *Terminal) markCellPlacement() {
+	placements := t.images.placements
+	placements[len(placements)-1].Cells = true
+}
+
+// clearCellImages removes the pictures living in their cells that the cells
+// from..to of screen row row are about to replace, as text over a Sixel or
+// iTerm2 picture replaces the picture. A picture still decoding counts by the
+// size its bytes declared. Callers check bound first to keep the print path
+// free of this work while no such picture exists.
+func (t *Terminal) clearCellImages(row, from, to int) {
+	store := t.images
+	if from >= to {
+		return
+	}
+	kept := store.placements[:0]
+	for _, placement := range store.placements {
+		if !placement.Cells || !t.imageCoversCells(placement, row, from, to) {
+			kept = append(kept, placement)
+		}
+	}
+	store.retainPlacements(kept)
+}
+
+// imageCoversCells reports whether a placement's rectangle includes any cell
+// from..to of screen row row.
+func (t *Terminal) imageCoversCells(placement ImagePlacement, row, from, to int) bool {
+	// The columns decide most of the placements a row is asked about, and they cost
+	// two comparisons.
+	if to <= placement.Column || from >= placement.Column+t.imageSpanCols(placement) {
+		return false
+	}
+	// A placement covers row only where the line it hangs from is one of the rows its
+	// height reaches back up over, so the anchor is looked for among their identities.
+	// Reading the anchor's own row would walk the whole scrollback for every cell
+	// printed into a picture's row.
+	first := max(row-t.imageSpanRows(placement)+1, -t.histCount)
+	last := min(row, len(t.scr.lines)-1)
+	for anchor := first; anchor <= last; anchor++ {
+		if id, ok := t.screenRowLineID(anchor); ok && id == placement.LineID {
+			return true
+		}
+	}
+	return false
+}
+
+// cursorBelowImage leaves the cursor on the first row under a picture that
+// covers heightPx pixels from the cursor's row, scrolling the screen as far as
+// needed for its last row to be on screen. That is where a Sixel picture in
+// the scrolling mode leaves the cursor, and where the shell's next prompt is
+// then written.
+func (t *Terminal) cursorBelowImage(heightPx int) {
+	rows := 1
+	if t.cellPixelsH > 0 && heightPx > 0 {
+		rows = ceilDiv(heightPx, t.cellPixelsH)
+	}
+	// A picture taller than the screen scrolls its top into the scrollback, as
+	// output does; the scrolling area moves one screen at a time.
+	for over := t.cy + rows - t.bot; over > 0; over -= t.bot - t.top + 1 {
+		t.scrollUp(over)
+	}
+	t.cy = min(t.cy+rows, t.bot)
+	t.pend = false
+}
+
+// cursorAfterImage applies the Kitty protocol's default cursor policy: the
+// cursor moves right by the placement's columns and down its rows minus one,
+// so a picture that reaches the right edge leaves the cursor on the row below
+// it. The screen keeps the cursor in bounds.
+func (t *Terminal) cursorAfterImage(columns, rows, sourceWidth, sourceHeight int) {
+	columns, rows, ok := t.imageCells(columns, rows, sourceWidth, sourceHeight)
+	if !ok {
+		return
+	}
+	t.pend = false
+	switch x := t.cx + columns; {
+	case x >= t.cols:
+		t.cx = 0
+		t.cy = min(t.cy+rows, t.bot)
+	default:
+		t.cx = x
+		t.cy = min(t.cy+rows-1, t.bot)
+	}
+}
+
+func (t *Terminal) acceptImage(pixels []byte, width, height int, protocolID uint32, cells bool) *storedImage {
 	if !validDecodedImage(pixels, width, height) {
 		return nil
 	}
@@ -128,9 +360,13 @@ func (t *Terminal) acceptImage(pixels []byte, width, height int, protocolID uint
 	image := &storedImage{
 		image:      TerminalImage{Pix: pixels, Width: width, Height: height, Stride: width * 4, ID: nextTerminalImageID.Add(1)},
 		protocolID: protocolID,
+		cells:      cells,
 	}
 	store.images = append(store.images, image)
 	store.bytes += len(pixels)
+	if cells {
+		store.bound++
+	}
 	return image
 }
 
@@ -269,6 +505,9 @@ func (store *imageStore) deleteAt(index int) {
 	}
 	image := store.images[index]
 	store.bytes -= len(image.image.Pix)
+	if image.cells {
+		store.bound--
+	}
 	kept := store.placements[:0]
 	for _, placement := range store.placements {
 		if placement.Image != &image.image {
@@ -289,7 +528,7 @@ func (store *imageStore) deleteAll() {
 	clear(store.placements)
 	store.images = store.images[:0]
 	store.placements = store.placements[:0]
-	store.bytes = 0
+	store.bytes, store.bound = 0, 0
 }
 
 func (store *imageStore) retainPlacements(kept []ImagePlacement) {

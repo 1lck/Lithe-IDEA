@@ -81,9 +81,11 @@ func (a *App) setTerminalCursor(shape, thickness string) {
 func (a *App) terminalOptions() termview.Options {
 	behavior := a.settings.TerminalBehavior
 	return termview.Options{
-		PlainShell:   behavior.DisableShellIntegration,
-		NoClickMove:  behavior.DisableClickMove,
-		OptionAsMeta: behavior.OptionAsMeta,
+		PlainShell:          behavior.DisableShellIntegration,
+		NoClickMove:         behavior.DisableClickMove,
+		OptionAsMeta:        behavior.OptionAsMeta,
+		CtrlVSendsToProgram: behavior.CtrlVSendsToProgram,
+		WordWrapOff:         behavior.DisableWordWrap,
 	}
 }
 
@@ -95,4 +97,12 @@ func (a *App) setTerminalBehavior(behavior settingswindow.TerminalBehavior) {
 	}
 	a.settings.TerminalBehavior = behavior
 	a.saveSettings()
+}
+
+// toggleTerminalWordWrap flips the word-wrap switch from the button in the
+// terminal's top-right corner and persists it like the settings page does.
+func (a *App) toggleTerminalWordWrap() {
+	behavior := a.settings.TerminalBehavior
+	behavior.DisableWordWrap = !behavior.DisableWordWrap
+	a.setTerminalBehavior(behavior)
 }

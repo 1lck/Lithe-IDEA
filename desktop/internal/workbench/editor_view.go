@@ -489,6 +489,10 @@ func (a *App) terminalInput(t *terminal) {
 	t.input = ui.Handlers{
 		Role: gfx.RoleTerminal,
 		Key: func(event gfx.KeyEvent) gfx.EventResult {
+			if t.find.open && event.Key == gfx.KeyEscape && !event.Release {
+				a.closeTerminalFind(t)
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
 			// The terminal sees the release of a key as well: a program can ask for them.
 			result, _ := t.view.Key(event)
 			return result

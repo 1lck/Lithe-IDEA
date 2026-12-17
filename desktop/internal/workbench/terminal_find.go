@@ -66,7 +66,7 @@ func (f *terminalFind) openingSelection(view *termview.View) string {
 // terminalFindBar declares the Find bar over a terminal while it is open: the query,
 // the match count, previous and next, and close. Typing searches again.
 func (a *App) terminalFindBar(t *terminal) {
-	style := terminalui.FindStyle{Panel: a.colors.Panel, Subtle: a.colors.Subtle, FontSize: a.theme.Metrics.FontSizeS}
+	style := terminalui.FindStyle{Panel: a.colors.Panel, Subtle: a.colors.Subtle, FontSize: a.theme.Metrics.FontSizeS, Language: a.language()}
 	t.find.bar.Draw(t.id, t.view, &a.text.Terminal, style, func() { a.closeTerminalFind(t) })
 }
 
@@ -74,7 +74,8 @@ func (a *App) terminalFindBar(t *terminal) {
 // to the terminal.
 func (a *App) closeTerminalFind(t *terminal) {
 	t.view.FindClear()
-	t.find = terminalFind{}
+	t.find.open = false
+	t.find.bar.Hide()
 	a.focusTerminal(t.id)
 	t.refocusGrid = true
 }

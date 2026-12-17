@@ -1,6 +1,9 @@
 package term
 
-import "bytes"
+import (
+	"bytes"
+	"math/bits"
+)
 
 type sixelDecoder struct {
 	pixels        []byte
@@ -19,15 +22,29 @@ func (t *Terminal) sixel(payload []byte) bool {
 	if q < 0 || q+1 >= len(payload) {
 		return false
 	}
+	data := payload[q+1:]
+	// The cursor has to move now, in stream order, while the pixels decode
+	// later; the extent the bytes paint is all that takes.
+	width, height := sixelExtent(data)
 	lineID, column, placed := t.imageAnchor()
+	if placed && t.modes.SixelDisplay {
+		// DECSDM pins the picture to the top left of the screen and leaves
+		// the cursor alone.
+		lineID, column = t.scr.lines[0].id, 0
+	}
 	var placement uint64
 	if placed {
-		placement, placed = t.reserveImagePlacement(lineID, column, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+		placement, placed = t.reserveImagePlacement(lineID, column, 0, 0, width, height, 0, 0, width, height, 0, 0)
+		if placed {
+			t.markCellPlacement()
+		}
 	}
-	job := &imageJob{wake: t.imageWake, size: len(payload) - q - 1, decode: func() imageResult {
+	if placed && !t.modes.SixelDisplay {
+		t.cursorBelowImage(height)
+	}
+	job := &imageJob{wake: t.imageWake, size: len(data), decode: func() imageResult {
 		decoder := sixelDecoder{}
 		decoder.initPalette()
-		data := payload[q+1:]
 		if !decoder.decode(data) || decoder.usedWidth == 0 || decoder.usedHeight == 0 {
 			return imageResult{err: errSixelImage}
 		}
@@ -45,7 +62,7 @@ func (t *Terminal) sixel(payload []byte) bool {
 			}
 			return
 		}
-		image := t.acceptImage(result.pixels, result.width, result.height, 0)
+		image := t.acceptImage(result.pixels, result.width, result.height, 0, true)
 		if image == nil {
 			if placed {
 				t.dropImagePlacement(placement)
@@ -61,6 +78,38 @@ func (t *Terminal) sixel(payload []byte) bool {
 	}
 	t.queueImageJob(job)
 	return true
+}
+
+// sixelExtent is the width and height the sixel data paints, found without
+// allocating: every data character advances a pixel, a repeat counts as its
+// run, and each new band adds six rows. It follows the same rules as decode.
+func sixelExtent(data []byte) (width, height int) {
+	x, y := 0, 0
+	repeat := 1
+	for index := 0; index < len(data); {
+		value := data[index]
+		index++
+		switch {
+		case value == '$':
+			x = 0
+		case value == '-':
+			x, y = 0, y+6
+		case value == '!':
+			run, next, ok := sixelNumber(data, index)
+			if !ok || run < 1 || run > maxImageWidth || next >= len(data) || data[next] < '?' || data[next] > '~' {
+				return width, height
+			}
+			repeat, index = run, next
+		case value >= '?' && value <= '~':
+			if rows := y + bits.Len8(value-'?'); rows > height {
+				height = min(rows, maxImageHeight)
+			}
+			x += repeat
+			width = max(width, x)
+			repeat = 1
+		}
+	}
+	return width, height
 }
 
 func (decoder *sixelDecoder) initPalette() {
