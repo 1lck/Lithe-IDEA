@@ -202,7 +202,8 @@ func (a *App) drawRollbackDialog(p *project) {
 	open := true
 	count := strconv.Itoa(len(r.changes))
 	closed := ui.Modal(&open, i18n.Shared(a.language(), "git.rollback.title"), ui.ModalSpec{Width: 520,
-		Description: i18n.SharedFormat(a.language(), "git.rollbackPathsConfirm", map[string]string{"count": count})}, func() {
+		Description: i18n.SharedFormat(a.language(), "git.rollbackPathsConfirm", map[string]string{"count": count}),
+		NoClose:     r.busy}, func() {
 		ui.Column().FillWidth().Gap(8).Children(func() {
 			ui.Paragraph(i18n.Shared(a.language(), "git.rollback.warning"), 4).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 			for _, change := range r.changes {
@@ -211,7 +212,7 @@ func (a *App) drawRollbackDialog(p *project) {
 			ui.Checkbox(&r.deleteAdded, i18n.Shared(a.language(), "git.rollback.deleteAdded")).Disabled(r.busy)
 		})
 	}, func() {
-		if ui.Button(i18n.Shared(a.language(), "desktop.gitReview.cancel")).Outline().Clicked() {
+		if ui.Button(i18n.Shared(a.language(), "desktop.gitReview.cancel")).Outline().Disabled(r.busy).Clicked() && !r.busy {
 			open = false
 		}
 		if ui.Button(i18n.Shared(a.language(), "git.rollback.confirm")).Danger().Disabled(r.busy).Clicked() {
@@ -219,6 +220,6 @@ func (a *App) drawRollbackDialog(p *project) {
 		}
 	})
 	if (closed || !open) && !r.busy {
-		ui.After(func() { p.review.rollback = rollbackState{} })
+		ui.After(func() { a.closeRollbackDialog(p) })
 	}
 }

@@ -739,6 +739,9 @@ func (a *App) closeWorktreeCursor(p *project, path, cursor string) {
 func (a *App) runWorktreeWrite(p *project, operation string, removing bool,
 	write func(ctx context.Context, kernel Kernel, root string) error, refused func(a *App, err error) bool, done func(a *App)) {
 	w := &p.worktrees
+	if w.busy {
+		return
+	}
 	w.busy = true
 	w.writeGen++
 	kernel, root := a.kernel, p.git.repositoryRoot(p.root)
@@ -777,6 +780,9 @@ func (a *App) runWorktreeWrite(p *project, operation string, removing bool,
 
 // toggleWorktreeLock locks w, or unlocks it when it is locked.
 func (a *App) toggleWorktreeLock(p *project, w core.GitWorktree) {
+	if p.worktrees.busy {
+		return
+	}
 	if w.IsLocked {
 		a.performed("git.worktree.unlock", surfaceButton)
 		a.runWorktreeWrite(p, "git_worktree_unlock", false, func(ctx context.Context, kernel Kernel, root string) error {
@@ -792,6 +798,9 @@ func (a *App) toggleWorktreeLock(p *project, w core.GitWorktree) {
 
 // beginRemoveWorktree asks whether to remove w.
 func (a *App) beginRemoveWorktree(p *project, w core.GitWorktree) {
+	if p.worktrees.busy {
+		return
+	}
 	a.performed("git.worktree.remove", surfaceButton)
 	p.worktrees.dialog, p.worktrees.target, p.worktrees.refusal = worktreeDialogRemove, w, ""
 	p.worktrees.removeRoot = p.git.repositoryRoot(p.root)
@@ -910,6 +919,9 @@ func (a *App) rejectWorktreeRemoval(operation string) {
 
 // pruneWorktrees removes the registrations whose checkouts are gone.
 func (a *App) pruneWorktrees(p *project) {
+	if p.worktrees.busy {
+		return
+	}
 	a.runWorktreeWrite(p, "git_worktree_prune", false, func(ctx context.Context, kernel Kernel, root string) error {
 		return kernel.GitPruneWorktrees(ctx, root)
 	}, nil, func(a *App) { a.notifySuccess(a.text.Worktrees.Pruned) })
@@ -917,6 +929,9 @@ func (a *App) pruneWorktrees(p *project) {
 
 // repairWorktrees repairs the links between the repository and its worktrees.
 func (a *App) repairWorktrees(p *project) {
+	if p.worktrees.busy {
+		return
+	}
 	a.performed("git.worktree.repair", surfaceButton)
 	a.runWorktreeWrite(p, "git_worktree_repair", false, func(ctx context.Context, kernel Kernel, root string) error {
 		return kernel.GitRepairWorktrees(ctx, root)
@@ -979,6 +994,9 @@ func (a *App) openWorktree(path string) {
 // beginCreateWorktree opens the dialog that creates a worktree and reads the references it
 // can start from. In a remote workspace the dialog chooses a folder on the host.
 func (a *App) beginCreateWorktree(p *project) {
+	if p.worktrees.busy {
+		return
+	}
 	a.performed("git.worktree.create", surfaceButton)
 	w := &p.worktrees
 	cr := &w.create

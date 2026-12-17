@@ -241,5 +241,117 @@ func TestVisualWorkbenchDialogsDisabledInputs(t *testing.T) {
 				})
 			})
 		})
+
+		t.Run("changelist-create-"+look.theme, func(t *testing.T) {
+			dir := newTestRepository(t)
+			gate := newBlockingGate(t)
+			kernel := &blockingChangeListKernel{
+				gitKernel: &gitKernel{Client: core.NewClient()},
+				gate:      gate,
+				err:       errors.New("create changelist blocked"),
+			}
+			h, session := newVisualDialogHarness(t, kernel, look)
+			p := h.openCommit(dir)
+			h.settleChain()
+			lang := h.app.language()
+			h.clickNamed(i18n.Shared(lang, "native.newChangeList"))
+			h.sendClick(center(h.pageHit(i18n.Shared(lang, "native.name")).Bounds))
+			if err := h.driver.Type("Feature"); err != nil {
+				t.Fatal(err)
+			}
+			h.settle()
+
+			captureDialogPair(t, out, "changelist-create", look.theme, session, func() {
+				h.sendClick(center(h.pageHit(i18n.Shared(lang, "ui.save")).Bounds))
+				gate.AwaitStarted(t, "ReduceChangeLists(create)")
+				pumpBusyFrame(t, h)
+			}, func() {
+				gate.Release()
+				h.await("changelist settled", func() bool { return !p.lists.running })
+				h.app.post(func(a *App) { a.closeChangeListDialog(p) })
+			})
+		})
+
+		t.Run("worktree-create-"+look.theme, func(t *testing.T) {
+			dir := newTestRepository(t)
+			gate := newBlockingGate(t)
+			kernel := &blockingWorktreeWriteKernel{
+				gitKernel: &gitKernel{Client: core.NewClient()},
+				gate:      gate,
+				err:       errors.New("create worktree blocked"),
+			}
+			h, session := newVisualDialogHarness(t, kernel, look)
+			w := h.openWorktrees(t, dir)
+			text := &h.app.text.Worktrees
+			h.clickNamed(text.New)
+			h.await("refs loaded", func() bool { return w.create.refsLoaded })
+			h.sendClick(center(h.pageHit(text.BranchName).Bounds))
+			if err := h.driver.Type("wt-busy"); err != nil {
+				t.Fatal(err)
+			}
+			h.settle()
+
+			captureDialogPair(t, out, "worktree-create", look.theme, session, func() {
+				h.sendClick(center(h.pageHit(text.Create).Bounds))
+				gate.AwaitStarted(t, "GitCreateWorktree")
+				pumpBusyFrame(t, h)
+			}, func() {
+				gate.Release()
+				h.await("worktree settled", func() bool { return !w.busy })
+			})
+		})
+
+		t.Run("rollback-confirm-"+look.theme, func(t *testing.T) {
+			dir := newTestRepository(t)
+			h, session := newVisualDialogHarness(t, &gitKernel{Client: core.NewClient()}, look)
+			p := h.openCommit(dir)
+			h.settleChain()
+			h.app.post(func(a *App) {
+				a.openRollback(p, []core.GitChange{changeNamed(t, p, "changed.txt")})
+			})
+			pumpBusyFrame(t, h)
+
+			captureDialogPair(t, out, "rollback-confirm", look.theme, session, func() {
+				h.app.post(func(a *App) { p.review.rollback.busy = true })
+				pumpBusyFrame(t, h)
+			}, func() {
+				h.app.post(func(a *App) {
+					p.review.rollback.busy = false
+					a.closeRollbackDialog(p)
+				})
+				pumpBusyFrame(t, h)
+			})
+		})
+
+		t.Run("local-history-directory-"+look.theme, func(t *testing.T) {
+			root := t.TempDir()
+			writeTreeFiles(t, root, "src/a.txt", "src/b.txt", "keep.txt")
+			h, session := newVisualDialogHarness(t, &testKernel{Client: core.NewClient()}, look)
+			p := h.openTree(t, root)
+			keepPath := filepath.Join(root, "keep.txt")
+			h.app.post(func(a *App) {
+				a.recordLocalHistory(p, keepPath, "save", historyTexts{before: []byte("old\n"), after: []byte("keep.txt\n")}, historyByUser)
+			})
+			h.settleChain()
+			stubTreeTrash(t)
+			h.app.post(func(a *App) { a.removeTreeItems(p, []string{"src"}, false) })
+			h.settleChain()
+			h.app.post(func(a *App) { a.openDirectoryLocalHistory(p, root) })
+			h.await("directory history loaded", func() bool {
+				return !p.history.loading && len(p.history.events) >= 2 && p.history.ready
+			})
+			h.settle()
+
+			captureDialogPair(t, out, "local-history-directory", look.theme, session, func() {
+				h.app.post(func(a *App) { p.history.busy = true })
+				pumpBusyFrame(t, h)
+			}, func() {
+				h.app.post(func(a *App) {
+					p.history.busy = false
+					a.closeLocalHistory(p)
+				})
+				pumpBusyFrame(t, h)
+			})
+		})
 	}
 }

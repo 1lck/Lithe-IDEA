@@ -5,7 +5,7 @@
   "capability": "持久化本地变更列表，移动文件分组并限定暂存和提交范围",
   "owner": "Git",
   "verification": "创建、重命名、切换及删除变更列表，将单项、多选和目录内变更移入列表；暂存当前列表并提交，范围外已有暂存文件时应拒绝。重开项目检查分组，检查设置中的列表显示开关。",
-  "notes": "变更列表按仓库保存在应用数据目录；启用列表范围时提交限定于项目自身仓库，其他仓库的批量提交见多仓库条目。",
+  "notes": "变更列表按仓库保存在应用数据目录；启用列表范围时提交限定于项目自身仓库，其他仓库的批量提交见多仓库条目；新建/重命名/删除变更列表弹窗在 running 期间禁用输入、取消按钮与 Modal 关闭（NoClose）并守卫 submitChangeListName/removeChangeList/closeChangeListDialog，由 workbench_dialogs_disabled_inputs_test.go 与 workbench_dialogs_disabled_inputs_visual_test.go 覆盖。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -17,6 +17,8 @@
       "desktop/internal/workbench/commit.go",
       "desktop/internal/core/changelists.go",
       "desktop/internal/workbench/changelists_test.go",
+      "desktop/internal/workbench/workbench_dialogs_disabled_inputs_test.go",
+      "desktop/internal/workbench/workbench_dialogs_disabled_inputs_visual_test.go",
       "desktop/internal/settingswindow/version_control_view.go"
     ]
   },
@@ -31,6 +33,8 @@
       "desktop/internal/workbench/commit.go",
       "desktop/internal/core/changelists.go",
       "desktop/internal/workbench/changelists_test.go",
+      "desktop/internal/workbench/workbench_dialogs_disabled_inputs_test.go",
+      "desktop/internal/workbench/workbench_dialogs_disabled_inputs_visual_test.go",
       "desktop/internal/settingswindow/version_control_view.go"
     ]
   },
@@ -45,6 +49,8 @@
       "desktop/internal/workbench/commit.go",
       "desktop/internal/core/changelists.go",
       "desktop/internal/workbench/changelists_test.go",
+      "desktop/internal/workbench/workbench_dialogs_disabled_inputs_test.go",
+      "desktop/internal/workbench/workbench_dialogs_disabled_inputs_visual_test.go",
       "desktop/internal/settingswindow/version_control_view.go"
     ]
   },
