@@ -69,7 +69,7 @@ func (a *App) drawCommonBranches(p *project, t i18n.BranchMessages, query string
 func (a *App) drawCommonBranchRowMenu(menu *ui.MenuItems, p *project, r core.GitReference, current bool) {
 	b, t := &a.branch, a.text.Branch
 	busy := b.busy || p.log.sync.busy
-	if menu.Item(t.NewBranchFrom(r.ShortName)).Clicked() {
+	if menu.Item(t.NewBranchFrom(r.ShortName)).Disabled(busy).Clicked() {
 		ui.After(func() { a.beginCreateCommon(p, r) })
 	}
 	if !current {

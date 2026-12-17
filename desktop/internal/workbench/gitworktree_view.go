@@ -749,7 +749,9 @@ func (a *App) drawWorktreeDialog(p *project) {
 		a.worktreeConfirm(t.RemoveTitle, t.RemovePrompt(name), "", "", t.RemoveButton, func() { a.removeWorktree(p, false) })
 	case worktreeDialogReview:
 		a.worktreeConfirm(t.RemoveTitle, t.RemovePrompt(worktreeName(w.target)), w.target.Path, w.refusal, t.ReviewForce, func() {
-			p.worktrees.dialog = worktreeDialogForce
+			if !p.worktrees.busy {
+				p.worktrees.dialog = worktreeDialogForce
+			}
 		})
 	case worktreeDialogForce:
 		a.worktreeConfirm(t.ForceTitle, t.ForcePrompt(worktreeName(w.target)), w.target.Path, "", t.ForceButton, func() {
@@ -797,19 +799,19 @@ func (a *App) drawWorktreeBatchDialog(p *project) {
 	}
 	footer := func() {
 		if result {
-			if ui.Button(i18n.Shared(lang, "desktop.worktree.batchDone")).Primary().Clicked() {
+			if ui.Button(i18n.Shared(lang, "desktop.worktree.batchDone")).Primary().Disabled(p.worktrees.busy).Clicked() {
 				ui.After(a.cancelWorktreeDialog)
 			}
 			return
 		}
-		if ui.Button(t.Cancel).Outline().Clicked() {
+		if ui.Button(t.Cancel).Outline().Disabled(p.worktrees.busy).Clicked() {
 			ui.After(a.cancelWorktreeDialog)
 		}
 		if ui.Button(t.RemoveButton).Danger().Disabled(p.worktrees.busy).Clicked() {
 			ui.After(func() { a.removeChosenWorktrees(p, b) })
 		}
 	}
-	if ui.Modal(&open, i18n.Shared(lang, "desktop.worktree.batchTitle"), ui.ModalSpec{Description: prompt, Width: 560}, body, footer) {
+	if ui.Modal(&open, i18n.Shared(lang, "desktop.worktree.batchTitle"), ui.ModalSpec{Description: prompt, Width: 560, NoClose: p.worktrees.busy}, body, footer) && !p.worktrees.busy {
 		ui.After(a.cancelWorktreeDialog)
 	}
 }
@@ -835,15 +837,17 @@ func (a *App) worktreeConfirm(title, prompt, targetPath, note, confirm string, r
 			ui.After(run)
 		}
 	}
-	if ui.Modal(&open, title, ui.ModalSpec{Description: prompt, Width: branchDialogWidth}, body, footer) {
+	if ui.Modal(&open, title, ui.ModalSpec{Description: prompt, Width: branchDialogWidth, NoClose: busy}, body, footer) && !busy {
 		ui.After(a.cancelWorktreeDialog)
 	}
 }
 
 // drawWorktreeCreateDialog declares the dialog that creates a worktree.
 func (a *App) drawWorktreeCreateDialog(p *project) {
-	a.syncWorktreeCreation(p)
 	w, t := &p.worktrees, &a.text.Worktrees
+	if !w.busy {
+		a.syncWorktreeCreation(p)
+	}
 	cr := &w.create
 	ready := !w.busy && cr.result.Ready
 	problem := ""
@@ -881,7 +885,7 @@ func (a *App) drawWorktreeCreateDialog(p *project) {
 					return t.DetachedMode
 				}
 				return t.NewBranch
-			}).Label(t.Mode).FillWidth()
+			}).Label(t.Mode).FillWidth().Disabled(w.busy)
 			switch {
 			case !cr.refsLoaded:
 				ui.Text(t.ReferencesLoading).Muted()
@@ -897,26 +901,26 @@ func (a *App) drawWorktreeCreateDialog(p *project) {
 							return t.Tags
 						}
 						return t.LocalBranches
-					}).Label(t.Reference).FillWidth()
+					}).Label(t.Reference).FillWidth().Disabled(w.busy)
 				}
 				if len(names) == 0 && cr.mode == core.GitWorktreeExistingBranch {
 					ui.Paragraph(t.NoFreeBranch, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Warning)
 				} else if len(names) > 0 {
-					ui.Select(&cr.reference, names, shortName).Label(t.Reference).FillWidth()
+					ui.Select(&cr.reference, names, shortName).Label(t.Reference).FillWidth().Disabled(w.busy)
 				}
 			}
 			switch cr.mode {
 			case core.GitWorktreeNewBranch:
-				submitted = ui.TextField(&cr.name, t.BranchName, t.BranchName).FillWidth().Submitted() || submitted
+				submitted = ui.TextField(&cr.name, t.BranchName, t.BranchName).FillWidth().Disabled(w.busy).Submitted() || submitted
 				if problem != "" {
 					ui.Paragraph(problem, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 				}
 			case core.GitWorktreeDetached:
-				submitted = ui.TextField(&cr.revision, t.Revision, t.Revision).FillWidth().Submitted() || submitted
+				submitted = ui.TextField(&cr.revision, t.Revision, t.Revision).FillWidth().Disabled(w.busy).Submitted() || submitted
 				ui.Paragraph(t.RevisionHint, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 				ui.Paragraph(t.DetachedHint, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 			}
-			submitted = ui.TextField(&cr.destination, t.Destination, t.Destination).FillWidth().Submitted() || submitted
+			submitted = ui.TextField(&cr.destination, t.Destination, t.Destination).FillWidth().Disabled(w.busy).Submitted() || submitted
 			if !cr.result.DestinationIsAbsolute {
 				ui.Paragraph(t.DestinationAbsolute, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 			} else if p.remote != nil {
@@ -931,7 +935,7 @@ func (a *App) drawWorktreeCreateDialog(p *project) {
 					return t.OpenAfter
 				}
 				return t.Stay
-			}).Label(t.AfterCreate).FillWidth()
+			}).Label(t.AfterCreate).FillWidth().Disabled(w.busy)
 		})
 	}
 	footer := func() {
@@ -942,7 +946,7 @@ func (a *App) drawWorktreeCreateDialog(p *project) {
 			ui.After(func() { a.submitCreateWorktree(p) })
 		}
 	}
-	if ui.Modal(&open, t.CreateTitle, ui.ModalSpec{Width: branchDialogWidth}, body, footer) {
+	if ui.Modal(&open, t.CreateTitle, ui.ModalSpec{Width: branchDialogWidth, NoClose: w.busy}, body, footer) && !w.busy {
 		ui.After(a.cancelWorktreeDialog)
 	}
 	if submitted && ready {

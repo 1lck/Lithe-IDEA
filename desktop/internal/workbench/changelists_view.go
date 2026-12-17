@@ -122,15 +122,15 @@ func (a *App) drawChangeListDialog(p *project) {
 		label := i18n.Shared(lang, "native.name")
 		ready := !l.running && l.name.Text() != ""
 		open, submitted := true, false
-		closed := ui.Modal(&open, title, ui.ModalSpec{Width: 380}, func() {
+		closed := ui.Modal(&open, title, ui.ModalSpec{Width: 380, NoClose: l.running}, func() {
 			ui.Column().FillWidth().Gap(8).Children(func() {
-				submitted = ui.TextField(&l.name, label, label).FillWidth().AutoFocus().Submitted()
+				submitted = ui.TextField(&l.name, label, label).FillWidth().AutoFocus().Disabled(l.running).Submitted()
 				if l.nameError != "" {
 					ui.Paragraph(l.nameError, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 				}
 			})
 		}, func() {
-			if ui.Button(cancel).Outline().Clicked() {
+			if ui.Button(cancel).Outline().Disabled(l.running).Clicked() {
 				ui.After(func() { a.closeChangeListDialog(p) })
 			}
 			if ui.Button(i18n.Shared(lang, "ui.save")).Primary().Disabled(!ready).Clicked() {
@@ -140,7 +140,7 @@ func (a *App) drawChangeListDialog(p *project) {
 		if submitted && ready {
 			ui.After(func() { a.submitChangeListName(p) })
 		}
-		if closed {
+		if closed && !l.running {
 			ui.After(func() { a.closeChangeListDialog(p) })
 		}
 	case changeListDelete:
@@ -148,18 +148,19 @@ func (a *App) drawChangeListDialog(p *project) {
 		spec := ui.ModalSpec{
 			Description: i18n.Shared(lang, "native.filesReturnToTheDefaultChangeListAndMayBeIncludedByStageAllTheirGitStagingStateIsUnchanged"),
 			Width:       420,
+			NoClose:     l.running,
 		}
 		closed := ui.Modal(&open, i18n.Shared(lang, "native.deleteChangeList.variant2"), spec, func() {
 			ui.Text(a.changeListNameByID(p, l.target)).Weight(gfx.WeightMedium)
 		}, func() {
-			if ui.Button(cancel).Outline().Clicked() {
+			if ui.Button(cancel).Outline().Disabled(l.running).Clicked() {
 				ui.After(func() { a.closeChangeListDialog(p) })
 			}
 			if ui.Button(i18n.Shared(lang, "git.delete")).Danger().Disabled(l.running).Clicked() {
 				ui.After(func() { a.removeChangeList(p) })
 			}
 		})
-		if closed {
+		if closed && !l.running {
 			ui.After(func() { a.closeChangeListDialog(p) })
 		}
 	}

@@ -509,6 +509,9 @@ func (a *App) moveToChangeList(p *project, changes []core.GitChange, id string) 
 // files a list being created takes.
 func (a *App) openChangeListDialog(p *project, dialog changeListDialog, move []core.GitChange) {
 	l := &p.lists
+	if l.running && l.dialog != changeListNoDialog {
+		return
+	}
 	l.dialog, l.nameError, l.move = dialog, "", nil
 	l.target = l.activeID()
 	l.name.SetText("")
@@ -524,9 +527,12 @@ func (a *App) openChangeListDialog(p *project, dialog changeListDialog, move []c
 	}
 }
 
-// closeChangeListDialog closes the dialog of the lists.
+// closeChangeListDialog closes the dialog of the lists when no list action is running.
 func (a *App) closeChangeListDialog(p *project) {
 	l := &p.lists
+	if l.running {
+		return
+	}
 	l.dialog, l.nameError, l.move = changeListNoDialog, "", nil
 }
 
@@ -534,6 +540,9 @@ func (a *App) closeChangeListDialog(p *project) {
 // the name can be used; the dialog stays open with the reason when it cannot.
 func (a *App) submitChangeListName(p *project) {
 	l := &p.lists
+	if l.running || (l.dialog != changeListCreate && l.dialog != changeListRename) {
+		return
+	}
 	name := l.name.Text()
 	done := func(a *App, err error) {
 		var kernelErr *core.Error
@@ -566,6 +575,9 @@ func (a *App) submitChangeListName(p *project) {
 // default list and their staging is left as it is.
 func (a *App) removeChangeList(p *project) {
 	l := &p.lists
+	if l.running || l.dialog != changeListDelete {
+		return
+	}
 	a.changeListAction(p, "git.changelists.remove", core.ChangeListAction{Type: "remove", ID: l.target}, nil, func(a *App, err error) {
 		a.closeChangeListDialog(p)
 		if err != nil {

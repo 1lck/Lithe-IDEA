@@ -316,6 +316,9 @@ type rollbackState struct {
 // openRollback asks for confirmation before changes of the project's repository are rolled
 // back, as the Commit tool window and the Diff tabs ask.
 func (a *App) openRollback(p *project, changes []core.GitChange) {
+	if p == nil || p.review.rollback.busy {
+		return
+	}
 	a.openRollbackIn(p, p.git.repositoryRoot(p.root), changes)
 	if p.review.rollback.open {
 		p.review.rollback.console = true
@@ -324,10 +327,18 @@ func (a *App) openRollback(p *project, changes []core.GitChange) {
 
 // openRollbackIn asks for confirmation before changes of the checkout at root are rolled back.
 func (a *App) openRollbackIn(p *project, root string, changes []core.GitChange) {
-	if _, ok := a.reviewKernel(); !ok || len(changes) == 0 {
+	if _, ok := a.reviewKernel(); !ok || p == nil || len(changes) == 0 || p.review.rollback.busy {
 		return
 	}
 	p.review.rollback = rollbackState{open: true, root: root, changes: changes}
+}
+
+// closeRollbackDialog dismisses the rollback confirmation when no rollback is running.
+func (a *App) closeRollbackDialog(p *project) {
+	if p == nil || p.review.rollback.busy {
+		return
+	}
+	p.review.rollback = rollbackState{}
 }
 
 // runRollback closes the confirmation dialog, has Core plan the rollback of the confirmed

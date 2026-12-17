@@ -911,3 +911,724 @@ func TestGitHubRepositoryToolbarDisabledInputRejectsEditsWhileBusy(t *testing.T)
 		t.Fatalf("repository input after recovery = %q, want %q", got, "org/repo2")
 	}
 }
+
+func popupHitInfo(t testing.TB, h *harness, label string) gfx.Hit {
+	t.Helper()
+	var found *gfx.Hit
+	hits := h.driver.Snapshot().Hits
+	for i := range hits {
+		if hits[i].Label == label && !hits[i].IsLabel && (found == nil || hits[i].Layer > found.Layer) {
+			found = &hits[i]
+		}
+	}
+	if found == nil {
+		t.Fatalf("no popup control named %q is shown", label)
+	}
+	return *found
+}
+
+func optionHit(t testing.TB, h *harness, label string) gfx.Hit {
+	t.Helper()
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Role == gfx.RoleOption && hit.Label == label {
+			return hit
+		}
+	}
+	t.Fatalf("no RoleOption hit labeled %q", label)
+	return gfx.Hit{}
+}
+
+type blockingChangeListKernel struct {
+	*gitKernel
+	mu   sync.Mutex
+	gate *blockingGate
+	err  error
+}
+
+func (k *blockingChangeListKernel) ReduceChangeLists(ctx context.Context, request core.ChangeListRequest) (core.ChangeListResult, error) {
+	k.mu.Lock()
+	gate := k.gate
+	err := k.err
+	k.mu.Unlock()
+	if gate != nil && request.Action != nil && request.Action.Type != "rememberRenames" {
+		if waitErr := gate.SignalAndWait(ctx); waitErr != nil {
+			return core.ChangeListResult{}, waitErr
+		}
+		if err != nil {
+			return core.ChangeListResult{}, err
+		}
+	}
+	return k.gitKernel.ReduceChangeLists(ctx, request)
+}
+
+func TestChangeListDialogsDisabledInputsRejectEditsAndDismissWhileRunning(t *testing.T) {
+	t.Run("create", func(t *testing.T) {
+		dir := newTestRepository(t)
+		kernel := &blockingChangeListKernel{
+			gitKernel: &gitKernel{Client: core.NewClient()},
+			err:       errors.New("create changelist blocked"),
+		}
+		h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
+		gate := newBlockingGate(t)
+		kernel.mu.Lock()
+		kernel.gate = gate
+		kernel.mu.Unlock()
+
+		p := h.openCommit(dir)
+		h.settleChain()
+		lang := h.app.language()
+		newLabel := i18n.Shared(lang, "native.newChangeList")
+		nameLabel := i18n.Shared(lang, "native.name")
+		cancelLabel := i18n.Shared(lang, "desktop.git.cancel")
+		saveLabel := i18n.Shared(lang, "ui.save")
+
+		h.clickNamed(newLabel)
+		if p.lists.dialog != changeListCreate {
+			t.Fatalf("dialog = %v, want changeListCreate", p.lists.dialog)
+		}
+		nameHit := h.pageHit(nameLabel)
+		h.sendClick(center(nameHit.Bounds))
+		if err := h.driver.Type("Feature"); err != nil {
+			t.Fatalf("type changelist name: %v", err)
+		}
+		h.settle()
+		focusID := h.driver.Snapshot().Focused
+		if focusID != h.pageHit(nameLabel).ID {
+			t.Fatalf("focused = %v, want changelist name %v", focusID, h.pageHit(nameLabel).ID)
+		}
+
+		h.sendClick(center(h.pageHit(saveLabel).Bounds))
+		gate.AwaitStarted(t, "ReduceChangeLists(create)")
+		pumpBusyFrame(t, h)
+		if !p.lists.running || p.lists.dialog != changeListCreate {
+			t.Fatalf("state while running: running=%v dialog=%v", p.lists.running, p.lists.dialog)
+		}
+
+		assertFocusedInputDisabledAndRejectsEdits(t, h, nameLabel, focusID, p.lists.name.Text, "Feature")
+		for _, label := range []string{cancelLabel, saveLabel} {
+			if !h.pageHit(label).Disabled {
+				t.Fatalf("%q disabled = false while running, want true", label)
+			}
+		}
+		if _, hasClose := h.findPageHit("Close dialog"); hasClose {
+			t.Fatal("modal close button shown while running")
+		}
+		if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatalf("escape while running: %v", err)
+		}
+		if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+			t.Fatalf("enter while running: %v", err)
+		}
+		h.app.post(func(a *App) {
+			a.closeChangeListDialog(p)
+			a.submitChangeListName(p)
+		})
+		pumpBusyFrame(t, h)
+		if p.lists.dialog != changeListCreate || !p.lists.running {
+			t.Fatalf("running create changelist dialog closed: dialog=%v running=%v", p.lists.dialog, p.lists.running)
+		}
+		if got := gate.calls.Load(); got != 1 {
+			t.Fatalf("ReduceChangeLists calls while running = %d, want 1", got)
+		}
+
+		gate.Release()
+		h.await("create changelist failure settled", func() bool { return !p.lists.running })
+		h.settle()
+		if p.lists.dialog != changeListCreate {
+			t.Fatalf("dialog closed on failed create: %v", p.lists.dialog)
+		}
+		recovered := h.pageHit(nameLabel)
+		if recovered.Disabled || h.pageHit(cancelLabel).Disabled {
+			t.Fatal("create changelist controls remained disabled after failure")
+		}
+		h.sendClick(center(recovered.Bounds))
+		if err := h.driver.Type("-v2"); err != nil {
+			t.Fatalf("type after recovery: %v", err)
+		}
+		h.settle()
+		if got := p.lists.name.Text(); got != "Feature-v2" {
+			t.Fatalf("changelist name after recovery = %q, want %q", got, "Feature-v2")
+		}
+		h.app.post(func(a *App) { a.closeChangeListDialog(p) })
+	})
+
+	t.Run("rename-and-delete", func(t *testing.T) {
+		dir := newTestRepository(t)
+		kernel := &blockingChangeListKernel{
+			gitKernel: &gitKernel{Client: core.NewClient()},
+		}
+		h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
+		p := h.openCommit(dir)
+		h.settleChain()
+		h.createChangeList(p, "Later")
+		laterID := p.lists.state.Lists[1].ID
+		h.app.post(func(a *App) { a.activateChangeList(p, laterID) })
+		h.settleChain()
+
+		lang := h.app.language()
+		renameBtn := i18n.Shared(lang, "native.renameChangeList")
+		deleteBtn := i18n.Shared(lang, "native.deleteChangeList")
+		nameLabel := i18n.Shared(lang, "native.name")
+		cancelLabel := i18n.Shared(lang, "desktop.git.cancel")
+		saveLabel := i18n.Shared(lang, "ui.save")
+		confirmDeleteLabel := i18n.Shared(lang, "git.delete")
+
+		renameGate := newBlockingGate(t)
+		kernel.mu.Lock()
+		kernel.gate = renameGate
+		kernel.err = errors.New("rename changelist blocked")
+		kernel.mu.Unlock()
+
+		h.clickNamed(renameBtn)
+		if p.lists.dialog != changeListRename {
+			t.Fatalf("dialog = %v, want changeListRename", p.lists.dialog)
+		}
+		h.sendClick(center(h.pageHit(nameLabel).Bounds))
+		if err := h.driver.Type("-next"); err != nil {
+			t.Fatalf("type rename changelist: %v", err)
+		}
+		h.settle()
+		focusID := h.driver.Snapshot().Focused
+		h.sendClick(center(h.pageHit(saveLabel).Bounds))
+		renameGate.AwaitStarted(t, "ReduceChangeLists(rename)")
+		pumpBusyFrame(t, h)
+
+		assertFocusedInputDisabledAndRejectsEdits(t, h, nameLabel, focusID, p.lists.name.Text, "Later-next")
+		for _, label := range []string{cancelLabel, saveLabel} {
+			if !h.pageHit(label).Disabled {
+				t.Fatalf("rename %q disabled = false while running, want true", label)
+			}
+		}
+		if _, hasClose := h.findPageHit("Close dialog"); hasClose {
+			t.Fatal("rename modal close button shown while running")
+		}
+		if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatalf("escape rename while running: %v", err)
+		}
+		h.app.post(func(a *App) {
+			a.closeChangeListDialog(p)
+			a.submitChangeListName(p)
+		})
+		pumpBusyFrame(t, h)
+		if p.lists.dialog != changeListRename || !p.lists.running || renameGate.calls.Load() != 1 {
+			t.Fatalf("rename modal state altered while running: dialog=%v running=%v calls=%d", p.lists.dialog, p.lists.running, renameGate.calls.Load())
+		}
+		renameGate.Release()
+		h.await("rename changelist settled", func() bool { return !p.lists.running })
+		h.settle()
+		h.app.post(func(a *App) { a.closeChangeListDialog(p) })
+		h.settle()
+
+		deleteGate := newBlockingGate(t)
+		kernel.mu.Lock()
+		kernel.gate = deleteGate
+		kernel.err = errors.New("delete changelist blocked")
+		kernel.mu.Unlock()
+
+		h.clickNamed(deleteBtn)
+		if p.lists.dialog != changeListDelete {
+			t.Fatalf("dialog = %v, want changeListDelete", p.lists.dialog)
+		}
+		h.sendClick(center(h.pageHit(confirmDeleteLabel).Bounds))
+		deleteGate.AwaitStarted(t, "ReduceChangeLists(remove)")
+		pumpBusyFrame(t, h)
+
+		for _, label := range []string{cancelLabel, confirmDeleteLabel} {
+			if !h.pageHit(label).Disabled {
+				t.Fatalf("delete %q disabled = false while running, want true", label)
+			}
+		}
+		if _, hasClose := h.findPageHit("Close dialog"); hasClose {
+			t.Fatal("delete modal close button shown while running")
+		}
+		if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatalf("escape delete while running: %v", err)
+		}
+		h.app.post(func(a *App) {
+			a.closeChangeListDialog(p)
+			a.removeChangeList(p)
+		})
+		pumpBusyFrame(t, h)
+		if p.lists.dialog != changeListDelete || !p.lists.running || deleteGate.calls.Load() != 1 {
+			t.Fatalf("delete modal state altered while running: dialog=%v running=%v calls=%d", p.lists.dialog, p.lists.running, deleteGate.calls.Load())
+		}
+		deleteGate.Release()
+		h.await("delete changelist settled", func() bool { return !p.lists.running })
+	})
+}
+
+type blockingWorktreeWriteKernel struct {
+	*gitKernel
+	mu   sync.Mutex
+	gate *blockingGate
+	err  error
+}
+
+func (k *blockingWorktreeWriteKernel) wait(ctx context.Context) error {
+	k.mu.Lock()
+	gate := k.gate
+	err := k.err
+	k.mu.Unlock()
+	if gate != nil {
+		if waitErr := gate.SignalAndWait(ctx); waitErr != nil {
+			return waitErr
+		}
+	}
+	return err
+}
+
+func (k *blockingWorktreeWriteKernel) GitCreateWorktree(ctx context.Context, root string, creation core.GitWorktreeCreation) error {
+	if err := k.wait(ctx); err != nil {
+		return err
+	}
+	return k.gitKernel.GitCreateWorktree(ctx, root, creation)
+}
+
+func (k *blockingWorktreeWriteKernel) GitPruneWorktrees(ctx context.Context, root string) error {
+	if err := k.wait(ctx); err != nil {
+		return err
+	}
+	return k.gitKernel.GitPruneWorktrees(ctx, root)
+}
+
+func TestWorktreeDialogsDisabledInputsAndNoCloseWhileBusy(t *testing.T) {
+	t.Run("create-new-branch-and-detached", func(t *testing.T) {
+		dir := newTestRepository(t)
+		kernel := &blockingWorktreeWriteKernel{
+			gitKernel: &gitKernel{Client: core.NewClient()},
+			err:       errors.New("create worktree blocked"),
+		}
+		h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
+		gate := newBlockingGate(t)
+		kernel.mu.Lock()
+		kernel.gate = gate
+		kernel.mu.Unlock()
+
+		w := h.openWorktrees(t, dir)
+		p := h.app.project
+		text := &h.app.text.Worktrees
+
+		h.clickNamed(text.New)
+		h.await("create worktree references loaded", func() bool { return w.create.refsLoaded })
+		h.sendClick(center(h.pageHit(text.BranchName).Bounds))
+		if err := h.driver.Type("wt-busy"); err != nil {
+			t.Fatalf("type worktree branch: %v", err)
+		}
+		h.settle()
+		focusID := h.driver.Snapshot().Focused
+		if focusID != h.pageHit(text.BranchName).ID {
+			t.Fatalf("focused = %v, want branch name %v", focusID, h.pageHit(text.BranchName).ID)
+		}
+		wantDest := w.create.destination.Text()
+
+		h.sendClick(center(h.pageHit(text.Create).Bounds))
+		gate.AwaitStarted(t, "GitCreateWorktree(new-branch)")
+		pumpBusyFrame(t, h)
+		if !w.busy || w.dialog != worktreeDialogCreate {
+			t.Fatalf("worktree create state while busy: busy=%v dialog=%v", w.busy, w.dialog)
+		}
+
+		assertFocusedInputDisabledAndRejectsEdits(t, h, text.BranchName, focusID, w.create.name.Text, "wt-busy")
+		assertClickedDisabledInputRejectsEdits(t, h, text.Destination, w.create.destination.Text, wantDest)
+		comboCount := 0
+		for _, hit := range h.driver.Snapshot().Hits {
+			if hit.Role == gfx.RoleCombobox && !hit.IsLabel && (hit.Label == text.Mode || hit.Label == text.Reference || hit.Label == text.AfterCreate) {
+				comboCount++
+				if !hit.Disabled {
+					t.Fatalf("select %q disabled = false while busy, want true", hit.Label)
+				}
+			}
+		}
+		if comboCount != 4 {
+			t.Fatalf("create dialog combobox count = %d, want 4", comboCount)
+		}
+		for _, label := range []string{text.NoCheckout, text.Cancel, text.Create} {
+			if !h.pageHit(label).Disabled {
+				t.Fatalf("%q disabled = false while busy, want true", label)
+			}
+		}
+		if _, hasClose := h.findPageHit("Close dialog"); hasClose {
+			t.Fatal("worktree create modal close button shown while busy")
+		}
+		if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatalf("escape while busy: %v", err)
+		}
+		if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+			t.Fatalf("enter while busy: %v", err)
+		}
+		h.app.post(func(a *App) {
+			a.cancelWorktreeDialog()
+			a.submitCreateWorktree(p)
+		})
+		pumpBusyFrame(t, h)
+		if w.dialog != worktreeDialogCreate || !w.busy || gate.calls.Load() != 1 {
+			t.Fatalf("busy create worktree dialog altered: dialog=%v busy=%v calls=%d", w.dialog, w.busy, gate.calls.Load())
+		}
+		gate.Release()
+		h.await("create worktree settled", func() bool { return !w.busy })
+
+		detachedGate := newBlockingGate(t)
+		kernel.mu.Lock()
+		kernel.gate = detachedGate
+		kernel.mu.Unlock()
+
+		h.clickNamed(text.New)
+		h.await("create worktree references reloaded", func() bool { return w.create.refsLoaded })
+		h.app.post(func(a *App) {
+			p.worktrees.create.mode = core.GitWorktreeDetached
+		})
+		h.settle()
+		h.sendClick(center(h.pageHit(text.Revision).Bounds))
+		if err := h.driver.Type("HEAD"); err != nil {
+			t.Fatalf("type detached revision: %v", err)
+		}
+		h.settle()
+		revFocusID := h.driver.Snapshot().Focused
+		h.sendClick(center(h.pageHit(text.Create).Bounds))
+		detachedGate.AwaitStarted(t, "GitCreateWorktree(detached)")
+		pumpBusyFrame(t, h)
+		assertFocusedInputDisabledAndRejectsEdits(t, h, text.Revision, revFocusID, w.create.revision.Text, "HEAD")
+		detachedGate.Release()
+		h.await("detached worktree settled", func() bool { return !w.busy })
+	})
+
+	t.Run("batch-remove-and-confirm-dialogs", func(t *testing.T) {
+		dir, parent := newTestRepository(t), t.TempDir()
+		for _, name := range []string{"wt-a", "wt-b"} {
+			gitRun(t, dir, "worktree", "add", "-b", name, filepath.Join(parent, name))
+		}
+		if err := os.RemoveAll(filepath.Join(parent, "wt-b")); err != nil {
+			t.Fatal(err)
+		}
+		kernel := &blockingWorktreeWriteKernel{
+			gitKernel: &gitKernel{Client: core.NewClient()},
+			err:       errors.New("prune blocked"),
+		}
+		h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
+		gate := newBlockingGate(t)
+		kernel.mu.Lock()
+		kernel.gate = gate
+		kernel.mu.Unlock()
+
+		w := h.openWorktrees(t, dir)
+		p := h.app.project
+		text := &h.app.text.Worktrees
+
+		h.clickNamed(text.Prune)
+		if w.dialog != worktreeDialogPrune {
+			t.Fatalf("dialog = %v, want worktreeDialogPrune", w.dialog)
+		}
+		h.sendClick(center(popupHitInfo(t, h, text.Prune).Bounds))
+		gate.AwaitStarted(t, "GitPruneWorktrees")
+		pumpBusyFrame(t, h)
+
+		if !popupHitInfo(t, h, text.Cancel).Disabled || !popupHitInfo(t, h, text.Prune).Disabled {
+			t.Fatal("prune confirmation buttons not disabled while busy")
+		}
+		if _, hasClose := h.findPageHit("Close dialog"); hasClose {
+			t.Fatal("prune confirmation close button shown while busy")
+		}
+		if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatalf("escape prune while busy: %v", err)
+		}
+		h.app.post(func(a *App) {
+			a.cancelWorktreeDialog()
+			a.pruneWorktrees(p)
+		})
+		pumpBusyFrame(t, h)
+		if w.dialog != worktreeDialogPrune || !w.busy || gate.calls.Load() != 1 {
+			t.Fatalf("busy prune dialog altered: dialog=%v busy=%v calls=%d", w.dialog, w.busy, gate.calls.Load())
+		}
+		gate.Release()
+		h.await("prune settled", func() bool { return !w.busy })
+
+		// Batch removal confirmation disables Cancel and hides close while busy.
+		h.app.post(func(a *App) {
+			p.worktrees.batch = &worktreeRemovalBatch{
+				root:    p.git.repositoryRoot(p.root),
+				targets: append([]core.GitWorktree(nil), p.worktrees.list...),
+				count:   1,
+			}
+			p.worktrees.dialog = worktreeDialogBatchRemove
+			p.worktrees.busy = true
+		})
+		pumpBusyFrame(t, h)
+		for _, label := range []string{text.Cancel, text.RemoveButton} {
+			if !popupHitInfo(t, h, label).Disabled {
+				t.Fatalf("batch remove %q disabled = false while busy, want true", label)
+			}
+		}
+		if _, hasClose := h.findPageHit("Close dialog"); hasClose {
+			t.Fatal("batch remove close button shown while busy")
+		}
+		if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+			t.Fatalf("escape batch remove while busy: %v", err)
+		}
+		h.app.post(func(a *App) { a.cancelWorktreeDialog() })
+		pumpBusyFrame(t, h)
+		if w.dialog != worktreeDialogBatchRemove || !w.busy {
+			t.Fatalf("busy batch remove dialog closed: dialog=%v busy=%v", w.dialog, w.busy)
+		}
+		h.app.post(func(a *App) {
+			p.worktrees.busy = false
+			a.cancelWorktreeDialog()
+		})
+		pumpBusyFrame(t, h)
+	})
+}
+
+func TestRollbackDialogDisabledCancelAndNoCloseWhileBusy(t *testing.T) {
+	dir := newTestRepository(t)
+	h := newHarnessWithLanguages(t, &gitKernel{Client: core.NewClient()}, []string{"en-US"})
+	p := h.openCommit(dir)
+	h.settleChain()
+	lang := h.app.language()
+	cancelLabel := i18n.Shared(lang, "desktop.gitReview.cancel")
+	confirmLabel := i18n.Shared(lang, "git.rollback.confirm")
+	deleteAddedLabel := i18n.Shared(lang, "git.rollback.deleteAdded")
+
+	h.app.post(func(a *App) {
+		a.openRollback(p, []core.GitChange{changeNamed(t, p, "changed.txt")})
+	})
+	pumpBusyFrame(t, h)
+	if !p.review.rollback.open {
+		t.Fatal("rollback dialog did not open")
+	}
+	if _, hasClose := h.findPageHit("Close dialog"); !hasClose {
+		t.Fatal("expected Close dialog button while idle")
+	}
+
+	h.app.post(func(a *App) { p.review.rollback.busy = true })
+	pumpBusyFrame(t, h)
+	for _, label := range []string{cancelLabel, confirmLabel, deleteAddedLabel} {
+		if !h.pageHit(label).Disabled {
+			t.Fatalf("rollback %q disabled = false while busy, want true", label)
+		}
+	}
+	if _, hasClose := h.findPageHit("Close dialog"); hasClose {
+		t.Fatal("rollback modal close button shown while busy")
+	}
+	h.sendClick(center(h.pageHit(cancelLabel).Bounds))
+	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatalf("escape rollback while busy: %v", err)
+	}
+	h.app.post(func(a *App) {
+		a.closeRollbackDialog(p)
+		a.openRollback(p, []core.GitChange{changeNamed(t, p, "changed.txt")})
+	})
+	pumpBusyFrame(t, h)
+	if !p.review.rollback.open || !p.review.rollback.busy {
+		t.Fatalf("busy rollback dialog closed or reset: open=%v busy=%v", p.review.rollback.open, p.review.rollback.busy)
+	}
+
+	h.app.post(func(a *App) { p.review.rollback.busy = false })
+	pumpBusyFrame(t, h)
+	h.sendClick(center(h.pageHit(cancelLabel).Bounds))
+	pumpBusyFrame(t, h)
+	if p.review.rollback.open {
+		t.Fatal("rollback dialog did not close after busy cleared")
+	}
+}
+
+func TestLocalHistoryBusyBlocksFilterAndSelectionChanges(t *testing.T) {
+	t.Run("single-file-list-selection", func(t *testing.T) {
+		kernel := &blockingLocalHistoryRenameKernel{
+			testKernel: &testKernel{Client: core.NewClient()},
+			err:        errors.New("rename blocked"),
+		}
+		h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
+		gate := newBlockingGate(t)
+		kernel.gate = gate
+
+		root := t.TempDir()
+		path := filepath.Join(root, "a.txt")
+		if err := os.WriteFile(path, []byte("one\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.open(root)
+		p := h.app.project
+		h.app.post(func(a *App) {
+			a.recordLocalHistory(p, path, "manual", historyTexts{after: []byte("one\n")}, historyByUser)
+		})
+		h.settleChain()
+		if err := os.WriteFile(path, []byte("two\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.app.post(func(a *App) {
+			a.recordLocalHistory(p, path, "manual", historyTexts{after: []byte("two\n")}, historyByUser)
+		})
+		h.settleChain()
+
+		history := &p.history
+		h.app.post(func(a *App) { a.openLocalHistory(p, path) })
+		h.await("two snapshots loaded", func() bool { return !history.loading && len(history.entries) == 2 && history.ready })
+		h.redraw()
+		initialTextID := history.textID
+		row0Label := history.list.Label(0)
+		row1Label := history.list.Label(1)
+
+		h.sendClick(center(localHistoryRenameFieldHit(t, h).Bounds))
+		if err := h.driver.Type("Pre-busy"); err != nil {
+			t.Fatalf("type label: %v", err)
+		}
+		h.settle()
+		h.sendClick(center(localHistoryRenameButton(h).Bounds))
+		gate.AwaitStarted(t, "RenameHistory")
+		pumpBusyFrame(t, h)
+
+		for _, label := range []string{row0Label, row1Label} {
+			if !optionHit(t, h, label).Disabled {
+				t.Fatalf("snapshot row %q disabled = false while busy, want true", label)
+			}
+		}
+		h.sendClick(center(optionHit(t, h, row1Label).Bounds))
+		if err := h.driver.Key(gfx.KeyDown, 0); err != nil {
+			t.Fatalf("KeyDown while busy: %v", err)
+		}
+		h.app.post(func(a *App) { a.selectLocalHistory(p, 1) })
+		pumpBusyFrame(t, h)
+		if history.selected != 0 || history.list.Selected() != 0 || history.textID != initialTextID || history.label.Text() != "Pre-busy" {
+			t.Fatalf("snapshot selection mutated while busy: selected=%d list=%d textID=%q label=%q",
+				history.selected, history.list.Selected(), history.textID, history.label.Text())
+		}
+
+		gate.Release()
+		h.await("rename settled", func() bool { return !history.busy })
+		h.app.post(func(a *App) { a.closeLocalHistory(p) })
+	})
+
+	t.Run("directory-filter-and-lists", func(t *testing.T) {
+		root := t.TempDir()
+		writeTreeFiles(t, root, "src/a.txt", "src/b.txt", "keep.txt")
+		h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+		p := h.openTree(t, root)
+		keepPath := filepath.Join(root, "keep.txt")
+		h.app.post(func(a *App) {
+			a.recordLocalHistory(p, keepPath, "save", historyTexts{before: []byte("old\n"), after: []byte("keep.txt\n")}, historyByUser)
+		})
+		h.settleChain()
+
+		stubTreeTrash(t)
+		h.app.post(func(a *App) { a.removeTreeItems(p, []string{"src"}, false) })
+		h.settleChain()
+
+		history := &p.history
+		h.app.post(func(a *App) { a.openDirectoryLocalHistory(p, root) })
+		h.await("directory history loaded", func() bool {
+			return !history.loading && len(history.events) >= 2 && len(history.events[0].Entries) == 2 && history.ready
+		})
+		h.redraw()
+		words := h.app.text.History
+		deletedFilterLabel := words.FilterDeletedCount(len(history.deletedPaths))
+		event1Label := history.eventList.Label(1)
+		file1Label := history.fileList.Label(1)
+		initialTextID := history.textID
+
+		h.app.post(func(a *App) { p.history.busy = true })
+		pumpBusyFrame(t, h)
+		for _, label := range []string{words.FilterAll, deletedFilterLabel} {
+			if !h.pageHit(label).Disabled {
+				t.Fatalf("filter button %q disabled = false while busy, want true", label)
+			}
+		}
+		for _, label := range []string{event1Label, file1Label} {
+			if !optionHit(t, h, label).Disabled {
+				t.Fatalf("directory list row %q disabled = false while busy, want true", label)
+			}
+		}
+		h.sendClick(center(h.pageHit(deletedFilterLabel).Bounds))
+		h.sendClick(center(optionHit(t, h, event1Label).Bounds))
+		h.sendClick(center(optionHit(t, h, file1Label).Bounds))
+		if err := h.driver.Key(gfx.KeyDown, 0); err != nil {
+			t.Fatalf("KeyDown while busy: %v", err)
+		}
+		h.app.post(func(a *App) {
+			a.setLocalHistoryDeletedOnly(p, true)
+			a.selectLocalHistoryEvent(p, 1)
+			a.selectLocalHistoryFile(p, 1)
+			a.openDirectoryLocalHistoryAt(p, root, true, "", "")
+		})
+		pumpBusyFrame(t, h)
+		if !history.busy || history.deletedOnly || history.selectedEvent != 0 || history.selectedFile != 0 ||
+			history.eventList.Selected() != 0 || history.fileList.Selected() != 0 || history.textID != initialTextID {
+			t.Fatalf("directory history state mutated while busy: busy=%v deletedOnly=%v ev=%d(%d) file=%d(%d) textID=%q",
+				history.busy, history.deletedOnly, history.selectedEvent, history.eventList.Selected(),
+				history.selectedFile, history.fileList.Selected(), history.textID)
+		}
+
+		h.app.post(func(a *App) { p.history.busy = false })
+		pumpBusyFrame(t, h)
+		h.sendClick(center(h.pageHit(deletedFilterLabel).Bounds))
+		h.await("deleted filter active after busy cleared", func() bool { return !history.loading && history.deletedOnly })
+		h.app.post(func(a *App) { a.closeLocalHistory(p) })
+	})
+}
+
+func TestBranchRowMenusNewBranchFromDisabledWhileBusy(t *testing.T) {
+	t.Run("single-repository-row-menu", func(t *testing.T) {
+		dir := newTestRepository(t)
+		h := newHarnessWithLanguages(t, &gitKernel{Client: core.NewClient()}, []string{"en-US"})
+		p := h.openBranches(dir)
+		newFromLabel := h.app.text.Branch.NewBranchFrom("main")
+
+		h.sendClick(center(h.branchRow("main")))
+		if popupHitInfo(t, h, newFromLabel).Disabled {
+			t.Fatal("New Branch from main disabled while idle")
+		}
+
+		h.app.post(func(a *App) { a.branch.busy = true })
+		pumpBusyFrame(t, h)
+		if !popupHitInfo(t, h, newFromLabel).Disabled {
+			t.Fatal("New Branch from main not disabled while branch.busy is true")
+		}
+
+		h.app.post(func(a *App) {
+			a.branch.busy = false
+			p.log.sync.busy = true
+		})
+		pumpBusyFrame(t, h)
+		if !popupHitInfo(t, h, newFromLabel).Disabled {
+			t.Fatal("New Branch from main not disabled while log.sync.busy is true")
+		}
+
+		h.app.post(func(a *App) {
+			p.log.sync.busy = false
+			a.closeBranches()
+		})
+		pumpBusyFrame(t, h)
+	})
+
+	t.Run("common-branch-row-menu", func(t *testing.T) {
+		parent := newWorkspaceFolder(t, "alpha", "beta")
+		h := newHarnessWithLanguages(t, &gitKernel{Client: core.NewClient()}, []string{"en-US"})
+		p := h.openWorkspaceFolder(parent)
+		h.openCommonBranches()
+		newFromLabel := h.app.text.Branch.NewBranchFrom("main")
+
+		h.sendClick(center(h.branchRow("main")))
+		if popupHitInfo(t, h, newFromLabel).Disabled {
+			t.Fatal("common New Branch from main disabled while idle")
+		}
+
+		h.app.post(func(a *App) { a.branch.busy = true })
+		pumpBusyFrame(t, h)
+		if !popupHitInfo(t, h, newFromLabel).Disabled {
+			t.Fatal("common New Branch from main not disabled while branch.busy is true")
+		}
+
+		h.app.post(func(a *App) {
+			a.branch.busy = false
+			p.log.sync.busy = true
+		})
+		pumpBusyFrame(t, h)
+		if !popupHitInfo(t, h, newFromLabel).Disabled {
+			t.Fatal("common New Branch from main not disabled while log.sync.busy is true")
+		}
+
+		h.app.post(func(a *App) {
+			p.log.sync.busy = false
+			a.closeBranches()
+		})
+		pumpBusyFrame(t, h)
+	})
+}

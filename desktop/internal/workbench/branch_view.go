@@ -816,7 +816,7 @@ func (a *App) drawBranchRowMenu(menu *ui.MenuItems, p *project, r core.GitRefere
 		})
 	}
 	menu.Separator()
-	if menu.Item(t.NewBranchFrom(r.ShortName)).Clicked() {
+	if menu.Item(t.NewBranchFrom(r.ShortName)).Disabled(busy).Clicked() {
 		ui.After(func() { a.beginCreate(p, r) })
 	}
 	if menu.Item(g.CompareWorkingTree).Disabled(p.log.comparing).Clicked() {
