@@ -103,7 +103,7 @@ func (a *App) drawCommitToolbar(p *project) {
 		if a.gitIconButton(t.Refresh, icons.RefreshCw, false, false) {
 			ui.After(func() { a.refreshChanges(p) })
 		}
-		if a.gitIconButton(i18n.Shared(lang, "git.rollback.title"), icons.Undo2, false, cs.busy || cs.stagingActive() || !review || len(changes) == 0) {
+		if a.gitIconButton(i18n.Shared(lang, "git.rollback.title"), icons.Undo2, false, cs.busy || cs.stagingActive() || cs.files.nestedSelection.repoID != "" || !review || len(changes) == 0) {
 			ui.After(func() { a.openToolbarRollback(p) })
 		}
 		label, icon := t.StageAll, icons.Plus
@@ -230,6 +230,7 @@ func (a *App) drawCommitChanges(p *project) ui.Box {
 // left, and reports whether the row itself (not its staging checkbox) was single-clicked.
 func (a *App) drawCommitChange(p *project, change core.GitChange, indent float32, showPath bool) bool {
 	rowSelected := p.lists.selected == change.Path || p.lists.marked[change.Path]
+	ui.Key(change.Path)
 	toggled, opened, clicked, mods := a.drawChangeRow(change, p.commit.busy, rowSelected, indent, showPath, func() func(*ui.MenuItems) {
 		return a.changeMenuItems(p, change)
 	})
@@ -295,6 +296,7 @@ func (a *App) treeCheckbox(value *bool, label string) ui.Box {
 	return ui.Checkbox(value, "").Label(label).Size(side, side).Shrink(0)
 }
 
+// The caller keys the row by its checkout and path.
 // drawChangeRow declares the row of one change: its checkbox, its icon, its name and folder,
 // and whether it is staged, indent from the left, with the context menu menu builds. It reports a
 // click on the checkbox and a double click on the row.
@@ -313,7 +315,6 @@ func (a *App) drawChangeRow(change core.GitChange, busy, selected bool, indent f
 	if change.OriginalPath != "" && change.OriginalPath != change.Path {
 		name = path.Base(change.OriginalPath) + " → " + name
 	}
-	ui.Key(change.Path)
 	rowID := ui.ID()
 	row := ui.Row().Height(logItemHeight).FillWidth().Shrink(0).Items(ui.Center).Gap(changeTreeGap).
 		PadSides(0, 8, 0, indent).Hover(ui.Look{}.Background(a.colors.Hover)).

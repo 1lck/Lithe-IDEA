@@ -20,6 +20,8 @@
 
 ## 决策
 
+- Commit 面板的子仓库文件行已经有仓库 ID，按该 ID 和 Git 相对路径选中。项目自身的 ChangeList 只识别相对路径，不能把子仓库的选择交给它，否则两边的同名文件会被一起选中。子仓库的差异沿用文件菜单的仓库与会话校验、导航和回滚限制，暂存沿用该行复选框的写入路径。
+
 - 菜单打开后，在文件所在的主机上后台调用 Core 的 `git.resolveFileContext`（`forMenu: true`，附带当前进行中与排队中的 `pendingStaging`）。Core 解析父目录的符号链接、保留末级文件名，并在实际仓库内一次返回单文件变更条目（含折叠未跟踪目录内的文件、忽略文件分类、已暂存重命名恢复及乐观暂存叠加）与标准动作可用性。其他仓库必须在当前受信任工作区的发现记录中。自身仓库有 Git 状态但尚未发现时，后台用 Core 的 `git.repositoryRoot` 在同一主机与会话确认自身仓库的规范根，再匹配文件归属。系统路径别名和工作区根链接因此使用同一个已确认仓库。
 - 菜单绘制只读取当前菜单打开期间已取得的结果，不在绘制阶段发起刷新或变更状态。切换文件或工作区、撤回信任和关闭菜单都会使该次查询失效；项目状态、嵌套仓库状态或暂存队列修订号在窗口线程推进时原地刷新已打开的菜单。重新打开菜单会重新解析路径。
 - 项目树与编辑器的文件菜单使用 `git.resolveFileContext` 返回的仓库和字面相对路径打开历史。精确投影在仓库根读取 `git.commitFiles`，按 Git 的大小写和原始字符与记录的 `literalPath` 比较。提交详情从选中提交的来源读取文件，保留原来的显示路径选择和比较。详情时钟把选中的显示路径应用为忽略大小写的子串查询，清除文件菜单的精确模式并保留当前仓库范围和引用。详情只要选中一条显示路径即可使用时钟。
@@ -49,6 +51,8 @@
 
 ## 验证
 
+- `TestCommitNestedFileActions` 在两个子仓库各修改同名文件，检查单击、回车、双击、右键差异及暂存的仓库归属。
+
 用 `TestFileGitMenuForwardsPendingStagingAndRefreshesOnRevisionChange` 验证暂存队列或仓库状态变化时，刷新期间保持菜单打开，查询失败后清除旧的暂存或取消暂存动作，下一次成功刷新后才显示新动作。
 
 - `./scripts/desktop/desktop-go.sh test -run '^(TestGitRelativePathRejectsOutsideTheRepository|Test.*FileGitMenu.*|TestNestedFileGitMenuUsesTheFilesRepository|TestNestedRepositoryFileCompareWithBranchUsesItsOwnRepository)$' ./internal/workbench`
@@ -67,6 +71,8 @@
 
 ## 适用范围
 
+- `desktop/internal/workbench/commit_files_view.go`
+- `desktop/internal/workbench/commit_nested_actions_test.go`
 - `desktop/internal/core/git.go`
 - `desktop/internal/core/git_file_menu_test.go`
 - `desktop/internal/workbench/changelists.go`
