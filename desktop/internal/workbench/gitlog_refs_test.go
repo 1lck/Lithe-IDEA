@@ -208,7 +208,7 @@ func TestLogSelectedLabelsUseProjectedRepositoryKey(t *testing.T) {
 		{CommitHash: "same@a", Labels: []core.GraphLabel{{Title: "A"}}},
 		{CommitHash: "same@b", Labels: []core.GraphLabel{{Title: "B"}}},
 	}
-	in := logProjection{commits: l.commits, keys: logKeys(l.origins)}
+	in := logProjection{commits: l.commits, origins: l.origins}
 	for _, visible := range [][]core.GraphRow{rows, rows[1:], rows[:1], nil} {
 		l.setGraph(core.Graph{Rows: visible})
 		l.projectedRows = in.indexProjectedRows(visible, l.byHash)

@@ -233,13 +233,17 @@ func (a *App) loadLogRepos(p *project, gen int) {
 			// Each repository's own current branch gets the background, as IDEA reads the branch of
 			// each commit's root.
 			graph, err = kernel.GitGraph(ctx, core.GraphRequest{
-				Commits: input, RemoteNames: walkRemotes(walks), RepositoryCommits: input, Expanded: expanded,
+				Commits: input, RemoteNames: walkRemotes(walks), Expanded: expanded,
 				CheckedOutHeads: true,
 			})
 		}
 		var index *logRefIndex
+		var merged *logMergedPage
+		var currentRows map[string]bool
 		if err == nil {
 			index = indexLogReferences(refs, &sections)
+			merged = newLogMergedPage(commits, origins)
+			currentRows = indexCurrentRows(graph)
 		}
 		return logReadResult{logWalkCursors(walks), func(a *App) bool {
 			if a.project != p || l.gen != gen || owner.Err() != nil {
@@ -256,8 +260,9 @@ func (a *App) loadLogRepos(p *project, gen int) {
 			l.refs, l.sections, l.current, l.refIndex = refs, sections, current, index
 			a.applyLoadedBranchOrganization(p, orgRoot, org, orgErr, orgPlan)
 			l.walks = walks
-			l.setMerged(commits, origins, pending)
-			l.setGraph(graph)
+			l.publishMerged(merged)
+			l.setMergedPaging(pending)
+			l.publishGraph(graph, currentRows, nil)
 			if l.filtered() {
 				a.reproject(p, 0)
 			}
@@ -323,13 +328,6 @@ func (a *App) loadMoreLogRepos(p *project) {
 			return true
 		}}
 	})
-}
-
-// setMerged keeps the merged list of the walks and what it waits on, and whether a walk ended at
-// the log's limit.
-func (l *gitLogState) setMerged(commits []core.GitCommit, origins []logOrigin, pending []int) {
-	l.publishMerged(newLogMergedPage(commits, origins))
-	l.setMergedPaging(pending)
 }
 
 // A later page can cause Core to disambiguate a previously published hash with
@@ -402,56 +400,24 @@ func mergeLogWalks(ctx context.Context, merger historyMerger, walks []logWalk) (
 // graphInput is what the graph is laid out from: the commits, under their merged keys when
 // origins are given.
 func graphInput(commits []core.GitCommit, origins []logOrigin) []core.GraphCommit {
-	out := graphCommits(commits)
 	if origins == nil {
-		return out
+		return graphCommits(commits)
 	}
+	out := make([]core.GraphCommit, len(commits))
 	for i := range out {
-		out[i].Hash, out[i].ParentHashes = origins[i].key, origins[i].parents
+		out[i] = core.GraphCommit{Hash: origins[i].key, ParentHashes: origins[i].parents, Decorations: commits[i].Decorations}
 	}
 	return out
-}
-
-// logKeys are the keys of the merged list's rows, nil while the log walks one repository.
-func logKeys(origins []logOrigin) []string {
-	if origins == nil {
-		return nil
-	}
-	keys := make([]string, len(origins))
-	for i, origin := range origins {
-		keys[i] = origin.key
-	}
-	return keys
-}
-
-// logRoots are the repository roots of the merged list's rows, nil while the log walks one
-// repository.
-func logRoots(walks []logWalk, origins []logOrigin) []string {
-	if origins == nil {
-		return nil
-	}
-	roots := make([]string, len(origins))
-	for i, origin := range origins {
-		roots[i] = walks[origin.walk].root
-	}
-	return roots
-}
-
-// logRemoteNames are the remote branch names the graph tells from local ones: those of every
-// repository the log walks.
-func (l *gitLogState) logRemoteNames() []string {
-	if l.walks != nil {
-		return walkRemotes(l.walks)
-	}
-	return remoteNames(l.sections)
 }
 
 // walkRemotes are the remote branch names of walks, each once.
 func walkRemotes(walks []logWalk) []string {
 	var names []string
+	seen := make(map[string]bool)
 	for _, w := range walks {
 		for _, name := range w.remotes {
-			if !slices.Contains(names, name) {
+			if !seen[name] {
+				seen[name] = true
 				names = append(names, name)
 			}
 		}

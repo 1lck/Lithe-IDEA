@@ -485,6 +485,7 @@ func (a *App) showCommitInGitLog(p *project, hash string) {
 	// If a filter is currently hiding the commit, clear filters so the commit can be revealed.
 	if l.visibleRow(hash) < 0 && l.filtered() {
 		a.clearLogFilters(p)
+		a.reproject(p, 0)
 	}
 	l.pendingSelectHash = ""
 	a.selectCommit(p, hash)
@@ -501,9 +502,6 @@ func (a *App) clearLogFilters(p *project) {
 	l.fileHistoryRoot = ""
 	v.search.SetText("")
 	v.pathField.SetText("")
-	if !l.loading {
-		a.reproject(p, 0)
-	}
 }
 
 // showBlameCommitDiff opens the diff of the commit that last touched line in d and scrolls to line.
