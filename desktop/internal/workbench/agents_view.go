@@ -13,6 +13,7 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/textview"
 )
 
 // This file draws the Agent tool window (agents.go keeps its state): the header's tabs and
@@ -25,6 +26,9 @@ const (
 	agentPlanLines = 8
 	// agentPermissionPlaces is how many files of a tool call the permission card names.
 	agentPermissionPlaces = 3
+	// Keep room for a wrapped request header and multiple rows of answers in short windows.
+	agentPermissionLineHeight float32 = 17.25
+	agentPermissionMaxRows            = 7
 	// agentMetaFontSize is the size of a count beside a title, such as which request of how
 	// many waiting a card shows, and of a reply's time.
 	agentMetaFontSize = 11
@@ -492,6 +496,7 @@ func lastLines(text string, n int) string {
 func (a *App) agentPending(p *project, conversation *agentConversation) {
 	t := conversation.transcript
 	if len(t.Pending) == 0 {
+		conversation.permissionCommand = nil
 		return
 	}
 	request := t.Pending[0]
@@ -522,10 +527,19 @@ func (a *App) agentPending(p *project, conversation *agentConversation) {
 		ui.Divider().Background(tokens.warningBorder)
 		ui.Column().FillWidth().PadX(11).PadY(9).Gap(8).Children(func() {
 			ui.Wrap(title).FontSize(12).LineHeight(18).Color(tokens.textSecondary).FillWidth()
-			if command != "" {
+			if state := conversation.pendingCommand(request.Permission, command); state != nil {
+				// Limit the preview to an eighth of the page, rounded down to whole text rows.
+				rows := max(1, min(agentPermissionMaxRows, int(ui.PageBounds().Height/8/agentPermissionLineHeight)))
 				ui.Part("command")
 				ui.Row().FillWidth().PadX(9).PadY(7).Radius(agentRadiusSM).Background(a.colors.Editor).Border(1, tokens.border).Children(func() {
-					ui.Wrap("$ " + command).FontSize(11.5).LineHeight(17.25).Mono().Color(tokens.textPrimary).FillWidth()
+					ui.Key(request.Permission)
+					state.view.Declare(textview.Spec{
+						Label: title, Source: state.lines,
+						Font:       gfx.TextStyle{Size: 11.5, Mono: true, Color: tokens.textPrimary},
+						LineHeight: agentPermissionLineHeight, Selection: a.colors.Selection,
+						// The source is immutable for the lifetime of this view.
+						Scroll: true, Wrap: true, Revision: 1, Copy: a.copyAgentText,
+					}).EllipsisTooltip(false).FillWidth().MaxHeight(float32(rows) * agentPermissionLineHeight)
 				})
 			}
 			for i, place := range places {
