@@ -245,7 +245,7 @@ func (a *App) drawGitRemoteURLs(p *project, push bool) (submitted bool) {
 					submitted = true
 				}
 				empty := strings.TrimSpace(row.field.Text()) == ""
-				if a.gitIconButton(i18n.Shared(lang, "desktop.gitRemotes.test"), icons.Zap, false, empty || row.testing) {
+				if a.gitIconButton(i18n.Shared(lang, "desktop.gitRemotes.test"), icons.Zap, false, empty || row.testing || s.running) {
 					ui.After(func() { a.testGitRemoteURL(p, row) })
 				}
 				if !editing {

@@ -282,7 +282,7 @@ func (s *gitRemotesState) moveGitRemoteURL(push bool, index, step int) {
 func (a *App) testGitRemoteURL(p *project, row *gitRemoteURL) {
 	kernel, ok := a.kernel.(gitRemotesKernel)
 	url := strings.TrimSpace(row.field.Text())
-	if !ok || url == "" || row.testing {
+	if !ok || p.remotes.running || url == "" || row.testing {
 		return
 	}
 	a.performed("git.remote.test", surfaceButton)

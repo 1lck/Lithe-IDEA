@@ -80,12 +80,16 @@ func (a *App) drawGitHubRepositoryToolbar(p *project) {
 			enter := ui.TextField(&form.field, label, label).Grow(1).MinWidth(0).AutoFocus().Disabled(form.busy).Submitted()
 			ui.Part("register")
 			_, add := a.toolIconButton(i18n.Shared(lang, "desktop.github.repository.confirm"), icons.Check, false, form.busy || strings.TrimSpace(form.field.Text()) == "")
-			if add || enter {
-				a.addGitHubRepository(p)
+			if add || (enter && !form.busy) {
+				ui.After(func() { a.addGitHubRepository(p) })
 			}
 			ui.Part("cancel")
-			if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.gitReview.cancel"), icons.X, false, false); hit {
-				ui.After(func() { pr.repositoryForm = nil })
+			if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.gitReview.cancel"), icons.X, false, form.busy); hit {
+				ui.After(func() {
+					if !form.busy {
+						pr.repositoryForm = nil
+					}
+				})
 			}
 			return
 		}

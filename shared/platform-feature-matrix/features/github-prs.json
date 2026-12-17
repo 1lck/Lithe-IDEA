@@ -5,7 +5,7 @@
   "capability": "跨组织跟踪多个仓库，默认混合浏览和筛选所选仓库的开放 Issue 与 PR，按状态查看 PR 历史，在独立标签页查看正文和文件差异",
   "owner": "GitHub",
   "verification": "登录后直接打开 GitHub，不点铃铛，检查仓库工具栏下方的全部、Issues、PR，搜索 is:pr author:maya review-requested:@me，使用漏斗与行内快捷筛选并打开两类详情。确认仅加载所选仓库，切仓、换账号不沿用旧数据，铃铛另开跨仓列表。切到已关闭和全部查看 PR 历史，再切回开放列表；在独立标签和分屏查看正文、文件差异，隐藏侧栏后标签继续可用。切换项目或关闭标签，旧请求不得覆盖当前页面。 用逗号或空白批量添加不同 owner 的仓库，大小写去重并选中首项；含无效项时提示且整批不保存。跨项目及重启后检查列表、选择和移除；切回项目 origin 后才允许本地检出或创建。打开收件箱，切换全部、Issues、PR，叠加作者、仓库、标签、指派人、请求评审人、与我相关和评审状态，验证搜索、重置及浮层不挤压列表；点击 Issue 阅读正文、分页查看讨论并预览回复，发送失败保留草稿、成功显示一次。PR 文件默认行内展开，点击文件名独立折叠，右侧按钮另开只读差异标签。要求修改后蓝点、提交更新后黄点、再次邀审后红点，已读不改变状态。检查评审历史、仓库和全局模板恢复、Agent 草稿手动交接且未发布。",
-  "notes": "文件差异只读，仅展示服务返回的修改块；缺少补丁时显示说明。正文图片仅显示替代文字。",
+  "notes": "文件差异只读，仅展示服务返回的修改块；缺少补丁时显示说明。正文图片仅显示替代文字。仓库工具栏添加仓库表单在提交运行中已禁用输入、确认与取消，并拦截 Enter 与取消点击，由 workbench_dialogs_disabled_inputs_test.go 与 workbench_dialogs_disabled_inputs_visual_test.go 覆盖。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -32,7 +32,9 @@
       "desktop/internal/workbench/github_markdown_view.go",
       "desktop/internal/workbench/github_prs_test.go",
       "desktop/internal/workbench/disabled_inputs_test.go",
-      "desktop/internal/workbench/disabled_inputs_visual_test.go"
+      "desktop/internal/workbench/disabled_inputs_visual_test.go",
+      "desktop/internal/workbench/workbench_dialogs_disabled_inputs_test.go",
+      "desktop/internal/workbench/workbench_dialogs_disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -61,7 +63,9 @@
       "desktop/internal/workbench/github_markdown_view.go",
       "desktop/internal/workbench/github_prs_test.go",
       "desktop/internal/workbench/disabled_inputs_test.go",
-      "desktop/internal/workbench/disabled_inputs_visual_test.go"
+      "desktop/internal/workbench/disabled_inputs_visual_test.go",
+      "desktop/internal/workbench/workbench_dialogs_disabled_inputs_test.go",
+      "desktop/internal/workbench/workbench_dialogs_disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -90,7 +94,9 @@
       "desktop/internal/workbench/github_markdown_view.go",
       "desktop/internal/workbench/github_prs_test.go",
       "desktop/internal/workbench/disabled_inputs_test.go",
-      "desktop/internal/workbench/disabled_inputs_visual_test.go"
+      "desktop/internal/workbench/disabled_inputs_visual_test.go",
+      "desktop/internal/workbench/workbench_dialogs_disabled_inputs_test.go",
+      "desktop/internal/workbench/workbench_dialogs_disabled_inputs_visual_test.go"
     ]
   },
   "legacy": {

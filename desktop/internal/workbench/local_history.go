@@ -525,6 +525,9 @@ func (a *App) selectLocalHistoryFile(p *project, index int) {
 
 // closeLocalHistory closes the window and releases its Diff page.
 func (a *App) closeLocalHistory(p *project) {
+	if p.history.busy {
+		return
+	}
 	p.history.open = false
 	a.releaseLocalHistoryDiff(p)
 }
