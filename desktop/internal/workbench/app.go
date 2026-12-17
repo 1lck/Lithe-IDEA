@@ -2249,6 +2249,9 @@ func (a *App) disposeProject(p *project) {
 		}
 	}
 	a.closeRemoteWorkspace(p)
+	// Remote disconnect can repaint the log after prepareLogClose.
+	p.log.refIndex = nil
+	a.logView.reset()
 	p.cancel()
 	a.closePluginPages()
 	a.closePreviewPages()

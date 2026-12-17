@@ -435,6 +435,15 @@ func (a *App) fileStatusColor(status string) gfx.Color {
 	return a.colors.gitStatusColor(letter[0], false)
 }
 
+// The graph and selected use the same projected key, which may qualify a
+// shared hash by repository. The detail's raw commit hash need not be unique.
+func (l *gitLogState) selectedLabels() []core.GraphLabel {
+	if i := l.visibleRow(l.selected); i >= 0 {
+		return l.graph.Rows[i].Labels
+	}
+	return nil
+}
+
 // drawLogCommitDetail declares the details of the selected commit.
 func (a *App) drawLogCommitDetail(p *project) ui.Box {
 	l, g := &p.log, a.text.Git
@@ -451,13 +460,7 @@ func (a *App) drawLogCommitDetail(p *project) ui.Box {
 			return
 		}
 		d := l.detail
-		var labels []core.GraphLabel
-		for _, row := range l.graph.Rows {
-			if row.CommitHash == l.selected {
-				labels = row.Labels
-				break
-			}
-		}
+		labels := l.selectedLabels()
 		ui.Scroll().Scrollbars().Grow(1).Pad(logDetailPad).Gap(8).Children(func() {
 			a.drawLogDetailText(d)
 			if chips := slices.DeleteFunc(slices.Clone(labels), func(x core.GraphLabel) bool { return x.Kind == "head" }); len(chips) > 0 {

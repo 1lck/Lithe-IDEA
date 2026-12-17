@@ -347,23 +347,16 @@ func (a *App) pruneTreeWatches(p *project) {
 		t.watchLimitHit = false
 		return
 	}
-	active := make(map[string]bool)
-	var visit func(*treeNode)
-	visit = func(n *treeNode) {
-		if n == nil || !n.dir || !n.expanded {
-			return
-		}
-		active[n.path] = true
-		for _, child := range n.children {
-			if child.dir && child.empty {
-				active[child.path] = true
-			}
-			visit(child)
-		}
-	}
-	visit(t.root)
+	// Check only registrations (bounded by treeWatchLimit). A recursive stream
+	// has none, even if tens of thousands of files are visible.
 	for path, slot := range t.watches {
-		if !active[path] {
+		n := t.find(path)
+		active := n != nil && n.dir && (n.expanded || n != t.root && n.empty)
+		for active && n != t.root {
+			n = t.find(treeParentPath(n.path))
+			active = n != nil && n.dir && n.expanded
+		}
+		if !active {
 			slot.close()
 			delete(t.watches, path)
 		}

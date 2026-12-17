@@ -160,7 +160,7 @@ func (a *App) drawLogStripe(p *project) {
 		a.drawBranchSettingsMenu(p, settings)
 		a.drawGitReviewMenu(p)
 		if a.gitIconButton(g.ExpandAll, icons.ChevronsUpDown, false, false) {
-			ui.After(func() { clear(l.collapsed) })
+			ui.After(func() { a.expandLogRefs(p) })
 		}
 		if a.gitIconButton(g.CollapseAll, icons.ChevronsDownUp, false, false) {
 			ui.After(func() { a.collapseLogRefs(p) })
@@ -168,9 +168,15 @@ func (a *App) drawLogStripe(p *project) {
 	})
 }
 
+func (a *App) expandLogRefs(p *project) {
+	clear(p.log.collapsed)
+	a.logView.invalidateRefRows()
+}
+
 // collapseLogRefs closes every section of the reference pane, and every repository's node in a
 // folder with several.
 func (a *App) collapseLogRefs(p *project) {
+	a.logView.invalidateRefRows()
 	l := &p.log
 	if p.workspaceMode() {
 		for _, repo := range p.workspaceRepositories() {
@@ -241,6 +247,13 @@ func (a *App) drawLogReferences(p *project) ui.Box {
 // with its own sections (appendRepositoryLogRows). It returns how many references the pane lists.
 func (a *App) buildLogRefRows(p *project, query string) (shown int) {
 	l, v := &p.log, &a.logView
+	v.refsDrawn = true
+	key := a.logRefRowsKey(p, query)
+	if key == v.refKey {
+		return v.refShown
+	}
+	// A narrower query must not retain pointers to the previous projection.
+	clear(v.refItems)
 	rows := v.refItems[:0]
 	if query == "" && !l.favoritesOnly {
 		rows = append(rows, logRefRow{kind: logRefHead, label: a.text.Git.HeadRow, key: "HEAD", short: "HEAD"})
@@ -250,7 +263,7 @@ func (a *App) buildLogRefRows(p *project, query string) (shown int) {
 	} else {
 		rows, shown = a.appendLogSections(rows, p, "", "", p.logRepositoryRoot(), &l.sections, 0, query)
 	}
-	v.refItems = rows
+	v.refKey, v.refItems, v.refShown = key, rows, shown
 	return shown
 }
 
@@ -398,12 +411,20 @@ func (v *logView) markedLogRefs(p *project) (refs []core.GitReference, head bool
 	if len(v.refMarks) == 0 || v.refScope != (logRefScope{p: p, repo: p.logRepoID(), selected: l.refSelected}) {
 		return nil, false
 	}
-	for _, s := range l.sections {
-		for _, r := range s.refs {
-			if v.refMarks[r.FullName] {
-				refs = append(refs, r)
-			}
+	index := l.referenceIndex()
+	ordinals := make([]int, 0, len(v.refMarks))
+	for key, marked := range v.refMarks {
+		if ordinal, ok := index.byName[key]; marked && ok {
+			ordinals = append(ordinals, ordinal)
 		}
+	}
+	if len(ordinals) == 0 {
+		return nil, v.refMarks["HEAD"]
+	}
+	slices.Sort(ordinals)
+	refs = make([]core.GitReference, len(ordinals))
+	for i, ordinal := range ordinals {
+		refs[i] = l.referenceAt(ordinal)
 	}
 	return refs, v.refMarks["HEAD"]
 }
@@ -526,6 +547,7 @@ func (a *App) drawLogRefContent(p *project, row gfx.ID, r logRefRow, selected bo
 func (a *App) toggleLogRef(p *project, r logRefRow, query string) {
 	if (r.kind == logRefSection || r.kind == logRefFolder || r.kind == logRefRepository) && query == "" {
 		p.log.collapsed[r.key] = r.open
+		a.logView.invalidateRefRows()
 	}
 }
 

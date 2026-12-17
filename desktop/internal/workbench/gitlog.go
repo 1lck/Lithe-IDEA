@@ -105,7 +105,8 @@ type gitLogState struct {
 	loading bool
 	err     error
 
-	refs core.GitReferences
+	refs     core.GitReferences
+	refIndex *logRefIndex
 	// current is the short name of the checked out branch, empty when HEAD is detached.
 	current string
 	// comparing says a comparison of the Log tab's compare buttons is being read.
@@ -225,22 +226,16 @@ func (l *gitLogState) filtered() bool {
 // currentReference is the checked out local branch, or HEAD when it is detached or the
 // references are not loaded.
 func (l *gitLogState) currentReference() core.GitReference {
-	for _, r := range l.refs.References {
-		if r.Kind == "local" && r.IsCurrent {
-			return r
-		}
+	if current := l.referenceIndex().current; current != nil {
+		return *current
 	}
 	return headReference
 }
 
-// reference returns the reference of the pane with full name, if there is one.
+// findReference returns the reference of the pane with full name, if there is one.
 func (l *gitLogState) findReference(full string) (core.GitReference, bool) {
-	for _, s := range l.sections {
-		for _, r := range s.refs {
-			if r.FullName == full {
-				return r, true
-			}
-		}
+	if ordinal, ok := l.referenceIndex().byName[full]; ok {
+		return l.referenceAt(ordinal), true
 	}
 	return core.GitReference{}, false
 }
@@ -301,11 +296,11 @@ func (a *App) loadLogWithReferenceFailure(p *project, referenceFailure core.Erro
 	l.projFailed = false
 	l.pathFiles = nil
 	// The upstreams the graph paints were read for the repository before this one.
-	a.logView.upstream, a.logView.upstreamFor = nil, nil
+	a.logView.upstream, a.logView.upstreamFor = nil, logSliceKey[core.GitReference]{}
 	a.selectCommit(p, "")
 	if !p.logHasRepository() {
 		l.loading = false
-		l.refs, l.sections, l.current = core.GitReferences{}, [3]logSection{}, ""
+		l.refs, l.sections, l.current, l.refIndex = core.GitReferences{}, [3]logSection{}, "", nil
 		return
 	}
 	// The nested repositories' groups in the reference pane are read with the log (nested_refs.go).
@@ -340,6 +335,10 @@ func (a *App) loadLogWithReferenceFailure(p *project, referenceFailure core.Erro
 				Expanded: expanded, CurrentBranch: current,
 			})
 		}
+		var index *logRefIndex
+		if err == nil {
+			index = indexLogReferences(refs, &sections)
+		}
 		return logReadResult{logPageCursor(root, page.NextCursor), func(a *App) bool {
 			if a.project != p || l.gen != gen || owner.Err() != nil {
 				return false
@@ -349,11 +348,11 @@ func (a *App) loadLogWithReferenceFailure(p *project, referenceFailure core.Erro
 			if err != nil {
 				// Once the walked repository cannot be read, the references shown before are not its own.
 				l.err = err
-				l.refs, l.sections, l.current = core.GitReferences{}, [3]logSection{}, ""
+				l.refs, l.sections, l.current, l.refIndex = core.GitReferences{}, [3]logSection{}, "", nil
 				a.applyLoadedBranchOrganization(p, orgRoot, org, orgErr, orgPlan)
 				return false
 			}
-			l.refs, l.sections, l.current = refs, sections, current
+			l.refs, l.sections, l.current, l.refIndex = refs, sections, current, index
 			a.applyLoadedBranchOrganization(p, orgRoot, org, orgErr, orgPlan)
 			if reference == "" && l.reference != "" {
 				l.reference, l.referenceLabel = "", ""

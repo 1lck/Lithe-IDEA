@@ -26,7 +26,7 @@ func (a *App) setCompactFolders(compact bool) {
 	for _, tab := range a.openTabs() {
 		tab.settings.DisableCompactFolders = !compact
 		if p := tab.project; p != nil {
-			p.tree.rowsDirty = true
+			p.tree.invalidateRows(nil)
 			p.commit.files.invalidate()
 		}
 	}
@@ -161,7 +161,7 @@ func (a *App) toggleCompactRow(p *project, n *treeNode) bool {
 	for i, folder := range folders {
 		folder.expanded, paths[i] = open, folder.path
 	}
-	t.rowsDirty = true
+	t.invalidateRows(n)
 	if !open {
 		a.pruneTreeWatches(p)
 		return true

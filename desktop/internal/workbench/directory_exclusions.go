@@ -78,6 +78,7 @@ type projectIndexing struct {
 	// their way: the tree changes shape faster than a large request is answered, and a path is
 	// not asked for a second time while its answer is coming.
 	presentationRequested map[string]struct{}
+	presentationRetry     bool // recheck all visible rows after a failed incremental request
 	// presentationIncoming collects the answers given with new inputs until the request for
 	// every row is answered, when it replaces presentation; nil when presentation is current.
 	// The rows keep their look until then rather than lose it for a moment.
@@ -372,6 +373,11 @@ const presentationSlack = 4096
 // changes shape several times before the first request is answered, and discarding it each
 // time asked for every row again without ever getting an answer.
 func (a *App) refreshDirectoryPresentation(p *project) {
+	a.refreshRowPresentation(p, nil)
+}
+
+// changed contains the rows Core just projected, or nil to check all rows.
+func (a *App) refreshRowPresentation(p *project, changed []*treeNode) {
 	if p == nil || p.remote != nil || p.ctx == nil {
 		return
 	}
@@ -393,35 +399,26 @@ func (a *App) refreshDirectoryPresentation(p *project) {
 	pluginTypes := p.pluginDirectoryTypes()
 	pluginMarks := p.pluginDirectoryMarks()
 	inputs := directoryPresentationInputs(rules, shared, pluginTypes, pluginMarks, gitExcluded)
-	// collect returns the paths to ask for, every one or only those not asked for yet, and
-	// how many paths the rows have.
-	collect := func(every bool) (paths []string, total int) {
-		add := func(path string) {
-			total++
-			if !every {
-				if _, requested := ix.presentationRequested[path]; requested {
-					return
-				}
-			}
+	// The root has no presentation, but each folder in a compact row has one.
+	total := max(0, len(p.tree.rows)-1) + p.tree.chainExtras
+	afresh := inputs == "" || inputs != ix.presentationInputs || len(ix.presentationRequested) > total+presentationSlack
+	if afresh || changed == nil || ix.presentationRetry {
+		changed = p.tree.rows
+		ix.presentationRetry = false
+	}
+	var paths []string
+	add := func(path string) {
+		if _, requested := ix.presentationRequested[path]; afresh || !requested {
 			paths = append(paths, path)
 		}
-		for _, n := range p.tree.rows {
-			if n != nil && n.path != "" {
-				add(n.path)
-				// The folders a compact row stands for are asked too: a marked one keeps
-				// its own row.
-				for _, above := range p.tree.chainAbove(n) {
-					add(above)
-				}
+	}
+	for _, n := range changed {
+		if n != nil && n.path != "" {
+			add(n.path)
+			for _, above := range p.tree.chainAbove(n) {
+				add(above)
 			}
 		}
-		return paths, total
-	}
-	afresh := inputs == "" || inputs != ix.presentationInputs
-	paths, total := collect(afresh)
-	if !afresh && len(ix.presentationRequested) > total+presentationSlack {
-		afresh = true
-		paths, _ = collect(true)
 	}
 	if len(paths) == 0 {
 		// Every row is asked for, and the answers on their way hold: they were asked for with
@@ -456,6 +453,7 @@ func (a *App) refreshDirectoryPresentation(p *project) {
 					ix.presGeneration++
 					ix.presentationInputs, ix.presentationRequested, ix.presentationIncoming = "", nil, nil
 				} else {
+					ix.presentationRetry = true
 					for _, path := range paths {
 						delete(ix.presentationRequested, path)
 					}
@@ -479,7 +477,7 @@ func (a *App) refreshDirectoryPresentation(p *project) {
 				maps.Copy(ix.presentation, res.Entries)
 			}
 			if regroup && a.compactFolders() {
-				p.tree.rowsDirty = true
+				p.tree.invalidateRows(nil)
 			}
 			if p.tree.wake != nil {
 				p.tree.wake()

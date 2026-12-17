@@ -119,9 +119,16 @@ type ProjectTreeNode struct {
 	Alone  bool   `json:"alone,omitempty"`
 }
 
+// ProjectTreeWithin scopes a layout to the head of a visible folder row. Level is
+// its indent in the previous layout, not necessarily its depth in the loaded tree.
+type ProjectTreeWithin struct {
+	Level int `json:"level"`
+}
+
 // ProjectTreeQuery is the shape of the project tree after a change.
 type ProjectTreeQuery struct {
-	// Nodes are the loaded nodes in preorder; the first is the root.
+	// Nodes are the loaded nodes in preorder, starting at the root unless Within is set.
+	Within    *ProjectTreeWithin
 	Nodes     []ProjectTreeNode
 	Selection RowSelection
 	// Top is the path of the row at the top of the view before the change, nil for none.
@@ -156,11 +163,12 @@ type ProjectTreeRows struct {
 // Nothing reads the disk; hosts ask once per change of the tree's shape, never per paint.
 func (c *Client) ProjectTreeRows(ctx context.Context, query ProjectTreeQuery) (ProjectTreeRows, error) {
 	payload := struct {
-		Nodes     []ProjectTreeNode `json:"nodes"`
-		Selection RowSelection      `json:"selection"`
-		Top       *string           `json:"top,omitempty"`
-		Compact   bool              `json:"compact,omitempty"`
-	}{nonNil(query.Nodes), query.Selection, query.Top, query.Compact}
+		Within    *ProjectTreeWithin `json:"within,omitempty"`
+		Nodes     []ProjectTreeNode  `json:"nodes"`
+		Selection RowSelection       `json:"selection"`
+		Top       *string            `json:"top,omitempty"`
+		Compact   bool               `json:"compact,omitempty"`
+	}{query.Within, nonNil(query.Nodes), query.Selection, query.Top, query.Compact}
 	var result ProjectTreeRows
 	if err := c.Execute(ctx, "workspace.projectTree.rows", payload, &result); err != nil {
 		return ProjectTreeRows{}, err
