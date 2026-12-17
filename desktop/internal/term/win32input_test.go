@@ -20,6 +20,24 @@ func TestEncodeWin32KeyPacket(t *testing.T) {
 	}
 }
 
+func TestEncodeWin32NamedKeyWithoutConsoleIdentity(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		key  gfx.Key
+		want string
+	}{
+		{"home", gfx.KeyHome, "\x1b[36;71;0;1;0;1_"},
+		{"end", gfx.KeyEnd, "\x1b[35;79;0;1;0;1_"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			event := gfx.KeyEvent{Key: test.key}
+			if got := string(EncodeWin32Key(event)); got != test.want {
+				t.Fatalf("packet = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
 func TestWin32InputModeIsAcceptedOnlyWhereThePlatformHasIt(t *testing.T) {
 	term := newTerm(20, 3)
 	feed(term, "\x1b[?9001h")

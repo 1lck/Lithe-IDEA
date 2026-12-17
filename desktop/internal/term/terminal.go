@@ -109,6 +109,11 @@ type Modes struct {
 	// Win32Input is DECSET 9001: the program asked for Windows console key
 	// packets (Vk;Sc;Uc;Kd;Cs;Rc). It is only accepted on Windows.
 	Win32Input bool
+	// SixelDisplay is DECSDM (DECSET 80): a Sixel picture is pinned to the
+	// top left of the screen and leaves the cursor alone. Reset, the picture
+	// is drawn at the cursor, the screen scrolls for it, and the cursor ends
+	// on the row below it.
+	SixelDisplay bool
 	// BackgroundReport is DECSET 2031: the program asked to be told when the
 	// terminal's background changes, through OSC 11 and the color-scheme report
 	// (CSI ? 997 n). Programs use it to follow the editor's light or dark theme.
@@ -205,7 +210,12 @@ type Terminal struct {
 	charsets          [4]charset
 	gl                uint8
 	modes             Modes
-	cursor            CursorStyle
+	// modifyOtherKeys is xterm's terminal-wide XTMODKEYS level (0, 1 or 2),
+	// set by CSI > 4 ; N m, disabled by CSI > 4 n and queried by CSI ? 4 m.
+	// Unlike kitty's per-screen stacks, xterm keeps one negotiated mode across
+	// main/alternate screen switches; ReclaimApplicationModes and resets clear it.
+	modifyOtherKeys uint8
+	cursor          CursorStyle
 	// defaultCursor is the shape the cursor takes until a program asks for its
 	// own with DECSCUSR; SetDefaultCursor sets it from the user's settings.
 	defaultCursor CursorStyle
@@ -858,11 +868,30 @@ func (t *Terminal) pushScreenToHistory() {
 			last = y
 		}
 	}
-	for y := 0; y <= last; y++ {
+	if t.images != nil {
+		for _, placement := range t.images.placements {
+			row, ok := t.mainLineRow(placement.LineID)
+			if !ok {
+				continue
+			}
+			if bottom := row + t.imageSpanRows(placement) - 1; bottom >= 0 {
+				last = max(last, bottom)
+			}
+		}
+	}
+	screenPush := min(last, len(lines)-1)
+	for y := 0; y <= screenPush; y++ {
 		l := lines[y]
 		t.pushHistory(l)
 		t.shiftSavedHistory()
 		lines[y] = t.recycle(l)
+	}
+	if extra := last - (len(lines) - 1); extra > 0 && t.histMax > 0 {
+		extra = min(extra, t.histMax)
+		for range extra {
+			t.pushHistory(t.allocLine())
+			t.shiftSavedHistory()
+		}
 	}
 }
 
@@ -876,7 +905,7 @@ func (t *Terminal) shiftSavedHistory() {
 }
 
 // lineHasContent reports whether a row holds something a clear would destroy: a
-// character other than a space, a combining mark, or an image anchored to it.
+// character other than a space, a tab, a combining mark, or an image anchored to it.
 // A background color alone is not content, as in Windows Terminal.
 func (t *Terminal) lineHasContent(l *line) bool {
 	cells := l.cells
@@ -884,7 +913,7 @@ func (t *Terminal) lineHasContent(l *line) bool {
 		cells = cells[:t.cols]
 	}
 	for _, c := range cells {
-		if c.R != 0 && c.R != ' ' {
+		if c.R != 0 && c.R != ' ' || c.tab != 0 {
 			return true
 		}
 	}
@@ -942,6 +971,9 @@ func (t *Terminal) pushHistory(l *line) {
 	t.scrolled++
 	if t.histMax == 0 {
 		// Nothing is retained, so the line is dropped as it leaves the screen.
+		if t.images != nil {
+			t.images.dropLine(l.id)
+		}
 		t.noteDropped(l)
 		return
 	}
@@ -1076,10 +1108,15 @@ func (t *Terminal) rotate(top, bottom, n int, up, toHistory bool) {
 			if toHistory {
 				t.pushHistory(l)
 				t.shiftSavedHistory()
+			} else if t.images != nil {
+				t.images.dropLine(l.id)
 			}
 			copy(lines[top:bottom], lines[top+1:bottom+1])
 			lines[bottom] = t.recycle(l)
 		} else {
+			if t.images != nil {
+				t.images.dropLine(lines[top].id)
+			}
 			l := lines[bottom]
 			copy(lines[top+1:bottom+1], lines[top:bottom])
 			lines[top] = t.recycle(l)
@@ -1261,6 +1298,9 @@ func (t *Terminal) eraseRange(l *line, a, b int) {
 	}
 	if t.images != nil {
 		t.images.erase(l.id, a, b)
+		if row, ok := t.screenRow(l.id); ok && t.images.bound > 0 {
+			t.clearCellImages(row, a, b)
+		}
 	}
 	l.dropMarks(a, b)
 	l.fill(a, b, t.blankCell())

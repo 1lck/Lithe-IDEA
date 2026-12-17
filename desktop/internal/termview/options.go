@@ -13,6 +13,9 @@ type Options struct {
 	// OptionAsMeta sends an Option chord on a Mac keyboard as Escape and the key, the Meta key of
 	// shells and Emacs, instead of letting Option type the accent or symbol the layout puts there.
 	OptionAsMeta bool
+	// CtrlVSendsToProgram keeps plain Control+V for the program on Windows and Linux instead of
+	// pasting. Control+Shift+V and Shift+Insert still paste.
+	CtrlVSendsToProgram bool
 }
 
 // SetOptions changes the switches from the next event or paint on. The workbench calls it every

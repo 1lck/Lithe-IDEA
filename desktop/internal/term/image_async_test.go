@@ -322,3 +322,136 @@ func TestImagesDoNotBlockTheWriter(t *testing.T) {
 	close(release)
 	terminal.WaitImages()
 }
+
+// kittyQueryProbe is a capability query paired with DA1, the synchronous
+// sentinel programs read until: the query answer must arrive first.
+const kittyQueryProbe = "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[c"
+
+const (
+	kittyQueryOK = "\x1b_Gi=31;OK\x1b\\"
+	da1WithSixel = "\x1b[?62;4;22c"
+)
+
+// TestKittyQueryAnswersBeforeDA1DuringWrite checks a=q is answered synchronously
+// inside Write, ahead of the DA1 sentinel that follows it, and leaves no job
+// for ApplyImages: a program that stops reading at DA1 must have seen the answer.
+func TestKittyQueryAnswersBeforeDA1DuringWrite(t *testing.T) {
+	terminal := New(10, 4, 0)
+	var replies bytes.Buffer
+	terminal.SetReply(func(value []byte) { replies.Write(value) })
+	feed(terminal, kittyQueryProbe)
+	if got := replies.String(); got != kittyQueryOK+da1WithSixel {
+		t.Fatalf("replies during Write = %q, want %q", got, kittyQueryOK+da1WithSixel)
+	}
+	if len(terminal.imageOps) != 0 {
+		t.Fatalf("the query left %d jobs pending for ApplyImages", len(terminal.imageOps))
+	}
+	if terminal.ApplyImages() {
+		t.Fatal("ApplyImages found work the query should not have queued")
+	}
+	if got := replies.String(); got != kittyQueryOK+da1WithSixel {
+		t.Fatalf("ApplyImages changed the replies: %q", got)
+	}
+}
+
+// TestKittyQueryAnswersBeforeDA1WithDecodeInFlight checks the query answer does
+// not wait behind an earlier image still decoding: DA1 is synchronous, so a
+// queued answer would be overtaken by the sentinel and the probe would hang.
+func TestKittyQueryAnswersBeforeDA1WithDecodeInFlight(t *testing.T) {
+	terminal := New(10, 4, 0)
+	var replies bytes.Buffer
+	terminal.SetReply(func(value []byte) { replies.Write(value) })
+	release := make(chan struct{})
+	terminal.queueImageJob(&imageJob{decode: func() imageResult {
+		<-release
+		return imageResult{}
+	}})
+	feed(terminal, kittyQueryProbe)
+	if got := replies.String(); got != kittyQueryOK+da1WithSixel {
+		t.Fatalf("replies with a decode in flight = %q, want %q", got, kittyQueryOK+da1WithSixel)
+	}
+	close(release)
+	terminal.WaitImages()
+}
+
+// TestKittyQueryValidatesCapabilities checks a=q reports the same medium,
+// compression, and format limits an actual transmission would enforce, and
+// that the quiet modes suppress exactly what they promise. DA1 follows each
+// query so the answers are checked synchronously, in stream order.
+func TestKittyQueryValidatesCapabilities(t *testing.T) {
+	cases := []struct {
+		control string
+		status  string // empty means the reply is suppressed
+	}{
+		{"a=q,t=d", "OK"},
+		{"a=q,t=d,f=100", "OK"},
+		{"a=q,t=d,f=32", "OK"},
+		{"a=q,t=d,f=24", "OK"},
+		{"a=q,t=d,o=z", "OK"},
+		{"a=q,t=f", "EINVAL:only direct transmission is accepted"},
+		{"a=q,t=t", "EINVAL:only direct transmission is accepted"},
+		{"a=q,t=s", "EINVAL:only direct transmission is accepted"},
+		{"a=q,t=d,o=x", "EINVAL:unsupported compression"},
+		{"a=q,t=d,f=99", "EINVAL:unsupported format"},
+		{"a=q,t=d,q=1", ""},
+		{"a=q,t=d,f=99,q=1", "EINVAL:unsupported format"},
+		{"a=q,t=d,q=2", ""},
+		{"a=q,t=f,q=2", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.control, func(t *testing.T) {
+			terminal := New(10, 4, 0)
+			var replies bytes.Buffer
+			terminal.SetReply(func(value []byte) { replies.Write(value) })
+			feed(terminal, "\x1b_Gi=31,"+tc.control+";AAAA\x1b\\\x1b[c")
+			want := da1WithSixel
+			if tc.status != "" {
+				want = "\x1b_Gi=31;" + tc.status + "\x1b\\" + da1WithSixel
+			}
+			if got := replies.String(); got != want {
+				t.Fatalf("replies = %q, want %q", got, want)
+			}
+			terminal.WaitImages()
+		})
+	}
+}
+
+// TestKittyQueryAnswersAcrossSplitWrites checks the synchronous answer survives
+// the probe arriving in pieces: byte by byte, and cut at every offset.
+func TestKittyQueryAnswersAcrossSplitWrites(t *testing.T) {
+	want := kittyQueryOK + da1WithSixel
+	t.Run("ByteByByte", func(t *testing.T) {
+		terminal := New(10, 4, 0)
+		var replies bytes.Buffer
+		terminal.SetReply(func(value []byte) { replies.Write(value) })
+		query := kittyQueryProbe[:len(kittyQueryProbe)-len("\x1b[c")]
+		for i := 0; i < len(query); i++ {
+			feed(terminal, query[i:i+1])
+		}
+		if got := replies.String(); got != kittyQueryOK {
+			t.Fatalf("replies after the split query = %q, want %q", got, kittyQueryOK)
+		}
+		feed(terminal, "\x1b[c")
+		if got := replies.String(); got != want {
+			t.Fatalf("replies = %q, want %q", got, want)
+		}
+		if len(terminal.imageOps) != 0 {
+			t.Fatalf("the split query left %d jobs pending", len(terminal.imageOps))
+		}
+	})
+	for cut := 0; cut <= len(kittyQueryProbe); cut++ {
+		t.Run("Cut"+strconv.Itoa(cut), func(t *testing.T) {
+			terminal := New(10, 4, 0)
+			var replies bytes.Buffer
+			terminal.SetReply(func(value []byte) { replies.Write(value) })
+			feed(terminal, kittyQueryProbe[:cut])
+			feed(terminal, kittyQueryProbe[cut:])
+			if got := replies.String(); got != want {
+				t.Fatalf("cut at %d: replies = %q, want %q", cut, got, want)
+			}
+			if len(terminal.imageOps) != 0 {
+				t.Fatalf("cut at %d left %d jobs pending", cut, len(terminal.imageOps))
+			}
+		})
+	}
+}

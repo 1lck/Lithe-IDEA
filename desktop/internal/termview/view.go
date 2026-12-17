@@ -301,10 +301,14 @@ type View struct {
 	selection terminalSelection
 	// generation is the screen's buffer generation the selection was last reconciled
 	// with (see reconcileSelection).
-	generation uint64
-	find       findState
-	blink      cursorBlink
-	bar        barState
+	generation     uint64
+	selectedMatch  []term.SearchMatch
+	selectionMatch selectionMatchKey
+	find           findState
+	hoverLink      term.Link
+	hoverLinkValid bool
+	blink          cursorBlink
+	bar            barState
 
 	// preedit is the input method's composition, drawn over the cursor's cells.
 	preedit app.TextState

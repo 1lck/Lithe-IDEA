@@ -2,6 +2,7 @@ package term
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -123,6 +124,65 @@ func BenchmarkSearchScrollback(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		matches, _ = terminal.Search(matches[:0], "not present", 16)
+	}
+}
+
+func TestSearchOptionsMatchCaseWholeWordRegexp(t *testing.T) {
+	terminal := New(40, 4, 0)
+	terminal.Write([]byte("Cat concat cats cat.\r\na1 b22 c333"))
+	for _, test := range []struct {
+		name    string
+		query   string
+		options SearchOptions
+		want    []SearchMatch
+	}{
+		{"whole word", "cat", SearchOptions{WholeWord: true}, []SearchMatch{
+			{Start: BufferPosition{Line: 0, Column: 0}, End: BufferPosition{Line: 0, Column: 3}},
+			{Start: BufferPosition{Line: 0, Column: 16}, End: BufferPosition{Line: 0, Column: 19}},
+		}},
+		{"match case", "cat", SearchOptions{MatchCase: true}, []SearchMatch{
+			{Start: BufferPosition{Line: 0, Column: 7}, End: BufferPosition{Line: 0, Column: 10}},
+			{Start: BufferPosition{Line: 0, Column: 11}, End: BufferPosition{Line: 0, Column: 14}},
+			{Start: BufferPosition{Line: 0, Column: 16}, End: BufferPosition{Line: 0, Column: 19}},
+		}},
+		{"regexp digits", `\d+`, SearchOptions{Regexp: true}, []SearchMatch{
+			{Start: BufferPosition{Line: 1, Column: 1}, End: BufferPosition{Line: 1, Column: 2}},
+			{Start: BufferPosition{Line: 1, Column: 4}, End: BufferPosition{Line: 1, Column: 6}},
+			{Start: BufferPosition{Line: 1, Column: 8}, End: BufferPosition{Line: 1, Column: 11}},
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, truncated := terminal.SearchWith(nil, test.query, test.options, 32)
+			if truncated || !slices.Equal(got, test.want) {
+				t.Fatalf("SearchWith(%q, %+v) = %+v truncated=%t, want %+v", test.query, test.options, got, truncated, test.want)
+			}
+		})
+	}
+}
+
+func TestRegexpSearchCrossesSoftWrapButNotHardBreak(t *testing.T) {
+	terminal := New(4, 2, 0)
+	terminal.Write([]byte("ab12cd"))
+	want := []SearchMatch{{Start: BufferPosition{Line: 0, Column: 2}, End: BufferPosition{Line: 1, Column: 2}}}
+	if got, truncated := terminal.SearchWith(nil, `\d+cd`, SearchOptions{Regexp: true}, 8); truncated || !slices.Equal(got, want) {
+		t.Fatalf("wrapped regexp = %+v truncated=%t, want %+v", got, truncated, want)
+	}
+	hard := New(8, 3, 0)
+	hard.Write([]byte("ab\r\ncd"))
+	if got, _ := hard.SearchWith(nil, `ab.*cd`, SearchOptions{Regexp: true}, 8); len(got) != 0 {
+		t.Fatalf("regexp matched across a hard line break: %+v", got)
+	}
+}
+
+func TestValidateSearchRejectsOnlyABadExpression(t *testing.T) {
+	if err := ValidateSearch("(", SearchOptions{Regexp: true}); err == nil {
+		t.Fatal("ValidateSearch accepted an unbalanced group")
+	}
+	if err := ValidateSearch("(", SearchOptions{}); err != nil {
+		t.Fatalf("ValidateSearch rejected a literal parenthesis: %v", err)
+	}
+	if err := ValidateSearch("", SearchOptions{Regexp: true}); err != nil {
+		t.Fatalf("ValidateSearch rejected an empty query: %v", err)
 	}
 }
 

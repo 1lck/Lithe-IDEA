@@ -20,7 +20,13 @@ import (
 func EncodeWin32Key(event gfx.KeyEvent) []byte {
 	key := event.Win32
 	if key.VirtualKey == 0 && key.Unicode == 0 {
-		return nil
+		virtualKey, scanCode, ok := win32NamedKey(event.Key)
+		if !ok {
+			return nil
+		}
+		key.VirtualKey = virtualKey
+		key.ScanCode = scanCode
+		key.ControlState = win32ControlState(event.Modifiers)
 	}
 	down := 1
 	if event.Release {
@@ -44,6 +50,54 @@ func EncodeWin32Key(event gfx.KeyEvent) []byte {
 	b = append(b, ';')
 	b = strconv.AppendUint(b, uint64(repeat), 10)
 	return append(b, '_')
+}
+
+func win32NamedKey(key gfx.Key) (virtualKey uint16, scanCode uint16, ok bool) {
+	switch key {
+	case gfx.KeyEscape:
+		return 27, 0x01, true
+	case gfx.KeyEnter:
+		return 13, 0x1c, true
+	case gfx.KeyTab:
+		return 9, 0x0f, true
+	case gfx.KeyBackspace:
+		return 8, 0x0e, true
+	case gfx.KeyInsert:
+		return 45, 0x52, true
+	case gfx.KeyDelete:
+		return 46, 0x53, true
+	case gfx.KeyLeft:
+		return 37, 0x4b, true
+	case gfx.KeyRight:
+		return 39, 0x4d, true
+	case gfx.KeyUp:
+		return 38, 0x48, true
+	case gfx.KeyDown:
+		return 40, 0x50, true
+	case gfx.KeyPageUp:
+		return 33, 0x49, true
+	case gfx.KeyPageDown:
+		return 34, 0x51, true
+	case gfx.KeyHome:
+		return 36, 0x47, true
+	case gfx.KeyEnd:
+		return 35, 0x4f, true
+	}
+	return 0, 0, false
+}
+
+func win32ControlState(modifiers gfx.Modifiers) uint16 {
+	var state uint16
+	if modifiers&gfx.ModifierShift != 0 {
+		state |= 0x10
+	}
+	if modifiers&gfx.ModifierControl != 0 {
+		state |= 0x08
+	}
+	if modifiers&gfx.ModifierAlt != 0 {
+		state |= 0x02
+	}
+	return state
 }
 
 func Win32LogicalKey(event gfx.KeyEvent) []byte {

@@ -39,6 +39,32 @@ func TestSelectedTextUsesCellsAndPreservesHardLineEndings(t *testing.T) {
 	}
 }
 
+// A space written on the last column only soft-wraps once the next character
+// arrives, so it stays in the row. The line goes on below it, which makes the
+// space the middle of one line rather than the blank padding past the end of
+// one, and copying the line has to keep it.
+func TestSelectedTextKeepsASpaceAtASoftWrap(t *testing.T) {
+	const cols = 8
+	spaced := New(cols, 2, 0)
+	spaced.Write([]byte(strings.Repeat("x", cols-1) + " y"))
+	top, _ := spaced.RetainedFrom()
+	from, to := Point{Line: top}, Point{Line: top + 1, Column: 0}
+	want := strings.Repeat("x", cols-1) + " y"
+	if got := spaced.SelectedRange(from, to); got != want {
+		t.Errorf("selected %q, want %q", got, want)
+	}
+
+	// The one cell a wide character leaves unwritten when it moves to the next
+	// row is still not text: the wrap adds no space of its own.
+	wide := New(5, 2, 0)
+	wide.Write([]byte("abcd世"))
+	top, _ = wide.RetainedFrom()
+	from, to = Point{Line: top}, Point{Line: top + 1, Column: 1}
+	if got := wide.SelectedRange(from, to); got != "abcd世" {
+		t.Errorf("selected %q, want %q", got, "abcd世")
+	}
+}
+
 func TestWordBoundsRespectWideCharactersAndWordClasses(t *testing.T) {
 	screen := New(24, 2, 0)
 	screen.Write([]byte("go_name 世界 !!"))
@@ -55,6 +81,40 @@ func TestWordBoundsRespectWideCharactersAndWordClasses(t *testing.T) {
 		start, end := screen.WordBounds(test.at)
 		if start != test.start || end != test.end || screen.SelectedText(start, end) != test.want {
 			t.Errorf("at %+v bounds %+v..%+v text %q, want %+v..%+v %q", test.at, start, end, screen.SelectedText(start, end), test.start, test.end, test.want)
+		}
+	}
+}
+
+func TestWordRangeAcrossWrappedRowsInScrollback(t *testing.T) {
+	// A wide glyph wraps before the final column. The middle row ends
+	// on a wide tail; the first two rows have already scrolled out of view.
+	screen := New(5, 2, 10)
+	screen.Write([]byte("abcd世e界fg\r\nnext"))
+	for _, at := range []Point{{Line: 1, Column: 1}, {Line: 2, Column: 4}, {Line: 3}} {
+		from, to := screen.WordRange(at)
+		if got := screen.SelectedRange(from, to); got != "abcd世e界fg" {
+			t.Errorf("word at %+v = %q, want abcd世e界fg", at, got)
+		}
+	}
+	screen.Scroll(2)
+	from, to := screen.WordBounds(Position{Row: 1, Column: 4})
+	if got := screen.SelectedText(from, to); got != "abcd世e界" {
+		t.Errorf("visible word = %q, want abcd世e界", got)
+	}
+}
+
+func TestWordRangeStopsAtBlanksAtAWrap(t *testing.T) {
+	for _, input := range []string{"foo   NEXT", "foobarNEXT\x1b[1;4H\x1b[3X"} {
+		screen := New(6, 2, 0)
+		screen.Write([]byte(input))
+		for _, test := range []struct {
+			at   Point
+			want string
+		}{{Point{Line: 1}, "foo"}, {Point{Line: 2}, "NEXT"}} {
+			from, to := screen.WordRange(test.at)
+			if got := screen.SelectedRange(from, to); got != test.want {
+				t.Errorf("input %q, word at %+v = %q, want %q", input, test.at, got, test.want)
+			}
 		}
 	}
 }

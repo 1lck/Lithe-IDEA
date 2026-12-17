@@ -3,6 +3,7 @@ package term
 import (
 	"bytes"
 	"fmt"
+	stdimage "image"
 	"strconv"
 )
 
@@ -25,6 +26,7 @@ type kittyParams struct {
 	more         bool
 	quiet        int
 	delete       byte
+	cursor       int
 	present      uint32
 }
 
@@ -47,6 +49,7 @@ const (
 	kittyMore
 	kittyQuiet
 	kittyDelete
+	kittyCursor
 )
 
 type kittyTransfer struct {
@@ -64,15 +67,22 @@ func (t *Terminal) kittyGraphics(payload []byte) {
 		control, encoded = payload[1:separator], payload[separator+1:]
 	}
 	params, ok := parseKittyParams(control)
+	replyParams := params
+	if t.kitty != nil {
+		replyParams = t.kitty.params
+		if params.present&kittyQuiet != 0 {
+			replyParams.quiet = params.quiet
+		}
+	}
 	if !ok {
-		t.replyKitty(params, "EINVAL:invalid control data")
+		t.replyKitty(replyParams, "EINVAL:invalid control data")
 		t.kitty = nil
 		return
 	}
 	if t.kitty != nil {
 		transfer := t.kitty
 		if !kittyContinuationMatches(transfer.params, params) {
-			t.replyKitty(transfer.params, "EINVAL:conflicting continuation control")
+			t.replyKitty(replyParams, "EINVAL:conflicting continuation control")
 			t.kitty = nil
 			return
 		}
@@ -91,6 +101,7 @@ func (t *Terminal) kittyGraphics(payload []byte) {
 			var placement uint64
 			if placed {
 				placement, placed = t.reserveKittyPlacement(params, lineID, column)
+				t.kittyCursorAfter(params, 0, 0)
 			}
 			t.queueImageJob(&imageJob{wake: t.imageWake, apply: func(t *Terminal, _ imageResult) {
 				image := t.findKittyImage(params.imageID)
@@ -102,6 +113,7 @@ func (t *Terminal) kittyGraphics(payload []byte) {
 					return
 				}
 				if placed {
+					t.replaceKittyPlacement(placement, params.placementID, image)
 					t.attachImagePlacement(placement, image, nil)
 				}
 				t.replyKitty(params, "OK")
@@ -109,36 +121,45 @@ func (t *Terminal) kittyGraphics(payload []byte) {
 			return
 		}
 		if params.action == 'q' {
-			// The reply goes out with the earlier images so the answers stay in
-			// the order the commands arrived.
-			status := "EINVAL:unsupported format"
-			if params.format == 0 || params.format == 24 || params.format == 32 || params.format == 100 {
-				status = "OK"
+			// Capability probes pair a=q with a synchronous sentinel such as
+			// DA1 and stop reading once the sentinel arrives, so a=q must
+			// reply synchronously in stream order during Write; queueing it
+			// for ApplyImages would let the sentinel overtake the answer.
+			status := "OK"
+			switch {
+			case params.medium != 0 && params.medium != 'd':
+				status = "EINVAL:only direct transmission is accepted"
+			case params.compression != 0 && params.compression != 'z':
+				status = "EINVAL:unsupported compression"
+			case params.format != 0 && params.format != 24 && params.format != 32 && params.format != 100:
+				status = "EINVAL:unsupported format"
 			}
-			t.queueImageJob(&imageJob{wake: t.imageWake, apply: func(t *Terminal, _ imageResult) {
-				t.replyKitty(params, status)
-			}})
+			t.replyKitty(params, status)
 			return
 		}
 	}
 	if params.medium != 0 && params.medium != 'd' {
-		t.replyKitty(params, "EINVAL:only direct transmission is accepted")
+		t.replyKitty(replyParams, "EINVAL:only direct transmission is accepted")
+		t.kitty = nil
 		return
 	}
 	chunk, err := decodeBase64Image(encoded)
 	if err != nil {
-		t.replyKitty(params, "EINVAL:invalid base64")
+		t.replyKitty(replyParams, "EINVAL:invalid base64")
 		t.kitty = nil
 		return
 	}
 	if t.kitty != nil {
 		transfer := t.kitty
 		if len(transfer.data)+len(chunk) > maxImageBytes {
-			t.replyKitty(transfer.params, "EFBIG:image payload exceeds limit")
+			t.replyKitty(replyParams, "EFBIG:image payload exceeds limit")
 			t.kitty = nil
 			return
 		}
 		transfer.data = append(transfer.data, chunk...)
+		if params.present&kittyQuiet != 0 {
+			transfer.params.quiet = params.quiet
+		}
 		if params.more {
 			return
 		}
@@ -154,6 +175,12 @@ func (t *Terminal) kittyGraphics(payload []byte) {
 	placed := false
 	if anchored && params.action == 'T' {
 		placement, placed = t.reserveKittyPlacement(params, lineID, column)
+		if placed && (params.columns <= 0 || params.rows <= 0) && params.format == 100 && params.cursor != 1 {
+			// The size of an encoded picture is only known once it decodes;
+			// its header names it already.
+			params.width, params.height = encodedImageSize(chunk)
+		}
+		t.kittyCursorAfter(params, params.width, params.height)
 	}
 	transfer := params
 	job := &imageJob{wake: t.imageWake, size: len(chunk), decode: func() imageResult {
@@ -181,7 +208,7 @@ func (t *Terminal) kittyGraphics(payload []byte) {
 			t.replyKitty(transfer, result.status)
 			return
 		}
-		image := t.acceptImage(result.pixels, result.width, result.height, transfer.imageID)
+		image := t.acceptImage(result.pixels, result.width, result.height, transfer.imageID, false)
 		if image == nil {
 			if placed {
 				t.dropImagePlacement(placement)
@@ -246,7 +273,13 @@ func parseKittyParams(control []byte) (kittyParams, bool) {
 			}
 			params.delete = value[0]
 			params.present |= kittyDelete
-		case 'f', 's', 'v', 'i', 'p', 'c', 'r', 'X', 'Y', 'w', 'h', 'z', 'm', 'q':
+		case 'C':
+			if len(value) != 1 || value[0] < '0' || value[0] > '1' {
+				return params, false
+			}
+			params.cursor = int(value[0] - '0')
+			params.present |= kittyCursor
+		case 'f', 's', 'v', 'i', 'p', 'c', 'r', 'x', 'y', 'w', 'h', 'z', 'm', 'q':
 			n, valid := number()
 			if !valid || key != 'z' && n < 0 {
 				return params, false
@@ -273,10 +306,10 @@ func parseKittyParams(control []byte) (kittyParams, bool) {
 			case 'r':
 				params.rows = n
 				params.present |= kittyRows
-			case 'X':
+			case 'x':
 				params.sourceX = n
 				params.present |= kittySourceX
-			case 'Y':
+			case 'y':
 				params.sourceY = n
 				params.present |= kittySourceY
 			case 'w':
@@ -359,11 +392,56 @@ func decodeKittyPayload(data []byte, params kittyParams) ([]byte, int, int, erro
 	}
 }
 
+// kittyCursorAfter applies the command's cursor policy once the placement's
+// place is reserved: C=1 leaves the cursor, the default moves it after the
+// picture. A placement whose size needs the decoded pixels, such as a put by
+// image id without cells, cannot move it yet.
+func (t *Terminal) kittyCursorAfter(params kittyParams, sourceWidth, sourceHeight int) {
+	if params.cursor == 1 {
+		return
+	}
+	columns, rows, ok := t.imageCells(params.columns, params.rows, sourceWidth, sourceHeight)
+	if ok {
+		t.cursorAfterImage(columns, rows, sourceWidth, sourceHeight)
+	}
+}
+
+// encodedImageSize reads the pixel size a PNG, JPEG or GIF header names from
+// the head of its encoded bytes, without decoding the picture.
+func encodedImageSize(data []byte) (width, height int) {
+	config, _, err := stdimage.DecodeConfig(bytes.NewReader(data[:min(len(data), 64<<10)]))
+	if err != nil {
+		return 0, 0
+	}
+	return config.Width, config.Height
+}
+
 // reserveKittyPlacement records where a kitty image will go before its pixels
 // are ready; the source rectangle is clamped when the pixels arrive.
 func (t *Terminal) reserveKittyPlacement(params kittyParams, lineID uint64, column int) (uint64, bool) {
 	return t.reserveImagePlacement(lineID, column, params.sourceX, params.sourceY, params.sourceWidth, params.sourceHeight,
 		params.columns, params.rows, 0, 0, params.placementID, params.z)
+}
+
+// replaceKittyPlacement drops the placement that a put command supersedes.
+// Kitty identifies a placement by its image id and placement id, so a client
+// that resends both moves or resizes the placement instead of leaving a copy
+// at the old position; terminal multiplexers redraw scrolled rows this way. A
+// placement id of zero is not an identity, so placements without one stack.
+// The replacement runs before the new placement gets its pixels, so the
+// reservation being applied is never a candidate.
+func (t *Terminal) replaceKittyPlacement(id uint64, placementID uint32, image *storedImage) {
+	if t.images == nil || id == 0 || placementID == 0 || image == nil {
+		return
+	}
+	kept := t.images.placements[:0]
+	for _, placement := range t.images.placements {
+		if placement.ID != id && placement.Image == &image.image && placement.ProtocolID == placementID {
+			continue
+		}
+		kept = append(kept, placement)
+	}
+	t.images.retainPlacements(kept)
 }
 
 func (t *Terminal) deleteKitty(params kittyParams) {

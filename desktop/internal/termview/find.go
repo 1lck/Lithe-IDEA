@@ -14,6 +14,7 @@ const findLimit = 2000
 // the one selected.
 type findState struct {
 	query     string
+	options   term.SearchOptions
 	matches   []term.SearchMatch
 	current   int
 	truncated bool
@@ -23,20 +24,32 @@ type findState struct {
 // the match nearest the bottom, as a terminal's find starts from the newest
 // output. It returns the number of matches and the selected one's index, or -1.
 func (v *View) Find(query string) (count, current int) {
+	count, current, _ = v.FindWith(query, term.SearchOptions{})
+	return count, current
+}
+
+// FindWith searches with options. valid is false when a regular expression
+// cannot be compiled; the matches and selection are then cleared.
+func (v *View) FindWith(query string, options term.SearchOptions) (count, current int, valid bool) {
 	f := &v.find
-	f.query = query
-	f.matches, f.truncated = v.screen.Search(f.matches, query, findLimit)
+	f.query, f.options = query, options
+	if err := term.ValidateSearch(query, options); err != nil {
+		f.matches, f.truncated, f.current = f.matches[:0], false, -1
+		v.showMatch()
+		return 0, -1, false
+	}
+	f.matches, f.truncated = v.screen.SearchWith(f.matches, query, options, findLimit)
 	f.current = len(f.matches) - 1
 	v.showMatch()
-	return len(f.matches), f.current
+	return len(f.matches), f.current, true
 }
 
 // FindStep moves to the next (delta 1) or previous (delta -1) match, wrapping.
 func (v *View) FindStep(delta int) (count, current int) {
 	f := &v.find
-	if f.query != "" {
+	if f.query != "" && term.ValidateSearch(f.query, f.options) == nil {
 		// Output arrives while the bar is open; search again so the matches are current.
-		f.matches, f.truncated = v.screen.Search(f.matches, f.query, findLimit)
+		f.matches, f.truncated = v.screen.SearchWith(f.matches, f.query, f.options, findLimit)
 	}
 	if len(f.matches) == 0 {
 		f.current = -1
@@ -81,6 +94,54 @@ func linkModifier() gfx.Modifiers {
 		return gfx.ModifierMeta
 	}
 	return gfx.ModifierControl
+}
+
+// updateLinkHover follows the link under the pointer. A link is marked while
+// the terminal can open it and the pointer is not holding Shift, the selection
+// modifier. It reports whether the underline or pointer cursor changed.
+func (v *View) updateLinkHover(event gfx.PointerEvent, position term.Position) bool {
+	if event.Kind == gfx.PointerExit {
+		if v.hoverLinkValid {
+			v.hoverLinkValid, v.hoverLink = false, term.Link{}
+			return true
+		}
+		return false
+	}
+	if event.Kind != gfx.PointerMove {
+		return false
+	}
+	link, ok := term.Link{}, false
+	if v.cfg.OpenLink != nil && event.Modifiers&gfx.ModifierShift == 0 {
+		if line := v.screen.ViewLine(position.Row); line >= 0 {
+			link, ok = v.screen.LinksAt(term.BufferPosition{Line: line, Column: position.Column})
+			ok = ok && link.Target != ""
+		}
+	}
+	if !ok {
+		if v.hoverLinkValid {
+			v.hoverLinkValid, v.hoverLink = false, term.Link{}
+			return true
+		}
+		return false
+	}
+	if v.hoverLinkValid && v.hoverLink == link {
+		return false
+	}
+	v.hoverLink, v.hoverLinkValid = link, true
+	return true
+}
+
+// hoverCursor is the pointer cursor over the grid: a link under the pointer is
+// the hand, a program tracking the mouse keeps the default arrow, and text
+// elsewhere is the I-beam.
+func (v *View) hoverCursor() gfx.PointerCursor {
+	if v.hoverLinkValid {
+		return gfx.PointerCursorHand
+	}
+	if v.screen.Modes().Mouse != term.MouseOff {
+		return gfx.PointerCursorDefault
+	}
+	return gfx.PointerCursorText
 }
 
 // openLinkAt opens the link under a modified primary click and reports whether

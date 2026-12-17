@@ -263,6 +263,39 @@ func (selection *terminalSelection) selectRange(anchor, focus term.Point) {
 	selection.edge = selectionEdge{}
 }
 
+// selectionMatchKey identifies which selection, buffer and view produced the
+// cached highlight matches.
+type selectionMatchKey struct {
+	anchor, focus term.Point
+	block         bool
+	generation    uint64
+	viewOffset    int
+}
+
+// selectionMatches returns the matches of the completed selection in the
+// visible pane, cached until the selection, buffer or view changes.
+func (v *View) selectionMatches() []term.SearchMatch {
+	selection := v.selection
+	if !selection.selected || selection.dragging || v.find.query != "" {
+		return nil
+	}
+	key := selectionMatchKey{
+		anchor: selection.anchor, focus: selection.focus, block: selection.block,
+		generation: v.screen.BufferGeneration(), viewOffset: v.screen.ViewOffset(),
+	}
+	if key != v.selectionMatch {
+		var query string
+		if selection.block {
+			query = selection.text(v.screen)
+		} else {
+			query = v.screen.SelectedDisplayRange(selection.anchor, selection.focus)
+		}
+		v.selectedMatch = v.screen.SearchView(v.selectedMatch, query)
+		v.selectionMatch = key
+	}
+	return v.selectedMatch
+}
+
 // text is the selected text, wherever in the retained buffer it lies.
 func (selection terminalSelection) text(screen *term.Terminal) string {
 	if selection.block {
@@ -337,16 +370,24 @@ func (v *View) holdsPointer(event gfx.PointerEvent) bool {
 func (v *View) terminalPointer(event gfx.PointerEvent) gfx.EventResult {
 	selection := &v.selection
 	position := v.positionAt(event.X, event.Y)
+	adjusted := position
+	if row := v.screen.Row(adjusted.Row); adjusted.Column < len(row.Cells) &&
+		row.Cells[adjusted.Column].Attr&term.WideTail != 0 && adjusted.Column > 0 {
+		adjusted.Column--
+	}
+	hoverChanged := v.updateLinkHover(event, adjusted)
 	// The platform's link shortcut stays the terminal's even while a program
 	// tracks the mouse, the way Shift stays its selection gesture, so a
 	// multiplexer passes the shortcut through to the link instead of consuming
 	// the click.
-	if v.openLinkAt(event, position) {
-		return gfx.EventResult{Handled: true}
+	if v.openLinkAt(event, adjusted) {
+		return gfx.EventResult{Handled: true, Repaint: hoverChanged}
 	}
 	if result, handled := v.terminalMousePointer(event, position); handled {
+		result.Repaint = result.Repaint || hoverChanged
 		return result
 	}
+	position = adjusted
 	row := v.screen.Row(position.Row)
 	if position.Column < len(row.Cells) && row.Cells[position.Column].Attr&term.WideTail != 0 && position.Column > 0 {
 		position.Column--
@@ -395,7 +436,7 @@ func (v *View) terminalPointer(event gfx.PointerEvent) gfx.EventResult {
 		return gfx.EventResult{Handled: true, Repaint: selection.begin(v.screen.PointAt(position))}
 	case gfx.PointerMove:
 		if !selection.dragging || !event.Captured {
-			return gfx.EventResult{}
+			return gfx.EventResult{Repaint: hoverChanged}
 		}
 		changed := selection.extendUnit(v.screen, v.screen.PointAt(position))
 		v.armSelectionScroll(event, position.Column)
@@ -604,7 +645,7 @@ func terminalMouseModifiers(modifiers gfx.Modifiers) term.MouseModifiers {
 	if modifiers&gfx.ModifierShift != 0 {
 		result |= term.MouseModifierShift
 	}
-	if modifiers&gfx.ModifierMeta != 0 {
+	if modifiers&gfx.ModifierAlt != 0 {
 		result |= term.MouseModifierMeta
 	}
 	if modifiers&gfx.ModifierControl != 0 {
