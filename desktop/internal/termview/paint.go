@@ -85,7 +85,18 @@ func (v *View) paintGrid(canvas *gfx.Canvas, layout geometry) {
 	if v.selection.dragging && v.selection.edge.direction != 0 {
 		canvas.RequestFrameIn(selectionScrollInterval)
 	}
-	canvas.Clip(layout.area)
+	unwrapped := v.unwrapActive()
+	if unwrapped {
+		v.layoutUnwrapped(cols, rows)
+	} else {
+		v.unwrapped.fragments = v.unwrapped.fragments[:0]
+		v.unwrapped.limit, v.unwrapped.offset = 0, 0
+	}
+	clip := layout.area
+	if unwrapped {
+		clip.X, clip.Width = layout.left, float32(cols)*cellWidth
+	}
+	canvas.Clip(clip)
 	v.cache.begin()
 	selectionMatches := v.selectionMatches()
 	highlightMatches := selectionMatches
@@ -94,29 +105,49 @@ func (v *View) paintGrid(canvas *gfx.Canvas, layout geometry) {
 	}
 	matchBackground := withAlpha(pal.termFG, 0.25)
 	firstMatch := 0
+	offset := 0
+	count := rows
+	if unwrapped {
+		offset, count = v.unwrapped.offset, len(v.unwrapped.fragments)
+	}
+	rowAt := func(index int) wrapFragment {
+		if unwrapped {
+			return v.unwrapped.fragments[index]
+		}
+		return wrapFragment{source: index, y: index, width: cols}
+	}
+	visible := func(f wrapFragment) bool {
+		return !unwrapped || f.x < offset+cols && f.x+f.width > offset
+	}
 	// The first pass lays down every row's backgrounds, so no row's ground covers the text
 	// of the row above it that reaches into its cells.
-	for row := 0; row < rows; row++ {
+	for index := 0; index < count; index++ {
+		f := rowAt(index)
+		if !visible(f) {
+			continue
+		}
+		row := f.source
 		column := -1
 		if block && row == cursor.Y {
 			column = cursor.X
 		}
 		entry := v.cache.row(v.screen.Row(row), cols, column, coveredOn(covered, row == cursor.Y), pal, font.Ligatures, font.Weight)
-		y := layout.top + float32(row)*rowHeight
+		left := layout.left + float32(f.x-offset)*cellWidth
+		y := layout.top + float32(f.y)*rowHeight
 		for _, span := range entry.spans {
 			// Viva snaps each rectangle to the device pixel grid (Fill), the
 			// same edge the cell glyphs and runs are placed on. Rounding to a
 			// half point here first makes the two disagree at fractional scales.
-			from := layout.left + float32(span.from)*cellWidth
-			to := layout.left + float32(span.to)*cellWidth
+			from := left + float32(span.from)*cellWidth
+			to := left + float32(span.to)*cellWidth
 			canvas.Fill(gfx.Rect{X: from, Y: y, Width: to - from, Height: rowHeight}, span.color)
 		}
 		if v.hoverLinkValid {
 			lineNumber := v.screen.ViewLine(row)
 			if from, to, ok := matchSpan(term.SearchMatch{Start: v.hoverLink.Start, End: v.hoverLink.End}, lineNumber, cols); ok {
-				left := layout.left + float32(from)*cellWidth
-				right := layout.left + float32(to)*cellWidth
-				canvas.Fill(gfx.Rect{X: left, Y: y + rowHeight - 1, Width: right - left, Height: 1}, pal.termFG)
+				x1 := left + float32(from)*cellWidth
+				x2 := left + float32(to)*cellWidth
+				canvas.Fill(gfx.Rect{X: x1, Y: y + rowHeight - 1, Width: x2 - x1, Height: 1}, pal.termFG)
 			}
 		}
 		if len(highlightMatches) > 0 {
@@ -124,29 +155,35 @@ func (v *View) paintGrid(canvas *gfx.Canvas, layout geometry) {
 			for firstMatch < len(highlightMatches) && highlightMatches[firstMatch].End.Line < lineNumber {
 				firstMatch++
 			}
-			for index := firstMatch; index < len(highlightMatches) && highlightMatches[index].Start.Line <= lineNumber; index++ {
-				if from, to, ok := matchSpan(highlightMatches[index], lineNumber, cols); ok {
-					left := layout.left + float32(from)*cellWidth
-					right := layout.left + float32(to)*cellWidth
-					canvas.Fill(gfx.Rect{X: left, Y: y, Width: right - left, Height: rowHeight}, matchBackground)
+			for matchIndex := firstMatch; matchIndex < len(highlightMatches) && highlightMatches[matchIndex].Start.Line <= lineNumber; matchIndex++ {
+				if from, to, ok := matchSpan(highlightMatches[matchIndex], lineNumber, cols); ok {
+					x1 := left + float32(from)*cellWidth
+					x2 := left + float32(to)*cellWidth
+					canvas.Fill(gfx.Rect{X: x1, Y: y, Width: x2 - x1, Height: rowHeight}, matchBackground)
 				}
 			}
 		}
 	}
 	// The second pass paints the selection over the backgrounds and each row's text over
 	// the selection.
-	for row := 0; row < rows; row++ {
+	for index := 0; index < count; index++ {
+		f := rowAt(index)
+		if !visible(f) {
+			continue
+		}
+		row := f.source
 		column := -1
 		if block && row == cursor.Y {
 			column = cursor.X
 		}
 		line := v.screen.Row(row)
 		entry := v.cache.row(line, cols, column, coveredOn(covered, row == cursor.Y), pal, font.Ligatures, font.Weight)
-		y := layout.top + float32(row)*rowHeight
+		left := layout.left + float32(f.x-offset)*cellWidth
+		y := layout.top + float32(f.y)*rowHeight
 		if from, to, selected := v.selection.span(v.screen.LineNumber(row), line, cols); selected {
-			left := layout.left + float32(from)*cellWidth
-			right := layout.left + float32(to)*cellWidth
-			canvas.Fill(gfx.Rect{X: left, Y: y, Width: right - left, Height: rowHeight}, pal.selection)
+			x1 := left + float32(from)*cellWidth
+			x2 := left + float32(to)*cellWidth
+			canvas.Fill(gfx.Rect{X: x1, Y: y, Width: x2 - x1, Height: rowHeight}, pal.selection)
 		}
 		if len(entry.runs) > 0 {
 			last := entry.runs[len(entry.runs)-1]
@@ -159,15 +196,25 @@ func (v *View) paintGrid(canvas *gfx.Canvas, layout geometry) {
 			if line.ID != 0 {
 				identity = gfx.TextIdentity{Owner: v.owner, Item: line.ID}
 			}
-			canvas.LabelRunsWithIdentity(identity, entry.text, gfx.Rect{X: layout.left, Y: y + inset, Width: rowWidth, Height: glyphHeight}, style, cellWidth, entry.runs)
+			canvas.LabelRunsWithIdentity(identity, entry.text, gfx.Rect{X: left, Y: y + inset, Width: rowWidth, Height: glyphHeight}, style, cellWidth, entry.runs)
 		}
 	}
 	v.cache.end(rows)
 
+	cursorLeft, cursorTop := layout.left, layout.top
+	if unwrapped {
+		if f, ok := v.fragmentForRow(cursor.Y); ok {
+			cursorLeft = layout.left + float32(f.x-offset)*cellWidth
+			cursorTop = layout.top + float32(f.y)*rowHeight
+		}
+	} else {
+		cursorLeft = layout.left
+		cursorTop = layout.top + float32(cursor.Y)*rowHeight
+	}
 	if cursor.Visible && cursor.Y < rows {
 		cursorColor := pal.cursor
-		x := layout.left + float32(cursor.X)*cellWidth
-		y := layout.top + float32(cursor.Y)*rowHeight
+		x := cursorLeft + float32(cursor.X)*cellWidth
+		y := cursorTop
 		switch {
 		case !blinkOn:
 			// The dark half of a blink.
@@ -192,8 +239,8 @@ func (v *View) paintGrid(canvas *gfx.Canvas, layout geometry) {
 	if covered != (cellSpan{}) {
 		// The composition itself is drawn by the input method; the terminal only clears the
 		// cells it will sit on.
-		x := layout.left + float32(covered.from)*cellWidth
-		y := layout.top + float32(cursor.Y)*rowHeight
+		x := cursorLeft + float32(covered.from)*cellWidth
+		y := cursorTop
 		canvas.Fill(gfx.Rect{X: x, Y: y, Width: float32(covered.to-covered.from) * cellWidth, Height: rowHeight}, pal.terminal)
 	}
 	canvas.Unclip()

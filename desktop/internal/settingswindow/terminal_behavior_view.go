@@ -27,6 +27,9 @@ type TerminalBehavior struct {
 	// CtrlVSendsToProgram keeps Control+V for the program on Windows and Linux instead of
 	// pasting; Control+Shift+V and Shift+Insert still paste. Open terminals change at once.
 	CtrlVSendsToProgram bool `json:"ctrlVSendsToProgram,omitempty"`
+	// DisableWordWrap keeps a long logical line on one horizontal row instead of wrapping it.
+	// Open terminals change at once.
+	DisableWordWrap bool `json:"disableWordWrap,omitempty"`
 }
 
 // optionAsMetaOffered is whether the page offers the Option switch: only macOS has an Option
@@ -41,6 +44,7 @@ func (w *window) behaviorCard() {
 	behavior := w.sess.values.TerminalBehavior
 	integration, clickMove, optionMeta := !behavior.DisableShellIntegration, !behavior.DisableClickMove, behavior.OptionAsMeta
 	ctrlV := !behavior.CtrlVSendsToProgram
+	wordWrap := !behavior.DisableWordWrap
 	w.card(i18n.Shared(language, "desktop.settings.terminal.behavior"), "", func() {
 		w.behaviorSwitch("shell-integration", &integration, i18n.Shared(language, "desktop.settings.terminal.shellIntegration"),
 			i18n.Shared(language, "desktop.settings.terminal.shellIntegrationHelp"), func() {
@@ -62,6 +66,10 @@ func (w *window) behaviorCard() {
 					behavior.CtrlVSendsToProgram = !ctrlV
 				})
 		}
+		w.behaviorSwitch("word-wrap", &wordWrap, i18n.Shared(language, "desktop.settings.terminal.wordWrap"),
+			i18n.Shared(language, "desktop.settings.terminal.wordWrapHelp"), func() {
+				behavior.DisableWordWrap = !wordWrap
+			})
 	})
 	w.setTerminalBehavior(behavior, false)
 }

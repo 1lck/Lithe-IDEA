@@ -1,6 +1,7 @@
 package termview
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/term"
@@ -37,6 +38,35 @@ func TestSelectionHighlightsMatchingText(t *testing.T) {
 	matches := view.selectionMatches()
 	if len(matches) != 2 {
 		t.Fatalf("selection matches = %d, want 2", len(matches))
+	}
+}
+
+func TestWordWrapOffLaysLongLineSideBySideAndScrollsHorizontally(t *testing.T) {
+	rig := newFontRig(t)
+	rig.view.SetOptions(Options{WordWrapOff: true})
+	output(rig.view, &rig.shell.fakeShell, strings.Repeat("a", 120))
+	rig.paint()
+	fragments := rig.view.unwrapped.fragments
+	if len(fragments) < 2 {
+		t.Fatalf("fragments = %d, want at least 2 for a 120-column line", len(fragments))
+	}
+	if fragments[1].y != fragments[0].y || fragments[1].x <= fragments[0].x {
+		t.Fatalf("wrapped rows were not placed side by side: %+v", fragments[:2])
+	}
+	if rig.view.unwrapped.limit <= 0 {
+		t.Fatal("a line wider than the grid has no horizontal scroll range")
+	}
+	before := rig.view.unwrapped.offset
+	rig.view.Scroll(gfx.ScrollEvent{
+		Target: rig.view.cfg.HitID, DeltaX: -rig.view.cellW * 3, Precise: true,
+	})
+	if rig.view.unwrapped.offset >= before {
+		t.Fatalf("horizontal scroll offset = %d, want < %d", rig.view.unwrapped.offset, before)
+	}
+	rig.view.SetOptions(Options{})
+	rig.paint()
+	if rig.view.unwrapped.limit != 0 || rig.view.unwrapped.offset != 0 {
+		t.Fatalf("word wrap on left horizontal state: limit=%d offset=%d", rig.view.unwrapped.limit, rig.view.unwrapped.offset)
 	}
 }
 

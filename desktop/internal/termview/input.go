@@ -366,6 +366,22 @@ func (v *View) Scroll(event gfx.ScrollEvent) (gfx.EventResult, bool) {
 	if modes.AltScreen && (modes.Mouse != term.MouseOff || !modes.AlternateScroll) {
 		return handled, true
 	}
+	if v.unwrapActive() && v.unwrapped.limit > 0 && v.cellW > 0 {
+		dx := event.StepX(v.cellW)
+		if dx == 0 && event.Modifiers&gfx.ModifierShift != 0 {
+			dx = event.StepY(v.cellW)
+		}
+		if dx != 0 {
+			v.wheelX += dx / v.cellW
+			steps := int(v.wheelX)
+			v.wheelX -= float32(steps)
+			if steps != 0 {
+				v.unwrapped.offset = max(0, min(v.unwrapped.limit, v.unwrapped.offset+steps))
+				return gfx.EventResult{Handled: true, Repaint: true}, true
+			}
+			return handled, true
+		}
+	}
 	// A small wheel step is not worth a line, so the distance is kept until it adds up to one.
 	v.wheelY += event.StepY(v.rowH) / v.rowH
 	lines := int(v.wheelY)

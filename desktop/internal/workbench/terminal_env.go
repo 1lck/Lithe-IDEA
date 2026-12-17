@@ -85,6 +85,7 @@ func (a *App) terminalOptions() termview.Options {
 		NoClickMove:         behavior.DisableClickMove,
 		OptionAsMeta:        behavior.OptionAsMeta,
 		CtrlVSendsToProgram: behavior.CtrlVSendsToProgram,
+		WordWrapOff:         behavior.DisableWordWrap,
 	}
 }
 

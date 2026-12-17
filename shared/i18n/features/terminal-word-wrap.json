@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.settings.terminal.wordWrap",
+      "description": "Terminal settings page, behavior: wrap long terminal lines",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.settings.terminal.wordWrapHelp",
+      "description": "Terminal settings page, behavior: what turning off word wrap does",
+      "platforms": ["desktop"]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.settings.terminal.wordWrap": "Wrap long lines",
+      "desktop.settings.terminal.wordWrapHelp": "Soft-wrapped rows of one line share a row and scroll sideways instead of stacking vertically. Turn off to keep a long line on one row; hold Shift and scroll, or use horizontal scrolling, to move sideways. Full-screen programs keep their layout."
+    },
+    "zh-CN": {
+      "desktop.settings.terminal.wordWrap": "自动换行",
+      "desktop.settings.terminal.wordWrapHelp": "开启时一条长行按终端宽度折到下一行；关闭后同一逻辑行并排显示并支持水平滚动，可按住 Shift 滚轮或横向滚动查看。全屏程序保持原布局。"
+    }
+  }
+}

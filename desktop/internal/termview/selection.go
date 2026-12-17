@@ -670,8 +670,11 @@ func (v *View) positionAt(x, y float32) term.Position {
 	if v.rowH > 0 {
 		row = int(math.Floor(float64((y - v.layout.top) / v.rowH)))
 	}
-	return term.Position{
-		Row:    min(max(row, 0), min(v.layout.rows, rows)-1),
-		Column: min(max(column, 0), min(v.layout.cols, cols)-1),
+	column = min(max(column, 0), min(v.layout.cols, cols)-1)
+	row = min(max(row, 0), min(v.layout.rows, rows)-1)
+	if v.unwrapActive() {
+		v.layoutUnwrapped(cols, rows)
+		return v.unwrapped.position(column, row)
 	}
+	return term.Position{Row: row, Column: column}
 }

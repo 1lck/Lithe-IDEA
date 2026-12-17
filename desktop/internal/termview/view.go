@@ -307,6 +307,7 @@ type View struct {
 	find           findState
 	hoverLink      term.Link
 	hoverLinkValid bool
+	unwrapped      unwrappedState
 	blink          cursorBlink
 	bar            barState
 

@@ -214,6 +214,12 @@ func (t *Terminal) wordRange(point Point, first, last uint64) (Point, Point) {
 	return start, end
 }
 
+// WrapWidth counts the cells before a soft break, excluding the spare cell
+// left when a double-width character only fits on the following row.
+func (t *Terminal) WrapWidth(before, after Row) int {
+	return t.wrapEnd(before, after) + 1
+}
+
 // wrapEnd is the last column of a soft-wrapped row that holds text: the row is
 // read on with after, the row below it. A wide character that did not fit left
 // the last cell unwritten, and that one cell is not text, so it goes. Other
