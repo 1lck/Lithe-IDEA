@@ -128,6 +128,9 @@ func (a *App) executeDebugThread(p *project, threadID int64) {
 	if !enabled {
 		return
 	}
+	if command == "continue" && threadID == d.selectedThread {
+		d.revealSeq++
+	}
 	session := d.activeSession()
 	operationID := fmt.Sprintf("%s-%s-thread-%d", session.id, command, threadID)
 	a.background(p, debugOperationTimeout, func(ctx context.Context) func(*App) {

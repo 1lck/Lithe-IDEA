@@ -4,7 +4,6 @@ import (
 	"slices"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/winpath"
 )
 
 // The debugger in the editor's gutter, as the earlier client's editor showed it: a file's line
@@ -81,16 +80,8 @@ func debugExecutionLine(p *project, path string) int {
 	if d.state != "paused" || len(d.frames) == 0 {
 		return -1
 	}
-	index := d.vars.frame
-	if index < 0 || index >= len(d.frames) {
-		index = 0
-	}
-	framePath, line, _, ok := debugFrameLocation(p, d.frames[index])
-	if !ok {
+	if !p.debugPathMatches(d.executionPath, path) && !p.debugPathMatches(d.executionAlias, path) {
 		return -1
 	}
-	if framePath != path && !winpath.Equal(framePath, path) {
-		return -1
-	}
-	return line
+	return int(d.selectedStackFrame().Line - 1)
 }

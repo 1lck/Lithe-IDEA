@@ -95,6 +95,8 @@ type debugState struct {
 	canonicalRoot        string
 	canonicalRootPending bool
 	canonicalRootDone    bool
+	// Only the latest stop can still need navigation when the root lookup completes.
+	revealAfterRoot func()
 	// debugSessionView is what the window shows for the current session.
 	debugSessionView
 }
@@ -109,6 +111,8 @@ type debugSessionView struct {
 	console   *debugConsole
 	exception *core.DebugExceptionInfo
 	frames    []core.DebugStackFrame
+	// The selected frame's normalized paths are computed on selection, not during gutter paint.
+	executionPath, executionAlias string
 	// hideFiltered collapses the frames the session's stepping filters match into one
 	// row per run; framesExpanded shows them again until the next stack arrives.
 	hideFiltered   bool
@@ -765,6 +769,10 @@ func (a *App) executeDebugWithGranularity(p *project, command, granularity strin
 	}
 	session := p.debug.activeSession()
 	thread := p.debug.pausedThread
+	if command != "pause" {
+		// Do not wait for a possibly slow adapter to acknowledge a resume or step.
+		p.debug.revealSeq++
+	}
 	a.background(p, debugOperationTimeout, func(ctx context.Context) func(*App) {
 		session.operationMu.Lock()
 		defer session.operationMu.Unlock()

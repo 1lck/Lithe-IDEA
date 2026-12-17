@@ -433,6 +433,13 @@ func TestDebugRapidStepDiscardsStaleFileOpen(t *testing.T) {
 // TestDebugRevealAndGutterNormalizePathAndSymlinkAlias checks uncleaned paths and symlinked
 // workspace roots (such as macOS /var -> /private/var) reuse the existing tab and highlight the line.
 func TestDebugRevealAndGutterNormalizePathAndSymlinkAlias(t *testing.T) {
+	for _, opened := range []string{"alias", "canonical"} {
+		t.Run(opened, func(t *testing.T) { checkDebugAlias(t, opened) })
+	}
+}
+
+func checkDebugAlias(t *testing.T, opened string) {
+	t.Helper()
 	base := t.TempDir()
 	realDir := filepath.Join(base, "real")
 	linkDir := filepath.Join(base, "link")
@@ -450,25 +457,31 @@ func TestDebugRevealAndGutterNormalizePathAndSymlinkAlias(t *testing.T) {
 	h.open(linkDir)
 	p := h.app.project
 
-	linkFile := filepath.Join(linkDir, "pkg", "mod.py")
-	h.app.openFileAtPosition(p, linkFile, 0, 0)
-	h.settle()
-	h.app.post(func(a *App) { a.ensureDebugCanonicalRoot(p) })
-	awaitStateWithin(t, h, 10*time.Second, "canonical root alias resolved", func() bool {
-		return p.debug.canonicalRoot != ""
-	})
-
 	realResolved, err := filepath.EvalSymlinks(realDir)
 	if err != nil {
 		t.Fatal(err)
 	}
+	openRoot, adapterRoot := linkDir, realResolved
+	if opened == "canonical" {
+		openRoot, adapterRoot = realResolved, linkDir
+	}
+	openFile := filepath.Join(openRoot, "pkg", "mod.py")
+	h.app.openFileAtPosition(p, openFile, 0, 0)
+	h.settle()
+	if opened == "alias" {
+		h.app.post(func(a *App) { a.ensureDebugCanonicalRoot(p) })
+		awaitStateWithin(t, h, 10*time.Second, "canonical root alias resolved", func() bool {
+			return p.debug.canonicalRoot != ""
+		})
+	}
+
 	session := &debugSession{id: "alias", generation: 1}
 	p.debug.addSession(session)
 	p.debug.generation = 1
 	defer p.debug.removeSession(session)
 
-	// Adapter reports canonical path with an uncleaned segment.
-	adapterPath := filepath.Join(realResolved, "pkg", "..", "pkg", "mod.py")
+	// Preserve the uncleaned segment; filepath.Join would remove it.
+	adapterPath := adapterRoot + filepath.FromSlash("/pkg/../pkg/mod.py")
 	h.app.post(func(a *App) {
 		a.applyDebugUpdate(p, session, core.DebugUpdate{
 			State: "paused",
@@ -485,17 +498,24 @@ func TestDebugRevealAndGutterNormalizePathAndSymlinkAlias(t *testing.T) {
 	})
 	h.settle()
 
+	awaitStateWithin(t, h, 10*time.Second, "first stop and canonical lookup complete", func() bool {
+		return p.debug.canonicalRootDone && len(p.docs.opening) == 0
+	})
+	h.settle()
 	if len(p.docs.list) != 1 {
 		t.Fatalf("open docs = %d, want 1 (canonical alias must not open duplicate tab)", len(p.docs.list))
 	}
-	d := p.docs.byPath(linkFile)
+	d := p.docs.byPath(openFile)
 	if d == nil {
-		t.Fatalf("missing document for %s", linkFile)
+		t.Fatalf("missing document for %s", openFile)
 	}
 	if line, col := d.view.CaretUTF16(); line != 1 || col != 4 {
 		t.Fatalf("caret = (%d,%d), want (1,4)", line, col)
 	}
 	if d.debugGutter.execution != 1 {
 		t.Fatalf("execution line = %d, want 1", d.debugGutter.execution)
+	}
+	if allocs := testing.AllocsPerRun(100, func() { debugExecutionLine(p, d.path) }); allocs != 0 {
+		t.Fatalf("execution-line paint allocated %v times per call", allocs)
 	}
 }

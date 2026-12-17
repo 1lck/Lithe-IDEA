@@ -326,6 +326,10 @@ type documentOpenOptions struct {
 // A single tree click previews a file while the row keeps Copy/Delete and arrow
 // keys. Enter, double-click and other open actions still give the editor focus.
 func (a *App) openFileWithTreeFocus(p *project, path string, treeFocus gfx.ID) {
+	// Explicit navigation wins over any pending debugger follow, even before this read finishes.
+	if path != "" {
+		p.debug.revealSeq++
+	}
 	a.openFileWithOptions(p, path, treeFocus, documentOpenOptions{})
 }
 
@@ -581,8 +585,7 @@ func (a *App) openFileAtPosition(p *project, path string, line, column int) {
 	path = filepath.Clean(path)
 	a.recordNavigationJump(p, path, line, column)
 	if d := p.docs.byPath(path); d != nil {
-		a.selectDocument(p, d.id)
-		d.view.GoToNavigation(line, column, false)
+		a.selectDocumentAtPosition(p, d, path, line, column)
 		return
 	}
 	if p.docs.locations == nil {
@@ -590,6 +593,16 @@ func (a *App) openFileAtPosition(p *project, path string, line, column int) {
 	}
 	p.docs.locations[path] = documentLocation{line: line + 1, column: column, columnSet: true}
 	a.openFile(p, path)
+}
+
+// selectDocumentAtPosition remembers the spelling already matched by byPath (including
+// Windows 8.3 names), so the debugger need not repeat that lookup on each paint.
+func (a *App) selectDocumentAtPosition(p *project, d *document, path string, line, column int) {
+	if path != d.path && (path == p.debug.executionPath || path == p.debug.executionAlias) {
+		p.debug.executionAlias = d.path
+	}
+	a.selectDocument(p, d.id)
+	d.view.GoToNavigation(line, column, false)
 }
 
 // openFileAtPositionInRightSplit opens path at a zero-based LSP line and UTF-16 column in
@@ -941,6 +954,7 @@ func (a *App) selectDocument(p *project, id int) {
 	if g.Selected != member && !a.reduceTerminals(p, p.terms.bench, core.ActivateEditor(g.ID, member)) {
 		return
 	}
+	p.debug.revealSeq++
 	p.docs.group = g.ID
 	a.focusDocument(id)
 	p.touchDocument(id)
