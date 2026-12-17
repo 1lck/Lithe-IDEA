@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -199,5 +200,21 @@ func TestIssueReadCancellationAndIsolation(t *testing.T) {
 	h.await("second account", func() bool { return fresh.issue.page == 1 })
 	if fresh == tab || fresh.replyField.Text() != "" {
 		t.Fatal("old account draft restored")
+	}
+}
+
+func TestIssueDetailShowsInboxLabels(t *testing.T) {
+	h, client := newPullRequestHarness(t)
+	client.respond = func(_ context.Context, req core.GitHubRequest) (json.RawMessage, error) {
+		return issueFixtureResponse(req)
+	}
+	a, p := h.app, h.app.project
+	row := fixtureIssueRow(*a.pullRequests.repo, 7)
+	row.Labels = []string{"needs-triage", "help wanted"}
+	a.openIssueTab(p, p.root, row)
+	tab := p.pullRequestTabs.list[1]
+	h.await("issue detail with labels", func() bool { return tab.issue != nil && tab.issue.page == 1 })
+	if !slices.Equal(tab.issue.detail.Labels, row.Labels) || !h.shows("needs-triage") || !h.shows("help wanted") {
+		t.Fatalf("issue detail must keep the row labels: %v", tab.issue.detail.Labels)
 	}
 }

@@ -66,6 +66,18 @@ func (a *App) drawIssueDetail(p *project, tab *pullRequestTab) {
 				}
 			})
 		}
+		if len(d.Labels) > 0 {
+			ui.Part("labels")
+			ui.Flow().FillWidth().Gap(6).LineGap(6).Children(func() {
+				for i, label := range d.Labels {
+					if label == "" {
+						continue
+					}
+					ui.KeyInt(i)
+					a.githubLabelChip(label)
+				}
+			})
+		}
 		if tab.detailErr != "" {
 			ui.Paragraph(tab.detailErr, 3).Color(a.theme.Danger)
 		}

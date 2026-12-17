@@ -124,3 +124,35 @@ func TestGitHubPageUnavailableStartingAndValidatingStates(t *testing.T) {
 		}
 	}
 }
+
+func TestGitHubPageInboxColorCard(t *testing.T) {
+	var set, reset string
+	colors := &GitHubInboxColors{
+		Snapshot: func() []GitHubStatusColor {
+			return []GitHubStatusColor{
+				{Status: "reReviewRequested", DefaultHex: "#e8710a"},
+				{Status: "open", DefaultHex: "#2e9e4f"},
+			}
+		},
+		Set:   func(status, hex string) { set = status + "=" + hex },
+		Reset: func() { reset = "reset" },
+	}
+	w := newWindow(NewController(Options{
+		Text: func() *i18n.Messages { return i18n.For(i18n.English) }, Language: func() i18n.Language { return i18n.English },
+		GitHub: &GitHubAccount{Snapshot: func() GitHubState { return GitHubState{Available: true} }, InboxColors: colors},
+	}), Values{Language: "en-US", Theme: "dark"})
+	w.sess.page = pageGitHub
+	d := openWindow(t, w)
+	text := func(key string) string { return i18n.Shared(i18n.English, key) }
+	if !d.text(text("desktop.github.inbox.colorsTitle")) || !d.text(text("desktop.github.inbox.statusOpen")) {
+		t.Fatal("GitHub page omitted the inbox status colors card")
+	}
+	d.clickHit(d.contentHit(text("desktop.github.inbox.color.orange")))
+	if set != "reReviewRequested=#e8710a" {
+		t.Fatalf("set = %q", set)
+	}
+	d.clickHit(d.contentHit(text("desktop.github.inbox.colorsReset")))
+	if reset != "reset" {
+		t.Fatalf("reset = %q", reset)
+	}
+}

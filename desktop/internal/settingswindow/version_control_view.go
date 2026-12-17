@@ -101,5 +101,6 @@ func (w *window) gitHubPage() {
 			account = &GitHubAccount{}
 		}
 		w.gitHubCard(w.marketLanguage(), account)
+		w.gitHubInboxColorsCard(w.marketLanguage(), account.InboxColors)
 	})
 }

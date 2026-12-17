@@ -82,7 +82,23 @@ func TestVisualGitExecutionAndGitHubSettings(t *testing.T) {
 				w := newWindow(NewController(Options{
 					Text: func() *i18n.Messages { return i18n.For(language) }, Language: func() i18n.Language { return language }, SystemLanguage: language,
 					SystemDark: func() bool { return look.theme == "dark" }, GitExecution: visualGitExecutionSource{},
-					GitHub: &GitHubAccount{Snapshot: func() GitHubState { return scene.account }, SignIn: func() {}, SignOut: func() {}, Cancel: func() {}}, OpenURL: func(string) {},
+					GitHub: &GitHubAccount{
+						Snapshot: func() GitHubState { return scene.account }, SignIn: func() {}, SignOut: func() {}, Cancel: func() {},
+						InboxColors: &GitHubInboxColors{
+							Snapshot: func() []GitHubStatusColor {
+								return []GitHubStatusColor{
+									{Status: "reviewRequested", DefaultHex: "#e5484d"},
+									{Status: "reReviewRequested", DefaultHex: "#e8710a"},
+									{Status: "waitingForAuthor", DefaultHex: "#c99a00"},
+									{Status: "updatedSinceReview", DefaultHex: "#8b5cf6"},
+									{Status: "reviewed", DefaultHex: "#3574f0"},
+									{Status: "draft", DefaultHex: "#7a7f8a"},
+									{Status: "open", DefaultHex: "#2e9e4f"},
+								}
+							},
+							Set: func(string, string) {}, Reset: func() {},
+						},
+					}, OpenURL: func(string) {},
 				}), Values{Language: language.Code(), Theme: look.theme})
 				w.sess.page, w.sess.open[pageVersionControl], w.sess.open[pageAppearance] = scene.page, true, false
 				config := w.config()

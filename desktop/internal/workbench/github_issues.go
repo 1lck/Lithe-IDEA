@@ -25,6 +25,8 @@ type githubIssue struct {
 	CreatedAt     string         `json:"createdAt"`
 	UpdatedAt     string         `json:"updatedAt"`
 	CommentsCount int            `json:"commentsCount"`
+	// Labels come from the inbox row; the getIssue response does not carry them yet.
+	Labels []string `json:"labels"`
 }
 
 type githubIssueTab struct {
@@ -78,7 +80,7 @@ func (a *App) openIssueTab(p *project, root string, row githubInboxRow) bool {
 	if _, ok := a.placeEditorMember(p, pullRequestMember(id)); !ok {
 		return false
 	}
-	issue := &githubIssueTab{session: session, detail: githubIssue{Number: row.Number, Title: row.Title, URL: row.URL}}
+	issue := &githubIssueTab{session: session, detail: githubIssue{Number: row.Number, Title: row.Title, URL: row.URL, Labels: slices.Clone(row.Labels)}}
 	tab := &pullRequestTab{id: id, open: true, root: root, repo: &row.repo, selected: row.Number, issue: issue, replyMarkdown: pullRequestMarkdownDraft{editing: true}}
 	set.next, set.list = id, append(set.list, tab)
 	a.selectPullRequestEditorTab(p, id)
@@ -145,6 +147,10 @@ func (a *App) loadIssuePage(p *project, tab *pullRequestTab, page int) {
 				tab.closeMarkdown()
 				tab.comments, tab.commentTexts = nil, nil
 				tab.conversationList = ui.ListState{}
+				// getIssue does not return labels yet; keep the ones the inbox row brought.
+				if len(detail.Labels) == 0 {
+					detail.Labels = s.detail.Labels
+				}
 				s.detail = detail
 				tab.descriptionText = newPullRequestMarkdown(detail.Body)
 			}

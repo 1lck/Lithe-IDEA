@@ -1,6 +1,8 @@
 package settingswindow
 
 import (
+	"strings"
+
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/gfx"
@@ -16,6 +18,21 @@ type GitHubAccount struct {
 	SignIn  func()
 	Cancel  func()
 	SignOut func()
+	// InboxColors is the inbox status color preference; nil hides its card.
+	InboxColors *GitHubInboxColors
+}
+
+// GitHubStatusColor is one inbox status in the settings page's color list. Hex is the color
+// the user chose, empty for the default; DefaultHex is the color the inbox shows without one.
+type GitHubStatusColor struct {
+	Status, Hex, DefaultHex string
+}
+
+// GitHubInboxColors is the inbox status color preference the GitHub page shows and edits.
+type GitHubInboxColors struct {
+	Snapshot func() []GitHubStatusColor
+	Set      func(status, hex string)
+	Reset    func()
 }
 
 // GitHubState is what the card shows: whether this build can reach GitHub, whether an account is
@@ -145,4 +162,95 @@ func (w *window) copyGitHubCode(language i18n.Language, code string) {
 		w.reportEssentialsFailure("settings_github_copy", err)
 	}
 	w.inv.Invalidate()
+}
+
+// githubInboxColorOptions are the swatches the GitHub page offers for an inbox status.
+var githubInboxColorOptions = []struct{ key, hex string }{
+	{"blue", "#3574f0"},
+	{"green", "#2e9e4f"},
+	{"orange", "#e8710a"},
+	{"yellow", "#c99a00"},
+	{"red", "#e5484d"},
+	{"purple", "#8b5cf6"},
+	{"gray", "#7a7f8a"},
+}
+
+func githubInboxStatusLabel(language i18n.Language, status string) string {
+	switch status {
+	case "reviewRequested":
+		return i18n.Shared(language, "desktop.github.inbox.reviewRequested")
+	case "reReviewRequested":
+		return i18n.Shared(language, "desktop.github.inbox.reReviewRequested")
+	case "waitingForAuthor":
+		return i18n.Shared(language, "desktop.github.inbox.waitingForAuthor")
+	case "updatedSinceReview":
+		return i18n.Shared(language, "desktop.github.inbox.updatedSinceReview")
+	case "reviewed":
+		return i18n.Shared(language, "desktop.github.inbox.reviewed")
+	case "draft":
+		return i18n.Shared(language, "desktop.github.inbox.draft")
+	case "open":
+		return i18n.Shared(language, "desktop.github.inbox.statusOpen")
+	}
+	return i18n.Shared(language, "desktop.github.inbox.unknown")
+}
+
+func githubInboxColorLabel(language i18n.Language, key string) string {
+	switch key {
+	case "blue":
+		return i18n.Shared(language, "desktop.github.inbox.color.blue")
+	case "green":
+		return i18n.Shared(language, "desktop.github.inbox.color.green")
+	case "orange":
+		return i18n.Shared(language, "desktop.github.inbox.color.orange")
+	case "yellow":
+		return i18n.Shared(language, "desktop.github.inbox.color.yellow")
+	case "red":
+		return i18n.Shared(language, "desktop.github.inbox.color.red")
+	case "purple":
+		return i18n.Shared(language, "desktop.github.inbox.color.purple")
+	}
+	return i18n.Shared(language, "desktop.github.inbox.color.gray")
+}
+
+// gitHubInboxColorsCard declares the inbox status colors card: one row per status with the
+// swatches to pick its color, and a reset action back to the defaults.
+func (w *window) gitHubInboxColorsCard(language i18n.Language, colors *GitHubInboxColors) {
+	if colors == nil || colors.Snapshot == nil {
+		return
+	}
+	w.card(i18n.Shared(language, "desktop.github.inbox.colorsTitle"), i18n.Shared(language, "desktop.github.inbox.colorsHelp"), func() {
+		ui.Column().FillWidth().Gap(10).Children(func() {
+			for _, item := range colors.Snapshot() {
+				status, chosen := item.Status, item.Hex
+				if chosen == "" {
+					chosen = item.DefaultHex
+				}
+				ui.Row().FillWidth().Items(ui.Center).Gap(10).Children(func() {
+					ui.Text(githubInboxStatusLabel(language, status)).FontSize(w.theme.Metrics.FontSizeS).Weight(gfx.WeightMedium).Grow(1).MinWidth(0).Ellipsis()
+					ui.Row().Gap(6).Items(ui.Center).Shrink(0).Children(func() {
+						for _, sw := range githubInboxColorOptions {
+							hex := sw.hex
+							active := strings.EqualFold(chosen, hex)
+							swatch, _ := parseDirHexColor(hex, 1)
+							btn := ui.ButtonBase(githubInboxColorLabel(language, sw.key)).Size(18, 18).Radius(9).Background(swatch).Disabled(colors.Set == nil)
+							if active {
+								btn = btn.Stroke(2, w.pal.text)
+							}
+							if btn.Clicked() && colors.Set != nil {
+								ui.After(func() { colors.Set(status, hex) })
+							}
+						}
+					})
+				})
+			}
+			if colors.Reset != nil {
+				ui.Row().FillWidth().Children(func() {
+					if ui.Button(i18n.Shared(language, "desktop.github.inbox.colorsReset")).Outline().Clicked() {
+						ui.After(colors.Reset)
+					}
+				})
+			}
+		})
+	})
 }
