@@ -59,15 +59,7 @@ func (a *App) changeMenuItems(p *project, change core.GitChange) func(*ui.MenuIt
 		}
 		menu.Separator()
 		untracked := change.Untracked || change.Status == "??"
-		stage := stagesChange(change)
-		label := i18n.Shared(lang, "desktop.files.unstage")
-		switch {
-		case untracked:
-			label = i18n.Shared(lang, "vcs.commitFiles.addToVcs")
-		case stage:
-			label = i18n.Shared(lang, "desktop.files.stage")
-		}
-		if menu.Item(label).Disabled(p.commit.busy || !change.CanToggleStaging).Clicked() {
+		if menu.Item(a.changeStagingLabel(change)).Disabled(p.commit.busy || !change.CanToggleStaging).Clicked() {
 			ui.After(func() { a.stageChange(p, change) })
 		}
 		if untracked {
@@ -96,5 +88,17 @@ func (a *App) changeMenuItems(p *project, change core.GitChange) func(*ui.MenuIt
 			})
 		}
 		a.copyPathMenu(menu, full, true, "git.change")
+	}
+}
+
+func (a *App) changeStagingLabel(change core.GitChange) string {
+	lang := a.language()
+	switch {
+	case change.Untracked || change.Status == "??":
+		return i18n.Shared(lang, "vcs.commitFiles.addToVcs")
+	case stagesChange(change):
+		return i18n.Shared(lang, "desktop.files.stage")
+	default:
+		return i18n.Shared(lang, "desktop.files.unstage")
 	}
 }
