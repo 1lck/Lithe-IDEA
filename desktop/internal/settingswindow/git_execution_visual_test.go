@@ -90,8 +90,8 @@ func TestVisualGitExecutionAndGitHubSettings(t *testing.T) {
 									{Status: "reviewRequested", DefaultHex: "#e5484d"},
 									{Status: "reReviewRequested", DefaultHex: "#e8710a"},
 									{Status: "waitingForAuthor", DefaultHex: "#c99a00"},
-									{Status: "updatedSinceReview", DefaultHex: "#3574f0"},
-									{Status: "reviewed", DefaultHex: "#2e9e4f"},
+									{Status: "updatedSinceReview", DefaultHex: "#8b5cf6"},
+									{Status: "reviewed", DefaultHex: "#3574f0"},
 									{Status: "draft", DefaultHex: "#7a7f8a"},
 									{Status: "open", DefaultHex: "#2e9e4f"},
 								}

@@ -43,14 +43,14 @@ var githubInboxStatusKeys = []string{"reviewRequested", "reReviewRequested", "wa
 
 // githubInboxDefaultColors are the inbox status colors before the user picks their
 // own in Settings. They read apart at a glance: a review I owe is red, a re-review
-// orange, waiting for the author yellow, an update since my review blue, and a
-// reviewed, open or ready row green; a draft is neutral gray.
+// orange, waiting for the author yellow, an update since my review purple, a
+// reviewed row blue, and an open or ready row green; a draft is neutral gray.
 var githubInboxDefaultColors = map[string]string{
 	"reviewRequested":    "#e5484d",
 	"reReviewRequested":  "#e8710a",
 	"waitingForAuthor":   "#c99a00",
-	"updatedSinceReview": "#3574f0",
-	"reviewed":           "#2e9e4f",
+	"updatedSinceReview": "#8b5cf6",
+	"reviewed":           "#3574f0",
 	"draft":              "#7a7f8a",
 	"open":               "#2e9e4f",
 }
@@ -243,8 +243,9 @@ func (a *App) inboxMetadata(p *project, s *githubInboxState, item githubInboxRow
 		ui.Part("number")
 		handled = a.inboxNumberChip(p, item, size)
 		// Author and status chips keep the row's filter toggle; a selected chip takes the accent tint.
-		// The author chip shows the complete login and only shortens when the row truly cannot fit it.
-		link := func(field *string, value, label, text string, color, background gfx.Color, flexible bool) {
+		// Neither chip shrinks or ellipsizes: the author login always shows complete, and a row
+		// too narrow for every chip clips its trailing chip instead of shortening the login.
+		link := func(field *string, value, label, text string, color, background gfx.Color) {
 			id := ui.ID()
 			on := strings.EqualFold(*field, value)
 			if on {
@@ -253,14 +254,8 @@ func (a *App) inboxMetadata(p *project, s *githubInboxState, item githubInboxRow
 			button := ui.Row().Height(githubInboxChipHeight).Items(ui.Center).PadX(githubInboxChipPad).Radius(githubInboxChipHeight/2).
 				Background(background).Shrink(0).
 				HitWith(id, label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, Selected: on}).Tooltip(text)
-			if flexible {
-				button = button.Shrink(1).MinWidth(0)
-			}
 			button.Children(func() {
-				labelText := ui.Text(text).FontSize(size).Weight(gfx.WeightMedium).Color(color).Shrink(0)
-				if flexible {
-					labelText.Ellipsis().MinWidth(0).Shrink(1)
-				}
+				ui.Text(text).FontSize(size).Weight(gfx.WeightMedium).Color(color).Shrink(0)
 			})
 			if button.Clicked() {
 				*field = value
@@ -271,7 +266,7 @@ func (a *App) inboxMetadata(p *project, s *githubInboxState, item githubInboxRow
 		}
 		if login := item.Author.Login; login != "" {
 			ui.Part("author")
-			link(&f.author, login, "@"+login, "@"+login, a.colors.Subtle, a.colors.Hover, true)
+			link(&f.author, login, "@"+login, "@"+login, a.colors.Subtle, a.colors.Hover)
 		}
 		ui.Part("status")
 		text, color := githubInboxStatusText(lang, item.Kind, status), a.inboxStatusColor(status)
@@ -280,7 +275,7 @@ func (a *App) inboxMetadata(p *project, s *githubInboxState, item githubInboxRow
 			a.githubInboxChip(text, size, color, color.WithAlpha(0.14))
 			return
 		}
-		link(&f.review, status, githubInboxLabel(lang, status), text, color, color.WithAlpha(0.14), false)
+		link(&f.review, status, githubInboxLabel(lang, status), text, color, color.WithAlpha(0.14))
 	})
 	if handled {
 		return true
@@ -367,7 +362,9 @@ func (a *App) drawGitHubItems(p *project, s *githubInboxState, loading bool, fil
 	ui.List(&s.list, len(indices), func(row ui.ListRow) {
 		item := s.rows[indices[row.Index]]
 		filtered := false
-		row.Element.FillWidth().Height(54).Hover(ui.Look{}.Background(a.colors.Hover)).Children(func() {
+		// A shortened row title does not open Viva's automatic full-text tooltip; the row
+		// keeps only the tooltips its own chips declare.
+		row.Element.FillWidth().Height(54).Hover(ui.Look{}.Background(a.colors.Hover)).EllipsisTooltip(false).Children(func() {
 			ui.Column().Fill().Children(func() {
 				ui.Row().FillWidth().Grow(1).PadX(12).Gap(8).Items(ui.Center).Children(func() {
 					icon, iconColor := icons.CircleDot, a.colors.Success

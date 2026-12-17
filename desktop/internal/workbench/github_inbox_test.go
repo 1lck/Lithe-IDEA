@@ -532,19 +532,70 @@ func TestGitHubInboxRowChips(t *testing.T) {
 	}
 }
 
+// A long author login stays complete in a narrow inbox row: the row clips its
+// trailing status chip instead of ellipsizing the author.
+func TestGitHubInboxNarrowRowKeepsAuthorComplete(t *testing.T) {
+	h, _ := newPullRequestHarness(t)
+	a := h.app
+	s := &a.pullRequests.inbox
+	s.open = true
+	longAuthor := "reviewer-with-very-long-handle"
+	title := "Reviewed change"
+	s.apply([]githubInboxResult{{repo: *a.pullRequests.repo, items: []githubapi.InboxItem{
+		{Kind: "pullRequest", Number: 2, Title: title, Author: githubapi.User{Login: longAuthor}, ReviewStatus: "reviewed"},
+	}}})
+	h.app.post(func(a *App) { a.layout.left = 190 })
+	a.invalidator.Invalidate()
+	h.settleChain()
+
+	row := h.pageHit("fixture/workspace " + title).Bounds
+	if row.Width > 220 {
+		t.Fatalf("row width = %.1f, want a narrow row", row.Width)
+	}
+	for _, label := range h.driver.Snapshot().Labels {
+		if label.Value == "@"+longAuthor && label.Bounds.X >= row.X && label.Bounds.X < row.X+row.Width &&
+			label.Bounds.Y >= row.Y && label.Bounds.Y < row.Y+row.Height {
+			return
+		}
+	}
+	t.Fatalf("narrow inbox row (width %.1f) must show the complete author login @%s", row.Width, longAuthor)
+}
+
+// A shortened inbox row title does not open Viva's automatic full-text tooltip on hover.
+func TestGitHubInboxRowSuppressesEllipsisTooltip(t *testing.T) {
+	h, _ := newPullRequestHarness(t)
+	a := h.app
+	s := &a.pullRequests.inbox
+	s.open = true
+	longTitle := "Investigate why repeated checkout requests under concurrency return HTTP 500 instead of reusing the idempotent order result"
+	s.apply([]githubInboxResult{{repo: *a.pullRequests.repo, items: []githubapi.InboxItem{
+		{Kind: "pullRequest", Number: 12, Title: longTitle, Author: githubapi.User{Login: "maya"}, ReviewStatus: "reviewed"},
+	}}})
+	a.invalidator.Invalidate()
+	h.settleChain()
+
+	row := h.pageHit("fixture/workspace " + longTitle).Bounds
+	titleRect := h.cutLabel(longTitle, func(r gfx.Rect) bool {
+		return r.X >= row.X && r.X < row.X+row.Width && r.Y >= row.Y && r.Y < row.Y+row.Height
+	})
+	if tip, _ := h.restForTip(titleRect); tip != "" {
+		t.Fatalf("truncated inbox row title showed tooltip %q, want none", tip)
+	}
+}
+
 func TestGitHubInboxStatusColor(t *testing.T) {
 	h, _ := newPullRequestHarness(t)
 	a := h.app
 	red, orange, yellow, blue := gfx.RGB24(0xE5484D), gfx.RGB24(0xE8710A), gfx.RGB24(0xC99A00), gfx.RGB24(0x3574F0)
-	green, gray := gfx.RGB24(0x2E9E4F), gfx.RGB24(0x7A7F8A)
+	green, gray, purple := gfx.RGB24(0x2E9E4F), gfx.RGB24(0x7A7F8A), gfx.RGB24(0x8B5CF6)
 	for status, want := range map[string]gfx.Color{
 		"draft":              gray,
-		"reviewed":           green,
+		"reviewed":           blue,
 		"":                   green,
 		"reviewRequested":    red,
 		"reReviewRequested":  orange,
 		"waitingForAuthor":   yellow,
-		"updatedSinceReview": blue,
+		"updatedSinceReview": purple,
 		"unknown":            a.colors.Subtle,
 	} {
 		if got := a.inboxStatusColor(status); got != want {
@@ -605,8 +656,8 @@ func TestGitHubInboxReviewColorsIndependentOfReadState(t *testing.T) {
 		}
 		a := &App{github: &githubAccount{}}
 		red, orange, yellow, blue := gfx.RGB24(0xE5484D), gfx.RGB24(0xE8710A), gfx.RGB24(0xC99A00), gfx.RGB24(0x3574F0)
-		green, gray := gfx.RGB24(0x2E9E4F), gfx.RGB24(0x7A7F8A)
-		for i, want := range []gfx.Color{red, orange, yellow, blue, green, green, gray, green, {}} {
+		green, gray, purple := gfx.RGB24(0x2E9E4F), gfx.RGB24(0x7A7F8A), gfx.RGB24(0x8B5CF6)
+		for i, want := range []gfx.Color{red, orange, yellow, purple, green, green, gray, blue, {}} {
 			if got := a.inboxStatusColor(s.rows[i].reviewStatus()); got != want {
 				t.Fatalf("row %d: got %v, want %v", i, got, want)
 			}
