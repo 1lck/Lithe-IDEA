@@ -91,6 +91,7 @@ func (v *View) paintGrid(canvas *gfx.Canvas, layout geometry) {
 	} else {
 		v.unwrapped.fragments = v.unwrapped.fragments[:0]
 		v.unwrapped.limit, v.unwrapped.offset = 0, 0
+		v.unwrapped.cols, v.unwrapped.rows = 0, 0
 	}
 	clip := layout.area
 	if unwrapped {
@@ -134,17 +135,25 @@ func (v *View) paintGrid(canvas *gfx.Canvas, layout geometry) {
 		entry := v.cache.row(v.screen.Row(row), cols, column, coveredOn(covered, row == cursor.Y), pal, font.Ligatures, font.Weight)
 		left := layout.left + float32(f.x-offset)*cellWidth
 		y := layout.top + float32(f.y)*rowHeight
+		// What one fragment of the row shows: a row that goes on below leaves the
+		// cell a wide character did not fit in to the fragment beside it, so a fill
+		// reaching past it would spill over that fragment's first cell.
+		width := f.width
 		for _, span := range entry.spans {
+			to := min(span.to, width)
+			if span.from >= to {
+				continue
+			}
 			// Viva snaps each rectangle to the device pixel grid (Fill), the
 			// same edge the cell glyphs and runs are placed on. Rounding to a
 			// half point here first makes the two disagree at fractional scales.
 			from := left + float32(span.from)*cellWidth
-			to := left + float32(span.to)*cellWidth
-			canvas.Fill(gfx.Rect{X: from, Y: y, Width: to - from, Height: rowHeight}, span.color)
+			right := left + float32(to)*cellWidth
+			canvas.Fill(gfx.Rect{X: from, Y: y, Width: right - from, Height: rowHeight}, span.color)
 		}
 		if v.hoverLinkValid {
 			lineNumber := v.screen.ViewLine(row)
-			if from, to, ok := matchSpan(term.SearchMatch{Start: v.hoverLink.Start, End: v.hoverLink.End}, lineNumber, cols); ok {
+			if from, to, ok := matchSpan(term.SearchMatch{Start: v.hoverLink.Start, End: v.hoverLink.End}, lineNumber, width); ok {
 				x1 := left + float32(from)*cellWidth
 				x2 := left + float32(to)*cellWidth
 				canvas.Fill(gfx.Rect{X: x1, Y: y + rowHeight - 1, Width: x2 - x1, Height: 1}, pal.termFG)
@@ -156,7 +165,7 @@ func (v *View) paintGrid(canvas *gfx.Canvas, layout geometry) {
 				firstMatch++
 			}
 			for matchIndex := firstMatch; matchIndex < len(highlightMatches) && highlightMatches[matchIndex].Start.Line <= lineNumber; matchIndex++ {
-				if from, to, ok := matchSpan(highlightMatches[matchIndex], lineNumber, cols); ok {
+				if from, to, ok := matchSpan(highlightMatches[matchIndex], lineNumber, width); ok {
 					x1 := left + float32(from)*cellWidth
 					x2 := left + float32(to)*cellWidth
 					canvas.Fill(gfx.Rect{X: x1, Y: y, Width: x2 - x1, Height: rowHeight}, matchBackground)
@@ -180,7 +189,7 @@ func (v *View) paintGrid(canvas *gfx.Canvas, layout geometry) {
 		entry := v.cache.row(line, cols, column, coveredOn(covered, row == cursor.Y), pal, font.Ligatures, font.Weight)
 		left := layout.left + float32(f.x-offset)*cellWidth
 		y := layout.top + float32(f.y)*rowHeight
-		if from, to, selected := v.selection.span(v.screen.LineNumber(row), line, cols); selected {
+		if from, to, selected := v.selection.span(v.screen.LineNumber(row), line, f.width); selected {
 			x1 := left + float32(from)*cellWidth
 			x2 := left + float32(to)*cellWidth
 			canvas.Fill(gfx.Rect{X: x1, Y: y, Width: x2 - x1, Height: rowHeight}, pal.selection)

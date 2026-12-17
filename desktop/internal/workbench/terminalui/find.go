@@ -29,6 +29,9 @@ type FindBar struct {
 	historyAt      int
 	count, current int
 	focus          bool
+	// refocus asks the next frame to put the keyboard back on the field after the
+	// pointer toggled one of the option boxes, which takes focus for itself.
+	refocus bool
 }
 
 // Show opens the bar with the keyboard on its field. A first open takes a selection of
@@ -48,9 +51,16 @@ func (f *FindBar) Show(query string) {
 	f.focus = true
 }
 
-// Hide drops the bar's keyboard focus while keeping its history and options
-// for the next open.
-func (f *FindBar) Hide() { f.focus = false }
+// Hide drops the bar's keyboard focus and the search results it shows while keeping
+// its history and options for the next open. The query it remembers is dropped with
+// them, so a next open searches again even when the field comes back with the same
+// text the view no longer holds any match for.
+func (f *FindBar) Hide() {
+	f.focus = false
+	f.query = ""
+	f.options = term.SearchOptions{}
+	f.count, f.current, f.valid = 0, 0, false
+}
 
 func (f *FindBar) remember(query string) {
 	if query == "" {
@@ -95,9 +105,9 @@ type FindStyle struct {
 func (f *FindBar) Draw(terminalID int, view *termview.View, words *i18n.TerminalMessages, style FindStyle, closeFind func()) {
 	ui.Part("term-find" + strconv.Itoa(terminalID))
 	id := ui.ID()
-	if f.focus {
+	if f.focus || f.refocus {
 		ui.Canvas().RequestFocus(id)
-		f.focus = false
+		f.focus, f.refocus = false, false
 	}
 	options := term.SearchOptions{MatchCase: f.matchCase, WholeWord: f.wholeWord, Regexp: f.regexp}
 	if query := f.field.Text(); query != f.query || options != f.options {
@@ -112,8 +122,11 @@ func (f *FindBar) Draw(terminalID int, view *termview.View, words *i18n.Terminal
 			}
 			switch event.Key {
 			case gfx.KeyEscape:
-				ui.After(closeFind)
-				return gfx.EventResult{Handled: true}
+				// A field's key handler runs while the page routes the key, outside
+				// its declaration: closing is a state change, as the editor's Find
+				// closes, and the Repaint asks for the frame that shows the bar gone.
+				closeFind()
+				return gfx.EventResult{Handled: true, Repaint: true}
 			case gfx.KeyUp:
 				f.historyStep(-1)
 				return gfx.EventResult{Handled: true}
@@ -156,10 +169,16 @@ func (f *FindBar) Draw(terminalID int, view *termview.View, words *i18n.Terminal
 	ui.Part("term-find-options" + strconv.Itoa(terminalID))
 	ui.Row().FillWidth().PadX(8).PadY(4).Items(ui.Center).Gap(18).Background(style.Panel).Children(func() {
 		ui.Part("case")
-		ui.Checkbox(&f.matchCase, i18n.Shared(style.Language, "desktop.editorFind.case"))
+		if ui.Checkbox(&f.matchCase, i18n.Shared(style.Language, "desktop.editorFind.case")).Changed() {
+			f.refocus = true
+		}
 		ui.Part("word")
-		ui.Checkbox(&f.wholeWord, i18n.Shared(style.Language, "desktop.editorFind.word"))
+		if ui.Checkbox(&f.wholeWord, i18n.Shared(style.Language, "desktop.editorFind.word")).Changed() {
+			f.refocus = true
+		}
 		ui.Part("regex")
-		ui.Checkbox(&f.regexp, i18n.Shared(style.Language, "desktop.editorFind.regex"))
+		if ui.Checkbox(&f.regexp, i18n.Shared(style.Language, "desktop.editorFind.regex")).Changed() {
+			f.refocus = true
+		}
 	})
 }

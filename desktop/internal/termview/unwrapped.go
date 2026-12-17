@@ -12,11 +12,13 @@ type wrapFragment struct {
 
 // unwrappedState is the horizontal layout of a terminal with word wrap off.
 // offset is how many cells the view is scrolled right; limit the greatest
-// offset that still has content.
+// offset that still has content. cols and rows are the grid the fragments were
+// laid out for, so a hit test can tell whether they still describe the screen.
 type unwrappedState struct {
 	offset, limit int
 	fragments     []wrapFragment
 	caret         term.Position
+	cols, rows    int
 }
 
 // unwrapActive reports whether the terminal is showing logical lines side by
@@ -31,33 +33,13 @@ func (v *View) unwrapActive() bool {
 // so typing stays visible.
 func (v *View) layoutUnwrapped(cols, rows int) {
 	u := &v.unwrapped
-	u.fragments = u.fragments[:0]
-	u.limit = 0
-	if !v.unwrapActive() || cols < 1 || rows < 1 {
+	u.limit = v.buildFragments(u, cols, rows)
+	u.cols, u.rows = cols, rows
+	if len(u.fragments) == 0 {
 		u.offset = 0
 		return
 	}
 	cursor := v.screen.Cursor()
-	x, y := 0, 0
-	for row := 0; row < rows; row++ {
-		line := v.screen.Row(row)
-		width := cols
-		if line.Wrapped && row+1 < rows {
-			next := v.screen.Row(row + 1)
-			width = max(1, min(cols, v.screen.WrapWidth(line, next)))
-		}
-		u.fragments = append(u.fragments, wrapFragment{source: row, x: x, y: y, width: width})
-		used := min(line.Used, cols)
-		if cursor.Visible && row == cursor.Y {
-			used = max(used, min(cursor.X+1, cols))
-		}
-		u.limit = max(u.limit, x+used-cols)
-		if line.Wrapped && row+1 < rows {
-			x += width
-		} else {
-			x, y = 0, y+1
-		}
-	}
 	caret := term.Position{Row: cursor.Y, Column: cursor.X}
 	if cursor.Visible && caret != u.caret {
 		u.caret = caret
@@ -74,6 +56,55 @@ func (v *View) layoutUnwrapped(cols, rows int) {
 		}
 	}
 	u.offset = max(0, min(u.offset, u.limit))
+}
+
+// buildFragments fills u's fragments with the rows of the current view laid out in
+// cols by rows, and returns the greatest offset that still has content. The
+// fragments are empty when word wrap is on or the grid has no cells. It reads the
+// screen and changes nothing else, so a hit test may call it without moving the
+// view sideways.
+func (v *View) buildFragments(u *unwrappedState, cols, rows int) int {
+	u.fragments = u.fragments[:0]
+	if !v.unwrapActive() || cols < 1 || rows < 1 {
+		return 0
+	}
+	cursor := v.screen.Cursor()
+	limit := 0
+	x, y := 0, 0
+	for row := 0; row < rows; row++ {
+		line := v.screen.Row(row)
+		width := cols
+		if line.Wrapped && row+1 < rows {
+			next := v.screen.Row(row + 1)
+			width = max(1, min(cols, v.screen.WrapWidth(line, next)))
+		}
+		u.fragments = append(u.fragments, wrapFragment{source: row, x: x, y: y, width: width})
+		used := min(line.Used, cols)
+		if cursor.Visible && row == cursor.Y {
+			used = max(used, min(cursor.X+1, cols))
+		}
+		limit = max(limit, x+used-cols)
+		if line.Wrapped && row+1 < rows {
+			x += width
+		} else {
+			x, y = 0, y+1
+		}
+	}
+	return limit
+}
+
+// unwrappedPosition maps a cell of the unwrapped display back to the screen. It
+// reads the fragments the last paint laid out when they describe this grid, and lays
+// them out into a copy of the state otherwise: a hit test is read-only, so moving
+// the pointer over the grid never scrolls the view sideways.
+func (v *View) unwrappedPosition(column, row, cols, rows int) term.Position {
+	u := &v.unwrapped
+	if u.cols == cols && u.rows == rows && len(u.fragments) > 0 {
+		return u.position(column, row)
+	}
+	scratch := unwrappedState{offset: u.offset}
+	v.buildFragments(&scratch, cols, rows)
+	return scratch.position(column, row)
 }
 
 // position maps a cell on the unwrapped grid back to its source terminal row

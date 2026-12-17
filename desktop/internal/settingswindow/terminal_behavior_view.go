@@ -36,6 +36,11 @@ type TerminalBehavior struct {
 // key that types characters. Tests set it to see the page of the other platforms.
 var optionAsMetaOffered = runtime.GOOS == "darwin"
 
+// ctrlVOffered is whether the page offers the Control+V switch: the plain Control chords
+// belong to the programs on Windows and Linux, while macOS pastes with Command. Tests set
+// it to see the page of the other platforms.
+var ctrlVOffered = runtime.GOOS != "darwin"
+
 // behaviorCard is the Terminal page's switches: the shell integration and the click that
 // moves the cursor, both on by default, and on macOS Option as the Meta key, off by default.
 // Each switch hands its change to the settings owner at once.
@@ -60,7 +65,7 @@ func (w *window) behaviorCard() {
 					behavior.OptionAsMeta = optionMeta
 				})
 		}
-		if runtime.GOOS != "darwin" {
+		if ctrlVOffered {
 			w.behaviorSwitch("ctrl-v", &ctrlV, i18n.Shared(language, "desktop.settings.terminal.ctrlVPaste"),
 				i18n.Shared(language, "desktop.settings.terminal.ctrlVPasteHelp"), func() {
 					behavior.CtrlVSendsToProgram = !ctrlV

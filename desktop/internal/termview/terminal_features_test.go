@@ -26,6 +26,11 @@ func TestFindWithOptions(t *testing.T) {
 	if count, _, _ := view.FindWith("alpha", term.SearchOptions{WholeWord: true}); count != 3 {
 		t.Fatalf("whole-word find = %d, want 3", count)
 	}
+	// A piece of a word is no whole word: the option has to reach the search, not just be
+	// remembered beside it.
+	if count, _, _ := view.FindWith("alp", term.SearchOptions{WholeWord: true}); count != 0 {
+		t.Fatalf("whole-word find of a word's prefix = %d, want 0", count)
+	}
 }
 
 func TestSelectionHighlightsMatchingText(t *testing.T) {
@@ -38,6 +43,43 @@ func TestSelectionHighlightsMatchingText(t *testing.T) {
 	matches := view.selectionMatches()
 	if len(matches) != 2 {
 		t.Fatalf("selection matches = %d, want 2", len(matches))
+	}
+}
+
+// The rows of one soft-wrapped line are one line still: a selection across the wrap
+// highlights its text like any other, although it covers two rows.
+func TestSelectionHighlightsTextAcrossASoftWrap(t *testing.T) {
+	view, shell := newOutputView(t, 10, 4)
+	output(view, shell, "needleXneedle")
+	view.selection.selectRange(
+		view.screen.PointAt(term.Position{Row: 0, Column: 0}),
+		view.screen.PointAt(term.Position{Row: 1, Column: 1}),
+	)
+	if matches := view.selectionMatches(); len(matches) != 1 {
+		t.Fatalf("selection across the wrap matched %d times, want 1", len(matches))
+	}
+}
+
+// A selection across a hard line break holds no match: a search finds its text within
+// one line. The highlight asks the buffer for the text of one logical line only, so a
+// drag across the whole pane reads rows past the break it stops at on no frame of the
+// scroll that redraws it.
+func TestSelectionAcrossAHardLineBreakHighlightsNothing(t *testing.T) {
+	view, shell := newOutputView(t, 40, 6)
+	output(view, shell, "first line\r\nsecond line\r\nthird line\r\n")
+	view.selection.selectRange(
+		view.screen.PointAt(term.Position{Row: 0, Column: 0}),
+		view.screen.PointAt(term.Position{Row: 2, Column: 10}),
+	)
+	if matches := view.selectionMatches(); len(matches) != 0 {
+		t.Fatalf("selection across lines matched %d times, want none", len(matches))
+	}
+	// The rectangle a block selection makes holds a line break too, whatever rows it spans.
+	view.selection.beginBlock(view.screen.PointAt(term.Position{Row: 0, Column: 0}))
+	view.selection.focus = view.screen.PointAt(term.Position{Row: 2, Column: 3})
+	view.selection.dragging, view.selection.selected = false, true
+	if matches := view.selectionMatches(); len(matches) != 0 {
+		t.Fatalf("block selection across lines matched %d times, want none", len(matches))
 	}
 }
 

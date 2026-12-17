@@ -8,14 +8,14 @@
     },
     {
       "id": "desktop.settings.terminal.wordWrapHelp",
-      "description": "Terminal settings page, behavior: what turning off word wrap does",
+      "description": "Terminal settings page, behavior: what the word wrap switch does",
       "platforms": ["desktop"]
     }
   ],
   "locales": {
     "en-US": {
       "desktop.settings.terminal.wordWrap": "Wrap long lines",
-      "desktop.settings.terminal.wordWrapHelp": "Soft-wrapped rows of one line share a row and scroll sideways instead of stacking vertically. Turn off to keep a long line on one row; hold Shift and scroll, or use horizontal scrolling, to move sideways. Full-screen programs keep their layout."
+      "desktop.settings.terminal.wordWrapHelp": "When this is on, a long line wraps onto the next row at the terminal width. Turn it off to show one logical line side by side and scroll it horizontally; hold Shift and scroll, or scroll sideways, to move along it. Full-screen programs keep their layout."
     },
     "zh-CN": {
       "desktop.settings.terminal.wordWrap": "自动换行",

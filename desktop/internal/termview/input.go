@@ -21,6 +21,10 @@ const wheelStepLimit = 5
 // c68a93b0).
 const zoomTrackpadUnit = float32(60)
 
+// clipboardPlatform is the platform whose clipboard chords are in force: runtime.GOOS,
+// named here so the tests can read the keyboard of a platform the test is not running on.
+var clipboardPlatform = runtime.GOOS
+
 // clipboardAction is what a clipboard chord asks of the terminal.
 type clipboardAction uint8
 
@@ -54,10 +58,10 @@ func clipboardChord(event gfx.KeyEvent, options Options) clipboardAction {
 	default:
 		return clipboardNone
 	}
-	if runtime.GOOS == "windows" && event.Modifiers == gfx.ModifierControl && strings.EqualFold(event.Text, "c") {
+	if clipboardPlatform == "windows" && event.Modifiers == gfx.ModifierControl && strings.EqualFold(event.Text, "c") {
 		return clipboardCopyIfSelected
 	}
-	if runtime.GOOS != "darwin" && event.Modifiers == gfx.ModifierControl && strings.EqualFold(event.Text, "v") && !options.CtrlVSendsToProgram {
+	if clipboardPlatform != "darwin" && event.Modifiers == gfx.ModifierControl && strings.EqualFold(event.Text, "v") && !options.CtrlVSendsToProgram {
 		return clipboardPaste
 	}
 	if event.Modifiers != ChordModifiers() {

@@ -166,7 +166,7 @@ func (v *View) openLinkAt(event gfx.PointerEvent, position term.Position) bool {
 // ChordModifiers are the terminal's Copy and Paste modifiers: Command on macOS
 // and Control-Shift elsewhere.
 func ChordModifiers() gfx.Modifiers {
-	if runtime.GOOS == "darwin" {
+	if clipboardPlatform == "darwin" {
 		return gfx.ModifierMeta
 	}
 	return gfx.ModifierControl | gfx.ModifierShift

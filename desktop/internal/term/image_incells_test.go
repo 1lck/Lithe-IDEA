@@ -204,3 +204,42 @@ func TestSixelImageIsClearedFromAnyOfItsRows(t *testing.T) {
 		t.Fatalf("one character over the picture's bottom row left it: %+v", terminal.Images())
 	}
 }
+
+// A picture scrolled up into the history still owns the rows its height reaches
+// down over, and text printed into one of those rows takes it away. The rows are
+// matched by line identity around the row being written, so a picture anchored
+// above the screen is found without walking the scrollback for every cell.
+func TestCellPictureAnchoredInScrollbackIsClearedFromTheRowsItCovers(t *testing.T) {
+	terminal := newTerm(40, 4)
+	terminal.SetCellPixels(10, 20)
+	// 60x60 pixels: 6 columns, 3 rows from row 1 (screen row 0 is the first).
+	feed(terminal, "\x1b[1;1H"+yaziSixel(60, 60))
+	terminal.WaitImages()
+	// Two linefeeds scroll the picture's anchor row above the screen, leaving the
+	// rows it reaches down over on the screen.
+	feed(terminal, "\r\n\r\n")
+	if got := terminal.Images(); len(got) != 1 {
+		t.Fatalf("placements = %+v, want the picture kept", got)
+	}
+	anchor, ok := terminal.ImageRow(terminal.Images()[0].LineID)
+	if !ok || anchor >= 0 {
+		t.Fatalf("anchor row = %d,%v, want a row in the scrollback above the screen", anchor, ok)
+	}
+	if bottom := anchor + terminal.imageSpanRows(terminal.Images()[0]) - 1; bottom < 0 {
+		t.Fatalf("picture covers only rows above the screen: %d", bottom)
+	}
+
+	// Text to the right of the picture, on the row it reaches down to, is not over it.
+	feed(terminal, "\x1b[1;20H"+strings.Repeat("x", 20))
+	if len(terminal.Images()) != 1 {
+		t.Fatalf("text beside the picture removed it: %+v", terminal.Images())
+	}
+	// Columns the picture covers, on a row below its anchor: the picture goes.
+	feed(terminal, "\x1b[1;2H"+strings.Repeat("x", 200))
+	if len(terminal.Images()) != 0 {
+		t.Fatalf("text over the picture's row left it: %+v", terminal.Images())
+	}
+	if got := terminal.Row(0).Cells[0].R; got != 'x' {
+		t.Fatalf("printed cell = %q, want %q", got, 'x')
+	}
+}

@@ -235,6 +235,24 @@ func (t *Terminal) screenRow(lineID uint64) (int, bool) {
 	return 0, false
 }
 
+// screenRowLineID is the identity of the line the live screen holds at a row of
+// the screen's coordinates, the rows screenRow answers in: 0..rows-1 on the screen
+// and negative in the history. It reads one line instead of walking the buffer, as
+// the print path asks it for every cell it writes into a picture's row.
+func (t *Terminal) screenRowLineID(row int) (uint64, bool) {
+	if row >= 0 {
+		if row < len(t.scr.lines) {
+			return t.scr.lines[row].id, true
+		}
+		return 0, false
+	}
+	index := row + t.histCount
+	if index >= 0 && index < t.histCount {
+		return t.histAt(index).id, true
+	}
+	return 0, false
+}
+
 // markCellPlacement makes the placement reserved last one that lives in its
 // cells.
 func (t *Terminal) markCellPlacement() {
@@ -264,11 +282,23 @@ func (t *Terminal) clearCellImages(row, from, to int) {
 // imageCoversCells reports whether a placement's rectangle includes any cell
 // from..to of screen row row.
 func (t *Terminal) imageCoversCells(placement ImagePlacement, row, from, to int) bool {
-	anchor, ok := t.screenRow(placement.LineID)
-	if !ok || row < anchor || row >= anchor+t.imageSpanRows(placement) {
+	// The columns decide most of the placements a row is asked about, and they cost
+	// two comparisons.
+	if to <= placement.Column || from >= placement.Column+t.imageSpanCols(placement) {
 		return false
 	}
-	return from < placement.Column+t.imageSpanCols(placement) && to > placement.Column
+	// A placement covers row only where the line it hangs from is one of the rows its
+	// height reaches back up over, so the anchor is looked for among their identities.
+	// Reading the anchor's own row would walk the whole scrollback for every cell
+	// printed into a picture's row.
+	first := max(row-t.imageSpanRows(placement)+1, -t.histCount)
+	last := min(row, len(t.scr.lines)-1)
+	for anchor := first; anchor <= last; anchor++ {
+		if id, ok := t.screenRowLineID(anchor); ok && id == placement.LineID {
+			return true
+		}
+	}
+	return false
 }
 
 // cursorBelowImage leaves the cursor on the first row under a picture that

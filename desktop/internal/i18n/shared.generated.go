@@ -5576,7 +5576,7 @@ var sharedCatalogs = map[string]map[string]string{
 		"desktop.settings.terminal.shellIntegration":                      "Shell integration",
 		"desktop.settings.terminal.shellIntegrationHelp":                  "Lets the shell report its prompt, commands and current folder to Lithe. Clicking to move the cursor and keeping the prompt intact when a terminal is resized rely on it. Turned off, the shell starts as it is and those features stop. Terminals opened or restarted afterwards change.",
 		"desktop.settings.terminal.wordWrap":                              "Wrap long lines",
-		"desktop.settings.terminal.wordWrapHelp":                          "Soft-wrapped rows of one line share a row and scroll sideways instead of stacking vertically. Turn off to keep a long line on one row; hold Shift and scroll, or use horizontal scrolling, to move sideways. Full-screen programs keep their layout.",
+		"desktop.settings.terminal.wordWrapHelp":                          "When this is on, a long line wraps onto the next row at the terminal width. Turn it off to show one logical line side by side and scroll it horizontally; hold Shift and scroll, or scroll sideways, to move along it. Full-screen programs keep their layout.",
 		"desktop.settings.terminalShellHelp":                              "The shell a new terminal runs, including the one the Terminal tool window opens by itself. The ⌄ menu beside + opens a terminal in another installed shell.",
 		"desktop.settings.terminalShellMissing":                           "{path} (not found)",
 		"desktop.settings.treeNameDuration":                               "Sidebar reveal duration (ms)",

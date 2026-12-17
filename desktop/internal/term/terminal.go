@@ -1298,8 +1298,12 @@ func (t *Terminal) eraseRange(l *line, a, b int) {
 	}
 	if t.images != nil {
 		t.images.erase(l.id, a, b)
-		if row, ok := t.screenRow(l.id); ok && t.images.bound > 0 {
-			t.clearCellImages(row, a, b)
+		// The row is only needed for pictures living in their cells, and finding it
+		// walks the buffer: the bound is asked first, as the print path does.
+		if t.images.bound > 0 {
+			if row, ok := t.screenRow(l.id); ok {
+				t.clearCellImages(row, a, b)
+			}
 		}
 	}
 	l.dropMarks(a, b)

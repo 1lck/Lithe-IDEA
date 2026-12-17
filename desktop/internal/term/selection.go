@@ -50,6 +50,33 @@ func (t *Terminal) SelectedDisplayRange(anchor, focus Point) string {
 	return t.selectedRange(anchor, focus, false)
 }
 
+// SelectionFitsOneLine reports whether the linear selection between two buffer
+// points lies within one logical line and at most maxRows rows, so that reading
+// it finds text a search can match: a match never crosses a hard line break, and
+// a selection wider than maxRows rows is no phrase worth reading out on every
+// frame of a scroll. Points beyond the retained lines clamp to them. The walk
+// stops at the first hard break, so a screenful of selected rows costs the rows
+// to that break and no more.
+func (t *Terminal) SelectionFitsOneLine(anchor, focus Point, maxRows int) bool {
+	base, count := t.lineBase(), uint64(t.bufferLineCount())
+	if count == 0 || maxRows < 1 {
+		return false
+	}
+	anchor, focus = t.clampPoint(anchor, base, count), t.clampPoint(focus, base, count)
+	if pointLess(focus, anchor) {
+		anchor, focus = focus, anchor
+	}
+	if focus.Line-anchor.Line >= uint64(maxRows) {
+		return false
+	}
+	for line := anchor.Line; line < focus.Line; line++ {
+		if !t.bufferLine(int(line - base)).wrapped {
+			return false
+		}
+	}
+	return true
+}
+
 // selectedRange reads a linear selection, optionally reconstructing tabs.
 func (t *Terminal) selectedRange(anchor, focus Point, preserveTabs bool) string {
 	base, count := t.lineBase(), uint64(t.bufferLineCount())
