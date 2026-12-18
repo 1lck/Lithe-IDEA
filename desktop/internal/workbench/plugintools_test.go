@@ -12,8 +12,11 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/keymap"
 )
 
 const (
@@ -195,6 +198,122 @@ func TestPluginToolWindowsKeepTheirPlacesWhileDisabled(t *testing.T) {
 	}
 	if got := h.app.chrome.zoneOf(catalogIndex[itemCommit]); got != zoneBottomLeft {
 		t.Fatalf("the commit button moved back to zone %d", got)
+	}
+}
+
+// A plugin command bound to its plugin's tool window toggles the window, so both the command
+// palette and a bound keyboard shortcut can open and close it.
+func TestPluginToolWindowCommandTogglesWindow(t *testing.T) {
+	t.Cleanup(func() { shortcuts.SetPluginActions(nil) })
+
+	const pluginID = "dev.lithe.fixture.hello"
+	preferences := themedTestStore(t, "dark")
+	pluginRoot := t.TempDir()
+	manifest, err := os.ReadFile(contractfixture.Path("fixtures/manifest/hello-lithe.plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed := filepath.Join(pluginRoot, pluginID, "1.0.0")
+	if err := os.MkdirAll(installed, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(installed, "plugin.json"), manifest, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := pluginstate.New(preferences).SetEnabled(pluginID, true); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessWithOptions(t, Options{
+		Kernel:       &testKernel{Client: core.NewClient()},
+		PluginKernel: &testKernel{Client: core.NewClient()},
+		PluginRoot:   pluginRoot,
+		Store:        preferences,
+		Languages:    []string{"en"},
+	})
+	h.open(t.TempDir())
+	h.app.reloadPluginLanguages()
+	h.settle()
+
+	windowID := pluginItemPrefix + pluginID + ".window"
+	index, ok := h.app.chrome.index[windowID]
+	if !ok {
+		t.Fatal("the plugin tool window is not in the workbench catalog")
+	}
+	if len(h.app.pluginCommands) != 1 {
+		t.Fatalf("plugin commands = %+v, want one command", h.app.pluginCommands)
+	}
+	commandID := pluginCommandID(h.app.pluginCommands[0])
+	find := func() command {
+		t.Helper()
+		for _, c := range h.app.commands() {
+			if c.id == commandID {
+				return c
+			}
+		}
+		t.Fatalf("%s is missing from the command catalog", commandID)
+		return command{}
+	}
+	if h.app.chrome.isOpen(index) {
+		t.Fatal("the plugin tool window started open unexpectedly")
+	}
+
+	// Command palette path opens and closes the window while staying runnable.
+	cmd := find()
+	if !cmd.runnable() {
+		t.Fatal("the plugin tool window command is disabled while its window is closed")
+	}
+	h.app.runCommand(cmd, surfacePalette)
+	h.settle()
+	if !h.app.chrome.isOpen(index) {
+		t.Fatal("running the plugin tool window command did not open the window")
+	}
+	cmd = find()
+	if !cmd.runnable() {
+		t.Fatal("the plugin tool window command is disabled while its window is open")
+	}
+	h.app.runCommand(cmd, surfacePalette)
+	h.settle()
+	if h.app.chrome.isOpen(index) {
+		t.Fatal("running the plugin tool window command again did not close the window")
+	}
+
+	// Bound keyboard shortcut path dispatches through Viva shortcuts and toggles open/closed,
+	// including when the tool window button is hidden from the stripe.
+	mods := keymap.Primary | gfx.ModifierAlt | gfx.ModifierShift
+	chord := keymap.Chord{Modifiers: mods, Char: 'y'}
+	h.app.settings.Keymap = h.app.settings.Keymap.With(commandID, []keymap.Chord{chord})
+	h.app.invalidator.Invalidate()
+	h.settle()
+
+	pressShortcut := func() {
+		t.Helper()
+		handled, err := h.driver.ShortcutChord(mods, 'y')
+		if err != nil {
+			t.Fatalf("ShortcutChord failed: %v", err)
+		}
+		if !handled {
+			t.Fatal("bound plugin tool window shortcut was not handled")
+		}
+		h.settle()
+	}
+
+	pressShortcut()
+	if !h.app.chrome.isOpen(index) {
+		t.Fatal("pressing the bound shortcut did not open the plugin tool window")
+	}
+	pressShortcut()
+	if h.app.chrome.isOpen(index) {
+		t.Fatal("pressing the bound shortcut again did not close the plugin tool window")
+	}
+
+	h.chromeAction(core.SetChromeHidden(windowID, true))
+	pressShortcut()
+	if !h.app.chrome.isOpen(index) {
+		t.Fatal("pressing the bound shortcut did not open a hidden plugin tool window")
+	}
+	pressShortcut()
+	if h.app.chrome.isOpen(index) {
+		t.Fatal("pressing the bound shortcut again did not close a hidden plugin tool window")
 	}
 }
 
