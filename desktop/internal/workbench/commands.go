@@ -216,8 +216,8 @@ func (a *App) commands() []command {
 		if index < 0 {
 			continue
 		}
-		add(pluginCommandID(command), t.GroupToolWindows, command.Title, "", !a.chrome.isOpen(index), func() {
-			a.reduceChrome(core.SetChromeOpen(windowID, true))
+		add(pluginCommandID(command), t.GroupToolWindows, command.Title, "", true, func() {
+			a.reduceChrome(core.ToggleChrome(windowID))
 		})
 	}
 

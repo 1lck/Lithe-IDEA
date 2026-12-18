@@ -1,0 +1,33 @@
+{
+  "id": "plugin-tool-window-commands",
+  "area": "插件",
+  "group": "插件界面",
+  "capability": "插件工具窗口命令在命令面板与绑定快捷键中切换所属工具窗口的打开和关闭",
+  "owner": "Plugin Platform",
+  "verification": "安装声明工具窗口与 commandPalette 命令的插件，绑定命令快捷键；窗口关闭时执行命令打开窗口，窗口打开时命令保持可用且再次执行关闭窗口。",
+  "notes": "尚未接入的宿主工具窗口不作为本能力范围。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/commands.go",
+      "desktop/internal/workbench/plugintools_test.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/commands.go",
+      "desktop/internal/workbench/plugintools_test.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/commands.go",
+      "desktop/internal/workbench/plugintools_test.go"
+    ]
+  }
+}
