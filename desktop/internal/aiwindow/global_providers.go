@@ -756,10 +756,10 @@ func saveGlobalProviderKeys(
 
 func (m *Model) toggleGlobalProviderEnabled(id string, on bool) {
 	src := m.globalProvidersSource()
-	if src == nil {
+	g := &m.globalProviders
+	if src == nil || g.busy(id) {
 		return
 	}
-	g := &m.globalProviders
 	var target *agents.GlobalProvider
 	for i := range g.providers {
 		if g.providers[i].ID == id {
@@ -887,6 +887,9 @@ func (m *Model) duplicateGlobalProviderFromDialog() {
 // revealGlobalRowKey reads and temporarily shows a provider's active key on the list row.
 func (m *Model) revealGlobalRowKey(providerID, accountID string) {
 	g := &m.globalProviders
+	if g.busy(providerID) {
+		return
+	}
 	key := providerID + "/" + accountID
 	if g.revealedRowKey == key {
 		g.clearTransientSecrets()
@@ -902,6 +905,12 @@ func (m *Model) revealGlobalRowKey(providerID, accountID string) {
 		defer cancel()
 		secret, ok, err := keyStore.Get(ctx, providerID, accountID)
 		m.post(func() {
+			if g.busy(providerID) {
+				return
+			}
+			if _, exists := m.globalProviderByID(providerID); !exists {
+				return
+			}
 			if err != nil {
 				g.notice = m.recordGlobalFailure("providerKeys.get", err)
 				return
@@ -917,7 +926,7 @@ func (m *Model) revealGlobalRowKey(providerID, accountID string) {
 // copyGlobalKey reads an account's key from the store (or draft) and copies it to the clipboard.
 func (m *Model) copyGlobalKey(providerID, accountID, draftSecret string) {
 	clipboard := m.opts.Clipboard
-	if clipboard == nil {
+	if clipboard == nil || m.globalProviders.busy(providerID) {
 		return
 	}
 	m.record("aiWindow.globalProviders.copyKey")
@@ -1406,6 +1415,9 @@ func (m *Model) fetchGlobalProviderIcon() {
 				return
 			}
 			cur.fetchingIcon = false
+			if cur.saving {
+				return
+			}
 			if err != nil {
 				cur.iconErr = "desktop.aiWindow.globalProviders.iconFetchFailed"
 				return
@@ -1644,6 +1656,11 @@ func (m *Model) applyGlobalModel(agent, providerID, modelID string) {
 	if src == nil || agent == "" || providerID == "" || modelID == "" {
 		return
 	}
+	item := fieldKey(agent, agents.ProviderOpSetModel)
+	p := &m.providers
+	if p.busy(item) {
+		return
+	}
 	provider, ok := m.globalProviderByID(providerID)
 	if !ok {
 		return
@@ -1654,8 +1671,6 @@ func (m *Model) applyGlobalModel(agent, providerID, modelID string) {
 	}
 	accountID := provider.AccountForWire(wire)
 	keyStore := m.opts.ProviderKeys
-	item := fieldKey(agent, agents.ProviderOpSetModel)
-	p := &m.providers
 	var applied agents.GlobalModelApplied
 	p.run(m, item, "agentProviders.useGlobalModel", func(ctx context.Context, _ Source) error {
 		var secret string

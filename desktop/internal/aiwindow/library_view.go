@@ -1162,7 +1162,7 @@ func (w *window) importDialog() {
 	}, func() {
 		ui.Part("cancel")
 		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, false) {
-			ui.After(func() { d.open = false })
+			ui.After(w.model.closeServerDialog)
 		}
 		ui.Part("import")
 		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.import"), gfx.Icon{}, buttonPrimary, false) {
@@ -1637,7 +1637,7 @@ func (w *window) serverDialog() {
 	if d.editing != "" {
 		title = i18n.Shared(w.lang, "desktop.aiWindow.library.servers.editTitle")
 	}
-	ui.Modal(&d.open, title, ui.ModalSpec{Width: dialogWidth}, func() {
+	closed := ui.Modal(&d.open, title, ui.ModalSpec{Width: dialogWidth}, func() {
 		// A server has more fields than a dialog of the window's smallest height shows: they scroll
 		// under the title, and the buttons stay in view.
 		ui.Part("body")
@@ -1752,7 +1752,7 @@ func (w *window) serverDialog() {
 		}
 		ui.Part("cancel")
 		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, false) {
-			ui.After(func() { d.open = false })
+			ui.After(w.model.closeServerDialog)
 		}
 		switch {
 		case d.pasting && len(d.found) > 0:
@@ -1778,6 +1778,9 @@ func (w *window) serverDialog() {
 			}
 		}
 	})
+	if closed {
+		ui.After(w.model.closeServerDialog)
+	}
 }
 
 // variablesField edits the environment variables of a stdio server, or the headers of an http or

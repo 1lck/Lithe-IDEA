@@ -220,7 +220,7 @@ func (w *window) globalProviderRow(provider agents.GlobalProvider, dimmed bool) 
 		})
 
 		ui.Part("keyStatus")
-		w.globalProviderRowKeyStatus(provider, dimmed)
+		w.globalProviderRowKeyStatus(provider, dimmed, busy)
 
 		on := provider.IsEnabled()
 		ui.Part("switch")
@@ -238,7 +238,7 @@ func (w *window) globalProviderRow(provider agents.GlobalProvider, dimmed bool) 
 	})
 }
 
-func (w *window) globalProviderRowKeyStatus(provider agents.GlobalProvider, dimmed bool) {
+func (w *window) globalProviderRowKeyStatus(provider agents.GlobalProvider, dimmed, busy bool) {
 	pal := &w.pal
 	m := w.model
 	g := &m.globalProviders
@@ -279,7 +279,7 @@ func (w *window) globalProviderRowKeyStatus(provider agents.GlobalProvider, dimm
 		}
 		pid, aid := provider.ID, activeID
 		btn := ui.ButtonBase(text).Height(22).PadX(6).Radius(6).Shrink(0).Items(ui.Center).
-			Hover(ui.Look{}.Background(pal.pill)).Focus(w.focusRing()).
+			Disabled(busy).Hover(ui.Look{}.Background(pal.pill)).Focus(w.focusRing()).
 			Tooltip(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.showKey"))
 		btn.Children(func() {
 			maxW := float32(150)
@@ -300,7 +300,7 @@ func (w *window) globalProviderRowKeyStatus(provider agents.GlobalProvider, dimm
 			if g.copiedKey == fullKey {
 				tip = i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.copied")
 			}
-			if w.iconButton(icons.Copy, tip, false) {
+			if w.iconButton(icons.Copy, tip, busy) {
 				secret := g.revealedRowSecret
 				ui.After(func() { m.copyGlobalKey(pid, aid, secret) })
 			}

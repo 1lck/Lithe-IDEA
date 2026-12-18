@@ -33,7 +33,8 @@ func (w *window) serverCheckDialog() {
 	m := w.model
 	d := &m.library.check
 	title := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.check.title", map[string]string{"name": d.name})
-	closed := ui.Modal(&d.open, title, ui.ModalSpec{Width: checkDialogWidth}, func() {
+	open := true
+	closed := ui.Modal(&open, title, ui.ModalSpec{Width: checkDialogWidth, NoClose: d.saving}, func() {
 		ui.Column().FillWidth().Gap(12).Children(func() {
 			switch {
 			case d.running:
@@ -52,7 +53,7 @@ func (w *window) serverCheckDialog() {
 		})
 	}, func() {
 		ui.Part("close")
-		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.close"), gfx.Icon{}, buttonGhost, false) {
+		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.close"), gfx.Icon{}, buttonGhost, d.saving) {
 			ui.After(m.closeServerCheck)
 		}
 		ui.Part("again")
@@ -66,7 +67,7 @@ func (w *window) serverCheckDialog() {
 			}
 		}
 	})
-	if closed {
+	if closed && !d.saving {
 		ui.After(m.closeServerCheck)
 	}
 }
@@ -133,7 +134,7 @@ func (w *window) checkResult(result *agents.ServerCheck) {
 			ui.Icon(icons.CircleAlert).Size(14, 14).Color(p.amber).Shrink(0)
 			ui.Wrap(i18n.Shared(w.lang, "desktop.aiWindow.library.check.cleanupFailed")).FontSize(12).Color(p.fg).LineHeight(17).Grow(1).Shrink(1).MinWidth(0)
 			ui.Part("processes")
-			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.processes.open"), icons.Cpu, buttonAction, false) {
+			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.processes.open"), icons.Cpu, buttonAction, w.model.library.check.saving) {
 				ui.After(w.model.openServerProcesses)
 			}
 		})

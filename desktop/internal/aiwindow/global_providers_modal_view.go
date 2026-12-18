@@ -297,13 +297,21 @@ func (w *window) globalProviderAccountsSection(d *globalProviderDialog, editing 
 				}
 				ui.Part("toggleShow")
 				if w.textButton(showLabel, gfx.Icon{}, buttonGhost, d.saving) {
-					ui.After(func() { d.newKeyRevealed = !d.newKeyRevealed })
+					ui.After(func() {
+						if !d.saving {
+							d.newKeyRevealed = !d.newKeyRevealed
+						}
+					})
 				}
 				if strings.TrimSpace(d.newKey) != "" {
 					ui.Part("copyNew")
 					if w.iconButton(icons.Copy, i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.copyKey"), d.saving) {
 						secret := d.newKey
-						ui.After(func() { m.copyGlobalKey("new", "primary", secret) })
+						ui.After(func() {
+							if !d.saving {
+								m.copyGlobalKey("new", "primary", secret)
+							}
+						})
 					}
 				}
 			})
@@ -392,7 +400,11 @@ func (w *window) globalProviderAccountRow(d *globalProviderDialog, idx int) {
 			ui.Part("copy")
 			if w.iconButton(icons.Copy, i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.copyKey"), d.saving) {
 				pid, aid, sec := d.editingID, acct.id, acct.secret
-				ui.After(func() { m.copyGlobalKey(pid, aid, sec) })
+				ui.After(func() {
+					if !d.saving {
+						m.copyGlobalKey(pid, aid, sec)
+					}
+				})
 			}
 			ui.Part("edit")
 			if w.iconButton(icons.Pencil, i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.editKey"), d.saving) {
@@ -589,6 +601,9 @@ func (w *window) globalProviderModelsSection(d *globalProviderDialog, editing bo
 		if picked, changed := w.segmentedDisabled(filters, chosen, d.saving); changed {
 			next := filterKeys[picked]
 			ui.After(func() {
+				if d.saving {
+					return
+				}
 				d.modelFilter = next
 				if next == "latest" && len(d.latestIDs) == 0 {
 					m.refreshGlobalDialogFamilies()
@@ -675,7 +690,11 @@ func (w *window) globalProviderModelsSection(d *globalProviderDialog, editing bo
 						})
 					}
 					if w.textButton(label, gfx.Icon{}, buttonAction, d.saving) {
-						ui.After(func() { d.modelsExpanded = !d.modelsExpanded })
+						ui.After(func() {
+							if !d.saving {
+								d.modelsExpanded = !d.modelsExpanded
+							}
+						})
 					}
 				}
 			})
@@ -819,13 +838,17 @@ func (w *window) globalProviderAdvancedFold(d *globalProviderDialog) {
 		ui.Row().FillWidth().Items(ui.Center).Children(func() {
 			ui.Part("toggle")
 			btn := ui.ButtonBase(label).Height(26).PadX(4).Gap(5).Radius(6).Items(ui.Center).
-				Hover(ui.Look{}.Background(pal.pill)).Focus(w.focusRing())
+				Disabled(d.saving).Hover(ui.Look{}.Background(pal.pill)).Focus(w.focusRing())
 			btn.Children(func() {
 				ui.Text(label).FontSize(12.5).Weight(gfx.WeightMedium).Color(pal.fg2).Shrink(0)
 				ui.Icon(chevron).Size(13, 13).Color(pal.muted).Shrink(0)
 			})
 			if btn.Clicked() {
-				ui.After(func() { d.advancedOpen = !d.advancedOpen })
+				ui.After(func() {
+					if !d.saving {
+						d.advancedOpen = !d.advancedOpen
+					}
+				})
 			}
 		})
 		if d.advancedOpen {
@@ -883,13 +906,17 @@ func (w *window) globalProviderMoreEndpointsFold(d *globalProviderDialog) {
 		ui.Row().FillWidth().Items(ui.Center).Children(func() {
 			ui.Part("toggle")
 			btn := ui.ButtonBase(label).Height(26).PadX(4).Gap(5).Radius(6).Items(ui.Center).
-				Hover(ui.Look{}.Background(pal.pill)).Focus(w.focusRing())
+				Disabled(d.saving).Hover(ui.Look{}.Background(pal.pill)).Focus(w.focusRing())
 			btn.Children(func() {
 				ui.Text(label).FontSize(12.5).Weight(gfx.WeightMedium).Color(pal.fg2).Shrink(0)
 				ui.Icon(chevron).Size(13, 13).Color(pal.muted).Shrink(0)
 			})
 			if btn.Clicked() {
-				ui.After(func() { d.moreEndpointsOpen = !d.moreEndpointsOpen })
+				ui.After(func() {
+					if !d.saving {
+						d.moreEndpointsOpen = !d.moreEndpointsOpen
+					}
+				})
 			}
 		})
 		if d.moreEndpointsOpen {
