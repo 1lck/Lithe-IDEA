@@ -96,6 +96,13 @@ test("heavy lanes fail fast on cheap checks and macOS/Windows avoid a second wor
   assert.match(linuxTest, /id: visual-bins/);
   assert.match(linuxTest, /test -c -tags 'vivahead lithevisual'/);
   assert.match(linuxTest, /TestVisualDiagnosticUnderline\|TestVisualUpdateDialog/);
+  assert.match(linuxTest, /go tool test2json -t -p github\.com\/1lck\/Lithe-IDEA\/desktop\/internal\/workbench[\s\S]*-test\.paniconexit0 -test\.v=test2json/);
+  // Every direct invocation of a pre-compiled visual test binary must keep -test.paniconexit0.
+  const visualBinaryCalls = linuxTest.match(/(?<!-o )"\$RUNNER_TEMP\/lithe-visual-tests\/(?:workbench|settingswindow)\.test"[^\n]*/g) ?? [];
+  assert.equal(visualBinaryCalls.length, 12, `expected 12 direct visual binary calls, got ${visualBinaryCalls.length}`);
+  for (const call of visualBinaryCalls) {
+    assert.match(call, /-test\.paniconexit0/, `missing -test.paniconexit0 in ${call}`);
+  }
   for (const nativeJob of ["macos", "windows"]) {
     const block = jobBlock(nativeJob);
     assert.doesNotMatch(block, /vivahead lithevisual.*internal\/workbench/, `${nativeJob} must not recompile internal/workbench under vivahead`);

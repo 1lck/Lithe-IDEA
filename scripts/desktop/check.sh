@@ -47,14 +47,19 @@ fi
 # Compile and link the large workbench dev test binary once, then execute its four disjoint
 # top-level test groups under Go's default 10-minute package deadline each. Linking once avoids
 # four redundant cgo links on every platform (and keeps one code identity for hard-linked helper
-# fixtures on macOS), while the complement still covers new tests outside A-P.
+# fixtures on macOS), while the complement still covers new tests outside A-P. Pass
+# -test.paniconexit0 just like `go test` so an accidental os.Exit(0) during a test cannot mask
+# failures or skip remaining tests in the group.
 tmp_base="${TMPDIR:-/tmp}"
 tmp_base="${tmp_base%/}"
 workbench_tmp="$(mktemp -d "$tmp_base/lithe-workbench-test.XXXXXX")"
+workbench_tmp="$(cd "$workbench_tmp" && pwd -P)"
 cleanup_workbench_test() {
     rm -rf "$workbench_tmp"
 }
 trap cleanup_workbench_test EXIT
+trap 'cleanup_workbench_test; trap - INT; kill -INT $$' INT
+trap 'cleanup_workbench_test; trap - TERM; kill -TERM $$' TERM
 
 workbench_bin="$workbench_tmp/workbench.test"
 case "$(uname -s 2>/dev/null || true):${GOOS:-}" in
@@ -70,11 +75,11 @@ fi
     cd "$1"
     bin="$2"
     echo "workbench: A-C"
-    "$bin" -test.timeout=10m -test.run "^Test[A-C]"
+    "$bin" -test.paniconexit0 -test.timeout=10m -test.run "^Test[A-C]"
     echo "workbench: D-G"
-    "$bin" -test.timeout=10m -test.run "^Test[D-G]"
+    "$bin" -test.paniconexit0 -test.timeout=10m -test.run "^Test[D-G]"
     echo "workbench: H-P"
-    "$bin" -test.timeout=10m -test.run "^Test[H-P]"
+    "$bin" -test.paniconexit0 -test.timeout=10m -test.run "^Test[H-P]"
     echo "workbench: remaining tests"
-    "$bin" -test.timeout=10m -test.skip "^Test[A-P]"
+    "$bin" -test.paniconexit0 -test.timeout=10m -test.skip "^Test[A-P]"
 ' _ "$DESKTOP/internal/workbench" "$workbench_bin"

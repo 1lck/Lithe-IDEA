@@ -343,10 +343,10 @@ jobs:
           LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/plugin-workflow-visual
         run: |
           ./scripts/desktop/desktop-go.sh --exec env -C internal/workbench \
-            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.timeout=90s \
+            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.paniconexit0 -test.timeout=90s \
             -test.run '^(TestVisualPluginWorkflow|TestVisualNativeTestRunner)$'
           ./scripts/desktop/desktop-go.sh --exec env -C internal/settingswindow \
-            "$RUNNER_TEMP/lithe-visual-tests/settingswindow.test" -test.timeout=90s \
+            "$RUNNER_TEMP/lithe-visual-tests/settingswindow.test" -test.paniconexit0 -test.timeout=90s \
             -test.run '^TestVisualAgentPermissions$'
 
       - name: Upload plugin workflow screenshots
@@ -369,7 +369,7 @@ jobs:
           LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/build-command-discovery-visual
         run: |
           ./scripts/desktop/desktop-go.sh --exec env -C internal/workbench \
-            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.v -test.timeout=120s \
+            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.paniconexit0 -test.v -test.timeout=120s \
             -test.run '^TestVisualBuildCommandDiscovery$'
 
       - name: Upload command test discovery screenshots
@@ -390,7 +390,7 @@ jobs:
           LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/lsp-editor-visual
         run: |
           ./scripts/desktop/desktop-go.sh --exec env -C internal/workbench \
-            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.v -test.timeout=120s \
+            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.paniconexit0 -test.v -test.timeout=120s \
             -test.run '^(TestLSP|TestCompletionPopup|TestVisual(LSPActions|LSPLog|CompletionPopup|HoverContentsContract)$)'
 
       - name: Upload LSP editor screenshots
@@ -413,7 +413,7 @@ jobs:
             --report .artifacts/test-stability/git-graph-visual.json --max-ms 15000 --suite-timeout-ms 240000 -- \
             ./scripts/desktop/desktop-go.sh --exec env -C internal/workbench \
             go tool test2json -t -p github.com/1lck/Lithe-IDEA/desktop/internal/workbench \
-            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.v -test.timeout=120s \
+            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.paniconexit0 -test.v=test2json -test.timeout=120s \
             -test.run '^TestVisualGitGraph'
           test -s "$LITHE_VISUAL_OUTPUT_DIR/git-log-path-hover-dark-1.25x.png"
           test -s "$LITHE_VISUAL_OUTPUT_DIR/git-log-path-hover-fixture-dark-1.25x.png"
@@ -435,10 +435,10 @@ jobs:
           LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/search-visual
         run: |
           ./scripts/desktop/desktop-go.sh --exec env -C internal/workbench \
-            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.timeout=120s \
+            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.paniconexit0 -test.timeout=120s \
             -test.run '^TestVisualSearch(Results|FirstLineLanguage)$'
           ./scripts/desktop/desktop-go.sh --exec env -C internal/settingswindow \
-            "$RUNNER_TEMP/lithe-visual-tests/settingswindow.test" -test.timeout=120s \
+            "$RUNNER_TEMP/lithe-visual-tests/settingswindow.test" -test.paniconexit0 -test.timeout=120s \
             -test.run '^TestVisualSearchPreferences$'
 
       - name: Upload search screenshots
@@ -460,7 +460,7 @@ jobs:
           for language in en zh-Hans; do
             LITHE_VISUAL_LANGUAGE="$language" LITHE_VISUAL_OUTPUT_DIR="$LITHE_VISUAL_OUTPUT_DIR/$language" \
               ./scripts/desktop/desktop-go.sh --exec env -C internal/settingswindow \
-                "$RUNNER_TEMP/lithe-visual-tests/settingswindow.test" -test.timeout=120s \
+                "$RUNNER_TEMP/lithe-visual-tests/settingswindow.test" -test.paniconexit0 -test.timeout=120s \
                 -test.run '^TestVisualSettings$/^m51-toolchain-provider-installation'
           done
 
@@ -481,7 +481,7 @@ jobs:
           LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/project-tree-visual
         run: |
           ./scripts/desktop/desktop-go.sh --exec env -C internal/workbench \
-            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.timeout=120s \
+            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.paniconexit0 -test.timeout=120s \
             -test.run '^TestVisualProjectTree(MissingFile|LargeDirectory|CoreRenameRefusal)$'
 
       - name: Upload project tree screenshots
@@ -501,7 +501,7 @@ jobs:
           LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/run-performance-visual
         run: |
           ./scripts/desktop/desktop-go.sh --exec env -C internal/workbench \
-            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.timeout=120s \
+            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.paniconexit0 -test.timeout=120s \
             -test.run '^TestVisualRunConsoleWrap$'
 
       - name: Upload run performance screenshots
@@ -521,7 +521,7 @@ jobs:
           LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/new-project-visual
         run: |
           ./scripts/desktop/desktop-go.sh --exec env -C internal/workbench \
-            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.timeout=120s \
+            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.paniconexit0 -test.timeout=120s \
             -test.run '^TestVisualNewProjectFieldDescriptions$'
 
       - name: Upload new project screenshots
@@ -543,7 +543,7 @@ jobs:
           LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/diagnostic-update-visual
         run: |
           ./scripts/desktop/desktop-go.sh --exec env -C internal/workbench \
-            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.timeout=120s \
+            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.paniconexit0 -test.timeout=120s \
             -test.run '^(TestVisualDiagnosticUnderline|TestVisualUpdateDialog)$'
 
       - name: Upload diagnostic and update dialog screenshots

@@ -15,7 +15,7 @@ async function setupCheckFixture(t) {
   await mkdir(tmpDir, { recursive: true });
   await copyFile(new URL('./check.sh', import.meta.url), path.join(scripts, 'check.sh'));
   // Exercise the real package partition, single workbench test-binary link, --exec runner, and
-  // temp-dir cleanup without building the UI or Core.
+  // temp-dir cleanup without building the UI or Core. Simulate desktop-go.sh's cd into desktop/.
   await writeFile(path.join(scripts, 'desktop-go.sh'), `#!/usr/bin/env bash
 set -eu
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd -P)"
@@ -30,6 +30,7 @@ case "$1" in
   vet)
     echo "$*" ;;
   test)
+    cd "$ROOT_DIR/desktop"
     echo "$*"
     if [[ "$2" == "-c" ]]; then
       out=""
@@ -42,7 +43,12 @@ case "$1" in
           shift
         fi
       done
-      cat > "$out" <<'BIN'
+      # Mirror a cygpath -m output path when the cygpath stub prefixes mixed paths.
+      write_target="$out"
+      if [[ "$write_target" == CYGPATH_M:* ]]; then
+        write_target="\${write_target#CYGPATH_M:}"
+      fi
+      cat > "$write_target" <<'BIN'
 #!/usr/bin/env bash
 set -eu
 echo "bin-run cwd=$PWD args=$*"
@@ -50,7 +56,7 @@ if [[ "\${FAIL_GROUP:-no}" == yes && "$*" == *'^Test[H-P]'* ]]; then
   exit 17
 fi
 BIN
-      chmod +x "$out"
+      chmod +x "$write_target"
     fi ;;
   --exec)
     shift
@@ -94,15 +100,18 @@ test('check.sh partitions vet/test once per build tag, links workbench once, run
   // workbench is compiled/linked once with -c -tags dev, and executed 4 times via a single --exec bridge.
   const workbenchBuilds = tests.filter(line => line.split(' ').includes('./internal/workbench'));
   assert.equal(workbenchBuilds.length, 1, `expected 1 workbench build: ${workbenchBuilds.join('; ')}`);
-  assert.match(workbenchBuilds[0], /^test -c -tags dev -o .+workbench\.test \.\/internal\/workbench$/);
+  const expectedBinPattern = process.platform === 'win32'
+    ? /^test -c -tags dev -o .+workbench\.test\.exe \.\/internal\/workbench$/
+    : /^test -c -tags dev -o .+workbench\.test \.\/internal\/workbench$/;
+  assert.match(workbenchBuilds[0], expectedBinPattern);
   assert.equal(lines.filter(line => line === 'exec-bridge').length, 1);
 
   const expectedCwd = await realpath(path.join(root, 'desktop/internal/workbench'));
   assert.deepEqual(binRuns, [
-    `bin-run cwd=${expectedCwd} args=-test.timeout=10m -test.run ^Test[A-C]`,
-    `bin-run cwd=${expectedCwd} args=-test.timeout=10m -test.run ^Test[D-G]`,
-    `bin-run cwd=${expectedCwd} args=-test.timeout=10m -test.run ^Test[H-P]`,
-    `bin-run cwd=${expectedCwd} args=-test.timeout=10m -test.skip ^Test[A-P]`,
+    `bin-run cwd=${expectedCwd} args=-test.paniconexit0 -test.timeout=10m -test.run ^Test[A-C]`,
+    `bin-run cwd=${expectedCwd} args=-test.paniconexit0 -test.timeout=10m -test.run ^Test[D-G]`,
+    `bin-run cwd=${expectedCwd} args=-test.paniconexit0 -test.timeout=10m -test.run ^Test[H-P]`,
+    `bin-run cwd=${expectedCwd} args=-test.paniconexit0 -test.timeout=10m -test.skip ^Test[A-P]`,
   ]);
   assert.equal(tests.filter(line => line.includes('./internal/workbench/terminalui')).length, 1);
   assert.equal(tests.filter(line => line.includes('./cmd/lithe')).length, 1);
@@ -114,10 +123,24 @@ test('check.sh partitions vet/test once per build tag, links workbench once, run
   assert.equal(fail.code, 17, fail.stderr);
   assert.deepEqual(await readdir(tmpDir), [], 'temp workbench binary directory must be removed after failure');
 
-  // Windows GOOS uses the .exe suffix for the compiled test binary.
-  const win = await check('no', { GOOS: 'windows' });
+  // Relative TMPDIR is canonicalized before desktop-go.sh changes directory into desktop/.
+  const relTmp = path.join(root, 'reltmp');
+  await mkdir(relTmp, { recursive: true });
+  const rel = await check('no', { TMPDIR: './reltmp' });
+  assert.equal(rel.code, 0, rel.stderr);
+  assert.deepEqual(await readdir(relTmp), [], 'relative TMPDIR temp directory must be removed');
+
+  // Windows GOOS uses .exe and converts -o through cygpath -m when cygpath is available.
+  const stubBin = path.join(root, 'stub-bin');
+  await mkdir(stubBin, { recursive: true });
+  await writeFile(path.join(stubBin, 'cygpath'), `#!/usr/bin/env bash
+set -eu
+if [[ "$1" != "-m" ]]; then exit 2; fi
+printf 'CYGPATH_M:%s\\n' "$2"
+`, { mode: 0o755 });
+  const win = await check('no', { GOOS: 'windows', PATH: `${stubBin}${path.delimiter}${process.env.PATH ?? ''}` });
   assert.equal(win.code, 0, win.stderr);
   const winBuild = win.stdout.split('\n').find(line => line.startsWith('test -c '));
-  assert.match(winBuild ?? '', /workbench\.test\.exe \.\/internal\/workbench$/);
+  assert.match(winBuild ?? '', /-o CYGPATH_M:.+workbench\.test\.exe \.\/internal\/workbench$/);
   assert.deepEqual(await readdir(tmpDir), []);
 });
