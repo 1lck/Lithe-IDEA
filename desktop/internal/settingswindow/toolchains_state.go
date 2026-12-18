@@ -1177,7 +1177,7 @@ func (w *window) pickToolchainDirectory(tool string, input *string, title string
 		}
 		return
 	}
-	if scope := w.toolchains.current(); path != "" && scope != nil && scope.inputs[tool] == input {
+	if scope := w.toolchains.current(); path != "" && scope != nil && scope.inputs[tool] == input && !w.toolchains.busy() {
 		*input = path
 		w.toolchains.beginInspect(tool, path)
 	}

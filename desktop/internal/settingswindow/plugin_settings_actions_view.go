@@ -36,16 +36,20 @@ func (w *window) pluginSettingActions() {
 	}
 	if confirmation := p.actionConfirmation; confirmation != nil {
 		question := i18n.SharedFormat(language, "desktop.pluginSettings.actionConfirm", map[string]string{"action": confirmation.Title})
-		ui.Modal(&p.confirmOpen, confirmation.Title, ui.ModalSpec{}, func() {
+		open := true
+		closed := ui.Modal(&open, confirmation.Title, ui.ModalSpec{NoClose: p.running}, func() {
 			ui.Wrap(question).FontSize(12).Color(w.pal.text)
 		}, func() {
-			if ui.Button(i18n.Shared(language, "desktop.pluginSettings.actionCancel")).Outline().Disabled(p.running).Clicked() {
+			if ui.Button(i18n.Shared(language, "desktop.pluginSettings.actionCancel")).Outline().Disabled(p.running).Clicked() && !p.running {
 				p.confirmOpen = false
 			}
-			if ui.Button(i18n.Shared(language, "desktop.pluginSettings.actionContinue")).Primary().Disabled(p.running).Clicked() {
+			if ui.Button(i18n.Shared(language, "desktop.pluginSettings.actionContinue")).Primary().Disabled(p.running).Clicked() && !p.running {
 				p.act(confirmation.ActionID, true)
 			}
 		})
+		if closed && !p.running {
+			p.confirmOpen = false
+		}
 		if !p.confirmOpen {
 			p.actionConfirmation = nil
 		}
