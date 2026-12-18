@@ -408,6 +408,9 @@ func (a *App) shelfWrite(p *project, operation string, checkout bool, write func
 // openShelve opens the dialog that shelves the local changes.
 func (a *App) openShelve(p *project) {
 	s := &p.shelf
+	if s.busy {
+		return
+	}
 	s.shelveOpen, s.writeErr = true, ""
 	s.message.SetText("")
 }
@@ -418,7 +421,7 @@ func (a *App) openShelve(p *project) {
 func (a *App) shelveChanges(p *project) {
 	s := &p.shelf
 	message := strings.TrimSpace(s.message.Text())
-	if message == "" {
+	if s.busy || message == "" {
 		return
 	}
 	s.shelveOpen = false
@@ -469,13 +472,16 @@ func (a *App) restoreShelf(p *project, shelf shelfRecord) {
 
 // confirmDropShelf asks the user to confirm dropping shelf.
 func (s *shelfState) confirmDropShelf(shelf shelfRecord) {
+	if s.busy {
+		return
+	}
 	s.dropping = &shelf
 }
 
 // dropShelf removes the shelf the user confirmed dropping, leaving the checkout as it is.
 func (a *App) dropShelf(p *project) {
 	s := &p.shelf
-	if s.dropping == nil {
+	if s.busy || s.dropping == nil {
 		return
 	}
 	id := s.dropping.ID

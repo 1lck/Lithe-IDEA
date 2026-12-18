@@ -88,7 +88,7 @@ func rebaseDone(status string) bool {
 // beginRebaseFromHere opens the rebase dialog on the commits after base in the repository at root
 // and reads their preview.
 func (a *App) beginRebaseFromHere(p *project, root, base, subject string) {
-	if _, ok := a.kernel.(rebaseKernel); !ok {
+	if _, ok := a.kernel.(rebaseKernel); !ok || p.rebase.busy {
 		return
 	}
 	// The project keeps one rebase session, in one slot. A new rebase would overwrite the session
@@ -308,6 +308,9 @@ func nextRebaseAction(action string) string {
 // current is the message to start from; the action is applied when the editor is confirmed.
 func (a *App) openRebaseMessage(p *project, commit core.RebaseCommit, action string) {
 	r := &p.rebase
+	if r.busy || r.previewBusy {
+		return
+	}
 	r.editMode, r.editHash, r.editAction = rebaseEditPlan, commit.Hash, action
 	start := r.messageOf(commit)
 	if action == "squash" {
@@ -320,6 +323,9 @@ func (a *App) openRebaseMessage(p *project, commit core.RebaseCommit, action str
 // an edit pause, and closes the editor. A reword needs a message; an empty one keeps the action.
 func (a *App) confirmRebaseMessage(p *project) {
 	r := &p.rebase
+	if r.busy {
+		return
+	}
 	msg := strings.TrimSpace(r.message.Text())
 	switch r.editMode {
 	case rebaseEditPlan:
@@ -348,7 +354,7 @@ func (a *App) cancelRebaseMessage(p *project) {
 // holds, to be amended and continued.
 func (a *App) openRebaseAmend(p *project) {
 	r := &p.rebase
-	if r.session == nil || r.session.CurrentMessage == nil {
+	if r.busy || r.session == nil || r.session.CurrentMessage == nil {
 		return
 	}
 	r.open = true

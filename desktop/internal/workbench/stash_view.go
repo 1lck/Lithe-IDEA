@@ -180,8 +180,8 @@ func (a *App) drawStashPushDialog(p *project) {
 	closed := ui.Modal(&open, title, spec, func() {
 		ui.Column().FillWidth().Gap(10).Children(func() {
 			label := i18n.Shared(lang, "git.stashMessage")
-			submitted = ui.TextField(&s.message, label, label).FillWidth().Submitted()
-			ui.Checkbox(&s.untracked, i18n.Shared(lang, "git.saved.untracked"))
+			submitted = ui.TextField(&s.message, label, label).FillWidth().Disabled(s.busy).Submitted()
+			ui.Checkbox(&s.untracked, i18n.Shared(lang, "git.saved.untracked")).Disabled(s.busy)
 		})
 	}, func() {
 		if ui.Button(i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked() {

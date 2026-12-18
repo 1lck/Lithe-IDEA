@@ -229,6 +229,9 @@ func (a *App) stashWrite(p *project, operation string, write func(ctx context.Co
 // openStashPush opens the dialog that stashes the local changes.
 func (a *App) openStashPush(p *project) {
 	s := &p.stash
+	if s.busy {
+		return
+	}
 	s.pushOpen, s.writeErr = true, ""
 	s.message.SetText("")
 }
@@ -237,6 +240,9 @@ func (a *App) openStashPush(p *project) {
 // the dialog asks for them, and closes the dialog.
 func (a *App) pushStash(p *project) {
 	s := &p.stash
+	if s.busy {
+		return
+	}
 	message, untracked := strings.TrimSpace(s.message.Text()), s.untracked
 	s.pushOpen = false
 	a.stashWrite(p, "git_stash_push", func(ctx context.Context, k gitReviewKernel, root string) error {
@@ -261,13 +267,16 @@ func (a *App) applyStash(p *project, stash core.GitStash, pop bool) {
 
 // confirmDropStash asks the user to confirm dropping stash.
 func (s *stashState) confirmDropStash(stash core.GitStash) {
+	if s.busy {
+		return
+	}
 	s.dropping = &stash
 }
 
 // dropStash drops the stash the user confirmed dropping.
 func (a *App) dropStash(p *project) {
 	s := &p.stash
-	if s.dropping == nil {
+	if s.busy || s.dropping == nil {
 		return
 	}
 	stash := *s.dropping
