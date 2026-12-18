@@ -98,13 +98,13 @@ func (a *App) drawRebaseEditor(p *project) {
 	}
 	ui.Column().Fill().Gap(8).Children(func() {
 		ui.Text(title).Weight(gfx.WeightMedium)
-		ui.TextArea(&r.message, title, title).FillWidth().Grow(1)
+		ui.TextArea(&r.message, title, title).FillWidth().Grow(1).Disabled(r.busy)
 		ui.Row().FillWidth().Shrink(0).Gap(6).Children(func() {
 			ui.Spacer()
 			if ui.Button(i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked() {
 				ui.After(func() { a.cancelRebaseMessage(p) })
 			}
-			if ui.Button(i18n.Shared(lang, "desktop.rebase.messageApply")).Primary().Disabled(r.editMode == rebaseEditPlan && r.editAction == "reword" && strings.TrimSpace(r.message.Text()) == "").Clicked() {
+			if ui.Button(i18n.Shared(lang, "desktop.rebase.messageApply")).Primary().Disabled(r.busy || (r.editMode == rebaseEditPlan && r.editAction == "reword" && strings.TrimSpace(r.message.Text()) == "")).Clicked() {
 				ui.After(func() { a.confirmRebaseMessage(p) })
 			}
 		})

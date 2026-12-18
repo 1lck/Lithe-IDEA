@@ -181,7 +181,7 @@ func (a *App) drawShelveDialog(p *project) {
 	closed := ui.Modal(&open, title, ui.ModalSpec{Width: 440}, func() {
 		ui.Column().FillWidth().Gap(10).Children(func() {
 			label := i18n.Shared(lang, "native.name")
-			submitted = ui.TextField(&s.message, label, label).FillWidth().Submitted()
+			submitted = ui.TextField(&s.message, label, label).FillWidth().Disabled(s.busy).Submitted()
 		})
 	}, func() {
 		if ui.Button(i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked() {
