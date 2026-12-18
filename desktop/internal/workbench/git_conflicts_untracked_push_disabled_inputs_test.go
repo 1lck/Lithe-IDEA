@@ -707,3 +707,100 @@ func TestWorkspacePushDialogNoCloseWhileBusyAndDisabledControlsWhileLoading(t *t
 		t.Fatal("workspace push did not close once busy cleared")
 	}
 }
+
+type blockingToolsDiscoveryKernel struct {
+	*gitKernel
+	mu    sync.Mutex
+	gate  *blockingGate
+	calls atomic.Int32
+}
+
+func (k *blockingToolsDiscoveryKernel) DiscoverWorkspaceRepositories(ctx context.Context, root string) (core.WorkspaceRepositoriesResult, error) {
+	k.calls.Add(1)
+	k.mu.Lock()
+	gate := k.gate
+	k.mu.Unlock()
+	if gate != nil {
+		if err := gate.SignalAndWait(ctx); err != nil {
+			return core.WorkspaceRepositoriesResult{}, err
+		}
+	}
+	return k.gitKernel.DiscoverWorkspaceRepositories(ctx, root)
+}
+
+func TestRepositoriesDialogLoadingLocksRefreshAndReopenRecovers(t *testing.T) {
+	dir := newTestRepository(t)
+	kernel := &blockingToolsDiscoveryKernel{gitKernel: &gitKernel{Client: core.NewClient()}}
+	h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
+	p := h.openCommit(dir)
+	h.settleChain()
+
+	lang := h.app.language()
+	refreshLabel := i18n.Shared(lang, "desktop.gitReview.refresh")
+	closeBtnLabel := i18n.Shared(lang, "desktop.gitReview.close")
+
+	gate1 := newBlockingGate(t)
+	kernel.mu.Lock()
+	kernel.gate = gate1
+	kernel.mu.Unlock()
+	callsBefore := kernel.calls.Load()
+
+	h.app.post(func(a *App) { a.openTools(p) })
+	pumpBusyFrame(t, h)
+	gate1.AwaitStarted(t, "DiscoverWorkspaceRepositories(open)")
+	pumpBusyFrame(t, h)
+
+	tools := &p.review.tools
+	if !tools.open || !tools.loading {
+		t.Fatalf("expected tools dialog open and loading: %+v", *tools)
+	}
+	if hit, ok := h.findPageHit(refreshLabel); !ok || !hit.Disabled {
+		t.Fatalf("Refresh disabled = %v (found=%v) while loading, want true", hit.Disabled, ok)
+	}
+	h.sendClick(center(h.pageHit(refreshLabel).Bounds))
+	h.app.post(func(a *App) {
+		a.loadTools(p)
+		a.openTools(p)
+	})
+	pumpBusyFrame(t, h)
+	if kernel.calls.Load() != callsBefore+1 {
+		t.Fatalf("DiscoverWorkspaceRepositories calls = %d while loading, want %d", kernel.calls.Load(), callsBefore+1)
+	}
+
+	// Dismiss while loading, let the stale discovery return while closed, and reopen.
+	h.sendClick(center(h.pageHit(closeBtnLabel).Bounds))
+	h.await("tools dialog closed while loading", func() bool { return !tools.open && !tools.loading })
+	kernel.mu.Lock()
+	kernel.gate = nil
+	kernel.mu.Unlock()
+	gate1.Release()
+	h.settleChain()
+
+	gate2 := newBlockingGate(t)
+	kernel.mu.Lock()
+	kernel.gate = gate2
+	kernel.mu.Unlock()
+	reopenBefore := kernel.calls.Load()
+	h.app.post(func(a *App) { a.openTools(p) })
+	pumpBusyFrame(t, h)
+	gate2.AwaitStarted(t, "DiscoverWorkspaceRepositories(reopen)")
+	pumpBusyFrame(t, h)
+	if kernel.calls.Load() != reopenBefore+1 {
+		t.Fatalf("reopening after close-while-loading did not reload: calls=%d want %d", kernel.calls.Load(), reopenBefore+1)
+	}
+
+	kernel.mu.Lock()
+	kernel.gate = nil
+	kernel.mu.Unlock()
+	gate2.Release()
+	h.await("tools dialog settled after reopen", func() bool { return tools.open && !tools.loading && len(tools.repositories) > 0 })
+	h.settleChain()
+
+	if hit, ok := h.findPageHit(refreshLabel); !ok || hit.Disabled {
+		t.Fatalf("Refresh remained disabled after reopen settled (found=%v disabled=%v)", ok, hit.Disabled)
+	}
+	h.clickNamed(closeBtnLabel)
+	if tools.open {
+		t.Fatal("tools dialog did not close")
+	}
+}

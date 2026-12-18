@@ -246,7 +246,7 @@ func (a *App) closeUntracked(p *project) {
 	if u.staging {
 		return
 	}
-	u.open = false
+	u.open, u.loading = false, false
 	u.gen++
 }
 

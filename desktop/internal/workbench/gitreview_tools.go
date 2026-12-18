@@ -186,7 +186,13 @@ func (a *App) openTools(p *project) {
 		return
 	}
 	t := &p.review.tools
-	t.open, t.err = true, ""
+	if !t.open {
+		t.open, t.loading, t.err = true, false, ""
+	} else if t.loading {
+		return
+	} else {
+		t.err = ""
+	}
 	a.performed("git.tools.open", surfaceMenu)
 	a.loadTools(p)
 }
@@ -194,7 +200,7 @@ func (a *App) openTools(p *project) {
 // closeTools closes the dialog.
 func (a *App) closeTools(p *project) {
 	t := &p.review.tools
-	t.open = false
+	t.open, t.loading = false, false
 	t.gen++
 }
 
