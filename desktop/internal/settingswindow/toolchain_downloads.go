@@ -313,6 +313,7 @@ func (w *window) pickToolDownloadParent(r *toolDownloadReview, folder, title str
 	}
 	if err != nil {
 		w.toolchains.failed = err
+		reportSettingsError(w.ctrl.opts, "toolchain_download_directory_pick", err)
 		return
 	}
 	if path != "" && w.toolchains.review == r && !w.toolchains.busy() {
