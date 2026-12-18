@@ -4,7 +4,7 @@
   "group": "搜索与导航",
   "capability": "项目替换先预览并确认，可排除文件；打开文档支持撤销，磁盘变更冲突时跳过。",
   "owner": "Search",
-  "verification": "搜索后打开替换预览，取消确认应不改文件；选择部分文件应用，检查打开文档未自动保存且可撤销，关闭文件保持编码、字节顺序标记和换行；预览后外部修改文件应被跳过并提示。",
+  "verification": "搜索后打开替换预览，取消确认应不改文件；选择部分文件应用，检查打开文档未自动保存且可撤销，关闭文件保持编码、字节顺序标记和换行；预览后外部修改文件应被跳过并提示。2026-12-18 补齐全局替换输入框在预览/应用期间禁用以及替换预览弹窗在应用期间的 NoClose、取消/复选框禁用与行右键防护回归（desktop/internal/workbench/build_replace_runconfig_disabled_inputs_test.go 与 build_replace_runconfig_disabled_inputs_visual_test.go，macOS 无头 -tags dev -race 与视觉截图验证；Windows/Linux 待对应平台验证）。",
   "notes": "替换不是跨文件原子事务；打开文档仅修改编辑缓冲，关闭文件按预览身份与当前字节校验后写入。",
   "macos": {
     "implementationStatus": "implemented",
@@ -14,7 +14,9 @@
       "desktop/internal/workbench/search_replace_view.go",
       "desktop/internal/workbench/search.go",
       "desktop/internal/documentio/write.go",
-      "desktop/internal/workbench/search_replace_menu_test.go"
+      "desktop/internal/workbench/search_replace_menu_test.go",
+      "desktop/internal/workbench/build_replace_runconfig_disabled_inputs_test.go",
+      "desktop/internal/workbench/build_replace_runconfig_disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -25,7 +27,9 @@
       "desktop/internal/workbench/search_replace_view.go",
       "desktop/internal/workbench/search.go",
       "desktop/internal/documentio/write.go",
-      "desktop/internal/workbench/search_replace_menu_test.go"
+      "desktop/internal/workbench/search_replace_menu_test.go",
+      "desktop/internal/workbench/build_replace_runconfig_disabled_inputs_test.go",
+      "desktop/internal/workbench/build_replace_runconfig_disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -36,7 +40,9 @@
       "desktop/internal/workbench/search_replace_view.go",
       "desktop/internal/workbench/search.go",
       "desktop/internal/documentio/write.go",
-      "desktop/internal/workbench/search_replace_menu_test.go"
+      "desktop/internal/workbench/search_replace_menu_test.go",
+      "desktop/internal/workbench/build_replace_runconfig_disabled_inputs_test.go",
+      "desktop/internal/workbench/build_replace_runconfig_disabled_inputs_visual_test.go"
     ]
   },
   "legacy": {

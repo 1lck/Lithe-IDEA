@@ -358,7 +358,7 @@ func (a *App) buildDroppedOptionRows(language i18n.Language, p *project, ready b
 	ui.Row().FillWidth().Children(func() {
 		ui.Spacer()
 		ui.Part("clear-dropped")
-		if ui.Button(i18n.Shared(language, "desktop.build.clearDropped")).Outline().Small().Disabled(!ready).Clicked() {
+		if ui.Button(i18n.Shared(language, "desktop.build.clearDropped")).Outline().Small().Disabled(!ready || p.build.optionSaving).Clicked() {
 			ui.After(func() {
 				a.performed("build.options.clearDropped", surfaceButton)
 				a.clearDroppedBuildOptions(p)

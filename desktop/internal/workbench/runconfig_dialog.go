@@ -215,6 +215,9 @@ func (a *App) openRunConfigDialog(p *project, id string) {
 
 // closeRunConfigDialog closes the dialog and drops every draft; answers still out are ignored.
 func (a *App) closeRunConfigDialog(p *project) {
+	if p == nil || p.runConfigs.dialog.saving {
+		return
+	}
 	d := &p.runConfigs.dialog
 	if t := p.runConfigs.task; t != nil {
 		p.closeRunConfigTask(t)
@@ -271,6 +274,9 @@ func (draft *runConfigDraft) busy() bool {
 // selectRunConfigDraft selects configuration key and reads its editor the first time.
 func (a *App) selectRunConfigDraft(p *project, key string) {
 	d := &p.runConfigs.dialog
+	if d.saving {
+		return
+	}
 	d.selected, d.node, d.newMenu, d.folderError = key, runConfigDialogNode{}, runConfigNewMenuClosed, ""
 	if d.drafts[key] != nil {
 		return
@@ -300,11 +306,14 @@ func (d *runConfigDialog) selectRunConfigDialogNode(node runConfigDialogNode) {
 
 // selectRunConfigDialogRow selects the configuration, group or folder of a row of the tree.
 func (a *App) selectRunConfigDialogRow(p *project, row runConfigDialogRow) {
+	d := &p.runConfigs.dialog
+	if d.saving {
+		return
+	}
 	if row.key != "" {
 		a.selectRunConfigDraft(p, row.key)
 		return
 	}
-	d := &p.runConfigs.dialog
 	if d.selected != "" || d.node != row.node {
 		d.selectRunConfigDialogNode(row.node)
 	}
@@ -315,6 +324,9 @@ func (a *App) selectRunConfigDialogRow(p *project, row runConfigDialogRow) {
 // one, the new configuration goes in that folder, as in IDEA.
 func (a *App) addRunConfigDraft(p *project, kind runConfigKind, values map[string]json.RawMessage) {
 	d := &p.runConfigs.dialog
+	if d.saving {
+		return
+	}
 	group := kind.groupKey()
 	folder := d.node.folder
 	if d.selected != "" {
@@ -767,6 +779,9 @@ func (p *project) ungroupRunConfigFolder() {
 // list. The first manual order is the one the tree shows, so turning sorting off moves nothing.
 func (p *project) toggleRunConfigDialogSort() {
 	d := &p.runConfigs.dialog
+	if d.saving {
+		return
+	}
 	sorted := !p.runConfigDialogSorted()
 	if !sorted && d.order == nil {
 		d.order = d.displayOrder()
@@ -939,7 +954,7 @@ func (a *App) applyRunConfigDialog(p *project, step runConfigDialogStep) {
 	}
 	// The save order follows the tree, so a configuration added since the last paint saves too.
 	p.collectRunConfigDialogRows(a)
-	d.saving, d.failure = true, ""
+	d.saving, d.failure, d.newMenu = true, "", runConfigNewMenuClosed
 	generation := d.generation
 	current := func() bool { return d.generation == generation }
 	failedAt := func(key, failure string) {
