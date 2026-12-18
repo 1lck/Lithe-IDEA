@@ -212,6 +212,7 @@ func (a *App) gitMergeHeaderRow(title, detail string, trailing func()) {
 func (a *App) gitMergeToolbar(p *project, d *document, s *gitConflictSelection) {
 	m, lang := &s.merge, a.language()
 	can := a.canAcceptGitMerge(p, d, s)
+	busy := p.gitHistory.conflicts.dialogBusy(p)
 	conflicts := m.unresolvedCount()
 	resolvable := m.resolvable()
 	ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(6).PadX(10).PadY(6).Background(a.colors.Panel).Children(func() {
@@ -229,9 +230,13 @@ func (a *App) gitMergeToolbar(p *project, d *document, s *gitConflictSelection) 
 		if ui.Button(i18n.Shared(lang, "desktop.gitMerge.acceptAllTheirs")).Icon(icons.ChevronLeft).Small().Outline().Disabled(!can || conflicts == 0).Clicked() {
 			ui.After(func() { a.acceptGitMerge(p, d, s, gitMergeBlocks(m, gitMergeTheirs), gitMergeTheirs) })
 		}
+		beforeWhitespace := m.ignoreWhitespace
 		ui.Part("whitespace")
-		if ui.Checkbox(&m.ignoreWhitespace, i18n.Shared(lang, "desktop.gitMerge.ignoreWhitespace")).Changed() {
+		if ui.Checkbox(&m.ignoreWhitespace, i18n.Shared(lang, "desktop.gitMerge.ignoreWhitespace")).Disabled(busy).Changed() && !busy {
 			a.invalidator.Invalidate()
+		}
+		if busy {
+			m.ignoreWhitespace = beforeWhitespace
 		}
 		ui.Button(i18n.Shared(lang, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
 			Tooltip(i18n.Shared(lang, "desktop.gitMerge.ignoreWhitespaceHint"))
