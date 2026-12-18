@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/keymapimport"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/gfx"
@@ -157,4 +158,22 @@ func TestImportedDebugShortcutsExecuteAndRespectSessionState(t *testing.T) {
 	for _, id := range []string{shortcuts.StepOver, shortcuts.StepInto, shortcuts.StepOut, shortcuts.Continue, shortcuts.Pause, shortcuts.Stop} {
 		assertEnabled(id, false)
 	}
+}
+
+func TestVSCodeF5ResumesPausedDebugSession(t *testing.T) {
+	h, p := pausedDebugSession(t)
+	result, err := core.NewClient().ReduceKeymapSchemes(t.Context(), core.KeymapSchemeRequest{Operation: "select", ID: "builtin:vscode"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result.Bindings[shortcuts.StartOrContinue]; len(got) != 1 || got[0] != "f5" {
+		t.Fatalf("start/continue binding: %v", result.Bindings)
+	}
+	h.app.settings.Keymap = result.Bindings
+	h.app.invalidator.Invalidate()
+	h.settle()
+	if err := h.driver.Key(gfx.KeyF5, 0); err != nil {
+		t.Fatal(err)
+	}
+	awaitDocumentState(t, h, func() bool { return p.debug.state == "running" })
 }

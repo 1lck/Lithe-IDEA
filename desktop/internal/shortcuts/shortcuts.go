@@ -146,9 +146,10 @@ func closeTabDefaults() []keymap.Chord {
 
 // IDs of the actions the window treats specially when their keys are pressed.
 const (
-	FindAction = "search.findAction"
-	InlineEdit = "editor.inlineEdit"
-	GoToLine   = "navigate.gotoLine"
+	StartOrContinue = "debug.startOrContinue"
+	FindAction      = "search.findAction"
+	InlineEdit      = "editor.inlineEdit"
+	GoToLine        = "navigate.gotoLine"
 	// CloseTab closes the selected tab where the keys are: the focused terminal's, else the one
 	// the editor group shows.
 	CloseTab = "tab.close"
@@ -214,6 +215,7 @@ var Catalog = append([]Action{
 	{ID: "git.branches", Group: GroupGit, Title: func(m *i18n.Messages) string { return m.Commands.Branches }},
 	{ID: "git.console", Group: GroupGit, Title: func(m *i18n.Messages) string { return m.Commands.GitConsole }},
 	{ID: "run.selected", Group: GroupRun, Title: func(m *i18n.Messages) string { return m.Commands.Run }},
+	{ID: StartOrContinue, Group: GroupRun, Title: func(m *i18n.Messages) string { return m.Commands.Debug + " / " + m.Debug.Continue }},
 	{ID: "debug.start", Group: GroupRun, Title: func(m *i18n.Messages) string { return m.Commands.Debug }},
 	{ID: "debug.toggleBreakpoint", Group: GroupRun, Title: func(m *i18n.Messages) string { return m.Commands.ToggleBreakpoint }},
 	{ID: "terminal.new", Group: GroupTerminal, Title: func(m *i18n.Messages) string { return m.Commands.NewTerminal }},
@@ -375,11 +377,16 @@ func (o Overrides) Owner(c keymap.Chord, except string) (Action, bool) {
 // With is a copy of o in which action id runs on chords; the entry is removed when the
 // chords are the defaults again.
 func (o Overrides) With(id string, list []keymap.Chord) Overrides {
+	return o.WithDefaults(id, list, nil)
+}
+
+// WithDefaults stores only changes relative to the selected preset.
+func (o Overrides) WithDefaults(id string, list []keymap.Chord, defaults Overrides) Overrides {
 	out := make(Overrides, len(o)+1)
 	for key, value := range o {
 		out[key] = value
 	}
-	if action, ok := Find(id); ok && slices.Equal(action.Defaults, list) {
+	if action, ok := Find(id); ok && slices.Equal(defaults.Effective(action), list) {
 		delete(out, id)
 		return out
 	}

@@ -67,7 +67,7 @@ func TestBuiltinKeymapImportCreatesIndependentSchemeOnlyAfterConfirmation(t *tes
 	}
 	w.keyImport.request = work
 	w.finishKeymapImport(result, nil)
-	if len(*saved) != 1 || len(w.sess.values.KeymapSchemes.Schemes) != 2 || w.sess.values.KeymapSchemes.Active == "default" {
+	if len(*saved) != 1 || len(w.sess.values.KeymapSchemes.Schemes) != 4 || w.sess.values.KeymapSchemes.Active == "default" {
 		t.Fatalf("scheme not published: %+v", w.sess.values.KeymapSchemes)
 	}
 	if !reflect.DeepEqual(w.sess.values.Keymap[shortcuts.GoToLine], []string{"ctrl+alt+g"}) {
@@ -95,7 +95,7 @@ func TestBuiltinKeymapImportCancelAndStaleResultNeverPublish(t *testing.T) {
 				w.sess.values.Keymap = shortcuts.Overrides{shortcuts.GoToLine: []string{"alt+g"}}
 			}
 			w.finishKeymapImport(result, nil)
-			if len(*saved) != 0 || len(w.sess.values.KeymapSchemes.Schemes) != 1 {
+			if len(*saved) != 0 || len(w.sess.values.KeymapSchemes.Schemes) != 3 {
 				t.Fatal("stale/canceled result published")
 			}
 			if mode == "changed" && !errors.Is(w.keyImport.failure, errKeymapImportStale) {
@@ -123,7 +123,7 @@ func TestBuiltinKeymapImportRejectsEditedSourceAndDuplicateNamesWithoutPartialSc
 	if _, err := runKeymapImport(t.Context(), work); err == nil {
 		t.Fatal("duplicate name accepted")
 	}
-	if len(*saved) != 0 || len(w.sess.values.KeymapSchemes.Schemes) != 1 {
+	if len(*saved) != 0 || len(w.sess.values.KeymapSchemes.Schemes) != 3 {
 		t.Fatal("failure partially published")
 	}
 }

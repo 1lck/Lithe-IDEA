@@ -11437,7 +11437,7 @@
     "desktop.keymapSchemes.renameTitle": "Rename keymap scheme",
     "desktop.keymapSchemes.invalidName": "Enter a scheme name of 1–64 characters.",
     "desktop.keymapSchemes.duplicateName": "A scheme with this name already exists.",
-    "desktop.keymapSchemes.limit": "Up to 16 keymap schemes can be saved.",
+    "desktop.keymapSchemes.limit": "Up to 15 custom keymap schemes can be saved.",
     "desktop.keymapSchemes.failed": "Could not update keymap schemes. The original scheme is preserved.",
     "desktop.editorFind.count": "{current}/{total}",
     "desktop.editorFind.replaced": "Replaced occurrences: {count}.",

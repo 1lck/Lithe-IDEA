@@ -141,8 +141,7 @@ func (w *window) finishKeymapImport(result keymapImportResult, err error) {
 	}
 	s.result, s.ready = result, true
 	if s.request.Apply {
-		w.sess.values.KeymapSchemes = result.Scheme.State
-		w.sess.values.Keymap = shortcuts.Overrides(result.Scheme.Bindings)
+		w.applyScheme(result.Scheme)
 		if set := w.ctrl.opts.SetKeymapSchemes; set != nil {
 			set(result.Scheme)
 		}

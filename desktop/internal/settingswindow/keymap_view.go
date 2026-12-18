@@ -35,14 +35,14 @@ type keymapState struct {
 func (w *window) keymapPage() {
 	t := &w.text.Keymap
 	k := &w.keymap
-	keys := w.sess.values.Keymap
 	w.pageScroll(pageKeymap, func() {
 		w.keymapSchemeCard()
+		keys := w.sess.values.Keymap
 		ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 			ui.Part("keymap-search")
 			ui.TextField(&k.query, t.Search, t.SearchPlaceholder).Icon(icons.Search).Grow(1).MinWidth(0)
 			ui.Part("keymap-reset-all")
-			if ui.Button(t.ResetAll).Outline().Small().Disabled(len(keys) == 0).Clicked() {
+			if ui.Button(t.ResetAll).Outline().Small().Disabled(len(w.scheme.changes) == 0).Clicked() {
 				k.recording, k.message = "", ""
 				w.setKeymap(nil)
 			}
@@ -113,7 +113,7 @@ func (w *window) keymapRow(action shortcuts.Action, keys shortcuts.Overrides) {
 		row := ui.Row().FillWidth().MinHeight(28).Items(ui.Center).Gap(6).HitWith(ui.ID(), action.Title(w.text), gfx.HitOptions{SkipFocus: true})
 		row.Children(func() {
 			ui.Text(action.Title(w.text)).FontSize(13).Color(p.text).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
-			if keys.Changed(action.ID) {
+			if w.scheme.changes.Changed(action.ID) {
 				ui.Text(t.Modified).FontSize(11).Color(p.muted).Shrink(0)
 			}
 			gesture := action.GestureText(w.text)
@@ -136,7 +136,7 @@ func (w *window) keymapRow(action shortcuts.Action, keys shortcuts.Overrides) {
 					if ui.Button(t.Remove).Icon(icons.X).IconOnly().Ghost().Size(16, 16).Clicked() {
 						rest := slices.Clone(list)
 						rest = slices.Delete(rest, i, i+1)
-						ui.After(func() { w.setKeymap(w.sess.values.Keymap.With(action.ID, rest)) })
+						ui.After(func() { w.setKeymap(w.scheme.changes.WithDefaults(action.ID, rest, w.scheme.defaults)) })
 					}
 				})
 			}
@@ -150,7 +150,7 @@ func (w *window) keymapRow(action shortcuts.Action, keys shortcuts.Overrides) {
 			// gray outline that cannot be pressed while they do not.
 			ui.Part("reset")
 			reset := ui.Button(t.Reset).Small()
-			if !keys.Changed(action.ID) {
+			if !w.scheme.changes.Changed(action.ID) {
 				reset = reset.Outline().Disabled(true)
 			} else {
 				reset = reset.Primary()
@@ -159,7 +159,7 @@ func (w *window) keymapRow(action shortcuts.Action, keys shortcuts.Overrides) {
 				ui.After(func() { w.restoreKeymapAction(action) })
 			}
 		})
-		w.keymapRowMenu(row, action, keys)
+		w.keymapRowMenu(row, action)
 		if k.messageFor == action.ID && k.message != "" {
 			ui.Wrap(k.message).FontSize(12).Color(p.danger)
 		}
@@ -168,14 +168,14 @@ func (w *window) keymapRow(action shortcuts.Action, keys shortcuts.Overrides) {
 
 // keymapRowMenu is the context menu of an action's row: Add Shortcut records a new chord for
 // it, Restore Default drops the user's changes to its keys.
-func (w *window) keymapRowMenu(row ui.Box, action shortcuts.Action, keys shortcuts.Overrides) {
+func (w *window) keymapRowMenu(row ui.Box, action shortcuts.Action) {
 	ui.ContextMenu(row, func(menu *ui.MenuItems) {
 		t := &w.text.Keymap
 		menu.WidthRange(160, 240)
 		if menu.Item(t.Add).Clicked() {
 			ui.After(func() { w.beginRecording(action) })
 		}
-		if keys.Changed(action.ID) && menu.Item(t.RestoreDefault).Clicked() {
+		if w.scheme.changes.Changed(action.ID) && menu.Item(t.RestoreDefault).Clicked() {
 			ui.After(func() { w.restoreKeymapAction(action) })
 		}
 	})
@@ -185,14 +185,14 @@ func (w *window) keymapRowMenu(row ui.Box, action shortcuts.Action, keys shortcu
 func (w *window) restoreKeymapAction(action shortcuts.Action) {
 	keys := w.sess.values.Keymap
 	w.keymap.recording, w.keymap.message = "", ""
-	for _, chord := range action.Defaults {
+	for _, chord := range w.scheme.defaults.Effective(action) {
 		if owner, taken := keys.Owner(chord, action.ID); taken {
 			w.keymap.messageFor = action.ID
 			w.keymap.message = w.text.Keymap.Conflict(shortcuts.Text(w.text, chord), owner.Title(w.text))
 			return
 		}
 	}
-	w.setKeymap(keys.Without(action.ID))
+	w.setKeymap(w.scheme.changes.Without(action.ID))
 }
 
 // beginRecording shows the recorder that takes the next chord for action.
@@ -311,7 +311,7 @@ func (w *window) recordChord(action shortcuts.Action, list []keymap.Chord, chord
 	if slices.Contains(list, chord) {
 		return
 	}
-	w.setKeymap(keys.With(action.ID, append(slices.Clone(list), chord)))
+	w.setKeymap(w.scheme.changes.WithDefaults(action.ID, append(slices.Clone(list), chord), w.scheme.defaults))
 }
 
 // setKeymap stores the user's key changes and hands them to the settings owner.
@@ -319,13 +319,13 @@ func (w *window) setKeymap(value shortcuts.Overrides) {
 	if w.sess.finished.Load() {
 		return
 	}
-	if len(value) == 0 {
-		value = nil
-	}
 	if !w.updateKeymapScheme(value) {
 		return
 	}
-	w.sess.values.Keymap = value
+	value = w.sess.values.Keymap
+	if len(value) == 0 {
+		value = nil
+	}
 	if w.ctrl.opts.SetKeymap != nil {
 		w.ctrl.opts.SetKeymap(value)
 	}

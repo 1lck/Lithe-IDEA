@@ -495,6 +495,14 @@ func (a *App) pluginSemanticsTrigger(event gfx.KeyEvent, p *project, d *document
 		return gfx.EventResult{}, false
 	}
 	id := a.settings.Keymap.WorkbenchAction(chord)
+	// Viva leaves plain and Shift function keys to the focused text control.
+	// Route run commands and Find Action here as well as at window level.
+	if id == "" && event.Key >= gfx.KeyF1 && event.Key <= gfx.KeyF12 {
+		if action, found := a.settings.Keymap.Owner(chord, ""); found && (action.Group == shortcuts.GroupRun || action.ID == shortcuts.FindAction) {
+			a.runShortcut(action.ID, d.caretView(), nil)
+			return gfx.EventResult{Handled: true, Repaint: true}, true
+		}
+	}
 	if id == "" {
 		return gfx.EventResult{}, false
 	}
