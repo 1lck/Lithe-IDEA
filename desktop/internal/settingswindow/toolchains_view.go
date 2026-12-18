@@ -1250,10 +1250,11 @@ func (w *window) toolchainAddRow(language i18n.Language, scope *toolchainScope, 
 	if t.inspectEffect == nil {
 		return
 	}
+	busy := t.busy()
 	ui.Row().FillWidth().MinWidth(0).PadX(8).PadY(6).Gap(6).Items(ui.Center).Children(func() {
 		if t.adding != tool.ID {
 			ui.Part("open")
-			if w.button(buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.addDirectory"), t.saving) {
+			if w.button(buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.addDirectory"), busy) {
 				t.adding = tool.ID
 			}
 			ui.Part("download")
@@ -1265,23 +1266,27 @@ func (w *window) toolchainAddRow(language i18n.Language, scope *toolchainScope, 
 		var field ui.Box
 		ui.Row().Grow(1).Shrink(1).MinWidth(0).Children(func() {
 			ui.Part("field")
-			field = w.filterField(input, directory, i18n.Shared(language, "desktop.buildSettings.addPlaceholder"), false)
+			field = w.editableField(input, directory, i18n.Shared(language, "desktop.buildSettings.addPlaceholder"), false, busy)
 		})
 		ui.Part("help")
 		w.infoButton(i18n.Shared(language, "desktop.buildSettings.addHelp"))
 		ui.Part("browse")
-		if w.button(buttonSmall, i18n.Shared(language, "desktop.pluginSettings.browse"), t.busy()) {
+		if w.button(buttonSmall, i18n.Shared(language, "desktop.pluginSettings.browse"), busy) {
 			// The native picker runs a modal message loop on Windows, so it must run after paint.
-			ui.After(func() { w.pickToolchainDirectory(tool.ID, input, directory) })
+			ui.After(func() {
+				if !t.busy() {
+					w.pickToolchainDirectory(tool.ID, input, directory)
+				}
+			})
 		}
 		home := strings.TrimSpace(*input)
 		ui.Part("check")
-		check := w.button(buttonSmall, i18n.Shared(language, "desktop.buildSettings.checkAndUse"), home == "" || t.busy())
-		if (check || field.Submitted()) && home != "" && !t.busy() {
+		check := w.button(buttonSmall, i18n.Shared(language, "desktop.buildSettings.checkAndUse"), home == "" || busy)
+		if (check || field.Submitted()) && home != "" && !busy {
 			t.beginInspect(tool.ID, home)
 		}
 		ui.Part("cancel")
-		if w.button(buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.cancel"), false) {
+		if w.button(buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.cancel"), busy) && !busy {
 			t.adding = ""
 		}
 	})

@@ -419,7 +419,7 @@ func TestVisualWorkbench(t *testing.T) {
 					case "71-workbench-gear-menu":
 						visible = h.app.text.Title.Preferences
 					case "73-project-switcher":
-						visible = h.app.text.Title.OpenProjects
+						visible = h.app.text.Title.CurrentWorkspace
 					case "68-run-config-picker":
 						visible = h.shared("native.editConfiguration")
 					case "m07-git-tool-actions":
@@ -475,6 +475,59 @@ func TestVisualWorkbenchGradientStaysBehindPanels(t *testing.T) {
 	got := picture.RGBAAt(150, 280)
 	if got.R != 25 || got.G != 26 || got.B != 28 {
 		t.Fatalf("project gradient covered the opaque tool panel: %v, want #191a1c", got)
+	}
+}
+
+// The workbench splits sit in the gaps between rounded panels and draw no divider of
+// their own: Viva's Splitter paints its theme border in the strip and thickens it on
+// hover and press, which framed the editor and panels. The strip must stay the plain
+// chrome ground across its whole width.
+func TestVisualWorkbenchSplittersShowNoDividerLine(t *testing.T) {
+	var session *headless.Session
+	prefs := store.At(t.TempDir())
+	if err := prefs.Save(settingsFile, map[string]string{"theme": "dark"}); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessWithDriver(t, Options{Kernel: &testKernel{Client: core.NewClient()}, Store: prefs, Languages: []string{"en-US"}}, func(config app.Config) (*app.Driver, func(), error) {
+		config.Width, config.Height = 1200, 900
+		var err error
+		session, err = headless.Open(config, nil, headless.Options{Scale: 1})
+		if err != nil {
+			return nil, nil, err
+		}
+		return session.Driver(), session.Close, nil
+	})
+	h.openTree(t, t.TempDir())
+	h.app.post(func(a *App) { a.openToolWindow(itemGit) })
+	h.settle()
+	plan := h.app.layout.frame
+	if !plan.left() || !plan.bottom() {
+		t.Fatalf("the project and Git panels did not open: %+v", plan)
+	}
+	picture, err := session.Image()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rect := h.app.layout.mainRect
+	// Stay below the project gradient (300 points deep), inside the top row.
+	verticalY := int(rect.Y + 330)
+	if verticalY <= 300 || float32(verticalY) >= rect.Y+plan.topH-20 {
+		t.Fatalf("sample y %d is outside the top row %v..%v", verticalY, rect.Y, rect.Y+plan.topH)
+	}
+	verticalX := int(rect.X + plan.leftW)
+	want := picture.RGBAAt(verticalX, verticalY)
+	for i := range shellSplitter {
+		if got := picture.RGBAAt(verticalX+i, verticalY); got != want {
+			t.Fatalf("left splitter column %d is %v, want the gap ground %v", i, got, want)
+		}
+	}
+	horizontalX := int(rect.X + plan.leftW + shellSplitter + plan.editorW*3/4)
+	horizontalY := int(rect.Y + plan.topH)
+	want = picture.RGBAAt(horizontalX, horizontalY)
+	for i := range shellSplitter {
+		if got := picture.RGBAAt(horizontalX, horizontalY+i); got != want {
+			t.Fatalf("bottom splitter row %d is %v, want the gap ground %v", i, got, want)
+		}
 	}
 }
 

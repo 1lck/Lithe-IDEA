@@ -194,6 +194,9 @@ func (a *App) openBuildOptions(p *project, instance *buildInstance) {
 // the background with Core's answer; neither stores anything.
 func (a *App) readBuildIgnoredPaths(p *project, inherit bool) {
 	e := &p.build.options
+	if !e.open || e.saving || (inherit && e.ignored.restoring) {
+		return
+	}
 	e.ignored.restoring = inherit
 	kernel, prefs, root, session := a.kernel, a.buildPrefsStore(), p.root, e.session
 	var captured *buildInstance
@@ -435,6 +438,14 @@ func (p *project) buildInstanceByID(id string) *buildInstance {
 	return nil
 }
 
+// closeBuildOptions dismisses the Build options dialog when no save is in flight.
+func (a *App) closeBuildOptions(p *project) {
+	if p == nil || p.build.options.saving {
+		return
+	}
+	p.build.options = buildOptionsEditor{}
+}
+
 // buildOptionsDialog declares the Build options dialog while it is open: the Detection section, then the
 // options of the instance it was opened on.
 func (a *App) buildOptionsDialog(p *project) {
@@ -451,7 +462,7 @@ func (a *App) buildOptionsDialog(p *project) {
 	if e.instance != "" {
 		title = i18n.SharedFormat(language, "desktop.build.instanceOptions", map[string]string{"name": e.name})
 	}
-	closed := ui.Modal(&open, title, ui.ModalSpec{Width: 460, Height: 480}, func() {
+	closed := ui.Modal(&open, title, ui.ModalSpec{Width: 460, Height: 480, NoClose: e.saving}, func() {
 		var source string
 		var sourceLines int
 		ui.Part("build-options")
@@ -494,8 +505,8 @@ func (a *App) buildOptionsDialog(p *project) {
 			ui.Paragraph(e.failure, 4).Shrink(0).MarginTop(10).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 		}
 	}, func() {
-		if ui.Button(i18n.Shared(language, "desktop.git.cancel")).Outline().Clicked() {
-			ui.After(func() { p.build.options = buildOptionsEditor{} })
+		if ui.Button(i18n.Shared(language, "desktop.git.cancel")).Outline().Disabled(e.saving).Clicked() {
+			ui.After(func() { a.closeBuildOptions(p) })
 		}
 		if ui.Button(i18n.Shared(language, "ui.save")).Primary().Disabled(!ready || e.ignored.restoring || p.build.optionSaving).Clicked() {
 			ui.After(func() {
@@ -504,12 +515,8 @@ func (a *App) buildOptionsDialog(p *project) {
 			})
 		}
 	})
-	if closed {
-		ui.After(func() {
-			if !p.build.options.saving {
-				p.build.options = buildOptionsEditor{}
-			}
-		})
+	if closed && !e.saving {
+		ui.After(func() { a.closeBuildOptions(p) })
 	}
 }
 

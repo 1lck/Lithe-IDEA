@@ -69,8 +69,8 @@ func TestVisualSettings(t *testing.T) {
 					SystemLanguage: language, Version: "0.7.0",
 					InstalledPlugins: func() []PluginFacts {
 						return []PluginFacts{
-							{ID: "dev.lithe.editor-shortcut-import", Name: "Editor Shortcut Import", Vendor: "Lithe", Version: "1.0.0", Source: PluginSourceMarketplace},
-							{ID: "dev.lithe.java", Name: "Java Support", Vendor: "Lithe", Version: "1.0.0", Source: PluginSourceMarketplace},
+							{ID: "dev.lithe.test.shortcut-import", Name: "Shortcut Import", Vendor: "Lithe", Version: "1.0.0", Source: PluginSourceMarketplace},
+							{ID: "dev.lithe.test.demo-language", Name: "Demo Language", Vendor: "Lithe", Version: "1.0.0", Source: PluginSourceMarketplace},
 						}
 					},
 					PluginState: func(string) PluginState { return PluginState{Installed: true, Enabled: true, Version: "1.0.0"} }, SystemDark: func() bool { return theme == "dark" },

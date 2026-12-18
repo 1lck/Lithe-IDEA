@@ -1,15 +1,17 @@
 package workbench
 
 import (
+	"slices"
+	"strconv"
+
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/rowkey"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
-	"slices"
-	"strconv"
 )
 
 // This file declares the window's chrome as components of the workbench page: the title bar
@@ -643,15 +645,17 @@ func (a *App) chromeBranch() {
 }
 
 // projectMenu declares the open project menu under anchor, the project button: the actions
-// that begin a project, then the open project and the recent ones, scrolling when the list
-// is taller than the panel may be. A press outside it, or Escape, closes it.
+// that begin a project, then the project tabs open in this window (Current Workspace) and the
+// recent projects of this and other windows, scrolling when the list is taller than the panel
+// may be. A press outside it, or Escape, closes it.
 //
 // What a click asks for is done once the menu is declared. Opening or closing a project
 // replaces the state the menu is built from, so those two are queued with post.
 func (a *App) projectMenu(anchor ui.Box) {
 	var buf [chromeMenuRecents]int
 	recents := a.menuRecents(&buf)
-	var created, chosen, cloned, remote, current, closing bool
+	var created, chosen, cloned, remote, currentHit, closing bool
+	var switchTo *App
 	picked, removed := -1, -1
 	spec := ui.PopoverSpec{Align: ui.Start, Offset: chromeMenuOffset, Width: chromeMenuWidth, ConsumeOutsidePress: true}
 	open := true
@@ -667,14 +671,65 @@ func (a *App) projectMenu(anchor ui.Box) {
 			remote = a.menuAction(icons.Server, i18n.Shared(a.language(), "desktop.remote.menuItem"))
 
 			a.menuDivider()
-			a.menuTitle(a.text.Title.OpenProjects)
-			openRow := a.welcome.row(a.project.root, len(a.recent))
-			if r := a.project.remote; r != nil {
-				// The placeholder names no folder of this computer, so the row shows the host's.
-				openRow.name, openRow.path = a.project.name, r.remoteLocation()
+			a.menuTitle(a.text.Title.CurrentWorkspace)
+			tabs := []*App{a}
+			activeTab := a
+			if a.sessions != nil {
+				tabs = a.sessions.list
+				activeTab = a.sessions.active
 			}
-			ui.Part("current")
-			current, closing = a.projectMenuRow(openRow, a.project.git.branch(), true, false)
+			cacheBudget := len(a.recent) + len(tabs)
+			ui.Part("workspace-tabs")
+			ui.Column().FillWidth().Gap(chromeMenuItems).Children(func() {
+				var tabKeys rowkey.Keys
+				for slot, tab := range tabs {
+					p := tab.project
+					if p == nil {
+						continue
+					}
+					var row welcomeRow
+					switch {
+					case p.remote != nil:
+						// The placeholder names no folder of this computer, so the row shows the host's.
+						row = welcomeRow{
+							name:     p.name,
+							path:     p.remote.remoteLocation(),
+							identity: identityOf(p.root, p.name),
+						}
+					case p.standalone:
+						if d := tab.selectedEditorDocument(); d != nil && d.path != "" {
+							row = a.welcome.row(d.path, cacheBudget)
+							if d.name != "" {
+								row.name = d.name
+							}
+						} else {
+							row = a.welcome.row(p.root, cacheBudget)
+							row.name = p.name
+						}
+					default:
+						row = a.welcome.row(p.root, cacheBudget)
+					}
+					current := tab == activeTab
+					dismiss := ""
+					if current {
+						dismiss = a.text.Title.CloseProject
+					}
+					key := p.root
+					if p.standalone {
+						key = "document:" + strconv.Itoa(slot)
+					}
+					ui.Key(tabKeys.Next(key))
+					hit, closed := a.projectMenuRow(row, p.git.branch(), current, false, dismiss)
+					switch {
+					case closed:
+						closing = true
+					case current:
+						currentHit = hit
+					case hit:
+						switchTo = tab
+					}
+				}
+			})
 
 			a.menuDivider()
 			a.menuTitle(a.text.Title.RecentProjects)
@@ -682,20 +737,25 @@ func (a *App) projectMenu(anchor ui.Box) {
 				ui.Row().Height(chromeMenuRow).Shrink(0).Items(ui.Center).PadX(chromeEdge).Children(func() {
 					ui.Text(a.text.Title.NoRecentProjects).Color(a.colors.Subtle).LineHeight(chromeLineHeight)
 				})
-			}
-			for _, i := range recents {
-				entry := a.recent[i]
-				path := entry.Path
-				row := a.welcome.entryRow(entry, len(a.recent))
-				missing := a.missing[path]
-				// A folder that is gone cannot be opened, so its row is shown and not offered.
-				ui.Key(path)
-				hit, remove := a.projectMenuRow(row, a.title.branches[path], false, missing)
-				if remove {
-					removed = i
-				} else if hit && !missing {
-					picked = i
-				}
+			} else {
+				ui.Part("recent-projects")
+				ui.Column().FillWidth().Gap(chromeMenuItems).Children(func() {
+					var recentKeys rowkey.Keys
+					for _, i := range recents {
+						entry := a.recent[i]
+						path := entry.Path
+						row := a.welcome.entryRow(entry, cacheBudget)
+						missing := a.missing[path]
+						// A folder that is gone cannot be opened, so its row is shown and not offered.
+						ui.Key(recentKeys.Next(path))
+						hit, remove := a.projectMenuRow(row, a.title.branches[path], false, missing, a.text.Welcome.MenuRemove)
+						if remove {
+							removed = i
+						} else if hit && !missing {
+							picked = i
+						}
+					}
+				})
 			}
 		})
 	})
@@ -716,6 +776,17 @@ func (a *App) projectMenu(anchor ui.Box) {
 		a.title.projectOpen = false
 		a.performed("workspace.close", surfaceMenu)
 		a.post(func(a *App) { a.closeProject() })
+	case switchTo != nil:
+		a.title.projectOpen = false
+		target := switchTo
+		ui.After(func() {
+			if a.sessions == nil {
+				return
+			}
+			a.performed("workspace.tab.show", surfaceMenu)
+			a.sessions.restoreActive = nil
+			a.sessions.activate(target)
+		})
 	case removed >= 0:
 		path := a.recent[removed].Path
 		ui.After(func() {
@@ -728,7 +799,7 @@ func (a *App) projectMenu(anchor ui.Box) {
 		a.title.projectOpen = false
 		a.performed("workspace.project.switch", surfaceMenu)
 		a.post(func(a *App) { a.openRecent(path) })
-	case current, !open:
+	case currentHit, !open:
 		// The open project is already open, so choosing it only closes the menu.
 		a.title.projectOpen = false
 	}
@@ -762,10 +833,11 @@ func (a *App) menuTitle(label string) {
 }
 
 // projectMenuRow declares one project of the menu: its badge, its name, its folder and, when
-// it is a repository, its branch. The trailing X closes the current project or removes
-// a recent record; removing a record never opens or deletes its folder. The open project is marked as
-// selected. A project whose folder is gone is faded and inert.
-func (a *App) projectMenuRow(row welcomeRow, branch string, current, missing bool) (clicked, closed bool) {
+// it is a repository, its branch. dismiss names the trailing X action: the active project
+// closes its project, a recent removes its record, and another open tab has no X and only
+// switches to its tab when clicked. Removing a record never opens or deletes its folder. The
+// active project is marked as selected. A project whose folder is gone is faded and inert.
+func (a *App) projectMenuRow(row welcomeRow, branch string, current, missing bool, dismiss string) (clicked, closed bool) {
 	options := gfx.HitOptions{Role: gfx.RoleMenuItem, Cursor: gfx.PointerCursorHand, Description: row.path, Selected: current}
 	if missing {
 		// Keep the row enabled so its independent remove button remains reachable.
@@ -793,11 +865,9 @@ func (a *App) projectMenuRow(row welcomeRow, branch string, current, missing boo
 				})
 			}
 		})
-		label := a.text.Welcome.MenuRemove
-		if current {
-			label = a.text.Title.CloseProject
+		if dismiss != "" {
+			closed = a.menuProjectDismiss(dismiss)
 		}
-		closed = a.menuProjectDismiss(label)
 	})
 	return item.Clicked() && !closed && !missing, closed
 }

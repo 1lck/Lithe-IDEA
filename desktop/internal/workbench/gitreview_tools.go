@@ -50,6 +50,9 @@ func (a *App) openPushOf(p *project, root string, branch core.GitReference, surf
 		return
 	}
 	s := &p.review.push
+	if s.busy {
+		return
+	}
 	*s = pushState{open: true, gen: s.gen + 1, root: root, branch: branch}
 	a.performed("git.push.open", surface)
 	a.loadPush(p)
@@ -69,7 +72,7 @@ func (a *App) closePush(p *project) {
 func (a *App) loadPush(p *project) {
 	kernel, ok := a.reviewKernel()
 	s := &p.review.push
-	if !ok {
+	if !ok || !s.open || s.busy {
 		return
 	}
 	s.loading, s.err, s.gen = true, "", s.gen+1
@@ -183,7 +186,13 @@ func (a *App) openTools(p *project) {
 		return
 	}
 	t := &p.review.tools
-	t.open, t.err = true, ""
+	if !t.open {
+		t.open, t.loading, t.err = true, false, ""
+	} else if t.loading {
+		return
+	} else {
+		t.err = ""
+	}
 	a.performed("git.tools.open", surfaceMenu)
 	a.loadTools(p)
 }
@@ -191,7 +200,7 @@ func (a *App) openTools(p *project) {
 // closeTools closes the dialog.
 func (a *App) closeTools(p *project) {
 	t := &p.review.tools
-	t.open = false
+	t.open, t.loading = false, false
 	t.gen++
 }
 
@@ -199,7 +208,7 @@ func (a *App) closeTools(p *project) {
 func (a *App) loadTools(p *project) {
 	kernel, ok := a.reviewKernel()
 	t := &p.review.tools
-	if !ok {
+	if !ok || !t.open || t.loading {
 		return
 	}
 	t.loading, t.gen = true, t.gen+1

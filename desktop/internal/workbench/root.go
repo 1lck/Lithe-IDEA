@@ -37,7 +37,7 @@ func (a *App) sessionConfig() app.Config {
 	a.subscribeSettings()
 	opening := openingWindowGeometry(a.settings)
 	base := app.Config{
-		Title:          a.text.App.Name,
+		Title:          systemTitle(a.windowTitle()),
 		Icon:           appicon.Window(),
 		Width:          opening.width,
 		Height:         opening.height,
@@ -229,6 +229,7 @@ func (a *App) endPaint() {
 // page declares the window: one stack, so what is declared after the workbench lies over it
 // and an overlay that hangs off a point of the window is placed against the whole window.
 func (a *App) page() {
+	a.syncWindowTitle()
 	ui.Stack().Fill().Children(func() {
 		if a.documentOnly {
 			a.standaloneWorkbench()
@@ -267,7 +268,6 @@ func (a *App) workbench() {
 	// declared, and the panels must be declared for the same tool windows the sizes were
 	// worked out for.
 	open := a.chrome.open
-	a.syncWindowTitle()
 	a.layout.capture()
 	a.syncShellLayout()
 	// The strip of project tabs, when the window has several projects, takes its height from
@@ -389,6 +389,8 @@ func (a *App) elementShortcut(element ui.Box, id string) bool {
 func (a *App) shortcutApplies(id string) bool {
 	focused := ui.Canvas().Focused()
 	switch id {
+	case shortcuts.StartOrContinue:
+		return a.project != nil && !a.project.standalone && a.focusedTerminal(focused) == nil
 	case shortcuts.InlineEdit:
 		return a.project != nil && !a.project.standalone && a.focusedDocument(focused) != nil
 	case shortcuts.GoToLine:
@@ -403,6 +405,11 @@ func (a *App) shortcutApplies(id string) bool {
 func (a *App) runShortcut(id string, view *editorview.View, term *terminal) {
 	p := a.project
 	switch id {
+	case shortcuts.StartOrContinue:
+		id = "debug.start"
+		if p != nil && p.debug.activeSession() != nil {
+			id = shortcuts.Continue
+		}
 	case shortcuts.CloseTab:
 		if p != nil && term != nil && p.terms.find(term.id) == term {
 			a.performed("command."+id, surfaceShortcut)

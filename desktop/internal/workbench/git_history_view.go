@@ -338,17 +338,22 @@ func (a *App) drawHistoryConfirmDialog(p *project) {
 func (a *App) drawHistoryResetDialog(p *project) {
 	h := &p.gitHistory
 	lang := a.language()
+	busy := p.historyBusy()
 	open := true
 	description := i18n.SharedFormat(lang, "git.resetToCommitPrompt", map[string]string{"hash": shortHash(h.reset.revision)})
 	closed := ui.Modal(&open, i18n.Shared(lang, "git.resetToCommit"), ui.ModalSpec{Description: description, Width: 460}, func() {
 		ui.Column().FillWidth().Gap(4).Children(func() {
 			for _, mode := range historyResetModes {
-				button := ui.Button(historyResetModeText(lang, mode)).Primary().FillWidth()
+				button := ui.Button(historyResetModeText(lang, mode)).Primary().FillWidth().Disabled(busy)
 				if h.reset.mode != mode {
 					button = button.Ghost()
 				}
 				if button.Clicked() {
-					ui.After(func() { h.reset.mode = mode })
+					ui.After(func() {
+						if !p.historyBusy() {
+							h.reset.mode = mode
+						}
+					})
 				}
 			}
 		})
@@ -356,7 +361,7 @@ func (a *App) drawHistoryResetDialog(p *project) {
 		if ui.Button(i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked() {
 			open = false
 		}
-		reset := ui.Button(i18n.Shared(lang, "native.reset")).Primary().Disabled(p.historyBusy())
+		reset := ui.Button(i18n.Shared(lang, "native.reset")).Primary().Disabled(busy)
 		if h.reset.mode == core.GitResetHard {
 			reset = reset.Danger()
 		}

@@ -55,7 +55,8 @@ func (w *window) globalProviderImportModal() {
 		}
 	}
 
-	ui.Modal(&d.open, title, ui.ModalSpec{Width: 520}, func() {
+	open := true
+	closed := ui.Modal(&open, title, ui.ModalSpec{Width: 520, NoClose: d.busy}, func() {
 		ui.Column().FillWidth().Gap(10).Children(func() {
 			if d.err != "" {
 				ui.Wrap(w.failureText(d.err)).FontSize(12).Color(pal.red).FillWidth()
@@ -103,9 +104,12 @@ func (w *window) globalProviderImportModal() {
 	}, func() {
 		ui.Part("close")
 		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, d.busy) {
-			ui.After(func() { d.open = false })
+			ui.After(m.closeGlobalProviderImportDialog)
 		}
 	})
+	if closed && !d.busy {
+		ui.After(m.closeGlobalProviderImportDialog)
+	}
 }
 
 func (w *window) globalProviderConfirmRemoveModal() {

@@ -539,6 +539,7 @@ func (a *App) drawWorktreeChanges(p *project, w core.GitWorktree) {
 // drawWorktreeChange declares the row of one local change of the worktree at root, with the
 // commit panel's checkbox; a double click shows its diff.
 func (a *App) drawWorktreeChange(p *project, root string, busy bool, change core.GitChange) {
+	ui.Key(change.Path)
 	toggled, opened, _, _ := a.drawChangeRow(change, busy, false, a.changeRowIndent(), true, func() func(*ui.MenuItems) {
 		return a.worktreeChangeMenuItems(p, root, change)
 	})

@@ -74,7 +74,7 @@ func (w *window) globalProvidersPage() {
 						}
 						ui.Part("import")
 						if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.importAction"), icons.CloudDownload, buttonAction, false) {
-							ui.After(func() { g.importDialog = globalProviderImportDialog{open: true} })
+							ui.After(m.openGlobalProviderImportDialog)
 						}
 					})
 				},
@@ -134,7 +134,6 @@ func (w *window) globalProvidersToolbar() {
 
 func (w *window) globalProvidersFooterBar() {
 	m := w.model
-	g := &m.globalProviders
 	ui.Row().FillWidth().PadSides(6, 2, 0, 2).Gap(8).Items(ui.Center).Children(func() {
 		ui.Spacer()
 		ui.Part("addCustom")
@@ -143,7 +142,7 @@ func (w *window) globalProvidersFooterBar() {
 		}
 		ui.Part("import")
 		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.importAction"), icons.CloudDownload, buttonAction, false) {
-			ui.After(func() { g.importDialog = globalProviderImportDialog{open: true} })
+			ui.After(m.openGlobalProviderImportDialog)
 		}
 	})
 }
@@ -221,7 +220,7 @@ func (w *window) globalProviderRow(provider agents.GlobalProvider, dimmed bool) 
 		})
 
 		ui.Part("keyStatus")
-		w.globalProviderRowKeyStatus(provider, dimmed)
+		w.globalProviderRowKeyStatus(provider, dimmed, busy)
 
 		on := provider.IsEnabled()
 		ui.Part("switch")
@@ -239,7 +238,7 @@ func (w *window) globalProviderRow(provider agents.GlobalProvider, dimmed bool) 
 	})
 }
 
-func (w *window) globalProviderRowKeyStatus(provider agents.GlobalProvider, dimmed bool) {
+func (w *window) globalProviderRowKeyStatus(provider agents.GlobalProvider, dimmed, busy bool) {
 	pal := &w.pal
 	m := w.model
 	g := &m.globalProviders
@@ -280,8 +279,11 @@ func (w *window) globalProviderRowKeyStatus(provider agents.GlobalProvider, dimm
 		}
 		pid, aid := provider.ID, activeID
 		btn := ui.ButtonBase(text).Height(22).PadX(6).Radius(6).Shrink(0).Items(ui.Center).
-			Hover(ui.Look{}.Background(pal.pill)).Focus(w.focusRing()).
+			Disabled(busy).Hover(ui.Look{}.Background(pal.pill)).Focus(w.focusRing()).
 			Tooltip(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.showKey"))
+		if busy {
+			btn = btn.Opacity(0.5)
+		}
 		btn.Children(func() {
 			maxW := float32(150)
 			if revealed {
@@ -301,7 +303,7 @@ func (w *window) globalProviderRowKeyStatus(provider agents.GlobalProvider, dimm
 			if g.copiedKey == fullKey {
 				tip = i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.copied")
 			}
-			if w.iconButton(icons.Copy, tip, false) {
+			if w.iconButton(icons.Copy, tip, busy) {
 				secret := g.revealedRowSecret
 				ui.After(func() { m.copyGlobalKey(pid, aid, secret) })
 			}

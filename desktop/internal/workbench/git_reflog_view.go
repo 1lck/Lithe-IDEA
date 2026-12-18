@@ -29,12 +29,12 @@ func (a *App) drawGitReflogDialog(p *project) {
 	open := true
 	spec := ui.ModalSpec{Description: i18n.Shared(lang, "desktop.gitReflog.description"), Width: gitReflogDialogWidth}
 	entry, picked := s.selectedEntry()
-	busy := s.loading || a.branch.busy || p.historyBusy()
+	busy := a.gitReflogBusy(p)
 	closed := ui.Modal(&open, i18n.Shared(lang, "desktop.gitReflog.title"), spec, func() {
 		ui.Column().FillWidth().Gap(8).Children(func() {
 			if len(s.repos) > 1 {
 				repo := s.repo
-				ui.Select(&repo, pullChoices(len(s.repos)), func(i int) string { return s.repos[i].name }).Label(a.text.Sync.Pull.Repository).FillWidth()
+				ui.Select(&repo, pullChoices(len(s.repos)), func(i int) string { return s.repos[i].name }).Label(a.text.Sync.Pull.Repository).FillWidth().Disabled(busy)
 				if repo != s.repo {
 					a.selectGitReflogRepository(p, repo)
 				}
@@ -88,6 +88,7 @@ func (a *App) drawGitReflogDialog(p *project) {
 // it, the way to recover a lost commit.
 func (a *App) drawGitReflogList(p *project) {
 	s, lang := &p.reflog, a.language()
+	busy := a.gitReflogBusy(p)
 	shown := s.visible()
 	frame := ui.Column().FillWidth().Height(gitReflogListHeight).Radius(6).Background(a.colors.Panel).Stroke(1, a.colors.Line)
 	if len(shown) == 0 {
@@ -128,7 +129,7 @@ func (a *App) drawGitReflogList(p *project) {
 				}
 				ui.Text(formatBlameDateTime(entry.Time)).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
 			})
-			if item.DoubleClicked() {
+			if item.DoubleClicked() && !busy {
 				ui.After(func() {
 					s.selected = index
 					a.runGitReflogAction(p, entry, gitReflogNewBranch)

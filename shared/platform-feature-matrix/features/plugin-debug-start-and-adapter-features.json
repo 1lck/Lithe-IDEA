@@ -4,7 +4,7 @@
   "group": "调试器",
   "capability": "插件后端可发起启动或附加调试，并声明默认参数、步进过滤和代码变更能力。",
   "owner": "Debug / Extensions",
-  "verification": "用合成插件后端请求启动与附加，检查配置校验、适配器归属、会话编号与按会话停止；声明步进过滤默认值，检查设置页回显和下次启动参数；确认其他插件不能停止该会话。",
+  "verification": "用合成插件后端请求启动与附加，检查配置校验、适配器归属、会话编号与按会话停止；声明步进过滤默认值，检查设置页回显和下次启动参数，并核对保存期间过滤模式输入条与添加按钮禁用且回车不追加；确认其他插件不能停止该会话。",
   "notes": "后端只能引用自己声明的适配器；协议保留的配置键会被校验拒绝。核心可消费代码变更声明，但宿主调试工具栏尚无应用代码变更按钮。",
   "macos": {
     "implementationStatus": "partial",
@@ -17,7 +17,9 @@
       "desktop/internal/core/run_start.go",
       "desktop/internal/core/debug_state.go",
       "desktop/internal/settingswindow/stepping_view.go",
-      "desktop/internal/settingswindow/optional_part_identity_test.go"
+      "desktop/internal/settingswindow/optional_part_identity_test.go",
+      "desktop/internal/settingswindow/settingswindow_modals_disabled_inputs_test.go",
+      "desktop/internal/settingswindow/settingswindow_modals_disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -31,7 +33,9 @@
       "desktop/internal/core/run_start.go",
       "desktop/internal/core/debug_state.go",
       "desktop/internal/settingswindow/stepping_view.go",
-      "desktop/internal/settingswindow/optional_part_identity_test.go"
+      "desktop/internal/settingswindow/optional_part_identity_test.go",
+      "desktop/internal/settingswindow/settingswindow_modals_disabled_inputs_test.go",
+      "desktop/internal/settingswindow/settingswindow_modals_disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -45,7 +49,9 @@
       "desktop/internal/core/run_start.go",
       "desktop/internal/core/debug_state.go",
       "desktop/internal/settingswindow/stepping_view.go",
-      "desktop/internal/settingswindow/optional_part_identity_test.go"
+      "desktop/internal/settingswindow/optional_part_identity_test.go",
+      "desktop/internal/settingswindow/settingswindow_modals_disabled_inputs_test.go",
+      "desktop/internal/settingswindow/settingswindow_modals_disabled_inputs_visual_test.go"
     ]
   },
   "legacy": {

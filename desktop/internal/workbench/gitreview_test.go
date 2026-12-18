@@ -10,6 +10,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/gfx"
 )
 
 // changeOf is the status entry of path in the project's Git status.
@@ -137,6 +138,62 @@ func TestPushDialogWithoutRemoteReportsIt(t *testing.T) {
 	s := &p.review.push
 	if s.err == "" || s.canPush() {
 		t.Fatalf("push dialog without a remote = %+v, want an error and no push", s)
+	}
+}
+
+func TestPushDialogTagsDropdownUsesPushWording(t *testing.T) {
+	cases := []struct {
+		locale      string
+		forbidFetch bool
+	}{
+		{locale: "zh-Hans", forbidFetch: true},
+		{locale: "en-US", forbidFetch: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.locale, func(t *testing.T) {
+			dir := newTestRepository(t)
+			bare := filepath.Join(t.TempDir(), "origin.git")
+			gitRun(t, dir, "clone", "--bare", dir, bare)
+			gitRun(t, dir, "remote", "add", "origin", bare)
+			gitRun(t, dir, "push", "-u", "origin", "main")
+			gitRun(t, dir, "commit", "-am", "ahead")
+
+			h := newHarnessWithLanguages(t, &gitKernel{Client: core.NewClient()}, []string{tc.locale})
+			p := h.openCommit(dir)
+			h.app.openPush(p, surfaceButton)
+			h.awaitWithin(reviewTimeout, "the push review", func() bool { return p.review.push.hasPrev && !p.review.push.loading })
+			h.settleChain()
+
+			lang := h.app.language()
+			wantNone := i18n.Shared(lang, "git.pushDialog.tagsNone")
+			if wantNone == "" {
+				t.Fatalf("missing git.pushDialog.tagsNone translation for %s", tc.locale)
+			}
+			if !h.shows(wantNone) {
+				t.Fatalf("push dialog does not show push tag option %q", wantNone)
+			}
+			if tc.forbidFetch {
+				fetchNone := i18n.Shared(lang, "desktop.sync.tagsNone")
+				if fetchNone == wantNone {
+					t.Fatalf("push tag option %q must differ from fetch wording %q", wantNone, fetchNone)
+				}
+				if h.shows(fetchNone) {
+					t.Fatalf("push dialog incorrectly shows fetch wording %q", fetchNone)
+				}
+			}
+
+			tagSelect, ok := topmostPageHit(h, i18n.Shared(lang, "git.pushDialog.pushTags"), gfx.RoleCombobox)
+			if !ok {
+				t.Fatalf("missing push tags combobox %q", i18n.Shared(lang, "git.pushDialog.pushTags"))
+			}
+			h.click(center(tagSelect.Bounds))
+			for _, key := range []string{"git.pushDialog.tagsNone", "git.pushDialog.tagsReachable", "git.pushDialog.tagsAll"} {
+				option := i18n.Shared(lang, key)
+				if !h.shows(option) {
+					t.Fatalf("push tags menu missing option %s (%q)", key, option)
+				}
+			}
+		})
 	}
 }
 

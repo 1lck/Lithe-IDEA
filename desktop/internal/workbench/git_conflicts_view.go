@@ -88,9 +88,27 @@ func (a *App) selectGitConflict(p *project, relative string) {
 	a.selectConflictFile(p, relative, true)
 }
 
+func (r *gitConflictDialog) dialogBusy(p *project) bool {
+	if r.isBusy() {
+		return true
+	}
+	if r.selection == nil {
+		return false
+	}
+	if r.selection.applying {
+		return true
+	}
+	if p != nil {
+		if d := p.docs.find(r.selection.document); d != nil && d.saving {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *App) selectConflictFile(p *project, relative string, recordPerformed bool) {
 	r := &p.gitHistory.conflicts
-	if a.project != p || !r.active(p) {
+	if a.project != p || !r.active(p) || r.dialogBusy(p) {
 		return
 	}
 	r.release(p)
@@ -113,7 +131,13 @@ func (a *App) drawGitConflictDialog(p *project) {
 	}
 	lang := a.language()
 	isGit := r.isGit()
-	closed := ui.Modal(&r.open, i18n.Shared(lang, "desktop.gitConflicts.title"), ui.ModalSpec{Width: 1260, Height: 640}, func() {
+	var d *document
+	if r.selection != nil {
+		d = p.docs.find(r.selection.document)
+	}
+	busy := r.dialogBusy(p)
+	open := true
+	closed := ui.Modal(&open, i18n.Shared(lang, "desktop.gitConflicts.title"), ui.ModalSpec{Width: 1260, Height: 640, NoClose: busy}, func() {
 		ui.Column().Fill().Gap(8).Children(func() {
 			paths := r.conflictPaths(p)
 			list := &r.lists[0]
@@ -127,13 +151,17 @@ func (a *App) drawGitConflictDialog(p *project) {
 			}
 			ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(8).Children(func() {
 				if isGit {
+					beforeStaged := r.staged
 					ui.Part("source")
 					ui.Tabs(&r.staged, []bool{false, true}, func(staged bool) string {
 						if staged {
 							return i18n.Shared(lang, "desktop.gitConflicts.stagedTab")
 						}
 						return i18n.Shared(lang, "desktop.gitConflicts.unmergedTab")
-					}).Grow(1).MinWidth(0)
+					}).Grow(1).MinWidth(0).Disabled(busy)
+					if busy {
+						r.staged = beforeStaged
+					}
 				} else {
 					ui.Icon(icons.GitCompare).Size(16, 16).Color(a.colors.Warning).Shrink(0)
 					ui.Text(r.vcs.window.DisplayName).Weight(gfx.WeightMedium).Shrink(0)
@@ -157,21 +185,24 @@ func (a *App) drawGitConflictDialog(p *project) {
 					ui.Part("files")
 					ui.List(list, len(paths), func(row ui.ListRow) {
 						relative := paths[row.Index]
-						box := row.Element.Height(treelist.RowHeight).Items(ui.Center).Gap(6).PadX(treelist.Gutter).Tooltip(relative)
+						box := row.Element.Height(treelist.RowHeight).Items(ui.Center).Gap(6).PadX(treelist.Gutter).Tooltip(relative).Disabled(busy)
 						if list.Chosen(row.Index) {
 							box = box.Background(a.colors.Selection)
-						} else {
+						} else if !busy {
 							box = box.Hover(ui.Look{}.Background(a.colors.Hover))
+						}
+						if busy {
+							box = box.Opacity(0.5)
 						}
 						box.Children(func() {
 							ui.Icon(fileicons.ForFile(path.Base(relative), a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0)
 							ui.Text(relative).FontSize(treeFontSize).Ellipsis().MinWidth(0).Grow(1)
 						})
-						if box.Clicked() {
+						if !busy && box.Clicked() {
 							ui.After(func() { a.selectGitConflict(p, relative) })
 						}
 					}).Scrollbars().Fill()
-					if index, submitted := list.Submitted(); submitted && index >= 0 && index < len(paths) {
+					if index, submitted := list.Submitted(); !busy && submitted && index >= 0 && index < len(paths) {
 						relative := paths[index]
 						ui.After(func() { a.selectGitConflict(p, relative) })
 					}
@@ -213,17 +244,16 @@ func (a *App) drawGitConflictDialog(p *project) {
 			})
 		})
 	}, func() {
-		if ui.Button(i18n.Shared(lang, "desktop.gitReview.close")).Outline().Clicked() {
-			r.open = false
+		if ui.Button(i18n.Shared(lang, "desktop.gitReview.close")).Outline().Disabled(busy).Clicked() && !busy {
+			open = false
 		}
-		var d *document
-		if r.selection != nil {
-			d = p.docs.find(r.selection.document)
-		}
-		if ui.Button(i18n.Shared(lang, "desktop.gitConflicts.openEditor")).Outline().Disabled(d == nil).Clicked() {
+		if ui.Button(i18n.Shared(lang, "desktop.gitConflicts.openEditor")).Outline().Disabled(d == nil || busy).Clicked() && !busy {
 			sel := r.selection
 			doc := d
 			ui.After(func() {
+				if !r.active(p) || r.dialogBusy(p) || r.selection != sel || doc == nil {
+					return
+				}
 				if sel != nil && sel.merge.cleanActive() {
 					sel.merge.syncGitMergeCleanState()
 					if sel.merge.cleanDirty {
@@ -253,18 +283,22 @@ func (a *App) drawGitConflictDialog(p *project) {
 				a.invalidator.Invalidate()
 			})
 		}
-		saveDisabled := d == nil || d.saving || d.conflicted || d.view.IsComposing()
+		saveDisabled := d == nil || busy || d.conflicted || d.view.IsComposing()
 		if r.selection != nil && r.selection.merge.cleanActive() {
 			r.selection.merge.syncGitMergeCleanState()
-			saveDisabled = d == nil || d.saving || d.conflicted || r.selection.merge.clean.view.IsComposing() || (!r.selection.merge.cleanDirty && !d.dirty())
+			saveDisabled = d == nil || busy || d.conflicted || r.selection.merge.clean.view.IsComposing() || (!r.selection.merge.cleanDirty && !d.dirty())
 		} else if d != nil {
 			saveDisabled = saveDisabled || !d.dirty()
 		}
-		if ui.Button(i18n.Shared(lang, "ui.save")).Primary().Disabled(saveDisabled).Clicked() {
+		if ui.Button(i18n.Shared(lang, "ui.save")).Primary().Disabled(saveDisabled).Clicked() && !saveDisabled {
 			sel := r.selection
+			doc := d
 			ui.After(func() {
+				if !r.active(p) || r.dialogBusy(p) || r.selection != sel || doc == nil {
+					return
+				}
 				if sel != nil && sel.merge.cleanActive() {
-					a.applyAndSaveGitMerge(p, d, sel)
+					a.applyAndSaveGitMerge(p, doc, sel)
 					return
 				}
 				if isGit {
@@ -272,7 +306,7 @@ func (a *App) drawGitConflictDialog(p *project) {
 				} else {
 					a.performed("vcs.conflict.save", surfaceButton)
 				}
-				a.saveDocument(p, d.id)
+				a.saveDocument(p, doc.id)
 			})
 		}
 		markHint := i18n.Shared(lang, "desktop.gitConflicts.markResolvedHint")
@@ -284,7 +318,11 @@ func (a *App) drawGitConflictDialog(p *project) {
 			ui.After(func() { a.markGitConflictResolved(p) })
 		}
 	})
-	if closed || !r.open {
-		ui.After(func() { p.gitHistory.conflicts.reset(p) })
+	if (closed || !open) && !busy {
+		ui.After(func() {
+			if !p.gitHistory.conflicts.dialogBusy(p) {
+				p.gitHistory.conflicts.reset(p)
+			}
+		})
 	}
 }

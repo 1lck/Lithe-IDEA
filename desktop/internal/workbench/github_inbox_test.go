@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -298,14 +299,20 @@ func TestGitHubInboxQuickFiltersAndDismissal(t *testing.T) {
 	if s.filterOpen || h.showsControl(keyword) {
 		t.Fatal("outside press did not dismiss filters")
 	}
-	for _, label := range []string{"@maya", "workspace", "bug", githubInboxLabel(a.language(), "reviewRequested")} {
+	// The row keeps three capsules: #number, @author and status. Repository names
+	// and GitHub labels no longer appear in the row.
+	if !rowShows(h, row, "#18") || !rowShows(h, row, "@maya") || !rowShows(h, row, i18n.Shared(a.language(), "desktop.github.inbox.shortReview")) {
+		t.Fatal("row must show the number, author and status chips")
+	}
+	for _, hidden := range []string{"workspace", "bug", "·"} {
+		if rowShows(h, row, hidden) {
+			t.Fatalf("row must not show %q", hidden)
+		}
+	}
+	for _, label := range []string{"@maya", githubInboxLabel(a.language(), "reviewRequested")} {
 		for _, want := range []int{1, 2} {
 			b := h.pageHit(label).Bounds
-			pt := center(b)
-			if label == githubInboxLabel(a.language(), "reviewRequested") {
-				pt.X = b.X + 3
-			}
-			h.click(pt)
+			h.click(center(b))
 			if len(s.visible) != want || h.shows("Another ticket") != (want == 2) {
 				t.Fatalf("click %s: %+v, visible %v", label, s.filter, s.visible)
 			}
@@ -464,6 +471,161 @@ func TestGitHubInboxIssueURL(t *testing.T) {
 	}
 }
 
+// rowShows reports whether a painted text inside row contains value.
+func rowShows(h *harness, row gfx.Rect, value string) bool {
+	for _, label := range h.driver.Snapshot().Labels {
+		if strings.Contains(label.Value, value) && label.Bounds.X >= row.X && label.Bounds.X < row.X+row.Width &&
+			label.Bounds.Y >= row.Y && label.Bounds.Y < row.Y+row.Height {
+			return true
+		}
+	}
+	return false
+}
+
+func TestGitHubInboxRowChips(t *testing.T) {
+	h, _ := newPullRequestHarness(t)
+	a := h.app
+	s := &a.pullRequests.inbox
+	s.open = true
+	longAuthor := "reviewer-with-long-handle"
+	s.apply([]githubInboxResult{{repo: *a.pullRequests.repo, items: []githubapi.InboxItem{
+		{Kind: "pullRequest", Number: 1, Title: "Draft change", Author: githubapi.User{Login: longAuthor}, ReviewStatus: "draft", Labels: []string{"review: high"}},
+		{Kind: "pullRequest", Number: 2, Title: "Reviewed change", Author: githubapi.User{Login: "maya"}, ReviewStatus: "reviewed"},
+		{Kind: "pullRequest", Number: 3, Title: "Ready change", Author: githubapi.User{Login: "sam"}},
+		{Kind: "issue", Number: 4, Title: "Open issue", Author: githubapi.User{Login: "alice"}, Labels: []string{"bug"}},
+	}}})
+	a.invalidator.Invalidate()
+	h.settleChain()
+	lang := a.language()
+	rows := []struct {
+		title, number, author, status string
+		hidden                        []string
+	}{
+		{"fixture/workspace Draft change", "#1", "@" + longAuthor, i18n.Shared(lang, "desktop.github.inbox.draft"), []string{"review: high", "workspace"}},
+		{"fixture/workspace Reviewed change", "#2", "@maya", i18n.Shared(lang, "desktop.github.inbox.reviewed"), []string{"workspace"}},
+		{"fixture/workspace Ready change", "#3", "@sam", i18n.Shared(lang, "desktop.languageStatus.ready"), []string{"workspace"}},
+		{"fixture/workspace Open issue", "#4", "@alice", i18n.Shared(lang, "desktop.github.filter.open"), []string{"bug", "workspace"}},
+	}
+	for _, want := range rows {
+		row := h.pageHit(want.title).Bounds
+		for _, text := range []string{want.number, want.author, want.status} {
+			if !rowShows(h, row, text) {
+				t.Fatalf("%s: missing chip %q", want.title, text)
+			}
+		}
+		for _, hidden := range want.hidden {
+			if rowShows(h, row, hidden) {
+				t.Fatalf("%s: row must not show %q", want.title, hidden)
+			}
+		}
+	}
+	// The author chip shows the complete login, never an ellipsized prefix.
+	row := h.pageHit("fixture/workspace Draft change").Bounds
+	found := false
+	for _, label := range h.driver.Snapshot().Labels {
+		if label.Value == "@"+longAuthor && label.Bounds.X >= row.X && label.Bounds.X < row.X+row.Width && label.Bounds.Y >= row.Y && label.Bounds.Y < row.Y+row.Height {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("author chip must show the complete login")
+	}
+}
+
+// A long author login stays complete in a narrow inbox row: the row clips its
+// trailing status chip instead of ellipsizing the author.
+func TestGitHubInboxNarrowRowKeepsAuthorComplete(t *testing.T) {
+	h, _ := newPullRequestHarness(t)
+	a := h.app
+	s := &a.pullRequests.inbox
+	s.open = true
+	longAuthor := "reviewer-with-very-long-handle"
+	title := "Reviewed change"
+	s.apply([]githubInboxResult{{repo: *a.pullRequests.repo, items: []githubapi.InboxItem{
+		{Kind: "pullRequest", Number: 2, Title: title, Author: githubapi.User{Login: longAuthor}, ReviewStatus: "reviewed"},
+	}}})
+	h.app.post(func(a *App) { a.layout.left = 190 })
+	a.invalidator.Invalidate()
+	h.settleChain()
+
+	row := h.pageHit("fixture/workspace " + title).Bounds
+	if row.Width > 220 {
+		t.Fatalf("row width = %.1f, want a narrow row", row.Width)
+	}
+	for _, label := range h.driver.Snapshot().Labels {
+		if label.Value == "@"+longAuthor && label.Bounds.X >= row.X && label.Bounds.X < row.X+row.Width &&
+			label.Bounds.Y >= row.Y && label.Bounds.Y < row.Y+row.Height {
+			return
+		}
+	}
+	t.Fatalf("narrow inbox row (width %.1f) must show the complete author login @%s", row.Width, longAuthor)
+}
+
+// A shortened inbox row title does not open Viva's automatic full-text tooltip on hover.
+func TestGitHubInboxRowSuppressesEllipsisTooltip(t *testing.T) {
+	h, _ := newPullRequestHarness(t)
+	a := h.app
+	s := &a.pullRequests.inbox
+	s.open = true
+	longTitle := "Investigate why repeated checkout requests under concurrency return HTTP 500 instead of reusing the idempotent order result"
+	s.apply([]githubInboxResult{{repo: *a.pullRequests.repo, items: []githubapi.InboxItem{
+		{Kind: "pullRequest", Number: 12, Title: longTitle, Author: githubapi.User{Login: "maya"}, ReviewStatus: "reviewed"},
+	}}})
+	a.invalidator.Invalidate()
+	h.settleChain()
+
+	row := h.pageHit("fixture/workspace " + longTitle).Bounds
+	titleRect := h.cutLabel(longTitle, func(r gfx.Rect) bool {
+		return r.X >= row.X && r.X < row.X+row.Width && r.Y >= row.Y && r.Y < row.Y+row.Height
+	})
+	if tip, _ := h.restForTip(titleRect); tip != "" {
+		t.Fatalf("truncated inbox row title showed tooltip %q, want none", tip)
+	}
+}
+
+func TestGitHubInboxStatusColor(t *testing.T) {
+	h, _ := newPullRequestHarness(t)
+	a := h.app
+	red, orange, yellow, blue := gfx.RGB24(0xE5484D), gfx.RGB24(0xE8710A), gfx.RGB24(0xC99A00), gfx.RGB24(0x3574F0)
+	green, gray, purple := gfx.RGB24(0x2E9E4F), gfx.RGB24(0x7A7F8A), gfx.RGB24(0x8B5CF6)
+	for status, want := range map[string]gfx.Color{
+		"draft":              gray,
+		"reviewed":           blue,
+		"":                   green,
+		"reviewRequested":    red,
+		"reReviewRequested":  orange,
+		"waitingForAuthor":   yellow,
+		"updatedSinceReview": purple,
+		"unknown":            a.colors.Subtle,
+	} {
+		if got := a.inboxStatusColor(status); got != want {
+			t.Fatalf("status %q: got %v, want %v", status, got, want)
+		}
+	}
+	// A color chosen in Settings replaces the default and resetting brings it back.
+	a.setGitHubInboxColor("waitingForAuthor", "#8b5cf6")
+	if got := a.inboxStatusColor("waitingForAuthor"); got != gfx.RGB24(0x8B5CF6) {
+		t.Fatalf("chosen color = %v", got)
+	}
+	if a.settings.GitHubInboxColors["waitingForAuthor"] != "#8b5cf6" {
+		t.Fatalf("stored colors = %v", a.settings.GitHubInboxColors)
+	}
+	a.setGitHubInboxColor("", "")
+	if got := a.inboxStatusColor("waitingForAuthor"); got != yellow {
+		t.Fatalf("reset color = %v", got)
+	}
+	lang := a.language()
+	if got := githubInboxStatusText(lang, "issue", ""); got != i18n.Shared(lang, "desktop.github.filter.open") {
+		t.Fatalf("issue status text = %q", got)
+	}
+	if got := githubInboxStatusText(lang, "pullRequest", ""); got != i18n.Shared(lang, "desktop.languageStatus.ready") {
+		t.Fatalf("ready status text = %q", got)
+	}
+	if got := githubInboxStatusText(lang, "pullRequest", "reviewRequested"); got != i18n.Shared(lang, "desktop.github.inbox.shortReview") {
+		t.Fatalf("review status text = %q", got)
+	}
+}
+
 func TestGitHubInboxReviewColorsIndependentOfReadState(t *testing.T) {
 	items, err := githubapi.DecodeRepositoryInbox(json.RawMessage(`[
  {"kind":"pullRequest","number":1,"reviewStatus":"reviewRequested","partial":true},
@@ -492,9 +654,11 @@ func TestGitHubInboxReviewColorsIndependentOfReadState(t *testing.T) {
 				t.Fatalf("%s: %v", filter, s.indices[filter])
 			}
 		}
-		red, blue, yellow := gfx.RGB24(0xE5484D), gfx.RGB24(0x3485F6), gfx.RGB24(0xEAB308)
-		for i, want := range []gfx.Color{red, red, blue, yellow, {}, {}, {}, {}, {}} {
-			if got := githubInboxColor(s.rows[i].reviewStatus()); got != want {
+		a := &App{github: &githubAccount{}}
+		red, orange, yellow, blue := gfx.RGB24(0xE5484D), gfx.RGB24(0xE8710A), gfx.RGB24(0xC99A00), gfx.RGB24(0x3574F0)
+		green, gray, purple := gfx.RGB24(0x2E9E4F), gfx.RGB24(0x7A7F8A), gfx.RGB24(0x8B5CF6)
+		for i, want := range []gfx.Color{red, orange, yellow, purple, green, green, gray, blue, {}} {
+			if got := a.inboxStatusColor(s.rows[i].reviewStatus()); got != want {
 				t.Fatalf("row %d: got %v, want %v", i, got, want)
 			}
 		}
@@ -517,5 +681,43 @@ func TestGitHubInboxReviewColorsIndependentOfReadState(t *testing.T) {
 	s.apply(results)
 	if len(s.partial) != 0 || len(s.indices["reviewRequested"]) != 0 || s.unreadCount != 0 {
 		t.Fatal("stale snapshot metadata")
+	}
+}
+
+func TestGitHubInboxNumberChipModifierClickOpensBrowser(t *testing.T) {
+	h, _ := newPullRequestHarness(t)
+	a := h.app
+	s := &a.pullRequests.inbox
+	s.open = true
+	link := "https://github.com/fixture/workspace/issues/4"
+	s.apply([]githubInboxResult{{repo: *a.pullRequests.repo, items: []githubapi.InboxItem{
+		{Kind: "issue", Number: 4, Title: "Open issue", URL: link, Author: githubapi.User{Login: "alice"}},
+	}}})
+	a.invalidator.Invalidate()
+	h.settleChain()
+	tabs := len(a.project.pullRequestTabs.list)
+	opened := []string{}
+	previous := openURL
+	openURL = func(url string) error { opened = append(opened, url); return nil }
+	t.Cleanup(func() { openURL = previous })
+	point := center(h.pageHit("#4").Bounds)
+	if err := h.driver.KeyDown(linkModifierTestKey(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Move(point.X, point.Y); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Click(point.X, point.Y); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.KeyUp(linkModifierTestKey(), ""); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	if len(opened) != 1 || opened[0] != link {
+		t.Fatalf("opened = %v, want [%s]", opened, link)
+	}
+	if len(a.project.pullRequestTabs.list) != tabs {
+		t.Fatal("modifier-click must open the browser, not the issue tab")
 	}
 }

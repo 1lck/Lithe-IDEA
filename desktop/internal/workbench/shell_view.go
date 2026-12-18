@@ -72,7 +72,12 @@ func (a *App) shellColumn(open [slotCount]int, hidden *slot, top, bottom slot, w
 // shellSplitter declares one of the workbench's splitters. Its accessibility label is set
 // because Viva's own is an English word that would ignore the chosen language.
 func (a *App) shellSplitter(which shellSplit) ui.Box {
-	return ui.Splitter(&a.layout.split[which]).Label(a.text.Panel.Resize)
+	// A shell splitter is the gap between rounded islands, not a line: Viva's
+	// Splitter paints its theme border in the strip and thickens it on hover and
+	// press, which framed the editor and panels like cards. Opacity 0 fades the
+	// painted line and those highlights while the strip keeps its layout, hit
+	// target, cursor and keyboard routing.
+	return ui.Splitter(&a.layout.split[which]).Label(a.text.Panel.Resize).Opacity(0)
 }
 
 // tooltipSide is where the full text of a value the tool window in slot s cuts short with an

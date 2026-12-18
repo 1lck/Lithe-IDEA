@@ -42,13 +42,21 @@ func (d *serverDialog) showPaste(on bool) {
 	d.pasting, d.problem = on, ""
 }
 
+// closeServerDialog closes the server dialog and drops any in-flight paste read.
+func (m *Model) closeServerDialog() {
+	l := &m.library
+	l.pasteRun++
+	l.server.open = false
+	l.server.reading = false
+}
+
 // readPasted has Core read the servers the pasted text describes. One server, with nothing Core
 // could not read, fills the form; otherwise the dialog lists the servers and what Core could not
 // read. A read the dialog no longer waits for, because it closed or read another text, is dropped.
 func (m *Model) readPasted() {
 	l := &m.library
 	d := &l.server
-	if d.reading {
+	if !d.open || !d.pasting || d.reading {
 		return
 	}
 	text := d.pasted
@@ -65,10 +73,13 @@ func (m *Model) readPasted() {
 		parsed, err := source.ParseServers(ctx, text)
 		cancel()
 		m.post(func() {
-			if run != l.pasteRun || !d.open || !d.pasting {
+			if run != l.pasteRun {
 				return
 			}
 			d.reading = false
+			if !d.open || !d.pasting {
+				return
+			}
 			if err != nil {
 				if errorCode(err) == "agentLibrary.textTooLarge" {
 					d.problem = "desktop.aiWindow.library.problem.pasteTooLarge"
@@ -181,6 +192,9 @@ func (d *serverDialog) giveNames() []string {
 func (m *Model) addPasted() {
 	l := &m.library
 	d := &l.server
+	if d.reading {
+		return
+	}
 	library := l.savedLibrary()
 	var added []agents.LibraryServer
 	for i, row := range d.found {

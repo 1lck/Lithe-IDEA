@@ -548,7 +548,7 @@ func (w *window) patternList(language i18n.Language, draft *steppingDraft) {
 			var field ui.Box
 			ui.Row().Grow(1).Shrink(1).MinWidth(0).Children(func() {
 				ui.Part("field")
-				field = w.filterField(&s.add, label, label, false)
+				field = w.editableField(&s.add, label, label, false, s.saving)
 			})
 			pattern := strings.TrimSpace(s.add)
 			ui.Part("add")

@@ -4,7 +4,7 @@
   "group": "插件与主题",
   "capability": "根据插件工具声明发现和选择本机安装，显示实际生效值，并为构建、运行与测试共用。",
   "owner": "Plugin Platform",
-  "verification": "用合成工具声明打开全局和项目工具链页，核对自动值、来源、手动目录、项目覆盖和取消；逐版本确认下载，选择打开的项目或客户端安装包内的目录（含链接）时确认下载前拒绝且不写入，改选外部空目录后确认安装成功；核对校验失败不发布、安装后显式选择并应用；授权项目环境后重读，启动构建、运行与测试确认使用同一选择。",
+  "verification": "用合成工具声明打开全局和项目工具链页，核对自动值、来源、手动目录、项目覆盖和取消；逐版本确认下载，浏览下载目标目录时核对成功回填、取消不报错且非取消错误记录失败并上报统一日志，选择打开的项目或客户端安装包内的目录（含链接）时确认下载前拒绝且不写入，改选外部空目录后确认安装成功；核对校验失败不发布、安装后显式选择并应用；授权项目环境后重读，启动构建、运行与测试确认使用同一选择。工具链探测或保存忙碌时禁用下载弹窗的版本、供应商、路径输入、位置菜单、浏览、下载与手动目录添加行控件。",
   "notes": "项目环境和包装程序需信任后探测；设置保存需核对来源快照。提供方发现已接入，单独记录在工具链提供方条目。Linux 与 macOS 使用相同的本机路径解析，Windows 使用独立文件身份适配。",
   "macos": {
     "implementationStatus": "implemented",
@@ -14,11 +14,14 @@
       "desktop/internal/toolchain/scan.go",
       "desktop/internal/toolchain/catalog.go",
       "desktop/internal/settingswindow/toolchains_view.go",
+      "desktop/internal/settingswindow/toolchains_state.go",
       "desktop/internal/settingswindow/toolchain_downloads.go",
       "desktop/internal/settingswindow/toolchain_downloads_test.go",
       "desktop/internal/workbench/settings_toolchains.go",
       "desktop/internal/workbench/toolchains.go",
-      "desktop/internal/settingswindow/optional_part_identity_test.go"
+      "desktop/internal/settingswindow/optional_part_identity_test.go",
+      "desktop/internal/settingswindow/settingswindow_modals_disabled_inputs_test.go",
+      "desktop/internal/settingswindow/settingswindow_modals_disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -29,11 +32,14 @@
       "desktop/internal/toolchain/scan.go",
       "desktop/internal/toolchain/catalog.go",
       "desktop/internal/settingswindow/toolchains_view.go",
+      "desktop/internal/settingswindow/toolchains_state.go",
       "desktop/internal/settingswindow/toolchain_downloads.go",
       "desktop/internal/settingswindow/toolchain_downloads_test.go",
       "desktop/internal/workbench/settings_toolchains.go",
       "desktop/internal/workbench/toolchains.go",
-      "desktop/internal/settingswindow/optional_part_identity_test.go"
+      "desktop/internal/settingswindow/optional_part_identity_test.go",
+      "desktop/internal/settingswindow/settingswindow_modals_disabled_inputs_test.go",
+      "desktop/internal/settingswindow/settingswindow_modals_disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -44,12 +50,15 @@
       "desktop/internal/toolchain/scan.go",
       "desktop/internal/toolchain/catalog.go",
       "desktop/internal/settingswindow/toolchains_view.go",
+      "desktop/internal/settingswindow/toolchains_state.go",
       "desktop/internal/settingswindow/toolchain_downloads.go",
       "desktop/internal/settingswindow/toolchain_downloads_test.go",
       "desktop/internal/workbench/settings_toolchains.go",
       "desktop/internal/workbench/toolchains.go",
       "desktop/internal/toolchain/native_path_other.go",
-      "desktop/internal/settingswindow/optional_part_identity_test.go"
+      "desktop/internal/settingswindow/optional_part_identity_test.go",
+      "desktop/internal/settingswindow/settingswindow_modals_disabled_inputs_test.go",
+      "desktop/internal/settingswindow/settingswindow_modals_disabled_inputs_visual_test.go"
     ]
   },
   "legacy": {

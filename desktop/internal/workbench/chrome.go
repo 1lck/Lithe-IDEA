@@ -241,15 +241,17 @@ func (a *App) loadMenuBranch(path string) {
 }
 
 // menuRecents returns the indexes into a.recent of the projects the menu lists under the
-// recent ones: every recent project but the open one, at most chromeMenuRecents of them.
-// The result lives in buf, so a frame allocates nothing for it.
+// recent ones: every recent project not open in a tab of this window, at most
+// chromeMenuRecents of them. Open tabs belong to Current Workspace; recents remain for
+// switching between windows and reopening closed projects. The result lives in buf, so a
+// frame allocates nothing for it.
 func (a *App) menuRecents(buf *[chromeMenuRecents]int) []int {
 	n := 0
 	for i := range a.recent {
 		if n == len(buf) {
 			break
 		}
-		if !recentIsOpen(a.recent[i], a.project) {
+		if !a.recentProjectIsOpen(a.recent[i]) {
 			buf[n] = i
 			n++
 		}

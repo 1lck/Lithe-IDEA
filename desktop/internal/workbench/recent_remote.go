@@ -110,6 +110,23 @@ func recentIsOpen(entry core.RecentProject, project *project) bool {
 	return recentRemoteMatchesProject(entry.Remote, project)
 }
 
+// recentProjectIsOpen reports whether entry names a project open in any tab of this window.
+// A standalone file's parent directory is not an open project, so it does not hide a recent
+// project rooted at that directory.
+func (a *App) recentProjectIsOpen(entry core.RecentProject) bool {
+	if a.sessions != nil {
+		for _, tab := range a.sessions.list {
+			p := tab.project
+			if p != nil && !p.standalone && recentIsOpen(entry, p) {
+				return true
+			}
+		}
+		return false
+	}
+	p := a.project
+	return p != nil && !p.standalone && recentIsOpen(entry, p)
+}
+
 func recentRemoteMatchesProject(recent *core.RecentRemoteProject, project *project) bool {
 	r := project.remote
 	return r != nil && r.connectionID == recent.ConnectionID &&
