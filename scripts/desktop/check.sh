@@ -8,15 +8,17 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 DESKTOP="$ROOT_DIR/desktop"
 GO="$ROOT_DIR/scripts/desktop/desktop-go.sh"
 
-# The UI packages are tested once, with the dev tag. Across everything they build, the tag swaps
-# only two files. One is Viva's attribute checks, which can only add failures. The other sets
-# buildinfo.Development, which the UI reads for the Dock badge, set only in a running window, and
-# for the installed update channel, which a test build lacks either way: only packaging records
-# one. A run without the tag would repeat the same tests (workbench alone takes about eight
-# minutes on macOS and Windows) and check nothing more. buildinfo has tests for both values of
-# the flag, so it runs both times. Every package that imports viva/ui belongs here: only a dev build
-# runs the attribute checks, and an attribute an element does not support panics in `make run`.
-DEV_TOGETHER=(./internal/aiwindow ./internal/logwindow ./internal/pluginview ./internal/settingswindow ./internal/treelist ./internal/uistyle ./internal/workbench/terminalui)
+# The UI packages (and cmd/lithe, which imports workbench) are vetted and tested once, with the dev
+# tag. Across everything they build, the tag swaps only two files. One is Viva's attribute checks,
+# which can only add failures. The other sets buildinfo.Development, which the UI reads for the
+# Dock badge, set only in a running window, and for the installed update channel, which a test
+# build lacks either way: only packaging records one. A run without the tag would compile the whole
+# UI graph and repeat the same checks (workbench alone takes minutes on macOS and Windows) while
+# checking nothing more. buildinfo has tests for both values of the flag, so it is vetted and
+# tested both times, and Linux CI separately compiles untagged ./cmd/lithe for the glibc 2.28 check.
+# Every package that imports viva/ui or workbench belongs here: only a dev build runs the attribute
+# checks, and an attribute an element does not support panics in `make run`.
+DEV_TOGETHER=(./cmd/lithe ./internal/aiwindow ./internal/logwindow ./internal/pluginview ./internal/settingswindow ./internal/treelist ./internal/uistyle ./internal/workbench/terminalui)
 DEV_TESTED=("${DEV_TOGETHER[@]}" ./internal/workbench)
 
 unformatted="$(cd "$DESKTOP" && gofmt -l .)"
@@ -24,9 +26,6 @@ if [[ -n "$unformatted" ]]; then
     printf 'gofmt would change:\n%s\n' "$unformatted" >&2
     exit 1
 fi
-
-"$GO" vet ./...
-"$GO" vet -tags dev ./...
 
 all_packages="$("$GO" list ./...)"
 dev_packages="$("$GO" list "${DEV_TESTED[@]}")"
@@ -39,16 +38,43 @@ if (( ${#untagged[@]} != $(wc -l <<<"$all_packages") - ${#DEV_TESTED[@]} )); the
     exit 1
 fi
 
+"$GO" vet "${untagged[@]}"
+"$GO" vet -tags dev ./internal/buildinfo "${DEV_TESTED[@]}"
+
 "$GO" test "${untagged[@]}"
 "$GO" test -tags dev ./internal/buildinfo "${DEV_TOGETHER[@]}"
 
-# A full workbench run can exhaust Go's ten-minute package deadline on any platform.
-# The complement also covers new tests whose names fall outside the three ranges.
-echo 'workbench: A-C'
-"$GO" test -tags dev -run '^Test[A-C]' ./internal/workbench
-echo 'workbench: D-G'
-"$GO" test -tags dev -run '^Test[D-G]' ./internal/workbench
-echo 'workbench: H-P'
-"$GO" test -tags dev -run '^Test[H-P]' ./internal/workbench
-echo 'workbench: remaining tests'
-"$GO" test -tags dev -skip '^Test[A-P]' ./internal/workbench
+# Compile and link the large workbench dev test binary once, then execute its four disjoint
+# top-level test groups under Go's default 10-minute package deadline each. Linking once avoids
+# four redundant cgo links on every platform (and keeps one code identity for hard-linked helper
+# fixtures on macOS), while the complement still covers new tests outside A-P.
+tmp_base="${TMPDIR:-/tmp}"
+tmp_base="${tmp_base%/}"
+workbench_tmp="$(mktemp -d "$tmp_base/lithe-workbench-test.XXXXXX")"
+cleanup_workbench_test() {
+    rm -rf "$workbench_tmp"
+}
+trap cleanup_workbench_test EXIT
+
+workbench_bin="$workbench_tmp/workbench.test"
+case "$(uname -s 2>/dev/null || true):${GOOS:-}" in
+    MINGW*:*|MSYS*:*|CYGWIN*:*|*:windows) workbench_bin+=".exe" ;;
+esac
+workbench_bin_go="$workbench_bin"
+if command -v cygpath >/dev/null 2>&1; then
+    workbench_bin_go="$(cygpath -m "$workbench_bin")"
+fi
+
+"$GO" test -c -tags dev -o "$workbench_bin_go" ./internal/workbench
+"$GO" --exec "${BASH:-bash}" -euo pipefail -c '
+    cd "$1"
+    bin="$2"
+    echo "workbench: A-C"
+    "$bin" -test.timeout=10m -test.run "^Test[A-C]"
+    echo "workbench: D-G"
+    "$bin" -test.timeout=10m -test.run "^Test[D-G]"
+    echo "workbench: H-P"
+    "$bin" -test.timeout=10m -test.run "^Test[H-P]"
+    echo "workbench: remaining tests"
+    "$bin" -test.timeout=10m -test.skip "^Test[A-P]"
+' _ "$DESKTOP/internal/workbench" "$workbench_bin"

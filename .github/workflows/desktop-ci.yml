@@ -49,9 +49,11 @@ jobs:
 
   # Yields macOS/Windows runners on ubuntu-latest whenever Desktop Release is actively packaging,
   # so Desktop Release always gets top runner priority without blocking cheap Linux checks.
+  # Waiting after linux-test avoids holding a runner (or launching macOS/Windows) on broken runs
+  # or superseded main pushes.
   wait-for-release:
     name: Wait for active Desktop Release
-    needs: prepare
+    needs: [prepare, linux-test]
     if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.prepare.outputs.release_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 50
@@ -216,7 +218,7 @@ jobs:
 
   linux-test:
     name: Vet and test on Linux
-    needs: prepare
+    needs: [prepare, pins, linux]
     if: needs.prepare.outputs.release_only != 'true'
     # Core builds and the desktop glibc compatibility check run inside an AlmaLinux 8.10 (glibc 2.28)
     # container so the staged Core and binaries run on distributions with glibc 2.28+, while the
@@ -322,14 +324,30 @@ jobs:
           sudo apt-get install -y --no-install-recommends fonts-noto-cjk
           fc-match 'sans-serif:lang=zh-cn'
 
+      # Compile and link the two headless visual test packages once so all visual capture steps
+      # below reuse the same binaries instead of relinking workbench + liblithe_core.a nine times.
+      - name: Build headless visual test binaries
+        id: visual-bins
+        timeout-minutes: 10
+        run: |
+          mkdir -p "$RUNNER_TEMP/lithe-visual-tests"
+          ./scripts/desktop/desktop-go.sh test -c -tags 'vivahead lithevisual' \
+            -o "$RUNNER_TEMP/lithe-visual-tests/workbench.test" ./internal/workbench
+          ./scripts/desktop/desktop-go.sh test -c -tags 'vivahead lithevisual' \
+            -o "$RUNNER_TEMP/lithe-visual-tests/settingswindow.test" ./internal/settingswindow
+
       - name: Capture plugin workflow surfaces
         id: plugin-workflow-visual
         timeout-minutes: 5
         env:
           LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/plugin-workflow-visual
         run: |
-          ./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' ./internal/workbench ./internal/settingswindow \
-            -run '^(TestVisualPluginWorkflow|TestVisualAgentPermissions|TestVisualNativeTestRunner)$' -count=1 -timeout=90s
+          ./scripts/desktop/desktop-go.sh --exec env -C internal/workbench \
+            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.timeout=90s \
+            -test.run '^(TestVisualPluginWorkflow|TestVisualNativeTestRunner)$'
+          ./scripts/desktop/desktop-go.sh --exec env -C internal/settingswindow \
+            "$RUNNER_TEMP/lithe-visual-tests/settingswindow.test" -test.timeout=90s \
+            -test.run '^TestVisualAgentPermissions$'
 
       - name: Upload plugin workflow screenshots
         if: ${{ !cancelled() && steps.plugin-workflow-visual.outcome != 'skipped' }}
@@ -345,13 +363,14 @@ jobs:
 
       - name: Run command test discovery headless
         id: build-command-discovery-visual
-        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.visual-bins.outcome == 'success' }}
         timeout-minutes: 5
         env:
           LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/build-command-discovery-visual
         run: |
-          ./scripts/desktop/desktop-go.sh test -v -tags 'vivahead lithevisual' ./internal/workbench \
-            -run '^TestVisualBuildCommandDiscovery$' -count=1 -timeout=120s
+          ./scripts/desktop/desktop-go.sh --exec env -C internal/workbench \
+            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.v -test.timeout=120s \
+            -test.run '^TestVisualBuildCommandDiscovery$'
 
       - name: Upload command test discovery screenshots
         if: ${{ !cancelled() && steps.build-command-discovery-visual.outcome != 'skipped' }}
@@ -365,13 +384,14 @@ jobs:
       - name: Run LSP editor headless tests
         id: lsp-visual
         # Capture evidence even when an unrelated test in the full suite fails.
-        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.visual-bins.outcome == 'success' }}
         timeout-minutes: 5
         env:
           LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/lsp-editor-visual
         run: |
-          ./scripts/desktop/desktop-go.sh test -v -tags 'vivahead lithevisual' ./internal/workbench \
-            -run '^(TestLSP|TestCompletionPopup|TestVisual(LSPActions|LSPLog|CompletionPopup|HoverContentsContract)$)' -count=1 -timeout=120s
+          ./scripts/desktop/desktop-go.sh --exec env -C internal/workbench \
+            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.v -test.timeout=120s \
+            -test.run '^(TestLSP|TestCompletionPopup|TestVisual(LSPActions|LSPLog|CompletionPopup|HoverContentsContract)$)'
 
       - name: Upload LSP editor screenshots
         if: ${{ !cancelled() && steps.lsp-visual.outcome != 'skipped' }}
@@ -384,15 +404,17 @@ jobs:
 
       - name: Capture Git graph screenshots
         id: git-graph-visual
-        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.visual-bins.outcome == 'success' }}
         timeout-minutes: 5
         env:
           LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/git-graph-visual
         run: |
           node .agents/skills/write-stable-tests/scripts/run-go-tests-with-timing.mjs \
             --report .artifacts/test-stability/git-graph-visual.json --max-ms 15000 --suite-timeout-ms 240000 -- \
-            ./scripts/desktop/desktop-go.sh test -json -tags 'vivahead lithevisual' ./internal/workbench \
-            -run '^TestVisualGitGraph' -count=1 -timeout=120s
+            ./scripts/desktop/desktop-go.sh --exec env -C internal/workbench \
+            go tool test2json -t -p github.com/1lck/Lithe-IDEA/desktop/internal/workbench \
+            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.v -test.timeout=120s \
+            -test.run '^TestVisualGitGraph'
           test -s "$LITHE_VISUAL_OUTPUT_DIR/git-log-path-hover-dark-1.25x.png"
           test -s "$LITHE_VISUAL_OUTPUT_DIR/git-log-path-hover-fixture-dark-1.25x.png"
 
@@ -407,13 +429,17 @@ jobs:
 
       - name: Capture search screenshots
         id: search-visual
-        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.visual-bins.outcome == 'success' }}
         timeout-minutes: 5
         env:
           LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/search-visual
         run: |
-          ./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' ./internal/workbench ./internal/settingswindow \
-            -run '^TestVisualSearch(Results|Preferences|FirstLineLanguage)$' -count=1 -timeout=120s
+          ./scripts/desktop/desktop-go.sh --exec env -C internal/workbench \
+            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.timeout=120s \
+            -test.run '^TestVisualSearch(Results|FirstLineLanguage)$'
+          ./scripts/desktop/desktop-go.sh --exec env -C internal/settingswindow \
+            "$RUNNER_TEMP/lithe-visual-tests/settingswindow.test" -test.timeout=120s \
+            -test.run '^TestVisualSearchPreferences$'
 
       - name: Upload search screenshots
         if: ${{ !cancelled() && steps.search-visual.outcome != 'skipped' }}
@@ -426,15 +452,16 @@ jobs:
 
       - name: Capture toolchain provider settings
         id: toolchain-provider-visual
-        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.visual-bins.outcome == 'success' }}
         timeout-minutes: 5
         env:
           LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/toolchain-provider-visual
         run: |
           for language in en zh-Hans; do
             LITHE_VISUAL_LANGUAGE="$language" LITHE_VISUAL_OUTPUT_DIR="$LITHE_VISUAL_OUTPUT_DIR/$language" \
-              ./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' ./internal/settingswindow \
-                -run '^TestVisualSettings$/^m51-toolchain-provider-installation' -count=1 -timeout=120s
+              ./scripts/desktop/desktop-go.sh --exec env -C internal/settingswindow \
+                "$RUNNER_TEMP/lithe-visual-tests/settingswindow.test" -test.timeout=120s \
+                -test.run '^TestVisualSettings$/^m51-toolchain-provider-installation'
           done
 
       - name: Upload toolchain provider settings screenshots
@@ -448,13 +475,14 @@ jobs:
 
       - name: Capture project tree focus regression
         id: project-tree-visual
-        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.visual-bins.outcome == 'success' }}
         timeout-minutes: 5
         env:
           LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/project-tree-visual
         run: |
-          ./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' ./internal/workbench \
-            -run '^TestVisualProjectTree(MissingFile|LargeDirectory|CoreRenameRefusal)$' -count=1 -timeout=120s
+          ./scripts/desktop/desktop-go.sh --exec env -C internal/workbench \
+            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.timeout=120s \
+            -test.run '^TestVisualProjectTree(MissingFile|LargeDirectory|CoreRenameRefusal)$'
 
       - name: Upload project tree screenshots
         if: ${{ !cancelled() && steps.project-tree-visual.outcome == 'success' }}
@@ -467,13 +495,14 @@ jobs:
 
       - name: Capture run performance screenshots
         id: run-performance-visual
-        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.visual-bins.outcome == 'success' }}
         timeout-minutes: 5
         env:
           LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/run-performance-visual
         run: |
-          ./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' ./internal/workbench \
-            -run '^TestVisualRunConsoleWrap$' -count=1 -timeout=120s
+          ./scripts/desktop/desktop-go.sh --exec env -C internal/workbench \
+            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.timeout=120s \
+            -test.run '^TestVisualRunConsoleWrap$'
 
       - name: Upload run performance screenshots
         if: ${{ !cancelled() && steps.run-performance-visual.outcome == 'success' }}
@@ -486,13 +515,14 @@ jobs:
 
       - name: Capture new project field descriptions
         id: new-project-visual
-        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.visual-bins.outcome == 'success' }}
         timeout-minutes: 5
         env:
           LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/new-project-visual
         run: |
-          ./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' ./internal/workbench \
-            -run '^TestVisualNewProjectFieldDescriptions$' -count=1 -timeout=120s
+          ./scripts/desktop/desktop-go.sh --exec env -C internal/workbench \
+            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.timeout=120s \
+            -test.run '^TestVisualNewProjectFieldDescriptions$'
 
       - name: Upload new project screenshots
         if: ${{ !cancelled() && steps.new-project-visual.outcome == 'success' }}
@@ -500,6 +530,28 @@ jobs:
         with:
           name: new-project-visual-${{ runner.os }}-${{ runner.arch }}
           path: .artifacts/new-project-visual/*.png
+          if-no-files-found: error
+          retention-days: 14
+
+      # Pure software-rendered vivahead captures for workbench run here on the already-compiled
+      # visual binary so macOS and Windows do not recompile workbench a second time under vivahead.
+      - name: Capture diagnostic and update dialog screenshots
+        id: diagnostic-update-visual
+        if: ${{ !cancelled() && steps.visual-bins.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/diagnostic-update-visual
+        run: |
+          ./scripts/desktop/desktop-go.sh --exec env -C internal/workbench \
+            "$RUNNER_TEMP/lithe-visual-tests/workbench.test" -test.timeout=120s \
+            -test.run '^(TestVisualDiagnosticUnderline|TestVisualUpdateDialog)$'
+
+      - name: Upload diagnostic and update dialog screenshots
+        if: ${{ !cancelled() && steps.diagnostic-update-visual.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: diagnostic-update-visual-${{ runner.os }}-${{ runner.arch }}
+          path: .artifacts/diagnostic-update-visual/*.png
           if-no-files-found: error
           retention-days: 14
 
@@ -517,7 +569,7 @@ jobs:
   # workflow and embed the artifact it uploads.
   remote-server:
     name: Remote server
-    needs: prepare
+    needs: [prepare, pins, linux]
     if: needs.prepare.outputs.release_only != 'true'
     uses: ./.github/workflows/desktop-remote-server.yml
 
@@ -525,12 +577,12 @@ jobs:
     name: Vet and test on macOS
     # Draft PRs run only the Linux lane; marking the PR ready runs this one.
     # Release-prep-only changes skip heavy native lanes; active Desktop Release takes priority.
-    needs: [prepare, wait-for-release]
+    # Gate on linux-test so broken PRs and quickly superseded main pushes never claim macOS runners.
+    needs: [prepare, linux-test, wait-for-release]
     if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.prepare.outputs.release_only != 'true'
     runs-on: macos-26
-    # Allow for a cold Core and two large workbench compilations (dev and
-    # vivahead). The dev compile alone took 29 minutes on the 7 GB runner.
-    # Each test group still has its own Go deadline.
+    # Allow for a cold Core and the workbench dev compilation plus all test groups.
+    # Pure vivahead workbench screenshots run on Linux so macOS compiles workbench only once.
     timeout-minutes: 120
     # Keep desktop-go.sh's no-DWARF defaults. Limit inlining changes to
     # workbench and leave some space above the compiler's live heap for GC.
@@ -630,12 +682,12 @@ jobs:
           trap 'kill "$monitor" 2>/dev/null || true; wait "$monitor" 2>/dev/null || true' EXIT
           /usr/bin/time -l ./scripts/desktop/check.sh
 
-      - name: Capture native settings and diagnostic screenshots
+      - name: Capture native settings screenshots
         id: native-settings-visual
         env:
           LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/native-settings-visual
         run: |
-          /usr/bin/time -l ./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' ./internal/settingswindow ./internal/workbench -run '^(TestVisualNativeSettingsForm|TestVisualDiagnosticUnderline|TestVisualUpdatesPage|TestVisualUpdateDialog)$' -count=1 -timeout=120s
+          /usr/bin/time -l ./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' ./internal/settingswindow -run '^(TestVisualNativeSettingsForm|TestVisualUpdatesPage)$' -count=1 -timeout=120s
           test_bash="$BASH"
           if command -v cygpath >/dev/null 2>&1; then
             test_bash="$(cygpath -w "$BASH")"
@@ -672,7 +724,7 @@ jobs:
 
   windows:
     name: Vet and test on Windows
-    needs: [prepare, wait-for-release]
+    needs: [prepare, linux-test, wait-for-release]
     if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.prepare.outputs.release_only != 'true'
     runs-on: windows-2022
     timeout-minutes: 60
@@ -777,12 +829,12 @@ jobs:
       - name: Vet and test
         run: ./scripts/desktop/check.sh
 
-      - name: Capture native settings and diagnostic screenshots
+      - name: Capture native settings screenshots
         id: native-settings-visual
         env:
           LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/native-settings-visual
         run: |
-          ./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' ./internal/settingswindow ./internal/workbench -run '^(TestVisualNativeSettingsForm|TestVisualDiagnosticUnderline|TestVisualUpdatesPage|TestVisualUpdateDialog)$' -count=1 -timeout=120s
+          ./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' ./internal/settingswindow -run '^(TestVisualNativeSettingsForm|TestVisualUpdatesPage)$' -count=1 -timeout=120s
           test_bash="$BASH"
           if command -v cygpath >/dev/null 2>&1; then
             test_bash="$(cygpath -w "$BASH")"

@@ -1,55 +1,123 @@
 import assert from 'node:assert/strict';
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { runProcess } from '../../.agents/skills/write-stable-tests/scripts/test-timing-lib.mjs';
 
-test('Linux checks the entire workbench in disjoint groups and propagates a failed group', async (t) => {
+async function setupCheckFixture(t) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'lithe check-'));
+  const tmpDir = path.join(root, 'tmp space');
   t.after(() => rm(root, { recursive: true, force: true }));
   const scripts = path.join(root, 'scripts/desktop');
   await mkdir(scripts, { recursive: true });
-  await mkdir(path.join(root, 'desktop'));
+  await mkdir(path.join(root, 'desktop/internal/workbench'), { recursive: true });
+  await mkdir(tmpDir, { recursive: true });
   await copyFile(new URL('./check.sh', import.meta.url), path.join(scripts, 'check.sh'));
-  // Exercise the real package partition and command lines without building the UI.
+  // Exercise the real package partition, single workbench test-binary link, --exec runner, and
+  // temp-dir cleanup without building the UI or Core.
   await writeFile(path.join(scripts, 'desktop-go.sh'), `#!/usr/bin/env bash
 set -eu
+ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd -P)"
 case "$1" in
   list)
     shift
     if [[ "$1" == ./... ]]; then
-      printf '%s\\n' ./internal/{buildinfo,aiwindow,logwindow,pluginview,settingswindow,treelist,uistyle,workbench,workbench/terminalui}
+      printf '%s\\n' ./cmd/lithe ./internal/{buildinfo,core,aiwindow,logwindow,pluginview,settingswindow,treelist,uistyle,workbench,workbench/terminalui}
     else
       printf '%s\\n' "$@"
     fi ;;
+  vet)
+    echo "$*" ;;
   test)
     echo "$*"
-    if [[ "$FAIL_GROUP" == yes && "$*" == *'^Test[H-P]'* ]]; then exit 17; fi ;;
-  vet) ;;
+    if [[ "$2" == "-c" ]]; then
+      out=""
+      shift
+      while [[ $# -gt 0 ]]; do
+        if [[ "$1" == "-o" ]]; then
+          out="$2"
+          shift 2
+        else
+          shift
+        fi
+      done
+      cat > "$out" <<'BIN'
+#!/usr/bin/env bash
+set -eu
+echo "bin-run cwd=$PWD args=$*"
+if [[ "\${FAIL_GROUP:-no}" == yes && "$*" == *'^Test[H-P]'* ]]; then
+  exit 17
+fi
+BIN
+      chmod +x "$out"
+    fi ;;
+  --exec)
+    shift
+    cd "$ROOT_DIR/desktop"
+    echo "exec-bridge"
+    exec "$@" ;;
   *) exit 2 ;;
 esac
 `, { mode: 0o755 });
-  async function check(failGroup) {
+  return { root, tmpDir };
+}
+
+test('check.sh partitions vet/test once per build tag, links workbench once, runs four disjoint groups, and cleans up', async (t) => {
+  const { root, tmpDir } = await setupCheckFixture(t);
+  async function check(failGroup, extraEnv = {}) {
     const result = await runProcess({
       command: 'bash', args: ['scripts/desktop/check.sh'], cwd: root,
-      env: { ...process.env, GOOS: 'linux', FAIL_GROUP: failGroup }, timeoutMs: 15_000,
+      env: { ...process.env, GOOS: 'linux', TMPDIR: tmpDir, FAIL_GROUP: failGroup, ...extraEnv },
+      timeoutMs: 15_000,
     });
     assert.equal(result.timedOut, false, result.stderr);
     assert.equal(result.terminationConfirmed, true);
     return result;
   }
+
   const pass = await check('no');
   assert.equal(pass.code, 0, pass.stderr);
-  const tests = pass.stdout.split('\n').filter(line => line.startsWith('test '));
-  assert.deepEqual(tests.filter(line => line.split(' ').includes('./internal/workbench')), [
-    'test -tags dev -run ^Test[A-C] ./internal/workbench',
-    'test -tags dev -run ^Test[D-G] ./internal/workbench',
-    'test -tags dev -run ^Test[H-P] ./internal/workbench',
-    'test -tags dev -skip ^Test[A-P] ./internal/workbench',
+  const lines = pass.stdout.split('\n');
+  const vets = lines.filter(line => line.startsWith('vet '));
+  const tests = lines.filter(line => line.startsWith('test '));
+  const binRuns = lines.filter(line => line.startsWith('bin-run '));
+
+  // Non-UI packages (including buildinfo) vet untagged; UI packages + cmd/lithe + buildinfo vet with -tags dev.
+  assert.equal(vets.length, 2, `expected 2 vet invocations: ${vets.join('; ')}`);
+  assert.ok(!vets[0].includes('./internal/workbench'), 'untagged vet must not vet workbench');
+  assert.ok(!vets[0].includes('./cmd/lithe'), 'untagged vet must not pull in workbench via cmd/lithe');
+  assert.ok(vets[0].includes('./internal/buildinfo') && vets[0].includes('./internal/core'));
+  assert.ok(vets[1].startsWith('vet -tags dev ./internal/buildinfo '));
+  assert.ok(vets[1].includes('./cmd/lithe') && vets[1].includes('./internal/workbench'));
+
+  // workbench is compiled/linked once with -c -tags dev, and executed 4 times via a single --exec bridge.
+  const workbenchBuilds = tests.filter(line => line.split(' ').includes('./internal/workbench'));
+  assert.equal(workbenchBuilds.length, 1, `expected 1 workbench build: ${workbenchBuilds.join('; ')}`);
+  assert.match(workbenchBuilds[0], /^test -c -tags dev -o .+workbench\.test \.\/internal\/workbench$/);
+  assert.equal(lines.filter(line => line === 'exec-bridge').length, 1);
+
+  const expectedCwd = await realpath(path.join(root, 'desktop/internal/workbench'));
+  assert.deepEqual(binRuns, [
+    `bin-run cwd=${expectedCwd} args=-test.timeout=10m -test.run ^Test[A-C]`,
+    `bin-run cwd=${expectedCwd} args=-test.timeout=10m -test.run ^Test[D-G]`,
+    `bin-run cwd=${expectedCwd} args=-test.timeout=10m -test.run ^Test[H-P]`,
+    `bin-run cwd=${expectedCwd} args=-test.timeout=10m -test.skip ^Test[A-P]`,
   ]);
   assert.equal(tests.filter(line => line.includes('./internal/workbench/terminalui')).length, 1);
+  assert.equal(tests.filter(line => line.includes('./cmd/lithe')).length, 1);
   assert.equal(tests.filter(line => line.includes('./internal/buildinfo')).length, 2);
+  assert.deepEqual(await readdir(tmpDir), [], 'temp workbench binary directory must be removed after pass');
+
+  // A failing workbench group propagates its exact exit code and still removes the temp directory.
   const fail = await check('yes');
   assert.equal(fail.code, 17, fail.stderr);
+  assert.deepEqual(await readdir(tmpDir), [], 'temp workbench binary directory must be removed after failure');
+
+  // Windows GOOS uses the .exe suffix for the compiled test binary.
+  const win = await check('no', { GOOS: 'windows' });
+  assert.equal(win.code, 0, win.stderr);
+  const winBuild = win.stdout.split('\n').find(line => line.startsWith('test -c '));
+  assert.match(winBuild ?? '', /workbench\.test\.exe \.\/internal\/workbench$/);
+  assert.deepEqual(await readdir(tmpDir), []);
 });

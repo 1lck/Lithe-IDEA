@@ -76,6 +76,33 @@ test("the gate job depends on exactly the lanes it requires", { timeout: 1000 },
   assert.deepEqual(needs[1].split(",").map((lane) => lane.trim()), lanes);
 });
 
+test("heavy lanes fail fast on cheap checks and macOS/Windows avoid a second workbench vivahead build", { timeout: 1000 }, () => {
+  const workflow = readFileSync(new URL("../../../.github/workflows/desktop-ci.yml", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+  const jobBlock = (name) => workflow.split(`\n  ${name}:\n`)[1]?.split(/\n  [\w-]+:\n/)[0] ?? "";
+  const jobNeeds = (name) => {
+    const match = /^    needs: \[([^\]]+)\]/m.exec(jobBlock(name));
+    return match ? match[1].split(",").map((item) => item.trim()) : [];
+  };
+
+  assert.deepEqual(jobNeeds("linux-test"), ["prepare", "pins", "linux"]);
+  assert.deepEqual(jobNeeds("remote-server"), ["prepare", "pins", "linux"]);
+  assert.deepEqual(jobNeeds("wait-for-release"), ["prepare", "linux-test"]);
+  assert.deepEqual(jobNeeds("macos"), ["prepare", "linux-test", "wait-for-release"]);
+  assert.deepEqual(jobNeeds("windows"), ["prepare", "linux-test", "wait-for-release"]);
+
+  // Pure software-rendered workbench visual captures run once on Linux's pre-compiled visual binary
+  // so macOS and Windows never pay for a second workbench compilation under vivahead.
+  const linuxTest = jobBlock("linux-test");
+  assert.match(linuxTest, /id: visual-bins/);
+  assert.match(linuxTest, /test -c -tags 'vivahead lithevisual'/);
+  assert.match(linuxTest, /TestVisualDiagnosticUnderline\|TestVisualUpdateDialog/);
+  for (const nativeJob of ["macos", "windows"]) {
+    const block = jobBlock(nativeJob);
+    assert.doesNotMatch(block, /vivahead lithevisual.*internal\/workbench/, `${nativeJob} must not recompile internal/workbench under vivahead`);
+    assert.match(block, /TestVisualNativeSettingsForm\|TestVisualUpdatesPage/);
+  }
+});
+
 const script = fileURLToPath(new URL("./verify-ci-gate.mjs", import.meta.url));
 
 test("the summary shows the tested commits and failed lanes without exposing job outputs", { timeout: 10000 }, (t) => {
