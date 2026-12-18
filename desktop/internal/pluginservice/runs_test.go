@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 	"net"
@@ -58,6 +59,16 @@ func TestRunHelperProcess(t *testing.T) {
 	case "ok":
 		os.Exit(0)
 	case "sleep":
+		time.Sleep(time.Minute)
+		os.Exit(0)
+	case "print-and-sleep":
+		fmt.Println("started-with-output")
+		fmt.Fprintln(os.Stderr, "started-stderr-output")
+		if ready := os.Getenv("LITHE_RUN_READY_FILE"); ready != "" {
+			if err := os.WriteFile(ready, []byte("ready"), 0o600); err != nil {
+				os.Exit(2)
+			}
+		}
 		time.Sleep(time.Minute)
 		os.Exit(0)
 	case "files":
@@ -860,60 +871,99 @@ func TestRunExitRemovesOnlyItsExactLedgerRecord(t *testing.T) {
 }
 
 func TestRunStartDuringShutdownStopsProcessAndClearsLedgerRecord(t *testing.T) {
-	h := newRunHarness(t)
-	ledgerPath := filepath.Join(h.service.preferences.Dir(), processledger.LedgerFile)
+	for _, tc := range []struct {
+		name      string
+		mode      string
+		waitReady bool
+	}{
+		{name: "silent", mode: "sleep"},
+		{name: "with output", mode: "print-and-sleep", waitReady: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newRunHarness(t)
+			ledgerPath := filepath.Join(h.service.preferences.Dir(), processledger.LedgerFile)
+			readyPath := ""
+			env := map[string]string{"PATH": os.Getenv("PATH")}
+			if tc.waitReady {
+				readyPath = filepath.Join(t.TempDir(), "ready")
+				env["LITHE_RUN_READY_FILE"] = readyPath
+			}
+			h.service.Runs.Tools = func(_ context.Context, _, tool string) (RunExecutable, error) {
+				if tool != "interpreter" {
+					return RunExecutable{}, fmt.Errorf("no tool %s", tool)
+				}
+				return RunExecutable{Path: os.Args[0], Environment: env}, nil
+			}
 
-	type startReply struct {
-		result  json.RawMessage
-		refusal *pluginhost.Failure
-	}
-	replyCh := make(chan startReply, 1)
-	params := h.params(t, "sleep", nil)
+			type startReply struct {
+				result  json.RawMessage
+				refusal *pluginhost.Failure
+			}
+			replyCh := make(chan startReply, 1)
+			params := h.params(t, tc.mode, nil)
 
-	h.service.Runs.mu.Lock()
-	locked := true
-	defer func() {
-		if locked {
+			h.service.Runs.mu.Lock()
+			locked := true
+			defer func() {
+				if locked {
+					h.service.Runs.mu.Unlock()
+				}
+			}()
+
+			go func() {
+				result, refusal := h.service.HostServices.Respond(callerContext(runFixturePlugin), pluginhost.MethodPrefix+"run/start", json.RawMessage(params))
+				replyCh <- startReply{result: result, refusal: refusal}
+			}()
+
+			deadline := time.Now().Add(20 * time.Second)
+			ticker := time.NewTicker(10 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				_, ledgerErr := os.Stat(ledgerPath)
+				ready := ledgerErr == nil
+				if ready && readyPath != "" {
+					_, readyErr := os.Stat(readyPath)
+					ready = readyErr == nil
+				}
+				if ready {
+					break
+				}
+				select {
+				case reply := <-replyCh:
+					t.Fatalf("run/start returned unexpectedly before reaching lock: (%s, %+v)", reply.result, reply.refusal)
+				case <-ticker.C:
+					if !time.Now().Before(deadline) {
+						t.Fatalf("timed out waiting for run/start readiness in %s", ledgerPath)
+					}
+				}
+			}
+
+			h.service.Runs.closed = true
 			h.service.Runs.mu.Unlock()
-		}
-	}()
+			locked = false
 
-	go func() {
-		result, refusal := h.service.HostServices.Respond(callerContext(runFixturePlugin), pluginhost.MethodPrefix+"run/start", json.RawMessage(params))
-		replyCh <- startReply{result: result, refusal: refusal}
-	}()
-
-	deadline := time.Now().Add(10 * time.Second)
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		if _, err := os.Stat(ledgerPath); err == nil {
-			break
-		}
-		if !time.Now().Before(deadline) {
-			t.Fatalf("timed out waiting for run/start to record process in %s", ledgerPath)
-		}
-		<-ticker.C
-	}
-
-	h.service.Runs.closed = true
-	h.service.Runs.mu.Unlock()
-	locked = false
-
-	var reply startReply
-	select {
-	case reply = <-replyCh:
-	case <-time.After(10 * time.Second):
-		t.Fatal("timed out waiting for run/start during shutdown")
-	}
-	if reply.refusal == nil || reply.refusal.Code != "plugin.host.unavailable" {
-		t.Fatalf("run/start reply = (%s, %+v), want plugin.host.unavailable", reply.result, reply.refusal)
-	}
-	if active := h.service.Runs.Active(); len(active) != 0 {
-		t.Fatalf("active runs after shutdown start = %v", active)
-	}
-	if remaining := readRunLedgerRecords(t, ledgerPath); len(remaining) != 0 {
-		t.Fatalf("ledger still contains stopped shutdown run: %+v", remaining)
+			var reply startReply
+			select {
+			case reply = <-replyCh:
+			case <-time.After(20 * time.Second):
+				t.Fatal("timed out waiting for run/start during shutdown")
+			}
+			if reply.refusal == nil || reply.refusal.Code != "plugin.host.unavailable" {
+				t.Fatalf("run/start reply = (%s, %+v), want plugin.host.unavailable", reply.result, reply.refusal)
+			}
+			if active := h.service.Runs.Active(); len(active) != 0 {
+				t.Fatalf("active runs after shutdown start = %v", active)
+			}
+			if remaining := readRunLedgerRecords(t, ledgerPath); len(remaining) != 0 {
+				t.Fatalf("ledger still contains stopped shutdown run: %+v", remaining)
+			}
+			h.mu.Lock()
+			events := append([]RunEvent(nil), h.events...)
+			h.mu.Unlock()
+			if len(events) != 0 {
+				t.Fatalf("events emitted for shutdown-rejected run = %+v, want none", events)
+			}
+		})
 	}
 }
 
@@ -984,6 +1034,47 @@ func TestRunReportsLedgerTrackAndCleanupFailures(t *testing.T) {
 		mu.Unlock()
 		if len(got) != 1 || !strings.HasPrefix(got[0], "op-untrack-fail:") {
 			t.Fatalf("reported ledger failures = %v, want 1 op-untrack-fail entry", got)
+		}
+	})
+
+	t.Run("temporary directory cleanup failure", func(t *testing.T) {
+		h := newRunHarness(t)
+		var (
+			mu          sync.Mutex
+			reported    []string
+			removedDirs []string
+		)
+		injected := errors.New("remove failed")
+		h.service.RunCleanupFailed = func(ctx context.Context, err error) {
+			mu.Lock()
+			reported = append(reported, core.OriginOf(ctx).Operation+":"+err.Error())
+			mu.Unlock()
+		}
+		h.service.Runs.removeTemporary = func(dir string) error {
+			mu.Lock()
+			removedDirs = append(removedDirs, dir)
+			mu.Unlock()
+			_ = os.RemoveAll(dir)
+			return injected
+		}
+
+		ctx := core.WithOrigin(callerContext(runFixturePlugin), core.Origin{Operation: "op-tmp-cleanup-fail"})
+		params := h.params(t, "files", map[string]any{
+			"temporaryFiles": []map[string]string{{"name": "config", "contents": "x"}},
+		})
+		result, refusal := h.service.HostServices.Respond(ctx, pluginhost.MethodPrefix+"run/start", json.RawMessage(params))
+		startedRunID(t, result, refusal)
+		h.await(t, "run to exit after temporary cleanup failure", func(events []RunEvent) bool { return exitedEvent(events) != nil })
+
+		mu.Lock()
+		got := append([]string(nil), reported...)
+		dirs := append([]string(nil), removedDirs...)
+		mu.Unlock()
+		if len(dirs) != 1 || dirs[0] == "" {
+			t.Fatalf("removed temporary dirs = %v, want 1 non-empty directory", dirs)
+		}
+		if len(got) != 1 || got[0] != "op-tmp-cleanup-fail:"+injected.Error() {
+			t.Fatalf("reported cleanup failures = %v, want [op-tmp-cleanup-fail:%s]", got, injected)
 		}
 	})
 }

@@ -182,6 +182,9 @@ type Runs struct {
 	// Logs receives run.process.execution span events for started runs.
 	Logs core.LogEmitter
 
+	// removeTemporary overrides temporary-directory deletion in package tests.
+	removeTemporary func(string) error
+
 	mu       sync.Mutex
 	observer func(RunEvent)
 	runs     map[string]*hostRun
@@ -336,11 +339,7 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 	}
 	opCtx := context.WithoutCancel(ctx)
 	cleanup := func() {
-		if temporary != "" {
-			if removeErr := os.RemoveAll(temporary); removeErr != nil {
-				r.service.recordRunCleanupFailed(opCtx, removeErr)
-			}
-		}
+		r.cleanupTemporary(opCtx, temporary)
 	}
 	start, err := r.service.kernel.DecodeRunStart(ctx, manifest, workspace.Path, temporary, params)
 	if err != nil {
@@ -396,6 +395,7 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 	// Output is delivered only after the started event, so an observer never sees
 	// a run's text before it knows the run.
 	started := make(chan struct{})
+	var dropOutput atomic.Bool
 	workingDirectory := filepath.Join(workspace.Path, filepath.FromSlash(start.WorkingDirectory))
 	span := core.StartLogSpan(ctx, r.Logs, core.EventRunProcessExecution, core.LevelInfo, core.LevelError, map[string]any{
 		"executable": core.LogPathField(executable),
@@ -438,6 +438,9 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 			Environment:      environment,
 		}, func(_ buildprocess.Stream, text string) {
 			<-started
+			if dropOutput.Load() {
+				return
+			}
 			r.emit(RunEvent{Type: RunOutput, RunID: run.id, PluginID: run.pluginID, Text: text})
 		})
 		if err != nil {
@@ -464,17 +467,14 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
+		dropOutput.Store(true)
+		close(started)
 		// The host is shutting down: end the process that just started.
 		process.Stop()
 		// log-exempt: 用户取消：宿主关闭停止刚启动的进程，取消终态已由 span.Finish 记录。
 		_ = process.Wait()
-		if run.untrack != nil {
-			if untrackErr := run.untrack(); untrackErr != nil {
-				r.service.recordLedgerFailed(run.opCtx, untrackErr)
-			}
-		}
+		r.untrackRun(run)
 		span.Finish(map[string]any{"outcome": core.RunOutcomeCancelled})
-		close(started)
 		cancel()
 		cleanup()
 		return nil, failure("plugin.host.unavailable", "The host is shutting down.")
@@ -540,22 +540,36 @@ func runStartFailure(err error) *pluginhost.Failure {
 	return failure(pluginhost.CodeHostFailure, err.Error())
 }
 
+func (r *Runs) untrackRun(run *hostRun) {
+	if run.untrack == nil {
+		return
+	}
+	if err := run.untrack(); err != nil {
+		r.service.recordLedgerFailed(run.opCtx, err)
+	}
+}
+
+func (r *Runs) cleanupTemporary(opCtx context.Context, temporary string) {
+	if temporary == "" {
+		return
+	}
+	removeAll := r.removeTemporary
+	if removeAll == nil {
+		removeAll = os.RemoveAll
+	}
+	if err := removeAll(temporary); err != nil {
+		r.service.recordRunCleanupFailed(opCtx, err)
+	}
+}
+
 // supervise waits for the process, reports its end and tells the backend that
 // started it, when that same backend session is still running.
 func (r *Runs) supervise(run *hostRun) {
 	defer r.wait.Done()
 	err := run.process.Wait()
-	if run.untrack != nil {
-		if untrackErr := run.untrack(); untrackErr != nil {
-			r.service.recordLedgerFailed(run.opCtx, untrackErr)
-		}
-	}
+	r.untrackRun(run)
 	run.cancel()
-	if run.temporary != "" {
-		if removeErr := os.RemoveAll(run.temporary); removeErr != nil {
-			r.service.recordRunCleanupFailed(run.opCtx, removeErr)
-		}
-	}
+	r.cleanupTemporary(run.opCtx, run.temporary)
 	code, signal := exitStatus(err)
 	stopped := run.stopped.Load()
 	switch {
