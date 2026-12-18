@@ -3,6 +3,7 @@ package aiwindow
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -12,6 +13,9 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -1486,5 +1490,410 @@ func TestAgentsModelFieldReadOnlyRejectsInputWhileBusy(t *testing.T) {
 	paint(t, driver)
 	if field.text != "model-alpha-next-v2" {
 		t.Fatalf("model field text after recovery = %q, want %q", field.text, "model-alpha-next-v2")
+	}
+}
+
+type blockingGlobalProviders struct {
+	*fakeGlobalProviders
+	saveCalls atomic.Int32
+	saveGate  blockingGate
+}
+
+func (b *blockingGlobalProviders) SaveGlobalProvider(ctx context.Context, p agents.GlobalProvider, previousID string) ([]agents.GlobalProvider, error) {
+	b.saveCalls.Add(1)
+	if err := b.saveGate.Wait(ctx); err != nil {
+		return nil, err
+	}
+	return b.fakeGlobalProviders.SaveGlobalProvider(ctx, p, previousID)
+}
+
+func openBlockingGlobalProvidersDriver(t *testing.T, source *fakeSource, list []agents.GlobalProvider) (*window, *blockingGlobalProviders, *app.Driver) {
+	t.Helper()
+	if source == nil {
+		source = newFakeSource()
+	}
+	gp := &blockingGlobalProviders{
+		fakeGlobalProviders: &fakeGlobalProviders{providers: list, agents: source},
+	}
+	keyStore := credentials.NewProviderKeyStore(filepath.Join(t.TempDir(), "ai-provider-keys.json"), nil, credentials.ProviderKeyStorageFile)
+	_ = keyStore.Set(context.Background(), "lithe-relay", "primary", "sk-user-demo-secret-aszY")
+	_ = keyStore.Set(context.Background(), "multi-key-relay", "a1", "sk-team-one-1111")
+	_ = keyStore.Set(context.Background(), "multi-key-relay", "a2", "sk-team-two-2222")
+
+	w := &window{ctrl: NewController(WindowOptions{
+		Source:          source,
+		GlobalProviders: gp,
+		ProbeKernel:     ai.NewClient(core.NewClient()),
+		ProviderKeys:    keyStore,
+		Language:        func() i18n.Language { return i18n.English },
+		Dark:            func() bool { return false },
+		Agents:          func() []Agent { return testAgents() },
+		Now:             func() time.Time { return testNow },
+	})}
+	w.model = newModel(w.ctrl.opts, PageProviders, func() { w.inv.Invalidate() })
+	w.model.start()
+
+	config := w.config()
+	config.Height = 1040
+	driver, err := app.NewDriver(config, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(driver.Close)
+	t.Cleanup(gp.saveGate.Release)
+
+	if err := driver.Resize(windowWidth, 1040); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	settle(t, w.model)
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+	return w, gp, driver
+}
+
+func TestGlobalProviderModalDisabledInputsAndNoCloseWhileSaving(t *testing.T) {
+	const dialogCloseLabel = "Close dialog"
+
+	w, gp, driver := openBlockingGlobalProvidersDriver(t, nil, sampleGlobalProviders())
+	m := w.model
+
+	m.openEditGlobalProvider("lithe-relay")
+	d := &m.globalProviders.edit
+	d.accounts = append(d.accounts, globalAccountDraft{id: "backup", label: "Backup", protocol: agents.WireProtocolResponses})
+	d.accounts[0].editing = true
+	d.advancedOpen = true
+	d.moreEndpointsOpen = true
+	d.builtinPickerOpen = true
+	d.detectionRows = []ai.ProtocolDetectionRow{
+		{Protocol: agents.WireProtocolChatCompletions, BaseURL: "https://chat.example.com/v1", Result: ai.ProbeOutcome{Category: "noKey"}},
+		{Protocol: agents.WireProtocolResponses, BaseURL: "https://api.example.com/v1", Result: ai.ProbeOutcome{Category: "ok", DurationMs: 2100}},
+	}
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	if closeHits := buttonHitsOf(driver, dialogCloseLabel); len(closeHits) != 1 {
+		t.Fatalf("close dialog buttons before saving = %+v, want 1", closeHits)
+	}
+
+	nameLabel := i18n.Shared(i18n.English, "desktop.aiWindow.globalProviders.field.name")
+	urlLabel := i18n.Shared(i18n.English, "desktop.aiWindow.globalProviders.field.baseUrl")
+	trialLabel := i18n.Shared(i18n.English, "desktop.aiWindow.globalProviders.trialModel")
+	keyLabel := i18n.Shared(i18n.English, "desktop.aiWindow.globalProviders.apiKey")
+	acctLabelPlaceholder := i18n.Shared(i18n.English, "desktop.aiWindow.globalProviders.accountLabelPlaceholder")
+	addModelLabel := i18n.Shared(i18n.English, "desktop.aiWindow.globalProviders.addModel")
+	idLabel := i18n.Shared(i18n.English, "desktop.aiWindow.globalProviders.field.id")
+	chatLabel := w.wireProtocolLabel(agents.WireProtocolChatCompletions)
+	saveLabel := i18n.Shared(i18n.English, "desktop.aiWindow.save")
+	cancelLabel := i18n.Shared(i18n.English, "desktop.aiWindow.cancel")
+	removeLabel := i18n.Shared(i18n.English, "desktop.aiWindow.globalProviders.remove")
+	duplicateLabel := i18n.Shared(i18n.English, "desktop.aiWindow.globalProviders.duplicate")
+	useAcctLabel := i18n.Shared(i18n.English, "desktop.aiWindow.globalProviders.useAccount")
+	detectRowLabel := w.wireProtocolShortLabel(agents.WireProtocolChatCompletions)
+
+	nameHit := textFieldHitsOf(driver, nameLabel)[0]
+	clickHit(t, driver, nameHit)
+	if err := driver.Type(" Edited"); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	wantName := d.name
+	if wantName != "Lithe Relay Edited" {
+		t.Fatalf("name while idle = %q, want %q", wantName, "Lithe Relay Edited")
+	}
+	nameFocusID := textFieldHitsOf(driver, nameLabel)[0].ID
+
+	gp.saveGate.Arm(refusal("aiProviders.saveFailed"))
+	clickHit(t, driver, assertEnabledButton(t, driver, saveLabel))
+	gp.saveGate.Await(t, "SaveGlobalProvider")
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	if !d.saving || !d.open {
+		t.Fatalf("globalProviderDialog while saving: saving=%v open=%v", d.saving, d.open)
+	}
+	assertAIWindowDisabledControlRejectsEdits(t, driver, nameLabel, nameFocusID, func() string { return d.name }, wantName)
+	assertAIWindowDisabledControlRejectsEdits(t, driver, urlLabel, gfx.ID{}, func() string { return d.currentURL() }, "https://api.example.com/v1")
+	assertAIWindowDisabledControlRejectsEdits(t, driver, trialLabel, gfx.ID{}, func() string { return d.trialModel }, "gpt-5")
+	assertAIWindowDisabledControlRejectsEdits(t, driver, keyLabel, gfx.ID{}, func() string { return d.accounts[0].secret }, "")
+	assertAIWindowDisabledControlRejectsEdits(t, driver, acctLabelPlaceholder, gfx.ID{}, func() string { return d.accounts[0].label }, "Work")
+
+	// Scroll inside the modal body so the lower sections (models, Advanced, More endpoints) are visible.
+	scrollModal := func(deltaY float32) {
+		t.Helper()
+		if err := driver.Scroll(gfx.ScrollEvent{X: windowWidth / 2, Y: 480, DeltaY: deltaY, Precise: true}); err != nil {
+			t.Fatal(err)
+		}
+		paint(t, driver)
+		paint(t, driver)
+	}
+	scrollModal(600)
+	assertAIWindowDisabledControlRejectsEdits(t, driver, addModelLabel, gfx.ID{}, func() string { return d.addModelID }, "")
+	assertAIWindowDisabledControlRejectsEdits(t, driver, idLabel, gfx.ID{}, func() string { return d.id }, "lithe-relay")
+	assertAIWindowDisabledControlRejectsEdits(t, driver, chatLabel, gfx.ID{}, func() string { return d.baseURLs[agents.WireProtocolChatCompletions] }, "https://chat.example.com/v1")
+	scrollModal(-600)
+
+	assertDisabledButton(t, driver, saveLabel)
+	assertDisabledButton(t, driver, cancelLabel)
+	assertDisabledButton(t, driver, removeLabel)
+	assertDisabledButton(t, driver, duplicateLabel)
+	assertDisabledButton(t, driver, useAcctLabel)
+	assertDisabledButton(t, driver, detectRowLabel)
+	assertDisabledButton(t, driver, "cpu")
+
+	// Escape, Close dialog button, and model re-entry must be blocked while saving.
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	if !d.open {
+		t.Fatal("Escape dismissed globalProviderModal while saving")
+	}
+	if closeHits := buttonHitsOf(driver, dialogCloseLabel); len(closeHits) != 0 {
+		t.Fatalf("close dialog buttons while saving = %+v, want none", closeHits)
+	}
+
+	acctCountBefore := len(d.accounts)
+	m.saveGlobalProviderDialog()
+	m.closeGlobalProviderDialog()
+	m.openNewGlobalProvider()
+	m.openEditGlobalProvider("multi-key-relay")
+	m.duplicateGlobalProviderFromDialog()
+	m.addDialogAccount()
+	m.askRemoveGlobalProvider("lithe-relay", "Lithe Relay")
+	m.confirmRemoveGlobalProvider()
+	m.adoptDetectedProtocols()
+	paint(t, driver)
+	if gp.saveCalls.Load() != 1 || !d.open || !d.saving || d.editingID != "lithe-relay" || len(d.accounts) != acctCountBefore || m.globalProviders.confirmRemove.open {
+		t.Fatalf("re-entry mutated saving modal: calls=%d open=%v saving=%v editingID=%q accounts=%d confirmRemove=%v",
+			gp.saveCalls.Load(), d.open, d.saving, d.editingID, len(d.accounts), m.globalProviders.confirmRemove.open)
+	}
+
+	// After failed save, controls re-enable and idle Escape closes cleanly.
+	gp.saveGate.Release()
+	settle(t, m)
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+	if d.saving || !d.open || d.problem == "" {
+		t.Fatalf("after refusal: saving=%v open=%v problem=%q", d.saving, d.open, d.problem)
+	}
+	if nameHits := textFieldHitsOf(driver, nameLabel); len(nameHits) != 1 || nameHits[0].Disabled {
+		t.Fatalf("%q after refusal = %+v, want 1 enabled hit", nameLabel, nameHits)
+	}
+	assertEnabledButton(t, driver, saveLabel)
+	assertEnabledButton(t, driver, useAcctLabel)
+	assertEnabledButton(t, driver, detectRowLabel)
+	assertEnabledButton(t, driver, "cpu")
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	if d.open || d.editingID != "" {
+		t.Fatalf("idle Escape did not clean up globalProviderModal: open=%v editingID=%q", d.open, d.editingID)
+	}
+}
+
+func TestGlobalProviderImportModalNoCloseAndDisabledWhileBusy(t *testing.T) {
+	const dialogCloseLabel = "Close dialog"
+
+	source := newFakeSource()
+	w, gp, driver := openBlockingGlobalProvidersDriver(t, source, sampleGlobalProviders())
+	m := w.model
+
+	importActionLabel := i18n.Shared(i18n.English, "desktop.aiWindow.globalProviders.importAction")
+	clickHit(t, driver, assertEnabledButton(t, driver, importActionLabel))
+	paint(t, driver)
+	paint(t, driver)
+
+	d := &m.globalProviders.importDialog
+	if !d.open {
+		t.Fatal("import button did not open import dialog")
+	}
+	if closeHits := buttonHitsOf(driver, dialogCloseLabel); len(closeHits) != 1 {
+		t.Fatalf("import close buttons while idle = %+v, want 1", closeHits)
+	}
+
+	importBtnLabel := i18n.Shared(i18n.English, "desktop.aiWindow.globalProviders.importButton")
+	cancelLabel := i18n.Shared(i18n.English, "desktop.aiWindow.cancel")
+	importHits := buttonHitsOf(driver, importBtnLabel)
+	if len(importHits) == 0 || importHits[0].Disabled {
+		t.Fatalf("import row buttons while idle = %+v, want enabled buttons", importHits)
+	}
+
+	gp.saveGate.Arm(nil)
+	clickHit(t, driver, importHits[0])
+	gp.saveGate.Await(t, "SaveGlobalProvider")
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	if !d.busy || !d.open {
+		t.Fatalf("importDialog while busy: busy=%v open=%v", d.busy, d.open)
+	}
+	for _, hit := range buttonHitsOf(driver, importBtnLabel) {
+		if !hit.Disabled {
+			t.Fatalf("import button %+v was not disabled while busy", hit)
+		}
+	}
+	assertDisabledButton(t, driver, cancelLabel)
+
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	if !d.open {
+		t.Fatal("Escape dismissed importDialog while busy")
+	}
+	if closeHits := buttonHitsOf(driver, dialogCloseLabel); len(closeHits) != 0 {
+		t.Fatalf("import close buttons while busy = %+v, want none", closeHits)
+	}
+
+	m.importAgentProvider(alphaKey, agents.ModelProvider{
+		ID: "reentry-relay", Name: "Reentry Relay", BaseURL: "https://reentry.example.test/v1", Protocol: "responses",
+	})
+	paint(t, driver)
+	if got := gp.saveCalls.Load(); got != 1 {
+		t.Fatalf("SaveGlobalProvider calls while import busy = %d, want 1", got)
+	}
+
+	gp.saveGate.Release()
+	settle(t, m)
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+	if d.busy || !d.open {
+		t.Fatalf("after import settled: busy=%v open=%v", d.busy, d.open)
+	}
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	if d.open {
+		t.Fatal("idle Escape did not close importDialog")
+	}
+}
+
+func TestAgentSettingsDisabledFieldsRejectInputAndReentryWhileBusy(t *testing.T) {
+	base := newFakeSource()
+	base.mu.Lock()
+	base.providers.Agents[0].Operations = append(base.providers.Agents[0].Operations, agents.ProviderOpSetSetting)
+	base.providers.Agents[0].Settings = []agents.AgentSetting{
+		{
+			ID:     "envLocked",
+			Label:  "Locked mode",
+			Kind:   agents.AgentSettingText,
+			Value:  "strict",
+			Source: &agents.ValueSource{Layer: agents.LayerEnvironment, Variable: "ALPHA_LOCKED"},
+		},
+		{
+			ID:     "notes",
+			Label:  "Notes",
+			Kind:   agents.AgentSettingText,
+			Value:  "",
+			Source: &agents.ValueSource{Layer: agents.LayerUser},
+		},
+		{
+			ID:          "sandboxMode",
+			Label:       "Sandbox mode",
+			Description: "Controls CLI filesystem isolation.",
+			Kind:        agents.AgentSettingSelect,
+			Value:       "workspace-write",
+			Options: []agents.ModelOption{
+				{ID: "read-only", Name: "Read only"},
+				{ID: "workspace-write", Name: "Workspace write"},
+			},
+			Source: &agents.ValueSource{Layer: agents.LayerUser},
+		},
+		{
+			ID:     "autoApprove",
+			Label:  "Auto approve",
+			Kind:   agents.AgentSettingToggle,
+			Value:  "false",
+			Source: &agents.ValueSource{Layer: agents.LayerUser},
+		},
+	}
+	base.mu.Unlock()
+
+	w, src, driver := openAIWindowDriver(t, base, PageAgents, func(m *Model) {
+		m.opts.Agents = func() []Agent { return testAgents()[:1] }
+		m.toggleAgentDetail(alphaKey)
+	})
+	m := w.model
+
+	// Environment-overridden text setting is disabled even when idle.
+	assertAIWindowDisabledControlRejectsEdits(t, driver, "Locked mode", gfx.ID{}, func() string {
+		return m.agentsUI.settingTexts[settingItem(alphaKey, "envLocked")]
+	}, "")
+
+	notesHit := textFieldHitsOf(driver, "Notes")[0]
+	clickHit(t, driver, notesHit)
+	if err := driver.Type("hello"); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	itemKey := settingItem(alphaKey, "notes")
+	if got := m.agentsUI.settingTexts[itemKey]; got != "hello" {
+		t.Fatalf("notes draft while idle = %q, want %q", got, "hello")
+	}
+	notesFocusID := textFieldHitsOf(driver, "Notes")[0].ID
+
+	saveLabel := i18n.Shared(i18n.English, "desktop.aiWindow.save")
+	src.applyProvidersGate.Arm(refusal("agentProviders.invalid"))
+	clickHit(t, driver, assertEnabledButton(t, driver, saveLabel))
+	src.applyProvidersGate.Await(t, "ApplyProviders")
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	if !m.providers.busy(itemKey) {
+		t.Fatalf("providers model did not mark %q busy", itemKey)
+	}
+	assertAIWindowDisabledControlRejectsEdits(t, driver, "Notes", notesFocusID, func() string {
+		return m.agentsUI.settingTexts[itemKey]
+	}, "hello")
+	assertDisabledButton(t, driver, saveLabel)
+
+	// Re-entering applyAgentSetting while busy must not issue a second ApplyProviders call.
+	m.applyAgentSetting(alphaKey, "notes", "duplicate", nil)
+	paint(t, driver)
+	if got := src.applyProvidersCalls.Load(); got != 1 {
+		t.Fatalf("ApplyProviders calls while busy = %d, want 1", got)
+	}
+
+	src.applyProvidersGate.Release()
+	settle(t, m)
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+	if m.providers.busy(itemKey) {
+		t.Fatal("setting remained busy after ApplyProviders returned")
+	}
+	notesHits := textFieldHitsOf(driver, "Notes")
+	if len(notesHits) != 1 || notesHits[0].Disabled {
+		t.Fatalf("Notes hits after refusal = %+v, want 1 enabled hit", notesHits)
+	}
+	assertEnabledButton(t, driver, saveLabel)
+	clickHit(t, driver, notesHits[0])
+	if err := driver.SelectText(5, 5); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Type("-ok"); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	if got := m.agentsUI.settingTexts[itemKey]; got != "hello-ok" {
+		t.Fatalf("notes draft after recovery = %q, want %q", got, "hello-ok")
+	}
+
+	// Successful save clears the temporary draft.
+	clickHit(t, driver, assertEnabledButton(t, driver, saveLabel))
+	settle(t, m)
+	paint(t, driver)
+	if _, exists := m.agentsUI.settingTexts[itemKey]; exists {
+		t.Fatalf("notes draft remained after successful save: %q", m.agentsUI.settingTexts[itemKey])
 	}
 }
