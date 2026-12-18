@@ -1162,7 +1162,7 @@ func (w *window) importDialog() {
 	}, func() {
 		ui.Part("cancel")
 		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, false) {
-			ui.After(w.model.closeServerDialog)
+			ui.After(func() { d.open = false })
 		}
 		ui.Part("import")
 		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.import"), gfx.Icon{}, buttonPrimary, false) {

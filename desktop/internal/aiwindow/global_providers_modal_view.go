@@ -839,6 +839,9 @@ func (w *window) globalProviderAdvancedFold(d *globalProviderDialog) {
 			ui.Part("toggle")
 			btn := ui.ButtonBase(label).Height(26).PadX(4).Gap(5).Radius(6).Items(ui.Center).
 				Disabled(d.saving).Hover(ui.Look{}.Background(pal.pill)).Focus(w.focusRing())
+			if d.saving {
+				btn = btn.Opacity(0.5)
+			}
 			btn.Children(func() {
 				ui.Text(label).FontSize(12.5).Weight(gfx.WeightMedium).Color(pal.fg2).Shrink(0)
 				ui.Icon(chevron).Size(13, 13).Color(pal.muted).Shrink(0)
@@ -907,6 +910,9 @@ func (w *window) globalProviderMoreEndpointsFold(d *globalProviderDialog) {
 			ui.Part("toggle")
 			btn := ui.ButtonBase(label).Height(26).PadX(4).Gap(5).Radius(6).Items(ui.Center).
 				Disabled(d.saving).Hover(ui.Look{}.Background(pal.pill)).Focus(w.focusRing())
+			if d.saving {
+				btn = btn.Opacity(0.5)
+			}
 			btn.Children(func() {
 				ui.Text(label).FontSize(12.5).Weight(gfx.WeightMedium).Color(pal.fg2).Shrink(0)
 				ui.Icon(chevron).Size(13, 13).Color(pal.muted).Shrink(0)

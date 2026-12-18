@@ -2582,3 +2582,30 @@ func TestLibraryPasteServersCancellableWhileReadingResetsState(t *testing.T) {
 		t.Fatalf("after Escape late ParseServers settled: open=%v reading=%v filled=%v", d.open, d.reading, d.filled)
 	}
 }
+
+func TestLibraryImportInstructionsDialogCancelClosesAndLeavesServerDialogUntouched(t *testing.T) {
+	w, _, driver := openAIWindowDriver(t, newFakeSource(), PageLibrary, func(m *Model) {
+		m.showLibraryTab(libraryInstructions)
+	})
+	m := w.model
+	m.library.pasteRun = 7
+	m.library.server = serverDialog{open: false, reading: true}
+	m.openImport(gammaKey)
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	if !m.library.importing.open {
+		t.Fatal("importDialog did not open")
+	}
+	cancelLabel := i18n.Shared(i18n.English, "desktop.aiWindow.cancel")
+	clickHit(t, driver, assertEnabledButton(t, driver, cancelLabel))
+	paint(t, driver)
+
+	if m.library.importing.open {
+		t.Fatal("Cancel did not close importDialog")
+	}
+	if m.library.pasteRun != 7 || !m.library.server.reading {
+		t.Fatalf("importDialog Cancel mutated server paste state: pasteRun=%d server.reading=%v", m.library.pasteRun, m.library.server.reading)
+	}
+}

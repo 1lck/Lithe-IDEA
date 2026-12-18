@@ -281,6 +281,9 @@ func (w *window) globalProviderRowKeyStatus(provider agents.GlobalProvider, dimm
 		btn := ui.ButtonBase(text).Height(22).PadX(6).Radius(6).Shrink(0).Items(ui.Center).
 			Disabled(busy).Hover(ui.Look{}.Background(pal.pill)).Focus(w.focusRing()).
 			Tooltip(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.showKey"))
+		if busy {
+			btn = btn.Opacity(0.5)
+		}
 		btn.Children(func() {
 			maxW := float32(150)
 			if revealed {
