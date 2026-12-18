@@ -9,6 +9,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 	"net"
 	"os"
+	ossignal "os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -69,7 +70,14 @@ func TestRunHelperProcess(t *testing.T) {
 				os.Exit(2)
 			}
 		}
-		time.Sleep(time.Minute)
+		waitCtx, stopWait := ossignal.NotifyContext(context.Background(), os.Interrupt)
+		timer := time.NewTimer(time.Minute)
+		select {
+		case <-waitCtx.Done():
+		case <-timer.C:
+		}
+		timer.Stop()
+		stopWait()
 		os.Exit(0)
 	case "files":
 		// Prints each file named in LITHE_RUN_FILES as hex, one line per file.
