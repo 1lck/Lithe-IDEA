@@ -16,7 +16,11 @@ func settingItem(agent, id string) string { return agent + "\x00setting\x00" + i
 // (agentProviders.apply {op: "setSetting"}) and runs written once Core took it. Value is a pointer
 // so that a setting the user empties still sends "value":"".
 func (m *Model) applyAgentSetting(agent, settingID, value string, written func()) {
-	m.applyProviderDone(agent, settingItem(agent, settingID), agents.ProviderChange{
+	item := settingItem(agent, settingID)
+	if m.providers.busy(item) {
+		return
+	}
+	m.applyProviderDone(agent, item, agents.ProviderChange{
 		Op:    agents.ProviderOpSetSetting,
 		ID:    settingID,
 		Value: &value,

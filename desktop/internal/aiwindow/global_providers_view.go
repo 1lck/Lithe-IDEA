@@ -74,7 +74,7 @@ func (w *window) globalProvidersPage() {
 						}
 						ui.Part("import")
 						if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.importAction"), icons.CloudDownload, buttonAction, false) {
-							ui.After(func() { g.importDialog = globalProviderImportDialog{open: true} })
+							ui.After(m.openGlobalProviderImportDialog)
 						}
 					})
 				},
@@ -134,7 +134,6 @@ func (w *window) globalProvidersToolbar() {
 
 func (w *window) globalProvidersFooterBar() {
 	m := w.model
-	g := &m.globalProviders
 	ui.Row().FillWidth().PadSides(6, 2, 0, 2).Gap(8).Items(ui.Center).Children(func() {
 		ui.Spacer()
 		ui.Part("addCustom")
@@ -143,7 +142,7 @@ func (w *window) globalProvidersFooterBar() {
 		}
 		ui.Part("import")
 		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.importAction"), icons.CloudDownload, buttonAction, false) {
-			ui.After(func() { g.importDialog = globalProviderImportDialog{open: true} })
+			ui.After(m.openGlobalProviderImportDialog)
 		}
 	})
 }
