@@ -6,7 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -29,9 +32,7 @@ type leftoverProcess struct {
 	ended chan struct{}
 }
 
-// startLeftoverProcess starts a sleep and records it as kind in the ledger in h's preferences.
-// It is killed when the test ends.
-func startLeftoverProcess(t *testing.T, h *harness, kind string) *leftoverProcess {
+func startSleepProcess(t *testing.T) *leftoverProcess {
 	t.Helper()
 	cmd := exec.Command("sleep", "60")
 	if err := cmd.Start(); err != nil {
@@ -44,11 +45,93 @@ func startLeftoverProcess(t *testing.T, h *harness, kind string) *leftoverProces
 	}()
 	t.Cleanup(func() {
 		_ = cmd.Process.Kill()
-		<-process.ended
+		select {
+		case <-process.ended:
+		case <-time.After(5 * time.Second):
+			t.Error("the sleep process was not reaped")
+		}
 	})
-	if err := processledger.Open(h.store.Dir()).AddKind(kind, cmd.Process.Pid); err != nil {
+	return process
+}
+
+func readLedgerRecords(t *testing.T, dir string) []processledger.Record {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, processledger.LedgerFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
+	var records []processledger.Record
+	if err := json.Unmarshal(data, &records); err != nil {
+		t.Fatal(err)
+	}
+	return records
+}
+
+func writeLedgerRecords(t *testing.T, dir string, records []processledger.Record) {
+	t.Helper()
+	data, err := json.Marshal(records)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, processledger.LedgerFile), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func captureProcessRecord(t *testing.T, kind string, pid int) processledger.Record {
+	t.Helper()
+	scratch := t.TempDir()
+	if err := processledger.Open(scratch).AddKind(kind, pid); err != nil {
+		t.Fatal(err)
+	}
+	records := readLedgerRecords(t, scratch)
+	if len(records) != 1 {
+		t.Fatalf("captured records = %+v, want 1", records)
+	}
+	return records[0]
+}
+
+func startSiblingOwner(t *testing.T) (processledger.Record, func()) {
+	t.Helper()
+	proc := startSleepProcess(t)
+	record := captureProcessRecord(t, processledger.KindProcess, proc.cmd.Process.Pid)
+	kill := func() {
+		if err := proc.cmd.Process.Kill(); err != nil {
+			t.Fatal(err)
+		}
+		if !proc.endedWithin(5 * time.Second) {
+			t.Fatal("the sibling owner process did not exit")
+		}
+	}
+	return record, kill
+}
+
+func deadOwnerIdentity(t *testing.T) processledger.Record {
+	t.Helper()
+	owner, kill := startSiblingOwner(t)
+	kill()
+	return owner
+}
+
+func addRecordWithOwner(t *testing.T, dir, kind string, pid int, owner processledger.Record) {
+	t.Helper()
+	rec := captureProcessRecord(t, kind, pid)
+	rec.OwnerPID = owner.PID
+	rec.OwnerStarted = owner.Started
+	rec.OwnerCommand = owner.Command
+	records := append(readLedgerRecords(t, dir), rec)
+	writeLedgerRecords(t, dir, records)
+}
+
+// startLeftoverProcess starts a sleep and records it as kind in the ledger in h's preferences
+// with a dead earlier owner identity. It is killed when the test ends.
+func startLeftoverProcess(t *testing.T, h *harness, kind string) *leftoverProcess {
+	t.Helper()
+	process := startSleepProcess(t)
+	addRecordWithOwner(t, h.store.Dir(), kind, process.cmd.Process.Pid, deadOwnerIdentity(t))
 	return process
 }
 
@@ -178,5 +261,124 @@ func TestStartupSweepAsksAboutEverythingWithoutAPlan(t *testing.T) {
 	awaitLeftoversSettled(t, h)
 	if !build.running() || !terminal.running() {
 		t.Fatal("a kept leftover was ended")
+	}
+}
+
+// TestStartupSweepIgnoresProcessesOwnedByLiveWindow reproduces opening a second window while an
+// earlier window is still running: processes owned by the live sibling window are neither ended
+// nor prompted as leftovers, and are only swept once that sibling window exits.
+func TestStartupSweepIgnoresProcessesOwnedByLiveWindow(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	owner, killOwner := startSiblingOwner(t)
+	build := startSleepProcess(t)
+	terminal := startSleepProcess(t)
+	addRecordWithOwner(t, h.store.Dir(), processledger.KindBuild, build.cmd.Process.Pid, owner)
+	addRecordWithOwner(t, h.store.Dir(), processledger.KindTerminal, terminal.cmd.Process.Pid, owner)
+
+	service, err := pluginservice.Open(core.NewClient(), h.store, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.app.plugins = service
+	if leftovers := service.StartupLeftovers(); len(leftovers) != 0 {
+		t.Fatalf("live window processes reported as leftovers: %+v", leftovers)
+	}
+	h.app.planStartupSweep()
+	if h.app.startupSweep.open {
+		t.Fatalf("start-up question opened for live window processes: %+v", h.app.startupSweep)
+	}
+	if !build.running() || !terminal.running() {
+		t.Fatal("a live window's child process was ended")
+	}
+	if records := readLedgerRecords(t, h.store.Dir()); len(records) != 2 {
+		t.Fatalf("ledger records = %+v, want both kept while owner is alive", records)
+	}
+
+	killOwner()
+	openLeftoverService(t, h)
+	h.app.planStartupSweep()
+	awaitStateWithin(t, h, 20*time.Second, "the start-up question", func() bool { return h.app.startupSweep.open })
+	if len(h.app.startupSweep.leftovers) != 1 || h.app.startupSweep.leftovers[0].PID != terminal.cmd.Process.Pid {
+		t.Fatalf("the question is %+v, want only the crashed window's terminal", h.app.startupSweep)
+	}
+	if !build.endedWithin(10 * time.Second) {
+		t.Fatal("crashed window's build was not ended")
+	}
+	h.app.settleStartupSweep(true)
+	awaitLeftoversSettled(t, h)
+	if !terminal.endedWithin(10 * time.Second) {
+		t.Fatal("crashed window's terminal was not ended")
+	}
+	if records := readLedgerRecords(t, h.store.Dir()); len(records) != 0 {
+		t.Fatalf("ledger still holds settled records: %+v", records)
+	}
+}
+
+// TestStartupSweepKeepsLiveWindowProcessesWhileSweepingCrashedOnes checks that live-window
+// records stay untouched in the ledger while crashed-window and legacy unowned leftovers are swept.
+func TestStartupSweepKeepsLiveWindowProcessesWhileSweepingCrashedOnes(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	liveOwner, _ := startSiblingOwner(t)
+	deadOwner := deadOwnerIdentity(t)
+
+	liveBuild := startSleepProcess(t)
+	liveTerm := startSleepProcess(t)
+	addRecordWithOwner(t, h.store.Dir(), processledger.KindBuild, liveBuild.cmd.Process.Pid, liveOwner)
+	addRecordWithOwner(t, h.store.Dir(), processledger.KindTerminal, liveTerm.cmd.Process.Pid, liveOwner)
+
+	deadBuild := startSleepProcess(t)
+	deadTerm := startSleepProcess(t)
+	addRecordWithOwner(t, h.store.Dir(), processledger.KindBuild, deadBuild.cmd.Process.Pid, deadOwner)
+	addRecordWithOwner(t, h.store.Dir(), processledger.KindTerminal, deadTerm.cmd.Process.Pid, deadOwner)
+
+	legacyTerm := startSleepProcess(t)
+	addRecordWithOwner(t, h.store.Dir(), processledger.KindTerminal, legacyTerm.cmd.Process.Pid, processledger.Record{})
+
+	service, err := pluginservice.Open(core.NewClient(), h.store, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.app.plugins = service
+	if leftovers := service.StartupLeftovers(); len(leftovers) != 3 {
+		t.Fatalf("StartupLeftovers = %+v, want 3 dead/legacy leftovers", leftovers)
+	}
+
+	h.app.planStartupSweep()
+	awaitStateWithin(t, h, 20*time.Second, "the start-up question", func() bool { return h.app.startupSweep.open })
+	var askedPIDs []int
+	for _, rec := range h.app.startupSweep.leftovers {
+		askedPIDs = append(askedPIDs, rec.PID)
+	}
+	slices.Sort(askedPIDs)
+	wantAsked := []int{deadTerm.cmd.Process.Pid, legacyTerm.cmd.Process.Pid}
+	slices.Sort(wantAsked)
+	if !slices.Equal(askedPIDs, wantAsked) {
+		t.Fatalf("asked PIDs = %v, want %v", askedPIDs, wantAsked)
+	}
+	if !deadBuild.endedWithin(10 * time.Second) {
+		t.Fatal("crashed window's build was not ended")
+	}
+	if !liveBuild.running() || !liveTerm.running() || !deadTerm.running() || !legacyTerm.running() {
+		t.Fatal("a process ended unexpectedly before confirmation")
+	}
+
+	h.app.settleStartupSweep(true)
+	awaitLeftoversSettled(t, h)
+	if !deadTerm.endedWithin(10*time.Second) || !legacyTerm.endedWithin(10*time.Second) {
+		t.Fatal("confirmed dead/legacy terminals were not ended")
+	}
+	if !liveBuild.running() || !liveTerm.running() {
+		t.Fatal("live window's processes were ended")
+	}
+	remaining := readLedgerRecords(t, h.store.Dir())
+	var remainingPIDs []int
+	for _, rec := range remaining {
+		remainingPIDs = append(remainingPIDs, rec.PID)
+	}
+	slices.Sort(remainingPIDs)
+	wantRemaining := []int{liveBuild.cmd.Process.Pid, liveTerm.cmd.Process.Pid}
+	slices.Sort(wantRemaining)
+	if !slices.Equal(remainingPIDs, wantRemaining) {
+		t.Fatalf("remaining ledger PIDs = %v, want live window's %v", remainingPIDs, wantRemaining)
 	}
 }

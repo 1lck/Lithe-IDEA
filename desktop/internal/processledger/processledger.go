@@ -1,10 +1,12 @@
 // Package processledger remembers the processes this app started, so that a later start can end
 // the ones an earlier run of the app left behind after it crashed or was killed.
 //
-// A record holds the PID together with the process's start time and command name. A PID is reused
-// by the system, so a recorded PID is ended only when the process still has that start time and
-// command: anything else with the same number belongs to someone else and is left alone. Only
-// records this app wrote are considered; the ledger never searches for processes by name.
+// A record holds the PID together with the process's start time and command name, and the
+// identity of the Lithe process that recorded it. A PID is reused by the system, so a recorded
+// PID is ended only when the process still has that start time and command, and only when the
+// recording Lithe process is no longer running (or is absent in legacy records): anything else
+// belongs to someone else or to a live window and is left alone. Only records this app wrote are
+// considered; the ledger never searches for processes by name.
 package processledger
 
 import (
@@ -19,10 +21,15 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/atomicfile"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/filelock"
 )
 
-// LedgerFile is the name of the ledger in the application's preferences directory.
-const LedgerFile = "process-ledger.json"
+const (
+	// LedgerFile is the name of the ledger in the application's preferences directory.
+	LedgerFile        = "process-ledger.json"
+	ledgerLockFile    = ".process-ledger.lock"
+	ledgerLockTimeout = 5 * time.Second
+)
 
 // Record is one process the app started.
 type Record struct {
@@ -31,6 +38,30 @@ type Record struct {
 	Command string `json:"command"`
 	// Kind is what the process is (KindRun and the others); empty for records written before kinds.
 	Kind string `json:"kind,omitempty"`
+	// OwnerPID, OwnerStarted and OwnerCommand identify the Lithe process that recorded this
+	// child. Leftovers skips a record while its owner is still the same live process so a
+	// newly opened window does not sweep or ask about another live window's children.
+	OwnerPID     int    `json:"ownerPid,omitempty"`
+	OwnerStarted string `json:"ownerStarted,omitempty"`
+	OwnerCommand string `json:"ownerCommand,omitempty"`
+}
+
+type processIdentity struct {
+	pid     int
+	started string
+	command string
+}
+
+func (id processIdentity) alive() bool {
+	started, command, ok := identity(id.pid)
+	return ok && started == id.started && command == id.command
+}
+
+func (r Record) ownerIdentity() (processIdentity, bool) {
+	if r.OwnerPID <= 0 || r.OwnerStarted == "" || r.OwnerCommand == "" {
+		return processIdentity{}, false
+	}
+	return processIdentity{pid: r.OwnerPID, started: r.OwnerStarted, command: r.OwnerCommand}, true
 }
 
 // Ledger is the file of records. A nil Ledger, which Open returns without a directory, records
@@ -51,10 +82,31 @@ const (
 
 // ledgers memoizes one Ledger per directory, so every caller in the process shares one lock on the file.
 var (
-	ledgersMu sync.Mutex
-	ledgers   = map[string]*Ledger{}
-	active    *Ledger
+	ledgersMu  sync.Mutex
+	ledgers    = map[string]*Ledger{}
+	active     *Ledger
+	selfIDMu   sync.Mutex
+	selfID     processIdentity
+	selfIDOnce bool
 )
+
+// selfIdentity resolves and caches the current process's identity so repeated child recordings
+// in the same Lithe process avoid spawning redundant identity lookups.
+func selfIdentity() (processIdentity, bool) {
+	selfIDMu.Lock()
+	defer selfIDMu.Unlock()
+	if selfIDOnce {
+		return selfID, true
+	}
+	pid := os.Getpid()
+	started, command, ok := identity(pid)
+	if !ok || started == "" || command == "" {
+		return processIdentity{}, false
+	}
+	selfID = processIdentity{pid: pid, started: started, command: command}
+	selfIDOnce = true
+	return selfID, true
+}
 
 // Open returns the ledger in dir, shared by every caller in the process. It does not read the file;
 // Leftovers does.
@@ -89,13 +141,35 @@ func Track(kind string, pid int) func() {
 	ledgersMu.Lock()
 	l := active
 	ledgersMu.Unlock()
-	if l == nil || pid <= 0 {
+	record, recorded, err := l.addRecord(kind, pid)
+	if err != nil || !recorded {
 		return func() {}
 	}
-	if err := l.AddKind(kind, pid); err != nil {
-		return func() {}
+	return func() { _ = l.removeRecord(record) }
+}
+
+func (l *Ledger) withLock(ctx context.Context, fn func() error) (err error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if ctx == nil {
+		ctx = context.Background()
 	}
-	return func() { _ = l.Remove(pid) }
+	dir := filepath.Dir(l.path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	lockCtx, cancel := context.WithTimeout(ctx, ledgerLockTimeout)
+	defer cancel()
+	unlock, err := filelock.Acquire(lockCtx, filepath.Join(dir, ledgerLockFile))
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if unlockErr := unlock(); unlockErr != nil {
+			err = errors.Join(err, unlockErr)
+		}
+	}()
+	return fn()
 }
 
 // Add records a started process. Errors are returned for the caller to report; a process that cannot
@@ -106,21 +180,58 @@ func (l *Ledger) Add(pid int) error {
 
 // AddKind records a started process of the given kind.
 func (l *Ledger) AddKind(kind string, pid int) error {
+	_, _, err := l.addRecord(kind, pid)
+	return err
+}
+
+func (l *Ledger) addRecord(kind string, pid int) (Record, bool, error) {
 	if l == nil || pid <= 0 {
-		return nil
+		return Record{}, false, nil
 	}
 	started, command, ok := identity(pid)
 	if !ok {
+		return Record{}, false, nil
+	}
+	record := Record{PID: pid, Started: started, Command: command, Kind: kind}
+	if owner, hasOwner := selfIdentity(); hasOwner {
+		record.OwnerPID = owner.pid
+		record.OwnerStarted = owner.started
+		record.OwnerCommand = owner.command
+	}
+	err := l.withLock(context.Background(), func() error {
+		records, err := l.read()
+		if err != nil {
+			return err
+		}
+		records = append(records, record)
+		return l.write(records)
+	})
+	if err != nil {
+		return Record{}, false, err
+	}
+	return record, true, nil
+}
+
+func (l *Ledger) removeMatching(match func(Record) bool) error {
+	if l == nil {
 		return nil
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	records, err := l.read()
-	if err != nil {
-		return err
-	}
-	records = append(records, Record{PID: pid, Started: started, Command: command, Kind: kind})
-	return l.write(records)
+	return l.withLock(context.Background(), func() error {
+		records, err := l.read()
+		if err != nil {
+			return err
+		}
+		kept := records[:0]
+		for _, record := range records {
+			if !match(record) {
+				kept = append(kept, record)
+			}
+		}
+		if len(kept) == len(records) {
+			return nil
+		}
+		return l.write(kept)
+	})
 }
 
 // Remove forgets a process that ended on its own.
@@ -128,26 +239,19 @@ func (l *Ledger) Remove(pid int) error {
 	if l == nil || pid <= 0 {
 		return nil
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	records, err := l.read()
-	if err != nil {
-		return err
-	}
-	kept := records[:0]
-	for _, record := range records {
-		if record.PID != pid {
-			kept = append(kept, record)
-		}
-	}
-	if len(kept) == len(records) {
-		return nil
-	}
-	return l.write(kept)
+	return l.removeMatching(func(record Record) bool { return record.PID == pid })
 }
 
-// Leftovers returns the recorded processes that are still the processes that were recorded. It
-// ends nothing and changes nothing: the startup confirmation shows them and Settle acts on the answer.
+func (l *Ledger) removeRecord(target Record) error {
+	if l == nil || target.PID <= 0 {
+		return nil
+	}
+	return l.removeMatching(func(record Record) bool { return record == target })
+}
+
+// Leftovers returns the recorded processes that are still running and whose recording Lithe
+// process is no longer alive (or absent in legacy records). It ends nothing and changes nothing:
+// the startup confirmation shows them and Settle acts on the answer.
 func (l *Ledger) Leftovers() ([]Record, error) {
 	if l == nil {
 		return nil, nil
@@ -158,44 +262,75 @@ func (l *Ledger) Leftovers() ([]Record, error) {
 	if err != nil {
 		return nil, err
 	}
-	var leftovers []Record
+	if len(records) == 0 {
+		return nil, nil
+	}
+	var (
+		self           processIdentity
+		hasSelf        bool
+		checkedSelf    bool
+		ownerAliveMemo = make(map[processIdentity]bool)
+		leftovers      []Record
+	)
 	for _, record := range records {
-		if current(record) {
-			leftovers = append(leftovers, record)
+		if !current(record) {
+			continue
 		}
+		if owner, hasOwner := record.ownerIdentity(); hasOwner {
+			alive, checked := ownerAliveMemo[owner]
+			if !checked {
+				if !checkedSelf {
+					self, hasSelf = selfIdentity()
+					checkedSelf = true
+				}
+				alive = (hasSelf && owner == self) || owner.alive()
+				ownerAliveMemo[owner] = alive
+			}
+			if alive {
+				continue
+			}
+		}
+		leftovers = append(leftovers, record)
 	}
 	return leftovers, nil
 }
 
-// Settle forgets the given leftovers, and when end is true ends each one that is still the
-// recorded process: every one is asked to stop at once, and those still running after grace are
-// killed. Other records, including ones added since, stay in the ledger. It returns the number of
-// processes that ended.
+// Settle forgets the given leftovers still present in the ledger, and when end is true ends each
+// one that is still the recorded process: every one is asked to stop at once, and those still
+// running after grace are killed. Other records, including ones added since, stay in the ledger.
+// It returns the number of processes that ended.
 func (l *Ledger) Settle(ctx context.Context, settled []Record, end bool, grace time.Duration) (int, error) {
 	if l == nil || len(settled) == 0 {
 		return 0, nil
 	}
-	l.mu.Lock()
-	records, err := l.read()
-	if err != nil {
-		l.mu.Unlock()
-		return 0, err
-	}
-	kept := make([]Record, 0, len(records))
-	for _, record := range records {
-		if !slices.Contains(settled, record) {
+	var present []Record
+	err := l.withLock(ctx, func() error {
+		records, err := l.read()
+		if err != nil {
+			return err
+		}
+		kept := make([]Record, 0, len(records))
+		for _, record := range records {
+			if slices.Contains(settled, record) {
+				if !slices.Contains(present, record) {
+					present = append(present, record)
+				}
+				continue
+			}
 			kept = append(kept, record)
 		}
-	}
-	if err := l.write(kept); err != nil {
-		l.mu.Unlock()
+		if len(present) == 0 {
+			return nil
+		}
+		return l.write(kept)
+	})
+	if err != nil {
 		return 0, err
 	}
-	l.mu.Unlock()
-	if !end {
+	if !end || len(present) == 0 {
 		return 0, nil
 	}
-	return endProcesses(ctx, settled, grace)
+	return endProcesses(ctx, present, grace)
 }
 
 func (l *Ledger) read() ([]Record, error) {
@@ -228,8 +363,7 @@ func (l *Ledger) write(records []Record) error {
 
 // current reports that record's PID is still the process that was recorded.
 func current(record Record) bool {
-	started, command, ok := identity(record.PID)
-	return ok && started == record.Started && command == record.Command
+	return processIdentity{pid: record.PID, started: record.Started, command: record.Command}.alive()
 }
 
 // endProcesses asks every recorded process that is still running to stop, waits up to grace for
