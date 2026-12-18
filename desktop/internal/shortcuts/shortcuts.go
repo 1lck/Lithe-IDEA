@@ -144,6 +144,15 @@ func closeTabDefaults() []keymap.Chord {
 	return nil
 }
 
+// toolWindowDefault is the chord that opens a numbered tool window, following IntelliJ
+// IDEA's predefined macOS and Windows keymaps: Command+digit on macOS, Alt+digit elsewhere.
+func toolWindowDefault(key string) keymap.Chord {
+	if runtime.GOOS == "darwin" {
+		return chord(keymap.Primary, key)
+	}
+	return chord(gfx.ModifierAlt, key)
+}
+
 // IDs of the actions the window treats specially when their keys are pressed.
 const (
 	FindAction = "search.findAction"
@@ -168,6 +177,22 @@ var Catalog = append([]Action{
 	{ID: "theme.dark", Group: GroupView, Title: func(m *i18n.Messages) string { return m.Commands.ThemeDark }},
 	{ID: "window.fullscreen", Group: GroupView, Title: func(m *i18n.Messages) string { return m.Keymap.ToggleFullscreen }, Defaults: chords(fullscreenDefault())},
 	{ID: "tool.github", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Tools.GitHubToggle }, Defaults: chords(chord(keymap.Primary|gfx.ModifierAlt, "g"))},
+	{ID: "tool.project", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Project) }, Defaults: chords(toolWindowDefault("1"))},
+	{ID: "tool.commit", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Commit) }, Defaults: chords(toolWindowDefault("0"))},
+	{ID: "tool.structure", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Structure) }, Defaults: chords(toolWindowDefault("7"))},
+	{ID: "tool.find", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Find) }, Defaults: chords(toolWindowDefault("3"))},
+	{ID: "tool.git", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Git) }, Defaults: chords(toolWindowDefault("9"))},
+	{ID: "tool.terminal", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Terminal) }, Defaults: chords(chord(gfx.ModifierAlt, "f12"))},
+	{ID: "tool.problems", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Problems) }, Defaults: chords(toolWindowDefault("6"))},
+	{ID: "tool.run", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Run) }, Defaults: chords(toolWindowDefault("4"))},
+	{ID: "tool.debug", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Debug) }, Defaults: chords(toolWindowDefault("5"))},
+	{ID: "tool.build", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Build) }},
+	{ID: "tool.agents", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Agents) }},
+	{ID: "tool.references", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.References) }},
+	{ID: "tool.tests", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Tests) }},
+	{ID: "tool.security", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Security) }},
+	{ID: "tool.notifications", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Notifications) }},
+	{ID: "tool.ports", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Ports) }},
 	{ID: "language.en", Group: GroupView, Title: func(m *i18n.Messages) string { return m.Commands.LanguageEnglish }},
 	{ID: "language.zh", Group: GroupView, Title: func(m *i18n.Messages) string { return m.Commands.LanguageChinese }},
 	{ID: "project.open", Group: GroupProject, Title: func(m *i18n.Messages) string { return m.Commands.OpenProject }, Defaults: chords(chord(keymap.Primary, "o"))},
