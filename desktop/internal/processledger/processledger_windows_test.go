@@ -104,6 +104,18 @@ func startLeftover(t *testing.T) *leftover {
 	if err := l.ledger.AddKind(KindRun, cmd.Process.Pid); err != nil {
 		t.Fatal(err)
 	}
+	records, err := l.ledger.read()
+	if err != nil || len(records) != 1 {
+		t.Fatalf("recorded entries = %+v, %v", records, err)
+	}
+	if records[0].OwnerPID != os.Getpid() || records[0].OwnerStarted == "" || records[0].OwnerCommand == "" {
+		t.Fatalf("missing owner identity on recorded entry: %+v", records[0])
+	}
+	// Simulate an earlier crashed Lithe process whose PID is no longer the same start time.
+	records[0].OwnerStarted = "1"
+	if err := l.ledger.write(records); err != nil {
+		t.Fatal(err)
+	}
 	return l
 }
 
@@ -151,12 +163,77 @@ func TestWindowsTrackRecordsAProcessUntilItIsUntracked(t *testing.T) {
 		t.Fatal("Activate returned no ledger")
 	}
 	untrack := Track(KindBuild, os.Getpid())
-	if records, err := ledger.Leftovers(); err != nil || len(records) != 1 || records[0].PID != os.Getpid() || records[0].Kind != KindBuild {
-		t.Fatalf("leftovers = %+v, %v; want this process as a build", records, err)
+	if leftovers, err := ledger.Leftovers(); err != nil || len(leftovers) != 0 {
+		t.Fatalf("leftovers while owner is live = %+v, %v; want none", leftovers, err)
+	}
+	records, err := ledger.read()
+	if err != nil || len(records) != 1 || records[0].PID != os.Getpid() || records[0].Kind != KindBuild ||
+		records[0].OwnerPID != os.Getpid() || records[0].OwnerStarted == "" || records[0].OwnerCommand == "" {
+		t.Fatalf("recorded entries = %+v, %v; want this process as an owned build", records, err)
 	}
 	untrack()
-	if records, err := ledger.Leftovers(); err != nil || len(records) != 0 {
+	if records, err := ledger.read(); err != nil || len(records) != 0 {
 		t.Fatalf("an untracked process is still recorded: %+v, %v", records, err)
+	}
+}
+
+// TestWindowsLeftoversSkipsProcessesOwnedByLiveOwner verifies that a running child owned by a live
+// Lithe window is skipped by Leftovers without running external process tools, and becomes a
+// leftover once the recorded owner identity no longer matches a live process.
+func TestWindowsLeftoversSkipsProcessesOwnedByLiveOwner(t *testing.T) {
+	withRecordingProcessTools(t)
+	cmd := exec.Command(os.Args[0], "-test.run=^TestLedgerHelper$")
+	cmd.Env = append(os.Environ(), helperMode+"=1")
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	ready := make(chan bool, 1)
+	go func() {
+		line, _ := bufio.NewReader(stdout).ReadString('\n')
+		ready <- strings.TrimSpace(line) == "ready"
+		_ = cmd.Wait()
+		close(done)
+	}()
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Error("the helper process did not end")
+		}
+	})
+	select {
+	case ok := <-ready:
+		if !ok {
+			t.Fatal("the helper process did not get ready")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the helper process did not get ready within 10s")
+	}
+
+	ledger := Open(t.TempDir())
+	if err := ledger.AddKind(KindTerminal, cmd.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+	if leftovers, err := ledger.Leftovers(); err != nil || len(leftovers) != 0 {
+		t.Fatalf("leftovers while owner is live = %+v, %v; want none", leftovers, err)
+	}
+
+	records, err := ledger.read()
+	if err != nil || len(records) != 1 {
+		t.Fatalf("recorded entries = %+v, %v", records, err)
+	}
+	records[0].OwnerStarted = "1"
+	if err := ledger.write(records); err != nil {
+		t.Fatal(err)
+	}
+	if leftovers, err := ledger.Leftovers(); err != nil || len(leftovers) != 1 || leftovers[0].PID != cmd.Process.Pid {
+		t.Fatalf("leftovers after owner died = %+v, %v; want child %d", leftovers, err, cmd.Process.Pid)
 	}
 }
 
