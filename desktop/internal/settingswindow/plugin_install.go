@@ -313,9 +313,11 @@ func (w *window) pluginInstallModal() {
 		})
 	case confirmed && !locked:
 		ui.After(func() {
-			close(dialog.approved)
-			if dialog.background {
-				dialog.open = false
+			if w.install == dialog {
+				close(dialog.approved)
+				if dialog.background {
+					dialog.open = false
+				}
 			}
 		})
 	case (closed || cancelled) && !locked:

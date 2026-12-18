@@ -50,6 +50,7 @@
       "desktop/internal/toolchain/scan.go",
       "desktop/internal/toolchain/catalog.go",
       "desktop/internal/settingswindow/toolchains_view.go",
+      "desktop/internal/settingswindow/toolchains_state.go",
       "desktop/internal/settingswindow/toolchain_downloads.go",
       "desktop/internal/settingswindow/toolchain_downloads_test.go",
       "desktop/internal/workbench/settings_toolchains.go",
