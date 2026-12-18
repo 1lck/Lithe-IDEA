@@ -31586,6 +31586,13 @@
       ]
     },
     {
+      "id": "git.pushDialog.tagsNone",
+      "description": "Push dialog: the tag policy choice that sends no tags",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "git.pushDialog.tagsReachable",
       "description": "Windows UI: git.pushDialog.tagsReachable",
       "platforms": [

@@ -3020,6 +3020,7 @@
     "git.pushDialog.pushToUpstream": "推送到 {branch}",
     "git.pushDialog.tagScope": "标签范围",
     "git.pushDialog.tagsAll": "所有",
+    "git.pushDialog.tagsNone": "不推送标签",
     "git.pushDialog.tagsReachable": "可达标签",
     "git.pushDialog.title": "将提交推送到 {repository}",
     "git.pushDialog.upstreamConfigurationFailed": "推送已成功，但无法配置分支上游。",

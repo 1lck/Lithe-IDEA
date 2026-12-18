@@ -118,10 +118,12 @@ func (a *App) drawPushDialog(p *project) {
 				}
 			})
 			ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(8).Children(func() {
-				ui.Text(i18n.Shared(a.language(), "git.pushDialog.pushTags")).Shrink(0)
-				names := []string{a.text.Sync.TagsNone, i18n.Shared(a.language(), "git.pushDialog.tagsReachable"), i18n.Shared(a.language(), "git.pushDialog.tagsAll")}
+				lang := a.language()
+				pushTagsLabel := i18n.Shared(lang, "git.pushDialog.pushTags")
+				ui.Text(pushTagsLabel).Shrink(0)
+				names := []string{i18n.Shared(lang, "git.pushDialog.tagsNone"), i18n.Shared(lang, "git.pushDialog.tagsReachable"), i18n.Shared(lang, "git.pushDialog.tagsAll")}
 				before := s.tags
-				ui.Select(&s.tags, pushTagIndexes, func(i int) string { return names[i] }).Label(i18n.Shared(a.language(), "git.pushDialog.pushTags")).Disabled(locked)
+				ui.Select(&s.tags, pushTagIndexes, func(i int) string { return names[i] }).Label(pushTagsLabel).Disabled(locked)
 				if locked {
 					s.tags = before
 				} else if s.tags != before {
