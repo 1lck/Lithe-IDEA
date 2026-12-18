@@ -2418,6 +2418,21 @@ func TestServerCheckDialogNoCloseWhileSavingAndCancellableWhileRunning(t *testin
 	m := w.model
 	closeLabel := i18n.Shared(i18n.English, "desktop.aiWindow.library.close")
 	saveToolsLabel := i18n.Shared(i18n.English, "desktop.aiWindow.library.check.saveTools")
+	// Windows custom titlebar also renders a caption button labeled "Close" at Layer 65535;
+	// match only the modal dialog button on the same layer as a known modal control.
+	assertModalClose := func(modalLayer uint16, wantDisabled bool) gfx.Hit {
+		t.Helper()
+		var hits []gfx.Hit
+		for _, hit := range buttonHitsOf(driver, closeLabel) {
+			if hit.Layer == modalLayer {
+				hits = append(hits, hit)
+			}
+		}
+		if len(hits) != 1 || hits[0].Disabled != wantDisabled {
+			t.Fatalf("%q modal button hits on layer %d = %+v, want 1 hit with Disabled=%v", closeLabel, modalLayer, hits, wantDisabled)
+		}
+		return hits[0]
+	}
 
 	// Phase 1: d.running (read-only probe) MUST stay cancellable via Close / Close dialog / Escape.
 	src.checkServerGate.Arm(nil)
@@ -2431,10 +2446,11 @@ func TestServerCheckDialogNoCloseWhileSavingAndCancellableWhileRunning(t *testin
 	if !c.open || !c.running {
 		t.Fatalf("serverCheckDialog while running: open=%v running=%v", c.open, c.running)
 	}
-	assertEnabledButton(t, driver, closeLabel)
-	if closeHits := buttonHitsOf(driver, dialogCloseLabel); len(closeHits) != 1 {
+	closeHits := buttonHitsOf(driver, dialogCloseLabel)
+	if len(closeHits) != 1 {
 		t.Fatalf("close dialog buttons while running = %+v, want 1", closeHits)
 	}
+	assertModalClose(closeHits[0].Layer, false)
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -2466,8 +2482,8 @@ func TestServerCheckDialogNoCloseWhileSavingAndCancellableWhileRunning(t *testin
 	if !c.open || !c.saving {
 		t.Fatalf("serverCheckDialog while saving: open=%v saving=%v", c.open, c.saving)
 	}
-	assertDisabledButton(t, driver, closeLabel)
 	assertDisabledButton(t, driver, saveToolsLabel)
+	assertModalClose(buttonHitsOf(driver, saveToolsLabel)[0].Layer, true)
 	if closeHits := buttonHitsOf(driver, dialogCloseLabel); len(closeHits) != 0 {
 		t.Fatalf("close dialog buttons while saving = %+v, want none", closeHits)
 	}
@@ -2498,10 +2514,11 @@ func TestServerCheckDialogNoCloseWhileSavingAndCancellableWhileRunning(t *testin
 	if c.saving || !c.open {
 		t.Fatalf("after save failure: saving=%v open=%v", c.saving, c.open)
 	}
-	assertEnabledButton(t, driver, closeLabel)
-	if closeHits := buttonHitsOf(driver, dialogCloseLabel); len(closeHits) != 1 {
+	closeHits = buttonHitsOf(driver, dialogCloseLabel)
+	if len(closeHits) != 1 {
 		t.Fatalf("close dialog buttons after failure = %+v, want 1", closeHits)
 	}
+	assertModalClose(closeHits[0].Layer, false)
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
