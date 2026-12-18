@@ -54,7 +54,7 @@ func TestGitLogLimitsCardAppliesCoreBounds(t *testing.T) {
 	w := newWindow(NewController(Options{
 		SetGitLogLimits: func(single, merged int) { got = [2]int{single, merged} },
 	}), Values{})
-	w.setGitLogLimits(-1, defaults.GitLogMergedLimit.Max+1)
+	w.setGitLogLimits(-1, defaults.GitLogMergedLimit.Max+1, false)
 	if want := [2]int{defaults.GitLogLimit.Min, defaults.GitLogMergedLimit.Max}; got != want {
 		t.Fatalf("limits = %v, want %v", got, want)
 	}

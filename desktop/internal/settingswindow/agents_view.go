@@ -44,34 +44,32 @@ func (w *window) agentsPage() {
 				}
 			})
 		}
-		w.card(i18n.Shared(lang, "desktop.agents.settings.alertsTitle"), i18n.Shared(lang, "desktop.agents.settings.alertsHelp"), func() {
-			stored := w.storedWorkbenchPreferences()
-			stored.AgentAlertsMode = st.AlertsMode
-			prefs, ok := w.resolveWorkbenchPreferences(stored)
-			if !ok {
-				return
-			}
-			mode := prefs.AgentAlertsMode.Value
-			modes := []string{AgentAlertsPanelOnly, AgentAlertsIndicators, AgentAlertsToast}
-			modeLabel := func(m string) string {
-				switch m {
-				case AgentAlertsPanelOnly:
-					return i18n.Shared(lang, "desktop.agents.settings.alertsPanel")
-				case AgentAlertsToast:
-					return i18n.Shared(lang, "desktop.agents.settings.alertsToast")
-				default:
-					return i18n.Shared(lang, "desktop.agents.settings.alertsIndicators")
+		stored := w.storedWorkbenchPreferences()
+		stored.AgentAlertsMode = st.AlertsMode
+		if prefs, ok := w.resolveWorkbenchPreferences(stored); ok {
+			w.card(i18n.Shared(lang, "desktop.agents.settings.alertsTitle"), i18n.Shared(lang, "desktop.agents.settings.alertsHelp"), func() {
+				mode := prefs.AgentAlertsMode.Value
+				modes := []string{AgentAlertsPanelOnly, AgentAlertsIndicators, AgentAlertsToast}
+				modeLabel := func(m string) string {
+					switch m {
+					case AgentAlertsPanelOnly:
+						return i18n.Shared(lang, "desktop.agents.settings.alertsPanel")
+					case AgentAlertsToast:
+						return i18n.Shared(lang, "desktop.agents.settings.alertsToast")
+					default:
+						return i18n.Shared(lang, "desktop.agents.settings.alertsIndicators")
+					}
 				}
-			}
-			label := i18n.Shared(lang, "desktop.agents.settings.alertsLabel")
-			w.settingsRow(label, "", func() {
-				ui.Part("alerts-mode")
-				if ui.Select(&mode, modes, modeLabel).Grow(1).MaxWidth(240).Label(label).Changed() {
-					chosen := mode
-					ui.After(func() { loader.SetAlertsMode(chosen) })
-				}
+				label := i18n.Shared(lang, "desktop.agents.settings.alertsLabel")
+				w.settingsRow(label, "", func() {
+					ui.Part("alerts-mode")
+					if ui.Select(&mode, modes, modeLabel).Grow(1).MaxWidth(240).Label(label).Changed() {
+						chosen := mode
+						ui.After(func() { loader.SetAlertsMode(chosen) })
+					}
+				})
 			})
-		})
+		}
 		w.card(i18n.Shared(lang, "desktop.agents.settings.versionsTitle"), i18n.Shared(lang, "desktop.agents.settings.versionsHelp"), func() {
 			// The switch writes the click into on only once Changed is read.
 			on := st.VersionCheck

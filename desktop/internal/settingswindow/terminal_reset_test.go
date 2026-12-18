@@ -161,4 +161,16 @@ func TestTerminalScrollbackFieldUsesCoreBoundsAndDefault(t *testing.T) {
 			t.Fatalf("input %d: writes=%v, want %d", tc.input, scrollbacks, tc.want)
 		}
 	}
+	// Stepping down from one step size (500) must clamp to limit.Min instead of sending
+	// 0 and jumping back to limit.Default.
+	w.setTerminalScrollback(scrollbackStep, false)
+	d.pump()
+	before := len(scrollbacks)
+	d.click(i18n.Shared(w.marketLanguage(), "desktop.settings.terminal.scrollbackLess"))
+	d.until("stepped to min scrollback", func() bool {
+		return d.hit(label).Value == strconv.Itoa(limit.Min)
+	})
+	if len(scrollbacks) != before+1 || scrollbacks[before] != limit.Min {
+		t.Fatalf("scrollbackLess from %d wrote %v, want %d", scrollbackStep, scrollbacks[before:], limit.Min)
+	}
 }

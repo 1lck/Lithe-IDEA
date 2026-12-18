@@ -204,7 +204,7 @@ func (w *window) scrollbackCard() {
 			ui.Text(i18n.Shared(language, "desktop.settings.terminal.scrollbackLines")).FontSize(12).Color(w.pal.text).Grow(1).MinWidth(0).Ellipsis()
 			ui.Part("less")
 			if ui.Button(i18n.Shared(language, "desktop.settings.terminal.scrollbackLess")).Icon(icons.Minus).IconOnly().Ghost().Small().Disabled(value <= limit.Min).Clicked() {
-				w.setTerminalScrollback(value-scrollbackStep, false)
+				w.setTerminalScrollback(max(value-scrollbackStep, limit.Min), false)
 			}
 			box := ui.TextField(field, title, "", ui.WithID(scrollbackFieldID)).Width(90)
 			box.OnKey(func(event gfx.KeyEvent) gfx.EventResult {

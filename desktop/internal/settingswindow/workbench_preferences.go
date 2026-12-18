@@ -19,14 +19,17 @@ func (w *window) resolveWorkbenchPreferences(stored core.StoredWorkbenchPreferen
 }
 
 func (w *window) resetWorkbenchPreferences() {
+	if w.sess.finished.Load() {
+		return
+	}
 	prefs, ok := w.resolveWorkbenchPreferences(w.storedWorkbenchPreferences())
 	if !ok {
 		return
 	}
 	w.setTerminalScrollback(prefs.TerminalScrollback.Default, true)
 	w.setTerminalCursor(prefs.TerminalCursorShape.Default, prefs.TerminalCursorThickness.Default, true)
-	w.setGitLogLimits(prefs.GitLogLimit.Default, prefs.GitLogMergedLimit.Default)
-	if loader := w.ctrl.opts.Agents; loader != nil && loader.State().AlertsMode != prefs.AgentAlertsMode.Default {
+	w.setGitLogLimits(prefs.GitLogLimit.Default, prefs.GitLogMergedLimit.Default, true)
+	if loader := w.ctrl.opts.Agents; loader != nil {
 		loader.SetAlertsMode(prefs.AgentAlertsMode.Default)
 	}
 }

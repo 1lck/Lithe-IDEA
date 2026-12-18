@@ -73,7 +73,9 @@ func (c *WorkbenchPreferenceCache) resolve(stored StoredWorkbenchPreferences, lo
 	if err != nil {
 		var failure *Error
 		c.unsupported = errors.As(err, &failure) && failure.Code == CodeNotSupported
-		report(err)
+		if report != nil {
+			report(err)
+		}
 		return c.resolved, false
 	}
 	c.valid, c.stored, c.resolved = true, stored, resolved

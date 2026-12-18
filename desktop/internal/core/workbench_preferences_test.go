@@ -96,4 +96,10 @@ func TestWorkbenchPreferenceCacheRetriesTransientFailure(t *testing.T) {
 	if calls != 3 || reports != 1 {
 		t.Fatalf("lookups/reports = %d/%d; want 3/1", calls, reports)
 	}
+	var nilReport WorkbenchPreferenceCache
+	if _, ok := nilReport.resolve(StoredWorkbenchPreferences{}, func(context.Context, StoredWorkbenchPreferences) (WorkbenchPreferences, error) {
+		return WorkbenchPreferences{}, &Error{Code: CodeTimedOut}
+	}, nil); ok {
+		t.Fatal("nil report error lookup reported ok")
+	}
 }

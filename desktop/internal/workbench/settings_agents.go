@@ -297,17 +297,17 @@ func (a *App) setAgentVersionCheck(on bool) {
 // for permission approval or an answer.
 func (a *App) setAgentAlertsMode(mode string) {
 	stored := a.storedWorkbenchPreferences()
-	current, ok := a.resolveWorkbenchPreferences(stored)
+	stored.AgentAlertsMode = mode
+	resolved, ok := a.resolveWorkbenchPreferences(stored)
 	if !ok {
 		return
 	}
-	stored.AgentAlertsMode = mode
-	resolved, ok := a.resolveWorkbenchPreferences(stored)
-	if !ok || current.AgentAlertsMode.Value == resolved.AgentAlertsMode.Value {
+	next := resolved.AgentAlertsMode.Value
+	if a.settings.AgentAlertsMode == next || (a.settings.AgentAlertsMode == "" && next == resolved.AgentAlertsMode.Default) {
 		return
 	}
 	a.performed("agents.alerts.mode", surfaceButton)
-	a.settings.AgentAlertsMode = resolved.AgentAlertsMode.Value
+	a.settings.AgentAlertsMode = next
 	a.saveSettings()
 	a.publishAgentSettings()
 }

@@ -53,14 +53,16 @@ func (w *window) gitLogLimitsCard(language i18n.Language) {
 			mergedChanged := row("logMergedLimit", i18n.Shared(language, "desktop.git.settings.logLimitMerged"),
 				i18n.Shared(language, "desktop.git.settings.logLimitMergedHelp"), &merged, prefs.GitLogMergedLimit)
 			if singleChanged || mergedChanged {
-				w.setGitLogLimits(single, merged)
+				w.setGitLogLimits(single, merged, false)
 			}
 		})
 	})
 }
 
 // setGitLogLimits stores the Git Log's limits and hands them to the settings owner.
-func (w *window) setGitLogLimits(single, merged int) {
+// force notifies the owner even when the displayed values already match the defaults, so
+// Restore Defaults can clear an explicit numeric default stored on disk.
+func (w *window) setGitLogLimits(single, merged int, force bool) {
 	if w.sess.finished.Load() {
 		return
 	}
@@ -71,7 +73,7 @@ func (w *window) setGitLogLimits(single, merged int) {
 	}
 	stored.GitLogLimit, stored.GitLogMergedLimit = single, merged
 	next, ok := w.resolveWorkbenchPreferences(stored)
-	if !ok || (current.GitLogLimit == next.GitLogLimit && current.GitLogMergedLimit == next.GitLogMergedLimit) {
+	if !ok || (!force && current.GitLogLimit == next.GitLogLimit && current.GitLogMergedLimit == next.GitLogMergedLimit) {
 		return
 	}
 	single, merged = next.GitLogLimit.Value, next.GitLogMergedLimit.Value

@@ -43,9 +43,25 @@ func TestWorkbenchPreferencesResolveStoredValuesAndPersistEdits(t *testing.T) {
 	if a.settings.TerminalCursorShape != "bar" || a.settings.TerminalCursorThickness != want.TerminalCursorThickness.Default {
 		t.Fatalf("cursor = %q/%q", a.settings.TerminalCursorShape, a.settings.TerminalCursorThickness)
 	}
+	// Restoring the default clears an unknown stored value on disk instead of returning early.
+	a.setAgentAlertsMode(want.AgentAlertsMode.Default)
+	if a.agentAlertsMode() != want.AgentAlertsMode.Default || a.settings.AgentAlertsMode != want.AgentAlertsMode.Default {
+		t.Fatalf("resetting unknown alert mode left stored=%q runtime=%q", a.settings.AgentAlertsMode, a.agentAlertsMode())
+	}
 	a.setAgentAlertsMode(settingswindow.AgentAlertsToast)
 	a.setAgentAlertsMode("future")
 	if a.agentAlertsMode() != want.AgentAlertsMode.Default || a.settings.AgentAlertsMode != want.AgentAlertsMode.Default {
 		t.Fatalf("alert mode = %q, stored %q", a.agentAlertsMode(), a.settings.AgentAlertsMode)
 	}
+	h.await("workbench preferences persisted", func() bool {
+		var saved settings
+		found, err := h.store.Load(settingsFile, &saved)
+		return err == nil && found &&
+			saved.TerminalScrollback == 0 &&
+			saved.GitLogLimit == 0 &&
+			saved.GitLogMergedLimit == 0 &&
+			saved.TerminalCursorShape == "bar" &&
+			saved.TerminalCursorThickness == want.TerminalCursorThickness.Default &&
+			saved.AgentAlertsMode == want.AgentAlertsMode.Default
+	})
 }
