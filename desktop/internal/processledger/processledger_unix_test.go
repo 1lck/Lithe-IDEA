@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	ossignal "os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"testing"
@@ -399,5 +400,64 @@ func TestTrackUntrackRemovesOnlyItsExactRecord(t *testing.T) {
 	remaining, err := ledger.read()
 	if err != nil || len(remaining) != 1 || remaining[0] != other {
 		t.Fatalf("remaining records = %+v, %v; want only %+v", remaining, err, other)
+	}
+}
+
+func TestSettleNilContextEndsLeftover(t *testing.T) {
+	l := startLeftover(t, "ignore-term")
+	grace := 200 * time.Millisecond
+	count, err := l.ledger.Settle(nil, l.recorded(t), true, grace)
+	if err != nil || count != 1 {
+		t.Fatalf("settled %d, %v", count, err)
+	}
+	if !l.exited(5 * time.Second) {
+		t.Fatal("the process outlived the kill")
+	}
+}
+
+func TestLeftoversMissingLedgerCreatesNoLockFile(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "missing")
+	leftovers, err := Open(dir).Leftovers()
+	if err != nil || len(leftovers) != 0 {
+		t.Fatalf("leftovers = %+v, %v; want nil, nil", leftovers, err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stat %s = %v, want not exist", dir, err)
+	}
+}
+
+func TestTrackReportsRecordAndCleanupFailures(t *testing.T) {
+	t.Cleanup(func() { Activate("") })
+	var reported []error
+	SetTrackFailed(func(err error) { reported = append(reported, err) })
+
+	// Fail initial Track by placing a directory at the ledger file path.
+	badLedger := Activate(t.TempDir())
+	if err := os.Mkdir(badLedger.path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	noop := Track(KindBuild, os.Getpid())
+	noop()
+	if len(reported) != 1 {
+		t.Fatalf("reported errors on add failure = %v, want 1", reported)
+	}
+
+	// Succeed on Track, then fail the cleanup closure by replacing the ledger file with a non-empty directory.
+	reported = nil
+	goodLedger := Activate(t.TempDir())
+	childCmd, _ := startHelperProcess(t, "trap-term")
+	untrack := Track(KindBuild, childCmd.Process.Pid)
+	if err := os.Remove(goodLedger.path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(goodLedger.path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(goodLedger.path, "blocker"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	untrack()
+	if len(reported) != 1 {
+		t.Fatalf("reported errors on cleanup failure = %v, want 1", reported)
 	}
 }

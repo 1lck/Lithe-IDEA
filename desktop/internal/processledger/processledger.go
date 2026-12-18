@@ -82,12 +82,13 @@ const (
 
 // ledgers memoizes one Ledger per directory, so every caller in the process shares one lock on the file.
 var (
-	ledgersMu  sync.Mutex
-	ledgers    = map[string]*Ledger{}
-	active     *Ledger
-	selfIDMu   sync.Mutex
-	selfID     processIdentity
-	selfIDOnce bool
+	ledgersMu   sync.Mutex
+	ledgers     = map[string]*Ledger{}
+	active      *Ledger
+	trackFailed func(error)
+	selfIDMu    sync.Mutex
+	selfID      processIdentity
+	selfIDOnce  bool
 )
 
 // selfIdentity resolves and caches the current process's identity so repeated child recordings
@@ -130,8 +131,31 @@ func Activate(dir string) *Ledger {
 	l := Open(dir)
 	ledgersMu.Lock()
 	active = l
+	if l == nil {
+		trackFailed = nil
+	}
 	ledgersMu.Unlock()
 	return l
+}
+
+// SetTrackFailed installs the callback invoked when package-level Track cannot record a started
+// process or remove its record after it exits. Passing nil clears the handler.
+func SetTrackFailed(fn func(error)) {
+	ledgersMu.Lock()
+	trackFailed = fn
+	ledgersMu.Unlock()
+}
+
+func reportTrackFailed(err error) {
+	if err == nil {
+		return
+	}
+	ledgersMu.Lock()
+	fn := trackFailed
+	ledgersMu.Unlock()
+	if fn != nil {
+		fn(err)
+	}
 }
 
 // Track records a started process of the given kind in the active ledger and returns the function
@@ -141,26 +165,52 @@ func Track(kind string, pid int) func() {
 	ledgersMu.Lock()
 	l := active
 	ledgersMu.Unlock()
-	record, recorded, err := l.addRecord(kind, pid)
-	if err != nil || !recorded {
+	untrack, err := l.Track(kind, pid)
+	if err != nil {
+		reportTrackFailed(err)
 		return func() {}
 	}
-	return func() { _ = l.removeRecord(record) }
+	return func() {
+		if err := untrack(); err != nil {
+			reportTrackFailed(err)
+		}
+	}
 }
 
-func (l *Ledger) withLock(ctx context.Context, fn func() error) (err error) {
+// Track records a started process of the given kind in l and returns a function that forgets only
+// that exact record when the process has ended. When l is nil or the process cannot be identified,
+// it records nothing and returns a no-op cleanup.
+func (l *Ledger) Track(kind string, pid int) (func() error, error) {
+	record, recorded, err := l.addRecord(kind, pid)
+	if err != nil || !recorded {
+		return func() error { return nil }, err
+	}
+	return func() error { return l.removeRecord(record) }, nil
+}
+
+func (l *Ledger) withLock(ctx context.Context, fn func() error) error {
+	return l.withLockMode(ctx, true, fn)
+}
+
+func (l *Ledger) withLockMode(ctx context.Context, exclusive bool, fn func() error) (err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	dir := filepath.Dir(l.path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
+	if exclusive {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
 	}
 	lockCtx, cancel := context.WithTimeout(ctx, ledgerLockTimeout)
 	defer cancel()
-	unlock, err := filelock.Acquire(lockCtx, filepath.Join(dir, ledgerLockFile))
+	acquire := filelock.AcquireShared
+	if exclusive {
+		acquire = filelock.Acquire
+	}
+	unlock, err := acquire(lockCtx, filepath.Join(dir, ledgerLockFile))
 	if err != nil {
 		return err
 	}
@@ -170,12 +220,6 @@ func (l *Ledger) withLock(ctx context.Context, fn func() error) (err error) {
 		}
 	}()
 	return fn()
-}
-
-// Add records a started process. Errors are returned for the caller to report; a process that cannot
-// be identified is not recorded.
-func (l *Ledger) Add(pid int) error {
-	return l.AddKind(KindRun, pid)
 }
 
 // AddKind records a started process of the given kind.
@@ -234,14 +278,6 @@ func (l *Ledger) removeMatching(match func(Record) bool) error {
 	})
 }
 
-// Remove forgets a process that ended on its own.
-func (l *Ledger) Remove(pid int) error {
-	if l == nil || pid <= 0 {
-		return nil
-	}
-	return l.removeMatching(func(record Record) bool { return record.PID == pid })
-}
-
 func (l *Ledger) removeRecord(target Record) error {
 	if l == nil || target.PID <= 0 {
 		return nil
@@ -256,9 +292,19 @@ func (l *Ledger) Leftovers() ([]Record, error) {
 	if l == nil {
 		return nil, nil
 	}
-	l.mu.Lock()
-	records, err := l.read()
-	l.mu.Unlock()
+	if _, err := os.Stat(l.path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			// log-exempt: 预期的缺失：进程台账文件尚不存在时表示没有遗留进程。
+			return nil, nil
+		}
+		return nil, err
+	}
+	var records []Record
+	err := l.withLockMode(context.Background(), false, func() error {
+		var readErr error
+		records, readErr = l.read()
+		return readErr
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -302,6 +348,9 @@ func (l *Ledger) Leftovers() ([]Record, error) {
 func (l *Ledger) Settle(ctx context.Context, settled []Record, end bool, grace time.Duration) (int, error) {
 	if l == nil || len(settled) == 0 {
 		return 0, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	var present []Record
 	err := l.withLock(ctx, func() error {

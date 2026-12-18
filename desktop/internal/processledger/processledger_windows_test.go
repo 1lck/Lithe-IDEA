@@ -18,17 +18,43 @@ import (
 )
 
 // helperMode names, in the environment, that the test binary runs as TestLedgerHelper.
-const helperMode = "LITHE_TEST_PROCESS_LEDGER"
+const (
+	helperMode          = "LITHE_TEST_PROCESS_LEDGER"
+	helperLedgerDirEnv  = "LITHE_TEST_LEDGER_DIR"
+	helperLedgerPIDEnv  = "LITHE_TEST_LEDGER_PID"
+	helperLedgerKindEnv = "LITHE_TEST_LEDGER_KIND"
+)
 
 // TestLedgerHelper is the leftover process the tests end. It prints a line once it runs and waits
 // to be ended, for 30 seconds at most.
 func TestLedgerHelper(t *testing.T) {
-	if os.Getenv(helperMode) == "" {
+	mode := os.Getenv(helperMode)
+	if mode == "" {
 		t.Skip("only runs as a leftover process")
 	}
-	os.Stdout.WriteString("ready\n")
-	time.Sleep(30 * time.Second)
-	os.Exit(2)
+	switch mode {
+	case "record-and-wait":
+		targetPID, err := strconv.Atoi(os.Getenv(helperLedgerPIDEnv))
+		if err != nil || targetPID <= 0 {
+			os.Exit(3)
+		}
+		kind := os.Getenv(helperLedgerKindEnv)
+		if kind == "" {
+			kind = KindTerminal
+		}
+		if err := Open(os.Getenv(helperLedgerDirEnv)).AddKind(kind, targetPID); err != nil {
+			os.Exit(4)
+		}
+		os.Stdout.WriteString("ready\n")
+		timer := time.NewTimer(30 * time.Second)
+		defer timer.Stop()
+		<-timer.C
+		os.Exit(2)
+	default:
+		os.Stdout.WriteString("ready\n")
+		time.Sleep(30 * time.Second)
+		os.Exit(2)
+	}
 }
 
 // withRecordingProcessTools puts a ps and a kill that record their calls first on PATH, as Git for
@@ -64,12 +90,10 @@ type leftover struct {
 	done chan struct{}
 }
 
-// startLeftover starts the helper, waits until it runs and records it. The process is killed when
-// the test ends, whatever the test did with it.
-func startLeftover(t *testing.T) *leftover {
+func startHelperProcess(t *testing.T, mode string, extraEnv ...string) (*exec.Cmd, chan struct{}) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestLedgerHelper$")
-	cmd.Env = append(os.Environ(), helperMode+"=1")
+	cmd.Env = append(append(os.Environ(), helperMode+"="+mode), extraEnv...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -77,30 +101,39 @@ func startLeftover(t *testing.T) *leftover {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	l := &leftover{ledger: Open(t.TempDir()), cmd: cmd, done: make(chan struct{})}
+	done := make(chan struct{})
 	ready := make(chan bool, 1)
 	go func() {
 		line, _ := bufio.NewReader(stdout).ReadString('\n')
 		ready <- strings.TrimSpace(line) == "ready"
 		_ = cmd.Wait()
-		close(l.done)
+		close(done)
 	}()
 	t.Cleanup(func() {
 		_ = cmd.Process.Kill()
 		select {
-		case <-l.done:
+		case <-done:
 		case <-time.After(5 * time.Second):
-			t.Error("the leftover process did not end")
+			t.Error("the helper process did not end")
 		}
 	})
 	select {
 	case ok := <-ready:
 		if !ok {
-			t.Fatal("the leftover process did not get ready")
+			t.Fatalf("the helper process (%s) did not get ready", mode)
 		}
 	case <-time.After(10 * time.Second):
-		t.Fatal("the leftover process did not get ready within 10s")
+		t.Fatalf("the helper process (%s) did not get ready within 10s", mode)
 	}
+	return cmd, done
+}
+
+// startLeftover starts the helper, waits until it runs and records it. The process is killed when
+// the test ends, whatever the test did with it.
+func startLeftover(t *testing.T) *leftover {
+	t.Helper()
+	cmd, done := startHelperProcess(t, "1")
+	l := &leftover{ledger: Open(t.TempDir()), cmd: cmd, done: done}
 	if err := l.ledger.AddKind(KindRun, cmd.Process.Pid); err != nil {
 		t.Fatal(err)
 	}
@@ -182,39 +215,7 @@ func TestWindowsTrackRecordsAProcessUntilItIsUntracked(t *testing.T) {
 // leftover once the recorded owner identity no longer matches a live process.
 func TestWindowsLeftoversSkipsProcessesOwnedByLiveOwner(t *testing.T) {
 	withRecordingProcessTools(t)
-	cmd := exec.Command(os.Args[0], "-test.run=^TestLedgerHelper$")
-	cmd.Env = append(os.Environ(), helperMode+"=1")
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan struct{})
-	ready := make(chan bool, 1)
-	go func() {
-		line, _ := bufio.NewReader(stdout).ReadString('\n')
-		ready <- strings.TrimSpace(line) == "ready"
-		_ = cmd.Wait()
-		close(done)
-	}()
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			t.Error("the helper process did not end")
-		}
-	})
-	select {
-	case ok := <-ready:
-		if !ok {
-			t.Fatal("the helper process did not get ready")
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the helper process did not get ready within 10s")
-	}
+	cmd, _ := startHelperProcess(t, "1")
 
 	ledger := Open(t.TempDir())
 	if err := ledger.AddKind(KindTerminal, cmd.Process.Pid); err != nil {
@@ -234,6 +235,48 @@ func TestWindowsLeftoversSkipsProcessesOwnedByLiveOwner(t *testing.T) {
 	}
 	if leftovers, err := ledger.Leftovers(); err != nil || len(leftovers) != 1 || leftovers[0].PID != cmd.Process.Pid {
 		t.Fatalf("leftovers after owner died = %+v, %v; want child %d", leftovers, err, cmd.Process.Pid)
+	}
+}
+
+// TestWindowsLeftoversDetectsChildAfterSeparateOwnerExits uses an independent owner process to
+// record a running child into the shared ledger and checks that Leftovers skips it while the
+// owner lives and Settle ends it once that separate owner exits, without invoking external tools.
+func TestWindowsLeftoversDetectsChildAfterSeparateOwnerExits(t *testing.T) {
+	withRecordingProcessTools(t)
+	dir := t.TempDir()
+	childCmd, childDone := startHelperProcess(t, "1")
+	ownerCmd, ownerDone := startHelperProcess(t, "record-and-wait",
+		helperLedgerDirEnv+"="+dir,
+		helperLedgerPIDEnv+"="+strconv.Itoa(childCmd.Process.Pid),
+		helperLedgerKindEnv+"="+KindTerminal,
+	)
+
+	ledger := Open(dir)
+	if leftovers, err := ledger.Leftovers(); err != nil || len(leftovers) != 0 {
+		t.Fatalf("leftovers while separate owner is live = %+v, %v; want none", leftovers, err)
+	}
+
+	if err := ownerCmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ownerDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the owner process was not reaped")
+	}
+
+	records, err := ledger.Leftovers()
+	if err != nil || len(records) != 1 || records[0].PID != childCmd.Process.Pid || records[0].Kind != KindTerminal {
+		t.Fatalf("leftovers after separate owner died = %+v, %v; want child terminal %d", records, err, childCmd.Process.Pid)
+	}
+	count, err := ledger.Settle(nil, records, true, 20*time.Second)
+	if err != nil || count != 1 {
+		t.Fatalf("settled %d, %v", count, err)
+	}
+	select {
+	case <-childDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the child process did not exit after settle")
 	}
 }
 
