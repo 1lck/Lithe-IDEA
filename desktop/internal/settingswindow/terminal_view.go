@@ -178,31 +178,22 @@ func (w *window) terminalPage() {
 	}
 }
 
-// The Terminal page's history limits: what a new terminal keeps above its screen.
-const (
-	DefaultScrollback = 2000
-	MinScrollback     = 100
-	MaxScrollback     = 50000
-	scrollbackStep    = 500
-)
+const scrollbackStep = 500
 
 // scrollbackFieldID is the Terminal page's history field.
 var scrollbackFieldID = gfx.Item(3)
-
-// ClampScrollback is lines within the page's limits; zero is the default.
-func ClampScrollback(lines int) int {
-	if lines == 0 {
-		return DefaultScrollback
-	}
-	return min(max(lines, MinScrollback), MaxScrollback)
-}
 
 // scrollbackCard is the Terminal page's history setting: the number of lines, steps of
 // 500 either way, and the default again. Typing a number applies it on Enter or when the
 // field loses the keyboard, clamped to the limits; the field then shows what was stored.
 func (w *window) scrollbackCard() {
 	language := w.marketLanguage()
-	value := ClampScrollback(w.sess.values.TerminalScrollback)
+	prefs, ok := w.resolveWorkbenchPreferences(w.storedWorkbenchPreferences())
+	if !ok {
+		return
+	}
+	limit := prefs.TerminalScrollback
+	value := limit.Value
 	field := &w.scrollbackField
 	if !w.scrollbackEditing {
 		field.SetText(strconv.Itoa(value))
@@ -212,8 +203,8 @@ func (w *window) scrollbackCard() {
 		ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(6).Children(func() {
 			ui.Text(i18n.Shared(language, "desktop.settings.terminal.scrollbackLines")).FontSize(12).Color(w.pal.text).Grow(1).MinWidth(0).Ellipsis()
 			ui.Part("less")
-			if ui.Button(i18n.Shared(language, "desktop.settings.terminal.scrollbackLess")).Icon(icons.Minus).IconOnly().Ghost().Small().Disabled(value <= MinScrollback).Clicked() {
-				w.setTerminalScrollback(value-scrollbackStep, false)
+			if ui.Button(i18n.Shared(language, "desktop.settings.terminal.scrollbackLess")).Icon(icons.Minus).IconOnly().Ghost().Small().Disabled(value <= limit.Min).Clicked() {
+				w.setTerminalScrollback(max(value-scrollbackStep, limit.Min), false)
 			}
 			box := ui.TextField(field, title, "", ui.WithID(scrollbackFieldID)).Width(90)
 			box.OnKey(func(event gfx.KeyEvent) gfx.EventResult {
@@ -231,12 +222,12 @@ func (w *window) scrollbackCard() {
 				w.commitScrollback()
 			}
 			ui.Part("more")
-			if ui.Button(i18n.Shared(language, "desktop.settings.terminal.scrollbackMore")).Icon(icons.Plus).IconOnly().Ghost().Small().Disabled(value >= MaxScrollback).Clicked() {
+			if ui.Button(i18n.Shared(language, "desktop.settings.terminal.scrollbackMore")).Icon(icons.Plus).IconOnly().Ghost().Small().Disabled(value >= limit.Max).Clicked() {
 				w.setTerminalScrollback(value+scrollbackStep, false)
 			}
 			ui.Part("default")
-			if ui.Button(i18n.Shared(language, "desktop.settings.terminal.scrollbackDefault")).Ghost().Small().Disabled(value == DefaultScrollback).Clicked() {
-				w.setTerminalScrollback(DefaultScrollback, false)
+			if ui.Button(i18n.Shared(language, "desktop.settings.terminal.scrollbackDefault")).Ghost().Small().Disabled(value == limit.Default).Clicked() {
+				w.setTerminalScrollback(limit.Default, false)
 			}
 		})
 	})
@@ -257,10 +248,17 @@ func (w *window) setTerminalScrollback(lines int, force bool) {
 	if w.sess.finished.Load() {
 		return
 	}
-	lines = ClampScrollback(lines)
-	if !force && lines == ClampScrollback(w.sess.values.TerminalScrollback) {
+	stored := w.storedWorkbenchPreferences()
+	current, ok := w.resolveWorkbenchPreferences(stored)
+	if !ok {
 		return
 	}
+	stored.TerminalScrollback = lines
+	next, ok := w.resolveWorkbenchPreferences(stored)
+	if !ok || (!force && current.TerminalScrollback == next.TerminalScrollback) {
+		return
+	}
+	lines = next.TerminalScrollback.Value
 	if force {
 		// An explicit reset discards any unfinished field edit as well as the stored value.
 		w.scrollbackEditing = false

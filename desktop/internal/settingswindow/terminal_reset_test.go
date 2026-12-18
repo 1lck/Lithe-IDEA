@@ -8,6 +8,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/localshell"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
 )
 
 // terminalResetWindow isolates the settings owner and shell facts; no real preferences or
@@ -27,14 +28,15 @@ func terminalResetWindow(values Values, language i18n.Language, dark bool, scrol
 
 func assertTerminalDefaults(t *testing.T, w *window, d *windowDriver, scrollbacks []int, cursors [][2]string) {
 	t.Helper()
-	if !slices.Equal(scrollbacks, []int{DefaultScrollback}) || !slices.Equal(cursors, [][2]string{{CursorShapeBlock, CursorThicknessNormal}}) {
+	defaults := defaultWorkbenchPreferences(t)
+	if !slices.Equal(scrollbacks, []int{defaults.TerminalScrollback.Default}) || !slices.Equal(cursors, [][2]string{{defaults.TerminalCursorShape.Default, defaults.TerminalCursorThickness.Default}}) {
 		t.Fatalf("reset owner callbacks: scrollback=%v cursor=%v", scrollbacks, cursors)
 	}
-	if w.sess.values.TerminalScrollback != DefaultScrollback || w.sess.values.TerminalCursorShape != CursorShapeBlock || w.sess.values.TerminalCursorThickness != CursorThicknessNormal {
+	if w.sess.values.TerminalScrollback != defaults.TerminalScrollback.Default || w.sess.values.TerminalCursorShape != defaults.TerminalCursorShape.Default || w.sess.values.TerminalCursorThickness != defaults.TerminalCursorThickness.Default {
 		t.Fatalf("reset left stored values: scrollback=%d cursor=%q/%q", w.sess.values.TerminalScrollback, w.sess.values.TerminalCursorShape, w.sess.values.TerminalCursorThickness)
 	}
 	word := func(key string) string { return i18n.Shared(w.marketLanguage(), "desktop.settings.terminal."+key) }
-	if got := d.hit(word("scrollback")).Value; got != strconv.Itoa(DefaultScrollback) {
+	if got := d.hit(word("scrollback")).Value; got != strconv.Itoa(defaults.TerminalScrollback.Default) {
 		t.Fatalf("scrollback field = %q", got)
 	}
 	if got := d.hit(word("cursorShape")).Value; got != word("cursorShapeBlock") {
@@ -82,16 +84,17 @@ func TestTerminalRestoreDefaultsReachesOwnerAndPage(t *testing.T) {
 }
 
 func TestTerminalUnchangedChoicesDoNotWrite(t *testing.T) {
+	defaults := defaultWorkbenchPreferences(t)
 	var scrollbacks []int
 	var cursors [][2]string
-	w := terminalResetWindow(Values{TerminalScrollback: DefaultScrollback}, i18n.English, false, &scrollbacks, &cursors)
+	w := terminalResetWindow(Values{TerminalScrollback: defaults.TerminalScrollback.Default}, i18n.English, false, &scrollbacks, &cursors)
 	d := openWindow(t, w, func(c *app.Config) { c.Height = 1000 })
 	word := func(key string) string { return i18n.Shared(w.marketLanguage(), "desktop.settings.terminal."+key) }
 	d.click(word("cursorShape"))
 	d.click(word("cursorShapeBlock"))
 	d.click(word("cursorThickness"))
 	d.click(word("cursorNormal"))
-	w.scrollbackField.SetText(strconv.Itoa(DefaultScrollback))
+	w.scrollbackField.SetText(strconv.Itoa(defaults.TerminalScrollback.Default))
 	w.commitScrollback()
 	d.pump()
 	if len(scrollbacks) != 0 || len(cursors) != 0 {
@@ -102,6 +105,7 @@ func TestTerminalUnchangedChoicesDoNotWrite(t *testing.T) {
 // Losing focus can commit a draft before the reset click is handled. Once reset wins,
 // subsequent paints or focus changes must not resurrect that old draft.
 func TestTerminalRestoreDoesNotReviveScrollbackDraft(t *testing.T) {
+	defaults := defaultWorkbenchPreferences(t)
 	var scrollbacks []int
 	var cursors [][2]string
 	w := terminalResetWindow(Values{TerminalScrollback: 50000}, i18n.English, false, &scrollbacks, &cursors)
@@ -117,7 +121,7 @@ func TestTerminalRestoreDoesNotReviveScrollbackDraft(t *testing.T) {
 	}
 	d.click(w.text.Settings.RestoreDefaults)
 	d.pump()
-	if len(scrollbacks) == 0 || scrollbacks[len(scrollbacks)-1] != DefaultScrollback || w.sess.values.TerminalScrollback != DefaultScrollback || w.scrollbackEditing {
+	if len(scrollbacks) == 0 || scrollbacks[len(scrollbacks)-1] != defaults.TerminalScrollback.Default || w.sess.values.TerminalScrollback != defaults.TerminalScrollback.Default || w.scrollbackEditing {
 		t.Fatalf("reset did not replace the draft: calls=%v stored=%d editing=%v", scrollbacks, w.sess.values.TerminalScrollback, w.scrollbackEditing)
 	}
 	count := len(scrollbacks)
@@ -125,12 +129,48 @@ func TestTerminalRestoreDoesNotReviveScrollbackDraft(t *testing.T) {
 	d.click(w.text.Settings.RestoreDefaults)
 	// A second explicit reset is allowed to notify once again, but not to publish old input.
 	for _, lines := range scrollbacks[count:] {
-		if lines != DefaultScrollback {
+		if lines != defaults.TerminalScrollback.Default {
 			t.Fatalf("old draft returned after reset: %v", scrollbacks)
 		}
 	}
 	d.pump()
-	if got := d.hit(label).Value; got != strconv.Itoa(DefaultScrollback) {
+	if got := d.hit(label).Value; got != strconv.Itoa(defaults.TerminalScrollback.Default) {
 		t.Fatalf("field after reset = %q", got)
+	}
+}
+
+// The field accepts arbitrary numbers, not just the step button choices. Each
+// edit must show exactly what the runtime owner receives.
+func TestTerminalScrollbackFieldUsesCoreBoundsAndDefault(t *testing.T) {
+	limit := defaultWorkbenchPreferences(t).TerminalScrollback
+	var scrollbacks []int
+	var cursors [][2]string
+	w := terminalResetWindow(Values{}, i18n.English, false, &scrollbacks, &cursors)
+	d := openWindow(t, w, func(c *app.Config) { c.Height = 1000 })
+	label := i18n.Shared(w.marketLanguage(), "desktop.settings.terminal.scrollback")
+	for i, tc := range []struct{ input, want int }{{-1, limit.Min}, {limit.Max + 1, limit.Max}, {0, limit.Default}} {
+		d.click(label)
+		// Inject only the draft; Enter must commit it through the actual field handler.
+		w.scrollbackEditing = true
+		w.scrollbackField.SetText(strconv.Itoa(tc.input))
+		d.key(gfx.KeyEnter)
+		d.until("resolved scrollback "+strconv.Itoa(tc.want), func() bool {
+			return d.hit(label).Value == strconv.Itoa(tc.want)
+		})
+		if len(scrollbacks) != i+1 || scrollbacks[i] != tc.want {
+			t.Fatalf("input %d: writes=%v, want %d", tc.input, scrollbacks, tc.want)
+		}
+	}
+	// Stepping down from one step size (500) must clamp to limit.Min instead of sending
+	// 0 and jumping back to limit.Default.
+	w.setTerminalScrollback(scrollbackStep, false)
+	d.pump()
+	before := len(scrollbacks)
+	d.click(i18n.Shared(w.marketLanguage(), "desktop.settings.terminal.scrollbackLess"))
+	d.until("stepped to min scrollback", func() bool {
+		return d.hit(label).Value == strconv.Itoa(limit.Min)
+	})
+	if len(scrollbacks) != before+1 || scrollbacks[before] != limit.Min {
+		t.Fatalf("scrollbackLess from %d wrote %v, want %d", scrollbackStep, scrollbacks[before:], limit.Min)
 	}
 }

@@ -787,8 +787,7 @@ func (w *window) footer() {
 			w.resetSteppingFilters()
 			w.setTerminalShell("", true)
 			w.setTerminalBehavior(TerminalBehavior{}, true)
-			w.setTerminalScrollback(DefaultScrollback, true)
-			w.setTerminalCursor(CursorShapeBlock, CursorThicknessNormal, true)
+			w.resetWorkbenchPreferences()
 			w.fontEdit = fontEditState{}
 			w.setFonts(fontprefs.Default(), true)
 			w.setInterfaceWeight(fontprefs.WeightRegular, true)
@@ -797,7 +796,6 @@ func (w *window) footer() {
 			w.setHideChangeLists(false, true)
 			w.setHideParentReferences(false, true)
 			w.setGitConsole(core.GitConsolePreferences{}, true)
-			w.setGitLogLimits(DefaultGitLogLimit, DefaultGitLogMergedLimit)
 			w.setAutoUpdateRejectedPush(false)
 			w.setGitAutoFetch(false, 0)
 		}

@@ -49,7 +49,7 @@ func conversationAttention(conversation *agentConversation) agentAttention {
 
 // agentAlertsMode returns the active background session alert preference.
 func (a *App) agentAlertsMode() string {
-	return settingswindow.NormalizeAgentAlertsMode(a.settings.AgentAlertsMode)
+	return a.workbenchPreferences().AgentAlertsMode.Value
 }
 
 // agentShowsWorkbenchIndicators reports whether Agent status dots should appear on workbench

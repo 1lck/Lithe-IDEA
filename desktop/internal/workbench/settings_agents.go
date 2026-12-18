@@ -36,7 +36,7 @@ func (a *App) publishAgentSettings() {
 	state := settingswindow.AgentSessionsState{
 		Loaded:     v.configured,
 		MCPSearch:  a.settings.AgentSessionsMCPSearch,
-		AlertsMode: settingswindow.NormalizeAgentAlertsMode(a.settings.AgentAlertsMode),
+		AlertsMode: a.agentAlertsMode(),
 		// The check is on until the user turns it off, so it needs no setting to start.
 		VersionCheck:       !a.settings.AgentVersionCheckOff,
 		ProviderKeyStorage: settingswindow.NormalizeProviderKeyStorage(a.settings.ProviderKeyStorage),
@@ -296,12 +296,18 @@ func (a *App) setAgentVersionCheck(on bool) {
 // setAgentAlertsMode saves how background Agent conversations alert the user when they wait
 // for permission approval or an answer.
 func (a *App) setAgentAlertsMode(mode string) {
-	normalized := settingswindow.NormalizeAgentAlertsMode(mode)
-	if settingswindow.NormalizeAgentAlertsMode(a.settings.AgentAlertsMode) == normalized {
+	stored := a.storedWorkbenchPreferences()
+	stored.AgentAlertsMode = mode
+	resolved, ok := a.resolveWorkbenchPreferences(stored)
+	if !ok {
+		return
+	}
+	next := resolved.AgentAlertsMode.Value
+	if a.settings.AgentAlertsMode == next || (a.settings.AgentAlertsMode == "" && next == resolved.AgentAlertsMode.Default) {
 		return
 	}
 	a.performed("agents.alerts.mode", surfaceButton)
-	a.settings.AgentAlertsMode = normalized
+	a.settings.AgentAlertsMode = next
 	a.saveSettings()
 	a.publishAgentSettings()
 }

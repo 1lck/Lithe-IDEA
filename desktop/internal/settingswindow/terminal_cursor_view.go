@@ -27,32 +27,17 @@ var (
 	cursorThicknessChoices = []string{CursorThicknessThin, CursorThicknessNormal, CursorThicknessThick}
 )
 
-// NormalCursorShape is shape when it is one of the shapes above and the block otherwise, so a
-// value an older or newer build stored draws a cursor and shows as one choice of the page.
-func NormalCursorShape(shape string) string {
-	if shape == CursorShapeBar || shape == CursorShapeUnderline {
-		return shape
-	}
-	return CursorShapeBlock
-}
-
-// NormalCursorThickness is thickness when it is one of the thicknesses above and the normal
-// one otherwise.
-func NormalCursorThickness(thickness string) string {
-	if thickness == CursorThicknessThin || thickness == CursorThicknessThick {
-		return thickness
-	}
-	return CursorThicknessNormal
-}
-
 // cursorCard is the Terminal page's cursor setting: the shape the cursor takes until a
 // program asks for its own, and how thick a bar or an underline draws. The thickness stays
 // open with the block chosen, as it is also the thickness of a bar or an underline a program
 // asks for. Open terminals take a change at their next paint.
 func (w *window) cursorCard() {
 	language := w.marketLanguage()
-	shape := NormalCursorShape(w.sess.values.TerminalCursorShape)
-	thickness := NormalCursorThickness(w.sess.values.TerminalCursorThickness)
+	prefs, ok := w.resolveWorkbenchPreferences(w.storedWorkbenchPreferences())
+	if !ok {
+		return
+	}
+	shape, thickness := prefs.TerminalCursorShape.Value, prefs.TerminalCursorThickness.Value
 	shapeTitle := i18n.Shared(language, "desktop.settings.terminal.cursorShape")
 	thicknessTitle := i18n.Shared(language, "desktop.settings.terminal.cursorThickness")
 	w.card(i18n.Shared(language, "desktop.settings.terminal.cursor"), i18n.Shared(language, "desktop.settings.terminal.cursorHelp"), func() {
@@ -93,10 +78,17 @@ func (w *window) setTerminalCursor(shape, thickness string, force bool) {
 	if w.sess.finished.Load() {
 		return
 	}
-	shape, thickness = NormalCursorShape(shape), NormalCursorThickness(thickness)
-	if !force && shape == NormalCursorShape(w.sess.values.TerminalCursorShape) && thickness == NormalCursorThickness(w.sess.values.TerminalCursorThickness) {
+	stored := w.storedWorkbenchPreferences()
+	current, ok := w.resolveWorkbenchPreferences(stored)
+	if !ok {
 		return
 	}
+	stored.TerminalCursorShape, stored.TerminalCursorThickness = shape, thickness
+	next, ok := w.resolveWorkbenchPreferences(stored)
+	if !ok || (!force && current.TerminalCursorShape == next.TerminalCursorShape && current.TerminalCursorThickness == next.TerminalCursorThickness) {
+		return
+	}
+	shape, thickness = next.TerminalCursorShape.Value, next.TerminalCursorThickness.Value
 	w.sess.values.TerminalCursorShape, w.sess.values.TerminalCursorThickness = shape, thickness
 	if w.ctrl.opts.SetTerminalCursor != nil {
 		w.ctrl.opts.SetTerminalCursor(shape, thickness)

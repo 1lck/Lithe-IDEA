@@ -625,20 +625,26 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 			a.loadAutoFetchChoices()
 		}
 		tabLimit, _ := a.resolveTabLimit(a.storedTabLimit())
+		scrollback, cursorShape, cursorThickness := a.settings.TerminalScrollback, a.settings.TerminalCursorShape, a.settings.TerminalCursorThickness
+		gitLogLimit, gitLogMergedLimit := a.settings.GitLogLimit, a.settings.GitLogMergedLimit
+		if prefs, ok := a.resolveWorkbenchPreferences(a.storedWorkbenchPreferences()); ok {
+			scrollback, cursorShape, cursorThickness = prefs.TerminalScrollback.Value, prefs.TerminalCursorShape.Value, prefs.TerminalCursorThickness.Value
+			gitLogLimit, gitLogMergedLimit = prefs.GitLogLimit.Value, prefs.GitLogMergedLimit.Value
+		}
 		current := settingswindow.Values{
 			Language: a.settings.Language, Theme: string(a.settings.Theme), MarketplaceWidth: a.settings.MarketplaceWidth,
 			Window:        a.settings.settingsWindowState(),
 			EditorTabRows: a.settings.EditorTabRows, EditorTabOverflow: a.settings.EditorTabOverflow,
 			EditorTabLimit: tabLimit.Limit, EditorTabPolicy: tabLimit.Policy,
-			TerminalShell: a.settings.TerminalShell, TerminalScrollback: a.terminalScrollback(),
-			TerminalCursorShape: settingswindow.NormalCursorShape(a.settings.TerminalCursorShape), TerminalCursorThickness: settingswindow.NormalCursorThickness(a.settings.TerminalCursorThickness),
+			TerminalShell: a.settings.TerminalShell, TerminalScrollback: scrollback,
+			TerminalCursorShape: cursorShape, TerminalCursorThickness: cursorThickness,
 			TerminalBehavior:   a.settings.TerminalBehavior,
 			TreeNameLimit:      a.settings.TreeNameLimit,
 			TreeNameDurationMS: a.settings.TreeNameDurationMS,
 			HideProjectColors:  a.settings.HideProjectColors, ProjectOpenDestination: a.settings.ProjectOpenDestination,
 			HideGitGutter: a.settings.HideGitGutter, InlineGitBlame: a.settings.InlineGitBlame,
 			HideChangeLists: a.settings.HideChangeLists, HideParentReferences: a.settings.HideParentReferences,
-			GitLogLimit: a.gitLogLimit(), GitLogMergedLimit: a.gitLogMergedLimit(),
+			GitLogLimit: gitLogLimit, GitLogMergedLimit: gitLogMergedLimit,
 			GitAutoFetch: a.settings.GitAutoFetch, GitAutoFetchInterval: a.settings.GitAutoFetchInterval,
 			GitAutoFetchDefault:      a.autoFetchChoices.DefaultIntervalSeconds,
 			GitAutoFetchChoices:      slices.Clone(a.autoFetchChoices.Choices),

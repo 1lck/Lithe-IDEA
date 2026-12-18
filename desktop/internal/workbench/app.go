@@ -530,8 +530,7 @@ type settings struct {
 	// commits, and pushes it again, without asking first (gitpush_update.go). Off by default.
 	AutoUpdateRejectedPush bool `json:"autoUpdateRejectedPush,omitempty"`
 	// GitLogLimit and GitLogMergedLimit are the most commits the Git Log reads of one repository
-	// and of several at once; zero is settingswindow.DefaultGitLogLimit and
-	// DefaultGitLogMergedLimit (gitlog_limits.go).
+	// and of several at once; zero selects Core's defaults (gitlog_limits.go).
 	GitLogLimit       int `json:"gitLogLimit,omitempty"`
 	GitLogMergedLimit int `json:"gitLogMergedLimit,omitempty"`
 	// GitAutoFetch fetches every repository of an open project in the background, on the
@@ -574,8 +573,7 @@ type settings struct {
 	// TerminalShell is the executable a new terminal runs, as settingswindow.Values says;
 	// empty runs the user's default shell (localshell.DefaultShell).
 	TerminalShell string `json:"terminalShell,omitempty"`
-	// TerminalScrollback is the history lines a new terminal keeps; zero is
-	// settingswindow.DefaultScrollback.
+	// TerminalScrollback is the history lines a new terminal keeps; zero selects Core's default.
 	TerminalScrollback int `json:"terminalScrollback,omitempty"`
 	// TerminalCursorShape and TerminalCursorThickness are the terminal cursor the
 	// Terminal page chose, as settingswindow.Values holds them; empty is the block of
@@ -908,7 +906,8 @@ type App struct {
 	pluginReloadGeneration atomic.Uint64
 	pluginReloadMu         sync.Mutex
 
-	settings settings
+	settings        settings
+	preferenceCache core.WorkbenchPreferenceCache
 	// fonts is the font of each scope the settings name, worked out by applyFonts.
 	fonts          appFonts
 	systemLanguage i18n.Language
