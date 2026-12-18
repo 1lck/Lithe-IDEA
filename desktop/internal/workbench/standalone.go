@@ -22,12 +22,14 @@ func (a *App) openStandaloneFile(path string) {
 		ctx, cancel := context.WithCancel(context.Background())
 		p := &project{standalone: true, root: filepath.Dir(path), name: filepath.Base(path), ctx: ctx, cancel: cancel}
 		a.project = p
+		if a.sessions != nil {
+			a.sessions.noteProjectOpened(a)
+		}
 		a.openFile(p, path)
 	})
 }
 
 func (a *App) standaloneWorkbench() {
-	a.syncWindowTitle()
 	a.layout.capture()
 	a.syncShellLayout()
 	a.layout.insetW, a.layout.insetH = 0, titleBarHeight+statusBarHeight+a.sessions.stripHeight()

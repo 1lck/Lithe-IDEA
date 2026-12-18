@@ -112,7 +112,7 @@ type TitleMessages struct {
 	NewProjectItem   string
 	OpenItem         string
 	CloneItem        string
-	OpenProjects     string
+	CurrentWorkspace string
 	NoRecentProjects string
 }
 

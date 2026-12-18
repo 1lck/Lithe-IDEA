@@ -419,7 +419,7 @@ func TestVisualWorkbench(t *testing.T) {
 					case "71-workbench-gear-menu":
 						visible = h.app.text.Title.Preferences
 					case "73-project-switcher":
-						visible = h.app.text.Title.OpenProjects
+						visible = h.app.text.Title.CurrentWorkspace
 					case "68-run-config-picker":
 						visible = h.shared("native.editConfiguration")
 					case "m07-git-tool-actions":

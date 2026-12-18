@@ -2,10 +2,10 @@
   "id": "workspace-open-switch",
   "area": "工作区",
   "group": "工作区生命周期",
-  "capability": "打开本地项目，选择当前或新窗口，并管理和切换最近项目",
+  "capability": "打开本地项目，选择当前或新窗口，在项目菜单的当前工作区切换本窗口标签，并管理和切换最近项目",
   "owner": "Workspace",
-  "verification": "打开项目后再开另一个，分别选择当前窗口标签和新窗口，已打开项目应切回原标签；检查取消、记住选择与恢复询问。置顶及移除最近项目，另一窗口修改后应保留并刷新，缺失路径也可移除。",
-  "notes": "本机项目支持新窗口；远程项目通过连接入口重新打开，其会话不直接交接到新进程。移除历史不会删除项目目录。",
+  "verification": "打开项目后再开另一个，分别选择当前窗口标签和新窗口，已打开项目应切回原标签；检查取消、记住选择与恢复询问。打开项目菜单，确认当前工作区列出本窗口所有打开的项目标签（含单文件文档），点击非活动标签能切换，活动项目行 X 关闭项目；最近项目不重复列出本窗口已打开项目，并保留其它窗口与已关闭项目。置顶及移除最近项目，另一窗口修改后应保留并刷新，缺失路径也可移除。",
+  "notes": "当前工作区只列当前窗口打开的标签，不跨窗口；跨窗口切换和重新打开已关闭项目走最近项目。本机项目支持新窗口；远程项目通过连接入口重新打开，其会话不直接交接到新进程。移除历史不会删除项目目录。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -14,7 +14,12 @@
       "desktop/internal/workbench/window_sessions.go",
       "desktop/internal/workbench/welcome.go",
       "desktop/internal/workbench/welcome_recent_test.go",
-      "desktop/internal/workbench/window_sessions_test.go"
+      "desktop/internal/workbench/window_sessions_test.go",
+      "desktop/internal/workbench/chrome.go",
+      "desktop/internal/workbench/chrome_view.go",
+      "desktop/internal/workbench/recent_remote.go",
+      "desktop/internal/workbench/project_menu_test.go",
+      "desktop/internal/workbench/project_menu_visual_test.go"
     ]
   },
   "windows": {
@@ -25,7 +30,12 @@
       "desktop/internal/workbench/window_sessions.go",
       "desktop/internal/workbench/welcome.go",
       "desktop/internal/workbench/welcome_recent_test.go",
-      "desktop/internal/workbench/window_sessions_test.go"
+      "desktop/internal/workbench/window_sessions_test.go",
+      "desktop/internal/workbench/chrome.go",
+      "desktop/internal/workbench/chrome_view.go",
+      "desktop/internal/workbench/recent_remote.go",
+      "desktop/internal/workbench/project_menu_test.go",
+      "desktop/internal/workbench/project_menu_visual_test.go"
     ]
   },
   "linux": {
@@ -36,7 +46,12 @@
       "desktop/internal/workbench/window_sessions.go",
       "desktop/internal/workbench/welcome.go",
       "desktop/internal/workbench/welcome_recent_test.go",
-      "desktop/internal/workbench/window_sessions_test.go"
+      "desktop/internal/workbench/window_sessions_test.go",
+      "desktop/internal/workbench/chrome.go",
+      "desktop/internal/workbench/chrome_view.go",
+      "desktop/internal/workbench/recent_remote.go",
+      "desktop/internal/workbench/project_menu_test.go",
+      "desktop/internal/workbench/project_menu_visual_test.go"
     ]
   },
   "legacy": {
