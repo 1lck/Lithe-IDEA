@@ -380,6 +380,19 @@ func TestGitTrackingDraftPreservationPartialRetryAndMissingRemotes(t *testing.T)
 	})
 }
 
+func findDismissBackdropHit(t *testing.T, h *harness) gfx.Hit {
+	t.Helper()
+	hits := h.driver.Snapshot().Hits
+	for i := len(hits) - 1; i >= 0; i-- {
+		hit := hits[i]
+		if hit.Label == "Dismiss dialog" && hit.Backdrop && !hit.ID.IsZero() && !hit.Offscreen {
+			return hit
+		}
+	}
+	t.Fatal("Dismiss dialog backdrop hit not found")
+	return gfx.Hit{}
+}
+
 // TestGitTrackingModalLockedWhileRunningAndClosableWhileLoading verifies that read-only loading
 // keeps the dialog closable while active Git writes lock modal dismissal (NoClose, Escape, scrim,
 // Close button, closeGitTracking, and re-open), preserve generation/state for completion and
@@ -447,6 +460,9 @@ func TestGitTrackingModalLockedWhileRunningAndClosableWhileLoading(t *testing.T)
 		applyLabel := i18n.Shared(lang, "desktop.gitTracking.apply")
 		closeLabel := i18n.Shared(lang, "desktop.gitTracking.close")
 		refreshLabel := i18n.Shared(lang, "desktop.gitTracking.refresh")
+		defaultPushLabel := i18n.Shared(lang, "desktop.gitTracking.defaultPush")
+		upstreamSelectLabel := i18n.Shared(lang, "desktop.gitTracking.upstreamSelect")
+		pushSectionLabel := i18n.Shared(lang, "desktop.gitTracking.pushSection")
 
 		h.app.post(func(a *App) { a.openGitTracking(p, surfacePalette, "") })
 		h.await("tracking loaded", func() bool { return s.open && !s.loading })
@@ -458,10 +474,13 @@ func TestGitTrackingModalLockedWhileRunningAndClosableWhileLoading(t *testing.T)
 			t.Fatal("Close button disabled while idle")
 		}
 
-		// Edit draft so Apply becomes enabled, then block inside GitSetPushDefault.
-		h.app.post(func(a *App) { s.draftPushDefault = "upstream" })
-		h.redraw()
+		// Edit draft through the UI Select so Apply becomes enabled, then block inside GitSetPushDefault.
+		h.clickNamed(defaultPushLabel)
+		h.clickNamed("upstream")
 		h.settleChain()
+		if s.draftPushDefault != "upstream" {
+			t.Fatalf("draftPushDefault after UI select = %q, want %q", s.draftPushDefault, "upstream")
+		}
 		if h.pageHit(applyLabel).Disabled {
 			t.Fatal("Apply button stayed disabled with modified draft")
 		}
@@ -478,9 +497,9 @@ func TestGitTrackingModalLockedWhileRunningAndClosableWhileLoading(t *testing.T)
 		if _, hasClose := h.findPageHit(dialogCloseLabel); hasClose {
 			t.Fatal("Close dialog button shown while applyGitTrackingDrafts is running")
 		}
-		for _, label := range []string{refreshLabel, applyLabel, closeLabel} {
+		for _, label := range []string{refreshLabel, applyLabel, closeLabel, defaultPushLabel, upstreamSelectLabel, pushSectionLabel} {
 			if !h.pageHit(label).Disabled {
-				t.Fatalf("%q button disabled = false while running, want true", label)
+				t.Fatalf("%q control disabled = false while running, want true", label)
 			}
 		}
 
@@ -490,9 +509,9 @@ func TestGitTrackingModalLockedWhileRunningAndClosableWhileLoading(t *testing.T)
 		if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
 			t.Fatalf("sending Escape while running: %v", err)
 		}
-		if dismissHit, ok := h.findPageHit("Dismiss dialog"); ok {
-			h.sendClick(gfx.Point{X: dismissHit.Bounds.X + 4, Y: dismissHit.Bounds.Y + 4})
-		}
+		dismissHit := findDismissBackdropHit(t, h)
+		scrimCorner := gfx.Point{X: dismissHit.Bounds.X + 4, Y: dismissHit.Bounds.Y + 4}
+		h.sendClick(scrimCorner)
 		h.app.post(func(a *App) {
 			a.closeGitTracking(p)
 			a.openGitTracking(p, surfacePalette, "")
@@ -507,7 +526,7 @@ func TestGitTrackingModalLockedWhileRunningAndClosableWhileLoading(t *testing.T)
 			t.Fatalf("concurrent GitSetPushDefault calls while running = %d, want 1", got)
 		}
 
-		// Release the write: completion reload must run (not be dropped by gen++) and recover Close.
+		// Release the write: completion reload must run (not be dropped by gen++) and recover controls.
 		k.setPushDefaultGate.Store(nil)
 		gate.Release()
 		h.await("apply completed and reloaded", func() bool {
@@ -520,14 +539,17 @@ func TestGitTrackingModalLockedWhileRunningAndClosableWhileLoading(t *testing.T)
 		if _, hasClose := h.findPageHit(dialogCloseLabel); !hasClose {
 			t.Fatal("Close dialog button did not reappear after apply finished")
 		}
-		closeHit := h.pageHit(closeLabel)
-		if closeHit.Disabled {
-			t.Fatal("Close button remained disabled after apply finished")
+		for _, label := range []string{refreshLabel, closeLabel, defaultPushLabel, upstreamSelectLabel, pushSectionLabel} {
+			if h.pageHit(label).Disabled {
+				t.Fatalf("%q control remained disabled after apply finished", label)
+			}
 		}
-		h.sendClick(center(closeHit.Bounds))
+		// Clicking the exact same scrim corner after recovery must dismiss the modal, confirming the
+		// earlier scrim click hit the backdrop outside the dialog surface.
+		h.sendClick(scrimCorner)
 		pumpBusyFrame(t, h)
 		if s.open {
-			t.Fatal("Close button failed to close dialog after apply finished")
+			t.Fatal("scrim click failed to close dialog after apply finished")
 		}
 	})
 
@@ -594,16 +616,21 @@ func TestGitTrackingModalLockedWhileRunningAndClosableWhileLoading(t *testing.T)
 		gate := newBlockingGate(t)
 		p := h.openCommit(root)
 		s := &p.tracking
-		closeLabel := i18n.Shared(h.app.language(), "desktop.gitTracking.close")
+		lang := h.app.language()
+		closeLabel := i18n.Shared(lang, "desktop.gitTracking.close")
+		refreshLabel := i18n.Shared(lang, "desktop.gitTracking.refresh")
+		defaultPushLabel := i18n.Shared(lang, "desktop.gitTracking.defaultPush")
+		upstreamSelectLabel := i18n.Shared(lang, "desktop.gitTracking.upstreamSelect")
+		pushSectionLabel := i18n.Shared(lang, "desktop.gitTracking.pushSection")
 
 		h.app.post(func(a *App) { a.openGitTracking(p, surfacePalette, "") })
 		h.await("tracking loaded", func() bool { return s.open && !s.loading })
 		h.settle()
 
+		// Trigger immediate upstream write through the real UI upstream Select control.
 		k.setUpstreamGate.Store(gate)
-		ref := core.GitReference{Kind: "remote", ShortName: "upstream/main", FullName: "refs/remotes/upstream/main"}
-		h.app.post(func(a *App) { a.setGitTrackingUpstream(p, "main", &ref) })
-		pumpBusyFrame(t, h)
+		h.clickNamed(upstreamSelectLabel)
+		h.sendClick(center(h.popupHit("upstream/main")))
 		gate.AwaitStarted(t, "GitSetUpstream")
 		pumpBusyFrame(t, h)
 		if !s.open || !s.running {
@@ -612,8 +639,10 @@ func TestGitTrackingModalLockedWhileRunningAndClosableWhileLoading(t *testing.T)
 		if _, hasClose := h.findPageHit(dialogCloseLabel); hasClose {
 			t.Fatal("Close dialog button shown while GitSetUpstream is running")
 		}
-		if !h.pageHit(closeLabel).Disabled {
-			t.Fatal("Close button enabled while GitSetUpstream is running")
+		for _, label := range []string{refreshLabel, closeLabel, defaultPushLabel, upstreamSelectLabel, pushSectionLabel} {
+			if !h.pageHit(label).Disabled {
+				t.Fatalf("%q control disabled = false while GitSetUpstream is running, want true", label)
+			}
 		}
 		if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
 			t.Fatalf("Escape while upstream write running: %v", err)
