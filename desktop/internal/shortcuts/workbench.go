@@ -2,7 +2,6 @@ package shortcuts
 
 import (
 	"context"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -29,16 +28,8 @@ const (
 	Stop               = "debug.stop"
 )
 
-// CorePlatform is the native build target in the Core keymap vocabulary.
-func CorePlatform() string {
-	if runtime.GOOS == "darwin" {
-		return "macos"
-	}
-	return runtime.GOOS
-}
-
 var workbenchKeymap = sync.OnceValue(func() core.WorkbenchKeymap {
-	value, err := core.NewClient().WorkbenchKeymap(context.Background(), CorePlatform(), core.KeymapDebugState{})
+	value, err := core.NewClient().WorkbenchKeymap(context.Background(), core.KeymapPlatform(), core.KeymapDebugState{})
 	if err != nil {
 		// The static catalog and its consumer are shipped as one pinned build.
 		panic("shortcuts: linked Core cannot supply workbench actions: " + err.Error())

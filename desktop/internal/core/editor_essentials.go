@@ -232,6 +232,7 @@ type KeymapSchemes struct {
 }
 
 type KeymapSchemeRequest struct {
+	Platform  string              `json:"platform"`
 	State     KeymapSchemes       `json:"state"`
 	Current   map[string][]string `json:"current,omitempty"`
 	Operation string              `json:"operation"`
@@ -241,11 +242,16 @@ type KeymapSchemeRequest struct {
 }
 
 type KeymapSchemeResult struct {
+	Fixed    bool                `json:"fixed"`
+	Defaults map[string][]string `json:"defaults"`
 	State    KeymapSchemes       `json:"state"`
 	Bindings map[string][]string `json:"bindings"`
 }
 
 func (c *Client) ReduceKeymapSchemes(ctx context.Context, input KeymapSchemeRequest) (KeymapSchemeResult, error) {
+	if input.Platform == "" {
+		input.Platform = KeymapPlatform()
+	}
 	var result KeymapSchemeResult
 	err := c.Execute(ctx, "keymap.schemes.reduce", input, &result)
 	return result, err

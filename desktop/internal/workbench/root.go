@@ -389,6 +389,8 @@ func (a *App) elementShortcut(element ui.Box, id string) bool {
 func (a *App) shortcutApplies(id string) bool {
 	focused := ui.Canvas().Focused()
 	switch id {
+	case shortcuts.StartOrContinue:
+		return a.project != nil && !a.project.standalone && a.focusedTerminal(focused) == nil
 	case shortcuts.InlineEdit:
 		return a.project != nil && !a.project.standalone && a.focusedDocument(focused) != nil
 	case shortcuts.GoToLine:
@@ -403,6 +405,11 @@ func (a *App) shortcutApplies(id string) bool {
 func (a *App) runShortcut(id string, view *editorview.View, term *terminal) {
 	p := a.project
 	switch id {
+	case shortcuts.StartOrContinue:
+		id = "debug.start"
+		if p != nil && p.debug.activeSession() != nil {
+			id = shortcuts.Continue
+		}
 	case shortcuts.CloseTab:
 		if p != nil && term != nil && p.terms.find(term.id) == term {
 			a.performed("command."+id, surfaceShortcut)

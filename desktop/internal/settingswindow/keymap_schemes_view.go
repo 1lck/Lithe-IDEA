@@ -17,10 +17,12 @@ import (
 const schemeSelectWidth = 150
 
 type schemeDraft struct {
-	ready, open   bool
-	operation, id string
-	name          ui.Field
-	failure       string
+	fixed             bool
+	defaults, changes shortcuts.Overrides
+	ready, open       bool
+	operation, id     string
+	name              ui.Field
+	failure           string
 }
 
 func (w *window) reportEssentialsFailure(operation string, err error) {
@@ -50,14 +52,25 @@ func (w *window) reduceScheme(request core.KeymapSchemeRequest) bool {
 		w.reportEssentialsFailure("keymap_schemes", err)
 		return false
 	}
-	w.sess.values.KeymapSchemes = result.State
-	w.sess.values.Keymap = shortcuts.Overrides(result.Bindings)
+	w.applyScheme(result)
 	w.scheme.failure = ""
 	w.keymap.recording, w.keymap.message = "", ""
 	if set := w.ctrl.opts.SetKeymapSchemes; set != nil && request.Operation != "" {
 		set(result)
 	}
 	return true
+}
+
+func (w *window) applyScheme(result core.KeymapSchemeResult) {
+	w.sess.values.KeymapSchemes = result.State
+	w.sess.values.Keymap = result.Bindings
+	w.scheme.fixed, w.scheme.defaults = result.Fixed, result.Defaults
+	for _, scheme := range result.State.Schemes {
+		if scheme.ID == result.State.Active {
+			w.scheme.changes = scheme.Bindings
+			break
+		}
+	}
 }
 
 func (w *window) updateKeymapScheme(bindings shortcuts.Overrides) bool {
@@ -116,10 +129,10 @@ func (w *window) keymapSchemeCard() {
 			if ui.Button(i18n.Shared(w.marketLanguage(), "desktop.keymapSchemes.saveAs")).Outline().Small().Clicked() {
 				begin("saveAs")
 			}
-			if ui.Button(i18n.Shared(w.marketLanguage(), "desktop.keymapSchemes.rename")).Outline().Small().Disabled(state.Active == "default").Clicked() {
+			if ui.Button(i18n.Shared(w.marketLanguage(), "desktop.keymapSchemes.rename")).Outline().Small().Disabled(s.fixed).Clicked() {
 				begin("rename")
 			}
-			if ui.Button(i18n.Shared(w.marketLanguage(), "desktop.keymapSchemes.delete")).Outline().Small().Disabled(state.Active == "default").Clicked() {
+			if ui.Button(i18n.Shared(w.marketLanguage(), "desktop.keymapSchemes.delete")).Outline().Small().Disabled(s.fixed).Clicked() {
 				begin("delete")
 			}
 		})

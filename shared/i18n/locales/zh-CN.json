@@ -11440,7 +11440,7 @@
     "desktop.keymapSchemes.renameTitle": "重命名快捷键方案",
     "desktop.keymapSchemes.invalidName": "请输入 1–64 个字符的方案名称。",
     "desktop.keymapSchemes.duplicateName": "此方案名称已存在。",
-    "desktop.keymapSchemes.limit": "最多可保存 16 套快捷键方案。",
+    "desktop.keymapSchemes.limit": "最多可保存 15 套自定义快捷键方案。",
     "desktop.keymapSchemes.failed": "无法更新快捷键方案，原方案仍然保留。",
     "desktop.editorFind.count": "{current}/{total}",
     "desktop.editorFind.replaced": "已替换 {count} 处。",

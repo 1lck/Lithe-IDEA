@@ -496,7 +496,7 @@ func (a *App) pluginSemanticsTrigger(event gfx.KeyEvent, p *project, d *document
 	}
 	id := a.settings.Keymap.WorkbenchAction(chord)
 	if id == "" {
-		return gfx.EventResult{}, false
+		return a.editorFunctionKeyShortcut(event, chord, p, d.caretView())
 	}
 	if shortcuts.IsDebugControl(id) {
 		if !slices.Contains(a.debugShortcutActions(p), id) {
@@ -506,6 +506,24 @@ func (a *App) pluginSemanticsTrigger(event gfx.KeyEvent, p *project, d *document
 		return gfx.EventResult{Handled: true, Repaint: true}, true
 	}
 	a.runEditorSemanticShortcut(id, p, d)
+	return gfx.EventResult{Handled: true, Repaint: true}, true
+}
+
+// editorFunctionKeyShortcut routes plain and Shift function keys bound to Run
+// actions or Find Action while a text editor or diff editor holds focus, because
+// Viva delivers those chords to the focused text control before window shortcuts.
+func (a *App) editorFunctionKeyShortcut(event gfx.KeyEvent, chord keymap.Chord, p *project, view *editorview.View) (gfx.EventResult, bool) {
+	if p == nil || event.Key < gfx.KeyF1 || event.Key > gfx.KeyF12 {
+		return gfx.EventResult{}, false
+	}
+	action, found := a.settings.Keymap.Owner(chord, "")
+	if !found || (action.Group != shortcuts.GroupRun && action.ID != shortcuts.FindAction) {
+		return gfx.EventResult{}, false
+	}
+	if action.Group == shortcuts.GroupRun && p.standalone {
+		return gfx.EventResult{}, false
+	}
+	a.runShortcut(action.ID, view, nil)
 	return gfx.EventResult{Handled: true, Repaint: true}, true
 }
 

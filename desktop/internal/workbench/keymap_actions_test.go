@@ -2,11 +2,18 @@ package workbench
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/keymapimport"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
 )
@@ -156,5 +163,235 @@ func TestImportedDebugShortcutsExecuteAndRespectSessionState(t *testing.T) {
 	awaitDocumentState(t, h, func() bool { return p.debug.activeSession() == nil })
 	for _, id := range []string{shortcuts.StepOver, shortcuts.StepInto, shortcuts.StepOut, shortcuts.Continue, shortcuts.Pause, shortcuts.Stop} {
 		assertEnabled(id, false)
+	}
+}
+
+func TestVSCodeF5ResumesPausedDebugSession(t *testing.T) {
+	h := debugHarness(t)
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "debug.marker"), []byte("debug\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "tests"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "tests", "debug_source.go"), []byte("package tests\n\nfunc main() {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := openDebugPanel(t, h, root)
+	result, err := core.NewClient().ReduceKeymapSchemes(t.Context(), core.KeymapSchemeRequest{Operation: "select", ID: "builtin:vscode"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result.Bindings[shortcuts.StartOrContinue]; len(got) != 1 || got[0] != "f5" {
+		t.Fatalf("start/continue binding: %v", result.Bindings)
+	}
+	h.app.settings.KeymapSchemes = result.State
+	h.app.settings.Keymap = result.Bindings
+	h.app.invalidator.Invalidate()
+	h.settle()
+
+	// Focused terminal keeps F5 instead of starting a debug session.
+	if !h.app.chrome.isOpen(catalogIndex[itemTerminal]) {
+		h.app.reduceChrome(core.SetChromeOpen(itemTerminal, true))
+		h.settle()
+	}
+	awaitDocumentState(t, h, func() bool { return len(p.terms.list) > 0 })
+	term := p.terms.list[0]
+	h.app.focusTerminal(term.id)
+	h.settle()
+	awaitDocumentState(t, h, func() bool { return term.view.Owns(h.driver.Snapshot().Focused) })
+	if err := h.driver.Key(gfx.KeyF5, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if p.debug.activeSession() != nil || p.debug.preparing {
+		t.Fatalf("F5 in focused terminal started debug: active=%v preparing=%v", p.debug.activeSession() != nil, p.debug.preparing)
+	}
+
+	// Focused editor starts debug on F5 when no session is active.
+	_, d := openSyncDocument(t, h, root, filepath.Join("tests", "debug_source.go"))
+	h.app.focusDocument(d.id)
+	h.settle()
+	if h.app.focusedDocument(h.driver.Snapshot().Focused) != d.view {
+		t.Fatal("editor did not receive focus")
+	}
+	if err := h.driver.Key(gfx.KeyF5, 0); err != nil {
+		t.Fatal(err)
+	}
+	awaitStateWithin(t, h, 30*time.Second, "F5 starts debug and pauses", func() bool {
+		if p.debug.failure != "" {
+			t.Fatalf("debug start failed: %s", p.debug.failure)
+		}
+		return p.debug.state == "paused" && p.debug.activeSession() != nil
+	})
+
+	// Focused terminal also blocks F5 from resuming a paused session.
+	h.app.reduceChrome(core.SetChromeOpen(itemTerminal, true))
+	h.settle()
+	h.app.focusTerminal(term.id)
+	h.settle()
+	if !term.view.Owns(h.driver.Snapshot().Focused) {
+		t.Fatalf("terminal did not regain focus: open=%v hit=%v focused=%v", h.app.chrome.isOpen(catalogIndex[itemTerminal]), term.hit, h.driver.Snapshot().Focused)
+	}
+	if err := h.driver.Key(gfx.KeyF5, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if p.debug.state != "paused" {
+		t.Fatalf("F5 in focused terminal resumed debug: state=%s", p.debug.state)
+	}
+
+	// Focused editor resumes on F5 when paused, and ignores F5 while running.
+	h.app.focusDocument(d.id)
+	h.settle()
+	if err := h.driver.Key(gfx.KeyF5, 0); err != nil {
+		t.Fatal(err)
+	}
+	awaitDocumentState(t, h, func() bool { return p.debug.state == "running" })
+	if err := h.driver.Key(gfx.KeyF5, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if p.debug.state != "running" || p.debug.failure != "" {
+		t.Fatalf("F5 while running affected session: state=%s failure=%q", p.debug.state, p.debug.failure)
+	}
+}
+
+func TestVSCodeAndIDEAF1Dispatch(t *testing.T) {
+	f := newSemanticFixture(t)
+	f.d.view.GoToNavigation(0, 1, false)
+	f.h.app.focusDocument(f.d.id)
+	f.h.settle()
+
+	vscode, err := core.NewClient().ReduceKeymapSchemes(t.Context(), core.KeymapSchemeRequest{Operation: "select", ID: "builtin:vscode"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.h.app.settings.KeymapSchemes = vscode.State
+	f.h.app.settings.Keymap = vscode.Bindings
+	f.h.app.invalidator.Invalidate()
+	f.h.settle()
+
+	if err := f.h.driver.Key(gfx.KeyF1, 0); err != nil {
+		t.Fatal(err)
+	}
+	f.h.settle()
+	if !f.h.app.everywhereView.open || f.h.app.everywhereView.scope != everywhereScopeActions {
+		t.Fatalf("VS Code F1 did not open Find Action: open=%v scope=%v", f.h.app.everywhereView.open, f.h.app.everywhereView.scope)
+	}
+	if got := f.kernel.requestCount(); got != 0 {
+		t.Fatalf("VS Code F1 requested %d semantic ops, want 0", got)
+	}
+	if err := f.h.driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	f.h.settle()
+
+	idea, err := core.NewClient().ReduceKeymapSchemes(t.Context(), core.KeymapSchemeRequest{Operation: "select", ID: "builtin:idea"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.h.app.settings.KeymapSchemes = idea.State
+	f.h.app.settings.Keymap = idea.Bindings
+	f.h.app.invalidator.Invalidate()
+	f.h.settle()
+	f.h.app.focusDocument(f.d.id)
+	f.h.settle()
+
+	if runtime.GOOS == "darwin" {
+		if err := f.h.driver.Key(gfx.KeyF1, 0); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		if _, err := f.h.driver.ShortcutChord(gfx.ModifierControl, 'q'); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.h.settle()
+	if f.h.app.everywhereView.open {
+		t.Fatal("IDEA Quick Documentation chord opened Find Action")
+	}
+	f.waitForRequests(t, 1)
+	if got := f.kernel.request(0).Operation; got != pluginSemanticHover {
+		t.Fatalf("IDEA Quick Documentation requested %s, want %s", got, pluginSemanticHover)
+	}
+}
+
+func TestPersistedBuiltinVSCodeRestoresOnReload(t *testing.T) {
+	h, _, _ := essentialsDocument(t, "hello\n")
+	client := core.NewClient()
+	selected, err := client.ReduceKeymapSchemes(t.Context(), core.KeymapSchemeRequest{
+		State:     h.app.settings.KeymapSchemes,
+		Current:   h.app.settings.Keymap,
+		Operation: "select",
+		ID:        "builtin:vscode",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.app.settings.KeymapSchemes = selected.State
+	h.app.settings.Keymap = shortcuts.Normalize(shortcuts.Overrides(selected.Bindings))
+	h.app.saveSettings()
+	h.await("saved builtin:vscode scheme", func() bool {
+		var saved settings
+		found, err := h.store.Load(settingsFile, &saved)
+		return err == nil && found && saved.KeymapSchemes.Active == "builtin:vscode"
+	})
+
+	reloaded := newHarnessWithOptions(t, Options{Kernel: &testKernel{Client: client}, Store: h.store, Languages: []string{"en-US"}})
+	if got := reloaded.app.settings.KeymapSchemes.Active; got != "builtin:vscode" {
+		t.Fatalf("reloaded active scheme = %q, want builtin:vscode", got)
+	}
+	if !reflect.DeepEqual(reloaded.app.settings.Keymap[shortcuts.StartOrContinue], []string{"f5"}) {
+		t.Fatalf("reloaded StartOrContinue = %v, want [f5]", reloaded.app.settings.Keymap[shortcuts.StartOrContinue])
+	}
+	if !reflect.DeepEqual(reloaded.app.settings.Keymap[shortcuts.Rename], []string{"f2"}) {
+		t.Fatalf("reloaded Rename = %v, want [f2]", reloaded.app.settings.Keymap[shortcuts.Rename])
+	}
+}
+
+func TestStandaloneAndDiffFunctionKeyRouting(t *testing.T) {
+	vscode, err := core.NewClient().ReduceKeymapSchemes(t.Context(), core.KeymapSchemeRequest{Operation: "select", ID: "builtin:vscode"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Standalone editor does not swallow VS Code F5 (Run group).
+	root := t.TempDir()
+	path := filepath.Join(root, "alone.go")
+	if err := os.WriteFile(path, []byte("package main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prefs := store.At(t.TempDir())
+	if err := prefs.Save(settingsFile, map[string]string{"theme": "dark"}); err != nil {
+		t.Fatal(err)
+	}
+	opts := DesktopOptions(core.NewClient(), prefs, "test")
+	opts.Languages = []string{"en-US"}
+	opts.OpenFile = path
+	opts.PluginRoot = filepath.Join(root, "unread-plugins")
+	h := newHarnessWithOptions(t, opts)
+	h.app.openStandaloneFile(path)
+	h.await("standalone file", func() bool { return h.app.project != nil && h.app.project.docs.byPath(path) != nil })
+	h.settle()
+	h.app.settings.KeymapSchemes = vscode.State
+	h.app.settings.Keymap = vscode.Bindings
+	d := h.app.project.docs.byPath(path)
+	if res, handled := h.app.pluginSemanticsTrigger(gfx.KeyEvent{Key: gfx.KeyF5, Target: d.hit}, h.app.project, d); res.Handled || handled {
+		t.Fatalf("standalone editor swallowed F5: res=%+v handled=%v", res, handled)
+	}
+
+	// Diff editor routes VS Code F1 to Find Action.
+	h2, p2, d2 := essentialsDocument(t, "line\n")
+	h2.app.settings.KeymapSchemes = vscode.State
+	h2.app.settings.Keymap = vscode.Bindings
+	diffEd := &diffEditor{view: d2.view}
+	tab := &diffTab{after: diffEd}
+	if res, handled := h2.app.diffNavigationShortcut(p2, tab, diffEd, false, gfx.KeyEvent{Key: gfx.KeyF1}); !res.Handled || !handled {
+		t.Fatalf("diff editor did not handle VS Code F1: res=%+v handled=%v", res, handled)
+	}
+	if !h2.app.everywhereView.open || h2.app.everywhereView.scope != everywhereScopeActions {
+		t.Fatalf("diff editor F1 did not open Find Action: open=%v scope=%v", h2.app.everywhereView.open, h2.app.everywhereView.scope)
 	}
 }
