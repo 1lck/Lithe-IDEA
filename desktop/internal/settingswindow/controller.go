@@ -138,7 +138,9 @@ type Values struct {
 	GitExecutable string
 	// HideProjectColors leaves the open project's color out of the workbench's chrome,
 	// which shows it by default.
-	HideProjectColors  bool
+	HideProjectColors bool
+	// HideToolStripes hides both tool window bars beside the editor; they show by default.
+	HideToolStripes    bool
 	TreeNameLimit      int
 	TreeNameDurationMS *int
 	// ProjectOpenDestination is where a project opened while another is open goes:
@@ -614,7 +616,10 @@ type Options struct {
 	OpenURL func(string)
 	// SetHideProjectColors hands a change of Values.HideProjectColors to the settings
 	// owner, like SetHideGitGutter.
-	SetHideProjectColors  func(bool)
+	SetHideProjectColors func(bool)
+	// SetHideToolStripes hands a change of Values.HideToolStripes to the settings owner,
+	// like SetHideGitGutter.
+	SetHideToolStripes    func(bool)
 	SetTreeNameLimit      func(int)
 	SetTreeNameDurationMS func(int)
 	// WorkbenchBackground reads the workbench's background image for the Appearance card, in

@@ -81,6 +81,28 @@ func TestGeneralAppearanceAppliesBeforeCloseAndRestore(t *testing.T) {
 	}
 }
 
+func TestGeneralToolStripesSwitchAppliesAndRestores(t *testing.T) {
+	var hides []bool
+	w := newWindow(NewController(Options{
+		SetHideToolStripes: func(hide bool) { hides = append(hides, hide) },
+	}), Values{Language: i18n.English.Code()})
+	d := openWindow(t, w)
+	label := i18n.Shared(i18n.English, "desktop.settings.toolStripes")
+	d.click(label)
+	if !slices.Equal(hides, []bool{true}) {
+		t.Fatalf("hiding the tool stripes sent %v, want [true]", hides)
+	}
+	d.click(label)
+	if !slices.Equal(hides, []bool{true, false}) {
+		t.Fatalf("showing the tool stripes sent %v, want [true false]", hides)
+	}
+	d.click(label)
+	d.click(i18n.For(i18n.English).Settings.RestoreDefaults)
+	if !slices.Equal(hides, []bool{true, false, true, false}) {
+		t.Fatalf("restoring the default sent %v, want [true false true false]", hides)
+	}
+}
+
 func TestGeneralRestoreClearsUnknownStoredValues(t *testing.T) {
 	var themes, languages []string
 	w := newWindow(NewController(Options{

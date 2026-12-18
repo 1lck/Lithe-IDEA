@@ -11108,6 +11108,8 @@
     "desktop.keymap.fullscreenFailed": "Could not change full screen: {reason}",
     "desktop.settings.projectColors": "Differentiate projects with color",
     "desktop.settings.projectColorsHelp": "Tints the title bar and the space around the panels with the project's color, the same color as its badge.",
+    "desktop.settings.toolStripes": "Show left and right tool window bars",
+    "desktop.settings.toolStripesHelp": "Shows or hides the tool window bars on both sides of the workbench. When they are hidden, tool windows can still be opened from shortcuts and the command menu.",
     "desktop.settings.network.proxy": "Proxy",
     "desktop.settings.network.proxyHelp": "How Lithe's own requests (marketplace, downloads, AI providers, registries) reach the internet. Terminals and run processes keep their own environment.",
     "desktop.settings.network.mode": "Connection",

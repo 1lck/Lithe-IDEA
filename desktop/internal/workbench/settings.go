@@ -339,6 +339,9 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 				}
 			})
 		},
+		SetHideToolStripes: func(hide bool) {
+			a.post(func(a *App) { a.setHideToolStripes(hide) })
+		},
 		// The image is the window's and its snapshot is read under its lock, so the settings
 		// window reads it from its own thread; the changes run on the workbench's.
 		WorkbenchBackground:       a.backgroundSnapshot,
@@ -635,7 +638,8 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 			TreeNameLimit:      a.settings.TreeNameLimit,
 			TreeNameDurationMS: a.settings.TreeNameDurationMS,
 			HideProjectColors:  a.settings.HideProjectColors, ProjectOpenDestination: a.settings.ProjectOpenDestination,
-			HideGitGutter: a.settings.HideGitGutter, InlineGitBlame: a.settings.InlineGitBlame,
+			HideToolStripes: a.settings.HideToolStripes,
+			HideGitGutter:   a.settings.HideGitGutter, InlineGitBlame: a.settings.InlineGitBlame,
 			HideChangeLists: a.settings.HideChangeLists, HideParentReferences: a.settings.HideParentReferences,
 			GitLogLimit: a.gitLogLimit(), GitLogMergedLimit: a.gitLogMergedLimit(),
 			GitAutoFetch: a.settings.GitAutoFetch, GitAutoFetchInterval: a.settings.GitAutoFetchInterval,

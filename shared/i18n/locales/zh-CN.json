@@ -11108,6 +11108,8 @@
     "desktop.keymap.fullscreenFailed": "无法切换全屏：{reason}",
     "desktop.settings.projectColors": "用颜色区分项目",
     "desktop.settings.projectColorsHelp": "用项目颜色为标题栏和面板之间的区域着色，与项目头像颜色一致。",
+    "desktop.settings.toolStripes": "显示左右工具窗口栏",
+    "desktop.settings.toolStripesHelp": "显示或隐藏工作台左右两侧的工具窗口栏。隐藏后仍可通过快捷键和命令菜单打开工具窗口。",
     "desktop.settings.network.proxy": "代理",
     "desktop.settings.network.proxyHelp": "Lithe 自身的请求（插件市场、下载、AI 供应商、注册表）如何访问网络。终端和运行进程保持各自的环境。",
     "desktop.settings.network.mode": "连接方式",
