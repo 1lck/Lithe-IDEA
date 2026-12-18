@@ -21,7 +21,7 @@ CI 构建缓存、架构并行、测试产物和 artifact 保留策略见
 
 - [分类器](../scripts/ci/desktop-ci/detect-release-only.mjs) 比较事件中的两个提交。新增 `docs/releases/v<版本>.md` 时，范围分类还要检查说明格式和目标提交内的 `desktop/viva.toml` 应用版本。只改历史说明时保留旧版本。手动运行始终选择完整检查。[汇总脚本](../scripts/ci/desktop-ci/verify-ci-gate.mjs) 判定选中的作业是否成功。Draft、Ready 和纯发版允许跳过的任务见[合入核对表](../CONTRIBUTING.md#维护者在合入前核对)。缺失、失败、取消和意外跳过均不能视为通过。
 - Draft 的汇总任务名为 `Desktop CI draft`，转 Ready 后的运行才会上报 PR 要求的 `Desktop CI gate`。两轮检查可能使用同一 head。转 Ready 会取消仍在执行的 Draft。已取消的 Draft 不再启动汇总，其他 Draft 失败仍正常报告。Ready 和主线仍会汇总失败及取消情况。打开本轮运行的摘要，核对目标提交（Base）、分支提交（Head）、实际测试的提交（Tested）和各任务结果。PR 的 Tested 是 GitHub 生成的试合并提交。主线推送的 Tested 就是推送后的提交。
-- 普通 Ready、主线和手动运行会在分配原生 runner 前等待进行中的 Desktop Release。每个 PR 的新运行会取消旧运行，`main` 的新 push 也会取消旧运行。手动运行独立。关闭 PR 后另有[取消清理](../.github/workflows/cancel-closed-pr-runs.yml)。
+- Linux 测试与远端服务作业在范围分类、版本固定与格式脚本作业通过后再启动；普通 Ready、主线和手动运行的 macOS / Windows 作业在 `linux-test` 通过并等待进行中的 Desktop Release 结束后再分配原生 runner，避免在格式/单测失败或主线快速连续合入时浪费原生机时。每个 PR 的新运行会取消旧运行，`main` 的新 push 也会取消旧运行。手动运行独立。关闭 PR 后另有[取消清理](../.github/workflows/cancel-closed-pr-runs.yml)。
 - Linux 的格式与脚本作业覆盖 gofmt、ShellCheck、本地化、笔记、矩阵、安装目录和脚本测试。[文档检查](../scripts/ci/desktop-ci/verify-guides.test.mjs)核对 Agent 入口能否找到各 Skill，以及 Skill 和现行开发指南里的相对链接目标是否存在。合入工具在这里运行离线回归测试，核对任务名称和远端测试架构，不向 GitHub 发起评审或合入操作。
 - 格式与脚本作业还运行[测试稳定性检查](../.agents/skills/write-stable-tests/SKILL.md)。PR 用目标提交与试合并提交作比较，推送到 `main` 时比较推送前后两个提交。只拦截新引入的阻塞用法，没有适用测试时输出 `N/A`。手动运行缺少基线，仍执行检查器的自测。
 - [远端服务](../.github/workflows/desktop-remote-server.yml) 由 CI、Release 和 AutoBuild 调用。先在同一台 runner 构建 Linux musl 的 amd64 与 arm64 文件，核验静态链接、ELF 架构、清单与 SHA-256，上传 `remote-server-linux-musl`。再由两种架构的原生 runner 下载、核验并运行各自的冒烟测试。
@@ -29,8 +29,8 @@ CI 构建缓存、架构并行、测试产物和 artifact 保留策略见
 
 ### 本地复现与产物
 
-- 三个平台都运行 [check.sh](../scripts/desktop/check.sh)，本地对应 `make check`。先检查 gofmt，带与不带 `dev` 标签各做一次 vet。`DEV_TESTED` 中的 UI 包只在 `dev` 下测试以启用 Viva 属性检查，`buildinfo` 两次都测，其余包按默认标签测。三个平台都按顶层测试名将 `workbench` 分为 A–C、D–G、H–P 和其余四组，每组保留 Go 默认的 10 分钟时限。具体包清单和分组以脚本为准。
-- macOS 的 Desktop CI 任务设置 `GOMEMLIMIT=5600MiB`，只对 `workbench` 包关闭编译器内联，覆盖普通测试和无头测试。软限制对每个 Go 进程单独生效，实际峰值可能更高。任务最长 120 分钟，包含 Core 构建、`dev` 和 `vivahead lithevisual` 两次编译及各组测试。用 [macOS 任务](../.github/workflows/desktop-ci.yml)中的 `GOFLAGS`、`GOMEMLIMIT` 和 `LITHE_DESKTOP_CORE_PROFILE=release` 运行 `/usr/bin/time -l make check` 可在本地对照。检查步骤每分钟记录占用内存最多的进程和交换情况，截图步骤单独记录首次编译与测试的总耗时和峰值。
+- 三个平台都运行 [check.sh](../scripts/desktop/check.sh)，本地对应 `make check`。先检查 gofmt，再按包分组执行 vet 与测试：`DEV_TESTED` 中的 UI 包和 `./cmd/lithe` 只在 `-tags dev` 下 vet 和测试以启用 Viva 属性检查并避免无标签重复编译 `workbench`，`buildinfo` 在无标签与 `dev` 下各校验一次，其余包按默认标签检查。三个平台都通过 `go test -c -tags dev` 一次性编译链接 `workbench` 测试二进制，再通过 `desktop-go.sh --exec` 按顶层测试名分 A–C、D–G、H–P 和其余四组运行，每组保留 Go 默认的 10 分钟时限。具体包清单和分组以脚本为准。
+- macOS 的 Desktop CI 任务设置 `GOMEMLIMIT=5600MiB`，只对 `workbench` 包关闭编译器内联。软限制对每个 Go 进程单独生效，实际峰值可能更高。任务最长 120 分钟，包含 Core 构建、`dev` 单次 `workbench` 编译及各组测试；纯软渲染的 `workbench` 无头截图（`TestVisualDiagnosticUnderline` 与 `TestVisualUpdateDialog`）归口到 `linux-test` 复用预编译无头测试二进制，macOS 与 Windows 仅保留 `./internal/settingswindow` 的原生设置无头截图，避免再次全量编译 `workbench`。用 [macOS 任务](../.github/workflows/desktop-ci.yml)中的 `GOFLAGS`、`GOMEMLIMIT` 和 `LITHE_DESKTOP_CORE_PROFILE=release` 运行 `/usr/bin/time -l make check` 可在本地对照。检查步骤每分钟记录占用内存最多的进程和交换情况，截图步骤单独记录编译与测试的总耗时和峰值。
 - macOS 和 Windows 的作业还用各自的计时入口运行测试夹具，核对 `-tags=dev`、用例筛选、时间上限和退出码。报告名为 `timing-wrapper.junit.xml`，只证明计时工具本身的行为。工作台测试结果仍须查看 `Vet and test` 步骤。
 - 三个平台的 `core-cache-<系统>-<架构>` artifact 来自 `.artifacts/test-stability/`，可包括缓存测试的 JUnit 和已执行场景的计时报告。截图在各场景的独立 artifact 中。先确认实际执行了哪些步骤，再解释缺失报告。
 - Linux 测试作业也运行 `TestVisualLSPActions`，覆盖中英文与明暗主题的代码操作、签名帮助和内联提示失败重试。全量测试失败时仍采集截图。结果作为 `lsp-editor-visual-<系统>-<架构>` artifact 保留 14 天。
