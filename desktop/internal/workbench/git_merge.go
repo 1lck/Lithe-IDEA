@@ -869,6 +869,9 @@ func (a *App) applyGitMergeToDocument(d *document, s *gitConflictSelection) bool
 // applyAndSaveGitMerge writes the clean marker-free centre buffer into the working document d
 // as one undoable edit and saves d to disk.
 func (a *App) applyAndSaveGitMerge(p *project, d *document, s *gitConflictSelection) {
+	if p == nil || d == nil || s == nil || p.gitHistory.conflicts.dialogBusy(p) {
+		return
+	}
 	if !a.applyGitMergeToDocument(d, s) {
 		return
 	}

@@ -218,6 +218,7 @@ func blameDate(line core.GitBlameLine) string {
 type untrackedState struct {
 	open    bool
 	loading bool
+	staging bool
 	gen     int
 	trail   []string
 	err     string
@@ -225,18 +226,35 @@ type untrackedState struct {
 	list    ui.ListState
 }
 
+func (u *untrackedState) busy() bool {
+	return u.loading || u.staging
+}
+
 // openUntracked lists the one level of the summarized directory directory ("dir/").
 func (a *App) openUntracked(p *project, directory string) {
 	u := &p.review.untracked
+	if u.staging {
+		return
+	}
 	*u = untrackedState{open: true, gen: u.gen + 1, trail: []string{directory}, list: u.list}
 	a.loadUntracked(p)
+}
+
+// closeUntracked closes the listing unless a file is currently being staged.
+func (a *App) closeUntracked(p *project) {
+	u := &p.review.untracked
+	if u.staging {
+		return
+	}
+	u.open = false
+	u.gen++
 }
 
 // loadUntracked reads the directory the dialog stands in.
 func (a *App) loadUntracked(p *project) {
 	kernel, ok := a.reviewKernel()
 	u := &p.review.untracked
-	if !ok || len(u.trail) == 0 {
+	if !ok || !u.open || u.staging || len(u.trail) == 0 {
 		return
 	}
 	u.loading, u.gen = true, u.gen+1
@@ -262,35 +280,44 @@ func (a *App) loadUntracked(p *project) {
 // enterUntracked descends into a subdirectory summary, and leaveUntracked goes back up.
 func (a *App) enterUntracked(p *project, directory string) {
 	u := &p.review.untracked
+	if !u.open || u.busy() {
+		return
+	}
 	u.trail = append(u.trail, directory)
 	a.loadUntracked(p)
 }
 
 func (a *App) leaveUntracked(p *project) {
 	u := &p.review.untracked
-	if len(u.trail) > 1 {
-		u.trail = u.trail[:len(u.trail)-1]
-		a.loadUntracked(p)
+	if !u.open || u.busy() || len(u.trail) <= 1 {
+		return
 	}
+	u.trail = u.trail[:len(u.trail)-1]
+	a.loadUntracked(p)
 }
 
 // stageUntracked stages one path of the listing and reads the project's status again.
 func (a *App) stageUntracked(p *project, change core.GitChange) {
 	kernel, ok := a.reviewKernel()
-	if !ok {
+	u := &p.review.untracked
+	if !ok || !u.open || u.busy() {
 		return
 	}
 	root := p.git.repositoryRoot(p.root)
+	u.staging = true
+	gen := u.gen
 	a.performed("git.stage", surfaceButton)
 	a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
 		err := kernel.GitStage(ctx, root, change.StagingPaths())
 		return func(a *App) {
+			u := &p.review.untracked
+			u.staging = false
 			a.reloadGit(p)
 			if err != nil {
 				a.reviewFailed("git_stage", err)
 				return
 			}
-			if u := &p.review.untracked; u.open {
+			if u.open && u.gen == gen {
 				a.loadUntracked(p)
 			}
 		}

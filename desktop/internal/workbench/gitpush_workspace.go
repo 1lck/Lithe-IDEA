@@ -142,6 +142,9 @@ func (a *App) loadWorkspacePush(p *project) {
 		return
 	}
 	s := &p.review.workspacePush
+	if !s.open || s.busy {
+		return
+	}
 	s.loading, s.err, s.gen = true, "", s.gen+1
 	gen, bindings, tags := s.gen, s.bindings, s.pushTags()
 	targets := make(map[string]core.PushTargetChoice, len(s.targets))
@@ -296,7 +299,7 @@ func (a *App) openWorkspacePushFile(p *project, path string) {
 // again with it.
 func (a *App) chooseWorkspacePushTarget(p *project, id string, target core.PushTargetChoice) {
 	s := &p.review.workspacePush
-	if s.busy {
+	if s.busy || s.loading {
 		return
 	}
 	s.targets[id] = target
@@ -421,7 +424,7 @@ func (s *workspacePushState) reopener(p *project) func(a *App, outcomes map[stri
 // dialog reopens on the repositories the run left unpushed.
 func (a *App) updateWorkspaceRejectedPush(p *project, id string) {
 	s := &p.review.workspacePush
-	if s.busy || p.log.sync.busy || !s.outcomes[id].updatable {
+	if s.busy || s.loading || p.log.sync.busy || !s.outcomes[id].updatable {
 		return
 	}
 	i := slices.IndexFunc(s.repos, func(repo core.WorkspacePushRepository) bool { return repo.ID == id })
