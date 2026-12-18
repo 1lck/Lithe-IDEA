@@ -19,6 +19,36 @@ func (s *Service) StartupLeftovers() []processledger.Record {
 	return slices.Clone(s.startupLeftovers)
 }
 
+// StartupLeftoversError returns any failure encountered while reading startup leftovers during Open.
+func (s *Service) StartupLeftoversError() error {
+	if s == nil {
+		return nil
+	}
+	s.leftoversMu.Lock()
+	defer s.leftoversMu.Unlock()
+	return s.startupLeftoversErr
+}
+
+func (s *Service) recordLedgerFailed(ctx context.Context, err error) {
+	if s == nil || err == nil || s.LedgerFailed == nil {
+		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	s.LedgerFailed(ctx, err)
+}
+
+func (s *Service) recordRunCleanupFailed(ctx context.Context, err error) {
+	if s == nil || err == nil || s.RunCleanupFailed == nil {
+		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	s.RunCleanupFailed(ctx, err)
+}
+
 // SettleStartupLeftovers applies a decision about some of the pending leftovers: they are
 // forgotten and, when end is true, ended, each given grace to stop before it is killed. They leave
 // the pending list; the rest stay pending.

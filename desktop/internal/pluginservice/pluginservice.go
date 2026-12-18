@@ -84,9 +84,11 @@ type Service struct {
 	// ledger records the run processes this app started, so the next start can end leftovers.
 	ledger *processledger.Ledger
 	// startupLeftovers are the processes an earlier run left behind that are not settled yet.
-	// leftoversMu guards it, since settling runs off the window thread.
-	leftoversMu      sync.Mutex
-	startupLeftovers []processledger.Record
+	// startupLeftoversErr keeps any failure reading leftovers during Open until the caller logs it.
+	// leftoversMu guards both, since settling runs off the window thread.
+	leftoversMu         sync.Mutex
+	startupLeftovers    []processledger.Record
+	startupLeftoversErr error
 	// Root is the directory installed packages live in.
 	Root           string
 	normalizedRoot string
@@ -156,6 +158,12 @@ type Service struct {
 	// contribution the host ran. A nil RecordFailed drops the error: the result is diagnostics,
 	// and the attempt it describes already went its own way.
 	RecordFailed func(ctx context.Context, err error)
+	// LedgerFailed reports a failure reading, recording or forgetting process-ledger entries.
+	// Production always wires the owning log boundary before starting runs.
+	LedgerFailed func(ctx context.Context, err error)
+	// RunCleanupFailed reports a failure removing a run's temporary directory.
+	// Production always wires the owning log boundary before starting runs.
+	RunCleanupFailed func(ctx context.Context, err error)
 	// kernel reads what only Core can validate, such as a plugin's grammar.
 	kernel      Kernel
 	preferences *store.Store
@@ -219,26 +227,28 @@ func open(kernel Kernel, preferences *store.Store, root string, first bool) (*Se
 	// Until then they stay recorded, so a start that ends before the sweep finds them again.
 	ledger := processledger.Open(preferences.Dir())
 	var leftovers []processledger.Record
+	var leftoversErr error
 	if first {
-		leftovers, _ = ledger.Leftovers()
+		leftovers, leftoversErr = ledger.Leftovers()
 	}
 	service := &Service{
-		startupLeftovers:  leftovers,
-		Root:              root,
-		normalizedRoot:    NormalizeRoot(root),
-		Manager:           pluginmanager.New(kernel, root, approvals, state),
-		Installer:         plugininstall.New(kernel, NewReviewer(kernel), approvals, pluginhost.Declared()),
-		Backend:           pluginbackend.New(kernel, hostServices),
-		Commands:          &pluginhost.CommandStore{State: filepath.Join(root, pluginpkg.StateDirectory)},
-		Settings:          pluginsettings.New(kernel, preferences.Dir()),
-		HostServices:      hostServices,
-		Credentials:       credentials.Default(),
-		kernel:            kernel,
-		preferences:       preferences,
-		resources:         newHostResources(),
-		ledger:            ledger,
-		messages:          newMessageLimiter(),
-		RuntimeDownloader: marketplace.NewArchiveDownloader(nil),
+		startupLeftovers:    leftovers,
+		startupLeftoversErr: leftoversErr,
+		Root:                root,
+		normalizedRoot:      NormalizeRoot(root),
+		Manager:             pluginmanager.New(kernel, root, approvals, state),
+		Installer:           plugininstall.New(kernel, NewReviewer(kernel), approvals, pluginhost.Declared()),
+		Backend:             pluginbackend.New(kernel, hostServices),
+		Commands:            &pluginhost.CommandStore{State: filepath.Join(root, pluginpkg.StateDirectory)},
+		Settings:            pluginsettings.New(kernel, preferences.Dir()),
+		HostServices:        hostServices,
+		Credentials:         credentials.Default(),
+		kernel:              kernel,
+		preferences:         preferences,
+		resources:           newHostResources(),
+		ledger:              ledger,
+		messages:            newMessageLimiter(),
+		RuntimeDownloader:   marketplace.NewArchiveDownloader(nil),
 	}
 	service.Backend.SetCommandStore(service.Commands)
 	service.Host = newBackendHost(service)

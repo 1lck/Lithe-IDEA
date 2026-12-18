@@ -1356,6 +1356,9 @@ func New(options Options) *App {
 	if a.store != nil && options.first == nil {
 		// Processes started from now on are recorded in the preferences' ledger (startup_sweep.go).
 		processledger.Activate(a.store.Dir())
+		processledger.SetTrackFailed(func(err error) {
+			a.backgroundFailedIn(context.Background(), "process_ledger", err)
+		})
 	}
 	if settingsErr != nil {
 		a.storedStateFailed("settings", settingsErr)
@@ -1445,6 +1448,15 @@ func (a *App) openPlugins(options Options) {
 	service.LanguageTool = a.resolveLanguageTool
 	service.LogDirectory = a.pluginLogDirectory
 	service.RecordFailed = a.pluginOperationRecordFailed
+	service.LedgerFailed = func(ctx context.Context, err error) {
+		a.backgroundFailedIn(ctx, "process_ledger", err)
+	}
+	service.RunCleanupFailed = func(ctx context.Context, err error) {
+		a.backgroundFailedIn(ctx, "run_temporary_cleanup", err)
+	}
+	if err := service.StartupLeftoversError(); err != nil {
+		a.backgroundFailed("process_ledger_leftovers", err)
+	}
 	service.ToolchainIssue = func(ctx context.Context, err error) {
 		a.backgroundFailedIn(ctx, "toolchain_provider_discovery", err)
 	}

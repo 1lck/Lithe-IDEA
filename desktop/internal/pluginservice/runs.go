@@ -21,6 +21,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/processledger"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/sysinfo"
 )
 
@@ -192,12 +193,14 @@ type Runs struct {
 type hostRun struct {
 	// pid is the root process of a started run, recorded in the ledger while it lives.
 	pid       int
+	untrack   func() error
 	id        string
 	pluginID  string
 	backend   string
 	workspace WorkspaceContext
 	start     core.RunStart
 	process   runProcess
+	opCtx     context.Context
 	cancel    context.CancelFunc
 	temporary string
 	span      *core.LogSpan
@@ -331,9 +334,12 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 			return nil, failure(pluginhost.CodeHostFailure, "the run's temporary directory cannot be created")
 		}
 	}
+	opCtx := context.WithoutCancel(ctx)
 	cleanup := func() {
 		if temporary != "" {
-			_ = os.RemoveAll(temporary)
+			if removeErr := os.RemoveAll(temporary); removeErr != nil {
+				r.service.recordRunCleanupFailed(opCtx, removeErr)
+			}
 		}
 	}
 	start, err := r.service.kernel.DecodeRunStart(ctx, manifest, workspace.Path, temporary, params)
@@ -382,6 +388,7 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 		backend:   caller.SessionID,
 		workspace: workspace,
 		start:     start,
+		opCtx:     opCtx,
 		cancel:    cancel,
 		temporary: temporary,
 		done:      make(chan struct{}),
@@ -448,14 +455,24 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 	run.process = process
 	if owned, ok := process.(interface{ Pid() int }); ok {
 		run.pid = owned.Pid()
-		_ = r.service.ledger.Add(run.pid)
+		untrack, trackErr := r.service.ledger.Track(processledger.KindRun, run.pid)
+		if trackErr != nil {
+			r.service.recordLedgerFailed(run.opCtx, trackErr)
+		}
+		run.untrack = untrack
 	}
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
 		// The host is shutting down: end the process that just started.
 		process.Stop()
+		// log-exempt: 用户取消：宿主关闭停止刚启动的进程，取消终态已由 span.Finish 记录。
 		_ = process.Wait()
+		if run.untrack != nil {
+			if untrackErr := run.untrack(); untrackErr != nil {
+				r.service.recordLedgerFailed(run.opCtx, untrackErr)
+			}
+		}
 		span.Finish(map[string]any{"outcome": core.RunOutcomeCancelled})
 		close(started)
 		cancel()
@@ -528,10 +545,16 @@ func runStartFailure(err error) *pluginhost.Failure {
 func (r *Runs) supervise(run *hostRun) {
 	defer r.wait.Done()
 	err := run.process.Wait()
-	_ = r.service.ledger.Remove(run.pid)
+	if run.untrack != nil {
+		if untrackErr := run.untrack(); untrackErr != nil {
+			r.service.recordLedgerFailed(run.opCtx, untrackErr)
+		}
+	}
 	run.cancel()
 	if run.temporary != "" {
-		_ = os.RemoveAll(run.temporary)
+		if removeErr := os.RemoveAll(run.temporary); removeErr != nil {
+			r.service.recordRunCleanupFailed(run.opCtx, removeErr)
+		}
 	}
 	code, signal := exitStatus(err)
 	stopped := run.stopped.Load()
@@ -799,7 +822,7 @@ func (s *Service) installedPlugin(ctx context.Context, pluginID string) (pluginm
 	if err != nil {
 		return pluginmanager.Entry{}, nil, err
 	}
-	selected, _ := s.selectInstalled(ctx, entries, false)
+	selected, selectionErr := s.selectInstalled(ctx, entries, false)
 	for _, entry := range selected {
 		if entry.Installed.ID != pluginID {
 			continue
@@ -810,5 +833,5 @@ func (s *Service) installedPlugin(ctx context.Context, pluginID string) (pluginm
 		}
 		return entry, manifest, nil
 	}
-	return pluginmanager.Entry{}, nil, fmt.Errorf("%w: %s", ErrBackendUnavailable, pluginID)
+	return pluginmanager.Entry{}, nil, errors.Join(fmt.Errorf("%w: %s", ErrBackendUnavailable, pluginID), selectionErr)
 }
