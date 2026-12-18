@@ -394,7 +394,12 @@ func (a *App) confirmReview(p *project, t commitTarget) {
 }
 
 // cancelReview closes the review of c without running anything.
-func (a *App) cancelReview(c *commitState) { c.review, c.pushAfter = nil, false }
+func (a *App) cancelReview(c *commitState) {
+	if c.busy {
+		return
+	}
+	c.review, c.pushAfter = nil, false
+}
 
 // runCommit steps session until it finishes, then reads the checkout again and reports how
 // the run ended. The steps run one after another in one background task: each is a commit or
@@ -496,7 +501,12 @@ func incompleteRun(session core.WorkspaceCommitSession) error {
 }
 
 // dismissResults forgets the results of the last run of c.
-func (a *App) dismissResults(c *commitState) { c.attempt, c.pushAfter = nil, false }
+func (a *App) dismissResults(c *commitState) {
+	if c.busy {
+		return
+	}
+	c.attempt, c.pushAfter = nil, false
+}
 
 // commitFailed reports a commit the kernel refused or could not run.
 func (a *App) commitFailed(err error) {

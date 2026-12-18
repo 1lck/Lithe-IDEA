@@ -192,6 +192,9 @@ func (a *App) dismissNewProject() {
 func (a *App) cancelNewProject() {
 	n := &a.newProject
 	if n.busy {
+		if n.cancelling {
+			return
+		}
 		n.cancelling = true
 		if n.cancel != nil {
 			n.cancel()
@@ -203,6 +206,9 @@ func (a *App) cancelNewProject() {
 
 func (a *App) chooseNewProjectParent() {
 	n := &a.newProject
+	if !n.open || n.busy || n.created != "" {
+		return
+	}
 	generation := n.generation
 	title := i18n.Shared(a.language(), "desktop.newProject.location")
 	a.background(nil, 0, func(context.Context) func(*App) {

@@ -592,7 +592,7 @@ func (a *App) drawCommitResults(p *project, target commitTarget) {
 			}
 		}
 		ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
-			if ui.Button(t.Dismiss).Ghost().Clicked() {
+			if ui.Button(t.Dismiss).Ghost().Disabled(cs.busy).Clicked() && !cs.busy {
 				ui.After(func() { a.dismissResults(cs) })
 			}
 			if cs.retryable() && ui.Button(t.Retry).Outline().Disabled(cs.busy).Clicked() {
@@ -678,7 +678,7 @@ func (a *App) drawCommitReview(p *project, target commitTarget) {
 		questions[q.RepositoryID] = i
 	}
 	open := true
-	closed := ui.Modal(&open, title, ui.ModalSpec{Description: t.Order, Width: 520}, func() {
+	closed := ui.Modal(&open, title, ui.ModalSpec{Description: t.Order, Width: 520, NoClose: cs.busy}, func() {
 		ui.Column().FillWidth().Gap(8).Children(func() {
 			ui.Paragraph(t.MessageLine(firstLine(session.Message)), 2)
 			if session.Amend {
@@ -698,13 +698,13 @@ func (a *App) drawCommitReview(p *project, target commitTarget) {
 						if asked {
 							question = &r.prep.PushTargetQuestions[index]
 						}
-						a.drawCommitReviewStep(target, n, id, question)
+						a.drawCommitReviewStep(target, n, id, question, cs.busy)
 					}
 				})
 			})
 		})
 	}, func() {
-		if ui.Button(t.Cancel).Outline().Clicked() {
+		if ui.Button(t.Cancel).Outline().Disabled(cs.busy).Clicked() && !cs.busy {
 			ui.After(func() { a.cancelReview(cs) })
 		}
 		confirm := t.Continue
@@ -715,14 +715,14 @@ func (a *App) drawCommitReview(p *project, target commitTarget) {
 			ui.After(func() { a.confirmReview(p, target) })
 		}
 	})
-	if closed {
+	if closed && !cs.busy {
 		ui.After(func() { a.cancelReview(cs) })
 	}
 }
 
 // drawCommitReviewStep declares one repository of a review in the checkout of target.
 // question is the push of it the user is asked about, nil when there is none.
-func (a *App) drawCommitReviewStep(target commitTarget, n int, id string, question *core.PushTargetQuestion) {
+func (a *App) drawCommitReviewStep(target commitTarget, n int, id string, question *core.PushTargetQuestion, busy bool) {
 	r, t := target.state.review, a.text.Commit
 	session := r.prep.Session
 	state := session.States[id]
@@ -746,7 +746,7 @@ func (a *App) drawCommitReviewStep(target commitTarget, n int, id string, questi
 		ui.Text(t.Step(n+1, action, target.repositoryName(id))).Weight(gfx.WeightMedium).Ellipsis()
 		ui.Text(t.Where(branch, head)).Mono().FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
 		if question != nil {
-			a.drawCommitTarget(r, *question)
+			a.drawCommitTarget(r, *question, busy)
 		}
 		for _, staged := range state.StagedPaths {
 			ui.Key(staged)
@@ -760,25 +760,25 @@ func (a *App) drawCommitReviewStep(target commitTarget, n int, id string, questi
 
 // drawCommitTarget declares the question of a push whose branch tracks one with another
 // name: publish the branch under its own name, or push to the branch it tracks.
-func (a *App) drawCommitTarget(r *commitReview, q core.PushTargetQuestion) {
+func (a *App) drawCommitTarget(r *commitReview, q core.PushTargetQuestion, busy bool) {
 	t := a.text.Commit
 	choice, picked := r.choices[q.RepositoryID]
 	ui.Paragraph(t.TracksDifferent(q.LocalBranch, q.Upstream), 3).Color(a.colors.Warning)
 	ui.Row().FillWidth().Gap(6).Children(func() {
 		ui.Part("publish")
-		publish := ui.Button(t.PublishTo(q.Remote, q.LocalBranch)).Primary()
+		publish := ui.Button(t.PublishTo(q.Remote, q.LocalBranch)).Primary().Disabled(busy)
 		ui.Part("upstream")
-		upstream := ui.Button(t.PushTo(q.Upstream)).Primary()
+		upstream := ui.Button(t.PushTo(q.Upstream)).Primary().Disabled(busy)
 		if !picked || choice != core.PushTargetPublish {
 			publish.Outline()
 		}
 		if !picked || choice != core.PushTargetUpstream {
 			upstream.Outline()
 		}
-		if publish.Clicked() {
+		if !busy && publish.Clicked() {
 			r.choices[q.RepositoryID] = core.PushTargetPublish
 		}
-		if upstream.Clicked() {
+		if !busy && upstream.Clicked() {
 			r.choices[q.RepositoryID] = core.PushTargetUpstream
 		}
 	})
