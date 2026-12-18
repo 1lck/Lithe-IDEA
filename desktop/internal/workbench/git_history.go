@@ -247,6 +247,9 @@ func (a *App) beginTagAt(p *project, root, revision string) {
 // beginBranchAt opens the New Branch dialog on the commit revision of the repository at root.
 // Core takes a reference whose full and short names are the same as a revision to start from.
 func (a *App) beginBranchAt(p *project, root, revision string) {
+	if a.branch.busy || p.historyBusy() {
+		return
+	}
 	a.performed("git.log.newBranch", surfaceContextMenu)
 	a.adoptLogRepositoryAt(p, root)
 	a.beginCreate(p, core.GitReference{FullName: revision, ShortName: revision})
@@ -255,7 +258,7 @@ func (a *App) beginBranchAt(p *project, root, revision string) {
 // checkoutRevisionAt checks out the commit revision of the repository at root, detached, as
 // the branch popup's Checkout Tag or Revision does.
 func (a *App) checkoutRevisionAt(p *project, root, revision string) {
-	if a.branch.busy {
+	if a.branch.busy || p.historyBusy() {
 		return
 	}
 	a.adoptLogRepositoryAt(p, root)
@@ -532,7 +535,7 @@ func historyPathList(paths []string) string {
 // beginHistoryReset opens the reset dialog on revision in the repository at root, with the mixed
 // mode Git takes by default.
 func (a *App) beginHistoryReset(p *project, root, revision string) {
-	if _, ok := a.kernel.(historyKernel); !ok {
+	if _, ok := a.kernel.(historyKernel); !ok || p.historyBusy() {
 		return
 	}
 	p.gitHistory.reset = historyResetState{open: true, revision: revision, root: root, mode: core.GitResetMixed}
