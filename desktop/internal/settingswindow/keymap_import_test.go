@@ -216,3 +216,65 @@ func TestBuiltinKeymapImportFilePickerCompletionWakesIdlePage(t *testing.T) {
 		t.Fatal(w.keyImport.failure)
 	}
 }
+
+func TestBuiltinKeymapImportDisplacesPresetKeysAndProtectsUserChanges(t *testing.T) {
+	w, saved := importWindow(t)
+	if !w.reduceScheme(core.KeymapSchemeRequest{Operation: "select", ID: "builtin:vscode"}) {
+		t.Fatalf("select builtin:vscode: %s", w.scheme.failure)
+	}
+	savedBefore := len(*saved)
+	path := filepath.Join(t.TempDir(), "vscode-f5.json")
+	if err := os.WriteFile(path, []byte(`[{"command":"workbench.action.gotoLine","key":"f5"}]`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	preview := importPreview(t, w, path)
+	if len(preview.Preview.Conflicts) != 0 {
+		t.Fatalf("unmodified builtin:vscode conflicted on f5: %+v", preview.Preview.Conflicts)
+	}
+	if len(preview.Preview.Displaced) != 1 || preview.Preview.Displaced[0].ID != shortcuts.StartOrContinue {
+		t.Fatalf("displaced = %+v, want %s", preview.Preview.Displaced, shortcuts.StartOrContinue)
+	}
+	if !reflect.DeepEqual(preview.Preview.Proposal[shortcuts.Rename], []string{"f2"}) {
+		t.Fatalf("untouched VS Code rename binding lost: %+v", preview.Preview.Proposal[shortcuts.Rename])
+	}
+	state, current := w.keymapImportInputs()
+	work := &keymapImportWork{Format: "vscode", Name: "From VS Code", Snapshot: preview.Snapshot, State: state, Current: current, Apply: true}
+	result, err := runKeymapImport(t.Context(), work)
+	if err != nil {
+		t.Fatalf("apply on unmodified builtin:vscode failed: %v", err)
+	}
+	w.keyImport.request = work
+	w.finishKeymapImport(result, nil)
+	if len(*saved) != savedBefore+1 {
+		t.Fatalf("expected published scheme, got %d writes", len(*saved)-savedBefore)
+	}
+	if !reflect.DeepEqual(w.sess.values.Keymap[shortcuts.GoToLine], []string{"f5"}) || !reflect.DeepEqual(w.sess.values.Keymap[shortcuts.Rename], []string{"f2"}) {
+		t.Fatalf("applied bindings = %+v", w.sess.values.Keymap)
+	}
+
+	// Switch back to builtin:vscode and explicitly customize an action; importing
+	// that same key must conflict instead of silently displacing user changes.
+	if !w.reduceScheme(core.KeymapSchemeRequest{Operation: "select", ID: "builtin:vscode"}) {
+		t.Fatalf("reselect builtin:vscode: %s", w.scheme.failure)
+	}
+	if !reflect.DeepEqual(w.sess.values.Keymap[shortcuts.StartOrContinue], []string{"f5"}) {
+		t.Fatalf("builtin:vscode preset was mutated: %+v", w.sess.values.Keymap[shortcuts.StartOrContinue])
+	}
+	if !w.updateKeymapScheme(shortcuts.Overrides{"editor.find": {"ctrl+alt+z"}}) {
+		t.Fatalf("customize builtin:vscode: %s", w.scheme.failure)
+	}
+	w.openKeymapImport()
+	conflictPath := filepath.Join(t.TempDir(), "vscode-conflict.json")
+	if err := os.WriteFile(conflictPath, []byte(`[{"command":"workbench.action.gotoLine","key":"ctrl+alt+z"}]`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	conflictPreview := importPreview(t, w, conflictPath)
+	if len(conflictPreview.Preview.Conflicts) != 1 || conflictPreview.Preview.Conflicts[0].Owner != "editor.find" {
+		t.Fatalf("expected conflict with user customization on builtin:vscode, got %+v", conflictPreview.Preview)
+	}
+	state, current = w.keymapImportInputs()
+	applyConflict := &keymapImportWork{Format: "vscode", Name: "Should Fail", Snapshot: conflictPreview.Snapshot, State: state, Current: current, Apply: true}
+	if _, err := runKeymapImport(t.Context(), applyConflict); !errors.Is(err, errKeymapImportConflict) {
+		t.Fatalf("expected errKeymapImportConflict, got %v", err)
+	}
+}

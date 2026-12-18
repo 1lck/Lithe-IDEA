@@ -225,3 +225,38 @@ func TestImportSourceRejectsReplacedIdentityEvenWithIdenticalBytes(t *testing.T)
 		t.Fatalf("replaced identity accepted: %v", err)
 	}
 }
+
+func TestImportPreservedPresetKeysDisplaceWithoutConflict(t *testing.T) {
+	catalog := []Action{
+		{ID: "debug.startOrContinue", Preserved: true, Keys: []string{"f5"}},
+		{ID: "editor.rename", Preserved: true, Keys: []string{"f2"}},
+		{ID: "navigate.gotoLine", Keys: []string{"meta+l"}},
+	}
+	p, err := Parse("vscode", `[{"command":"workbench.action.gotoLine","key":"f5"}]`, catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Conflicts) != 0 {
+		t.Fatalf("unmodified preset key reported conflict: %+v", p.Conflicts)
+	}
+	if len(p.Displaced) != 1 || p.Displaced[0].ID != "debug.startOrContinue" {
+		t.Fatalf("displaced = %+v, want debug.startOrContinue", p.Displaced)
+	}
+	if keys, ok := p.Proposal["debug.startOrContinue"]; !ok || len(keys) != 0 {
+		t.Fatalf("displaced preset key not explicitly unbound: %+v", p.Proposal)
+	}
+	if !reflect.DeepEqual(p.Proposal["editor.rename"], []string{"f2"}) {
+		t.Fatalf("untouched preset key lost: %+v", p.Proposal)
+	}
+	if !reflect.DeepEqual(p.Proposal["navigate.gotoLine"], []string{"f5"}) {
+		t.Fatalf("imported binding missing: %+v", p.Proposal)
+	}
+	catalog[0].Customized = true
+	p, err = Parse("vscode", `[{"command":"workbench.action.gotoLine","key":"f5"}]`, catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Proposal != nil || len(p.Conflicts) != 1 || p.Conflicts[0].Owner != "debug.startOrContinue" {
+		t.Fatalf("customized preset key did not conflict: %+v", p)
+	}
+}

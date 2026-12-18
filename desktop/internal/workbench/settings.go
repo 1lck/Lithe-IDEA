@@ -387,9 +387,10 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 			})
 		},
 		SetKeymapSchemes: func(value core.KeymapSchemeResult) {
+			bindings := shortcuts.Normalize(shortcuts.Overrides(value.Bindings))
 			a.post(func(a *App) {
 				a.settings.KeymapSchemes = value.State
-				a.settings.Keymap = shortcuts.Overrides(value.Bindings)
+				a.settings.Keymap = bindings
 				a.saveSettings()
 				a.invalidator.Invalidate()
 			})

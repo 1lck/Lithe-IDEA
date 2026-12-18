@@ -326,7 +326,7 @@ func (w *window) setKeymap(value shortcuts.Overrides) {
 	if len(value) == 0 {
 		value = nil
 	}
-	if w.ctrl.opts.SetKeymap != nil {
+	if w.ctrl.opts.SetKeymapSchemes == nil && w.ctrl.opts.SetKeymap != nil {
 		w.ctrl.opts.SetKeymap(value)
 	}
 }

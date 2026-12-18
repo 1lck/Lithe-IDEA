@@ -45,7 +45,16 @@ type keymapImportState struct {
 	rows              ui.ListState
 }
 
-func keymapCatalog(current shortcuts.Overrides) []keymapimport.Action {
+func activeKeymapChanges(state core.KeymapSchemes, fallback shortcuts.Overrides) shortcuts.Overrides {
+	for _, scheme := range state.Schemes {
+		if scheme.ID == state.Active {
+			return shortcuts.Overrides(scheme.Bindings)
+		}
+	}
+	return fallback
+}
+
+func keymapCatalog(current, changes shortcuts.Overrides) []keymapimport.Action {
 	actions := shortcuts.All()
 	result := make([]keymapimport.Action, 0, len(actions))
 	for _, action := range actions {
@@ -53,7 +62,12 @@ func keymapCatalog(current shortcuts.Overrides) []keymapimport.Action {
 		for _, key := range current.Effective(action) {
 			keys = append(keys, shortcuts.Encode(key))
 		}
-		result = append(result, keymapimport.Action{ID: action.ID, Customized: current.Changed(action.ID), Keys: keys})
+		result = append(result, keymapimport.Action{
+			ID:         action.ID,
+			Customized: changes.Changed(action.ID),
+			Preserved:  current.Changed(action.ID),
+			Keys:       keys,
+		})
 	}
 	return result
 }
@@ -74,7 +88,7 @@ func runKeymapImport(ctx context.Context, work *keymapImportWork) (keymapImportR
 			return result, err
 		}
 	}
-	result.Preview, err = keymapimport.Parse(work.Format, result.Snapshot.Content(), keymapCatalog(work.Current))
+	result.Preview, err = keymapimport.Parse(work.Format, result.Snapshot.Content(), keymapCatalog(work.Current, activeKeymapChanges(work.State, work.Current)))
 	if err != nil || !work.Apply {
 		return result, err
 	}

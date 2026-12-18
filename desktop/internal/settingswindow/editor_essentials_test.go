@@ -570,7 +570,11 @@ func TestEditorDocCommentSettingsStayWithinCardAtMinimumWidth(t *testing.T) {
 }
 
 func TestBuiltinKeymapEditsResetToSelectedPreset(t *testing.T) {
-	w := newWindow(NewController(Options{}), Values{Language: "en"})
+	var schemeWrites, legacyWrites int
+	w := newWindow(NewController(Options{
+		SetKeymapSchemes: func(core.KeymapSchemeResult) { schemeWrites++ },
+		SetKeymap:        func(shortcuts.Overrides) { legacyWrites++ },
+	}), Values{Language: "en"})
 	selectScheme := func(id string) {
 		t.Helper()
 		if !w.reduceScheme(core.KeymapSchemeRequest{Operation: "select", ID: id}) || !w.scheme.fixed {
@@ -579,7 +583,11 @@ func TestBuiltinKeymapEditsResetToSelectedPreset(t *testing.T) {
 	}
 	selectScheme("builtin:vscode")
 	action, _ := shortcuts.Find(shortcuts.Rename)
+	beforeWrites := schemeWrites
 	w.setKeymap(w.scheme.changes.WithDefaults(action.ID, nil, w.scheme.defaults))
+	if schemeWrites != beforeWrites+1 || legacyWrites != 0 {
+		t.Fatalf("setKeymap wrote schemeWrites=%d legacyWrites=%d, want +1 and 0", schemeWrites-beforeWrites, legacyWrites)
+	}
 	selectScheme("builtin:idea")
 	if got := w.sess.values.Keymap[action.ID]; len(got) != 1 || got[0] != "shift+f6" {
 		t.Fatalf("IDEA rename %v", got)
@@ -595,6 +603,9 @@ func TestBuiltinKeymapEditsResetToSelectedPreset(t *testing.T) {
 	w.setKeymap(nil)
 	if len(w.sess.values.Keymap[shortcuts.FindAction]) != 2 {
 		t.Fatal("reset all lost VS Code command palette")
+	}
+	if legacyWrites != 0 {
+		t.Fatalf("SetKeymap was called %d times while SetKeymapSchemes was set", legacyWrites)
 	}
 }
 

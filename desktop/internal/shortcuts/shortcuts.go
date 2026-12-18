@@ -215,7 +215,7 @@ var Catalog = append([]Action{
 	{ID: "git.branches", Group: GroupGit, Title: func(m *i18n.Messages) string { return m.Commands.Branches }},
 	{ID: "git.console", Group: GroupGit, Title: func(m *i18n.Messages) string { return m.Commands.GitConsole }},
 	{ID: "run.selected", Group: GroupRun, Title: func(m *i18n.Messages) string { return m.Commands.Run }},
-	{ID: StartOrContinue, Group: GroupRun, Title: func(m *i18n.Messages) string { return m.Commands.Debug + " / " + m.Debug.Continue }},
+	{ID: StartOrContinue, Group: GroupRun, Title: func(m *i18n.Messages) string { return m.Keymap.DebugStartOrContinue }},
 	{ID: "debug.start", Group: GroupRun, Title: func(m *i18n.Messages) string { return m.Commands.Debug }},
 	{ID: "debug.toggleBreakpoint", Group: GroupRun, Title: func(m *i18n.Messages) string { return m.Commands.ToggleBreakpoint }},
 	{ID: "terminal.new", Group: GroupTerminal, Title: func(m *i18n.Messages) string { return m.Commands.NewTerminal }},

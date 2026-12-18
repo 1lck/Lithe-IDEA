@@ -390,7 +390,7 @@ func (a *App) shortcutApplies(id string) bool {
 	focused := ui.Canvas().Focused()
 	switch id {
 	case shortcuts.StartOrContinue:
-		return a.project != nil && a.focusedTerminal(focused) == nil
+		return a.project != nil && !a.project.standalone && a.focusedTerminal(focused) == nil
 	case shortcuts.InlineEdit:
 		return a.project != nil && !a.project.standalone && a.focusedDocument(focused) != nil
 	case shortcuts.GoToLine:

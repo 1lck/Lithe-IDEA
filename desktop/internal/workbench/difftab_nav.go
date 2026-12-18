@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
@@ -344,6 +345,17 @@ func (a *App) diffNavigationShortcut(p *project, t *diffTab, e *diffEditor, befo
 	case shortcuts.NavigateBack, shortcuts.NavigateForward:
 		a.stepNavigation(p, id == shortcuts.NavigateForward)
 		return gfx.EventResult{Handled: true, Repaint: true}, true
+	default:
+		if shortcuts.IsDebugControl(id) {
+			if !slices.Contains(a.debugShortcutActions(p), id) {
+				return gfx.EventResult{}, false
+			}
+			a.runDebugShortcut(id, p)
+			return gfx.EventResult{Handled: true, Repaint: true}, true
+		}
+		if id == "" {
+			return a.editorFunctionKeyShortcut(event, chord, p, e.view)
+		}
 	}
 	return gfx.EventResult{}, false
 }

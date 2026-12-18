@@ -13,9 +13,12 @@ import (
 const maxActions = 4096
 
 // Action is a stable snapshot of effective shortcuts, including user ownership.
+// Preserved keeps non-default preset bindings in Proposal while letting incoming
+// keys displace unmodified preset keys instead of reporting a user conflict.
 type Action struct {
 	ID         string
 	Customized bool
+	Preserved  bool
 	Keys       []string
 }
 type Binding struct {
@@ -88,7 +91,7 @@ func Parse(format, content string, catalog []Action) (Preview, error) {
 		}
 		action.Keys = keys
 		known[action.ID] = action
-		if action.Customized {
+		if action.Customized || action.Preserved {
 			out.Proposal[action.ID] = slices.Clone(keys)
 		}
 		for _, key := range keys {

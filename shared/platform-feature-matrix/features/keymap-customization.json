@@ -5,7 +5,7 @@
   "capability": "查看、筛选和自定义快捷键，管理命名方案并导入其他编辑器键位文件",
   "owner": "Settings",
   "verification": "在快捷键设置按名称和按键筛选，录制组合键并检查冲突；切换 IDEA 和 VS Code，验证改键后重置回当前方案；保存、切换、重命名和删除自建方案；选择键位文件预览，确认导入后执行动作并重启检查保留。",
-  "notes": "导入支持可映射的显式 JSON 或 XML 键位；条件绑定、连续组合键及不能映射的动作会跳过，存在冲突时不能应用。默认、IDEA 和 VS Code 方案不能重命名或删除。",
+  "notes": "导入支持可映射的显式 JSON 或 XML 键位；条件绑定、连续组合键及不能映射的动作会跳过，存在冲突时不能应用。默认、IDEA 和 VS Code 方案不能重命名或删除。已知限制：Windows/Linux 上 IDEA 预设的 Shift+F10（Run）在聚焦带上下文菜单的控件时会被 Viva 的 base/menu.go 优先当作上下文菜单键拦截，需在 Lithe-viva 与上游 Viva 侧跟进修复。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -16,7 +16,9 @@
       "desktop/internal/shortcuts/shortcuts.go",
       "desktop/internal/keymapimport/import.go",
       "desktop/internal/settingswindow/disabled_inputs_test.go",
-      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go",
+      "desktop/internal/settingswindow/keymap_schemes_visual_test.go",
+      "desktop/internal/workbench/keymap_actions_test.go"
     ]
   },
   "windows": {
@@ -29,7 +31,9 @@
       "desktop/internal/shortcuts/shortcuts.go",
       "desktop/internal/keymapimport/import.go",
       "desktop/internal/settingswindow/disabled_inputs_test.go",
-      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go",
+      "desktop/internal/settingswindow/keymap_schemes_visual_test.go",
+      "desktop/internal/workbench/keymap_actions_test.go"
     ]
   },
   "linux": {
@@ -42,7 +46,9 @@
       "desktop/internal/shortcuts/shortcuts.go",
       "desktop/internal/keymapimport/import.go",
       "desktop/internal/settingswindow/disabled_inputs_test.go",
-      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go",
+      "desktop/internal/settingswindow/keymap_schemes_visual_test.go",
+      "desktop/internal/workbench/keymap_actions_test.go"
     ]
   },
   "legacy": {

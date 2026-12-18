@@ -518,7 +518,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core PR #353 (branch, includes main #352): toolDownloads vendor/release labels and release-line grouping.
 # Core main #354: global AI provider library persistence (aiProviders.*) and four-protocol probes (ai.providerProbe.*).
 # Installed plugin runtime facts, build options and registry identities (#2924, Core PR #366).
-PINNED_CORE_REVISION="e3aae733e5f1b1582f1a45789e6472aa9e598af3"
+# Core main #372: built-in cross-platform IDEA and VS Code keymap presets (#3205).
+PINNED_CORE_REVISION="246882eafd18b5706cf69c15b9b4bec3215728c3"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
