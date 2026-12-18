@@ -14,6 +14,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/gitmetadata"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 )
 
 func TestProjectMenuRemovesRecentRecordWithoutOpeningOrDeleting(t *testing.T) {
@@ -65,6 +66,101 @@ func TestProjectMenuRemovesRecentRecordWithoutOpeningOrDeleting(t *testing.T) {
 				t.Fatal("closing project also erased recent record")
 			}
 		})
+	}
+}
+
+// The project menu's first section belongs to the window, not to the active tab: every
+// project open in the window is listed there and choosing one switches the visible tab.
+func TestProjectMenuListsEveryOpenTabAndSwitches(t *testing.T) {
+	h, alpha, beta := newTabsHarness(t)
+	h.open(alpha)
+	h.app.openProject(beta)
+	h.settleTabs()
+	// Without recents in the store or in memory, alpha can only be listed by Current
+	// Workspace; the old menu that listed just the active project would not offer it anywhere.
+	h.seedRecent([]core.RecentProject{})
+
+	h.clickNamed(h.app.text.Title.ProjectMenu)
+	h.settle()
+	if !h.shows(h.shared("desktop.title.currentWorkspace")) {
+		t.Fatal("the project menu does not name the current workspace section")
+	}
+	h.menuItemHit("alpha")
+	h.menuItemHit("beta")
+
+	h.press(h.menuItemHit("alpha"))
+	h.settleTabs()
+	if h.app.sessions.active != h.app {
+		t.Fatal("choosing alpha in the current workspace did not show its tab")
+	}
+}
+
+// Recents are for switching between windows and closed projects. A project open in another
+// tab of this window is already in the current workspace section and must not appear twice.
+func TestProjectMenuRecentsExcludeEveryProjectOpenInWindow(t *testing.T) {
+	h, alpha, beta := newTabsHarness(t)
+	h.open(alpha)
+	h.app.openProject(beta)
+	h.settleTabs()
+	outside := filepath.Join(t.TempDir(), "outside")
+	h.app.recent = []core.RecentProject{{Path: alpha}, {Path: beta}, {Path: outside}}
+
+	var buf [chromeMenuRecents]int
+	got := make([]string, 0, len(h.app.menuRecents(&buf)))
+	for _, index := range h.app.menuRecents(&buf) {
+		got = append(got, h.app.recent[index].Path)
+	}
+	if !slices.Equal(got, []string{outside}) {
+		t.Fatalf("recents = %v, want only %q", got, outside)
+	}
+}
+
+// An editor-only tab shares the window's tab strip, so Current Workspace lists its document
+// by file name and switches to it like a project tab. Its parent folder is still not the open
+// project, so a recent project rooted there stays available.
+func TestProjectMenuListsStandaloneDocumentInCurrentWorkspace(t *testing.T) {
+	root := t.TempDir()
+	alpha, beta := filepath.Join(root, "alpha"), filepath.Join(root, "beta")
+	doc := filepath.Join(root, "docs", "notes.md")
+	for _, dir := range []string{alpha, beta, filepath.Dir(doc)} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(doc, []byte("# Notes\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	t.Cleanup(func() { h.disposeTabs() })
+	h.open(alpha)
+	h.app.openStandaloneFile(doc)
+	h.settleTabs()
+	h.app.settings.ProjectOpenDestination = settingswindow.ProjectOpenThisWindow
+	h.app.openProject(beta)
+	h.settleTabs()
+
+	h.clickNamed(h.app.text.Title.ProjectMenu)
+	h.settle()
+	h.menuItemHit("notes.md")
+	h.menuItemHit("beta")
+
+	h.press(h.menuItemHit("notes.md"))
+	h.settleTabs()
+	if h.app.sessions.active.project == nil || !h.app.sessions.active.project.standalone {
+		t.Fatal("choosing the standalone document did not show its tab")
+	}
+	if h.app.sessions.active.project.docs.byPath(doc) == nil {
+		t.Fatal("the standalone tab does not show the document")
+	}
+
+	h.app.recent = []core.RecentProject{{Path: filepath.Dir(doc)}, {Path: beta}}
+	var buf [chromeMenuRecents]int
+	got := make([]string, 0, len(h.app.menuRecents(&buf)))
+	for _, index := range h.app.menuRecents(&buf) {
+		got = append(got, h.app.recent[index].Path)
+	}
+	if !slices.Equal(got, []string{filepath.Dir(doc)}) {
+		t.Fatalf("recents = %v, want the standalone document's parent folder and not the open beta tab", got)
 	}
 }
 

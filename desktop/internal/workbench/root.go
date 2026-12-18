@@ -229,6 +229,7 @@ func (a *App) endPaint() {
 // page declares the window: one stack, so what is declared after the workbench lies over it
 // and an overlay that hangs off a point of the window is placed against the whole window.
 func (a *App) page() {
+	a.syncWindowTitle()
 	ui.Stack().Fill().Children(func() {
 		if a.documentOnly {
 			a.standaloneWorkbench()
@@ -267,7 +268,6 @@ func (a *App) workbench() {
 	// declared, and the panels must be declared for the same tool windows the sizes were
 	// worked out for.
 	open := a.chrome.open
-	a.syncWindowTitle()
 	a.layout.capture()
 	a.syncShellLayout()
 	// The strip of project tabs, when the window has several projects, takes its height from

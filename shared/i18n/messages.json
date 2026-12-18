@@ -20348,6 +20348,13 @@
       ]
     },
     {
+      "id": "desktop.title.currentWorkspace",
+      "description": "Desktop project menu section listing every project tab open in this window",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.title.hiddenRunConfigurations",
       "description": "Desktop title bar: a short disabled line of the run configuration menu saying how many saved run configurations it leaves out because no build plugin starts them, such as entries an earlier version saved; Edit Configuration explains it in full",
       "platforms": [
@@ -20408,6 +20415,16 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.title.workspace",
+      "description": "Windows system window title prefix naming a stable workspace number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "number": "integer"
+      }
     },
     {
       "id": "desktop.toolchains.automatic",
