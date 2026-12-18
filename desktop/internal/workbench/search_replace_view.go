@@ -40,8 +40,9 @@ func (a *App) searchReplaceRow(query searchQuery) {
 	t := a.text.Search
 	ui.Key("replace-row")
 	ui.Row().FillWidth().PadSides(0, 10, 6, 10).Items(ui.Center).Gap(6).Children(func() {
-		ui.TextField(&v.replace, t.Replace, t.ReplacePlaceholder, ui.WithID(searchReplaceID)).Grow(1).MinWidth(0)
-		disabled := strings.TrimSpace(query.text) == "" || p.replace.loading || p.replace.applying
+		busy := p.replace.loading || p.replace.applying
+		ui.TextField(&v.replace, t.Replace, t.ReplacePlaceholder, ui.WithID(searchReplaceID)).Grow(1).MinWidth(0).Disabled(busy)
+		disabled := strings.TrimSpace(query.text) == "" || busy
 		ui.Key("replace-all")
 		if ui.Button(t.ReplaceAll).Primary().Small().Disabled(disabled).Clicked() {
 			replacement := v.replace.Text()
@@ -64,7 +65,7 @@ func (a *App) drawProjectReplace(p *project) {
 	if !r.loading && r.failure == "" {
 		description = t.ReplaceSummary(strconv.Itoa(occurrences), strconv.Itoa(files))
 	}
-	closed := ui.Modal(&open, t.PreviewTitle, ui.ModalSpec{Width: 620, Description: description}, func() {
+	closed := ui.Modal(&open, t.PreviewTitle, ui.ModalSpec{Width: 620, Description: description, NoClose: r.applying}, func() {
 		ui.Part("replace-preview")
 		ui.Column().FillWidth().Gap(4).Children(func() {
 			switch {
@@ -92,7 +93,7 @@ func (a *App) drawProjectReplace(p *project) {
 			ui.After(func() { a.applyProjectReplace(p) })
 		}
 	})
-	if closed {
+	if closed && !r.applying {
 		ui.After(func() { a.closeProjectReplace(p) })
 	}
 }
@@ -113,7 +114,7 @@ func (a *App) replacePreviewFile(p *project, index int) {
 			HitWith(ui.ID(), i18n.Shared(a.language(), "desktop.search.replaceFile"), gfx.HitOptions{Value: path, SkipFocus: true})
 		fileRow.Children(func() {
 			ui.Key("include")
-			ui.Checkbox(&r.include[index], path)
+			ui.Checkbox(&r.include[index], path).Disabled(r.applying)
 			ui.Spacer()
 			ui.Text(strconv.Itoa(count)).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 			label := i18n.Shared(a.language(), "desktop.search.expandFile")
@@ -132,7 +133,9 @@ func (a *App) replacePreviewFile(p *project, index int) {
 			line := file.Matches[0].Line
 			result.Line = &line
 		}
-		a.searchResultMenu(fileRow, p, result, a.language(), "workspace.replace", func() { a.closeProjectReplace(p) })
+		if !r.applying {
+			a.searchResultMenu(fileRow, p, result, a.language(), "workspace.replace", func() { a.closeProjectReplace(p) })
+		}
 		if !r.expanded[path] {
 			return
 		}
