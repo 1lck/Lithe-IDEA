@@ -117,7 +117,7 @@ func (a *App) openGitTracking(p *project, surface actionSurface, pickBranch stri
 // openGitTrackingAt opens the Branch Tracking & Push Targets dialog on repoRoot if non-empty
 // and present in workspaceRepositories, otherwise defaulting to the Git Log repository.
 func (a *App) openGitTrackingAt(p *project, repoRoot string, surface actionSurface, pickBranch string) {
-	if !a.canManageGitTracking(p) {
+	if !a.canManageGitTracking(p) || p.tracking.running {
 		return
 	}
 	a.performed("git.branchTracking", surface)
@@ -147,11 +147,14 @@ func (a *App) openGitTrackingAt(p *project, repoRoot string, surface actionSurfa
 	a.loadGitTracking(p, pickBranch, false)
 }
 
-// closeGitTracking closes the dialog, discarding any unapplied draft changes and invalidating
-// in-flight reads.
+// closeGitTracking closes the dialog when no Git write is running, discarding any unapplied
+// draft changes and invalidating in-flight reads.
 func (a *App) closeGitTracking(p *project) {
 	s := &p.tracking
-	s.open, s.running = false, false
+	if s.running {
+		return
+	}
+	s.open, s.loading = false, false
 	s.draftPushDefault, s.draftPushRemotes = "", nil
 	s.gen++
 }
@@ -160,10 +163,10 @@ func (a *App) closeGitTracking(p *project) {
 // preserveDrafts is set, modified push drafts are kept across the reload.
 func (a *App) loadGitTracking(p *project, pickBranch string, preserveDrafts bool) {
 	kernel, ok := a.kernel.(gitTrackingKernel)
-	if !ok {
+	s := &p.tracking
+	if !ok || s.running {
 		return
 	}
-	s := &p.tracking
 	s.loading = true
 	gen, root := s.gen, s.root
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {

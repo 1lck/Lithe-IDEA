@@ -881,6 +881,11 @@ type App struct {
 	hiddenListOpen bool
 	// shownTitle is the system title last given to the window (window_title.go).
 	shownTitle string
+	// workspaceTitlePrefix caches the formatted Windows "Workspace N" prefix for the last
+	// language and number so per-frame syncWindowTitle avoids formatting allocations.
+	workspaceTitleLang   i18n.Language
+	workspaceTitleNum    int
+	workspaceTitlePrefix string
 	// updates is the update check, download and install, which every tab of the window
 	// shares (updates.go).
 	updates                *updater
@@ -1353,6 +1358,10 @@ func New(options Options) *App {
 			Shortcut: logsShortcut,
 		})
 	}
+	if options.first == nil && a.sessions != nil && a.sessions.workspaceNumberErr != nil {
+		a.backgroundFailed("workspace_number", a.sessions.workspaceNumberErr)
+		a.sessions.workspaceNumberErr = nil
+	}
 	if a.store != nil && options.first == nil {
 		// Processes started from now on are recorded in the preferences' ledger (startup_sweep.go).
 		processledger.Activate(a.store.Dir())
@@ -1521,6 +1530,7 @@ func (a *App) Run() error {
 			return err
 		}
 		a.window = window
+		a.syncWindowTitle()
 		// Viva queues Finder events during startup. Register after the window is
 		// ready so even the first delivered document has an owned session and wake.
 		application.OnOpenFile(func(path string) {
@@ -1563,6 +1573,9 @@ func (a *App) Run() error {
 	a.stopPluginAutoUpdates()
 	a.windowLoopEnded(err, faulted.Load())
 	a.shutdownSessions()
+	if err := a.sessions.releaseWorkspaceNumber(); err != nil {
+		a.backgroundFailed("workspace_number_release", err)
+	}
 	if a.kernel != nil {
 		// Every tab shares the kernel: this ends the remote sessions no closed project ended,
 		// such as one the Remote Development window had open, and refuses new ones.
@@ -2111,6 +2124,9 @@ func (a *App) openProjectWithTrust(root string, trusted bool) {
 		a.openTerminals(p)
 		a.openingRoot = ""
 		a.project = p
+		if a.sessions != nil {
+			a.sessions.noteProjectOpened(a)
+		}
 		a.activeProjectMappings.Store(p.fileTypeMappings)
 		a.loadProjectFileTypeMappings(p, p.fileTypeMappings)
 		a.ideAPISetProject(p)
@@ -2307,6 +2323,9 @@ func (a *App) disposeProject(p *project) {
 	a.publishWorkspaceBuildOptions(nil)
 	a.activeProjectMappings.Store(nil)
 	a.project = nil
+	if a.sessions != nil {
+		a.sessions.forgetProject(a)
+	}
 	a.chrome.setRemote(false)
 	a.ideAPISetProject(nil)
 	a.focus = focusTarget{}

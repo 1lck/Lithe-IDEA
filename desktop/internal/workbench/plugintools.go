@@ -183,7 +183,7 @@ func pluginCommandOffered(command pluginservice.ToolCommand) bool {
 }
 
 // pluginCommandActions are the palette commands as shortcut catalog actions: each is bindable, has
-// no default chord and runs the same tool window opening the palette runs.
+// no default chord and runs the same tool window toggle or action the palette runs.
 func pluginCommandActions(commands []pluginservice.ToolCommand) []shortcuts.Action {
 	var actions []shortcuts.Action
 	for _, command := range commands {

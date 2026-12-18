@@ -2,26 +2,31 @@
   "id": "windows-taskbar-project-titles",
   "area": "工作区",
   "group": "工作区生命周期",
-  "capability": "在任务切换器和任务栏窗口标题中显示项目与当前文件，同名项目附加父目录",
+  "capability": "在任务切换器和任务栏窗口标题中显示 Windows 工作区编号、本窗口最近使用的打开项目和当前文件，同名项目附加父目录",
   "owner": "Workspace",
-  "verification": "打开两个同名项目，检查窗口标题能以父目录区分；切换聚焦编辑器文件应更新标题，终端或工具页只显示项目，欢迎页显示应用名。分别检查 Windows 和 Linux 的任务切换器。",
-  "notes": "macOS 系统标题只显示项目名；Windows 和 Linux 显示项目与当前文件。当前名称来自目录，未提供项目别名设置。",
+  "verification": "在 Windows 同时打开多个窗口和同一窗口的多个项目标签，检查 Alt+Tab/任务栏窗口标题以“工作区 1、工作区 2”区分窗口，按最近使用顺序显示至多三个打开项目并追加当前文件（含单文件标签），欢迎页只显示工作区编号，完整长标题不被 Lithe 截断；关闭窗口后新窗口复用编号。同名项目附加父目录由单元测试覆盖。macOS/Linux 核对原平台标题规则。",
+  "notes": "Windows 系统标题格式为“工作区 N – 最近使用的打开项目（最多 3 个）– 当前文件”，完整交给系统截断；编号由每个用户数据目录的会话内命名互斥量分配，窗口生命周期内稳定、关闭或进程退出后自动释放复用。macOS 系统标题只显示项目名；Linux 显示项目与当前文件，没有项目时显示应用名。项目名称来自目录，未提供项目别名设置。",
   "macos": {
     "implementationStatus": "platform-specific",
     "verificationStatus": "not-applicable",
     "evidence": [
       "desktop/internal/workbench/window_title.go",
       "desktop/internal/workbench/window_title_test.go",
-      "desktop/internal/workbench/window_sessions.go"
+      "desktop/internal/workbench/window_sessions.go",
+      "desktop/internal/workbench/root.go"
     ]
   },
   "windows": {
     "implementationStatus": "implemented",
-    "verificationStatus": "pending",
+    "verificationStatus": "verified",
     "evidence": [
       "desktop/internal/workbench/window_title.go",
       "desktop/internal/workbench/window_title_test.go",
-      "desktop/internal/workbench/window_sessions.go"
+      "desktop/internal/workbench/window_sessions.go",
+      "desktop/internal/workbench/window_number_windows.go",
+      "desktop/internal/workbench/window_number_windows_test.go",
+      "desktop/internal/workbench/app.go",
+      "desktop/internal/workbench/root.go"
     ]
   },
   "linux": {
@@ -30,7 +35,8 @@
     "evidence": [
       "desktop/internal/workbench/window_title.go",
       "desktop/internal/workbench/window_title_test.go",
-      "desktop/internal/workbench/window_sessions.go"
+      "desktop/internal/workbench/window_sessions.go",
+      "desktop/internal/workbench/root.go"
     ]
   },
   "legacy": {

@@ -72,6 +72,14 @@ type windowSessions struct {
 	newWindow        bool
 	restoreActive    *App
 	workspaceSession workspaceSessionWriter
+	// recentTabs holds the open project tabs the window used most recently, newest first.
+	// It drives the Windows window title; closed and detached tabs are removed from it.
+	recentTabs []*App
+	// workspaceNumber is this window's stable number on Windows. It is allocated from a
+	// session-local OS mutex shared by windows using the same user data directory.
+	workspaceNumber        int
+	workspaceNumberRelease func() error
+	workspaceNumberErr     error
 }
 
 // Project tab metrics, as the earlier client drew them.
@@ -92,12 +100,20 @@ func newWindowSessions(first *App, options Options) *windowSessions {
 	// The first workbench alone takes handed launches; a tab's workbench has no inbox.
 	options.Launches = nil
 	options.first = first
+	dataDir := ""
+	if options.Store != nil {
+		dataDir = options.Store.Dir()
+	}
+	number, releaseNumber, numberErr := allocateWorkspaceNumber(dataDir)
 	s := &windowSessions{
 		list: []*App{first}, active: first, configs: map[*App]app.Config{}, options: options,
-		meter:        frameMeter{now: first.now},
-		geometry:     newWindowGeometryState(first.settings),
-		documentOnly: first.documentOnly,
-		newWindow:    first.newWindow,
+		meter:                  frameMeter{now: first.now},
+		geometry:               newWindowGeometryState(first.settings),
+		documentOnly:           first.documentOnly,
+		newWindow:              first.newWindow,
+		workspaceNumber:        number,
+		workspaceNumberRelease: releaseNumber,
+		workspaceNumberErr:     numberErr,
 	}
 	s.web.OnReady = func() {
 		s.webReady = true
@@ -238,6 +254,9 @@ func (s *windowSessions) config() app.Config {
 				closed()
 			}
 		}
+		if err := s.releaseWorkspaceNumber(); err != nil {
+			s.list[0].backgroundFailed("workspace_number_release", err)
+		}
 		if logs := s.list[0].logs; logs != nil {
 			logs.Close()
 		}
@@ -300,6 +319,7 @@ func (s *windowSessions) activate(a *App) {
 		return
 	}
 	s.active = a
+	s.noteProjectUsed(a)
 	left.clearFileGitMenu()
 	left.clearFileVcsMenu()
 	if lost := s.of(left).OnFocusLost; lost != nil {
@@ -389,6 +409,8 @@ func (s *windowSessions) leave(a *App) {
 	if s.active == a {
 		activateFallback = s.list[min(at, len(s.list)-1)]
 	}
+	// The removed workbench is no longer an open project of the window.
+	s.forgetProjectLocked(a)
 	s.mu.Unlock()
 	if activateFallback != nil {
 		s.activate(activateFallback)
@@ -403,6 +425,129 @@ func (s *windowSessions) leave(a *App) {
 		a.root.Close()
 	}
 	delete(s.configs, a)
+}
+
+// noteProjectOpened records a project opened in tab a. The shown tab becomes the most recently
+// used project; a project opened in a restored background tab joins the end until the user
+// visits it.
+func (s *windowSessions) noteProjectOpened(a *App) {
+	if s == nil || a == nil || a.project == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.active == a {
+		s.recentTabs = moveToFront(s.recentTabs, a)
+		return
+	}
+	for _, recent := range s.recentTabs {
+		if recent == a {
+			return
+		}
+	}
+	s.recentTabs = append(s.recentTabs, a)
+}
+
+// noteProjectUsed records a tab activation: its project becomes the window's most recently used
+// project and moves to the front of the Windows window title.
+func (s *windowSessions) noteProjectUsed(a *App) {
+	if s == nil || a == nil || a.project == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.recentTabs = moveToFront(s.recentTabs, a)
+}
+
+// forgetProject removes a closed project from the window's recent-project order.
+func (s *windowSessions) forgetProject(a *App) {
+	if s == nil || a == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.forgetProjectLocked(a)
+}
+
+func (s *windowSessions) forgetProjectLocked(a *App) {
+	for i, recent := range s.recentTabs {
+		if recent == a {
+			s.recentTabs = append(s.recentTabs[:i:i], s.recentTabs[i+1:]...)
+			return
+		}
+	}
+}
+
+func moveToFront(list []*App, target *App) []*App {
+	for i, item := range list {
+		if item == target {
+			if i == 0 {
+				return list
+			}
+			copy(list[1:i+1], list[0:i])
+			list[0] = target
+			return list
+		}
+	}
+	return append([]*App{target}, list...)
+}
+
+// recentProjectTabs fills buf with the window's open non-standalone project tabs, most recently
+// used first, and returns that slice. Projects opened before this window began tracking them,
+// or restored concurrently, are included after the recorded order in strip order so no open
+// project is missed. buf is caller-owned so reading the title allocates nothing.
+func (s *windowSessions) recentProjectTabs(buf []*App) []*App {
+	if s == nil || len(buf) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	add := func(tab *App) bool {
+		if tab == nil || tab.project == nil || tab.project.standalone {
+			return true
+		}
+		for _, listed := range s.list {
+			if listed == tab {
+				for _, seen := range buf[:n] {
+					if seen == tab {
+						return true
+					}
+				}
+				buf[n] = tab
+				n++
+				return n < len(buf)
+			}
+		}
+		return true
+	}
+	for _, tab := range s.recentTabs {
+		if !add(tab) {
+			return buf[:n]
+		}
+	}
+	for _, tab := range s.list {
+		if !add(tab) {
+			break
+		}
+	}
+	return buf[:n]
+}
+
+// releaseWorkspaceNumber frees the window's stable number. It is idempotent because both
+// OnClosed and Run's shutdown path may reach it.
+func (s *windowSessions) releaseWorkspaceNumber() error {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	release := s.workspaceNumberRelease
+	s.workspaceNumberRelease = nil
+	s.mu.Unlock()
+	if release == nil {
+		return nil
+	}
+	return release()
 }
 
 // closeAll closes the project of every tab before the window closes or the application quits.

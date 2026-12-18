@@ -115,7 +115,7 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 24
 
       # The same bytes that the build job built and uploaded, not a second build.
       - name: Download the remote server builds
