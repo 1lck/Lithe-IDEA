@@ -86,6 +86,7 @@ func TestVisualProjectCloneAndCommitReviewBusyDisabledInputs(t *testing.T) {
 				awaitSignal(t, "GitClone", kernel.started)
 				pumpBusyFrame(t, h)
 				h.sendClick(center(h.pageHit(cancelLabel).Bounds))
+				awaitSignal(t, "GitClone context cancelled", kernel.cancelled)
 				pumpBusyFrame(t, h)
 			}, func() {
 				kernel.finish()

@@ -48,7 +48,7 @@ func (n *newProjectState) sidebarRows(language i18n.Language) []sidebarRow {
 // when the plugin revision changes.
 func (a *App) collectNewProjectCatalog() {
 	n := &a.newProject
-	if !n.open || n.busy {
+	if !n.open || n.busy || n.created != "" {
 		return
 	}
 	revision := strconv.Itoa(n.revision)
@@ -69,7 +69,7 @@ func (a *App) collectNewProjectCatalog() {
 // search input has synced its current edit.
 func (a *App) collectNewProjectSearch() {
 	n := &a.newProject
-	if !n.open || n.busy {
+	if !n.open || n.busy || n.created != "" {
 		return
 	}
 	query := strings.TrimSpace(n.search)
@@ -121,7 +121,7 @@ func (a *App) collectNewProjectCheck() {
 // collectNewProjectTools discovers tool installations needed by the selected generator.
 func (a *App) collectNewProjectTools(form *generatorForm) {
 	n := &a.newProject
-	if !n.open || n.busy || form == nil {
+	if !n.open || n.busy || n.created != "" || form == nil {
 		return
 	}
 	ids := form.toolIDs()
@@ -145,7 +145,7 @@ func (a *App) collectNewProjectTools(form *generatorForm) {
 // fields paint so derived defaults and validation problems appear in the same frame.
 func (a *App) applyNewProjectForm(form *generatorForm) {
 	n := &a.newProject
-	if !n.open || n.busy || form == nil || !form.toolsLoaded {
+	if !n.open || n.busy || n.created != "" || form == nil || !form.toolsLoaded {
 		return
 	}
 	result, err, ok := n.formFx.take()
@@ -164,7 +164,7 @@ func (a *App) applyNewProjectForm(form *generatorForm) {
 // so form changes and Name edits trigger evaluation in the same frame before the footer.
 func (a *App) declareNewProjectForm(form *generatorForm) {
 	n := &a.newProject
-	if !n.open || n.busy || form == nil || !form.toolsLoaded {
+	if !n.open || n.busy || n.created != "" || form == nil || !form.toolsLoaded {
 		return
 	}
 	input := form.input(n.name)

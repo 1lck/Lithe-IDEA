@@ -47,25 +47,33 @@ func (k *slowCancelNewProjectKernel) finish() {
 
 type slowCancelCloneKernel struct {
 	*testKernel
-	started   chan struct{}
-	release   chan struct{}
-	startOnce sync.Once
-	relOnce   sync.Once
+	started    chan struct{}
+	cancelled  chan struct{}
+	release    chan struct{}
+	startOnce  sync.Once
+	cancelOnce sync.Once
+	relOnce    sync.Once
 }
 
 func newSlowCancelCloneKernel() *slowCancelCloneKernel {
 	return &slowCancelCloneKernel{
 		testKernel: &testKernel{Client: core.NewClient()},
 		started:    make(chan struct{}),
+		cancelled:  make(chan struct{}),
 		release:    make(chan struct{}),
 	}
 }
 
 func (k *slowCancelCloneKernel) GitClone(ctx context.Context, _, _, _ string) error {
 	k.startOnce.Do(func() { close(k.started) })
-	<-ctx.Done()
-	<-k.release
-	return ctx.Err()
+	select {
+	case <-ctx.Done():
+		k.cancelOnce.Do(func() { close(k.cancelled) })
+		<-k.release
+		return ctx.Err()
+	case <-k.release:
+		return context.Canceled
+	}
 }
 
 func (k *slowCancelCloneKernel) finish() {
@@ -333,6 +341,10 @@ func TestNewProjectSidebarAndCancellingLockedWhileBusyOrCreated(t *testing.T) {
 		n.git = true
 		h.app.invalidator.Invalidate()
 		h.settle()
+		h.await("sidebar search filtered to Synthetic ReqGen", func() bool {
+			_, hasEmpty := h.findPageHit("Empty Project")
+			return n.visible != nil && !hasEmpty
+		})
 
 		h.sendClick(center(h.pageHit(nameLabel).Bounds))
 		if err := h.driver.Type("locked-reqgen"); err != nil {
@@ -435,6 +447,7 @@ func TestCloneModalNoCloseAndGuardedWhileCancelling(t *testing.T) {
 
 	// Cancel enters cancelling state: Cancel button disabled, NoClose hides Close dialog, Escape blocked.
 	h.sendClick(center(h.pageHit(cancelLabel).Bounds))
+	awaitSignal(t, "GitClone context cancelled", kernel.cancelled)
 	pumpBusyFrame(t, h)
 	if !h.app.clone.open || !h.app.clone.busy || !h.app.clone.cancelling {
 		t.Fatalf("clone state while cancelling = open:%v busy:%v cancelling:%v, want all true", h.app.clone.open, h.app.clone.busy, h.app.clone.cancelling)
