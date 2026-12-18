@@ -201,7 +201,8 @@ func (a *App) commands() []command {
 		})
 	}
 
-	// A plugin command opens one of its plugin's tool windows; only commands offered in the palette.
+	// A plugin command toggles its plugin's tool window or runs a plugin action; only commands
+	// offered in the palette.
 	for _, command := range a.pluginCommands {
 		if !pluginCommandOffered(command) {
 			continue
@@ -212,8 +213,8 @@ func (a *App) commands() []command {
 			continue
 		}
 		windowID := pluginItemPrefix + command.ToolWindowID
-		index := slices.IndexFunc(a.chrome.catalog, func(it item) bool { return it.id == windowID })
-		if index < 0 {
+		index, ok := a.chrome.index[windowID]
+		if !ok || !a.chrome.present(index) {
 			continue
 		}
 		add(pluginCommandID(command), t.GroupToolWindows, command.Title, "", true, func() {
