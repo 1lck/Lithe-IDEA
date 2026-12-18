@@ -13,11 +13,9 @@ func (w *window) storedWorkbenchPreferences() core.StoredWorkbenchPreferences {
 }
 
 func (w *window) resolveWorkbenchPreferences(stored core.StoredWorkbenchPreferences) (core.WorkbenchPreferences, bool) {
-	result, err := w.preferenceCache.Resolve(stored)
-	if err != nil {
+	return w.preferenceCache.Resolve(stored, func(err error) {
 		w.reportEssentialsFailure("workbench_preferences", err)
-	}
-	return result, err == nil
+	})
 }
 
 func (w *window) resetWorkbenchPreferences() {

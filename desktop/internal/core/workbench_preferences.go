@@ -1,6 +1,9 @@
 package core
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 // StoredWorkbenchPreferences carries the host's stored values without interpreting them.
 type StoredWorkbenchPreferences struct {
@@ -46,21 +49,33 @@ func (c *Client) ResolveWorkbenchPreferences(ctx context.Context, stored StoredW
 // WorkbenchPreferenceCache belongs to one window thread. Cursor painting and
 // Agent indicators read the same projection until a setting actually changes.
 type WorkbenchPreferenceCache struct {
-	valid    bool
-	stored   StoredWorkbenchPreferences
-	resolved WorkbenchPreferences
+	unsupported bool
+	valid       bool
+	stored      StoredWorkbenchPreferences
+	resolved    WorkbenchPreferences
 }
 
-// Resolve saves only successful answers. An error leaves the last known
-// projection available for display; callers must not commit a failed edit.
-func (c *WorkbenchPreferenceCache) Resolve(stored StoredWorkbenchPreferences) (WorkbenchPreferences, error) {
-	if c.valid && stored == c.stored {
-		return c.resolved, nil
+// Resolve reports a failed lookup and leaves the last projection available for display.
+// A false result must not be used to commit an edit. The linked Core cannot acquire an
+// unsupported command mid-session, so don't query or log it again on every frame.
+func (c *WorkbenchPreferenceCache) Resolve(stored StoredWorkbenchPreferences, report func(error)) (WorkbenchPreferences, bool) {
+	return c.resolve(stored, NewClient().ResolveWorkbenchPreferences, report)
+}
+
+func (c *WorkbenchPreferenceCache) resolve(stored StoredWorkbenchPreferences, lookup func(context.Context, StoredWorkbenchPreferences) (WorkbenchPreferences, error), report func(error)) (WorkbenchPreferences, bool) {
+	if c.unsupported {
+		return c.resolved, false
 	}
-	resolved, err := NewClient().ResolveWorkbenchPreferences(context.Background(), stored)
+	if c.valid && stored == c.stored {
+		return c.resolved, true
+	}
+	resolved, err := lookup(context.Background(), stored)
 	if err != nil {
-		return c.resolved, err
+		var failure *Error
+		c.unsupported = errors.As(err, &failure) && failure.Code == CodeNotSupported
+		report(err)
+		return c.resolved, false
 	}
 	c.valid, c.stored, c.resolved = true, stored, resolved
-	return resolved, nil
+	return resolved, true
 }

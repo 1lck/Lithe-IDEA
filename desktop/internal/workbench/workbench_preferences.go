@@ -18,11 +18,9 @@ func (a *App) workbenchPreferences() core.WorkbenchPreferences {
 }
 
 func (a *App) resolveWorkbenchPreferences(stored core.StoredWorkbenchPreferences) (core.WorkbenchPreferences, bool) {
-	result, err := a.preferenceCache.Resolve(stored)
-	if err != nil {
+	return a.preferenceCache.Resolve(stored, func(err error) {
 		a.backgroundFailed("workbench_preferences", err)
-	}
-	return result, err == nil
+	})
 }
 
 // storedLimit keeps the existing on-disk zero sentinel for a default.
