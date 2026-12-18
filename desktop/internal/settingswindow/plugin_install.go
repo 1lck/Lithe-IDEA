@@ -223,6 +223,10 @@ func (w *window) pluginInstallModal() {
 	}
 	progress := dialog.progress.Load()
 	preparingRuntime := progress != nil && progress.runtime != nil
+	if !dialog.open {
+		return
+	}
+	locked := outcome == pluginInstallPending && committing && !preparingRuntime
 
 	review := dialog.review.Load()
 	description := dialog.name
@@ -247,8 +251,9 @@ func (w *window) pluginInstallModal() {
 	if outcome == pluginInstallFailed {
 		title = i18n.Shared(language, "desktop.marketplace.installFailed")
 	}
-	closed := ui.Modal(&dialog.open, title,
-		ui.ModalSpec{Width: 620, Description: description}, func() {
+	open := true
+	closed := ui.Modal(&open, title,
+		ui.ModalSpec{Width: 620, Description: description, NoClose: locked}, func() {
 			ui.Column().FillWidth().Gap(8).Children(func() {
 				switch {
 				case outcome == pluginInstallSucceeded:
@@ -276,7 +281,7 @@ func (w *window) pluginInstallModal() {
 				retried = ui.Button(i18n.Shared(language, "ui.retry")).Primary().Disabled(dialog.retry == nil).Clicked()
 				return
 			}
-			if committing && !preparingRuntime {
+			if locked {
 				return
 			}
 			cancelled = ui.Button(i18n.Shared(language, "desktop.marketplace.cancel")).Outline().Clicked()
@@ -298,7 +303,7 @@ func (w *window) pluginInstallModal() {
 				dialog.retry()
 			}
 		})
-	case downloadConfirmed:
+	case downloadConfirmed && !locked:
 		ui.After(func() {
 			if w.install == dialog && dialog.download != nil {
 				start := dialog.download
@@ -306,14 +311,14 @@ func (w *window) pluginInstallModal() {
 				start()
 			}
 		})
-	case confirmed:
+	case confirmed && !locked:
 		ui.After(func() {
 			close(dialog.approved)
 			if dialog.background {
 				dialog.open = false
 			}
 		})
-	case closed || cancelled:
+	case (closed || cancelled) && !locked:
 		ui.After(w.dismissPluginInstall)
 	}
 }

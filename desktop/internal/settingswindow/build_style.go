@@ -283,13 +283,22 @@ func (w *window) iconButton(icon gfx.Icon, label string, disabled bool) bool {
 // filterField is a field of the prototype's look: a frame with the search glyph in front
 // of the words. It returns the field's box, whose Submitted reports Enter.
 func (w *window) filterField(value *string, label, placeholder string, glyph bool) ui.Box {
+	return w.editableField(value, label, placeholder, glyph, false)
+}
+
+// editableField draws a prototype-styled text input and dims and disables input while busy.
+func (w *window) editableField(value *string, label, placeholder string, glyph, disabled bool) ui.Box {
 	b := &w.bp
 	var field ui.Box
-	ui.Row().FillWidth().MinWidth(0).Height(26).PadX(8).Gap(6).Items(ui.Center).Radius(6).Border(1, b.line).Background(b.surface).Children(func() {
+	row := ui.Row().FillWidth().MinWidth(0).Height(26).PadX(8).Gap(6).Items(ui.Center).Radius(6).Border(1, b.line).Background(b.surface)
+	if disabled {
+		row = row.Opacity(0.62)
+	}
+	row.Children(func() {
 		if glyph {
 			ui.Icon(icons.Search).Size(12, 12).Color(b.faint).Shrink(0)
 		}
-		field = ui.TextFieldBase(value, label, placeholder).Grow(1).Shrink(1).MinWidth(0).FillHeight().FontSize(buildFont).Color(b.text)
+		field = ui.TextFieldBase(value, label, placeholder).Grow(1).Shrink(1).MinWidth(0).FillHeight().FontSize(buildFont).Color(b.text).Disabled(disabled)
 	})
 	return field
 }
