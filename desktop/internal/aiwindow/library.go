@@ -1219,6 +1219,9 @@ func timeoutSeconds(text string) (uint32, bool) {
 func (m *Model) saveServer() {
 	l := &m.library
 	d := &l.server
+	if d.reading {
+		return
+	}
 	server, problem := d.libraryServer()
 	library := l.savedLibrary()
 	at := -1

@@ -441,6 +441,9 @@ func (m *Model) deletePlan(id string) {
 // change.
 func (m *Model) previewPlan(id string) {
 	p := &m.plans
+	if p.apply.applying {
+		return
+	}
 	plan := p.find(id)
 	if plan == nil {
 		return
@@ -489,8 +492,11 @@ func previewChanges(preview *agents.PlanPreview) bool {
 	return false
 }
 
-// closeApply closes the dialog that applies a plan; an apply that runs goes on.
+// closeApply closes the dialog that applies a plan when no apply is running.
 func (m *Model) closeApply() {
+	if m.plans.apply.applying {
+		return
+	}
 	m.plans.apply.open = false
 }
 
@@ -501,7 +507,7 @@ func (m *Model) closeApply() {
 func (m *Model) applyPlan() {
 	p := &m.plans
 	d := &p.apply
-	if d.applying || !previewChanges(d.preview) {
+	if !d.open || d.applying || p.busy[d.plan] || !previewChanges(d.preview) {
 		return
 	}
 	id, token, name := d.plan, d.preview.Token, d.name

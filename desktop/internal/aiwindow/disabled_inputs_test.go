@@ -1,11 +1,18 @@
 package aiwindow
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -175,6 +182,9 @@ type blockingAIWindowSource struct {
 	alertCalls          atomic.Int32
 	parseCalls          atomic.Int32
 	applyProvidersCalls atomic.Int32
+	saveLibraryCalls    atomic.Int32
+	checkServerCalls    atomic.Int32
+	applyPlanCalls      atomic.Int32
 
 	captureGate        blockingGate
 	renameGate         blockingGate
@@ -185,6 +195,9 @@ type blockingAIWindowSource struct {
 	alertGate2         blockingGate
 	parseGate          blockingGate
 	applyProvidersGate blockingGate
+	saveLibraryGate    blockingGate
+	checkServerGate    blockingGate
+	applyPlanGate      blockingGate
 }
 
 func newBlockingAIWindowSource(base *fakeSource) *blockingAIWindowSource {
@@ -195,6 +208,7 @@ func (s *blockingAIWindowSource) ReleaseAll() {
 	for _, g := range []*blockingGate{
 		&s.captureGate, &s.renameGate, &s.createGate, &s.writeGate,
 		&s.priceGate, &s.alertGate, &s.alertGate2, &s.parseGate, &s.applyProvidersGate,
+		&s.saveLibraryGate, &s.checkServerGate, &s.applyPlanGate,
 	} {
 		g.Release()
 	}
@@ -268,6 +282,30 @@ func (s *blockingAIWindowSource) ApplyProviders(ctx context.Context, agent strin
 		return agents.ProvidersApplied{}, err
 	}
 	return s.fakeSource.ApplyProviders(ctx, agent, change)
+}
+
+func (s *blockingAIWindowSource) SaveLibrary(ctx context.Context, revision string, library agents.Library) (agents.LibrarySaved, error) {
+	s.saveLibraryCalls.Add(1)
+	if err := s.saveLibraryGate.Wait(ctx); err != nil {
+		return agents.LibrarySaved{}, err
+	}
+	return s.fakeSource.SaveLibrary(ctx, revision, library)
+}
+
+func (s *blockingAIWindowSource) CheckServer(ctx context.Context, name string, environment map[string]string, stderr bool) (agents.ServerCheck, error) {
+	s.checkServerCalls.Add(1)
+	if err := s.checkServerGate.Wait(ctx); err != nil {
+		return agents.ServerCheck{}, err
+	}
+	return s.fakeSource.CheckServer(ctx, name, environment, stderr)
+}
+
+func (s *blockingAIWindowSource) ApplyPlan(ctx context.Context, plan, token string) (agents.PlanApplyResult, error) {
+	s.applyPlanCalls.Add(1)
+	if err := s.applyPlanGate.Wait(ctx); err != nil {
+		return agents.PlanApplyResult{}, err
+	}
+	return s.fakeSource.ApplyPlan(ctx, plan, token)
 }
 
 func assertAIWindowReadOnlyControlRejectsEdits(t *testing.T, driver *app.Driver, label string, priorFocusID gfx.ID, current func() string, want string) {
@@ -1495,8 +1533,12 @@ func TestAgentsModelFieldReadOnlyRejectsInputWhileBusy(t *testing.T) {
 
 type blockingGlobalProviders struct {
 	*fakeGlobalProviders
-	saveCalls atomic.Int32
-	saveGate  blockingGate
+	saveCalls           atomic.Int32
+	saveGate            blockingGate
+	removeCalls         atomic.Int32
+	removeGate          blockingGate
+	useGlobalModelCalls atomic.Int32
+	useGlobalModelGate  blockingGate
 }
 
 func (b *blockingGlobalProviders) SaveGlobalProvider(ctx context.Context, p agents.GlobalProvider, previousID string) ([]agents.GlobalProvider, error) {
@@ -1507,10 +1549,64 @@ func (b *blockingGlobalProviders) SaveGlobalProvider(ctx context.Context, p agen
 	return b.fakeGlobalProviders.SaveGlobalProvider(ctx, p, previousID)
 }
 
+func (b *blockingGlobalProviders) RemoveGlobalProvider(ctx context.Context, id string) ([]agents.GlobalProvider, error) {
+	b.removeCalls.Add(1)
+	if err := b.removeGate.Wait(ctx); err != nil {
+		return nil, err
+	}
+	return b.fakeGlobalProviders.RemoveGlobalProvider(ctx, id)
+}
+
+func (b *blockingGlobalProviders) UseGlobalModel(ctx context.Context, agent, providerID, modelID, key string) (agents.GlobalModelApplied, error) {
+	b.useGlobalModelCalls.Add(1)
+	if err := b.useGlobalModelGate.Wait(ctx); err != nil {
+		return agents.GlobalModelApplied{}, err
+	}
+	return b.fakeGlobalProviders.UseGlobalModel(ctx, agent, providerID, modelID, key)
+}
+
+type blockingProbeKernel struct {
+	ai.ProbeKernel
+	iconCalls atomic.Int32
+	iconGate  blockingGate
+	iconURLs  []string
+}
+
+func (b *blockingProbeKernel) ProviderIconCandidates(ctx context.Context, baseURL string, allowsInsecureHTTP bool) (ai.IconCandidatesPlan, error) {
+	b.iconCalls.Add(1)
+	if err := b.iconGate.Wait(ctx); err != nil {
+		return ai.IconCandidatesPlan{}, err
+	}
+	if len(b.iconURLs) > 0 {
+		return ai.IconCandidatesPlan{
+			URLs:                 slices.Clone(b.iconURLs),
+			MaximumResponseBytes: 65536,
+			TimeoutMilliseconds:  5000,
+		}, nil
+	}
+	return b.ProbeKernel.ProviderIconCandidates(ctx, baseURL, allowsInsecureHTTP)
+}
+
 func openBlockingGlobalProvidersDriver(t *testing.T, source *fakeSource, list []agents.GlobalProvider) (*window, *blockingGlobalProviders, *app.Driver) {
+	t.Helper()
+	return openBlockingGlobalProvidersDriverWith(t, source, PageProviders, list, nil, nil, nil)
+}
+
+func openBlockingGlobalProvidersDriverWith(
+	t *testing.T,
+	source *fakeSource,
+	page Page,
+	list []agents.GlobalProvider,
+	probeKernel ai.ProbeKernel,
+	clipboard func(string) error,
+	onWake func(),
+) (*window, *blockingGlobalProviders, *app.Driver) {
 	t.Helper()
 	if source == nil {
 		source = newFakeSource()
+	}
+	if probeKernel == nil {
+		probeKernel = ai.NewClient(core.NewClient())
 	}
 	gp := &blockingGlobalProviders{
 		fakeGlobalProviders: &fakeGlobalProviders{providers: list, agents: source},
@@ -1523,14 +1619,24 @@ func openBlockingGlobalProvidersDriver(t *testing.T, source *fakeSource, list []
 	w := &window{ctrl: NewController(WindowOptions{
 		Source:          source,
 		GlobalProviders: gp,
-		ProbeKernel:     ai.NewClient(core.NewClient()),
+		ProbeKernel:     probeKernel,
 		ProviderKeys:    keyStore,
 		Language:        func() i18n.Language { return i18n.English },
 		Dark:            func() bool { return false },
 		Agents:          func() []Agent { return testAgents() },
+		Clipboard:       clipboard,
 		Now:             func() time.Time { return testNow },
 	})}
-	w.model = newModel(w.ctrl.opts, PageProviders, func() { w.inv.Invalidate() })
+	w.model = newModel(w.ctrl.opts, page, func() {
+		w.inv.Invalidate()
+		if onWake != nil {
+			onWake()
+		}
+	})
+	t.Cleanup(func() {
+		w.model.close()
+		w.model.running.Wait()
+	})
 	w.model.start()
 
 	config := w.config()
@@ -1541,6 +1647,8 @@ func openBlockingGlobalProvidersDriver(t *testing.T, source *fakeSource, list []
 	}
 	t.Cleanup(driver.Close)
 	t.Cleanup(gp.saveGate.Release)
+	t.Cleanup(gp.removeGate.Release)
+	t.Cleanup(gp.useGlobalModelGate.Release)
 
 	if err := driver.Resize(windowWidth, 1040); err != nil {
 		t.Fatal(err)
@@ -1895,5 +2003,626 @@ func TestAgentSettingsDisabledFieldsRejectInputAndReentryWhileBusy(t *testing.T)
 	paint(t, driver)
 	if _, exists := m.agentsUI.settingTexts[itemKey]; exists {
 		t.Fatalf("notes draft remained after successful save: %q", m.agentsUI.settingTexts[itemKey])
+	}
+}
+
+func TestGlobalProviderModalFoldsAndInlineActionsGuardedWhileSaving(t *testing.T) {
+	w, gp, driver := openBlockingGlobalProvidersDriver(t, nil, sampleGlobalProviders())
+	m := w.model
+
+	m.openNewGlobalProvider()
+	d := &m.globalProviders.edit
+	d.name = "Fold Guard Relay"
+	d.setCurrentURL("https://fold.example.com/v1")
+	d.newKey = "sk-fold-1234"
+	for i := 0; i < collapsedModelChips+3; i++ {
+		d.models = append(d.models, agents.GlobalModel{
+			ID:       "model-" + strconv.Itoa(i+1),
+			Protocol: agents.WireProtocolChatCompletions,
+			Selected: i%2 == 0,
+		})
+	}
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	advancedLabel := i18n.Shared(i18n.English, "desktop.aiWindow.globalProviders.advanced")
+	moreEndpointsLabel := i18n.Shared(i18n.English, "desktop.aiWindow.globalProviders.moreEndpoints")
+	showKeyLabel := i18n.Shared(i18n.English, "desktop.aiWindow.globalProviders.showKey")
+	filterSelectedLabel := i18n.Shared(i18n.English, "desktop.aiWindow.globalProviders.filterSelected")
+	showRemainingLabel := i18n.SharedFormat(i18n.English, "desktop.aiWindow.globalProviders.showRemaining", map[string]string{
+		"count": strconv.Itoa(3),
+	})
+	saveLabel := i18n.Shared(i18n.English, "desktop.aiWindow.globalProviders.addAction")
+
+	// Scroll to verify Advanced & More endpoints folds are enabled while idle, then scroll back.
+	scrollModal := func(deltaY float32) {
+		t.Helper()
+		if err := driver.Scroll(gfx.ScrollEvent{X: windowWidth / 2, Y: 480, DeltaY: deltaY, Precise: true}); err != nil {
+			t.Fatal(err)
+		}
+		paint(t, driver)
+		paint(t, driver)
+	}
+	scrollModal(600)
+	assertEnabledButton(t, driver, advancedLabel)
+	assertEnabledButton(t, driver, moreEndpointsLabel)
+	scrollModal(-600)
+
+	gp.saveGate.Arm(refusal("aiProviders.saveFailed"))
+	clickHit(t, driver, assertEnabledButton(t, driver, saveLabel))
+	gp.saveGate.Await(t, "SaveGlobalProvider")
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	if !d.saving {
+		t.Fatal("globalProviderDialog did not enter saving state")
+	}
+	assertDisabledButton(t, driver, showKeyLabel)
+	assertDisabledButton(t, driver, filterSelectedLabel)
+	assertDisabledButton(t, driver, showRemainingLabel)
+
+	scrollModal(600)
+	assertDisabledButton(t, driver, advancedLabel)
+	assertDisabledButton(t, driver, moreEndpointsLabel)
+	// Clicking disabled fold buttons while saving must not toggle fold state.
+	clickHit(t, driver, buttonHitsOf(driver, advancedLabel)[0])
+	clickHit(t, driver, buttonHitsOf(driver, moreEndpointsLabel)[0])
+	paint(t, driver)
+	if d.advancedOpen || d.moreEndpointsOpen {
+		t.Fatalf("disabled fold buttons toggled while saving: advancedOpen=%v moreEndpointsOpen=%v", d.advancedOpen, d.moreEndpointsOpen)
+	}
+	scrollModal(-600)
+
+	gp.saveGate.Release()
+	settle(t, m)
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+	scrollModal(600)
+	assertEnabledButton(t, driver, advancedLabel)
+	assertEnabledButton(t, driver, moreEndpointsLabel)
+}
+
+func TestGlobalProviderFetchIconLateResponseDoesNotMutateOrLockWhileSaving(t *testing.T) {
+	var pngBuf bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	img.Set(0, 0, color.RGBA{R: 12, G: 120, B: 240, A: 255})
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatal(err)
+	}
+	pngBytes := pngBuf.Bytes()
+
+	var failHTTP atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if failHTTP.Load() {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(pngBytes)
+	}))
+	t.Cleanup(srv.Close)
+
+	kernel := &blockingProbeKernel{
+		ProbeKernel: ai.NewClient(core.NewClient()),
+		iconURLs:    []string{srv.URL + "/icon.png"},
+	}
+	woke := make(chan struct{}, 32)
+	w, gp, driver := openBlockingGlobalProvidersDriverWith(t, nil, PageProviders, sampleGlobalProviders(), kernel, nil, func() {
+		select {
+		case woke <- struct{}{}:
+		default:
+		}
+	})
+	t.Cleanup(kernel.iconGate.Release)
+
+	m := w.model
+	m.openEditGlobalProvider("lithe-relay")
+	settle(t, m)
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	d := &m.globalProviders.edit
+	fetchLabel := i18n.Shared(i18n.English, "desktop.aiWindow.globalProviders.fetchIcon")
+	fetchingLabel := i18n.Shared(i18n.English, "desktop.aiWindow.globalProviders.fetchingIcon")
+	saveLabel := i18n.Shared(i18n.English, "desktop.aiWindow.save")
+
+	awaitFetchPost := func() {
+		t.Helper()
+		timer := time.NewTimer(5 * time.Second)
+		defer timer.Stop()
+		for d.fetchingIcon {
+			select {
+			case <-woke:
+				paint(t, driver)
+			case <-timer.C:
+				t.Fatal("timed out waiting for fetchGlobalProviderIcon m.post")
+			}
+		}
+	}
+
+	// Case 1: Late successful icon fetch arrives while saving -> must reset fetchingIcon without mutating icon preview.
+	kernel.iconGate.Arm(nil)
+	clickHit(t, driver, assertEnabledButton(t, driver, fetchLabel))
+	kernel.iconGate.Await(t, "ProviderIconCandidates#1")
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+	if !d.fetchingIcon {
+		t.Fatal("dialog did not enter fetchingIcon state")
+	}
+
+	gp.saveGate.Arm(refusal("aiProviders.saveFailed"))
+	clickHit(t, driver, assertEnabledButton(t, driver, saveLabel))
+	gp.saveGate.Await(t, "SaveGlobalProvider#1")
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	kernel.iconGate.Release()
+	awaitFetchPost()
+	if d.fetchingIcon {
+		t.Fatal("fetchingIcon stayed true after late fetch finished during save")
+	}
+	if d.icon == nil || d.icon.Kind != "builtin" || d.icon.Name != "sparkles" || len(d.pendingIconBytes) != 0 {
+		t.Fatalf("late icon fetch mutated preview while saving: icon=%+v pendingBytes=%d", d.icon, len(d.pendingIconBytes))
+	}
+
+	gp.saveGate.Release()
+	settle(t, m)
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+	assertEnabledButton(t, driver, fetchLabel)
+	if hits := buttonHitsOf(driver, fetchingLabel); len(hits) != 0 {
+		t.Fatalf("fetching button still shown after save failure: %+v", hits)
+	}
+
+	// Case 2: Late failed icon fetch arrives while saving -> must reset fetchingIcon without writing iconErr.
+	failHTTP.Store(true)
+	kernel.iconGate.Arm(nil)
+	clickHit(t, driver, assertEnabledButton(t, driver, fetchLabel))
+	kernel.iconGate.Await(t, "ProviderIconCandidates#2")
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	gp.saveGate.Arm(refusal("aiProviders.saveFailed"))
+	clickHit(t, driver, assertEnabledButton(t, driver, saveLabel))
+	gp.saveGate.Await(t, "SaveGlobalProvider#2")
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	kernel.iconGate.Release()
+	awaitFetchPost()
+	if d.fetchingIcon || d.iconErr != "" {
+		t.Fatalf("late failed icon fetch left fetchingIcon=%v iconErr=%q", d.fetchingIcon, d.iconErr)
+	}
+	gp.saveGate.Release()
+	settle(t, m)
+	w.inv.Invalidate()
+	paint(t, driver)
+	assertEnabledButton(t, driver, fetchLabel)
+}
+
+func TestApplyGlobalModelReentryAndGlobalProviderRowKeyDisabledWhileBusy(t *testing.T) {
+	// Part A: applyGlobalModel must reject re-entry while fieldKey(agent, SetModel) is busy.
+	t.Run("applyGlobalModel-reentry", func(t *testing.T) {
+		w, gp, driver := openBlockingGlobalProvidersDriverWith(t, nil, PageAgents, sampleGlobalProviders(), nil, nil, nil)
+		m := w.model
+		m.loadGlobalProviders()
+		settle(t, m)
+
+		gp.useGlobalModelGate.Arm(refusal("agentProviders.invalid"))
+		m.applyGlobalModel(alphaKey, "lithe-relay", "gpt-5")
+		gp.useGlobalModelGate.Await(t, "UseGlobalModel")
+		w.inv.Invalidate()
+		paint(t, driver)
+
+		if !m.providers.busy(fieldKey(alphaKey, agents.ProviderOpSetModel)) {
+			t.Fatal("providers model did not mark alpha model busy during applyGlobalModel")
+		}
+		m.applyGlobalModel(alphaKey, "lithe-relay", "gpt-4.1")
+		paint(t, driver)
+		if got := gp.useGlobalModelCalls.Load(); got != 1 {
+			t.Fatalf("UseGlobalModel calls while busy = %d, want 1", got)
+		}
+		gp.useGlobalModelGate.Release()
+		settle(t, m)
+	})
+
+	// Part B: row key reveal and copy buttons must be disabled while toggling or removing that provider.
+	t.Run("row-key-actions-disabled-while-busy", func(t *testing.T) {
+		var clipboardMu sync.Mutex
+		var clipboardWrites []string
+		clip := func(text string) error {
+			clipboardMu.Lock()
+			clipboardWrites = append(clipboardWrites, text)
+			clipboardMu.Unlock()
+			return nil
+		}
+		w, gp, driver := openBlockingGlobalProvidersDriverWith(t, nil, PageProviders, sampleGlobalProviders(), nil, clip, nil)
+		m := w.model
+
+		// Reveal lithe-relay's active key first so both the reveal button and Copy button are visible.
+		m.revealGlobalRowKey("lithe-relay", "primary")
+		settle(t, m)
+		w.inv.Invalidate()
+		paint(t, driver)
+		paint(t, driver)
+
+		const plainSecret = "sk-user-demo-secret-aszY"
+		copyLabel := i18n.Shared(i18n.English, "desktop.aiWindow.globalProviders.copyKey")
+		assertEnabledButton(t, driver, plainSecret)
+		assertEnabledButton(t, driver, copyLabel)
+
+		// Toggle lithe-relay off while saveGate is held -> row becomes busy.
+		gp.saveGate.Arm(refusal("aiProviders.saveFailed"))
+		toggleHits := hitsOf(driver, "Lithe Relay")
+		var switchHit gfx.Hit
+		for _, h := range toggleHits {
+			if h.Role == gfx.RoleSwitch {
+				switchHit = h
+				break
+			}
+		}
+		if switchHit.ID.IsZero() {
+			t.Fatalf("no switch hit found for Lithe Relay in %+v", toggleHits)
+		}
+		clickHit(t, driver, switchHit)
+		gp.saveGate.Await(t, "SaveGlobalProvider-toggle")
+		w.inv.Invalidate()
+		paint(t, driver)
+		paint(t, driver)
+
+		if !m.globalProviders.busy("lithe-relay") {
+			t.Fatal("globalProviders did not mark lithe-relay busy while toggling")
+		}
+		assertDisabledButton(t, driver, plainSecret)
+		assertDisabledButton(t, driver, copyLabel)
+
+		// Direct model calls while busy must not hide/clear the key or write clipboard.
+		m.revealGlobalRowKey("lithe-relay", "primary")
+		m.copyGlobalKey("lithe-relay", "primary", plainSecret)
+		clipboardMu.Lock()
+		copiedCount := len(clipboardWrites)
+		clipboardMu.Unlock()
+		if m.globalProviders.revealedRowKey == "" || copiedCount != 0 {
+			t.Fatalf("busy row allowed key/copy action: revealed=%q copiedCount=%d", m.globalProviders.revealedRowKey, copiedCount)
+		}
+
+		gp.saveGate.Release()
+		settle(t, m)
+		w.inv.Invalidate()
+		paint(t, driver)
+		paint(t, driver)
+		assertEnabledButton(t, driver, plainSecret)
+		assertEnabledButton(t, driver, copyLabel)
+	})
+}
+
+func TestPlanApplyDialogNoCloseAndReentryWhileApplying(t *testing.T) {
+	const dialogCloseLabel = "Close dialog"
+
+	w, src, driver := openAIWindowDriver(t, newFakeSource(), PageAgents, nil)
+	m := w.model
+	m.previewPlan(focusPlan)
+	settle(t, m)
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	d := &m.plans.apply
+	if !d.open || d.preview == nil {
+		t.Fatalf("planApplyDialog did not open with preview: open=%v preview=%v", d.open, d.preview)
+	}
+	if closeHits := buttonHitsOf(driver, dialogCloseLabel); len(closeHits) != 1 {
+		t.Fatalf("close dialog buttons before applying = %+v, want 1", closeHits)
+	}
+	cancelLabel := i18n.Shared(i18n.English, "desktop.aiWindow.cancel")
+	applyLabel := i18n.Shared(i18n.English, "desktop.aiWindow.plans.apply")
+	applyingLabel := i18n.Shared(i18n.English, "desktop.aiWindow.plans.applying")
+	assertEnabledButton(t, driver, cancelLabel)
+
+	src.applyPlanGate.Arm(refusal("agentPlans.applyFailed"))
+	clickHit(t, driver, assertEnabledButton(t, driver, applyLabel))
+	src.applyPlanGate.Await(t, "ApplyPlan")
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	if !d.applying || !d.open {
+		t.Fatalf("planApplyDialog while applying: applying=%v open=%v", d.applying, d.open)
+	}
+	assertDisabledButton(t, driver, cancelLabel)
+	assertDisabledButton(t, driver, applyingLabel)
+	if closeHits := buttonHitsOf(driver, dialogCloseLabel); len(closeHits) != 0 {
+		t.Fatalf("close dialog buttons while applying = %+v, want none", closeHits)
+	}
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	if !d.open {
+		t.Fatal("Escape dismissed planApplyDialog while applying")
+	}
+
+	m.closeApply()
+	m.applyPlan()
+	m.previewPlan(reviewPlan)
+	paint(t, driver)
+	if src.applyPlanCalls.Load() != 1 || !d.open || !d.applying || d.plan != focusPlan {
+		t.Fatalf("re-entry mutated applying plan dialog: calls=%d open=%v applying=%v plan=%q",
+			src.applyPlanCalls.Load(), d.open, d.applying, d.plan)
+	}
+
+	// Failure unlocks Cancel, Close button, and Escape so the error state is never locked.
+	src.applyPlanGate.Release()
+	settle(t, m)
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+	if d.applying || !d.open || m.plans.notice != "agentPlans.applyFailed" {
+		t.Fatalf("after ApplyPlan failure: applying=%v open=%v notice=%q", d.applying, d.open, m.plans.notice)
+	}
+	assertEnabledButton(t, driver, cancelLabel)
+	if closeHits := buttonHitsOf(driver, dialogCloseLabel); len(closeHits) != 1 {
+		t.Fatalf("close dialog buttons after failure = %+v, want 1", closeHits)
+	}
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	if d.open {
+		t.Fatal("Escape after ApplyPlan failure did not close planApplyDialog")
+	}
+
+	// agentPlans.stateChanged must also clear d.applying and unlock re-preview cancellation.
+	plansOf(src.fakeSource, func(p *plansFake) { p.stale = 1 })
+	m.previewPlan(focusPlan)
+	settle(t, m)
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+	src.applyPlanGate.Arm(nil)
+	clickHit(t, driver, assertEnabledButton(t, driver, applyLabel))
+	src.applyPlanGate.Await(t, "ApplyPlan#stateChanged")
+	src.applyPlanGate.Release()
+	settle(t, m)
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+	if d.applying || !d.open || !d.again {
+		t.Fatalf("after stateChanged: applying=%v open=%v again=%v", d.applying, d.open, d.again)
+	}
+	assertEnabledButton(t, driver, cancelLabel)
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	if d.open {
+		t.Fatal("Escape after stateChanged re-preview did not close planApplyDialog")
+	}
+}
+
+func TestServerCheckDialogNoCloseWhileSavingAndCancellableWhileRunning(t *testing.T) {
+	const dialogCloseLabel = "Close dialog"
+
+	w, src, driver := openAIWindowDriver(t, newFakeSource(), PageLibrary, func(m *Model) {
+		m.showLibraryTab(libraryServers)
+	})
+	m := w.model
+	closeLabel := i18n.Shared(i18n.English, "desktop.aiWindow.library.close")
+	saveToolsLabel := i18n.Shared(i18n.English, "desktop.aiWindow.library.check.saveTools")
+	// Windows custom titlebar also renders a caption button labeled "Close" at Layer 65535;
+	// match only the modal dialog button on the same layer as a known modal control.
+	assertModalClose := func(modalLayer uint16, wantDisabled bool) gfx.Hit {
+		t.Helper()
+		var hits []gfx.Hit
+		for _, hit := range buttonHitsOf(driver, closeLabel) {
+			if hit.Layer == modalLayer {
+				hits = append(hits, hit)
+			}
+		}
+		if len(hits) != 1 || hits[0].Disabled != wantDisabled {
+			t.Fatalf("%q modal button hits on layer %d = %+v, want 1 hit with Disabled=%v", closeLabel, modalLayer, hits, wantDisabled)
+		}
+		return hits[0]
+	}
+
+	// Phase 1: d.running (read-only probe) MUST stay cancellable via Close / Close dialog / Escape.
+	src.checkServerGate.Arm(nil)
+	m.checkServer("docs-search")
+	src.checkServerGate.Await(t, "CheckServer#1")
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	c := &m.library.check
+	if !c.open || !c.running {
+		t.Fatalf("serverCheckDialog while running: open=%v running=%v", c.open, c.running)
+	}
+	closeHits := buttonHitsOf(driver, dialogCloseLabel)
+	if len(closeHits) != 1 {
+		t.Fatalf("close dialog buttons while running = %+v, want 1", closeHits)
+	}
+	assertModalClose(closeHits[0].Layer, false)
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	if c.open {
+		t.Fatal("Escape did not cancel running read-only serverCheckDialog")
+	}
+	src.checkServerGate.Release()
+	settle(t, m)
+	if c.open || c.result != nil {
+		t.Fatalf("late check answer leaked after cancel: open=%v result=%v", c.open, c.result)
+	}
+
+	// Phase 2: d.saving (saving checked tools) MUST block Close / NoClose / Escape and re-entry.
+	m.checkServer("docs-search")
+	settle(t, m)
+	m.switchCheckedTool("search", false)
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	src.saveLibraryGate.Arm(refusal("agentLibrary.saveFailed"))
+	clickHit(t, driver, assertEnabledButton(t, driver, saveToolsLabel))
+	src.saveLibraryGate.Await(t, "SaveLibrary")
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	if !c.open || !c.saving {
+		t.Fatalf("serverCheckDialog while saving: open=%v saving=%v", c.open, c.saving)
+	}
+	assertDisabledButton(t, driver, saveToolsLabel)
+	assertModalClose(buttonHitsOf(driver, saveToolsLabel)[0].Layer, true)
+	if closeHits := buttonHitsOf(driver, dialogCloseLabel); len(closeHits) != 0 {
+		t.Fatalf("close dialog buttons while saving = %+v, want none", closeHits)
+	}
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	if !c.open {
+		t.Fatal("Escape dismissed serverCheckDialog while saving")
+	}
+
+	m.closeServerCheck()
+	m.saveCheckedTools()
+	m.runServerCheck()
+	m.checkServer("issue-tracker")
+	m.switchCheckedTool("search", true)
+	paint(t, driver)
+	if src.saveLibraryCalls.Load() != 1 || !c.open || !c.saving || c.name != "docs-search" || !c.toolOff("search") {
+		t.Fatalf("re-entry mutated saving check dialog: saveCalls=%d open=%v saving=%v name=%q toolOff=%v",
+			src.saveLibraryCalls.Load(), c.open, c.saving, c.name, c.toolOff("search"))
+	}
+
+	src.saveLibraryGate.Release()
+	settle(t, m)
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+	if c.saving || !c.open {
+		t.Fatalf("after save failure: saving=%v open=%v", c.saving, c.open)
+	}
+	closeHits = buttonHitsOf(driver, dialogCloseLabel)
+	if len(closeHits) != 1 {
+		t.Fatalf("close dialog buttons after failure = %+v, want 1", closeHits)
+	}
+	assertModalClose(closeHits[0].Layer, false)
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	if c.open {
+		t.Fatal("Escape after save failure did not close serverCheckDialog")
+	}
+}
+
+func TestLibraryPasteServersCancellableWhileReadingResetsState(t *testing.T) {
+	const dialogCloseLabel = "Close dialog"
+
+	base := newFakeSource()
+	base.parsed = agents.ParsedServers{
+		Servers: []agents.LibraryServer{{Name: "notes-mcp", Transport: "stdio", Command: "notes-server"}},
+	}
+	w, src, driver := openAIWindowDriver(t, base, PageLibrary, func(m *Model) {
+		m.showLibraryTab(libraryServers)
+	})
+	w.model.openServer("")
+	d := &w.model.library.server
+	d.showPaste(true)
+	d.pasted = `{"notes":{"command":"notes"}}`
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	readLabel := i18n.Shared(i18n.English, "desktop.aiWindow.library.servers.read")
+	cancelLabel := i18n.Shared(i18n.English, "desktop.aiWindow.cancel")
+
+	src.parseGate.Arm(nil)
+	clickHit(t, driver, assertEnabledButton(t, driver, readLabel))
+	src.parseGate.Await(t, "ParseServers")
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	if !d.open || !d.reading {
+		t.Fatalf("serverDialog while reading: open=%v reading=%v", d.open, d.reading)
+	}
+	if closeHits := buttonHitsOf(driver, dialogCloseLabel); len(closeHits) != 1 {
+		t.Fatalf("close dialog buttons while reading = %+v, want 1", closeHits)
+	}
+	clickHit(t, driver, assertEnabledButton(t, driver, cancelLabel))
+	paint(t, driver)
+	if d.open || d.reading {
+		t.Fatalf("after Cancel while reading: open=%v reading=%v, want both false", d.open, d.reading)
+	}
+	src.parseGate.Release()
+	settle(t, w.model)
+	if d.open || d.reading || d.filled {
+		t.Fatalf("after late ParseServers settled: open=%v reading=%v filled=%v", d.open, d.reading, d.filled)
+	}
+
+	// Escape must also dismiss serverDialog while reading and reset reading/pasteRun cleanly.
+	w.model.openServer("")
+	d.showPaste(true)
+	d.pasted = `{"notes":{"command":"notes"}}`
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+	src.parseGate.Arm(nil)
+	clickHit(t, driver, assertEnabledButton(t, driver, readLabel))
+	src.parseGate.Await(t, "ParseServers#Escape")
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	if d.open || d.reading {
+		t.Fatalf("after Escape while reading: open=%v reading=%v, want both false", d.open, d.reading)
+	}
+	src.parseGate.Release()
+	settle(t, w.model)
+	if d.open || d.reading || d.filled {
+		t.Fatalf("after Escape late ParseServers settled: open=%v reading=%v filled=%v", d.open, d.reading, d.filled)
+	}
+}
+
+func TestLibraryImportInstructionsDialogCancelClosesAndLeavesServerDialogUntouched(t *testing.T) {
+	w, _, driver := openAIWindowDriver(t, newFakeSource(), PageLibrary, func(m *Model) {
+		m.showLibraryTab(libraryInstructions)
+	})
+	m := w.model
+	m.library.pasteRun = 7
+	m.library.server = serverDialog{open: false, reading: true}
+	m.openImport(gammaKey)
+	w.inv.Invalidate()
+	paint(t, driver)
+	paint(t, driver)
+
+	if !m.library.importing.open {
+		t.Fatal("importDialog did not open")
+	}
+	cancelLabel := i18n.Shared(i18n.English, "desktop.aiWindow.cancel")
+	clickHit(t, driver, assertEnabledButton(t, driver, cancelLabel))
+	paint(t, driver)
+
+	if m.library.importing.open {
+		t.Fatal("Cancel did not close importDialog")
+	}
+	if m.library.pasteRun != 7 || !m.library.server.reading {
+		t.Fatalf("importDialog Cancel mutated server paste state: pasteRun=%d server.reading=%v", m.library.pasteRun, m.library.server.reading)
 	}
 }

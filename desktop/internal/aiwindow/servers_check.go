@@ -120,6 +120,9 @@ func checkTimeout(server agents.LibraryServer) time.Duration {
 // checkServer opens the check dialog on the library's server of name and checks it.
 func (m *Model) checkServer(name string) {
 	c := &m.library.check
+	if c.saving {
+		return
+	}
 	*c = serverCheck{open: true, name: name, seq: c.seq}
 	m.runServerCheck()
 }
@@ -130,6 +133,9 @@ func (m *Model) checkServer(name string) {
 func (m *Model) runServerCheck() {
 	l := &m.library
 	c := &l.check
+	if c.saving {
+		return
+	}
 	server, ok := l.libraryServer(c.name)
 	if !ok {
 		c.err = "agentLibrary.unknownItem"
@@ -172,12 +178,18 @@ func (m *Model) runServerCheck() {
 // dropped.
 func (m *Model) closeServerCheck() {
 	c := &m.library.check
+	if c.saving {
+		return
+	}
 	*c = serverCheck{seq: c.seq + 1}
 }
 
 // switchCheckedTool lets agents use the checked server's tool of name, or leaves it out.
 func (m *Model) switchCheckedTool(name string, on bool) {
 	c := &m.library.check
+	if c.saving {
+		return
+	}
 	switch {
 	case on:
 		c.disabled = slices.DeleteFunc(c.disabled, func(tool string) bool { return tool == name })
@@ -189,7 +201,7 @@ func (m *Model) switchCheckedTool(name string, on bool) {
 // dropUnlistedTools takes the names the server no longer lists out of the tools agents leave out.
 func (m *Model) dropUnlistedTools() {
 	c := &m.library.check
-	if c.result == nil {
+	if c.saving || c.result == nil {
 		return
 	}
 	c.disabled = slices.DeleteFunc(c.disabled, func(tool string) bool {
@@ -202,6 +214,9 @@ func (m *Model) dropUnlistedTools() {
 func (m *Model) saveCheckedTools() {
 	l := &m.library
 	c := &l.check
+	if !c.open || c.running || c.saving || l.busy("server:"+c.name) {
+		return
+	}
 	name := c.name
 	library := l.savedLibrary()
 	at := slices.IndexFunc(library.MCPServers, func(server agents.LibraryServer) bool { return server.Name == name })

@@ -488,7 +488,8 @@ func (w *window) planApplyDialog() {
 	d := &ps.apply
 	pal := &w.pal
 	title := i18n.SharedFormat(w.lang, "desktop.aiWindow.plans.applyTitle", map[string]string{"name": d.name})
-	ui.Modal(&d.open, title, ui.ModalSpec{Width: planApplyWidth}, func() {
+	open := true
+	closed := ui.Modal(&open, title, ui.ModalSpec{Width: planApplyWidth, NoClose: d.applying}, func() {
 		ui.Column().FillWidth().Gap(10).Children(func() {
 			ui.Wrap(i18n.Shared(w.lang, "desktop.aiWindow.plans.applyText")).FontSize(12).Color(pal.muted).LineHeight(18).FillWidth()
 			if d.again {
@@ -523,7 +524,7 @@ func (w *window) planApplyDialog() {
 		})
 	}, func() {
 		ui.Part("cancel")
-		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, false) {
+		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, d.applying) {
 			ui.After(m.closeApply)
 		}
 		label := i18n.Shared(w.lang, "desktop.aiWindow.plans.apply")
@@ -535,6 +536,9 @@ func (w *window) planApplyDialog() {
 			ui.After(m.applyPlan)
 		}
 	})
+	if closed && !d.applying {
+		ui.After(m.closeApply)
+	}
 }
 
 // previewAgent is one agent of a plan's preview: its icon and name with what applying does to it,
