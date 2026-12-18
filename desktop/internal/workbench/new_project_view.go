@@ -193,7 +193,7 @@ func (a *App) newProjectModal() {
 		divider, sidebar = gfx.RGB24(0x333438), gfx.RGB24(0x232427)
 	}
 	open := true
-	ui.Modal(&open, i18n.Shared(language, "desktop.newProject.title"), ui.ModalSpec{Width: 880, Height: 660}, func() {
+	ui.Modal(&open, i18n.Shared(language, "desktop.newProject.title"), ui.ModalSpec{Width: 880, Height: 660, NoClose: n.cancelling}, func() {
 		ui.Row().Fill().Children(func() {
 			a.newProjectSidebar(language, sidebar, divider)
 			ui.Column().Width(1).FillHeight().Shrink(0).Background(divider)
@@ -202,7 +202,7 @@ func (a *App) newProjectModal() {
 	}, func() {
 		a.newProjectFooter(language)
 	})
-	if !open {
+	if !open && !n.cancelling {
 		// Escape, the scrim and the close button end the dialog like Cancel: a running
 		// creation is asked to stop first.
 		ui.After(a.cancelNewProject)
@@ -211,12 +211,13 @@ func (a *App) newProjectModal() {
 
 func (a *App) newProjectSidebar(language i18n.Language, background, divider gfx.Color) {
 	n := &a.newProject
+	locked := n.busy || n.created != ""
 	ui.Column().Width(240).FillHeight().Shrink(0).
 		Background(background).Children(func() {
 		ui.Column().FillWidth().Grow(1).PadSides(10, 12, 0, 12).Gap(12).Children(func() {
 			search := i18n.Shared(language, "search.search")
-			field := ui.TextField(&n.search, search, search).Icon(icons.Search).Action(icons.X, i18n.Shared(language, "native.clearSearch")).AutoFocus()
-			if field.ActionClicked() {
+			field := ui.TextField(&n.search, search, search).Icon(icons.Search).Action(icons.X, i18n.Shared(language, "native.clearSearch")).Disabled(locked).AutoFocus()
+			if !locked && field.ActionClicked() {
 				n.search = ""
 				a.performed("workspace.search.clear", surfaceButton)
 			}
@@ -234,7 +235,7 @@ func (a *App) newProjectSidebar(language i18n.Language, background, divider gfx.
 					return
 				}
 				selected := entry.key == n.choice
-				element := row.Element.FillWidth().Height(26).Items(ui.Center).Gap(8).PadX(10).Radius(4)
+				element := row.Element.FillWidth().Height(26).Items(ui.Center).Gap(8).PadX(10).Radius(4).Disabled(locked)
 				if selected {
 					background := gfx.RGB24(0xE4E6EA)
 					if a.colors.Dark {
@@ -244,10 +245,13 @@ func (a *App) newProjectSidebar(language i18n.Language, background, divider gfx.
 				}
 				element.Children(func() {
 					ui.Icon(icons.Folder).Size(15, 15).Color(a.colors.Subtle)
-					ui.Text(entry.title)
+					text := ui.Text(entry.title)
+					if locked && !selected {
+						text.Color(a.colors.Subtle)
+					}
 				})
 			}).Scrollbars().Label(i18n.Shared(language, "desktop.newProject.title")).Grow(1).FillWidth()
-			if n.list.Changed() {
+			if !locked && n.list.Changed() {
 				if i := n.list.Selected(); i >= 0 && i < len(rows) && !rows[i].header && rows[i].key != n.choice {
 					n.choice, n.err = rows[i].key, ""
 				}
@@ -260,16 +264,26 @@ func (a *App) newProjectSidebar(language i18n.Language, background, divider gfx.
 		// Keep the complete localized label in a wrapping, keyboard-accessible link.
 		label := i18n.Shared(language, "native.getMoreLanguagesAndFrameworksFromPlugins")
 		ui.Part("more-plugins")
+		cursor := gfx.PointerCursorHand
+		linkColor := a.colors.Accent
+		if locked {
+			cursor = gfx.PointerCursorDefault
+			linkColor = a.colors.Subtle
+		}
 		link := ui.Row().FillWidth().Height(40).Shrink(0).Items(ui.Center).PadX(14).
-			HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
-			Hover(ui.Look{}.Background(a.colors.Hover)).
-			Pressed(ui.Look{}.Background(a.colors.Active)).
-			Focus(ui.Look{}.Ring(2, a.theme.Ring)).
+			HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: cursor, Disabled: locked}).
+			Disabled(locked).
 			Tooltip(label)
+		if !locked {
+			link = link.
+				Hover(ui.Look{}.Background(a.colors.Hover)).
+				Pressed(ui.Look{}.Background(a.colors.Active)).
+				Focus(ui.Look{}.Ring(2, a.theme.Ring))
+		}
 		link.Children(func() {
-			ui.Paragraph(label, 2).FontSize(12).Color(a.colors.Accent).Grow(1).Shrink(1)
+			ui.Paragraph(label, 2).FontSize(12).Color(linkColor).Grow(1).Shrink(1)
 		})
-		if link.Clicked() {
+		if !locked && link.Clicked() {
 			a.openPluginSettings(surfaceButton)
 		}
 	})
@@ -313,7 +327,7 @@ func (a *App) newProjectFields(language i18n.Language, choice *projectChoice) {
 		if locked {
 			name.Disabled(true)
 		}
-		if name.Submitted() {
+		if !locked && name.Submitted() {
 			a.submitNewProject()
 		}
 	})
@@ -371,7 +385,7 @@ func (a *App) generatorFields(language i18n.Language, form *generatorForm, locke
 	if form.toolsFailed {
 		ui.Paragraph(i18n.Shared(language, "desktop.newProject.toolsFailed"), 3).Color(a.theme.Danger)
 	}
-	a.requirementNotices(language, form)
+	a.requirementNotices(language, form, locked)
 	advanced, problem := 0, false
 	for _, field := range form.fields {
 		if field.state.Visible && field.decl.Advanced {
@@ -523,7 +537,7 @@ func (a *App) installationField(language i18n.Language, form *generatorForm, fie
 
 // requirementNotices says which plugins the generator needs and offers to turn
 // one on or look for it. A requirement never blocks creating the project.
-func (a *App) requirementNotices(language i18n.Language, form *generatorForm) {
+func (a *App) requirementNotices(language i18n.Language, form *generatorForm, locked bool) {
 	var missing []core.ProjectGeneratorRequirement
 	for _, index := range form.form.ActiveRequirements {
 		if index < 0 || index >= len(form.entry.Requirements) {
@@ -547,14 +561,14 @@ func (a *App) requirementNotices(language i18n.Language, form *generatorForm) {
 		ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
 			if disabled != nil {
 				ui.Text(i18n.SharedFormat(language, "desktop.newProject.requiresPlugin", map[string]string{"name": disabled.PluginName})).Grow(1)
-				if ui.Button(i18n.Shared(language, "desktop.marketplace.enable")).Outline().Clicked() {
+				if ui.Button(i18n.Shared(language, "desktop.marketplace.enable")).Outline().Disabled(locked).Clicked() && !locked {
 					a.setPluginEnabled(disabled.PluginID, true)
 					a.newProject.revision++
 				}
 				return
 			}
 			ui.Text(i18n.SharedFormat(language, "desktop.newProject.requiresPlugin", map[string]string{"name": name})).Grow(1)
-			if ui.Button(i18n.Shared(language, "desktop.newProject.findPlugin")).Outline().Clicked() {
+			if ui.Button(i18n.Shared(language, "desktop.newProject.findPlugin")).Outline().Disabled(locked).Clicked() && !locked {
 				a.openPluginSettingsSearch(surfaceButton, marketplaceQueryOf(requirement.LanguageID, requirement.BuildSystemID))
 			}
 		})

@@ -17,7 +17,9 @@
       "desktop/internal/projectgen/files.go",
       "desktop/internal/core/project_generators.go",
       "desktop/internal/workbench/new_project_test.go",
-      "desktop/internal/workbench/filetree_new_project_disabled_inputs_test.go"
+      "desktop/internal/workbench/filetree_new_project_disabled_inputs_test.go",
+      "desktop/internal/workbench/project_clone_commit_disabled_inputs_test.go",
+      "desktop/internal/workbench/project_clone_commit_disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -31,7 +33,9 @@
       "desktop/internal/projectgen/files.go",
       "desktop/internal/core/project_generators.go",
       "desktop/internal/workbench/new_project_test.go",
-      "desktop/internal/workbench/filetree_new_project_disabled_inputs_test.go"
+      "desktop/internal/workbench/filetree_new_project_disabled_inputs_test.go",
+      "desktop/internal/workbench/project_clone_commit_disabled_inputs_test.go",
+      "desktop/internal/workbench/project_clone_commit_disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -45,7 +49,9 @@
       "desktop/internal/projectgen/files.go",
       "desktop/internal/core/project_generators.go",
       "desktop/internal/workbench/new_project_test.go",
-      "desktop/internal/workbench/filetree_new_project_disabled_inputs_test.go"
+      "desktop/internal/workbench/filetree_new_project_disabled_inputs_test.go",
+      "desktop/internal/workbench/project_clone_commit_disabled_inputs_test.go",
+      "desktop/internal/workbench/project_clone_commit_disabled_inputs_visual_test.go"
     ]
   },
   "legacy": {

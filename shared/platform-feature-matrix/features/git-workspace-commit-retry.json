@@ -14,6 +14,8 @@
       "desktop/internal/workbench/commit_nested.go",
       "desktop/internal/core/gitcommit.go",
       "desktop/internal/workbench/commit_view.go",
+      "desktop/internal/workbench/project_clone_commit_disabled_inputs_test.go",
+      "desktop/internal/workbench/project_clone_commit_disabled_inputs_visual_test.go",
       "desktop/internal/workbench/gitpush_workspace.go"
     ]
   },
@@ -25,6 +27,8 @@
       "desktop/internal/workbench/commit_nested.go",
       "desktop/internal/core/gitcommit.go",
       "desktop/internal/workbench/commit_view.go",
+      "desktop/internal/workbench/project_clone_commit_disabled_inputs_test.go",
+      "desktop/internal/workbench/project_clone_commit_disabled_inputs_visual_test.go",
       "desktop/internal/workbench/gitpush_workspace.go"
     ]
   },
@@ -36,6 +40,8 @@
       "desktop/internal/workbench/commit_nested.go",
       "desktop/internal/core/gitcommit.go",
       "desktop/internal/workbench/commit_view.go",
+      "desktop/internal/workbench/project_clone_commit_disabled_inputs_test.go",
+      "desktop/internal/workbench/project_clone_commit_disabled_inputs_visual_test.go",
       "desktop/internal/workbench/gitpush_workspace.go"
     ]
   },
