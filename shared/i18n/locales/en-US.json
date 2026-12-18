@@ -11022,7 +11022,7 @@
     "desktop.command.newTerminal": "New Terminal",
     "desktop.command.noActions": "No matching actions",
     "desktop.command.findAction": "Find Action",
-    "desktop.command.showTool": "Show {name}",
+    "desktop.command.toggleTool": "Toggle {name}",
     "desktop.history.show": "Show Local History",
     "desktop.history.title": "Local History",
     "desktop.history.loading": "Loading history…",

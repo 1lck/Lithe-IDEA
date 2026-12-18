@@ -2,6 +2,7 @@ package shortcuts
 
 import (
 	"runtime"
+	"slices"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -20,6 +21,41 @@ func TestKeycapsOnThisPlatform(t *testing.T) {
 	}
 	if got, want := Keycaps(chord(gfx.ModifierControl|gfx.ModifierShift, "o")), "Ctrl+Shift+O"; got != want {
 		t.Fatalf("other keycaps = %q, want %q", got, want)
+	}
+}
+
+// Tool window shortcuts follow IntelliJ IDEA's predefined macOS and Windows keymaps.
+func TestToolWindowShortcutsFollowIDEADefaults(t *testing.T) {
+	modifier := gfx.ModifierAlt
+	if runtime.GOOS == "darwin" {
+		modifier = keymap.Primary
+	}
+	for _, tc := range []struct {
+		id  string
+		mod gfx.Modifiers
+		key string
+	}{
+		{"tool.project", modifier, "1"},
+		{"tool.find", modifier, "3"},
+		{"tool.run", modifier, "4"},
+		{"tool.debug", modifier, "5"},
+		{"tool.problems", modifier, "6"},
+		{"tool.structure", modifier, "7"},
+		{"tool.git", modifier, "9"},
+		{"tool.commit", modifier, "0"},
+		{"tool.terminal", gfx.ModifierAlt, "f12"},
+	} {
+		action, ok := Find(tc.id)
+		if !ok {
+			t.Fatalf("%s is not registered in shortcuts.Catalog", tc.id)
+		}
+		chord, ok := keymap.Parse(tc.mod, tc.key)
+		if !ok {
+			t.Fatalf("invalid IDEA chord for %s", tc.id)
+		}
+		if !slices.Equal(action.Defaults, []keymap.Chord{chord}) {
+			t.Fatalf("%s defaults to %v, want %v", tc.id, action.Defaults, chord)
+		}
 	}
 }
 

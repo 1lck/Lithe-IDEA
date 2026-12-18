@@ -11022,7 +11022,7 @@
     "desktop.command.newTerminal": "新建终端",
     "desktop.command.noActions": "没有匹配的操作",
     "desktop.command.findAction": "查找操作",
-    "desktop.command.showTool": "显示{name}",
+    "desktop.command.toggleTool": "切换{name}",
     "desktop.history.show": "显示本地历史",
     "desktop.history.title": "本地历史",
     "desktop.history.loading": "正在读取历史…",

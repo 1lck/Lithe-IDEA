@@ -185,19 +185,18 @@ func (a *App) commands() []command {
 			continue
 		}
 		id := it.id
-		open := a.chrome.isOpen(index)
 		if id == itemGitHub {
 			add(toolCommandPrefix+id, t.GroupToolWindows, i18n.Shared(a.language(), "desktop.github.toolWindow.toggle"), "", true, func() {
 				a.reduceChrome(core.ToggleChrome(id))
 			})
 			continue
 		}
-		add(toolCommandPrefix+id, t.GroupToolWindows, t.ShowTool(it.label(a.text)), "", !open, func() {
+		add(toolCommandPrefix+id, t.GroupToolWindows, t.ToggleTool(it.label(a.text)), "", true, func() {
 			if a.documentOnly && id == itemTerminal {
 				a.toggleStandaloneTerminal()
 				return
 			}
-			a.reduceChrome(core.SetChromeOpen(id, true))
+			a.reduceChrome(core.ToggleChrome(id))
 		})
 	}
 

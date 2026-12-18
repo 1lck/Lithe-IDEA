@@ -251,30 +251,30 @@ func stripeLucide(icon gfx.Icon) *gfx.Icon {
 // stripe button shows the IntelliJ New UI icon of its window (toolicons), or a Lucide icon
 // at the same weight when IntelliJ has none.
 var catalog = []item{
-	{id: itemProject, zone: zoneLeftTop, icon: &toolicons.Project, label: func(m *i18n.Messages) string { return m.Tools.Project }, panel: true, open: true},
-	{id: itemCommit, zone: zoneLeftTop, icon: &toolicons.Commit, label: func(m *i18n.Messages) string { return m.Tools.Commit }, panel: true},
-	{id: itemStructure, zone: zoneLeftTop, icon: &toolicons.Structure, label: func(m *i18n.Messages) string { return m.Tools.Structure }, panel: true},
-	{id: itemFind, zone: zoneLeftTop, icon: &toolicons.Find, label: func(m *i18n.Messages) string { return m.Tools.Find }, panel: true},
+	{id: itemProject, zone: zoneLeftTop, icon: &toolicons.Project, label: func(m *i18n.Messages) string { return m.Tools.Project }, shortcut: "tool.project", panel: true, open: true},
+	{id: itemCommit, zone: zoneLeftTop, icon: &toolicons.Commit, label: func(m *i18n.Messages) string { return m.Tools.Commit }, shortcut: "tool.commit", panel: true},
+	{id: itemStructure, zone: zoneLeftTop, icon: &toolicons.Structure, label: func(m *i18n.Messages) string { return m.Tools.Structure }, shortcut: "tool.structure", panel: true},
+	{id: itemFind, zone: zoneLeftTop, icon: &toolicons.Find, label: func(m *i18n.Messages) string { return m.Tools.Find }, shortcut: "tool.find", panel: true},
 	{id: itemGitHub, zone: zoneLeftTop, icon: stripeLucide(icons.Github), label: func(m *i18n.Messages) string { return m.Tools.GitHub }, shortcut: "tool.github", panel: true, local: true},
 	// The "…" button follows the top group, where the earlier client and IDEA put it; it lists
 	// the hidden buttons rather than opening a tool window.
 	{id: itemToolWindows, zone: zoneLeftTop, icon: stripeLucide(icons.Ellipsis), label: func(m *i18n.Messages) string { return m.Tools.ToolWindows }},
 
-	{id: itemGit, zone: zoneBottomLeft, icon: &toolicons.Vcs, label: func(m *i18n.Messages) string { return m.Tools.Git }, panel: true},
-	{id: itemTerminal, zone: zoneBottomLeft, icon: &toolicons.Terminal, label: func(m *i18n.Messages) string { return m.Tools.Terminal }, panel: true},
-	{id: itemProblems, zone: zoneBottomLeft, icon: &toolicons.Problems, label: func(m *i18n.Messages) string { return m.Tools.Problems }, panel: true},
+	{id: itemGit, zone: zoneBottomLeft, icon: &toolicons.Vcs, label: func(m *i18n.Messages) string { return m.Tools.Git }, shortcut: "tool.git", panel: true},
+	{id: itemTerminal, zone: zoneBottomLeft, icon: &toolicons.Terminal, label: func(m *i18n.Messages) string { return m.Tools.Terminal }, shortcut: "tool.terminal", panel: true},
+	{id: itemProblems, zone: zoneBottomLeft, icon: &toolicons.Problems, label: func(m *i18n.Messages) string { return m.Tools.Problems }, shortcut: "tool.problems", panel: true},
 	// References and Security are secondary: their buttons start in the "…" list. Finding usages
 	// still opens the References window (references.go).
-	{id: itemReferences, zone: zoneBottomLeft, icon: stripeLucide(icons.Locate), label: func(m *i18n.Messages) string { return m.Tools.References }, panel: true, hiddenByDefault: true},
-	{id: itemRun, zone: zoneBottomLeft, icon: &toolicons.Run, label: func(m *i18n.Messages) string { return m.Tools.Run }, panel: true},
-	{id: itemTests, zone: zoneBottomLeft, icon: stripeLucide(icons.CircleCheck), label: func(m *i18n.Messages) string { return m.Tools.Tests }, panel: true},
-	{id: itemSecurity, zone: zoneBottomLeft, icon: stripeLucide(icons.ShieldCheck), label: func(m *i18n.Messages) string { return m.Tools.Security }, panel: true, hiddenByDefault: true},
-	{id: itemDebug, zone: zoneBottomLeft, icon: &toolicons.Debug, label: func(m *i18n.Messages) string { return m.Tools.Debug }, panel: true},
-	{id: itemPorts, zone: zoneBottomLeft, icon: stripeLucide(icons.ArrowLeftRight), label: func(m *i18n.Messages) string { return m.Tools.Ports }, panel: true, remote: true},
+	{id: itemReferences, zone: zoneBottomLeft, icon: stripeLucide(icons.Locate), label: func(m *i18n.Messages) string { return m.Tools.References }, shortcut: "tool.references", panel: true, hiddenByDefault: true},
+	{id: itemRun, zone: zoneBottomLeft, icon: &toolicons.Run, label: func(m *i18n.Messages) string { return m.Tools.Run }, shortcut: "tool.run", panel: true},
+	{id: itemTests, zone: zoneBottomLeft, icon: stripeLucide(icons.CircleCheck), label: func(m *i18n.Messages) string { return m.Tools.Tests }, shortcut: "tool.tests", panel: true},
+	{id: itemSecurity, zone: zoneBottomLeft, icon: stripeLucide(icons.ShieldCheck), label: func(m *i18n.Messages) string { return m.Tools.Security }, shortcut: "tool.security", panel: true, hiddenByDefault: true},
+	{id: itemDebug, zone: zoneBottomLeft, icon: &toolicons.Debug, label: func(m *i18n.Messages) string { return m.Tools.Debug }, shortcut: "tool.debug", panel: true},
+	{id: itemPorts, zone: zoneBottomLeft, icon: stripeLucide(icons.ArrowLeftRight), label: func(m *i18n.Messages) string { return m.Tools.Ports }, shortcut: "tool.ports", panel: true, remote: true},
 
-	{id: itemBuild, zone: zoneRightTop, icon: &toolicons.Build, label: func(m *i18n.Messages) string { return m.Tools.Build }, panel: true},
-	{id: itemAgents, zone: zoneRightTop, icon: stripeLucide(icons.Bot), label: func(m *i18n.Messages) string { return m.Tools.Agents }, panel: true, local: true},
-	{id: itemNotifications, zone: zoneRightTop, icon: &toolicons.Notifications, label: func(m *i18n.Messages) string { return m.Tools.Notifications }, panel: true},
+	{id: itemBuild, zone: zoneRightTop, icon: &toolicons.Build, label: func(m *i18n.Messages) string { return m.Tools.Build }, shortcut: "tool.build", panel: true},
+	{id: itemAgents, zone: zoneRightTop, icon: stripeLucide(icons.Bot), label: func(m *i18n.Messages) string { return m.Tools.Agents }, shortcut: "tool.agents", panel: true, local: true},
+	{id: itemNotifications, zone: zoneRightTop, icon: &toolicons.Notifications, label: func(m *i18n.Messages) string { return m.Tools.Notifications }, shortcut: "tool.notifications", panel: true},
 
 	{id: itemBackground, zone: zoneBottomRight, icon: stripeLucide(icons.Image), label: func(m *i18n.Messages) string { return m.Tools.Background }},
 

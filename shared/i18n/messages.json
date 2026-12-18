@@ -7656,8 +7656,8 @@
       ]
     },
     {
-      "id": "desktop.command.showTool",
-      "description": "Find Action command that shows a tool window",
+      "id": "desktop.command.toggleTool",
+      "description": "Find Action command that toggles a tool window",
       "platforms": [
         "desktop"
       ],
