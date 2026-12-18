@@ -37,6 +37,11 @@ func allocateWorkspaceNumber(dataDir string) (int, func() error, error) {
 		}
 		handle, err := windows.CreateMutex(nil, false, name)
 		if handle == 0 {
+			if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+				// Another window in the same session with a higher privilege level owns this
+				// workspace number; keep probing for the next free number.
+				continue
+			}
 			if err == nil {
 				err = errors.New("CreateMutex returned no handle")
 			}

@@ -881,6 +881,11 @@ type App struct {
 	hiddenListOpen bool
 	// shownTitle is the system title last given to the window (window_title.go).
 	shownTitle string
+	// workspaceTitlePrefix caches the formatted Windows "Workspace N" prefix for the last
+	// language and number so per-frame syncWindowTitle avoids formatting allocations.
+	workspaceTitleLang   i18n.Language
+	workspaceTitleNum    int
+	workspaceTitlePrefix string
 	// updates is the update check, download and install, which every tab of the window
 	// shares (updates.go).
 	updates                *updater
@@ -1525,6 +1530,7 @@ func (a *App) Run() error {
 			return err
 		}
 		a.window = window
+		a.syncWindowTitle()
 		// Viva queues Finder events during startup. Register after the window is
 		// ready so even the first delivered document has an owned session and wake.
 		application.OnOpenFile(func(path string) {

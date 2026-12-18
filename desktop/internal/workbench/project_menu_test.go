@@ -15,6 +15,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/gitmetadata"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
+	"github.com/vivaui/viva/gfx"
 )
 
 func TestProjectMenuRemovesRecentRecordWithoutOpeningOrDeleting(t *testing.T) {
@@ -69,6 +70,29 @@ func TestProjectMenuRemovesRecentRecordWithoutOpeningOrDeleting(t *testing.T) {
 	}
 }
 
+// seedTabsRecent waits for every tab in the window to finish recent-list writes, stores
+// entries, and reloads every tab's in-memory recent list so multi-tab menu assertions do not
+// race with the file watcher.
+func seedTabsRecent(h *harness, entries []core.RecentProject) {
+	h.t.Helper()
+	h.settleTabs()
+	if h.app.sessions != nil {
+		for _, tab := range h.app.sessions.list {
+			tab := tab
+			h.await("prior tab recent refresh", func() bool { return !tab.recentWrites.refreshing })
+		}
+	}
+	h.seedRecent(entries)
+	if h.app.sessions != nil {
+		for _, tab := range h.app.sessions.list {
+			if tab != h.app {
+				tab.loadRecent()
+			}
+		}
+	}
+	h.settleTabs()
+}
+
 // The project menu's first section belongs to the window, not to the active tab: every
 // project open in the window is listed there and choosing one switches the visible tab.
 func TestProjectMenuListsEveryOpenTabAndSwitches(t *testing.T) {
@@ -78,10 +102,10 @@ func TestProjectMenuListsEveryOpenTabAndSwitches(t *testing.T) {
 	h.settleTabs()
 	// Without recents in the store or in memory, alpha can only be listed by Current
 	// Workspace; the old menu that listed just the active project would not offer it anywhere.
-	h.seedRecent([]core.RecentProject{})
+	seedTabsRecent(h, []core.RecentProject{})
 
 	h.clickNamed(h.app.text.Title.ProjectMenu)
-	h.settle()
+	h.settleTabs()
 	if !h.shows(h.shared("desktop.title.currentWorkspace")) {
 		t.Fatal("the project menu does not name the current workspace section")
 	}
@@ -161,6 +185,56 @@ func TestProjectMenuListsStandaloneDocumentInCurrentWorkspace(t *testing.T) {
 	}
 	if !slices.Equal(got, []string{filepath.Dir(doc)}) {
 		t.Fatalf("recents = %v, want the standalone document's parent folder and not the open beta tab", got)
+	}
+}
+
+// A standalone tab opened with a second file shows the active file name in Current Workspace,
+// and duplicate recent paths never panic Viva's sibling key check when the project menu paints.
+func TestProjectMenuStandaloneActiveFileAndDuplicateKeys(t *testing.T) {
+	root := t.TempDir()
+	alpha, beta := filepath.Join(root, "alpha"), filepath.Join(root, "beta")
+	docsDir := filepath.Join(root, "docs")
+	first := filepath.Join(docsDir, "first.md")
+	second := filepath.Join(docsDir, "second.txt")
+	dup := filepath.Join(root, "outside")
+	for _, dir := range []string{alpha, beta, docsDir, dup} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(first, []byte("# First\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(second, []byte("second\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	t.Cleanup(func() { h.disposeTabs() })
+	h.open(alpha)
+	h.app.openStandaloneFile(first)
+	h.settleTabs()
+	standaloneTab := h.app.sessions.active
+	standaloneTab.openFile(standaloneTab.project, second)
+	h.await("second standalone document active", func() bool {
+		d := standaloneTab.selectedEditorDocument()
+		return d != nil && d.path == second
+	})
+
+	h.app.settings.ProjectOpenDestination = settingswindow.ProjectOpenThisWindow
+	h.app.openProject(beta)
+	h.settleTabs()
+	active := h.app.sessions.active
+	// Duplicate recent paths plus the standalone tab's parent folder must render without duplicate
+	// Viva sibling keys under -tags dev.
+	active.recent = []core.RecentProject{{Path: docsDir}, {Path: dup}, {Path: dup}}
+	t.Cleanup(func() { active.recent = nil })
+	h.clickNamed(h.app.text.Title.ProjectMenu)
+	h.settleTabs()
+	h.menuItemHit("second.txt")
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Role == gfx.RoleMenuItem && hit.Label == "first.md" && !hit.IsLabel {
+			t.Fatal("Current Workspace still showed the previous standalone filename instead of the active document")
+		}
 	}
 }
 

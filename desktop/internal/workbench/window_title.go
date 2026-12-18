@@ -65,18 +65,20 @@ func (a *App) windowsWindowTitle() string {
 	if a.sessions != nil && a.sessions.workspaceNumber > 0 {
 		number = a.sessions.workspaceNumber
 	}
-	parts := []string{
-		i18n.SharedFormat(a.language(), "desktop.title.workspace", map[string]string{"number": strconv.Itoa(number)}),
-	}
+	var partsBuf [2 + windowTitleRecentProjects]string
+	parts := partsBuf[:0]
+	parts = append(parts, a.workspaceTitlePrefixText(number))
+	p := a.project
 	if a.sessions != nil {
 		var recent [windowTitleRecentProjects]*App
 		for _, tab := range a.sessions.recentProjectTabs(recent[:]) {
-			if p := tab.project; p != nil {
-				parts = append(parts, tab.projectDisplayName(p))
+			if tp := tab.project; tp != nil {
+				parts = append(parts, tab.projectDisplayName(tp))
 			}
 		}
+	} else if p != nil && !p.standalone {
+		parts = append(parts, a.projectDisplayName(p))
 	}
-	p := a.project
 	if p == nil {
 		return strings.Join(parts, windowTitleSeparator)
 	}
@@ -90,6 +92,18 @@ func (a *App) windowsWindowTitle() string {
 		parts = append(parts, filepath.Base(d.path))
 	}
 	return strings.Join(parts, windowTitleSeparator)
+}
+
+func (a *App) workspaceTitlePrefixText(number int) string {
+	lang := a.language()
+	if a.workspaceTitlePrefix != "" && a.workspaceTitleLang == lang && a.workspaceTitleNum == number {
+		return a.workspaceTitlePrefix
+	}
+	prefix := i18n.SharedFormat(lang, "desktop.title.workspace", map[string]string{"number": strconv.Itoa(number)})
+	a.workspaceTitleLang = lang
+	a.workspaceTitleNum = number
+	a.workspaceTitlePrefix = prefix
+	return prefix
 }
 
 // projectDisplayName is the name the taskbar and Alt+Tab show for p: its folder's name, or

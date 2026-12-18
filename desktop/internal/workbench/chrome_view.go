@@ -1,15 +1,17 @@
 package workbench
 
 import (
+	"slices"
+	"strconv"
+
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/rowkey"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
-	"slices"
-	"strconv"
 )
 
 // This file declares the window's chrome as components of the workbench page: the title bar
@@ -670,44 +672,64 @@ func (a *App) projectMenu(anchor ui.Box) {
 
 			a.menuDivider()
 			a.menuTitle(a.text.Title.CurrentWorkspace)
+			tabs := []*App{a}
+			activeTab := a
+			if a.sessions != nil {
+				tabs = a.sessions.list
+				activeTab = a.sessions.active
+			}
+			cacheBudget := len(a.recent) + len(tabs)
 			ui.Part("workspace-tabs")
-			for slot, tab := range a.sessions.list {
-				p := tab.project
-				if p == nil {
-					continue
-				}
-				row := a.welcome.row(p.root, len(a.sessions.list))
-				if p.standalone {
-					row.name = p.name
-					if d := tab.selectedEditorDocument(); d != nil && d.path != "" {
-						row = a.welcome.row(d.path, len(a.sessions.list))
-						row.name = p.name
+			ui.Column().FillWidth().Gap(chromeMenuItems).Children(func() {
+				var tabKeys rowkey.Keys
+				for slot, tab := range tabs {
+					p := tab.project
+					if p == nil {
+						continue
+					}
+					var row welcomeRow
+					switch {
+					case p.remote != nil:
+						// The placeholder names no folder of this computer, so the row shows the host's.
+						row = welcomeRow{
+							name:     p.name,
+							path:     p.remote.remoteLocation(),
+							identity: identityOf(p.root, p.name),
+						}
+					case p.standalone:
+						if d := tab.selectedEditorDocument(); d != nil && d.path != "" {
+							row = a.welcome.row(d.path, cacheBudget)
+							if d.name != "" {
+								row.name = d.name
+							}
+						} else {
+							row = a.welcome.row(p.root, cacheBudget)
+							row.name = p.name
+						}
+					default:
+						row = a.welcome.row(p.root, cacheBudget)
+					}
+					current := tab == activeTab
+					dismiss := ""
+					if current {
+						dismiss = a.text.Title.CloseProject
+					}
+					key := p.root
+					if p.standalone {
+						key = "document:" + strconv.Itoa(slot)
+					}
+					ui.Key(tabKeys.Next(key))
+					hit, closed := a.projectMenuRow(row, p.git.branch(), current, false, dismiss)
+					switch {
+					case closed:
+						closing = true
+					case current:
+						currentHit = hit
+					case hit:
+						switchTo = tab
 					}
 				}
-				if r := p.remote; r != nil {
-					// The placeholder names no folder of this computer, so the row shows the host's.
-					row.name, row.path = p.name, r.remoteLocation()
-				}
-				current := tab == a.sessions.active
-				dismiss := ""
-				if current {
-					dismiss = a.text.Title.CloseProject
-				}
-				key := p.root
-				if p.standalone {
-					key = "document:" + strconv.Itoa(slot)
-				}
-				ui.Key(key)
-				hit, closed := a.projectMenuRow(row, p.git.branch(), current, false, dismiss)
-				switch {
-				case closed:
-					closing = true
-				case current:
-					currentHit = hit
-				case hit:
-					switchTo = tab
-				}
-			}
+			})
 
 			a.menuDivider()
 			a.menuTitle(a.text.Title.RecentProjects)
@@ -715,20 +737,25 @@ func (a *App) projectMenu(anchor ui.Box) {
 				ui.Row().Height(chromeMenuRow).Shrink(0).Items(ui.Center).PadX(chromeEdge).Children(func() {
 					ui.Text(a.text.Title.NoRecentProjects).Color(a.colors.Subtle).LineHeight(chromeLineHeight)
 				})
-			}
-			for _, i := range recents {
-				entry := a.recent[i]
-				path := entry.Path
-				row := a.welcome.entryRow(entry, len(a.recent))
-				missing := a.missing[path]
-				// A folder that is gone cannot be opened, so its row is shown and not offered.
-				ui.Key(path)
-				hit, remove := a.projectMenuRow(row, a.title.branches[path], false, missing, a.text.Welcome.MenuRemove)
-				if remove {
-					removed = i
-				} else if hit && !missing {
-					picked = i
-				}
+			} else {
+				ui.Part("recent-projects")
+				ui.Column().FillWidth().Gap(chromeMenuItems).Children(func() {
+					var recentKeys rowkey.Keys
+					for _, i := range recents {
+						entry := a.recent[i]
+						path := entry.Path
+						row := a.welcome.entryRow(entry, cacheBudget)
+						missing := a.missing[path]
+						// A folder that is gone cannot be opened, so its row is shown and not offered.
+						ui.Key(recentKeys.Next(path))
+						hit, remove := a.projectMenuRow(row, a.title.branches[path], false, missing, a.text.Welcome.MenuRemove)
+						if remove {
+							removed = i
+						} else if hit && !missing {
+							picked = i
+						}
+					}
+				})
 			}
 		})
 	})
@@ -753,6 +780,9 @@ func (a *App) projectMenu(anchor ui.Box) {
 		a.title.projectOpen = false
 		target := switchTo
 		ui.After(func() {
+			if a.sessions == nil {
+				return
+			}
 			a.performed("workspace.tab.show", surfaceMenu)
 			a.sessions.restoreActive = nil
 			a.sessions.activate(target)

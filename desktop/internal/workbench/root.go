@@ -37,7 +37,7 @@ func (a *App) sessionConfig() app.Config {
 	a.subscribeSettings()
 	opening := openingWindowGeometry(a.settings)
 	base := app.Config{
-		Title:          a.text.App.Name,
+		Title:          systemTitle(a.windowTitle()),
 		Icon:           appicon.Window(),
 		Width:          opening.width,
 		Height:         opening.height,

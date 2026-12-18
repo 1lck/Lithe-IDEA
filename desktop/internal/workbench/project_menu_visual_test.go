@@ -95,15 +95,18 @@ func TestVisualProjectMenuCurrentWorkspace(t *testing.T) {
 					}
 					return session.Driver(), session.Close, nil
 				})
+				t.Cleanup(func() { h.disposeTabs() })
 				h.open(alpha)
 				h.app.settings.ProjectOpenDestination = settingswindow.ProjectOpenThisWindow
 				h.app.openProject(beta)
-				h.settleTabs()
-				h.seedRecent([]core.RecentProject{{Path: beta, LastOpenedAt: 3}, {Path: outside, LastOpenedAt: 2}})
+				seedTabsRecent(h, []core.RecentProject{{Path: beta, LastOpenedAt: 3}, {Path: outside, LastOpenedAt: 2}})
 				h.clickNamed(h.app.text.Title.ProjectMenu)
-				h.settle()
+				h.settleTabs()
 				if !h.shows(h.shared("desktop.title.currentWorkspace")) {
 					t.Fatal("the project menu did not open on the active tab")
+				}
+				if !h.shows("AnotherWindow") {
+					t.Fatal("the project menu did not show the external recent project")
 				}
 				if err := session.Screenshot(filepath.Join(out, "project-menu-workspace-"+theme+"-"+language+".png")); err != nil {
 					t.Fatal(err)

@@ -118,6 +118,14 @@ func TestWindowTitleKeepsNonWindowsTitlesAndNamesEmptyWindows(t *testing.T) {
 	if got, want := projectApp.windowTitleFor("darwin"), "app"; got != want {
 		t.Fatalf("project macOS title = %q, want %q", got, want)
 	}
+
+	solo := &App{
+		project:  &project{name: "solo", root: filepath.Join("/work", "solo")},
+		settings: settings{Language: "en"},
+	}
+	if got, want := solo.windowTitleFor("windows"), "Workspace 1 – solo"; got != want {
+		t.Fatalf("sessionless Windows title = %q, want %q", got, want)
+	}
 }
 
 // Switching project tabs moves the shown project to the front of the Windows title.
