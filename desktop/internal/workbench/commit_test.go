@@ -42,6 +42,14 @@ func requireTestGit(t *testing.T) {
 	t.Setenv("GIT_AUTHOR_EMAIL", "test@example.invalid")
 	t.Setenv("GIT_COMMITTER_NAME", "Lithe Test")
 	t.Setenv("GIT_COMMITTER_EMAIL", "test@example.invalid")
+	// Clear inherited editor variables so non-interactive git operations follow Core's
+	// `-c core.editor=true` instead of invoking a host/agent GIT_EDITOR (such as `false`).
+	for _, key := range []string{"GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "VISUAL", "EDITOR"} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // gitRun runs Git in dir and returns its trimmed output.
@@ -346,5 +354,20 @@ func TestCommitOptionsEditTheGenerationInstructions(t *testing.T) {
 	h.settle()
 	if got := *h.app.instructionsDraft(); got != "Write in the imperative" {
 		t.Fatalf("draft after a settings window edit = %q", got)
+	}
+}
+
+func TestRequireTestGitIsolatesEditorEnvironment(t *testing.T) {
+	for _, key := range []string{"GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "VISUAL", "EDITOR"} {
+		t.Setenv(key, "false")
+	}
+	requireTestGit(t)
+	for _, key := range []string{"GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "VISUAL", "EDITOR"} {
+		if value, ok := os.LookupEnv(key); ok {
+			t.Fatalf("%s remained set to %q after requireTestGit", key, value)
+		}
+	}
+	if got := gitRun(t, t.TempDir(), "-c", "core.editor=true", "var", "GIT_EDITOR"); got != "true" {
+		t.Fatalf("git var GIT_EDITOR = %q, want %q", got, "true")
 	}
 }

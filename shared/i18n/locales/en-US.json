@@ -3020,6 +3020,7 @@
     "git.pushDialog.pushToUpstream": "Push to {branch}",
     "git.pushDialog.tagScope": "Tag scope",
     "git.pushDialog.tagsAll": "All",
+    "git.pushDialog.tagsNone": "No tags",
     "git.pushDialog.tagsReachable": "Reachable",
     "git.pushDialog.title": "Push Commits to {repository}",
     "git.pushDialog.upstreamConfigurationFailed": "Push succeeded, but the branch upstream could not be configured.",
