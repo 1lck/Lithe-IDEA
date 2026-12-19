@@ -132,10 +132,10 @@ func (a *App) remotePortsAddRow(p *project) {
 	language := a.language()
 	ui.Part("ports-add")
 	ui.Row().FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
+		unavailable := p.remote.session == "" || ports.adding
 		ui.Part("field")
 		submitted := ui.TextField(&ports.add, i18n.Shared(language, "desktop.remote.ports.addLabel"),
-			i18n.Shared(language, "desktop.remote.ports.addPlaceholder")).Grow(1).Submitted()
-		unavailable := p.remote.session == "" || ports.adding
+			i18n.Shared(language, "desktop.remote.ports.addPlaceholder")).Grow(1).Disabled(unavailable).Submitted()
 		ui.Part("button")
 		add := ui.Button(i18n.Shared(language, "desktop.remote.ports.add")).Outline().
 			Disabled(unavailable || strings.TrimSpace(ports.add.Text()) == "")
@@ -144,7 +144,11 @@ func (a *App) remotePortsAddRow(p *project) {
 			if submitted {
 				surface = surfaceShortcut
 			}
-			ui.After(func() { a.addRemotePort(p, surface) })
+			ui.After(func() {
+				if a.project == p {
+					a.addRemotePort(p, surface)
+				}
+			})
 		}
 	})
 }
@@ -403,6 +407,7 @@ func (a *App) remotePortsConfirm(p *project) {
 	}
 	language := a.language()
 	pending := *ports.confirm
+	unavailable := p.remote.session == "" || ports.busy[pending.key] != 0 || ports.stoppingAll
 	target := net.JoinHostPort(pending.host, strconv.Itoa(int(pending.key.port)))
 	ui.Part("ports-confirm")
 	closed := ui.Modal(&ports.confirmOpen, i18n.Shared(language, "desktop.remote.ports.confirmTitle"), ui.ModalSpec{}, func() {
@@ -412,8 +417,12 @@ func (a *App) remotePortsConfirm(p *project) {
 		if ui.Button(i18n.Shared(language, "desktop.remote.ports.confirmCancel")).Outline().Clicked() {
 			ports.confirmOpen = false
 		}
-		if ui.Button(i18n.Shared(language, "desktop.remote.ports.confirmForward")).Primary().Clicked() {
-			ui.After(func() { a.confirmRemotePort(p) })
+		if ui.Button(i18n.Shared(language, "desktop.remote.ports.confirmForward")).Primary().Disabled(unavailable).Clicked() {
+			ui.After(func() {
+				if a.project == p {
+					a.confirmRemotePort(p)
+				}
+			})
 		}
 	})
 	if closed || !ports.confirmOpen {
@@ -434,6 +443,7 @@ func (a *App) remotePortsLocal(p *project) {
 	}
 	language := a.language()
 	row, _ := ports.row(*ports.local)
+	unavailable := p.remote.session == "" || ports.busy[*ports.local] != 0 || ports.stoppingAll
 	remote, _ := remotePortsRemote(language, row)
 	ui.Part("ports-local")
 	closed := ui.Modal(&ports.localOpen, i18n.Shared(language, "desktop.remote.ports.localTitle"), ui.ModalSpec{}, func() {
@@ -441,19 +451,27 @@ func (a *App) remotePortsLocal(p *project) {
 			map[string]string{"remote": remote, "name": p.remote.name}), 5).Color(a.colors.Text)
 		ui.Part("ports-local-field")
 		submitted := ui.TextField(&ports.localField, i18n.Shared(language, "desktop.remote.ports.localLabel"),
-			i18n.Shared(language, "desktop.remote.ports.localLabel")).FillWidth().Submitted()
+			i18n.Shared(language, "desktop.remote.ports.localLabel")).FillWidth().Disabled(unavailable).Submitted()
 		if ports.localInvalid {
 			ui.Text(i18n.Shared(language, "desktop.remote.ports.localInvalid")).FontSize(12).Color(a.theme.Danger)
 		}
-		if submitted {
-			ui.After(func() { a.applyRemoteLocalPort(p) })
+		if submitted && !unavailable {
+			ui.After(func() {
+				if a.project == p {
+					a.applyRemoteLocalPort(p)
+				}
+			})
 		}
 	}, func() {
 		if ui.Button(i18n.Shared(language, "desktop.remote.ports.localCancel")).Outline().Clicked() {
 			ports.localOpen = false
 		}
-		if ui.Button(i18n.Shared(language, "desktop.remote.ports.localApply")).Primary().Clicked() {
-			ui.After(func() { a.applyRemoteLocalPort(p) })
+		if ui.Button(i18n.Shared(language, "desktop.remote.ports.localApply")).Primary().Disabled(unavailable).Clicked() {
+			ui.After(func() {
+				if a.project == p {
+					a.applyRemoteLocalPort(p)
+				}
+			})
 		}
 	})
 	if closed || !ports.localOpen {
