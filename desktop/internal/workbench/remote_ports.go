@@ -272,6 +272,7 @@ func (ports *remotePorts) reset() {
 	ports.local, ports.localOpen, ports.localInvalid = nil, false, false
 	ports.adding = false
 	ports.addGen++
+	ports.addRefused = ""
 	ports.notice = ""
 	// The rules ended with the session and are never started again on their own.
 	ports.rule, ports.ruleOpen = nil, false
@@ -529,8 +530,8 @@ func (a *App) scheduleRemotePorts(p *project) {
 // interface; without it Core refuses such a target and the window asks.
 func (a *App) forwardRemotePort(p *project, key remotePortKey, host string, confirmed bool, surface actionSurface) {
 	r := p.remote
-	if r == nil || r.closed || r.session == "" || r.ports.busy[key] != 0 {
-		// log-exempt: 非用户操作：没有会话或这一行已有操作在进行，按钮此时不可用。
+	if r == nil || r.closed || r.session == "" || r.ports.busy[key] != 0 || r.ports.stoppingAll {
+		// log-exempt: 非用户操作：没有会话、这一行已有操作在进行或正在停止全部转发，按钮此时不可用。
 		return
 	}
 	a.performed("remote.ports.forward", surface)
@@ -588,8 +589,8 @@ func (a *App) forwardStarted(p *project, session string, key remotePortKey, host
 // chooseRemoteLocalPort asks for the local port of row key, starting from the one it uses now.
 func (a *App) chooseRemoteLocalPort(p *project, key remotePortKey, surface actionSurface) {
 	r := p.remote
-	if r == nil || r.closed || r.session == "" || r.ports.busy[key] != 0 {
-		// log-exempt: 非用户操作：没有会话或这一行已有操作在进行，菜单项此时不可用。
+	if r == nil || r.closed || r.session == "" || r.ports.busy[key] != 0 || r.ports.stoppingAll {
+		// log-exempt: 非用户操作：没有会话、这一行已有操作在进行或正在停止全部转发，菜单项此时不可用。
 		return
 	}
 	a.performed("remote.ports.localPort", surface)
@@ -646,8 +647,8 @@ func (a *App) applyRemoteLocalPort(p *project) {
 // confirmed when the forward started, so it is not asked about again.
 func (a *App) moveRemotePort(p *project, key remotePortKey, forward core.RemoteForward, port uint16) {
 	r := p.remote
-	if r.closed || r.session == "" || r.ports.busy[key] != 0 {
-		// log-exempt: 非用户操作：没有会话或这一行已有操作在进行，按钮此时不可用。
+	if r.closed || r.session == "" || r.ports.busy[key] != 0 || r.ports.stoppingAll {
+		// log-exempt: 非用户操作：没有会话、这一行已有操作在进行或正在停止全部转发，按钮此时不可用。
 		return
 	}
 	a.performed("remote.ports.move", surfaceButton)
@@ -704,8 +705,8 @@ func (a *App) confirmRemotePort(p *project) {
 // stopRemotePort stops the forward of row key.
 func (a *App) stopRemotePort(p *project, key remotePortKey, id uint64, surface actionSurface) {
 	r := p.remote
-	if r == nil || r.closed || r.session == "" || r.ports.busy[key] != 0 {
-		// log-exempt: 非用户操作：没有会话或这一行已有操作在进行，按钮此时不可用。
+	if r == nil || r.closed || r.session == "" || r.ports.busy[key] != 0 || r.ports.stoppingAll {
+		// log-exempt: 非用户操作：没有会话、这一行已有操作在进行或正在停止全部转发，按钮此时不可用。
 		return
 	}
 	a.performed("remote.ports.stop", surface)
@@ -811,8 +812,8 @@ func (a *App) stopAllRemotePorts(p *project, surface actionSurface) {
 // text so it can be corrected.
 func (a *App) addRemotePort(p *project, surface actionSurface) {
 	r := p.remote
-	if r == nil || r.closed || r.session == "" || r.ports.adding {
-		// log-exempt: 非用户操作：工作区已关闭、没有会话或上一个地址正在解析，按钮此时不可用。
+	if r == nil || r.closed || r.session == "" || r.ports.adding || r.ports.stoppingAll {
+		// log-exempt: 非用户操作：工作区已关闭、没有会话、上一个地址正在解析或正在停止全部转发，按钮此时不可用。
 		return
 	}
 	ports := &r.ports

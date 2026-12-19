@@ -39,7 +39,7 @@ func (a *App) remotePortsActions(p *project) {
 	ui.Button(i18n.Shared(language, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
 		Tooltip(i18n.Shared(language, "desktop.remote.ports.help"))
 	ui.Part("ports-rule-add")
-	if _, clicked := a.toolIconButton(i18n.Shared(language, "desktop.remote.ports.ruleAdd"), icons.Plus, false, r.session == ""); clicked {
+	if _, clicked := a.toolIconButton(i18n.Shared(language, "desktop.remote.ports.ruleAdd"), icons.Plus, false, r.session == "" || r.ports.stoppingAll); clicked {
 		ui.After(func() { a.openRemotePortRule(p, nil, surfaceToolbar) })
 	}
 	disabled := r.session == "" || len(r.ports.forwards) == 0 || r.ports.stoppingAll
@@ -132,7 +132,7 @@ func (a *App) remotePortsAddRow(p *project) {
 	language := a.language()
 	ui.Part("ports-add")
 	ui.Row().FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
-		unavailable := p.remote.session == "" || ports.adding
+		unavailable := p.remote.session == "" || ports.adding || ports.stoppingAll
 		ui.Part("field")
 		submitted := ui.TextField(&ports.add, i18n.Shared(language, "desktop.remote.ports.addLabel"),
 			i18n.Shared(language, "desktop.remote.ports.addPlaceholder")).Grow(1).Disabled(unavailable).Submitted()
