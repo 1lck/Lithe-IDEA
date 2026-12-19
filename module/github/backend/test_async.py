@@ -11,7 +11,23 @@ import unittest
 
 # The test releases gh explicitly, including after stdout EOF but before exit.
 FAKE_GH = r'''#!/usr/bin/env python3
-import os, socket, sys
+import json, os, socket, sys
+# Canned mode: answer from $HOME/canned and record argv, without the gate.
+canned = os.path.join(os.environ['HOME'], 'canned')
+if os.path.exists(canned):
+    args = sys.argv[1:]
+    with open(os.path.join(os.environ['HOME'], 'calls'), 'a') as calls:
+        calls.write(json.dumps({'args': args, 'cwd': os.getcwd()}) + '\n')
+    line = ' '.join(args)
+    for needle, output, code in json.load(open(canned)):
+        if needle in line:
+            os.write(1, output.encode())
+            sys.exit(code)
+    sys.exit(1)
+# Detail follow-up for comments answers at once; the gate only governs the first call.
+if sys.argv[-1].split('?')[0].endswith('/comments'):
+    os.write(1, b'HTTP/2 200 OK\r\n\r\n[]')
+    sys.exit(0)
 with socket.socket(socket.AF_UNIX) as gate:
     gate.settimeout(10)
     gate.connect(os.path.join(os.environ['HOME'], 'gate'))
@@ -31,7 +47,7 @@ class Backend(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        root = Path(tmp.name).resolve()
+        root = self.root = Path(tmp.name).resolve()
         gh = root / 'gh'
         gh.write_text(FAKE_GH)
         gh.chmod(0o700)
@@ -226,6 +242,113 @@ class Backend(unittest.IsolatedAsyncioTestCase):
             os.kill(pid, 0)
         self.send('exit')
         await asyncio.wait_for(self.proc.wait(), 3)
+
+    def can(self, *answers):
+        """Switch gh to canned answers: (needle in argv, stdout, exit code)."""
+        (self.root / 'canned').write_text(json.dumps(answers))
+
+    def calls(self):
+        path = self.root / 'calls'
+        if not path.exists():
+            return []
+        return [json.loads(line) for line in path.read_text().splitlines()]
+
+    async def call(self, function, request_id=2, context=None, **params):
+        msg = {'functionID': 'github.' + function, 'operationID': 'test', 'params': params}
+        if context:
+            msg['context'] = context
+        self.send('lithe/function/invoke', request_id, **msg)
+        reply = await self.receive()
+        if reply.get('method') == 'lithe/log':  # A failure is logged before its error.
+            self.assertEqual(reply['params']['kind'], 'operationFailed')
+            reply = await self.receive()
+        self.assertEqual(reply.get('id'), request_id, reply)
+        return reply
+
+    async def test_comment(self):
+        self.can(['issues/7/comments', 'HTTP/2 201 Created\r\n\r\n'
+                  '{"html_url":"https://github.com/demo/repo/pull/7#issuecomment-1"}', 0])
+        msg = await self.call('act', repo='demo/repo', action='comment', number=7, body='LGTM')
+        self.assertEqual(msg['result'], {'ok': True, 'number': 7, 'url':
+                         'https://github.com/demo/repo/pull/7#issuecomment-1', 'message': ''})
+        args = self.calls()[0]['args']
+        self.assertEqual(args[:7], ['api', '--hostname', 'github.com', '--method', 'POST',
+                                    '--include', 'repos/demo/repo/issues/7/comments'])
+        self.assertEqual(args[7:], ['-f', 'body=LGTM'])
+
+    async def test_merge_rejected_keeps_reason(self):
+        # gh exits non-zero on 4xx; the backend still returns GitHub's message.
+        self.can(['pulls/7/merge', 'HTTP/2 405 Method Not Allowed\r\n\r\n'
+                  '{"message":"Pull Request is not mergeable"}', 1])
+        msg = await self.call('act', repo='demo/repo', action='merge', number=7, method='squash')
+        self.assertEqual(msg['result']['ok'], False)
+        self.assertEqual(msg['result']['message'], 'Pull Request is not mergeable')
+        args = self.calls()[0]['args']
+        self.assertIn('PUT', args)
+        self.assertEqual(args[-2:], ['-f', 'merge_method=squash'])
+
+    async def test_create_uses_default_branch(self):
+        self.can(['--method GET --include repos/demo/repo', 'HTTP/2 200 OK\r\n\r\n'
+                  '{"default_branch":"main"}', 0],
+                 ['repos/demo/repo/pulls', 'HTTP/2 201 Created\r\n\r\n'
+                  '{"number":9,"html_url":"https://github.com/demo/repo/pull/9"}', 0])
+        msg = await self.call('act', repo='demo/repo', action='create', title=' Add inbox ',
+                              head='inbox', base='', body='', draft=True)
+        self.assertEqual(msg['result']['number'], 9)
+        self.assertEqual(msg['result']['url'], 'https://github.com/demo/repo/pull/9')
+        calls = [c['args'] for c in self.calls()]
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[1][-10:], ['-f', 'title=Add inbox', '-f', 'head=inbox',
+                                          '-f', 'base=main', '-f', 'body=', '-F', 'draft=true'])
+
+    async def test_invalid_writes_do_not_run_gh(self):
+        self.can()
+        cases = [dict(action='comment', number=7, body=' \n'),
+                 dict(action='review', number=7, event='DISMISS', body='x'),
+                 dict(action='review', number=7, event='REQUEST_CHANGES', body=''),
+                 dict(action='merge', number=7, method='octopus'),
+                 dict(action='create', title='t', head='main', base='main'),
+                 dict(action='create', title='t', head='bad..ref'),
+                 dict(action='delete', number=7)]
+        for i, case in enumerate(cases):
+            msg = await self.call('act', request_id=10 + i, repo='demo/repo', **case)
+            self.assertEqual(msg['error']['code'], -32602, case)
+        self.assertEqual(self.calls(), [])
+
+    async def test_files_and_inbox(self):
+        self.can(['pulls/7/files', 'HTTP/2 200 OK\r\n\r\n[{"filename":"src/a.zig",'
+                  '"status":"modified","additions":2,"deletions":1,"patch":"@@"}]', 0],
+                 ['involves%3A%40me', 'HTTP/2 200 OK\r\n\r\n{"incomplete_results":false,"items":['
+                  '{"number":5,"title":"t","state":"open","user":{"login":"lee"},'
+                  '"repository_url":"https://api.github.com/repos/other/tool","pull_request":{}}]}', 0])
+        files = (await self.call('list', kind='files', repo='demo/repo', number=7))['result']
+        self.assertEqual(files['items'], [{'number': 1, 'title': 'src/a.zig', 'state': 'modified',
+                         'url': 'https://github.com/demo/repo/pull/7/files', 'author': '+2 −1',
+                         'repo': '', 'pull': False}])
+        inbox = (await self.call('list', 3, kind='inbox'))['result']
+        item = inbox['items'][0]
+        self.assertEqual((item['repo'], item['pull'], item['url']),
+                         ('other/tool', True, 'https://github.com/other/tool/pull/5'))
+        # Inbox needs no workspace: it never asked the host for one.
+        self.assertNotIn('repo%3A', self.calls()[1]['args'][-1])
+
+    async def test_checkout_requires_matching_workspace(self):
+        self.can(['repo view', '{"nameWithOwner":"other/repo","url":"https://github.com/other/repo"}', 0],
+                 ['pr checkout', '', 0])
+        context = {'contextID': 'demo', 'generation': 1}
+        self.send('lithe/function/invoke', 2, functionID='github.act', operationID='test',
+                  params={'repo': 'demo/repo', 'action': 'checkout', 'number': 7}, context=context)
+        method = 'lithe/host/workspace/getContext'
+        self.assertEqual((await self.reply(1))['method'], 'lithe/host/getCapabilities')
+        self.write({'jsonrpc': '2.0', 'id': 1, 'result': {'services': {'workspace': {'methods': [method]}}}})
+        self.assertEqual((await self.reply(2))['method'], method)
+        self.write({'jsonrpc': '2.0', 'id': 2, 'result': {**context, 'authority': {'kind': 'local'},
+                    'folders': [{'path': str(self.root)}]}})
+        msg = await self.reply(None)  # operationFailed log precedes the error.
+        self.assertEqual(msg['params']['code'], 'github.workspace')
+        self.assertEqual((await self.reply(2))['error']['data']['code'], 'github.workspace')
+        self.assertEqual([c['args'][0] for c in self.calls()], ['repo'])
+        self.assertEqual(self.calls()[0]['cwd'], str(self.root))
 
     async def test_disconnect(self):
         pid, _, _ = await self.invoke()

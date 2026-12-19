@@ -178,6 +178,7 @@ func (p *panel) shot(t *testing.T, name string) {
 	dir := os.Getenv("GITHUB_PANEL_SHOTS")
 	check(t, os.MkdirAll(dir, 0755))
 	path := filepath.Join(dir, name+".png")
+	check(t, p.Rest())
 	check(t, p.Screenshot(path))
 	f, err := os.Open(path)
 	check(t, err)
@@ -301,4 +302,155 @@ func TestNavigation(t *testing.T) {
 	}
 	check(t, p.native.Close())
 	receive(t, checks.cancelled)
+}
+
+const commented = `{"title":"Add keyboard navigation","body":"Navigate the list with arrow keys.","state":"open","url":"https://github.com/demo/repo/pull/73","author":"alex","branch":"alex:keys → main","comments":[{"author":"lee","body":"Looks good to me.","created":"2026-12-18T09:00:00Z"}],"moreComments":false}`
+
+// openDetail loads the PR list and opens #73 with one comment.
+func openDetail(t *testing.T, p *panel, header string) {
+	t.Helper()
+	p.answer(t, receive(t, p.requests), pulls, "Add keyboard navigation")
+	p.press(t, "Add keyboard navigation")
+	p.answer(t, receive(t, p.requests), commented, "Looks good to me.")
+	p.expect(t, "alex:keys → main")
+	p.expect(t, header)
+}
+
+// shows reports whether text is on screen once transitions settle, so a
+// dialog that is fading out no longer counts.
+func (p *panel) shows(t *testing.T, text string) bool {
+	t.Helper()
+	check(t, p.Rest())
+	return slices.Contains(p.Texts(), text)
+}
+
+func decode(t *testing.T, r requestProbe) map[string]any {
+	t.Helper()
+	var args map[string]any
+	check(t, json.Unmarshal(r.args, &args))
+	return args
+}
+
+func TestCommentRefreshesDetail(t *testing.T) {
+	p := openPanel(t, "en-US", false)
+	openDetail(t, p, "Comments (1)")
+	// A blank comment is never sent.
+	p.press(t, "Comment")
+	check(t, p.ClickLabel("Leave a comment"))
+	check(t, p.Type("Ship it"))
+	check(t, p.Frame())
+	p.press(t, "Comment")
+	r := receive(t, p.requests)
+	args := decode(t, r)
+	if r.name != "github.act" || args["action"] != "comment" || args["body"] != "Ship it" || args["number"] != float64(73) || args["repo"] != "demo/repo" {
+		t.Fatalf("unexpected act: %s %s", r.name, r.args)
+	}
+	p.expect(t, "Submitting…")
+	p.answer(t, r, `{"ok":true,"number":73,"url":"https://github.com/demo/repo/pull/73#issuecomment-1","message":""}`, "Comment posted.")
+	refresh := receive(t, p.requests)
+	if refresh.name != "github.detail" {
+		t.Fatalf("comment did not refresh the detail: %s", refresh.name)
+	}
+	p.answer(t, refresh, commented, "Looks good to me.")
+	p.expect(t, "Comment posted.")
+	p.shot(t, "en-US-comment")
+}
+
+func TestMergeShowsGitHubReason(t *testing.T) {
+	p := openPanel(t, "en-US", false)
+	openDetail(t, p, "Comments (1)")
+	p.press(t, "Merge")
+	p.expect(t, "Confirm merge")
+	p.press(t, "Squash and merge")
+	p.shot(t, "en-US-merge")
+	p.press(t, "Confirm merge")
+	r := receive(t, p.requests)
+	if args := decode(t, r); args["action"] != "merge" || args["method"] != "squash" {
+		t.Fatalf("unexpected merge: %s", r.args)
+	}
+	p.answer(t, r, `{"ok":false,"number":73,"url":"","message":"Pull Request is not mergeable"}`, "mergeable")
+	p.expect(t, "GitHub rejected the request. Pull Request is not")
+	if p.shows(t, "Confirm merge") {
+		t.Fatal("merge dialog stayed open")
+	}
+}
+
+func TestCheckoutCancelIsUnknown(t *testing.T) {
+	p := openPanel(t, "zh-CN", false)
+	openDetail(t, p, "评论 (1)")
+	p.press(t, "检出")
+	r := receive(t, p.requests)
+	if args := decode(t, r); args["action"] != "checkout" || args["number"] != float64(73) {
+		t.Fatalf("unexpected checkout: %s", r.args)
+	}
+	p.expect(t, "正在提交…")
+	p.press(t, "取消")
+	receive(t, r.cancelled)
+	p.expect(t, "发送后已取消。请刷新查看是否已生效。")
+}
+
+func TestCreatePullRequest(t *testing.T) {
+	p := openPanel(t, "en-US", false)
+	p.answer(t, receive(t, p.requests), pulls, "New PR")
+	p.press(t, "New PR")
+	p.expect(t, "Create as draft")
+	// Title and head are required before Create appears.
+	if p.shows(t, "Create") {
+		t.Fatal("create offered for an empty form")
+	}
+	check(t, p.ClickLabel("Title"))
+	check(t, p.Type("Add inbox"))
+	check(t, p.ClickLabel("Head branch"))
+	check(t, p.Type("inbox"))
+	check(t, p.Frame())
+	p.press(t, "Create as draft")
+	p.shot(t, "en-US-create")
+	p.press(t, "Create")
+	r := receive(t, p.requests)
+	args := decode(t, r)
+	if args["action"] != "create" || args["title"] != "Add inbox" || args["head"] != "inbox" || args["base"] != "" || args["draft"] != true || args["repo"] != "demo/repo" {
+		t.Fatalf("unexpected create: %s", r.args)
+	}
+	p.answer(t, r, `{"ok":true,"number":99,"url":"https://github.com/demo/repo/pull/99","message":""}`, "Pull request created. #99")
+	list := receive(t, p.requests)
+	if list.name != "github.list" || !strings.Contains(string(list.args), `"kind":"pulls"`) {
+		t.Fatalf("create did not reload pull requests: %s %s", list.name, list.args)
+	}
+	if p.shows(t, "Create as draft") {
+		t.Fatal("form stayed open after create")
+	}
+}
+
+func TestInboxAndFiles(t *testing.T) {
+	p := openPanel(t, "en-US", false)
+	first := receive(t, p.requests)
+	p.press(t, "Inbox")
+	receive(t, first.cancelled)
+	inbox := `{"repo":"","items":[{"number":5,"title":"Review the parser","state":"open","url":"https://github.com/other/tool/pull/5","author":"kim","repo":"other/tool","pull":true}],"hasNext":false}`
+	p.answer(t, receive(t, p.requests), inbox, "Review the parser")
+	p.expect(t, "other/tool#5  ·  Open  ·  kim")
+	p.press(t, "Review the parser")
+	r := receive(t, p.requests)
+	if args := decode(t, r); args["repo"] != "other/tool" || args["kind"] != "pulls" || args["number"] != float64(5) {
+		t.Fatalf("inbox opened the wrong detail: %s", r.args)
+	}
+	p.answer(t, r, `{"title":"Review the parser","body":"","state":"open","url":"https://github.com/other/tool/pull/5","author":"kim","branch":"kim:parser → main","comments":[],"moreComments":false}`, "No comments.")
+	p.press(t, "Files")
+	files := receive(t, p.requests)
+	if args := decode(t, files); args["repo"] != "other/tool" || args["kind"] != "files" || args["number"] != float64(5) {
+		t.Fatalf("unexpected files list: %s", files.args)
+	}
+	p.answer(t, files, `{"repo":"other/tool","items":[{"number":1,"title":"src/parse.zig","state":"modified","url":"https://github.com/other/tool/pull/5/files","author":"+2 −1"}],"hasNext":false}`, "src/parse.zig")
+	p.expect(t, "other/tool  ·  PR #5  ·  Files")
+	p.press(t, "src/parse.zig")
+	patch := receive(t, p.requests)
+	if args := decode(t, patch); args["kind"] != "files" || args["pr"] != float64(5) || args["number"] != float64(1) {
+		t.Fatalf("unexpected file detail: %s", patch.args)
+	}
+	p.answer(t, patch, `{"title":"src/parse.zig","body":"@@ -1,2 +1,3 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n+const c = 4;","state":"modified","url":"https://github.com/other/tool/pull/5/files","author":"+2 −1"}`, "+const c = 4;")
+	p.expect(t, "-const b = 2;")
+	if p.shows(t, "Comment") || p.shows(t, "Leave a comment") {
+		t.Fatal("file diff offered a comment box")
+	}
+	p.shot(t, "en-US-files")
 }
