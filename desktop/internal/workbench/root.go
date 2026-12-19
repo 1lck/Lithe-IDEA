@@ -3,6 +3,7 @@ package workbench
 import (
 	"runtime"
 	"slices"
+	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appicon"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
@@ -388,6 +389,9 @@ func (a *App) elementShortcut(element ui.Box, id string) bool {
 // shortcutApplies reports whether the action's chord acts where the focus is now.
 func (a *App) shortcutApplies(id string) bool {
 	focused := ui.Canvas().Focused()
+	if strings.HasPrefix(id, toolCommandPrefix) {
+		return a.project != nil
+	}
 	switch id {
 	case shortcuts.StartOrContinue:
 		return a.project != nil && !a.project.standalone && a.focusedTerminal(focused) == nil

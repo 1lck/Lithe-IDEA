@@ -5,8 +5,8 @@ type CommandMessages struct {
 	Find, Replace, RecentFiles, RecentEdits, NewScratch, ScratchFiles, SaveAs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    string
 	AddNextOccurrence, UnselectOccurrence, SelectAllOccurrences, CloneCaretAbove, CloneCaretBelow                                                                                                                                                                                                                                                                                                                                                                                                                                                                string
 	GroupEditor, GroupApp, GroupView, GroupProject, GroupToolWindows, GroupSearch, GroupGit, GroupRun, GroupTerminal, Settings, Plugins, Logs, ImportLegacy, ThemeSystem, ThemeLight, ThemeDark, LanguageEnglish, LanguageChinese, OpenProject, NewProject, Clone, CloseProject, SaveAll, SearchEverywhere, FindInFiles, ReplaceInFiles, Commit, CommitAndPush, Push, Fetch, UpdateBranch, Branches, GitConsole, Run, Debug, ToggleBreakpoint, NewTerminal, NoActions, FindAction, GitNextChange, GitPreviousChange, Fold, Unfold, FoldAll, UnfoldAll, ToggleVim string
-	// ShowTool is the action that shows a tool window by its name.
-	ShowTool func(name string) string
+	// ToggleTool is the action that toggles a tool window by its name.
+	ToggleTool func(name string) string
 }
 
 func commandMessages(language Language) CommandMessages {
@@ -63,8 +63,8 @@ func commandMessages(language Language) CommandMessages {
 		NewTerminal:          Shared(language, "desktop.command.newTerminal"),
 		NoActions:            Shared(language, "desktop.command.noActions"),
 		FindAction:           Shared(language, "desktop.command.findAction"),
-		ShowTool: func(name string) string {
-			return SharedFormat(language, "desktop.command.showTool", map[string]string{"name": name})
+		ToggleTool: func(name string) string {
+			return SharedFormat(language, "desktop.command.toggleTool", map[string]string{"name": name})
 		},
 	}
 }
