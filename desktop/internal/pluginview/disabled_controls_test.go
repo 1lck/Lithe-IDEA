@@ -125,8 +125,10 @@ func TestDrawDisabledSelectAndSegmentedUseNativeVivaControls(t *testing.T) {
 		t.Fatalf("disabled select hit = disabled:%v, want true", selectHit.Disabled)
 	}
 	clickCenter(t, d, selectHit)
-	if d.shows("Beta") {
-		t.Fatal("disabled select opened its option list")
+	for _, h := range d.driver.Snapshot().Hits {
+		if h.Role == gfx.RoleOption {
+			t.Fatalf("disabled select opened option %q", h.Label)
+		}
 	}
 	assertNoPendingEvents(t, d, "disabled select")
 
@@ -298,7 +300,7 @@ func TestDrawTransitionFromEnabledToDisabledBlocksEditsAndUpdatesValue(t *testin
 		t.Fatalf("open select options before lock = %d, want 2", openOptions)
 	}
 	b.answer = func(map[string]any) (json.RawMessage, bool, error) {
-		return viewJSON(false, "locked-again", "a", "all"), true, nil
+		return viewJSON(false, "locked-again", "b", "all"), true, nil
 	}
 	s.Refresh()
 	d.repaint()
@@ -312,7 +314,7 @@ func TestDrawTransitionFromEnabledToDisabledBlocksEditsAndUpdatesValue(t *testin
 	assertNoPendingEvents(t, d, "locking while select popup open")
 	// Verify re-enabling after popup-open lock keeps the popup closed rather than resurrecting it.
 	b.answer = func(map[string]any) (json.RawMessage, bool, error) {
-		return viewJSON(true, "locked-again", "a", "all"), true, nil
+		return viewJSON(true, "locked-again", "b", "all"), true, nil
 	}
 	s.Refresh()
 	d.repaint()
@@ -322,6 +324,11 @@ func TestDrawTransitionFromEnabledToDisabledBlocksEditsAndUpdatesValue(t *testin
 		if h.Role == gfx.RoleOption {
 			t.Fatalf("stale select popup option %q resurrected on re-enable", h.Label)
 		}
+	}
+	// Verify sibling button remains clickable (no stale overlay/focus trap left behind).
+	clickCenter(t, d, hitByRoleAndLabel(t, d, gfx.RoleButton, "Other"))
+	if ev := d.sent(); ev["event"] != "click" || ev["node"] != "other" {
+		t.Fatalf("sibling button after disabled select lock sent %v, want click on other", ev)
 	}
 }
 
@@ -445,5 +452,55 @@ func TestDrawBoundSettingsControlsDisabledWhileNotEditable(t *testing.T) {
 	}
 	if ev := d.sent(); ev["event"] != "click" || ev["node"] != "other" {
 		t.Fatalf("expected only Other button click after locking, got %v", ev)
+	}
+	// Re-enable editing on a bound textField after it was locked with an unsubmitted edit.
+	// Confirm clicking Other immediately without editing further does not fire a bogus change.
+	setEditable(true)
+	d.repaint()
+	clickCenter(t, d, hitByRoleAndLabel(t, d, gfx.RoleTextField, "Host"))
+	clickCenter(t, d, hitByRoleAndLabel(t, d, gfx.RoleButton, "Other"))
+	if editedCount != prevEdited {
+		t.Fatalf("blurring unchanged re-enabled bound field triggered Edited: %d -> %d", prevEdited, editedCount)
+	}
+	if ev := d.sent(); ev["event"] != "click" || ev["node"] != "other" {
+		t.Fatalf("expected only Other button click after re-enable blur, got %v", ev)
+	}
+	d.repaint()
+
+	// Open bound select popup (same &modeVal pointer), then switch Editable=false and verify
+	// the popup closes immediately with no TrapFocus/DismissID overlay left blocking Other.
+	clickCenter(t, d, hitByRoleAndLabel(t, d, gfx.RoleCombobox, "Mode"))
+	d.repaint()
+	openOptions := 0
+	for _, h := range d.driver.Snapshot().Hits {
+		if h.Role == gfx.RoleOption {
+			openOptions++
+		}
+	}
+	if openOptions != 2 {
+		t.Fatalf("open bound select options before lock = %d, want 2", openOptions)
+	}
+	setEditable(false)
+	d.repaint()
+	for _, h := range d.driver.Snapshot().Hits {
+		if h.Role == gfx.RoleOption {
+			t.Fatalf("open bound select option %q remained visible after Editable=false", h.Label)
+		}
+	}
+	clickCenter(t, d, hitByRoleAndLabel(t, d, gfx.RoleButton, "Other"))
+	if ev := d.sent(); ev["event"] != "click" || ev["node"] != "other" {
+		t.Fatalf("sibling button blocked after bound select disabled: %v", ev)
+	}
+	// Verify segmented control cannot be clicked or navigated while locked after an enabled->disabled transition.
+	clickCenter(t, d, hitByRoleAndLabel(t, d, gfx.RoleRadio, "Fast"))
+	if err := d.driver.Key(gfx.KeyLeft, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	assertNoPendingEvents(t, d, "locked bound segmented transition")
+	if editedCount != prevEdited || modeVal != 0 || tierVal != 1 {
+		t.Fatalf("locking open bound select mutated state: edited=%d mode=%d tier=%d", editedCount, modeVal, tierVal)
 	}
 }

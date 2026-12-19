@@ -431,7 +431,13 @@ func (r *renderer) textField(n *Node, key NodeKey) {
 			field = field.Grow(1)
 		}
 		if !enabled {
-			*text = before
+			if *text != before {
+				*text = before
+				if canvas := ui.Canvas(); canvas != nil {
+					canvas.RequestFrame()
+				}
+			}
+			state.sent = before
 			state.focused = false
 			return
 		}
@@ -481,9 +487,20 @@ func (r *renderer) choice(n *Node, key NodeKey) {
 
 // choose declares the select or segmented control of n over value and reports a choice
 // the user made in this paint. Viva's Choice and Select settle clicks before the chained
-// Disabled modifier runs, so restore value on a disabled transition frame.
+// Disabled modifier runs, and disabled ui.Select keeps an already-open popup alive in the
+// pinned Viva version, so render a disabled select's display copy under its own identity to
+// force any open popup closed immediately without leaving TrapFocus or DismissID active.
 func choose[T comparable](n *Node, label string, value *T, values []T, name func(T) string, disabled bool) bool {
 	before := *value
+	if n.Type == "select" && disabled {
+		// Using a separate copy drops the open SelectState owned by the enabled value pointer,
+		// closing any open popup on the transition frame while keeping native RoleCombobox
+		// disabled semantics and appearance.
+		shown := before
+		ui.Key("disabled")
+		ui.Select(&shown, values, name).MinWidth(120).MaxWidth(230).Label(label).Disabled(true)
+		return false
+	}
 	var changed bool
 	if n.Type == "segmented" {
 		changed = ui.Choice(value, values, name).Disabled(disabled).Changed()
