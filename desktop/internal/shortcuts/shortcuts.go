@@ -13,7 +13,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
+	"sync/atomic"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
@@ -224,40 +224,53 @@ var Catalog = append([]Action{
 func init() {
 	// The Keymap page draws one card per contiguous group in catalog order.
 	slices.SortStableFunc(Catalog, func(a, b Action) int { return int(a.Group - b.Group) })
+	SetPluginActions(nil)
 }
 
-// pluginActions are the plugin commands the window offers now, appended to the catalog. The window
-// thread sets them when the plugins change; the settings window reads them.
-var (
-	pluginMu      sync.RWMutex
-	pluginActions []Action
-)
+// The workbench and settings windows read the same snapshot. Publish the
+// ordering and its index together, only when the plugin commands change.
+type actionCatalog struct {
+	ordered []Action
+	byID    map[string]int
+}
+
+var currentCatalog atomic.Pointer[actionCatalog]
 
 // SetPluginActions replaces the plugin commands bindable as shortcuts. Their IDs must be unique and
 // never collide with a catalog ID.
 func SetPluginActions(actions []Action) {
-	pluginMu.Lock()
-	defer pluginMu.Unlock()
-	pluginActions = append([]Action(nil), actions...)
+	ordered := Catalog
+	if len(actions) != 0 {
+		ordered = slices.Concat(Catalog, actions)
+	}
+	byID := make(map[string]int, len(ordered))
+	// As in a forward search, the first binding wins even on a duplicate ID.
+	for i := len(ordered) - 1; i >= 0; i-- {
+		byID[ordered[i].ID] = i
+	}
+	currentCatalog.Store(&actionCatalog{ordered: ordered, byID: byID})
 }
 
-// All is the catalog followed by the plugin commands offered now.
-func All() []Action {
-	pluginMu.RLock()
-	defer pluginMu.RUnlock()
-	all := make([]Action, 0, len(Catalog)+len(pluginActions))
-	all = append(all, Catalog...)
-	return append(all, pluginActions...)
+// All returns a private copy of the list for callers that need a slice.
+func All() []Action { return slices.Clone(currentCatalog.Load().ordered) }
+
+// Actions visits one snapshot in catalog order without copying the list.
+func Actions(yield func(Action) bool) {
+	for _, action := range currentCatalog.Load().ordered {
+		if !yield(action) {
+			return
+		}
+	}
 }
 
 // Find is the catalog action with id, plugin commands included.
 func Find(id string) (Action, bool) {
-	for _, action := range All() {
-		if action.ID == id {
-			return action, true
-		}
+	catalog := currentCatalog.Load()
+	i, ok := catalog.byID[id]
+	if !ok {
+		return Action{}, false
 	}
-	return Action{}, false
+	return catalog.ordered[i], true
 }
 
 // Overrides are the user's changes, by action ID: a list replaces the action's
@@ -366,7 +379,7 @@ func (o Overrides) Changed(id string) bool {
 
 // Owner is the action, other than except, that chord runs now; ok is false when none does.
 func (o Overrides) Owner(c keymap.Chord, except string) (Action, bool) {
-	for _, action := range All() {
+	for action := range Actions {
 		if action.ID != except && slices.Contains(o.Effective(action), c) {
 			return action, true
 		}

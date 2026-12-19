@@ -326,7 +326,7 @@ func (a *App) workbench() {
 func (a *App) windowShortcuts() {
 	fired := ""
 	enabledDebug := a.debugShortcutActions(a.project)
-	for _, action := range shortcuts.All() {
+	for action := range shortcuts.Actions {
 		if action.ID == shortcuts.OpenSelected {
 			continue // The project tree and the search results bind it on their own elements.
 		}
