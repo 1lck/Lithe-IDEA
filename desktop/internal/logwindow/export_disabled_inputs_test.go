@@ -2,6 +2,8 @@ package logwindow
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -392,4 +394,119 @@ func TestToolbarExportAndClearConfirmRespectBusy(t *testing.T) {
 	waitExportState(t, driver, woke, "clearLogs to finish", func() bool {
 		return !fx.model.busy
 	})
+}
+
+func TestConfirmExportAndExportToIgnoreCallsWhileBusy(t *testing.T) {
+	fx := newExportFixture(t)
+	source := &busyGateSource{
+		exportSource: fx.source,
+		clearEntered: make(chan struct{}),
+		clearRelease: make(chan struct{}),
+	}
+	var releaseClearOnce sync.Once
+	releaseClear := func() { releaseClearOnce.Do(func() { close(source.clearRelease) }) }
+	blockedZip := filepath.Join(fx.saves, "blocked.zip")
+	var saveCalls atomic.Int32
+	var gateSave atomic.Bool
+	saveEntered := make(chan struct{}, 1)
+	saveRelease := make(chan struct{})
+	var releaseSaveOnce sync.Once
+	releaseSave := func() { releaseSaveOnce.Do(func() { close(saveRelease) }) }
+	fx.model.opts.Source = source
+	fx.model.opts.SaveFile = func(string) (string, error) {
+		saveCalls.Add(1)
+		if gateSave.Load() {
+			select {
+			case saveEntered <- struct{}{}:
+			default:
+			}
+			<-saveRelease
+		}
+		return blockedZip, nil
+	}
+	w, driver, woke := openExportTestWindow(t, fx.model)
+	t.Cleanup(releaseClear)
+	t.Cleanup(releaseSave)
+
+	clickLabeled(t, driver, w.text.Logs.ExportLabel)
+	waitExportState(t, driver, woke, "staged export preview", func() bool {
+		return fx.model.export.phase == exportAwaiting
+	})
+	e := &fx.model.export
+	root := e.root
+
+	// Part 1: while m.busy is true, both confirmExport and exportTo must be ignored.
+	fx.model.clearLogs()
+	waitForSignal(t, source.clearEntered, "clearLogs to start")
+	fx.model.confirmExport()
+	if e.choosing || saveCalls.Load() != 0 || e.phase != exportAwaiting {
+		t.Fatalf("confirmExport ran while busy: choosing=%v saveCalls=%d phase=%d", e.choosing, saveCalls.Load(), e.phase)
+	}
+	fx.model.exportTo(blockedZip)
+	if e.phase != exportAwaiting || e.root != root {
+		t.Fatalf("exportTo ran while busy: phase=%d root=%q want %q", e.phase, e.root, root)
+	}
+	if _, err := os.Stat(blockedZip); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("blocked archive exists while busy: %v", err)
+	}
+
+	releaseClear()
+	waitExportState(t, driver, woke, "clearLogs to finish", func() bool {
+		return !fx.model.busy
+	})
+
+	// Part 2: while SaveFile is open (e.choosing == true), direct exportTo must be ignored,
+	// and if m.busy turns true before SaveFile returns a path, confirmExport's callback must
+	// clear choosing without starting exportTo.
+	source.mu.Lock()
+	source.clearEntered = make(chan struct{})
+	source.clearOnce = sync.Once{}
+	source.clearRelease = make(chan struct{})
+	secondClearRelease := source.clearRelease
+	source.mu.Unlock()
+	var releaseSecondClearOnce sync.Once
+	releaseSecondClear := func() { releaseSecondClearOnce.Do(func() { close(secondClearRelease) }) }
+	t.Cleanup(releaseSecondClear)
+
+	gateSave.Store(true)
+	fx.model.confirmExport()
+	waitForSignal(t, saveEntered, "SaveFile to enter")
+	if !e.choosing {
+		t.Fatal("expected choosing=true while SaveFile is open")
+	}
+	fx.model.exportTo(blockedZip)
+	if e.phase != exportAwaiting || e.root != root {
+		t.Fatalf("exportTo ran while choosing: phase=%d root=%q want %q", e.phase, e.root, root)
+	}
+
+	fx.model.clearLogs()
+	waitForSignal(t, source.clearEntered, "second clearLogs to start")
+	releaseSave()
+	waitExportState(t, driver, woke, "SaveFile callback to settle", func() bool {
+		return !e.choosing
+	})
+	if e.phase != exportAwaiting || e.root != root {
+		t.Fatalf("SaveFile callback started exportTo while busy: phase=%d root=%q want %q", e.phase, e.root, root)
+	}
+	if _, err := os.Stat(blockedZip); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("blocked archive exists after SaveFile returned while busy: %v", err)
+	}
+
+	releaseSecondClear()
+	waitExportState(t, driver, woke, "second clearLogs to finish", func() bool {
+		return !fx.model.busy
+	})
+
+	// Once idle again, confirmExport -> exportTo must still complete normally.
+	gateSave.Store(false)
+	fx.model.confirmExport()
+	waitExportState(t, driver, woke, "export completion", func() bool {
+		return e.phase == exportCompleted
+	})
+	if e.destination != blockedZip {
+		t.Fatalf("completed destination = %q, want %q", e.destination, blockedZip)
+	}
+	if _, err := os.Stat(blockedZip); err != nil {
+		t.Fatalf("expected completed archive at %q: %v", blockedZip, err)
+	}
 }

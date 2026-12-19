@@ -892,3 +892,28 @@ func TestManageModeOrdersTheAgents(t *testing.T) {
 		t.Fatalf("after moving the first agent down: %v", got)
 	}
 }
+
+func TestAgentManageRowCheckboxHitStaysInsideBounds(t *testing.T) {
+	_, driver := moreAgentsDriver(t, func(m *Model) { m.manageAgents(true) })
+	alpha := hitNamed(t, driver, i18n.SharedFormat(i18n.English, "desktop.aiWindow.agents.select", map[string]string{"name": "Alpha Agent"}))
+	beta := hitNamed(t, driver, i18n.SharedFormat(i18n.English, "desktop.aiWindow.agents.select", map[string]string{"name": "Beta Agent"}))
+	var up gfx.Hit
+	foundUp := false
+	for _, h := range driver.Snapshot().Hits {
+		if h.Label == agentsText("menu.moveUp") && (!foundUp || h.Bounds.Y < up.Bounds.Y) {
+			up, foundUp = h, true
+		}
+	}
+	if !foundUp {
+		t.Fatal("moveUp button missing")
+	}
+	if alpha.Bounds.Height > agentManageRowHeight+0.5 {
+		t.Fatalf("agent manage checkbox height exceeded %d: %+v", agentManageRowHeight, alpha.Bounds)
+	}
+	if alpha.Bounds.Y+alpha.Bounds.Height > beta.Bounds.Y {
+		t.Fatalf("adjacent agent manage checkboxes overlapped: %+v vs %+v", alpha.Bounds, beta.Bounds)
+	}
+	if alpha.Bounds.X+alpha.Bounds.Width > up.Bounds.X {
+		t.Fatalf("agent manage checkbox %+v overlapped moveUp button %+v", alpha.Bounds, up.Bounds)
+	}
+}

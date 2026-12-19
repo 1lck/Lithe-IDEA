@@ -422,7 +422,7 @@ var errPreviewExpired = errors.New("the diagnostic preview expired; prepare it a
 // confirmExport asks where to save the staged bundle and saves it there.
 func (m *Model) confirmExport() {
 	e := &m.export
-	if e.phase != exportAwaiting || e.choosing || m.opts.SaveFile == nil {
+	if m.exportBusy() || e.phase != exportAwaiting || m.opts.SaveFile == nil {
 		return
 	}
 	if m.now().Sub(e.stagedAt) > previewLifetime {
@@ -455,7 +455,7 @@ func (m *Model) confirmExport() {
 // exportTo packs the staged bundle into a zip archive at destination.
 func (m *Model) exportTo(destination string) {
 	e := &m.export
-	if e.manifest == nil || e.root == "" || e.phase == exportExporting || e.phase == exportCompleted {
+	if m.exportBusy() || e.manifest == nil || e.root == "" || e.phase == exportCompleted {
 		return
 	}
 	root, token := e.root, e.generation
