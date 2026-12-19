@@ -214,7 +214,7 @@ func (a *App) submitRemotePortRule(p *project, surface actionSurface) {
 	a.performed("remote.ports.ruleHost", surface)
 	draft.starting = true
 	kernel := a.kernel
-	all := draft.allInterfaces
+	all, session := draft.allInterfaces, r.session
 	a.background(p, remotePortsTimeout, func(ctx context.Context) func(*App) {
 		address, err := kernel.RemoteParseForwardAddress(ctx, text)
 		return func(a *App) {
@@ -223,6 +223,10 @@ func (a *App) submitRemotePortRule(p *project, surface actionSurface) {
 				return
 			}
 			draft.starting = false
+			if r.closed || r.session != session {
+				// log-exempt: 用户取消：工作区已关闭或会话已更换，这次解析的结果不再适用。
+				return
+			}
 			if _, reason, refused := core.RemoteConnectionFieldError(err); refused {
 				a.operationRejected("remote_port_rule", remotePortsAddRejection(reason))
 				draft.message = i18n.Shared(a.language(), "desktop.remote.ports.invalidTarget")

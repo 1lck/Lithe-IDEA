@@ -18,16 +18,14 @@ type blockingRemotePortsKernel struct {
 	parseGate     *blockingGate
 	hostRuleGate  *blockingGate
 	hostRuleErr   error
-	revRuleGate   *blockingGate
-	startFwdGate  *blockingGate
 	parseCalls    atomic.Int32
+	parseDone     atomic.Int32
 	hostRuleCalls atomic.Int32
-	revRuleCalls  atomic.Int32
-	startFwdCalls atomic.Int32
 }
 
 func (k *blockingRemotePortsKernel) RemoteParseForwardAddress(ctx context.Context, text string) (core.RemoteForwardAddress, error) {
 	k.parseCalls.Add(1)
+	defer k.parseDone.Add(1)
 	k.mu.Lock()
 	gate := k.parseGate
 	k.mu.Unlock()
@@ -54,32 +52,6 @@ func (k *blockingRemotePortsKernel) RemoteStartHostForward(ctx context.Context, 
 		return core.RemoteForward{}, false, errOverride
 	}
 	return k.remoteHostKernel.RemoteStartHostForward(ctx, session, rule)
-}
-
-func (k *blockingRemotePortsKernel) RemoteStartReverseForward(ctx context.Context, session string, rule core.RemoteReverseForwardRule, document *string) (core.RemoteForward, bool, error) {
-	k.revRuleCalls.Add(1)
-	k.mu.Lock()
-	gate := k.revRuleGate
-	k.mu.Unlock()
-	if gate != nil {
-		if err := gate.SignalAndWait(ctx); err != nil {
-			return core.RemoteForward{}, false, err
-		}
-	}
-	return k.remoteHostKernel.RemoteStartReverseForward(ctx, session, rule, document)
-}
-
-func (k *blockingRemotePortsKernel) RemoteStartForward(ctx context.Context, session string, target core.RemoteForwardTarget) (core.RemoteForward, bool, error) {
-	k.startFwdCalls.Add(1)
-	k.mu.Lock()
-	gate := k.startFwdGate
-	k.mu.Unlock()
-	if gate != nil {
-		if err := gate.SignalAndWait(ctx); err != nil {
-			return core.RemoteForward{}, false, err
-		}
-	}
-	return k.remoteHostKernel.RemoteStartForward(ctx, session, target)
 }
 
 func TestRemotePortsAddFieldDisabledWhileAddingAndDisconnected(t *testing.T) {
@@ -193,10 +165,10 @@ func TestRemotePortsAddFieldDisabledWhileAddingAndDisconnected(t *testing.T) {
 		t.Fatal("ports.reset() did not clear ports.adding")
 	}
 	staleGate.Release()
-	awaitStateWithin(t, h, 10*time.Second, "stale add callback settled", func() bool {
-		return bk.parseCalls.Load() == 2
+	awaitStateWithin(t, h, 10*time.Second, "stale RemoteParseForwardAddress return", func() bool {
+		return bk.parseDone.Load() == 2
 	})
-	pumpBusyFrame(t, h)
+	h.settle()
 	if ports.adding {
 		t.Fatal("stale parse callback re-entered adding state")
 	}
@@ -281,10 +253,8 @@ func TestRemotePortRuleDialogDisabledInputsAndNoCloseWhileStarting(t *testing.T)
 	if ports.rule != draft || !ports.ruleOpen {
 		t.Fatal("Escape closed Add Forwarding Rule dialog while parsing target")
 	}
-	if hit, ok := h.popupHitEntry(cancelLabel); ok {
-		h.sendClick(center(hit.Bounds))
-		pumpBusyFrame(t, h)
-	}
+	h.sendClick(center(h.popupHit(cancelLabel)))
+	pumpBusyFrame(t, h)
 	if ports.rule != draft || !ports.ruleOpen {
 		t.Fatal("Cancel click closed Add Forwarding Rule dialog while parsing target")
 	}
@@ -365,7 +335,10 @@ func TestRemotePortRuleDialogDisabledInputsAndNoCloseWhileStarting(t *testing.T)
 	draft = h.openRemotePortRule(t, p)
 	h.clickLabeled(allLabel)
 	h.settle()
-	draft.target.SetText("5432")
+	h.sendClick(center(h.pageHit(targetLabel).Bounds))
+	if err := h.driver.Type("5432"); err != nil {
+		t.Fatal(err)
+	}
 	h.redraw()
 	h.click(center(h.popupHit(submitLabel)))
 	awaitStateWithin(t, h, 10*time.Second, "confirm-all dialog", func() bool {
@@ -487,9 +460,33 @@ func TestRemotePortsLocalAndConfirmDialogsDisabledWhileBusy(t *testing.T) {
 	if hit, ok := h.popupHitEntry(localApply); !ok || !hit.Disabled {
 		t.Fatalf("local Apply should be disabled while stoppingAll: %+v ok=%v", hit, ok)
 	}
+	h.app.post(func(a *App) {
+		a.applyRemoteLocalPort(p)
+	})
+	pumpBusyFrame(t, h)
+	if ports.local == nil || !ports.localOpen {
+		t.Fatal("applyRemoteLocalPort closed local port dialog while stoppingAll")
+	}
 
+	savedSession := p.remote.session
 	h.app.post(func(*App) {
 		ports.stoppingAll = false
+		p.remote.session = ""
+	})
+	pumpBusyFrame(t, h)
+	if hit, ok := h.popupHitEntry(localApply); !ok || !hit.Disabled {
+		t.Fatalf("local Apply should be disabled while disconnected: %+v ok=%v", hit, ok)
+	}
+	h.app.post(func(a *App) {
+		a.applyRemoteLocalPort(p)
+	})
+	pumpBusyFrame(t, h)
+	if ports.local == nil || !ports.localOpen {
+		t.Fatal("applyRemoteLocalPort closed local port dialog while disconnected")
+	}
+
+	h.app.post(func(*App) {
+		p.remote.session = savedSession
 	})
 	pumpBusyFrame(t, h)
 	if hit := h.pageHit(localLabel); hit.Disabled {
@@ -524,10 +521,26 @@ func TestRemotePortsLocalAndConfirmDialogsDisabledWhileBusy(t *testing.T) {
 
 	h.app.post(func(*App) {
 		ports.stoppingAll = false
+		p.remote.session = ""
+	})
+	pumpBusyFrame(t, h)
+	if hit, ok := h.popupHitEntry(confirmForward); !ok || !hit.Disabled {
+		t.Fatalf("confirm Forward should be disabled while disconnected: %+v ok=%v", hit, ok)
+	}
+	h.app.post(func(a *App) {
+		a.confirmRemotePort(p)
+	})
+	pumpBusyFrame(t, h)
+	if ports.confirm == nil || !ports.confirmOpen {
+		t.Fatal("confirmRemotePort consumed pending confirmation while disconnected")
+	}
+
+	h.app.post(func(*App) {
+		p.remote.session = savedSession
 	})
 	pumpBusyFrame(t, h)
 	if hit, ok := h.popupHitEntry(confirmForward); !ok || hit.Disabled {
-		t.Fatalf("confirm Forward stayed disabled after stoppingAll cleared: %+v ok=%v", hit, ok)
+		t.Fatalf("confirm Forward stayed disabled after busy/disconnect cleared: %+v ok=%v", hit, ok)
 	}
 	h.sendClick(center(h.popupHit(confirmCancel)))
 	pumpBusyFrame(t, h)
