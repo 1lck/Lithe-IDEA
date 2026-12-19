@@ -5,7 +5,7 @@
   "capability": "从文档预览目录查看标题层级并跳转到对应章节",
   "owner": "Editor",
   "verification": "在预览中打开目录，点击或回车跳转标题；macOS 和 Windows 网页预览检查层级折叠、当前章节跟随及宽窄布局，Linux 原生预览检查缩进列表和选择后关闭。",
-  "notes": "Linux 发行构建提供原生弹出目录，不具备网页目录的常驻栏、层级折叠和当前章节跟随；大型文档的目录仅含当前渲染窗口标题。",
+  "notes": "Linux 发行构建提供原生弹出目录，不具备网页目录的常驻栏、层级折叠和当前章节跟随；大型文档的目录仅含当前渲染窗口标题。 Markdown/HTML/SVG 预览模式切换栏（pageModeSwitch）改用 Viva 原生 ui.RadioBase 暴露 RoleRadio、Value、Checked 与 Selected（Part of #1821）。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -22,7 +22,9 @@
       "desktop/internal/workbench/workbench_background_test.go",
       "desktop/internal/workbench/preview_pages.go",
       "scripts/desktop/package-desktop.sh",
-      "desktop/go.mod"
+      "desktop/go.mod",
+      "desktop/internal/workbench/workbench_native_disabled_controls_test.go",
+      "desktop/internal/workbench/workbench_native_disabled_controls_visual_test.go"
     ]
   },
   "windows": {
@@ -41,7 +43,9 @@
       "desktop/internal/workbench/workbench_background_test.go",
       "desktop/internal/workbench/preview_pages.go",
       "scripts/desktop/package-desktop.sh",
-      "desktop/go.mod"
+      "desktop/go.mod",
+      "desktop/internal/workbench/workbench_native_disabled_controls_test.go",
+      "desktop/internal/workbench/workbench_native_disabled_controls_visual_test.go"
     ]
   },
   "linux": {
@@ -60,7 +64,9 @@
       "desktop/internal/workbench/workbench_background_test.go",
       "desktop/internal/workbench/preview_pages.go",
       "scripts/desktop/package-desktop.sh",
-      "desktop/go.mod"
+      "desktop/go.mod",
+      "desktop/internal/workbench/workbench_native_disabled_controls_test.go",
+      "desktop/internal/workbench/workbench_native_disabled_controls_visual_test.go"
     ]
   },
   "legacy": {

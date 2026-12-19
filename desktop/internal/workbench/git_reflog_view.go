@@ -33,19 +33,36 @@ func (a *App) drawGitReflogDialog(p *project) {
 	closed := ui.Modal(&open, i18n.Shared(lang, "desktop.gitReflog.title"), spec, func() {
 		ui.Column().FillWidth().Gap(8).Children(func() {
 			if len(s.repos) > 1 {
-				repo := s.repo
-				ui.Select(&repo, pullChoices(len(s.repos)), func(i int) string { return s.repos[i].name }).Label(a.text.Sync.Pull.Repository).FillWidth().Disabled(busy)
-				if repo != s.repo {
-					a.selectGitReflogRepository(p, repo)
+				labelOf := func(i int) string { return s.repos[i].name }
+				if busy {
+					// Use a separate identity bound to a local copy so an open repository popup
+					// closes immediately when loading or an overlapping Git write starts.
+					shown := s.repo
+					ui.Part("repo-disabled")
+					ui.Select(&shown, pullChoices(len(s.repos)), labelOf).Label(a.text.Sync.Pull.Repository).FillWidth().Disabled(true)
+				} else {
+					repo := s.repo
+					ui.Part("repo")
+					ui.Select(&repo, pullChoices(len(s.repos)), labelOf).Label(a.text.Sync.Pull.Repository).FillWidth()
+					if repo != s.repo {
+						a.selectGitReflogRepository(p, repo)
+					}
 				}
 			}
 			ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
 				label := i18n.SharedFormat(lang, "desktop.gitReflog.lostOnly", map[string]string{"count": strconv.Itoa(s.lostCount())})
-				ui.Checkbox(&s.lostOnly, label).Disabled(s.loading)
+				if s.loading {
+					shown := s.lostOnly
+					ui.Part("lost-only-disabled")
+					ui.Checkbox(&shown, label).Disabled(true)
+				} else {
+					ui.Part("lost-only")
+					ui.Checkbox(&s.lostOnly, label)
+				}
 				ui.Button(i18n.Shared(lang, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
 					Tooltip(i18n.Shared(lang, "desktop.gitReflog.lostHelp")).TooltipOn(ui.TooltipRight)
 				ui.Spacer()
-				if a.gitIconButton(i18n.Shared(lang, "desktop.gitReflog.refresh"), icons.RefreshCw, false, s.loading) {
+				if a.gitIconButton(i18n.Shared(lang, "desktop.gitReflog.refresh"), icons.RefreshCw, false, s.loading) && !s.loading {
 					ui.After(func() { a.loadGitReflog(p) })
 				}
 				if a.gitIconButton(i18n.Shared(lang, "git.log.copyCommitHash"), icons.Copy, false, !picked) {

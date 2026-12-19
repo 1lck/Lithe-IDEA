@@ -133,6 +133,9 @@ func (a *App) loadGitReflog(p *project) {
 		return
 	}
 	s := &p.reflog
+	if s.loading {
+		return
+	}
 	s.loading = true
 	gen, root := s.gen, s.root
 	keep, _ := s.selectedEntry()
