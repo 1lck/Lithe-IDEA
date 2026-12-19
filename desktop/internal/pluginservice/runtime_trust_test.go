@@ -112,19 +112,20 @@ func runtimeFixtureBinary(t testing.TB) []byte {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, runtimeProbeGoPath, "build", "-ldflags=-s -w", "-o", output, ".")
 		cmd.Dir = dir
-		env := make([]string, 0, len(runtimeProbeInitEnv)+3)
+		cmd.WaitDelay = 5 * time.Second
+		env := make([]string, 0, len(runtimeProbeInitEnv)+6)
 		for _, entry := range runtimeProbeInitEnv {
 			key, _, ok := strings.Cut(entry, "=")
 			if !ok {
 				continue
 			}
 			switch strings.ToUpper(key) {
-			case "CGO_ENABLED", "GOFLAGS", "GOWORK", "CGO_CFLAGS", "CGO_LDFLAGS", "CGO_CPPFLAGS", "CGO_CXXFLAGS", "CGO_FFLAGS":
+			case "CGO_ENABLED", "GOFLAGS", "GOWORK", "GO111MODULE", "GOOS", "GOARCH", "CGO_CFLAGS", "CGO_LDFLAGS", "CGO_CPPFLAGS", "CGO_CXXFLAGS", "CGO_FFLAGS":
 				continue
 			}
 			env = append(env, entry)
 		}
-		cmd.Env = append(env, "CGO_ENABLED=0", "GOFLAGS=", "GOWORK=off")
+		cmd.Env = append(env, "CGO_ENABLED=0", "GOFLAGS=", "GOWORK=off", "GO111MODULE=on", "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			runtimeProbeErr = fmt.Errorf("build runtime probe helper: %w\n%s", err, out)
 			return

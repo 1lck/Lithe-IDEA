@@ -228,14 +228,7 @@ func installBuildBackendTestPackage(t *testing.T, pluginRoot, id, version string
 	if err := os.WriteFile(filepath.Join(dir, pluginpkg.ManifestFile), []byte(manifest), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	binary, err := os.ReadFile(exe)
-	if err != nil {
-		t.Fatal(err)
-	}
+	binary := runtimeFixtureBinary(t)
 	if err := os.WriteFile(filepath.Join(dir, "bin", "backend"), binary, 0o700); err != nil {
 		t.Fatal(err)
 	}

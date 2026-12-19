@@ -147,7 +147,12 @@ func waitSettingsValue[T any](t testing.TB, d *windowDriver, what string, ch <-c
 	d.pump()
 	for {
 		select {
-		case value := <-ch:
+		case value, ok := <-ch:
+			if !ok {
+				var zero T
+				t.Fatalf("%s channel closed without a value", what)
+				return zero
+			}
 			d.w.inv.Invalidate()
 			d.pump()
 			return value
