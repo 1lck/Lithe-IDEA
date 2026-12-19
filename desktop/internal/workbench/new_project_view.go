@@ -323,21 +323,29 @@ func (a *App) newProjectFields(language i18n.Language, choice *projectChoice) {
 	nameLabel := i18n.Shared(language, "desktop.newProject.name")
 	locationLabel := i18n.Shared(language, "desktop.newProject.location")
 	labelled(nameLabel, func() {
-		name := ui.TextField(&n.name, nameLabel, "").Grow(1).MaxWidth(360)
 		if locked {
-			name.Disabled(true)
+			shown := n.name
+			ui.Part("name-disabled")
+			ui.TextField(&shown, nameLabel, "").Grow(1).MaxWidth(360).Disabled(true)
+			return
 		}
-		if !locked && name.Submitted() {
+		ui.Part("name")
+		name := ui.TextField(&n.name, nameLabel, "").Grow(1).MaxWidth(360)
+		if name.Submitted() {
 			a.submitNewProject()
 		}
 	})
 	labelled(locationLabel, func() {
-		field := ui.TextField(&n.parent, locationLabel, "").Grow(1)
 		if locked {
-			field.Disabled(true)
+			shown := n.parent
+			ui.Part("location-disabled")
+			ui.TextField(&shown, locationLabel, "").Grow(1).Disabled(true)
+		} else {
+			ui.Part("location")
+			ui.TextField(&n.parent, locationLabel, "").Grow(1)
 		}
 		if ui.Button(i18n.Shared(language, "desktop.newProject.choose")).Icon(icons.Folder).IconOnly().Ghost().Disabled(locked).
-			Tooltip(i18n.Shared(language, "desktop.newProject.choose")).Clicked() {
+			Tooltip(i18n.Shared(language, "desktop.newProject.choose")).Clicked() && !locked {
 			a.chooseNewProjectParent()
 		}
 	})
@@ -359,10 +367,14 @@ func (a *App) newProjectFields(language i18n.Language, choice *projectChoice) {
 		}
 	}
 	ui.Row().FillWidth().Items(ui.Center).PadSides(0, 0, 0, 132).Children(func() {
-		git := ui.Checkbox(&n.git, i18n.Shared(language, "desktop.newProject.git"))
 		if locked {
-			git.Disabled(true)
+			shown := n.git
+			ui.Part("git-disabled")
+			ui.Checkbox(&shown, i18n.Shared(language, "desktop.newProject.git")).Disabled(true)
+			return
 		}
+		ui.Part("git")
+		ui.Checkbox(&n.git, i18n.Shared(language, "desktop.newProject.git"))
 	})
 	if n.err != "" {
 		ui.Paragraph(n.err, 6).FillWidth().Color(a.theme.Danger)
@@ -450,30 +462,54 @@ func (a *App) generatorField(language i18n.Language, form *generatorForm, field 
 					help()
 				}
 			})
-			if locked {
-				ui.Text(field.canonical()).Muted()
-				return
-			}
 			switch decl.Type {
 			case fieldText:
-				ui.TextField(&field.text, decl.Title, decl.Placeholder).Grow(1).MaxWidth(360)
+				if locked {
+					// Render disabled controls under a separate identity bound to a local copy so
+					// Viva closes any open popup and rejects transition-frame mutations.
+					shown := field.text
+					ui.Part("text-disabled")
+					ui.TextField(&shown, decl.Title, decl.Placeholder).Grow(1).MaxWidth(360).Disabled(true)
+				} else {
+					ui.Part("text")
+					ui.TextField(&field.text, decl.Title, decl.Placeholder).Grow(1).MaxWidth(360)
+				}
 			case fieldEnum:
 				titleOf := func(value string) string { return field.titles[value] }
 				if decl.Presentation == "segmented" {
-					ui.Choice(&field.text, field.values, titleOf)
+					if locked {
+						shown := field.text
+						ui.Part("choice-disabled")
+						ui.Choice(&shown, field.values, titleOf).Disabled(true)
+					} else {
+						ui.Part("choice")
+						ui.Choice(&field.text, field.values, titleOf)
+					}
+				} else if locked {
+					shown := field.text
+					ui.Part("select-disabled")
+					ui.Select(&shown, field.values, titleOf).Label(decl.Title).Width(240).Disabled(true)
 				} else {
-					ui.Select(&field.text, field.values, titleOf).Width(240)
+					ui.Part("select")
+					ui.Select(&field.text, field.values, titleOf).Label(decl.Title).Width(240)
 				}
 			case fieldBoolean:
 				// The ⓘ sits as close to the checkbox's label as it does to a title.
 				ui.Row().Items(ui.Center).Gap(4).Children(func() {
-					ui.Checkbox(&field.flag, decl.Title)
+					if locked {
+						shown := field.flag
+						ui.Part("boolean-disabled")
+						ui.Checkbox(&shown, decl.Title).Disabled(true)
+					} else {
+						ui.Part("boolean")
+						ui.Checkbox(&field.flag, decl.Title)
+					}
 					help()
 				})
 			case fieldMultiSelect:
-				a.multiSelectField(field)
+				a.multiSelectField(field, locked)
 			case fieldTool:
-				a.installationField(language, form, field)
+				a.installationField(language, form, field, locked)
 			}
 		})
 		if problem := field.state.Problem; problem != "" && field.state.Visible {
@@ -485,7 +521,7 @@ func (a *App) generatorField(language i18n.Language, form *generatorForm, field 
 }
 
 // multiSelectField lists the options as checkboxes under their group headings.
-func (a *App) multiSelectField(field *formField) {
+func (a *App) multiSelectField(field *formField, locked bool) {
 	ui.Column().Grow(1).Gap(4).Children(func() {
 		group := ""
 		for _, option := range field.decl.Options {
@@ -493,7 +529,16 @@ func (a *App) multiSelectField(field *formField) {
 				group = option.Group
 				ui.Text(group).FontSize(12).Muted()
 			}
-			ui.Checkbox(field.chosen[option.Value], option.Title)
+			key := option.Value
+			if locked {
+				key += ":disabled"
+				ui.Key(key)
+				shown := field.chosen[option.Value] != nil && *field.chosen[option.Value]
+				ui.Checkbox(&shown, option.Title).Disabled(true)
+			} else {
+				ui.Key(key)
+				ui.Checkbox(field.chosen[option.Value], option.Title)
+			}
 		}
 	})
 }
@@ -501,7 +546,7 @@ func (a *App) multiSelectField(field *formField) {
 // installationField is the picker of a tool or runtime field. A tool field's
 // choices and their version verdicts come from Core; a runtime field lists what
 // discovery found.
-func (a *App) installationField(language i18n.Language, form *generatorForm, field *formField) {
+func (a *App) installationField(language i18n.Language, form *generatorForm, field *formField, locked bool) {
 	type choice struct{ home, label string }
 	var choices []choice
 	switch field.decl.Type {
@@ -532,7 +577,15 @@ func (a *App) installationField(language i18n.Language, form *generatorForm, fie
 		homes = append(homes, option.home)
 		labels[option.home] = option.label
 	}
-	ui.Select(&field.text, homes, func(home string) string { return labels[home] }).Grow(1).MaxWidth(360)
+	labelOf := func(home string) string { return labels[home] }
+	if locked {
+		shown := field.text
+		ui.Part("tool-disabled")
+		ui.Select(&shown, homes, labelOf).Label(field.decl.Title).Grow(1).MaxWidth(360).Disabled(true)
+		return
+	}
+	ui.Part("tool")
+	ui.Select(&field.text, homes, labelOf).Label(field.decl.Title).Grow(1).MaxWidth(360)
 }
 
 // requirementNotices says which plugins the generator needs and offers to turn
