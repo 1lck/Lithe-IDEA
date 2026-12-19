@@ -30,6 +30,7 @@ const (
 // selection, the colored text, the caret, the minimap and the scrollbars. It also declares the
 // view's hits, so the view takes the pointer and the keyboard where it was painted.
 func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
+	v.wheelCanvas = canvas
 	v.clock = canvas.Now()
 	v.whitespaceColor = look.Subtle
 	font := v.font
@@ -88,11 +89,15 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 		v.prepareDocBlocks(canvas, cols, wasPainted, wasLineH, wasAreaY, wasTextLeft, wasScrollX)
 	}
 	v.revealHiddenCaret()
+	if v.reveal || v.decor.center != 0 {
+		v.wheel = wheelMotion{}
+	}
 	if v.reveal {
 		v.revealCaret()
 		v.reveal = false
 	}
 	v.applyCenter()
+	v.advanceWheel(canvas)
 	v.clampScroll()
 	v.settleRows(canvas)
 	v.clampScroll()
