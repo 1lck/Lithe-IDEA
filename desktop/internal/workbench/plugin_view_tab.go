@@ -8,6 +8,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
 )
 
 // A plugin backend opens one of its own declared tool window views in an editor tab through
@@ -169,7 +170,10 @@ func (a *App) pluginViewTabBody(p *project, tab *pluginViewTab) {
 	if tab.view == nil {
 		tab.view = a.newPluginView(p, &tab.window)
 	}
-	a.pluginViewStateBody(tab.view)
+	ui.KeyInt(tab.id)
+	ui.Column().Grow(1).MinWidth(0).MinHeight(0).Children(func() {
+		a.pluginViewStateBody(tab.view)
+	})
 }
 
 // pluginViewTabIcon is the icon of a plugin view tab: the package icon the window declares, or
