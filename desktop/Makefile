@@ -4,7 +4,9 @@
 # cgo at it; a plain go build or go test does not link.
 #
 #   make build                  dev-tagged development build; the Dock icon shows Dev
-#   make run | dev              dev-tagged development build, then start (Dock badge: Dev)
+#   make run | dev              dev-tagged build with every registered module packaged and
+#     injected, then start (Dock badge: Dev); plugin=<name> injects one, NO_PLUGINS=1 none
+#   make build-plugin           the same injected build without starting it
 #   make sandbox version=0.8.33 run a local package with its own user data (default: viva.toml)
 #     scenario=new-user|marketplace runs a scripted check instead; net=offline|slow|timeout|flaky
 #     starts on that network; every start is a new user's unless keep=1; trust=1 starts new-user with the

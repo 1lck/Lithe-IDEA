@@ -15,9 +15,24 @@ make -C module/github check
 
 `module/github/dist/package` 和同目录下的 ZIP 是未签名开发产物。单独构建不会安装模块，也不能直接用于桌面预装。
 
+## 本地运行时注入
+
+在 `desktop/` 下执行 `make run`（或 `make dev`），会把 [同仓清单](official-plugins.json) 里匹配本机平台、`defaultBundled` 且带 `Makefile` 或 `scripts/build/plugin.sh` 的模块全部打包，用一次性密钥签名后注入 Dev 客户端并启动。
+
+| 命令 | 作用 |
+| --- | --- |
+| `make run` | 注入全部已登记模块后启动 |
+| `make run plugin=github` | 只注入指定模块，可写模块目录名或插件 ID |
+| `make build-plugin` | 只构建带注入模块的客户端，不启动 |
+| `NO_PLUGINS=1 make run` | 不注入模块，构建普通 Dev 客户端 |
+
+本地只执行模块的 `package`，某个模块打包失败时给出警告并跳过它。设置了 `CI` 环境变量时改为执行模块的 `check`，任何模块失败都会中止。两种情况都经过 `bundle-plugins` 的签名与清单校验；一次性密钥只用于开发，正式发布签名仍由下面的打包流程负责。
+
+宿主对每个插件 ID 只做一次随包安装。每次注入前，脚本会删除上一次注入留下的副本和安装标记，让新构建在下次启动时重新安装；手动安装的同 ID 插件不会被删除，也会优先于注入版本。
+
 ## 随桌面打包
 
-普通源码构建无需准备签名产物，也不会把本地开发包带入安装包。指定 `LITHE_OFFICIAL_PLUGIN_ROOT` 或 `LITHE_OFFICIAL_PLUGINS` 启用随包分发后，桌面打包脚本按 [同仓清单](official-plugins.json) 和目标平台选择模块。`localArchive` 默认相对清单目录解析，可用 `LITHE_OFFICIAL_PLUGIN_ROOT` 指定独立的已签名产物目录。例如在该目录下准备 `github/dist/package/`，并在构建环境中设置 `LITHE_PLUGIN_PUBLISHER_KEYS`（密钥 ID 到十六进制 Ed25519 公钥的 JSON 对象），然后执行：
+普通源码构建（`go build` 或 `NO_PLUGINS=1 make run`）无需准备签名产物，也不会把本地开发包带入安装包。指定 `LITHE_OFFICIAL_PLUGIN_ROOT` 或 `LITHE_OFFICIAL_PLUGINS` 启用随包分发后，桌面打包脚本按 [同仓清单](official-plugins.json) 和目标平台选择模块。`localArchive` 默认相对清单目录解析，可用 `LITHE_OFFICIAL_PLUGIN_ROOT` 指定独立的已签名产物目录。例如在该目录下准备 `github/dist/package/`，并在构建环境中设置 `LITHE_PLUGIN_PUBLISHER_KEYS`（密钥 ID 到十六进制 Ed25519 公钥的 JSON 对象），然后执行：
 
 ```sh
 LITHE_OFFICIAL_PLUGIN_ROOT="$PWD/.artifacts/distribution" \
