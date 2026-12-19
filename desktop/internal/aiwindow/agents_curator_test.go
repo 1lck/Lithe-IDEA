@@ -3,6 +3,7 @@ package aiwindow
 import (
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
@@ -143,5 +144,69 @@ func TestCuratorScrollKeepsChecksAtMinimumSize(t *testing.T) {
 	scroll(6000)
 	if !hitNamed(t, driver, last).Checked {
 		t.Fatal("returning to the last row lost its check")
+	}
+}
+
+func TestCuratorCheckboxHitsStayInsideRowBounds(t *testing.T) {
+	w, source, _, _ := newAgentsStage3Window(t, i18n.English, false)
+	source.mu.Lock()
+	a := &source.providers.Agents[0]
+	a.Presets = append(a.Presets, curatorPresets()...)
+	source.mu.Unlock()
+	m := w.model
+	m.readProviders()
+	settle(t, m)
+	driver, err := app.NewDriver(w.config(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(driver.Close)
+	if err := driver.Resize(windowMinWidth, windowMinHeight); err != nil {
+		t.Fatal(err)
+	}
+	m.openModels(alphaKey)
+	paint(t, driver)
+	pressed(t, driver, "By vendor")
+
+	allSelect := hitNamed(t, driver, i18n.Shared(i18n.English, "desktop.aiWindow.models.allVendors"))
+	allBox := hitNamed(t, driver, i18n.Shared(i18n.English, "desktop.aiWindow.models.toggleAllProviders"))
+	groupBox := hitNamed(t, driver, i18n.SharedFormat(i18n.English, "desktop.aiWindow.models.toggleProvider", map[string]string{"provider": "Routing group"}))
+	if allBox.Bounds.Width > 22.5 || allBox.Bounds.Height > 26.5 {
+		t.Fatalf("curator nav checkbox bounds exceeded 22x26: %+v", allBox.Bounds)
+	}
+	if allBox.Bounds.X < allSelect.Bounds.X+allSelect.Bounds.Width {
+		t.Fatalf("curator nav checkbox %+v overlapped select button %+v", allBox.Bounds, allSelect.Bounds)
+	}
+	if allBox.Bounds.Y+allBox.Bounds.Height > groupBox.Bounds.Y {
+		t.Fatalf("adjacent curator nav checkboxes overlapped: %+v vs %+v", allBox.Bounds, groupBox.Bounds)
+	}
+
+	var modelHits []gfx.Hit
+	for _, h := range driver.Snapshot().Hits {
+		if h.Role == gfx.RoleCheckbox && strings.HasPrefix(h.Label, "Activate ") && strings.HasSuffix(h.Label, " for this agent") {
+			modelHits = append(modelHits, h)
+		}
+	}
+	if len(modelHits) < 2 {
+		t.Fatalf("expected at least 2 model checkbox hits, got %d", len(modelHits))
+	}
+	slices.SortFunc(modelHits, func(a, b gfx.Hit) int {
+		switch {
+		case a.Bounds.Y < b.Bounds.Y:
+			return -1
+		case a.Bounds.Y > b.Bounds.Y:
+			return 1
+		default:
+			return 0
+		}
+	})
+	if modelHits[0].Bounds.Height > 38.5 {
+		t.Fatalf("curator model checkbox %q height exceeded 38: %+v", modelHits[0].Label, modelHits[0].Bounds)
+	}
+	for i := range len(modelHits) - 1 {
+		cur, next := modelHits[i], modelHits[i+1]
+		if cur.Bounds.Y+cur.Bounds.Height > next.Bounds.Y {
+			t.Fatalf("adjacent curator model checkboxes overlapped: %q %+v vs %q %+v", cur.Label, cur.Bounds, next.Label, next.Bounds)
+		}
 	}
 }

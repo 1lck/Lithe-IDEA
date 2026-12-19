@@ -250,7 +250,7 @@ func (w *window) agentManageRow(agent Agent, list []Agent) {
 		ui.Part("tick")
 		row := ui.CheckboxBase(&on, i18n.SharedFormat(w.lang, "desktop.aiWindow.agents.select", map[string]string{"name": name})).
 			Basis(0).Grow(1).Shrink(1).MinWidth(0).Height(agentManageRowHeight).PadX(14).Gap(12).Items(ui.Center).
-			Hover(ui.Look{}.Background(p.card2)).Focus(w.focusRing())
+			HitOutset(0, 0, 0, 0).Hover(ui.Look{}.Background(p.card2)).Focus(w.focusRing())
 		row.Children(func() {
 			ui.Part("box")
 			box := ui.Row().Size(16, 16).Shrink(0).Radius(4).Items(ui.Center).Justify(ui.Center)
