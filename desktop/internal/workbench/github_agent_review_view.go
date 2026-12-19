@@ -24,7 +24,11 @@ func (a *App) drawGitHubAgentReview(p *project, pr *pullRequestTab) {
 			}
 			ui.Part("round")
 			ui.Row().FillWidth().Children(func() {
-				a.toolTabsWith(round, labels, func(index int) { d.followUp = index == 1 })
+				a.toolTabsWith(round, labels, func(index int) {
+					if !d.preferencesBusy {
+						d.followUp = index == 1
+					}
+				})
 			})
 			i := d.instructions()
 			prompt := i18n.Shared(lang, "desktop.github.agentReview.prompt")
@@ -135,17 +139,14 @@ func (a *App) drawReviewSkills(p *project, pr *pullRequestTab, d *githubAgentRev
 				}
 				return d.skills[i-1].Name
 			}).Label(i18n.Shared(lang, "desktop.github.agentReview.skill")).Grow(1).Disabled(d.loading || d.preferencesBusy).Changed() {
-				chosen := selected
-				ui.After(func() {
-					if d.loading || d.preferencesBusy {
-						return
-					}
+				if !d.loading && !d.preferencesBusy {
 					d.skill = nil
 					d.preferredSkill = ""
-					if chosen > 0 && chosen <= len(d.skills) {
-						d.skill = &d.skills[chosen-1]
+					if selected > 0 && selected <= len(d.skills) {
+						d.skill = &d.skills[selected-1]
 					}
-				})
+					ui.Canvas().RequestFrame()
+				}
 			}
 		}
 	})

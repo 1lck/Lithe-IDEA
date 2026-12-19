@@ -115,6 +115,9 @@ func (a *App) drawGitHubRepositoryToolbar(p *project) {
 		ui.Part("remove-repository")
 		if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.repository.remove"), icons.Minus, false, !pr.open || pr.restoring || pr.repositories.followOrigin()); hit {
 			ui.After(func() {
+				if a.project != p || !a.pullRequests.open || a.pullRequests.restoring || a.prCreate.open || a.pullRequests.repositories.followOrigin() {
+					return
+				}
 				a.performed("github.repository.remove", surfaceButton)
 				a.changeGitHubRepository(p, selected, true)
 			})
@@ -123,12 +126,9 @@ func (a *App) drawGitHubRepositoryToolbar(p *project) {
 		ui.Part("filter")
 		if ui.Select(&filter, pullRequestFilters, func(value string) string { return pullRequestFilterText(lang, value) }).
 			Label(i18n.Shared(lang, "desktop.github.filter.label")).Disabled(!pr.open || pr.restoring || pr.repo == nil).Shrink(0).Changed() {
-			chosen := filter
-			ui.After(func() {
-				if a.project == p && a.pullRequests.open && !a.pullRequests.restoring && a.pullRequests.repo != nil {
-					a.setPullRequestFilter(p, chosen)
-				}
-			})
+			if a.project == p && a.pullRequests.open && !a.pullRequests.restoring && a.pullRequests.repo != nil {
+				a.setPullRequestFilter(p, filter)
+			}
 		}
 	})
 	if form := pr.repositoryForm; form != nil && form.err != "" {

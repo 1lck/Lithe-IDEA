@@ -235,6 +235,9 @@ func TestGitHubAgentReviewDisabledInputsWhilePreferencesBusyAndLoading(t *testin
 			}
 			return os.ReadFile(path)
 		}
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, err
+		}
 		return nil, atomicfile.Write(path, data, 0o600)
 	}
 	restoreHits := pageHitsNamed(h, restoreLabel)
@@ -525,4 +528,68 @@ func TestGitHubIssueReplyDisabledInputsWhilePending(t *testing.T) {
 	if tab.replyMarkdown.editing || !h.showsControl(editLabel) {
 		t.Fatal("markdown preview toggle did not recover after replyPending cleared")
 	}
+}
+
+func focusNamedByTab(t *testing.T, h *harness, name string) {
+	t.Helper()
+	var seen []string
+	for range 80 {
+		cur := h.focusedName()
+		if cur == name {
+			return
+		}
+		if len(seen) == 0 || seen[len(seen)-1] != cur {
+			seen = append(seen, cur)
+		}
+		h.key(gfx.KeyTab)
+	}
+	t.Fatalf("Tab did not focus %q (seen=%q)", name, seen)
+}
+
+func TestGitHubSelectKeyboardSelectionApplies(t *testing.T) {
+	t.Run("filter-select", func(t *testing.T) {
+		h, _ := newPullRequestHarnessIn(t, newTestRepository(t))
+		if err := h.driver.Resize(1280, 960); err != nil {
+			t.Fatal(err)
+		}
+		h.app.invalidator.Invalidate()
+		h.settleChain()
+
+		lang := h.app.language()
+		filterLabel := i18n.Shared(lang, "desktop.github.filter.label")
+		if got := h.app.pullRequests.filter; got != "open" {
+			t.Fatalf("initial filter = %q, want open", got)
+		}
+		focusNamedByTab(t, h, filterLabel)
+		h.key(gfx.KeyEnter)
+		h.key(gfx.KeyDown)
+		h.key(gfx.KeyEnter)
+		h.settleChain()
+		if got := h.app.pullRequests.filter; got != "closed" {
+			t.Fatalf("keyboard selection in filter select = %q, want closed", got)
+		}
+	})
+
+	t.Run("skill-select", func(t *testing.T) {
+		h, _ := newPullRequestHarnessIn(t, newTestRepository(t))
+		_, d, _, _ := setupAgentReviewTab(t, h)
+		lang := h.app.language()
+		loadSkillsLabel := i18n.Shared(lang, "desktop.github.agentReview.loadSkills")
+		skillLabel := i18n.Shared(lang, "desktop.github.agentReview.skill")
+
+		h.clickNamed(loadSkillsLabel)
+		h.await("review skills loaded", func() bool { return !d.loading && d.queried && len(d.skills) == 1 })
+		h.settleChain()
+		if d.skill != nil {
+			t.Fatalf("initial skill = %+v, want nil", d.skill)
+		}
+		focusNamedByTab(t, h, skillLabel)
+		h.key(gfx.KeyEnter)
+		h.key(gfx.KeyDown)
+		h.key(gfx.KeyEnter)
+		h.settleChain()
+		if d.skill == nil || d.skill.Name != "review-pr" {
+			t.Fatalf("keyboard selection in skill select was dropped: d.skill=%+v, want review-pr", d.skill)
+		}
+	})
 }
