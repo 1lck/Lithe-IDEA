@@ -209,14 +209,7 @@ func runtimeFixture(t *testing.T) (json.RawMessage, []byte, string) {
 	if err := os.MkdirAll(filepath.Join(packageRoot, "bin"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	image, err := os.ReadFile(executable)
-	if err != nil {
-		t.Fatal(err)
-	}
+	image := runtimeFixtureBinary(t)
 	if err := os.WriteFile(filepath.Join(packageRoot, "bin", "resolver"), image, 0o755); err != nil {
 		t.Fatal(err)
 	}
