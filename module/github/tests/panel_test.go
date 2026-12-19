@@ -380,6 +380,7 @@ func TestIssueCommentsPaging(t *testing.T) {
 	if p.shows(t, "Load more comments") {
 		t.Fatal("load more stayed visible on the last page")
 	}
+	p.shot(t, "en-US-comment-paging")
 }
 
 func TestReviewThreads(t *testing.T) {
@@ -399,6 +400,7 @@ func TestReviewThreads(t *testing.T) {
 	p.expect(t, "fixed now")
 	p.expect(t, "lee  ·  2026-12-17  ·  Outdated")
 	p.expect(t, "old thread")
+	p.shot(t, "en-US-review-threads")
 }
 
 func (p *panel) shows(t *testing.T, text string) bool {
@@ -520,6 +522,7 @@ func TestInboxFilters(t *testing.T) {
 	p.expect(t, "Ship the lexer")
 	p.press(t, "Filter issues and pull requests")
 	p.expect(t, "Show results (2)")
+	p.shot(t, "en-US-inbox-filters")
 	// Review state filter narrows the aggregated list to the requested review.
 	check(t, p.ClickLabel("All reviews"))
 	check(t, p.Frame())
