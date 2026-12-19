@@ -30,6 +30,9 @@ case "$1" in
     run)
         if [[ "$2" == ./cmd/bundle-plugins ]]; then
             [[ "$GOARCH" == "$FIXTURE_GOARCH" && -f "$3" ]]
+            if [[ -d "$FIXTURE_ROOT/signed inputs" ]]; then
+                [[ "$LITHE_OFFICIAL_PLUGIN_ROOT" -ef "$FIXTURE_ROOT/signed inputs" ]]
+            fi
             mkdir -p "$5"
             printf '%s' "$4" > "$5/index.json"
             printf sidecar > "$5/0.zip"
@@ -168,7 +171,8 @@ async function withFixture(host, body) {
     for (const name of ['GOOS', 'GOARCH', 'LITHE_CORE_TARGET', 'LITHE_CORE_RUST_DIR', 'LITHE_DESKTOP_CORE_PROFILE',
       'LITHE_CORE_REVISION', 'LITHE_CORE_PIN', 'LITHE_CORE_BRANCH',
       'CGO_CFLAGS', 'CGO_LDFLAGS', 'MACOSX_DEPLOYMENT_TARGET', 'MAKEFLAGS', 'MFLAGS', 'MAKELEVEL',
-      'LITHE_OFFICIAL_PLUGINS', 'LITHE_BUILD_TIME', 'LITHE_BUILD_COMMIT', 'LITHE_UPDATE_PUBLIC_KEYS', 'LITHE_REMOTE_SERVER_STAGE']) {
+      'LITHE_OFFICIAL_PLUGINS', 'LITHE_OFFICIAL_PLUGIN_ROOT', 'LITHE_PLUGIN_PUBLISHER_KEYS',
+      'LITHE_BUILD_TIME', 'LITHE_BUILD_COMMIT', 'LITHE_UPDATE_PUBLIC_KEYS', 'LITHE_REMOTE_SERVER_STAGE']) {
       delete env[name];
     }
     async function exec(command, args, extra) {
@@ -211,13 +215,17 @@ test('Windows packaging stages and embeds the GNU core when rustc defaults to MS
 
 test('packaging selects the distribution target and cleans inputs on success and failure', async () => {
   await withFixture({ goos: 'darwin', goarch: 'arm64', rustHost: 'aarch64-apple-darwin' }, async ({ root, run, failed }) => {
-    const dir = path.join(root, 'Plugins/official-distribution');
+    const dir = path.join(root, 'module');
     const catalog = path.join(dir, 'official-plugins.json');
     const generated = path.join(root, 'desktop/internal/pluginservice/bundled');
     await mkdir(dir, { recursive: true });
     await writeFile(catalog, '{"schemaVersion":1,"plugins":[]}');
     const args = ['scripts/desktop/package-desktop.sh', '--arch', 'amd64', '--format', 'app,zip', '--no-sign'];
+    // A clean source checkout has a catalog but no signed release inputs.
     await run('bash', args);
+    await assert.rejects(readFile(path.join(root, 'plugin-target')), { code: 'ENOENT' });
+    await mkdir(path.join(root, 'signed inputs'));
+    await run('bash', args, { LITHE_OFFICIAL_PLUGIN_ROOT: 'signed inputs' });
     assert.equal(await readFile(path.join(root, 'plugin-target'), 'utf8'), 'darwin-amd64');
     await assert.rejects(readdir(generated), { code: 'ENOENT' });
     const out = path.join(root, 'dist/desktop/darwin-amd64');
@@ -225,7 +233,7 @@ test('packaging selects the distribution target and cleans inputs on success and
     assert.equal(await run('unzip', ['-p', path.join(out, 'lithe-0.0.1-darwin-amd64.zip'), 'lithe-plugins/0.zip']), 'sidecar');
     const invalid = path.join(root, 'invalid.json');
     await writeFile(invalid, '');
-    await failed('bash', args, { LITHE_OFFICIAL_PLUGINS: invalid });
+    await failed('bash', args, { LITHE_OFFICIAL_PLUGINS: invalid, LITHE_OFFICIAL_PLUGIN_ROOT: 'signed inputs' });
     assert.deepEqual((await readdir(out)).filter(name => name.startsWith('.plugin-stage.')), []);
     await assert.rejects(readdir(generated), { code: 'ENOENT' });
   });
