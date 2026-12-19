@@ -195,6 +195,15 @@ func (s *Service) activatePending(ctx context.Context, root, id string, begin fu
 // pendingContentDigest checks what will actually execute after a restart. It
 // walks only the staging tree and applies the same input and size limits as a ZIP.
 func pendingContentDigest(ctx context.Context, root string) (string, error) {
+	files, err := packageFiles(ctx, root)
+	if err != nil {
+		return "", err
+	}
+	return contentDigest(ctx, root, files)
+}
+
+// packageFiles enumerates the actual tree, not paths supplied by a signature.
+func packageFiles(ctx context.Context, root string) ([]pluginpkg.File, error) {
 	var files []pluginpkg.File
 	var total int64
 	entries := 0
@@ -244,8 +253,8 @@ func pendingContentDigest(ctx context.Context, root string) (string, error) {
 		return nil
 	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
-	return contentDigest(ctx, root, files)
+	return files, nil
 }

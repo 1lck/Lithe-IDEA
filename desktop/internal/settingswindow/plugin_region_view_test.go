@@ -474,7 +474,7 @@ func regionToolWindow(t *testing.T, loader ToolchainLoader, choose bool) (*windo
 	return w, d
 }
 
-func installedRegionWindow(t *testing.T, source *regionSource, loader ToolchainLoader) (*window, *windowDriver) {
+func installedRegionWindow(t *testing.T, source PluginSettingsLoader, loader ToolchainLoader) (*window, *windowDriver) {
 	t.Helper()
 	fetch := func(context.Context) (marketplace.Snapshot, error) {
 		return marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: []core.MarketplacePlugin{{ID: regionPlugin, Name: "Region Fixture", LatestVersion: "1.0.0"}}}}, nil

@@ -1,0 +1,215 @@
+package pluginservice
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"strings"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/plugininstall"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
+)
+
+// NativeConsent is chosen by the host, never by a plugin declaration.
+type NativeConsent uint8
+
+const (
+	NativeCheck NativeConsent = iota
+	NativeOnce
+	NativeSession
+)
+
+// ErrNativeConsent means no reusable consent covers this showing.
+var ErrNativeConsent = errors.New("native view needs consent")
+
+// NativeAdmission may commit a session grant only after successful mounting.
+type NativeAdmission struct {
+	Invoke   NativeInvoke
+	Remember func()
+}
+
+// The lifecycle coordinator owns these in-memory grants across windows. Its
+// existing root/ID lane revokes all surfaces on reservation or displacement.
+type nativeGrant struct {
+	directory                               os.FileInfo
+	version, path, manifest, approval, tree string
+	view                                    core.PluginNativeView
+}
+
+func (g nativeGrant) matches(other nativeGrant) bool {
+	return g.directory != nil && os.SameFile(g.directory, other.directory) &&
+		g.version == other.version && g.path == other.path && g.manifest == other.manifest &&
+		g.approval == other.approval && g.tree == other.tree && g.view == other.view
+}
+
+// NativeCandidate is a memory-only hint for Draw, never a load decision.
+func (s *Service) NativeCandidate(source NativeSource) bool {
+	if officialNativeCatalog().selected(source.PluginID, source.Version) {
+		return true
+	}
+	if s == nil || s.normalizedRoot == "" {
+		return false
+	}
+	key := runtimePreparationKey{root: s.normalizedRoot, plugin: source.PluginID}
+	lifecycleCoordinator.mu.Lock()
+	defer lifecycleCoordinator.mu.Unlock()
+	_, ok := lifecycleCoordinator.native[key][source.Surface]
+	return ok
+}
+
+// Normalize only the projected view identity, never the signed manifest bytes.
+func nativeViewIdentity(view core.PluginNativeView) core.PluginNativeView {
+	const defaultMaxPending = 64
+	if view.MaxPending == 0 {
+		view.MaxPending = defaultMaxPending
+	}
+	return view
+}
+
+// Cross-check the exact body behind the Core-projected surface. Approval of
+// another program in the same package must not confer native load permission.
+func (source NativeSource) declaresView(official bool) bool {
+	type surface struct {
+		ID   string                 `json:"id"`
+		View *core.PluginNativeView `json:"nativeView"`
+	}
+	var manifest struct {
+		ID      string `json:"id"`
+		Version string `json:"version"`
+		Vendor  struct {
+			Requirement string `json:"signatureRequirement"`
+		} `json:"vendor"`
+		UI struct {
+			Windows []surface `json:"toolWindows"`
+		} `json:"ui"`
+		Regions []surface `json:"settingRegions"`
+	}
+	if json.Unmarshal(source.manifest, &manifest) != nil || manifest.ID != source.PluginID || manifest.Version != source.Version ||
+		(official && manifest.Vendor.Requirement != "publisherPackage") {
+		return false
+	}
+	kind, id, ok := strings.Cut(source.Surface, ":")
+	if !ok || id == "" {
+		return false
+	}
+	var items []surface
+	switch kind {
+	case "toolWindow":
+		items = manifest.UI.Windows
+	case "settingRegion":
+		items = manifest.Regions
+	}
+	for _, item := range items {
+		if item.ID == id {
+			return item.View != nil && nativeViewIdentity(*item.View) == nativeViewIdentity(source.View)
+		}
+	}
+	return false
+}
+
+func (c nativeCatalog) inspect(ctx context.Context, source NativeSource, official bool) (nativeGrant, string, error) {
+	if !source.declaresView(official) {
+		return nativeGrant{}, "", ErrPackageRead
+	}
+	tree, err := plugininstall.InspectInstalled(ctx, source.Package)
+	if err != nil {
+		return nativeGrant{}, "", err
+	}
+	manifest := hashHex(source.manifest)
+	if tree.Files[pluginpkg.ManifestFile] != manifest || source.View.SHA256 == "" || tree.Files[source.View.Library] != source.View.SHA256 {
+		return nativeGrant{}, "", ErrPackageRead
+	}
+	// Pin an unambiguous package-trust digest over ALL files (including the
+	// envelope), in addition to comparing the legacy installation receipt.
+	pin := hashHex([]byte(packageLines(tree.Files, "")))
+	if official {
+		if err := c.verify(source, source.Version, pin, tree); err != nil {
+			return nativeGrant{}, "", err
+		}
+	}
+	return nativeGrant{directory: tree.Directory, version: source.Version, path: source.Package,
+		manifest: manifest, tree: pin, view: nativeViewIdentity(source.View)}, tree.ContentDigest, nil
+}
+
+func (s *Service) checkNativeReceipt(ctx context.Context, source NativeSource, receipt string, approval plugintrust.Record) (string, error) {
+	if approval.ContentDigest != receipt || approval.Validate() != nil {
+		return "", ErrPackageRead
+	}
+	review, err := NewReviewer(s.kernel).ReviewPluginInstall(ctx, source.manifest, source.PluginID, source.Version, approval.ApprovedPrograms)
+	if err != nil || !approval.CheckReview(review).Reuse {
+		return "", errors.Join(ErrPackageRead, err)
+	}
+	record, err := json.Marshal(approval)
+	if err != nil {
+		return "", err
+	}
+	return hashHex(record), nil
+}
+
+// ResolveNative checks the full package on the worker before re-reading Core's
+// enabled selection and the current approval. A pinned release cannot fall back
+// to manual or session consent after a failed check.
+func (s *Service) ResolveNative(ctx context.Context, source NativeSource, mode NativeConsent) (NativeAdmission, error) {
+	return s.resolveNative(ctx, source, mode, officialNativeCatalog())
+}
+
+func (s *Service) resolveNative(ctx context.Context, source NativeSource, mode NativeConsent, catalog nativeCatalog) (NativeAdmission, error) {
+	if s == nil || s.Manager == nil || s.kernel == nil || mode > NativeSession {
+		return NativeAdmission{}, ErrAssembly
+	}
+	key := s.preparationKey(source.PluginID)
+	official := catalog.selected(source.PluginID, source.Version)
+	lifecycleCoordinator.mu.Lock()
+	generation := lifecycleCoordinator.latest[key]
+	busy := lifecycleCoordinator.lanes[key] != nil
+	_, cached := lifecycleCoordinator.native[key][source.Surface]
+	lifecycleCoordinator.mu.Unlock()
+	if busy {
+		return NativeAdmission{}, ErrBackendSuperseded
+	}
+	if !official && mode == NativeCheck && !cached {
+		return NativeAdmission{}, ErrNativeConsent
+	}
+	grant, receipt, err := catalog.inspect(ctx, source, official)
+	var approval plugintrust.Record
+	var result NativeAdmission
+	if err == nil && ctx.Err() == nil {
+		result.Invoke, err = s.resolveApproved(ctx, source, &approval)
+	}
+	if err == nil {
+		grant.approval, err = s.checkNativeReceipt(ctx, source, receipt, approval)
+	}
+	lifecycleCoordinator.mu.Lock()
+	defer lifecycleCoordinator.mu.Unlock()
+	if ctx.Err() != nil {
+		return NativeAdmission{}, ctx.Err()
+	}
+	if lifecycleCoordinator.latest[key] != generation || lifecycleCoordinator.lanes[key] != nil {
+		return NativeAdmission{}, ErrBackendSuperseded
+	}
+	if err != nil {
+		delete(lifecycleCoordinator.native, key)
+		return NativeAdmission{}, err
+	}
+	if !official && mode == NativeCheck && !lifecycleCoordinator.native[key][source.Surface].matches(grant) {
+		delete(lifecycleCoordinator.native, key)
+		return NativeAdmission{}, ErrNativeConsent
+	}
+	if !official && mode == NativeSession {
+		result.Remember = func() {
+			lifecycleCoordinator.mu.Lock()
+			defer lifecycleCoordinator.mu.Unlock()
+			if ctx.Err() != nil || lifecycleCoordinator.latest[key] != generation || lifecycleCoordinator.lanes[key] != nil {
+				return
+			}
+			if lifecycleCoordinator.native[key] == nil {
+				lifecycleCoordinator.native[key] = make(map[string]nativeGrant)
+			}
+			lifecycleCoordinator.native[key][source.Surface] = grant
+		}
+	}
+	return result, nil
+}

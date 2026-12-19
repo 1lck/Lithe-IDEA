@@ -119,7 +119,12 @@ func samePluginItem(a, b *item) bool {
 func sameToolWindow(a, b *pluginservice.ToolWindow) bool {
 	return a.PluginID == b.PluginID && a.PluginName == b.PluginName && a.Package == b.Package &&
 		a.ID == b.ID && a.Title == b.Title && a.Placement == b.Placement && a.Order == b.Order &&
-		a.Text == b.Text && a.Web == b.Web && a.IconHost == b.IconHost && a.Icon == b.Icon && bytes.Equal(a.Manifest, b.Manifest)
+		a.Text == b.Text && a.Web == b.Web && a.View == b.View && sameNativeView(a.NativeView, b.NativeView) &&
+		a.IconHost == b.IconHost && a.Icon == b.Icon && bytes.Equal(a.Manifest, b.Manifest)
+}
+
+func sameNativeView(a, b *core.PluginNativeView) bool {
+	return a == b || (a != nil && b != nil && *a == *b)
 }
 
 // setPluginTools makes the tool windows and version control providers of the enabled plugins

@@ -1,0 +1,338 @@
+package nativeplugin
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func options(t testing.TB, root, name string) Options {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(root, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Options{Package: root, Library: name, SHA256: fmt.Sprintf("%x", sha256.Sum256(data)), PluginID: "dev.lithe.test.native", Surface: "toolWindow:test", Locale: "zh-CN"}
+}
+
+func TestRejectInvalidSource(t *testing.T) {
+	dir := t.TempDir()
+	name := "test" + libraryExt
+	if err := os.WriteFile(filepath.Join(dir, name), []byte("not an image"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	o := options(t, dir, name)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := Open(ctx, o); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled open: %v", err)
+	}
+	for _, bad := range []string{"", "../" + name, "./" + name, "dir//" + name, "dir/../" + name, "dir\\" + name, "C:" + name, "/" + name, " " + name, "bad\x00" + name, name + ".txt"} {
+		badOpts := o
+		badOpts.Library = bad
+		if _, err := Open(t.Context(), badOpts); err == nil || !strings.Contains(err.Error(), "path") {
+			t.Errorf("path %q: %v", bad, err)
+		}
+	}
+	badLimit := o
+	badLimit.MaxPending = 257
+	if _, err := Open(t.Context(), badLimit); err == nil || !strings.Contains(err.Error(), "maxPending") {
+		t.Fatalf("expected invalid maxPending before loading the image: %v", err)
+	}
+	for _, digest := range []string{"", strings.ToUpper(o.SHA256), strings.Repeat("z", 64), strings.Repeat("0", 64)} {
+		badOpts := o
+		badOpts.SHA256 = digest
+		if _, err := Open(t.Context(), badOpts); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+			t.Errorf("digest %q: %v", digest, err)
+		}
+	}
+	if _, err := Open(t.Context(), o); err == nil {
+		t.Fatal("loaded invalid dynamic library")
+	}
+	if err := os.Mkdir(filepath.Join(dir, "folder"+libraryExt), 0700); err != nil {
+		t.Fatal(err)
+	}
+	o.Library = "folder" + libraryExt
+	if _, err := Open(t.Context(), o); err == nil || strings.Contains(err.Error(), "SHA-256") {
+		t.Fatalf("directory must be rejected before hashing: %v", err)
+	}
+}
+
+func TestLoaderLimits(t *testing.T) {
+	s := LoaderStats{MappedFileBytes: maxMappedFileBytes - 42}
+	if !s.admits(42) || s.admits(43) {
+		t.Fatal("wrong cumulative mapped file byte limit")
+	}
+	if (LoaderStats{Mappings: maxImages}).admits(1) || (LoaderStats{LoadAttempts: maxLoadAttempts}).admits(1) {
+		t.Fatal("allowed an unbounded mapping or failure cache")
+	}
+}
+
+func TestFailedImageNotRestaged(t *testing.T) {
+	dir := t.TempDir()
+	name := "bad" + libraryExt
+	file := filepath.Join(dir, name)
+	if err := os.WriteFile(file, []byte("invalid image for repeated load"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	o := options(t, dir, name)
+	staging := t.TempDir()
+	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(key, staging)
+	}
+	before := Stats()
+	if _, err := Open(t.Context(), o); !errors.Is(err, ErrLaunch) {
+		t.Fatalf("first attempt: %v", err)
+	}
+	if files, err := os.ReadDir(staging); err != nil || len(files) != 0 {
+		t.Fatalf("snapshot left on disk: %v, %v", files, err)
+	}
+	// A verified rejection must not need another writable staging directory.
+	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(key, file)
+	}
+	if _, err := Open(t.Context(), o); !errors.Is(err, ErrLaunch) {
+		t.Fatalf("repeated attempt: %v", err)
+	}
+	if err := os.WriteFile(file, []byte("changed image for repeated load"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(t.Context(), o); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+		t.Fatalf("negative hit skipped verification: %v", err)
+	}
+	after := Stats()
+	if after.Checks-before.Checks != 3 || after.LoadAttempts-before.LoadAttempts > 1 || after.Snapshots-before.Snapshots > 1 ||
+		after.Mappings != before.Mappings || after.MappedFileBytes != before.MappedFileBytes || after.CleanupFailures != before.CleanupFailures {
+		t.Fatalf("unexpected staging or mapping: %+v -> %+v", before, after)
+	}
+}
+
+func TestRejectSymlinkComponents(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "lib"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	name := "test" + libraryExt
+	if err := os.WriteFile(filepath.Join(dir, "lib", name), []byte("data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"lib", filepath.Join("lib", name)} {
+		if err := os.Symlink(filepath.Join(dir, target), filepath.Join(dir, "link"+filepath.Base(target))); err != nil {
+			t.Skipf("symlinks not available: %v", err)
+		}
+	}
+	for _, rel := range []string{"linklib/" + name, "link" + name} {
+		if f, err := openSource(dir, rel); err == nil {
+			f.Close()
+			t.Errorf("followed %q", rel)
+		}
+	}
+}
+
+func receive[T any](t *testing.T, ch <-chan T) T {
+	t.Helper()
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for callback")
+		var zero T
+		return zero
+	}
+}
+
+func TestBridgePendingLimit(t *testing.T) {
+	const owner = ^uint64(2)
+	for _, tc := range []struct {
+		name       string
+		multi      bool
+		configured uint32
+		want       int
+	}{
+		{"default", true, 0, 64},
+		{"one", true, 1, 1},
+		{"smaller", true, 7, 7},
+		{"larger", true, 96, 96},
+		{"maximum", true, 256, 256},
+		{"v1", false, 256, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wakes := 0
+			b := newBridge(t.Context(), Options{
+				MaxPending: tc.configured,
+				Invoke: func(_ context.Context, _ string, data json.RawMessage) (json.RawMessage, error) {
+					return data, nil
+				},
+				Wake: func() { wakes++ },
+			}, tc.multi)
+			defer b.retire()
+			bindings.Store(owner, b)
+			defer bindings.Delete(owner)
+			reserve := func(id int, want uintptr) *call {
+				t.Helper()
+				c, status := b.reserve(uint64(id), 1)
+				if status != want {
+					t.Fatalf("reserve %d: got %d, want %d", id, status, want)
+				}
+				return c
+			}
+			var calls []*call
+			for id := 1; id <= tc.want; id++ {
+				calls = append(calls, reserve(id, ok))
+			}
+			reserve(tc.want+1, busy)
+			// Complete in reverse order before any UI frame can claim a slot.
+			for i := len(calls) - 1; i >= 0; i-- {
+				b.run(calls[i], "test", json.RawMessage("true"))
+			}
+			reserve(tc.want+1, busy)
+			if tc.multi {
+				reserve(1, duplicate)
+			} else {
+				reserve(1, busy)
+				if cancelRequest(owner, 1) != unavailable {
+					t.Fatal("v1 accepted cancellation")
+				}
+			}
+			for i := len(calls) - 1; i >= 0; i-- {
+				if wakes != len(calls)-i || b.take() != calls[i] {
+					t.Fatalf("wrong wake count or completion order at id %d: wakes=%d", i+1, wakes)
+				}
+				// Only the claimed ID is reusable; keep the replacement running.
+				reserve(i+1, ok)
+				reserve(tc.want+1, busy)
+				b.wakePending()
+			}
+			if wakes != tc.want || b.take() != nil {
+				t.Fatalf("unexpected extra frame or reply: wakes=%d", wakes)
+			}
+		})
+	}
+}
+
+func TestBridgeCancelRunningKeepsReservation(t *testing.T) {
+	const owner = ^uint64(3)
+	var b *bridge
+	b = newBridge(t.Context(), Options{
+		MaxPending: 1,
+		Invoke: func(ctx context.Context, _ string, data json.RawMessage) (json.RawMessage, error) {
+			if cancelRequest(owner, 1) != ok || ctx.Err() != context.Canceled || cancelRequest(owner, 1) != unavailable {
+				t.Fatal("expected one cancellation")
+			}
+			if _, status := b.reserve(1, 1); status != duplicate {
+				t.Fatal("cancel released a running ID")
+			}
+			if _, status := b.reserve(2, 1); status != busy {
+				t.Fatal("cancel released a running slot")
+			}
+			return data, nil
+		},
+		Wake: func() { t.Error("cancelled result scheduled a frame") },
+	}, true)
+	defer b.retire()
+	bindings.Store(owner, b)
+	defer bindings.Delete(owner)
+	c, status := b.reserve(1, 1)
+	if status != ok {
+		t.Fatal(status)
+	}
+	b.run(c, "test", json.RawMessage("true"))
+	if _, status := b.reserve(1, 1); status != ok || b.take() != nil {
+		t.Fatal("cancelled worker did not release its slot cleanly")
+	}
+}
+
+func TestBridgeQueuedReplies(t *testing.T) {
+	const owner = ^uint64(1)
+	wakes := 0
+	b := newBridge(t.Context(), Options{
+		MaxPending: 2,
+		Invoke: func(_ context.Context, _ string, data json.RawMessage) (json.RawMessage, error) {
+			return data, nil
+		},
+		Wake: func() { wakes++ },
+	}, true)
+	defer b.retire()
+	bindings.Store(owner, b)
+	defer bindings.Delete(owner)
+	reserve := func(id uint64) *call {
+		t.Helper()
+		c, status := b.reserve(id, 1)
+		if status != ok {
+			t.Fatalf("reserve %d: %d", id, status)
+		}
+		return c
+	}
+	// Drive workers synchronously so both results precede the first frame.
+	first, second := reserve(1), reserve(2)
+	b.run(second, "test", json.RawMessage("2"))
+	b.run(first, "test", json.RawMessage("1"))
+	if _, status := b.reserve(1, 1); status != duplicate {
+		t.Fatal("queued id was reused")
+	}
+	if _, status := b.reserve(3, 1); status != busy {
+		t.Fatal("queued replies escaped admission limit")
+	}
+	if wakes != 1 || b.take() != second || cancelRequest(owner, 2) != unavailable {
+		t.Fatal("expected one wake and a single claimed reply")
+	}
+	b.wakePending()
+	if wakes != 2 || b.take() != first {
+		t.Fatal("lost wake for the remaining reply")
+	}
+	b.wakePending()
+	if wakes != 2 {
+		t.Fatal("idle redraw")
+	}
+	// A worker finishing after the empty check must schedule a new frame.
+	b.run(reserve(1), "test", json.RawMessage("true"))
+	if wakes != 3 || cancelRequest(owner, 1) != ok || b.take() != nil {
+		t.Fatal("late arrival was lost or delivered despite cancellation")
+	}
+	b.run(reserve(1), "test", json.RawMessage("true"))
+	b.retire()
+	if b.take() != nil || b.pending != nil || b.ready != nil {
+		t.Fatal("retired bridge retained queued payloads")
+	}
+}
+
+func TestBridgeRejectsInvalidOrRetiredRequests(t *testing.T) {
+	const owner = ^uint64(0)
+	failure := errors.New("backend error")
+	reported := make(chan error, 1)
+	wake := make(chan struct{}, 1)
+	b := newBridge(t.Context(), Options{Invoke: func(context.Context, string, json.RawMessage) (json.RawMessage, error) {
+		return nil, failure
+	}, Failed: func(err error) { reported <- err }, Wake: func() { wake <- struct{}{} }}, false)
+	defer b.retire()
+	bindings.Store(owner, b)
+	defer bindings.Delete(owner)
+	fn, data := []byte("call"), []byte("{}")
+	call := func(n uint32) uintptr { return request(owner, 1, &fn[0], 4, &data[0], n, 1) }
+	for _, n := range []uint32{0, 1, maxParams + 1} {
+		if call(n) != invalid {
+			t.Fatalf("accepted invalid length or JSON: %d", n)
+		}
+	}
+	if call(2) != ok || call(2) != busy {
+		t.Fatal("expected one outstanding request")
+	}
+	if err := receive(t, reported); !errors.Is(err, failure) {
+		t.Fatal(err)
+	}
+	receive(t, wake)
+	if r := b.take(); r == nil || r.status != failed || r.data != nil {
+		t.Fatalf("unexpected error reply: %+v", r)
+	}
+	b.cancel()
+	if call(2) != unavailable {
+		t.Fatal("accepted request after cancellation")
+	}
+}

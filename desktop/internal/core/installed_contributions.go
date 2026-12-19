@@ -206,17 +206,18 @@ type ContributedIcon struct {
 
 // ContributedToolWindow is one tool window, in the order Core sorted them.
 type ContributedToolWindow struct {
-	PluginIndex int              `json:"pluginIndex"`
-	PluginID    string           `json:"pluginID"`
-	PluginName  string           `json:"pluginName"`
-	ID          string           `json:"id"`
-	Title       string           `json:"title"`
-	Placement   string           `json:"placement"`
-	Order       int              `json:"order"`
-	Text        string           `json:"text"`
-	Web         string           `json:"web"`
-	View        string           `json:"view"`
-	Icon        *ContributedIcon `json:"icon"`
+	NativeView  *PluginNativeView `json:"nativeView,omitempty"`
+	PluginIndex int               `json:"pluginIndex"`
+	PluginID    string            `json:"pluginID"`
+	PluginName  string            `json:"pluginName"`
+	ID          string            `json:"id"`
+	Title       string            `json:"title"`
+	Placement   string            `json:"placement"`
+	Order       int               `json:"order"`
+	Text        string            `json:"text"`
+	Web         string            `json:"web"`
+	View        string            `json:"view"`
+	Icon        *ContributedIcon  `json:"icon"`
 }
 
 // ContributedCommand is one ui.commands entry, in the order Core sorted them.

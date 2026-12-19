@@ -1,0 +1,44 @@
+{
+  "id": "plugin-native-views",
+  "area": "插件",
+  "group": "插件界面",
+  "capability": "在工具窗口和设置区域按次授权加载插件包内的原生动态库。",
+  "owner": "Plugin Platform",
+  "verification": "安装及更新审查未展开时核对风险、库路径和 SHA-256；分别打开工具窗口与设置区域，确认授权前不加载，授权后渲染，关闭后释放，迟到结果不挂载，重新打开须再次授权。更换库或摘要后检查旧审批失效。",
+  "notes": "原生代码在宿主进程内执行，不受沙箱隔离。安装审批不能代替每次显示时的运行授权；无头测试不代替各平台原生窗口验收。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/nativeplugin/loader_unix.go",
+      "desktop/internal/nativeplugin/integration_test.go",
+      "desktop/internal/pluginservice/native_view.go",
+      "desktop/internal/pluginview/native_test.go",
+      "desktop/internal/settingswindow/native_view_test.go",
+      "desktop/internal/settingswindow/native_region_test.go",
+      "desktop/internal/workbench/native_view_test.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/nativeplugin/loader_windows.go",
+      "desktop/internal/pluginservice/native_view.go",
+      "desktop/internal/pluginview/native.go",
+      "desktop/internal/settingswindow/plugin_region_view.go",
+      "desktop/internal/workbench/plugin_view.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/nativeplugin/loader_unix.go",
+      "desktop/internal/pluginservice/native_view.go",
+      "desktop/internal/pluginview/native.go",
+      "desktop/internal/settingswindow/plugin_region_view.go",
+      "desktop/internal/workbench/plugin_view.go"
+    ]
+  }
+}

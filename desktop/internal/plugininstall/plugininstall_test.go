@@ -167,6 +167,27 @@ func sampleReviewer() *fakeReviewer {
 	}
 }
 
+func TestNativeInstallRequiresRegularLibrary(t *testing.T) {
+	reviewer := &fakeReviewer{programs: []json.RawMessage{json.RawMessage(`{"kind":"nativeView","library":"lib/panel.so","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}`)}}
+	service, _, root := newService(t, &fakeValidator{}, reviewer)
+	for _, files := range []map[string]string{nil, {"lib/panel.so/other": "not a library"}, {"lib/panel.so": "not loaded during review"}} {
+		archive := writeArchive(t, sampleManifest, files)
+		plan, err := service.Prepare(t.Context(), Request{ArchivePath: archive, Root: root, Source: plugintrust.Disk})
+		if files["lib/panel.so"] == "" {
+			if !errors.Is(err, pluginhost.ErrPackagePath) {
+				t.Fatalf("invalid library was not rejected: %v", err)
+			}
+			continue
+		}
+		if err != nil || !plan.NeedsApproval() {
+			t.Fatalf("regular library review: %v, %v", plan.Decision, err)
+		}
+		if err := service.Discard(plan); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestPrepareAsksForApprovalOnFirstInstall(t *testing.T) {
 	service, _, root := newService(t, &fakeValidator{}, sampleReviewer())
 	archive := writeArchive(t, sampleManifest, map[string]string{"lib/a.txt": "code"})

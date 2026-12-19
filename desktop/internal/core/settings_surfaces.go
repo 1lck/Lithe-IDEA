@@ -29,10 +29,12 @@ type SettingsPageContribution struct {
 }
 
 type SettingsPage struct {
-	Key          string                     `json:"key"`
-	Kind         string                     `json:"kind"`
-	ID           string                     `json:"id"`
-	Title        string                     `json:"title"`
+	Key   string `json:"key"`
+	Kind  string `json:"kind"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// Region belongs to a single editor's page; catalog pages use Contributors.
+	Region       *PluginSettingsRegion      `json:"region,omitempty"`
 	Contributors []SettingsPageContribution `json:"contributors"`
 	Sections     []PluginSettingsSection    `json:"sections"`
 }

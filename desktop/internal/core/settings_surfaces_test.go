@@ -23,6 +23,7 @@ func TestSettingsSurfacesSharedVectors(t *testing.T) {
 			Pages                 *int
 			Delivery              any
 			RowIDs                []string
+			Region                json.RawMessage
 			PageOwners            map[string][]string
 		}
 	}
@@ -49,6 +50,19 @@ func TestSettingsSurfacesSharedVectors(t *testing.T) {
 			}
 			if test.Pages != nil && len(result.Pages) != *test.Pages {
 				t.Fatalf("pages=%+v", result.Pages)
+			}
+			if test.Region != nil {
+				if len(result.Pages) == 0 || len(result.Pages[0].Contributors) == 0 {
+					t.Fatal("missing region contributor")
+				}
+				data, err := json.Marshal(result.Pages[0].Contributors[0].Region)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var got, want any
+				if json.Unmarshal(data, &got) != nil || json.Unmarshal(test.Region, &want) != nil || !reflect.DeepEqual(got, want) {
+					t.Fatalf("region=%s, want %s", data, test.Region)
+				}
 			}
 			if test.Delivery != nil && !reflect.DeepEqual(test.Delivery, result.Delivery) {
 				t.Fatalf("delivery=%+v want %+v", result.Delivery, test.Delivery)
