@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -109,6 +110,39 @@ func TestThemeConditionalWriteAndPathContainment(t *testing.T) {
 	plan.Target = "../escape.json"
 	if err = s.Write(ctx, plan, nil); !errors.Is(err, configfile.ErrTarget) {
 		t.Fatalf("unsafe target: %v", err)
+	}
+}
+
+func TestThemeCreateRechecksDirectoryBudgetBeforeWriting(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	root := t.TempDir()
+	s, err := Read(ctx, root, nil, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := core.NewClient().PlanThemeEdit(ctx, s.Input, core.ThemeCommand{Operation: "create", ID: "dawn"}, nil)
+	if err != nil || !plan.OK {
+		t.Fatalf("create plan: %v %v", plan.Diagnostics, err)
+	}
+	// Non-theme files can fill the directory between planning and saving.
+	dir := filepath.Join(root, s.Plan.Directory)
+	if err = os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for i := range s.Plan.MaxEntries {
+		if err = os.WriteFile(filepath.Join(dir, strconv.Itoa(i)+".tmp"), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = s.Write(ctx, plan, nil); err == nil {
+		t.Fatal("created a theme that makes the next directory scan fail")
+	}
+	if _, err = os.Stat(filepath.Join(root, plan.Target)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected publication: %v", err)
+	}
+	if _, err = Read(ctx, root, nil, nil, false); err != nil {
+		t.Fatalf("previous catalog must remain readable: %v", err)
 	}
 }
 

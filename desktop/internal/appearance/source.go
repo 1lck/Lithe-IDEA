@@ -206,6 +206,15 @@ func (s *Sources) Write(ctx context.Context, plan core.ThemeEdit, check func() e
 			if snapshot.Exists() {
 				return configfile.ErrConflict
 			}
+			// Recheck the proposed directory through Core. Even ignored
+			// files created since the initial scan consume entry slots.
+			names, err := directoryEntries(s.dir, s.Plan)
+			if err != nil {
+				return err
+			}
+			if _, err = core.NewClient().ThemeReadPlan(ctx, append(names, filepath.Base(plan.Target))); err != nil {
+				return err
+			}
 		}
 	}
 	if plan.Remove {
