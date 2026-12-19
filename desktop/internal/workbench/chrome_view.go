@@ -29,7 +29,7 @@ import (
 // bare number.
 func (a *App) chromeBox(row ui.Box, id gfx.ID, i int, open bool, value string, iconOnly bool) ui.Box {
 	it := a.chrome.catalog[i]
-	label := it.label(a.text)
+	label := a.chrome.buttonLabel(i, a.text)
 	if it.id == itemChanges {
 		// The label of the changes item is a fixed "No changes"; the reading says how many.
 		label = value
@@ -85,11 +85,15 @@ func (a *App) actionTooltip(label, shortcutID string) string {
 	if shortcutID == "" {
 		return label
 	}
-	keys := a.settings.Keymap.Label(a.text, shortcutID)
-	if keys == "" {
+	hint := a.shortcutHint(shortcutID)
+	if hint.keys == "" {
 		return label
 	}
-	return i18n.SharedFormat(a.language(), "desktop.tools.withShortcut", map[string]string{"name": label, "keys": keys})
+	if hint.label != label || hint.tooltip == "" {
+		hint.label = label
+		hint.tooltip = i18n.SharedFormat(a.language(), "desktop.tools.withShortcut", map[string]string{"name": label, "keys": hint.keys})
+	}
+	return hint.tooltip
 }
 
 // chromeTooltip is the tooltip of the icon button of catalog item i named label: the name,
@@ -515,7 +519,7 @@ func (a *App) hiddenToolWindowRow(i int) (ui.Box, bool) {
 		}
 		ui.Text(label).Grow(1).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis()
 		if it.panel {
-			if keys := a.settings.Keymap.Label(a.text, toolCommandPrefix+it.id); keys != "" {
+			if keys := a.shortcutHint(toolCommandPrefix + it.id).keys; keys != "" {
 				ui.Text(keys).Shrink(0).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).LineHeight(chromeLineHeight)
 			}
 		}

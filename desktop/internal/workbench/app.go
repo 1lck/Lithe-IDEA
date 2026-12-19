@@ -1119,6 +1119,7 @@ type App struct {
 	// reviewPrefsIO replaces file reads and writes for GitHub agent review preferences in tests.
 	reviewPrefsIO func(ctx context.Context, dir, path string, save bool, data []byte) ([]byte, error)
 	chrome        *chromeState
+	shortcutUI    shortcutPresentation
 	drag          dragState
 	title         titleState
 	layout        layoutState
@@ -1706,6 +1707,7 @@ func (a *App) systemAppearanceChanged() {
 // closed releases auxiliary windows. Project close requests run before OnClosed,
 // and shutdownSessions takes care of projects left over when the loop returns.
 func (a *App) closed() {
+	a.shortcutUI = shortcutPresentation{}
 	a.stopTerminalZoomSave()
 	a.cancelGitHubAccount()
 	a.unsubscribeSettings()
