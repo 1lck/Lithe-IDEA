@@ -114,14 +114,12 @@ func releaseBlockedSync(t *testing.T, h *harness, p *project, k *blockingSyncDia
 	pumpBusyFrame(t, h)
 }
 
-func newSyncDialogsHarness(t *testing.T) (*harness, *project, *blockingSyncDialogsKernel, string, string) {
+func newSyncDialogsHarness(t *testing.T) (*harness, *project, *blockingSyncDialogsKernel, string) {
 	t.Helper()
 	requireTestGit(t)
 	dir := newTestRepository(t)
 	gitRun(t, dir, "commit", "-am", "second")
-	bare := initRepoWithBareOrigin(t, dir)
-	other := filepath.Join(t.TempDir(), "other")
-	gitRun(t, dir, "clone", bare, other)
+	initRepoWithBareOrigin(t, dir)
 	kernel := &blockingSyncDialogsKernel{
 		gitKernel:        &gitKernel{Client: core.NewClient()},
 		skipBlockedFetch: true,
@@ -129,12 +127,12 @@ func newSyncDialogsHarness(t *testing.T) (*harness, *project, *blockingSyncDialo
 	h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
 	h.app.delays = logDelays{}
 	p := h.openLog(t, dir)
-	return h, p, kernel, dir, other
+	return h, p, kernel, dir
 }
 
 func TestGitSyncDialogsDisabledInputsWhileBusy(t *testing.T) {
 	t.Run("fetch_dialog_disables_inputs_and_guards_submit_while_busy", func(t *testing.T) {
-		h, p, kernel, dir, _ := newSyncDialogsHarness(t)
+		h, p, kernel, dir := newSyncDialogsHarness(t)
 		s, syncText, branchText := &p.log.sync, h.app.text.Sync, h.app.text.Branch
 
 		h.app.post(func(a *App) { a.openFetchOptions(p) })
@@ -346,7 +344,7 @@ func TestGitSyncDialogsDisabledInputsWhileBusy(t *testing.T) {
 	})
 
 	t.Run("diverged_dialog_disables_actions_and_guards_resolve_while_busy", func(t *testing.T) {
-		h, p, kernel, dir, _ := newSyncDialogsHarness(t)
+		h, p, kernel, dir := newSyncDialogsHarness(t)
 		s, syncText, branchText := &p.log.sync, h.app.text.Sync, h.app.text.Branch
 
 		h.app.post(func(a *App) {
@@ -398,7 +396,7 @@ func TestGitSyncDialogsDisabledInputsWhileBusy(t *testing.T) {
 	})
 
 	t.Run("push_rejected_dialog_disables_strategy_buttons_while_busy", func(t *testing.T) {
-		h, p, kernel, dir, _ := newSyncDialogsHarness(t)
+		h, p, kernel, dir := newSyncDialogsHarness(t)
 		s, branchText := &p.log.sync, h.app.text.Branch
 		lang := h.app.language()
 		mergeLabel := i18n.Shared(lang, "desktop.pushUpdate.merge")
@@ -457,6 +455,165 @@ func TestGitSyncDialogsDisabledInputsWhileBusy(t *testing.T) {
 			if hit := syncDialogControlHit(t, h, gfx.RoleButton, label); hit.Disabled {
 				t.Errorf("recovered push-rejected %q stayed disabled after sync finished", label)
 			}
+		}
+	})
+}
+
+func TestGitSyncDialogAndBusyGuards(t *testing.T) {
+	performedActions := func(sink *updatePlanLogSink, start int) []string {
+		sink.mu.Lock()
+		defer sink.mu.Unlock()
+		var actions []string
+		for _, ev := range sink.events[start:] {
+			if ev.event == "app.action.performed" {
+				if action, _ := ev.fields["action"].(string); action != "" {
+					actions = append(actions, action)
+				}
+			}
+		}
+		return actions
+	}
+	eventCount := func(sink *updatePlanLogSink) int {
+		sink.mu.Lock()
+		defer sink.mu.Unlock()
+		return len(sink.events)
+	}
+
+	t.Run("submitPull_ignored_when_dialog_not_open", func(t *testing.T) {
+		h, p, kernel, _ := newSyncDialogsHarness(t)
+		logger := &updatePlanLogSink{}
+		h.app.logSink = logger
+		s := &p.log.sync
+
+		h.app.post(func(a *App) { a.openPullDialog(p) })
+		h.await("pull dialog loaded", func() bool { return s.dialog == syncDialogPull && !s.pull.loading })
+		if _, _, _, ok := s.pull.selection(); !ok {
+			t.Fatal("expected valid pull selection before closing dialog")
+		}
+		h.app.post(func(a *App) { s.dialog = syncDialogNone })
+		pumpBusyFrame(t, h)
+
+		var prevOp, gotOp operation
+		startEvents := eventCount(logger)
+		beforePullFrom := kernel.pullFromCalls.Load()
+		beforeFetch := kernel.fetchCalls.Load()
+
+		h.app.post(func(a *App) {
+			prevOp = a.op
+			a.submitPull(p)
+			gotOp = a.op
+		})
+		pumpBusyFrame(t, h)
+		defer func() {
+			if s.busy {
+				h.await("unexpected submitPull settled", func() bool { return !s.busy })
+			}
+		}()
+
+		if s.busy {
+			t.Errorf("submitPull started sync while dialog=%v", s.dialog)
+		}
+		if gotOp != prevOp {
+			t.Errorf("submitPull mutated op from %+v to %+v while dialog closed", prevOp, gotOp)
+		}
+		if got := performedActions(logger, startEvents); len(got) != 0 {
+			t.Errorf("submitPull emitted app.action.performed %v while dialog closed", got)
+		}
+		if got := kernel.fetchCalls.Load(); got != beforeFetch {
+			t.Errorf("submitPull called GitFetch %d -> %d while dialog closed", beforeFetch, got)
+		}
+		if got := kernel.pullFromCalls.Load(); got != beforePullFrom {
+			t.Errorf("submitPull called GitPullFrom %d -> %d while dialog closed", beforePullFrom, got)
+		}
+	})
+
+	t.Run("confirmPushUpdate_ignored_when_dialog_not_open", func(t *testing.T) {
+		h, p, kernel, dir := newSyncDialogsHarness(t)
+		logger := &updatePlanLogSink{}
+		h.app.logSink = logger
+		s := &p.log.sync
+
+		sentinelCalled := false
+		h.app.post(func(a *App) {
+			s.dialog = syncDialogNone
+			s.done = func(*App, error) { sentinelCalled = true }
+			s.pushUpdate = pushUpdateState{
+				push: rejectedPush{root: dir, branch: "main", upstream: "origin/main"},
+				plan: core.GitPushUpdatePlan{
+					Strategies:      []core.GitPullStrategy{core.GitPullMerge, core.GitPullRebase},
+					DefaultStrategy: core.GitPullMerge,
+				},
+			}
+		})
+		pumpBusyFrame(t, h)
+
+		var prevOp, gotOp operation
+		startEvents := eventCount(logger)
+		beforePushUpdate := kernel.pushUpdateCalls.Load()
+
+		h.app.post(func(a *App) {
+			prevOp = a.op
+			a.confirmPushUpdate(p, core.GitPullMerge)
+			gotOp = a.op
+		})
+		pumpBusyFrame(t, h)
+		defer func() {
+			if s.busy {
+				h.await("unexpected confirmPushUpdate settled", func() bool { return !s.busy })
+			}
+		}()
+
+		if s.busy {
+			t.Errorf("confirmPushUpdate started sync while dialog=%v", s.dialog)
+		}
+		if s.done == nil {
+			t.Error("confirmPushUpdate cleared s.done while dialog closed")
+		} else {
+			s.done(h.app, nil)
+			if !sentinelCalled {
+				t.Error("confirmPushUpdate overwrote s.done while dialog closed")
+			}
+		}
+		if gotOp != prevOp {
+			t.Errorf("confirmPushUpdate mutated op from %+v to %+v while dialog closed", prevOp, gotOp)
+		}
+		if got := performedActions(logger, startEvents); len(got) != 0 {
+			t.Errorf("confirmPushUpdate emitted app.action.performed %v while dialog closed", got)
+		}
+		if got := kernel.pushUpdateCalls.Load(); got != beforePushUpdate {
+			t.Errorf("confirmPushUpdate called GitPushUpdate %d -> %d while dialog closed", beforePushUpdate, got)
+		}
+	})
+
+	t.Run("fetchAllAt_and_updateCurrentBranchAt_skip_side_effects_while_busy", func(t *testing.T) {
+		h, p, kernel, dir := newSyncDialogsHarness(t)
+		logger := &updatePlanLogSink{}
+		h.app.logSink = logger
+
+		gate := startBlockedSync(t, h, p, kernel, dir)
+		defer releaseBlockedSync(t, h, p, kernel, gate)
+
+		var prevOp, gotOp operation
+		startEvents := eventCount(logger)
+		beforeFetch := kernel.fetchCalls.Load()
+
+		h.app.post(func(a *App) {
+			prevOp = a.op
+			a.fetchAllAt(p, dir, surfaceButton)
+			a.updateCurrentBranchAt(nil, dir, "", surfaceButton)
+			a.updateCurrentBranchAt(p, dir, "main", surfaceButton)
+			gotOp = a.op
+		})
+		pumpBusyFrame(t, h)
+
+		if gotOp != prevOp {
+			t.Errorf("busy fetchAllAt/updateCurrentBranchAt mutated op from %+v to %+v", prevOp, gotOp)
+		}
+		if got := performedActions(logger, startEvents); len(got) != 0 {
+			t.Errorf("busy fetchAllAt/updateCurrentBranchAt emitted app.action.performed %v", got)
+		}
+		if got := kernel.fetchCalls.Load(); got != beforeFetch {
+			t.Errorf("busy fetchAllAt/updateCurrentBranchAt called GitFetch %d -> %d", beforeFetch, got)
 		}
 	})
 }
