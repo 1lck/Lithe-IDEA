@@ -15,7 +15,11 @@ import (
 )
 
 // scopeChoices are the two scopes a plugin's settings are edited in: global, then project.
-var scopeChoices = []int{0, 1}
+var (
+	scopeChoices               = []int{0, 1}
+	openPluginSettingFiles     = app.OpenFiles
+	openPluginSettingDirectory = app.OpenDirectory
+)
 
 // scopeLabel is the words of scope.
 func (w *window) scopeLabel(scope int) string {
@@ -143,13 +147,19 @@ func (w *window) pluginSettingsPanel(id string, ruled bool) {
 			return
 		}
 		ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
+			scopeLabel := i18n.Shared(language, "desktop.pluginSettings.scope")
 			if p.running || p.hasDraft() {
-				// A scope change would drop the draft of the other scope's rows, so the list is
-				// replaced by the words of the scope in force.
-				ui.Text(w.scopeLabel(p.scope)).FontSize(12).Color(w.pal.muted).Width(180)
-			} else if ui.Select(&p.scope, scopeChoices, w.scopeLabel).Width(180).Label(i18n.Shared(language, "desktop.pluginSettings.scope")).Changed() {
-				p.saved = false
-				p.failed = nil
+				// A scope change would drop the draft of the other scope's rows. Use a
+				// separate identity and value copy so any open popup closes immediately.
+				shown := p.scope
+				ui.Part("scope-disabled")
+				ui.Select(&shown, scopeChoices, w.scopeLabel).Width(180).Label(scopeLabel).Disabled(true)
+			} else {
+				ui.Part("scope")
+				if ui.Select(&p.scope, scopeChoices, w.scopeLabel).Width(180).Label(scopeLabel).Changed() {
+					p.saved = false
+					p.failed = nil
+				}
 			}
 			w.infoButton(i18n.Shared(language, "desktop.pluginSettings.scopeHelp"))
 		})
@@ -250,9 +260,16 @@ func (w *window) pluginSettingRow(index int, hasSource bool) {
 					labels := declaration.Options
 					label := func(option int) string { return labels[option].Title }
 					if disabled {
-						ui.Text(label(control.input.Selected)).FontSize(12).Color(w.pal.muted).Grow(1).MinWidth(0).MaxWidth(230).TextEnd().Ellipsis()
-					} else if ui.Select(&control.input.Selected, control.options, label).Grow(1).MinWidth(120).MaxWidth(230).Label(declaration.Title).Changed() {
-						control.reset = false
+						// Render under a separate identity and value copy so an open popup closes
+						// immediately on transition and cannot mutate the draft.
+						shown := control.input.Selected
+						ui.Part("enum-disabled")
+						ui.Select(&shown, control.options, label).Grow(1).MinWidth(120).MaxWidth(230).Label(declaration.Title).Disabled(true)
+					} else {
+						ui.Part("enum")
+						if ui.Select(&control.input.Selected, control.options, label).Grow(1).MinWidth(120).MaxWidth(230).Label(declaration.Title).Changed() {
+							control.reset = false
+						}
 					}
 				case "multiSelect":
 					// Its options are listed under the line.
@@ -263,13 +280,13 @@ func (w *window) pluginSettingRow(index int, hasSource bool) {
 						w.inv.Invalidate()
 					}
 					if declaration.Kind == "file" || declaration.Kind == "directory" {
-						if ui.Button(i18n.Shared(language, "desktop.pluginSettings.browse")).Outline().Small().Shrink(0).Disabled(disabled).Clicked() {
+						if ui.Button(i18n.Shared(language, "desktop.pluginSettings.browse")).Outline().Small().Shrink(0).Disabled(disabled).Clicked() && !disabled {
 							// The native picker blocks, so it runs after the paint.
 							ui.After(func() { w.pickPluginSettingPath(index) })
 						}
 					}
 				}
-				if ui.Button(i18n.Shared(language, "desktop.pluginSettings.reset")).Outline().Small().Shrink(0).Disabled(disabled).Clicked() {
+				if ui.Button(i18n.Shared(language, "desktop.pluginSettings.reset")).Outline().Small().Shrink(0).Disabled(disabled).Clicked() && !disabled {
 					control.apply(editor.ResetInput)
 					control.reset = true
 				}
@@ -299,16 +316,40 @@ func (w *window) pluginSettingRow(index int, hasSource bool) {
 	})
 }
 
+func pluginSettingRowEditable(p *pluginSettingsForm, scope, index int) bool {
+	if p == nil || p.running || !p.loaded || scope < 0 || scope >= len(p.controls) {
+		return false
+	}
+	if index < 0 || index >= len(p.editor.Snapshot.State.Rows) || index >= len(p.controls[scope]) {
+		return false
+	}
+	source := p.editor.Snapshot.GlobalPath()
+	editors := p.editor.Snapshot.State.Editors.Global
+	if scope == 1 {
+		source = p.editor.Snapshot.ProjectPath()
+		editors = p.editor.Snapshot.State.Editors.Project
+	}
+	if source == "" || index >= len(editors) {
+		return false
+	}
+	return editors[index].Editable
+}
+
 func (w *window) pickPluginSettingPath(index int) {
 	p := w.pluginSettings
+	scope := p.scope
+	if !pluginSettingRowEditable(p, scope, index) {
+		return
+	}
+	pluginID := p.editor.Snapshot.State.PluginID
 	declaration := p.editor.Snapshot.State.Rows[index].Declaration
 	var path string
 	var err error
 	if declaration.Kind == "directory" {
-		path, err = app.OpenDirectory(app.OpenDirectoryOptions{Title: declaration.Title})
+		path, err = openPluginSettingDirectory(app.OpenDirectoryOptions{Title: declaration.Title})
 	} else {
 		var paths []string
-		paths, err = app.OpenFiles(app.OpenFileOptions{Title: declaration.Title})
+		paths, err = openPluginSettingFiles(app.OpenFileOptions{Title: declaration.Title})
 		if len(paths) > 0 {
 			path = paths[0]
 		}
@@ -324,9 +365,11 @@ func (w *window) pickPluginSettingPath(index int) {
 		}
 		return
 	}
-	if path != "" {
-		control := &p.controls[p.scope][index]
-		control.text = path
-		control.reset = false
+	if path == "" || w.pluginSettings != p || p.scope != scope || p.editor.Snapshot.State.PluginID != pluginID || !pluginSettingRowEditable(p, scope, index) {
+		return
 	}
+	control := &p.controls[scope][index]
+	control.text = path
+	control.reset = false
+	w.inv.Invalidate()
 }

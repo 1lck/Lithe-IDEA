@@ -198,6 +198,9 @@ func (s *commandInstalls) start(pluginID, pluginName string, missing MissingComm
 
 func (s *commandInstalls) loadOffer() {
 	dialog := s.dialog
+	if dialog == nil || dialog.offerRequest != nil {
+		return
+	}
 	dialog.offer, dialog.offerErr = nil, nil
 	dialog.offerRequest = &commandOfferRequest{pluginID: dialog.pluginID, installerID: dialog.missing.Installer}
 }
