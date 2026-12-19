@@ -18,6 +18,7 @@ func pullChoices(n int) []int {
 // below it, so the branch list always belongs to the remote shown above it.
 func (a *App) drawPullDialog(p *project) {
 	s := &p.log.sync
+	busy := s.busy
 	pull, t := &s.pull, a.text.Sync.Pull
 	a.syncDialogOf(p, t.Title, t.Prompt, func() {
 		ui.Column().FillWidth().Gap(8).Children(func() {
@@ -29,9 +30,10 @@ func (a *App) drawPullDialog(p *project) {
 				ui.Paragraph(pull.err, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Warning)
 			}
 			if len(pull.repos) > 1 {
-				prev := pull.repo
-				ui.Select(&pull.repo, pullChoices(len(pull.repos)), func(i int) string { return pull.repos[i].name }).Label(t.Repository).FillWidth()
-				if pull.repo != prev {
+				repo := pull.repo
+				ui.Select(&repo, pullChoices(len(pull.repos)), func(i int) string { return pull.repos[i].name }).Label(t.Repository).FillWidth().Disabled(busy)
+				if !busy && repo != pull.repo {
+					pull.repo = repo
 					pull.preselectUpstream(pull.repos[pull.repo].root)
 				}
 			}
@@ -39,9 +41,10 @@ func (a *App) drawPullDialog(p *project) {
 			if len(remotes) == 0 {
 				ui.Paragraph(t.NoRemote, 2).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 			}
-			prevRemote := pull.remote
-			ui.Select(&pull.remote, pullChoices(len(remotes)), func(i int) string { return remotes[i].Name }).Label(t.Remote).FillWidth()
-			if pull.remote != prevRemote {
+			remote := pull.remote
+			ui.Select(&remote, pullChoices(len(remotes)), func(i int) string { return remotes[i].Name }).Label(t.Remote).FillWidth().Disabled(busy)
+			if !busy && remote != pull.remote {
+				pull.remote = remote
 				// A new remote has a different list. Its first entry is not a user choice.
 				pull.branch = -1
 			}
@@ -49,16 +52,24 @@ func (a *App) drawPullDialog(p *project) {
 			if len(remotes) > 0 && len(branches) == 0 {
 				ui.Paragraph(t.NoBranch, 2).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 			}
-			ui.Select(&pull.branch, pullChoices(len(branches)), func(i int) string { return branches[i].ShortName }).Label(t.RemoteBranch).Placeholder(t.RemoteBranch).FillWidth()
+			branch := pull.branch
+			ui.Select(&branch, pullChoices(len(branches)), func(i int) string { return branches[i].ShortName }).Label(t.RemoteBranch).Placeholder(t.RemoteBranch).FillWidth().Disabled(busy)
+			if !busy && branch != pull.branch {
+				pull.branch = branch
+			}
 			strategies := []string{t.Merge, t.Rebase, t.FastForward}
-			ui.Select(&pull.strategy, pullChoices(len(strategies)), func(i int) string { return strategies[i] }).Label(t.Strategy).FillWidth()
+			strategy := pull.strategy
+			ui.Select(&strategy, pullChoices(len(strategies)), func(i int) string { return strategies[i] }).Label(t.Strategy).FillWidth().Disabled(busy)
+			if !busy && strategy != pull.strategy {
+				pull.strategy = strategy
+			}
 		})
 	}, func() {
 		if ui.Button(a.text.Branch.Cancel).Outline().Clicked() {
 			ui.After(func() { s.dialog = syncDialogNone })
 		}
 		_, _, _, picked := pull.selection()
-		if ui.Button(t.Button).Primary().Disabled(!picked || s.busy).Clicked() {
+		if ui.Button(t.Button).Primary().Disabled(!picked || busy).Clicked() && picked && !busy {
 			ui.After(func() { a.submitPull(p) })
 		}
 	})

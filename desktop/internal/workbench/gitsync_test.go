@@ -355,4 +355,9 @@ func TestFetchReadyRejectsWhitespaceOnlyRemote(t *testing.T) {
 	if s.fetchReady() {
 		t.Fatal("fetchReady accepted dialog while settings are still loading")
 	}
+	s.settingsLoading = false
+	s.busy = true
+	if s.fetchReady() {
+		t.Fatal("fetchReady accepted dialog while a sync operation is busy")
+	}
 }
