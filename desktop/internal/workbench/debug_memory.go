@@ -350,15 +350,18 @@ func (a *App) debugMemoryToolbar(p *project) {
 		placeholder := i18n.Shared(lang, "desktop.debug.memoryAddressPlaceholder")
 		ui.Key("memoryAddress")
 		field := ui.TextField(&m.input, i18n.Shared(lang, "desktop.debug.memoryAddress"), placeholder).
-			Width(debugMemoryAddressWidth).Shrink(1).Mono()
-		goTo := field.Submitted()
+			Width(debugMemoryAddressWidth).Shrink(1).Mono().Disabled(m.loading)
+		goTo := !m.loading && field.Submitted()
 		ui.Part("memoryGo")
-		if _, clicked := a.toolIconButton(i18n.Shared(lang, "desktop.debug.memoryGoToAddress"), icons.Search, false, m.loading || strings.TrimSpace(m.input) == ""); clicked {
+		if _, clicked := a.toolIconButton(i18n.Shared(lang, "desktop.debug.memoryGoToAddress"), icons.Search, false, m.loading || strings.TrimSpace(m.input) == ""); clicked && !m.loading {
 			goTo = true
 		}
 		if goTo && strings.TrimSpace(m.input) != "" {
 			address := m.input
 			ui.After(func() {
+				if a.project != p || p.debug.memory.loading {
+					return
+				}
 				a.performed("debug.memory.goToAddress", surfaceButton)
 				a.readDebugMemoryAt(p, address)
 				p.debug.memory.input = p.debug.memory.at
@@ -366,8 +369,11 @@ func (a *App) debugMemoryToolbar(p *project) {
 		}
 		// Going back to the current instruction needs a frame that has one.
 		ui.Part("memoryCurrent")
-		if _, clicked := a.toolIconButton(t.Reload, icons.Locate, false, m.loading || debugFrameInstruction(d) == ""); clicked {
+		if _, clicked := a.toolIconButton(t.Reload, icons.Locate, false, m.loading || debugFrameInstruction(d) == ""); clicked && !m.loading {
 			ui.After(func() {
+				if a.project != p || p.debug.memory.loading {
+					return
+				}
 				a.performed("debug.memory.currentInstruction", surfaceButton)
 				a.readDebugMemoryAt(p, "")
 			})

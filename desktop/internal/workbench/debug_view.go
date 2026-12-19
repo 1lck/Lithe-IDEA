@@ -43,7 +43,7 @@ func (a *App) debugView(p *project) {
 			a.debugSessionRow(p)
 		}
 		if d.activeSession() == nil && len(d.adapters) > 0 && debugAttachOnly(d.adapters[d.selectedAdapter]) {
-			a.debugAttachForm()
+			a.debugAttachForm(p)
 		}
 		a.debugRemotePrompt(p)
 		// The breakpoint editor is declared after the breakpoints dialog it opens from, so it
@@ -231,10 +231,14 @@ func (a *App) debugAdapterPicker(p *project) {
 	for index := range indexes {
 		indexes[index] = index
 	}
+	busy := d.preparing || d.remote != nil
+	selected := d.selectedAdapter
 	ui.Part("adapter")
-	ui.Select(&d.selectedAdapter, indexes, func(index int) string {
+	if ui.Select(&selected, indexes, func(index int) string {
 		return d.adapters[index].Declaration.DisplayName
-	}).Label(i18n.Shared(a.language(), "desktop.debug.adapter")).Width(debugAdapterPickerWidth).Height(24).Shrink(1)
+	}).Label(i18n.Shared(a.language(), "desktop.debug.adapter")).Width(debugAdapterPickerWidth).Height(24).Shrink(1).Disabled(busy).Changed() && !busy {
+		d.selectedAdapter = selected
+	}
 }
 
 // debugAttachOnly is true for an adapter that has no launch: the target is a
@@ -245,11 +249,12 @@ func debugAttachOnly(adapter debugAdapter) bool {
 
 // debugAttachForm declares the host and port of the debuggee to attach to. An
 // empty host means this machine.
-func (a *App) debugAttachForm() {
-	t := a.text.Debug
+func (a *App) debugAttachForm(p *project) {
+	t, d := a.text.Debug, &p.debug
+	busy := d.preparing || d.remote != nil
 	ui.Row().FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
-		ui.TextField(&a.debugAttach.host, t.AttachHost, t.AttachHost).Grow(2)
-		ui.TextField(&a.debugAttach.port, t.AttachPort, t.AttachPort).Grow(1)
+		ui.TextField(&a.debugAttach.host, t.AttachHost, t.AttachHost).Grow(2).Disabled(busy)
+		ui.TextField(&a.debugAttach.port, t.AttachPort, t.AttachPort).Grow(1).Disabled(busy)
 	})
 }
 
