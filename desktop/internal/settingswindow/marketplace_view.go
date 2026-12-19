@@ -15,6 +15,8 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
+var openPluginPackageFiles = app.OpenFiles
+
 // The plugin page is laid out as the macOS client's is, which follows IntelliJ IDEA's
 // plugin manager: a header with the Marketplace and Installed tabs and a gear menu for
 // the plugin repositories and disk installs, then a list beside the selected plugin.
@@ -188,8 +190,12 @@ func (w *window) pluginMenu(language i18n.Language) {
 		}
 		if w.ctrl.opts.InstallPluginFromFile != nil {
 			menu.Separator()
-			if menu.Item(i18n.Shared(language, "native.installPluginFromDisk.variant2")).Disabled(w.install != nil).Clicked() {
-				ui.After(w.pickPluginPackage)
+			if menu.Item(i18n.Shared(language, "native.installPluginFromDisk.variant2")).Disabled(w.install != nil).Clicked() && w.install == nil {
+				ui.After(func() {
+					if w.install == nil {
+						w.pickPluginPackage()
+					}
+				})
 			}
 		}
 	})
@@ -204,7 +210,7 @@ func (w *window) refreshMarket() {
 // pickPluginPackage asks for a plugin package on disk and hands it to the owner, which
 // reviews it. Cancelling the native dialog changes nothing.
 func (w *window) pickPluginPackage() {
-	paths, err := app.OpenFiles(app.OpenFileOptions{
+	paths, err := openPluginPackageFiles(app.OpenFileOptions{
 		Title:   i18n.Shared(w.marketLanguage(), "desktop.marketplace.installFromFile"),
 		Filters: []app.FileFilter{{Name: i18n.Shared(w.marketLanguage(), "desktop.marketplace.packageFilter"), Pattern: "*.zip"}},
 	})
@@ -216,6 +222,9 @@ func (w *window) pickPluginPackage() {
 		if w.ctrl.opts.MarketplaceError != nil {
 			w.ctrl.opts.MarketplaceError(err)
 		}
+		return
+	}
+	if w.install != nil {
 		return
 	}
 	w.startLocalPluginInstall(paths[0])
@@ -444,11 +453,11 @@ func newerOffered(plugin core.MarketplacePlugin, installed string) bool {
 func (w *window) marketRowAction(language i18n.Language, plugin core.MarketplacePlugin) {
 	switch w.marketOfferFor(plugin) {
 	case offerInstall:
-		if w.ctrl.opts.InstallPlugin != nil && ui.Button(i18n.Shared(language, "desktop.marketplace.install")).Tooltip(i18n.Shared(language, "desktop.marketplace.installHelp")).Outline().XSmall().Disabled(w.install != nil).Clicked() {
+		if w.ctrl.opts.InstallPlugin != nil && ui.Button(i18n.Shared(language, "desktop.marketplace.install")).Tooltip(i18n.Shared(language, "desktop.marketplace.installHelp")).Outline().XSmall().Disabled(w.install != nil).Clicked() && w.install == nil {
 			w.startMarketplaceInstall(plugin)
 		}
 	case offerUpdate:
-		if w.ctrl.opts.InstallPlugin != nil && ui.Button(i18n.Shared(language, "native.update")).Outline().XSmall().Disabled(w.install != nil).Clicked() {
+		if w.ctrl.opts.InstallPlugin != nil && ui.Button(i18n.Shared(language, "native.update")).Outline().XSmall().Disabled(w.install != nil).Clicked() && w.install == nil {
 			w.startMarketplaceUpdate(plugin)
 		}
 	case offerInstalled:
@@ -542,17 +551,17 @@ func (w *window) marketDetailAction(language i18n.Language, plugin core.Marketpl
 	install := w.ctrl.opts.InstallPlugin
 	switch w.marketOfferFor(plugin) {
 	case offerInstall:
-		if ui.Button(i18n.Shared(language, "desktop.marketplace.install")).Primary().Tooltip(i18n.Shared(language, "desktop.marketplace.installHelp")).Small().Disabled(install == nil || w.install != nil).Clicked() && install != nil {
+		if ui.Button(i18n.Shared(language, "desktop.marketplace.install")).Primary().Tooltip(i18n.Shared(language, "desktop.marketplace.installHelp")).Small().Disabled(install == nil || w.install != nil).Clicked() && install != nil && w.install == nil {
 			w.startMarketplaceInstall(plugin)
 		}
 	case offerUpdate:
 		label := i18n.SharedFormat(language, "native.updateTo.variant2", map[string]string{"arg1": offeredVersion(plugin)})
-		if ui.Button(label).Primary().Small().Disabled(install == nil || w.install != nil).Clicked() && install != nil {
+		if ui.Button(label).Primary().Small().Disabled(install == nil || w.install != nil).Clicked() && install != nil && w.install == nil {
 			w.startMarketplaceUpdate(plugin)
 		}
 	case offerInstalled:
 		ui.Button(i18n.Shared(language, "native.installed")).Small().Secondary().Disabled(true)
-		if w.ctrl.opts.UninstallPlugin != nil && ui.Button(i18n.Shared(language, "desktop.marketplace.uninstall")).Small().Outline().Clicked() {
+		if w.ctrl.opts.UninstallPlugin != nil && ui.Button(i18n.Shared(language, "desktop.marketplace.uninstall")).Small().Outline().Disabled(w.install != nil).Clicked() && w.install == nil {
 			w.askUninstall(plugin.ID, plugin.Name)
 		}
 	case offerUnsupported:

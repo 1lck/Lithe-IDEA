@@ -35,15 +35,15 @@ type blockingGitIdentitySource struct {
 	releaseOnce sync.Once
 }
 
+// Callers must register t.Cleanup(src.Release) after opening the window driver so LIFO cleanup
+// unblocks any in-flight write before driver.Close waits for teardown.
 func newBlockingGitIdentitySource(t testing.TB, base *fakeGitIdentitySource) *blockingGitIdentitySource {
 	t.Helper()
-	src := &blockingGitIdentitySource{
+	return &blockingGitIdentitySource{
 		fakeGitIdentitySource: base,
 		started:               make(chan struct{}),
 		release:               make(chan struct{}),
 	}
-	t.Cleanup(src.Release)
-	return src
 }
 
 func (s *blockingGitIdentitySource) Release() {
@@ -755,6 +755,8 @@ func TestGitIdentityDisabledFieldsRejectInputWhileBusy(t *testing.T) {
 	}), Values{Language: language.Code(), Theme: "dark"})
 	w.sess.page = pageGit
 	d := openWindow(t, w)
+	// Release blocking write before openWindow's driver.Close in LIFO order.
+	t.Cleanup(src.Release)
 	waitGitIdentity(t, d, func() bool { return w.gitIdentity.ready && !w.gitIdentity.busy })
 
 	nameLabel := i18n.Shared(language, "desktop.git.settings.identityName")

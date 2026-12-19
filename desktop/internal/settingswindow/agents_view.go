@@ -64,8 +64,8 @@ func (w *window) agentsPage() {
 				w.settingsRow(label, "", func() {
 					ui.Part("alerts-mode")
 					if ui.Select(&mode, modes, modeLabel).Grow(1).MaxWidth(240).Label(label).Changed() {
-						chosen := mode
-						ui.After(func() { loader.SetAlertsMode(chosen) })
+						// Call directly because keyboard Select commits fire Changed() outside the pointer event pass.
+						loader.SetAlertsMode(mode)
 					}
 				})
 			})
@@ -91,8 +91,8 @@ func (w *window) agentsPage() {
 			w.settingsRow(label, "", func() {
 				ui.Part("provider-key-storage")
 				if ui.Select(&storageMode, storageModes, storageLabel).Grow(1).MaxWidth(280).Label(label).Changed() {
-					chosen := storageMode
-					ui.After(func() { loader.SetProviderKeyStorage(chosen) })
+					// Call directly because keyboard Select commits fire Changed() outside the pointer event pass.
+					loader.SetProviderKeyStorage(storageMode)
 				}
 			})
 		})
