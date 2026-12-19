@@ -71,6 +71,8 @@ func TestVisualGitIdentityBusyDisabledInputs(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(session.Close)
+			// Release blocking write before session.Close in LIFO order.
+			t.Cleanup(src.Release)
 			d := &windowDriver{t: t, w: w, driver: session.Driver()}
 			waitGitIdentity(t, d, func() bool {
 				return w.gitIdentity.ready && !w.gitIdentity.busy && w.gitExecutable.ready && !w.gitExecutable.busy

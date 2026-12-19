@@ -92,6 +92,12 @@ func (f *fakeAgentSessions) alertChoices() []string {
 	return slices.Clone(f.alerts)
 }
 
+func (f *fakeAgentSessions) keyStorageChoices() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.keyStorage)
+}
+
 // TestAgentsSwitchesApplyWhenFlipped covers the Agents page's switches: opening the page
 // writes nothing, and each click on a plugin's switch or the MCP search switch reaches the
 // workbench once with the flipped value, which the switch then shows.
@@ -199,4 +205,72 @@ func TestAgentsAlertsModeSelectorUpdatesChoice(t *testing.T) {
 	if got := loader.alertChoices(); len(got) != 4 || got[3] != defaultMode {
 		t.Fatalf("explicit Restore Defaults did not notify owner while state matched default: %v", got)
 	}
+}
+
+func TestAgentsSelectsCommitViaKeyboard(t *testing.T) {
+	loader := &fakeAgentSessions{state: AgentSessionsState{Loaded: true}}
+	w := newWindow(NewController(Options{Agents: loader}), Values{})
+	w.sess.page = pageAgents
+	d := openWindow(t, w)
+	lang := w.marketLanguage()
+
+	alertsLabel := i18n.Shared(lang, "desktop.agents.settings.alertsLabel")
+	toast := i18n.Shared(lang, "desktop.agents.settings.alertsToast")
+	indicators := i18n.Shared(lang, "desktop.agents.settings.alertsIndicators")
+	alertsHit, ok := findRoleHit(d, alertsLabel, gfx.RoleCombobox)
+	if !ok || alertsHit.Disabled {
+		t.Fatalf("alerts mode select hit = %+v (ok=%v)", alertsHit, ok)
+	}
+	focusHitByTab(t, d, alertsHit.ID, "alerts mode")
+	d.key(gfx.KeyEnter)
+	d.pump()
+	d.key(gfx.KeyDown)
+	d.key(gfx.KeyEnter)
+	d.pump()
+	waitSettingsEffect(t, d, "alerts mode keyboard switch to toast", func() bool {
+		return slices.Equal(loader.alertChoices(), []string{AgentAlertsToast}) && d.text(toast)
+	})
+	alertsHit, ok = findRoleHit(d, alertsLabel, gfx.RoleCombobox)
+	if !ok || alertsHit.Disabled {
+		t.Fatalf("alerts mode select hit after switch = %+v (ok=%v)", alertsHit, ok)
+	}
+	focusHitByTab(t, d, alertsHit.ID, "alerts mode")
+	d.key(gfx.KeyEnter)
+	d.pump()
+	d.key(gfx.KeyUp)
+	d.key(gfx.KeyEnter)
+	d.pump()
+	waitSettingsEffect(t, d, "alerts mode keyboard switch back to indicators", func() bool {
+		return slices.Equal(loader.alertChoices(), []string{AgentAlertsToast, AgentAlertsIndicators}) && d.text(indicators)
+	})
+
+	storageLabel := i18n.Shared(lang, "desktop.agents.settings.providerKeyStorageLabel")
+	keychain := i18n.Shared(lang, "desktop.agents.settings.providerKeyStorageKeychain")
+	file := i18n.Shared(lang, "desktop.agents.settings.providerKeyStorageFile")
+	storageHit, ok := findRoleHit(d, storageLabel, gfx.RoleCombobox)
+	if !ok || storageHit.Disabled {
+		t.Fatalf("provider key storage select hit = %+v (ok=%v)", storageHit, ok)
+	}
+	focusHitByTab(t, d, storageHit.ID, "provider key storage")
+	d.key(gfx.KeyEnter)
+	d.pump()
+	d.key(gfx.KeyDown)
+	d.key(gfx.KeyEnter)
+	d.pump()
+	waitSettingsEffect(t, d, "provider key storage keyboard switch to keychain", func() bool {
+		return slices.Equal(loader.keyStorageChoices(), []string{ProviderKeyStorageKeychain}) && d.text(keychain)
+	})
+	storageHit, ok = findRoleHit(d, storageLabel, gfx.RoleCombobox)
+	if !ok || storageHit.Disabled {
+		t.Fatalf("provider key storage select hit after switch = %+v (ok=%v)", storageHit, ok)
+	}
+	focusHitByTab(t, d, storageHit.ID, "provider key storage")
+	d.key(gfx.KeyEnter)
+	d.pump()
+	d.key(gfx.KeyUp)
+	d.key(gfx.KeyEnter)
+	d.pump()
+	waitSettingsEffect(t, d, "provider key storage keyboard switch back to file", func() bool {
+		return slices.Equal(loader.keyStorageChoices(), []string{ProviderKeyStorageKeychain, ProviderKeyStorageFile}) && d.text(file)
+	})
 }

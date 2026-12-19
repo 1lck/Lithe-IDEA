@@ -13,6 +13,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/keymapimport"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
 	"github.com/vivaui/viva/headless"
 	"github.com/vivaui/viva/ui"
 )
@@ -223,6 +224,8 @@ func TestVisualSettingsRemainingNativeControls(t *testing.T) {
 					t.Fatal(err)
 				}
 				t.Cleanup(session.Close)
+				// Release blocking write before session.Close in LIFO order.
+				t.Cleanup(src.Release)
 				d := &windowDriver{t: t, w: w, driver: session.Driver()}
 				waitSettingsEffect(t, d, "git settings load", func() bool {
 					return w.gitIdentity.ready && !w.gitIdentity.busy && w.gitExecutable.ready && !w.gitExecutable.busy
@@ -246,4 +249,71 @@ func TestVisualSettingsRemainingNativeControls(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestVisualMarketplaceBusyUninstall(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	installedPlugin := core.MarketplacePlugin{
+		ID:            "dev.lithe.test.installed",
+		Name:          "Alpha Installed",
+		Author:        "Test",
+		Repository:    "https://github.com/example/alpha",
+		Description:   "Synthetic plugin installed at the latest version offered by the marketplace.",
+		LatestVersion: "1.0.0",
+		Availability:  core.MarketplaceAvailability{Status: "available", Version: "1.0.0"},
+		Versions:      []core.MarketplaceVersion{{Version: "1.0.0"}},
+	}
+	for _, tc := range visualLooks() {
+		t.Run(tc.name, func(t *testing.T) {
+			lang := tc.language
+			w := newWindow(NewController(Options{
+				Text:           func() *i18n.Messages { return i18n.For(lang) },
+				Language:       func() i18n.Language { return lang },
+				SystemLanguage: lang,
+				SystemDark:     func() bool { return tc.theme == "dark" },
+				Marketplace: func(context.Context) (marketplace.Snapshot, error) {
+					return marketplace.Snapshot{
+						Index: core.MarketplaceIndex{Plugins: []core.MarketplacePlugin{installedPlugin}},
+					}, nil
+				},
+				PluginState: func(id string) PluginState {
+					if id == installedPlugin.ID {
+						return PluginState{Installed: true, Version: "1.0.0"}
+					}
+					return PluginState{}
+				},
+				InstallPlugin:   func(core.MarketplacePlugin, PluginInstallFeedback) {},
+				UninstallPlugin: func(string) {},
+			}), Values{Language: lang.Code(), Theme: tc.theme})
+			w.sess.page = pagePlugins
+			w.pluginTab = pluginTabMarketplace
+			w.market.selected = installedPlugin.ID
+			config := w.config()
+			config.Width, config.Height = 1100, 720
+			session, err := headless.Open(config, nil, headless.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(session.Close)
+			t.Cleanup(func() { w.install = nil })
+			d := &windowDriver{t: t, w: w, driver: session.Driver()}
+			waitSettingsEffect(t, d, "marketplace loaded", func() bool { return w.market.status == marketReady })
+			settleVisualTransitions(t, d)
+			if err := session.Screenshot(filepath.Join(out, "marketplace-uninstall-idle-"+tc.name+".png")); err != nil {
+				t.Fatal(err)
+			}
+			w.install = &pluginInstallDialog{name: "Busy", version: "1.0.0", open: false, background: true, cancel: func() {}}
+			w.inv.Invalidate()
+			settleVisualTransitions(t, d)
+			if err := session.Screenshot(filepath.Join(out, "marketplace-uninstall-busy-"+tc.name+".png")); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
 }
