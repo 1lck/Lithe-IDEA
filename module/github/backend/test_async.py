@@ -353,8 +353,9 @@ class Backend(unittest.IsolatedAsyncioTestCase):
                   '{"id":12,"path":"src/a.zig","original_line":12,"body":"fixed","created_at":"2026-12-18T01:00:00Z","user":{"login":"dev"},"in_reply_to_id":11}]', 0],
                  ['issues/7/comments', 'HTTP/2 200 OK\r\n\r\n[{"user":{"login":"lee"},"body":"looks good","created_at":"2026-12-18T02:00:00Z"}]', 0],
                  ['repos/demo/repo/pulls/7', 'HTTP/2 200 OK\r\n\r\n{"number":7,"title":"Review the parser","state":"open",' +
-                  '"body":"body","user":{"login":"kim"},"head":{"label":"kim:parser"},"base":{"ref":"main"},"html_url":"https://github.com/demo/repo/pull/7"}', 0])
+                  '"body":"body","labels":[{"name":"parser"}],"user":{"login":"kim"},"head":{"label":"kim:parser"},"base":{"ref":"main"},"html_url":"https://github.com/demo/repo/pull/7"}', 0])
         detail = (await self.call('detail', repo='demo/repo', kind='pulls', number=7))['result']
+        self.assertEqual(detail['labels'], ['parser'])
         self.assertEqual(detail['comments'][0]['body'], 'looks good')
         self.assertEqual(detail['threadsFailed'], False)
         self.assertEqual(detail['threads'][0], {'id': 11, 'path': 'src/a.zig', 'line': 12, 'author': 'maya',

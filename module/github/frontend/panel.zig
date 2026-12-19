@@ -667,24 +667,22 @@ fn detailBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     u.text(d.title, 16, 0, fg);
     u.metadata(m.item().?.number, d.state, d.author, "");
     if (d.branch.len != 0) u.text(d.branch, 12, 1, muted);
-    if (m.kind == .issues) {
-        if (m.item()) |it| if (it.labels.len != 0) {
-            var lbuf: [400]u8 = undefined;
-            var llen: usize = 0;
-            for (it.labels) |label| {
-                if (label.len == 0) continue;
-                const sep: Str = "  ·  ";
-                if (llen + sep.len + label.len > lbuf.len) break;
-                if (llen != 0) {
-                    @memcpy(lbuf[llen .. llen + sep.len], sep);
-                    llen += sep.len;
-                }
-                @memcpy(lbuf[llen .. llen + label.len], label);
-                llen += label.len;
+    if (d.labels.len != 0) {
+        var lbuf: [400]u8 = undefined;
+        var llen: usize = 0;
+        for (d.labels) |label| {
+            if (label.len == 0) continue;
+            const sep: Str = "  ·  ";
+            if (llen + sep.len + label.len > lbuf.len) break;
+            if (llen != 0) {
+                @memcpy(lbuf[llen .. llen + sep.len], sep);
+                llen += sep.len;
             }
-            var obuf: [440]u8 = undefined;
-            u.text(std.fmt.bufPrint(&obuf, "{s}: {s}", .{ u.l.labels_label, lbuf[0..llen] }) catch unreachable, 12, 1, muted);
-        };
+            @memcpy(lbuf[llen .. llen + label.len], label);
+            llen += label.len;
+        }
+        var obuf: [440]u8 = undefined;
+        u.text(std.fmt.bufPrint(&obuf, "{s}: {s}", .{ u.l.labels_label, lbuf[0..llen] }) catch unreachable, 12, 1, muted);
     }
     u.divider();
     const start = boundary(d.body, u.s.body_start);

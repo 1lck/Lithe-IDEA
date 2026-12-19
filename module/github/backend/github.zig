@@ -37,7 +37,7 @@ const Item = struct {
 };
 const Comment = struct { author: Str, body: Str, created: Str };
 const Thread = struct { id: i64, path: Str, line: i64, author: Str, body: Str, created: Str, replyTo: i64 = 0 };
-const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false };
+const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", labels: []const Str = &.{}, comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false };
 const List = struct { repo: Str, items: []const Item, hasNext: bool, viewer: Str = "" };
 const Outcome = struct { ok: bool, number: i64 = 0, url: Str = "", message: Str = "" };
 const Result = union(enum) {
@@ -424,6 +424,12 @@ pub const Query = struct {
             else => try string(v, "body"),
         };
         var d = Detail{ .title = item.title, .body = content, .state = item.state, .url = item.url, .author = item.author };
+        const raw_labels = get(v, "labels");
+        if (raw_labels == .array and raw_labels.array.items.len <= 50) {
+            const labels = try a.alloc(Str, raw_labels.array.items.len);
+            for (raw_labels.array.items, labels) |row, *label| label.* = try string(row, "name");
+            d.labels = labels;
+        }
         if (q.kind == .pulls) {
             const merged = get(v, "merged");
             const draft = get(v, "draft");
