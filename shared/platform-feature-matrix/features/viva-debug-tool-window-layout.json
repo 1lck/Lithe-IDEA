@@ -4,8 +4,8 @@
   "group": "调试器",
   "capability": "调试窗口集中提供控制工具栏、线程栈帧、求值监视、变量、控制台、反汇编与内存页。",
   "owner": "Debug",
-  "verification": "用合成适配器暂停目标，检查工具栏启用状态及快捷键提示、适配器选择、线程和栈帧切换、求值监视与更多菜单；检查反汇编分页、重试和只读内存地址及显示格式切换。",
-  "notes": "尚无布局切换、异步调用栈和包名列；监视表达式以独立行显示。内存只接受地址，不支持表达式；反汇编向前加载时近似保持可见位置。",
+  "verification": "用合成适配器暂停目标，检查工具栏启用状态及快捷键提示、适配器选择、线程和栈帧切换、求值监视与更多菜单；检查反汇编分页、重试和只读内存地址及显示格式切换；检查准备启动或等待远程附加确认期间主机、端口输入框与适配器选择器禁用且取消后恢复。",
+  "notes": "尚无布局切换、异步调用栈和包名列；监视表达式以独立行显示。内存只接受地址，不支持表达式；反汇编向前加载时近似保持可见位置。仅附加模式主机/端口表单与适配器选择器在准备启动及远程确认期间禁用（运行会话中适配器选择器仍可切换），由 debug_disabled_inputs_test.go 与 debug_disabled_inputs_visual_test.go 覆盖。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -18,7 +18,9 @@
       "desktop/internal/workbench/debug_disassembly.go",
       "desktop/internal/workbench/debug_memory.go",
       "desktop/internal/workbench/debug_toolbar_test.go",
-      "desktop/internal/workbench/optional_part_identity_test.go"
+      "desktop/internal/workbench/optional_part_identity_test.go",
+      "desktop/internal/workbench/debug_disabled_inputs_test.go",
+      "desktop/internal/workbench/debug_disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -33,7 +35,9 @@
       "desktop/internal/workbench/debug_disassembly.go",
       "desktop/internal/workbench/debug_memory.go",
       "desktop/internal/workbench/debug_toolbar_test.go",
-      "desktop/internal/workbench/optional_part_identity_test.go"
+      "desktop/internal/workbench/optional_part_identity_test.go",
+      "desktop/internal/workbench/debug_disabled_inputs_test.go",
+      "desktop/internal/workbench/debug_disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -48,7 +52,9 @@
       "desktop/internal/workbench/debug_disassembly.go",
       "desktop/internal/workbench/debug_memory.go",
       "desktop/internal/workbench/debug_toolbar_test.go",
-      "desktop/internal/workbench/optional_part_identity_test.go"
+      "desktop/internal/workbench/optional_part_identity_test.go",
+      "desktop/internal/workbench/debug_disabled_inputs_test.go",
+      "desktop/internal/workbench/debug_disabled_inputs_visual_test.go"
     ]
   }
 }
