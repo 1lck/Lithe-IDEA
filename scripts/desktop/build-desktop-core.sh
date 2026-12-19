@@ -522,7 +522,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #374: workbench.preferences.resolve supplies Git Log, terminal and Agent settings (#2885).
 # Core main #375: native plugin views, install approvals and maxPending.
 # Core #376: native view calls end on completion, cancellation or disposal.
-PINNED_CORE_REVISION="86724efaf72ce5a9cc4511df97b7799555219ac5"
+# Core #378 (branch, pending merge): appearance rules and theme contributions (#3238).
+PINNED_CORE_REVISION="4af79421c8ba7fc692ab7a9543e929b04d863c84"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
