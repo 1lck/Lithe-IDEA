@@ -142,7 +142,7 @@ func (m *Model) presentExport() {
 }
 
 func (m *Model) setExportRange(scope exportRange) {
-	if m.export.scope == scope {
+	if m.exportBusy() || m.export.scope == scope {
 		return
 	}
 	m.export.scope = scope
@@ -150,7 +150,7 @@ func (m *Model) setExportRange(scope exportRange) {
 }
 
 func (m *Model) setExportFilterOnly(only bool) {
-	if m.export.currentFilterOnly == only {
+	if m.exportBusy() || m.export.currentFilterOnly == only {
 		return
 	}
 	m.export.currentFilterOnly = only
@@ -158,7 +158,7 @@ func (m *Model) setExportFilterOnly(only bool) {
 }
 
 func (m *Model) setExportEnvironment(include bool) {
-	if m.export.includeEnvironment == include {
+	if m.exportBusy() || m.export.includeEnvironment == include {
 		return
 	}
 	m.export.includeEnvironment = include

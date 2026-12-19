@@ -39,8 +39,9 @@ func exportLine(size float32) float32 {
 }
 
 // exportSheet declares the export sheet while it is presented: a modal over the window, as a
-// macOS sheet is, whose subtitle is the dialog's description. Escape, a press on the dim and
-// the close button cancel it.
+// macOS sheet is, whose subtitle is the dialog's description. Escape, a press on the dim, the
+// close button and Cancel dismiss it when idle, and are disabled while choosing a destination,
+// packing, or while log storage is busy.
 func (w *window) exportSheet() {
 	e := &w.model.export
 	if !e.presented {
@@ -48,8 +49,9 @@ func (w *window) exportSheet() {
 	}
 	logs := &w.text.Logs
 	m := &logs.ExportDialog
+	busy := w.model.exportBusy()
 	open := true
-	ui.Modal(&open, logs.ExportLabel, ui.ModalSpec{Description: m.Subtitle, Width: exportSheetWidth}, func() {
+	closed := ui.Modal(&open, logs.ExportLabel, ui.ModalSpec{Description: m.Subtitle, Width: exportSheetWidth, NoClose: busy}, func() {
 		ui.Column().FillWidth().Items(ui.Start).Gap(exportGap).Children(func() {
 			w.exportBody()
 		})
@@ -57,15 +59,15 @@ func (w *window) exportSheet() {
 		size := formatBytes(int64(min(e.estimatedBytes, math.MaxInt64)))
 		w.sheetText(m.Size(size, e.fileCount()), exportFont, w.pal.tx3).Shrink(1).MinWidth(0).Ellipsis()
 		ui.Spacer()
-		if ui.Button(logs.Cancel).Outline().Clicked() {
+		if ui.Button(logs.Cancel).Outline().Disabled(busy).Clicked() && !busy {
 			open = false
 		}
-		ready := e.phase == exportAwaiting
+		ready := e.phase == exportAwaiting && !busy
 		if ui.Button(m.Export).Primary().Disabled(!ready).Clicked() && ready {
 			w.model.confirmExport()
 		}
 	})
-	if !open {
+	if (closed || !open) && !busy {
 		w.model.dismissExport()
 	}
 }
@@ -169,13 +171,14 @@ func (w *window) exportStatus() {
 			w.sheetText(m.Packing, exportFont, w.pal.tx)
 		})
 	case exportFailed:
+		busy := w.model.exportBusy()
 		message := m.ExportFailed
 		if e.failedStage == stagePlanning {
 			message = m.PrepareFailed
 		}
 		ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 			w.sheetText(message, exportFont, w.pal.red).Shrink(1).MinWidth(0).Ellipsis()
-			if ui.Button(logs.Retry).Outline().Small().Clicked() {
+			if ui.Button(logs.Retry).Outline().Small().Disabled(busy).Clicked() && !busy {
 				w.model.replanExport()
 			}
 		})
@@ -225,17 +228,16 @@ func (w *window) sheetRadio(name, title string, selected, disabled bool) bool {
 		})
 		w.sheetText(title, exportFont, w.pal.tx)
 	}
-	if disabled {
-		ui.Part(name)
-		ui.Row().Gap(7).Items(ui.Center).Opacity(0.45).Children(look)
-		return false
-	}
 	value := 0
 	if selected {
 		value = 1
 	}
 	ui.Part(name)
-	return ui.RadioBase(&value, 1, title).Gap(7).Items(ui.Center).Children(look).Changed()
+	box := ui.RadioBase(&value, 1, title).Gap(7).Items(ui.Center)
+	if disabled {
+		box = box.Disabled(true).Opacity(0.45)
+	}
+	return box.Children(look).Changed() && !disabled
 }
 
 // sheetCheckbox declares the sheet's checkbox, filled with the accent color and checked when
@@ -255,14 +257,15 @@ func (w *window) sheetCheckbox(name, title string, checked, disabled bool) bool 
 		})
 		w.sheetText(title, exportFont, w.pal.tx)
 	}
-	if disabled {
-		ui.Part(name)
-		ui.Row().Gap(6).Items(ui.Center).Opacity(0.45).Children(look)
-		return false
-	}
 	value := checked
 	ui.Part(name)
-	return ui.CheckboxBase(&value, title).Gap(6).Items(ui.Center).Children(look).Changed()
+	// Override CheckboxBase's square indicator size and outset so the label renders beside the box.
+	box := ui.CheckboxBase(&value, title).FillWidth().Height(exportLine(exportFont)).
+		Justify(ui.Start).Items(ui.Center).Gap(6).HitOutset(0, 0, 0, 0)
+	if disabled {
+		box = box.Disabled(true).Opacity(0.45)
+	}
+	return box.Children(look).Changed() && !disabled
 }
 
 // lockIcon is a closed padlock, filled, the shape of the SF Symbol lock.fill the macOS sheet
