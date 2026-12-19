@@ -588,14 +588,15 @@ func (w *window) sourceSettingsControl(p *sourceSettingsForm, source core.Settin
 				if errors.Is(err, app.ErrCanceled) {
 					return
 				}
+				// Drop late picker results and errors once the form is replaced or disabled.
+				if w.pluginSettings.sources != p || p.controls[source.ID][field.ID] != control || p.busy || p.stale || !source.Writable {
+					return
+				}
 				if err != nil {
 					p.failed = err
 					if w.ctrl.opts.MarketplaceError != nil {
 						w.ctrl.opts.MarketplaceError(err)
 					}
-					return
-				}
-				if w.pluginSettings.sources != p || p.controls[source.ID][field.ID] != control || p.busy || p.stale || !source.Writable {
 					return
 				}
 				if len(paths) > 0 {

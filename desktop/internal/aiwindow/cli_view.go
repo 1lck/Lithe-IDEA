@@ -721,15 +721,22 @@ func (w *window) radio(value *string, option, label string, disabled bool) bool 
 		})
 		ui.Text(label).FontSize(12).Color(ink).Ellipsis()
 	}
+	target := value
+	var shown string
 	if disabled {
-		inert := ui.Row().FillWidth().Height(radioHeight).Gap(8).Items(ui.Center).Justify(ui.Start).Radius(4).Opacity(0.5).
-			HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleRadio, Value: label, Checked: chosen, Selected: chosen, Disabled: true})
-		inert.Children(body)
-		return false
+		// Viva's RadioBase binds its click handler before Disabled runs, so bind a local
+		// copy while disabled to prevent mutating *value on a transition frame.
+		shown = *value
+		target = &shown
 	}
-	choice := ui.RadioBase(value, option, label).FillWidth().Height(radioHeight).Gap(8).Items(ui.Center).Justify(ui.Start).Radius(4).Focus(w.focusRing())
+	choice := ui.RadioBase(target, option, label).FillWidth().Height(radioHeight).Gap(8).Items(ui.Center).Justify(ui.Start).Radius(4)
+	if disabled {
+		choice = choice.Disabled(true).Opacity(0.5)
+	} else {
+		choice = choice.Focus(w.focusRing())
+	}
 	choice.Children(body)
-	return choice.Changed()
+	return !disabled && choice.Changed()
 }
 
 // joinFacts is the facts as one line, separated by dots, and the loudest tone among them.

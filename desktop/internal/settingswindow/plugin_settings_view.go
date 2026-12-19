@@ -337,6 +337,9 @@ func pluginSettingRowEditable(p *pluginSettingsForm, scope, index int) bool {
 
 func (w *window) pickPluginSettingPath(index int) {
 	p := w.pluginSettings
+	if p == nil {
+		return
+	}
 	scope := p.scope
 	if !pluginSettingRowEditable(p, scope, index) {
 		return
@@ -358,6 +361,10 @@ func (w *window) pickPluginSettingPath(index int) {
 	if errors.Is(err, app.ErrCanceled) {
 		return
 	}
+	// Drop late picker results and errors once the form is replaced, switched, or disabled.
+	if w.pluginSettings != p || p.scope != scope || p.editor.Snapshot.State.PluginID != pluginID || !pluginSettingRowEditable(p, scope, index) {
+		return
+	}
 	if err != nil {
 		p.failed = err
 		if w.ctrl.opts.MarketplaceError != nil {
@@ -365,7 +372,7 @@ func (w *window) pickPluginSettingPath(index int) {
 		}
 		return
 	}
-	if path == "" || w.pluginSettings != p || p.scope != scope || p.editor.Snapshot.State.PluginID != pluginID || !pluginSettingRowEditable(p, scope, index) {
+	if path == "" {
 		return
 	}
 	control := &p.controls[scope][index]
