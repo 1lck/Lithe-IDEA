@@ -217,6 +217,7 @@ func (w *window) gitSigningCard(language i18n.Language) {
 						ui.Part("format")
 						if ui.Select(&selected, gitSigningFormats, formatLabelOf).Width(selectWidth).Label(formatTitle).Changed() {
 							d.gpgFormatDraft = selected
+							w.inv.Invalidate()
 						}
 					}
 					ui.Spacer()
@@ -290,6 +291,7 @@ func (w *window) gitSigningCard(language i18n.Language) {
 							ui.Part("picker")
 							if ui.Select(&selectedID, options, pickerLabelOf).FillWidth().Grow(1).Label(pickerTitle).Changed() && selectedID != "" {
 								d.signingKey.SetText(selectedID)
+								w.inv.Invalidate()
 							}
 						}
 					})

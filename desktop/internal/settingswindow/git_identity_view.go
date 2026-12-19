@@ -282,8 +282,8 @@ func (w *window) gitIdentityCard(language i18n.Language) {
 					} else {
 						ui.Part("scope")
 						if ui.Select(&selectedScope, scopeChoices, scopeLabel).Width(selectWidth).Label(scopeTitle).Changed() {
-							next := selectedScope
-							ui.After(func() { w.startGitIdentityInspect(next) })
+							// Call directly because keyboard Select commits fire Changed() outside the pointer event pass.
+							w.startGitIdentityInspect(selectedScope)
 						}
 					}
 					ui.Part("reload")

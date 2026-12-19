@@ -113,6 +113,7 @@ func (w *window) keymapImportDialog() {
 						s.ready = false
 						s.failure = nil
 						s.result = keymapImportResult{}
+						w.inv.Invalidate()
 					}
 				}
 				w.infoButton(i18n.Shared(language, "desktop.keymapImport.help"))

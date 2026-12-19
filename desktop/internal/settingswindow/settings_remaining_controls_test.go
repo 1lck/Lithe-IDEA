@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -16,6 +17,25 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
+
+func focusHitByTab(t testing.TB, d *windowDriver, target gfx.ID, label string) {
+	t.Helper()
+	if d.driver.Snapshot().Focused == target {
+		return
+	}
+	for _, mod := range []gfx.Modifiers{0, gfx.ModifierShift} {
+		for range 32 {
+			if err := d.driver.Key(gfx.KeyTab, mod); err != nil {
+				t.Fatalf("Tab toward %s: %v", label, err)
+			}
+			d.pump()
+			if d.driver.Snapshot().Focused == target {
+				return
+			}
+		}
+	}
+	t.Fatalf("Tab/Shift+Tab did not reach %s (%v, focused=%v)", label, target, d.driver.Snapshot().Focused)
+}
 
 func lastButtonHit(d *windowDriver, label string) (gfx.Hit, bool) {
 	hits := d.driver.Snapshot().Hits
@@ -196,6 +216,23 @@ func TestInstalledFilterChipsUseNativeRadioBaseAndGuardUninstallWhileInstalling(
 	if !ok || !updateHit.Disabled {
 		t.Fatalf("Update hit while installing = %+v (ok=%v), want disabled", updateHit, ok)
 	}
+	updateAllHit := gfx.Hit{}
+	foundUpdateAll := false
+	for _, h := range d.driver.Snapshot().Hits {
+		if h.Role == gfx.RoleButton && !h.IsLabel && strings.HasPrefix(h.Label, "Update All (") {
+			updateAllHit = h
+			foundUpdateAll = true
+			break
+		}
+	}
+	if !foundUpdateAll || !updateAllHit.Disabled {
+		t.Fatalf("Update All hit while installing = %+v (ok=%v), want disabled", updateAllHit, foundUpdateAll)
+	}
+	d.clickHit(updateAllHit)
+	d.pump()
+	if w.updateAll != nil {
+		t.Fatal("Update All opened batch update modal while installing")
+	}
 	w.install = nil
 	w.inv.Invalidate()
 	d.pump()
@@ -299,12 +336,38 @@ func TestFileTypeMappingsScopeAndSelectsCloseAndRejectEditsWhileBusy(t *testing.
 	if got := w.fileTypeDraft.working.Global[0].LanguageID; got != "toml" {
 		t.Fatalf("rule language mutated while busy: got %q, want %q", got, "toml")
 	}
+	// Pump a second frame while busy so Viva sweeps the omitted SelectState (2-paint retention).
+	w.inv.Invalidate()
+	d.pump()
 	w.fileTypeDraft.busy = false
 	w.inv.Invalidate()
 	d.pump()
 	projectHit = d.hit(projectLabel)
 	if projectHit.Disabled {
 		t.Fatal("Project scope choice remained disabled after save finished")
+	}
+
+	// Verify keyboard selection on rule-lang commits the new language ID and marks the draft dirty.
+	langHits = langHits[:0]
+	for _, h := range d.driver.Snapshot().Hits {
+		if h.Label == langLabel && h.Role == gfx.RoleCombobox && !h.IsLabel {
+			langHits = append(langHits, h)
+		}
+	}
+	if len(langHits) < 2 {
+		t.Fatalf("expected add-language and rule-lang comboboxes for keyboard check, got %d", len(langHits))
+	}
+	focusHitByTab(t, d, langHits[1].ID, "rule-lang")
+	d.key(gfx.KeyEnter)
+	d.pump()
+	if !hasRoleOption(d, "json") {
+		t.Fatal("rule-lang popup did not open with Enter")
+	}
+	d.key(gfx.KeyDown)
+	d.key(gfx.KeyEnter)
+	d.pump()
+	if got := w.fileTypeDraft.working.Global[0].LanguageID; got != "json" || !w.fileTypeDraft.dirty {
+		t.Fatalf("rule-lang keyboard change = (lang=%q dirty=%v), want (\"json\", true)", got, w.fileTypeDraft.dirty)
 	}
 }
 
@@ -394,6 +457,9 @@ func TestKeymapImportSelectModalAndPickerGuardsWhileBusy(t *testing.T) {
 	d.pump()
 	if !w.keyImport.open {
 		t.Fatal("Escape closed keymap import dialog while applying")
+	}
+	if w.sess.finished.Load() {
+		t.Fatal("Escape closed settings window while applying keymap import")
 	}
 	if len(*saved) != 0 || applyCalls.Load() != 1 {
 		t.Fatalf("unexpected apply/save state: calls=%d saved=%d", applyCalls.Load(), len(*saved))
@@ -487,6 +553,7 @@ func TestGitSettingsSelectsSwitchAndPickersGuardedWhileBusyOrUntrusted(t *testin
 		}), Values{Language: language.Code(), Theme: "dark"})
 		w.sess.page = pageGit
 		d := openWindow(t, w, func(config *app.Config) { config.Height = 1100 })
+		t.Cleanup(src.Release)
 		waitSettingsEffect(t, d, "git identity load", func() bool { return w.gitIdentity.ready && !w.gitIdentity.busy })
 
 		scopeLabel := i18n.Shared(language, "desktop.git.settings.identityScope")
@@ -519,6 +586,41 @@ func TestGitSettingsSelectsSwitchAndPickersGuardedWhileBusyOrUntrusted(t *testin
 		w.gitIdentity.busy = false
 		w.inv.Invalidate()
 		d.pump()
+
+		// Keyboard selection on git identity scope must trigger Inspect for Global (and switch back to Local).
+		base.mu.Lock()
+		inspectBefore := base.inspectCalls
+		base.mu.Unlock()
+		scopeHit, ok = findRoleHit(d, scopeLabel, gfx.RoleCombobox)
+		if !ok || scopeHit.Disabled {
+			t.Fatalf("scope hit for keyboard switch = %+v (ok=%v)", scopeHit, ok)
+		}
+		focusHitByTab(t, d, scopeHit.ID, "git identity scope")
+		d.key(gfx.KeyEnter)
+		d.pump()
+		d.key(gfx.KeyDown)
+		d.key(gfx.KeyEnter)
+		waitSettingsEffect(t, d, "git identity keyboard switch to global", func() bool {
+			return w.gitIdentity.scope == core.GitIdentityGlobal && w.gitIdentity.state.Scope == core.GitIdentityGlobal && !w.gitIdentity.busy
+		})
+		base.mu.Lock()
+		inspectAfter := base.inspectCalls
+		base.mu.Unlock()
+		if inspectAfter <= inspectBefore {
+			t.Fatalf("git identity keyboard scope switch did not call Inspect: before=%d after=%d", inspectBefore, inspectAfter)
+		}
+		scopeHit, ok = findRoleHit(d, scopeLabel, gfx.RoleCombobox)
+		if !ok || scopeHit.Disabled {
+			t.Fatalf("scope hit for keyboard switch back = %+v (ok=%v)", scopeHit, ok)
+		}
+		focusHitByTab(t, d, scopeHit.ID, "git identity scope")
+		d.key(gfx.KeyEnter)
+		d.pump()
+		d.key(gfx.KeyUp)
+		d.key(gfx.KeyEnter)
+		waitSettingsEffect(t, d, "git identity keyboard switch back to local", func() bool {
+			return w.gitIdentity.scope == core.GitIdentityLocal && w.gitIdentity.state.Scope == core.GitIdentityLocal && !w.gitIdentity.busy
+		})
 
 		// Signing format popup must close when entering untrusted/busy.
 		formatHit, ok := findRoleHit(d, formatLabel, gfx.RoleCombobox)
@@ -605,6 +707,7 @@ func TestGitSettingsSelectsSwitchAndPickersGuardedWhileBusyOrUntrusted(t *testin
 		}), Values{Language: language.Code(), Theme: "dark"})
 		w.sess.page = pageGit
 		d := openWindow(t, w, func(config *app.Config) { config.Height = 900 })
+		t.Cleanup(src.Release)
 		waitSettingsEffect(t, d, "git execution load", func() bool { return w.gitExecution.ready && !w.gitExecution.busy })
 
 		scopeLabel := i18n.Shared(language, "desktop.git.settings.identityScope")
@@ -632,6 +735,32 @@ func TestGitSettingsSelectsSwitchAndPickersGuardedWhileBusyOrUntrusted(t *testin
 		w.gitExecution.busy = false
 		w.inv.Invalidate()
 		d.pump()
+
+		// Keyboard selection on execution scope must trigger Inspect for Global (and switch back to Local).
+		scopeHit, ok = findRoleHit(d, scopeLabel, gfx.RoleCombobox)
+		if !ok || scopeHit.Disabled {
+			t.Fatalf("execution scope hit for keyboard switch = %+v (ok=%v)", scopeHit, ok)
+		}
+		focusHitByTab(t, d, scopeHit.ID, "git execution scope")
+		d.key(gfx.KeyEnter)
+		d.pump()
+		d.key(gfx.KeyDown)
+		d.key(gfx.KeyEnter)
+		waitSettingsEffect(t, d, "git execution keyboard switch to global", func() bool {
+			return w.gitExecution.scope == core.GitIdentityGlobal && w.gitExecution.snapshot.Policy.Scope == core.GitIdentityGlobal && !w.gitExecution.busy
+		})
+		scopeHit, ok = findRoleHit(d, scopeLabel, gfx.RoleCombobox)
+		if !ok || scopeHit.Disabled {
+			t.Fatalf("execution scope hit for keyboard switch back = %+v (ok=%v)", scopeHit, ok)
+		}
+		focusHitByTab(t, d, scopeHit.ID, "git execution scope")
+		d.key(gfx.KeyEnter)
+		d.pump()
+		d.key(gfx.KeyUp)
+		d.key(gfx.KeyEnter)
+		waitSettingsEffect(t, d, "git execution keyboard switch back to local", func() bool {
+			return w.gitExecution.scope == core.GitIdentityLocal && w.gitExecution.snapshot.Policy.Scope == core.GitIdentityLocal && !w.gitExecution.busy
+		})
 
 		valueHit, ok := findRoleHit(d, pruneLabel, gfx.RoleCombobox)
 		if !ok || valueHit.Disabled {

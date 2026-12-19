@@ -191,8 +191,8 @@ func (w *window) gitExecutionCard(language i18n.Language) {
 					} else {
 						ui.Part("scope")
 						if ui.Select(&scope, choices, scopeLabelOf).Width(selectWidth).Label(scopeTitle).Changed() {
-							next := scope
-							ui.After(func() { w.startGitExecutionInspect(next) })
+							// Call directly because keyboard Select commits fire Changed() outside the pointer event pass.
+							w.startGitExecutionInspect(scope)
 						}
 					}
 					ui.Part("reload")

@@ -374,7 +374,7 @@ func (w *window) installedSidebar(language i18n.Language, facts []PluginFacts) {
 		ui.Text(summary).FontSize(12).Weight(gfx.WeightMedium).Color(w.pal.muted).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
 		if len(updates) > 0 && w.ctrl.opts.InstallPlugin != nil {
 			label := i18n.SharedFormat(language, "desktop.marketplace.updateAll", map[string]string{"count": strconv.Itoa(len(updates))})
-			if ui.Button(label).Tooltip(i18n.Shared(language, "desktop.marketplace.updateAllHelp")).Outline().XSmall().Shrink(0).Disabled(w.install != nil).Clicked() {
+			if ui.Button(label).Tooltip(i18n.Shared(language, "desktop.marketplace.updateAllHelp")).Outline().XSmall().Shrink(0).Disabled(w.install != nil).Clicked() && w.install == nil {
 				w.startMarketplaceUpdateAll(updates)
 			}
 		}

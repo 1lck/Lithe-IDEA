@@ -327,6 +327,7 @@ func (w *window) fileTypeCustomList(d *fileTypeMappingsDraft, language i18n.Lang
 						d.dirty = true
 						d.saved = false
 						d.failure = ""
+						w.inv.Invalidate()
 					}
 				}
 				ui.Part("remove-rule")
