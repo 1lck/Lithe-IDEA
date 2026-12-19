@@ -29,8 +29,8 @@ func BenchmarkLargeDocumentEncoding(b *testing.B) {
 		}
 	}
 	kernel := core.NewClient()
-	for _, encoding := range []string{"gbk", "utf-16le"} {
-		bom := isUTF16(encoding) // Core detects UTF-16 by its byte order mark.
+	for _, encoding := range []string{"gbk", "utf-16le", "utf-8-bom"} {
+		bom := encoding != "gbk"
 		// Written through the rope, since Core takes no file of this size whole.
 		source := &encodedRope{ctx: context.Background(), kernel: kernel, text: rope.FromString(text.String()), encoding: encoding, bom: bom}
 		path := filepath.Join(b.TempDir(), "log.txt")
@@ -49,6 +49,27 @@ func BenchmarkLargeDocumentEncoding(b *testing.B) {
 				if err != nil || !strings.HasPrefix(read.encoding, encoding) {
 					b.Fatalf("encoding %q, error %v", read.encoding, err)
 				}
+			}
+		})
+		// Include the open request and the first headless frame with the document, not
+		// project startup, closing the previous tab, or GPU rasterization.
+		b.Run("firstFrame/"+encoding+"/"+size.Name, func(b *testing.B) {
+			h := newHarness(b, &testKernel{Client: kernel})
+			h.open(filepath.Dir(path))
+			h.app.searchPreferences.MaxFileBytes = largeTestBudget
+			p := h.app.project
+			b.SetBytes(written)
+			for b.Loop() {
+				h.app.openFile(p, path)
+				h.settleUntil("large document open", func() bool { return p.docs.byPath(path) != nil })
+				b.StopTimer()
+				d := p.docs.byPath(path)
+				if !d.large || !strings.HasPrefix(d.encoding, encoding) || d.view.TextSnapshot().Len() != text.Len() {
+					b.Fatalf("large = %t, encoding %q, bytes %d", d.large, d.encoding, d.view.TextSnapshot().Len())
+				}
+				h.app.closeDocument(p, d.id)
+				h.settleUntil("large document close", func() bool { return p.docs.byPath(path) == nil })
+				b.StartTimer()
 			}
 		})
 		b.Run("write/"+encoding+"/"+size.Name, func(b *testing.B) {
