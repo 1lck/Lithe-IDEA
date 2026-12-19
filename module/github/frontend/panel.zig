@@ -164,6 +164,108 @@ const Ui = struct {
     }
 };
 
+// Join the active inbox filters into one summary line, matching the old panel.
+fn inboxSummary(u: *Ui, buf: []u8) Str {
+    const m = &u.s.model;
+    var len: usize = 0;
+    const add = struct {
+        fn one(out: []u8, at: *usize, value: Str) void {
+            if (value.len == 0 or at.* + value.len > out.len) return;
+            @memcpy(out[at.* .. at.* + value.len], value);
+            at.* += value.len;
+        }
+        fn sep(out: []u8, at: *usize) void {
+            if (at.* != 0) one(out, at, "  ·  ");
+        }
+    };
+    if (m.kind_filter != .all) add.one(buf, &len, u.l.kinds[@backingInt(m.kind_filter)]);
+    if (m.filterText(.author).len != 0) {
+        add.sep(buf, &len);
+        add.one(buf, &len, "@");
+        add.one(buf, &len, m.filterText(.author));
+    }
+    if (m.filterText(.repo).len != 0) {
+        add.sep(buf, &len);
+        add.one(buf, &len, m.filterText(.repo));
+    }
+    if (m.review_filter != .any) {
+        add.sep(buf, &len);
+        add.one(buf, &len, u.l.review_options[@backingInt(m.review_filter)]);
+    }
+    if (m.filterText(.label).len != 0) {
+        add.sep(buf, &len);
+        add.one(buf, &len, m.filterText(.label));
+    }
+    if (m.filterText(.assignee).len != 0) {
+        add.sep(buf, &len);
+        add.one(buf, &len, "@");
+        add.one(buf, &len, m.filterText(.assignee));
+    }
+    if (m.filterText(.reviewer).len != 0) {
+        add.sep(buf, &len);
+        add.one(buf, &len, "@");
+        add.one(buf, &len, m.filterText(.reviewer));
+    }
+    if (m.mine) {
+        add.sep(buf, &len);
+        add.one(buf, &len, u.l.f_mine);
+    }
+    if (m.filter_len != 0) {
+        add.sep(buf, &len);
+        add.one(buf, &len, m.filter[0..m.filter_len]);
+    }
+    return buf[0..len];
+}
+// The inbox filter popover: author, repository, review state, label,
+// assignee, requested reviewer and "related to me".
+fn inboxFilters(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    var u = Ui.init(ctx, raw);
+    const m = &u.s.model;
+    const reset = m.filter_reset;
+    const initial: ?Str = if (reset) "" else null;
+    const fields = [_]struct { field: model.FilterField, key: u32, label: Str }{
+        .{ .field = .author, .key = 1, .label = u.l.f_author },
+        .{ .field = .repo, .key = 2, .label = u.l.f_repo },
+        .{ .field = .label, .key = 4, .label = u.l.f_label },
+        .{ .field = .assignee, .key = 5, .label = u.l.f_assignee },
+        .{ .field = .reviewer, .key = 6, .label = u.l.f_reviewer },
+    };
+    for (fields) |item| {
+        const state = u.field(item.key, item.label, item.label, initial);
+        if (state.flags & c.VIVA_INPUT_CHANGED != 0) m.setFilterText(item.field, snapshot(state));
+    }
+    var options: [8]c.VivaStr = undefined;
+    for (u.l.review_options, &options) |name, *option| option.* = str(name);
+    const current: i32 = @backingInt(m.review_filter);
+    const picked = u.select(3, u.l.f_review, &options, current);
+    if (picked >= 0 and picked < 8 and picked != current) m.setReviewFilter(@fromBackingInt(@intCast(@as(u4, @intCast(picked)))));
+    const mine_set: ?i32 = if (reset) @intFromBool(m.mine) else null;
+    const mine = u.choice(false, 7, u.l.f_mine, &.{}, mine_set);
+    if (mine >= 0 and (mine != 0) != m.mine) m.setMine(mine != 0);
+    u.divider();
+    u.row(8, inboxFilterActions);
+    return u.rc;
+}
+fn inboxFilterActions(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    var u = Ui.init(ctx, raw);
+    const m = &u.s.model;
+    if (u.button(1, u.l.reset, ghost)) {
+        m.resetFilters();
+        u.s.clear_filter = true;
+        u.clearNotice();
+        u.redraw();
+        return u.rc;
+    }
+    u.flex();
+    var buf: [96]u8 = undefined;
+    const show = std.fmt.bufPrint(&buf, "{s}{d}{s}", .{ u.l.show_prefix, m.count, u.l.show_suffix }) catch unreachable;
+    if (u.button(2, show, primary)) {
+        m.filter_open = false;
+        u.redraw();
+    }
+    m.filter_reset = false;
+    return u.rc;
+}
 fn topBar(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
     const m = &u.s.model;
@@ -175,20 +277,14 @@ fn topBar(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
             return u.rc;
         }
         u.text(u.l.inbox, 14, 1, fg);
-        var sbuf: [256]u8 = undefined;
-        const show_kind = m.kind_filter != .all;
-        const show_query = m.filter_len != 0;
-        if (show_kind or show_query) {
-            const kind_text = u.l.kinds[@backingInt(m.kind_filter)];
-            const summary = if (show_kind and show_query)
-                std.fmt.bufPrint(&sbuf, "{s}  ·  {s}", .{ kind_text, m.filter[0..m.filter_len] }) catch unreachable
-            else if (show_kind)
-                kind_text
-            else
-                m.filter[0..m.filter_len];
+        var sbuf: [512]u8 = undefined;
+        if (m.activeFilters() != 0) {
+            const summary = inboxSummary(&u, &sbuf);
             u.text(summary, 12, 1, muted);
             if (u.button(2, u.l.clear, ghost)) {
-                u.resetFilter();
+                m.resetFilters();
+                u.s.clear_filter = true;
+                u.clearNotice();
                 u.redraw();
             }
         }
@@ -354,6 +450,10 @@ fn searchBar(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     const input = u.field(7, u.l.search, u.l.search, if (u.s.clear_filter) "" else null);
     u.s.clear_filter = false;
     if (input.flags & c.VIVA_INPUT_CHANGED != 0) m.search(snapshot(input));
+    if (m.view == .inbox and u.button(2, u.l.filters, ghost)) {
+        m.filter_open = !m.filter_open;
+        u.redraw();
+    }
     return u.rc;
 }
 fn listBack(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
@@ -567,6 +667,25 @@ fn detailBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     u.text(d.title, 16, 0, fg);
     u.metadata(m.item().?.number, d.state, d.author, "");
     if (d.branch.len != 0) u.text(d.branch, 12, 1, muted);
+    if (m.kind == .issues) {
+        if (m.item()) |it| if (it.labels.len != 0) {
+            var lbuf: [400]u8 = undefined;
+            var llen: usize = 0;
+            for (it.labels) |label| {
+                if (label.len == 0) continue;
+                const sep: Str = "  ·  ";
+                if (llen + sep.len + label.len > lbuf.len) break;
+                if (llen != 0) {
+                    @memcpy(lbuf[llen .. llen + sep.len], sep);
+                    llen += sep.len;
+                }
+                @memcpy(lbuf[llen .. llen + label.len], label);
+                llen += label.len;
+            }
+            var obuf: [440]u8 = undefined;
+            u.text(std.fmt.bufPrint(&obuf, "{s}: {s}", .{ u.l.labels_label, lbuf[0..llen] }) catch unreachable, 12, 1, muted);
+        };
+    }
     u.divider();
     const start = boundary(d.body, u.s.body_start);
     const end = boundary(d.body, u.s.body_start + chunk_bytes);
@@ -580,21 +699,78 @@ fn detailBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     const kind = m.detailKind();
     if (kind != .pulls and kind != .issues) return u.rc;
     u.divider();
+    var total = d.comments.len;
+    for (m.more_pages[0..m.more_len]) |slot| if (slot) |page| {
+        total += page.value.comments.len;
+    };
+    const last = m.lastPage() orelse d;
     var buf: [64]u8 = undefined;
-    u.text(std.fmt.bufPrint(&buf, "{s} ({d}{s})", .{ u.l.comments, d.comments.len, if (d.moreComments) "+" else "" }) catch unreachable, 13, 1, muted);
-    if (d.comments.len == 0) u.text(u.l.no_comments, 13, 0, muted);
-    for (d.comments) |comment| {
-        var meta: [400]u8 = undefined;
-        const date = comment.created[0..@min(comment.created.len, 10)];
-        u.text(std.fmt.bufPrint(&meta, "{s}  ·  {s}", .{ comment.author, date }) catch unreachable, 12, 1, muted);
-        const cut = boundary(comment.body, chunk_bytes);
+    u.text(std.fmt.bufPrint(&buf, "{s} ({d}{s})", .{ u.l.comments, total, if (last.moreComments) "+" else "" }) catch unreachable, 13, 1, muted);
+    if (total == 0) u.text(u.l.no_comments, 13, 0, muted);
+    for (d.comments) |comment| drawComment(&u, comment);
+    for (m.more_pages[0..m.more_len]) |slot| if (slot) |page| {
+        for (page.value.comments) |comment| drawComment(&u, comment);
+    };
+    if (last.moreComments) {
+        if (m.more_len >= m.more_pages.len) {
+            u.text(u.l.more_comments, 12, 0, muted);
+        } else if (u.button(1, u.l.load_more, secondary)) {
+            m.loadMoreComments();
+            u.redraw();
+        }
+    }
+    if (m.more_failed) u.text(u.l.more_failed, 12, 0, c.VIVA_COLOR_DANGER);
+    if (kind == .pulls) drawThreads(&u, d);
+    return u.rc;
+}
+fn drawComment(u: *Ui, comment: model.Comment) void {
+    var meta: [400]u8 = undefined;
+    const date = comment.created[0..@min(comment.created.len, 10)];
+    u.text(std.fmt.bufPrint(&meta, "{s}  ·  {s}", .{ comment.author, date }) catch unreachable, 12, 1, muted);
+    const cut = boundary(comment.body, chunk_bytes);
+    var clipped: [chunk_bytes + 4]u8 = undefined;
+    const shown = if (cut < comment.body.len) std.fmt.bufPrint(&clipped, "{s}…", .{comment.body[0..cut]}) catch unreachable else comment.body;
+    u.text(if (shown.len == 0) " " else shown, 14, 0, fg);
+    u.divider();
+}
+// Review threads grouped under their file, replies indented with an arrow.
+fn drawThreads(u: *Ui, d: model.Detail) void {
+    u.divider();
+    var roots: usize = 0;
+    for (d.threads) |thread| if (thread.replyTo == 0) {
+        roots += 1;
+    };
+    var buf: [96]u8 = undefined;
+    u.text(std.fmt.bufPrint(&buf, "{s} ({d})", .{ u.l.review_threads, roots }) catch unreachable, 13, 1, muted);
+    if (d.threadsFailed) {
+        u.text(u.l.threads_failed, 12, 0, c.VIVA_COLOR_DANGER);
+        return;
+    }
+    if (d.threads.len == 0) {
+        u.text(u.l.no_review_threads, 13, 0, muted);
+        return;
+    }
+    var last: Str = "";
+    for (d.threads) |thread| {
+        if (thread.path.len != 0 and !eq(thread.path, last)) {
+            last = thread.path;
+            u.text(thread.path, 13, 1, fg);
+        }
+        var line_buf: [48]u8 = undefined;
+        const line = if (thread.line > 0)
+            std.fmt.bufPrint(&line_buf, "{s}{d}", .{ u.l.thread_line_prefix, thread.line }) catch unreachable
+        else
+            u.l.thread_outdated;
+        var meta: [600]u8 = undefined;
+        const date = thread.created[0..@min(thread.created.len, 10)];
+        const prefix = if (thread.replyTo != 0) "↳ " else "";
+        u.text(std.fmt.bufPrint(&meta, "{s}{s}  ·  {s}  ·  {s}", .{ prefix, thread.author, date, line }) catch unreachable, 12, 1, muted);
+        const cut = boundary(thread.body, chunk_bytes);
         var clipped: [chunk_bytes + 4]u8 = undefined;
-        const shown = if (cut < comment.body.len) std.fmt.bufPrint(&clipped, "{s}…", .{comment.body[0..cut]}) catch unreachable else comment.body;
+        const shown = if (cut < thread.body.len) std.fmt.bufPrint(&clipped, "{s}…", .{thread.body[0..cut]}) catch unreachable else thread.body;
         u.text(if (shown.len == 0) " " else shown, 14, 0, fg);
         u.divider();
     }
-    if (d.moreComments) u.text(u.l.more_comments, 12, 0, muted);
-    return u.rc;
 }
 fn parts(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
@@ -634,7 +810,7 @@ fn composerButtons(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
     const m = &u.s.model;
     const state = m.detail.?.value.state;
-    if (u.button(1, u.l.comment, secondary)) u.s.pressed = .comment;
+    if (u.button(1, if (m.detailKind() == .issues) u.l.send_reply else u.l.comment, secondary)) u.s.pressed = .comment;
     if (m.detailKind() == .pulls and live(state)) {
         if (u.button(2, u.l.approve, ghost)) u.s.pressed = .approve;
         if (u.button(3, u.l.request_changes, ghost)) u.s.pressed = .request_changes;
@@ -643,10 +819,18 @@ fn composerButtons(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
 }
 fn mergeBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
-    const item = u.s.model.item() orelse return u.rc;
-    var buf: [256]u8 = undefined;
+    const m = &u.s.model;
+    const item = m.item() orelse return u.rc;
+    var buf: [320]u8 = undefined;
     var title: [128]u8 = undefined;
     u.text(std.fmt.bufPrint(&buf, "#{d}  {s}", .{ item.number, shortTitle(item.title, &title) }) catch unreachable, 13, 2, fg);
+    var base: Str = item.baseRef;
+    if (m.detail) |d| {
+        if (d.value.branch.len != 0) {
+            u.text(d.value.branch, 12, 1, muted);
+            if (std.mem.indexOf(u8, d.value.branch, "→ ")) |arrow| base = d.value.branch[arrow + "→ ".len ..];
+        }
+    }
     var options: [3]c.VivaStr = undefined;
     for (u.l.merge_methods, &options) |name, *option| option.* = str(name);
     const set: ?i32 = if (u.s.merge_reset) @backingInt(u.s.merge_method) else null;
@@ -654,6 +838,8 @@ fn mergeBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     u.layout(.{ .mask = c.VIVA_LAYOUT_ITEMS, .items = c.VIVA_ALIGN_START });
     const value = u.choice(true, 1, u.l.merge_title, &options, set);
     if (value >= 0 and value < 3) u.s.merge_method = @fromBackingInt(@intCast(value));
+    const method = u.l.merge_methods[@backingInt(u.s.merge_method)];
+    u.text(std.fmt.bufPrint(&buf, "{s}{d}{s}{s}{s}{s}{s}", .{ u.l.merge_prefix, item.number, u.l.merge_into, base, u.l.merge_using, method, u.l.merge_end }) catch unreachable, 13, 0, fg);
     return u.rc;
 }
 fn mergeFooter(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
@@ -725,6 +911,7 @@ fn body(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     if (m.selected == null and !sub_list) {
         if (m.view == .inbox or m.state == .open) u.row(6, kindBar);
         u.row(7, searchBar);
+        if (m.view == .inbox and m.filter_open) u.column(13, inboxFilters);
     }
     if (m.parent != 0 and m.selected == null) u.row(8, listBack);
     if (m.selected != null) u.flow(9, actions);

@@ -332,6 +332,46 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((item['state'], item['headRef'], item['baseRef']), ('merged', 'feat', 'main'))
         self.assertIn('state=closed', self.calls()[1]['args'][-1])
 
+    async def test_issue_comments_paging(self):
+        self.can(['issues/4/comments?per_page=30&page=2', 'HTTP/2 200 OK\r\n\r\n[' +
+                  '{"user":{"login":"dev"},"body":"second page","created_at":"2026-12-18T03:00:00Z"}]', 0],
+                 ['issues/4/comments?per_page=30&page=1', 'HTTP/2 200 OK\r\n' +
+                  'Link: <https://api.github.com/repos/demo/repo/issues/4/comments?per_page=30&page=2>; rel="next"\r\n\r\n[' +
+                  '{"user":{"login":"lee"},"body":"first page","created_at":"2026-12-18T02:00:00Z"}]', 0],
+                 ['repos/demo/repo/issues/4', 'HTTP/2 200 OK\r\n\r\n{"number":4,"title":"Broken tab",' +
+                  '"state":"open","body":"desc","user":{"login":"lee"},"html_url":"https://github.com/demo/repo/issues/4"}', 0])
+        first = (await self.call('detail', repo='demo/repo', kind='issues', number=4))['result']
+        self.assertEqual(([c['body'] for c in first['comments']], first['moreComments']), (['first page'], True))
+        self.assertIn('page=1', self.calls()[-1]['args'][-1])
+        second = (await self.call('detail', 3, repo='demo/repo', kind='issues', number=4, page=2))['result']
+        self.assertEqual(([c['body'] for c in second['comments']], second['moreComments']), (['second page'], False))
+        self.assertIn('page=2', self.calls()[-1]['args'][-1])
+
+    async def test_review_threads_grouped_under_detail(self):
+        self.can(['pulls/7/comments', 'HTTP/2 200 OK\r\n\r\n[' +
+                  '{"id":11,"path":"src/a.zig","line":12,"body":"nit","created_at":"2026-12-18T00:00:00Z","user":{"login":"maya"}},' +
+                  '{"id":12,"path":"src/a.zig","original_line":12,"body":"fixed","created_at":"2026-12-18T01:00:00Z","user":{"login":"dev"},"in_reply_to_id":11}]', 0],
+                 ['issues/7/comments', 'HTTP/2 200 OK\r\n\r\n[{"user":{"login":"lee"},"body":"looks good","created_at":"2026-12-18T02:00:00Z"}]', 0],
+                 ['repos/demo/repo/pulls/7', 'HTTP/2 200 OK\r\n\r\n{"number":7,"title":"Review the parser","state":"open",' +
+                  '"body":"body","user":{"login":"kim"},"head":{"label":"kim:parser"},"base":{"ref":"main"},"html_url":"https://github.com/demo/repo/pull/7"}', 0])
+        detail = (await self.call('detail', repo='demo/repo', kind='pulls', number=7))['result']
+        self.assertEqual(detail['comments'][0]['body'], 'looks good')
+        self.assertEqual(detail['threadsFailed'], False)
+        self.assertEqual(detail['threads'][0], {'id': 11, 'path': 'src/a.zig', 'line': 12, 'author': 'maya',
+                         'body': 'nit', 'created': '2026-12-18T00:00:00Z', 'replyTo': 0})
+        self.assertEqual((detail['threads'][1]['line'], detail['threads'][1]['replyTo']), (12, 11))
+        urls = [c['args'][-1] for c in self.calls()]
+        self.assertTrue(any('pulls/7/comments?per_page=100' in u for u in urls), urls)
+
+    async def test_thread_failure_keeps_conversation(self):
+        self.can(['pulls/7/comments', 'HTTP/2 500 Internal Server Error\r\n\r\n{}', 1],
+                 ['issues/7/comments', 'HTTP/2 200 OK\r\n\r\n[{"user":{"login":"lee"},"body":"kept","created_at":"2026-12-18T02:00:00Z"}]', 0],
+                 ['repos/demo/repo/pulls/7', 'HTTP/2 200 OK\r\n\r\n{"number":7,"title":"Review","state":"open",' +
+                  '"body":"","user":{"login":"kim"},"head":{"label":"kim:parser"},"base":{"ref":"main"},"html_url":"https://github.com/demo/repo/pull/7"}', 0])
+        detail = (await self.call('detail', repo='demo/repo', kind='pulls', number=7))['result']
+        self.assertEqual(detail['comments'][0]['body'], 'kept')
+        self.assertEqual((detail['threads'], detail['threadsFailed']), ([], True))
+
     async def test_repository_inbox_review_status(self):
         def pr(number, title, updated, **extra):
             node = {'number': number, 'title': title, 'url': f'https://github.com/demo/repo/pull/{number}',

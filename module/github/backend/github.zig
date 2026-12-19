@@ -10,6 +10,7 @@ const Allocator = std.mem.Allocator;
 const fmt = std.fmt.allocPrint;
 const page_size = 20;
 const max_comments = 100;
+const issue_page_size = 30;
 const max_body = 65536;
 const max_id = 9007199254740991;
 pub const Mode = enum { list, detail, act, repos };
@@ -35,7 +36,8 @@ const Item = struct {
     partial: bool = false,
 };
 const Comment = struct { author: Str, body: Str, created: Str };
-const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", comments: []const Comment = &.{}, moreComments: bool = false };
+const Thread = struct { id: i64, path: Str, line: i64, author: Str, body: Str, created: Str, replyTo: i64 = 0 };
+const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false };
 const List = struct { repo: Str, items: []const Item, hasNext: bool, viewer: Str = "" };
 const Outcome = struct { ok: bool, number: i64 = 0, url: Str = "", message: Str = "" };
 const Result = union(enum) {
@@ -149,7 +151,7 @@ pub const Act = struct {
 };
 
 pub const Query = struct {
-    stage: enum { capabilities, context, detect, head, base, fetch, comments },
+    stage: enum { capabilities, context, detect, head, base, fetch, comments, threads },
     mode: Mode,
     repo: Str,
     kind: Kind,
@@ -207,7 +209,8 @@ pub const Query = struct {
         switch (q.stage) {
             .head => return fmt(a, "repos/{s}/pulls/{d}", .{ q.repo, q.n }),
             .base => return fmt(a, "repos/{s}", .{q.repo}),
-            .comments => return fmt(a, "repos/{s}/issues/{d}/comments?per_page={d}", .{ q.repo, q.n, max_comments }),
+            .comments => return fmt(a, "repos/{s}/issues/{d}/comments?per_page={d}&page={d}", .{ q.repo, q.n, issue_page_size, q.page }),
+            .threads => return fmt(a, "repos/{s}/pulls/{d}/comments?per_page={d}", .{ q.repo, q.n, max_comments }),
             else => {},
         }
         if (q.act) |act| return switch (act.action) {
@@ -303,7 +306,15 @@ pub const Query = struct {
             const v = rpc.parse(a, bytes) catch |err| return if (err == error.Limit) error.Limit else error.Response;
             return try graphqlInbox(q.*, a, v);
         }
-        if (failed) return error.Upstream;
+        if (failed) {
+            // A thread read failure must not hide the conversation already loaded.
+            if (q.stage == .threads) {
+                var d = q.found.?;
+                d.threadsFailed = true;
+                return .{ .detail = d };
+            }
+            return error.Upstream;
+        }
         var body = bytes;
         var next = false;
         if (q.stage != .detect) {
@@ -348,6 +359,32 @@ pub const Query = struct {
                 var d = q.found.?;
                 d.comments = comments;
                 d.moreComments = next;
+                q.found = d;
+                if (q.kind == .pulls) {
+                    q.stage = .threads;
+                    return null;
+                }
+                return .{ .detail = d };
+            },
+            .threads => {
+                if (v != .array or v.array.items.len > max_comments) return error.Response;
+                const threads = try a.alloc(Thread, v.array.items.len);
+                for (v.array.items, threads) |row, *thread| {
+                    const line = get(row, "line");
+                    const original = get(row, "original_line");
+                    const reply = get(row, "in_reply_to_id");
+                    thread.* = .{
+                        .id = try number(get(row, "id")),
+                        .path = try string(row, "path"),
+                        .line = if (line == .integer) line.integer else if (original == .integer) original.integer else 0,
+                        .author = try string(get(row, "user"), "login"),
+                        .body = try string(row, "body"),
+                        .created = try string(row, "created_at"),
+                        .replyTo = if (reply == .integer) reply.integer else 0,
+                    };
+                }
+                var d = q.found.?;
+                d.threads = threads;
                 return .{ .detail = d };
             },
             .fetch => {},

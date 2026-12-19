@@ -361,6 +361,45 @@ func openDetail(t *testing.T, p *panel, header string) {
 
 // shows reports whether text is on screen once transitions settle, so a
 // dialog that is fading out no longer counts.
+func TestIssueCommentsPaging(t *testing.T) {
+	p := openPanel(t, "en-US", false)
+	p.answer(t, p.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
+	p.press(t, "Add keyboard navigation")
+	page1 := `{"title":"Add keyboard navigation","body":"Body","state":"open","url":"https://github.com/demo/repo/pull/73","author":"alex","branch":"alex:keys → main","comments":[{"author":"lee","body":"first page","created":"2026-12-18T09:00:00Z"}],"moreComments":true,"threads":[],"threadsFailed":false}`
+	p.answer(t, receive(t, p.requests), page1, "Load more comments")
+	p.expect(t, "Comments (1+)")
+	p.press(t, "Load more comments")
+	more := receive(t, p.requests)
+	if args := decode(t, more); args["kind"] != "pulls" || args["number"] != float64(73) || args["page"] != float64(2) {
+		t.Fatalf("unexpected comment page request: %s", more.args)
+	}
+	page2 := `{"title":"Add keyboard navigation","body":"Body","state":"open","url":"https://github.com/demo/repo/pull/73","author":"alex","branch":"alex:keys → main","comments":[{"author":"dev","body":"second page","created":"2026-12-18T10:00:00Z"}],"moreComments":false,"threads":[],"threadsFailed":false}`
+	p.answer(t, more, page2, "second page")
+	p.expect(t, "Comments (2)")
+	p.expect(t, "first page")
+	if p.shows(t, "Load more comments") {
+		t.Fatal("load more stayed visible on the last page")
+	}
+}
+
+func TestReviewThreads(t *testing.T) {
+	p := openPanel(t, "en-US", false)
+	p.answer(t, p.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
+	p.press(t, "Add keyboard navigation")
+	withThreads := `{"title":"Add keyboard navigation","body":"Body","state":"open","url":"https://github.com/demo/repo/pull/73","author":"alex","branch":"alex:keys → main","comments":[],"moreComments":false,"threads":[` +
+		`{"id":11,"path":"src/a.zig","line":12,"author":"maya","body":"nit here","created":"2026-12-18T00:00:00Z","replyTo":0},` +
+		`{"id":12,"path":"src/a.zig","line":12,"author":"dev","body":"fixed now","created":"2026-12-18T01:00:00Z","replyTo":11},` +
+		`{"id":13,"path":"src/b.zig","line":0,"author":"lee","body":"old thread","created":"2026-12-17T00:00:00Z","replyTo":0}],"threadsFailed":false}`
+	p.answer(t, receive(t, p.requests), withThreads, "Review threads (2)")
+	p.expect(t, "src/a.zig")
+	p.expect(t, "src/b.zig")
+	p.expect(t, "maya  ·  2026-12-18  ·  Line 12")
+	p.expect(t, "↳ dev  ·  2026-12-18  ·  Line 12")
+	p.expect(t, "fixed now")
+	p.expect(t, "lee  ·  2026-12-17  ·  Outdated")
+	p.expect(t, "old thread")
+}
+
 func (p *panel) shows(t *testing.T, text string) bool {
 	t.Helper()
 	check(t, p.Rest())
@@ -404,6 +443,9 @@ func TestMergeShowsGitHubReason(t *testing.T) {
 	openDetail(t, p, "Comments (1)")
 	p.press(t, "Merge")
 	p.expect(t, "Confirm merge")
+	p.expect(t, "alex:keys → main")
+	p.expect(t, "Merge #73 into main using Squash and")
+	p.expect(t, "merge?")
 	p.press(t, "Squash and merge")
 	p.shot(t, "en-US-merge")
 	p.press(t, "Confirm merge")
@@ -462,6 +504,49 @@ func TestCreatePullRequest(t *testing.T) {
 	if p.shows(t, "Create as draft") {
 		t.Fatal("form stayed open after create")
 	}
+}
+
+func TestInboxFilters(t *testing.T) {
+	p := openPanel(t, "en-US", false)
+	first := p.answerRepos(t, noRepos)
+	p.press(t, "Inbox")
+	receive(t, first.cancelled)
+	inbox := `{"repo":"other/tool","items":[` +
+		`{"number":5,"title":"Review the parser","state":"open","url":"https://github.com/other/tool/pull/5","author":"kim","repo":"other/tool","pull":true,"updatedAt":"2026-12-19T10:00:00Z","reviewStatus":"reviewRequested","labels":["parser"],"assignees":[],"reviewers":["dev"]},` +
+		`{"number":6,"title":"Ship the lexer","state":"open","url":"https://github.com/other/tool/pull/6","author":"dev","repo":"other/tool","pull":true,"updatedAt":"2026-12-19T09:00:00Z","reviewStatus":"reviewed","labels":[],"assignees":["dev"],"reviewers":[]}],` +
+		`"hasNext":false,"viewer":"dev"}`
+	p.answer(t, receive(t, p.requests), inbox, "Review the parser")
+	p.expect(t, "Ship the lexer")
+	p.press(t, "Filter issues and pull requests")
+	p.expect(t, "Show results (2)")
+	// Review state filter narrows the aggregated list to the requested review.
+	check(t, p.ClickLabel("All reviews"))
+	check(t, p.Frame())
+	check(t, p.ClickLabel("My review requested"))
+	check(t, p.Frame())
+	p.expect(t, "Show results (1)")
+	if p.HasText("Ship the lexer") {
+		t.Fatal("review filter kept an unrelated pull request")
+	}
+	p.press(t, "Show results (1)")
+	p.expect(t, "Review the parser")
+	if p.HasText("Ship the lexer") {
+		t.Fatal("closed filter panel lost the review filter")
+	}
+	p.expect(t, "Clear")
+	// Reset restores every row and the author field starts empty again.
+	p.press(t, "Filter issues and pull requests")
+	p.press(t, "Reset")
+	p.expect(t, "Show results (2)")
+	check(t, p.ClickLabel("@Author"))
+	check(t, p.Type("kim"))
+	check(t, p.Frame())
+	p.expect(t, "Show results (1)")
+	if p.HasText("Ship the lexer") {
+		t.Fatal("author filter kept another author's pull request")
+	}
+	p.press(t, "Show results (1)")
+	p.expect(t, "@kim")
 }
 
 func TestInboxAndFiles(t *testing.T) {
