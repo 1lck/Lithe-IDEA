@@ -330,6 +330,49 @@ func TestDrawTransitionFromEnabledToDisabledBlocksEditsAndUpdatesValue(t *testin
 	if ev := d.sent(); ev["event"] != "click" || ev["node"] != "other" {
 		t.Fatalf("sibling button after disabled select lock sent %v, want click on other", ev)
 	}
+	d.repaint()
+
+	// Keep the backend value unchanged across enabled (unsubmitted draft) -> disabled -> enabled:
+	// the draft must survive the lock and still emit change when re-focused and submitted with Enter.
+	clickCenter(t, d, hitByRoleAndLabel(t, d, gfx.RoleTextField, "Query"))
+	if err := d.driver.Type("-draft"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	assertNoPendingEvents(t, d, "unsubmitted draft before disable")
+
+	b.answer = func(map[string]any) (json.RawMessage, bool, error) {
+		return viewJSON(false, "locked-again", "b", "all"), true, nil
+	}
+	s.Refresh()
+	d.repaint()
+	b.answered(s)
+	d.repaint()
+	if got := hitByRoleAndLabel(t, d, gfx.RoleTextField, "Query"); !got.Disabled || got.Value != "locked-again-draft" {
+		t.Fatalf("disabled textField with unchanged backend value = disabled:%v value:%q, want true/locked-again-draft", got.Disabled, got.Value)
+	}
+	assertNoPendingEvents(t, d, "disable with unchanged backend value")
+
+	b.answer = func(map[string]any) (json.RawMessage, bool, error) {
+		return viewJSON(true, "locked-again", "b", "all"), true, nil
+	}
+	s.Refresh()
+	d.repaint()
+	b.answered(s)
+	d.repaint()
+	clickCenter(t, d, hitByRoleAndLabel(t, d, gfx.RoleTextField, "Query"))
+	if err := d.driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if ev := d.sent(); ev["event"] != "change" || ev["node"] != "query" || ev["value"] != "locked-again-draft" {
+		t.Fatalf("re-enabled textField with unchanged value sent %v, want change query=locked-again-draft", ev)
+	}
+	d.repaint()
 }
 
 func TestDrawBoundSettingsControlsDisabledWhileNotEditable(t *testing.T) {
@@ -453,8 +496,9 @@ func TestDrawBoundSettingsControlsDisabledWhileNotEditable(t *testing.T) {
 	if ev := d.sent(); ev["event"] != "click" || ev["node"] != "other" {
 		t.Fatalf("expected only Other button click after locking, got %v", ev)
 	}
-	// Re-enable editing on a bound textField after it was locked with an unsubmitted edit.
-	// Confirm clicking Other immediately without editing further does not fire a bogus change.
+	// Re-enable editing on a bound textField after it was locked with an unsent edit.
+	// Focusing and blurring without editing further must still emit change for the unsent edit
+	// without firing Edited again.
 	setEditable(true)
 	d.repaint()
 	clickCenter(t, d, hitByRoleAndLabel(t, d, gfx.RoleTextField, "Host"))
@@ -462,8 +506,11 @@ func TestDrawBoundSettingsControlsDisabledWhileNotEditable(t *testing.T) {
 	if editedCount != prevEdited {
 		t.Fatalf("blurring unchanged re-enabled bound field triggered Edited: %d -> %d", prevEdited, editedCount)
 	}
+	if ev := d.sent(); ev["event"] != "change" || ev["node"] != "host" || ev["setting"] != "host" || ev["value"] != "localhost.local" {
+		t.Fatalf("blurring re-enabled bound field sent %v, want change host=localhost.local", ev)
+	}
 	if ev := d.sent(); ev["event"] != "click" || ev["node"] != "other" {
-		t.Fatalf("expected only Other button click after re-enable blur, got %v", ev)
+		t.Fatalf("button click after re-enable blur sent %v, want click on other", ev)
 	}
 	d.repaint()
 
