@@ -759,18 +759,20 @@ func TestCLIInstallRadioUsesNativeDisabledRadioBase(t *testing.T) {
 	}
 	clickHit(t, h.driver, managedHit)
 	paint(t, h.driver)
-	for _, key := range []gfx.Key{gfx.KeyDown, gfx.KeySpace} {
-		if err := h.driver.Key(key, 0); err != nil {
-			t.Fatal(err)
-		}
-		paint(t, h.driver)
-		if got := m.cli.install.target; got != core.CommandInstallManaged {
-			t.Fatalf("key %v changed install.target to %q, want %q", key, got, core.CommandInstallManaged)
-		}
+	if err := h.driver.Key(gfx.KeyTab, 0); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, h.driver)
+	if got := h.driver.Snapshot().Focused; got == defaultHit.ID {
+		t.Fatalf("Tab moved focus onto disabled radio %v", defaultHit.ID)
+	}
+	if got := m.cli.install.target; got != core.CommandInstallManaged {
+		t.Fatalf("Tab changed install.target to %q, want %q", got, core.CommandInstallManaged)
 	}
 
 	// Verify w.radio keeps the same native RadioBase identity across enabled->disabled,
-	// works when enabled, and neither mutates *value nor reports change on transition frames.
+	// works when enabled, and neither mutates *value nor reports change on click or Space
+	// transition frames.
 	value := "first"
 	disabled := false
 	changed := 0
@@ -805,12 +807,19 @@ func TestCLIInstallRadioUsesNativeDisabledRadioBase(t *testing.T) {
 		t.Fatalf("re-enabled Second option hit = %+v (ok=%v), want enabled focusable RoleRadio", secondEnabled, ok)
 	}
 
+	// Press while still enabled, then flip disabled before Release (without invalidating) so
+	// PointerUp delivers Surface.Clicked on the first frame where disabled is true.
+	cx, cy := secondEnabled.Bounds.X+secondEnabled.Bounds.Width/2, secondEnabled.Bounds.Y+secondEnabled.Bounds.Height/2
+	if err := driver.Press(cx, cy, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
 	disabled = true
-	w.inv.Invalidate()
-	clickHit(t, driver, secondEnabled)
+	if err := driver.Release(cx, cy, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
 	paint(t, driver)
 	if value != "first" || changed != 1 {
-		t.Fatalf("w.radio mutated state on enabled->disabled transition: value=%q changed=%d, want first/1", value, changed)
+		t.Fatalf("w.radio mutated state on enabled->disabled click transition: value=%q changed=%d, want first/1", value, changed)
 	}
 	secondDisabled, ok := roleHit(driver, "Second option", gfx.RoleRadio)
 	if !ok || !secondDisabled.Disabled || secondDisabled.Focusable {
@@ -819,11 +828,37 @@ func TestCLIInstallRadioUsesNativeDisabledRadioBase(t *testing.T) {
 	if secondDisabled.ID != secondEnabled.ID {
 		t.Fatalf("w.radio changed identity on enabled->disabled transition: enabled=%v disabled=%v", secondEnabled.ID, secondDisabled.ID)
 	}
+
+	// Re-enable, focus Second option, reset value without moving focus, then press Space
+	// without invalidating so Space also arrives on the enabled->disabled transition frame.
+	disabled = false
+	w.inv.Invalidate()
+	paint(t, driver)
+	secondEnabled, ok = roleHit(driver, "Second option", gfx.RoleRadio)
+	if !ok || secondEnabled.Disabled || !secondEnabled.Focusable {
+		t.Fatalf("re-enabled Second option hit = %+v (ok=%v), want enabled focusable RoleRadio", secondEnabled, ok)
+	}
+	clickHit(t, driver, secondEnabled)
+	paint(t, driver)
+	if value != "second" || changed != 2 {
+		t.Fatalf("clicking re-enabled Second option gave value=%q changed=%d, want second/2", value, changed)
+	}
+	value = "first"
+	w.inv.Invalidate()
+	paint(t, driver)
+	if got := driver.Snapshot().Focused; got != secondEnabled.ID {
+		t.Fatalf("focused ID = %v, want %v (Second option)", got, secondEnabled.ID)
+	}
+	disabled = true
 	if err := driver.Key(gfx.KeySpace, 0); err != nil {
 		t.Fatal(err)
 	}
 	paint(t, driver)
-	if value != "first" || changed != 1 {
-		t.Fatalf("pressing Space on disabled radio mutated state: value=%q changed=%d, want first/1", value, changed)
+	if value != "first" || changed != 2 {
+		t.Fatalf("w.radio mutated state on enabled->disabled Space transition: value=%q changed=%d, want first/2", value, changed)
+	}
+	secondDisabled, ok = roleHit(driver, "Second option", gfx.RoleRadio)
+	if !ok || !secondDisabled.Disabled || secondDisabled.Focusable {
+		t.Fatalf("disabled Second option hit after Space = %+v (ok=%v), want disabled non-focusable RoleRadio", secondDisabled, ok)
 	}
 }
