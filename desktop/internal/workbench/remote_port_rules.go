@@ -250,9 +250,14 @@ func (a *App) submitRemotePortRule(p *project, surface actionSurface) {
 // confirmRemotePortRule starts the rule the user confirmed. A host rule's target is confirmed with
 // its own question once Core reports that it is outside the host's loopback interface.
 func (a *App) confirmRemotePortRule(p *project, surface actionSurface) {
-	draft := p.remote.ports.rule
-	if draft == nil || draft.confirm == remotePortRuleNoConfirm {
-		// log-exempt: 非用户操作：没有等待确认的问题，按钮此时不显示。
+	r := p.remote
+	if r == nil || r.closed || r.session == "" {
+		// log-exempt: 非用户操作：没有会话或工作区已关闭，确认按钮此时不可用。
+		return
+	}
+	draft := r.ports.rule
+	if draft == nil || draft.starting || draft.confirm == remotePortRuleNoConfirm {
+		// log-exempt: 非用户操作：没有等待确认的问题或规则正在启动，按钮此时不显示或不可用。
 		return
 	}
 	a.performed("remote.ports.ruleConfirm", surface)
@@ -265,9 +270,14 @@ func (a *App) confirmRemotePortRule(p *project, surface actionSurface) {
 
 // declineRemotePortRule goes back from a question to the dialog's fields; nothing starts.
 func (a *App) declineRemotePortRule(p *project) {
-	draft := p.remote.ports.rule
-	if draft == nil || draft.confirm == remotePortRuleNoConfirm {
-		// log-exempt: 非用户操作：没有等待确认的问题，按钮此时不显示。
+	r := p.remote
+	if r == nil || r.closed {
+		// log-exempt: 非用户操作：工作区已关闭。
+		return
+	}
+	draft := r.ports.rule
+	if draft == nil || draft.starting || draft.confirm == remotePortRuleNoConfirm {
+		// log-exempt: 非用户操作：没有等待确认的问题或规则正在启动，按钮此时不显示或不可用。
 		return
 	}
 	a.operationRejected("remote_port_rule", remotePortRuleDeclined(draft.confirm))
@@ -291,8 +301,8 @@ func remotePortRuleDeclined(confirm remotePortRuleConfirm) string {
 func (a *App) startRemotePortRule(p *project) {
 	r := p.remote
 	draft := r.ports.rule
-	if r.closed || r.session == "" || draft == nil {
-		// log-exempt: 用户取消：会话已结束或对话框已关闭。
+	if r.closed || r.session == "" || draft == nil || draft.starting {
+		// log-exempt: 用户取消：会话已结束、对话框已关闭或规则已在启动。
 		return
 	}
 	draft.starting, draft.message = true, ""

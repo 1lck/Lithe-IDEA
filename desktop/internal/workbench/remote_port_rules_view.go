@@ -264,8 +264,9 @@ func (a *App) remotePortRuleDialog(p *project) {
 		title = i18n.Shared(language, "desktop.remote.ports.ruleConfirmReverseTitle")
 	}
 	unavailable := p.remote.session == "" || draft.starting
+	open := ports.ruleOpen
 	ui.Part("ports-rule")
-	closed := ui.Modal(&ports.ruleOpen, title, ui.ModalSpec{}, func() {
+	closed := ui.Modal(&open, title, ui.ModalSpec{NoClose: draft.starting}, func() {
 		if draft.confirm != remotePortRuleNoConfirm {
 			ui.Paragraph(a.remotePortRuleQuestion(p, draft), 6).Color(a.colors.Warning)
 			return
@@ -274,26 +275,40 @@ func (a *App) remotePortRuleDialog(p *project) {
 	}, func() {
 		if draft.confirm != remotePortRuleNoConfirm {
 			ui.Part("rule-back")
-			if ui.Button(i18n.Shared(language, "desktop.remote.ports.ruleBack")).Outline().Clicked() {
-				ui.After(func() { a.declineRemotePortRule(p) })
+			if ui.Button(i18n.Shared(language, "desktop.remote.ports.ruleBack")).Outline().Disabled(draft.starting).Clicked() {
+				ui.After(func() {
+					if a.project == p {
+						a.declineRemotePortRule(p)
+					}
+				})
 			}
 			ui.Part("rule-confirm")
 			if ui.Button(i18n.Shared(language, "desktop.remote.ports.ruleConfirm")).Primary().Disabled(unavailable).Clicked() {
-				ui.After(func() { a.confirmRemotePortRule(p, surfaceButton) })
+				ui.After(func() {
+					if a.project == p {
+						a.confirmRemotePortRule(p, surfaceButton)
+					}
+				})
 			}
 			return
 		}
 		ui.Part("rule-cancel")
-		if ui.Button(i18n.Shared(language, "desktop.remote.ports.ruleCancel")).Outline().Clicked() {
-			ports.ruleOpen = false
+		if ui.Button(i18n.Shared(language, "desktop.remote.ports.ruleCancel")).Outline().Disabled(draft.starting).Clicked() {
+			if !draft.starting {
+				open = false
+			}
 		}
 		empty := strings.TrimSpace(draft.target.Text()) == ""
 		ui.Part("rule-submit")
 		if ui.Button(i18n.Shared(language, "desktop.remote.ports.ruleSubmit")).Primary().Disabled(unavailable || empty).Clicked() {
-			ui.After(func() { a.submitRemotePortRule(p, surfaceButton) })
+			ui.After(func() {
+				if a.project == p {
+					a.submitRemotePortRule(p, surfaceButton)
+				}
+			})
 		}
 	})
-	if closed || !ports.ruleOpen {
+	if (closed || !open) && !draft.starting {
 		if draft.confirm != remotePortRuleNoConfirm {
 			a.operationRejected("remote_port_rule", remotePortRuleDeclined(draft.confirm))
 		}
@@ -319,7 +334,7 @@ func (a *App) remotePortRuleFields(p *project, draft *remotePortRuleDraft, unava
 	kindTitle := i18n.Shared(language, "desktop.remote.ports.ruleKind")
 	ui.Text(kindTitle).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 	ui.Part("rule-kind")
-	if ui.Select(&draft.kind, kinds, kindLabel).FillWidth().Label(kindTitle).Disabled(unavailable).Changed() {
+	if ui.Select(&draft.kind, kinds, kindLabel).FillWidth().Label(kindTitle).Disabled(unavailable).Changed() && !unavailable {
 		draft.message = ""
 		draft.target.SetText("")
 	}
@@ -341,10 +356,10 @@ func (a *App) remotePortRuleFields(p *project, draft *remotePortRuleDraft, unava
 	ui.Text(listenTitle).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 	ui.Part("rule-listen")
 	listened := ui.TextField(&draft.listen, listenTitle,
-		i18n.Shared(language, "desktop.remote.ports.ruleListenPlaceholder")).FillWidth().Submitted()
+		i18n.Shared(language, "desktop.remote.ports.ruleListenPlaceholder")).FillWidth().Disabled(unavailable).Submitted()
 	ui.Text(targetTitle).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 	ui.Part("rule-target")
-	targeted := ui.TextField(&draft.target, targetTitle, targetPlaceholder).FillWidth().Submitted()
+	targeted := ui.TextField(&draft.target, targetTitle, targetPlaceholder).FillWidth().Disabled(unavailable).Submitted()
 	if !reverse {
 		ui.Part("rule-all")
 		ui.Checkbox(&draft.allInterfaces, i18n.Shared(language, "desktop.remote.ports.ruleAllInterfaces")).Disabled(unavailable)
@@ -360,7 +375,11 @@ func (a *App) remotePortRuleFields(p *project, draft *remotePortRuleDraft, unava
 		ui.Paragraph(draft.message, 3).FontSize(12).Color(a.theme.Danger)
 	}
 	if (listened || targeted) && !unavailable {
-		ui.After(func() { a.submitRemotePortRule(p, surfaceShortcut) })
+		ui.After(func() {
+			if a.project == p {
+				a.submitRemotePortRule(p, surfaceShortcut)
+			}
+		})
 	}
 }
 
