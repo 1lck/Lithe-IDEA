@@ -4,7 +4,9 @@
 # cgo at it; a plain go build or go test does not link.
 #
 #   make build                  dev-tagged development build; the Dock icon shows Dev
-#   make run | dev              dev-tagged development build, then start (Dock badge: Dev)
+#   make run | dev              dev-tagged build with every registered module packaged and
+#     injected, then start (Dock badge: Dev); plugin=<name> injects one, NO_PLUGINS=1 none
+#   make build-plugin           the same injected build without starting it
 #   make sandbox version=0.8.33 run a local package with its own user data (default: viva.toml)
 #     scenario=new-user|marketplace runs a scripted check instead; net=offline|slow|timeout|flaky
 #     starts on that network; every start is a new user's unless keep=1; trust=1 starts new-user with the
@@ -48,10 +50,12 @@ VERSION := $(shell sed -n 's/^version = "\([0-9.]*\)"$$/\1/p' viva.toml)
 PACKAGE_FLAGS = --arch $(ARCH) $(if $(FORMAT),--format $(FORMAT)) $(if $(NO_SIGN),--no-sign)
 
 .DEFAULT_GOAL := help
-.PHONY: help core build run dev sandbox sandbox-net test vet fmt fmt-check check version package release clean
+.PHONY: help core build build-plugin run run-plugin plugin dev sandbox sandbox-net test vet fmt fmt-check check version package release clean
 
 help:
-	@echo "make run | dev     dev-tagged development build and start (Dock badge: Dev)"
+	@echo "make run | dev     dev-tagged build with auto-packaged registered plugins, then start (NO_PLUGINS=1 to skip plugins)"
+	@echo "make run plugin    same as make run; use plugin=<name> to inject a single registered module (e.g. make run plugin=github)"
+	@echo "make build-plugin  package registered modules and build Dev binary with injected sidecars (without launching)"
 	@echo "make sandbox       package and start an isolated preview (version=0.8.33 or VERSION=..., default: viva.toml)"
 	@echo "                   scenario=new-user|marketplace, net=normal|offline|slow|timeout|flaky, keep=1, trust=1, open=PATH"
 	@echo "make sandbox-net   show or switch the running sandbox's network (mode=offline ...)"
@@ -88,8 +92,23 @@ sandbox-net: export LITHE_SANDBOX_NET := $(value mode)
 sandbox-net:
 	node $(SCRIPTS)/sandbox.mjs net
 
-run: build
-	$(BIN)
+PLUGIN_FILTER := $(or $(value plugin),$(value PLUGIN))
+
+run:
+	@if [ -n "$(NO_PLUGINS)" ]; then \
+		$(MAKE) build && $(BIN); \
+	else \
+		$(SCRIPTS)/run-with-plugins.sh $(if $(filter-out plugin all 1 true yes,$(PLUGIN_FILTER)),--plugin "$(PLUGIN_FILTER)"); \
+	fi
+
+plugin:
+	@:
+
+run-plugin:
+	$(SCRIPTS)/run-with-plugins.sh $(if $(filter-out plugin all 1 true yes,$(PLUGIN_FILTER)),--plugin "$(PLUGIN_FILTER)")
+
+build-plugin:
+	$(SCRIPTS)/run-with-plugins.sh --build-only $(if $(filter-out plugin all 1 true yes,$(PLUGIN_FILTER)),--plugin "$(PLUGIN_FILTER)")
 
 # dev is another name for run. Depending on run instead of repeating its recipe starts the client
 # once when make run dev names both; the no-op recipe keeps make from reporting nothing to be done.
