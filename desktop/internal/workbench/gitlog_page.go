@@ -141,6 +141,7 @@ type logView struct {
 	// commits is the commit list; slotRow is the row each draw slot paints and painters the
 	// callbacks that paint them.
 	commits    ui.ListState
+	prefetch   logScrollSample
 	slotRow    [logRowSlots]int
 	painters   [logRowSlots]func(*ui.DrawContext)
 	graphHover logGraphHover
@@ -216,6 +217,7 @@ func (v *logView) reset() {
 	v.upstream, v.upstreamFor = nil, logSliceKey[core.GitReference]{}
 	v.releaseRefRows()
 	v.commits = ui.ListState{Label: v.commits.Label}
+	v.prefetch = logScrollSample{}
 	v.chosen.Clear()
 	v.keys = nil
 	v.files = ui.ListState{}

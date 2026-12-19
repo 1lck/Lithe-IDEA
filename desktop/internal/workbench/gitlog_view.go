@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -911,11 +912,51 @@ func (a *App) drawLogChip(i int, label, value string, open bool) ui.Box {
 	return chip
 }
 
+const (
+	logScrollLookahead = 180 * time.Millisecond
+	logScrollMaxGap    = 50 * time.Millisecond
+	logScrollMaxMargin = 1440
+)
+
+// logScrollSample belongs to one published list. Only actual downward motion
+// earns extra lead; a repaint at the same offset must not request another page.
+type logScrollSample struct {
+	rows   logSliceKey[core.GraphRow]
+	at     time.Time
+	offset float32
+	lead   float32
+}
+
+func (s *logScrollSample) margin(now time.Time, offset float32) float32 {
+	dt, dy := now.Sub(s.at), offset-s.offset
+	if dy == 0 && dt >= 0 && dt < logScrollMaxGap {
+		// Multiple Viva passes can observe the same position within one tick.
+		// Don't shorten the interval used to measure the next movement.
+		return logLoadMoreMargin
+	}
+	s.at, s.offset = now, offset
+	if dy <= 0 || dt <= 0 || dt >= logScrollMaxGap {
+		s.lead = 0
+		return logLoadMoreMargin
+	}
+	// Use the slower of two consecutive movements so a jump or a single
+	// unusually short frame cannot open the fast window. At 7200 px/s this
+	// leaves about 1300 px for the history read and graph projection.
+	previous := s.lead
+	s.lead = min(logScrollMaxMargin, dy*float32(logScrollLookahead)/float32(dt))
+	return max(logLoadMoreMargin, min(previous, s.lead))
+}
+
 // drawLogList declares the commit list, or what stands in for it. Only the rows in view are
 // declared, so a long history costs what fits; the row after the last stands for the next
 // page while there is one.
 func (a *App) drawLogList(p *project) {
 	l, v, g := &p.log, &a.logView, a.text.Git
+	// A new projection (including a page append) or explicit navigation is
+	// not a continuation of the user's scroll, even at the same list length.
+	if rows := logSliceOf(l.graph.Rows); v.prefetch.rows != rows || l.reveal != logRevealNone {
+		v.prefetch = logScrollSample{rows: rows}
+	}
 	switch {
 	case p.git.safeMode:
 		a.safeModePanel(p, i18n.Shared(a.language(), "desktop.trust.gitSafeMode"))
@@ -1018,9 +1059,18 @@ func (a *App) drawLogList(p *project) {
 			a.selectCommit(p, rows[i].CommitHash)
 		}
 	}
+	s := area.ScrollState()
+	if !l.hasMore || s.Viewport <= 0 {
+		v.prefetch = logScrollSample{}
+		return
+	}
+	margin := float32(logLoadMoreMargin)
+	if a.now != nil {
+		margin = v.prefetch.margin(a.now(), s.Offset)
+	}
 	// ScrollState.Content still describes the previous layout when a page arrives.
 	// Use the current list's end so the old footer cannot trigger another read.
-	if s := area.ScrollState(); l.hasMore && s.Viewport > 0 && s.Offset+s.Viewport >= v.commits.RowOffset(total)-logLoadMoreMargin {
+	if s.Offset+s.Viewport >= v.commits.RowOffset(total)-margin {
 		// Viva repaints after delivering the click. Let the footer's click handler
 		// start a page with its user operation before automatic paging runs again.
 		if _, clicking := ui.Canvas().ClickTarget(); !clicking {
