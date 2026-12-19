@@ -274,13 +274,20 @@ func (w *window) gitIdentityCard(language i18n.Language) {
 			w.settingsRow(scopeTitle, scopeHelp, func() {
 				ui.Part("scopeControls")
 				ui.Row().Items(ui.Center).Gap(8).Children(func() {
-					ui.Part("scope")
-					if ui.Select(&selectedScope, scopeChoices, scopeLabel).Width(selectWidth).Label(scopeTitle).Disabled(d.busy).Changed() {
-						next := selectedScope
-						ui.After(func() { w.startGitIdentityInspect(next) })
+					if d.busy {
+						// Split identity while busy so any open scope popup closes immediately.
+						shown := selectedScope
+						ui.Part("scope-disabled")
+						ui.Select(&shown, scopeChoices, scopeLabel).Width(selectWidth).Label(scopeTitle).Disabled(true)
+					} else {
+						ui.Part("scope")
+						if ui.Select(&selectedScope, scopeChoices, scopeLabel).Width(selectWidth).Label(scopeTitle).Changed() {
+							next := selectedScope
+							ui.After(func() { w.startGitIdentityInspect(next) })
+						}
 					}
 					ui.Part("reload")
-					if ui.Button(i18n.Shared(language, "desktop.git.settings.identityReload")).Outline().Disabled(d.busy).Clicked() {
+					if ui.Button(i18n.Shared(language, "desktop.git.settings.identityReload")).Outline().Disabled(d.busy).Clicked() && !d.busy {
 						scope := d.scope
 						ui.After(func() { w.startGitIdentityInspect(scope) })
 					}
@@ -342,7 +349,7 @@ func (w *window) gitIdentityFieldRow(
 			ui.Part("input")
 			ui.TextField(field, label, label).FillWidth().Grow(1).Disabled(d.busy || d.untrusted)
 			ui.Part("save")
-			if ui.Button(i18n.Shared(language, "desktop.git.settings.identitySave")).Primary().Disabled(!canSave).Clicked() {
+			if ui.Button(i18n.Shared(language, "desktop.git.settings.identitySave")).Primary().Disabled(!canSave).Clicked() && canSave {
 				val := trimmed
 				var expected *string
 				if configured != nil {
@@ -353,7 +360,7 @@ func (w *window) gitIdentityFieldRow(
 			}
 			if configured != nil {
 				ui.Part("reset")
-				if ui.Button(i18n.Shared(language, "desktop.git.settings.identityReset")).Outline().Disabled(!canReset).Clicked() {
+				if ui.Button(i18n.Shared(language, "desktop.git.settings.identityReset")).Outline().Disabled(!canReset).Clicked() && canReset {
 					v := *configured
 					ui.After(func() { w.startGitIdentityWrite(key, nil, &v) })
 				}

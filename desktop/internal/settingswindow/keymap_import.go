@@ -36,6 +36,7 @@ type keymapImportResult struct {
 // race with mutable window fields. Results are published only on the window thread.
 type keymapImportState struct {
 	open, busy, ready bool
+	gen               int
 	format            string
 	name              ui.Field
 	request           *keymapImportWork
@@ -118,6 +119,9 @@ func runKeymapImport(ctx context.Context, work *keymapImportWork) (keymapImportR
 
 func (w *window) startKeymapImport(work *keymapImportWork) {
 	s := &w.keyImport
+	if s.busy || w.sess.finished.Load() {
+		return
+	}
 	if s.effect == nil {
 		s.effect = ui.NewEffectKeyed[keymapImportResult, *keymapImportWork](runKeymapImport)
 	}
@@ -189,6 +193,7 @@ func (w *window) keymapImportInputs() (core.KeymapSchemes, shortcuts.Overrides) 
 
 func (w *window) closeKeymapImport() {
 	s := &w.keyImport
+	s.gen++
 	s.open, s.ready, s.busy = false, false, false
 	s.request = nil
 	s.result = keymapImportResult{}

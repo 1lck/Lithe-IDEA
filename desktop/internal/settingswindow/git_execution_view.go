@@ -178,17 +178,27 @@ func (w *window) gitExecutionCard(language i18n.Language) {
 				choices = []core.GitIdentityScope{core.GitIdentityGlobal}
 			}
 			w.settingsRow(i18n.Shared(language, "desktop.git.settings.identityScope"), i18n.Shared(language, "desktop.git.execution.scopeHelp"), func() {
+				scopeTitle := i18n.Shared(language, "desktop.git.settings.identityScope")
+				scopeLabelOf := func(s core.GitIdentityScope) string {
+					return gitExecutionScopeLabel(language, s)
+				}
 				ui.Part("scopeControls")
 				ui.Row().Items(ui.Center).Gap(8).Children(func() {
-					ui.Part("scope")
-					if ui.Select(&scope, choices, func(s core.GitIdentityScope) string {
-						return gitExecutionScopeLabel(language, s)
-					}).Width(selectWidth).Label(i18n.Shared(language, "desktop.git.settings.identityScope")).Disabled(d.busy).Changed() {
-						ui.After(func() { w.startGitExecutionInspect(scope) })
+					if d.busy {
+						shown := scope
+						ui.Part("scope-disabled")
+						ui.Select(&shown, choices, scopeLabelOf).Width(selectWidth).Label(scopeTitle).Disabled(true)
+					} else {
+						ui.Part("scope")
+						if ui.Select(&scope, choices, scopeLabelOf).Width(selectWidth).Label(scopeTitle).Changed() {
+							next := scope
+							ui.After(func() { w.startGitExecutionInspect(next) })
+						}
 					}
 					ui.Part("reload")
-					if ui.Button(i18n.Shared(language, "desktop.git.settings.identityReload")).Outline().Disabled(d.busy).Clicked() {
-						ui.After(func() { w.startGitExecutionInspect(scope) })
+					if ui.Button(i18n.Shared(language, "desktop.git.settings.identityReload")).Outline().Disabled(d.busy).Clicked() && !d.busy {
+						current := scope
+						ui.After(func() { w.startGitExecutionInspect(current) })
 					}
 				})
 			})
@@ -246,8 +256,7 @@ func (w *window) gitExecutionFieldRow(language i18n.Language, field core.GitExec
 		})
 		ui.Part("edit")
 		ui.Row().Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).Gap(8).Children(func() {
-			ui.Part("value")
-			if ui.Select(&selected, choices, func(value string) string {
+			valueLabelOf := func(value string) string {
 				if value == gitExecutionUnset {
 					if len(field.ConfiguredValues) != 0 {
 						return i18n.Shared(language, "desktop.git.execution.removeOverride")
@@ -261,11 +270,21 @@ func (w *window) gitExecutionFieldRow(language i18n.Language, field core.GitExec
 					return i18n.SharedFormat(language, "desktop.git.execution.followGitValue", map[string]string{"value": effective})
 				}
 				return gitExecutionValueLabel(language, field.Key, value)
-			}).FillWidth().Grow(1).Shrink(1).MinWidth(0).Label(label).Disabled(d.busy || d.untrusted).Changed() {
-				d.values[field.Key] = selected
 			}
+			disabled := d.busy || d.untrusted
+			if disabled {
+				shown := selected
+				ui.Part("value-disabled")
+				ui.Select(&shown, choices, valueLabelOf).FillWidth().Grow(1).Shrink(1).MinWidth(0).Label(label).Disabled(true)
+			} else {
+				ui.Part("value")
+				if ui.Select(&selected, choices, valueLabelOf).FillWidth().Grow(1).Shrink(1).MinWidth(0).Label(label).Changed() {
+					d.values[field.Key] = selected
+				}
+			}
+			canSave := canWrite && selected != d.baseline[field.Key]
 			ui.Part("save")
-			if ui.Button(i18n.Shared(language, "desktop.git.settings.identitySave")).Primary().Disabled(!canWrite || selected == d.baseline[field.Key]).Clicked() {
+			if ui.Button(i18n.Shared(language, "desktop.git.settings.identitySave")).Primary().Disabled(!canSave).Clicked() && canSave {
 				var value *string
 				if selected != gitExecutionUnset {
 					v := selected
@@ -273,8 +292,9 @@ func (w *window) gitExecutionFieldRow(language i18n.Language, field core.GitExec
 				}
 				ui.After(func() { w.startGitExecutionWrite(field, value) })
 			}
+			canReset := canWrite && len(field.ConfiguredValues) != 0
 			ui.Part("reset")
-			if ui.Button(i18n.Shared(language, "desktop.git.settings.identityReset")).Outline().Disabled(!canWrite || len(field.ConfiguredValues) == 0).Clicked() {
+			if ui.Button(i18n.Shared(language, "desktop.git.settings.identityReset")).Outline().Disabled(!canReset).Clicked() && canReset {
 				ui.After(func() { w.startGitExecutionWrite(field, nil) })
 			}
 		})
