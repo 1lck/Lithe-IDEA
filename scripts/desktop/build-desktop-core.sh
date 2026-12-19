@@ -520,7 +520,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Installed plugin runtime facts, build options and registry identities (#2924, Core PR #366).
 # Core main #372: built-in cross-platform IDEA and VS Code keymap presets (#3205).
 # Core main #374: workbench.preferences.resolve supplies Git Log, terminal and Agent settings (#2885).
-PINNED_CORE_REVISION="a029d8c87d6ff3072106994b886fa8993a2aed8a"
+# Core main #375: native plugin views, install approvals and maxPending.
+PINNED_CORE_REVISION="58a129322659b7a0d208f04b56b8f93a987af26f"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
