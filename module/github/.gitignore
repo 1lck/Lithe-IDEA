@@ -1,0 +1,6 @@
+/.toolchain/
+/.zig-cache/
+/zig-out/
+/dist/
+/.artifacts/
+.DS_Store

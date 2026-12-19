@@ -1,0 +1,8 @@
+# Read-only inputs. Host and Core are Git objects, never the mutable checkout.
+host_rev=9c72f22bc7f843046a8f0625bed83a78dae363bc
+core_rev=86724efaf72ce5a9cc4511df97b7799555219ac5
+native_sha=6a1a34f377d2222fb142ca30e82245e1dff6afdbe727c623da48effb5e086000
+viva_sha=0653e29ab69e44995e5d16f25f0e8ec99ece81cb6cc9f0b58f8c11e8402e7459
+# https://ziglang.org/download/0.15.2/zig-aarch64-macos-0.15.2.tar.xz
+# archive sha256 3cc2bab367e185cdfb27501c4b30b1b0653c28d9f73df8dc91488e66ece5fa6b
+zig_sha=c65cd34917923f575448cc0603dd7c2326da0af0e5c323043d090662dcdf351c

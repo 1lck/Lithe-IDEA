@@ -18,8 +18,9 @@ import (
 func TestBundlePluginsStage(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	root := t.TempDir()
-	manifest := filepath.Join(root, "official-distribution", "official-plugins.json")
+	t.Setenv("LITHE_OFFICIAL_PLUGIN_ROOT", "")
+	root := filepath.Join(t.TempDir(), "module")
+	manifest := filepath.Join(root, "official-plugins.json")
 	pkg := filepath.Join(root, "example", "dist", "package")
 	for _, dir := range []string{filepath.Dir(manifest), pkg} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -76,5 +77,27 @@ func TestBundlePluginsStage(t *testing.T) {
 		if err := stage(ctx, manifest, "darwin-arm64", filepath.Join(t.TempDir(), "bad")); err == nil {
 			t.Fatalf("staged invalid entry: %s", invalid)
 		}
+	}
+	write(selected)
+	inputs := t.TempDir()
+	t.Setenv("LITHE_OFFICIAL_PLUGIN_ROOT", inputs)
+	if err := stage(ctx, manifest, "darwin-arm64", filepath.Join(root, "missing")); err == nil {
+		t.Fatal("fell back to local package despite explicit artifact root")
+	}
+	if err := os.Rename(filepath.Join(root, "example"), filepath.Join(inputs, "example")); err != nil {
+		t.Fatal(err)
+	}
+	if err := stage(ctx, manifest, "darwin-arm64", filepath.Join(root, "separate")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(inputs, "example", "dist", "package", "lithe-plugin-signature.json")); err != nil {
+		t.Fatal(err)
+	}
+	unsigned := filepath.Join(root, "unsigned")
+	if err := stage(ctx, manifest, "darwin-arm64", unsigned); err == nil {
+		t.Fatal("accepted unsigned package with trusted key configured")
+	}
+	if _, err := os.Stat(filepath.Join(unsigned, "index.json")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected unsigned index: %v", err)
 	}
 }

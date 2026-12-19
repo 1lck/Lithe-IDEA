@@ -284,10 +284,15 @@ remove_generated() {
 }
 trap 'remove_generated; if [[ -n "$SANDBOX_VERSION" ]]; then rm -rf -- "$DESKTOP"; fi' EXIT
 remove_generated
-# Only the packager reads the independent checkout. No runtime filesystem or
-# environment override can introduce a new preapproved package.
-CATALOG="${LITHE_OFFICIAL_PLUGINS:-$ROOT_DIR/Plugins/official-distribution/official-plugins.json}"
-if [[ -n "${LITHE_OFFICIAL_PLUGINS:-}" || -f "$CATALOG" ]]; then
+# Only the packager reads the module catalog and signed build inputs.
+CATALOG="${LITHE_OFFICIAL_PLUGINS:-$ROOT_DIR/module/official-plugins.json}"
+# A source checkout contains the catalog, not signed distribution artifacts.
+if [[ -n "${LITHE_OFFICIAL_PLUGINS:-}${LITHE_OFFICIAL_PLUGIN_ROOT:-}" ]]; then
+    # Resolve caller-relative inputs before desktop-go.sh switches to desktop/.
+    if [[ -n "${LITHE_OFFICIAL_PLUGIN_ROOT:-}" ]]; then
+        LITHE_OFFICIAL_PLUGIN_ROOT="$(cd "$LITHE_OFFICIAL_PLUGIN_ROOT" && pwd -P)"
+        export LITHE_OFFICIAL_PLUGIN_ROOT
+    fi
     if [[ -e "$PLUGIN_INPUTS" || -L "$PLUGIN_INPUTS" ]]; then
         echo "Refusing to replace existing distribution inputs: $PLUGIN_INPUTS" >&2
         exit 1

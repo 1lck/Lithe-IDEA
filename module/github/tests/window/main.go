@@ -1,0 +1,217 @@
+// The macOS smoke test uses the pinned native loader and the built Core, not
+// a web view or a headless driver. Only the upstream gh command is a fixture.
+package main
+
+/*
+#include <stdlib.h>
+#include "lithe_core.h"
+*/
+import "C"
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sync/atomic"
+	"time"
+	"unsafe"
+
+	panel "dev.lithe.github/tests"
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/capi"
+	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
+)
+
+func init() { runtime.LockOSThread() }
+
+type object = map[string]any
+
+func core(command string, payload object, out any) error {
+	data, err := json.Marshal(object{"command": command, "payload": payload})
+	if err != nil {
+		return err
+	}
+	input := C.CString(string(data))
+	defer C.free(unsafe.Pointer(input))
+	output := C.lithe_core_execute_json(input)
+	if output == nil {
+		return errors.New("no Core response")
+	}
+	defer C.lithe_core_free_string(output)
+	var reply struct {
+		OK    bool
+		Data  json.RawMessage
+		Error struct{ Code string }
+	}
+	if err := json.Unmarshal([]byte(C.GoString(output)), &reply); err != nil {
+		return err
+	}
+	if !reply.OK {
+		return fmt.Errorf("%s: %s", command, reply.Error.Code)
+	}
+	if out != nil {
+		return json.Unmarshal(reply.Data, out)
+	}
+	return nil
+}
+
+type backend struct{ SessionID string }
+
+func (b backend) wait(ctx context.Context, phase string) (json.RawMessage, error) {
+	for ctx.Err() == nil {
+		var batch struct {
+			Events []struct {
+				SessionID, State, OperationID, Method, Type string
+				Result                                      struct{ Value json.RawMessage }
+			}
+		}
+		if err := core("lsp.waitEvents", object{"sessionId": b.SessionID, "timeoutMilliseconds": 100}, &batch); err != nil {
+			return nil, err
+		}
+		for _, e := range batch.Events {
+			if e.SessionID != b.SessionID {
+				continue
+			}
+			if e.State == phase {
+				return nil, nil
+			}
+			if e.State == "stopped" || e.State == "failed" {
+				return nil, errors.New("unexpected backend termination")
+			}
+			if phase == "list" && e.OperationID == "smoke.list" && e.Type == "requestCompleted" && e.Method == "lithe/function/invoke" {
+				var page struct{ Items []struct{ Title string } }
+				if json.Unmarshal(e.Result.Value, &page) != nil || len(page.Items) != 1 || page.Items[0].Title != "Native round trip" {
+					return nil, errors.New("unexpected GitHub list result")
+				}
+				return e.Result.Value, nil
+			}
+		}
+	}
+	return nil, ctx.Err()
+}
+
+func (b backend) stop() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	session := object{"sessionId": b.SessionID}
+	err := core("lsp.stopServer", session, nil)
+	_, stopped := b.wait(ctx, "stopped")
+	return errors.Join(err, stopped, core("lsp.destroyServer", session, nil))
+}
+
+func smoke(root, fixture string) (err error) {
+	data, err := os.ReadFile(filepath.Join(root, "plugin.json"))
+	if err != nil {
+		return err
+	}
+	var manifest struct {
+		ID      string
+		Backend struct{ Launch struct{ Path string } }
+		UI      struct {
+			ToolWindows []struct {
+				ID         string
+				NativeView struct {
+					Library, SHA256 string
+					MaxPending      uint32
+				}
+			}
+		}
+	}
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return err
+	}
+	var b backend
+	uri := url.URL{Scheme: "file", Path: fixture}
+	if err := core("lsp.startServer", object{
+		"pluginId": manifest.ID, "providerId": manifest.ID, "role": "backend", "functionRelayEnabled": false,
+		"rootUri": uri.String(), "workingDirectory": fixture, "environment": object{"PATH": fixture, "HOME": fixture},
+		"executablePath": filepath.Join(root, manifest.Backend.Launch.Path), "locale": "zh-CN",
+	}, &b); err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, b.stop()) }()
+	ready, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := b.wait(ready, "ready"); err != nil {
+		return err
+	}
+	w := manifest.UI.ToolWindows[0]
+	wake := new(app.Invalidator)
+	var completed atomic.Bool
+	var frames int
+	var viewErr error
+	worker := make(chan error, 1)
+	o := panel.Options{Package: root, PluginID: manifest.ID, Locale: "zh-CN", Library: w.NativeView.Library,
+		SHA256: w.NativeView.SHA256, MaxPending: w.NativeView.MaxPending, Surface: "toolWindow:" + w.ID}
+	o.Invoke = func(ctx context.Context, name string, args json.RawMessage) (result json.RawMessage, err error) {
+		defer func() { worker <- err }()
+		var params object
+		if name != "github.list" || json.Unmarshal(args, &params) != nil || params["kind"] != "pulls" || params["repo"] != "" {
+			return nil, errors.New("unexpected initial query")
+		}
+		// No editor workspace in this isolated window. Supply a fixed repository
+		// instead of granting a host service or inspecting the user's project.
+		params["repo"] = "demo/repo"
+		if err := core("lsp.functionRequest", object{
+			"sessionId": b.SessionID, "operationId": "smoke.list", "nativeView": true,
+			"function": object{"pluginID": manifest.ID, "functionID": name}, "params": params,
+		}, nil); err != nil {
+			return nil, err
+		}
+		result, err = b.wait(ctx, "list")
+		if ctx.Err() != nil {
+			err = errors.Join(err, core("lsp.cancelOperation", object{"sessionId": b.SessionID, "operationId": "smoke.list"}, nil))
+		}
+		return result, err
+	}
+	// Wake runs after the bridge has queued the reply. The initial draw has
+	// no redraw request; only a subsequent frame can consume the completion.
+	o.Wake = func() {
+		completed.Store(true)
+		wake.Invalidate()
+	}
+	s, err := panel.Open(context.Background(), o)
+	if err != nil {
+		return err
+	}
+	var delivered bool
+	err = app.RunApplication(func(a *app.Application) error {
+		_, err := desktop.OpenWindow(a, app.Config{Title: "GitHub · Native smoke", Width: 380, Height: 480, Invalidator: wake}, ui.PageConfig{View: func() {
+			ready := completed.Load()
+			ui.Column().Fill().Children(func() { viewErr = errors.Join(viewErr, s.View()) })
+			frames++
+			if ready || viewErr != nil {
+				delivered = ready
+				a.Delivery().Post(a.Quit)
+			}
+		}})
+		return err
+	})
+	err = errors.Join(err, viewErr, s.Close(), capi.LastError())
+	if frames != 0 {
+		select {
+		case callErr := <-worker:
+			err = errors.Join(err, callErr)
+		case <-time.After(5 * time.Second):
+			err = errors.Join(err, errors.New("native callback missing"))
+		}
+	}
+	if !delivered || frames < 2 {
+		err = errors.Join(err, errors.New("no result frame"))
+	}
+	return err
+}
+
+func main() {
+	if err := smoke(os.Args[1], os.Args[2]); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	fmt.Println("macOS: native window → v2 → Core nativeView → packaged Zig backend → fixture gh → result frame; clean shutdown")
+}

@@ -254,9 +254,9 @@ jobs:
           path: .artifacts/distribution
           persist-credentials: false
 
-      - name: Require the configured distribution catalog
+      - name: Use signed inputs with the in-tree module catalog
         if: vars.LITHE_DISTRIBUTION_REPOSITORY != ''
-        run: echo 'LITHE_OFFICIAL_PLUGINS=.artifacts/distribution/official-distribution/official-plugins.json' >> "$GITHUB_ENV"
+        run: echo 'LITHE_OFFICIAL_PLUGIN_ROOT=.artifacts/distribution' >> "$GITHUB_ENV"
 
       # package-desktop.sh checks the builds remote-server tested against the core this package
       # links and embeds them, instead of building the server again on this runner.

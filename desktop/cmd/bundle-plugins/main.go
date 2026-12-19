@@ -1,4 +1,4 @@
-// Command bundle-plugins turns a separate distribution checkout into build-only
+// Command bundle-plugins turns a catalog and signed packages into build-only
 // inputs. No checkout path or runtime-editable catalog ships with the client.
 package main
 
@@ -67,8 +67,11 @@ func stage(ctx context.Context, manifest, target, output string) (err error) {
 	if decoder.Decode(new(any)) != io.EOF || list.SchemaVersion != 1 || list.Plugins == nil {
 		return errors.New("invalid official distribution catalog")
 	}
-	// Paths in the independent distribution checkout are relative to its parent.
-	root, err := os.OpenRoot(filepath.Dir(filepath.Dir(manifest)))
+	artifactRoot := os.Getenv("LITHE_OFFICIAL_PLUGIN_ROOT")
+	if artifactRoot == "" {
+		artifactRoot = filepath.Dir(manifest)
+	}
+	root, err := os.OpenRoot(artifactRoot)
 	if err != nil {
 		return err
 	}
