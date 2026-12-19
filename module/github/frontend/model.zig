@@ -5,6 +5,8 @@ pub const Str = []const u8;
 pub const Kind = enum { pulls, issues, notifications, checks, files, inbox };
 pub const StateFilter = enum { open, closed, all };
 pub const KindFilter = enum { all, issues, pr };
+pub const ReviewFilter = enum { any, reviewRequested, reReviewRequested, waitingForAuthor, updatedSinceReview, reviewed, draft, unknown };
+pub const FilterField = enum { author, repo, label, assignee, reviewer };
 pub const View = enum { repository, inbox };
 pub const Item = struct {
     number: u64,
@@ -27,7 +29,8 @@ pub const Item = struct {
 pub const Page = struct { repo: Str, items: []const Item, hasNext: bool, viewer: Str = "" };
 pub const Repos = struct { registered: []const Str, selected: Str };
 pub const Comment = struct { author: Str, body: Str, created: Str };
-pub const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", comments: []const Comment = &.{}, moreComments: bool = false };
+pub const Thread = struct { id: i64, path: Str, line: i64, author: Str, body: Str, created: Str, replyTo: i64 = 0 };
+pub const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false };
 pub const Outcome = struct { ok: bool, number: u64 = 0, url: Str = "", message: Str = "" };
 pub const Phase = enum { idle, loading, ready, cancelled, failed, invalid, busy, malformed };
 pub const Action = enum { comment, approve, request_changes, merge, create, checkout };
@@ -246,6 +249,11 @@ pub const Model = struct {
     merged: ?Merged = null,
     selected: ?usize = null,
     detail: ?std.json.Parsed(Detail) = null,
+    // Later comment pages loaded on demand, kept beside the first detail page.
+    more_pages: [8]?std.json.Parsed(Detail) = @splat(null),
+    more_len: usize = 0,
+    more_failed: bool = false,
+    detail_page: u32 = 1,
     matches: [max_rows]usize = undefined,
     count: usize = 0,
     all_count: usize = 0,
@@ -254,6 +262,20 @@ pub const Model = struct {
     filter: [128]u8 = undefined,
     filter_len: usize = 0,
     filter_too_long: bool = false,
+    filter_open: bool = false,
+    filter_reset: bool = false,
+    f_author: [64]u8 = undefined,
+    f_author_len: usize = 0,
+    f_repo: [max_repo]u8 = undefined,
+    f_repo_len: usize = 0,
+    f_label: [64]u8 = undefined,
+    f_label_len: usize = 0,
+    f_assignee: [64]u8 = undefined,
+    f_assignee_len: usize = 0,
+    f_reviewer: [64]u8 = undefined,
+    f_reviewer_len: usize = 0,
+    review_filter: ReviewFilter = .any,
+    mine: bool = false,
     list_key: u32 = 100,
     seen: [max_entries]Seen = undefined,
     seen_len: usize = 0,
@@ -331,6 +353,42 @@ pub const Model = struct {
     fn clearDetail(m: *Model) void {
         if (m.detail) |value| value.deinit();
         m.detail = null;
+        for (&m.more_pages) |*slot| {
+            if (slot.*) |value| value.deinit();
+            slot.* = null;
+        }
+        m.more_len = 0;
+        m.more_failed = false;
+        m.detail_page = 1;
+    }
+    // The last loaded comment page decides whether GitHub has more comments.
+    pub fn lastPage(m: *const Model) ?Detail {
+        if (m.more_len != 0) {
+            if (m.more_pages[m.more_len - 1]) |value| return value.value;
+        }
+        if (m.detail) |value| return value.value;
+        return null;
+    }
+    pub fn loadMoreComments(m: *Model) void {
+        if (m.stopped or m.pending != null or m.detail == null or m.more_len >= m.more_pages.len) return;
+        const last = m.lastPage() orelse return;
+        if (!last.moreComments) return;
+        const target = m.item() orelse return;
+        m.detail_page += 1;
+        m.more_failed = false;
+        m.phase = .failed;
+        switch (m.send("github.detail", .{ .repo = m.detailRepo(), .kind = @tagName(m.detailKind()), .number = target.number, .pr = m.parent, .page = m.detail_page }) orelse return) {
+            c.LITHE_NATIVE_OK => {
+                m.pending = m.seq;
+                // Keep the loaded detail visible while the next page arrives.
+                m.phase = .ready;
+            },
+            else => {
+                m.detail_page -= 1;
+                m.more_failed = true;
+                m.phase = .ready;
+            },
+        }
     }
     fn clearList(m: *Model) void {
         m.clearDetail();
@@ -708,6 +766,82 @@ pub const Model = struct {
         @memcpy(m.filter[0..m.filter_len], query[0..m.filter_len]);
         m.project();
     }
+    fn filterBuf(m: *Model, field: FilterField) struct { buf: []u8, len: *usize } {
+        return switch (field) {
+            .author => .{ .buf = &m.f_author, .len = &m.f_author_len },
+            .repo => .{ .buf = &m.f_repo, .len = &m.f_repo_len },
+            .label => .{ .buf = &m.f_label, .len = &m.f_label_len },
+            .assignee => .{ .buf = &m.f_assignee, .len = &m.f_assignee_len },
+            .reviewer => .{ .buf = &m.f_reviewer, .len = &m.f_reviewer_len },
+        };
+    }
+    pub fn filterText(m: *const Model, field: FilterField) Str {
+        return switch (field) {
+            .author => m.f_author[0..m.f_author_len],
+            .repo => m.f_repo[0..m.f_repo_len],
+            .label => m.f_label[0..m.f_label_len],
+            .assignee => m.f_assignee[0..m.f_assignee_len],
+            .reviewer => m.f_reviewer[0..m.f_reviewer_len],
+        };
+    }
+    pub fn setFilterText(m: *Model, field: FilterField, text: Str) void {
+        const target = m.filterBuf(field);
+        const value = std.mem.trim(u8, text, " \t\r\n");
+        target.len.* = @min(value.len, target.buf.len);
+        @memcpy(target.buf[0..target.len.*], value[0..target.len.*]);
+        m.project();
+    }
+    pub fn setReviewFilter(m: *Model, value: ReviewFilter) void {
+        m.review_filter = value;
+        m.project();
+    }
+    pub fn setMine(m: *Model, value: bool) void {
+        m.mine = value;
+        m.project();
+    }
+    // Number of active filters, including the keyword and kind tab.
+    pub fn activeFilters(m: *const Model) usize {
+        var count: usize = 0;
+        if (m.f_author_len != 0) count += 1;
+        if (m.f_repo_len != 0) count += 1;
+        if (m.review_filter != .any) count += 1;
+        if (m.f_label_len != 0) count += 1;
+        if (m.f_assignee_len != 0) count += 1;
+        if (m.f_reviewer_len != 0) count += 1;
+        if (m.mine) count += 1;
+        if (m.filter_len != 0) count += 1;
+        if (m.kind_filter != .all) count += 1;
+        return count;
+    }
+    pub fn resetFilters(m: *Model) void {
+        m.filter_len = 0;
+        m.filter_too_long = false;
+        m.kind_filter = .all;
+        m.f_author_len = 0;
+        m.f_repo_len = 0;
+        m.f_label_len = 0;
+        m.f_assignee_len = 0;
+        m.f_reviewer_len = 0;
+        m.review_filter = .any;
+        m.mine = false;
+        m.filter_reset = true;
+        m.project();
+    }
+    fn repoMatches(name: Str, want: Str) bool {
+        if (std.ascii.eqlIgnoreCase(name, want)) return true;
+        if (std.mem.indexOfScalar(u8, name, '/')) |slash| return std.ascii.eqlIgnoreCase(name[slash + 1 ..], want);
+        return false;
+    }
+    fn matchesInbox(m: *const Model, it: Item, viewer: Str) bool {
+        if (m.f_author_len != 0 and !std.ascii.eqlIgnoreCase(it.author, m.filterText(.author))) return false;
+        if (m.review_filter != .any and !std.ascii.eqlIgnoreCase(it.reviewStatus, @tagName(m.review_filter))) return false;
+        if (m.f_repo_len != 0 and !repoMatches(it.repo, m.filterText(.repo))) return false;
+        if (m.f_label_len != 0 and !listHas(it.labels, m.filterText(.label))) return false;
+        if (m.f_assignee_len != 0 and !listHas(it.assignees, m.filterText(.assignee))) return false;
+        if (m.f_reviewer_len != 0 and !listHas(it.reviewers, m.filterText(.reviewer))) return false;
+        if (m.mine and !related(it, viewer)) return false;
+        return matchesQuery(it, viewer, m.filter[0..m.filter_len]);
+    }
     fn project(m: *Model) void {
         m.count = 0;
         m.all_count = 0;
@@ -716,9 +850,8 @@ pub const Model = struct {
         m.list_key = if (m.list_key == std.math.maxInt(u32)) 100 else m.list_key + 1;
         const page = m.pageOf() orelse return;
         if (m.filter_too_long) return;
-        const query = m.filter[0..m.filter_len];
         for (page.items, 0..) |it, i| {
-            if (!matchesQuery(it, page.viewer, query)) continue;
+            if (!matchesInbox(m, it, page.viewer)) continue;
             m.all_count += 1;
             if (it.pull) m.pr_count += 1 else m.issue_count += 1;
             if (m.kind_filter == .pr and !it.pull) continue;
@@ -805,6 +938,31 @@ pub const Model = struct {
             .checkout => {},
         }
     }
+    fn receiveMore(m: *Model, status: u32, result: [*c]const u8, len: u32) void {
+        m.phase = .ready;
+        if (status != c.LITHE_NATIVE_OK or result == null or len == 0 or len > max_reply) {
+            m.detail_page -= 1;
+            m.more_failed = true;
+            return;
+        }
+        const options = std.json.ParseOptions{ .allocate = .alloc_always };
+        const detail = std.json.parseFromSlice(Detail, alloc, result[0..len], options) catch {
+            m.detail_page -= 1;
+            m.more_failed = true;
+            return;
+        };
+        const d = detail.value;
+        var ok = short(d) and d.comments.len <= max_comments;
+        for (d.comments) |comment| ok = ok and comment.author.len <= 256 and comment.created.len <= 64;
+        if (!ok or m.more_len >= m.more_pages.len) {
+            detail.deinit();
+            m.detail_page -= 1;
+            m.more_failed = true;
+            return;
+        }
+        m.more_pages[m.more_len] = detail;
+        m.more_len += 1;
+    }
     fn receive(m: *Model, id: u64, status: u32, result: [*c]const u8, len: u32) void {
         if (m.stopped) return;
         if (m.acting == id) return m.receiveAct(status, result, len);
@@ -814,6 +972,7 @@ pub const Model = struct {
         }
         if (m.pending != id) return;
         m.pending = null;
+        if (m.selected != null and m.detail_page > 1) return m.receiveMore(status, result, len);
         m.phase = .failed;
         if (status != c.LITHE_NATIVE_OK) return;
         m.phase = .malformed;
@@ -822,8 +981,9 @@ pub const Model = struct {
         if (m.selected != null) {
             const detail = std.json.parseFromSlice(Detail, alloc, result[0..len], options) catch return;
             const d = detail.value;
-            var ok = short(d) and d.branch.len <= 600 and d.comments.len <= max_comments;
+            var ok = short(d) and d.branch.len <= 600 and d.comments.len <= max_comments and d.threads.len <= max_comments;
             for (d.comments) |comment| ok = ok and comment.author.len <= 256 and comment.created.len <= 64;
+            for (d.threads) |thread| ok = ok and thread.path.len <= 512 and thread.author.len <= 256 and thread.created.len <= 64;
             if (!ok) {
                 detail.deinit();
                 return;
@@ -869,7 +1029,7 @@ pub const Instance = struct {
     pressed: ?Action = null,
     merge_open: bool = false,
     merge_reset: bool = false,
-    merge_method: MergeMethod = .merge,
+    merge_method: MergeMethod = .squash,
     create_open: bool = false,
     create_reset: bool = false,
     add_open: bool = false,
