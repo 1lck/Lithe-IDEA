@@ -6,6 +6,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
@@ -43,14 +44,7 @@ func TestPluginInstallModalBlocksDismissWhileCommitting(t *testing.T) {
 	})
 
 	d.click(en("native.download"))
-	waitSettingsEffect(t, d, "install worker to start", func() bool {
-		select {
-		case <-started:
-			return true
-		default:
-			return false
-		}
-	})
+	waitSettingsSignal(t, d, "install worker to start", started)
 
 	review := plugintrust.Review{Permissions: []string{"example.read"}}
 	decision := make(chan bool, 1)
@@ -72,16 +66,11 @@ func TestPluginInstallModalBlocksDismissWhileCommitting(t *testing.T) {
 	}
 
 	d.click(en("desktop.marketplace.confirmInstall"))
+	if !waitSettingsValue(t, d, "install approval decision", decision) {
+		t.Fatal("install review was not approved")
+	}
 	waitSettingsEffect(t, d, "commit stage after approval", func() bool {
-		select {
-		case accepted := <-decision:
-			if !accepted {
-				return false
-			}
-			return d.text(en("desktop.marketplace.installTitle"))
-		default:
-			return d.text(en("desktop.marketplace.installTitle"))
-		}
+		return d.text(en("desktop.marketplace.installTitle"))
 	})
 
 	if d.has("Close dialog") {
@@ -138,14 +127,9 @@ func TestPluginUpdateAllModalBlocksDismissWhileCommitting(t *testing.T) {
 	})
 	d.click(en("desktop.marketplace.updateAllStart"))
 
-	waitSettingsEffect(t, d, "alpha update to start", func() bool {
-		select {
-		case got := <-f.started:
-			return got == "dev.lithe.test.alpha"
-		default:
-			return false
-		}
-	})
+	if got := waitSettingsValue(t, d, "alpha update to start", f.started); got != "dev.lithe.test.alpha" {
+		t.Fatalf("started plugin = %q, want %q", got, "dev.lithe.test.alpha")
+	}
 	f.mu.Lock()
 	alphaFeedback := f.feedback["dev.lithe.test.alpha"]
 	f.mu.Unlock()
@@ -161,13 +145,11 @@ func TestPluginUpdateAllModalBlocksDismissWhileCommitting(t *testing.T) {
 		<-alphaDone
 	})
 
+	if !waitSettingsValue(t, d, "alpha approval decision", alphaDecision) {
+		t.Fatal("alpha reused approval returned false")
+	}
 	waitSettingsEffect(t, d, "alpha committing view", func() bool {
-		select {
-		case <-alphaDecision:
-			return d.text(en("desktop.marketplace.installTitle"))
-		default:
-			return d.text(en("desktop.marketplace.installTitle"))
-		}
+		return d.text(en("desktop.marketplace.installTitle"))
 	})
 	if d.has("Close dialog") {
 		t.Fatal("Close dialog button shown while committing batch plugin update")
@@ -183,14 +165,9 @@ func TestPluginUpdateAllModalBlocksDismissWhileCommitting(t *testing.T) {
 
 	alphaFeedback.Finish(false)
 	w.inv.Invalidate()
-	waitSettingsEffect(t, d, "beta update to start", func() bool {
-		select {
-		case got := <-f.started:
-			return got == "dev.lithe.test.beta"
-		default:
-			return false
-		}
-	})
+	if got := waitSettingsValue(t, d, "beta update to start", f.started); got != "dev.lithe.test.beta" {
+		t.Fatalf("started plugin = %q, want %q", got, "dev.lithe.test.beta")
+	}
 	f.mu.Lock()
 	betaFeedback := f.feedback["dev.lithe.test.beta"]
 	f.mu.Unlock()
@@ -295,14 +272,10 @@ func TestPluginSettingsActionConfirmModalBlocksDismissWhileRunning(t *testing.T)
 	}
 
 	w.pluginSettings.save()
-	waitSettingsEffect(t, d, "save operation in flight", func() bool {
-		select {
-		case <-source.saveStarted:
-			return w.pluginSettings.running
-		default:
-			return false
-		}
-	})
+	waitSettingsSignal(t, d, "save operation in flight", source.saveStarted)
+	if !w.pluginSettings.running {
+		t.Fatal("plugin settings form did not enter running state while saving")
+	}
 	d.pump()
 
 	if d.has("Close dialog") {
@@ -394,14 +367,10 @@ func TestToolDownloadModalDisablesControlsWhileBusy(t *testing.T) {
 	d.pump()
 
 	w.toolchains.beginInspect(tool.ID, platformAbsolute("opt", "pending"))
-	waitSettingsEffect(t, d, "inspect to make toolchains busy", func() bool {
-		select {
-		case <-loader.inspectStarted:
-			return w.toolchains.busy()
-		default:
-			return false
-		}
-	})
+	waitSettingsSignal(t, d, "inspect to make toolchains busy", loader.inspectStarted)
+	if !w.toolchains.busy() {
+		t.Fatal("toolchains did not enter busy state while inspecting")
+	}
 	d.pump()
 
 	if w.toolchains.review.menu {
@@ -484,14 +453,10 @@ func TestToolchainAddRowAndSteppingPatternFieldDisableWhileBusy(t *testing.T) {
 		}
 
 		d.click(en("desktop.buildSettings.checkAndUse"))
-		waitSettingsEffect(t, d, "inspect to block in add row", func() bool {
-			select {
-			case <-loader.inspectStarted:
-				return w.toolchains.busy()
-			default:
-				return false
-			}
-		})
+		waitSettingsSignal(t, d, "inspect to block in add row", loader.inspectStarted)
+		if !w.toolchains.busy() {
+			t.Fatal("toolchains did not enter busy state while inspecting add row")
+		}
 		d.pump()
 
 		assertSettingsDisabledControlRejectsEdits(t, d, dirLabel, priorFocusID, func() string {
@@ -562,14 +527,10 @@ func TestToolchainAddRowAndSteppingPatternFieldDisableWhileBusy(t *testing.T) {
 		}
 
 		d.click(en("desktop.buildSettings.apply"))
-		waitSettingsEffect(t, d, "stepping save in flight", func() bool {
-			select {
-			case <-normStarted:
-				return w.stepping.saving
-			default:
-				return false
-			}
-		})
+		waitSettingsSignal(t, d, "stepping save in flight", normStarted)
+		if !w.stepping.saving {
+			t.Fatal("stepping settings did not enter saving state")
+		}
 		d.pump()
 
 		assertSettingsDisabledControlRejectsEdits(t, d, patternLabel, priorFocusID, func() string {
@@ -651,4 +612,72 @@ func TestUpdateChannelDialogDisablesRestoreCheckboxWhileBusy(t *testing.T) {
 	if d.w.updates.restore {
 		t.Fatal("restore checkbox did not toggle after updates became idle")
 	}
+}
+
+func TestWaitSettingsSignalWakesWithoutWindowInvalidation(t *testing.T) {
+	t.Run("signal", func(t *testing.T) {
+		firstRender := make(chan struct{})
+		var firstOnce sync.Once
+		var armed atomic.Bool
+		w := newWindow(NewController(Options{
+			Language: func() i18n.Language {
+				if armed.Load() {
+					firstOnce.Do(func() { close(firstRender) })
+				}
+				return i18n.English
+			},
+		}), Values{})
+		d := openWindow(t, w)
+
+		ch := make(chan struct{})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			<-firstRender
+			close(ch)
+		}()
+		t.Cleanup(func() {
+			firstOnce.Do(func() { close(firstRender) })
+			<-done
+		})
+		armed.Store(true)
+		waitSettingsSignal(t, d, "signal without window invalidation", ch)
+	})
+
+	t.Run("value", func(t *testing.T) {
+		firstRender := make(chan struct{})
+		var firstOnce sync.Once
+		var armed atomic.Bool
+		w := newWindow(NewController(Options{
+			Language: func() i18n.Language {
+				if armed.Load() {
+					firstOnce.Do(func() { close(firstRender) })
+				}
+				return i18n.English
+			},
+		}), Values{})
+		d := openWindow(t, w)
+
+		ch := make(chan string)
+		done := make(chan struct{})
+		stop := make(chan struct{})
+		var stopOnce sync.Once
+		go func() {
+			defer close(done)
+			<-firstRender
+			select {
+			case ch <- "ready":
+			case <-stop:
+			}
+		}()
+		t.Cleanup(func() {
+			stopOnce.Do(func() { close(stop) })
+			firstOnce.Do(func() { close(firstRender) })
+			<-done
+		})
+		armed.Store(true)
+		if got := waitSettingsValue(t, d, "value without window invalidation", ch); got != "ready" {
+			t.Fatalf("value = %q, want %q", got, "ready")
+		}
+	})
 }

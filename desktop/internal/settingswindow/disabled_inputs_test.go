@@ -115,6 +115,52 @@ func waitSettingsEffect(t testing.TB, d *windowDriver, what string, ready func()
 	d.pump()
 }
 
+// waitSettingsSignal waits for ch to receive or close while still pumping any window wakes.
+// Tests must use this instead of polling a channel inside waitSettingsEffect, because a goroutine
+// that closes ch without invalidating the window can otherwise miss the initial check and hang.
+func waitSettingsSignal(t testing.TB, d *windowDriver, what string, ch <-chan struct{}) {
+	t.Helper()
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	d.w.inv.Invalidate()
+	d.pump()
+	for {
+		select {
+		case <-ch:
+			d.w.inv.Invalidate()
+			d.pump()
+			return
+		case <-d.driver.Wakes():
+			d.pump()
+		case <-deadline.C:
+			t.Fatalf("timed out waiting for %s", what)
+		}
+	}
+}
+
+// waitSettingsValue waits for one value from ch while still pumping any window wakes.
+func waitSettingsValue[T any](t testing.TB, d *windowDriver, what string, ch <-chan T) T {
+	t.Helper()
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	d.w.inv.Invalidate()
+	d.pump()
+	for {
+		select {
+		case value := <-ch:
+			d.w.inv.Invalidate()
+			d.pump()
+			return value
+		case <-d.driver.Wakes():
+			d.pump()
+		case <-deadline.C:
+			var zero T
+			t.Fatalf("timed out waiting for %s", what)
+			return zero
+		}
+	}
+}
+
 type blockingSearchPreferencesSource struct {
 	blockSaves atomic.Bool
 	saveCalls  atomic.Int32

@@ -88,14 +88,7 @@ func TestSettingsWindowModalsAndInputsVisual(t *testing.T) {
 				d.pump()
 
 				d.click(i18n.Shared(language, "native.download"))
-				waitSettingsEffect(t, d, "install start", func() bool {
-					select {
-					case <-started:
-						return true
-					default:
-						return false
-					}
-				})
+				waitSettingsSignal(t, d, "install start", started)
 				done := make(chan struct{})
 				go func() {
 					defer close(done)
@@ -160,14 +153,9 @@ func TestSettingsWindowModalsAndInputsVisual(t *testing.T) {
 					return d.has(i18n.Shared(language, "desktop.marketplace.updateAllStart"))
 				})
 				d.click(i18n.Shared(language, "desktop.marketplace.updateAllStart"))
-				waitSettingsEffect(t, d, "alpha start", func() bool {
-					select {
-					case got := <-f.started:
-						return got == "dev.lithe.test.alpha"
-					default:
-						return false
-					}
-				})
+				if got := waitSettingsValue(t, d, "alpha start", f.started); got != "dev.lithe.test.alpha" {
+					t.Fatalf("started plugin = %q, want %q", got, "dev.lithe.test.alpha")
+				}
 				f.mu.Lock()
 				alphaFeedback := f.feedback["dev.lithe.test.alpha"]
 				f.mu.Unlock()
@@ -279,14 +267,10 @@ func TestSettingsWindowModalsAndInputsVisual(t *testing.T) {
 				}
 
 				w.pluginSettings.save()
-				waitSettingsEffect(t, d, "save running", func() bool {
-					select {
-					case <-source.saveStarted:
-						return w.pluginSettings.running
-					default:
-						return false
-					}
-				})
+				waitSettingsSignal(t, d, "save running", source.saveStarted)
+				if !w.pluginSettings.running {
+					t.Fatal("plugin settings form did not enter running state")
+				}
 				settleVisualTransitions(t, d)
 				if err := session.Screenshot(filepath.Join(out, "action-confirm-running-"+tc.name+".png")); err != nil {
 					t.Fatal(err)
@@ -334,14 +318,10 @@ func TestSettingsWindowModalsAndInputsVisual(t *testing.T) {
 				}
 
 				w.toolchains.beginInspect(tool.ID, platformAbsolute("opt", "pending"))
-				waitSettingsEffect(t, d, "toolchains busy", func() bool {
-					select {
-					case <-loader.inspectStarted:
-						return w.toolchains.busy()
-					default:
-						return false
-					}
-				})
+				waitSettingsSignal(t, d, "toolchains busy", loader.inspectStarted)
+				if !w.toolchains.busy() {
+					t.Fatal("toolchains did not enter busy state")
+				}
 				settleVisualTransitions(t, d)
 				if err := session.Screenshot(filepath.Join(out, "tool-download-busy-"+tc.name+".png")); err != nil {
 					t.Fatal(err)
@@ -391,14 +371,10 @@ func TestSettingsWindowModalsAndInputsVisual(t *testing.T) {
 				}
 
 				d.click(i18n.Shared(language, "desktop.buildSettings.checkAndUse"))
-				waitSettingsEffect(t, d, "toolchains inspect busy", func() bool {
-					select {
-					case <-loader.inspectStarted:
-						return w.toolchains.busy()
-					default:
-						return false
-					}
-				})
+				waitSettingsSignal(t, d, "toolchains inspect busy", loader.inspectStarted)
+				if !w.toolchains.busy() {
+					t.Fatal("toolchains did not enter busy state")
+				}
 				if err := d.driver.Move(2, 2); err != nil {
 					t.Fatal(err)
 				}
@@ -457,14 +433,10 @@ func TestSettingsWindowModalsAndInputsVisual(t *testing.T) {
 				}
 
 				d.click(i18n.Shared(language, "desktop.buildSettings.apply"))
-				waitSettingsEffect(t, d, "stepping saving", func() bool {
-					select {
-					case <-normStarted:
-						return w.stepping.saving
-					default:
-						return false
-					}
-				})
+				waitSettingsSignal(t, d, "stepping saving", normStarted)
+				if !w.stepping.saving {
+					t.Fatal("stepping settings did not enter saving state")
+				}
 				settleVisualTransitions(t, d)
 				if err := session.Screenshot(filepath.Join(out, "stepping-pattern-busy-"+tc.name+".png")); err != nil {
 					t.Fatal(err)
