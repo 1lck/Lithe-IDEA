@@ -395,11 +395,17 @@ func TestReviewThreads(t *testing.T) {
 	p.expect(t, "Labels: parser  ·  native")
 	p.expect(t, "src/a.zig")
 	p.expect(t, "src/b.zig")
-	p.expect(t, "maya  ·  2026-12-18  ·  Line 12")
-	p.expect(t, "↳ dev  ·  2026-12-18  ·  Line 12")
+	p.expect(t, "maya  ·  2026-12-18")
+	p.expect(t, "Line 12")
+	p.expect(t, "↳ dev  ·  2026-12-18")
 	p.expect(t, "fixed now")
 	p.expect(t, "lee  ·  2026-12-17  ·  Outdated")
 	p.expect(t, "old thread")
+	p.press(t, "Open in browser")
+	openUrl := receive(t, p.requests)
+	if args := decode(t, openUrl); openUrl.name != "github.open_url" || args["url"] != "https://github.com/demo/repo/pull/73" {
+		t.Fatalf("unexpected open_url: %s %s", openUrl.name, openUrl.args)
+	}
 	p.shot(t, "en-US-review-threads")
 }
 
@@ -467,6 +473,8 @@ func TestCheckoutCancelIsUnknown(t *testing.T) {
 	p := openPanel(t, "zh-CN", false)
 	openDetail(t, p, "评论 (1)")
 	p.press(t, "检出")
+	p.expect(t, "将本地工作区切换到 PR #73？")
+	p.press(t, "确认检出")
 	r := receive(t, p.requests)
 	if args := decode(t, r); args["action"] != "checkout" || args["number"] != float64(73) {
 		t.Fatalf("unexpected checkout: %s", r.args)
@@ -585,10 +593,74 @@ func TestInboxAndFiles(t *testing.T) {
 	if args := decode(t, patch); args["kind"] != "files" || args["pr"] != float64(5) || args["number"] != float64(1) {
 		t.Fatalf("unexpected file detail: %s", patch.args)
 	}
-	p.answer(t, patch, `{"title":"src/parse.zig","body":"@@ -1,2 +1,3 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n+const c = 4;","state":"modified","url":"https://github.com/other/tool/pull/5/files","author":"+2 −1"}`, "+const c = 4;")
-	p.expect(t, "-const b = 2;")
+	p.answer(t, patch, `{"title":"src/parse.zig","body":"@@ -1,2 +1,3 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n+const c = 4;","state":"modified","url":"https://github.com/other/tool/pull/5/files","author":"+2 −1"}`, "        3  +const c = 4;")
+	p.expect(t, "   2       -const b = 2;")
 	if p.shows(t, "Comment") || p.shows(t, "Leave a comment") {
 		t.Fatal("file diff offered a comment box")
 	}
 	p.shot(t, "en-US-files")
+}
+
+func TestPR3243Regressions(t *testing.T) {
+	t.Run("refresh-in-inbox-detail-does-not-panic", func(t *testing.T) {
+		p := openPanel(t, "en-US", false)
+		first := p.answerRepos(t, noRepos)
+		p.press(t, "Inbox")
+		receive(t, first.cancelled)
+		inbox := `{"repo":"other/tool","items":[{"number":5,"title":"Review the parser","state":"open","url":"https://github.com/other/tool/pull/5","author":"kim","repo":"other/tool","pull":true,"updatedAt":"2026-12-19T10:00:00Z","reviewStatus":"reviewRequested"}],"hasNext":false,"viewer":"dev"}`
+		p.answer(t, receive(t, p.requests), inbox, "Review the parser")
+		p.press(t, "Review the parser")
+		p.answer(t, receive(t, p.requests), `{"title":"Review the parser","body":"ok","state":"open","url":"https://github.com/other/tool/pull/5","author":"kim","branch":"kim:parser → main","comments":[],"moreComments":false}`, "No comments.")
+		// Refresh while viewing a detail in Inbox must not panic on null item.
+		p.press(t, "Refresh")
+		p.answer(t, receive(t, p.requests), inbox, "Review the parser")
+	})
+
+	t.Run("leave-inbox-clears-filters-and-repo-origin-switch", func(t *testing.T) {
+		p := openPanel(t, "en-US", false)
+		p.answer(t, p.answerRepos(t, `{"registered":["demo/repo"],"selected":"demo/repo"}`), pulls, "Add keyboard navigation")
+		// Switch back to Project origin (option 0) must send repo="" instead of localized label.
+		check(t, p.ClickLabel("Repository"))
+		check(t, p.Frame())
+		check(t, p.ClickLabel("Project origin"))
+		check(t, p.Frame())
+		sel := receive(t, p.requests)
+		if args := decode(t, sel); sel.name != "github.repos" || args["action"] != "select" || args["repo"] != "" {
+			t.Fatalf("unexpected origin select: %s %s", sel.name, sel.args)
+		}
+		p.answer(t, sel, `{"registered":["demo/repo"],"selected":""}`, "")
+		p.answer(t, receive(t, p.requests), pulls, "Add keyboard navigation")
+
+		// Enter inbox, apply a filter, then Back to repository view: filter must not leak.
+		p.press(t, "Inbox")
+		inbox := `{"repo":"other/tool","items":[{"number":5,"title":"Review the parser","state":"open","url":"https://github.com/other/tool/pull/5","author":"kim","repo":"other/tool","pull":true,"updatedAt":"2026-12-19T10:00:00Z","reviewStatus":"reviewRequested"}],"hasNext":false,"viewer":"dev"}`
+		// Two targets: registered demo/repo + origin "".
+		r1 := receive(t, p.requests)
+		r2 := receive(t, p.requests)
+		p.answer(t, r1, inbox, "")
+		p.answer(t, r2, `{"repo":"","items":[],"hasNext":false,"viewer":"dev"}`, "Review the parser")
+		p.press(t, "Filter issues and pull requests")
+		check(t, p.ClickLabel("@Author"))
+		check(t, p.Type("@kim"))
+		check(t, p.Frame())
+		p.expect(t, "Show results (1)")
+		p.press(t, "Back")
+		p.answer(t, receive(t, p.requests), pulls, "Add keyboard navigation")
+	})
+
+	t.Run("closed-pager-preserves-state", func(t *testing.T) {
+		p := openPanel(t, "en-US", false)
+		p.answer(t, p.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
+		check(t, p.ClickLabel("Pull request state"))
+		check(t, p.Frame())
+		check(t, p.ClickLabel("Closed"))
+		check(t, p.Frame())
+		closed := receive(t, p.requests)
+		p.answer(t, closed, pulls, "Next")
+		p.press(t, "Next")
+		page2 := receive(t, p.requests)
+		if args := decode(t, page2); args["state"] != "closed" || args["page"] != float64(2) {
+			t.Fatalf("pager dropped closed state: %s", page2.args)
+		}
+	})
 }

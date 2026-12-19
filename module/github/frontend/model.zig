@@ -30,7 +30,7 @@ pub const Page = struct { repo: Str, items: []const Item, hasNext: bool, viewer:
 pub const Repos = struct { registered: []const Str, selected: Str };
 pub const Comment = struct { author: Str, body: Str, created: Str };
 pub const Thread = struct { id: i64, path: Str, line: i64, author: Str, body: Str, created: Str, replyTo: i64 = 0 };
-pub const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", labels: []const Str = &.{}, comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false };
+pub const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", mergeable: Str = "", headSha: Str = "", labels: []const Str = &.{}, comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false };
 pub const Outcome = struct { ok: bool, number: u64 = 0, url: Str = "", message: Str = "" };
 pub const Phase = enum { idle, loading, ready, cancelled, failed, invalid, busy, malformed };
 pub const Action = enum { comment, approve, request_changes, merge, create, checkout };
@@ -44,7 +44,7 @@ const max_rows = 200;
 const max_comments = 100;
 const max_reply = 1024 * 1024;
 const max_message = 512;
-pub const max_repos = 16;
+pub const max_repos = 64;
 const max_entries = 256;
 const max_key = 160;
 const max_stamp = 40;
@@ -234,6 +234,9 @@ pub const Model = struct {
     page: u32 = 1,
     // PR number for the checks and files lists; 0 for repository-wide lists.
     parent: u64 = 0,
+    parent_repo_buf: [max_repo]u8 = undefined,
+    parent_repo_len: usize = 0,
+    detail_seq: u64 = 0,
     // Reopen this PR once the repository list reloads after leaving files/checks.
     reopen_number: u64 = 0,
     phase: Phase = .idle,
@@ -290,6 +293,9 @@ pub const Model = struct {
     sent: bool = false,
     // Set after a successful create so the form closes.
     created: bool = false,
+    // Set after a successful merge/checkout/create so panel emits a host toast.
+    toast: ?Action = null,
+    review_empty_error: bool = false,
 
     pub fn repo(m: *const Model) Str {
         return m.repo_buf[0..m.repo_len];
@@ -341,6 +347,11 @@ pub const Model = struct {
     pub fn cancelPending(m: *Model) void {
         if (m.pending == null) return;
         m.invalidate();
+        if (m.selected != null and m.detail != null and m.detail_page > 1) {
+            m.detail_page -= 1;
+            m.phase = .ready;
+            return;
+        }
         // Keep the destination for Refresh, including a selected detail or a PR's lists.
         m.phase = .cancelled;
     }
@@ -374,20 +385,20 @@ pub const Model = struct {
         const last = m.lastPage() orelse return;
         if (!last.moreComments) return;
         const target = m.item() orelse return;
-        m.detail_page += 1;
+        const next_page = m.detail_page + 1;
         m.more_failed = false;
-        m.phase = .failed;
-        switch (m.send("github.detail", .{ .repo = m.detailRepo(), .kind = @tagName(m.detailKind()), .number = target.number, .pr = m.parent, .page = m.detail_page }) orelse return) {
-            c.LITHE_NATIVE_OK => {
-                m.pending = m.seq;
-                // Keep the loaded detail visible while the next page arrives.
-                m.phase = .ready;
-            },
-            else => {
-                m.detail_page -= 1;
-                m.more_failed = true;
-                m.phase = .ready;
-            },
+        const status = m.send("github.detail", .{ .repo = m.detailRepo(), .kind = @tagName(m.detailKind()), .number = target.number, .pr = m.parent, .page = next_page }) orelse {
+            m.more_failed = true;
+            return;
+        };
+        if (status == c.LITHE_NATIVE_OK) {
+            m.detail_page = next_page;
+            m.pending = m.seq;
+            // Keep the loaded detail visible while the next page arrives.
+            m.phase = .ready;
+        } else {
+            m.more_failed = true;
+            m.phase = .ready;
         }
     }
     fn clearList(m: *Model) void {
@@ -411,6 +422,8 @@ pub const Model = struct {
     }
     fn clearInbox(m: *Model) void {
         m.cancelInbox();
+        m.clearDetail();
+        m.selected = null;
         for (&m.inbox_results) |*slot| {
             if (slot.*) |value| value.deinit();
             slot.* = null;
@@ -495,11 +508,17 @@ pub const Model = struct {
     pub fn setState(m: *Model, state: StateFilter) void {
         if (m.state == state) return;
         m.state = state;
+        m.filter_open = false;
+        m.resetFilters();
         if (m.view == .repository) m.loadRepoList(1);
     }
     pub fn setKindFilter(m: *Model, filter: KindFilter) void {
         if (m.kind_filter == filter) return;
         m.kind_filter = filter;
+        if (filter == .issues) {
+            m.review_filter = .any;
+            m.f_reviewer_len = 0;
+        }
         m.project();
     }
     pub fn clearFilters(m: *Model) void {
@@ -534,14 +553,18 @@ pub const Model = struct {
     pub fn leaveInbox(m: *Model) void {
         if (m.view != .inbox) return;
         m.clearInbox();
+        m.filter_open = false;
+        m.resetFilters();
         m.view = .repository;
         m.loadRepoList(1);
     }
     pub fn inboxRefresh(m: *Model) void {
         if (m.stopped) return;
         m.invalidate();
-        m.clearInbox();
-        m.phase = .loading;
+        m.cancelInbox();
+        m.clearDetail();
+        m.selected = null;
+        m.inbox_failed_len = 0;
         var targets: [max_repos]Str = undefined;
         var count: usize = 0;
         if (m.repos) |r| {
@@ -554,10 +577,30 @@ pub const Model = struct {
         // The project origin joins the aggregation when it resolves to a repository.
         targets[count] = "";
         count += 1;
-        var sent: usize = 0;
+        // Preserve previous results per target repo so a failed refresh keeps prior data.
+        var prev_results = m.inbox_results;
+        const prev_lens = m.inbox_repo_lens;
+        const prev_bufs = m.inbox_repo_bufs;
+        m.inbox_results = @splat(null);
         for (targets[0..count], 0..) |target, i| {
+            for (0..max_repos) |old_i| {
+                if (prev_results[old_i] != null and std.ascii.eqlIgnoreCase(prev_bufs[old_i][0..prev_lens[old_i]], target)) {
+                    m.inbox_results[i] = prev_results[old_i];
+                    prev_results[old_i] = null;
+                    break;
+                }
+            }
             m.inbox_repo_lens[i] = target.len;
             @memcpy(m.inbox_repo_bufs[i][0..target.len], target);
+        }
+        for (&prev_results) |*slot| {
+            if (slot.*) |value| value.deinit();
+            slot.* = null;
+        }
+        m.rebuildMerged();
+        if (m.merged == null) m.phase = .loading;
+        var sent: usize = 0;
+        for (targets[0..count], 0..) |target, i| {
             const status = m.send("github.list", .{ .repo = target, .kind = "inbox", .state = "open", .page = 1, .number = 0 }) orelse {
                 m.cancelInbox();
                 m.phase = .failed;
@@ -594,7 +637,7 @@ pub const Model = struct {
         };
         if (total > 0) {
             var arena = std.heap.ArenaAllocator.init(alloc);
-            const items = arena.allocator().alloc(Item, @min(total, max_rows)) catch {
+            const items = arena.allocator().alloc(Item, total) catch {
                 arena.deinit();
                 m.project();
                 return;
@@ -602,12 +645,19 @@ pub const Model = struct {
             var n: usize = 0;
             for (m.inbox_results) |maybe| if (maybe) |page| {
                 for (page.value.items) |it| {
-                    if (n >= items.len) break;
+                    var dup = false;
+                    for (items[0..n]) |existing| {
+                        if (existing.number == it.number and existing.pull == it.pull and std.ascii.eqlIgnoreCase(existing.repo, it.repo)) {
+                            dup = true;
+                            break;
+                        }
+                    }
+                    if (dup) continue;
                     items[n] = it;
                     n += 1;
                 }
             };
-            // Newest first, keeping input order for equal timestamps.
+            // Newest first, keeping input order for equal timestamps, before capping.
             var i: usize = 1;
             while (i < n) : (i += 1) {
                 const cur = items[i];
@@ -617,7 +667,8 @@ pub const Model = struct {
                 }
                 items[j] = cur;
             }
-            m.merged = .{ .arena = arena, .page = .{ .repo = "", .items = items[0..n], .hasNext = false, .viewer = viewer } };
+            const kept = @min(n, max_rows);
+            m.merged = .{ .arena = arena, .page = .{ .repo = "", .items = items[0..kept], .hasNext = false, .viewer = viewer } };
         }
         m.project();
     }
@@ -640,6 +691,31 @@ pub const Model = struct {
     }
     pub fn inboxStyle(m: *const Model) bool {
         return m.view == .inbox or m.state == .open;
+    }
+    pub fn unreadCount(m: *const Model) usize {
+        const page = m.pageOf() orelse return 0;
+        var n: usize = 0;
+        for (page.items) |it| {
+            if (m.unread(it)) n += 1;
+        }
+        return n;
+    }
+    pub fn toggleAuthorFilter(m: *Model, author: Str) void {
+        if (author.len == 0) return;
+        if (std.ascii.eqlIgnoreCase(m.filterText(.author), author)) {
+            m.f_author_len = 0;
+        } else {
+            m.f_author_len = @min(author.len, m.f_author.len);
+            @memcpy(m.f_author[0..m.f_author_len], author[0..m.f_author_len]);
+        }
+        m.filter_reset = true;
+        m.project();
+    }
+    pub fn toggleReviewFilter(m: *Model, status: Str) void {
+        const parsed = std.meta.stringToEnum(ReviewFilter, status) orelse return;
+        if (parsed == .any) return;
+        m.review_filter = if (m.review_filter == parsed) .any else parsed;
+        m.project();
     }
     pub fn markRead(m: *Model, it: Item) void {
         if (it.updatedAt.len == 0 or it.updatedAt.len > max_stamp) return;
@@ -691,7 +767,13 @@ pub const Model = struct {
         m.kind = kind;
         m.page = page;
         m.parent = if (kind == .checks or kind == .files) number else 0;
-        m.request("github.list", .{ .repo = m.repo(), .kind = @tagName(kind), .page = page, .number = m.parent });
+        if (m.parent != 0) {
+            std.mem.copyForwards(u8, &m.parent_repo_buf, text);
+            m.parent_repo_len = text.len;
+        } else {
+            m.parent_repo_len = 0;
+        }
+        m.request("github.list", .{ .repo = m.repo(), .kind = @tagName(kind), .state = @tagName(m.state), .page = page, .number = m.parent });
     }
     pub fn open(m: *Model, index: usize) void {
         const page = m.pageOf() orelse return;
@@ -699,6 +781,7 @@ pub const Model = struct {
         m.invalidate();
         m.clearDetail();
         m.selected = index;
+        m.detail_seq +%= 1;
         const it = page.items[index];
         m.markRead(it);
         m.request("github.detail", .{ .repo = m.detailRepo(), .kind = @tagName(m.detailKind()), .number = it.number, .pr = m.parent });
@@ -719,9 +802,11 @@ pub const Model = struct {
         m.invalidate();
         if (m.view == .inbox) {
             m.kind = .inbox;
+            const want_repo = m.parent_repo_buf[0..m.parent_repo_len];
+            m.parent_repo_len = 0;
             if (m.pageOf()) |page| {
                 for (page.items, 0..) |it, i| {
-                    if (it.number == number) {
+                    if (it.number == number and (want_repo.len == 0 or std.ascii.eqlIgnoreCase(it.repo, want_repo))) {
                         m.open(i);
                         return;
                     }
@@ -732,6 +817,18 @@ pub const Model = struct {
         }
         m.reopen_number = number;
         m.loadRepoList(1);
+    }
+    pub fn openUrl(m: *Model, url: Str) void {
+        if (m.stopped or url.len == 0) return;
+        _ = m.send("github.open_url", .{ .url = url });
+    }
+    pub fn openFile(m: *Model, path: Str, line: i64) void {
+        if (m.stopped or path.len == 0) return;
+        _ = m.send("github.open_file", .{ .path = path, .line = if (line > 0) line else 1 });
+    }
+    pub fn notify(m: *Model, level: Str, msg: Str) void {
+        if (m.stopped or msg.len == 0) return;
+        _ = m.send("github.notify", .{ .level = level, .text = msg });
     }
     // Writes target the selected PR or issue; `create` targets the current repository.
     pub fn act(m: *Model, action: Action, body: Str, method: MergeMethod, form: *const Form) void {
@@ -833,13 +930,15 @@ pub const Model = struct {
         return false;
     }
     fn matchesInbox(m: *const Model, it: Item, viewer: Str) bool {
-        if (m.f_author_len != 0 and !std.ascii.eqlIgnoreCase(it.author, m.filterText(.author))) return false;
-        if (m.review_filter != .any and !std.ascii.eqlIgnoreCase(it.reviewStatus, @tagName(m.review_filter))) return false;
-        if (m.f_repo_len != 0 and !repoMatches(it.repo, m.filterText(.repo))) return false;
-        if (m.f_label_len != 0 and !listHas(it.labels, m.filterText(.label))) return false;
-        if (m.f_assignee_len != 0 and !listHas(it.assignees, m.filterText(.assignee))) return false;
-        if (m.f_reviewer_len != 0 and !listHas(it.reviewers, m.filterText(.reviewer))) return false;
-        if (m.mine and !related(it, viewer)) return false;
+        if (m.inboxStyle() and m.kind != .files and m.kind != .checks) {
+            if (m.f_author_len != 0 and !std.ascii.eqlIgnoreCase(it.author, resolveUser(m.filterText(.author), viewer))) return false;
+            if (m.review_filter != .any and !std.ascii.eqlIgnoreCase(it.reviewStatus, @tagName(m.review_filter))) return false;
+            if (m.view == .inbox and m.f_repo_len != 0 and !repoMatches(it.repo, m.filterText(.repo))) return false;
+            if (m.f_label_len != 0 and !listHas(it.labels, m.filterText(.label))) return false;
+            if (m.f_assignee_len != 0 and !listHas(it.assignees, resolveUser(m.filterText(.assignee), viewer))) return false;
+            if (m.f_reviewer_len != 0 and !listHas(it.reviewers, resolveUser(m.filterText(.reviewer), viewer))) return false;
+            if (m.mine and !related(it, viewer)) return false;
+        }
         return matchesQuery(it, viewer, m.filter[0..m.filter_len]);
     }
     fn project(m: *Model) void {
@@ -867,7 +966,10 @@ pub const Model = struct {
             if (m.view == .repository and m.phase == .idle) m.phase = .failed;
             return;
         }
-        const parsed = std.json.parseFromSlice(Repos, alloc, result[0..len], .{ .allocate = .alloc_always }) catch return;
+        const parsed = std.json.parseFromSlice(Repos, alloc, result[0..len], .{ .allocate = .alloc_always }) catch {
+            if (m.view == .repository and m.phase == .idle) m.phase = .failed;
+            return;
+        };
         var ok = parsed.value.registered.len <= max_repos and validRepo(parsed.value.selected);
         for (parsed.value.registered) |entry| ok = ok and entry.len != 0 and validRepo(entry);
         if (!ok) {
@@ -927,15 +1029,19 @@ pub const Model = struct {
         if (out.number != 0) m.notice_number = out.number;
         switch (m.action) {
             .comment, .approve, .request_changes, .merge => {
-                if (m.action != .merge) m.sent = true;
+                if (m.action != .merge) m.sent = true else m.toast = .merge;
                 // Show the new comment, review or merged state.
                 if (m.selected) |index| m.open(index);
             },
             .create => {
                 m.created = true;
+                m.toast = .create;
+                if (out.number != 0) m.reopen_number = out.number;
                 m.loadRepoList(1);
             },
-            .checkout => {},
+            .checkout => {
+                m.toast = .checkout;
+            },
         }
     }
     fn receiveMore(m: *Model, status: u32, result: [*c]const u8, len: u32) void {
@@ -1031,6 +1137,7 @@ pub const Instance = struct {
     merge_open: bool = false,
     merge_reset: bool = false,
     merge_method: MergeMethod = .squash,
+    checkout_open: bool = false,
     create_open: bool = false,
     create_reset: bool = false,
     add_open: bool = false,

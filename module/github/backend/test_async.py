@@ -345,6 +345,8 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         self.assertIn('page=1', self.calls()[-1]['args'][-1])
         second = (await self.call('detail', 3, repo='demo/repo', kind='issues', number=4, page=2))['result']
         self.assertEqual(([c['body'] for c in second['comments']], second['moreComments']), (['second page'], False))
+        # Loading page > 1 only fetches the next comment page without re-fetching detail.
+        self.assertEqual(len(self.calls()), 3)
         self.assertIn('page=2', self.calls()[-1]['args'][-1])
 
     async def test_review_threads_grouped_under_detail(self):
@@ -428,9 +430,9 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((by[4]['pull'], by[4]['reviewStatus'], by[4]['assignees']),
                          (False, '', ['dev']))
         args = self.calls()[0]['args']
-        self.assertEqual(args[:3], ['api', 'graphql', '-f'])
-        self.assertTrue(args[3].startswith('query='))
-        self.assertEqual(args[4:], ['-F', 'owner=demo', '-F', 'name=repo'])
+        self.assertEqual(args[:5], ['api', 'graphql', '--hostname', 'github.com', '-f'])
+        self.assertTrue(args[5].startswith('query='))
+        self.assertEqual(args[6:], ['-f', 'owner=demo', '-f', 'name=repo'])
 
     async def test_repositories_persist(self):
         msg = await self.call('repos', action='get')
@@ -440,10 +442,10 @@ class Backend(unittest.IsolatedAsyncioTestCase):
                                          'selected': 'demo/repo'})
         msg = await self.call('repos', action='select', repo='other/tool')
         self.assertEqual(msg['result']['selected'], 'other/tool')
+        msg = await self.call('repos', action='remove', repo='demo/repo')
+        self.assertEqual(msg['result'], {'registered': ['other/tool'], 'selected': 'other/tool'})
         msg = await self.call('repos', action='select', repo='')
         self.assertEqual(msg['result']['selected'], '')
-        msg = await self.call('repos', action='remove', repo='demo/repo')
-        self.assertEqual(msg['result'], {'registered': ['other/tool'], 'selected': ''})
         msg = await self.call('repos', action='get')
         self.assertEqual(msg['result'], {'registered': ['other/tool'], 'selected': ''})
         self.assertTrue((self.root / 'github-repositories.json').exists())
@@ -467,6 +469,46 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.reply(2))['error']['data']['code'], 'github.workspace')
         self.assertEqual([c['args'][0] for c in self.calls()], ['repo'])
         self.assertEqual(self.calls()[0]['cwd'], str(self.root))
+
+    async def test_checks_combines_legacy_statuses_and_details_url(self):
+        self.can(['repos/demo/repo/pulls/7', 'HTTP/2 200 OK\r\n\r\n{"number":7,"head":{"sha":"' + 'a' * 40 + '"}}', 0],
+                 ['check-runs?filter=latest', 'HTTP/2 200 OK\r\n\r\n{"check_runs":[{"id":101,"name":"CI","status":"completed","conclusion":"success","details_url":"https://ci.example.com/run/1","app":{"name":"Actions"}}]}', 0],
+                 ['commits/' + 'a' * 40 + '/status', 'HTTP/2 200 OK\r\n\r\n{"statuses":[{"id":202,"context":"legacy/lint","state":"failure","target_url":"https://lint.example.com/2","description":"Lint failed"}]}', 0])
+        res = (await self.call('list', kind='checks', repo='demo/repo', number=7))['result']
+        self.assertEqual(len(res['items']), 2)
+        self.assertEqual((res['items'][0]['title'], res['items'][0]['url']), ('CI', 'https://ci.example.com/run/1'))
+        self.assertEqual((res['items'][1]['title'], res['items'][1]['state'], res['items'][1]['url']),
+                         ('legacy/lint', 'failure', 'https://lint.example.com/2'))
+
+    async def test_host_open_url_open_file_and_notify(self):
+        context = {'contextID': 'demo', 'generation': 1}
+        self.send('lithe/function/invoke', 2, functionID='github.open_url', operationID='u1',
+                  params={'url': 'https://github.com/demo/repo/pull/7'}, context=context)
+        req = await self.reply(1)
+        self.assertEqual(req['method'], 'lithe/host/browser/openExternal')
+        self.assertEqual(req['params']['url'], 'https://github.com/demo/repo/pull/7')
+        self.write({'jsonrpc': '2.0', 'id': 1, 'result': {'opened': True}})
+        self.assertEqual((await self.reply(2))['result'], {'ok': True})
+
+        self.send('lithe/function/invoke', 3, functionID='github.open_file', operationID='f1',
+                  params={'path': 'src/a.zig', 'line': 12}, context=context)
+        ctx_req = await self.reply(2)
+        self.assertEqual(ctx_req['method'], 'lithe/host/workspace/getContext')
+        self.write({'jsonrpc': '2.0', 'id': 2, 'result': {**context, 'folders': [{'rootID': 'root-1', 'path': str(self.root)}]}})
+        open_req = await self.reply(3)
+        self.assertEqual(open_req['method'], 'lithe/host/editor/open')
+        self.assertEqual(open_req['params']['resource'], {'rootID': 'root-1', 'path': 'src/a.zig'})
+        self.assertEqual(open_req['params']['range']['start']['line'], 12)
+        self.write({'jsonrpc': '2.0', 'id': 3, 'result': {'opened': True}})
+        self.assertEqual((await self.reply(3))['result'], {'ok': True})
+
+        self.send('lithe/function/invoke', 4, functionID='github.notify', operationID='n1',
+                  params={'level': 'info', 'text': 'Merged.'}, context=context)
+        toast_req = await self.reply(4)
+        self.assertEqual(toast_req['method'], 'lithe/host/window/showInformation')
+        self.assertEqual(toast_req['params']['text'], 'Merged.')
+        self.write({'jsonrpc': '2.0', 'id': 4, 'result': {'selectedIndex': None}})
+        self.assertEqual((await self.reply(4))['result'], {'ok': True})
 
     async def test_disconnect(self):
         pid, _, _ = await self.invoke()

@@ -13,7 +13,7 @@ const max_comments = 100;
 const issue_page_size = 30;
 const max_body = 65536;
 const max_id = 9007199254740991;
-pub const Mode = enum { list, detail, act, repos };
+pub const Mode = enum { list, detail, act, repos, open_url, open_file, notify };
 const Kind = enum { pulls, issues, notifications, checks, files, inbox };
 const Action = enum { comment, review, merge, create, checkout };
 const State = enum { open, closed, all };
@@ -37,7 +37,7 @@ const Item = struct {
 };
 const Comment = struct { author: Str, body: Str, created: Str };
 const Thread = struct { id: i64, path: Str, line: i64, author: Str, body: Str, created: Str, replyTo: i64 = 0 };
-const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", labels: []const Str = &.{}, comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false };
+const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", mergeable: Str = "", headSha: Str = "", labels: []const Str = &.{}, comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false };
 const List = struct { repo: Str, items: []const Item, hasNext: bool, viewer: Str = "" };
 const Outcome = struct { ok: bool, number: i64 = 0, url: Str = "", message: Str = "" };
 const Result = union(enum) {
@@ -151,7 +151,7 @@ pub const Act = struct {
 };
 
 pub const Query = struct {
-    stage: enum { capabilities, context, detect, head, base, fetch, comments, threads },
+    stage: enum { capabilities, context, detect, head, base, fetch, statuses, comments, threads },
     mode: Mode,
     repo: Str,
     kind: Kind,
@@ -165,6 +165,8 @@ pub const Query = struct {
     // The workspace repository must match the request before a local checkout.
     expected: Str = "",
     found: ?Detail = null,
+    check_items: []const Item = &.{},
+    check_next: bool = false,
 
     pub fn parse(p: Value, mode: Mode) !Query {
         if (p != .object) return error.Invalid;
@@ -184,9 +186,7 @@ pub const Query = struct {
         // A repository inbox is one GraphQL page of open PRs and issues with review state.
         if (mode == .list and kind == .inbox) {
             if (page != 1) return error.Invalid;
-            // A repository inbox is one GraphQL page; without a repository the
-            // cross-repository search endpoint answers directly.
-            if (repo.len != 0) q.graphql = true else q.stage = .fetch;
+            q.graphql = true;
         }
         if (mode == .act) q.act = try Act.parse(p, n);
         if (q.act) |act| if (act.action == .checkout) {
@@ -195,11 +195,15 @@ pub const Query = struct {
             q.repo = "";
             return q;
         };
-        if (q.repo.len != 0 or (kind == .inbox and !q.graphql)) q.selectStage();
+        if (q.repo.len != 0) q.selectStage();
         return q;
     }
     fn selectStage(q: *Query) void {
         q.stage = .fetch;
+        if (q.mode == .detail and q.page > 1 and (q.kind == .pulls or q.kind == .issues)) {
+            q.found = .{ .title = "", .body = "", .state = "", .url = "", .author = "" };
+            q.stage = .comments;
+        }
         if (q.mode == .list and q.kind == .checks and q.n > 0) q.stage = .head;
         if (q.act) |act| if (act.action == .create and act.base.len == 0) {
             q.stage = .base;
@@ -209,6 +213,7 @@ pub const Query = struct {
         switch (q.stage) {
             .head => return fmt(a, "repos/{s}/pulls/{d}", .{ q.repo, q.n }),
             .base => return fmt(a, "repos/{s}", .{q.repo}),
+            .statuses => return fmt(a, "repos/{s}/commits/{s}/status", .{ q.repo, q.sha }),
             .comments => return fmt(a, "repos/{s}/issues/{d}/comments?per_page={d}&page={d}", .{ q.repo, q.n, issue_page_size, q.page }),
             .threads => return fmt(a, "repos/{s}/pulls/{d}/comments?per_page={d}", .{ q.repo, q.n, max_comments }),
             else => {},
@@ -252,7 +257,7 @@ pub const Query = struct {
         var args: std.ArrayList(Str) = .empty;
         if (q.stage == .fetch and q.graphql) {
             const slash = std.mem.indexOfScalar(u8, q.repo, '/') orelse return error.Invalid;
-            try args.appendSlice(a, &.{ "api", "graphql", "-f", try fmt(a, "query={s}", .{inbox_query}), "-F", try fmt(a, "owner={s}", .{q.repo[0..slash]}), "-F", try fmt(a, "name={s}", .{q.repo[slash + 1 ..]}) });
+            try args.appendSlice(a, &.{ "api", "graphql", "--hostname", "github.com", "-f", try fmt(a, "query={s}", .{inbox_query}), "-f", try fmt(a, "owner={s}", .{q.repo[0..slash]}), "-f", try fmt(a, "name={s}", .{q.repo[slash + 1 ..]}) });
             return args.items;
         }
         const write = q.stage == .fetch and q.act != null;
@@ -313,6 +318,16 @@ pub const Query = struct {
                 d.threadsFailed = true;
                 return .{ .detail = d };
             }
+            // A legacy commit-status read failure must not hide check-runs already loaded.
+            if (q.stage == .statuses) {
+                return .{ .list = .{ .repo = q.repo, .items = q.check_items, .hasNext = q.check_next } };
+            }
+            // If workspace repo detection fails for an automatic inbox, fall back to cross-repo involves:@me.
+            if (q.stage == .detect and q.mode == .list and q.kind == .inbox and q.repo.len == 0) {
+                q.graphql = false;
+                q.stage = .fetch;
+                return null;
+            }
             return error.Upstream;
         }
         var body = bytes;
@@ -326,7 +341,14 @@ pub const Query = struct {
         switch (q.stage) {
             .detect => {
                 const repo = text(get(v, "nameWithOwner"));
-                if (!validRepo(repo) or !std.ascii.eqlIgnoreCase(text(get(v, "url")), try fmt(a, "https://github.com/{s}", .{repo}))) return error.Workspace;
+                if (!validRepo(repo) or !std.ascii.eqlIgnoreCase(text(get(v, "url")), try fmt(a, "https://github.com/{s}", .{repo}))) {
+                    if (q.mode == .list and q.kind == .inbox and q.repo.len == 0) {
+                        q.graphql = false;
+                        q.stage = .fetch;
+                        return null;
+                    }
+                    return error.Workspace;
+                }
                 if (q.act != null and q.act.?.action == .checkout and q.expected.len != 0 and !std.ascii.eqlIgnoreCase(q.expected, repo)) return error.Workspace;
                 q.repo = repo;
                 q.selectStage();
@@ -360,7 +382,7 @@ pub const Query = struct {
                 d.comments = comments;
                 d.moreComments = next;
                 q.found = d;
-                if (q.kind == .pulls) {
+                if (q.kind == .pulls and q.page == 1) {
                     q.stage = .threads;
                     return null;
                 }
@@ -387,6 +409,30 @@ pub const Query = struct {
                 d.threads = threads;
                 return .{ .detail = d };
             },
+            .statuses => {
+                var merged: std.ArrayList(Item) = .empty;
+                try merged.appendSlice(a, q.check_items);
+                const statuses = get(v, "statuses");
+                if (statuses == .array) {
+                    var idx: i64 = 1;
+                    for (statuses.array.items) |row| {
+                        if (merged.items.len >= 200) break;
+                        const ctx_name = text(get(row, "context"));
+                        const st = text(get(row, "state"));
+                        if (ctx_name.len == 0 or st.len == 0) continue;
+                        const id = number(get(row, "id")) catch idx;
+                        idx += 1;
+                        try merged.append(a, .{
+                            .number = id,
+                            .title = ctx_name,
+                            .state = st,
+                            .url = text(get(row, "target_url")),
+                            .author = text(get(row, "description")),
+                        });
+                    }
+                }
+                return .{ .list = .{ .repo = q.repo, .items = merged.items, .hasNext = q.check_next } };
+            },
             .fetch => {},
             else => return error.Response,
         }
@@ -406,6 +452,12 @@ pub const Query = struct {
                 try q.file(a, row, (q.page - 1) * page_size + @as(i64, @intCast(i)) + 1)
             else
                 try q.normalize(a, row);
+        }
+        if (q.kind == .checks and q.page == 1) {
+            q.check_items = items;
+            q.check_next = next;
+            q.stage = .statuses;
+            return null;
         }
         return .{ .list = .{ .repo = q.repo, .items = items, .hasNext = next } };
     }
@@ -435,6 +487,9 @@ pub const Query = struct {
             const draft = get(v, "draft");
             if (merged == .bool and merged.bool) d.state = "merged" else if (draft == .bool and draft.bool and eq(d.state, "open")) d.state = "draft";
             d.branch = try fmt(a, "{s} → {s}", .{ try string(get(v, "head"), "label"), try string(get(v, "base"), "ref") });
+            d.headSha = text(get(get(v, "head"), "sha"));
+            const mergeable = get(v, "mergeable");
+            d.mergeable = if (mergeable == .bool) (if (mergeable.bool) "mergeable" else "conflicting") else if (eq(d.state, "open")) "unknown" else "";
         }
         if (q.kind != .pulls and q.kind != .issues) return .{ .detail = d };
         q.found = d;
@@ -514,7 +569,11 @@ pub const Query = struct {
                 item.title = try string(v, "name");
                 item.state = first(try string(v, "conclusion"), try string(v, "status"));
                 item.author = try string(get(v, "app"), "name");
-                item.url = try fmt(a, "{s}/runs/{d}", .{ base, n });
+                const details_url = text(get(v, "details_url"));
+                item.url = if (std.mem.startsWith(u8, details_url, "https://") or std.mem.startsWith(u8, details_url, "http://"))
+                    details_url
+                else
+                    try fmt(a, "{s}/runs/{d}", .{ base, n });
             },
             .notifications => {
                 if (!std.ascii.eqlIgnoreCase(text(get(get(v, "repository"), "full_name")), q.repo)) return error.Response;
@@ -548,7 +607,7 @@ const inbox_query =
     \\    pullRequests(first: 100, states: OPEN, orderBy: {field: UPDATED_AT, direction: DESC}) {
     \\      pageInfo { hasNextPage }
     \\      nodes {
-    \\        number title url updatedAt isDraft headRefOid headRefName baseRefName
+    \\        number title state url updatedAt isDraft headRefOid headRefName baseRefName
     \\        author { login url avatarUrl }
     \\        assignees(first: 10) { pageInfo { hasNextPage } nodes { login } }
     \\        labels(first: 20) { pageInfo { hasNextPage } nodes { name } }
@@ -559,7 +618,7 @@ const inbox_query =
     \\    issues(first: 100, states: OPEN, orderBy: {field: UPDATED_AT, direction: DESC}) {
     \\      pageInfo { hasNextPage }
     \\      nodes {
-    \\        number title url updatedAt author { login url avatarUrl }
+    \\        number title state url updatedAt author { login url avatarUrl }
     \\        assignees(first: 10) { pageInfo { hasNextPage } nodes { login } }
     \\        labels(first: 20) { pageInfo { hasNextPage } nodes { name } }
     \\      }
@@ -800,7 +859,7 @@ pub fn repos(a: Allocator, p: Value) !Repos {
         const repo = try strParam(p, "repo", 140);
         if (repo.len == 0 or !validRepo(repo)) return error.Invalid;
         if (hasRepo(reg.items, repo)) |i| _ = reg.orderedRemove(i);
-        selected = "";
+        if (std.ascii.eqlIgnoreCase(selected, repo)) selected = "";
     } else return error.Invalid;
     const out = try std.json.Stringify.valueAlloc(a, Repos{ .registered = reg.items, .selected = selected }, .{});
     if (!sys.writeAtomic(repos_file, repos_tmp, out)) return error.Unavailable;

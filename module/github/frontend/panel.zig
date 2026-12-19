@@ -14,6 +14,7 @@ const secondary = c.VIVA_BUTTON_SECONDARY;
 const chunk_bytes = 4096;
 const merge_dialog = 1;
 const create_dialog = 2;
+const checkout_dialog = 3;
 
 fn str(value: Str) c.VivaStr {
     return .{ .data = value.ptr, .len = @intCast(value.len) };
@@ -231,14 +232,18 @@ fn inboxFilters(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
         .{ .field = .reviewer, .key = 6, .label = u.l.f_reviewer },
     };
     for (fields) |item| {
+        if (item.field == .repo and m.view != .inbox) continue;
+        if (item.field == .reviewer and m.kind_filter == .issues) continue;
         const state = u.field(item.key, item.label, item.label, initial);
         if (state.flags & c.VIVA_INPUT_CHANGED != 0) m.setFilterText(item.field, snapshot(state));
     }
-    var options: [8]c.VivaStr = undefined;
-    for (u.l.review_options, &options) |name, *option| option.* = str(name);
-    const current: i32 = @backingInt(m.review_filter);
-    const picked = u.select(3, u.l.f_review, &options, current);
-    if (picked >= 0 and picked < 8 and picked != current) m.setReviewFilter(@fromBackingInt(@intCast(@as(u4, @intCast(picked)))));
+    if (m.kind_filter != .issues) {
+        var options: [8]c.VivaStr = undefined;
+        for (u.l.review_options, &options) |name, *option| option.* = str(name);
+        const current: i32 = @backingInt(m.review_filter);
+        const picked = u.select(3, u.l.f_review, &options, current);
+        if (picked >= 0 and picked < 8 and picked != current) m.setReviewFilter(@fromBackingInt(@intCast(@as(u4, @intCast(picked)))));
+    }
     const mine_set: ?i32 = if (reset) @intFromBool(m.mine) else null;
     const mine = u.choice(false, 7, u.l.f_mine, &.{}, mine_set);
     if (mine >= 0 and (mine != 0) != m.mine) m.setMine(mine != 0);
@@ -290,7 +295,7 @@ fn topBar(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
         }
         if (m.inbox_pending != 0) u.text(u.l.refreshing, 12, 1, muted);
         u.flex();
-        if (u.button(3, u.l.read, ghost)) {
+        if (m.unreadCount() > 0 and u.button(3, u.l.read, ghost)) {
             m.markAllRead();
             u.redraw();
         }
@@ -309,7 +314,7 @@ fn topBar(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
         const list_view = m.selected == null and m.parent == 0 and m.kind != .files and m.kind != .checks;
         if (list_view or m.pending != null or m.acting == null) {
             u.flex();
-            if (list_view and u.button(2, u.l.new_pr, secondary)) {
+            if (list_view and m.selectedRepo().len == 0 and u.button(2, u.l.new_pr, secondary)) {
                 u.s.create_open = true;
                 u.s.create_reset = true;
                 u.clearNotice();
@@ -370,8 +375,11 @@ fn repoBar(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     u.layout(.{ .mask = c.VIVA_LAYOUT_GROW | c.VIVA_LAYOUT_MIN_WIDTH, .grow = 1, .min_width = 110 });
     const value = u.select(20, u.l.repo, options[0..count], current);
     if (value != current and value >= 0 and value < count and m.repos_pending == null) {
-        const opt = options[@intCast(value)];
-        m.repoSelect(opt.data[0..@intCast(opt.len)]);
+        const chosen: Str = if (value == 0) "" else blk: {
+            const opt = options[@intCast(value)];
+            break :blk opt.data[0..@intCast(opt.len)];
+        };
+        m.repoSelect(chosen);
         u.redraw();
     }
     if (u.button(21, u.l.add, ghost)) {
@@ -450,8 +458,14 @@ fn searchBar(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     const input = u.field(7, u.l.search, u.l.search, if (u.s.clear_filter) "" else null);
     u.s.clear_filter = false;
     if (input.flags & c.VIVA_INPUT_CHANGED != 0) m.search(snapshot(input));
-    if (m.view == .inbox and u.button(2, u.l.filters, ghost)) {
+    if (m.inboxStyle() and u.button(2, u.l.filters, ghost)) {
         m.filter_open = !m.filter_open;
+        u.redraw();
+    }
+    if (m.view == .repository and m.inboxStyle() and m.activeFilters() != 0 and u.button(3, u.l.clear, ghost)) {
+        m.resetFilters();
+        u.s.clear_filter = true;
+        u.clearNotice();
         u.redraw();
     }
     return u.rc;
@@ -524,19 +538,27 @@ fn metaContent(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     const page = m.pageOf() orelse return c.VIVA_ERR_INVALID_ARG;
     if (data.index >= page.items.len) return c.VIVA_ERR_INVALID_ARG;
     const item = page.items[data.index];
-    var buf: [800]u8 = undefined;
+    var buf: [1024]u8 = undefined;
     if (m.inboxStyle()) {
         const info = if (m.view == .inbox and item.repo.len != 0) blk: {
             const dot: Str = if (m.unread(item)) "● " else "";
-            break :blk std.fmt.bufPrint(&buf, "{s}{s}  ·  #{d}  ·  @{s}", .{ dot, item.repo, item.number, item.author }) catch unreachable;
-        } else std.fmt.bufPrint(&buf, "#{d}  ·  @{s}", .{ item.number, item.author }) catch unreachable;
+            break :blk std.fmt.bufPrint(&buf, "{s}{s}  ·  #{d}  ·  @{s}", .{ dot, item.repo, item.number, item.author }) catch item.repo;
+        } else std.fmt.bufPrint(&buf, "#{d}  ·  @{s}", .{ item.number, item.author }) catch item.author;
         u.text(info, 12, 1, muted);
-        u.text(tr.statusText(item.reviewStatus, item.pull, u.s.zh), 12, 1, statusColor(item.reviewStatus, item.pull));
+        const status_label = tr.statusText(item.reviewStatus, item.pull, u.s.zh);
+        if (item.pull and std.meta.stringToEnum(model.ReviewFilter, item.reviewStatus) != null) {
+            if (u.button(3, status_label, ghost)) {
+                m.toggleReviewFilter(item.reviewStatus);
+                u.redraw();
+            }
+        } else {
+            u.text(status_label, 12, 1, statusColor(item.reviewStatus, item.pull));
+        }
     } else {
         const info = if (item.headRef.len != 0 and item.baseRef.len != 0)
-            std.fmt.bufPrint(&buf, "#{d}  ·  {s}  ·  {s} → {s}", .{ item.number, item.author, item.headRef, item.baseRef }) catch unreachable
+            std.fmt.bufPrint(&buf, "#{d}  ·  {s}  ·  {s} → {s}", .{ item.number, item.author, item.headRef, item.baseRef }) catch item.author
         else
-            std.fmt.bufPrint(&buf, "#{d}  ·  {s}", .{ item.number, item.author }) catch unreachable;
+            std.fmt.bufPrint(&buf, "#{d}  ·  {s}", .{ item.number, item.author }) catch item.author;
         u.text(info, 12, 1, muted);
         if (!eq(item.state, "open")) u.text(tr.state(item.state, u.s.zh), 12, 1, color(item.state));
     }
@@ -580,7 +602,7 @@ fn actions(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
         u.redraw();
         return u.rc;
     }
-    const item = m.item().?;
+    const item = m.item() orelse return u.rc;
     const pull = m.detailKind() == .pulls;
     if (pull and u.button(2, u.l.checks, secondary)) {
         u.resetFilter();
@@ -595,12 +617,16 @@ fn actions(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
         return u.rc;
     }
     const state = if (m.detail) |d| d.value.state else item.state;
+    const mergeable = if (m.detail) |d| d.value.mergeable else "";
+    const can_merge = eq(state, "open") and !eq(mergeable, "conflicting") and !eq(mergeable, "unknown");
+    const local_origin = m.view == .repository and m.selectedRepo().len == 0;
     if (pull and live(state) and m.acting == null and m.detail != null) {
-        if (u.button(5, u.l.checkout, ghost)) {
-            m.act(.checkout, "", .merge, &u.s.form);
+        if (local_origin and u.button(5, u.l.checkout, ghost)) {
+            u.s.checkout_open = true;
+            u.clearNotice();
             u.redraw();
         }
-        if (eq(state, "open") and u.button(6, u.l.merge, ghost)) {
+        if (can_merge and u.button(6, u.l.merge, ghost)) {
             u.s.merge_open = true;
             u.s.merge_reset = true;
             u.clearNotice();
@@ -614,6 +640,10 @@ fn actions(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
         .failed => u.l.copy_failed,
     };
     if (url.len != 0) {
+        u.tip(url);
+        if (u.button(7, u.l.open_browser, ghost)) {
+            m.openUrl(url);
+        }
         u.tip(url);
         if (u.button(3, caption, ghost)) {
             const link = str(url);
@@ -664,9 +694,19 @@ fn detailBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
     const m = &u.s.model;
     const d = m.detail.?.value;
+    const item = m.item() orelse return u.rc;
     u.text(d.title, 16, 0, fg);
-    u.metadata(m.item().?.number, d.state, d.author, "");
+    u.metadata(item.number, d.state, d.author, "");
     if (d.branch.len != 0) u.text(d.branch, 12, 1, muted);
+    if (d.mergeable.len != 0) {
+        if (eq(d.mergeable, "mergeable")) {
+            u.text(u.l.merge_ready, 12, 1, c.VIVA_COLOR_SUCCESS);
+        } else if (eq(d.mergeable, "conflicting")) {
+            u.text(u.l.merge_conflicts, 12, 1, c.VIVA_COLOR_DANGER);
+        } else if (eq(d.mergeable, "unknown")) {
+            u.text(u.l.merge_checking, 12, 1, c.VIVA_COLOR_WARNING);
+        }
+    }
     if (d.labels.len != 0) {
         var lbuf: [400]u8 = undefined;
         var llen: usize = 0;
@@ -689,8 +729,36 @@ fn detailBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     const end = boundary(d.body, u.s.body_start + chunk_bytes);
     if (m.kind == .files) {
         if (d.body.len == 0) u.text(u.l.no_patch, 14, 0, muted);
+        var old_line: u64 = 0;
+        var new_line: u64 = 0;
+        var in_hunk = false;
         var lines = std.mem.splitScalar(u8, d.body[start..end], '\n');
-        while (lines.next()) |line| u.text(if (line.len == 0) " " else line, 12, 0, patchColor(line));
+        while (lines.next()) |line| {
+            if (std.mem.startsWith(u8, line, "@@ ")) {
+                in_hunk = parseHunkStart(line, &old_line, &new_line);
+                u.text(line, 12, 0, c.VIVA_COLOR_INFO);
+                continue;
+            }
+            if (!in_hunk) {
+                u.text(if (line.len == 0) " " else line, 12, 0, patchColor(line));
+                continue;
+            }
+            var lbuf: [1024]u8 = undefined;
+            if (line.len > 0 and line[0] == '+') {
+                const shown = std.fmt.bufPrint(&lbuf, "     {d:>4}  {s}", .{ new_line, line }) catch line;
+                new_line += 1;
+                u.text(shown, 12, 0, c.VIVA_COLOR_SUCCESS);
+            } else if (line.len > 0 and line[0] == '-') {
+                const shown = std.fmt.bufPrint(&lbuf, "{d:>4}       {s}", .{ old_line, line }) catch line;
+                old_line += 1;
+                u.text(shown, 12, 0, c.VIVA_COLOR_DANGER);
+            } else {
+                const shown = std.fmt.bufPrint(&lbuf, "{d:>4} {d:>4}  {s}", .{ old_line, new_line, line }) catch line;
+                old_line += 1;
+                new_line += 1;
+                u.text(shown, 12, 0, fg);
+            }
+        }
         return u.rc;
     }
     u.text(if (d.body.len == 0) u.l.no_body else d.body[start..end], 14, 0, fg);
@@ -731,7 +799,41 @@ fn drawComment(u: *Ui, comment: model.Comment) void {
     u.text(if (shown.len == 0) " " else shown, 14, 0, fg);
     u.divider();
 }
-// Review threads grouped under their file, replies indented with an arrow.
+fn parseHunkStart(line: Str, old_line: *u64, new_line: *u64) bool {
+    const minus = std.mem.indexOfScalar(u8, line, '-') orelse return false;
+    const plus = std.mem.indexOfScalarPos(u8, line, minus + 1, '+') orelse return false;
+    const old_s = line[minus + 1 ..];
+    const old_end = std.mem.indexOfAny(u8, old_s, ", ") orelse old_s.len;
+    const new_s = line[plus + 1 ..];
+    const new_end = std.mem.indexOfAny(u8, new_s, ", ") orelse new_s.len;
+    old_line.* = std.fmt.parseInt(u64, old_s[0..old_end], 10) catch return false;
+    new_line.* = std.fmt.parseInt(u64, new_s[0..new_end], 10) catch return false;
+    return true;
+}
+fn drawThreadEntry(u: *Ui, thread: model.Thread, key_base: u32) void {
+    var line_buf: [64]u8 = undefined;
+    const line = if (thread.line > 0)
+        std.fmt.bufPrint(&line_buf, "{s}{d}{s}", .{ u.l.thread_line_prefix, thread.line, u.l.thread_line_suffix }) catch u.l.thread_outdated
+    else
+        u.l.thread_outdated;
+    var meta: [600]u8 = undefined;
+    const date = thread.created[0..@min(thread.created.len, 10)];
+    const prefix = if (thread.replyTo != 0) "↳ " else "";
+    if (thread.path.len != 0 and thread.line > 0) {
+        u.text(std.fmt.bufPrint(&meta, "{s}{s}  ·  {s}", .{ prefix, thread.author, date }) catch thread.author, 12, 1, muted);
+        if (u.button(key_base, line, ghost)) {
+            u.s.model.openFile(thread.path, thread.line);
+        }
+    } else {
+        u.text(std.fmt.bufPrint(&meta, "{s}{s}  ·  {s}  ·  {s}", .{ prefix, thread.author, date, line }) catch thread.author, 12, 1, muted);
+    }
+    const cut = boundary(thread.body, chunk_bytes);
+    var clipped: [chunk_bytes + 4]u8 = undefined;
+    const shown = if (cut < thread.body.len) std.fmt.bufPrint(&clipped, "{s}…", .{thread.body[0..cut]}) catch thread.body[0..cut] else thread.body;
+    u.text(if (shown.len == 0) " " else shown, 14, 0, fg);
+    u.divider();
+}
+// Review threads grouped by sorted file path, with replies nested directly under their root.
 fn drawThreads(u: *Ui, d: model.Detail) void {
     u.divider();
     var roots: usize = 0;
@@ -739,7 +841,7 @@ fn drawThreads(u: *Ui, d: model.Detail) void {
         roots += 1;
     };
     var buf: [96]u8 = undefined;
-    u.text(std.fmt.bufPrint(&buf, "{s} ({d})", .{ u.l.review_threads, roots }) catch unreachable, 13, 1, muted);
+    u.text(std.fmt.bufPrint(&buf, "{s} ({d})", .{ u.l.review_threads, roots }) catch u.l.review_threads, 13, 1, muted);
     if (d.threadsFailed) {
         u.text(u.l.threads_failed, 12, 0, c.VIVA_COLOR_DANGER);
         return;
@@ -748,26 +850,63 @@ fn drawThreads(u: *Ui, d: model.Detail) void {
         u.text(u.l.no_review_threads, 13, 0, muted);
         return;
     }
+    // Sort root thread indices by (path, id) so threads under the same file stay grouped.
+    var order: [100]usize = undefined;
+    var count: usize = 0;
+    for (d.threads, 0..) |thread, i| {
+        if (thread.replyTo == 0 and count < order.len) {
+            order[count] = i;
+            count += 1;
+        }
+    }
+    var i: usize = 1;
+    while (i < count) : (i += 1) {
+        const cur = order[i];
+        var j = i;
+        while (j > 0) : (j -= 1) {
+            const a = d.threads[order[j - 1]];
+            const b = d.threads[cur];
+            const cmp = std.mem.order(u8, a.path, b.path);
+            if (cmp == .lt or (cmp == .eq and a.id <= b.id)) break;
+            order[j] = order[j - 1];
+        }
+        order[j] = cur;
+    }
+    var drawn: [100]bool = @splat(false);
     var last: Str = "";
-    for (d.threads) |thread| {
+    var btn_key: u32 = 1000;
+    for (order[0..count]) |ri| {
+        const root = d.threads[ri];
+        drawn[ri] = true;
+        if (root.path.len != 0 and !eq(root.path, last)) {
+            last = root.path;
+            btn_key += 1;
+            if (u.button(btn_key, root.path, ghost)) {
+                u.s.model.openFile(root.path, 1);
+            }
+        }
+        btn_key += 1;
+        drawThreadEntry(u, root, btn_key);
+        for (d.threads, 0..) |reply, j| {
+            if (j < drawn.len and !drawn[j] and reply.replyTo == root.id) {
+                drawn[j] = true;
+                btn_key += 1;
+                drawThreadEntry(u, reply, btn_key);
+            }
+        }
+    }
+    // Render any orphan replies whose parent comment was outside the fetched window.
+    for (d.threads, 0..) |thread, j| {
+        if (j < drawn.len and drawn[j]) continue;
         if (thread.path.len != 0 and !eq(thread.path, last)) {
             last = thread.path;
-            u.text(thread.path, 13, 1, fg);
+            btn_key += 1;
+            if (u.button(btn_key, thread.path, ghost)) {
+                u.s.model.openFile(thread.path, 1);
+            }
         }
-        var line_buf: [48]u8 = undefined;
-        const line = if (thread.line > 0)
-            std.fmt.bufPrint(&line_buf, "{s}{d}", .{ u.l.thread_line_prefix, thread.line }) catch unreachable
-        else
-            u.l.thread_outdated;
-        var meta: [600]u8 = undefined;
-        const date = thread.created[0..@min(thread.created.len, 10)];
-        const prefix = if (thread.replyTo != 0) "↳ " else "";
-        u.text(std.fmt.bufPrint(&meta, "{s}{s}  ·  {s}  ·  {s}", .{ prefix, thread.author, date, line }) catch unreachable, 12, 1, muted);
-        const cut = boundary(thread.body, chunk_bytes);
-        var clipped: [chunk_bytes + 4]u8 = undefined;
-        const shown = if (cut < thread.body.len) std.fmt.bufPrint(&clipped, "{s}…", .{thread.body[0..cut]}) catch unreachable else thread.body;
-        u.text(if (shown.len == 0) " " else shown, 14, 0, fg);
-        u.divider();
+        btn_key += 1;
+        drawThreadEntry(u, thread, btn_key);
     }
 }
 fn parts(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
@@ -799,7 +938,14 @@ fn composer(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     const pressed = u.s.pressed orelse return u.rc;
     u.s.pressed = null;
     // Comments and change requests need text; an approval may be empty.
-    if (pressed != .approve and model.blank(text)) return u.rc;
+    if (pressed != .approve and model.blank(text)) {
+        if (pressed == .request_changes) {
+            m.review_empty_error = true;
+            u.redraw();
+        }
+        return u.rc;
+    }
+    m.review_empty_error = false;
     m.act(pressed, text, .merge, &u.s.form);
     u.redraw();
     return u.rc;
@@ -819,9 +965,9 @@ fn mergeBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
     const m = &u.s.model;
     const item = m.item() orelse return u.rc;
-    var buf: [320]u8 = undefined;
+    var buf: [1024]u8 = undefined;
     var title: [128]u8 = undefined;
-    u.text(std.fmt.bufPrint(&buf, "#{d}  {s}", .{ item.number, shortTitle(item.title, &title) }) catch unreachable, 13, 2, fg);
+    u.text(std.fmt.bufPrint(&buf, "#{d}  {s}", .{ item.number, shortTitle(item.title, &title) }) catch item.title, 13, 2, fg);
     var base: Str = item.baseRef;
     if (m.detail) |d| {
         if (d.value.branch.len != 0) {
@@ -837,7 +983,33 @@ fn mergeBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     const value = u.choice(true, 1, u.l.merge_title, &options, set);
     if (value >= 0 and value < 3) u.s.merge_method = @fromBackingInt(@intCast(value));
     const method = u.l.merge_methods[@backingInt(u.s.merge_method)];
-    u.text(std.fmt.bufPrint(&buf, "{s}{d}{s}{s}{s}{s}{s}", .{ u.l.merge_prefix, item.number, u.l.merge_into, base, u.l.merge_using, method, u.l.merge_end }) catch unreachable, 13, 0, fg);
+    u.text(std.fmt.bufPrint(&buf, "{s}{d}{s}{s}{s}{s}{s}", .{ u.l.merge_prefix, item.number, u.l.merge_into, base, u.l.merge_using, method, u.l.merge_end }) catch u.l.merge_title, 13, 0, fg);
+    return u.rc;
+}
+fn checkoutBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    var u = Ui.init(ctx, raw);
+    const m = &u.s.model;
+    const item = m.item() orelse return u.rc;
+    var buf: [512]u8 = undefined;
+    var title: [128]u8 = undefined;
+    u.text(std.fmt.bufPrint(&buf, "#{d}  {s}", .{ item.number, shortTitle(item.title, &title) }) catch item.title, 13, 2, fg);
+    if (m.detail) |d| {
+        if (d.value.branch.len != 0) u.text(d.value.branch, 12, 1, muted);
+    }
+    u.text(std.fmt.bufPrint(&buf, "{s}{d}{s}", .{ u.l.checkout_prompt_prefix, item.number, u.l.checkout_prompt_suffix }) catch u.l.checkout_title, 13, 0, fg);
+    return u.rc;
+}
+fn checkoutFooter(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    var u = Ui.init(ctx, raw);
+    if (u.button(1, u.l.cancel, ghost)) {
+        u.s.checkout_open = false;
+        u.redraw();
+    }
+    if (u.button(2, u.l.checkout_confirm, primary)) {
+        u.s.checkout_open = false;
+        u.s.model.act(.checkout, "", .merge, &u.s.form);
+        u.redraw();
+    }
     return u.rc;
 }
 fn mergeFooter(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
@@ -895,6 +1067,15 @@ fn body(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
         m.sent = false;
         u.s.clear_compose = true;
     }
+    if (m.toast) |act_done| {
+        m.toast = null;
+        var tbuf: [128]u8 = undefined;
+        const msg = if (act_done == .create)
+            std.fmt.bufPrint(&tbuf, "{s} #{d}", .{ u.l.done[@backingInt(act_done)], m.notice_number }) catch u.l.done[@backingInt(act_done)]
+        else
+            u.l.done[@backingInt(act_done)];
+        m.notify("info", msg);
+    }
     u.row(2, topBar);
     u.divider();
     const sub_list = m.kind == .files or m.kind == .checks;
@@ -909,15 +1090,43 @@ fn body(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     if (m.selected == null and !sub_list) {
         if (m.view == .inbox or m.state == .open) u.row(6, kindBar);
         u.row(7, searchBar);
-        if (m.view == .inbox and m.filter_open) u.column(13, inboxFilters);
+        if (m.inboxStyle() and m.filter_open) u.column(13, inboxFilters);
     }
     if (m.parent != 0 and m.selected == null) u.row(8, listBack);
     if (m.selected != null) u.flow(9, actions);
     if (m.notice != .none) u.row(10, noticeRow);
     if (m.view == .inbox and m.inbox_failed_len != 0) {
         var fbuf: [800]u8 = undefined;
-        const failed = std.fmt.bufPrint(&fbuf, "{s}{s}{s}", .{ u.l.failed_prefix, m.failedRepos(), u.l.failed_suffix }) catch unreachable;
+        const raw_failed = m.failedRepos();
+        const max_list = fbuf.len -| (u.l.failed_prefix.len + u.l.failed_suffix.len + 4);
+        const clipped = if (raw_failed.len > max_list) raw_failed[0..boundary(raw_failed, max_list)] else raw_failed;
+        const ellipsis: Str = if (clipped.len < raw_failed.len) "…" else "";
+        const failed = std.fmt.bufPrint(&fbuf, "{s}{s}{s}{s}", .{ u.l.failed_prefix, clipped, ellipsis, u.l.failed_suffix }) catch raw_failed;
         u.text(failed, 12, 0, c.VIVA_COLOR_DANGER);
+    }
+    if (m.selected == null and m.inboxStyle()) {
+        if (m.pageOf()) |page| {
+            var pbuf: [512]u8 = undefined;
+            var plen: usize = 0;
+            var any_partial = false;
+            for (page.items) |it| {
+                if (!it.partial) continue;
+                any_partial = true;
+                const rname = if (it.repo.len != 0) it.repo else m.resolved();
+                if (rname.len == 0 or std.mem.indexOf(u8, pbuf[0..plen], rname) != null) continue;
+                const sep: Str = if (plen > 0) ", " else "";
+                if (plen + sep.len + rname.len > pbuf.len) break;
+                @memcpy(pbuf[plen .. plen + sep.len], sep);
+                plen += sep.len;
+                @memcpy(pbuf[plen .. plen + rname.len], rname);
+                plen += rname.len;
+            }
+            if (any_partial and plen > 0) {
+                var obuf: [640]u8 = undefined;
+                const warn = std.fmt.bufPrint(&obuf, "{s}{s}{s}", .{ u.l.partial_prefix, pbuf[0..plen], u.l.partial_suffix }) catch pbuf[0..plen];
+                u.text(warn, 12, 0, c.VIVA_COLOR_WARNING);
+            }
+        }
     }
     var buf: [256]u8 = undefined;
     const repo = m.resolved();
@@ -937,12 +1146,16 @@ fn body(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
         .invalid => u.text(u.l.invalid, 14, 0, c.VIVA_COLOR_DANGER),
         .malformed => u.text(u.l.malformed, 14, 0, c.VIVA_COLOR_DANGER),
         .ready => if (m.detail) |d| {
-            if (u.rc == c.VIVA_OK) u.rc = c.viva_scroll(u.s.call, ctx, &.{ .size = @sizeOf(c.VivaScrollArgs), .key = @truncate(500 +% m.seq +% u.s.body_start), .flags = c.VIVA_SCROLL_FLAG_SCROLLBARS, .direction = c.VIVA_SCROLL_DIRECTION_VERTICAL, .grow = 1, .gap = 8, .children = detailBody, .user = u.s }, null);
+            if (u.rc == c.VIVA_OK) u.rc = c.viva_scroll(u.s.call, ctx, &.{ .size = @sizeOf(c.VivaScrollArgs), .key = @truncate(500 +% m.detail_seq +% u.s.body_start), .flags = c.VIVA_SCROLL_FLAG_SCROLLBARS, .direction = c.VIVA_SCROLL_DIRECTION_VERTICAL, .grow = 1, .gap = 8, .children = detailBody, .user = u.s }, null);
             if (d.value.body.len > chunk_bytes) u.row(12, parts);
             const kind = m.detailKind();
-            if (m.kind != .files and (kind == .pulls or kind == .issues)) u.column(11, composer);
+            if (m.kind != .files and (kind == .pulls or kind == .issues)) {
+                if (m.review_empty_error) u.text(u.l.review_needs_body, 12, 0, c.VIVA_COLOR_DANGER);
+                u.column(11, composer);
+            }
         } else showList(&u),
     }
+    if (u.s.checkout_open and m.selected != null and u.dialog(checkout_dialog, u.l.checkout_title, checkoutBody, checkoutFooter)) u.s.checkout_open = false;
     if (u.s.merge_open and m.selected != null and u.dialog(merge_dialog, u.l.merge_title, mergeBody, mergeFooter)) u.s.merge_open = false;
     if (u.s.create_open and u.dialog(create_dialog, u.l.new_pr, createBody, createFooter)) u.s.create_open = false;
     return u.rc;

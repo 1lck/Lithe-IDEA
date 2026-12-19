@@ -10,6 +10,23 @@ const eq = rpc.eq;
 const sys = @import("sys.zig");
 const context_method = "lithe/host/workspace/getContext";
 const capabilities_method = "lithe/host/getCapabilities";
+const browser_open_method = "lithe/host/browser/openExternal";
+const editor_open_method = "lithe/host/editor/open";
+const window_info_method = "lithe/host/window/showInformation";
+const window_warn_method = "lithe/host/window/showWarning";
+const window_err_method = "lithe/host/window/showError";
+
+fn validRelPath(path: Str) bool {
+    if (path.len == 0 or path.len > 1024 or path[0] == '/') return false;
+    if (path.len >= 2 and path[1] == ':') return false;
+    if (!std.unicode.utf8ValidateSlice(path)) return false;
+    for (path) |ch| if (ch == 0 or ch == '\\') return false;
+    var it = std.mem.splitScalar(u8, path, '/');
+    while (it.next()) |seg| {
+        if (eq(seg, ".") or eq(seg, "..")) return false;
+    }
+    return true;
+}
 
 const max_jobs = 64;
 const max_children = 4;
@@ -25,6 +42,9 @@ const Job = struct {
     function: Str,
     context: Value,
     host_id: ?i64 = null,
+    host_op: enum { none, open_url, open_file_ctx, open_file, notify } = .none,
+    host_arg: Str = "",
+    host_line: i64 = 1,
     query: gh.Query = undefined,
     child: ?Child = null,
 
@@ -65,6 +85,34 @@ const Session = struct {
     }
     fn hostReply(s: *Session, j: *Job, message: Value) !void {
         j.host_id = null;
+        if (j.host_op != .none) {
+            if (get(message, "error") != .null) return error.Upstream;
+            if (j.host_op == .open_file_ctx) {
+                const result = get(message, "result");
+                const folders = get(result, "folders");
+                if (folders != .array or folders.array.items.len == 0) return error.Workspace;
+                const folder = folders.array.items[0];
+                var root_id = text(get(folder, "rootID"));
+                if (root_id.len == 0) root_id = text(get(folder, "id"));
+                if (root_id.len == 0) return error.Workspace;
+                j.host_op = .open_file;
+                const line = if (j.host_line > 0) j.host_line else 1;
+                return s.ask(j, editor_open_method, .{
+                    .context = .{
+                        .contextID = text(get(j.context, "contextID")),
+                        .generation = get(j.context, "generation").integer,
+                    },
+                    .resource = .{ .rootID = root_id, .path = j.host_arg },
+                    .range = .{
+                        .start = .{ .line = line, .character = 1 },
+                        .end = .{ .line = line, .character = 1 },
+                    },
+                });
+            }
+            try rpc.send(.{ .jsonrpc = "2.0", .id = j.id, .result = .{ .ok = true } });
+            j.cleanup();
+            return;
+        }
         if (get(message, "error") != .null) return error.Workspace;
         const result = get(message, "result");
         if (j.query.stage == .capabilities) {
@@ -135,7 +183,8 @@ const Session = struct {
         const mode = std.meta.stringToEnum(gh.Mode, if (std.mem.startsWith(u8, func, "github.")) func[7..] else "") orelse return rpc.reject(id, -32602, error.Invalid, s.zh);
         if (!rpc.token(op)) return rpc.reject(id, -32602, error.Invalid, s.zh);
         if (mode == .repos) {
-            const result = gh.repos(arena.allocator(), get(p, "params")) catch |e| return rpc.reject(id, if (e == error.Invalid) -32602 else -32000, e, s.zh);
+            const started = sys.millis();
+            const result = gh.repos(arena.allocator(), get(p, "params")) catch |e| return rpc.failure(id, func, op, sys.millis() - started, e, s.zh);
             return rpc.send(.{ .jsonrpc = "2.0", .id = id, .result = result });
         }
         const j = for (&s.jobs) |*slot| {
@@ -144,10 +193,48 @@ const Session = struct {
         // Transfer this frame's storage only for an accepted invocation.
         j.* = .{ .active = true, .arena = arena.*, .started = sys.millis(), .id = id, .op = op, .function = func, .context = get(p, "context") };
         arena.* = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+        if (mode == .open_url or mode == .open_file or mode == .notify) {
+            const generation = get(j.context, "generation");
+            const ctx_id = text(get(j.context, "contextID"));
+            if (!rpc.token(ctx_id) or generation != .integer or generation.integer <= 0) return s.fail(j, error.Workspace);
+            const params = get(p, "params");
+            if (params != .object) return s.fail(j, error.Invalid);
+            const ctx_ref = .{ .contextID = ctx_id, .generation = generation.integer };
+            if (mode == .open_url) {
+                const url = text(get(params, "url"));
+                if (url.len == 0 or url.len > 4096 or (!std.mem.startsWith(u8, url, "https://") and !std.mem.startsWith(u8, url, "http://"))) return s.fail(j, error.Invalid);
+                j.host_op = .open_url;
+                return s.ask(j, browser_open_method, .{ .context = ctx_ref, .url = url });
+            } else if (mode == .open_file) {
+                const path = text(get(params, "path"));
+                if (!validRelPath(path)) return s.fail(j, error.Invalid);
+                const line_v = get(params, "line");
+                const line: i64 = if (line_v == .integer and line_v.integer > 0) line_v.integer else 1;
+                j.host_op = .open_file_ctx;
+                j.host_arg = path;
+                j.host_line = line;
+                return s.ask(j, context_method, .{ .context = ctx_ref });
+            } else {
+                const msg = text(get(params, "text"));
+                if (msg.len == 0 or msg.len > 2000 or !std.unicode.utf8ValidateSlice(msg)) return s.fail(j, error.Invalid);
+                const level = text(get(params, "level"));
+                const method: Str = if (eq(level, "warning")) window_warn_method else if (eq(level, "error")) window_err_method else window_info_method;
+                j.host_op = .notify;
+                return s.ask(j, method, .{ .context = ctx_ref, .text = msg });
+            }
+        }
         j.query = gh.Query.parse(get(p, "params"), mode) catch |e| return s.fail(j, e);
         if (j.query.stage == .capabilities) {
             const generation = get(j.context, "generation");
-            if (!rpc.token(text(get(j.context, "contextID"))) or generation != .integer or generation.integer <= 0) return s.fail(j, error.Workspace);
+            if (!rpc.token(text(get(j.context, "contextID"))) or generation != .integer or generation.integer <= 0) {
+                if (j.query.mode == .list and j.query.kind == .inbox and j.query.repo.len == 0) {
+                    j.query.graphql = false;
+                    j.query.stage = .fetch;
+                    s.enqueue(j, null);
+                    return;
+                }
+                return s.fail(j, error.Workspace);
+            }
             return s.ask(j, capabilities_method, .{});
         }
         s.enqueue(j, null);
@@ -168,7 +255,13 @@ const Session = struct {
             if (msg.object.contains("result") or msg.object.contains("error")) {
                 if (id == .integer) for (&s.jobs) |*j| {
                     if (!j.active or j.host_id != id.integer) continue;
-                    s.hostReply(j, msg) catch |e| try s.fail(j, e);
+                    s.hostReply(j, msg) catch |e| {
+                        if (j.query.mode == .list and j.query.kind == .inbox and j.query.repo.len == 0) {
+                            j.query.graphql = false;
+                            j.query.stage = .fetch;
+                            s.enqueue(j, null);
+                        } else try s.fail(j, e);
+                    };
                     break;
                 };
             } else try rpc.reject(.null, -32600, error.Invalid, s.zh);

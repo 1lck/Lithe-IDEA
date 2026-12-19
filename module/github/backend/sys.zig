@@ -79,9 +79,12 @@ pub fn readSmall(path: [*:0]const u8, buf: []u8) ?[]const u8 {
     var used: usize = 0;
     while (used < buf.len) {
         const n = read(fd, buf[used..]) catch return null;
-        if (n == 0) break;
+        if (n == 0) return buf[0..used];
         used += n;
     }
+    var extra: [1]u8 = undefined;
+    const more = read(fd, &extra) catch return null;
+    if (more != 0) return null;
     return buf[0..used];
 }
 // Replace `path` with `bytes` through a temporary file and rename.
