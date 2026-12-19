@@ -403,7 +403,7 @@ func TestReviewThreads(t *testing.T) {
 	p.expect(t, "old thread")
 	p.press(t, "Open in browser")
 	openUrl := receive(t, p.requests)
-	if args := decode(t, openUrl); openUrl.name != "github.open_url" || args["url"] != "https://github.com/demo/repo/pull/73" {
+	if args := decode(t, openUrl); openUrl.name != "github.openUrl" || args["url"] != "https://github.com/demo/repo/pull/73" {
 		t.Fatalf("unexpected open_url: %s %s", openUrl.name, openUrl.args)
 	}
 	p.shot(t, "en-US-review-threads")
@@ -489,7 +489,11 @@ func TestCreatePullRequest(t *testing.T) {
 	p := openPanel(t, "en-US", false)
 	p.answer(t, p.answerRepos(t, noRepos), pulls, "New PR")
 	p.press(t, "New PR")
-	p.expect(t, "Create as draft")
+	br := receive(t, p.requests)
+	if br.name != "github.branch" {
+		t.Fatalf("expected github.branch on New PR, got %s %s", br.name, br.args)
+	}
+	p.answer(t, br, `{"branch":"","published":false,"base":""}`, "Create as draft")
 	// Title and head are required before Create appears.
 	if p.shows(t, "Create") {
 		t.Fatal("create offered for an empty form")
@@ -514,6 +518,42 @@ func TestCreatePullRequest(t *testing.T) {
 	}
 	if p.shows(t, "Create as draft") {
 		t.Fatal("form stayed open after create")
+	}
+}
+
+func TestCreatePullRequestBranchDetectionAndPublish(t *testing.T) {
+	p := openPanel(t, "en-US", false)
+	p.answer(t, p.answerRepos(t, noRepos), pulls, "New PR")
+	p.press(t, "New PR")
+	br := receive(t, p.requests)
+	if br.name != "github.branch" {
+		t.Fatalf("expected github.branch, got %s %s", br.name, br.args)
+	}
+	p.answer(t, br, `{"branch":"feat/split-diff","published":false,"base":"main"}`, "Publish branch")
+	if !strings.Contains(strings.Join(p.Texts(), " "), "Local branch feat/split-diff is not pushed to origin.") {
+		t.Fatalf("missing unpublished branch warning in %q", p.Texts())
+	}
+	p.press(t, "Publish branch")
+	pub := receive(t, p.requests)
+	if args := decode(t, pub); pub.name != "github.act" || args["action"] != "publish" || args["head"] != "feat/split-diff" {
+		t.Fatalf("unexpected publish: %s %s", pub.name, pub.args)
+	}
+	p.answer(t, pub, `{"ok":true,"number":0,"url":"","message":""}`, "Branch pushed to origin.")
+	toast := receive(t, p.requests)
+	if args := decode(t, toast); toast.name != "github.notify" || args["text"] != "Branch pushed to origin." {
+		t.Fatalf("unexpected publish toast: %s %s", toast.name, toast.args)
+	}
+	toast.reply <- `{"ok":true}`
+	if p.shows(t, "Publish branch") {
+		t.Fatal("Publish branch still shown after publishing")
+	}
+	check(t, p.ClickLabel("Title"))
+	check(t, p.Type("Support split diff"))
+	check(t, p.Frame())
+	p.press(t, "Create")
+	cr := receive(t, p.requests)
+	if args := decode(t, cr); cr.name != "github.act" || args["action"] != "create" || args["head"] != "feat/split-diff" || args["base"] != "main" {
+		t.Fatalf("unexpected create after prefill: %s %s", cr.name, cr.args)
 	}
 }
 
@@ -594,7 +634,18 @@ func TestInboxAndFiles(t *testing.T) {
 		t.Fatalf("unexpected file detail: %s", patch.args)
 	}
 	p.answer(t, patch, `{"title":"src/parse.zig","body":"@@ -1,2 +1,3 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n+const c = 4;","state":"modified","url":"https://github.com/other/tool/pull/5/files","author":"+2 −1"}`, "        3  +const c = 4;")
+	diffReq := receive(t, p.requests)
+	if args := decode(t, diffReq); diffReq.name != "github.showDiff" || args["title"] != "src/parse.zig" || args["originalTitle"] != "PR #5 (base)" {
+		t.Fatalf("unexpected auto showDiff: %s %s", diffReq.name, diffReq.args)
+	}
+	diffReq.reply <- `{"ok":true}`
 	p.expect(t, "   2       -const b = 2;")
+	p.press(t, "Split Diff")
+	diffAgain := receive(t, p.requests)
+	if diffAgain.name != "github.showDiff" {
+		t.Fatalf("Split Diff button did not invoke github.showDiff: %s", diffAgain.name)
+	}
+	diffAgain.reply <- `{"ok":true}`
 	if p.shows(t, "Comment") || p.shows(t, "Leave a comment") {
 		t.Fatal("file diff offered a comment box")
 	}

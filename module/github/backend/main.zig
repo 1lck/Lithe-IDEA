@@ -12,9 +12,16 @@ const context_method = "lithe/host/workspace/getContext";
 const capabilities_method = "lithe/host/getCapabilities";
 const browser_open_method = "lithe/host/browser/openExternal";
 const editor_open_method = "lithe/host/editor/open";
+const editor_diff_method = "lithe/host/editor/showDiff";
 const window_info_method = "lithe/host/window/showInformation";
 const window_warn_method = "lithe/host/window/showWarning";
 const window_err_method = "lithe/host/window/showError";
+
+fn validSingleLine(s: Str, limit: usize) bool {
+    if (s.len > limit or !std.unicode.utf8ValidateSlice(s)) return false;
+    for (s) |ch| if (ch == 0 or ch == '\n' or ch == '\r') return false;
+    return true;
+}
 
 fn validRelPath(path: Str) bool {
     if (path.len == 0 or path.len > 1024 or path[0] == '/') return false;
@@ -42,7 +49,7 @@ const Job = struct {
     function: Str,
     context: Value,
     host_id: ?i64 = null,
-    host_op: enum { none, open_url, open_file_ctx, open_file, notify } = .none,
+    host_op: enum { none, open_url, open_file_ctx, open_file, notify, show_diff } = .none,
     host_arg: Str = "",
     host_line: i64 = 1,
     query: gh.Query = undefined,
@@ -135,7 +142,13 @@ const Session = struct {
         if (folders != .array or folders.array.items.len != 1) return error.Workspace;
         const path = text(get(folders.array.items[0], "path"));
         if (path.len == 0 or path[0] != '/' or path.len > 4096 or std.mem.indexOfScalar(u8, path, 0) != null) return error.Workspace;
-        j.query.stage = .detect;
+        if (j.query.mode == .branch) {
+            j.query.stage = .branch_head;
+        } else if (j.query.act != null and j.query.act.?.action == .publish) {
+            j.query.stage = .fetch;
+        } else {
+            j.query.stage = .detect;
+        }
         // The host reply frame is discarded before a queued job may start.
         s.enqueue(j, try j.arena.allocator().dupe(u8, path));
     }
@@ -175,7 +188,18 @@ const Session = struct {
         if (try j.query.consume(a, out.bytes, out.failed)) |result| {
             try rpc.send(.{ .jsonrpc = "2.0", .id = j.id, .result = result });
             j.cleanup();
-        } else try launch(j, j.cwd);
+        } else {
+            launch(j, j.cwd) catch |e| {
+                if (e == error.Missing) {
+                    if (try j.query.consume(a, "", true)) |result| {
+                        try rpc.send(.{ .jsonrpc = "2.0", .id = j.id, .result = result });
+                        j.cleanup();
+                        return;
+                    }
+                }
+                return e;
+            };
+        }
     }
     fn invoke(s: *Session, id: Value, p: Value, arena: *std.heap.ArenaAllocator) !void {
         const func = text(get(p, "functionID"));
@@ -193,19 +217,19 @@ const Session = struct {
         // Transfer this frame's storage only for an accepted invocation.
         j.* = .{ .active = true, .arena = arena.*, .started = sys.millis(), .id = id, .op = op, .function = func, .context = get(p, "context") };
         arena.* = std.heap.ArenaAllocator.init(std.heap.page_allocator);
-        if (mode == .open_url or mode == .open_file or mode == .notify) {
+        if (mode == .openUrl or mode == .openFile or mode == .notify or mode == .showDiff) {
             const generation = get(j.context, "generation");
             const ctx_id = text(get(j.context, "contextID"));
             if (!rpc.token(ctx_id) or generation != .integer or generation.integer <= 0) return s.fail(j, error.Workspace);
             const params = get(p, "params");
             if (params != .object) return s.fail(j, error.Invalid);
             const ctx_ref = .{ .contextID = ctx_id, .generation = generation.integer };
-            if (mode == .open_url) {
+            if (mode == .openUrl) {
                 const url = text(get(params, "url"));
                 if (url.len == 0 or url.len > 4096 or (!std.mem.startsWith(u8, url, "https://") and !std.mem.startsWith(u8, url, "http://"))) return s.fail(j, error.Invalid);
                 j.host_op = .open_url;
                 return s.ask(j, browser_open_method, .{ .context = ctx_ref, .url = url });
-            } else if (mode == .open_file) {
+            } else if (mode == .openFile) {
                 const path = text(get(params, "path"));
                 if (!validRelPath(path)) return s.fail(j, error.Invalid);
                 const line_v = get(params, "line");
@@ -214,6 +238,24 @@ const Session = struct {
                 j.host_arg = path;
                 j.host_line = line;
                 return s.ask(j, context_method, .{ .context = ctx_ref });
+            } else if (mode == .showDiff) {
+                const title = text(get(params, "title"));
+                const patch = text(get(params, "patch"));
+                const orig_title = text(get(params, "originalTitle"));
+                const mod_title = text(get(params, "modifiedTitle"));
+                if (title.len == 0 or !validSingleLine(title, 256)) return s.fail(j, error.Invalid);
+                if (patch.len == 0 or patch.len > 200 * 1024 or !std.unicode.utf8ValidateSlice(patch)) return s.fail(j, error.Invalid);
+                if (!validSingleLine(orig_title, 256) or !validSingleLine(mod_title, 256)) return s.fail(j, error.Invalid);
+                const sides = gh.splitPatch(j.arena.allocator(), patch) catch |e| return s.fail(j, e);
+                j.host_op = .show_diff;
+                return s.ask(j, editor_diff_method, .{
+                    .context = ctx_ref,
+                    .title = title,
+                    .original = sides.original,
+                    .modified = sides.modified,
+                    .originalTitle = if (orig_title.len != 0) orig_title else "Base",
+                    .modifiedTitle = if (mod_title.len != 0) mod_title else "Head",
+                });
             } else {
                 const msg = text(get(params, "text"));
                 if (msg.len == 0 or msg.len > 2000 or !std.unicode.utf8ValidateSlice(msg)) return s.fail(j, error.Invalid);
@@ -280,7 +322,17 @@ const Session = struct {
             } else {
                 try rpc.send(.{ .jsonrpc = "2.0", .id = id, .result = .{ .capabilities = .{ .experimental = .{
                     .litheLogging = .{ .version = 0 },
-                    .litheFunctions = .{ .version = 0, .functions = .{ .{ .id = "github.list" }, .{ .id = "github.detail" }, .{ .id = "github.act" }, .{ .id = "github.repos" } } },
+                    .litheFunctions = .{ .version = 0, .functions = .{
+                        .{ .id = "github.list" },
+                        .{ .id = "github.detail" },
+                        .{ .id = "github.act" },
+                        .{ .id = "github.repos" },
+                        .{ .id = "github.branch" },
+                        .{ .id = "github.openUrl" },
+                        .{ .id = "github.openFile" },
+                        .{ .id = "github.notify" },
+                        .{ .id = "github.showDiff" },
+                    } },
                 } } } });
                 s.phase = .ready;
             }

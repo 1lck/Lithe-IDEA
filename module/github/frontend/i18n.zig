@@ -61,7 +61,7 @@ pub const Labels = struct {
     act_failed: Str,
     act_busy: Str,
     rejected: Str,
-    done: [6]Str,
+    done: [7]Str,
     inbox: Str,
     read: Str,
     add: Str,
@@ -117,6 +117,10 @@ pub const Labels = struct {
     checkout_confirm: Str,
     checkout_prompt_prefix: Str,
     checkout_prompt_suffix: Str,
+    publish_branch: Str,
+    branch_unpublished_prefix: Str,
+    branch_unpublished_suffix: Str,
+    split_diff: Str,
 };
 pub const en = Labels{
     .tabs = .{ "PRs", "Issues", "Inbox", "Notifications", "Checks" },
@@ -175,7 +179,7 @@ pub const en = Labels{
     .act_failed = "Request failed. Check gh sign-in and access, then try again.",
     .act_busy = "Too many requests. Try again in a moment.",
     .rejected = "GitHub rejected the request.",
-    .done = .{ "Comment posted.", "Approved.", "Changes requested.", "Merged.", "Pull request created.", "Checked out in the project." },
+    .done = .{ "Comment posted.", "Approved.", "Changes requested.", "Merged.", "Pull request created.", "Checked out in the project.", "Branch pushed to origin." },
     .inbox = "Inbox",
     .read = "Mark all as read",
     .add = "Add repositories",
@@ -231,6 +235,10 @@ pub const en = Labels{
     .checkout_confirm = "Confirm check out",
     .checkout_prompt_prefix = "Switch the local workspace to PR #",
     .checkout_prompt_suffix = "?",
+    .publish_branch = "Publish branch",
+    .branch_unpublished_prefix = "Local branch ",
+    .branch_unpublished_suffix = " is not pushed to origin.",
+    .split_diff = "Split Diff",
 };
 pub const zh = Labels{
     .tabs = .{ "拉取请求", "议题", "收件箱", "通知", "检查" },
@@ -289,7 +297,7 @@ pub const zh = Labels{
     .act_failed = "请求失败。请检查 gh 登录状态和权限后重试。",
     .act_busy = "请求过多，请稍后重试。",
     .rejected = "GitHub 拒绝了该请求。",
-    .done = .{ "评论已发布。", "已批准。", "已要求修改。", "已合并。", "拉取请求已创建。", "已在项目中检出。" },
+    .done = .{ "评论已发布。", "已批准。", "已要求修改。", "已合并。", "拉取请求已创建。", "已在项目中检出。", "分支已推送到 origin。" },
     .inbox = "收件箱",
     .read = "全部标为已读",
     .add = "添加仓库",
@@ -345,6 +353,10 @@ pub const zh = Labels{
     .checkout_confirm = "确认检出",
     .checkout_prompt_prefix = "将本地工作区切换到 PR #",
     .checkout_prompt_suffix = "？",
+    .publish_branch = "推送分支",
+    .branch_unpublished_prefix = "本地分支 ",
+    .branch_unpublished_suffix = " 尚未推送到 origin。",
+    .split_diff = "并排 Diff",
 };
 
 // Row status text: the review state for inbox-style PR rows, GitHub state

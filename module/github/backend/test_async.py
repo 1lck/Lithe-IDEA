@@ -482,7 +482,7 @@ class Backend(unittest.IsolatedAsyncioTestCase):
 
     async def test_host_open_url_open_file_and_notify(self):
         context = {'contextID': 'demo', 'generation': 1}
-        self.send('lithe/function/invoke', 2, functionID='github.open_url', operationID='u1',
+        self.send('lithe/function/invoke', 2, functionID='github.openUrl', operationID='u1',
                   params={'url': 'https://github.com/demo/repo/pull/7'}, context=context)
         req = await self.reply(1)
         self.assertEqual(req['method'], 'lithe/host/browser/openExternal')
@@ -490,7 +490,7 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         self.write({'jsonrpc': '2.0', 'id': 1, 'result': {'opened': True}})
         self.assertEqual((await self.reply(2))['result'], {'ok': True})
 
-        self.send('lithe/function/invoke', 3, functionID='github.open_file', operationID='f1',
+        self.send('lithe/function/invoke', 3, functionID='github.openFile', operationID='f1',
                   params={'path': 'src/a.zig', 'line': 12}, context=context)
         ctx_req = await self.reply(2)
         self.assertEqual(ctx_req['method'], 'lithe/host/workspace/getContext')
@@ -509,6 +509,85 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(toast_req['params']['text'], 'Merged.')
         self.write({'jsonrpc': '2.0', 'id': 4, 'result': {'selectedIndex': None}})
         self.assertEqual((await self.reply(4))['result'], {'ok': True})
+
+    async def test_show_diff_reconstructs_original_and_modified(self):
+        context = {'contextID': 'demo', 'generation': 1}
+        patch = '@@ -1,2 +1,3 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n+const c = 4;'
+        self.send('lithe/function/invoke', 2, functionID='github.showDiff', operationID='d1',
+                  params={'title': 'src/parse.zig', 'patch': patch,
+                          'originalTitle': 'PR #5 (base)', 'modifiedTitle': 'PR #5 (head)'},
+                  context=context)
+        req = await self.reply(1)
+        self.assertEqual(req['method'], 'lithe/host/editor/showDiff')
+        self.assertEqual(req['params']['title'], 'src/parse.zig')
+        self.assertEqual(req['params']['originalTitle'], 'PR #5 (base)')
+        self.assertEqual(req['params']['modifiedTitle'], 'PR #5 (head)')
+        self.assertEqual(req['params']['original'], 'const a = 1;\nconst b = 2;\n')
+        self.assertEqual(req['params']['modified'], 'const a = 1;\nconst b = 3;\nconst c = 4;\n')
+        self.write({'jsonrpc': '2.0', 'id': 1, 'result': {'opened': True}})
+        self.assertEqual((await self.reply(2))['result'], {'ok': True})
+
+    async def test_git_fallback_for_detect_and_checkout(self):
+        git_bin = self.root / 'git'
+        git_bin.write_text(FAKE_GH)
+        git_bin.chmod(0o700)
+        self.can(
+            ['repo view', '', 1],
+            ['remote get-url origin', 'git@github.com:demo/repo.git\n', 0],
+            ['pr checkout 7', '', 1],
+            ['fetch origin refs/pull/7/head', '', 0],
+            ['checkout -B pr-7 FETCH_HEAD', '', 0],
+        )
+        context = {'contextID': 'demo', 'generation': 1}
+        self.send('lithe/function/invoke', 2, functionID='github.act', operationID='co1',
+                  params={'repo': 'demo/repo', 'action': 'checkout', 'number': 7}, context=context)
+        method = 'lithe/host/workspace/getContext'
+        self.assertEqual((await self.reply(1))['method'], 'lithe/host/getCapabilities')
+        self.write({'jsonrpc': '2.0', 'id': 1, 'result': {'services': {'workspace': {'methods': [method]}}}})
+        self.assertEqual((await self.reply(2))['method'], method)
+        self.write({'jsonrpc': '2.0', 'id': 2, 'result': {**context, 'authority': {'kind': 'local'},
+                    'folders': [{'path': str(self.root)}]}})
+        res = (await self.reply(2))['result']
+        self.assertEqual(res, {'ok': True, 'number': 7, 'url': '', 'message': ''})
+        called = [c['args'][:2] for c in self.calls()]
+        self.assertEqual(called, [
+            ['repo', 'view'],
+            ['remote', 'get-url'],
+            ['pr', 'checkout'],
+            ['fetch', 'origin'],
+            ['checkout', '-B'],
+        ])
+
+    async def test_branch_detection_and_publish(self):
+        git_bin = self.root / 'git'
+        git_bin.write_text(FAKE_GH)
+        git_bin.chmod(0o700)
+        self.can(
+            ['rev-parse --abbrev-ref HEAD', 'feat/new-ui\n', 0],
+            ['rev-parse --abbrev-ref --symbolic-full-name @{u}', '', 128],
+            ['symbolic-ref --short refs/remotes/origin/HEAD', 'origin/main\n', 0],
+            ['push -u origin feat/new-ui', '', 0],
+        )
+        context = {'contextID': 'demo', 'generation': 1}
+        method = 'lithe/host/workspace/getContext'
+        self.send('lithe/function/invoke', 2, functionID='github.branch', operationID='br1',
+                  params={}, context=context)
+        self.assertEqual((await self.reply(1))['method'], 'lithe/host/getCapabilities')
+        self.write({'jsonrpc': '2.0', 'id': 1, 'result': {'services': {'workspace': {'methods': [method]}}}})
+        self.assertEqual((await self.reply(2))['method'], method)
+        self.write({'jsonrpc': '2.0', 'id': 2, 'result': {**context, 'authority': {'kind': 'local'},
+                    'folders': [{'path': str(self.root)}]}})
+        self.assertEqual((await self.reply(2))['result'], {'branch': 'feat/new-ui', 'published': False, 'base': 'main'})
+
+        self.send('lithe/function/invoke', 3, functionID='github.act', operationID='pub1',
+                  params={'action': 'publish', 'head': 'feat/new-ui'}, context=context)
+        self.assertEqual((await self.reply(3))['method'], 'lithe/host/getCapabilities')
+        self.write({'jsonrpc': '2.0', 'id': 3, 'result': {'services': {'workspace': {'methods': [method]}}}})
+        self.assertEqual((await self.reply(4))['method'], method)
+        self.write({'jsonrpc': '2.0', 'id': 4, 'result': {**context, 'authority': {'kind': 'local'},
+                    'folders': [{'path': str(self.root)}]}})
+        self.assertEqual((await self.reply(3))['result'], {'ok': True, 'number': 0, 'url': '', 'message': ''})
+        self.assertEqual(self.calls()[-1]['args'], ['push', '-u', 'origin', 'feat/new-ui'])
 
     async def test_disconnect(self):
         pid, _, _ = await self.invoke()

@@ -318,6 +318,7 @@ fn topBar(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
                 u.s.create_open = true;
                 u.s.create_reset = true;
                 u.clearNotice();
+                m.loadBranch();
                 u.redraw();
             }
             if (m.pending != null) {
@@ -615,6 +616,13 @@ fn actions(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
         m.load(m.detailRepo(), .files, 1, item.number);
         u.redraw();
         return u.rc;
+    }
+    if (m.kind == .files) {
+        if (m.detail) |d| {
+            if (d.value.body.len != 0 and u.button(8, u.l.split_diff, secondary)) {
+                m.showDiff(d.value.title, d.value.body, m.parent);
+            }
+        }
     }
     const state = if (m.detail) |d| d.value.state else item.state;
     const mergeable = if (m.detail) |d| d.value.mergeable else "";
@@ -1027,31 +1035,47 @@ fn mergeFooter(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
 }
 fn createBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
+    const m = &u.s.model;
     const f = &u.s.form;
     const reset: ?Str = if (u.s.create_reset) "" else null;
+    const prefill = m.branch_prefill;
+    const head_init: ?Str = if (prefill and f.head().len == 0) m.branchName() else reset;
+    const base_init: ?Str = if (prefill and f.base().len == 0 and m.branchBase().len != 0 and !eq(m.branchBase(), m.branchName())) m.branchBase() else reset;
     f.set(.title, snapshot(u.field(1, u.l.title, u.l.title, reset)));
-    f.set(.head, snapshot(u.field(2, u.l.head, u.l.head_hint, reset)));
-    f.set(.base, snapshot(u.field(3, u.l.base, u.l.base_hint, reset)));
+    f.set(.head, snapshot(u.field(2, u.l.head, u.l.head_hint, head_init)));
+    f.set(.base, snapshot(u.field(3, u.l.base, u.l.base_hint, base_init)));
     f.set(.body, snapshot(u.area(4, u.l.description, reset)));
     const draft = u.choice(false, 5, u.l.draft, &.{}, if (u.s.create_reset) 0 else null);
     f.draft = draft == 1;
     u.s.create_reset = false;
-    if (u.s.model.action == .create and u.s.model.notice != .none) {
+    m.branch_prefill = false;
+    if (m.branch_len != 0 and !m.branch_published and eq(f.head(), m.branchName())) {
+        var wbuf: [384]u8 = undefined;
+        const warn = std.fmt.bufPrint(&wbuf, "{s}{s}{s}", .{ u.l.branch_unpublished_prefix, m.branchName(), u.l.branch_unpublished_suffix }) catch u.l.branch_unpublished_suffix;
+        u.text(warn, 12, 0, c.VIVA_COLOR_WARNING);
+    }
+    if ((m.action == .create or m.action == .publish) and m.notice != .none) {
         var buf: [800]u8 = undefined;
-        u.text(noticeText(&u, &buf), 13, 0, if (u.s.model.notice == .working) muted else c.VIVA_COLOR_DANGER);
+        u.text(noticeText(&u, &buf), 13, 0, if (m.notice == .working) muted else if (m.notice == .done) c.VIVA_COLOR_SUCCESS else c.VIVA_COLOR_DANGER);
     }
     return u.rc;
 }
 fn createFooter(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
+    const m = &u.s.model;
     const f = &u.s.form;
     if (u.button(1, u.l.cancel, ghost)) {
         u.s.create_open = false;
         u.redraw();
     }
-    const ready = f.title().len != 0 and f.head().len != 0 and u.s.model.acting == null;
+    const needs_publish = m.branch_len != 0 and !m.branch_published and eq(f.head(), m.branchName());
+    if (needs_publish and m.acting == null and u.button(3, u.l.publish_branch, secondary)) {
+        m.act(.publish, "", .merge, f);
+        u.redraw();
+    }
+    const ready = f.title().len != 0 and f.head().len != 0 and m.acting == null;
     if (ready and u.button(2, u.l.create, primary)) {
-        u.s.model.act(.create, "", .merge, f);
+        m.act(.create, "", .merge, f);
         u.redraw();
     }
     return u.rc;

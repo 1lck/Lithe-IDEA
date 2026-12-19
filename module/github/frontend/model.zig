@@ -32,8 +32,9 @@ pub const Comment = struct { author: Str, body: Str, created: Str };
 pub const Thread = struct { id: i64, path: Str, line: i64, author: Str, body: Str, created: Str, replyTo: i64 = 0 };
 pub const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", mergeable: Str = "", headSha: Str = "", labels: []const Str = &.{}, comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false };
 pub const Outcome = struct { ok: bool, number: u64 = 0, url: Str = "", message: Str = "" };
+pub const BranchInfo = struct { branch: Str = "", published: bool = false, base: Str = "" };
 pub const Phase = enum { idle, loading, ready, cancelled, failed, invalid, busy, malformed };
-pub const Action = enum { comment, approve, request_changes, merge, create, checkout };
+pub const Action = enum { comment, approve, request_changes, merge, create, checkout, publish };
 // The state of the latest write. `unknown` means it was cancelled after it was sent.
 pub const Notice = enum { none, working, done, rejected, failed, busy, unknown };
 pub const MergeMethod = enum { merge, squash, rebase };
@@ -224,6 +225,13 @@ pub const Model = struct {
     seq: u64 = 0,
     pending: ?u64 = null,
     repos_pending: ?u64 = null,
+    branch_pending: ?u64 = null,
+    branch_buf: [255]u8 = undefined,
+    branch_len: usize = 0,
+    branch_base_buf: [255]u8 = undefined,
+    branch_base_len: usize = 0,
+    branch_published: bool = true,
+    branch_prefill: bool = false,
     repos: ?std.json.Parsed(Repos) = null,
     repo_buf: [max_repo]u8 = undefined,
     repo_len: usize = 0,
@@ -299,6 +307,12 @@ pub const Model = struct {
 
     pub fn repo(m: *const Model) Str {
         return m.repo_buf[0..m.repo_len];
+    }
+    pub fn branchName(m: *const Model) Str {
+        return m.branch_buf[0..m.branch_len];
+    }
+    pub fn branchBase(m: *const Model) Str {
+        return m.branch_base_buf[0..m.branch_base_len];
     }
     pub fn selectedRepo(m: *const Model) Str {
         if (m.repos) |r| return r.value.selected;
@@ -438,6 +452,7 @@ pub const Model = struct {
         m.pending = null;
         m.acting = null;
         m.repos_pending = null;
+        m.branch_pending = null;
         m.clearInbox();
         m.clearList();
         if (m.repos) |value| value.deinit();
@@ -820,22 +835,52 @@ pub const Model = struct {
     }
     pub fn openUrl(m: *Model, url: Str) void {
         if (m.stopped or url.len == 0) return;
-        _ = m.send("github.open_url", .{ .url = url });
+        _ = m.send("github.openUrl", .{ .url = url });
     }
     pub fn openFile(m: *Model, path: Str, line: i64) void {
         if (m.stopped or path.len == 0) return;
-        _ = m.send("github.open_file", .{ .path = path, .line = if (line > 0) line else 1 });
+        _ = m.send("github.openFile", .{ .path = path, .line = if (line > 0) line else 1 });
+    }
+    pub fn showDiff(m: *Model, title: Str, patch: Str, pr_number: u64) void {
+        if (m.stopped or title.len == 0 or patch.len == 0) return;
+        const limit: usize = 128 * 1024;
+        var end = @min(patch.len, limit);
+        while (end > 0 and end < patch.len and (patch[end] & 0xc0) == 0x80) end -= 1;
+        var obuf: [64]u8 = undefined;
+        var mbuf: [64]u8 = undefined;
+        const orig_title = if (pr_number != 0)
+            std.fmt.bufPrint(&obuf, "PR #{d} (base)", .{pr_number}) catch "Base"
+        else
+            "Base";
+        const mod_title = if (pr_number != 0)
+            std.fmt.bufPrint(&mbuf, "PR #{d} (head)", .{pr_number}) catch "Head"
+        else
+            "Head";
+        _ = m.send("github.showDiff", .{ .title = title, .patch = patch[0..end], .originalTitle = orig_title, .modifiedTitle = mod_title });
+    }
+    pub fn loadBranch(m: *Model) void {
+        if (m.stopped) return;
+        if (m.branch_pending) |old| {
+            m.branch_pending = null;
+            if (m.cancel) |cancel| _ = cancel(m.owner, old);
+        }
+        m.branch_len = 0;
+        m.branch_base_len = 0;
+        m.branch_published = true;
+        m.branch_prefill = false;
+        const status = m.send("github.branch", .{}) orelse return;
+        if (status == c.LITHE_NATIVE_OK) m.branch_pending = m.seq;
     }
     pub fn notify(m: *Model, level: Str, msg: Str) void {
         if (m.stopped or msg.len == 0) return;
         _ = m.send("github.notify", .{ .level = level, .text = msg });
     }
-    // Writes target the selected PR or issue; `create` targets the current repository.
+    // Writes target the selected PR or issue; `create` and `publish` target the current repository.
     pub fn act(m: *Model, action: Action, body: Str, method: MergeMethod, form: *const Form) void {
         if (m.acting != null) return;
         const number = if (m.item()) |it| it.number else 0;
-        const target = if (action == .create) m.resolved() else m.detailRepo();
-        if (action != .create and number == 0) return;
+        const target = if (action == .create or action == .publish) m.resolved() else m.detailRepo();
+        if (action != .create and action != .publish and number == 0) return;
         m.action = action;
         m.message_len = 0;
         m.notice_number = number;
@@ -845,6 +890,7 @@ pub const Model = struct {
             .merge => m.send("github.act", .{ .repo = target, .action = "merge", .number = number, .method = @tagName(method) }),
             .checkout => m.send("github.act", .{ .repo = target, .action = "checkout", .number = number }),
             .create => m.send("github.act", .{ .repo = target, .action = "create", .title = form.title(), .head = form.head(), .base = form.base(), .body = form.body(), .draft = form.draft }),
+            .publish => m.send("github.act", .{ .repo = target, .action = "publish", .head = form.head() }),
         } orelse {
             m.notice = .failed;
             return;
@@ -1042,7 +1088,26 @@ pub const Model = struct {
             .checkout => {
                 m.toast = .checkout;
             },
+            .publish => {
+                m.branch_published = true;
+                m.toast = .publish;
+            },
         }
+    }
+    fn receiveBranch(m: *Model, status: u32, result: [*c]const u8, len: u32) void {
+        m.branch_pending = null;
+        if (status != c.LITHE_NATIVE_OK or result == null or len == 0 or len > max_reply) return;
+        const parsed = std.json.parseFromSlice(BranchInfo, alloc, result[0..len], .{ .allocate = .alloc_always, .ignore_unknown_fields = true }) catch return;
+        defer parsed.deinit();
+        const info = parsed.value;
+        if (info.branch.len == 0 or info.branch.len > m.branch_buf.len) return;
+        @memcpy(m.branch_buf[0..info.branch.len], info.branch);
+        m.branch_len = info.branch.len;
+        m.branch_published = info.published;
+        const base_len = @min(info.base.len, m.branch_base_buf.len);
+        @memcpy(m.branch_base_buf[0..base_len], info.base[0..base_len]);
+        m.branch_base_len = base_len;
+        m.branch_prefill = true;
     }
     fn receiveMore(m: *Model, status: u32, result: [*c]const u8, len: u32) void {
         m.phase = .ready;
@@ -1073,6 +1138,7 @@ pub const Model = struct {
         if (m.stopped) return;
         if (m.acting == id) return m.receiveAct(status, result, len);
         if (m.repos_pending == id) return m.receiveRepos(status, result, len);
+        if (m.branch_pending == id) return m.receiveBranch(status, result, len);
         for (m.inbox_ids, 0..) |pid, index| {
             if (pid == id) return m.receiveInbox(index, status, result, len);
         }
@@ -1097,6 +1163,9 @@ pub const Model = struct {
             }
             m.detail = detail;
             m.phase = .ready;
+            if (m.kind == .files and d.body.len != 0) {
+                m.showDiff(d.title, d.body, m.parent);
+            }
         } else {
             const list = std.json.parseFromSlice(Page, alloc, result[0..len], options) catch return;
             if (!validPage(list.value)) {

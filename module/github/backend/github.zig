@@ -1,6 +1,8 @@
 const std = @import("std");
 const rpc = @import("wire.zig");
 const sys = @import("sys.zig");
+const child = @import("child.zig");
+const Command = child.Command;
 const get = rpc.get;
 const text = rpc.text;
 const eq = rpc.eq;
@@ -12,10 +14,11 @@ const page_size = 20;
 const max_comments = 100;
 const issue_page_size = 30;
 const max_body = 65536;
+const max_diff_side = 128 * 1024;
 const max_id = 9007199254740991;
-pub const Mode = enum { list, detail, act, repos, open_url, open_file, notify };
+pub const Mode = enum { list, detail, act, repos, branch, openUrl, openFile, notify, showDiff };
 const Kind = enum { pulls, issues, notifications, checks, files, inbox };
-const Action = enum { comment, review, merge, create, checkout };
+const Action = enum { comment, review, merge, create, checkout, publish };
 const State = enum { open, closed, all };
 const Item = struct {
     number: i64,
@@ -40,10 +43,12 @@ const Thread = struct { id: i64, path: Str, line: i64, author: Str, body: Str, c
 const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", mergeable: Str = "", headSha: Str = "", labels: []const Str = &.{}, comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false };
 const List = struct { repo: Str, items: []const Item, hasNext: bool, viewer: Str = "" };
 const Outcome = struct { ok: bool, number: i64 = 0, url: Str = "", message: Str = "" };
+const Branch = struct { branch: Str, published: bool, base: Str };
 const Result = union(enum) {
     list: List,
     detail: Detail,
     act: Outcome,
+    branch: Branch,
 
     pub fn jsonStringify(self: Result, stream: *std.json.Stringify) !void {
         switch (self) {
@@ -51,6 +56,75 @@ const Result = union(enum) {
         }
     }
 };
+
+// Extract owner/name from a github.com git remote URL (https, ssh, git).
+pub fn parseGitHubRemote(raw: Str) ?Str {
+    const trimmed = std.mem.trim(u8, raw, " \t\r\n");
+    const prefixes = [_]Str{
+        "https://github.com/",
+        "http://github.com/",
+        "ssh://git@github.com/",
+        "git://github.com/",
+        "git@github.com:",
+    };
+    var rest: Str = "";
+    for (prefixes) |prefix| {
+        if (std.ascii.startsWithIgnoreCase(trimmed, prefix)) {
+            rest = trimmed[prefix.len..];
+            break;
+        }
+    }
+    if (rest.len == 0) return null;
+    while (rest.len > 0 and rest[rest.len - 1] == '/') rest = rest[0 .. rest.len - 1];
+    if (std.ascii.endsWithIgnoreCase(rest, ".git")) rest = rest[0 .. rest.len - 4];
+    while (rest.len > 0 and rest[rest.len - 1] == '/') rest = rest[0 .. rest.len - 1];
+    return if (validRepo(rest)) rest else null;
+}
+
+fn appendBounded(a: Allocator, list: *std.ArrayList(u8), data: Str, limit: usize) !void {
+    if (list.items.len >= limit) return;
+    const avail = limit - list.items.len;
+    var n = @min(data.len, avail);
+    while (n > 0 and n < data.len and (data[n] & 0xc0) == 0x80) n -= 1;
+    try list.appendSlice(a, data[0..n]);
+}
+
+// Reconstruct read-only before/after texts from a unified diff patch for editor/showDiff.
+pub fn splitPatch(a: Allocator, patch: Str) !struct { original: Str, modified: Str } {
+    var orig: std.ArrayList(u8) = .empty;
+    var mod: std.ArrayList(u8) = .empty;
+    var in_hunk = false;
+    var hunks: usize = 0;
+    var lines = std.mem.splitScalar(u8, patch, '\n');
+    while (lines.next()) |raw| {
+        const line = std.mem.trimEnd(u8, raw, "\r");
+        if (std.mem.startsWith(u8, line, "@@ ")) {
+            if (hunks > 0) {
+                try appendBounded(a, &orig, "\n", max_diff_side);
+                try appendBounded(a, &mod, "\n", max_diff_side);
+            }
+            hunks += 1;
+            in_hunk = true;
+            continue;
+        }
+        if (!in_hunk) continue;
+        if (std.mem.startsWith(u8, line, "\\ No newline")) continue;
+        if (line.len > 0 and line[0] == '+') {
+            try appendBounded(a, &mod, line[1..], max_diff_side);
+            try appendBounded(a, &mod, "\n", max_diff_side);
+        } else if (line.len > 0 and line[0] == '-') {
+            try appendBounded(a, &orig, line[1..], max_diff_side);
+            try appendBounded(a, &orig, "\n", max_diff_side);
+        } else {
+            const text_line = if (line.len > 0 and line[0] == ' ') line[1..] else line;
+            try appendBounded(a, &orig, text_line, max_diff_side);
+            try appendBounded(a, &orig, "\n", max_diff_side);
+            try appendBounded(a, &mod, text_line, max_diff_side);
+            try appendBounded(a, &mod, "\n", max_diff_side);
+        }
+    }
+    return .{ .original = orig.items, .modified = mod.items };
+}
 
 pub fn validRepo(repo: Str) bool {
     const i = std.mem.indexOfScalar(u8, repo, '/') orelse return false;
@@ -121,7 +195,7 @@ pub const Act = struct {
     fn parse(p: Value, n: i64) !Act {
         const action = std.meta.stringToEnum(Action, text(get(p, "action"))) orelse return error.Invalid;
         var act = Act{ .action = action, .body = try strParam(p, "body", max_body) };
-        if (action != .create and n == 0) return error.Invalid;
+        if (action != .create and action != .publish and n == 0) return error.Invalid;
         switch (action) {
             .comment => if (std.mem.trim(u8, act.body, " \t\r\n").len == 0) return error.Invalid,
             .review => {
@@ -145,13 +219,17 @@ pub const Act = struct {
                 if (act.title.len == 0 or !validRef(act.head) or (act.base.len != 0 and !validRef(act.base)) or eq(act.head, act.base)) return error.Invalid;
             },
             .checkout => {},
+            .publish => {
+                act.head = try strParam(p, "head", 255);
+                if (!validRef(act.head)) return error.Invalid;
+            },
         }
         return act;
     }
 };
 
 pub const Query = struct {
-    stage: enum { capabilities, context, detect, head, base, fetch, statuses, comments, threads },
+    stage: enum { capabilities, context, detect, detect_git, head, base, fetch, statuses, comments, threads, checkout_git_fetch, checkout_git_switch, branch_head, branch_upstream, branch_base },
     mode: Mode,
     repo: Str,
     kind: Kind,
@@ -167,8 +245,13 @@ pub const Query = struct {
     found: ?Detail = null,
     check_items: []const Item = &.{},
     check_next: bool = false,
+    branch_name: Str = "",
+    branch_published: bool = false,
 
     pub fn parse(p: Value, mode: Mode) !Query {
+        if (mode == .branch) {
+            return .{ .stage = .capabilities, .mode = .branch, .repo = "", .kind = .pulls, .page = 1, .n = 0 };
+        }
         if (p != .object) return error.Invalid;
         const repo = try strParam(p, "repo", 140);
         if (repo.len != 0 and !validRepo(repo)) return error.Invalid;
@@ -189,8 +272,8 @@ pub const Query = struct {
             q.graphql = true;
         }
         if (mode == .act) q.act = try Act.parse(p, n);
-        if (q.act) |act| if (act.action == .checkout) {
-            // Checkout always runs in the workspace, never in an arbitrary directory.
+        if (q.act) |act| if (act.action == .checkout or act.action == .publish) {
+            // Checkout and publish always run in the workspace, never in an arbitrary directory.
             q.expected = repo;
             q.repo = "";
             return q;
@@ -223,7 +306,7 @@ pub const Query = struct {
             .review => fmt(a, "repos/{s}/pulls/{d}/reviews", .{ q.repo, q.n }),
             .merge => fmt(a, "repos/{s}/pulls/{d}/merge", .{ q.repo, q.n }),
             .create => fmt(a, "repos/{s}/pulls", .{q.repo}),
-            .checkout => unreachable,
+            .checkout, .publish => unreachable,
         };
         if (q.mode == .detail) return switch (q.kind) {
             .pulls, .issues => fmt(a, "repos/{s}/{s}/{d}", .{ q.repo, @tagName(q.kind), q.n }),
@@ -252,18 +335,39 @@ pub const Query = struct {
         const sep: Str = if (std.mem.indexOfScalar(u8, path, '?') == null) "?" else "&";
         return fmt(a, "{s}{s}per_page={d}&page={d}", .{ path, sep, page_size, q.page });
     }
-    pub fn command(q: Query, a: Allocator) ![]const Str {
-        if (q.stage == .detect) return &.{ "repo", "view", "--json", "nameWithOwner,url" };
+    pub fn command(q: Query, a: Allocator) !Command {
+        switch (q.stage) {
+            .detect => return .{ .program = .gh, .args = &.{ "repo", "view", "--json", "nameWithOwner,url" } },
+            .detect_git => return .{ .program = .git, .args = &.{ "remote", "get-url", "origin" } },
+            .checkout_git_fetch => {
+                const args = try a.create([4]Str);
+                args.* = .{ "fetch", "origin", try fmt(a, "refs/pull/{d}/head", .{q.n}), "--no-tags" };
+                return .{ .program = .git, .args = args };
+            },
+            .checkout_git_switch => {
+                const args = try a.create([4]Str);
+                args.* = .{ "checkout", "-B", try fmt(a, "pr-{d}", .{q.n}), "FETCH_HEAD" };
+                return .{ .program = .git, .args = args };
+            },
+            .branch_head => return .{ .program = .git, .args = &.{ "rev-parse", "--abbrev-ref", "HEAD" } },
+            .branch_upstream => return .{ .program = .git, .args = &.{ "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}" } },
+            .branch_base => return .{ .program = .git, .args = &.{ "symbolic-ref", "--short", "refs/remotes/origin/HEAD" } },
+            else => {},
+        }
         var args: std.ArrayList(Str) = .empty;
         if (q.stage == .fetch and q.graphql) {
             const slash = std.mem.indexOfScalar(u8, q.repo, '/') orelse return error.Invalid;
             try args.appendSlice(a, &.{ "api", "graphql", "--hostname", "github.com", "-f", try fmt(a, "query={s}", .{inbox_query}), "-f", try fmt(a, "owner={s}", .{q.repo[0..slash]}), "-f", try fmt(a, "name={s}", .{q.repo[slash + 1 ..]}) });
-            return args.items;
+            return .{ .program = .gh, .args = args.items };
         }
         const write = q.stage == .fetch and q.act != null;
         if (write and q.act.?.action == .checkout) {
             try args.appendSlice(a, &.{ "pr", "checkout", try fmt(a, "{d}", .{q.n}) });
-            return args.items;
+            return .{ .program = .gh, .args = args.items };
+        }
+        if (write and q.act.?.action == .publish) {
+            try args.appendSlice(a, &.{ "push", "-u", "origin", q.act.?.head });
+            return .{ .program = .git, .args = args.items };
         }
         const method: Str = if (!write) "GET" else if (q.act.?.action == .merge) "PUT" else "POST";
         try args.appendSlice(a, &.{ "api", "--hostname", "github.com", "--method", method, "--include", try q.endpoint(a) });
@@ -283,10 +387,10 @@ pub const Query = struct {
                     "-f", try field(a, "body", act.body),
                     "-F", if (act.draft) "draft=true" else "draft=false",
                 }),
-                .checkout => unreachable,
+                .checkout, .publish => unreachable,
             }
         }
-        return args.items;
+        return .{ .program = .gh, .args = args.items };
     }
     // Split `gh api --include` output. Only the status and presence of a next page are used;
     // links are never followed or echoed.
@@ -305,7 +409,65 @@ pub const Query = struct {
         return .{ .status = status, .body = bytes[split + (if (bytes[split] == '\r') @as(usize, 4) else 2) ..] };
     }
     pub fn consume(q: *Query, a: Allocator, bytes: Str, failed: bool) !?Result {
-        if (q.stage == .fetch) if (q.act) |act| return try q.finish(a, act, bytes, failed);
+        switch (q.stage) {
+            .branch_head => {
+                if (failed) return .{ .branch = .{ .branch = "", .published = false, .base = "" } };
+                const name = std.mem.trim(u8, bytes, " \t\r\n");
+                if (name.len == 0 or eq(name, "HEAD") or !validRef(name)) {
+                    return .{ .branch = .{ .branch = "", .published = false, .base = "" } };
+                }
+                q.branch_name = name;
+                q.stage = .branch_upstream;
+                return null;
+            },
+            .branch_upstream => {
+                const upstream = std.mem.trim(u8, bytes, " \t\r\n");
+                q.branch_published = !failed and upstream.len != 0;
+                q.stage = .branch_base;
+                return null;
+            },
+            .branch_base => {
+                var base_name: Str = "";
+                if (!failed) {
+                    const raw = std.mem.trim(u8, bytes, " \t\r\n");
+                    const trimmed = if (std.mem.startsWith(u8, raw, "origin/")) raw["origin/".len..] else raw;
+                    if (validRef(trimmed)) base_name = trimmed;
+                }
+                return .{ .branch = .{ .branch = q.branch_name, .published = q.branch_published, .base = base_name } };
+            },
+            .detect_git => {
+                if (!failed) {
+                    if (parseGitHubRemote(bytes)) |repo| {
+                        if (q.act != null and q.act.?.action == .checkout and q.expected.len != 0 and !std.ascii.eqlIgnoreCase(q.expected, repo)) return error.Workspace;
+                        q.repo = repo;
+                        q.selectStage();
+                        return null;
+                    }
+                }
+                if (q.mode == .list and q.kind == .inbox and q.repo.len == 0) {
+                    q.graphql = false;
+                    q.stage = .fetch;
+                    return null;
+                }
+                return error.Workspace;
+            },
+            .checkout_git_fetch => {
+                if (failed) return .{ .act = .{ .ok = false, .number = q.n } };
+                q.stage = .checkout_git_switch;
+                return null;
+            },
+            .checkout_git_switch => {
+                return .{ .act = .{ .ok = !failed, .number = q.n } };
+            },
+            else => {},
+        }
+        if (q.stage == .fetch) if (q.act) |act| {
+            if (act.action == .checkout and failed) {
+                q.stage = .checkout_git_fetch;
+                return null;
+            }
+            return try q.finish(a, act, bytes, failed);
+        };
         if (q.stage == .fetch and q.graphql) {
             if (failed) return error.Upstream;
             const v = rpc.parse(a, bytes) catch |err| return if (err == error.Limit) error.Limit else error.Response;
@@ -322,10 +484,9 @@ pub const Query = struct {
             if (q.stage == .statuses) {
                 return .{ .list = .{ .repo = q.repo, .items = q.check_items, .hasNext = q.check_next } };
             }
-            // If workspace repo detection fails for an automatic inbox, fall back to cross-repo involves:@me.
-            if (q.stage == .detect and q.mode == .list and q.kind == .inbox and q.repo.len == 0) {
-                q.graphql = false;
-                q.stage = .fetch;
+            // If `gh repo view` fails, fall back to `git remote get-url origin`.
+            if (q.stage == .detect) {
+                q.stage = .detect_git;
                 return null;
             }
             return error.Upstream;
@@ -337,17 +498,19 @@ pub const Query = struct {
             if (r.status != 200) return error.Response;
             body = r.body;
         }
-        const v = rpc.parse(a, body) catch |err| return if (err == error.Limit) error.Limit else error.Response;
+        const v = rpc.parse(a, body) catch |err| {
+            if (q.stage == .detect) {
+                q.stage = .detect_git;
+                return null;
+            }
+            return if (err == error.Limit) error.Limit else error.Response;
+        };
         switch (q.stage) {
             .detect => {
                 const repo = text(get(v, "nameWithOwner"));
                 if (!validRepo(repo) or !std.ascii.eqlIgnoreCase(text(get(v, "url")), try fmt(a, "https://github.com/{s}", .{repo}))) {
-                    if (q.mode == .list and q.kind == .inbox and q.repo.len == 0) {
-                        q.graphql = false;
-                        q.stage = .fetch;
-                        return null;
-                    }
-                    return error.Workspace;
+                    q.stage = .detect_git;
+                    return null;
                 }
                 if (q.act != null and q.act.?.action == .checkout and q.expected.len != 0 and !std.ascii.eqlIgnoreCase(q.expected, repo)) return error.Workspace;
                 q.repo = repo;
@@ -497,7 +660,7 @@ pub const Query = struct {
         return null;
     }
     fn finish(q: *Query, a: Allocator, act: Act, bytes: Str, failed: bool) !Result {
-        if (act.action == .checkout) return .{ .act = .{ .ok = !failed, .number = q.n } };
+        if (act.action == .checkout or act.action == .publish) return .{ .act = .{ .ok = !failed, .number = q.n } };
         var next = false;
         const r = try response(bytes, &next);
         const v = rpc.parse(a, r.body) catch Value.null;
