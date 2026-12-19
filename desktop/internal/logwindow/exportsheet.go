@@ -40,8 +40,8 @@ func exportLine(size float32) float32 {
 
 // exportSheet declares the export sheet while it is presented: a modal over the window, as a
 // macOS sheet is, whose subtitle is the dialog's description. Escape, a press on the dim, the
-// close button and Cancel dismiss it when idle, and are disabled while choosing a destination,
-// packing, or while log storage is busy.
+// close button and Cancel dismiss it when idle; while choosing a destination, packing, or while
+// log storage is busy, the close button is hidden and dismissal requests are ignored.
 func (w *window) exportSheet() {
 	e := &w.model.export
 	if !e.presented {

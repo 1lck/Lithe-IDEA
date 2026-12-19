@@ -3,9 +3,11 @@ package logwindow
 import (
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
@@ -47,8 +49,12 @@ func (s *busyGateSource) CollectCalls() int {
 
 func openExportTestWindow(t *testing.T, model *Model) (*window, *app.Driver, chan struct{}) {
 	t.Helper()
-	w, driver := openTestWindow(t, model)
+	var current atomic.Pointer[i18n.Messages]
+	current.Store(i18n.For(i18n.English))
+	controller := NewController(WindowOptions{Text: current.Load})
+	w := newWindow(controller, model)
 	woke := make(chan struct{}, 1)
+	// Wire Wake before app.NewDriver triggers the initial paint and starts background tasks.
 	model.opts.Wake = func() {
 		w.inv.Invalidate()
 		select {
@@ -56,6 +62,12 @@ func openExportTestWindow(t *testing.T, model *Model) (*window, *app.Driver, cha
 		default:
 		}
 	}
+	controller.current = w
+	driver, err := app.NewDriver(w.config(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(driver.Close)
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
