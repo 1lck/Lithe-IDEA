@@ -993,8 +993,13 @@ func TestRunReportsLedgerTrackAndCleanupFailures(t *testing.T) {
 		}
 
 		ctx := core.WithOrigin(callerContext(runFixturePlugin), core.Origin{Operation: "op-track-fail"})
-		result, refusal := h.service.HostServices.Respond(ctx, pluginhost.MethodPrefix+"run/start", json.RawMessage(h.params(t, "ok", nil)))
-		startedRunID(t, result, refusal)
+		// Keep the child alive while run/start records it in the ledger; a short-lived command
+		// can exit before process identity lookup and legitimately skip ledger persistence.
+		result, refusal := h.service.HostServices.Respond(ctx, pluginhost.MethodPrefix+"run/start", json.RawMessage(h.params(t, "sleep", nil)))
+		id := startedRunID(t, result, refusal)
+		if _, refusal := respond(t, h.service, runFixturePlugin, "run/stop", `{"runID":"`+id+`"}`); refusal != nil {
+			t.Fatalf("run/stop: %+v", refusal)
+		}
 		h.await(t, "run to exit after ledger track failure", func(events []RunEvent) bool { return exitedEvent(events) != nil })
 
 		mu.Lock()

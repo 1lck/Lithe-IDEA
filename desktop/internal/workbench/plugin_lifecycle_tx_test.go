@@ -631,7 +631,7 @@ func TestWorkbenchPluginLifecycleDifferentPluginsRunInParallelAcrossTabs(t *test
 }
 
 func TestWorkbenchPluginLifecycleDisplacementCrossTabIsolation(t *testing.T) {
-	const light, full = "dev.lithe.test.light-disp", "dev.lithe.test.full-disp"
+	const light, full = "io.github.example.light-disp", "io.github.example.full-disp"
 	prefs := newPluginSnapshotStore(t)
 	pluginRoot := t.TempDir()
 	writeTxPluginPackage(t, pluginRoot, light, "1.0.0", txLanguageManifest(light, "Light"), false)
