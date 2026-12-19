@@ -93,7 +93,16 @@ test("heavy lanes fail fast on cheap checks and macOS/Windows avoid a second wor
   // Pure software-rendered workbench visual captures run once on Linux's pre-compiled visual binary
   // so macOS and Windows never pay for a second workbench compilation under vivahead.
   const linuxTest = jobBlock("linux-test");
+  assert.match(linuxTest, /id: check/);
   assert.match(linuxTest, /id: visual-bins/);
+  assert.ok(
+    linuxTest.indexOf("id: check") < linuxTest.indexOf("id: visual-bins"),
+    "linux-test must run Vet and test before building headless visual binaries",
+  );
+  assert.match(
+    linuxTest,
+    /id: visual-bins\n\s+if: \$\{\{ !cancelled\(\) && steps\.core-cache\.outcome == 'success' && \(steps\.check\.outcome == 'success' \|\| github\.event_name == 'pull_request'\) \}\}/,
+  );
   assert.match(linuxTest, /test -c -tags 'vivahead lithevisual'/);
   assert.match(linuxTest, /TestVisualDiagnosticUnderline\|TestVisualUpdateDialog/);
   assert.match(linuxTest, /go tool test2json -t -p github\.com\/1lck\/Lithe-IDEA\/desktop\/internal\/workbench[\s\S]*-test\.paniconexit0 -test\.v=test2json/);
@@ -103,6 +112,9 @@ test("heavy lanes fail fast on cheap checks and macOS/Windows avoid a second wor
   for (const call of visualBinaryCalls) {
     assert.match(call, /-test\.paniconexit0/, `missing -test.paniconexit0 in ${call}`);
   }
+  const macosJob = jobBlock("macos");
+  assert.match(macosJob, /GOMEMLIMIT: 3600MiB/);
+  assert.match(macosJob, /internal\/workbench=-dwarf=false -N -l -c=1/);
   for (const nativeJob of ["macos", "windows"]) {
     const block = jobBlock(nativeJob);
     assert.doesNotMatch(block, /vivahead lithevisual.*internal\/workbench/, `${nativeJob} must not recompile internal/workbench under vivahead`);

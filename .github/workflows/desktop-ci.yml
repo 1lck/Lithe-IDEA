@@ -313,11 +313,19 @@ jobs:
           node scripts/desktop/verify/verify-linux-glibc.mjs --max 2.28 --arch amd64 "$out"
 
       - name: Verify Core cgo cache invalidation
+        id: core-cache
         run: |
           mkdir -p .artifacts/test-stability
           node --test --test-reporter=junit --test-reporter-destination=.artifacts/test-stability/core-cache.junit.xml scripts/desktop/desktop-core-cache.test.mjs
 
+      - name: Vet and test
+        id: check
+        run: ./scripts/desktop/check.sh
+
+      # On pull requests, still capture visual evidence even when an unrelated unit test fails.
+      # On main/manual runs, skip visual compilation and captures when Vet and test already failed.
       - name: Install CJK fonts for visual evidence
+        if: ${{ !cancelled() && steps.core-cache.outcome == 'success' && (steps.check.outcome == 'success' || github.event_name == 'pull_request') }}
         timeout-minutes: 3
         run: |
           sudo apt-get update
@@ -328,6 +336,7 @@ jobs:
       # below reuse the same binaries instead of relinking workbench + liblithe_core.a nine times.
       - name: Build headless visual test binaries
         id: visual-bins
+        if: ${{ !cancelled() && steps.core-cache.outcome == 'success' && (steps.check.outcome == 'success' || github.event_name == 'pull_request') }}
         timeout-minutes: 10
         run: |
           mkdir -p "$RUNNER_TEMP/lithe-visual-tests"
@@ -338,6 +347,7 @@ jobs:
 
       - name: Capture plugin workflow surfaces
         id: plugin-workflow-visual
+        if: ${{ !cancelled() && steps.visual-bins.outcome == 'success' }}
         timeout-minutes: 5
         env:
           LITHE_VISUAL_OUTPUT_DIR: ${{ github.workspace }}/.artifacts/plugin-workflow-visual
@@ -357,9 +367,6 @@ jobs:
           path: .artifacts/plugin-workflow-visual/*.png
           if-no-files-found: error
           retention-days: 14
-
-      - name: Vet and test
-        run: ./scripts/desktop/check.sh
 
       - name: Run command test discovery headless
         id: build-command-discovery-visual
@@ -584,13 +591,16 @@ jobs:
     # Allow for a cold Core and the workbench dev compilation plus all test groups.
     # Pure vivahead workbench screenshots run on Linux so macOS compiles workbench only once.
     timeout-minutes: 120
-    # Keep desktop-go.sh's no-DWARF defaults. Limit inlining changes to
-    # workbench and leave some space above the compiler's live heap for GC.
+    # Keep desktop-go.sh's no-DWARF defaults. On the 7 GB macos-26 test runner,
+    # disable compiler optimizations, inlining and backend concurrency on workbench
+    # and tighten GOMEMLIMIT so compile peak RSS (~4.9 GiB) stays below macOS's
+    # memory-compressor wall instead of thrashing kernel CPU for 30+ minutes.
+    # Release packaging keeps its own unthrottled build flags.
     env:
-      GOMEMLIMIT: 5600MiB
+      GOMEMLIMIT: 3600MiB
       GOFLAGS: >-
         -ldflags=-w -gcflags=all=-dwarf=false
-        "-gcflags=github.com/1lck/Lithe-IDEA/desktop/internal/workbench=-dwarf=false -l"
+        "-gcflags=github.com/1lck/Lithe-IDEA/desktop/internal/workbench=-dwarf=false -N -l -c=1"
 
     steps:
       - name: Check out source
