@@ -10,22 +10,21 @@ on:
   # pull_request token can write only for branches of this repository, so fork
   # pull requests are skipped on pull_request[closed]; pushes to main receive a
   # writable repository token and cancel active pull_request runs left behind by
-  # merged or already-closed fork pull requests without pull_request_target.
+  # merged or closed fork pull requests without pull_request_target.
   pull_request:
     types: [closed]
   push:
     branches: [main]
 
-permissions:
-  actions: write
-  contents: read
-  pull-requests: read
+permissions: {}
 
 jobs:
   cancel:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    permissions:
+      actions: write
     steps:
       - name: Cancel runs still active for the closed pull request
         env:
@@ -39,7 +38,7 @@ jobs:
           # Reused jobs may belong to older heads. Closed PRs disappear from
           # run.pull_requests, so match the source and bound it by closure time.
           # This run is itself a pull_request run of the same source created at
-          # the closure, so it skips its own ID.
+          # the closure, so it skips its own ID and workflow path.
           for status in queued in_progress waiting pending requested; do
             gh api --paginate --method GET "repos/$GITHUB_REPOSITORY/actions/runs" \
               -f branch="$HEAD_REF" -f status="$status" -f per_page=100 |
@@ -48,6 +47,7 @@ jobs:
                 .workflow_runs[]
                 | select(.event == "pull_request")
                 | select(.id != $self)
+                | select(.path != ".github/workflows/cancel-closed-pr-runs.yml")
                 | select(.head_repository.full_name == $repository and .head_branch == $branch)
                 | select(.created_at <= $closed)
                 | select(all(.pull_requests[]?; .number == $number))
@@ -69,8 +69,12 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
     steps:
-      - name: Cancel active pull_request runs whose PRs are already closed
+      - name: Cancel active fork pull_request runs whose PRs are already closed
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_COMMIT: ${{ github.sha }}
@@ -80,6 +84,13 @@ jobs:
           cache_dir="$(mktemp -d)"
           trap 'rm -rf "$cache_dir"' EXIT
           cancelled=$'\n'
+          hash_key() {
+            if command -v sha256sum > /dev/null 2>&1; then
+              printf '%s\0%s' "$1" "$2" | sha256sum | awk '{print $1}'
+            else
+              printf '%s\0%s' "$1" "$2" | shasum -a 256 | awk '{print $1}'
+            fi
+          }
           cancel_run() {
             local run="$1"
             if [[ -z "$run" || "$cancelled" == *$'\n'"$run"$'\n'* ]]; then
@@ -96,19 +107,33 @@ jobs:
             fi
           }
 
-          # 1. Cancel historical/force-pushed heads of any PR merged by this push
-          # (in particular fork PRs whose pull_request[closed] job was skipped).
+          # 1. Cancel historical/force-pushed heads of any fork PR merged by this push.
+          # Same-repository PRs are handled exclusively by the pull_request[closed] job above,
+          # avoiding concurrent force-cancel races on the same runs.
           commits="$(jq -rn --arg head "${HEAD_COMMIT:-}" --argjson list "${PUSH_COMMITS:-[]}" '
-            ([$head] + ($list // [])) | map(select(type == "string" and length > 0)) | unique | .[:20][]
+            reduce (([$head] + ($list // [])) | map(select(type == "string" and length > 0)))[] as $sha (
+              [];
+              if index($sha) then . else . + [$sha] end
+            ) | .[:20][]
           ')"
           while IFS= read -r commit_sha; do
             [[ -z "$commit_sha" ]] && continue
             merged_prs="$(
               gh api --paginate --method GET "repos/$GITHUB_REPOSITORY/commits/$commit_sha/pulls" -f per_page=100 |
-                jq -rs 'add // [] | .[] | select(.state == "closed" and .closed_at != null and .head.repo != null) | [(.number | tostring), .head.repo.full_name, .head.ref, .closed_at] | @tsv'
+                jq -cs --arg base_repo "$GITHUB_REPOSITORY" '
+                  add // []
+                  | .[]
+                  | select(.state == "closed" and (.closed_at | type == "string" and length > 0))
+                  | select(.head.repo != null and (.head.repo.full_name | type == "string" and length > 0) and (.head.ref | type == "string" and length > 0))
+                  | select(.head.repo.full_name != $base_repo)
+                  | {number: .number, head_repo: .head.repo.full_name, head_ref: .head.ref, closed_at: .closed_at}'
             )"
-            while IFS=$'\t' read -r pr_number head_repo head_ref closed_at; do
-              [[ -z "$pr_number" || -z "$head_repo" || -z "$head_ref" || -z "$closed_at" ]] && continue
+            while IFS= read -r pr_json; do
+              [[ -z "$pr_json" ]] && continue
+              pr_number="$(jq -r '.number' <<< "$pr_json")"
+              head_repo="$(jq -r '.head_repo' <<< "$pr_json")"
+              head_ref="$(jq -r '.head_ref' <<< "$pr_json")"
+              closed_at="$(jq -r '.closed_at' <<< "$pr_json")"
               matched_file="$cache_dir/matched.txt"
               : > "$matched_file"
               for status in queued in_progress waiting pending requested; do
@@ -119,6 +144,7 @@ jobs:
                     .workflow_runs[]
                     | select(.event == "pull_request")
                     | select(.id != $self)
+                    | select(.path != ".github/workflows/cancel-closed-pr-runs.yml")
                     | select(.head_repository.full_name == $repository and .head_branch == $branch)
                     | select(.created_at <= $closed)
                     | select(all(.pull_requests[]?; .number == $number))
@@ -131,40 +157,48 @@ jobs:
             done <<< "$merged_prs"
           done <<< "$commits"
 
-          # 2. Sweep any remaining active pull_request runs whose commit belongs solely
-          # to closed PRs for the same source branch (catches closed-without-merge fork PRs).
-          active_file="$cache_dir/active.tsv"
+          # 2. Sweep any remaining active fork pull_request runs whose source branch only has
+          # closed PRs (covers fork PRs closed without merging and force-pushed heads without
+          # calling commits/{sha}/pulls, which omits unmerged closed PRs and 422s on missing SHAs).
+          active_file="$cache_dir/active.jsonl"
           : > "$active_file"
           for status in queued in_progress waiting pending requested; do
             gh api --paginate --method GET "repos/$GITHUB_REPOSITORY/actions/runs" \
               -f event=pull_request -f status="$status" -f per_page=100 |
-              jq -r --argjson self "$GITHUB_RUN_ID" '
+              jq -c --arg base_repo "$GITHUB_REPOSITORY" --argjson self "$GITHUB_RUN_ID" '
                 .workflow_runs[]
                 | select(.event == "pull_request")
                 | select(.id != $self)
-                | select(.head_sha != null and .head_repository.full_name != null and .head_branch != null and .created_at != null)
-                | [(.id | tostring), .head_sha, .head_repository.full_name, .head_branch, .created_at, ((.pull_requests // []) | map(.number) | tojson)] | @tsv' >> "$active_file"
+                | select(.path != ".github/workflows/cancel-closed-pr-runs.yml")
+                | select((.head_repository.full_name | type == "string" and length > 0) and (.head_branch | type == "string" and length > 0) and (.created_at | type == "string" and length > 0))
+                | select(.head_repository.full_name != $base_repo)
+                | {id: (.id | tostring), head_repo: .head_repository.full_name, head_ref: .head_branch, created_at: .created_at, run_prs: ((.pull_requests // []) | map(.number))}' >> "$active_file"
           done
           active_runs="$(sort -u "$active_file")"
-          while IFS=$'\t' read -r run_id run_sha head_repo head_ref created_at run_prs; do
-            if [[ -z "$run_id" || -z "$run_sha" || "$cancelled" == *$'\n'"$run_id"$'\n'* ]]; then
+          while IFS= read -r run_json; do
+            [[ -z "$run_json" ]] && continue
+            run_id="$(jq -r '.id' <<< "$run_json")"
+            if [[ -z "$run_id" || "$cancelled" == *$'\n'"$run_id"$'\n'* ]]; then
               continue
             fi
-            if [[ ! "$run_sha" =~ ^[0-9a-fA-F]{7,64}$ ]]; then
-              continue
-            fi
-            cache_file="$cache_dir/$run_sha.json"
+            head_repo="$(jq -r '.head_repo' <<< "$run_json")"
+            head_ref="$(jq -r '.head_ref' <<< "$run_json")"
+            created_at="$(jq -r '.created_at' <<< "$run_json")"
+            run_prs="$(jq -c '.run_prs' <<< "$run_json")"
+            head_owner="${head_repo%%/*}"
+            cache_file="$cache_dir/branch-$(hash_key "$head_repo" "$head_ref").json"
             if [[ ! -f "$cache_file" ]]; then
-              gh api --paginate --method GET "repos/$GITHUB_REPOSITORY/commits/$run_sha/pulls" -f per_page=100 |
+              gh api --paginate --method GET "repos/$GITHUB_REPOSITORY/pulls" \
+                -f state=all -f head="${head_owner}:${head_ref}" -f per_page=100 |
                 jq -cs 'add // []' > "$cache_file"
             fi
             if jq -en --slurpfile pulls_wrap "$cache_file" \
               --arg repository "$head_repo" --arg branch "$head_ref" \
               --arg created "$created_at" --argjson run_prs "$run_prs" '
-              ($pulls_wrap[0] // []) as $pulls
-              | ($pulls | length > 0)
-              and ($pulls | all(.state == "closed" and .closed_at != null))
-              and ($pulls | map(select(.head.repo != null and .head.repo.full_name == $repository and .head.ref == $branch and $created <= .closed_at) | .number) as $matched |
+              ($pulls_wrap[0] // [] | map(select(.head.repo != null and .head.repo.full_name == $repository and .head.ref == $branch))) as $branch_prs
+              | ($branch_prs | length > 0)
+              and ($branch_prs | all(.state == "closed" and (.closed_at | type == "string" and length > 0)))
+              and ($branch_prs | map(select($created <= .closed_at) | .number) as $matched |
                 ($matched | length > 0) and ($run_prs | all(. as $n | $matched | index($n) != null)))
             ' > /dev/null; then
               cancel_run "$run_id"

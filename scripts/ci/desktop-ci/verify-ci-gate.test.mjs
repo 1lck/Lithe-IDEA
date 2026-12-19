@@ -94,14 +94,16 @@ test("heavy lanes fail fast on cheap checks and macOS/Windows avoid a second wor
   // so macOS and Windows never pay for a second workbench compilation under vivahead.
   const linuxTest = jobBlock("linux-test");
   assert.match(linuxTest, /id: check/);
+  assert.match(linuxTest, /id: cjk-fonts/);
   assert.match(linuxTest, /id: visual-bins/);
   assert.ok(
-    linuxTest.indexOf("id: check") < linuxTest.indexOf("id: visual-bins"),
-    "linux-test must run Vet and test before building headless visual binaries",
+    linuxTest.indexOf("id: check") < linuxTest.indexOf("id: cjk-fonts")
+      && linuxTest.indexOf("id: cjk-fonts") < linuxTest.indexOf("id: visual-bins"),
+    "linux-test must run Vet and test before installing CJK fonts and building headless visual binaries",
   );
   assert.match(
     linuxTest,
-    /id: visual-bins\n\s+if: \$\{\{ !cancelled\(\) && steps\.core-cache\.outcome == 'success' && \(steps\.check\.outcome == 'success' \|\| github\.event_name == 'pull_request'\) \}\}/,
+    /id: visual-bins\n\s+if: \$\{\{ !cancelled\(\) && steps\.core-cache\.outcome == 'success' && steps\.cjk-fonts\.outcome == 'success' && \(steps\.check\.outcome == 'success' \|\| github\.event_name == 'pull_request'\) \}\}/,
   );
   assert.match(linuxTest, /test -c -tags 'vivahead lithevisual'/);
   assert.match(linuxTest, /TestVisualDiagnosticUnderline\|TestVisualUpdateDialog/);

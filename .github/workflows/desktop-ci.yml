@@ -325,6 +325,7 @@ jobs:
       # On pull requests, still capture visual evidence even when an unrelated unit test fails.
       # On main/manual runs, skip visual compilation and captures when Vet and test already failed.
       - name: Install CJK fonts for visual evidence
+        id: cjk-fonts
         if: ${{ !cancelled() && steps.core-cache.outcome == 'success' && (steps.check.outcome == 'success' || github.event_name == 'pull_request') }}
         timeout-minutes: 3
         run: |
@@ -336,7 +337,7 @@ jobs:
       # below reuse the same binaries instead of relinking workbench + liblithe_core.a nine times.
       - name: Build headless visual test binaries
         id: visual-bins
-        if: ${{ !cancelled() && steps.core-cache.outcome == 'success' && (steps.check.outcome == 'success' || github.event_name == 'pull_request') }}
+        if: ${{ !cancelled() && steps.core-cache.outcome == 'success' && steps.cjk-fonts.outcome == 'success' && (steps.check.outcome == 'success' || github.event_name == 'pull_request') }}
         timeout-minutes: 10
         run: |
           mkdir -p "$RUNNER_TEMP/lithe-visual-tests"
