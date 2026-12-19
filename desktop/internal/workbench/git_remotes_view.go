@@ -51,6 +51,8 @@ func (a *App) drawGitRemotesDialog(p *project) {
 					if repo != s.repo {
 						// Keyboard confirmation arrives on a normal repaint frame where ui.After is dropped.
 						a.selectGitRemotesRepository(p, repo)
+						// Refresh busy so Add and Branch Tracking reflect the synchronous load on this same frame.
+						busy = s.loading || s.running
 					}
 				}
 			}

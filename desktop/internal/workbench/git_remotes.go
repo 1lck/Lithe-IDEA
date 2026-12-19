@@ -118,7 +118,7 @@ func urlTexts(rows []*gitRemoteURL) []string {
 // urlsEditable reports whether the open form can change URLs: an add always can, an edit when
 // Core reports every URL of the remote in the repository's own configuration file.
 func (s *gitRemotesState) urlsEditable() bool {
-	return s.form == gitRemoteAddForm || s.target.Editable
+	return s.form == gitRemoteAddForm || (s.form == gitRemoteEditForm && s.target.Editable)
 }
 
 // selectedRemote is the remote picked in the list.
