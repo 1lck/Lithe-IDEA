@@ -21,7 +21,7 @@ func (d *githubAgentReviewDraft) selectSession(session string) {
 
 func (a *App) loadReviewSkills(p *project, pr *pullRequestTab, d *githubAgentReviewDraft) {
 	kernel, session := a.agentKernel, d.session
-	if kernel == nil || session == "" || d.loading {
+	if kernel == nil || session == "" || d.loading || d.preferencesBusy {
 		return
 	}
 	d.skillGen++
@@ -60,7 +60,7 @@ func (d *githubAgentReviewDraft) canStage(c *agentConversation) bool {
 	return c != nil && c.transcript != nil && d.session != "" && c.transcript.Session == d.session &&
 		c.transcript.Live() && c.transcript.CanPrompt && c.transcript.ReadyForPrompt() && !c.busy &&
 		c.prompt == "" && len(c.references) == 0 && len(c.attachments) == 0 && c.pasting == 0 &&
-		len(c.composer.pendingFiles) == 0 && !d.loading && strings.TrimSpace(d.instructions().prompt.Text()) != ""
+		len(c.composer.pendingFiles) == 0 && !d.loading && !d.preferencesBusy && strings.TrimSpace(d.instructions().prompt.Text()) != ""
 }
 
 // Stage an editable draft only. Sending and GitHub publication are separate user actions.

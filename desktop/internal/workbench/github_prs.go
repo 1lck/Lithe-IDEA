@@ -326,7 +326,7 @@ func (a *App) refreshGitHubAfterChange(p *project, repo core.GitHubRepo) {
 // setPullRequestFilter changes the list shown and reads it again.
 func (a *App) setPullRequestFilter(p *project, filter string) {
 	pr := &a.pullRequests
-	if pr.filter == filter {
+	if !pr.open || pr.owner != p || pr.restoring || pr.repo == nil || pr.filter == filter {
 		return
 	}
 	pr.resetList()
@@ -579,6 +579,9 @@ func (pr *pullRequestTab) pullRequestMergeReady() bool {
 }
 
 func (a *App) setPullRequestMergeMethod(pr *pullRequestTab, method string) {
+	if pr.mergePending {
+		return
+	}
 	pr.mergeMethod = method
 	pr.mergeConfirm = nil
 }
@@ -661,7 +664,7 @@ func (a *App) previewPullRequestCheckout(p *project, pr *pullRequestTab) {
 	kernel, ok := a.kernel.(interface {
 		GitPullRequestCheckoutPreview(ctx context.Context, root string, number uint64, headRef string, repo *core.GitHubRepo) (core.PullRequestCheckoutPreview, error)
 	})
-	if !ok || pr.detail == nil || pr.busy || !a.canCheckoutPullRequest(p, pr) {
+	if !ok || pr.detail == nil || pr.busy || pr.mergePending || !a.canCheckoutPullRequest(p, pr) {
 		return
 	}
 	number, head, repo, root, gen := pr.detail.Number, pr.detail.HeadRef, *pr.repo, pr.root, pr.detailGen
@@ -695,7 +698,7 @@ func (a *App) checkoutPullRequest(p *project, pr *pullRequestTab) {
 	kernel, ok := a.kernel.(interface {
 		GitPullRequestCheckout(ctx context.Context, root string, number uint64, headRef string, reviewed core.PullRequestCheckoutPreview, repo *core.GitHubRepo) error
 	})
-	if !ok || pr.preview == nil || pr.detail == nil || pr.busy || !a.canCheckoutPullRequest(p, pr) || !pr.preview.Plan.Allowed {
+	if !ok || pr.preview == nil || pr.detail == nil || pr.busy || pr.mergePending || !a.canCheckoutPullRequest(p, pr) || !pr.preview.Plan.Allowed {
 		return
 	}
 	number, head, repo, root, gen := pr.detail.Number, pr.detail.HeadRef, *pr.repo, pr.root, pr.detailGen

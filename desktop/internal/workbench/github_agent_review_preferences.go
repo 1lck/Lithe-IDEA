@@ -68,7 +68,7 @@ func (d *githubAgentReviewDraft) restore(v githubReviewPreferences) {
 }
 
 func (a *App) reviewPreferences(d *githubAgentReviewDraft, repo *core.GitHubRepo, save bool) {
-	if d.preferencesBusy {
+	if d.preferencesBusy || d.loading {
 		return
 	}
 	var c *agentConversation
@@ -83,6 +83,7 @@ func (a *App) reviewPreferences(d *githubAgentReviewDraft, repo *core.GitHubRepo
 	key := reviewPreferenceName(repo)
 	d.preferencesBusy = true
 	d.notice = i18n.Shared(a.language(), "desktop.github.loading")
+	ioHook := a.reviewPrefsIO
 	a.background(nil, githubReadTimeout, func(ctx context.Context) func(*App) {
 		v := before
 		dir, err := a.agentDataDirectory("github-agent-review")
@@ -91,14 +92,22 @@ func (a *App) reviewPreferences(d *githubAgentReviewDraft, repo *core.GitHubRepo
 			var data []byte
 			data, err = json.Marshal(v)
 			if err == nil {
-				err = os.MkdirAll(dir, 0700)
-			}
-			if err == nil {
-				err = atomicfile.Write(path, data, 0600)
+				if ioHook != nil {
+					_, err = ioHook(ctx, dir, path, true, data)
+				} else {
+					err = os.MkdirAll(dir, 0700)
+					if err == nil {
+						err = atomicfile.Write(path, data, 0600)
+					}
+				}
 			}
 		} else if err == nil {
 			var data []byte
-			data, err = os.ReadFile(path)
+			if ioHook != nil {
+				data, err = ioHook(ctx, dir, path, false, nil)
+			} else {
+				data, err = os.ReadFile(path)
+			}
 			v = githubReviewPreferences{}
 			if err == nil {
 				err = json.Unmarshal(data, &v)
@@ -144,7 +153,7 @@ func (a *App) drawReviewPreferences(pr *pullRequestTab, d *githubAgentReviewDraf
 			if ui.Button(i18n.Shared(lang, "desktop.github.agentReview.save")).Outline().Disabled(d.loading || d.preferencesBusy).Clicked() {
 				ui.After(func() { a.reviewPreferences(d, scope, true) })
 			}
-			if ui.Button(i18n.Shared(lang, "desktop.github.agentReview.restore")).Outline().Disabled(d.preferencesBusy).Clicked() {
+			if ui.Button(i18n.Shared(lang, "desktop.github.agentReview.restore")).Outline().Disabled(d.loading || d.preferencesBusy).Clicked() {
 				ui.After(func() { a.reviewPreferences(d, scope, false) })
 			}
 		})

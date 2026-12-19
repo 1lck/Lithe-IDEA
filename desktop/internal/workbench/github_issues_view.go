@@ -110,7 +110,7 @@ func (a *App) drawIssueDetail(p *project, tab *pullRequestTab) {
 		ui.Row().FillWidth().Items(ui.Center).Children(func() {
 			ui.Text(label).Color(a.colors.Subtle)
 			ui.Spacer()
-			a.pullRequestMarkdownToggle(&tab.replyMarkdown, tab.replyPending)
+			a.pullRequestMarkdownToggle(&tab.replyMarkdown, func() bool { return tab.replyPending })
 		})
 		ui.Part("body")
 		a.drawPullRequestMarkdownDraft(&tab.replyField, &tab.replyMarkdown, label, 96, tab.replyPending)

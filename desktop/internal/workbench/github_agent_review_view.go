@@ -31,10 +31,10 @@ func (a *App) drawGitHubAgentReview(p *project, pr *pullRequestTab) {
 			reply := i18n.Shared(lang, "desktop.github.agentReview.reply")
 			ui.Text(prompt)
 			ui.KeyInt(round)
-			ui.TextArea(&i.prompt, prompt, prompt).FillWidth().Height(88)
+			ui.TextArea(&i.prompt, prompt, prompt).FillWidth().Height(88).Disabled(d.preferencesBusy)
 			ui.Text(reply)
 			ui.KeyInt(round + 2)
-			ui.TextArea(&i.reply, reply, reply).FillWidth().Height(72)
+			ui.TextArea(&i.reply, reply, reply).FillWidth().Height(72).Disabled(d.preferencesBusy)
 			ui.Paragraph(i18n.Shared(lang, "desktop.github.agentReview.hint"), 4).Color(a.colors.Subtle)
 			a.drawReviewPreferences(pr, d)
 			a.drawReviewHistoryStatus(p, pr)
@@ -73,8 +73,13 @@ func (a *App) drawReviewTarget(p *project, pr *pullRequestTab, d *githubAgentRev
 		d.selectSession(target)
 	}
 	session := d.session
-	if ui.Select(&session, sessions, func(id string) string { return names[id] }).Label(i18n.Shared(lang, "desktop.github.agentReview.session")).FillWidth().Changed() {
-		ui.After(func() { d.selectSession(session) })
+	if ui.Select(&session, sessions, func(id string) string { return names[id] }).Label(i18n.Shared(lang, "desktop.github.agentReview.session")).FillWidth().Disabled(d.preferencesBusy).Changed() {
+		picked := session
+		ui.After(func() {
+			if !d.preferencesBusy {
+				d.selectSession(picked)
+			}
+		})
 	}
 	c := a.agentsView.conversation(d.session)
 	if model := c.transcript.Setting("model"); model != nil && len(model.Options) > 0 {
@@ -92,7 +97,7 @@ func (a *App) drawReviewTarget(p *project, pr *pullRequestTab, d *githubAgentRev
 		ui.Row().FillWidth().Children(func() { a.agentSettingsPills(p, c, true, 320) })
 	}
 	a.drawReviewSkills(p, pr, d)
-	if !d.canStage(c) && !d.loading {
+	if !d.canStage(c) && !d.loading && !d.preferencesBusy {
 		ui.Paragraph(i18n.Shared(lang, "desktop.github.agentReview.busy"), 3).Color(a.colors.Subtle)
 	}
 	if ui.Button(i18n.Shared(lang, "desktop.github.agentReview.stage")).Primary().Disabled(!d.canStage(c) || !pr.reviewReady()).Clicked() {
@@ -107,7 +112,7 @@ func (a *App) drawReviewTarget(p *project, pr *pullRequestTab, d *githubAgentRev
 func (a *App) drawReviewSkills(p *project, pr *pullRequestTab, d *githubAgentReviewDraft) {
 	lang := a.language()
 	ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
-		if ui.Button(i18n.Shared(lang, "desktop.github.agentReview.loadSkills")).Outline().Disabled(d.loading).Clicked() {
+		if ui.Button(i18n.Shared(lang, "desktop.github.agentReview.loadSkills")).Outline().Disabled(d.loading || d.preferencesBusy).Clicked() {
 			ui.After(func() { a.loadReviewSkills(p, pr, d) })
 		}
 		switch {
@@ -129,12 +134,18 @@ func (a *App) drawReviewSkills(p *project, pr *pullRequestTab, d *githubAgentRev
 					return i18n.Shared(lang, "desktop.github.agentReview.none")
 				}
 				return d.skills[i-1].Name
-			}).Label(i18n.Shared(lang, "desktop.github.agentReview.skill")).Grow(1).Changed() {
-				d.skill = nil
-				d.preferredSkill = ""
-				if selected > 0 {
-					d.skill = &d.skills[selected-1]
-				}
+			}).Label(i18n.Shared(lang, "desktop.github.agentReview.skill")).Grow(1).Disabled(d.loading || d.preferencesBusy).Changed() {
+				chosen := selected
+				ui.After(func() {
+					if d.loading || d.preferencesBusy {
+						return
+					}
+					d.skill = nil
+					d.preferredSkill = ""
+					if chosen > 0 && chosen <= len(d.skills) {
+						d.skill = &d.skills[chosen-1]
+					}
+				})
 			}
 		}
 	})
@@ -152,8 +163,13 @@ func (a *App) drawReviewHistoryStatus(p *project, pr *pullRequestTab) {
 	case r.failed:
 		ui.Paragraph(i18n.Shared(lang, "desktop.github.agentReview.historyError"), 3).Color(a.theme.Danger)
 	}
-	if r != nil && (r.failed || r.mismatch) && ui.Button(i18n.Shared(lang, "desktop.github.agentReview.retry")).Outline().Clicked() {
-		ui.After(func() { a.loadPullRequestDetail(p, pr) })
+	retryBusy := pr.mergePending || pr.busy || pr.replyPending
+	if r != nil && (r.failed || r.mismatch) && ui.Button(i18n.Shared(lang, "desktop.github.agentReview.retry")).Outline().Disabled(retryBusy).Clicked() {
+		ui.After(func() {
+			if a.project == p && pr.open && !pr.mergePending && !pr.busy && !pr.replyPending {
+				a.loadPullRequestDetail(p, pr)
+			}
+		})
 	}
 	if pr.reviewReady() {
 		if _, partial := githubReviewContext(pr); partial {
