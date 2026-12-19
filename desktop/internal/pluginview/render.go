@@ -400,18 +400,18 @@ func (r *renderer) textField(n *Node, key NodeKey) {
 	if bound && label == "" {
 		label = binding.Title
 	}
+	enabled := n.enabled() && (!bound || binding.Editable)
 	own := n.stringValue()
 	state := r.s.field(n.ID, own)
 	text := &state.text
 	if bound {
 		text = binding.Text
-	} else if state.last != own && !state.focused {
+	} else if state.last != own && (!state.focused || !enabled) {
 		state.text, state.last, state.sent = own, own, own
 	}
 	if !state.started {
 		state.sent, state.started = *text, true
 	}
-	enabled := n.enabled() && (!bound || binding.Editable)
 	count, fillWidth := n.characters()
 	key.Apply()
 	row := ui.Row().Items(ui.Center).Gap(8).MinWidth(0)
@@ -420,12 +420,8 @@ func (r *renderer) textField(n *Node, key NodeKey) {
 	}
 	row.Children(func() {
 		r.caption(n.Label, n.Info)
-		if !enabled {
-			r.readOnly(label, *text, count, fillWidth, n.Mono)
-			state.focused = false
-			return
-		}
-		field := ui.TextField(text, label, n.Placeholder).Height(30).MinWidth(0)
+		before := *text
+		field := ui.TextField(text, label, n.Placeholder).Height(30).MinWidth(0).Disabled(!enabled)
 		if n.Mono {
 			field = field.Mono()
 		}
@@ -433,6 +429,11 @@ func (r *renderer) textField(n *Node, key NodeKey) {
 			field = field.Width(float32(count)*characterWidth(13, n.Mono) + 20).Shrink(0)
 		} else {
 			field = field.Grow(1)
+		}
+		if !enabled {
+			*text = before
+			state.focused = false
+			return
 		}
 		if field.Changed() && bound && binding.Edited != nil {
 			binding.Edited()
@@ -446,28 +447,7 @@ func (r *renderer) textField(n *Node, key NodeKey) {
 	})
 }
 
-// readOnly is a field that takes no input: its text in a frame, which assistive
-// technology reads as a read-only text field, as the settings pages draw one.
-func (r *renderer) readOnly(label, value string, count int, fillWidth, mono bool) {
-	p := &r.host.Palette
-	frame := ui.Row().MinWidth(0).Height(30).PadX(10).Border(1, p.Line).Radius(6).Items(ui.Center).
-		HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleTextField, Value: value, ReadOnly: true, Disabled: true})
-	if count > 0 && !fillWidth {
-		frame = frame.Width(float32(count)*characterWidth(13, mono) + 20).Shrink(0)
-	} else {
-		frame = frame.Grow(1)
-	}
-	frame.Children(func() {
-		text := ui.Text(value).FontSize(13).Color(p.TextMuted).Ellipsis()
-		if mono {
-			text.Mono()
-		}
-	})
-}
-
 // choice declares a select or segmented control, over its own options or a bound enum's.
-// A control that takes no input is the read-only frame the settings pages draw, since
-// Disabled does not reach a Select or Choice in pinned Viva.
 func (r *renderer) choice(n *Node, key NodeKey) {
 	binding, bound := r.binding(n)
 	if n.Setting != "" && (!bound || binding.Selected == nil) {
@@ -482,11 +462,7 @@ func (r *renderer) choice(n *Node, key NodeKey) {
 	ui.Row().Items(ui.Center).Gap(8).MinWidth(0).Children(func() {
 		r.caption(n.Label, n.Info)
 		if bound {
-			if !enabled {
-				r.readOnly(label, binding.OptionLabel(*binding.Selected), 0, false, false)
-				return
-			}
-			if choose(n, label, binding.Selected, binding.Options, binding.OptionLabel) {
+			if choose(n, label, binding.Selected, binding.Options, binding.OptionLabel, !enabled) {
 				if binding.Edited != nil {
 					binding.Edited()
 				}
@@ -497,23 +473,28 @@ func (r *renderer) choice(n *Node, key NodeKey) {
 		state := r.s.selection(n.ID, n.stringValue())
 		values, words := optionsOf(n.Options)
 		name := func(value string) string { return words[value] }
-		if !enabled {
-			r.readOnly(label, name(state.value), 0, false, false)
-			return
-		}
-		if choose(n, label, &state.value, values, name) {
+		if choose(n, label, &state.value, values, name, !enabled) {
 			r.changed(n, binding, false, state.value)
 		}
 	})
 }
 
 // choose declares the select or segmented control of n over value and reports a choice
-// the user made in this paint.
-func choose[T comparable](n *Node, label string, value *T, values []T, name func(T) string) bool {
+// the user made in this paint. Viva's Choice and Select settle clicks before the chained
+// Disabled modifier runs, so restore value on a disabled transition frame.
+func choose[T comparable](n *Node, label string, value *T, values []T, name func(T) string, disabled bool) bool {
+	before := *value
+	var changed bool
 	if n.Type == "segmented" {
-		return ui.Choice(value, values, name).Changed()
+		changed = ui.Choice(value, values, name).Disabled(disabled).Changed()
+	} else {
+		changed = ui.Select(value, values, name).MinWidth(120).MaxWidth(230).Label(label).Disabled(disabled).Changed()
 	}
-	return ui.Select(value, values, name).MinWidth(120).MaxWidth(230).Label(label).Changed()
+	if disabled {
+		*value = before
+		return false
+	}
+	return changed
 }
 
 // optionsOf splits options into their values and the words of each.
