@@ -62,6 +62,26 @@ pub const Labels = struct {
     act_busy: Str,
     rejected: Str,
     done: [6]Str,
+    inbox: Str,
+    read: Str,
+    add: Str,
+    remove: Str,
+    add_confirm: Str,
+    add_label: Str,
+    repo_invalid: Str,
+    origin: Str,
+    origin_prefix: Str,
+    filter_label: Str,
+    states: [3]Str,
+    clear: Str,
+    search: Str,
+    kinds: [3]Str,
+    inbox_empty: Str,
+    failed_prefix: Str,
+    failed_suffix: Str,
+    partial_prefix: Str,
+    partial_suffix: Str,
+    refreshing: Str,
 };
 pub const en = Labels{
     .tabs = .{ "PRs", "Issues", "Inbox", "Notifications", "Checks" },
@@ -121,6 +141,26 @@ pub const en = Labels{
     .act_busy = "Too many requests. Try again in a moment.",
     .rejected = "GitHub rejected the request.",
     .done = .{ "Comment posted.", "Approved.", "Changes requested.", "Merged.", "Pull request created.", "Checked out in the project." },
+    .inbox = "Inbox",
+    .read = "Mark all as read",
+    .add = "Add repositories",
+    .remove = "Remove",
+    .add_confirm = "Add",
+    .add_label = "Repositories",
+    .repo_invalid = "Enter owner/repo pairs separated by commas or spaces. No repositories were added.",
+    .origin = "Project origin",
+    .origin_prefix = "Project origin: ",
+    .filter_label = "Pull request state",
+    .states = .{ "Open", "Closed", "All" },
+    .clear = "Clear",
+    .search = "Search issues and pull requests",
+    .kinds = .{ "All", "Issues", "PR" },
+    .inbox_empty = "No matching pull requests or issues.",
+    .failed_prefix = "Could not refresh: ",
+    .failed_suffix = ". Showing previous results where available.",
+    .partial_prefix = "Only some records are shown for: ",
+    .partial_suffix = ".",
+    .refreshing = "Refreshing…",
 };
 pub const zh = Labels{
     .tabs = .{ "拉取请求", "议题", "收件箱", "通知", "检查" },
@@ -180,7 +220,47 @@ pub const zh = Labels{
     .act_busy = "请求过多，请稍后重试。",
     .rejected = "GitHub 拒绝了该请求。",
     .done = .{ "评论已发布。", "已批准。", "已要求修改。", "已合并。", "拉取请求已创建。", "已在项目中检出。" },
+    .inbox = "收件箱",
+    .read = "全部标为已读",
+    .add = "添加仓库",
+    .remove = "移除",
+    .add_confirm = "添加",
+    .add_label = "仓库列表",
+    .repo_invalid = "请按 owner/repo 格式输入，用逗号或空格分隔。本次未添加任何仓库。",
+    .origin = "项目 origin",
+    .origin_prefix = "项目 origin：",
+    .filter_label = "拉取请求状态",
+    .states = .{ "打开", "已关闭", "全部" },
+    .clear = "清除",
+    .search = "搜索议题和拉取请求",
+    .kinds = .{ "全部", "议题", "PR" },
+    .inbox_empty = "暂无符合条件的拉取请求或议题。",
+    .failed_prefix = "以下仓库刷新失败，已保留上次结果：",
+    .failed_suffix = "。",
+    .partial_prefix = "以下仓库仅显示部分记录：",
+    .partial_suffix = "。",
+    .refreshing = "正在刷新…",
 };
+
+// Row status text: the review state for inbox-style PR rows, GitHub state
+// for issues and ready pull requests.
+pub fn statusText(status: Str, pull: bool, chinese: bool) Str {
+    const names = [_][3]Str{
+        .{ "reviewRequested", "Needs review", "待我评审" },
+        .{ "reReviewRequested", "Re-review", "待复审" },
+        .{ "waitingForAuthor", "Waiting for author", "等待作者" },
+        .{ "updatedSinceReview", "Updated since review", "评审后有更新" },
+        .{ "reviewed", "Reviewed", "已评审" },
+        .{ "draft", "Draft", "草稿" },
+        .{ "unknown", "Review status unknown", "评审状态未知" },
+    };
+    for (names) |row| if (std.ascii.eqlIgnoreCase(row[0], status)) return row[if (chinese) @as(usize, 2) else 1];
+    if (status.len == 0 or std.ascii.eqlIgnoreCase(status, "none")) {
+        if (pull) return if (chinese) "打开 / 就绪" else "Open / ready";
+        return state("open", chinese);
+    }
+    return state(status, chinese);
+}
 
 pub fn state(value: Str, chinese: bool) Str {
     const names = [_][3]Str{

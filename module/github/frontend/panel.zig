@@ -12,7 +12,6 @@ const ghost = c.VIVA_BUTTON_GHOST;
 const primary = c.VIVA_BUTTON_PRIMARY;
 const secondary = c.VIVA_BUTTON_SECONDARY;
 const chunk_bytes = 4096;
-const tab_kinds = [_]Kind{ .pulls, .issues, .inbox, .notifications, .checks };
 const merge_dialog = 1;
 const create_dialog = 2;
 
@@ -23,11 +22,20 @@ fn snapshot(input: c.VivaInputState) Str {
     return if (input.value.len == 0) "" else input.value.data[0..input.value.len];
 }
 fn color(value: Str) u32 {
-    for ([_]Str{ "failure", "timed_out", "action_required", "removed" }) |name| if (std.ascii.eqlIgnoreCase(value, name)) return c.VIVA_COLOR_DANGER;
+    for ([_]Str{ "failure", "timed_out", "action_required", "removed", "closed" }) |name| if (std.ascii.eqlIgnoreCase(value, name)) return c.VIVA_COLOR_DANGER;
     for ([_]Str{ "open", "success", "added" }) |name| if (std.ascii.eqlIgnoreCase(value, name)) return c.VIVA_COLOR_SUCCESS;
     for ([_]Str{ "queued", "pending", "in_progress" }) |name| if (std.ascii.eqlIgnoreCase(value, name)) return c.VIVA_COLOR_WARNING;
-    for ([_]Str{ "unread", "merged" }) |name| if (std.ascii.eqlIgnoreCase(value, name)) return c.VIVA_COLOR_INFO;
+    for ([_]Str{ "unread", "merged", "reviewed", "updatedSinceReview" }) |name| if (std.ascii.eqlIgnoreCase(value, name)) return c.VIVA_COLOR_INFO;
     return muted;
+}
+// Inbox status colors mirror the old sidebar: red needs review, orange
+// re-review, yellow waiting, purple updated since review, blue reviewed.
+fn statusColor(status: Str, pull: bool) u32 {
+    if (eq(status, "reviewRequested")) return c.VIVA_COLOR_DANGER;
+    if (eq(status, "reReviewRequested") or eq(status, "waitingForAuthor")) return c.VIVA_COLOR_WARNING;
+    if (eq(status, "updatedSinceReview") or eq(status, "reviewed")) return c.VIVA_COLOR_INFO;
+    if (eq(status, "draft") or eq(status, "unknown")) return muted;
+    return if (pull) c.VIVA_COLOR_SUCCESS else c.VIVA_COLOR_SUCCESS;
 }
 fn patchColor(line: Str) u32 {
     if (std.mem.startsWith(u8, line, "@@")) return c.VIVA_COLOR_INFO;
@@ -103,6 +111,14 @@ const Ui = struct {
         u.rc = if (radio) c.viva_radio_group(u.s.call, u.ctx, &args, &state) else c.viva_checkbox(u.s.call, u.ctx, &args, &state);
         return state.value;
     }
+    fn select(u: *Ui, key: u32, name: Str, options: []const c.VivaStr, set: ?i32) i32 {
+        var state: c.VivaChoiceState = .{ .size = @sizeOf(c.VivaChoiceState) };
+        if (u.rc != c.VIVA_OK) return -1;
+        const label = str(name);
+        const args = c.VivaChoiceArgs{ .size = @sizeOf(c.VivaChoiceArgs), .key = key, .flags = if (set != null) c.VIVA_CHOICE_SET_VALUE else 0, .value = set orelse 0, .label = &label, .options = if (options.len == 0) null else options.ptr, .count = @intCast(options.len), .owner = u.s.model.owner, .generation = u.s.generation };
+        u.rc = c.viva_select(u.s.call, u.ctx, &args, &state);
+        return state.value;
+    }
     fn row(u: *Ui, key: u32, children: c.VivaChildren) void {
         u.layout(.{ .mask = c.VIVA_LAYOUT_ITEMS, .items = c.VIVA_ALIGN_CENTER });
         if (u.rc == c.VIVA_OK) u.rc = c.viva_row(u.s.call, u.ctx, key, 0, 6, children, u.s);
@@ -148,49 +164,212 @@ const Ui = struct {
     }
 };
 
-fn repository(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+fn topBar(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
     const m = &u.s.model;
-    u.flex();
-    u.tip(u.l.help);
-    const input = u.field(2, u.l.repo, u.l.hint, null);
-    const apply = u.button(3, u.l.apply, secondary);
-    const pending = m.pending != null;
-    const cancel = pending and u.button(5, u.l.cancel, secondary);
-    const refresh = !pending and u.button(4, u.l.refresh, ghost);
-    if (u.rc != c.VIVA_OK) return u.rc;
-    if (cancel) {
-        m.cancelPending();
+    if (m.view == .inbox) {
+        if (u.button(1, u.l.back, ghost)) {
+            u.resetDetail();
+            m.leaveInbox();
+            u.redraw();
+            return u.rc;
+        }
+        u.text(u.l.inbox, 14, 1, fg);
+        var sbuf: [256]u8 = undefined;
+        const show_kind = m.kind_filter != .all;
+        const show_query = m.filter_len != 0;
+        if (show_kind or show_query) {
+            const kind_text = u.l.kinds[@backingInt(m.kind_filter)];
+            const summary = if (show_kind and show_query)
+                std.fmt.bufPrint(&sbuf, "{s}  ·  {s}", .{ kind_text, m.filter[0..m.filter_len] }) catch unreachable
+            else if (show_kind)
+                kind_text
+            else
+                m.filter[0..m.filter_len];
+            u.text(summary, 12, 1, muted);
+            if (u.button(2, u.l.clear, ghost)) {
+                u.resetFilter();
+                u.redraw();
+            }
+        }
+        if (m.inbox_pending != 0) u.text(u.l.refreshing, 12, 1, muted);
+        u.flex();
+        if (u.button(3, u.l.read, ghost)) {
+            m.markAllRead();
+            u.redraw();
+        }
+        if (u.button(4, u.l.refresh, ghost)) {
+            u.resetDetail();
+            m.inboxRefresh();
+            u.redraw();
+        }
+    } else {
+        if (u.button(1, u.l.inbox, secondary)) {
+            u.resetDetail();
+            m.enterInbox();
+            u.redraw();
+            return u.rc;
+        }
+        const list_view = m.selected == null and m.parent == 0 and m.kind != .files and m.kind != .checks;
+        if (list_view or m.pending != null or m.acting == null) {
+            u.flex();
+            if (list_view and u.button(2, u.l.new_pr, secondary)) {
+                u.s.create_open = true;
+                u.s.create_reset = true;
+                u.clearNotice();
+                u.redraw();
+            }
+            if (m.pending != null) {
+                if (u.button(4, u.l.cancel, secondary)) {
+                    m.cancelPending();
+                    u.redraw();
+                }
+            } else if (m.acting == null and u.button(3, u.l.refresh, ghost)) {
+                if (m.selected) |index| {
+                    u.resetDetail();
+                    m.open(index);
+                } else if (m.kind == .files or m.kind == .checks) {
+                    m.load(m.repo(), m.kind, m.page, m.parent);
+                } else {
+                    m.loadRepoList(m.page);
+                }
+                u.redraw();
+            }
+        }
+    }
+    return u.rc;
+}
+// Repository switcher: follow the project origin or a registered repository.
+fn repoBar(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    var u = Ui.init(ctx, raw);
+    const m = &u.s.model;
+    const selected = m.selectedRepo();
+    var options: [model.max_repos + 1]c.VivaStr = undefined;
+    var origin_buf: [model.max_repo + 64]u8 = undefined;
+    const origin_label = if (selected.len == 0 and m.resolved().len != 0)
+        std.fmt.bufPrint(&origin_buf, "{s}{s}", .{ u.l.origin_prefix, m.resolved() }) catch u.l.origin
+    else
+        u.l.origin;
+    options[0] = str(origin_label);
+    var count: usize = 1;
+    if (m.repos) |r| {
+        for (r.value.registered) |repo| {
+            if (count > model.max_repos) break;
+            options[count] = str(repo);
+            count += 1;
+        }
+    }
+    var current: i32 = 0;
+    if (selected.len != 0) {
+        if (m.repos) |r| {
+            for (r.value.registered, 0..) |repo, i| {
+                if (i >= model.max_repos) break;
+                if (std.ascii.eqlIgnoreCase(repo, selected)) {
+                    current = @intCast(i + 1);
+                    break;
+                }
+            }
+        }
+    }
+    u.layout(.{ .mask = c.VIVA_LAYOUT_GROW | c.VIVA_LAYOUT_MIN_WIDTH, .grow = 1, .min_width = 110 });
+    const value = u.select(20, u.l.repo, options[0..count], current);
+    if (value != current and value >= 0 and value < count and m.repos_pending == null) {
+        const opt = options[@intCast(value)];
+        m.repoSelect(opt.data[0..@intCast(opt.len)]);
         u.redraw();
-    } else if (apply or input.flags & c.VIVA_INPUT_SUBMITTED != 0) {
-        u.resetFilter();
-        m.load(snapshot(input), m.kind, 1, 0);
+    }
+    if (u.button(21, u.l.add, ghost)) {
+        u.s.add_open = true;
+        u.s.add_reset = true;
+        u.s.add_error = false;
         u.redraw();
-    } else if (refresh) {
-        u.resetDetail();
-        if (m.selected) |index| m.open(index) else if (m.phase == .invalid) m.load(snapshot(input), m.kind, 1, 0) else m.load(m.repo(), m.kind, m.page, m.parent);
+    }
+    if (selected.len != 0 and u.button(22, u.l.remove, ghost)) {
+        m.repoRemove();
         u.redraw();
     }
     return u.rc;
 }
-fn tabs(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+fn addForm(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
     const m = &u.s.model;
-    for (u.l.tabs, tab_kinds, 0..) |name, kind, i| {
-        const active = kind == m.kind and m.parent == 0;
-        if (u.button(@intCast(i + 10), name, if (active) primary else ghost) and (!active or m.selected != null or m.phase != .ready)) {
-            u.resetFilter();
-            m.load(m.repo(), kind, 1, 0);
+    u.flex();
+    const input = u.field(30, u.l.add_label, u.l.hint, if (u.s.add_reset) "" else null);
+    u.s.add_reset = false;
+    const confirm = u.button(31, u.l.add_confirm, secondary);
+    const cancel = u.button(32, u.l.cancel, ghost);
+    if (cancel) {
+        u.s.add_open = false;
+        u.s.add_error = false;
+        u.redraw();
+    } else if (confirm or input.flags & c.VIVA_INPUT_SUBMITTED != 0) {
+        if (m.repoAdd(snapshot(input))) {
+            u.s.add_open = false;
+            u.s.add_error = false;
+            u.redraw();
+        } else {
+            u.s.add_error = true;
             u.redraw();
         }
+    }
+    return u.rc;
+}
+fn filterBar(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    var u = Ui.init(ctx, raw);
+    const m = &u.s.model;
+    const options = [_]c.VivaStr{ str(u.l.states[0]), str(u.l.states[1]), str(u.l.states[2]) };
+    const current: i32 = @backingInt(m.state);
+    u.layout(.{ .mask = c.VIVA_LAYOUT_GROW, .grow = 1 });
+    const value = u.select(25, u.l.filter_label, &options, current);
+    if (value != current and value >= 0 and value <= 2) {
+        m.setState(switch (value) {
+            0 => .open,
+            1 => .closed,
+            else => .all,
+        });
+        u.redraw();
+    }
+    return u.rc;
+}
+fn kindBar(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    var u = Ui.init(ctx, raw);
+    const m = &u.s.model;
+    const counts = [3]usize{ m.all_count, m.issue_count, m.pr_count };
+    const filters = [3]model.KindFilter{ .all, .issues, .pr };
+    var buf: [128]u8 = undefined;
+    for (counts, filters, 0..) |count, filter, i| {
+        const label = std.fmt.bufPrint(&buf, "{s} {d}", .{ u.l.kinds[i], count }) catch unreachable;
+        const active = m.kind_filter == filter;
+        if (u.button(@intCast(30 + i), label, if (active) primary else ghost)) {
+            m.setKindFilter(filter);
+            u.redraw();
+        }
+    }
+    return u.rc;
+}
+fn searchBar(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    var u = Ui.init(ctx, raw);
+    const m = &u.s.model;
+    u.flex();
+    const input = u.field(7, u.l.search, u.l.search, if (u.s.clear_filter) "" else null);
+    u.s.clear_filter = false;
+    if (input.flags & c.VIVA_INPUT_CHANGED != 0) m.search(snapshot(input));
+    return u.rc;
+}
+fn listBack(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    var u = Ui.init(ctx, raw);
+    const m = &u.s.model;
+    if (u.button(1, u.l.back, ghost)) {
+        u.resetDetail();
+        m.reopenParent();
+        u.redraw();
     }
     return u.rc;
 }
 fn pager(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
     const m = &u.s.model;
-    const last: u32 = if (m.kind == .issues or m.kind == .inbox) 50 else 10000;
-    const has_next = if (m.list) |list| list.value.hasNext and m.page < last else false;
+    const has_next = if (m.list) |list| list.value.hasNext else false;
     var buf: [80]u8 = undefined;
     const page = std.fmt.bufPrint(&buf, "{s} {d}  ·  {d}", .{ u.l.page, m.page, m.count }) catch unreachable;
     const prev = m.page > 1 and u.button(1, u.l.previous, ghost);
@@ -203,6 +382,7 @@ fn pager(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     }
     return u.rc;
 }
+const RowData = struct { instance: *Instance, index: usize };
 fn listRow(ctx: c.VivaCtx, raw: ?*anyopaque, row: u32, _: u32) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
     const m = &u.s.model;
@@ -214,25 +394,52 @@ fn listRow(ctx: c.VivaCtx, raw: ?*anyopaque, row: u32, _: u32) callconv(.c) Stat
     if (u.rc != c.VIVA_OK) return u.rc;
     return c.viva_column(u.s.call, ctx, 2, 1, 2, rowContent, &data);
 }
-const RowData = struct { instance: *Instance, index: usize };
 fn rowContent(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     const data: *const RowData = @ptrCast(@alignCast(raw.?));
     var u = Ui.init(ctx, data.instance);
     const m = &u.s.model;
     const index = data.index;
-    const item = m.list.?.value.items[index];
+    const page = m.pageOf() orelse return c.VIVA_ERR_INVALID_ARG;
+    if (index >= page.items.len) return c.VIVA_ERR_INVALID_ARG;
+    const item = page.items[index];
     u.layout(.{ .mask = c.VIVA_LAYOUT_SELF | c.VIVA_LAYOUT_CLIP, .self = c.VIVA_ALIGN_START, .clip = 1 });
     u.tip(item.title);
     // Bound the button label; the full title is available on hover and in detail.
     var buf: [128]u8 = undefined;
-    const label = shortTitle(item.title, &buf);
-    if (u.button(1, label, ghost)) {
+    const short = shortTitle(item.title, &buf);
+    if (u.button(1, short, ghost)) {
         u.resetDetail();
         m.open(index);
         u.redraw();
     }
-    u.metadata(item.number, item.state, item.author, item.repo);
+    var meta = RowData{ .instance = data.instance, .index = data.index };
+    if (u.rc == c.VIVA_OK) u.rc = c.viva_row(u.s.call, ctx, 2, 0, 6, metaContent, &meta);
     u.divider();
+    return u.rc;
+}
+fn metaContent(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    const data: *const RowData = @ptrCast(@alignCast(raw.?));
+    var u = Ui.init(ctx, data.instance);
+    const m = &u.s.model;
+    const page = m.pageOf() orelse return c.VIVA_ERR_INVALID_ARG;
+    if (data.index >= page.items.len) return c.VIVA_ERR_INVALID_ARG;
+    const item = page.items[data.index];
+    var buf: [800]u8 = undefined;
+    if (m.inboxStyle()) {
+        const info = if (m.view == .inbox and item.repo.len != 0) blk: {
+            const dot: Str = if (m.unread(item)) "● " else "";
+            break :blk std.fmt.bufPrint(&buf, "{s}{s}  ·  #{d}  ·  @{s}", .{ dot, item.repo, item.number, item.author }) catch unreachable;
+        } else std.fmt.bufPrint(&buf, "#{d}  ·  @{s}", .{ item.number, item.author }) catch unreachable;
+        u.text(info, 12, 1, muted);
+        u.text(tr.statusText(item.reviewStatus, item.pull, u.s.zh), 12, 1, statusColor(item.reviewStatus, item.pull));
+    } else {
+        const info = if (item.headRef.len != 0 and item.baseRef.len != 0)
+            std.fmt.bufPrint(&buf, "#{d}  ·  {s}  ·  {s} → {s}", .{ item.number, item.author, item.headRef, item.baseRef }) catch unreachable
+        else
+            std.fmt.bufPrint(&buf, "#{d}  ·  {s}", .{ item.number, item.author }) catch unreachable;
+        u.text(info, 12, 1, muted);
+        if (!eq(item.state, "open")) u.text(tr.state(item.state, u.s.zh), 12, 1, color(item.state));
+    }
     return u.rc;
 }
 fn shortTitle(title: Str, buf: *[128]u8) Str {
@@ -241,29 +448,29 @@ fn shortTitle(title: Str, buf: *[128]u8) Str {
     while (title[end] & 0xc0 == 0x80) end -= 1;
     return std.fmt.bufPrint(buf, "{s}…", .{title[0..end]}) catch unreachable;
 }
-fn listTools(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
-    var u = Ui.init(ctx, raw);
-    if (u.button(1, u.l.new_pr, secondary)) {
-        u.s.create_open = true;
-        u.s.create_reset = true;
-        u.clearNotice();
-        u.redraw();
-    }
-    return u.rc;
-}
 fn showList(u: *Ui) void {
     const m = &u.s.model;
-    if (m.kind == .pulls and m.acting == null) u.flow(6, listTools);
-    const input = u.field(7, u.l.filter, u.l.filter, if (u.s.clear_filter) "" else null);
-    u.s.clear_filter = false;
-    if (input.flags & c.VIVA_INPUT_CHANGED != 0) m.search(snapshot(input));
+    if (m.filter_too_long) {
+        u.text(u.l.too_long, 14, 0, muted);
+        return;
+    }
+    const page = m.pageOf();
+    if (page == null) {
+        if (m.view == .inbox) {
+            u.text(u.l.inbox_empty, 14, 0, muted);
+        } else u.text(u.l.loading, 14, 1, muted);
+        return;
+    }
     if (m.count == 0) {
-        const empty = if (m.filter_too_long) u.l.too_long else if (m.list.?.value.items.len == 0) u.l.empty[@backingInt(m.kind)] else u.l.no_match;
+        const empty = if (page.?.items.len == 0)
+            (if (m.kind == .inbox) u.l.inbox_empty else u.l.empty[@backingInt(m.kind)])
+        else
+            u.l.no_match;
         u.text(empty, 14, 0, muted);
     } else if (u.rc == c.VIVA_OK) {
-        u.rc = c.viva_list(u.s.call, u.ctx, &.{ .size = @sizeOf(c.VivaListArgs), .key = m.list_key, .row_count = @intCast(m.count), .grow = 1, .row_height = 62, .row_callback = listRow, .user = u.s });
+        u.rc = c.viva_list(u.s.call, u.ctx, &.{ .size = @sizeOf(c.VivaListArgs), .key = m.list_key, .row_count = @intCast(m.count), .grow = 1, .row_height = 58, .row_callback = listRow, .user = u.s });
     }
-    u.row(8, pager);
+    if (m.view == .repository and m.kind == .pulls) u.row(8, pager);
 }
 fn actions(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
@@ -504,15 +711,39 @@ fn body(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
         m.sent = false;
         u.s.clear_compose = true;
     }
-    u.row(2, repository);
-    u.flow(3, tabs);
+    u.row(2, topBar);
+    u.divider();
+    const sub_list = m.kind == .files or m.kind == .checks;
+    if (m.view == .repository and m.selected == null and m.parent == 0 and !sub_list) {
+        u.row(3, repoBar);
+        if (u.s.add_open) {
+            u.row(4, addForm);
+            if (u.s.add_error) u.text(u.l.repo_invalid, 12, 0, c.VIVA_COLOR_DANGER);
+        }
+        u.row(5, filterBar);
+    }
+    if (m.selected == null and !sub_list) {
+        if (m.view == .inbox or m.state == .open) u.row(6, kindBar);
+        u.row(7, searchBar);
+    }
+    if (m.parent != 0 and m.selected == null) u.row(8, listBack);
+    if (m.selected != null) u.flow(9, actions);
+    if (m.notice != .none) u.row(10, noticeRow);
+    if (m.view == .inbox and m.inbox_failed_len != 0) {
+        var fbuf: [800]u8 = undefined;
+        const failed = std.fmt.bufPrint(&fbuf, "{s}{s}{s}", .{ u.l.failed_prefix, m.failedRepos(), u.l.failed_suffix }) catch unreachable;
+        u.text(failed, 12, 0, c.VIVA_COLOR_DANGER);
+    }
     var buf: [256]u8 = undefined;
     const repo = m.resolved();
-    const title = if (m.kind == .files) std.fmt.bufPrint(&buf, "{s}  ·  PR #{d}  ·  {s}", .{ repo, m.parent, u.l.files }) catch unreachable else if (m.parent != 0) std.fmt.bufPrint(&buf, "{s}  ·  PR #{d}", .{ repo, m.parent }) catch unreachable else if (m.repo_len == 0 and repo.len != 0) std.fmt.bufPrint(&buf, "{s} ({s})", .{ u.l.automatic, repo }) catch unreachable else repo;
+    const title = if (m.kind == .files and m.parent != 0)
+        std.fmt.bufPrint(&buf, "{s}  ·  PR #{d}  ·  {s}", .{ repo, m.parent, u.l.files }) catch unreachable
+    else if (m.kind == .checks and m.parent != 0)
+        std.fmt.bufPrint(&buf, "{s}  ·  PR #{d}  ·  {s}", .{ repo, m.parent, u.l.checks }) catch unreachable
+    else
+        "";
     if (title.len != 0) u.text(title, 13, 1, muted);
     u.divider();
-    if (m.selected != null) u.flow(4, actions);
-    if (m.notice != .none) u.row(5, noticeRow);
     switch (m.phase) {
         .idle, .loading => u.text(u.l.loading, 14, 1, muted),
         .cancelled => u.text(u.l.cancelled, 14, 0, muted),
@@ -522,9 +753,9 @@ fn body(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
         .malformed => u.text(u.l.malformed, 14, 0, c.VIVA_COLOR_DANGER),
         .ready => if (m.detail) |d| {
             if (u.rc == c.VIVA_OK) u.rc = c.viva_scroll(u.s.call, ctx, &.{ .size = @sizeOf(c.VivaScrollArgs), .key = @truncate(500 +% m.seq +% u.s.body_start), .flags = c.VIVA_SCROLL_FLAG_SCROLLBARS, .direction = c.VIVA_SCROLL_DIRECTION_VERTICAL, .grow = 1, .gap = 8, .children = detailBody, .user = u.s }, null);
-            if (d.value.body.len > chunk_bytes) u.row(9, parts);
+            if (d.value.body.len > chunk_bytes) u.row(12, parts);
             const kind = m.detailKind();
-            if (m.kind != .files and (kind == .pulls or kind == .issues)) u.column(10, composer);
+            if (m.kind != .files and (kind == .pulls or kind == .issues)) u.column(11, composer);
         } else showList(&u),
     }
     if (u.s.merge_open and m.selected != null and u.dialog(merge_dialog, u.l.merge_title, mergeBody, mergeFooter)) u.s.merge_open = false;
@@ -535,7 +766,7 @@ fn draw(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
     const m = &u.s.model;
     if (m.stopped or m.invoke == null) return c.VIVA_ERR_NOT_ACTIVE;
-    if (m.phase == .idle) m.load("", .pulls, 1, 0);
+    if (m.phase == .idle and m.repos == null and m.repos_pending == null) m.loadRepos();
     u.layout(.{ .mask = c.VIVA_LAYOUT_PAD_TOP | c.VIVA_LAYOUT_PAD_LEFT | c.VIVA_LAYOUT_PAD_RIGHT | c.VIVA_LAYOUT_PAD_BOTTOM | c.VIVA_LAYOUT_CLIP, .pad_top = 8, .pad_left = 10, .pad_right = 10, .pad_bottom = 8, .clip = 1 });
     if (u.rc != c.VIVA_OK) return u.rc;
     return c.viva_column(u.s.call, ctx, 1, 1, 8, body, raw);
