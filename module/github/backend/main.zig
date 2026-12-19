@@ -71,6 +71,7 @@ const Session = struct {
     jobs: [max_jobs]Job = @splat(.{ .arena = undefined, .started = 0, .id = undefined, .op = undefined, .function = undefined, .context = undefined }),
     sequence: i64 = 0,
     ticket: u64 = 0,
+    checkout_key: [32]u8 = undefined,
 
     fn find(s: *Session, id: Value) ?*Job {
         for (&s.jobs) |*j| {
@@ -111,8 +112,8 @@ const Session = struct {
                     },
                     .resource = .{ .rootID = root_id, .path = j.host_arg },
                     .range = .{
-                        .start = .{ .line = line, .character = 1 },
-                        .end = .{ .line = line, .character = 1 },
+                        .start = .{ .line = line, .column = 1 },
+                        .end = .{ .line = line, .column = 1 },
                     },
                 });
             }
@@ -141,11 +142,15 @@ const Session = struct {
         const folders = get(result, "folders");
         if (folders != .array or folders.array.items.len != 1) return error.Workspace;
         const path = text(get(folders.array.items[0], "path"));
-        if (path.len == 0 or path[0] != '/' or path.len > 4096 or std.mem.indexOfScalar(u8, path, 0) != null) return error.Workspace;
+        if (path.len > 4096 or !sys.absolute(path)) return error.Workspace;
         if (j.query.mode == .branch) {
             j.query.stage = .branch_head;
-        } else if (j.query.act != null and j.query.act.?.action == .publish) {
-            j.query.stage = .fetch;
+        } else if (j.query.act) |act| {
+            if (act.action == .publish) {
+                j.query.stage = .publish_remote;
+            } else if (act.action == .checkout or act.action == .checkoutPreview) {
+                try j.query.beginCheckout(j.arena.allocator(), &s.checkout_key, j.context, path);
+            } else j.query.stage = .detect;
         } else {
             j.query.stage = .detect;
         }
@@ -266,6 +271,18 @@ const Session = struct {
             }
         }
         j.query = gh.Query.parse(get(p, "params"), mode) catch |e| return s.fail(j, e);
+        j.query.zh = s.zh;
+        // Reserve writes through the entire preflight, including host round trips.
+        if (j.query.act) |act| {
+            for (&s.jobs) |*other| {
+                if (!other.active or other == j or !eq(other.function, "github.act")) continue;
+                const pending = other.query.act orelse continue;
+                if (act.action == .merge and pending.action == .merge and j.query.n == other.query.n and
+                    std.ascii.eqlIgnoreCase(j.query.repo, other.query.repo)) return s.fail(j, error.Busy);
+                if ((act.action == .checkout or act.action == .publish) and
+                    (pending.action == .checkout or pending.action == .publish)) return s.fail(j, error.Busy);
+            }
+        }
         if (j.query.stage == .capabilities) {
             const generation = get(j.context, "generation");
             if (!rpc.token(text(get(j.context, "contextID"))) or generation != .integer or generation.integer <= 0) {
@@ -353,30 +370,29 @@ const Session = struct {
 
 fn run() !void {
     var s = Session{};
+    try sys.io.randomSecure(&s.checkout_key);
     defer for (&s.jobs) |*j| {
         if (j.active) j.cleanup();
     };
     var input = rpc.Input{};
-    try rpc.nonblocking(1);
+    try sys.platform.init();
     while (true) {
         try s.dispatch();
-        var fds: [1 + max_children]sys.pollfd = undefined;
+        var files: [1 + max_children]?std.Io.File = undefined;
+        var ready: [1 + max_children]bool = undefined;
         var owners: [max_children]*Job = undefined;
-        fds[0] = .{ .fd = 0, .events = sys.POLL.IN, .revents = 0 };
+        files[0] = .stdin();
         var count: usize = 0;
-        // No business deadline. After stdout EOF periodically recheck waitpid.
-        var wait: i32 = -1;
         for (&s.jobs) |*j| {
             if (!j.active) continue;
             if (j.child) |*c| {
                 owners[count] = j;
                 count += 1;
-                fds[count] = .{ .fd = c.fd, .events = sys.POLL.IN, .revents = 0 };
-                if (c.fd < 0) wait = 10;
+                files[count] = c.process.stdout;
             }
         }
-        _ = try sys.poll(fds[0 .. count + 1], wait);
-        if (fds[0].revents != 0) {
+        try sys.platform.waitReadable(files.len, files[0 .. count + 1], ready[0 .. count + 1]);
+        if (ready[0]) {
             if (!try input.read()) return;
             while (try input.next()) |bytes| {
                 if (!try s.frame(bytes)) return;
@@ -384,13 +400,18 @@ fn run() !void {
             }
         }
         // Frames may reuse a cancelled slot, but only dispatch starts new jobs.
-        for (owners[0..count], fds[1 .. count + 1]) |j, fd| {
+        for (owners[0..count], ready[1 .. count + 1]) |j, readable| {
             if (!j.active or j.child == null) continue;
-            Session.advance(j, fd.revents != 0) catch |e| try s.fail(j, e);
+            Session.advance(j, readable) catch |e| try s.fail(j, e);
         }
     }
 }
 
-pub fn main() void {
-    run() catch sys.exit(1);
+pub fn main(init: std.process.Init.Minimal) u8 {
+    var runtime = std.Io.Threaded.init(std.heap.page_allocator, .{});
+    defer runtime.deinit();
+    sys.io = runtime.io();
+    sys.environ = init.environ;
+    run() catch return 1;
+    return 0;
 }

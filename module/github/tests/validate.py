@@ -24,8 +24,8 @@ review = validate('plugins.marketplace.installReview', expectedID='dev.lithe.git
 view = manifest['ui']['toolWindows'][0]['nativeView']
 programs = {p['kind']: p for p in review['programs']}
 if (len(review['programs']) != 2 or set(programs) != {'packagedBackend', 'nativeView'}
-        or programs['packagedBackend']['path'] != 'bin/github-backend'
-        or programs['nativeView']['library'] != 'lib/github.dylib'
+        or programs['packagedBackend']['path'] != manifest['backend']['launch']['path']
+        or programs['nativeView']['library'] != view['library']
         or programs['nativeView']['sha256'] != view['sha256']
         or sorted(review['permissions']) != ['backend.launch', 'browser.open', 'editor.open', 'ui.contribute', 'window.messages', 'workspace.metadata']):
     raise ValueError(review)

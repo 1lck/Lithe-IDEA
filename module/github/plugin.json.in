@@ -18,7 +18,7 @@
       "title": "GitHub",
       "placement": "right",
       "nativeView": {
-        "library": "lib/github.dylib",
+        "library": "@LIBRARY@",
         "sha256": "@SHA256@",
         "maxPending": 64
       }
@@ -30,5 +30,5 @@
       "placements": ["commandPalette"]
     }]
   },
-  "backend": { "launch": { "kind": "packaged", "path": "bin/github-backend" } }
+  "backend": { "launch": { "kind": "packaged", "path": "@BACKEND@" } }
 }

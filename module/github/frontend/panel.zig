@@ -1,5 +1,6 @@
 const std = @import("std");
 const model = @import("model.zig");
+const md = @import("markdown.zig");
 const tr = @import("i18n.zig");
 const c = model.c;
 const Str = model.Str;
@@ -11,7 +12,7 @@ const fg = c.VIVA_COLOR_FOREGROUND;
 const ghost = c.VIVA_BUTTON_GHOST;
 const primary = c.VIVA_BUTTON_PRIMARY;
 const secondary = c.VIVA_BUTTON_SECONDARY;
-const chunk_bytes = 4096;
+const chunk_bytes = md.chunk_bytes;
 const merge_dialog = 1;
 const create_dialog = 2;
 const checkout_dialog = 3;
@@ -287,7 +288,7 @@ const Ui = struct {
         if (u.rc == c.VIVA_OK) u.rc = c.viva_divider(u.s.call, u.ctx);
     }
     fn clearNotice(u: *Ui) void {
-        if (u.s.model.notice != .working) u.s.model.notice = .none;
+        if (u.s.model.acting == null) u.s.model.notice = .none;
     }
     fn resetFilter(u: *Ui) void {
         u.s.clear_filter = true;
@@ -466,7 +467,8 @@ fn topBar(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
             return u.rc;
         }
         const list_view = m.selected == null and m.parent == 0 and m.kind != .files and m.kind != .checks;
-        if (list_view or m.pending != null or m.acting == null) {
+        const can_refresh = m.acting == null or m.notice == .previewing;
+        if (list_view or m.pending != null or can_refresh) {
             u.spacer();
             if (list_view and m.selectedRepo().len == 0 and u.button(2, u.l.new_pr, secondary)) {
                 u.s.create_open = true;
@@ -480,7 +482,7 @@ fn topBar(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
                     m.cancelPending();
                     u.redraw();
                 }
-            } else if (m.acting == null and u.button(3, u.l.refresh, ghost)) {
+            } else if (can_refresh and u.button(3, u.l.refresh, ghost)) {
                 if (m.selected) |index| {
                     u.resetDetail();
                     m.open(index);
@@ -828,7 +830,8 @@ fn showList(u: *Ui) void {
     } else if (u.rc == c.VIVA_OK) {
         u.rc = c.viva_list(u.s.call, u.ctx, &.{ .size = @sizeOf(c.VivaListArgs), .key = m.list_key, .row_count = @intCast(m.count), .grow = 1, .row_height = 58, .row_callback = listRow, .user = u.s });
     }
-    if (m.view == .repository and m.kind == .pulls) u.row(8, pager);
+    // GraphQL inbox is a single snapshot even when the server marks it partial.
+    if (m.kind != .inbox and (m.page > 1 or page.?.hasNext)) u.row(13, pager);
 }
 fn actions(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
@@ -859,18 +862,13 @@ fn actions(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
             }
         }
     }
-    const state = if (m.detail) |d| d.value.state else item.state;
-    const mergeable = if (m.detail) |d| d.value.mergeable else "";
-    const can_merge = eq(state, "open") and !eq(mergeable, "conflicting") and !eq(mergeable, "unknown");
-    const local_origin = m.view == .repository and m.selectedRepo().len == 0;
-    if (pull and live(state) and m.acting == null and m.detail != null) {
-        if (local_origin and u.button(5, u.l.checkout, ghost)) {
-            u.s.checkout_open = true;
-            u.clearNotice();
+    if (m.acting == null) {
+        if (m.canCheckout() and u.button(5, u.l.checkout, ghost)) {
+            m.previewCheckout();
             u.redraw();
         }
-        if (can_merge and u.button(6, u.l.merge, ghost)) {
-            u.s.merge_open = true;
+        if (m.canMerge() and u.button(6, u.l.merge, ghost)) {
+            m.merge_open = true;
             u.s.merge_reset = true;
             u.clearNotice();
             u.redraw();
@@ -883,9 +881,9 @@ fn actions(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
         .failed => u.l.copy_failed,
     };
     if (url.len != 0) {
-        u.tip(url);
-        if (u.button(7, u.l.open_browser, ghost)) {
-            m.openUrl(url);
+        if (md.webUrl(url)) {
+            u.tip(url);
+            if (u.button(7, u.l.open_browser, ghost)) m.openUrl(url);
         }
         u.tip(url);
         if (u.button(3, caption, ghost)) {
@@ -901,6 +899,7 @@ fn noticeText(u: *Ui, buf: []u8) Str {
     const m = &u.s.model;
     return switch (m.notice) {
         .none => "",
+        .previewing => u.l.loading,
         .working => u.l.working,
         .failed => u.l.act_failed,
         .busy => u.l.act_busy,
@@ -915,13 +914,13 @@ fn noticeRow(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var buf: [800]u8 = undefined;
     const token: u32 = switch (m.notice) {
         .done => c.VIVA_COLOR_SUCCESS,
-        .working => muted,
+        .previewing, .working => muted,
         .busy, .unknown => c.VIVA_COLOR_WARNING,
         else => c.VIVA_COLOR_DANGER,
     };
     u.flex();
     u.text(noticeText(&u, &buf), 13, 0, token);
-    if (m.notice == .working and u.button(1, u.l.cancel, ghost)) {
+    if (m.acting != null and u.button(1, u.l.cancel, ghost)) {
         m.cancelAct();
         u.redraw();
     }
@@ -932,6 +931,98 @@ fn boundary(text: Str, offset: usize) usize {
     var i = @min(offset, text.len);
     while (i < text.len and text[i] & 0xc0 == 0x80) i -= 1;
     return i;
+}
+// A line with mixed formatting gets its own wrapping scope. Ordinary text
+// stays a single paragraph, including when the frame's rich-text budget is spent.
+const MarkdownLine = struct {
+    instance: *Instance,
+    block: md.Block,
+    size: f32,
+};
+fn markdownSpan(u: *Ui, line: MarkdownLine, span: md.Span, key: u32) void {
+    if (span.kind == .link) {
+        u.style(.{ .mask = c.VIVA_STYLE_FOREGROUND, .foreground = tok(c.VIVA_COLOR_INFO) });
+        u.tip(span.url);
+        if (u.button(key, span.text, c.VIVA_BUTTON_LINK)) u.s.model.openUrl(span.url);
+        return;
+    }
+    const b = line.block;
+    const size: f32 = switch (b.heading) {
+        0 => line.size,
+        1 => 20,
+        2 => 18,
+        else => 15,
+    };
+    const weight: f32 = if (span.kind == .strong) 0.4 else if (b.heading != 0) 0.23 else if (span.kind == .emphasis) 0.15 else 0;
+    if (span.kind == .code) u.style(.{ .mask = c.VIVA_STYLE_BACKGROUND, .background = tok(c.VIVA_COLOR_HOVER) });
+    u.textColor(span.text, size, weight, 0, tok(if (b.quote) muted else fg));
+}
+fn markdownFlow(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    const line: *const MarkdownLine = @ptrCast(@alignCast(raw.?));
+    var u = Ui.init(ctx, line.instance);
+    if (line.block.bullet.len != 0) u.text(line.block.bullet, line.size, 1, muted);
+    var it = md.Inline{ .rest = line.block.text };
+    while (it.rest.len != 0 and u.rc == c.VIVA_OK) {
+        if (u.s.markdown_budget == 0) {
+            u.text(it.rest, line.size, 0, fg);
+            break;
+        }
+        const key: u32 = @intCast(it.rest.len);
+        const span = it.next().?;
+        if (model.blank(span.text)) continue;
+        u.s.markdown_budget -= 1;
+        markdownSpan(&u, line.*, span, key);
+    }
+    return u.rc;
+}
+fn drawMarkdown(u: *Ui, source: Str, size: f32, key: u32, initial: md.Fence, continuation: bool, clipped: bool) void {
+    var fence = initial;
+    var rest = source;
+    while (rest.len != 0 and u.rc == c.VIVA_OK) {
+        const tail = rest;
+        const end = std.mem.indexOfScalar(u8, rest, '\n') orelse rest.len;
+        const text = std.mem.trimEnd(u8, rest[0..end], "\r");
+        rest = rest[@min(end + 1, rest.len)..];
+        const partial = (continuation and tail.len == source.len) or (clipped and end == tail.len);
+        // Do not turn a truncated URL into a different clickable destination.
+        if (!partial and fence.consume(text)) continue;
+        if (u.s.markdown_budget < 3) {
+            u.text(tail, size, 0, fg);
+            break;
+        }
+        if (fence.marker != 0 or partial or std.mem.startsWith(u8, text, "    ") or std.mem.startsWith(u8, text, "\t")) {
+            u.s.markdown_budget -= 1;
+            if (fence.marker != 0 or !partial) u.style(.{ .mask = c.VIVA_STYLE_BACKGROUND, .background = tok(c.VIVA_COLOR_HOVER) });
+            u.text(if (text.len == 0) " " else text, size, 0, fg);
+            continue;
+        }
+        const b = md.block(text);
+        if (b.rule) {
+            u.s.markdown_budget -= 1;
+            u.divider();
+            continue;
+        }
+        if (b.text.len == 0) continue;
+        u.s.markdown_budget -= 1;
+        var line = MarkdownLine{ .instance = u.s, .block = b, .size = size };
+        var it = md.Inline{ .rest = b.text };
+        const first = it.next().?;
+        // Reserve disjoint ranges for detail, comments and each review reply.
+        const line_key = (key + 1) * (chunk_bytes + 4) + @as(u32, @intCast(tail.len));
+        if (it.rest.len == 0 and b.bullet.len == 0) {
+            markdownSpan(u, line, first, line_key);
+        } else {
+            u.s.markdown_budget -= 1;
+            u.layout(.{ .mask = c.VIVA_LAYOUT_ITEMS, .items = c.VIVA_ALIGN_CENTER });
+            if (u.rc == c.VIVA_OK) u.rc = c.viva_flow(u.s.call, u.ctx, line_key, 0, 3, markdownFlow, &line);
+        }
+    }
+}
+fn drawDiscussionText(u: *Ui, text: Str, size: f32, key: u32) void {
+    const end = boundary(text, chunk_bytes);
+    if (end == 0) return u.text(" ", size, 0, fg);
+    drawMarkdown(u, text[0..end], size, key, .{}, false, end < text.len);
+    if (end < text.len) u.text("…", size, 1, muted);
 }
 fn detailMetaRow(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
@@ -962,7 +1053,7 @@ fn detailBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     u.text(d.title, 16, 0, fg);
     u.flow(10, detailMetaRow);
     if (d.mergeable.len != 0) {
-        if (eq(d.mergeable, "mergeable")) {
+        if (m.canMerge()) {
             u.pill(11, u.l.merge_ready, col_open, withAlpha(col_open, 36), null, 4, 18);
         } else if (eq(d.mergeable, "conflicting")) {
             u.pill(11, u.l.merge_conflicts, col_review_requested, withAlpha(col_review_requested, 36), null, 4, 18);
@@ -1008,9 +1099,21 @@ fn detailBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
         }
         return u.rc;
     }
-    u.text(if (d.body.len == 0) u.l.no_body else d.body[start..end], 14, 0, fg);
     const kind = m.detailKind();
-    if (kind != .pulls and kind != .issues) return u.rc;
+    if (kind != .pulls and kind != .issues) {
+        u.text(if (d.body.len == 0) u.l.no_body else d.body[start..end], 14, 0, fg);
+        return u.rc;
+    }
+    // Reserve the rest of Viva's 4096-element frame for cards and controls.
+    u.s.markdown_budget = 384;
+    if (d.body.len == 0) {
+        u.text(u.l.no_body, 14, 0, fg);
+    } else {
+        const index = u.s.body_start / chunk_bytes;
+        const continuation = start != 0 and d.body[start - 1] != '\n';
+        const clipped = end < d.body.len and d.body[end] != '\n';
+        drawMarkdown(&u, d.body[start..end], 14, 0, u.s.body_fences[index], continuation, clipped);
+    }
     u.divider();
     var total = d.comments.len;
     for (m.more_pages[0..m.more_len]) |slot| if (slot) |page| {
@@ -1048,10 +1151,7 @@ fn commentCard(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var meta: [400]u8 = undefined;
     const date = comment.created[0..@min(comment.created.len, 10)];
     u.textColor(std.fmt.bufPrint(&meta, "{s}  ·  {s}", .{ comment.author, date }) catch unreachable, 12, 0.15, 1, tok(muted));
-    const cut = boundary(comment.body, chunk_bytes);
-    var clipped: [chunk_bytes + 4]u8 = undefined;
-    const shown = if (cut < comment.body.len) std.fmt.bufPrint(&clipped, "{s}…", .{comment.body[0..cut]}) catch unreachable else comment.body;
-    u.text(if (shown.len == 0) " " else shown, 13, 0, fg);
+    drawDiscussionText(&u, comment.body, 13, 0);
     return u.rc;
 }
 fn drawComment(u: *Ui, comment: model.Comment, key: u32) void {
@@ -1100,10 +1200,7 @@ fn drawThreadEntry(u: *Ui, thread: model.Thread, key_base: u32) void {
     } else {
         u.text(std.fmt.bufPrint(&meta, "{s}{s}  ·  {s}  ·  {s}", .{ prefix, thread.author, date, line }) catch thread.author, 12, 1, muted);
     }
-    const cut = boundary(thread.body, chunk_bytes);
-    var clipped: [chunk_bytes + 4]u8 = undefined;
-    const shown = if (cut < thread.body.len) std.fmt.bufPrint(&clipped, "{s}…", .{thread.body[0..cut]}) catch thread.body[0..cut] else thread.body;
-    u.text(if (shown.len == 0) " " else shown, 14, 0, fg);
+    drawDiscussionText(u, thread.body, 14, key_base);
     u.divider();
 }
 // Review threads grouped by sorted file path, with replies nested directly under their root.
@@ -1147,7 +1244,7 @@ fn drawThreads(u: *Ui, d: model.Detail) void {
     }
     var drawn: [100]bool = @splat(false);
     var last: Str = "";
-    var btn_key: u32 = 1000;
+    var btn_key: u32 = 2000;
     for (order[0..count]) |ri| {
         const root = d.threads[ri];
         drawn[ri] = true;
@@ -1193,6 +1290,11 @@ fn parts(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     u.text(part, 12, 1, muted);
     const next = start + chunk_bytes < len and u.button(2, u.l.next, ghost);
     if (prev or next) {
+        if (next and u.s.model.kind != .files) {
+            const source = u.s.model.detail.?.value.body;
+            const index = start / chunk_bytes;
+            u.s.body_fences[index + 1] = u.s.body_fences[index].advance(source, boundary(source, start), boundary(source, start + chunk_bytes));
+        }
         u.s.body_start = if (prev) start - chunk_bytes else start + chunk_bytes;
         u.redraw();
     }
@@ -1269,17 +1371,17 @@ fn checkoutBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     if (m.detail) |d| {
         if (d.value.branch.len != 0) u.text(d.value.branch, 12, 1, muted);
     }
+    const preview = if (m.preview) |*p| p else return u.rc;
     u.text(std.fmt.bufPrint(&buf, "{s}{d}{s}", .{ u.l.checkout_prompt_prefix, item.number, u.l.checkout_prompt_suffix }) catch u.l.checkout_title, 13, 0, fg);
+    u.text(preview.branch[0..preview.branch_len], 14, 0, fg);
     return u.rc;
 }
 fn checkoutFooter(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
     if (u.button(1, u.l.cancel, ghost)) {
-        u.s.checkout_open = false;
+        u.s.model.preview = null;
         u.redraw();
-    }
-    if (u.button(2, u.l.checkout_confirm, primary)) {
-        u.s.checkout_open = false;
+    } else if (u.button(2, u.l.checkout_confirm, primary)) {
         u.s.model.act(.checkout, "", .merge, &u.s.form);
         u.redraw();
     }
@@ -1288,11 +1390,10 @@ fn checkoutFooter(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
 fn mergeFooter(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
     if (u.button(1, u.l.cancel, ghost)) {
-        u.s.merge_open = false;
+        u.s.model.merge_open = false;
         u.redraw();
-    }
-    if (u.button(2, u.l.confirm_merge, primary)) {
-        u.s.merge_open = false;
+    } else if (u.button(2, u.l.confirm_merge, primary)) {
+        u.s.model.merge_open = false;
         u.s.model.act(.merge, "", u.s.merge_method, &u.s.form);
         u.redraw();
     }
@@ -1434,6 +1535,10 @@ fn body(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
         .invalid => u.text(u.l.invalid, 14, 0, c.VIVA_COLOR_DANGER),
         .malformed => u.text(u.l.malformed, 14, 0, c.VIVA_COLOR_DANGER),
         .ready => if (m.detail) |d| {
+            if (u.s.body_seq != m.detail_seq) {
+                u.s.body_seq = m.detail_seq;
+                u.s.body_start = 0;
+            }
             if (u.rc == c.VIVA_OK) u.rc = c.viva_scroll(u.s.call, ctx, &.{ .size = @sizeOf(c.VivaScrollArgs), .key = @truncate(500 +% m.detail_seq +% u.s.body_start), .flags = c.VIVA_SCROLL_FLAG_SCROLLBARS, .direction = c.VIVA_SCROLL_DIRECTION_VERTICAL, .grow = 1, .gap = 8, .children = detailBody, .user = u.s }, null);
             if (d.value.body.len > chunk_bytes) u.row(12, parts);
             const kind = m.detailKind();
@@ -1443,8 +1548,8 @@ fn body(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
             }
         } else showList(&u),
     }
-    if (u.s.checkout_open and m.selected != null and u.dialog(checkout_dialog, u.l.checkout_title, checkoutBody, checkoutFooter)) u.s.checkout_open = false;
-    if (u.s.merge_open and m.selected != null and u.dialog(merge_dialog, u.l.merge_title, mergeBody, mergeFooter)) u.s.merge_open = false;
+    if (m.preview != null and u.dialog(checkout_dialog, u.l.checkout_title, checkoutBody, checkoutFooter)) m.preview = null;
+    if (m.merge_open and u.dialog(merge_dialog, u.l.merge_title, mergeBody, mergeFooter)) m.merge_open = false;
     if (u.s.create_open and u.dialog(create_dialog, u.l.new_pr, createBody, createFooter)) u.s.create_open = false;
     return u.rc;
 }

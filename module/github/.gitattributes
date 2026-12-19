@@ -1,0 +1,3 @@
+# Git Bash reads the script and its sourced variables verbatim.
+scripts/build/*.sh text eol=lf
+inputs.lock text eol=lf
