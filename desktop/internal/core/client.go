@@ -225,28 +225,44 @@ func cancelUntilRegistered(release <-chan struct{}, retry <-chan time.Time, canc
 	}
 }
 
+// Large successful replies need not copy data into a RawMessage and scan it again.
+// Decode into a fresh value; leave errors, cancellation and malformed replies to the
+// common decoder without publishing a partially decoded result.
+func decodeSuccess[T any](response []byte, out *T) bool {
+	var reply struct {
+		OK    bool       `json:"ok"`
+		Data  *T         `json:"data"`
+		Error *wireError `json:"error"`
+	}
+	if err := json.Unmarshal(response, &reply); err != nil || !reply.OK || reply.Data == nil {
+		return false
+	}
+	*out = *reply.Data
+	return true
+}
+
 // decodeResponse turns the kernel's response into the result of a call. ctx is only consulted
 // to translate a cancellation the kernel reports into the context's own error.
 func decodeResponse(ctx context.Context, command string, response []byte, result any) error {
 	if len(response) == 0 {
 		return newParseError(command, "core returned no response", "")
 	}
-	// A graph can span several megabytes. Decode its successful reply in one
-	// pass instead of copying data into RawMessage and scanning it again.
-	// Keep the common decoder authoritative for errors, cancellation, missing
-	// data and malformed payloads. Never publish a partially decoded graph.
-	if out, ok := result.(*graphResult); ok {
-		var reply struct {
-			OK    bool       `json:"ok"`
-			Data  *Graph     `json:"data"`
-			Error *wireError `json:"error"`
-		}
-		if err := json.Unmarshal(response, &reply); err == nil && reply.OK && reply.Data != nil {
-			*out = graphResult(*reply.Data)
+	switch out := result.(type) {
+	case *graphResult:
+		if decodeSuccess(response, (*Graph)(out)) {
 			return nil
 		}
 		// Preserve Graph's type name in JSON diagnostics on the fallback path.
 		result = (*Graph)(out)
+	case *decodedFileResponse:
+		if decodeSuccess(response, (*DecodedFile)(out)) {
+			return nil
+		}
+		result = (*DecodedFile)(out)
+	case *encodedFileResponse:
+		if decodeSuccess(response, out) {
+			return nil
+		}
 	}
 	var envelope responseEnvelope
 	if err := json.Unmarshal(response, &envelope); err != nil {
