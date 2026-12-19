@@ -224,6 +224,9 @@ func (w *window) pickPluginPackage() {
 		}
 		return
 	}
+	if w.install != nil {
+		return
+	}
 	w.startLocalPluginInstall(paths[0])
 }
 

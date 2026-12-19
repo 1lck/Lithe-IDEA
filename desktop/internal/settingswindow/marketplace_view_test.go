@@ -631,11 +631,16 @@ func TestMarketplaceActionsDisabledAndGuardedWhileInstalling(t *testing.T) {
 	}
 	var installs []string
 	var uninstalls []string
+	var localInstalls int
 	var filePickerCalls int
+	var onPick func() ([]string, error)
 	origPicker := openPluginPackageFiles
 	t.Cleanup(func() { openPluginPackageFiles = origPicker })
 	openPluginPackageFiles = func(app.OpenFileOptions) ([]string, error) {
 		filePickerCalls++
+		if onPick != nil {
+			return onPick()
+		}
 		return nil, app.ErrCanceled
 	}
 	w := newWindow(NewController(Options{
@@ -652,7 +657,9 @@ func TestMarketplaceActionsDisabledAndGuardedWhileInstalling(t *testing.T) {
 		InstallPlugin: func(p core.MarketplacePlugin, _ PluginInstallFeedback) {
 			installs = append(installs, p.ID)
 		},
-		InstallPluginFromFile: func(string, PluginInstallFeedback) {},
+		InstallPluginFromFile: func(string, PluginInstallFeedback) {
+			localInstalls++
+		},
 		UninstallPlugin: func(id string) {
 			uninstalls = append(uninstalls, id)
 		},
@@ -668,8 +675,14 @@ func TestMarketplaceActionsDisabledAndGuardedWhileInstalling(t *testing.T) {
 	updateLabel := i18n.Shared(lang, "native.update")
 	updateDetailLabel := i18n.SharedFormat(lang, "native.updateTo.variant2", map[string]string{"arg1": "2.0.0"})
 
-	setBusy := func() {
-		w.install = &pluginInstallDialog{name: "Busy", version: "1.0.0", open: false, background: true, cancel: func() {}}
+	setBusy := func() (*pluginInstallDialog, *bool) {
+		canceled := false
+		busy := &pluginInstallDialog{
+			name: "Busy", version: "1.0.0", open: false, background: true,
+			cancel: func() { canceled = true },
+		}
+		w.install = busy
+		return busy, &canceled
 	}
 
 	// 1. Detail Uninstall for offerInstalled must be disabled while w.install != nil.
@@ -680,7 +693,7 @@ func TestMarketplaceActionsDisabledAndGuardedWhileInstalling(t *testing.T) {
 	if !ok || uninstallHit.Disabled {
 		t.Fatalf("offerInstalled detail Uninstall while idle = %+v (ok=%v), want enabled", uninstallHit, ok)
 	}
-	setBusy()
+	busy, canceled := setBusy()
 	w.inv.Invalidate()
 	d.pump()
 	busyUninstallHit, ok := findRoleHit(d, uninstallLabel, gfx.RoleButton)
@@ -689,8 +702,8 @@ func TestMarketplaceActionsDisabledAndGuardedWhileInstalling(t *testing.T) {
 	}
 	d.clickHit(busyUninstallHit)
 	d.pump()
-	if w.installed.uninstallOpen || len(uninstalls) != 0 {
-		t.Fatalf("offerInstalled detail Uninstall acted while installing: modal=%v calls=%v", w.installed.uninstallOpen, uninstalls)
+	if w.installed.uninstallOpen || len(uninstalls) != 0 || w.install != busy || *canceled {
+		t.Fatalf("offerInstalled detail Uninstall acted while installing: modal=%v calls=%v replaced=%v canceled=%v", w.installed.uninstallOpen, uninstalls, w.install != busy, *canceled)
 	}
 
 	// Row Install and Update buttons must also be disabled while installing.
@@ -720,9 +733,13 @@ func TestMarketplaceActionsDisabledAndGuardedWhileInstalling(t *testing.T) {
 		if !found || hit.Disabled {
 			t.Fatalf("%s hit while idle = %+v (ok=%v), want enabled", name, hit, found)
 		}
-		setBusy()
+		active, activeCanceled := setBusy()
 		d.clickHit(hit)
 		d.pump()
+		// startMarketplaceInstall replaces w.install before invoking InstallPlugin, so verify the active dialog survived untouched.
+		if w.install != active || *activeCanceled {
+			t.Fatalf("%s replaced or canceled active install on transition frame: replaced=%v canceled=%v", name, w.install != active, *activeCanceled)
+		}
 		assertUnchanged()
 	}
 
@@ -763,10 +780,32 @@ func TestMarketplaceActionsDisabledAndGuardedWhileInstalling(t *testing.T) {
 	if diskHit.Disabled {
 		t.Fatalf("gear menu %q disabled while idle", diskLabel)
 	}
-	setBusy()
+	diskBusy, diskCanceled := setBusy()
 	d.clickHit(diskHit)
 	d.pump()
-	if filePickerCalls != 0 {
-		t.Fatalf("gear menu %q opened file picker on transition frame: calls=%d", diskLabel, filePickerCalls)
+	if filePickerCalls != 0 || w.install != diskBusy || *diskCanceled {
+		t.Fatalf("gear menu %q opened file picker or canceled install on transition frame: calls=%d replaced=%v canceled=%v", diskLabel, filePickerCalls, w.install != diskBusy, *diskCanceled)
+	}
+
+	// If another install starts while the native file picker is open, pickPluginPackage must not replace it.
+	var pickerBusy *pluginInstallDialog
+	var pickerCanceled *bool
+	onPick = func() ([]string, error) {
+		pickerBusy, pickerCanceled = setBusy()
+		return []string{"/tmp/dev.lithe.test.local.zip"}, nil
+	}
+	w.install = nil
+	if w.pluginMenuOpen {
+		d.key(gfx.KeyEscape)
+		d.pump()
+	}
+	w.inv.Invalidate()
+	d.pump()
+	d.click(i18n.Shared(lang, "desktop.pluginSettings.title"))
+	d.pump()
+	d.click(diskLabel)
+	d.pump()
+	if filePickerCalls != 1 || localInstalls != 0 || pickerBusy == nil || w.install != pickerBusy || *pickerCanceled {
+		t.Fatalf("pickPluginPackage replaced active install started while dialog was open: pickerCalls=%d localInstalls=%d replaced=%v canceled=%v", filePickerCalls, localInstalls, w.install != pickerBusy, pickerCanceled != nil && *pickerCanceled)
 	}
 }
