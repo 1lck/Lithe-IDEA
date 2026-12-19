@@ -101,13 +101,19 @@ func Decide(record Record, found bool, req Request) Decision {
 	if record.ContentDigest != req.ContentDigest {
 		return Decision{Reason: "the package content digest changed"}
 	}
-	if len(req.Review.NewPrograms) != 0 {
+	return record.CheckReview(req.Review)
+}
+
+// CheckReview compares Core's current permissions and program set without
+// granting permission to install or execute the package.
+func (record Record) CheckReview(review Review) Decision {
+	if len(review.NewPrograms) != 0 {
 		return Decision{Reason: "the package declares programs that were never approved"}
 	}
-	if !sameStrings(record.Permissions, req.Review.Permissions) {
+	if !sameStrings(record.Permissions, review.Permissions) {
 		return Decision{Reason: "the permission set changed"}
 	}
-	same, err := samePrograms(record.ApprovedPrograms, req.Review.Programs)
+	same, err := samePrograms(record.ApprovedPrograms, review.Programs)
 	if err != nil {
 		return Decision{Reason: "the program declarations could not be compared"}
 	}

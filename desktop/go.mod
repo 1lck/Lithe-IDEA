@@ -9,7 +9,7 @@ toolchain go1.27.5
 require (
 	github.com/creack/pty v1.1.24
 	github.com/tailscale/hujson v0.0.0-20261214173757-8cf2fc3ee7af
-	github.com/vivaui/viva v0.7.2-0.20261217045945-e09b571c192b
+	github.com/vivaui/viva v0.7.2-0.20261219014726-e46c6ecf8dc7
 	github.com/zalando/go-keyring v0.2.9
 	golang.org/x/sys v0.51.0
 )
@@ -22,4 +22,4 @@ require (
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 )
 
-replace github.com/vivaui/viva => github.com/Lithe-IDEA/viva v0.7.2-0.20261217061446-c9827fbd85be
+replace github.com/vivaui/viva => github.com/Lithe-IDEA/viva v0.7.2-0.20261219053810-7556a1a6d38f

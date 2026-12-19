@@ -47,6 +47,20 @@ type pluginInstallReview struct {
 	version     string
 	permissions []string
 	programs    []string
+	native      bool
+}
+
+func newPluginInstallReview(version string, review plugintrust.Review) *pluginInstallReview {
+	result := &pluginInstallReview{version: version, permissions: review.Permissions}
+	for _, program := range review.Programs {
+		if library, digest, native := plugintrust.NativeProgram(program); native {
+			result.native = true
+			result.programs = append(result.programs, library+" · SHA-256: "+digest)
+		} else {
+			result.programs = append(result.programs, plugintrust.CompactProgram(program))
+		}
+	}
+	return result
 }
 
 type pluginInstallProgress struct {
@@ -152,11 +166,7 @@ func (w *window) startPluginInstallWithMode(name string, fromMarketplace, backgr
 				}
 				return true
 			}
-			programs := make([]string, len(review.Programs))
-			for index, program := range review.Programs {
-				programs[index] = plugintrust.CompactProgram(program)
-			}
-			dialog.review.Store(&pluginInstallReview{version, review.Permissions, programs})
+			dialog.review.Store(newPluginInstallReview(version, review))
 			w.inv.Invalidate()
 			select {
 			case <-dialog.approved:
@@ -367,7 +377,9 @@ func renderPluginInstallProgress(language i18n.Language, progress *pluginInstall
 func renderPluginInstallReviewConsent(language i18n.Language, expanded *bool, details *ui.ListState, review *pluginInstallReview) {
 	ui.Wrap(i18n.Shared(language, "desktop.marketplace.reviewConsent"))
 	shown := *review
-	if len(review.programs) > 0 {
+	if review.native {
+		ui.Wrap(i18n.Shared(language, "desktop.nativeView.install")).Bold().FillWidth()
+	} else if len(review.programs) > 0 {
 		label := i18n.SharedFormat(language, "desktop.marketplace.programDetails", map[string]string{"count": strconv.Itoa(len(review.programs))})
 		if ui.Button(label).Outline().Clicked() {
 			*expanded = !*expanded

@@ -134,11 +134,7 @@ func (w *window) startNextUpdateAll() {
 				w.inv.Invalidate()
 				return true
 			}
-			programs := make([]string, len(review.Programs))
-			for index, program := range review.Programs {
-				programs[index] = plugintrust.CompactProgram(program)
-			}
-			step.review.Store(&pluginInstallReview{version, review.Permissions, programs})
+			step.review.Store(newPluginInstallReview(version, review))
 			w.inv.Invalidate()
 			select {
 			case approved := <-step.decision:

@@ -60,7 +60,7 @@ func TestDeclaredServesTheBaselineOfEveryWiredCapability(t *testing.T) {
 	declared := Declared()
 	want := []string{
 		"agents", "backend", "beforeLaunchTasks", "buildProviders", "buildSystems", "commandInstallers", "debugAdapters",
-		"languageServers", "languages", "managedRuntimes", "outputLinkMatchers", "pluginFunctions",
+		"languageServers", "languages", "managedRuntimes", "nativeUI", "outputLinkMatchers", "pluginFunctions",
 		"projectGenerators", "runConfigurationTypes", "settings", "sourceSettings", "toolDefinitions", "toolchainProviders", "ui",
 		"vcsProviders",
 	}

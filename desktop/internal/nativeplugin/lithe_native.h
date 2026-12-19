@@ -1,0 +1,74 @@
+#ifndef LITHE_NATIVE_H
+#define LITHE_NATIVE_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Optional extension to viva_plugin_open. All strings are UTF-8. All byte
+ * ranges, including surface, locale and result, are read-only and borrowed
+ * only until the receiving call returns. Copy to retain; never free them.
+ * The plugin owns instance and its code, including complete, through destroy.
+ * This is a trusted in-process ABI, not a sandbox. Binding versions affect
+ * only this optional desktop extension, not Viva, Core or the plugin protocol.
+ * Neither binding exposes a Core handle. The host keeps the verified library
+ * mapped until process exit. Release instance resources in stop/destroy;
+ * stop must quiesce plugin workers, not rely on library unload. */
+enum {
+    LITHE_NATIVE_OK = 0,
+    LITHE_NATIVE_INVALID = 1,
+    LITHE_NATIVE_BUSY = 2,
+    LITHE_NATIVE_UNAVAILABLE = 3,
+    LITHE_NATIVE_FAILED = 4,
+    LITHE_NATIVE_DUPLICATE = 5 /* v2 only */
+};
+
+/* Delivered on the UI thread before a subsequent draw. OK carries a JSON
+ * value (up to 1 MiB); FAILED carries NULL, 0. No delivery after retirement. */
+typedef void (*LitheNativeComplete)(void *instance, uint64_t request_id,
+                                    uint32_t status, const uint8_t *result,
+                                    uint32_t result_len);
+
+/* Use only the owner and invoke received by this instance, until stop.
+ * The host copies function (1..256 bytes) and one JSON value (1..262144
+ * bytes) synchronously, then routes it to this plugin's backend. v1 allows
+ * one pending request per instance (otherwise BUSY). Non-OK means rejected,
+ * no callback. OK schedules one completion unless cancelled explicitly (v2)
+ * or by surface teardown. Never wait for it in UI. */
+typedef uint32_t (*LitheNativeInvoke)(uint64_t owner, uint64_t request_id,
+                                     const char *function, uint32_t function_len,
+                                     const uint8_t *params, uint32_t params_len,
+                                     LitheNativeComplete complete);
+
+/* Export only if needed. Called once on the UI thread between open and the
+ * first draw. surface (toolWindow:<id> or settingRegion:<id>) and locale are
+ * NUL-terminated. Nonzero rejects the binding and retires the instance. */
+int32_t lithe_native_bind_v1(void *instance, uint64_t owner,
+                             const char *surface, const char *locale,
+                             LitheNativeInvoke invoke);
+
+/* v2 opt-in. Export both bindings to support older hosts. A v2 host calls
+ * only the highest available binding, never retries v1 on v2 rejection.
+ * No binding means plain Viva. max_pending is this instance's nativeView.maxPending
+ * (1..256, default 64). Both running requests and queued results count toward
+ * the limit. Concurrent invokes are allowed.
+ * Match by request_id, not order: the UI claims at most one reply per frame,
+ * releasing its ID before calling complete. Pending IDs return DUPLICATE;
+ * other requests over capacity return BUSY.
+ *
+ * cancel(owner, request_id) is valid until stop. OK suppresses delivery and
+ * signals cancellation, not rollback. An executing request retains its ID
+ * and capacity until the backend returns; prefer fresh IDs. UNAVAILABLE means
+ * unknown, cancelled, retired or already claimed by the UI. */
+typedef uint32_t (*LitheNativeCancel)(uint64_t owner, uint64_t request_id);
+int32_t lithe_native_bind_v2(void *instance, uint64_t owner,
+                             const char *surface, const char *locale,
+                             LitheNativeInvoke invoke, LitheNativeCancel cancel,
+                             uint32_t max_pending);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

@@ -192,6 +192,7 @@ func Declared() Capabilities {
 		"languageServers",
 		"languages",
 		"managedRuntimes",
+		"nativeUI",
 		"outputLinkMatchers",
 		"pluginFunctions",
 		"projectGenerators",

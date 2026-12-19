@@ -1,0 +1,120 @@
+// Package nativeplugin manages the lifetime of native plugin views in the desktop host.
+package nativeplugin
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+
+	"github.com/vivaui/viva/capi"
+)
+
+// Options identifies one explicitly approved library and one surface. Invoke
+// must already be scoped to PluginID, honor cancellation and support concurrent
+// calls for v2. Wake and Failed must be worker-safe;
+// Wake schedules a frame, never synchronously entering View or Close.
+type Options struct {
+	Package, Library, SHA256, PluginID, Surface, Locale string
+	MaxPending                                          uint32 // v2: 1..256; zero means unspecified. v1 always permits one.
+	Wake                                                func()
+	Invoke                                              func(context.Context, string, json.RawMessage) (json.RawMessage, error)
+	Failed                                              func(error)
+}
+
+// Session owns one Viva instance, not the process-lifetime library mapping.
+type Session struct {
+	mu     sync.Mutex
+	module module
+	bridge *bridge
+	slot   *capi.Instance
+	closed bool
+}
+
+// Open verifies and loads the approved library off the UI thread. The caller
+// must Close even if the surface disappears before the first frame.
+func Open(ctx context.Context, o Options) (*Session, error) {
+	kind, id, _ := strings.Cut(o.Surface, ":")
+	if (kind != "toolWindow" && kind != "settingRegion") || strings.TrimSpace(id) == "" || strings.TrimSpace(o.PluginID) == "" || strings.ContainsAny(o.Surface+o.Locale, "\x00") {
+		return nil, errors.New("nativeplugin: invalid plugin or surface")
+	}
+	if o.MaxPending > maxPendingLimit {
+		return nil, fmt.Errorf("nativeplugin: maxPending exceeds %d", maxPendingLimit)
+	}
+	m, err := load(ctx, o)
+	if err != nil {
+		return nil, fmt.Errorf("nativeplugin: %s: %w", o.PluginID, err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return &Session{module: m, bridge: newBridge(ctx, o, m.multi)}, nil
+}
+
+// View mounts on the first frame. All calls into an instance, including
+// completion delivery, run on the UI thread, never on backend workers.
+func (s *Session) View() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return errors.New("nativeplugin: session closed")
+	}
+	b := s.bridge
+	if err := b.ctx.Err(); err != nil {
+		return errors.Join(err, s.closeLocked())
+	}
+	if s.slot == nil {
+		slot, err := capi.Mount(s.module.open)
+		if err != nil {
+			return errors.Join(err, s.closeLocked())
+		}
+		s.slot = slot
+		slot.Wake = b.wake
+		if s.module.bind != 0 {
+			bindings.Store(slot.Owner(), b)
+			if err := b.bind(s.module.bind, slot.InstancePointer(), slot.Owner()); err != nil {
+				return errors.Join(err, s.closeLocked())
+			}
+		}
+	}
+	if !s.slot.Active() {
+		return errors.Join(errors.New("nativeplugin: inactive instance"), s.closeLocked())
+	}
+	if reply := b.take(); reply != nil {
+		b.complete(s.slot.InstancePointer(), reply)
+		s.slot.Invalidate()
+	}
+	s.slot.View()
+	if !s.slot.Active() {
+		return errors.Join(errors.New("nativeplugin: draw failed"), s.closeLocked())
+	}
+	b.wakePending()
+	return nil
+}
+
+// Close retires the bridge before stopping the plugin. Call on the UI thread
+// after mounting; an unmounted session can be discarded on any thread.
+func (s *Session) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.closeLocked()
+}
+
+func (s *Session) closeLocked() error {
+	if !s.closed {
+		s.closed = true
+		s.bridge.retire()
+		s.bridge = nil
+	}
+	if s.slot == nil {
+		return nil
+	}
+	bindings.Delete(s.slot.Owner())
+	if err := s.slot.Close(); err != nil {
+		return err // Viva may need a retry if draining timed out.
+	}
+	s.slot = nil
+	return nil
+}

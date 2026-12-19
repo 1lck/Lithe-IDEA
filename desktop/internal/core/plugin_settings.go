@@ -147,14 +147,22 @@ type PluginSettingsState struct {
 // host draws between the page's header and its declared rows, which stay. Keywords are the
 // manifest's followed by those of the request's language.
 type PluginSettingsRegion struct {
-	ID       string   `json:"id"`
-	Keywords []string `json:"keywords"`
-	View     *struct {
+	NativeView *PluginNativeView `json:"nativeView,omitempty"`
+	ID         string            `json:"id"`
+	Keywords   []string          `json:"keywords"`
+	View       *struct {
 		Function string `json:"function"`
 	} `json:"view,omitempty"`
 }
 
-// ViewFunction is the region's view function, empty when the region only adds keywords.
+// PluginNativeView is Core's package-relative library declaration, not consent to load it.
+type PluginNativeView struct {
+	Library    string `json:"library"`
+	SHA256     string `json:"sha256"`
+	MaxPending uint32 `json:"maxPending,omitempty"`
+}
+
+// ViewFunction is empty for keyword-only and native regions.
 func (r *PluginSettingsRegion) ViewFunction() string {
 	if r == nil || r.View == nil {
 		return ""
