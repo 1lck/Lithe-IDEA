@@ -548,11 +548,12 @@ func (w *window) status() {
 // name of a filter to save.
 func (w *window) dialogs() {
 	logs := &w.text.Logs
+	clearBusy := w.model.busy
 	ui.Modal(&w.clearOpen, logs.ClearTitle, ui.ModalSpec{Description: logs.ClearMessage, Width: 420}, nil, func() {
 		if ui.Button(logs.Cancel).Outline().Clicked() {
 			w.clearOpen = false
 		}
-		if ui.Button(logs.ClearAction).Danger().Clicked() {
+		if ui.Button(logs.ClearAction).Danger().Disabled(clearBusy).Clicked() && !clearBusy {
 			w.model.clearLogs()
 			w.clearOpen = false
 		}
