@@ -7,7 +7,7 @@ const Value = std.json.Value;
 const get = rpc.get;
 const text = rpc.text;
 const eq = rpc.eq;
-const posix = std.posix;
+const sys = @import("sys.zig");
 const context_method = "lithe/host/workspace/getContext";
 const capabilities_method = "lithe/host/getCapabilities";
 
@@ -19,7 +19,7 @@ const Job = struct {
     queued: ?u64 = null,
     cwd: ?Str = null,
     arena: std.heap.ArenaAllocator,
-    timer: std.time.Timer,
+    started: u64,
     id: Value,
     op: Str,
     function: Str,
@@ -29,7 +29,7 @@ const Job = struct {
     child: ?Child = null,
 
     fn elapsed(j: *Job) u64 {
-        return j.timer.read() / std.time.ns_per_ms;
+        return sys.millis() - j.started;
     }
     fn cleanup(j: *Job) void {
         if (j.child) |*c| c.stop();
@@ -41,7 +41,7 @@ const Job = struct {
 const Session = struct {
     phase: enum { fresh, ready, stopped } = .fresh,
     zh: bool = false,
-    jobs: [max_jobs]Job = @splat(.{ .arena = undefined, .timer = undefined, .id = undefined, .op = undefined, .function = undefined, .context = undefined }),
+    jobs: [max_jobs]Job = @splat(.{ .arena = undefined, .started = 0, .id = undefined, .op = undefined, .function = undefined, .context = undefined }),
     sequence: i64 = 0,
     ticket: u64 = 0,
 
@@ -121,25 +121,26 @@ const Session = struct {
         j.child = try Child.start(a, try j.query.command(a), cwd);
     }
     fn advance(j: *Job, readable: bool) !void {
-        const bytes = try j.child.?.step(readable) orelse return;
+        const out = try j.child.?.step(readable) orelse return;
         j.child = null;
         const a = j.arena.allocator();
-        if (try j.query.consume(a, bytes)) |result| {
+        if (try j.query.consume(a, out.bytes, out.failed)) |result| {
             try rpc.send(.{ .jsonrpc = "2.0", .id = j.id, .result = result });
             j.cleanup();
-        } else try launch(j, null);
+        } else try launch(j, j.cwd);
     }
     fn invoke(s: *Session, id: Value, p: Value, arena: *std.heap.ArenaAllocator) !void {
         const func = text(get(p, "functionID"));
         const op = text(get(p, "operationID"));
-        if ((!eq(func, "github.list") and !eq(func, "github.detail")) or !rpc.token(op)) return rpc.reject(id, -32602, error.Invalid, s.zh);
+        const mode = std.meta.stringToEnum(gh.Mode, if (std.mem.startsWith(u8, func, "github.")) func[7..] else "") orelse return rpc.reject(id, -32602, error.Invalid, s.zh);
+        if (!rpc.token(op)) return rpc.reject(id, -32602, error.Invalid, s.zh);
         const j = for (&s.jobs) |*slot| {
             if (!slot.active) break slot;
         } else return rpc.failure(id, func, op, 0, error.Busy, s.zh);
         // Transfer this frame's storage only for an accepted invocation.
-        j.* = .{ .active = true, .arena = arena.*, .timer = try .start(), .id = id, .op = op, .function = func, .context = get(p, "context") };
+        j.* = .{ .active = true, .arena = arena.*, .started = sys.millis(), .id = id, .op = op, .function = func, .context = get(p, "context") };
         arena.* = std.heap.ArenaAllocator.init(std.heap.page_allocator);
-        j.query = gh.Query.parse(get(p, "params"), eq(func, "github.detail")) catch |e| return s.fail(j, e);
+        j.query = gh.Query.parse(get(p, "params"), mode) catch |e| return s.fail(j, e);
         if (j.query.stage == .capabilities) {
             const generation = get(j.context, "generation");
             if (!rpc.token(text(get(j.context, "contextID"))) or generation != .integer or generation.integer <= 0) return s.fail(j, error.Workspace);
@@ -182,7 +183,7 @@ const Session = struct {
             } else {
                 try rpc.send(.{ .jsonrpc = "2.0", .id = id, .result = .{ .capabilities = .{ .experimental = .{
                     .litheLogging = .{ .version = 0 },
-                    .litheFunctions = .{ .version = 0, .functions = .{ .{ .id = "github.list" }, .{ .id = "github.detail" } } },
+                    .litheFunctions = .{ .version = 0, .functions = .{ .{ .id = "github.list" }, .{ .id = "github.detail" }, .{ .id = "github.act" } } },
                 } } } });
                 s.phase = .ready;
             }
@@ -210,9 +211,9 @@ fn run() !void {
     try rpc.nonblocking(1);
     while (true) {
         try s.dispatch();
-        var fds: [1 + max_children]posix.pollfd = undefined;
+        var fds: [1 + max_children]sys.pollfd = undefined;
         var owners: [max_children]*Job = undefined;
-        fds[0] = .{ .fd = 0, .events = posix.POLL.IN, .revents = 0 };
+        fds[0] = .{ .fd = 0, .events = sys.POLL.IN, .revents = 0 };
         var count: usize = 0;
         // No business deadline. After stdout EOF periodically recheck waitpid.
         var wait: i32 = -1;
@@ -221,11 +222,11 @@ fn run() !void {
             if (j.child) |*c| {
                 owners[count] = j;
                 count += 1;
-                fds[count] = .{ .fd = c.fd, .events = posix.POLL.IN, .revents = 0 };
+                fds[count] = .{ .fd = c.fd, .events = sys.POLL.IN, .revents = 0 };
                 if (c.fd < 0) wait = 10;
             }
         }
-        _ = try posix.poll(fds[0 .. count + 1], wait);
+        _ = try sys.poll(fds[0 .. count + 1], wait);
         if (fds[0].revents != 0) {
             if (!try input.read()) return;
             while (try input.next()) |bytes| {
@@ -242,5 +243,5 @@ fn run() !void {
 }
 
 pub fn main() void {
-    run() catch std.process.exit(1);
+    run() catch sys.exit(1);
 }

@@ -1,5 +1,5 @@
 const std = @import("std");
-const posix = std.posix;
+const sys = @import("sys.zig");
 const Value = std.json.Value;
 const Str = []const u8;
 
@@ -70,7 +70,7 @@ pub const Input = struct {
     end: usize = 0,
 
     pub fn read(in: *Input) !bool {
-        const n = try posix.read(0, in.buf[in.used..]);
+        const n = try sys.read(0, in.buf[in.used..]);
         if (n == 0 and in.used != 0) return error.Incomplete;
         in.used += n;
         return n != 0;
@@ -110,18 +110,15 @@ pub const Input = struct {
     }
 };
 
-pub fn nonblocking(fd: posix.fd_t) !void {
-    const flags = try posix.fcntl(fd, posix.F.GETFL, 0);
-    _ = try posix.fcntl(fd, posix.F.SETFL, flags | @as(usize, 1) << @bitOffsetOf(posix.O, "NONBLOCK"));
-}
-fn write(timer: *std.time.Timer, bytes: Str) !void {
+pub const nonblocking = sys.nonblocking;
+fn write(started: u64, bytes: Str) !void {
     var rest = bytes;
     while (rest.len > 0) {
-        if (timer.read() >= 500 * std.time.ns_per_ms) return error.Transport;
-        const n = posix.write(1, rest) catch |err| switch (err) {
+        if (sys.millis() - started >= 500) return error.Transport;
+        const n = sys.write(1, rest) catch |err| switch (err) {
             error.WouldBlock => {
-                var fds = [_]posix.pollfd{.{ .fd = 1, .events = posix.POLL.OUT, .revents = 0 }};
-                _ = try posix.poll(&fds, 25);
+                var fds = [_]sys.pollfd{.{ .fd = 1, .events = sys.POLL.OUT, .revents = 0 }};
+                _ = try sys.poll(&fds, 25);
                 continue;
             },
             else => return error.Transport,
@@ -136,9 +133,9 @@ pub fn send(msg: anytype) !void {
     defer a.free(bytes);
     if (bytes.len > 1024 * 1024) return error.Limit;
     var buf: [64]u8 = undefined;
-    var timer = try std.time.Timer.start();
-    try write(&timer, try std.fmt.bufPrint(&buf, "Content-Length: {d}\r\n\r\n", .{bytes.len}));
-    try write(&timer, bytes);
+    const started = sys.millis();
+    try write(started, try std.fmt.bufPrint(&buf, "Content-Length: {d}\r\n\r\n", .{bytes.len}));
+    try write(started, bytes);
 }
 
 const Description = struct { code: Str, en: Str, zh: Str };

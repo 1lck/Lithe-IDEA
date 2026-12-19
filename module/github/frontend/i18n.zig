@@ -95,15 +95,24 @@ pub const zh = Labels{
 
 pub fn state(value: Str, chinese: bool) Str {
     const names = [_][3]Str{
-        .{ "open", "Open", "开放" },              .{ "closed", "Closed", "已关闭" },
-        .{ "merged", "Merged", "已合并" },       .{ "draft", "Draft", "草稿" },
-        .{ "read", "Read", "已读" },              .{ "unread", "Unread", "未读" },
-        .{ "success", "Passed", "通过" },         .{ "failure", "Failed", "失败" },
-        .{ "queued", "Queued", "排队中" },       .{ "in_progress", "In progress", "进行中" },
-        .{ "pending", "Pending", "等待中" },     .{ "cancelled", "Cancelled", "已取消" },
-        .{ "skipped", "Skipped", "已跳过" },     .{ "timed_out", "Timed out", "超时" },
-        .{ "neutral", "Neutral", "中性" },        .{ "action_required", "Action required", "需要操作" },
-        .{ "completed", "Completed", "已完成" }, .{ "stale", "Stale", "已过期" },
+        .{ "open", "Open", "开放" },
+        .{ "closed", "Closed", "已关闭" },
+        .{ "merged", "Merged", "已合并" },
+        .{ "draft", "Draft", "草稿" },
+        .{ "read", "Read", "已读" },
+        .{ "unread", "Unread", "未读" },
+        .{ "success", "Passed", "通过" },
+        .{ "failure", "Failed", "失败" },
+        .{ "queued", "Queued", "排队中" },
+        .{ "in_progress", "In progress", "进行中" },
+        .{ "pending", "Pending", "等待中" },
+        .{ "cancelled", "Cancelled", "已取消" },
+        .{ "skipped", "Skipped", "已跳过" },
+        .{ "timed_out", "Timed out", "超时" },
+        .{ "neutral", "Neutral", "中性" },
+        .{ "action_required", "Action required", "需要操作" },
+        .{ "completed", "Completed", "已完成" },
+        .{ "stale", "Stale", "已过期" },
     };
     for (names) |row| if (std.ascii.eqlIgnoreCase(row[0], value)) return row[if (chinese) @as(usize, 2) else 1];
     return value;

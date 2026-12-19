@@ -1,8 +1,6 @@
 const std = @import("std");
-pub const c = @cImport({
-    @cInclude("viva.h");
-    @cInclude("lithe_native.h");
-});
+// Generated from viva.h and lithe_native.h by `zig translate-c` in the build script.
+pub const c = @import("c");
 pub const Str = []const u8;
 pub const Kind = enum { pulls, issues, notifications, checks };
 pub const Item = struct { number: u64, title: Str, state: Str, url: Str, author: Str };
@@ -14,6 +12,13 @@ const max_repo = 140;
 const max_rows = 100;
 const max_reply = 1024 * 1024;
 
+fn containsIgnoreCase(haystack: Str, needle: Str) bool {
+    if (needle.len > haystack.len) return false;
+    for (0..haystack.len - needle.len + 1) |i| {
+        if (std.ascii.eqlIgnoreCase(haystack[i..][0..needle.len], needle)) return true;
+    }
+    return false;
+}
 fn validRepo(text: Str) bool {
     if (text.len == 0) return true;
     if (text.len > max_repo) return false;
@@ -160,7 +165,7 @@ pub const Model = struct {
             if (query.len != 0) {
                 var buf: [24]u8 = undefined;
                 const number = std.fmt.bufPrint(&buf, "#{d}", .{item.number}) catch unreachable;
-                if (std.ascii.indexOfIgnoreCase(item.title, query) == null and std.ascii.indexOfIgnoreCase(item.author, query) == null and std.ascii.indexOfIgnoreCase(item.state, query) == null and std.mem.indexOf(u8, number, query) == null) continue;
+                if (!containsIgnoreCase(item.title, query) and !containsIgnoreCase(item.author, query) and !containsIgnoreCase(item.state, query) and std.mem.indexOf(u8, number, query) == null) continue;
             }
             m.matches[m.count] = i;
             m.count += 1;

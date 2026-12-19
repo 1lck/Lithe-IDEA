@@ -12,6 +12,10 @@ import unittest
 # The test releases gh explicitly, including after stdout EOF but before exit.
 FAKE_GH = r'''#!/usr/bin/env python3
 import os, socket, sys
+# Detail follow-up for comments answers at once; the gate only governs the first call.
+if sys.argv[-1].split('?')[0].endswith('/comments'):
+    os.write(1, b'HTTP/2 200 OK\r\n\r\n[]')
+    sys.exit(0)
 with socket.socket(socket.AF_UNIX) as gate:
     gate.settimeout(10)
     gate.connect(os.path.join(os.environ['HOME'], 'gate'))

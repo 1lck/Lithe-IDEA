@@ -18,7 +18,8 @@ core_checkout() {
     echo "Set LITHE_CORE_RUST_DIR to a Core checkout containing $core_rev" >&2
     return 1
 }
-zig=${ZIG:-$PWD/.toolchain/zig-aarch64-macos-0.15.2/zig}
+zig=${ZIG:-$(command -v zig || true)}
+[[ -n $zig && -x $zig ]] || { echo "Install Zig $zig_min or later, or set ZIG to its executable." >&2; exit 1; }
 export GOWORK=off GOTOOLCHAIN=local CGO_ENABLED=1
 export ZIG_LOCAL_CACHE_DIR="$PWD/.zig-cache/local" ZIG_GLOBAL_CACHE_DIR="$PWD/.zig-cache/global"
 mkdir -p .artifacts
@@ -27,8 +28,10 @@ trap 'rm -rf "$work"' EXIT
 trap 'exit 130' INT TERM HUP
 sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
 verify() { [[ $(sha "$1") == "$2" ]] || { echo "Input mismatch: $1" >&2; exit 1; }; }
-verify "$zig" "$zig_sha"
-[[ $("$zig" version) == 0.15.2 ]]
+zig_version=$("$zig" version)
+# Compare MAJOR.MINOR.PATCH only; a pre-release suffix such as -dev.N counts as its base version.
+newer_or_equal() { [[ $(printf '%s\n%s\n' "$2" "${1%%[-+]*}" | sort -t. -k1,1n -k2,2n -k3,3n | head -1) == "$2" ]]; }
+newer_or_equal "$zig_version" "$zig_min" || { echo "Zig $zig_version is older than $zig_min." >&2; exit 1; }
 git -C "$host" archive "$host_rev:desktop/internal/nativeplugin" lithe_native.h nativeplugin.go bridge.go loader.go loader_unix.go | tar xf - -C "$work"
 verify "$work/lithe_native.h" "$native_sha"
 viva=$(cd tests && go list -mod=readonly -f '{{.Dir}}' github.com/vivaui/viva/capi)
@@ -64,7 +67,10 @@ flags=(-I "$viva" -I "$work")
 pkg="$work/package"
 mkdir -p "$pkg/lib"
 lib="$pkg/lib/github.dylib"
-"$zig" build-obj frontend/panel.zig "${flags[@]}" -fPIC "${target[@]}" -femit-bin="$work/panel.o"
+# Zig translates the C headers ahead of time; the frontend imports them as module "c".
+printf '#include "viva.h"\n#include "lithe_native.h"\n' > "$work/bindings.h"
+"$zig" translate-c "$work/bindings.h" "${flags[@]}" -target aarch64-macos.13.0 -lc > "$work/c.zig"
+"$zig" build-obj -fPIC "${target[@]}" -femit-bin="$work/panel.o" --dep c -Mroot=frontend/panel.zig -Mc="$work/c.zig"
 xcrun clang -dynamiclib -mmacosx-version-min=13.0 -Wl,-install_name,@rpath/github.dylib "$work/panel.o" -o "$lib"
 # Hash the final linked bytes, including the linker-generated arm64 ad hoc seal.
 python3 -c 'import sys; print(open("plugin.json.in").read().replace("@SHA256@",sys.argv[1]),end="")' "$(sha "$lib")" > "$pkg/plugin.json"

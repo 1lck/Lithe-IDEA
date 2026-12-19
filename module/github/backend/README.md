@@ -2,7 +2,7 @@
 
 ## 运行条件与权限
 
-- 当前实现面向 macOS（Darwin `posix_spawn`，Zig 0.15.2 + libc）。插件包带后端，不带 GitHub CLI。需要宿主进程的 `PATH` 能找到可执行的 `gh`（只查绝对目录，取首个匹配，不经过 shell）。GUI 的 PATH 可能与终端不同。
+- 当前实现面向 macOS（Darwin `posix_spawn`，Zig 0.17.1 及以上 + libc）。插件包带后端，不带 GitHub CLI。需要宿主进程的 `PATH` 能找到可执行的 `gh`（只查绝对目录，取首个匹配，不经过 shell）。GUI 的 PATH 可能与终端不同。
 - 使用支持 `gh repo view --json nameWithOwner,url` 和 `gh api --hostname github.com --method GET --include` 的 GitHub CLI。先以同一用户执行 `gh auth login --hostname github.com`，用 `gh auth status --hostname github.com` 检查持久登录。自动识别还依赖系统 Git 和可识别的工作区远端。显式 `repo` 跳过识别。
 - 子进程只继承绝对路径形式的 `HOME`、`GH_CONFIG_DIR`、`XDG_CONFIG_HOME`；PATH 固定为 `/usr/bin:/bin:/usr/sbin:/sbin`，固定 GH_HOST 为 github.com，关闭提示、分页、颜色和更新通知。**不转发 GH_TOKEN、GITHUB_TOKEN 或代理环境变量**。仅靠环境变量登录的终端能用不代表后端能用。stdin 和 stderr 指向 `/dev/null`，后端不自行读写令牌。
 - 清单权限为 `ui.contribute`（视图和命令）、`backend.launch`（启动后端）、`workspace.metadata`（自动识别时查询工作区）。这些不是 GitHub 授权，也不代表对子进程的沙箱隔离。`gh` 需要本机配置/钥匙串访问和 GitHub 网络连接；只对可信 PATH 和工作区使用。
@@ -56,7 +56,7 @@
 
 ## 离线验证
 
-在插件根目录使用 Zig 0.15.2、Xcode 命令行工具和 Python 3.9+，不运行打包脚本：
+在插件根目录使用 Zig 0.17.1 或更高版本、Xcode 命令行工具和 Python 3.9+，不运行打包脚本：
 
 ```sh
 zig fmt --check backend/*.zig

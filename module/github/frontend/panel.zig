@@ -125,7 +125,7 @@ fn tabs(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
     const m = &u.s.model;
     for (u.l.tabs, 0..) |name, i| {
-        const kind: model.Kind = @enumFromInt(i);
+        const kind: model.Kind = @fromBackingInt(@intCast(i));
         const active = kind == m.kind and m.checks_for == 0;
         if (u.button(@intCast(i + 10), name, if (active) primary else ghost) and (!active or m.selected != null or m.phase != .ready)) {
             u.resetFilter();
@@ -195,7 +195,7 @@ fn showList(u: *Ui) void {
     u.s.clear_filter = false;
     if (input.flags & c.VIVA_INPUT_CHANGED != 0) m.search(snapshot(input));
     if (m.count == 0) {
-        const empty = if (m.filter_too_long) u.l.too_long else if (m.list.?.value.items.len == 0) u.l.empty[@intFromEnum(m.kind)] else u.l.no_match;
+        const empty = if (m.filter_too_long) u.l.too_long else if (m.list.?.value.items.len == 0) u.l.empty[@backingInt(m.kind)] else u.l.no_match;
         u.text(empty, 14, 0, muted);
     } else if (u.rc == c.VIVA_OK) {
         u.rc = c.viva_list(u.s.call, u.ctx, &.{ .size = @sizeOf(c.VivaListArgs), .key = m.list_key, .row_count = @intCast(m.count), .grow = 1, .row_height = 62, .row_callback = listRow, .user = u.s });

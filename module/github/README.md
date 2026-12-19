@@ -19,14 +19,10 @@
 ```sh
 LITHE_CORE_PIN=1 ./scripts/desktop/desktop-go.sh build
 cd module/github
-mkdir -p .toolchain
-curl -fL https://ziglang.org/download/0.15.2/zig-aarch64-macos-0.15.2.tar.xz -o .toolchain/zig.tar.xz &&
-  printf '%s\n' '3cc2bab367e185cdfb27501c4b30b1b0653c28d9f73df8dc91488e66ece5fa6b  .toolchain/zig.tar.xz' | shasum -a 256 -c - &&
-  tar xf .toolchain/zig.tar.xz -C .toolchain
 make check
 ```
 
-也可设置 `ZIG` 为该发行版可执行文件的绝对路径。脚本按 `inputs.lock` 校验 Zig 可执行文件、宿主 ABI 头和 Viva 头，不在运行时下载工具链。`.zig-cache/` 和 `.artifacts/` 为模块私有输出。
+需要自行安装 Zig，版本不低于 `inputs.lock` 中的 `zig_min`（当前 0.17.1）。脚本默认使用 `PATH` 上的 `zig`，也可设置 `ZIG` 为可执行文件路径。脚本按 `inputs.lock` 校验宿主 ABI 头和 Viva 头，不在运行时下载工具链。`.zig-cache/` 和 `.artifacts/` 为模块私有输出。
 
 - 宿主默认 `../..`，可用 `LITHE_HOST_DIR` 指定。加载器和头文件取自 Git 提交 `9c72f22bc7f843046a8f0625bed83a78dae363bc`，浅克隆须先补齐该对象。
 - Core 固定为 `86724efaf72ce5a9cc4511df97b7799555219ac5`。可在桌面构建和模块测试前导出 `LITHE_CORE_RUST_DIR` 指向该提交的干净外部检出（建议绝对路径）。未指定时，测试依次从桌面仓库的同级 `Lithe-core-rust` 和桌面管理的 `.artifacts/desktop/lithe-core-rust/source` 查找该提交的清单 Schema。
