@@ -386,11 +386,12 @@ func TestReviewThreads(t *testing.T) {
 	p := openPanel(t, "en-US", false)
 	p.answer(t, p.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
 	p.press(t, "Add keyboard navigation")
-	withThreads := `{"title":"Add keyboard navigation","body":"Body","state":"open","url":"https://github.com/demo/repo/pull/73","author":"alex","branch":"alex:keys → main","comments":[],"moreComments":false,"threads":[` +
+	withThreads := `{"title":"Add keyboard navigation","body":"Body","state":"open","url":"https://github.com/demo/repo/pull/73","author":"alex","branch":"alex:keys → main","labels":["parser","native"],"comments":[],"moreComments":false,"threads":[` +
 		`{"id":11,"path":"src/a.zig","line":12,"author":"maya","body":"nit here","created":"2026-12-18T00:00:00Z","replyTo":0},` +
 		`{"id":12,"path":"src/a.zig","line":12,"author":"dev","body":"fixed now","created":"2026-12-18T01:00:00Z","replyTo":11},` +
 		`{"id":13,"path":"src/b.zig","line":0,"author":"lee","body":"old thread","created":"2026-12-17T00:00:00Z","replyTo":0}],"threadsFailed":false}`
 	p.answer(t, receive(t, p.requests), withThreads, "Review threads (2)")
+	p.expect(t, "Labels: parser  ·  native")
 	p.expect(t, "src/a.zig")
 	p.expect(t, "src/b.zig")
 	p.expect(t, "maya  ·  2026-12-18  ·  Line 12")

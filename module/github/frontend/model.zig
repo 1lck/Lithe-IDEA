@@ -30,7 +30,7 @@ pub const Page = struct { repo: Str, items: []const Item, hasNext: bool, viewer:
 pub const Repos = struct { registered: []const Str, selected: Str };
 pub const Comment = struct { author: Str, body: Str, created: Str };
 pub const Thread = struct { id: i64, path: Str, line: i64, author: Str, body: Str, created: Str, replyTo: i64 = 0 };
-pub const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false };
+pub const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", labels: []const Str = &.{}, comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false };
 pub const Outcome = struct { ok: bool, number: u64 = 0, url: Str = "", message: Str = "" };
 pub const Phase = enum { idle, loading, ready, cancelled, failed, invalid, busy, malformed };
 pub const Action = enum { comment, approve, request_changes, merge, create, checkout };
@@ -952,7 +952,7 @@ pub const Model = struct {
             return;
         };
         const d = detail.value;
-        var ok = short(d) and d.comments.len <= max_comments;
+        var ok = short(d) and d.labels.len <= 50 and d.comments.len <= max_comments;
         for (d.comments) |comment| ok = ok and comment.author.len <= 256 and comment.created.len <= 64;
         if (!ok or m.more_len >= m.more_pages.len) {
             detail.deinit();
@@ -981,7 +981,8 @@ pub const Model = struct {
         if (m.selected != null) {
             const detail = std.json.parseFromSlice(Detail, alloc, result[0..len], options) catch return;
             const d = detail.value;
-            var ok = short(d) and d.branch.len <= 600 and d.comments.len <= max_comments and d.threads.len <= max_comments;
+            var ok = short(d) and d.branch.len <= 600 and d.labels.len <= 50 and d.comments.len <= max_comments and d.threads.len <= max_comments;
+            for (d.labels) |label| ok = ok and label.len <= 100;
             for (d.comments) |comment| ok = ok and comment.author.len <= 256 and comment.created.len <= 64;
             for (d.threads) |thread| ok = ok and thread.path.len <= 512 and thread.author.len <= 256 and thread.created.len <= 64;
             if (!ok) {
