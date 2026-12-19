@@ -11,6 +11,7 @@ import (
 // happens to local changes and to commits another repository records.
 func (a *App) drawPushRejectedDialog(p *project) {
 	s := &p.log.sync.pushUpdate
+	busy := p.log.sync.busy
 	lang := a.language()
 	size := a.theme.Metrics.FontSizeS
 	prompt := i18n.SharedFormat(lang, "desktop.pushUpdate.prompt", map[string]string{"branch": s.push.branch, "upstream": s.push.upstream})
@@ -43,7 +44,7 @@ func (a *App) drawPushRejectedDialog(p *project) {
 			} else {
 				button = button.Primary()
 			}
-			if button.Clicked() {
+			if button.Disabled(busy).Clicked() && !busy {
 				ui.After(func() { a.confirmPushUpdate(p, strategy) })
 			}
 		}

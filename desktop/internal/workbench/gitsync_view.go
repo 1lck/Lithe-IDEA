@@ -80,6 +80,7 @@ func (a *App) syncDialogOf(p *project, title, description string, body, footer f
 // drawFetchDialog declares the options of one fetch.
 func (a *App) drawFetchDialog(p *project) {
 	s, t := &p.log.sync, a.text.Sync
+	busy := s.busy
 	submitted := false
 	ready := s.fetchReady()
 	a.syncDialogOf(p, t.FetchTitle, t.FetchPrompt, func() {
@@ -98,26 +99,34 @@ func (a *App) drawFetchDialog(p *project) {
 				ui.Text(s.tagBehavior).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 			}
 			all := !s.onlyRemote
-			if ui.Checkbox(&all, t.AllRemotes).Clicked() {
+			if ui.Checkbox(&all, t.AllRemotes).Disabled(busy).Clicked() && !busy {
 				s.onlyRemote = !all
 			}
 			if s.onlyRemote {
-				submitted = ui.TextField(&s.remote, t.RemoteName, t.RemoteName).FillWidth().Submitted()
+				submitted = ui.TextField(&s.remote, t.RemoteName, t.RemoteName).FillWidth().Disabled(busy).Submitted()
 			}
 			prune := !s.keepStale
-			if ui.Checkbox(&prune, t.Prune).Clicked() {
+			if ui.Checkbox(&prune, t.Prune).Disabled(busy).Clicked() && !busy {
 				s.keepStale = !prune
 			}
 			submodules := []string{t.Inherit, t.No, t.OnDemand, t.Yes}
-			ui.Select(&s.submodules, syncChoiceIndexes, func(i int) string { return submodules[i] }).Label(t.Submodules).FillWidth()
+			subChoice := s.submodules
+			ui.Select(&subChoice, syncChoiceIndexes, func(i int) string { return submodules[i] }).Label(t.Submodules).FillWidth().Disabled(busy)
+			if !busy && subChoice != s.submodules {
+				s.submodules = subChoice
+			}
 			tags := []string{t.Inherit, t.TagsAll, t.TagsNone, t.TagsPrune}
-			ui.Select(&s.tags, syncChoiceIndexes, func(i int) string { return tags[i] }).Label(t.Tags).FillWidth()
+			tagChoice := s.tags
+			ui.Select(&tagChoice, syncChoiceIndexes, func(i int) string { return tags[i] }).Label(t.Tags).FillWidth().Disabled(busy)
+			if !busy && tagChoice != s.tags {
+				s.tags = tagChoice
+			}
 		})
 	}, func() {
 		if ui.Button(a.text.Branch.Cancel).Outline().Clicked() {
 			ui.After(func() { s.dialog = syncDialogNone })
 		}
-		if ui.Button(t.FetchButton).Primary().Disabled(!ready).Clicked() {
+		if ui.Button(t.FetchButton).Primary().Disabled(!ready).Clicked() && ready {
 			ui.After(func() { a.submitFetchOptions(p) })
 		}
 	})
@@ -129,15 +138,16 @@ func (a *App) drawFetchDialog(p *project) {
 // drawDivergedDialog declares the choice between merging and rebasing a diverged branch.
 func (a *App) drawDivergedDialog(p *project) {
 	s, t := &p.log.sync, a.text.Sync
+	busy := s.busy
 	pre := s.preflight
 	a.syncDialogOf(p, t.DivergeTitle, t.DivergePrompt(s.branch, pre.Upstream, pre.Ahead, pre.Behind), nil, func() {
 		if ui.Button(a.text.Branch.Cancel).Outline().Clicked() {
 			ui.After(func() { s.dialog = syncDialogNone })
 		}
-		if ui.Button(t.Merge).Outline().Clicked() {
+		if ui.Button(t.Merge).Outline().Disabled(busy).Clicked() && !busy {
 			ui.After(func() { a.resolveDiverged(p, core.GitPullMerge) })
 		}
-		if ui.Button(t.Rebase).Primary().Clicked() {
+		if ui.Button(t.Rebase).Primary().Disabled(busy).Clicked() && !busy {
 			ui.After(func() { a.resolveDiverged(p, core.GitPullRebase) })
 		}
 	})

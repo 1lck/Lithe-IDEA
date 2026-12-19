@@ -121,10 +121,10 @@ func (a *App) postSyncProgress(p *project, relay *syncProgressRelay, progress co
 	})
 }
 
-// fetchReady reports whether the fetch dialog has loaded repository defaults and, when targeting
-// one remote, holds a non-blank remote name.
+// fetchReady reports whether no sync is running, the fetch dialog has loaded repository defaults,
+// and when targeting one remote, holds a non-blank remote name.
 func (s *syncState) fetchReady() bool {
-	return !s.settingsLoading && (!s.onlyRemote || strings.TrimSpace(s.remote.Text()) != "")
+	return !s.busy && !s.settingsLoading && (!s.onlyRemote || strings.TrimSpace(s.remote.Text()) != "")
 }
 
 // fetchOptions are the options the fetch dialog describes.
@@ -301,6 +301,9 @@ func (a *App) applyFetchSettings(s *syncState, settings core.GitFetchSettings) {
 // submitFetchOptions fetches with the options of the open dialog.
 func (a *App) submitFetchOptions(p *project) {
 	s := &p.log.sync
+	if s.dialog != syncDialogFetch || !s.fetchReady() {
+		return
+	}
 	options := s.fetchOptions()
 	if options.Remote != nil && *options.Remote == "" {
 		return
@@ -536,6 +539,9 @@ func (a *App) reportUpdatePlanBlocked(operation, name string, blocker core.GitUp
 // resolveDiverged combines the diverged branch with its upstream the way the user chose.
 func (a *App) resolveDiverged(p *project, strategy core.GitPullStrategy) {
 	s := &p.log.sync
+	if s.busy || s.dialog != syncDialogDiverged {
+		return
+	}
 	branch := s.branch
 	s.dialog = syncDialogNone
 	t := a.text.Sync
