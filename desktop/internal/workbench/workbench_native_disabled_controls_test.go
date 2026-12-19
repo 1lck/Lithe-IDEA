@@ -565,3 +565,192 @@ func TestGitReflogBusyClosesOpenRepoSelectAndBlocksReloadReentry(t *testing.T) {
 	h.clickNamed("beta")
 	h.await("switched reflog repository", func() bool { return !s.loading && s.repo == 1 })
 }
+
+// TestGitRemotesSyncSwitchAndStaleFormGuards verifies that synchronously switching repositories
+// in Manage Remotes refreshes busy state on the same frame so Add and Branch Tracking are disabled
+// immediately, and that urlsEditable stays false outside add/edit forms even when s.target retains
+// Editable=true (follow-up to PR #3239, Part of #1821).
+func TestGitRemotesSyncSwitchAndStaleFormGuards(t *testing.T) {
+	requireTestGit(t)
+	parent := newWorkspaceFolder(t, "alpha", "beta")
+	for _, name := range []string{"alpha", "beta"} {
+		gitRun(t, filepath.Join(parent, name), "remote", "add", "origin", "https://example.invalid/"+name)
+	}
+	kernel := &blockingMultiGitRemotesKernel{
+		gitKernel: &gitKernel{Client: core.NewClient()},
+	}
+	h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
+	p := h.openWorkspaceFolder(parent)
+	s := &p.remotes
+
+	h.app.openGitRemotes(p, surfacePalette)
+	h.settleUntil("initial remotes loaded", func() bool { return !s.loading && len(s.remotes) == 1 })
+
+	// 1) Closing the edit form or opening the remove form leaves s.target.Editable=true;
+	// urlsEditable must still be false so stale callbacks cannot mutate s.urls.
+	t.Run("stale-target-urlsEditable", func(t *testing.T) {
+		h.app.post(func(a *App) { a.openGitRemoteForm(p, gitRemoteEditForm) })
+		h.redraw()
+		if s.form != gitRemoteEditForm || !s.target.Editable || !s.urlsEditable() || len(s.urls) != 1 {
+			t.Fatalf("unexpected edit form state: form=%v target.Editable=%v urlsEditable=%v urls=%d",
+				s.form, s.target.Editable, s.urlsEditable(), len(s.urls))
+		}
+		h.app.post(func(a *App) { a.closeGitRemoteForm(p) })
+		h.redraw()
+		if s.form != gitRemoteNoForm || !s.target.Editable {
+			t.Fatalf("expected closed form with retained target.Editable=true: form=%v editable=%v", s.form, s.target.Editable)
+		}
+		if s.urlsEditable() {
+			t.Error("urlsEditable() = true after closing edit form with stale s.target.Editable")
+		}
+		s.addGitRemoteURL(false)
+		s.moveGitRemoteURL(false, 0, 0)
+		if len(s.urls) != 1 {
+			t.Errorf("stale closed form mutated s.urls: got %d, want 1", len(s.urls))
+		}
+
+		h.app.post(func(a *App) { a.openGitRemoteForm(p, gitRemoteRemoveForm) })
+		h.redraw()
+		if s.form != gitRemoteRemoveForm || !s.target.Editable {
+			t.Fatalf("expected remove form with target.Editable=true: form=%v editable=%v", s.form, s.target.Editable)
+		}
+		if s.urlsEditable() {
+			t.Error("urlsEditable() = true while remove form is open")
+		}
+		s.addGitRemoteURL(false)
+		s.moveGitRemoteURL(false, 0, 0)
+		if len(s.urls) != 1 {
+			t.Errorf("remove form mutated s.urls: got %d, want 1", len(s.urls))
+		}
+		h.app.post(func(a *App) { a.closeGitRemoteForm(p) })
+		h.settle()
+	})
+
+	// 2) Confirming a different repository via the dropdown runs selectGitRemotesRepository
+	// synchronously during the frame; Add and Branch Tracking must be disabled on that exact frame.
+	t.Run("sync-repo-switch-same-frame-disabled", func(t *testing.T) {
+		lang := h.app.language()
+		repoLabel := h.app.text.Sync.Pull.Repository
+		addLabel := i18n.Shared(lang, "desktop.gitRemotes.add")
+		trackingLabel := i18n.Shared(lang, "desktop.git.branchTracking")
+
+		repoID := h.pageHit(repoLabel).ID
+		focused := false
+		for range 12 {
+			if h.driver.Snapshot().Focused == repoID {
+				focused = true
+				break
+			}
+			if err := h.driver.Key(gfx.KeyTab, 0); err != nil {
+				t.Fatalf("Tab to repository dropdown: %v", err)
+			}
+		}
+		if !focused {
+			t.Fatal("could not focus repository dropdown via Tab")
+		}
+		if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+			t.Fatalf("KeyEnter to open repository dropdown: %v", err)
+		}
+		if err := h.driver.Key(gfx.KeyDown, 0); err != nil {
+			t.Fatalf("KeyDown to highlight beta: %v", err)
+		}
+
+		listGate := newBlockingGate(t)
+		kernel.listGate.Store(listGate)
+		if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+			t.Fatalf("KeyEnter to select beta: %v", err)
+		}
+		listGate.AwaitStarted(t, "GitRemotes(beta)")
+		// Verify Add and Branch Tracking are disabled immediately while the switch load is blocked.
+		if !s.loading || s.repo != 1 {
+			t.Fatalf("expected synchronous switch to beta loading: repo=%d loading=%v", s.repo, s.loading)
+		}
+		if !h.pageHit(addLabel).Disabled {
+			t.Errorf("%q disabled = false after synchronous repository switch, want true", addLabel)
+		}
+		if h.app.canManageGitTracking(p) && !h.pageHit(trackingLabel).Disabled {
+			t.Errorf("%q disabled = false after synchronous repository switch, want true", trackingLabel)
+		}
+
+		kernel.listGate.Store(nil)
+		listGate.Release()
+		h.await("switched to beta", func() bool { return !s.loading && s.repo == 1 })
+	})
+}
+
+// TestGitReflogListBusyGuardsAndSameRepoNoop verifies that clicking a Reflog row is ignored while
+// busy (loading or overlapping branch/history write) and that selecting the active repository again
+// in selectGitReflogRepository is a no-op (follow-up to PR #3239, Part of #1821).
+func TestGitReflogListBusyGuardsAndSameRepoNoop(t *testing.T) {
+	dir, _ := setupLostCommitRepo(t)
+	kernel := &blockingMultiGitReflogKernel{gitKernel: &gitKernel{Client: core.NewClient()}}
+	h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
+	p := h.openCommit(dir)
+	s := &p.reflog
+	lang := h.app.language()
+
+	h.app.post(func(a *App) { a.openGitReflog(p, surfacePalette) })
+	h.await("reflog loaded", func() bool { return !s.loading && len(s.reflog.Entries) >= 3 })
+	h.settle()
+
+	// 1) Selecting the already-active repository must not bump gen, clear selection, or dispatch GitReflog.
+	t.Run("same-repo-noop", func(t *testing.T) {
+		s.selected = 0
+		genBefore := s.gen
+		callsBefore := kernel.calls.Load()
+		h.app.post(func(a *App) { a.selectGitReflogRepository(p, s.repo) })
+		h.redraw()
+		if s.gen != genBefore || s.selected != 0 || s.loading || kernel.calls.Load() != callsBefore {
+			t.Errorf("selectGitReflogRepository(same repo) was not a no-op: gen=%d(want %d) selected=%d(want 0) loading=%v calls=%d(want %d)",
+				s.gen, genBefore, s.selected, s.loading, kernel.calls.Load(), callsBefore)
+		}
+		h.await("settle any spurious reload", func() bool { return !s.loading })
+		h.settle()
+	})
+
+	// 2) While loading, clicking another reflog row must not change s.selected.
+	t.Run("click-row-while-loading", func(t *testing.T) {
+		s.selected = 0
+		h.redraw()
+		gate := newBlockingGate(t)
+		kernel.gate.Store(gate)
+		h.sendClick(center(h.pageHit(i18n.Shared(lang, "desktop.gitReflog.refresh")).Bounds))
+		gate.AwaitStarted(t, "GitReflog(refresh)")
+		pumpBusyFrame(t, h)
+		if !s.loading {
+			t.Fatal("expected reflog to be loading during refresh")
+		}
+
+		lostBounds := h.labelBounds("lost")
+		if lostBounds == (gfx.Rect{}) {
+			t.Fatal("missing painted label for lost commit in reflog list")
+		}
+		h.sendClick(center(lostBounds))
+		pumpBusyFrame(t, h)
+		if s.selected != 0 {
+			t.Errorf("clicking reflog row while loading changed s.selected to %d, want 0", s.selected)
+		}
+
+		kernel.gate.Store(nil)
+		gate.Release()
+		h.await("reflog refresh settled", func() bool { return !s.loading })
+		h.settle()
+
+		// 3) Once idle, clicking the lost commit row selects it normally.
+		lostIdx := -1
+		for i, entry := range s.reflog.Entries {
+			if entry.Subject == "lost" {
+				lostIdx = i
+				break
+			}
+		}
+		if lostIdx < 0 {
+			t.Fatal("lost commit missing from reflog entries")
+		}
+		h.sendClick(center(h.labelBounds("lost")))
+		h.settle()
+		if s.selected != lostIdx {
+			t.Fatalf("clicking lost reflog row while idle selected %d, want %d", s.selected, lostIdx)
+		}
+	})
+}

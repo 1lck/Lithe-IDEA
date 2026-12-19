@@ -81,13 +81,13 @@ func (a *App) drawGitReflogDialog(p *project) {
 			}
 		})
 	}, func() {
-		if ui.Button(i18n.Shared(lang, "native.resetCurrentBranchToHere")).Outline().Disabled(!picked || busy).Clicked() {
+		if ui.Button(i18n.Shared(lang, "native.resetCurrentBranchToHere")).Outline().Disabled(!picked || busy).Clicked() && picked && !busy {
 			ui.After(func() { a.runGitReflogAction(p, entry, gitReflogReset) })
 		}
-		if ui.Button(i18n.Shared(lang, "desktop.contextMenu.checkoutRevision")).Outline().Disabled(!picked || busy).Clicked() {
+		if ui.Button(i18n.Shared(lang, "desktop.contextMenu.checkoutRevision")).Outline().Disabled(!picked || busy).Clicked() && picked && !busy {
 			ui.After(func() { a.runGitReflogAction(p, entry, gitReflogCheckout) })
 		}
-		if ui.Button(i18n.Shared(lang, "native.newBranch.variant2")).Primary().Disabled(!picked || busy).Clicked() {
+		if ui.Button(i18n.Shared(lang, "native.newBranch.variant2")).Primary().Disabled(!picked || busy).Clicked() && picked && !busy {
 			ui.After(func() { a.runGitReflogAction(p, entry, gitReflogNewBranch) })
 		}
 		if ui.Button(i18n.Shared(lang, "desktop.gitReflog.close")).Outline().Clicked() {
@@ -148,11 +148,18 @@ func (a *App) drawGitReflogList(p *project) {
 			})
 			if item.DoubleClicked() && !busy {
 				ui.After(func() {
+					if a.gitReflogBusy(p) {
+						return
+					}
 					s.selected = index
 					a.runGitReflogAction(p, entry, gitReflogNewBranch)
 				})
-			} else if item.Clicked() {
-				ui.After(func() { s.selected = index })
+			} else if item.Clicked() && !busy {
+				ui.After(func() {
+					if !a.gitReflogBusy(p) {
+						s.selected = index
+					}
+				})
 			}
 		}).Scrollbars().Pad(4).Fill().Label(i18n.Shared(lang, "desktop.gitReflog.title"))
 	})

@@ -110,7 +110,7 @@ func (a *App) gitReflogBusy(p *project) bool {
 // selectGitReflogRepository reads the reflog of the workspace repository at index.
 func (a *App) selectGitReflogRepository(p *project, index int) {
 	s := &p.reflog
-	if a.gitReflogBusy(p) || index < 0 || index >= len(s.repos) {
+	if a.gitReflogBusy(p) || index < 0 || index >= len(s.repos) || index == s.repo {
 		return
 	}
 	s.gen++
