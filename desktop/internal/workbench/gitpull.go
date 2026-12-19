@@ -192,7 +192,7 @@ func (a *App) openPullDialog(p *project) {
 func (a *App) submitPull(p *project) {
 	s := &p.log.sync
 	pk, ok := a.kernel.(pullKernel)
-	if !ok || s.busy {
+	if !ok || s.busy || s.dialog != syncDialogPull {
 		return
 	}
 	repo, source, strategy, ok := s.pull.selection()

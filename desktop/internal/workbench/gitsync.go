@@ -234,6 +234,9 @@ func (a *App) fetchAll(p *project, surface actionSurface) {
 // fetchAllAt fetches every remote of the repository at root with Core's default options.
 // surface is where the user asked.
 func (a *App) fetchAllAt(p *project, root string, surface actionSurface) {
+	if p.log.sync.busy {
+		return
+	}
 	a.performed("git.fetch", surface)
 	a.runSyncAt(p, root, "git_fetch", a.text.Sync.Fetching(), a.text.Sync.FetchFailed,
 		func(ctx context.Context, kernel Kernel, root string) (func(*App), error) {
@@ -305,9 +308,6 @@ func (a *App) submitFetchOptions(p *project) {
 		return
 	}
 	options := s.fetchOptions()
-	if options.Remote != nil && *options.Remote == "" {
-		return
-	}
 	s.dialog = syncDialogNone
 	a.performed("git.fetch.options", surfaceButton)
 	a.runSync(p, "git_fetch", a.text.Sync.Fetching(), a.text.Sync.FetchFailed,
@@ -345,7 +345,7 @@ func (a *App) updateCurrentBranch(p *project, surface actionSurface) {
 // root, up to its upstream. A branch that has diverged asks how to combine, unless Git's
 // configuration already says. surface is where the user asked.
 func (a *App) updateCurrentBranchAt(p *project, root, branch string, surface actionSurface) {
-	if branch == "" {
+	if branch == "" || p.log.sync.busy {
 		return
 	}
 	a.performed("git.updateBranch", surface)

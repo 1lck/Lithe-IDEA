@@ -104,7 +104,7 @@ func (a *App) updateRejectedPush(p *project, push rejectedPush) {
 // changes Git stashes around the update are also kept in local history first.
 func (a *App) confirmPushUpdate(p *project, strategy core.GitPullStrategy) {
 	s := &p.log.sync
-	if s.busy {
+	if s.busy || s.dialog != syncDialogPushRejected {
 		return
 	}
 	push, autoStash := s.pushUpdate.push, s.pushUpdate.plan.AutoStash
