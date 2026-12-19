@@ -308,6 +308,14 @@ func init() {
 	}
 }
 
+// chromeButton holds the reusable parts of a button for one window and catalog.
+// The messages returned by i18n.For are immutable; plugin titles change via setItems.
+type chromeButton struct {
+	rectHook func(*ui.DrawContext)
+	text     *i18n.Messages
+	label    string
+}
+
 // chromeState is the current arrangement of the rearrangeable buttons, derived from
 // the kernel's layout, plus where each button and zone was laid out in the last frame,
 // which the drag gesture measures against.
@@ -347,11 +355,11 @@ type chromeState struct {
 	ids []gfx.ID
 	// rects and zoneRects are where the buttons and zones were laid out in the last paint,
 	// kept by draw hooks as the elements are painted; a zero rectangle means the button or
-	// zone was not shown. rectHooks and zoneHooks are made once, because a closure made in
-	// each paint allocates.
+	// zone was not shown. The hooks are made once, because a closure made in each paint
+	// allocates.
 	rects     []gfx.Rect
 	zoneRects [zoneCount]gfx.Rect
-	rectHooks []func(*ui.DrawContext)
+	buttons   []chromeButton
 	zoneHooks [zoneCount]func(*ui.DrawContext)
 }
 
@@ -383,9 +391,9 @@ func (c *chromeState) setItems(items []item) {
 	c.hiddenMark = make([]bool, len(items))
 	c.ids = make([]gfx.ID, len(items))
 	c.rects = make([]gfx.Rect, len(items))
-	c.rectHooks = make([]func(*ui.DrawContext), len(items))
-	for i := range c.rectHooks {
-		c.rectHooks[i] = func(d *ui.DrawContext) { c.rects[i] = d.Rect }
+	c.buttons = make([]chromeButton, len(items))
+	for i := range c.buttons {
+		c.buttons[i].rectHook = func(d *ui.DrawContext) { c.rects[i] = d.Rect }
 	}
 }
 
@@ -596,8 +604,18 @@ func (c *chromeState) beginFrame() {
 	c.zoneRects = [zoneCount]gfx.Rect{}
 }
 
+// buttonLabel resolves only the static name, not the status reading or shortcut.
+func (c *chromeState) buttonLabel(index int, text *i18n.Messages) string {
+	button := &c.buttons[index]
+	if button.text != text {
+		button.label = c.catalog[index].label(text)
+		button.text = text
+	}
+	return button.label
+}
+
 // place records where the element declared for the button of catalog item index is laid out.
-func (c *chromeState) place(index int, box ui.Box) ui.Box { return box.Draw(c.rectHooks[index]) }
+func (c *chromeState) place(index int, box ui.Box) ui.Box { return box.Draw(c.buttons[index].rectHook) }
 
 // placeZone records where the element declared for a zone is laid out: the container its
 // buttons are in, which is also where a dragged button can be dropped.

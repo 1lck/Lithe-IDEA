@@ -235,6 +235,11 @@ type actionCatalog struct {
 }
 
 var currentCatalog atomic.Pointer[actionCatalog]
+var catalogRevision atomic.Uint64
+
+// CatalogRevision changes when plugin commands are published. A plugin can
+// claim a built-in default, so even cached built-in labels depend on it.
+func CatalogRevision() uint64 { return catalogRevision.Load() }
 
 // SetPluginActions replaces the plugin commands bindable as shortcuts. Their IDs must be unique and
 // never collide with a catalog ID.
@@ -249,6 +254,7 @@ func SetPluginActions(actions []Action) {
 		byID[ordered[i].ID] = i
 	}
 	currentCatalog.Store(&actionCatalog{ordered: ordered, byID: byID})
+	catalogRevision.Add(1)
 }
 
 // All returns a private copy of the list for callers that need a slice.

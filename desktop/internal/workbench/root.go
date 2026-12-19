@@ -229,6 +229,9 @@ func (a *App) endPaint() {
 // page declares the window: one stack, so what is declared after the workbench lies over it
 // and an overlay that hangs off a point of the window is placed against the whole window.
 func (a *App) page() {
+	a.prepareShortcutUI()
+	a.shortcutUI.declaring = true
+	defer func() { a.shortcutUI.declaring = false }()
 	a.syncWindowTitle()
 	ui.Stack().Fill().Children(func() {
 		if a.documentOnly {
@@ -326,22 +329,12 @@ func (a *App) workbench() {
 func (a *App) windowShortcuts() {
 	fired := ""
 	enabledDebug := a.debugShortcutActions(a.project)
-	for action := range shortcuts.Actions {
-		if action.ID == shortcuts.OpenSelected {
-			continue // The project tree and the search results bind it on their own elements.
-		}
-		// The keys of these belong to the control that has focus; their mouse chords act here.
-		mouseOnly := shortcuts.IsEditorAction(action.ID) || action.ID == shortcuts.NavigateBack || action.ID == shortcuts.NavigateForward
-		if shortcuts.IsDebugControl(action.ID) && (!slices.Contains(enabledDebug, action.ID) || a.focusedTerminal(ui.Canvas().Focused()) != nil) {
+	for key := range a.windowKeys {
+		if shortcuts.IsDebugControl(key.id) && (!slices.Contains(enabledDebug, key.id) || a.focusedTerminal(ui.Canvas().Focused()) != nil) {
 			continue
 		}
-		for _, chord := range a.settings.Keymap.Effective(action) {
-			if mouseOnly && !chord.IsMouse() {
-				continue
-			}
-			if a.shortcutApplies(action.ID) && !a.vimOwnsChord(chord.Modifiers, chord.Name()) && ui.Shortcut(chord.Modifiers, chord.Name()) {
-				fired = action.ID
-			}
+		if a.shortcutApplies(key.id) && !a.vimOwnsChord(key.modifiers, key.name) && ui.Shortcut(key.modifiers, key.name) {
+			fired = key.id
 		}
 	}
 	if a.project != nil {

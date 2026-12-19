@@ -18,7 +18,9 @@
 
 - 由 Git 日志视图采样同一批提交行的实际纵向偏移。取连续两次向下移动中较慢的速度，预留约 180 毫秒，距离限制在 240 至 1440 像素。停顿满 50 毫秒、换图、显式跳转或逆向滚动后重新取样。静止重绘本身不扩大预读范围。
 - 仍按当前行数计算列表末端，由原有加载路径负责去重、等待提交图、失败暂停和游标管理。速度只属于这个视图。
-- 排序后的快捷键列表和按命令 ID 查找的索引作为同一份只读快照发布。绘制时用 `Find` 或迭代 `Actions`。需要独立切片的调用方仍用 `All`，用户绑定与本地化文本仍按当前设置计算。
+- 排序后的快捷键列表和按命令 ID 查找的索引作为同一份只读快照发布。绘制时用 `Find` 或迭代 `Actions`。需要独立切片的调用方仍用 `All`。
+- 标题栏和两侧工具按钮只复用静态名称。切换语言或换掉按钮目录后重取名称；拖动位置、选中、悬停、图标和状态栏读数仍在本帧声明。不要跨帧保存 Viva 的 `ui.Box`。
+- 每个窗口按当前语言、插件目录版本及完整的自定义绑定复用提示和按键注册列表。另一条命令也可能占用原来的默认键，因此不能只看当前命令。只保存修饰键、键名和命令 ID，终端焦点、调试状态、Vim 拦截仍在每帧判断。一个命令只留最近的按钮文案，提示最多 64 项，满时清空；超过 512 个窗口绑定就按原顺序遍历，不丢弃命令。超大自定义方案不做快照。
 
 ### 不要这样做
 
@@ -36,6 +38,8 @@
 
 运行 `./scripts/desktop/desktop-go.sh test -tags dev ./internal/shortcuts ./internal/workbench -run '^Test(FindDoesNotAllocateDuringPaint|FindTracksPluginCatalogReplacement|ActionsKeepsOneSnapshotPerPass|LogViewport.*|LogPagingWaitsForTheCurrentProjection|LogFooterClickWinsOverAutomaticPaging)$'`。验证快速下滚提前触发、慢滚保留原有距离、重绘不重复取页、更新插件不改变正在进行的遍历，查找命中和未命中都不分配。
 
+运行 `LITHE_DESKTOP_CORE_PROFILE=release ./scripts/desktop/desktop-go.sh test ./internal/workbench -run '^Test(ChromeButtonLabelReuse|ChromeTooltipSteadyPaint|ShortcutHint.*|ShortcutWindowKeys.*)$' -bench '^BenchmarkChrome(EditorScroll|Tooltips)$' -benchmem`。提示基准测三个按钮；滚动基准保留完整工作台，每步都检查实际滚动偏移。二者不要混为一谈。
+
 手动比较长历史时，滚到相同的最终位置，另计有向下输入但视口停在旧页末端且读取或布局仍在进行的次数。无头测试不测屏幕实际呈现时间。
 
 ## 适用范围
@@ -44,5 +48,10 @@
 - `desktop/internal/workbench/gitlog_page.go`
 - `desktop/internal/workbench/gitlog_prefetch_test.go`
 - `desktop/internal/workbench/root.go`
+- `desktop/internal/workbench/catalog.go`
+- `desktop/internal/workbench/chrome_view.go`
+- `desktop/internal/workbench/shortcut_hints.go`
+- `desktop/internal/workbench/shortcut_hints_test.go`
+- `desktop/internal/workbench/shortcut_invalidation_test.go`
 - `desktop/internal/shortcuts/shortcuts.go`
 - `desktop/internal/shortcuts/catalog_lookup_test.go`
