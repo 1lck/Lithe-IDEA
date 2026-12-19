@@ -108,9 +108,10 @@ type debugSessionView struct {
 	status  string
 	failure string
 	// console is the session's Console tab (debug_console.go); nil before a session starts.
-	console   *debugConsole
-	exception *core.DebugExceptionInfo
-	frames    []core.DebugStackFrame
+	console          *debugConsole
+	exception        *core.DebugExceptionInfo
+	exceptionLoading bool
+	frames           []core.DebugStackFrame
 	// The selected frame's normalized paths are computed on selection, not during gutter paint.
 	executionPath, executionAlias string
 	// hideFiltered collapses the frames the session's stepping filters match into one
@@ -608,6 +609,7 @@ func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.De
 				p.debug.revealSeq++
 			}
 			p.debug.vars.reset()
+			p.debug.exceptionLoading = false
 			p.debug.disassembly.reset()
 			p.debug.memory.reset()
 			p.debug.pausedThread = event.ThreadID
@@ -633,6 +635,7 @@ func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.De
 				p.debug.revealSeq++
 			}
 			p.debug.vars.reset()
+			p.debug.exceptionLoading = false
 			p.debug.disassembly.reset()
 			p.debug.memory.reset()
 			p.debug.frames = nil
@@ -651,6 +654,7 @@ func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.De
 				session.exitCode.Store(&code)
 			}
 			p.debug.vars.reset()
+			p.debug.exceptionLoading = false
 			p.debug.disassembly.reset()
 			p.debug.memory.reset()
 			p.debug.frames = nil
@@ -887,6 +891,7 @@ func (a *App) stopDebug(p *project) {
 	if p.debug.activeSession() == nil {
 		p.debug.frames = nil
 		p.debug.pausedThread = nil
+		p.debug.exceptionLoading = false
 		p.debug.state = "idle"
 		p.debug.status = ""
 	}

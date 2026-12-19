@@ -91,6 +91,7 @@ func (a *App) selectDebugThread(p *project, threadID int64) {
 	d.pausedThread = &threadID
 	d.revealSeq++
 	d.vars.reset()
+	d.exceptionLoading = false
 	d.frames = nil
 	d.memory.reset()
 	d.watch.valuesCleared()
@@ -164,6 +165,7 @@ func (a *App) debugThreadResumed(p *project, threadID int64) {
 		return
 	}
 	d.vars.reset()
+	d.exceptionLoading = false
 	d.disassembly.reset()
 	d.memory.reset()
 	d.frames = nil
@@ -202,8 +204,11 @@ func (a *App) debugThreadPicker(p *project) {
 			return name
 		}).Label(t.Threads).FillWidth().Height(24)
 		if selected != threadIndexOf(d.threads, d.selectedThread) {
-			id := d.threads[selected].ID
-			ui.After(func() { a.selectDebugThread(p, id) })
+			// Keyboard confirmation arrives on a normal repaint frame where ui.After is dropped.
+			a.selectDebugThread(p, d.threads[selected].ID)
+			if canvas := ui.Canvas(); canvas != nil {
+				canvas.RequestFrame()
+			}
 		}
 	})
 }

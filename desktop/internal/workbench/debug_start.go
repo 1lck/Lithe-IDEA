@@ -116,11 +116,10 @@ func debugTransportServed(declaration pluginservice.DebugAdapterDeclaration) boo
 // adapter serves launch, and otherwise attaches to the host and port the user
 // typed. The Core session owns DAP state; the host owns the process or stream.
 func (a *App) startDebug(p *project) {
-	if p == nil || p.debug.activeSession() != nil || len(p.debug.adapters) == 0 {
+	if p == nil || p.debug.activeSession() != nil || len(p.debug.adapters) == 0 || p.debug.preparing || p.debug.remote != nil {
 		return
 	}
 	adapter := p.debug.adapters[p.debug.selectedAdapter]
-	p.debug.remote = nil
 	start := debugStart{adapter: adapter, request: "launch"}
 	if !adapter.Declaration.Serves("launch") {
 		target, err := a.attachTargetFromFields()
@@ -157,7 +156,7 @@ func (a *App) saveAndBeginDebug(p *project, start debugStart) {
 // window shows and the children it started, and starts the shown one again the way it was
 // first started. A provider's program is prepared again, so the rerun debugs a fresh build.
 func (a *App) rerunDebug(p *project) {
-	if p == nil || p.debug.rerun == nil || p.debug.preparing {
+	if p == nil || p.debug.rerun == nil || p.debug.preparing || p.debug.remote != nil {
 		return
 	}
 	a.performed("debug.rerun", surfaceButton)
