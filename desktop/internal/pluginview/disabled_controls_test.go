@@ -190,7 +190,7 @@ func TestDrawTransitionFromEnabledToDisabledBlocksEditsAndUpdatesValue(t *testin
 	b.answered(s)
 	d := paintView(t, b, s)
 
-	// Edit while enabled: type draft without submitting, and switch select/segmented.
+	// Focus query and type an unsubmitted draft, then lock while focused (no blur change event).
 	clickCenter(t, d, hitByRoleAndLabel(t, d, gfx.RoleTextField, "Query"))
 	if err := d.driver.Type("draft"); err != nil {
 		t.Fatal(err)
@@ -198,9 +198,8 @@ func TestDrawTransitionFromEnabledToDisabledBlocksEditsAndUpdatesValue(t *testin
 	if err := d.driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	assertNoPendingEvents(t, d, "unsubmitted typing")
+	assertNoPendingEvents(t, d, "unsubmitted focused typing")
 
-	// Backend locks all controls and pushes a new text value while textField was focused.
 	b.answer = func(map[string]any) (json.RawMessage, bool, error) {
 		return viewJSON(false, "locked-by-backend", "b", "recent"), true, nil
 	}
@@ -284,6 +283,46 @@ func TestDrawTransitionFromEnabledToDisabledBlocksEditsAndUpdatesValue(t *testin
 	if ev := d.sent(); ev["event"] != "change" || ev["node"] != "scope" || ev["value"] != "all" {
 		t.Fatalf("re-enabled segmented sent %v", ev)
 	}
+	d.repaint()
+
+	// Open select popup while enabled, then lock via backend refresh and confirm popup closes cleanly.
+	clickCenter(t, d, hitByRoleAndLabel(t, d, gfx.RoleCombobox, "Mode"))
+	d.repaint()
+	openOptions := 0
+	for _, h := range d.driver.Snapshot().Hits {
+		if h.Role == gfx.RoleOption {
+			openOptions++
+		}
+	}
+	if openOptions != 2 {
+		t.Fatalf("open select options before lock = %d, want 2", openOptions)
+	}
+	b.answer = func(map[string]any) (json.RawMessage, bool, error) {
+		return viewJSON(false, "locked-again", "a", "all"), true, nil
+	}
+	s.Refresh()
+	d.repaint()
+	b.answered(s)
+	d.repaint()
+	for _, h := range d.driver.Snapshot().Hits {
+		if h.Role == gfx.RoleOption {
+			t.Fatalf("open select popup option %q remained visible after lock", h.Label)
+		}
+	}
+	assertNoPendingEvents(t, d, "locking while select popup open")
+	// Verify re-enabling after popup-open lock keeps the popup closed rather than resurrecting it.
+	b.answer = func(map[string]any) (json.RawMessage, bool, error) {
+		return viewJSON(true, "locked-again", "a", "all"), true, nil
+	}
+	s.Refresh()
+	d.repaint()
+	b.answered(s)
+	d.repaint()
+	for _, h := range d.driver.Snapshot().Hits {
+		if h.Role == gfx.RoleOption {
+			t.Fatalf("stale select popup option %q resurrected on re-enable", h.Label)
+		}
+	}
 }
 
 func TestDrawBoundSettingsControlsDisabledWhileNotEditable(t *testing.T) {
@@ -364,16 +403,10 @@ func TestDrawBoundSettingsControlsDisabledWhileNotEditable(t *testing.T) {
 		t.Fatalf("bound disabled select hit = disabled:%v, want true", modeHit.Disabled)
 	}
 	clickCenter(t, d, modeHit)
-	if d.shows("Safe") && modeHit.Value == "Fast" {
-		// Safe is already drawn by the segmented control; assert combobox stays closed by checking no popup option hit exists.
-		count := 0
-		for _, h := range d.driver.Snapshot().Hits {
-			if h.Role == gfx.RoleOption && h.Label == "Safe" {
-				count++
-			}
-		}
-		if count > 0 {
-			t.Fatal("bound disabled select opened its option list")
+	// Verify the combobox popup did not open (Safe is already drawn by the segmented control).
+	for _, h := range d.driver.Snapshot().Hits {
+		if h.Role == gfx.RoleOption {
+			t.Fatalf("bound disabled select opened option %q", h.Label)
 		}
 	}
 
