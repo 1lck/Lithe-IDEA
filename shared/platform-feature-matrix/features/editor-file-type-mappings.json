@@ -4,7 +4,7 @@
   "group": "语言与高亮",
   "capability": "设置全局和项目级文件类型映射，并即时更新高亮与编辑行为",
   "owner": "Editor / Settings",
-  "verification": "在设置中新增全局与项目映射并保存，检查已打开文件和差异视图的高亮、行注释与语言服务更新；验证项目规则优先、非法规则提示及外部改动冲突保护。",
+  "verification": "在设置中新增全局与项目映射并保存，检查已打开文件和差异视图的高亮、行注释与语言服务更新；验证项目规则优先、非法规则提示、外部改动冲突保护，以及保存忙态禁用作用域 Choice 并关闭已展开语言 Select 弹层（macOS 无头已验，Windows/Linux 待对应平台实机或 CI 验证）。",
   "notes": "全局规则存于应用偏好目录，项目规则存于工作区的 .lithe/file-type-mappings.json；仅确认保存时写入。",
   "macos": {
     "implementationStatus": "implemented",
@@ -21,7 +21,9 @@
       "desktop/internal/settingswindow/file_type_mappings_test.go",
       "desktop/internal/settingswindow/file_type_mappings_visual_test.go",
       "desktop/internal/settingswindow/disabled_inputs_test.go",
-      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go",
+      "desktop/internal/settingswindow/settings_remaining_controls_test.go",
+      "desktop/internal/settingswindow/settings_remaining_controls_visual_test.go"
     ]
   },
   "windows": {
@@ -39,7 +41,9 @@
       "desktop/internal/settingswindow/file_type_mappings_test.go",
       "desktop/internal/settingswindow/file_type_mappings_visual_test.go",
       "desktop/internal/settingswindow/disabled_inputs_test.go",
-      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go",
+      "desktop/internal/settingswindow/settings_remaining_controls_test.go",
+      "desktop/internal/settingswindow/settings_remaining_controls_visual_test.go"
     ]
   },
   "linux": {
@@ -57,7 +61,9 @@
       "desktop/internal/settingswindow/file_type_mappings_test.go",
       "desktop/internal/settingswindow/file_type_mappings_visual_test.go",
       "desktop/internal/settingswindow/disabled_inputs_test.go",
-      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go",
+      "desktop/internal/settingswindow/settings_remaining_controls_test.go",
+      "desktop/internal/settingswindow/settings_remaining_controls_visual_test.go"
     ]
   }
 }

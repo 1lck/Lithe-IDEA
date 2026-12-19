@@ -374,7 +374,7 @@ func (w *window) installedSidebar(language i18n.Language, facts []PluginFacts) {
 		ui.Text(summary).FontSize(12).Weight(gfx.WeightMedium).Color(w.pal.muted).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
 		if len(updates) > 0 && w.ctrl.opts.InstallPlugin != nil {
 			label := i18n.SharedFormat(language, "desktop.marketplace.updateAll", map[string]string{"count": strconv.Itoa(len(updates))})
-			if ui.Button(label).Tooltip(i18n.Shared(language, "desktop.marketplace.updateAllHelp")).Outline().XSmall().Shrink(0).Disabled(w.install != nil).Clicked() {
+			if ui.Button(label).Tooltip(i18n.Shared(language, "desktop.marketplace.updateAllHelp")).Outline().XSmall().Shrink(0).Disabled(w.install != nil).Clicked() && w.install == nil {
 				w.startMarketplaceUpdateAll(updates)
 			}
 		}
@@ -394,9 +394,11 @@ func (w *window) installedChip(language i18n.Language, filter int) {
 	s := &w.installed
 	ui.KeyInt(filter)
 	title := installedFilterTitle(language, filter)
-	chosen := s.filter == filter
-	chip := ui.Row().Shrink(0).PadX(8).PadY(3).Radius(100).Items(ui.Center).
-		HitWith(ui.ID(), title, gfx.HitOptions{Role: gfx.RoleRadio, Cursor: gfx.PointerCursorHand, Checked: chosen})
+	selected := s.filter
+	chosen := selected == filter
+	// RadioBase already sets Row().Center(); do not call Items(ui.Center) again under -tags dev.
+	chip := ui.RadioBase(&selected, filter, title).Shrink(0).PadX(8).PadY(3).Radius(100).
+		Focus(ui.Look{}.Ring(2, w.theme.Ring))
 	weight := gfx.WeightRegular
 	if chosen {
 		chip = chip.Background(w.pal.selection)
@@ -407,8 +409,8 @@ func (w *window) installedChip(language i18n.Language, filter int) {
 	chip.Children(func() {
 		ui.Text(title).FontSize(11).Weight(weight).Color(w.pal.text)
 	})
-	if chip.Clicked() {
-		s.filter = filter
+	if chip.Changed() {
+		s.filter = selected
 		s.list.ScrollTo(0, ui.ListStart)
 	}
 }
@@ -644,12 +646,12 @@ func (w *window) installedActions(language i18n.Language, fact PluginFacts) {
 	if opts.InstallPlugin != nil {
 		if entry, available := w.installedUpdate(fact); available {
 			label := i18n.SharedFormat(language, "native.updateTo.variant2", map[string]string{"arg1": offeredVersion(entry)})
-			if ui.Button(label).Primary().Small().Disabled(w.install != nil).Clicked() {
+			if ui.Button(label).Primary().Small().Disabled(w.install != nil).Clicked() && w.install == nil {
 				w.startMarketplaceUpdate(entry)
 			}
 		}
 	}
-	if opts.UninstallPlugin != nil && ui.Button(i18n.Shared(language, "desktop.marketplace.uninstall")).Small().Outline().Clicked() {
+	if opts.UninstallPlugin != nil && ui.Button(i18n.Shared(language, "desktop.marketplace.uninstall")).Small().Outline().Disabled(w.install != nil).Clicked() && w.install == nil {
 		w.askUninstall(fact.ID, installedName(fact))
 	}
 }
@@ -672,7 +674,7 @@ func (w *window) uninstallModal(language i18n.Language) {
 		if ui.Button(i18n.Shared(language, "ui.cancel")).Outline().Clicked() {
 			s.uninstallOpen = false
 		}
-		if ui.Button(i18n.Shared(language, "desktop.marketplace.uninstall")).Danger().Clicked() {
+		if ui.Button(i18n.Shared(language, "desktop.marketplace.uninstall")).Danger().Disabled(w.install != nil).Clicked() && w.install == nil {
 			s.uninstallOpen = false
 			if w.ctrl.opts.UninstallPlugin != nil {
 				w.ctrl.opts.UninstallPlugin(s.uninstallID)

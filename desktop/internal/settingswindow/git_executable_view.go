@@ -172,7 +172,7 @@ func (w *window) persistGitExecutable(trimmed string) {
 
 func (w *window) saveGitExecutable(path string) {
 	trimmed := strings.TrimSpace(path)
-	if w.sess.finished.Load() {
+	if w.gitExecutable.busy || w.sess.finished.Load() {
 		return
 	}
 	w.gitExecutable.testNote = ""
@@ -224,6 +224,26 @@ func (w *window) gitExecutableStatusText(language i18n.Language) string {
 	})
 }
 
+func (w *window) pickGitExecutable(work *gitExecutableWork) {
+	d := &w.gitExecutable
+	if d.busy || w.sess.finished.Load() || d.work != work {
+		return
+	}
+	paths, err := openGitExecutableFiles(app.OpenFileOptions{
+		Title: i18n.Shared(w.marketLanguage(), "desktop.git.settings.executableBrowseTitle"),
+	})
+	if err != nil || len(paths) == 0 || strings.TrimSpace(paths[0]) == "" {
+		return
+	}
+	if d.busy || w.sess.finished.Load() || d.work != work {
+		return
+	}
+	d.input.SetText(strings.TrimSpace(paths[0]))
+	d.testNote = ""
+	d.testIsError = false
+	w.inv.Invalidate()
+}
+
 // gitExecutableCard declares the IntelliJ IDEA-style Path to Git executable card at the top of
 // the Git settings page: shows the effective auto-detected or custom path & version, lets the
 // user browse and test a candidate without persisting, and explicitly save or reset to auto-detect.
@@ -256,36 +276,27 @@ func (w *window) gitExecutableCard(language i18n.Language) {
 				ui.Part("input")
 				ui.TextField(&d.input, title, title).FillWidth().Grow(1).Disabled(d.busy)
 				ui.Part("browse")
-				if ui.Button(i18n.Shared(language, "desktop.git.settings.executableBrowse")).Outline().Disabled(d.busy).Clicked() {
-					ui.After(func() {
-						paths, err := openGitExecutableFiles(app.OpenFileOptions{
-							Title: i18n.Shared(language, "desktop.git.settings.executableBrowseTitle"),
-						})
-						if err == nil && len(paths) > 0 && strings.TrimSpace(paths[0]) != "" {
-							d.input.SetText(strings.TrimSpace(paths[0]))
-							d.testNote = ""
-							d.testIsError = false
-							w.inv.Invalidate()
-						}
-					})
+				if ui.Button(i18n.Shared(language, "desktop.git.settings.executableBrowse")).Outline().Disabled(d.busy).Clicked() && !d.busy {
+					work := d.work
+					ui.After(func() { w.pickGitExecutable(work) })
 				}
 				testLabel := i18n.Shared(language, "desktop.git.settings.executableTest")
 				if d.busy && d.work != nil && d.work.testOnly {
 					testLabel = i18n.Shared(language, "desktop.git.settings.executableTesting")
 				}
 				ui.Part("test")
-				if ui.Button(testLabel).Outline().Disabled(!canTest).Clicked() {
+				if ui.Button(testLabel).Outline().Disabled(!canTest).Clicked() && canTest {
 					candidate := trimmed
 					ui.After(func() { w.startGitExecutableProbe(candidate, true) })
 				}
 				ui.Part("save")
-				if ui.Button(i18n.Shared(language, "desktop.git.settings.identitySave")).Primary().Disabled(!canSave).Clicked() {
+				if ui.Button(i18n.Shared(language, "desktop.git.settings.identitySave")).Primary().Disabled(!canSave).Clicked() && canSave {
 					candidate := trimmed
 					ui.After(func() { w.saveGitExecutable(candidate) })
 				}
 				if configured != "" {
 					ui.Part("auto")
-					if ui.Button(i18n.Shared(language, "desktop.git.settings.executableAutoReset")).Outline().Disabled(d.busy).Clicked() {
+					if ui.Button(i18n.Shared(language, "desktop.git.settings.executableAutoReset")).Outline().Disabled(d.busy).Clicked() && !d.busy {
 						ui.After(func() { w.saveGitExecutable("") })
 					}
 				}

@@ -4,7 +4,7 @@
   "group": "Git",
   "capability": "配置版本控制程序、提交身份和签名，并显示真实生效来源",
   "owner": "Git",
-  "verification": "打开版本控制设置，检查实际程序路径和版本；切换本地、全局身份及签名配置，打开页面不得写入。明确应用后重新读取，外部修改冲突应拒绝覆盖，恢复继承应去掉当前作用域值。",
+  "verification": "打开版本控制设置，检查实际程序路径和版本；切换本地、全局身份及签名配置，打开页面不得写入。明确应用后重新读取，外部修改冲突应拒绝覆盖，恢复继承应去掉当前作用域值；验证忙态/未信任期间关闭已展开 Select 弹层、禁用签名开关、拦截 saveGitExecutable 重入并丢弃过期文件选择器结果（macOS 无头已验，Windows/Linux 待对应平台实机或 CI 验证）。",
   "notes": "密钥探测只读；签名实际可用性取决于本机签名工具、密钥和代理。",
   "macos": {
     "implementationStatus": "implemented",
@@ -14,9 +14,12 @@
       "desktop/internal/settingswindow/git_executable_view.go",
       "desktop/internal/settingswindow/git_identity_view.go",
       "desktop/internal/settingswindow/git_signing_view.go",
+      "desktop/internal/settingswindow/git_execution_view.go",
       "desktop/internal/settingswindow/git_identity_view_test.go",
       "desktop/internal/settingswindow/disabled_inputs_test.go",
-      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go",
+      "desktop/internal/settingswindow/settings_remaining_controls_test.go",
+      "desktop/internal/settingswindow/settings_remaining_controls_visual_test.go"
     ]
   },
   "windows": {
@@ -27,9 +30,12 @@
       "desktop/internal/settingswindow/git_executable_view.go",
       "desktop/internal/settingswindow/git_identity_view.go",
       "desktop/internal/settingswindow/git_signing_view.go",
+      "desktop/internal/settingswindow/git_execution_view.go",
       "desktop/internal/settingswindow/git_identity_view_test.go",
       "desktop/internal/settingswindow/disabled_inputs_test.go",
-      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go",
+      "desktop/internal/settingswindow/settings_remaining_controls_test.go",
+      "desktop/internal/settingswindow/settings_remaining_controls_visual_test.go"
     ]
   },
   "linux": {
@@ -40,9 +46,12 @@
       "desktop/internal/settingswindow/git_executable_view.go",
       "desktop/internal/settingswindow/git_identity_view.go",
       "desktop/internal/settingswindow/git_signing_view.go",
+      "desktop/internal/settingswindow/git_execution_view.go",
       "desktop/internal/settingswindow/git_identity_view_test.go",
       "desktop/internal/settingswindow/disabled_inputs_test.go",
-      "desktop/internal/settingswindow/disabled_inputs_visual_test.go"
+      "desktop/internal/settingswindow/disabled_inputs_visual_test.go",
+      "desktop/internal/settingswindow/settings_remaining_controls_test.go",
+      "desktop/internal/settingswindow/settings_remaining_controls_visual_test.go"
     ]
   }
 }

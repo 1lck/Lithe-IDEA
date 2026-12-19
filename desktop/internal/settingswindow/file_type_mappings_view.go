@@ -202,11 +202,17 @@ func (w *window) fileTypeScopeHeader(d *fileTypeMappingsDraft, language i18n.Lan
 		return i18n.Shared(language, "desktop.fileTypeMappings.scopeGlobal")
 	}
 	ui.Row().FillWidth().Items(ui.Center).Gap(10).Children(func() {
-		ui.Part("scope")
-		ui.Choice(&d.scope, []string{fileTypeScopeGlobal, fileTypeScopeProject}, scopeLabel).Width(280).Shrink(1)
+		if d.busy {
+			shown := d.scope
+			ui.Part("scope-disabled")
+			ui.Choice(&shown, []string{fileTypeScopeGlobal, fileTypeScopeProject}, scopeLabel).Width(280).Shrink(1).Disabled(true)
+		} else {
+			ui.Part("scope")
+			ui.Choice(&d.scope, []string{fileTypeScopeGlobal, fileTypeScopeProject}, scopeLabel).Width(280).Shrink(1)
+		}
 		ui.Spacer()
 		ui.Part("reload")
-		if ui.Button(i18n.Shared(language, "desktop.fileTypeMappings.refresh")).Outline().Small().Disabled(d.busy).Clicked() {
+		if ui.Button(i18n.Shared(language, "desktop.fileTypeMappings.refresh")).Outline().Small().Disabled(d.busy).Clicked() && !d.busy {
 			w.startFileTypeMappings(&fileTypeMappingsWork{source: w.ctrl.opts.FileTypeMappings})
 		}
 	})
@@ -240,12 +246,21 @@ func (w *window) fileTypeAddRow(d *fileTypeMappingsDraft, language i18n.Language
 		ui.Part("pattern")
 		ui.TextField(&d.patternField, placeholder, placeholder).
 			Grow(1).MinWidth(140).Disabled(!editable)
-		ui.Part("add-language")
-		ui.Select(&d.langPick, choices, func(id string) string { return id }).
-			Width(150).Label(i18n.Shared(language, "desktop.fileTypeMappings.languageLabel")).Disabled(!editable)
+		langLabel := i18n.Shared(language, "desktop.fileTypeMappings.languageLabel")
+		if !editable {
+			// Split identity while disabled so any open popup closes immediately.
+			shown := d.langPick
+			ui.Part("add-language-disabled")
+			ui.Select(&shown, choices, func(id string) string { return id }).
+				Width(150).Label(langLabel).Disabled(true)
+		} else {
+			ui.Part("add-language")
+			ui.Select(&d.langPick, choices, func(id string) string { return id }).
+				Width(150).Label(langLabel)
+		}
 		canAdd := editable && strings.TrimSpace(d.patternField.Text()) != "" && d.langPick != ""
 		ui.Part("add-rule")
-		if ui.Button(i18n.Shared(language, "desktop.fileTypeMappings.add")).Outline().Disabled(!canAdd).Clicked() {
+		if ui.Button(i18n.Shared(language, "desktop.fileTypeMappings.add")).Outline().Disabled(!canAdd).Clicked() && canAdd {
 			pattern := strings.TrimSpace(d.patternField.Text())
 			targetLang := d.langPick
 			listPtr := d.activeSlicePtr()
@@ -280,6 +295,7 @@ func (w *window) fileTypeCustomList(d *fileTypeMappingsDraft, language i18n.Lang
 		return
 	}
 	editable := d.scopeEditable()
+	scope := d.activeScope()
 	choices := d.working.KnownLanguageIDs
 	if len(choices) == 0 {
 		choices = []string{"toml", "json", "jsonc", "yaml", "ini", "plaintext"}
@@ -294,32 +310,37 @@ func (w *window) fileTypeCustomList(d *fileTypeMappingsDraft, language i18n.Lang
 			rowChoices = append(slices.Clone(choices), entry.LanguageID)
 		}
 		selectedLang := entry.LanguageID
+		langLabel := i18n.Shared(language, "desktop.fileTypeMappings.languageLabel")
 		row.Element.FillWidth().Children(func() {
 			ui.Row().FillWidth().Height(32).Items(ui.Center).Gap(8).Children(func() {
 				ui.Text(entry.Pattern).FontSize(12).Color(w.pal.text).Ellipsis().Grow(1).MinWidth(0)
-				ui.Part("rule-lang")
-				if ui.Select(&selectedLang, rowChoices, func(id string) string { return id }).
-					Width(150).Label(i18n.Shared(language, "desktop.fileTypeMappings.languageLabel")).Disabled(!editable).Changed() {
-					nextLang := selectedLang
-					ui.After(func() {
-						if index < len(*listPtr) {
-							(*listPtr)[index].LanguageID = nextLang
-							d.dirty = true
-							d.saved = false
-							d.failure = ""
-						}
-					})
+				if !editable {
+					shown := entry.LanguageID
+					ui.Part("rule-lang-disabled")
+					ui.Select(&shown, rowChoices, func(id string) string { return id }).
+						Width(150).Label(langLabel).Disabled(true)
+				} else {
+					ui.Part("rule-lang")
+					if ui.Select(&selectedLang, rowChoices, func(id string) string { return id }).
+						Width(150).Label(langLabel).Changed() && d.scopeEditable() && d.activeScope() == scope && index < len(*listPtr) {
+						(*listPtr)[index].LanguageID = selectedLang
+						d.dirty = true
+						d.saved = false
+						d.failure = ""
+						w.inv.Invalidate()
+					}
 				}
 				ui.Part("remove-rule")
 				if ui.Button(i18n.Shared(language, "desktop.fileTypeMappings.remove")).
-					Icon(icons.X).IconOnly().Ghost().Size(24, 24).Disabled(!editable).Clicked() {
+					Icon(icons.X).IconOnly().Ghost().Size(24, 24).Disabled(!editable).Clicked() && editable {
 					ui.After(func() {
-						if index < len(*listPtr) {
-							*listPtr = slices.Delete(*listPtr, index, index+1)
-							d.dirty = true
-							d.saved = false
-							d.failure = ""
+						if !d.scopeEditable() || d.activeScope() != scope || index >= len(*listPtr) {
+							return
 						}
+						*listPtr = slices.Delete(*listPtr, index, index+1)
+						d.dirty = true
+						d.saved = false
+						d.failure = ""
 					})
 				}
 			})
@@ -334,9 +355,10 @@ func (w *window) fileTypeActionBar(d *fileTypeMappingsDraft, language i18n.Langu
 		ui.Wrap(i18n.Shared(language, "desktop.fileTypeMappings.saved")).FontSize(12).Color(w.pal.muted)
 	}
 	ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+		canSave := d.ready && !d.busy && !d.stale && d.dirty
 		ui.Part("save")
 		if ui.Button(i18n.Shared(language, "desktop.fileTypeMappings.save")).Primary().
-			Disabled(!d.ready || d.busy || d.stale || !d.dirty).Clicked() {
+			Disabled(!canSave).Clicked() && canSave {
 			saveSnap := cloneFileTypeMappingsSnapshot(d.working)
 			w.startFileTypeMappings(&fileTypeMappingsWork{
 				source: w.ctrl.opts.FileTypeMappings,
@@ -344,9 +366,10 @@ func (w *window) fileTypeActionBar(d *fileTypeMappingsDraft, language i18n.Langu
 				save:   &saveSnap,
 			})
 		}
+		canDiscard := d.ready && !d.busy && d.dirty
 		ui.Part("discard")
 		if ui.Button(i18n.Shared(language, "desktop.fileTypeMappings.discard")).Outline().
-			Disabled(!d.ready || d.busy || !d.dirty).Clicked() {
+			Disabled(!canDiscard).Clicked() && canDiscard {
 			d.working = cloneFileTypeMappingsSnapshot(d.snapshot)
 			d.dirty = false
 			d.failure = ""
