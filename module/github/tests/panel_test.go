@@ -392,7 +392,8 @@ func TestReviewThreads(t *testing.T) {
 		`{"id":12,"path":"src/a.zig","line":12,"author":"dev","body":"fixed now","created":"2026-12-18T01:00:00Z","replyTo":11},` +
 		`{"id":13,"path":"src/b.zig","line":0,"author":"lee","body":"old thread","created":"2026-12-17T00:00:00Z","replyTo":0}],"threadsFailed":false}`
 	p.answer(t, receive(t, p.requests), withThreads, "Review threads (2)")
-	p.expect(t, "Labels: parser  ·  native")
+	p.expect(t, "parser")
+	p.expect(t, "native")
 	p.expect(t, "src/a.zig")
 	p.expect(t, "src/b.zig")
 	p.expect(t, "maya  ·  2026-12-18")
@@ -608,13 +609,15 @@ func TestInboxAndFiles(t *testing.T) {
 	receive(t, first.cancelled)
 	inbox := `{"repo":"other/tool","items":[{"number":5,"title":"Review the parser","state":"open","url":"https://github.com/other/tool/pull/5","author":"kim","repo":"other/tool","pull":true,"updatedAt":"2026-12-19T10:00:00Z","reviewStatus":"none"}],"hasNext":false,"viewer":"dev"}`
 	p.answer(t, receive(t, p.requests), inbox, "Review the parser")
-	p.expect(t, "● other/tool  ·  #5  ·  @kim")
+	p.expect(t, "other/tool")
+	p.expect(t, "#5")
+	p.expect(t, "@kim")
 	p.press(t, "Mark all as read")
 	check(t, p.Rest())
-	if p.HasText("● other/tool") {
-		t.Fatal("mark all as read left the unread marker")
+	if p.shows(t, "Mark all as read") {
+		t.Fatal("mark all as read left unread items")
 	}
-	p.expect(t, "other/tool  ·  #5  ·  @kim")
+	p.expect(t, "other/tool")
 	p.press(t, "Review the parser")
 	r := receive(t, p.requests)
 	if args := decode(t, r); args["repo"] != "other/tool" || args["kind"] != "pulls" || args["number"] != float64(5) {
@@ -694,7 +697,7 @@ func TestPR3243Regressions(t *testing.T) {
 		check(t, p.ClickLabel("@Author"))
 		check(t, p.Type("@kim"))
 		check(t, p.Frame())
-		p.expect(t, "Show results (1)")
+		p.press(t, "Show results (1)")
 		p.press(t, "Back")
 		p.answer(t, receive(t, p.requests), pulls, "Add keyboard navigation")
 	})
