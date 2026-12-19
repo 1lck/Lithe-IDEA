@@ -28,7 +28,15 @@ case "$1" in
         ;;
     mod) ;;
     run)
-        [[ "$2" == ./cmd/file-associations-manifest && "$3" == --check ]]
+        if [[ "$2" == ./cmd/bundle-plugins ]]; then
+            [[ "$GOARCH" == "$FIXTURE_GOARCH" && -f "$3" ]]
+            mkdir -p "$5"
+            printf '%s' "$4" > "$5/index.json"
+            printf sidecar > "$5/0.zip"
+            [[ -s "$3" ]] || exit 1
+        else
+            [[ "$2" == ./cmd/file-associations-manifest && "$3" == --check ]]
+        fi
         ;;
     list)
         case "$4" in
@@ -43,6 +51,7 @@ case "$1" in
             'printf "%s\\n" "$@" > "$FIXTURE_ROOT/viva-args.txt"' \\
             'cp internal/idehelp/lithe-mcp.bin "$FIXTURE_ROOT/embedded-helper.txt"' \\
             'cp internal/buildinfo/package_info.go "$FIXTURE_ROOT/package-info.go"' \\
+            'if [[ "$*" == *lithe_bundled_plugins* ]]; then [[ ! -e internal/pluginservice/bundled/0.zip ]]; cp internal/pluginservice/bundled/index.json "$FIXTURE_ROOT/plugin-target"; fi' \\
             'rm -rf "$FIXTURE_ROOT/embedded-remote-server"' \\
             'cp -R internal/remoteserver "$FIXTURE_ROOT/embedded-remote-server"' > "$3"
         chmod +x "$3"
@@ -124,6 +133,7 @@ async function withFixture(host, body) {
     await mkdir(path.join(root, 'scripts/desktop'), { recursive: true });
     await mkdir(path.join(root, 'scripts/ci/common'), { recursive: true });
     await copyFile(path.join(scripts, '../ci/common/desktop-packages.mjs'), path.join(root, 'scripts/ci/common/desktop-packages.mjs'));
+    await mkdir(path.join(root, 'desktop/internal/pluginservice'), { recursive: true });
     await mkdir(path.join(root, 'desktop/internal/buildinfo'), { recursive: true });
     // The tracked sources of the package the server builds are embedded into, which packaging keeps.
     await mkdir(path.join(root, 'desktop/internal/remoteserver'), { recursive: true });
@@ -158,7 +168,7 @@ async function withFixture(host, body) {
     for (const name of ['GOOS', 'GOARCH', 'LITHE_CORE_TARGET', 'LITHE_CORE_RUST_DIR', 'LITHE_DESKTOP_CORE_PROFILE',
       'LITHE_CORE_REVISION', 'LITHE_CORE_PIN', 'LITHE_CORE_BRANCH',
       'CGO_CFLAGS', 'CGO_LDFLAGS', 'MACOSX_DEPLOYMENT_TARGET', 'MAKEFLAGS', 'MFLAGS', 'MAKELEVEL',
-      'LITHE_BUILD_TIME', 'LITHE_BUILD_COMMIT', 'LITHE_UPDATE_PUBLIC_KEYS', 'LITHE_REMOTE_SERVER_STAGE']) {
+      'LITHE_OFFICIAL_PLUGINS', 'LITHE_BUILD_TIME', 'LITHE_BUILD_COMMIT', 'LITHE_UPDATE_PUBLIC_KEYS', 'LITHE_REMOTE_SERVER_STAGE']) {
       delete env[name];
     }
     async function exec(command, args, extra) {
@@ -196,6 +206,38 @@ test('Windows packaging stages and embeds the GNU core when rustc defaults to MS
     await run('bash', ['scripts/desktop/package-desktop.sh', '--no-sign']);
     assert.deepEqual(new Set(await coreBuilds()), new Set(['x86_64-pc-windows-gnu --release']));
     assert.equal(await readFile(path.join(root, 'embedded-helper.txt'), 'utf8'), 'lithe-mcp for x86_64-pc-windows-gnu\n');
+  });
+});
+
+test('packaging selects the distribution target and cleans inputs on success and failure', async () => {
+  await withFixture({ goos: 'darwin', goarch: 'arm64', rustHost: 'aarch64-apple-darwin' }, async ({ root, run, failed }) => {
+    const dir = path.join(root, 'Plugins/official-distribution');
+    const catalog = path.join(dir, 'official-plugins.json');
+    const generated = path.join(root, 'desktop/internal/pluginservice/bundled');
+    await mkdir(dir, { recursive: true });
+    await writeFile(catalog, '{"schemaVersion":1,"plugins":[]}');
+    const args = ['scripts/desktop/package-desktop.sh', '--arch', 'amd64', '--format', 'app,zip', '--no-sign'];
+    await run('bash', args);
+    assert.equal(await readFile(path.join(root, 'plugin-target'), 'utf8'), 'darwin-amd64');
+    await assert.rejects(readdir(generated), { code: 'ENOENT' });
+    const out = path.join(root, 'dist/desktop/darwin-amd64');
+    assert.equal(await readFile(path.join(out, 'lithe-plugins/0.zip'), 'utf8'), 'sidecar');
+    assert.equal(await run('unzip', ['-p', path.join(out, 'lithe-0.0.1-darwin-amd64.zip'), 'lithe-plugins/0.zip']), 'sidecar');
+    const invalid = path.join(root, 'invalid.json');
+    await writeFile(invalid, '');
+    await failed('bash', args, { LITHE_OFFICIAL_PLUGINS: invalid });
+    assert.deepEqual((await readdir(out)).filter(name => name.startsWith('.plugin-stage.')), []);
+    await assert.rejects(readdir(generated), { code: 'ENOENT' });
+  });
+});
+
+test('Windows ships the sidecar through Viva, not through go:embed', async () => {
+  await withFixture({ goos: 'windows', goarch: 'amd64', rustHost: 'x86_64-pc-windows-msvc' }, async ({ root, run }) => {
+    const catalog = path.join(root, 'distribution.json');
+    await writeFile(catalog, '{}');
+    await run('bash', ['scripts/desktop/package-desktop.sh', '--no-sign'], { LITHE_OFFICIAL_PLUGINS: catalog });
+    assert.match(await readFile(path.join(root, 'viva-args.txt'), 'utf8'), /--file\n.*0\.zip=lithe-plugins\/0\.zip/);
+    await assert.rejects(readdir(path.join(root, 'desktop/internal/pluginservice/bundled')), { code: 'ENOENT' });
   });
 });
 

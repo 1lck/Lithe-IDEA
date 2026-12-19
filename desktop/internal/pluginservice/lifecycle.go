@@ -8,6 +8,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugininstall"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
 )
 
 // DisplacedPlugin records a plugin turned off by Core when another plugin
@@ -82,7 +83,7 @@ func (s *Service) UninstallWithTicket(ctx context.Context, ticket *LifecycleTick
 		id,
 		s.lockPackageChanges,
 		func() error { return s.stopWithNativePrograms(ctx, id, server, stopNative) },
-		func() error { return s.Installer.DiscardPending(s.Root, id) },
+		func() error { return errors.Join(s.Installer.DiscardPending(s.Root, id), s.clearProof(id)) },
 	)
 	duplicate := errors.Is(err, pluginmanager.ErrUnknownPlugin)
 	ticket.recordOutcome(false, err == nil || duplicate)
@@ -186,7 +187,23 @@ func (s *Service) commitInstall(ctx context.Context, ticket *LifecycleTicket, pl
 	if preparing != nil {
 		preparing()
 	}
-	_, err = s.Installer.Commit(plan)
+	if plan.Root != s.Root || plan.Source == plugintrust.Bundled {
+		return InstallOutcome{CommitErr: plugininstall.ErrRequest}
+	}
+	finishUpdate, err := s.prepareNativeUpdate(work, plan.ID, plan.Version, plan.Staging, plan.ContentDigest, plan.Review)
+	if err != nil {
+		return InstallOutcome{CommitErr: err}
+	}
+	out = s.publishInstall(work, plan)
+	if out.Installed {
+		out.ApprovalErr = errors.Join(out.ApprovalErr, finishUpdate(out.ApprovalErr == nil && out.EnableErr == nil))
+	}
+	return out
+}
+
+// publishInstall runs inside the lifecycle lane and both publication locks.
+func (s *Service) publishInstall(work context.Context, plan plugininstall.Plan) (out InstallOutcome) {
+	_, err := s.Installer.Commit(plan)
 	var approval *plugininstall.ApprovalError
 	if err == nil || errors.As(err, &approval) {
 		out.Installed = true

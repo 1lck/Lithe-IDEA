@@ -180,6 +180,7 @@ jobs:
       LITHE_BUILD_TIME: ${{ needs.prepare.outputs.timestamp }}
       LITHE_BUILD_COMMIT: ${{ github.sha }}
       LITHE_UPDATE_PUBLIC_KEYS: ${{ vars.LITHE_UPDATE_PUBLIC_KEYS }}
+      LITHE_PLUGIN_PUBLISHER_KEYS: ${{ vars.LITHE_PLUGIN_PUBLISHER_KEYS }}
       # The Core revision the remote server workflow resolved and built the server from. This job
       # builds its Core from the same commit and package-desktop.sh checks the embedded server
       # against it, so the server and the client it ships in carry one Core revision.
@@ -191,6 +192,25 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v7
+
+      - name: Validate optional distribution revision
+        if: vars.LITHE_DISTRIBUTION_REPOSITORY != ''
+        env:
+          REVISION: ${{ vars.LITHE_DISTRIBUTION_REVISION }}
+        run: '[[ "$REVISION" =~ ^[0-9a-f]{40}$ && -n "$LITHE_PLUGIN_PUBLISHER_KEYS" ]]'
+
+      - name: Check out the pinned distribution inputs
+        if: vars.LITHE_DISTRIBUTION_REPOSITORY != ''
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.LITHE_DISTRIBUTION_REPOSITORY }}
+          ref: ${{ vars.LITHE_DISTRIBUTION_REVISION }}
+          path: .artifacts/distribution
+          persist-credentials: false
+
+      - name: Require the configured distribution catalog
+        if: vars.LITHE_DISTRIBUTION_REPOSITORY != ''
+        run: echo 'LITHE_OFFICIAL_PLUGINS=.artifacts/distribution/official-distribution/official-plugins.json' >> "$GITHUB_ENV"
 
       # package-desktop.sh checks the builds remote-server tested against the pinned core and
       # embeds them, instead of building the server again on this runner.

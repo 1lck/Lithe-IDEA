@@ -43,6 +43,7 @@ type Kernel interface {
 	PlanPluginSettingsAction(context.Context, core.PluginSettingsActionRequest) (core.PluginSettingsActionPlan, error)
 	pluginhost.ManifestValidator
 	pluginbackend.Kernel
+	InvokeNativeViewFunction(ctx context.Context, session, operation, plugin, function string, params, workspaceContext json.RawMessage) (string, error)
 	pluginsettings.Kernel
 	ReadInstalledPluginSettingsState(context.Context, json.RawMessage, string, string) (core.PluginSettingsState, error)
 	ApplyPluginViewResult(ctx context.Context, manifest json.RawMessage, surface core.PluginViewSurface, view, result json.RawMessage) (json.RawMessage, bool, error)
@@ -95,7 +96,8 @@ type Service struct {
 	// Manager owns the installed set, uninstall and enablement.
 	Manager *pluginmanager.Manager
 	// Installer prepares and commits an installation.
-	Installer *plugininstall.Service
+	Installer    *plugininstall.Service
+	distribution distribution
 	// Backend starts and stops plugin backends and answers their host requests.
 	Backend *pluginbackend.Runner
 	// Commands records the commands the host installed through plugins' command
@@ -175,7 +177,7 @@ type Service struct {
 
 // ActivatePendingUpdates moves fully approved packages into the installed inventory at startup.
 func (s *Service) ActivatePendingUpdates(ctx context.Context) error {
-	return s.Installer.ActivatePending(ctx, s.Root, s.BeginRuntimeInstallation, func(ctx context.Context, id string) (string, error) {
+	return s.Installer.ActivatePending(ctx, s.Root, s.BeginRuntimeInstallation, s.prepareNativeUpdate, func(ctx context.Context, id string) (string, error) {
 		entries, err := s.CurrentInstalled(ctx)
 		if err != nil {
 			return "", err
@@ -235,6 +237,7 @@ func open(kernel Kernel, preferences *store.Store, root string, first bool) (*Se
 		startupLeftovers:    leftovers,
 		startupLeftoversErr: leftoversErr,
 		Root:                root,
+		distribution:        packagedDistribution,
 		normalizedRoot:      NormalizeRoot(root),
 		Manager:             pluginmanager.New(kernel, root, approvals, state),
 		Installer:           plugininstall.New(kernel, NewReviewer(kernel), approvals, pluginhost.Declared()),

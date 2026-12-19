@@ -1,0 +1,221 @@
+// Command bundle-plugins turns a separate distribution checkout into build-only
+// inputs. No checkout path or runtime-editable catalog ships with the client.
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/plugininstall"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+)
+
+type catalog struct {
+	SchemaVersion int `json:"schemaVersion"`
+	Plugins       []struct {
+		ID             string `json:"id"`
+		Version        string `json:"version"`
+		DefaultBundled bool   `json:"defaultBundled"`
+		UpdateOnly     bool   `json:"updateOnly,omitempty"`
+		Target         string `json:"target,omitempty"`
+		LocalArchive   string `json:"localArchive"`
+	} `json:"plugins"`
+}
+
+func main() {
+	if len(os.Args) != 4 {
+		fmt.Fprintln(os.Stderr, "usage: bundle-plugins CATALOG GOOS-GOARCH OUTPUT")
+		os.Exit(2)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	err := stage(ctx, os.Args[1], os.Args[2], os.Args[3])
+	cancel()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "bundle plugins:", err)
+		os.Exit(1)
+	}
+}
+
+func stage(ctx context.Context, manifest, target, output string) (err error) {
+	data, err := os.ReadFile(manifest)
+	if err != nil {
+		return err
+	}
+	var list catalog
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&list); err != nil {
+		return err
+	}
+	if decoder.Decode(new(any)) != io.EOF || list.SchemaVersion != 1 || list.Plugins == nil {
+		return errors.New("invalid official distribution catalog")
+	}
+	// Paths in the independent distribution checkout are relative to its parent.
+	root, err := os.OpenRoot(filepath.Dir(filepath.Dir(manifest)))
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	if err := os.Mkdir(output, 0o700); err != nil {
+		return err
+	}
+	work, err := os.MkdirTemp("", "lithe-bundle-review-")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(work)) }()
+	kernel := core.NewClient()
+	installer := plugininstall.New(kernel, pluginservice.NewReviewer(kernel), plugintrust.New(store.At(work)), pluginhost.Declared())
+	index := make([]plugininstall.Bundle, 0, len(list.Plugins))
+	// Only the release job or local packager supplies this independent keyring.
+	var keys map[string]string
+	if raw := os.Getenv("LITHE_PLUGIN_PUBLISHER_KEYS"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &keys); err != nil {
+			return fmt.Errorf("LITHE_PLUGIN_PUBLISHER_KEYS: %w", err)
+		}
+	}
+	seen := make(map[string]bool)
+	versions := make(map[[2]string]bool)
+	for _, entry := range list.Plugins {
+		if (!entry.DefaultBundled && !entry.UpdateOnly) || (entry.Target != "" && entry.Target != target) {
+			continue
+		}
+		key := strings.ToLower(entry.ID)
+		identity := [2]string{key, entry.Version}
+		if entry.ID == "" || entry.Version == "" || versions[identity] || (entry.DefaultBundled && (seen[key] || entry.UpdateOnly)) {
+			return fmt.Errorf("missing or duplicate bundled identity: %q", entry.ID)
+		}
+		versions[identity] = true
+		if entry.DefaultBundled {
+			seen[key] = true
+		}
+		if _, err := pluginpkg.ValidatePath(entry.LocalArchive); err != nil {
+			return err
+		}
+		name := fmt.Sprintf("%d.zip", len(index))
+		archive := filepath.Join(output, name)
+		digest, err := stageArchive(ctx, root, filepath.FromSlash(entry.LocalArchive), archive)
+		if err != nil {
+			return fmt.Errorf("%s: %w", entry.ID, err)
+		}
+		plan, err := installer.Prepare(ctx, plugininstall.Request{Root: work, ArchivePath: archive, Source: plugintrust.Disk,
+			ExpectedID: entry.ID, ExpectedVersion: entry.Version, ArchiveSHA256: digest})
+		if err != nil {
+			return fmt.Errorf("review %s: %w", entry.ID, err)
+		}
+		bundle, verifyErr := pluginservice.PinBundle(ctx, plan, keys)
+		if err := errors.Join(verifyErr, installer.Discard(plan)); err != nil {
+			return fmt.Errorf("verify publisher and package for %s (check LITHE_PLUGIN_PUBLISHER_KEYS): %w", entry.ID, err)
+		}
+		if entry.UpdateOnly {
+			bundle.UpdateOnly = true
+			if err := os.Remove(archive); err != nil {
+				return err
+			}
+		} else {
+			bundle.Archive = name
+		}
+		index = append(index, bundle)
+	}
+	encoded, err := json.Marshal(index)
+	if err != nil {
+		return err
+	}
+	if len(encoded) > 64<<10 {
+		return errors.New("bundled plugin index exceeds 64 KiB")
+	}
+	return os.WriteFile(filepath.Join(output, "index.json"), encoded, 0o600)
+}
+
+func stageArchive(ctx context.Context, root *os.Root, source, dest string) (string, error) {
+	info, err := root.Lstat(source)
+	if err != nil {
+		return "", err
+	}
+	file, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return "", err
+	}
+	hash := sha256.New()
+	out := io.MultiWriter(file, hash)
+	switch {
+	case info.IsDir():
+		var dir *os.Root
+		dir, err = root.OpenRoot(source)
+		if err == nil {
+			err = errors.Join(zipDirectory(ctx, dir.FS(), out), dir.Close())
+		}
+	case info.Mode().IsRegular():
+		err = copyFile(root.FS(), filepath.ToSlash(source), out, marketplace.MaxArchiveBytes)
+	default:
+		err = pluginpkg.ErrSpecialFile
+	}
+	if err := errors.Join(err, file.Close()); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil)), nil
+}
+
+// Keep executable bits but not local timestamps, owners or absolute paths.
+func zipDirectory(ctx context.Context, dir fs.FS, out io.Writer) error {
+	writer := zip.NewWriter(out)
+	var count int
+	var size int64
+	err := fs.WalkDir(dir, ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !entry.Type().IsRegular() {
+			return pluginpkg.ErrSpecialFile
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		count++
+		size += info.Size()
+		if count > pluginpkg.MaxEntries || size > pluginpkg.MaxExtractedBytes || info.Size() > pluginpkg.MaxFileBytes {
+			return pluginpkg.ErrArchiveTooLarge
+		}
+		header := &zip.FileHeader{Name: name, Method: zip.Deflate}
+		header.SetMode(info.Mode().Perm())
+		member, err := writer.CreateHeader(header)
+		if err != nil {
+			return err
+		}
+		return copyFile(dir, name, member, info.Size())
+	})
+	return errors.Join(err, writer.Close())
+}
+
+func copyFile(dir fs.FS, name string, out io.Writer, limit int64) error {
+	file, err := dir.Open(name)
+	if err != nil {
+		return err
+	}
+	n, err := io.Copy(out, io.LimitReader(file, limit+1))
+	if n > limit {
+		err = pluginpkg.ErrArchiveTooLarge
+	}
+	return errors.Join(err, file.Close())
+}

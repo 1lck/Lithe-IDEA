@@ -90,9 +90,13 @@ func (s *Service) StageAutomatic(plan Plan, previous plugintrust.Record) (err er
 	return os.Rename(candidate, filepath.Join(targetRoot, plan.ID))
 }
 
+// PrepareUpdate binds any host-specific installation state to the reviewed
+// staging tree. Call its completion only after successful publication.
+type PrepareUpdate func(context.Context, string, string, string, string, plugintrust.Review) (func(bool) error, error)
+
 // ActivatePending is called once before a new process exposes plugin inventory.
 // An intervening manual upgrade, uninstall or disable abandons the pending update.
-func (s *Service) ActivatePending(ctx context.Context, root string, begin func(context.Context, string) (context.Context, func() error, error), active func(context.Context, string) (string, error)) error {
+func (s *Service) ActivatePending(ctx context.Context, root string, begin func(context.Context, string) (context.Context, func() error, error), prepare PrepareUpdate, active func(context.Context, string) (string, error)) error {
 	dir := filepath.Join(root, pendingDirectory)
 	entries, err := os.ReadDir(dir)
 	// log-exempt: 预期的缺失：用户从未暂存过自动更新。
@@ -110,14 +114,14 @@ func (s *Service) ActivatePending(ctx context.Context, root string, begin func(c
 		if !entry.IsDir() {
 			continue
 		}
-		if err := s.activatePending(ctx, root, entry.Name(), begin, active); err != nil {
+		if err := s.activatePending(ctx, root, entry.Name(), begin, prepare, active); err != nil {
 			failures = append(failures, err)
 		}
 	}
 	return errors.Join(failures...)
 }
 
-func (s *Service) activatePending(ctx context.Context, root, id string, begin func(context.Context, string) (context.Context, func() error, error), current func(context.Context, string) (string, error)) (err error) {
+func (s *Service) activatePending(ctx context.Context, root, id string, begin func(context.Context, string) (context.Context, func() error, error), prepare PrepareUpdate, current func(context.Context, string) (string, error)) (err error) {
 	if err := pluginpkg.CheckIdentity("plugin ID", id); err != nil {
 		return err
 	}
@@ -183,13 +187,17 @@ func (s *Service) activatePending(ctx context.Context, root, id string, begin fu
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	finishUpdate, err := prepare(ctx, id, target.Version, packageDir, digest, plugintrust.Review{Programs: target.ApprovedPrograms, Permissions: target.Permissions})
+	if err != nil {
+		return err
+	}
 	if err := s.approvals.Approve(target); err != nil {
 		return err
 	}
 	if _, err := pluginpkg.Install(root, id, target.Version, packageDir); err != nil {
 		return err
 	}
-	return os.RemoveAll(dir)
+	return errors.Join(finishUpdate(true), os.RemoveAll(dir))
 }
 
 // pendingContentDigest checks what will actually execute after a restart. It

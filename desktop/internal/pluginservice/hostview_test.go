@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -201,7 +202,10 @@ func (k *viewHostTestKernel) WaitBackendEvents(ctx context.Context, sessionID st
 	}
 }
 
-func (k *viewHostTestKernel) InvokePluginFunctionInContext(_ context.Context, sessionID, operation, _, function string, params, workspaceContext json.RawMessage, _ int) (string, error) {
+func (k *viewHostTestKernel) InvokePluginFunctionInContext(_ context.Context, sessionID, operation, _, function string, params, workspaceContext json.RawMessage, timeout int) (string, error) {
+	if timeout != 2000 {
+		return "", fmt.Errorf("declarative view timeout = %d ms, want 2000", timeout)
+	}
 	k.mu.Lock()
 	events := k.sessions[sessionID]
 	onInvoke := k.onInvoke

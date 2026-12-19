@@ -479,6 +479,10 @@ func (k *fakeKernel) InvokePluginFunctionInContext(context.Context, string, stri
 	return "", errors.New("fixture kernel does not serve plugin functions")
 }
 
+func (k *fakeKernel) InvokeNativeViewFunction(context.Context, string, string, string, string, json.RawMessage, json.RawMessage) (string, error) {
+	return "", errors.New("fixture kernel does not serve native view functions")
+}
+
 func (k *fakeKernel) SendPluginHostNotification(context.Context, string, string, json.RawMessage) (bool, error) {
 	return false, nil
 }
