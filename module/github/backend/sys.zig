@@ -71,6 +71,47 @@ pub fn waitpid(pid: pid_t, nohang: bool) Wait {
         return .{ .pid = if (rc == -1) pid else rc, .exited = rc > 0 and c.W.IFEXITED(s), .code = c.W.EXITSTATUS(s) };
     }
 }
+// Read a small file into `buf`; null when missing or larger than the buffer.
+pub fn readSmall(path: [*:0]const u8, buf: []u8) ?[]const u8 {
+    const fd = c.open(path, .{ .ACCMODE = .RDONLY }, @as(c.mode_t, 0));
+    if (fd < 0) return null;
+    defer _ = c.close(fd);
+    var used: usize = 0;
+    while (used < buf.len) {
+        const n = read(fd, buf[used..]) catch return null;
+        if (n == 0) break;
+        used += n;
+    }
+    return buf[0..used];
+}
+// Replace `path` with `bytes` through a temporary file and rename.
+pub fn writeAtomic(path: [*:0]const u8, tmp: [*:0]const u8, bytes: []const u8) bool {
+    const fd = c.open(tmp, .{ .ACCMODE = .WRONLY, .CREAT = true, .TRUNC = true }, @as(c.mode_t, 0o600));
+    if (fd < 0) return false;
+    var ok = true;
+    var rest = bytes;
+    while (rest.len > 0) {
+        const n = write(fd, rest) catch {
+            ok = false;
+            break;
+        };
+        if (n == 0) {
+            ok = false;
+            break;
+        }
+        rest = rest[n..];
+    }
+    _ = c.close(fd);
+    if (!ok) {
+        _ = c.unlink(tmp);
+        return false;
+    }
+    if (c.rename(tmp, path) != 0) {
+        _ = c.unlink(tmp);
+        return false;
+    }
+    return true;
+}
 // Monotonic milliseconds, for durations in logs only.
 pub fn millis() u64 {
     var ts: c.timespec = undefined;

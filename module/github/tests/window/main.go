@@ -84,6 +84,9 @@ func (b backend) wait(ctx context.Context, phase string) (json.RawMessage, error
 			if e.State == "stopped" || e.State == "failed" {
 				return nil, errors.New("unexpected backend termination")
 			}
+			if phase == "repos" && e.OperationID == "smoke.repos" && e.Type == "requestCompleted" && e.Method == "lithe/function/invoke" {
+				return e.Result.Value, nil
+			}
 			if phase == "list" && e.OperationID == "smoke.list" && e.Type == "requestCompleted" && e.Method == "lithe/function/invoke" {
 				var page struct{ Items []struct{ Title string } }
 				if json.Unmarshal(e.Result.Value, &page) != nil || len(page.Items) != 1 || page.Items[0].Title != "Native round trip" {
@@ -146,36 +149,54 @@ func smoke(root, fixture string) (err error) {
 	var completed atomic.Bool
 	var frames int
 	var viewErr error
-	worker := make(chan error, 1)
+	worker := make(chan error, 4)
 	o := panel.Options{Package: root, PluginID: manifest.ID, Locale: "zh-CN", Library: w.NativeView.Library,
 		SHA256: w.NativeView.SHA256, MaxPending: w.NativeView.MaxPending, Surface: "toolWindow:" + w.ID}
 	o.Invoke = func(ctx context.Context, name string, args json.RawMessage) (result json.RawMessage, err error) {
-		defer func() { worker <- err }()
+		defer func() {
+			select {
+			case worker <- err:
+			default:
+			}
+		}()
 		var params object
-		if name != "github.list" || json.Unmarshal(args, &params) != nil || params["kind"] != "pulls" || params["repo"] != "" {
-			return nil, errors.New("unexpected initial query")
+		if json.Unmarshal(args, &params) != nil {
+			return nil, errors.New("malformed query")
 		}
-		// No editor workspace in this isolated window. Supply a fixed repository
-		// instead of granting a host service or inspecting the user's project.
-		params["repo"] = "demo/repo"
+		op, phase := "smoke.repos", "repos"
+		switch name {
+		case "github.repos":
+			if params["action"] != "get" {
+				return nil, errors.New("unexpected repositories query")
+			}
+		case "github.list":
+			op, phase = "smoke.list", "list"
+			// No editor workspace in this isolated window: the inbox asks GitHub
+			// for the viewer's items directly instead of reading a project origin.
+			if params["kind"] != "inbox" || params["state"] != "open" || params["repo"] != "" {
+				return nil, errors.New("unexpected initial query")
+			}
+		default:
+			return nil, fmt.Errorf("unexpected function %s", name)
+		}
 		if err := core("lsp.functionRequest", object{
-			"sessionId": b.SessionID, "operationId": "smoke.list", "nativeView": true,
+			"sessionId": b.SessionID, "operationId": op, "nativeView": true,
 			"function": object{"pluginID": manifest.ID, "functionID": name}, "params": params,
 		}, nil); err != nil {
 			return nil, err
 		}
-		result, err = b.wait(ctx, "list")
+		result, err = b.wait(ctx, phase)
 		if ctx.Err() != nil {
-			err = errors.Join(err, core("lsp.cancelOperation", object{"sessionId": b.SessionID, "operationId": "smoke.list"}, nil))
+			err = errors.Join(err, core("lsp.cancelOperation", object{"sessionId": b.SessionID, "operationId": op}, nil))
+		}
+		if err == nil && name == "github.list" {
+			completed.Store(true)
 		}
 		return result, err
 	}
 	// Wake runs after the bridge has queued the reply. The initial draw has
 	// no redraw request; only a subsequent frame can consume the completion.
-	o.Wake = func() {
-		completed.Store(true)
-		wake.Invalidate()
-	}
+	o.Wake = func() { wake.Invalidate() }
 	s, err := panel.Open(context.Background(), o)
 	if err != nil {
 		return err

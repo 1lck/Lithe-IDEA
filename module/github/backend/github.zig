@@ -1,5 +1,6 @@
 const std = @import("std");
 const rpc = @import("wire.zig");
+const sys = @import("sys.zig");
 const get = rpc.get;
 const text = rpc.text;
 const eq = rpc.eq;
@@ -11,13 +12,31 @@ const page_size = 20;
 const max_comments = 100;
 const max_body = 65536;
 const max_id = 9007199254740991;
-pub const Mode = enum { list, detail, act };
+pub const Mode = enum { list, detail, act, repos };
 const Kind = enum { pulls, issues, notifications, checks, files, inbox };
 const Action = enum { comment, review, merge, create, checkout };
-const Item = struct { number: i64, title: Str, state: Str, url: Str, author: Str, repo: Str = "", pull: bool = false };
+const State = enum { open, closed, all };
+const Item = struct {
+    number: i64,
+    title: Str,
+    state: Str,
+    url: Str,
+    author: Str,
+    repo: Str = "",
+    pull: bool = false,
+    headRef: Str = "",
+    baseRef: Str = "",
+    updatedAt: Str = "",
+    labels: []const Str = &.{},
+    assignees: []const Str = &.{},
+    reviewers: []const Str = &.{},
+    reviewStatus: Str = "",
+    draft: bool = false,
+    partial: bool = false,
+};
 const Comment = struct { author: Str, body: Str, created: Str };
 const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", comments: []const Comment = &.{}, moreComments: bool = false };
-const List = struct { repo: Str, items: []const Item, hasNext: bool };
+const List = struct { repo: Str, items: []const Item, hasNext: bool, viewer: Str = "" };
 const Outcome = struct { ok: bool, number: i64 = 0, url: Str = "", message: Str = "" };
 const Result = union(enum) {
     list: List,
@@ -134,10 +153,12 @@ pub const Query = struct {
     mode: Mode,
     repo: Str,
     kind: Kind,
+    state: State = .open,
     page: i64,
     n: i64,
     pr: i64 = 0,
     sha: Str = "HEAD",
+    graphql: bool = false,
     act: ?Act = null,
     // The workspace repository must match the request before a local checkout.
     expected: Str = "",
@@ -148,6 +169,8 @@ pub const Query = struct {
         const repo = try strParam(p, "repo", 140);
         if (repo.len != 0 and !validRepo(repo)) return error.Invalid;
         const kind = if (mode == .act) Kind.pulls else std.meta.stringToEnum(Kind, text(get(p, "kind"))) orelse return error.Invalid;
+        const state_text = try strParam(p, "state", 8);
+        const state: State = if (state_text.len == 0) .open else std.meta.stringToEnum(State, state_text) orelse return error.Invalid;
         const page = try intParam(p, "page", 1);
         const n = try intParam(p, "number", 0);
         const pr = try intParam(p, "pr", 0);
@@ -155,7 +178,14 @@ pub const Query = struct {
         if (mode == .detail and (n == 0 or kind == .inbox or (kind == .files and pr == 0))) return error.Invalid;
         if (mode == .list and (kind == .issues or kind == .inbox) and page > 1000 / page_size) return error.Invalid;
         if (mode == .list and kind == .files and n == 0) return error.Invalid;
-        var q = Query{ .stage = .capabilities, .mode = mode, .repo = repo, .kind = kind, .page = page, .n = n, .pr = pr };
+        var q = Query{ .stage = .capabilities, .mode = mode, .repo = repo, .kind = kind, .state = state, .page = page, .n = n, .pr = pr };
+        // A repository inbox is one GraphQL page of open PRs and issues with review state.
+        if (mode == .list and kind == .inbox) {
+            if (page != 1) return error.Invalid;
+            // A repository inbox is one GraphQL page; without a repository the
+            // cross-repository search endpoint answers directly.
+            if (repo.len != 0) q.graphql = true else q.stage = .fetch;
+        }
         if (mode == .act) q.act = try Act.parse(p, n);
         if (q.act) |act| if (act.action == .checkout) {
             // Checkout always runs in the workspace, never in an arbitrary directory.
@@ -163,7 +193,7 @@ pub const Query = struct {
             q.repo = "";
             return q;
         };
-        if (q.repo.len != 0 or kind == .inbox) q.selectStage();
+        if (q.repo.len != 0 or (kind == .inbox and !q.graphql)) q.selectStage();
         return q;
     }
     fn selectStage(q: *Query) void {
@@ -196,9 +226,13 @@ pub const Query = struct {
             .inbox => unreachable,
         };
         const path = switch (q.kind) {
-            .pulls => try fmt(a, "repos/{s}/pulls?state=open", .{q.repo}),
+            .pulls => try fmt(a, "repos/{s}/pulls?state={s}", .{ q.repo, @tagName(q.state) }),
             // The repository issues REST endpoint mixes issues with pull requests.
-            .issues => try fmt(a, "search/issues?q=repo%3A{s}+is%3Aissue+is%3Aopen&sort=updated&order=desc", .{q.repo}),
+            .issues => switch (q.state) {
+                .open => try fmt(a, "search/issues?q=repo%3A{s}+is%3Aissue+is%3Aopen&sort=updated&order=desc", .{q.repo}),
+                .closed => try fmt(a, "search/issues?q=repo%3A{s}+is%3Aissue+is%3Aclosed&sort=updated&order=desc", .{q.repo}),
+                .all => try fmt(a, "search/issues?q=repo%3A{s}+is%3Aissue&sort=updated&order=desc", .{q.repo}),
+            },
             .notifications => try fmt(a, "repos/{s}/notifications?all=true", .{q.repo}),
             .checks => try fmt(a, "repos/{s}/commits/{s}/check-runs?filter=latest", .{ q.repo, q.sha }),
             .files => try fmt(a, "repos/{s}/pulls/{d}/files", .{ q.repo, q.n }),
@@ -213,6 +247,11 @@ pub const Query = struct {
     pub fn command(q: Query, a: Allocator) ![]const Str {
         if (q.stage == .detect) return &.{ "repo", "view", "--json", "nameWithOwner,url" };
         var args: std.ArrayList(Str) = .empty;
+        if (q.stage == .fetch and q.graphql) {
+            const slash = std.mem.indexOfScalar(u8, q.repo, '/') orelse return error.Invalid;
+            try args.appendSlice(a, &.{ "api", "graphql", "-f", try fmt(a, "query={s}", .{inbox_query}), "-F", try fmt(a, "owner={s}", .{q.repo[0..slash]}), "-F", try fmt(a, "name={s}", .{q.repo[slash + 1 ..]}) });
+            return args.items;
+        }
         const write = q.stage == .fetch and q.act != null;
         if (write and q.act.?.action == .checkout) {
             try args.appendSlice(a, &.{ "pr", "checkout", try fmt(a, "{d}", .{q.n}) });
@@ -259,6 +298,11 @@ pub const Query = struct {
     }
     pub fn consume(q: *Query, a: Allocator, bytes: Str, failed: bool) !?Result {
         if (q.stage == .fetch) if (q.act) |act| return try q.finish(a, act, bytes, failed);
+        if (q.stage == .fetch and q.graphql) {
+            if (failed) return error.Upstream;
+            const v = rpc.parse(a, bytes) catch |err| return if (err == error.Limit) error.Limit else error.Response;
+            return try graphqlInbox(q.*, a, v);
+        }
         if (failed) return error.Upstream;
         var body = bytes;
         var next = false;
@@ -414,6 +458,14 @@ pub const Query = struct {
                     item.repo = repo;
                     item.pull = pull;
                 }
+                if (q.kind == .pulls or pull) {
+                    item.headRef = try string(get(v, "head"), "ref");
+                    item.baseRef = try string(get(v, "base"), "ref");
+                    const merged = get(v, "merged_at");
+                    if (merged == .string and merged.string.len != 0) item.state = "merged";
+                    const draft = get(v, "draft");
+                    if (draft == .bool and draft.bool and eq(item.state, "open")) item.state = "draft";
+                }
             },
             .checks => {
                 item.title = try string(v, "name");
@@ -443,3 +495,271 @@ pub const Query = struct {
         return item;
     }
 };
+
+// One page of a repository's open pull requests and issues with the viewer's
+// review state, the same shape the editor's old inbox read from Core.
+const inbox_query =
+    \\query ListRepositoryInbox($owner: String!, $name: String!) {
+    \\  viewer { login }
+    \\  repository(owner: $owner, name: $name) {
+    \\    pullRequests(first: 100, states: OPEN, orderBy: {field: UPDATED_AT, direction: DESC}) {
+    \\      pageInfo { hasNextPage }
+    \\      nodes {
+    \\        number title url updatedAt isDraft headRefOid headRefName baseRefName
+    \\        author { login url avatarUrl }
+    \\        assignees(first: 10) { pageInfo { hasNextPage } nodes { login } }
+    \\        labels(first: 20) { pageInfo { hasNextPage } nodes { name } }
+    \\        reviewRequests(first: 100) { pageInfo { hasNextPage } nodes { requestedReviewer { ... on User { login } } } }
+    \\        reviews(last: 100) { pageInfo { hasPreviousPage } nodes { author { login url avatarUrl } state submittedAt commit { oid } } }
+    \\      }
+    \\    }
+    \\    issues(first: 100, states: OPEN, orderBy: {field: UPDATED_AT, direction: DESC}) {
+    \\      pageInfo { hasNextPage }
+    \\      nodes {
+    \\        number title url updatedAt author { login url avatarUrl }
+    \\        assignees(first: 10) { pageInfo { hasNextPage } nodes { login } }
+    \\        labels(first: 20) { pageInfo { hasNextPage } nodes { name } }
+    \\      }
+    \\    }
+    \\  }
+    \\}
+;
+
+fn flag(v: Value, key: Str) bool {
+    const x = get(v, key);
+    return x == .bool and x.bool;
+}
+fn nodesOf(v: Value, key: Str) ?[]const Value {
+    const n = get(v, key);
+    return if (n == .array) n.array.items else null;
+}
+// `parent.<key>.nodes` from a GraphQL connection object.
+fn childNodes(parent: Value, key: Str) ?[]const Value {
+    return nodesOf(get(parent, key), "nodes");
+}
+fn loginIs(user: Value, viewer: Str) bool {
+    const login = text(get(user, "login"));
+    return login.len != 0 and std.ascii.eqlIgnoreCase(login, viewer);
+}
+fn lowerState(value: Str) Str {
+    if (std.ascii.eqlIgnoreCase(value, "OPEN")) return "open";
+    if (std.ascii.eqlIgnoreCase(value, "CLOSED")) return "closed";
+    if (std.ascii.eqlIgnoreCase(value, "MERGED")) return "merged";
+    return value;
+}
+fn names(a: Allocator, parent: Value, key: Str, leaf: Str) ![]const Str {
+    const nodes = childNodes(parent, key) orelse return &.{};
+    var list: std.ArrayList(Str) = .empty;
+    for (nodes) |node| {
+        const value = text(get(node, leaf));
+        if (value.len != 0) try list.append(a, value);
+    }
+    return list.items;
+}
+const Review = struct { state: Str, submitted: Str, sha: Str };
+fn reviewStatus(a: Allocator, node: Value, viewer: Str, partial: *bool) !Str {
+    const head = text(get(node, "headRefOid"));
+    const requests = childNodes(node, "reviewRequests") orelse &.{};
+    var requested = false;
+    for (requests) |r| if (loginIs(get(r, "requestedReviewer"), viewer)) {
+        requested = true;
+    };
+    const review_nodes = childNodes(node, "reviews") orelse &.{};
+    var reviews: std.ArrayList(Review) = .empty;
+    for (review_nodes) |r| {
+        if (!loginIs(get(r, "author"), viewer)) continue;
+        const submitted = text(get(r, "submittedAt"));
+        const state = text(get(r, "state"));
+        if (submitted.len == 0) continue;
+        if (!eq(state, "APPROVED") and !eq(state, "CHANGES_REQUESTED") and !eq(state, "COMMENTED") and !eq(state, "DISMISSED")) continue;
+        try reviews.append(a, .{ .state = state, .submitted = submitted, .sha = text(get(get(r, "commit"), "oid")) });
+    }
+    var i: usize = 1;
+    while (i < reviews.items.len) : (i += 1) {
+        const cur = reviews.items[i];
+        var j = i;
+        while (j > 0 and std.mem.order(u8, reviews.items[j - 1].submitted, cur.submitted) == .gt) : (j -= 1) {
+            reviews.items[j] = reviews.items[j - 1];
+        }
+        reviews.items[j] = cur;
+    }
+    var decision: ?Review = null;
+    var k = reviews.items.len;
+    while (k > 0) {
+        k -= 1;
+        if (!eq(reviews.items[k].state, "COMMENTED")) {
+            decision = reviews.items[k];
+            break;
+        }
+    }
+    const latest: ?Review = decision orelse if (reviews.items.len != 0) reviews.items[reviews.items.len - 1] else null;
+    const requests_more = flag(get(get(node, "reviewRequests"), "pageInfo"), "hasNextPage");
+    const reviews_prev = flag(get(get(node, "reviews"), "pageInfo"), "hasPreviousPage");
+    if (requests_more or reviews_prev) partial.* = true;
+    const sha: Str = if (latest) |l| l.sha else "";
+    const changed = sha.len != 0 and head.len != 0 and !std.ascii.eqlIgnoreCase(sha, head);
+    if (flag(node, "isDraft")) return "draft";
+    if (reviews.items.len == 0 and requested) return "reviewRequested";
+    if (!requested and requests_more) return "unknown";
+    if (reviews_prev and decision == null) return "unknown";
+    if (reviews.items.len == 0 and !requested) return "none";
+    if (reviews.items.len != 0 and requested) return "reReviewRequested";
+    if (reviews.items.len != 0 and !requested and changed) return "updatedSinceReview";
+    if (reviews.items.len != 0 and !requested and !changed) {
+        if (latest != null and eq(latest.?.state, "CHANGES_REQUESTED") and sha.len != 0) return "waitingForAuthor";
+        if (sha.len == 0 or (latest != null and eq(latest.?.state, "DISMISSED"))) return "unknown";
+        return "reviewed";
+    }
+    return "unknown";
+}
+fn graphqlPull(a: Allocator, node: Value, viewer: Str, repo: Str) !Item {
+    const title = text(get(node, "title"));
+    const url = text(get(node, "url"));
+    if (title.len == 0 or url.len == 0) return error.Response;
+    var partial = false;
+    const status = try reviewStatus(a, node, viewer, &partial);
+    if (flag(get(get(node, "assignees"), "pageInfo"), "hasNextPage") or flag(get(get(node, "labels"), "pageInfo"), "hasNextPage")) partial = true;
+    var reviewers: std.ArrayList(Str) = .empty;
+    if (childNodes(node, "reviewRequests")) |requests| for (requests) |r| {
+        const login = text(get(get(r, "requestedReviewer"), "login"));
+        if (login.len != 0) try reviewers.append(a, login);
+    };
+    return .{
+        .number = try number(get(node, "number")),
+        .title = title,
+        .state = lowerState(text(get(node, "state"))),
+        .url = url,
+        .author = text(get(get(node, "author"), "login")),
+        .repo = repo,
+        .pull = true,
+        .headRef = text(get(node, "headRefName")),
+        .baseRef = text(get(node, "baseRefName")),
+        .updatedAt = text(get(node, "updatedAt")),
+        .labels = try names(a, node, "labels", "name"),
+        .assignees = try names(a, node, "assignees", "login"),
+        .reviewers = reviewers.items,
+        .reviewStatus = status,
+        .draft = flag(node, "isDraft"),
+        .partial = partial,
+    };
+}
+fn graphqlIssue(a: Allocator, node: Value, viewer: Str, repo: Str) !Item {
+    _ = viewer;
+    const title = text(get(node, "title"));
+    const url = text(get(node, "url"));
+    if (title.len == 0 or url.len == 0) return error.Response;
+    const partial = flag(get(get(node, "assignees"), "pageInfo"), "hasNextPage") or flag(get(get(node, "labels"), "pageInfo"), "hasNextPage");
+    return .{
+        .number = try number(get(node, "number")),
+        .title = title,
+        .state = lowerState(text(get(node, "state"))),
+        .url = url,
+        .author = text(get(get(node, "author"), "login")),
+        .repo = repo,
+        .pull = false,
+        .updatedAt = text(get(node, "updatedAt")),
+        .labels = try names(a, node, "labels", "name"),
+        .assignees = try names(a, node, "assignees", "login"),
+        .partial = partial,
+    };
+}
+fn graphqlInbox(q: Query, a: Allocator, v: Value) !Result {
+    const errors = get(v, "errors");
+    if (errors == .array and errors.array.items.len != 0) return error.Upstream;
+    const data = get(v, "data");
+    const viewer = text(get(get(data, "viewer"), "login"));
+    if (std.mem.trim(u8, viewer, " \t\r\n").len == 0) return error.Response;
+    const repo_v = get(data, "repository");
+    if (repo_v != .object) return error.Response;
+    const pulls = get(repo_v, "pullRequests");
+    const issues = get(repo_v, "issues");
+    const pr_nodes = nodesOf(pulls, "nodes") orelse return error.Response;
+    const issue_nodes = nodesOf(issues, "nodes") orelse return error.Response;
+    if (pr_nodes.len > 100 or issue_nodes.len > 100) return error.Limit;
+    var items: std.ArrayList(Item) = .empty;
+    for (pr_nodes) |node| try items.append(a, try graphqlPull(a, node, viewer, q.repo));
+    for (issue_nodes) |node| try items.append(a, try graphqlIssue(a, node, viewer, q.repo));
+    const more = flag(get(pulls, "pageInfo"), "hasNextPage") or flag(get(issues, "pageInfo"), "hasNextPage");
+    if (more) {
+        for (items.items) |*it| it.partial = true;
+    }
+    // Newest first, matching the repository's update order across kinds.
+    var i: usize = 1;
+    while (i < items.items.len) : (i += 1) {
+        const cur = items.items[i];
+        var j = i;
+        while (j > 0 and std.mem.order(u8, items.items[j - 1].updatedAt, cur.updatedAt) == .lt) : (j -= 1) {
+            items.items[j] = items.items[j - 1];
+        }
+        items.items[j] = cur;
+    }
+    return .{ .list = .{ .repo = q.repo, .items = items.items, .hasNext = more, .viewer = viewer } };
+}
+
+// Registered repositories live in the backend's state directory (its working
+// directory). An empty selection follows the current project's origin.
+pub const Repos = struct { registered: []const Str, selected: Str };
+const repos_file = "github-repositories.json";
+const repos_tmp = "github-repositories.json.tmp";
+const max_repos = 64;
+fn hasRepo(list: []const Str, repo: Str) ?usize {
+    for (list, 0..) |item, i| if (std.ascii.eqlIgnoreCase(item, repo)) return i;
+    return null;
+}
+pub fn repos(a: Allocator, p: Value) !Repos {
+    if (p != .object) return error.Invalid;
+    const action = text(get(p, "action"));
+    var reg: std.ArrayList(Str) = .empty;
+    var selected: Str = "";
+    if (sys.readSmall(repos_file, try a.alloc(u8, 64 * 1024))) |bytes| {
+        const saved = rpc.parse(a, bytes) catch Value.null;
+        if (get(saved, "registered") == .array) {
+            for (get(saved, "registered").array.items) |entry| {
+                if (entry != .string or !validRepo(entry.string) or reg.items.len >= max_repos) continue;
+                if (hasRepo(reg.items, entry.string) == null) try reg.append(a, entry.string);
+            }
+        }
+        const sel = text(get(saved, "selected"));
+        if (sel.len != 0) {
+            if (hasRepo(reg.items, sel)) |i| selected = reg.items[i];
+        }
+    }
+    if (eq(action, "get")) {
+        return .{ .registered = reg.items, .selected = selected };
+    } else if (eq(action, "add")) {
+        const list = get(p, "repos");
+        if (list != .array or list.array.items.len == 0 or list.array.items.len > max_repos) return error.Invalid;
+        var first_repo: Str = "";
+        for (list.array.items) |entry| {
+            if (entry != .string or !validRepo(entry.string)) return error.Invalid;
+            if (hasRepo(reg.items, entry.string) == null) {
+                if (reg.items.len >= max_repos) return error.Invalid;
+                try reg.append(a, entry.string);
+            }
+            if (first_repo.len == 0) first_repo = entry.string;
+        }
+        selected = reg.items[hasRepo(reg.items, first_repo).?];
+    } else if (eq(action, "select")) {
+        const repo = try strParam(p, "repo", 140);
+        if (repo.len == 0) {
+            selected = "";
+        } else {
+            if (!validRepo(repo)) return error.Invalid;
+            if (hasRepo(reg.items, repo)) |i| {
+                selected = reg.items[i];
+            } else {
+                if (reg.items.len >= max_repos) return error.Invalid;
+                try reg.append(a, repo);
+                selected = repo;
+            }
+        }
+    } else if (eq(action, "remove")) {
+        const repo = try strParam(p, "repo", 140);
+        if (repo.len == 0 or !validRepo(repo)) return error.Invalid;
+        if (hasRepo(reg.items, repo)) |i| _ = reg.orderedRemove(i);
+        selected = "";
+    } else return error.Invalid;
+    const out = try std.json.Stringify.valueAlloc(a, Repos{ .registered = reg.items, .selected = selected }, .{});
+    if (!sys.writeAtomic(repos_file, repos_tmp, out)) return error.Unavailable;
+    return .{ .registered = reg.items, .selected = selected };
+}

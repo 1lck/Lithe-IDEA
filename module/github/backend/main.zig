@@ -134,6 +134,10 @@ const Session = struct {
         const op = text(get(p, "operationID"));
         const mode = std.meta.stringToEnum(gh.Mode, if (std.mem.startsWith(u8, func, "github.")) func[7..] else "") orelse return rpc.reject(id, -32602, error.Invalid, s.zh);
         if (!rpc.token(op)) return rpc.reject(id, -32602, error.Invalid, s.zh);
+        if (mode == .repos) {
+            const result = gh.repos(arena.allocator(), get(p, "params")) catch |e| return rpc.reject(id, if (e == error.Invalid) -32602 else -32000, e, s.zh);
+            return rpc.send(.{ .jsonrpc = "2.0", .id = id, .result = result });
+        }
         const j = for (&s.jobs) |*slot| {
             if (!slot.active) break slot;
         } else return rpc.failure(id, func, op, 0, error.Busy, s.zh);
@@ -183,7 +187,7 @@ const Session = struct {
             } else {
                 try rpc.send(.{ .jsonrpc = "2.0", .id = id, .result = .{ .capabilities = .{ .experimental = .{
                     .litheLogging = .{ .version = 0 },
-                    .litheFunctions = .{ .version = 0, .functions = .{ .{ .id = "github.list" }, .{ .id = "github.detail" }, .{ .id = "github.act" } } },
+                    .litheFunctions = .{ .version = 0, .functions = .{ .{ .id = "github.list" }, .{ .id = "github.detail" }, .{ .id = "github.act" }, .{ .id = "github.repos" } } },
                 } } } });
                 s.phase = .ready;
             }

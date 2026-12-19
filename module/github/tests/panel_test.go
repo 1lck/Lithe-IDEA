@@ -21,8 +21,9 @@ import (
 	"github.com/vivaui/viva/ui/desktop"
 )
 
-const pulls = `{"repo":"demo/repo","items":[{"number":73,"title":"Add keyboard navigation","state":"open","author":"alex","url":"https://github.com/demo/repo/pull/73"},{"number":88,"title":"修复中文输入法焦点","state":"draft","author":"lee","url":""}],"hasNext":true}`
+const pulls = `{"repo":"demo/repo","items":[{"number":73,"title":"Add keyboard navigation","state":"open","author":"alex","url":"https://github.com/demo/repo/pull/73","pull":true,"headRef":"keys","baseRef":"main","updatedAt":"2026-12-19T10:00:00Z"},{"number":88,"title":"修复中文输入法焦点","state":"open","author":"lee","url":"","pull":true,"updatedAt":"2026-12-19T09:00:00Z"}],"hasNext":true}`
 const empty = `{"repo":"demo/repo","items":[],"hasNext":false}`
+const noRepos = `{"registered":[],"selected":""}`
 const detail = `{"title":"Add keyboard navigation","body":"Navigate the list with arrow keys.","state":"open","author":"alex","url":"https://github.com/demo/repo/pull/73"}`
 
 type requestProbe struct {
@@ -157,14 +158,22 @@ func (p *panel) press(t *testing.T, text string) {
 
 func (p *panel) answer(t *testing.T, r requestProbe, data, want string) {
 	t.Helper()
-	r.reply <- data
+	for {
+		select {
+		case <-p.wake:
+		default:
+			r.reply <- data
+			goto wait
+		}
+	}
+wait:
 	deadline := time.After(5 * time.Second)
 	for {
 		select {
 		case <-p.wake:
 			check(t, p.Frame())
 			check(t, capi.LastError())
-			if slices.Contains(p.Texts(), want) {
+			if want == "" || slices.Contains(p.Texts(), want) {
 				return
 			}
 		case <-deadline:
@@ -190,6 +199,21 @@ func (p *panel) shot(t *testing.T, name string) {
 	}
 }
 
+// answerRepos replies to the startup repository request and waits for the list request it triggers.
+func (p *panel) answerRepos(t *testing.T, data string) requestProbe {
+	t.Helper()
+	r := receive(t, p.requests)
+	if r.name != "github.repos" {
+		t.Fatalf("expected github.repos, got %s %s", r.name, r.args)
+	}
+	p.answer(t, r, data, "")
+	list := receive(t, p.requests)
+	if list.name != "github.list" {
+		t.Fatalf("expected github.list after repos, got %s %s", list.name, list.args)
+	}
+	return list
+}
+
 func TestPanelCancelRetry(t *testing.T) {
 	for _, tc := range []struct{ locale, cancel, cancelled, refresh, back string }{
 		{"en-US", "Cancel", "Cancelled. Refresh to retry.", "Refresh", "Back"},
@@ -199,7 +223,7 @@ func TestPanelCancelRetry(t *testing.T) {
 			prefix := tc.locale + "-" + mode
 			t.Run(prefix, func(t *testing.T) {
 				p := openPanel(t, tc.locale, mode == "dark")
-				list := receive(t, p.requests)
+				list := p.answerRepos(t, noRepos)
 				p.shot(t, prefix+"-pending")
 				p.press(t, tc.cancel)
 				receive(t, list.cancelled)
@@ -245,18 +269,26 @@ func TestPanelCancelRetry(t *testing.T) {
 
 func TestRepositoryAndFilter(t *testing.T) {
 	p := openPanel(t, "en-US", false)
-	initial := receive(t, p.requests)
-	check(t, p.ClickLabel("Repository"))
+	p.answer(t, p.answerRepos(t, noRepos), empty, "No matching pull requests or issues.")
+	p.press(t, "Add repositories")
+	check(t, p.ClickLabel("Repositories"))
 	check(t, p.Type("demo/repo"))
 	check(t, p.Frame())
-	p.press(t, "Go")
-	receive(t, initial.cancelled)
+	p.press(t, "Add")
+	add := receive(t, p.requests)
+	if add.name != "github.repos" {
+		t.Fatalf("unexpected add request: %s %s", add.name, add.args)
+	}
+	if args := decode(t, add); args["action"] != "add" {
+		t.Fatalf("unexpected add args: %s", add.args)
+	}
+	p.answer(t, add, `{"registered":["demo/repo"],"selected":"demo/repo"}`, "")
 	list := receive(t, p.requests)
 	if !strings.Contains(string(list.args), `"repo":"demo/repo"`) {
 		t.Fatal(string(list.args))
 	}
 	p.answer(t, list, pulls, "Add keyboard navigation")
-	p.press(t, "Filter page by title, author, state or #")
+	check(t, p.ClickLabel("Search issues and pull requests"))
 	check(t, p.Type("#88"))
 	check(t, p.Frame())
 	if p.HasText("Add keyboard navigation") {
@@ -275,16 +307,16 @@ func TestRepositoryAndFilter(t *testing.T) {
 
 func TestNavigation(t *testing.T) {
 	p := openPanel(t, "en-US", false)
-	first := receive(t, p.requests)
-	p.press(t, "Issues")
-	receive(t, first.cancelled)
-	p.answer(t, receive(t, p.requests), empty, "No open issues.")
-	p.press(t, "Notifications")
-	p.answer(t, receive(t, p.requests), `{}`, "Unexpected GitHub response. Refresh to retry.")
-	p.press(t, "Checks")
-	p.answer(t, receive(t, p.requests), empty, "No checks found.")
-	p.press(t, "PRs")
-	p.answer(t, receive(t, p.requests), pulls, "Next")
+	p.answer(t, p.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
+	check(t, p.ClickLabel("Pull request state"))
+	check(t, p.Frame())
+	check(t, p.ClickLabel("Closed"))
+	check(t, p.Frame())
+	closed := receive(t, p.requests)
+	if !strings.Contains(string(closed.args), `"kind":"pulls"`) || !strings.Contains(string(closed.args), `"state":"closed"`) {
+		t.Fatal(string(closed.args))
+	}
+	p.answer(t, closed, pulls, "Next")
 	p.press(t, "Next")
 	next := receive(t, p.requests)
 	if !strings.Contains(string(next.args), `"page":2`) {
@@ -300,8 +332,19 @@ func TestNavigation(t *testing.T) {
 	if !strings.Contains(string(checks.args), `"number":73`) || !strings.Contains(string(checks.args), `"kind":"checks"`) {
 		t.Fatal(string(checks.args))
 	}
+	p.answer(t, checks, empty, "No checks found.")
+	p.press(t, "Back")
+	list := receive(t, p.requests)
+	if !strings.Contains(string(list.args), `"state":"closed"`) {
+		t.Fatal(string(list.args))
+	}
+	p.answer(t, list, pulls, "")
+	reopen := receive(t, p.requests)
+	if reopen.name != "github.detail" || !strings.Contains(string(reopen.args), `"number":73`) {
+		t.Fatalf("did not reopen the PR detail: %s %s", reopen.name, reopen.args)
+	}
 	check(t, p.native.Close())
-	receive(t, checks.cancelled)
+	receive(t, reopen.cancelled)
 }
 
 const commented = `{"title":"Add keyboard navigation","body":"Navigate the list with arrow keys.","state":"open","url":"https://github.com/demo/repo/pull/73","author":"alex","branch":"alex:keys → main","comments":[{"author":"lee","body":"Looks good to me.","created":"2026-12-18T09:00:00Z"}],"moreComments":false}`
@@ -309,7 +352,7 @@ const commented = `{"title":"Add keyboard navigation","body":"Navigate the list 
 // openDetail loads the PR list and opens #73 with one comment.
 func openDetail(t *testing.T, p *panel, header string) {
 	t.Helper()
-	p.answer(t, receive(t, p.requests), pulls, "Add keyboard navigation")
+	p.answer(t, p.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
 	p.press(t, "Add keyboard navigation")
 	p.answer(t, receive(t, p.requests), commented, "Looks good to me.")
 	p.expect(t, "alex:keys → main")
@@ -391,7 +434,7 @@ func TestCheckoutCancelIsUnknown(t *testing.T) {
 
 func TestCreatePullRequest(t *testing.T) {
 	p := openPanel(t, "en-US", false)
-	p.answer(t, receive(t, p.requests), pulls, "New PR")
+	p.answer(t, p.answerRepos(t, noRepos), pulls, "New PR")
 	p.press(t, "New PR")
 	p.expect(t, "Create as draft")
 	// Title and head are required before Create appears.
@@ -413,7 +456,7 @@ func TestCreatePullRequest(t *testing.T) {
 	}
 	p.answer(t, r, `{"ok":true,"number":99,"url":"https://github.com/demo/repo/pull/99","message":""}`, "Pull request created. #99")
 	list := receive(t, p.requests)
-	if list.name != "github.list" || !strings.Contains(string(list.args), `"kind":"pulls"`) {
+	if list.name != "github.list" || !strings.Contains(string(list.args), `"kind":"inbox"`) || !strings.Contains(string(list.args), `"state":"open"`) {
 		t.Fatalf("create did not reload pull requests: %s %s", list.name, list.args)
 	}
 	if p.shows(t, "Create as draft") {
@@ -423,12 +466,18 @@ func TestCreatePullRequest(t *testing.T) {
 
 func TestInboxAndFiles(t *testing.T) {
 	p := openPanel(t, "en-US", false)
-	first := receive(t, p.requests)
+	first := p.answerRepos(t, noRepos)
 	p.press(t, "Inbox")
 	receive(t, first.cancelled)
-	inbox := `{"repo":"","items":[{"number":5,"title":"Review the parser","state":"open","url":"https://github.com/other/tool/pull/5","author":"kim","repo":"other/tool","pull":true}],"hasNext":false}`
+	inbox := `{"repo":"other/tool","items":[{"number":5,"title":"Review the parser","state":"open","url":"https://github.com/other/tool/pull/5","author":"kim","repo":"other/tool","pull":true,"updatedAt":"2026-12-19T10:00:00Z","reviewStatus":"none"}],"hasNext":false,"viewer":"dev"}`
 	p.answer(t, receive(t, p.requests), inbox, "Review the parser")
-	p.expect(t, "other/tool#5  ·  Open  ·  kim")
+	p.expect(t, "● other/tool  ·  #5  ·  @kim")
+	p.press(t, "Mark all as read")
+	check(t, p.Rest())
+	if p.HasText("● other/tool") {
+		t.Fatal("mark all as read left the unread marker")
+	}
+	p.expect(t, "other/tool  ·  #5  ·  @kim")
 	p.press(t, "Review the parser")
 	r := receive(t, p.requests)
 	if args := decode(t, r); args["repo"] != "other/tool" || args["kind"] != "pulls" || args["number"] != float64(5) {
