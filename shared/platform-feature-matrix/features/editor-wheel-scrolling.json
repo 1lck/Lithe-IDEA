@@ -1,0 +1,42 @@
+{
+  "id": "editor-wheel-scrolling",
+  "area": "编辑器",
+  "group": "文本编辑",
+  "capability": "机械滚轮立即移动并平滑到达目标，反向滚动或直接定位可中断；精密滚动和系统惯性直接跟随。",
+  "owner": "Editor",
+  "verification": "在 60 和 120 Hz 原生窗口打开多行、长行文件，连续滚动、反向、按 Shift 横滚并触及两轴边界。检查首帧位移、跟随误差、停止时间、丢帧、行号与小地图同步；用触控板、拖动滑块和选区、跳转行号打断滚动，再开启减少动态效果确认无缓动。",
+  "notes": "仅非精密滚轮在有帧时钟且未减少动态效果时插值。可控时钟和无头绘制验证不替代设备验收。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/editorview/input.go",
+      "desktop/internal/editorview/wheel.go",
+      "desktop/internal/editorview/paint.go",
+      "desktop/internal/editorview/wheel_test.go",
+      "desktop/internal/editorview/wheel_visual_test.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/editorview/input.go",
+      "desktop/internal/editorview/wheel.go",
+      "desktop/internal/editorview/paint.go",
+      "desktop/internal/editorview/wheel_test.go",
+      "desktop/internal/editorview/wheel_visual_test.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/editorview/input.go",
+      "desktop/internal/editorview/wheel.go",
+      "desktop/internal/editorview/paint.go",
+      "desktop/internal/editorview/wheel_test.go",
+      "desktop/internal/editorview/wheel_visual_test.go"
+    ]
+  }
+}

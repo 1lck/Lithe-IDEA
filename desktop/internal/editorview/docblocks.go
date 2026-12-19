@@ -710,6 +710,7 @@ func (v *View) JumpToDocAnchorFrom(originBlockID uint64, anchorID string) bool {
 	}
 	v.ensureActiveDocBlocks()
 	jumpTo := func(entry *docBlockEntry, a DocBlockAnchor) bool {
+		v.wheel = wheelMotion{}
 		lineH := max(v.lineH, 1)
 		if entry.active {
 			abIdx := v.activeDocBlockByStartLine(entry.startLine)

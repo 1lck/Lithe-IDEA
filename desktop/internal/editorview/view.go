@@ -264,6 +264,9 @@ type View struct {
 	font Font
 	// scroll and scrollX are how far the text is scrolled, in pixels.
 	scroll, scrollX float32
+	wheel           wheelMotion
+	// The window canvas supplies the event time between paints, even after a long idle.
+	wheelCanvas *gfx.Canvas
 	// reveal asks the next paint to scroll the caret into view.
 	reveal bool
 	// The geometry of the last paint, which the pointer and the text input use. textRight is
@@ -424,6 +427,7 @@ func (v *View) SetMarkers(markers []Marker) {
 
 // Close stops the view's background highlighter.
 func (v *View) Close() {
+	v.wheelCanvas = nil
 	v.dropRowsJob()
 	v.hl.Close()
 }
@@ -637,6 +641,7 @@ func (v *View) replaceFromDisk(content Content) bool {
 // Other content is text the host shows (ShowContent): the view drops its undo and redo history,
 // and OnEdit hears nothing, so a host that mirrors the view's edits does not get the text back.
 func (v *View) replaceContent(content Content, fromDisk bool) bool {
+	v.wheel = wheelMotion{}
 	v.extra = nil
 	var change Edit
 	changed := false

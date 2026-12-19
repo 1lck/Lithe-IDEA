@@ -210,6 +210,7 @@ func (v *View) key(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	case gfx.KeyEnd:
 		v.moveTo(v.lineEnd(line), extend)
 	case gfx.KeyPageUp, gfx.KeyPageDown:
+		v.wheel = wheelMotion{}
 		rows := max(int(v.area.Height/max(v.lineH, 1))-1, 1)
 		dir := 1
 		if event.Key == gfx.KeyPageUp {
@@ -465,6 +466,9 @@ func (v *View) applyText(event app.TextEvent) app.TextState {
 // selects by the unit it started with. The scrollbars and the minimap take it first (see
 // chromePointer). The second result is false for an event that is not the view's.
 func (v *View) Pointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
+	if event.Kind == gfx.PointerDown && v.Owns(event.Target) {
+		v.wheel = wheelMotion{}
+	}
 	if result, ok := v.chromePointer(event); ok {
 		return result, true
 	}
@@ -642,13 +646,22 @@ func (v *View) Scroll(event gfx.ScrollEvent) (gfx.EventResult, bool) {
 	if dx == 0 && event.Modifiers&gfx.ModifierShift != 0 {
 		dx, dy = dy, 0
 	}
-	if !event.Precise {
+	wheel := !event.Precise && event.Phase == gfx.ScrollPhaseWheel
+	if wheel {
 		dx, dy = notch(dx, v.lineH), notch(dy, v.lineH)
 	}
 	beforeX, beforeY := v.scrollX, v.scroll
-	v.scroll += dy
-	v.scrollX += dx
-	v.clampScroll()
+	c := v.wheelCanvas
+	if wheel && !v.dragging && v.grip.kind == gripNone && c != nil && c.HasClock() && !c.ReduceMotion() {
+		now := c.Now()
+		v.scrollX = v.wheel.x.step(now, v.scrollX, dx, v.maxScrollX())
+		v.scroll = v.wheel.y.step(now, v.scroll, dy, v.maxScroll())
+	} else {
+		v.wheel = wheelMotion{}
+		v.scroll += dy
+		v.scrollX += dx
+		v.clampScroll()
+	}
 	return gfx.EventResult{Handled: true, Repaint: v.scroll != beforeY || v.scrollX != beforeX}, true
 }
 

@@ -196,6 +196,7 @@ func (v *View) SetScrollOffset(x, y float32) {
 	if math.IsNaN(float64(y)) || math.IsInf(float64(y), 0) || y < 0 {
 		y = 0
 	}
+	v.wheel = wheelMotion{}
 	v.scrollX, v.scroll = x, y
 	v.reveal = false
 	v.decor.center = 0
