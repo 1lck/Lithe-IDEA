@@ -1,0 +1,390 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.theme.light",
+      "description": "Desktop appearance settings and CLI — light",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.dark",
+      "description": "Desktop appearance settings and CLI — dark",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.highContrast",
+      "description": "Desktop appearance settings and CLI — high contrast",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.named",
+      "description": "Desktop appearance settings and CLI — named",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string",
+        "id": "string"
+      }
+    },
+    {
+      "id": "desktop.theme.preview",
+      "description": "Desktop appearance settings and CLI — preview",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.effective",
+      "description": "Desktop appearance settings and CLI — effective",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.theme.help",
+      "description": "Desktop appearance settings and CLI — help",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "folder": "string"
+      }
+    },
+    {
+      "id": "desktop.theme.readFailure",
+      "description": "Desktop appearance settings and CLI — read failure",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.saveFailure",
+      "description": "Desktop appearance settings and CLI — save failure",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "code": "string"
+      }
+    },
+    {
+      "id": "desktop.theme.cliFailure",
+      "description": "Desktop appearance settings and CLI — cli failure",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "code": "string"
+      }
+    },
+    {
+      "id": "desktop.theme.syntax",
+      "description": "Desktop appearance settings and CLI — syntax",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.syntaxHelp",
+      "description": "Desktop appearance settings and CLI — syntax help",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.role",
+      "description": "Desktop appearance settings and CLI — role",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.reset",
+      "description": "Desktop appearance settings and CLI — reset",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.value",
+      "description": "Desktop appearance settings and CLI — value",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "value": "string",
+        "source": "string"
+      }
+    },
+    {
+      "id": "desktop.theme.sourceDerived",
+      "description": "Desktop appearance settings and CLI — source derived",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.sourceInherited",
+      "description": "Desktop appearance settings and CLI — source inherited",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.sourceTheme",
+      "description": "Desktop appearance settings and CLI — source theme",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.sourceGlobal",
+      "description": "Desktop appearance settings and CLI — source global",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.sourceScoped",
+      "description": "Desktop appearance settings and CLI — source scoped",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.sourceNative",
+      "description": "Desktop appearance settings and CLI — source native",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.sourceEditor",
+      "description": "Desktop appearance settings and CLI — source editor",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.sourceDefault",
+      "description": "Desktop appearance settings and CLI — source default",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.savePreview",
+      "description": "Appearance settings — Save theme",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.discardPreview",
+      "description": "Appearance settings — Discard preview",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.builtinLight",
+      "description": "Appearance settings — Lithe Light",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.builtinDark",
+      "description": "Appearance settings — Lithe Dark",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.contrastLight",
+      "description": "Appearance settings — High Contrast Light",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.contrastDark",
+      "description": "Appearance settings — High Contrast Dark",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.lowContrast",
+      "description": "Appearance settings — {id} · Low contrast at {path}. Choose a more distinct color.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "id": "string",
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.theme.documentError",
+      "description": "Appearance settings — {id} · Couldn’t load {path} ({code}). Check the theme file.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "id": "string",
+        "path": "string",
+        "code": "string"
+      }
+    },
+    {
+      "id": "desktop.theme.skipped",
+      "description": "Appearance settings — {id} · Skipped {path} ({code}).",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "id": "string",
+        "path": "string",
+        "code": "string"
+      }
+    },
+    {
+      "id": "desktop.theme.alpha",
+      "description": "Theme color picker — Opacity",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.transparent",
+      "description": "Theme color picker — Transparent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.invalidHex",
+      "description": "Theme color picker — Enter a hex color such as #2185CF or #2185CF80.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.editRole",
+      "description": "Accessible name of the picker for the selected color ID",
+      "parameters": {
+        "id": "string"
+      },
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.mist",
+      "description": "Built-in theme name — Mist",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.midnight",
+      "description": "Built-in theme name — Midnight",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.theme.light": "Light theme",
+      "desktop.theme.dark": "Dark theme",
+      "desktop.theme.highContrast": "High contrast",
+      "desktop.theme.named": "{name} ({id})",
+      "desktop.theme.preview": "Previewing changes",
+      "desktop.theme.effective": "Active theme · {name}",
+      "desktop.theme.help": "Lithe loads JSON files from {folder}. Saving a file refreshes open windows. The selected theme and the override in theme.overrides.json apply after you save. Use “default” in a theme scope to bypass a global override. Low contrast produces a warning.",
+      "desktop.theme.readFailure": "Couldn’t refresh the themes. Check the files and their permissions.",
+      "desktop.theme.saveFailure": "Couldn’t apply the theme change ({code}). Check the source and reload before retrying.",
+      "desktop.theme.cliFailure": "The theme command failed ({code}).",
+      "desktop.theme.syntax": "Syntax colors",
+      "desktop.theme.syntaxHelp": "The value and source follow the selected role. Save updates an existing editor preference or adds a theme override. Reset reveals the color beneath that setting.",
+      "desktop.theme.role": "Color role",
+      "desktop.theme.reset": "Reset",
+      "desktop.theme.value": "{value} · {source}",
+      "desktop.theme.sourceDerived": "Derived from base colors",
+      "desktop.theme.sourceInherited": "Parent theme",
+      "desktop.theme.sourceTheme": "Theme definition",
+      "desktop.theme.sourceGlobal": "Global override",
+      "desktop.theme.sourceScoped": "Theme override",
+      "desktop.theme.sourceNative": "System terminal",
+      "desktop.theme.sourceEditor": "Editor preference",
+      "desktop.theme.sourceDefault": "Built-in default",
+      "desktop.theme.savePreview": "Save theme",
+      "desktop.theme.discardPreview": "Discard preview",
+      "desktop.theme.builtinLight": "Lithe Light",
+      "desktop.theme.builtinDark": "Lithe Dark",
+      "desktop.theme.contrastLight": "High Contrast Light",
+      "desktop.theme.contrastDark": "High Contrast Dark",
+      "desktop.theme.lowContrast": "{id} · Low contrast at {path}. Choose a more distinct color.",
+      "desktop.theme.documentError": "{id} · Couldn’t load {path} ({code}). Check the theme file.",
+      "desktop.theme.skipped": "{id} · Skipped {path} ({code}).",
+      "desktop.theme.alpha": "Opacity",
+      "desktop.theme.transparent": "Transparent",
+      "desktop.theme.invalidHex": "Enter a hex color such as #2185CF or #2185CF80.",
+      "desktop.theme.editRole": "Edit {id}",
+      "desktop.theme.mist": "Mist",
+      "desktop.theme.midnight": "Midnight"
+    },
+    "zh-CN": {
+      "desktop.theme.light": "浅色主题",
+      "desktop.theme.dark": "深色主题",
+      "desktop.theme.highContrast": "高对比度",
+      "desktop.theme.named": "{name}（{id}）",
+      "desktop.theme.preview": "正在预览更改",
+      "desktop.theme.effective": "当前主题 · {name}",
+      "desktop.theme.help": "Lithe 从 {folder} 读取 JSON 文件。保存文件后，已打开的窗口会自动刷新。选择主题后可预览，保存后生效。颜色修改写入 theme.overrides.json。在主题作用域填写“default”可忽略全局覆盖。对比度不足时会显示警告。",
+      "desktop.theme.readFailure": "主题刷新失败，请检查文件和读取权限。",
+      "desktop.theme.saveFailure": "主题修改未生效（{code}）。请检查来源并重新加载后再试。",
+      "desktop.theme.cliFailure": "主题命令执行失败（{code}）。",
+      "desktop.theme.syntax": "语法颜色",
+      "desktop.theme.syntaxHelp": "选择角色可查看生效值和来源。保存时会更新已有的编辑器偏好，未设置偏好时写入当前主题的覆盖文件。恢复默认后显示下层配色。",
+      "desktop.theme.role": "颜色角色",
+      "desktop.theme.reset": "恢复默认",
+      "desktop.theme.value": "{value} · {source}",
+      "desktop.theme.sourceDerived": "由基础色派生",
+      "desktop.theme.sourceInherited": "父主题",
+      "desktop.theme.sourceTheme": "主题声明",
+      "desktop.theme.sourceGlobal": "全局覆盖",
+      "desktop.theme.sourceScoped": "当前主题覆盖",
+      "desktop.theme.sourceNative": "系统终端",
+      "desktop.theme.sourceEditor": "编辑器偏好",
+      "desktop.theme.sourceDefault": "内置默认值",
+      "desktop.theme.savePreview": "保存主题",
+      "desktop.theme.discardPreview": "取消预览",
+      "desktop.theme.builtinLight": "Lithe 浅色",
+      "desktop.theme.builtinDark": "Lithe 深色",
+      "desktop.theme.contrastLight": "高对比度浅色",
+      "desktop.theme.contrastDark": "高对比度深色",
+      "desktop.theme.lowContrast": "{id} · {path} 对比度偏低，建议调整颜色。",
+      "desktop.theme.documentError": "{id} · 无法加载 {path}（{code}），请检查主题文件。",
+      "desktop.theme.skipped": "{id} · 已跳过 {path}（{code}）。",
+      "desktop.theme.alpha": "不透明度",
+      "desktop.theme.transparent": "透明",
+      "desktop.theme.invalidHex": "请输入十六进制颜色，例如 #2185CF 或 #2185CF80。",
+      "desktop.theme.editRole": "编辑 {id}",
+      "desktop.theme.mist": "薄雾",
+      "desktop.theme.midnight": "午夜"
+    }
+  }
+}

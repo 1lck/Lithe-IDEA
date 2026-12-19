@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appicon"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -24,6 +25,7 @@ import (
 
 // WindowOptions configure the log window.
 type WindowOptions struct {
+	Appearance func() *appearance.Snapshot
 	Options
 	// Text is the interface language the window paints; nil is English.
 	Text func() *i18n.Messages
@@ -197,13 +199,14 @@ const (
 
 // window is one open log window. Everything in it runs on its window thread.
 type window struct {
-	ctrl  *Controller
-	model *Model
-	win   *app.Window
-	inv   app.Invalidator
-	page  *ui.Page
-	pal   palette
-	theme ui.Theme
+	appearance *appearance.Snapshot
+	ctrl       *Controller
+	model      *Model
+	win        *app.Window
+	inv        app.Invalidator
+	page       *ui.Page
+	pal        palette
+	theme      ui.Theme
 	// background is the color the page fills the window with, which follows the palette.
 	background ui.Color
 	text       *i18n.Messages
@@ -298,10 +301,23 @@ func (w *window) config() app.Config {
 // look chooses the language, the palette and the theme the next paint uses.
 func (w *window) look() {
 	w.text = w.ctrl.text()
+	var snapshot *appearance.Snapshot
+	if read := w.ctrl.opts.Appearance; read != nil {
+		snapshot = read()
+	}
+	dark := w.ctrl.opts.Dark != nil && w.ctrl.opts.Dark()
+	if snapshot != nil {
+		dark = snapshot.Slot.Dark
+	}
+	if snapshot != nil && snapshot == w.appearance {
+		return
+	}
+	w.appearance = snapshot
 	w.pal = lightPalette()
-	if w.ctrl.opts.Dark != nil && w.ctrl.opts.Dark() {
+	if dark {
 		w.pal = darkPalette()
 	}
+	w.pal = themedPalette(w.pal, snapshot)
 	w.theme = windowTheme(w.pal)
 	w.background = w.pal.bg
 }

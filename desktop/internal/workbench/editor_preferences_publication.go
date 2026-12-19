@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
 
@@ -15,6 +16,7 @@ import (
 // storage directory and serializes whole-settings writes for that directory.
 type editorPreferencesPublication struct {
 	sync.Mutex
+	themes                  *appearance.Runtime
 	latest                  editorPreferencesSnapshot
 	pendingEditor           bool
 	watch                   *documentWatch

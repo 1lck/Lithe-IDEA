@@ -635,6 +635,7 @@ func (w *window) generalPage() {
 					choice()
 				})
 			}
+			w.themeRows(narrow)
 			w.workbenchBackgroundRows(narrow)
 		})
 		w.card(settings.Language, "", func() {
@@ -719,6 +720,7 @@ func (w *window) editorPage() {
 	values := &w.sess.values
 	w.tabRowsPick, w.tabOverflowPick = values.EditorTabRows, values.EditorTabOverflow
 	w.pageScroll(pageEditor, func() {
+		w.syntaxThemeCard()
 		w.card(settings.EditorTabs, settings.EditorTabsHelp, func() {
 			type placement struct{ rows, overflow string }
 			pick := placement{w.tabRowsPick, w.tabOverflowPick}
@@ -776,6 +778,10 @@ func (w *window) footer() {
 			// system default. Forward it so the owner's real setting is cleared.
 			w.setLanguage("", true)
 			w.setTheme("", true)
+			w.cancelThemePreview()
+			if p := w.themeEditor.current; p != nil && w.ctrl.opts.EditTheme != nil {
+				w.sendThemeEdit(core.ThemeCommand{Operation: "resetSelection"}, p)
+			}
 			w.setTreeNameLimit(defaultTreeNameLimit)
 			w.setTreeNameDurationMS(defaultTreeNameDurationMS)
 			w.setTabRows("", true)

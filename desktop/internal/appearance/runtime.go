@@ -1,0 +1,301 @@
+package appearance
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/configfile"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/vivaui/viva/app"
+)
+
+// Edit belongs to a single settings action. Before identifies the exact
+// selections and override file that the user saw. Done runs on the owner.
+type Edit struct {
+	Command core.ThemeCommand
+	Before  *Publication
+	Done    func(bool)
+}
+
+// Publication is shared by the workbenches subscribed to a preference
+// directory. A broken document keeps the last render resources for its slot.
+// Diagnostics always describe the attempted reload, including on cold start.
+type Publication struct {
+	PreviewMode      string
+	files            map[string]configfile.Revision
+	plugins          []core.ThemePlugin
+	syntaxOverrides  map[string]string
+	readErrors       map[string]string
+	Directory        string
+	Saved            core.ThemeConfig
+	Revision         uint64
+	Catalog          core.ThemeCatalog
+	Light, Dark      *Snapshot
+	OverrideRevision configfile.Revision
+	Failure          error
+}
+
+// Matches checks the original identities even after an atomic replacement
+// with the same bytes. A preview may remain visible during an outside edit,
+// but saving must not silently use a different document.
+func (p *Publication) Matches(s *Sources) bool {
+	if !maps.Equal(p.syntaxOverrides, s.Input.SyntaxOverrides) || p.Saved != s.Input.Config || !p.OverrideRevision.Equal(s.Overrides.Revision()) ||
+		len(p.files) != len(s.files) || !reflect.DeepEqual(p.plugins, s.Input.Plugins) {
+		return false
+	}
+	for path, revision := range p.files {
+		file, ok := s.files[path]
+		if !ok || !revision.Equal(file.Revision()) {
+			return false
+		}
+	}
+	return true
+}
+
+func (p *Publication) Look(dark bool) *Snapshot {
+	if p == nil {
+		return nil
+	}
+	if dark {
+		return p.Dark
+	}
+	return p.Light
+}
+
+func compile(p *Publication, previous *Publication) error {
+	for _, slot := range []*core.ThemeSlot{&p.Catalog.Light, &p.Catalog.Dark} {
+		old := previous.Look(slot.Dark)
+		var next *Snapshot
+		switch {
+		case old != nil && !slot.Valid && old.Slot.Valid && old.Slot.Requested == slot.Requested &&
+			reflect.DeepEqual(p.plugins, previous.plugins):
+			next = old
+		case old != nil && reflect.DeepEqual(old.Slot, *slot):
+			next = old
+		default:
+			var err error
+			next, err = Compile(*slot)
+			if err != nil {
+				return err
+			}
+		}
+		if slot.Dark {
+			p.Dark = next
+		} else {
+			p.Light = next
+		}
+	}
+	return nil
+}
+
+// Runtime owns one non-recursive directory watch and one serial worker.
+// The parent preference watch reports creation/replacement of themes/ and
+// overrides. Coalesced callbacks only signal, never read files or touch UI.
+type Runtime struct {
+	dir         string
+	notify      func()
+	latest      atomic.Pointer[Publication]
+	wake        chan struct{}
+	done        chan struct{}
+	cancel      context.CancelFunc
+	generation  atomic.Uint64
+	reattach    atomic.Bool
+	refresh     atomic.Bool
+	mu          sync.Mutex
+	plugins     []core.ThemePlugin
+	preview     *core.ThemeConfig
+	previewMode string
+}
+
+func Start(dir string, notify func()) *Runtime {
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &Runtime{dir: dir, notify: notify, cancel: cancel, wake: make(chan struct{}, 1), done: make(chan struct{})}
+	go r.run(ctx)
+	r.Reload(true)
+	return r
+}
+
+func (r *Runtime) Close() {
+	if r != nil {
+		r.cancel()
+	}
+}
+func (r *Runtime) Done() <-chan struct{} { return r.done }
+func (r *Runtime) Load() *Publication {
+	if r == nil {
+		return nil
+	}
+	return r.latest.Load()
+}
+
+func (r *Runtime) Reload(reattach bool) {
+	if r == nil {
+		return
+	}
+	if reattach {
+		r.reattach.Store(true)
+	}
+	r.refresh.Store(true)
+	r.signal()
+}
+
+func (r *Runtime) signal() {
+	r.generation.Add(1)
+	select {
+	case r.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (r *Runtime) SetPlugins(plugins []core.ThemePlugin) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.plugins = plugins
+	r.mu.Unlock()
+	r.Reload(false)
+}
+
+func (r *Runtime) Plugins() []core.ThemePlugin {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.plugins
+}
+
+func (r *Runtime) Preview(config *core.ThemeConfig, mode string) {
+	r.mu.Lock()
+	r.preview = config
+	r.previewMode = mode
+	r.mu.Unlock()
+	r.Reload(false)
+}
+
+// Changes to editor swap files should not reopen every theme document.
+// Core still owns the portable basename and ID grammar for all candidates.
+func themeFileChanged(names []string) bool {
+	for _, name := range names {
+		if strings.HasSuffix(name, ".json") && !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "~") {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Runtime) run(ctx context.Context) {
+	defer close(r.done)
+	var watch *app.DirectoryWatch
+	defer func() {
+		if watch != nil {
+			watch.Close()
+		}
+	}()
+	var timer *time.Timer
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
+	var fire <-chan time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-r.wake:
+			if timer == nil {
+				timer = time.NewTimer(40 * time.Millisecond)
+			} else {
+				timer.Reset(40 * time.Millisecond)
+			}
+			fire = timer.C
+		case <-fire:
+			fire = nil
+			generation := r.generation.Load()
+			reattach := r.reattach.Swap(false)
+			reread := r.refresh.Swap(false)
+			if watch != nil {
+				changes := watch.Changes(nil)
+				reattach = reattach || changes.Resync
+				if !reread && !reattach && !themeFileChanged(changes.Names) {
+					continue
+				}
+				if reattach {
+					watch.Close()
+					watch = nil
+				}
+			}
+			task, cancel := context.WithTimeout(ctx, 5*time.Second)
+			var watchErr error
+			if reattach || watch == nil {
+				path := filepath.Join(r.dir, "themes")
+				info, err := os.Lstat(path)
+				switch {
+				case err == nil && info.IsDir():
+					watch, watchErr = app.WatchDirectory(path, r.signal)
+				case errors.Is(err, os.ErrNotExist):
+					// log-exempt: 预期的缺失：尚未创建 themes 目录，父目录的监听会通知首次创建。
+				case err != nil:
+					watchErr = err
+				default:
+					watchErr = configfile.ErrTarget
+				}
+			}
+			r.mu.Lock()
+			plugins, preview, previewMode := r.plugins, r.preview, r.previewMode
+			r.mu.Unlock()
+			sources, err := Read(task, r.dir, plugins, NativeANSI(), false)
+			last := r.Load()
+			next := Publication{Directory: filepath.Join(r.dir, "themes"), PreviewMode: previewMode, plugins: plugins}
+			if err == nil {
+				next.Saved = sources.Input.Config
+				next.syntaxOverrides = sources.Input.SyntaxOverrides
+				next.readErrors = sources.Input.ReadErrors
+				next.files = make(map[string]configfile.Revision, len(sources.files))
+				for key, doc := range sources.files {
+					next.files[key] = doc.Revision()
+				}
+				sameSources := last != nil && last.Matches(sources)
+				if preview != nil {
+					sources.Input.Config = *preview
+				}
+				next.OverrideRevision = sources.Overrides.Revision()
+				if sameSources && last.PreviewMode == next.PreviewMode && last.Failure == nil && watchErr == nil && last.Catalog.Mode == sources.Input.Mode &&
+					last.Catalog.Config == sources.Input.Config && maps.Equal(last.readErrors, sources.Input.ReadErrors) {
+					cancel()
+					continue
+				}
+				next.Catalog, err = core.NewClient().ResolveTheme(task, sources.Input)
+				if err == nil {
+					err = compile(&next, last)
+				}
+			}
+			cancel()
+			if ctx.Err() != nil {
+				return
+			}
+			if generation != r.generation.Load() {
+				// A later signal may refer only to a transient file. The
+				// superseded generation still needs a full read.
+				r.refresh.Store(true)
+				continue
+			}
+			if err != nil {
+				if last != nil && reflect.DeepEqual(last.plugins, plugins) {
+					next = *last
+				}
+			}
+			next.Failure = errors.Join(err, watchErr)
+			next.Revision = generation
+			r.latest.Store(&next)
+			r.notify()
+		}
+	}
+}

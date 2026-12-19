@@ -99,6 +99,8 @@ type Look struct {
 	// Native is the system terminal's ANSI colors, nil for none: an entry it sets replaces the
 	// built-in one when it stands out enough from Solid (see nativeContrast).
 	Native *[16]NativeColor
+	// Resolved is immutable, including explicit theme and allowed native entries.
+	Resolved *[16][3]uint8
 }
 
 // NativeColor is one ANSI color of the system terminal's profile; Set is false where the

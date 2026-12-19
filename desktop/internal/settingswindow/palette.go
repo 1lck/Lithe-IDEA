@@ -1,6 +1,7 @@
 package settingswindow
 
 import (
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/uistyle"
 	"github.com/vivaui/viva/gfx"
@@ -34,6 +35,32 @@ type palette struct {
 	warning, success gfx.Color
 	// white is the glyph on a colored tile and the text on the primary button.
 	white gfx.Color
+}
+
+// themedPalette maps the immutable Core result only on a publication change.
+func themedPalette(p palette, s *appearance.Snapshot) palette {
+	if s == nil {
+		return p
+	}
+	p.window = s.Color("settings.window", p.window)
+	p.sidebar = s.Color("settings.sidebar", p.sidebar)
+	p.titleBar = s.Color("settings.titleBar", p.titleBar)
+	p.card = s.Color("settings.card", p.card)
+	p.line = s.Color("settings.line", p.line)
+	p.border = s.Color("settings.border", p.border)
+	p.hover = s.Color("settings.hover", p.hover)
+	p.highlight = s.Color("settings.highlight", p.highlight)
+	p.selection = s.Color("settings.selection", p.selection)
+	p.selectionIdle = s.Color("settings.selectionIdle", p.selectionIdle)
+	p.text = s.Color("settings.text", p.text)
+	p.muted = s.Color("settings.muted", p.muted)
+	p.subtle = s.Color("settings.subtle", p.subtle)
+	p.accent = s.Color("settings.accent", p.accent)
+	p.danger = s.Color("settings.danger", p.danger)
+	p.warning = s.Color("settings.warning", p.warning)
+	p.success = s.Color("settings.success", p.success)
+	p.white = s.Color("settings.white", p.white)
+	return p
 }
 
 func lightPalette() palette {
@@ -117,4 +144,43 @@ var tiles = [pageCount]tile{
 	pageTools:          {color: gfx.RGB24(0x6e7681), icon: icons.Settings},
 	pageAI:             {color: gfx.RGB24(0x8957e5), icon: icons.Sparkles},
 	pageAbout:          {color: gfx.RGB24(0x1b7c83), icon: icons.Info},
+}
+
+// Buttons, footers and tool pages historically used a second set of
+// settings colors. Preserve those exact defaults until their bases change.
+func themedControls(p buildPalette, s *appearance.Snapshot) buildPalette {
+	if s == nil {
+		return p
+	}
+	p.surface = s.Color("settings.controls.surface", p.surface)
+	p.side = s.Color("settings.controls.side", p.side)
+	p.sel = s.Color("settings.controls.sel", p.sel)
+	p.hover = s.Color("settings.controls.hover", p.hover)
+	p.text = s.Color("settings.controls.text", p.text)
+	p.sub = s.Color("settings.controls.sub", p.sub)
+	p.faint = s.Color("settings.controls.faint", p.faint)
+	p.line = s.Color("settings.controls.line", p.line)
+	p.accent = s.Color("settings.controls.accent", p.accent)
+	p.ok = s.Color("settings.controls.ok", p.ok)
+	p.warn = s.Color("settings.controls.warn", p.warn)
+	p.err = s.Color("settings.controls.err", p.err)
+	p.white = s.Color("settings.controls.white", p.white)
+	p.pill = s.Color("settings.controls.pill", p.pill)
+	p.chip = s.Color("settings.controls.chip", p.chip)
+	p.switchOff = s.Color("settings.controls.switchOff", p.switchOff)
+	p.tagGreen = s.Color("settings.controls.tagGreen", p.tagGreen)
+	p.tagWarn = s.Color("settings.controls.tagWarn", p.tagWarn)
+	p.tagErr = s.Color("settings.controls.tagErr", p.tagErr)
+	p.press = s.Color("settings.controls.press", p.press)
+	p.boxes[boxWarn].border = s.Color("settings.controls.boxWarn.border", p.boxes[boxWarn].border)
+	p.boxes[boxWarn].background = s.Color("settings.controls.boxWarn.background", p.boxes[boxWarn].background)
+	p.boxes[boxWarn].text = s.Color("settings.controls.boxWarn.text", p.boxes[boxWarn].text)
+	p.boxes[boxErr].border = s.Color("settings.controls.boxErr.border", p.boxes[boxErr].border)
+	p.boxes[boxErr].background = s.Color("settings.controls.boxErr.background", p.boxes[boxErr].background)
+	p.boxes[boxErr].text = s.Color("settings.controls.boxErr.text", p.boxes[boxErr].text)
+	p.boxes[boxNext].border = s.Color("settings.controls.boxNext.border", p.boxes[boxNext].border)
+	p.boxes[boxNext].background = s.Color("settings.controls.boxNext.background", p.boxes[boxNext].background)
+	p.boxes[boxNext].text = s.Color("settings.controls.boxNext.text", p.boxes[boxNext].text)
+	p.boxes[boxInfo] = boxColors{border: p.line, background: p.pill, text: p.sub}
+	return p
 }

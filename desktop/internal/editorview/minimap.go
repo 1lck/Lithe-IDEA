@@ -332,7 +332,7 @@ func (v *View) markRows(first, last, cols int) {
 			l := v.ref(line)
 			rows := v.minimapRows(l)
 			hints := v.lineInlayHints(line)
-			v.mm.tokens = v.hl.Line(v.mm.tokens[:0], line)
+			v.mm.tokens = v.hl.LineForTheme(v.mm.tokens[:0], line, v.theme)
 			for k := sub; k < len(rows) && row <= last; k++ {
 				end := l.size
 				if k+1 < len(rows) {
@@ -375,7 +375,7 @@ func (v *View) markRows(first, last, cols int) {
 			continue
 		}
 		hints := v.lineInlayHints(dr.line)
-		v.mm.tokens = v.hl.Line(v.mm.tokens[:0], dr.line)
+		v.mm.tokens = v.hl.LineForTheme(v.mm.tokens[:0], dr.line, v.theme)
 		for k := dr.sub; k < len(rows) && row <= last; k++ {
 			end := l.size
 			if k+1 < len(rows) {
