@@ -81,8 +81,12 @@ func (a *App) reviewPreferences(d *githubAgentReviewDraft, repo *core.GitHubRepo
 		return
 	}
 	key := reviewPreferenceName(repo)
+	loadingNotice := i18n.Shared(a.language(), "desktop.github.agentReview.restoring")
+	if save {
+		loadingNotice = i18n.Shared(a.language(), "desktop.github.agentReview.saving")
+	}
 	d.preferencesBusy = true
-	d.notice = i18n.Shared(a.language(), "desktop.github.loading")
+	d.notice = loadingNotice
 	ioHook := a.reviewPrefsIO
 	a.background(nil, githubReadTimeout, func(ctx context.Context) func(*App) {
 		v := before
@@ -121,15 +125,18 @@ func (a *App) reviewPreferences(d *githubAgentReviewDraft, repo *core.GitHubRepo
 		}
 		return func(a *App) {
 			d.preferencesBusy = false
-			d.notice = i18n.Shared(a.language(), "desktop.github.agentReview.preferenceError")
+			if !save && (d.session != session || d.preferences(c) != before) {
+				if d.notice == loadingNotice {
+					d.notice = ""
+				}
+				return
+			}
 			if err != nil || token != a.githubToken() {
+				d.notice = i18n.Shared(a.language(), "desktop.github.agentReview.preferenceError")
 				return
 			}
 			if save {
 				d.notice = i18n.Shared(a.language(), "desktop.github.agentReview.saved")
-				return
-			}
-			if d.session != session || d.preferences(c) != before {
 				return
 			}
 			d.restore(v)

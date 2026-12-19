@@ -1756,16 +1756,17 @@ func TestGitHubCreatePullRequestGeneratingGuardsAndDisabledControls(t *testing.T
 
 	lang := h.app.language()
 	baseLabel := i18n.Shared(lang, "desktop.github.create.base")
+	draftLabel := i18n.Shared(lang, "desktop.github.draftChoice")
 	createLabel := i18n.Shared(lang, "desktop.github.createPullRequest")
 	generateLabel := i18n.Shared(lang, "desktop.github.generateDescription")
 
-	for _, label := range []string{baseLabel, createLabel, generateLabel} {
+	for _, label := range []string{baseLabel, draftLabel, createLabel, generateLabel} {
 		if hit := h.pageHit(label); hit.Disabled {
 			t.Fatalf("%q disabled while idle, want enabled", label)
 		}
 	}
 
-	// Phase 1: cr.generating == true disables base branch selection and Create PR button,
+	// Phase 1: cr.generating == true disables base branch selection, draft checkbox, and Create PR button,
 	// and blocks direct submitCreatePullRequest / re-entrant generatePullRequestDescription calls.
 	genGate := newBlockingGate(t)
 	state.aiKernel.gate.Store(genGate)
@@ -1774,6 +1775,15 @@ func TestGitHubCreatePullRequestGeneratingGuardsAndDisabledControls(t *testing.T
 	pumpBusyFrame(t, h)
 	if !cr.generating {
 		t.Fatal("create PR form did not enter generating state")
+	}
+
+	if hit := h.pageHit(draftLabel); !hit.Disabled {
+		t.Fatalf("%q hit disabled = false while generating, want true", draftLabel)
+	}
+	h.sendClick(center(h.pageHit(draftLabel).Bounds))
+	pumpBusyFrame(t, h)
+	if cr.draft {
+		t.Fatal("clicking disabled draft checkbox toggled cr.draft while generating")
 	}
 
 	if hit := h.pageHit(createLabel); !hit.Disabled {
@@ -1829,7 +1839,7 @@ func TestGitHubCreatePullRequestGeneratingGuardsAndDisabledControls(t *testing.T
 	if cr.generating {
 		t.Fatal("create PR form remained generating after generation finished")
 	}
-	for _, label := range []string{baseLabel, createLabel} {
+	for _, label := range []string{baseLabel, draftLabel, createLabel} {
 		if hit := h.pageHit(label); hit.Disabled {
 			t.Fatalf("%q remained disabled after generation finished", label)
 		}

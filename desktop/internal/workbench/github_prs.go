@@ -288,7 +288,7 @@ func (pr *pullRequestState) resetList() {
 func (a *App) refreshPullRequests(p *project) {
 	a.refreshGitHubInbox(p)
 	pr := &a.pullRequests
-	if !pr.open || pr.owner != p || pr.restoring {
+	if !pr.open || pr.owner != p || pr.restoring || a.prCreate.open {
 		return
 	}
 	for _, tab := range p.pullRequestTabs.list {
@@ -427,11 +427,11 @@ func pullRequestListIDs(items []githubapi.PullRequest, previous map[string]int, 
 // selectPullRequest opens or focuses an editor tab; the sidebar stays available
 // for creating another PR or opening more reviews.
 func (a *App) selectPullRequest(p *project, number uint64) {
-	a.performed("github.pullRequest.select", surfaceButton)
 	pr := &a.pullRequests
 	if pr.repo == nil || number == 0 {
 		return
 	}
+	a.performed("github.pullRequest.select", surfaceButton)
 	a.openPullRequestTab(p, pr.root, *pr.repo, number)
 }
 
@@ -579,7 +579,7 @@ func (pr *pullRequestTab) pullRequestMergeReady() bool {
 }
 
 func (a *App) setPullRequestMergeMethod(pr *pullRequestTab, method string) {
-	if pr.mergePending {
+	if pr.mergePending || pr.busy {
 		return
 	}
 	pr.mergeMethod = method

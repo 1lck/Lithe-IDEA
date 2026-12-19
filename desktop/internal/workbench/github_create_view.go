@@ -47,7 +47,10 @@ func (a *App) drawCreatePullRequestForm(p *project) {
 					}
 					if ui.Select(&base, choices, func(value string) string { return value }).
 						Label(i18n.Shared(lang, "desktop.github.create.base")).Disabled(len(cr.branches) == 0 || cr.busy || cr.generating).Shrink(1).MinWidth(0).Changed() {
-						ui.After(func() { a.setCreatePullRequestBase(base) })
+						if a.project == p && len(cr.branches) > 0 && !cr.busy && !cr.generating {
+							a.setCreatePullRequestBase(base)
+							ui.Canvas().RequestFrame()
+						}
 					}
 				})
 				ui.TextField(&cr.title, i18n.Shared(lang, "desktop.github.prTitle"), i18n.Shared(lang, "desktop.github.prTitle")).FillWidth().Disabled(cr.busy || cr.generating)
@@ -65,7 +68,7 @@ func (a *App) drawCreatePullRequestForm(p *project) {
 					ui.Part("body")
 					a.drawPullRequestMarkdownDraft(&cr.body, &cr.bodyMarkdown, i18n.Shared(lang, "desktop.github.prBody"), 180, cr.busy || cr.generating)
 				})
-				ui.Checkbox(&cr.draft, i18n.Shared(lang, "desktop.github.draftChoice")).Disabled(cr.busy)
+				ui.Checkbox(&cr.draft, i18n.Shared(lang, "desktop.github.draftChoice")).Disabled(cr.busy || cr.generating)
 			})
 		})
 		ui.Divider()
