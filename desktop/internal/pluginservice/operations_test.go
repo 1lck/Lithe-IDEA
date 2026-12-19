@@ -27,13 +27,7 @@ func languageServerEntry(t *testing.T) pluginmanager.Entry {
 	image := []byte("binary")
 	if runtime.GOOS == "windows" {
 		// The Windows adapter checks for a native image even when the process is fake.
-		current, err := os.Executable()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if image, err = os.ReadFile(current); err != nil {
-			t.Fatal(err)
-		}
+		image = runtimeFixtureBinary(t)
 	}
 	if err := os.WriteFile(program, image, 0o755); err != nil {
 		t.Fatal(err)

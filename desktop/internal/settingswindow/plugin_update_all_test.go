@@ -80,18 +80,8 @@ func (f *updateAllFixture) window() *window {
 
 func (f *updateAllFixture) getFeedback(t *testing.T, d *windowDriver, id string) PluginInstallFeedback {
 	t.Helper()
-	var got string
-	var ok bool
-	d.until(id+" to start", func() bool {
-		select {
-		case got = <-f.started:
-			ok = true
-			return true
-		default:
-			return false
-		}
-	})
-	if !ok || got != id {
+	got := waitSettingsValue(t, d, id+" to start", f.started)
+	if got != id {
 		t.Fatalf("started plugin %q, want %q", got, id)
 	}
 	f.mu.Lock()

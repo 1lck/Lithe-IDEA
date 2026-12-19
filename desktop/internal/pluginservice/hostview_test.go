@@ -253,14 +253,7 @@ func installViewHostPlugin(t *testing.T, pluginRoot, id, version string, manifes
 	if err := os.WriteFile(filepath.Join(dir, pluginpkg.ManifestFile), manifest, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(exe)
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := runtimeFixtureBinary(t)
 	if err := os.WriteFile(filepath.Join(dir, "bin", "backend"), data, 0o700); err != nil {
 		t.Fatal(err)
 	}
