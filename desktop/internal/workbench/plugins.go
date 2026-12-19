@@ -490,6 +490,9 @@ func (a *App) reloadPluginLanguages() {
 			if a.pluginReloadGeneration.Load() != generation {
 				return
 			}
+			if sub := a.settingsSubscription; sub != nil {
+				sub.editorPreferences.themes.SetPlugins(snapshot.Themes())
+			}
 			a.applyHiddenDirectories(hidden)
 			a.applyAgentCatalog(agentCatalog)
 			if p := a.project; p != nil && !p.everywhereSymbols.discovering {

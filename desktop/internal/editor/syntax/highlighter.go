@@ -420,6 +420,12 @@ func (h *Highlighter) PrepareRanges(visible, prefetch []LineRange) {
 // Line appends cached lexical tokens with semantic tokens laid over them. A miss queues
 // background work and returns a plain token; drawing never waits for a matcher.
 func (h *Highlighter) Line(dst []Token, line int) []Token {
+	return h.LineForTheme(dst, line, nil)
+}
+
+// LineForTheme preserves the origin of same-named tokens when separate
+// semantic colors are present. Theme changes do not invalidate tokenization.
+func (h *Highlighter) LineForTheme(dst []Token, line int, theme *Theme) []Token {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if line < 0 || line >= h.text.LineCount() {
@@ -434,7 +440,11 @@ func (h *Highlighter) Line(dst []Token, line int) []Token {
 			h.kickLocked()
 		}
 	}
-	return h.overlayLocked(dst, line, lexical)
+	var marker Name
+	if theme != nil && theme.semantic != nil {
+		marker = semanticName
+	}
+	return h.overlayLocked(dst, line, lexical, marker)
 }
 
 // plainLine is the tokens of a line without syntax: one token with no name.
@@ -442,7 +452,7 @@ var plainLine = [2]uint32{0, 0}
 
 // overlayLocked appends lexical, start and Name pairs, to dst with the semantic tokens of line
 // laid over them, merging neighbors of the same name.
-func (h *Highlighter) overlayLocked(dst []Token, line int, lexical []uint32) []Token {
+func (h *Highlighter) overlayLocked(dst []Token, line int, lexical []uint32, marker Name) []Token {
 	si, se := h.semantic.lineRange(line)
 	if si == se {
 		for k := 0; k < len(lexical); k += 2 {
@@ -483,7 +493,7 @@ func (h *Highlighter) overlayLocked(dst []Token, line int, lexical []uint32) []T
 			if si < se {
 				_, semStart, semEnd, semName := h.semantic.token(si)
 				if semStart <= at {
-					emit(at, semName)
+					emit(at, semName|marker)
 					at = min(end, semEnd)
 					continue
 				}

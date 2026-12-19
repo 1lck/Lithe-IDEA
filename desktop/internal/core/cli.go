@@ -4,9 +4,10 @@ import "context"
 
 // CLILaunch is Core's interpretation of one bounded CLI invocation.
 type CLILaunch struct {
-	Action string `json:"action"`
-	Path   string `json:"path"`
-	Detach bool   `json:"detach"`
+	Action string        `json:"action"`
+	Theme  *ThemeCommand `json:"theme,omitempty"`
+	Path   string        `json:"path"`
+	Detach bool          `json:"detach"`
 	// NewWindow marks a process Lithe started itself to show another window.
 	NewWindow bool `json:"newWindow"`
 	// HandOff asks this process to give the launch to the copy already running.

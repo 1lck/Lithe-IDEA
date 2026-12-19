@@ -451,9 +451,10 @@ type settings struct {
 	EditorPreferences core.EditorStoredPreferences `json:"editorPreferences,omitzero"`
 	KeymapSchemes     core.KeymapSchemes           `json:"keymapSchemes,omitzero"`
 	// Language is a stored i18n code; empty follows the system.
-	Language         string      `json:"language,omitempty"`
-	Theme            themeChoice `json:"theme,omitempty"`
-	MarketplaceWidth float32     `json:"marketplaceWidth,omitempty"`
+	Language         string           `json:"language,omitempty"`
+	Theme            themeChoice      `json:"theme,omitempty"`
+	ThemeConfig      core.ThemeConfig `json:"themeConfig,omitzero"`
+	MarketplaceWidth float32          `json:"marketplaceWidth,omitempty"`
 	// WindowWidth, WindowHeight and WindowMaximized are the size and maximized state the user
 	// last gave the workbench window, which the next one opens at; zero width or height opens
 	// at the default size.
@@ -916,6 +917,7 @@ type App struct {
 	// text is the catalog of the current language; theme and colors are the look
 	// of the frame being painted.
 	text   *i18n.Messages
+	themes themeState
 	theme  gfx.Theme
 	colors palette
 
@@ -1356,9 +1358,10 @@ func New(options Options) *App {
 					return core.LogEnvironment{AppVersion: version, OsVersion: runtime.GOOS, Architecture: runtime.GOARCH}
 				},
 			},
-			Text:     a.shared.text.Load,
-			Dark:     a.shared.dark.Load,
-			Shortcut: logsShortcut,
+			Text:       a.shared.text.Load,
+			Dark:       a.shared.dark.Load,
+			Appearance: a.themeSnapshot,
+			Shortcut:   logsShortcut,
 		})
 	}
 	if options.first == nil && a.sessions != nil && a.sessions.workspaceNumberErr != nil {
@@ -1694,6 +1697,9 @@ func (a *App) systemAppearanceChanged() {
 		}
 		a.applyLook(themeSystem)
 		a.shared.dark.Store(a.colors.Dark)
+		if a.settingsWindow != nil {
+			a.settingsWindow.Invalidate()
+		}
 		if a.logs != nil {
 			a.logs.Invalidate()
 		}
@@ -1934,6 +1940,7 @@ func (a *App) setTheme(choice themeChoice) {
 		return
 	}
 	a.settings.Theme = choice
+	a.themes.pendingMode = true
 	app.SetNativeAppearance(nativeAppearance(choice))
 	a.applyLook(choice)
 	a.shared.dark.Store(a.colors.Dark)

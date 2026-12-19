@@ -3,7 +3,6 @@ package workbench
 import (
 	"context"
 	"errors"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"maps"
 	"os"
 	"runtime"
@@ -11,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/cli"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -22,6 +22,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
@@ -198,8 +199,10 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 			}
 			return i18n.English
 		},
-		Text: a.shared.text.Load,
-		Dark: a.shared.dark.Load,
+		Text:      a.shared.text.Load,
+		Dark:      a.shared.dark.Load,
+		Themes:    a.themes.published.Load,
+		EditTheme: func(edit appearance.Edit) { a.post(func(a *App) { a.editTheme(edit, "") }) },
 		// The look "follow the system" resolves to is the system's own, which Dark cannot
 		// tell once the user has picked a look: then it reports that pick.
 		SystemDark:     func() bool { return app.SystemAppearance() == app.AppearanceDark },

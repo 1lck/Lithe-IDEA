@@ -362,10 +362,16 @@ func (a *App) markdownCodeRuns(found map[hoverCodeKey][]syntax.Token, fallback, 
 // drawn in the popup's text color.
 func (a *App) hoverPalette() *hoverPalette {
 	palette := &a.semantics.hoverColors
-	if palette.ready && palette.dark == a.colors.Dark {
+	var theme *syntax.Theme
+	if snapshot := a.themes.rendered; snapshot != nil {
+		theme = snapshot.Syntax
+	}
+	if palette.ready && palette.dark == a.colors.Dark && (theme == nil || theme == palette.theme) {
 		return palette
 	}
-	theme := syntax.BuildTheme(syntax.ThemeOptions{Dark: a.colors.Dark, Scheme: syntax.SchemeLithe}, syntax.DefaultPalette())
+	if theme == nil {
+		theme = syntax.BuildTheme(syntax.ThemeOptions{Dark: a.colors.Dark, Scheme: syntax.SchemeLithe}, syntax.DefaultPalette())
+	}
 	*palette = hoverPalette{
 		ready: true, dark: a.colors.Dark, theme: theme, plain: theme.Default().Foreground,
 		classes: map[syntax.Color]components.MarkdownCodeClass{}, version: palette.version + 1,

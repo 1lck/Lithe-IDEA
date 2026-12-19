@@ -156,7 +156,7 @@ func (v *View) paintSticky(canvas *gfx.Canvas, look Look, firstRow, lastRow int)
 		canvas.Clip(gfx.Rect{X: v.textLeft - textPad, Y: y, Width: v.textRight - v.textLeft + textPad, Height: v.lineH})
 		l := v.ref(header)
 		part := v.part(l, wrapRow{}, l.size, visibleFrom, visibleTo)
-		v.tokens = v.hl.Line(v.tokens[:0], header)
+		v.tokens = v.hl.LineForTheme(v.tokens[:0], header, v.theme)
 		v.decor.colorLine, v.decor.colorBase = v.lineColors(l.start, l.start+l.size), l.start
 		v.paintRow(canvas, part.text, part.base, part.row, visibleFrom, visibleTo, 0, y)
 		v.decor.colorLine, v.decor.colorBase = oldColors, oldBase

@@ -71,7 +71,10 @@ fi
 # - Patch exchange: native export/import writes the user's selected patch file
 #   through documentio, without creating state or resources in the installed package.
 # Fail closed if a listed test is missing or stops running through the copy.
+# - Desktop themes: explicit create, override and delete publish only in
+#   native preferences. No packaged theme or signed plugin resource is mutable.
 installed_package_workflows=(
+    desktop/internal/appearance/theme_test.go:TestThemeWritesLeaveInstalledPackageUnchanged
     desktop/internal/workbench/remote_devcontainer_form_test.go:TestRemoteDevcontainerConfigurationLeavesInstalledPackageUnchanged
     desktop/internal/remoteserver/remoteserver_test.go:TestResolveLeavesTheInstalledPackageUnchanged
     desktop/internal/remoteplaceholder/remoteplaceholder_test.go:TestEnsureLeavesTheInstalledPackageUnchanged

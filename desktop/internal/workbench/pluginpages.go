@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
@@ -43,7 +44,8 @@ type pluginPage struct {
 	// shown is set by each paint that declares the window.
 	shown bool
 	// colors is the palette the page was last given.
-	colors palette
+	colors      palette
+	publication *appearance.Snapshot
 }
 
 func (page *pluginPage) close() {
@@ -66,9 +68,10 @@ func (a *App) pluginWebBody(it item, p *project) {
 		a.pluginPageMessage(i18n.SharedFormat(a.language(), "desktop.pluginWeb.unavailable", map[string]string{"reason": page.failure}))
 		return
 	}
-	if page.colors != a.colors {
+	if page.colors != a.colors || page.publication != a.themes.rendered {
+		page.publication = a.themes.rendered
 		page.colors = a.colors
-		page.page.SetTheme(a.pluginPageTheme())
+		page.page.SetTheme(a.pageAppearance(page.tool.PluginID))
 	}
 	ui.Slot().Fill().NativeView(page.view.ID())
 }
@@ -88,7 +91,7 @@ func (a *App) pluginPage(it item, p *project) *pluginPage {
 	if a.sessions == nil || !a.sessions.webReady {
 		return nil
 	}
-	page := &pluginPage{tool: *it.tool, project: p, colors: a.colors}
+	page := &pluginPage{tool: *it.tool, project: p, colors: a.colors, publication: a.themes.rendered}
 	if a.pluginPages == nil {
 		a.pluginPages = make(map[string]*pluginPage)
 	}
@@ -114,7 +117,7 @@ func (a *App) openPluginPage(page *pluginPage) error {
 		Package: page.tool.Package,
 		Open: core.PluginWebOpen{
 			Manifest: page.tool.Manifest, WindowID: page.tool.ID, Platform: buildPlatform(),
-			Locale: pluginPageLocale(a.language()), Theme: a.pluginPageTheme(),
+			Locale: pluginPageLocale(a.language()), Theme: a.pageAppearance(page.tool.PluginID),
 		},
 		Post: func(fn func()) { a.post(func(*App) { fn() }) },
 		Log: func(stage string, err error) {
@@ -215,6 +218,17 @@ func (a *App) pluginPageTheme() core.PluginWebTheme {
 		"--lithe-code-font-family":     `ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace`,
 		"--lithe-code-font-size":       "13px",
 	}}
+}
+
+// pageAppearance limits contributed CSS variables to their declaring page.
+func (a *App) pageAppearance(owner string) core.PluginWebTheme {
+	theme := a.pluginPageTheme()
+	if snapshot := a.themes.rendered; snapshot != nil {
+		for name, value := range snapshot.Slot.Variables[owner] {
+			theme.Variables[name] = value
+		}
+	}
+	return theme
 }
 
 // cssColor writes a color as CSS rgba().

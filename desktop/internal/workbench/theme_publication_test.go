@@ -1,0 +1,221 @@
+package workbench
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/cli"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/configfile"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/vivaui/viva/app/singleinstance"
+	"github.com/vivaui/viva/gfx"
+)
+
+// A tab with an old in-memory settings snapshot may save an unrelated
+// preference after another client has selected a theme, including its mode.
+func TestThemeSelectionSurvivesUnrelatedWindowsAndModeChanges(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.settle()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	external := store.At(h.store.Dir())
+	next := settings{Theme: themeDark, ThemeConfig: core.ThemeConfig{LightTheme: "mist", DarkTheme: "midnight"}}
+	if err := external.Save(settingsFile, next); err != nil {
+		t.Fatal(err)
+	}
+	h.app.settings.HideProjectColors = true
+	if err := h.app.queueSettingsSave().wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var actual settings
+	if _, err := external.Load(settingsFile, &actual); err != nil {
+		t.Fatal(err)
+	}
+	if actual.Theme != themeDark || actual.ThemeConfig != next.ThemeConfig || !actual.HideProjectColors {
+		t.Fatalf("lost preference on unrelated save: %s %+v", actual.Theme, actual.ThemeConfig)
+	}
+	h.await("published external dark theme", func() bool {
+		s := h.app.themes.rendered
+		return s != nil && s.Slot.ID == "midnight" && h.app.colors.Editor == gfx.RGB24(0x101725)
+	})
+	h.app.setTheme(themeLight)
+	h.await("light theme from the same publication", func() bool { return h.app.themes.rendered != nil && h.app.themes.rendered.Slot.ID == "mist" })
+	if err := h.app.queueSettingsSave().wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := external.Load(settingsFile, &actual); err != nil {
+		t.Fatal(err)
+	}
+	if actual.Theme != themeLight || actual.ThemeConfig != next.ThemeConfig {
+		t.Fatal("appearance mode overwrote slot preferences")
+	}
+}
+
+func TestThemeDefaultPreservesWorkbenchAndSameModeRecolorsAllConsumers(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	client := core.NewClient()
+	catalog, err := client.ResolveTheme(ctx, core.ThemeInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, slot := range []core.ThemeSlot{catalog.Light, catalog.Dark} {
+		snapshot, err := appearance.Compile(slot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before, p := look(themeChoice(map[bool]string{true: "dark", false: "light"}[slot.Dark]))
+		after, actual := applyThemeSnapshot(before, p, snapshot)
+		if !reflect.DeepEqual(before, after) || actual != p {
+			t.Fatalf("default workbench changed, dark=%v", slot.Dark)
+		}
+	}
+	h := newHarness(t, &testKernel{Client: client})
+	h.app.setTheme(themeDark)
+	h.await("dark palette", func() bool { return h.app.themes.rendered != nil && h.app.colors.Dark })
+	before := h.app.editorLook()
+	previousHover := h.app.hoverPalette().theme
+	const initial = `{"syntax.keyword":"#aaff33","terminal.ansi1":"#12dd33","terminal.cursor":"#ff11bb","ui.primary":"#6cf"}`
+	if err := h.store.WriteFile("theme.overrides.json", []byte(initial)); err != nil {
+		t.Fatal(err)
+	}
+	h.await("new keyword without a change of foreground", func() bool {
+		look := h.app.editorLook()
+		return look.Syntax != nil && look.Syntax.Match("keyword").Foreground == 0xaaff33
+	})
+	after := h.app.editorLook()
+	if before.Foreground != after.Foreground || before.Syntax == after.Syntax || before.Caret != after.Caret {
+		t.Fatalf("unexpected editor theme propagation")
+	}
+	if h.app.hoverPalette().theme == previousHover || h.app.hoverPalette().theme.Match("keyword").Foreground != 0xaaff33 {
+		t.Fatal("stale hover colors")
+	}
+	if h.app.terminalLook().Cursor != gfx.RGB24(0xff11bb) || h.app.outputInk().ansi[1] != [3]uint8{0x12, 0xdd, 0x33} {
+		t.Fatal("stale terminal or console")
+	}
+	if h.app.pluginPageTheme().Variables["--lithe-accent"] != "rgba(102, 204, 255, 1)" {
+		t.Fatalf("stale page variables: %+v", h.app.pluginPageTheme().Variables)
+	}
+}
+
+func TestThemePreviewCancelAndConflictingOverride(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.app.setTheme(themeLight)
+	h.await("initial catalog", func() bool { p := h.app.themes.published.Load(); return p != nil && p.Catalog.Mode == "light" })
+	original := h.app.themes.published.Load()
+	h.app.editTheme(appearance.Edit{Command: core.ThemeCommand{Operation: "preview", Slot: "light", ID: "mist"}, Before: original}, "")
+	h.await("transient selection", func() bool { return h.app.themes.rendered != nil && h.app.themes.rendered.Slot.ID == "mist" })
+	h.app.editTheme(appearance.Edit{Command: core.ThemeCommand{Operation: "cancel"}}, "")
+	h.await("previous selection", func() bool { return h.app.themes.rendered != nil && h.app.themes.rendered.Slot.ID == "default-light" })
+	// Previewing the inactive slot changes the rendering, not the saved mode.
+	h.app.editTheme(appearance.Edit{Command: core.ThemeCommand{Operation: "preview", Slot: "dark", ID: "midnight"}, Before: original}, "")
+	h.await("preview of the other slot", func() bool {
+		return h.app.colors.Dark && h.app.themes.rendered != nil && h.app.themes.rendered.Slot.ID == "midnight" && h.app.settings.Theme == themeLight
+	})
+	h.app.editTheme(appearance.Edit{Command: core.ThemeCommand{Operation: "cancel"}}, "")
+	h.await("return to the actual slot", func() bool { return !h.app.colors.Dark && h.app.themes.rendered.Slot.ID == "default-light" })
+	var saved settings
+	if _, err := h.store.Load(settingsFile, &saved); err != nil || saved.ThemeConfig != original.Saved {
+		t.Fatalf("preview leaked to disk: %+v, %v", saved.ThemeConfig, err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	if err := h.store.WriteFile("theme.overrides.json", []byte(`{"ui.text":"#123"}`)); err != nil {
+		t.Fatal(err)
+	}
+	_, err := commitTheme(ctx, h.store.Dir(), nil, false, appearance.Edit{Before: original, Command: core.ThemeCommand{Operation: "override", Key: "ui.primary", Value: "#fff"}})
+	if !errors.Is(err, configfile.ErrConflict) {
+		t.Fatalf("lost external edit: %v", err)
+	}
+}
+
+func TestThemeCLIWaitsForCommittedSelection(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.await("theme listener ready", func() bool { return h.app.themes.published.Load() != nil })
+	id := cli.InstanceID(h.store.Dir(), "theme-integration")
+	claim, primary, err := singleinstance.SingleInstance(id, nil, func(l singleinstance.Launch) {
+		h.app.post(func(a *App) { a.receiveLaunch(l.Args) })
+	})
+	if err != nil || !primary {
+		t.Fatalf("claim: %t %v", primary, err)
+	}
+	defer claim.Close()
+	type receipt struct {
+		response core.ThemeEdit
+		err      error
+	}
+	for _, name := range []string{"midnight", "custom:missing"} {
+		result := make(chan receipt, 1)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		t.Cleanup(cancel)
+		go func() {
+			response, err := cli.SetTheme(ctx, id, core.ThemeCommand{Operation: "set", Slot: "dark", ID: name})
+			result <- receipt{response, err}
+			h.app.invalidator.Invalidate()
+		}()
+		var got receipt
+		h.await("receipt from the owning workbench", func() bool {
+			select {
+			case got = <-result:
+				return true
+			default:
+				return false
+			}
+		})
+		cancel()
+		if got.err != nil || got.response.OK != (name == "midnight") {
+			t.Fatalf("%s: %+v %v", name, got.response, got.err)
+		}
+		var saved settings
+		if _, err := store.At(h.store.Dir()).Load(settingsFile, &saved); err != nil || saved.ThemeConfig.DarkTheme != "midnight" {
+			t.Fatalf("acknowledged before save: %+v %v", saved.ThemeConfig, err)
+		}
+	}
+}
+
+func TestThemeEditorPreferenceSavePreservesOtherSettingsAndResetRevealsOverride(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	dir := t.TempDir()
+	disk := store.At(dir)
+	base := settings{Theme: themeDark, ThemeConfig: core.ThemeConfig{DarkTheme: "midnight"}, Language: "zh-Hans"}
+	base.EditorPreferences.SyntaxColors = map[string]string{"keyword": "#ffaaaa"}
+	if err := disk.Save(settingsFile, base); err != nil {
+		t.Fatal(err)
+	}
+	const overrides = `{"syntax.keyword":"#456"}`
+	if err := disk.WriteFile("theme.overrides.json", []byte(overrides)); err != nil {
+		t.Fatal(err)
+	}
+	for _, operation := range []string{"override", "reset"} {
+		result, err := commitTheme(ctx, dir, nil, true, appearance.Edit{Command: core.ThemeCommand{Operation: operation, ID: "midnight", Key: "syntax.keyword", Value: "#123"}})
+		if err != nil || !result.OK {
+			t.Fatalf("%s: %v %v", operation, err, result.Diagnostics)
+		}
+		var now settings
+		if _, err := disk.Load(settingsFile, &now); err != nil {
+			t.Fatal(err)
+		}
+		if now.ThemeConfig != base.ThemeConfig || now.Language != base.Language || now.Theme != base.Theme {
+			t.Fatal("syntax edit changed unrelated settings")
+		}
+		if operation == "override" {
+			if got := now.EditorPreferences.SyntaxColors["keyword"]; got != "#112233" {
+				t.Errorf("preference = %q", got)
+			}
+		} else if len(now.EditorPreferences.SyntaxColors) != 0 || result.Theme.Colors["syntax.keyword"] != "#445566" {
+			t.Fatal("reset did not restore the effective override")
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "theme.overrides.json"))
+	if err != nil || string(data) != overrides {
+		t.Fatalf("changed lower-priority source: %s %v", data, err)
+	}
+}

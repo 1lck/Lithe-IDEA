@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 )
@@ -49,6 +50,10 @@ func (a *App) subscribeSettings() {
 			break
 		}
 	}
+	if startWatch {
+		state := sub.editorPreferences
+		state.themes = appearance.Start(a.store.Dir(), state.invalidate)
+	}
 	a.settingsSubscription = sub
 	a.settingsPublication = sub.editorPreferences
 	settingsWindows.live[a] = sub
@@ -77,6 +82,7 @@ func (a *App) unsubscribeSettings() {
 			watch := sub.editorPreferences.watch
 			sub.editorPreferences.Unlock()
 			watch.close()
+			sub.editorPreferences.themes.Close()
 		}
 	}
 }
@@ -140,6 +146,7 @@ func (a *App) drainSettings() {
 	}
 	a.drainEditorPreferencesWatch()
 	a.drainEditorPreferences()
+	a.drainThemes(sub.editorPreferences)
 	a.drainRecentChange(sub)
 	// Capture this frame's bounded batch; concurrent publishers request another wake.
 	count := len(sub.notices)

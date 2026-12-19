@@ -64,6 +64,7 @@ func (a *App) drainEditorPreferencesWatch() {
 	initial := !state.watchReady
 	state.watchReady = !changes.Resync
 	if changes.Resync {
+		state.themes.Reload(true)
 		// Resync can mean the watched directory was replaced or the stream
 		// ended. Register a fresh stream before its initial full reload.
 		old := state.watch
@@ -72,6 +73,10 @@ func (a *App) drainEditorPreferencesWatch() {
 		old.close()
 		a.startEditorPreferencesWatch(state)
 		return
+	}
+	newDirectory := slices.Contains(changes.Names, "themes")
+	if initial || newDirectory || slices.Contains(changes.Names, settingsFile) || slices.Contains(changes.Names, "theme.overrides.json") {
+		state.themes.Reload(initial || newDirectory)
 	}
 	recentChanged := initial || slices.Contains(changes.Names, recentFile) || slices.Contains(changes.Names, legacyRecentFile)
 	readSettings := initial || ready || state.readAgain || slices.Contains(changes.Names, settingsFile)

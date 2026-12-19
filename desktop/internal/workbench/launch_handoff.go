@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/cli"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
@@ -131,6 +132,10 @@ func (a *App) closeLaunches() {
 // receiveLaunch applies one handed launch. Any process of this user can send arguments, so
 // Core reads them again and the path is observed here once more, before anything opens.
 func (a *App) receiveLaunch(args []string) {
+	if cmd, nonce, ok := cli.ThemeSelection(args); ok {
+		a.editTheme(appearance.Edit{Command: cmd}, nonce)
+		return
+	}
 	a.performed("app.launch.handOff", surfaceLaunch)
 	a.applyLaunch(args, false)
 }

@@ -42,6 +42,11 @@ func main() {
 		fail(err)
 	}
 	switch launch.Action {
+	case "theme":
+		if launch.Theme == nil {
+			os.Exit(1)
+		}
+		os.Exit(runTheme(client, *launch.Theme))
 	case "help":
 		fmt.Println(i18n.Shared(i18n.Detect([]string{os.Getenv("LC_ALL"), os.Getenv("LC_MESSAGES"), os.Getenv("LANG")}), "desktop.cli.usage"))
 		return
