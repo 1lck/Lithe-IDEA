@@ -57,7 +57,7 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(server.wait_closed)
         self.addCleanup(server.close)
         self.proc = await asyncio.create_subprocess_exec(
-            executable, env={'HOME': str(root), 'PATH': str(root)},
+            executable, env={'HOME': str(root), 'PATH': str(root)}, cwd=str(root),
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
         self.addAsyncCleanup(self.stop)
         offer = {'versions': [0]}
@@ -315,22 +315,142 @@ class Backend(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(msg['error']['code'], -32602, case)
         self.assertEqual(self.calls(), [])
 
-    async def test_files_and_inbox(self):
+    async def test_files_and_pulls_state(self):
         self.can(['pulls/7/files', 'HTTP/2 200 OK\r\n\r\n[{"filename":"src/a.zig",'
                   '"status":"modified","additions":2,"deletions":1,"patch":"@@"}]', 0],
-                 ['involves%3A%40me', 'HTTP/2 200 OK\r\n\r\n{"incomplete_results":false,"items":['
-                  '{"number":5,"title":"t","state":"open","user":{"login":"lee"},'
-                  '"repository_url":"https://api.github.com/repos/other/tool","pull_request":{}}]}', 0])
+                 ['pulls?state=closed', 'HTTP/2 200 OK\r\n\r\n[{"number":8,"title":"Merged",'
+                  '"state":"closed","merged_at":"2026-12-18T00:00:00Z","draft":false,'
+                  '"user":{"login":"lee"},"head":{"ref":"feat"},"base":{"ref":"main"}}]', 0])
         files = (await self.call('list', kind='files', repo='demo/repo', number=7))['result']
         self.assertEqual(files['items'], [{'number': 1, 'title': 'src/a.zig', 'state': 'modified',
                          'url': 'https://github.com/demo/repo/pull/7/files', 'author': '+2 −1',
-                         'repo': '', 'pull': False}])
-        inbox = (await self.call('list', 3, kind='inbox'))['result']
-        item = inbox['items'][0]
-        self.assertEqual((item['repo'], item['pull'], item['url']),
-                         ('other/tool', True, 'https://github.com/other/tool/pull/5'))
-        # Inbox needs no workspace: it never asked the host for one.
-        self.assertNotIn('repo%3A', self.calls()[1]['args'][-1])
+                         'repo': '', 'pull': False, 'headRef': '', 'baseRef': '', 'updatedAt': '',
+                         'labels': [], 'assignees': [], 'reviewers': [], 'reviewStatus': '',
+                         'draft': False, 'partial': False}])
+        pulls = (await self.call('list', 3, kind='pulls', repo='demo/repo', state='closed'))['result']
+        item = pulls['items'][0]
+        self.assertEqual((item['state'], item['headRef'], item['baseRef']), ('merged', 'feat', 'main'))
+        self.assertIn('state=closed', self.calls()[1]['args'][-1])
+
+    async def test_issue_comments_paging(self):
+        self.can(['issues/4/comments?per_page=30&page=2', 'HTTP/2 200 OK\r\n\r\n[' +
+                  '{"user":{"login":"dev"},"body":"second page","created_at":"2026-12-18T03:00:00Z"}]', 0],
+                 ['issues/4/comments?per_page=30&page=1', 'HTTP/2 200 OK\r\n' +
+                  'Link: <https://api.github.com/repos/demo/repo/issues/4/comments?per_page=30&page=2>; rel="next"\r\n\r\n[' +
+                  '{"user":{"login":"lee"},"body":"first page","created_at":"2026-12-18T02:00:00Z"}]', 0],
+                 ['repos/demo/repo/issues/4', 'HTTP/2 200 OK\r\n\r\n{"number":4,"title":"Broken tab",' +
+                  '"state":"open","body":"desc","user":{"login":"lee"},"html_url":"https://github.com/demo/repo/issues/4"}', 0])
+        first = (await self.call('detail', repo='demo/repo', kind='issues', number=4))['result']
+        self.assertEqual(([c['body'] for c in first['comments']], first['moreComments']), (['first page'], True))
+        self.assertIn('page=1', self.calls()[-1]['args'][-1])
+        second = (await self.call('detail', 3, repo='demo/repo', kind='issues', number=4, page=2))['result']
+        self.assertEqual(([c['body'] for c in second['comments']], second['moreComments']), (['second page'], False))
+        # Loading page > 1 only fetches the next comment page without re-fetching detail.
+        self.assertEqual(len(self.calls()), 3)
+        self.assertIn('page=2', self.calls()[-1]['args'][-1])
+
+    async def test_review_threads_grouped_under_detail(self):
+        self.can(['pulls/7/comments', 'HTTP/2 200 OK\r\n\r\n[' +
+                  '{"id":11,"path":"src/a.zig","line":12,"body":"nit","created_at":"2026-12-18T00:00:00Z","user":{"login":"maya"}},' +
+                  '{"id":12,"path":"src/a.zig","original_line":12,"body":"fixed","created_at":"2026-12-18T01:00:00Z","user":{"login":"dev"},"in_reply_to_id":11}]', 0],
+                 ['issues/7/comments', 'HTTP/2 200 OK\r\n\r\n[{"user":{"login":"lee"},"body":"looks good","created_at":"2026-12-18T02:00:00Z"}]', 0],
+                 ['repos/demo/repo/pulls/7', 'HTTP/2 200 OK\r\n\r\n{"number":7,"title":"Review the parser","state":"open",' +
+                  '"body":"body","labels":[{"name":"parser"}],"user":{"login":"kim"},"head":{"label":"kim:parser"},"base":{"ref":"main"},"html_url":"https://github.com/demo/repo/pull/7"}', 0])
+        detail = (await self.call('detail', repo='demo/repo', kind='pulls', number=7))['result']
+        self.assertEqual(detail['labels'], ['parser'])
+        self.assertEqual(detail['comments'][0]['body'], 'looks good')
+        self.assertEqual(detail['threadsFailed'], False)
+        self.assertEqual(detail['threads'][0], {'id': 11, 'path': 'src/a.zig', 'line': 12, 'author': 'maya',
+                         'body': 'nit', 'created': '2026-12-18T00:00:00Z', 'replyTo': 0})
+        self.assertEqual((detail['threads'][1]['line'], detail['threads'][1]['replyTo']), (12, 11))
+        urls = [c['args'][-1] for c in self.calls()]
+        self.assertTrue(any('pulls/7/comments?per_page=100' in u for u in urls), urls)
+
+    async def test_thread_failure_keeps_conversation(self):
+        self.can(['pulls/7/comments', 'HTTP/2 500 Internal Server Error\r\n\r\n{}', 1],
+                 ['issues/7/comments', 'HTTP/2 200 OK\r\n\r\n[{"user":{"login":"lee"},"body":"kept","created_at":"2026-12-18T02:00:00Z"}]', 0],
+                 ['repos/demo/repo/pulls/7', 'HTTP/2 200 OK\r\n\r\n{"number":7,"title":"Review","state":"open",' +
+                  '"body":"","user":{"login":"kim"},"head":{"label":"kim:parser"},"base":{"ref":"main"},"html_url":"https://github.com/demo/repo/pull/7"}', 0])
+        detail = (await self.call('detail', repo='demo/repo', kind='pulls', number=7))['result']
+        self.assertEqual(detail['comments'][0]['body'], 'kept')
+        self.assertEqual((detail['threads'], detail['threadsFailed']), ([], True))
+
+    async def test_repository_inbox_review_status(self):
+        def pr(number, title, updated, **extra):
+            node = {'number': number, 'title': title, 'url': f'https://github.com/demo/repo/pull/{number}',
+                    'updatedAt': updated, 'isDraft': False, 'headRefOid': 'a' * 40, 'headRefName': 'feat',
+                    'baseRefName': 'main', 'author': {'login': 'maya'},
+                    'assignees': {'pageInfo': {'hasNextPage': False}, 'nodes': []},
+                    'labels': {'pageInfo': {'hasNextPage': False}, 'nodes': []},
+                    'reviewRequests': {'pageInfo': {'hasNextPage': False}, 'nodes': []},
+                    'reviews': {'pageInfo': {'hasPreviousPage': False}, 'nodes': []}}
+            node.update(extra)
+            return node
+        review = lambda state, sha: {'author': {'login': 'dev'}, 'state': state,
+                                     'submittedAt': '2026-12-18T00:00:00Z', 'commit': {'oid': sha}}
+        graph = {'data': {'viewer': {'login': 'dev'}, 'repository': {
+            'pullRequests': {'pageInfo': {'hasNextPage': False}, 'nodes': [
+                pr(1, 'Needs my review', '2026-12-19T10:00:00Z',
+                   labels={'pageInfo': {'hasNextPage': False}, 'nodes': [{'name': 'bug'}]},
+                   reviewRequests={'pageInfo': {'hasNextPage': False},
+                                   'nodes': [{'requestedReviewer': {'login': 'dev'}}]}),
+                pr(2, 'Reviewed then updated', '2026-12-19T09:00:00Z',
+                   headRefOid='c' * 40, reviews={'pageInfo': {'hasPreviousPage': False},
+                                                 'nodes': [review('APPROVED', 'b' * 40)]}),
+                pr(3, 'Draft', '2026-12-19T08:00:00Z', isDraft=True),
+                pr(5, 'Waiting for author', '2026-12-19T07:00:00Z', headRefOid='d' * 40,
+                   reviews={'pageInfo': {'hasPreviousPage': False},
+                            'nodes': [review('CHANGES_REQUESTED', 'd' * 40)]}),
+                pr(6, 'Re-review', '2026-12-19T06:00:00Z', headRefOid='d' * 40,
+                   reviewRequests={'pageInfo': {'hasNextPage': False},
+                                   'nodes': [{'requestedReviewer': {'login': 'dev'}}]},
+                   reviews={'pageInfo': {'hasPreviousPage': False},
+                            'nodes': [review('COMMENTED', 'd' * 40)]}),
+            ]},
+            'issues': {'pageInfo': {'hasNextPage': False}, 'nodes': [
+                {'number': 4, 'title': 'Broken tab', 'url': 'https://github.com/demo/repo/issues/4',
+                 'updatedAt': '2026-12-19T11:00:00Z', 'author': {'login': 'lee'},
+                 'assignees': {'pageInfo': {'hasNextPage': False}, 'nodes': [{'login': 'dev'}]},
+                 'labels': {'pageInfo': {'hasNextPage': False}, 'nodes': [{'name': 'bug'}]}},
+            ]},
+        }}}
+        self.can(['api graphql', json.dumps(graph), 0])
+        result = (await self.call('list', kind='inbox', repo='demo/repo'))['result']
+        items = result['items']
+        self.assertEqual([i['number'] for i in items], [4, 1, 2, 3, 5, 6])
+        by = {i['number']: i for i in items}
+        self.assertEqual(result['viewer'], 'dev')
+        self.assertEqual((by[1]['pull'], by[1]['reviewStatus'], by[1]['reviewers'], by[1]['labels'],
+                          by[1]['headRef'], by[1]['baseRef'], by[1]['repo']),
+                         (True, 'reviewRequested', ['dev'], ['bug'], 'feat', 'main', 'demo/repo'))
+        self.assertEqual(by[2]['reviewStatus'], 'updatedSinceReview')
+        self.assertEqual(by[3]['reviewStatus'], 'draft')
+        self.assertEqual(by[5]['reviewStatus'], 'waitingForAuthor')
+        self.assertEqual(by[6]['reviewStatus'], 'reReviewRequested')
+        self.assertEqual((by[4]['pull'], by[4]['reviewStatus'], by[4]['assignees']),
+                         (False, '', ['dev']))
+        args = self.calls()[0]['args']
+        self.assertEqual(args[:5], ['api', 'graphql', '--hostname', 'github.com', '-f'])
+        self.assertTrue(args[5].startswith('query='))
+        self.assertEqual(args[6:], ['-f', 'owner=demo', '-f', 'name=repo'])
+
+    async def test_repositories_persist(self):
+        msg = await self.call('repos', action='get')
+        self.assertEqual(msg['result'], {'registered': [], 'selected': ''})
+        msg = await self.call('repos', action='add', repos=['demo/repo', 'other/tool', 'DEMO/REPO'])
+        self.assertEqual(msg['result'], {'registered': ['demo/repo', 'other/tool'],
+                                         'selected': 'demo/repo'})
+        msg = await self.call('repos', action='select', repo='other/tool')
+        self.assertEqual(msg['result']['selected'], 'other/tool')
+        msg = await self.call('repos', action='remove', repo='demo/repo')
+        self.assertEqual(msg['result'], {'registered': ['other/tool'], 'selected': 'other/tool'})
+        msg = await self.call('repos', action='select', repo='')
+        self.assertEqual(msg['result']['selected'], '')
+        msg = await self.call('repos', action='get')
+        self.assertEqual(msg['result'], {'registered': ['other/tool'], 'selected': ''})
+        self.assertTrue((self.root / 'github-repositories.json').exists())
+        msg = await self.call('repos', action='add', repos=['bad repo'])
+        self.assertEqual(msg['error']['code'], -32602)
 
     async def test_checkout_requires_matching_workspace(self):
         self.can(['repo view', '{"nameWithOwner":"other/repo","url":"https://github.com/other/repo"}', 0],
@@ -349,6 +469,125 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.reply(2))['error']['data']['code'], 'github.workspace')
         self.assertEqual([c['args'][0] for c in self.calls()], ['repo'])
         self.assertEqual(self.calls()[0]['cwd'], str(self.root))
+
+    async def test_checks_combines_legacy_statuses_and_details_url(self):
+        self.can(['repos/demo/repo/pulls/7', 'HTTP/2 200 OK\r\n\r\n{"number":7,"head":{"sha":"' + 'a' * 40 + '"}}', 0],
+                 ['check-runs?filter=latest', 'HTTP/2 200 OK\r\n\r\n{"check_runs":[{"id":101,"name":"CI","status":"completed","conclusion":"success","details_url":"https://ci.example.com/run/1","app":{"name":"Actions"}}]}', 0],
+                 ['commits/' + 'a' * 40 + '/status', 'HTTP/2 200 OK\r\n\r\n{"statuses":[{"id":202,"context":"legacy/lint","state":"failure","target_url":"https://lint.example.com/2","description":"Lint failed"}]}', 0])
+        res = (await self.call('list', kind='checks', repo='demo/repo', number=7))['result']
+        self.assertEqual(len(res['items']), 2)
+        self.assertEqual((res['items'][0]['title'], res['items'][0]['url']), ('CI', 'https://ci.example.com/run/1'))
+        self.assertEqual((res['items'][1]['title'], res['items'][1]['state'], res['items'][1]['url']),
+                         ('legacy/lint', 'failure', 'https://lint.example.com/2'))
+
+    async def test_host_open_url_open_file_and_notify(self):
+        context = {'contextID': 'demo', 'generation': 1}
+        self.send('lithe/function/invoke', 2, functionID='github.openUrl', operationID='u1',
+                  params={'url': 'https://github.com/demo/repo/pull/7'}, context=context)
+        req = await self.reply(1)
+        self.assertEqual(req['method'], 'lithe/host/browser/openExternal')
+        self.assertEqual(req['params']['url'], 'https://github.com/demo/repo/pull/7')
+        self.write({'jsonrpc': '2.0', 'id': 1, 'result': {'opened': True}})
+        self.assertEqual((await self.reply(2))['result'], {'ok': True})
+
+        self.send('lithe/function/invoke', 3, functionID='github.openFile', operationID='f1',
+                  params={'path': 'src/a.zig', 'line': 12}, context=context)
+        ctx_req = await self.reply(2)
+        self.assertEqual(ctx_req['method'], 'lithe/host/workspace/getContext')
+        self.write({'jsonrpc': '2.0', 'id': 2, 'result': {**context, 'folders': [{'rootID': 'root-1', 'path': str(self.root)}]}})
+        open_req = await self.reply(3)
+        self.assertEqual(open_req['method'], 'lithe/host/editor/open')
+        self.assertEqual(open_req['params']['resource'], {'rootID': 'root-1', 'path': 'src/a.zig'})
+        self.assertEqual(open_req['params']['range']['start']['line'], 12)
+        self.write({'jsonrpc': '2.0', 'id': 3, 'result': {'opened': True}})
+        self.assertEqual((await self.reply(3))['result'], {'ok': True})
+
+        self.send('lithe/function/invoke', 4, functionID='github.notify', operationID='n1',
+                  params={'level': 'info', 'text': 'Merged.'}, context=context)
+        toast_req = await self.reply(4)
+        self.assertEqual(toast_req['method'], 'lithe/host/window/showInformation')
+        self.assertEqual(toast_req['params']['text'], 'Merged.')
+        self.write({'jsonrpc': '2.0', 'id': 4, 'result': {'selectedIndex': None}})
+        self.assertEqual((await self.reply(4))['result'], {'ok': True})
+
+    async def test_show_diff_reconstructs_original_and_modified(self):
+        context = {'contextID': 'demo', 'generation': 1}
+        patch = '@@ -1,2 +1,3 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n+const c = 4;'
+        self.send('lithe/function/invoke', 2, functionID='github.showDiff', operationID='d1',
+                  params={'title': 'src/parse.zig', 'patch': patch,
+                          'originalTitle': 'PR #5 (base)', 'modifiedTitle': 'PR #5 (head)'},
+                  context=context)
+        req = await self.reply(1)
+        self.assertEqual(req['method'], 'lithe/host/editor/showDiff')
+        self.assertEqual(req['params']['title'], 'src/parse.zig')
+        self.assertEqual(req['params']['originalTitle'], 'PR #5 (base)')
+        self.assertEqual(req['params']['modifiedTitle'], 'PR #5 (head)')
+        self.assertEqual(req['params']['original'], 'const a = 1;\nconst b = 2;\n')
+        self.assertEqual(req['params']['modified'], 'const a = 1;\nconst b = 3;\nconst c = 4;\n')
+        self.write({'jsonrpc': '2.0', 'id': 1, 'result': {'opened': True}})
+        self.assertEqual((await self.reply(2))['result'], {'ok': True})
+
+    async def test_git_fallback_for_detect_and_checkout(self):
+        git_bin = self.root / 'git'
+        git_bin.write_text(FAKE_GH)
+        git_bin.chmod(0o700)
+        self.can(
+            ['repo view', '', 1],
+            ['remote get-url origin', 'git@github.com:demo/repo.git\n', 0],
+            ['pr checkout 7', '', 1],
+            ['fetch origin refs/pull/7/head', '', 0],
+            ['checkout -B pr-7 FETCH_HEAD', '', 0],
+        )
+        context = {'contextID': 'demo', 'generation': 1}
+        self.send('lithe/function/invoke', 2, functionID='github.act', operationID='co1',
+                  params={'repo': 'demo/repo', 'action': 'checkout', 'number': 7}, context=context)
+        method = 'lithe/host/workspace/getContext'
+        self.assertEqual((await self.reply(1))['method'], 'lithe/host/getCapabilities')
+        self.write({'jsonrpc': '2.0', 'id': 1, 'result': {'services': {'workspace': {'methods': [method]}}}})
+        self.assertEqual((await self.reply(2))['method'], method)
+        self.write({'jsonrpc': '2.0', 'id': 2, 'result': {**context, 'authority': {'kind': 'local'},
+                    'folders': [{'path': str(self.root)}]}})
+        res = (await self.reply(2))['result']
+        self.assertEqual(res, {'ok': True, 'number': 7, 'url': '', 'message': ''})
+        called = [c['args'][:2] for c in self.calls()]
+        self.assertEqual(called, [
+            ['repo', 'view'],
+            ['remote', 'get-url'],
+            ['pr', 'checkout'],
+            ['fetch', 'origin'],
+            ['checkout', '-B'],
+        ])
+
+    async def test_branch_detection_and_publish(self):
+        git_bin = self.root / 'git'
+        git_bin.write_text(FAKE_GH)
+        git_bin.chmod(0o700)
+        self.can(
+            ['rev-parse --abbrev-ref HEAD', 'feat/new-ui\n', 0],
+            ['rev-parse --abbrev-ref --symbolic-full-name @{u}', '', 128],
+            ['symbolic-ref --short refs/remotes/origin/HEAD', 'origin/main\n', 0],
+            ['push -u origin feat/new-ui', '', 0],
+        )
+        context = {'contextID': 'demo', 'generation': 1}
+        method = 'lithe/host/workspace/getContext'
+        self.send('lithe/function/invoke', 2, functionID='github.branch', operationID='br1',
+                  params={}, context=context)
+        self.assertEqual((await self.reply(1))['method'], 'lithe/host/getCapabilities')
+        self.write({'jsonrpc': '2.0', 'id': 1, 'result': {'services': {'workspace': {'methods': [method]}}}})
+        self.assertEqual((await self.reply(2))['method'], method)
+        self.write({'jsonrpc': '2.0', 'id': 2, 'result': {**context, 'authority': {'kind': 'local'},
+                    'folders': [{'path': str(self.root)}]}})
+        self.assertEqual((await self.reply(2))['result'], {'branch': 'feat/new-ui', 'published': False, 'base': 'main'})
+
+        self.send('lithe/function/invoke', 3, functionID='github.act', operationID='pub1',
+                  params={'action': 'publish', 'head': 'feat/new-ui'}, context=context)
+        self.assertEqual((await self.reply(3))['method'], 'lithe/host/getCapabilities')
+        self.write({'jsonrpc': '2.0', 'id': 3, 'result': {'services': {'workspace': {'methods': [method]}}}})
+        self.assertEqual((await self.reply(4))['method'], method)
+        self.write({'jsonrpc': '2.0', 'id': 4, 'result': {**context, 'authority': {'kind': 'local'},
+                    'folders': [{'path': str(self.root)}]}})
+        self.assertEqual((await self.reply(3))['result'], {'ok': True, 'number': 0, 'url': '', 'message': ''})
+        self.assertEqual(self.calls()[-1]['args'], ['push', '-u', 'origin', 'feat/new-ui'])
 
     async def test_disconnect(self):
         pid, _, _ = await self.invoke()

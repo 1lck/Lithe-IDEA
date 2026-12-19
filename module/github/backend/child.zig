@@ -5,12 +5,19 @@ const Str = []const u8;
 const Allocator = std.mem.Allocator;
 const max_bytes = 2 * 1024 * 1024;
 
+pub const Program = enum { gh, git };
+pub const Command = struct {
+    program: Program = .gh,
+    args: []const Str,
+};
+
 // Use an absolute executable, never a relative PATH entry or a shell fallback.
-fn executable(a: Allocator) ![:0]const u8 {
+fn executable(a: Allocator, program: Program) ![:0]const u8 {
     var dirs = std.mem.tokenizeScalar(u8, sys.getenv("PATH") orelse return error.Missing, ':');
+    const name = @tagName(program);
     while (dirs.next()) |dir| {
         if (dir[0] != '/') continue;
-        const path = try std.fmt.allocPrintSentinel(a, "{s}/gh", .{dir}, 0);
+        const path = try std.fmt.allocPrintSentinel(a, "{s}/{s}", .{ dir, name }, 0);
         if (sys.executable(path)) return path;
     }
     return error.Missing;
@@ -27,10 +34,10 @@ fn environment(a: Allocator) ![:null]?[*:0]u8 {
         "GIT_TERMINAL_PROMPT=0",
         "NO_COLOR=1",
     };
-    const inherited = [_][:0]const u8{ "HOME", "GH_CONFIG_DIR", "XDG_CONFIG_HOME" };
+    const inherited = [_][:0]const u8{ "HOME", "GH_CONFIG_DIR", "XDG_CONFIG_HOME", "SSH_AUTH_SOCK" };
     const env = try a.allocSentinel(?[*:0]u8, fixed.len + inherited.len, null);
     var n: usize = 0;
-    // gh alone owns its session. Don't enumerate the parent's environment.
+    // gh and git own their sessions. Don't enumerate the parent's environment.
     for (inherited) |key| {
         const value = sys.getenv(key) orelse continue;
         if (!std.fs.path.isAbsolute(value)) continue;
@@ -50,16 +57,17 @@ fn check(rc: c_int) !void {
 }
 
 pub const Child = struct {
+    program: Program,
     pid: sys.pid_t,
     fd: sys.fd_t,
     buf: []u8,
     used: usize = 0,
 
-    pub fn start(a: Allocator, args: []const Str, cwd: ?Str) !Child {
-        const path = try executable(a);
-        const argv = try a.allocSentinel(?[*:0]const u8, args.len + 1, null);
+    pub fn start(a: Allocator, cmd: Command, cwd: ?Str) !Child {
+        const path = try executable(a, cmd.program);
+        const argv = try a.allocSentinel(?[*:0]const u8, cmd.args.len + 1, null);
         argv[0] = path.ptr;
-        for (args, 1..) |arg, i| argv[i] = (try a.dupeSentinel(u8, arg, 0)).ptr;
+        for (cmd.args, 1..) |arg, i| argv[i] = (try a.dupeSentinel(u8, arg, 0)).ptr;
         const env = try environment(a);
         const buf = try a.alloc(u8, max_bytes + 1);
         const pipe = try sys.pipe();
@@ -80,7 +88,7 @@ pub const Child = struct {
         try check(c.posix_spawn_file_actions_addchdir_np(&actions, (try a.dupeSentinel(u8, cwd orelse "/", 0)).ptr));
         var pid: sys.pid_t = undefined;
         try check(c.posix_spawn(&pid, path.ptr, &actions, &attr, argv.ptr, env.ptr));
-        return .{ .pid = pid, .fd = pipe[0], .buf = buf };
+        return .{ .program = cmd.program, .pid = pid, .fd = pipe[0], .buf = buf };
     }
 
     pub const Output = struct { bytes: Str, failed: bool };
@@ -103,6 +111,9 @@ pub const Child = struct {
         if (res.pid == 0) return null;
         self.pid = 0;
         if (!res.exited) return error.Upstream;
+        if (self.program == .git) {
+            return .{ .bytes = self.buf[0..self.used], .failed = res.code != 0 };
+        }
         return switch (res.code) {
             0 => .{ .bytes = self.buf[0..self.used], .failed = false },
             1 => .{ .bytes = self.buf[0..self.used], .failed = true },
