@@ -5,7 +5,7 @@
   "capability": "查看拉取请求检查和评审，编写评论并提交评审",
   "owner": "GitHub",
   "verification": "打开拉取请求的检查及评审页面，滚动查看结果和讨论；编写评论或评审，切换编辑与预览确认草稿保留，明确提交后检查结果，取消或切换标签不得误发。",
-  "notes": "本地草稿预览不发送请求；尚不支持行内评审线程回复。",
+  "notes": "本地草稿预览不发送请求；尚不支持行内评审线程回复。评论/回复提交期间锁定输入框、Markdown 预览切换（含过渡帧防回写）、提交与刷新控件。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
@@ -16,7 +16,9 @@
       "desktop/internal/workbench/github_markdown_view.go",
       "desktop/internal/workbench/github_prs_test.go",
       "desktop/internal/workbench/disabled_inputs_test.go",
-      "desktop/internal/workbench/disabled_inputs_visual_test.go"
+      "desktop/internal/workbench/disabled_inputs_visual_test.go",
+      "desktop/internal/workbench/github_agent_review_disabled_inputs_test.go",
+      "desktop/internal/workbench/github_agent_review_disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -29,7 +31,9 @@
       "desktop/internal/workbench/github_markdown_view.go",
       "desktop/internal/workbench/github_prs_test.go",
       "desktop/internal/workbench/disabled_inputs_test.go",
-      "desktop/internal/workbench/disabled_inputs_visual_test.go"
+      "desktop/internal/workbench/disabled_inputs_visual_test.go",
+      "desktop/internal/workbench/github_agent_review_disabled_inputs_test.go",
+      "desktop/internal/workbench/github_agent_review_disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -42,7 +46,9 @@
       "desktop/internal/workbench/github_markdown_view.go",
       "desktop/internal/workbench/github_prs_test.go",
       "desktop/internal/workbench/disabled_inputs_test.go",
-      "desktop/internal/workbench/disabled_inputs_visual_test.go"
+      "desktop/internal/workbench/disabled_inputs_visual_test.go",
+      "desktop/internal/workbench/github_agent_review_disabled_inputs_test.go",
+      "desktop/internal/workbench/github_agent_review_disabled_inputs_visual_test.go"
     ]
   },
   "legacy": {

@@ -1114,10 +1114,12 @@ type App struct {
 	documentReader       func(string) ([]byte, error)
 	// compareClipboardText reads the clipboard for Compare with Clipboard; nil uses app.ClipboardText.
 	compareClipboardText func() (string, error)
-	chrome               *chromeState
-	drag                 dragState
-	title                titleState
-	layout               layoutState
+	// reviewPrefsIO replaces file reads and writes for GitHub agent review preferences in tests.
+	reviewPrefsIO func(ctx context.Context, dir, path string, save bool, data []byte) ([]byte, error)
+	chrome        *chromeState
+	drag          dragState
+	title         titleState
+	layout        layoutState
 	// One pointer can reveal at most one sidebar row in this window.
 	sidebarPreview sidebarPreviewState
 	// layoutMemory keeps the sizes, tabs and tree states the user arranged (layout_memory.go).

@@ -113,8 +113,11 @@ func (a *App) drawGitHubRepositoryToolbar(p *project) {
 			ui.After(func() { pr.repositoryForm = &githubRepositoryForm{} })
 		}
 		ui.Part("remove-repository")
-		if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.repository.remove"), icons.Minus, false, pr.repositories.followOrigin()); hit {
+		if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.repository.remove"), icons.Minus, false, !pr.open || pr.restoring || pr.repositories.followOrigin()); hit {
 			ui.After(func() {
+				if a.project != p || !a.pullRequests.open || a.pullRequests.restoring || a.prCreate.open || a.pullRequests.repositories.followOrigin() {
+					return
+				}
 				a.performed("github.repository.remove", surfaceButton)
 				a.changeGitHubRepository(p, selected, true)
 			})
@@ -122,8 +125,10 @@ func (a *App) drawGitHubRepositoryToolbar(p *project) {
 		filter := pr.filter
 		ui.Part("filter")
 		if ui.Select(&filter, pullRequestFilters, func(value string) string { return pullRequestFilterText(lang, value) }).
-			Label(i18n.Shared(lang, "desktop.github.filter.label")).Disabled(pr.repo == nil).Shrink(0).Changed() {
-			a.setPullRequestFilter(p, filter)
+			Label(i18n.Shared(lang, "desktop.github.filter.label")).Disabled(!pr.open || pr.restoring || pr.repo == nil).Shrink(0).Changed() {
+			if a.project == p && a.pullRequests.open && !a.pullRequests.restoring && a.pullRequests.repo != nil {
+				a.setPullRequestFilter(p, filter)
+			}
 		}
 	})
 	if form := pr.repositoryForm; form != nil && form.err != "" {
@@ -359,7 +364,11 @@ func (a *App) drawPullRequestActions(p *project, pr *pullRequestTab) {
 		}
 		ui.Part("refresh")
 		if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.refresh"), icons.RefreshCw, false, pr.mergePending || pr.busy || pr.replyPending); hit {
-			ui.After(func() { a.loadPullRequestDetail(p, pr) })
+			ui.After(func() {
+				if a.project == p && pr.open && !pr.mergePending && !pr.busy && !pr.replyPending {
+					a.loadPullRequestDetail(p, pr)
+				}
+			})
 		}
 		ui.Part("sidebar")
 		if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.toolWindow.title"), icons.Github, false, false); hit {
@@ -409,7 +418,7 @@ func (a *App) drawPullRequestOverview(p *project, pr *pullRequestTab) {
 			ui.Text(i18n.Shared(lang, "desktop.github.reply")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 			ui.Spacer()
 			ui.Part("mode")
-			a.pullRequestMarkdownToggle(&pr.replyMarkdown, pr.replyPending)
+			a.pullRequestMarkdownToggle(&pr.replyMarkdown, func() bool { return pr.replyPending })
 		})
 		ui.Part("body")
 		a.drawPullRequestMarkdownDraft(&pr.replyField, &pr.replyMarkdown, i18n.Shared(lang, "desktop.github.reply"), 96, pr.replyPending)
@@ -526,8 +535,12 @@ func (a *App) drawPullRequestMerge(p *project, pr *pullRequestTab) {
 					"number": strconv.FormatUint(confirm.number, 10), "method": pullRequestMergeMethodText(lang, confirm.method), "base": d.BaseRef,
 				}), 3).FontSize(a.theme.Metrics.FontSizeS).Weight(gfx.WeightMedium).Grow(1).MinWidth(0)
 				ui.Row().Shrink(0).Gap(8).Children(func() {
-					if ui.Button(i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked() {
-						ui.After(func() { pr.mergeConfirm = nil })
+					if ui.Button(i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Disabled(pr.mergePending).Clicked() {
+						ui.After(func() {
+							if !pr.mergePending {
+								pr.mergeConfirm = nil
+							}
+						})
 					}
 					if ui.Button(i18n.Shared(lang, "desktop.github.merge.confirm")).Primary().Disabled(!pr.pullRequestMergeReady()).Clicked() {
 						ui.After(func() { a.mergePullRequest(p, pr) })
@@ -585,7 +598,7 @@ func (a *App) drawPullRequestCheckout(p *project, pr *pullRequestTab) {
 		ui.Paragraph(i18n.Shared(lang, "desktop.github.branchExists"), 2).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 		return
 	}
-	if ui.Button(i18n.Shared(lang, "desktop.github.confirmCheckout")).Primary().Disabled(pr.busy).Clicked() {
+	if ui.Button(i18n.Shared(lang, "desktop.github.confirmCheckout")).Primary().Disabled(pr.busy || pr.mergePending).Clicked() {
 		ui.After(func() { a.checkoutPullRequest(p, pr) })
 	}
 }

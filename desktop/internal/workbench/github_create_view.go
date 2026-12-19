@@ -56,7 +56,7 @@ func (a *App) drawCreatePullRequestForm(p *project) {
 						ui.Text(i18n.Shared(lang, "desktop.github.prBody")).FontSize(size).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 						ui.Spacer()
 						ui.Part("mode")
-						a.pullRequestMarkdownToggle(&cr.bodyMarkdown, cr.busy || cr.generating)
+						a.pullRequestMarkdownToggle(&cr.bodyMarkdown, func() bool { return cr.busy || cr.generating })
 						ui.Part("generate")
 						if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.generateDescription"), icons.Sparkles, cr.generating, cr.generating || cr.busy || cr.blocked != ""); hit {
 							ui.After(func() { a.generatePullRequestDescription(p) })

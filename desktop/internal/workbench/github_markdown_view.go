@@ -257,13 +257,16 @@ type pullRequestMarkdownDraft struct {
 	preview *pullRequestMarkdown
 }
 
-func (a *App) pullRequestMarkdownToggle(draft *pullRequestMarkdownDraft, disabled bool) {
+func (a *App) pullRequestMarkdownToggle(draft *pullRequestMarkdownDraft, disabled func() bool) {
 	label, icon := i18n.Shared(a.language(), "desktop.github.markdown.edit"), icons.Pencil
 	if draft.editing {
 		label, icon = i18n.Shared(a.language(), "desktop.github.markdown.preview"), icons.Eye
 	}
-	if _, hit := a.toolIconButton(label, icon, draft.editing, disabled); hit {
+	if _, hit := a.toolIconButton(label, icon, draft.editing, disabled != nil && disabled()); hit {
 		ui.After(func() {
+			if disabled != nil && disabled() {
+				return
+			}
 			a.performed("github.markdown.mode", surfaceButton)
 			draft.editing = !draft.editing
 		})

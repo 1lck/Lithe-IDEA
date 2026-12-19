@@ -5,7 +5,7 @@
   "capability": "预览并确认检出拉取请求，拒绝过期预览和同名分支冲突",
   "owner": "GitHub",
   "verification": "打开拉取请求并选择检出，检查目标分支和冲突预览；取消不改仓库。确认后检查新分支，预览后改变仓库或创建同名分支应拒绝执行。",
-  "notes": "预览和写入由内核重新校验，依赖仓库访问权限和本机版本控制程序。",
+  "notes": "预览和写入由内核重新校验，依赖仓库访问权限和本机版本控制程序。PR 合并请求进行期间禁用检出预览与确认检出并拦截重入。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -14,7 +14,9 @@
       "desktop/internal/workbench/github_prs_view.go",
       "desktop/internal/core/github_checkout.go",
       "desktop/internal/core/github_checkout_test.go",
-      "desktop/internal/workbench/github_pr_checkout_test.go"
+      "desktop/internal/workbench/github_pr_checkout_test.go",
+      "desktop/internal/workbench/github_agent_review_disabled_inputs_test.go",
+      "desktop/internal/workbench/github_agent_review_disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -25,7 +27,9 @@
       "desktop/internal/workbench/github_prs_view.go",
       "desktop/internal/core/github_checkout.go",
       "desktop/internal/core/github_checkout_test.go",
-      "desktop/internal/workbench/github_pr_checkout_test.go"
+      "desktop/internal/workbench/github_pr_checkout_test.go",
+      "desktop/internal/workbench/github_agent_review_disabled_inputs_test.go",
+      "desktop/internal/workbench/github_agent_review_disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -36,7 +40,9 @@
       "desktop/internal/workbench/github_prs_view.go",
       "desktop/internal/core/github_checkout.go",
       "desktop/internal/core/github_checkout_test.go",
-      "desktop/internal/workbench/github_pr_checkout_test.go"
+      "desktop/internal/workbench/github_pr_checkout_test.go",
+      "desktop/internal/workbench/github_agent_review_disabled_inputs_test.go",
+      "desktop/internal/workbench/github_agent_review_disabled_inputs_visual_test.go"
     ]
   },
   "legacy": {
