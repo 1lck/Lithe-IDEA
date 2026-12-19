@@ -41,7 +41,7 @@ func (a *App) drawGitHubAgentReview(p *project, pr *pullRequestTab) {
 			ui.TextArea(&i.reply, reply, reply).FillWidth().Height(72).Disabled(d.preferencesBusy)
 			ui.Paragraph(i18n.Shared(lang, "desktop.github.agentReview.hint"), 4).Color(a.colors.Subtle)
 			a.drawReviewPreferences(pr, d)
-			a.drawReviewHistoryStatus(p, pr)
+			a.drawReviewHistoryStatus(p, pr, d)
 			a.drawReviewTarget(p, pr, d)
 			if r := pr.history; r != nil && r.current(pr) {
 				for _, row := range r.rows {
@@ -67,6 +67,9 @@ func (a *App) drawReviewTarget(p *project, pr *pullRequestTab, d *githubAgentRev
 		return
 	}
 	if _, ok := names[d.session]; !ok {
+		if d.preferencesBusy {
+			return
+		}
 		target := sessions[0]
 		for _, id := range sessions {
 			if d.matchesAgent(a.agentsView.conversation(id)) {
@@ -78,12 +81,10 @@ func (a *App) drawReviewTarget(p *project, pr *pullRequestTab, d *githubAgentRev
 	}
 	session := d.session
 	if ui.Select(&session, sessions, func(id string) string { return names[id] }).Label(i18n.Shared(lang, "desktop.github.agentReview.session")).FillWidth().Disabled(d.preferencesBusy).Changed() {
-		picked := session
-		ui.After(func() {
-			if !d.preferencesBusy {
-				d.selectSession(picked)
-			}
-		})
+		if !d.preferencesBusy && session != d.session {
+			d.selectSession(session)
+			ui.Canvas().RequestFrame()
+		}
 	}
 	c := a.agentsView.conversation(d.session)
 	if model := c.transcript.Setting("model"); model != nil && len(model.Options) > 0 {
@@ -94,8 +95,11 @@ func (a *App) drawReviewTarget(p *project, pr *pullRequestTab, d *githubAgentRev
 			values = append(values, option.Value)
 			labels[option.Value] = agentValueName(option)
 		}
-		if ui.Select(&value, values, func(id string) string { return labels[id] }).Label(agentSettingHeading(lang, model)).FillWidth().Disabled(c.busy).Changed() {
-			ui.After(func() { a.setAgentOption(p, c, model.ID, value) })
+		if ui.Select(&value, values, func(id string) string { return labels[id] }).Label(agentSettingHeading(lang, model)).FillWidth().Disabled(c.busy || d.preferencesBusy).Changed() {
+			if a.project == p && pr.open && !c.busy && !d.preferencesBusy {
+				a.setAgentOption(p, c, model.ID, value)
+				ui.Canvas().RequestFrame()
+			}
 		}
 	} else if agentDockHasSettings(c.transcript) {
 		ui.Row().FillWidth().Children(func() { a.agentSettingsPills(p, c, true, 320) })
@@ -152,7 +156,7 @@ func (a *App) drawReviewSkills(p *project, pr *pullRequestTab, d *githubAgentRev
 	})
 }
 
-func (a *App) drawReviewHistoryStatus(p *project, pr *pullRequestTab) {
+func (a *App) drawReviewHistoryStatus(p *project, pr *pullRequestTab, d *githubAgentReviewDraft) {
 	lang := a.language()
 	ui.Paragraph(i18n.Shared(lang, "desktop.github.agentReview.context"), 6).Color(a.colors.Subtle)
 	r := pr.history
@@ -164,10 +168,10 @@ func (a *App) drawReviewHistoryStatus(p *project, pr *pullRequestTab) {
 	case r.failed:
 		ui.Paragraph(i18n.Shared(lang, "desktop.github.agentReview.historyError"), 3).Color(a.theme.Danger)
 	}
-	retryBusy := pr.mergePending || pr.busy || pr.replyPending
+	retryBusy := pr.mergePending || pr.busy || pr.replyPending || d.preferencesBusy
 	if r != nil && (r.failed || r.mismatch) && ui.Button(i18n.Shared(lang, "desktop.github.agentReview.retry")).Outline().Disabled(retryBusy).Clicked() {
 		ui.After(func() {
-			if a.project == p && pr.open && !pr.mergePending && !pr.busy && !pr.replyPending {
+			if a.project == p && pr.open && pr.agentReview == d && !pr.mergePending && !pr.busy && !pr.replyPending && !d.preferencesBusy {
 				a.loadPullRequestDetail(p, pr)
 			}
 		})

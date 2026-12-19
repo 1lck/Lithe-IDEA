@@ -224,6 +224,20 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.github.agentReview.saving",
+      "description": "Pull request Agent review: saving preferences status",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.github.agentReview.restoring",
+      "description": "Pull request Agent review: restoring preferences status",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -259,7 +273,9 @@
       "desktop.github.agentReview.saved": "Review preferences saved.",
       "desktop.github.agentReview.restored": "Review preferences restored. Confirm the live Agent session.",
       "desktop.github.agentReview.preferenceError": "No saved preferences or unable to read or write them.",
-      "desktop.github.agentReview.unsafe": "Not saved. Check for secrets, session IDs, empty instructions or oversized fields."
+      "desktop.github.agentReview.unsafe": "Not saved. Check for secrets, session IDs, empty instructions or oversized fields.",
+      "desktop.github.agentReview.saving": "Saving review preferences…",
+      "desktop.github.agentReview.restoring": "Restoring review preferences…"
     },
     "zh-CN": {
       "desktop.github.agentReview.title": "Agent 评审",
@@ -293,7 +309,9 @@
       "desktop.github.agentReview.saved": "评审偏好已保存。",
       "desktop.github.agentReview.restored": "评审偏好已恢复，请确认当前可用的 Agent 会话。",
       "desktop.github.agentReview.preferenceError": "尚未保存偏好，或无法读写。",
-      "desktop.github.agentReview.unsafe": "未保存，请检查是否含秘密、会话 ID、空提示词或超长字段。"
+      "desktop.github.agentReview.unsafe": "未保存，请检查是否含秘密、会话 ID、空提示词或超长字段。",
+      "desktop.github.agentReview.saving": "正在保存评审偏好…",
+      "desktop.github.agentReview.restoring": "正在恢复评审偏好…"
     }
   }
 }

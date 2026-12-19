@@ -393,7 +393,23 @@ func TestGitHubPullRequestToolbarAndCheckoutGuardsWhileBusy(t *testing.T) {
 		t.Fatalf("%q remained disabled after restoring cleared", filterLabel)
 	}
 
-	// 2) With checkout preview ready and merge in flight, checkout, method, and refresh stay locked.
+	// 2) With checkout preview ready and pr.busy set, mergeMethod must stay locked.
+	pr.busy = true
+	pumpBusyFrame(t, h)
+	if !h.pageHit(mergeMethodLabel).Disabled {
+		t.Fatalf("%q disabled = false while pr.busy, want true", mergeMethodLabel)
+	}
+	a.setPullRequestMergeMethod(pr, "rebase")
+	if pr.mergeMethod != "squash" {
+		t.Fatalf("pr.busy guard failed on mergeMethod: got %q, want squash", pr.mergeMethod)
+	}
+	pr.busy = false
+	pumpBusyFrame(t, h)
+	if h.pageHit(mergeMethodLabel).Disabled {
+		t.Fatalf("%q remained disabled after pr.busy cleared", mergeMethodLabel)
+	}
+
+	// 3) With checkout preview ready and merge in flight, checkout, method, and refresh stay locked.
 	pr.preview = &core.PullRequestCheckoutPreview{
 		Plan: core.GitHubCheckoutPlan{Branch: "pr/7-topic", Allowed: true},
 	}
@@ -592,4 +608,310 @@ func TestGitHubSelectKeyboardSelectionApplies(t *testing.T) {
 			t.Fatalf("keyboard selection in skill select was dropped: d.skill=%+v, want review-pr", d.skill)
 		}
 	})
+
+	t.Run("session-select", func(t *testing.T) {
+		h, _ := newPullRequestHarnessIn(t, newTestRepository(t))
+		_, d, _, _ := setupAgentReviewTab(t, h)
+		tr2 := agents.NewTranscript("review-session-2", "dev.lithe.test.agent", "Review Agent")
+		tr2.CanPrompt = true
+		conv2 := &agentConversation{
+			agent:      agents.CatalogAgent{PluginID: "dev.lithe.test.agent", AgentID: "reviewer-2", DisplayName: "Review Agent Two"},
+			transcript: tr2,
+		}
+		h.app.agentsView.conversations = append(h.app.agentsView.conversations, conv2)
+		h.app.invalidator.Invalidate()
+		h.settleChain()
+
+		lang := h.app.language()
+		sessionLabel := i18n.Shared(lang, "desktop.github.agentReview.session")
+		if d.session != "review-session-1" {
+			t.Fatalf("initial session = %q, want review-session-1", d.session)
+		}
+		focusNamedByTab(t, h, sessionLabel)
+		h.key(gfx.KeyEnter)
+		h.key(gfx.KeyDown)
+		h.key(gfx.KeyEnter)
+		h.settleChain()
+		if d.session != "review-session-2" {
+			t.Fatalf("keyboard selection in session select was dropped: d.session=%q, want review-session-2", d.session)
+		}
+	})
+
+	t.Run("model-select", func(t *testing.T) {
+		h, _ := newPullRequestHarnessIn(t, newTestRepository(t))
+		_, _, conv, agentStub := setupAgentReviewTab(t, h)
+		modelOpt := agents.ConfigOption{
+			ID:           "model",
+			Name:         "Model",
+			Category:     "model",
+			CurrentValue: "alpha",
+			Options: []agents.ConfigValue{
+				{Value: "alpha", Name: "Alpha"},
+				{Value: "beta", Name: "Beta"},
+			},
+		}
+		conv.transcript.ConfigOptions = []agents.ConfigOption{modelOpt}
+		h.app.invalidator.Invalidate()
+		h.settleChain()
+
+		modelLabel := agentSettingHeading(h.app.language(), &modelOpt)
+		focusNamedByTab(t, h, modelLabel)
+		h.key(gfx.KeyEnter)
+		h.key(gfx.KeyDown)
+		h.key(gfx.KeyEnter)
+		h.settleChain()
+		if conv.picks["model"] != "beta" || agentStub.count("agents.setConfigOption") != 1 {
+			t.Fatalf("keyboard selection in model select was dropped: pick=%q calls=%d, want beta/1", conv.picks["model"], agentStub.count("agents.setConfigOption"))
+		}
+	})
+
+	t.Run("merge-method-select", func(t *testing.T) {
+		h, _ := newPullRequestHarnessIn(t, newTestRepository(t))
+		if err := h.driver.Resize(1280, 960); err != nil {
+			t.Fatal(err)
+		}
+		h.app.invalidator.Invalidate()
+		h.settleChain()
+
+		pr := h.app.project.pullRequestTabs.list[0]
+		if pr.mergeMethod != "squash" {
+			t.Fatalf("initial mergeMethod = %q, want squash", pr.mergeMethod)
+		}
+		mergeMethodLabel := i18n.Shared(h.app.language(), "desktop.github.merge.method")
+		focusNamedByTab(t, h, mergeMethodLabel)
+		h.key(gfx.KeyEnter)
+		h.key(gfx.KeyDown)
+		h.key(gfx.KeyEnter)
+		h.settleChain()
+		if pr.mergeMethod != "rebase" {
+			t.Fatalf("keyboard selection in mergeMethod select was dropped: got %q, want rebase", pr.mergeMethod)
+		}
+	})
+
+	t.Run("create-base-select", func(t *testing.T) {
+		state := newCreatePRDisabledHarness(t)
+		h := state.h
+		cr := &h.app.prCreate
+		cr.branches = []string{"main", "release"}
+		cr.base = "main"
+		h.app.invalidator.Invalidate()
+		h.settleChain()
+
+		baseLabel := i18n.Shared(h.app.language(), "desktop.github.create.base")
+		focusNamedByTab(t, h, baseLabel)
+		h.key(gfx.KeyEnter)
+		h.key(gfx.KeyDown)
+		h.key(gfx.KeyEnter)
+		h.settleChain()
+		if cr.base != "release" {
+			t.Fatalf("keyboard selection in create base select was dropped: got %q, want release", cr.base)
+		}
+	})
+}
+
+func TestGitHubAgentReviewPreferencesBusyLocksModelRetryAndSession(t *testing.T) {
+	h, client := newPullRequestHarnessIn(t, newTestRepository(t))
+	a := h.app
+	pr, d, conv, _ := setupAgentReviewTab(t, h)
+	lang := a.language()
+
+	modelOpt := agents.ConfigOption{
+		ID:           "model",
+		Name:         "Model",
+		Category:     "model",
+		CurrentValue: "alpha",
+		Options: []agents.ConfigValue{
+			{Value: "alpha", Name: "Alpha"},
+			{Value: "beta", Name: "Beta"},
+		},
+	}
+	conv.transcript.ConfigOptions = []agents.ConfigOption{modelOpt}
+	pr.history.failed = true
+	h.app.invalidator.Invalidate()
+	h.settleChain()
+
+	modelLabel := agentSettingHeading(lang, &modelOpt)
+	retryLabel := i18n.Shared(lang, "desktop.github.agentReview.retry")
+	saveLabel := i18n.Shared(lang, "desktop.github.agentReview.save")
+	if h.pageHit(modelLabel).Disabled || h.pageHit(retryLabel).Disabled {
+		t.Fatal("model select or retry button disabled while idle")
+	}
+
+	gate := newBlockingGate(t)
+	defer gate.Release()
+	a.reviewPrefsIO = func(ctx context.Context, _, _ string, save bool, _ []byte) ([]byte, error) {
+		if save {
+			if err := gate.SignalAndWait(ctx); err != nil {
+				return nil, err
+			}
+			return nil, errors.New("save aborted")
+		}
+		return nil, os.ErrNotExist
+	}
+	saveHits := pageHitsNamed(h, saveLabel)
+	h.sendClick(center(saveHits[0].Bounds))
+	gate.AwaitStarted(t, "reviewPreferences(save)")
+	pumpBusyFrame(t, h)
+
+	if d.notice != i18n.Shared(lang, "desktop.github.agentReview.saving") {
+		t.Fatalf("saving preferences notice = %q, want saving notice", d.notice)
+	}
+	if !h.pageHit(modelLabel).Disabled {
+		t.Fatalf("%q disabled = false while preferencesBusy, want true", modelLabel)
+	}
+	if !h.pageHit(retryLabel).Disabled {
+		t.Fatalf("%q disabled = false while preferencesBusy, want true", retryLabel)
+	}
+	beforeGets := len(client.requests("getPullRequest"))
+	h.sendClick(center(h.pageHit(retryLabel).Bounds))
+	pumpBusyFrame(t, h)
+	if len(client.requests("getPullRequest")) != beforeGets {
+		t.Fatal("Retry triggered loadPullRequestDetail while preferencesBusy")
+	}
+
+	// If the active session exits while preferencesBusy, drawReviewTarget must not
+	// mutate d.session or dereference a nil conversation until preferencesBusy clears.
+	tr2 := agents.NewTranscript("review-session-2", "dev.lithe.test.agent", "Review Agent")
+	tr2.CanPrompt = true
+	a.agentsView.conversations = append(a.agentsView.conversations, &agentConversation{
+		agent:      agents.CatalogAgent{PluginID: "dev.lithe.test.agent", AgentID: "reviewer-2", DisplayName: "Review Agent Two"},
+		transcript: tr2,
+	})
+	conv.transcript.Exit = &agents.Exit{Reason: "exited"}
+	pumpBusyFrame(t, h)
+	if d.session != "review-session-1" {
+		t.Fatalf("drawReviewTarget switched session while preferencesBusy: got %q, want review-session-1", d.session)
+	}
+
+	gate.Release()
+	h.await("save finished", func() bool { return !d.preferencesBusy })
+	h.settleChain()
+	if d.session != "review-session-2" {
+		t.Fatalf("drawReviewTarget did not switch to live session after preferencesBusy cleared: got %q, want review-session-2", d.session)
+	}
+	if h.pageHit(retryLabel).Disabled {
+		t.Fatalf("%q remained disabled after preferencesBusy cleared", retryLabel)
+	}
+}
+
+func TestGitHubAgentReviewStaleRestorePreservesNotice(t *testing.T) {
+	t.Run("session-changed-preserves-notice", func(t *testing.T) {
+		h, _ := newPullRequestHarnessIn(t, newTestRepository(t))
+		a := h.app
+		_, d, _, _ := setupAgentReviewTab(t, h)
+		saved, err := json.Marshal(githubReviewPreferences{
+			InitialPrompt: "Restored initial",
+			RepeatPrompt:  "Restored repeat",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		gate := newBlockingGate(t)
+		defer gate.Release()
+		a.reviewPrefsIO = func(ctx context.Context, _, _ string, save bool, _ []byte) ([]byte, error) {
+			if err := gate.SignalAndWait(ctx); err != nil {
+				return nil, err
+			}
+			return saved, nil
+		}
+		beforePrompt := d.instructions().prompt.Text()
+		a.reviewPreferences(d, nil, false)
+		gate.AwaitStarted(t, "reviewPreferences(restore)")
+		if d.notice != i18n.Shared(a.language(), "desktop.github.agentReview.restoring") {
+			t.Fatalf("restoring preferences notice = %q, want restoring notice", d.notice)
+		}
+		d.selectSession("other-session")
+		d.notice = "current session notice"
+		gate.Release()
+		h.await("restore settled", func() bool { return !d.preferencesBusy })
+		if d.notice != "current session notice" {
+			t.Fatalf("stale restore overwrote notice: got %q, want %q", d.notice, "current session notice")
+		}
+		if d.instructions().prompt.Text() != beforePrompt {
+			t.Fatalf("stale restore overwrote prompt: got %q, want %q", d.instructions().prompt.Text(), beforePrompt)
+		}
+	})
+
+	t.Run("draft-edited-clears-loading-notice", func(t *testing.T) {
+		h, _ := newPullRequestHarnessIn(t, newTestRepository(t))
+		a := h.app
+		_, d, _, _ := setupAgentReviewTab(t, h)
+		saved, err := json.Marshal(githubReviewPreferences{
+			InitialPrompt: "Restored initial",
+			RepeatPrompt:  "Restored repeat",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		gate := newBlockingGate(t)
+		defer gate.Release()
+		a.reviewPrefsIO = func(ctx context.Context, _, _ string, save bool, _ []byte) ([]byte, error) {
+			if err := gate.SignalAndWait(ctx); err != nil {
+				return nil, err
+			}
+			return saved, nil
+		}
+		a.reviewPreferences(d, nil, false)
+		gate.AwaitStarted(t, "reviewPreferences(restore)")
+		d.instructions().prompt.SetText("edited while restoring")
+		gate.Release()
+		h.await("restore settled", func() bool { return !d.preferencesBusy })
+		if d.notice != "" {
+			t.Fatalf("stale restore left notice %q, want empty", d.notice)
+		}
+		if d.instructions().prompt.Text() != "edited while restoring" {
+			t.Fatalf("stale restore overwrote edited prompt: got %q", d.instructions().prompt.Text())
+		}
+	})
+
+	t.Run("session-changed-error-preserves-notice", func(t *testing.T) {
+		h, _ := newPullRequestHarnessIn(t, newTestRepository(t))
+		a := h.app
+		_, d, _, _ := setupAgentReviewTab(t, h)
+		gate := newBlockingGate(t)
+		defer gate.Release()
+		a.reviewPrefsIO = func(ctx context.Context, _, _ string, save bool, _ []byte) ([]byte, error) {
+			if err := gate.SignalAndWait(ctx); err != nil {
+				return nil, err
+			}
+			return nil, errors.New("read failed")
+		}
+		a.reviewPreferences(d, nil, false)
+		gate.AwaitStarted(t, "reviewPreferences(restore)")
+		d.selectSession("other-session")
+		d.notice = "current session notice"
+		gate.Release()
+		h.await("restore settled", func() bool { return !d.preferencesBusy })
+		if d.notice != "current session notice" {
+			t.Fatalf("stale restore error overwrote notice: got %q, want %q", d.notice, "current session notice")
+		}
+	})
+}
+
+func TestGitHubPullRequestToolbarTransitionGuards(t *testing.T) {
+	h, client := newPullRequestHarnessIn(t, newTestRepository(t))
+	a, p := h.app, h.app.project
+
+	// refreshPullRequests must not reload behind the open PR creation form.
+	a.prCreate.open = true
+	beforeInbox := len(client.requests("listRepositoryInbox"))
+	beforeDetail := len(client.requests("getPullRequest"))
+	a.refreshPullRequests(p)
+	h.settleChain()
+	if len(client.requests("listRepositoryInbox")) != beforeInbox || len(client.requests("getPullRequest")) != beforeDetail {
+		t.Fatalf("refreshPullRequests issued requests while prCreate.open: inbox=%d detail=%d",
+			len(client.requests("listRepositoryInbox"))-beforeInbox,
+			len(client.requests("getPullRequest"))-beforeDetail)
+	}
+	a.prCreate.open = false
+
+	// selectPullRequest must not record a performed action when guarded out.
+	savedRepo := a.pullRequests.repo
+	a.pullRequests.repo = nil
+	beforeOp := a.op
+	a.selectPullRequest(p, 7)
+	if a.op != beforeOp {
+		t.Fatalf("selectPullRequest recorded performed action %q when repo was nil", a.op.trigger)
+	}
+	a.pullRequests.repo = savedRepo
 }

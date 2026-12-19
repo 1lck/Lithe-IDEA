@@ -32,7 +32,12 @@ func (a *App) githubToolActions(p *project) {
 		}
 		ui.Part("refresh")
 		if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.refresh"), icons.RefreshCw, false, !pr.open || pr.restoring || a.prCreate.open); hit {
-			ui.After(func() { a.performed("github.pullRequests.refresh", surfaceButton); a.refreshPullRequests(p) })
+			ui.After(func() {
+				if a.project == p && pr.open && !pr.restoring && !a.prCreate.open {
+					a.performed("github.pullRequests.refresh", surfaceButton)
+					a.refreshPullRequests(p)
+				}
+			})
 		}
 	})
 }
@@ -105,12 +110,18 @@ func (a *App) drawGitHubRepositoryToolbar(p *project) {
 			}
 			return i18n.Shared(lang, "desktop.github.repository.origin")
 		}).Label(i18n.Shared(lang, "desktop.github.repository.label")).Disabled(!pr.open || pr.restoring).Grow(1).Shrink(1).MinWidth(0).Changed() {
-			a.performed("github.repository.select", surfaceButton)
-			a.changeGitHubRepository(p, selected, false)
+			if a.project == p && pr.open && !pr.restoring && !a.prCreate.open {
+				a.performed("github.repository.select", surfaceButton)
+				a.changeGitHubRepository(p, selected, false)
+			}
 		}
 		ui.Part("add-repository")
 		if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.repository.add"), icons.FolderPlus, false, !pr.open || pr.restoring); hit {
-			ui.After(func() { pr.repositoryForm = &githubRepositoryForm{} })
+			ui.After(func() {
+				if a.project == p && pr.open && !pr.restoring && !a.prCreate.open {
+					pr.repositoryForm = &githubRepositoryForm{}
+				}
+			})
 		}
 		ui.Part("remove-repository")
 		if _, hit := a.toolIconButton(i18n.Shared(lang, "desktop.github.repository.remove"), icons.Minus, false, !pr.open || pr.restoring || pr.repositories.followOrigin()); hit {
@@ -564,8 +575,11 @@ func (a *App) drawPullRequestMerge(p *project, pr *pullRequestTab) {
 			ui.Row().Shrink(0).Items(ui.Center).Gap(6).Children(func() {
 				method := pr.mergeMethod
 				if ui.Select(&method, []string{"merge", "squash", "rebase"}, func(value string) string { return pullRequestMergeMethodText(lang, value) }).
-					Label(i18n.Shared(lang, "desktop.github.merge.method")).Disabled(pr.mergePending).Changed() {
-					ui.After(func() { a.setPullRequestMergeMethod(pr, method) })
+					Label(i18n.Shared(lang, "desktop.github.merge.method")).Disabled(pr.mergePending || pr.busy).Changed() {
+					if a.project == p && pr.open && !pr.mergePending && !pr.busy {
+						a.setPullRequestMergeMethod(pr, method)
+						ui.Canvas().RequestFrame()
+					}
 				}
 				ui.Button(i18n.Shared(lang, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
 					Tooltip(i18n.Shared(lang, "desktop.github.merge.help"))
