@@ -1,0 +1,66 @@
+name: Native module packages
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['module/**', '.github/workflows/native-modules.yml']
+  push:
+    branches: [main]
+    paths: ['module/**', '.github/workflows/native-modules.yml']
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, target: darwin-arm64, arch: arm64 }
+          - { runner: macos-15-intel, target: darwin-amd64, arch: x64 }
+          - { runner: ubuntu-24.04, target: linux-amd64, arch: x64 }
+          - { runner: ubuntu-24.04-arm, target: linux-arm64, arch: arm64 }
+          - { runner: windows-2025, target: windows-amd64, arch: x64 }
+          - { runner: windows-11-arm, target: windows-arm64, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.4'
+          architecture: ${{ matrix.arch }}
+          cache: false
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: '0.17.1'
+          use-cache: false
+      - name: Build registered modules and run native probes
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          [[ "$(go env GOHOSTOS | tr -d '\r')-$(go env GOHOSTARCH | tr -d '\r')" == "$TARGET" ]]
+          export PYTHON=python3
+          if [[ $TARGET == windows-* ]]; then export PYTHON=python; fi
+          "$PYTHON" - <<'PY'
+          import json, os, pathlib, subprocess
+          root = pathlib.Path('module')
+          catalog = json.loads((root / 'official-plugins.json').read_text())
+          paths = {entry['localArchive'].split('/')[0] for entry in catalog['plugins']
+                   if entry.get('defaultBundled') and entry.get('target', os.environ['TARGET']) == os.environ['TARGET']}
+          if not paths:
+              raise SystemExit('No modules registered for this target')
+          for name in sorted(paths):
+              if not name or name in ('.', '..') or not all(c.isalnum() or c in '-_.' for c in name):
+                  raise SystemExit('Invalid module directory')
+              subprocess.run(['bash', 'scripts/build/ci.sh'], cwd=root / name, check=True)
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-modules-${{ matrix.target }}
+          path: module/*/dist/*.zip
+          if-no-files-found: error
+          retention-days: 14

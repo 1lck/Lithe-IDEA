@@ -2,19 +2,32 @@
 
 `module/github` 与桌面同仓，独立构建和测试，不随桌面构建自动安装。`dev.lithe.github` 0.1.0 使用 API 0（`ui`、`nativeUI`、`backend`）。Zig 前端通过 Viva C ABI 和 `lithe_native_bind_v2` 绘制，不使用 WebView。`ui.contribute` 提供右侧工具窗口和命令面板入口，`backend.launch` 启动随包 Zig 后端，`workspace.metadata` 用于识别当前仓库。
 
-**构建产物不能直接用于生产安装。** `dist/package` 和 `dist/dev.lithe.github-0.1.0-macos-arm64.zip` 是签名前的开发产物。清单要求 `publisherPackage`，链接器的 ad hoc 签名不能替代发布者签名。生产分发须完成发布者签名、宿主验证和权限审批。原生库与 IDE 同进程，不是沙箱；请用下述测试验证未签名包，不要绕过宿主校验。
+**构建产物不能直接用于生产安装。** `dist/package` 和 `dist/dev.lithe.github-0.1.0-<platform>-<arch>.zip` 是签名前的开发产物。清单要求 `publisherPackage`，链接器的 ad hoc 签名不能替代发布者签名。生产分发须完成发布者签名、宿主验证和权限审批。原生库与 IDE 同进程，不是沙箱；请用下述测试验证未签名包，不要绕过宿主校验。
 
 ## 支持范围
 
-仅支持 Apple Silicon Mac，编译目标为 macOS 13.0。需要支持 v2 和原生请求取消的宿主。浏览 github.com 的开放 PR、开放 Issue、跨仓库收件箱（与我有关）、当前用户在仓库的通知、检查结果（默认 HEAD 或指定 PR）和 PR 变更文件（按行着色的 diff）。详情显示分支与最近 100 条评论。写操作：评论、通过或请求修改、选择方式合并、检出到工作区、新建 PR（可留空 base 用默认分支、可建草稿）。支持分页、本页筛选、取消和刷新重试。不支持编辑、关闭、标记已读、行内评审评论和 Agent 评审。未提供 Intel Mac、Windows、Linux 包。
+原生构建目标：macOS 13+、Linux glibc、Windows，均含 amd64 和 arm64。需要支持 v2 和原生请求取消的宿主。支持仓库管理、跨仓库收件箱和筛选、PR 与 Issue、通知、检查、变更文件和并排 diff。详情支持评论分页、评审线程和跳转到工作区文件。正文、评论与线程支持 Markdown 子集（标题、列表、引用、强调、代码和网页链接），不是完整 GFM；不加载远程图片。
+
+支持评论、通过或请求修改、创建 PR（含草稿）、发布分支、检出和合并。检出先只读预览，确认目标分支后复核工作区与 PR 提交，只新建分支，不覆盖已有分支。合并仅接受明确可合并的开放 PR，绑定详情中的提交 SHA，并核对 GitHub 的合并结果。
+
+### 与桌面内置版的差距
+
+在以下依赖和流程完成替代前，仍需保留内置入口：
+
+- 账户：目前使用外部 `gh`，没有内置设备授权、账户恢复、退出和多窗口同步。已保存仓库与偏好也不会自动迁移。
+- 评审与创建：没有 Agent 会话和 Skill 选择、评审历史与可编辑草稿交接、AI 生成 PR 标题和正文；创建表单及发布预览仍与内置版不同。
+- 呈现：详情使用单面板，没有独立的多实例编辑器标签、完整 Markdown 交互及草稿预览。收件箱缺自定义状态颜色与可见时定时刷新，运行中的检查也不自动刷新。
+- 分发：六目标已配置 CI，除 Apple Silicon 外原生运行待验证，签名随包安装尚未验收。Windows arm64 模块构建不代表桌面宿主已支持该目标。市场的匿名查询不再需要账户实例，仍复用公共 HTTP 传输与 Core 请求计划。
 
 真实使用需要宿主 PATH 中有已持久登录 github.com 的 `gh`，包内不含 CLI，不转发 `GH_TOKEN` 或 `GITHUB_TOKEN`。打开 GitHub 后输入 `owner/name`，或留空尝试识别单目录本地工作区。权限、并发上限及调用协议见[后端说明](backend/README.md)。请求没有业务截止时间；取消后不会自动重试，刷新重试当前页或详情。更换目标、返回和销毁视图会取消失效请求，过期回包不能更新视图。
 
 ## 从干净检出构建
 
-需要包含 `inputs.lock` 中宿主提交的 Git 历史、Xcode 命令行工具、Go（验证版本 1.27.4，启用 cgo）、Python 3.9+ 和 `jsonschema`、`zip`、`unzip`。`tests/go.mod` 和 `tests/go.sum` 固定 Viva fork `7556a1a6d38f` 和加载依赖。首次构建可能下载 Go 模块。
+需要包含 `inputs.lock` 中宿主提交的 Git 历史、原生 Go（验证版本 1.27.4）、Python 3.9+、Bash、Git 和 Zig。Windows 使用 Git Bash，macOS 需要 Xcode 命令行工具和 cgo。完整 macOS 测试另需 `jsonschema`、`unzip`。`tests/go.mod` 和 `tests/go.sum` 固定 Viva fork `7556a1a6d38f` 和加载依赖。首次构建可能下载 Go 模块。
 
-在桌面仓库根目录执行。第一条命令用桌面工具链准备测试所需的干净 Core 和静态库；只构建插件时可跳过。已有匹配缓存无需重建。
+在模块目录用 `bash scripts/build/plugin.sh package` 构建本机包；`bash scripts/build/ci.sh` 同时检查格式、执行单测、加载动态库、用真实 Git 和离线仓库验证包内后端。Windows 设置 `PYTHON=python`。工作流 `native-modules.yml` 按同仓清单在六种原生 runner 上运行并上传签名前 ZIP。
+
+以下 macOS 完整测试在桌面仓库根目录执行。第一条命令用桌面工具链准备测试所需的干净 Core 和静态库；只构建插件时可跳过。已有匹配缓存无需重建。
 
 ```sh
 LITHE_CORE_PIN=1 ./scripts/desktop/desktop-go.sh build
@@ -30,7 +43,7 @@ make check
 
 ## 构建目标与测试边界
 
-- `make frontend` 只链接动态库。`make package` 生成两个 ReleaseSafe arm64 Mach-O，按最终库字节填写摘要，并校验 ZIP 文件集合、内容、动态库摘要和后端执行位。两者均不需要 Core。`dist/package` 会被替换。
+- `make frontend` 链接并加载动态库。`make package` 生成本机 ReleaseSafe 动态库与后端（Mach-O、ELF 或 PE），按最终库字节填写摘要，并校验 ZIP 文件集合、内容、动态库摘要和后端执行位。两者均不需要 Core。`dist/package` 会被替换。
 - `make test` 检查前端格式、清单 Schema、Core 清单校验和安装审查，挂载真实动态库，以可控回调运行 Viva 无头交互测试和 Go race 检测。截图保存在 `.artifacts/screenshots/`（360×520、2×，中英文明暗各含等待、列表、详情）。
 - `make check` 还检查后端格式，使用假 `gh` 测试实际并发后端，再组装并校验包。测试不访问真实 GitHub 账户。
 - `make smoke` 另需已生成的 ZIP 和图形登录会话，不属于 `make check`。解包到临时目录，以固定宿主加载器打开 AppKit/Viva 窗口，经 Core `lsp.functionRequest.nativeView: true` 调用包内后端，绘制回包后退出并复核包内容。使用固定仓库和 `tests/window/gh.sh`，不经过完整 IDE 安装、授权或工作区服务。测试超时只用于防止卡死。

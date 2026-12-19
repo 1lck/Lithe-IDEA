@@ -3,8 +3,51 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 source inputs.lock
 mode=${1:-package}
-case "$mode" in package|frontend|test|check|smoke) ;; *) exit 2;; esac
-[[ $(uname -sm) == 'Darwin arm64' ]] || { echo 'Requires macOS arm64' >&2; exit 1; }
+case "$mode" in package|frontend|test|check|smoke|test-package) ;; *) exit 2;; esac
+python=${PYTHON:-python3}
+case "$(uname -s)" in MINGW*|MSYS*) python=${PYTHON:-python} ;; esac
+if [[ $mode == test-package ]]; then
+    exec "$python" -B tests/test_package.py -v
+fi
+
+# Use the native Go toolchain (also runs the loader probe), not Git Bash's
+# emulated uname or a cross-compiling GOOS/GOARCH inherited from the caller.
+export GOWORK=off GOTOOLCHAIN=local CGO_ENABLED=0
+os=$(go env GOHOSTOS | tr -d '\r')
+arch=$(go env GOHOSTARCH | tr -d '\r')
+if [[ $(go env GOOS | tr -d '\r') != "$os" || $(go env GOARCH | tr -d '\r') != "$arch" ]]; then
+    echo "Expected native Go target $os-$arch; unset cross-build GOOS/GOARCH." >&2
+    exit 2
+fi
+case "$arch" in
+    arm64) cpu=aarch64; apple_arch=arm64 ;;
+    amd64) cpu=x86_64; apple_arch=x86_64 ;;
+    *) echo "Unsupported architecture: $arch" >&2; exit 2 ;;
+esac
+platform=$os
+backend=bin/github-backend
+tags=vivahead,dev
+case "$os" in
+    darwin)
+        platform=macos; triple=$cpu-macos.13.0; library=lib/github.dylib
+        export CGO_ENABLED=1
+        tags+=,capi_cgo ;;
+    linux) triple=$cpu-linux-gnu; library=lib/github.so ;;
+    windows) triple=$cpu-windows-gnu; library=lib/github.dll; backend+=.exe ;;
+    *) echo "Unsupported OS: $os" >&2; exit 2 ;;
+esac
+if [[ $mode == check ]]; then
+    if [[ $os != darwin ]]; then
+        export PYTHON="$python"
+        exec bash scripts/build/ci.sh
+    fi
+    "$python" -B tests/test_package.py -v
+fi
+if [[ $os != darwin && $mode != frontend && $mode != package ]]; then
+    echo "$mode requires the macOS Core and UI test harness; use make package for native builds." >&2
+    exit 2
+fi
+archive=dev.lithe.github-0.1.0-$platform-$arch.zip
 host=$(cd "${LITHE_HOST_DIR:-../..}" && pwd -P)
 core_checkout() {
     local dir
@@ -20,24 +63,29 @@ core_checkout() {
 }
 zig=${ZIG:-$(command -v zig || true)}
 [[ -n $zig && -x $zig ]] || { echo "Install Zig $zig_min or later, or set ZIG to its executable." >&2; exit 1; }
-export GOWORK=off GOTOOLCHAIN=local CGO_ENABLED=1
-export ZIG_LOCAL_CACHE_DIR="$PWD/.zig-cache/local" ZIG_GLOBAL_CACHE_DIR="$PWD/.zig-cache/global"
+# MSYS does not reliably rewrite embedded -Mc= paths or exported variables.
+root=$PWD
+if [[ $os == windows ]]; then root=$(cygpath -m "$PWD"); fi
+export ZIG_LOCAL_CACHE_DIR="$root/.zig-cache/local" ZIG_GLOBAL_CACHE_DIR="$root/.zig-cache/global"
 mkdir -p .artifacts
-work=$(mktemp -d "$PWD/.artifacts/build.XXXXXXXX")
+work=$(mktemp -d .artifacts/build.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 130' INT TERM HUP
-sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
+sha() { "$python" -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1" | tr -d '\r'; }
 verify() { [[ $(sha "$1") == "$2" ]] || { echo "Input mismatch: $1" >&2; exit 1; }; }
-zig_version=$("$zig" version)
+zig_version=$("$zig" version | tr -d '\r')
 # Compare MAJOR.MINOR.PATCH only; a pre-release suffix such as -dev.N counts as its base version.
 newer_or_equal() { [[ $(printf '%s\n%s\n' "$2" "${1%%[-+]*}" | sort -t. -k1,1n -k2,2n -k3,3n | head -1) == "$2" ]]; }
 newer_or_equal "$zig_version" "$zig_min" || { echo "Zig $zig_version is older than $zig_min." >&2; exit 1; }
-git -C "$host" archive "$host_rev:desktop/internal/nativeplugin" lithe_native.h nativeplugin.go bridge.go loader.go loader_unix.go | tar xf - -C "$work"
+# Read blobs directly: git archive with core.autocrlf=true rewrites the ABI header.
+for input in lithe_native.h nativeplugin.go bridge.go loader.go loader_unix.go loader_windows.go; do
+    git -C "$host" cat-file blob "$host_rev:desktop/internal/nativeplugin/$input" > "$work/$input"
+done
 verify "$work/lithe_native.h" "$native_sha"
-viva=$(cd tests && go list -mod=readonly -f '{{.Dir}}' github.com/vivaui/viva/capi)
+viva=$(cd tests && go list -mod=readonly -find -f '{{.Dir}}' github.com/vivaui/viva/capi | tr -d '\r')
 verify "$viva/viva.h" "$viva_sha"
-cache=${LITHE_CORE_BUILD:-$host/.artifacts/desktop/lithe-core/aarch64-apple-darwin/debug}
-archive=dev.lithe.github-0.1.0-macos-arm64.zip
+cp tests/{go.mod,go.sum} "$work/"
+cache=${LITHE_CORE_BUILD:-$host/.artifacts/desktop/lithe-core/$cpu-apple-darwin/debug}
 if [[ $mode == test || $mode == check || $mode == smoke ]]; then
     if ! grep -Fxq "core-revision=$core_rev" "$cache/identity.txt" || ! grep -Fxq 'core-worktree=clean' "$cache/identity.txt"; then
         echo "Expected a clean Core build at $core_rev. Run desktop-go.sh build with LITHE_CORE_PIN=1 or set LITHE_CORE_BUILD." >&2
@@ -48,68 +96,91 @@ if [[ $mode == test || $mode == check ]]; then
     core=$(core_checkout)
 fi
 if [[ $mode == smoke ]]; then
-    python3 tests/archive.py dist/package "dist/$archive"
+    "$python" tests/archive.py dist/package "dist/$archive" "$platform" "$arch"
     unzip -q "dist/$archive" -d "$work/package"
     mkdir "$work/window" "$work/fixture"
-    cp tests/{go.mod,go.sum} "$work/"
     cp tests/window/main.go "$work/window/"
     install -m 755 tests/window/gh.sh "$work/fixture/gh"
     export CGO_CFLAGS="\"-I$cache/include\""
-    export CGO_LDFLAGS="\"-L$cache/lib\" -llithe_core $(cat "$cache/native-static-libs.txt")"
+    native_libs=$(cat "$cache/native-static-libs.txt")
+    export CGO_LDFLAGS="\"-L$cache/lib\" -llithe_core $native_libs"
     (cd "$work" && go build -mod=readonly -p 3 -tags capi_cgo,dev -o smoke ./window)
-    python3 -c 'import subprocess,sys; subprocess.run(sys.argv[1:],timeout=30,check=True)' \
-        "$work/smoke" "$work/package" "$work/fixture"
-    python3 tests/archive.py "$work/package" "dist/$archive"
+    "$python" -c 'import subprocess,sys; subprocess.run(sys.argv[1:],timeout=30,check=True)' \
+        "$work/smoke" "$root/$work/package" "$root/$work/fixture"
+    "$python" tests/archive.py "$work/package" "dist/$archive" "$platform" "$arch"
     exit 0
 fi
-target=(-target aarch64-macos.13.0 -mcpu=baseline -lc -fcompiler-rt -O ReleaseSafe)
-flags=(-I "$viva" -I "$work")
+
+target=(-target "$triple" -mcpu=baseline -lc -O ReleaseSafe)
 pkg="$work/package"
 mkdir -p "$pkg/lib"
-lib="$pkg/lib/github.dylib"
-# Zig translates the C headers ahead of time; the frontend imports them as module "c".
+lib="$pkg/$library"
+# Translate the pinned headers for the same target as the Zig C ABI exports.
 printf '#include "viva.h"\n#include "lithe_native.h"\n' > "$work/bindings.h"
-"$zig" translate-c "$work/bindings.h" "${flags[@]}" -target aarch64-macos.13.0 -lc > "$work/c.zig"
-"$zig" build-obj -fPIC "${target[@]}" -femit-bin="$work/panel.o" --dep c -Mroot=frontend/panel.zig -Mc="$work/c.zig"
-xcrun clang -dynamiclib -mmacosx-version-min=13.0 -Wl,-install_name,@rpath/github.dylib "$work/panel.o" -o "$lib"
-# Hash the final linked bytes, including the linker-generated arm64 ad hoc seal.
-python3 -c 'import sys; print(open("plugin.json.in").read().replace("@SHA256@",sys.argv[1]),end="")' "$(sha "$lib")" > "$pkg/plugin.json"
+"$zig" translate-c "$work/bindings.h" -I "$viva" -I "$work" -target "$triple" -lc > "$work/c.zig"
+modules=(--dep c -Mroot=frontend/panel.zig -Mc="$work/c.zig")
+if [[ $os == darwin ]]; then
+    target+=(-fcompiler-rt)
+    linker=(-arch "$apple_arch" -mmacosx-version-min=13.0 '-Wl,-adhoc_codesign')
+    "$zig" build-obj -fPIC "${target[@]}" -femit-bin="$work/panel.o" "${modules[@]}"
+    xcrun clang -dynamiclib "${linker[@]}" -Wl,-install_name,@rpath/github.dylib "$work/panel.o" -o "$lib"
+    codesign --verify --strict "$lib"
+    [[ $(lipo -archs "$lib") == "$apple_arch" ]]
+else
+    # Keep Zig's Windows PDB and import library out of the installed tree.
+    "$zig" build-lib -dynamic "${target[@]}" -femit-bin="$work/${library##*/}" "${modules[@]}"
+    mv "$work/${library##*/}" "$lib"
+fi
+# The digest includes the final macOS ad hoc seal, not a publisher signature.
+"$python" scripts/build/package.py manifest "$pkg" "$library" "$backend"
+export GITHUB_PANEL_PACKAGE="$root/$pkg"
+cp tests/exports_test.go "$work/"
+if [[ $mode == frontend || $mode == package ]]; then
+    (cd "$work" && go test -mod=readonly -p 3 -tags "$tags" -count=1 -timeout=25s -v .)
+fi
 if [[ $mode == frontend ]]; then
-    mv -f "$lib" .artifacts/github.dylib
+    mv -f "$lib" ".artifacts/${library##*/}"
     exit 0
 fi
 if [[ $mode != test ]]; then
     mkdir "$pkg/bin"
-    "$zig" build-obj backend/main.zig "${target[@]}" -femit-bin="$work/backend.o"
-    xcrun clang -mmacosx-version-min=13.0 "$work/backend.o" -o "$pkg/bin/github-backend"
-    codesign --verify --strict "$pkg/bin/github-backend"
-    [[ $(lipo -archs "$pkg/bin/github-backend") == arm64 ]]
+    if [[ $os == darwin ]]; then
+        "$zig" build-obj backend/main.zig "${target[@]}" -femit-bin="$work/backend.o"
+        xcrun clang "${linker[@]}" "$work/backend.o" -o "$pkg/$backend"
+        codesign --verify --strict "$pkg/$backend"
+        [[ $(lipo -archs "$pkg/$backend") == "$apple_arch" ]]
+    else
+        "$zig" build-exe backend/main.zig "${target[@]}" -femit-bin="$work/${backend##*/}"
+        mv "$work/${backend##*/}" "$pkg/$backend"
+    fi
 fi
 if [[ $mode != package ]]; then
     "$zig" fmt --check frontend/*.zig
-    codesign --verify --strict "$lib"
-    [[ $(lipo -archs "$lib") == arm64 ]]
+    "$zig" test frontend/markdown.zig
     git -C "$core" show "$core_rev:shared/plugins/contract/v1/plugin-manifest.schema.json" > "$work/schema.json"
-    python3 -c 'import json,jsonschema,sys; jsonschema.validate(*[json.load(open(p)) for p in sys.argv[1:]])' "$pkg/plugin.json" "$work/schema.json"
-    xcrun clang -I"$cache/include" tests/validate.c "$cache/lib/liblithe_core.a" $(cat "$cache/native-static-libs.txt") -o "$work/validate"
-    python3 tests/validate.py "$work/validate" "$pkg/plugin.json"
-    cp tests/{go.mod,go.sum,*_test.go} "$work/"
-    export GITHUB_PANEL_PACKAGE="$pkg" GITHUB_PANEL_SHOTS="$PWD/.artifacts/screenshots"
+    "$python" -c 'import json,jsonschema,sys; jsonschema.validate(*[json.load(open(p)) for p in sys.argv[1:]])' "$pkg/plugin.json" "$work/schema.json"
+    native_libs=$(cat "$cache/native-static-libs.txt")
+    read -r -a libs <<< "$native_libs"
+    xcrun clang -I"$cache/include" tests/validate.c "$cache/lib/liblithe_core.a" "${libs[@]}" -o "$work/validate"
+    "$python" tests/validate.py "$work/validate" "$pkg/plugin.json"
+    cp tests/*_test.go "$work/"
+    export GITHUB_PANEL_SHOTS="$PWD/.artifacts/screenshots"
     before=$(find "$pkg" -type f -exec shasum -a 256 {} + | sort)
-    (cd "$work" && go mod verify && go test -mod=readonly -race -p 3 -tags vivahead,dev,capi_cgo -count=1 -timeout=60s -v .)
+    (cd "$work" && go mod verify && go test -mod=readonly -race -p 3 -tags "$tags" -count=1 -timeout=60s -v .)
     if [[ $mode == check ]]; then
         "$zig" fmt --check backend/*.zig
-        python3 backend/test_async.py "$pkg/bin/github-backend" -v
+        "$python" backend/test_async.py "$pkg/$backend" -v
     fi
     [[ $before == "$(find "$pkg" -type f -exec shasum -a 256 {} + | sort)" ]]
 fi
 if [[ $mode != test ]]; then
-    (cd "$pkg" && zip -qX "$work/$archive" plugin.json lib/github.dylib bin/github-backend)
-    python3 tests/archive.py "$pkg" "$work/$archive"
+    "$python" scripts/build/package.py zip "$pkg" "$library" "$backend" "$work/$archive"
+    "$python" tests/archive.py "$pkg" "$work/$archive" "$platform" "$arch"
     mkdir -p dist
     if [[ -e dist/package ]]; then mv dist/package "$work/previous"; fi
     mv "$pkg" dist/package
     mv -f "$work/$archive" "dist/$archive"
     echo 'Pre-sign assembly (publisher signature not included):'
-    shasum -a 256 "dist/$archive"
+    archive_sha=$(sha "dist/$archive")
+    printf '%s  dist/%s\n' "$archive_sha" "$archive"
 fi

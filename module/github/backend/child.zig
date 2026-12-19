@@ -1,5 +1,4 @@
 const std = @import("std");
-const c = std.c;
 const sys = @import("sys.zig");
 const Str = []const u8;
 const Allocator = std.mem.Allocator;
@@ -9,126 +8,120 @@ pub const Program = enum { gh, git };
 pub const Command = struct {
     program: Program = .gh,
     args: []const Str,
+    input: ?Str = null,
 };
 
 // Use an absolute executable, never a relative PATH entry or a shell fallback.
-fn executable(a: Allocator, program: Program) ![:0]const u8 {
-    var dirs = std.mem.tokenizeScalar(u8, sys.getenv("PATH") orelse return error.Missing, ':');
-    const name = @tagName(program);
-    while (dirs.next()) |dir| {
-        if (dir[0] != '/') continue;
-        const path = try std.fmt.allocPrintSentinel(a, "{s}/{s}", .{ dir, name }, 0);
-        if (sys.executable(path)) return path;
+fn executable(a: Allocator, program: Program) !Str {
+    const path = try sys.getenv(a, "PATH") orelse return error.Missing;
+    var dirs = std.mem.tokenizeScalar(u8, path, std.fs.path.delimiter);
+    const name: Str = if (sys.windows) switch (program) {
+        .gh => "gh.exe",
+        .git => "git.exe",
+    } else @tagName(program);
+    while (dirs.next()) |entry| {
+        const dir = if (sys.windows and entry.len >= 2 and entry[0] == '"' and entry[entry.len - 1] == '"') entry[1 .. entry.len - 1] else entry;
+        if (!sys.absolute(dir)) continue;
+        const candidate = try std.fs.path.join(a, &.{ dir, name });
+        const stat = std.Io.Dir.cwd().statFile(sys.io, candidate, .{}) catch continue;
+        if (stat.kind != .file) continue;
+        if (!sys.windows) std.Io.Dir.accessAbsolute(sys.io, candidate, .{ .execute = true }) catch continue;
+        return candidate;
     }
     return error.Missing;
 }
 
-fn environment(a: Allocator) ![:null]?[*:0]u8 {
-    const fixed = [_]Str{
-        "PATH=/usr/bin:/bin:/usr/sbin:/sbin",
-        "GH_HOST=github.com",
-        "GH_PROMPT_DISABLED=1",
-        "GH_NO_UPDATE_NOTIFIER=1",
-        "GH_NO_EXTENSION_UPDATE_NOTIFIER=1",
-        "GH_PAGER=",
-        "GIT_TERMINAL_PROMPT=0",
-        "NO_COLOR=1",
-    };
-    const inherited = [_][:0]const u8{ "HOME", "GH_CONFIG_DIR", "XDG_CONFIG_HOME", "SSH_AUTH_SOCK" };
-    const env = try a.allocSentinel(?[*:0]u8, fixed.len + inherited.len, null);
-    var n: usize = 0;
-    // gh and git own their sessions. Don't enumerate the parent's environment.
-    for (inherited) |key| {
-        const value = sys.getenv(key) orelse continue;
-        if (!std.fs.path.isAbsolute(value)) continue;
-        env[n] = try std.fmt.allocPrintSentinel(a, "{s}={s}", .{ key, value }, 0);
-        n += 1;
+fn environment(a: Allocator, program: Program, path: Str) !std.process.Environ.Map {
+    var env = std.process.Environ.Map.init(a);
+    const inherited = .{ "HOME", "GH_CONFIG_DIR", "XDG_CONFIG_HOME", "SSH_AUTH_SOCK" };
+    const extra = if (sys.windows)
+        .{ "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SystemRoot", "TEMP", "TMP", "ComSpec" }
+    else if (@import("builtin").os.tag == .linux)
+        .{"XDG_RUNTIME_DIR"}
+    else
+        .{};
+    inline for (inherited ++ extra) |key| {
+        if (try sys.getenv(a, key)) |value| {
+            if (sys.absolute(value)) try env.put(key, value);
+        }
     }
-    for (fixed) |entry| {
-        env[n] = try a.dupeSentinel(u8, entry, 0);
-        n += 1;
+    if (sys.windows) {
+        const tool_dir = std.fs.path.dirname(path) orelse return error.Missing;
+        const git = if (program == .git) path else executable(a, .git) catch |err| switch (err) {
+            error.Missing => path,
+            else => return err,
+        };
+        const git_dir = std.fs.path.dirname(git) orelse return error.Missing;
+        var search: std.ArrayList(u8) = .empty;
+        try search.appendSlice(a, tool_dir);
+        if (!std.ascii.eqlIgnoreCase(tool_dir, git_dir)) try search.print(a, ";{s}", .{git_dir});
+        if (env.get("SystemRoot")) |root| {
+            try env.put("WINDIR", root);
+            try search.print(a, ";{s}\\System32;{s}", .{ root, root });
+        }
+        try env.put("PATH", search.items);
+        try env.put("PATHEXT", ".EXE");
+        try env.put("NoDefaultCurrentDirectoryInExePath", "1");
+    } else {
+        try env.put("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
     }
-    env[n] = null;
-    return env[0..n :null];
-}
-
-fn check(rc: c_int) !void {
-    if (rc != 0) return error.Spawn;
+    try env.put("GH_HOST", "github.com");
+    try env.put("GH_PROMPT_DISABLED", "1");
+    try env.put("GH_NO_UPDATE_NOTIFIER", "1");
+    try env.put("GH_NO_EXTENSION_UPDATE_NOTIFIER", "1");
+    try env.put("GH_PAGER", "");
+    try env.put("GIT_TERMINAL_PROMPT", "0");
+    try env.put("NO_COLOR", "1");
+    return env;
 }
 
 pub const Child = struct {
     program: Program,
-    pid: sys.pid_t,
-    fd: sys.fd_t,
+    process: sys.platform.Process,
     buf: []u8,
     used: usize = 0,
 
     pub fn start(a: Allocator, cmd: Command, cwd: ?Str) !Child {
-        const path = try executable(a, cmd.program);
-        const argv = try a.allocSentinel(?[*:0]const u8, cmd.args.len + 1, null);
-        argv[0] = path.ptr;
-        for (cmd.args, 1..) |arg, i| argv[i] = (try a.dupeSentinel(u8, arg, 0)).ptr;
-        const env = try environment(a);
+        var scratch = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+        defer scratch.deinit();
+        const tmp = scratch.allocator();
+        const argv = try tmp.alloc(Str, cmd.args.len + 1);
+        argv[0] = try executable(tmp, cmd.program);
+        @memcpy(argv[1..], cmd.args);
+        const env = try environment(tmp, cmd.program, argv[0]);
         const buf = try a.alloc(u8, max_bytes + 1);
-        const pipe = try sys.pipe();
-        defer sys.close(pipe[1]);
-        errdefer sys.close(pipe[0]);
-        try sys.nonblocking(pipe[0]);
-        var attr: c.posix_spawnattr_t = undefined;
-        try check(c.posix_spawnattr_init(&attr));
-        defer _ = c.posix_spawnattr_destroy(&attr);
-        // Default pgroup 0 means the new child leads its own group.
-        try check(c.posix_spawnattr_setflags(&attr, .{ .SETPGROUP = true, .CLOEXEC_DEFAULT = true }));
-        var actions: c.posix_spawn_file_actions_t = undefined;
-        try check(c.posix_spawn_file_actions_init(&actions));
-        defer _ = c.posix_spawn_file_actions_destroy(&actions);
-        try check(c.posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", 0, 0));
-        try check(c.posix_spawn_file_actions_adddup2(&actions, pipe[1], 1));
-        try check(c.posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", 1, 0));
-        try check(c.posix_spawn_file_actions_addchdir_np(&actions, (try a.dupeSentinel(u8, cwd orelse "/", 0)).ptr));
-        var pid: sys.pid_t = undefined;
-        try check(c.posix_spawn(&pid, path.ptr, &actions, &attr, argv.ptr, env.ptr));
-        return .{ .program = cmd.program, .pid = pid, .fd = pipe[0], .buf = buf };
+        const process = if (sys.windows)
+            try sys.platform.Process.spawn(argv, &env, cwd, cmd.input)
+        else
+            try sys.platform.Process.spawn(tmp, argv, &env, cwd);
+        return .{ .program = cmd.program, .process = process, .buf = buf };
     }
 
     pub const Output = struct { bytes: Str, failed: bool };
-    // Never wait for a running process just because it closed stdout.
-    // Exit 1 keeps its output: `gh api --include` still prints the HTTP error.
+    // Neither stdout EOF nor process exit is sufficient by itself. The pipe
+    // can still contain the HTTP error from `gh api --include` after exit 1.
     pub fn step(self: *Child, readable: bool) !?Output {
-        if (readable and self.fd >= 0) {
-            const n = sys.read(self.fd, self.buf[self.used..]) catch |e| switch (e) {
-                error.WouldBlock => return null,
-                else => return e,
-            };
+        const status = try self.process.poll();
+        if (self.process.stdout) |out| {
+            if (!readable) return null;
+            const n = try sys.read(out, self.buf[self.used..]);
             self.used += n;
             if (self.used > max_bytes) return error.Limit;
             if (n != 0) return null;
-            sys.close(self.fd);
-            self.fd = -1;
+            out.close(sys.io);
+            self.process.stdout = null;
         }
-        if (self.fd >= 0) return null;
-        const res = sys.waitpid(self.pid, true);
-        if (res.pid == 0) return null;
-        self.pid = 0;
-        if (!res.exited) return error.Upstream;
-        if (self.program == .git) {
-            return .{ .bytes = self.buf[0..self.used], .failed = res.code != 0 };
-        }
-        return switch (res.code) {
-            0 => .{ .bytes = self.buf[0..self.used], .failed = false },
-            1 => .{ .bytes = self.buf[0..self.used], .failed = true },
+        const code = status orelse return null;
+        const bytes = self.buf[0..self.used];
+        if (self.program == .git) return .{ .bytes = bytes, .failed = code != 0 };
+        return switch (code) {
+            0, 1 => .{ .bytes = bytes, .failed = code != 0 },
             4 => error.Auth,
             else => error.Upstream,
         };
     }
 
     pub fn stop(self: *Child) void {
-        if (self.fd >= 0) sys.close(self.fd);
-        if (self.pid > 0) {
-            sys.kill(-self.pid, .KILL) catch {
-                sys.kill(self.pid, .KILL) catch {};
-            };
-            _ = sys.waitpid(self.pid, false);
-        }
+        self.process.stop();
     }
 };

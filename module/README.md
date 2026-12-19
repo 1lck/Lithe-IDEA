@@ -2,7 +2,7 @@
 
 ## 使用 GitHub 工具窗口
 
-当前支持 Apple Silicon Mac。安装包含 GitHub 模块的桌面包后，确认 `gh` 已登录 github.com，在右侧工具窗口或命令面板打开 GitHub。输入 `owner/name`，或留空让模块识别当前仓库。可在插件管理页卸载模块。
+模块按 macOS、Linux、Windows 的 amd64 和 arm64 分别构建；各平台的运行验证与宿主支持范围见模块说明。安装包含 GitHub 模块的桌面包后，确认 `gh` 已登录 github.com，在右侧工具窗口或命令面板打开 GitHub。输入 `owner/name`，或留空让模块识别当前仓库。可在插件管理页卸载模块。
 
 ## 单独构建与验证
 
@@ -10,6 +10,8 @@
 
 ```sh
 make -C module/github package
+make -C module/github test-package
+# macOS 完整验证（需配套 Core）
 make -C module/github check
 ```
 

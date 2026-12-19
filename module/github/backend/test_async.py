@@ -19,8 +19,13 @@ if os.path.exists(canned):
     with open(os.path.join(os.environ['HOME'], 'calls'), 'a') as calls:
         calls.write(json.dumps({'args': args, 'cwd': os.getcwd()}) + '\n')
     line = ' '.join(args)
+    marker = os.path.join(os.environ['HOME'], 'move-on-fetch')
+    if args[0] == 'fetch' and os.path.exists(marker):
+        os.rename(marker, marker + '.done')
     for needle, output, code in json.load(open(canned)):
         if needle in line:
+            if 'status --porcelain=v2' in line and os.path.exists(marker + '.done'):
+                output = output.replace('branch.head main', 'branch.head changed')
             os.write(1, output.encode())
             sys.exit(code)
     sys.exit(1)
@@ -32,7 +37,25 @@ with socket.socket(socket.AF_UNIX) as gate:
     gate.settimeout(10)
     gate.connect(os.path.join(os.environ['HOME'], 'gate'))
     gate.sendall(f'{os.getpid()}\n'.encode())
-    if gate.recv(1) == b'w':
+    command = gate.recv(1)
+    if command == b'v':
+        keys = ('GH_CONFIG_DIR', 'XDG_CONFIG_HOME', 'GH_HOST', 'GIT_TERMINAL_PROMPT',
+                'GH_TOKEN', 'GITHUB_TOKEN', 'HTTPS_PROXY')
+        gate.sendall((json.dumps({k: os.environ[k] for k in keys if k in os.environ}) + '\n').encode())
+        gate.recv(1)
+    if command == b't':
+        # The grandchild keeps stdout open. Its own connection is a lifetime
+        # witness even when the direct child has already been reaped.
+        import subprocess
+        with subprocess.Popen([sys.executable, __file__, 'helper']) as helper:
+            try:
+                if gate.recv(1) == b'x':
+                    os.write(1, b'HTTP/2 200 OK\r\n\r\n[]')
+                    os._exit(0)  # Leave the helper holding stdout.
+            finally:
+                helper.kill()
+                helper.wait(timeout=3)
+    if command == b'w':
         body = '{"number":7,"title":"slow","state":"open"}'
         if '?' in sys.argv[-1]:
             body = '[' + body + ']'
@@ -57,7 +80,10 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(server.wait_closed)
         self.addCleanup(server.close)
         self.proc = await asyncio.create_subprocess_exec(
-            executable, env={'HOME': str(root), 'PATH': str(root)}, cwd=str(root),
+            executable, env={'HOME': str(root), 'PATH': os.pathsep.join(['relative', str(root)]),
+                             'GH_CONFIG_DIR': str(root / 'config dir'), 'XDG_CONFIG_HOME': 'relative',
+                             'GH_TOKEN': 'unused', 'GITHUB_TOKEN': 'unused', 'HTTPS_PROXY': 'unused'},
+            cwd=str(root),
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
         self.addAsyncCleanup(self.stop)
         offer = {'versions': [0]}
@@ -192,6 +218,33 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ProcessLookupError):
             os.kill(pid, 0)
 
+    async def test_path_and_child_environment(self):
+        wrong = self.root / 'relative' / 'gh'
+        wrong.parent.mkdir()
+        wrong.write_text('#!/bin/sh\nexit 4\n')
+        wrong.chmod(0o700)
+        _, reader, writer = await self.invoke()
+        writer.write(b'v')
+        result = json.loads(await asyncio.wait_for(reader.readline(), 3))
+        self.assertEqual(result, {'GH_CONFIG_DIR': str(self.root / 'config dir'),
+                                  'GH_HOST': 'github.com', 'GIT_TERMINAL_PROMPT': '0'})
+        await self.cancel(2)
+
+    async def test_cancel_tree(self):
+        _, _, parent = await self.invoke()
+        parent.write(b't')
+        _, helper, _ = await self.started()
+        await self.cancel(2)
+        self.assertEqual(await asyncio.wait_for(helper.read(1), 3), b'')
+
+    async def test_exited_leader_with_inherited_stdout(self):
+        _, _, parent = await self.invoke()
+        parent.write(b't')
+        _, helper, _ = await self.started()
+        parent.write(b'x')
+        self.assertEqual(await asyncio.wait_for(helper.read(1), 3), b'')
+        self.assertEqual((await self.reply(2))['result']['items'], [])
+
     async def test_cancel_pending_host_request(self):
         self.send('lithe/function/invoke', 2, functionID='github.list',
                   operationID='test', params={'kind': 'pulls'},
@@ -276,16 +329,81 @@ class Backend(unittest.IsolatedAsyncioTestCase):
                                     '--include', 'repos/demo/repo/issues/7/comments'])
         self.assertEqual(args[7:], ['-f', 'body=LGTM'])
 
+    def merge_answers(self, response, code=0, **changes):
+        pr = dict(number=7, state='open', merged=False, draft=False, mergeable=True,
+                  head={'sha': 'a' * 40})
+        pr.update(changes)
+        self.can(['--method GET --include repos/demo/repo/pulls/7',
+                  'HTTP/2 200 OK\r\n\r\n' + json.dumps(pr), 0],
+                 ['pulls/7/merge', response, code])
+
+    async def merge(self):
+        return await self.call('act', repo='demo/repo', action='merge', number=7,
+                               method='squash', headSha='a' * 40)
+
+    async def test_merge_requires_current_positive_facts(self):
+        for change in [dict(mergeable=None), dict(mergeable=False), dict(mergeable='true'),
+                       dict(state='closed'), dict(merged=True), dict(draft=True), dict(draft=None),
+                       dict(head={'sha': 'b' * 40})]:
+            with self.subTest(change=change):
+                self.merge_answers('HTTP/2 200 OK\r\n\r\n{"merged":true}', **change)
+                start = len(self.calls())
+                result = (await self.merge())['result']
+                self.assertFalse(result['ok'])
+                self.assertTrue(result['message'])
+                self.assertEqual([c['args'][4:] for c in self.calls()[start:]],
+                                 [['GET', '--include', 'repos/demo/repo/pulls/7']])
+
+    async def test_merge_busy_until_cancelled(self):
+        params = dict(repo='demo/repo', number=7, action='merge', method='squash', headSha='a' * 40)
+        self.send('lithe/function/invoke', 3, functionID='github.act', operationID='first', params=params)
+        await self.started()
+        duplicate = await self.call('act', **{**params, 'repo': 'Demo/Repo', 'method': 'merge'})
+        self.assertEqual(duplicate['error']['data']['code'], 'github.busy')
+        await self.cancel(3)
+        self.merge_answers('HTTP/2 200 OK\r\n\r\n{"merged":true}')
+        self.assertTrue((await self.merge())['result']['ok'])
+
+    async def test_checkout_busy_while_waiting_for_workspace(self):
+        params = dict(repo='demo/repo', number=7, action='checkout', headRef='topic',
+                      headSha='a' * 40, previewToken='b' * 64)
+        context = dict(contextID='demo', generation=1)
+        self.send('lithe/function/invoke', 3, functionID='github.act', operationID='first',
+                  params=params, context=context)
+        self.assertEqual((await self.reply(1))['method'], 'lithe/host/getCapabilities')
+        duplicate = await self.call('act', context=context, **params)
+        self.assertEqual(duplicate['error']['data']['code'], 'github.busy')
+        self.send('$/cancelRequest', id=3)
+        self.assertEqual((await self.reply(None))['params']['id'], 1)
+        self.assertEqual((await self.reply(3))['error']['code'], -32800)
+        self.assertEqual(self.calls(), [])
+
+    async def test_merge_invalid_preflight_never_writes(self):
+        for change in [dict(number=8), dict(head={}), dict(head={'sha': 'x' * 40})]:
+            self.merge_answers('HTTP/2 200 OK\r\n\r\n{"merged":true}', **change)
+            self.assertEqual((await self.merge())['error']['data']['code'], 'github.response')
+        self.assertEqual([c['args'][4] for c in self.calls()], ['GET'] * 3)
+
+    async def test_merge_pins_reviewed_sha_and_requires_merged(self):
+        for body, ok in [({'merged': True}, True), ({'merged': False, 'message': 'Not merged'}, False),
+                         ({}, False), ({'merged': 'true'}, False)]:
+            with self.subTest(body=body):
+                self.merge_answers('HTTP/2 200 OK\r\n\r\n' + json.dumps(body))
+                result = (await self.merge())['result']
+                self.assertEqual(result['ok'], ok)
+                if 'message' in body:
+                    self.assertEqual(result['message'], body['message'])
+                self.assertEqual(self.calls()[-1]['args'][4:], ['PUT', '--include',
+                    'repos/demo/repo/pulls/7/merge', '-f', 'merge_method=squash', '-f', 'sha=' + 'a' * 40])
+
     async def test_merge_rejected_keeps_reason(self):
         # gh exits non-zero on 4xx; the backend still returns GitHub's message.
-        self.can(['pulls/7/merge', 'HTTP/2 405 Method Not Allowed\r\n\r\n'
-                  '{"message":"Pull Request is not mergeable"}', 1])
-        msg = await self.call('act', repo='demo/repo', action='merge', number=7, method='squash')
-        self.assertEqual(msg['result']['ok'], False)
+        self.merge_answers('HTTP/2 405 Method Not Allowed\r\n\r\n'
+                           '{"message":"Pull Request is not mergeable"}', 1)
+        msg = await self.merge()
+        self.assertFalse(msg['result']['ok'])
         self.assertEqual(msg['result']['message'], 'Pull Request is not mergeable')
-        args = self.calls()[0]['args']
-        self.assertIn('PUT', args)
-        self.assertEqual(args[-2:], ['-f', 'merge_method=squash'])
+        self.assertEqual([c['args'][4] for c in self.calls()], ['GET', 'PUT'])
 
     async def test_create_uses_default_branch(self):
         self.can(['--method GET --include repos/demo/repo', 'HTTP/2 200 OK\r\n\r\n'
@@ -306,7 +424,11 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         cases = [dict(action='comment', number=7, body=' \n'),
                  dict(action='review', number=7, event='DISMISS', body='x'),
                  dict(action='review', number=7, event='REQUEST_CHANGES', body=''),
-                 dict(action='merge', number=7, method='octopus'),
+                 dict(action='merge', number=7, method='octopus', headSha='a' * 40),
+                 dict(action='merge', number=7, method='merge'),
+                 dict(action='merge', number=7, method='merge', headSha='x' * 40),
+                 dict(action='checkout', number=7, headRef='test', headSha='a' * 40),
+                 dict(action='checkoutPreview', number=7, headRef='bad\0ref', headSha='a' * 40),
                  dict(action='create', title='t', head='main', base='main'),
                  dict(action='create', title='t', head='bad..ref'),
                  dict(action='delete', number=7)]
@@ -434,6 +556,14 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(args[5].startswith('query='))
         self.assertEqual(args[6:], ['-f', 'owner=demo', '-f', 'name=repo'])
 
+    async def test_state_replace_does_not_follow_predictable_temp_path(self):
+        existing = self.root / 'unrelated'
+        existing.write_bytes(b'intact')
+        (self.root / 'github-repositories.json.tmp').symlink_to(existing)
+        msg = await self.call('repos', action='add', repos=['demo/repo'])
+        self.assertEqual(msg['result']['selected'], 'demo/repo')
+        self.assertEqual(existing.read_bytes(), b'intact')
+
     async def test_repositories_persist(self):
         msg = await self.call('repos', action='get')
         self.assertEqual(msg['result'], {'registered': [], 'selected': ''})
@@ -452,23 +582,94 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         msg = await self.call('repos', action='add', repos=['bad repo'])
         self.assertEqual(msg['error']['code'], -32602)
 
-    async def test_checkout_requires_matching_workspace(self):
-        self.can(['repo view', '{"nameWithOwner":"other/repo","url":"https://github.com/other/repo"}', 0],
-                 ['pr checkout', '', 0])
-        context = {'contextID': 'demo', 'generation': 1}
-        self.send('lithe/function/invoke', 2, functionID='github.act', operationID='test',
-                  params={'repo': 'demo/repo', 'action': 'checkout', 'number': 7}, context=context)
+    async def answer_workspace(self, context):
         method = 'lithe/host/workspace/getContext'
-        self.assertEqual((await self.reply(1))['method'], 'lithe/host/getCapabilities')
-        self.write({'jsonrpc': '2.0', 'id': 1, 'result': {'services': {'workspace': {'methods': [method]}}}})
-        self.assertEqual((await self.reply(2))['method'], method)
-        self.write({'jsonrpc': '2.0', 'id': 2, 'result': {**context, 'authority': {'kind': 'local'},
+        req = await self.receive()
+        self.assertEqual(req['method'], 'lithe/host/getCapabilities', req)
+        self.write({'jsonrpc': '2.0', 'id': req['id'], 'result': {'services': {'workspace': {'methods': [method]}}}})
+        req = await self.receive()
+        self.assertEqual(req['method'], method)
+        self.assertEqual(req['params']['context'], context)
+        self.write({'jsonrpc': '2.0', 'id': req['id'], 'result': {**context, 'authority': {'kind': 'local'},
                     'folders': [{'path': str(self.root)}]}})
-        msg = await self.reply(None)  # operationFailed log precedes the error.
-        self.assertEqual(msg['params']['code'], 'github.workspace')
-        self.assertEqual((await self.reply(2))['error']['data']['code'], 'github.workspace')
-        self.assertEqual([c['args'][0] for c in self.calls()], ['repo'])
-        self.assertEqual(self.calls()[0]['cwd'], str(self.root))
+
+    async def test_git_fallback_for_repository_detection(self):
+        git = self.root / 'git'
+        git.write_text(FAKE_GH)
+        git.chmod(0o700)
+        self.can(['repo view', '', 1], ['remote get-url origin', 'git@github.com:demo/repo.git\n', 0],
+                 ['repos/demo/repo/pulls?', 'HTTP/2 200 OK\r\n\r\n[]', 0])
+        context = {'contextID': 'demo', 'generation': 1}
+        self.send('lithe/function/invoke', 'list', functionID='github.list', operationID='detect',
+                  params={'kind': 'pulls'}, context=context)
+        await self.answer_workspace(context)
+        self.assertEqual((await self.reply('list'))['result']['repo'], 'demo/repo')
+        self.assertEqual([c['args'][0] for c in self.calls()], ['repo', 'remote', 'api'])
+
+    async def checkout(self, token=None, generation=1, **changes):
+        context = {'contextID': 'demo', 'generation': generation}
+        params = dict(repo='demo/repo', number=7, headRef='feature/test', headSha='a' * 40,
+                      action='checkoutPreview' if token is None else 'checkout')
+        if token is not None:
+            params['previewToken'] = token
+        params.update(changes)
+        self.send('lithe/function/invoke', 'co', functionID='github.act', operationID='test',
+                  params=params, context=context)
+        await self.answer_workspace(context)
+        reply = await self.receive()
+        if reply.get('method') == 'lithe/log':
+            self.assertEqual(reply['params']['kind'], 'operationFailed')
+            self.assertNotIn('github.com', json.dumps(reply))
+            reply = await self.reply('co')
+        self.assertEqual(reply['id'], 'co')
+        self.assertNotIn('github.com', json.dumps(reply))
+        return reply
+
+    def checkout_answers(self, origin='git@github.com:demo/repo.git', branch='main', head='b' * 40,
+                         dirty='', refs='', fetched='a' * 40, fetch_code=0, switch_code=0):
+        git = self.root / 'git'
+        if not git.exists():
+            git.write_text(FAKE_GH)
+            git.chmod(0o700)
+        self.can(['remote get-url origin', origin + '\n', 0],
+                 ['status --porcelain=v2', f'# branch.oid {head}\n# branch.head {branch}\n{dirty}', 0],
+                 ['for-each-ref', refs, 0], ['fetch ', '', fetch_code],
+                 ['rev-parse --verify FETCH_HEAD^{commit}', fetched + '\n', 0],
+                 ['checkout -b', '', switch_code])
+
+    async def test_checkout_crlf_status_and_conflicts(self):
+        for refs, allowed in [('', True), ('refs/heads/pr/7-feature-test\r\n', False)]:
+            self.checkout_answers(head='b' * 40 + '\r', branch='main\r', refs=refs)
+            self.assertEqual((await self.checkout())['result']['ok'], allowed)
+
+    async def test_checkout_requires_matching_workspace(self):
+        self.checkout_answers(origin='https://github.com/other/repo.git')
+        msg = await self.checkout()
+        self.assertEqual(msg['error']['data']['code'], 'github.workspace')
+        self.assertEqual(self.calls(), [{'args': ['remote', 'get-url', 'origin'], 'cwd': str(self.root)}])
+
+    async def test_checkout_preview_refuses_conflicts_and_dirty_tree(self):
+        for changes in [dict(refs='refs/heads/pr\n'), dict(refs='refs/heads/pr/7-feature-test\n'),
+                        dict(refs='refs/heads/pr/7-feature-test/child\n'), dict(dirty='? untracked\n')]:
+            with self.subTest(changes=changes):
+                self.checkout_answers(**changes)
+                result = (await self.checkout())['result']
+                self.assertFalse(result['ok'])
+                self.assertTrue(result['message'])
+                self.assertFalse(result.get('previewToken'))
+        self.assertFalse(any(c['args'][0] in ('fetch', 'checkout', 'pr') for c in self.calls()))
+
+    async def test_checkout_rechecks_reviewed_workspace_before_fetch(self):
+        self.checkout_answers()
+        token = (await self.checkout())['result']['previewToken']
+        for changes in [dict(head='c' * 40), dict(branch='other'), dict(dirty='? file\n'),
+                        dict(origin='https://github.com/demo/repo.git'), dict(refs='refs/heads/pr\n')]:
+            self.checkout_answers(**changes)
+            self.assertFalse((await self.checkout(token))['result']['ok'], changes)
+        self.checkout_answers()
+        for changes in [dict(number=8), dict(headRef='topic'), dict(headSha='d' * 40), dict(generation=2)]:
+            self.assertFalse((await self.checkout(token, **changes))['result']['ok'], changes)
+        self.assertFalse(any(c['args'][0] in ('fetch', 'checkout', 'pr') for c in self.calls()))
 
     async def test_checks_combines_legacy_statuses_and_details_url(self):
         self.can(['repos/demo/repo/pulls/7', 'HTTP/2 200 OK\r\n\r\n{"number":7,"head":{"sha":"' + 'a' * 40 + '"}}', 0],
@@ -498,7 +699,8 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         open_req = await self.reply(3)
         self.assertEqual(open_req['method'], 'lithe/host/editor/open')
         self.assertEqual(open_req['params']['resource'], {'rootID': 'root-1', 'path': 'src/a.zig'})
-        self.assertEqual(open_req['params']['range']['start']['line'], 12)
+        position = {'line': 12, 'column': 1}
+        self.assertEqual(open_req['params']['range'], {'start': position, 'end': position})
         self.write({'jsonrpc': '2.0', 'id': 3, 'result': {'opened': True}})
         self.assertEqual((await self.reply(3))['result'], {'ok': True})
 
@@ -527,36 +729,55 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         self.write({'jsonrpc': '2.0', 'id': 1, 'result': {'opened': True}})
         self.assertEqual((await self.reply(2))['result'], {'ok': True})
 
-    async def test_git_fallback_for_detect_and_checkout(self):
-        git_bin = self.root / 'git'
-        git_bin.write_text(FAKE_GH)
-        git_bin.chmod(0o700)
-        self.can(
-            ['repo view', '', 1],
-            ['remote get-url origin', 'git@github.com:demo/repo.git\n', 0],
-            ['pr checkout 7', '', 1],
-            ['fetch origin refs/pull/7/head', '', 0],
-            ['checkout -B pr-7 FETCH_HEAD', '', 0],
-        )
+    async def test_checkout_only_creates_reviewed_branch_at_exact_commit(self):
+        self.checkout_answers(refs='refs/heads/pr/7-feature-testing\n')
+        preview = (await self.checkout())['result']
+        self.assertTrue(preview['ok'])
+        self.assertEqual(preview['branch'], 'pr/7-feature-test')
+        self.assertEqual(len(preview['previewToken']), 64)
+        self.assertEqual(len(self.calls()), 3)
+        result = (await self.checkout(preview['previewToken']))['result']
+        self.assertEqual(result, {'ok': True, 'number': 7, 'url': '', 'message': ''})
+        calls = [c['args'] for c in self.calls()]
+        self.assertEqual(calls[:3], calls[3:6])
+        self.assertEqual(calls[:3], calls[8:11])
+        self.assertEqual(calls[6][-2:], ['origin', 'refs/pull/7/head'])
+        self.assertIn('--refmap=', calls[6])
+        self.assertEqual(calls[7], ['rev-parse', '--verify', 'FETCH_HEAD^{commit}'])
+        self.assertEqual(calls[11:], [['checkout', '-b', 'pr/7-feature-test', '--no-overwrite-ignore',
+                                      'a' * 40, '--']])
+
+    async def test_checkout_rechecks_after_fetch_and_never_retries_forcefully(self):
+        self.checkout_answers()
+        token = (await self.checkout())['result']['previewToken']
+        for changes in [dict(fetch_code=1), dict(fetched='c' * 40), dict(switch_code=1)]:
+            self.checkout_answers(**changes)
+            self.assertFalse((await self.checkout(token))['result']['ok'])
+        self.checkout_answers()
+        # Change the facts at the fetch boundary, not on a timer.
+        (self.root / 'move-on-fetch').touch()
+        self.assertFalse((await self.checkout(token))['result']['ok'])
+        switches = [c['args'][:2] for c in self.calls() if c['args'][0] in ('checkout', 'pr')]
+        self.assertEqual(switches, [['checkout', '-b']])
+
+    async def test_publish_rejects_changed_branch_or_push_remote(self):
+        git = self.root / 'git'
+        git.write_text(FAKE_GH)
+        git.chmod(0o700)
         context = {'contextID': 'demo', 'generation': 1}
-        self.send('lithe/function/invoke', 2, functionID='github.act', operationID='co1',
-                  params={'repo': 'demo/repo', 'action': 'checkout', 'number': 7}, context=context)
-        method = 'lithe/host/workspace/getContext'
-        self.assertEqual((await self.reply(1))['method'], 'lithe/host/getCapabilities')
-        self.write({'jsonrpc': '2.0', 'id': 1, 'result': {'services': {'workspace': {'methods': [method]}}}})
-        self.assertEqual((await self.reply(2))['method'], method)
-        self.write({'jsonrpc': '2.0', 'id': 2, 'result': {**context, 'authority': {'kind': 'local'},
-                    'folders': [{'path': str(self.root)}]}})
-        res = (await self.reply(2))['result']
-        self.assertEqual(res, {'ok': True, 'number': 7, 'url': '', 'message': ''})
-        called = [c['args'][:2] for c in self.calls()]
-        self.assertEqual(called, [
-            ['repo', 'view'],
-            ['remote', 'get-url'],
-            ['pr', 'checkout'],
-            ['fetch', 'origin'],
-            ['checkout', '-B'],
-        ])
+        url = 'git@github.com:demo/repo.git\n'
+        for branch, remote in [('other', url), ('', url), ('feat/new-ui', 'git@github.com:demo/other.git\n'),
+                               ('feat/new-ui', url + url)]:
+            self.can(['symbolic-ref --quiet HEAD', 'refs/heads/' + branch if branch else '', 0 if branch else 1],
+                     ['remote get-url --push --all origin', remote, 0], ['push -u', '', 0])
+            self.send('lithe/function/invoke', 'pub', functionID='github.act', operationID='pub',
+                      params={'action': 'publish', 'repo': 'demo/repo', 'head': 'feat/new-ui'}, context=context)
+            await self.answer_workspace(context)
+            reply = await self.receive()
+            if reply.get('method') == 'lithe/log':
+                reply = await self.reply('pub')
+            self.assertFalse(reply['result']['ok'])
+            self.assertFalse(any(call['args'][0] == 'push' for call in self.calls()))
 
     async def test_branch_detection_and_publish(self):
         git_bin = self.root / 'git'
@@ -566,7 +787,9 @@ class Backend(unittest.IsolatedAsyncioTestCase):
             ['rev-parse --abbrev-ref HEAD', 'feat/new-ui\n', 0],
             ['rev-parse --abbrev-ref --symbolic-full-name @{u}', '', 128],
             ['symbolic-ref --short refs/remotes/origin/HEAD', 'origin/main\n', 0],
-            ['push -u origin feat/new-ui', '', 0],
+            ['remote get-url --push --all origin', 'git@github.com:demo/repo.git\n', 0],
+            ['symbolic-ref --quiet HEAD', 'refs/heads/feat/new-ui\n', 0],
+            ['push -u --no-follow-tags origin refs/heads/feat/new-ui:refs/heads/feat/new-ui', '', 0],
         )
         context = {'contextID': 'demo', 'generation': 1}
         method = 'lithe/host/workspace/getContext'
@@ -580,14 +803,14 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.reply(2))['result'], {'branch': 'feat/new-ui', 'published': False, 'base': 'main'})
 
         self.send('lithe/function/invoke', 3, functionID='github.act', operationID='pub1',
-                  params={'action': 'publish', 'head': 'feat/new-ui'}, context=context)
+                  params={'action': 'publish', 'repo': 'demo/repo', 'head': 'feat/new-ui'}, context=context)
         self.assertEqual((await self.reply(3))['method'], 'lithe/host/getCapabilities')
         self.write({'jsonrpc': '2.0', 'id': 3, 'result': {'services': {'workspace': {'methods': [method]}}}})
         self.assertEqual((await self.reply(4))['method'], method)
         self.write({'jsonrpc': '2.0', 'id': 4, 'result': {**context, 'authority': {'kind': 'local'},
                     'folders': [{'path': str(self.root)}]}})
         self.assertEqual((await self.reply(3))['result'], {'ok': True, 'number': 0, 'url': '', 'message': ''})
-        self.assertEqual(self.calls()[-1]['args'], ['push', '-u', 'origin', 'feat/new-ui'])
+        self.assertEqual(self.calls()[-1]['args'], ['push', '-u', '--no-follow-tags', 'origin', 'refs/heads/feat/new-ui:refs/heads/feat/new-ui'])
 
     async def test_disconnect(self):
         pid, _, _ = await self.invoke()

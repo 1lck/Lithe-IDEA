@@ -11,6 +11,16 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 )
 
+// The marketplace uses Core's public request plans and the default HTTP transport,
+// independently of the window's GitHub account and its credentials.
+func marketplaceGitHubClient(kernel Kernel) *githubapi.Client {
+	planner, ok := kernel.(githubapi.Planner)
+	if !ok {
+		return nil
+	}
+	return githubapi.New(planner)
+}
+
 // pinnedMarketplace is the marketplace service of the reads a user waits on: the plugin page
 // and the automatic updates. It reads a GitHub-hosted index at the newest commit, which a
 // one-request anonymous lookup finds, so a release that has just reached the store shows at
@@ -18,7 +28,7 @@ import (
 // pinned read is logged and the canonical index read instead.
 func (a *App) pinnedMarketplace() *marketplace.Service {
 	service := marketplace.New(a.kernel, nil).WithMirror(a.marketplaceMirrorOptions())
-	client := a.githubAPI()
+	client := marketplaceGitHubClient(a.kernel)
 	if client == nil {
 		return service
 	}
@@ -59,7 +69,7 @@ func (a *App) pluginReleases(ctx context.Context, source settingswindow.PluginRe
 	kernel, ok := a.kernel.(interface {
 		GitHubParseRemote(ctx context.Context, remoteURL string) (core.GitHubRepo, error)
 	})
-	client := a.githubAPI()
+	client := marketplaceGitHubClient(a.kernel)
 	if !ok || client == nil {
 		return nil, false, nil
 	}

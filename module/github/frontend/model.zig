@@ -1,4 +1,5 @@
 const std = @import("std");
+const markdown = @import("markdown.zig");
 // Generated from viva.h and lithe_native.h by `zig translate-c` in the build script.
 pub const c = @import("c");
 pub const Str = []const u8;
@@ -31,12 +32,17 @@ pub const Repos = struct { registered: []const Str, selected: Str };
 pub const Comment = struct { author: Str, body: Str, created: Str };
 pub const Thread = struct { id: i64, path: Str, line: i64, author: Str, body: Str, created: Str, replyTo: i64 = 0 };
 pub const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", mergeable: Str = "", headSha: Str = "", labels: []const Str = &.{}, comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false };
-pub const Outcome = struct { ok: bool, number: u64 = 0, url: Str = "", message: Str = "" };
+pub const Outcome = struct { ok: bool, number: u64 = 0, url: Str = "", message: Str = "", branch: Str = "", previewToken: Str = "" };
+const CheckoutPreview = struct {
+    branch: [255]u8 = undefined,
+    branch_len: usize,
+    token: [64]u8,
+};
 pub const BranchInfo = struct { branch: Str = "", published: bool = false, base: Str = "" };
 pub const Phase = enum { idle, loading, ready, cancelled, failed, invalid, busy, malformed };
 pub const Action = enum { comment, approve, request_changes, merge, create, checkout, publish };
-// The state of the latest write. `unknown` means it was cancelled after it was sent.
-pub const Notice = enum { none, working, done, rejected, failed, busy, unknown };
+// A cancelled preview is read-only; only a sent write can have an unknown result.
+pub const Notice = enum { none, previewing, working, done, rejected, failed, busy, unknown };
 pub const MergeMethod = enum { merge, squash, rebase };
 pub const alloc = std.heap.c_allocator;
 pub const max_body = 65536;
@@ -56,6 +62,11 @@ fn containsIgnoreCase(haystack: Str, needle: Str) bool {
         if (std.ascii.eqlIgnoreCase(haystack[i..][0..needle.len], needle)) return true;
     }
     return false;
+}
+fn validHex(value: Str, len: usize) bool {
+    if (value.len != len) return false;
+    for (value) |ch| if (!std.ascii.isHex(ch)) return false;
+    return true;
 }
 fn validRepo(text: Str) bool {
     if (text.len == 0) return true;
@@ -290,8 +301,10 @@ pub const Model = struct {
     list_key: u32 = 100,
     seen: [max_entries]Seen = undefined,
     seen_len: usize = 0,
-    // A write runs beside the view request so the detail stays visible.
+    // Preview and write requests share one slot, separate from the visible detail.
     acting: ?u64 = null,
+    preview: ?CheckoutPreview = null,
+    merge_open: bool = false,
     action: Action = .comment,
     notice: Notice = .none,
     notice_number: u64 = 0,
@@ -373,9 +386,14 @@ pub const Model = struct {
         const old = m.acting orelse return;
         m.acting = null;
         if (m.cancel) |cancel| _ = cancel(m.owner, old);
-        m.notice = .unknown;
+        m.notice = if (m.notice == .previewing) .none else .unknown;
     }
     fn clearDetail(m: *Model) void {
+        // The PR row and first detail page own the checkout/merge inputs. Retire
+        // confirmations and reject late preview replies before replacing either.
+        if (m.notice == .previewing) m.cancelAct();
+        m.preview = null;
+        m.merge_open = false;
         if (m.detail) |value| value.deinit();
         m.detail = null;
         for (&m.more_pages) |*slot| {
@@ -793,6 +811,9 @@ pub const Model = struct {
     pub fn open(m: *Model, index: usize) void {
         const page = m.pageOf() orelse return;
         if (index >= page.items.len) return;
+        // A background inbox refresh can reorder the cached rows. Freeze this
+        // snapshot so the selected index still identifies the reviewed PR.
+        if (m.view == .inbox and m.kind == .inbox and m.inbox_pending != 0) m.cancelInbox();
         m.invalidate();
         m.clearDetail();
         m.selected = index;
@@ -834,8 +855,12 @@ pub const Model = struct {
         m.loadRepoList(1);
     }
     pub fn openUrl(m: *Model, url: Str) void {
-        if (m.stopped or url.len == 0) return;
-        _ = m.send("github.openUrl", .{ .url = url });
+        if (m.stopped or !markdown.webUrl(url)) return;
+        // The host bridge accepts lowercase schemes. Preserve path/query case.
+        var normalized: [markdown.max_url]u8 = undefined;
+        @memcpy(normalized[0..url.len], url);
+        for (normalized[0..std.mem.indexOfScalar(u8, url, ':').?]) |*ch| ch.* = std.ascii.toLower(ch.*);
+        _ = m.send("github.openUrl", .{ .url = normalized[0..url.len] });
     }
     pub fn openFile(m: *Model, path: Str, line: i64) void {
         if (m.stopped or path.len == 0) return;
@@ -875,28 +900,59 @@ pub const Model = struct {
         if (m.stopped or msg.len == 0) return;
         _ = m.send("github.notify", .{ .level = level, .text = msg });
     }
+    fn reviewedPull(m: *const Model) bool {
+        const it = m.item() orelse return false;
+        const d = m.detail orelse return false;
+        return m.detailKind() == .pulls and it.number != 0 and m.detailRepo().len != 0 and validHex(d.value.headSha, 40);
+    }
+    pub fn canMerge(m: *const Model) bool {
+        if (!m.reviewedPull()) return false;
+        const d = m.detail.?.value;
+        return std.mem.eql(u8, d.state, "open") and std.mem.eql(u8, d.mergeable, "mergeable");
+    }
+    pub fn canCheckout(m: *const Model) bool {
+        if (m.view != .repository or m.selectedRepo().len != 0 or !m.reviewedPull() or blank(m.item().?.headRef)) return false;
+        const state = m.detail.?.value.state;
+        return std.mem.eql(u8, state, "open") or std.mem.eql(u8, state, "draft");
+    }
+    pub fn previewCheckout(m: *Model) void {
+        if (m.acting != null or !m.canCheckout()) return;
+        m.preview = null;
+        const it = m.item().?;
+        m.action = .checkout;
+        m.notice_number = it.number;
+        m.message_len = 0;
+        m.beginAct(m.send("github.act", .{ .repo = m.detailRepo(), .action = "checkoutPreview", .number = it.number, .headRef = it.headRef, .headSha = m.detail.?.value.headSha }), .previewing);
+    }
     // Writes target the selected PR or issue; `create` and `publish` target the current repository.
     pub fn act(m: *Model, action: Action, body: Str, method: MergeMethod, form: *const Form) void {
         if (m.acting != null) return;
         const number = if (m.item()) |it| it.number else 0;
         const target = if (action == .create or action == .publish) m.resolved() else m.detailRepo();
         if (action != .create and action != .publish and number == 0) return;
+        if (action == .merge and !m.canMerge()) return;
+        if (action == .checkout and (m.preview == null or !m.canCheckout())) return;
+        defer m.preview = null;
         m.action = action;
         m.message_len = 0;
         m.notice_number = number;
         const status = switch (action) {
             .comment => m.send("github.act", .{ .repo = target, .action = "comment", .number = number, .body = body }),
             .approve, .request_changes => m.send("github.act", .{ .repo = target, .action = "review", .number = number, .event = if (action == .approve) "APPROVE" else "REQUEST_CHANGES", .body = body }),
-            .merge => m.send("github.act", .{ .repo = target, .action = "merge", .number = number, .method = @tagName(method) }),
-            .checkout => m.send("github.act", .{ .repo = target, .action = "checkout", .number = number }),
+            .merge => m.send("github.act", .{ .repo = target, .action = "merge", .number = number, .method = @tagName(method), .headSha = m.detail.?.value.headSha }),
+            .checkout => m.send("github.act", .{ .repo = target, .action = "checkout", .number = number, .headRef = m.item().?.headRef, .headSha = m.detail.?.value.headSha, .previewToken = m.preview.?.token[0..] }),
             .create => m.send("github.act", .{ .repo = target, .action = "create", .title = form.title(), .head = form.head(), .base = form.base(), .body = form.body(), .draft = form.draft }),
             .publish => m.send("github.act", .{ .repo = target, .action = "publish", .head = form.head() }),
-        } orelse {
+        };
+        m.beginAct(status, .working);
+    }
+    fn beginAct(m: *Model, result: ?u32, progress: Notice) void {
+        const status = result orelse {
             m.notice = .failed;
             return;
         };
         m.notice = switch (status) {
-            c.LITHE_NATIVE_OK => .working,
+            c.LITHE_NATIVE_OK => progress,
             c.LITHE_NATIVE_BUSY => .busy,
             else => .failed,
         };
@@ -999,8 +1055,10 @@ pub const Model = struct {
             if (!matchesInbox(m, it, page.viewer)) continue;
             m.all_count += 1;
             if (it.pull) m.pr_count += 1 else m.issue_count += 1;
-            if (m.kind_filter == .pr and !it.pull) continue;
-            if (m.kind_filter == .issues and it.pull) continue;
+            if (m.kind != .checks and m.kind != .files) {
+                if (m.kind_filter == .pr and !it.pull) continue;
+                if (m.kind_filter == .issues and it.pull) continue;
+            }
             if (m.count >= m.matches.len) break;
             m.matches[m.count] = i;
             m.count += 1;
@@ -1052,13 +1110,10 @@ pub const Model = struct {
         if (m.inbox_pending == 0) m.phase = .ready;
     }
     fn receiveAct(m: *Model, status: u32, result: [*c]const u8, len: u32) void {
+        const previewing = m.notice == .previewing;
         m.acting = null;
-        if (status != c.LITHE_NATIVE_OK) {
-            m.notice = .failed;
-            return;
-        }
         m.notice = .failed;
-        if (result == null or len == 0 or len > max_reply) return;
+        if (status != c.LITHE_NATIVE_OK or result == null or len == 0 or len > max_reply) return;
         const parsed = std.json.parseFromSlice(Outcome, alloc, result[0..len], .{ .allocate = .alloc_always }) catch return;
         defer parsed.deinit();
         const out = parsed.value;
@@ -1071,6 +1126,16 @@ pub const Model = struct {
             m.notice = .rejected;
             return;
         }
+        if (previewing) {
+            if (!m.canCheckout() or out.number != m.notice_number or out.number != m.item().?.number) return;
+            if (blank(out.branch) or out.branch.len > 255 or !validHex(out.previewToken, 64)) return;
+            for (out.branch) |ch| if (std.ascii.isControl(ch)) return;
+            m.preview = .{ .branch_len = out.branch.len, .token = out.previewToken[0..64].* };
+            @memcpy(m.preview.?.branch[0..out.branch.len], out.branch);
+            m.notice = .none;
+            return;
+        }
+        if (out.previewToken.len != 0 or out.branch.len != 0) return;
         m.notice = .done;
         if (out.number != 0) m.notice_number = out.number;
         switch (m.action) {
@@ -1200,13 +1265,14 @@ pub const Instance = struct {
     clear_filter: bool = false,
     copy: enum { idle, copied, failed } = .idle,
     body_start: usize = 0,
+    body_seq: u64 = 0,
+    body_fences: [max_reply / markdown.chunk_bytes]markdown.Fence = @splat(.{}),
+    markdown_budget: usize = 0,
     // Composer, merge dialog and new pull request form.
     clear_compose: bool = false,
     pressed: ?Action = null,
-    merge_open: bool = false,
     merge_reset: bool = false,
     merge_method: MergeMethod = .squash,
-    checkout_open: bool = false,
     create_open: bool = false,
     create_reset: bool = false,
     add_open: bool = false,

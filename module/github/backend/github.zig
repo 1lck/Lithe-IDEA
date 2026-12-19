@@ -18,7 +18,7 @@ const max_diff_side = 128 * 1024;
 const max_id = 9007199254740991;
 pub const Mode = enum { list, detail, act, repos, branch, openUrl, openFile, notify, showDiff };
 const Kind = enum { pulls, issues, notifications, checks, files, inbox };
-const Action = enum { comment, review, merge, create, checkout, publish };
+const Action = enum { comment, review, merge, create, checkoutPreview, checkout, publish };
 const State = enum { open, closed, all };
 const Item = struct {
     number: i64,
@@ -48,6 +48,7 @@ const Result = union(enum) {
     list: List,
     detail: Detail,
     act: Outcome,
+    preview: struct { ok: bool = true, number: i64, branch: Str, previewToken: Str },
     branch: Branch,
 
     pub fn jsonStringify(self: Result, stream: *std.json.Stringify) !void {
@@ -142,6 +143,11 @@ fn validRef(ref: Str) bool {
     for (ref) |ch| if (!std.ascii.isAlphanumeric(ch) and std.mem.indexOfScalar(u8, "._/-+", ch) == null) return false;
     return true;
 }
+fn validHex(value: Str, len: usize) bool {
+    if (value.len != len) return false;
+    for (value) |ch| if (!std.ascii.isHex(ch)) return false;
+    return true;
+}
 fn validText(value: Str, limit: usize) bool {
     return value.len <= limit and std.mem.indexOfScalar(u8, value, 0) == null and std.unicode.utf8ValidateSlice(value);
 }
@@ -187,6 +193,8 @@ pub const Act = struct {
     body: Str = "",
     event: Str = "",
     method: Str = "",
+    head_sha: Str = "",
+    preview_token: Str = "",
     title: Str = "",
     head: Str = "",
     base: Str = "",
@@ -196,6 +204,10 @@ pub const Act = struct {
         const action = std.meta.stringToEnum(Action, text(get(p, "action"))) orelse return error.Invalid;
         var act = Act{ .action = action, .body = try strParam(p, "body", max_body) };
         if (action != .create and action != .publish and n == 0) return error.Invalid;
+        if (action == .merge or action == .checkoutPreview or action == .checkout) {
+            act.head_sha = try strParam(p, "headSha", 40);
+            if (!validHex(act.head_sha, 40)) return error.Invalid;
+        }
         switch (action) {
             .comment => if (std.mem.trim(u8, act.body, " \t\r\n").len == 0) return error.Invalid,
             .review => {
@@ -218,7 +230,14 @@ pub const Act = struct {
                 act.draft = draft.bool;
                 if (act.title.len == 0 or !validRef(act.head) or (act.base.len != 0 and !validRef(act.base)) or eq(act.head, act.base)) return error.Invalid;
             },
-            .checkout => {},
+            .checkoutPreview, .checkout => {
+                act.head = try strParam(p, "headRef", 255);
+                if (act.head.len == 0) return error.Invalid;
+                if (action == .checkout) {
+                    act.preview_token = try strParam(p, "previewToken", 64);
+                    if (!validHex(act.preview_token, 64)) return error.Invalid;
+                }
+            },
             .publish => {
                 act.head = try strParam(p, "head", 255);
                 if (!validRef(act.head)) return error.Invalid;
@@ -228,8 +247,105 @@ pub const Act = struct {
     }
 };
 
+// Bind a read-only preview to this session, workspace, PR and git snapshot.
+// Never send remote URLs, local paths or raw git output back to the client.
+const Checkout = struct {
+    step: enum { origin, status, refs, fetch, fetched_head, create } = .origin,
+    branch: Str = "",
+    key: *const [32]u8 = undefined,
+    binding: Str = "",
+    origin: Str = "",
+    token: Str = "",
+    fetched: bool = false,
+
+    fn command(co: Checkout, a: Allocator, n: i64, sha: Str) !Command {
+        const args: []const Str = switch (co.step) {
+            .origin => &.{ "remote", "get-url", "origin" },
+            .status => &.{ "--no-optional-locks", "status", "--porcelain=v2", "--branch", "--untracked-files=normal", "--ignore-submodules=none", "--no-ahead-behind" },
+            .refs => &.{ "for-each-ref", "--format=%(refname)", "--ignore-case", "refs/heads/pr" },
+            // Ignore configured fetch refspecs: no existing branch should move.
+            .fetch => try a.dupe(Str, &.{ "fetch", "--no-tags", "--no-recurse-submodules", "--refmap=", "origin", try fmt(a, "refs/pull/{d}/head", .{n}) }),
+            .fetched_head => &.{ "rev-parse", "--verify", "FETCH_HEAD^{commit}" },
+            // FETCH_HEAD can change after verification. Use the immutable reviewed ID.
+            .create => try a.dupe(Str, &.{ "checkout", "-b", co.branch, "--no-overwrite-ignore", sha, "--" }),
+        };
+        return .{ .program = .git, .args = args };
+    }
+
+    fn conflicts(co: Checkout, refs: Str) bool {
+        var lines = std.mem.tokenizeAny(u8, refs, "\r\n");
+        while (lines.next()) |line| {
+            const prefix = "refs/heads/";
+            if (!std.mem.startsWith(u8, line, prefix)) return true;
+            const ref = line[prefix.len..];
+            if (std.ascii.eqlIgnoreCase(ref, "pr")) return true;
+            if (std.ascii.startsWithIgnoreCase(ref, co.branch) and
+                (ref.len == co.branch.len or ref[co.branch.len] == '/')) return true;
+        }
+        return false;
+    }
+
+    fn consume(co: *Checkout, q: *const Query, a: Allocator, bytes: Str, failed: bool) !?Result {
+        const act = q.act.?;
+        if (failed) {
+            if (co.step == .origin) return error.Workspace;
+            return q.rejected("Git checkout failed. Check the working tree and retry the preview.", "Git 检出失败，请检查工作树后重新预览。");
+        }
+        switch (co.step) {
+            .origin => {
+                const repo = parseGitHubRemote(bytes) orelse return error.Workspace;
+                if (!std.ascii.eqlIgnoreCase(q.repo, repo)) return error.Workspace;
+                co.origin = bytes;
+                co.step = .status;
+            },
+            .status => {
+                var lines = std.mem.tokenizeAny(u8, bytes, "\r\n");
+                const oid = lines.next() orelse return error.Workspace;
+                const branch = lines.next() orelse return error.Workspace;
+                const oid_prefix = "# branch.oid ";
+                const branch_prefix = "# branch.head ";
+                if (!std.mem.startsWith(u8, oid, oid_prefix) or !validHex(oid[oid_prefix.len..], 40) or
+                    !std.mem.startsWith(u8, branch, branch_prefix) or branch.len == branch_prefix.len) return error.Workspace;
+                while (lines.next()) |line| {
+                    if (!std.mem.startsWith(u8, line, "# "))
+                        return q.rejected("Commit or stash local changes before checking out.", "请先提交或暂存到储藏区，再检出拉取请求。");
+                }
+                const Hmac = std.crypto.auth.hmac.sha2.HmacSha256;
+                var mac = Hmac.init(co.key);
+                mac.update(co.binding);
+                mac.update("\x00");
+                mac.update(co.origin);
+                mac.update("\x00");
+                mac.update(oid);
+                mac.update("\x00");
+                mac.update(branch);
+                var digest: [Hmac.mac_length]u8 = undefined;
+                mac.final(&digest);
+                co.token = try fmt(a, "{s}", .{std.fmt.bytesToHex(digest, .lower)});
+                if (act.action == .checkout and !eq(co.token, act.preview_token))
+                    return q.rejected("Checkout changed. Review a new preview.", "检出状态已变化，请重新预览。");
+                co.step = .refs;
+            },
+            .refs => {
+                if (co.conflicts(bytes)) return q.rejected("Local branch conflict. Resolve it before checking out.", "本地分支名称冲突，请先解决冲突再检出。");
+                if (act.action == .checkoutPreview) return .{ .preview = .{ .number = q.n, .branch = co.branch, .previewToken = co.token } };
+                co.step = if (co.fetched) .create else .fetch;
+            },
+            .fetch => co.step = .fetched_head,
+            .fetched_head => {
+                if (!std.ascii.eqlIgnoreCase(std.mem.trim(u8, bytes, "\r\n"), act.head_sha))
+                    return q.rejected("Pull request changed. Refresh and review it again.", "拉取请求已变化，请刷新后重新确认。");
+                co.fetched = true;
+                co.step = .origin;
+            },
+            .create => return .{ .act = .{ .ok = true, .number = q.n } },
+        }
+        return null;
+    }
+};
+
 pub const Query = struct {
-    stage: enum { capabilities, context, detect, detect_git, head, base, fetch, statuses, comments, threads, checkout_git_fetch, checkout_git_switch, branch_head, branch_upstream, branch_base },
+    stage: enum { capabilities, context, detect, detect_git, head, base, fetch, statuses, comments, threads, checkout, publish_remote, publish_head, branch_head, branch_upstream, branch_base },
     mode: Mode,
     repo: Str,
     kind: Kind,
@@ -240,14 +356,34 @@ pub const Query = struct {
     sha: Str = "HEAD",
     graphql: bool = false,
     act: ?Act = null,
-    // The workspace repository must match the request before a local checkout.
-    expected: Str = "",
+    checkout: Checkout = .{},
+    zh: bool = false,
     found: ?Detail = null,
     check_items: []const Item = &.{},
     check_next: bool = false,
     branch_name: Str = "",
     branch_published: bool = false,
 
+    pub fn beginCheckout(q: *Query, a: Allocator, key: *const [32]u8, context: Value, path: Str) !void {
+        const act = q.act.?;
+        // A single safe component below pr/ makes parent/child collisions explicit.
+        const suffix = try a.dupe(u8, act.head[0..@min(act.head.len, 200)]);
+        for (suffix) |*ch| {
+            if (!std.ascii.isAlphanumeric(ch.*) and ch.* != '_') ch.* = '-';
+        }
+        q.checkout.branch = try fmt(a, "pr/{d}-{s}", .{ q.n, suffix });
+        q.checkout.key = key;
+        q.checkout.binding = try fmt(a, "{s}\x00{d}\x00{s}\x00{s}\x00{d}\x00{s}\x00{s}", .{
+            text(get(context, "contextID")),
+            get(context, "generation").integer,
+            path,
+            q.repo,
+            q.n,
+            act.head,
+            act.head_sha,
+        });
+        q.stage = .checkout;
+    }
     pub fn parse(p: Value, mode: Mode) !Query {
         if (mode == .branch) {
             return .{ .stage = .capabilities, .mode = .branch, .repo = "", .kind = .pulls, .page = 1, .n = 0 };
@@ -272,12 +408,16 @@ pub const Query = struct {
             q.graphql = true;
         }
         if (mode == .act) q.act = try Act.parse(p, n);
-        if (q.act) |act| if (act.action == .checkout or act.action == .publish) {
-            // Checkout and publish always run in the workspace, never in an arbitrary directory.
-            q.expected = repo;
-            q.repo = "";
-            return q;
-        };
+        if (q.act) |act| {
+            if (act.action == .checkoutPreview or act.action == .checkout or act.action == .merge) {
+                if (repo.len == 0) return error.Invalid;
+                if (act.action != .merge) return q;
+            }
+            if (act.action == .publish) {
+                if (repo.len == 0) return error.Invalid;
+                return q;
+            }
+        }
         if (q.repo.len != 0) q.selectStage();
         return q;
     }
@@ -288,9 +428,10 @@ pub const Query = struct {
             q.stage = .comments;
         }
         if (q.mode == .list and q.kind == .checks and q.n > 0) q.stage = .head;
-        if (q.act) |act| if (act.action == .create and act.base.len == 0) {
-            q.stage = .base;
-        };
+        if (q.act) |act| {
+            if (act.action == .create and act.base.len == 0) q.stage = .base;
+            if (act.action == .merge) q.stage = .head;
+        }
     }
     fn endpoint(q: Query, a: Allocator) !Str {
         switch (q.stage) {
@@ -306,7 +447,7 @@ pub const Query = struct {
             .review => fmt(a, "repos/{s}/pulls/{d}/reviews", .{ q.repo, q.n }),
             .merge => fmt(a, "repos/{s}/pulls/{d}/merge", .{ q.repo, q.n }),
             .create => fmt(a, "repos/{s}/pulls", .{q.repo}),
-            .checkout, .publish => unreachable,
+            .checkoutPreview, .checkout, .publish => unreachable,
         };
         if (q.mode == .detail) return switch (q.kind) {
             .pulls, .issues => fmt(a, "repos/{s}/{s}/{d}", .{ q.repo, @tagName(q.kind), q.n }),
@@ -336,19 +477,16 @@ pub const Query = struct {
         return fmt(a, "{s}{s}per_page={d}&page={d}", .{ path, sep, page_size, q.page });
     }
     pub fn command(q: Query, a: Allocator) !Command {
+        return q.commandFor(a, sys.windows);
+    }
+
+    fn commandFor(q: Query, a: Allocator, windows: bool) !Command {
         switch (q.stage) {
             .detect => return .{ .program = .gh, .args = &.{ "repo", "view", "--json", "nameWithOwner,url" } },
             .detect_git => return .{ .program = .git, .args = &.{ "remote", "get-url", "origin" } },
-            .checkout_git_fetch => {
-                const args = try a.create([4]Str);
-                args.* = .{ "fetch", "origin", try fmt(a, "refs/pull/{d}/head", .{q.n}), "--no-tags" };
-                return .{ .program = .git, .args = args };
-            },
-            .checkout_git_switch => {
-                const args = try a.create([4]Str);
-                args.* = .{ "checkout", "-B", try fmt(a, "pr-{d}", .{q.n}), "FETCH_HEAD" };
-                return .{ .program = .git, .args = args };
-            },
+            .checkout => return q.checkout.command(a, q.n, q.act.?.head_sha),
+            .publish_remote => return .{ .program = .git, .args = &.{ "remote", "get-url", "--push", "--all", "origin" } },
+            .publish_head => return .{ .program = .git, .args = &.{ "symbolic-ref", "--quiet", "HEAD" } },
             .branch_head => return .{ .program = .git, .args = &.{ "rev-parse", "--abbrev-ref", "HEAD" } },
             .branch_upstream => return .{ .program = .git, .args = &.{ "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}" } },
             .branch_base => return .{ .program = .git, .args = &.{ "symbolic-ref", "--short", "refs/remotes/origin/HEAD" } },
@@ -361,34 +499,36 @@ pub const Query = struct {
             return .{ .program = .gh, .args = args.items };
         }
         const write = q.stage == .fetch and q.act != null;
-        if (write and q.act.?.action == .checkout) {
-            try args.appendSlice(a, &.{ "pr", "checkout", try fmt(a, "{d}", .{q.n}) });
-            return .{ .program = .gh, .args = args.items };
-        }
         if (write and q.act.?.action == .publish) {
-            try args.appendSlice(a, &.{ "push", "-u", "origin", q.act.?.head });
+            try args.appendSlice(a, &.{ "push", "-u", "--no-follow-tags", "origin", try fmt(a, "refs/heads/{s}:refs/heads/{s}", .{ q.act.?.head, q.act.?.head }) });
             return .{ .program = .git, .args = args.items };
         }
         const method: Str = if (!write) "GET" else if (q.act.?.action == .merge) "PUT" else "POST";
         try args.appendSlice(a, &.{ "api", "--hostname", "github.com", "--method", method, "--include", try q.endpoint(a) });
         if (write) {
             const act = q.act.?;
+            // CreateProcessW has a 32,767 UTF-16 unit limit, including quoting.
+            // gh's typed field reads @- as a literal string from stdin.
+            const pipe_body = windows and act.body.len != 0 and (act.action == .comment or act.action == .review or act.action == .create);
+            const body_flag: Str = if (pipe_body) "-F" else "-f";
+            const body = if (pipe_body) "body=@-" else try field(a, "body", act.body);
             switch (act.action) {
-                .comment => try args.appendSlice(a, &.{ "-f", try field(a, "body", act.body) }),
+                .comment => try args.appendSlice(a, &.{ body_flag, body }),
                 .review => {
                     try args.appendSlice(a, &.{ "-f", try field(a, "event", act.event) });
-                    if (act.body.len != 0) try args.appendSlice(a, &.{ "-f", try field(a, "body", act.body) });
+                    if (act.body.len != 0) try args.appendSlice(a, &.{ body_flag, body });
                 },
-                .merge => try args.appendSlice(a, &.{ "-f", try field(a, "merge_method", act.method) }),
+                .merge => try args.appendSlice(a, &.{ "-f", try field(a, "merge_method", act.method), "-f", try field(a, "sha", q.sha) }),
                 .create => try args.appendSlice(a, &.{
-                    "-f", try field(a, "title", act.title),
-                    "-f", try field(a, "head", act.head),
-                    "-f", try field(a, "base", act.base),
-                    "-f", try field(a, "body", act.body),
-                    "-F", if (act.draft) "draft=true" else "draft=false",
+                    "-f",      try field(a, "title", act.title),
+                    "-f",      try field(a, "head", act.head),
+                    "-f",      try field(a, "base", act.base),
+                    body_flag, body,
+                    "-F",      if (act.draft) "draft=true" else "draft=false",
                 }),
-                .checkout, .publish => unreachable,
+                .checkoutPreview, .checkout, .publish => unreachable,
             }
+            if (pipe_body) return .{ .args = args.items, .input = act.body };
         }
         return .{ .program = .gh, .args = args.items };
     }
@@ -410,6 +550,20 @@ pub const Query = struct {
     }
     pub fn consume(q: *Query, a: Allocator, bytes: Str, failed: bool) !?Result {
         switch (q.stage) {
+            .publish_remote => {
+                const remote = std.mem.trim(u8, bytes, " \t\r\n");
+                if (failed or std.mem.indexOfAny(u8, remote, "\r\n") != null or !std.ascii.eqlIgnoreCase(parseGitHubRemote(remote) orelse "", q.repo))
+                    return q.rejected("Check the origin push URL before publishing.", "请核对 origin 推送地址后再发布。");
+                q.stage = .publish_head;
+                return null;
+            },
+            .publish_head => {
+                const expected = try fmt(a, "refs/heads/{s}", .{q.act.?.head});
+                if (failed or !eq(std.mem.trim(u8, bytes, "\r\n"), expected))
+                    return q.rejected("The current branch changed. Reopen the form.", "当前分支已变化，请重新打开表单。");
+                q.stage = .fetch;
+                return null;
+            },
             .branch_head => {
                 if (failed) return .{ .branch = .{ .branch = "", .published = false, .base = "" } };
                 const name = std.mem.trim(u8, bytes, " \t\r\n");
@@ -438,7 +592,6 @@ pub const Query = struct {
             .detect_git => {
                 if (!failed) {
                     if (parseGitHubRemote(bytes)) |repo| {
-                        if (q.act != null and q.act.?.action == .checkout and q.expected.len != 0 and !std.ascii.eqlIgnoreCase(q.expected, repo)) return error.Workspace;
                         q.repo = repo;
                         q.selectStage();
                         return null;
@@ -451,21 +604,10 @@ pub const Query = struct {
                 }
                 return error.Workspace;
             },
-            .checkout_git_fetch => {
-                if (failed) return .{ .act = .{ .ok = false, .number = q.n } };
-                q.stage = .checkout_git_switch;
-                return null;
-            },
-            .checkout_git_switch => {
-                return .{ .act = .{ .ok = !failed, .number = q.n } };
-            },
+            .checkout => return q.checkout.consume(q, a, bytes, failed),
             else => {},
         }
         if (q.stage == .fetch) if (q.act) |act| {
-            if (act.action == .checkout and failed) {
-                q.stage = .checkout_git_fetch;
-                return null;
-            }
             return try q.finish(a, act, bytes, failed);
         };
         if (q.stage == .fetch and q.graphql) {
@@ -512,15 +654,22 @@ pub const Query = struct {
                     q.stage = .detect_git;
                     return null;
                 }
-                if (q.act != null and q.act.?.action == .checkout and q.expected.len != 0 and !std.ascii.eqlIgnoreCase(q.expected, repo)) return error.Workspace;
                 q.repo = repo;
                 q.selectStage();
                 return null;
             },
             .head => {
                 const sha = text(get(get(v, "head"), "sha"));
-                if (sha.len != 40 or try number(get(v, "number")) != q.n) return error.Response;
-                for (sha) |ch| if (!std.ascii.isHex(ch)) return error.Response;
+                if (!validHex(sha, 40) or try number(get(v, "number")) != q.n) return error.Response;
+                if (q.act) |act| {
+                    const draft = get(v, "draft");
+                    const merged = get(v, "merged");
+                    const mergeable = get(v, "mergeable");
+                    if (!eq(text(get(v, "state")), "open") or draft != .bool or draft.bool or
+                        merged != .bool or merged.bool or get(v, "merged_at") != .null or
+                        mergeable != .bool or !mergeable.bool or !std.ascii.eqlIgnoreCase(sha, act.head_sha))
+                        return q.rejected("Pull request changed or is not ready to merge. Refresh and review it again.", "拉取请求已变化或暂不可合并，请刷新后重新确认。");
+                }
                 q.sha = sha;
                 q.stage = .fetch;
                 return null;
@@ -659,18 +808,24 @@ pub const Query = struct {
         q.stage = .comments;
         return null;
     }
+    fn rejected(q: *const Query, en: Str, zh: Str) Result {
+        return .{ .act = .{ .ok = false, .number = q.n, .message = if (q.zh) zh else en } };
+    }
     fn finish(q: *Query, a: Allocator, act: Act, bytes: Str, failed: bool) !Result {
-        if (act.action == .checkout or act.action == .publish) return .{ .act = .{ .ok = !failed, .number = q.n } };
+        if (act.action == .publish) return .{ .act = .{ .ok = !failed, .number = q.n } };
         var next = false;
         const r = try response(bytes, &next);
         const v = rpc.parse(a, r.body) catch Value.null;
-        if (failed or r.status < 200 or r.status > 299) {
+        const merged = get(v, "merged");
+        const not_merged = act.action == .merge and (merged != .bool or !merged.bool);
+        if (failed or r.status < 200 or r.status > 299 or not_merged) {
             // Surface GitHub's own reason (e.g. "Pull Request is not mergeable").
             var message = try string(v, "message");
             const errors = get(v, "errors");
             if (errors == .array and errors.array.items.len > 0) message = first(text(get(errors.array.items[0], "message")), message);
             if (message.len > 512) message = message[0..512];
             if (!std.unicode.utf8ValidateSlice(message)) message = "";
+            if (not_merged and message.len == 0) return q.rejected("GitHub did not confirm the merge. Refresh the pull request.", "GitHub 未确认合并，请刷新拉取请求。");
             return .{ .act = .{ .ok = false, .number = q.n, .message = message } };
         }
         const html = text(get(v, "html_url"));
@@ -961,11 +1116,36 @@ fn graphqlInbox(q: Query, a: Allocator, v: Value) !Result {
     return .{ .list = .{ .repo = q.repo, .items = items.items, .hasNext = more, .viewer = viewer } };
 }
 
+test "Windows gh writes keep the entire 64 KiB body off the command line" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const body = try arena.allocator().alloc(u8, max_body);
+    for (body, 0..) |*byte, i| byte.* = if (i % 2 == 0) '"' else '\\';
+    for ([_]Action{ .comment, .review, .create }) |action| {
+        const q: Query = .{
+            .stage = .fetch,
+            .mode = .act,
+            .repo = "demo/repo",
+            .kind = .pulls,
+            .page = 1,
+            .n = 7,
+            .act = .{ .action = action, .body = body, .event = "COMMENT", .head = "feature", .base = "main", .title = "title" },
+        };
+        const cmd = try q.commandFor(arena.allocator(), true);
+        try std.testing.expectEqualStrings(body, cmd.input.?);
+        var piped = false;
+        for (cmd.args, 0..) |arg, i| {
+            try std.testing.expect(arg.len < 1024);
+            if (eq(arg, "body=@-")) piped = i > 0 and eq(cmd.args[i - 1], "-F");
+        }
+        try std.testing.expect(piped);
+    }
+}
+
 // Registered repositories live in the backend's state directory (its working
 // directory). An empty selection follows the current project's origin.
 pub const Repos = struct { registered: []const Str, selected: Str };
 const repos_file = "github-repositories.json";
-const repos_tmp = "github-repositories.json.tmp";
 const max_repos = 64;
 fn hasRepo(list: []const Str, repo: Str) ?usize {
     for (list, 0..) |item, i| if (std.ascii.eqlIgnoreCase(item, repo)) return i;
@@ -976,7 +1156,11 @@ pub fn repos(a: Allocator, p: Value) !Repos {
     const action = text(get(p, "action"));
     var reg: std.ArrayList(Str) = .empty;
     var selected: Str = "";
-    if (sys.readSmall(repos_file, try a.alloc(u8, 64 * 1024))) |bytes| {
+    const saved_bytes = std.Io.Dir.cwd().readFileAlloc(sys.io, repos_file, a, .limited(64 * 1024 + 1)) catch |err| switch (err) {
+        error.FileNotFound, error.StreamTooLong => null,
+        else => return err,
+    };
+    if (saved_bytes) |bytes| {
         const saved = rpc.parse(a, bytes) catch Value.null;
         if (get(saved, "registered") == .array) {
             for (get(saved, "registered").array.items) |entry| {
@@ -1025,6 +1209,6 @@ pub fn repos(a: Allocator, p: Value) !Repos {
         if (std.ascii.eqlIgnoreCase(selected, repo)) selected = "";
     } else return error.Invalid;
     const out = try std.json.Stringify.valueAlloc(a, Repos{ .registered = reg.items, .selected = selected }, .{});
-    if (!sys.writeAtomic(repos_file, repos_tmp, out)) return error.Unavailable;
+    try sys.writeAtomic(repos_file, out);
     return .{ .registered = reg.items, .selected = selected };
 }

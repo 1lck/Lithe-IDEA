@@ -70,7 +70,7 @@ pub const Input = struct {
     end: usize = 0,
 
     pub fn read(in: *Input) !bool {
-        const n = try sys.read(0, in.buf[in.used..]);
+        const n = try sys.read(std.Io.File.stdin(), in.buf[in.used..]);
         if (n == 0 and in.used != 0) return error.Incomplete;
         in.used += n;
         return n != 0;
@@ -110,32 +110,14 @@ pub const Input = struct {
     }
 };
 
-pub const nonblocking = sys.nonblocking;
-fn write(started: u64, bytes: Str) !void {
-    var rest = bytes;
-    while (rest.len > 0) {
-        if (sys.millis() - started >= 500) return error.Transport;
-        const n = sys.write(1, rest) catch |err| switch (err) {
-            error.WouldBlock => {
-                var fds = [_]sys.pollfd{.{ .fd = 1, .events = sys.POLL.OUT, .revents = 0 }};
-                _ = try sys.poll(&fds, 25);
-                continue;
-            },
-            else => return error.Transport,
-        };
-        if (n == 0) return error.Transport;
-        rest = rest[n..];
-    }
-}
 pub fn send(msg: anytype) !void {
     const a = std.heap.page_allocator;
     const bytes = try std.json.Stringify.valueAlloc(a, msg, .{});
     defer a.free(bytes);
     if (bytes.len > 1024 * 1024) return error.Limit;
     var buf: [64]u8 = undefined;
-    const started = sys.millis();
-    try write(started, try std.fmt.bufPrint(&buf, "Content-Length: {d}\r\n\r\n", .{bytes.len}));
-    try write(started, bytes);
+    const header = try std.fmt.bufPrint(&buf, "Content-Length: {d}\r\n\r\n", .{bytes.len});
+    try sys.writeFrame(header, bytes);
 }
 
 const Description = struct { code: Str, en: Str, zh: Str };

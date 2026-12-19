@@ -40,13 +40,6 @@ type panel struct {
 	wake     chan struct{}
 }
 
-func check(t *testing.T, err error) {
-	t.Helper()
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
 func receive[T any](t *testing.T, ch <-chan T) T {
 	t.Helper()
 	select {
@@ -57,29 +50,6 @@ func receive[T any](t *testing.T, ch <-chan T) T {
 		var zero T
 		return zero
 	}
-}
-
-func options(t *testing.T, locale string) Options {
-	t.Helper()
-	root := os.Getenv("GITHUB_PANEL_PACKAGE")
-	data, err := os.ReadFile(filepath.Join(root, "plugin.json"))
-	check(t, err)
-	var manifest struct {
-		ID string
-		UI struct {
-			ToolWindows []struct {
-				ID         string
-				NativeView struct {
-					Library, SHA256 string
-					MaxPending      uint32
-				}
-			}
-		}
-	}
-	check(t, json.Unmarshal(data, &manifest))
-	w := manifest.UI.ToolWindows[0]
-	return Options{Package: root, Library: w.NativeView.Library, SHA256: w.NativeView.SHA256,
-		MaxPending: w.NativeView.MaxPending, PluginID: manifest.ID, Surface: "toolWindow:" + w.ID, Locale: locale}
 }
 
 func openPanel(t *testing.T, locale string, dark bool) *panel {
@@ -347,7 +317,8 @@ func TestNavigation(t *testing.T) {
 	receive(t, reopen.cancelled)
 }
 
-const commented = `{"title":"Add keyboard navigation","body":"Navigate the list with arrow keys.","state":"open","url":"https://github.com/demo/repo/pull/73","author":"alex","branch":"alex:keys → main","comments":[{"author":"lee","body":"Looks good to me.","created":"2026-12-18T09:00:00Z"}],"moreComments":false}`
+const headSHA = "0123456789abcdef0123456789abcdef01234567"
+const commented = `{"title":"Add keyboard navigation","body":"Navigate the list with arrow keys.","state":"open","mergeable":"mergeable","headSha":"` + headSHA + `","url":"https://github.com/demo/repo/pull/73","author":"alex","branch":"alex:keys → main","comments":[{"author":"lee","body":"Looks good to me.","created":"2026-12-18T09:00:00Z"}],"moreComments":false}`
 
 // openDetail loads the PR list and opens #73 with one comment.
 func openDetail(t *testing.T, p *panel, header string) {
@@ -373,7 +344,7 @@ func TestIssueCommentsPaging(t *testing.T) {
 	if args := decode(t, more); args["kind"] != "pulls" || args["number"] != float64(73) || args["page"] != float64(2) {
 		t.Fatalf("unexpected comment page request: %s", more.args)
 	}
-	page2 := `{"title":"Add keyboard navigation","body":"Body","state":"open","url":"https://github.com/demo/repo/pull/73","author":"alex","branch":"alex:keys → main","comments":[{"author":"dev","body":"second page","created":"2026-12-18T10:00:00Z"}],"moreComments":false,"threads":[],"threadsFailed":false}`
+	page2 := `{"title":"Add keyboard navigation","body":"Body","state":"open","url":"https://github.com/demo/repo/pull/73","author":"alex","branch":"alex:keys → main","comments":[{"author":"dev","body":"**second page**","created":"2026-12-18T10:00:00Z"}],"moreComments":false,"threads":[],"threadsFailed":false}`
 	p.answer(t, more, page2, "second page")
 	p.expect(t, "Comments (2)")
 	p.expect(t, "first page")
@@ -381,6 +352,55 @@ func TestIssueCommentsPaging(t *testing.T) {
 		t.Fatal("load more stayed visible on the last page")
 	}
 	p.shot(t, "en-US-comment-paging")
+}
+
+func TestDetailMarkdown(t *testing.T) {
+	p := openPanel(t, "en-US", false)
+	p.answer(t, p.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
+	p.press(t, "Add keyboard navigation")
+	const data = `{"title":"Add keyboard navigation","state":"open","url":"file:///tmp/invalid","author":"alex",` +
+		`"body":"## Overview\nSee [Guide](HTTPS://docs.example.org/a_(b)?q=1#top)\n[Local](file:///tmp/x) [Empty](https:///bad)\n` +
+		`~~~zig\n[Literal](https://example.org)\n~~~",` +
+		`"comments":[{"author":"lee","body":"**Confirmed**","created":"2026-12-18"}],` +
+		`"threads":[{"id":11,"path":"a.zig","line":4,"author":"maya","body":"> Review note","created":"2026-12-18"},` +
+		`{"id":12,"replyTo":11,"path":"a.zig","line":4,"author":"alex","body":"[Reply](http://example.org/reply)","created":"2026-12-18"}]}`
+	p.answer(t, receive(t, p.requests), data, "Comments (1)")
+	for _, text := range []string{"Overview", "Guide", "Local", "Empty", "[Literal](https://example.org)", "Confirmed", "Review note", "Reply"} {
+		p.expect(t, text)
+	}
+	for _, label := range []string{"Local", "Empty", "Literal", "Open in browser"} {
+		if _, err := p.LocateNode("button:" + label); err == nil {
+			t.Fatalf("unexpected clickable %q", label)
+		}
+	}
+	p.shot(t, "en-US-detail-markdown")
+	p.press(t, "Guide")
+	r := receive(t, p.requests)
+	if args := decode(t, r); r.name != "github.openUrl" || args["url"] != "https://docs.example.org/a_(b)?q=1#top" {
+		t.Fatalf("unexpected Markdown link: %s %s", r.name, r.args)
+	}
+	r.reply <- `{"ok":true}`
+}
+
+func TestIssueMarkdown(t *testing.T) {
+	p := openPanel(t, "zh-CN", true)
+	const list = `{"repo":"demo/repo","items":[{"number":8,"title":"问题详情","state":"open","author":"maya","url":"","pull":false}],"hasNext":false}`
+	p.answer(t, p.answerRepos(t, noRepos), list, "问题详情")
+	p.press(t, "问题详情")
+	d := receive(t, p.requests)
+	if args := decode(t, d); args["kind"] != "issues" {
+		t.Fatalf("expected issue detail: %s", d.args)
+	}
+	const data = `{"title":"问题详情","state":"open","url":"","author":"maya","body":"# 说明\n- [x] 已验证","comments":[{"author":"lee","body":"[参考](http://example.org/Doc)","created":"2026-12-19"}]}`
+	p.answer(t, d, data, "说明")
+	p.expect(t, "已验证")
+	p.shot(t, "zh-CN-dark-issue-markdown")
+	p.press(t, "参考")
+	r := receive(t, p.requests)
+	if args := decode(t, r); r.name != "github.openUrl" || args["url"] != "http://example.org/Doc" {
+		t.Fatalf("unexpected issue comment link: %s %s", r.name, r.args)
+	}
+	r.reply <- `{"ok":true}`
 }
 
 func TestReviewThreads(t *testing.T) {
@@ -460,7 +480,7 @@ func TestMergeShowsGitHubReason(t *testing.T) {
 	p.shot(t, "en-US-merge")
 	p.press(t, "Confirm merge")
 	r := receive(t, p.requests)
-	if args := decode(t, r); args["action"] != "merge" || args["method"] != "squash" {
+	if args := decode(t, r); r.name != "github.act" || args["action"] != "merge" || args["method"] != "squash" || args["number"] != float64(73) || args["repo"] != "demo/repo" || args["headSha"] != headSHA {
 		t.Fatalf("unexpected merge: %s", r.args)
 	}
 	p.answer(t, r, `{"ok":false,"number":73,"url":"","message":"Pull Request is not mergeable"}`, "mergeable")
@@ -470,20 +490,140 @@ func TestMergeShowsGitHubReason(t *testing.T) {
 	}
 }
 
+func TestMergeKeepsReviewedInboxTarget(t *testing.T) {
+	p := openPanel(t, "en-US", false)
+	first := p.answerRepos(t, noRepos)
+	p.press(t, "Inbox")
+	receive(t, first.cancelled)
+	inbox := strings.Replace(pulls, `"number":73`, `"number":73,"repo":"other/tool"`, 1)
+	p.answer(t, receive(t, p.requests), inbox, "Add keyboard navigation")
+	p.press(t, "Refresh")
+	refresh := receive(t, p.requests)
+	// The previous snapshot is still interactive while the inbox refreshes.
+	p.press(t, "Add keyboard navigation")
+	p.answer(t, receive(t, p.requests), commented, "Merge")
+	p.press(t, "Merge")
+	p.expect(t, "Confirm merge")
+	receive(t, refresh.cancelled)
+	p.press(t, "Confirm merge")
+	r := receive(t, p.requests)
+	if args := decode(t, r); r.name != "github.act" || args["action"] != "merge" || args["repo"] != "other/tool" || args["number"] != float64(73) || args["headSha"] != headSHA {
+		t.Fatalf("changed merge target: %s %s", r.name, r.args)
+	}
+	p.answer(t, r, `{"ok":false,"number":73,"message":"Review again."}`, "Merge")
+}
+
+func TestMergeRequiresReviewedHead(t *testing.T) {
+	p := openPanel(t, "en-US", false)
+	p.answer(t, p.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
+	p.press(t, "Add keyboard navigation")
+	for _, tc := range []struct{ state, mergeable, sha string }{
+		{"open", "", headSHA}, {"open", "unknown", headSHA}, {"open", "conflicting", headSHA},
+		{"draft", "mergeable", headSHA}, {"closed", "mergeable", headSHA},
+		{"open", "mergeable", ""}, {"open", "mergeable", strings.Repeat("g", 40)},
+	} {
+		data := strings.NewReplacer(`"open"`, `"`+tc.state+`"`, `:"mergeable"`, `:"`+tc.mergeable+`"`, headSHA, tc.sha).Replace(commented)
+		p.answer(t, receive(t, p.requests), data, "Comments (1)")
+		if p.shows(t, "Merge") || p.HasText("Ready to merge") {
+			t.Fatalf("offered merge for %+v", tc)
+		}
+		if tc.sha != headSHA && p.HasText("Check out") {
+			t.Fatal("offered checkout without a valid head SHA")
+		}
+		p.press(t, "Refresh")
+	}
+	p.answer(t, receive(t, p.requests), commented, "Merge")
+}
+
+const previewToken = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+const preview = `{"ok":true,"number":73,"branch":"pr/73-preview-keys","previewToken":"` + previewToken + `"}`
+
+func (p *panel) checkoutRequest(t *testing.T, action, token string) requestProbe {
+	t.Helper()
+	r := receive(t, p.requests)
+	args := decode(t, r)
+	if r.name != "github.act" || args["action"] != action || args["number"] != float64(73) || args["repo"] != "demo/repo" || args["headSha"] != headSHA || args["headRef"] != "keys" {
+		t.Fatalf("unexpected %s target: %s %s", action, r.name, r.args)
+	}
+	got, present := args["previewToken"]
+	if (token == "" && present) || (token != "" && got != token) {
+		t.Fatalf("unexpected token binding for %s", action)
+	}
+	return r
+}
+
 func TestCheckoutCancelIsUnknown(t *testing.T) {
 	p := openPanel(t, "zh-CN", false)
 	openDetail(t, p, "评论 (1)")
 	p.press(t, "检出")
-	p.expect(t, "将本地工作区切换到 PR #73？")
-	p.press(t, "确认检出")
-	r := receive(t, p.requests)
-	if args := decode(t, r); args["action"] != "checkout" || args["number"] != float64(73) {
-		t.Fatalf("unexpected checkout: %s", r.args)
+	if p.shows(t, "确认检出") {
+		t.Fatal("checkout offered before preview")
 	}
+	p.answer(t, p.checkoutRequest(t, "checkoutPreview", ""), preview, "确认检出")
+	p.expect(t, "pr/73-preview-keys")
+	p.shot(t, "zh-CN-light-checkout")
+	p.press(t, "确认检出")
+	r := p.checkoutRequest(t, "checkout", previewToken)
 	p.expect(t, "正在提交…")
 	p.press(t, "取消")
 	receive(t, r.cancelled)
 	p.expect(t, "发送后已取消。请刷新查看是否已生效。")
+}
+
+func TestCheckoutPreviewLifecycle(t *testing.T) {
+	p := openPanel(t, "en-US", true)
+	openDetail(t, p, "Comments (1)")
+	start := func() requestProbe {
+		t.Helper()
+		p.press(t, "Check out")
+		return p.checkoutRequest(t, "checkoutPreview", "")
+	}
+	for _, leave := range []string{"Cancel", "Refresh", "Back"} {
+		r := start()
+		p.press(t, leave)
+		receive(t, r.cancelled)
+		if leave == "Back" {
+			p.press(t, "Add keyboard navigation")
+		}
+		if leave != "Cancel" {
+			p.answer(t, receive(t, p.requests), commented, "Comments (1)")
+		}
+		if p.shows(t, "Confirm check out") || strings.Contains(strings.Join(p.Texts(), " "), "Cancelled after sending") {
+			t.Fatalf("stale preview after %s: %q", leave, p.Texts())
+		}
+	}
+	for _, invalid := range []string{
+		strings.Replace(preview, `"number":73`, `"number":88`, 1),
+		strings.Replace(preview, previewToken, "invalid", 1),
+		strings.Replace(preview, "pr/73-preview-keys", "", 1),
+		`{"ok":false,"number":73,"message":"Local branch conflict."}`,
+	} {
+		p.answer(t, start(), invalid, "Check out")
+		if p.shows(t, "Confirm check out") {
+			t.Fatal("invalid preview opened a confirmation")
+		}
+	}
+	p.answer(t, start(), preview, "Confirm check out")
+	p.press(t, "Cancel")
+	if p.shows(t, "Confirm check out") {
+		t.Fatal("dismissed preview still available")
+	}
+	p.answer(t, start(), preview, "Confirm check out")
+	p.shot(t, "en-US-dark-checkout")
+	p.press(t, "Confirm check out")
+	p.answer(t, p.checkoutRequest(t, "checkout", previewToken), `{"ok":false,"number":73,"message":"Checkout changed. Review a new preview."}`, "Check out")
+	if !strings.Contains(strings.Join(p.Texts(), " "), "Checkout changed.") || p.shows(t, "Confirm check out") {
+		t.Fatalf("expired checkout: %q", p.Texts())
+	}
+	fresh := strings.Repeat("b", 64)
+	p.answer(t, start(), strings.Replace(preview, previewToken, fresh, 1), "Confirm check out")
+	p.press(t, "Confirm check out")
+	p.answer(t, p.checkoutRequest(t, "checkout", fresh), `{"ok":true,"number":73}`, "Checked out in the project.")
+	toast := receive(t, p.requests)
+	if toast.name != "github.notify" || decode(t, toast)["text"] != "Checked out in the project." {
+		t.Fatalf("unexpected checkout toast: %s %s", toast.name, toast.args)
+	}
+	toast.reply <- `{"ok":true}`
 }
 
 func TestCreatePullRequest(t *testing.T) {
@@ -600,6 +740,48 @@ func TestInboxFilters(t *testing.T) {
 	}
 	p.press(t, "Show results (1)")
 	p.expect(t, "@kim")
+}
+
+func TestPRListPaging(t *testing.T) {
+	for _, tc := range []struct{ label, kind string }{{"PR checks", "checks"}, {"Files", "files"}} {
+		t.Run(tc.kind, func(t *testing.T) {
+			p := openPanel(t, "en-US", tc.kind == "files")
+			list := p.answerRepos(t, noRepos)
+			if tc.kind == "files" {
+				p.press(t, "Inbox")
+				receive(t, list.cancelled)
+				list = receive(t, p.requests)
+			}
+			p.answer(t, list, strings.Replace(pulls, `"number":73`, `"number":73,"repo":"demo/repo"`, 1), "Add keyboard navigation")
+			if p.shows(t, "Next") {
+				t.Fatal("inbox query only supports the first page")
+			}
+			p.press(t, "PR 2")
+			p.press(t, "Add keyboard navigation")
+			p.answer(t, receive(t, p.requests), detail, tc.label)
+			p.press(t, tc.label)
+			page := func(n int) requestProbe {
+				t.Helper()
+				r := receive(t, p.requests)
+				args := decode(t, r)
+				if r.name != "github.list" || args["kind"] != tc.kind || args["number"] != float64(73) || args["repo"] != "demo/repo" || args["page"] != float64(n) {
+					t.Fatalf("unexpected %s page %d: %s %s", tc.kind, n, r.name, r.args)
+				}
+				return r
+			}
+			const rows = `{"repo":"demo/repo","items":[{"number":1,"title":"first result","state":"success","author":"dev","url":""}],"hasNext":true}`
+			p.answer(t, page(1), rows, "")
+			p.shot(t, "en-US-pager-"+tc.kind)
+			p.expect(t, "first result")
+			p.press(t, "Next")
+			p.answer(t, page(2), empty, "Previous")
+			if p.shows(t, "Next") {
+				t.Fatal("next offered on last page")
+			}
+			p.press(t, "Previous")
+			p.answer(t, page(1), rows, "first result")
+		})
+	}
 }
 
 func TestInboxAndFiles(t *testing.T) {

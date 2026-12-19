@@ -5,8 +5,43 @@
       "id": "dev.lithe.github",
       "version": "0.1.0",
       "defaultBundled": true,
-      "target": "darwin-arm64",
-      "localArchive": "github/dist/package"
+      "localArchive": "github/dist/package",
+      "target": "darwin-arm64"
+    },
+    {
+      "id": "dev.lithe.github",
+      "version": "0.1.0",
+      "defaultBundled": true,
+      "localArchive": "github/dist/package",
+      "target": "darwin-amd64"
+    },
+    {
+      "id": "dev.lithe.github",
+      "version": "0.1.0",
+      "defaultBundled": true,
+      "localArchive": "github/dist/package",
+      "target": "linux-amd64"
+    },
+    {
+      "id": "dev.lithe.github",
+      "version": "0.1.0",
+      "defaultBundled": true,
+      "localArchive": "github/dist/package",
+      "target": "linux-arm64"
+    },
+    {
+      "id": "dev.lithe.github",
+      "version": "0.1.0",
+      "defaultBundled": true,
+      "localArchive": "github/dist/package",
+      "target": "windows-amd64"
+    },
+    {
+      "id": "dev.lithe.github",
+      "version": "0.1.0",
+      "defaultBundled": true,
+      "localArchive": "github/dist/package",
+      "target": "windows-arm64"
     }
   ]
 }
