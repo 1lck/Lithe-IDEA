@@ -10,8 +10,8 @@
 // An installation has two phases because a user has to see what a package asks
 // for before it is installed. Prepare extracts the archive, validates the
 // manifest, digests the tree and obtains Core's review without writing anything
-// the user can run. Commit is called only after the user has seen the review, and
-// either reuses an earlier approval or one the caller just obtained.
+// the user can run. Interactive installs need approval. Built-in distribution
+// inputs use the same review and receipt. Only the host can grant native access.
 package plugininstall
 
 import (
@@ -140,6 +140,10 @@ func (s *Service) Prepare(ctx context.Context, request Request) (plan Plan, err 
 	if err := checkRequest(request); err != nil {
 		return Plan{}, err
 	}
+	return s.prepare(ctx, request)
+}
+
+func (s *Service) prepare(ctx context.Context, request Request) (plan Plan, err error) {
 	if s.validator == nil || s.reviewer == nil || s.approvals == nil {
 		return Plan{}, errors.New("plugininstall: the service is missing a collaborator")
 	}

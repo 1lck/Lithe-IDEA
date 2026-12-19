@@ -114,8 +114,12 @@ func (f nativeFixture) approve(t *testing.T, record plugintrust.Record) {
 }
 
 func newNativeFixture(t *testing.T, signed bool) nativeFixture {
+	return nativeVersion(t, signed, "1.0.0")
+}
+
+func nativeVersion(t *testing.T, signed bool, version string) nativeFixture {
 	t.Helper()
-	const id, version = "dev.lithe.test.panel", "1.0.0"
+	const id = "dev.lithe.test.panel"
 	root, prefs := t.TempDir(), store.At(t.TempDir())
 	s, err := Open(core.NewClient(), prefs, root)
 	if err != nil {
@@ -124,6 +128,9 @@ func newNativeFixture(t *testing.T, signed bool) nativeFixture {
 	library := []byte("synthetic native image")
 	view := core.PluginNativeView{Library: "lib/panel.dylib", SHA256: hashHex(library)}
 	manifest := fixtureDeclaration(t, "ui/native-panel.plugin.json", id)
+	manifest["version"] = version
+	manifest["requires"].(map[string]any)["settings"] = 0
+	manifest["settingRegions"] = []any{map[string]any{"id": "general", "nativeView": view}}
 	manifest["ui"].(map[string]any)["toolWindows"].([]any)[0].(map[string]any)["nativeView"] = view
 	f := nativeFixture{service: s, approvals: plugintrust.New(prefs), source: NativeSource{
 		PluginID: id, Version: version, Surface: "toolWindow:" + id + ".window", Package: filepath.Join(root, id, version),
@@ -137,7 +144,8 @@ func newNativeFixture(t *testing.T, signed bool) nativeFixture {
 		if err != nil {
 			t.Fatal(err)
 		}
-		doc := publisherSignature{SchemaVersion: 1, Algorithm: "ed25519", KeyID: "test-v1", PluginID: id, PluginVersion: version, Files: f.inspect(t).Files}
+		keyID := "test-v" + version
+		doc := publisherSignature{SchemaVersion: 1, Algorithm: "ed25519", KeyID: keyID, PluginID: id, PluginVersion: version, Files: f.inspect(t).Files}
 		doc.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(private, doc.payload()))
 		data, err := json.Marshal(doc)
 		if err != nil {
@@ -206,7 +214,10 @@ func TestNativeAdmissionReceiptRequired(t *testing.T) {
 
 func TestNativeOfficialRequiresBothHostPinAndPublisher(t *testing.T) {
 	f := newNativeFixture(t, true)
-	if err := f.resolve(t.Context(), NativeCheck); err != nil {
+	if err := f.resolve(t.Context(), NativeCheck); !errors.Is(err, ErrNativeConsent) {
+		t.Fatalf("a signed and pinned disk install bypassed consent: %v", err)
+	}
+	if err := f.resolve(t.Context(), NativeOnce); err != nil {
 		t.Fatal(err)
 	}
 	if f.service.NativeCandidate(f.source) {
@@ -232,7 +243,7 @@ func TestNativeOfficialRequiresBothHostPinAndPublisher(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				g.catalog.keys = map[string]string{"test-v1": hex.EncodeToString(public)}
+				g.catalog.keys = map[string]string{g.catalog.releases[0].keyID: hex.EncodeToString(public)}
 			case "wrong surface":
 				g.source.Surface = "settingRegion:other"
 			case "wrong library":

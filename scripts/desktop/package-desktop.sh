@@ -265,16 +265,76 @@ fi
 EMBED_FILE="$DESKTOP/internal/idehelp/lithe-mcp.bin"
 PACKAGE_INFO_FILE="$DESKTOP/internal/buildinfo/package_info.go"
 SERVER_EMBED_DIR="$DESKTOP/internal/remoteserver"
+PLUGIN_INPUTS="$DESKTOP/internal/pluginservice/bundled"
+PLUGIN_TAG=""
+PLUGIN_STAGE=""
+PLUGIN_ARGS=()
+VIVA_FORMATS="$FORMATS"
 # Every generated file is removed when packaging ends, also after a failed copy; *.bin of the server
 # directory is only ever generated here, so a build an interrupted run left is never embedded.
 remove_generated() {
+    if [[ -n "$PLUGIN_STAGE" ]]; then
+        rm -rf -- "$PLUGIN_STAGE"
+    fi
+    if [[ -n "$PLUGIN_TAG" ]]; then
+        rm -rf -- "$PLUGIN_INPUTS"
+    fi
     rm -f -- "$EMBED_FILE" "$PACKAGE_INFO_FILE" "$SERVER_EMBED_DIR/remote-server-manifest.json" \
         "$SERVER_EMBED_DIR"/*.bin
 }
-if [[ -z "$SANDBOX_VERSION" ]]; then
-    trap remove_generated EXIT
-fi
+trap 'remove_generated; if [[ -n "$SANDBOX_VERSION" ]]; then rm -rf -- "$DESKTOP"; fi' EXIT
 remove_generated
+# Only the packager reads the independent checkout. No runtime filesystem or
+# environment override can introduce a new preapproved package.
+CATALOG="${LITHE_OFFICIAL_PLUGINS:-$ROOT_DIR/Plugins/official-distribution/official-plugins.json}"
+if [[ -n "${LITHE_OFFICIAL_PLUGINS:-}" || -f "$CATALOG" ]]; then
+    if [[ -e "$PLUGIN_INPUTS" || -L "$PLUGIN_INPUTS" ]]; then
+        echo "Refusing to replace existing distribution inputs: $PLUGIN_INPUTS" >&2
+        exit 1
+    fi
+    CATALOG="$(cd "$(dirname "$CATALOG")" && pwd -P)/$(basename "$CATALOG")"
+    PLUGIN_STAGE="$(mktemp -d "$OUT_DIR/.plugin-stage.XXXXXXXX")"
+    SIDECARS="$PLUGIN_STAGE/lithe-plugins"
+    GOARCH="$(go env GOHOSTARCH)" LITHE_CORE_TARGET="" LITHE_DESKTOP_CORE_PROFILE=release \
+        "$ROOT_DIR/scripts/desktop/desktop-go.sh" run ./cmd/bundle-plugins "$CATALOG" "$GOOS-$ARCH" "$SIDECARS"
+    # Keep archives outside the Go source tree even during compilation. An
+    # update-only release still needs its pins even though it ships no ZIP.
+    if [[ "$(cat "$SIDECARS/index.json")" != '[]' ]]; then
+        mkdir "$PLUGIN_INPUTS"
+        PLUGIN_TAG=,lithe_bundled_plugins
+        mv "$SIDECARS/index.json" "$PLUGIN_INPUTS/"
+    fi
+    if compgen -G "$SIDECARS/*.zip" >/dev/null; then
+        chmod 755 "$SIDECARS"
+        chmod 644 "$SIDECARS"/*.zip
+        case "$GOOS" in
+            windows)
+                for archive in "$SIDECARS"/*.zip; do
+                    if command -v cygpath >/dev/null 2>&1; then archive="$(cygpath -m "$archive")"; fi
+                    PLUGIN_ARGS+=(--file "$archive=lithe-plugins/${archive##*/}")
+                done
+                ;;
+            darwin)
+                # Viva's DMG contains only the .app. Assemble the outer volume
+                # separately, never change an already signed or notarized image.
+                if [[ ",$FORMATS," == *,dmg,* ]]; then
+                    if [[ ${#SIGN_ARGS[@]} == 0 && -n "${APPLE_SIGNING_IDENTITY:-}${APPLE_CERTIFICATE:-}" ]]; then
+                        echo 'Developer ID DMG sidecars require Viva support before signing; use --format app,zip.' >&2
+                        exit 1
+                    fi
+                    VIVA_FORMATS=app
+                    if [[ ",$FORMATS," == *,zip,* ]]; then VIVA_FORMATS=app,zip; fi
+                fi
+                ;;
+            linux)
+                if [[ "$FORMATS" != tar.gz ]]; then
+                    echo 'Plugin sidecars require a portable --format tar.gz; Viva cannot add them to deb/rpm.' >&2
+                    exit 1
+                fi
+                ;;
+        esac
+    fi
+fi
 mkdir -p "$(dirname "$EMBED_FILE")" "$SERVER_EMBED_DIR"
 cp -- "$HELPER_SOURCE" "$EMBED_FILE"
 # The builds are copied from bytes checked once more against the manifest, so a stage that changed
@@ -317,7 +377,7 @@ fs.writeFileSync(path.join(embed, "remote-server-manifest.json"), manifest);
 # The macOS client's fonts (desktop/internal/bundledfont/fonts, tracked in Git) are compiled into the
 # executable under the lithe_bundled_fonts build tag, so the app bundle gets no font files and the
 # client never reads its own installation for them. Other platforms ignore the tag.
-BUILD_TAGS="lithe_bundled_helper,lithe_bundled_fonts,lithe_bundled_remote_server,lithe_package_info"
+BUILD_TAGS="lithe_bundled_helper,lithe_bundled_fonts,lithe_bundled_remote_server,lithe_package_info$PLUGIN_TAG"
 # --stable, which only the Desktop Release passes for the commit of its desktop-v<version> tag, adds
 # the lithe_stable build tag: the client then shows the plain version. Any other package, the daily
 # AutoBuild or a local one, shows the version as a preview.
@@ -330,15 +390,49 @@ fi
 # Every target links Rust Core; Viva's pure-Go Linux/Windows default would omit its C ABI bridge.
 GOARCH="$ARCH" LITHE_DESKTOP_CORE_PROFILE=release \
     "$ROOT_DIR/scripts/desktop/desktop-go.sh" --exec "$VIVA_BIN" package \
-    --target "$GOOS" --arch "$ARCH" --format "$FORMATS" -o "$VIVA_OUT" \
+    --target "$GOOS" --arch "$ARCH" --format "$VIVA_FORMATS" -o "$VIVA_OUT" \
     -C "$DESKTOP" \
     "${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"}" \
     --cgo \
     -tags "$BUILD_TAGS" \
+    "${PLUGIN_ARGS[@]+"${PLUGIN_ARGS[@]}"}" \
     "${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}"
+if [[ -n "$PLUGIN_TAG" ]] && compgen -G "$SIDECARS/*.zip" >/dev/null; then
+    stem="lithe-$VERSION-$GOOS-$ARCH"
+    case "$GOOS" in
+        darwin)
+            if [[ ",$FORMATS," == *,zip,* ]]; then
+                (cd "$PLUGIN_STAGE" && zip -q -0 "$OUT_DIR/$stem.zip" lithe-plugins/*.zip)
+            fi
+            if [[ ",$FORMATS," == *,dmg,* ]]; then
+                # Only the app and its external sidecars enter the image.
+                cp -R "$VIVA_OUT" "$PLUGIN_STAGE/"
+                ln -s /Applications "$PLUGIN_STAGE/Applications"
+                hdiutil create -volname 'Lithe Desktop' -srcfolder "$PLUGIN_STAGE" -format UDZO "$OUT_DIR/$stem.dmg"
+                if [[ "${SIGN_ARGS[0]:-}" == --sign-identity ]]; then
+                    codesign --force --sign - "$OUT_DIR/$stem.dmg"
+                fi
+            fi
+            # Local app-only builds, including the sandbox, use the same layout.
+            if [[ -L "$OUT_DIR/lithe-plugins" ]]; then
+                echo 'Refusing to write through a plugin sidecar directory symlink.' >&2
+                exit 1
+            fi
+            mkdir -p "$OUT_DIR/lithe-plugins"
+            mv "$SIDECARS"/*.zip "$OUT_DIR/lithe-plugins/"
+            ;;
+        linux)
+            tar -xzf "$OUT_DIR/$stem.tar.gz" -C "$PLUGIN_STAGE"
+            mv "$SIDECARS" "$PLUGIN_STAGE/$stem/"
+            tar -czf "$PLUGIN_STAGE/$stem.tar.gz" -C "$PLUGIN_STAGE" "$stem"
+            mv "$PLUGIN_STAGE/$stem.tar.gz" "$OUT_DIR/"
+            ;;
+    esac
+fi
 printf '%s\n' "$OUT_DIR"
 
 if [[ -n "$SANDBOX_VERSION" ]]; then
+    remove_generated
     rm -rf -- "$DESKTOP"
     trap - EXIT
     stem="lithe-$VERSION-$GOOS-$ARCH"

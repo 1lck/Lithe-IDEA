@@ -47,11 +47,12 @@ func (g nativeGrant) matches(other nativeGrant) bool {
 
 // NativeCandidate is a memory-only hint for Draw, never a load decision.
 func (s *Service) NativeCandidate(source NativeSource) bool {
-	if officialNativeCatalog().selected(source.PluginID, source.Version) {
-		return true
-	}
 	if s == nil || s.normalizedRoot == "" {
 		return false
+	}
+	if s.distribution.catalog.selected(source.PluginID, source.Version) {
+		// A pin only schedules the worker; it cannot skip the consent check.
+		return true
 	}
 	key := runtimePreparationKey{root: s.normalizedRoot, plugin: source.PluginID}
 	lifecycleCoordinator.mu.Lock()
@@ -153,7 +154,10 @@ func (s *Service) checkNativeReceipt(ctx context.Context, source NativeSource, r
 // enabled selection and the current approval. A pinned release cannot fall back
 // to manual or session consent after a failed check.
 func (s *Service) ResolveNative(ctx context.Context, source NativeSource, mode NativeConsent) (NativeAdmission, error) {
-	return s.resolveNative(ctx, source, mode, officialNativeCatalog())
+	if s == nil {
+		return NativeAdmission{}, ErrAssembly
+	}
+	return s.resolveNative(ctx, source, mode, s.distribution.catalog)
 }
 
 func (s *Service) resolveNative(ctx context.Context, source NativeSource, mode NativeConsent, catalog nativeCatalog) (NativeAdmission, error) {
@@ -161,7 +165,7 @@ func (s *Service) resolveNative(ctx context.Context, source NativeSource, mode N
 		return NativeAdmission{}, ErrAssembly
 	}
 	key := s.preparationKey(source.PluginID)
-	official := catalog.selected(source.PluginID, source.Version)
+	pinned := catalog.selected(source.PluginID, source.Version)
 	lifecycleCoordinator.mu.Lock()
 	generation := lifecycleCoordinator.latest[key]
 	busy := lifecycleCoordinator.lanes[key] != nil
@@ -170,10 +174,10 @@ func (s *Service) resolveNative(ctx context.Context, source NativeSource, mode N
 	if busy {
 		return NativeAdmission{}, ErrBackendSuperseded
 	}
-	if !official && mode == NativeCheck && !cached {
+	if !pinned && mode == NativeCheck && !cached {
 		return NativeAdmission{}, ErrNativeConsent
 	}
-	grant, receipt, err := catalog.inspect(ctx, source, official)
+	grant, receipt, err := catalog.inspect(ctx, source, pinned)
 	var approval plugintrust.Record
 	var result NativeAdmission
 	if err == nil && ctx.Err() == nil {
@@ -181,6 +185,10 @@ func (s *Service) resolveNative(ctx context.Context, source NativeSource, mode N
 	}
 	if err == nil {
 		grant.approval, err = s.checkNativeReceipt(ctx, source, receipt, approval)
+	}
+	persistent := false
+	if err == nil && pinned {
+		persistent, err = s.hasProof(approval)
 	}
 	lifecycleCoordinator.mu.Lock()
 	defer lifecycleCoordinator.mu.Unlock()
@@ -194,11 +202,11 @@ func (s *Service) resolveNative(ctx context.Context, source NativeSource, mode N
 		delete(lifecycleCoordinator.native, key)
 		return NativeAdmission{}, err
 	}
-	if !official && mode == NativeCheck && !lifecycleCoordinator.native[key][source.Surface].matches(grant) {
+	if !persistent && mode == NativeCheck && !lifecycleCoordinator.native[key][source.Surface].matches(grant) {
 		delete(lifecycleCoordinator.native, key)
 		return NativeAdmission{}, ErrNativeConsent
 	}
-	if !official && mode == NativeSession {
+	if !persistent && mode == NativeSession {
 		result.Remember = func() {
 			lifecycleCoordinator.mu.Lock()
 			defer lifecycleCoordinator.mu.Unlock()

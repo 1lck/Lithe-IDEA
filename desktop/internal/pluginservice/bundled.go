@@ -1,0 +1,125 @@
+package pluginservice
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/plugininstall"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
+)
+
+// InstallBundled runs on the inventory worker before the first discovery.
+// No package is loaded or started here. One damaged archive cannot hide peers.
+func (s *Service) InstallBundled(ctx context.Context) error {
+	var failures []error
+	if err := s.pruneRemovedBundles(ctx); err != nil {
+		failures = append(failures, err)
+	}
+	if len(s.distribution.bundles) == 0 {
+		return errors.Join(failures...)
+	}
+	dir, err := s.distribution.sidecars()
+	if err != nil {
+		return errors.Join(append(failures, err)...)
+	}
+	for _, bundle := range s.distribution.bundles {
+		if ctx.Err() != nil {
+			return errors.Join(append(failures, ctx.Err())...)
+		}
+		if err := s.installBundle(ctx, dir, bundle); err != nil {
+			failures = append(failures, fmt.Errorf("bundle %s@%s: %w", bundle.ID, bundle.Version, err))
+		}
+	}
+	return errors.Join(failures...)
+}
+
+func exists(path string) (bool, error) {
+	_, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (s *Service) installBundle(ctx context.Context, dir string, b plugininstall.Bundle) (err error) {
+	if err := pluginpkg.CheckIdentity("plugin ID", b.ID); err != nil {
+		return err
+	}
+	// The marker is per ID, not version. It must outlive package, state and
+	// approval removal, including a manual deletion of the package directory.
+	markers := filepath.Join(s.Root, ".bundled")
+	marker := filepath.Join(markers, b.ID)
+	if seen, err := exists(marker); seen || err != nil {
+		return err
+	}
+	ticket := s.ReserveLifecycle(b.ID)
+	defer ticket.Release()
+	if err := ticket.Acquire(ctx); err != nil {
+		return err
+	}
+	release, err := pluginpkg.ProtectStaging(ctx, s.Root)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, release()) }()
+	// Serialize with installs and removals in other processes. Do not hold the
+	// global publication lock while hashing, extracting or reviewing a package.
+	unlock, err := s.lockPluginLifecycle(ctx, b.ID)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, unlock()) }()
+	if seen, err := exists(marker); seen || err != nil {
+		return err
+	}
+	if err := os.MkdirAll(markers, 0o700); err != nil {
+		return err
+	}
+	if installed, err := exists(filepath.Join(s.Root, b.ID)); err != nil {
+		return err
+	} else if installed {
+		// Any existing version, even disabled or manually installed, wins.
+		return os.Mkdir(marker, 0o700)
+	}
+	plan, err := s.Installer.PrepareBundle(ctx, s.Root, dir, b)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, s.Installer.Discard(plan)) }()
+	// Verify before claiming the one-time marker. A bad signature must not
+	// consume the claim, publish a package, or create an installation receipt.
+	tree, err := s.verifiedTree(ctx, plan.ID, plan.Version, plan.Staging, plan.ContentDigest, plan.Review)
+	if err != nil {
+		return err
+	}
+	work, finish, err := s.beginRuntimeInstallation(ctx, b.ID)
+	if err != nil {
+		return err
+	}
+	defer finish()
+	unlockChanges, err := s.lockPackageChanges(work)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, unlockChanges()) }()
+	if err := work.Err(); err != nil {
+		return err
+	}
+	// Claim before publication so a crash after the rename cannot make a
+	// subsequent uninstall reversible. A rejected commit remains retryable.
+	if err := os.Mkdir(marker, 0o700); err != nil {
+		return err
+	}
+	out := s.publishInstall(work, plan)
+	if !out.Installed {
+		return errors.Join(out.CommitErr, os.Remove(marker))
+	}
+	if err := errors.Join(out.ApprovalErr, out.EnableErr); err != nil {
+		return err
+	}
+	return s.bindProof(work, plan.ID, plan.Version, tree.Directory)
+}

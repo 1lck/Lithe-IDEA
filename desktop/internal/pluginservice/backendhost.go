@@ -507,9 +507,23 @@ func (b *BackendSession) call(ctx context.Context, function string, params, work
 	if timeout <= 0 {
 		timeout = backendFunctionTimeout
 	}
+	return b.invoke(ctx, function, progress, func(operation string) (string, error) {
+		return b.host.service.kernel.InvokePluginFunctionInContext(ctx, b.Session.ID, operation, b.PluginID, function, params, workspaceContext, int(timeout/time.Millisecond))
+	})
+}
+
+func (b *BackendSession) callNativeView(ctx context.Context, function string, params, workspaceContext json.RawMessage) (json.RawMessage, error) {
+	return b.invoke(ctx, function, nil, func(operation string) (string, error) {
+		return b.host.service.kernel.InvokeNativeViewFunction(ctx, b.Session.ID, operation, b.PluginID, function, params, workspaceContext)
+	})
+}
+
+func (b *BackendSession) invoke(ctx context.Context, function string, progress func(json.RawMessage), submit func(string) (string, error)) (json.RawMessage, error) {
+	// Initialization and function registration are bounded, not the business call.
 	waitCtx, cancel := context.WithTimeout(ctx, backendReadyTimeout)
-	defer cancel()
-	if err := b.waitFor(waitCtx, func() bool { return b.ready && b.functions[function] }); err != nil {
+	err := b.waitFor(waitCtx, func() bool { return b.ready && b.functions[function] })
+	cancel()
+	if err != nil {
 		return nil, fmt.Errorf("plugin function %s is not available: %w", function, err)
 	}
 	operation := fmt.Sprintf("host-call-%d", b.host.nextOp.Add(1))
@@ -532,7 +546,7 @@ func (b *BackendSession) call(ctx context.Context, function string, params, work
 		b.mu.Unlock()
 		b.touch()
 	}()
-	if _, err := b.host.service.kernel.InvokePluginFunctionInContext(ctx, b.Session.ID, operation, b.PluginID, function, params, workspaceContext, int(timeout/time.Millisecond)); err != nil {
+	if _, err := submit(operation); err != nil {
 		return nil, err
 	}
 	select {

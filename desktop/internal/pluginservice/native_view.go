@@ -74,7 +74,7 @@ func (s *Service) resolveApproved(ctx context.Context, source NativeSource, rece
 		if err != nil {
 			return nil, err
 		}
-		return backend.Call(ctx, function, params, reference, viewCallTimeout)
+		return backend.callNativeView(ctx, function, params, reference)
 	}, nil
 }
 

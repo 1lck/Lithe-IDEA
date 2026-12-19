@@ -520,6 +520,16 @@ func (c *Client) DestroyPluginBackend(ctx context.Context, session string) error
 // backend: context is the workspace context reference the call runs in and
 // timeoutMilliseconds bounds it when positive.
 func (c *Client) InvokePluginFunctionInContext(ctx context.Context, session, operation, plugin, function string, params, workspaceContext json.RawMessage, timeoutMilliseconds int) (string, error) {
+	return c.invokeFunction(ctx, session, operation, plugin, function, params, workspaceContext, timeoutMilliseconds, false)
+}
+
+// InvokeNativeViewFunction submits a cancellation-owned request. The caller must
+// cancel the operation explicitly when its view or individual request retires.
+func (c *Client) InvokeNativeViewFunction(ctx context.Context, session, operation, plugin, function string, params, workspaceContext json.RawMessage) (string, error) {
+	return c.invokeFunction(ctx, session, operation, plugin, function, params, workspaceContext, 0, true)
+}
+
+func (c *Client) invokeFunction(ctx context.Context, session, operation, plugin, function string, params, workspaceContext json.RawMessage, timeoutMilliseconds int, nativeView bool) (string, error) {
 	var response struct {
 		OperationID string `json:"operationId"`
 	}
@@ -530,7 +540,8 @@ func (c *Client) InvokePluginFunctionInContext(ctx context.Context, session, ope
 		Params      json.RawMessage         `json:"params,omitempty"`
 		Timeout     int                     `json:"timeoutMilliseconds,omitempty"`
 		Context     json.RawMessage         `json:"context,omitempty"`
-	}{session, operation, pluginFunctionReference{plugin, function}, params, timeoutMilliseconds, workspaceContext}
+		NativeView  bool                    `json:"nativeView,omitempty"`
+	}{session, operation, pluginFunctionReference{plugin, function}, params, timeoutMilliseconds, workspaceContext, nativeView}
 	err := c.Execute(ctx, "lsp.functionRequest", body, &response)
 	return response.OperationID, err
 }

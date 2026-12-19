@@ -47,8 +47,12 @@ func (a *App) startPluginInventory() {
 	}
 	a.pluginStartupCancel = a.background(nil, pluginPrepareTimeout, func(ctx context.Context) func(*App) {
 		err := service.ActivatePendingUpdates(ctx)
+		bundleErr := service.InstallBundled(ctx)
 		return func(a *App) {
 			a.pluginStartupCancel = nil
+			if bundleErr != nil && !errors.Is(bundleErr, context.Canceled) {
+				a.backgroundFailed("plugin_install_bundled", bundleErr)
+			}
 			if err != nil && !errors.Is(err, context.Canceled) {
 				a.backgroundFailed("plugin_activate_pending", err)
 			}
