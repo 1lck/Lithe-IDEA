@@ -181,5 +181,11 @@ func (a *App) tabLook(member string) (string, gfx.Icon, bool) {
 			return a.tabLabel(shown), a.tabIcon(shown), true
 		}
 	}
+	if id, ok := memberPluginView(member); ok {
+		if tab := p.pluginViewTabs.find(id); tab != nil {
+			shown := shownTab{pluginView: tab}
+			return a.tabLabel(shown), a.tabIcon(shown), true
+		}
+	}
 	return "", gfx.Icon{}, false
 }

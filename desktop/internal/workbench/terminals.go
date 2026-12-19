@@ -564,6 +564,8 @@ func (a *App) dropTab(member string, target dropTarget) {
 		a.selectAgentTab(p, id)
 	} else if id, ok := memberPullRequest(member); ok {
 		a.selectPullRequestEditorTab(p, id)
+	} else if id, ok := memberPluginView(member); ok {
+		a.selectPluginViewTab(p, id)
 	}
 }
 

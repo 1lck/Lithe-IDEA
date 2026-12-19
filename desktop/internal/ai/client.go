@@ -30,6 +30,8 @@ type Kernel interface {
 	DecodeInlineEdit(ctx context.Context, wireProtocol string, response json.RawMessage) (string, error)
 	PlanPullRequest(ctx context.Context, provider PlanProvider, options PullRequestOptions, comparison PullRequestComparison) (HTTPRequest, error)
 	DecodePullRequest(ctx context.Context, protocol string, response json.RawMessage) (title, description string, err error)
+	PlanCompletion(ctx context.Context, provider PlanProvider, options CompletionOptions, system, prompt string) (HTTPRequest, error)
+	DecodeCompletion(ctx context.Context, protocol string, response json.RawMessage) (string, error)
 }
 
 // Client sends the AI commands over the Core client. Every call is read-only, may block, and

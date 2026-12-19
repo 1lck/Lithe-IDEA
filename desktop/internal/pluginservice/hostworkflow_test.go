@@ -19,6 +19,10 @@ type workflowWindow struct {
 	mu          sync.Mutex
 	progress    ProgressUpdate
 	released    []string
+	views       []PluginViewRequest
+	generated   []AIGenerateRequest
+	answer      string
+	answerErr   error
 	blockOutput bool
 	entered     chan struct{}
 }
@@ -30,6 +34,19 @@ func (*workflowWindow) OpenPreview(context.Context, string, PreviewRequest) (Pre
 	return PreviewResult{}, nil
 }
 func (*workflowWindow) ShowTextDiff(context.Context, string, DiffRequest) error { return nil }
+func (w *workflowWindow) OpenPluginView(_ context.Context, _ string, request PluginViewRequest) error {
+	w.mu.Lock()
+	w.views = append(w.views, request)
+	w.mu.Unlock()
+	return nil
+}
+func (w *workflowWindow) GenerateAI(_ context.Context, _ string, request AIGenerateRequest) (string, error) {
+	w.mu.Lock()
+	w.generated = append(w.generated, request)
+	answer, err := w.answer, w.answerErr
+	w.mu.Unlock()
+	return answer, err
+}
 func (w *workflowWindow) UpdateOutput(ctx context.Context, _ string, _ OutputUpdate) error {
 	if w.blockOutput {
 		close(w.entered)
@@ -217,5 +234,49 @@ func TestWorkflowHTTPRedirectBinaryBudgetAndContextCancellation(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("context closure did not cancel HTTP")
+	}
+}
+
+// TestWorkflowOpenViewAndGenerateAIDispatch covers the two host methods API-28 and API-34 add:
+// the host answers them once they are granted, the calling plugin's identity reaches the window
+// with the request, a view the plugin's own manifest does not declare never reaches it, and a
+// generation that fails says so without echoing the prompt.
+func TestWorkflowOpenViewAndGenerateAIDispatch(t *testing.T) {
+	window := &workflowWindow{answer: "The selection sorts the list."}
+	service, workspace, _ := workflowService(t, window)
+	session := service.Host.Running("a")
+	session.manifest = []byte(`{"ui":{"toolWindows":[{"id":"dev.lithe.test.workflow.explorer","title":"Explorer"}]}}`)
+	granted := pluginhost.GrantServices([]string{"lithe/host/editor/openView", "lithe/host/ai/generate"}, service.HostServices)
+	if strings.Join(granted, ",") != "lithe/host/editor/openView,lithe/host/ai/generate" {
+		t.Fatalf("granted = %v", granted)
+	}
+
+	params := mustMarshal(map[string]any{"context": workspace.ContextRef, "viewID": "dev.lithe.test.workflow.explorer", "title": "Notes"})
+	result, refusal := respond(t, service, "a", "editor/openView", string(params))
+	if refusal != nil || string(result) != `{"opened":true}` {
+		t.Fatalf("openView = %s %+v", result, refusal)
+	}
+	if len(window.views) != 1 || window.views[0] != (PluginViewRequest{PluginID: "a", ViewID: "dev.lithe.test.workflow.explorer", Title: "Notes"}) {
+		t.Fatalf("views = %+v", window.views)
+	}
+	// A view of another plugin, or a window the plugin never declared, is Core's refusal.
+	foreign := mustMarshal(map[string]any{"context": workspace.ContextRef, "viewID": "dev.lithe.test.other.explorer"})
+	if _, refusal := respond(t, service, "a", "editor/openView", string(foreign)); refusal == nil || refusal.Code != codeInvalidParams || len(window.views) != 1 {
+		t.Fatalf("undeclared view = %+v, views=%d", refusal, len(window.views))
+	}
+
+	generate := mustMarshal(map[string]any{"context": workspace.ContextRef, "prompt": "Summarize the selection.", "system": "Be brief."})
+	result, refusal = respond(t, service, "a", "ai/generate", string(generate))
+	if refusal != nil || string(result) != `{"text":"The selection sorts the list."}` {
+		t.Fatalf("generate = %s %+v", result, refusal)
+	}
+	if len(window.generated) != 1 || window.generated[0] != (AIGenerateRequest{Prompt: "Summarize the selection.", System: "Be brief."}) {
+		t.Fatalf("generated = %+v", window.generated)
+	}
+	window.mu.Lock()
+	window.answerErr = &HostError{Code: CodeFailed, Message: "No AI provider is configured."}
+	window.mu.Unlock()
+	if _, refusal = respond(t, service, "a", "ai/generate", string(generate)); refusal == nil || refusal.Code != CodeFailed || strings.Contains(refusal.Message, "Summarize the selection.") {
+		t.Fatalf("failed generation = %+v", refusal)
 	}
 }

@@ -94,6 +94,8 @@ type shownTab struct {
 	// agent is the conversation an Agent tab shows (agents_tab.go).
 	agent *agentConversation
 	pr    *pullRequestTab
+	// pluginView is the plugin view a tab shows (plugin_view_tab.go).
+	pluginView *pluginViewTab
 }
 
 // member is the name the group lists the tab's terminal, file or diff under.
@@ -111,6 +113,8 @@ func (s shownTab) member() string {
 		return agentMember(s.agent.tab)
 	case s.pr != nil:
 		return pullRequestMember(s.pr.id)
+	case s.pluginView != nil:
+		return pluginViewMember(s.pluginView.id)
 	}
 	return terminalMember(s.term.id)
 }
@@ -220,6 +224,10 @@ func (a *App) groupTabs(group string) ([]shownTab, string) {
 			if conversation := a.agentsView.tabConversation(id); conversation != nil {
 				shown = append(shown, shownTab{agent: conversation})
 			}
+		} else if id, ok := memberPluginView(member); ok {
+			if tab := p.pluginViewTabs.find(id); tab != nil {
+				shown = append(shown, shownTab{pluginView: tab})
+			}
 		}
 	}
 	return shown, g.Selected
@@ -245,7 +253,7 @@ func (a *App) tabWidth(canvas *gfx.Canvas, s shownTab) float32 {
 	if s.lsp {
 		return tabChrome + canvas.TextWidth(a.tabLabel(s), size)
 	}
-	if s.agent != nil || s.pr != nil {
+	if s.agent != nil || s.pr != nil || s.pluginView != nil {
 		width := tabChrome + canvas.TextWidth(a.tabLabel(s), size)
 		return min(max(width, terminalChipMinWidth), terminalChipMaxWidth)
 	}
@@ -518,6 +526,8 @@ func (a *App) selectTab(t shownTab) {
 		a.selectAgentTab(a.project, t.agent.tab)
 	case t.pr != nil:
 		a.selectPullRequestEditorTab(a.project, t.pr.id)
+	case t.pluginView != nil:
+		a.selectPluginViewTab(a.project, t.pluginView.id)
 	default:
 		a.selectTerminal(a.project, t.term.id)
 	}
@@ -538,6 +548,8 @@ func (a *App) closeTab(t shownTab) {
 		a.closeAgentEditorTab(a.project, t.agent)
 	case t.pr != nil:
 		a.closePullRequestTab(a.project, t.pr)
+	case t.pluginView != nil:
+		a.closePluginViewTab(a.project, t.pluginView)
 	default:
 		a.requestCloseTerminal(a.project, t.term.id)
 	}
@@ -657,6 +669,8 @@ func (a *App) tabLabel(t shownTab) string {
 		return agentConversationTitle(t.agent)
 	case t.pr != nil:
 		return a.pullRequestEditorTitle(t.pr)
+	case t.pluginView != nil:
+		return t.pluginView.title
 	}
 	return a.terminalTitle(t.term)
 }
@@ -678,6 +692,8 @@ func (a *App) tabIcon(t shownTab) gfx.Icon {
 		return a.agentIcon(t.agent.agent.Key())
 	case t.pr != nil:
 		return icons.Github
+	case t.pluginView != nil:
+		return a.pluginViewTabIcon(t.pluginView)
 	}
 	return icons.SquareTerminal
 }

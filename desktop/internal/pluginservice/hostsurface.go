@@ -34,6 +34,8 @@ const (
 	CodePermissionDenied     = "plugin.host.permissionDenied"
 	CodeContextExpired       = "plugin.host.contextExpired"
 	CodeUnsupportedOption    = "plugin.host.unsupportedOption"
+	CodeTimeout              = "plugin.host.timeout"
+	CodeUnavailable          = "plugin.host.unavailable"
 	codeInvalidParams        = "plugin.host.invalidParams"
 	codeAuthorityUnsupported = "plugin.host.authorityUnsupported"
 )
@@ -215,7 +217,7 @@ func hostFailureOf(err error) *pluginhost.Failure {
 	case errors.Is(err, context.Canceled):
 		return failure(pluginhost.CodeCancelled, "The request was cancelled.")
 	case errors.Is(err, context.DeadlineExceeded):
-		return failure("plugin.host.timeout", "The host's deadline passed.")
+		return failure(CodeTimeout, "The host's deadline passed.")
 	}
 	return failure(pluginhost.CodeHostFailure, err.Error())
 }

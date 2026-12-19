@@ -61,20 +61,36 @@ func (v *pluginViewState) close() {
 	v.images.Close()
 }
 
+// sameView reports whether v still shows window: the plugin's installed manifest, package or
+// view function, its native view, and the interface language the view was opened in are the
+// ones the window has now.
+func sameView(v *pluginViewState, window *pluginservice.ToolWindow, language i18n.Language) bool {
+	return sameNativeView(v.window.NativeView, window.NativeView) && v.window.View == window.View &&
+		v.window.Package == window.Package && bytes.Equal(v.window.Manifest, window.Manifest) && v.language == language
+}
+
 // pluginView is the view of window in p, made the first time the window shows and made anew
 // when the plugin's installed manifest, package or view function, or the interface language,
 // changed under it.
 func (a *App) pluginView(p *project, window *pluginservice.ToolWindow) *pluginViewState {
 	key := pluginViewKey(window)
 	if v := p.pluginViews[key]; v != nil {
-		if sameNativeView(v.window.NativeView, window.NativeView) && v.window.View == window.View && v.window.Package == window.Package && bytes.Equal(v.window.Manifest, window.Manifest) && v.language == a.language() {
+		if sameView(v, window, a.language()) {
 			return v
 		}
 		v.close()
 	}
+	v := a.newPluginView(p, window)
 	if p.pluginViews == nil {
 		p.pluginViews = map[string]*pluginViewState{}
 	}
+	p.pluginViews[key] = v
+	return v
+}
+
+// newPluginView makes one showing of window in p, without keeping it among the project's tool
+// window views: an editor tab shows its own (plugin_view_tab.go) and owns its lifetime.
+func (a *App) newPluginView(p *project, window *pluginservice.ToolWindow) *pluginViewState {
 	// The wake is taken now: the window's invalidator is installed before the first paint and
 	// is safe to call from the call's goroutine.
 	wake := a.invalidator.Invalidate
@@ -88,7 +104,6 @@ func (a *App) pluginView(p *project, window *pluginservice.ToolWindow) *pluginVi
 			Wake: wake, Go: a.runPluginViewTask,
 			Failed: func(err error) { a.backgroundFailedIn(ctx, "plugin_native_view", err) },
 		})
-		p.pluginViews[key] = v
 		return v
 	}
 	imageFailed := func(err error) { a.backgroundFailedIn(ctx, "plugin_view_image", err) }
@@ -114,7 +129,6 @@ func (a *App) pluginView(p *project, window *pluginservice.ToolWindow) *pluginVi
 		Images: v.images,
 		Info:   a.pluginViewInfo,
 	}
-	p.pluginViews[key] = v
 	return v
 }
 
@@ -130,6 +144,13 @@ func (a *App) runPluginViewTask(work func()) {
 func (a *App) pluginViewBody(p *project, window *pluginservice.ToolWindow) {
 	v := a.pluginView(p, window)
 	v.shown = true
+	a.pluginViewStateBody(v)
+}
+
+// pluginViewStateBody declares the body of one showing of a view: the plugin's native surface,
+// or the view the backend answers. A tool window and an editor tab showing the same window draw
+// their own showings here.
+func (a *App) pluginViewStateBody(v *pluginViewState) {
 	if v.native != nil {
 		ui.Key("plugin-native-view")
 		ui.Column().Fill().Background(a.colors.Editor).Children(func() { v.native.Draw(a.pluginViewPalette(), true) })
