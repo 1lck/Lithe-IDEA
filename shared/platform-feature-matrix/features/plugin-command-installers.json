@@ -4,7 +4,7 @@
   "group": "插件管理",
   "capability": "发现插件缺少的本机命令，审查并确认安装计划后执行命令或下载校验归档。",
   "owner": "Plugins",
-  "verification": "用合成安装器声明缺失命令，核对功能卡片与确认对话框；分别验证命令安装、归档下载、校验失败、取消和超时，成功后重新启动消费者并确认找到命令。为同一打包构建提供者声明两个命令，逐项检查缺失状态和安装重试。核对下一次请求刷新进程、受信项目运行脚本能找到同目录工具、显式 PATH 优先且其他插件和宿主环境不变。",
+  "verification": "用合成安装器声明缺失命令，核对功能卡片与确认对话框；分别验证命令安装、归档下载、校验失败、取消和超时，成功后重新启动消费者并确认找到命令。为同一打包构建提供者声明两个命令，逐项检查缺失状态和安装重试。核对下一次请求刷新进程、受信项目运行脚本能找到同目录工具、显式 PATH 优先且其他插件和宿主环境不变。确认对话框中的安装位置单选框（含不可用目标）统一使用 Viva 原生 RadioBase 禁用态且防过渡帧误改。",
   "notes": "受管安装写入插件状态目录并随卸载清理；工具默认目录的外部文件不由宿主卸载删除。归档必须提供当前平台匹配的来源与摘要。",
   "macos": {
     "implementationStatus": "implemented",
@@ -18,6 +18,9 @@
       "desktop/internal/workbench/build_commands_test.go",
       "desktop/internal/pluginhost/commands_test.go",
       "desktop/internal/settingswindow/command_install.go",
+      "desktop/internal/settingswindow/window_view.go",
+      "desktop/internal/settingswindow/settings_native_disabled_controls_test.go",
+      "desktop/internal/settingswindow/settings_native_disabled_controls_visual_test.go",
       "desktop/internal/pluginruntime/runtime.go"
     ]
   },
@@ -33,6 +36,9 @@
       "desktop/internal/workbench/build_commands_test.go",
       "desktop/internal/pluginhost/commands_test.go",
       "desktop/internal/settingswindow/command_install.go",
+      "desktop/internal/settingswindow/window_view.go",
+      "desktop/internal/settingswindow/settings_native_disabled_controls_test.go",
+      "desktop/internal/settingswindow/settings_native_disabled_controls_visual_test.go",
       "desktop/internal/pluginruntime/runtime.go"
     ]
   },
@@ -48,6 +54,9 @@
       "desktop/internal/workbench/build_commands_test.go",
       "desktop/internal/pluginhost/commands_test.go",
       "desktop/internal/settingswindow/command_install.go",
+      "desktop/internal/settingswindow/window_view.go",
+      "desktop/internal/settingswindow/settings_native_disabled_controls_test.go",
+      "desktop/internal/settingswindow/settings_native_disabled_controls_visual_test.go",
       "desktop/internal/pluginruntime/runtime.go",
       "desktop/internal/pluginhost/executable_other.go",
       "desktop/internal/buildprocess/process_unix.go"
