@@ -437,7 +437,6 @@ func (r *renderer) textField(n *Node, key NodeKey) {
 					canvas.RequestFrame()
 				}
 			}
-			state.sent = before
 			state.focused = false
 			return
 		}
