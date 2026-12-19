@@ -55,6 +55,21 @@ type DiffRequest struct {
 	Title, Original, Modified, OriginalTitle, ModifiedTitle string
 }
 
+// PluginViewRequest opens one of the calling plugin's own declared tool window views
+// in an editor tab. Core has already checked that viewID is a `ui.toolWindows` entry
+// of the plugin's manifest, so the tab can only show a view the user already reached
+// through the plugin's tool window.
+type PluginViewRequest struct {
+	PluginID, ViewID, Title string
+}
+
+// AIGenerateRequest is one prompt for the AI provider the user configured. The prompt
+// and the system instruction are the plugin's own content: the host neither logs nor
+// stores them, and the provider, model, endpoint and credential stay with the host.
+type AIGenerateRequest struct {
+	Prompt, System string
+}
+
 // OutputUpdate carries only newly completed lines and the unfinished line.
 type OutputUpdate struct {
 	ID, Name, Action string
@@ -111,6 +126,8 @@ type WorkflowHost interface {
 	QuickInput(context.Context, string, QuickInput) (*QuickResult, error)
 	OpenPreview(context.Context, string, PreviewRequest) (PreviewResult, error)
 	ShowTextDiff(context.Context, string, DiffRequest) error
+	OpenPluginView(context.Context, string, PluginViewRequest) error
+	GenerateAI(context.Context, string, AIGenerateRequest) (string, error)
 	UpdateOutput(context.Context, string, OutputUpdate) error
 	UpdateProgress(context.Context, string, ProgressUpdate) error
 	UpdateStatus(context.Context, string, StatusUpdate) error
@@ -158,7 +175,7 @@ type workflowResources struct {
 
 func (s *Service) registerWorkflows(host WorkflowHost, kernel workflowKernel) error {
 	s.workflow = &workflowResources{byID: map[string]*workflowResource{}}
-	methods := []string{"window/showQuickPick", "window/showInputBox", "preview/openMarkdown", "preview/openHTML", "editor/showDiff", "views/refresh", "output/create", "output/append", "output/clear", "output/show", "output/dispose", "progress/create", "progress/report", "progress/end", "statusBar/setItem", "statusBar/removeItem", "clipboard/readText", "clipboard/writeText", "workspace/reveal", "workspace/setDirectoryTypes", "workspace/setDirectoryMarks", "network/request"}
+	methods := []string{"window/showQuickPick", "window/showInputBox", "preview/openMarkdown", "preview/openHTML", "editor/showDiff", "editor/openView", "ai/generate", "views/refresh", "output/create", "output/append", "output/clear", "output/show", "output/dispose", "progress/create", "progress/report", "progress/end", "statusBar/setItem", "statusBar/removeItem", "clipboard/readText", "clipboard/writeText", "workspace/reveal", "workspace/setDirectoryTypes", "workspace/setDirectoryMarks", "network/request"}
 	for _, method := range methods {
 		name := method
 		handler := func(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
@@ -179,6 +196,8 @@ type workflowParams struct {
 	Context              ContextRef                 `json:"context"`
 	Title                string                     `json:"title"`
 	Prompt               string                     `json:"prompt"`
+	System               string                     `json:"system"`
+	ViewID               string                     `json:"viewID"`
 	Placeholder          string                     `json:"placeholder"`
 	Value                string                     `json:"value"`
 	Password             bool                       `json:"password"`
@@ -301,6 +320,17 @@ func (s *Service) handleWorkflow(ctx context.Context, host WorkflowHost, kernel 
 			return nil, hostFailureOf(err)
 		}
 		return marshalResult(map[string]bool{"opened": true})
+	case "editor/openView":
+		if err := host.OpenPluginView(ctx, root, PluginViewRequest{PluginID: caller.PluginID, ViewID: p.ViewID, Title: p.Title}); err != nil {
+			return nil, hostFailureOf(err)
+		}
+		return marshalResult(map[string]bool{"opened": true})
+	case "ai/generate":
+		text, err := host.GenerateAI(ctx, root, AIGenerateRequest{Prompt: p.Prompt, System: p.System})
+		if err != nil {
+			return nil, hostFailureOf(err)
+		}
+		return marshalResult(map[string]string{"text": text})
 	case "views/refresh":
 		if !s.refreshView(caller, workspace.ContextID, p.Instance) {
 			return nil, failure(CodeNotFound, "The view instance is no longer open.")

@@ -1143,6 +1143,8 @@ func permissionDescription(language i18n.Language, permission string) string {
 		return i18n.Shared(language, "desktop.marketplace.permissionKeymapsProvide")
 	case "keymaps.readSelectedSources":
 		return i18n.Shared(language, "desktop.marketplace.permissionKeymapsReadSelectedSources")
+	case "ai.generate":
+		return i18n.Shared(language, "desktop.marketplace.permissionAIGenerate")
 	}
 	return ""
 }

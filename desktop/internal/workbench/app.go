@@ -760,6 +760,8 @@ type project struct {
 	tasks backgroundTasksState
 	// pullRequestTabs are the project session's GitHub editor tabs.
 	pullRequestTabs pullRequestTabSet
+	// pluginViewTabs are the editor tabs showing plugin tool window views (plugin_view_tab.go).
+	pluginViewTabs pluginViewTabSet
 	// diffs are the Diff tabs of the editor area.
 	diffs diffSet
 	// viewers are the project's viewer tabs (viewer.go).
@@ -2256,6 +2258,7 @@ func (a *App) disposeProject(p *project) {
 	a.saveProjectLayout(p)
 	a.saveEditorSession(p)
 	a.closePluginViews(p)
+	a.closePluginViewTabs(p)
 	a.releaseIndexing(p)
 	a.closeEverywhere(p)
 	a.recentFiles.open = false

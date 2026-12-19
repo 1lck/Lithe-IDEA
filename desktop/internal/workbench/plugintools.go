@@ -148,6 +148,7 @@ func (a *App) setPluginTools(windows []pluginservice.ToolWindow, vcs []vcsWindow
 	a.drag = dragState{}
 	a.chrome.setItems(items)
 	a.closeStalePluginPages()
+	a.closeStalePluginViewTabs()
 	ctx, cancel := context.WithTimeout(a.operationContext(context.Background()), kernelCallTimeout)
 	defer cancel()
 	layout, _, err := a.kernel.ReduceChromeLayout(ctx, a.chrome.coreItems, restated, core.NormalizeChrome())

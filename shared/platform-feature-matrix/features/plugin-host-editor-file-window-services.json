@@ -2,10 +2,10 @@
   "id": "plugin-host-editor-file-window-services",
   "area": "扩展",
   "group": "插件与主题",
-  "capability": "插件按授权读写文档和工作区文件，使用搜索监听、预览、窗口交互、剪贴板与有界网络请求。",
+  "capability": "插件按授权读写文档和工作区文件，使用搜索监听、预览、窗口交互、剪贴板与有界网络请求，在编辑器中打开插件声明的视图，并用用户配置的 AI 提供方生成文本。",
   "owner": "Extensions",
-  "verification": "用合成后端核对文档快照、版本化编辑与撤销、保存、文件操作、搜索监听、预览、选择输入和网络请求；拒绝只读、越界和旧版本操作，关闭上下文后释放监听与界面资源。",
-  "notes": "文档操作受版本和只读状态限制；文件读写与搜索受工作区边界及预算约束。网页预览依赖本机网页引擎，不能在不可用窗口中打开。内容提供者回答（hostcontent.go）仅由 Core DecodePluginContent 校验，移除 Go 侧回退逻辑。",
+  "verification": "用合成后端核对文档快照、版本化编辑与撤销、保存、文件操作、搜索监听、预览、选择输入和网络请求；拒绝只读、越界和旧版本操作，关闭上下文后释放监听与界面资源；打开、复用和关闭编辑器中的插件视图，核对生成文本使用所选提供方，且失败不泄露提示词和密钥。",
+  "notes": "文档操作受版本和只读状态限制；文件读写与搜索受工作区边界及预算约束。网页预览依赖本机网页引擎，不能在不可用窗口中打开。内容提供者回答（hostcontent.go）仅由 Core DecodePluginContent 校验，移除 Go 侧回退逻辑。lithe/host/editor/openView 只能打开插件自己 manifest 声明的视图，标签页复用同一视图的现有标签，随标签关闭、项目关闭或插件声明变化释放；lithe/host/ai/generate 复用提交信息和 PR 描述的提供方选择与 AI 命令，失败只回报错误类别。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -18,7 +18,10 @@
       "desktop/internal/pluginservice/hostcontent.go",
       "desktop/internal/workbench/plugin_workflow.go",
       "desktop/internal/pluginservice/hostregistration_decoders_test.go",
-      "desktop/internal/workbench/optional_part_identity_test.go"
+      "desktop/internal/workbench/optional_part_identity_test.go",
+      "desktop/internal/workbench/plugin_view_tab.go",
+      "desktop/internal/workbench/plugin_view.go",
+      "desktop/internal/ai/completion.go"
     ]
   },
   "windows": {
@@ -33,7 +36,10 @@
       "desktop/internal/pluginservice/hostcontent.go",
       "desktop/internal/workbench/plugin_workflow.go",
       "desktop/internal/pluginservice/hostregistration_decoders_test.go",
-      "desktop/internal/workbench/optional_part_identity_test.go"
+      "desktop/internal/workbench/optional_part_identity_test.go",
+      "desktop/internal/workbench/plugin_view_tab.go",
+      "desktop/internal/workbench/plugin_view.go",
+      "desktop/internal/ai/completion.go"
     ]
   },
   "linux": {
@@ -48,7 +54,10 @@
       "desktop/internal/pluginservice/hostcontent.go",
       "desktop/internal/workbench/plugin_workflow.go",
       "desktop/internal/pluginservice/hostregistration_decoders_test.go",
-      "desktop/internal/workbench/optional_part_identity_test.go"
+      "desktop/internal/workbench/optional_part_identity_test.go",
+      "desktop/internal/workbench/plugin_view_tab.go",
+      "desktop/internal/workbench/plugin_view.go",
+      "desktop/internal/ai/completion.go"
     ]
   },
   "legacy": {
