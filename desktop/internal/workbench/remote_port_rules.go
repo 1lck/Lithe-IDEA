@@ -115,8 +115,8 @@ func (ports *remotePorts) setRuleFailed(id uint64, reason string) {
 // reverse rule falls back to an empty host rule when they do not.
 func (a *App) openRemotePortRule(p *project, from *core.RemotePortRule, surface actionSurface) {
 	r := p.remote
-	if r == nil || r.closed || r.session == "" {
-		// log-exempt: 非用户操作：没有会话，按钮此时不可用。
+	if r == nil || r.closed || r.session == "" || r.ports.stoppingAll {
+		// log-exempt: 非用户操作：没有会话或正在停止全部转发，按钮此时不可用。
 		return
 	}
 	draft := &remotePortRuleDraft{}

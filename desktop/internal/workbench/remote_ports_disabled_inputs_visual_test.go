@@ -80,8 +80,8 @@ func openVisualRemotePortsHarness(t *testing.T, look visualDialogLook, allowReve
 }
 
 // TestVisualRemotePortsDisabledInputs captures paired idle and busy states for the Ports tool
-// window's Add Port field, the Add Forwarding Rule dialog, and the Change Local Port dialog in
-// both dark zh-Hans and light en.
+// window's Add Port field, Stop All Forwards state, the Add Forwarding Rule dialog, and the Change
+// Local Port dialog in both dark zh-Hans and light en.
 func TestVisualRemotePortsDisabledInputs(t *testing.T) {
 	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
 	if out == "" {
@@ -121,6 +121,34 @@ func TestVisualRemotePortsDisabledInputs(t *testing.T) {
 				awaitStateWithin(t, h, 10*time.Second, "add port finished", func() bool {
 					return !ports.adding && len(ports.forwards) == 1 && len(ports.busy) == 0
 				})
+			})
+		})
+
+		t.Run("remote-ports-stopping-all-"+look.theme, func(t *testing.T) {
+			h, _, p, session := openVisualRemotePortsHarness(t, look, false, listening...)
+			ports := &p.remote.ports
+			key := remotePortKey{port: 8080}
+			h.app.post(func(a *App) {
+				ports.add.SetText("http://localhost:5173/app")
+				a.forwardRemotePort(p, key, "127.0.0.1", false, surfaceButton)
+			})
+			awaitStateWithin(t, h, 10*time.Second, "forward 8080 active", func() bool {
+				return len(ports.forwards) == 1 && len(ports.busy) == 0
+			})
+			pumpBusyFrame(t, h)
+
+			captureDialogPair(t, out, "remote-ports-stopping-all", look.theme, session, func() {
+				h.app.post(func(*App) {
+					ports.stoppingAll = true
+					ports.setBusy(key, remotePortStopping)
+				})
+				pumpBusyFrame(t, h)
+			}, func() {
+				h.app.post(func(*App) {
+					ports.stoppingAll = false
+					ports.setBusy(key, 0)
+				})
+				pumpBusyFrame(t, h)
 			})
 		})
 

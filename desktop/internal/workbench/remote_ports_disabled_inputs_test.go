@@ -548,3 +548,151 @@ func TestRemotePortsLocalAndConfirmDialogsDisabledWhileBusy(t *testing.T) {
 		t.Fatal("confirm Cancel did not close confirmation dialog")
 	}
 }
+
+func TestRemotePortsResetClearsAddRefusedAndStoppingAllGuards(t *testing.T) {
+	h, k, _, _ := remoteWorkspaceHarness(t)
+	lang := h.app.language()
+	p := h.openRemotePortsWindow(t, k,
+		core.RemoteListeningPort{Address: "127.0.0.1", Port: 8080},
+		core.RemoteListeningPort{Address: "127.0.0.1", Port: 9000},
+	)
+	ports := &p.remote.ports
+
+	bk := &blockingRemotePortsKernel{remoteHostKernel: k}
+	h.app.kernel = bk
+
+	addLabel := i18n.Shared(lang, "desktop.remote.ports.addLabel")
+	addBtnLabel := i18n.Shared(lang, "desktop.remote.ports.add")
+	addInvalid := i18n.Shared(lang, "desktop.remote.ports.addInvalid")
+	ruleAddLabel := i18n.Shared(lang, "desktop.remote.ports.ruleAdd")
+
+	// (a) ports.reset() clears ports.addRefused so a stale refusal message does not linger after reset.
+	h.app.post(func(a *App) {
+		ports.add.SetText("not-a-port")
+		a.addRemotePort(p, surfaceButton)
+	})
+	awaitStateWithin(t, h, 10*time.Second, "add port refusal", func() bool {
+		return !ports.adding && ports.addRefused != ""
+	})
+	pumpBusyFrame(t, h)
+	if !h.shows(addInvalid) {
+		t.Fatalf("expected refusal message %q to be shown before reset", addInvalid)
+	}
+	savedSession := p.remote.session
+	h.app.post(func(*App) {
+		ports.reset()
+		p.remote.session = ""
+	})
+	pumpBusyFrame(t, h)
+	if ports.addRefused != "" {
+		t.Fatalf("ports.reset() left addRefused=%q, want empty", ports.addRefused)
+	}
+	if h.shows(addInvalid) {
+		t.Fatalf("stale refusal message %q remained visible after ports.reset()", addInvalid)
+	}
+
+	// Reconnect and wait for the first post-reset listing so readRemotePorts cannot race
+	// forwardRemotePort and overwrite ports.forwards back to empty.
+	h.app.post(func(*App) {
+		p.remote.session = savedSession
+		ports.add.SetText("")
+	})
+	pumpBusyFrame(t, h)
+	awaitStateWithin(t, h, 10*time.Second, "reconnected first port reading", func() bool {
+		return ports.listed || ports.readFailed != ""
+	})
+	if !ports.listed {
+		t.Fatalf("reconnected port reading failed: %s", ports.readFailed)
+	}
+	h.app.post(func(a *App) {
+		a.forwardRemotePort(p, remotePortKey{port: 8080}, "127.0.0.1", false, surfaceButton)
+	})
+	awaitStateWithin(t, h, 10*time.Second, "initial forward 8080", func() bool {
+		return len(ports.forwards) == 1 && len(ports.busy) == 0
+	})
+	fwd := ports.forwards[0]
+	pumpBusyFrame(t, h)
+
+	// Focus the add field with a draft before stoppingAll begins.
+	addHit := h.pageHit(addLabel)
+	h.sendClick(center(addHit.Bounds))
+	if err := h.driver.Type("3000"); err != nil {
+		t.Fatal(err)
+	}
+	pumpBusyFrame(t, h)
+	priorFocus := h.driver.Snapshot().Focused
+	if priorFocus != addHit.ID {
+		t.Fatalf("add field did not hold focus before stoppingAll: focused=%v want=%v", priorFocus, addHit.ID)
+	}
+
+	// Snapshot kernel counters before activating stoppingAll.
+	k.mu.Lock()
+	startsBefore := len(k.ports.starts)
+	stopsBefore := len(k.ports.stops)
+	k.mu.Unlock()
+	parsesBefore := bk.parseCalls.Load()
+
+	// (b) stoppingAll disables add / add-rule controls and blocks mutating handlers.
+	h.app.post(func(*App) { ports.stoppingAll = true })
+	pumpBusyFrame(t, h)
+
+	assertFocusedInputDisabledAndRejectsEdits(t, h, addLabel, priorFocus, ports.add.Text, "3000")
+	if hit := h.pageHit(addBtnLabel); !hit.Disabled {
+		t.Fatalf("Add button should be disabled while stoppingAll: %+v", hit)
+	}
+	if hit := h.pageHit(ruleAddLabel); !hit.Disabled {
+		t.Fatalf("Add Forwarding Rule button should be disabled while stoppingAll: %+v", hit)
+	}
+
+	h.app.post(func(a *App) {
+		a.addRemotePort(p, surfaceButton)
+		a.forwardRemotePort(p, remotePortKey{port: 9000}, "127.0.0.1", false, surfaceButton)
+		a.chooseRemoteLocalPort(p, remotePortKey{port: 9000}, surfaceContextMenu)
+		a.moveRemotePort(p, remotePortKey{port: 8080}, fwd, 18080)
+		a.stopRemotePort(p, remotePortKey{port: 8080}, fwd.ID, surfaceButton)
+		a.openRemotePortRule(p, nil, surfaceToolbar)
+	})
+	pumpBusyFrame(t, h)
+
+	if ports.adding {
+		t.Fatal("addRemotePort started while stoppingAll")
+	}
+	if ports.busy[remotePortKey{port: 9000}] != 0 || ports.busy[remotePortKey{port: 8080}] != 0 {
+		t.Fatalf("busy map mutated while stoppingAll: %+v", ports.busy)
+	}
+	if ports.local != nil || ports.localOpen {
+		t.Fatal("chooseRemoteLocalPort opened local port dialog while stoppingAll")
+	}
+	if ports.rule != nil || ports.ruleOpen {
+		t.Fatal("openRemotePortRule opened forwarding rule dialog while stoppingAll")
+	}
+	if got := bk.parseCalls.Load(); got != parsesBefore {
+		t.Fatalf("RemoteParseForwardAddress calls while stoppingAll = %d, want %d", got, parsesBefore)
+	}
+	k.mu.Lock()
+	startsAfter := len(k.ports.starts)
+	stopsAfter := len(k.ports.stops)
+	k.mu.Unlock()
+	if startsAfter != startsBefore {
+		t.Fatalf("RemoteStartForward calls while stoppingAll = %d, want %d", startsAfter, startsBefore)
+	}
+	if stopsAfter != stopsBefore {
+		t.Fatalf("RemoteStopForward calls while stoppingAll = %d, want %d", stopsAfter, stopsBefore)
+	}
+
+	// Clearing stoppingAll re-enables the controls and keeps the unsent draft.
+	h.app.post(func(*App) { ports.stoppingAll = false })
+	pumpBusyFrame(t, h)
+	if hit := h.pageHit(addLabel); hit.Disabled {
+		t.Fatalf("add field stayed disabled after stoppingAll cleared: %+v", hit)
+	}
+	if hit := h.pageHit(addBtnLabel); hit.Disabled {
+		t.Fatalf("Add button stayed disabled after stoppingAll cleared: %+v", hit)
+	}
+	if hit := h.pageHit(ruleAddLabel); hit.Disabled {
+		t.Fatalf("Add Forwarding Rule button stayed disabled after stoppingAll cleared: %+v", hit)
+	}
+	if got := ports.add.Text(); got != "3000" {
+		t.Fatalf("add field draft changed across stoppingAll disable/re-enable: got %q, want %q", got, "3000")
+	}
+}
