@@ -3,6 +3,7 @@ package settingswindow
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"testing"
 
@@ -194,6 +195,15 @@ func TestPluginSettingsNativeDisabledSelectsAndPickerGuard(t *testing.T) {
 	if !ok || scopeAfter.Disabled {
 		t.Fatalf("scope after clean save = %+v (ok=%v), want enabled RoleCombobox", scopeAfter, ok)
 	}
+	if d.has("Fast") {
+		t.Fatal("Flavor popup reopened after save completed")
+	}
+
+	// Verify pickPluginSettingPath handles a nil form safely without panicking.
+	origForm := w.pluginSettings
+	w.pluginSettings = nil
+	w.pickPluginSettingPath(0)
+	w.pluginSettings = origForm
 
 	// Verify pickPluginSettingPath drops a late picker result if running/scope changed while open.
 	origFiles := openPluginSettingFiles
@@ -217,6 +227,8 @@ func TestPluginSettingsNativeDisabledSelectsAndPickerGuard(t *testing.T) {
 	w.pluginSettings.running = false
 	w.inv.Invalidate()
 	d.pump()
+	globalToolPath := &w.pluginSettings.controls[0][toolPathIdx]
+	beforeGlobalTool := globalToolPath.text
 	openPluginSettingFiles = func(app.OpenFileOptions) ([]string, error) {
 		pickerCalls++
 		w.pluginSettings.scope = 0
@@ -224,8 +236,28 @@ func TestPluginSettingsNativeDisabledSelectsAndPickerGuard(t *testing.T) {
 	}
 	d.click(i18n.Shared(language, "desktop.pluginSettings.browse"))
 	d.pump()
-	if pickerCalls != 2 || toolPath.text != beforeTool {
-		t.Fatalf("scope-changed picker mutated text: calls=%d got %q want %q", pickerCalls, toolPath.text, beforeTool)
+	if pickerCalls != 2 || toolPath.text != beforeTool || globalToolPath.text != beforeGlobalTool {
+		t.Fatalf("scope-changed picker mutated text: calls=%d project=%q (want %q) global=%q (want %q)", pickerCalls, toolPath.text, beforeTool, globalToolPath.text, beforeGlobalTool)
+	}
+
+	// Verify a non-cancel picker error arriving after the form enters running does not record p.failed or call MarketplaceError.
+	w.pluginSettings.scope = 1
+	w.pluginSettings.failed = nil
+	w.inv.Invalidate()
+	d.pump()
+	origMarketErr := w.ctrl.opts.MarketplaceError
+	t.Cleanup(func() { w.ctrl.opts.MarketplaceError = origMarketErr })
+	marketErrCalls := 0
+	w.ctrl.opts.MarketplaceError = func(error) { marketErrCalls++ }
+	openPluginSettingFiles = func(app.OpenFileOptions) ([]string, error) {
+		pickerCalls++
+		w.pluginSettings.running = true
+		return nil, errors.New("picker failed while closing")
+	}
+	d.click(i18n.Shared(language, "desktop.pluginSettings.browse"))
+	d.pump()
+	if pickerCalls != 3 || marketErrCalls != 0 || w.pluginSettings.failed != nil {
+		t.Fatalf("stale plugin picker error leaked: calls=%d marketErrCalls=%d failed=%v", pickerCalls, marketErrCalls, w.pluginSettings.failed)
 	}
 }
 
@@ -297,6 +329,9 @@ func TestSourceSettingsEntriesNativeDisabledControlsAndChooserGuard(t *testing.T
 		p.busy = false
 		w.inv.Invalidate()
 		d.pump()
+		if d.has("Test") {
+			t.Fatal("Scope enum popup reopened after leaving busy state")
+		}
 		d.click(i18n.Shared(language, "desktop.sourceSettings.entryAdd"))
 		d.pump()
 		kindLabel := i18n.SharedFormat(language, "desktop.sourceSettings.entryKind", map[string]string{"title": "Library"})
@@ -364,6 +399,27 @@ func TestSourceSettingsEntriesNativeDisabledControlsAndChooserGuard(t *testing.T
 		if got := len(p.controls["app"]["dependencies"].input.Entries); got != entryCountBefore {
 			t.Fatalf("late source entry picker mutated entries: got %d, want %d", got, entryCountBefore)
 		}
+		// Verify a non-cancel entry picker error arriving after stale does not write p.failed or call MarketplaceError.
+		p.stale = false
+		p.failed = nil
+		w.inv.Invalidate()
+		d.pump()
+		origMarketErr := w.ctrl.opts.MarketplaceError
+		t.Cleanup(func() { w.ctrl.opts.MarketplaceError = origMarketErr })
+		marketErrCalls := 0
+		w.ctrl.opts.MarketplaceError = func(error) { marketErrCalls++ }
+		openSourceEntryFiles = func(app.OpenFileOptions) ([]string, error) {
+			entryPickerCalls++
+			p.stale = true
+			return nil, errors.New("entry picker failed while stale")
+		}
+		d.click(i18n.Shared(language, "desktop.sourceSettings.entryAdd"))
+		d.pump()
+		d.click(i18n.SharedFormat(language, "desktop.sourceSettings.entryKind", map[string]string{"title": "Archives"}))
+		d.pump()
+		if entryPickerCalls != 2 || marketErrCalls != 0 || p.failed != nil {
+			t.Fatalf("stale source entry picker error leaked: calls=%d marketErrCalls=%d failed=%v", entryPickerCalls, marketErrCalls, p.failed)
+		}
 	})
 
 	t.Run("table_stale_guards", func(t *testing.T) {
@@ -388,6 +444,25 @@ func TestSourceSettingsEntriesNativeDisabledControlsAndChooserGuard(t *testing.T
 		d.pump()
 		if fileListCalls != 1 || p.controls["root"]["files"].input.Text != filesBefore {
 			t.Fatalf("late fileList picker mutated text: calls=%d got %q want %q", fileListCalls, p.controls["root"]["files"].input.Text, filesBefore)
+		}
+		// Verify a non-cancel fileList picker error arriving after stale does not write p.failed or call MarketplaceError.
+		p.stale = false
+		p.failed = nil
+		w.inv.Invalidate()
+		d.pump()
+		origMarketErr := w.ctrl.opts.MarketplaceError
+		t.Cleanup(func() { w.ctrl.opts.MarketplaceError = origMarketErr })
+		marketErrCalls := 0
+		w.ctrl.opts.MarketplaceError = func(error) { marketErrCalls++ }
+		openSourceFileListFiles = func(app.OpenFileOptions) ([]string, error) {
+			fileListCalls++
+			p.stale = true
+			return nil, errors.New("filelist picker failed while stale")
+		}
+		d.click(i18n.Shared(language, "desktop.pluginSettings.browse"))
+		d.pump()
+		if fileListCalls != 2 || marketErrCalls != 0 || p.failed != nil {
+			t.Fatalf("stale fileList picker error leaked: calls=%d marketErrCalls=%d failed=%v", fileListCalls, marketErrCalls, p.failed)
 		}
 
 		p.stale = true
@@ -414,6 +489,9 @@ func TestSourceSettingsEntriesNativeDisabledControlsAndChooserGuard(t *testing.T
 		}
 		d.clickHit(addSelectIdle)
 		d.pump()
+		if opt, ok := findRoleHit(d, "Child module", gfx.RoleOption); !ok || opt.Disabled {
+			t.Fatalf("expected table Add dropdown option %q to open before stale; hit=%+v ok=%v", "Child module", opt, ok)
+		}
 		p.stale = true
 		w.inv.Invalidate()
 		d.pump()

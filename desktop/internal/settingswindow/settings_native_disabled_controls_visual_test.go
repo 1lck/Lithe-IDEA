@@ -41,10 +41,12 @@ func TestVisualSettingsNativeDisabledControls(t *testing.T) {
 					return w.pluginSettings.loaded && !w.pluginSettings.running
 				})
 				scopeLabel := i18n.Shared(tc.language, "desktop.pluginSettings.scope")
-				if scopeHit, ok := findRoleHit(d, scopeLabel, gfx.RoleCombobox); ok {
-					d.clickHit(scopeHit)
-					d.click(i18n.Shared(tc.language, "desktop.pluginSettings.project"))
+				scopeHit, ok := findRoleHit(d, scopeLabel, gfx.RoleCombobox)
+				if !ok {
+					t.Fatalf("scope combobox %q not found", scopeLabel)
 				}
+				d.clickHit(scopeHit)
+				d.click(i18n.Shared(tc.language, "desktop.pluginSettings.project"))
 				settleVisualTransitions(t, d)
 				if err := session.Screenshot(filepath.Join(out, "plugin-settings-enabled-"+tc.name+".png")); err != nil {
 					t.Fatal(err)

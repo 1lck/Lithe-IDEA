@@ -226,14 +226,15 @@ func (w *window) addSourceEntries(p *sourceSettingsForm, source core.SettingsSou
 		if errors.Is(err, app.ErrCanceled) {
 			return
 		}
+		// Drop late picker results and errors once the form is replaced or disabled.
+		if w.pluginSettings.sources != p || p.controls[source.ID][field.ID] != control || sourceEntriesDisabled(p, source) {
+			return
+		}
 		if err != nil {
 			p.failed = err
 			if w.ctrl.opts.MarketplaceError != nil {
 				w.ctrl.opts.MarketplaceError(err)
 			}
-			return
-		}
-		if w.pluginSettings.sources != p || p.controls[source.ID][field.ID] != control || sourceEntriesDisabled(p, source) {
 			return
 		}
 		p.addEntries(source.ID, field, pathEntries(control.input.Entries, kind.ID, paths))
