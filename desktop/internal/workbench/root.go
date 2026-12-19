@@ -280,6 +280,11 @@ func (a *App) workbench() {
 		(open[slotLeftTop] == github || open[slotLeftBottom] == github) {
 		left = 352
 	}
+	if a.toolStripesShown() {
+		a.layout.insetW = 2 * stripeWidth
+	} else {
+		a.layout.insetW = 0
+	}
 	plan := a.layout.arrangeWithLeft(ui.PageBounds(), open, left)
 	// The hide button is only noted while the paint is declared and acted on at its end, so
 	// the stripes and the status bar are declared with the same state as the panels.
@@ -297,12 +302,16 @@ func (a *App) workbench() {
 
 			a.titleBar()
 			ui.Row().Fill().Children(func() {
-				a.stripe(true)
+				if a.toolStripesShown() {
+					a.stripe(true)
+				}
 				ui.Column().Fill().Children(func() {
 					a.projectTabs()
 					a.shellMain(plan, open, &hidden)
 				})
-				a.stripe(false)
+				if a.toolStripesShown() {
+					a.stripe(false)
+				}
 			})
 			a.statusBar()
 			a.dragLayer()

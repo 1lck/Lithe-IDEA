@@ -863,6 +863,18 @@ func (w *window) setHideGitGutter(value bool, force bool) {
 	}
 }
 
+// setHideToolStripes stores a change of the workbench tool stripe switch and hands it to
+// the settings owner at once, like setHideGitGutter.
+func (w *window) setHideToolStripes(hide bool, force bool) {
+	if w.sess.finished.Load() || (!force && w.sess.values.HideToolStripes == hide) {
+		return
+	}
+	w.sess.values.HideToolStripes = hide
+	if w.ctrl.opts.SetHideToolStripes != nil {
+		w.ctrl.opts.SetHideToolStripes(hide)
+	}
+}
+
 func (w *window) setInlineGitBlame(value bool, force bool) {
 	if w.sess.finished.Load() || (!force && w.sess.values.InlineGitBlame == value) {
 		return

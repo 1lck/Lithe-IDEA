@@ -2,10 +2,10 @@
   "id": "workbench-tool-window-docking",
   "area": "工作台",
   "group": "命令与布局",
-  "capability": "拖动、排序和隐藏工具窗口入口，调整停靠分组并恢复布局",
+  "capability": "拖动、排序和隐藏工具窗口入口，调整停靠分组并恢复布局；可通过设置整体隐藏左右工具窗口栏",
   "owner": "Workbench",
-  "verification": "把工具入口拖到左、右及底部各组并在组内排序。把标题栏按钮拖到空组，检查预览和落点一致。在没有目标的区域松开或取消，检查原位置保留。隐藏入口后从省略号列表恢复，右键取消隐藏只恢复按钮。重启检查位置、显隐和尺寸。",
-  "notes": "停靠布局保存在全局工作台布局文件，尚未按每个工作区分别恢复；设置、搜索和调试按钮也可在标题栏与侧栏间移动。",
+  "verification": "把工具入口拖到左、右及底部各组并在组内排序。把标题栏按钮拖到空组，检查预览和落点一致。在没有目标的区域松开或取消，检查原位置保留。隐藏入口后从省略号列表恢复，右键取消隐藏只恢复按钮。在设置 › 通用 › 工作台切换左右工具窗口栏显示，检查左右栏隐藏、主区域占满宽度并重新显示左右栏。重启检查位置、显隐和尺寸。",
+  "notes": "停靠布局保存在全局工作台布局文件，尚未按每个工作区分别恢复；设置、搜索和调试按钮也可在标题栏与侧栏间移动。左右工具窗口栏的显示由设置中的「显示左右工具窗口栏」开关统一控制。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
@@ -16,7 +16,13 @@
       "desktop/internal/workbench/shell.go",
       "desktop/internal/workbench/root.go",
       "desktop/internal/workbench/app_test.go",
-      "desktop/internal/workbench/title_stripe_test.go"
+      "desktop/internal/workbench/title_stripe_test.go",
+      "desktop/internal/workbench/tool_stripes.go",
+      "desktop/internal/workbench/tool_stripes_test.go",
+      "desktop/internal/workbench/tool_stripes_visual_test.go",
+      "desktop/internal/settingswindow/window_view.go",
+      "desktop/internal/settingswindow/controller.go",
+      "desktop/internal/workbench/window_sessions.go"
     ]
   },
   "windows": {
@@ -29,7 +35,13 @@
       "desktop/internal/workbench/shell.go",
       "desktop/internal/workbench/root.go",
       "desktop/internal/workbench/app_test.go",
-      "desktop/internal/workbench/title_stripe_test.go"
+      "desktop/internal/workbench/title_stripe_test.go",
+      "desktop/internal/workbench/tool_stripes.go",
+      "desktop/internal/workbench/tool_stripes_test.go",
+      "desktop/internal/workbench/tool_stripes_visual_test.go",
+      "desktop/internal/settingswindow/window_view.go",
+      "desktop/internal/settingswindow/controller.go",
+      "desktop/internal/workbench/window_sessions.go"
     ]
   },
   "linux": {
@@ -42,7 +54,13 @@
       "desktop/internal/workbench/shell.go",
       "desktop/internal/workbench/root.go",
       "desktop/internal/workbench/app_test.go",
-      "desktop/internal/workbench/title_stripe_test.go"
+      "desktop/internal/workbench/title_stripe_test.go",
+      "desktop/internal/workbench/tool_stripes.go",
+      "desktop/internal/workbench/tool_stripes_test.go",
+      "desktop/internal/workbench/tool_stripes_visual_test.go",
+      "desktop/internal/settingswindow/window_view.go",
+      "desktop/internal/settingswindow/controller.go",
+      "desktop/internal/workbench/window_sessions.go"
     ]
   },
   "legacy": {

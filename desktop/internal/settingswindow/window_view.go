@@ -645,6 +645,14 @@ func (w *window) generalPage() {
 		})
 		w.card(settings.Workbench, settings.LayoutHint, func() {
 			language := w.marketLanguage()
+			showStripes := !w.sess.values.HideToolStripes
+			ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(6).Children(func() {
+				ui.Part("tool-stripes")
+				if ui.Switch(&showStripes, i18n.Shared(language, "desktop.settings.toolStripes")).Changed() {
+					w.setHideToolStripes(!showStripes, false)
+				}
+				w.infoButton(i18n.Shared(language, "desktop.settings.toolStripesHelp"))
+			})
 			colors := !w.sess.values.HideProjectColors
 			ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(6).Children(func() {
 				ui.Part("project-colors")
@@ -792,6 +800,7 @@ func (w *window) footer() {
 			w.setFonts(fontprefs.Default(), true)
 			w.setInterfaceWeight(fontprefs.WeightRegular, true)
 			w.setHideGitGutter(false, true)
+			w.setHideToolStripes(false, true)
 			w.setInlineGitBlame(false, true)
 			w.setHideChangeLists(false, true)
 			w.setHideParentReferences(false, true)
