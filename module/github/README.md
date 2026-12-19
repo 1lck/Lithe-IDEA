@@ -6,7 +6,7 @@
 
 ## 支持范围
 
-仅支持 Apple Silicon Mac，编译目标为 macOS 13.0。需要支持 v2 和原生请求取消的宿主。只读浏览 github.com 的开放 PR、开放 Issue、当前用户在仓库的通知和检查结果（默认 HEAD 或指定 PR）。支持分页、本页筛选、详情、取消和刷新重试；不支持提交评审、合并、编辑或标记已读。未提供 Intel Mac、Windows、Linux 包。
+仅支持 Apple Silicon Mac，编译目标为 macOS 13.0。需要支持 v2 和原生请求取消的宿主。浏览 github.com 的开放 PR、开放 Issue、跨仓库收件箱（与我有关）、当前用户在仓库的通知、检查结果（默认 HEAD 或指定 PR）和 PR 变更文件（按行着色的 diff）。详情显示分支与最近 100 条评论。写操作：评论、通过或请求修改、选择方式合并、检出到工作区、新建 PR（可留空 base 用默认分支、可建草稿）。支持分页、本页筛选、取消和刷新重试。不支持编辑、关闭、标记已读、行内评审评论和 Agent 评审。未提供 Intel Mac、Windows、Linux 包。
 
 真实使用需要宿主 PATH 中有已持久登录 github.com 的 `gh`，包内不含 CLI，不转发 `GH_TOKEN` 或 `GITHUB_TOKEN`。打开 GitHub 后输入 `owner/name`，或留空尝试识别单目录本地工作区。权限、并发上限及调用协议见[后端说明](backend/README.md)。请求没有业务截止时间；取消后不会自动重试，刷新重试当前页或详情。更换目标、返回和销毁视图会取消失效请求，过期回包不能更新视图。
 
