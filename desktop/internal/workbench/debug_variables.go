@@ -337,6 +337,7 @@ func (a *App) selectDebugFrame(p *project, index int) {
 		return
 	}
 	d.vars.reset()
+	d.exceptionLoading = false
 	// The disassembly and memory belong to the frame shown before; the tab that shows them
 	// loads them again for this one.
 	d.disassembly.reset()

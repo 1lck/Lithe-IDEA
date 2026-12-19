@@ -23,8 +23,11 @@ func (a *App) debugSessionRow(p *project) {
 		if ui.Select(&selected, indexes, func(index int) string {
 			return a.debugSessionLabel(d.sessions[index])
 		}).Label(label).Grow(1); selected != d.current {
-			index := selected
-			ui.After(func() { a.selectDebugSession(p, index) })
+			// Keyboard confirmation arrives on a normal repaint frame where ui.After is dropped.
+			a.selectDebugSession(p, selected)
+			if canvas := ui.Canvas(); canvas != nil {
+				canvas.RequestFrame()
+			}
 		}
 	})
 }

@@ -75,12 +75,12 @@ func (a *App) debugToolbar(p *project) {
 	session := d.activeSession()
 	ui.Row().FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(2).PadX(6).Children(func() {
 		ui.Part("rerun")
-		if _, clicked := a.toolIconButton(i18n.Shared(lang, "native.rerun"), icons.RotateCcw, false, d.rerun == nil || d.preparing); clicked {
+		if _, clicked := a.toolIconButton(i18n.Shared(lang, "native.rerun"), icons.RotateCcw, false, d.rerun == nil || d.preparing || d.remote != nil); clicked {
 			ui.After(func() { a.rerunDebug(p) })
 		}
 		if session == nil {
 			ui.Part("start")
-			if _, clicked := a.toolIconButtonWithShortcut(t.Start, "debug.start", icons.Bug, false, len(d.adapters) == 0 || d.preparing); clicked {
+			if _, clicked := a.toolIconButtonWithShortcut(t.Start, "debug.start", icons.Bug, false, len(d.adapters) == 0 || d.preparing || d.remote != nil); clicked {
 				ui.After(func() {
 					a.performed("debug.start", surfaceButton)
 					a.startDebug(p)
@@ -238,6 +238,9 @@ func (a *App) debugAdapterPicker(p *project) {
 		return d.adapters[index].Declaration.DisplayName
 	}).Label(i18n.Shared(a.language(), "desktop.debug.adapter")).Width(debugAdapterPickerWidth).Height(24).Shrink(1).Disabled(busy).Changed() && !busy {
 		d.selectedAdapter = selected
+		if canvas := ui.Canvas(); canvas != nil {
+			canvas.RequestFrame()
+		}
 	}
 }
 

@@ -393,15 +393,20 @@ func (a *App) debugMemoryToolbar(p *project) {
 		if ui.Select(&columns, debugMemoryColumnChoices, func(count int) string {
 			return i18n.SharedFormat(lang, "desktop.debug.memoryRowBytes", map[string]string{"bytes": strconv.Itoa(count)})
 		}).Label(i18n.Shared(lang, "desktop.debug.memoryBytesPerRow")).Width(debugMemoryPickerWidth).Height(24).Shrink(1); columns != m.columns && (m.columns != 0 || columns != debugMemoryDefaultColumns) {
-			value := columns
-			ui.After(func() { a.setDebugMemoryLayout(p, value, 0) })
+			// Keyboard confirmation arrives on a normal repaint frame where ui.After is dropped.
+			a.setDebugMemoryLayout(p, columns, 0)
+			if canvas := ui.Canvas(); canvas != nil {
+				canvas.RequestFrame()
+			}
 		}
 		ui.Key("memoryRadix")
 		if ui.Select(&radix, debugMemoryRadixChoices, func(radix int) string {
 			return debugMemoryRadixName(lang, radix)
 		}).Label(i18n.Shared(lang, "desktop.debug.memoryRadix")).Width(debugMemoryPickerWidth).Height(24).Shrink(1); radix != m.radix && (m.radix != 0 || radix != 16) {
-			value := radix
-			ui.After(func() { a.setDebugMemoryLayout(p, 0, value) })
+			a.setDebugMemoryLayout(p, 0, radix)
+			if canvas := ui.Canvas(); canvas != nil {
+				canvas.RequestFrame()
+			}
 		}
 	})
 }
