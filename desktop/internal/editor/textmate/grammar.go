@@ -459,7 +459,8 @@ func (s *grammarSource) raw(scope string) *RawGrammar {
 // it includes when tokenizing first reaches the include, and patterns to regular expressions
 // on first use. It is safe for concurrent use.
 type Grammar struct {
-	scopeName string
+	scopeName    string
+	patternSlots atomic.Uint64
 	// rules are the grammar's rules by id; rules[0] is unused. Compiling an included grammar
 	// publishes a longer list that starts with the same rules, so a reader loads the list for
 	// each use rather than keep it.
@@ -624,13 +625,14 @@ type pattern struct {
 
 	once [4]sync.Once
 	re   [4]*regexp2.Regexp
-	slot [4]int
+	slot [4]uint64
 }
 
 var backReference = regexp.MustCompile(`\\(\d+)`)
 
-// patternSlots numbers compiled patterns, across grammars, for Tokenizer's search cache.
-var patternSlots atomic.Int64
+// Dynamic end patterns can outlive many cache rotations in a single grammar.
+// Slot collisions evict results, never patterns or grammar rules.
+const maxSearchSlots = 4096
 
 func newPattern(g *Grammar, source string) *pattern {
 	p := &pattern{g: g}
@@ -663,7 +665,7 @@ func newPattern(g *Grammar, source string) *pattern {
 
 // compiled returns the regular expression for a search where \A and \G may or may not match,
 // with its cache slot, or nil when the pattern does not compile.
-func (p *pattern) compiled(allowA, allowG bool) (*regexp2.Regexp, int) {
+func (p *pattern) compiled(allowA, allowG bool) (*regexp2.Regexp, uint64) {
 	variant := 0
 	if p.hasA && !allowA {
 		variant |= 1
@@ -678,7 +680,7 @@ func (p *pattern) compiled(allowA, allowG bool) (*regexp2.Regexp, int) {
 			return
 		}
 		p.re[variant] = re
-		p.slot[variant] = int(patternSlots.Add(1))
+		p.slot[variant] = p.g.patternSlots.Add(1)
 	})
 	return p.re[variant], p.slot[variant]
 }

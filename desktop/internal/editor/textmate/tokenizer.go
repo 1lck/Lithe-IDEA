@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate/internal/regexp2"
 )
@@ -163,11 +164,53 @@ func (s *StateStack) anchorAt(stamp uint64) int {
 	return -1
 }
 
-func (s *StateStack) push(rule, enter, anchor int, capturedEOL bool, names, content *ScopeStack, stamp uint64) *StateStack {
-	return &StateStack{
-		parent: s, rule: rule, names: names, content: content, beginCapturedEOL: capturedEOL,
-		enter: enter, anchor: anchor, stamp: stamp, depth: s.depth + 1,
+// Only open frames at the line boundary need persistent storage. Never reuse
+// frames during a line: nested captures can still reference a popped parent.
+func (t *Tokenizer) push(s *StateStack, rule, enter, anchor int, capturedEOL bool, names, content *ScopeStack) *StateStack {
+	var frame *StateStack
+	if t.used < len(t.frames) {
+		frame = &t.frames[t.used]
+		t.used++
+	} else {
+		frame = new(StateStack)
 	}
+	*frame = StateStack{
+		parent: s, rule: rule, names: names, content: content, beginCapturedEOL: capturedEOL,
+		enter: enter, anchor: anchor, stamp: t.stamp, depth: s.depth + 1,
+	}
+	return frame
+}
+
+// Freeze just the new prefix. Previous checkpoints already own immutable tails.
+func (t *Tokenizer) freeze(end *StateStack) *StateStack {
+	var head *StateStack
+	tail := &head
+	for end != nil && end.stamp == t.stamp {
+		// Shallow, repeated continuation states (comments, fenced blocks) often
+		// share the exact same immutable parent. Never retain a scratch link,
+		// a deep chain, or an arbitrarily large resolved end expression here.
+		if end.depth <= 4 && len(end.endRule) <= 128 && end.parent != nil && end.parent.stamp != t.stamp {
+			slot := &t.shallow[uint(end.rule)%uint(len(t.shallow))]
+			if old := *slot; old != nil && old.parent == end.parent && old.rule == end.rule &&
+				old.names == end.names && old.content == end.content && old.beginCapturedEOL == end.beginCapturedEOL &&
+				old.hasEndRule == end.hasEndRule && old.endRule == end.endRule {
+				end = old
+			} else {
+				frame := *end
+				*slot = &frame
+				end = &frame
+			}
+			break
+		}
+		frame := *end
+		*tail = &frame
+		tail = &frame.parent
+		end = end.parent
+	}
+	*tail = end
+	clear(t.frames[:t.used])
+	t.used = 0
+	return head
 }
 
 func (s *StateStack) withContent(content *ScopeStack) *StateStack {
@@ -176,12 +219,6 @@ func (s *StateStack) withContent(content *ScopeStack) *StateStack {
 	}
 	copied := *s
 	copied.content = content
-	return &copied
-}
-
-func (s *StateStack) withEndRule(source string) *StateStack {
-	copied := *s
-	copied.endRule, copied.hasEndRule = source, true
 	return &copied
 }
 
@@ -230,6 +267,7 @@ type text struct {
 // regexp2.FindRunesSpans reports them, or none when spans is empty. The slice keeps its
 // capacity from search to search.
 type cached struct {
+	owner uint64
 	stamp uint64
 	from  int
 	// before bounds the proven no-match range; a wider search must run again.
@@ -249,6 +287,9 @@ type Tokenizer struct {
 	runes   []rune
 	offsets []int
 	cache   []cached
+	frames  [32]StateStack
+	shallow [16]*StateStack
+	used    int
 	tokens  []rawToken
 	lastEnd int
 	// groups holds the group spans of every match of the line; search returns slices of it,
@@ -256,6 +297,7 @@ type Tokenizer struct {
 	groups []span
 	// line is the text of the line, kept here so that it is not allocated per line.
 	line text
+	mask regexp2.LiteralMask
 
 	// injectedAt is the scope stack injected was computed for: whether each of the grammar's
 	// injections applies there.
@@ -302,15 +344,26 @@ func (t *Tokenizer) TokenizeLineContext(ctx context.Context, dst []Token, line [
 	}
 	t.stamp = stamps.Add(1)
 	t.runes, t.offsets = t.runes[:0], t.offsets[:0]
-	for offset, r := range string(line) {
+	var mask regexp2.LiteralMask
+	var prevRune rune
+	for offset := 0; offset < len(line); {
+		r, size := rune(line[offset]), 1
+		if r >= utf8.RuneSelf {
+			r, size = utf8.DecodeRune(line[offset:])
+		}
+		mask.Add(prevRune, r, offset != 0)
+		prevRune = r
 		t.runes = append(t.runes, r)
 		t.offsets = append(t.offsets, offset)
+		offset += size
 	}
 	t.runes = append(t.runes, '\n')
 	t.offsets = append(t.offsets, len(line))
 	t.tokens, t.lastEnd = t.tokens[:0], 0
 	t.groups = t.groups[:0]
 
+	mask.Add(prevRune, '\n', len(line) != 0)
+	t.mask = mask
 	t.line = text{runes: t.runes, stamp: t.stamp}
 	end, stopped = t.tokenizeText(&t.line, first, 0, prev, true, t.deadline)
 	stopped = stopped || t.interrupted
@@ -328,7 +381,7 @@ func (t *Tokenizer) TokenizeLineContext(ctx context.Context, dst []Token, line [
 	for _, token := range t.tokens {
 		dst = append(dst, Token{Start: t.offsets[token.start], Scopes: token.scopes})
 	}
-	return dst, end, stopped
+	return dst, t.freeze(end), stopped
 }
 
 // produce ends the current token at end, in scopes.
@@ -383,7 +436,7 @@ func (t *Tokenizer) tokenizeText(s *text, first bool, pos int, stack *StateStack
 			t.produce(stack.content, caps[0].start)
 			before := stack
 			names := t.g.pushScopes(stack.content, r.name.resolve(s.runes, caps))
-			stack = stack.push(id, pos, anchor, caps[0].end == length, names, names, t.stamp)
+			stack = t.push(stack, id, pos, anchor, caps[0].end == length, names, names)
 			switch r.kind {
 			case beginEndRule, beginWhileRule:
 				captures, follow := r.beginCaptures, r.end
@@ -393,9 +446,11 @@ func (t *Tokenizer) tokenizeText(s *text, first bool, pos int, stack *StateStack
 				t.captures(s, first, stack, captures, caps)
 				t.produce(stack.content, caps[0].end)
 				anchor = caps[0].end
-				stack = stack.withContent(t.g.pushScopes(names, r.contentName.resolve(s.runes, caps)))
+				// This freshly pushed frame is still private to this line.
+				stack.content = t.g.pushScopes(names, r.contentName.resolve(s.runes, caps))
 				if follow.hasBackReferences {
-					stack = stack.withEndRule(resolveBackReferences(follow, s.runes, caps))
+					stack.endRule = resolveBackReferences(follow, s.runes, caps)
+					stack.hasEndRule = true
 				}
 				if !advanced && before.hasSameRuleAs(stack, t.stamp) {
 					// The grammar pushed the same rule again without advancing.
@@ -598,14 +653,23 @@ func (t *Tokenizer) search(s *text, pos int, allowA, allowG bool, entries []entr
 // It returns the match as regexp2.FindRunesSpans reports it, nil when there is none. The
 // slice belongs to the cache and changes with the next search of the same pattern.
 func (t *Tokenizer) find(s *text, pos int, p *pattern, allowA, allowG bool, before int) []int {
-	re, slot := p.compiled(allowA, allowG)
-	if re == nil {
+	re, id := p.compiled(allowA, allowG)
+	slot := int(id % maxSearchSlots)
+	if re == nil || s == &t.line && !re.Possible(&t.mask) {
 		return nil
 	}
-	for slot >= len(t.cache) {
-		t.cache = append(t.cache, make([]cached, len(t.cache)+64)...)
+	if slot >= len(t.cache) {
+		size := min(maxSearchSlots, max(slot+1, 64, 2*len(t.cache)))
+		next := make([]cached, size)
+		copy(next, t.cache)
+		t.cache = next
 	}
 	c := &t.cache[slot]
+	if c.owner != id {
+		// search may still hold the previous winner's spans. Do not recycle
+		// their backing array for a different pattern within the same search.
+		*c = cached{owner: id}
+	}
 	// A search from an earlier position answers this one when its no-match range covers
 	// this bound, or its first match is still at or after pos. \G depends on where the
 	// search starts, so patterns that may match it are searched again.
@@ -665,7 +729,8 @@ func (t *Tokenizer) captures(s *text, first bool, stack *StateStack, rules []*ca
 	}
 	n := min(len(rules), len(caps))
 	maxEnd := caps[0].end
-	var local []localScope
+	var inline [4]localScope
+	local := inline[:0]
 	for i := 0; i < n; i++ {
 		capture := rules[i]
 		if capture == nil {
@@ -692,9 +757,13 @@ func (t *Tokenizer) captures(s *text, first bool, stack *StateStack, rules []*ca
 		if capture.retokenize != 0 {
 			names := t.g.pushScopes(stack.content, capture.name.resolve(s.runes, caps))
 			content := t.g.pushScopes(names, capture.contentName.resolve(s.runes, caps))
-			nested := stack.push(capture.retokenize, c.start, -1, false, names, content, t.stamp)
-			sub := &text{runes: s.runes[:c.end:c.end], stamp: stamps.Add(1)}
-			t.tokenizeText(sub, first && c.start == 0, c.start, nested, false, t.deadline)
+			nested := t.push(stack, capture.retokenize, c.start, -1, false, names, content)
+			// Captures only shorten the current text. Its whole-line mask remains
+			// conservative; restore the outer cache identity after recursion.
+			outer := *s
+			*s = text{runes: outer.runes[:c.end:c.end], stamp: stamps.Add(1)}
+			t.tokenizeText(s, first && c.start == 0, c.start, nested, false, t.deadline)
+			*s = outer
 			continue
 		}
 		if scope := capture.name.resolve(s.runes, caps); scope != "" {

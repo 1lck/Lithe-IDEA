@@ -97,7 +97,6 @@ func (t *lineTokenizer) emit(start int, name Name) {
 // the size of it outlives the call.
 func (t *lineTokenizer) tokenize(text rope.Rope, line int, state lexState) lexState {
 	t.reason = ""
-	long := false
 	// Fast path: when Limn already cached this line in its chunk and candidates are not
 	// requested, skip copying the line out of the rope.
 	if ls, ok := t.src.(*limnSource); ok && !t.collect && ls.hit(text, line, state) {
@@ -109,17 +108,16 @@ func (t *lineTokenizer) tokenize(text rope.Rope, line int, state lexState) lexSt
 		}
 		return end
 	}
-	if start := text.LineStart(line); text.LineEnd(line)-start > maxLineBytes {
-		long = true
-		end := start + maxLineBytes
+	start, stop := text.LineSpan(line)
+	long := stop-start > maxLineBytes
+	if long {
+		stop = start + maxLineBytes
 		// Not through a character.
-		for end > start && text.ByteAt(end)&0xC0 == 0x80 {
-			end--
+		for stop > start && text.ByteAt(stop)&0xC0 == 0x80 {
+			stop--
 		}
-		t.line = text.AppendRange(t.line[:0], start, end)
-	} else {
-		t.line = text.AppendLine(t.line[:0], line)
 	}
+	t.line = text.AppendRange(t.line[:0], start, stop)
 	t.first = len(t.out)
 	t.lex = t.lex[:0]
 	end, stopped := t.src.tokenizeLine(t, text, line, state, long)

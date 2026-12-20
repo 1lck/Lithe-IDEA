@@ -8,6 +8,71 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate/internal/regexp2"
 )
 
+func TestPatternCacheIndependentOfPreviouslyOpenedGrammars(t *testing.T) {
+	for i := 0; i < 2; i++ {
+		g := &Grammar{}
+		p := newPattern(g, `x`)
+		if re, slot := p.compiled(true, true); re == nil || slot != 1 {
+			t.Fatalf("fresh grammar %d: first compiled pattern got slot %d, want 1", i, slot)
+		}
+	}
+}
+
+func TestPatternCacheCollisionPreservesEarlierWinner(t *testing.T) {
+	g := &Grammar{}
+	tz := g.NewTokenizer()
+	a, b := newPattern(g, `(yz)`), newPattern(g, `(x)`)
+	a.compiled(true, true)
+	g.patternSlots.Store(maxSearchSlots)
+	line := &text{runes: []rune("xyz\n"), stamp: stamps.Add(1)}
+	first := tz.find(line, 0, a, true, true, 5)
+	second := tz.find(line, 0, b, true, true, 5)
+	if len(first) != 4 || len(second) != 4 || first[0] != 1 || first[3] != 3 || second[0] != 0 || second[3] != 1 || cap(tz.cache) > maxSearchSlots {
+		t.Fatalf("colliding patterns: first=%v second=%v capacity=%d", first, second, cap(tz.cache))
+	}
+}
+
+func TestFrozenStateSurvivesScratchReuse(t *testing.T) {
+	tz := (&Grammar{}).NewTokenizer()
+	root := &StateStack{depth: 1}
+	tz.stamp = stamps.Add(1)
+	end := root
+	n := len(tz.frames) + 3
+	for i := 1; i <= n; i++ {
+		end = tz.push(end, i, i, 0, false, nil, nil)
+	}
+	end = tz.freeze(end)
+	tz.stamp = stamps.Add(1)
+	tz.freeze(tz.push(root, 999, 0, 0, false, nil, nil))
+	for i := n; i > 0; i-- {
+		if end == nil || end.rule != i {
+			t.Fatalf("checkpoint lost rule %d after scratch reuse", i)
+		}
+		end = end.parent
+	}
+	if end != root {
+		t.Fatal("previous immutable tail was not shared")
+	}
+}
+
+func TestFrozenFramesRespectDynamicEnds(t *testing.T) {
+	tz := (&Grammar{}).NewTokenizer()
+	root := &StateStack{depth: 1}
+	freeze := func(source string, captured bool) *StateStack {
+		tz.stamp = stamps.Add(1)
+		frame := tz.push(root, 1, 5, 7, captured, nil, nil)
+		frame.hasEndRule, frame.endRule = true, source
+		return tz.freeze(frame)
+	}
+	old := freeze("```", true)
+	if next := freeze("```", true); next != old || next.anchorAt(tz.stamp) != -1 || next.enterAt(tz.stamp) != -1 {
+		t.Fatal("identical continuation did not share an immutable frame or leaked line-local positions")
+	}
+	if freeze("~~~", true) == old || freeze("```", false) == old || old.endRule != "```" || !old.beginCapturedEOL {
+		t.Fatal("dynamic end or EOL state leaked between snapshots")
+	}
+}
+
 func TestBoundedNoMatchDoesNotHideLaterMatch(t *testing.T) {
 	g := testGrammar(t, "source.toml")
 	tokenizer := g.NewTokenizer()

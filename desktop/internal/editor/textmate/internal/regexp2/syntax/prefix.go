@@ -824,6 +824,7 @@ const (
 	AnchorEnd                    = 0x0020
 	AnchorBoundary               = 0x0040
 	AnchorECMABoundary           = 0x0080
+	AnchorBolOrStart             = 0x0100 // Lithe: multiline ^ or \G, not both
 )
 
 func getAnchors(tree *RegexTree) AnchorLoc {
@@ -879,15 +880,22 @@ func anchorsOf(node *regexNode) AnchorLoc {
 // with ^; where \G cannot match, the grammar compiler writes it as (?!), a branch that never
 // matches and so does not count. Only the anchors the search skips by are kept.
 func alternateAnchor(node *regexNode) AnchorLoc {
-	const skipped = AnchorBeginning | AnchorBol | AnchorStart | AnchorEndZ | AnchorEnd
+	const lineOrStart = AnchorBol | AnchorStart | AnchorBolOrStart
+	const skipped = AnchorBeginning | lineOrStart | AnchorEndZ | AnchorEnd | AnchorBoundary | AnchorECMABoundary
 	anchor := AnchorLoc(0)
 	for _, branch := range node.children {
 		if neverMatches(branch) {
 			continue
 		}
 		a := anchorsOf(branch)
-		if a&skipped == 0 || (anchor != 0 && a != anchor) {
+		if a&skipped == 0 {
 			return 0
+		}
+		if anchor != 0 && a != anchor {
+			if (anchor|a)&^lineOrStart != 0 {
+				return 0
+			}
+			a = AnchorBolOrStart
 		}
 		anchor = a
 	}
@@ -931,6 +939,9 @@ func (anchors AnchorLoc) String() string {
 	}
 	if 0 != (anchors & AnchorStart) {
 		buf.WriteString(", Start")
+	}
+	if 0 != (anchors & AnchorBolOrStart) {
+		buf.WriteString(", BolOrStart")
 	}
 	if 0 != (anchors & AnchorBol) {
 		buf.WriteString(", Bol")

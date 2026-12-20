@@ -100,6 +100,8 @@ type Highlighter struct {
 type highlightEdit struct {
 	start, end, delta int
 	candidates        bool
+	tryReuse          bool
+	byteDelta         int
 }
 
 // memoState is the state a line starts in and the one it ends in.
@@ -220,11 +222,20 @@ func (h *Highlighter) Edit(text rope.Rope, start, oldEnd, newEnd int) {
 		h.reset = true
 		h.edits = h.edits[:0]
 	}
+	collect := h.collectCandidates && h.syntax != nil && text.Len() <= RainbowBracketMaxBytes
+	// Only an idle worker owns a settled set of states for the previous version.
+	// A second edit, even on the same line, must not confirm an earlier dirty suffix.
+	reuse := !h.fullDocument && startLine == endLine && delta == 0 && h.syntax != nil &&
+		h.cache.pending == 0 && !h.hasWorkLocked() && h.cache.pinned(int32(startLine)) && h.cache.has(startLine) &&
+		(!h.collectCandidates || collect == (old.Len() <= RainbowBracketMaxBytes)) &&
+		h.viewport.canReuse(startLine, collect)
 	if !h.reset {
-		h.edits = append(h.edits, highlightEdit{startLine, endLine, delta,
-			h.collectCandidates && h.syntax != nil && text.Len() <= RainbowBracketMaxBytes})
+		h.edits = append(h.edits, highlightEdit{start: startLine, end: endLine, delta: delta,
+			candidates: collect, tryReuse: reuse, byteDelta: newEnd - oldEnd})
 	}
-	if h.fullDocument {
+	if reuse {
+		h.cache.deferSuffix(startLine)
+	} else if h.fullDocument {
 		h.cache.remove(startLine, endLine)
 		h.cache.shift(endLine, delta)
 	} else {
@@ -236,7 +247,7 @@ func (h *Highlighter) Edit(text rope.Rope, start, oldEnd, newEnd int) {
 	// Keep already displayed lines readable, but mark the visible suffix for recomputation.
 	// An edit can change the state of every following line until the grammar converges; only
 	// the bounded pinned range is needed for the next frame. Live views do no further scan.
-	if h.syntax != nil && h.prepared && h.preparedGen != h.gen {
+	if !reuse && h.syntax != nil && h.prepared && h.preparedGen != h.gen {
 		for _, span := range h.cache.pins {
 			first, last := max(startLine, span.First), min(span.Last, text.LineCount()-1)
 			for line := first; line <= last; line++ {
