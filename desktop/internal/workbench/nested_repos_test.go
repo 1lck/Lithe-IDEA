@@ -462,7 +462,7 @@ func TestNestedRepoDiscoveryOverlappingRemovalWatchers(t *testing.T) {
 		assertNestedIndexWritesDoNotRediscover(t, kernel, h, p)
 	})
 
-	t.Run("late tree watch arrival runs dir-check discovery before index check", func(t *testing.T) {
+	t.Run("late tree watch arrival for already-removed repo skips redundant discovery", func(t *testing.T) {
 		kernel := &countingDiscoveryKernel{gitKernel: gitKernel{Client: core.NewClient()}}
 		h, p, parent := openNestedObservationWorkspace(t, kernel)
 		silenceWorkspaceFolderWatches(t, h, p)
@@ -482,43 +482,15 @@ func TestNestedRepoDiscoveryOverlappingRemovalWatchers(t *testing.T) {
 			t.Fatalf("first removal discoverCalls = %d, want 1", got)
 		}
 
-		secondEntered := make(chan struct{})
-		releaseSecond := make(chan struct{})
-		var secondEnterOnce, releaseSecondOnce sync.Once
-		unlockSecond := func() { releaseSecondOnce.Do(func() { close(releaseSecond) }) }
-		t.Cleanup(unlockSecond)
-		var gated atomic.Bool
-		kernel.setOverride(func(ctx context.Context, root string) (core.WorkspaceRepositoriesResult, error) {
-			if gated.CompareAndSwap(false, true) {
-				secondEnterOnce.Do(func() { close(secondEntered) })
-				select {
-				case <-releaseSecond:
-				case <-ctx.Done():
-					return core.WorkspaceRepositoriesResult{}, ctx.Err()
-				}
-			}
-			return kernel.gitKernel.DiscoverWorkspaceRepositories(ctx, root)
-		})
-
-		// Entrypoint 2: late tree directory watch triggers background os.Stat dir check -> discovery #2.
+		// Entrypoint 2: late tree directory watch for the already-removed directory and deleting
+		// an ephemeral temporary file must not trigger redundant workspace.repositories scans.
 		reportTreeWatchChangesForTest(t, h, p, "", "added")
-		awaitNestedChannelOrWake(t, h, p, "late tree watch dir-check discovery started", secondEntered)
-		if !p.nested.discovering || nestedDiscoverySettled(p) {
-			t.Fatalf("expected dir-check discovery still active while blocked: %s", nestedDiscoveryState(p))
-		}
-		if got := kernel.discoverCalls.Load(); got != 2 {
-			t.Fatalf("late tree watch discoverCalls while blocked = %d, want 2", got)
+		reportWorktreeChanges(h, p, "ephemeral.go.tmp")
+		h.settle()
+		if got := kernel.discoverCalls.Load(); got != 1 {
+			t.Fatalf("late removal or temp-file deletion discoverCalls = %d, want 1", got)
 		}
 
-		unlockSecond()
-		awaitNestedDiscoveryStage(t, h, p, "late dir-check discovery settled", func() bool {
-			return slices.Equal(nestedRepoIDs(p), []string{"sub"}) && nestedDiscoverySettled(p)
-		})
-		if got := kernel.discoverCalls.Load(); got != 2 {
-			t.Fatalf("removal phase discoverCalls after late dir-check = %d, want 2", got)
-		}
-
-		kernel.setOverride(nil)
 		assertNestedIndexWritesDoNotRediscover(t, kernel, h, p)
 	})
 }
@@ -545,7 +517,21 @@ func TestNestedRepoDiscoveryActivationFallbackIsBounded(t *testing.T) {
 	h.settleChain()
 	kernel.discoverCalls.Store(0)
 
-	// Rapid focus toggle within the debounce window must not spam workspace.repositories.
+	// When the recursive workspace watch is healthy, activating the window skips blind discovery
+	// even after the activation fallback interval has elapsed.
+	reportWorktreeChanges(h, p)
+	now = now.Add(nestedRepoActivationInterval)
+	h.config.OnFocusLost()
+	h.config.OnActivate()
+	h.settle()
+	if got := kernel.discoverCalls.Load(); got != 0 {
+		t.Fatalf("healthy recursive watch activation called workspace.repositories %d times, want 0", got)
+	}
+
+	// Without a healthy recursive workspace watch, rapid focus toggles within the debounce
+	// window still must not spam workspace.repositories.
+	p.search.watchAvailable = false
+	p.nested.lastDiscoveryAt = now
 	now = now.Add(5 * time.Second)
 	h.config.OnFocusLost()
 	h.config.OnActivate()
@@ -554,7 +540,8 @@ func TestNestedRepoDiscoveryActivationFallbackIsBounded(t *testing.T) {
 		t.Fatalf("rapid window activation called workspace.repositories %d times, want 0", got)
 	}
 
-	// Once the cooldown elapses, activating the window runs fallback discovery once.
+	// Once the cooldown elapses without a healthy watch, activating the window runs fallback
+	// discovery once.
 	now = now.Add(nestedRepoActivationInterval)
 	h.config.OnFocusLost()
 	h.config.OnActivate()

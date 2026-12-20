@@ -819,7 +819,9 @@ func (a *App) applyAgentCatalog(result agentCatalogResult) {
 			}
 		}
 	}
-	a.syncAgentRecords(true)
+	if a.agentRecordSyncConsumerOpen() || a.agentsView.recordSync.requested {
+		a.syncAgentRecords(true)
+	}
 	if a.project != nil {
 		a.resumePendingAgent(a.project)
 		a.pumpAgentEvents(a.project)

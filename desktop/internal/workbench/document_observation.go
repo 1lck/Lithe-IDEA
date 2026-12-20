@@ -31,10 +31,15 @@ type documentWatch struct {
 	mu            sync.Mutex
 	watch         documentDirectoryWatch
 	err           error
+	stat          os.FileInfo
 	ready, closed bool
 }
 
 func (w *documentWatch) finish(watch documentDirectoryWatch, err error) {
+	w.finishWithStat(watch, nil, err)
+}
+
+func (w *documentWatch) finishWithStat(watch documentDirectoryWatch, stat os.FileInfo, err error) {
 	w.mu.Lock()
 	if w.closed {
 		w.mu.Unlock()
@@ -43,8 +48,17 @@ func (w *documentWatch) finish(watch documentDirectoryWatch, err error) {
 		}
 		return
 	}
-	w.watch, w.err, w.ready = watch, err, true
+	w.watch, w.stat, w.err, w.ready = watch, stat, err, true
 	w.mu.Unlock()
+}
+
+func (w *documentWatch) fileInfo() os.FileInfo {
+	if w == nil {
+		return nil
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.stat
 }
 
 func (w *documentWatch) state() (documentDirectoryWatch, bool, error) {
@@ -53,6 +67,26 @@ func (w *documentWatch) state() (documentDirectoryWatch, bool, error) {
 	watch, ready, err := w.watch, w.ready, w.err
 	w.ready = false
 	return watch, ready, err
+}
+
+// active reports whether the native watch finished installing without error and has not been closed.
+func (w *documentWatch) active() bool {
+	if w == nil {
+		return false
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return !w.closed && w.watch != nil && w.err == nil
+}
+
+// failed reports whether the native watch was closed or finished installing with an error.
+func (w *documentWatch) failed() bool {
+	if w == nil {
+		return true
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.closed || w.err != nil
 }
 
 func (w *documentWatch) close() {

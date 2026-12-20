@@ -354,7 +354,7 @@ func (a *App) observeWorkspaceStructureChanges(p *project, relPaths []string, re
 			if !node.dir {
 				continue
 			}
-			if p.remote != nil {
+			if p.remote != nil || p.nested.truncated {
 				a.loadNestedRepos(p)
 				return
 			}
@@ -396,9 +396,8 @@ func (a *App) drainNestedRepoDirChecks(p *project) {
 			}
 			info, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel)))
 			if errors.Is(err, fs.ErrNotExist) {
-				// log-exempt: 删除路径返回 ErrNotExist 属于正常目录拓扑变化，用于触发结构重扫。
-				structural = true
-				break
+				// log-exempt: 预期的缺失：普通文件或临时文件在 stat 前已被删除；已知仓库、其祖先目录、.git 和 .gitignore 已在入队前拦截，不再误触发全量仓库扫描。
+				continue
 			}
 			if err != nil {
 				if statErr == nil {

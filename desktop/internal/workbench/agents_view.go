@@ -65,13 +65,24 @@ func (a *App) chooseAgentsTab(p *project, tab agentsTab) {
 	}
 }
 
-// wantAgentHistory reads the changed session files the first time History shows, in the tool
-// window or in an editor tab.
+// wantAgentHistory reads the changed session files the first time History shows (in the tool
+// window or in an editor tab) and triggers a throttled asynchronous sync on each subsequent open
+// so sessions recorded externally while History was closed are picked up without scanning twice
+// on first open.
 func (a *App) wantAgentHistory(p *project) {
 	v := &a.agentsView
-	if v.history.refreshedAt.IsZero() && !v.history.refreshing && len(v.readableAgents()) > 0 {
-		a.performed("agents.history.open", surfaceButton)
-		a.refreshAgentHistory(p)
+	if p == nil || p.remote != nil || len(v.readableAgents()) == 0 {
+		return
+	}
+	if v.history.refreshedAt.IsZero() {
+		if !v.history.refreshing {
+			a.performed("agents.history.open", surfaceButton)
+			a.refreshAgentHistory(p)
+		}
+		return
+	}
+	if !v.history.refreshing {
+		a.syncAgentRecords(false)
 	}
 }
 

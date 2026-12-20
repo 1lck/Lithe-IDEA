@@ -510,8 +510,9 @@ func underAny(cwd string, directories []string) bool {
 	return false
 }
 
-// refreshAgentHistory reads the changed session files of every agent the user lets Lithe read,
-// starting each agent's backend first, then lists the sessions again.
+// refreshAgentHistory reads the changed session files of every agent the user lets Lithe read
+// (starting an agent's backend only when Core reports new or changed files that require it),
+// then lists the sessions again.
 func (a *App) refreshAgentHistory(p *project) {
 	v := &a.agentsView
 	h := &v.history
@@ -520,6 +521,7 @@ func (a *App) refreshAgentHistory(p *project) {
 		return
 	}
 	h.refreshing, h.failure = true, ""
+	v.recordSync.last = a.now()
 	kernel, service := a.agentKernel, a.plugins
 	a.background(p, agentSyncTimeout, func(ctx context.Context) func(*App) {
 		changed, failures := syncSessionSources(ctx, kernel, service, catalog)
@@ -716,7 +718,7 @@ func (a *App) endAgentHistoryViewFrame(h *agentHistory) {
 // loadAgentPreviews reads the next batch of previews through Core, off the window thread.
 func (a *App) loadAgentPreviews(p *project, h *agentHistory) {
 	previews := &h.previews
-	kernel := a.agentKernel
+	kernel, service := a.agentKernel, a.plugins
 	if p == nil || kernel == nil || previews.loading || len(previews.queue) == 0 {
 		return
 	}
@@ -726,11 +728,24 @@ func (a *App) loadAgentPreviews(p *project, h *agentHistory) {
 	a.background(p, agentCallTimeout, func(ctx context.Context) func(*App) {
 		read := make([]agentPreview, len(batch))
 		var failure error
+		ensured := map[string]error{}
 		for i, key := range batch {
 			if key.end-key.start > agentPreviewMaxBytes {
 				continue
 			}
 			result, err := kernel.Read(ctx, key.agent, key.path, agents.ByteRange{Start: key.start, End: key.end})
+			if isAgentBackendUnavailable(err) && service != nil {
+				ensureErr, tried := ensured[key.agent]
+				if !tried {
+					ensureErr = ensureAgentBackendByKey(ctx, asAgentBackendEnsurer(service), key.agent)
+					ensured[key.agent] = ensureErr
+				}
+				if ensureErr == nil {
+					result, err = kernel.Read(ctx, key.agent, key.path, agents.ByteRange{Start: key.start, End: key.end})
+				} else {
+					err = ensureErr
+				}
+			}
 			if err != nil {
 				failure = err
 				continue
