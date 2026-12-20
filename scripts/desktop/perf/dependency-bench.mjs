@@ -118,7 +118,7 @@ function run(options) {
     }
     const result = report(out, { base: base.meta, head: head.meta }, options);
     writeFileSync(join(out, 'report.md'), result.markdown);
-    console.log(`Zero allocation regressions: ${result.failures.length}; review: ${result.reviews.length}`);
+    console.log(`Deterministic regressions: ${result.failures.length}; review: ${result.reviews.length}`);
     if (result.reviews.length) console.log('::warning::Repeat flagged scenarios on an idle reference machine and document the review before merging.');
     if (result.failures.length) process.exitCode = 1;
   } catch (error) {

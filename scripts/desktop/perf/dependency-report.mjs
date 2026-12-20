@@ -54,13 +54,22 @@ export function verdict(before, after) {
   const a = before.result;
   const b = after.result;
   const labels = [];
-  const failure = (a.maxAllocs === 0 && b.maxAllocs > 0) || (a.maxBytes === 0 && b.maxBytes > 0);
-  if (failure) labels.push('FAIL 零分配回归');
+  const memory = after.name.startsWith('BenchmarkEditorViewMemory/');
+  const zeroAllocFailure = (a.maxAllocs === 0 && b.maxAllocs > 0) || (a.maxBytes === 0 && b.maxBytes > 0);
+  if (zeroAllocFailure) labels.push('FAIL 零分配回归');
+  const allocSpikeFailure = !memory && a.allocsPerOp > 0 &&
+    b.allocsPerOp - a.allocsPerOp >= 20 && (b.allocsPerOp - a.allocsPerOp) / a.allocsPerOp > 0.25;
+  if (allocSpikeFailure) labels.push('FAIL 分配次数大幅回归');
+  const prevClose = a.metrics['after-close-B'];
+  const nextClose = b.metrics['after-close-B'];
+  const releaseFailure = prevClose !== undefined && nextClose !== undefined &&
+    nextClose > 262144 && nextClose - prevClose >= 262144 && nextClose - prevClose > Math.abs(prevClose) * 0.25;
+  if (releaseFailure) labels.push('FAIL 内存释放退化');
+  const failure = zeroAllocFailure || allocSpikeFailure || releaseFailure;
   const newOver = after.findings.some(f => !before.findings.some(old => old.split(' ')[0] === f.split(' ')[0]));
   if (newOver) labels.push('新增超预算');
   else if (after.status === 'over') labels.push('已有超预算');
   else if (before.status === 'over') labels.push('回到预算内');
-  const memory = after.name.startsWith('BenchmarkEditorViewMemory/');
   const slower = !memory && b.nsPerOp - a.nsPerOp >= 20 && (b.nsPerOp - a.nsPerOp) / a.nsPerOp > 0.15;
   const growth = ['retained-B', 'after-close-B', 'edit-delta-B/doc', 'publish-ns/op', 'p99-ns', 'worst-ns'].filter(unit => {
     const prev = a.metrics[unit];
@@ -141,7 +150,7 @@ export function report(dir, expected, references = {}) {
   }
   const failures = sections.flatMap(s => s.failures);
   const reviews = sections.flatMap(s => s.reviews);
-  lines.push('', `**零分配回归 ${failures.length}，需复核 ${reviews.length}**`, '',
+  lines.push('', `**确定性失败 ${failures.length}，需复核 ${reviews.length}**`, '',
     ...failures.map(item => `- FAIL ${item}`), ...reviews.map(item => `- ${item}`), '', ...sections.flatMap(s => s.lines));
   return { markdown: lines.join('\n'), failures, reviews };
 }

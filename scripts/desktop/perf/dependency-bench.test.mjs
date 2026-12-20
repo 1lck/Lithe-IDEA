@@ -166,6 +166,37 @@ test('one allocation in six fails, existing overruns stay separate from new over
   assert.throws(() => report(dir, expected), /workbench-compare/);
 });
 
+test('CI-deterministic allocation spikes and memory-release leaks fail even without a reference CPU', t => {
+  const { dir, expected } = fixture(t);
+  // Simulate a hot-path allocation spike (100 -> 130 allocs/op, +30% and +30 >= 20) on workbench tree scroll,
+  // and a memory-release leak (-25 -> 524288 after-close-B) on history-close-multiple.
+  const wbName = 'BenchmarkWorkbenchTreeScroll/wheel/1000rows';
+  const memName = 'BenchmarkEditorViewMemory/history-close-multiple-minimap-off/10MiB';
+  for (const side of ['base', 'head']) {
+    const wbPath = join(dir, side, 'workbench.txt');
+    const allocs = side === 'base' ? 100 : 130;
+    const wbText = readFileSync(wbPath, 'utf8').replaceAll(sample(wbName, side === 'base' ? 1100 : 1200), sample(wbName, 1100, allocs));
+    writeFileSync(wbPath, wbText);
+    const edPath = join(dir, side, 'editor.txt');
+    let edText = readFileSync(edPath, 'utf8');
+    if (side === 'head') {
+      edText = edText.replaceAll(`${memName}-8 1 1200 ns/op 4096 retained-B 0.1 retained/text-byte -3 edit-delta-B/doc -25 after-close-B 0 B/op 0 allocs/op\n`,
+        `${memName}-8 1 1200 ns/op 4096 retained-B 0.1 retained/text-byte -3 edit-delta-B/doc 524288 after-close-B 0 B/op 0 allocs/op\n`);
+    }
+    writeFileSync(edPath, edText);
+    const metaPath = join(dir, side, 'revision.json');
+    const meta = JSON.parse(readFileSync(metaPath));
+    meta.files['workbench.txt'] = digest(wbText);
+    meta.files['editor.txt'] = digest(edText);
+    writeFileSync(metaPath, JSON.stringify(meta));
+  }
+  const result = report(dir, expected);
+  assert.ok(result.failures.includes(`base: ${wbName}`), result.failures.join(', '));
+  assert.ok(result.failures.includes(`base: ${memName}`), result.failures.join(', '));
+  assert.match(result.markdown, /FAIL 分配次数大幅回归/);
+  assert.match(result.markdown, /FAIL 内存释放退化/);
+});
+
 test('required read-only PR lane binds both SHAs, runs beside native lanes and archives failed runs', () => {
   const yaml = readFileSync(join(root, '.github/workflows/desktop-ci.yml'), 'utf8').replaceAll('\r\n', '\n');
   const job = yaml.split('\n  dependency-perf:\n')[1].split(/\n  [\w-]+:\n/)[0];
