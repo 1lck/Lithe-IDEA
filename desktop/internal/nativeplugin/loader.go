@@ -119,12 +119,8 @@ func load(ctx context.Context, o Options) (m module, err error) {
 		}
 		// Never reopen the package path after verification. Hash exactly the
 		// bytes written into a fresh, private image with a unique loader name.
-		var tmp, dir string
-		tmp, err = filepath.Abs(os.TempDir())
-		if err != nil {
-			return m, err
-		}
-		dir, err = os.MkdirTemp(tmp, "lithe-native-*")
+		var dir string
+		dir, err = snapshotDir(snapshotRoots(), snapshotExecutable)
 		if err != nil {
 			return m, err
 		}
@@ -193,6 +189,42 @@ func load(ctx context.Context, o Options) (m module, err error) {
 	}
 	images[o.SHA256] = image{module: m}
 	return m, nil
+}
+
+// snapshotDir creates the private staging directory in the first root whose
+// filesystem lets the OS map the verified image executable. Linux systems
+// sometimes mount the default temp directory noexec, where dlopen refuses the
+// snapshot after its digest already verified.
+func snapshotDir(roots []string, executable func(string) error) (string, error) {
+	var lastErr error
+	for _, root := range roots {
+		abs, err := filepath.Abs(root)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if err := os.MkdirAll(abs, 0o700); err != nil {
+			lastErr = err
+			continue
+		}
+		dir, err := os.MkdirTemp(abs, "lithe-native-*")
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if err := executable(dir); err != nil {
+			if cleanup := os.Remove(dir); cleanup != nil {
+				err = errors.Join(err, cleanup)
+			}
+			lastErr = err
+			continue
+		}
+		return dir, nil
+	}
+	if lastErr == nil {
+		lastErr = errors.New("no native snapshot directory available")
+	}
+	return "", lastErr
 }
 
 type sourceReader struct {

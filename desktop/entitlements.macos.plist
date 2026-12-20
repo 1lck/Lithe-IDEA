@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  Native plugin views (e.g. dev.lithe.github) dlopen a plugin-owned dylib
+	  at runtime. Under the hardened runtime macOS library validation rejects a
+	  library whose Team ID differs from the app's, which includes every ad-hoc
+	  signed plugin dylib and every Developer ID signed plugin dylib from
+	  another team. Viva package signs macOS bundles with the hardened runtime
+	  for both ad-hoc and Developer ID identities, so the entitlement is needed
+	  in both cases and Apple accepts it for notarization.
+	-->
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
+</dict>
+</plist>

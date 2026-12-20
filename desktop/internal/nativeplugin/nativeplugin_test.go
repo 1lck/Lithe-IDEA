@@ -114,6 +114,52 @@ func TestFailedImageNotRestaged(t *testing.T) {
 	}
 }
 
+func TestSnapshotDirSkipsNoexecRoot(t *testing.T) {
+	blocked, usable := t.TempDir(), t.TempDir()
+	executable := func(dir string) error {
+		if strings.HasPrefix(dir, blocked+string(os.PathSeparator)) {
+			return errors.New("noexec")
+		}
+		return nil
+	}
+	dir, err := snapshotDir([]string{blocked, usable}, executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Remove(dir); err != nil {
+			t.Error(err)
+		}
+	})
+	if !strings.HasPrefix(dir, usable+string(os.PathSeparator)) {
+		t.Fatalf("snapshot %q not under usable root %q", dir, usable)
+	}
+	if entries, err := os.ReadDir(blocked); err != nil || len(entries) != 0 {
+		t.Fatalf("noexec root kept %v, %v", entries, err)
+	}
+}
+
+func TestSnapshotDirFailsWhenNoRootUsable(t *testing.T) {
+	root := t.TempDir()
+	noexec := func(string) error { return errors.New("noexec") }
+	if dir, err := snapshotDir([]string{root}, noexec); err == nil || dir != "" {
+		t.Fatalf("snapshot %q, %v", dir, err)
+	}
+	if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
+		t.Fatalf("failed snapshot kept %v, %v", entries, err)
+	}
+	if dir, err := snapshotDir(nil, func(string) error { return nil }); err == nil || dir != "" {
+		t.Fatalf("empty roots: snapshot %q, %v", dir, err)
+	}
+	file := filepath.Join(root, "not-a-directory")
+	if err := os.WriteFile(file, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if dir, err := snapshotDir([]string{file}, func(string) error { return nil }); err == nil || dir != "" {
+		t.Fatalf("file root: snapshot %q, %v", dir, err)
+	}
+}
+
 func TestRejectSymlinkComponents(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, "lib"), 0700); err != nil {

@@ -11,6 +11,12 @@ import (
 
 const libraryExt = ".dll"
 
+// snapshotRoots keeps the default temp directory; Windows does not restrict
+// LoadLibraryEx by mount flags.
+func snapshotRoots() []string { return []string{os.TempDir()} }
+
+func snapshotExecutable(string) error { return nil }
+
 func openSource(root, name string) (*os.File, error) {
 	local, err := filepath.Localize(name)
 	if err != nil {
