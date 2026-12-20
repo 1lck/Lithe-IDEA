@@ -149,6 +149,7 @@ export function checkMerge(number, base, head, api = github, classify = detectRe
   const lanes = {
     prepare: result("Classify change scope"), pins: result("Verify pins"),
     linux: result("Format and script tests"), "linux-test": result("Vet and test on Linux"),
+    "dependency-perf": result("Compare dependency performance"),
     macos: result("Vet and test on macOS"), windows: result("Vet and test on Windows"),
     "remote-server": remotePassed ? "success" : remoteSkipped ? "skipped" : "failure",
   };

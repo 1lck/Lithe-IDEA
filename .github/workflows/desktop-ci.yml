@@ -192,6 +192,7 @@ jobs:
       - name: Run script tests
         run: |
           node --test --test-timeout=60000 \
+            scripts/desktop/perf/dependency-bench.test.mjs \
             scripts/ci/desktop-ci/verify-guides.test.mjs \
             scripts/desktop/check.test.mjs \
             .agents/skills/write-stable-tests/scripts/test-stability-source-classification.mjs \
@@ -880,11 +881,128 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # Dependency PRs (Viva replace, Go modules, Core pin) measure both PR trees on one disposable,
+  # read-only runner. It runs after linux-test so the staged release Core of the head pin is
+  # already cached, and in parallel with the native lanes so the hours-long benchmark never
+  # delays them. Never use pull_request_target, a privileged environment or a persistent host.
+  dependency-perf:
+    name: Compare dependency performance
+    needs: [prepare, linux-test]
+    if: needs.prepare.outputs.release_only != 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 200
+    env:
+      PERF_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      PERF_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Select dependency comparison from both PR trees
+        id: perf
+        if: github.event_name == 'pull_request'
+        run: node scripts/desktop/perf/dependency-bench.mjs detect --base-sha "$PERF_BASE_SHA" --head-sha "$PERF_HEAD_SHA"
+
+      - name: Set up Go
+        if: steps.perf.outputs.dependency_perf == 'true'
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+
+      - name: Set up Rust
+        id: rust
+        if: steps.perf.outputs.dependency_perf == 'true'
+        uses: dtolnay/rust-toolchain@1.100.0
+
+      - name: Check out performance base
+        if: steps.perf.outputs.dependency_perf == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .artifacts/perf-base
+          persist-credentials: false
+
+      - name: Check out performance head
+        if: steps.perf.outputs.dependency_perf == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: .artifacts/perf-head
+          persist-credentials: false
+
+      - name: Read both Core pins
+        id: core
+        if: steps.perf.outputs.dependency_perf == 'true'
+        run: |
+          for side in base head; do
+            rev="$(sed -n 's/^PINNED_CORE_REVISION="\([0-9a-f]\{40\}\)"$/\1/p' ".artifacts/perf-$side/scripts/desktop/build-desktop-core.sh")"
+            [[ "$rev" =~ ^[0-9a-f]{40}$ ]] || { echo "cannot read the $side Core pin" >&2; exit 1; }
+            echo "$side=$rev" >> "$GITHUB_OUTPUT"
+          done
+          command -v /usr/bin/time >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends time; }
+
+      # Cache versions bind the path, so restore at the canonical path and copy into each tree.
+      # A miss only costs a host Core build of that side.
+      - name: Restore base staged release Core
+        id: base-core
+        if: steps.perf.outputs.dependency_perf == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: .artifacts/desktop/lithe-core/x86_64-unknown-linux-gnu/release
+          key: desktop-core-staged-x86_64-unknown-linux-gnu-glibc2.28-${{ steps.rust.outputs.cachekey }}-release-${{ steps.core.outputs.base }}
+
+      - name: Stage base Core
+        if: steps.base-core.outputs.cache-hit == 'true'
+        run: |
+          mkdir -p .artifacts/perf-base/.artifacts/desktop/lithe-core/x86_64-unknown-linux-gnu
+          mv .artifacts/desktop/lithe-core/x86_64-unknown-linux-gnu/release .artifacts/perf-base/.artifacts/desktop/lithe-core/x86_64-unknown-linux-gnu/
+
+      - name: Restore head staged release Core
+        id: head-core
+        if: steps.perf.outputs.dependency_perf == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: .artifacts/desktop/lithe-core/x86_64-unknown-linux-gnu/release
+          key: desktop-core-staged-x86_64-unknown-linux-gnu-glibc2.28-${{ steps.rust.outputs.cachekey }}-release-${{ steps.core.outputs.head }}
+
+      - name: Stage head Core
+        if: steps.head-core.outputs.cache-hit == 'true'
+        run: |
+          mkdir -p .artifacts/perf-head/.artifacts/desktop/lithe-core/x86_64-unknown-linux-gnu
+          mv .artifacts/desktop/lithe-core/x86_64-unknown-linux-gnu/release .artifacts/perf-head/.artifacts/desktop/lithe-core/x86_64-unknown-linux-gnu/
+
+      - name: Compare dependency performance
+        if: steps.perf.outputs.dependency_perf == 'true'
+        timeout-minutes: 180
+        env:
+          # The cached Core is built in the glibc 2.28 container; keep its identity only when both
+          # sides use it, otherwise both sides build on this host alike.
+          LITHE_CORE_LINUX_GLIBC: ${{ steps.base-core.outputs.cache-hit == 'true' && steps.head-core.outputs.cache-hit == 'true' && '2.28' || '' }}
+        run: |
+          node scripts/desktop/perf/dependency-bench.mjs run \
+            --base .artifacts/perf-base --head .artifacts/perf-head \
+            --base-sha "$PERF_BASE_SHA" --head-sha "$PERF_HEAD_SHA" \
+            --machine github-hosted-ubuntu-22.04 --out .artifacts/dependency-perf
+
+      - name: Archive dependency evidence even on failure
+        if: always() && steps.perf.outputs.dependency_perf == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: dependency-perf-${{ github.event.pull_request.head.sha }}-${{ github.run_attempt }}
+          path: .artifacts/dependency-perf/
+          if-no-files-found: error
+          retention-days: 14
+
   # A Draft and Ready run may share the same head. Only the latter may
   # satisfy the required check, including when both are release-only.
   gate:
     name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true && 'Desktop CI draft' || 'Desktop CI gate' }}
-    needs: [prepare, pins, linux, linux-test, remote-server, macos, windows]
+    needs: [prepare, pins, linux, linux-test, remote-server, dependency-perf, macos, windows]
     # Ready and main must report even on failure. When Ready supersedes a
     # Draft on the same head, do not leave a failing Draft summary behind.
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft != true || !cancelled())
