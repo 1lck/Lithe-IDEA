@@ -308,7 +308,7 @@ func (w *window) pluginUpdateAllRunningModal(language i18n.Language, batch *plug
 		ui.ModalSpec{Width: 620, Description: description, NoClose: locked}, func() {
 			ui.Column().FillWidth().Gap(8).Children(func() {
 				if review != nil && !committing {
-					renderPluginInstallReviewConsent(language, &step.expanded, &step.details, review)
+					renderPluginInstallReviewConsent(language, w.regionPalette(), &step.expanded, &step.details, review)
 				} else {
 					renderPluginInstallProgress(language, progress, committing, true)
 				}

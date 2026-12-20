@@ -16,6 +16,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginruntime"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -276,7 +277,7 @@ func (w *window) pluginInstallModal() {
 						ui.Wrap(i18n.Shared(language, "desktop.marketplace.runtimeFailureHelp"))
 					}
 				case review != nil && !committing:
-					renderPluginInstallReviewConsent(language, &dialog.expanded, &dialog.details, review)
+					renderPluginInstallReviewConsent(language, w.regionPalette(), &dialog.expanded, &dialog.details, review)
 				default:
 					renderPluginInstallProgress(language, progress, committing, dialog.marketplace)
 				}
@@ -374,11 +375,11 @@ func renderPluginInstallProgress(language i18n.Language, progress *pluginInstall
 	})
 }
 
-func renderPluginInstallReviewConsent(language i18n.Language, expanded *bool, details *ui.ListState, review *pluginInstallReview) {
+func renderPluginInstallReviewConsent(language i18n.Language, pal pluginview.Palette, expanded *bool, details *ui.ListState, review *pluginInstallReview) {
 	ui.Wrap(i18n.Shared(language, "desktop.marketplace.reviewConsent"))
 	shown := *review
 	if review.native {
-		ui.Wrap(i18n.Shared(language, "desktop.nativeView.install")).Bold().FillWidth()
+		pluginview.WarningNotice(pal, "", i18n.Shared(language, "desktop.nativeView.install"))
 	} else if len(review.programs) > 0 {
 		label := i18n.SharedFormat(language, "desktop.marketplace.programDetails", map[string]string{"count": strconv.Itoa(len(review.programs))})
 		if ui.Button(label).Outline().Clicked() {
