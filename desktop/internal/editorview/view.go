@@ -91,7 +91,9 @@ type Messages struct {
 
 // Look is the view's colors for the frame being painted.
 type Look struct {
-	Dark bool
+	// Syntax is an immutable theme compiled on the preferences worker.
+	Syntax *syntax.Theme
+	Dark   bool
 	// Background is the editor's ground, Foreground its plain text and Subtle the line
 	// numbers.
 	Background, Foreground, Subtle gfx.Color
@@ -210,6 +212,7 @@ type View struct {
 
 	hl              *syntax.Highlighter
 	theme           *syntax.Theme
+	publishedTheme  *syntax.Theme
 	highlightRanges []syntax.LineRange
 	// themeDark and themeFG are what theme was built for.
 	themeDark bool

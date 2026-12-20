@@ -10,11 +10,10 @@ package settingswindow
 import (
 	"context"
 	"encoding/json"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/searchprefs"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"sync"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/cli"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/commandinstall"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -26,6 +25,8 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginruntime"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginsettings"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/searchprefs"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -387,6 +388,8 @@ type SearchPreferencesSource interface {
 
 // Options configure the settings window.
 type Options struct {
+	Themes           func() *appearance.Publication
+	EditTheme        func(appearance.Edit)
 	CLI              *cli.Manager
 	CLIAction        func(string)
 	FileAssociations *fileassociations.Manager

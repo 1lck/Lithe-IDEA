@@ -63,7 +63,8 @@ type ThemeRule struct {
 // style it inherits from the next shorter prefix, and rules for the same name apply in order.
 // A Theme never changes and is safe for concurrent use.
 type Theme struct {
-	root *themeNode
+	root     *themeNode
+	semantic *Theme
 	// styles caches Style by Name, for every Name made when the cache was last extended.
 	styles atomic.Pointer[[]Style]
 	mu     sync.Mutex
@@ -173,6 +174,12 @@ func (t *Theme) Default() Style { return t.root.style }
 
 // Style returns the style of n. It does not allocate once n's style is cached.
 func (t *Theme) Style(n Name) Style {
+	if n&semanticName != 0 {
+		n &^= semanticName
+		if t.semantic != nil {
+			t = t.semantic
+		}
+	}
 	if styles := *t.styles.Load(); int(n) < len(styles) {
 		return styles[n]
 	}

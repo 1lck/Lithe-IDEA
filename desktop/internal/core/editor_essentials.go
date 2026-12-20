@@ -9,20 +9,21 @@ import (
 // EditorStoredPreferences preserves missing values from earlier settings versions.
 // Core alone supplies defaults and validates ranges and style identifiers.
 type EditorStoredPreferences struct {
-	LineNumbers                 *bool    `json:"lineNumbers,omitempty"`
-	Whitespace                  *bool    `json:"whitespace,omitempty"`
-	IndentGuides                *bool    `json:"indentGuides,omitempty"`
-	RainbowIndentGuides         *bool    `json:"rainbowIndentGuides,omitempty"`
-	InlayHints                  *bool    `json:"inlayHints,omitempty"`
-	RenderDocComments           *bool    `json:"renderDocComments,omitempty"`
-	RenderDocCommentsInReadOnly *bool    `json:"renderDocCommentsInReadOnly,omitempty"`
-	RainbowBrackets             *bool    `json:"rainbowBrackets,omitempty"`
-	RainbowVariables            *bool    `json:"rainbowVariables,omitempty"`
-	RainbowLightColors          []string `json:"rainbowLightColors,omitempty"`
-	RainbowDarkColors           []string `json:"rainbowDarkColors,omitempty"`
-	CursorStyle                 string   `json:"cursorStyle,omitempty"`
-	CursorBlink                 *bool    `json:"cursorBlink,omitempty"`
-	AutoSaveDelayMilliseconds   *uint64  `json:"autoSaveDelayMilliseconds,omitempty"`
+	SyntaxColors                map[string]string `json:"syntaxColors,omitempty"`
+	LineNumbers                 *bool             `json:"lineNumbers,omitempty"`
+	Whitespace                  *bool             `json:"whitespace,omitempty"`
+	IndentGuides                *bool             `json:"indentGuides,omitempty"`
+	RainbowIndentGuides         *bool             `json:"rainbowIndentGuides,omitempty"`
+	InlayHints                  *bool             `json:"inlayHints,omitempty"`
+	RenderDocComments           *bool             `json:"renderDocComments,omitempty"`
+	RenderDocCommentsInReadOnly *bool             `json:"renderDocCommentsInReadOnly,omitempty"`
+	RainbowBrackets             *bool             `json:"rainbowBrackets,omitempty"`
+	RainbowVariables            *bool             `json:"rainbowVariables,omitempty"`
+	RainbowLightColors          []string          `json:"rainbowLightColors,omitempty"`
+	RainbowDarkColors           []string          `json:"rainbowDarkColors,omitempty"`
+	CursorStyle                 string            `json:"cursorStyle,omitempty"`
+	CursorBlink                 *bool             `json:"cursorBlink,omitempty"`
+	AutoSaveDelayMilliseconds   *uint64           `json:"autoSaveDelayMilliseconds,omitempty"`
 	// The four default-folding choices (see EditorPreferences); nil keeps Core's default.
 	FoldImportsByDefault          *bool `json:"foldImportsByDefault,omitempty"`
 	FoldMethodsByDefault          *bool `json:"foldMethodsByDefault,omitempty"`

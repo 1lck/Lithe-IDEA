@@ -4,13 +4,10 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/filelock"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 )
@@ -22,6 +19,7 @@ type settingsSaveRequest struct {
 	ctx             context.Context
 	next            settings
 	geometry        settingsGeometry
+	themeMode       *themeChoice
 	providerKeyMode string // Only a staged switch may replace the persisted mode.
 	geometryOnly    bool
 	serial          uint64
@@ -132,6 +130,11 @@ func (a *App) enqueueSettingsWithKeyMode(geometryOnly bool, settingsWindow *sett
 		target: a, ctx: a.operationContext(context.Background()), next: a.settings.clone(),
 		geometry: geometry, geometryOnly: geometryOnly, writer: a.settingsDiskWriter,
 	}
+	if a.themes.pendingMode && !geometryOnly {
+		choice := a.settings.Theme
+		request.themeMode = &choice
+		a.themes.pendingMode = false
+	}
 	state := a.settingsSaveState()
 	state.Lock()
 	if state.pendingSave == nil {
@@ -143,6 +146,9 @@ func (a *App) enqueueSettingsWithKeyMode(geometryOnly bool, settingsWindow *sett
 			request = previous
 		}
 		request.geometry = previous.geometry.with(geometry)
+		if request.themeMode == nil {
+			request.themeMode = previous.themeMode
+		}
 		if mode == "" {
 			mode = previous.providerKeyMode
 		}
@@ -217,16 +223,16 @@ func (state *editorPreferencesPublication) writeSettings(dir string) {
 		close(batch.done)
 		state.activeSave = nil
 		state.Unlock()
+		if req.themeMode != nil {
+			state.themes.Reload(false)
+		}
 	}
 }
 
 func lockSettingsFile(dir string) (func() error, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), kernelCallTimeout)
 	defer cancel()
-	return filelock.Acquire(ctx, filepath.Join(dir, ".settings.lock"))
+	return store.At(dir).LockSettings(ctx)
 }
 
 func (r settingsSaveRequest) write(dir string, editor core.EditorStoredPreferences, pendingEditor bool, unlock func() error) (backup string, err error) {
@@ -241,6 +247,15 @@ func (r settingsSaveRequest) write(dir string, editor core.EditorStoredPreferenc
 		next = current
 	}
 	r.geometry.apply(&next)
+	// An independent process can select a theme while this tab is open.
+	// A full save of language, geometry, etc. must retain those disk values.
+	if found && loadErr == nil {
+		next.ThemeConfig = current.ThemeConfig
+		next.Theme = current.Theme
+	}
+	if r.themeMode != nil {
+		next.Theme = *r.themeMode
+	}
 	if r.providerKeyMode != "" {
 		next.ProviderKeyStorage = r.providerKeyMode
 	} else if found && loadErr == nil {
@@ -249,6 +264,11 @@ func (r settingsSaveRequest) write(dir string, editor core.EditorStoredPreferenc
 	}
 	if pendingEditor {
 		next.EditorPreferences = editor
+		// Explicit role colors have a separate checked writer. A pending
+		// change to wrapping or line numbers cannot put an old map back.
+		if found && loadErr == nil {
+			next.EditorPreferences.SyntaxColors = current.EditorPreferences.SyntaxColors
+		}
 	} else if found && loadErr == nil {
 		next.EditorPreferences = current.EditorPreferences
 	}
@@ -334,6 +354,7 @@ func (s settings) clone() settings {
 }
 
 func cloneStoredEditorPreferences(p core.EditorStoredPreferences) core.EditorStoredPreferences {
+	p.SyntaxColors = maps.Clone(p.SyntaxColors)
 	p.LineNumbers = cloneSetting(p.LineNumbers)
 	p.Whitespace = cloneSetting(p.Whitespace)
 	p.IndentGuides = cloneSetting(p.IndentGuides)

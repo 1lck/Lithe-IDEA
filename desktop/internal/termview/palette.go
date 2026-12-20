@@ -45,6 +45,10 @@ func newPalette(look Look, epoch uint32) palette {
 	if look.Solid != (gfx.Color{}) {
 		pal.terminal = look.Solid
 	}
+	if look.Resolved != nil {
+		pal.ansi = *look.Resolved
+		return pal
+	}
 	if look.Dark {
 		pal.ansi = darkANSI
 	} else {

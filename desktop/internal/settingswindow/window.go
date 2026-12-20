@@ -5,6 +5,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appicon"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
@@ -80,6 +81,8 @@ const (
 // window is one open settings window and the model of its Page. Everything in it runs on
 // its window thread, but for the fields that say so.
 type window struct {
+	appearance               *appearance.Snapshot
+	themeEditor              themeEditor
 	preferenceCache          core.WorkbenchPreferenceCache
 	cli                      cliRegistration
 	associations             associationRegistration
@@ -545,6 +548,7 @@ func (w *window) native() *app.Window {
 // makes a new one, and the state the user left the window in is kept for that one. The Page has
 // cancelled its effects by then.
 func (w *window) closed() {
+	w.cancelThemePreview()
 	for _, text := range w.installed.programTexts {
 		if text.highlighter != nil {
 			text.highlighter.Close()
@@ -608,9 +612,20 @@ func (w *window) prepare(size gfx.Size) {
 	w.extent = max(0, size.Width-sidebarWidth-1)
 	w.text = w.ctrl.text()
 	w.dark = windowDark(w.sess.values.Theme, w.ctrl.systemDark())
-	w.pal = paletteFor(w.dark)
-	w.bp = buildPaletteFor(w.dark)
-	if !w.themed || w.themedDark != w.dark {
+	var snapshot *appearance.Snapshot
+	if read := w.ctrl.opts.Themes; read != nil {
+		w.takeThemePublication(read())
+		mode := w.sess.values.Theme
+		if p := w.themeEditor.current; p != nil && p.PreviewMode != "" {
+			mode = p.PreviewMode
+		}
+		w.dark = windowDark(mode, w.ctrl.systemDark())
+		snapshot = w.themeEditor.current.Look(w.dark)
+	}
+	if !w.themed || w.themedDark != w.dark || w.appearance != snapshot {
+		w.appearance = snapshot
+		w.pal = themedPalette(paletteFor(w.dark), snapshot)
+		w.bp = themedControls(buildPaletteFor(w.dark), snapshot)
 		w.theme, w.themed, w.themedDark = windowTheme(w.dark, w.pal), true, w.dark
 	}
 	w.background = w.pal.window

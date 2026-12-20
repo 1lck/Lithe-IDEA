@@ -1519,12 +1519,12 @@ func (a *App) closeDocuments(p *project) {
 // with the terminal's caret and selection colors. The minimap's button is a quiet button on
 // the panel's ground.
 func (a *App) editorLook() editorview.Look {
-	terminal := a.terminalLook()
+	terminal := bootstrapTerminalLook(a.colors)
 	line := a.colors.Hover
 	line.Alpha *= 0.6
 	bar := a.colors.Subtle
 	bar.Alpha *= 0.45
-	return editorview.Look{
+	look := editorview.Look{
 		Dark:         a.colors.Dark,
 		Background:   a.colors.Editor,
 		Foreground:   a.colors.Text,
@@ -1546,6 +1546,18 @@ func (a *App) editorLook() editorview.Look {
 		Breakpoint: a.theme.Danger,
 		LogPoint:   a.colors.Warning,
 	}
+	if s := a.themes.rendered; s != nil {
+		look.Syntax = s.Syntax
+		if !a.backdropShown() || s.Slot.Origins["editor.background"] == "theme" {
+			look.Background = s.Color("editor.background", look.Background)
+		}
+		look.Foreground = s.Color("editor.foreground", look.Foreground)
+		look.CurrentLine = s.Color("editor.currentLine", look.CurrentLine)
+		look.Scrollbar = s.Color("editor.scrollbar", look.Scrollbar)
+		look.Caret = s.Color("editor.cursor", look.Caret)
+		look.Selection = s.Color("editor.selection", look.Selection)
+	}
+	return look
 }
 
 // editorMessages is the words the editors give assistive technology for their parts.

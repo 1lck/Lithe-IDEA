@@ -211,7 +211,7 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 		if len(v.extra) > 0 {
 			v.extraCells = v.extraSelectionCells(l, v.extraCells)
 		}
-		v.tokens = v.hl.Line(v.tokens[:0], line)
+		v.tokens = v.hl.LineForTheme(v.tokens[:0], line, v.theme)
 		v.decor.colorLine = nil
 		if len(v.decor.colors) > 0 {
 			v.decor.colorLine, v.decor.colorBase = v.lineColors(l.start, l.start+l.size), l.start
@@ -549,13 +549,18 @@ type gutterNumber struct {
 	y    float32
 }
 
-// applyLook rebuilds the syntax theme when the light or dark look or the plain text color
-// changed.
+// applyLook follows the immutable publication even if the mode and plain
+// text did not change. The native bootstrap is used until discovery finishes.
 func (v *View) applyLook(look Look) {
-	if v.theme != nil && v.themeDark == look.Dark && v.themeFG == look.Foreground {
+	if v.theme != nil && v.publishedTheme == look.Syntax && v.themeDark == look.Dark && v.themeFG == look.Foreground {
 		return
 	}
 	v.themeDark, v.themeFG = look.Dark, look.Foreground
+	v.publishedTheme = look.Syntax
+	if look.Syntax != nil {
+		v.theme = look.Syntax
+		return
+	}
 	v.theme = syntax.BuildTheme(syntax.ThemeOptions{Dark: look.Dark, Scheme: syntax.SchemeLithe, Foreground: hexColor(look.Foreground)}, syntax.DefaultPalette())
 }
 

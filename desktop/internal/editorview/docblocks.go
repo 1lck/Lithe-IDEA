@@ -1994,7 +1994,7 @@ func (v *View) paintDocBlockFallback(canvas *gfx.Canvas, textArea gfx.Rect, ab a
 	for line := ab.startLine; line <= ab.endLine && y < limit; line++ {
 		if y+v.lineH > textArea.Y {
 			l := v.ref(line)
-			v.tokens = v.hl.Line(v.tokens[:0], line)
+			v.tokens = v.hl.LineForTheme(v.tokens[:0], line, v.theme)
 			from, to := v.visibleCells()
 			p := v.part(l, wrapRow{}, l.size, from, to)
 			v.paintRow(canvas, p.text, p.base, p.row, from, to, 0, y)

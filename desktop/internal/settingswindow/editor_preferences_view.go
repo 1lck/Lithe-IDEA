@@ -219,7 +219,7 @@ func (w *window) publishEditorPresentation(stored core.EditorStoredPreferences, 
 }
 
 func (w *window) resetEditorPresentation() {
-	stored := core.EditorStoredPreferences{}
+	stored := core.EditorStoredPreferences{SyntaxColors: w.sess.values.EditorStoredPreferences.SyntaxColors}
 	if value, ok := w.resolveEditorPresentation(stored); ok {
 		w.publishEditorPresentation(stored, value)
 		w.loadRainbowPalettes(value)

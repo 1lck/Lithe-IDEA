@@ -79,10 +79,14 @@ type palette struct {
 // look resolves the user's theme choice into the Viva theme the frame is laid out
 // with and the workbench palette that goes with it.
 func look(choice themeChoice) (gfx.Theme, palette) {
-	dark := choice == themeDark
-	if choice == themeSystem {
-		dark = app.SystemAppearance() == app.AppearanceDark
-	}
+	return nativeLook(prefersDark(choice))
+}
+
+func prefersDark(choice themeChoice) bool {
+	return choice == themeDark || choice == themeSystem && app.SystemAppearance() == app.AppearanceDark
+}
+
+func nativeLook(dark bool) (gfx.Theme, palette) {
 	if dark {
 		return darkLook()
 	}
@@ -93,7 +97,22 @@ func look(choice themeChoice) (gfx.Theme, palette) {
 // focus calls for, so every paint and every look change agree on it.
 func (a *App) applyLook(choice themeChoice) {
 	prevDark := a.colors.Dark
-	a.theme, a.colors = look(choice)
+	publication := a.themes.published.Load()
+	if publication != nil && publication.PreviewMode != "" {
+		choice = themeChoice(publication.PreviewMode)
+	}
+	dark := prefersDark(choice)
+	snapshot := publication.Look(dark)
+	if snapshot == nil {
+		a.theme, a.colors = nativeLook(dark)
+	} else {
+		if a.themes.rendered != snapshot {
+			base, colors := nativeLook(dark)
+			a.themes.base, a.themes.palette = applyThemeSnapshot(base, colors, snapshot)
+		}
+		a.theme, a.colors = a.themes.base, a.themes.palette
+	}
+	a.themes.rendered = snapshot
 	if a.backdropShown() {
 		// The panels and the editor area let the background image through. The theme keeps its
 		// opaque surfaces: Viva's popovers, menus and cards paint them over the workbench.

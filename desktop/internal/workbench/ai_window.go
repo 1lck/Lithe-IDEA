@@ -125,6 +125,7 @@ func (a *App) newAIWindow() *aiwindow.Controller {
 		ProviderKeys:    a.providerKeys,
 		Language:        func() i18n.Language { return i18n.Language(a.shared.language.Load()) },
 		Dark:            a.shared.dark.Load,
+		Appearance:      a.themeSnapshot,
 		Agents: func() []aiwindow.Agent {
 			if list := shown.Load(); list != nil {
 				return *list

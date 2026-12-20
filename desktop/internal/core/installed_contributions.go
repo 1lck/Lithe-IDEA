@@ -28,6 +28,7 @@ type InstalledContributions struct {
 // PluginContributions is what one plugin's validated manifest contributes. Every section is empty
 // for a rejected or unreadable manifest.
 type PluginContributions struct {
+	Contributes          json.RawMessage             `json:"contributes,omitempty"`
 	Identity             PluginIdentity              `json:"identity"`
 	HasBackend           bool                        `json:"hasBackend"`
 	HasManagedRuntimes   bool                        `json:"hasManagedRuntimes"`

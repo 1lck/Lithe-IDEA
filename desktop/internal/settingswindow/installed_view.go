@@ -1329,6 +1329,9 @@ func (w *window) declarationText(key, declaration string) *programText {
 // declarationTheme is the editor's Lithe scheme in the window's look, built again only when
 // the look changes.
 func (w *window) declarationTheme() *syntax.Theme {
+	if w.appearance != nil {
+		return w.appearance.Syntax
+	}
 	s := &w.installed
 	if s.programTheme == nil || s.programThemeDark != w.dark {
 		options := syntax.ThemeOptions{Dark: w.dark, Scheme: syntax.SchemeLithe}
