@@ -1,6 +1,6 @@
 module github.com/1lck/Lithe-IDEA/desktop
 
-go 1.26.0
+go 1.27
 
 // gofmt output differs between releases (1.27 aligns long map keys differently),
 // so CI (setup-go reads this line) and local builds must format with one toolchain.
@@ -18,6 +18,7 @@ require (
 	github.com/Microsoft/go-winio v0.6.4 // indirect
 	github.com/danieljoos/wincred v1.2.3 // indirect
 	github.com/ebitengine/purego v0.11.3 // indirect
+	github.com/ekesti/limn v0.9.0 // indirect
 	github.com/godbus/dbus/v5 v5.2.4 // indirect
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 )

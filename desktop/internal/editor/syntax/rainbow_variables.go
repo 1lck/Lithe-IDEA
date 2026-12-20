@@ -6,8 +6,6 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate"
 )
 
 const (
@@ -23,17 +21,14 @@ type Variable struct {
 }
 
 // CandidateRules is grammar metadata, independent of the language's ID. Empty rules use
-// only generic variable scopes; custom grammars inherit the bundled metadata they extend.
+// only generic variable classes; custom grammars inherit the bundled metadata they extend.
 type CandidateRules struct {
-	ExcludedNames, IdentifierPrefixes                 []string
-	DeclarationScopes, PlainContexts, QualifierScopes []string
-	BindingKeyword                                    string
-	TypeScopes                                        []string
+	ExcludedNames, IdentifierPrefixes []string
+	QualifierScopes                   []string
 }
 
 type candidateLexState struct {
 	afterAccessor bool
-	binding       patternBinding
 }
 
 type variableCandidates struct {
@@ -50,16 +45,7 @@ const (
 	candidateQualifier
 )
 
-func matchesAnyScope(scope string, patterns []string) bool {
-	for _, pattern := range patterns {
-		if scopeMatches(scope, pattern) {
-			return true
-		}
-	}
-	return false
-}
-
-func (v *variableCandidates) appendLine(line []byte, tokens []textmate.Token, lineStart int) bool {
+func (v *variableCandidates) appendLine(line []byte, tokens []lexToken, lineStart int) bool {
 	complete := true
 	rules := v.rules
 	if rules == nil {
@@ -68,31 +54,21 @@ func (v *variableCandidates) appendLine(line []byte, tokens []textmate.Token, li
 	for i, token := range tokens {
 		end := len(line)
 		if i+1 < len(tokens) {
-			end = tokens[i+1].Start
+			end = int(tokens[i+1].Start)
 		}
-		raw := line[token.Start:end]
+		startCol := int(token.Start)
+		if startCol >= end || startCol < 0 || end > len(line) {
+			continue
+		}
+		raw := line[startCol:end]
 		word := bytes.TrimSpace(raw)
-		if len(word) == 0 || !codeTokenScope(token.Scopes) {
+		if len(word) == 0 || token.Class == lexLiteral {
 			continue
 		}
-		scope := token.Scopes.Scope()
 		member := v.state.afterAccessor
-		v.state.afterAccessor = scopeMatches(scope, "punctuation.accessor") ||
-			scopeMatches(scope, "punctuation.other.period") || scopeMatches(scope, "punctuation.separator.period") ||
-			scopeMatches(scope, "keyword.operator.access.dot")
-		binding := v.state.binding.consume(scope, word, rules)
-		if member || slices.Contains(rules.ExcludedNames, string(word)) || len(word) > rainbowVariableMaxNameBytes {
+		v.state.afterAccessor = token.Class == lexAccessor
+		if member || token.Class != lexVariable || slices.Contains(rules.ExcludedNames, string(word)) || len(word) > rainbowVariableMaxNameBytes {
 			continue
-		}
-		marked := binding || rainbowVariableScope(scope)
-		plain := false
-		if scopeMatches(scope, "meta") {
-			for at := token.Scopes; at != nil; at = at.Parent() {
-				if matchesAnyScope(at.Scope(), rules.PlainContexts) {
-					plain = true
-					break
-				}
-			}
 		}
 		identifier := word
 		for _, prefix := range rules.IdentifierPrefixes {
@@ -101,31 +77,38 @@ func (v *variableCandidates) appendLine(line []byte, tokens []textmate.Token, li
 				break
 			}
 		}
-		if !(marked || plain) || !rainbowVariableName(identifier) {
+		if !rainbowVariableName(identifier) {
 			continue
+		}
+		// Skip PascalCase type qualifiers before a member accessor (e.g. ReflectUtil.getFieldValue).
+		if len(rules.QualifierScopes) > 0 && nextNonSpaceClass(line, tokens, i+1) == lexAccessor {
+			if first, _ := utf8.DecodeRune(identifier); unicode.IsUpper(first) {
+				continue
+			}
 		}
 		if len(v.ranges) == v.limit {
 			complete = false
 			continue
 		}
-		role := uint8(0)
-		if binding || matchesAnyScope(scope, rules.DeclarationScopes) {
-			role |= candidateDeclaration
-		}
-		if !marked {
-			role |= candidateNeedsDeclaration
-		}
-		if matchesAnyScope(scope, rules.QualifierScopes) {
-			first, _ := utf8.DecodeRune(word)
-			if unicode.IsUpper(first) {
-				role |= candidateQualifier
-			}
-		}
-		start := uint32(lineStart + token.Start + len(raw) - len(bytes.TrimLeftFunc(raw, unicode.IsSpace)))
+		start := uint32(lineStart + startCol + len(raw) - len(bytes.TrimLeftFunc(raw, unicode.IsSpace)))
 		v.ranges = append(v.ranges, Variable{Start: start, End: start + uint32(len(word)), Name: string(word)})
-		v.roles = append(v.roles, role)
+		v.roles = append(v.roles, 0)
 	}
 	return complete
+}
+
+func nextNonSpaceClass(line []byte, tokens []lexToken, from int) uint8 {
+	for j := from; j < len(tokens); j++ {
+		end := len(line)
+		if j+1 < len(tokens) {
+			end = int(tokens[j+1].Start)
+		}
+		startCol := int(tokens[j].Start)
+		if startCol >= 0 && startCol < end && end <= len(line) && len(bytes.TrimSpace(line[startCol:end])) > 0 {
+			return tokens[j].Class
+		}
+	}
+	return lexCode
 }
 
 func rainbowVariableScope(scope string) bool {

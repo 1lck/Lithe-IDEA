@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate"
 )
 
 func testSyntax(t testing.TB, id string) *Syntax {
@@ -34,9 +33,9 @@ func readSample(t testing.TB, name string) string {
 // reference tokenizes every line of text in order from the first, the tokens a highlighter
 // must show once its checkpoints have converged.
 func reference(s *Syntax, text rope.Rope) [][]uint32 {
-	tz := lineTokenizer{tz: s.grammar.NewTokenizer(), names: s.names}
+	tz := lineTokenizer{src: s.newSource()}
 	out := make([][]uint32, text.LineCount())
-	var state *textmate.StateStack
+	var state lexState
 	for line := range out {
 		tz.out = tz.out[:0]
 		state = tz.tokenize(text, line, state)

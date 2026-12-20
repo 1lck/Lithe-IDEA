@@ -176,7 +176,7 @@ func TestCheckpointsEdit(t *testing.T) {
 	var c checkpoints
 	c.reset()
 	for _, line := range []int{32, 64, 96} {
-		c.insert(len(c.lines)-1, line, nil, false)
+		c.insert(len(c.lines)-1, line, lexState{}, false)
 	}
 	c.clean(0)
 	if !slices.Equal(c.lines, []int32{0, 32, 64, 96}) || c.firstDirty != 4 {
@@ -198,7 +198,7 @@ func TestCheckpointsEdit(t *testing.T) {
 		t.Fatalf("after edit: lines %v, dirty %v, first dirty %d", c.lines, c.dirty, c.firstDirty)
 	}
 	// Splitting the dirty segment keeps the first dirty one in order.
-	c.insert(1, 50, nil, true)
+	c.insert(1, 50, lexState{}, true)
 	c.clean(1)
 	if !slices.Equal(c.lines, []int32{0, 32, 50, 86}) || c.firstDirty != 2 {
 		t.Fatalf("after split: lines %v, first dirty %d", c.lines, c.firstDirty)

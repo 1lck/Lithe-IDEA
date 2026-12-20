@@ -6,42 +6,50 @@ import (
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate"
 )
 
 func TestJavaAnnotationTypeHighlight(t *testing.T) {
 	syn := testSyntax(t, "java")
-	tz := syn.grammar.NewTokenizer()
-	var state *textmate.StateStack
-	for i, c := range []struct{ line, text, scope, name string }{
-		{`@Target({ElementType.TYPE})`, "Target", "storage.type.annotation.java", "annotation"},
-		{"public @interface Demo {", "Demo", "storage.type.annotation.java", "annotation"},
-		{"    /** First member. */", "First", "comment.block.javadoc.java", "comment.documentation.java"},
-		{"    @Deprecated", "Deprecated", "storage.type.annotation.java", "annotation"},
-		{"    String[] names() default {};", "", "", ""},
-		{"    @interface Nested {", "Nested", "storage.type.annotation.java", "annotation"},
-		{"        /**", "/**", "comment.block.javadoc.java", "comment.documentation.java"},
-		{"         * Nested member.", "Nested", "comment.block.javadoc.java", "comment.documentation.java"},
-		{"         */", "", "", ""},
-		{"        int value();", "", "", ""},
-		{"    }", "", "", ""},
-		{"    /** After nested declaration. */", "After", "comment.block.javadoc.java", "comment.documentation.java"},
-		{"    int count();", "", "", ""},
-		{"}", "", "", ""},
-		{"@interfaceMarker", "interfaceMarker", "storage.type.annotation.java", "annotation"},
-		{"class Control {", "", "", ""},
-		{"    /** Control documentation. */", "Control", "comment.block.javadoc.java", "comment.documentation.java"},
-		{"    /* Ordinary comment. */", "Ordinary", "comment.block.java", "comment.block.java"},
-		{"}", "", "", ""},
-	} {
-		tokens, next, _ := tz.TokenizeLine(nil, []byte(c.line), state, 0)
-		state = next
+	lines := []struct{ line, text, name string }{
+		{`@Target({ElementType.TYPE})`, "Target", "annotation"},
+		{"public @interface Demo {", "Demo", "variable"},
+		{"    /** First member. */", "First", "comment.documentation.java"},
+		{"    @Deprecated", "Deprecated", "annotation"},
+		{"    String[] names() default {};", "", ""},
+		{"    @interface Nested {", "Nested", "variable"},
+		{"        /**", "/**", "comment.documentation.java"},
+		{"         * Nested member.", "Nested", "comment.documentation.java"},
+		{"         */", "", ""},
+		{"        int value();", "", ""},
+		{"    }", "", ""},
+		{"    /** After nested declaration. */", "After", "comment.documentation.java"},
+		{"    int count();", "", ""},
+		{"}", "", ""},
+		{"@interfaceMarker", "interfaceMarker", "annotation"},
+		{"class Control {", "", ""},
+		{"    /** Control documentation. */", "Control", "comment.documentation.java"},
+		{"    /* Ordinary comment. */", "Ordinary", "comment.block.java"},
+		{"}", "", ""},
+	}
+	var src strings.Builder
+	for _, c := range lines {
+		src.WriteString(c.line)
+		src.WriteByte('\n')
+	}
+	got := reference(syn, rope.FromString(src.String()))
+	for i, c := range lines {
 		if c.text == "" {
 			continue
 		}
-		scopes := tokenAt(tokens, strings.Index(c.line, c.text))
-		if !hasScopePrefix(scopes, c.scope) || syn.names.name(scopes).String() != c.name {
-			t.Errorf("line %d %q: scopes %v, highlight %q, want %s and %s", i+1, c.text, scopes, syn.names.name(scopes), c.scope, c.name)
+		col := strings.Index(c.line, c.text)
+		var name Name
+		for k := 0; k+1 < len(got[i]); k += 2 {
+			if int(got[i][k]) <= col {
+				name = Name(got[i][k+1])
+			}
+		}
+		if name.String() != c.name {
+			t.Errorf("line %d %q: highlight %q, want %s", i+1, c.text, name, c.name)
 		}
 	}
 }

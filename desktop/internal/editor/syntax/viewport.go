@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate"
 )
 
 // viewportState keeps only states and candidates reached by explicit display requests.
@@ -18,7 +17,7 @@ type viewportState struct {
 
 type viewportCheckpoint struct {
 	line  int
-	state *textmate.StateStack
+	state lexState
 }
 
 type viewportCandidates struct {
@@ -43,7 +42,7 @@ func (v *viewportState) edit(text rope.Rope, first int) {
 	v.parts = v.parts[:at]
 }
 
-func (v *viewportState) remember(line int, state *textmate.StateStack, capacity int) {
+func (v *viewportState) remember(line int, state lexState, capacity int) {
 	at, found := slices.BinarySearchFunc(v.states, line, func(p viewportCheckpoint, line int) int { return p.line - line })
 	if found {
 		v.states[at].state = state
@@ -58,12 +57,12 @@ func (v *viewportState) remember(line int, state *textmate.StateStack, capacity 
 	v.states = slices.Insert(v.states, at, viewportCheckpoint{line, state})
 }
 
-func (h *Highlighter) viewportStartState(text rope.Rope, line int) *textmate.StateStack {
+func (h *Highlighter) viewportStartState(text rope.Rope, line int) lexState {
 	if line == 0 {
-		return nil
+		return lexState{}
 	}
 	from := 0
-	var state *textmate.StateStack
+	var state lexState
 	at, found := slices.BinarySearchFunc(h.viewport.states, line, func(p viewportCheckpoint, line int) int { return p.line - line })
 	if found {
 		return h.viewport.states[at].state
@@ -77,6 +76,9 @@ func (h *Highlighter) viewportStartState(text rope.Rope, line int) *textmate.Sta
 		// As with the previous first-paint guess, enclosing indentation gives a bounded
 		// approximation; no later document-wide correction is scheduled.
 		return h.guessState(text, line)
+	}
+	if skipped, ok := h.ui.skip(state, line-from); ok {
+		return skipped
 	}
 	for before := from; before < line; before++ {
 		if h.ui.ctx.Err() != nil {
@@ -271,6 +273,7 @@ func (h *Highlighter) stepViewport() bool {
 		part.start = variables.state
 		part.base = text.LineStart(first)
 		w := &h.ui
+		w.collect = collect
 		w.out = w.out[:0]
 		for line := first; line < last; line++ {
 			if ctx.Err() != nil {
@@ -285,9 +288,9 @@ func (h *Highlighter) stepViewport() bool {
 					part.reason, stopped = w.reason, line
 				} else {
 					var complete bool
-					part.brackets, complete = appendRainbowBrackets(part.brackets, w.line, w.tokens, text.LineStart(line), rainbowBracketMaxCount)
+					part.brackets, complete = appendRainbowBrackets(part.brackets, w.line, w.lex, text.LineStart(line), rainbowBracketMaxCount)
 					part.bracketsOmitted = part.bracketsOmitted || !complete
-					if !variables.appendLine(w.line, w.tokens, text.LineStart(line)) {
+					if !variables.appendLine(w.line, w.lex, text.LineStart(line)) {
 						part.variablesOmitted = true
 					}
 				}
