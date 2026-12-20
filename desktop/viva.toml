@@ -615,6 +615,9 @@ extensions = ["zsh"]
 min_system = "13.0"
 category = "public.app-category.developer-tools"
 copyright = "Copyright 2026 Lithe contributors"
+# Native plugin views dlopen plugin-owned dylibs, which hardened runtime library validation
+# rejects unless this entitlement disables it. Used for ad-hoc and Developer ID signing alike.
+entitlements = "entitlements.macos.plist"
 
 [windows]
 publisher = "Lithe contributors"
