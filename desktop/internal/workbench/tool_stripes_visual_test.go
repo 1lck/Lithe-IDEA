@@ -8,8 +8,8 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
 
-// TestVisualToolStripes captures the workbench with both tool window bars shown and hidden
-// by the General settings switch, in every theme and language pair.
+// TestVisualToolStripes captures the workbench with both tool window bars shown and hidden,
+// in every theme and language pair.
 func TestVisualToolStripes(t *testing.T) {
 	for _, look := range ellipsisLooks {
 		t.Run(look.theme+"-"+look.language, func(t *testing.T) {

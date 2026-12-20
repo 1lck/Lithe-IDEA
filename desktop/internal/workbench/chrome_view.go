@@ -279,7 +279,7 @@ func (a *App) openGear() {
 // moves it to the end of a stripe zone when the item may also sit on the stripes: the
 // keyboard and pointer alternative to dragging it there, as the stripe buttons have.
 func (a *App) titleButtonMenu(i int, box ui.Box) {
-	if !a.chrome.catalog[i].stripes {
+	if !a.chrome.catalog[i].stripes || !a.toolStripesShown() {
 		return
 	}
 	ui.ContextMenu(box, func(menu *ui.MenuItems) {

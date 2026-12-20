@@ -143,7 +143,7 @@ func (a *App) toolAccept(source, _ gfx.ID) bool {
 		}
 	}
 	d.x, d.y, d.viewport = point.X, point.Y, a.viewport()
-	if a.chrome.allowed(d.item, zoneLeftTop) {
+	if a.dragAllowed(d.item, zoneLeftTop) {
 		d.phase, d.snappedStripe = dragPhaseAt(d.phase, d.snappedStripe, point, dragStripeRects(gfx.Rect{
 			Width: d.viewport.Width, Height: d.viewport.Height,
 		}))
@@ -180,10 +180,19 @@ func (a *App) endDrags() {
 	}
 }
 
+// dragAllowed reports whether catalog item index may be dragged to zone z right now.
+// Hidden tool stripes reject drops so buttons cannot disappear into an invisible bar.
+func (a *App) dragAllowed(index int, z zone) bool {
+	if z.surface() == surfaceStripes && !a.toolStripesShown() {
+		return false
+	}
+	return a.chrome.allowed(index, z)
+}
+
 // draggingToolButton reports that a button that may sit on the tool stripes is being dragged,
 // which is when the stripes show every zone as a place to drop it (see stripe).
 func (a *App) draggingToolButton() bool {
-	return a.dnd.tool.Dragging() && a.drag.active && a.chrome.allowed(a.drag.item, zoneLeftTop)
+	return a.dnd.tool.Dragging() && a.drag.active && a.dragAllowed(a.drag.item, zoneLeftTop)
 }
 
 // dragLocate finds where dropping item at point would put it. Tool buttons use their
@@ -197,7 +206,7 @@ func (a *App) dragLocate(item int, source zone, point gfx.Point, viewport gfx.Si
 		return target, false
 	}
 	surface := source.surface()
-	if a.chrome.catalog[item].stripes {
+	if a.chrome.catalog[item].stripes && a.toolStripesShown() {
 		surface = surfaceStripes
 		if point.Y < titleBarHeight {
 			surface = surfaceTitle
@@ -215,6 +224,9 @@ func (a *App) dragLocate(item int, source zone, point gfx.Point, viewport gfx.Si
 		}
 		target.zone = zoneStatus
 	default:
+		if !a.toolStripesShown() {
+			return target, false
+		}
 		if phase == dragSnapped {
 			zones := stripeZones(snapped)
 			stripes := dragStripeRects(gfx.Rect{Width: viewport.Width, Height: viewport.Height})
@@ -309,7 +321,7 @@ func (a *App) paintDrag(canvas *gfx.Canvas) {
 	canvas.PushLayer(dragLayer)
 	defer canvas.PopLayer()
 	for z := range a.chrome.zoneRects {
-		if !a.chrome.allowed(d.item, zone(z)) {
+		if !a.dragAllowed(d.item, zone(z)) {
 			continue
 		}
 		tint := float32(dragZoneTint)
@@ -328,7 +340,7 @@ func (a *App) paintDrag(canvas *gfx.Canvas) {
 	}
 
 	overTitle := a.chrome.catalog[d.item].stripes && d.y < titleBarHeight
-	if a.chrome.allowed(d.item, zoneLeftTop) && !overTitle {
+	if a.dragAllowed(d.item, zoneLeftTop) && !overTitle {
 		if d.phase == dragDetached {
 			a.paintDetachedToolGhost(canvas, d)
 		} else {
