@@ -34,8 +34,29 @@
       }
     },
     {
-      "id": "desktop.theme.preview",
-      "description": "Desktop appearance settings and CLI — preview",
+      "id": "desktop.theme.pageTitle",
+      "description": "Desktop appearance settings — Theme page title",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.cardsHelp",
+      "description": "Desktop appearance settings — theme cards preview hint",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.highContrastHelp",
+      "description": "Desktop appearance settings — high contrast help",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.currentTheme",
+      "description": "Desktop appearance settings — current theme card title",
       "platforms": [
         "desktop"
       ]
@@ -183,20 +204,6 @@
       ]
     },
     {
-      "id": "desktop.theme.savePreview",
-      "description": "Appearance settings — Save theme",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.theme.discardPreview",
-      "description": "Appearance settings — Discard preview",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.theme.builtinLight",
       "description": "Appearance settings — Lithe Light",
       "platforms": [
@@ -303,6 +310,20 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.theme.almaLight",
+      "description": "Built-in theme name — Alma Dawn",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.theme.mottyDark",
+      "description": "Built-in theme name — Motty Dark",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -311,9 +332,12 @@
       "desktop.theme.dark": "Dark theme",
       "desktop.theme.highContrast": "High contrast",
       "desktop.theme.named": "{name} ({id})",
-      "desktop.theme.preview": "Previewing changes",
+      "desktop.theme.pageTitle": "Theme",
+      "desktop.theme.cardsHelp": "Hover a theme to preview it, click to apply.",
+      "desktop.theme.highContrastHelp": "Use the high-contrast color variants for the light and dark themes.",
+      "desktop.theme.currentTheme": "Current theme",
       "desktop.theme.effective": "Active theme · {name}",
-      "desktop.theme.help": "Lithe loads JSON files from {folder}. Saving a file refreshes open windows. The selected theme and the override in theme.overrides.json apply after you save. Use “default” in a theme scope to bypass a global override. Low contrast produces a warning.",
+      "desktop.theme.help": "Lithe loads JSON files from {folder}. Saving a file refreshes open windows. Hover a theme card to preview it and click to apply it. Color edits are written to theme.overrides.json. Use “default” in a theme scope to bypass a global override. Low contrast produces a warning.",
       "desktop.theme.readFailure": "Couldn’t refresh the themes. Check the files and their permissions.",
       "desktop.theme.saveFailure": "Couldn’t apply the theme change ({code}). Check the source and reload before retrying.",
       "desktop.theme.cliFailure": "The theme command failed ({code}).",
@@ -330,8 +354,6 @@
       "desktop.theme.sourceNative": "System terminal",
       "desktop.theme.sourceEditor": "Editor preference",
       "desktop.theme.sourceDefault": "Built-in default",
-      "desktop.theme.savePreview": "Save theme",
-      "desktop.theme.discardPreview": "Discard preview",
       "desktop.theme.builtinLight": "Lithe Light",
       "desktop.theme.builtinDark": "Lithe Dark",
       "desktop.theme.contrastLight": "High Contrast Light",
@@ -344,16 +366,21 @@
       "desktop.theme.invalidHex": "Enter a hex color such as #2185CF or #2185CF80.",
       "desktop.theme.editRole": "Edit {id}",
       "desktop.theme.mist": "Mist",
-      "desktop.theme.midnight": "Midnight"
+      "desktop.theme.midnight": "Midnight",
+      "desktop.theme.almaLight": "Alma Dawn",
+      "desktop.theme.mottyDark": "Motty Dark"
     },
     "zh-CN": {
       "desktop.theme.light": "浅色主题",
       "desktop.theme.dark": "深色主题",
       "desktop.theme.highContrast": "高对比度",
       "desktop.theme.named": "{name}（{id}）",
-      "desktop.theme.preview": "正在预览更改",
+      "desktop.theme.pageTitle": "主题",
+      "desktop.theme.cardsHelp": "将指针移到主题上即可预览，点击即可应用。",
+      "desktop.theme.highContrastHelp": "为浅色和深色主题使用高对比度配色。",
+      "desktop.theme.currentTheme": "当前主题",
       "desktop.theme.effective": "当前主题 · {name}",
-      "desktop.theme.help": "Lithe 从 {folder} 读取 JSON 文件。保存文件后，已打开的窗口会自动刷新。选择主题后可预览，保存后生效。颜色修改写入 theme.overrides.json。在主题作用域填写“default”可忽略全局覆盖。对比度不足时会显示警告。",
+      "desktop.theme.help": "Lithe 从 {folder} 读取 JSON 文件。保存文件后，已打开的窗口会自动刷新。将指针移到主题卡片上即可预览，点击即可应用。颜色修改写入 theme.overrides.json。在主题作用域填写“default”可忽略全局覆盖。对比度不足时会显示警告。",
       "desktop.theme.readFailure": "主题刷新失败，请检查文件和读取权限。",
       "desktop.theme.saveFailure": "主题修改未生效（{code}）。请检查来源并重新加载后再试。",
       "desktop.theme.cliFailure": "主题命令执行失败（{code}）。",
@@ -370,8 +397,6 @@
       "desktop.theme.sourceNative": "系统终端",
       "desktop.theme.sourceEditor": "编辑器偏好",
       "desktop.theme.sourceDefault": "内置默认值",
-      "desktop.theme.savePreview": "保存主题",
-      "desktop.theme.discardPreview": "取消预览",
       "desktop.theme.builtinLight": "Lithe 浅色",
       "desktop.theme.builtinDark": "Lithe 深色",
       "desktop.theme.contrastLight": "高对比度浅色",
@@ -384,7 +409,9 @@
       "desktop.theme.invalidHex": "请输入十六进制颜色，例如 #2185CF 或 #2185CF80。",
       "desktop.theme.editRole": "编辑 {id}",
       "desktop.theme.mist": "薄雾",
-      "desktop.theme.midnight": "午夜"
+      "desktop.theme.midnight": "午夜",
+      "desktop.theme.almaLight": "Alma 晨光",
+      "desktop.theme.mottyDark": "Motty 夜岚"
     }
   }
 }

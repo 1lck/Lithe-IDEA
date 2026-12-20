@@ -384,6 +384,8 @@ func (w *window) content() {
 		switch {
 		case w.sess.page == pageGeneral:
 			w.generalPage()
+		case w.sess.page == pageTheme:
+			w.themePage()
 		case w.sess.page == pageEditor:
 			w.editorPage()
 		case w.sess.page == pageFileTypeMappings:
@@ -607,37 +609,15 @@ func (w *window) radio(value *string, option, label string, disabled bool) bool 
 	return !disabled && choice.Changed()
 }
 
-// generalPage is the general page: the cards that edit the look, the language and how
-// projects open and save. The version is on the About page.
+// generalPage is the general page: the cards that edit the language, CLI and how projects
+// open and save. The look is on the Theme page and the version on the About page.
 func (w *window) generalPage() {
 	p := &w.pal
 	settings := &w.text.Settings
-	w.themePick = w.sess.values.Theme
 	w.languagePick = languageCode(languageIndex(w.sess.values.Language))
 	w.pageScroll(pageGeneral, func() {
 		w.cliCard()
 		w.associationsCard()
-		w.card(settings.Appearance, settings.AppearanceHelp, func() {
-			choice := func() {
-				ui.Choice(&w.themePick, themeValues[:], w.themeLabel).Width(420).Shrink(1).MinWidth(0)
-			}
-			narrow := w.extent-2*contentPad-2*cardPad < 460
-			if narrow {
-				ui.Column().FillWidth().Gap(8).Children(func() {
-					ui.Text(settings.AppearanceMode).FontSize(12).Color(p.text)
-					choice()
-				})
-			} else {
-				ui.Row().FillWidth().Height(28).Gap(12).Items(ui.Center).Children(func() {
-					ui.Row().WidthPercent(34).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
-						ui.Text(settings.AppearanceMode).FontSize(12).Color(p.text).Ellipsis()
-					})
-					choice()
-				})
-			}
-			w.themeRows(narrow)
-			w.workbenchBackgroundRows(narrow)
-		})
 		w.card(settings.Language, "", func() {
 			ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(12).Children(func() {
 				ui.Row().WidthPercent(34).Shrink(1).MinWidth(0).Items(ui.Center).Gap(6).Children(func() {
@@ -702,9 +682,6 @@ func (w *window) generalPage() {
 		}
 	})
 	// A control wrote into a copy of the value: only what changed is told to the owner.
-	if w.themePick != w.sess.values.Theme {
-		w.setTheme(w.themePick, false)
-	}
 	if w.languagePick != languageCode(languageIndex(w.sess.values.Language)) {
 		w.setLanguage(w.languagePick, false)
 	}

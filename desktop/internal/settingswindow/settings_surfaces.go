@@ -293,6 +293,11 @@ func (w *window) selectSettingsPage(page pageID, key string) {
 	if w.dynamicPage == key && w.sess.page == page {
 		return
 	}
+	if w.sess.page == pageTheme && (page != pageTheme || key != "") {
+		w.themeEditor.hover = ""
+		w.themeEditor.cardTargets = nil
+		w.cancelThemePreview()
+	}
 	if w.pluginSettings.acting {
 		w.pluginSettings.stop()
 	}

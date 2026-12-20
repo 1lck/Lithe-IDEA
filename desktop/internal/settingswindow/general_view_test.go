@@ -57,7 +57,10 @@ func TestGeneralAppearanceAppliesBeforeCloseAndRestore(t *testing.T) {
 		SetTheme:    func(value string) { themes = append(themes, value) },
 		SetLanguage: func(value string) { languages = append(languages, value) },
 	}), Values{Language: "en"})
+	w.sess.page = pageTheme
 	d := openWindow(t, w)
+	d.click(w.text.Settings.General)
+	d.pump()
 	d.click("Dark")
 	if !slices.Equal(themes, []string{themeDark}) || len(languages) != 0 {
 		t.Fatalf("appearance selection: themes=%v languages=%v", themes, languages)
@@ -144,7 +147,11 @@ func TestGeneralLanguageChangeRepaintsOpenWindow(t *testing.T) {
 // it opens no second card that stays after the pointer leaves.
 func TestGeneralInfoShowsHelpOnlyInItsTip(t *testing.T) {
 	w := newWindow(NewController(Options{Language: func() i18n.Language { return i18n.English }}), Values{})
+	w.sess.page = pageTheme
 	d := openWindow(t, w)
+	// The Appearance card moved to the General page, which opens on it.
+	d.click(w.text.Settings.General)
+	d.pump()
 	help := w.text.Settings.AppearanceHelp
 	trigger := d.hintHit(help)
 	if trigger.Label != i18n.Shared(i18n.English, "native.moreInformation") {

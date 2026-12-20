@@ -44,10 +44,11 @@ type ThemeInput struct {
 }
 
 type ThemeChoice struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Dark         bool   `json:"dark"`
-	HighContrast bool   `json:"highContrast"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Dark         bool              `json:"dark"`
+	HighContrast bool              `json:"highContrast"`
+	Preview      map[string]string `json:"preview,omitempty"`
 }
 
 type ThemeDiagnostic struct {

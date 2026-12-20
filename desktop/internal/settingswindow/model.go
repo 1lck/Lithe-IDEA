@@ -19,9 +19,10 @@ import (
 type pageID uint8
 
 const (
-	// pageAppearance is the group "Appearance & Behavior"; the six pages after it belong to it.
+	// pageAppearance is the group "Appearance & Behavior"; the seven pages after it belong to it.
 	pageAppearance pageID = iota
 	pageGeneral
+	pageTheme
 	pageNetwork
 	pageEditor
 	pageFileTypeMappings
@@ -74,6 +75,7 @@ const (
 var parents = [pageCount]pageID{
 	pageAppearance:         noPage,
 	pageGeneral:            pageAppearance,
+	pageTheme:              pageAppearance,
 	pageNetwork:            pageAppearance,
 	pageEditor:             pageAppearance,
 	pageFileTypeMappings:   pageAppearance,
@@ -139,6 +141,8 @@ func titleOf(messages *i18n.SettingsMessages, id pageID) string {
 		return messages.AppearanceBehavior
 	case pageGeneral:
 		return messages.General
+	case pageTheme:
+		return messages.Theme
 	case pageNetwork:
 		return messages.Network
 	case pageEditor:
@@ -363,6 +367,10 @@ func pageKeywords(language i18n.Language, id pageID) string {
 		return i18n.Shared(language, "desktop.cli.title") + " " +
 			i18n.Shared(language, "desktop.settings.treeNameLimit") + " " +
 			i18n.Shared(language, "desktop.settings.treeNameDuration")
+	case pageTheme:
+		return i18n.Shared(language, "desktop.theme.light") + " " +
+			i18n.Shared(language, "desktop.theme.dark") + " " +
+			i18n.Shared(language, "settings.mac.appearance")
 	case pageEditor:
 		return i18n.Shared(language, "desktop.editorPrefs.autoCompletion") + " " +
 			i18n.Shared(language, "desktop.editorPrefs.rainbowBrackets") + " " +

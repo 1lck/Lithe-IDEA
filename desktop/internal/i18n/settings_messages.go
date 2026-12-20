@@ -9,6 +9,7 @@ func settingsMessages(language Language) SettingsMessages {
 		Categories:         Shared(language, "desktop.settings.categories"),
 		AppearanceBehavior: Shared(language, "settings.groups.appearance"),
 		General:            Shared(language, "settings.tabs.general"),
+		Theme:              Shared(language, "desktop.theme.pageTitle"),
 		Network:            Shared(language, "settings.network.title"),
 		Editor:             Shared(language, "settings.editor.section"),
 		FileTypeMappings:   Shared(language, "desktop.fileTypeMappings.pageTitle"),

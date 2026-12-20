@@ -22,6 +22,10 @@ type themeEditor struct {
 	busy                      bool
 	outcome                   atomic.Uint32
 	names                     map[string]string
+	hover                     string
+	applied                   string
+	appliedRevision           uint64
+	cardTargets               map[gfx.ID]string
 	currentMode, otherProblem string
 	modeLoaded                bool
 	language                  i18n.Language
@@ -53,10 +57,14 @@ func (w *window) takeThemePublication(p *appearance.Publication) {
 		e.baseline = nil
 	case themeRejected:
 		e.busy = false
+		e.applied = ""
 		e.surface.baseline, e.syntax.baseline = nil, nil
 	}
 	if p == nil || e.current == p && e.language == w.marketLanguage() {
 		return
+	}
+	if e.applied != "" && e.appliedRevision != p.Revision {
+		e.applied = ""
 	}
 	e.current = p
 	e.language = w.marketLanguage()
@@ -105,13 +113,35 @@ func (w *window) sendThemeEdit(command core.ThemeCommand, base *appearance.Publi
 
 func (w *window) previewTheme(cmd core.ThemeCommand) {
 	e := &w.themeEditor
-	if e.busy || e.preview != nil {
+	if e.busy || w.ctrl.opts.EditTheme == nil {
 		return
 	}
 	cmd.Operation = "preview"
+	if e.preview != nil && e.preview.Slot == cmd.Slot && e.preview.ID == cmd.ID && e.preview.HighContrast == nil && cmd.HighContrast == nil {
+		return
+	}
 	e.preview = &cmd
 	e.baseline = e.current
 	w.sendThemeEdit(cmd, e.baseline)
+}
+
+func (w *window) applyThemeCommand(cmd core.ThemeCommand) {
+	e := &w.themeEditor
+	if e.busy || w.ctrl.opts.EditTheme == nil {
+		return
+	}
+	cmd.Operation = "set"
+	base := e.current
+	if e.preview != nil && e.baseline != nil {
+		base = e.baseline
+	}
+	if cmd.Slot != "" && cmd.ID != "" {
+		e.applied = cmd.Slot + ":" + cmd.ID
+		e.appliedRevision = e.current.Revision
+	} else {
+		e.applied = ""
+	}
+	w.sendThemeEdit(cmd, base)
 }
 
 func (w *window) cancelThemePreview() {
@@ -123,84 +153,48 @@ func (w *window) cancelThemePreview() {
 	e.baseline = nil
 }
 
-func (w *window) themeRows(narrow bool) {
+// reconcileThemePreview previews the theme card under the pointer, or cancels the
+// preview when the pointer is over the selected theme or no card at all.
+func (w *window) reconcileThemePreview() {
 	e := &w.themeEditor
 	if e.current == nil || w.ctrl.opts.EditTheme == nil {
 		return
 	}
-	lang := w.marketLanguage()
-	cat := &e.current.Catalog
-	disabled := e.busy || e.preview != nil
-	ui.Part("theme-contrast")
-	contrast := cat.Config.HighContrast
-	if ui.Switch(&contrast, i18n.Shared(lang, "desktop.theme.highContrast")).Disabled(disabled).Changed() {
-		w.previewTheme(core.ThemeCommand{HighContrast: &contrast})
-	}
-	selector := func(id, title string, slot *core.ThemeSlot) {
-		ui.Part("pick-" + id)
-		picked := slot.Requested
-		if !slot.Valid {
-			picked = slot.ID
+	target := e.hover
+	if target == "" {
+		if e.preview != nil {
+			w.cancelThemePreview()
 		}
-		label := func(key string) string {
-			if value, ok := e.names[key]; ok {
-				return value
-			}
-			return key
+		return
+	}
+	slotName, id, ok := strings.Cut(target, ":")
+	if !ok || slotName != "light" && slotName != "dark" {
+		if e.preview != nil {
+			w.cancelThemePreview()
 		}
-		control := func() {
-			if ui.Select(&picked, slot.Selectable, label).FillWidth().Label(title).Disabled(disabled).Changed() {
-				w.previewTheme(core.ThemeCommand{Slot: id, ID: picked})
-			}
+		return
+	}
+	slot := &e.current.Catalog.Light
+	if slotName == "dark" {
+		slot = &e.current.Catalog.Dark
+	}
+	selected := slot.Requested
+	if !slot.Valid || selected == "" {
+		selected = slot.ID
+	}
+	if selected == id || target == e.applied {
+		if e.preview != nil {
+			w.cancelThemePreview()
 		}
-		if narrow {
-			ui.Column().FillWidth().Gap(4).Children(func() {
-				ui.Text(title).FontSize(12).Color(w.pal.text)
-				control()
-			})
-		} else {
-			w.settingsRow(title, "", control)
-		}
+		return
 	}
-	selector("light", i18n.Shared(lang, "desktop.theme.light"), &cat.Light)
-	selector("dark", i18n.Shared(lang, "desktop.theme.dark"), &cat.Dark)
-	if e.preview != nil {
-		ui.Part("theme-preview")
-		ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
-			ui.Text(i18n.Shared(lang, "desktop.theme.preview")).FontSize(12).Ellipsis().Grow(1).Shrink(1).Color(w.pal.muted)
-			if ui.Button(i18n.Shared(lang, "desktop.theme.discardPreview")).Outline().Disabled(e.busy).Clicked() {
-				w.cancelThemePreview()
-			}
-			if ui.Button(i18n.Shared(lang, "desktop.theme.savePreview")).Disabled(e.busy).Clicked() {
-				cmd := *e.preview
-				cmd.Operation = "set"
-				w.sendThemeEdit(cmd, e.baseline)
-			}
-		})
+	if e.busy {
+		return
 	}
-	if e.current.Failure != nil {
-		ui.Text(i18n.Shared(lang, "desktop.theme.readFailure")).FontSize(12).Color(w.pal.danger)
+	if e.preview != nil && e.preview.Slot == slotName && e.preview.ID == id {
+		return
 	}
-	if snapshot := e.current.Look(w.dark); snapshot != nil {
-		ui.Part("active-theme")
-		ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
-			ui.Text(i18n.SharedFormat(lang, "desktop.theme.effective", map[string]string{"name": themeTitle(lang, snapshot.Slot.ID, snapshot.Slot.Name)})).FontSize(12).Color(w.pal.text).Ellipsis().Shrink(1)
-			w.infoButton(i18n.SharedFormat(lang, "desktop.theme.help", map[string]string{"folder": e.current.Directory}))
-		})
-		w.themeRole(&e.surface, cat.ColorIDs, snapshot)
-	}
-	if id := e.otherProblem; id != "" {
-		ui.Paragraph(themeDiagnostic(lang, id, cat.Errors[id]), 3).FillWidth().FontSize(12).Color(w.pal.warning)
-	}
-	for _, slot := range []*core.ThemeSlot{&cat.Light, &cat.Dark} {
-		for _, d := range slot.Diagnostics {
-			if d.Code == "default_contrast" {
-				continue
-			}
-			ui.Paragraph(themeDiagnostic(lang, slot.Requested, d), 3).FillWidth().FontSize(12).Color(w.pal.warning)
-			break
-		}
-	}
+	w.previewTheme(core.ThemeCommand{Slot: slotName, ID: id})
 }
 
 func (w *window) syntaxThemeCard() {
@@ -307,6 +301,10 @@ func themeTitle(lang i18n.Language, id, name string) string {
 		return i18n.Shared(lang, "desktop.theme.contrastLight")
 	case "contrast-dark":
 		return i18n.Shared(lang, "desktop.theme.contrastDark")
+	case "alma-light":
+		return i18n.Shared(lang, "desktop.theme.almaLight")
+	case "motty-dark":
+		return i18n.Shared(lang, "desktop.theme.mottyDark")
 	default:
 		return name
 	}
