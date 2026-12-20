@@ -110,6 +110,13 @@ type gitObservation struct {
 	refsTooLarge bool
 	// refsPending deduplicates background stat checks when a late-created refs directory appears.
 	refsPending bool
+	// infoStat is the FileInfo observed when the shared info directory watch was opened, so a
+	// directory replacement can be distinguished from an in-place change.
+	infoStat os.FileInfo
+	// infoPending and infoRecheck deduplicate background stat checks when the shared info
+	// directory is created, removed, or replaced.
+	infoPending bool
+	infoRecheck bool
 	// openWatch overrides native directory/tree watch creation in deterministic package tests.
 	openWatch func(dir string, tree bool, wake func()) (documentDirectoryWatch, error)
 }
@@ -132,10 +139,19 @@ func gitCommonDirectory(metadata *core.GitMetadataContext) string {
 	return metadata.GitDirectory
 }
 
+func isGitInfoDir(metadata *core.GitMetadataContext, target gitWatchTarget) bool {
+	if target.tree {
+		return false
+	}
+	common := gitCommonDirectory(metadata)
+	return common != "" && target.dir == filepath.Join(common, "info")
+}
+
 // localGitWatchTargets returns the metadata directories to observe for a local repository.
 // Watching the shared refs directory as a tree covers both local branches (refs/heads/...)
 // and remote-tracking refs (refs/remotes/<remote>/...) without watching objects, logs, or
-// other worktrees.
+// other worktrees; watching the shared info directory covers direct edits to info/exclude even
+// when a linked worktree's main checkout lies outside the open workspace.
 func localGitWatchTargets(watch core.GitWatchContext) []gitWatchTarget {
 	targets := []gitWatchTarget{{dir: watch.GitDirectory}}
 	common := watch.GitCommonDirectory
@@ -149,6 +165,10 @@ func localGitWatchTargets(watch core.GitWatchContext) []gitWatchTarget {
 		refs := filepath.Join(common, "refs")
 		if info, err := os.Stat(refs); err == nil && info.IsDir() {
 			targets = append(targets, gitWatchTarget{dir: refs, tree: true})
+		}
+		infoDir := filepath.Join(common, "info")
+		if info, err := os.Stat(infoDir); err == nil && info.IsDir() {
+			targets = append(targets, gitWatchTarget{dir: infoDir})
 		}
 	}
 	return targets
@@ -258,13 +278,20 @@ func (a *App) startGitWatch(p *project, target gitWatchTarget) {
 	slot := &documentWatch{}
 	o.watches[target.dir] = slot
 	a.tasks.running.Add(1)
+	isInfo := isGitInfoDir(o.metadata, target)
 	wake := func() {
 		a.post(func(a *App) { a.drainGitWatch(p, target, slot) })
 	}
 	go func() {
 		defer a.tasks.running.Done()
+		var dirStat os.FileInfo
+		if isInfo {
+			if stat, statErr := os.Stat(target.dir); statErr == nil && stat.IsDir() {
+				dirStat = stat
+			}
+		}
 		watch, err := open(target.dir, target.tree, wake)
-		slot.finish(watch, err)
+		slot.finishWithStat(watch, dirStat, err)
 		wake()
 	}()
 }
@@ -279,14 +306,23 @@ func (a *App) drainGitWatch(p *project, target gitWatchTarget, slot *documentWat
 	if ready {
 		// The watch was installed after the last status: one rescan covers the gap.
 		p.observe.full = true
+		if err == nil && isGitInfoDir(p.observe.metadata, target) {
+			p.observe.infoStat = slot.fileInfo()
+		}
 		if err != nil {
-			a.backgroundFailed("git_metadata_watch", documentLogError(err))
-			if target.tree && errors.Is(err, app.ErrWatchTooLarge) {
-				if common := gitCommonDirectory(p.observe.metadata); common != "" && target.dir == filepath.Join(common, "refs") {
-					p.observe.refsTooLarge = true
-					slot.close()
-					delete(p.observe.watches, target.dir)
-					a.startGitRefFallbackWatches(p, target.dir)
+			if isGitInfoDir(p.observe.metadata, target) && errors.Is(err, os.ErrNotExist) {
+				slot.close()
+				delete(p.observe.watches, target.dir)
+				p.observe.infoStat = nil
+			} else {
+				a.backgroundFailed("git_metadata_watch", documentLogError(err))
+				if target.tree && errors.Is(err, app.ErrWatchTooLarge) {
+					if common := gitCommonDirectory(p.observe.metadata); common != "" && target.dir == filepath.Join(common, "refs") {
+						p.observe.refsTooLarge = true
+						slot.close()
+						delete(p.observe.watches, target.dir)
+						a.startGitRefFallbackWatches(p, target.dir)
+					}
 				}
 			}
 		}
@@ -299,16 +335,24 @@ func (a *App) drainGitWatch(p *project, target gitWatchTarget, slot *documentWat
 			p.observe.nestedResync = true
 			slot.close()
 			delete(p.observe.watches, target.dir)
+			if isGitInfoDir(p.observe.metadata, target) {
+				p.observe.infoStat = nil
+			}
 			a.startGitWatch(p, target)
 		} else {
 			for _, name := range changes.Names {
 				a.addGitPath(p, filepath.Join(target.dir, filepath.FromSlash(name)))
-				if !target.tree && !p.observe.refsTooLarge && !p.observe.refsPending && name == "refs" {
+				if !target.tree && name == "refs" && !p.observe.refsTooLarge && !p.observe.refsPending {
 					if common := gitCommonDirectory(p.observe.metadata); common != "" && target.dir == common {
 						refsDir := filepath.Join(common, "refs")
 						if _, ok := p.observe.watches[refsDir]; !ok {
 							a.startGitRefTreeIfDir(p, refsDir)
 						}
+					}
+				}
+				if !target.tree && name == "info" {
+					if common := gitCommonDirectory(p.observe.metadata); common != "" && target.dir == common {
+						a.refreshGitInfoWatch(p, filepath.Join(common, "info"))
 					}
 				}
 			}
@@ -359,6 +403,53 @@ func (a *App) startGitRefTreeIfDir(p *project, refsDir string) {
 			p.observe.refsPending = false
 			if isDir && p.observe.watches != nil && !p.observe.refsTooLarge {
 				a.startGitWatch(p, gitWatchTarget{dir: refsDir, tree: true})
+			}
+		}
+	})
+}
+
+// refreshGitInfoWatch installs, replaces, or drops the non-recursive watch on the shared info
+// directory when the common Git directory reports a change to "info".
+func (a *App) refreshGitInfoWatch(p *project, infoDir string) {
+	o := &p.observe
+	if o.infoPending {
+		o.infoRecheck = true
+		return
+	}
+	o.infoPending = true
+	gen := o.gen
+	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
+		stat, err := os.Stat(infoDir)
+		isDir := err == nil && stat.IsDir()
+		return func(a *App) {
+			if a.project != p || p.observe.gen != gen {
+				return
+			}
+			o := &p.observe
+			o.infoPending = false
+			if o.watches != nil {
+				slot, hasSlot := o.watches[infoDir]
+				if !isDir {
+					if hasSlot {
+						slot.close()
+						delete(o.watches, infoDir)
+						o.infoStat = nil
+					}
+				} else {
+					needWatch := !hasSlot || slot.failed() || o.infoStat == nil || !os.SameFile(o.infoStat, stat)
+					if needWatch {
+						if hasSlot {
+							slot.close()
+							delete(o.watches, infoDir)
+						}
+						o.infoStat = stat
+						a.startGitWatch(p, gitWatchTarget{dir: infoDir})
+					}
+				}
+			}
+			if o.infoRecheck {
+				o.infoRecheck = false
+				a.refreshGitInfoWatch(p, infoDir)
 			}
 		}
 	})
@@ -489,14 +580,14 @@ func sameOrWithin(dir, target string) bool {
 	return within(dir, target)
 }
 
-// workspaceTreeWatchHealthy reports whether a recursive workspace watch currently covers p.root
-// without error or truncation.
+// workspaceTreeWatchHealthy reports whether a recursive workspace watch currently covers all of
+// p.root without error, truncation, or excluded subdirectories.
 func (p *project) workspaceTreeWatchHealthy() bool {
 	if p == nil {
 		return false
 	}
 	if p.remote != nil {
-		return p.remoteWatching()
+		return p.remoteWatching() && len(p.remote.watch.excludes) == 0
 	}
 	return p.search.watchReady && p.search.watchAvailable && p.search.watch.active()
 }
@@ -521,7 +612,7 @@ func (p *project) gitMetadataWatchHealthy() bool {
 		}
 		return true
 	}
-	if len(p.observe.watches) == 0 || p.observe.refsTooLarge {
+	if len(p.observe.watches) == 0 || p.observe.refsTooLarge || p.observe.refsPending || p.observe.infoPending {
 		return false
 	}
 	for _, slot := range p.observe.watches {
@@ -685,4 +776,5 @@ func (a *App) closeGitObservation(p *project) {
 	o.gen++
 	o.watches, o.metadata, o.paths, o.full, o.nestedResync = nil, nil, nil, false, false
 	o.worktree, o.refsTooLarge, o.refsPending = false, false, false
+	o.infoPending, o.infoRecheck, o.infoStat = false, false, nil
 }

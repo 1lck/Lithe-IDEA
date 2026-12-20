@@ -6,6 +6,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -527,5 +529,198 @@ func TestAIWindowOpensTheSettingsWhereSessionsAreAllowed(t *testing.T) {
 	h.app.openSessionSettingsFromAIWindow()
 	if n := logs.actionCount("settings.open"); n != 1 {
 		t.Fatalf("settings.open logged %d times, want once", n)
+	}
+}
+
+type coldUsageCore struct {
+	mu      sync.Mutex
+	started map[string]bool
+	calls   []string
+	origins map[string][]core.Origin
+}
+
+func (c *coldUsageCore) Execute(ctx context.Context, command string, args, result any) error {
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.calls = append(c.calls, command)
+	if origin := core.OriginOf(ctx); origin != (core.Origin{}) {
+		if c.origins == nil {
+			c.origins = map[string][]core.Origin{}
+		}
+		c.origins[command] = append(c.origins[command], origin)
+	}
+	c.mu.Unlock()
+
+	switch command {
+	case "agentSessions.sync":
+		if result != nil {
+			return json.Unmarshal([]byte(`{"filesRead":0,"filesUnchanged":2}`), result)
+		}
+		return nil
+	case "agentUsage.refreshRateLimits":
+		var req struct {
+			PluginID string `json:"pluginID"`
+			AgentID  string `json:"agentID"`
+		}
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return err
+		}
+		key := req.PluginID + "/" + req.AgentID
+		c.mu.Lock()
+		running := c.started[key]
+		c.mu.Unlock()
+		if !running {
+			return &core.Error{
+				Command: command,
+				Code:    core.CodeInvalidRequest,
+				Message: "The agent plugin's backend is not running.",
+				Details: "agentUsage.backendUnavailable",
+			}
+		}
+		if result != nil {
+			return json.Unmarshal([]byte(`{"rateLimits":{"atMs":1700000000000,"plan":"Pro","windows":[{"name":"5h","usedPercent":25}]}}`), result)
+		}
+		return nil
+	case "agentUsage.refreshExchangeRates":
+		var req struct {
+			PluginID string `json:"pluginID"`
+			AgentID  string `json:"agentID"`
+		}
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return err
+		}
+		key := req.PluginID + "/" + req.AgentID
+		c.mu.Lock()
+		running := c.started[key]
+		c.mu.Unlock()
+		if !running {
+			return &core.Error{
+				Command: command,
+				Code:    core.CodeInvalidRequest,
+				Message: "The agent plugin's backend is not running.",
+				Details: "agentUsage.backendUnavailable",
+			}
+		}
+		if result != nil {
+			return json.Unmarshal([]byte(`{"exchangeRates":[{"currency":"EUR","perUSD":0.92,"atMs":1700000000000}]}`), result)
+		}
+		return nil
+	case "agentSessions.export":
+		var req struct {
+			Agent string `json:"agent"`
+		}
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return err
+		}
+		c.mu.Lock()
+		running := c.started[req.Agent]
+		c.mu.Unlock()
+		if !running {
+			return &core.Error{
+				Command: command,
+				Code:    core.CodeInvalidRequest,
+				Message: "The agent plugin's backend is not running.",
+				Details: "agentSessions.backendUnavailable",
+			}
+		}
+		if result != nil {
+			return json.Unmarshal([]byte(`{"markdown":"# Session","messages":1}`), result)
+		}
+		return nil
+	default:
+		return nil
+	}
+}
+
+// When session sync leaves a consented agent's plugin backend stopped (unchanged session index),
+// Usage's allowance refresh and exchange-rate refresh (and session export) activate only the
+// target agent's backend on demand and retry with the original user-action origin intact.
+func TestAIWindowUsageActionsStartColdBackendOnDemandAndPreserveOrigin(t *testing.T) {
+	coreMock := &coldUsageCore{started: map[string]bool{}}
+	client := agents.NewClient(coreMock)
+	var started []string
+	source := aiWindowSource{
+		Source: client,
+		ensure: func(_ context.Context, pluginID, agentID string) error {
+			key := pluginID + "/" + agentID
+			started = append(started, key)
+			coreMock.mu.Lock()
+			coreMock.started[key] = true
+			coreMock.mu.Unlock()
+			return nil
+		},
+	}
+
+	// Unchanged session index syncs without starting any backend.
+	catalog := []agents.CatalogAgent{
+		{PluginID: "dev.lithe.allowance", AgentID: "alpha", ReadsSessions: true, MayReadSessions: true},
+		{PluginID: "dev.lithe.rates", AgentID: "beta", ReadsSessions: true, MayReadSessions: true},
+		{PluginID: "dev.lithe.other", AgentID: "idle", ReadsSessions: true, MayReadSessions: true},
+	}
+	ensurer := &funcBackendEnsurer{fn: source.ensure}
+	if changed, failures := syncSessionSourcesWithEnsurer(t.Context(), client, ensurer, catalog); changed || errors.Join(failures...) != nil {
+		t.Fatalf("syncSessionSourcesWithEnsurer = changed %v failures %v, want false/nil", changed, failures)
+	}
+	if len(started) != 0 {
+		t.Fatalf("unchanged session sync started backends %v, want none", started)
+	}
+
+	// Allowance refresh activates only alpha and preserves user-action origin on retry.
+	allowanceOrigin := core.Origin{Operation: "op-allowance", Trigger: "aiWindow.allowance.refresh"}
+	allowanceCtx := core.WithOrigin(t.Context(), allowanceOrigin)
+	snap, err := source.RefreshRateLimits(allowanceCtx, "dev.lithe.allowance", "alpha")
+	if err != nil {
+		t.Fatalf("RefreshRateLimits failed: %v", err)
+	}
+	if snap.Plan != "Pro" || len(snap.Windows) != 1 {
+		t.Fatalf("RefreshRateLimits = %+v, want Pro plan with 1 window", snap)
+	}
+	if want := []string{"dev.lithe.allowance/alpha"}; !slices.Equal(started, want) {
+		t.Fatalf("started after allowance refresh = %v, want %v", started, want)
+	}
+	if origins := coreMock.origins["agentUsage.refreshRateLimits"]; len(origins) != 2 || origins[1] != allowanceOrigin {
+		t.Fatalf("allowance retry origins = %+v, want retry to preserve %+v", origins, allowanceOrigin)
+	}
+
+	// Exchange-rate refresh activates only beta and preserves user-action origin on retry.
+	ratesOrigin := core.Origin{Operation: "op-rates", Trigger: "aiWindow.pricing.rates"}
+	ratesCtx := core.WithOrigin(t.Context(), ratesOrigin)
+	rates, err := source.RefreshExchangeRates(ratesCtx, "dev.lithe.rates", "beta", []string{"EUR"})
+	if err != nil {
+		t.Fatalf("RefreshExchangeRates failed: %v", err)
+	}
+	if len(rates) != 1 || rates[0].Currency != "EUR" {
+		t.Fatalf("RefreshExchangeRates = %+v, want EUR rate", rates)
+	}
+	if want := []string{"dev.lithe.allowance/alpha", "dev.lithe.rates/beta"}; !slices.Equal(started, want) {
+		t.Fatalf("started after exchange-rate refresh = %v, want %v", started, want)
+	}
+	if origins := coreMock.origins["agentUsage.refreshExchangeRates"]; len(origins) != 2 || origins[1] != ratesOrigin {
+		t.Fatalf("exchange-rate retry origins = %+v, want retry to preserve %+v", origins, ratesOrigin)
+	}
+
+	// Export activates only the target agent when its backend is stopped.
+	exported, err := source.Export(t.Context(), agents.ExportQuery{Agent: "dev.lithe.other/idle", SessionID: "s1"})
+	if err != nil {
+		t.Fatalf("Export failed: %v", err)
+	}
+	if exported.Markdown != "# Session" {
+		t.Fatalf("Export = %+v, want markdown", exported)
+	}
+	if want := []string{"dev.lithe.allowance/alpha", "dev.lithe.rates/beta", "dev.lithe.other/idle"}; !slices.Equal(started, want) {
+		t.Fatalf("started after export = %v, want %v", started, want)
+	}
+
+	// When backend activation fails, the original backendUnavailable refusal is preserved.
+	failing := aiWindowSource{
+		Source: client,
+		ensure: func(context.Context, string, string) error { return errors.New("not activating") },
+	}
+	_, err = failing.RefreshRateLimits(allowanceCtx, "dev.lithe.never", "cold")
+	if !isAgentUsageBackendUnavailable(err) {
+		t.Fatalf("RefreshRateLimits failure = %v, want agentUsage.backendUnavailable", err)
 	}
 }

@@ -293,3 +293,60 @@ func TestWorktreeWaitEndsForAMetadataChangeOrClose(t *testing.T) {
 		t.Fatal("a closed project still read")
 	}
 }
+
+// A linked worktree shares info/exclude with its main checkout, which may lie outside the open
+// workspace. Watching the shared info directory picks up in-place edits to info/exclude and
+// survives directory replacement without relying on blind activation rescans.
+func TestLinkedWorktreeDetectsInPlaceExcludeEditAndReplacement(t *testing.T) {
+	mainDir := newCleanTestRepository(t)
+	siblingParent := t.TempDir()
+	worktreeDir := filepath.Join(siblingParent, "linked-wt")
+	gitRun(t, mainDir, "worktree", "add", "-b", "wt-exclude", worktreeDir)
+
+	h, p := openObservedRepository(t, worktreeDir, quickWorktreePace)
+	infoDir := filepath.Join(gitCommonDirectory(p.observe.metadata), "info")
+	h.settleUntil("shared info watch active", func() bool {
+		slot := p.observe.watches[infoDir]
+		return slot != nil && slot.active() && p.worktreeWatchCoversRepository()
+	})
+	writeWorktreeFile(t, worktreeDir, "notes.tmp", "draft\n")
+	reportWorktreeChanges(h, p, "notes.tmp")
+	h.settleUntil("untracked notes.tmp listed in linked worktree changes", func() bool {
+		return listsChange(p, "notes.tmp")
+	})
+
+	// Edit the main checkout's .git/info/exclude in place while the linked worktree is open.
+	excludePath := filepath.Join(infoDir, "exclude")
+	existing, err := os.ReadFile(excludePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(excludePath, append(existing, []byte("\n*.tmp\n")...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.settleUntil("notes.tmp ignored after in-place info/exclude edit", func() bool {
+		return !listsChange(p, "notes.tmp")
+	})
+
+	// Replace the shared info directory wholesale and verify subsequent in-place edits are still watched.
+	if err := os.RemoveAll(infoDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(infoDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(excludePath, []byte("# reset\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.settleUntil("notes.tmp reappears after info directory replacement", func() bool {
+		return listsChange(p, "notes.tmp") && p.observe.watches[infoDir] != nil && p.observe.watches[infoDir].active()
+	})
+
+	// An in-place edit inside the newly created info directory is picked up by the re-installed watch.
+	if err := os.WriteFile(excludePath, []byte("*.tmp\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.settleUntil("notes.tmp ignored again after editing replaced info/exclude", func() bool {
+		return !listsChange(p, "notes.tmp")
+	})
+}

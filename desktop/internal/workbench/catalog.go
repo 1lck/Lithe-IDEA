@@ -683,7 +683,11 @@ func (a *App) reduceChrome(action core.ChromeAction) {
 		a.notifyError(a.text.Errors.Core(err.Error()))
 		return
 	}
+	wasAgentsOpen := a.chrome.isOpen(catalogIndex[itemAgents])
 	a.chrome.apply(layout)
+	if !wasAgentsOpen && a.chrome.isOpen(catalogIndex[itemAgents]) && a.agentsView.tab == agentsTabHistory && a.project != nil {
+		a.wantAgentHistory(a.project)
+	}
 	if a.project != nil && !a.chrome.isOpen(catalogIndex[itemFind]) {
 		a.cancelProjectSearch(a.project)
 	}

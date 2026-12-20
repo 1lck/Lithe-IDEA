@@ -1,7 +1,10 @@
 package workbench
 
 import (
+	"context"
+	"errors"
 	"os"
+	"strings"
 	"sync/atomic"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
@@ -10,6 +13,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/wslpath"
 )
 
@@ -20,6 +24,80 @@ import (
 
 // The agent kernel is what the AI management window reads and changes.
 var _ aiwindow.Source = (*agents.Client)(nil)
+var _ aiwindow.Source = aiWindowSource{}
+
+// aiWindowSource wraps the agent kernel for the AI management window so user actions that call
+// into a plugin backend activate only the target agent's backend on demand when Core reports that
+// backend is stopped, then retry with the original user-action context.
+type aiWindowSource struct {
+	aiwindow.Source
+	ensure func(ctx context.Context, pluginID, agentID string) error
+}
+
+func isAgentUsageBackendUnavailable(err error) bool {
+	var coreErr *core.Error
+	return errors.As(err, &coreErr) && coreErr.Details == "agentUsage.backendUnavailable"
+}
+
+func (s aiWindowSource) RefreshRateLimits(ctx context.Context, pluginID, agentID string) (agents.RateSnapshot, error) {
+	snapshot, err := s.Source.RefreshRateLimits(ctx, pluginID, agentID)
+	if err == nil || s.ensure == nil || !isAgentUsageBackendUnavailable(err) {
+		return snapshot, err
+	}
+	if ensureErr := s.ensure(ctx, pluginID, agentID); ensureErr != nil {
+		if ctx.Err() != nil {
+			return agents.RateSnapshot{}, ctx.Err()
+		}
+		return agents.RateSnapshot{}, err
+	}
+	return s.Source.RefreshRateLimits(ctx, pluginID, agentID)
+}
+
+func (s aiWindowSource) RefreshExchangeRates(ctx context.Context, pluginID, agentID string, currencies []string) ([]agents.ExchangeRate, error) {
+	rates, err := s.Source.RefreshExchangeRates(ctx, pluginID, agentID, currencies)
+	if err == nil || s.ensure == nil || !isAgentUsageBackendUnavailable(err) {
+		return rates, err
+	}
+	if ensureErr := s.ensure(ctx, pluginID, agentID); ensureErr != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, err
+	}
+	return s.Source.RefreshExchangeRates(ctx, pluginID, agentID, currencies)
+}
+
+func (s aiWindowSource) Export(ctx context.Context, query agents.ExportQuery) (agents.Exported, error) {
+	exported, err := s.Source.Export(ctx, query)
+	if err == nil || s.ensure == nil || !isAgentBackendUnavailable(err) {
+		return exported, err
+	}
+	pluginID, agentID, ok := strings.Cut(query.Agent, "/")
+	if !ok || pluginID == "" || agentID == "" {
+		return agents.Exported{}, err
+	}
+	if ensureErr := s.ensure(ctx, pluginID, agentID); ensureErr != nil {
+		if ctx.Err() != nil {
+			return agents.Exported{}, ctx.Err()
+		}
+		return agents.Exported{}, err
+	}
+	return s.Source.Export(ctx, query)
+}
+
+func (a *App) ensureAIWindowAgentBackend(ctx context.Context, pluginID, agentID string) error {
+	if a.plugins == nil {
+		return pluginservice.ErrBackendUnavailable
+	}
+	return a.plugins.EnsureAgentBackend(ctx, pluginID, agentID)
+}
+
+func (a *App) newAIWindowSource() aiwindow.Source {
+	return aiWindowSource{
+		Source: a.agentKernel,
+		ensure: a.ensureAIWindowAgentBackend,
+	}
+}
 
 // aiWindowAgents is the catalog the AI management window paints from its own thread: every tab
 // publishes it when it configures the agents, since they all configure the same plugins.
@@ -41,7 +119,7 @@ func (a *App) newAIWindow() *aiwindow.Controller {
 	shown := a.aiAgents
 	probeKernel, _ := a.aiKernel.(ai.ProbeKernel)
 	return aiwindow.NewController(aiwindow.WindowOptions{
-		Source:          a.agentKernel,
+		Source:          a.newAIWindowSource(),
 		GlobalProviders: a.agentKernel,
 		ProbeKernel:     probeKernel,
 		ProviderKeys:    a.providerKeys,

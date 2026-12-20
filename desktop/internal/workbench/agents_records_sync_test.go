@@ -262,3 +262,112 @@ func TestAgentRecordsDoNotSyncWithoutAReadableAgent(t *testing.T) {
 		t.Fatalf("an agent without consent was synced %d times", got)
 	}
 }
+
+// Reopening editor History after returning focus from an external CLI must trigger a throttled
+// asynchronous sync and reload the editor History panel so newly recorded sessions appear, while
+// first open still scans only once and immediate reopens stay throttled.
+func TestReopeningEditorHistoryAfterBackgroundReturnSyncsNewSessions(t *testing.T) {
+	h, fake := recordSyncHarness(t)
+	dir := t.TempDir()
+	h.open(dir)
+	p := h.app.project
+
+	// Create an editor conversation tab with its History drawer.
+	conv := &agentConversation{
+		tab:          1,
+		transcript:   &agents.Transcript{},
+		historyPanel: &agentHistory{},
+	}
+	h.app.agentsView.conversations = append(h.app.agentsView.conversations, conv)
+
+	// First open runs refreshAgentHistory once (no duplicate scan).
+	conv.historyOpen = true
+	h.app.wantAgentHistory(p)
+	h.app.resumeAgentRecordSync()
+	h.settle()
+	if got := fake.count("agentSessions.sync"); got != 1 {
+		t.Fatalf("first editor History open sent %d syncs, want 1", got)
+	}
+	if h.app.agentsView.history.refreshedAt.IsZero() {
+		t.Fatal("first editor History open did not mark refreshedAt")
+	}
+
+	// Close editor History, let the sync interval pass, and return focus with no consumer open.
+	conv.historyOpen = false
+	if err := h.driver.Advance(agentRecordSyncInterval + time.Second); err != nil {
+		t.Fatal(err)
+	}
+	h.app.resumeAgentRecordSync()
+	h.settle()
+	if got := fake.count("agentSessions.sync"); got != 1 {
+		t.Fatalf("returning focus with History closed sent %d syncs, want 1", got)
+	}
+
+	// External CLI writes a new session; fake Core reports filesRead=1 on the next sync and
+	// serves the new session in agentSessions.list.
+	dirJSON, err := json.Marshal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	fake.answers = map[string]string{
+		"agentSessions.sync": `{"filesRead":1}`,
+		"agentSessions.list": `{"sessions":[{"agent":"dev.lithe.test.agent/read","pluginID":"dev.lithe.test.agent","agentID":"read","sessionID":"ext-1","cwd":` + string(dirJSON) + `,"path":"/tmp/ext-1.jsonl","title":"External CLI session","startedAtMs":1000,"endedAtMs":2000}],"total":1}`,
+	}
+	fake.mu.Unlock()
+
+	// Reopening editor History triggers the throttled automatic sync and reloads the panel.
+	conv.historyOpen = true
+	conv.historyPanel = &agentHistory{}
+	h.app.wantAgentHistory(p)
+	h.settle()
+	h.settle()
+	if got := fake.count("agentSessions.sync"); got != 2 {
+		t.Fatalf("reopening editor History after interval sent %d syncs, want 2", got)
+	}
+	if len(conv.historyPanel.sessions) != 1 || conv.historyPanel.sessions[0].SessionID != "ext-1" {
+		t.Fatalf("reopened editor History sessions = %+v, want ext-1", conv.historyPanel.sessions)
+	}
+
+	// Closing and reopening immediately stays within agentRecordSyncInterval and does not rescan.
+	conv.historyOpen = false
+	conv.historyOpen = true
+	h.app.wantAgentHistory(p)
+	h.settle()
+	if got := fake.count("agentSessions.sync"); got != 2 {
+		t.Fatalf("immediate reopen sent %d syncs, want throttled 2", got)
+	}
+}
+
+// Reopening the sidebar Agent tool window while it is already on History also triggers a
+// throttled sync after the interval elapses.
+func TestReopeningSidebarHistoryTriggersThrottledSync(t *testing.T) {
+	h, fake := recordSyncHarness(t)
+	h.open(t.TempDir())
+	p := h.app.project
+
+	h.app.reduceChrome(core.SetChromeOpen(itemAgents, true))
+	h.app.chooseAgentsTab(p, agentsTabHistory)
+	h.settle()
+	if got := fake.count("agentSessions.sync"); got != 1 {
+		t.Fatalf("first sidebar History open sent %d syncs, want 1", got)
+	}
+
+	// Close the sidebar, advance past the interval, and return focus with no consumer open.
+	h.app.reduceChrome(core.SetChromeOpen(itemAgents, false))
+	if err := h.driver.Advance(agentRecordSyncInterval + time.Second); err != nil {
+		t.Fatal(err)
+	}
+	h.app.resumeAgentRecordSync()
+	h.settle()
+	if got := fake.count("agentSessions.sync"); got != 1 {
+		t.Fatalf("activation while sidebar History closed sent %d syncs, want 1", got)
+	}
+
+	// Reopening the sidebar while still on agentsTabHistory syncs automatically.
+	h.app.reduceChrome(core.SetChromeOpen(itemAgents, true))
+	h.settle()
+	if got := fake.count("agentSessions.sync"); got != 2 {
+		t.Fatalf("reopening sidebar on History tab sent %d syncs, want 2", got)
+	}
+}

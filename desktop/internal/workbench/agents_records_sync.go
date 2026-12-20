@@ -76,6 +76,9 @@ func (a *App) syncAgentRecords(configured bool) {
 		s.again = s.again || configured
 		return
 	}
+	if !configured && v.history.refreshing {
+		return
+	}
 	now := a.now()
 	if !configured && !s.last.IsZero() && now.Sub(s.last) < agentRecordSyncInterval {
 		return

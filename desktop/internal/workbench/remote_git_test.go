@@ -928,3 +928,61 @@ func TestRemoteWorkspaceRefusesToRunItsCode(t *testing.T) {
 	}
 	sessionKept(t, logger, p, "session-1")
 }
+
+// When a remote workspace watch excludes plugin-hidden folders (e.g. "target"), Git can still
+// track files inside them, so window activation must retain its fallback git.status read; when no
+// excludes are configured and both workspace and metadata watches are healthy, activation skips
+// redundant blind status scans.
+func TestRemoteWorkspaceGitActivationFallsBackWhenWatchHasExcludes(t *testing.T) {
+	prev := remoteWatchExcludeNames()
+	t.Cleanup(func() { setRemoteWatchExcludes(prev) })
+
+	// With a configured exclusion, activation falls back to reading Git status.
+	setRemoteWatchExcludes([]string{"target"})
+	h, k, _, _ := remoteWorkspaceHarness(t)
+	k.trustAtHost(core.WorkspaceTrusted, ".")
+	p := h.openRemoteTestProject(t)
+	h.awaitRemoteGit(p)
+	h.await("remote workspace watch active", func() bool { return p.remoteWatching() })
+
+	if p.workspaceTreeWatchHealthy() {
+		t.Fatal("workspaceTreeWatchHealthy = true while remote watch has excludes, want false")
+	}
+	if p.worktreeWatchCoversRepository() {
+		t.Fatal("worktreeWatchCoversRepository = true while remote watch has excludes, want false")
+	}
+	k.mu.Lock()
+	beforeExcluded := len(k.git.statuses)
+	k.mu.Unlock()
+	h.config.OnFocusLost()
+	h.config.OnActivate()
+	h.await("activation fallback git.status with remote excludes", func() bool {
+		k.mu.Lock()
+		defer k.mu.Unlock()
+		return len(k.git.statuses) > beforeExcluded
+	})
+
+	// Without excludes, healthy workspace and metadata watches skip blind activation status scans.
+	setRemoteWatchExcludes(nil)
+	h2, k2, _, _ := remoteWorkspaceHarness(t)
+	k2.trustAtHost(core.WorkspaceTrusted, ".")
+	p2 := h2.openRemoteTestProject(t)
+	h2.awaitRemoteGit(p2)
+	h2.await("remote workspace watch active without excludes", func() bool { return p2.remoteWatching() })
+
+	if !p2.workspaceTreeWatchHealthy() || !p2.worktreeWatchCoversRepository() {
+		t.Fatalf("healthy remote watch without excludes reported workspace=%v cover=%v, want true/true", p2.workspaceTreeWatchHealthy(), p2.worktreeWatchCoversRepository())
+	}
+	k2.mu.Lock()
+	beforeClean := len(k2.git.statuses)
+	k2.mu.Unlock()
+	h2.config.OnFocusLost()
+	h2.config.OnActivate()
+	h2.settle()
+	k2.mu.Lock()
+	afterClean := len(k2.git.statuses)
+	k2.mu.Unlock()
+	if afterClean != beforeClean {
+		t.Fatalf("healthy remote watch without excludes ran blind git.status on activation (%d -> %d)", beforeClean, afterClean)
+	}
+}
