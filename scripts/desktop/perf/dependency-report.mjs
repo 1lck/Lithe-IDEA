@@ -87,9 +87,10 @@ export function verdict(before, after) {
 }
 
 export function describe(side) {
-  const { sha, viva, core, repository, go, rust, machine, profile } = side.meta;
+  const { sha, viva, limn, core, repository, go, rust, machine, profile } = side.meta;
   const { goos, goarch, cpu } = side.suites.editor.machine;
-  return `\`${sha}\` · Viva \`${viva}\` · Core \`${repository}@${core}\` (${profile}) · ${go}, ${rust} · ${machine} / ${goos}/${goarch} / ${cpu}`;
+  const extra = limn ? ` · Limn \`${limn}\`` : '';
+  return `\`${sha}\` · Viva \`${viva}\`${extra} · Core \`${repository}@${core}\` (${profile}) · ${go}, ${rust} · ${machine} / ${goos}/${goarch} / ${cpu}`;
 }
 
 export function comparison(label, base, head, budgets) {

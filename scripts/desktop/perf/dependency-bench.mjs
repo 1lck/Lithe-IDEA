@@ -20,12 +20,22 @@ export function dependencyChanged(paths) {
     ['rust-toolchain.toml', coreScript, 'desktop/vendor/modules.txt'].includes(path));
 }
 
-export function effectiveViva(module) {
+export function effectiveModule(module, expectedPath) {
   const source = module.Replace ?? module;
-  if (module.Path !== 'github.com/vivaui/viva' || !source.Path || !source.Version || module.Error || source.Error) {
-    throw new Error('Viva is unresolved or replaced with an unpinned local directory');
+  if (module.Path !== expectedPath || !source.Path || !source.Version || module.Error || source.Error) {
+    throw new Error(`${expectedPath} is unresolved or replaced with an unpinned local directory`);
   }
   return `${source.Path}@${source.Version}`;
+}
+
+export function effectiveViva(module) {
+  return effectiveModule(module, 'github.com/vivaui/viva');
+}
+
+export function optionalModule(root, env, path) {
+  const result = spawnSync('go', ['-C', 'desktop', 'list', '-m', '-json', path], { cwd: root, env, encoding: 'utf8', timeout: 120000 });
+  if (result.status !== 0) return '';
+  return effectiveModule(JSON.parse(result.stdout.trim()), path);
 }
 
 function revision(root, sha) {
@@ -44,7 +54,8 @@ function revision(root, sha) {
   const go = tool('go', '-C', 'desktop', 'version');
   const rust = tool('rustc', '--version');
   const viva = effectiveViva(JSON.parse(tool('go', '-C', 'desktop', 'list', '-m', '-json', 'github.com/vivaui/viva')));
-  const meta = { sha, core, repository, go, rust, viva, profile: 'release' };
+  const limn = optionalModule(root, env, 'github.com/ekesti/limn');
+  const meta = { sha, core, repository, go, rust, viva, ...(limn ? { limn } : {}), profile: 'release' };
   for (const suite of suites) meta[suite] = digest(read(join(root, 'desktop/benchmarks', `${suite}-budgets.json`)));
   return { root, env, meta };
 }
@@ -64,9 +75,9 @@ export function commands(out, platform = process.platform) {
     bench('encoding', 'workbench', '--bench', '^BenchmarkLargeDocumentEncoding$', '--large-bytes', '64MiB', '--benchtime', '1x'),
     { name: 'modules', cmd, stdout: 'modules.txt',
       args: ['test', '-run', '^$', '-bench',
-        '^Benchmark(DocBlockPaint|DocBlockScroll|TableScroll|TableKeyDown|WritePlainText|WriteColoredText|WriteCJKText|WriteScrollback|WriteScrollbackWide|WriteFullScreenRedraw|WriteFullScreenRedrawStamped|Row|CoreToggleLineComment|OutputEncodingBridge|RankNamesMarketplace1000|EverywhereSearchIndex|TokenizeJava)$',
+        '^Benchmark(DocBlockPaint|DocBlockScroll|TableScroll|TableKeyDown|WritePlainText|WriteColoredText|WriteCJKText|WriteScrollback|WriteScrollbackWide|WriteFullScreenRedraw|WriteFullScreenRedrawStamped|Row|CoreToggleLineComment|OutputEncodingBridge|RankNamesMarketplace1000|EverywhereSearchIndex|TokenizeJava|HighlighterLine|HighlighterTypeLetter|HighlighterKeystroke)$',
         '-benchmem', '-count', count, '-benchtime', '200ms', '-timeout', '30m',
-        './internal/editorview', './internal/logwindow', './internal/term', './internal/core', './internal/editor/textmate'] },
+        './internal/editorview', './internal/logwindow', './internal/term', './internal/core', './internal/editor/textmate', './internal/editor/syntax'] },
     // -exec times the test process, not the compiler, linker or Core build.
     ...Array.from({ length: rounds }, (_, i) => ({ name: `history-${i + 1}`, cmd, stdout: `history-${i + 1}.txt`,
       args: ['test', '-v', '-count=1', '-timeout=2m', '-exec', `/usr/bin/time ${platform === 'darwin' ? '-l' : '-v'}`,

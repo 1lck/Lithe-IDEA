@@ -72,6 +72,7 @@ export const scenarios = {
     'BenchmarkRankNamesMarketplace1000',
     ...cases('EverywhereSearchIndex', ['warm', 'rebuild']),
     'BenchmarkTokenizeJava',
+    'BenchmarkHighlighterLine', 'BenchmarkHighlighterTypeLetter', 'BenchmarkHighlighterKeystroke',
   ],
 };
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { commands, dependencyChanged, effectiveViva } from './dependency-bench.mjs';
+import { commands, dependencyChanged, effectiveModule, effectiveViva } from './dependency-bench.mjs';
 import { checks, historyRSS, historyTest, readSuite, scenarios, validateChecks } from './dependency-scenarios.mjs';
 import { digest, files, report } from './dependency-report.mjs';
 
@@ -44,6 +44,7 @@ function fixture(t) {
     const path = join(dir, label);
     mkdirSync(path);
     const meta = { sha: letter.repeat(40), core: 'd'.repeat(40), repository: 'core', viva: `viva@${letter}`,
+      limn: `github.com/ekesti/limn@v0.9.${letter}`,
       profile: 'release', machine: 'fixture', go: 'go1', rust: 'rust1', ...budgets };
     const hashes = {};
     for (const file of files) {
@@ -66,6 +67,8 @@ test('dependency-only changes include replace, workspace and Core; effective ver
   assert.equal(effectiveViva(mod), `${mod.Path}@v1.0.1`);
   assert.equal(effectiveViva({ ...mod, Replace: { Path: 'fork/viva', Version: 'v1.0.0' } }), 'fork/viva@v1.0.0');
   assert.throws(() => effectiveViva({ ...mod, Replace: { Path: '../viva' } }), /unpinned/);
+  assert.equal(effectiveModule({ Path: 'github.com/ekesti/limn', Version: 'v0.9.0' }, 'github.com/ekesti/limn'), 'github.com/ekesti/limn@v0.9.0');
+  assert.throws(() => effectiveModule({ Path: 'github.com/ekesti/limn', Replace: { Path: '../limn' } }, 'github.com/ekesti/limn'), /unpinned/);
 });
 
 test('plan selects both original entries, Git and Chrome, 64MiB x 1, deterministic tests and six isolated RSS samples', () => {
@@ -101,7 +104,7 @@ test('plan selects both original entries, Git and Chrome, 64MiB x 1, determinist
 });
 
 test('requires the whole matrix, every metric and exactly six rows including when sub-benchmark failure is followed by PASS', () => {
-  assert.deepEqual(Object.values(scenarios).map(list => list.length), [183, 28, 16, 9, 31]);
+  assert.deepEqual(Object.values(scenarios).map(list => list.length), [183, 28, 16, 9, 34]);
   for (const [key, names] of Object.entries(scenarios)) {
     const text = raw(key, 100);
     assert.equal(readSuite(key, text).results.size, names.length);
@@ -130,6 +133,7 @@ test('reports current revisions and long-term drift under budget; stale evidence
   assert.match(result.markdown, /1000 → 1200 \(\+200, 20%\)/);
   assert.match(result.markdown, /viva@a/);
   assert.match(result.markdown, /viva@b/);
+  assert.match(result.markdown, /Limn `github\.com\/ekesti\/limn@v0\.9\.b`/);
   assert.match(result.markdown, /release: 未提供/);
   assert.match(result.markdown, /ns≤50000000/);
   assert.match(result.markdown, /history-close-multiple-minimap-on\/10MiB.*after-close-B/);
