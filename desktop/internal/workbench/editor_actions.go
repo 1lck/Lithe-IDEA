@@ -78,6 +78,15 @@ func (a *App) collectEditorActionsAfter(p *project, d *document, delay time.Dura
 	})
 }
 
+// cancelEditorActions stops any pending deferred action collection timer so a closed
+// document is not kept alive by its timer closure until editorActionDelay elapses.
+func (d *document) cancelEditorActions() {
+	if d.actionTimer != nil {
+		d.actionTimer.Stop()
+		d.actionTimer = nil
+	}
+}
+
 // documentShown reports whether an editor group shows the document.
 func (p *project) documentShown(d *document) bool {
 	member := documentMember(d.id)
