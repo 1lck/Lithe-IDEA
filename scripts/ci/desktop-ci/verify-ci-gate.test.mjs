@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { verifyCIGate } from "./verify-ci-gate.mjs";
 
-const lanes = ["prepare", "pins", "linux", "linux-test", "remote-server", "macos", "windows"];
+const lanes = ["prepare", "pins", "linux", "linux-test", "remote-server", "dependency-perf", "macos", "windows"];
 const passed = () => Object.fromEntries(lanes.map((lane) => [lane, { result: "success" }]));
 
 test("ready PRs and main pushes require every lane to pass", { timeout: 1000 }, () => {
@@ -43,7 +43,7 @@ test("drafts defer only native lanes and still require all Linux lanes", { timeo
     delete broken[lane];
     assert.throws(() => verifyCIGate(broken, true, false), /missing/);
   }
-  for (const lane of ["prepare", "pins", "linux", "linux-test", "remote-server"]) {
+  for (const lane of ["prepare", "pins", "linux", "linux-test", "remote-server", "dependency-perf"]) {
     const broken = structuredClone(needs);
     broken[lane].result = "skipped";
     assert.throws(() => verifyCIGate(broken, true, false), new RegExp(lane));
@@ -52,7 +52,7 @@ test("drafts defer only native lanes and still require all Linux lanes", { timeo
 
 test("release-only commits skip heavy platform lanes but still require prepare, pins and linux", { timeout: 1000 }, () => {
   const needs = passed();
-  for (const lane of ["linux-test", "remote-server", "macos", "windows"]) {
+  for (const lane of ["linux-test", "remote-server", "dependency-perf", "macos", "windows"]) {
     needs[lane].result = "skipped";
   }
   assert.doesNotThrow(() => verifyCIGate(needs, false, true));
@@ -86,6 +86,7 @@ test("heavy lanes fail fast on cheap checks and macOS/Windows avoid a second wor
 
   assert.deepEqual(jobNeeds("linux-test"), ["prepare", "pins", "linux"]);
   assert.deepEqual(jobNeeds("remote-server"), ["prepare", "pins", "linux"]);
+  assert.deepEqual(jobNeeds("dependency-perf"), ["prepare", "linux-test"]);
   assert.deepEqual(jobNeeds("wait-for-release"), ["prepare", "linux-test"]);
   assert.deepEqual(jobNeeds("macos"), ["prepare", "linux-test", "wait-for-release"]);
   assert.deepEqual(jobNeeds("windows"), ["prepare", "linux-test", "wait-for-release"]);

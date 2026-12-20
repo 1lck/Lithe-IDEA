@@ -259,6 +259,7 @@ git diff --name-only --no-renames origin/main HEAD -- desktop/ shared/platform-f
 | UI 改动 | 第五节规定的无头测试、PNG 截图核验与 PR 附图；需原生验证的在目标平台完成 |
 | 缺陷修复 | 第八节回归测试（修前红、修后绿）及下方对应行检查 |
 | 启动/打开项目/项目树/搜索/控制台/Agent 流式/输入 | 改动前后各跑 `scripts/desktop/perf/workbench-bench.sh run --count 6` 并 `compare` 写进 PR（[工作台性能基线](references/workbench-performance.md)） |
+| Viva 或桌面依赖升级、回退、切源（含只改 `replace`、校验文件或 Core 固定修订） | 不论人或 Agent 操作，必须生成当前 base/head 的同机性能报告：编辑器、工作台各 `run --count 6` 并分别 `compare`，再核对滚动、快捷键、Git 日志和编码专项。按 [贡献流程](../../../CONTRIBUTING.md#依赖变更的性能证据) 复核后才能合入 |
 | 编辑器模块 | 改动前后各跑 `scripts/desktop/perf/editor-bench.sh run --count 6` 并 `compare` 写进 PR（[编辑器性能基线](references/editor-performance.md)） |
 | Skill、开发指南、贡献流程或 PR 模板 | `node --test --test-timeout=60000 scripts/ci/desktop-ci/verify-guides.test.mjs`。核对引用的路径、命令和调用方。改评审工具或 CI 约定时同时跑 [lithe-code-review](../lithe-code-review/SKILL.md) 的离线测试 |
 | Agent Note 或架构决策迁移 | `./scripts/agent-notes/verify-agent-notes.sh` |

@@ -1,0 +1,174 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { commands, dependencyChanged, effectiveViva } from './dependency-bench.mjs';
+import { checks, historyRSS, historyTest, readSuite, scenarios, validateChecks } from './dependency-scenarios.mjs';
+import { digest, files, report } from './dependency-report.mjs';
+
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+const pass = Object.entries(checks).flatMap(([pkg, tests]) => tests.map(Test =>
+  JSON.stringify({ Package: `desktop/internal/${pkg}`, Action: 'pass', Test }))).join('\n');
+const history = `--- PASS: ${historyTest} (0.03s)\nMaximum resident set size (kbytes): 5000\n`;
+const header = 'goos: linux\ngoarch: amd64\ncpu: Apple M4\n';
+function sample(name, ns = 100, allocs = 0) {
+  let extra = '';
+  if (name.startsWith('BenchmarkEditorViewMemory/')) extra += ' 4096 retained-B 0.1 retained/text-byte';
+  if (name.includes('/history-')) extra += ' -3 edit-delta-B/doc';
+  if (name.includes('/history-close-multiple-')) extra += ' -25 after-close-B';
+  if (name.startsWith('BenchmarkGitLogAppend100/Page/')) extra += ' 80 publish-ns/op';
+  if (name.startsWith('BenchmarkLargeDocumentEncoding/')) extra += ' 320 MB/s';
+  return `${name}-8 1 ${ns} ns/op${extra} ${allocs * 8} B/op ${allocs} allocs/op\n`;
+}
+function raw(key, ns, omit) {
+  return header + scenarios[key].filter(name => name !== omit).map(name => sample(name, ns).repeat(6)).join('') + 'PASS\n';
+}
+
+function fixture(t) {
+  const dir = mkdtempSync(join(root, '.dependency-test-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const budgets = {};
+  for (const key of ['editor', 'workbench']) {
+    const file = `${key}-budgets.json`;
+    const text = readFileSync(join(root, 'desktop/benchmarks', file), 'utf8');
+    budgets[key] = digest(text);
+    writeFileSync(join(dir, file), text);
+    writeFileSync(join(dir, `${key}-compare.md`), 'Base machine: Apple M4\nSummary:');
+  }
+  function side(label, letter, ns) {
+    const path = join(dir, label);
+    mkdirSync(path);
+    const meta = { sha: letter.repeat(40), core: 'd'.repeat(40), repository: 'core', viva: `viva@${letter}`,
+      profile: 'release', machine: 'fixture', go: 'go1', rust: 'rust1', ...budgets };
+    const hashes = {};
+    for (const file of files) {
+      const text = file === 'checks.jsonl' ? pass : file.startsWith('history-') ? history : raw(file.split('.')[0], ns);
+      writeFileSync(join(path, file), text);
+      hashes[file] = digest(text);
+    }
+    writeFileSync(join(path, 'revision.json'), JSON.stringify({ ...meta, files: hashes }));
+    return meta;
+  }
+  const expected = { base: side('base', 'a', 1100), head: side('head', 'b', 1200) };
+  return { dir, expected, side };
+}
+
+test('dependency-only changes include replace, workspace and Core; effective version follows Go resolution', () => {
+  for (const path of ['desktop/go.mod', 'desktop/go.sum', 'desktop/go.work', 'desktop/go.work.sum', 'go.work', 'go.work.sum',
+    'scripts/desktop/build-desktop-core.sh', 'rust-toolchain.toml']) assert.ok(dependencyChanged([path]), path);
+  assert.equal(dependencyChanged(['desktop/internal/workbench/root.go', 'docs/ci-builds.md']), false);
+  const mod = { Path: 'github.com/vivaui/viva', Version: 'v1.0.1' };
+  assert.equal(effectiveViva(mod), `${mod.Path}@v1.0.1`);
+  assert.equal(effectiveViva({ ...mod, Replace: { Path: 'fork/viva', Version: 'v1.0.0' } }), 'fork/viva@v1.0.0');
+  assert.throws(() => effectiveViva({ ...mod, Replace: { Path: '../viva' } }), /unpinned/);
+});
+
+test('plan selects both original entries, Git and Chrome, 64MiB x 1, deterministic tests and six isolated RSS samples', () => {
+  const plan = commands('out', 'linux');
+  for (const suite of Object.keys(scenarios)) {
+    const command = plan.find(item => item.name === suite);
+    assert.deepEqual(command.args.slice(0, 3), ['run', '--count', '6']);
+    assert.match(command.cmd, suite === 'editor' ? /editor-bench.sh$/ : /workbench-bench.sh$/);
+  }
+  const special = plan.find(item => item.name === 'special');
+  const regex = new RegExp(special.args[special.args.indexOf('--bench') + 1]);
+  for (const name of scenarios.special) assert.match(name.split('/')[0], regex);
+  assert.match(plan.find(item => item.name === 'encoding').args.join(' '), /LargeDocumentEncoding\$ --large-bytes 64MiB --benchtime 1x/);
+  assert.equal(plan.filter(item => item.name.startsWith('history-')).length, 6);
+  for (const name of ['TestWheelFollowsFrameTime', 'TestWheelStopsAtBounds', 'TestWheelMotionDoesNotAllocate',
+    'TestLogViewportPrefetchesAheadOfFastScroll', 'TestChromeTooltipSteadyPaint', 'TestFindDoesNotAllocateDuringPaint']) {
+    assert.ok(plan[0].args.join(' ').includes(name));
+  }
+  validateChecks(pass);
+  assert.throws(() => validateChecks(pass.split('\n').slice(1).join('\n')), /TestWheelFollowsFrameTime/);
+  assert.throws(() => validateChecks(pass.replace('pass', 'skip')), /skip/);
+  assert.throws(() => validateChecks(pass.replace('pass', 'fail')), /fail/);
+  assert.equal(historyRSS(history, 'linux'), 5120000);
+  assert.equal(historyRSS(`--- PASS: ${historyTest} (0s)\n  5120000  maximum resident set size`, 'darwin'), 5120000);
+  assert.throws(() => historyRSS(history.replace('PASS', 'SKIP'), 'linux'), /RSS/);
+});
+
+test('requires the whole matrix, every metric and exactly six rows including when sub-benchmark failure is followed by PASS', () => {
+  assert.deepEqual(Object.values(scenarios).map(list => list.length), [183, 28, 13, 9]);
+  for (const [key, names] of Object.entries(scenarios)) {
+    const text = raw(key, 100);
+    assert.equal(readSuite(key, text).results.size, names.length);
+    assert.throws(() => readSuite(key, raw(key, 100, names.at(-1))), /missing scenarios/);
+    assert.throws(() => readSuite(key, text.replace(sample(names[0]), '')), /5\/6/);
+    assert.throws(() => readSuite(key, text + sample(names[0])), /7\/6/);
+    assert.throws(() => readSuite(key, text.replace(' 0 B/op', '')), /missing B\/op/);
+    assert.throws(() => readSuite(key, text + `--- FAIL: ${names[0]}\nPASS\n`), /failures/);
+  }
+  assert.throws(() => readSuite('editor', raw('editor').replace(' -25 after-close-B', '')), /after-close-B/);
+  assert.throws(() => readSuite('special', raw('special').replace(' 80 publish-ns/op', '')), /publish-ns/);
+  assert.throws(() => readSuite('encoding', raw('encoding').replaceAll('64MiB', '10MiB')), /missing scenarios/);
+  assert.throws(() => readSuite('encoding', raw('encoding').replace('-8 1 ', '-8 2 ')), /iteration/);
+});
+
+test('reports current revisions and long-term drift under budget; stale evidence and missing raw files fail closed', t => {
+  const { dir, expected, side } = fixture(t);
+  side('old', 'c', 1000);
+  const result = report(dir, expected, { fixed: join(dir, 'old') });
+  assert.equal(result.failures.length, 0);
+  assert.ok(result.reviews.includes('fixed: BenchmarkWorkbenchStartup/welcome 明显变慢；需复核'));
+  assert.ok(!result.reviews.some(item => item.includes('base: BenchmarkWorkbenchStartup')));
+  assert.match(result.markdown, /1000 → 1200 \(\+200, 20%\)/);
+  assert.match(result.markdown, /viva@a/);
+  assert.match(result.markdown, /viva@b/);
+  assert.match(result.markdown, /release: 未提供/);
+  assert.match(result.markdown, /ns≤50000000/);
+  assert.match(result.markdown, /history-close-multiple-minimap-on\/10MiB.*after-close-B/);
+  for (const key of ['sha', 'viva', 'core']) {
+    assert.throws(() => report(dir, { ...expected, head: { ...expected.head, [key]: 'stale' } }), /stale/);
+  }
+  writeFileSync(join(dir, 'head/special.txt'), 'changed');
+  assert.throws(() => report(dir, expected), /changed special/);
+  rmSync(join(dir, 'head/special.txt'));
+  assert.throws(() => report(dir, expected), /ENOENT/);
+});
+
+test('one allocation in six fails, existing overruns stay separate from new overruns', t => {
+  const { dir, expected } = fixture(t);
+  for (const side of ['base', 'head']) {
+    const path = join(dir, side, 'editor.txt');
+    const name = 'BenchmarkEditorViewPaint/go/100KiB';
+    let text = readFileSync(path, 'utf8').replaceAll(sample(name, side === 'head' ? 1200 : 1100), sample(name, 100000000));
+    if (side === 'head') {
+      text = text.replace(sample(name, 100000000), sample(name, 100000000, 1));
+      text = text.replaceAll(sample('BenchmarkEditorViewPaint/java/100KiB', 1200), sample('BenchmarkEditorViewPaint/java/100KiB', 90000000));
+    }
+    writeFileSync(path, text);
+    const file = join(dir, side, 'revision.json');
+    const meta = JSON.parse(readFileSync(file));
+    meta.files['editor.txt'] = digest(text);
+    writeFileSync(file, JSON.stringify(meta));
+  }
+  const result = report(dir, expected);
+  assert.deepEqual(result.failures, ['base: BenchmarkEditorViewPaint/go/100KiB']);
+  assert.match(result.markdown, /零分配回归；已有超预算/);
+  assert.match(result.markdown, /新增超预算；明显变慢/);
+  rmSync(join(dir, 'workbench-compare.md'));
+  assert.throws(() => report(dir, expected), /workbench-compare/);
+});
+
+test('required read-only PR lane binds both SHAs, runs beside native lanes and archives failed runs', () => {
+  const yaml = readFileSync(join(root, '.github/workflows/desktop-ci.yml'), 'utf8').replaceAll('\r\n', '\n');
+  const job = yaml.split('\n  dependency-perf:\n')[1].split(/\n  [\w-]+:\n/)[0];
+  const pins = yaml.split('\n  pins:\n')[1].split(/\n  [\w-]+:\n/)[0];
+  assert.match(yaml, /\n  pull_request:\n/);
+  assert.doesNotMatch(yaml, /\n  pull_request_target:|contents: write/);
+  assert.match(yaml, /gate:\n.*\n    needs: \[[^\]]*dependency-perf/);
+  assert.match(job, /^    needs: \[prepare, linux-test\]$/m);
+  assert.doesNotMatch(pins, /dependency-bench/);
+  assert.doesNotMatch(yaml.split('\n  macos:\n')[1].split(/\n  [\w-]+:\n/)[0], /dependency-perf/);
+  assert.equal(job.match(/persist-credentials: false/g).length, 3);
+  for (const side of ['base', 'head']) {
+    assert.ok(job.includes(`ref: \${{ github.event.pull_request.${side}.sha }}`));
+    assert.ok(job.includes(`release-\${{ steps.core.outputs.${side} }}`));
+  }
+  assert.match(job, /dependency-bench.mjs detect/);
+  assert.match(job, /dependency-bench.mjs run/);
+  assert.match(job, /if: always\(\).*\n        uses: actions\/upload-artifact/);
+  assert.doesNotMatch(job, /self-hosted|secrets\.|continue-on-error|cache\/save/);
+});

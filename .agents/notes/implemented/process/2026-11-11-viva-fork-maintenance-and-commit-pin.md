@@ -43,6 +43,8 @@ replace github.com/vivaui/viva => github.com/Lithe-IDEA/viva <fork commit 的伪
 
 ### 升级固定的 commit
 
+即使只切换 `replace`，也会改变输入、绘制和动画调度。升级和回退都按[依赖变更的性能证据](../../../../CONTRIBUTING.md#依赖变更的性能证据)做同机对照。只跑功能测试或只看是否在预算内，都可能漏掉滚动变慢。混有业务改动时，另固定宿主只替换 Viva；若无法编译，列出必要适配和归因限制，不把整份 PR 的差异归给框架。
+
 1. 用 `go -C desktop list -m github.com/Lithe-IDEA/viva@<fork commit>` 得到 fork 伪版本；用 `go -C desktop list -m github.com/vivaui/viva@<上游基线 commit>` 得到上游伪版本。上游基线就是 fork 里 `git merge-base upstream/main main` 的结果。
 2. 用 `go -C desktop mod edit` 同时改写 `-require` 和 `-replace`，再运行 `go -C desktop mod tidy` 更新 `go.sum`。
 3. 正确做法：`replace` 的目标写伪版本，并且这个 commit 在 fork `main` 上。不要这样做：指向修复分支上还没合进 `main` 的 commit；以后修复分支被删或改写，这个版本就可能取不到。

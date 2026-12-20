@@ -17,6 +17,32 @@ CI 构建缓存、架构并行、测试产物和 artifact 保留策略见
 | [Desktop AutoBuild](../.github/workflows/desktop-autobuild.yml) | 每天 UTC 10:00 或手动构建滚动预发布版 |
 | [Desktop Core cache](../.github/workflows/desktop-core-cache.yml) | `main` 上固定版本、环境或工作流等指定路径变更，或手动触发。补编 Intel Mac 和 Linux ARM64 需要的 Core |
 
+### 依赖变更的同机双基线
+
+Desktop CI 的必需任务 `Compare dependency performance`（`dependency-perf`）在 PR 上直接比较事件的 base 与 head 两棵树（不是试合并提交）。它在 `linux-test` 之后运行，复用该任务按 Core pin 缓存的 release Core，与 macOS、Windows 并行，不拖慢其他平台；非依赖 PR 只做检测即通过。根目录或 `desktop/` 的 `go.mod`、`go.sum`、`go.work`、`go.work.sum`，以及 `desktop/vendor/modules.txt`、`rust-toolchain.toml` 或 `scripts/desktop/build-desktop-core.sh` 的增删改都会触发，包括只换 Viva `replace`、回退或只改 Core pin。不依赖标签或业务目录。普通业务改动仍按影响范围跑本地基线。
+
+在同一台空闲 Linux（GNU time）或 macOS 机器准备两个干净、可信的检出。使用相同 Go、Rust 工具链，设置 `BASE`、`HEAD_DIR` 为两端目录，`BASE_SHA`、`HEAD_SHA` 为已核实的完整 PR 提交，`MACHINE` 为稳定机器标签，`OUT` 为父目录已存在、尚未使用的新路径：
+
+```bash
+node scripts/desktop/perf/dependency-bench.mjs detect --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA"
+node scripts/desktop/perf/dependency-bench.mjs run \
+  --base "$BASE" --head "$HEAD_DIR" --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" \
+  --machine "$MACHINE" --out "$OUT"
+```
+
+只核对已有 `editor.txt`、`workbench.txt`、`special.txt`、`encoding.txt` 时，运行 `node scripts/desktop/perf/dependency-bench.mjs check-raw --out "$RAW_DIR"`。这是单端只读检查，不执行 Go、不生成修订清单，不替代双端门禁。
+
+`detect` 在含两端 Git 对象的仓库根目录运行；`run` 不切分支，先 base 后 head，按 Go 实际解析的 Viva 模块和版本记录，拒绝无修订的本地替换。两侧各锁定自己的 Core pin，强制 release；Core 未变时使用相同修订。混有业务或 Core 变化时，整份 PR 的结果不能单独归因给 Viva；另固定宿主只切换 Viva，记录不兼容所需的最小适配。**不要在带凭据的机器上运行不可信 PR**。CI 只用 `pull_request`、只读权限、无持久检出凭据的一次性 GitHub 托管机，不在长期参考机自动执行 PR 代码。
+
+- 两端分别调用 `editor-bench.sh`、`workbench-bench.sh` 的 `run --count 6`，各做一次 `compare`。使用原始 base 预算，变更预算要另开变更。当前完整矩阵为编辑器 183 项（含 `BenchmarkEditorViewMemory/history-*` 的保留堆、编辑增量、多文档关闭后内存）、工作台 28 项。新增子项需同步 `dependency-scenarios.mjs` 和测试。
+- `special.txt`：GitLogSteady、GitLogAppend100（含发布耗时）、ChromeEditorScroll、ChromeTooltips 共 13 项，200ms × 6。`encoding.txt`：LargeDocumentEncoding 的读取、首帧和写入，三种编码，64MiB、1x × 6。`history-1.txt` 至 `history-6.txt`：通过 `go test -exec` 只计 `TestVcsFileHistoryLoadsPaginatesAndClears` 测试进程峰值 RSS，不含编译；是合成的查看历史、分页和清除场景，不是整机常驻内存。
+- `checks.jsonl` 必须明确通过滚轮跟随帧时间、边界停止、零分配，Git 快滚预取、标题提示稳态及快捷键查找零分配六项测试；不按空闲或光标定时闪烁的帧数猜测回归。
+- `report.md` 按场景列出中位数、绝对差和百分比、最大分配次数、原预算和结论。缺端、缺样本、子项失败、跳过、机器或修订不符、原始文件摘要变化和零分配路径新增分配均失败。原 CPU 不匹配时不判绝对时间预算。已有超预算和新增超预算分列；即使预算内，耗时增长超过 15% 且至少增加 20 ns/op 也需复核。强制 GC 的内存项看保留量，不用计时定性。
+- 共享 runner 的计时异常只触发复核，不凭单次结果下性能结论。按[贡献流程](../CONTRIBUTING.md#依赖变更的性能证据)在空闲参考机交替复测、保留全部样本并在 PR 写明逐项解释、修复或回退与复测结果。未解释不得合入。无头测试不证明原生上屏、P95/P99 或其他平台表现。
+- 可追加 `--release "$RELEASE_SIDE" --fixed "$FIXED_SIDE"`，分别指向在同一参考机生成并留存的发布版、审核固定版的单端目录（含 `revision.json` 和全部原始文件）。不自动更新，缺失会注明未验证；更新时保留旧证据、原因、对照与评审记录。CI 的短期 artifact 不替代长期存档。
+
+CI 在 ubuntu-22.04 托管机上运行，机器标签为 `github-hosted-ubuntu-22.04`；CPU 与参考机不同，不判绝对时间预算。两端在 `.artifacts/perf-base`、`.artifacts/perf-head` 独立检出，`.artifacts/dependency-perf/` 保存本次报告、清单、预算、原始输出和日志。失败也尝试上传 `dependency-perf-<head SHA>-<attempt>`，保留 14 天；失败时先查 `failure.txt` 与对应步骤的 `.stderr`。仅属本次运行，不能复制到别的检出冒充新结果；本地自行清理，CI 随 runner 销毁，不进入安装包。PR 附当前运行与 artifact 链接，提交变化后重跑。
+
 ### Desktop CI 如何判定
 
 - [分类器](../scripts/ci/desktop-ci/detect-release-only.mjs) 比较事件中的两个提交。新增 `docs/releases/v<版本>.md` 时，范围分类还要检查说明格式和目标提交内的 `desktop/viva.toml` 应用版本。只改历史说明时保留旧版本。手动运行始终选择完整检查。[汇总脚本](../scripts/ci/desktop-ci/verify-ci-gate.mjs) 判定选中的作业是否成功。Draft、Ready 和纯发版允许跳过的任务见[合入核对表](../CONTRIBUTING.md#维护者在合入前核对)。缺失、失败、取消和意外跳过均不能视为通过。
@@ -139,9 +165,9 @@ Desktop CI 的 Build 命令发现截图由 `TestVisualBuildCommandDiscovery` 写
 
 项目树失焦后的选择由 `TestVisualProjectTreeMissingFile` 验证。Linux Desktop CI 将明暗主题和中英文截图写入当前工作树的 `.artifacts/project-tree-visual/`，上传后保留 14 天。截图对应本次提交、主题、语言、渲染平台、Go 工具链和固定的 Viva 与 Core 版本，不跨工作树复制。运行器清理本地输出，截图不进入安装包。
 
-Viva 编辑器性能基线 `scripts/desktop/perf/editor-bench.sh` 把每次运行的原始输出和 Markdown 预算报告写入当前工作树的 `.artifacts/editor-perf/`（`run-<UTC 时间戳>.txt`、`record-<UTC 时间戳>.txt` 及同名 `.md`，以及开发者用 `--out` 指定在该目录下的文件）。它们只属于这一次运行，受源码修订、机器、CPU、运行时负载、Go 工具链和大文档大小（默认 10 MiB，可用 `LITHE_EDITOR_PERF_LARGE_BYTES` 或 `--large-bytes` 修改）影响；没有可验证的跨树身份 stamp，不跨工作树复制，由开发者在本地清理；该基线不是 CI 必跑项，CI 不运行基准，也没有 artifact。随仓库提交的历史记录 `desktop/benchmarks/history/*.jsonl` 由 Git 跟踪，属于源码而不是下载或生成资源，各工作树从 Git 检出。这些文件都不进入安装包，也不会改变代码签名或增量更新。
+Viva 编辑器性能基线 `scripts/desktop/perf/editor-bench.sh` 把每次运行的原始输出和 Markdown 预算报告写入当前工作树的 `.artifacts/editor-perf/`（`run-<UTC 时间戳>.txt`、`record-<UTC 时间戳>.txt` 及同名 `.md`，以及开发者用 `--out` 指定在该目录下的文件）。它们只属于这一次运行，受源码修订、机器、CPU、运行时负载、Go 工具链和大文档大小（默认 10 MiB，可用 `LITHE_EDITOR_PERF_LARGE_BYTES` 或 `--large-bytes` 修改）影响；没有可验证的跨树身份 stamp，不跨工作树复制，由开发者在本地清理；普通业务变更按影响范围本地运行，依赖变更另有[同机双基线门禁](#依赖变更的同机双基线)。随仓库提交的历史记录 `desktop/benchmarks/history/*.jsonl` 由 Git 跟踪，属于源码而不是下载或生成资源，各工作树从 Git 检出。这些文件都不进入安装包，也不会改变代码签名或增量更新。
 
-工作台性能基线 `scripts/desktop/perf/workbench-bench.sh` 把每次运行的原始输出和 Markdown 预算报告写入当前工作树的 `.artifacts/workbench-perf/`，文件命名与编辑器基线相同。基准运行时在 Go 测试的临时目录里生成项目夹具（最多两万个小文件），测试结束时由 Go 删除，不留在工作树。输出只属于这一次运行，受源码修订、固定的 Core 修订、机器、CPU、运行时负载和 Go 工具链影响，没有可验证的跨树身份 stamp，不跨工作树复制，由开发者在本地清理；该基线不是 CI 必跑项，CI 不运行基准，也没有 artifact。随仓库提交的历史记录 `desktop/benchmarks/workbench-history/*.jsonl` 由 Git 跟踪，属于源码。这些文件都不进入安装包，也不会改变代码签名或增量更新。
+工作台性能基线 `scripts/desktop/perf/workbench-bench.sh` 把每次运行的原始输出和 Markdown 预算报告写入当前工作树的 `.artifacts/workbench-perf/`，文件命名与编辑器基线相同。基准运行时在 Go 测试的临时目录里生成项目夹具（最多两万个小文件），测试结束时由 Go 删除，不留在工作树。输出只属于这一次运行，受源码修订、固定的 Core 修订、机器、CPU、运行时负载和 Go 工具链影响，没有可验证的跨树身份 stamp，不跨工作树复制，由开发者在本地清理；普通业务变更按影响范围本地运行，依赖变更另有[同机双基线门禁](#依赖变更的同机双基线)。随仓库提交的历史记录 `desktop/benchmarks/workbench-history/*.jsonl` 由 Git 跟踪，属于源码。这些文件都不进入安装包，也不会改变代码签名或增量更新。
 
 Viva 的 Core 源码检出、Cargo 目标目录和暂存静态库位于当前工作树的
 `.artifacts/desktop/lithe-core-rust/` 与 `.artifacts/desktop/lithe-core/`。暂存身份记录包含
