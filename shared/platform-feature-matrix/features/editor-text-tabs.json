@@ -4,8 +4,8 @@
   "group": "文本编辑",
   "capability": "打开、编辑、保存和关闭文本标签，并在标签组间切换与移动",
   "owner": "Editor",
-  "verification": "打开多个文件并输入、保存、关闭，检查脏状态与未保存确认；拖动重排和分栏后检查内容、撤销与焦点，关闭命令应作用于当前文件、差异、查看器或日志标签。",
-  "notes": "关闭标签默认快捷键仅在 macOS 绑定命令键加 W，Windows 和 Linux 可在快捷键设置中自行绑定。",
+  "verification": "打开多个文件并输入、保存、关闭，检查脏状态与未保存确认；拖动重排和分栏后检查内容、撤销与焦点，关闭命令应作用于当前文件、差异、查看器或日志标签。 #3254：重复整篇替换、保存、撤销重做后分支编辑，核对超限仅淘汰完整操作、保存点脏状态和关闭释放。定向用例 TestHistoryBudget*、TestRetention*。",
+  "notes": "关闭标签默认快捷键仅在 macOS 绑定命令键加 W，Windows 和 Linux 可在快捷键设置中自行绑定。 每个编辑视图的文本撤销与重做合计至多 1000 组，历史独占的 Rope 存储和快照预算为 32 MiB；不计当前和保存点共享内容。最旧组先淘汰，单步仍超限则不能反向恢复。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -16,7 +16,11 @@
       "desktop/internal/workbench/commands.go",
       "desktop/internal/workbench/root.go",
       "desktop/internal/shortcuts/shortcuts.go",
-      "desktop/internal/workbench/close_tab_shortcut_test.go"
+      "desktop/internal/workbench/close_tab_shortcut_test.go",
+      "desktop/internal/editorview/history.go",
+      "desktop/internal/editorview/history_test.go",
+      "desktop/internal/editor/rope/retention.go",
+      "desktop/internal/editor/rope/retention_test.go"
     ]
   },
   "windows": {
@@ -29,7 +33,11 @@
       "desktop/internal/workbench/commands.go",
       "desktop/internal/workbench/root.go",
       "desktop/internal/shortcuts/shortcuts.go",
-      "desktop/internal/workbench/close_tab_shortcut_test.go"
+      "desktop/internal/workbench/close_tab_shortcut_test.go",
+      "desktop/internal/editorview/history.go",
+      "desktop/internal/editorview/history_test.go",
+      "desktop/internal/editor/rope/retention.go",
+      "desktop/internal/editor/rope/retention_test.go"
     ]
   },
   "linux": {
@@ -42,7 +50,11 @@
       "desktop/internal/workbench/commands.go",
       "desktop/internal/workbench/root.go",
       "desktop/internal/shortcuts/shortcuts.go",
-      "desktop/internal/workbench/close_tab_shortcut_test.go"
+      "desktop/internal/workbench/close_tab_shortcut_test.go",
+      "desktop/internal/editorview/history.go",
+      "desktop/internal/editorview/history_test.go",
+      "desktop/internal/editor/rope/retention.go",
+      "desktop/internal/editor/rope/retention_test.go"
     ]
   },
   "legacy": {

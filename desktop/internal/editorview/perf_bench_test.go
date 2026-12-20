@@ -622,7 +622,8 @@ func BenchmarkEditorViewRewrap(b *testing.B) {
 	}
 }
 
-// BenchmarkEditorViewMemory is what one open document keeps alive besides the bytes the worker read:
+// BenchmarkEditorViewMemory measures open documents and edited views with history. The original
+// open cases count what one document keeps alive besides the bytes the worker read:
 // the rope, the line index, the highlighter's caches and the first frame's buffers, in bytes, as
 // "retained-B" and per byte of the text as "retained/text-byte". The timing of this benchmark is not
 // meaningful, as it forces collections to count.
@@ -667,5 +668,137 @@ func BenchmarkEditorViewMemory(b *testing.B) {
 				b.ReportMetric(float64(retained)/float64(len(text)), "retained/text-byte")
 			})
 		}
+	}
+	for _, size := range editorperf.Sizes() {
+		for _, scenario := range []string{"typing", "replace", "branch", "undo-redo", "close-multiple"} {
+			for _, minimap := range []bool{false, true} {
+				name := "history-" + scenario + "-minimap-off"
+				if minimap {
+					name = "history-" + scenario + "-minimap-on"
+				}
+				b.Run(name+"/"+size.Name, func(b *testing.B) {
+					benchHistoryMemory(b, size, scenario, minimap)
+				})
+			}
+		}
+	}
+}
+
+// Compare live heaps, not the logical sizes of snapshots. The edit delta includes changes to
+// the view's caches and current text; it is not the history implementation's own accounting.
+func benchHistoryMemory(b *testing.B, size editorperf.Size, scenario string, minimap bool) {
+	b.ReportAllocs()
+	text := editorperf.Text(editorperf.Go, size.Bytes)
+	cfg := benchConfig(b, editorperf.Go, text, true)
+	canvas := new(gfx.Canvas)
+	warm := New(cfg)
+	warm.hl.Close()
+	warm.SetMinimap(minimap)
+	frame(warm, canvas)
+	warm.Close()
+	cfg.Content = Content{}
+	open := func() *View {
+		c := cfg
+		c.Content = Prepare(text)
+		v := New(c)
+		v.hl.Close()
+		v.SetMinimap(minimap)
+		frame(v, canvas)
+		return v
+	}
+	count := 1
+	if scenario == "close-multiple" {
+		count = 3
+	}
+	var retained, edited, closed int64
+	for b.Loop() {
+		before := int64(editorperf.LiveHeap())
+		views := make([]*View, count)
+		for i := range views {
+			views[i] = open()
+		}
+		opened := int64(editorperf.LiveHeap())
+		for _, v := range views {
+			benchHistoryEdits(b, v, canvas, text, scenario)
+		}
+		live := int64(editorperf.LiveHeap())
+		runtime.KeepAlive(views)
+		edited += live - opened
+		for _, v := range views {
+			v.Close()
+		}
+		if count > 1 {
+			// Release the last frame along with the documents, not via b.Cleanup at run end.
+			clear(views)
+			canvas.Reset()
+			closed += int64(editorperf.LiveHeap()) - before
+		}
+		retained += live - before
+	}
+	runtime.KeepAlive(canvas)
+	perDoc := float64(b.N * count)
+	b.ReportMetric(float64(retained)/perDoc, "retained-B")
+	b.ReportMetric(float64(retained)/perDoc/float64(len(text)), "retained/text-byte")
+	b.ReportMetric(float64(edited)/perDoc, "edit-delta-B/doc")
+	if count > 1 {
+		b.ReportMetric(float64(closed)/float64(b.N), "after-close-B")
+	}
+}
+
+func benchHistoryEdits(b *testing.B, v *View, canvas *gfx.Canvas, text []byte, scenario string) {
+	b.Helper()
+	if scenario == "typing" {
+		v.GoToLine(v.text.LineCount()/2 + 1)
+		// Spaces start new undo groups while adjacent letters coalesce.
+		const word = " abc"
+		for range 64 {
+			for _, ch := range word {
+				v.applyText(app.TextEvent{Kind: app.TextInsert, Text: string(ch)})
+				frame(v, canvas)
+			}
+		}
+		requireLength(b, v, len(text)+64*len(word))
+		return
+	}
+
+	// Eight distinct replacements at the default large size put 80 MiB of old text under
+	// pressure. Shorter sequences leave room for both stacks and bound the multi-view case.
+	steps := 4
+	switch scenario {
+	case "replace":
+		steps = 8
+	case "close-multiple":
+		steps = 2
+	}
+	for i := range steps {
+		v.SelectAll()
+		paste := string(rune('A'+i)) + string(text[1:])
+		v.applyText(app.TextEvent{Kind: app.TextPaste, Text: paste})
+		frame(v, canvas)
+		if v.text.Len() != len(text) || v.text.ByteAt(0) != paste[0] {
+			b.Fatalf("replacement %d did not install the expected document", i)
+		}
+	}
+	if scenario == "branch" || scenario == "undo-redo" {
+		if !v.Undo() {
+			b.Fatal("no replacement to undo")
+		}
+		frame(v, canvas)
+		if scenario == "branch" {
+			placeCaret(v, 0)
+			v.applyText(app.TextEvent{Kind: app.TextInsert, Text: "x"})
+			if v.Redo() {
+				b.Fatal("branch edit left the discarded replacement redoable")
+			}
+		} else {
+			if !v.Redo() {
+				b.Fatal("no replacement to redo")
+			}
+			frame(v, canvas)
+			if !v.Undo() { // Sample with history on both sides of the current document.
+				b.Fatal("cannot undo the redone replacement")
+			}
+		}
+		frame(v, canvas)
 	}
 }

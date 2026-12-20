@@ -121,6 +121,7 @@ type snapshot struct {
 	// restores the scroll range without measuring the document again.
 	widest  int
 	stateID uint64
+	pushed  int
 }
 
 // editKind says how an edit merges with the one before it into one undo step.
@@ -174,6 +175,7 @@ type View struct {
 	caretUTF16Offset, caretUTF16Line, caretUTF16Column int
 	caretUTF16Valid                                    bool
 	undo, redo                                         []snapshot
+	history                                            historyBudget
 	// cursorUndo and cursorRedo hold the selections keyboard moves left, newest last.
 	// cursorPending says Undo should restore a selection before undoing text, and
 	// cursorRedoPending says Redo should restore a selection before redoing text.
@@ -340,6 +342,9 @@ func New(cfg Config) *View {
 	cfg.Content = Content{}
 	text := content.text
 	v := &View{cfg: cfg, text: text, saved: text, stateID: 1, nextStateID: 1, goal: -1, indentUnit: content.indent, widest: content.widest, font: DefaultFont()}
+	v.history.limit = historyByteLimit
+	v.history.Move(rope.Rope{}, text)
+	v.history.Move(rope.Rope{}, text)
 	v.blame.clearHover()
 	content.rows.take(v)
 	if v.indentUnit == "" {
@@ -427,6 +432,7 @@ func (v *View) SetMarkers(markers []Marker) {
 
 // Close stops the view's background highlighter.
 func (v *View) Close() {
+	v.clearHistory()
 	v.wheelCanvas = nil
 	v.dropRowsJob()
 	v.hl.Close()
@@ -485,21 +491,12 @@ func (v *View) RecordUndoCheckpoint() {
 		return
 	}
 	v.pushUndo(v.snapshot())
+	v.trimHistory()
 	v.revision++
 	v.lastKind = editOther
 	if v.cfg.Notify != nil {
 		v.cfg.Notify()
 	}
-}
-
-func (v *View) pushUndo(s snapshot) {
-	v.undo = append(v.undo, s)
-	if len(v.undo) > undoLimit {
-		v.undo = v.undo[len(v.undo)-undoLimit:]
-	}
-	v.redo = v.redo[:0]
-	v.nextStateID++
-	v.stateID = v.nextStateID
 }
 
 // Text is the document's current content, and the rope it was taken from for MarkSaved.
@@ -651,13 +648,21 @@ func (v *View) replaceContent(content Content, fromDisk bool) bool {
 	if fromDisk {
 		v.pushUndo(v.snapshot())
 	} else {
-		v.undo, v.redo = nil, nil
+		v.clearHistory()
 		v.nextStateID++
 		v.stateID = v.nextStateID
 	}
 	v.ClearInlayHints()
+	if fromDisk {
+		v.history.Move(v.text, content.text)
+		v.history.Move(v.saved, content.text)
+	} else {
+		v.history.Move(rope.Rope{}, content.text)
+		v.history.Move(rope.Rope{}, content.text)
+	}
 	v.text = content.text
 	v.saved = v.text
+	v.trimHistory()
 	v.revision++
 	v.clearCursorHistory()
 	v.hl.SetText(v.text)
@@ -690,7 +695,9 @@ func (v *View) SavedBytes() []byte { return v.saved.Bytes() }
 
 // MarkSaved records that text was written out, so the view is clean while it shows it.
 func (v *View) MarkSaved(text rope.Rope) {
+	v.history.Move(v.saved, text)
 	v.saved = text
+	v.trimHistory()
 	v.compare()
 }
 
@@ -1027,7 +1034,7 @@ func (v *View) edit(start, end int, text string, kind editKind) {
 	if v.vim.on {
 		v.vim.grouped = true
 	}
-	v.redo = v.redo[:0]
+	v.discardRedo()
 	var change Edit
 	if v.cfg.OnEdit != nil {
 		change = v.editBetween(start, end, text)
@@ -1044,6 +1051,7 @@ func (v *View) edit(start, end int, text string, kind editKind) {
 	adjustedCells, adjusted := v.adjustCaretLine(firstLine, start, end, text)
 	before := v.text
 	v.text = before.Replace(start, end, []byte(text))
+	v.moveAfterEdit(before)
 	if len(v.vim.marks) > 0 {
 		v.vimShiftMarks(start, end, len(text))
 	}
@@ -1127,7 +1135,7 @@ func (v *View) reportEdit(edit Edit) {
 
 // snapshot is the text and selection as they are now.
 func (v *View) snapshot() snapshot {
-	return snapshot{text: v.text, anchor: v.anchor, caret: v.caret, extra: slices.Clone(v.extra), scroll: v.scroll, scrollX: v.scrollX, widest: v.widest, stateID: v.stateID}
+	return snapshot{pushed: v.revision, text: v.text, anchor: v.anchor, caret: v.caret, extra: slices.Clone(v.extra), scroll: v.scroll, scrollX: v.scrollX, widest: v.widest, stateID: v.stateID}
 }
 
 // restore makes s the view's text and selection. The texts of an undo step are versions of one
@@ -1176,25 +1184,11 @@ func (v *View) restore(s snapshot) {
 
 // Undo takes back the last edit; Redo does it again.
 func (v *View) Undo() bool {
-	if len(v.undo) == 0 {
-		return false
-	}
-	last := v.undo[len(v.undo)-1]
-	v.undo = v.undo[:len(v.undo)-1]
-	v.redo = append(v.redo, v.snapshot())
-	v.restore(last)
-	return true
+	return v.stepHistory(&v.undo, &v.redo)
 }
 
 func (v *View) Redo() bool {
-	if len(v.redo) == 0 {
-		return false
-	}
-	next := v.redo[len(v.redo)-1]
-	v.redo = v.redo[:len(v.redo)-1]
-	v.undo = append(v.undo, v.snapshot())
-	v.restore(next)
-	return true
+	return v.stepHistory(&v.redo, &v.undo)
 }
 
 // insert puts text in place of the selection.

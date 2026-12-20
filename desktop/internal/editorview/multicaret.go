@@ -105,7 +105,10 @@ func (v *View) eachCaret(op func() bool) bool {
 	if !v.multiEdit {
 		// The undo step the edits make restores every selection as it was before them.
 		v.multiEdit, v.multiUndo, v.multiBefore = true, false, v.snapshot()
-		defer func() { v.multiEdit = false }()
+		defer func() {
+			v.multiEdit = false
+			v.multiBefore = snapshot{}
+		}()
 	}
 	goal := v.goal
 	acted := false
