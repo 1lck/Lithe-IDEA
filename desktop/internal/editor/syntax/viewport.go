@@ -16,8 +16,9 @@ type viewportState struct {
 }
 
 type viewportCheckpoint struct {
-	line  int
-	state lexState
+	line       int
+	state, end lexState
+	hasEnd     bool
 }
 
 type viewportCandidates struct {
@@ -28,10 +29,41 @@ type viewportCandidates struct {
 	stale       bool
 }
 
+func (v *viewportState) canReuse(line int, collect bool) bool {
+	at, found := slices.BinarySearchFunc(v.states, line, func(p viewportCheckpoint, line int) int { return p.line - line })
+	if !found || !v.states[at].hasEnd {
+		return false
+	}
+	if !collect {
+		return true
+	}
+	at, _ = slices.BinarySearchFunc(v.parts, line, func(p viewportCandidates, line int) int { return p.last - line })
+	return at < len(v.parts) && v.parts[at].first <= line && !v.parts[at].stale && v.parts[at].part.reason == "" &&
+		!v.parts[at].part.bracketsOmitted && !v.parts[at].part.variablesOmitted
+}
+
+func (v *viewportState) converged(line int, end lexState, part candidatePart, collect bool) bool {
+	at, found := slices.BinarySearchFunc(v.states, line, func(p viewportCheckpoint, line int) int { return p.line - line })
+	if !found || !v.states[at].hasEnd || !end.equal(v.states[at].end) {
+		return false
+	}
+	if !collect {
+		return true
+	}
+	at, _ = slices.BinarySearchFunc(v.parts, line, func(p viewportCandidates, line int) int { return p.last - line })
+	old := v.parts[at]
+	return !part.bracketsOmitted && !part.variablesOmitted && part.end == old.states[line-old.first+1]
+}
+
 func (v *viewportState) edit(text rope.Rope, first int) {
 	at, _ := slices.BinarySearchFunc(v.states, first+1, func(p viewportCheckpoint, line int) int { return p.line - line })
 	clear(v.states[at:])
 	v.states = v.states[:at]
+	if at > 0 && v.states[at-1].line == first {
+		// Only the input survived. A cancelled edit must not leave a reusable output.
+		v.states[at-1].end = lexState{}
+		v.states[at-1].hasEnd = false
+	}
 	// A changed start state invalidates every later candidate, even if its text survived.
 	at, _ = slices.BinarySearchFunc(v.parts, first, func(p viewportCandidates, line int) int { return p.last - line })
 	if at < len(v.parts) && v.parts[at].first < first {
@@ -42,10 +74,11 @@ func (v *viewportState) edit(text rope.Rope, first int) {
 	v.parts = v.parts[:at]
 }
 
-func (v *viewportState) remember(line int, state lexState, capacity int) {
+func (v *viewportState) remember(line int, state, end lexState, complete bool, capacity int) {
+	point := viewportCheckpoint{line: line, state: state, end: end, hasEnd: complete}
 	at, found := slices.BinarySearchFunc(v.states, line, func(p viewportCheckpoint, line int) int { return p.line - line })
 	if found {
-		v.states[at].state = state
+		v.states[at] = point
 		return
 	}
 	// A view can visit arbitrarily many places. Retain only a bounded set of nearby states.
@@ -54,7 +87,7 @@ func (v *viewportState) remember(line int, state lexState, capacity int) {
 		v.states = v.states[:0]
 		at = 0
 	}
-	v.states = slices.Insert(v.states, at, viewportCheckpoint{line, state})
+	v.states = slices.Insert(v.states, at, point)
 }
 
 func (h *Highlighter) viewportStartState(text rope.Rope, line int) lexState {
@@ -70,6 +103,9 @@ func (h *Highlighter) viewportStartState(text rope.Rope, line int) lexState {
 	if at > 0 {
 		point := h.viewport.states[at-1]
 		from, state = point.line, point.state
+		if point.hasEnd {
+			from, state = point.line+1, point.end
+		}
 	}
 	if line-from > replayLimit {
 		// A distant jump never walks an unbounded prefix to recover lexical state.
@@ -91,10 +127,17 @@ func (h *Highlighter) viewportStartState(text rope.Rope, line int) lexState {
 
 // clip keeps the immutable slices and lexical boundaries of a surviving batch fragment.
 func (item viewportCandidates) clip(text rope.Rope, first, last int) viewportCandidates {
+	return item.clipShifted(text, first, last, 0)
+}
+
+// Candidates retain their original absolute offsets. Search in those coordinates
+// and let gatherCandidates apply the displacement once, without mutating snapshots.
+func (item viewportCandidates) clipShifted(text rope.Rope, first, last, extra int) viewportCandidates {
 	part := item.part
-	start, end := uint32(text.LineStart(first)), uint32(text.LineStart(last+1))
+	shift := text.LineStart(item.first) - part.base + extra
+	start, end := uint32(text.LineStart(first)-shift), uint32(text.LineStart(last+1)-shift)
 	if last == text.LineCount()-1 {
-		end = uint32(text.Len() + 1)
+		end = uint32(text.Len() + 1 - shift)
 	}
 	lo, _ := slices.BinarySearchFunc(part.brackets, start, func(b Bracket, offset uint32) int { return int(b.Offset) - int(offset) })
 	hi, _ := slices.BinarySearchFunc(part.brackets, end, func(b Bracket, offset uint32) int { return int(b.Offset) - int(offset) })
@@ -110,7 +153,7 @@ func (item viewportCandidates) clip(text rope.Rope, first, last int) viewportCan
 	return viewportCandidates{first: first, last: last, part: part, states: states, stopped: item.stopped, stale: item.stale}
 }
 
-func (v *viewportState) storeCandidates(text rope.Rope, first, last int, part candidatePart, states []candidateLexState, stopped, capacity int, pins []LineRange) {
+func (v *viewportState) storeCandidates(text rope.Rope, first, last int, part candidatePart, states []candidateLexState, stopped, capacity int, pins []LineRange, byteDelta int) {
 	lo, _ := slices.BinarySearchFunc(v.parts, first, func(p viewportCandidates, line int) int { return p.last - line })
 	hi := lo
 	for hi < len(v.parts) && v.parts[hi].first < last {
@@ -125,7 +168,7 @@ func (v *viewportState) storeCandidates(text rope.Rope, first, last int, part ca
 	replacement[count] = viewportCandidates{first: first, last: last - 1, part: part, states: slices.Clone(states), stopped: stopped}
 	count++
 	if hi > lo && v.parts[hi-1].last >= last {
-		replacement[count] = v.parts[hi-1].clip(text, last, v.parts[hi-1].last)
+		replacement[count] = v.parts[hi-1].clipShifted(text, last, v.parts[hi-1].last, byteDelta)
 		count++
 	}
 	v.parts = slices.Replace(v.parts, lo, hi, replacement[:count]...)
@@ -221,16 +264,27 @@ func (h *Highlighter) stepViewport() bool {
 		h.viewport.states = h.viewport.states[:0]
 		h.viewport.parts = h.viewport.parts[:0]
 	}
-	for _, edit := range edits {
-		h.viewport.edit(text, edit.start)
+	reuse := len(edits) == 1 && edits[0].tryReuse
+	if !reuse {
+		for _, edit := range edits {
+			h.viewport.edit(text, edit.start)
+		}
 	}
 	h.ui.ctx = ctx
+	var lexical [segmentLines + 1]lexState
+	var incomplete [segmentLines]bool
 	var offsets [segmentLines + 1]int
 	var part candidatePart
 	var states [segmentLines + 1]candidateLexState
 	stopped := -1
 	collect := h.collectCandidates && text.Len() <= RainbowBracketMaxBytes
 	h.mu.Lock()
+	// Scrolling may have dropped the edited line, or added requests that need
+	// different candidate boundaries. In either case use ordinary invalidation.
+	if reuse && (ctx.Err() != nil || !h.cache.pinned(int32(edits[0].start)) || h.cache.pendingLine() != edits[0].start) {
+		h.viewport.edit(text, edits[0].start)
+		reuse = false
+	}
 	if h.gen == gen && h.analysisRevision == revision && ctx.Err() == nil && h.viewport.revision != revision {
 		h.viewport.revision = revision
 		if collect {
@@ -249,6 +303,10 @@ func (h *Highlighter) stepViewport() bool {
 					})
 					if !found || h.viewport.parts[at].stale || h.viewport.parts[at].part.bracketsOmitted || h.viewport.parts[at].part.variablesOmitted {
 						h.cache.markPending(line)
+						if reuse {
+							h.viewport.edit(text, edits[0].start)
+							reuse = false
+						}
 					}
 				}
 			}
@@ -259,15 +317,15 @@ func (h *Highlighter) stepViewport() bool {
 		first = h.cache.pendingLine()
 	}
 	last := first
-	if first >= 0 {
+	if reuse {
+		last = first + 1
+	} else if first >= 0 {
 		last = h.cache.pendingEnd(first)
 	}
 	h.mu.Unlock()
 	if first >= 0 {
 		state := h.viewportStartState(text, first)
-		if ctx.Err() == nil {
-			h.viewport.remember(first, state, h.cache.capacity)
-		}
+		lexical[0] = state
 		variables := variableCandidates{rules: h.syntax.language.Candidates, limit: rainbowVariableMaxCount}
 		variables.state = h.viewport.candidateStartState(first)
 		part.start = variables.state
@@ -283,6 +341,8 @@ func (h *Highlighter) stepViewport() bool {
 			offsets[line-first] = len(w.out)
 			states[line-first] = variables.state
 			state = w.tokenize(text, line, state)
+			lexical[line-first+1] = state
+			incomplete[line-first] = w.reason != ""
 			if collect && part.reason == "" {
 				if w.reason != "" {
 					part.reason, stopped = w.reason, line
@@ -300,18 +360,32 @@ func (h *Highlighter) stepViewport() bool {
 		part.end = variables.state
 		states[last-first] = variables.state
 		part.variables, part.roles = variables.ranges, variables.roles
-		if ctx.Err() == nil {
-			h.viewport.remember(last, state, h.cache.capacity)
-		}
 	}
 
 	h.mu.Lock()
 	h.processing = false
 	h.cancel = nil
 	changedFirst, changedLast := -1, -1
-	if h.gen == gen && h.analysisRevision == revision && !h.closed && ctx.Err() == nil && first >= 0 {
+	publish := h.gen == gen && h.analysisRevision == revision && !h.closed && ctx.Err() == nil && first >= 0
+	byteDelta := 0
+	if reuse {
+		if !publish || h.ui.reason != "" || !h.viewport.converged(first, lexical[1], part, collect) {
+			h.viewport.edit(text, edits[0].start)
+			reuse = false
+		} else {
+			byteDelta = edits[0].byteDelta
+		}
+	}
+	if publish {
+		if !reuse {
+			// The last line's output already supplies the next input. A separate
+			// sentinel would evict an entire cache when the viewport fills it.
+			for line := first; line < last; line++ {
+				h.viewport.remember(line, lexical[line-first], lexical[line-first+1], !incomplete[line-first], h.cache.capacity)
+			}
+		}
 		if collect {
-			h.viewport.storeCandidates(text, first, last, part, states[:last-first+1], stopped, h.cache.capacity, h.cache.pins)
+			h.viewport.storeCandidates(text, first, last, part, states[:last-first+1], stopped, h.cache.capacity, h.cache.pins, byteDelta)
 			h.viewport.refreshSuccessor(last, part.end, &h.cache)
 		}
 		for line := first; line < last; line++ {
@@ -323,6 +397,14 @@ func (h *Highlighter) stepViewport() bool {
 					changedFirst = line
 				}
 				changedLast = line
+			}
+		}
+		if reuse {
+			if from, to := h.cache.confirmSuffix(last); from >= 0 {
+				if changedFirst < 0 {
+					changedFirst = from
+				}
+				changedLast = to
 			}
 		}
 	}

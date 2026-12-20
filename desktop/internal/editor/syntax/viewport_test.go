@@ -10,6 +10,157 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
 )
 
+// Interleave a foreground request with the worker deterministically, without
+// sleeping or starting a second worker.
+type interruptViewportTokenizer struct {
+	lineSource
+	interrupt func()
+}
+
+func (s interruptViewportTokenizer) tokenizeLine(t *lineTokenizer, text rope.Rope, line int, state lexState, long bool) (lexState, bool) {
+	s.interrupt()
+	return s.lineSource.tokenizeLine(t, text, line, state, long)
+}
+
+func TestViewportEditCancelledBeforeCommit(t *testing.T) {
+	for _, action := range []string{"edit", "scroll", "reset"} {
+		t.Run(action, func(t *testing.T) {
+			text := rope.FromString("package main\n" + strings.Repeat("var value = (1)\n", 14))
+			var changes [][2]int
+			h := newHighlighter(testSyntax(t, "go"), text, HighlighterOptions{
+				CollectCandidates: true, CacheLines: 16, LineLimit: -1,
+				OnChange: func(first, last int) { changes = append(changes, [2]int{first, last}) },
+			}, false)
+			defer h.Close()
+			h.Prepare(0, 15)
+			drain(t, h)
+			changes = nil
+			at := text.LineStart(2)
+			next := text.Insert(at, []byte("// "))
+			h.Edit(next, at, at, at+3)
+			if got := pairs(h.Line(nil, 8)); !slices.Equal(got, plainLine[:]) {
+				t.Fatalf("unconfirmed suffix returned stale tokens: %v", got)
+			}
+			source := h.ui.src
+			h.ui.src = interruptViewportTokenizer{source, func() {
+				h.ui.src = source
+				switch action {
+				case "edit":
+					pos := next.LineStart(5)
+					next = next.Insert(pos, []byte("/*"))
+					h.Edit(next, pos, pos, pos+2)
+				case "scroll":
+					h.Prepare(6, 12)
+				case "reset":
+					next = rope.FromString("package other\nvar fresh = (2)\n")
+					h.SetText(next)
+				}
+			}}
+			h.step()
+			if h.ui.src != source || len(changes) != 0 {
+				t.Fatalf("interrupted worker did not run or published changes: %v", changes)
+			}
+			if _, err := h.Candidates(t.Context(), text); err != context.Canceled {
+				t.Fatalf("obsolete candidate version returned %v", err)
+			}
+			h.Prepare(0, next.LineCount()-1)
+			drain(t, h)
+			checkViewportEdit(t, h, next)
+			checkCache(t, &h.cache)
+			if h.cache.pending != 0 || len(h.viewport.states) > h.cache.capacity || len(h.viewport.parts) > h.cache.capacity {
+				t.Fatalf("pending=%d states=%d parts=%d", h.cache.pending, len(h.viewport.states), len(h.viewport.parts))
+			}
+		})
+	}
+}
+
+// A warm edit must use the actual input and output states of the edited line,
+// even in the middle of a batch. Compare offsets after both growing and shrinking it.
+func TestViewportSingleLineEditConverges(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		collect bool
+	}{{"tokens", false}, {"candidates", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			text := rope.FromString("package main\n" + strings.Repeat("var value = (42)\n", 3*segmentLines))
+			h := newHighlighter(testSyntax(t, "go"), text, HighlighterOptions{CollectCandidates: tc.collect, LineLimit: -1}, false)
+			defer h.Close()
+			h.Prepare(0, text.LineCount()-1)
+			drain(t, h)
+			count := &countingTokenSource{lineSource: h.ui.src}
+			h.ui.src = count
+			for _, change := range []struct {
+				line, remove int
+				insert       string
+			}{{13, 0, "// 界"}, {17, 0, " "}, {13, len("// 界"), ""}, {segmentLines - 1, 3, "var"}} {
+				at := text.LineStart(change.line)
+				next := text.Replace(at, at+change.remove, []byte(change.insert))
+				before := count.calls.Load()
+				var changes [][2]int
+				h.onChange = func(first, last int) { changes = append(changes, [2]int{first, last}) }
+				h.Edit(next, at, at+change.remove, at+len(change.insert))
+				h.Prepare(0, next.LineCount()-1)
+				if got := pairs(h.Line(nil, 60)); !slices.Equal(got, plainLine[:]) {
+					t.Fatalf("suffix read before convergence: %v", got)
+				}
+				drain(t, h)
+				if !covered(changes, 60) {
+					t.Fatalf("restored a placeholder without repaint: %v", changes)
+				}
+				if got := count.calls.Load() - before; got != 1 {
+					t.Fatalf("neutral edit on line %d tokenized %d lines, want only the edited line", change.line, got)
+				}
+				checkViewportEdit(t, h, next)
+				text = next
+			}
+		})
+	}
+}
+
+func checkViewportEdit(t *testing.T, h *Highlighter, text rope.Rope) {
+	t.Helper()
+	for line, want := range reference(h.Syntax(), text) {
+		if got := pairs(h.Line(nil, line)); !slices.Equal(got, want) {
+			t.Fatalf("line %d: tokens %v, want %v", line, got, want)
+		}
+	}
+	if h.collectCandidates {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		got, err := h.Candidates(ctx, text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		brackets, variables := RainbowCandidates(ctx, text, h.Syntax(), true, true)
+		if !slices.Equal(got.Brackets, brackets) || !slices.Equal(got.Variables, variables) || len(got.Reasons) != 0 {
+			t.Fatalf("viewport candidates differ from a fresh pass: brackets=%d/%d variables=%d/%d reasons=%v", len(got.Brackets), len(brackets), len(got.Variables), len(variables), got.Reasons)
+		}
+	}
+}
+
+func TestViewportEditPropagatesChangedStates(t *testing.T) {
+	for _, tc := range []struct {
+		name, before, after, suffix string
+	}{
+		{"comment", "//", "/*", strings.Repeat("var hidden = (1)\n", segmentLines+2) + "*/\n"},
+		{"accessor", "object+", "object.", strings.Repeat("\n", segmentLines+2) + "field\n"},
+		{"same line count", "//\n//", "//\n/*", "var hidden = (1)\n*/\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			text := rope.FromString("package main\n" + tc.before + "\n" + tc.suffix + "var visible = (2)\n")
+			h := newHighlighter(testSyntax(t, "go"), text, HighlighterOptions{CollectCandidates: true, LineLimit: -1}, false)
+			defer h.Close()
+			h.Prepare(0, text.LineCount()-1)
+			drain(t, h)
+			at := text.LineStart(1)
+			next := text.Replace(at, at+len(tc.before), []byte(tc.after))
+			h.Edit(next, at, at+len(tc.before), at+len(tc.after))
+			drain(t, h)
+			checkViewportEdit(t, h, next)
+		})
+	}
+}
+
 func TestHighlighterStopsOutsideRequestedRanges(t *testing.T) {
 	for _, language := range []string{"go", "json", "toml", "yaml"} {
 		t.Run(language, func(t *testing.T) {
