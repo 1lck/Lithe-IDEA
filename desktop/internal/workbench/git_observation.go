@@ -476,12 +476,93 @@ func (a *App) observeWorktreeChange(p *project) {
 	a.scheduleGitObservation(p)
 }
 
-// resumeGitObservation reads the Git status of the project shown once more as the window is
-// activated: a watch can miss changes, for example on a network volume.
+// sameOrWithin reports whether target equals dir or lies below dir.
+func sameOrWithin(dir, target string) bool {
+	if dir == "" || target == "" {
+		return false
+	}
+	dir = filepath.Clean(dir)
+	target = filepath.Clean(target)
+	if dir == target {
+		return true
+	}
+	return within(dir, target)
+}
+
+// workspaceTreeWatchHealthy reports whether a recursive workspace watch currently covers p.root
+// without error or truncation.
+func (p *project) workspaceTreeWatchHealthy() bool {
+	if p == nil {
+		return false
+	}
+	if p.remote != nil {
+		return p.remoteWatching()
+	}
+	return p.search.watchReady && p.search.watchAvailable && p.search.watch.active()
+}
+
+// gitMetadataWatchHealthy reports whether every Git metadata watch for p is installed and active
+// without hitting platform watch limits.
+func (p *project) gitMetadataWatchHealthy() bool {
+	if p == nil || p.observe.metadata == nil {
+		return false
+	}
+	if p.remote != nil {
+		if len(p.observe.remote) == 0 {
+			return false
+		}
+		for _, w := range p.observe.remote {
+			w.mu.Lock()
+			ok := w.watching && !w.lost && !w.limited
+			w.mu.Unlock()
+			if !ok || w.limitReported {
+				return false
+			}
+		}
+		return true
+	}
+	if len(p.observe.watches) == 0 || p.observe.refsTooLarge {
+		return false
+	}
+	for _, slot := range p.observe.watches {
+		if !slot.active() {
+			return false
+		}
+	}
+	return true
+}
+
+// worktreeWatchCoversRepository reports whether active workspace and Git metadata watches cover
+// the entire repository working tree, so window activation does not need a blind Git status poll.
+func (p *project) worktreeWatchCoversRepository() bool {
+	if !p.workspaceTreeWatchHealthy() || !p.gitMetadataWatchHealthy() {
+		return false
+	}
+	repoRoot := p.observe.metadata.RepositoryRoot
+	if repoRoot == "" {
+		return false
+	}
+	if sameOrWithin(p.root, repoRoot) {
+		return true
+	}
+	if p.git.aliases.canonicalProject != "" && p.git.aliases.canonicalRepo != "" {
+		return sameOrWithin(p.git.aliases.canonicalProject, p.git.aliases.canonicalRepo)
+	}
+	return false
+}
+
+// resumeGitObservation runs fallback Git status and repository-discovery checks on window
+// activation only when the workspace or Git metadata watches do not already cover the repository
+// cleanly. When healthy recursive workspace and metadata watches cover the repository root,
+// changes arrive through watch events with no blind scan.
 func (a *App) resumeGitObservation() {
 	if p := a.project; p != nil {
-		a.observeWorktreeChange(p)
-		a.resumeNestedRepoDiscovery(p)
+		if !p.worktreeWatchCoversRepository() {
+			a.observeWorktreeChange(p)
+		}
+		if !p.workspaceTreeWatchHealthy() {
+			a.resumeNestedRepoDiscovery(p)
+		}
 	}
 }
 

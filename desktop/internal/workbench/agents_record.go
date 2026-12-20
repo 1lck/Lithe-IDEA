@@ -365,6 +365,7 @@ func (a *App) loadRecordPage(p *project, record *agentRecord, before bool) {
 	ticket, id, revision := conversation.recordTicket, conversation.transcript.Session, conversation.transcript.Revision
 	viewer, cwd := record.viewer, agentFileDir(p, conversation)
 	agent, path, size, generation := record.agent, record.path, record.size, record.generation
+	service := a.plugins
 	a.background(p, agentCallTimeout, func(ctx context.Context) func(*App) {
 		var page agents.RecordPage
 		var err error
@@ -373,6 +374,13 @@ func (a *App) loadRecordPage(p *project, record *agentRecord, before bool) {
 		}
 		if err == nil {
 			page, err = kernel.ReadRecordPage(ctx, agent, path, size, generation, cursor, before, id, ticket, revision)
+			if isAgentBackendUnavailable(err) && service != nil {
+				if ensureErr := ensureAgentBackendByKey(ctx, asAgentBackendEnsurer(service), agent); ensureErr == nil {
+					page, err = kernel.ReadRecordPage(ctx, agent, path, size, generation, cursor, before, id, ticket, revision)
+				} else {
+					err = ensureErr
+				}
+			}
 		}
 		return func(a *App) {
 			if !a.recordOpen(record) || record.serial != serial {

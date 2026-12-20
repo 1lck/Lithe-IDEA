@@ -59,6 +59,9 @@ func (a *App) newAIWindow() *aiwindow.Controller {
 				a.syncAgentRecords(true)
 			})
 		},
+		OnActivate: func() {
+			a.post(func(a *App) { a.resumeAgentRecordSync() })
+		},
 		Resume: func(resume aiwindow.Resume) {
 			a.post(func(a *App) { a.resumeFromAIWindow(resume) })
 		},
@@ -117,12 +120,20 @@ func (a *App) openAIWindow(page aiwindow.Page) {
 // openAIWindowNow opens the AI management window on the window thread.
 func (a *App) openAIWindowNow(page aiwindow.Page) error {
 	if a.aiWindowOpen != nil {
-		return a.aiWindowOpen(page)
+		if err := a.aiWindowOpen(page); err != nil {
+			return err
+		}
+		a.syncAgentRecords(false)
+		return nil
 	}
 	if a.application == nil {
 		return nil
 	}
-	return a.aiWindow.Open(a.application, page)
+	if err := a.aiWindow.Open(a.application, page); err != nil {
+		return err
+	}
+	a.syncAgentRecords(false)
+	return nil
 }
 
 // publishAIWindowAgents hands the AI management window the agents this tab configured, with

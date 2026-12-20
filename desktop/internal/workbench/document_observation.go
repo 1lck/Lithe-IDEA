@@ -55,6 +55,16 @@ func (w *documentWatch) state() (documentDirectoryWatch, bool, error) {
 	return watch, ready, err
 }
 
+// active reports whether the native watch finished installing without error and has not been closed.
+func (w *documentWatch) active() bool {
+	if w == nil {
+		return false
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return !w.closed && w.watch != nil && w.err == nil
+}
+
 func (w *documentWatch) close() {
 	w.mu.Lock()
 	w.closed = true

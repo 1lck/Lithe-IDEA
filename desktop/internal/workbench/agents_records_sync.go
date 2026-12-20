@@ -4,24 +4,25 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 )
 
-// The cache of the consented agents' session records serves more than the History tab:
-// lithe/host/agents/usage answers a plugin's view, such as a usage dashboard, from the last
-// sync, and Core never syncs on its own. So the window keeps the cache current in the
-// background: it syncs the readable agents once Core configured them, which covers the window
-// opening, a consent given and an agent plugin installed or updated, and again when the window
-// is activated, at most once per agentRecordSyncInterval, which covers sessions a CLI wrote in
-// a terminal meanwhile. The History tab still syncs when it first shows and on its button.
+// The cache of the consented agents' session records serves the AI management window and the
+// Agent History surfaces, and Core never syncs on its own. Syncs run asynchronously only when
+// one of those surfaces is open (or explicitly refreshed): the IDE startup and ordinary main
+// window focus switches neither scan session directories nor launch agent plugin backends.
 //
-// A sync reads only the files that changed since the last one. It starts the backend of an
-// agent's plugin when the manifest activates it on the agent, as the History tab's sync does.
+// Core skips already-indexed files whose (size, mtime) stamp has not changed without requiring a
+// running plugin backend. Only when Core reports that new or changed files require the plugin
+// backend to parse or convert them does sync start that specific agent's backend.
 
-// agentRecordSyncInterval is the shortest time between two syncs the window's activation asks for.
+// agentRecordSyncInterval is the shortest time between two automatic syncs triggered by opening
+// or activating a surface that reads recorded sessions.
 const agentRecordSyncInterval = time.Minute
 
 // agentRecordSync is the state of the window's background sync of the session records.
@@ -36,10 +37,30 @@ type agentRecordSync struct {
 	last time.Time
 }
 
-// syncAgentRecords syncs the readable agents in the background. A sync asked for by a
-// configuration (configured) always runs, after the one running ends; one asked for by the
-// window's activation runs only when the last one started agentRecordSyncInterval ago. It runs
-// on the window thread.
+// agentRecordSyncConsumerOpen reports whether any surface that reads recorded sessions or usage
+// is currently open: the AI management window, the Agent sidebar's History tab, or an Agent
+// editor tab showing its History panel.
+func (a *App) agentRecordSyncConsumerOpen() bool {
+	if a.aiWindow != nil && a.aiWindow.IsOpen() {
+		return true
+	}
+	if a.chrome.isOpen(catalogIndex[itemAgents]) && a.agentsView.tab == agentsTabHistory {
+		return true
+	}
+	if a.project != nil {
+		for _, c := range a.agentsView.conversations {
+			if c.tab != 0 && c.historyOpen {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// syncAgentRecords syncs the readable agents asynchronously in the background. A sync asked for
+// by a configuration or manual refresh (configured) always runs, after the one running ends; an
+// automatic open/activation sync runs only when the last one started at least
+// agentRecordSyncInterval ago. It runs on the window thread.
 func (a *App) syncAgentRecords(configured bool) {
 	v := &a.agentsView
 	s := &v.recordSync
@@ -74,6 +95,9 @@ func (a *App) syncAgentRecords(configured bool) {
 			if a.aiWindow != nil && (changed || requested) {
 				a.aiWindow.RecordsSynced(requested, changed, failure)
 			}
+			if changed && a.project != nil {
+				a.reloadAgentHistoryViews(a.project)
+			}
 			if s.again {
 				a.syncAgentRecords(true)
 			} else {
@@ -95,27 +119,70 @@ func (v *agentsState) readableCatalog() []agents.CatalogAgent {
 	return catalog
 }
 
+type agentBackendEnsurer interface {
+	EnsureAgentBackend(ctx context.Context, pluginID, agentID string) error
+}
+
+func asAgentBackendEnsurer(service *pluginservice.Service) agentBackendEnsurer {
+	if service == nil {
+		return nil
+	}
+	return service
+}
+
+func isAgentBackendUnavailable(err error) bool {
+	var coreErr *core.Error
+	return errors.As(err, &coreErr) && coreErr.Details == "agentSessions.backendUnavailable"
+}
+
+// ensureAgentBackendByKey starts the plugin backend for a "pluginID/agentID" agent key when
+// Core reports that a read or page needs the plugin backend to parse the session file.
+func ensureAgentBackendByKey(ctx context.Context, ensurer agentBackendEnsurer, agentKey string) error {
+	if ensurer == nil {
+		return nil
+	}
+	pluginID, agentID, ok := strings.Cut(agentKey, "/")
+	if !ok || pluginID == "" || agentID == "" {
+		return nil
+	}
+	return ensurer.EnsureAgentBackend(ctx, pluginID, agentID)
+}
+
+// syncAgentSource syncs one agent's session files without starting its plugin backend unless
+// Core reports that new or changed files require the backend to scan or convert them.
+func syncAgentSource(ctx context.Context, kernel *agents.Client, ensurer agentBackendEnsurer, pluginID, agentID string) (agents.SyncReport, error) {
+	report, err := kernel.Sync(ctx, pluginID, agentID)
+	if err == nil || ensurer == nil || !isAgentBackendUnavailable(err) {
+		return report, err
+	}
+	if ensureErr := ensurer.EnsureAgentBackend(ctx, pluginID, agentID); ensureErr != nil {
+		return agents.SyncReport{}, ensureErr
+	}
+	return kernel.Sync(ctx, pluginID, agentID)
+}
+
 // syncSessionSources lets Core handle conversion, compressed files and precedence.
 // Keep failures aligned with the catalog for History's per-agent feedback.
 func syncSessionSources(ctx context.Context, kernel *agents.Client, service *pluginservice.Service, catalog []agents.CatalogAgent) (bool, []error) {
+	return syncSessionSourcesWithEnsurer(ctx, kernel, asAgentBackendEnsurer(service), catalog)
+}
+
+func syncSessionSourcesWithEnsurer(ctx context.Context, kernel *agents.Client, ensurer agentBackendEnsurer, catalog []agents.CatalogAgent) (bool, []error) {
 	failures := make([]error, len(catalog))
 	changed := false
 	for i, agent := range catalog {
-		if service != nil {
-			if err := service.EnsureAgentBackend(ctx, agent.PluginID, agent.AgentID); err != nil {
-				failures[i] = err
-				continue
-			}
-		}
-		report, err := kernel.Sync(ctx, agent.PluginID, agent.AgentID)
+		report, err := syncAgentSource(ctx, kernel, ensurer, agent.PluginID, agent.AgentID)
 		failures[i] = err
 		changed = changed || report.FilesRead > 0 || report.FilesRemoved > 0
 	}
 	return changed, failures
 }
 
-// resumeAgentRecordSync syncs the session records as the window is activated, at most once per
-// agentRecordSyncInterval.
+// resumeAgentRecordSync syncs the session records when an interested surface (the AI management
+// window or an open Agent History view) is active, at most once per agentRecordSyncInterval.
 func (a *App) resumeAgentRecordSync() {
+	if !a.agentRecordSyncConsumerOpen() {
+		return
+	}
 	a.syncAgentRecords(false)
 }

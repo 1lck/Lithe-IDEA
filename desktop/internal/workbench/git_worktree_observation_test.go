@@ -113,8 +113,10 @@ func TestGitStatusFollowsASaveInTheEditor(t *testing.T) {
 	h.settleUntil("the saved file among the changes", func() bool { return listsChange(p, "tracked.txt") })
 }
 
-// The Changes follow the working tree while the window is in the background too, and activating
-// the window reads the status once more, which finds a change no watch reported.
+// The Changes follow the working tree while the window is in the background too. When healthy
+// workspace and Git metadata watches cover the repository root, activating the window skips a
+// blind status scan; when the workspace watch is unavailable, activation falls back to reading
+// the status once more so unreported changes are still picked up.
 func TestGitStatusFollowsTheBackgroundAndReadsOnActivation(t *testing.T) {
 	dir := newCleanTestRepository(t)
 	h, p := openObservedRepository(t, dir, quickWorktreePace)
@@ -126,8 +128,20 @@ func TestGitStatusFollowsTheBackgroundAndReadsOnActivation(t *testing.T) {
 		return listsChange(p, "tracked.txt")
 	})
 
+	// With healthy workspace and metadata watches covering the repo root, activating the window
+	// must not blindly re-run git status.
 	reportWorktreeChanges(h, p)
 	writeWorktreeFile(t, dir, "unreported.txt", "new\n")
+	h.config.OnActivate()
+	h.settle()
+	if listsChange(p, "unreported.txt") {
+		t.Fatal("activation ran a blind git status even though workspace and metadata watches were healthy")
+	}
+
+	// Once the workspace watch is degraded/unavailable, activating the window falls back to
+	// reading Git status and picks up the unreported change.
+	p.search.watchAvailable = false
+	h.config.OnFocusLost()
 	h.config.OnActivate()
 	h.settleUntil("the unreported change among the changes", func() bool { return listsChange(p, "unreported.txt") })
 }

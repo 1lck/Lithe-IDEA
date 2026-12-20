@@ -210,12 +210,7 @@ func (a *App) confirmHistoryRemoval(p *project) {
 		moved, err := r.trash(ctx, client, moveToTrashContext)
 		var syncErr error
 		if moved > 0 {
-			if service != nil {
-				syncErr = service.EnsureAgentBackend(ctx, s.PluginID, s.AgentID)
-			}
-			if syncErr == nil {
-				_, syncErr = client.Sync(ctx, s.PluginID, s.AgentID)
-			}
+			_, syncErr = syncAgentSource(ctx, client, asAgentBackendEnsurer(service), s.PluginID, s.AgentID)
 		}
 		return func(a *App) {
 			h := &a.agentsView.history

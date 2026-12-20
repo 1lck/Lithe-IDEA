@@ -99,6 +99,8 @@ type WindowOptions struct {
 	// Record reports a change the user made by a fixed action id, such as
 	// aiWindow.library.mcpServers.save.
 	Record func(action string)
+	// OnActivate runs when the open AI management window regains focus.
+	OnActivate func()
 	// OnClosed runs on the window thread after the window has closed.
 	OnClosed func()
 	// Store keeps how the last window was left (layoutFile); nil forgets it.
@@ -202,6 +204,15 @@ func (c *Controller) Open(application *app.Application, page Page) error {
 	c.models = append(c.models, w.model)
 	c.mu.Unlock()
 	return nil
+}
+
+// IsOpen reports whether an AI management window is currently open. It is safe from any
+// goroutine.
+func (c *Controller) IsOpen() bool {
+	c.mu.Lock()
+	current := c.current
+	c.mu.Unlock()
+	return current != nil && current.win != nil && !current.win.Closed()
 }
 
 // Close closes the open window, if any. It is safe from any goroutine.
@@ -420,6 +431,15 @@ func (w *window) config() app.Config {
 	config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {
 		w.look()
 		paint(canvas, size)
+	}
+	if onActivate := w.ctrl.opts.OnActivate; onActivate != nil {
+		prev := config.OnActivate
+		config.OnActivate = func() {
+			if prev != nil {
+				prev()
+			}
+			onActivate()
+		}
 	}
 	return config
 }
