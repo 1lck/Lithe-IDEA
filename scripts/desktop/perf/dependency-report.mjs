@@ -62,10 +62,11 @@ export function verdict(before, after) {
   else if (before.status === 'over') labels.push('回到预算内');
   const memory = after.name.startsWith('BenchmarkEditorViewMemory/');
   const slower = !memory && b.nsPerOp - a.nsPerOp >= 20 && (b.nsPerOp - a.nsPerOp) / a.nsPerOp > 0.15;
-  const growth = ['retained-B', 'after-close-B', 'edit-delta-B/doc', 'publish-ns/op'].filter(unit => {
+  const growth = ['retained-B', 'after-close-B', 'edit-delta-B/doc', 'publish-ns/op', 'p99-ns', 'worst-ns'].filter(unit => {
     const prev = a.metrics[unit];
+    if (prev === undefined || b.metrics[unit] === undefined) return false;
     const diff = b.metrics[unit] - prev;
-    return diff >= (unit === 'publish-ns/op' ? 20 : 65536) && diff > Math.abs(prev) * 0.15;
+    return diff >= (unit.endsWith('-ns') || unit === 'publish-ns/op' ? 20 : 65536) && diff > Math.abs(prev) * 0.15;
   });
   if (slower) labels.push('明显变慢');
   if (growth.length) labels.push(`${growth.join(', ')} 增长`);

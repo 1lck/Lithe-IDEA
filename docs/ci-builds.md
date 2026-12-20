@@ -30,12 +30,12 @@ node scripts/desktop/perf/dependency-bench.mjs run \
   --machine "$MACHINE" --out "$OUT"
 ```
 
-只核对已有 `editor.txt`、`workbench.txt`、`special.txt`、`encoding.txt` 时，运行 `node scripts/desktop/perf/dependency-bench.mjs check-raw --out "$RAW_DIR"`。这是单端只读检查，不执行 Go、不生成修订清单，不替代双端门禁。
+只核对已有 `editor.txt`、`workbench.txt`、`special.txt`、`encoding.txt`、`modules.txt` 时，运行 `node scripts/desktop/perf/dependency-bench.mjs check-raw --out "$RAW_DIR"`。这是单端只读检查，不执行 Go、不生成修订清单，不替代双端门禁。
 
 `detect` 在含两端 Git 对象的仓库根目录运行；`run` 不切分支，先 base 后 head，按 Go 实际解析的 Viva 模块和版本记录，拒绝无修订的本地替换。两侧各锁定自己的 Core pin，强制 release；Core 未变时使用相同修订。混有业务或 Core 变化时，整份 PR 的结果不能单独归因给 Viva；另固定宿主只切换 Viva，记录不兼容所需的最小适配。**不要在带凭据的机器上运行不可信 PR**。CI 只用 `pull_request`、只读权限、无持久检出凭据的一次性 GitHub 托管机，不在长期参考机自动执行 PR 代码。
 
 - 两端分别调用 `editor-bench.sh`、`workbench-bench.sh` 的 `run --count 6`，各做一次 `compare`。使用原始 base 预算，变更预算要另开变更。当前完整矩阵为编辑器 183 项（含 `BenchmarkEditorViewMemory/history-*` 的保留堆、编辑增量、多文档关闭后内存）、工作台 28 项。新增子项需同步 `dependency-scenarios.mjs` 和测试。
-- `special.txt`：GitLogSteady、GitLogAppend100（含发布耗时）、ChromeEditorScroll、ChromeTooltips 共 13 项，200ms × 6。`encoding.txt`：LargeDocumentEncoding 的读取、首帧和写入，三种编码，64MiB、1x × 6。`history-1.txt` 至 `history-6.txt`：通过 `go test -exec` 只计 `TestVcsFileHistoryLoadsPaginatesAndClears` 测试进程峰值 RSS，不含编译；是合成的查看历史、分页和清除场景，不是整机常驻内存。
+- `special.txt`：GitLogSteady、GitLogAppend100（含发布耗时）、ChromeEditorScroll、ChromeTooltips、ProjectTreeResize1000、LargeDocumentWindow（10MiB wheel/fling，含 `p99-ns`/`worst-ns`）共 16 项，200ms × 6。`encoding.txt`：LargeDocumentEncoding 的读取、首帧和写入，三种编码，64MiB、1x × 6。`modules.txt`：文档块绘制与滚动（零分配）、日志窗口表格滚动与按键、终端写入/回滚/全屏重绘与行读取（含零分配项）、Core 行注释/输出编码桥接/市场排序/全局搜索索引与 TextMate Java 分词共 31 项，200ms × 6。`history-1.txt` 至 `history-6.txt`：通过 `go test -exec` 只计 `TestVcsFileHistoryLoadsPaginatesAndClears` 测试进程峰值 RSS，不含编译；是合成的查看历史、分页和清除场景，不是整机常驻内存。
 - `checks.jsonl` 必须明确通过滚轮跟随帧时间、边界停止、零分配，Git 快滚预取、标题提示稳态及快捷键查找零分配六项测试；不按空闲或光标定时闪烁的帧数猜测回归。
 - `report.md` 按场景列出中位数、绝对差和百分比、最大分配次数、原预算和结论。缺端、缺样本、子项失败、跳过、机器或修订不符、原始文件摘要变化和零分配路径新增分配均失败。原 CPU 不匹配时不判绝对时间预算。已有超预算和新增超预算分列；即使预算内，耗时增长超过 15% 且至少增加 20 ns/op 也需复核。强制 GC 的内存项看保留量，不用计时定性。
 - 共享 runner 的计时异常只触发复核，不凭单次结果下性能结论。按[贡献流程](../CONTRIBUTING.md#依赖变更的性能证据)在空闲参考机交替复测、保留全部样本并在 PR 写明逐项解释、修复或回退与复测结果。未解释不得合入。无头测试不证明原生上屏、P95/P99 或其他平台表现。

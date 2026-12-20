@@ -56,8 +56,23 @@ export const scenarios = {
     ...cases('GitLogSteady', ['Rows10k/query=', 'Rows10k/query=topic09', 'Selection10k', 'Paint10kRefs50kCommits']),
     ...cases('GitLogAppend100', ['Projection', 'Page'], ['1000', '5000', '10000']),
     ...cases('ChromeEditorScroll', ['default', 'rebound']), 'BenchmarkChromeTooltips',
+    'BenchmarkProjectTreeResize1000',
+    ...cases('LargeDocumentWindow', ['wheel', 'fling'], ['10MiB']),
   ],
   encoding: cases('LargeDocumentEncoding', ['read', 'firstFrame', 'write'], ['gbk', 'utf-16le', 'utf-8-bom'], ['64MiB']),
+  modules: [
+    'BenchmarkDocBlockPaint', 'BenchmarkDocBlockScroll',
+    'BenchmarkTableScroll', 'BenchmarkTableKeyDown',
+    'BenchmarkWritePlainText', 'BenchmarkWriteColoredText', 'BenchmarkWriteCJKText',
+    'BenchmarkWriteScrollback', 'BenchmarkWriteScrollbackWide',
+    'BenchmarkWriteFullScreenRedraw', 'BenchmarkWriteFullScreenRedrawStamped', 'BenchmarkRow',
+    ...cases('CoreToggleLineComment', ['100KiB', '1MiB', '8MiB']),
+    ...cases('OutputEncodingBridge', ['ascii', 'utf8'], ['4096', '32768'], ['text', 'bytes']),
+    ...cases('OutputEncodingBridge', ['mixed-1pct-gbk', 'gbk'], ['4096', '32768'], ['bytes']),
+    'BenchmarkRankNamesMarketplace1000',
+    ...cases('EverywhereSearchIndex', ['warm', 'rebuild']),
+    'BenchmarkTokenizeJava',
+  ],
 };
 
 function requiredMetrics(name) {
@@ -66,7 +81,11 @@ function requiredMetrics(name) {
   if (name.includes('/history-')) units.push('edit-delta-B/doc');
   if (name.includes('/history-close-multiple-')) units.push('after-close-B');
   if (name.startsWith('BenchmarkGitLogAppend100/Page/')) units.push('publish-ns/op');
-  if (name.startsWith('BenchmarkLargeDocumentEncoding/')) units.push('MB/s');
+  if (name.startsWith('BenchmarkLargeDocumentWindow/')) units.push('p99-ns', 'worst-ns');
+  if (name.startsWith('BenchmarkLargeDocumentEncoding/') || name.startsWith('BenchmarkCoreToggleLineComment/') ||
+      name.startsWith('BenchmarkOutputEncodingBridge/')) units.push('MB/s');
+  if (name.startsWith('BenchmarkWrite')) units.push('cpu-MB/s', 'cpu-ns/op');
+  if (name === 'BenchmarkTokenizeJava') units.push('ns/line');
   return units;
 }
 
