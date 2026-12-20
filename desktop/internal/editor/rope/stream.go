@@ -17,8 +17,8 @@ type Builder struct {
 	leaves []*node
 	// tail is the end of the text so far, at most 2*maxLeaf bytes, which is cut when the text
 	// after it is known.
-	tail   string
-	length int
+	tail, source string
+	length       int
 }
 
 // Len returns the number of bytes appended.
@@ -26,7 +26,11 @@ func (b *Builder) Len() int { return b.length }
 
 // Append adds part to the end of the text.
 func (b *Builder) Append(part string) {
+	if part == "" {
+		return
+	}
 	b.length += len(part)
+	b.source = part
 	if b.tail != "" {
 		// The tail and the start of part become leaves of their own, cut where no character
 		// is split; the rest of part is then cut as it lies, without a copy.
@@ -37,15 +41,16 @@ func (b *Builder) Append(part string) {
 		joined := b.tail + part[:k]
 		part = part[k:]
 		if part == "" {
-			b.leaves, b.tail = cutLeaves(b.leaves, joined)
+			b.source = joined
+			b.leaves, b.tail = cutLeaves(b.leaves, joined, joined)
 			return
 		}
 		// More text follows, so joined is longer than a leaf and none of its leaves is short.
 		var rest string
-		b.leaves, rest = cutLeaves(b.leaves, joined)
-		b.leaves = lastLeaves(b.leaves, rest)
+		b.leaves, rest = cutLeaves(b.leaves, joined, joined)
+		b.leaves = lastLeaves(b.leaves, rest, joined)
 	}
-	b.leaves, b.tail = cutLeaves(b.leaves, part)
+	b.leaves, b.tail = cutLeaves(b.leaves, part, b.source)
 }
 
 // Rope returns the text appended so far. The builder may be appended to afterwards; the rope
@@ -54,7 +59,7 @@ func (b *Builder) Rope() Rope {
 	// The tail is cut into a copy of the leaves: the builder keeps its own for what follows.
 	leaves := make([]*node, len(b.leaves), len(b.leaves)+2)
 	copy(leaves, b.leaves)
-	return Rope{root: buildLevels(lastLeaves(leaves, b.tail))}
+	return Rope{root: buildLevels(lastLeaves(leaves, b.tail, b.source))}
 }
 
 // WriteTo writes all of r to w a leaf at a time, without copying it into one buffer. A writer
