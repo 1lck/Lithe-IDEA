@@ -11,6 +11,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -57,6 +58,10 @@ type Native struct {
 	load                    *nativeLoad
 	session                 nativeSession
 	checked, failed, closed bool
+	consentOpen, dismissed  bool
+	copied                  string
+	consentScrolls          [2]consentScroll
+	consentScrollHandlers   [2]ui.Handlers
 	open                    func(context.Context, nativeplugin.Options) (nativeSession, error)
 }
 
@@ -69,9 +74,15 @@ func NewNative(opts NativeOptions) *Native {
 	if opts.Go == nil {
 		opts.Go = func(work func()) { go work() }
 	}
-	return &Native{opts: opts, key: "native-consent:" + strconv.FormatUint(nativeSequence.Add(1), 10), open: func(ctx context.Context, o nativeplugin.Options) (nativeSession, error) {
+	v := &Native{opts: opts, key: "native-consent:" + strconv.FormatUint(nativeSequence.Add(1), 10), consentOpen: true, open: func(ctx context.Context, o nativeplugin.Options) (nativeSession, error) {
 		return nativeplugin.Open(ctx, o)
 	}}
+	for i := range v.consentScrollHandlers {
+		i := i
+		v.consentScrollHandlers[i].Pointer = func(event gfx.PointerEvent) gfx.EventResult { return v.consentScrollPointer(i, event) }
+		v.consentScrollHandlers[i].Key = func(event gfx.KeyEvent) gfx.EventResult { return v.consentScrollKey(i, event) }
+	}
+	return v
 }
 
 func (v *Native) authorize(mode pluginservice.NativeConsent) {
@@ -82,6 +93,8 @@ func (v *Native) authorize(mode pluginservice.NativeConsent) {
 	ctx, cancel := context.WithCancel(o.Context)
 	load := &nativeLoad{ctx: ctx, cancel: cancel, attempt: core.StartPluginAttempt(o.Source.PluginID, core.OperationNativeViewOpen, "")}
 	v.load, v.failed = load, false
+	v.consentOpen, v.dismissed, v.copied = false, false, ""
+	v.resetConsentScrolls()
 	o.Go(func() {
 		if ctx.Err() != nil {
 			return
@@ -155,6 +168,7 @@ func (v *Native) frame() {
 			v.opts.Failed(errors.New("native view draw failed"))
 			v.failed = true
 			v.retire()
+			v.consentOpen, v.dismissed, v.copied = true, false, ""
 		}
 		return
 	}
@@ -166,8 +180,15 @@ func (v *Native) frame() {
 		ui.Text(i18n.Shared(v.opts.Language, "native.loading"))
 		return
 	}
+	// A failed or expired attempt returns to the consent dialog, showing why it
+	// stopped even if the user had dismissed the previous prompt.
+	reopen := func() {
+		v.consentOpen, v.dismissed, v.copied = true, false, ""
+		v.resetConsentScrolls()
+	}
 	if errors.Is(err, pluginservice.ErrNativeConsent) {
 		load.attempt.Abandon()
+		reopen()
 		v.retire()
 		v.opts.Wake()
 		return
@@ -189,6 +210,7 @@ func (v *Native) frame() {
 	}
 	if err != nil {
 		v.failed = true
+		reopen()
 		v.retire()
 		v.opts.Wake()
 	}
@@ -211,35 +233,13 @@ func (v *Native) Draw(p Palette, fill bool) {
 		v.frame()
 		return
 	}
-	language, source := v.opts.Language, v.opts.Source
-	consent := func() {
-		ui.Column().FillWidth().Gap(8).Pad(12).Children(func() {
-			ui.Wrap(i18n.Shared(language, "desktop.nativeView.risk")).FillWidth().Bold().Color(p.Warning)
-			ui.Wrap(i18n.Shared(language, "desktop.nativeView.plugin")).Color(p.TextSecondary)
-			ui.Wrap(source.PluginID).FillWidth().Mono().Color(p.Text)
-			if source.Version != "" {
-				ui.Wrap(source.Version).FillWidth().Mono().Color(p.Text)
-			}
-			ui.Wrap(i18n.Shared(language, "desktop.nativeView.library")).Color(p.TextSecondary)
-			ui.Wrap(source.View.Library).FillWidth().Mono().Color(p.Text)
-			ui.Wrap(i18n.Shared(language, "desktop.nativeView.digest")).Color(p.TextSecondary)
-			ui.Wrap(source.View.SHA256).FillWidth().Mono().Color(p.Text)
-			if v.failed {
-				ui.Wrap(i18n.Shared(language, "desktop.nativeView.failed")).FillWidth().Color(p.Error)
-			}
-			ui.Key(v.key)
-			if ui.Button(i18n.Shared(language, "desktop.nativeView.allow")).Outline().Clicked() {
-				v.authorize(pluginservice.NativeOnce)
-			}
-			ui.Key(v.key + ":session")
-			if ui.Button(i18n.Shared(language, "desktop.nativeView.session")).Outline().Clicked() {
-				v.authorize(pluginservice.NativeSession)
-			}
-		})
+	if v.consentOpen {
+		if v.consentDialog(p) {
+			v.consentOpen, v.dismissed, v.copied = false, true, ""
+			v.resetConsentScrolls()
+		}
 	}
-	if fill {
-		ui.Scroll().Scrollbars().Fill().Children(consent)
-	} else {
-		consent()
+	if v.dismissed {
+		v.dismissedView(p, fill)
 	}
 }

@@ -1,0 +1,560 @@
+<!doctype html>
+<html lang="zh-CN" class="dark">
+<head>
+<meta charset="utf-8">
+<title>Lithe · 原生代码授权弹窗交互原型</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{
+  --page:#dfe1e6; --surface:#ffffff; --window:#f5f5f7; --side:#ececee; --line:#ededf0; --border:#c9ccd6;
+  --hover:#f2f3f5; --text:#1f2328; --muted:#59636e; --subtle:#8c959f; --accent:#3871e1; --accent-h:#2f63cb;
+  --warning:#9a6700; --danger:#c72d2d; --success:#1a7f37;
+  --warn-bg:#fff7e3; --warn-line:#efd69b; --err-bg:#fdeeed; --err-line:#f3bcb9;
+  --pill:#eef0f3; --scrim:rgba(20,26,36,.36); --dlg-line:#e4e6eb;
+  --shadow:0 24px 64px rgba(20,25,35,.22),0 2px 8px rgba(20,25,35,.08);
+  --note:#ffd75e; --hl:#fff3c4; --focus:rgba(56,113,225,.35);
+  --chip:#e8f0fe;
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif;
+  font-size:13px; color:var(--text);
+}
+html.dark{
+  --page:#0e0f11; --surface:#2b2d30; --window:#1c1d20; --side:#232427; --line:#34363a; --border:#4e5157;
+  --hover:#303136; --text:#dfe1e5; --muted:#8c8d8e; --subtle:#727375; --accent:#3871e1; --accent-h:#4a7fe8;
+  --warning:#d29922; --danger:#ea5454; --success:#3fb950;
+  --warn-bg:rgba(210,153,34,.11); --warn-line:rgba(210,153,34,.30); --err-bg:rgba(234,84,84,.11); --err-line:rgba(234,84,84,.32);
+  --pill:#3a3d41; --scrim:rgba(0,0,0,.56); --dlg-line:#3b3e43;
+  --shadow:0 28px 80px rgba(0,0,0,.62),0 2px 10px rgba(0,0,0,.4);
+  --note:#ffd75e; --hl:#4a4220; --focus:rgba(88,140,240,.45);
+  --chip:#25324d;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);min-height:100vh;display:flex;flex-direction:column;align-items:center}
+button{font:inherit;color:inherit}
+.mono{font-family:"SF Mono",Menlo,monospace}
+
+/* 顶栏 */
+.demobar{width:100%;min-width:1320px;white-space:nowrap;display:flex;gap:14px;align-items:center;padding:8px 16px;background:#24262b;color:#ddd;font-size:12px}
+.demobar b{color:#fff}.demobar label{display:flex;gap:5px;align-items:center;cursor:pointer}.demobar .sp{flex:1}
+.demobar select{background:#34373d;border:1px solid #484b52;border-radius:5px;padding:2px 6px;color:#eee}
+.demobar .hint{color:#9fb4d8}
+
+.stage{display:flex;gap:16px;align-items:flex-start;padding:18px}
+.win{margin:0;min-width:1040px;width:1040px;height:700px;background:var(--window);border-radius:12px;box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden;position:relative;flex:none}
+
+/* 模拟应用窗口 */
+.titlebar{height:38px;display:flex;align-items:center;padding:0 14px;gap:8px;border-bottom:1px solid var(--line);background:var(--side);flex:none}
+.dot{width:12px;height:12px;border-radius:50%}
+.dot.r{background:#ff5f57}.dot.y{background:#febc2e}.dot.g{background:#28c840}
+.titlebar .t{flex:1;text-align:center;font-weight:600;color:var(--muted);margin-right:52px;font-size:12.5px}
+.app{flex:1;display:flex;min-height:0}
+.appside{width:196px;flex:none;background:var(--side);border-right:1px solid var(--line);padding:12px 8px;display:flex;flex-direction:column;gap:2px}
+.appside .sh{font-size:11px;color:var(--subtle);padding:4px 8px 6px;font-weight:600;letter-spacing:.02em}
+.si{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:7px;color:var(--muted);font-size:12.5px}
+.si.sel{background:var(--hover);color:var(--text);font-weight:500}
+.si .pi{width:20px;height:20px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:10.5px;font-weight:700;flex:none}
+.si .tag{margin-left:auto;font-size:10px;padding:1px 5px;border-radius:4px;background:var(--warn-bg);color:var(--warning);font-weight:500}
+.appmain{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--window)}
+.ph1{padding:18px 24px 0;border-bottom:1px solid var(--line)}
+.ptitle{font-size:18px;font-weight:600;display:flex;align-items:center;gap:8px}
+.pver{font-family:"SF Mono",Menlo,monospace;font-size:11px;font-weight:400;color:var(--muted);background:var(--pill);border-radius:5px;padding:1px 6px}
+.ptabs{display:flex;gap:18px;margin-top:14px;font-size:12.5px;color:var(--muted)}
+.ptabs span{padding-bottom:9px;border-bottom:2px solid transparent}
+.ptabs .on{color:var(--text);font-weight:500;border-bottom-color:var(--accent)}
+.plist{padding:14px 24px;display:flex;flex-direction:column;gap:8px}
+.pr{display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:10px;background:var(--surface);border:1px solid var(--line);font-size:12.5px}
+.pr .prn{font-family:"SF Mono",Menlo,monospace;font-size:11px;color:var(--muted);flex:none}
+.pr .prt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pr .prm{color:var(--subtle);font-size:11.5px;flex:none}
+
+/* 遮罩与弹窗 */
+.scrim{position:absolute;inset:0;background:var(--scrim);z-index:10;backdrop-filter:blur(1px)}
+.dlgwrap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;z-index:20}
+.dlg{position:relative;width:540px;max-width:100%;background:var(--surface);border-radius:14px;box-shadow:var(--shadow);outline:1px solid var(--dlg-line);animation:pop .18s ease-out}
+@keyframes pop{from{opacity:0;transform:translateY(6px) scale(.985)}to{opacity:1;transform:none}}
+.dlg-h{display:flex;align-items:flex-start;gap:12px;padding:20px 14px 0 20px}
+.tile{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex:none}
+.tile svg{width:19px;height:19px}
+.tile.warn{background:var(--warn-bg);color:var(--warning);box-shadow:inset 0 0 0 1px var(--warn-line)}
+.tile.err{background:var(--err-bg);color:var(--danger);box-shadow:inset 0 0 0 1px var(--err-line)}
+.ttl{flex:1;min-width:0;padding-top:1px}
+.ttl .t{font-size:16px;font-weight:600;letter-spacing:-.01em;line-height:1.35;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ttl .s{margin-top:3px;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.ttl .s .sep{color:var(--subtle)}
+.x{width:28px;height:28px;border-radius:7px;border:0;background:transparent;color:var(--muted);display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none}
+.x:hover{background:var(--hover);color:var(--text)}
+.x svg{width:14px;height:14px}
+
+.dlg-b{padding:16px 20px 4px;display:flex;flex-direction:column;gap:14px}
+.notice{display:flex;gap:10px;padding:11px 13px;border-radius:10px;font-size:12.5px;line-height:1.6}
+.notice.warn{background:var(--warn-bg);box-shadow:inset 0 0 0 1px var(--warn-line)}
+.notice.err{background:var(--err-bg);box-shadow:inset 0 0 0 1px var(--err-line)}
+.notice .ni{flex:none;margin-top:2px;display:flex}
+.notice .ni svg{width:15px;height:15px}
+.notice.warn .ni{color:var(--warning)}
+.notice.err .ni{color:var(--danger)}
+.notice .nt{font-weight:600;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.notice.warn .nt{color:var(--warning)}
+.notice.err .nt{color:var(--danger)}
+.notice .ntx{margin-top:2px;color:var(--text);opacity:.92}
+
+.card{border-radius:10px;background:var(--window);box-shadow:inset 0 0 0 1px var(--line);overflow:hidden}
+.row{display:grid;grid-template-columns:128px 1fr;gap:12px;padding:9px 12px;align-items:center;font-size:12px}
+.row+.row{border-top:1px solid var(--line)}
+.row .k{color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.row .v{min-width:0;font-family:"SF Mono",Menlo,monospace;font-size:11.5px;color:var(--text);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.row .v.hash{align-items:center;gap:8px}
+.valwrap{position:relative;flex:1;min-width:0}
+.scrollval{overflow-x:auto;white-space:nowrap;line-height:1.55;scrollbar-width:none;-ms-overflow-style:none;padding-right:18px;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:pan-y}
+.scrollval.dragging{cursor:grabbing}
+.scrollval:focus-visible{outline:1px solid var(--focus);outline-offset:1px;border-radius:4px}
+.scrollval::-webkit-scrollbar{display:none}
+.valwrap::after{content:"";position:absolute;top:0;bottom:0;right:0;width:26px;background:linear-gradient(to right,rgba(0,0,0,0),var(--window));pointer-events:none;opacity:1;transition:opacity .15s}
+.valwrap.end::after{opacity:0}
+.pill{font-family:"SF Mono",Menlo,monospace;font-size:10.5px;padding:1px 6px;border-radius:5px;background:var(--pill);color:var(--muted)}
+.copy{border:0;background:transparent;color:var(--muted);width:24px;height:24px;padding:0;border-radius:5px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.copy:hover,.copy.copied{background:var(--hover);color:var(--text)}
+.copy svg{width:13px;height:13px}
+
+.fnote{display:flex;gap:6px;align-items:flex-start;font-size:11.5px;color:var(--muted);line-height:1.5;padding:0 2px;flex-wrap:wrap}
+.fnote svg{width:13px;height:13px;flex:none;margin-top:2px;opacity:.85}
+
+.dlg-f{display:flex;align-items:center;gap:8px;padding:14px 20px;margin-top:14px;border-top:1px solid var(--line)}
+.dlg-f .sp{flex:1}
+.btn{height:32px;padding:0 13px;border-radius:8px;border:1px solid transparent;background:transparent;font-size:13px;font-weight:500;line-height:1;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn.pri{background:var(--accent);color:#fff}
+.btn.pri:hover{background:var(--accent-h)}
+.btn.outline{border-color:var(--border);background:var(--surface);color:var(--text)}
+.btn.outline:hover{background:var(--hover)}
+.btn.ghost{color:var(--muted);padding:0 10px}
+.btn.ghost:hover{background:var(--hover);color:var(--text)}
+.btn:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+
+.reopen{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:15}
+.toast{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);background:#2b2d30;color:#fff;padding:8px 14px;border-radius:8px;font-size:12px;z-index:40;box-shadow:0 6px 18px rgba(0,0,0,.3);white-space:nowrap}
+
+/* 设计标注 */
+.nb{display:inline-flex;align-items:center;justify-content:center;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--note);color:#3a2d00;font-size:10px;font-weight:700;cursor:pointer;flex:none;box-shadow:0 0 0 2px rgba(255,215,94,.35);font-style:normal;vertical-align:middle}
+.nb.corner{position:absolute;top:-8px;left:-8px;z-index:5}
+html.nonotes .nb{display:none}
+.notes{width:336px;flex:none;background:var(--surface);border-radius:12px;box-shadow:var(--shadow);display:flex;flex-direction:column;max-height:700px;overflow:hidden;border:1px solid var(--line)}
+.notes .h{padding:12px 14px;border-bottom:1px solid var(--line);font-weight:600;display:flex;align-items:center;gap:6px}
+.notes .l{overflow:auto;padding:10px 14px 20px;display:flex;flex-direction:column;gap:11px}
+.notes .n{display:flex;gap:8px;line-height:1.6;font-size:12px}
+.notes .n.hl{background:var(--hl);border-radius:6px;padding:4px 4px 4px 2px}
+.notes .old{font-size:12px;line-height:1.6;color:var(--muted);background:var(--window);border:1px dashed var(--line);border-radius:8px;padding:8px 10px}
+.notes .old b{color:var(--text)}
+.notes .old ul{margin:4px 0 0;padding-left:16px}
+.notes code{font-family:"SF Mono",Menlo,monospace;font-size:11px;background:var(--pill);padding:0 3px;border-radius:3px}
+.notes .tt{font-size:11px;font-weight:600;color:var(--subtle);margin-top:4px}
+html.nonotes .notes{display:none}
+
+/* 规范视图 */
+.specpage{position:absolute;inset:0;overflow:auto;background:var(--window);padding:22px 26px 44px;display:flex;flex-direction:column;gap:16px;z-index:30}
+.sp-head h1{margin:0;font-size:18px;font-weight:600;letter-spacing:-.01em}
+.sp-head p{margin:5px 0 0;color:var(--muted);font-size:12.5px;line-height:1.6}
+.sp-card{border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:14px 16px 16px}
+.sp-card h2{margin:0 0 10px;font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px}
+.sp-card h2 .tag{font-size:10.5px;font-weight:500;color:var(--muted);background:var(--pill);border-radius:4px;padding:1px 6px}
+.sp-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.sp-table{width:100%;border-collapse:collapse;font-size:12px}
+.sp-table th{font-size:11px;font-weight:600;color:var(--subtle);text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.sp-table td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.55}
+.sp-table tr:last-child td{border-bottom:0}
+.sp-table td.k{color:var(--muted);white-space:nowrap}
+.sp-table .m{font-family:"SF Mono",Menlo,monospace;font-size:11px}
+.sp-sw{width:18px;height:18px;border-radius:5px;display:inline-block;vertical-align:middle;box-shadow:inset 0 0 0 1px rgba(128,128,128,.28)}
+.sp-sw-cell{display:flex;align-items:center;gap:7px;white-space:nowrap}
+.sp-list{margin:0;padding-left:18px;font-size:12px;line-height:1.7}
+.sp-list li{margin-bottom:2px}
+.sp-list code{font-family:"SF Mono",Menlo,monospace;font-size:11px;background:var(--pill);padding:0 3px;border-radius:3px}
+.sp-pill{display:inline-block;font-size:10.5px;padding:1px 6px;border-radius:4px;background:var(--pill);color:var(--muted);margin-right:4px}
+</style>
+</head>
+<body>
+<div class="demobar">
+  <b>交互原型</b><span>原生代码授权弹窗（统一弹窗）</span>
+  <label>视图
+    <select id="optView">
+      <option value="dialog">弹窗</option>
+      <option value="spec">组件规范</option>
+    </select>
+  </label>
+  <label>状态
+    <select id="optState">
+      <option value="consent">首次运行 · 授权确认</option>
+      <option value="failed">运行失败 · 错误提示</option>
+      <option value="install">安装前 · 原生权限提示</option>
+    </select>
+  </label>
+  <label><input type="checkbox" id="optDark" checked> 深色</label>
+  <label><input type="checkbox" id="optNotes" checked> 设计标注</label>
+  <span class="sp"></span>
+  <span class="hint">按钮可点：允许 / 取消 / Esc / 点遮罩</span>
+</div>
+<div class="stage">
+  <div class="win" id="win"></div>
+  <div class="notes" id="notes"></div>
+</div>
+
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const nb=n=>`<i class="nb" data-note="${n}">${n}</i>`;
+
+const I={
+  shield:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6v5.5c0 4.6 3.1 7.9 7.5 9.5 4.4-1.6 7.5-4.9 7.5-9.5V6L12 3Z"/><path d="M12 8.2v4.6"/><circle cx="12" cy="16" r=".8" fill="currentColor" stroke="none"/></svg>`,
+  xcircle:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m9 9 6 6M15 9l-6 6"/></svg>`,
+  warn:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.8 3 19.8h18L12 3.8Z"/><path d="M12 9.6v4.4"/><circle cx="12" cy="16.8" r=".7" fill="currentColor" stroke="none"/></svg>`,
+  info:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.8" r=".8" fill="currentColor" stroke="none"/></svg>`,
+  copy:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2.2"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/></svg>`,
+  check:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.6 4.5L19 7"/></svg>`,
+  close:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>`,
+};
+
+const HASH="b0261686454c9049724ef23e3717174bbebcefcc5933fdcec2575d3a1b8eec8e";
+const PLUGIN={name:"GitHub",id:"dev.lithe.github",ver:"0.1.0",lib:"lib/github.dylib",root:"/Users/example/Library/Application Support/Lithe Desktop/lithe-plugins"};
+const libPath=ver=>`${PLUGIN.root}/${PLUGIN.id}/${ver}/${PLUGIN.lib}`;
+
+const COPY={
+  risk:{t:"加载此库会在 Lithe 进程内执行不受沙箱限制的代码。",b:"它可以读取或修改文件，也可能导致应用崩溃。即使是官方插件，重装后也需重新授权。"},
+  failed:{t:"无法运行原生视图",b:"请检查插件版本和库文件后重试。本次授权尚未生效。"},
+  install:{t:"原生代码以 Lithe 的完整权限运行。",b:"经验证的官方预装插件自动获得原生权限，重启、禁用和经验证的更新不会撤销权限。卸载或删除后，重装需重新授权。"},
+};
+
+/* ---------- 标注 ---------- */
+const NOTES=[
+  [1,"consent failed install","<b>真正的模态弹窗</b>：540px 宽、圆角 14，居中盖在压暗的插件页上，有清楚的边界和投影。不再挤在插件视图的面板里。"],
+  [2,"consent failed install","<b>标题区</b>：标题说清在请求什么（“允许运行原生代码？”），副标题交代是谁：插件名 · 插件 ID · 版本。现状标题只写了插件名 “GitHub”。"],
+  [3,"consent failed","<b>风险提示条</b>：第一句“不受沙箱限制的代码”用琥珀色加粗，其余后果用正文色；不再是整段橙色粗体压在页面上。"],
+  [4,"consent failed install","<b>详情卡</b>：标签左列 128px、等宽值右列，三行对齐。原生库写磁盘上的<b>绝对路径</b>（插件包目录 + 清单里的相对路径）；路径和 SHA-256 都保持<b>单行</b>，超长时横向滚动——触控板横向滑动、Shift 滚轮、按住拖拽或键盘左右键都可以，右侧渐隐提示还有内容，不撑高弹窗。旁边的复制按钮只放图标，悬停显示“复制”，复制完整值并切为对勾。"],
+  [5,"consent failed","<b>脚注</b>：把“会话信任只到退出 Lithe”这句从风险正文里拿出来，放在“信任此版本”按钮上方，做决定时看得见。"],
+  [6,"consent failed install","<b>按钮层级</b>：主按钮是权限最小的“仅允许本次运行”（回车默认），会话信任是描边次按钮，取消是文字按钮；一行右对齐。现状是两个同权重的描边按钮竖排，而且没有取消。"],
+  [7,"consent failed install","<b>关闭与焦点</b>：×、Esc、点遮罩都等于取消，不产生任何授权。打开时焦点落在主按钮，Tab 在弹窗内循环。"],
+  [8,"failed","<b>失败状态</b>：标题仍是授权问题，图标块换成红色，错误条放在最上面，不重复标题。下面保留风险条和详情卡，方便核对版本与库路径，按钮原样可直接重试。"],
+  [9,"install","<b>安装复用</b>：安装/更新确认复用同一个组件——同样的提示条、详情卡和按钮层级，文案换成 nativeView.install，主按钮改为“安装”。"],
+  [10,"consent failed install","<b>主题</b>：颜色全部取自设置窗口调色板（card / line / border / text / muted / accent / warning / danger），浅色和深色是同一套结构。"],
+];
+const OLD_ISSUES=`<b>现状（插件视图里的授权页）</b>
+<ul>
+<li>整段风险文字橙色加粗，没有容器，和普通文字抢注意力</li>
+<li>标签、值上下堆叠，一项占两到三行，摘要被折成两行还找不到</li>
+<li>两个 Outline 按钮竖排、同权重，没有取消</li>
+<li>标题是插件名，看不出在请求权限；没有遮罩和弹窗边界</li>
+</ul>`;
+
+/* ---------- 状态 ---------- */
+const S={view:"dialog",state:"consent",dark:true,notes:true,open:true,toast:null,noteHl:null};
+function readHash(){
+  const q=new URLSearchParams(location.hash.slice(1));
+  if(["dialog","spec"].includes(q.get("view"))) S.view=q.get("view");
+  if(["consent","failed","install"].includes(q.get("state"))) S.state=q.get("state");
+  if(q.has("dark")) S.dark=q.get("dark")!=="0";
+  if(q.has("notes")) S.notes=q.get("notes")!=="0";
+}
+function syncHash(){
+  const q=new URLSearchParams();
+  if(S.view!=="dialog") q.set("view",S.view);
+  if(S.state!=="consent") q.set("state",S.state);
+  if(!S.dark) q.set("dark","0");
+  if(!S.notes) q.set("notes","0");
+  history.replaceState(null,"","#"+(q.toString()||"dialog"));
+}
+readHash();
+
+function appBg(){
+  return `
+  <div class="titlebar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="t">Lithe</span></div>
+  <div class="app">
+    <aside class="appside">
+      <div class="sh">插件</div>
+      <div class="si sel"><span class="pi" style="background:#24292f">G</span>GitHub<span class="tag">原生</span></div>
+      <div class="si"><span class="pi" style="background:#1f6feb">M</span>Markdown</div>
+      <div class="si"><span class="pi" style="background:#2496ed">D</span>Docker</div>
+      <div class="si"><span class="pi" style="background:#d97706">R</span>Rust</div>
+      <div class="si"><span class="pi" style="background:#8b5cf6">T</span>Terraform</div>
+    </aside>
+    <main class="appmain">
+      <div class="ph1">
+        <div class="ptitle">GitHub <span class="pver">0.1.0</span></div>
+        <div class="ptabs"><span class="on">拉取请求</span><span>议题</span><span>操作</span><span>设置</span></div>
+      </div>
+      <div class="plist">
+        <div class="pr"><span class="prn">#482</span><span class="prt">feat: native plugin view host</span><span class="prm">alex · 2 小时前</span></div>
+        <div class="pr"><span class="prn">#479</span><span class="prt">fix: consent digest copy</span><span class="prm">lin · 昨天</span></div>
+        <div class="pr"><span class="prn">#471</span><span class="prt">chore: bump core to 0.9</span><span class="prm">alex · 3 天前</span></div>
+        <div class="pr"><span class="prn">#466</span><span class="prt">docs: plugin manifest fields</span><span class="prm">mo · 5 天前</span></div>
+      </div>
+    </main>
+  </div>`;
+}
+
+function dialogHtml(){
+  const st=S.state;
+  const install=st==="install";
+  const failed=st==="failed";
+  const tone=failed?"err":"warn";
+  const icon=failed?I.xcircle:I.shield;
+  const title=install?"安装 GitHub？":"允许运行原生代码？";
+  const sub=install
+    ? `GitHub <span class="sep">·</span> 版本 <span class="mono">0.2.0</span> <span class="sep">·</span> 来自插件市场`
+    : `GitHub <span class="sep">·</span> <span class="mono">${PLUGIN.id}</span> <span class="sep">·</span> <span class="mono">${PLUGIN.ver}</span>`;
+  const note=install?COPY.install:COPY.risk;
+  const errBlock=failed?`
+    <div class="notice err">
+      <span class="ni">${I.xcircle}</span>
+      <div><div class="nt">${COPY.failed.t} ${nb(8)}</div><div class="ntx">${COPY.failed.b}</div></div>
+    </div>`:"";
+  const noteBadge=install?nb(9):nb(3);
+  const footnote=install
+    ? `经验证的官方预装插件自动获得原生权限；其他情况在首次运行时请求授权。`
+    : `会话信任仅适用于此视图，退出 Lithe 后失效。`;
+  const actions=install?`
+      <button class="btn ghost" data-act="cancel">取消</button>
+      <span class="sp"></span>
+      ${nb(6)}
+      <button class="btn pri" data-act="install">安装</button>`:`
+      <button class="btn ghost" data-act="cancel">取消</button>
+      <span class="sp"></span>
+      ${nb(6)}
+      <button class="btn outline" data-act="session">本次应用会话信任此版本</button>
+      <button class="btn pri" data-act="once">仅允许本次运行</button>`;
+  return `
+  <div class="dlgwrap" data-act="mask">
+    <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
+      ${nb(1).replace('class="nb"','class="nb corner"')}
+      <div class="dlg-h">
+        <div class="tile ${tone}">${icon}</div>
+        <div class="ttl">
+          <div class="t" id="dlgTitle">${title} ${nb(2)}</div>
+          <div class="s">${sub}</div>
+        </div>
+        ${nb(7)}
+        <button class="x" data-act="cancel" aria-label="关闭">${I.close}</button>
+      </div>
+      <div class="dlg-b">
+        ${errBlock}
+        <div class="notice warn">
+          <span class="ni">${I.warn}</span>
+          <div><div class="nt">${note.t} ${noteBadge}</div><div class="ntx">${note.b}</div></div>
+        </div>
+        <div class="card">
+          <div class="row"><div class="k">插件 ID 和版本 ${nb(4)}</div><div class="v">${PLUGIN.id} <span class="pill">${install?"0.2.0":PLUGIN.ver}</span></div></div>
+          <div class="row"><div class="k">原生库</div><div class="v hash"><div class="valwrap"><div class="scrollval" tabindex="0" title="${esc(libPath(install?"0.2.0":PLUGIN.ver))}">${libPath(install?"0.2.0":PLUGIN.ver)}</div></div><button class="copy" data-act="copy" data-copy="${esc(libPath(install?"0.2.0":PLUGIN.ver))}" title="复制" aria-label="复制">${I.copy}</button></div></div>
+          <div class="row"><div class="k">预期 SHA-256</div><div class="v hash"><div class="valwrap"><div class="scrollval" tabindex="0" title="${HASH}">${HASH}</div></div><button class="copy" data-act="copy" data-copy="${HASH}" title="复制" aria-label="复制">${I.copy}</button></div></div>
+        </div>
+        <div class="fnote">${I.info}<span>${footnote} ${nb(5)}</span></div>
+      </div>
+      <div class="dlg-f">${actions}</div>
+    </div>
+  </div>`;
+}
+
+function specHtml(){
+  const sw=(light,dark)=>`<span class="sp-sw" style="background:${S.dark?dark:light}"></span>`;
+  const tok=(name,light,dark,use)=>`<tr><td class="k">${sw(light,dark)} ${name}</td><td class="m">${light}</td><td class="m">${dark}</td><td>${use}</td></tr>`;
+  return `
+  <div class="specpage">
+    <div class="sp-head">
+      <h1>原生代码授权弹窗 · 组件规范</h1>
+      <p>一个组件覆盖“原生代码”这一类高风险提示：首次运行授权、运行失败、安装前提示。结构固定，只换文案、tone 和操作。</p>
+    </div>
+
+    <div class="sp-card">
+      <h2>结构与槽位 <span class="tag">ConsentDialog</span></h2>
+      <table class="sp-table">
+        <tr><th>槽位</th><th>内容</th><th>规则</th></tr>
+        <tr><td class="k">图标块</td><td>36×36，圆角 10，琥珀（警告）或红（失败）</td><td>跟随 tone，线性图标 19px</td></tr>
+        <tr><td class="k">标题</td><td>动作式问句：允许运行原生代码？ / 安装 GitHub？</td><td>16px / 600，单行，超长换行</td></tr>
+        <tr><td class="k">副标题</td><td>插件名 · 插件 ID · 版本</td><td>12px muted，ID 与版本等宽</td></tr>
+        <tr><td class="k">提示条</td><td>风险或权限说明；失败时上方多一条红色错误条</td><td>第一句 600 着色，其余正文色 12.5px / 1.6</td></tr>
+        <tr><td class="k">详情卡</td><td>插件 ID 和版本 / 原生库绝对路径 / 预期 SHA-256</td><td>两栏 128px + 1fr，行间 1px 分隔线；长路径与摘要单行横向滚动，右侧渐隐</td></tr>
+        <tr><td class="k">脚注</td><td>会话有效期、安装后的授权规则</td><td>11.5px muted，带 ⓘ 图标</td></tr>
+        <tr><td class="k">操作区</td><td>取消（ghost）· 次按钮（outline）· 主按钮（primary）</td><td>一行右对齐，主按钮最右，回车默认</td></tr>
+      </table>
+    </div>
+
+    <div class="sp-grid">
+      <div class="sp-card">
+        <h2>尺寸与间距</h2>
+        <table class="sp-table">
+          <tr><td class="k">弹窗宽</td><td class="m">540px</td></tr>
+          <tr><td class="k">圆角</td><td class="m">14px</td></tr>
+          <tr><td class="k">标题区</td><td class="m">上 20 · 左 20 · 右 14</td></tr>
+          <tr><td class="k">正文区</td><td class="m">上 16 · 左右 20 · 间隙 14</td></tr>
+          <tr><td class="k">操作区</td><td class="m">上下 14 · 左右 20 · 上分隔线</td></tr>
+          <tr><td class="k">图标块</td><td class="m">36 × 36 · r10</td></tr>
+          <tr><td class="k">按钮</td><td class="m">高 32 · r8 · 13px / 500</td></tr>
+          <tr><td class="k">详情行</td><td class="m">上下 9 · 左右 12 · 标签列 128</td></tr>
+          <tr><td class="k">遮罩</td><td class="m">黑 56%（深）/ 36%（浅）</td></tr>
+        </table>
+      </div>
+      <div class="sp-card">
+        <h2>颜色 <span class="tag">设置窗口调色板</span></h2>
+        <table class="sp-table">
+          <tr><th>token</th><th>浅色</th><th>深色</th><th>用途</th></tr>
+          ${tok("surface","#ffffff","#2b2d30","弹窗底")}
+          ${tok("window","#f5f5f7","#1c1d20","详情卡底")}
+          ${tok("line","#ededf0","#34363a","行分隔、操作区边线")}
+          ${tok("border","#c9ccd6","#4e5157","描边按钮、弹窗轮廓")}
+          ${tok("text","#1f2328","#dfe1e5","标题、正文、等宽值")}
+          ${tok("muted","#59636e","#8c8d8e","副标题、标签、脚注")}
+          ${tok("accent","#3871e1","#3871e1","主按钮、焦点环")}
+          ${tok("warning","#9a6700","#d29922","风险条标题、图标")}
+          ${tok("danger","#c72d2d","#ea5454","失败标题、错误条")}
+          <tr><td class="k">${sw("#fff7e3","rgba(210,153,34,.11)")} 警告底</td><td class="m">#fff7e3</td><td class="m">amber 11%</td><td>提示条背景 + 30% 描边</td></tr>
+          <tr><td class="k">${sw("#fdeeed","rgba(234,84,84,.11)")} 错误底</td><td class="m">#fdeeed</td><td class="m">red 11%</td><td>错误条背景 + 32% 描边</td></tr>
+        </table>
+      </div>
+    </div>
+
+    <div class="sp-card">
+      <h2>状态</h2>
+      <table class="sp-table">
+        <tr><th>状态</th><th>图标块</th><th>标题</th><th>提示条</th><th>操作</th></tr>
+        <tr><td class="k">授权确认</td><td>琥珀 · 盾牌</td><td>允许运行原生代码？</td><td>琥珀 · risk</td><td>取消 · 本次应用会话信任此版本 · <b>仅允许本次运行</b></td></tr>
+        <tr><td class="k">运行失败</td><td>红 · 叉圆</td><td>允许运行原生代码？（不变）</td><td>红 · failed 置顶，下方保留琥珀 · risk</td><td>同上（直接重试）</td></tr>
+        <tr><td class="k">安装前</td><td>琥珀 · 盾牌</td><td>安装 GitHub？</td><td>琥珀 · install</td><td>取消 · <b>安装</b></td></tr>
+      </table>
+    </div>
+
+    <div class="sp-grid">
+      <div class="sp-card">
+        <h2>键盘与无障碍</h2>
+        <ul class="sp-list">
+          <li>打开时焦点落在主按钮“仅允许本次运行”；Tab 在弹窗内循环，关闭后回到原位置。</li>
+          <li>Esc / 点遮罩 / × 都等于取消，不产生任何授权。</li>
+          <li>Enter 触发主按钮；不使用破坏性红色主按钮。</li>
+          <li>标题为对话框名（<code>aria-labelledby</code>），提示条为描述（<code>aria-describedby</code>）。</li>
+          <li>路径与摘要单行横向滚动：触控板横向滑动、Shift 滚轮、按住拖动、Tab 聚焦后左右键都行。复制按钮只放图标，悬停/读屏名称为“复制”，复制后换成对勾并短暂显示“已复制”；不自动关闭，不提供“不再询问”。</li>
+        </ul>
+      </div>
+      <div class="sp-card">
+        <h2>文案与实现</h2>
+        <ul class="sp-list">
+          <li>沿用：<span class="sp-pill">nativeView.risk</span><span class="sp-pill">install</span><span class="sp-pill">plugin</span><span class="sp-pill">library</span><span class="sp-pill">digest</span><span class="sp-pill">allow</span><span class="sp-pill">session</span><span class="sp-pill">failed</span></li>
+          <li>建议新增：<span class="sp-pill">title</span><span class="sp-pill">cancel</span><span class="sp-pill">copy</span><span class="sp-pill">copied</span><span class="sp-pill">sessionNote</span><span class="sp-pill">installAction</span></li>
+          <li>viva 已有 <code>ui.Dialog</code>（可设宽 540、标题、正文、底部按钮区），可直接承载；失败/安装只是换内容与按钮。</li>
+          <li>原生库显示 <code>NativeSource.Package</code> 与 <code>View.Library</code> 拼接后的绝对路径，单行横向滚动（触控板、拖拽、左右键；悬停 title 看完整值），仅图标的复制按钮复制的也是这个值。</li>
+          <li>弹窗宽度固定、高度随文案，四语共用同一结构，不写死高度。</li>
+        </ul>
+      </div>
+    </div>
+  </div>`;
+}
+
+function notesHtml(){
+  const list=NOTES.filter(n=>n[1].split(" ").includes(S.state));
+  return `<div class="h">设计标注 <span style="font-weight:400;color:var(--subtle);font-size:11.5px">· ${esc(stateLabel(S.state))}</span></div>
+  <div class="l">
+    <div class="old">${OLD_ISSUES}</div>
+    <div class="tt">新稿</div>
+    ${list.map(([n,,t])=>`<div class="n ${S.noteHl===n?"hl":""}" id="note-${n}"><i class="nb" data-note="${n}">${n}</i><div>${t}</div></div>`).join("")}
+  </div>`;
+}
+function stateLabel(st){return {consent:"首次运行 · 授权确认",failed:"运行失败 · 错误提示",install:"安装前 · 原生权限提示"}[st]||st;}
+
+function render(){
+  document.documentElement.classList.toggle("dark",S.dark);
+  document.documentElement.classList.toggle("nonotes",!S.notes);
+  const win=$("#win");
+  if(S.view==="spec"){
+    win.innerHTML=specHtml();
+    $("#notes").innerHTML="";
+    $("#notes").style.display="none";
+  }else{
+    $("#notes").style.display="";
+    let overlay="";
+    if(S.open){
+      overlay=`<div class="scrim"></div>${dialogHtml()}`;
+    }else{
+      overlay=`<div class="reopen"><button class="btn pri" data-act="reopen">重新打开弹窗</button></div>`;
+    }
+    const toast=S.toast?`<div class="toast">${esc(S.toast)}</div>`:"";
+    win.innerHTML=appBg()+overlay+toast;
+    win.querySelectorAll(".scrollval").forEach(el=>{
+      const sync=()=>el.parentElement.classList.toggle("end",el.scrollLeft+el.clientWidth>=el.scrollWidth-1);
+      el.addEventListener("scroll",sync,{passive:true});
+      el.addEventListener("pointerdown",ev=>{
+        if(ev.button!==0) return;
+        ev.preventDefault();
+        const startX=ev.clientX,startLeft=el.scrollLeft,id=ev.pointerId;
+        el.setPointerCapture(id);
+        el.classList.add("dragging");
+        const move=e=>{el.scrollLeft=startLeft-(e.clientX-startX);};
+        const up=e=>{
+          el.classList.remove("dragging");
+          el.removeEventListener("pointermove",move);
+          el.removeEventListener("pointerup",up);
+          el.removeEventListener("pointercancel",up);
+          try{el.releasePointerCapture(id);}catch(err){}
+        };
+        el.addEventListener("pointermove",move);
+        el.addEventListener("pointerup",up);
+        el.addEventListener("pointercancel",up);
+      });
+      sync();
+    });
+    $("#notes").innerHTML=S.notes?notesHtml():"";
+  }
+  syncControls();
+  syncHash();
+}
+function syncControls(){
+  $("#optView").value=S.view;
+  $("#optState").value=S.state;
+  $("#optDark").checked=S.dark;
+  $("#optNotes").checked=S.notes;
+  $("#optState").disabled=S.view==="spec";
+}
+function toast(t){S.toast=t;clearTimeout(toast.t);render();toast.t=setTimeout(()=>{S.toast=null;render();},1800);}
+function closeWith(msg){S.open=false;S.toast=msg;render();clearTimeout(closeWith.t);closeWith.t=setTimeout(()=>{S.toast=null;render();},2000);}
+
+document.addEventListener("click",ev=>{
+  const t=ev.target.closest("[data-act],[data-note]");
+  if(!t) return;
+  if(t.dataset.note){
+    S.notes=true;S.noteHl=+t.dataset.note;render();
+    document.getElementById("note-"+S.noteHl)?.scrollIntoView({block:"center",behavior:"smooth"});
+    return;
+  }
+  const act=t.dataset.act;
+  if(act==="mask"){ if(ev.target===t) closeWith("已取消，未授权"); return; }
+  if(act==="cancel"){ closeWith("已取消，未授权"); return; }
+  if(act==="once"){ closeWith("演示：已允许本次运行"); return; }
+  if(act==="session"){ closeWith("演示：本次会话信任 "+PLUGIN.id+" "+PLUGIN.ver); return; }
+  if(act==="install"){ closeWith("演示：已安装 GitHub 0.2.0，重启 Lithe 后生效"); return; }
+  if(act==="reopen"){ S.open=true;S.toast=null;render(); return; }
+  if(act==="copy"){
+    const done=()=>{
+      t.innerHTML=I.check;t.classList.add("copied");t.title="已复制";t.setAttribute("aria-label","已复制");
+      clearTimeout(done.t);
+      done.t=setTimeout(()=>{t.innerHTML=I.copy;t.classList.remove("copied");t.title="复制";t.setAttribute("aria-label","复制");},1500);
+    };
+    const value=t.dataset.copy||HASH;
+    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(value).then(done,()=>{fallbackCopy(value);done();});}
+    else{fallbackCopy(value);done();}
+    return;
+  }
+});
+function fallbackCopy(text){
+  const ta=document.createElement("textarea");ta.value=text;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();
+  try{document.execCommand("copy");}catch(e){}
+  ta.remove();
+}
+document.addEventListener("keydown",ev=>{
+  if(ev.key==="Escape"&&S.view==="dialog"&&S.open){closeWith("已取消，未授权");}
+  if(ev.key==="Enter"&&S.view==="dialog"&&S.open&&document.activeElement===document.body){
+    ev.preventDefault();
+    const btn=document.querySelector(".dlg .btn.pri");btn&&btn.click();
+  }
+});
+$("#optView").addEventListener("change",e=>{S.view=e.target.value;render();});
+$("#optState").addEventListener("change",e=>{S.state=e.target.value;S.open=true;S.toast=null;S.noteHl=null;render();});
+$("#optDark").addEventListener("change",e=>{S.dark=e.target.checked;render();});
+$("#optNotes").addEventListener("change",e=>{S.notes=e.target.checked;render();});
+
+render();
+</script>
+</body>
+</html>
