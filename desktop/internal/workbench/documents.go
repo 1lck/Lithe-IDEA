@@ -1368,6 +1368,8 @@ func (a *App) removeDocument(p *project, d *document) {
 		// A document without a tab is released with nothing to close, once it is saved.
 		if d.tabless && !d.dirty() {
 			d.gutter.cancelPending()
+			d.cancelEditorActions()
+			a.invalidateEditorActions(d)
 			d.folds.release(a)
 			a.semanticTokensDropped(d)
 			a.dropColorDecorations(d)
@@ -1386,6 +1388,8 @@ func (a *App) removeDocument(p *project, d *document) {
 		return
 	}
 	d.gutter.cancelPending()
+	d.cancelEditorActions()
+	a.invalidateEditorActions(d)
 	d.folds.release(a)
 	a.semanticTokensDropped(d)
 	a.dropColorDecorations(d)
@@ -1493,7 +1497,12 @@ func (a *App) closeDocuments(p *project) {
 		watch.close()
 	}
 	for _, d := range p.docs.list {
+		a.closePreviewsOfDocument(d)
 		d.gutter.cancelPending()
+		d.cancelEditorActions()
+		a.invalidateEditorActions(d)
+		d.folds.release(a)
+		a.semanticTokensDropped(d)
 		a.flushCheckpoint(p, d, false)
 		d.find.dispose()
 		d.cancelAutoSave()
@@ -1501,6 +1510,7 @@ func (a *App) closeDocuments(p *project) {
 		a.clearDocumentInlayHints(d)
 		a.clearDocumentDocComments(d)
 		d.closeEditorView()
+		d.abortPendingChecks()
 	}
 	p.docs = documentSet{}
 }
