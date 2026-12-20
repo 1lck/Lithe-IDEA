@@ -16,9 +16,9 @@ func TestHighlighterStopsOutsideRequestedRanges(t *testing.T) {
 			text := rope.FromString(strings.Repeat("value = 42\n", 100_000))
 			h := newHighlighter(testSyntax(t, language), text, HighlighterOptions{CollectCandidates: true, LineLimit: -1}, false)
 			defer h.Close()
-			display := &countingTokenSource{lineTokenSource: h.ui.tz}
-			background := &countingTokenSource{lineTokenSource: h.worker.tz}
-			h.ui.tz, h.worker.tz = display, background
+			display := &countingTokenSource{lineSource: h.ui.src}
+			background := &countingTokenSource{lineSource: h.worker.src}
+			h.ui.src, h.worker.src = display, background
 			h.step()
 			if got := display.calls.Load() + background.calls.Load(); got != 0 {
 				t.Fatalf("an unrequested document tokenized %d lines", got)
@@ -49,8 +49,8 @@ func TestHighlighterDropsOffscreenRequests(t *testing.T) {
 	text := rope.FromString(strings.Repeat("var value = 42\n", 10_000))
 	h := newHighlighter(testSyntax(t, "go"), text, HighlighterOptions{LineLimit: -1}, false)
 	defer h.Close()
-	count := &countingTokenSource{lineTokenSource: h.ui.tz}
-	h.ui.tz = count
+	count := &countingTokenSource{lineSource: h.ui.src}
+	h.ui.src = count
 	h.Prepare(0, 300)
 	h.Prepare(9000, 9005)
 	drain(t, h)
@@ -219,8 +219,8 @@ func TestViewportCandidateStatePropagationStopsOutsideRequest(t *testing.T) {
 	drain(t, h)
 	// Lines 11 onward are cached but not requested. They must not be recolored merely
 	// because the newly visible selector changed the preceding batch's output state.
-	count := &countingTokenSource{lineTokenSource: h.ui.tz}
-	h.ui.tz = count
+	count := &countingTokenSource{lineSource: h.ui.src}
+	h.ui.src = count
 	h.Prepare(1, 10)
 	drain(t, h)
 	if got := count.calls.Load(); got != 11 {

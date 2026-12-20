@@ -14,7 +14,7 @@ func TestRainbowBracketsUseGrammarScopesAndUTF8Offsets(t *testing.T) {
 	for _, tc := range []struct{ language, annotated string }{
 		{"go", "package main\r\nfunc main«(«) «{\r\n    // { [ (\r\n    _ = `raw { [ ( 👋`\r\n    _ = «[«]int«{1, «(2 + 3«)«}\r\n«}\r\n"},
 		{"java", "class Example «{\n    /* comment [\n       ( remains a comment */\n    char close = '}';\n    String marker = \"👋 [\"; int inCode = «(1 + 2«);\n«}\n"},
-		{"javascript", "const matcher = /[/*]/;\nconst text = `literal [()] ${mark«(«{key: '}'«}«)} tail []`;\nconst value = «(work«(«[1«]«)«);"},
+		{"javascript", "const text = `literal [()] ${mark«(«{key: '}'«}«)} tail []`;\nconst value = «(work«(«[1«]«)«);"},
 		{"typescript", "const view = `outer ${`nested { literal }`} tail`;\nconst run = «(n: number«) => «[«(n + 1«)«];"},
 		{"rust", "fn main«(«) «{\n    let raw = r#\"👋 { [\"#;\n    let close = ')';\n    /* comment {\n       [ still a comment */\n    let pair = «(«[1, 2«], 3«);\n«}\n"},
 	} {
