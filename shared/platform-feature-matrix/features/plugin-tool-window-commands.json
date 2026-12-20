@@ -5,7 +5,7 @@
   "capability": "插件工具窗口命令在命令面板与绑定快捷键中切换所属工具窗口的打开和关闭",
   "owner": "Plugin Platform",
   "verification": "安装声明工具窗口与 commandPalette 命令的插件，绑定命令快捷键；窗口关闭时执行命令打开窗口，窗口打开时命令保持可用且再次执行关闭窗口。",
-  "notes": "仅覆盖声明 commandPalette 位置的插件工具窗口命令；toolbar/menu 位置尚未接入，目录自动生成的 tool.plugin:<windowID> 仍为只打开命令。",
+  "notes": "覆盖声明 commandPalette 位置的插件工具窗口命令，以及目录自动生成的 tool.plugin:<windowID> 命令；两者都在命令面板与绑定快捷键中切换所属工具窗口的打开和关闭，toolbar/menu 位置尚未接入。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -15,7 +15,8 @@
       "desktop/internal/workbench/plugins.go",
       "desktop/internal/workbench/root.go",
       "desktop/internal/shortcuts/shortcuts.go",
-      "desktop/internal/workbench/plugintools_test.go"
+      "desktop/internal/workbench/plugintools_test.go",
+      "desktop/internal/workbench/tool_window_shortcuts_test.go"
     ]
   },
   "windows": {
@@ -27,7 +28,8 @@
       "desktop/internal/workbench/plugins.go",
       "desktop/internal/workbench/root.go",
       "desktop/internal/shortcuts/shortcuts.go",
-      "desktop/internal/workbench/plugintools_test.go"
+      "desktop/internal/workbench/plugintools_test.go",
+      "desktop/internal/workbench/tool_window_shortcuts_test.go"
     ]
   },
   "linux": {
@@ -39,7 +41,8 @@
       "desktop/internal/workbench/plugins.go",
       "desktop/internal/workbench/root.go",
       "desktop/internal/shortcuts/shortcuts.go",
-      "desktop/internal/workbench/plugintools_test.go"
+      "desktop/internal/workbench/plugintools_test.go",
+      "desktop/internal/workbench/tool_window_shortcuts_test.go"
     ]
   }
 }

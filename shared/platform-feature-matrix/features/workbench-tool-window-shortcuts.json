@@ -1,0 +1,54 @@
+{
+  "id": "workbench-tool-window-shortcuts",
+  "area": "工作台",
+  "group": "命令与布局",
+  "capability": "按 IntelliJ IDEA 默认键位用快捷键打开和关闭工具窗口，并在命令面板中统一为切换操作",
+  "owner": "Workbench",
+  "verification": "在 macOS 按 ⌘+数字（Windows/Linux 按 Alt+数字）开关项目、查找、运行、调试、问题、结构、Git、提交及终端工具窗口；再次按同一快捷键关闭已打开窗口，检查命令面板中的切换命令保持可用。",
+  "notes": "未设置默认快捷键的工具窗口可在 Keymap 设置中分配；安全、端口等尚未接入的窗口暂保留在目录中。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/shortcuts/shortcuts.go",
+      "desktop/internal/shortcuts/shortcuts_test.go",
+      "desktop/internal/workbench/root.go",
+      "desktop/internal/workbench/commands.go",
+      "desktop/internal/workbench/catalog.go",
+      "desktop/internal/workbench/tool_window_shortcuts_test.go",
+      "desktop/internal/workbench/stripe_test.go",
+      "desktop/internal/settingswindow/tool_windows_visual_test.go",
+      "desktop/internal/i18n/command_messages.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/shortcuts/shortcuts.go",
+      "desktop/internal/shortcuts/shortcuts_test.go",
+      "desktop/internal/workbench/root.go",
+      "desktop/internal/workbench/commands.go",
+      "desktop/internal/workbench/catalog.go",
+      "desktop/internal/workbench/tool_window_shortcuts_test.go",
+      "desktop/internal/workbench/stripe_test.go",
+      "desktop/internal/settingswindow/tool_windows_visual_test.go",
+      "desktop/internal/i18n/command_messages.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/shortcuts/shortcuts.go",
+      "desktop/internal/shortcuts/shortcuts_test.go",
+      "desktop/internal/workbench/root.go",
+      "desktop/internal/workbench/commands.go",
+      "desktop/internal/workbench/catalog.go",
+      "desktop/internal/workbench/tool_window_shortcuts_test.go",
+      "desktop/internal/workbench/stripe_test.go",
+      "desktop/internal/settingswindow/tool_windows_visual_test.go",
+      "desktop/internal/i18n/command_messages.go"
+    ]
+  }
+}

@@ -20,9 +20,9 @@ import (
 // same function its button, menu item or shortcut calls, so running it by name
 // behaves exactly like those.
 
-// toolCommandPrefix starts the id of the command that shows a tool window; the item id
-// follows it. A shortcut bound to that id opens the window, and its label is shown beside the
-// window's name in the hidden tool windows list.
+// toolCommandPrefix starts the id of the command that toggles a tool window; the item id
+// follows it. A shortcut bound to that id opens or closes the window, and its label is shown
+// beside the window's name in the hidden tool windows list.
 const toolCommandPrefix = "tool."
 
 // command is one action of the catalog.
@@ -179,25 +179,27 @@ func (a *App) commands() []command {
 		}
 	}
 
-	// Every tool window, plugin ones included, can be shown by name.
+	// Every tool window, plugin ones included, can be toggled by name.
 	for index, it := range a.chrome.catalog {
 		if !it.panel || !a.chrome.present(index) {
 			continue
 		}
 		id := it.id
-		open := a.chrome.isOpen(index)
 		if id == itemGitHub {
-			add(toolCommandPrefix+id, t.GroupToolWindows, i18n.Shared(a.language(), "desktop.github.toolWindow.toggle"), "", true, func() {
+			add(toolCommandPrefix+id, t.GroupToolWindows, a.text.Tools.GitHubToggle, "", true, func() {
 				a.reduceChrome(core.ToggleChrome(id))
 			})
 			continue
 		}
-		add(toolCommandPrefix+id, t.GroupToolWindows, t.ShowTool(it.label(a.text)), "", !open, func() {
+		add(toolCommandPrefix+id, t.GroupToolWindows, t.ToggleTool(it.label(a.text)), "", true, func() {
 			if a.documentOnly && id == itemTerminal {
 				a.toggleStandaloneTerminal()
 				return
 			}
-			a.reduceChrome(core.SetChromeOpen(id, true))
+			a.reduceChrome(core.ToggleChrome(id))
+			if id == itemFind && a.chrome.isOpen(index) {
+				a.searchView.focus = true
+			}
 		})
 	}
 
