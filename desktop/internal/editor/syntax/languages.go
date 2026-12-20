@@ -330,7 +330,7 @@ var (
 // Monaco languages with their file associations, and the basic associations it added. File
 // names and prefixes are tried in this order, before any extension.
 var bundledLanguages = []Language{
-	{Candidates: &CandidateRules{DeclarationScopes: []string{"variable.other.definition", "variable.parameter"}, PlainContexts: []string{"meta.method.body"}, QualifierScopes: []string{"variable.other.object"}, BindingKeyword: "keyword.operator.instanceof", TypeScopes: []string{"storage.type", "entity.name.type"}}, ID: "java", Scope: "source.java", Extensions: []string{".java", ".jav"}, Rules: JavaRules,
+	{Candidates: &CandidateRules{QualifierScopes: []string{"variable.other.object"}}, ID: "java", Scope: "source.java", Extensions: []string{".java", ".jav"}, Rules: JavaRules,
 		Comments: cComments, DocComments: DocCommentDialects{Block: "javadoc-html"}, Brackets: cBrackets, AutoClosing: cAutoClosing},
 	{ID: "makefile", Scope: "source.makefile", Extensions: []string{".mk", ".mak"},
 		FileNames: []string{"makefile", "gnumakefile"}, FilePrefixes: []string{"makefile."},

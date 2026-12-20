@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate"
 )
 
 const (
@@ -103,97 +102,12 @@ type highlightEdit struct {
 	candidates        bool
 }
 
-// memoState is the state a line starts in and the one it ends in, each nil when not known.
+// memoState is the state a line starts in and the one it ends in.
 type memoState struct {
 	gen        uint64
 	line       int
-	start, end *textmate.StateStack
+	start, end lexState
 	ok         bool
-}
-
-// lineTokenSource provides lexical tokens and reports whether a line reached its time limit.
-type lineTokenSource interface {
-	TokenizeLine([]textmate.Token, []byte, *textmate.StateStack, time.Duration) ([]textmate.Token, *textmate.StateStack, bool)
-}
-
-// lineTokenizer tokenizes lines into token pairs. Each goroutine needs its own.
-type lineTokenizer struct {
-	tz     lineTokenSource
-	names  *classifier
-	limit  time.Duration
-	line   []byte
-	tokens []textmate.Token
-	out    []uint32
-	reason string
-	ctx    context.Context
-}
-
-// tokenize appends the tokens of line, starting in state, to t.out as start and Name pairs,
-// merging neighbors of the same name, and returns the state the line ends in.
-//
-// Of a line longer than maxLineBytes only that much is read, so neither its copy nor a buffer
-// the size of it outlives the call.
-func (t *lineTokenizer) tokenize(text rope.Rope, line int, state *textmate.StateStack) *textmate.StateStack {
-	t.reason = ""
-	long := false
-	if start := text.LineStart(line); text.LineEnd(line)-start > maxLineBytes {
-		long = true
-		end := start + maxLineBytes
-		// Not through a character.
-		for end > start && text.ByteAt(end)&0xC0 == 0x80 {
-			end--
-		}
-		t.line = text.AppendRange(t.line[:0], start, end)
-	} else {
-		t.line = text.AppendLine(t.line[:0], line)
-	}
-	var tokens []textmate.Token
-	var end *textmate.StateStack
-	var stopped bool
-	if tz, ok := t.tz.(interface {
-		TokenizeLineContext(context.Context, []textmate.Token, []byte, *textmate.StateStack, time.Duration) ([]textmate.Token, *textmate.StateStack, bool)
-	}); ok && t.ctx != nil {
-		tokens, end, stopped = tz.TokenizeLineContext(t.ctx, t.tokens[:0], t.line, state, t.limit)
-	} else {
-		tokens, end, stopped = t.tz.TokenizeLine(t.tokens[:0], t.line, state, t.limit)
-	}
-	t.tokens = tokens
-	if stopped {
-		t.reason = "tokenization_timeout"
-		end = state
-	}
-	first := len(t.out)
-	for _, token := range tokens {
-		name := uint32(t.names.name(token.Scopes))
-		if len(t.out) > first && t.out[len(t.out)-1] == name {
-			continue
-		}
-		t.out = append(t.out, uint32(token.Start), name)
-	}
-	if len(t.out) == first {
-		t.out = append(t.out, 0, 0)
-	}
-	if long {
-		// The rest of the line is plain, and the lines after it start as this one did.
-		if t.out[len(t.out)-1] != 0 {
-			t.out = append(t.out, uint32(len(t.line)), 0)
-		}
-		if t.reason == "" {
-			t.reason = "line_too_long"
-		}
-		end = state
-	}
-	return end
-}
-
-// replay is the state line ends in when it starts in state, for a caller that wants no tokens.
-// A line longer than maxLineBytes leaves the state as it found it and is not read.
-func (t *lineTokenizer) replay(text rope.Rope, line int, state *textmate.StateStack) *textmate.StateStack {
-	if text.LineEnd(line)-text.LineStart(line) > maxLineBytes {
-		return state
-	}
-	t.out = t.out[:0]
-	return t.tokenize(text, line, state)
 }
 
 // NewHighlighter returns a highlighter of text with syntax, or one that shows text plain when
@@ -233,8 +147,8 @@ func makeHighlighter(syntax *Syntax, text rope.Rope, options HighlighterOptions,
 		cache:        newTokenCache(capacity),
 	}
 	if syntax != nil {
-		h.ui = lineTokenizer{tz: syntax.grammar.NewTokenizer(), names: syntax.names, limit: limit}
-		h.worker = lineTokenizer{tz: syntax.grammar.NewTokenizer(), names: syntax.names, limit: limit}
+		h.ui = lineTokenizer{src: syntax.newSource(), limit: limit}
+		h.worker = lineTokenizer{src: syntax.newSource(), limit: limit}
 	}
 	h.cp.reset()
 	h.collectCandidates = options.CollectCandidates
@@ -505,29 +419,32 @@ func (h *Highlighter) overlayLocked(dst []Token, line int, lexical []uint32) []T
 // startState returns the state line starts in: from the line tokenized last when it is
 // that line or the one before, else by tokenizing from the checkpoint or the last tokenized
 // line before it when one is near, else a guess.
-func (h *Highlighter) startState(text rope.Rope, gen uint64, line int) *textmate.StateStack {
+func (h *Highlighter) startState(text rope.Rope, gen uint64, line int) lexState {
 	if line == 0 {
-		return nil
+		return lexState{}
 	}
 	m := h.memo
 	known := m.ok && m.gen == gen
 	switch {
-	case known && m.line == line-1 && m.end != nil:
+	case known && m.line == line-1:
 		return m.end
-	case known && m.line == line && m.start != nil:
+	case known && m.line == line:
 		return m.start
 	}
 	c := h.cp.find(line)
 	from, state := int(h.cp.lines[c]), h.cp.states[c]
 	switch {
 	case !known || m.line >= line:
-	case m.end != nil && m.line+1 >= from:
+	case m.line+1 >= from:
 		from, state = m.line+1, m.end
-	case m.start != nil && m.line >= from:
+	case m.line >= from:
 		from, state = m.line, m.start
 	}
 	if line-from > replayLimit {
 		return h.guessState(text, line)
+	}
+	if skipped, ok := h.ui.skip(state, line-from); ok {
+		return skipped
 	}
 	for l := from; l < line; l++ {
 		if h.ui.ctx != nil && h.ui.ctx.Err() != nil {
@@ -541,7 +458,12 @@ func (h *Highlighter) startState(text rope.Rope, gen uint64, line int) *textmate
 // guessState guesses the state line starts in as VS Code does far from any known state: it
 // tokenizes, from the initial state, just the lines above it that each are indented less than
 // the one below, the lines that most likely open what line is in.
-func (h *Highlighter) guessState(text rope.Rope, line int) *textmate.StateStack {
+func (h *Highlighter) guessState(text rope.Rope, line int) lexState {
+	if _, ok := h.ui.src.(*limnSource); ok {
+		// Limn scans a bounded window before line in a single pass instead of replaying
+		// non-contiguous indentation ancestors.
+		return lexState{back: int32(min(line, replayLimit))}
+	}
 	indent := indentOf(text, line)
 	if indent < 0 {
 		indent = math.MaxInt
@@ -549,14 +471,14 @@ func (h *Highlighter) guessState(text rope.Rope, line int) *textmate.StateStack 
 	h.guess = h.guess[:0]
 	for l := line - 1; indent > 0 && l >= 0 && line-l <= guessWalkLimit; l-- {
 		if h.ui.ctx != nil && h.ui.ctx.Err() != nil {
-			return nil
+			return lexState{}
 		}
 		if ind := indentOf(text, l); ind >= 0 && ind < indent {
 			h.guess = append(h.guess, l)
 			indent = ind
 		}
 	}
-	var state *textmate.StateStack
+	var state lexState
 	for i := len(h.guess) - 1; i >= 0; i-- {
 		if h.ui.ctx != nil && h.ui.ctx.Err() != nil {
 			return state
@@ -697,7 +619,7 @@ func (h *Highlighter) step() bool {
 	} else {
 		i := h.cp.firstDirty
 		count := text.LineCount()
-		var state *textmate.StateStack
+		var state lexState
 		from, state = int(h.cp.lines[i]), h.cp.states[i]
 		to := h.cp.end(i, count)
 		limit = min(to, from+segmentLines)
@@ -716,6 +638,7 @@ func (h *Highlighter) step() bool {
 			part.start = variables.state
 		}
 		w := &h.worker
+		w.collect = collect
 		w.out = w.out[:0]
 		for line := from; line < limit; line++ {
 			if ctx.Err() != nil {
@@ -729,9 +652,9 @@ func (h *Highlighter) step() bool {
 					part.reason = w.reason
 				} else {
 					var complete bool
-					part.brackets, complete = appendRainbowBrackets(part.brackets, w.line, w.tokens, text.LineStart(line), bracketRoom)
+					part.brackets, complete = appendRainbowBrackets(part.brackets, w.line, w.lex, text.LineStart(line), bracketRoom)
 					part.bracketsOmitted = part.bracketsOmitted || !complete
-					if !variables.appendLine(w.line, w.tokens, text.LineStart(line)) {
+					if !variables.appendLine(w.line, w.lex, text.LineStart(line)) {
 						part.variablesOmitted = true
 					}
 				}
@@ -754,7 +677,7 @@ func (h *Highlighter) step() bool {
 				h.candidates.insert(i)
 				h.cp.clean(i)
 			case i+1 < len(h.cp.lines):
-				if !state.Equal(h.cp.states[i+1]) || candidateChanged {
+				if !state.equal(h.cp.states[i+1]) || candidateChanged {
 					h.cp.states[i+1] = state
 					h.cp.dirty[i+1] = true
 				}

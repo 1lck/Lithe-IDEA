@@ -53,7 +53,7 @@ func RainbowCandidates(ctx context.Context, text rope.Rope, language *Syntax, wa
 	return result.Brackets, result.Variables
 }
 
-func appendRainbowBrackets(brackets []Bracket, line []byte, tokens []textmate.Token, start, limit int) ([]Bracket, bool) {
+func appendRainbowBrackets(brackets []Bracket, line []byte, tokens []lexToken, start, limit int) ([]Bracket, bool) {
 	token := 0
 	for from := 0; from < len(line); {
 		next := bytes.IndexAny(line[from:], "()[]{}")
@@ -62,10 +62,10 @@ func appendRainbowBrackets(brackets []Bracket, line []byte, tokens []textmate.To
 		}
 		at := from + next
 		from = at + 1
-		for token+1 < len(tokens) && tokens[token+1].Start <= at {
+		for token+1 < len(tokens) && int(tokens[token+1].Start) <= at {
 			token++
 		}
-		if len(tokens) == 0 || !codeTokenScope(tokens[token].Scopes) {
+		if len(tokens) == 0 || tokens[token].Class == lexLiteral {
 			continue
 		}
 		if len(brackets) == limit {

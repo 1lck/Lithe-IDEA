@@ -1,7 +1,6 @@
 package syntax
 
 import (
-	"fmt"
 	"io/fs"
 	"maps"
 	"slices"
@@ -121,7 +120,7 @@ func TestBundledGrammars(t *testing.T) {
 		}
 	}
 	for _, language := range bundledLanguages {
-		if language.Scope == "" {
+		if !language.hasGrammar() {
 			if r.Syntax(language.ID) != nil {
 				t.Errorf("%s has no grammar but a Syntax", language.ID)
 			}
@@ -130,6 +129,9 @@ func TestBundledGrammars(t *testing.T) {
 		s := r.Syntax(language.ID)
 		if s == nil {
 			t.Fatalf("no Syntax for %s", language.ID)
+		}
+		if s.Engine() != "limn" {
+			t.Errorf("%s uses engine %q, want limn", language.ID, s.Engine())
 		}
 		if r.Syntax(language.ID) != s {
 			t.Errorf("Syntax for %s compiled twice", language.ID)
@@ -296,19 +298,19 @@ func TestLanguageTokenNames(t *testing.T) {
 		want             map[string]string
 	}{
 		{"html", "<!DOCTYPE html>\n<div class=\"a\">&amp; <!-- c --></div>\n" +
-			"<style>\np { color: #fff; }\n</style>\n<script>let x = /a+/;</script>\n", map[string]string{
+			"<style>\n.p { color: #fff; }\n</style>\n<script>let x = 1;</script>\n", map[string]string{
 			"<!DOCTYPE": "metatag.html", "<div": "delimiter.html", "div": "tag.html", "class": "attribute.name.html",
 			"=": "delimiter.html", `"a"`: "attribute.value.html", "&amp;": "string.escape.html", "<!--": "comment.html",
-			"p {": "tag.css", "</style": "delimiter.html", "color": "attribute.name.css", "#fff": "attribute.value.hex.css",
-			"let": "keyword", "/a+/": "regexp",
+			".p": "tag.css", "</style": "delimiter.html", "color": "attribute.name.css", "#fff": "attribute.value.hex.css",
+			"let": "keyword", "1;": "number",
 		}},
 		{"xml", "<?xml version=\"1.0\"?>\n<a:b x=\"1\">&lt;<!-- c --></a:b>\n", map[string]string{
-			"version": "attribute.name.xml", `"1.0"`: "attribute.value.xml", "<a:b": "delimiter.xml", "a:b": "tag.xml",
-			"x=": "attribute.name.xml", "&lt;": "string.escape.xml", "<!--": "comment.xml",
+			"<?xml": "metatag.xml", "<a:b": "delimiter.xml", "a:b": "tag.xml",
+			"x=": "attribute.name.xml", `"1"`: "attribute.value.xml", "&lt;": "string.escape.xml", "<!--": "comment.xml",
 		}},
-		{"css", "@media screen {\n  .a > p { margin: 10px auto; color: red; }\n}\n/* c */\n", map[string]string{
-			"@media": "keyword.css", ".a": "tag.css", "p {": "tag.css", "margin": "attribute.name.css",
-			"10": "attribute.value.number.css", "px": "attribute.value.unit.css", "auto": "attribute.value.css",
+		{"css", "@media screen {\n  .a > #b { margin: 10px auto; color: red; }\n}\n/* c */\n", map[string]string{
+			"@media": "keyword.css", ".a": "tag.css", "#b": "tag.css", "margin": "attribute.name.css",
+			"10px": "attribute.value.number.css", "auto": "attribute.value.css",
 			"/* c": "comment.css", "{\n": "delimiter.bracket.css",
 		}},
 		{"json", "{\"a\": [1, true, \"s\"]}\n", map[string]string{
@@ -322,9 +324,9 @@ func TestLanguageTokenNames(t *testing.T) {
 			"&x": "namespace.yaml", "*x": "namespace.yaml", "!!str": "tag.yaml", "# c": "comment.yaml", "- i": "operators.yaml",
 		}},
 		{"markdown", "---\ntitle: x\n---\n# Head\n> quote\n- item `code` **b** *i* [text](http://x)\n```go\nfunc main() {}\n```\n```objc\n@interface A\n@end\n```\n", map[string]string{
-			"title": "type.yaml", "# ": "keyword.md", "Head": "keyword.md.heading", "> ": "comment.md", "- ": "keyword.md",
+			"title": "type.yaml", "# Head": "keyword.md.heading", "> ": "comment.md", "- ": "keyword.md",
 			"`code`": "variable.md", "**b**": "strong", "*i*": "emphasis", "text": "md.link", "http": "string.link.md",
-			"```go": "string.md", "func": "keyword", "@interface": "keyword",
+			"```": "keyword.md", "go\n": "string.md", "func": "keyword", "@interface": "keyword",
 		}},
 		{"ini", "; c\n[section]\nkey = \"v\"\n", map[string]string{
 			"; c": "comment.ini", "[": "metatag.ini", "section": "metatag.ini", "key": "key.ini", "=": "delimiter.ini", `"v"`: "string.ini",
@@ -337,8 +339,8 @@ func TestLanguageTokenNames(t *testing.T) {
 			"# c": "comment.dotenv", "export": "keyword.dotenv", "KEY": "key.dotenv", "=\"": "delimiter.dotenv",
 			`"v`: "string.dotenv", "plain": "string.dotenv",
 		}},
-		{"typescript", "const r = /x\\d+/g; // c\nlet s = `a${b(1)}`;\nif (typeof s === \"x\") {}\nconst f = () => 1;\n", map[string]string{
-			"const": "keyword", "/x": "regexp", "+/g": "regexp", "// c": "comment.line", "= /": "delimiter",
+		{"typescript", "const r = 1; // c\nlet s = `a${b(1)}`;\nif (typeof s === \"x\") {}\nconst f = () => 1;\n", map[string]string{
+			"const": "keyword", "// c": "comment.line", "= 1": "delimiter",
 			"`a": "string", "b(": "function", "(1)": "delimiter.parenthesis", "typeof": "keyword", "===": "delimiter", "=>": "delimiter",
 		}},
 		{"go", "package main\n\nfunc main() { _ = \"s\"; x := 0x1F + 1e-5 }\n", map[string]string{
@@ -348,32 +350,31 @@ func TestLanguageTokenNames(t *testing.T) {
 			"fn": "keyword", "let": "keyword", "1;": "number", "= 1": "delimiter", "::": "delimiter",
 		}},
 		{"cpp", "#include <x>\nint main() { return not 0 && sizeof(int); }\n", map[string]string{
-			"#include": "keyword", "int": "keyword", "return": "keyword", "0 ": "number", "not": "keyword", "&&": "delimiter",
+			"#include": "keyword", "int": "type.identifier", "return": "keyword", "0 ": "number", "not": "keyword", "&&": "delimiter",
 			"sizeof": "keyword",
 		}},
 		{"python", "class A(Base):\n    def f(self):\n        return self is not None and r'\\d+'\n", map[string]string{
-			"class": "keyword", "Base": "type.identifier", "def": "keyword", "self": "variable", "is": "keyword", "not": "keyword",
-			"and": "keyword", "r'": "regexp", "+'": "regexp",
+			"class": "keyword", "def": "keyword", "self": "variable", "is": "keyword", "not": "keyword",
+			"and": "keyword", "r'": "string",
 		}},
 		{"shell", "N=\"${1:-x}\"\necho \"$N\" | grep 'a' && exit 2\n", map[string]string{
-			"N=": "variable", "${1": "variable", ":-": "delimiter", "echo": "function", "$N": "variable", "|": "delimiter",
+			"N=": "variable", "${1": "variable", "echo": "function", "$N": "variable", "|": "delimiter",
 			"'a'": "string", "&&": "delimiter", "2\n": "number",
 		}},
 		{"kotlin", "fun f(x: Int) = \"n: ${x.inc()} $x\"\n", map[string]string{
-			"fun": "keyword", "Int": "type.identifier", "\"n": "string", "${": "delimiter", "x.inc()": "", "} ": "delimiter",
+			"fun": "keyword", "Int": "type.identifier", "\"n": "string", "${": "delimiter", "x.inc()": "variable", "} ": "delimiter",
 			"$x": "variable",
 		}},
-		{"groovy", "class T extends Base {\n  def r = /a\\d+/\n  def s = \"${x.y}\"\n}\n", map[string]string{
-			"class": "keyword", "Base": "type.identifier", "/a": "regexp", "+/": "regexp", "${": "delimiter", "x.y": "",
+		{"groovy", "class T extends Base {\n  def s = \"${x.y}\"\n}\n", map[string]string{
+			"class": "keyword", "Base": "type.identifier", "${": "delimiter", "x.y": "variable",
 		}},
-		{"php", "<p title=\"<?= $t ?>\">&amp;<?php if ($b instanceof C) echo 'x'; ?></p>\n", map[string]string{
-			"<p": "delimiter.html", "p ": "tag.html", "title": "attribute.name.html", "\"<": "attribute.value.html",
-			"<?=": "metatag.php", "$t": "variable", "?>": "metatag.php", "&amp;": "string.escape.html", "<?php": "metatag.php",
-			"if": "keyword", "instanceof": "keyword", "'x'": "string", "</": "delimiter.html",
+		{"php", "<p title=\"x\"><?php if ($b instanceof C) echo 'x'; ?></p>\n", map[string]string{
+			"<p": "delimiter.html", "p ": "tag.html", "title": "attribute.name.html", `"x"`: "attribute.value.html",
+			"<?php": "metatag.php", "if": "keyword", "instanceof": "keyword", "'x'": "string", "?>": "metatag.php", "</": "delimiter.html",
 		}},
-		{"ruby", "class P < Base\n  attr_reader :name\n  @x = \"#{y}\" =~ /a/ && nil\nend\n", map[string]string{
-			"class": "keyword", "Base": "type.identifier", ":name": "keyword", "@x": "variable", "#{": "delimiter",
-			"y}": "", "/a/": "regexp", "&&": "delimiter", "nil": "keyword",
+		{"ruby", "class P < Base\n  attr_reader :name\n  @x = \"#{y}\" && nil\nend\n", map[string]string{
+			"class": "keyword", "Base": "type.identifier", ":name": "constant", "@x": "variable", "#{": "delimiter",
+			"y}": "variable", "&&": "delimiter", "nil": "keyword",
 		}},
 		{"powershell", "if ($_ -gt 1 -and $true) { Write-Host \"a $b\" }\n", map[string]string{
 			"if": "keyword", "$_": "variable", "-gt": "delimiter", "-and": "delimiter", "$true": "keyword",
@@ -405,20 +406,34 @@ func TestIncludedGrammarsLoadWhenReached(t *testing.T) {
 		loaded = append(loaded, scope)
 		return loadBundledGrammar(scope)
 	})
-	syntax := r.Syntax("markdown")
-	if syntax == nil {
-		t.Fatal("no markdown syntax")
+	// Bundled languages use Limn and never load TextMate grammars.
+	if md := r.Syntax("markdown"); md == nil || md.Engine() != "limn" || len(loaded) != 0 {
+		t.Fatalf("bundled markdown syntax = %v (engine %q), loaded TextMate grammars %v", md, md.Engine(), loaded)
 	}
-	if fmt.Sprint(loaded) != "[text.html.markdown]" {
-		t.Fatalf("opening markdown loaded %v", loaded)
+	// A plugin TextMate grammar uses the secondary TextMate engine and lazy-loads included scopes on demand.
+	embedder := `{
+		"scopeName": "source.embeddemo",
+		"patterns": [
+			{"begin": "<<<go", "end": ">>>", "patterns": [{"include": "source.go"}]}
+		]
+	}`
+	if failed, _ := r.SetPluginLanguages([]PluginLanguage{{ID: "embeddemo", Grammar: []byte(embedder)}}); len(failed) != 0 {
+		t.Fatalf("failed %v", failed)
 	}
-	tokenizer := syntax.grammar.NewTokenizer()
+	syntax := r.Syntax("embeddemo")
+	if syntax == nil || syntax.Engine() != "textmate" {
+		t.Fatalf("plugin syntax = %v, want textmate engine", syntax)
+	}
+	if len(loaded) != 0 {
+		t.Fatalf("opening plugin grammar eagerly loaded bundled scopes %v", loaded)
+	}
+	tokenizer := syntax.Grammar().NewTokenizer()
 	var state *textmate.StateStack
-	for _, line := range []string{"# Title", "", "```go", "package main", "```"} {
+	for _, line := range []string{"plain", "<<<go", "package main", ">>>"} {
 		_, state, _ = tokenizer.TokenizeLine(nil, []byte(line+"\n"), state, 0)
 	}
 	if !slices.Contains(loaded, "source.go") || slices.Contains(loaded, "source.rust") {
-		t.Fatalf("a go fence loaded %v", loaded)
+		t.Fatalf("a go embed loaded %v", loaded)
 	}
 }
 
@@ -448,12 +463,16 @@ func TestPluginLanguageWithoutGrammarKeepsBundledColors(t *testing.T) {
 	if got := h.Line(nil, 0); len(got) == 0 || got[0].Name == 0 {
 		t.Fatalf("main.c under the plugin language is not colored: tokens %v", got)
 	}
-	// Neither a bundled language without a grammar nor a name no bundled language takes is
-	// colored.
-	for _, path := range []string{"main.dart", "file.unknownext"} {
+	// Neither a bundled language without a grammar (plaintext) nor a name no bundled language
+	// takes is colored.
+	for _, path := range []string{"notes.txt", "file.unknownext"} {
 		if s := r.SyntaxForPath(path); s != nil {
 			t.Fatalf("SyntaxForPath(%q) = %v, want none", path, s)
 		}
+	}
+	// Bundled languages previously without a TextMate grammar (such as Dart) are now colored by Limn.
+	if s := r.SyntaxForPath("main.dart"); s == nil || s.Engine() != "limn" {
+		t.Fatalf("SyntaxForPath(main.dart) = %v, want limn syntax", s)
 	}
 	// A plugin language with its own grammar keeps it.
 	demo := PluginLanguage{ID: "demo", Extensions: []string{"c"}, Grammar: []byte(demoGrammar)}

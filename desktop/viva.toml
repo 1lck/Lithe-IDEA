@@ -41,6 +41,10 @@ name = "Lithe Desktop .bash"
 extensions = ["bash"]
 
 [[app.file_types]]
+name = "Lithe Desktop .bat"
+extensions = ["bat"]
+
+[[app.file_types]]
 name = "Lithe Desktop .bowerrc"
 extensions = ["bowerrc"]
 
@@ -71,6 +75,10 @@ extensions = ["cjs"]
 [[app.file_types]]
 name = "Lithe Desktop .cmake"
 extensions = ["cmake"]
+
+[[app.file_types]]
+name = "Lithe Desktop .cmd"
+extensions = ["cmd"]
 
 [[app.file_types]]
 name = "Lithe Desktop .code-workspace"
@@ -121,6 +129,10 @@ name = "Lithe Desktop .cxx"
 extensions = ["cxx"]
 
 [[app.file_types]]
+name = "Lithe Desktop .dart"
+extensions = ["dart"]
+
+[[app.file_types]]
 name = "Lithe Desktop .dockerfile"
 extensions = ["dockerfile"]
 
@@ -139,6 +151,14 @@ extensions = ["es6"]
 [[app.file_types]]
 name = "Lithe Desktop .eslintrc"
 extensions = ["eslintrc"]
+
+[[app.file_types]]
+name = "Lithe Desktop .ex"
+extensions = ["ex"]
+
+[[app.file_types]]
+name = "Lithe Desktop .exs"
+extensions = ["exs"]
 
 [[app.file_types]]
 name = "Lithe Desktop .gemspec"
@@ -189,12 +209,20 @@ name = "Lithe Desktop .har"
 extensions = ["har"]
 
 [[app.file_types]]
+name = "Lithe Desktop .hcl"
+extensions = ["hcl"]
+
+[[app.file_types]]
 name = "Lithe Desktop .hh"
 extensions = ["hh"]
 
 [[app.file_types]]
 name = "Lithe Desktop .hpp"
 extensions = ["hpp"]
+
+[[app.file_types]]
+name = "Lithe Desktop .hs"
+extensions = ["hs"]
 
 [[app.file_types]]
 name = "Lithe Desktop .htm"
@@ -267,6 +295,10 @@ extensions = ["kt"]
 [[app.file_types]]
 name = "Lithe Desktop .kts"
 extensions = ["kts"]
+
+[[app.file_types]]
+name = "Lithe Desktop .less"
+extensions = ["less"]
 
 [[app.file_types]]
 name = "Lithe Desktop .lua"
@@ -353,6 +385,14 @@ name = "Lithe Desktop .phtml"
 extensions = ["phtml"]
 
 [[app.file_types]]
+name = "Lithe Desktop .pl"
+extensions = ["pl"]
+
+[[app.file_types]]
+name = "Lithe Desktop .pm"
+extensions = ["pm"]
+
+[[app.file_types]]
 name = "Lithe Desktop .pp"
 extensions = ["pp"]
 
@@ -389,6 +429,10 @@ name = "Lithe Desktop .pyw"
 extensions = ["pyw"]
 
 [[app.file_types]]
+name = "Lithe Desktop .r"
+extensions = ["r"]
+
+[[app.file_types]]
 name = "Lithe Desktop .rb"
 extensions = ["rb"]
 
@@ -397,8 +441,24 @@ name = "Lithe Desktop .rbx"
 extensions = ["rbx"]
 
 [[app.file_types]]
+name = "Lithe Desktop .rhistory"
+extensions = ["rhistory"]
+
+[[app.file_types]]
 name = "Lithe Desktop .rjs"
 extensions = ["rjs"]
+
+[[app.file_types]]
+name = "Lithe Desktop .rkt"
+extensions = ["rkt"]
+
+[[app.file_types]]
+name = "Lithe Desktop .rmd"
+extensions = ["rmd"]
+
+[[app.file_types]]
+name = "Lithe Desktop .rprofile"
+extensions = ["rprofile"]
 
 [[app.file_types]]
 name = "Lithe Desktop .rpy"
@@ -409,6 +469,34 @@ name = "Lithe Desktop .rs"
 extensions = ["rs"]
 
 [[app.file_types]]
+name = "Lithe Desktop .rt"
+extensions = ["rt"]
+
+[[app.file_types]]
+name = "Lithe Desktop .sbt"
+extensions = ["sbt"]
+
+[[app.file_types]]
+name = "Lithe Desktop .sc"
+extensions = ["sc"]
+
+[[app.file_types]]
+name = "Lithe Desktop .scala"
+extensions = ["scala"]
+
+[[app.file_types]]
+name = "Lithe Desktop .sch"
+extensions = ["sch"]
+
+[[app.file_types]]
+name = "Lithe Desktop .scm"
+extensions = ["scm"]
+
+[[app.file_types]]
+name = "Lithe Desktop .scss"
+extensions = ["scss"]
+
+[[app.file_types]]
 name = "Lithe Desktop .sh"
 extensions = ["sh"]
 
@@ -417,8 +505,16 @@ name = "Lithe Desktop .shtml"
 extensions = ["shtml"]
 
 [[app.file_types]]
+name = "Lithe Desktop .sol"
+extensions = ["sol"]
+
+[[app.file_types]]
 name = "Lithe Desktop .sql"
 extensions = ["sql"]
+
+[[app.file_types]]
+name = "Lithe Desktop .ss"
+extensions = ["ss"]
 
 [[app.file_types]]
 name = "Lithe Desktop .svg"
@@ -431,6 +527,14 @@ extensions = ["swift"]
 [[app.file_types]]
 name = "Lithe Desktop .targets"
 extensions = ["targets"]
+
+[[app.file_types]]
+name = "Lithe Desktop .tf"
+extensions = ["tf"]
+
+[[app.file_types]]
+name = "Lithe Desktop .tfvars"
+extensions = ["tfvars"]
 
 [[app.file_types]]
 name = "Lithe Desktop .toml"
