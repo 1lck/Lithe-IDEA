@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/headless"
 )
 
@@ -24,7 +25,12 @@ func TestVisualToolWindowShortcuts(t *testing.T) {
 	for _, look := range []struct {
 		theme    string
 		language i18n.Language
-	}{{"dark", i18n.Chinese}, {"light", i18n.English}} {
+	}{
+		{"dark", i18n.Chinese},
+		{"light", i18n.English},
+		{"light", i18n.Chinese},
+		{"dark", i18n.English},
+	} {
 		name := "tool-window-shortcuts-" + look.language.Code() + "-" + look.theme
 		t.Run(name, func(t *testing.T) {
 			w := newWindow(NewController(Options{
@@ -40,6 +46,13 @@ func TestVisualToolWindowShortcuts(t *testing.T) {
 			t.Cleanup(session.Close)
 			d := &windowDriver{t: t, w: w, driver: session.Driver()}
 			d.pump()
+			action, ok := shortcuts.Find("tool.project")
+			if !ok {
+				t.Fatal("tool.project is not in the shortcut catalog")
+			}
+			if !d.has(action.Title(w.text)) {
+				t.Fatalf("filter %q hid every tool window action", w.keymap.query.Text())
+			}
 			if err := session.Screenshot(filepath.Join(out, name+".png")); err != nil {
 				t.Fatal(err)
 			}

@@ -58,7 +58,7 @@ func (a *App) standaloneWorkbench() {
 			ui.Text(i18n.Shared(language, "desktop.singleFile.mode")).FontSize(11).Color(a.colors.Subtle)
 			a.drawRunOptionHelp(i18n.Shared(language, "desktop.singleFile.help"))
 			ui.Spacer()
-			if ui.Button(a.text.Tools.Terminal).Icon(icons.SquareTerminal).IconOnly().Ghost().Disabled(a.project == nil).Tooltip(a.text.Tools.Terminal).Clicked() {
+			if ui.Button(a.text.Tools.Terminal).Icon(icons.SquareTerminal).IconOnly().Ghost().Disabled(a.project == nil).Tooltip(a.actionTooltip(a.text.Tools.Terminal, toolCommandPrefix+itemTerminal)).Clicked() {
 				ui.After(func() {
 					a.performed("terminal.toggle", surfaceButton)
 					a.toggleStandaloneTerminal()

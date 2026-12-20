@@ -32,7 +32,7 @@ const (
 	GroupGit
 	GroupRun
 	GroupTerminal
-	// GroupToolWindows holds the plugin commands that open a tool window.
+	// GroupToolWindows holds the commands that toggle a tool window, plugin ones included.
 	GroupToolWindows
 )
 

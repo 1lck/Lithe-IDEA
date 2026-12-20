@@ -383,7 +383,12 @@ func (a *App) elementShortcut(element ui.Box, id string) bool {
 func (a *App) shortcutApplies(id string) bool {
 	focused := ui.Canvas().Focused()
 	if strings.HasPrefix(id, toolCommandPrefix) {
-		return a.project != nil
+		if a.project == nil {
+			return false
+		}
+		// An editor-only window runs only the commands Core allows for a file target; its other
+		// tool window keys must not be consumed without an action.
+		return !a.documentOnly || a.documentCommands[id]
 	}
 	switch id {
 	case shortcuts.StartOrContinue:

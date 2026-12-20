@@ -17,6 +17,7 @@
       "desktop/internal/workbench/catalog.go",
       "desktop/internal/workbench/tool_window_shortcuts_test.go",
       "desktop/internal/workbench/stripe_test.go",
+      "desktop/internal/settingswindow/tool_windows_visual_test.go",
       "desktop/internal/i18n/command_messages.go"
     ]
   },
@@ -31,6 +32,7 @@
       "desktop/internal/workbench/catalog.go",
       "desktop/internal/workbench/tool_window_shortcuts_test.go",
       "desktop/internal/workbench/stripe_test.go",
+      "desktop/internal/settingswindow/tool_windows_visual_test.go",
       "desktop/internal/i18n/command_messages.go"
     ]
   },
@@ -45,6 +47,7 @@
       "desktop/internal/workbench/catalog.go",
       "desktop/internal/workbench/tool_window_shortcuts_test.go",
       "desktop/internal/workbench/stripe_test.go",
+      "desktop/internal/settingswindow/tool_windows_visual_test.go",
       "desktop/internal/i18n/command_messages.go"
     ]
   }
