@@ -136,6 +136,7 @@ type Values struct {
 	GitConsole core.GitConsolePreferences
 	// GitExecutable overrides the local Git binary Core runs when non-empty; empty uses PATH.
 	GitExecutable string
+	CompactMode   bool
 	// HideProjectColors leaves the open project's color out of the workbench's chrome,
 	// which shows it by default.
 	HideProjectColors bool
@@ -426,6 +427,8 @@ type Options struct {
 	// MarketplaceOfficial read, which the repositories dialog shows.
 	MarketplaceURL         string
 	OfficialMarketplaceURL string
+	// MarketplaceBundled is the current distribution's offline official catalog.
+	MarketplaceBundled []core.MarketplacePlugin
 	// MarketplaceOfficial fetches the separately validated official source.
 	MarketplaceOfficial func(context.Context) (marketplace.Snapshot, error)
 	// MarketplaceInstalled reads only local installed metadata, without a network request.
@@ -615,7 +618,8 @@ type Options struct {
 	SetDownloadSource func(source string)
 	ShowUpdate        func()
 	// OpenURL opens an HTTPS page in the system browser.
-	OpenURL func(string)
+	OpenURL        func(string)
+	SetCompactMode func(bool)
 	// SetHideProjectColors hands a change of Values.HideProjectColors to the settings
 	// owner, like SetHideGitGutter.
 	SetHideProjectColors func(bool)

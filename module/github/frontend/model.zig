@@ -1255,14 +1255,31 @@ pub const Model = struct {
     }
 };
 
+// One icon-only button's paint callback data: the host call pointer and the
+// vector path it draws inside the button bounds. Kept per instance so the
+// pointer stays valid for as long as the control can be painted.
+pub const PaintIcon = struct {
+    call: c.VivaCall,
+    cmds: []const c.VivaPathCommand,
+    view_box: f32,
+    stroke: f32,
+    size: f32,
+    accent: bool = false,
+};
+pub const max_paint_icons = 12;
+
 // Model is the first field of the enclosing instance; use a shared wrapper
 // rather than assuming Zig's automatic field layout matches a C structure.
 pub const Instance = struct {
     model: Model,
     call: c.VivaCall,
     generation: u64,
+    paint_icons: [max_paint_icons]PaintIcon = undefined,
     zh: bool = false,
     clear_filter: bool = false,
+    // The search field stays hidden until Cmd+F opens it for the current list.
+    search_open: bool = false,
+    focus_search: bool = false,
     copy: enum { idle, copied, failed } = .idle,
     body_start: usize = 0,
     body_seq: u64 = 0,

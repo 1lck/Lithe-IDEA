@@ -448,12 +448,19 @@ func newerOffered(plugin core.MarketplacePlugin, installed string) bool {
 	return marketplace.NewerOffered(plugin, installed)
 }
 
+func marketInstallHelp(language i18n.Language, plugin core.MarketplacePlugin) string {
+	if plugin.Bundled {
+		return i18n.Shared(language, "desktop.marketplace.bundledInstallHelp")
+	}
+	return i18n.Shared(language, "desktop.marketplace.installHelp")
+}
+
 // marketRowAction is the right end of a marketplace row: Install, Update, or what the
 // plugin's state is.
 func (w *window) marketRowAction(language i18n.Language, plugin core.MarketplacePlugin) {
 	switch w.marketOfferFor(plugin) {
 	case offerInstall:
-		if w.ctrl.opts.InstallPlugin != nil && ui.Button(i18n.Shared(language, "desktop.marketplace.install")).Tooltip(i18n.Shared(language, "desktop.marketplace.installHelp")).Outline().XSmall().Disabled(w.install != nil).Clicked() && w.install == nil {
+		if w.ctrl.opts.InstallPlugin != nil && ui.Button(i18n.Shared(language, "desktop.marketplace.install")).Tooltip(marketInstallHelp(language, plugin)).Outline().XSmall().Disabled(w.install != nil).Clicked() && w.install == nil {
 			w.startMarketplaceInstall(plugin)
 		}
 	case offerUpdate:
@@ -489,7 +496,10 @@ func (w *window) marketDetail(language i18n.Language) {
 				ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(func() {
 					ui.Text(selected.Name).FontSize(20).Weight(gfx.WeightBold).Color(w.pal.text).Ellipsis()
 					ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
-						w.originBadge(language, m.source == 1)
+						w.originBadge(language, m.source == 1 || selected.Bundled)
+						if selected.Bundled {
+							ui.Text(i18n.Shared(language, "desktop.marketplace.bundled")).FontSize(12).Color(w.pal.muted)
+						}
 						byline := selected.Author
 						if repository := repositoryName(selected.Repository); repository != "" {
 							byline += " · " + repository
@@ -536,7 +546,20 @@ func (w *window) marketDetail(language i18n.Language) {
 					ui.Wrap(selected.Availability.Message).FontSize(12).Color(w.pal.warning)
 				}
 			})
+			if i, ok := m.bundledIndex[selected.ID]; m.source == 1 && ok && !selected.Bundled {
+				local := m.bundled[i]
+				ui.Row().FillWidth().Gap(12).Items(ui.Center).Children(func() {
+					ui.Text(i18n.Shared(language, "desktop.marketplace.bundled")).Width(96).FontSize(12).Color(w.pal.muted)
+					ui.Text(offeredVersion(local)).FontSize(12).Color(w.pal.text)
+					if !w.pluginState(local.ID).Installed && w.ctrl.opts.InstallPlugin != nil && ui.Button(i18n.Shared(language, "desktop.marketplace.installBundled")).Small().Outline().Tooltip(marketInstallHelp(language, local)).Disabled(w.install != nil).Clicked() && w.install == nil {
+						w.startMarketplaceInstall(local)
+					}
+				})
+			}
 			w.marketLinks(language, selected)
+			if m.source == 1 || selected.Bundled {
+				return
+			}
 			ui.Row().FillWidth().Gap(8).Pad(10).Radius(6).Background(w.pal.card).Stroke(1, w.pal.line).Children(func() {
 				ui.Icon(icons.Info).Size(14, 14).Color(w.pal.muted).Shrink(0)
 				ui.Wrap(i18n.Shared(language, "native.thisPluginIsMaintainedByACommunityDeveloperNotByLitheLitheVerifiedThatTheDownl1989920b43")).
@@ -551,7 +574,7 @@ func (w *window) marketDetailAction(language i18n.Language, plugin core.Marketpl
 	install := w.ctrl.opts.InstallPlugin
 	switch w.marketOfferFor(plugin) {
 	case offerInstall:
-		if ui.Button(i18n.Shared(language, "desktop.marketplace.install")).Primary().Tooltip(i18n.Shared(language, "desktop.marketplace.installHelp")).Small().Disabled(install == nil || w.install != nil).Clicked() && install != nil && w.install == nil {
+		if ui.Button(i18n.Shared(language, "desktop.marketplace.install")).Primary().Tooltip(marketInstallHelp(language, plugin)).Small().Disabled(install == nil || w.install != nil).Clicked() && install != nil && w.install == nil {
 			w.startMarketplaceInstall(plugin)
 		}
 	case offerUpdate:

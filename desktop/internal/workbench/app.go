@@ -488,6 +488,7 @@ type settings struct {
 	// HideProjectColors leaves the open project's color out of the window's chrome; it
 	// shows by default (project_gradient.go).
 	HideProjectColors bool `json:"hideProjectColors,omitempty"`
+	CompactMode       bool `json:"compactMode,omitempty"`
 	// HideToolStripes hides the left and right tool window bars of the workbench; they
 	// show by default (tool_stripes.go).
 	HideToolStripes bool `json:"hideToolStripes,omitempty"`
@@ -1899,8 +1900,8 @@ func (a *App) chromeSurface(index int) actionSurface {
 	return surfaceButton
 }
 
-// titleBarHeight is the height of the title bar on both screens; the system's window
-// buttons sit in it.
+// titleBarHeight is the native window controls' fixed reservation and the regular
+// title bar height. Only the project's Viva row changes with display density.
 const titleBarHeight = 40
 
 // language is the language the window is shown in.

@@ -521,10 +521,18 @@ func (a *App) debugConsole(p *project) {
 			a.outputListWithScroll(p, &c.view, outputScopeRun, label, &c.output, 0, a.runWrap, &c.scrollToEnd, &c.find, menu).Grow(1)
 		})
 		ui.Divider()
-		a.runConsoleActions(c.output.empty(), &c.find, &c.view, func() {
+		a.runConsoleActions(p, c.output.empty(), &c.find, &c.view, func() {
+			if c.output.empty() {
+				return
+			}
 			c.view.ScrollToEnd()
 			c.scrollToEnd = true
-		}, c.clear)
+		}, func() {
+			if c.output.empty() {
+				return
+			}
+			c.clear()
+		})
 	})
 	if a.elementShortcut(console, "editor.find") {
 		focused := ui.Canvas().Focused()

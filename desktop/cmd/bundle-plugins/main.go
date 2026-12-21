@@ -133,6 +133,11 @@ func stage(ctx context.Context, manifest, target, output string) (err error) {
 				return err
 			}
 		} else {
+			state, err := kernel.ReadInstalledPluginSettingsState(ctx, plan.Manifest, plan.ID, plan.Version)
+			if err != nil {
+				return fmt.Errorf("read listing for %s: %w", entry.ID, err)
+			}
+			bundle.DisplayName, bundle.Vendor = state.Metadata.DisplayName, state.Metadata.Vendor
 			bundle.Archive = name
 		}
 		index = append(index, bundle)

@@ -276,7 +276,8 @@ func (a *App) workbench() {
 	a.syncShellLayout()
 	// The strip of project tabs, when the window has several projects, takes its height from
 	// the main column.
-	a.layout.insetH = titleBarHeight + statusBarHeight + a.sessions.stripHeight()
+	m := a.chromeMetrics()
+	a.layout.insetH = m.titleHeight + statusBarHeight + a.sessions.stripHeight()
 	// Use the inbox's compact default without changing the shared splitter preference.
 	left := a.layout.left
 	github := catalogIndex[itemGitHub]
@@ -285,7 +286,7 @@ func (a *App) workbench() {
 		left = 352
 	}
 	if a.toolStripesShown() {
-		a.layout.insetW = 2 * stripeWidth
+		a.layout.insetW = 2 * m.stripeWidth
 	} else {
 		a.layout.insetW = 0
 	}

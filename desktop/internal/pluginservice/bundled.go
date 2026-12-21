@@ -8,9 +8,54 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugininstall"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
 )
+
+// BundledCatalog reads only the executable's pins, never the installation
+// inventory, the network or a mutable sidecar. Update-only pins have no ZIP.
+func (s *Service) BundledCatalog() []core.MarketplacePlugin {
+	var plugins []core.MarketplacePlugin
+	for _, b := range s.distribution.bundles {
+		name := b.DisplayName
+		if name == "" {
+			name = b.ID
+		}
+		plugins = append(plugins, core.MarketplacePlugin{
+			Bundled: true, ID: b.ID, Name: name, Author: b.Vendor, LatestVersion: b.Version,
+			Availability: core.MarketplaceAvailability{Status: "available", Version: b.Version},
+		})
+	}
+	return plugins
+}
+
+// PrepareBundledRestore runs under the review worker's staging guard. Resolve
+// the archive and all trust material from the distribution, not the UI row.
+func (s *Service) PrepareBundledRestore(ctx context.Context, id, version string) (plugininstall.Plan, error) {
+	for _, b := range s.distribution.bundles {
+		if b.ID != id || b.Version != version {
+			continue
+		}
+		dir, err := s.distribution.sidecars()
+		if err != nil {
+			return plugininstall.Plan{}, err
+		}
+		plan, err := s.Installer.PrepareBundle(ctx, s.Root, dir, b)
+		if err != nil {
+			return plugininstall.Plan{}, err
+		}
+		if _, err := s.verifiedTree(ctx, plan.ID, plan.Version, plan.Staging, plan.ContentDigest, plan.Review); err != nil {
+			return plugininstall.Plan{}, errors.Join(err, s.Installer.Discard(plan))
+		}
+		// This is a user-reviewed local install, not a first-install receipt.
+		// Never recreate the native proof or reuse the original approval.
+		plan.Source, plan.Decision = plugintrust.Disk, plugintrust.Decision{}
+		return plan, nil
+	}
+	return plugininstall.Plan{}, plugininstall.ErrRequest
+}
 
 // InstallBundled runs on the inventory worker before the first discovery.
 // No package is loaded or started here. One damaged archive cannot hide peers.

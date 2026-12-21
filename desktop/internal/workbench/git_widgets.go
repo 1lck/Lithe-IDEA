@@ -24,7 +24,8 @@ func (a *App) gitToolButton(label string, icon gfx.Icon, on, disabled bool) (ui.
 // iconButtonWithTooltip declares a square tool window icon button whose assistive name is
 // label and whose hover hint is tooltip.
 func (a *App) iconButtonWithTooltip(label, tooltip string, icon gfx.Icon, on, disabled bool) (ui.Box, bool) {
-	button := ui.Button(label).Icon(icon).IconOnly().Ghost().Size(shellHideSize, shellHideSize).Disabled(disabled).Tooltip(tooltip)
+	side := a.chromeMetrics().headerButton
+	button := ui.Button(label).Icon(icon).IconOnly().Ghost().Size(side, side).Disabled(disabled).Tooltip(tooltip)
 	if on {
 		button = button.Background(a.colors.Active)
 	}

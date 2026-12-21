@@ -18048,6 +18048,20 @@
       ]
     },
     {
+      "id": "desktop.settings.compactMode",
+      "description": "Compact mode switch",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.compactModeHelp",
+      "description": "Compact mode help",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.settings.projectColorsHelp",
       "description": "General settings, Workbench card help",
       "platforms": [

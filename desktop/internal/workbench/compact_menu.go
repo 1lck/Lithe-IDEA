@@ -37,12 +37,13 @@ func compactMenuGroups(t i18n.CommandMessages) []compactMenuGroup {
 // compactMenuButton declares the compact menu's button at the start of the title bar and the menu
 // while it is open. It is declared on Windows and Linux only.
 func (a *App) compactMenuButton() {
+	m := a.chromeMetrics()
 	if runtime.GOOS == "darwin" {
 		return
 	}
 	ui.Part("compact-menu")
 	open := a.title.menuOpen
-	button := ui.Row().Height(chromeIconButton).Shrink(0).Items(ui.Center).PadX(chromeEdge).
+	button := ui.Row().Height(m.titleButton).Shrink(0).Items(ui.Center).PadX(m.edge).
 		Radius(a.theme.Metrics.RadiusItem()).
 		HitWith(ui.ID(), i18n.Shared(a.language(), "desktop.menu.open"), gfx.HitOptions{
 			Role:       gfx.RoleButton,

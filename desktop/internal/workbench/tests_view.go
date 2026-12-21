@@ -74,17 +74,36 @@ func (a *App) testToolbar(p *project, s *testState, instance *buildInstance, ava
 		}
 		ui.Part("rerun")
 		if a.runToolButton(label, icon, a.colors.Success, s.running || !available) {
-			ui.After(func() { a.rerunTests(p) })
+			ui.After(func() {
+				if a.project != p || s.running {
+					return
+				}
+				liveAvailable := p.testInstance() != nil || s.last != nil
+				runnerEnded := s.last != nil && s.last.source != nil && s.last.source.Runner != "" && !s.last.source.Live()
+				waitingForCallback := s.feedback && s.last != nil && s.last.source != nil && s.last.source.Live()
+				if !liveAvailable || runnerEnded || waitingForCallback {
+					return
+				}
+				a.rerunTests(p)
+			})
 		}
 		ui.Part("stop")
 		if a.runToolButton(t.Stop, icons.Square, a.theme.Danger, !s.running || s.stopping) {
-			ui.After(func() { a.stopTests(p) })
+			ui.After(func() {
+				if a.project == p && s.running && !s.stopping {
+					a.stopTests(p)
+				}
+			})
 		}
 		// A plugin rerun returns to its session even when it used the default instance.
 		if last := s.last; instance != nil && last != nil && (last.source != nil || last.instanceID != instance.ID || last.scope() != "workspace") {
 			ui.Part("all")
 			if a.runToolButton(t.RunAll, icons.ListChecks, a.colors.Text, s.running) {
-				ui.After(func() { a.runTests(p) })
+				ui.After(func() {
+					if a.project == p && !s.running {
+						a.runTests(p)
+					}
+				})
 			}
 		}
 	})
@@ -183,11 +202,14 @@ func (a *App) testSummary(p *project, s *testState) {
 func (a *App) testOptions(p *project, s *testState) {
 	t := a.text.Tests
 	ui.Part("options")
-	ui.Row().Shrink(0).Items(ui.Center).Gap(1).Children(func() {
+	ui.Row().Shrink(0).Items(ui.Center).Gap(4).Children(func() {
 		showPassed := !s.hidePassed
 		ui.Part("passed")
-		if a.runToolIcon(t.ShowPassed, icons.CircleCheck, a.colors.Success, showPassed, false, gfx.HitOptions{Role: gfx.RoleSwitch, Checked: showPassed}) {
+		if a.runToolSwitch(t.ShowPassed, icons.CircleCheck, a.colors.Success, showPassed) {
 			ui.After(func() {
+				if a.project != p {
+					return
+				}
 				a.performed("tests.filter.passed", surfaceButton)
 				s.hidePassed = !s.hidePassed
 				s.rebuildRows()
@@ -196,8 +218,11 @@ func (a *App) testOptions(p *project, s *testState) {
 		}
 		showSkipped := !s.hideSkipped
 		ui.Part("skipped")
-		if a.runToolIcon(t.ShowSkipped, icons.CircleSlash, a.colors.Subtle, showSkipped, false, gfx.HitOptions{Role: gfx.RoleSwitch, Checked: showSkipped}) {
+		if a.runToolSwitch(t.ShowSkipped, icons.CircleSlash, a.colors.Subtle, showSkipped) {
 			ui.After(func() {
+				if a.project != p {
+					return
+				}
 				a.performed("tests.filter.skipped", surfaceButton)
 				s.hideSkipped = !s.hideSkipped
 				s.rebuildRows()

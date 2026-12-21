@@ -45,13 +45,24 @@ def _check_image(data, platform, arch, library):
 def verify(root, archive, platform, arch):
     library = 'lib/github.' + {'macos': 'dylib', 'linux': 'so', 'windows': 'dll'}[platform]
     backend = 'bin/github-backend' + ('.exe' if platform == 'windows' else '')
-    expected = sorted(['plugin.json', library, backend])
     if archive.name != f'dev.lithe.github-0.1.0-{platform}-{arch}.zip':
         raise ValueError(f'Wrong archive name: {archive.name}')
-    tree = sorted(p.relative_to(root).as_posix() for p in root.rglob('*'))
-    if root.is_symlink() or tree != sorted(expected + ['bin', 'lib']) or any((root / name).is_symlink() for name in tree):
-        raise ValueError('Unexpected files in package directory')
     with zipfile.ZipFile(archive) as bundle:
+        manifest = json.loads(bundle.read('plugin.json'))
+        view = manifest['ui']['toolWindows'][0]['nativeView']
+        if (manifest['id'] != 'dev.lithe.github' or manifest['version'] != '0.1.0'
+                or manifest['requires']['nativeUI'] != 0 or view['library'] != library
+                or manifest['backend']['launch'] != {'kind': 'packaged', 'path': backend}):
+            raise ValueError('Unexpected manifest or program paths')
+        if manifest['ui']['toolWindows'][0].get('icon') != {'path': 'icons/github.svg', 'mode': 'template'}:
+            raise ValueError('Unexpected tool window icon')
+        icon = 'icons/github.svg'
+        expected = sorted(['plugin.json', library, backend, icon])
+        directories = sorted({name.split('/', 1)[0] for name in expected if '/' in name})
+        tree = sorted(p.relative_to(root).as_posix() for p in root.rglob('*'))
+        if (root.is_symlink() or tree != sorted(expected + directories) or
+                any((root / name).is_symlink() for name in tree)):
+            raise ValueError('Unexpected files in package directory')
         if sorted(bundle.namelist()) != expected:
             raise ValueError('Unexpected zip entries')
         for entry in bundle.infolist():
@@ -65,14 +76,11 @@ def verify(root, archive, platform, arch):
             data = bundle.read(entry)
             if data != path.read_bytes():
                 raise ValueError(f'Archive content mismatch: {entry.filename}')
-            if entry.filename != 'plugin.json':
+            if entry.filename == icon:
+                if mode != stat.S_IFREG | 0o644 or not data.startswith(b'<svg'):
+                    raise ValueError('Icon is not a template SVG file')
+            elif entry.filename != 'plugin.json':
                 check_image(data, platform, arch, entry.filename == library)
-        manifest = json.loads(bundle.read('plugin.json'))
-        view = manifest['ui']['toolWindows'][0]['nativeView']
-        if (manifest['id'] != 'dev.lithe.github' or manifest['version'] != '0.1.0'
-                or manifest['requires']['nativeUI'] != 0 or view['library'] != library
-                or manifest['backend']['launch'] != {'kind': 'packaged', 'path': backend}):
-            raise ValueError('Unexpected manifest or program paths')
         if hashlib.sha256(bundle.read(library)).hexdigest() != view['sha256']:
             raise ValueError('Native digest mismatch')
 

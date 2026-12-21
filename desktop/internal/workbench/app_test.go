@@ -523,7 +523,7 @@ func TestStripeZonesKeepTheSplitGroupAboveTheBottomGroup(t *testing.T) {
 	}
 	h.settle()
 
-	stripes := dragStripeRects(gfx.Rect{Width: float32(h.driver.Snapshot().Width), Height: float32(h.driver.Snapshot().Height)})
+	stripes := h.app.chromeMetrics().dragStripeRects(gfx.Rect{Width: float32(h.driver.Snapshot().Width), Height: float32(h.driver.Snapshot().Height)})
 	cases := []struct {
 		name            string
 		side            stripeSide
@@ -662,7 +662,7 @@ func TestDetachedStripeDragTargetsDockAreasAndOtherStripeButtons(t *testing.T) {
 			kernel.chromeActions = nil
 
 			from := center(h.button(itemNotifications))
-			stripes := dragStripeRects(gfx.Rect{Width: 1280, Height: 800})
+			stripes := h.app.chromeMetrics().dragStripeRects(gfx.Rect{Width: 1280, Height: 800})
 			detached := gfx.Point{X: stripes[stripeRight].X - dragDetachDistance - 1, Y: from.Y}
 			if err := h.driver.Press(from.X, from.Y, gfx.PointerButtonPrimary); err != nil {
 				t.Fatal(err)
@@ -701,7 +701,7 @@ func TestDetachedStripeDragWithoutATargetDoesNotCommit(t *testing.T) {
 	kernel.chromeActions = nil
 
 	from := center(h.button(itemNotifications))
-	stripes := dragStripeRects(gfx.Rect{Width: 1280, Height: 800})
+	stripes := h.app.chromeMetrics().dragStripeRects(gfx.Rect{Width: 1280, Height: 800})
 	detached := gfx.Point{X: stripes[stripeRight].X - dragDetachDistance - 1, Y: from.Y}
 	main := h.app.layout.mainRect
 	noTarget := gfx.Point{X: main.X + main.Width/2, Y: main.Y + main.Height/4}
@@ -736,7 +736,7 @@ func TestDetachedDropPreviewUsesTheLocalizedDockTitle(t *testing.T) {
 			h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{language.Code()})
 			h.open(t.TempDir())
 			from := center(h.button(itemNotifications))
-			stripes := dragStripeRects(gfx.Rect{Width: 1280, Height: 800})
+			stripes := h.app.chromeMetrics().dragStripeRects(gfx.Rect{Width: 1280, Height: 800})
 			detached := gfx.Point{X: stripes[stripeRight].X - dragDetachDistance - 1, Y: from.Y}
 			area := h.app.dragDockAnchors(gfx.Size{Width: 1280, Height: 800})[dockAnchorRight].area
 			to := gfx.Point{X: area.X + area.Width/2, Y: area.Y + 3*area.Height/4}

@@ -5,7 +5,7 @@
   "capability": "按套件浏览测试结果，筛选和排序用例，查看详情、跳转源码并重新运行。",
   "owner": "Run",
   "verification": "用合成测试提供者提交含通过、失败、跳过和源码位置的报告，检查套件树、统计、筛选、排序与首个失败定位；查看详情，双击或回车导航，重新运行选中用例或套件。",
-  "notes": "结果来自通用结构化报告，不解析具体测试工具的私有文本。最多显示一万个用例；报告缺少源码路径时按名称打开全局搜索。",
+  "notes": "结果来自通用结构化报告，不解析具体测试工具的私有文本。最多显示一万个用例；报告缺少源码路径时按名称打开全局搜索。 测试工具栏按钮与已通过/已跳过筛选开关已迁移至 Viva 原生 ui.ButtonBase / ui.SwitchBase（精确热区、焦点环、键盘 Space 切换），并补齐 stopTests 重复停止与 ui.After 实时状态/项目归属守卫。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -16,7 +16,9 @@
       "desktop/internal/workbench/tests_detail.go",
       "desktop/internal/workbench/tests_model_test.go",
       "desktop/internal/workbench/tests_provider_test.go",
-      "desktop/internal/workbench/optional_part_identity_test.go"
+      "desktop/internal/workbench/optional_part_identity_test.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_test.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_visual_test.go"
     ]
   },
   "windows": {
@@ -29,7 +31,9 @@
       "desktop/internal/workbench/tests_detail.go",
       "desktop/internal/workbench/tests_model_test.go",
       "desktop/internal/workbench/tests_provider_test.go",
-      "desktop/internal/workbench/optional_part_identity_test.go"
+      "desktop/internal/workbench/optional_part_identity_test.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_test.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_visual_test.go"
     ]
   },
   "linux": {
@@ -42,7 +46,9 @@
       "desktop/internal/workbench/tests_detail.go",
       "desktop/internal/workbench/tests_model_test.go",
       "desktop/internal/workbench/tests_provider_test.go",
-      "desktop/internal/workbench/optional_part_identity_test.go"
+      "desktop/internal/workbench/optional_part_identity_test.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_test.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_visual_test.go"
     ]
   }
 }
