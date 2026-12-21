@@ -68,6 +68,11 @@ int32_t lithe_native_bind_v2(void *instance, uint64_t owner,
                              LitheNativeInvoke invoke, LitheNativeCancel cancel,
                              uint32_t max_pending);
 
+/* Optional desktop presentation hook for editor tabs only. Called once after
+ * binding and before first draw. title is the visible, NUL-terminated UTF-8
+ * caption, borrowed for this call. Nonzero retires the instance. */
+int32_t lithe_native_editor_title(void *instance, const char *title);
+
 #ifdef __cplusplus
 }
 #endif

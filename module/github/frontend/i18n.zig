@@ -15,6 +15,7 @@ pub const Labels = struct {
     cancel: Str,
     cancelled: Str,
     loading: Str,
+    editor_failed: Str,
     failed: Str,
     invalid: Str,
     malformed: Str,
@@ -32,6 +33,17 @@ pub const Labels = struct {
     copy_failed: Str,
     checks: Str,
     files: Str,
+    filter_files: Str,
+    show_details: Str,
+    hide_details: Str,
+    reviewers: Str,
+    assignees: Str,
+    milestone: Str,
+    linked_issues: Str,
+    none: Str,
+    conversation: Str,
+    commits: Str,
+    more_commits: Str,
     automatic: Str,
     page: Str,
     part: Str,
@@ -76,6 +88,7 @@ pub const Labels = struct {
     states: [3]Str,
     clear: Str,
     search: Str,
+    close: Str,
     close_search: Str,
     kinds: [3]Str,
     inbox_empty: Str,
@@ -126,7 +139,7 @@ pub const Labels = struct {
 };
 pub const en = Labels{
     .tabs = .{ "PRs", "Issues", "Inbox", "Notifications", "Checks" },
-    .empty = .{ "No open pull requests.", "No open issues.", "No notifications.", "No checks found.", "No changed files.", "Nothing involves you." },
+    .empty = .{ "No matching pull requests.", "No open issues.", "No notifications.", "No checks found.", "No changed files.", "Nothing involves you." },
     .repo = "Repository",
     .hint = "owner/name",
     .help = "Enter owner/name or leave blank to detect it from the project. Uses GitHub CLI (gh).",
@@ -135,6 +148,7 @@ pub const en = Labels{
     .cancel = "Cancel",
     .cancelled = "Cancelled. Refresh to retry.",
     .loading = "Loading…",
+    .editor_failed = "Could not open the editor tab. Check the project and editor permission.",
     .failed = "Could not load GitHub data. Check gh sign-in, access and connection, or enter owner/name. Refresh to retry.",
     .invalid = "Use owner/name or clear the field for project detection.",
     .malformed = "Unexpected GitHub response. Refresh to retry.",
@@ -152,6 +166,17 @@ pub const en = Labels{
     .copy_failed = "Copy failed",
     .checks = "PR checks",
     .files = "Files",
+    .filter_files = "Filter files on this page",
+    .show_details = "Show details",
+    .hide_details = "Hide details",
+    .reviewers = "Requested reviewers",
+    .assignees = "Assignees",
+    .milestone = "Milestone",
+    .linked_issues = "Closing issues",
+    .none = "None",
+    .conversation = "Conversation",
+    .commits = "Commits",
+    .more_commits = "Latest 30 commits",
     .automatic = "Project",
     .page = "Page",
     .part = "Part",
@@ -194,8 +219,9 @@ pub const en = Labels{
     .filter_label = "Pull request state",
     .kind_label = "Type",
     .states = .{ "Open", "Closed", "All" },
-    .clear = "Clear",
+    .clear = "Clear filters",
     .search = "Search issues and pull requests",
+    .close = "Close",
     .close_search = "Close search",
     .kinds = .{ "All", "Issues", "PR" },
     .inbox_empty = "No matching pull requests or issues.",
@@ -246,7 +272,7 @@ pub const en = Labels{
 };
 pub const zh = Labels{
     .tabs = .{ "拉取请求", "议题", "收件箱", "通知", "检查" },
-    .empty = .{ "没有开放的拉取请求。", "没有开放的议题。", "暂无通知。", "暂无检查记录。", "没有改动的文件。", "暂无与你相关的事项。" },
+    .empty = .{ "暂无符合条件的拉取请求。", "没有开放的议题。", "暂无通知。", "暂无检查记录。", "没有改动的文件。", "暂无与你相关的事项。" },
     .repo = "仓库",
     .hint = "所有者/仓库名",
     .help = "输入 owner/name 或留空以从项目识别仓库。查询使用 GitHub CLI（gh）。",
@@ -255,6 +281,7 @@ pub const zh = Labels{
     .cancel = "取消",
     .cancelled = "已取消。可刷新重试。",
     .loading = "正在加载…",
+    .editor_failed = "无法打开编辑器标签页，请检查项目和编辑器权限。",
     .failed = "无法加载 GitHub 数据。请检查 gh 登录状态、权限和网络，或填写 owner/name 后重试。",
     .invalid = "请输入 owner/name 或清空输入框以从项目识别。",
     .malformed = "GitHub 响应格式异常，请刷新重试。",
@@ -270,8 +297,19 @@ pub const zh = Labels{
     .copy = "复制链接",
     .copied = "已复制",
     .copy_failed = "复制失败",
-    .checks = "此 PR 的检查",
-    .files = "文件",
+    .checks = "检查",
+    .files = "文件变更",
+    .filter_files = "筛选本页文件",
+    .show_details = "展开详情",
+    .hide_details = "收起详情",
+    .reviewers = "待审查者",
+    .assignees = "指派",
+    .milestone = "里程碑",
+    .linked_issues = "关联 Issue",
+    .none = "无",
+    .conversation = "对话",
+    .commits = "提交",
+    .more_commits = "最近 30 个提交",
     .automatic = "当前项目",
     .page = "页码",
     .part = "段落",
@@ -314,8 +352,9 @@ pub const zh = Labels{
     .filter_label = "拉取请求状态",
     .kind_label = "类型",
     .states = .{ "打开", "已关闭", "全部" },
-    .clear = "清除",
+    .clear = "清除筛选",
     .search = "搜索议题和拉取请求",
+    .close = "关闭",
     .close_search = "关闭搜索",
     .kinds = .{ "全部", "议题", "PR" },
     .inbox_empty = "暂无符合条件的拉取请求或议题。",
@@ -367,22 +406,16 @@ pub const zh = Labels{
 
 // Row status text: the review state for inbox-style PR rows, GitHub state
 // for issues and ready pull requests.
-pub fn statusText(status: Str, pull: bool, chinese: bool) Str {
-    const names = [_][3]Str{
-        .{ "reviewRequested", "Needs review", "待我评审" },
-        .{ "reReviewRequested", "Re-review", "待复审" },
-        .{ "waitingForAuthor", "Waiting for author", "等待作者" },
-        .{ "updatedSinceReview", "Updated since review", "评审后有更新" },
-        .{ "reviewed", "Reviewed", "已评审" },
-        .{ "draft", "Draft", "草稿" },
-        .{ "unknown", "Review status unknown", "评审状态未知" },
-    };
-    for (names) |row| if (std.ascii.eqlIgnoreCase(row[0], status)) return row[if (chinese) @as(usize, 2) else 1];
-    if (status.len == 0 or std.ascii.eqlIgnoreCase(status, "none")) {
-        if (pull) return if (chinese) "打开 / 就绪" else "Open / ready";
-        return state("open", chinese);
+pub fn statusText(item: model.Item, chinese: bool) Str {
+    if (std.mem.eql(u8, item.state, "closed") or std.mem.eql(u8, item.state, "merged")) return state(item.state, chinese);
+    const review = item.review();
+    if (review != .any) {
+        if (review == .reviewRequested) return if (chinese) "待我评审" else "Needs review";
+        if (review == .reReviewRequested) return if (chinese) "待复审" else "Re-review";
+        return (if (chinese) zh else en).review_options[@backingInt(review)];
     }
-    return state(status, chinese);
+    if (item.pull) return if (chinese) "就绪" else "Ready";
+    return if (chinese) "打开" else "Open";
 }
 
 pub fn state(value: Str, chinese: bool) Str {

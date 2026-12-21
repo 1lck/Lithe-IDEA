@@ -78,10 +78,17 @@ zig_version=$("$zig" version | tr -d '\r')
 newer_or_equal() { [[ $(printf '%s\n%s\n' "$2" "${1%%[-+]*}" | sort -t. -k1,1n -k2,2n -k3,3n | head -1) == "$2" ]]; }
 newer_or_equal "$zig_version" "$zig_min" || { echo "Zig $zig_version is older than $zig_min." >&2; exit 1; }
 # Read blobs directly: git archive with core.autocrlf=true rewrites the ABI header.
-for input in lithe_native.h nativeplugin.go bridge.go loader.go loader_unix.go loader_windows.go; do
+for input in lithe_native.h nativeplugin.go bridge.go loader.go loader_unix.go loader_windows.go loader_darwin.go loader_linux.go; do
     git -C "$host" cat-file blob "$host_rev:desktop/internal/nativeplugin/$input" > "$work/$input"
 done
 verify "$work/lithe_native.h" "$native_sha"
+# Exercise the desktop editor presentation hook in integration tests. The
+# package still targets the pinned v2 binding; no checkout code enters it.
+if [[ $mode == test || $mode == check ]]; then
+    cp "$host"/desktop/internal/nativeplugin/{nativeplugin,loader}.go "$work/"
+    verify "$work/nativeplugin.go" "$editor_bridge_sha"
+    verify "$work/loader.go" "$editor_loader_sha"
+fi
 viva=$(cd tests && go list -mod=readonly -find -f '{{.Dir}}' github.com/vivaui/viva/capi | tr -d '\r')
 verify "$viva/viva.h" "$viva_sha"
 cp tests/{go.mod,go.sum} "$work/"
@@ -119,7 +126,8 @@ lib="$pkg/$library"
 # Translate the pinned headers for the same target as the Zig C ABI exports.
 printf '#include "viva.h"\n#include "lithe_native.h"\n' > "$work/bindings.h"
 "$zig" translate-c "$work/bindings.h" -I "$viva" -I "$work" -target "$triple" -lc > "$work/c.zig"
-modules=(--dep c -Mroot=frontend/panel.zig -Mc="$work/c.zig")
+"$python" scripts/build/status_colors.py "$work/colors.zig"
+modules=(--dep c --dep colors -Mroot=frontend/panel.zig --dep c -Mcolors="$work/colors.zig" -Mc="$work/c.zig")
 if [[ $os == darwin ]]; then
     target+=(-fcompiler-rt)
     linker=(-arch "$apple_arch" -mmacosx-version-min=13.0 '-Wl,-adhoc_codesign')

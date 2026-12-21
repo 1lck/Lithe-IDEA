@@ -26,3 +26,33 @@ func TestNativeToolWindowConsentLifetime(t *testing.T) {
 		t.Fatal("hidden tool window retained consent")
 	}
 }
+
+func TestNativeEditorTabIdentity(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.open(t.TempDir())
+	a, p := h.app, h.app.project
+	w := pluginservice.ToolWindow{PluginID: "dev.lithe.test.panel", ID: "panel", Title: "Notes", Placement: "right", NativeView: &core.PluginNativeView{Library: "lib/panel.so"}}
+	a.setPluginTools([]pluginservice.ToolWindow{w}, nil)
+	sidebar := a.pluginView(p, &w)
+	open := func(title string) *pluginViewTab {
+		t.Helper()
+		if err := a.openPluginViewTab(p, pluginservice.PluginViewRequest{PluginID: w.PluginID, ViewID: w.ID, Title: title}); err != nil {
+			t.Fatal(err)
+		}
+		tab := p.selectedPluginViewTab(p.docs.group)
+		if tab == nil || tab.title != title {
+			t.Fatalf("not focused: %q", title)
+		}
+		return tab
+	}
+	first := open("Document A")
+	second := open("Document B")
+	if first == second || open("Document A") != first || len(p.pluginViewTabs.list) != 2 || a.pluginView(p, &w) != sidebar {
+		t.Fatal("native document identity or tool window state changed")
+	}
+	a.closePluginViewTab(p, first)
+	if open("Document A") == first || open("Document B") != second {
+		t.Fatal("closing one document affected another")
+	}
+	a.closePluginViewTabs(p)
+}

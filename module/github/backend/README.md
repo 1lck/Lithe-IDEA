@@ -7,9 +7,11 @@
 - 子进程仅按白名单继承绝对路径：`HOME`、`GH_CONFIG_DIR`、`XDG_CONFIG_HOME`、`SSH_AUTH_SOCK`；Linux 另带 `XDG_RUNTIME_DIR`；Windows 另带 `USERPROFILE`、`APPDATA`、`LOCALAPPDATA`、`SystemRoot`、`TEMP`、`TMP` 和 `ComSpec`。Unix 子进程 PATH 固定为 `/usr/bin:/bin:/usr/sbin:/sbin`；Windows 只加入已解析的工具目录及 Windows 系统目录。固定 GH_HOST 为 github.com，关闭提示、分页、颜色和更新通知。**不转发 GH_TOKEN、GITHUB_TOKEN 或代理环境变量**。仅靠环境变量登录的终端能用不代表后端能用。
 - stdin 和 stderr 指向空设备。Windows 的评论、评审和新建 PR 有非空正文时例外：通过专用 stdin 管道和 `gh api -F body=@-` 传正文，避免 Windows 命令行长度限制。不会把宿主的协议流传给 CLI。
 - 宿主以可写插件状态目录作为后端工作目录；`github.repos` 在其中原子替换 `github-repositories.json`。工作区路径只传给对应子进程，Windows 支持绝对盘符路径和 UNC 共享路径。
-- 清单权限为 `ui.contribute`（视图和命令）、`backend.launch`（启动后端）、`workspace.metadata`（自动识别时查询工作区）。这些不是 GitHub 授权，也不代表对子进程的沙箱隔离。`gh` 需要本机配置/钥匙串访问和 GitHub 网络连接；只对可信 PATH 和工作区使用。
+- 清单权限为 `ui.contribute`（视图和命令）、`backend.launch`（启动后端）、`workspace.metadata`（自动识别时查询工作区）、`editor.open`（编辑器标签、文件和差异）、`browser.open`、`window.messages`。这些不是 GitHub 授权，也不代表对子进程的沙箱隔离。`gh` 需要本机配置/钥匙串访问和 GitHub 网络连接；只对可信 PATH 和工作区使用。
 - 浏览需要 GitHub 身份能读取目标仓库及其 Pull requests、Issues、Checks；按 PR 查检查还须读 PR。通知读取的是当前用户的通知和线程，需支持该端点的用户授权（classic token 的 `notifications` 或 `repo` scope，不能假设细粒度令牌支持通知）。收件箱用 `involves:@me` 搜索，跨仓库。私库还需相应仓库访问，组织可能要求 SSO。
 - `github.act` 是写操作：评论需 Issues 写权限，评审、合并、新建 PR 需 Pull requests 写权限（合并还需 Contents 写权限并满足分支保护）。权限不足或 GitHub 拒绝时返回 `ok:false` 和 GitHub 给出的原因。检出由 Git 从 `origin` 获取 PR，并且只创建新分支，不复用或重置已有分支。后端不扩权、不登录、不标记已读。CLI 自身的登录授权可能比这些调用更宽。
+
+- `github.openEditor` 接受 `repo`、`kind`（`issues` 或 `pulls`）和 `number`，使用宿主附加的上下文调用 `lithe/host/editor/openView`，只能打开本插件声明的窗口。新实例独立调用 `github.detail`；PR 的 `headRef` 和 `headSha` 均来自详情响应。
 
 ## stdio 协议
 
