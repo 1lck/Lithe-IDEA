@@ -202,12 +202,8 @@ func (a *App) publishAutoFetchRepos() {
 				subtitle := ""
 				if repo.id != "" && repo.id != ownID && repo.id != name {
 					subtitle = repo.id
-				} else if nameCount[repo.name] > 1 {
-					if repo.id != "" && repo.id != name {
-						subtitle = repo.id
-					} else if repo.root != name {
-						subtitle = repo.root
-					}
+				} else if nameCount[repo.name] > 1 && repo.root != name {
+					subtitle = repo.root
 				}
 				next = append(next, settingswindow.GitAutoFetchRepo{
 					Key:        key,
@@ -567,6 +563,9 @@ func (a *App) setGitAutoFetch(on bool, interval int) {
 			}
 		}
 		tab.publishAutoFetchRepos()
+		if tab.settingsWindow != nil {
+			tab.settingsWindow.SetGitAutoFetchState(on, interval, tab.settings.GitAutoFetchDisabledRepos)
+		}
 	}
 	a.saveSettings()
 }
@@ -615,6 +614,9 @@ func (a *App) setGitAutoFetchRepoEnabled(repoKey string, enabled bool) {
 			}
 		}
 		tab.publishAutoFetchRepos()
+		if tab.settingsWindow != nil {
+			tab.settingsWindow.SetGitAutoFetchState(tab.settings.GitAutoFetch, tab.settings.GitAutoFetchInterval, next)
+		}
 	}
 	a.saveSettings()
 }
@@ -624,14 +626,23 @@ func (a *App) resetGitAutoFetchRepos() {
 	if len(a.settings.GitAutoFetchDisabledRepos) == 0 {
 		return
 	}
+	prevDisabled := a.settings.GitAutoFetchDisabledRepos
 	for _, tab := range a.everyTab() {
 		tab.settings.GitAutoFetchDisabledRepos = nil
 		tab.syncAutoFetchDisabledSnapshot()
-		if p := tab.project; p != nil && tab.autoFetchOn(p) && p.autoFetch.cancel == nil && !p.autoFetch.paused && p.autoFetch.timer == nil && len(tab.autoFetchEnabledTargets(p)) > 0 {
-			p.autoFetch.ended = time.Time{}
-			tab.armAutoFetch(p)
+		if p := tab.project; p != nil && tab.autoFetchOn(p) && p.autoFetch.cancel == nil && !p.autoFetch.paused && len(tab.autoFetchEnabledTargets(p)) > 0 {
+			restored := slices.ContainsFunc(prevDisabled, func(key string) bool {
+				return tab.projectHasAutoFetchRepoKey(p, key)
+			})
+			if restored || p.autoFetch.timer == nil {
+				p.autoFetch.ended = time.Time{}
+				tab.armAutoFetch(p)
+			}
 		}
 		tab.publishAutoFetchRepos()
+		if tab.settingsWindow != nil {
+			tab.settingsWindow.SetGitAutoFetchState(tab.settings.GitAutoFetch, tab.settings.GitAutoFetchInterval, nil)
+		}
 	}
 	a.saveSettings()
 }

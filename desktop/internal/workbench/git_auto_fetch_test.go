@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -566,5 +567,105 @@ func TestAutoFetchDisabledReposSyncsAcrossTabs(t *testing.T) {
 	cloned.GitAutoFetchDisabledRepos[0] = "mutated"
 	if h.app.settings.GitAutoFetchDisabledRepos[0] != key {
 		t.Fatal("settings.clone() did not detach GitAutoFetchDisabledRepos")
+	}
+}
+
+func TestAutoFetchResetReposWithActiveTimerResumesImmediately(t *testing.T) {
+	parent := newWorkspaceFolder(t, "alpha", "beta")
+	alpha, beta := filepath.Join(parent, "alpha"), filepath.Join(parent, "beta")
+	pushRemoteOnlyBranch(t, addBareRemote(t, alpha))
+	pushRemoteOnlyBranch(t, addBareRemote(t, beta))
+
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openWorkspaceFolder(parent)
+	h.awaitWithin(autoFetchTestTimeout, "workspace repositories", func() bool {
+		return p.git.loaded && len(p.workspaceRepositories()) == 2
+	})
+	_, betaKey := workspaceRepoRoot(t, p, "beta")
+
+	h.app.setGitAutoFetchRepoEnabled(betaKey, false)
+	h.app.setGitAutoFetch(true, 0)
+	h.awaitWithin(autoFetchTestTimeout, "alpha fetched with active timer", func() bool {
+		return !p.autoFetch.ended.IsZero() && p.autoFetch.timer != nil && p.autoFetch.cancel == nil && !p.autoFetch.planning
+	})
+	if fetched(t, beta) {
+		t.Fatal("disabled repository beta was fetched before reset")
+	}
+
+	// Resetting clears beta's exclusion and must immediately fetch beta even though alpha's timer is armed.
+	h.app.resetGitAutoFetchRepos()
+	h.awaitWithin(autoFetchTestTimeout, "beta fetched immediately after reset", func() bool {
+		return fetched(t, beta) && !p.autoFetch.ended.IsZero() && p.autoFetch.timer != nil && p.autoFetch.cancel == nil && !p.autoFetch.planning
+	})
+	if len(h.app.settings.GitAutoFetchDisabledRepos) != 0 {
+		t.Fatalf("GitAutoFetchDisabledRepos = %v, want empty", h.app.settings.GitAutoFetchDisabledRepos)
+	}
+
+	// Resetting only unrelated exclusions must not disturb the armed timer or reset ended.
+	endedBefore := p.autoFetch.ended
+	genBefore := p.autoFetch.gen
+	h.app.setGitAutoFetchRepoEnabled(branchOrgRepoKey(nil, filepath.Join(t.TempDir(), "unrelated")), false)
+	h.app.resetGitAutoFetchRepos()
+	if !p.autoFetch.ended.Equal(endedBefore) || p.autoFetch.gen != genBefore {
+		t.Fatalf("reset of unrelated key disrupted active schedule: ended %v -> %v, gen %d -> %d",
+			endedBefore, p.autoFetch.ended, genBefore, p.autoFetch.gen)
+	}
+}
+
+func TestAutoFetchPublishReposRootSameNameSubtitle(t *testing.T) {
+	parent := filepath.Join(t.TempDir(), "app")
+	nested := filepath.Join(parent, "app")
+	requireTestGit(t)
+	for _, dir := range []string{parent, nested} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		gitRun(t, dir, "init")
+		gitRun(t, dir, "symbolic-ref", "HEAD", "refs/heads/main")
+		if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("hello\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		gitRun(t, dir, "add", "README.md")
+		gitRun(t, dir, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "initial")
+	}
+
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	h.open(parent)
+	p := h.app.project
+	h.awaitWithin(autoFetchTestTimeout, "workspace repositories", func() bool {
+		return p.git.loaded && len(p.workspaceRepositories()) == 2
+	})
+	h.awaitWithin(autoFetchTestTimeout, "published auto-fetch repos", func() bool {
+		return len(h.app.autoFetchReposSnapshot()) == 2
+	})
+
+	ownID := p.ownID()
+	rootRepo, nestedRepo := workspaceRepository{}, workspaceRepository{}
+	for _, repo := range p.workspaceRepositories() {
+		if repo.id == ownID {
+			rootRepo = repo
+		} else {
+			nestedRepo = repo
+		}
+	}
+	if rootRepo.root == "" || nestedRepo.root == "" {
+		t.Fatalf("expected root and nested repos, got %+v", p.workspaceRepositories())
+	}
+	rootKey := branchOrgRepoKey(p, rootRepo.root)
+	nestedKey := branchOrgRepoKey(p, nestedRepo.root)
+	var rootSnap, nestedSnap settingswindow.GitAutoFetchRepo
+	for _, snap := range h.app.autoFetchReposSnapshot() {
+		switch snap.Key {
+		case rootKey:
+			rootSnap = snap
+		case nestedKey:
+			nestedSnap = snap
+		}
+	}
+	if rootSnap.Name != "app" || rootSnap.Path != rootRepo.root || rootSnap.Path == "." {
+		t.Fatalf("root snapshot = %+v, want Name=%q Path=%q (not \".\")", rootSnap, "app", rootRepo.root)
+	}
+	if nestedSnap.Name != "app" || nestedSnap.Path != nestedRepo.root {
+		t.Fatalf("nested snapshot = %+v, want Name=%q Path=%q", nestedSnap, "app", nestedRepo.root)
 	}
 }

@@ -103,6 +103,105 @@ func TestGitPageAutoFetchPerRepositorySwitches(t *testing.T) {
 	}
 }
 
+func TestGitPageAutoFetchStateSyncRefreshesOpenWindow(t *testing.T) {
+	type change struct {
+		on       bool
+		interval int
+	}
+	type repoToggle struct {
+		key     string
+		enabled bool
+	}
+	var changes []change
+	var toggles []repoToggle
+	repos := []GitAutoFetchRepo{
+		{Key: "/work/alpha", Name: "alpha", AuthPaused: true},
+		{Key: "/work/beta", Name: "beta"},
+	}
+	choices := []int{60, 180, 300, 600, 900, 1800, 3600}
+	ctrl := NewController(Options{
+		Language:            func() i18n.Language { return i18n.English },
+		GitAutoFetchRepos:   func() []GitAutoFetchRepo { return repos },
+		SetGitAutoFetch:     func(on bool, interval int) { changes = append(changes, change{on, interval}) },
+		SetGitAutoFetchRepo: func(key string, enabled bool) { toggles = append(toggles, repoToggle{key, enabled}) },
+	})
+	w := newWindow(ctrl, Values{
+		HideGitGutter:       true,
+		GitAutoFetchDefault: 300,
+		GitAutoFetchChoices: choices,
+	})
+	ctrl.current = w
+	w.sess.page = pageGit
+	d := openWindow(t, w, func(config *app.Config) { config.Height = 2400 })
+	d.pump()
+
+	alphaSwitch := i18n.SharedFormat(i18n.English, "desktop.git.settings.autoFetchRepoSwitch", map[string]string{"repo": "alpha"})
+	globalSwitch := i18n.Shared(i18n.English, "desktop.git.settings.autoFetch")
+	pausedBadge := i18n.Shared(i18n.English, "desktop.git.settings.autoFetchRepoAuthPaused")
+
+	// Earlier update is coalesced; mutating caller's slice must not affect the window.
+	callerDisabled := []string{"/work/alpha"}
+	ctrl.SetGitAutoFetchState(false, 180, []string{"/work/beta"})
+	ctrl.SetGitAutoFetchState(true, 60, callerDisabled)
+	callerDisabled[0] = "/work/mutated"
+	d.pump()
+
+	if !w.sess.values.GitAutoFetch || w.sess.values.GitAutoFetchInterval != 60 ||
+		!slices.Equal(w.sess.values.GitAutoFetchDisabledRepos, []string{"/work/alpha"}) {
+		t.Fatalf("synced values = (on=%v interval=%d disabled=%v), want (true 60 [/work/alpha])",
+			w.sess.values.GitAutoFetch, w.sess.values.GitAutoFetchInterval, w.sess.values.GitAutoFetchDisabledRepos)
+	}
+	if !w.sess.values.HideGitGutter || w.sess.values.GitAutoFetchDefault != 300 || !slices.Equal(w.sess.values.GitAutoFetchChoices, choices) {
+		t.Fatalf("unrelated settings or Core metadata changed: HideGitGutter=%v default=%d choices=%v",
+			w.sess.values.HideGitGutter, w.sess.values.GitAutoFetchDefault, w.sess.values.GitAutoFetchChoices)
+	}
+	if !d.text("1 minute") {
+		t.Fatal("interval control did not display synced 1 minute interval")
+	}
+	if d.text(pausedBadge) {
+		t.Fatal("auth paused badge should stay hidden while alpha is disabled via cross-tab sync")
+	}
+
+	// Clicking alpha must re-enable it rather than hitting a stale local-state no-op.
+	d.click(alphaSwitch)
+	d.pump()
+	if len(toggles) != 1 || toggles[0] != (repoToggle{"/work/alpha", true}) {
+		t.Fatalf("toggles = %v, want alpha re-enabled", toggles)
+	}
+	if !d.text(pausedBadge) {
+		t.Fatal("auth paused badge should show after re-enabling alpha")
+	}
+
+	// A cross-tab reset clears exclusions so clicking alpha disables it again.
+	ctrl.SetGitAutoFetchState(true, 60, []string{"/work/alpha"})
+	d.pump()
+	ctrl.SetGitAutoFetchState(true, 60, nil)
+	d.pump()
+	if len(w.sess.values.GitAutoFetchDisabledRepos) != 0 || !d.text(pausedBadge) {
+		t.Fatalf("reset sync did not clear disabled repos: %v", w.sess.values.GitAutoFetchDisabledRepos)
+	}
+	d.click(alphaSwitch)
+	d.pump()
+	if len(toggles) != 2 || toggles[1] != (repoToggle{"/work/alpha", false}) {
+		t.Fatalf("toggles = %v, want alpha disabled after reset sync", toggles)
+	}
+
+	// A cross-tab global switch off updates the window so clicking global switch turns it back on.
+	ctrl.SetGitAutoFetchState(false, 0, nil)
+	d.pump()
+	if w.sess.values.GitAutoFetch || w.sess.values.GitAutoFetchInterval != 0 || d.text(pausedBadge) {
+		t.Fatalf("global off sync not applied: on=%v interval=%d", w.sess.values.GitAutoFetch, w.sess.values.GitAutoFetchInterval)
+	}
+	d.click(globalSwitch)
+	d.pump()
+	if len(changes) != 1 || changes[0] != (change{true, 0}) {
+		t.Fatalf("changes = %v, want global switch turned back on with default interval", changes)
+	}
+	if !w.sess.values.HideGitGutter {
+		t.Fatal("unrelated setting HideGitGutter was overwritten")
+	}
+}
+
 // An interval reads in minutes or hours, one of each in the singular, and the default is marked.
 func TestAutoFetchIntervalText(t *testing.T) {
 	for seconds, want := range map[int]string{60: "1 minute", 300: "5 minutes", 3600: "1 hour", 7200: "2 hours", 90: "90 seconds"} {
