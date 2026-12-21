@@ -30,7 +30,6 @@ type pluginServerPreparation struct {
 	pluginID             string
 	revision             uint64
 	retryWithoutProvider bool
-	retryExplicit        bool
 	// noticeToast and noticeTab are read and written only on the UI thread.
 	noticeToast ui.ToastID
 	noticeTab   *App
@@ -196,8 +195,8 @@ func (a *App) startPluginServer(languageID string) {
 
 // startPluginServerExplicit starts or restarts the language server for languageID
 // in response to an explicit user, trust, or plugin lifecycle action.
-func (a *App) startPluginServerExplicit(languageID string, providersChanged bool) {
-	a.requestPluginServer(languageID, providersChanged, true)
+func (a *App) startPluginServerExplicit(languageID string) {
+	a.requestPluginServer(languageID, false, true)
 }
 
 func cloneLSPActivationState(state *core.LSPActivationState) *core.LSPActivationState {
@@ -344,9 +343,6 @@ func (a *App) requestPluginServer(languageID string, providersChanged, explicit 
 		// old registry, so repeat selection if it returns without a provider.
 		if preparation := a.pluginServerPreparations[languageID]; providersChanged && preparation != nil {
 			preparation.retryWithoutProvider = true
-			if explicit {
-				preparation.retryExplicit = true
-			}
 		}
 		a.pluginServerMu.Unlock()
 		return
@@ -374,9 +370,6 @@ func (a *App) requestPluginServer(languageID string, providersChanged, explicit 
 	if a.pluginServerStarting[languageID] {
 		if preparation := a.pluginServerPreparations[languageID]; providersChanged && preparation != nil {
 			preparation.retryWithoutProvider = true
-			if explicit {
-				preparation.retryExplicit = true
-			}
 		}
 		a.pluginServerMu.Unlock()
 		return
@@ -528,7 +521,6 @@ func (a *App) finishPluginServerPreparation(preparation *pluginServerPreparation
 	}
 	changed := a.pluginServerChanges[owner] > preparation.revision
 	retryWithoutProvider := preparation.retryWithoutProvider
-	retryExplicit := preparation.retryExplicit
 	if current {
 		delete(a.pluginServerPreparations, languageID)
 	}
@@ -552,11 +544,7 @@ func (a *App) finishPluginServerPreparation(preparation *pluginServerPreparation
 	}
 	a.finishPluginServerStart(preparation.project, languageID, pluginID, version, session, err)
 	if retryWithoutProvider && session == nil && err == nil && a.project == preparation.project {
-		if retryExplicit {
-			a.startPluginServerExplicit(languageID, false)
-		} else {
-			a.startPluginServer(languageID)
-		}
+		a.startPluginServer(languageID)
 	}
 	if session == nil {
 		a.resumeStartingCompletion(preparation.project, languageID)
@@ -591,7 +579,7 @@ func (a *App) finishPluginServerStart(p *project, languageID, failedPluginID, fa
 		if core.IsLaunchUntrustedWorkspace(err) {
 			if p.trust.allowed() {
 				// The project was trusted while Core planned this start: plan it again.
-				a.startPluginServerExplicit(languageID, false)
+				a.startPluginServerExplicit(languageID)
 				return
 			}
 			a.backgroundFailed("plugin_server_safe_mode", err)
@@ -1093,7 +1081,7 @@ func (a *App) retryFailedLSPServer(languageID string) {
 	delete(a.pluginServerNotifiedErrors, languageID)
 	a.pluginServerMu.Unlock()
 	a.invalidator.Invalidate()
-	a.startPluginServerExplicit(languageID, false)
+	a.startPluginServerExplicit(languageID)
 }
 
 // retryFailedPluginServers re-triggers startup for any failed or unstarted
@@ -1131,6 +1119,6 @@ func (a *App) retryFailedPluginServers() {
 	a.pluginServerMu.Unlock()
 	a.invalidator.Invalidate()
 	for _, lang := range languages {
-		a.startPluginServerExplicit(lang, false)
+		a.startPluginServerExplicit(lang)
 	}
 }
