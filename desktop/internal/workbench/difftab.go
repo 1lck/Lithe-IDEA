@@ -179,6 +179,7 @@ type diffTab struct {
 	// thread, and nil shows the text in one color.
 	grammar         *syntax.Syntax
 	grammarPath     string
+	grammarGen      int
 	languageID      string
 	hasLangServer   bool
 	semanticDocPath string
@@ -523,6 +524,9 @@ func (t *diffTab) show(change core.GitChange) {
 	if change.Path != t.change.Path {
 		t.closeEditors()
 		t.lastFocused = nil
+		t.grammarGen++
+		t.grammarPath = ""
+		t.grammar = nil
 		t.languageID = ""
 		t.hasLangServer = false
 		t.semanticDocPath = ""
@@ -553,6 +557,7 @@ func (t *diffTab) closeEditors() {
 func (p *project) closeDiffs() {
 	for _, t := range p.diffs.list {
 		t.gen++
+		t.grammarGen++
 		t.closeEditors()
 	}
 	p.diffs.list = nil
@@ -590,6 +595,7 @@ func (a *App) closeDiffTab(p *project, id int) {
 		a.focusSelected(p, group)
 	}
 	t.gen++
+	t.grammarGen++
 	t.semanticDocPath = ""
 	t.pendingSemantic = nil
 	if a.linkHover.view != nil && ((t.before != nil && a.linkHover.view == t.before.view) || (t.after != nil && a.linkHover.view == t.after.view)) {
@@ -747,17 +753,23 @@ func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory,
 }
 
 // loadDiffGrammar finds the grammar of the tab's file away from the window thread, once for a
-// file. The editors were made without it in the meantime, so they are made again with it, at
-// the scroll they had.
+// file. Existing editors keep their views and state and receive the resolved grammar in place
+// through syncDiffSyntax.
 func (a *App) loadDiffGrammar(p *project, t *diffTab) {
 	path := t.change.Path
 	if t.grammarPath == path {
 		return
 	}
+	t.grammarGen++
+	grammarGen := t.grammarGen
 	t.grammarPath, t.grammar = path, nil
 	registry := a.syntaxRegistry()
+	resolve := a.diffGrammarResolver
+	if resolve == nil {
+		resolve = a.resolvePathLanguage
+	}
 	a.background(p, 0, func(ctx context.Context) func(*App) {
-		lang, grammar, ok := a.resolvePathLanguage(ctx, registry, path)
+		lang, grammar, ok := resolve(ctx, registry, path)
 		if !ok {
 			grammar = registry.SyntaxForPath(path)
 		}
@@ -781,18 +793,46 @@ func (a *App) loadDiffGrammar(p *project, t *diffTab) {
 			}
 		}
 		return func(a *App) {
-			if p.diffs.find(t.id) != t || t.grammarPath != path {
+			if a.project != p || p.diffs.find(t.id) != t || t.grammarGen != grammarGen || t.grammarPath != path || t.change.Path != path {
 				return
 			}
 			t.languageID = lang
 			t.hasLangServer = hasServer
-			if grammar == nil {
-				return
-			}
 			t.grammar = grammar
-			a.presentDiff(t)
+			a.syncDiffSyntax(t)
 		}
 	})
+}
+
+// syncDiffSyntax updates existing diff editors' syntax in place without replacing views or text,
+// keeping caret, selection, focus and scroll intact.
+func (a *App) syncDiffSyntax(t *diffTab) {
+	if t == nil {
+		return
+	}
+	a.syncDiffSideSyntax(t, t.before, true)
+	a.syncDiffSideSyntax(t, t.after, false)
+}
+
+func (a *App) diffSideGrammar(t *diffTab, before bool) *syntax.Syntax {
+	if !before {
+		if doc := a.diffDocument(t); doc != nil {
+			return doc.grammar
+		}
+	}
+	return t.grammar
+}
+
+func (a *App) syncDiffSideSyntax(t *diffTab, e *diffEditor, before bool) {
+	if e == nil || e.view == nil {
+		return
+	}
+	grammar := a.diffSideGrammar(t, before)
+	if e.grammar == grammar {
+		return
+	}
+	e.grammar = grammar
+	e.view.SetSyntax(grammar)
 }
 
 // readDiff shows what was read for the tab's file and, the first time after the file changed,
@@ -919,7 +959,7 @@ func (a *App) rebuildDiff(t *diffTab) {
 }
 
 // presentDiff hands the tab's layout to its editors: the before side's only side by side, the
-// after side's always. An editor is made when the side has none yet or its grammar changed.
+// after side's always. An editor is made once per side and reused on layout or syntax updates.
 func (a *App) presentDiff(t *diffTab) {
 	l := t.layout
 	if l == nil {
@@ -931,14 +971,17 @@ func (a *App) presentDiff(t *diffTab) {
 		if a.linkHover.view == t.before.view {
 			a.linkHover.view = nil
 		}
+		if t.lastFocused == t.before {
+			t.lastFocused = nil
+		}
 		t.before.view.Close()
 		t.before = nil
 	}
 	t.after = a.diffSideEditor(t, t.after, &l.after, false)
 }
 
-// diffSideEditor shows pane in e, or in a new editor when e is nil or was made with another
-// grammar; a new editor takes the scroll of the one it replaces.
+// diffSideEditor shows pane in e, reusing an existing editor and updating its syntax in place
+// when the grammar changed, or creating a new editor when e is nil.
 func (a *App) diffSideEditor(t *diffTab, e *diffEditor, pane *diffPane, before bool) *diffEditor {
 	// The right side of a working copy shows its document, which may hold edits the disk does not.
 	var doc *document
@@ -954,23 +997,22 @@ func (a *App) diffSideEditor(t *diffTab, e *diffEditor, pane *diffPane, before b
 		content = editorview.Prepare(pane.text)
 	}
 	editable := doc != nil
-	if e != nil && e.grammar == grammar {
+	if e != nil && e.view != nil {
 		e.view.ShowContent(content)
+		if e.grammar != grammar {
+			e.grammar = grammar
+			e.view.SetSyntax(grammar)
+		}
 		e.view.SetReadOnly(!editable)
 		e.decorated = nil
 		return e
-	}
-	var x, y float32
-	if e != nil {
-		x, y = e.view.ScrollOffset()
-		e.view.Close()
 	}
 	left, right := a.diffSideLabels(t)
 	label := right + " " + t.change.Path
 	if before {
 		label = left + " " + t.change.Path
 	}
-	e = &diffEditor{label: label, grammar: grammar, x: x, y: y}
+	e = &diffEditor{label: label, grammar: grammar}
 	cfg := editorview.Config{Label: label, Content: content, Syntax: grammar, Notify: a.invalidator.Invalidate}
 	if !before {
 		cfg.OnEdit = func(edit editorview.Edit) { a.diffEdited(t, edit) }
@@ -984,7 +1026,6 @@ func (a *App) diffSideEditor(t *diffTab, e *diffEditor, pane *diffPane, before b
 	e.view.SetReadOnly(!editable)
 	e.view.SetWrap(false)
 	e.view.SetMinimap(false)
-	e.view.SetScrollOffset(x, y)
 	a.diffEditorInput(t, e, before)
 	return e
 }

@@ -902,7 +902,9 @@ type App struct {
 	fileGitLookup          *fileGitMenuLookup
 	fileVcsLookup          *fileVcsMenuLookup
 	// languages are the languages the editor knows, made when the first file is opened.
-	languages              *syntax.Registry
+	languages *syntax.Registry
+	// diffGrammarResolver overrides resolvePathLanguage in loadDiffGrammar when set by tests.
+	diffGrammarResolver    func(ctx context.Context, registry *syntax.Registry, path string) (string, *syntax.Syntax, bool)
 	globalFileTypeMappings atomic.Pointer[[]core.FileTypeMapping]
 	activeProjectMappings  atomic.Pointer[projectFileTypeMappings]
 	// initialLanguageLoad lets early opens of unknown extensionless files wait for the

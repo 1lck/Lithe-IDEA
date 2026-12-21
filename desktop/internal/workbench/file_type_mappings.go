@@ -239,6 +239,11 @@ func (a *App) refreshOpenDocumentLanguages(p *project) {
 				if d.lens != nil {
 					d.lens.SetSyntax(res.grammar)
 				}
+				for _, t := range p.diffs.list {
+					if a.diffDocument(t) == d {
+						a.syncDiffSyntax(t)
+					}
+				}
 				if langChanged && res.languageID != "" && p.remote == nil && !d.virtual && !d.scratch {
 					a.startPluginServer(res.languageID)
 					a.startDocumentSync(p, d)
