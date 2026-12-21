@@ -400,6 +400,10 @@ func (k *sharedBuildClearFailureKernel) PlanPluginLanguageServer(_ context.Conte
 	return plan, nil
 }
 
+func (k *sharedBuildClearFailureKernel) StartPluginLanguageServer(ctx context.Context, request core.PluginBackendStart) (core.PluginBackendStarted, error) {
+	return k.StartPluginBackend(ctx, request)
+}
+
 func (k *sharedBuildClearFailureKernel) WaitBackendEvents(ctx context.Context, _ string, _ int) ([]core.BackendEvent, error) {
 	if k.sentReady.CompareAndSwap(false, true) {
 		select {
@@ -527,6 +531,9 @@ func TestSharedBuildProviderClearsStaleFailureState(t *testing.T) {
 	}
 	if res.err != nil {
 		t.Fatalf("sharedBuildProvider returned error: %v", res.err)
+	}
+	if got := kernel.startCount(pluginID); got != 1 {
+		t.Fatalf("fake kernel StartPluginLanguageServer count = %d, want 1", got)
 	}
 	t.Cleanup(func() { _ = res.client.Close(context.Background()) })
 
