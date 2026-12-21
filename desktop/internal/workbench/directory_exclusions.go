@@ -90,6 +90,10 @@ type projectIndexing struct {
 	// presentation answers asked for with inputs that were replaced since.
 	generation     uint64
 	presGeneration uint64
+	installing     bool
+	refreshing     bool
+	refreshPending bool
+	refreshGen     uint64
 	warned         bool
 }
 
@@ -99,6 +103,7 @@ type indexingKernel interface {
 	ExcludeDirectory(ctx context.Context, path string, caseInsensitive bool, rules json.RawMessage) (bool, json.RawMessage, error)
 	CancelDirectoryExclusion(ctx context.Context, path string, caseInsensitive bool, rules json.RawMessage) (bool, json.RawMessage, error)
 	ConfigureIndexing(ctx context.Context, root, owner string, policy core.IndexingPolicy, refresh bool) (core.IndexingStatus, error)
+	RefreshIndexing(ctx context.Context, root, owner string, revision uint64) (core.IndexingStatus, error)
 	ReleaseIndexing(ctx context.Context, root, owner string, revision uint64) (bool, error)
 }
 
@@ -148,6 +153,10 @@ func (a *App) installIndexing(p *project, refresh bool) {
 		ix.owner = fmt.Sprintf("viva-%d-%d", os.Getpid(), indexingOwners.Add(1))
 	}
 	ix.generation++
+	ix.refreshGen++
+	ix.installing = true
+	ix.refreshing = false
+	ix.refreshPending = false
 	generation, root, owner, s := ix.generation, p.root, ix.owner, a.store
 	loaded, rules, gitIgnore := ix.loaded, ix.rules, ix.gitIgnore
 	hasPolicy := ix.status.Revision != 0
@@ -222,6 +231,7 @@ func (a *App) installIndexing(p *project, refresh bool) {
 			if ix.generation != generation {
 				return
 			}
+			ix.installing = false
 			if pluginErr != nil {
 				a.backgroundFailed("workspace_directory_plugin_layers", pluginErr)
 			}
@@ -239,8 +249,19 @@ func (a *App) installIndexing(p *project, refresh bool) {
 				}
 			}
 			if err != nil {
+				pending := ix.refreshPending
+				ix.refreshPending = false
 				a.operationFailed("workspace_indexing", err)
 				a.notifyError(i18n.Shared(a.language(), "indexing.configureFailed"))
+				if pending {
+					refreshed := false
+					if policyErr != nil && ix.owner != "" && ix.status.Revision != 0 && ix.gitIgnore && p.ctx.Err() == nil {
+						refreshed = a.refreshGitIndexing(p)
+					}
+					if !refreshed && a.project == p && p.remote == nil && !p.safeMode() {
+						a.loadNestedRepos(p)
+					}
+				}
 				return
 			}
 			ix.status = status
@@ -258,8 +279,93 @@ func (a *App) installIndexing(p *project, refresh bool) {
 			if a.project == p && p.remote == nil && !p.safeMode() {
 				a.loadNestedRepos(p)
 			}
+			if ix.refreshPending {
+				ix.refreshPending = false
+				if ix.gitIgnore {
+					a.refreshGitIndexing(p)
+				}
+			}
 		}
 	})
+}
+
+// refreshGitIndexing asks Core to drop cached Git ignore decisions and search caches for the
+// project's live owner/revision lease without replacing preferences or release tokens.
+// It reports whether a refresh was started, queued behind an in-flight install/refresh, or
+// promoted to installIndexing when no lease exists yet.
+func (a *App) refreshGitIndexing(p *project) bool {
+	if p == nil || p.remote != nil || p.safeMode() || p.ctx == nil || p.ctx.Err() != nil {
+		return false
+	}
+	kernel, ok := a.kernel.(indexingKernel)
+	if !ok || a.store == nil {
+		return false
+	}
+	ix := &p.indexing
+	if ix.loaded && !ix.gitIgnore {
+		return false
+	}
+	if ix.installing {
+		ix.refreshPending = true
+		return true
+	}
+	if ix.owner == "" || ix.status.Revision == 0 {
+		if ix.loaded {
+			a.installIndexing(p, true)
+			return true
+		}
+		return false
+	}
+	if ix.refreshing {
+		ix.refreshPending = true
+		return true
+	}
+	ix.refreshing = true
+	ix.refreshPending = false
+	ix.refreshGen++
+	generation, refreshGen := ix.generation, ix.refreshGen
+	root, owner, revision := p.root, ix.owner, ix.status.Revision
+	a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
+		status, err := kernel.RefreshIndexing(ctx, root, owner, revision)
+		return func(a *App) {
+			if ix.generation != generation || ix.refreshGen != refreshGen {
+				return
+			}
+			ix.refreshing = false
+			pending := ix.refreshPending
+			ix.refreshPending = false
+			if err != nil {
+				// log-exempt: 用户取消：项目关闭或上下文取消时中止后台索引刷新。
+				if p.ctx.Err() != nil && errors.Is(err, context.Canceled) {
+					return
+				}
+				a.backgroundFailed("workspace_indexing_refresh", err)
+				if a.project == p && p.remote == nil && !p.safeMode() {
+					a.loadNestedRepos(p)
+				}
+				if pending && p.ctx.Err() == nil {
+					a.refreshGitIndexing(p)
+				}
+				return
+			}
+			ix.status = status
+			if status.GitIgnoreFailed && !ix.warned {
+				ix.warned = true
+				a.notifyInfo(i18n.Shared(a.language(), "indexing.gitFailed"))
+			}
+			if strings.TrimSpace(p.search.want.text) != "" {
+				a.refreshProjectSearch(p)
+			}
+			a.refreshDirectoryPresentation(p)
+			if a.project == p && p.remote == nil && !p.safeMode() {
+				a.loadNestedRepos(p)
+			}
+			if pending {
+				a.refreshGitIndexing(p)
+			}
+		}
+	})
+	return true
 }
 
 // reloadSharedDirectoryRules re-reads the workspace's team-shared directory rules file and
@@ -333,8 +439,8 @@ func (a *App) refreshIndexingForChangedFiles(p *project, relPaths []string) {
 		if !p.safeMode() {
 			a.loadGit(p)
 		}
-		if p.remote == nil && !p.safeMode() && p.indexing.loaded {
-			a.installIndexing(p, true)
+		if p.remote == nil && !p.safeMode() {
+			a.refreshGitIndexing(p)
 		}
 	} else if worktreeChanged {
 		a.observeWorktreeChange(p)
@@ -511,6 +617,8 @@ func (a *App) releaseIndexing(p *project) {
 		return
 	}
 	ix.generation++
+	ix.refreshGen++
+	ix.installing, ix.refreshing, ix.refreshPending = false, false, false
 	root, owner, revision := p.root, ix.owner, ix.status.Revision
 	parent := a.operationContext(context.Background())
 	go func() {

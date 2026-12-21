@@ -244,6 +244,12 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 	if wire, _, _, err := remoteWorkspaceRequest(ctx, "debug.runInTerminalResponse"); wire == nil || err != nil {
 		t.Fatalf("debug.runInTerminalResponse = %+v, %v, want the binding", wire, err)
 	}
+	if payloadOnlyCommands["workspace.refreshIndexing"] {
+		t.Fatal("workspace.refreshIndexing mutates local workspace indexing state and must not be payload-only")
+	}
+	if wire, _, _, err := remoteWorkspaceRequest(ctx, "workspace.refreshIndexing"); wire == nil || err != nil {
+		t.Fatalf("workspace.refreshIndexing = %+v, %v, want the binding", wire, err)
+	}
 	if wire, _, _, err := remoteWorkspaceRequest(ctx, "file.read"); wire == nil || err != nil {
 		t.Fatalf("file.read = %+v, %v, want the binding", wire, err)
 	}
