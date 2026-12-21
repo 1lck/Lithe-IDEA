@@ -326,7 +326,7 @@ func (a *App) drawRunConfigStepsList(p *project, steps *runConfigSteps, title st
 					if !readyNow() || len(steps.items) >= runConfigBeforeLaunchLimit {
 						return
 					}
-					steps.menu, steps.choose = !steps.menu && !steps.choose, false
+					steps.menu, steps.choose, steps.replace = !steps.menu && !steps.choose, false, -1
 				})
 			}
 			a.drawRunConfigStepsMenu(p, steps, add, tasks, ready, readyNow, changed)
@@ -459,6 +459,7 @@ func (a *App) drawRunConfigStepsMenu(p *project, steps *runConfigSteps, anchor u
 // chosen joins the list at its end, or takes the place of the step being edited.
 func (a *App) drawRunConfigStepsChooser(p *project, steps *runConfigSteps, anchor ui.Box, candidates []core.RunConfigurationName, ready bool, readyNow func() bool, change func(func() bool)) {
 	if !ready || !steps.choose {
+		steps.replace = -1
 		return
 	}
 	language := a.language()
