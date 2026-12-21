@@ -73,12 +73,16 @@ const issue_icon_cmds = [_]c.VivaPathCommand{
 };
 
 // Lucide icons (24x24 viewBox, stroke 2) for the icon-only toolbar buttons.
+// Inbox uses the mail envelope so it reads as a mailbox, not a notification bell.
 const inbox_icon_cmds = [_]c.VivaPathCommand{
-    moveTo(10.268, 21),                               cubicTo(10.6253, 21.6188, 11.2855, 21.9999, 12, 21.9999),     cubicTo(12.7145, 21.9999, 13.3747, 21.6188, 13.732, 21),
-    moveTo(3.262, 15.326),                            cubicTo(2.99509, 15.6185, 2.92596, 16.041, 3.08571, 16.4034), cubicTo(3.24546, 16.7658, 3.60399, 16.9997, 4, 17),
-    lineTo(20, 17),                                   cubicTo(20.396, 17.0001, 20.7547, 16.7666, 20.9149, 16.4045), cubicTo(21.0751, 16.0424, 21.0065, 15.6199, 20.74, 15.327),
-    cubicTo(19.41, 13.956, 18, 12.499, 18, 8),        cubicTo(18, 4.68629, 15.3137, 2, 12, 2),                      cubicTo(8.68629, 2, 6, 4.68629, 6, 8),
-    cubicTo(6, 12.499, 4.589, 13.956, 3.262, 15.326),
+    // Envelope body with 2px rounded corners.
+    moveTo(4, 4),                                        lineTo(20, 4),                             cubicTo(21.1046, 4, 22, 4.89543, 22, 6),
+    lineTo(22, 18),                                      cubicTo(22, 19.1046, 21.1046, 20, 20, 20), lineTo(4, 20),
+    cubicTo(2.89543, 20, 2, 19.1046, 2, 18),             lineTo(2, 6),                              cubicTo(2, 4.89543, 2.89543, 4, 4, 4),
+    closePath(),
+    // Folded flap.
+                                            moveTo(22, 7),                             lineTo(13.009, 12.727),
+    cubicTo(12.45, 13.25, 11.55, 13.25, 10.991, 12.727), lineTo(2, 7),
 };
 const new_pr_icon_cmds = [_]c.VivaPathCommand{
     moveTo(5, 12), lineTo(19, 12), moveTo(12, 5), lineTo(12, 19),
