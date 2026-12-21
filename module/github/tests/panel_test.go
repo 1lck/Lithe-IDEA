@@ -287,6 +287,13 @@ func TestRepositoryAndFilter(t *testing.T) {
 		t.Fatal(string(list.args))
 	}
 	p.answer(t, list, pulls, "Add keyboard navigation")
+	row, ok := p.Hit("Add keyboard navigation")
+	if !ok {
+		t.Fatal("list row title is missing")
+	}
+	if row.Hint != "" {
+		t.Fatalf("list row title has a redundant hover tooltip: %q", row.Hint)
+	}
 	if p.HasText("Search issues and pull requests") || p.hasButton("Search issues and pull requests") {
 		t.Fatal("search box shown before Cmd+F")
 	}

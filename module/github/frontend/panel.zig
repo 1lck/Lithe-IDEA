@@ -918,7 +918,6 @@ fn rowTitleLine(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     if (data.index >= page.items.len) return c.VIVA_ERR_INVALID_ARG;
     const item = page.items[data.index];
     u.layout(.{ .mask = c.VIVA_LAYOUT_HEIGHT | c.VIVA_LAYOUT_PAD_LEFT | c.VIVA_LAYOUT_PAD_RIGHT | c.VIVA_LAYOUT_MIN_WIDTH | c.VIVA_LAYOUT_CLIP, .height = 24, .pad_left = 0, .pad_right = 4, .min_width = 0, .clip = 1 });
-    u.tip(item.title);
     var buf: [128]u8 = undefined;
     const short = shortTitle(item.title, &buf);
     if (u.button(1, short, ghost)) {
