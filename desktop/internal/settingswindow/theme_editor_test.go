@@ -57,7 +57,8 @@ func TestThemePageHoverPreviewsAndClickApplies(t *testing.T) {
 			}
 		},
 	}), Values{Language: "en", Theme: "light"})
-	w.sess.page = pageTheme
+	w.sess.page = pageGeneral
+	w.generalTab = generalTabAppearance
 	d := openWindow(t, w, func(c *app.Config) { c.Width = 1080; c.Height = 940 })
 	if len(edits) != 0 {
 		t.Fatal("opening the settings wrote a theme")
@@ -148,7 +149,8 @@ func TestThemePageKeepsHoverPreviewWhileThePointerRests(t *testing.T) {
 			}
 		},
 	}), Values{Language: "en", Theme: "light"})
-	w.sess.page = pageTheme
+	w.sess.page = pageGeneral
+	w.generalTab = generalTabAppearance
 	d := openWindow(t, w, func(c *app.Config) { c.Width = 1080; c.Height = 940 })
 	label := w.themeEditor.names["mist"]
 	d.hoverLabel(label)
@@ -195,27 +197,26 @@ func TestThemePageKeepsHoverPreviewWhileThePointerRests(t *testing.T) {
 	}
 }
 
-func TestThemeHighContrastAppliesImmediately(t *testing.T) {
+// TestAppearanceCardHasNoModeOrContrastControls: the Appearance card no longer offers the
+// light/dark/follow-system choice or the high-contrast switch, which could disagree with
+// the theme card the user applied.
+func TestAppearanceCardHasNoModeOrContrastControls(t *testing.T) {
 	pub := themeTestPublication(t, core.ThemeInput{Mode: "light"})
-	var edits []appearance.Edit
 	w := newWindow(NewController(Options{
 		Text:           func() *i18n.Messages { return i18n.For(i18n.English) },
 		Language:       func() i18n.Language { return i18n.English },
 		SystemLanguage: i18n.English,
 		Themes:         func() *appearance.Publication { return pub },
-		EditTheme: func(edit appearance.Edit) {
-			edits = append(edits, edit)
-			if edit.Done != nil {
-				edit.Done(true)
-			}
-		},
+		EditTheme:      func(appearance.Edit) {},
 	}), Values{Language: "en", Theme: "light"})
-	// The high contrast switch is the Appearance card's, on the General page.
 	d := openWindow(t, w, func(c *app.Config) { c.Width = 1080; c.Height = 940 })
-	d.click(i18n.Shared(i18n.English, "desktop.theme.highContrast"))
-	d.pump()
-	if len(edits) != 1 || edits[0].Command.Operation != "set" || edits[0].Command.HighContrast == nil || !*edits[0].Command.HighContrast {
-		t.Fatalf("high contrast did not apply at once: %+v", edits)
+	for _, label := range []string{w.text.Settings.AppearanceMode, "Dark", i18n.Shared(i18n.English, "desktop.theme.highContrast")} {
+		if d.has(label) {
+			t.Fatalf("the Appearance card still shows %q", label)
+		}
+	}
+	if label := w.themeEditor.names["mist"]; !d.has(label) {
+		t.Fatalf("the Appearance & Theme tab lost the theme card %q", label)
 	}
 }
 
@@ -298,10 +299,14 @@ func TestThemeSlotCardsPreviewTheOtherAppearanceAndApplyOnlyThatSelection(t *tes
 	input := core.ThemeInput{Mode: "light", Config: core.ThemeConfig{LightTheme: "mist"}}
 	pub := themeTestPublication(t, input)
 	var edits []appearance.Edit
+	var modes []string
 	w := newWindow(NewController(Options{
 		Text:     func() *i18n.Messages { return i18n.For(i18n.English) },
 		Language: func() i18n.Language { return i18n.English }, SystemLanguage: i18n.English,
 		Themes: func() *appearance.Publication { return pub },
+		SetTheme: func(value string) {
+			modes = append(modes, value)
+		},
 		EditTheme: func(edit appearance.Edit) {
 			edits = append(edits, edit)
 			if edit.Done != nil {
@@ -309,7 +314,8 @@ func TestThemeSlotCardsPreviewTheOtherAppearanceAndApplyOnlyThatSelection(t *tes
 			}
 		},
 	}), Values{Language: "en", Theme: "light"})
-	w.sess.page = pageTheme
+	w.sess.page = pageGeneral
+	w.generalTab = generalTabAppearance
 	d := openWindow(t, w, func(c *app.Config) { c.Width = 1080; c.Height = 940 })
 	label := w.themeEditor.names["motty-dark"]
 	d.hoverLabel(label)
@@ -320,6 +326,73 @@ func TestThemeSlotCardsPreviewTheOtherAppearanceAndApplyOnlyThatSelection(t *tes
 	d.pump()
 	if len(edits) != 2 || edits[1].Command.Operation != "set" || edits[1].Command.ID != "motty-dark" || edits[1].Command.Slot != "dark" || edits[1].Before != pub || edits[1].Command.HighContrast != nil {
 		t.Fatalf("selection changed another field or lost its baseline: %+v", edits)
+	}
+	if len(modes) != 1 || modes[0] != themeDark {
+		t.Fatalf("choosing a dark theme did not switch the appearance: %v", modes)
+	}
+}
+
+// TestThemeCardClickWhilePreviewIsInFlightAppliesAfterItSettles keeps a quick hover-then-click
+// from being dropped while the hover preview's edit is still running.
+func TestThemeCardClickWhilePreviewIsInFlightAppliesAfterItSettles(t *testing.T) {
+	pub := themeTestPublication(t, core.ThemeInput{Mode: "light"})
+	var edits []appearance.Edit
+	var modes []string
+	w := newWindow(NewController(Options{
+		Text:     func() *i18n.Messages { return i18n.For(i18n.English) },
+		Language: func() i18n.Language { return i18n.English }, SystemLanguage: i18n.English,
+		Themes:   func() *appearance.Publication { return pub },
+		SetTheme: func(value string) { modes = append(modes, value) },
+		EditTheme: func(edit appearance.Edit) {
+			edits = append(edits, edit)
+			if edit.Command.Operation == "set" && edit.Done != nil {
+				edit.Done(true)
+			}
+		},
+	}), Values{Language: "en", Theme: "light"})
+	w.sess.page = pageGeneral
+	w.generalTab = generalTabAppearance
+	d := openWindow(t, w, func(c *app.Config) { c.Width = 1080; c.Height = 940 })
+	label := w.themeEditor.names["motty-dark"]
+	d.hoverLabel(label)
+	if len(edits) != 1 || edits[0].Command.Operation != "preview" || !w.themeEditor.busy {
+		t.Fatalf("hover did not start a preview: %+v", edits)
+	}
+	d.click(label)
+	if len(edits) != 1 || w.themeEditor.pending == nil {
+		t.Fatalf("click while previewing was not queued: edits=%+v pending=%v", edits, w.themeEditor.pending)
+	}
+	if len(modes) != 1 || modes[0] != themeDark {
+		t.Fatalf("queued click did not switch the appearance at once: %v", modes)
+	}
+	edits[0].Done(true)
+	d.pump()
+	if len(edits) != 2 || edits[1].Command.Operation != "set" || edits[1].Command.Slot != "dark" || edits[1].Command.ID != "motty-dark" {
+		t.Fatalf("queued click did not apply after the preview settled: %+v", edits)
+	}
+	if w.themeEditor.pending != nil {
+		t.Fatal("the applied click left a pending command")
+	}
+}
+
+// TestThemeCardSelectionIsSingle checks that only the saved theme of the active appearance
+// slot reads as selected, even when both slots name a saved theme.
+func TestThemeCardSelectionIsSingle(t *testing.T) {
+	pub := themeTestPublication(t, core.ThemeInput{Mode: "light", Config: core.ThemeConfig{LightTheme: "mist", DarkTheme: "motty-dark"}})
+	selected := func(activeDark bool) []string {
+		var ids []string
+		for _, item := range pub.Catalog.Choices {
+			if themeCardSelected(pub.Saved, &pub.Catalog, activeDark, item) {
+				ids = append(ids, item.ID)
+			}
+		}
+		return ids
+	}
+	if got := selected(false); len(got) != 1 || got[0] != "mist" {
+		t.Fatalf("selected light cards = %v, want [mist]", got)
+	}
+	if got := selected(true); len(got) != 1 || got[0] != "motty-dark" {
+		t.Fatalf("selected dark cards = %v, want [motty-dark]", got)
 	}
 }
 
@@ -390,7 +463,8 @@ func TestThemeRowMixesLightAndDarkAndNewCardCreatesTheme(t *testing.T) {
 			}
 		},
 	}), Values{Language: "en", Theme: "light"})
-	w.sess.page = pageTheme
+	w.sess.page = pageGeneral
+	w.generalTab = generalTabAppearance
 	d := openWindow(t, w, func(c *app.Config) { c.Width = 1100; c.Height = 940 })
 	lightCard := d.hit(w.themeEditor.names["default-light"])
 	darkCard := d.hit(w.themeEditor.names["default-dark"])

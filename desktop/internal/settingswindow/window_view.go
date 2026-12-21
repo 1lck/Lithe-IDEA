@@ -407,8 +407,6 @@ func (w *window) content() {
 		switch {
 		case w.sess.page == pageGeneral:
 			w.generalPage()
-		case w.sess.page == pageTheme:
-			w.themePage()
 		case w.sess.page == pageEditor:
 			w.editorPage()
 		case w.sess.page == pageFileTypeMappings:
@@ -708,15 +706,18 @@ func (w *window) generalTabs(language i18n.Language) []segment {
 func (w *window) generalPage() {
 	language := w.marketLanguage()
 	w.languagePick = languageCode(languageIndex(w.sess.values.Language))
-	w.themePick = w.sess.values.Theme
 	w.generalTab = generalTabValues[tabOrder(generalTabValues[:], w.generalTab)]
 	tab := w.generalTab
 	w.pageHeader(pageGeneral, w.generalTabs(language), &w.generalTab)
+	if w.generalTab != generalTabAppearance {
+		w.leaveThemeCards()
+	}
 	w.tabScroll(pageGeneral, tabOrder(generalTabValues[:], tab), func() {
 		switch tab {
 		case generalTabAppearance:
 			w.languageCard()
 			w.appearanceCard()
+			w.themeCardsSection()
 		case generalTabWorkbench:
 			w.workbenchCard()
 			w.autoSaveCard()
@@ -732,9 +733,6 @@ func (w *window) generalPage() {
 		}
 	})
 	// A control wrote into a copy of the value: only what changed is told to the owner.
-	if w.themePick != w.sess.values.Theme {
-		w.setTheme(w.themePick, false)
-	}
 	if w.languagePick != languageCode(languageIndex(w.sess.values.Language)) {
 		w.setLanguage(w.languagePick, false)
 	}
@@ -814,51 +812,18 @@ func (w *window) workbenchCard() {
 }
 
 // appearanceCard declares the card that chooses the look of every window: the appearance mode,
-// the high contrast switch of the theme in use and the workbench background image. The theme's
-// own cards, colors and preview are on the Theme page; the mode is a copy the page hands to the
-// owner once the cards are declared.
+// appearanceCard holds the look settings that the theme cards do not choose: the workbench
+// background. Light and dark follow the theme card that is applied, and high contrast is no
+// longer switched here, so neither control can disagree with the selected theme card.
 func (w *window) appearanceCard() {
-	p := &w.pal
 	settings := &w.text.Settings
-	lang := w.marketLanguage()
-	e := &w.themeEditor
 	narrow := w.extent-2*contentPad-2*cardPad < 460
 	w.card(settings.Appearance, settings.AppearanceHelp, func() {
-		choice := func() {
-			ui.Choice(&w.themePick, themeValues[:], w.themeLabel).Width(420).Shrink(1).MinWidth(0)
-		}
-		if narrow {
-			ui.Column().FillWidth().Gap(8).Children(func() {
-				ui.Text(settings.AppearanceMode).FontSize(12).Color(p.text)
-				choice()
-			})
-		} else {
-			ui.Row().FillWidth().Height(28).Gap(12).Items(ui.Center).Children(func() {
-				ui.Row().WidthPercent(34).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
-					ui.Text(settings.AppearanceMode).FontSize(12).Color(p.text).Ellipsis()
-				})
-				choice()
-			})
-		}
-		if e.current != nil && w.ctrl.opts.EditTheme != nil {
-			ui.Row().FillWidth().Height(28).Gap(6).Items(ui.Center).Children(func() {
-				ui.Part("theme-contrast")
-				contrast := e.current.Catalog.Config.HighContrast
-				if ui.Switch(&contrast, i18n.Shared(lang, "desktop.theme.highContrast")).Disabled(e.busy).Changed() {
-					w.applyThemeCommand(core.ThemeCommand{HighContrast: &contrast})
-				}
-				w.infoButton(i18n.Shared(lang, "desktop.theme.highContrastHelp"))
-			})
-		}
 		w.workbenchBackgroundRows(narrow)
 	})
 }
 
-// themeLabel and languageLabel are the words of a theme value and of a language code.
-func (w *window) themeLabel(value string) string {
-	return w.themeLabels[themeIndex(value)]
-}
-
+// languageLabel is the word of a language code.
 func (w *window) languageLabel(code string) string {
 	return w.languageLabels[languageIndex(code)]
 }

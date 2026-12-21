@@ -36,7 +36,6 @@ func (s WindowState) Same(o WindowState) bool {
 // none: the window never shows it.
 var pageNames = map[pageID]string{
 	pageGeneral:            "general",
-	pageTheme:              "theme",
 	pageNetwork:            "network",
 	pageEditor:             "editor",
 	pageFileTypeMappings:   "fileTypeMappings",
