@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/localshell"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/vivaui/viva/gfx"
 )
@@ -484,5 +486,98 @@ func TestBuildAndRunConfigCallbacksGuardProjectSwitchAndLiveBusyState(t *testing
 	}
 	if got := firstNonLabelHit(t, h, label); got.Role != gfx.RoleButton {
 		t.Fatalf("unexpected run mark role after guard checks: %+v", got)
+	}
+}
+
+func TestRunConfigBusyInterpreterSelectClosesImmediately(t *testing.T) {
+	h, p, _ := emptyProcessRunHarness(t)
+	shells := testTerminalShells()
+	h.app.listShells = func() []localshell.Choice { return slices.Clone(shells) }
+	f := newRunConfigDraft(t, h, p, runProviderShell)
+	awaitStateWithin(t, h, 10*time.Second, "the terminal shells", func() bool {
+		return len(h.app.term.shells.list) == len(shells)
+	})
+	h.settle()
+
+	language := h.app.language()
+	interpreterLabel, _ := runConfigFieldLabel(language, "interpreter")
+	customLabel := i18n.Shared(language, "desktop.runConfig.interpreterCustom")
+	bashLabel := i18n.SharedFormat(language, "desktop.runConfig.interpreterShell", map[string]string{"name": "bash", "path": "/bin/bash"})
+
+	interpreterHit := scrollRunConfigPaneToHit(t, h, interpreterLabel, func() (gfx.Hit, bool) { return h.findPageHit(interpreterLabel) }, 220, false)
+	h.sendClick(center(interpreterHit.Bounds))
+	h.settle()
+	if !hasOptionHit(h, customLabel) || !hasOptionHit(h, bashLabel) {
+		t.Fatalf("interpreter select popup did not open (missing options %q / %q)", customLabel, bashLabel)
+	}
+
+	origInterpreter := *f.texts["interpreter"]
+	d := &p.runConfigs.dialog
+	h.app.post(func(a *App) { d.saving = true })
+	h.settle()
+	if hasOptionHit(h, customLabel) || hasOptionHit(h, bashLabel) {
+		t.Fatal("open interpreter select popup stayed open when dialog became busy")
+	}
+	if got := h.pageHit(interpreterLabel); !got.Disabled {
+		t.Fatalf("interpreter select disabled = false while saving, hit=%+v", got)
+	}
+	if *f.texts["interpreter"] != origInterpreter || f.shellPick("interpreter").custom {
+		t.Fatalf("interpreter changed while saving: text=%q custom=%v", *f.texts["interpreter"], f.shellPick("interpreter").custom)
+	}
+
+	// Re-enabling returns the active select identity closed, and allows opening it again.
+	h.app.post(func(a *App) { d.saving = false })
+	h.settle()
+	if hasOptionHit(h, customLabel) || hasOptionHit(h, bashLabel) {
+		t.Fatal("interpreter select popup reopened automatically when saving finished")
+	}
+	interpreterHit = h.pageHit(interpreterLabel)
+	if interpreterHit.Disabled {
+		t.Fatalf("interpreter select stayed disabled after saving finished: %+v", interpreterHit)
+	}
+	h.sendClick(center(interpreterHit.Bounds))
+	h.settle()
+	if !hasOptionHit(h, bashLabel) {
+		t.Fatalf("interpreter select popup did not reopen after saving finished (missing %q)", bashLabel)
+	}
+}
+
+func TestRunConfigBeforeLaunchAddResetsReplaceIndex(t *testing.T) {
+	root := t.TempDir()
+	writeBeforeLaunchDocument(t, root, "local.yaml",
+		beforeLaunchEcho("user:generate", "step-generate"),
+		beforeLaunchEcho("user:app", "app-ran", "user:generate"),
+	)
+	h, p := openBeforeLaunchProject(t, root)
+	d := &p.runConfigs.dialog
+	h.app.post(func(a *App) { a.openRunConfigDialog(p, "user:app") })
+	var f *runConfigForm
+	awaitStateWithin(t, h, 10*time.Second, "the editor of app", func() bool {
+		if draft := d.drafts["user:app"]; draft != nil {
+			f = draft.form
+		}
+		return f != nil && f.ready() && f.beforeLaunch != nil
+	})
+	h.settle()
+
+	language := h.app.language()
+	runStep := i18n.SharedFormat(language, "desktop.runConfig.beforeLaunchRunStep", map[string]string{"name": "generate"})
+	editLabel := i18n.Shared(language, "desktop.runConfig.beforeLaunchEdit")
+	addLabel := i18n.Shared(language, "desktop.runConfig.beforeLaunchAdd")
+
+	scrollRunConfigPaneToHit(t, h, runStep, func() (gfx.Hit, bool) { return h.findPageHit(runStep) }, 220, false)
+	h.clickNamed(runStep)
+	h.settle()
+	h.clickNamed(editLabel)
+	h.settle()
+	if !f.beforeLaunch.choose || f.beforeLaunch.replace != 0 {
+		t.Fatalf("pencil did not open chooser in replace mode: choose=%v menu=%v replace=%d", f.beforeLaunch.choose, f.beforeLaunch.menu, f.beforeLaunch.replace)
+	}
+
+	h.clickNamed(addLabel)
+	h.settle()
+	if f.beforeLaunch.choose || f.beforeLaunch.menu || f.beforeLaunch.replace != -1 {
+		t.Fatalf("clicking + while replacing left stale state: choose=%v menu=%v replace=%d, want false/false/-1",
+			f.beforeLaunch.choose, f.beforeLaunch.menu, f.beforeLaunch.replace)
 	}
 }
