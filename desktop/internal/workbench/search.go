@@ -255,7 +255,9 @@ func (a *App) drainProjectSearchWatch(p *project, slot *documentWatch) {
 		events = watch.Changes(nil)
 		if events.Resync {
 			operation := "workspace_search_incremental_update"
-			if owner := a.backgroundWatchOwner(p); owner != "" {
+			if !s.watchAttached && !p.everywhere.watchAttached && p.tree.recursiveWatch {
+				operation = "project_tree_watch"
+			} else if owner := a.backgroundWatchOwner(p); owner != "" {
 				operation = owner
 			}
 			a.backgroundFailed(operation, errWatchEventsLost)

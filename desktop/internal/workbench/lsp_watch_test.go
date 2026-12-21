@@ -181,7 +181,10 @@ func TestLSPWorkspaceWatchForwardsExternalChangesAndExcludesOpenDocuments(t *tes
 		seedPluginServer(h, p, "dev.lithe.test.java", "java", javaKernel)
 		seedPluginServer(h, p, "dev.lithe.test.xml", "xml", xmlKernel)
 		h.app.syncLSPWorkspaceWatch(p)
-		t.Cleanup(func() { h.app.stopAllPluginServers() })
+		t.Cleanup(func() {
+			h.app.detachBuildMarkerWatch(p)
+			h.app.stopAllPluginServers()
+		})
 
 		// Open pom.xml under the XML server only.
 		h.app.openFileAt(p, pomPath, 1)
@@ -258,7 +261,10 @@ func TestLSPWorkspaceWatchForwardsExternalChangesAndExcludesOpenDocuments(t *tes
 		p.search.watch = &documentWatch{}
 		seedPluginServer(h, p, "dev.lithe.test.java", "java", rk)
 		h.app.syncLSPWorkspaceWatch(p)
-		t.Cleanup(func() { h.app.stopAllPluginServers() })
+		t.Cleanup(func() {
+			h.app.detachBuildMarkerWatch(p)
+			h.app.stopAllPluginServers()
+		})
 
 		// Start first batch and wait until it blocks inside the kernel call.
 		h.app.applyLSPWorkspaceWatch(p, true, true, nil, app.DirectoryChanges{Names: []string{"first.java"}})
@@ -309,7 +315,10 @@ func TestLSPWorkspaceWatchForwardsExternalChangesAndExcludesOpenDocuments(t *tes
 		rk := newWatchRecordKernel()
 		seedPluginServer(h, p, "dev.lithe.test.java", "java", rk)
 		h.app.syncLSPWorkspaceWatch(p)
-		t.Cleanup(func() { h.app.stopAllPluginServers() })
+		t.Cleanup(func() {
+			h.app.detachBuildMarkerWatch(p)
+			h.app.stopAllPluginServers()
+		})
 
 		h.app.applyLSPWorkspaceWatch(p, true, true, nil, app.DirectoryChanges{Names: []string{"A.java"}})
 		awaitStateWithin(t, h, 3*time.Second, "filter failure finished", func() bool { return !p.lspWatch.running })
@@ -399,7 +408,10 @@ func TestLSPWorkspaceWatchForwardsExternalChangesAndExcludesOpenDocuments(t *tes
 			rk := newWatchRecordKernel()
 			seedPluginServer(h, p, "dev.lithe.test.java", "java", rk)
 			h.app.syncLSPWorkspaceWatch(p)
-			t.Cleanup(func() { h.app.stopAllPluginServers() })
+			t.Cleanup(func() {
+				h.app.detachBuildMarkerWatch(p)
+				h.app.stopAllPluginServers()
+			})
 
 			h.app.applyLSPWorkspaceWatch(p, true, true, nil, app.DirectoryChanges{Names: []string{"locked/Secret.java"}})
 			awaitStateWithin(t, h, 3*time.Second, "stat failure finished", func() bool { return !p.lspWatch.running })
@@ -447,7 +459,10 @@ func TestLSPWorkspaceWatchAndBuildMarkerWatchHandleRegistrationFailureTogether(t
 		p.search.watch = &documentWatch{}
 		rk := newWatchRecordKernel()
 		seedPluginServer(h, p, "dev.lithe.test.java", "java", rk)
-		t.Cleanup(func() { h.app.stopAllPluginServers() })
+		t.Cleanup(func() {
+			h.app.detachBuildMarkerWatch(p)
+			h.app.stopAllPluginServers()
+		})
 
 		regErr := errors.New("watch limit reached")
 		h.app.applyBuildMarkerWatch(p, true, false, regErr, app.DirectoryChanges{})
@@ -485,7 +500,10 @@ func TestLSPWorkspaceWatchAndBuildMarkerWatchHandleRegistrationFailureTogether(t
 		p.search.watch = &documentWatch{}
 		rk := newWatchRecordKernel()
 		seedPluginServer(h, p, "dev.lithe.test.java", "java", rk)
-		t.Cleanup(func() { h.app.stopAllPluginServers() })
+		t.Cleanup(func() {
+			h.app.detachBuildMarkerWatch(p)
+			h.app.stopAllPluginServers()
+		})
 
 		h.app.applyLSPWorkspaceWatch(p, true, false, errors.New("watch limit reached"), app.DirectoryChanges{})
 
@@ -496,6 +514,34 @@ func TestLSPWorkspaceWatchAndBuildMarkerWatchHandleRegistrationFailureTogether(t
 		if p.search.watch != nil || p.lspWatch.watchReady {
 			t.Fatalf("failed watch slot not cleared: watch=%v lspReady=%v", p.search.watch, p.lspWatch.watchReady)
 		}
+	})
+
+	t.Run("resync attributes project_tree_watch when tree is sole interactive consumer", func(t *testing.T) {
+		h := newHarnessWithEmptyPluginService(t)
+		logger := &treeRecordingLog{}
+		h.app.logSink = logger
+		t.Cleanup(func() { h.app.logSink = nil })
+		h.open(t.TempDir())
+		p := h.app.project
+
+		p.search.watchAttached = false
+		p.everywhere.watchAttached = false
+		p.tree.recursiveWatch = true
+		p.build.watchAttached = false
+		p.lspWatch.watchAttached = true
+		slot := &documentWatch{}
+		slot.finish(&lostSearchWatch{}, nil)
+		p.search.watch = slot
+		t.Cleanup(func() {
+			h.app.detachTreeRecursiveWatch(p)
+			h.app.detachLSPWorkspaceWatch(p)
+		})
+
+		h.app.drainProjectSearchWatch(p, slot)
+
+		assertBackgroundFailedOp(t, logger, "project_tree_watch", true)
+		assertBackgroundFailedOp(t, logger, "workspace_search_incremental_update", false)
+		assertBackgroundFailedOp(t, logger, "lsp_workspace_watch", false)
 	})
 }
 
