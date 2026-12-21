@@ -750,6 +750,9 @@ func (g *answerGroup) start(id string, run func(context.Context) error) {
 			defer g.cancels.Delete(id)
 		}
 		if err := run(ctx); err != nil && g.ctx.Err() == nil {
+			if ctx.Err() == context.Canceled && errors.Is(err, context.Canceled) {
+				return
+			}
 			g.mu.Lock()
 			if g.err == nil {
 				g.err = err
