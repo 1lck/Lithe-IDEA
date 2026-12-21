@@ -14,10 +14,11 @@ import (
 
 type admissionProbe struct {
 	nativeProbe
-	trusted bool
-	mode    pluginservice.NativeConsent
-	resolve func()
-	err     error
+	trusted  bool
+	mode     pluginservice.NativeConsent
+	resolve  func()
+	err      error
+	persists int
 }
 
 func (p *admissionProbe) NativeCandidate(pluginservice.NativeSource) bool { return p.trusted }
@@ -27,7 +28,10 @@ func (p *admissionProbe) ResolveNative(_ context.Context, _ pluginservice.Native
 	if p.resolve != nil {
 		p.resolve()
 	}
-	return pluginservice.NativeAdmission{Remember: func() { p.trusted = true }}, p.err
+	return pluginservice.NativeAdmission{Remember: func() { p.trusted = true }, Persist: func() error {
+		p.persists++
+		return nil
+	}}, p.err
 }
 
 func TestNativeSessionButtonAndAutomaticReopen(t *testing.T) {
@@ -93,5 +97,37 @@ func TestNativeCloseDuringAutomaticVerification(t *testing.T) {
 	queued()
 	if !v.closed || p.resolves != 1 || p.opens != 0 || p.records != 0 {
 		t.Fatal("late verification opened a retired view")
+	}
+}
+
+func TestNativeAlwaysButtonPersistsAfterMounting(t *testing.T) {
+	p := &admissionProbe{}
+	inv := &app.Invalidator{}
+	v := NewNative(NativeOptions{Host: p, Language: i18n.English, Source: pluginservice.NativeSource{PluginID: "dev.lithe.test.panel", Version: "1.0.0"}, Go: func(f func()) { f() }, Wake: inv.Invalidate})
+	v.open = func(context.Context, nativeplugin.Options) (nativeSession, error) {
+		p.opens++
+		if p.persists != 0 {
+			t.Error("trust saved before the view mounted")
+		}
+		return p, nil
+	}
+	defer v.Close()
+	theme := ui.LightTheme()
+	page := ui.NewPage(ui.PageConfig{View: func() { v.Draw(testPalette(false), true) }, Theme: &theme, Invalidator: inv})
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 800, Height: 520, Invalidator: inv}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(driver.Close)
+	d := &viewDriver{t: t, driver: driver, invalidator: inv}
+	d.repaint()
+	d.click(i18n.Shared(i18n.English, "desktop.nativeView.always"))
+	d.repaint()
+	if p.mode != pluginservice.NativeAlways || p.opens != 1 || p.persists != 1 || !p.trusted {
+		t.Fatalf("always consent: opens %d persists %d", p.opens, p.persists)
+	}
+	d.repaint()
+	if p.persists != 1 {
+		t.Fatal("trust saved again on a later frame")
 	}
 }

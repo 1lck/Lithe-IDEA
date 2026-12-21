@@ -390,3 +390,42 @@ func TestNativeSessionRechecksAndRevokes(t *testing.T) {
 		})
 	}
 }
+
+func TestNativeAlwaysTrustCoversPluginUntilUninstall(t *testing.T) {
+	f := newNativeFixture(t, false)
+	s, source, ctx := f.service, f.source, t.Context()
+	trust := plugintrust.NewNativeTrust(s.preferences)
+	if err := f.resolve(ctx, NativeCheck); !errors.Is(err, ErrNativeConsent) || s.NativeCandidate(source) {
+		t.Fatalf("untrusted plugin skipped consent: %v", err)
+	}
+	grant, err := s.ResolveNative(ctx, source, NativeAlways)
+	if err != nil || grant.Persist == nil {
+		t.Fatalf("always consent: %v", err)
+	}
+	if ok, _ := trust.Known(source.PluginID); ok {
+		t.Fatal("trust saved before the view mounted")
+	}
+	if err := grant.Persist(); err != nil {
+		t.Fatal(err)
+	}
+	other := source
+	other.Surface = "settingRegion:general"
+	other.Package = source.Package
+	if !s.NativeCandidate(other) {
+		t.Fatal("always trust did not cover the plugin's other surfaces")
+	}
+	if err := f.resolve(ctx, NativeCheck); err != nil {
+		t.Fatalf("trusted plugin asked again: %v", err)
+	}
+	f.write(t, "assets/说明.txt", []byte("changed"))
+	if err := f.resolve(ctx, NativeCheck); !errors.Is(err, ErrPackageRead) {
+		t.Fatalf("always trust skipped the package check: %v", err)
+	}
+	f.write(t, "assets/说明.txt", []byte("resource"))
+	if err := s.Uninstall(ctx, source.PluginID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := trust.Trusted(source.PluginID); err != nil || ok || s.NativeCandidate(source) {
+		t.Fatalf("uninstall kept the trust: %v", err)
+	}
+}

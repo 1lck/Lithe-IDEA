@@ -20,15 +20,21 @@ const (
 	NativeCheck NativeConsent = iota
 	NativeOnce
 	NativeSession
+	// NativeAlways trusts every native view of the plugin, in this and later
+	// versions, until the user uninstalls it. Integrity checks still run each time.
+	NativeAlways
 )
 
 // ErrNativeConsent means no reusable consent covers this showing.
 var ErrNativeConsent = errors.New("native view needs consent")
 
 // NativeAdmission may commit a session grant only after successful mounting.
+// Remember runs on the UI thread and touches memory only; Persist does the file
+// write of an always-trust grant and must run on a worker.
 type NativeAdmission struct {
 	Invoke   NativeInvoke
 	Remember func()
+	Persist  func() error
 }
 
 // The lifecycle coordinator owns these in-memory grants across windows. Its
@@ -57,8 +63,13 @@ func (s *Service) NativeCandidate(source NativeSource) bool {
 	key := runtimePreparationKey{root: s.normalizedRoot, plugin: source.PluginID}
 	lifecycleCoordinator.mu.Lock()
 	defer lifecycleCoordinator.mu.Unlock()
-	_, ok := lifecycleCoordinator.native[key][source.Surface]
-	return ok
+	if _, ok := lifecycleCoordinator.native[key][source.Surface]; ok {
+		return true
+	}
+	// Until a worker has read the always-trust file, ask the worker: a plugin
+	// the user does not trust only returns to the consent dialog.
+	trusted, loaded := plugintrust.NewNativeTrust(s.preferences).Known(source.PluginID)
+	return trusted || !loaded
 }
 
 // Normalize only the projected view identity, never the signed manifest bytes.
@@ -161,7 +172,7 @@ func (s *Service) ResolveNative(ctx context.Context, source NativeSource, mode N
 }
 
 func (s *Service) resolveNative(ctx context.Context, source NativeSource, mode NativeConsent, catalog nativeCatalog) (NativeAdmission, error) {
-	if s == nil || s.Manager == nil || s.kernel == nil || mode > NativeSession {
+	if s == nil || s.Manager == nil || s.kernel == nil || mode > NativeAlways {
 		return NativeAdmission{}, ErrAssembly
 	}
 	key := s.preparationKey(source.PluginID)
@@ -174,7 +185,12 @@ func (s *Service) resolveNative(ctx context.Context, source NativeSource, mode N
 	if busy {
 		return NativeAdmission{}, ErrBackendSuperseded
 	}
-	if !pinned && mode == NativeCheck && !cached {
+	trust := plugintrust.NewNativeTrust(s.preferences)
+	always, err := trust.Trusted(source.PluginID)
+	if err != nil {
+		return NativeAdmission{}, err
+	}
+	if !pinned && mode == NativeCheck && !cached && !always {
 		return NativeAdmission{}, ErrNativeConsent
 	}
 	grant, receipt, err := catalog.inspect(ctx, source, pinned)
@@ -186,8 +202,8 @@ func (s *Service) resolveNative(ctx context.Context, source NativeSource, mode N
 	if err == nil {
 		grant.approval, err = s.checkNativeReceipt(ctx, source, receipt, approval)
 	}
-	persistent := false
-	if err == nil && pinned {
+	persistent := always
+	if err == nil && pinned && !persistent {
 		persistent, err = s.hasProof(approval)
 	}
 	lifecycleCoordinator.mu.Lock()
@@ -206,7 +222,10 @@ func (s *Service) resolveNative(ctx context.Context, source NativeSource, mode N
 		delete(lifecycleCoordinator.native, key)
 		return NativeAdmission{}, ErrNativeConsent
 	}
-	if !persistent && mode == NativeSession {
+	if mode == NativeAlways {
+		result.Persist = func() error { return trust.Trust(source.PluginID) }
+	}
+	if !persistent && mode >= NativeSession {
 		result.Remember = func() {
 			lifecycleCoordinator.mu.Lock()
 			defer lifecycleCoordinator.mu.Unlock()

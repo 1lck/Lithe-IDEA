@@ -96,6 +96,10 @@ func (v *Native) consentDialog(p Palette) bool {
 				cancelled = true
 			}
 			ui.Spacer()
+			if ui.Button(i18n.Shared(language, "desktop.nativeView.always")).Outline().
+				Tooltip(i18n.Shared(language, "desktop.nativeView.alwaysNote")).Clicked() {
+				v.authorize(pluginservice.NativeAlways)
+			}
 			if ui.Button(i18n.Shared(language, "desktop.nativeView.session")).Outline().Clicked() {
 				v.authorize(pluginservice.NativeSession)
 			}
