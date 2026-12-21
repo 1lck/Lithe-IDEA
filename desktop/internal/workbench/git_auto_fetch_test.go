@@ -72,7 +72,8 @@ func TestAutoFetchFetchesEveryRepositoryQuietlyAndArmsTheNext(t *testing.T) {
 		}
 	}
 	if p.log.sync.busy || h.app.notice != "" || p.autoFetch.failures != 0 || p.autoFetch.paused {
-		t.Fatalf("busy = %v, notice = %q, state = %+v", p.log.sync.busy, h.app.notice, p.autoFetch)
+		t.Fatalf("busy = %v, notice = %q, failures = %d, paused = %v, pausedRepoKey = %q",
+			p.log.sync.busy, h.app.notice, p.autoFetch.failures, p.autoFetch.paused, p.autoFetch.pausedRepoKey)
 	}
 	choices := h.app.autoFetchChoices
 	if choices.DefaultIntervalSeconds == 0 || len(choices.Choices) == 0 {
@@ -106,8 +107,9 @@ func TestAutoFetchWaitsForTheWindowToBeActive(t *testing.T) {
 	h.awaitWithin(syncTimeout, "the background fetch", func() bool {
 		return !p.autoFetch.ended.IsZero() && p.autoFetch.cancel == nil
 	})
-	if p.autoFetch.deferred || !fetched(t, alpha) {
-		t.Fatalf("activating the window did not run the kept fetch: %+v", p.autoFetch)
+	if got := fetched(t, alpha); p.autoFetch.deferred || !got {
+		t.Fatalf("activating the window did not run the kept fetch: deferred=%v ended=%v cancel=%v fetched=%v",
+			p.autoFetch.deferred, p.autoFetch.ended, p.autoFetch.cancel != nil, got)
 	}
 }
 
@@ -144,7 +146,8 @@ func TestAutoFetchPausesOnAuthenticationFailureUntilAUserSyncWorks(t *testing.T)
 		t.Fatalf("fetches = %d, want 1", n)
 	}
 	if p.autoFetch.timer != nil || p.autoFetch.failures != 1 {
-		t.Fatalf("the paused fetch is still armed: %+v", p.autoFetch)
+		t.Fatalf("the paused fetch is still armed: timer=%v failures=%d paused=%v pausedRepoKey=%q",
+			p.autoFetch.timer != nil, p.autoFetch.failures, p.autoFetch.paused, p.autoFetch.pausedRepoKey)
 	}
 
 	// A failed sync of the user's leaves it paused; one that worked arms it again.
@@ -155,7 +158,8 @@ func TestAutoFetchPausesOnAuthenticationFailureUntilAUserSyncWorks(t *testing.T)
 	h.app.autoFetchSyncEnded(p, nil)
 	h.settleUntil("the next background fetch armed", func() bool { return p.autoFetch.timer != nil })
 	if p.autoFetch.paused || p.autoFetch.failures != 0 || kernel.fetches.Load() != 1 {
-		t.Fatalf("state = %+v, fetches = %d", p.autoFetch, kernel.fetches.Load())
+		t.Fatalf("paused=%v pausedRepoKey=%q failures=%d timer=%v fetches=%d",
+			p.autoFetch.paused, p.autoFetch.pausedRepoKey, p.autoFetch.failures, p.autoFetch.timer != nil, kernel.fetches.Load())
 	}
 }
 
@@ -465,7 +469,8 @@ func TestAutoFetchDisablingInFlightRepositoryAbortsOnlyThatRepo(t *testing.T) {
 		return k.wasCancelled(alphaRoot) && k.fetchedRootCount(betaRoot) == 1 && p.autoFetch.cancel == nil && !p.autoFetch.ended.IsZero()
 	})
 	if p.autoFetch.paused || p.autoFetch.failures != 0 {
-		t.Fatalf("unexpected failure/pause state after disabling in-flight repo: %+v", p.autoFetch)
+		t.Fatalf("unexpected failure/pause state after disabling in-flight repo: paused=%v pausedRepoKey=%q failures=%d",
+			p.autoFetch.paused, p.autoFetch.pausedRepoKey, p.autoFetch.failures)
 	}
 }
 
