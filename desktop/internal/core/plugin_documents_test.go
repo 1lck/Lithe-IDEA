@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
@@ -91,6 +92,60 @@ func TestPluginDocumentURIUsesCoreFixture(t *testing.T) {
 				t.Fatalf("uri = %q, want %q", got, *c.URI)
 			}
 		})
+	}
+}
+
+func TestPluginDocumentPathsUsesCoreFixture(t *testing.T) {
+	data, err := os.ReadFile(contractfixture.CoreFixture("lsp/document-path-v1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Cases []struct {
+			Name    string `json:"name"`
+			Request struct {
+				URIs     []string `json:"uris"`
+				Platform string   `json:"platform"`
+			} `json:"request"`
+			Response struct {
+				Paths []*string `json:"paths"`
+			} `json:"response"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	if len(fixture.Cases) == 0 {
+		t.Fatal("document path fixture has no cases")
+	}
+	client := NewClient()
+	for _, c := range fixture.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			got, err := client.PluginDocumentPaths(testContext(t), c.Request.URIs, c.Request.Platform)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, c.Response.Paths) {
+				t.Fatalf("paths = %v, want %v", got, c.Response.Paths)
+			}
+		})
+	}
+}
+
+func TestPluginDocumentPathsAnswersLongerListsInBatches(t *testing.T) {
+	uris := make([]string, 0, documentPathBatch+1)
+	for i := 0; i <= documentPathBatch; i++ {
+		uris = append(uris, "file:///work/"+strconv.Itoa(i)+".xml")
+	}
+	got, err := NewClient().PluginDocumentPaths(testContext(t), uris, "posix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(uris) {
+		t.Fatalf("paths = %d, want %d", len(got), len(uris))
+	}
+	if got[0] == nil || *got[0] != "/work/0.xml" || got[len(got)-1] == nil || *got[len(got)-1] != "/work/"+strconv.Itoa(documentPathBatch)+".xml" {
+		t.Fatalf("paths = %v", got)
 	}
 }
 

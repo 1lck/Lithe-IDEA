@@ -357,6 +357,7 @@ type Kernel interface {
 	RankNames(context.Context, string, []core.RankCandidate) ([]int, error)
 	ParseNavigationInput(context.Context, string) (*core.NavigationTarget, error)
 	PluginDocumentURI(ctx context.Context, path, platform string) (string, error)
+	PluginDocumentPaths(ctx context.Context, uris []string, platform string) ([]*string, error)
 	ResolvePluginDocumentIdentity(ctx context.Context, root, input, platform string) (*core.PluginDocumentIdentity, error)
 	ApplyPluginTextEdits(ctx context.Context, text string, edits []core.PluginTextEdit) (string, error)
 	BuiltinCompletions(ctx context.Context, request core.LspBuiltinCompletionRequest) ([]core.PluginSemanticCompletionItem, error)

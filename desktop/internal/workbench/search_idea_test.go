@@ -26,16 +26,19 @@ func TestEverywhereTypesAndSymbolsUseSeparateTabs(t *testing.T) {
 	root := t.TempDir()
 	p := &project{root: root}
 	var symbols []core.WorkspaceSymbol
+	var paths []string
 	var order []int
 	for i, kind := range []int{5, 10, 11, 23, 6, 12, 13} {
-		uri, err := core.NewClient().PluginDocumentURI(context.Background(), filepath.Join(root, "source"+string(rune('a'+i))+".go"), "auto")
+		path := filepath.Join(root, "source"+string(rune('a'+i))+".go")
+		uri, err := core.NewClient().PluginDocumentURI(context.Background(), path, "auto")
 		if err != nil {
 			t.Fatal(err)
 		}
 		symbols = append(symbols, core.WorkspaceSymbol{Name: "Search", Kind: kind, URI: uri})
+		paths = append(paths, path)
 		order = append(order, i)
 	}
-	ranked := everywhereRankedMatches(p, symbols, order)
+	ranked := everywhereRankedMatches(p, symbols, paths, order)
 	for scope, want := range map[int]int{1: 4, 3: 3} {
 		p.everywhere = everywhereSearch{query: "Search", options: (&everywhereView{}).options(scope)}
 		p.everywhereSymbols = everywhereSymbolState{generation: 1, query: "Search", ranked: ranked}

@@ -3,8 +3,6 @@ package workbench
 import (
 	"context"
 	"errors"
-	"net/url"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -47,9 +45,12 @@ type everywhereSymbolState struct {
 	cancel            context.CancelFunc
 	pending           []*semanticPending
 	items             []core.WorkspaceSymbol
-	itemKeys          map[string]bool
-	servers           []string
-	ranked            []everywhereRankedSymbol
+	// itemPaths is the native path Core resolved for each item's URI, in the same order; the
+	// ranking and the list show each one's project-relative form.
+	itemPaths []string
+	itemKeys  map[string]bool
+	servers   []string
+	ranked    []everywhereRankedSymbol
 	// lspKinds maps the key of each match this state added to the Search Everywhere list to
 	// the symbol's LSP SymbolKind: the keys let the matches be taken out again before the list
 	// is rebuilt, and the kind picks the row's icon.
@@ -82,7 +83,7 @@ func (a *App) startEverywhereSymbols(p *project, query string, scope int) {
 	a.cancelEverywhereSymbols(p)
 	st.generation++
 	st.query = query
-	st.items, st.itemKeys, st.ranked, st.servers = nil, nil, nil, nil
+	st.items, st.itemPaths, st.itemKeys, st.ranked, st.servers = nil, nil, nil, nil, nil
 	st.lspKinds = nil
 	// Language servers do not run for a remote workspace yet; its symbols are the ones Core
 	// finds in the host's files.
@@ -293,15 +294,42 @@ func (a *App) applyWorkspaceSymbols(pending *semanticPending, event core.Backend
 		a.backgroundFailed("workspace_symbols", err)
 		return
 	}
+	if len(symbols) == 0 {
+		return
+	}
+	uris := make([]string, 0, len(symbols))
+	for _, symbol := range symbols {
+		uris = append(uris, symbol.URI)
+	}
+	generation := st.generation
+	a.background(p, searchTimeout, func(ctx context.Context) func(*App) {
+		paths, err := a.documentPaths(ctx, uris)
+		return func(a *App) {
+			if st.generation != generation {
+				return
+			}
+			if err != nil {
+				a.backgroundFailed("workspace_symbols", err)
+				return
+			}
+			a.addWorkspaceSymbols(p, symbols, paths)
+		}
+	})
+}
+
+// addWorkspaceSymbols keeps the answered symbols that lie in the project, each with the native
+// path Core resolved for its URI, and ranks them all in the background.
+func (a *App) addWorkspaceSymbols(p *project, symbols []core.WorkspaceSymbol, paths []string) {
+	st := &p.everywhereSymbols
 	if st.itemKeys == nil {
 		st.itemKeys = map[string]bool{}
 	}
 	added := false
-	for _, symbol := range symbols {
+	for index, symbol := range symbols {
 		if len(st.items) >= everywhereSymbolLimit {
 			break
 		}
-		path, ok := everywhereSymbolPath(p, symbol.URI)
+		path, ok := everywhereSymbolPath(p, paths[index])
 		if !ok || symbol.Name == "" {
 			continue
 		}
@@ -315,17 +343,19 @@ func (a *App) applyWorkspaceSymbols(pending *semanticPending, event core.Backend
 		}
 		st.itemKeys[key] = true
 		st.items = append(st.items, symbol)
+		st.itemPaths = append(st.itemPaths, paths[index])
 		added = true
 	}
 	if !added {
 		return
 	}
 	candidates := make([]core.RankCandidate, 0, len(st.items))
-	for _, item := range st.items {
-		path, _ := everywhereSymbolPath(p, item.URI)
+	for index, item := range st.items {
+		path, _ := everywhereSymbolPath(p, st.itemPaths[index])
 		candidates = append(candidates, core.RankCandidate{Name: item.Name, Path: path, Container: item.ContainerName})
 	}
 	items := append([]core.WorkspaceSymbol(nil), st.items...)
+	itemPaths := append([]string(nil), st.itemPaths...)
 	st.rankRevision++
 	rankRevision := st.rankRevision
 	query, generation, kernel := st.query, st.generation, a.kernel
@@ -349,7 +379,7 @@ func (a *App) applyWorkspaceSymbols(pending *semanticPending, event core.Backend
 				a.backgroundFailed("workspace_symbols_rank", err)
 				return
 			}
-			st.ranked = everywhereRankedMatches(p, items, order)
+			st.ranked = everywhereRankedMatches(p, items, itemPaths, order)
 			a.everywhereSymbolsMerge(p)
 		}
 	})
@@ -365,32 +395,26 @@ func removePendingEntry(list []*semanticPending, pending *semanticPending) []*se
 	return list
 }
 
-// everywhereSymbolPath is the project-relative slash path of a symbol's file URI, or false when the
-// file is not in the project.
-func everywhereSymbolPath(p *project, uri string) (string, bool) {
-	target, err := url.Parse(uri)
-	if err != nil || strings.ToLower(target.Scheme) != "file" {
+// everywhereSymbolPath is the project-relative slash path of a symbol's file, or false when the
+// file is not in the project. Core resolved the URI; an empty path names no local file.
+func everywhereSymbolPath(p *project, path string) (string, bool) {
+	if path == "" {
 		return "", false
 	}
-	abs := fileURIPath(target)
-	relative, ok := projectRelative(p.root, abs)
-	if !ok {
-		return "", false
-	}
-	return filepath.ToSlash(relative), true
+	return projectRelative(p.root, path)
 }
 
 // everywhereRankedMatches turns the symbols in Core's ranking order into search matches, each
 // keeping its symbol's SymbolKind. A symbol without a range opens its file without moving the
 // caret, so its line is left empty.
-func everywhereRankedMatches(p *project, items []core.WorkspaceSymbol, order []int) []everywhereRankedSymbol {
+func everywhereRankedMatches(p *project, items []core.WorkspaceSymbol, paths []string, order []int) []everywhereRankedSymbol {
 	matches := make([]everywhereRankedSymbol, 0, len(order))
 	for _, index := range order {
-		if index < 0 || index >= len(items) {
+		if index < 0 || index >= len(items) || index >= len(paths) {
 			continue
 		}
 		item := items[index]
-		path, ok := everywhereSymbolPath(p, item.URI)
+		path, ok := everywhereSymbolPath(p, paths[index])
 		if !ok {
 			continue
 		}
