@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -20,10 +21,12 @@ import (
 
 type restartBoundaryKernel struct {
 	*testKernel
-	started   chan context.Context
-	release   chan struct{}
-	destroyed chan struct{}
-	planned   chan struct{}
+	started          chan context.Context
+	release          chan struct{}
+	destroyed        chan struct{}
+	planned          chan struct{}
+	mu               sync.Mutex
+	plannedLanguages []string
 }
 
 func (k *restartBoundaryKernel) StopPluginBackend(ctx context.Context, _ string) error {
@@ -39,12 +42,15 @@ func (k *restartBoundaryKernel) DestroyPluginBackend(context.Context, string) er
 	close(k.destroyed)
 	return nil
 }
-func (k *restartBoundaryKernel) PlanPluginLanguageServer(context.Context, json.RawMessage, string, core.PluginBackendDirectories) (core.PluginBackendPlan, error) {
+func (k *restartBoundaryKernel) PlanPluginLanguageServer(_ context.Context, _ json.RawMessage, languageID string, _ core.PluginBackendDirectories) (core.PluginBackendPlan, error) {
 	select {
 	case <-k.destroyed:
 	default:
 		return core.PluginBackendPlan{}, errors.New("replacement planned before old native owner was destroyed")
 	}
+	k.mu.Lock()
+	k.plannedLanguages = append(k.plannedLanguages, languageID)
+	k.mu.Unlock()
 	k.planned <- struct{}{}
 	return core.PluginBackendPlan{}, errors.New("test stopped at replacement planning; no process was started")
 }
@@ -133,6 +139,146 @@ func TestPluginSettingsRestartWaitsForTeardownAndHonorsRevocation(t *testing.T) 
 				if mode == "close-workspace" && h.app.pluginServerSuppressed[session.PluginID] {
 					t.Fatal("workspace closure retained a restart-only suppression")
 				}
+			}
+		})
+	}
+}
+
+func TestPluginSettingsRestartRestartsAllMappedLanguages(t *testing.T) {
+	const pluginID = "dev.lithe.test.multilang"
+	cases := []struct {
+		name      string
+		mapped    map[string]string
+		sessionID string
+		want      []string
+	}{
+		{
+			name: "union-of-mapped-and-session-language",
+			mapped: map[string]string{
+				"gamma": pluginID,
+				"beta":  pluginID,
+				"other": "dev.lithe.test.other",
+			},
+			sessionID: "alpha",
+			want:      []string{"alpha", "beta", "gamma"},
+		},
+		{
+			name: "deduplicates-session-language",
+			mapped: map[string]string{
+				"beta":  pluginID,
+				"alpha": pluginID,
+				"other": "dev.lithe.test.other",
+			},
+			sessionID: "alpha",
+			want:      []string{"alpha", "beta"},
+		},
+	}
+
+	languages := make([]map[string]any, 0, 3)
+	servers := make([]map[string]any, 0, 3)
+	activations := make([]string, 0, 3)
+	for _, lang := range []string{"alpha", "beta", "gamma"} {
+		languages = append(languages, map[string]any{
+			"id":             lang,
+			"displayName":    lang,
+			"fileExtensions": []string{lang},
+		})
+		servers = append(servers, map[string]any{
+			"languageID": lang,
+			"launch":     map[string]any{"kind": "systemCommand", "commands": []string{"synthetic-multilang-ls"}},
+			"arguments":  []string{"--stdio"},
+		})
+		activations = append(activations, "onLanguage:"+lang)
+	}
+	manifest, err := json.Marshal(map[string]any{
+		"schemaVersion":    0,
+		"id":               pluginID,
+		"displayName":      "Synthetic Multi-Language LSP",
+		"version":          "1.0.0",
+		"pluginAPIVersion": 0,
+		"requires":         map[string]any{"languageServers": 0, "languages": 0},
+		"vendor":           map[string]any{"id": "dev.lithe.test", "displayName": "Test", "signatureRequirement": "publisherPackage"},
+		"permissions":      []string{"languageServer.launch"},
+		"activationEvents": activations,
+		"languages":        languages,
+		"languageServers":  servers,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			kernel := &restartBoundaryKernel{
+				testKernel: &testKernel{Client: core.NewClient()},
+				started:    make(chan context.Context, 1),
+				release:    make(chan struct{}),
+				destroyed:  make(chan struct{}),
+				planned:    make(chan struct{}, 8),
+			}
+			h := newHarness(t, kernel)
+			h.open(t.TempDir())
+			p := h.app.project
+			preferences, plugins := t.TempDir(), t.TempDir()
+			directory := filepath.Join(plugins, pluginID, "1.0.0")
+			if err := os.MkdirAll(directory, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(directory, pluginpkg.ManifestFile), manifest, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			service, err := pluginservice.Open(kernel, store.At(preferences), plugins)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := service.Manager.SetEnabled(pluginID, true); err != nil {
+				t.Fatal(err)
+			}
+			h.app.plugins = service
+			p.pluginContext = service.Contexts.Open(p.root).ContextRef
+
+			session := &pluginservice.LanguageSession{
+				PluginID:   pluginID,
+				Version:    "1.0.0",
+				LanguageID: tc.sessionID,
+				Session:    pluginbackend.Session{ID: "old-session"},
+			}
+			server := &pluginServer{session: session, project: p, cancel: func() {}, done: kernel.destroyed}
+			h.app.pluginServers = map[string]*pluginServer{pluginID: server}
+			h.app.pluginServerStarting = make(map[string]bool)
+			h.app.pluginServerLanguages = make(map[string]string, len(tc.mapped))
+			for lang, owner := range tc.mapped {
+				h.app.pluginServerLanguages[lang] = owner
+			}
+
+			var once sync.Once
+			release := func() { once.Do(func() { close(kernel.release) }) }
+			t.Cleanup(release)
+
+			h.app.restartSettingsPlugin(pluginID, "1.0.0", "project", p.root)
+			timer := time.NewTimer(5 * time.Second)
+			defer timer.Stop()
+			select {
+			case <-kernel.started:
+			case <-timer.C:
+				t.Fatal("native teardown did not start")
+			}
+			release()
+			h.settle()
+			h.settle()
+
+			kernel.mu.Lock()
+			got := slices.Clone(kernel.plannedLanguages)
+			kernel.mu.Unlock()
+			slices.Sort(got)
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("restarted languages = %v, want %v", got, tc.want)
+			}
+			h.app.pluginServerMu.Lock()
+			otherOwner := h.app.pluginServerLanguages["other"]
+			h.app.pluginServerMu.Unlock()
+			if otherOwner != "dev.lithe.test.other" {
+				t.Fatalf("unrelated language mapping disturbed: other=%q", otherOwner)
 			}
 		})
 	}
