@@ -1,5 +1,26 @@
 # 编辑器可卸载模块
 
+## 新增同仓模块的标准模板（必遵）
+
+凡是放在 `module/<name>/` 下、需要随 `make run` 注入、随桌面包分发或由 [native-modules.yml](../.github/workflows/native-modules.yml) 构建的同仓模块，都**必须**按以下统一跨平台模板组织（以 [github](github/) 和 [dependencies](dependencies/) 为标准示例）：
+
+1. **全平台登记清单（[official-plugins.json](official-plugins.json)）**
+   - `make run`（[run-with-plugins.sh](../scripts/desktop/run-with-plugins.sh)）、桌面打包（[package-desktop.sh](../scripts/desktop/package-desktop.sh)）和 6 平台 CI（[native-modules.yml](../.github/workflows/native-modules.yml)）都**不会**自动扫描 `module/` 目录，只读取 `module/official-plugins.json`。
+   - 新模块必须登记全部 6 个目标平台：`darwin-arm64`、`darwin-amd64`、`linux-amd64`、`linux-arm64`、`windows-amd64`、`windows-arm64`，并设置 `"defaultBundled": true` 与 `"localArchive": "<name>/dist/package"`。
+
+2. **清单模板 `plugin.json.in` 不得写死平台后缀**
+   - 原生动态库与后端可执行文件路径必须使用 `@LIBRARY@`、`@BACKEND@` 与 `@SHA256@` 占位符，由打包脚本按目标平台替换：
+     - macOS：`lib/<name>.dylib`、`bin/<backend>`
+     - Linux：`lib/<name>.so`、`bin/<backend>`
+     - Windows：`lib/<name>.dll`、`bin/<backend>.exe`
+
+3. **统一构建与 CI 脚本布局**
+   - `Makefile`：薄封装，统一转发到 `bash scripts/build/plugin.sh $@`，至少支持 `package`、`frontend`、`test`、`check`。
+   - `scripts/build/plugin.sh`：按本机 `go env GOHOSTOS / GOHOSTARCH` 构建原生动态库（macOS 经 `xcrun clang -dynamiclib` 临时签名，Linux / Windows 经 `zig build-lib -dynamic` 输出）与后端二进制，渲染 `plugin.json`，运行跨平台原生导出探针测试（加载验证 `lithe_native_bind_v2` 握手），最终产出 `dist/package/` 和 `dist/<id>-<version>-<platform>-<arch>.zip`。
+   - `scripts/build/package.py`：渲染清单与打 ZIP；打包时必须显式写入 Unix 文件权限位（`create_system = 3`，库与后端 `0100755`，清单 `0100644`），避免 Windows 构建出的 ZIP 在 Unix 解压后丢失可执行权限。
+   - `scripts/build/ci.sh`：供 `native-modules.yml` 在 6 个平台 runner 上直接调用的统一 CI 入口，执行格式检查、单元测试、原生探针与打包；如果模块依赖固定 commit 的 `Lithe-core-rust` SDK，脚本必须在无本地 checkout 时能自动获取该 commit。
+   - `.gitignore`：至少忽略 `dist/`、`.zig-cache/`、`.artifacts/`，避免构建产物污染工作区。
+
 ## 使用 GitHub 工具窗口
 
 模块按 macOS、Linux、Windows 的 amd64 和 arm64 分别构建；各平台的运行验证与宿主支持范围见模块说明。安装包含 GitHub 模块的桌面包后，确认 `gh` 已登录 github.com，在右侧工具窗口或命令面板打开 GitHub。输入 `owner/name`，或留空让模块识别当前仓库。可在插件管理页卸载模块。
