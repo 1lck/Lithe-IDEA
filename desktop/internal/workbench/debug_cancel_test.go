@@ -656,3 +656,65 @@ func TestDebugCancelOperationLogExemptExcludesDeadlineExceeded(t *testing.T) {
 		return hasBackgroundOpLog(logger, "debug_cancel_operation")
 	})
 }
+
+func TestDebugCancelOperationLaunchTimeoutFailsSessionAndIgnoresLateReply(t *testing.T) {
+	adapter := newCancelTestAdapter(t, "launch")
+	watch := newFakeOpWatch()
+	h := debugPluginHarness(t, "dev.lithe.test.debug-hosted", debugHostedManifest, false)
+	root, _ := fixtureWorkspace(t)
+	h.app.debugHostedPort = func(context.Context, *project, debugAdapter) (int, error) { return adapter.port(), nil }
+	h.app.debugOperationWatch = watch.watch
+	logger := &treeRecordingLog{}
+	h.app.logSink = logger
+	t.Cleanup(func() { h.app.logSink = nil })
+
+	p := openHostedPanel(t, h, root)
+	t.Cleanup(func() {
+		releaseLaunchedDebug(h, p)
+	})
+	h.clickNamed(h.app.text.Debug.Start)
+	launchReq := adapter.awaitHeld(t, h, "launch")
+	_, launchTimer := watch.awaitOp(t, h, "launch")
+	launchTimer.trigger()
+
+	adapter.awaitCancel(t, h, launchReq.seq)
+	awaitStateWithin(t, h, 10*time.Second, "launch timeout transitions session to failed", func() bool {
+		return p.debug.state == "failed" && p.debug.failure != "" && p.debug.status == h.app.text.Debug.Failed
+	})
+	if hasBackgroundOpLog(logger, "debug_operation_timeout") {
+		t.Fatal("unexpected duplicate host backgroundFailed(debug_operation_timeout); Core already logs debug.operation.failed")
+	}
+	failedMessage := p.debug.failure
+	adapter.releaseHeld(t, launchReq, map[string]any{})
+	h.settle()
+	if p.debug.state != "failed" || p.debug.failure != failedMessage {
+		t.Fatalf("late launch reply corrupted failed session: state=%q failure=%q (want %q)", p.debug.state, p.debug.failure, failedMessage)
+	}
+}
+
+func TestDebugCancelOperationClearedFrameOpTimeoutDoesNotOverwriteSessionState(t *testing.T) {
+	adapter := newCancelTestAdapter(t, "exceptionInfo")
+	watch := newFakeOpWatch()
+	var kernel *failingCancelDebugKernel
+	h, p, logger := startCancelHostedSessionWithKernel(t, adapter, watch, func(base Kernel) Kernel {
+		kernel = &failingCancelDebugKernel{Kernel: base}
+		return kernel
+	})
+	cancelErr := errors.New("synthetic cleared-frame cancel failure")
+	kernel.err.Store(&cancelErr)
+
+	h.app.post(func(a *App) { a.requestExceptionInfo(p) })
+	adapter.awaitHeld(t, h, "exceptionInfo")
+	_, excTimer := watch.awaitOp(t, h, "exceptionInfo")
+	h.app.post(func(a *App) { p.debug.vars.reset() })
+	h.settle()
+	excTimer.trigger()
+
+	awaitStateWithin(t, h, 10*time.Second, "cleared frame-op cancel error logs backgroundFailed", func() bool {
+		return hasBackgroundOpLog(logger, "debug_cancel_operation")
+	})
+	h.settle()
+	if p.debug.state != "paused" || p.debug.failure != "" || p.debug.status == h.app.text.Debug.Failed {
+		t.Fatalf("cleared frame-op cancel error corrupted session state: state=%q failure=%q status=%q", p.debug.state, p.debug.failure, p.debug.status)
+	}
+}
