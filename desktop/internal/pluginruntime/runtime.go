@@ -355,19 +355,21 @@ func (m *Manager) removeAbandoned(ctx context.Context, base string, report func(
 	if err != nil {
 		return err
 	}
+	remaining := m.removeBudget()
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if strings.HasPrefix(entry.Name(), ".staging-") || strings.HasPrefix(entry.Name(), ".archive.") || strings.HasPrefix(entry.Name(), ".archive-") {
-			attempts, recoveredErr, removeErr := m.removeStaging(ctx, filepath.Join(base, entry.Name()))
+			attempts, recoveredErr, spent, removeErr := m.removeStagingWithBudget(ctx, filepath.Join(base, entry.Name()), remaining)
+			remaining = max(0, remaining-spent)
 			if removeErr == nil && attempts > 1 && recoveredErr != nil {
-				report("checking", fmt.Errorf("removed abandoned runtime staging %s after %d attempts: %w", entry.Name(), attempts, recoveredErr))
+				report("checking", fmt.Errorf("removed abandoned runtime entry %s after %d attempts: %w", entry.Name(), attempts, recoveredErr))
 				continue
 			}
 			if removeErr != nil {
-				if ctx.Err() == nil && strings.HasPrefix(entry.Name(), ".staging-") && m.isTransientRemoveErr(removeErr) {
-					report("checking", fmt.Errorf("deferred cleanup of locked abandoned staging %s: %w", entry.Name(), removeErr))
+				if ctx.Err() == nil && m.isTransientRemoveErr(removeErr) {
+					report("checking", fmt.Errorf("deferred cleanup of locked abandoned runtime entry %s: %w", entry.Name(), removeErr))
 					continue
 				}
 				return removeErr

@@ -462,6 +462,14 @@ func (s *commandInstallSession) download(ctx context.Context, prepared preparedC
 	run, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	manager := pluginruntime.Manager{Root: prepared.installDirectory, Downloader: s.app.plugins.RuntimeDownloader}
+	report := func(value pluginruntime.Progress) {
+		if value.Cause != nil {
+			s.app.recordPluginRuntimeIssue(ctx, value.Cause)
+		}
+		if progress != nil {
+			progress(value)
+		}
+	}
 	installation, err := manager.Prepare(run, pluginruntime.Artifact{
 		ID:          strings.Join(plan.Commands, ", "),
 		Version:     download.Version,
@@ -485,7 +493,7 @@ func (s *commandInstallSession) download(ctx context.Context, prepared preparedC
 			return &pluginhost.CommandInstallError{Code: pluginhost.CommandInstallCommandsMissingCode, Commands: absent, Directory: archiveLocation(download)}
 		}
 		return nil
-	}, progress)
+	}, report)
 	if err != nil {
 		stage, err := downloadFailure(ctx, run, timeout, err)
 		return "", stage, err

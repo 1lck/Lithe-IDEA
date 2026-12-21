@@ -68,13 +68,18 @@ func TestWindowsPrepareRecoversWhenScannerHoldsExtractedFile(t *testing.T) {
 		wait: func(ctx context.Context, _ time.Duration) error { return ctx.Err() },
 	}
 	ctx := testContext(t)
+	var causes []error
 	installed, err := manager.Prepare(ctx, artifact, func(ctx context.Context, staged Installation) error {
 		if err := validateBody("working")(ctx, staged); err != nil {
 			return err
 		}
 		release = openWithoutShareDelete(t, filepath.Join(staged.Directory, "lib", "src.zip"))
 		return nil
-	}, nil)
+	}, func(p Progress) {
+		if p.Cause != nil {
+			causes = append(causes, p.Cause)
+		}
+	})
 	if err != nil {
 		t.Fatalf("Prepare failed: %v", err)
 	}
@@ -83,6 +88,9 @@ func TestWindowsPrepareRecoversWhenScannerHoldsExtractedFile(t *testing.T) {
 	}
 	if renameCalls.Load() != 2 {
 		t.Fatalf("renameCalls = %d, want 2", renameCalls.Load())
+	}
+	if len(causes) != 1 || !errors.Is(causes[0], windows.ERROR_ACCESS_DENIED) {
+		t.Fatalf("causes = %v, want single ERROR_ACCESS_DENIED recovery cause", causes)
 	}
 	if found, ok, err := manager.Find(ctx, artifact); err != nil || !ok || found.Directory != installed.Directory {
 		t.Fatalf("Find = %+v, %v, %v", found, ok, err)
@@ -113,13 +121,18 @@ func TestWindowsInstallToRecoversWhenScannerHoldsExtractedFile(t *testing.T) {
 		wait: func(ctx context.Context, _ time.Duration) error { return ctx.Err() },
 	}
 	target := filepath.Join(t.TempDir(), "installed-worker")
+	var causes []error
 	installed, err := manager.InstallTo(testContext(t), artifact, target, func(ctx context.Context, staged Installation) error {
 		if err := validateBody("working")(ctx, staged); err != nil {
 			return err
 		}
 		release = openWithoutShareDelete(t, filepath.Join(staged.Directory, "lib", "src.zip"))
 		return nil
-	}, nil)
+	}, func(p Progress) {
+		if p.Cause != nil {
+			causes = append(causes, p.Cause)
+		}
+	})
 	if err != nil {
 		t.Fatalf("InstallTo failed: %v", err)
 	}
@@ -131,6 +144,9 @@ func TestWindowsInstallToRecoversWhenScannerHoldsExtractedFile(t *testing.T) {
 	}
 	if renameCalls.Load() != 2 {
 		t.Fatalf("renameCalls = %d, want 2", renameCalls.Load())
+	}
+	if len(causes) != 1 || !errors.Is(causes[0], windows.ERROR_ACCESS_DENIED) {
+		t.Fatalf("causes = %v, want single ERROR_ACCESS_DENIED recovery cause", causes)
 	}
 }
 

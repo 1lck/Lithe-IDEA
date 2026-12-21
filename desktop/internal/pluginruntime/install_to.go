@@ -113,7 +113,7 @@ func (m *Manager) InstallTo(ctx context.Context, artifact Artifact, target strin
 	if err := emptyTarget(target); err != nil {
 		return result, err
 	}
-	if err := os.Remove(target); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := m.removeEmptyDir(ctx, target); err != nil {
 		return result, err
 	}
 	attempts, recoveredErr, renameErr := m.renameStaging(ctx, staging, target)

@@ -13,9 +13,9 @@ Windows 上解压受管运行时（如包含 `lib\src.zip` 的 JDK）后，杀�
 ## 决策
 
 - **平台判定分离**：只在 Windows（`fs_windows.go`）把 `ERROR_ACCESS_DENIED`、`ERROR_SHARING_VIOLATION`、`ERROR_LOCK_VIOLATION`（以及删除时的 `ERROR_DIR_NOT_EMPTY`）视为可重试的瞬时占用；其他平台（`fs_other.go`）保持零重试，非瞬时错误始终立即失败。
-- **有界、可取消重试**：`fs_retry.go` 对暂存目录重命名使用 30 秒预算（`renameRetryBudget`），对清理使用 5 秒预算（`removeRetryBudget`），在上下文已取消时缩短为 500 毫秒（`cancelledRemoveRetryBudget`），退避间隔从 25 毫秒翻倍至上限 250 毫秒。等待使用 `time.NewTimer` 并监听 `ctx.Done()`，避免取消被阻塞。
-- **单次终态诊断**：重试后成功只在恢复完成时通过 `Progress.Cause` 上报一次带尝试次数的原因，由宿主 `RuntimeIssue` 记为 `WARN` `app.storage.maintenance_failed`，不逐次刷日志。
-- **遗留暂存不阻塞新准备**：`removeAbandoned` 遇到仍被瞬时占用的旧 `.staging-*`（且当前未取消）时记录诊断并继续，新准备仍使用全新的 `.staging-<rand>`，且 `Find`/`Verify` 不读取 `.staging-*`。
+- **有界、可取消重试**：`fs_retry.go` 对暂存目录重命名使用 30 秒预算（`renameRetryBudget`），对清理和空目标移除使用 5 秒预算（`removeRetryBudget`），在上下文已取消时缩短为 500 毫秒（`cancelledRemoveRetryBudget`），退避间隔从 25 毫秒翻倍至上限 250 毫秒；预算同时计入退避等待与实际 `op()` 墙钟耗时。`removeCleanup` 在中途取消时停止重试并保留底层锁错误，不把 `context.Canceled` 混入非取消失败。
+- **单次终态诊断**：重试后成功或延迟清理只在终态通过 `Progress.Cause` 上报一次带尝试次数的原因；`pluginservice/runtimes.go` 和 `workbench/command_installers.go` 均将其转发给 `recordPluginRuntimeIssue`，记为 `WARN` `app.storage.maintenance_failed`，不逐次刷日志。
+- **共享遗留清理预算且不阻塞新准备**：`removeAbandoned` 在所有遗留临时条目（`.staging-*`、`.archive.*`、`.archive-`）间共享一份 `removeRetryBudget`；遇到仍被瞬时占用的旧条目（且当前未取消）时记录诊断并继续，新准备和 `atomicfile.WriteWithCheck` 仍使用全新的随机名称，`Find`/`Verify` 忽略这些临时条目。
 
 ### 正确做法
 
@@ -41,7 +41,7 @@ Windows 上解压受管运行时（如包含 `lib\src.zip` 的 JDK）后，杀�
 ## 后果
 
 - 收益：Windows 下杀毒软件短暂扫描刚解压的运行时不再导致首次安装或修复反复失败；正常无锁路径没有任何额外延迟或日志；取消操作可立即退出且清理仍保持有界。
-- 代价：若目标目录存在持续的权限拒绝（超过 30 秒预算），失败提示会比原先慢最多 30 秒；临时被锁定的旧 `.staging-*` 会留待下次准备时清理。
+- 代价：若目标目录存在持续的权限拒绝（超过 30 秒预算），重命名失败提示会比原先慢最多 30 秒；遗留目录清理在每次 `Prepare` 中最多共享消耗 5 秒预算，仍被锁定的条目会留待下次准备时清理。
 - 触发重新评估的条件：如果后续出现杀软扫描耗时稳定超过 30 秒或返回新的瞬时 Win32 错误码，再依据实测日志调整预算或错误集合。
 
 ## 验证
@@ -59,3 +59,5 @@ Windows 上解压受管运行时（如包含 `lib\src.zip` 的 JDK）后，杀�
 - `desktop/internal/pluginruntime/install_to.go`
 - `desktop/internal/pluginruntime/fs_retry_test.go`
 - `desktop/internal/pluginruntime/fs_windows_test.go`
+- `desktop/internal/workbench/command_installers.go`
+- `desktop/internal/workbench/command_downloads_test.go`
