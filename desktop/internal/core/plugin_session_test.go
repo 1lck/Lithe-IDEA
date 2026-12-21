@@ -184,6 +184,10 @@ func TestPluginBackendHelper(t *testing.T) {
 		if json.Unmarshal(body, &request) != nil {
 			os.Exit(6)
 		}
+		if os.Getenv("LITHE_TEST_PLUGIN_WATCHED_FILES") == "1" && request.Method == "workspace/didChangeWatchedFiles" {
+			send(map[string]any{"jsonrpc": "2.0", "method": "window/logMessage", "params": map[string]any{"type": 3, "message": "watched:" + string(request.Params)}})
+			continue
+		}
 		if os.Getenv("LITHE_TEST_PLUGIN_CONFIGURATION") == "1" {
 			if request.Method == "workspace/didChangeConfiguration" {
 				configurationQueries++

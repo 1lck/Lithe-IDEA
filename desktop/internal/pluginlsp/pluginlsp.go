@@ -35,6 +35,7 @@ type Kernel interface {
 	SyncPluginDocument(ctx context.Context, request core.PluginDocumentSyncRequest) (core.PluginDocumentSync, error)
 	SavePluginDocument(ctx context.Context, session, uri, text string) (sent bool, err error)
 	ClosePluginDocument(ctx context.Context, session, uri string) error
+	NotifyPluginWorkspaceFilesChanged(ctx context.Context, session string, changes []core.PluginWorkspaceFileChange) error
 }
 
 // Document is one document the editor wants a server to know.
@@ -170,6 +171,35 @@ func (t *Tracker) Close(ctx context.Context, uri string) error {
 	defer t.mu.Unlock()
 	delete(t.open, uri)
 	return nil
+}
+
+// WorkspaceFilesChanged forwards external file changes to the session while
+// dropping URI entries that correspond to currently open synchronized documents.
+func (t *Tracker) WorkspaceFilesChanged(ctx context.Context, changes []core.PluginWorkspaceFileChange) error {
+	if t == nil || t.kernel == nil {
+		return errors.New("pluginlsp: no kernel")
+	}
+	if t.session == "" {
+		return ErrNoSession
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	t.mu.Lock()
+	filtered := make([]core.PluginWorkspaceFileChange, 0, len(changes))
+	for _, change := range changes {
+		if change.URI != "" {
+			if _, open := t.open[change.URI]; open {
+				continue
+			}
+		}
+		filtered = append(filtered, change)
+	}
+	t.mu.Unlock()
+	if len(filtered) == 0 {
+		return nil
+	}
+	return t.kernel.NotifyPluginWorkspaceFilesChanged(ctx, t.session, filtered)
 }
 
 // Version reports the version the session holds for a document.

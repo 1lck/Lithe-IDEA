@@ -820,6 +820,7 @@ func (a *App) sharedBuildProvider(ctx context.Context, p *project, instance buil
 		a.clearPluginDiagnostics(instance.PluginID)
 		a.releasePluginDocuments(instance.PluginID)
 		a.openDocumentsForPlugin(p, server, languageID)
+		a.syncLSPWorkspaceWatch(p)
 	})
 	return a.attachSharedBuildClient(ctx, p, instance, key, server, detached)
 }

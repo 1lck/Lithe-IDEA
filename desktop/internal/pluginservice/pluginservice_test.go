@@ -129,6 +129,10 @@ func (k *fakeKernel) SavePluginDocument(context.Context, string, string, string)
 
 func (k *fakeKernel) ClosePluginDocument(context.Context, string, string) error { return nil }
 
+func (k *fakeKernel) NotifyPluginWorkspaceFilesChanged(context.Context, string, []core.PluginWorkspaceFileChange) error {
+	return nil
+}
+
 func (k *fakeKernel) RequestPluginSemantics(_ context.Context, request core.PluginSemanticRequest) (string, error) {
 	k.semanticRequests = append(k.semanticRequests, request)
 	return "operation-1", nil
