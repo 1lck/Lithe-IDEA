@@ -82,15 +82,23 @@ type gatedTerminalLinkKernel struct {
 	*testKernel
 	entered chan struct{}
 	release chan struct{}
+	done    chan struct{}
+	err     error
 	once    sync.Once
 }
 
 func (k *gatedTerminalLinkKernel) ParseTerminalLinkTargets(ctx context.Context, req core.TerminalLinkTargetRequest) ([]*core.TerminalLinkTarget, error) {
+	if k.done != nil {
+		defer close(k.done)
+	}
 	k.once.Do(func() { close(k.entered) })
 	select {
 	case <-k.release:
 	case <-ctx.Done():
 		return nil, ctx.Err()
+	}
+	if k.err != nil {
+		return nil, k.err
 	}
 	return k.testKernel.ParseTerminalLinkTargets(ctx, req)
 }
@@ -280,7 +288,14 @@ func TestTerminalLinkRejectsUnsafeAndInvalidTargets(t *testing.T) {
 		}
 		t.Cleanup(func() { openURL = prevOpen })
 
-		for _, target := range []string{"ssh://evil.example/host", "javascript://alert(1)", "ftp://example.test/a"} {
+		for _, target := range []string{
+			"ssh://evil.example/host",
+			"javascript://alert(1)",
+			"ftp://example.test/a",
+			"mailto:",
+			"mailto://host",
+			"http:///path",
+		} {
 			t.Run(target, func(t *testing.T) {
 				logger := &syncLevelLog{}
 				h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
@@ -410,6 +425,48 @@ func TestTerminalLinkRemoteWorkspace(t *testing.T) {
 		}
 	})
 
+	t.Run("NOT_A_DIRECTORY treated as missing target", func(t *testing.T) {
+		h, k, _, _ := remoteWorkspaceHarness(t)
+		logger := &syncLevelLog{}
+		h.app.logSink = logger
+		p := h.openRemoteTestProject(t)
+		term := openLocalTestTerminal(t, h, p.root)
+		wantMissing := i18n.Shared(h.app.language(), "desktop.terminal.linkMissing")
+
+		notDirErr := &core.Error{
+			Command: "remote.hostRequest",
+			Code:    core.CodeProcessFailed,
+			Message: "not a directory",
+			Details: `{"remoteCode":"NOT_A_DIRECTORY"}`,
+		}
+		k.mu.Lock()
+		k.fileErr = notDirErr
+		k.mu.Unlock()
+		h.app.openTerminalLink(p, term, "README.md/sub", false)
+		awaitStateWithin(t, h, 5*time.Second, "remote NOT_A_DIRECTORY notified as missing", func() bool {
+			return h.notified(wantMissing) && logger.hasEvent(core.LevelWarn, operationRejectedEvent, "terminal_link_open", "target_missing")
+		})
+		if logger.count(operationFailedEvent) != 0 {
+			t.Fatalf("unexpected operationFailed for NOT_A_DIRECTORY: %+v", logger.snapshot())
+		}
+
+		// Bare non-explicit token (no separator or line suffix) is silently ignored.
+		nonExplicitLogger := &syncLevelLog{}
+		h.app.logSink = nonExplicitLogger
+		h.app.notifications.list = nil
+		k.mu.Lock()
+		k.fileErr = notDirErr
+		k.mu.Unlock()
+		h.app.openTerminalLink(p, term, "README.md", false)
+		awaitStateWithin(t, h, 5*time.Second, "non-explicit action logged", func() bool {
+			return nonExplicitLogger.count("app.action.performed") == 1
+		})
+		h.settle()
+		if len(h.app.notifications.list) != 0 || nonExplicitLogger.count(operationRejectedEvent) != 0 || nonExplicitLogger.count(operationFailedEvent) != 0 {
+			t.Fatalf("unexpected feedback for non-explicit NOT_A_DIRECTORY: notices=%d events=%+v", len(h.app.notifications.list), nonExplicitLogger.snapshot())
+		}
+	})
+
 	t.Run("disconnected remote keeps web URLs working and rejects files", func(t *testing.T) {
 		prevOpen := openURL
 		var mu sync.Mutex
@@ -450,6 +507,7 @@ func TestTerminalLinkClosedTerminalAndCoreFailure(t *testing.T) {
 			testKernel: &testKernel{Client: core.NewClient()},
 			entered:    make(chan struct{}),
 			release:    make(chan struct{}),
+			done:       make(chan struct{}),
 		}
 		h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
 		root := t.TempDir()
@@ -471,9 +529,70 @@ func TestTerminalLinkClosedTerminalAndCoreFailure(t *testing.T) {
 		})
 		h.app.closeTerminal(h.app.project, term.id)
 		close(kernel.release)
+		awaitStateWithin(t, h, 5*time.Second, "ParseTerminalLinkTargets to return", func() bool {
+			select {
+			case <-kernel.done:
+				return true
+			default:
+				return false
+			}
+		})
 		h.settle()
 		if len(h.app.project.docs.list) != 0 {
 			t.Fatalf("closed terminal opened %d documents, want 0", len(h.app.project.docs.list))
+		}
+	})
+
+	t.Run("closing terminal drops in-flight error and rejection", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			target string
+			err    error
+		}{
+			{name: "parse error", target: "https://example.test", err: errors.New("late failure")},
+			{name: "missing file rejection", target: "missing/late.txt:1"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				logger := &syncLevelLog{}
+				kernel := &gatedTerminalLinkKernel{
+					testKernel: &testKernel{Client: core.NewClient()},
+					entered:    make(chan struct{}),
+					release:    make(chan struct{}),
+					done:       make(chan struct{}),
+					err:        tc.err,
+				}
+				h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
+				h.app.logSink = logger
+				h.open(t.TempDir())
+				term := openLocalTestTerminal(t, h, h.app.project.root)
+				h.app.openTerminalLink(h.app.project, term, tc.target, true)
+
+				awaitStateWithin(t, h, 5*time.Second, "ParseTerminalLinkTargets to start", func() bool {
+					select {
+					case <-kernel.entered:
+						return true
+					default:
+						return false
+					}
+				})
+				h.app.closeTerminal(h.app.project, term.id)
+				close(kernel.release)
+				awaitStateWithin(t, h, 5*time.Second, "ParseTerminalLinkTargets to return", func() bool {
+					select {
+					case <-kernel.done:
+						return true
+					default:
+						return false
+					}
+				})
+				h.settle()
+				if len(h.app.notifications.list) != 0 {
+					t.Fatalf("closed terminal showed %d notifications, want 0", len(h.app.notifications.list))
+				}
+				if logger.count(operationFailedEvent) != 0 || logger.count(operationRejectedEvent) != 0 {
+					t.Fatalf("closed terminal logged unexpected failure/rejection: %+v", logger.snapshot())
+				}
+			})
 		}
 	})
 
