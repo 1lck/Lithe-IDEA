@@ -52,7 +52,36 @@
 - `status` / `strategy`：`patch|minor|major` 搭配 `lock|manifest` 需给 `suggested`，搭配 `review|parent` 则留空。`review|changeRange` 配 `review`；`current|ahead|withinRange` 配 `none`，这些状态均需 `latest`，不指定目标时 `suggested` 为空。`unknown|offline|notFound|stale|unsupported|failed|denied|unavailable` 配 `none` 且两个版本字段为空。版本策略由提供者判断，不是窗口推测。
 - 字段上限（UTF-8 字节）：版本、名称、清单 1024；类型、生态 256；发布标题 512；说明、维护者建议、插件建议各 4096；URL 2048。非法说明单独丢弃。单次返回最多 256 KiB，面板检查结果最多 16 KiB。首批最多 8 个提供者、256 行。枚举每个提供者 1.5 秒，更新 6 秒，单次面板操作总计 10 秒。
 
+### v1 可选来源信息
+
+以下为合成响应，不代表真实项目或公告。四个新字段均可省略，不改变旧 `release`、`suggested` 或仅返回版本的用法。
+
+```json
+{
+  "latest":"v1.3.0", "status":"minor", "strategy":"review",
+  "candidates":[
+    {"version":"v1.3.0","kind":"latest","url":"https://example.org/tags"},
+    {"version":"v1.2.4","kind":"sameMinor","url":"https://example.org/tags"}
+  ],
+  "compatibility":{"version":"v1.3.0","minimumRuntime":"Go 1.24.0","url":"https://example.org/v1.3.0/manifest"},
+  "changes":[{"version":"v1.3.0","kind":"fix","summary":"Fixed parsing.","url":"https://example.org/releases/v1.3.0"}],
+  "advisories":[{"version":"v1.3.0","title":"Published notice","url":"https://example.org/advisories/1"}]
+}
+```
+
+- `candidates` 只读前 2 项，每种一项。`latest` 必须与顶层 `latest` 相同；`sameMinor` 为提供者确认的同小版本候选，与最新版本相同则不重复列出。候选不是推荐，不会生成 `suggested` 或升级建议。
+- `compatibility` 展示来源声明的最低运行时（256 字节），不检测本机。`changes` 只读前 8 项，`breaking|fix|feature|security` 分别表示破坏性变更、修复、新功能、安全变更。摘要为维护者原文（4096 字节），分类不代表维护者建议。
+- `advisories` 只读前 8 项。提供者只能转述维护者已公开的官方公告标题（512 字节）与 HTTPS 链接。版本标识来源关联的发布版，不代表受影响范围。面板不扫描、不匹配漏洞、不推导安全结论；未提供公告不表示没有安全问题。
+- 上述对象的示例字段都必须为非空 JSON 字符串。新版本标识最多 1024 字节，以 ASCII 字母或数字开头，含数字，其余可含 `._+!~-`。除候选外，版本须精确匹配 `latest`、`suggested` 或已保留候选之一。来源沿用 `release.url` 规则；文本不得含首尾空白、控制符、格式字符、换行或 HTML 标签。错误条目单独丢弃，重复条目不重复显示。
+- 限额按转义后的 JSON 计算。先保留旧 v1 结果，再依次容纳候选、兼容性、公告和变更，超限时从当前列表尾部丢弃完整条目。提供者应优先返回最重要的内容。面板仅显示来源文本，不联网核实或自动打开。
+
 ## 原生界面与生命周期
+
+详情默认打开「概览」。标题、标签栏和查询操作固定，正文独立滚动。窄屏点依赖进入详情，点工具栏的「收起详情」返回列表。切页只读取当前行已有结果，正文回到顶部；选中其他依赖时回到概览并收起来源。只有确认查询才会请求更新，确认时显示可能联网的提供者，可取消。
+
+- **概览**：对照声明、锁定（若有）与最新版本，显示最低运行时及语言插件建议。推荐和同小版本候选仅在与最新不同的情况下单列；同一目标优先显示推荐。点「查看来源」核对提供者、候选和兼容性来源。仅完整匹配已知中英对照模板的建议按界面语言选句，其余原样显示。
+- **更新记录**：按版本展示维护者原文、明确建议、分类变更和来源。标题只有版本号或重复依赖名与版本时不再另起一行。
+- **安全公告**：仅展示提供者转述的公告和明确分类为 `security` 的变更，不从原文关键词推断。尚未查询与查询后未提供公告分别提示；未扫描，不代表没有风险。
 
 窗口用 `lithe_native_bind_v2` 调用**同包私有** `dependencies.list` / `dependencies.check`。面板端的 64 位十六进制 lookup 并非语言插件的原始值。选中其他项、刷新或关闭时取消旧请求，不复用迟到结果。停用或卸载语言插件后刷新时重新发现，不把原查询转给其他插件；卸载窗口不要求语言插件同步卸载。宿主负责在插件配置变化后同步路由表。原生库与 IDE 同进程，关闭实例不代表立即卸载库映像。
 
@@ -64,12 +93,14 @@
 
 ## 构建与验证
 
-使用 Lithe-IDEA `e0944a1a0eae32c4f54b9f50dc47691490fd4ea5`、Core `30d3493d6ec8f66a87a1bace826b479421dcd8c8`、Zig 0.17.1、Go 1.27.4 及宿主所需工具链、Xcode、Git、Python 3、Bash、Make 和 Viva 缓存。测试提供者另需 `golang.org/x/mod v0.44.0` 缓存。在本目录运行：
+使用 Lithe-IDEA `9c7c4aa`、Core `30d3493d6ec8f66a87a1bace826b479421dcd8c8`、Zig 0.17.1、Go 1.27.4 及宿主所需工具链、Xcode、Git、Python 3、Bash、Make 和 Viva 缓存。测试提供者另需 `golang.org/x/mod v0.44.0` 缓存。在本目录运行：
 
 ```sh
 export LITHE_HOST_DIR=/path/to/Lithe-IDEA
 export LITHE_CORE_RUST_DIR=/path/to/Lithe-core-rust
 make check
+# macOS 上对刚构建的包单独重跑 nativeView 交互测试（vivahead,dev）
+bash scripts/native.sh check dist/package
 bash tests/host.sh "$LITHE_HOST_DIR"
 ```
 

@@ -39,6 +39,10 @@ const Release = struct {
 const Check = struct {
     advice: Str = "",
     release: ?Release = null,
+    candidates: []const struct { version: Str, kind: enum { latest, sameMinor }, url: Str } = &.{},
+    compatibility: ?struct { version: Str, minimumRuntime: Str, url: Str } = null,
+    changes: []const struct { version: Str, kind: enum { breaking, fix, feature, security }, summary: Str, url: Str } = &.{},
+    advisories: []const struct { version: Str, title: Str, url: Str } = &.{},
     latest: Str,
     suggested: Str,
     status: enum { current, patch, minor, major, changeRange, withinRange, review, ahead, unknown, offline, notFound, stale, unsupported, unavailable, failed, denied },
@@ -83,7 +87,12 @@ fn eq(a: Str, b: Str) bool {
 }
 
 // Draw and completion run on the host UI thread. No global state or workers.
+const Tab = enum { overview, history, security };
 const Panel = struct {
+    tab: Tab = .overview,
+    reset_scroll: bool = true,
+    sources: bool = false,
+    short: bool = false,
     call: c.VivaCall,
     owner: u64,
     generation: u64,
@@ -130,12 +139,19 @@ const Panel = struct {
         if (p.selected == index) return;
         p.cancelCheck();
         p.selected = index;
+        p.overview();
+    }
+    fn overview(p: *Panel) void {
+        p.tab = .overview;
+        p.sources = false;
+        p.reset_scroll = true;
     }
     fn check(p: *Panel) void {
         const index = p.selected orelse return;
         const r = p.page.?.value.rows[index];
         if (!p.confirming or p.checking != null or !r.available()) return;
         p.confirming = false;
+        p.overview();
         p.results[index].clear();
         const name = "dependencies.check";
         var buf: [128]u8 = undefined;
@@ -248,8 +264,8 @@ const Ui = struct {
         u.layout(.{ .mask = c.VIVA_LAYOUT_GROW | c.VIVA_LAYOUT_BASIS | c.VIVA_LAYOUT_MIN_WIDTH | c.VIVA_LAYOUT_MIN_HEIGHT | c.VIVA_LAYOUT_CLIP, .grow = grow, .clip = 1 });
     }
     fn label(u: *Ui, v: Str, token: u32, size: f32, weight: f32, lines: i32) void {
-        const content = str(v);
-        if (u.rc == 0) u.rc = c.viva_paragraph(u.p.call, u.ctx, &.{ .size = @sizeOf(c.VivaParagraphArgs), .mask = c.VIVA_TEXT_MASK_ALL, .text = &content, .max_lines = lines, .font_size = size, .weight = weight, .color = color(token) });
+        const span = str(v);
+        if (u.rc == 0) u.rc = c.viva_paragraph(u.p.call, u.ctx, &.{ .size = @sizeOf(c.VivaParagraphArgs), .mask = c.VIVA_TEXT_MASK_ALL, .text = &span, .max_lines = lines, .font_size = size, .weight = weight, .color = color(token) });
     }
     fn text(u: *Ui, v: Str, token: u32) Status {
         u.label(v, token, 13, 0, 1);
@@ -299,7 +315,7 @@ fn toolbar(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     const p = Panel.from(raw);
     var u = Ui{ .p = p, .ctx = ctx };
     if (u.tool(1, p.tr("Refresh", "刷新"))) p.refresh();
-    const hint = str(p.tr("Search dependencies", "搜索依赖"));
+    const hint = str(if (p.narrow) p.tr("Search", "搜索依赖") else p.tr("Search dependencies", "搜索依赖"));
     var input: c.VivaInputState = .{ .size = @sizeOf(c.VivaInputState) };
     u.flex(1);
     if (u.rc == 0) u.rc = c.viva_text_field(p.call, ctx, &.{ .size = @sizeOf(c.VivaTextInputArgs), .key = 2, .owner = p.owner, .generation = p.generation, .label = &hint, .placeholder = &hint }, &input);
@@ -408,47 +424,139 @@ fn panes(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
         u.style(.{ .mask = c.VIVA_STYLE_BACKGROUND, .background = color(c.VIVA_COLOR_BORDER) });
         if (u.rc == 0) u.rc = c.viva_column(p.call, ctx, 2, 0, 0, emptyBox, null);
     }
-    u.flex(1);
-    var state: c.VivaScrollState = .{ .size = @sizeOf(c.VivaScrollState) };
-    if (u.rc == 0) u.rc = c.viva_scroll(p.call, ctx, &.{ .size = @sizeOf(c.VivaScrollArgs), .key = @intCast(1000 + p.selected.?), .grow = 1, .children = details, .user = p }, &state);
-    return u.rc;
+    u.layout(.{ .mask = c.VIVA_LAYOUT_GROW | c.VIVA_LAYOUT_BASIS | c.VIVA_LAYOUT_MIN_WIDTH | c.VIVA_LAYOUT_MIN_HEIGHT | c.VIVA_LAYOUT_CLIP | c.VIVA_LAYOUT_PAD_LEFT | c.VIVA_LAYOUT_PAD_RIGHT, .grow = 1, .clip = 1, .pad_left = if (p.narrow) 4 else 16, .pad_right = 6 });
+    if (u.rc != 0) return u.rc;
+    return c.viva_column(p.call, ctx, 3, 1, if (p.short) 2 else 6, details, p);
+}
+fn tabs(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    const p = Panel.from(raw);
+    const names = [_]Str{ p.tr("Overview", "概览"), p.tr("History", "更新记录"), p.tr("Security", "安全公告") };
+    const active = p.tab;
+    for (names, 0..) |name, i| {
+        const tab: Tab = @fromBackingInt(@intCast(i));
+        var hit: u32 = 0;
+        const rc = c.viva_button_variant(p.call, ctx, @intCast(i + 1), if (tab == active) c.VIVA_BUTTON_PRIMARY else c.VIVA_BUTTON_GHOST, name.ptr, @intCast(name.len), &hit);
+        if (rc != 0) return rc;
+        if (hit != 0 and active != tab) {
+            p.tab = tab;
+            p.reset_scroll = true;
+            const redraw = c.viva_request_redraw(p.call, p.owner, p.generation);
+            if (redraw != 0) return redraw;
+        }
+    }
+    return c.VIVA_OK;
 }
 fn details(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     const p = Panel.from(raw);
     var u = Ui{ .p = p, .ctx = ctx };
-    u.layout(.{ .mask = c.VIVA_LAYOUT_PAD_LEFT | c.VIVA_LAYOUT_PAD_RIGHT | c.VIVA_LAYOUT_PAD_TOP | c.VIVA_LAYOUT_PAD_BOTTOM, .pad_left = 22, .pad_right = 18, .pad_top = 7, .pad_bottom = 6 });
+    u.layout(.{ .mask = c.VIVA_LAYOUT_ITEMS, .items = c.VIVA_ALIGN_CENTER });
+    if (u.rc == 0) u.rc = c.viva_row(p.call, ctx, 1, 0, 8, title, p);
+    if (!p.short and u.rc == 0) u.rc = c.viva_row(p.call, ctx, 2, 0, 8, subtitle, p);
+    if (u.rc == 0) u.rc = c.viva_row(p.call, ctx, 3, 0, 3, tabs, p);
+    if (u.rc == 0) u.rc = c.viva_divider(p.call, ctx);
+    u.flex(1);
+    const reset = p.reset_scroll;
+    p.reset_scroll = false;
+    if (u.rc == 0) u.rc = c.viva_scroll(p.call, ctx, &.{ .size = @sizeOf(c.VivaScrollArgs), .key = 4, .flags = if (reset) c.VIVA_SCROLL_FLAG_SCROLLBARS | c.VIVA_SCROLL_FLAG_SET_OFFSET else c.VIVA_SCROLL_FLAG_SCROLLBARS, .grow = 1, .children = content, .user = p }, null);
+    const index = p.selected.?;
+    if (p.results[index].parsed) |v| if (v.value.status == .stale) return u.rc;
+    if (p.page.?.value.rows[index].available() and u.rc == 0) u.rc = c.viva_row(p.call, ctx, 6, 0, 8, actions, p);
+    return u.rc;
+}
+fn content(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    const p = Panel.from(raw);
+    var u = Ui{ .p = p, .ctx = ctx };
+    u.layout(.{ .mask = c.VIVA_LAYOUT_PAD_RIGHT | c.VIVA_LAYOUT_PAD_TOP | c.VIVA_LAYOUT_PAD_BOTTOM, .pad_right = 12, .pad_top = 4, .pad_bottom = 6 });
     if (u.rc != 0) return u.rc;
-    return c.viva_column(p.call, ctx, 1, 0, 2.5, metadata, p);
+    return c.viva_column(p.call, ctx, 1, 0, 6, metadata, p);
 }
 fn metadata(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     const p = Panel.from(raw);
     var u = Ui{ .p = p, .ctx = ctx };
-    u.layout(.{ .mask = c.VIVA_LAYOUT_ITEMS, .items = c.VIVA_ALIGN_CENTER });
-    if (u.rc == 0) u.rc = c.viva_row(p.call, ctx, 1, 0, 10, title, p);
-    if (u.rc == 0) u.rc = c.viva_row(p.call, ctx, 2, 0, 8, subtitle, p);
-    if (u.rc == 0) u.rc = c.viva_divider(p.call, ctx);
     const index = p.selected.?;
     const r = p.page.?.value.rows[index];
     const result = p.results[index];
-    if (u.rc == 0) u.rc = c.viva_row(p.call, ctx, 3, 0, 10, versions, p);
-    if (u.rc == 0) u.rc = c.viva_divider(p.call, ctx);
-    if (!r.available()) {
-        u.label(if (eq(r.reason, "private")) p.tr("Online checks disabled for privacy.", "出于隐私保护，已禁用在线查询。") else p.tr("Update checks unavailable for this dependency.", "此依赖暂不支持更新查询。"), muted, 13, 0, 0);
-        return u.rc;
-    }
     if (p.confirming) {
+        if (p.short) {
+            var buf: [16384 + 128]u8 = undefined;
+            const prompt = std.fmt.bufPrint(&buf, "{s} {s}", .{ p.tr("Plugin may access network:", "插件可能联网："), r.provider }) catch r.provider;
+            u.label(prompt, fg, 13, 0, 0);
+            return u.rc;
+        }
         u.label(p.tr("This language plugin will handle the query and may access the network:", "以下语言插件将处理查询，可能联网："), fg, 13, 0, 0);
         u.label(r.provider, accent, 13, 0.23, 0);
+        return u.rc;
+    }
+    if (p.short) u.rc = c.viva_row(p.call, ctx, 2, 0, 8, subtitle, p);
+    if (p.tab == .overview and u.rc == 0) u.rc = c.viva_row(p.call, ctx, 3, 0, 6, versions, p);
+    if (!r.available()) {
+        u.label(if (eq(r.reason, "private")) p.tr("Online checks disabled for privacy.", "出于隐私保护，已禁用在线查询。") else p.tr("Update checks unavailable for this dependency.", "此依赖暂不支持更新查询。"), muted, 13, 0, 0);
     } else if (result.parsed) |v| {
-        showResult(&u, v.value, r.provider);
-        if (v.value.status == .stale) return u.rc;
+        switch (p.tab) {
+            .overview => overviewResult(&u, v.value, r.provider),
+            .history => history(&u, v.value, r.provider),
+            .security => security(&u, v.value),
+        }
     } else if (result.failed) {
         u.label(p.tr("Check failed", "查询失败"), danger, 13, 0, 0);
+    } else if (p.tab != .overview) {
+        u.label(if (p.checking != null) p.tr("Checking…", "正在查询…") else p.tr("Not checked", "尚未查询"), muted, 13, 0, 0);
     }
-    if (u.rc == 0) u.rc = c.viva_row(p.call, ctx, 6, 0, 8, actions, p);
     return u.rc;
 }
-fn showResult(u: *Ui, check: Check, provider: Str) void {
+fn source(u: *Ui, url: Str) void {
+    var buf: [16384 + 128]u8 = undefined;
+    u.label(std.fmt.bufPrint(&buf, "{s}  {s}", .{ u.p.tr("Source", "来源"), url }) catch unreachable, muted, 12, 0, 0);
+}
+// Only exact legacy pairs are translations. Mixed-language provider prose is opaque.
+fn localizedAdvice(p: *Panel, text: Str) Str {
+    inline for (.{
+        .{ "先检查引入该模块的直接依赖。", "Review the direct dependency that pulls in this module." },
+        .{ "升级前核对 API 兼容性和最低 Go 版本，并运行测试。", "Check API compatibility and the minimum Go version, then run tests before upgrading." },
+    }) |pair| {
+        if (eq(text, pair[0] ++ pair[1])) return p.tr(pair[1], pair[0]);
+    }
+    return text;
+}
+fn attribution(u: *Ui, provider: Str) void {
+    const p = u.p;
+    var buf: [16384 + 128]u8 = undefined;
+    u.label(std.fmt.bufPrint(&buf, "{s} {s} · {s}", .{ p.tr("Provider:", "提供者："), provider, p.tr("Relayed, not independently verified", "插件转述，未经独立验证") }) catch provider, muted, 12, 0, 0);
+}
+fn overviewResult(u: *Ui, check: Check, provider: Str) void {
+    const p = u.p;
+    var buf: [16384 + 128]u8 = undefined;
+    if (check.suggested.len != 0 and !eq(check.suggested, check.latest)) {
+        u.label(std.fmt.bufPrint(&buf, "{s} · {s}", .{ p.tr("Recommended", "推荐版本"), check.suggested }) catch unreachable, accent, 14, 0.23, 0);
+    }
+    for (check.candidates) |item| {
+        if (item.kind == .sameMinor and !eq(item.version, check.latest) and !eq(item.version, check.suggested))
+            u.label(std.fmt.bufPrint(&buf, "{s} · {s}", .{ p.tr("Same minor candidate", "同小版本候选"), item.version }) catch unreachable, fg, 13, 0.23, 0);
+    }
+    if (check.compatibility) |item| {
+        if (!eq(item.version, check.latest)) u.label(std.fmt.bufPrint(&buf, "{s} · {s}", .{ p.tr("Compatibility", "兼容性"), item.version }) catch unreachable, muted, 13, 0.23, 0);
+        u.label(std.fmt.bufPrint(&buf, "{s} {s}", .{ p.tr("Minimum runtime:", "最低运行时："), item.minimumRuntime }) catch unreachable, fg, 13, 0, 0);
+    }
+    if (check.advice.len != 0) {
+        u.label(p.tr("Language plugin advice", "语言插件建议"), muted, 13, 0.23, 0);
+        u.label(localizedAdvice(p, check.advice), fg, 13, 0, 0);
+    }
+    var hit: u32 = 0;
+    const label = if (p.sources) p.tr("Hide sources", "收起来源") else p.tr("Show sources", "查看来源");
+    if (u.rc == 0) u.rc = c.viva_button_variant(p.call, u.ctx, 7, c.VIVA_BUTTON_LINK, label.ptr, @intCast(label.len), &hit);
+    if (hit != 0) {
+        p.sources = !p.sources;
+        u.rc = c.viva_request_redraw(p.call, p.owner, p.generation);
+    }
+    if (p.sources) {
+        attribution(u, provider);
+        for (check.candidates, 0..) |item, i| {
+            if (i == 0 or !eq(check.candidates[i - 1].url, item.url)) source(u, item.url);
+        }
+        if (check.compatibility) |item| source(u, item.url);
+    }
+}
+fn history(u: *Ui, check: Check, provider: Str) void {
     const p = u.p;
     var buf: [16384 + 128]u8 = undefined;
     const release = check.release orelse Release{};
@@ -457,18 +565,52 @@ fn showResult(u: *Ui, check: Check, provider: Str) void {
         const row = p.page.?.value.rows[p.selected.?];
         var title_buf: [2050]u8 = undefined;
         const repeated = std.fmt.bufPrint(&title_buf, "{s} {s}", .{ row.name, release.version }) catch "";
-        if (release.title.len != 0 and !std.ascii.eqlIgnoreCase(release.title, repeated)) u.label(release.title, fg, 14, 0.23, 0);
-        if (release.summary.len != 0) u.label(release.summary, fg, 13, 0, 0);
+        if (release.title.len != 0 and !std.ascii.eqlIgnoreCase(release.title, release.version) and !std.ascii.eqlIgnoreCase(release.title, repeated)) u.label(release.title, fg, 14, 0.23, 0);
+        const classified = for (check.changes) |item| {
+            if (eq(item.summary, release.summary) and eq(item.version, release.version) and eq(item.url, release.url)) break true;
+        } else false;
+        if (release.summary.len != 0 and !classified) {
+            u.label(p.tr("Maintainer excerpt", "维护者原文"), muted, 12, 0, 0);
+            u.label(release.summary, fg, 13, 0, 0);
+        }
         if (release.recommendation.len != 0) {
             u.label(p.tr("Maintainer recommendation", "维护者建议"), accent, 13, 0.23, 0);
             u.label(release.recommendation, fg, 13, 0, 0);
         }
-        u.label(std.fmt.bufPrint(&buf, "{s}  {s}", .{ p.tr("Source", "来源"), release.url }) catch unreachable, muted, 12, 0, 0);
-    } else u.label(p.tr("No official release notes provided", "未提供官方发布说明"), muted, 13, 0, 0);
-    u.label(std.fmt.bufPrint(&buf, "{s} {s} · {s}", .{ p.tr("Provider:", "提供者："), provider, p.tr("Relayed, not independently verified", "插件转述，未经独立验证") }) catch provider, muted, 12, 0, 0);
-    if (check.advice.len != 0) {
-        u.label(p.tr("Language plugin advice", "语言插件建议"), muted, 13, 0.23, 0);
-        u.label(check.advice, fg, 13, 0, 0);
+        if (check.changes.len == 0 or !eq(check.changes[0].url, release.url)) source(u, release.url);
+    } else if (check.changes.len == 0) u.label(p.tr("No official release notes provided", "未提供官方发布说明"), muted, 13, 0, 0);
+    if (check.changes.len != 0) u.label(p.tr("Changes · maintainer excerpts", "分类变更 · 维护者原文"), accent, 13, 0.23, 0);
+    for (check.changes, 0..) |item, i| {
+        const kind = switch (item.kind) {
+            .breaking => p.tr("Breaking change", "破坏性变更"),
+            .fix => p.tr("Fix", "修复"),
+            .feature => p.tr("Feature", "新功能"),
+            .security => p.tr("Security", "安全变更"),
+        };
+        u.label(std.fmt.bufPrint(&buf, "{s} · {s}", .{ kind, item.version }) catch unreachable, muted, 13, 0.23, 0);
+        u.label(item.summary, fg, 13, 0, 0);
+        if (i + 1 == check.changes.len or !eq(item.url, check.changes[i + 1].url)) source(u, item.url);
+    }
+    if (release.sourced(check) or check.changes.len != 0) attribution(u, provider);
+}
+fn security(u: *Ui, check: Check) void {
+    const p = u.p;
+    var buf: [16384 + 128]u8 = undefined;
+    if (check.advisories.len != 0) {
+        u.label(p.tr("Official advisories · links only, not a scan", "官方公告 · 仅展示链接，未扫描"), accent, 13, 0.23, 0);
+    } else {
+        u.label(p.tr("No advisories provided", "未提供安全公告"), fg, 14, 0.23, 0);
+        u.label(p.tr("No scan was performed. Risks may still exist.", "未进行安全扫描，仍可能存在风险。"), muted, 13, 0, 0);
+    }
+    for (check.advisories) |item| {
+        u.label(std.fmt.bufPrint(&buf, "{s} · {s}", .{ item.version, item.title }) catch unreachable, fg, 13, 0, 0);
+        source(u, item.url);
+    }
+    for (check.changes) |item| {
+        if (item.kind != .security) continue;
+        u.label(std.fmt.bufPrint(&buf, "{s} · {s}", .{ p.tr("Security change", "安全变更"), item.version }) catch unreachable, accent, 13, 0.23, 0);
+        u.label(item.summary, fg, 13, 0, 0);
+        source(u, item.url);
     }
 }
 fn actions(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
@@ -483,6 +625,7 @@ fn actions(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
         u.rc = c.viva_button_variant(p.call, ctx, if (confirm) key + 1 else key, c.VIVA_BUTTON_PRIMARY, label.ptr, @intCast(label.len), &hit);
         if (hit != 0) {
             if (confirm) p.check() else p.confirming = true;
+            p.reset_scroll = true;
             u.rc = c.viva_request_redraw(p.call, p.owner, p.generation);
         }
     }
@@ -492,6 +635,7 @@ fn actions(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
         u.rc = c.viva_button_variant(p.call, ctx, 4, c.VIVA_BUTTON_GHOST, label.ptr, @intCast(label.len), &hit);
         if (hit != 0) {
             p.cancelCheck();
+            p.reset_scroll = true;
             u.rc = c.viva_request_redraw(p.call, p.owner, p.generation);
         }
     }
@@ -513,9 +657,9 @@ fn title(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     u.icon(&cube, 24, accent);
     u.flex(1);
     const index = p.selected.?;
-    u.label(p.page.?.value.rows[index].name, fg, 18, 0.23, 0);
+    u.label(p.page.?.value.rows[index].name, fg, 17, 0.23, 1);
     if (!p.confirming) {
-        if (p.results[index].parsed) |v| u.label(v.value.summary(p), accent, 13, 0.23, 0);
+        if (p.results[index].parsed) |v| u.label(v.value.summary(p), accent, 13, 0.23, 1);
     }
     return u.rc;
 }
@@ -531,6 +675,10 @@ fn versions(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     const values = [_]Str{ r.version, r.locked, if (latest.len != 0) latest else placeholder };
     for (labels, values, 0..) |key, v, i| {
         if (i == 1 and v.len == 0) continue;
+        if (i == 2 and latest.len != 0) {
+            u.layout(.{ .mask = c.VIVA_LAYOUT_PAD_TOP, .pad_top = 18 });
+            u.label("→", muted, 16, 0, 1);
+        }
         var field = Field{ .p = p, .key = key, .value = v, .highlight = i == 2 and latest.len != 0 };
         u.flex(1);
         if (u.rc == 0) u.rc = c.viva_column(p.call, ctx, @intCast(i + 1), 1, 2, property, &field);
@@ -541,7 +689,7 @@ const Field = struct { p: *Panel, key: Str, value: Str, highlight: bool };
 fn property(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     const f: *Field = @ptrCast(@alignCast(raw.?));
     var u = Ui{ .p = f.p, .ctx = ctx };
-    u.label(f.key, muted, 12, 0, 1);
+    u.label(f.key, muted, 12, 0, 0);
     u.label(f.value, if (f.highlight) accent else fg, 14, 0.23, 0);
     return u.rc;
 }
@@ -579,7 +727,10 @@ fn body(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
 fn measure(_: c.VivaCtx, owner: u64, generation: u64, info: [*c]const c.VivaPaintInfo, raw: ?*anyopaque) callconv(.c) Status {
     const p = Panel.from(raw);
     const compact = info.*.width < 620;
-    if (compact == p.narrow) return c.VIVA_OK;
+    const short = info.*.height < 250;
+    if (compact == p.narrow and short == p.short) return c.VIVA_OK;
+    p.short = short;
+    if (compact == p.narrow) return c.viva_request_redraw(p.call, owner, generation);
     if (compact) p.cancelCheck();
     p.narrow = compact;
     p.inspecting = false;
