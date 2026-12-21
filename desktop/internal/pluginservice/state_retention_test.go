@@ -264,6 +264,7 @@ func TestPruneLanguageServerStateReportsFailureAndTimeoutButNotCancel(t *testing
 		wantLog bool
 	}{
 		{name: "cancel is silent", err: context.Canceled, wantLog: false},
+		{name: "joined cancel preserves real failure", err: errors.Join(os.ErrPermission, context.Canceled), wantLog: true},
 		{name: "deadline exceeded is logged", err: context.DeadlineExceeded, wantLog: true},
 		{name: "core failure is logged", err: errors.New("retention boom"), wantLog: true},
 	}
@@ -329,9 +330,14 @@ func TestStartLanguageServerPrunesExpiredWorkspaceStateAndRefreshesCurrent(t *te
 		t.Fatal(err)
 	}
 	service.now = func() time.Time { return now }
-	var retentionErrs []error
+	var (
+		retMu         sync.Mutex
+		retentionErrs []error
+	)
 	service.StateRetentionFailed = func(_ context.Context, err error) {
+		retMu.Lock()
 		retentionErrs = append(retentionErrs, err)
+		retMu.Unlock()
 	}
 	t.Cleanup(func() { service.DetachWorkspaces()() })
 
@@ -360,7 +366,10 @@ func TestStartLanguageServerPrunesExpiredWorkspaceStateAndRefreshesCurrent(t *te
 			t.Errorf("StopLanguageServer failed: %v", stopErr)
 		}
 	})
-	if len(retentionErrs) != 0 {
+	retMu.Lock()
+	gotRetentionErrs := len(retentionErrs)
+	retMu.Unlock()
+	if gotRetentionErrs != 0 {
 		t.Fatalf("unexpected retention errors: %v", retentionErrs)
 	}
 	info, err := os.Stat(currentDir)
@@ -426,6 +435,70 @@ func TestResetLanguageServerStateRemovesOnlyTargetAndRefusesSymlink(t *testing.T
 	}
 	if _, err := os.Lstat(symlinkPath); err != nil {
 		t.Fatalf("symlink itself should remain untouched: %v", err)
+	}
+	if _, err := service.PruneLanguageServerState(t.Context(), "../escape", languageID, core.LanguageServerStateRetention{MaxEntries: 1, MaxAgeDays: 1}); err == nil {
+		t.Fatal("PruneLanguageServerState(../escape) succeeded, want invalid plugin ID error")
+	}
+	if err := service.ResetLanguageServerState("../escape", languageID, targetWS); err == nil {
+		t.Fatal("ResetLanguageServerState(../escape) succeeded, want invalid plugin ID error")
+	}
+	linkedLangRoot := filepath.Join(t.TempDir(), "linked-lang")
+	const linkedPluginID = "dev.lithe.test.linked-parent"
+	if err := os.MkdirAll(pluginpkg.StateRoot(root, linkedPluginID)+"/servers", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(linkedLangRoot, filepath.Join(pluginpkg.StateRoot(root, linkedPluginID), "servers", languageID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.PruneLanguageServerState(t.Context(), linkedPluginID, languageID, core.LanguageServerStateRetention{MaxEntries: 1, MaxAgeDays: 1}); err == nil {
+		t.Fatal("PruneLanguageServerState with linked parent succeeded, want refusal")
+	}
+	if err := service.ResetLanguageServerState(linkedPluginID, languageID, targetWS); err == nil {
+		t.Fatal("ResetLanguageServerState with linked parent succeeded, want refusal")
+	}
+}
+
+func TestPruneLanguageServerStateKeepsWorkspaceOpenedDuringPlan(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	const (
+		pluginID   = "dev.lithe.test.state-retention-race"
+		languageID = "retentiontest"
+	)
+	now := time.Unix(100*86_400, 0).UTC()
+	root := t.TempDir()
+	wsOpenedDuringPlan := filepath.Join(t.TempDir(), "opened-during-plan")
+	dirOpened := makeWorkspaceStateDir(t, root, pluginID, languageID, wsOpenedDuringPlan, now.Add(-60*24*time.Hour))
+
+	var service *Service
+	kernel := &stateRetentionKernel{
+		fakeKernel: &fakeKernel{},
+		client:     core.NewClient(),
+		retention: func(context.Context, core.LanguageServerStateRetentionRequest) ([]string, error) {
+			service.Contexts.Open(wsOpenedDuringPlan)
+			return []string{WorkspaceKey(wsOpenedDuringPlan)}, nil
+		},
+	}
+	var err error
+	service, err = Open(kernel, store.At(t.TempDir()), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.now = func() time.Time { return now }
+	t.Cleanup(service.Contexts.CloseAll)
+
+	removed, err := service.PruneLanguageServerState(ctx, pluginID, languageID, core.LanguageServerStateRetention{
+		MaxEntries: 1,
+		MaxAgeDays: 30,
+	})
+	if err != nil {
+		t.Fatalf("PruneLanguageServerState failed: %v", err)
+	}
+	if len(removed) != 0 {
+		t.Fatalf("removed = %v, want empty when workspace opened during plan", removed)
+	}
+	if _, statErr := os.Lstat(dirOpened); statErr != nil {
+		t.Fatalf("expected %s to remain after opening during plan: %v", dirOpened, statErr)
 	}
 }
 

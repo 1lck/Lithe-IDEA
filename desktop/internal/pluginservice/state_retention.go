@@ -77,8 +77,11 @@ func isSingleStateComponent(name string) bool {
 }
 
 func languageServerWorkspaceStatesDir(root, pluginID, languageID string) (string, error) {
-	if root == "" || pluginID == "" || !isSingleStateComponent(languageID) {
+	if root == "" || !isSingleStateComponent(languageID) {
 		return "", errors.New("invalid language server workspace state path")
+	}
+	if err := pluginpkg.CheckIdentity("plugin ID", pluginID); err != nil {
+		return "", err
 	}
 	base := filepath.Clean(pluginpkg.StateRoot(root, pluginID))
 	dir := filepath.Join(base, "servers", languageID, "workspaces")
@@ -87,6 +90,43 @@ func languageServerWorkspaceStatesDir(root, pluginID, languageID string) (string
 		return "", errors.New("language server workspace state directory escapes plugin state root")
 	}
 	return dir, nil
+}
+
+func languageServerWorkspaceStatesRel(pluginID, languageID string) (string, error) {
+	if !isSingleStateComponent(languageID) {
+		return "", errors.New("invalid language server workspace state path")
+	}
+	if err := pluginpkg.CheckIdentity("plugin ID", pluginID); err != nil {
+		return "", err
+	}
+	return filepath.Join(pluginpkg.StateDirectory, pluginID, "servers", languageID, "workspaces"), nil
+}
+
+// checkStateSubpathNoLinks verifies that no existing path segment below
+// rootDir down to rel is a symlink or irregular entry. A missing segment is
+// returned as fs.ErrNotExist so callers can treat absent state as empty.
+func checkStateSubpathNoLinks(root *os.Root, rel string) error {
+	clean := filepath.Clean(rel)
+	parts := strings.Split(clean, string(filepath.Separator))
+	current := ""
+	for _, part := range parts {
+		if part == "" || part == "." {
+			continue
+		}
+		if current == "" {
+			current = part
+		} else {
+			current = filepath.Join(current, part)
+		}
+		info, err := root.Lstat(current)
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() || info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+			return errors.New("refusing non-directory or linked language server state path")
+		}
+	}
+	return nil
 }
 
 func languageServerWorkspaceStateDir(root, pluginID, languageID, workspacePath string) (string, error) {
@@ -126,16 +166,38 @@ func declaredLanguageServerStateRetention(manifest json.RawMessage, languageID s
 	return core.LanguageServerStateRetention{}, false
 }
 
-func (s *Service) reportStateRetentionFailed(ctx context.Context, err error) {
+// stripCanceled removes pure context.Canceled branches from an error tree while
+// preserving timeouts and real I/O failures joined alongside cancellation.
+func stripCanceled(err error) error {
 	if err == nil {
-		return
+		return nil
 	}
-	// log-exempt: 用户取消：工作区关闭或调用方取消了语言服务器启动。
 	if errors.Is(err, context.Canceled) {
+		switch joined := err.(type) {
+		case interface{ Unwrap() []error }:
+			parts := joined.Unwrap()
+			kept := make([]error, 0, len(parts))
+			for _, part := range parts {
+				if filtered := stripCanceled(part); filtered != nil {
+					kept = append(kept, filtered)
+				}
+			}
+			return errors.Join(kept...)
+		default:
+			return nil
+		}
+	}
+	return err
+}
+
+func (s *Service) reportStateRetentionFailed(ctx context.Context, err error) {
+	// log-exempt: 用户取消：工作区关闭或调用方取消了语言服务器启动（仅剔除 Cancel，保留并存的真实错误）。
+	filtered := stripCanceled(err)
+	if filtered == nil {
 		return
 	}
 	if s != nil && s.StateRetentionFailed != nil {
-		s.StateRetentionFailed(ctx, err)
+		s.StateRetentionFailed(ctx, filtered)
 	}
 }
 
@@ -190,7 +252,7 @@ func (s *Service) activeLanguageServerWorkspaceKeys(pluginID, languageID string,
 // PruneLanguageServerState lists real per-workspace state directories under the
 // host-owned plugin state storage, asks Core which inactive entries have
 // expired, and deletes only directories it observed and that remain inactive.
-func (s *Service) PruneLanguageServerState(ctx context.Context, pluginID, languageID string, retention core.LanguageServerStateRetention, extraActiveWorkspaces ...string) ([]string, error) {
+func (s *Service) PruneLanguageServerState(ctx context.Context, pluginID, languageID string, retention core.LanguageServerStateRetention, extraActiveWorkspaces ...string) (removed []string, err error) {
 	if s == nil || s.kernel == nil || s.Root == "" {
 		return nil, nil
 	}
@@ -198,10 +260,34 @@ func (s *Service) PruneLanguageServerState(ctx context.Context, pluginID, langua
 	if err != nil {
 		return nil, err
 	}
+	relParent, err := languageServerWorkspaceStatesRel(pluginID, languageID)
+	if err != nil {
+		return nil, err
+	}
 	unlock := lockStateRetentionParent(parent)
 	defer unlock()
 
-	dirEntries, err := os.ReadDir(parent)
+	root, err := os.OpenRoot(s.Root)
+	if err != nil {
+		// log-exempt: 预期的缺失：插件根目录尚未创建时不存在语言服务器状态目录。
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	defer func() {
+		if closeErr := root.Close(); closeErr != nil {
+			err = errors.Join(err, closeErr)
+		}
+	}()
+	if err := checkStateSubpathNoLinks(root, relParent); err != nil {
+		// log-exempt: 预期的缺失：该语言服务器尚未创建任何工作区状态目录。
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	parentFile, err := root.Open(relParent)
 	if err != nil {
 		// log-exempt: 预期的缺失：该语言服务器尚未创建任何工作区状态目录。
 		if errors.Is(err, fs.ErrNotExist) {
@@ -209,12 +295,23 @@ func (s *Service) PruneLanguageServerState(ctx context.Context, pluginID, langua
 		}
 		return nil, err
 	}
+	dirEntries, readErr := parentFile.ReadDir(-1)
+	closeParentErr := parentFile.Close()
+	if readErr != nil {
+		return nil, errors.Join(readErr, closeParentErr)
+	}
 	var (
 		entries []core.LanguageServerStateEntry
 		errs    []error
 	)
+	if closeParentErr != nil {
+		errs = append(errs, closeParentErr)
+	}
 	listed := make(map[string]bool, len(dirEntries))
 	for _, de := range dirEntries {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, errors.Join(append(errs, ctxErr)...)
+		}
 		name := de.Name()
 		if !isSingleStateComponent(name) {
 			continue
@@ -222,7 +319,7 @@ func (s *Service) PruneLanguageServerState(ctx context.Context, pluginID, langua
 		if kind := de.Type(); kind != 0 && (kind&(os.ModeSymlink|os.ModeIrregular) != 0 || !de.IsDir()) {
 			continue
 		}
-		info, statErr := os.Lstat(filepath.Join(parent, name))
+		info, statErr := root.Lstat(filepath.Join(relParent, name))
 		if statErr != nil {
 			// log-exempt: 预期的缺失：状态目录在枚举期间已被移除。
 			if errors.Is(statErr, fs.ErrNotExist) {
@@ -245,10 +342,6 @@ func (s *Service) PruneLanguageServerState(ctx context.Context, pluginID, langua
 	}
 
 	activeNames := s.activeLanguageServerWorkspaceKeys(pluginID, languageID, extraActiveWorkspaces...)
-	activeSet := make(map[string]bool, len(activeNames))
-	for _, key := range activeNames {
-		activeSet[key] = true
-	}
 	expired, err := s.kernel.PlanLanguageServerStateRetention(ctx, core.LanguageServerStateRetentionRequest{
 		Retention:      retention,
 		NowUnixSeconds: unixSecondsClamped(s.nowTime()),
@@ -259,17 +352,22 @@ func (s *Service) PruneLanguageServerState(ctx context.Context, pluginID, langua
 		return nil, errors.Join(append(errs, err)...)
 	}
 
-	cleanParent := filepath.Clean(parent)
-	var removed []string
+	// Re-snapshot open workspaces and running sessions immediately before
+	// deletion so a workspace opened while Core planned is never pruned.
+	currentActive := s.activeLanguageServerWorkspaceKeys(pluginID, languageID, extraActiveWorkspaces...)
+	activeSet := make(map[string]bool, len(currentActive))
+	for _, key := range currentActive {
+		activeSet[key] = true
+	}
 	for _, name := range expired {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return removed, errors.Join(append(errs, ctxErr)...)
+		}
 		if !isSingleStateComponent(name) || !listed[name] || activeSet[name] {
 			continue
 		}
-		target := filepath.Join(cleanParent, name)
-		if filepath.Clean(filepath.Dir(target)) != cleanParent {
-			continue
-		}
-		info, statErr := os.Lstat(target)
+		relTarget := filepath.Join(relParent, name)
+		info, statErr := root.Lstat(relTarget)
 		if statErr != nil {
 			// log-exempt: 预期的缺失：过期工作区状态目录在删除前已不存在。
 			if errors.Is(statErr, fs.ErrNotExist) {
@@ -281,7 +379,7 @@ func (s *Service) PruneLanguageServerState(ctx context.Context, pluginID, langua
 		if !info.IsDir() || info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
 			continue
 		}
-		if rmErr := os.RemoveAll(target); rmErr != nil {
+		if rmErr := root.RemoveAll(relTarget); rmErr != nil {
 			errs = append(errs, rmErr)
 			continue
 		}
@@ -301,22 +399,46 @@ func (s *Service) pruneLanguageServerState(ctx context.Context, pluginID, langua
 // ResetLanguageServerState deletes one workspace's language server state
 // directory inside the host-owned plugin state storage. Symlinks and irregular
 // entries are refused without touching their targets.
-func (s *Service) ResetLanguageServerState(pluginID, languageID, workspacePath string) error {
+func (s *Service) ResetLanguageServerState(pluginID, languageID, workspacePath string) (err error) {
 	if s == nil || s.Root == "" {
 		return errors.New("plugin service has no state root")
+	}
+	if workspacePath == "" {
+		return errors.New("empty workspace path for language server state")
 	}
 	parent, err := languageServerWorkspaceStatesDir(s.Root, pluginID, languageID)
 	if err != nil {
 		return err
 	}
-	target, err := languageServerWorkspaceStateDir(s.Root, pluginID, languageID, workspacePath)
+	relParent, err := languageServerWorkspaceStatesRel(pluginID, languageID)
 	if err != nil {
 		return err
 	}
 	unlock := lockStateRetentionParent(parent)
 	defer unlock()
 
-	info, err := os.Lstat(target)
+	root, err := os.OpenRoot(s.Root)
+	if err != nil {
+		// log-exempt: 预期的缺失：插件根目录尚未创建时不存在语言服务器状态目录。
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	defer func() {
+		if closeErr := root.Close(); closeErr != nil {
+			err = errors.Join(err, closeErr)
+		}
+	}()
+	if err := checkStateSubpathNoLinks(root, relParent); err != nil {
+		// log-exempt: 预期的缺失：该工作区尚未创建语言服务器状态目录。
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	relTarget := filepath.Join(relParent, WorkspaceKey(workspacePath))
+	info, err := root.Lstat(relTarget)
 	if err != nil {
 		// log-exempt: 预期的缺失：该工作区尚未创建语言服务器状态目录。
 		if errors.Is(err, fs.ErrNotExist) {
@@ -327,5 +449,5 @@ func (s *Service) ResetLanguageServerState(pluginID, languageID, workspacePath s
 	if !info.IsDir() || info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
 		return fmt.Errorf("refusing to reset non-directory language server state entry")
 	}
-	return os.RemoveAll(target)
+	return root.RemoveAll(relTarget)
 }
