@@ -43,14 +43,30 @@ func (a *App) drawLogFiles(p *project) ui.Box {
 	}
 	return ui.Column().FillWidth().Clip().Children(func() {
 		ui.Row().Height(logToolbarHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(6).Children(func() {
-			if a.gitIconButton(g.CompareChanges, icons.ArrowLeftRight, false, v.file == "") {
-				ui.After(func() { a.compareLogFile(p, v.file) })
+			selected, file := l.selected, v.file
+			if a.gitIconButton(g.CompareChanges, icons.ArrowLeftRight, false, file == "") {
+				ui.After(func() {
+					if a.project != p || p.log.selected != selected || a.logView.file != file || file == "" {
+						return
+					}
+					a.compareLogFile(p, file)
+				})
 			}
-			if a.gitIconButton(g.FileHistory, icons.Clock, false, v.file == "") {
-				ui.After(func() { a.showLogFileHistory(p, v.file) })
+			if a.gitIconButton(g.FileHistory, icons.Clock, false, file == "") {
+				ui.After(func() {
+					if a.project != p || p.log.selected != selected || a.logView.file != file || file == "" {
+						return
+					}
+					a.showLogFileHistory(p, file)
+				})
 			}
 			if a.gitIconButton(i18n.Shared(a.language(), "desktop.gitHistory.partialCherryPickSelected"), icons.ListChecks, false, !a.canPartialCherryPickLogSelection(p)) {
-				ui.After(func() { a.partialCherryPickLogSelection(p, surfaceButton) })
+				ui.After(func() {
+					if a.project != p || p.log.selected != selected || !a.canPartialCherryPickLogSelection(p) {
+						return
+					}
+					a.partialCherryPickLogSelection(p, surfaceButton)
+				})
 			}
 		})
 		ui.Divider()
@@ -65,7 +81,13 @@ func (a *App) drawLogFiles(p *project) ui.Box {
 			ui.Column().Fill().Center().Gap(8).Children(func() {
 				ui.Text(g.FilesFailed).Color(a.colors.Subtle)
 				if ui.Button(g.Retry).Ghost().Clicked() {
-					ui.After(func() { a.selectCommit(p, l.selected) })
+					selected := l.selected
+					ui.After(func() {
+						if a.project != p || p.log.selected != selected || p.log.filesState != logFilesFailed {
+							return
+						}
+						a.selectCommit(p, selected)
+					})
 				}
 			})
 			return
@@ -119,18 +141,42 @@ func (a *App) drawLogFileList(p *project) {
 		}
 	}
 	if i, ok := v.files.Submitted(); ok && i >= 0 && i < len(v.fileRows) {
-		if r := v.fileRows[i]; r.branch {
-			ui.After(func() { a.toggleLogFolder(p, r.folder) })
-		} else if r.file >= 0 {
+		selected := p.log.selected
+		if r := v.fileRows[i]; r.branch && r.folder >= 0 && r.folder < len(p.log.folders) {
+			folder, dir := r.folder, p.log.folders[r.folder].dir
+			ui.After(func() {
+				if a.project != p || p.log.selected != selected || folder < 0 || folder >= len(p.log.folders) || p.log.folders[folder].dir != dir {
+					return
+				}
+				a.toggleLogFolder(p, folder)
+			})
+		} else if r.file >= 0 && r.file < len(p.log.files) {
 			file := p.log.files[r.file].Path
-			ui.After(func() { a.compareLogFile(p, file) })
+			ui.After(func() {
+				if a.project != p || p.log.selected != selected {
+					return
+				}
+				a.compareLogFile(p, file)
+			})
 		}
 	}
 	if pane.Shortcut(0, "right") {
-		ui.After(func() { a.stepLogFile(p, true) })
+		selected := p.log.selected
+		ui.After(func() {
+			if a.project != p || p.log.selected != selected {
+				return
+			}
+			a.stepLogFile(p, true)
+		})
 	}
 	if pane.Shortcut(0, "left") {
-		ui.After(func() { a.stepLogFile(p, false) })
+		selected := p.log.selected
+		ui.After(func() {
+			if a.project != p || p.log.selected != selected {
+				return
+			}
+			a.stepLogFile(p, false)
+		})
 	}
 }
 
@@ -206,7 +252,7 @@ func (a *App) logFileRowMenu(p *project, r logFileRow) func(*ui.MenuItems) {
 		l, g, lang := &p.log, a.text.Git, a.language()
 		menu.WidthRange(200, 280)
 		root, commit, hasCommit := a.selectedLogCommit(p)
-		rowIndex := a.logFileIndex(r.key)
+		selected, key := l.selected, r.key
 		if r.file < 0 {
 			var preselect []string
 			if r.folder >= 0 && r.folder < len(l.folders) {
@@ -218,34 +264,62 @@ func (a *App) logFileRowMenu(p *project, r logFileRow) func(*ui.MenuItems) {
 			}
 			if menu.Item(i18n.Shared(lang, "desktop.gitHistory.partialCherryPickSelected")).Disabled(!hasCommit || len(preselect) == 0 || !a.gitPatchAvailable(p)).Clicked() {
 				ui.After(func() {
-					a.selectLogFileRow(p, rowIndex)
-					a.beginPartialCherryPick(p, root, commit, preselect, surfaceContextMenu)
+					if a.project != p || p.log.selected != selected || !a.gitPatchAvailable(p) {
+						return
+					}
+					liveRoot, liveCommit, ok := a.selectedLogCommit(p)
+					if !ok || liveRoot != root || liveCommit.Hash != commit.Hash {
+						return
+					}
+					if rowIndex := a.logFileIndex(key); rowIndex >= 0 {
+						a.selectLogFileRow(p, rowIndex)
+					}
+					a.beginPartialCherryPick(p, liveRoot, liveCommit, preselect, surfaceContextMenu)
 				})
 			}
 			return
 		}
-		if r.file >= len(l.files) {
+		if r.file < 0 || r.file >= len(l.files) {
 			return
 		}
 		file := l.files[r.file]
 		_, canCompare := a.reviewKernel()
 		if menu.Item(g.CompareChanges).Icon(a.actionIcon(actionicons.Diff)).Disabled(!canCompare).Clicked() {
 			ui.After(func() {
-				a.selectLogFileRow(p, rowIndex)
+				if _, ok := a.reviewKernel(); a.project != p || p.log.selected != selected || !ok {
+					return
+				}
+				if rowIndex := a.logFileIndex(key); rowIndex >= 0 {
+					a.selectLogFileRow(p, rowIndex)
+				}
 				a.compareLogFileOnSurface(p, file.Path, surfaceContextMenu)
 			})
 		}
 		if menu.Item(g.FileHistory).Icon(a.actionIcon(actionicons.History)).Clicked() {
 			ui.After(func() {
-				a.selectLogFileRow(p, rowIndex)
+				if a.project != p || p.log.selected != selected {
+					return
+				}
+				if rowIndex := a.logFileIndex(key); rowIndex >= 0 {
+					a.selectLogFileRow(p, rowIndex)
+				}
 				a.showLogFileHistoryOnSurface(p, file.Path, surfaceContextMenu)
 			})
 		}
 		menu.Separator()
 		if menu.Item(i18n.Shared(lang, "desktop.gitHistory.partialCherryPickSelected")).Disabled(!hasCommit || !a.gitPatchAvailable(p)).Clicked() {
 			ui.After(func() {
-				a.selectLogFileRow(p, rowIndex)
-				a.beginPartialCherryPick(p, root, commit, []string{commitFileIdentity(file)}, surfaceContextMenu)
+				if a.project != p || p.log.selected != selected || !a.gitPatchAvailable(p) {
+					return
+				}
+				liveRoot, liveCommit, ok := a.selectedLogCommit(p)
+				if !ok || liveRoot != root || liveCommit.Hash != commit.Hash {
+					return
+				}
+				if rowIndex := a.logFileIndex(key); rowIndex >= 0 {
+					a.selectLogFileRow(p, rowIndex)
+				}
+				a.beginPartialCherryPick(p, liveRoot, liveCommit, []string{commitFileIdentity(file)}, surfaceContextMenu)
 			})
 		}
 	}
@@ -255,32 +329,43 @@ func (a *App) logFileRowMenu(p *project, r logFileRow) func(*ui.MenuItems) {
 // a file, so a folder's files line up with its sub-folders.
 func (a *App) drawLogFileArrow(p *project, r logFileRow) {
 	ui.Part("arrow")
-	slot := ui.Row().Size(treelist.Disclosure, treelist.Icon).Shrink(0).Center()
 	if !r.branch {
+		ui.Row().Size(treelist.Disclosure, treelist.Icon).Shrink(0)
 		return
 	}
-	name := i18n.Shared(a.language(), "native.collapseDirectory")
-	chevron := icons.ChevronDown
+	name, chevron := i18n.Shared(a.language(), "native.collapseDirectory"), icons.ChevronDown
 	if !r.expanded {
-		name = i18n.Shared(a.language(), "native.expandDirectory")
-		chevron = icons.ChevronRight
+		name, chevron = i18n.Shared(a.language(), "native.expandDirectory"), icons.ChevronRight
 	}
-	slot = slot.HitWith(ui.ID(), name+" "+r.label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, Expandable: true, Expanded: r.expanded, SkipFocus: true})
+	expanded := r.expanded
+	slot := ui.DisclosureBase(&expanded, name+" "+r.label).
+		Size(treelist.Disclosure, treelist.Icon).Shrink(0).Radius(3).
+		Hover(ui.Look{}.Background(a.colors.Active)).
+		Focus(ui.Look{}.Ring(2, a.theme.Ring))
 	slot.Children(func() {
 		ui.Icon(chevron).Size(12, 12).Color(a.colors.Subtle)
 	})
-	if slot.Clicked() {
+	if slot.Changed() {
+		key, folder, dir, selected := r.key, r.folder, r.label, p.log.selected
 		ui.After(func() {
-			a.selectLogFileRow(p, a.logFileIndex(r.key))
-			a.toggleLogFolder(p, r.folder)
+			if a.project != p || p.log.selected != selected {
+				return
+			}
+			if folder < 0 || folder >= len(p.log.folders) || p.log.folders[folder].dir != dir {
+				return
+			}
+			if idx := a.logFileIndex(key); idx >= 0 {
+				a.selectLogFileRow(p, idx)
+			}
+			a.toggleLogFolder(p, folder)
 		})
 	}
 }
 
-// logFileIndex is the index of the row with key among the changed files' rows, or 0 when it is
+// logFileIndex is the index of the row with key among the changed files' rows, or -1 when it is
 // gone.
 func (a *App) logFileIndex(key int) int {
-	return max(slices.IndexFunc(a.logView.fileRows, func(r logFileRow) bool { return r.key == key }), 0)
+	return slices.IndexFunc(a.logView.fileRows, func(r logFileRow) bool { return r.key == key })
 }
 
 // logFileStatus is the width of the letter of a changed file's change, before its icon.
@@ -359,8 +444,14 @@ func (a *App) selectLogFileRow(p *project, i int) {
 	}
 	r := v.fileRows[i]
 	if r.file < 0 {
+		if r.folder < 0 || r.folder >= len(p.log.folders) {
+			return
+		}
 		v.file, v.folder = "", p.log.folders[r.folder].dir
 	} else {
+		if r.file >= len(p.log.files) {
+			return
+		}
 		v.file, v.folder = p.log.files[r.file].Path, ""
 	}
 }
@@ -370,6 +461,9 @@ func (a *App) selectLogFileRow(p *project, i int) {
 // folder.
 func (a *App) toggleLogFolder(p *project, g int) {
 	l, v := &p.log, &a.logView
+	if g < 0 || g >= len(l.folders) {
+		return
+	}
 	dir := l.folders[g].dir
 	if l.closedFolders[dir] {
 		delete(l.closedFolders, dir)

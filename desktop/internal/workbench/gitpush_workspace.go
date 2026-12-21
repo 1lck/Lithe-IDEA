@@ -54,8 +54,10 @@ type workspacePushState struct {
 	// targets answer divergent upstreams by repository ID.
 	targets map[string]core.PushTargetChoice
 	// tagsOn is the Push tags checkbox, and tags indexes workspacePushTagChoices.
-	tagsOn bool
-	tags   int
+	tagsOn           bool
+	tags             int
+	tagsSelectActive bool
+	tagsSelectGen    int
 	// selRepo and selCommit are the selected commit, whose files the right side lists.
 	selRepo   string
 	selCommit string
@@ -301,6 +303,9 @@ func (a *App) chooseWorkspacePushTarget(p *project, id string, target core.PushT
 	s := &p.review.workspacePush
 	if s.busy || s.loading {
 		return
+	}
+	if s.targets == nil {
+		s.targets = map[string]core.PushTargetChoice{}
 	}
 	s.targets[id] = target
 	a.loadWorkspacePush(p)

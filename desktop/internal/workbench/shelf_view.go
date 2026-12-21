@@ -157,7 +157,7 @@ func (a *App) drawShelfFiles(p *project) ui.Box {
 		case s.tree.empty():
 			a.gitEmpty(i18n.Shared(lang, "native.noSavedChanges"))
 		default:
-			a.drawSavedFileList(&s.tree, func(file savedPath) { a.openShelfFile(p, file) })
+			a.drawSavedFileList(p, &s.tree, func(file savedPath) { a.openShelfFile(p, file) })
 		}
 	})
 }
