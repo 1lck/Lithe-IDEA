@@ -403,8 +403,15 @@ func (r *Registry) BundledForPath(path string) (*Language, bool) {
 // bundled syntax selected by fallbackPath when id names a grammarless plugin language.
 func (r *Registry) SyntaxForLanguage(id, fallbackPath string) *Syntax {
 	if id != "" {
-		if s := r.Syntax(id); s != nil {
+		r.mu.Lock()
+		s := r.syntaxLocked(id)
+		allowFallback := s == nil && r.isBundledFallbackAllowedLocked(id)
+		r.mu.Unlock()
+		if s != nil {
 			return s
+		}
+		if !allowFallback {
+			return nil
 		}
 	}
 	if fallbackPath != "" {
@@ -416,13 +423,21 @@ func (r *Registry) SyntaxForLanguage(id, fallbackPath string) *Syntax {
 }
 
 // CommentsForLanguage returns the comment delimiters for language id, or falls back to the
-// bundled language selected by fallbackPath when id has neither comments nor a grammar.
+// bundled language selected by fallbackPath when id names a grammarless plugin language with
+// no comments of its own.
 func (r *Registry) CommentsForLanguage(id, fallbackPath string) Comments {
 	if id != "" {
-		if language, ok := r.Language(id); ok {
-			if language.Comments != (Comments{}) || language.hasGrammar() {
-				return language.Comments
-			}
+		r.mu.Lock()
+		language, ok := r.languageLocked(id)
+		if ok && (language.Comments != (Comments{}) || language.hasGrammar()) {
+			comments := language.Comments
+			r.mu.Unlock()
+			return comments
+		}
+		allowFallback := r.isBundledFallbackAllowedLocked(id)
+		r.mu.Unlock()
+		if !allowFallback {
+			return Comments{}
 		}
 	}
 	if fallbackPath != "" {
@@ -431,6 +446,16 @@ func (r *Registry) CommentsForLanguage(id, fallbackPath string) Comments {
 		}
 	}
 	return Comments{}
+}
+
+// isBundledFallbackAllowedLocked reports whether id may inherit the bundled language of a
+// fallback path: only a plugin language that does not map to a bundled ID (such as "clangd").
+func (r *Registry) isBundledFallbackAllowedLocked(id string) bool {
+	if _, isBundled := bundledLanguage(CanonicalID(id)); isBundled {
+		return false
+	}
+	_, isPlugin := r.plugins[id]
+	return isPlugin
 }
 
 // KnownLanguageIDs returns the sorted, deduplicated list of bundled and plugin language IDs.
@@ -565,6 +590,10 @@ func (r *Registry) pluginForName(name string) *Language {
 func (r *Registry) Syntax(id string) *Syntax {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.syntaxLocked(id)
+}
+
+func (r *Registry) syntaxLocked(id string) *Syntax {
 	language, ok := r.languageLocked(id)
 	if !ok {
 		return nil

@@ -4,8 +4,8 @@
   "group": "语言与高亮",
   "capability": "设置全局和项目级文件类型映射，并即时更新高亮与编辑行为",
   "owner": "Editor / Settings",
-  "verification": "在设置中新增全局与项目映射并保存，检查已打开文件和差异视图的高亮、行注释与语言服务更新；验证项目规则优先、非法规则提示、外部改动冲突保护，以及保存忙态禁用作用域 Choice 并关闭已展开语言 Select 弹层（macOS 无头已验，Windows/Linux 待对应平台实机或 CI 验证）。",
-  "notes": "全局规则存于应用偏好目录，项目规则存于工作区的 .lithe/file-type-mappings.json；仅确认保存时写入。",
+  "verification": "在设置中新增全局与项目映射并保存，检查已打开文件和差异视图的高亮、行注释与语言服务更新；验证项目规则优先、非法规则提示、外部改动冲突保护，以及保存忙态禁用作用域 Choice 并关闭已展开语言 Select 弹层（macOS 无头已验，Windows/Linux 待对应平台实机或 CI 验证）。 Refs #3297：TestSyntaxAndCommentsForLanguageFallbackRules 与 TestFileTypeMappingToPlaintextDisablesSyntaxAndLineComment 覆盖显式映射为 plaintext（及 text/systemrdl/tla 别名）、无语法内置语言、未知语言 ID 与覆盖 plaintext 的插件语言不回退到路径后缀语法/注释，并保留非内置无语法插件包装语言（如 clangd）的回退（macOS 无头 + -race 通过，原生窗口与 Windows/Linux 未执行，verificationStatus 保持 pending）。",
+  "notes": "全局规则存于应用偏好目录，项目规则存于工作区的 .lithe/file-type-mappings.json；仅确认保存时写入。 Refs #3297：`Registry.SyntaxForLanguage` 与 `Registry.CommentsForLanguage` 仅允许非内置插件包装语言按 `fallbackPath` 回退到内置语法或注释，避免将源码文件显式映射为 `plaintext` 等无语法语言时误回退。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",

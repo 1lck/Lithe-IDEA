@@ -1504,3 +1504,201 @@ func TestDiffTabAsyncGrammarPreservesEditorStateAndJumpToSource(t *testing.T) {
 		}
 	})
 }
+
+func TestDiffTabStepFileClearsLinkHover(t *testing.T) {
+	dir := newTestRepository(t)
+	firstPath := filepath.Join(dir, "First.java")
+	secondPath := filepath.Join(dir, "Second.go")
+	if err := os.WriteFile(firstPath, []byte("public class First {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(secondPath, []byte("package main\nfunc main() {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "add", "First.java", "Second.go")
+	gitRun(t, dir, "commit", "-m", "two files")
+	if err := os.WriteFile(firstPath, []byte("public class First { int x = 1; }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(secondPath, []byte("package main\nfunc main() { _ = 1 }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openCommit(dir)
+	p.diffs.split = true
+	d := h.app.openDiff(p, changeOf(t, p, "First.java"), surfaceButton)
+	if d == nil {
+		t.Fatal("no Diff tab opened for First.java")
+	}
+	h.await("First.java split diff loaded", func() bool { return !d.loading && d.before != nil && d.after != nil })
+
+	// Hover on the before side, then step to Second.go.
+	h.app.linkHover.view = d.before.view
+	delta := 1
+	if d.fileIndex() == len(d.files)-1 {
+		delta = -1
+	}
+	h.app.stepFile(p, d, delta)
+	if h.app.linkHover.view != nil {
+		t.Fatalf("stepFile kept linkHover.view pointing at closed before editor: %p", h.app.linkHover.view)
+	}
+	h.await("Second.go split diff loaded", func() bool {
+		return d.change.Path == "Second.go" && !d.loading && d.before != nil && d.after != nil
+	})
+
+	// Hover on the after side, then step back to First.java.
+	h.app.linkHover.view = d.after.view
+	h.app.stepFile(p, d, -delta)
+	if h.app.linkHover.view != nil {
+		t.Fatalf("stepFile kept linkHover.view pointing at closed after editor: %p", h.app.linkHover.view)
+	}
+	h.await("First.java reloaded", func() bool {
+		return d.change.Path == "First.java" && !d.loading && d.after != nil
+	})
+}
+
+func TestDiffTabSamePathGrammarRefreshKeepsCurrentGrammar(t *testing.T) {
+	dir := newTestRepository(t)
+	lines := newGitJavaLongFile(20)
+	mainPath := filepath.Join(dir, "Main.java")
+	if err := os.WriteFile(mainPath, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "add", "Main.java")
+	gitRun(t, dir, "commit", "-m", "initial")
+	lines[5] = "return changedValue;"
+	if err := os.WriteFile(mainPath, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openCommit(dir)
+	p.diffs.split = true
+	d := h.app.openDiff(p, changeOf(t, p, "Main.java"), surfaceButton)
+	if d == nil {
+		t.Fatal("no Diff tab opened for Main.java")
+	}
+	h.await("initial java diff grammar loaded", func() bool {
+		return !d.loading && d.before != nil && d.after != nil && d.grammar != nil && d.grammar.Language().ID == "java"
+	})
+	origBefore, origAfter := d.before, d.after
+	javaGrammar := d.grammar
+
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var releaseOnce, gateOnce sync.Once
+	unlock := func() { releaseOnce.Do(func() { close(release) }) }
+	defer unlock()
+	h.app.diffGrammarResolver = func(ctx context.Context, registry *syntax.Registry, path string) (string, *syntax.Syntax, bool) {
+		if path == "Main.java" {
+			blocked := false
+			gateOnce.Do(func() { blocked = true })
+			if blocked {
+				select {
+				case started <- struct{}{}:
+				default:
+				}
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return "", nil, false
+				}
+			}
+			return "yaml", registry.Syntax("yaml"), true
+		}
+		return h.app.resolvePathLanguage(ctx, registry, path)
+	}
+
+	h.app.refreshOpenDocumentLanguages(p)
+	waitDiffGrammarGate(t, started, "same-path refresh grammar lookup started")
+
+	if d.grammar != javaGrammar {
+		t.Fatalf("refreshOpenDocumentLanguages cleared tab grammar before lookup completed: got %v, want java", d.grammar)
+	}
+	h.app.presentDiff(d)
+	if d.before.grammar != javaGrammar || d.after.grammar != javaGrammar {
+		t.Fatalf("presentDiff during in-flight refresh flashed unhighlighted grammar: before=%v after=%v, want java",
+			d.before.grammar, d.after.grammar)
+	}
+
+	unlock()
+	h.await("yaml diff grammar delivered", func() bool {
+		return d.grammar != nil && d.grammar.Language().ID == "yaml"
+	})
+	if d.before != origBefore || d.after != origAfter {
+		t.Fatal("same-path grammar refresh replaced diff editors")
+	}
+	if d.before.grammar == nil || d.before.grammar.Language().ID != "yaml" ||
+		d.after.grammar == nil || d.after.grammar.Language().ID != "yaml" {
+		t.Fatalf("side grammars after refresh = (before=%v, after=%v), want yaml", d.before.grammar, d.after.grammar)
+	}
+}
+
+func TestDiffTabReusedEditorUpdatesSideLabel(t *testing.T) {
+	dir := newTestRepository(t)
+	lines := newGitJavaLongFile(12)
+	mainPath := filepath.Join(dir, "Main.java")
+	if err := os.WriteFile(mainPath, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "add", "Main.java")
+	gitRun(t, dir, "commit", "-m", "initial")
+	lines[3] = "return updatedValue;"
+	if err := os.WriteFile(mainPath, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openCommit(dir)
+	p.diffs.split = true
+	d := h.app.openDiff(p, changeOf(t, p, "Main.java"), surfaceButton)
+	if d == nil {
+		t.Fatal("no Diff tab opened for Main.java")
+	}
+	h.await("initial split diff loaded", func() bool {
+		return !d.loading && d.plan != nil && d.before != nil && d.after != nil
+	})
+	pumpDiffFrame(t, h)
+
+	hitLabel := func(id gfx.ID) string {
+		for _, hit := range h.driver.Snapshot().Hits {
+			if hit.ID == id {
+				return hit.Label
+			}
+		}
+		return ""
+	}
+	origBefore := d.before
+	wantHead := h.shared("native.head") + " Main.java"
+	wantIndex := h.shared("git.diff.indexVersion") + " Main.java"
+	if d.before.label != wantHead || hitLabel(d.before.hit) != wantHead {
+		t.Fatalf("initial before label = (%q, hit=%q), want %q", d.before.label, hitLabel(d.before.hit), wantHead)
+	}
+
+	// Ignoring whitespace drops the block plan, so the left label changes from HEAD to Index.
+	h.app.setDiffWhitespace(p, d, true)
+	h.await("whitespace-ignored diff reloaded", func() bool {
+		return !d.loading && d.plan == nil && d.file != nil
+	})
+	pumpDiffFrame(t, h)
+	if d.before != origBefore {
+		t.Fatal("setDiffWhitespace replaced before editor instead of reusing it")
+	}
+	if d.before.label != wantIndex || hitLabel(d.before.hit) != wantIndex {
+		t.Fatalf("whitespace-ignored before label = (%q, hit=%q), want %q", d.before.label, hitLabel(d.before.hit), wantIndex)
+	}
+
+	// Restoring whitespace mode brings the block plan and HEAD label back.
+	h.app.setDiffWhitespace(p, d, false)
+	h.await("whitespace-sensitive diff reloaded", func() bool {
+		return !d.loading && d.plan != nil && d.file != nil
+	})
+	pumpDiffFrame(t, h)
+	if d.before != origBefore {
+		t.Fatal("restoring whitespace mode replaced before editor instead of reusing it")
+	}
+	if d.before.label != wantHead || hitLabel(d.before.hit) != wantHead {
+		t.Fatalf("restored before label = (%q, hit=%q), want %q", d.before.label, hitLabel(d.before.hit), wantHead)
+	}
+}
