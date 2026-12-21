@@ -125,6 +125,10 @@ func (k *remoteHostKernel) GitStatus(ctx context.Context, root string) (core.Git
 		})
 }
 
+func (k *remoteHostKernel) GitStatusWithIgnored(ctx context.Context, root string) (core.GitStatus, error) {
+	return k.GitStatus(ctx, root)
+}
+
 func (k *remoteHostKernel) watchContext(ctx context.Context, root string, includeIgnoreCase bool) (core.GitWatchContext, bool, error) {
 	type answer struct {
 		watch core.GitWatchContext
@@ -516,6 +520,10 @@ func (k *reconnectLogKernel) GitStatus(ctx context.Context, root string) (core.G
 		k.mu.Unlock()
 	}
 	return k.remoteHostKernel.GitStatus(ctx, root)
+}
+
+func (k *reconnectLogKernel) GitStatusWithIgnored(ctx context.Context, root string) (core.GitStatus, error) {
+	return k.GitStatus(ctx, root)
 }
 
 func (*reconnectLogKernel) AssignRepositoryColors(context.Context, core.RepositoryColorRequest) (core.RepositoryColors, error) {

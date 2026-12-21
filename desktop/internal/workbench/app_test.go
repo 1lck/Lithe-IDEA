@@ -45,6 +45,24 @@ func (k *testKernel) ReduceChromeLayout(ctx context.Context, catalog []core.Chro
 	return k.Client.ReduceChromeLayout(ctx, catalog, state, action)
 }
 
+// realGitStatusKernel keeps the test window's isolated environment, but
+// delegates both ordinary and ignored-path status reads to the repository.
+type realGitStatusKernel struct {
+	*testKernel
+}
+
+func (k *realGitStatusKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
+	return k.Client.GitStatus(ctx, root)
+}
+
+func (k *realGitStatusKernel) GitStatusWithIgnored(ctx context.Context, root string) (core.GitStatus, error) {
+	return k.Client.GitStatusWithIgnored(ctx, root)
+}
+
+func newRealGitStatusKernel() *realGitStatusKernel {
+	return &realGitStatusKernel{testKernel: &testKernel{Client: core.NewClient()}}
+}
+
 // harness is a window driven without a screen.
 type harness struct {
 	t   testing.TB
