@@ -5,7 +5,7 @@
   "capability": "浏览提交历史、分支图谱和改动文件，筛选和操作历史提交，并从 Reflog 找回丢失的提交",
   "owner": "Git",
   "verification": "打开版本控制日志，按分支、作者、日期和路径筛选，滚动加载、选择提交并打开文件差异；连续向下快滚时应比慢滚更早请求下一页，反向、暂停或切换筛选后不沿用上一次快滚速度，追加历史不跳动、不重复请求；右键提交行执行“与本地比较”，核对单提交打开只读 Diff（含未跟踪文件与无差异提示）、多选/比较中禁用及嵌套多仓按提交所在仓库比较；右键提交行执行“部分拣选更改…”或从改动文件面板工具栏/行右键执行“部分拣选所选更改…”，验证单文件/文件夹/重命名文件的勾选预览、可选暂存、冲突诊断拦截、不提交应用（HEAD 不变）、初始提交与未保存文档拒绝及取消销毁；检查图谱悬停定位与历史操作确认。调整日志上限，达到上限时应提示而非报错。 Viva #2766：在两个仓库分别提交 config.go 与 config.go.bak，在其中一个仓库再提交 other/config.go 和第二次修改。从项目树与编辑器的文件菜单打开历史，检查所属仓库及两个同路径提交。手动应用预填值，再输入大写片段，检查前缀和同名目录也能命中。分别在两种 diff.relative 设置的子目录和多仓混排中点击提交详情时钟，验证当前仓库范围和按显示路径做子串查询。清除、同库刷新、切换分支与仓库，并从空的筛选页继续加载。在支持该文件名的系统上测试引号、反斜杠、同显示值和不同字节拼写。 Reflog：硬重置并修订一次提交后，从“Git: 找回提交（Reflog）…”打开对话框，检查条目按时间倒序、丢失的提交标为“不在分支上”且勾选筛选后只剩它们；刷新后选中项保持；对丢失的提交新建分支、检出修订和重置当前分支均打开对应对话框并作用于该提交。用 BenchmarkGitLogSteady 检查 1 万分支、5 万提交下重复绘制时分支行缓存命中零分配；切换仓库、折叠、搜索、收藏后核对顺序和选中提交的标签，确认同数量引用替换不会显示旧数据。用 BenchmarkGitLogAppend100 在已有 1,000、5,000、10,000 条历史时追加 100 条，比较分页分配和主线程发布时间。跨过历史上下文窗口后核对过滤结果、长边、当前分支高亮与选中提交；多仓同哈希仍须定位到对应仓库。对比 BenchmarkGitLogAppend100 的投影分配量，核对直接解码与通用解码的提交行、空结果、错误详情和取消结果一致。",
-  "notes": "历史读取有可配置上限，达到上限后需要调整设置才能查看更早提交；历史改写受预检和复核约束。提交行右键“与本地比较”复用 Core git.comparison 与 git.diff 对比单个提交修订与对应仓库工作区（含未跟踪文件）。文件级部分拣选（Part of #3068）复用 Core git.patchExport（commits/MetadataOnly/Paths）、git.patchPreview 与 git.patchApply，支持应用前预览、可选同步暂存且不创建提交（代码块级挑选与多提交批量排序仍在 #3068 跟踪）。 Viva 项目树与编辑器的文件菜单使用固定 Core 返回的字面仓库相对路径，按 Git 的大小写和原始字符比较。提交详情时钟和手动 Paths 在当前日志范围内对 Git 显示路径做忽略大小写的子串匹配。 Reflog 由 Core 的 git.reflog 读取 HEAD 的 reflog 并判定提交是否仍被分支、标签或远程跟踪分支引用；对话框最多读最新 500 条。Reflog 对话框在加载或分支/历史写入进行中禁用多仓选择器并拦截列表双击与动作重入，重置当前分支弹窗在历史写入进行中禁用模式选择按钮，由 git_reflog_history_disabled_inputs_test.go 与 git_reflog_history_disabled_inputs_visual_test.go 覆盖。 当项目的 git.status 读取失败时，Git 日志页与提交页一致展示失败原因并提供重试按钮（工具栏刷新同样触发重新读取），不误报为“此项目不是 Git 仓库”。 Reflog 弹窗在加载/写入期间通过独立身份禁用并关闭多仓下拉与仅看未引用复选框，并在 loadGitReflog 中拦截并发重复读取；列表点击与双击 ui.After、底部动作按钮与 selectGitReflogRepository 同仓早退均补齐忙碌守卫（Part of #1821）。 Git 日志详情改动文件树文件夹折叠箭头（drawLogFileArrow）已迁移为 Viva 原生 ui.DisclosureBase（支持 Tab 聚焦、2px 焦点环与 Space/Enter 展开/折叠），并补齐工具栏/重试/菜单/键盘导航的 ui.After 实时归属守卫及 logFileIndex/selectLogFileRow/toggleLogFolder 越界保护，同时移除 logFileRowMenu 中不可达的重复负数判定（Part of #1821）。",
+  "notes": "历史读取有可配置上限，达到上限后需要调整设置才能查看更早提交；历史改写受预检和复核约束。提交行右键“与本地比较”复用 Core git.comparison 与 git.diff 对比单个提交修订与对应仓库工作区（含未跟踪文件）。文件级部分拣选（Part of #3068）复用 Core git.patchExport（commits/MetadataOnly/Paths）、git.patchPreview 与 git.patchApply，支持应用前预览、可选同步暂存且不创建提交（代码块级挑选与多提交批量排序仍在 #3068 跟踪）。 Viva 项目树与编辑器的文件菜单使用固定 Core 返回的字面仓库相对路径，按 Git 的大小写和原始字符比较。提交详情时钟和手动 Paths 在当前日志范围内对 Git 显示路径做忽略大小写的子串匹配。 Reflog 由 Core 的 git.reflog 读取 HEAD 的 reflog 并判定提交是否仍被分支、标签或远程跟踪分支引用；对话框最多读最新 500 条。Reflog 对话框在加载或分支/历史写入进行中禁用多仓选择器并拦截列表双击与动作重入，重置当前分支弹窗在历史写入进行中禁用模式选择按钮，由 git_reflog_history_disabled_inputs_test.go 与 git_reflog_history_disabled_inputs_visual_test.go 覆盖。 当项目的 git.status 读取失败时，Git 日志页与提交页一致展示失败原因并提供重试按钮（工具栏刷新同样触发重新读取），不误报为“此项目不是 Git 仓库”。 Reflog 弹窗在加载/写入期间通过独立身份禁用并关闭多仓下拉与仅看未引用复选框，并在 loadGitReflog 中拦截并发重复读取；列表点击与双击 ui.After、底部动作按钮与 selectGitReflogRepository 同仓早退均补齐忙碌守卫（Part of #1821）。 Git 日志详情改动文件树文件夹折叠箭头（drawLogFileArrow）已迁移为 Viva 原生 ui.DisclosureBase（支持 Tab 聚焦、2px 焦点环与 Space/Enter 展开/折叠），并补齐工具栏/重试/菜单/键盘导航的 ui.After 实时归属守卫及 logFileIndex/selectLogFileRow/toggleLogFolder 越界保护，同时移除 logFileRowMenu 中不可达的重复负数判定（Part of #1821）。 Git 日志提交定位（showCommitInGitLog）已接入 Core git.historyLocate（Part of #2651）：按 date 顺序有界跨页定位完整 40 位提交哈希并去重追加，保留与游标一致的 resumeToken，支持 historyChanged 有界重载恢复、分支筛选耗尽回退全部分支、进行中翻页排队、取消/过期时关闭返回游标，以及多仓库归并预算约束与统一日志/本地化提示。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -45,7 +45,11 @@
       "desktop/internal/workbench/workbench_native_disabled_controls_test.go",
       "desktop/internal/workbench/workbench_native_disabled_controls_visual_test.go",
       "desktop/internal/workbench/git_tree_disclosures_test.go",
-      "desktop/internal/workbench/git_tree_disclosures_visual_test.go"
+      "desktop/internal/workbench/git_tree_disclosures_visual_test.go",
+      "desktop/internal/core/git_history_locate.go",
+      "desktop/internal/core/git_history_locate_test.go",
+      "desktop/internal/workbench/git_history_locate.go",
+      "desktop/internal/workbench/git_history_locate_test.go"
     ]
   },
   "windows": {
@@ -87,7 +91,11 @@
       "desktop/internal/workbench/workbench_native_disabled_controls_test.go",
       "desktop/internal/workbench/workbench_native_disabled_controls_visual_test.go",
       "desktop/internal/workbench/git_tree_disclosures_test.go",
-      "desktop/internal/workbench/git_tree_disclosures_visual_test.go"
+      "desktop/internal/workbench/git_tree_disclosures_visual_test.go",
+      "desktop/internal/core/git_history_locate.go",
+      "desktop/internal/core/git_history_locate_test.go",
+      "desktop/internal/workbench/git_history_locate.go",
+      "desktop/internal/workbench/git_history_locate_test.go"
     ]
   },
   "linux": {
@@ -129,7 +137,11 @@
       "desktop/internal/workbench/workbench_native_disabled_controls_test.go",
       "desktop/internal/workbench/workbench_native_disabled_controls_visual_test.go",
       "desktop/internal/workbench/git_tree_disclosures_test.go",
-      "desktop/internal/workbench/git_tree_disclosures_visual_test.go"
+      "desktop/internal/workbench/git_tree_disclosures_visual_test.go",
+      "desktop/internal/core/git_history_locate.go",
+      "desktop/internal/core/git_history_locate_test.go",
+      "desktop/internal/workbench/git_history_locate.go",
+      "desktop/internal/workbench/git_history_locate_test.go"
     ]
   },
   "legacy": {
