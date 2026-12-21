@@ -103,6 +103,37 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.git.settings.autoFetchRepos",
+      "description": "Git settings page: heading for the per-repository background fetch switches",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.autoFetchReposHelp",
+      "description": "Git settings page: info explaining per-repository background fetch switches",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.autoFetchRepoSwitch",
+      "description": "Git settings page: accessible label of a repository's background fetch switch",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "repo": "string"
+      }
+    },
+    {
+      "id": "desktop.git.settings.autoFetchRepoAuthPaused",
+      "description": "Git settings page: status badge on the repository whose authentication failure paused background fetch",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -119,7 +150,11 @@
       "desktop.git.settings.autoFetchMinutes": "{count} minutes",
       "desktop.git.settings.autoFetchHour": "1 hour",
       "desktop.git.settings.autoFetchHours": "{count} hours",
-      "desktop.git.autoFetch.paused": "Background fetch paused: a remote needs credentials. It resumes after a fetch, pull or push you start succeeds."
+      "desktop.git.autoFetch.paused": "Background fetch paused: a remote needs credentials. It resumes after a fetch, pull or push you start succeeds.",
+      "desktop.git.settings.autoFetchRepos": "Repositories",
+      "desktop.git.settings.autoFetchReposHelp": "Choose which Git repositories in this project participate in background fetch. Turning a repository off skips it during background fetch while keeping manual Fetch and Pull available. This choice is remembered per repository.",
+      "desktop.git.settings.autoFetchRepoSwitch": "Fetch {repo} in background",
+      "desktop.git.settings.autoFetchRepoAuthPaused": "Paused (needs authentication)"
     },
     "zh-CN": {
       "desktop.git.settings.autoFetchSection": "后台获取",
@@ -134,7 +169,11 @@
       "desktop.git.settings.autoFetchMinutes": "{count} 分钟",
       "desktop.git.settings.autoFetchHour": "1 小时",
       "desktop.git.settings.autoFetchHours": "{count} 小时",
-      "desktop.git.autoFetch.paused": "后台获取已暂停：远程仓库需要认证。手动执行的获取、拉取或推送成功后会自动恢复。"
+      "desktop.git.autoFetch.paused": "后台获取已暂停：远程仓库需要认证。手动执行的获取、拉取或推送成功后会自动恢复。",
+      "desktop.git.settings.autoFetchRepos": "仓库",
+      "desktop.git.settings.autoFetchReposHelp": "选择当前项目中哪些 Git 仓库参与后台定期获取。关闭某个仓库后，后台获取会跳过它，不影响手动获取或拉取。各仓库的开关状态会分别记住。",
+      "desktop.git.settings.autoFetchRepoSwitch": "后台获取 {repo}",
+      "desktop.git.settings.autoFetchRepoAuthPaused": "已暂停（需要认证）"
     }
   }
 }

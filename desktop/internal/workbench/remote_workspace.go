@@ -424,6 +424,7 @@ func (a *App) loseRemote(p *project, session string, err error) {
 	a.stopRemoteWatch(p)
 	a.closeGitObservation(p)
 	a.stopAutoFetch(p)
+	a.publishAutoFetchRepos()
 	r.logNeedsReload = true
 	p.log.stopLogPublication()
 	logOwner, cursors := a.takeOwnedLogCursors(p)
