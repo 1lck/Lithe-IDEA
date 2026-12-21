@@ -851,8 +851,11 @@ type App struct {
 	// Production leaves both nil.
 	debugHostedPort        func(ctx context.Context, p *project, adapter debugAdapter) (int, error)
 	debugInitializeTrigger <-chan struct{}
-	kernel                 Kernel
-	store                  *store.Store
+	// debugOperationWatch, when set by a test, replaces the monotonic deadline timer
+	// for pending debug operations so timeouts fire deterministically.
+	debugOperationWatch func(operationID string, timeout time.Duration, onTimeout func()) (stop func())
+	kernel              Kernel
+	store               *store.Store
 	// startupPath is the project folder the window opens once it exists (Options.OpenPath).
 	startupPath string
 	startupFile string

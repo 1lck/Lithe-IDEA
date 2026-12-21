@@ -26,4 +26,5 @@ type debugStateKernel interface {
 	ReduceDebugVariablePage(ctx context.Context, state core.DebugVariablePageState, requested core.DebugVariablePageRequest, page []core.DebugVariablePageItem, newItemCount uint64) (bool, core.DebugVariablePageState, error)
 	PlanDebugDisassemblyWindow(ctx context.Context, direction, reference string, count, instructionsBefore uint32) (core.DebugDisassemblyFetch, error)
 	ReduceDebugDisassemblyPage(ctx context.Context, fetch core.DebugDisassemblyFetch, reply core.DebugDisassemblyReply, knownAddresses []string) (core.DebugDisassemblyStep, error)
+	CancelDebugOperation(ctx context.Context, sessionID, operationID string, reason core.DebugCancellationReason) (core.DebugUpdate, error)
 }
