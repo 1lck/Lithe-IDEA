@@ -217,3 +217,41 @@ func TestFileTypeMappingsStayOutsideInstalledPackage(t *testing.T) {
 	}
 	installedpackagetest.Outside(t, res.Snapshot.GlobalConfigPath)
 }
+
+func TestFileTypeMappingToPlaintextDisablesSyntaxAndLineComment(t *testing.T) {
+	root := t.TempDir()
+	mainPath := filepath.Join(root, "Main.java")
+	source := "public class Main {}\n"
+	if err := os.WriteFile(mainPath, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.app.setGlobalFileTypeMappings([]core.FileTypeMapping{{Pattern: "Main.java", LanguageID: "plaintext"}})
+	h.open(root)
+	p := h.app.project
+
+	h.app.openFile(p, mainPath)
+	h.settle()
+
+	doc := p.docs.byPath(mainPath)
+	if doc == nil {
+		t.Fatal("Main.java did not open")
+	}
+	if doc.languageID != "plaintext" {
+		t.Fatalf("languageID = %q, want plaintext", doc.languageID)
+	}
+	if doc.grammar != nil {
+		t.Fatalf("grammar = %v (lang %q), want nil for plaintext mapping", doc.grammar, doc.grammar.Language().ID)
+	}
+	for _, tok := range doc.view.SyntaxLine(nil, 0) {
+		if tok.Name != 0 {
+			t.Fatalf("expected uncolored tokens for plaintext mapping, got %v", doc.view.SyntaxLine(nil, 0))
+		}
+	}
+	doc.view.GoToLine(1)
+	h.app.runLineOperation(p, doc, core.ToggleLineComment)
+	h.settle()
+	if got := doc.view.TextSnapshot().String(); got != source {
+		t.Fatalf("ToggleLineComment modified plaintext-mapped Java file: got %q, want %q", got, source)
+	}
+}

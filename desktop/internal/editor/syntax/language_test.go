@@ -265,6 +265,79 @@ func TestLanguageLookupHelpersAndKnownIDs(t *testing.T) {
 	}
 }
 
+func TestSyntaxAndCommentsForLanguageFallbackRules(t *testing.T) {
+	r := NewRegistry()
+
+	// Explicit plaintext and aliases that resolve to plaintext must never fall back to fallbackPath.
+	for _, id := range []string{"plaintext", "text", "systemrdl", "tla"} {
+		if s := r.SyntaxForLanguage(id, "Main.java"); s != nil {
+			t.Errorf("SyntaxForLanguage(%q, Main.java) = %v, want nil", id, s.Language().ID)
+		}
+		if c := r.CommentsForLanguage(id, "Main.java"); c != (Comments{}) {
+			t.Errorf("CommentsForLanguage(%q, Main.java) = %+v, want empty", id, c)
+		}
+	}
+
+	// Any bundled language without a grammar must not borrow fallbackPath's bundled grammar.
+	for _, lang := range bundledLanguages {
+		if lang.hasGrammar() {
+			continue
+		}
+		if s := r.SyntaxForLanguage(lang.ID, "Main.java"); s != nil {
+			t.Errorf("SyntaxForLanguage(%q, Main.java) = %v, want nil", lang.ID, s.Language().ID)
+		}
+		if c := r.CommentsForLanguage(lang.ID, "Main.java"); c != lang.Comments {
+			t.Errorf("CommentsForLanguage(%q, Main.java) = %+v, want %+v", lang.ID, c, lang.Comments)
+		}
+	}
+
+	// Unknown language IDs must not fall back to fallbackPath.
+	if s := r.SyntaxForLanguage("no_such_lang", "Main.java"); s != nil {
+		t.Errorf("SyntaxForLanguage(no_such_lang, Main.java) = %v, want nil", s.Language().ID)
+	}
+	if c := r.CommentsForLanguage("no_such_lang", "Main.java"); c != (Comments{}) {
+		t.Errorf("CommentsForLanguage(no_such_lang, Main.java) = %+v, want empty", c)
+	}
+
+	// Grammarless non-bundled plugin wrapper languages still inherit the fallbackPath grammar and comments.
+	own := strings.Replace(demoGrammar, "source.demo", "source.own", 1)
+	if failed, _ := r.SetPluginLanguages([]PluginLanguage{
+		{ID: "clangd", Extensions: []string{"c", "lua"}},
+		{ID: "plaintext", Extensions: []string{"log"}},
+		{ID: "own", Extensions: []string{"own"}, Grammar: []byte(own)},
+		{ID: "commented", Extensions: []string{"cmt"}, Comments: Comments{Line: ";"}},
+	}); len(failed) != 0 {
+		t.Fatalf("SetPluginLanguages failed: %v", failed)
+	}
+	if s := r.SyntaxForLanguage("clangd", "main.c"); s == nil || s.Language().ID != "c" {
+		t.Errorf("SyntaxForLanguage(clangd, main.c) = %v, want c", s)
+	}
+	if c := r.CommentsForLanguage("clangd", "main.c"); c.Line != "//" {
+		t.Errorf("CommentsForLanguage(clangd, main.c) = %+v, want line //", c)
+	}
+	if c := r.CommentsForLanguage("clangd", "init.lua"); c.Line != "--" {
+		t.Errorf("CommentsForLanguage(clangd, init.lua) = %+v, want line --", c)
+	}
+	if s := r.SyntaxForLanguage("plaintext", "Main.java"); s != nil {
+		t.Errorf("SyntaxForLanguage(plaintext override, Main.java) = %v, want nil", s.Language().ID)
+	}
+	if c := r.CommentsForLanguage("plaintext", "Main.java"); c != (Comments{}) {
+		t.Errorf("CommentsForLanguage(plaintext override, Main.java) = %+v, want empty", c)
+	}
+	if s := r.SyntaxForLanguage("own", "Main.java"); s == nil || s.Language().ID != "own" {
+		t.Errorf("SyntaxForLanguage(own, Main.java) = %v, want own", s)
+	}
+	if c := r.CommentsForLanguage("own", "Main.java"); c != (Comments{}) {
+		t.Errorf("CommentsForLanguage(own, Main.java) = %+v, want empty", c)
+	}
+	if s := r.SyntaxForLanguage("commented", "main.c"); s == nil || s.Language().ID != "c" {
+		t.Errorf("SyntaxForLanguage(commented, main.c) = %v, want c", s)
+	}
+	if c := r.CommentsForLanguage("commented", "main.c"); c.Line != ";" {
+		t.Errorf("CommentsForLanguage(commented, main.c) = %+v, want line ;", c)
+	}
+}
+
 // tokenNames returns, for each text in want, the name of the token text starts in, at its first
 // occurrence in source.
 func tokenNames(t *testing.T, s *Syntax, source string, want map[string]string) map[string]string {

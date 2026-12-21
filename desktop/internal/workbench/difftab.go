@@ -231,7 +231,7 @@ type diffEditor struct {
 	view *editorview.View
 	// label names the view's control: the side and the path.
 	label string
-	// grammar is the grammar the view was made with.
+	// grammar is the grammar currently applied to the view.
 	grammar *syntax.Syntax
 	hit     gfx.ID
 	input   ui.Handlers
@@ -509,6 +509,9 @@ func (a *App) showDiff(p *project, root, commit string, change core.GitChange, f
 			t.aliasDocument = fileMenuDocumentRef{}
 		}
 	}
+	if change.Path != t.change.Path {
+		a.clearDiffLinkHover(t)
+	}
 	t.show(change)
 	if previousPath != "" && previousPath != t.documentPath(p) {
 		a.releaseIdleTablessDocument(p, previousPath)
@@ -578,6 +581,12 @@ func (a *App) selectDiff(p *project, id int) {
 	a.focus = focusTarget{diff: id}
 }
 
+func (a *App) clearDiffLinkHover(t *diffTab) {
+	if a.linkHover.view != nil && ((t.before != nil && a.linkHover.view == t.before.view) || (t.after != nil && a.linkHover.view == t.after.view)) {
+		a.linkHover.view = nil
+	}
+}
+
 // closeDiffTab closes Diff tab id. Its group shows the neighbouring tab instead and gives it
 // the keyboard; a group of the editor that this leaves empty goes, with its place in the
 // layout.
@@ -598,9 +607,7 @@ func (a *App) closeDiffTab(p *project, id int) {
 	t.grammarGen++
 	t.semanticDocPath = ""
 	t.pendingSemantic = nil
-	if a.linkHover.view != nil && ((t.before != nil && a.linkHover.view == t.before.view) || (t.after != nil && a.linkHover.view == t.after.view)) {
-		a.linkHover.view = nil
-	}
+	a.clearDiffLinkHover(t)
 	t.closeEditors()
 	p.diffs.list = slices.DeleteFunc(p.diffs.list, func(x *diffTab) bool { return x == t })
 	a.releaseIdleTablessDocument(p, t.documentPath(p))
@@ -762,7 +769,9 @@ func (a *App) loadDiffGrammar(p *project, t *diffTab) {
 	}
 	t.grammarGen++
 	grammarGen := t.grammarGen
-	t.grammarPath, t.grammar = path, nil
+	// Keep t.grammar intact on same-path refreshes so an in-flight presentDiff does not flash
+	// unhighlighted text; t.show already clears t.grammar when switching to another path.
+	t.grammarPath = path
 	registry := a.syntaxRegistry()
 	resolve := a.diffGrammarResolver
 	if resolve == nil {
@@ -997,7 +1006,16 @@ func (a *App) diffSideEditor(t *diffTab, e *diffEditor, pane *diffPane, before b
 		content = editorview.Prepare(pane.text)
 	}
 	editable := doc != nil
+	left, right := a.diffSideLabels(t)
+	label := right + " " + t.change.Path
+	if before {
+		label = left + " " + t.change.Path
+	}
 	if e != nil && e.view != nil {
+		if e.label != label {
+			e.label = label
+			e.view.SetLabel(label)
+		}
 		e.view.ShowContent(content)
 		if e.grammar != grammar {
 			e.grammar = grammar
@@ -1006,11 +1024,6 @@ func (a *App) diffSideEditor(t *diffTab, e *diffEditor, pane *diffPane, before b
 		e.view.SetReadOnly(!editable)
 		e.decorated = nil
 		return e
-	}
-	left, right := a.diffSideLabels(t)
-	label := right + " " + t.change.Path
-	if before {
-		label = left + " " + t.change.Path
 	}
 	e = &diffEditor{label: label, grammar: grammar}
 	cfg := editorview.Config{Label: label, Content: content, Syntax: grammar, Notify: a.invalidator.Invalidate}
@@ -1370,6 +1383,9 @@ func (a *App) stepFile(p *project, t *diffTab, by int) {
 		if t.fileMenuDocument.id != 0 {
 			t.aliasDocument = fileMenuDocumentRef{}
 		}
+	}
+	if change.Path != t.change.Path {
+		a.clearDiffLinkHover(t)
 	}
 	t.show(change)
 	if previousPath != "" && previousPath != t.documentPath(p) {
