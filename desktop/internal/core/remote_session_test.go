@@ -225,6 +225,12 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 	if wire, _, _, err := remoteWorkspaceRequest(ctx, "git.workspaceChangeGroups"); wire == nil || err != nil {
 		t.Fatalf("git.workspaceChangeGroups = %+v, %v, want the binding", wire, err)
 	}
+	if payloadOnlyCommands["git.reconcileDeletedSelection"] {
+		t.Fatal("git.reconcileDeletedSelection executes Git on the repository root and must not be payload-only")
+	}
+	if wire, _, _, err := remoteWorkspaceRequest(ctx, "git.reconcileDeletedSelection"); wire == nil || err != nil {
+		t.Fatalf("git.reconcileDeletedSelection = %+v, %v, want the binding", wire, err)
+	}
 	if wire, _, _, err := remoteWorkspaceRequest(ctx, "file.read"); wire == nil || err != nil {
 		t.Fatalf("file.read = %+v, %v, want the binding", wire, err)
 	}

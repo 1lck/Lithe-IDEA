@@ -1246,6 +1246,8 @@ func (a *App) executeDiskTreeRemoval(
 	failure func(i18n.Language, string) string,
 	snapshot historySnapshot,
 ) {
+	kernel := a.kernel
+	reconcile := p.captureDeletedGitSelection(full)
 	a.background(p, 0, func(ctx context.Context) func(*App) {
 		snapshot.take(ctx, "beforeDelete", paths, nil)
 		if ctx.Err() != nil {
@@ -1263,13 +1265,14 @@ func (a *App) executeDiskTreeRemoval(
 				removed = append(removed, paths[i])
 			}
 		}
+		reconcileErr := reconcileDeletedGitSelections(ctx, kernel, reconcile)
 		return func(a *App) {
 			_, removedDocs := a.removalPaths(p, removed)
 			a.closeOpenDocuments(p, removedDocs)
 			for _, rel := range removed {
 				a.relocateDirectoryRules(p, rel, "")
 			}
-			a.finishRemoval(p, paths, parents, performed, failed, reason, failure)
+			a.finishRemoval(p, paths, parents, performed, failed, reason, failure, reconcileErr)
 			if len(removed) > 0 {
 				a.refreshActiveVcsStatuses(p)
 			}
@@ -1307,14 +1310,18 @@ func (a *App) executeVcsTreeRemoval(
 		groupOrder = append(groupOrder, key)
 	}
 	var diskItems []vcsRemovalItem
+	var diskFull []string
 	for _, item := range items {
 		if !item.isPlugin {
 			diskItems = append(diskItems, item)
+			diskFull = append(diskFull, item.fullPath)
 			continue
 		}
 		key := item.targetID + "\x00" + item.root.ID
 		groups[key].items = append(groups[key].items, item)
 	}
+	reconcileKernel := a.kernel
+	reconcile := p.captureDeletedGitSelection(diskFull)
 
 	a.background(p, vcsWriteTimeout, func(ctx context.Context) func(*App) {
 		snapshot.take(ctx, "beforeDelete", paths, nil)
@@ -1400,6 +1407,7 @@ func (a *App) executeVcsTreeRemoval(
 				diskRemoved = true
 			}
 		}
+		reconcileErr := reconcileDeletedGitSelections(ctx, reconcileKernel, reconcile)
 
 		return func(a *App) {
 			for _, g := range groups {
@@ -1418,7 +1426,7 @@ func (a *App) executeVcsTreeRemoval(
 				text := a.vcsFailureText(vcsFailure)
 				finalFailure = func(i18n.Language, string) string { return text }
 			}
-			a.finishRemoval(p, paths, parents, performed, failed, reason, finalFailure)
+			a.finishRemoval(p, paths, parents, performed, failed, reason, finalFailure, reconcileErr)
 			for _, t := range touchedTargets {
 				a.refreshVcsAfterFileOp(p, t)
 			}

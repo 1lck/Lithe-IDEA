@@ -483,6 +483,8 @@ func (a *App) removeTreeItems(p *project, paths []string, permanent bool) {
 		// The confirmed batch is consumed before the write starts. Ending it here, rather
 		// than when the write returns, cannot erase a selection the user makes while it runs.
 		a.reduceTreeSelection(p, core.ClearRows())
+		kernel := a.kernel
+		reconcile := p.captureDeletedGitSelection(full)
 		a.background(p, 0, func(ctx context.Context) func(*App) {
 			// The files are snapshotted after their editors saved them, so the history keeps
 			// what is deleted, and a deleted file can be restored from its folder's history.
@@ -502,11 +504,12 @@ func (a *App) removeTreeItems(p *project, paths []string, permanent bool) {
 					removed = append(removed, paths[i])
 				}
 			}
+			reconcileErr := reconcileDeletedGitSelections(ctx, kernel, reconcile)
 			return func(a *App) {
 				for _, rel := range removed {
 					a.relocateDirectoryRules(p, rel, "")
 				}
-				a.finishRemoval(p, paths, parents, performed, failed, reason, failure)
+				a.finishRemoval(p, paths, parents, performed, failed, reason, failure, reconcileErr)
 			}
 		})
 	}, func() {
@@ -538,12 +541,13 @@ func treeParents(paths []string) []string {
 
 // finishRemoval lists the directories again and reads the status. A failure is reported once,
 // with the last reason, since the rest of a batch still ran; failure words it.
-func (a *App) finishRemoval(p *project, paths, parents []string, performed string, failed int, reason error, failure func(i18n.Language, string) string) {
+func (a *App) finishRemoval(p *project, paths, parents []string, performed string, failed int, reason error, failure func(i18n.Language, string) string, reconcileErr error) {
 	a.performed(performed, surfaceButton)
 	if failed > 0 && reason != nil {
 		a.operationFailed("project_tree_remove", documentLogError(reason))
 		a.notifyError(failure(a.language(), treeErrorReason(reason)))
 	}
+	a.recordDeletedGitReconcileFailure(p, reconcileErr)
 	for _, dir := range parents {
 		a.listTree(p, dir)
 	}

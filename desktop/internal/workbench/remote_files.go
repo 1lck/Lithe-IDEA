@@ -409,6 +409,8 @@ func (a *App) remoteRemoveTreeItems(p *project, paths []string, permanent bool) 
 	}
 	a.saveDocumentsThen(p, docs, func() {
 		a.closeOpenDocuments(p, docs)
+		kernel := a.kernel
+		reconcile := p.captureDeletedGitSelection(full)
 		a.background(p, remoteFileOpTimeout, func(ctx context.Context) func(*App) {
 			failed := 0
 			var reason error
@@ -429,6 +431,7 @@ func (a *App) remoteRemoveTreeItems(p *project, paths []string, permanent bool) 
 					reason = err
 				}
 			}
+			reconcileErr := reconcileDeletedGitSelections(ctx, kernel, reconcile)
 			return func(a *App) {
 				if a.project != p || p.remote == nil || p.remote.closed {
 					// log-exempt: 用户取消：工作区已关闭，远程删除结果不再应用。
@@ -440,6 +443,7 @@ func (a *App) remoteRemoveTreeItems(p *project, paths []string, permanent bool) 
 					a.operationFailed("project_tree_remove", remoteLogError(reason))
 					a.notifyError(failure(a.language(), a.remoteFileReason(reason)))
 				}
+				a.recordDeletedGitReconcileFailure(p, reconcileErr)
 				for _, dir := range parents {
 					a.listTree(p, dir)
 				}
