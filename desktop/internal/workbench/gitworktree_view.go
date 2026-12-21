@@ -820,7 +820,8 @@ func (a *App) drawWorktreeBatchDialog(p *project) {
 // worktreeConfirm asks before a destructive write and can show a target path and Git's refusal.
 func (a *App) worktreeConfirm(title, prompt, targetPath, note, confirm string, run func()) {
 	t := &a.text.Worktrees
-	busy := a.project != nil && a.project.worktrees.busy
+	owner := a.project
+	busy := owner != nil && owner.worktrees.busy
 	open := true
 	body := func() {
 		if targetPath != "" {
@@ -836,7 +837,7 @@ func (a *App) worktreeConfirm(title, prompt, targetPath, note, confirm string, r
 		}
 		if ui.Button(confirm).Danger().Disabled(busy).Clicked() && !busy {
 			ui.After(func() {
-				if a.project != nil && !a.project.worktrees.busy {
+				if owner != nil && a.project == owner && !owner.worktrees.busy {
 					run()
 				}
 			})
