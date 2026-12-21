@@ -26,12 +26,21 @@ pub const Item = struct {
     reviewStatus: Str = "",
     draft: bool = false,
     partial: bool = false,
+
+    // Only the backend can establish a viewer-specific request. REST search
+    // supplies a draft flag but no viewer history; never infer from reviewers.
+    pub fn review(it: Item) ReviewFilter {
+        if (!it.pull or std.mem.eql(u8, it.state, "closed") or std.mem.eql(u8, it.state, "merged")) return .any;
+        if (it.draft or std.mem.eql(u8, it.state, "draft")) return .draft;
+        if (it.reviewStatus.len == 0 or std.mem.eql(u8, it.reviewStatus, "none")) return .any;
+        return std.meta.stringToEnum(ReviewFilter, it.reviewStatus) orelse .unknown;
+    }
 };
 pub const Page = struct { repo: Str, items: []const Item, hasNext: bool, viewer: Str = "" };
 pub const Repos = struct { registered: []const Str, selected: Str };
 pub const Comment = struct { author: Str, body: Str, created: Str };
 pub const Thread = struct { id: i64, path: Str, line: i64, author: Str, body: Str, created: Str, replyTo: i64 = 0 };
-pub const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", mergeable: Str = "", headSha: Str = "", labels: []const Str = &.{}, comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false };
+pub const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", mergeable: Str = "", headSha: Str = "", headRef: Str = "", labels: []const Str = &.{}, comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false, reviewers: []const Str = &.{}, assignees: []const Str = &.{}, milestone: Str = "", linkedIssues: ?[]const Str = null, commits: []const Str = &.{}, moreCommits: bool = false };
 pub const Outcome = struct { ok: bool, number: u64 = 0, url: Str = "", message: Str = "", branch: Str = "", previewToken: Str = "" };
 const CheckoutPreview = struct {
     branch: [255]u8 = undefined,
@@ -253,8 +262,9 @@ pub const Model = struct {
     page: u32 = 1,
     // PR number for the checks and files lists; 0 for repository-wide lists.
     parent: u64 = 0,
-    parent_repo_buf: [max_repo]u8 = undefined,
-    parent_repo_len: usize = 0,
+    editor_number: u64 = 0,
+    editor_request: ?u64 = null,
+    editor_failed: bool = false,
     detail_seq: u64 = 0,
     // Reopen this PR once the repository list reloads after leaving files/checks.
     reopen_number: u64 = 0,
@@ -345,6 +355,16 @@ pub const Model = struct {
     }
     pub fn item(m: *const Model) ?Item {
         const index = m.selected orelse return null;
+        if (m.editor_number != 0 and m.parent == 0) return .{
+            .number = m.editor_number,
+            .repo = m.repo(),
+            .pull = m.kind == .pulls,
+            .title = "",
+            .state = "",
+            .author = "",
+            .url = "",
+            .headRef = if (m.detail) |d| d.value.headRef else "",
+        };
         const page = m.pageOf() orelse return null;
         if (index >= page.items.len) return null;
         return page.items[index];
@@ -513,10 +533,9 @@ pub const Model = struct {
         if (std.mem.eql(u8, name, m.selectedRepo())) return;
         m.requestRepos(.{ .action = "select", .repo = name });
     }
-    pub fn repoRemove(m: *Model) void {
-        const selected = m.selectedRepo();
-        if (selected.len == 0) return;
-        m.requestRepos(.{ .action = "remove", .repo = selected });
+    pub fn repoRemove(m: *Model, repo_name: Str) void {
+        if (repo_name.len == 0) return;
+        m.requestRepos(.{ .action = "remove", .repo = repo_name });
     }
     // Parse a comma or space separated list of `owner/repo`; false when any
     // entry is malformed so the form can show the error without a request.
@@ -744,12 +763,6 @@ pub const Model = struct {
         m.filter_reset = true;
         m.project();
     }
-    pub fn toggleReviewFilter(m: *Model, status: Str) void {
-        const parsed = std.meta.stringToEnum(ReviewFilter, status) orelse return;
-        if (parsed == .any) return;
-        m.review_filter = if (m.review_filter == parsed) .any else parsed;
-        m.project();
-    }
     pub fn markRead(m: *Model, it: Item) void {
         if (it.updatedAt.len == 0 or it.updatedAt.len > max_stamp) return;
         var buf: [max_key]u8 = undefined;
@@ -800,20 +813,48 @@ pub const Model = struct {
         m.kind = kind;
         m.page = page;
         m.parent = if (kind == .checks or kind == .files) number else 0;
-        if (m.parent != 0) {
-            std.mem.copyForwards(u8, &m.parent_repo_buf, text);
-            m.parent_repo_len = text.len;
-        } else {
-            m.parent_repo_len = 0;
-        }
         m.request("github.list", .{ .repo = m.repo(), .kind = @tagName(kind), .state = @tagName(m.state), .page = page, .number = m.parent });
     }
-    pub fn open(m: *Model, index: usize) void {
+    // The tab owns the target, never an index or pointer into a sidebar page.
+    pub fn bindEditor(m: *Model, title: Str) bool {
+        const pull = std.mem.startsWith(u8, title, "PR #");
+        if (!pull and !std.mem.startsWith(u8, title, "Issue #")) return false;
+        var fields = std.mem.splitSequence(u8, title[if (pull) @as(usize, 4) else 7..], " · ");
+        const number = std.fmt.parseInt(u64, fields.first(), 10) catch return false;
+        const name = fields.next() orelse return false;
+        if (fields.next() != null or number == 0 or number > 9007199254740991 or name.len == 0 or !validRepo(name)) return false;
+        @memcpy(m.repo_buf[0..name.len], name);
+        m.repo_len = name.len;
+        m.editor_number = number;
+        m.kind = if (pull) .pulls else .issues;
+        return true;
+    }
+    pub fn activate(m: *Model, index: usize) void {
+        if (m.editor_number != 0) return m.open(index);
         const page = m.pageOf() orelse return;
         if (index >= page.items.len) return;
-        // A background inbox refresh can reorder the cached rows. Freeze this
-        // snapshot so the selected index still identifies the reviewed PR.
-        if (m.view == .inbox and m.kind == .inbox and m.inbox_pending != 0) m.cancelInbox();
+        const it = page.items[index];
+        const name = if (it.repo.len != 0) it.repo else m.resolved();
+        const pull = m.kind == .pulls or (m.kind == .inbox and it.pull);
+        m.editor_failed = true;
+        const status = m.send("github.openEditor", .{ .repo = name, .kind = if (pull) @as(Str, "pulls") else "issues", .number = it.number }) orelse return;
+        if (status != c.LITHE_NATIVE_OK) return;
+        m.editor_request = m.seq;
+        m.editor_failed = false;
+        m.markRead(it);
+    }
+    pub fn open(m: *Model, index: usize) void {
+        if (m.editor_number == 0) return;
+        if (m.parent == 0) {
+            m.invalidate();
+            m.clearDetail();
+            m.selected = 0;
+            m.detail_seq +%= 1;
+            m.request("github.detail", .{ .repo = m.repo(), .kind = @tagName(m.kind), .number = m.editor_number, .pr = 0 });
+            return;
+        }
+        const page = m.pageOf() orelse return;
+        if (index >= page.items.len) return;
         m.invalidate();
         m.clearDetail();
         m.selected = index;
@@ -832,27 +873,12 @@ pub const Model = struct {
     }
     // Leave the checks or files list and reopen the PR it belongs to.
     pub fn reopenParent(m: *Model) void {
-        const number = m.parent;
-        if (number == 0) return;
+        if (m.parent == 0) return;
         m.parent = 0;
         m.invalidate();
-        if (m.view == .inbox) {
-            m.kind = .inbox;
-            const want_repo = m.parent_repo_buf[0..m.parent_repo_len];
-            m.parent_repo_len = 0;
-            if (m.pageOf()) |page| {
-                for (page.items, 0..) |it, i| {
-                    if (it.number == number and (want_repo.len == 0 or std.ascii.eqlIgnoreCase(it.repo, want_repo))) {
-                        m.open(i);
-                        return;
-                    }
-                }
-            }
-            m.phase = .ready;
-            return;
-        }
-        m.reopen_number = number;
-        m.loadRepoList(1);
+        m.clearList();
+        m.kind = .pulls;
+        m.open(0);
     }
     pub fn openUrl(m: *Model, url: Str) void {
         if (m.stopped or !markdown.webUrl(url)) return;
@@ -1034,7 +1060,7 @@ pub const Model = struct {
     fn matchesInbox(m: *const Model, it: Item, viewer: Str) bool {
         if (m.inboxStyle() and m.kind != .files and m.kind != .checks) {
             if (m.f_author_len != 0 and !std.ascii.eqlIgnoreCase(it.author, resolveUser(m.filterText(.author), viewer))) return false;
-            if (m.review_filter != .any and !std.ascii.eqlIgnoreCase(it.reviewStatus, @tagName(m.review_filter))) return false;
+            if (m.review_filter != .any and it.review() != m.review_filter) return false;
             if (m.view == .inbox and m.f_repo_len != 0 and !repoMatches(it.repo, m.filterText(.repo))) return false;
             if (m.f_label_len != 0 and !listHas(it.labels, m.filterText(.label))) return false;
             if (m.f_assignee_len != 0 and !listHas(it.assignees, resolveUser(m.filterText(.assignee), viewer))) return false;
@@ -1081,8 +1107,10 @@ pub const Model = struct {
             if (m.view == .repository and m.phase == .idle) m.phase = .failed;
             return;
         }
+        const unchanged = m.repos != null and std.ascii.eqlIgnoreCase(m.selectedRepo(), parsed.value.selected);
         if (m.repos) |old| old.deinit();
         m.repos = parsed;
+        if (unchanged) return;
         const selected = parsed.value.selected;
         m.repo_len = selected.len;
         @memcpy(m.repo_buf[0..selected.len], selected);
@@ -1201,6 +1229,11 @@ pub const Model = struct {
     }
     fn receive(m: *Model, id: u64, status: u32, result: [*c]const u8, len: u32) void {
         if (m.stopped) return;
+        if (m.editor_request == id) {
+            m.editor_request = null;
+            m.editor_failed = status != c.LITHE_NATIVE_OK;
+            return;
+        }
         if (m.acting == id) return m.receiveAct(status, result, len);
         if (m.repos_pending == id) return m.receiveRepos(status, result, len);
         if (m.branch_pending == id) return m.receiveBranch(status, result, len);
@@ -1218,7 +1251,9 @@ pub const Model = struct {
         if (m.selected != null) {
             const detail = std.json.parseFromSlice(Detail, alloc, result[0..len], options) catch return;
             const d = detail.value;
-            var ok = short(d) and d.branch.len <= 600 and d.labels.len <= 50 and d.comments.len <= max_comments and d.threads.len <= max_comments;
+            var ok = short(d) and d.headRef.len <= 255 and d.branch.len <= 600 and d.labels.len <= 50 and d.comments.len <= max_comments and d.threads.len <= max_comments;
+            ok = ok and d.reviewers.len <= 100 and d.assignees.len <= 100 and d.milestone.len <= 512 and d.commits.len <= 30;
+            if (d.linkedIssues) |issues| ok = ok and issues.len <= 10;
             for (d.labels) |label| ok = ok and label.len <= 100;
             for (d.comments) |comment| ok = ok and comment.author.len <= 256 and comment.created.len <= 64;
             for (d.threads) |thread| ok = ok and thread.path.len <= 512 and thread.author.len <= 256 and thread.created.len <= 64;
@@ -1246,7 +1281,7 @@ pub const Model = struct {
                 m.reopen_number = 0;
                 for (list.value.items, 0..) |it, i| {
                     if (it.number == number) {
-                        m.open(i);
+                        m.activate(i);
                         break;
                     }
                 }
@@ -1283,6 +1318,10 @@ pub const Instance = struct {
     copy: enum { idle, copied, failed } = .idle,
     body_start: usize = 0,
     body_seq: u64 = 0,
+    wide_detail: bool = false,
+    metadata_open: bool = false,
+    commits_open: bool = false,
+    next_section: ?Kind = null,
     body_fences: [max_reply / markdown.chunk_bytes]markdown.Fence = @splat(.{}),
     markdown_budget: usize = 0,
     // Composer, merge dialog and new pull request form.
@@ -1292,6 +1331,8 @@ pub const Instance = struct {
     merge_method: MergeMethod = .squash,
     create_open: bool = false,
     create_reset: bool = false,
+    repo_open: bool = false,
+    clicked_review: ReviewFilter = .any,
     add_open: bool = false,
     add_reset: bool = false,
     add_error: bool = false,

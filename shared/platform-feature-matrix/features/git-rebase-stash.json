@@ -5,7 +5,7 @@
   "capability": "交互式变基，并保存、恢复或删除贮藏与搁置的修改",
   "owner": "Git",
   "verification": "从提交日志启动变基，调整顺序及动作，检查改写说明、冲突后的继续、跳过和中止；在提交窗口创建贮藏或搁置，查看差异后恢复及删除，失败时确认修改仍有保留位置。",
-  "notes": "搁置记录保存在应用配置目录；变基和恢复操作受仓库状态及预检约束。Shelf/Stash 对话框与交互式变基信息编辑弹窗在写入或控制操作进行中禁用输入框、复选框与提交按钮并阻断重入，由 shelf_stash_rebase_welcome_disabled_inputs_test.go 与 shelf_stash_rebase_welcome_disabled_inputs_visual_test.go 覆盖。",
+  "notes": "搁置记录保存在应用配置目录；变基和恢复操作受仓库状态及预检约束。Shelf/Stash 对话框与交互式变基信息编辑弹窗在写入或控制操作进行中禁用输入框、复选框与提交按钮并阻断重入，由 shelf_stash_rebase_welcome_disabled_inputs_test.go 与 shelf_stash_rebase_welcome_disabled_inputs_visual_test.go 覆盖。 Stash / Shelf / Push Commits 共用的 savedFiles 文件树文件夹折叠箭头（drawSavedFolderArrow）已迁移为 Viva 原生 ui.DisclosureBase（支持 Tab 聚焦、2px 焦点环与 Space/Enter 展开/折叠），并补齐 toggleFolder/toggleFolderMatching/hasFile/openFolders 的越界与过期路径保护及 Stash/Shelf 工具栏展开/折叠全部按钮的 ui.After 项目归属守卫（Part of #1821）。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -19,7 +19,10 @@
       "desktop/internal/workbench/shelf_view.go",
       "desktop/internal/workbench/git_rebase_test.go",
       "desktop/internal/workbench/shelf_stash_rebase_welcome_disabled_inputs_test.go",
-      "desktop/internal/workbench/shelf_stash_rebase_welcome_disabled_inputs_visual_test.go"
+      "desktop/internal/workbench/shelf_stash_rebase_welcome_disabled_inputs_visual_test.go",
+      "desktop/internal/workbench/saved_files.go",
+      "desktop/internal/workbench/git_tree_disclosures_test.go",
+      "desktop/internal/workbench/git_tree_disclosures_visual_test.go"
     ]
   },
   "windows": {
@@ -35,7 +38,10 @@
       "desktop/internal/workbench/shelf_view.go",
       "desktop/internal/workbench/git_rebase_test.go",
       "desktop/internal/workbench/shelf_stash_rebase_welcome_disabled_inputs_test.go",
-      "desktop/internal/workbench/shelf_stash_rebase_welcome_disabled_inputs_visual_test.go"
+      "desktop/internal/workbench/shelf_stash_rebase_welcome_disabled_inputs_visual_test.go",
+      "desktop/internal/workbench/saved_files.go",
+      "desktop/internal/workbench/git_tree_disclosures_test.go",
+      "desktop/internal/workbench/git_tree_disclosures_visual_test.go"
     ]
   },
   "linux": {
@@ -51,7 +57,10 @@
       "desktop/internal/workbench/shelf_view.go",
       "desktop/internal/workbench/git_rebase_test.go",
       "desktop/internal/workbench/shelf_stash_rebase_welcome_disabled_inputs_test.go",
-      "desktop/internal/workbench/shelf_stash_rebase_welcome_disabled_inputs_visual_test.go"
+      "desktop/internal/workbench/shelf_stash_rebase_welcome_disabled_inputs_visual_test.go",
+      "desktop/internal/workbench/saved_files.go",
+      "desktop/internal/workbench/git_tree_disclosures_test.go",
+      "desktop/internal/workbench/git_tree_disclosures_visual_test.go"
     ]
   },
   "legacy": {

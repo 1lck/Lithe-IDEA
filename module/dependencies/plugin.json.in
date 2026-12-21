@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 0,
+  "id": "dev.lithe.dependencies",
+  "displayName": "Lithe Dependencies",
+  "version": "0.1.0",
+  "pluginAPIVersion": 0,
+  "requires": { "ui": 0, "nativeUI": 0, "backend": 0, "pluginFunctions": 0 },
+  "pluginFunctions": {
+    "calls": [
+      { "id": "dependencies.inventory", "version": 1 },
+      { "id": "dependencies.update", "version": 1 }
+    ]
+  },
+  "vendor": {
+    "id": "dev.lithe",
+    "displayName": "Lithe",
+    "signatureRequirement": "publisherPackage"
+  },
+  "permissions": ["ui.contribute", "backend.launch", "workspace.metadata"],
+  "activationEvents": ["onView:dev.lithe.dependencies.window", "onCommand:dev.lithe.dependencies.open"],
+  "ui": {
+    "toolWindows": [{
+      "id": "dev.lithe.dependencies.window",
+      "title": "Lithe Dependencies",
+      "placement": "bottom",
+      "nativeView": { "library": "@LIBRARY@", "sha256": "@SHA256@", "maxPending": 4 }
+    }],
+    "commands": [{
+      "id": "dev.lithe.dependencies.open",
+      "title": "Lithe Dependencies",
+      "toolWindowID": "dev.lithe.dependencies.window",
+      "placements": ["commandPalette"]
+    }]
+  },
+  "backend": { "launch": { "kind": "packaged", "path": "@BACKEND@" } }
+}

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "plugins": [
+    {
+      "id": "dev.lithe.dependencies",
+      "version": "0.1.0",
+      "defaultBundled": true,
+      "localArchive": "dependencies/dist/package",
+      "target": "darwin-arm64"
+    }
+  ]
+}

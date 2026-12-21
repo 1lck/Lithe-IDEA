@@ -265,6 +265,8 @@ func applyThemeSnapshot(t gfx.Theme, p palette, s *appearance.Snapshot) (gfx.The
 	p.GitAdded = s.Color("git.added", p.GitAdded)
 	p.GitFileDeleted = s.Color("git.fileDeleted", p.GitFileDeleted)
 	p.GitUntracked = s.Color("git.untracked", p.GitUntracked)
+	p.GitIgnored = s.Color("git.ignored", p.GitIgnored)
+	p.GitConflicted = s.Color("git.conflicted", p.GitConflicted)
 	p.GutterAdded = s.Color("gutter.added", p.GutterAdded)
 	p.GutterModified = s.Color("gutter.modified", p.GutterModified)
 	p.GutterDeleted = s.Color("gutter.deleted", p.GutterDeleted)

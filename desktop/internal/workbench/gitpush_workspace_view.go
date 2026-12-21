@@ -1,6 +1,8 @@
 package workbench
 
 import (
+	"strconv"
+
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -32,12 +34,15 @@ func (a *App) drawWorkspacePushDialog(p *project) {
 		ui.Column().Fill().Gap(8).Children(func() {
 			switch {
 			case !s.reviewed && s.err != "":
+				s.resetTagsSelect()
 				ui.Paragraph(s.err, 4).FontSize(size).Color(a.theme.Danger)
 				return
 			case !s.reviewed:
+				s.resetTagsSelect()
 				a.gitEmpty(i18n.Shared(lang, "git.pushDialog.loading"))
 				return
 			case len(s.repos) == 0:
+				s.resetTagsSelect()
 				a.gitEmpty(i18n.Shared(lang, "desktop.git.pushAll.noRepositories"))
 				return
 			}
@@ -66,22 +71,38 @@ func (a *App) drawWorkspacePushDialog(p *project) {
 					a.drawWorkspacePushFiles(p)
 				})
 			})
+			locked = s.busy || s.loading
 			ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(8).Children(func() {
 				label := i18n.Shared(lang, "desktop.git.pushAll.pushTags")
-				beforeTagsOn := s.tagsOn
-				if ui.Checkbox(&s.tagsOn, label).Disabled(locked).Clicked() && !locked {
-					ui.After(func() { a.loadWorkspacePush(p) })
-				}
 				if locked {
-					s.tagsOn = beforeTagsOn
+					// Separate identity bound to a local copy prevents in-flight mutation while locked.
+					shown := s.tagsOn
+					ui.Part("tags-on-disabled")
+					ui.Checkbox(&shown, label).Disabled(true)
+				} else {
+					ui.Part("tags-on")
+					if ui.Checkbox(&s.tagsOn, label).Changed() {
+						a.loadWorkspacePush(p)
+						locked = s.busy || s.loading
+						ui.Canvas().RequestFrame()
+					}
 				}
 				names := []string{i18n.Shared(lang, "desktop.git.pushAll.tagsCurrentBranch"), i18n.Shared(lang, "desktop.git.pushAll.tagsAll")}
-				before := s.tags
-				ui.Select(&s.tags, workspacePushTagIndexes, func(i int) string { return names[i] }).Label(label).Disabled(locked || !s.tagsOn)
+				labelOf := func(i int) string { return names[i] }
 				if locked || !s.tagsOn {
-					s.tags = before
-				} else if s.tags != before {
-					ui.After(func() { a.loadWorkspacePush(p) })
+					s.resetTagsSelect()
+					// Separate identity bound to a local copy closes an open popup immediately when locked or unchecked.
+					// Rotating tagsSelectGen prevents Viva's 3-frame state retention from reopening the old popup on fast reloads.
+					shown := s.tags
+					ui.Part("tags-disabled")
+					ui.Select(&shown, workspacePushTagIndexes, labelOf).Label(label).Disabled(true)
+				} else {
+					s.tagsSelectActive = true
+					ui.Part("tags-" + strconv.Itoa(s.tagsSelectGen))
+					if ui.Select(&s.tags, workspacePushTagIndexes, labelOf).Label(label).Changed() {
+						a.loadWorkspacePush(p)
+						ui.Canvas().RequestFrame()
+					}
 				}
 				ui.Spacer()
 				if s.busy {
@@ -97,7 +118,12 @@ func (a *App) drawWorkspacePushDialog(p *project) {
 	}, func() {
 		if s.busy {
 			if ui.Button(a.text.Sync.Cancel).Outline().Clicked() {
-				ui.After(func() { a.cancelSync(p) })
+				ui.After(func() {
+					if a.project != p || !p.review.workspacePush.busy {
+						return
+					}
+					a.cancelSync(p)
+				})
 			}
 			return
 		}
@@ -105,11 +131,21 @@ func (a *App) drawWorkspacePushDialog(p *project) {
 			open = false
 		}
 		if ui.Button(i18n.Shared(lang, "desktop.git.pushAll.push")).Primary().Disabled(!s.canPushWorkspace()).Clicked() {
-			ui.After(func() { a.submitWorkspacePush(p) })
+			ui.After(func() {
+				if a.project != p || !p.review.workspacePush.open || !p.review.workspacePush.canPushWorkspace() || p.log.sync.busy {
+					return
+				}
+				a.submitWorkspacePush(p)
+			})
 		}
 	})
 	if (closed || !open) && !s.busy {
-		ui.After(func() { a.closeWorkspacePush(p) })
+		ui.After(func() {
+			if a.project != p || !p.review.workspacePush.open || p.review.workspacePush.busy {
+				return
+			}
+			a.closeWorkspacePush(p)
+		})
 	}
 }
 
@@ -126,23 +162,29 @@ func (a *App) drawWorkspacePushRepository(p *project, repo core.WorkspacePushRep
 	}
 	name := s.nameOf(repo.ID)
 	ui.Row().FillWidth().Height(logItemHeight).Shrink(0).Items(ui.Center).Gap(treelist.Gap).PadX(4).Children(func() {
-		a.drawWorkspacePushFold(s, repo.ID, name, len(commits) > 0)
+		a.drawWorkspacePushFold(p, s, repo.ID, name, len(commits) > 0)
 		ready := repo.State == core.WorkspacePushReady
 		checked := ready && s.checked[repo.ID]
-		if a.treeCheckbox(&checked, name).Disabled(locked || !ready).Clicked() && ready && !locked {
-			id, value := repo.ID, checked
-			ui.After(func() {
-				if !s.busy && !s.loading {
-					s.checked[id] = value
+		if locked || !ready {
+			shown := checked
+			ui.Part("check-disabled")
+			a.treeCheckbox(&shown, name).Disabled(true)
+		} else {
+			ui.Part("check")
+			if a.treeCheckbox(&checked, name).Changed() {
+				if s.checked == nil {
+					s.checked = map[string]bool{}
 				}
-			})
+				s.checked[repo.ID] = checked
+				ui.Canvas().RequestFrame()
+			}
 		}
 		ui.Text(name).FontSize(treeFontSize).Weight(gfx.WeightMedium).Ellipsis().Shrink(1)
 		a.drawWorkspacePushDestination(repo)
 	})
 	indent := float32(treelist.Gutter + treelist.Disclosure + treelist.Gap)
 	if repo.NeedsTarget && repo.Preview != nil {
-		a.drawWorkspacePushTargetChoice(p, repo, indent)
+		locked = a.drawWorkspacePushTargetChoice(p, repo, indent)
 	}
 	if outcome, ok := s.outcomes[repo.ID]; ok {
 		text, color := i18n.Shared(lang, "desktop.git.pushAll.pushed"), a.colors.Success
@@ -157,10 +199,15 @@ func (a *App) drawWorkspacePushRepository(p *project, repo core.WorkspacePushRep
 		ui.Row().FillWidth().Items(ui.Center).Gap(8).PadLeft(indent).Children(func() {
 			ui.Paragraph(text, 3).FontSize(size).Color(color).Grow(1).MinWidth(0)
 			if outcome.updatable {
-				id := repo.ID
+				id, gen := repo.ID, s.gen
 				ui.Part("pushUpdate")
 				if ui.Button(i18n.Shared(lang, "desktop.pushUpdate.action")).Small().Outline().Disabled(locked || p.log.sync.busy).Clicked() && !locked && !p.log.sync.busy {
-					ui.After(func() { a.updateWorkspaceRejectedPush(p, id) })
+					ui.After(func() {
+						if a.project != p || !s.open || s.gen != gen || s.busy || s.loading || p.log.sync.busy {
+							return
+						}
+						a.updateWorkspaceRejectedPush(p, id)
+					})
 				}
 			}
 		})
@@ -179,7 +226,7 @@ func (a *App) drawWorkspacePushRepository(p *project, repo core.WorkspacePushRep
 
 // drawWorkspacePushFold declares the arrow that shows or hides a repository's commits; a
 // repository without commits keeps the arrow's room so the checkboxes line up.
-func (a *App) drawWorkspacePushFold(s *workspacePushState, id, name string, foldable bool) {
+func (a *App) drawWorkspacePushFold(p *project, s *workspacePushState, id, name string, foldable bool) {
 	ui.Part("fold")
 	if !foldable {
 		ui.Row().Size(treelist.Disclosure, treelist.Icon).Shrink(0)
@@ -190,13 +237,25 @@ func (a *App) drawWorkspacePushFold(s *workspacePushState, id, name string, fold
 	if !open {
 		label, chevron = i18n.Shared(a.language(), "native.expandDirectory"), icons.ChevronRight
 	}
-	slot := ui.Row().Size(treelist.Disclosure, treelist.Icon).Shrink(0).Center().
-		HitWith(ui.ID(), label+" "+name, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, Expandable: true, Expanded: open, SkipFocus: true})
+	expanded := open
+	slot := ui.DisclosureBase(&expanded, label+" "+name).
+		Size(treelist.Disclosure, treelist.Icon).Shrink(0).Radius(3).
+		Hover(ui.Look{}.Background(a.colors.Active)).
+		Focus(ui.Look{}.Ring(2, a.theme.Ring))
 	slot.Children(func() {
 		ui.Icon(chevron).Size(12, 12).Color(a.colors.Subtle)
 	})
-	if slot.Clicked() {
-		ui.After(func() { s.folded[id] = open })
+	if slot.Changed() {
+		wantFolded, gen := !expanded, s.gen
+		ui.After(func() {
+			if a.project != p || !s.open || s.gen != gen {
+				return
+			}
+			if s.folded == nil {
+				s.folded = map[string]bool{}
+			}
+			s.folded[id] = wantFolded
+		})
 	}
 }
 
@@ -241,8 +300,8 @@ func (a *App) drawWorkspacePushDestination(repo core.WorkspacePushRepository) {
 }
 
 // drawWorkspacePushTargetChoice declares the choice a divergent upstream needs: publish under
-// the branch's own name, or push to the upstream it tracks.
-func (a *App) drawWorkspacePushTargetChoice(p *project, repo core.WorkspacePushRepository, indent float32) {
+// the branch's own name, or push to the upstream it tracks, and returns the refreshed lock state.
+func (a *App) drawWorkspacePushTargetChoice(p *project, repo core.WorkspacePushRepository, indent float32) bool {
 	s := &p.review.workspacePush
 	locked := s.busy || s.loading
 	lang := a.language()
@@ -259,15 +318,34 @@ func (a *App) drawWorkspacePushTargetChoice(p *project, repo core.WorkspacePushR
 		ui.Row().FillWidth().Shrink(0).Gap(8).Children(func() {
 			id := repo.ID
 			publish := s.targets[id] == core.PushTargetPublish
-			if ui.Checkbox(&publish, i18n.SharedFormat(lang, "git.pushDialog.publishSameName", map[string]string{"remote": pv.Remote, "branch": pv.LocalBranch})).Disabled(locked).Clicked() && !locked {
-				ui.After(func() { a.chooseWorkspacePushTarget(p, id, core.PushTargetPublish) })
-			}
+			publishLabel := i18n.SharedFormat(lang, "git.pushDialog.publishSameName", map[string]string{"remote": pv.Remote, "branch": pv.LocalBranch})
 			toUpstream := s.targets[id] == core.PushTargetUpstream
-			if ui.Checkbox(&toUpstream, i18n.SharedFormat(lang, "git.pushDialog.pushToUpstream", map[string]string{"branch": upstream})).Disabled(locked).Clicked() && !locked {
-				ui.After(func() { a.chooseWorkspacePushTarget(p, id, core.PushTargetUpstream) })
+			upstreamLabel := i18n.SharedFormat(lang, "git.pushDialog.pushToUpstream", map[string]string{"branch": upstream})
+			if locked {
+				ui.Part("publish-disabled")
+				ui.Checkbox(&publish, publishLabel).Disabled(true)
+			} else {
+				ui.Part("publish")
+				if ui.Checkbox(&publish, publishLabel).Changed() && s.targets[id] != core.PushTargetPublish {
+					a.chooseWorkspacePushTarget(p, id, core.PushTargetPublish)
+					locked = s.busy || s.loading
+					ui.Canvas().RequestFrame()
+				}
+			}
+			if locked {
+				ui.Part("upstream-disabled")
+				ui.Checkbox(&toUpstream, upstreamLabel).Disabled(true)
+			} else {
+				ui.Part("upstream")
+				if ui.Checkbox(&toUpstream, upstreamLabel).Changed() && s.targets[id] != core.PushTargetUpstream {
+					a.chooseWorkspacePushTarget(p, id, core.PushTargetUpstream)
+					locked = s.busy || s.loading
+					ui.Canvas().RequestFrame()
+				}
 			}
 		})
 	})
+	return locked
 }
 
 // drawWorkspacePushCommit declares one outgoing commit; clicking it lists its changed files.
@@ -288,8 +366,13 @@ func (a *App) drawWorkspacePushCommit(p *project, id string, commit core.GitComm
 		ui.Text(commit.ShortHash).Mono().FontSize(size).Color(a.colors.Subtle).Shrink(0)
 	})
 	if row.Clicked() {
-		hash := commit.Hash
-		ui.After(func() { a.selectWorkspacePushCommit(p, id, hash) })
+		hash, gen := commit.Hash, s.gen
+		ui.After(func() {
+			if a.project != p || !s.open || s.gen != gen {
+				return
+			}
+			a.selectWorkspacePushCommit(p, id, hash)
+		})
 	}
 }
 
@@ -311,6 +394,18 @@ func (a *App) drawWorkspacePushFiles(p *project) {
 			a.gitEmpty(i18n.Shared(lang, "desktop.git.pushAll.noChangedFiles"))
 			return
 		}
-		a.drawSavedFileList(&s.files, func(file savedPath) { a.openWorkspacePushFile(p, file.path) })
+		a.drawSavedFileList(p, &s.files, a.workspacePushFileOpener(p, s))
+	}
+}
+
+// workspacePushFileOpener captures the dialog's current selection so a queued ui.After
+// open cannot open a diff after the dialog closes, reloads, or switches commit.
+func (a *App) workspacePushFileOpener(p *project, s *workspacePushState) func(savedPath) {
+	gen, selRepo, selCommit := s.gen, s.selRepo, s.selCommit
+	return func(file savedPath) {
+		if a.project != p || !s.open || s.gen != gen || s.selRepo != selRepo || s.selCommit != selCommit {
+			return
+		}
+		a.openWorkspacePushFile(p, file.path)
 	}
 }

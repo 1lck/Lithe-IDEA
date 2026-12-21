@@ -49,7 +49,7 @@ const Job = struct {
     function: Str,
     context: Value,
     host_id: ?i64 = null,
-    host_op: enum { none, open_url, open_file_ctx, open_file, notify, show_diff } = .none,
+    host_op: enum { none, open_editor, open_url, open_file_ctx, open_file, notify, show_diff } = .none,
     host_arg: Str = "",
     host_line: i64 = 1,
     query: gh.Query = undefined,
@@ -222,13 +222,24 @@ const Session = struct {
         // Transfer this frame's storage only for an accepted invocation.
         j.* = .{ .active = true, .arena = arena.*, .started = sys.millis(), .id = id, .op = op, .function = func, .context = get(p, "context") };
         arena.* = std.heap.ArenaAllocator.init(std.heap.page_allocator);
-        if (mode == .openUrl or mode == .openFile or mode == .notify or mode == .showDiff) {
+        if (mode == .openEditor or mode == .openUrl or mode == .openFile or mode == .notify or mode == .showDiff) {
             const generation = get(j.context, "generation");
             const ctx_id = text(get(j.context, "contextID"));
             if (!rpc.token(ctx_id) or generation != .integer or generation.integer <= 0) return s.fail(j, error.Workspace);
             const params = get(p, "params");
             if (params != .object) return s.fail(j, error.Invalid);
             const ctx_ref = .{ .contextID = ctx_id, .generation = generation.integer };
+            if (mode == .openEditor) {
+                const q = gh.Query.parse(params, .detail) catch return s.fail(j, error.Invalid);
+                if (q.repo.len == 0 or (q.kind != .issues and q.kind != .pulls)) return s.fail(j, error.Invalid);
+                var repo: [140]u8 = undefined;
+                var buf: [192]u8 = undefined;
+                const title = std.fmt.bufPrint(&buf, "{s} #{d} · {s}", .{
+                    if (q.kind == .issues) "Issue" else "PR", q.n, std.ascii.lowerString(&repo, q.repo),
+                }) catch return s.fail(j, error.Invalid);
+                j.host_op = .open_editor;
+                return s.ask(j, "lithe/host/editor/openView", .{ .context = ctx_ref, .viewID = "dev.lithe.github.window", .title = title });
+            }
             if (mode == .openUrl) {
                 const url = text(get(params, "url"));
                 if (url.len == 0 or url.len > 4096 or (!std.mem.startsWith(u8, url, "https://") and !std.mem.startsWith(u8, url, "http://"))) return s.fail(j, error.Invalid);
@@ -294,7 +305,8 @@ const Session = struct {
                 }
                 return s.fail(j, error.Workspace);
             }
-            return s.ask(j, capabilities_method, .{});
+            // An empty tuple serializes as [], but Core requires an object.
+            return s.ask(j, capabilities_method, struct {}{});
         }
         s.enqueue(j, null);
     }
@@ -342,6 +354,7 @@ const Session = struct {
                     .litheFunctions = .{ .version = 0, .functions = .{
                         .{ .id = "github.list" },
                         .{ .id = "github.detail" },
+                        .{ .id = "github.openEditor" },
                         .{ .id = "github.act" },
                         .{ .id = "github.repos" },
                         .{ .id = "github.branch" },

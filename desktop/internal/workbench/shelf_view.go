@@ -68,10 +68,20 @@ func (a *App) drawShelfToolbar(p *project) {
 		}
 		folders := !s.tree.hasFolders()
 		if a.gitIconButton(i18n.Shared(lang, "outline.expandAll"), icons.ChevronsUpDown, false, folders) {
-			ui.After(func() { s.tree.openFolders(true) })
+			ui.After(func() {
+				if a.project != p {
+					return
+				}
+				s.tree.openFolders(true)
+			})
 		}
 		if a.gitIconButton(i18n.Shared(lang, "files.collapseAll"), icons.ChevronsDownUp, false, folders) {
-			ui.After(func() { s.tree.openFolders(false) })
+			ui.After(func() {
+				if a.project != p {
+					return
+				}
+				s.tree.openFolders(false)
+			})
 		}
 	})
 }
@@ -157,7 +167,7 @@ func (a *App) drawShelfFiles(p *project) ui.Box {
 		case s.tree.empty():
 			a.gitEmpty(i18n.Shared(lang, "native.noSavedChanges"))
 		default:
-			a.drawSavedFileList(&s.tree, func(file savedPath) { a.openShelfFile(p, file) })
+			a.drawSavedFileList(p, &s.tree, func(file savedPath) { a.openShelfFile(p, file) })
 		}
 	})
 }

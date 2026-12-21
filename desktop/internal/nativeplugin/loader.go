@@ -45,8 +45,8 @@ func (s LoaderStats) admits(size int64) bool {
 }
 
 type module struct {
-	open, bind uintptr
-	multi      bool
+	open, bind, editorTitle uintptr
+	multi                   bool
 }
 
 type image struct {
@@ -183,6 +183,8 @@ func load(ctx context.Context, o Options) (m module, err error) {
 	// log-exempt: 预期的缺失：only an explicit v2 export opts into concurrency.
 	m.bind, _ = symbol(handle, "lithe_native_bind_v2")
 	m.multi = m.bind != 0
+	// log-exempt: 预期的缺失：editor presentation is optional for native views.
+	m.editorTitle, _ = symbol(handle, "lithe_native_editor_title")
 	if !m.multi {
 		// log-exempt: 预期的缺失：a plain Viva plugin needs no backend bridge.
 		m.bind, _ = symbol(handle, "lithe_native_bind_v1")

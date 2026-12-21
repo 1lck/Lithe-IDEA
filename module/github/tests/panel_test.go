@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -34,6 +35,10 @@ type requestProbe struct {
 }
 
 type panel struct {
+	split   ui.SplitterState
+	sidebar *panel
+	locale  string
+	dark    bool
 	*headless.Session
 	native   *Session
 	requests chan requestProbe
@@ -53,11 +58,34 @@ func receive[T any](t *testing.T, ch <-chan T) T {
 }
 
 func openPanel(t *testing.T, locale string, dark bool) *panel {
+	return openSurface(t, locale, dark, "")
+}
+
+func (p *panel) editor(t *testing.T, label string) *panel {
+	t.Helper()
+	hadBack := p.hasButton("Back")
+	p.press(t, label)
+	r := receive(t, p.requests)
+	args := decode(t, r)
+	kind := map[any]string{"pulls": "PR", "issues": "Issue"}[args["kind"]]
+	if r.name != "github.openEditor" || kind == "" || args["repo"] == "" {
+		t.Fatalf("editor route: %s %s", r.name, r.args)
+	}
+	p.answer(t, r, `{"ok":true}`, label)
+	if p.hasButton("Back") != hadBack {
+		t.Fatal("sidebar navigated away")
+	}
+	return openSurface(t, p.locale, p.dark, fmt.Sprintf("%s #%v · %s", kind, args["number"], strings.ToLower(args["repo"].(string))))
+}
+
+func openSurface(t *testing.T, locale string, dark bool, title string) *panel {
 	t.Helper()
 	runtime.LockOSThread()
 	t.Cleanup(runtime.UnlockOSThread)
 	p := &panel{requests: make(chan requestProbe, 8), wake: make(chan struct{}, 1)}
 	o := options(t, locale)
+	o.EditorTitle = title
+	p.locale, p.dark = locale, dark
 	o.Wake = func() {
 		select {
 		case p.wake <- struct{}{}:
@@ -78,6 +106,9 @@ func openPanel(t *testing.T, locale string, dark bool) *panel {
 		}
 		select {
 		case result := <-r.reply:
+			if result == "" {
+				return nil, errors.New("list request failed")
+			}
 			return json.RawMessage(result), nil
 		case <-ctx.Done():
 			r.cancelled <- true
@@ -99,10 +130,23 @@ func openPanel(t *testing.T, locale string, dark bool) *panel {
 		theme = gfx.DarkTheme()
 	}
 	page := ui.NewPage(ui.PageConfig{Theme: &theme, View: func() {
-		ui.Column().Fill().Children(func() {
+		view := func() {
 			if err := p.native.View(); err != nil {
 				t.Error(err, capi.LastError())
 			}
+		}
+		if p.sidebar == nil {
+			ui.Column().Fill().Children(view)
+			return
+		}
+		ui.Row().Fill().Children(func() {
+			ui.Column().Width(p.split.Pos).Shrink(0).FillHeight().Children(view)
+			ui.Splitter(&p.split).Mins(320, 280).Label("Resize editor")
+			ui.Column().Grow(1).Basis(0).MinWidth(0).FillHeight().Children(func() {
+				if err := p.sidebar.native.View(); err != nil {
+					t.Error(err, capi.LastError())
+				}
+			})
 		})
 	}})
 	p.Session, err = headless.Open(desktop.Configure(page, app.Config{Title: "GitHub", Width: 360, Height: 520}), nil, headless.Options{Scale: 2, Strict: true})
@@ -168,6 +212,11 @@ wait:
 
 func (p *panel) shot(t *testing.T, name string) {
 	t.Helper()
+	p.shotHeight(t, name, 520)
+}
+
+func (p *panel) shotHeight(t *testing.T, name string, height int) {
+	t.Helper()
 	dir := os.Getenv("GITHUB_PANEL_SHOTS")
 	check(t, os.MkdirAll(dir, 0755))
 	path := filepath.Join(dir, name+".png")
@@ -178,7 +227,7 @@ func (p *panel) shot(t *testing.T, name string) {
 	defer f.Close()
 	img, err := png.Decode(f)
 	check(t, err)
-	if img.Bounds().Dx() != 720 || img.Bounds().Dy() != 1040 {
+	if img.Bounds().Dx() != 720 || img.Bounds().Dy() != 2*height {
 		t.Fatal(img.Bounds())
 	}
 }
@@ -196,6 +245,57 @@ func (p *panel) answerRepos(t *testing.T, data string) requestProbe {
 		t.Fatalf("expected github.list after repos, got %s %s", list.name, list.args)
 	}
 	return list
+}
+
+func TestMixedReviewRows(t *testing.T) {
+	rows := []struct{ title, status, en, zh string }{
+		{"Refactor navigation", "draft", "Draft", "草稿"},
+		{"Restore keyboard focus", "", "Open", "打开"},
+		{"Fix theme fallback", "reviewRequested", "Needs review", "待我评审"},
+		{"Review requested from someone else", "none", "Ready", "就绪"},
+		{"Update parser", "reReviewRequested", "Re-review", "待复审"},
+		{"Add tests", "waitingForAuthor", "Waiting for author", "等待作者"},
+		{"Update docs", "updatedSinceReview", "Updated since review", "评审后有更新"},
+		{"Cache icons", "reviewed", "Reviewed", "已评审"},
+		{"Partial history", "unknown", "Review status unknown", "评审状态未知"},
+	}
+	var items []map[string]any
+	for i, row := range rows {
+		items = append(items, map[string]any{"number": 3300 - i, "title": row.title, "state": "open", "url": "", "author": "alex", "pull": row.status != "", "reviewStatus": row.status})
+	}
+	data, err := json.Marshal(map[string]any{"repo": "demo/repo", "viewer": "dev", "items": items, "hasNext": false})
+	check(t, err)
+	for _, locale := range []string{"en-US", "zh-CN"} {
+		for _, mode := range []string{"light", "dark"} {
+			name := locale + "-" + mode + "-mixed"
+			t.Run(name, func(t *testing.T) {
+				p := openPanel(t, locale, mode == "dark")
+				list := p.answerRepos(t, noRepos)
+				if !strings.Contains(string(list.args), `"kind":"inbox"`) {
+					t.Fatal(string(list.args))
+				}
+				p.answer(t, list, string(data), rows[0].title)
+				check(t, p.Resize(360, 640))
+				p.shotHeight(t, name, 640)
+				for _, row := range rows {
+					if locale == "zh-CN" {
+						p.expect(t, row.zh)
+					} else {
+						p.expect(t, row.en)
+					}
+				}
+				label := rows[2].en
+				if locale == "zh-CN" {
+					label = rows[2].zh
+				}
+				p.press(t, label)
+				p.expect(t, rows[2].title)
+				if slices.Contains(p.Texts(), rows[3].title) {
+					t.Fatal("another user's request matched my review filter")
+				}
+			})
+		}
+	}
 }
 
 func TestPanelCancelRetry(t *testing.T) {
@@ -248,7 +348,8 @@ func TestPanelCancelRetry(t *testing.T) {
 				if !found {
 					t.Fatal("missing row metadata")
 				}
-				p.press(t, "Add keyboard navigation")
+				sidebar := p
+				p = p.editor(t, "Add keyboard navigation")
 				r := receive(t, p.requests)
 				if r.name != "github.detail" || !strings.Contains(string(r.args), `"number":73`) {
 					t.Fatalf("unexpected detail: %s %s", r.name, r.args)
@@ -259,10 +360,113 @@ func TestPanelCancelRetry(t *testing.T) {
 				p.icon(t, tc.refresh)
 				p.answer(t, receive(t, p.requests), detail, "Navigate the list with arrow keys.")
 				p.shot(t, prefix+"-detail")
-				p.press(t, tc.back)
-				p.expect(t, "修复中文输入法焦点")
+				check(t, p.native.Close())
+				sidebar.expect(t, "修复中文输入法焦点")
 			})
 		}
+	}
+}
+
+func TestRemoveRepositoryRow(t *testing.T) {
+	for _, tc := range []struct{ locale, remove, origin string }{
+		{"en-US", "Remove ", "Project origin"}, {"zh-CN", "移除 ", "项目 origin"},
+	} {
+		for _, mode := range []string{"light", "dark"} {
+			name := tc.locale + "-" + mode + "-repositories"
+			t.Run(name, func(t *testing.T) {
+				p := openPanel(t, tc.locale, mode == "dark")
+				list := p.answerRepos(t, `{"registered":["demo/repo","other/tool"],"selected":"demo/repo"}`)
+				p.answer(t, list, pulls, "Add keyboard navigation")
+				remove := func(repo, reply string) {
+					t.Helper()
+					p.icon(t, "demo/repo ▾")
+					if repo == "other/tool" {
+						p.shot(t, name)
+					}
+					if p.hasButton(tc.remove + tc.origin) {
+						t.Fatal("origin must not be removable")
+					}
+					p.icon(t, tc.remove+repo)
+					r := receive(t, p.requests)
+					if args := decode(t, r); r.name != "github.repos" || args["action"] != "remove" || args["repo"] != repo {
+						t.Fatalf("unexpected request: %s %s", r.name, r.args)
+					}
+					p.answer(t, r, reply, "")
+				}
+				remove("other/tool", `{"registered":["demo/repo"],"selected":"demo/repo"}`)
+				p.expect(t, "Add keyboard navigation")
+				remove("demo/repo", noRepos)
+				r := receive(t, p.requests)
+				if r.name != "github.list" || decode(t, r)["repo"] != "" {
+					t.Fatalf("expected origin refresh: %s %s", r.name, r.args)
+				}
+				p.expect(t, tc.origin+" ▾")
+			})
+		}
+	}
+}
+
+func TestRemoveFromOriginWithClosedFilter(t *testing.T) {
+	for _, mode := range []string{"light", "dark"} {
+		t.Run(mode, func(t *testing.T) {
+			p := openPanel(t, "zh-CN", mode == "dark")
+			p.answer(t, p.answerRepos(t, `{"registered":["other/tool"],"selected":""}`), pulls, "Add keyboard navigation")
+			p.icon(t, "筛选议题和拉取请求")
+			p.icon(t, "拉取请求状态")
+			p.icon(t, "已关闭")
+			p.answer(t, receive(t, p.requests), "", "")
+			p.icon(t, "筛选议题和拉取请求")
+			p.expect(t, "关闭")
+			p.shot(t, "zh-CN-"+mode+"-closed-error")
+			p.press(t, "关闭")
+			p.icon(t, "项目 origin ▾")
+			p.shot(t, "zh-CN-"+mode+"-origin")
+			p.icon(t, "移除 other/tool")
+			r := receive(t, p.requests)
+			if args := decode(t, r); r.name != "github.repos" || args["action"] != "remove" || args["repo"] != "other/tool" {
+				t.Fatal(string(r.args))
+			}
+			p.answer(t, r, noRepos, "清除筛选")
+			p.icon(t, "清除筛选")
+			r = receive(t, p.requests)
+			if args := decode(t, r); r.name != "github.list" || args["state"] != "open" || args["repo"] != "" {
+				t.Fatal(string(r.args))
+			}
+		})
+	}
+}
+
+func TestClosedOriginResults(t *testing.T) {
+	for _, failed := range []bool{true, false} {
+		t.Run(fmt.Sprint(failed), func(t *testing.T) {
+			p := openPanel(t, "en-US", false)
+			p.answer(t, p.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
+			p.icon(t, "Filter issues and pull requests")
+			p.icon(t, "Pull request state")
+			p.icon(t, "Closed")
+			r := receive(t, p.requests)
+			if args := decode(t, r); args["repo"] != "" || args["kind"] != "pulls" || args["state"] != "closed" {
+				t.Fatal(string(r.args))
+			}
+			if failed {
+				p.answer(t, r, "", "")
+				if !strings.Contains(strings.Join(p.Texts(), " "), "Could not load GitHub data.") {
+					t.Fatal(p.Texts())
+				}
+			} else {
+				p.answer(t, r, empty, "No matching pull requests.")
+			}
+			p.icon(t, "Filter issues and pull requests")
+			if failed {
+				p.shot(t, "closed-error")
+				p.expect(t, "Close")
+				if p.hasButton("Show results (0)") {
+					t.Fatal("failure reported as zero results")
+				}
+			} else {
+				p.expect(t, "Show results (0)")
+			}
+		})
 	}
 }
 
@@ -305,12 +509,14 @@ func TestRepositoryAndFilter(t *testing.T) {
 	if p.HasText("Add keyboard navigation") {
 		t.Fatal("unmatched item still visible")
 	}
-	p.press(t, "修复中文输入法焦点")
+	sidebar := p
+	p = p.editor(t, "修复中文输入法焦点")
 	r := receive(t, p.requests)
 	if !strings.Contains(string(r.args), `"number":88`) {
 		t.Fatal(string(r.args))
 	}
-	p.press(t, "Back")
+	check(t, p.native.Close())
+	p = sidebar
 	receive(t, r.cancelled)
 	p.expect(t, "修复中文输入法焦点")
 	p.expect(t, "#88")
@@ -379,6 +585,81 @@ func TestToolbarIconButtons(t *testing.T) {
 	}
 }
 
+func TestEditorKeyboardAndScroll(t *testing.T) {
+	p := openPanel(t, "en-US", false)
+	var rows []map[string]any
+	for n := 1; n <= 40; n++ {
+		rows = append(rows, map[string]any{"number": n, "title": fmt.Sprintf("Issue %02d", n), "author": "lee", "state": "open", "url": ""})
+	}
+	data, err := json.Marshal(map[string]any{"repo": "demo/repo", "items": rows, "hasNext": false})
+	check(t, err)
+	p.answer(t, p.answerRepos(t, noRepos), string(data), "Issue 01")
+	check(t, p.Scroll(gfx.ScrollEvent{X: 120, Y: 260, DeltaY: 10000, Precise: true}))
+	check(t, p.Rest())
+	p.press(t, "Issue 24")
+	first := receive(t, p.requests)
+	if first.name != "github.openEditor" || decode(t, first)["number"] != float64(24) {
+		t.Fatal(string(first.args))
+	}
+	p.answer(t, first, `{"ok":true}`, "Issue 24")
+	check(t, p.Keys("Enter"))
+	check(t, p.Frame())
+	second := receive(t, p.requests)
+	if second.name != first.name || string(second.args) != string(first.args) {
+		t.Fatal("Enter did not reopen the focused row")
+	}
+	p.answer(t, second, "", "Issue 24")
+	if p.HasText("Issue 01") || !strings.Contains(strings.Join(p.Texts(), " "), "Could not open the editor tab.") {
+		t.Fatal(p.Texts())
+	}
+}
+
+func (p *panel) resizeEditor(t *testing.T, width, height int) {
+	t.Helper()
+	check(t, p.Resize(width, height))
+	// Rest advances animations but doesn't deliver the plugin's paint invalidation.
+	select {
+	case <-p.wake:
+		check(t, p.Frame())
+	default:
+	}
+	check(t, p.Rest())
+	check(t, capi.LastError())
+}
+
+func TestReviewResize(t *testing.T) {
+	for _, tc := range []struct {
+		locale, details, hide, commits, conversation string
+		dark                                         bool
+	}{{"en-US", "Show details", "Hide details", "Commits", "Conversation", false}, {"zh-CN", "展开详情", "收起详情", "提交", "对话", true}} {
+		t.Run(tc.locale, func(t *testing.T) {
+			p := openSurface(t, tc.locale, tc.dark, "PR #73 · demo/repo")
+			data := strings.TrimSuffix(detail, "}") + `,"reviewers":["reviewer-one"],"assignees":["alex"],"milestone":"Release 2","linkedIssues":["#42 Keyboard focus"],"branch":"alex:keys → main","labels":["accessibility","ui"],"commits":["35aa310 Improve focus handling"],"comments":[{"author":"lee","created":"2026-12-20","body":"Focus stays on the selected row after the list is refreshed. Please check the last row as well."}]}`
+			p.answer(t, receive(t, p.requests), data, "Add keyboard navigation")
+			for i, width := range []int{1024, 850, 760, 680, 460, 620, 710, 800, 1024} {
+				p.resizeEditor(t, width, 720)
+				wide := width >= 760
+				if i == 0 || i == 4 || i == 8 {
+					check(t, p.Screenshot(filepath.Join(os.Getenv("GITHUB_PANEL_SHOTS"), fmt.Sprintf("%s-review-%d.png", tc.locale, i))))
+				}
+				if p.hasButton(tc.details) == wide || p.shows(t, "reviewer-one") != wide {
+					t.Fatalf("width %d: %q", width, p.Texts())
+				}
+				if i == 4 {
+					p.press(t, tc.details)
+					p.expect(t, "reviewer-one")
+					p.expect(t, "Release 2")
+					p.expect(t, "#42 Keyboard focus")
+					p.press(t, tc.hide)
+					p.press(t, tc.commits)
+					p.expect(t, "35aa310 Improve focus handling")
+					p.press(t, tc.conversation)
+				}
+			}
+		})
+	}
+}
+
 func TestNavigation(t *testing.T) {
 	p := openPanel(t, "en-US", false)
 	p.answer(t, p.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
@@ -400,7 +681,7 @@ func TestNavigation(t *testing.T) {
 	p.answer(t, next, empty, "Previous")
 	p.press(t, "Previous")
 	p.answer(t, receive(t, p.requests), pulls, "Add keyboard navigation")
-	p.press(t, "Add keyboard navigation")
+	p = p.editor(t, "Add keyboard navigation")
 	p.answer(t, receive(t, p.requests), detail, "PR checks")
 	p.press(t, "PR checks")
 	checks := receive(t, p.requests)
@@ -409,11 +690,6 @@ func TestNavigation(t *testing.T) {
 	}
 	p.answer(t, checks, empty, "No checks found.")
 	p.press(t, "Back")
-	list := receive(t, p.requests)
-	if !strings.Contains(string(list.args), `"state":"closed"`) {
-		t.Fatal(string(list.args))
-	}
-	p.answer(t, list, pulls, "")
 	reopen := receive(t, p.requests)
 	if reopen.name != "github.detail" || !strings.Contains(string(reopen.args), `"number":73`) {
 		t.Fatalf("did not reopen the PR detail: %s %s", reopen.name, reopen.args)
@@ -423,16 +699,93 @@ func TestNavigation(t *testing.T) {
 }
 
 const headSHA = "0123456789abcdef0123456789abcdef01234567"
-const commented = `{"title":"Add keyboard navigation","body":"Navigate the list with arrow keys.","state":"open","mergeable":"mergeable","headSha":"` + headSHA + `","url":"https://github.com/demo/repo/pull/73","author":"alex","branch":"alex:keys → main","comments":[{"author":"lee","body":"Looks good to me.","created":"2026-12-18T09:00:00Z"}],"moreComments":false}`
+const commented = `{"title":"Add keyboard navigation","body":"Navigate the list with arrow keys.","state":"open","mergeable":"mergeable","headRef":"keys","headSha":"` + headSHA + `","url":"https://github.com/demo/repo/pull/73","author":"alex","branch":"alex:keys → main","comments":[{"author":"lee","body":"Looks good to me.","created":"2026-12-18T09:00:00Z"}],"moreComments":false}`
+
+func TestReviewLayout(t *testing.T) {
+	for _, tc := range []struct{ locale, show, hide string }{{"en-US", "Show details", "Hide details"}, {"zh-CN", "展开详情", "收起详情"}} {
+		for _, dark := range []bool{false, true} {
+			prefix := fmt.Sprintf("review-%s-dark%t-", tc.locale, dark)
+			sidebar := openPanel(t, tc.locale, dark)
+			sidebar.answer(t, sidebar.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
+			p := sidebar.editor(t, "Add keyboard navigation")
+			data := strings.Replace(commented, `"comments":`, `"linkedIssues":["#42 Keyboard focus"],"commits":["35aa310  Improve focus handling"],"labels":["accessibility","desktop"],"reviewers":["jordan"],"assignees":["sam"],"milestone":"Keyboard support","comments":`, 1)
+			p.answer(t, receive(t, p.requests), data, "Add keyboard navigation")
+			p.sidebar = sidebar
+			p.split.Pos = 1040
+			p.resizeEditor(t, 1378, 820)
+			capture := func(width int, name string) {
+				t.Helper()
+				if start := p.split.Pos; start != float32(width) {
+					divider, err := p.Locate("Resize editor")
+					check(t, err)
+					x := divider.Bounds.X + divider.Bounds.Width/2
+					check(t, p.Press(x, 400))
+					delta := float32(width) - start
+					for step := 1; step <= 6; step++ {
+						check(t, p.Move(x+delta*float32(step)/6, 400))
+					}
+					check(t, p.Release(x+delta, 400))
+					check(t, p.Frame())
+					check(t, capi.LastError())
+					if p.split.Pos != float32(width) {
+						t.Fatalf("dragged to %v, want %d", p.split.Pos, width)
+					}
+				}
+				p.expect(t, "修复中文输入法焦点")
+				if name == "wide" || name == "narrow" || name == "restored" || (tc.locale == "zh-CN" && !dark && name == "expanded") {
+					check(t, p.Screenshot(filepath.Join(os.Getenv("GITHUB_PANEL_SHOTS"), prefix+name+".png")))
+				}
+			}
+			capture(1040, "wide")
+			p.expect(t, "jordan")
+			bounds := func(value string) ui.Rect {
+				t.Helper()
+				for _, text := range p.Snapshot().Texts {
+					if text.Value == value {
+						return text.Bounds
+					}
+				}
+				t.Fatalf("missing %q", value)
+				return ui.Rect{}
+			}
+			meta := bounds("jordan")
+			if meta.X < 760 || meta.X >= 1040 || p.hasButton(tc.show) {
+				t.Fatal(meta)
+			}
+			capture(458, "narrow")
+			body := bounds("Navigate the list with arrow keys.")
+			t.Logf("narrow body: %v, wide reviewer: %v", body, meta)
+			if body.Width < 390 || body.X+body.Width > 458 {
+				t.Fatalf("narrow body did not fill editor: %v", body)
+			}
+			if p.shows(t, "jordan") {
+				t.Fatal("metadata still visible")
+			}
+			p.press(t, tc.show)
+			capture(458, "expanded")
+			p.expect(t, "Keyboard support")
+			p.press(t, tc.hide)
+			p.press(t, tc.show)
+			capture(1040, "restored")
+			p.expect(t, "jordan")
+			if p.hasButton(tc.hide) {
+				t.Fatal("still expanded inline")
+			}
+			capture(458, "collapsed")
+			p.expect(t, tc.show)
+		}
+	}
+}
 
 // openDetail loads the PR list and opens #73 with one comment.
-func openDetail(t *testing.T, p *panel, header string) {
+func openDetail(t *testing.T, p *panel, header string) *panel {
 	t.Helper()
 	p.answer(t, p.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
-	p.press(t, "Add keyboard navigation")
+	p = p.editor(t, "Add keyboard navigation")
 	p.answer(t, receive(t, p.requests), commented, "Looks good to me.")
 	p.expect(t, "alex:keys → main")
 	p.expect(t, header)
+	return p
 }
 
 // shows reports whether text is on screen once transitions settle, so a
@@ -440,10 +793,11 @@ func openDetail(t *testing.T, p *panel, header string) {
 func TestIssueCommentsPaging(t *testing.T) {
 	p := openPanel(t, "en-US", false)
 	p.answer(t, p.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
-	p.press(t, "Add keyboard navigation")
+	p = p.editor(t, "Add keyboard navigation")
 	page1 := `{"title":"Add keyboard navigation","body":"Body","state":"open","url":"https://github.com/demo/repo/pull/73","author":"alex","branch":"alex:keys → main","comments":[{"author":"lee","body":"first page","created":"2026-12-18T09:00:00Z"}],"moreComments":true,"threads":[],"threadsFailed":false}`
 	p.answer(t, receive(t, p.requests), page1, "Load more comments")
 	p.expect(t, "Comments (1+)")
+	p.resizeEditor(t, 360, 780)
 	p.press(t, "Load more comments")
 	more := receive(t, p.requests)
 	if args := decode(t, more); args["kind"] != "pulls" || args["number"] != float64(73) || args["page"] != float64(2) {
@@ -456,13 +810,13 @@ func TestIssueCommentsPaging(t *testing.T) {
 	if p.shows(t, "Load more comments") {
 		t.Fatal("load more stayed visible on the last page")
 	}
-	p.shot(t, "en-US-comment-paging")
+	p.shotHeight(t, "en-US-comment-paging", 780)
 }
 
 func TestDetailMarkdown(t *testing.T) {
 	p := openPanel(t, "en-US", false)
 	p.answer(t, p.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
-	p.press(t, "Add keyboard navigation")
+	p = p.editor(t, "Add keyboard navigation")
 	const data = `{"title":"Add keyboard navigation","state":"open","url":"file:///tmp/invalid","author":"alex",` +
 		`"body":"## Overview\nSee [Guide](HTTPS://docs.example.org/a_(b)?q=1#top)\n[Local](file:///tmp/x) [Empty](https:///bad)\n` +
 		`~~~zig\n[Literal](https://example.org)\n~~~",` +
@@ -491,7 +845,7 @@ func TestIssueMarkdown(t *testing.T) {
 	p := openPanel(t, "zh-CN", true)
 	const list = `{"repo":"demo/repo","items":[{"number":8,"title":"问题详情","state":"open","author":"maya","url":"","pull":false}],"hasNext":false}`
 	p.answer(t, p.answerRepos(t, noRepos), list, "问题详情")
-	p.press(t, "问题详情")
+	p = p.editor(t, "问题详情")
 	d := receive(t, p.requests)
 	if args := decode(t, d); args["kind"] != "issues" {
 		t.Fatalf("expected issue detail: %s", d.args)
@@ -511,7 +865,7 @@ func TestIssueMarkdown(t *testing.T) {
 func TestReviewThreads(t *testing.T) {
 	p := openPanel(t, "en-US", false)
 	p.answer(t, p.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
-	p.press(t, "Add keyboard navigation")
+	p = p.editor(t, "Add keyboard navigation")
 	withThreads := `{"title":"Add keyboard navigation","body":"Body","state":"open","url":"https://github.com/demo/repo/pull/73","author":"alex","branch":"alex:keys → main","labels":["parser","native"],"comments":[],"moreComments":false,"threads":[` +
 		`{"id":11,"path":"src/a.zig","line":12,"author":"maya","body":"nit here","created":"2026-12-18T00:00:00Z","replyTo":0},` +
 		`{"id":12,"path":"src/a.zig","line":12,"author":"dev","body":"fixed now","created":"2026-12-18T01:00:00Z","replyTo":11},` +
@@ -550,7 +904,7 @@ func decode(t *testing.T, r requestProbe) map[string]any {
 
 func TestCommentRefreshesDetail(t *testing.T) {
 	p := openPanel(t, "en-US", false)
-	openDetail(t, p, "Comments (1)")
+	p = openDetail(t, p, "Comments (1)")
 	// A blank comment is never sent.
 	p.press(t, "Comment")
 	check(t, p.ClickLabel("Leave a comment"))
@@ -575,7 +929,7 @@ func TestCommentRefreshesDetail(t *testing.T) {
 
 func TestMergeShowsGitHubReason(t *testing.T) {
 	p := openPanel(t, "en-US", false)
-	openDetail(t, p, "Comments (1)")
+	p = openDetail(t, p, "Comments (1)")
 	p.press(t, "Merge")
 	p.expect(t, "Confirm merge")
 	p.expect(t, "alex:keys → main")
@@ -603,13 +957,14 @@ func TestMergeKeepsReviewedInboxTarget(t *testing.T) {
 	inbox := strings.Replace(pulls, `"number":73`, `"number":73,"repo":"other/tool"`, 1)
 	p.answer(t, receive(t, p.requests), inbox, "Add keyboard navigation")
 	p.icon(t, "Refresh")
+	sidebar := p
 	refresh := receive(t, p.requests)
 	// The previous snapshot is still interactive while the inbox refreshes.
-	p.press(t, "Add keyboard navigation")
+	p = p.editor(t, "Add keyboard navigation")
 	p.answer(t, receive(t, p.requests), commented, "Merge")
 	p.press(t, "Merge")
 	p.expect(t, "Confirm merge")
-	receive(t, refresh.cancelled)
+	sidebar.answer(t, refresh, pulls, "Add keyboard navigation")
 	p.press(t, "Confirm merge")
 	r := receive(t, p.requests)
 	if args := decode(t, r); r.name != "github.act" || args["action"] != "merge" || args["repo"] != "other/tool" || args["number"] != float64(73) || args["headSha"] != headSHA {
@@ -621,7 +976,7 @@ func TestMergeKeepsReviewedInboxTarget(t *testing.T) {
 func TestMergeRequiresReviewedHead(t *testing.T) {
 	p := openPanel(t, "en-US", false)
 	p.answer(t, p.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
-	p.press(t, "Add keyboard navigation")
+	p = p.editor(t, "Add keyboard navigation")
 	for _, tc := range []struct{ state, mergeable, sha string }{
 		{"open", "", headSHA}, {"open", "unknown", headSHA}, {"open", "conflicting", headSHA},
 		{"draft", "mergeable", headSHA}, {"closed", "mergeable", headSHA},
@@ -659,7 +1014,7 @@ func (p *panel) checkoutRequest(t *testing.T, action, token string) requestProbe
 
 func TestCheckoutCancelIsUnknown(t *testing.T) {
 	p := openPanel(t, "zh-CN", false)
-	openDetail(t, p, "评论 (1)")
+	p = openDetail(t, p, "评论 (1)")
 	p.press(t, "检出")
 	if p.shows(t, "确认检出") {
 		t.Fatal("checkout offered before preview")
@@ -677,13 +1032,13 @@ func TestCheckoutCancelIsUnknown(t *testing.T) {
 
 func TestCheckoutPreviewLifecycle(t *testing.T) {
 	p := openPanel(t, "en-US", true)
-	openDetail(t, p, "Comments (1)")
+	p = openDetail(t, p, "Comments (1)")
 	start := func() requestProbe {
 		t.Helper()
 		p.press(t, "Check out")
 		return p.checkoutRequest(t, "checkoutPreview", "")
 	}
-	for _, leave := range []string{"Cancel", "Refresh", "Back"} {
+	for _, leave := range []string{"Cancel", "Refresh"} {
 		r := start()
 		if leave == "Refresh" {
 			p.icon(t, leave)
@@ -691,9 +1046,6 @@ func TestCheckoutPreviewLifecycle(t *testing.T) {
 			p.press(t, leave)
 		}
 		receive(t, r.cancelled)
-		if leave == "Back" {
-			p.press(t, "Add keyboard navigation")
-		}
 		if leave != "Cancel" {
 			p.answer(t, receive(t, p.requests), commented, "Comments (1)")
 		}
@@ -836,7 +1188,7 @@ func TestInboxFilters(t *testing.T) {
 	if p.HasText("Ship the lexer") {
 		t.Fatal("closed filter panel lost the review filter")
 	}
-	p.expect(t, "Clear")
+	p.expect(t, "Clear filters")
 	// Reset restores every row and the author field starts empty again.
 	p.icon(t, "Filter issues and pull requests")
 	p.press(t, "Reset")
@@ -872,7 +1224,7 @@ func TestPRListPaging(t *testing.T) {
 			check(t, p.ClickLabel("PR 2"))
 			check(t, p.Frame())
 			p.press(t, "Show results (2)")
-			p.press(t, "Add keyboard navigation")
+			p = p.editor(t, "Add keyboard navigation")
 			p.answer(t, receive(t, p.requests), detail, tc.label)
 			p.press(t, tc.label)
 			page := func(n int) requestProbe {
@@ -915,7 +1267,7 @@ func TestInboxAndFiles(t *testing.T) {
 		t.Fatal("mark all as read left unread items")
 	}
 	p.expect(t, "other/tool")
-	p.press(t, "Review the parser")
+	p = p.editor(t, "Review the parser")
 	r := receive(t, p.requests)
 	if args := decode(t, r); args["repo"] != "other/tool" || args["kind"] != "pulls" || args["number"] != float64(5) {
 		t.Fatalf("inbox opened the wrong detail: %s", r.args)
@@ -926,7 +1278,7 @@ func TestInboxAndFiles(t *testing.T) {
 	if args := decode(t, files); args["repo"] != "other/tool" || args["kind"] != "files" || args["number"] != float64(5) {
 		t.Fatalf("unexpected files list: %s", files.args)
 	}
-	p.answer(t, files, `{"repo":"other/tool","items":[{"number":1,"title":"src/parse.zig","state":"modified","url":"https://github.com/other/tool/pull/5/files","author":"+2 −1"}],"hasNext":false}`, "src/parse.zig")
+	p.answer(t, files, `{"repo":"other/tool","items":[{"number":1,"title":"src/parse.zig","state":"modified","url":"https://github.com/other/tool/pull/5/files","author":"+2 −1"},{"number":2,"title":"src/options.zig","state":"added","url":"","author":"+1 −0"}],"hasNext":false}`, "src/parse.zig")
 	p.expect(t, "other/tool  ·  PR #5  ·  Files")
 	p.press(t, "src/parse.zig")
 	patch := receive(t, p.requests)
@@ -950,6 +1302,26 @@ func TestInboxAndFiles(t *testing.T) {
 		t.Fatal("file diff offered a comment box")
 	}
 	p.shot(t, "en-US-files")
+	p.resizeEditor(t, 1040, 720)
+	p.expect(t, "src/options.zig")
+	p.expect(t, "        3  +const c = 4;")
+	check(t, p.Screenshot(filepath.Join(os.Getenv("GITHUB_PANEL_SHOTS"), "en-US-files-wide.png")))
+	check(t, p.ClickLabel("Filter files on this page"))
+	check(t, p.Type("options"))
+	check(t, p.Frame())
+	if p.hasButton("src/parse.zig") || !p.hasButton("src/options.zig") {
+		t.Fatal("file filter did not narrow the navigator", p.Texts())
+	}
+	p.expect(t, "        3  +const c = 4;")
+	p.press(t, "src/options.zig")
+	second := receive(t, p.requests)
+	if args := decode(t, second); args["number"] != float64(2) || args["pr"] != float64(5) || args["kind"] != "files" {
+		t.Fatal(string(second.args))
+	}
+	p.answer(t, second, `{"title":"src/options.zig","body":"","state":"added","url":"","author":"+1 −0"}`, "src/options.zig")
+	if p.shows(t, "        3  +const c = 4;") {
+		t.Fatal("previous patch remained after switching files")
+	}
 }
 
 func TestPR3243Regressions(t *testing.T) {
@@ -960,18 +1332,22 @@ func TestPR3243Regressions(t *testing.T) {
 		receive(t, first.cancelled)
 		inbox := `{"repo":"other/tool","items":[{"number":5,"title":"Review the parser","state":"open","url":"https://github.com/other/tool/pull/5","author":"kim","repo":"other/tool","pull":true,"updatedAt":"2026-12-19T10:00:00Z","reviewStatus":"reviewRequested"}],"hasNext":false,"viewer":"dev"}`
 		p.answer(t, receive(t, p.requests), inbox, "Review the parser")
-		p.press(t, "Review the parser")
+		p = p.editor(t, "Review the parser")
 		p.answer(t, receive(t, p.requests), `{"title":"Review the parser","body":"ok","state":"open","url":"https://github.com/other/tool/pull/5","author":"kim","branch":"kim:parser → main","comments":[],"moreComments":false}`, "No comments.")
 		// Refresh while viewing a detail in Inbox must not panic on null item.
 		p.icon(t, "Refresh")
-		p.answer(t, receive(t, p.requests), inbox, "Review the parser")
+		refresh := receive(t, p.requests)
+		if refresh.name != "github.detail" || decode(t, refresh)["repo"] != "other/tool" {
+			t.Fatal(string(refresh.args))
+		}
+		p.answer(t, refresh, detail, "Navigate the list with arrow keys.")
 	})
 
 	t.Run("leave-inbox-clears-filters-and-repo-origin-switch", func(t *testing.T) {
 		p := openPanel(t, "en-US", false)
 		p.answer(t, p.answerRepos(t, `{"registered":["demo/repo"],"selected":"demo/repo"}`), pulls, "Add keyboard navigation")
 		// Switch back to Project origin (option 0) must send repo="" instead of localized label.
-		check(t, p.ClickLabel("Repository"))
+		check(t, p.ClickLabel("demo/repo ▾"))
 		check(t, p.Frame())
 		check(t, p.ClickLabel("Project origin"))
 		check(t, p.Frame())

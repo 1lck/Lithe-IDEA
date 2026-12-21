@@ -54,8 +54,10 @@ type workspacePushState struct {
 	// targets answer divergent upstreams by repository ID.
 	targets map[string]core.PushTargetChoice
 	// tagsOn is the Push tags checkbox, and tags indexes workspacePushTagChoices.
-	tagsOn bool
-	tags   int
+	tagsOn           bool
+	tags             int
+	tagsSelectActive bool
+	tagsSelectGen    int
 	// selRepo and selCommit are the selected commit, whose files the right side lists.
 	selRepo   string
 	selCommit string
@@ -133,6 +135,15 @@ func (s *workspacePushState) pushTags() core.GitPushTags {
 		return core.GitPushTagsNone
 	}
 	return workspacePushTagChoices[s.tags]
+}
+
+// resetTagsSelect deactivates the Push tags select and advances its identity so Viva's
+// multi-frame state retention cannot reopen a previously open popup on the next active paint.
+func (s *workspacePushState) resetTagsSelect() {
+	if s.tagsSelectActive {
+		s.tagsSelectActive = false
+		s.tagsSelectGen++
+	}
 }
 
 // loadWorkspacePush reads Core's review with the choices made so far.
@@ -302,6 +313,9 @@ func (a *App) chooseWorkspacePushTarget(p *project, id string, target core.PushT
 	if s.busy || s.loading {
 		return
 	}
+	if s.targets == nil {
+		s.targets = map[string]core.PushTargetChoice{}
+	}
 	s.targets[id] = target
 	a.loadWorkspacePush(p)
 }
@@ -412,7 +426,8 @@ func (s *workspacePushState) reopener(p *project) func(a *App, outcomes map[stri
 		p.review.workspacePush = workspacePushState{
 			open: true, gen: p.review.workspacePush.gen + 1, bindings: bindings, names: names,
 			checked: maps.Clone(checked), folded: map[string]bool{}, targets: maps.Clone(targets),
-			tagsOn: tagsOn, tags: tags, outcomes: maps.Clone(outcomes),
+			tagsOn: tagsOn, tags: tags, tagsSelectGen: p.review.workspacePush.tagsSelectGen + 1,
+			outcomes: maps.Clone(outcomes),
 		}
 		a.loadWorkspacePush(p)
 	}

@@ -17,6 +17,7 @@ const merge_dialog = 1;
 const create_dialog = 2;
 const checkout_dialog = 3;
 const filter_popover = 4;
+const repo_popover = 5;
 
 fn rgba(r: u8, g: u8, b: u8, a: u8) c.VivaColor {
     return .{ .r = r, .g = g, .b = b, .a = a, .token = c.VIVA_COLOR_LITERAL };
@@ -28,14 +29,13 @@ fn withAlpha(col: c.VivaColor, a: u8) c.VivaColor {
     return if (col.token == c.VIVA_COLOR_LITERAL) rgba(col.r, col.g, col.b, a) else tok(c.VIVA_COLOR_HOVER);
 }
 
-// Exact Go githubInboxDefaultColors palette from desktop/internal/workbench/github_inbox_view.go.
-const col_review_requested = rgba(0xe5, 0x48, 0x4d, 255); // #e5484d red
-const col_rereview_requested = rgba(0xe8, 0x71, 0x0a, 255); // #e8710a orange
-const col_waiting_author = rgba(0xc9, 0x9a, 0x00, 255); // #c99a00 yellow
-const col_updated_since = rgba(0x8b, 0x5c, 0xf6, 255); // #8b5cf6 purple
-const col_reviewed = rgba(0x35, 0x74, 0xf0, 255); // #3574f0 blue
-const col_draft = rgba(0x7a, 0x7f, 0x8a, 255); // #7a7f8a gray
-const col_open = rgba(0x2e, 0x9e, 0x4f, 255); // #2e9e4f green
+const colors = @import("colors");
+const col_review_requested = colors.reviewRequested.icon;
+const col_waiting_author = colors.waitingForAuthor.icon;
+const col_updated_since = colors.updatedSinceReview.icon;
+const col_reviewed = colors.reviewed.icon;
+const col_draft = colors.draft.icon;
+const col_open = colors.ready.icon;
 
 fn moveTo(x: f32, y: f32) c.VivaPathCommand {
     return .{ .kind = c.VIVA_PATH_MOVE, .x = x, .y = y, .c1x = 0, .c1y = 0, .c2x = 0, .c2y = 0 };
@@ -100,9 +100,6 @@ const add_repo_icon_cmds = [_]c.VivaPathCommand{
     lineTo(4, 3),    cubicTo(2.89543, 3, 2, 3.89543, 2, 5),                   lineTo(2, 18),    cubicTo(2, 19.1046, 2.89543, 20, 4, 20),
     closePath(),
 };
-const remove_repo_icon_cmds = [_]c.VivaPathCommand{
-    moveTo(5, 12), lineTo(19, 12),
-};
 const read_icon_cmds = [_]c.VivaPathCommand{
     moveTo(20, 6), lineTo(9, 17), lineTo(4, 12),
 };
@@ -122,13 +119,12 @@ const icon_specs = [_]PaintSpec{
     .{ .cmds = &new_pr_icon_cmds, .view_box = 24, .stroke = 2, .size = 16 },
     .{ .cmds = &refresh_icon_cmds, .view_box = 24, .stroke = 2, .size = 16 },
     .{ .cmds = &add_repo_icon_cmds, .view_box = 24, .stroke = 2, .size = 16 },
-    .{ .cmds = &remove_repo_icon_cmds, .view_box = 24, .stroke = 2, .size = 16 },
     .{ .cmds = &read_icon_cmds, .view_box = 24, .stroke = 2, .size = 16 },
     .{ .cmds = &back_icon_cmds, .view_box = 24, .stroke = 2, .size = 16 },
     .{ .cmds = &cancel_icon_cmds, .view_box = 24, .stroke = 2, .size = 16 },
     .{ .cmds = &filter_icon_cmds, .view_box = 24, .stroke = 2, .size = 16 },
 };
-const Icon = enum(u8) { inbox, new_pr, refresh, add_repo, remove_repo, read, back, cancel, filter };
+const Icon = enum(u8) { inbox, new_pr, refresh, add_repo, read, back, cancel, filter };
 comptime {
     if (@backingInt(Icon.filter) + 1 != icon_specs.len) @compileError("icon spec count");
     if (icon_specs.len > model.max_paint_icons) @compileError("icon paint capacity");
@@ -180,15 +176,13 @@ fn stateColor(value: Str) c.VivaColor {
     if (std.ascii.eqlIgnoreCase(value, "draft")) return col_draft;
     return tok(muted);
 }
-fn inboxStatusColor(status: Str) c.VivaColor {
-    if (eq(status, "reviewRequested")) return col_review_requested;
-    if (eq(status, "reReviewRequested")) return col_rereview_requested;
-    if (eq(status, "waitingForAuthor")) return col_waiting_author;
-    if (eq(status, "updatedSinceReview")) return col_updated_since;
-    if (eq(status, "reviewed")) return col_reviewed;
-    if (eq(status, "draft")) return col_draft;
-    if (eq(status, "unknown")) return tok(muted);
-    return col_open;
+fn rowStyle(item: model.Item) colors.Style {
+    if (eq(item.state, "merged")) return colors.merged;
+    if (eq(item.state, "closed")) return colors.closed;
+    return switch (item.review()) {
+        .any => if (item.pull) colors.ready else colors.issueOpen,
+        inline else => |review| @field(colors, @tagName(review)),
+    };
 }
 fn patchColor(line: Str) u32 {
     if (std.mem.startsWith(u8, line, "@@")) return c.VIVA_COLOR_INFO;
@@ -298,7 +292,7 @@ const Ui = struct {
             .anchor_key = anchor_key,
             .flags = c.VIVA_POPOVER_CONSUME_OUTSIDE_PRESS | c.VIVA_POPOVER_KEEP_OPEN_ON_ANCHOR,
             .side = c.VIVA_POPOVER_BOTTOM,
-            .@"align" = c.VIVA_ALIGN_END,
+            .@"align" = if (key == repo_popover) c.VIVA_ALIGN_START else c.VIVA_ALIGN_END,
             .open = 1,
             .offset = 5,
             .width = width,
@@ -619,7 +613,10 @@ fn inboxFilterActions(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     }
     u.flex();
     var buf: [96]u8 = undefined;
-    const show = std.fmt.bufPrint(&buf, "{s}{d}{s}", .{ u.l.show_prefix, m.count, u.l.show_suffix }) catch unreachable;
+    const show = if (m.phase == .ready)
+        std.fmt.bufPrint(&buf, "{s}{d}{s}", .{ u.l.show_prefix, m.count, u.l.show_suffix }) catch unreachable
+    else
+        u.l.close;
     if (u.button(2, show, primary)) {
         m.filter_open = false;
         u.redraw();
@@ -675,7 +672,9 @@ fn topBar(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
             u.redraw();
         }
     } else {
-        if (u.iconButton(1, .inbox, u.l.inbox)) {
+        if (m.editor_number != 0) {
+            u.text(m.repo(), 14, 1, fg);
+        } else if (u.iconButton(1, .inbox, u.l.inbox)) {
             u.resetDetail();
             u.hideSearch();
             m.enterInbox();
@@ -697,48 +696,68 @@ fn topBar(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     }
     return u.rc;
 }
-// Repository switcher and list actions, compressed into one header row:
-// origin/repository select, inbox, new PR, add, remove and refresh/cancel.
+fn repoMenu(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    var u = Ui.init(ctx, raw);
+    const count = if (u.s.model.repos) |r| r.value.registered.len + 1 else 1;
+    u.layout(.{ .mask = c.VIVA_LAYOUT_HEIGHT, .height = @as(f32, @floatFromInt(@min(count, 8))) * 32 });
+    if (u.rc != c.VIVA_OK) return u.rc;
+    return c.viva_list(u.s.call, ctx, &.{ .size = @sizeOf(c.VivaListArgs), .key = 1, .row_count = @intCast(count), .row_height = 32, .row_callback = repoRow, .user = u.s });
+}
+fn repoRow(ctx: c.VivaCtx, raw: ?*anyopaque, row: u32, _: u32) callconv(.c) Status {
+    var u = Ui.init(ctx, raw);
+    var data = RowData{ .instance = u.s, .index = row };
+    u.layout(.{ .mask = c.VIVA_LAYOUT_ITEMS, .items = c.VIVA_ALIGN_CENTER });
+    if (u.rc != c.VIVA_OK) return u.rc;
+    return c.viva_row(u.s.call, ctx, 1, 1, 4, repoActions, &data);
+}
+fn repoActions(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    const data: *const RowData = @ptrCast(@alignCast(raw.?));
+    var u = Ui.init(ctx, data.instance);
+    const m = &u.s.model;
+    const name = if (data.index == 0) "" else m.repos.?.value.registered[data.index - 1];
+    const current = std.ascii.eqlIgnoreCase(name, m.selectedRepo());
+    const label = if (name.len == 0) u.l.origin else name;
+    u.tip(label);
+    u.flex();
+    if (u.button(1, label, if (current) secondary else ghost) and m.repos_pending == null) {
+        u.s.repo_open = false;
+        if (!current) {
+            u.hideSearch();
+            m.repoSelect(name);
+        }
+        u.redraw();
+    }
+    if (name.len != 0) {
+        var buf: [model.max_repo + 32]u8 = undefined;
+        const remove = std.fmt.bufPrint(&buf, "{s} {s}", .{ u.l.remove, name }) catch unreachable;
+        if (u.iconButton(2, .cancel, remove) and m.repos_pending == null) {
+            u.s.repo_open = false;
+            if (current) u.hideSearch();
+            m.repoRemove(name);
+            u.redraw();
+        }
+    }
+    return u.rc;
+}
 fn repoBar(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
     const m = &u.s.model;
     const selected = m.selectedRepo();
-    var options: [model.max_repos + 1]c.VivaStr = undefined;
-    var origin_buf: [model.max_repo + 64]u8 = undefined;
-    const origin_label = if (selected.len == 0 and m.resolved().len != 0)
-        std.fmt.bufPrint(&origin_buf, "{s}{s}", .{ u.l.origin_prefix, m.resolved() }) catch u.l.origin
-    else
-        u.l.origin;
-    options[0] = str(origin_label);
-    var count: usize = 1;
-    if (m.repos) |r| {
-        for (r.value.registered) |repo| {
-            if (count > model.max_repos) break;
-            options[count] = str(repo);
-            count += 1;
-        }
-    }
-    var current: i32 = 0;
-    if (selected.len != 0) {
-        if (m.repos) |r| {
-            for (r.value.registered, 0..) |repo, i| {
-                if (i >= model.max_repos) break;
-                if (std.ascii.eqlIgnoreCase(repo, selected)) {
-                    current = @intCast(i + 1);
-                    break;
-                }
-            }
-        }
-    }
+    var buf: [model.max_repo + 64]u8 = undefined;
+    const resolved = selected.len == 0 and m.resolved().len != 0;
+    const label = std.fmt.bufPrint(&buf, "{s}{s} ▾", .{
+        if (resolved) u.l.origin_prefix else "",
+        if (selected.len != 0) selected else if (resolved) m.resolved() else u.l.origin,
+    }) catch u.l.origin;
+    u.tip(u.l.repo);
     u.layout(.{ .mask = c.VIVA_LAYOUT_GROW | c.VIVA_LAYOUT_SHRINK | c.VIVA_LAYOUT_BASIS | c.VIVA_LAYOUT_MIN_WIDTH, .basis = 110, .grow = 1, .shrink = 1, .min_width = 110 });
-    const value = u.select(20, u.l.repo, options[0..count], current);
-    if (value != current and value >= 0 and value < count and m.repos_pending == null) {
-        const chosen: Str = if (value == 0) "" else blk: {
-            const opt = options[@intCast(value)];
-            break :blk opt.data[0..@intCast(opt.len)];
-        };
-        u.hideSearch();
-        m.repoSelect(chosen);
+    if (u.button(20, label, secondary)) {
+        u.s.repo_open = !u.s.repo_open;
+        m.filter_open = false;
+        u.redraw();
+    }
+    if (u.s.repo_open and u.popover(repo_popover, 20, 260, repoMenu)) {
+        u.s.repo_open = false;
         u.redraw();
     }
     if (u.iconButton(23, .inbox, u.l.inbox)) {
@@ -759,10 +778,6 @@ fn repoBar(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
         u.s.add_open = true;
         u.s.add_reset = true;
         u.s.add_error = false;
-        u.redraw();
-    }
-    if (selected.len != 0 and u.iconButton(22, .remove_repo, u.l.remove)) {
-        m.repoRemove();
         u.redraw();
     }
     const state_filtered = m.state != .open;
@@ -875,6 +890,9 @@ fn listRow(ctx: c.VivaCtx, raw: ?*anyopaque, row: u32, _: u32) callconv(.c) Stat
     const m = &u.s.model;
     if (row >= m.count) return c.VIVA_ERR_INVALID_ARG;
     var data = RowData{ .instance = u.s, .index = m.matches[row] };
+    if (m.kind == .files and m.selected == data.index) {
+        u.style(.{ .mask = c.VIVA_STYLE_BACKGROUND | c.VIVA_STYLE_RADIUS, .background = tok(c.VIVA_COLOR_HOVER), .radius = 5 });
+    }
     u.layout(.{ .mask = c.VIVA_LAYOUT_MIN_WIDTH | c.VIVA_LAYOUT_CLIP, .clip = 1 });
     if (u.rc != c.VIVA_OK) return u.rc;
     return c.viva_column(u.s.call, ctx, 2, 1, 0, rowOuter, &data);
@@ -902,12 +920,8 @@ fn rowMain(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     const page = m.pageOf() orelse return c.VIVA_ERR_INVALID_ARG;
     if (data.index >= page.items.len) return c.VIVA_ERR_INVALID_ARG;
     const item = page.items[data.index];
-    if (m.inboxStyle() and m.kind != .files and m.kind != .checks) {
-        if (item.pull) {
-            u.icon(&pr_icon_cmds, 16, inboxStatusColor(item.reviewStatus));
-        } else {
-            u.icon(&issue_icon_cmds, 16, col_open);
-        }
+    if (m.kind == .inbox or m.kind == .pulls or m.kind == .issues) {
+        u.icon(if (item.pull) &pr_icon_cmds else &issue_icon_cmds, 16, rowStyle(item).icon);
     }
     var col_data = RowData{ .instance = data.instance, .index = data.index };
     u.layout(.{ .mask = c.VIVA_LAYOUT_GROW | c.VIVA_LAYOUT_MIN_WIDTH | c.VIVA_LAYOUT_CLIP, .grow = 1, .min_width = 0, .clip = 1 });
@@ -924,16 +938,14 @@ fn rowTitleLine(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     u.layout(.{ .mask = c.VIVA_LAYOUT_HEIGHT | c.VIVA_LAYOUT_PAD_LEFT | c.VIVA_LAYOUT_PAD_RIGHT | c.VIVA_LAYOUT_MIN_WIDTH | c.VIVA_LAYOUT_CLIP, .height = 24, .pad_left = 0, .pad_right = 4, .min_width = 0, .clip = 1 });
     var buf: [128]u8 = undefined;
     const short = shortTitle(item.title, &buf);
+    if (m.kind == .files) u.tip(item.title);
     if (u.button(1, short, ghost)) {
-        u.resetDetail();
-        m.open(data.index);
+        if (m.editor_number != 0) u.resetDetail();
+        m.activate(data.index);
         u.redraw();
     }
     u.spacer();
-    if (!m.inboxStyle() and m.kind != .files and m.kind != .checks and !eq(item.state, "open")) {
-        const sc = stateColor(item.state);
-        u.pill(2, tr.state(item.state, u.s.zh), sc, withAlpha(sc, 36), null, 4, 16);
-    }
+
     return u.rc;
 }
 fn rowContent(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
@@ -955,7 +967,7 @@ fn metaContent(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     if (data.index >= page.items.len) return c.VIVA_ERR_INVALID_ARG;
     const item = page.items[data.index];
     var buf: [1024]u8 = undefined;
-    if (m.inboxStyle() and m.kind != .files and m.kind != .checks) {
+    if (m.kind == .inbox or m.kind == .pulls or m.kind == .issues) {
         if (m.view == .inbox and item.repo.len != 0) {
             if (m.unread(item)) u.dot(10, col_reviewed);
             u.textColor(item.repo, 11, 0, 1, tok(muted));
@@ -969,17 +981,14 @@ fn metaContent(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
             const active_author = m.filterText(.author).len != 0 and std.ascii.eqlIgnoreCase(m.filterText(.author), item.author);
             u.pill(12, auth, if (active_author) col_reviewed else tok(muted), if (active_author) withAlpha(col_reviewed, 36) else tok(c.VIVA_COLOR_HOVER), null, 9, 18);
         }
-        const status_label = tr.statusText(item.reviewStatus, item.pull, u.s.zh);
-        const sc = inboxStatusColor(item.reviewStatus);
-        if (item.pull and std.meta.stringToEnum(model.ReviewFilter, item.reviewStatus) != null) {
+        const status_label = tr.statusText(item, u.s.zh);
+        const style = rowStyle(item);
+        if (m.inboxStyle() and item.review() != .any) {
             u.layout(.{ .mask = c.VIVA_LAYOUT_HEIGHT | c.VIVA_LAYOUT_PAD_LEFT | c.VIVA_LAYOUT_PAD_RIGHT | c.VIVA_LAYOUT_SHRINK, .height = 18, .pad_left = 6, .pad_right = 6, .shrink = 0 });
-            u.style(.{ .mask = c.VIVA_STYLE_BACKGROUND | c.VIVA_STYLE_FOREGROUND | c.VIVA_STYLE_RADIUS, .background = withAlpha(sc, 36), .foreground = sc, .radius = 9 });
-            if (u.button(3, status_label, ghost)) {
-                m.toggleReviewFilter(item.reviewStatus);
-                u.redraw();
-            }
+            u.style(.{ .mask = c.VIVA_STYLE_BACKGROUND | c.VIVA_STYLE_FOREGROUND | c.VIVA_STYLE_RADIUS, .background = style.background, .foreground = style.foreground, .radius = 9 });
+            if (u.button(3, status_label, ghost)) u.s.clicked_review = item.review();
         } else {
-            u.pill(13, status_label, sc, withAlpha(sc, 36), null, 9, 18);
+            u.pill(13, status_label, style.foreground, style.background, null, 9, 18);
         }
     } else {
         const info = if (item.headRef.len != 0 and item.baseRef.len != 0)
@@ -1021,6 +1030,14 @@ fn showList(u: *Ui) void {
         u.text(empty, 14, 0, muted);
     } else if (u.rc == c.VIVA_OK) {
         u.rc = c.viva_list(u.s.call, u.ctx, &.{ .size = @sizeOf(c.VivaListArgs), .key = m.list_key, .row_count = @intCast(m.count), .grow = 1, .row_height = 58, .row_callback = listRow, .user = u.s });
+        // Viva still visits the original row count after a click. Reproject only
+        // after the last callback, otherwise later rows can become invalid.
+        const clicked = u.s.clicked_review;
+        u.s.clicked_review = .any;
+        if (clicked != .any) {
+            m.setReviewFilter(if (m.review_filter == clicked) .any else clicked);
+            u.redraw();
+        }
     }
     // GraphQL inbox is a single snapshot even when the server marks it partial.
     if (m.kind != .inbox and (m.page > 1 or page.?.hasNext)) u.row(13, pager);
@@ -1028,25 +1045,13 @@ fn showList(u: *Ui) void {
 fn actions(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
     const m = &u.s.model;
-    if (u.button(1, u.l.back, ghost)) {
+    if (m.parent != 0 and u.button(1, u.l.back, ghost)) {
+        if (m.kind == .files) u.resetFilter();
         m.back();
         u.redraw();
         return u.rc;
     }
     const item = m.item() orelse return u.rc;
-    const pull = m.detailKind() == .pulls;
-    if (pull and u.button(2, u.l.checks, secondary)) {
-        u.resetFilter();
-        m.load(m.detailRepo(), .checks, 1, item.number);
-        u.redraw();
-        return u.rc;
-    }
-    if (pull and u.button(4, u.l.files, secondary)) {
-        u.resetFilter();
-        m.load(m.detailRepo(), .files, 1, item.number);
-        u.redraw();
-        return u.rc;
-    }
     if (m.kind == .files) {
         if (m.detail) |d| {
             if (d.value.body.len != 0 and u.button(8, u.l.split_diff, secondary)) {
@@ -1222,19 +1227,122 @@ fn detailMetaRow(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     const d = m.detail.?.value;
     const item = m.item() orelse return u.rc;
     const sc = stateColor(d.state);
-    u.pill(1, tr.state(d.state, u.s.zh), sc, withAlpha(sc, 36), null, 4, 18);
+    u.pill(1, tr.state(d.state, u.s.zh), sc, withAlpha(sc, 36), null, 10, 20);
     var nbuf: [32]u8 = undefined;
     u.textColor(std.fmt.bufPrint(&nbuf, "#{d}", .{item.number}) catch "#", 12, 0.15, 1, tok(muted));
     if (d.author.len != 0) u.textColor(d.author, 12, 0.15, 1, tok(fg));
-    if (d.branch.len != 0) u.pill(2, d.branch, tok(muted), tok(c.VIVA_COLOR_HOVER), null, 4, 18);
+    if (d.branch.len != 0) u.pill(2, d.branch, tok(c.VIVA_COLOR_INFO), tok(c.VIVA_COLOR_HOVER), null, 4, 18);
     return u.rc;
 }
 fn detailLabelsRow(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
     const d = u.s.model.detail.?.value;
+    const m = &u.s.model;
+    if (d.mergeable.len != 0) {
+        if (m.canMerge()) {
+            u.pill(1, u.l.merge_ready, col_open, withAlpha(col_open, 36), null, 4, 18);
+        } else if (eq(d.mergeable, "conflicting")) {
+            u.pill(1, u.l.merge_conflicts, col_review_requested, withAlpha(col_review_requested, 36), null, 4, 18);
+        } else if (eq(d.mergeable, "unknown")) {
+            u.pill(1, u.l.merge_checking, col_waiting_author, withAlpha(col_waiting_author, 36), null, 4, 18);
+        }
+    }
     for (d.labels, 0..) |label, i| {
         if (label.len == 0) continue;
         u.pill(@intCast(10 + i), label, tok(muted), tok(c.VIVA_COLOR_HOVER), null, 9, 18);
+    }
+    return u.rc;
+}
+// Measure the pinned editor header, not the window or the scroll content.
+// Only a breakpoint crossing requests another frame.
+fn observeEditor(ctx: c.VivaCtx, owner: u64, generation: u64, info: [*c]const c.VivaPaintInfo, raw: ?*anyopaque) callconv(.c) Status {
+    _ = ctx;
+    const s: *Instance = @ptrCast(@alignCast(raw.?));
+    const wide = info.*.width >= 736;
+    if (wide == s.wide_detail) return c.VIVA_OK;
+    s.wide_detail = wide;
+    s.metadata_open = false;
+    return c.viva_request_redraw(s.call, owner, generation);
+}
+fn metadataGroup(u: *Ui, caption: Str, values: []const Str) void {
+    u.textColor(caption, 12, 0.35, 1, tok(muted));
+    if (values.len == 0) u.text(u.l.none, 13, 1, muted);
+    for (values) |value| u.text(value, 13, 0, fg);
+    u.divider();
+}
+fn reviewMetadata(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    var u = Ui.init(ctx, raw);
+    const d = u.s.model.detail.?.value;
+    if (u.s.model.detailKind() == .pulls) metadataGroup(&u, u.l.reviewers, d.reviewers);
+    metadataGroup(&u, u.l.assignees, d.assignees);
+    if (d.linkedIssues) |issues| metadataGroup(&u, u.l.linked_issues, issues);
+    metadataGroup(&u, u.l.milestone, if (d.milestone.len == 0) &.{} else &.{d.milestone});
+    return u.rc;
+}
+fn reviewColumns(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    var u = Ui.init(ctx, raw);
+    u.flex();
+    u.column(1, conversation);
+    u.layout(.{ .mask = c.VIVA_LAYOUT_WIDTH | c.VIVA_LAYOUT_SHRINK, .width = 210, .shrink = 0 });
+    u.column(2, reviewMetadata);
+    return u.rc;
+}
+fn reviewNav(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    var u = Ui.init(ctx, raw);
+    const m = &u.s.model;
+    const d = m.detail.?.value;
+    if (m.detailKind() == .pulls) {
+        if (u.s.commits_open) {
+            if (u.button(1, u.l.conversation, ghost)) {
+                u.s.commits_open = false;
+                u.redraw();
+            }
+        } else u.pill(1, u.l.conversation, tok(fg), tok(c.VIVA_COLOR_HOVER), null, 4, 24);
+        if (d.commits.len != 0) {
+            if (u.s.commits_open) u.pill(2, u.l.commits, tok(fg), tok(c.VIVA_COLOR_HOVER), null, 4, 24) else if (u.button(2, u.l.commits, ghost)) {
+                u.s.commits_open = true;
+                u.redraw();
+            }
+        }
+        if (u.button(3, u.l.files, ghost)) u.s.next_section = .files;
+        if (u.button(4, u.l.checks, ghost)) u.s.next_section = .checks;
+    }
+    if (!u.s.wide_detail and !u.s.commits_open and u.button(5, if (u.s.metadata_open) u.l.hide_details else u.l.show_details, secondary)) {
+        u.s.metadata_open = !u.s.metadata_open;
+        u.redraw();
+    }
+    return u.rc;
+}
+fn detailScroll(u: *Ui) void {
+    const m = &u.s.model;
+    if (u.rc == c.VIVA_OK) u.rc = c.viva_scroll(u.s.call, u.ctx, &.{ .size = @sizeOf(c.VivaScrollArgs), .key = @truncate(500 +% m.detail_seq +% u.s.body_start), .flags = c.VIVA_SCROLL_FLAG_SCROLLBARS, .direction = c.VIVA_SCROLL_DIRECTION_VERTICAL, .grow = 1, .gap = if (m.kind == .files) 3 else 8, .children = detailBody, .user = u.s }, null);
+}
+fn fileFilter(u: *Ui) void {
+    const m = &u.s.model;
+    const input = u.field(41, u.l.filter_files, u.l.filter_files, if (u.s.clear_filter) "" else null);
+    u.s.clear_filter = false;
+    if (input.flags & c.VIVA_INPUT_CHANGED != 0) m.search(snapshot(input));
+}
+fn fileNavigator(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    var u = Ui.init(ctx, raw);
+    fileFilter(&u);
+    showList(&u);
+    return u.rc;
+}
+fn filePatch(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    var u = Ui.init(ctx, raw);
+    const d = u.s.model.detail orelse return u.rc;
+    detailScroll(&u);
+    if (d.value.body.len > chunk_bytes) u.row(12, parts);
+    return u.rc;
+}
+fn fileColumns(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    var u = Ui.init(ctx, raw);
+    u.layout(.{ .mask = c.VIVA_LAYOUT_WIDTH | c.VIVA_LAYOUT_SHRINK | c.VIVA_LAYOUT_CLIP, .width = 236, .shrink = 0, .clip = 1 });
+    u.column(1, fileNavigator);
+    if (u.s.model.detail != null) {
+        u.flex();
+        u.column(2, filePatch);
     }
     return u.rc;
 }
@@ -1242,18 +1350,9 @@ fn detailBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
     const m = &u.s.model;
     const d = m.detail.?.value;
-    u.text(d.title, 16, 0, fg);
+    u.textColor(d.title, 19, 0.32, 0, tok(fg));
     u.flow(10, detailMetaRow);
-    if (d.mergeable.len != 0) {
-        if (m.canMerge()) {
-            u.pill(11, u.l.merge_ready, col_open, withAlpha(col_open, 36), null, 4, 18);
-        } else if (eq(d.mergeable, "conflicting")) {
-            u.pill(11, u.l.merge_conflicts, col_review_requested, withAlpha(col_review_requested, 36), null, 4, 18);
-        } else if (eq(d.mergeable, "unknown")) {
-            u.pill(11, u.l.merge_checking, col_waiting_author, withAlpha(col_waiting_author, 36), null, 4, 18);
-        }
-    }
-    if (d.labels.len != 0) u.flow(12, detailLabelsRow);
+    if (d.labels.len != 0 or d.mergeable.len != 0) u.flow(12, detailLabelsRow);
     u.divider();
     const start = boundary(d.body, u.s.body_start);
     const end = boundary(d.body, u.s.body_start + chunk_bytes);
@@ -1266,6 +1365,7 @@ fn detailBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
         while (lines.next()) |line| {
             if (std.mem.startsWith(u8, line, "@@ ")) {
                 in_hunk = parseHunkStart(line, &old_line, &new_line);
+                u.style(.{ .mask = c.VIVA_STYLE_BACKGROUND, .background = withAlpha(col_reviewed, 28) });
                 u.text(line, 12, 0, c.VIVA_COLOR_INFO);
                 continue;
             }
@@ -1277,10 +1377,12 @@ fn detailBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
             if (line.len > 0 and line[0] == '+') {
                 const shown = std.fmt.bufPrint(&lbuf, "     {d:>4}  {s}", .{ new_line, line }) catch line;
                 new_line += 1;
+                u.style(.{ .mask = c.VIVA_STYLE_BACKGROUND, .background = withAlpha(col_open, 30) });
                 u.text(shown, 12, 0, c.VIVA_COLOR_SUCCESS);
             } else if (line.len > 0 and line[0] == '-') {
                 const shown = std.fmt.bufPrint(&lbuf, "{d:>4}       {s}", .{ old_line, line }) catch line;
                 old_line += 1;
+                u.style(.{ .mask = c.VIVA_STYLE_BACKGROUND, .background = withAlpha(col_review_requested, 27) });
                 u.text(shown, 12, 0, c.VIVA_COLOR_DANGER);
             } else {
                 const shown = std.fmt.bufPrint(&lbuf, "{d:>4} {d:>4}  {s}", .{ old_line, new_line, line }) catch line;
@@ -1296,6 +1398,29 @@ fn detailBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
         u.text(if (d.body.len == 0) u.l.no_body else d.body[start..end], 14, 0, fg);
         return u.rc;
     }
+    u.flow(15, reviewNav);
+    if (u.s.commits_open) {
+        if (d.moreCommits) u.text(u.l.more_commits, 12, 1, muted);
+        for (d.commits) |commit| {
+            u.text(commit, 13, 0, fg);
+            u.divider();
+        }
+    } else if (u.s.wide_detail) {
+        u.layout(.{ .mask = c.VIVA_LAYOUT_ITEMS, .items = c.VIVA_ALIGN_START });
+        if (u.rc == c.VIVA_OK) u.rc = c.viva_row(u.s.call, ctx, 16, 0, 16, reviewColumns, u.s);
+    } else {
+        if (u.s.metadata_open) u.column(17, reviewMetadata);
+        u.column(18, conversation);
+    }
+    return u.rc;
+}
+fn description(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    var u = Ui.init(ctx, raw);
+    const d = u.s.model.detail.?.value;
+    const start = boundary(d.body, u.s.body_start);
+    const end = boundary(d.body, u.s.body_start + chunk_bytes);
+    if (d.author.len != 0) u.textColor(d.author, 13, 0.4, 1, tok(fg));
+    u.divider();
     // Reserve the rest of Viva's 4096-element frame for cards and controls.
     u.s.markdown_budget = 384;
     if (d.body.len == 0) {
@@ -1306,7 +1431,15 @@ fn detailBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
         const clipped = end < d.body.len and d.body[end] != '\n';
         drawMarkdown(&u, d.body[start..end], 14, 0, u.s.body_fences[index], continuation, clipped);
     }
-    u.divider();
+    return u.rc;
+}
+fn conversation(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    var u = Ui.init(ctx, raw);
+    const m = &u.s.model;
+    const d = m.detail.?.value;
+    const kind = m.detailKind();
+    cardStyle(&u);
+    u.column(20, description);
     var total = d.comments.len;
     for (m.more_pages[0..m.more_len]) |slot| if (slot) |page| {
         total += page.value.comments.len;
@@ -1348,6 +1481,10 @@ fn commentCard(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
 }
 fn drawComment(u: *Ui, comment: model.Comment, key: u32) void {
     var data = CommentData{ .instance = u.s, .comment = comment };
+    cardStyle(u);
+    if (u.rc == c.VIVA_OK) u.rc = c.viva_column(u.s.call, u.ctx, key, 0, 4, commentCard, &data);
+}
+fn cardStyle(u: *Ui) void {
     u.layout(.{
         .mask = c.VIVA_LAYOUT_PAD_TOP | c.VIVA_LAYOUT_PAD_RIGHT | c.VIVA_LAYOUT_PAD_BOTTOM | c.VIVA_LAYOUT_PAD_LEFT,
         .pad_top = 8,
@@ -1362,7 +1499,6 @@ fn drawComment(u: *Ui, comment: model.Comment, key: u32) void {
         .border_color = tok(c.VIVA_COLOR_BORDER),
         .radius = 6,
     });
-    if (u.rc == c.VIVA_OK) u.rc = c.viva_column(u.s.call, u.ctx, key, 0, 4, commentCard, &data);
 }
 fn parseHunkStart(line: Str, old_line: *u64, new_line: *u64) bool {
     const minus = std.mem.indexOfScalar(u8, line, '-') orelse return false;
@@ -1667,6 +1803,9 @@ fn body(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
         m.filter_open = false;
         u.redraw();
     }
+    if (m.editor_number != 0 and u.rc == c.VIVA_OK) {
+        u.rc = c.viva_draw(u.s.call, u.ctx, &.{ .size = @sizeOf(c.VivaDrawArgs), .on_paint = observeEditor, .user = u.s, .owner = m.owner, .generation = u.s.generation });
+    }
     if (repo_list) u.rowGap(3, 4, repoBar) else u.row(2, topBar);
     u.divider();
     if (repo_list and u.s.add_open) {
@@ -1676,6 +1815,7 @@ fn body(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     if (list_controls and u.s.search_open) u.row(7, searchBar);
     if (m.parent != 0 and m.selected == null) u.row(8, listBack);
     if (m.selected != null) u.flow(9, actions);
+    if (m.editor_failed) u.text(u.l.editor_failed, 13, 0, c.VIVA_COLOR_DANGER);
     if (m.notice != .none) u.row(10, noticeRow);
     if (m.view == .inbox and m.inbox_failed_len != 0) {
         var fbuf: [800]u8 = undefined;
@@ -1730,16 +1870,36 @@ fn body(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
         .ready => if (m.detail) |d| {
             if (u.s.body_seq != m.detail_seq) {
                 u.s.body_seq = m.detail_seq;
+                u.s.commits_open = false;
+                u.s.metadata_open = false;
                 u.s.body_start = 0;
             }
-            if (u.rc == c.VIVA_OK) u.rc = c.viva_scroll(u.s.call, ctx, &.{ .size = @sizeOf(c.VivaScrollArgs), .key = @truncate(500 +% m.detail_seq +% u.s.body_start), .flags = c.VIVA_SCROLL_FLAG_SCROLLBARS, .direction = c.VIVA_SCROLL_DIRECTION_VERTICAL, .grow = 1, .gap = 8, .children = detailBody, .user = u.s }, null);
+            if (m.kind == .files and u.s.wide_detail) {
+                u.flex();
+                if (u.rc == c.VIVA_OK) u.rc = c.viva_row(u.s.call, ctx, 19, 0, 12, fileColumns, u.s);
+                // Selecting another file or page invalidates the borrowed detail.
+                return u.rc;
+            }
+            detailScroll(&u);
+            // Do not release the detail while its scroll callback is borrowing it.
+            if (u.s.next_section) |section| {
+                u.s.next_section = null;
+                u.resetFilter();
+                m.load(m.detailRepo(), section, 1, m.editor_number);
+                u.redraw();
+                return u.rc;
+            }
+            if (u.s.commits_open) return u.rc;
             if (d.value.body.len > chunk_bytes) u.row(12, parts);
             const kind = m.detailKind();
             if (m.kind != .files and (kind == .pulls or kind == .issues)) {
                 if (m.review_empty_error) u.text(u.l.review_needs_body, 12, 0, c.VIVA_COLOR_DANGER);
                 u.column(11, composer);
             }
-        } else showList(&u),
+        } else {
+            if (m.kind == .files) fileFilter(&u);
+            showList(&u);
+        },
     }
     if (m.preview != null and u.dialog(checkout_dialog, u.l.checkout_title, checkoutBody, checkoutFooter)) m.preview = null;
     if (m.merge_open and u.dialog(merge_dialog, u.l.merge_title, mergeBody, mergeFooter)) m.merge_open = false;
@@ -1750,7 +1910,9 @@ fn draw(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
     const m = &u.s.model;
     if (m.stopped or m.invoke == null) return c.VIVA_ERR_NOT_ACTIVE;
-    if (m.phase == .idle and m.repos == null and m.repos_pending == null) m.loadRepos();
+    if (m.phase == .idle and m.repos == null and m.repos_pending == null) {
+        if (m.editor_number != 0) m.open(0) else m.loadRepos();
+    }
     u.layout(.{ .mask = c.VIVA_LAYOUT_PAD_TOP | c.VIVA_LAYOUT_PAD_LEFT | c.VIVA_LAYOUT_PAD_RIGHT | c.VIVA_LAYOUT_PAD_BOTTOM | c.VIVA_LAYOUT_CLIP, .pad_top = 8, .pad_left = 10, .pad_right = 10, .pad_bottom = 8, .clip = 1 });
     if (u.rc != c.VIVA_OK) return u.rc;
     return c.viva_column(u.s.call, ctx, 1, 1, 8, body, raw);
@@ -1780,6 +1942,12 @@ export fn viva_plugin_open(call: c.VivaCall, abi: u64, owner: u64, generation: u
     table.* = &plugin;
     instance.* = s;
     return c.VIVA_OK;
+}
+export fn lithe_native_editor_title(raw: ?*anyopaque, title: [*c]const u8) callconv(.c) i32 {
+    if (raw == null or title == null) return c.LITHE_NATIVE_INVALID;
+    const m = &Instance.from(raw).model;
+    if (m.invoke == null or m.phase != .idle or !m.bindEditor(std.mem.span(title))) return c.LITHE_NATIVE_INVALID;
+    return c.LITHE_NATIVE_OK;
 }
 export fn lithe_native_bind_v2(raw: ?*anyopaque, owner: u64, surface: [*c]const u8, locale: [*c]const u8, invoke: c.LitheNativeInvoke, cancel: c.LitheNativeCancel, max_pending: u32) callconv(.c) i32 {
     if (raw == null or surface == null or locale == null or invoke == null or cancel == null or max_pending == 0 or max_pending > 256) return c.LITHE_NATIVE_INVALID;
