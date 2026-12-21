@@ -131,6 +131,10 @@ func (e httpStatusError) Error() string {
 // Fetch resolves a source, downloads a bounded index, and asks Core to validate it.
 // Caller supplies the actual host capabilities; Core alone determines availability.
 func (s *Service) Fetch(ctx context.Context, input string, kind core.MarketplaceSourceKind, platform string, capabilities map[string][]int) (Snapshot, error) {
+	if buildinfo.InstalledChannel() == buildinfo.ChannelAutoBuild && (kind == core.MarketplaceOfficial || input == OfficialIndexURL) {
+		// The settings page merges this empty remote result with its offline catalog.
+		return Snapshot{}, nil
+	}
 	source, err := s.core.ResolveMarketplaceSource(ctx, input)
 	if err != nil {
 		return Snapshot{}, err
@@ -232,6 +236,9 @@ func (s *Service) fetchCommunityIndexData(ctx context.Context, input string, sou
 // FetchRecommendationBundle downloads the companion recommendations file first and returns
 // ok=false without fetching the index when the marketplace publishes no recommendations (HTTP 404).
 func (s *Service) FetchRecommendationBundle(ctx context.Context, input string, kind core.MarketplaceSourceKind) (RecommendationBundle, bool, error) {
+	if buildinfo.InstalledChannel() == buildinfo.ChannelAutoBuild && (kind == core.MarketplaceOfficial || input == OfficialIndexURL) {
+		return RecommendationBundle{}, false, nil
+	}
 	source, err := s.core.ResolveMarketplaceSource(ctx, input)
 	if err != nil {
 		return RecommendationBundle{}, false, err

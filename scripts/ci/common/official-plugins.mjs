@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
@@ -27,30 +26,6 @@ async function download(get, tags, asset) {
   throw Error(asset + ': not found in any official plugin release');
 }
 const maxBytes = 512 * 1024 * 1024;
-
-// AutoBuild resolves the lock once for the entire matrix. Never substitute a different version.
-export function previewLock(catalog, local, releases, load) {
-  const required = new Set(catalog.plugins.filter(p => p.defaultBundled || p.updateOnly)
-    .map(p => [p.id, p.version, p.target].join('-') + '.zip'));
-  const pins = {};
-  function accept(lock) {
-    for (const name of required) {
-      if (!Object.hasOwn(lock, name)) continue;
-      if (!/^[a-f0-9]{64}$/.test(lock[name])) throw Error('Invalid pin: ' + name);
-      pins[name] = lock[name];
-      required.delete(name);
-    }
-  }
-  accept(local);
-  const stable = releases.filter(r => !r.draft && !r.prerelease && /^desktop-v\d+\.\d+\.\d+$/.test(r.tag_name))
-    .sort((a, b) => b.tag_name.localeCompare(a.tag_name, 'en', { numeric: true }));
-  for (const r of stable) {
-    if (!required.size) break;
-    if (r.assets.some(a => a.name === 'official-plugins.lock.json')) accept(load(r.tag_name));
-  }
-  if (required.size) throw Error('Publish signed plugins or provide reviewed pins before AutoBuild: ' + [...required].join(', '));
-  return pins;
-}
 
 // Use the checkout's catalog and lock, never a mutable latest-version index.
 export function plan(catalog, lock, target) {
@@ -106,14 +81,6 @@ export async function stage(entries, root, get = fetch, signed) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const target = process.argv[2];
   const read = async name => JSON.parse(await readFile(`module/${name}.json`, 'utf8'));
-  if (target === '--preview-lock') {
-    const gh = (...args) => JSON.parse(execFileSync('gh', args, { timeout: 90000, maxBuffer: 64 << 20 }));
-    const releases = gh('api', '--paginate', '--slurp', 'repos/{owner}/{repo}/releases?per_page=100').flat();
-    const pins = previewLock(await read('official-plugins'), await read('official-plugins.lock'), releases,
-      tag => gh('release', 'download', tag, '-p', 'official-plugins.lock.json', '-O', '-'));
-    console.log(JSON.stringify(pins));
-    process.exit(0);
-  }
   const signed = process.argv[3];
   const lock = signed ? JSON.parse(await readFile(path.join(signed, 'official-plugins.lock.json'), 'utf8')) : await read('official-plugins.lock');
   const entries = plan(await read('official-plugins'), lock, target);

@@ -4,19 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { plan, stage, previewLock } from './official-plugins.mjs';
-
-test('preview fills only exact missing pins from stable desktop releases', () => {
-  const linux = name.replace('darwin-arm64', 'linux-amd64');
-  const releases = ['desktop-v0.8.9', 'desktop-v0.8.10', 'desktop-AutoBuild'].map(tag_name => ({ tag_name, assets: [{ name: 'official-plugins.lock.json' }] }));
-  const local = { [linux]: '1'.repeat(64) };
-  const resolved = previewLock(catalog, local, releases, tag => {
-    assert.equal(tag, 'desktop-v0.8.10');
-    return { ...lock, [linux]: digest };
-  });
-  assert.deepEqual(resolved, { ...local, [name]: digest });
-  assert.throws(() => previewLock(catalog, local, releases, () => ({})), /Publish signed plugins/);
-});
+import { plan, stage } from './official-plugins.mjs';
 
 const item = { id: 'dev.lithe.test.one', version: '1.0.0', localArchive: 'one/dist/package', target: 'darwin-arm64', defaultBundled: true };
 const catalog = { schemaVersion: 1, plugins: [item, { ...item, target: 'linux-amd64' }] };
