@@ -499,7 +499,7 @@ func (a *App) locateCommitInMultiRepoLog(p *project, target string) {
 			if next := l.pendingLocateHash; next != "" {
 				l.pendingLocateHash = ""
 				a.finishShowCommitInGitLog(p, next)
-				if l.projStop == nil {
+				if !l.loading && l.stagedMerge != nil && l.projStop == nil {
 					a.reproject(p, 0)
 				}
 				return true

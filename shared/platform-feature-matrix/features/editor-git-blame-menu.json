@@ -5,7 +5,7 @@
   "capability": "在行号旁显示逐行提交注释，并从菜单查看提交、差异和复制修订号",
   "owner": "Editor / Git",
   "verification": "在受版本控制的文件中从行号右键开启注释，悬停检查提交信息，点击注释定位日志；从注释菜单打开差异并复制修订号，再关闭注释；未跟踪文件不应提供入口。",
-  "notes": "注释列按提交分块，未提交行单独标识；大型文档模式不显示此列。点击注释块或在菜单中选择“在历史中显示”已接入 Core git.historyLocate（Part of #2651）：跨页定位未加载提交、在当前分支筛选未命中时回退全部分支一次、多仓库/嵌套仓库切换回项目所属仓库，并在未找到/达到页预算/失败时记录日志与提示。",
+  "notes": "注释列按提交分块，未提交行单独标识；大型文档模式不显示此列。点击注释块或在菜单中选择“在历史中显示”已接入 Core git.historyLocate（Part of #2651）：跨页定位未加载提交、在当前分支筛选未命中时回退全部分支一次、多仓库/嵌套仓库切换回项目所属仓库，并在未找到/达到页预算/失败时记录日志与提示。 后续审查清理（Refs #2651，来源 PR #3345）：copyRevisionToClipboard 写入剪贴板失败改为统一记录 clipboard_copy 的 operationFailed 事件（移除不合规的 log-exempt 注释），并通过 blameCopyText 覆盖无头失败回归。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
