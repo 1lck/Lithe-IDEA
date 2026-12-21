@@ -42,6 +42,48 @@
       "defaultBundled": true,
       "localArchive": "github/dist/package",
       "target": "windows-arm64"
+    },
+    {
+      "id": "dev.lithe.dependencies",
+      "version": "0.1.0",
+      "defaultBundled": true,
+      "localArchive": "dependencies/dist/package",
+      "target": "darwin-arm64"
+    },
+    {
+      "id": "dev.lithe.dependencies",
+      "version": "0.1.0",
+      "defaultBundled": true,
+      "localArchive": "dependencies/dist/package",
+      "target": "darwin-amd64"
+    },
+    {
+      "id": "dev.lithe.dependencies",
+      "version": "0.1.0",
+      "defaultBundled": true,
+      "localArchive": "dependencies/dist/package",
+      "target": "linux-amd64"
+    },
+    {
+      "id": "dev.lithe.dependencies",
+      "version": "0.1.0",
+      "defaultBundled": true,
+      "localArchive": "dependencies/dist/package",
+      "target": "linux-arm64"
+    },
+    {
+      "id": "dev.lithe.dependencies",
+      "version": "0.1.0",
+      "defaultBundled": true,
+      "localArchive": "dependencies/dist/package",
+      "target": "windows-amd64"
+    },
+    {
+      "id": "dev.lithe.dependencies",
+      "version": "0.1.0",
+      "defaultBundled": true,
+      "localArchive": "dependencies/dist/package",
+      "target": "windows-arm64"
     }
   ]
 }
