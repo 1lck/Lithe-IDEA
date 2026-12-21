@@ -630,6 +630,16 @@ const layoutFile = "workbench-layout-v2.json"
 // millisecond; it only guards against a wedged kernel.
 const kernelCallTimeout = 2 * time.Second
 
+// applyChromeLayout applies a layout from Core and marks notification history read when the
+// docked Notifications tool window transitions into view.
+func (a *App) applyChromeLayout(layout core.ChromeLayout) {
+	wasNotificationsVisible := a.notificationsToolVisible()
+	a.chrome.apply(layout)
+	if !wasNotificationsVisible && a.notificationsToolVisible() {
+		a.markNotificationsRead()
+	}
+}
+
 // loadChrome reads the saved layout and repairs it against the catalog through the
 // kernel. A missing file is the default layout; an unreadable one is reported and
 // replaced by the default layout on the next change.
@@ -638,7 +648,7 @@ func (a *App) loadChrome() {
 		// A standalone window never restores project panels or changes their saved layout.
 		layout := defaultLayout()
 		layout.Open = nil
-		a.chrome.apply(layout)
+		a.applyChromeLayout(layout)
 		return
 	}
 	var saved core.ChromeLayout
@@ -666,7 +676,7 @@ func (a *App) loadChrome() {
 		a.notifyError(a.text.Errors.Core(err.Error()))
 		return
 	}
-	a.chrome.apply(layout)
+	a.applyChromeLayout(layout)
 	a.ensurePullRequests(a.project)
 }
 
@@ -682,7 +692,7 @@ func (a *App) reduceChrome(action core.ChromeAction) {
 		return
 	}
 	wasAgentsOpen := a.chrome.isOpen(catalogIndex[itemAgents])
-	a.chrome.apply(layout)
+	a.applyChromeLayout(layout)
 	if !wasAgentsOpen && a.chrome.isOpen(catalogIndex[itemAgents]) && a.agentsView.tab == agentsTabHistory && a.project != nil {
 		a.wantAgentHistory(a.project)
 	}
