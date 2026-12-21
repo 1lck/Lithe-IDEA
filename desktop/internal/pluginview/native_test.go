@@ -2,6 +2,7 @@ package pluginview
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -47,7 +48,9 @@ func TestNativeConsentRenderAndClose(t *testing.T) {
 	t.Cleanup(driver.Close)
 	d := &viewDriver{t: t, driver: driver, invalidator: inv}
 	d.repaint()
-	if !d.shows(source.PluginID) || !d.shows(source.View.Library) || !d.shows(source.View.SHA256) || *p != (nativeProbe{}) {
+	// Consent shows the native path. The loader still receives the manifest path.
+	displayPath := filepath.FromSlash(source.View.Library)
+	if !d.shows(source.PluginID) || !d.shows(displayPath) || !d.shows(source.View.SHA256) || *p != (nativeProbe{}) {
 		t.Fatalf("expected consent without loading: %+v", p)
 	}
 	d.click(i18n.Shared(i18n.English, "desktop.nativeView.allow"))

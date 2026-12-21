@@ -2,6 +2,7 @@ package settingswindow
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -32,8 +33,9 @@ func (s *nativeRegionSource) RecordOperation(context.Context, core.PluginOperati
 }
 func TestNativeSettingsRegionConsentAndClose(t *testing.T) {
 	w, d := installedRegionWindow(t, &nativeRegionSource{t: t}, nil)
+	displayPath := filepath.Join("lib", "region.so")
 	d.until("native region consent", func() bool {
-		return d.text("lib/region.so") && d.has(i18n.Shared(i18n.English, "desktop.nativeView.allow"))
+		return d.text(displayPath) && d.has(i18n.Shared(i18n.English, "desktop.nativeView.allow"))
 	})
 	if w.region == nil || w.region.native == nil || w.region.session != nil || w.region.images != nil {
 		t.Fatal("expected only a native region")
