@@ -5,13 +5,15 @@
   "capability": "按插件声明准备、复用和修复其专用运行时，显示进度并支持取消。",
   "owner": "Plugins",
   "verification": "使用合成运行时声明和本地归档检查复用外部安装、按需下载、摘要校验、破损修复、取消与并发；在工具链页准备或修复，关闭项目或卸载插件后确认准备任务结束。",
-  "notes": "归档按平台和架构选择，运行时位于插件状态目录并跨插件版本复用；不改项目默认工具，不写插件包和发行目录。Linux 使用本机文件锁并检查可执行权限。",
+  "notes": "归档按平台和架构选择，运行时位于插件状态目录并跨插件版本复用；不改项目默认工具，不写插件包和发行目录。Windows 对杀毒软件或索引服务短暂占用导致的暂存目录重命名与清理失败做有界、可取消重试，并保留延迟清理诊断。Linux 使用本机文件锁并检查可执行权限。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/pluginruntime/runtime.go",
       "desktop/internal/pluginruntime/extract.go",
+      "desktop/internal/pluginruntime/fs_retry.go",
+      "desktop/internal/pluginruntime/fs_other.go",
       "desktop/internal/pluginservice/runtimes.go",
       "desktop/internal/pluginservice/runtime_lifecycle.go",
       "desktop/internal/settingswindow/toolchains_view.go",
@@ -25,6 +27,8 @@
     "evidence": [
       "desktop/internal/pluginruntime/runtime.go",
       "desktop/internal/pluginruntime/extract.go",
+      "desktop/internal/pluginruntime/fs_retry.go",
+      "desktop/internal/pluginruntime/fs_windows.go",
       "desktop/internal/pluginservice/runtimes.go",
       "desktop/internal/pluginservice/runtime_lifecycle.go",
       "desktop/internal/settingswindow/toolchains_view.go",
@@ -38,6 +42,8 @@
     "evidence": [
       "desktop/internal/pluginruntime/runtime.go",
       "desktop/internal/pluginruntime/extract.go",
+      "desktop/internal/pluginruntime/fs_retry.go",
+      "desktop/internal/pluginruntime/fs_other.go",
       "desktop/internal/pluginservice/runtimes.go",
       "desktop/internal/pluginservice/runtime_lifecycle.go",
       "desktop/internal/settingswindow/toolchains_view.go",
