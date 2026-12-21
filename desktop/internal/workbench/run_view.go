@@ -21,7 +21,7 @@ const (
 	// Run window does; the words around it are translated (RunMessages.StartedAt).
 	runStartedLayout = "2006/01/02 15:04"
 	// runTreeIcon is the side of the status icon in the tree, runToolIcon that of the
-	// toolbars' icons, and runTreeChevron the width of the disclosure toggle slot.
+	// Run, Tests, and Performance toolbar icons, and runTreeChevron the width of the disclosure toggle slot.
 	runTreeIcon    = 16
 	runToolIcon    = 16
 	runTreeChevron = 16

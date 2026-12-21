@@ -201,7 +201,7 @@ func (a *App) runPerformanceChart(p *project, run *runEntry) {
 	t := a.text.Run.Performance
 	collapsed := a.settings.RunPerformanceCollapsed
 	ui.Part("performance")
-	ui.Column().FillWidth().Gap(2).PadX(8).Children(func() {
+	ui.Column().FillWidth().Gap(2).PadSides(3, 8, 3, 8).Children(func() {
 		// All executions share this view preference, but keep separate samples.
 		if !collapsed {
 			ui.Part("chart")

@@ -175,12 +175,6 @@ func TestVisualRunAndTestsToolbarControls(t *testing.T) {
 			if err := session.Screenshot(filepath.Join(out, "tests-toolbar-passed-off-"+look.theme+".png")); err != nil {
 				t.Fatal(err)
 			}
-
-			// Move focus onto Stop? It's disabled after run finishes; press Space on ShowPassed to restore.
-			if err := h.driver.Key(gfx.KeySpace, 0); err != nil {
-				t.Fatal(err)
-			}
-			h.settleChain()
 		})
 	}
 }

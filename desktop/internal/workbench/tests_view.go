@@ -202,7 +202,7 @@ func (a *App) testSummary(p *project, s *testState) {
 func (a *App) testOptions(p *project, s *testState) {
 	t := a.text.Tests
 	ui.Part("options")
-	ui.Row().Shrink(0).Items(ui.Center).Gap(1).Children(func() {
+	ui.Row().Shrink(0).Items(ui.Center).Gap(4).Children(func() {
 		showPassed := !s.hidePassed
 		ui.Part("passed")
 		if a.runToolSwitch(t.ShowPassed, icons.CircleCheck, a.colors.Success, showPassed) {

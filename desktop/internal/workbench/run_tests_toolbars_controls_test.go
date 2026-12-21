@@ -29,7 +29,10 @@ func focusByTab(t *testing.T, h *harness, label string) {
 func hasFocusRingAround(snapshot app.Snapshot, bounds gfx.Rect, ring gfx.Color) bool {
 	// RoundedOutline emits triangle strip segments whose individual Bounds are thin edge strips
 	// around the outer ring box (bounds expanded by ringWidth=2), not a single bounding rect.
-	edges := 0
+	// Verify every matching segment stays unclipped on all four sides (prim.Clip excludes the
+	// clipped pixels even though Points/Bounds stay unclipped in app.Primitive).
+	outer := gfx.Rect{X: bounds.X - 2, Y: bounds.Y - 2, Width: bounds.Width + 4, Height: bounds.Height + 4}
+	hasTop, hasBottom, hasLeft, hasRight := false, false, false, false
 	for _, prim := range snapshot.Primitives {
 		if prim.Color != ring {
 			continue
@@ -44,17 +47,29 @@ func hasFocusRingAround(snapshot app.Snapshot, bounds gfx.Rect, ring gfx.Color) 
 			}
 			ref = gfx.Rect{X: minX, Y: minY, Width: maxX - minX, Height: maxY - minY}
 		}
-		if ref.X >= bounds.X-4 &&
-			ref.Y >= bounds.Y-4 &&
-			ref.Right() <= bounds.Right()+4 &&
-			ref.Bottom() <= bounds.Bottom()+4 {
-			if ref.Width >= bounds.Width-2 && ref.Height >= bounds.Height-2 {
-				return true
+		if ref.X < outer.X-2 || ref.Y < outer.Y-2 || ref.Right() > outer.Right()+2 || ref.Bottom() > outer.Bottom()+2 {
+			continue
+		}
+		if prim.Clipped {
+			if prim.Clip.X > outer.X+0.5 || prim.Clip.Y > outer.Y+0.5 ||
+				prim.Clip.Right() < outer.Right()-0.5 || prim.Clip.Bottom() < outer.Bottom()-0.5 {
+				return false
 			}
-			edges++
+		}
+		if ref.Y <= bounds.Y-0.5 {
+			hasTop = true
+		}
+		if ref.Bottom() >= bounds.Bottom()+0.5 {
+			hasBottom = true
+		}
+		if ref.X <= bounds.X-0.5 {
+			hasLeft = true
+		}
+		if ref.Right() >= bounds.Right()+0.5 {
+			hasRight = true
 		}
 	}
-	return edges >= 4
+	return hasTop && hasBottom && hasLeft && hasRight
 }
 
 func hoverShowsTooltip(t *testing.T, h *harness, bounds gfx.Rect, want string) bool {
@@ -149,7 +164,7 @@ func TestRunAndTestsToolbarSwitchesUseNativeSwitchBase(t *testing.T) {
 			t.Fatalf("after Space: runWrap=%v checked=%v, want false/false", h.app.runWrap, switchHit(wrapLabel).Checked)
 		}
 
-		// Click and Space toggle the find switch as well.
+		// Click opens the find bar; tabbing back and pressing Space closes it via SwitchBase.
 		findHit = switchHit(findLabel)
 		h.sendClick(center(findHit.Bounds))
 		h.settle()
@@ -157,11 +172,13 @@ func TestRunAndTestsToolbarSwitchesUseNativeSwitchBase(t *testing.T) {
 		if run == nil || !run.find.open || !switchHit(findLabel).Checked {
 			t.Fatalf("after click on find switch: open=%v checked=%v", run != nil && run.find.open, switchHit(findLabel).Checked)
 		}
-		// Focus moves into the find field when opened; close via switch click.
-		h.sendClick(center(switchHit(findLabel).Bounds))
+		focusByTab(t, h, findLabel)
+		if err := h.driver.Key(gfx.KeySpace, 0); err != nil {
+			t.Fatalf("space on find switch: %v", err)
+		}
 		h.settle()
 		if run.find.open || switchHit(findLabel).Checked {
-			t.Fatalf("second click on find switch did not close find bar: open=%v checked=%v", run.find.open, switchHit(findLabel).Checked)
+			t.Fatalf("Space on find switch did not close find bar: open=%v checked=%v", run.find.open, switchHit(findLabel).Checked)
 		}
 	})
 
@@ -207,8 +224,8 @@ func TestRunAndTestsToolbarSwitchesUseNativeSwitchBase(t *testing.T) {
 				t.Fatalf("tests switch %q started unchecked", tc.label)
 			}
 		}
-		if passedHit.Bounds.Right() > skippedHit.Bounds.X {
-			t.Fatalf("passed switch right %v overlaps skipped switch x=%v", passedHit.Bounds.Right(), skippedHit.Bounds.X)
+		if passedHit.Bounds.Right()+4 > skippedHit.Bounds.X {
+			t.Fatalf("passed switch right %v is too close to skipped switch x=%v (want >=4px gap for 2px focus rings)", passedHit.Bounds.Right(), skippedHit.Bounds.X)
 		}
 		if !hoverShowsTooltip(t, h, passedHit.Bounds, text.ShowPassed) {
 			t.Fatalf("passed switch tooltip %q did not appear on hover", text.ShowPassed)
@@ -257,6 +274,13 @@ func TestRunAndTestsToolbarSwitchesUseNativeSwitchBase(t *testing.T) {
 		h.settle()
 		if !hasFocusRingAround(h.driver.Snapshot(), skippedHit.Bounds, h.app.theme.Ring) {
 			t.Fatalf("keyboard-focused skipped switch rendered no focus ring (ring=%+v bounds=%+v)", h.app.theme.Ring, skippedHit.Bounds)
+		}
+		if err := h.driver.Key(gfx.KeySpace, 0); err != nil {
+			t.Fatalf("space on skipped switch: %v", err)
+		}
+		h.settle()
+		if p.tests.hideSkipped || !switchHit(text.ShowSkipped).Checked {
+			t.Fatalf("after Space on skipped switch: hideSkipped=%v checked=%v", p.tests.hideSkipped, switchHit(text.ShowSkipped).Checked)
 		}
 	})
 }
@@ -402,7 +426,7 @@ func TestRunAndTestsToolbarButtonsAndTransitionGuards(t *testing.T) {
 		}
 	})
 
-	t.Run("same-frame-project-switch-guards-run-and-tests-actions", func(t *testing.T) {
+	t.Run("inactive-project-and-nil-guards-for-run-and-tests-handlers", func(t *testing.T) {
 		h := newHarness(t, &testKernel{Client: core.NewClient()})
 		root := t.TempDir()
 		h.open(root)
@@ -414,16 +438,6 @@ func TestRunAndTestsToolbarButtonsAndTransitionGuards(t *testing.T) {
 			label:   "Guard Run",
 			output:  newOutputBuffer(runOutputMaxLines, runOutputBytes),
 			restart: func(*App, *project) { restarts++ },
-		}
-		run.output.apply(outputChunk{lines: []styledLine{{text: "output line"}}})
-		run.addSample(runSample{cpuPercent: cpuPercent(10), memoryBytes: 32 << 20})
-		p.build.runs = append(p.build.runs, run)
-		p.build.view = run.id
-		if !h.app.chrome.isOpen(catalogIndex[itemRun]) {
-			h.app.reduceChrome(core.SetChromeOpen(itemRun, true))
-		}
-		for range 4 {
-			h.settle()
 		}
 
 		// Invoke rerunRun and stopTests while a.project points at another project to verify
