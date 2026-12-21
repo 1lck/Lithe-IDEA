@@ -480,8 +480,6 @@ func (a *App) overlays() {
 		a.gitGutterPeekOverlay(a.project)
 		a.gitBlameHoverOverlay(a.project)
 	}
-	a.credentialImportView()
-	a.legacyImportView()
 	if p := a.project; p != nil {
 		a.drawBranchDialog(p)
 		a.drawCompareBranchPicker(p)
