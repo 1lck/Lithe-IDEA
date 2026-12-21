@@ -484,9 +484,14 @@ func (a *App) buildOptionsDialog(p *project) {
 				if len(e.fields) == 0 && !e.loading {
 					ui.Wrap(i18n.Shared(language, "desktop.build.noOptions")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 				}
+				session, instance := e.session, e.instance
+				canEdit := func() bool {
+					return a.project == p && p.build.options.open && p.build.options.session == session &&
+						p.build.options.instance == instance && !p.build.options.loading && !p.build.options.saving
+				}
 				for index := range e.fields {
 					ui.KeyInt(index)
-					a.drawRunOptionField(language, &e.fields[index], ready)
+					a.drawRunOptionField(p, language, &e.fields[index], ready, canEdit)
 				}
 				a.buildRuntimeSection(language, e)
 				a.buildDroppedOptionsSection(language, p, ready)
