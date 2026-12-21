@@ -19,9 +19,9 @@ const (
 	// lspWorkspaceFilesTimeout bounds filtering, stat classification, and Core
 	// forwarding for one watched-file batch.
 	lspWorkspaceFilesTimeout = 15 * time.Second
-	// lspWorkspaceWatchPendingCap bounds queued relative paths while a watched-file
-	// batch is already in flight.
-	lspWorkspaceWatchPendingCap = 512
+	// lspWorkspaceWatchPendingCap matches Viva's filewatch.MaxPending so a single
+	// idle WatchTree drain fits without tail truncation while bounding queued bursts.
+	lspWorkspaceWatchPendingCap = 1024
 )
 
 // lspWorkspaceWatch tracks the workbench's shared-watch subscription for active
@@ -69,8 +69,7 @@ func (a *App) syncLSPWorkspaceWatch(p *project) {
 		return
 	}
 	p.lspWatch.watchAttached = true
-	soleWatchConsumer := !p.search.watchAttached && !p.everywhere.watchAttached && !p.tree.recursiveWatch && !p.build.watchAttached
-	if soleWatchConsumer && p.search.watch != nil && p.search.watchReady && !p.search.watchAvailable {
+	if !p.hasInteractiveWatchConsumer() && p.search.watch != nil && p.search.watchReady && !p.search.watchAvailable {
 		p.search.watch.close()
 		p.search.watch = nil
 		p.search.watchReady, p.search.watchAvailable = false, false
@@ -103,7 +102,7 @@ func (a *App) applyLSPWorkspaceWatch(p *project, ready, available bool, err erro
 	}
 	if ready && err != nil {
 		p.lspWatch.watchReady = false
-		if !p.search.watchAttached && !p.everywhere.watchAttached && !p.tree.recursiveWatch && !p.build.watchAttached {
+		if a.backgroundWatchOwner(p) == "lsp_workspace_watch" {
 			if !p.lspWatch.watchErrorReported {
 				p.lspWatch.watchErrorReported = true
 				a.backgroundFailed("lsp_workspace_watch", err)

@@ -25,19 +25,14 @@ import (
 )
 
 type watchRecordKernel struct {
-	mu           sync.Mutex
-	watched      [][]core.PluginWorkspaceFileChange
-	watchStarted chan struct{}
-	unblock      chan struct{}
-	watchErr     error
-	onWatch      func(ctx context.Context, changes []core.PluginWorkspaceFileChange) error
+	mu       sync.Mutex
+	watched  [][]core.PluginWorkspaceFileChange
+	watchErr error
+	onWatch  func(ctx context.Context, changes []core.PluginWorkspaceFileChange) error
 }
 
 func newWatchRecordKernel() *watchRecordKernel {
-	return &watchRecordKernel{
-		watchStarted: make(chan struct{}, 8),
-		unblock:      make(chan struct{}),
-	}
+	return &watchRecordKernel{}
 }
 
 func (k *watchRecordKernel) SyncPluginDocument(_ context.Context, req core.PluginDocumentSyncRequest) (core.PluginDocumentSync, error) {
@@ -51,10 +46,6 @@ func (k *watchRecordKernel) SavePluginDocument(context.Context, string, string, 
 func (k *watchRecordKernel) ClosePluginDocument(context.Context, string, string) error { return nil }
 
 func (k *watchRecordKernel) NotifyPluginWorkspaceFilesChanged(ctx context.Context, _ string, changes []core.PluginWorkspaceFileChange) error {
-	select {
-	case k.watchStarted <- struct{}{}:
-	default:
-	}
 	k.mu.Lock()
 	hook := k.onWatch
 	err := k.watchErr
@@ -439,6 +430,75 @@ func assertBackgroundFailedOp(t *testing.T, logger *treeRecordingLog, wantOp str
 	}
 }
 
+func TestLSPWorkspaceWatchAndBuildMarkerWatchHandleRegistrationFailureTogether(t *testing.T) {
+	t.Run("both attached reports build_marker_watch once and allows retry", func(t *testing.T) {
+		h := newHarnessWithEmptyPluginService(t)
+		logger := &treeRecordingLog{}
+		h.app.logSink = logger
+		t.Cleanup(func() { h.app.logSink = nil })
+		h.open(t.TempDir())
+		p := h.app.project
+
+		p.search.watchAttached = false
+		p.everywhere.watchAttached = false
+		p.tree.recursiveWatch = false
+		p.build.watchAttached = true
+		p.lspWatch.watchAttached = true
+		p.search.watch = &documentWatch{}
+		rk := newWatchRecordKernel()
+		seedPluginServer(h, p, "dev.lithe.test.java", "java", rk)
+		t.Cleanup(func() { h.app.stopAllPluginServers() })
+
+		regErr := errors.New("watch limit reached")
+		h.app.applyBuildMarkerWatch(p, true, false, regErr, app.DirectoryChanges{})
+		h.app.applyLSPWorkspaceWatch(p, true, false, regErr, app.DirectoryChanges{})
+
+		events := loggedEvents(logger, backgroundFailedEvent)
+		if len(events) != 1 || events[0].Fields["operation"] != "build_marker_watch" {
+			t.Fatalf("backgroundFailed events = %+v, want single build_marker_watch event", events)
+		}
+		if p.search.watch != nil || p.build.watchReady || p.lspWatch.watchReady {
+			t.Fatalf("failed watch slot not cleared: watch=%v buildReady=%v lspReady=%v",
+				p.search.watch, p.build.watchReady, p.lspWatch.watchReady)
+		}
+
+		// A subsequent sync retries watch registration rather than stalling on a dead slot.
+		h.app.syncLSPWorkspaceWatch(p)
+		if p.search.watch == nil {
+			t.Fatal("syncLSPWorkspaceWatch did not retry registering the shared watch")
+		}
+	})
+
+	t.Run("only lsp attached reports lsp_workspace_watch once and clears slot", func(t *testing.T) {
+		h := newHarnessWithEmptyPluginService(t)
+		logger := &treeRecordingLog{}
+		h.app.logSink = logger
+		t.Cleanup(func() { h.app.logSink = nil })
+		h.open(t.TempDir())
+		p := h.app.project
+
+		p.search.watchAttached = false
+		p.everywhere.watchAttached = false
+		p.tree.recursiveWatch = false
+		p.build.watchAttached = false
+		p.lspWatch.watchAttached = true
+		p.search.watch = &documentWatch{}
+		rk := newWatchRecordKernel()
+		seedPluginServer(h, p, "dev.lithe.test.java", "java", rk)
+		t.Cleanup(func() { h.app.stopAllPluginServers() })
+
+		h.app.applyLSPWorkspaceWatch(p, true, false, errors.New("watch limit reached"), app.DirectoryChanges{})
+
+		events := loggedEvents(logger, backgroundFailedEvent)
+		if len(events) != 1 || events[0].Fields["operation"] != "lsp_workspace_watch" {
+			t.Fatalf("backgroundFailed events = %+v, want single lsp_workspace_watch event", events)
+		}
+		if p.search.watch != nil || p.lspWatch.watchReady {
+			t.Fatalf("failed watch slot not cleared: watch=%v lspReady=%v", p.search.watch, p.lspWatch.watchReady)
+		}
+	})
+}
+
 func TestLSPWorkspaceWatchEndToEndDeliversToRealCoreSession(t *testing.T) {
 	if os.Getenv("LITHE_TEST_LSP_WATCH_HELPER") == "1" {
 		runLSPWatchHelper()
@@ -525,6 +585,9 @@ func TestLSPWorkspaceWatchEndToEndDeliversToRealCoreSession(t *testing.T) {
 				ready = true
 				break
 			}
+			if event.Type == "exit" || (event.Type == "stateChanged" && event.State == "failed") {
+				t.Fatalf("e2e lsp helper ended before ready: %+v", event)
+			}
 		}
 	}
 	if !ready {
@@ -561,13 +624,17 @@ func TestLSPWorkspaceWatchEndToEndDeliversToRealCoreSession(t *testing.T) {
 	}
 	close(server.done)
 	p.search.watch = &documentWatch{}
+	h.app.pluginServerMu.Lock()
 	h.app.pluginServers = map[string]*pluginServer{"dev.lithe.test.watch-e2e": server}
 	h.app.pluginServerLanguages = map[string]string{"plaintext": "dev.lithe.test.watch-e2e"}
+	h.app.pluginServerMu.Unlock()
 	h.app.syncLSPWorkspaceWatch(p)
 	t.Cleanup(func() {
-		h.app.pluginServers = nil
-		h.app.pluginServerLanguages = nil
 		h.app.detachLSPWorkspaceWatch(p)
+		h.app.pluginServerMu.Lock()
+		delete(h.app.pluginServers, "dev.lithe.test.watch-e2e")
+		delete(h.app.pluginServerLanguages, "plaintext")
+		h.app.pluginServerMu.Unlock()
 	})
 
 	h.app.applyLSPWorkspaceWatch(p, true, true, nil, app.DirectoryChanges{

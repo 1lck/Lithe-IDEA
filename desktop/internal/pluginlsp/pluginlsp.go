@@ -174,7 +174,10 @@ func (t *Tracker) Close(ctx context.Context, uri string) error {
 }
 
 // WorkspaceFilesChanged forwards external file changes to the session while
-// dropping URI entries that correspond to currently open synchronized documents.
+// dropping explicit URI entries that correspond to currently open synchronized
+// documents. Path-based entries are passed through unchanged because URI
+// encoding is owned by Core; callers sending Path entries must exclude their
+// own open documents before invoking this method.
 func (t *Tracker) WorkspaceFilesChanged(ctx context.Context, changes []core.PluginWorkspaceFileChange) error {
 	if t == nil || t.kernel == nil {
 		return errors.New("pluginlsp: no kernel")

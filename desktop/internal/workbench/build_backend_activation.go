@@ -360,8 +360,7 @@ func (a *App) syncBuildMarkerWatch(p *project) {
 		return
 	}
 	p.build.watchAttached = true
-	soleWatchConsumer := !p.search.watchAttached && !p.everywhere.watchAttached && !p.tree.recursiveWatch && !p.lspWatch.watchAttached
-	if soleWatchConsumer && p.search.watch != nil && p.search.watchReady && !p.search.watchAvailable {
+	if !p.hasInteractiveWatchConsumer() && p.search.watch != nil && p.search.watchReady && !p.search.watchAvailable {
 		p.search.watch.close()
 		p.search.watch = nil
 		p.search.watchReady, p.search.watchAvailable = false, false
@@ -434,7 +433,7 @@ func (a *App) applyBuildMarkerWatch(p *project, ready, available bool, err error
 	}
 	if ready && err != nil {
 		p.build.watchReady = false
-		if !p.search.watchAttached && !p.everywhere.watchAttached && !p.tree.recursiveWatch && !p.lspWatch.watchAttached {
+		if a.backgroundWatchOwner(p) == "build_marker_watch" {
 			if !p.build.watchErrorReported {
 				p.build.watchErrorReported = true
 				a.backgroundFailed("build_marker_watch", err)

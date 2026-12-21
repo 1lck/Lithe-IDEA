@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -129,6 +128,9 @@ func TestPluginWorkspaceFilesChangedForwardsNormalizedEvents(t *testing.T) {
 				ready = true
 				break
 			}
+			if event.Type == "exit" || (event.Type == "stateChanged" && event.State == "failed") {
+				t.Fatalf("fixture backend ended before ready: %+v", event)
+			}
 		}
 	}
 	if !ready {
@@ -191,10 +193,7 @@ func TestPluginWorkspaceFilesChangedRejectsInvalidInputsAndTerminalSession(t *te
 	err = client.NotifyPluginWorkspaceFilesChanged(ctx, "missing-session", []PluginWorkspaceFileChange{
 		{URI: "file:///workspace/a.txt", Kind: PluginWorkspaceFileChanged},
 	})
-	var coreErr *Error
-	if !errors.As(err, &coreErr) {
-		t.Fatalf("unknown session err = %v, want *core.Error", err)
-	}
+	requireCode(t, err, CodeInvalidRequest)
 
 	started, _, stop := startWatchedFilesFixtureBackend(ctx, t, client)
 	err = client.NotifyPluginWorkspaceFilesChanged(ctx, started.SessionID, []PluginWorkspaceFileChange{
@@ -206,7 +205,5 @@ func TestPluginWorkspaceFilesChangedRejectsInvalidInputsAndTerminalSession(t *te
 	err = client.NotifyPluginWorkspaceFilesChanged(ctx, started.SessionID, []PluginWorkspaceFileChange{
 		{URI: "file:///workspace/a.txt", Kind: PluginWorkspaceFileChanged},
 	})
-	if err == nil {
-		t.Fatal("expected error when notifying a stopped session")
-	}
+	requireCode(t, err, CodeInvalidRequest)
 }
