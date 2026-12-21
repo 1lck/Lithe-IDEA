@@ -68,6 +68,15 @@ type everywhereView struct {
 	// gesture is Core's double-Shift state (keymap.modifierGestureStep), opaque here.
 	gesture                                          json.RawMessage
 	includeIgnored, includeGenerated, followSymlinks bool
+	actionCache                                      actionMatchCache
+}
+
+type actionMatchCache struct {
+	valid      bool
+	query      string
+	candidates []core.ActionSearchCandidate
+	indices    []int
+	failed     bool
 }
 
 // everywhereOptions is what besides the query and the tab decides a search.
@@ -98,7 +107,7 @@ func (a *App) effectiveEverywhereScope() int {
 	if strings.Contains(rest, "/") {
 		return v.scope
 	}
-	if len(matchCommands(a.commands(), rest)) > 0 {
+	if len(a.matchCommands(a.commands(), rest)) > 0 {
 		return everywhereScopeActions
 	}
 	return v.scope
@@ -205,6 +214,7 @@ func (a *App) openEverywhereWithQuery(p *project, query string) {
 	a.everywhereView.scope = 0
 	a.everywhereView.pluginProviderKey = ""
 	a.everywhereView.pluginOverflowOpen = false
+	a.everywhereView.actionCache = actionMatchCache{}
 	if p.everywhereActionsOnly() {
 		a.everywhereView.scope = everywhereScopeActions
 	}
@@ -264,6 +274,7 @@ func (a *App) closeEverywhere(p *project) {
 	a.everywhereView.pluginOverflowOpen = false
 	a.everywhereView.source.close()
 	a.everywhereView.query.SetText("")
+	a.everywhereView.actionCache = actionMatchCache{}
 }
 
 func (a *App) updateEverywhere(p *project, query string, scope int) {

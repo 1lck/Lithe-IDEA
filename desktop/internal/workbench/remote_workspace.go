@@ -643,7 +643,11 @@ func (a *App) openRemoteProject(target remoteTarget) {
 	a.searchView.reset()
 	// Its first terminal runs on the host once it is shown, over the session attached below.
 	a.openTerminals(p)
+	wasNotificationsVisible := a.notificationsToolVisible()
 	a.project = p
+	if !wasNotificationsVisible && a.notificationsToolVisible() {
+		a.markNotificationsRead()
+	}
 	if a.sessions != nil {
 		a.sessions.noteProjectOpened(a)
 	}

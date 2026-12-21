@@ -1,13 +1,23 @@
 package workbench
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/logwindow"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -21,6 +31,8 @@ func TestRepeatedNoticesAreOneEntryWithACount(t *testing.T) {
 	h.app.now = func() time.Time { return clock }
 
 	h.app.notify("Build failed")
+	firstID := h.app.notifications.list[0].id
+	firstToast := h.app.notifications.list[0].toast
 	h.app.notify("Index ready")
 	clock = clock.Add(time.Minute)
 	h.app.notify("Build failed")
@@ -32,8 +44,11 @@ func TestRepeatedNoticesAreOneEntryWithACount(t *testing.T) {
 	if len(list) != 2 || list[0].text != "Build failed" || list[0].count != 2 || list[1].text != "Index ready" {
 		t.Fatalf("history = %+v", list)
 	}
-	if !list[0].at.Equal(clock) || !list[0].unread {
-		t.Fatalf("the repeated notice kept its first time or read state: %+v", list[0])
+	if !list[0].at.Equal(clock) || list[0].id == 0 || list[0].id != firstID || list[0].toast == firstToast {
+		t.Fatalf("the repeated notice lost its time or identity: id=%d want=%d toast=%d oldToast=%d entry=%+v", list[0].id, firstID, list[0].toast, firstToast, list[0])
+	}
+	if h.app.notifications.unread() != 2 || !slices.Contains(h.app.notifications.readState.UnreadIDs, list[0].id) {
+		t.Fatalf("unread state = %+v count=%d, want id %d unread with count 2", h.app.notifications.readState, h.app.notifications.unread(), list[0].id)
 	}
 	if !h.shows("Build failed (2)") {
 		t.Fatal("the toast does not show the count")
@@ -388,5 +403,323 @@ func TestNotificationSupportsPrimaryAndSecondaryActions(t *testing.T) {
 	h.settle()
 	if secondaryCalls != 1 || h.app.notifications.open {
 		t.Fatalf("secondaryCalls = %d, open = %v; want 1, false", secondaryCalls, h.app.notifications.open)
+	}
+}
+
+func TestNotificationArrivingWhileToolWindowOpenIsImmediatelyRead(t *testing.T) {
+	h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+	h.open(t.TempDir())
+	h.click(center(h.button(itemNotifications)))
+	h.settle()
+	if !h.app.chrome.isOpen(catalogIndex[itemNotifications]) {
+		t.Fatal("notifications tool window did not open")
+	}
+
+	// Before any subsequent paint runs, arriving while the tool window is open must be read.
+	h.app.notifyInfo("Plugin updated")
+	if got := h.app.notifications.unread(); got != 0 {
+		t.Fatalf("unread immediately after arrival with tool window open = %d, want 0", got)
+	}
+}
+
+type notificationReadCall struct {
+	state  core.NotificationReadState
+	action struct {
+		Kind           string  `json:"kind"`
+		ID             uint64  `json:"id"`
+		ForgottenID    *uint64 `json:"forgottenId"`
+		HistoryVisible bool    `json:"historyVisible"`
+	}
+}
+
+type notificationReadKernel struct {
+	*testKernel
+	mu       sync.Mutex
+	calls    []notificationReadCall
+	reduceFn func(context.Context, core.NotificationReadState, core.NotificationReadAction) (core.NotificationReadReduction, error)
+}
+
+func (k *notificationReadKernel) ReduceNotificationReadState(ctx context.Context, state core.NotificationReadState, action core.NotificationReadAction) (core.NotificationReadReduction, error) {
+	raw, err := json.Marshal(action)
+	if err != nil {
+		return core.NotificationReadReduction{}, err
+	}
+	var call notificationReadCall
+	call.state = core.NotificationReadState{UnreadIDs: slices.Clone(state.UnreadIDs)}
+	if err := json.Unmarshal(raw, &call.action); err != nil {
+		return core.NotificationReadReduction{}, err
+	}
+	k.mu.Lock()
+	k.calls = append(k.calls, call)
+	fn := k.reduceFn
+	k.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, state, action)
+	}
+	return k.testKernel.ReduceNotificationReadState(ctx, state, action)
+}
+
+func (k *notificationReadKernel) takeCalls() []notificationReadCall {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	out := slices.Clone(k.calls)
+	k.calls = nil
+	return out
+}
+
+type notificationReadLogEntry struct {
+	level  core.LogLevel
+	event  string
+	fields map[string]any
+}
+
+type notificationReadLog struct {
+	logwindow.Source
+	mu      sync.Mutex
+	entries []notificationReadLogEntry
+}
+
+func (l *notificationReadLog) Emit(level core.LogLevel, event, _ string, fields map[string]any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	copied := make(map[string]any, len(fields))
+	for k, v := range fields {
+		copied[k] = v
+	}
+	l.entries = append(l.entries, notificationReadLogEntry{level: level, event: event, fields: copied})
+}
+
+func (l *notificationReadLog) snapshot() []notificationReadLogEntry {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.entries)
+}
+
+func TestNotificationReadStateRoutesThroughCoreAndNeverCallsCoreDuringPaint(t *testing.T) {
+	kernel := &notificationReadKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
+	h.open(t.TempDir())
+	h.settle()
+	if calls := kernel.takeCalls(); len(calls) != 0 {
+		t.Fatalf("idle open/settle called reducer %d times: %+v", len(calls), calls)
+	}
+
+	// Arrival and repeat keep the original stable id even though the toast is replaced.
+	h.app.notifyInfo("Sync done")
+	firstID := h.app.notifications.list[0].id
+	h.app.notifyInfo("Sync done")
+	h.app.invalidator.Invalidate()
+	h.settle()
+	calls := kernel.takeCalls()
+	if len(calls) != 2 || calls[0].action.Kind != "arrived" || calls[1].action.Kind != "arrived" {
+		t.Fatalf("arrival calls = %+v, want 2 arrived calls", calls)
+	}
+	if calls[0].action.ID != firstID || calls[1].action.ID != firstID || calls[0].action.HistoryVisible || calls[1].action.HistoryVisible {
+		t.Fatalf("arrival ids/visibility = %+v, want id %d and historyVisible=false", calls, firstID)
+	}
+	if h.app.notifications.unread() != 1 {
+		t.Fatalf("unread = %d, want 1", h.app.notifications.unread())
+	}
+
+	// Steady-state repaint does not call Core.
+	h.app.invalidator.Invalidate()
+	h.settle()
+	if calls := kernel.takeCalls(); len(calls) != 0 {
+		t.Fatalf("repaint called reducer %d times: %+v", len(calls), calls)
+	}
+
+	// Opening the tool window calls markAllRead once; closing and painting call it zero times.
+	h.click(center(h.button(itemNotifications)))
+	h.settle()
+	calls = kernel.takeCalls()
+	if len(calls) != 1 || calls[0].action.Kind != "markAllRead" {
+		t.Fatalf("open tool window calls = %+v, want 1 markAllRead", calls)
+	}
+	if h.app.notifications.unread() != 0 {
+		t.Fatalf("unread after opening tool window = %d, want 0", h.app.notifications.unread())
+	}
+	h.app.invalidator.Invalidate()
+	h.settle()
+	if calls := kernel.takeCalls(); len(calls) != 0 {
+		t.Fatalf("tool window repaint called reducer %d times: %+v", len(calls), calls)
+	}
+	h.click(center(h.button(itemNotifications)))
+	h.settle()
+	if calls := kernel.takeCalls(); len(calls) != 0 {
+		t.Fatalf("closing tool window called reducer %d times: %+v", len(calls), calls)
+	}
+
+	// Repeat after reading makes the original id unread again.
+	h.app.notifyInfo("Sync done")
+	h.app.invalidator.Invalidate()
+	h.settle()
+	calls = kernel.takeCalls()
+	if len(calls) != 1 || calls[0].action.Kind != "arrived" || calls[0].action.ID != firstID || calls[0].action.HistoryVisible {
+		t.Fatalf("repeat after read calls = %+v, want 1 hidden arrived for id %d", calls, firstID)
+	}
+	if h.app.notifications.unread() != 1 || !slices.Equal(h.app.notifications.readState.UnreadIDs, []uint64{firstID}) {
+		t.Fatalf("unread after repeat = count %d ids %v, want 1 [%d]", h.app.notifications.unread(), h.app.notifications.readState.UnreadIDs, firstID)
+	}
+
+	// Opening the bell popover calls markAllRead once; closing and repainting call zero times.
+	for _, entry := range h.app.notifications.list {
+		h.app.overlay.toaster.Close(entry.toast)
+	}
+	h.app.invalidator.Invalidate()
+	h.settle()
+	kernel.takeCalls()
+	h.clickNamed("Notifications, 1 unread")
+	h.settle()
+	calls = kernel.takeCalls()
+	if len(calls) != 1 || calls[0].action.Kind != "markAllRead" {
+		t.Fatalf("open bell popover calls = %+v, want 1 markAllRead", calls)
+	}
+	if h.app.notifications.unread() != 0 {
+		t.Fatalf("unread after opening bell popover = %d, want 0", h.app.notifications.unread())
+	}
+	h.clickNamed("Clear")
+	h.settle()
+	calls = kernel.takeCalls()
+	if len(calls) != 1 || calls[0].action.Kind != "markAllRead" {
+		t.Fatalf("clear calls = %+v, want 1 markAllRead", calls)
+	}
+	h.clickNamed("Notifications")
+	h.settle()
+	if calls := kernel.takeCalls(); len(calls) != 0 {
+		t.Fatalf("closing bell popover called reducer %d times: %+v", len(calls), calls)
+	}
+}
+
+func TestNotificationEvictionForwardsForgottenIDToCore(t *testing.T) {
+	kernel := &notificationReadKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
+	const extra = 5
+	for i := range notificationHistoryLimit + extra {
+		h.app.notify(fmt.Sprintf("notice %d", i))
+	}
+	calls := kernel.takeCalls()
+	if len(calls) != notificationHistoryLimit+extra {
+		t.Fatalf("calls = %d, want %d", len(calls), notificationHistoryLimit+extra)
+	}
+	var forgotten []uint64
+	for _, call := range calls {
+		if call.action.ForgottenID != nil {
+			forgotten = append(forgotten, *call.action.ForgottenID)
+		}
+	}
+	wantForgotten := []uint64{1, 2, 3, 4, 5}
+	if !slices.Equal(forgotten, wantForgotten) {
+		t.Fatalf("forgottenIDs = %v, want %v", forgotten, wantForgotten)
+	}
+	if h.app.notifications.unread() != notificationHistoryLimit || len(h.app.notifications.readState.UnreadIDs) != notificationHistoryLimit {
+		t.Fatalf("unread=%d ids=%d, want %d", h.app.notifications.unread(), len(h.app.notifications.readState.UnreadIDs), notificationHistoryLimit)
+	}
+}
+
+func TestNotificationReadStateFailurePreservesLastProjectionAndLogsWithoutContent(t *testing.T) {
+	failNext := false
+	kernel := &notificationReadKernel{
+		testKernel: &testKernel{Client: core.NewClient()},
+		reduceFn: func(ctx context.Context, state core.NotificationReadState, action core.NotificationReadAction) (core.NotificationReadReduction, error) {
+			if failNext {
+				return core.NotificationReadReduction{}, errors.New("reducer unavailable")
+			}
+			return core.NewClient().ReduceNotificationReadState(ctx, state, action)
+		},
+	}
+	h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
+	logger := &notificationReadLog{}
+	h.app.logSink = logger
+
+	h.app.notifyInfo("Initial secret notice")
+	if h.app.notifications.unread() != 1 || len(h.app.notifications.readState.UnreadIDs) != 1 {
+		t.Fatalf("initial projection = count %d ids %v", h.app.notifications.unread(), h.app.notifications.readState.UnreadIDs)
+	}
+	prevIDs := slices.Clone(h.app.notifications.readState.UnreadIDs)
+
+	failNext = true
+	const secretTitle = "TopSecretToken-XYZ"
+	const secretDetail = "PrivatePayload-999"
+	h.app.notifyActions(secretTitle, secretDetail, ui.ToastWarning, "", nil, "", nil)
+	if h.app.notifications.unread() != 1 || !slices.Equal(h.app.notifications.readState.UnreadIDs, prevIDs) {
+		t.Fatalf("failure mutated projection: count=%d ids=%v, want 1 %v", h.app.notifications.unread(), h.app.notifications.readState.UnreadIDs, prevIDs)
+	}
+	entries := logger.snapshot()
+	if len(entries) != 1 || entries[0].level != core.LevelWarn || entries[0].event != "app.background.operation_failed" {
+		t.Fatalf("log entries = %+v, want 1 WARN app.background.operation_failed", entries)
+	}
+	if entries[0].fields["operation"] != "notification_read_state" {
+		t.Fatalf("operation field = %v, want notification_read_state", entries[0].fields["operation"])
+	}
+	encoded, err := json.Marshal(entries[0].fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), secretTitle) || strings.Contains(string(encoded), secretDetail) || strings.Contains(string(encoded), "Initial secret notice") {
+		t.Fatalf("notification content leaked into log fields: %s", encoded)
+	}
+
+	// Recovery on a subsequent valid call resumes Core projection cleanly.
+	failNext = false
+	h.app.markNotificationsRead()
+	if h.app.notifications.unread() != 0 || len(h.app.notifications.readState.UnreadIDs) != 0 {
+		t.Fatalf("projection after recovery = count %d ids %v, want 0 []", h.app.notifications.unread(), h.app.notifications.readState.UnreadIDs)
+	}
+}
+
+func TestNotificationToolWindowOpenOnProjectOpenMarksWelcomeNoticesRead(t *testing.T) {
+	dir := t.TempDir()
+	prefs := store.At(dir)
+	// Explicit theme keeps New from querying the system appearance on a headless macOS test run.
+	if err := prefs.Save(settingsFile, map[string]string{"theme": "light"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := prefs.Save(layoutFile, core.ChromeLayout{Open: []string{itemNotifications}}); err != nil {
+		t.Fatal(err)
+	}
+	kernel := &notificationReadKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	h := newHarnessWithDriver(t, Options{
+		Kernel:    kernel,
+		Store:     prefs,
+		Languages: []string{"en-US"},
+	}, func(config app.Config) (*app.Driver, func(), error) {
+		driver, err := app.NewDriver(config, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		return driver, driver.Close, nil
+	})
+	if !h.app.chrome.isOpen(catalogIndex[itemNotifications]) {
+		t.Fatal("persisted layout did not keep notifications tool window open")
+	}
+	h.app.trustEveryWorkspace = true
+
+	// On the welcome screen (no project open) the tool window is not shown, so notices stay unread.
+	h.app.notifyInfo("Welcome notice")
+	if h.app.notifications.unread() != 1 {
+		t.Fatalf("welcome screen unread = %d, want 1", h.app.notifications.unread())
+	}
+
+	// Standalone single-file mode does not display the notifications tool window either.
+	file := filepath.Join(t.TempDir(), "note.txt")
+	if err := os.WriteFile(file, []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.app.openStandaloneFile(file)
+	h.await("standalone file", func() bool { return h.app.project != nil && h.app.project.docs.byPath(file) != nil })
+	h.settle()
+	if h.app.project == nil || !h.app.project.standalone {
+		t.Fatal("standalone project was not opened")
+	}
+	if h.app.notifications.unread() != 1 {
+		t.Fatalf("standalone unread = %d, want 1", h.app.notifications.unread())
+	}
+
+	// Opening a normal project in this window reveals the docked notifications tool window and marks read via Core.
+	h.app.openProjectHere(t.TempDir())
+	h.await("normal project", func() bool { return h.app.project != nil && !h.app.project.standalone })
+	h.settle()
+	if h.app.notifications.unread() != 0 || len(h.app.notifications.readState.UnreadIDs) != 0 {
+		t.Fatalf("unread after opening project with tool window open = %d (%v), want 0", h.app.notifications.unread(), h.app.notifications.readState.UnreadIDs)
 	}
 }

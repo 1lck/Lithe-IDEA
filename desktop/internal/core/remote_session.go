@@ -742,35 +742,40 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // git.workspaceHistoryMerge, git.workspaceRepositorySelection and git.workspaceStatusMerge plan
 // over payload data alone; git.workspaceChangeGroups is excluded because Core maps repository
 // paths through lithe_workspace::remote_path for remote submodule ancestry.
+// workbench.notifications.reduceReadState reduces per-window notification read metadata purely
+// from its payload.
+// search.actions matches host-localized action catalog text purely from its payload.
 //
 // Add a command here only after reading its Core handler; a command that touches the workspace
 // sent without the binding would read the empty placeholder instead of the host.
 var payloadOnlyCommands = map[string]bool{
-	"diff.compareTexts":                 true,
-	"document.lifecycle":                true,
-	"document.planSaveBatch":            true,
-	"document.reduceSaveBatch":          true,
-	"editor.find":                       true,
-	"editor.fileTypeMappings.normalize": true,
-	"editor.fileTypeMappings.resolve":   true,
-	"editor.lineEdit":                   true,
-	"editor.navigationHistory.reduce":   true,
-	"editor.parseNavigationInput":       true,
-	"editor.recent.reduce":              true,
-	"editor.recovery.decide":            true,
-	"git.localExcludePlan":              true,
-	"git.rollbackTargets":               true,
-	"git.workspaceHistoryMerge":         true,
-	"git.workspaceRepositorySelection":  true,
-	"git.workspaceStatusMerge":          true,
-	"github.parseRemote":                true,
-	"languages.matchFirstLine":          true,
-	"markdown.outline":                  true,
-	"text.decode":                       true,
-	"text.encode":                       true,
-	"workspace.filterChanges":           true,
-	"workspace.replaceText":             true,
-	"workspace.searchPresentation":      true,
+	"diff.compareTexts":                       true,
+	"document.lifecycle":                      true,
+	"document.planSaveBatch":                  true,
+	"document.reduceSaveBatch":                true,
+	"editor.find":                             true,
+	"editor.fileTypeMappings.normalize":       true,
+	"editor.fileTypeMappings.resolve":         true,
+	"editor.lineEdit":                         true,
+	"editor.navigationHistory.reduce":         true,
+	"editor.parseNavigationInput":             true,
+	"editor.recent.reduce":                    true,
+	"editor.recovery.decide":                  true,
+	"git.localExcludePlan":                    true,
+	"git.rollbackTargets":                     true,
+	"git.workspaceHistoryMerge":               true,
+	"git.workspaceRepositorySelection":        true,
+	"git.workspaceStatusMerge":                true,
+	"github.parseRemote":                      true,
+	"languages.matchFirstLine":                true,
+	"markdown.outline":                        true,
+	"search.actions":                          true,
+	"text.decode":                             true,
+	"text.encode":                             true,
+	"workbench.notifications.reduceReadState": true,
+	"workspace.filterChanges":                 true,
+	"workspace.replaceText":                   true,
+	"workspace.searchPresentation":            true,
 }
 
 // RemoteWorkspaceOf is the binding WithRemoteWorkspace put in ctx, nil for a local context.

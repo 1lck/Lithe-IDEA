@@ -747,18 +747,6 @@ func TestAgentHistoryClearingSearchByKeyboardReloadsAllSessions(t *testing.T) {
 	}
 }
 
-// Opening History refreshes the list asynchronously. Populate its source so
-// the first refresh and subsequent reads paint the same test sessions.
-func openHistorySidebarWithSessions(h *harness, source *historyQueryCore, sessions []agents.RecordedSession) {
-	h.t.Helper()
-	source.setSessions(sessions)
-	h.click(center(h.button(itemAgents)))
-	h.await("history sidebar session list", func() bool {
-		history := &h.app.agentsView.history
-		return history.loaded && !history.loading && !history.refreshing && len(history.sessions) == len(sessions)
-	})
-}
-
 // History session rows show singular message and subagent labels when count == 1 and plural
 // templates otherwise (#2953).
 func TestAgentHistoryCountSingularAndPlural(t *testing.T) {
@@ -786,12 +774,19 @@ func TestAgentHistoryCountSingularAndPlural(t *testing.T) {
 			if err := prefs.Save(settingsFile, settings{Theme: themeDark, Language: tc.langCode, DisableAutoSave: true}); err != nil {
 				t.Fatal(err)
 			}
-			fake := &historyQueryCore{}
+			root := t.TempDir()
+			sessions := []agents.RecordedSession{
+				{Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "s1", Path: "/s1.jsonl", Cwd: root, Title: "One each", MessageCount: 1, SubagentCount: 1},
+				{Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "s2", Path: "/s2.jsonl", Cwd: root, Title: "Multiple", MessageCount: 2, SubagentCount: 3},
+				{Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "s3", Path: "/s3.jsonl", Cwd: root, Title: "Zero", MessageCount: 0, SubagentCount: 0},
+			}
+			// Opening the Agents sidebar on History triggers refreshAgentHistory -> reloadAgentHistoryViews,
+			// so serve the same fixture sessions from recordCore instead of letting an empty list wipe them.
+			fake := &recordCore{lines: []uint64{10}, sessions: sessions}
 			h := newHarnessWithOptions(t, Options{
 				Kernel: &testKernel{Client: core.NewClient()}, Store: prefs, Languages: []string{tc.langCode},
 				AgentKernel: agents.NewClient(fake),
 			})
-			root := t.TempDir()
 			h.open(root)
 			if err := h.driver.Resize(1200, 800); err != nil {
 				t.Fatal(err)
@@ -803,11 +798,13 @@ func TestAgentHistoryCountSingularAndPlural(t *testing.T) {
 			}}
 			v.configured = true
 			v.tab = agentsTabHistory
-			openHistorySidebarWithSessions(h, fake, []agents.RecordedSession{
-				{Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "s1", Path: "/s1.jsonl", Cwd: root, Title: "One each", MessageCount: 1, SubagentCount: 1},
-				{Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "s2", Path: "/s2.jsonl", Cwd: root, Title: "Multiple", MessageCount: 2, SubagentCount: 3},
-				{Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "s3", Path: "/s3.jsonl", Cwd: root, Title: "Zero", MessageCount: 0, SubagentCount: 0},
-			})
+			v.history = agentHistory{
+				loaded:   true,
+				total:    uint64(len(sessions)),
+				sessions: sessions,
+			}
+			v.history.rebuildRows()
+			h.click(center(h.button(itemAgents)))
 			h.app.post(func(a *App) { a.layout.right = 520 })
 			h.redraw()
 			h.redraw()
@@ -925,16 +922,7 @@ func TestAgentHistorySubagentPillNotClippedAtNarrowSidebarWidth(t *testing.T) {
 			if err := prefs.Save(settingsFile, settings{Theme: themeDark, Language: tc.langCode, DisableAutoSave: true}); err != nil {
 				t.Fatal(err)
 			}
-			fake := &historyQueryCore{}
-			h := newHarnessWithOptions(t, Options{
-				Kernel: &testKernel{Client: core.NewClient()}, Store: prefs, Languages: []string{tc.langCode},
-				AgentKernel: agents.NewClient(fake),
-			})
 			root := t.TempDir()
-			h.open(root)
-			if err := h.driver.Resize(1440, 900); err != nil {
-				t.Fatal(err)
-			}
 			// Pick timestamps safely inside 1m and 2d buckets so agentRelativeTime stays stable
 			// across redraws during the test.
 			now := time.Now()
@@ -946,15 +934,7 @@ func TestAgentHistorySubagentPillNotClippedAtNarrowSidebarWidth(t *testing.T) {
 			age2 := i18n.SharedFormat(tc.lang, "desktop.agents.history.metaAge", map[string]string{
 				"age": agentRelativeTime(tc.lang, now, time.UnixMilli(ts2)),
 			})
-
-			v := &h.app.agentsView
-			v.catalog = []agents.CatalogAgent{{
-				PluginID: "dev.lithe.test.agent", AgentID: "sample", DisplayName: tc.displayName,
-				Forms: []string{"conversation"}, MayRun: true, ReadsSessions: true, MayReadSessions: true,
-			}}
-			v.configured = true
-			v.tab = agentsTabHistory
-			openHistorySidebarWithSessions(h, fake, []agents.RecordedSession{
+			sessions := []agents.RecordedSession{
 				{
 					Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample",
 					SessionID: "s1", Path: "/s1.jsonl", Cwd: root, Title: "Order total rounding",
@@ -965,7 +945,32 @@ func TestAgentHistorySubagentPillNotClippedAtNarrowSidebarWidth(t *testing.T) {
 					SessionID: "s2", Path: "/s2.jsonl", Cwd: root, Title: "Explain the checkout flow",
 					MessageCount: 46, SubagentCount: 1, UpdatedAtMs: ts2,
 				},
+			}
+			// Serve the same sessions from recordCore because opening Agents on History reloads via Core.
+			fake := &recordCore{lines: []uint64{10}, sessions: sessions}
+			h := newHarnessWithOptions(t, Options{
+				Kernel: &testKernel{Client: core.NewClient()}, Store: prefs, Languages: []string{tc.langCode},
+				AgentKernel: agents.NewClient(fake),
 			})
+			h.open(root)
+			if err := h.driver.Resize(1440, 900); err != nil {
+				t.Fatal(err)
+			}
+
+			v := &h.app.agentsView
+			v.catalog = []agents.CatalogAgent{{
+				PluginID: "dev.lithe.test.agent", AgentID: "sample", DisplayName: tc.displayName,
+				Forms: []string{"conversation"}, MayRun: true, ReadsSessions: true, MayReadSessions: true,
+			}}
+			v.configured = true
+			v.tab = agentsTabHistory
+			v.history = agentHistory{
+				loaded:   true,
+				total:    uint64(len(sessions)),
+				sessions: sessions,
+			}
+			v.history.rebuildRows()
+			h.click(center(h.button(itemAgents)))
 
 			h.app.post(func(a *App) { a.layout.right = 520 })
 			h.redraw()
@@ -1077,19 +1082,23 @@ func TestAgentHistoryRowsSuppressEllipsisTooltips(t *testing.T) {
 	if err := prefs.Save(settingsFile, settings{Theme: themeDark, Language: "en", DisableAutoSave: true}); err != nil {
 		t.Fatal(err)
 	}
-	fake := &historyQueryCore{}
+	root := t.TempDir()
+	longTitle := "Investigate why repeated checkout requests under concurrency return HTTP 500 instead of reusing the idempotent order result"
+	sessions := []agents.RecordedSession{
+		{Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "s1", Path: "/s1.jsonl", Cwd: root, Title: longTitle, MessageCount: 4},
+	}
+	// Serve the same session from recordCore because opening Agents on History reloads via Core.
+	fake := &recordCore{lines: []uint64{10}, sessions: sessions}
 	h := newHarnessWithOptions(t, Options{
 		Kernel:      &testKernel{Client: core.NewClient()},
 		Store:       prefs,
 		Languages:   []string{"en"},
 		AgentKernel: agents.NewClient(fake),
 	})
-	root := t.TempDir()
 	h.open(root)
 	if err := h.driver.Resize(1200, 800); err != nil {
 		t.Fatal(err)
 	}
-	longTitle := "Investigate why repeated checkout requests under concurrency return HTTP 500 instead of reusing the idempotent order result"
 	v := &h.app.agentsView
 	v.catalog = []agents.CatalogAgent{{
 		PluginID: "dev.lithe.test.agent", AgentID: "sample", DisplayName: "Sample",
@@ -1097,9 +1106,13 @@ func TestAgentHistoryRowsSuppressEllipsisTooltips(t *testing.T) {
 	}}
 	v.configured = true
 	v.tab = agentsTabHistory
-	openHistorySidebarWithSessions(h, fake, []agents.RecordedSession{
-		{Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "s1", Path: "/s1.jsonl", Cwd: root, Title: longTitle, MessageCount: 4},
-	})
+	v.history = agentHistory{
+		loaded:   true,
+		total:    uint64(len(sessions)),
+		sessions: sessions,
+	}
+	v.history.rebuildRows()
+	h.click(center(h.button(itemAgents)))
 	h.app.post(func(a *App) { a.layout.right = 360 })
 	h.redraw()
 	h.settle()

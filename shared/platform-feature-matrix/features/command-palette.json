@@ -5,11 +5,16 @@
   "capability": "搜索并执行工作台动作，显示动作当前可用状态和快捷键",
   "owner": "Workbench",
   "verification": "打开全局搜索的“操作”页，按动作名称筛选；分别执行打开设置和一项编辑动作，检查与菜单或快捷键结果一致，禁用动作不能执行。",
+  "notes": "动作匹配委托给 Rust Core 的 `search.actions`（对 `[title, group, id]` 执行忽略大小写、NFC 规范化的 Unicode 子序列匹配，插件标题保持原文；远程工作区下按 payloadOnlyCommands 本地执行）。弹窗内按 `(query, 候选文本)` 快照缓存匹配索引并始终从最新 `a.commands()` 投影启用状态与闭包；Core 调用失败时 fail-closed 并经 `backgroundFailed(\"action_search\", err)` 按快照记录一次警告。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/action_search.go",
+      "desktop/internal/core/action_search_test.go",
       "desktop/internal/workbench/commands.go",
+      "desktop/internal/workbench/commands_test.go",
+      "desktop/internal/workbench/search_everywhere.go",
       "desktop/internal/workbench/search_everywhere_view.go",
       "desktop/internal/shortcuts/shortcuts.go"
     ]
@@ -18,7 +23,11 @@
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/action_search.go",
+      "desktop/internal/core/action_search_test.go",
       "desktop/internal/workbench/commands.go",
+      "desktop/internal/workbench/commands_test.go",
+      "desktop/internal/workbench/search_everywhere.go",
       "desktop/internal/workbench/search_everywhere_view.go",
       "desktop/internal/shortcuts/shortcuts.go"
     ]
@@ -27,7 +36,11 @@
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/action_search.go",
+      "desktop/internal/core/action_search_test.go",
       "desktop/internal/workbench/commands.go",
+      "desktop/internal/workbench/commands_test.go",
+      "desktop/internal/workbench/search_everywhere.go",
       "desktop/internal/workbench/search_everywhere_view.go",
       "desktop/internal/shortcuts/shortcuts.go"
     ]

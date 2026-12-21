@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"context"
 	"slices"
 	"sort"
 	"strconv"
@@ -286,25 +287,85 @@ func sortCommands(list []command) []command {
 	return list
 }
 
-// matchCommands keeps the commands whose title or group holds every word of
-// query, case-insensitively; an empty query keeps them all.
-func matchCommands(list []command, query string) []command {
-	words := strings.Fields(strings.ToLower(query))
-	if len(words) == 0 {
-		return list
+// matchCommands delegates action filtering to Core's search.actions rule and caches
+// the match indices per (query, candidate texts) snapshot for the lifetime of the
+// Search Everywhere popup so repaints avoid redundant Core calls and repeated failure logs.
+// Matched commands are always projected from list so enabled state and closures stay fresh.
+func (a *App) matchCommands(list []command, query string) []command {
+	if a.kernel == nil {
+		return nil
 	}
-	var out []command
-	for _, c := range list {
-		text := strings.ToLower(c.title + " " + c.group + " " + c.id)
-		all := true
-		for _, word := range words {
-			if !strings.Contains(text, word) {
-				all = false
-				break
-			}
+	c := &a.everywhereView.actionCache
+	if c.valid && c.query == query && commandsMatchCandidates(list, c.candidates) {
+		if c.failed {
+			return nil
 		}
-		if all {
-			out = append(out, c)
+		return projectMatchedCommands(list, c.indices)
+	}
+	candidates := make([]core.ActionSearchCandidate, len(list))
+	for i, cmd := range list {
+		candidates[i] = core.ActionSearchCandidate{Texts: commandSearchTexts(cmd)}
+	}
+	ctx, cancel := context.WithTimeout(a.operationContext(context.Background()), kernelCallTimeout)
+	defer cancel()
+	indices, err := a.kernel.SearchActions(ctx, query, candidates)
+	if err != nil {
+		*c = actionMatchCache{
+			valid:      true,
+			query:      query,
+			candidates: candidates,
+			failed:     true,
+		}
+		a.backgroundFailed("action_search", err)
+		return nil
+	}
+	*c = actionMatchCache{
+		valid:      true,
+		query:      query,
+		candidates: candidates,
+		indices:    indices,
+	}
+	return projectMatchedCommands(list, indices)
+}
+
+func commandSearchTexts(c command) []string {
+	texts := make([]string, 0, 3)
+	for _, text := range [3]string{c.title, c.group, c.id} {
+		if text != "" {
+			texts = append(texts, text)
+		}
+	}
+	return texts
+}
+
+func commandsMatchCandidates(list []command, candidates []core.ActionSearchCandidate) bool {
+	if len(list) != len(candidates) {
+		return false
+	}
+	for i, cmd := range list {
+		texts := candidates[i].Texts
+		pos := 0
+		for _, text := range [3]string{cmd.title, cmd.group, cmd.id} {
+			if text == "" {
+				continue
+			}
+			if pos >= len(texts) || texts[pos] != text {
+				return false
+			}
+			pos++
+		}
+		if pos != len(texts) {
+			return false
+		}
+	}
+	return true
+}
+
+func projectMatchedCommands(list []command, indices []int) []command {
+	out := make([]command, 0, len(indices))
+	for _, idx := range indices {
+		if idx >= 0 && idx < len(list) {
+			out = append(out, list[idx])
 		}
 	}
 	return out
@@ -320,6 +381,7 @@ func (a *App) runCommand(c command, surface actionSurface) {
 		a.closeEverywhere(p)
 	} else {
 		a.everywhereView.open = false
+		a.everywhereView.actionCache = actionMatchCache{}
 	}
 	a.startCommand(c, surface)
 }
@@ -328,6 +390,8 @@ func (a *App) runCommand(c command, surface actionSurface) {
 func (a *App) openFindAction() {
 	if p := a.project; p != nil {
 		a.openEverywhere(p)
+	} else {
+		a.everywhereView.actionCache = actionMatchCache{}
 	}
 	a.everywhereView.scope = everywhereScopeActions
 	a.everywhereView.actionSelected = 0
@@ -337,7 +401,7 @@ func (a *App) openFindAction() {
 // Enter runs one, a greyed one cannot run now.
 func (a *App) everywhereActions() {
 	v := &a.everywhereView
-	matches := matchCommands(a.commands(), v.actionQuery())
+	matches := a.matchCommands(a.commands(), v.actionQuery())
 	v.actionCount = len(matches)
 	if len(matches) == 0 {
 		ui.Text(a.text.Commands.NoActions).Muted()
@@ -379,7 +443,7 @@ func (a *App) everywhereActions() {
 // runSelectedAction runs the selected action on Enter in the query field.
 func (a *App) runSelectedAction() {
 	v := &a.everywhereView
-	matches := matchCommands(a.commands(), v.actionQuery())
+	matches := a.matchCommands(a.commands(), v.actionQuery())
 	if v.actionSelected >= 0 && v.actionSelected < len(matches) {
 		a.runCommand(matches[v.actionSelected], surfacePalette)
 	}

@@ -329,6 +329,7 @@ func (s settings) clone() settings {
 	}
 	s.Keymap = cloneSettingsBindings(s.Keymap)
 	s.MarketplaceSources = slices.Clone(s.MarketplaceSources)
+	s.GitAutoFetchDisabledRepos = slices.Clone(s.GitAutoFetchDisabledRepos)
 	s.DismissedPluginRecommendations = slices.Clone(s.DismissedPluginRecommendations)
 	s.EditorTabLimit = cloneSetting(s.EditorTabLimit)
 	s.RecentProjectCapacity = cloneSetting(s.RecentProjectCapacity)

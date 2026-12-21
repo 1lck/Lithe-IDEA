@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -210,6 +211,8 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		"git.workspaceStatusMerge",
 		"git.workspaceRepositorySelection",
 		"git.workspaceHistoryMerge",
+		"search.actions",
+		"workbench.notifications.reduceReadState",
 	} {
 		if !payloadOnlyCommands[command] {
 			t.Fatalf("%s missing from payloadOnlyCommands", command)
@@ -236,6 +239,12 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 	}
 	if _, err := client.MergeWorkspaceHistories(detachedCtx, []WorkspaceHistory{{ID: "alpha", Complete: true}}); err != nil {
 		t.Fatalf("MergeWorkspaceHistories with detached remote workspace failed: %v", err)
+	}
+	if _, err := client.ReduceNotificationReadState(detachedCtx, NotificationReadState{}, NotificationArrived(1, nil, false)); err != nil {
+		t.Fatalf("ReduceNotificationReadState with detached remote workspace failed: %v", err)
+	}
+	if indices, err := client.SearchActions(detachedCtx, "run", []ActionSearchCandidate{{Texts: []string{"Run"}}}); err != nil || !slices.Equal(indices, []int{0}) {
+		t.Fatalf("SearchActions with detached remote workspace = %v, %v, want [0], nil", indices, err)
 	}
 }
 

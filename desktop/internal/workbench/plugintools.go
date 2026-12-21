@@ -157,7 +157,7 @@ func (a *App) setPluginTools(windows []pluginservice.ToolWindow, vcs []vcsWindow
 		a.notifyError(a.text.Errors.Core(err.Error()))
 		layout = a.chrome.layout
 	}
-	a.chrome.apply(layout)
+	a.applyChromeLayout(layout)
 	if vcsChanged && a.project != nil && !a.project.standalone && !a.project.safeMode() && a.project.remote == nil {
 		if hasDetectableVcsWindows(a.vcsWindowsShown()) {
 			a.detectVcsRoots(a.project)

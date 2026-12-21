@@ -107,6 +107,7 @@ type window struct {
 	editorDelayReady         bool
 	editorPrefsError         string
 	editorPreferencesChanged atomic.Pointer[editorPreferencesUpdate]
+	gitAutoFetchChanged      atomic.Pointer[gitAutoFetchStateUpdate]
 	rainbowLight             rainbowPaletteEditor
 	rainbowDark              rainbowPaletteEditor
 	scheme                   schemeDraft
@@ -489,6 +490,7 @@ func (w *window) takeQuery() (string, bool) {
 // takes a page request and what the plugin registry and the settings sources changed.
 func (w *window) wake() {
 	w.takeEditorPreferences()
+	w.takeGitAutoFetchState()
 	if q, ok := w.takeQuery(); ok {
 		// A search the workbench asks for is a search of the marketplace.
 		w.marketQuery = q

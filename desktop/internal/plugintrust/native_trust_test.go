@@ -1,0 +1,73 @@
+package plugintrust
+
+import (
+	"os"
+	"testing"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+)
+
+// forgetLoaded drops the process memory of one preferences directory, as a restart does.
+func forgetLoaded(t *testing.T, preferences *store.Store) {
+	t.Helper()
+	nativeTrust.Lock()
+	defer nativeTrust.Unlock()
+	delete(nativeTrust.loaded, preferences.Dir())
+}
+
+func TestNativeTrustSurvivesRestartUntilRevoked(t *testing.T) {
+	preferences := store.At(t.TempDir())
+	t.Cleanup(func() { forgetLoaded(t, preferences) })
+	trust := NewNativeTrust(preferences)
+	if _, loaded := trust.Known("dev.lithe.test.panel"); loaded {
+		t.Fatal("memory claimed a file nobody read")
+	}
+	if ok, err := trust.Trusted("dev.lithe.test.panel"); err != nil || ok {
+		t.Fatalf("fresh preferences trusted a plugin: %v", err)
+	}
+	if ok, loaded := trust.Known("dev.lithe.test.panel"); !loaded || ok {
+		t.Fatal("reading the missing file did not settle memory as untrusted")
+	}
+	if err := trust.Trust("dev.lithe.test.panel"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := NewNativeTrust(preferences).Known("dev.lithe.test.panel"); !ok {
+		t.Fatal("another window did not see the grant")
+	}
+	if ok, _ := trust.Known("dev.lithe.test.other"); ok {
+		t.Fatal("trust leaked to another plugin")
+	}
+
+	forgetLoaded(t, preferences)
+	if ok, err := NewNativeTrust(preferences).Trusted("dev.lithe.test.panel"); err != nil || !ok {
+		t.Fatalf("grant lost across restart: %v", err)
+	}
+	if err := trust.Revoke("dev.lithe.test.panel"); err != nil {
+		t.Fatal(err)
+	}
+	if err := trust.Revoke("dev.lithe.test.panel"); err != nil {
+		t.Fatalf("second revoke: %v", err)
+	}
+	forgetLoaded(t, preferences)
+	if ok, err := trust.Trusted("dev.lithe.test.panel"); err != nil || ok {
+		t.Fatalf("revoked grant survived restart: %v", err)
+	}
+}
+
+func TestNativeTrustUnreadableFileTrustsNothing(t *testing.T) {
+	preferences := store.At(t.TempDir())
+	t.Cleanup(func() { forgetLoaded(t, preferences) })
+	if err := os.WriteFile(preferences.Path(nativeTrustFile), []byte(`{"plugins":"dev.lithe.test.panel"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	trust := NewNativeTrust(preferences)
+	if ok, err := trust.Trusted("dev.lithe.test.panel"); err == nil || ok {
+		t.Fatalf("malformed trust file was accepted: %v", err)
+	}
+	if _, loaded := trust.Known("dev.lithe.test.panel"); loaded {
+		t.Fatal("a failed read was cached as an answer")
+	}
+	if err := trust.Trust("dev.lithe.test.panel"); err == nil {
+		t.Fatal("a grant overwrote a file it could not read")
+	}
+}
