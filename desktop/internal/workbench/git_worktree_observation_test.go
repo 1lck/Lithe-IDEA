@@ -313,9 +313,16 @@ func TestLinkedWorktreeDetectsInPlaceExcludeEditAndReplacement(t *testing.T) {
 
 	h, p := openObservedRepository(t, worktreeDir, quickWorktreePace)
 	infoDir := filepath.Join(gitCommonDirectory(p.observe.metadata), "info")
+	// Linux watches individual tree nodes by default. Request the real
+	// recursive workspace watch explicitly before asserting full coverage.
+	// Platforms that already registered it reuse the existing watch.
+	h.app.startProjectSearchWatch(p)
 	h.settleUntil("shared info watch active", func() bool {
 		slot := p.observe.watches[infoDir]
-		return slot != nil && slot.active() && p.worktreeWatchCoversRepository()
+		return slot != nil && slot.active()
+	})
+	h.settleUntil("workspace and Git watches cover the linked repository", func() bool {
+		return p.worktreeWatchCoversRepository() && p.observe.watches[infoDir].active()
 	})
 	writeWorktreeFile(t, worktreeDir, "notes.tmp", "draft\n")
 	reportWorktreeChanges(h, p, "notes.tmp")
