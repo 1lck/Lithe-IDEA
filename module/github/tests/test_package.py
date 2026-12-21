@@ -11,7 +11,7 @@ from pathlib import Path
 from archive import verify
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts' / 'build'))
-from package import assemble, render
+from package import ICONS, assemble, render
 
 
 def images(platform, arch):
@@ -39,6 +39,9 @@ class PackageTests(unittest.TestCase):
         (root / lib).write_bytes(panel)
         (root / exe).write_bytes(backend)
         (root / exe).chmod(0o755)
+        for name in ICONS:
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_bytes(b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"/>')
         render(root, lib, exe)
         archive = root.parent / f'dev.lithe.github-0.1.0-{platform}-{arch}.zip'
         return root, lib, exe, archive
@@ -51,8 +54,10 @@ class PackageTests(unittest.TestCase):
                     assemble(root, lib, exe, archive)
                     verify(root, archive, platform, arch)
                     with zipfile.ZipFile(archive) as bundle:
-                        self.assertCountEqual(bundle.namelist(), ['plugin.json', lib, exe])
+                        self.assertCountEqual(bundle.namelist(), ['plugin.json', lib, exe, *ICONS])
                         self.assertEqual(bundle.getinfo(exe).external_attr >> 16, 0o100755)
+                        for name in ICONS:
+                            self.assertEqual(bundle.getinfo(name).external_attr >> 16, 0o100644)
 
     def test_wrong_target_or_binary_role(self):
         for platform in ['windows', 'linux', 'macos']:
