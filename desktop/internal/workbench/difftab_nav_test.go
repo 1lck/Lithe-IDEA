@@ -9,8 +9,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginlsp"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
@@ -919,4 +922,585 @@ func findDiffPaneLine(t *testing.T, e *diffEditor, substring string) int {
 	}
 	t.Fatalf("diff pane does not contain %q", substring)
 	return -1
+}
+
+func diffByteOffsetAtUTF16(t *testing.T, view *editorview.View, line, col int) int {
+	t.Helper()
+	lines := strings.Split(view.TextSnapshot().String(), "\n")
+	if line < 0 || line >= len(lines) {
+		t.Fatalf("line %d out of range [0, %d)", line, len(lines))
+	}
+	offset := 0
+	for i := range line {
+		offset += len(lines[i]) + 1
+	}
+	units := 0
+	for byteInLine, r := range lines[line] {
+		if units == col {
+			return offset + byteInLine
+		}
+		if r > 0xffff {
+			units += 2
+		} else {
+			units++
+		}
+	}
+	if units == col {
+		return offset + len(lines[line])
+	}
+	t.Fatalf("UTF-16 column %d out of range on line %d (%q)", col, line, lines[line])
+	return -1
+}
+
+func waitDiffGrammarGate(t *testing.T, ch <-chan struct{}, what string) {
+	t.Helper()
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-ch:
+	case <-timer.C:
+		t.Fatalf("timed out waiting for %s", what)
+	}
+}
+
+func pumpDiffFrame(t *testing.T, h *harness) {
+	t.Helper()
+	h.app.invalidator.Invalidate()
+	if err := h.driver.Pump(); err != nil {
+		t.Fatalf("Pump: %v", err)
+	}
+}
+
+func TestDiffTabAsyncGrammarPreservesEditorStateAndJumpToSource(t *testing.T) {
+	t.Run("unified commit diff keeps caret selection direction focus scroll and F4 target", func(t *testing.T) {
+		dir := newTestRepository(t)
+		lines := newGitJavaLongFile(60)
+		lines[6] = "return commitLineSeven; // " + strings.Repeat("wideToken ", 20)
+		mainPath := filepath.Join(dir, "Main.java")
+		if err := os.WriteFile(mainPath, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		gitRun(t, dir, "add", "Main.java")
+		gitRun(t, dir, "commit", "-m", "commit line 7")
+		commitHash := strings.TrimSpace(gitRun(t, dir, "rev-parse", "HEAD"))
+
+		h := newHarness(t, &gitKernel{Client: core.NewClient()})
+		started := make(chan struct{}, 1)
+		release := make(chan struct{})
+		var releaseOnce, gateOnce sync.Once
+		unlock := func() { releaseOnce.Do(func() { close(release) }) }
+		defer unlock()
+		h.app.diffGrammarResolver = func(ctx context.Context, registry *syntax.Registry, path string) (string, *syntax.Syntax, bool) {
+			if path == "Main.java" {
+				blocked := false
+				gateOnce.Do(func() { blocked = true })
+				if blocked {
+					select {
+					case started <- struct{}{}:
+					default:
+					}
+					select {
+					case <-release:
+					case <-ctx.Done():
+						return "", nil, false
+					}
+				}
+			}
+			return h.app.resolvePathLanguage(ctx, registry, path)
+		}
+
+		h.open(dir)
+		p := h.app.project
+		cd := h.app.openCommitDiff(p, dir, commitHash, core.GitCommitFile{Path: "Main.java", Status: "A"})
+		if cd == nil {
+			t.Fatal("openCommitDiff returned nil")
+		}
+		h.await("commit diff loaded", func() bool { return !cd.loading && cd.after != nil })
+		waitDiffGrammarGate(t, started, "Main.java grammar lookup started")
+		pumpDiffFrame(t, h)
+
+		if cd.grammar != nil || cd.after.grammar != nil {
+			t.Fatalf("expected nil grammar before release, got tab=%v editor=%v", cd.grammar, cd.after.grammar)
+		}
+		origAfter, origAfterView := cd.after, cd.after.view
+
+		h.sendClick(center(h.hit(cd.after.hit)))
+		if got := h.driver.Snapshot().Focused; got != cd.after.hit || !cd.after.focused || cd.lastFocused != cd.after {
+			t.Fatalf("after focus mismatch: focused=%v hit=%v after.focused=%v lastFocused=%p after=%p",
+				got, cd.after.hit, cd.after.focused, cd.lastFocused, cd.after)
+		}
+
+		// Backward selection: anchor > active, caret at (6, 5).
+		anchor := diffByteOffsetAtUTF16(t, cd.after.view, 6, 17)
+		active := diffByteOffsetAtUTF16(t, cd.after.view, 6, 5)
+		if !cd.after.view.SetSelection(anchor, active) {
+			t.Fatal("SetSelection failed")
+		}
+		pumpDiffFrame(t, h)
+		cd.after.view.SetScrollOffset(48, 24)
+		pumpDiffFrame(t, h)
+		wantX, wantY := cd.after.view.ScrollOffset()
+		if wantX <= 0 || wantY <= 0 {
+			t.Fatalf("expected non-zero scroll offsets before grammar arrives, got (%v, %v)", wantX, wantY)
+		}
+		if gotLine, gotCol := cd.after.view.CaretUTF16(); gotLine != 6 || gotCol != 5 {
+			t.Fatalf("caret before grammar = (%d, %d), want (6, 5)", gotLine, gotCol)
+		}
+
+		unlock()
+		h.await("java diff grammar loaded", func() bool {
+			return cd.grammar != nil && cd.grammar.Language().ID == "java"
+		})
+		h.awaitKeywordHighlight(cd.after.view, 6)
+		pumpDiffFrame(t, h)
+
+		if cd.after != origAfter || cd.after.view != origAfterView {
+			t.Fatalf("diff editor replaced on async grammar: got (%p, %p), want (%p, %p)",
+				cd.after, cd.after.view, origAfter, origAfterView)
+		}
+		if cd.after.grammar != cd.grammar {
+			t.Fatalf("after.grammar = %v, want %v", cd.after.grammar, cd.grammar)
+		}
+		if gotAnchor, gotActive := cd.after.view.SelectionOffsets(); gotAnchor != anchor || gotActive != active {
+			t.Fatalf("selection = (%d, %d), want (%d, %d) (backward)", gotAnchor, gotActive, anchor, active)
+		}
+		if gotLine, gotCol := cd.after.view.CaretUTF16(); gotLine != 6 || gotCol != 5 {
+			t.Fatalf("caret after grammar = (%d, %d), want (6, 5)", gotLine, gotCol)
+		}
+		if got := h.driver.Snapshot().Focused; got != origAfter.hit || !cd.after.focused || cd.lastFocused != origAfter {
+			t.Fatalf("focus lost after grammar: focused=%v hit=%v after.focused=%v lastFocused=%p orig=%p",
+				got, origAfter.hit, cd.after.focused, cd.lastFocused, origAfter)
+		}
+		if gotX, gotY := cd.after.view.ScrollOffset(); gotX != wantX || gotY != wantY {
+			t.Fatalf("scroll after grammar = (%v, %v), want (%v, %v)", gotX, gotY, wantX, wantY)
+		}
+
+		if err := h.driver.Key(gfx.KeyF4, 0); err != nil {
+			t.Fatalf("F4 key: %v", err)
+		}
+		h.settleChain()
+		h.await("Main.java opened from commit diff", func() bool {
+			doc := p.selectedDocument(p.docs.group)
+			return doc != nil && doc.path == mainPath
+		})
+		if gotLine, gotCol := p.selectedDocument(p.docs.group).view.CaretUTF16(); gotLine != 6 || gotCol != 5 {
+			t.Fatalf("commit diff F4 landed at (%d, %d), want (6, 5)", gotLine, gotCol)
+		}
+	})
+
+	t.Run("split diff keeps both sides state deleted line F4 mapping and focus", func(t *testing.T) {
+		dir := newTestRepository(t)
+		base := newGitJavaLongFile(60)
+		base[24] = "return originalValue; // " + strings.Repeat("old ", 20)
+		mainPath := filepath.Join(dir, "Main.java")
+		if err := os.WriteFile(mainPath, []byte(strings.Join(base, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		gitRun(t, dir, "add", "Main.java")
+		gitRun(t, dir, "commit", "-m", "initial")
+
+		work := append([]string(nil), base...)
+		work[24] = "return updatedValue; // " + strings.Repeat("new ", 20)
+		if err := os.WriteFile(mainPath, []byte(strings.Join(work, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		h := newHarness(t, &gitKernel{Client: core.NewClient()})
+		started := make(chan struct{}, 1)
+		release := make(chan struct{})
+		var releaseOnce, gateOnce sync.Once
+		unlock := func() { releaseOnce.Do(func() { close(release) }) }
+		defer unlock()
+		h.app.diffGrammarResolver = func(ctx context.Context, registry *syntax.Registry, path string) (string, *syntax.Syntax, bool) {
+			if path == "Main.java" {
+				blocked := false
+				gateOnce.Do(func() { blocked = true })
+				if blocked {
+					select {
+					case started <- struct{}{}:
+					default:
+					}
+					select {
+					case <-release:
+					case <-ctx.Done():
+						return "", nil, false
+					}
+				}
+			}
+			return h.app.resolvePathLanguage(ctx, registry, path)
+		}
+
+		p := h.openCommit(dir)
+		p.diffs.split = true
+		p.diffs.whole = true
+		d := h.app.openDiff(p, changeOf(t, p, "Main.java"), surfaceButton)
+		if d == nil {
+			t.Fatal("no Diff tab opened for Main.java")
+		}
+		h.await("split diff loaded", func() bool { return !d.loading && d.before != nil && d.after != nil })
+		waitDiffGrammarGate(t, started, "Main.java grammar lookup started")
+		pumpDiffFrame(t, h)
+
+		origBefore, origBeforeView := d.before, d.before.view
+		origAfter, origAfterView := d.after, d.after.view
+		removedPaneLine := findDiffPaneLine(t, d.before, "originalValue")
+		addedPaneLine := findDiffPaneLine(t, d.after, "updatedValue")
+
+		h.sendClick(center(h.hit(d.before.hit)))
+		if got := h.driver.Snapshot().Focused; got != d.before.hit || !d.before.focused || d.lastFocused != d.before {
+			t.Fatalf("before focus mismatch: focused=%v hit=%v before.focused=%v lastFocused=%p before=%p",
+				got, d.before.hit, d.before.focused, d.lastFocused, d.before)
+		}
+
+		// Backward selection on before side, forward selection on after side.
+		bAnchor := diffByteOffsetAtUTF16(t, d.before.view, removedPaneLine, 16)
+		bActive := diffByteOffsetAtUTF16(t, d.before.view, removedPaneLine, 6)
+		if !d.before.view.SetSelection(bAnchor, bActive) {
+			t.Fatal("before SetSelection failed")
+		}
+		aAnchor := diffByteOffsetAtUTF16(t, d.after.view, addedPaneLine, 2)
+		aActive := diffByteOffsetAtUTF16(t, d.after.view, addedPaneLine, 12)
+		if !d.after.view.SetSelection(aAnchor, aActive) {
+			t.Fatal("after SetSelection failed")
+		}
+		pumpDiffFrame(t, h)
+		d.before.view.SetScrollOffset(36, 200)
+		pumpDiffFrame(t, h)
+		pumpDiffFrame(t, h)
+		wantBX, wantBY := d.before.view.ScrollOffset()
+		wantAX, wantAY := d.after.view.ScrollOffset()
+		if wantBY <= 0 || wantAY <= 0 {
+			t.Fatalf("expected non-zero vertical scroll offsets, got before=(%v,%v) after=(%v,%v)", wantBX, wantBY, wantAX, wantAY)
+		}
+
+		unlock()
+		h.await("java split diff grammar loaded", func() bool {
+			return d.grammar != nil && d.grammar.Language().ID == "java"
+		})
+		h.awaitKeywordHighlight(d.before.view, removedPaneLine)
+		h.awaitKeywordHighlight(d.after.view, addedPaneLine)
+		pumpDiffFrame(t, h)
+
+		if d.before != origBefore || d.before.view != origBeforeView {
+			t.Fatalf("before editor replaced: got (%p, %p), want (%p, %p)", d.before, d.before.view, origBefore, origBeforeView)
+		}
+		if d.after != origAfter || d.after.view != origAfterView {
+			t.Fatalf("after editor replaced: got (%p, %p), want (%p, %p)", d.after, d.after.view, origAfter, origAfterView)
+		}
+		if d.before.grammar != d.grammar || d.after.grammar != d.grammar {
+			t.Fatalf("side grammars mismatch: before=%v after=%v tab=%v", d.before.grammar, d.after.grammar, d.grammar)
+		}
+		if gotA, gotB := d.before.view.SelectionOffsets(); gotA != bAnchor || gotB != bActive {
+			t.Fatalf("before selection = (%d, %d), want (%d, %d) (backward)", gotA, gotB, bAnchor, bActive)
+		}
+		if gotA, gotB := d.after.view.SelectionOffsets(); gotA != aAnchor || gotB != aActive {
+			t.Fatalf("after selection = (%d, %d), want (%d, %d) (forward)", gotA, gotB, aAnchor, aActive)
+		}
+		if gotBX, gotBY := d.before.view.ScrollOffset(); gotBX != wantBX || gotBY != wantBY {
+			t.Fatalf("before scroll = (%v, %v), want (%v, %v)", gotBX, gotBY, wantBX, wantBY)
+		}
+		if gotAX, gotAY := d.after.view.ScrollOffset(); gotAX != wantAX || gotAY != wantAY {
+			t.Fatalf("after scroll = (%v, %v), want (%v, %v)", gotAX, gotAY, wantAX, wantAY)
+		}
+		if got := h.driver.Snapshot().Focused; got != origBefore.hit || !d.before.focused || d.lastFocused != origBefore {
+			t.Fatalf("before focus lost: focused=%v hit=%v before.focused=%v lastFocused=%p orig=%p",
+				got, origBefore.hit, d.before.focused, d.lastFocused, origBefore)
+		}
+
+		// F4 from removed line on before side maps to replacement line 24 column 0.
+		if err := h.driver.Key(gfx.KeyF4, 0); err != nil {
+			t.Fatalf("F4 key: %v", err)
+		}
+		h.settleChain()
+		h.await("Main.java opened from split diff", func() bool {
+			doc := p.selectedDocument(p.docs.group)
+			return doc != nil && doc.path == mainPath
+		})
+		if gotLine, gotCol := p.selectedDocument(p.docs.group).view.CaretUTF16(); gotLine != 24 || gotCol != 0 {
+			t.Fatalf("split diff F4 from removed line landed at (%d, %d), want (24, 0)", gotLine, gotCol)
+		}
+	})
+
+	t.Run("editable working copy keeps document syntax on right side while updating left side", func(t *testing.T) {
+		dir := newTestRepository(t)
+		base := newGitJavaLongFile(40)
+		base[10] = "return beforeEdit;"
+		mainPath := filepath.Join(dir, "Main.java")
+		if err := os.WriteFile(mainPath, []byte(strings.Join(base, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		gitRun(t, dir, "add", "Main.java")
+		gitRun(t, dir, "commit", "-m", "initial")
+
+		work := append([]string(nil), base...)
+		work[10] = "return afterEdit;"
+		if err := os.WriteFile(mainPath, []byte(strings.Join(work, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		h := newHarness(t, &gitKernel{Client: core.NewClient()})
+		p := h.openCommit(dir)
+		h.app.openFile(p, mainPath)
+		h.settle()
+		doc := p.docs.byPath(mainPath)
+		if doc == nil || doc.grammar == nil || doc.grammar.Language().ID != "java" {
+			t.Fatalf("expected open java document, got %+v", doc)
+		}
+		javaGrammar := doc.grammar
+
+		started := make(chan struct{}, 1)
+		release := make(chan struct{})
+		var releaseOnce, gateOnce sync.Once
+		unlock := func() { releaseOnce.Do(func() { close(release) }) }
+		defer unlock()
+		h.app.diffGrammarResolver = func(ctx context.Context, registry *syntax.Registry, path string) (string, *syntax.Syntax, bool) {
+			if path == "Main.java" {
+				blocked := false
+				gateOnce.Do(func() { blocked = true })
+				if blocked {
+					select {
+					case started <- struct{}{}:
+					default:
+					}
+					select {
+					case <-release:
+					case <-ctx.Done():
+						return "", nil, false
+					}
+				}
+				return "toml", registry.Syntax("toml"), true
+			}
+			return h.app.resolvePathLanguage(ctx, registry, path)
+		}
+
+		p.diffs.split = true
+		p.diffs.whole = true
+		p.diffs.ignoreSpace = true
+		d := h.app.openDiff(p, changeOf(t, p, "Main.java"), surfaceButton)
+		if d == nil {
+			t.Fatal("no Diff tab opened for Main.java")
+		}
+		h.await("editable split diff loaded", func() bool { return !d.loading && d.before != nil && d.after != nil })
+		waitDiffGrammarGate(t, started, "Main.java grammar lookup started")
+		pumpDiffFrame(t, h)
+
+		if d.after.view.ReadOnly() {
+			t.Fatal("expected editable working copy on right side")
+		}
+		if d.after.grammar != javaGrammar || d.before.grammar != nil {
+			t.Fatalf("initial grammars: before=%v after=%v, want nil and java", d.before.grammar, d.after.grammar)
+		}
+		origBefore, origBeforeView := d.before, d.before.view
+		origAfter, origAfterView := d.after, d.after.view
+
+		h.sendClick(center(h.hit(d.after.hit)))
+		aAnchor := diffByteOffsetAtUTF16(t, d.after.view, 10, 12)
+		aActive := diffByteOffsetAtUTF16(t, d.after.view, 10, 4)
+		if !d.after.view.SetSelection(aAnchor, aActive) {
+			t.Fatal("after SetSelection failed")
+		}
+		bAnchor := diffByteOffsetAtUTF16(t, d.before.view, 10, 2)
+		bActive := diffByteOffsetAtUTF16(t, d.before.view, 10, 8)
+		if !d.before.view.SetSelection(bAnchor, bActive) {
+			t.Fatal("before SetSelection failed")
+		}
+		pumpDiffFrame(t, h)
+		d.after.view.SetScrollOffset(0, 96)
+		pumpDiffFrame(t, h)
+		pumpDiffFrame(t, h)
+		wantAX, wantAY := d.after.view.ScrollOffset()
+		wantBX, wantBY := d.before.view.ScrollOffset()
+
+		unlock()
+		h.await("toml diff grammar delivered", func() bool {
+			return d.grammar != nil && d.grammar.Language().ID == "toml"
+		})
+		pumpDiffFrame(t, h)
+
+		if d.before != origBefore || d.before.view != origBeforeView {
+			t.Fatalf("before editor replaced: got (%p, %p), want (%p, %p)", d.before, d.before.view, origBefore, origBeforeView)
+		}
+		if d.after != origAfter || d.after.view != origAfterView {
+			t.Fatalf("after editor replaced: got (%p, %p), want (%p, %p)", d.after, d.after.view, origAfter, origAfterView)
+		}
+		if d.before.grammar != d.grammar || d.before.grammar.Language().ID != "toml" {
+			t.Fatalf("before.grammar = %v, want toml", d.before.grammar)
+		}
+		if d.after.grammar != javaGrammar || d.after.view.ReadOnly() {
+			t.Fatalf("after working copy grammar/readonly changed: grammar=%v readOnly=%v", d.after.grammar, d.after.view.ReadOnly())
+		}
+		if gotA, gotB := d.before.view.SelectionOffsets(); gotA != bAnchor || gotB != bActive {
+			t.Fatalf("before selection = (%d, %d), want (%d, %d)", gotA, gotB, bAnchor, bActive)
+		}
+		if gotA, gotB := d.after.view.SelectionOffsets(); gotA != aAnchor || gotB != aActive {
+			t.Fatalf("after selection = (%d, %d), want (%d, %d)", gotA, gotB, aAnchor, aActive)
+		}
+		if gotBX, gotBY := d.before.view.ScrollOffset(); gotBX != wantBX || gotBY != wantBY {
+			t.Fatalf("before scroll = (%v, %v), want (%v, %v)", gotBX, gotBY, wantBX, wantBY)
+		}
+		if gotAX, gotAY := d.after.view.ScrollOffset(); gotAX != wantAX || gotAY != wantAY {
+			t.Fatalf("after scroll = (%v, %v), want (%v, %v)", gotAX, gotAY, wantAX, wantAY)
+		}
+		if got := h.driver.Snapshot().Focused; got != origAfter.hit || !d.after.focused || d.lastFocused != origAfter {
+			t.Fatalf("after focus lost: focused=%v hit=%v after.focused=%v", got, origAfter.hit, d.after.focused)
+		}
+
+		// Edits on the reused right side still mirror into the backing document.
+		if !d.after.view.ApplyEdit(editorview.Edit{StartLine: 0, EndLine: 0, Text: "// mirrored\n"}, true) {
+			t.Fatal("ApplyEdit on right side failed")
+		}
+		if text, _ := doc.view.Text(); !strings.HasPrefix(string(text), "// mirrored\n") {
+			t.Fatalf("document did not receive mirrored edit: %q", text[:min(len(text), 30)])
+		}
+
+		// Mapping Main.java to yaml updates both reused sides in place (toml/java -> yaml).
+		h.app.diffGrammarResolver = nil
+		h.app.setGlobalFileTypeMappings([]core.FileTypeMapping{{Pattern: "Main.java", LanguageID: "yaml"}})
+		h.app.refreshOpenDocumentLanguages(p)
+		h.settle()
+		if d.before != origBefore || d.after != origAfter {
+			t.Fatal("refreshOpenDocumentLanguages replaced diff editors instead of updating syntax in place")
+		}
+		if d.before.grammar == nil || d.before.grammar.Language().ID != "yaml" || d.after.grammar == nil || d.after.grammar.Language().ID != "yaml" {
+			t.Fatalf("expected yaml grammar after mapping refresh, got before=%v after=%v", d.before.grammar, d.after.grammar)
+		}
+		if doc.grammar == nil || doc.grammar.Language().ID != "yaml" {
+			t.Fatalf("expected doc.grammar yaml after mapping refresh, got %v", doc.grammar)
+		}
+
+		// Resolving to a nil grammar clears syntax in place on the non-document side without replacing the view.
+		h.app.diffGrammarResolver = func(context.Context, *syntax.Registry, string) (string, *syntax.Syntax, bool) {
+			return "plaintext", nil, true
+		}
+		d.grammarPath = ""
+		h.app.loadDiffGrammar(p, d)
+		h.settle()
+		if d.before != origBefore || d.before.view != origBeforeView {
+			t.Fatal("nil grammar update replaced before editor")
+		}
+		if d.before.grammar != nil {
+			t.Fatalf("expected before.grammar nil after nil grammar update, got %v", d.before.grammar)
+		}
+		if d.after.grammar == nil || d.after.grammar.Language().ID != "yaml" {
+			t.Fatalf("expected after working copy to retain yaml doc grammar, got %v", d.after.grammar)
+		}
+	})
+
+	t.Run("stale grammar callback ignored after file switch and tab close", func(t *testing.T) {
+		dir := newTestRepository(t)
+		firstPath := filepath.Join(dir, "First.java")
+		secondPath := filepath.Join(dir, "Second.go")
+		if err := os.WriteFile(firstPath, []byte("public class First {}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(secondPath, []byte("package main\nfunc main() {}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		gitRun(t, dir, "add", "First.java", "Second.go")
+		gitRun(t, dir, "commit", "-m", "two files")
+		if err := os.WriteFile(firstPath, []byte("public class First { int x = 1; }\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(secondPath, []byte("package main\nfunc main() { _ = 1 }\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		h := newHarness(t, &gitKernel{Client: core.NewClient()})
+		started1 := make(chan struct{}, 1)
+		release1 := make(chan struct{})
+		var release1Once, gate1Once sync.Once
+		unlock1 := func() { release1Once.Do(func() { close(release1) }) }
+		defer unlock1()
+
+		started2 := make(chan struct{}, 1)
+		release2 := make(chan struct{})
+		var release2Once, gate2Once sync.Once
+		unlock2 := func() { release2Once.Do(func() { close(release2) }) }
+		defer unlock2()
+
+		var useSecondGate sync.Mutex
+		secondGateActive := false
+		h.app.diffGrammarResolver = func(ctx context.Context, registry *syntax.Registry, path string) (string, *syntax.Syntax, bool) {
+			if path == "First.java" {
+				useSecondGate.Lock()
+				second := secondGateActive
+				useSecondGate.Unlock()
+				if !second {
+					blocked := false
+					gate1Once.Do(func() { blocked = true })
+					if blocked {
+						select {
+						case started1 <- struct{}{}:
+						default:
+						}
+						select {
+						case <-release1:
+						case <-ctx.Done():
+							return "", nil, false
+						}
+					}
+				} else {
+					blocked := false
+					gate2Once.Do(func() { blocked = true })
+					if blocked {
+						select {
+						case started2 <- struct{}{}:
+						default:
+						}
+						select {
+						case <-release2:
+						case <-ctx.Done():
+							return "", nil, false
+						}
+					}
+				}
+			}
+			return h.app.resolvePathLanguage(ctx, registry, path)
+		}
+
+		p := h.openCommit(dir)
+		d := h.app.openDiff(p, changeOf(t, p, "First.java"), surfaceButton)
+		if d == nil {
+			t.Fatal("no Diff tab opened for First.java")
+		}
+		h.await("First.java diff loaded", func() bool { return !d.loading && d.after != nil })
+		waitDiffGrammarGate(t, started1, "First.java grammar lookup started")
+
+		delta := 1
+		if d.fileIndex() == len(d.files)-1 {
+			delta = -1
+		}
+		h.app.stepFile(p, d, delta)
+		h.await("switched to Second.go with go grammar", func() bool {
+			return d.change.Path == "Second.go" && !d.loading && d.after != nil && d.grammar != nil && d.grammar.Language().ID == "go"
+		})
+		h.awaitKeywordHighlight(d.after.view, 0)
+		secondAfter := d.after
+		secondGrammar := d.grammar
+
+		unlock1()
+		h.settle()
+		if d.change.Path != "Second.go" || d.languageID != "go" || d.grammar != secondGrammar || d.after != secondAfter || d.after.grammar != secondGrammar {
+			t.Fatalf("stale First.java callback corrupted Second.go tab: path=%q lang=%q grammar=%v after=%p wantAfter=%p afterGrammar=%v",
+				d.change.Path, d.languageID, d.grammar, d.after, secondAfter, d.after.grammar)
+		}
+
+		// Tab close while grammar lookup is in flight drops callback safely.
+		useSecondGate.Lock()
+		secondGateActive = true
+		useSecondGate.Unlock()
+		d2 := h.app.openDiff(p, changeOf(t, p, "First.java"), surfaceButton)
+		if d2 == nil {
+			t.Fatal("no second Diff tab opened for First.java")
+		}
+		h.await("d2 loaded", func() bool { return !d2.loading && d2.after != nil })
+		waitDiffGrammarGate(t, started2, "d2 First.java grammar lookup started")
+		h.app.closeDiffTab(p, d2.id)
+		unlock2()
+		h.settle()
+		if p.diffs.find(d2.id) != nil || d2.before != nil || d2.after != nil || d2.grammar != nil {
+			t.Fatalf("closed tab mutated by stale callback: found=%v before=%p after=%p grammar=%v",
+				p.diffs.find(d2.id), d2.before, d2.after, d2.grammar)
+		}
+	})
 }
