@@ -16,6 +16,7 @@ import (
 	"github.com/vivaui/viva/capi"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
+	"github.com/vivaui/viva/keymap"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/desktop"
 )
@@ -113,11 +114,15 @@ func openPanel(t *testing.T, locale string, dark bool) *panel {
 		theme = gfx.DarkTheme()
 	}
 	page := ui.NewPage(ui.PageConfig{Theme: &theme, View: func() {
-		ui.Column().Fill().Children(func() {
+		ui.Key("plugin-native-view")
+		box := ui.Column().Fill().Children(func() {
 			if err := p.native.View(); err != nil {
 				t.Error(err, capi.LastError())
 			}
 		})
+		if box.Shortcut(keymap.Primary, "f") && !p.native.Find() {
+			t.Error("native find refused")
+		}
 	}})
 	p.Session, err = headless.Open(desktop.Configure(page, app.Config{Title: "Dependencies", Width: 960, Height: 360}), nil, headless.Options{Scale: 2, Strict: true})
 	check(t, err)
@@ -153,6 +158,12 @@ func (p *panel) click(t *testing.T, label string) {
 	check(t, p.ClickLabel(label))
 	check(t, p.Frame())
 }
+func (p *panel) find(t *testing.T) {
+	t.Helper()
+	check(t, p.Keys("cmd+f"))
+	check(t, p.Frame())
+	check(t, p.Rest())
+}
 
 const npmLookup = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 const goLookup = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -181,13 +192,15 @@ func TestNavigator(t *testing.T) {
 			t.Errorf("%s bounds: %+v", label, b)
 		}
 	}
-	p.expect(t, "6 项依赖")
+	p.absent(t, "搜索依赖")
 	p.click(t, "typescript")
 	check(t, p.Rest())
 	p.expect(t, "开发")
 	p.expect(t, "~5.8.2")
 	p.expect(t, "npm")
-	p.click(t, "搜索依赖")
+	p.find(t)
+	p.expect(t, "6 项依赖")
+	p.snapshot(t, "search")
 	check(t, p.Type("TOOLS"))
 	check(t, p.Frame())
 	check(t, p.Rest())
@@ -305,7 +318,8 @@ func TestCheckEligibility(t *testing.T) {
 	p.respond(t, p.query(t, npmLookup), `{"latest":"6.0.0","suggested":"","status":"major","strategy":"review"}`, "大版本更新")
 	p.expect(t, "5.8.2 → 6.0.0")
 	r := p.query(t, npmLookup)
-	p.click(t, "搜索依赖")
+	p.click(t, "typescript")
+	p.find(t)
 	check(t, p.Type("nomatch"))
 	check(t, p.Frame())
 	wait(t, r.cancelled)
@@ -332,7 +346,8 @@ func TestProviderGroups(t *testing.T) {
 	if !okA || !okD || !okB || !okG || d.Bounds.Y-a.Bounds.Y != 32 || b.Bounds.Y-d.Bounds.Y != 64 || g.Bounds.Y-b.Bounds.Y != 64 {
 		t.Fatal("expected three groups with nonadjacent matching rows together", p.Texts())
 	}
-	p.click(t, "搜索依赖")
+	p.click(t, "alpha")
+	p.find(t)
 	check(t, p.Type("TEST.TWO"))
 	check(t, p.Frame())
 	p.expect(t, "1 / 4")
@@ -358,7 +373,14 @@ func TestMaxGroups(t *testing.T) {
 	for i := range rows {
 		rows[i] = fmt.Sprintf(`{"name":"dep-%d","version":"1","kind":"custom","source":"file-%d","ecosystem":"Orbit","provider":"test.one"}`, i, i)
 	}
-	p.answer(t, strings.Replace(empty, "[]", "["+strings.Join(rows, ",")+"]", 1), "256 项依赖")
+	p.answer(t, strings.Replace(empty, "[]", "["+strings.Join(rows, ",")+"]", 1), "file-0")
+	p.click(t, "dep-0")
+	p.find(t)
+	p.expect(t, "256 项依赖")
+	check(t, p.Keys("esc"))
+	check(t, p.Frame())
+	check(t, p.Rest())
+	p.absent(t, "搜索依赖")
 	check(t, p.Scroll(gfx.ScrollEvent{X: 100, Y: 120, DeltaY: 20000, Precise: true}))
 	check(t, p.Frame())
 	check(t, p.Rest())

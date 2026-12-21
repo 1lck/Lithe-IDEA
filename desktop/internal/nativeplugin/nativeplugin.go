@@ -103,6 +103,19 @@ func (s *Session) View() error {
 	return nil
 }
 
+// Find asks the mounted view to show its own find field. It reports false when
+// the view is closed, unmounted, or exports no lithe_native_find hook.
+func (s *Session) Find() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.slot == nil || s.module.find == 0 || !s.slot.Active() {
+		return false
+	}
+	var find func(uintptr) int32
+	purego.RegisterFunc(&find, s.module.find)
+	return find(s.slot.InstancePointer()) == 0
+}
+
 // Close retires the bridge before stopping the plugin. Call on the UI thread
 // after mounting; an unmounted session can be discarded on any thread.
 func (s *Session) Close() error {

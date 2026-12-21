@@ -35,6 +35,7 @@ type NativeOptions struct {
 
 type nativeSession interface {
 	View() error
+	Find() bool
 	Close() error
 }
 
@@ -215,6 +216,14 @@ func (v *Native) frame() {
 		v.retire()
 		v.opts.Wake()
 	}
+}
+
+// Find asks the showing view to reveal its own find field, if it has one.
+func (v *Native) Find() bool {
+	if v == nil || v.session == nil {
+		return false
+	}
+	return v.session.Find()
 }
 
 // Draw tries reusable admission at most once per showing. Failed attempts

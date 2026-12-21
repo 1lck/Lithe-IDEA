@@ -99,6 +99,7 @@ const Panel = struct {
     collapsed: bool = false,
     narrow: bool = false,
     inspecting: bool = false,
+    search: enum { hidden, opening, visible, refocus, closing } = .hidden,
     selected: ?usize = null,
     targets: [256]Target = undefined,
     entries: [512]Entry = undefined,
@@ -282,10 +283,13 @@ const Ui = struct {
         if (u.rc == 0) u.rc = c.viva_button_variant(u.p.call, u.ctx, key, c.VIVA_BUTTON_GHOST, name.ptr, @intCast(name.len), &hit);
         return hit != 0;
     }
+    fn requestFocus(u: *Ui) void {
+        if (u.rc == 0) u.rc = c.viva_focus(u.p.call, u.ctx, &.{ .size = @sizeOf(c.VivaFocusArgs), .mask = c.VIVA_FOCUS_REQUEST, .owner = u.p.owner, .generation = u.p.generation });
+    }
     fn tool(u: *Ui, key: u32, name: Str) bool {
         const p = u.p;
         if (u.rc == 0) u.rc = c.viva_tooltip(p.call, u.ctx, c.VIVA_TOOLTIP_SIDE_DEFAULT, name.ptr, @intCast(name.len));
-        u.layout(.{ .mask = c.VIVA_LAYOUT_WIDTH | c.VIVA_LAYOUT_HEIGHT | c.VIVA_LAYOUT_SHRINK, .width = 26, .height = 26 });
+        u.layout(.{ .mask = c.VIVA_LAYOUT_WIDTH | c.VIVA_LAYOUT_HEIGHT | c.VIVA_LAYOUT_SHRINK, .width = 24, .height = 24 });
         if (u.rc == 0) u.rc = c.viva_draw(p.call, u.ctx, &.{ .size = @sizeOf(c.VivaDrawArgs), .on_paint = if (key == 1) drawRefresh else drawSplit, .user = p, .owner = p.owner, .generation = p.generation });
         return u.button(key, name);
     }
@@ -314,18 +318,66 @@ fn complete(raw: ?*anyopaque, id: u64, status: u32, data: [*c]const u8, len: u32
 fn toolbar(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     const p = Panel.from(raw);
     var u = Ui{ .p = p, .ctx = ctx };
+    if (p.search == .closing) {
+        // The field is going away. Keep keyboard focus inside the panel even for an empty list.
+        u.requestFocus();
+        p.search = .hidden;
+    }
     if (u.tool(1, p.tr("Refresh", "刷新"))) p.refresh();
-    const hint = str(if (p.narrow) p.tr("Search", "搜索依赖") else p.tr("Search dependencies", "搜索依赖"));
-    var input: c.VivaInputState = .{ .size = @sizeOf(c.VivaInputState) };
-    u.flex(1);
-    if (u.rc == 0) u.rc = c.viva_text_field(p.call, ctx, &.{ .size = @sizeOf(c.VivaTextInputArgs), .key = 2, .owner = p.owner, .generation = p.generation, .label = &hint, .placeholder = &hint }, &input);
-    if (u.rc != 0) return u.rc;
-    p.filter(if (input.value.len == 0) "" else input.value.data[0..input.value.len]);
     const hidden = if (p.narrow) !p.inspecting else p.collapsed;
     if (u.tool(3, if (hidden) p.tr("Show details", "显示详情") else p.tr("Hide details", "收起详情"))) {
         p.cancelCheck();
         if (p.narrow) p.inspecting = !p.inspecting else p.collapsed = !p.collapsed;
     }
+    return u.rc;
+}
+// The host scopes Find to this native view. A Viva C shortcut would claim the whole page.
+export fn lithe_native_find(raw: ?*anyopaque) callconv(.c) i32 {
+    const p = Panel.from(raw orelse return c.LITHE_NATIVE_INVALID);
+    if (p.stopped or p.invoke == null) return c.LITHE_NATIVE_UNAVAILABLE;
+    p.search = switch (p.search) {
+        .hidden, .closing, .opening => .opening,
+        .visible, .refocus => .refocus,
+    };
+    if (c.viva_request_redraw(p.call, p.owner, p.generation) != c.VIVA_OK) return c.LITHE_NATIVE_FAILED;
+    return c.LITHE_NATIVE_OK;
+}
+fn cancelSearch(owner: u64, generation: u64, _: [*c]const c.VivaEditEvent, raw: ?*anyopaque) callconv(.c) void {
+    const p = Panel.from(raw);
+    p.search = .closing;
+    _ = c.viva_request_redraw(p.call, owner, generation);
+}
+fn searchBar(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    const p = Panel.from(raw);
+    var u = Ui{ .p = p, .ctx = ctx };
+    const hint = str(if (p.narrow) p.tr("Search", "搜索依赖") else p.tr("Search dependencies", "搜索依赖"));
+    const empty = str("");
+    var input: c.VivaInputState = .{ .size = @sizeOf(c.VivaInputState) };
+    u.flex(1);
+    if (p.search != .visible) u.requestFocus();
+    if (u.rc == 0) u.rc = c.viva_text_field(p.call, ctx, &.{
+        .size = @sizeOf(c.VivaTextInputArgs),
+        .key = 2,
+        .owner = p.owner,
+        .generation = p.generation,
+        .label = &hint,
+        .placeholder = &hint,
+        // Viva retains keyed fields across unmounts. Reset only on a fresh open.
+        .value = if (p.search == .opening) &empty else null,
+        .on_cancel = cancelSearch,
+        .cancel_user = p,
+    }, &input);
+    if (u.rc != 0) return u.rc;
+    p.search = .visible;
+    p.filter(if (input.value.len == 0) "" else input.value.data[0..input.value.len]);
+    const page = (p.page orelse return u.rc).value;
+    if (page.rows.len == 0) return u.rc;
+    var buf: [64]u8 = undefined;
+    if (input.value.len == 0) return u.text(std.fmt.bufPrint(&buf, "{d} {s}", .{ page.rows.len, p.tr(if (page.rows.len == 1) "dependency" else "dependencies", "项依赖") }) catch unreachable, muted);
+    return u.text(std.fmt.bufPrint(&buf, "{d} / {d}", .{ p.matches, page.rows.len }) catch unreachable, muted);
+}
+fn statusMessage(u: *Ui) Status {
+    const p = u.p;
     if (p.pending != 0) return u.text(p.tr("Loading dependencies…", "正在加载依赖…"), muted);
     const page = (p.page orelse return u.text(p.tr("Could not load dependencies. Try refreshing.", "加载失败，请刷新重试。"), danger)).value;
     if (eq(page.issue, "noProvider")) return u.text(p.tr("No dependency provider connected", "未接入依赖提供者"), muted);
@@ -333,9 +385,7 @@ fn toolbar(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     if (page.rows.len == 0 and eq(page.issue, "manifestUnavailable")) return u.text(p.tr("Manifest unavailable", "无法读取依赖清单"), danger);
     if (page.rows.len == 0 and page.issue.len != 0) return u.text(p.tr("Dependencies unavailable", "无法获取依赖"), danger);
     if (page.rows.len == 0) return u.text(p.tr("No dependencies found", "未发现依赖"), muted);
-    var buf: [64]u8 = undefined;
-    if (input.value.len == 0) return u.text(std.fmt.bufPrint(&buf, "{d} {s}", .{ page.rows.len, p.tr(if (page.rows.len == 1) "dependency" else "dependencies", "项依赖") }) catch unreachable, muted);
-    return u.text(std.fmt.bufPrint(&buf, "{d} / {d}", .{ p.matches, page.rows.len }) catch unreachable, muted);
+    return u.rc;
 }
 // Draw callbacks outlive listRow. Keep their targets in the instance, not in the page arena.
 const Target = struct { p: *Panel, index: usize };
@@ -695,13 +745,17 @@ fn property(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
 }
 fn body(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     const p = Panel.from(raw);
-    var rc = c.viva_layout(p.call, ctx, &.{ .size = @sizeOf(c.VivaLayoutArgs), .mask = c.VIVA_LAYOUT_ITEMS, .items = c.VIVA_ALIGN_CENTER });
-    if (rc != c.VIVA_OK) return rc;
-    rc = c.viva_row(p.call, ctx, 2, 0, 12, toolbar, raw);
-    if (rc != c.VIVA_OK) return rc;
-    rc = c.viva_divider(p.call, ctx);
-    if (rc != 0) return rc;
     var u = Ui{ .p = p, .ctx = ctx };
+    if (p.search == .hidden) {
+        p.filter("");
+    } else {
+        u.layout(.{ .mask = c.VIVA_LAYOUT_ITEMS | c.VIVA_LAYOUT_SHRINK, .items = c.VIVA_ALIGN_CENTER });
+        if (u.rc == 0) u.rc = c.viva_row(p.call, ctx, 2, 0, 12, searchBar, p);
+        if (u.rc == 0) u.rc = c.viva_divider(p.call, ctx);
+        if (u.rc != 0) return u.rc;
+    }
+    var rc = statusMessage(&u);
+    if (rc != 0) return rc;
     const page = (p.page orelse return rc).value;
     if (page.limited) {
         rc = u.text(p.tr("Showing the first 256 dependencies", "仅显示前 256 项依赖"), c.VIVA_COLOR_WARNING);
@@ -736,15 +790,28 @@ fn measure(_: c.VivaCtx, owner: u64, generation: u64, info: [*c]const c.VivaPain
     p.inspecting = false;
     return c.viva_request_redraw(p.call, owner, generation);
 }
+fn panelRow(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    const p = Panel.from(raw);
+    var u = Ui{ .p = p, .ctx = ctx };
+    // Actions form a column at the left edge, as in the Problems tool window.
+    u.layout(.{ .mask = c.VIVA_LAYOUT_WIDTH | c.VIVA_LAYOUT_SHRINK | c.VIVA_LAYOUT_PAD_TOP | c.VIVA_LAYOUT_PAD_LEFT | c.VIVA_LAYOUT_PAD_RIGHT | c.VIVA_LAYOUT_PAD_BOTTOM, .width = 32, .shrink = 0, .pad_top = 4, .pad_left = 4, .pad_right = 4, .pad_bottom = 4 });
+    if (u.rc == 0) u.rc = c.viva_column(p.call, ctx, 1, 0, 2, toolbar, p);
+    u.layout(.{ .mask = c.VIVA_LAYOUT_WIDTH | c.VIVA_LAYOUT_SHRINK, .width = 1, .shrink = 0 });
+    u.style(.{ .mask = c.VIVA_STYLE_BACKGROUND, .background = color(c.VIVA_COLOR_BORDER) });
+    if (u.rc == 0) u.rc = c.viva_column(p.call, ctx, 2, 0, 0, emptyBox, null);
+    u.layout(.{ .mask = c.VIVA_LAYOUT_GROW | c.VIVA_LAYOUT_BASIS | c.VIVA_LAYOUT_MIN_WIDTH | c.VIVA_LAYOUT_MIN_HEIGHT | c.VIVA_LAYOUT_CLIP | c.VIVA_LAYOUT_PAD_TOP | c.VIVA_LAYOUT_PAD_LEFT | c.VIVA_LAYOUT_PAD_RIGHT | c.VIVA_LAYOUT_PAD_BOTTOM, .grow = 1, .clip = 1, .pad_top = 6, .pad_left = 10, .pad_right = 10, .pad_bottom = 6 });
+    if (u.rc != 0) return u.rc;
+    return c.viva_column(p.call, ctx, 3, 1, 6, body, p);
+}
 fn draw(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     const p = Panel.from(raw);
     if (p.stopped or p.invoke == null) return c.VIVA_ERR_NOT_ACTIVE;
     if (p.seq == 0) p.refresh();
-    const rc = c.viva_layout(p.call, ctx, &.{ .size = @sizeOf(c.VivaLayoutArgs), .mask = c.VIVA_LAYOUT_PAD_TOP | c.VIVA_LAYOUT_PAD_LEFT | c.VIVA_LAYOUT_PAD_RIGHT | c.VIVA_LAYOUT_PAD_BOTTOM | c.VIVA_LAYOUT_CLIP, .pad_top = 6, .pad_left = 10, .pad_right = 10, .pad_bottom = 6, .clip = 1 });
-    if (rc != c.VIVA_OK) return rc;
-    const draw_rc = c.viva_draw(p.call, ctx, &.{ .size = @sizeOf(c.VivaDrawArgs), .owner = p.owner, .generation = p.generation, .on_paint = measure, .user = p });
-    if (draw_rc != 0) return draw_rc;
-    return c.viva_column(p.call, ctx, 1, 1, 6, body, raw);
+    var u = Ui{ .p = p, .ctx = ctx };
+    u.flex(1);
+    if (u.rc == 0) u.rc = c.viva_draw(p.call, ctx, &.{ .size = @sizeOf(c.VivaDrawArgs), .owner = p.owner, .generation = p.generation, .on_paint = measure, .user = p });
+    if (u.rc != 0) return u.rc;
+    return c.viva_row(p.call, ctx, 1, 1, 0, panelRow, p);
 }
 fn stop(raw: ?*anyopaque) callconv(.c) Status {
     const p = Panel.from(raw);

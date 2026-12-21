@@ -103,7 +103,8 @@ fi
 
 if [[ $mode != test ]]; then
     pkg="$work/package"
-    mkdir -p "$pkg/bin" "$pkg/lib"
+    mkdir -p "$pkg/bin" "$pkg/lib" "$pkg/icons"
+    cp icons/dependencies.svg "$pkg/icons/dependencies.svg"
     go build -mod=readonly -modfile="$work/build.mod" -buildvcs=false -trimpath -o "$pkg/$backend" .
     cp "dist/$lib_name" "$pkg/$library"
     "$python" scripts/build/package.py manifest "$pkg" "$library" "$backend"

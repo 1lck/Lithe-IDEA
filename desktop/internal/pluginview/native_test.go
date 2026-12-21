@@ -23,6 +23,7 @@ func (p *nativeProbe) ResolveNative(context.Context, pluginservice.NativeSource,
 }
 func (p *nativeProbe) RecordOperation(context.Context, core.PluginOperation) { p.records++ }
 func (p *nativeProbe) View() error                                           { p.frames++; return nil }
+func (p *nativeProbe) Find() bool                                            { return false }
 func (p *nativeProbe) Close() error                                          { p.closes++; return nil }
 
 func TestNativeConsentRenderAndClose(t *testing.T) {

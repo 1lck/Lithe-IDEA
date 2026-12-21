@@ -18,7 +18,6 @@ func toolMessages(language Language) ToolMessages {
 		Build:         Shared(language, "workbench.build"),
 		Agents:        Shared(language, "desktop.agents.title"),
 		Tests:         Shared(language, "native.tests"),
-		Security:      Shared(language, "native.security"),
 		Debug:         Shared(language, "native.debug"),
 		Notifications: Shared(language, "notifications.title"),
 		Background:    Shared(language, "desktop.tools.background"),

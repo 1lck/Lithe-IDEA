@@ -45,8 +45,8 @@ func (s LoaderStats) admits(size int64) bool {
 }
 
 type module struct {
-	open, bind, editorTitle uintptr
-	multi                   bool
+	open, bind, editorTitle, find uintptr
+	multi                         bool
 }
 
 type image struct {
@@ -185,6 +185,8 @@ func load(ctx context.Context, o Options) (m module, err error) {
 	m.multi = m.bind != 0
 	// log-exempt: 预期的缺失：editor presentation is optional for native views.
 	m.editorTitle, _ = symbol(handle, "lithe_native_editor_title")
+	// log-exempt: 预期的缺失：find presentation is optional for native views.
+	m.find, _ = symbol(handle, "lithe_native_find")
 	if !m.multi {
 		// log-exempt: 预期的缺失：a plain Viva plugin needs no backend bridge.
 		m.bind, _ = symbol(handle, "lithe_native_bind_v1")
