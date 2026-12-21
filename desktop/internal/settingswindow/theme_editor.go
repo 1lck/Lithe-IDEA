@@ -30,7 +30,7 @@ type themeEditor struct {
 	currentMode, otherProblem string
 	modeLoaded                bool
 	language                  i18n.Language
-	surface, syntax           roleEditor
+	syntax                    roleEditor
 }
 
 // Only the workbench writes this completion signal. The settings window
@@ -59,7 +59,7 @@ func (w *window) takeThemePublication(p *appearance.Publication) {
 	case themeRejected:
 		e.busy = false
 		e.applied = ""
-		e.surface.baseline, e.syntax.baseline = nil, nil
+		e.syntax.baseline = nil
 	}
 	if p == nil || e.current == p && e.language == w.marketLanguage() {
 		return
@@ -322,16 +322,6 @@ func (w *window) themeRole(edit *roleEditor, keys []string, s *appearance.Snapsh
 	ui.Text(i18n.SharedFormat(lang, "desktop.theme.value", map[string]string{
 		"value": s.Slot.Colors[edit.key], "source": themeOrigin(lang, s.Slot.Origins[edit.key]),
 	})).FontSize(12).Ellipsis().Color(w.pal.muted)
-}
-
-func themeDiagnostic(lang i18n.Language, id string, issue core.ThemeDiagnostic) string {
-	if issue.Code == "low_contrast" {
-		return i18n.SharedFormat(lang, "desktop.theme.lowContrast", map[string]string{"id": id, "path": issue.Path})
-	}
-	if issue.Severity == "error" {
-		return i18n.SharedFormat(lang, "desktop.theme.documentError", map[string]string{"id": id, "path": issue.Path, "code": issue.Code})
-	}
-	return i18n.SharedFormat(lang, "desktop.theme.skipped", map[string]string{"id": id, "path": issue.Path, "code": issue.Code})
 }
 
 func isBuiltInTheme(id string) bool { return !strings.Contains(id, ":") }

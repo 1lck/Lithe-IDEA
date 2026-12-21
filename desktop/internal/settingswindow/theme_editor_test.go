@@ -272,12 +272,12 @@ func TestThemePickerHoldsSourceIdentityWhilePreviewingAlpha(t *testing.T) {
 		Themes:    func() *appearance.Publication { return current },
 		EditTheme: func(edit appearance.Edit) { saved = append(saved, edit); edit.Done(false) },
 	}), Values{Language: "en", Theme: "light"})
-	w.sess.page = pageTheme
+	w.sess.page = pageEditor
 	d := openWindow(t, w, func(c *app.Config) { c.Width = 1080; c.Height = 940 })
 	d.pump()
-	d.click(i18n.SharedFormat(i18n.English, "desktop.theme.editRole", map[string]string{"id": "ui.primary"}))
+	d.click(i18n.SharedFormat(i18n.English, "desktop.theme.editRole", map[string]string{"id": "syntax.keyword"}))
 	d.pump()
-	picker := &w.themeEditor.surface.swatch.picker
+	picker := &w.themeEditor.syntax.swatch.picker
 	if !picker.Open() || !picker.ShowsAlpha() {
 		t.Fatal("expected an alpha-aware picker")
 	}
@@ -289,7 +289,7 @@ func TestThemePickerHoldsSourceIdentityWhilePreviewingAlpha(t *testing.T) {
 	}
 	d.click(i18n.Shared(i18n.English, "ui.save"))
 	d.pump()
-	if len(saved) != 1 || saved[0].Before != first || saved[0].Command.Value != "#1155AA80" || saved[0].Command.Operation != "override" {
+	if len(saved) != 1 || saved[0].Before != first || saved[0].Command.Key != "syntax.keyword" || saved[0].Command.Value != "#1155AA80" || saved[0].Command.Operation != "override" {
 		t.Fatalf("original revision or alpha lost: %+v", saved)
 	}
 }
@@ -335,6 +335,10 @@ func TestAlmaBuiltInThemesAreAvailable(t *testing.T) {
 	}{
 		{"alma-light", "Alma Dawn", "#FFFFFF", false},
 		{"motty-dark", "Motty Dark", "#282C34", true},
+		{"solarized-light", "Solarized Light", "#FDF6E3", false},
+		{"solarized-dark", "Solarized Dark", "#002B36", true},
+		{"catppuccin-mocha", "Catppuccin Mocha", "#1E1E2E", true},
+		{"dracula", "Dracula", "#282A36", true},
 	} {
 		choice, ok := choices[tc.id]
 		if !ok {
@@ -426,5 +430,41 @@ func TestThemeRowMixesLightAndDarkAndNewCardCreatesTheme(t *testing.T) {
 	d.hoverLabel(w.themeEditor.names["motty-dark"])
 	if len(edits) != 2 || edits[1].Command.Operation != "preview" || edits[1].Command.Slot != "dark" || edits[1].Command.ID != "motty-dark" {
 		t.Fatalf("hovering a dark card did not preview the dark slot: %+v", edits)
+	}
+}
+
+// TestThemeCardColorsUseChromeForLitheDark checks that Lithe Dark's card takes the chrome
+// color for its sidebar and top bar instead of the editor background's ui.panel value.
+func TestThemeCardColorsUseChromeForLitheDark(t *testing.T) {
+	pub := themeTestPublication(t, core.ThemeInput{Mode: "dark", Config: core.ThemeConfig{DarkTheme: "default-dark"}})
+	wantChrome, _ := parseThemePreviewColor("#28292C")
+	wantBackground, _ := parseThemePreviewColor("#191A1C")
+	wantString, _ := parseThemePreviewColor("#6AAB73")
+	for _, item := range pub.Catalog.Choices {
+		if item.ID != "default-dark" {
+			continue
+		}
+		got := themeCardColors(item)
+		if got.chrome != wantChrome || got.background != wantBackground || got.stringColor != wantString {
+			t.Fatalf("Lithe Dark card colors = %+v", got)
+		}
+		return
+	}
+	t.Fatal("catalog is missing default-dark")
+}
+
+func TestThemeCardColorsFallbackMatchesBuiltInDefaults(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		got := themeCardColors(core.ThemeChoice{Dark: dark})
+		chrome, background, keyword := "#E8EBEF", "#FFFFFF", "#B83280"
+		if dark {
+			chrome, background, keyword = "#28292C", "#191A1C", "#CF8E6D"
+		}
+		wantChrome, _ := parseThemePreviewColor(chrome)
+		wantBackground, _ := parseThemePreviewColor(background)
+		wantKeyword, _ := parseThemePreviewColor(keyword)
+		if got.chrome != wantChrome || got.background != wantBackground || got.keyword != wantKeyword {
+			t.Fatalf("fallback dark=%v = %+v", dark, got)
+		}
 	}
 }

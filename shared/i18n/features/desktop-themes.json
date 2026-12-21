@@ -69,40 +69,6 @@
       ]
     },
     {
-      "id": "desktop.theme.currentTheme",
-      "description": "Desktop appearance settings — current theme card title",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.theme.effective",
-      "description": "Desktop appearance settings and CLI — effective",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "name": "string"
-      }
-    },
-    {
-      "id": "desktop.theme.help",
-      "description": "Desktop appearance settings and CLI — help",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "folder": "string"
-      }
-    },
-    {
-      "id": "desktop.theme.readFailure",
-      "description": "Desktop appearance settings and CLI — read failure",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.theme.saveFailure",
       "description": "Desktop appearance settings and CLI — save failure",
       "platforms": [
@@ -246,41 +212,6 @@
       ]
     },
     {
-      "id": "desktop.theme.lowContrast",
-      "description": "Appearance settings — {id} · Low contrast at {path}. Choose a more distinct color.",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "id": "string",
-        "path": "string"
-      }
-    },
-    {
-      "id": "desktop.theme.documentError",
-      "description": "Appearance settings — {id} · Couldn’t load {path} ({code}). Check the theme file.",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "id": "string",
-        "path": "string",
-        "code": "string"
-      }
-    },
-    {
-      "id": "desktop.theme.skipped",
-      "description": "Appearance settings — {id} · Skipped {path} ({code}).",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "id": "string",
-        "path": "string",
-        "code": "string"
-      }
-    },
-    {
       "id": "desktop.theme.alpha",
       "description": "Theme color picker — Opacity",
       "platforms": [
@@ -350,10 +281,6 @@
       "desktop.theme.cardsTitle": "Themes",
       "desktop.theme.cardsHelp": "Hover a theme to preview it, click to apply, or click + to create a new theme file.",
       "desktop.theme.highContrastHelp": "Use the high-contrast color variants for the light and dark themes.",
-      "desktop.theme.currentTheme": "Current theme",
-      "desktop.theme.effective": "Active theme · {name}",
-      "desktop.theme.help": "Lithe loads JSON files from {folder}. Saving a file refreshes open windows. Hover a theme card to preview it and click to apply it. Click + to create a complete theme file from the current colors and open it for editing. Color edits are written to theme.overrides.json. Use “default” in a theme scope to bypass a global override. Low contrast produces a warning.",
-      "desktop.theme.readFailure": "Couldn’t refresh the themes. Check the files and their permissions.",
       "desktop.theme.saveFailure": "Couldn’t apply the theme change ({code}). Check the source and reload before retrying.",
       "desktop.theme.cliFailure": "The theme command failed ({code}).",
       "desktop.theme.syntax": "Syntax colors",
@@ -373,9 +300,6 @@
       "desktop.theme.builtinDark": "Lithe Dark",
       "desktop.theme.contrastLight": "High Contrast Light",
       "desktop.theme.contrastDark": "High Contrast Dark",
-      "desktop.theme.lowContrast": "{id} · Low contrast at {path}. Choose a more distinct color.",
-      "desktop.theme.documentError": "{id} · Couldn’t load {path} ({code}). Check the theme file.",
-      "desktop.theme.skipped": "{id} · Skipped {path} ({code}).",
       "desktop.theme.alpha": "Opacity",
       "desktop.theme.transparent": "Transparent",
       "desktop.theme.invalidHex": "Enter a hex color such as #2185CF or #2185CF80.",
@@ -395,10 +319,6 @@
       "desktop.theme.cardsTitle": "主题",
       "desktop.theme.cardsHelp": "将指针移到主题上即可预览，点击即可应用；点击 + 可新建主题文件。",
       "desktop.theme.highContrastHelp": "为浅色和深色主题使用高对比度配色。",
-      "desktop.theme.currentTheme": "当前主题",
-      "desktop.theme.effective": "当前主题 · {name}",
-      "desktop.theme.help": "Lithe 从 {folder} 读取 JSON 文件。保存文件后，已打开的窗口会自动刷新。将指针移到主题卡片上即可预览，点击即可应用。点击 + 会按当前配色生成完整的主题文件并打开供编辑。颜色修改写入 theme.overrides.json。在主题作用域填写“default”可忽略全局覆盖。对比度不足时会显示警告。",
-      "desktop.theme.readFailure": "主题刷新失败，请检查文件和读取权限。",
       "desktop.theme.saveFailure": "主题修改未生效（{code}）。请检查来源并重新加载后再试。",
       "desktop.theme.cliFailure": "主题命令执行失败（{code}）。",
       "desktop.theme.syntax": "语法颜色",
@@ -418,9 +338,6 @@
       "desktop.theme.builtinDark": "Lithe 深色",
       "desktop.theme.contrastLight": "高对比度浅色",
       "desktop.theme.contrastDark": "高对比度深色",
-      "desktop.theme.lowContrast": "{id} · {path} 对比度偏低，建议调整颜色。",
-      "desktop.theme.documentError": "{id} · 无法加载 {path}（{code}），请检查主题文件。",
-      "desktop.theme.skipped": "{id} · 已跳过 {path}（{code}）。",
       "desktop.theme.alpha": "不透明度",
       "desktop.theme.transparent": "透明",
       "desktop.theme.invalidHex": "请输入十六进制颜色，例如 #2185CF 或 #2185CF80。",
