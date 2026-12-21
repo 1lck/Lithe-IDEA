@@ -20,7 +20,9 @@
       "desktop/internal/workbench/title_run_view.go",
       "desktop/internal/workbench/runconfig_edit_test.go",
       "desktop/internal/workbench/runconfig_disabled_inputs_test.go",
-      "desktop/internal/workbench/runconfig_disabled_inputs_visual_test.go"
+      "desktop/internal/workbench/runconfig_disabled_inputs_visual_test.go",
+      "desktop/internal/workbench/build_runconfig_controls_test.go",
+      "desktop/internal/workbench/build_runconfig_controls_visual_test.go"
     ]
   },
   "windows": {
@@ -37,7 +39,9 @@
       "desktop/internal/workbench/title_run_view.go",
       "desktop/internal/workbench/runconfig_edit_test.go",
       "desktop/internal/workbench/runconfig_disabled_inputs_test.go",
-      "desktop/internal/workbench/runconfig_disabled_inputs_visual_test.go"
+      "desktop/internal/workbench/runconfig_disabled_inputs_visual_test.go",
+      "desktop/internal/workbench/build_runconfig_controls_test.go",
+      "desktop/internal/workbench/build_runconfig_controls_visual_test.go"
     ]
   },
   "linux": {
@@ -54,7 +58,9 @@
       "desktop/internal/workbench/title_run_view.go",
       "desktop/internal/workbench/runconfig_edit_test.go",
       "desktop/internal/workbench/runconfig_disabled_inputs_test.go",
-      "desktop/internal/workbench/runconfig_disabled_inputs_visual_test.go"
+      "desktop/internal/workbench/runconfig_disabled_inputs_visual_test.go",
+      "desktop/internal/workbench/build_runconfig_controls_test.go",
+      "desktop/internal/workbench/build_runconfig_controls_visual_test.go"
     ]
   },
   "legacy": {

@@ -335,10 +335,18 @@ func (a *App) buildDependencyRow(row ui.ListRow, p *project, instance *buildInst
 	ui.Spacer()
 	switch {
 	case element.DoubleClicked():
-		ui.After(func() { a.openBuildFile(p, instance, spec.project) })
+		ui.After(func() {
+			if a.project != p {
+				return
+			}
+			a.openBuildFile(p, instance, spec.project)
+		})
 	case !spec.leaf && (toggled || element.Clicked()):
 		path := spec.path
 		ui.After(func() {
+			if a.project != p {
+				return
+			}
 			deps.open[path] = !deps.open[path]
 			deps.rowsDirty = true
 		})
