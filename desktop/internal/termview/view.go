@@ -16,6 +16,7 @@ package termview
 
 import (
 	"cmp"
+	"errors"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -164,6 +165,10 @@ type Config struct {
 	// Prefill is plain text written into the screen before the program starts, for
 	// a reopened terminal. It never reaches the program's input.
 	Prefill string
+	// Started is called at most once on the window thread when the initial
+	// launch finishes, with the process ID (0 if unavailable) and nil error on
+	// success, or 0 and the error on spawn failure or Close before launch settles.
+	Started func(pid int, err error)
 	// Exited is called once when the program ends or cannot start, with its exit
 	// status when it has one. A view with Exited set does not restart on Enter: the
 	// owner decides what happens next.
@@ -278,6 +283,8 @@ type View struct {
 	ended bool
 	// closed is true after Close: the view starts no shell again.
 	closed bool
+	// startSent is true once Started was called.
+	startSent bool
 	// exitSent is true once Exited was called.
 	exitSent bool
 
@@ -446,10 +453,15 @@ func (v *View) SendLine(text string) bool {
 // shell that is still starting is ended as soon as it has started, and what was typed for
 // it is dropped; the channel then waits for both. A view with no shell returns a closed
 // one.
+// ErrClosed is passed to Config.Started when Close runs before the initial
+// launch finishes.
+var ErrClosed = errors.New("termview: terminal closed")
+
 func (v *View) Close() <-chan struct{} {
 	v.closed = true
 	if l := v.launching; l != nil {
 		v.launching, v.queued = nil, nil
+		v.started(0, ErrClosed)
 		ended := make(chan struct{})
 		go func() {
 			defer close(ended)
@@ -462,6 +474,7 @@ func (v *View) Close() <-chan struct{} {
 		return ended
 	}
 	if v.shell == nil {
+		v.started(0, ErrClosed)
 		return closedChannel
 	}
 	done := v.shell.Done()

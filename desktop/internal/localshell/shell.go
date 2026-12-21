@@ -94,6 +94,8 @@ type backend struct {
 	// called from any goroutine, also after the shell ended, and answers false when
 	// it cannot tell.
 	busy func() bool
+	// pid is the OS process ID of the started shell or command, 0 when unknown.
+	pid int
 	// promptToken is the token of the prompt marks the shell prints when it was
 	// started with integration (see integration_scripts.go), else empty.
 	promptToken string
@@ -149,6 +151,9 @@ type Shell struct {
 // Kind is the family of the shell this session runs, Unknown when the program is
 // not a shell Start recognizes.
 func (shell *Shell) Kind() shellkind.Kind { return shell.kind }
+
+// PID returns the OS process ID of the started shell or command, or 0 if unavailable.
+func (shell *Shell) PID() int { return shell.b.pid }
 
 // liveShells counts shells that were started and not yet closed: each holds a
 // pty and four goroutines until Close.

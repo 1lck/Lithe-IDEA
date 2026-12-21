@@ -279,10 +279,14 @@ type debugSession struct {
 	operationMu     sync.Mutex
 	pendingLaunchOp string // queued launch operation awaiting initialize; guarded by operationMu
 	opSeq           atomic.Uint64
-	opsMu           sync.Mutex
-	ops             map[string]*debugPendingOp
-	opsClosed       bool
-	cleanupOnce     sync.Once
+	// opsClosed and ops track pending cancelable Core debug operations.
+	opsMu     sync.Mutex
+	ops       map[string]*debugPendingOp
+	opsClosed bool
+	// launchingTerminals tracks runInTerminal tabs whose initial spawn has not
+	// settled yet so stopping the session closes them. Accessed on the window thread.
+	launchingTerminals map[int]struct{}
+	cleanupOnce        sync.Once
 	// cleanupDone publishes native teardown completion independently of the UI
 	// callback, so uninstall can wait before removing an adapter's package.
 	cleanupDone chan struct{}
@@ -745,6 +749,9 @@ func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.De
 		case "startDebuggingRequested":
 			// Opening the child changes the sessions, so it runs after this update.
 			a.post(func(a *App) { a.startChildDebug(p, session, event) })
+		case "runInTerminalRequested":
+			// Starting a terminal updates tabs and Chrome state, so it runs after this update.
+			a.post(func(a *App) { a.handleRunInTerminal(p, session, event) })
 		case "output":
 			if len(output) > 0 {
 				if p.debug.console != nil {
@@ -1001,6 +1008,16 @@ func (a *App) releaseDebugSession(p *project, session *debugSession) {
 		}
 		session.stopped.Store(true)
 		session.stopAllOps()
+		if len(session.launchingTerminals) > 0 {
+			termIDs := make([]int, 0, len(session.launchingTerminals))
+			for id := range session.launchingTerminals {
+				termIDs = append(termIDs, id)
+			}
+			clear(session.launchingTerminals)
+			for _, id := range termIDs {
+				a.closeTerminal(p, id)
+			}
+		}
 		// A start still without a result when its session is taken apart was stopped, or
 		// failed for a reason that is not the adapter's: it records nothing.
 		session.adapterStart.Abandon()

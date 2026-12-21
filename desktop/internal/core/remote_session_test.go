@@ -237,6 +237,12 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 	if wire, _, _, err := remoteWorkspaceRequest(ctx, "git.historyLocate"); wire == nil || err != nil {
 		t.Fatalf("git.historyLocate = %+v, %v, want the binding", wire, err)
 	}
+	if payloadOnlyCommands["debug.runInTerminalResponse"] {
+		t.Fatal("debug.runInTerminalResponse mutates session state and must not be payload-only")
+	}
+	if wire, _, _, err := remoteWorkspaceRequest(ctx, "debug.runInTerminalResponse"); wire == nil || err != nil {
+		t.Fatalf("debug.runInTerminalResponse = %+v, %v, want the binding", wire, err)
+	}
 	if wire, _, _, err := remoteWorkspaceRequest(ctx, "file.read"); wire == nil || err != nil {
 		t.Fatalf("file.read = %+v, %v, want the binding", wire, err)
 	}

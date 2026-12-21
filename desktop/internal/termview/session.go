@@ -116,6 +116,7 @@ func (v *View) launched() {
 		v.say(sgrFail, v.cfg.Messages.StartFailed(l.err.Error()))
 		v.say(sgrMuted, v.cfg.Messages.RestartHint)
 		v.failed(Failure{Event: eventStartFailed, Stage: stageSpawn, Warn: true, Err: l.err})
+		v.started(0, l.err)
 		v.exited(nil)
 		return
 	}
@@ -141,6 +142,19 @@ func (v *View) launched() {
 	// as a pty holds what is typed before the shell gets to read it.
 	if len(queued) > 0 && !v.shell.Write(queued) {
 		v.failed(Failure{Event: eventInputFailed, Stage: stageSend, Err: errInputBacklog})
+	}
+	pid := 0
+	if identified, ok := l.shell.(interface{ PID() int }); ok {
+		pid = identified.PID()
+	}
+	v.started(pid, nil)
+}
+
+// started reports the initial launch outcome at most once.
+func (v *View) started(pid int, err error) {
+	if v.cfg.Started != nil && !v.startSent {
+		v.startSent = true
+		v.cfg.Started(pid, err)
 	}
 }
 

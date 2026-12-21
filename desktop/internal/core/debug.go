@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -42,10 +43,48 @@ type DebugEvent struct {
 	Breakpoint  *DebugBreakpoint      `json:"breakpoint,omitempty"`
 	// Capabilities is set on the `capabilities` event: what the adapter negotiated.
 	Capabilities *DebugCapabilities `json:"capabilities,omitempty"`
+	// RequestID pairs a reverse request event with its response command.
+	RequestID string `json:"requestId,omitempty"`
 	// StartDebugging is set on the `startDebuggingRequested` event.
-	RequestID      string               `json:"requestId,omitempty"`
-	StartDebugging *DebugStartDebugging `json:"request,omitempty"`
-	ChildSessionID string               `json:"childSessionId,omitempty"`
+	StartDebugging *DebugStartDebugging `json:"-"`
+	// RunInTerminal is set on the `runInTerminalRequested` event.
+	RunInTerminal  *DebugRunInTerminalRequest `json:"-"`
+	ChildSessionID string                     `json:"childSessionId,omitempty"`
+}
+
+// UnmarshalJSON decodes the event's `request` field according to Type because
+// Core emits startDebuggingRequested and runInTerminalRequested with different
+// payloads under the same JSON key.
+func (e *DebugEvent) UnmarshalJSON(data []byte) error {
+	type alias DebugEvent
+	var raw struct {
+		alias
+		Request json.RawMessage `json:"request,omitempty"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*e = DebugEvent(raw.alias)
+	e.StartDebugging = nil
+	e.RunInTerminal = nil
+	if len(raw.Request) == 0 || bytes.Equal(bytes.TrimSpace(raw.Request), []byte("null")) {
+		return nil
+	}
+	switch e.Type {
+	case "startDebuggingRequested":
+		var request DebugStartDebugging
+		if err := json.Unmarshal(raw.Request, &request); err != nil {
+			return err
+		}
+		e.StartDebugging = &request
+	case "runInTerminalRequested":
+		var request DebugRunInTerminalRequest
+		if err := json.Unmarshal(raw.Request, &request); err != nil {
+			return err
+		}
+		e.RunInTerminal = &request
+	}
+	return nil
 }
 
 // DebugOperationResult is the typed terminal data of one inspect or execute

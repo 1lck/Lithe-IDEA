@@ -218,6 +218,7 @@ func startBackend(config Config) (backend, error) {
 		// while it has a child. A WSL distribution's programs are not Windows
 		// processes, so a WSL terminal always reads as idle.
 		busy: func() bool { return hasChildProcess(process.ProcessId) },
+		pid:  int(process.ProcessId),
 	}, nil
 }
 
