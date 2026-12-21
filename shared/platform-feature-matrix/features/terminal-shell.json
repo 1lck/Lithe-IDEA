@@ -5,13 +5,16 @@
   "capability": "发现并选择本地 Shell，配置默认 Shell 和终端回滚行数",
   "owner": "Terminal",
   "verification": "在终端设置选择自动或已发现的 Shell，核对显示的实际路径；从新建菜单启动不同 Shell；修改回滚行数后创建新终端并输出足量内容检查上限。",
-  "notes": "Unix 从系统 Shell 列表、常见路径和环境路径发现并按实际文件去重；Windows 按 Shell 家族列出。回滚行数对新会话生效。",
+  "notes": "Unix 从系统 Shell 列表、常见路径和环境路径发现并按实际文件去重；Windows 按 Shell 家族列出。回滚行数对新会话生效。 后续审查修复（Part of #2651，来源 PR #3347）：localshell 默认 TERM/COLORTERM 经 applyTerminalEnvironment 统一处理，Config.Unset 可移除默认项（Windows 忽略大小写），Config.Env 显式覆盖始终优先于默认值与 Unset。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/localshell/discovery.go",
       "desktop/internal/localshell/discovery_other.go",
+      "desktop/internal/localshell/environment.go",
+      "desktop/internal/localshell/environment_test.go",
+      "desktop/internal/localshell/shell_unix_test.go",
       "desktop/internal/settingswindow/terminal_view.go",
       "desktop/internal/workbench/terminal_shells.go",
       "desktop/internal/workbench/terminal_env.go"
@@ -23,6 +26,8 @@
     "evidence": [
       "desktop/internal/localshell/discovery.go",
       "desktop/internal/localshell/discovery_windows.go",
+      "desktop/internal/localshell/environment.go",
+      "desktop/internal/localshell/environment_test.go",
       "desktop/internal/settingswindow/terminal_view.go",
       "desktop/internal/workbench/terminal_shells.go",
       "desktop/internal/workbench/terminal_env.go"
@@ -34,6 +39,9 @@
     "evidence": [
       "desktop/internal/localshell/discovery.go",
       "desktop/internal/localshell/discovery_other.go",
+      "desktop/internal/localshell/environment.go",
+      "desktop/internal/localshell/environment_test.go",
+      "desktop/internal/localshell/shell_unix_test.go",
       "desktop/internal/settingswindow/terminal_view.go",
       "desktop/internal/workbench/terminal_shells.go",
       "desktop/internal/workbench/terminal_env.go"
