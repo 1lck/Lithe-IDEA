@@ -62,9 +62,9 @@ func (s settingsToolchains) SetWorkspaceTrust(ctx context.Context, snapshot tool
 	if _, err := snapshot.SaveWorkspaceTrust(ctx, s.app.kernel, trusted); err != nil {
 		return snapshot, err
 	}
-	// The open project leaves or enters safe mode with the decision.
+	// The open project leaves or enters safe mode with the decision;
+	// applyProjectTrust retries failed language servers only when leaving safe mode.
 	s.app.post(func(a *App) {
-		a.retryFailedPluginServers()
 		a.reloadProjectTrust(a.project)
 	})
 	updated, err = s.loadAt(ctx, snapshot.Root)
@@ -95,7 +95,6 @@ func (s settingsToolchains) SaveTrustedLocations(ctx context.Context, locations 
 		return locations, err
 	}
 	s.app.post(func(a *App) {
-		a.retryFailedPluginServers()
 		a.reloadProjectTrust(a.project)
 	})
 	updated, err = toolchain.ReadTrustedLocations(ctx, s.app.kernel, s.app.globalToolchainRoot())

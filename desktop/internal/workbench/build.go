@@ -810,6 +810,7 @@ func (a *App) sharedBuildProvider(ctx context.Context, p *project, instance buil
 		a.pluginServerLanguages = make(map[string]string)
 	}
 	a.pluginServerLanguages[languageID] = instance.PluginID
+	a.clearFailedPluginServerLocked(instance.PluginID, languageID)
 	a.pluginServerMu.Unlock()
 	a.servePluginServer(server, serveCtx)
 	a.post(func(a *App) {
