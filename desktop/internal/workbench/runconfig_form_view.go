@@ -306,8 +306,16 @@ func (a *App) drawRunConfigFormFields(p *project, f *runConfigForm, ready bool) 
 	for _, field := range sections {
 		ui.Key(field.ID)
 		title, _ := runConfigFieldTitle(language, field)
+		selected := p.runConfigs.dialog.selected
+		isReady := func() bool {
+			if a.project != p || !p.runConfigs.dialog.open || p.runConfigs.dialog.saving || !f.ready() {
+				return false
+			}
+			draft := p.runConfigs.dialog.drafts[selected]
+			return draft != nil && draft.form == f
+		}
 		ui.Column().FillWidth().Gap(4).Children(func() {
-			a.drawRunConfigBeforeLaunch(p, f.beforeLaunch, title, runConfigFieldHelp(language, f.kind.provider, field), field.Candidates, field.Tasks, ready, func() { a.runConfigFormEdited(p, f) })
+			a.drawRunConfigBeforeLaunch(p, f.beforeLaunch, title, runConfigFieldHelp(language, f.kind.provider, field), field.Candidates, field.Tasks, ready, isReady, func() { a.runConfigFormEdited(p, f) })
 			a.drawRunConfigFormError(f, field.ID, 0)
 		})
 	}

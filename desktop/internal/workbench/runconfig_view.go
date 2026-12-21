@@ -78,6 +78,9 @@ func (a *App) drawRunConfigHeader(p *project, title string, scopes []string) {
 		ui.Part("new")
 		if _, clicked := a.toolIconButton(label, icons.Plus, false, false); clicked {
 			ui.After(func() {
+				if a.project != p {
+					return
+				}
 				a.performed("run.configuration.dialog", surfaceButton)
 				a.openRunConfigDialog(p, "")
 			})
@@ -154,11 +157,24 @@ func (a *App) drawRunConfigRows(p *project, title string) {
 		row := b.rows[i]
 		if row.configuration < 0 {
 			key := b.groups[row.group].key
-			ui.After(func() { s.toggleRunConfigGroup(key) })
-		} else if configuration := s.list[row.configuration]; p.runConfigurationReady(configuration) {
 			ui.After(func() {
+				if a.project != p {
+					return
+				}
+				s.toggleRunConfigGroup(key)
+			})
+		} else if configuration := s.list[row.configuration]; p.runConfigurationReady(configuration) {
+			id := configuration.ID
+			ui.After(func() {
+				if a.project != p {
+					return
+				}
+				live := s.configuration(id)
+				if live == nil || !p.runConfigurationReady(*live) {
+					return
+				}
 				a.performed("run.configuration.run", surfaceButton)
-				a.runConfiguration(p, configuration.ID)
+				a.runConfiguration(p, id)
 			})
 		}
 	}
@@ -180,7 +196,7 @@ func (a *App) drawRunConfigRow(p *project, row ui.ListRow, selected bool) {
 	if r.configuration < 0 {
 		group := b.groups[r.group]
 		box.Children(func() {
-			a.drawRunConfigGroupArrow(s, group)
+			a.drawRunConfigGroupArrow(p, s, group)
 			ui.Text(group.title).FontSize(small).Weight(gfx.WeightSemibold).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 			ui.Text(strconv.Itoa(len(group.configurations))).FontSize(small).Color(a.colors.Subtle).Shrink(0)
 		})
@@ -214,16 +230,30 @@ func (a *App) drawRunConfigRow(p *project, row ui.ListRow, selected bool) {
 			ui.Text(i18n.Shared(language, "native.running")).FontSize(small).Color(a.colors.Subtle).Shrink(0)
 			ui.Part("stop")
 			if a.gitIconButton(runStopLabel(language, running), icons.Square, false, false) {
-				ui.After(func() { a.stopOperation(p, running) })
+				runKey := configurationRunKey(configuration.ID)
+				ui.After(func() {
+					if a.project != p || p.build.runOf(runKey) != running {
+						return
+					}
+					a.stopOperation(p, running)
+				})
 			}
 			return
 		}
 		disabled := !p.runConfigurationReady(configuration)
 		ui.Part("run")
 		if a.gitIconButton(i18n.Shared(language, "desktop.runConfig.run"), icons.Play, false, disabled) {
+			id := configuration.ID
 			ui.After(func() {
+				if a.project != p {
+					return
+				}
+				live := s.configuration(id)
+				if live == nil || !p.runConfigurationReady(*live) {
+					return
+				}
 				a.performed("run.configuration.run", surfaceButton)
-				a.runConfiguration(p, configuration.ID)
+				a.runConfiguration(p, id)
 			})
 		}
 	})
@@ -239,21 +269,29 @@ func runStopLabel(language i18n.Language, op *buildOperation) string {
 }
 
 // drawRunConfigGroupArrow declares the arrow that opens or closes a group of the list.
-func (a *App) drawRunConfigGroupArrow(s *runConfigState, group runConfigGroup) {
+func (a *App) drawRunConfigGroupArrow(p *project, s *runConfigState, group runConfigGroup) {
 	open := !s.browser.closed[group.key]
 	name, chevron := i18n.Shared(a.language(), "native.collapseSection"), icons.ChevronDown
 	if !open {
 		name, chevron = i18n.Shared(a.language(), "native.expandSection"), icons.ChevronRight
 	}
 	ui.Part("arrow")
-	slot := ui.Row().Size(treelist.Disclosure, treelist.Icon).Shrink(0).Center().
-		HitWith(ui.ID(), name+" "+group.title, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, Expandable: true, Expanded: open, SkipFocus: true})
+	expanded := open
+	slot := ui.DisclosureBase(&expanded, name+" "+group.title).
+		Size(treelist.Disclosure, treelist.Icon).Shrink(0).Radius(3).
+		Hover(ui.Look{}.Background(a.colors.Active)).
+		Focus(ui.Look{}.Ring(2, a.theme.Ring))
 	slot.Children(func() {
 		ui.Icon(chevron).Size(12, 12).Color(a.colors.Subtle)
 	})
-	if slot.Clicked() {
+	if slot.Changed() {
 		key := group.key
-		ui.After(func() { s.toggleRunConfigGroup(key) })
+		ui.After(func() {
+			if a.project != p {
+				return
+			}
+			s.toggleRunConfigGroup(key)
+		})
 	}
 }
 
@@ -266,10 +304,23 @@ func (a *App) runConfigMenu(row ui.Box, p *project, configuration core.RunConfig
 		menu.WidthRange(180, 280)
 		if running != nil {
 			if menu.Item(runStopLabel(language, running)).Clicked() {
-				ui.After(func() { a.stopOperation(p, running) })
+				runKey := configurationRunKey(id)
+				ui.After(func() {
+					if a.project != p || p.build.runOf(runKey) != running {
+						return
+					}
+					a.stopOperation(p, running)
+				})
 			}
 		} else if menu.Item(i18n.Shared(language, "desktop.runConfig.run")).Disabled(!p.runConfigurationReady(configuration)).Clicked() {
 			ui.After(func() {
+				if a.project != p {
+					return
+				}
+				live := p.runConfigs.configuration(id)
+				if live == nil || !p.runConfigurationReady(*live) {
+					return
+				}
 				a.performed("run.configuration.run", surfaceContextMenu)
 				a.runConfiguration(p, id)
 			})
@@ -277,6 +328,13 @@ func (a *App) runConfigMenu(row ui.Box, p *project, configuration core.RunConfig
 		menu.Separator()
 		if menu.Item(i18n.Shared(language, "native.editConfiguration")).Disabled(!runConfigEditable(configuration)).Clicked() {
 			ui.After(func() {
+				if a.project != p {
+					return
+				}
+				live := p.runConfigs.configuration(id)
+				if live == nil || !runConfigEditable(*live) {
+					return
+				}
 				a.performed("run.configuration.edit", surfaceContextMenu)
 				a.editRunConfiguration(p, id)
 			})
@@ -284,7 +342,11 @@ func (a *App) runConfigMenu(row ui.Box, p *project, configuration core.RunConfig
 		if configuration.UserDefined() {
 			if menu.Item(i18n.Shared(language, "desktop.runConfig.delete")).Destructive().Disabled(running != nil).Clicked() {
 				name := configuration.Name
+				runKey := configurationRunKey(id)
 				ui.After(func() {
+					if a.project != p || p.build.runOf(runKey) != nil {
+						return
+					}
 					a.performed("run.configuration.delete", surfaceContextMenu)
 					p.runConfigs.deleting = &runConfigDeletion{id: id, name: name}
 				})
@@ -296,6 +358,9 @@ func (a *App) runConfigMenu(row ui.Box, p *project, configuration core.RunConfig
 		}
 		if menu.Item(pin).Clicked() {
 			ui.After(func() {
+				if a.project != p {
+					return
+				}
 				a.performed(action, surfaceContextMenu)
 				a.toggleRunConfigPin(p, id)
 			})
@@ -308,6 +373,14 @@ func (a *App) runConfigMenu(row ui.Box, p *project, configuration core.RunConfig
 // is saved into and, last, the Before Launch section.
 func (a *App) drawRunConfigEditorPane(p *project, e *runConfigEditor, ready bool) {
 	language := a.language()
+	selected := p.runConfigs.dialog.selected
+	canEdit := func() bool {
+		if a.project != p || !p.runConfigs.dialog.open || p.runConfigs.dialog.saving || !e.ready() {
+			return false
+		}
+		draft := p.runConfigs.dialog.drafts[selected]
+		return draft != nil && draft.editor == e
+	}
 	ui.Part("run-config-editor")
 	ui.Column().FillWidth().Gap(10).Children(func() {
 		ui.Part("arguments")
@@ -331,13 +404,22 @@ func (a *App) drawRunConfigEditorPane(p *project, e *runConfigEditor, ready bool
 				for _, install := range e.installs {
 					labels = append(labels, install.toolName+": "+install.path+" "+install.version)
 				}
-				ui.Part("tool-pick")
-				ui.Select(&e.pick, indexRange(len(labels)), func(index int) string { return labels[index] }).
-					Label(i18n.Shared(language, "desktop.runConfig.toolPick")).FillWidth().Disabled(!ready)
-				if e.pick > 0 && e.pick <= len(e.installs) {
-					e.pickRunConfigInstall(e.installs[e.pick-1])
+				toolPickLabel := i18n.Shared(language, "desktop.runConfig.toolPick")
+				if !ready {
+					// Separate identity bound to a local copy closes an open popup immediately when busy.
+					shown := e.pick
+					ui.Part("tool-pick-disabled")
+					ui.Select(&shown, indexRange(len(labels)), func(index int) string { return labels[index] }).
+						Label(toolPickLabel).FillWidth().Disabled(true)
+				} else {
+					ui.Part("tool-pick")
+					ui.Select(&e.pick, indexRange(len(labels)), func(index int) string { return labels[index] }).
+						Label(toolPickLabel).FillWidth()
+					if e.pick > 0 && e.pick <= len(e.installs) {
+						e.pickRunConfigInstall(e.installs[e.pick-1])
+					}
+					e.pick = 0
 				}
-				e.pick = 0
 			}
 			for index := range e.tools {
 				tool := &e.tools[index]
@@ -348,20 +430,29 @@ func (a *App) drawRunConfigEditorPane(p *project, e *runConfigEditor, ready bool
 			}
 			for index := range e.optionFields {
 				ui.Part("option-" + strconv.Itoa(index))
-				a.drawRunOptionField(language, &e.optionFields[index], ready)
+				a.drawRunOptionField(p, language, &e.optionFields[index], ready, canEdit)
 			}
 		}
 		labels := map[string]string{"local": i18n.Shared(language, "desktop.runConfig.scopeLocal"), "project": i18n.Shared(language, "desktop.runConfig.scopeProject")}
-		ui.Part("scope")
-		sel := ui.Select(&e.scope, []string{"local", "project"}, func(scope string) string { return labels[scope] }).
-			Label(i18n.Shared(language, "desktop.runConfig.scope")).FillWidth().Disabled(!ready)
-		if _, picked := sel.Picked(); picked && e.generated {
-			e.explicitSave = true
+		scopeLabel := i18n.Shared(language, "desktop.runConfig.scope")
+		if !ready {
+			// Separate identity bound to a local copy closes an open popup immediately when busy.
+			shown := e.scope
+			ui.Part("scope-disabled")
+			ui.Select(&shown, []string{"local", "project"}, func(scope string) string { return labels[scope] }).
+				Label(scopeLabel).FillWidth().Disabled(true)
+		} else {
+			ui.Part("scope")
+			sel := ui.Select(&e.scope, []string{"local", "project"}, func(scope string) string { return labels[scope] }).
+				Label(scopeLabel).FillWidth()
+			if _, picked := sel.Picked(); picked && e.generated {
+				e.explicitSave = true
+			}
 		}
 		if e.beforeLaunch != nil {
 			ui.Part("before-launch-field")
 			a.drawRunConfigBeforeLaunch(p, e.beforeLaunch, i18n.Shared(language, "desktop.runConfig.fieldBeforeLaunch"),
-				i18n.Shared(language, "desktop.runConfig.beforeLaunchHelp"), e.beforeLaunchCandidates, e.beforeLaunchTasks, ready, nil)
+				i18n.Shared(language, "desktop.runConfig.beforeLaunchHelp"), e.beforeLaunchCandidates, e.beforeLaunchTasks, ready, canEdit, nil)
 		}
 		if e.failure != "" {
 			ui.Paragraph(e.failure, 4).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
@@ -380,7 +471,7 @@ func indexRange(n int) []int {
 
 // drawRunOptionField declares one declared option: a checkbox, a picker, a text field or a list of
 // checkboxes by its kind. A kind the editor cannot edit shows its stored JSON read-only.
-func (a *App) drawRunOptionField(language i18n.Language, field *runOptionField, ready bool) {
+func (a *App) drawRunOptionField(p *project, language i18n.Language, field *runOptionField, ready bool, canEdit func() bool) {
 	switch field.kind {
 	case "boolean":
 		ui.Row().FillWidth().Items(ui.Center).Gap(4).Children(func() {
@@ -389,13 +480,22 @@ func (a *App) drawRunOptionField(language i18n.Language, field *runOptionField, 
 		})
 	case "singleSelect":
 		values, labels := runOptionChoiceIDs(*field)
+		labelOf := func(value string) string {
+			if value == "" {
+				return i18n.Shared(language, "desktop.runConfig.optionDefault")
+			}
+			return labels[value]
+		}
 		ui.Row().FillWidth().Items(ui.End).Gap(4).Children(func() {
-			ui.Select(&field.text, values, func(value string) string {
-				if value == "" {
-					return i18n.Shared(language, "desktop.runConfig.optionDefault")
-				}
-				return labels[value]
-			}).Label(field.title).Grow(1).Disabled(!ready)
+			if !ready {
+				// Separate identity bound to a local copy closes an open popup immediately when busy.
+				shown := field.text
+				ui.Part("single-select-disabled")
+				ui.Select(&shown, values, labelOf).Label(field.title).Grow(1).Disabled(true)
+			} else {
+				ui.Part("single-select")
+				ui.Select(&field.text, values, labelOf).Label(field.title).Grow(1)
+			}
 			a.drawRunOptionHelp(field.description)
 		})
 	case "text", "file", "directory":
@@ -422,8 +522,13 @@ func (a *App) drawRunOptionField(language i18n.Language, field *runOptionField, 
 				}
 				// A file or directory is chosen with the system's dialog too, as in IDEA's path fields.
 				box.Action(icons.FolderOpen, i18n.Shared(language, "desktop.runConfig.browse"))
-				if box.ActionClicked() {
-					ui.After(func() { a.browseRunOptionField(field) })
+				if ready && box.ActionClicked() {
+					ui.After(func() {
+						if canEdit != nil && !canEdit() {
+							return
+						}
+						a.browseRunOptionField(p, field, canEdit)
+					})
 				}
 			})
 		})
@@ -493,11 +598,18 @@ func (a *App) drawRunConfigDelete(p *project) {
 		ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
 			ui.Spacer()
 			if ui.Button(i18n.Shared(language, "desktop.git.cancel")).Outline().Clicked() {
-				ui.After(func() { p.runConfigs.deleting = nil })
+				ui.After(func() {
+					if a.project == p && p.runConfigs.deleting == d {
+						p.runConfigs.deleting = nil
+					}
+				})
 			}
 			if ui.Button(i18n.Shared(language, "desktop.runConfig.delete")).Danger().Clicked() {
 				id := d.id
 				ui.After(func() {
+					if a.project != p || p.runConfigs.deleting != d {
+						return
+					}
 					p.runConfigs.deleting = nil
 					a.performed("run.configuration.delete.confirm", surfaceButton)
 					a.deleteRunConfiguration(p, id)
@@ -506,14 +618,18 @@ func (a *App) drawRunConfigDelete(p *project) {
 		})
 	})
 	if closed {
-		ui.After(func() { p.runConfigs.deleting = nil })
+		ui.After(func() {
+			if a.project == p && p.runConfigs.deleting == d {
+				p.runConfigs.deleting = nil
+			}
+		})
 	}
 }
 
 // browseRunOptionField asks for the file or directory of a file or directory option and puts its
 // absolute path in the field: the build tool runs at the instance root, not the project root, so
 // a path relative to either would be read wrong by one of them. A cancelled dialog changes nothing.
-func (a *App) browseRunOptionField(field *runOptionField) {
+func (a *App) browseRunOptionField(p *project, field *runOptionField, canEdit func() bool) {
 	directory, title := field.kind == "directory", field.title
 	a.background(nil, 0, func(context.Context) func(*App) {
 		var path string
@@ -537,7 +653,12 @@ func (a *App) browseRunOptionField(field *runOptionField) {
 			}
 			if err != nil {
 				a.operationFailed("build_option_browse", documentLogError(err))
-				a.notifyError(i18n.Shared(a.language(), "desktop.runConfig.chooseFailed"))
+				if a.project == p {
+					a.notifyError(i18n.Shared(a.language(), "desktop.runConfig.chooseFailed"))
+				}
+				return
+			}
+			if canEdit != nil && !canEdit() {
 				return
 			}
 			field.text = path
